@@ -1,11 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dobuilder_app_kit/models/quick_tool.dart';
 import 'package:dobuilder_app_kit/services/plugins/plugin_actions.dart';
 import 'package:dobuilder_app_kit/services/plugins/plugin_catalog_service.dart';
 import 'package:dobuilder_app_kit/services/plugins/plugin_dispatchers.dart';
 import 'package:dobuilder_app_kit/services/plugins/plugin_host.dart';
 import 'package:dobuilder_app_kit/services/plugins/plugin_ui_action_registry.dart';
+import 'package:dobuilder_app_kit/services/quick_tools_service.dart';
 import 'package:dobuilder_plugin_core/plugin_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -54,7 +56,7 @@ void main() {
     }
   });
 
-  test('网址收藏管理界面可安装、可用并可卸载', () async {
+  test('网址收藏插件：默认未安装且无快捷入口，安装后入口可用，卸载后一起消失', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
     final data = await Directory.systemTemp.createTemp(
       'dobuilder_bookmarks_bundle_',
@@ -63,6 +65,13 @@ void main() {
       final catalog = PluginCatalogService.instance;
       await catalog.load(dataDirectory: data);
       expect(catalog.entryFor('com.dobuilder.web_bookmarks'), isNull);
+      expect(
+        QuickToolsService.instance.tools.any(
+          (tool) => tool.id == QuickToolsService.bookmarksToolId,
+        ),
+        isFalse,
+      );
+
       final manifest = await catalog.installFromDirectory(
         '$pluginSourceRoot/com.dobuilder.web_bookmarks',
         allowReservedIds: true,
@@ -74,8 +83,27 @@ void main() {
       expect(entry.usable, isTrue, reason: entry.disabledReason);
       expect(entry.document, isNotNull);
       expect(entry.document!.root.type, 'column');
+      for (final action in entry.manifest.uses) {
+        expect(
+          PluginUiActionRegistry.instance.supports(action),
+          isTrue,
+          reason: '缺少宿主动作 $action',
+        );
+      }
+      final quickTool = QuickToolsService.instance.tools.firstWhere(
+        (tool) => tool.id == QuickToolsService.bookmarksToolId,
+      );
+      expect(quickTool.kind, QuickToolKind.plugin);
+      expect(quickTool.pluginId, QuickToolsService.bookmarksPluginId);
+
       await catalog.uninstall('com.dobuilder.web_bookmarks');
       expect(catalog.entryFor('com.dobuilder.web_bookmarks'), isNull);
+      expect(
+        QuickToolsService.instance.tools.any(
+          (tool) => tool.id == QuickToolsService.bookmarksToolId,
+        ),
+        isFalse,
+      );
     } finally {
       if (await data.exists()) {
         await data.delete(recursive: true);

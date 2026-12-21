@@ -47,7 +47,6 @@ import 'package:dobuilder_app_kit/modules/dashboard/presentation/reminders/remin
 import 'package:dobuilder_app_kit/modules/dashboard/presentation/reminders/reminder_dialog.dart';
 import 'package:dobuilder_app_kit/modules/dashboard/presentation/reminders/reminder_panel_dialog.dart';
 import 'package:dobuilder_app_kit/modules/task/records/task_center_service.dart';
-import 'package:dobuilder_app_kit/services/plugins/bookmark_service.dart';
 import 'package:dobuilder_app_kit/services/plugins/keyboard_music_service.dart';
 import 'package:dobuilder_app_kit/services/plugins/opencode_quota_service.dart';
 import 'package:dobuilder_app_kit/services/plugins/plugin_catalog_service.dart';
@@ -137,7 +136,6 @@ class _HomeShellState extends State<HomeShell> {
     _quickTools,
     PluginCatalogService.instance,
   ]);
-  final BookmarkService _bookmarks = BookmarkService.instance;
   final DashboardService _dashboard = DashboardService.instance;
 
   /// 从顶部面板跳到数据大盘时要定位的面板 id；定位完成后清空。
@@ -1352,8 +1350,6 @@ class _HomeShellState extends State<HomeShell> {
         await _openOpencodeCleaner();
       case QuickToolKind.plugin:
         await _openPluginQuickTool(tool);
-      case QuickToolKind.bookmarks:
-        await _openBookmarkPicker();
       case QuickToolKind.section:
         await _openSectionQuickTool(tool);
     }
@@ -1368,22 +1364,6 @@ class _HomeShellState extends State<HomeShell> {
       return;
     }
     await _selectSection(section);
-  }
-
-  Future<void> _openBookmarkPicker() async {
-    final bookmark = await showBookmarkPickerDialog(context, _bookmarks);
-    if (bookmark == null || !mounted) {
-      return;
-    }
-    final opened = await _bookmarks.open(bookmark);
-    if (!mounted) {
-      return;
-    }
-    if (opened) {
-      context.showAppMessage('已用浏览器打开：${bookmark.title}');
-    } else {
-      context.showAppError('无法打开网址：${bookmark.url}');
-    }
   }
 
   void _toggleConsole() {

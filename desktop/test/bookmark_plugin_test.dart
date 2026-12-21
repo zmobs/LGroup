@@ -6,8 +6,7 @@ import 'package:dobuilder_app_kit/models/web_bookmark.dart';
 import 'package:dobuilder_app_kit/services/plugins/bookmark_icon_service.dart';
 import 'package:dobuilder_app_kit/services/plugins/bookmark_service.dart';
 import 'package:dobuilder_app_kit/services/plugins/plugin_descriptor.dart';
-import 'package:dobuilder_app_kit/widgets/quick_tools_dialogs.dart';
-import 'package:flutter/material.dart';
+import 'package:dobuilder_app_kit/services/quick_tool_providers.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -46,20 +45,6 @@ BookmarkIconService _offlineIconService() {
   return BookmarkIconService(
     client: MockClient((request) async => http.Response('not found', 404)),
   );
-}
-
-Finder _field(String label) => find.byWidgetPredicate(
-  (widget) => widget is TextField && widget.decoration?.labelText == label,
-);
-
-/// 等真实文件 IO 完成：表单提交后的落盘在 runAsync 里才会推进。
-Future<void> _waitFor(WidgetTester tester, bool Function() done) async {
-  for (var i = 0; i < 60 && !done(); i++) {
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 20)),
-    );
-    await tester.pump();
-  }
 }
 
 void main() {
@@ -212,209 +197,15 @@ void main() {
     },
   );
 
-  test('管理界面迁为随包分发插件包，快捷工具类型仍可序列化', () {
+  test('快捷入口绑定随包分发插件，不再有宿主内置类型', () {
     expect(PluginCatalog.byId(BookmarkService.pluginId), isNull);
     expect(PluginCatalog.byId('com.dobuilder.web_bookmarks'), isNull);
+    expect(bookmarksQuickTool.kind, QuickToolKind.plugin);
+    expect(bookmarksQuickTool.pluginId, 'com.dobuilder.web_bookmarks');
 
-    final tool = QuickTool(
-      id: 'builtin_web_bookmarks',
-      iconKey: 'bookmarks',
-      label: '网址收藏',
-      kind: QuickToolKind.bookmarks,
-      builtIn: true,
-    );
-    final restored = QuickTool.fromJson(tool.toJson());
-    expect(restored.kind, QuickToolKind.bookmarks);
+    final restored = QuickTool.fromJson(bookmarksQuickTool.toJson());
+    expect(restored.kind, QuickToolKind.plugin);
+    expect(restored.pluginId, 'com.dobuilder.web_bookmarks');
     expect(restored.builtIn, isFalse);
-  });
-
-  testWidgets('picker lists bookmarks and returns the selected one', (
-    tester,
-  ) async {
-    final service = BookmarkService(
-      config: _MemoryConfig(dataDirectory),
-      iconService: _offlineIconService(),
-    );
-    await tester.runAsync(
-      () => service.save(const [
-        WebBookmark(id: 'b1', title: '示例', url: 'https://example.com'),
-      ]),
-    );
-
-    WebBookmark? selected;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Builder(
-            builder: (context) => TextButton(
-              onPressed: () async {
-                selected = await showBookmarkPickerDialog(context, service);
-              },
-              child: const Text('打开列表'),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.tap(find.text('打开列表'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('网址收藏'), findsOneWidget);
-    expect(find.text('示例'), findsOneWidget);
-
-    await tester.tap(find.text('示例'));
-    await tester.pumpAndSettle();
-    expect(selected?.url, 'https://example.com');
-  });
-
-  testWidgets('picker can add a bookmark from the shared editor dialog', (
-    tester,
-  ) async {
-    final service = BookmarkService(
-      config: _MemoryConfig(dataDirectory),
-      iconService: _offlineIconService(),
-    );
-    await tester.runAsync(() => service.load());
-
-    WebBookmark? selected;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Builder(
-            builder: (context) => TextButton(
-              onPressed: () async {
-                selected = await showBookmarkPickerDialog(context, service);
-              },
-              child: const Text('打开列表'),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.tap(find.text('打开列表'));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.widgetWithText(FilledButton, '添加网址'));
-    await tester.pumpAndSettle();
-    expect(find.text('添加网址'), findsWidgets);
-
-    // 非法网址只在弹窗里提示，不写入收藏。
-    await tester.enterText(_field('网址'), 'not a url');
-    await tester.tap(find.widgetWithText(FilledButton, '保存'));
-    await tester.pumpAndSettle();
-    expect(find.text('请输入有效的网址，例如 https://example.com'), findsOneWidget);
-    expect(service.bookmarks, isEmpty);
-
-    await tester.enterText(_field('名称（可选）'), '测试站点');
-    await tester.enterText(_field('网址'), 'example.org/docs');
-    await tester.tap(find.widgetWithText(FilledButton, '保存'));
-    await _waitFor(tester, () => service.bookmarks.isNotEmpty);
-    await tester.pumpAndSettle();
-
-    expect(service.bookmarks, hasLength(1));
-    expect(service.bookmarks.single.url, 'https://example.org/docs');
-    expect(find.text('测试站点'), findsOneWidget);
-
-    await tester.tap(find.text('测试站点'));
-    await tester.pumpAndSettle();
-    expect(selected?.title, '测试站点');
-    expect(selected?.url, 'https://example.org/docs');
-  });
-
-  testWidgets('picker can edit a saved bookmark again', (tester) async {
-    final service = BookmarkService(
-      config: _MemoryConfig(dataDirectory),
-      iconService: _offlineIconService(),
-    );
-    await tester.runAsync(
-      () => service.save(const [
-        WebBookmark(id: 'b1', title: '旧名称', url: 'https://example.com/doc'),
-      ]),
-    );
-
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Builder(
-            builder: (context) => TextButton(
-              onPressed: () => showBookmarkPickerDialog(context, service),
-              child: const Text('打开列表'),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.tap(find.text('打开列表'));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byTooltip('更多操作'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('编辑'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('编辑网址'), findsOneWidget);
-    expect(
-      tester.widget<TextField>(_field('网址')).controller?.text,
-      'https://example.com/doc',
-    );
-
-    await tester.enterText(_field('名称（可选）'), '新名称');
-    await tester.tap(find.widgetWithText(FilledButton, '保存'));
-    await _waitFor(tester, () => service.bookmarks.single.title == '新名称');
-    await tester.pumpAndSettle();
-
-    expect(service.bookmarks.single.id, 'b1');
-    expect(service.bookmarks.single.title, '新名称');
-    expect(find.text('新名称'), findsOneWidget);
-  });
-
-  testWidgets('deleting from the picker asks for confirmation first', (
-    tester,
-  ) async {
-    final service = BookmarkService(
-      config: _MemoryConfig(dataDirectory),
-      iconService: _offlineIconService(),
-    );
-    await tester.runAsync(
-      () => service.save(const [
-        WebBookmark(id: 'b1', title: '示例', url: 'https://example.com'),
-      ]),
-    );
-
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Builder(
-            builder: (context) => TextButton(
-              onPressed: () => showBookmarkPickerDialog(context, service),
-              child: const Text('打开列表'),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.tap(find.text('打开列表'));
-    await tester.pumpAndSettle();
-
-    // 取消不删。
-    await tester.tap(find.byTooltip('更多操作'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('删除'));
-    await tester.pumpAndSettle();
-    expect(find.text('删除这条网址收藏？'), findsOneWidget);
-    await tester.tap(find.text('取消').last);
-    await tester.pumpAndSettle();
-    expect(service.bookmarks, hasLength(1));
-
-    // 确认才删。
-    await tester.tap(find.byTooltip('更多操作'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('删除'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, '删除'));
-    await _waitFor(tester, () => service.bookmarks.isEmpty);
-    await tester.pumpAndSettle();
-    expect(service.bookmarks, isEmpty);
-    expect(find.text('还没有收藏的网址'), findsOneWidget);
   });
 }

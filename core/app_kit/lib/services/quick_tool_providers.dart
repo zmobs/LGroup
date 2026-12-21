@@ -14,6 +14,9 @@ const String bookmarksQuickToolId = 'builtin_web_bookmarks';
 /// 二维码已迁为随包分发的插件包；入口随安装态出现/消失。
 const String qrCodeQuickToolPluginId = 'com.dobuilder.qr_code';
 
+/// 网址收藏已迁为随包分发的插件包；入口随安装态出现/消失。
+const String bookmarksQuickToolPluginId = 'com.dobuilder.web_bookmarks';
+
 const QuickTool openFileQuickTool = QuickTool(
   id: openFileQuickToolId,
   iconKey: 'file',
@@ -69,8 +72,9 @@ const QuickTool bookmarksQuickTool = QuickTool(
   id: bookmarksQuickToolId,
   iconKey: 'bookmarks',
   label: '网址收藏',
-  kind: QuickToolKind.bookmarks,
+  kind: QuickToolKind.plugin,
   builtIn: true,
+  pluginId: bookmarksQuickToolPluginId,
 );
 
 /// 随程序发布的内置入口；用户可在「管理快捷入口」里打开或关闭。
@@ -81,10 +85,17 @@ final List<QuickToolProvider> kBuiltInQuickToolProviders = <QuickToolProvider>[
   QuickToolProvider(tool: qrCodeQuickTool, isAvailable: _isQrCodeAvailable),
   const QuickToolProvider(tool: musicPlayerQuickTool),
   const QuickToolProvider(tool: keyboardMusicQuickTool),
-  const QuickToolProvider(tool: bookmarksQuickTool),
+  QuickToolProvider(
+    tool: bookmarksQuickTool,
+    isAvailable: _isBookmarksAvailable,
+  ),
 ];
 
-bool _isQrCodeAvailable() {
-  final entry = PluginCatalogService.instance.entryFor(qrCodeQuickToolPluginId);
+bool _isPluginAvailable(String pluginId) {
+  final entry = PluginCatalogService.instance.entryFor(pluginId);
   return entry != null && entry.usable;
 }
+
+bool _isQrCodeAvailable() => _isPluginAvailable(qrCodeQuickToolPluginId);
+
+bool _isBookmarksAvailable() => _isPluginAvailable(bookmarksQuickToolPluginId);

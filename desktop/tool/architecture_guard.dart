@@ -74,7 +74,6 @@ const Map<String, int> layerDirectionBaseline = {
   // 共享层的组件/弹窗读 AppScope 拿依赖容器（AppScope 仍在 app_kit 内，
   // 只是分层上算「装配层」，所以按基线放行）。
   '../core/app_kit/lib/widgets/diary_segment_edit_dialog.dart': 1,
-  '../core/app_kit/lib/widgets/quick_tools_dialogs.dart': 1,
   // 提醒弹窗读 AppScope 拿 ReminderService。
   '../core/app_kit/lib/modules/dashboard/presentation/reminders/reminder_panel_dialog.dart':
       1,

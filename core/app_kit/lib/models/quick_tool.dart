@@ -4,7 +4,6 @@ enum QuickToolKind {
   console,
   opencodeCleaner,
   plugin,
-  bookmarks,
 
   /// 跳转到一个一级导航分区（如「音乐」），不依赖插件 id。
   section,
@@ -150,7 +149,6 @@ class QuickTool {
         'console' => QuickToolKind.console,
         'opencodeCleaner' => QuickToolKind.opencodeCleaner,
         'plugin' => QuickToolKind.plugin,
-        'bookmarks' => QuickToolKind.bookmarks,
         'section' => QuickToolKind.section,
         _ => QuickToolKind.script,
       },

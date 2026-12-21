@@ -118,8 +118,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
     }
 
-    // 二维码已迁为随包分发插件：默认未安装时快捷入口不显示。
+    // 二维码、网址收藏都是随包分发插件：默认未安装时快捷入口不显示。
     expect(find.byTooltip('二维码'), findsNothing);
+    expect(find.byTooltip('网址收藏'), findsNothing);
 
     await tester.runAsync(
       () => PluginCatalogService.instance.installFromDirectory(
@@ -141,6 +142,24 @@ void main() {
     // 跳转后侧栏选中插件，其余分区仍可见但未选中。
     expect(_navFontWeight(tester, '插件'), FontWeight.w700);
     expect(_navFontWeight(tester, '音乐'), FontWeight.w500);
+
+    // 网址收藏同样随插件安装态显隐，点击后在插件页打开。
+    await tester.runAsync(
+      () => PluginCatalogService.instance.installFromDirectory(
+        '$pluginSourceRoot/${QuickToolsService.bookmarksPluginId}',
+        allowReservedIds: true,
+      ),
+    );
+    for (var i = 0; i < 10 && find.byTooltip('网址收藏').evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.byTooltip('网址收藏'), findsOneWidget);
+    await tester.tap(find.byTooltip('网址收藏'));
+    for (var i = 0; i < 10 && find.text('新增 / 编辑').evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.text('新增 / 编辑'), findsOneWidget);
+    expect(_navFontWeight(tester, '插件'), FontWeight.w700);
 
     await tester.tap(find.byTooltip('音乐'));
     await tester.pump();
@@ -190,5 +209,13 @@ void main() {
     );
     await tester.pump();
     expect(find.byTooltip('二维码'), findsNothing);
+
+    await tester.runAsync(
+      () => PluginCatalogService.instance.uninstall(
+        QuickToolsService.bookmarksPluginId,
+      ),
+    );
+    await tester.pump();
+    expect(find.byTooltip('网址收藏'), findsNothing);
   });
 }

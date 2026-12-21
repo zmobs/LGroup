@@ -19,7 +19,7 @@ import 'bookmark_icon_service.dart';
 /// 因此会被备份系统当作普通文件加密上传并随整份数据目录恢复。站点图标抓下来
 /// 后按 64px PNG 缓存在数据目录的 `bookmark_icons/` 里，只当缓存用：删掉或换机器
 /// 后会自动重新抓取。老版本放在 `config.json` 的 `plugins.web_bookmarks.bookmarks`，
-/// 首次加载时自动迁移。修改后通过 [ChangeNotifier] 通知插件页与快捷入口弹窗立即刷新。
+/// 首次加载时自动迁移。修改后通过 [ChangeNotifier] 通知插件页立即刷新。
 class BookmarkService extends ChangeNotifier {
   BookmarkService({
     AppConfig? config,
@@ -180,7 +180,7 @@ class BookmarkService extends ChangeNotifier {
     return List<WebBookmark>.unmodifiable(bookmarks);
   }
 
-  /// 覆盖保存全部书签；顺序就是快捷入口弹窗里的展示顺序。
+  /// 覆盖保存全部书签；顺序就是插件页列表里的展示顺序。
   ///
   /// 网址变了的收藏会清掉旧图标并重新抓取；新加的收藏也会顺手抓一次图标；
   /// 被删掉的收藏，它的图标文件一并清掉。抓取在后台进行，不阻塞保存。

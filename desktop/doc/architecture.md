@@ -437,6 +437,7 @@ DeepSeek 时段插件已迁为官方随包分发的插件包 `../lg-plugin/com.d
 - “任务”页对带产物的记录显示“打开最新”按钮：`ShellService.openPath` 对 exe 直接启动、对目录交给资源管理器、其他文件交给系统默认程序；产物被删除或换包后按钮自动隐藏。
 - 同一个入口还提供“热重载”：`services/hot_reload_tool.dart` 从产物往上找客户端仓的 `ui/geo-client/tool/attach_packaged.ps1`，转交 `start`/`reload`/`restart`/`stop`。脚本启动包内 exe 并捕获它打印的 Dart VM service 地址，再起一个常驻 `flutter attach`，于是**打包出来的 debug 包也能热重载**（实测 start ~15s、reload ~3s，而重新打包要 ~2 分钟）。只热更 Dart；native/pubspec/种子资源仍要重新打包，磁盘上的包不会变。产物不在客户端仓布局里（找不到脚本）时该按钮不出现。
 - “二维码”是随包分发插件对应的入口，`kind` 为 `plugin`，通过 `pluginId` 指向 `com.dobuilder.qr_code` 并按侧栏插件页打开；该插件默认不安装，快捷入口按 `PluginCatalogService` 中的安装/启用态显隐（安装后出现、卸载或停用后消失）。新增同类入口只需补一个 `QuickTool(kind: plugin, pluginId: ...)`。
+- “网址收藏”同样是随包分发插件对应的入口，`kind` 为 `plugin`，通过 `pluginId` 指向 `com.dobuilder.web_bookmarks` 并按侧栏插件页打开，入口随插件安装/启用态显隐（默认不安装）。原先宿主内置的快捷入口弹窗、编辑弹窗与图标头像组件已删除，宿主只保留 `services/plugins/bookmark_service.dart` 的数据服务与 `web_bookmarks.*` Host API，管理界面完全由插件包承担。
 - `services/script_runner.dart` 用 `Process.start` 在独立进程里执行脚本，实时收集输出并支持终止进程树，因此不会阻塞界面；运行记录保存在内存中，通过设置中的“运行记录”查看。顶部入口栏只保留工具按钮与运行时的“运行中 N”状态，“管理入口”和“运行记录”常驻在设置弹窗的“快捷入口”分区。
 - 每次运行结束都会把完整输出落到 `logs/quick-tools/<yyyymmdd-HHmmss>-<入口名>.log`（`core/quick_tool_logs.dart`，保留最近 60 份，超出部分截断保留末尾），路径记进任务记录的 `logPath`。这样后台打包脚本“点完就没输出可看”的问题才有解：失败时自动弹出日志窗口，成功时完成提示带“查看日志”，任务页每条记录也常留日志入口。
 - `widgets/quick_tools_dialogs.dart` 负责运行输出、运行记录和入口管理/编辑界面，`screens/home_shell.dart` 只负责渲染入口并分发动作。
@@ -491,7 +492,7 @@ DeepSeek 时段插件已迁为官方随包分发的插件包 `../lg-plugin/com.d
 - 保险箱资产页：`screens/assets_page.dart` 是侧栏「保险箱」解锁后的主界面，按 `models/vault_basis.dart` 的种类目录分区渲染，条目详情在 `screens/asset_detail_view.dart`；托管文件夹区块在 `widgets/vault_folder_section.dart` / `vault_folder_tile.dart`，混合列表在 `widgets/vault_mixed_list.dart`。
 - SQLite 编辑：管理界面是声明式插件包 `../lg-plugin/com.dobuilder.sqlite_editor`，驱动与连接在宿主 `sqlite.*` Host API，见本节前文。
 - 启动项管理：`screens/startup_items_page.dart` 与 `services/startup_item_service.dart` 读写注册表 Run 与启动文件夹。
-- 网址收藏：管理界面是随包分发的声明式插件包（`../lg-plugin/com.dobuilder.web_bookmarks`），数据与首页快捷入口由 `services/plugins/bookmark_service.dart` 承担，数据随数据目录走。
+- 网址收藏：管理界面与首页快捷入口都随声明式插件包（`../lg-plugin/com.dobuilder.web_bookmarks`，默认不安装，卸载后页面与入口一起消失）；宿主只保留 `services/plugins/bookmark_service.dart` 的数据服务与 `web_bookmarks.*` Host API，数据随数据目录走。
 - 大模型：`services/llm/llm_service.dart` 连接 OpenAI 兼容接口；配置入口是侧栏「智能代理」分区（`screens/brain_page.dart`，对话框 `widgets/llm_config_dialog.dart`，唯一的配置入口，设置页不再重复），按两个内置 agent 分开配置：`chat`（聊天室助手 / 设备助手 / 任务解析）与 `review`（命令自动审核），存在 `llm.agents.<id>`；旧的单份 `llm` 配置在启动时自动复制到两个 agent，并继续作为读取兜底（`AppConfig.ensureLlmAgentsMigrated`）。每个 agent 的 `apiKey` 由保险箱主密码派生的密钥加密（`core/vault_key_guard.dart`，`vault:v1:` 格式，salt 存在各自的 `keySalt`），锁箱时无法解密，机器人与配置写入均会被拒绝并提示先解锁。
 - 大模型请求记录：`services/llm/llm_trace.dart` 在每次请求（`complete` / `completeWithTools` / `ping`）完成或失败时留一条记录，包含实际发出的 system 提示、用户指令、工具定义、返回文本与工具调用、耗时、错误与 token 用量；内存保留最近 100 条并追加到 `logs/llm-traces.jsonl`，重启后可恢复。token 优先取服务端 `usage`（兼容 OpenAI / Anthropic / Ollama / DeepSeek 缓存字段，见 `models/llm_usage.dart`），服务端不回时按中英文字符估算并标记「估算」，界面上不会把估算值当精确账单。查看入口是「智能代理」分区里各 agent 卡片上的「请求记录」（`screens/llm_trace_page.dart`），列表顶部汇总当前记录的输入/输出 token，排查机器人答非所问、没调工具、成本异常时先看这里。
 - 关于与运行日志：版本、构建日期与应用说明收在设置页「关于」分区（`screens/settings_page.dart`），运行日志入口也从这里打开 `screens/log_page.dart`。日志采集本身始终在 `core/app_logger.dart`，机器人侧通过只读能力 `logs.tail` 读取（`core/app_log_tail.dart`），都不经过插件注册表；`about` / `logs` / `llm_trace` 都不是插件卡片。
