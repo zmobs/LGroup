@@ -9,8 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 /// 那边另有一条断言守住「agent 直接复用 chat_core 常量」。
 void main() {
   test('worker DATA_QUERY_OPS 的 key 与 chat_core 一致', () {
-    // 服务端已拆到独立仓库（同级目录 ../server）；公开仓单独检出时跳过。
-    final serverFile = File('../server/src/room.ts');
+    // 服务端已拆到独立仓库（同级目录 ../lg-server）；公开仓单独检出时跳过。
+    final serverFile = File('../lg-server/src/room.ts');
     if (!serverFile.existsSync()) {
       return;
     }

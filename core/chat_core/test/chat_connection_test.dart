@@ -41,7 +41,7 @@ void main() {
       };
       final roots = <String>[
         p.join(repoRoot.path, 'desktop', 'lib'),
-        p.join(repoRoot.path, '..', 'agent-worker', 'agent', 'lib'),
+        p.join(repoRoot.path, '..', 'lg-agent-worker', 'agent', 'lib'),
         p.join(repoRoot.path, 'core', 'chat_core', 'lib'),
       ].where((path) => Directory(path).existsSync());
       final offenders = <String>[];

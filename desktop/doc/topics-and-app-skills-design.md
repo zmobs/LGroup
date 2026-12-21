@@ -65,8 +65,8 @@
         ∨ allowedRequesters 包含 requester
 ```
 
-- 服务端两个判断点都要加 owner 旁路：`dispatchRemoteBots`（自然语言 @）与 `handleBotTaskDispatch`（结构化派发），见 [room.ts:1384](../server/src/room.ts#L1384-L1390)、[room.ts:1472](../server/src/room.ts#L1472-L1478)。
-- owner 来自 D1 的 `server_owner` 表，DO 已有 `readOwnerTerminalId()`（[room.ts:2595](../server/src/room.ts#L2595)），无需新表。
+- 服务端两个判断点都要加 owner 旁路：`dispatchRemoteBots`（自然语言 @）与 `handleBotTaskDispatch`（结构化派发），见 [room.ts:1384](../lg-server/src/room.ts#L1384-L1390)、[room.ts:1472](../lg-server/src/room.ts#L1472-L1478)。
+- owner 来自 D1 的 `server_owner` 表，DO 已有 `readOwnerTerminalId()`（[room.ts:2595](../lg-server/src/room.ts#L2595)），无需新表。
 - `device_bots.allowed_requesters_json` 的默认值不变（`[自身]`），只是语义变为「除主终端外的名单」。
 
 ### 3.2 仍然生效的闸门
@@ -229,7 +229,7 @@ dobuilder-app-skills/
 | L3 按需 | 任意 | LLM 调 `task_output(taskId, offset, limit)` 分段读取 |
 
 - 超 90MB：拒收并提示「完整内容在本机日志」（任务中心 `logPath`）。
-- **文件 URL 目前无鉴权**（[index.ts:569](../server/src/index.ts#L569)），需加短期签名或独立前缀 + TTL 清理。
+- **文件 URL 目前无鉴权**（[index.ts:569](../lg-server/src/index.ts#L569)），需加短期签名或独立前缀 + TTL 清理。
 
 ---
 
@@ -303,7 +303,7 @@ CREATE TABLE audit_events (
 
 - `topics` 表（DO）：`id/room/name/name_source/origin/app_id/status/created_by/created_at/seed_seq/last_active_at/archived_at`。
 - `topic_name_history` 表。
-- `messages` 增 `topic_id`（[room.ts:2173](../server/src/room.ts#L2173)）。
+- `messages` 增 `topic_id`（[room.ts:2173](../lg-server/src/room.ts#L2173)）。
 - `bot_tasks` 增 `topic_id`、`app_id`、`result_file_id`、`result_preview`。
 - 帧：`topic_create/topic_update/topic_rename/topic_list/topic_messages/topics_updated`、`bot_task_result`、`bot_task_progress`。
 - `bot_response` 接受 `file`。

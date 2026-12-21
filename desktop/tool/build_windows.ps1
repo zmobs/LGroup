@@ -17,7 +17,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path $PSScriptRoot -Parent
-$workerRepo = Join-Path (Split-Path (Split-Path $repoRoot -Parent) -Parent) 'agent-worker'
+$workerRepo = Join-Path (Split-Path (Split-Path $repoRoot -Parent) -Parent) 'lg-agent-worker'
 
 Push-Location $repoRoot
 try {

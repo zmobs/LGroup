@@ -27,9 +27,9 @@
 
 现状（已核对代码）：
 
-- 身份是**终端**：`terminals` + `terminal_slots`，token 永不过期，`server_owner` 单行（[0005_server_owner.sql](../server/migrations/0005_server_owner.sql)、[auth.ts](../server/src/auth.ts#L89-L152)）。
-- 工程注册表是**房间级 + 每终端自报**：`projects` / `terminal_projects`，没人上报就删行（[room.ts](../server/src/room.ts#L4867-L4942)）。
-- 复杂任务要求「执行终端自己上报过该项目」（[room.ts](../server/src/room.ts#L5108-L5116)），于是出现「执行终端还没有上报项目「X」」这种伪「工程不存在」错误。
+- 身份是**终端**：`terminals` + `terminal_slots`，token 永不过期，`server_owner` 单行（[0005_server_owner.sql](../lg-server/migrations/0005_server_owner.sql)、[auth.ts](../lg-server/src/auth.ts#L89-L152)）。
+- 工程注册表是**房间级 + 每终端自报**：`projects` / `terminal_projects`，没人上报就删行（[room.ts](../lg-server/src/room.ts#L4867-L4942)）。
+- 复杂任务要求「执行终端自己上报过该项目」（[room.ts](../lg-server/src/room.ts#L5108-L5116)），于是出现「执行终端还没有上报项目「X」」这种伪「工程不存在」错误。
 - 分身侧的项目目录还有接缝缺陷：工程页写 `<分身>/projects/`，上报端读 `<分身>/`（[agent_runtime.dart](../lib/services/agent/agent_runtime.dart#L98-L105)、[#L374-L375](../lib/services/agent/agent_runtime.dart#L374-L375)、[remote_bot_agent.dart](../lib/services/chat/remote_bot_agent.dart#L85)）。
 - 「下属聊天室」只是一个 topic 列表页，和终端聊天室左侧栏重复（[cloud_rooms_page.dart](../lib/screens/cloud_rooms_page.dart#L17-L42)）。
 

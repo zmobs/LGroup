@@ -10,8 +10,8 @@ import 'package:flutter_test/flutter_test.dart';
 /// 忘了跟，都会在这里失败，而不是等到用户建名额时才暴露。
 void main() {
   test('客户端平台目录与 server/src/platforms.ts 的 id 集合一致', () {
-    // 服务端已拆到独立仓库（同级目录 ../server）；公开仓单独检出时跳过。
-    final serverFile = File('../server/src/platforms.ts');
+    // 服务端已拆到独立仓库（同级目录 ../lg-server）；公开仓单独检出时跳过。
+    final serverFile = File('../lg-server/src/platforms.ts');
     if (!serverFile.existsSync()) {
       return;
     }
@@ -28,7 +28,7 @@ void main() {
   });
 
   test('终端页展示的终端平台都在服务端目录里', () {
-    final serverFile = File('../server/src/platforms.ts');
+    final serverFile = File('../lg-server/src/platforms.ts');
     if (!serverFile.existsSync()) {
       return;
     }

@@ -78,4 +78,4 @@ app.*.map.json
 # PowerShell host-run cache (ModuleAnalysisCache), not project content
 /Microsoft/
 
-# 分身 worker 是独立仓库，位于同级目录 ../agent-worker，不纳入本仓
+# 分身 worker 是独立仓库，位于同级目录 ../lg-agent-worker，不纳入本仓

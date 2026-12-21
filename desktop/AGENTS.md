@@ -9,16 +9,16 @@
 ```
 LBuilder/
 ├─ main-app/          # 本仓（公开）：core/ 共享包 + desktop/ 桌面端 + mobile/ 鸿蒙端
-├─ agent-worker/      # 无头 worker（私有，独立 git 仓，即 dobuilder-agent-worker）
+├─ lg-agent-worker/   # 无头 worker（私有，独立 git 仓，远端仍叫 dobuilder-agent-worker）
 ├─ weex-lite/         # 插件脚本 UI 协议与模板（独立仓）
-├─ server/            # 云端 worker（TS）+ server_manager（Go）
-├─ admin/             # 统一管理台（manage_console）
+├─ lg-server/         # 云端 worker（TS）+ server_manager（Go）
+├─ lg-admin/          # 统一管理台（原 manage_console）
 ├─ plugins/           # 仓库内的示例/官方插件
 └─ doc/
 ```
 
 本文件位于 `main-app/desktop/`，其中所有 `core/...`、`mobile/...` 路径都相对 **main-app 仓库根**；
-`../server`、`../agent-worker`、`../admin` 是同一工作区的兄弟仓。
+`../lg-server`、`../lg-agent-worker`、`../lg-admin` 是同一工作区的兄弟仓。
 
 ## 开工前先同步远端（必做）
 
@@ -273,7 +273,7 @@ Flutter 的「提醒中心」只是它的一个客户端；外部应用用 `remi
 ## 无头 Agent / 分身包结构
 
 - **运行时已迁出主仓**：无头 worker（协议、连接、能力、runtime、CLI、三平台构建脚本）
-  在独立仓库 `dobuilder-agent-worker`（本地并列检出在 `../agent-worker`，不纳入本仓）。
+  在独立仓库 `dobuilder-agent-worker`（本地并列检出在 `../lg-agent-worker`，不纳入本仓）。
   主仓只保留 `core/agent_protocol`：实例目录约定、控制面传输与客户端、Windows toast
   脚本。**改控制面协议要两个仓库同时改**，这里和那边各有一份 `core/agent_protocol`。
   主仓不再有 `agent/` 目录、`tool/build_agent_*.sh`、能力文档生成门禁（`cap docs --check`
@@ -458,7 +458,7 @@ Flutter 的「提醒中心」只是它的一个客户端；外部应用用 `remi
   （接收 `bot_parse`，调用 OpenAI 兼容 `/chat/completions` 解析后回 `bot_parse_result`）。
   不注册本机能力、不执行任务、不读写本机数据；构建用 `devecocli build`，不要手敲 hvigor。
   代码分层：`net/DbLink`（连接）、`net/DbHttp`（登录与终端）、`net/DbLlm`（大模型）、
-  `services/DbAgent`（解析与派发）、`pages/Index`（界面）；改协议先对齐 `core/chat_core` 与 `../server/src/room.ts`。
+  `services/DbAgent`（解析与派发）、`pages/Index`（界面）；改协议先对齐 `core/chat_core` 与 `../lg-server/src/room.ts`。
 
 - 管理员重置认证器是独立 Flutter Windows 桌面应用 `admin_console/`（包名
   `dobuilder_admin`），不接入主力端账号页。`ADMIN_TOKEN` 只存在内存里，关闭窗口

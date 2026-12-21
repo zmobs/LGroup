@@ -106,7 +106,7 @@ finally {
 }
 
 # 服务端与独立管理台已拆到各自仓库，门禁在那里单独跑：
-#   ../server（npm run typecheck + npm test）、../admin（flutter analyze/test）。
+#   ../lg-server（npm run typecheck + npm test）、../lg-admin（flutter analyze/test）。
 
 # 禁止"远程假成功"硬规则门禁：执行端任何路径都不允许 detached / nohup 丢结果。
 # 命中以下任一即失败：

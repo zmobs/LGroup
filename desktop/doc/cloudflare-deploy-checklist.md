@@ -100,18 +100,18 @@ npm run db:migrate:remote
 ```
 
 提示 `About to apply N migrations` 时输入 `y`。会执行
-[0001_init.sql](../server/migrations/0001_init.sql)（`terminals`）、
-[0002_usage.sql](../server/migrations/0002_usage.sql)（`usage_daily`）、
-[0003_avatar.sql](../server/migrations/0003_avatar.sql)（`terminals.avatar`，终端聊天室换头像用）、
-[0004_pairing.sql](../server/migrations/0004_pairing.sql)（配对码）、
-[0005_server_owner.sql](../server/migrations/0005_server_owner.sql)（主终端）、
-[0006_terminal_slots.sql](../server/migrations/0006_terminal_slots.sql)（终端名额）、
-[0007_slot_capabilities.sql](../server/migrations/0007_slot_capabilities.sql)（名额能力）和
-[0008_slot_bot_identity.sql](../server/migrations/0008_slot_bot_identity.sql)（名额即机器人：`chat_enabled` / `approval_mode` / `bot_id`）。
+[0001_init.sql](../lg-server/migrations/0001_init.sql)（`terminals`）、
+[0002_usage.sql](../lg-server/migrations/0002_usage.sql)（`usage_daily`）、
+[0003_avatar.sql](../lg-server/migrations/0003_avatar.sql)（`terminals.avatar`，终端聊天室换头像用）、
+[0004_pairing.sql](../lg-server/migrations/0004_pairing.sql)（配对码）、
+[0005_server_owner.sql](../lg-server/migrations/0005_server_owner.sql)（主终端）、
+[0006_terminal_slots.sql](../lg-server/migrations/0006_terminal_slots.sql)（终端名额）、
+[0007_slot_capabilities.sql](../lg-server/migrations/0007_slot_capabilities.sql)（名额能力）和
+[0008_slot_bot_identity.sql](../lg-server/migrations/0008_slot_bot_identity.sql)（名额即机器人：`chat_enabled` / `approval_mode` / `bot_id`）。
 后续迁移（0009–0014）一并执行，其中
-[0013_slot_allow_write_auto.sql](../server/migrations/0013_slot_allow_write_auto.sql)
+[0013_slot_allow_write_auto.sql](../lg-server/migrations/0013_slot_allow_write_auto.sql)
 给名额加 `allow_write_auto`：自动审批模式下是否允许复核器放行写操作（默认关）；
-[0014_slot_allow_medium_auto.sql](../server/migrations/0014_slot_allow_medium_auto.sql)
+[0014_slot_allow_medium_auto.sql](../lg-server/migrations/0014_slot_allow_medium_auto.sql)
 加 `allow_medium_auto`：是否允许自动批准 L2（部分可逆）写操作（默认关）。
 
 验收：
