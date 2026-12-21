@@ -81,23 +81,28 @@
     },
     "compatibility": {
       "type": "object",
+      "description": "插件只在桌面主终端承载；空集合表示在宿主允许的平台上不额外限制。satellite 与非桌面平台仅兼容读取旧清单，新发布不得声明。",
       "properties": {
         "roles": {
           "type": "array",
           "items": {
             "type": "string",
             "enum": [
-              "primary",
-              "satellite"
-            ]
+              "primary"
+            ],
+            "description": "仅 primary 有效；satellite 已废弃"
           }
         },
         "platforms": {
           "type": "array",
           "items": {
             "type": "string",
-            "pattern": "^[a-z][a-z0-9_]*$",
-            "description": "windows / macos / linux"
+            "enum": [
+              "windows",
+              "macos",
+              "linux"
+            ],
+            "description": "桌面主终端平台"
           }
         }
       },

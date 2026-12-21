@@ -58,4 +58,54 @@ void main() {
       expect(result.manifest, isNull);
     });
   });
+
+  group('validatePluginPackageForPublish', () {
+    test('合法清单通过发布校验', () {
+      final result = validatePluginPackageForPublish(
+        manifestJson: mottoManifest(),
+        uiJson: mottoUi(),
+      );
+      expect(result.ok, isTrue, reason: result.issues.join('\n'));
+    });
+
+    test('satellite 与非桌面平台在发布校验中拒绝，普通读取仅警告', () {
+      final manifest = mottoManifest();
+      manifest['compatibility'] = <String, Object?>{
+        'roles': <Object?>['satellite'],
+        'platforms': <Object?>['android'],
+      };
+      final read = validatePluginPackage(
+        manifestJson: manifest,
+        uiJson: mottoUi(),
+      );
+      expect(read.hasErrors, isFalse);
+      expect(read.issues.any((issue) => !issue.isError), isTrue);
+
+      final publish = validatePluginPackageForPublish(
+        manifestJson: manifest,
+        uiJson: mottoUi(),
+      );
+      expect(publish.hasErrors, isTrue);
+      expect(
+        publish.issues.where((issue) => issue.isError).map((e) => e.message),
+        containsAll(<String>[
+          '新发布不接受已废弃角色「satellite」：插件只在桌面主终端承载',
+          '新发布不接受非桌面平台「android」：只允许 windows / macos / linux',
+        ]),
+      );
+    });
+
+    test('空 compatibility 继续表示宿主允许平台上不额外限制', () {
+      final manifest = mottoManifest();
+      manifest['compatibility'] = <String, Object?>{
+        'roles': <Object?>[],
+        'platforms': <Object?>[],
+      };
+      final result = validatePluginPackageForPublish(
+        manifestJson: manifest,
+        uiJson: mottoUi(),
+      );
+      expect(result.ok, isTrue, reason: result.issues.join('\n'));
+    });
+  });
 }

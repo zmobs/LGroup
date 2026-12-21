@@ -98,8 +98,8 @@
 | `uiKind` | 否 | `builtin` / `declarative` / `web`，缺省 `declarative`；`web` 当前一律禁用 |
 | `builtinId` | 条件 | `uiKind=builtin` 时必填，指向 `PluginCatalog` 的内置 id（如 `motto`） |
 | `permissions` | 否 | 权限 id 数组，只接受 `storage / network / clipboard / process / notifications / files / native`；v1 只声明不授权 |
-| `compatibility.roles` | 否 | `primary` / `satellite`；空数组 = 不限 |
-| `compatibility.platforms` | 否 | `windows` / `macos` / `linux`；空数组 = 不限 |
+| `compatibility.roles` | 否 | 仅 `primary` 有效；`satellite` 已废弃、新发布拒绝（旧清单兼容读取）；空数组 = 在宿主允许的平台上不额外限制 |
+| `compatibility.platforms` | 否 | 仅 `windows` / `macos` / `linux`，移动平台新发布拒绝；空数组 = 在宿主允许的平台上不额外限制 |
 | `ui` | 条件 | 包内相对路径；`declarative` 必须指向 `.json`，`web` 必须指向 `.html`，`builtin` 不需要 |
 | `cleanup` | 否 | 包内清理规则 `.json` 相对路径；宿主加载/安装时解析校验，契约见 [plugin-cleanup-spec.md](./plugin-cleanup-spec.md) |
 | `uses` | 是 | 动作 id 列表，必须全部已注册；否则插件禁用并给出原因 |

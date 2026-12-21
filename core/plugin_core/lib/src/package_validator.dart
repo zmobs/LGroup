@@ -1,4 +1,5 @@
 import 'cleanup.dart';
+import 'compatibility.dart';
 import 'manifest.dart';
 import 'ui_document.dart';
 import 'validation.dart';
@@ -67,6 +68,53 @@ PluginPackageValidation validatePluginPackage({
     manifest: manifest,
     document: uiResult.value,
     cleanup: cleanup,
+    issues: issues,
+  );
+}
+
+/// 新发布校验：在普通包校验之上，把宿主边界相关的警告升级为错误。
+///
+/// 普通 [validatePluginPackage] 只收集警告，保证已发布旧包仍可读；发布新包时
+/// 用本函数拒绝 `satellite` 角色声明与非桌面平台声明，避免继续产出宿主永远
+/// 不会加载的包。客户端侧仍有宿主门禁兜底（见 `plugin-host-boundary.md`）。
+PluginPackageValidation validatePluginPackageForPublish({
+  required Object? manifestJson,
+  required Object? uiJson,
+  Object? cleanupJson,
+}) {
+  final result = validatePluginPackage(
+    manifestJson: manifestJson,
+    uiJson: uiJson,
+    cleanupJson: cleanupJson,
+  );
+  final compatibility = result.manifest?.compatibility;
+  if (compatibility == null) {
+    return result;
+  }
+  final issues = <PluginIssue>[...result.issues];
+  if (compatibility.roles.any((role) => role.isDeprecated)) {
+    issues.add(
+      const PluginIssue(
+        'manifest.compatibility.roles',
+        '新发布不接受已废弃角色「satellite」：插件只在桌面主终端承载',
+      ),
+    );
+  }
+  for (final platform in compatibility.platforms) {
+    if (kPluginHostDesktopPlatformIds.contains(platform)) {
+      continue;
+    }
+    issues.add(
+      PluginIssue(
+        'manifest.compatibility.platforms',
+        '新发布不接受非桌面平台「$platform」：只允许 windows / macos / linux',
+      ),
+    );
+  }
+  return PluginPackageValidation(
+    manifest: result.manifest,
+    document: result.document,
+    cleanup: result.cleanup,
     issues: issues,
   );
 }

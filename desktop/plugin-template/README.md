@@ -32,7 +32,9 @@ scripts/package.py            打 zip + 纯 SHA256 旁路（GitHub 路径用）
 1. 把本目录复制到任意本地目录，改 `manifest.json`：
    - `id` 改成反向域名（如 `com.example.demo`）；
    - `name` / `description` / `version`；
-   - `compatibility.platforms` 按实际支持的平台填写；
+   - `compatibility.platforms` 只填 `windows` / `macos` / `linux`（桌面主终端），
+     留空表示在宿主允许的平台上不额外限制；`roles` 只接受 `primary`，
+     不要声明 `satellite` 或移动平台（新发布会被拒绝）；
    - `uses` 只保留插件真正调用的宿主动作。
 2. 校验并本地打包：
 

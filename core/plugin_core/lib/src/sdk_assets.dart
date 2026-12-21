@@ -131,14 +131,20 @@ Map<String, Object?> buildManifestSchema() {
         description: 'uiKind=builtin 时指向宿主内置页',
       ),
       'compatibility': _objectSchema(
+        description:
+            '插件只在桌面主终端承载；空集合表示在宿主允许的平台上不额外限制。'
+            'satellite 与非桌面平台仅兼容读取旧清单，新发布不得声明。',
         properties: <String, Object?>{
           'roles': _arraySchema(
-            _stringSchema(values: <String>['primary', 'satellite']),
+            _stringSchema(
+              values: <String>['primary'],
+              description: '仅 primary 有效；satellite 已废弃',
+            ),
           ),
           'platforms': _arraySchema(
             _stringSchema(
-              pattern: r'^[a-z][a-z0-9_]*$',
-              description: 'windows / macos / linux',
+              values: <String>['windows', 'macos', 'linux'],
+              description: '桌面主终端平台',
             ),
           ),
         },

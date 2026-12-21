@@ -1,9 +1,23 @@
 import 'validation.dart';
 
+/// 宿主实际承载插件的桌面主终端平台白名单。
+///
+/// 与 `app_kit` 的 `kPluginHostDesktopPlatformIds`、服务端
+/// `primaryKindForPlatform` 同口径，但不沿用后者「未知平台兜底 desktop」：
+/// 只认这三个显式取值，避免意外放行未知平台。
+const Set<String> kPluginHostDesktopPlatformIds = <String>{
+  'windows',
+  'macos',
+  'linux',
+};
+
 /// 插件声明自己支持的终端角色。
 ///
 /// 与主力端的 `TerminalRole` 一一对应；插件核心包不 import Flutter，
 /// 所以这里保留一份同构枚举，由宿主在加载时做映射。
+///
+/// [PluginRole.satellite] 仅保留字段以便读取旧清单；宿主已不在分身侧承载
+/// 插件，新发布清单不得再声明它（见 `validatePluginPackage` 的发布校验）。
 enum PluginRole {
   primary('primary'),
   satellite('satellite');
@@ -11,6 +25,9 @@ enum PluginRole {
   const PluginRole(this.id);
 
   final String id;
+
+  /// 已废弃、不再承载插件的角色；仅用于兼容读取旧清单。
+  bool get isDeprecated => this == PluginRole.satellite;
 
   static PluginRole? fromId(String value) {
     for (final role in values) {
@@ -37,19 +54,25 @@ final class PluginCompatibility {
 
   bool get isUnrestricted => roles.isEmpty && platforms.isEmpty;
 
-  /// [role] / [platformId] 为 null 表示调用方没有对应上下文：
-  /// 插件声明了限制时按「不支持」处理，避免把受限插件放到未知环境。
+  /// 宿主只在桌面主终端承载插件：角色必须是 [PluginRole.primary]，
+  /// 且平台属于 [kPluginHostDesktopPlatformIds]。
+  ///
+  /// 声明为空仍表示「在宿主允许的平台上不额外限制」：[roles] 为空时不因角色
+  /// 拒绝已确认的 primary，[platforms] 为空时不因平台拒绝已确认的桌面平台。
+  /// 调用方拿不到上下文（null）时按「不支持」处理，避免把受限插件放到未知环境。
   bool supports({required PluginRole? role, required String? platformId}) {
-    if (roles.isNotEmpty) {
-      if (role == null || !roles.contains(role)) {
-        return false;
-      }
+    if (role != PluginRole.primary) {
+      return false;
     }
-    if (platforms.isNotEmpty) {
-      final id = platformId?.trim() ?? '';
-      if (id.isEmpty || !platforms.contains(id)) {
-        return false;
-      }
+    if (roles.isNotEmpty && !roles.contains(PluginRole.primary)) {
+      return false;
+    }
+    final id = platformId?.trim() ?? '';
+    if (!kPluginHostDesktopPlatformIds.contains(id)) {
+      return false;
+    }
+    if (platforms.isNotEmpty && !platforms.contains(id)) {
+      return false;
     }
     return true;
   }
@@ -99,6 +122,16 @@ final class PluginCompatibility {
             );
             continue;
           }
+          if (role.isDeprecated) {
+            issues.add(
+              PluginIssue(
+                '$path.roles[$index]',
+                '角色「$raw」已废弃：插件只在桌面主终端承载，新发布不得声明；'
+                    '旧清单按兼容读取',
+                severity: PluginIssueSeverity.warning,
+              ),
+            );
+          }
           if (!roles.add(role)) {
             issues.add(
               PluginIssue(
@@ -134,6 +167,16 @@ final class PluginCompatibility {
               ),
             );
             continue;
+          }
+          if (!kPluginHostDesktopPlatformIds.contains(id)) {
+            issues.add(
+              PluginIssue(
+                '$path.platforms[$index]',
+                '平台「$id」不是桌面主终端平台，新发布不得声明；'
+                    '旧清单按兼容读取',
+                severity: PluginIssueSeverity.warning,
+              ),
+            );
           }
           if (!platforms.add(id)) {
             issues.add(

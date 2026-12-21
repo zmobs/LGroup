@@ -22,20 +22,20 @@ void main() {
       description: '读取运行日志尾部。',
       parameters: <String, dynamic>{'type': 'object'},
       compatibility: PluginCompatibility(
-        roles: <PluginRole>{PluginRole.satellite},
+        roles: <PluginRole>{PluginRole.primary},
         platforms: <String>{'windows'},
       ),
     );
     expect(
-      descriptor.supports(role: PluginRole.satellite, platformId: 'windows'),
+      descriptor.supports(role: PluginRole.primary, platformId: 'windows'),
       isTrue,
     );
     expect(
-      descriptor.supports(role: PluginRole.primary, platformId: 'windows'),
+      descriptor.supports(role: PluginRole.satellite, platformId: 'windows'),
       isFalse,
     );
     expect(
-      descriptor.supports(role: PluginRole.satellite, platformId: 'macos'),
+      descriptor.supports(role: PluginRole.primary, platformId: 'macos'),
       isFalse,
     );
   });
