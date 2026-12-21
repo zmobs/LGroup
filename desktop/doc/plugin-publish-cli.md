@@ -158,6 +158,11 @@ GitHub 路径下，tag 使用 `<插件id>-v<版本>`（`com.dobuilder.motto-v1.0
 同时兼容老 `v1.2.3` 与新格式。仓库字段在市场上按插件登记，共仓时所有插件填同一个
 `owner/repo` 即可。
 
+远程构建要求仓库里有监听 `*-v*` 的 workflow：从 tag 截出插件目录、只打包该子目录，
+并产出 `manifest.json` / `ui.json` / `<id>-<version>-<target>.zip` / `.sha256`。
+`lg-plugin` 已带 `.github/workflows/release.yml`；管理台「插件 → 发布」也封装了同一条链路。
+`ui.json` 缺失的脚本 UI 插件需要一个 `{}` 占位资产，否则市场 `sync` 会拒绝。
+
 ### 3.4 建仓库
 
 ```bash

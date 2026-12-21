@@ -1,8 +1,10 @@
 name: release-plugin
 
+# 单插件仓库用 v<版本>；monorepo 用 <插件id>-v<版本>，只构建该子目录。
+# monorepo 里每个插件目录需要自带 scripts/package.py（从 plugin-template 复制）。
 on:
   push:
-    tags: ['v*']
+    tags: ['v*', '*-v*']
 
 permissions:
   contents: write
@@ -26,10 +28,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # 1. 构建当前平台的原生产物，输出到 dist/。
+      - name: Resolve plugin directory
+        shell: bash
+        run: |
+          set -euo pipefail
+          ref="$GITHUB_REF_NAME"
+          if [[ "$ref" == *-v* ]]; then
+            dir="${ref%-v*}"
+          else
+            dir="."
+          fi
+          [[ -f "$dir/manifest.json" ]] || { echo "找不到插件目录：$dir"; exit 1; }
+          echo "PLUGIN_DIR=$dir" >> "$GITHUB_ENV"
+
+      # 1. 构建当前平台的原生产物，输出到 <插件目录>/dist/。
       #    纯声明式插件可以只放资源；这一步换成自己的构建命令。
       - name: Build
         shell: bash
+        working-directory: ${{ env.PLUGIN_DIR }}
         run: |
           set -euo pipefail
           mkdir -p dist
@@ -40,6 +56,7 @@ jobs:
       # 2. 打包 + 纯 SHA256 旁路。
       - name: Package
         shell: bash
+        working-directory: ${{ env.PLUGIN_DIR }}
         run: |
           set -euo pipefail
           ${{ matrix.python }} scripts/package.py \
@@ -53,7 +70,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: plugin-${{ matrix.target }}
-          path: release/*
+          path: ${{ env.PLUGIN_DIR }}/release/*
           if-no-files-found: error
 
   release:
@@ -89,6 +106,13 @@ jobs:
           path: .dobuilder
       - name: Validate manifest / ui
         run: |
+          set -euo pipefail
+          ref="$GITHUB_REF_NAME"
+          if [[ "$ref" == *-v* ]]; then
+            dir="$GITHUB_WORKSPACE/${ref%-v*}"
+          else
+            dir="$GITHUB_WORKSPACE"
+          fi
           cd .dobuilder/packages/plugin_core
           dart pub get
-          dart run bin/validate_plugin.dart "$GITHUB_WORKSPACE"
+          dart run bin/validate_plugin.dart "$dir"

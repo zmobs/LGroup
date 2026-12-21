@@ -67,7 +67,7 @@ tag、GitHub token 或 Actions。
 
 ## 关键点
 
-- 插件 id 稳定；tag 必须是 `vX.Y.Z`（仅 GitHub 路径）。
+- 插件 id 稳定；单插件仓库的 tag 是 `vX.Y.Z`，monorepo 用 `<插件id>-v<版本>`（仅 GitHub 路径）。monorepo 里每个插件目录要自带 `scripts/package.py`。
 - `manifest.version` 必须和 tag 去掉 `v` 后一致。
 - `.sha256` 只放 64 位摘要，不能带文件名。
 - 原生 DLL/dylib 需要平台签名（Authenticode / codesign）；模板不替你签名。
