@@ -2,7 +2,7 @@
 # 把 dobuilder-version 编译成单文件（macOS / Linux）。
 #
 # 用法:
-#   bash tool/build_version_cli.sh [输出路径]
+#   bash scripts/build_version_cli.sh [输出路径]
 #   默认输出 dist/version/dobuilder-version
 set -euo pipefail
 

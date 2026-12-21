@@ -2,7 +2,7 @@
 # 构建 macOS 分身 bundle 的纯出包步骤：pub get → flutter build macos → 改 plist → ad-hoc 签名 → 校验。
 #
 # 本脚本只产出 dist 里的 .app，不碰运行中的分身、launchd 服务、/Applications，
-# 也不做安装/重启。本机开发由 tool/build_macos.sh 包一层运维，CI 直接调用本脚本。
+# 也不做安装/重启。本机开发由 scripts/build_macos.sh 包一层运维，CI 直接调用本脚本。
 # 两条路径共用同一段构建逻辑，避免 CI 与本机出现构建参数漂移。
 set -euo pipefail
 
@@ -16,7 +16,7 @@ FLUTTER_BIN="${FLUTTER_BIN:-}"
 
 usage() {
   cat <<'EOF'
-用法: bash tool/build_macos_bundle.sh [选项]
+用法: bash scripts/build_macos_bundle.sh [选项]
 
 默认构建 release 分身到 dist/macos/release/DoBuilder Agent.app，不安装。
 

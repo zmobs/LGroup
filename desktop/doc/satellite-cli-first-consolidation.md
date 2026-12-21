@@ -263,7 +263,7 @@ launchd / systemd
    `automation.run` 缺失已作为已知缺口登记；sensitive 能力在分身端仍默认关闭。
 4. macOS launchd 与 Linux systemd 均可独立完成配对 → 收任务 → 回报全流程。
 5. Windows 上 UI 不再自建 `role=agent`（P3 完成后）。
-6. 代码门禁全绿；Mac `bash tool/build_macos.sh` 产出
+6. 代码门禁全绿；Mac `bash scripts/build_macos.sh` 产出
    `dist/macos/release/DoBuilder Agent.app`。
 
 ## 7. 风险与回滚
@@ -350,7 +350,7 @@ launchd / systemd
   回收靠 R2 生命周期规则，不在请求路径里删对象。
 - 部署增量：建桶 `dobuilder-artifacts`、`wrangler secret put ARTIFACT_TOKEN`、跑 0015 迁移。
 
-已接 CI：`tool/upload_artifact.sh` + 两个 job 的 `Publish to artifact server` 步骤
+已接 CI：`scripts/upload_artifact.sh` + 两个 job 的 `Publish to artifact server` 步骤
 （macOS 传 `agent` 与 `app`，Linux 传 `agent`；配好仓库 Variables `DOBUILDER_SERVER_URL`
 与 Secrets `ARTIFACT_TOKEN` 才执行，未配置整步跳过，`continue-on-error` 不回滚构建）。
 

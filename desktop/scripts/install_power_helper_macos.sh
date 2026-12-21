@@ -14,9 +14,9 @@
 #   - 关机在后台延迟执行，helper 立即返回真实退出码，不会被调用方 15s 超时打断。
 #
 # 用法：
-#   sudo bash tool/install_power_helper_macos.sh              # 安装/更新
-#   sudo bash tool/install_power_helper_macos.sh --uninstall   # 卸载
-#   sudo bash tool/install_power_helper_macos.sh --status      # 查看状态
+#   sudo bash scripts/install_power_helper_macos.sh              # 安装/更新
+#   sudo bash scripts/install_power_helper_macos.sh --uninstall   # 卸载
+#   sudo bash scripts/install_power_helper_macos.sh --status      # 查看状态
 set -euo pipefail
 
 HELPER="/usr/local/libexec/dobuilder-power"
@@ -25,7 +25,7 @@ MODE="install"
 
 usage() {
   cat <<'EOF'
-用法: sudo bash tool/install_power_helper_macos.sh [选项]
+用法: sudo bash scripts/install_power_helper_macos.sh [选项]
 
 选项:
   （无）       安装/更新 helper 与 sudoers 规则
@@ -140,7 +140,7 @@ HELPER_EOF
   log "写入 sudoers：$SUDOERS"
   /usr/bin/tee "$SUDOERS" >/dev/null <<'SUDOERS_EOF'
 # DoBuilder 电源 helper：仅放行固定脚本 + 固定参数形状，NOPASSWD 只作用于这些命令。
-# 由 tool/install_power_helper_macos.sh 生成，请勿手改。
+# 由 scripts/install_power_helper_macos.sh 生成，请勿手改。
 Cmnd_Alias DOBUILDER_POWER = /usr/local/libexec/dobuilder-power shutdown [0-9]*, \
     /usr/local/libexec/dobuilder-power restart [0-9]*, \
     /usr/local/libexec/dobuilder-power --check shutdown [0-9]*, \

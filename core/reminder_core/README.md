@@ -60,11 +60,11 @@ remind dirs --json          # 排查数据目录/存储路径
 ## 编译
 
 ```powershell
-powershell -NoProfile -File tool/build_remind_cli.ps1
+powershell -NoProfile -File scripts/build_remind_cli.ps1
 ```
 
 ```bash
-bash tool/build_remind_cli.sh
+bash scripts/build_remind_cli.sh
 ```
 
 产物默认在 `dist/remind/`，可直接分发给外部应用。

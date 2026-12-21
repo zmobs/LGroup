@@ -22,7 +22,7 @@ SERVICE_SUSPENDED=0
 
 usage() {
   cat <<'EOF'
-用法: bash tool/build_macos.sh [选项]
+用法: bash scripts/build_macos.sh [选项]
 
 默认：构建 release 版分身到 dist/macos/release/DoBuilder Agent.app，不安装。
 
@@ -41,9 +41,9 @@ usage() {
 本地构建成功后会按 SHA 上传，供其他机器复用。可用 --no-release 关闭。
 
 示例:
-  bash tool/build_macos.sh
-  bash tool/build_macos.sh --debug
-  bash tool/build_macos.sh --install
+  bash scripts/build_macos.sh
+  bash scripts/build_macos.sh --debug
+  bash scripts/build_macos.sh --install
 EOF
 }
 
@@ -158,7 +158,7 @@ if [[ "$USE_RELEASE" == 1 && "$MODE" == "release" ]]; then
   log "尝试复用远端产物（当前 commit SHA）"
   REUSE_RC=0
   set +e
-  bash "$ROOT/tool/macos_release.sh" fetch --output "$ROOT/dist/macos"
+  bash "$ROOT/scripts/macos_release.sh" fetch --output "$ROOT/dist/macos"
   REUSE_RC=$?
   set -e
   if [[ "$REUSE_RC" == 0 ]]; then
@@ -178,7 +178,7 @@ if [[ "$REUSE_HIT" == 0 ]]; then
   if [[ -n "$FLUTTER_BIN" ]]; then
     BUNDLE_ARGS+=(--flutter "$FLUTTER_BIN")
   fi
-  bash "$ROOT/tool/build_macos_bundle.sh" "${BUNDLE_ARGS[@]}"
+  bash "$ROOT/scripts/build_macos_bundle.sh" "${BUNDLE_ARGS[@]}"
 
   # 本地构建成功后上传，供同一 commit 的其他机器复用。上传失败不影响本次产物。
   # 退出码 3 = 未配置 token 的主动跳过，不算失败。
@@ -186,7 +186,7 @@ if [[ "$REUSE_HIT" == 0 ]]; then
     log "上传本次产物到 Release"
     UPLOAD_RC=0
     set +e
-    bash "$ROOT/tool/macos_release.sh" upload --output "$ROOT/dist/macos"
+    bash "$ROOT/scripts/macos_release.sh" upload --output "$ROOT/dist/macos"
     UPLOAD_RC=$?
     set -e
     if [[ "$UPLOAD_RC" == 3 ]]; then

@@ -1,7 +1,7 @@
 ﻿# Build the primary Windows app and bundle the pinned worker artifacts.
 #
 # Usage:
-#   powershell -NoProfile -File tool/build_windows.ps1
+#   powershell -NoProfile -File scripts/build_windows.ps1
 #
 # Options:
 #   -WorkerSource DIR   use already built worker artifacts
@@ -26,6 +26,16 @@ $workerRepo = if ($env:DOBUILDER_WORKER_DIR) {
 
 Push-Location $repoRoot
 try {
+    # 仓库搬过目录后 CMakeCache 里的绝对路径会失效，先自检清理，否则 cmake 直接报错。
+    $cache = Join-Path $repoRoot 'build/windows/x64/CMakeCache.txt'
+    if (Test-Path -LiteralPath $cache) {
+        $fwd = $repoRoot.Replace('\', '/')
+        if (-not (Select-String -LiteralPath $cache -SimpleMatch $fwd -Quiet)) {
+            Write-Host 'Stale CMake cache from another path, cleaning build/windows/x64'
+            Remove-Item -LiteralPath (Join-Path $repoRoot 'build/windows/x64') -Recurse -Force
+        }
+    }
+
     Write-Host 'flutter build windows --release'
     & flutter build windows --release
     if ($LASTEXITCODE -ne 0) {

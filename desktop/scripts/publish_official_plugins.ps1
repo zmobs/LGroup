@@ -16,7 +16,7 @@ $cli = Join-Path $root 'dist\pluginctl\pluginctl.exe'
 $artifacts = Join-Path $root 'dist\plugin-artifacts'
 
 if (-not (Test-Path -LiteralPath $cli)) {
-    & (Join-Path $root 'tool\build_plugin_cli.ps1')
+    & (Join-Path $root 'scripts\build_plugin_cli.ps1')
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 

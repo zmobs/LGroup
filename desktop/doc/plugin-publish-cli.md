@@ -28,7 +28,7 @@
 ## 1. 构建
 
 ```powershell
-powershell -NoProfile -File tool/build_plugin_cli.ps1
+powershell -NoProfile -File scripts/build_plugin_cli.ps1
 # 产物：dist\pluginctl\pluginctl.exe
 ```
 

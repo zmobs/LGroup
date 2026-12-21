@@ -2,7 +2,7 @@
 # 把 remind CLI 编译成单文件（macOS / Linux），方便外部应用直接调用。
 #
 # 用法:
-#   bash tool/build_remind_cli.sh [输出路径]
+#   bash scripts/build_remind_cli.sh [输出路径]
 #   默认输出 dist/remind/remind
 set -euo pipefail
 

@@ -226,7 +226,7 @@
 
 ### D5 Worker 构建与版本锁定
 
-- 主仓新增 `tool/worker_release.json`（或 `.lock`）钉住
+- 主仓新增 `scripts/worker_release.json`（或 `.lock`）钉住
   `dobuilder-agent-worker` 的 commit SHA、Windows 产物名与 SHA256。
 - 发布 / 构建 Windows 主终端时按该 commit 获取或构建 worker 产物
   （优先复用 worker 仓库 `satellite-artifacts` 中该 SHA 的 zip，取不到再在
@@ -335,7 +335,7 @@ P3 打包与 Windows 默认启用 → P4 清理收敛。P0 与 P1 在接口敲�
 
 改动：
 
-- 新增 `tool/worker_release.json` 与 Windows 打包步骤（构建/发布脚本或文档化命令），
+- 新增 `scripts/worker_release.json` 与 Windows 打包步骤（构建/发布脚本或文档化命令），
   把同 SHA worker 三件套 + `manifest.json` 放到主终端发布目录的 `worker/windows/`；
   校验脚本检查文件、SHA、构建标签。
 - 主终端启动校验 worker manifest/version；release 不读 `DOBUILDER_WORKER_DIR`。
@@ -427,11 +427,11 @@ P3 打包与 Windows 默认启用 → P4 清理收敛。P0 与 P1 在接口敲�
 
 P3 已落地：
 
-- `tool/worker_release.json` 钉 worker commit / 协议版本 / Windows 三件套；
-- `tool/package_worker_windows.ps1`：把 worker 产物复制到主终端发布目录的
+- `scripts/worker_release.json` 钉 worker commit / 协议版本 / Windows 三件套；
+- `scripts/package_worker_windows.ps1`：把 worker 产物复制到主终端发布目录的
   `worker/windows/`，写 `manifest.json`（commit / version / protocol / SHA256），
   支持 `-Build`、`-AllowDirty` 与 `-Verify`；发布前可只跑校验；
-- `tool/build_windows.ps1`：一键 `flutter build windows --release` + worker 构建
+- `scripts/build_windows.ps1`：一键 `flutter build windows --release` + worker 构建
   （可选复用）+ 打包校验；发布目录直接可运行；
 - release 在 Windows 默认启用委托执行（`DOBUILDER_DELEGATED_EXECUTION`
   编译期默认为 true）；debug 需显式环境变量 `DOBUILDER_DELEGATED_EXECUTION=1`；
@@ -453,8 +453,8 @@ P3 已落地：
 准备：
 
 - 服务端已执行 `0032_terminal_delegations.sql`；
-- `tool/worker_release.json` 的 commit 与实际 worker 提交一致；
-- `powershell -File tool/build_windows.ps1` 成功，发布目录存在
+- `scripts/worker_release.json` 的 commit 与实际 worker 提交一致；
+- `powershell -File scripts/build_windows.ps1` 成功，发布目录存在
   `worker/windows/{dobuilder-agent.exe,dobuilder-runtime.exe,libdobuilder_qjs.dll,manifest.json}`。
 
 逐项验收：

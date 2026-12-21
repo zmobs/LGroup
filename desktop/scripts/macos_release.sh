@@ -30,7 +30,7 @@ ALLOW_DIRTY=0
 
 usage() {
   cat <<'EOF'
-用法: bash tool/macos_release.sh <命令> [选项]
+用法: bash scripts/macos_release.sh <命令> [选项]
 
 命令:
   fetch    按 SHA 从 Release 拉取并校验产物，安装到 dist/<mode>/

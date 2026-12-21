@@ -44,9 +44,9 @@ LBuilder/
 | `desktop/tool/check.ps1` | `packages/xxx` → `../core/xxx`；移除 server / admin 门禁段 |
 | `desktop/tool/architecture_guard.dart` | 扫描根与报告前缀改为 `../core/app_kit/lib` |
 | `desktop/analysis_options.yaml` | 排除 `../core/**`，去掉 admin/manage/worker 项 |
-| `desktop/tool/build_windows.ps1` | worker 仓解析：`DOBUILDER_WORKER_DIR` → `../../lg-agent-worker` → 旧布局；无 worker 时可跳过打包 |
-| `desktop/tool/package_worker_windows.ps1` | 同上三级解析；`worker_release.json` 的 commit 校验保留 |
-| `desktop/tool/worker_release.json` | 锁定 commit 更新为当前 worker HEAD |
+| `desktop/scripts/build_windows.ps1` | worker 仓解析：`DOBUILDER_WORKER_DIR` → `../../lg-agent-worker` → 旧布局；无 worker 时可跳过打包 |
+| `desktop/scripts/package_worker_windows.ps1` | 同上三级解析；`worker_release.json` 的 commit 校验保留 |
+| `desktop/scripts/worker_release.json` | 锁定 commit 更新为当前 worker HEAD |
 | `desktop/.github` | 上移到 `LGroup/.github`：`ci.yaml` 改 `desktop/` + `core/*` 路径并移除 server/admin job；`build-agents.yml` 加 `working-directory: desktop` |
 | `lg-admin/pubspec.yaml` | `../packages/x` → `../LGroup/core/x` |
 | `lg-agent-worker/agent/pubspec.yaml` | 10 条 `../../packages/x` → `../packages/x`（原来指向主仓，单独 clone 解析不到） |

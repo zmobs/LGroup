@@ -505,7 +505,7 @@ cd packages/plugin_core && dart test                # subscriptions 解析
 
 ### 下一步
 
-- [x] 官方插件包已用 `tool/publish_official_plugins.ps1` 全部发布到官方市场
+- [x] 官方插件包已用 `scripts/publish_official_plugins.ps1` 全部发布到官方市场
       （2026-12-20：清理 / Hosts / SQLite / 启动项 / 音乐键盘 / DeepSeek 时段 / OpenCode /
       二维码 / 本机 IP / 系统信息 / 网址收藏，共 11 个；需要 `DOBUILDER_MARKET_ADMIN_TOKEN`）；
 - [ ] 插件市场补「更新」「回退」入口（安装器已有 `switchVersion` / `installedVersions`）；

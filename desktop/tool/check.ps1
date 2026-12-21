@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 
 # UI 规范门禁（doc/ui-conventions.md）以 test/ui_conventions_gate_test.dart 的形式
 # 跑在下面的 flutter test 里；只想快速查一个目录时用：

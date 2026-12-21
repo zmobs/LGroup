@@ -125,4 +125,4 @@ jobs:
 
       - name: Check shell scripts
         # --shell=bash：脚本用了 [[ ]]、数组等 bash 特性。
-        run: shellcheck --shell=bash -S style desktop/tool/*.sh
+        run: shellcheck --shell=bash -S style desktop/scripts/*.sh

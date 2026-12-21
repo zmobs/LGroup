@@ -23,9 +23,9 @@ flutter run -d macos -t lib/main_agent.dart --dart-define=DOBUILDER_ARTIFACT=sat
 一键构建分身端（默认 release，自动定位 Flutter 与 CocoaPods，并绕开 Ruby 2.6 的 pod 启动问题，不需要配 PATH）：
 
 ```bash
-bash tool/build_macos.sh           # release → dist/macos/release/DoBuilder Agent.app
-bash tool/build_macos.sh --debug   # 快速迭代 → dist/macos/debug/
-bash tool/build_macos.sh --install # 构建后装到 /Applications，旧版留 *.app.bak，并打开分身
+bash scripts/build_macos.sh           # release → dist/macos/release/DoBuilder Agent.app
+bash scripts/build_macos.sh --debug   # 快速迭代 → dist/macos/debug/
+bash scripts/build_macos.sh --install # 构建后装到 /Applications，旧版留 *.app.bak，并打开分身
 ```
 
 构建前如果检测到分身正在运行，脚本会先优雅退出它，避免替换 `dist/` 下同一路径时碰到运行中的 bundle；构建完成后默认从**新产物**自动重启。加 `--no-restart` 可只退出不重启；`--install` 模式下由安装后的打开动作完成重启（配合 `--no-open` 则不启动）。
@@ -35,7 +35,7 @@ bash tool/build_macos.sh --install # 构建后装到 /Applications，旧版留 *
 如需在 Mac 上临时装主力端（非日常路径），旧脚本仍可用：
 
 ```bash
-bash tool/install_macos.sh
+bash scripts/install_macos.sh
 ```
 
 首次构建会联网下载 SQLCipher（pubspec 的 hooks 配置）与 libmpv 预编译框架，网络受限时先配好代理。应用为 ad-hoc 签名，本机使用无需开发者账号；拷到其他 Mac 首次打开若被 Gatekeeper 拦，执行 `xattr -dr com.apple.quarantine "/Applications/DoBuilder Agent.app"`。

@@ -1,8 +1,8 @@
-# 把 remind CLI 编译成单文件，方便外部应用直接调用，不用装 Dart SDK。
+﻿# 把 remind CLI 编译成单文件，方便外部应用直接调用，不用装 Dart SDK。
 #
 # 用法:
-#   powershell -NoProfile -File tool/build_remind_cli.ps1
-#   powershell -NoProfile -File tool/build_remind_cli.ps1 -Output dist\remind\remind.exe
+#   powershell -NoProfile -File scripts/build_remind_cli.ps1
+#   powershell -NoProfile -File scripts/build_remind_cli.ps1 -Output dist\remind\remind.exe
 #
 # 产物默认在 dist\remind\remind.exe；同一份源码也能在 macOS/Linux 上
 # `dart compile exe ../core/reminder_core/bin/remind.dart` 出对应平台的二进制。

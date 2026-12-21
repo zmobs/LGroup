@@ -42,11 +42,11 @@
 构建：
 
 ```powershell
-powershell -NoProfile -File tool/build_version_cli.ps1      # dist/version/dobuilder-version.exe
+powershell -NoProfile -File scripts/build_version_cli.ps1      # dist/version/dobuilder-version.exe
 ```
 
 ```bash
-bash tool/build_version_cli.sh                              # dist/version/dobuilder-version
+bash scripts/build_version_cli.sh                              # dist/version/dobuilder-version
 ```
 
 运行（在主终端本机，读它已保存的终端凭据）：

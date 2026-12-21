@@ -46,7 +46,7 @@ jobs:
       # 复用本机构建脚本的同一段纯出包逻辑，参数不会漂移。
       # 产物目录用 runner 临时目录，避免污染 workspace 与 upload-artifact 的扫描范围。
       - name: Build and sign bundle
-        run: bash tool/build_macos_bundle.sh --release --output "$RUNNER_TEMP/dobuilder-out"
+        run: bash scripts/build_macos_bundle.sh --release --output "$RUNNER_TEMP/dobuilder-out"
 
       # 先核对 manifest 里的产物路径与 ad-hoc 签名，再打包上传。
       - name: Verify bundle
@@ -79,7 +79,7 @@ jobs:
           DOBUILDER_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DOBUILDER_GITHUB_REPO: ${{ github.repository }}
         run: |
-          bash tool/macos_release.sh upload --allow-dirty \
+          bash scripts/macos_release.sh upload --allow-dirty \
             --sha "$GITHUB_SHA" \
             --output "$RUNNER_TEMP/dobuilder-out" \
             --app "$RUNNER_TEMP/dobuilder-out/release/DoBuilder Agent.app"
@@ -103,4 +103,4 @@ jobs:
           # 让桶里的文件名与 Release asset 一致。
           app_zip="$RUNNER_TEMP/DoBuilder-Agent-macos-$GITHUB_SHA.zip"
           cp "$RUNNER_TEMP/DoBuilder-Agent-macos.zip" "$app_zip"
-          bash tool/upload_artifact.sh "$app_zip" macos "$arch" app
+          bash scripts/upload_artifact.sh "$app_zip" macos "$arch" app

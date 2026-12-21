@@ -3,7 +3,7 @@
 #
 # 用法：
 #   ARTIFACT_SERVER=https://… ARTIFACT_TOKEN=… \
-#     bash tool/upload_artifact.sh <文件> <platform> <arch> <kind>
+#     bash scripts/upload_artifact.sh <文件> <platform> <arch> <kind>
 #
 # 只为 CI 服务：sha 取当前提交（`$GITHUB_SHA`），sha256 现算，产物原样上传、
 # 不做二次打包。真正「哪个组合能收」由服务端白名单决定（server/src/artifacts.ts）。

@@ -1,7 +1,7 @@
 ﻿# 把同版本 worker 产物打进主终端 Windows 发布目录的 worker/windows/。
 #
 # 用法（先 flutter build windows --release）：
-#   powershell -NoProfile -File tool/package_worker_windows.ps1 `
+#   powershell -NoProfile -File scripts/package_worker_windows.ps1 `
 #     -Target build/windows/x64/runner/Release
 #
 # 可选：

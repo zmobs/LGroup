@@ -31,10 +31,10 @@ fork 的 PR 拿不到 secret，但错误的触发器会让凭据暴露给可被�
 
 ## 本地打包时怎么对上
 
-`desktop/tool/package_worker_windows.ps1` 按这个顺序找 worker：环境变量
+`desktop/scripts/package_worker_windows.ps1` 按这个顺序找 worker：环境变量
 `DOBUILDER_WORKER_DIR` → 工作区兄弟目录 `../../lg-agent-worker` → 旧的仓内目录。
 
-它还会校验 `tool/worker_release.json` 里的 `commit` 与实际 worker HEAD 一致：换版本后
+它还会校验 `scripts/worker_release.json` 里的 `commit` 与实际 worker HEAD 一致：换版本后
 要把该字段改成新构建的 commit，否则打包会直接报 mismatch（本地调试可加 `-AllowDirty`）。
 
 `build_windows.ps1` 在没有 worker 时不会失败：加 `-SkipWorkerBuild` 会跳过 worker 打包，

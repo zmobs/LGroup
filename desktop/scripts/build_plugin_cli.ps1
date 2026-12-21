@@ -1,11 +1,11 @@
-# Build the vault CLI as a single executable.
+# Build pluginctl as a single executable.
 #
 # Usage:
-#   powershell -NoProfile -File tool/build_vault_cli.ps1
-#   powershell -NoProfile -File tool/build_vault_cli.ps1 -Output dist\vault\vault.exe
+#   powershell -NoProfile -File scripts/build_plugin_cli.ps1
+#   powershell -NoProfile -File scripts/build_plugin_cli.ps1 -Output dist\pluginctl\pluginctl.exe
 #
 # The same entry point works on macOS/Linux:
-#   dart compile exe ../core/vault_access_core/bin/vault.dart
+#   dart compile exe ../core/plugin_publish_core/bin/pluginctl.dart
 param(
     [string]$Output = '',
     [switch]$SkipPubGet
@@ -14,9 +14,9 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $root = Split-Path -Parent $PSScriptRoot
-$package = Join-Path $root '../core/vault_access_core'
+$package = Join-Path $root '../core/plugin_publish_core'
 if (-not $Output) {
-    $Output = Join-Path $root 'dist/vault/vault.exe'
+    $Output = Join-Path $root 'dist/pluginctl/pluginctl.exe'
 }
 
 $outputDir = Split-Path -Parent $Output
@@ -30,7 +30,7 @@ try {
         dart pub get
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
-    dart compile exe bin/vault.dart -o $Output
+    dart compile exe bin/pluginctl.dart -o $Output
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 finally {
@@ -40,4 +40,5 @@ finally {
 Write-Host "Built: $Output"
 Write-Host 'Try:'
 Write-Host ('  "{0}" help' -f $Output)
+Write-Host ('  "{0}" validate plugin-template' -f $Output)
 Write-Host ('  "{0}" status --json' -f $Output)

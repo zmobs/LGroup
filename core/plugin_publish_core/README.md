@@ -19,7 +19,7 @@ Flutter 发布页）共用。
 构建 CLI：
 
 ```powershell
-powershell -NoProfile -File tool/build_plugin_cli.ps1
+powershell -NoProfile -File scripts/build_plugin_cli.ps1
 ```
 
 门禁：

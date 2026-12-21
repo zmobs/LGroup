@@ -1,8 +1,8 @@
-# 把 dobuilder-version 编译成单文件，方便主终端本机直接巡检分身版本。
+﻿# 把 dobuilder-version 编译成单文件，方便主终端本机直接巡检分身版本。
 #
 # 用法:
-#   powershell -NoProfile -File tool/build_version_cli.ps1
-#   powershell -NoProfile -File tool/build_version_cli.ps1 -Output dist\version\dobuilder-version.exe
+#   powershell -NoProfile -File scripts/build_version_cli.ps1
+#   powershell -NoProfile -File scripts/build_version_cli.ps1 -Output dist\version\dobuilder-version.exe
 #
 # 产物默认在 dist\version\dobuilder-version.exe；同一份源码也能在 macOS/Linux 上
 # `dart compile exe ../core/satellite_core/bin/dobuilder_version.dart` 出对应平台的二进制。

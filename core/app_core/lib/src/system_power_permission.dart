@@ -103,7 +103,7 @@ extension MacOsPowerPermissionCode on MacOsPowerPermissionState {
 
 /// 内置 helper 脚本内容。
 ///
-/// 与 `tool/install_power_helper_macos.sh` 内嵌的 helper 保持一致；改动须同步两处。
+/// 与 `scripts/install_power_helper_macos.sh` 内嵌的 helper 保持一致；改动须同步两处。
 /// 只接受 shutdown|restart + 5~600 秒，root:wheel 0755，后台延迟执行，无注入面。
 const String kMacOsPowerHelperScript = r'''#!/bin/bash
 # DoBuilder 窄权限电源 helper。仅接受 shutdown|restart + 5~600 秒。
@@ -148,7 +148,7 @@ exit 0
 
 /// 内置 sudoers 规则内容。
 ///
-/// 与 `tool/install_power_helper_macos.sh` 内嵌的 sudoers 保持一致；改动须同步两处。
+/// 与 `scripts/install_power_helper_macos.sh` 内嵌的 sudoers 保持一致；改动须同步两处。
 const String kMacOsPowerSudoersScript =
     r'''# DoBuilder 电源 helper：仅放行固定脚本 + 固定参数形状，NOPASSWD 只作用于这些命令。
 # 由 DoBuilder 分身「电源权限」引导安装，请勿手改。

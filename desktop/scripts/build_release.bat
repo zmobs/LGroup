@@ -4,25 +4,36 @@ setlocal EnableExtensions
 cd /d "%~dp0.."
 set "PROJECT_ROOT=%CD%"
 
-set "PACKAGE_NAME=DoBuilder-debug"
-set "BUILD_DIR=%PROJECT_ROOT%\build\windows\x64\runner\Debug"
+set "PACKAGE_NAME=DoBuilder-release"
+set "BUILD_DIR=%PROJECT_ROOT%\build\windows\x64\runner\Release"
 set "DIST_ROOT=%PROJECT_ROOT%\dist"
 set "PACKAGE_DIR=%DIST_ROOT%\%PACKAGE_NAME%"
 set "ZIP_PATH=%DIST_ROOT%\%PACKAGE_NAME%.zip"
 
-echo === DoBuilder debug build ===
+echo === DoBuilder release build ===
 echo Project: %PROJECT_ROOT%
+
+rem CMakeCache.txt 里记的是绝对路径：仓库搬过目录后缓存会指向旧路径，直接构建会报
+rem "directory ... is different than ... where CMakeCache.txt was created"。这里先自检。
+set "PROJECT_FWD=%PROJECT_ROOT:\=/%"
+if exist "%PROJECT_ROOT%\build\windows\x64\CMakeCache.txt" (
+    findstr /C:"%PROJECT_FWD%" "%PROJECT_ROOT%\build\windows\x64\CMakeCache.txt" >nul 2>nul
+    if errorlevel 1 (
+        echo Stale CMake cache from another path, cleaning build\windows\x64
+        rmdir /s /q "%PROJECT_ROOT%\build\windows\x64"
+    )
+)
 
 call flutter pub get
 if errorlevel 1 goto :error
 
-powershell -NoProfile -ExecutionPolicy Bypass -File "%PROJECT_ROOT%\tool\generate_build_info.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%PROJECT_ROOT%\scripts\generate_build_info.ps1"
 if errorlevel 1 goto :error
 
 rem Build date is read at runtime from the executable mtime (packaging keeps
 rem timestamps). Never pass a changing --dart-define: it makes flutter's build
 rem cache unreusable and keeps growing it.
-call flutter build windows --debug
+call flutter build windows --release
 if errorlevel 1 goto :error
 
 if not exist "%BUILD_DIR%\do_builder.exe" (
@@ -35,7 +46,7 @@ rem the runner exe. Stamp it so the About dialog shows this build's time.
 powershell -NoProfile -Command "(Get-Item '%BUILD_DIR%\do_builder.exe').LastWriteTime = Get-Date"
 if errorlevel 1 goto :error
 
-set "BACKUP_DIR=%TEMP%\DoBuilder-debug-data"
+set "BACKUP_DIR=%TEMP%\DoBuilder-release-data"
 if exist "%BACKUP_DIR%" rmdir /s /q "%BACKUP_DIR%"
 if exist "%PACKAGE_DIR%\data\do_builder.db" (
     mkdir "%BACKUP_DIR%" >nul 2>nul
@@ -72,7 +83,7 @@ if exist "%BACKUP_DIR%" (
     rmdir /s /q "%BACKUP_DIR%"
 )
 
-set "ZIP_STAGE=%TEMP%\DoBuilder-debug-zip"
+set "ZIP_STAGE=%TEMP%\DoBuilder-release-zip"
 if exist "%ZIP_STAGE%" rmdir /s /q "%ZIP_STAGE%"
 mkdir "%ZIP_STAGE%"
 robocopy "%BUILD_DIR%" "%ZIP_STAGE%\%PACKAGE_NAME%" /E /NFL /NDL /NJH /NJS /NP >nul
@@ -95,7 +106,7 @@ if errorlevel 1 goto :error
 rmdir /s /q "%ZIP_STAGE%"
 
 echo.
-echo Debug package created:
+echo Release package created:
 echo   Folder: %PACKAGE_DIR%
 echo   Zip:    %ZIP_PATH%
 goto :success

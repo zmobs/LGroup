@@ -147,7 +147,7 @@ Mac 端日常只需要分身端；主力端在 Windows 构建。在本项目里*
 都必须立即运行下面的脚本来更新 release 分身产物：
 
 ```bash
-bash tool/build_macos.sh
+bash scripts/build_macos.sh
 ```
 
 脚本默认**先按当前 HEAD 的完整 commit SHA 尝试从 GitHub Release 拉取已构建的产物**；
@@ -184,15 +184,15 @@ Linux runner 固定 `ubuntu-22.04`（glibc 2.35）：产物绑 runner 的 glibc�
 
 - token 配置（私有仓库，需要 repo 读写权限）：环境变量 `DOBUILDER_GITHUB_TOKEN`，
   或写入 `~/.config/dobuilder/github_token`（单行纯 token）。未配置时整套复用自动跳过，
-  行为与改造前完全一致；可用 `bash tool/macos_release.sh info` 查看解析结果。
+  行为与改造前完全一致；可用 `bash scripts/macos_release.sh info` 查看解析结果。
 - `worktree` 有未提交改动时产物与 SHA 不一一对应，复用与上传都会自动跳过，避免污染同 SHA 的产物。
   CI 的 `sed` 只改下载镜像配置、产物仍对应 `GITHUB_SHA`，故 workflow 上传时带 `--allow-dirty` 显式豁免。
 - 可选分发通道：仓库 Variables 配 `DOBUILDER_SERVER_URL`、Secrets 配 `ARTIFACT_TOKEN` 后，
-  出包 workflow 会额外把产物 `PUT /api/artifacts/upload`（`tool/upload_artifact.sh`），
+  出包 workflow 会额外把产物 `PUT /api/artifacts/upload`（`scripts/upload_artifact.sh`），
   服务端存 R2 并按 `(platform, arch, kind)` 维护 `latest.json`；未配对的新设备用一次性
   配对码换 10 分钟票据下载（`POST /api/artifacts/ticket` → `GET /api/artifacts/download`）。
   未配置这两个值时整步跳过，行为与改造前一致。契约见 `doc/satellite-cli-first-consolidation.md` §10.1。
-- 需要强制本地构建时用 `bash tool/build_macos.sh --no-release`。
+- 需要强制本地构建时用 `bash scripts/build_macos.sh --no-release`。
 - 产物校验四重：SHA256 校验文件、`codesign -v`、bundle id `com.dobuilder.agent`、
   `com.apple.security.files.user-selected.read-write` entitlement，任一不满足即拒绝复用。
 
@@ -236,7 +236,7 @@ Flutter 的「提醒中心」只是它的一个客户端；外部应用用 `remi
   `severity`、`source`；`id` 就是幂等键（`--dedupe`），重复投递只留第一条。
 - CLI：`add / list / show / ack / cancel / import / dirs`，`--json` 输出
   `{"ok":…,"data":…}`，退出码 0/2/3/4；相对时间 `--in 10m`。编译用
-  `tool/build_remind_cli.ps1`（或 `.sh`），产物在 `dist/remind/`。
+  `scripts/build_remind_cli.ps1`（或 `.sh`），产物在 `dist/remind/`。
 - 门禁：`cd core/reminder_core && dart pub get && dart format --output=none
   --set-exit-if-changed . && dart analyze && dart test`（CI job `reminder_core`，
   本地随 `tool/check.ps1` 一起跑）。`no_flutter_import_test` 守住反向依赖。
@@ -279,7 +279,7 @@ Flutter 的「提醒中心」只是它的一个客户端；外部应用用 `remi
 - **worker 产物由本仓 CI 构建**：`.github/workflows/build-satellite.yml` 用只读凭据
   （`WORKER_REPO_TOKEN`）拉私有源码，借用公开仓的不计分钟额度出 linux/windows/macos
   三平台产物；配置与产物去向见 `doc/satellite-ci.md`。本地打包按
-  `tool/worker_release.json` 锁定的 commit 校验，换版本要同步该字段。
+  `scripts/worker_release.json` 锁定的 commit 校验，换版本要同步该字段。
 - 无头运行时是纯 Dart 单包（worker 仓库的 `agent/`，不 import Flutter、不读主力端数据层）：
   - 公共入口 `agent/lib/dobuilder_agent.dart`；宿主只引用这个入口，不直接 import `src/`。
   - `agent/lib/src/` 按协议、连接、能力、控制面、凭据、日志分文件。
@@ -388,7 +388,7 @@ Flutter 的「提醒中心」只是它的一个客户端；外部应用用 `remi
   ```
   cd core/satellite_core && dart pub get && dart format --output=none --set-exit-if-changed . && dart analyze && dart test
   ```
-  构建 CLI 用 `tool/build_version_cli.ps1` / `.sh`（产物 `dist/version/`），不要手敲 `dart compile exe`。
+  构建 CLI 用 `scripts/build_version_cli.ps1` / `.sh`（产物 `dist/version/`），不要手敲 `dart compile exe`。
 
 - 能力模块在纯 Dart 包 `core/capability_core`（`dobuilder_capability_core`）：
   `CapabilitySpec` / `CapabilityDescriptor` / `CapabilityRegistry` / `CapabilityHost`

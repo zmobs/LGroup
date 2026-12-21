@@ -94,7 +94,7 @@
 构建：
 
 ```powershell
-powershell -NoProfile -File tool/build_vault_cli.ps1
+powershell -NoProfile -File scripts/build_vault_cli.ps1
 # 产物：dist/vault/vault.exe
 ```
 
