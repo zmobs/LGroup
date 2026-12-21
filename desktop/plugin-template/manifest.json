@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "apiVersion": 1,
+  "hostApiVersion": 1,
+  "uiSchemaVersion": 1,
+  "id": "com.example.demo",
+  "name": "示例插件",
+  "version": "1.0.0",
+  "description": "复制这个模板后改成自己的插件。",
+  "minAppVersion": "1.0.0",
+  "uiKind": "declarative",
+  "compatibility": {
+    "roles": [],
+    "platforms": ["windows", "macos"]
+  },
+  "ui": "ui.json",
+  "uses": ["ui.close"]
+}

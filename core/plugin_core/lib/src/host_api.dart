@@ -1,0 +1,1045 @@
+/// 插件可调用的 Host API 目录（纯 Dart，无执行体）。
+///
+/// 这里只描述「有哪些动作、参数、返回、权限与约束」，真正实现仍在 Flutter 宿主
+/// （`PluginUiActionRegistry`）。目录用于：
+///
+/// - 生成插件 SDK 文档与 `pluginctl docs`；
+/// - 宿主加载/安装时展示动作说明；
+/// - 漂移测试：每个已注册的宿主动作都必须在这里有声明，权限/超时/官方专属
+///   标记也要与实现一致。
+///
+/// 新增宿主动作时先加 spec，再实现 handler，最后补测试。
+library;
+
+import 'plugin_access.dart';
+
+/// 一条 Host API 动作的契约描述。
+final class PluginHostActionSpec {
+  const PluginHostActionSpec({
+    required this.id,
+    required this.group,
+    required this.summary,
+    this.params = const <String, Object?>{},
+    this.returns = const <String, String>{},
+    this.permissions = const <String>{},
+    this.access = const PluginActionAccess(),
+    this.timeoutSeconds,
+    this.apiVersion = 1,
+  });
+
+  /// 动作 id，也就是 `manifest.uses` / `ui.json` 里写的字符串。
+  final String id;
+
+  /// 文档分组（`ui` / `sqlite` / `system` ...）。
+  final String group;
+
+  final String summary;
+
+  /// JSON Schema 形式的参数定义；只作为开发者参考与文档，宿主目前不统一校验。
+  final Map<String, Object?> params;
+
+  /// 返回字段说明：`state.xxx` / `form.xxx` → 含义。
+  final Map<String, String> returns;
+
+  /// 必需的 `manifest.permissions`；空集合表示没有权限要求。
+  final Set<String> permissions;
+
+  /// 调用方策略：发布者 / 插件 id / 信任级别 / 入口 / 额外能力。
+  final PluginActionAccess access;
+
+  /// 动作在页面里的超时；null 表示用页面默认 10 秒。
+  final int? timeoutSeconds;
+
+  final int apiVersion;
+
+  Map<String, Object?> toJson() {
+    final accessJson = access.toJson();
+    return <String, Object?>{
+      'id': id,
+      'group': group,
+      'summary': summary,
+      'params': params,
+      'returns': returns,
+      if (permissions.isNotEmpty) 'permissions': permissions.toList()..sort(),
+      if (accessJson.isNotEmpty) 'access': accessJson,
+      if (timeoutSeconds != null) 'timeoutSeconds': timeoutSeconds,
+      'apiVersion': apiVersion,
+    };
+  }
+}
+
+PluginHostActionSpec _spec(
+  String id, {
+  required String group,
+  required String summary,
+  Map<String, Object?> properties = const <String, Object?>{},
+  List<String> required = const <String>[],
+  Map<String, String> returns = const <String, String>{},
+  Set<String> permissions = const <String>{},
+  PluginActionAccess access = const PluginActionAccess(),
+  int? timeoutSeconds,
+  int apiVersion = 1,
+}) {
+  return PluginHostActionSpec(
+    id: id,
+    group: group,
+    summary: summary,
+    params: <String, Object?>{
+      'type': 'object',
+      'properties': properties,
+      if (required.isNotEmpty) 'required': required,
+      'additionalProperties': true,
+    },
+    returns: returns,
+    permissions: permissions,
+    access: access,
+    timeoutSeconds: timeoutSeconds,
+    apiVersion: apiVersion,
+  );
+}
+
+Map<String, Object?> _str([String? description]) => <String, Object?>{
+  'type': 'string',
+  if (description != null) 'description': description,
+};
+
+Map<String, Object?> _int([String? description]) => <String, Object?>{
+  'type': 'integer',
+  if (description != null) 'description': description,
+};
+
+Map<String, Object?> _bool([String? description]) => <String, Object?>{
+  'type': 'boolean',
+  if (description != null) 'description': description,
+};
+
+Map<String, Object?> _array(
+  String description, {
+  Map<String, Object?>? items,
+}) => <String, Object?>{
+  'type': 'array',
+  'description': description,
+  if (items != null) 'items': items,
+};
+
+Map<String, Object?> _object(String description) => <String, Object?>{
+  'type': 'object',
+  'description': description,
+};
+
+PluginHostActionSpec? pluginHostActionById(String id) {
+  for (final spec in kPluginHostActions) {
+    if (spec.id == id) {
+      return spec;
+    }
+  }
+  return null;
+}
+
+/// 所有 Host API 动作，按分组顺序排列。
+final List<PluginHostActionSpec>
+kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
+  PluginHostActionSpec
+>[
+  // ---------------------------------------------------------------- ui
+  _spec(
+    'ui.close',
+    group: 'ui',
+    summary: '关闭当前插件页（宿主内建，不需要注册实现）。',
+    returns: <String, String>{'close': '宿主收到后关闭页面'},
+  ),
+  _spec(
+    'ui.cancel',
+    group: 'ui',
+    summary: '取消在途动作或常驻 job（宿主内建）。',
+    properties: <String, Object?>{
+      'job': _str('要取消的 job id'),
+      'action': _str('要取消的动作 id'),
+      'params': _object('只取消参数完全相同的调用'),
+    },
+  ),
+  _spec(
+    'ui.set_form',
+    group: 'ui',
+    summary:
+        '把参数字段写入 form，用于按钮打开弹窗等纯页面交互（宿主内建）；'
+        '键名就是字段名，带点的键写嵌套字段。',
+  ),
+  _spec(
+    'plugin.reload',
+    group: 'ui',
+    summary: '重新加载页面：静态页重跑 onLoad，脚本 UI 重跑 onLoad + render（宿主内建）。',
+  ),
+  _spec(
+    'ui.navigate',
+    group: 'ui',
+    summary: '脚本 UI 内打开下一个页面：快照当前页后以新 page/params 重跑 onLoad + render（宿主内建）。',
+    properties: <String, Object?>{
+      'page': _str('页面名，落在 ctx.meta.page'),
+      'params': _object('页面参数，落在 ctx.meta.params'),
+    },
+  ),
+  _spec('ui.back', group: 'ui', summary: '回到上一个页面，恢复它的组件树、state 与 form（宿主内建）。'),
+  _spec(
+    'ui.pick_file',
+    group: 'ui',
+    summary: '弹出系统文件/目录选择器，返回用户选中的路径。',
+    properties: <String, Object?>{
+      'title': _str('对话框标题'),
+      'extensions': _array('允许的扩展名，如 ["db","sqlite"]', items: _str()),
+      'multiple': _bool('是否多选'),
+      'directory': _bool('是否选择目录'),
+      'initialDirectory': _str('初始目录'),
+    },
+    returns: <String, String>{
+      'state.pickedCancelled': '用户是否取消',
+      'state.pickedPath': '第一个选中路径',
+      'state.pickedPaths': '全部选中路径',
+      'state.pickedName': '第一个路径的文件名',
+      'state.pickedCount': '选中数量',
+    },
+    permissions: const <String>{'files'},
+    timeoutSeconds: 600,
+  ),
+  _spec(
+    'ui.save_file',
+    group: 'ui',
+    summary: '弹出系统保存对话框，只返回目标路径，不写文件。',
+    properties: <String, Object?>{
+      'title': _str('对话框标题'),
+      'fileName': _str('建议文件名'),
+      'extensions': _array('允许的扩展名', items: _str()),
+      'initialDirectory': _str('初始目录'),
+    },
+    returns: <String, String>{
+      'state.pickedCancelled': '用户是否取消',
+      'state.pickedPath': '目标路径',
+      'state.pickedName': '目标文件名',
+    },
+    permissions: const <String>{'files'},
+    timeoutSeconds: 600,
+  ),
+
+  // -------------------------------------------------------------- motto
+  _spec(
+    'motto.load',
+    group: 'motto',
+    summary: '读取座右铭配置。',
+    returns: <String, String>{
+      'form.mottos': '座右铭列表',
+      'form.intervalSeconds': '切换间隔（秒）',
+      'form.fontFamily': '字体',
+      'form.fontSize': '字号',
+    },
+  ),
+  _spec(
+    'motto.save',
+    group: 'motto',
+    summary: '保存座右铭配置。',
+    properties: <String, Object?>{
+      'mottos': _array('座右铭字符串列表（最多 10 条）', items: _str()),
+      'intervalSeconds': _int('切换间隔 1~3600 秒'),
+      'fontFamily': _str('字体'),
+      'fontSize': _int('字号'),
+    },
+    returns: <String, String>{'toast': '“已保存”', 'close': '保存后关闭页面'},
+  ),
+
+  // ------------------------------------------------------------ network
+  _spec(
+    'network.public_ip',
+    group: 'network',
+    summary: '查询公网出口 IP 与局域网地址（只读）。',
+    returns: <String, String>{
+      'state.publicIp': '公网 IP',
+      'state.location': '归属地',
+      'state.isp': '运营商',
+      'state.source': '数据来源',
+      'state.localAddresses': '局域网地址列表',
+    },
+    permissions: const <String>{'network'},
+  ),
+  _spec(
+    'network.load',
+    group: 'network',
+    summary: '刷新公网 IP、局域网地址与历史记录。',
+    returns: <String, String>{
+      'state.publicIp': '公网 IP',
+      'state.publicSummary': '归属地/运营商摘要',
+      'state.publicError': '公网 IP 查询失败原因',
+      'state.local': '局域网地址列表',
+      'state.history': '历史记录列表',
+    },
+    permissions: const <String>{'network'},
+  ),
+  _spec(
+    'network.clear_history',
+    group: 'network',
+    summary: '清空本机保存的 IP 查看历史。',
+    returns: <String, String>{
+      'state.history': '空列表',
+      'state.historyCount': '0',
+    },
+  ),
+
+  // -------------------------------------------------------- system_info
+  _spec(
+    'system_info.load',
+    group: 'system_info',
+    summary: '读取系统信息刷新间隔。',
+    returns: <String, String>{'form.intervalSeconds': '刷新间隔（秒）'},
+  ),
+  _spec(
+    'system_info.save',
+    group: 'system_info',
+    summary: '保存系统信息刷新间隔（1~60 秒）。',
+    properties: <String, Object?>{'intervalSeconds': _int('1~60 秒')},
+    returns: <String, String>{'toast': '“已保存”', 'close': '保存后关闭'},
+  ),
+
+  // ----------------------------------------------------------------- qr
+  _spec(
+    'qr.generate',
+    group: 'qr',
+    summary: '在本机生成二维码 PNG data URL。',
+    properties: <String, Object?>{'text': _str('最多 256 个字符')},
+    returns: <String, String>{
+      'state.qrImage': 'data:image/png;base64,...',
+      'state.qrText': '生成时使用的文本',
+    },
+  ),
+  _spec(
+    'qr.save',
+    group: 'qr',
+    summary: '把文本重新渲染成 PNG 并弹出保存对话框。',
+    properties: <String, Object?>{'text': _str('最多 256 个字符')},
+    returns: <String, String>{'toast': '保存结果提示'},
+    permissions: const <String>{'files'},
+  ),
+
+  // ------------------------------------------------------ web_bookmarks
+  _spec(
+    'web_bookmarks.load',
+    group: 'web_bookmarks',
+    summary: '读取全部网址收藏。',
+    returns: <String, String>{
+      'state.bookmarks': '收藏列表',
+      'state.count': '数量',
+      'state.empty': '是否为空',
+    },
+  ),
+  _spec(
+    'web_bookmarks.save',
+    group: 'web_bookmarks',
+    summary: '新增或修改一条网址收藏。',
+    properties: <String, Object?>{
+      'id': _str('为空表示新增'),
+      'title': _str('标题'),
+      'url': _str('http/https 网址'),
+    },
+    returns: <String, String>{'state.bookmarks': '更新后的列表', 'form': '清空编辑表单'},
+  ),
+  _spec(
+    'web_bookmarks.delete',
+    group: 'web_bookmarks',
+    summary: '删除一条网址收藏。',
+    properties: <String, Object?>{'id': _str('收藏 id')},
+    returns: <String, String>{'state.bookmarks': '更新后的列表'},
+  ),
+  _spec(
+    'web_bookmarks.open',
+    group: 'web_bookmarks',
+    summary: '用系统默认浏览器打开一条收藏。',
+    properties: <String, Object?>{'id': _str('收藏 id')},
+  ),
+  _spec(
+    'web_bookmarks.select',
+    group: 'web_bookmarks',
+    summary: '把一条收藏载入编辑表单。',
+    properties: <String, Object?>{'id': _str('收藏 id')},
+    returns: <String, String>{
+      'form.editId': '正在编辑的 id',
+      'form.title': '标题',
+      'form.url': '网址',
+    },
+  ),
+  _spec(
+    'web_bookmarks.reset',
+    group: 'web_bookmarks',
+    summary: '清空新增/编辑表单。',
+    returns: <String, String>{'form': '空表单'},
+  ),
+
+  // ------------------------------------------------------------ opencode
+  _spec(
+    'opencode_tool.load',
+    group: 'opencode',
+    summary: '读取 OpenCode 工具页配置（含额度 Key 状态）。',
+    returns: <String, String>{
+      'form.apiKey': '已保存的 Key',
+      'form.hasApiKey': '是否已保存 Key',
+      'form.uninstall': '清理时是否卸载',
+      'form.customPaths': '自定义数据目录',
+      'form.reinstallCommand': '重装命令',
+    },
+    permissions: const <String>{'files'},
+    access: kOfficialPluginActionAccess,
+  ),
+  _spec(
+    'opencode_quota.load',
+    group: 'opencode',
+    summary: '读取 OpenCode 额度查询配置。',
+    returns: <String, String>{
+      'form.apiKey': '已保存的 Key',
+      'form.hasApiKey': '是否已保存 Key',
+    },
+    access: kOfficialPluginActionAccess,
+  ),
+  _spec(
+    'opencode_quota.save',
+    group: 'opencode',
+    summary: '保存 OpenCode 额度 Key，并顺带查询一次。',
+    properties: <String, Object?>{
+      'apiKey': _str('OpenCode Go API Key'),
+      'close': _bool('保存后是否关闭页面'),
+    },
+    returns: <String, String>{'form.hasApiKey': '是否已保存 Key'},
+    access: kOfficialPluginActionAccess,
+  ),
+
+  // ---------------------------------------------------------- app_traces
+  _spec(
+    'app_traces.load',
+    group: 'app_traces',
+    summary: '读取应用清理设置。',
+    returns: <String, String>{
+      'form.uninstall': '是否卸载',
+      'form.customPaths': '自定义目录',
+      'form.reinstallCommand': '重装命令',
+    },
+    permissions: const <String>{'files'},
+    access: kOfficialPluginActionAccess,
+  ),
+  _spec(
+    'app_traces.save_settings',
+    group: 'app_traces',
+    summary: '保存应用清理设置。',
+    properties: <String, Object?>{
+      'customPaths': _str('换行分隔的自定义目录'),
+      'reinstallCommand': _str('重装命令'),
+    },
+    permissions: const <String>{'files'},
+    access: kOfficialPluginActionAccess,
+  ),
+  _spec(
+    'app_traces.scan',
+    group: 'app_traces',
+    summary: '按插件清理规则扫描应用数据与缓存。',
+    properties: <String, Object?>{'customPaths': _str('换行分隔的目录')},
+    returns: <String, String>{
+      'state.locations': '扫描到的位置',
+      'state.existsCount': '存在的目录数',
+      'state.totalBytes': '总大小',
+    },
+    permissions: const <String>{'files'},
+    access: kOfficialPluginActionAccess,
+    timeoutSeconds: 300,
+  ),
+  _spec(
+    'app_traces.clean',
+    group: 'app_traces',
+    summary: '清理扫描到的应用数据，可选卸载。',
+    properties: <String, Object?>{
+      'customPaths': _str('换行分隔的目录'),
+      'uninstall': _bool('是否同时卸载'),
+    },
+    permissions: const <String>{'files'},
+    access: kOfficialPluginActionAccess,
+    timeoutSeconds: 600,
+  ),
+  _spec(
+    'app_traces.kill_processes',
+    group: 'app_traces',
+    summary: '结束占用的应用进程。',
+    permissions: const <String>{'process'},
+    access: kOfficialPluginActionAccess,
+    timeoutSeconds: 120,
+  ),
+  _spec(
+    'app_traces.reinstall',
+    group: 'app_traces',
+    summary: '执行插件配置的重装命令。',
+    properties: <String, Object?>{'reinstallCommand': _str('覆盖默认命令')},
+    permissions: const <String>{'process'},
+    access: kOfficialPluginActionAccess,
+    timeoutSeconds: 960,
+  ),
+
+  // ------------------------------------------------------------- cleaner
+  _spec(
+    'cleaner.scan',
+    group: 'cleaner',
+    summary: '扫描全部清理项并返回可清理大小。',
+    returns: <String, String>{
+      'state.categories': '清理项列表',
+      'state.totalBytes': '总大小',
+      'state.totalFiles': '总文件数',
+      'form.selected': '默认勾选状态',
+    },
+    permissions: const <String>{'files'},
+    access: kOfficialPluginActionAccess,
+    timeoutSeconds: 300,
+  ),
+  _spec(
+    'cleaner.clean',
+    group: 'cleaner',
+    summary: '清理选中的项目，完成后重新扫描。',
+    properties: <String, Object?>{
+      'ids': _array('要清理的项 id', items: _str()),
+      'selection': _array('与分类顺序对应的布尔数组', items: _bool()),
+    },
+    returns: <String, String>{
+      'state.lastFreedBytes': '本次释放字节数',
+      'state.lastFailed': '失败项数',
+      'state.categories': '刷新后的列表',
+    },
+    permissions: const <String>{'files'},
+    access: kOfficialPluginActionAccess,
+    timeoutSeconds: 900,
+  ),
+
+  // --------------------------------------------------------------- hosts
+  _spec(
+    'hosts.load',
+    group: 'hosts',
+    summary: '读取并解析系统 hosts 文件。',
+    returns: <String, String>{
+      'state.entries': 'hosts 条目',
+      'state.elevated': '是否有管理员权限',
+      'form.text': '原始文本',
+    },
+    permissions: const <String>{'files'},
+    access: kOfficialPluginActionAccess,
+  ),
+  _spec(
+    'hosts.save',
+    group: 'hosts',
+    summary: '把编辑器文本写入系统 hosts 文件。',
+    properties: <String, Object?>{'text': _str('完整 hosts 文本')},
+    permissions: const <String>{'files'},
+    access: kOfficialPluginActionAccess,
+    timeoutSeconds: 600,
+  ),
+  _spec(
+    'hosts.apply',
+    group: 'hosts',
+    summary: '按条目操作（新增/修改/启停/删除）更新 hosts。',
+    properties: <String, Object?>{
+      'op': _str('add / update / toggle / delete'),
+      'entry': _object('条目定位信息'),
+      'enabled': _bool('启停状态'),
+      'ip': _str('IP 地址'),
+      'hostnames': _str('域名'),
+      'comment': _str('备注'),
+      'text': _str('完整 hosts 文本'),
+    },
+    permissions: const <String>{'files'},
+    access: kOfficialPluginActionAccess,
+  ),
+
+  // ------------------------------------------------------------- startup
+  _spec(
+    'startup.load',
+    group: 'startup',
+    summary: '列出注册表 Run 与启动文件夹里的登录启动项。',
+    returns: <String, String>{'state.items': '启动项列表', 'state.count': '数量'},
+    permissions: const <String>{'process'},
+    access: kOfficialPluginActionAccess,
+  ),
+  _spec(
+    'startup.set_enabled',
+    group: 'startup',
+    summary: '启用或停用一个启动项。',
+    properties: <String, Object?>{
+      'item': _object('启动项定位信息'),
+      'enabled': _bool('目标状态'),
+    },
+    permissions: const <String>{'process'},
+    access: kOfficialPluginActionAccess,
+  ),
+  _spec(
+    'startup.delete',
+    group: 'startup',
+    summary: '删除一个启动项。',
+    properties: <String, Object?>{'item': _object('启动项定位信息')},
+    permissions: const <String>{'process'},
+    access: kOfficialPluginActionAccess,
+  ),
+  _spec(
+    'startup.add',
+    group: 'startup',
+    summary: '新增一个登录启动项。',
+    properties: <String, Object?>{
+      'name': _str('名称'),
+      'command': _str('启动命令'),
+      'scope': _str('user / machine'),
+    },
+    permissions: const <String>{'process'},
+    access: kOfficialPluginActionAccess,
+  ),
+  _spec(
+    'startup.copy_command',
+    group: 'startup',
+    summary: '复制某个启动项的启动命令到剪贴板。',
+    properties: <String, Object?>{'item': _object('启动项定位信息')},
+    permissions: const <String>{'clipboard'},
+    access: kOfficialPluginActionAccess,
+  ),
+  _spec(
+    'startup.export',
+    group: 'startup',
+    summary: '把当前启动项列表导出成文本文件。',
+    returns: <String, String>{'toast': '导出结果提示'},
+    permissions: const <String>{'files'},
+    access: kOfficialPluginActionAccess,
+    timeoutSeconds: 600,
+  ),
+
+  // -------------------------------------------------------- input.keyboard
+  _spec(
+    'input.keyboard.start',
+    group: 'input',
+    summary: '开始全局键盘捕获，返回会话 id 与按键状态通道。仅 Windows、仅插件页前台。',
+    returns: <String, String>{
+      'state.sessionId': '捕获会话 id',
+      'state.captureSession': '与 sessionId 相同的便捷字段',
+      'state.pressedCount': '当前按下的键数',
+    },
+    permissions: const <String>{'input.keyboard', 'audio.output'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui},
+    ),
+    timeoutSeconds: 60,
+  ),
+  _spec(
+    'input.keyboard.stop',
+    group: 'input',
+    summary: '停止全局键盘捕获并归还系统键盘。',
+    properties: <String, Object?>{'id': _str('捕获会话 id；省略时关闭当前插件的捕获')},
+    permissions: const <String>{'input.keyboard'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui},
+    ),
+    timeoutSeconds: 60,
+  ),
+  _spec(
+    'input.keyboard.diagnostics',
+    group: 'input',
+    summary: '读取捕获会话的原生运行快照。',
+    properties: <String, Object?>{'id': _str('捕获会话 id')},
+    permissions: const <String>{'input.keyboard'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui},
+    ),
+  ),
+
+  // ----------------------------------------------------------- audio.synth
+  _spec(
+    'audio.synth.start',
+    group: 'audio',
+    summary: '打开（或复用）合成音频设备，与键盘捕获共用同一套音源。',
+    properties: <String, Object?>{
+      'volume': _int('音量 0~100，缺省沿用上次'),
+      'instrument': _str('音色：marimba / chip / typewriter'),
+    },
+    permissions: const <String>{'audio.output'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+    timeoutSeconds: 60,
+  ),
+  _spec(
+    'audio.synth.stop',
+    group: 'audio',
+    summary: '关闭合成音频设备；捕获期间原生层会忽略。',
+    permissions: const <String>{'audio.output'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
+    'audio.synth.note_on',
+    group: 'audio',
+    summary: '播放一个音符（不经过键盘钩子）。',
+    properties: <String, Object?>{
+      'vk': _int('Windows 虚拟键码'),
+      'scan': _int('扫描码；缺省 0'),
+      'volume': _int('本次音量 0~100，可选'),
+    },
+    permissions: const <String>{'audio.output'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
+    'audio.synth.note_off',
+    group: 'audio',
+    summary: '停止一个音符；当前原生音源为一次性采样，保留该动作用于以后的可持续音色。',
+    properties: <String, Object?>{'vk': _int('Windows 虚拟键码')},
+    permissions: const <String>{'audio.output'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
+    'audio.synth.set_instrument',
+    group: 'audio',
+    summary: '切换合成音色。',
+    properties: <String, Object?>{
+      'instrument': _str('音色：marimba / chip / typewriter'),
+    },
+    permissions: const <String>{'audio.output'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
+    'audio.synth.set_volume',
+    group: 'audio',
+    summary: '设置合成音量。',
+    properties: <String, Object?>{'volume': _int('音量 0~100')},
+    permissions: const <String>{'audio.output'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+
+  // --------------------------------------------------------- audio.sequence
+  _spec(
+    'audio.sequence.play',
+    group: 'audio',
+    summary: '播放一段音符序列，并在任务中心登记执行记录；支持进度与取消。',
+    properties: <String, Object?>{
+      'notes': _array(
+        '音符数组，每项 {vk, scan?, beats?}',
+        items: _object('音符：vk 0~255，beats 相对时值'),
+      ),
+      'bpm': _int('速度 20~400，默认 120'),
+      'instrument': _str('音色：marimba / chip / typewriter'),
+      'volume': _int('音量 0~100'),
+      'label': _str('任务中心显示名'),
+    },
+    required: <String>['notes'],
+    returns: <String, String>{
+      'state.runId': '序列 runId',
+      'state.taskId': '任务中心记录 id',
+      'state.noteCount': '音符数',
+      'state.durationMs': '预计总时长',
+    },
+    permissions: const <String>{'audio.output'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+    timeoutSeconds: 60,
+  ),
+  _spec(
+    'audio.sequence.stop',
+    group: 'audio',
+    summary: '停止当前插件或指定 runId 的音频序列。',
+    properties: <String, Object?>{'runId': _str('序列 id；省略时停止当前插件的全部序列')},
+    returns: <String, String>{'state.stoppedCount': '停止数量'},
+    permissions: const <String>{'audio.output'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
+    'audio.sequence.status',
+    group: 'audio',
+    summary: '查询当前插件的音频序列进度。',
+    returns: <String, String>{'state.runs': '正在播放的序列列表', 'state.count': '数量'},
+    permissions: const <String>{'audio.output'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+
+  // -------------------------------------------------------------- sqlite
+  _spec(
+    'sqlite.open',
+    group: 'sqlite',
+    summary: '打开用户选中的 SQLite 文件并建立插件会话。',
+    properties: <String, Object?>{'path': _str('数据库路径')},
+    returns: <String, String>{
+      'state.sessionId': '会话 id',
+      'state.dbPath': '数据库路径',
+      'state.tables': '表列表',
+    },
+    permissions: const <String>{'files'},
+    access: kOfficialPluginActionAccess,
+    timeoutSeconds: 120,
+  ),
+  _spec(
+    'sqlite.close',
+    group: 'sqlite',
+    summary: '关闭数据库会话。',
+    properties: <String, Object?>{'id': _str('会话 id')},
+    permissions: const <String>{'files'},
+    access: kOfficialPluginActionAccess,
+    timeoutSeconds: 120,
+  ),
+  _spec(
+    'sqlite.tables',
+    group: 'sqlite',
+    summary: '重新读取表列表。',
+    properties: <String, Object?>{'id': _str('会话 id')},
+    permissions: const <String>{'files'},
+    access: kOfficialPluginActionAccess,
+    timeoutSeconds: 120,
+  ),
+  _spec(
+    'sqlite.table',
+    group: 'sqlite',
+    summary: '读取一张表的列与分页数据。',
+    properties: <String, Object?>{
+      'id': _str('会话 id'),
+      'table': _str('表名'),
+      'page': _int('页号，从 0 开始'),
+    },
+    permissions: const <String>{'files'},
+    access: kOfficialPluginActionAccess,
+    timeoutSeconds: 120,
+  ),
+  _spec(
+    'sqlite.page',
+    group: 'sqlite',
+    summary: '上一页 / 下一页。',
+    properties: <String, Object?>{
+      'id': _str('会话 id'),
+      'table': _str('表名'),
+      'page': _int('当前页号'),
+      'direction': _str('prev / next'),
+    },
+    permissions: const <String>{'files'},
+    access: kOfficialPluginActionAccess,
+    timeoutSeconds: 120,
+  ),
+  _spec(
+    'sqlite.row.load',
+    group: 'sqlite',
+    summary: '读取一行到编辑表单。',
+    properties: <String, Object?>{
+      'id': _str('会话 id'),
+      'table': _str('表名'),
+      'rowid': _int('行 id'),
+    },
+    permissions: const <String>{'files'},
+    access: kOfficialPluginActionAccess,
+    timeoutSeconds: 120,
+  ),
+  _spec(
+    'sqlite.row.blank',
+    group: 'sqlite',
+    summary: '为新增打开空白行表单。',
+    properties: <String, Object?>{'id': _str('会话 id'), 'table': _str('表名')},
+    permissions: const <String>{'files'},
+    access: kOfficialPluginActionAccess,
+    timeoutSeconds: 120,
+  ),
+  _spec(
+    'sqlite.row.insert',
+    group: 'sqlite',
+    summary: '插入一行并刷新当前页。',
+    properties: <String, Object?>{
+      'id': _str('会话 id'),
+      'table': _str('表名'),
+      'values': _object('列名 → 值'),
+      'page': _int('当前页号'),
+    },
+    permissions: const <String>{'files'},
+    access: kOfficialPluginActionAccess,
+    timeoutSeconds: 120,
+  ),
+  _spec(
+    'sqlite.row.update',
+    group: 'sqlite',
+    summary: '按 rowid 更新一行。',
+    properties: <String, Object?>{
+      'id': _str('会话 id'),
+      'table': _str('表名'),
+      'rowid': _int('行 id'),
+      'values': _object('列名 → 值'),
+      'page': _int('当前页号'),
+    },
+    permissions: const <String>{'files'},
+    access: kOfficialPluginActionAccess,
+    timeoutSeconds: 120,
+  ),
+  _spec(
+    'sqlite.row.delete',
+    group: 'sqlite',
+    summary: '按 rowid 删除一行。',
+    properties: <String, Object?>{
+      'id': _str('会话 id'),
+      'table': _str('表名'),
+      'rowid': _int('行 id'),
+      'page': _int('当前页号'),
+    },
+    permissions: const <String>{'files'},
+    access: kOfficialPluginActionAccess,
+    timeoutSeconds: 120,
+  ),
+  _spec(
+    'sqlite.exec',
+    group: 'sqlite',
+    summary: '执行原始 SQL（页面必须二次确认）。',
+    properties: <String, Object?>{'id': _str('会话 id'), 'sql': _str('完整 SQL')},
+    returns: <String, String>{
+      'state.sqlKind': 'select / mutate',
+      'state.sqlColumns': '结果列',
+      'state.sqlRows': '结果行',
+      'state.sqlAffected': '影响行数',
+    },
+    permissions: const <String>{'files'},
+    access: kOfficialPluginActionAccess,
+    timeoutSeconds: 120,
+  ),
+
+  // ------------------------------------------------------- server_manager
+  _spec(
+    'server_manager.config.get',
+    group: 'server_manager',
+    summary: '读取 server-manager SSH 连接配置。',
+    returns: <String, String>{
+      'form.host': '主机',
+      'form.user': '用户',
+      'form.port': '端口',
+      'form.identityFile': '私钥路径',
+      'form.knownHostsFile': 'known_hosts 路径',
+      'form.remoteBinary': '远端 CLI 路径',
+    },
+    access: const PluginActionAccess(
+      pluginIds: <String>{'com.dqq.server_manager'},
+    ),
+    timeoutSeconds: 60,
+  ),
+  _spec(
+    'server_manager.config.set',
+    group: 'server_manager',
+    summary: '保存 server-manager SSH 连接配置。',
+    properties: <String, Object?>{
+      'host': _str('主机'),
+      'user': _str('用户'),
+      'port': _int('端口'),
+      'identityFile': _str('私钥路径'),
+      'knownHostsFile': _str('known_hosts 路径'),
+      'remoteBinary': _str('远端 CLI 路径'),
+    },
+    access: const PluginActionAccess(
+      pluginIds: <String>{'com.dqq.server_manager'},
+    ),
+    timeoutSeconds: 60,
+  ),
+  _spec(
+    'server_manager.ping',
+    group: 'server_manager',
+    summary: '探测远端 CLI 是否可用。',
+    access: const PluginActionAccess(
+      pluginIds: <String>{'com.dqq.server_manager'},
+    ),
+    timeoutSeconds: 60,
+  ),
+  _spec(
+    'server_manager.env',
+    group: 'server_manager',
+    summary: '读取远端环境信息。',
+    access: const PluginActionAccess(
+      pluginIds: <String>{'com.dqq.server_manager'},
+    ),
+    timeoutSeconds: 60,
+  ),
+  _spec(
+    'server_manager.apps.list',
+    group: 'server_manager',
+    summary: '列出远端受管应用。',
+    access: const PluginActionAccess(
+      pluginIds: <String>{'com.dqq.server_manager'},
+    ),
+    timeoutSeconds: 60,
+  ),
+  _spec(
+    'server_manager.apps.show',
+    group: 'server_manager',
+    summary: '查看单个应用详情。',
+    properties: <String, Object?>{'id': _str('应用 id')},
+    access: const PluginActionAccess(
+      pluginIds: <String>{'com.dqq.server_manager'},
+    ),
+    timeoutSeconds: 60,
+  ),
+  _spec(
+    'server_manager.apps.deploy',
+    group: 'server_manager',
+    summary: '部署指定版本。',
+    properties: <String, Object?>{'id': _str('应用 id'), 'version': _str('版本号')},
+    access: const PluginActionAccess(
+      pluginIds: <String>{'com.dqq.server_manager'},
+    ),
+    timeoutSeconds: 600,
+  ),
+  for (final action in const <String>['start', 'stop', 'restart', 'rollback'])
+    _spec(
+      'server_manager.apps.$action',
+      group: 'server_manager',
+      summary: '应用生命周期：$action。',
+      properties: <String, Object?>{'id': _str('应用 id')},
+      access: const PluginActionAccess(
+        pluginIds: <String>{'com.dqq.server_manager'},
+      ),
+      timeoutSeconds: action == 'rollback' ? 600 : 300,
+    ),
+  _spec(
+    'server_manager.apps.logs',
+    group: 'server_manager',
+    summary: '读取应用日志。',
+    properties: <String, Object?>{'id': _str('应用 id'), 'lines': _int('行数')},
+    access: const PluginActionAccess(
+      pluginIds: <String>{'com.dqq.server_manager'},
+    ),
+    timeoutSeconds: 120,
+  ),
+  _spec(
+    'server_manager.apps.health',
+    group: 'server_manager',
+    summary: '读取应用健康状态。',
+    properties: <String, Object?>{'id': _str('应用 id')},
+    access: const PluginActionAccess(
+      pluginIds: <String>{'com.dqq.server_manager'},
+    ),
+    timeoutSeconds: 120,
+  ),
+]);

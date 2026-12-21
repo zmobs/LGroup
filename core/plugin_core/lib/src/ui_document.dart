@@ -1,0 +1,1613 @@
+import 'ui_schema.dart';
+import 'validation.dart';
+
+/// DSL 颜色字面量：`RRGGBB` 或 `#RRGGBB`。
+final RegExp _hexColorPattern = RegExp(r'^#?[0-9a-fA-F]{6}$');
+
+/// 一个动作调用：`action` 是宿主注册的动作 id，`params` 里可以放绑定。
+final class PluginUiActionRef {
+  const PluginUiActionRef({
+    required this.action,
+    this.params = const <String, Object?>{},
+  });
+
+  final String action;
+  final Map<String, Object?> params;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'action': action,
+    if (params.isNotEmpty) 'params': params,
+  };
+}
+
+/// 条件操作符；v1 只支持这几个，避免在 UI 文档里长出一门表达式语言。
+enum PluginUiConditionOp {
+  equals('equals'),
+  notEquals('notEquals'),
+  inList('in'),
+  exists('exists'),
+  empty('empty');
+
+  const PluginUiConditionOp(this.id);
+
+  final String id;
+
+  static PluginUiConditionOp? fromId(String value) {
+    for (final op in values) {
+      if (op.id == value) {
+        return op;
+      }
+    }
+    return null;
+  }
+}
+
+final class PluginUiCondition {
+  const PluginUiCondition({required this.path, required this.op, this.value});
+
+  final String path;
+  final PluginUiConditionOp op;
+  final Object? value;
+}
+
+/// 事件订阅声明：页面打开时向宿主登记一个事件源，之后由**宿主主动**把事件
+/// 推给页面，不需要插件发起任何动作调用。
+///
+/// 事件到达时落到页面 `state.events.<id>`（信封格式），并按 [onEvent] 调用
+/// 处理动作（handler），把信封放进动作参数的 `event` 字段。
+final class PluginUiSubscription {
+  const PluginUiSubscription({
+    required this.id,
+    required this.source,
+    this.channel,
+    this.onEvent,
+  });
+
+  /// 页面内唯一的订阅标识；事件负载落在 `state.events.<id>`。
+  final String id;
+
+  /// 事件源 id（如 `reminder.due` / `plugin.event`）。
+  final String source;
+
+  /// 可选频道：同一个事件源按频道分流，只有频道相同的事件才会送达。
+  final String? channel;
+
+  /// 事件到达时宿主调用的处理动作；不声明时只更新页面状态。
+  final PluginUiActionRef? onEvent;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'id': id,
+    'source': source,
+    if (channel != null) 'channel': channel,
+    if (onEvent != null) 'onEvent': onEvent!.toJson(),
+  };
+}
+
+/// UI 节点：`type` + 原始 `props` + children。
+///
+/// 未知组件会保留为 `unknown: true`，由宿主渲染错误占位而不是让整页失败。
+final class PluginUiNode {
+  const PluginUiNode({
+    required this.type,
+    this.id,
+    this.key,
+    this.children = const <PluginUiNode>[],
+    this.props = const <String, Object?>{},
+    this.visibleIf,
+    this.testKey,
+    this.unknown = false,
+  });
+
+  final String type;
+  final String? id;
+
+  /// 同一父节点下稳定的渲染身份；有它时宿主按 key 复用 Element，
+  /// 增删/重排兄弟节点不会串状态（列表项必须给）。
+  final String? key;
+  final List<PluginUiNode> children;
+  final Map<String, Object?> props;
+  final PluginUiCondition? visibleIf;
+  final String? testKey;
+  final bool unknown;
+}
+
+/// 插件页生命周期动作；由宿主在对应时机调用。
+///
+/// 只声明动作，不要求插件一定有实现；宿主调用失败只记日志，不阻塞页面。
+final class PluginUiLifecycle {
+  const PluginUiLifecycle({
+    this.show,
+    this.hide,
+    this.dispose,
+    this.suspend,
+    this.resume,
+  });
+
+  final PluginUiActionRef? show;
+  final PluginUiActionRef? hide;
+  final PluginUiActionRef? dispose;
+  final PluginUiActionRef? suspend;
+  final PluginUiActionRef? resume;
+
+  bool get isEmpty =>
+      show == null &&
+      hide == null &&
+      dispose == null &&
+      suspend == null &&
+      resume == null;
+}
+
+final class PluginUiDocument {
+  const PluginUiDocument({
+    required this.schemaVersion,
+    required this.root,
+    this.title,
+    this.onLoad,
+    this.lifecycle = const PluginUiLifecycle(),
+    this.subscriptions = const <PluginUiSubscription>[],
+  });
+
+  static const int supportedSchemaVersion = 1;
+
+  final int schemaVersion;
+  final String? title;
+  final PluginUiActionRef? onLoad;
+  final PluginUiLifecycle lifecycle;
+  final PluginUiNode root;
+
+  /// 页面声明的事件订阅；宿主在页面打开时建立订阅并主动推送事件。
+  final List<PluginUiSubscription> subscriptions;
+}
+
+/// 解析 UI 文档。
+///
+/// [allowedActions] 不为 null 时，文档里出现的动作必须都在里面（通常是
+/// `manifest.uses + manifest.actions`）；宿主用它防止插件调用未声明的动作。
+PluginDeserializeResult<PluginUiDocument> parsePluginUiDocument(
+  Object? json, {
+  Set<String>? allowedActions,
+}) {
+  const root = 'ui';
+  final issues = <PluginIssue>[];
+  final map = asJsonMap(json);
+  if (map == null) {
+    issues.add(const PluginIssue(root, 'ui.json 根节点必须是对象'));
+    return PluginDeserializeResult<PluginUiDocument>(issues: issues);
+  }
+
+  final schemaVersion = readInt(
+    map,
+    'schemaVersion',
+    path: root,
+    issues: issues,
+    required: true,
+  );
+  if (schemaVersion != null &&
+      schemaVersion != PluginUiDocument.supportedSchemaVersion) {
+    issues.add(
+      const PluginIssue('ui.schemaVersion', '不支持的 UI schemaVersion，只接受 1'),
+    );
+  }
+
+  final title = readString(
+    map,
+    'title',
+    path: root,
+    issues: issues,
+    maxRunes: 40,
+  );
+
+  final parser = _UiParser(issues: issues, allowedActions: allowedActions);
+  final onLoad = parser.parseAction(map['onLoad'], 'ui.onLoad');
+  final lifecycle = parser.parseLifecycle(map['lifecycle'], 'ui.lifecycle');
+  final subscriptions = parser.parseSubscriptions(
+    map['subscriptions'],
+    'ui.subscriptions',
+  );
+  final node = parser.parseNode(map['root'], 'ui.root');
+
+  _warnUnknownKeys(
+    map,
+    const <String>{
+      'schemaVersion',
+      'title',
+      'onLoad',
+      'lifecycle',
+      'subscriptions',
+      'root',
+    },
+    root,
+    issues,
+  );
+
+  if (node == null) {
+    issues.add(const PluginIssue('ui.root', '缺少可用的根节点'));
+    return PluginDeserializeResult<PluginUiDocument>(issues: issues);
+  }
+
+  if (schemaVersion != PluginUiDocument.supportedSchemaVersion) {
+    // 不支持的文档版本不给 value：宿主不能拿未知语义的节点去渲染。
+    return PluginDeserializeResult<PluginUiDocument>(issues: issues);
+  }
+
+  return PluginDeserializeResult<PluginUiDocument>(
+    value: PluginUiDocument(
+      schemaVersion: schemaVersion ?? 0,
+      title: title,
+      onLoad: onLoad,
+      lifecycle: lifecycle,
+      subscriptions: subscriptions,
+      root: node,
+    ),
+    issues: issues,
+  );
+}
+
+final class _UiParser {
+  _UiParser({required this.issues, this.allowedActions});
+
+  final List<PluginIssue> issues;
+  final Set<String>? allowedActions;
+
+  static const Set<String> _commonKeys = <String>{
+    'type',
+    'id',
+    'key',
+    'children',
+    'visibleIf',
+    'testKey',
+  };
+
+  PluginUiNode? parseNode(
+    Object? value,
+    String path, {
+    bool itemTemplate = false,
+  }) {
+    final map = asJsonMap(value);
+    if (map == null) {
+      issues.add(PluginIssue(path, '节点必须是对象'));
+      return null;
+    }
+
+    final type = readString(
+      map,
+      'type',
+      path: path,
+      issues: issues,
+      required: true,
+      maxRunes: 40,
+    );
+    if (type == null) {
+      return null;
+    }
+
+    final id = readString(map, 'id', path: path, issues: issues, maxRunes: 40);
+    if (id != null && !RegExp(r'^[a-z0-9_-]{1,40}$').hasMatch(id)) {
+      issues.add(
+        PluginIssue(childPath(path, 'id'), '节点 id 只能是小写字母/数字/-/_，最长 40'),
+      );
+    }
+
+    final testKey = readString(
+      map,
+      'testKey',
+      path: path,
+      issues: issues,
+      maxRunes: 64,
+    );
+    final key = readString(
+      map,
+      'key',
+      path: path,
+      issues: issues,
+      maxRunes: 64,
+    );
+    if (key != null && key.trim().isEmpty) {
+      issues.add(PluginIssue(childPath(path, 'key'), '节点 key 不能是空白字符串'));
+    }
+    final visibleIf = parseCondition(
+      map['visibleIf'],
+      childPath(path, 'visibleIf'),
+    );
+
+    final spec = kPluginComponents[type];
+    if (spec == null) {
+      issues.add(
+        PluginIssue(
+          childPath(path, 'type'),
+          '未知组件「$type」；v1 白名单：${kPluginComponents.keys.join(' / ')}',
+        ),
+      );
+      return PluginUiNode(
+        type: type,
+        id: id,
+        key: key,
+        props: map,
+        visibleIf: visibleIf,
+        testKey: testKey,
+        unknown: true,
+      );
+    }
+
+    final children = <PluginUiNode>[];
+    final rawChildren = map['children'];
+    if (spec.children) {
+      if (rawChildren != null) {
+        final list = asJsonList(rawChildren);
+        if (list == null) {
+          issues.add(
+            PluginIssue(childPath(path, 'children'), 'children 必须是数组'),
+          );
+        } else {
+          for (var index = 0; index < list.length; index++) {
+            final child = parseNode(
+              list[index],
+              indexPath(childPath(path, 'children'), index),
+            );
+            if (child != null) {
+              children.add(child);
+            }
+          }
+        }
+      }
+    } else if (rawChildren != null) {
+      issues.add(
+        PluginIssue(childPath(path, 'children'), '组件「$type」不接受 children'),
+      );
+    }
+
+    final seenKeys = <String, int>{};
+    for (var index = 0; index < children.length; index++) {
+      final childKey = children[index].key;
+      if (childKey == null) {
+        continue;
+      }
+      final firstIndex = seenKeys[childKey];
+      if (firstIndex == null) {
+        seenKeys[childKey] = index;
+        continue;
+      }
+      issues.add(
+        PluginIssue(
+          indexPath(childPath(path, 'children'), index),
+          '兄弟节点 key「$childKey」重复（与第 ${firstIndex + 1} 个相同）',
+        ),
+      );
+    }
+
+    final props = <String, Object?>{};
+    for (final entry in map.entries) {
+      if (_commonKeys.contains(entry.key)) {
+        continue;
+      }
+      if (!spec.props.contains(entry.key) &&
+          !kLayoutProps.contains(entry.key)) {
+        issues.add(
+          PluginIssue(
+            childPath(path, entry.key),
+            '组件「$type」不支持属性「${entry.key}」，已忽略',
+            severity: PluginIssueSeverity.warning,
+          ),
+        );
+        continue;
+      }
+      props[entry.key] = entry.value;
+    }
+
+    for (final required in spec.requiredProps) {
+      if (!map.containsKey(required) || map[required] == null) {
+        issues.add(
+          PluginIssue(childPath(path, required), '组件「$type」缺少必填属性「$required」'),
+        );
+      }
+    }
+
+    _validateProps(type, map, path, itemTemplate: itemTemplate);
+
+    return PluginUiNode(
+      type: type,
+      id: id,
+      key: key,
+      children: children,
+      props: props,
+      visibleIf: visibleIf,
+      testKey: testKey,
+    );
+  }
+
+  /// 布局属性对所有组件生效：数值样式子集，不接受 CSS 字符串。
+  void _checkLayout(Map<String, Object?> map, String path, String type) {
+    final owned = kPluginComponents[type]?.props ?? const <String>{};
+    if (!owned.contains('flex')) {
+      _checkInt(map, 'flex', path, min: 1, max: 24);
+    }
+    for (final key in const <String>['width', 'height']) {
+      if (owned.contains(key)) {
+        continue;
+      }
+      final value = readNumber(map, key, path: path, issues: issues);
+      if (value != null && (value < 0 || value > 4096)) {
+        issues.add(PluginIssue(childPath(path, key), '「$key」必须在 0–4096 之间'));
+      }
+    }
+    if (owned.contains('padding')) {
+      return;
+    }
+    final padding = map['padding'];
+    if (padding == null) {
+      return;
+    }
+    if (padding is num) {
+      if (padding < 0 || padding > 96) {
+        issues.add(
+          PluginIssue(childPath(path, 'padding'), '「padding」数值必须在 0–96 之间'),
+        );
+      }
+      return;
+    }
+    if (padding is String && kGapTokens.contains(padding)) {
+      return;
+    }
+    issues.add(
+      PluginIssue(
+        childPath(path, 'padding'),
+        '「padding」只能是 ${kGapTokens.join('/')} 或 0–96 的数值',
+      ),
+    );
+  }
+
+  void _validateProps(
+    String type,
+    Map<String, Object?> map,
+    String path, {
+    required bool itemTemplate,
+  }) {
+    _checkLayout(map, path, type);
+    switch (type) {
+      case 'column':
+        _checkEnum(map, 'gap', kGapTokens, path);
+        _checkEnum(map, 'align', kAlignTokens, path);
+        _checkEnum(map, 'justify', kJustifyTokens, path);
+      case 'row':
+        _checkEnum(map, 'gap', kGapTokens, path);
+        _checkEnum(map, 'align', kAlignTokens, path);
+        _checkEnum(map, 'justify', kJustifyTokens, path);
+        _checkBool(map, 'wrap', path);
+      case 'section':
+        _checkString(map, 'title', path, required: true, maxRunes: 40);
+        _checkString(map, 'description', path, maxRunes: 200);
+        _checkEnum(map, 'gap', kGapTokens, path);
+      case 'divider':
+        break;
+      case 'spacer':
+        _checkEnum(map, 'size', kSpacerSizes, path);
+      case 'text':
+        _checkValue(map['text'], childPath(path, 'text'), allowLiteral: true);
+        _checkEnumOrBinding(map, 'tone', kToneTokens, path);
+        _checkHexOrBinding(map, 'color', path);
+        _checkEnum(map, 'size', kSizeTokens, path);
+        _checkEnum(map, 'weight', kWeightTokens, path);
+        _checkEnum(map, 'align', kAlignTokens, path);
+        _checkInt(map, 'maxLines', path, min: 1, max: 10);
+        _checkBinding(
+          map['fontFamily'],
+          childPath(path, 'fontFamily'),
+          roots: const <String>{'form', 'state'},
+        );
+        _checkBinding(
+          map['fontSize'],
+          childPath(path, 'fontSize'),
+          roots: const <String>{'form', 'state'},
+        );
+      case 'status':
+        _checkValue(map['text'], childPath(path, 'text'), allowLiteral: true);
+        _checkEnumOrBinding(map, 'tone', kToneTokens, path);
+        _checkEnumOrBinding(map, 'icon', kStatusIcons, path);
+        _checkHexOrBinding(map, 'color', path);
+      case 'progress':
+        final raw = map['value'];
+        if (raw != null && raw is! num) {
+          _checkBinding(
+            raw,
+            childPath(path, 'value'),
+            roots: const <String>{'state', 'form', 'ui'},
+          );
+        } else if (raw is num && (raw < 0 || raw > 1)) {
+          issues.add(
+            PluginIssue(childPath(path, 'value'), 'progress.value 必须在 0~1'),
+          );
+        }
+        _checkString(map, 'label', path, maxRunes: 80);
+        _checkEnumOrBinding(map, 'tone', kToneTokens, path);
+        final thickness = map['thickness'];
+        if (thickness != null &&
+            (thickness is! num || thickness < 1 || thickness > 24)) {
+          issues.add(
+            PluginIssue(childPath(path, 'thickness'), '「thickness」必须在 1–24 之间'),
+          );
+        }
+      case 'keyValue':
+        _checkKeyValueItems(map['items'], childPath(path, 'items'));
+      case 'image':
+        final src = map['src'];
+        if (src is String) {
+          if (!isValidRelativePath(src)) {
+            issues.add(
+              PluginIssue(childPath(path, 'src'), 'image.src 必须是包内相对路径'),
+            );
+          }
+        } else if (src != null) {
+          // 允许绑定宿主生成的数据 URL（例如二维码 PNG 的 data:image/...）。
+          _checkBinding(
+            src,
+            childPath(path, 'src'),
+            roots: const <String>{'state', 'form'},
+          );
+        }
+        _checkEnum(map, 'height', kSpacerSizes, path);
+        _checkEnum(map, 'fit', kImageFits, path);
+      case 'list':
+        _checkBinding(
+          map['items'],
+          childPath(path, 'items'),
+          roots: const <String>{'state', 'env', 'form'},
+        );
+        final item = map['item'];
+        if (item != null) {
+          final node = parseNode(
+            item,
+            childPath(path, 'item'),
+            itemTemplate: true,
+          );
+          if (node == null) {
+            issues.add(PluginIssue(childPath(path, 'item'), 'list.item 必须是节点'));
+          }
+        }
+        _checkString(map, 'emptyText', path, maxRunes: 80);
+        _checkString(map, 'keyField', path, maxRunes: 40);
+        _checkString(map, 'itemsKey', path, maxRunes: 40);
+        _checkInt(map, 'pageSize', path, min: 1, max: 200);
+        final source = map['source'];
+        if (source != null) {
+          parseAction(source, childPath(path, 'source'));
+          if (map['items'] != null) {
+            issues.add(
+              PluginIssue(
+                childPath(path, 'source'),
+                'list.source 与 list.items 不能同时使用',
+              ),
+            );
+          }
+        } else if (map['items'] == null) {
+          issues.add(PluginIssue(path, 'list 需要 items 或 source 之一'));
+        }
+      case 'textField':
+        _checkBind(map, path, itemTemplate: itemTemplate);
+        _checkString(map, 'label', path, maxRunes: 40);
+        _checkString(map, 'placeholder', path, maxRunes: 120);
+        _checkInt(map, 'maxLength', path, min: 1, max: 4000);
+        _checkBool(map, 'multiline', path);
+        _checkBool(map, 'enabled', path);
+        _checkBool(map, 'required', path);
+        _checkBool(map, 'secret', path);
+      case 'codeEditor':
+        _checkBind(map, path, itemTemplate: itemTemplate);
+        _checkString(map, 'label', path, maxRunes: 40);
+        _checkString(map, 'placeholder', path, maxRunes: 120);
+        _checkBool(map, 'enabled', path);
+        _checkBool(map, 'required', path);
+        _checkInt(map, 'minLines', path, min: 3, max: 200);
+        _checkInt(map, 'maxLines', path, min: 3, max: 200);
+      case 'dataGrid':
+        _checkBinding(
+          map['rows'],
+          childPath(path, 'rows'),
+          roots: const <String>{'state', 'env', 'form'},
+        );
+        final columns = map['columns'];
+        final columnsBind = map['columnsBind'];
+        if (columns == null && columnsBind == null) {
+          issues.add(
+            PluginIssue(path, 'dataGrid 需要 columns 或 columnsBind 至少一个'),
+          );
+        }
+        if (columns != null) {
+          _checkDataGridColumns(columns, childPath(path, 'columns'));
+        }
+        _checkBinding(
+          columnsBind,
+          childPath(path, 'columnsBind'),
+          roots: const <String>{'state', 'env'},
+        );
+        _checkString(map, 'emptyText', path, maxRunes: 80);
+        final selectBind = map['selectBind'];
+        if (selectBind != null) {
+          if (selectBind is! String ||
+              !isValidBindingPath(
+                selectBind.trim(),
+                roots: const <String>{'form'},
+              )) {
+            issues.add(
+              PluginIssue(
+                childPath(path, 'selectBind'),
+                'dataGrid.selectBind 必须是 form.* 绑定',
+              ),
+            );
+          }
+        }
+        _checkDataGridActions(map['rowActions'], childPath(path, 'rowActions'));
+      case 'keyGrid':
+        _checkKeyGrid(map, path);
+      case 'dynamicForm':
+        if (itemTemplate) {
+          issues.add(
+            PluginIssue(
+              path,
+              'dynamicForm 不能出现在 list.item / repeater.item 模板里',
+            ),
+          );
+        }
+        _checkBinding(
+          map['fields'],
+          childPath(path, 'fields'),
+          roots: const <String>{'state', 'env', 'form'},
+        );
+        final rawBind = map['bind'];
+        if (rawBind is! String ||
+            !isValidBindingPath(
+              rawBind.trim(),
+              roots: const <String>{'form'},
+            )) {
+          issues.add(
+            PluginIssue(
+              childPath(path, 'bind'),
+              'dynamicForm.bind 必须是 form.* 绑定（字段值写到 bind.<key>）',
+            ),
+          );
+        }
+        _checkString(map, 'emptyText', path, maxRunes: 80);
+        _checkEnum(map, 'gap', kGapTokens, path);
+      case 'numberField':
+        _checkBind(map, path, itemTemplate: itemTemplate);
+        _checkString(map, 'label', path, maxRunes: 40);
+        _checkNumber(map, 'min', path);
+        _checkNumber(map, 'max', path);
+        _checkNumber(map, 'step', path);
+        _checkString(map, 'suffix', path, maxRunes: 20);
+        _checkBool(map, 'required', path);
+      case 'select':
+        _checkBind(map, path, itemTemplate: itemTemplate);
+        _checkString(map, 'label', path, maxRunes: 40);
+        _checkString(map, 'placeholder', path, maxRunes: 80);
+        _checkBool(map, 'required', path);
+        _checkOptions(map['options'], childPath(path, 'options'));
+        parseAction(map['onChange'], childPath(path, 'onChange'));
+      case 'switch':
+        _checkBind(map, path, itemTemplate: itemTemplate);
+        _checkString(map, 'label', path, maxRunes: 40);
+        _checkString(map, 'description', path, maxRunes: 120);
+        parseAction(map['onChange'], childPath(path, 'onChange'));
+      case 'checkbox':
+        _checkBind(map, path, itemTemplate: itemTemplate);
+        _checkString(map, 'label', path, maxRunes: 40);
+        _checkString(map, 'description', path, maxRunes: 120);
+        parseAction(map['onChange'], childPath(path, 'onChange'));
+      case 'segmented':
+        _checkBind(map, path, itemTemplate: itemTemplate);
+        _checkString(map, 'label', path, maxRunes: 40);
+        _checkOptions(map['options'], childPath(path, 'options'));
+      case 'dialog':
+        if (itemTemplate) {
+          issues.add(
+            PluginIssue(path, 'dialog 不能出现在 list.item / repeater.item 模板里'),
+          );
+        }
+        final rawBind = map['bind'];
+        if (rawBind is! String ||
+            !isValidBindingPath(
+              rawBind.trim(),
+              roots: const <String>{'form'},
+            )) {
+          issues.add(
+            PluginIssue(
+              childPath(path, 'bind'),
+              'dialog.bind 必须是 form.* 绑定（关闭时写回 false）',
+            ),
+          );
+        }
+        _checkString(map, 'title', path, required: true, maxRunes: 40);
+        _checkString(map, 'description', path, maxRunes: 200);
+        _checkString(map, 'closeLabel', path, maxRunes: 20);
+        _checkEnum(map, 'gap', kGapTokens, path);
+      case 'repeater':
+        _checkBind(map, path, itemTemplate: itemTemplate);
+        _checkInt(map, 'minItems', path, min: 1, max: 100);
+        _checkInt(map, 'maxItems', path, min: 1, max: 100);
+        _checkInt(map, 'itemMaxLength', path, min: 1, max: 4000);
+        _checkString(map, 'addLabel', path, maxRunes: 20);
+        _checkString(map, 'removeLabel', path, maxRunes: 20);
+        final item = map['item'];
+        if (item != null) {
+          final node = parseNode(
+            item,
+            childPath(path, 'item'),
+            itemTemplate: true,
+          );
+          if (node == null) {
+            issues.add(
+              PluginIssue(childPath(path, 'item'), 'repeater.item 必须是节点'),
+            );
+          } else {
+            if (!kRepeaterItemComponents.contains(node.type)) {
+              issues.add(
+                PluginIssue(
+                  childPath(path, 'item'),
+                  'repeater.item 只支持 ${kRepeaterItemComponents.join(' / ')}',
+                ),
+              );
+            }
+            final bind = node.props['bind'];
+            if (bind != 'item') {
+              issues.add(
+                PluginIssue(
+                  childPath(path, 'item.bind'),
+                  'repeater.item 的 bind 必须是「item」',
+                ),
+              );
+            }
+          }
+        }
+      case 'button':
+        _checkString(map, 'label', path, maxRunes: 40);
+        _checkEnum(map, 'variant', kVariantTokens, path);
+        _checkEnumOrBinding(map, 'icon', kActionIcons, path);
+        _checkString(map, 'tooltip', path, maxRunes: 40);
+        _checkBool(map, 'compact', path);
+        final hasLabel =
+            map['label'] is String &&
+            (map['label'] as String).trim().isNotEmpty;
+        if (!hasLabel && map['icon'] == null) {
+          issues.add(
+            PluginIssue(childPath(path, 'label'), '按钮需要 label，或至少提供 icon'),
+          );
+        }
+        parseAction(map['onTap'], childPath(path, 'onTap'));
+        final confirm = map['confirm'];
+        if (confirm != null) {
+          _checkConfirm(confirm, childPath(path, 'confirm'));
+        }
+        parseCondition(map['disabledIf'], childPath(path, 'disabledIf'));
+      default:
+        break;
+    }
+  }
+
+  void _checkKeyGrid(Map<String, Object?> map, String path) {
+    final keys = map['keys'];
+    if (keys is Map) {
+      _checkBinding(
+        keys,
+        childPath(path, 'keys'),
+        roots: const <String>{'state', 'env', 'form'},
+      );
+    } else if (keys is! List) {
+      issues.add(PluginIssue(childPath(path, 'keys'), 'keyGrid.keys 必须是数组或绑定'));
+    } else {
+      for (var index = 0; index < keys.length; index++) {
+        final item = asJsonMap(keys[index]);
+        final itemPath = indexPath(childPath(path, 'keys'), index);
+        if (item == null) {
+          issues.add(PluginIssue(itemPath, 'keyGrid.keys 的每一项必须是对象'));
+          continue;
+        }
+        _warnUnknownKeys(
+          item,
+          const <String>{'id', 'label', 'x', 'y', 'w', 'h', 'kind'},
+          itemPath,
+          issues,
+        );
+        _checkString(item, 'id', itemPath, required: true, maxRunes: 40);
+        _checkString(item, 'label', itemPath, maxRunes: 16);
+        for (final key in const <String>['x', 'y', 'w', 'h']) {
+          final value = item[key];
+          if (value != null && (value is! num || value < 0 || value > 1000)) {
+            issues.add(
+              PluginIssue(
+                childPath(itemPath, key),
+                'keyGrid.$key 必须是 0~1000 的数值',
+              ),
+            );
+          }
+        }
+        _checkString(item, 'kind', itemPath, maxRunes: 16);
+      }
+    }
+    final columns = map['columns'];
+    if (columns != null && (columns is! int || columns < 1 || columns > 200)) {
+      issues.add(
+        PluginIssue(
+          childPath(path, 'columns'),
+          'keyGrid.columns 必须是 1~200 的整数',
+        ),
+      );
+    }
+    final rows = map['rows'];
+    if (rows != null && (rows is! num || rows <= 0 || rows > 40)) {
+      issues.add(
+        PluginIssue(childPath(path, 'rows'), 'keyGrid.rows 必须是 0~40 的数值'),
+      );
+    }
+    _checkString(map, 'emptyText', path, maxRunes: 80);
+    final active = map['active'];
+    if (active != null) {
+      final activeMap = asJsonMap(active);
+      if (activeMap == null) {
+        issues.add(
+          PluginIssue(childPath(path, 'active'), 'keyGrid.active 必须是对象'),
+        );
+      } else {
+        _warnUnknownKeys(
+          activeMap,
+          const <String>{'session', 'field', 'bind'},
+          childPath(path, 'active'),
+          issues,
+        );
+        final session = activeMap['session'];
+        final bind = activeMap['bind'];
+        if (session == null && bind == null) {
+          issues.add(
+            PluginIssue(
+              childPath(path, 'active'),
+              'keyGrid.active 需要 session 或 bind 之一',
+            ),
+          );
+        }
+        if (session != null) {
+          final sessionPath = childPath(childPath(path, 'active'), 'session');
+          if (session is Map) {
+            _checkBinding(
+              session,
+              sessionPath,
+              roots: const <String>{'state', 'form'},
+            );
+          } else {
+            _checkValue(session, sessionPath, allowLiteral: true);
+          }
+        }
+        if (bind != null) {
+          final bindPath = childPath(childPath(path, 'active'), 'bind');
+          if (bind is Map) {
+            _checkBinding(
+              bind,
+              bindPath,
+              roots: const <String>{'state', 'form'},
+            );
+          } else {
+            _checkValue(bind, bindPath, allowLiteral: true);
+          }
+        }
+        _checkString(
+          activeMap,
+          'field',
+          childPath(path, 'active'),
+          maxRunes: 40,
+        );
+      }
+    }
+    parseAction(map['onPress'], childPath(path, 'onPress'));
+  }
+
+  void _checkDataGridColumns(Object? value, String path) {
+    final list = asJsonList(value);
+    if (list == null) {
+      issues.add(PluginIssue(path, 'columns 必须是数组'));
+      return;
+    }
+    if (list.isEmpty) {
+      issues.add(PluginIssue(path, 'columns 至少有一列'));
+      return;
+    }
+    final seen = <String>{};
+    for (var index = 0; index < list.length; index++) {
+      final itemPath = indexPath(path, index);
+      final item = asJsonMap(list[index]);
+      if (item == null) {
+        issues.add(PluginIssue(itemPath, '列定义必须是对象'));
+        continue;
+      }
+      final key = readString(
+        item,
+        'key',
+        path: itemPath,
+        issues: issues,
+        required: true,
+        maxRunes: 40,
+      );
+      readString(
+        item,
+        'label',
+        path: itemPath,
+        issues: issues,
+        required: true,
+        maxRunes: 40,
+      );
+      _checkEnum(item, 'align', kAlignTokens, itemPath);
+      _checkEnum(item, 'format', kBindingFormats, itemPath);
+      if (key != null && !seen.add(key)) {
+        issues.add(
+          PluginIssue(
+            childPath(itemPath, 'key'),
+            '列 key 重复',
+            severity: PluginIssueSeverity.warning,
+          ),
+        );
+      }
+      _warnUnknownKeys(
+        item,
+        const <String>{'key', 'label', 'align', 'format'},
+        itemPath,
+        issues,
+      );
+    }
+  }
+
+  void _checkDataGridActions(Object? value, String path) {
+    if (value == null) {
+      return;
+    }
+    final list = asJsonList(value);
+    if (list == null) {
+      issues.add(PluginIssue(path, 'rowActions 必须是数组'));
+      return;
+    }
+    for (var index = 0; index < list.length; index++) {
+      final itemPath = indexPath(path, index);
+      final item = asJsonMap(list[index]);
+      if (item == null) {
+        issues.add(PluginIssue(itemPath, '行操作必须是对象'));
+        continue;
+      }
+      _checkString(item, 'label', itemPath, required: true, maxRunes: 20);
+      _checkEnum(item, 'variant', kVariantTokens, itemPath);
+      if (item['onTap'] == null) {
+        issues.add(PluginIssue(childPath(itemPath, 'onTap'), '行操作缺少 onTap'));
+      } else {
+        parseAction(item['onTap'], childPath(itemPath, 'onTap'));
+      }
+      final confirm = item['confirm'];
+      if (confirm != null) {
+        _checkConfirm(confirm, childPath(itemPath, 'confirm'));
+      }
+      if (item['disabledIf'] != null) {
+        parseCondition(item['disabledIf'], childPath(itemPath, 'disabledIf'));
+      }
+      _warnUnknownKeys(
+        item,
+        const <String>{'label', 'variant', 'onTap', 'confirm', 'disabledIf'},
+        itemPath,
+        issues,
+      );
+    }
+  }
+
+  void _checkBind(
+    Map<String, Object?> map,
+    String path, {
+    required bool itemTemplate,
+  }) {
+    final raw = map['bind'];
+    if (raw == null) {
+      return;
+    }
+    if (raw is! String) {
+      issues.add(PluginIssue(childPath(path, 'bind'), 'bind 必须是字符串'));
+      return;
+    }
+    final roots = itemTemplate
+        ? const <String>{'form', 'item'}
+        : const <String>{'form'};
+    final normalized = raw.trim();
+    // repeater 的模板叶子用 `bind: "item"` 表示「当前这一项」，只有一段路径。
+    final valid =
+        (itemTemplate && normalized == 'item') ||
+        isValidBindingPath(normalized, roots: roots);
+    if (!valid) {
+      issues.add(
+        PluginIssue(
+          childPath(path, 'bind'),
+          'bind「$raw」不合法；输入组件只能绑定 ${roots.join(' / ')}',
+        ),
+      );
+    }
+  }
+
+  void _checkValue(Object? value, String path, {required bool allowLiteral}) {
+    if (value == null) {
+      return;
+    }
+    if (value is String) {
+      if (!allowLiteral) {
+        issues.add(PluginIssue(path, '这里只接受绑定对象'));
+      }
+      return;
+    }
+    if (value is num || value is bool) {
+      issues.add(PluginIssue(path, '这里只接受字符串或绑定对象'));
+      return;
+    }
+    _checkBinding(value, path);
+  }
+
+  void _checkBinding(Object? value, String path, {Set<String>? roots}) {
+    if (value == null) {
+      return;
+    }
+    final map = asJsonMap(value);
+    if (map == null) {
+      issues.add(PluginIssue(path, '绑定必须是 {bind, format?} 对象'));
+      return;
+    }
+    final bind = readString(
+      map,
+      'bind',
+      path: path,
+      issues: issues,
+      required: true,
+    );
+    if (bind != null &&
+        !isValidBindingPath(bind, roots: roots ?? kBindingRoots)) {
+      issues.add(PluginIssue(childPath(path, 'bind'), '绑定路径「$bind」不合法'));
+    }
+    final format = readString(
+      map,
+      'format',
+      path: path,
+      issues: issues,
+      maxRunes: 20,
+    );
+    if (format != null && !kBindingFormats.contains(format)) {
+      issues.add(
+        PluginIssue(
+          childPath(path, 'format'),
+          '未知格式化器「$format」，可用：${kBindingFormats.join(' / ')}',
+        ),
+      );
+    }
+    _warnUnknownKeys(map, const <String>{'bind', 'format'}, path, issues);
+  }
+
+  void _checkKeyValueItems(Object? value, String path) {
+    if (value == null) {
+      return;
+    }
+    final list = asJsonList(value);
+    if (list == null) {
+      issues.add(PluginIssue(path, 'items 必须是数组'));
+      return;
+    }
+    for (var index = 0; index < list.length; index++) {
+      final item = asJsonMap(list[index]);
+      if (item == null) {
+        issues.add(PluginIssue(indexPath(path, index), '每一项必须是对象'));
+        continue;
+      }
+      readString(
+        item,
+        'label',
+        path: indexPath(path, index),
+        issues: issues,
+        required: true,
+        maxRunes: 40,
+      );
+      final rawValue = item['value'];
+      if (rawValue == null) {
+        issues.add(
+          PluginIssue(childPath(indexPath(path, index), 'value'), '缺少 value'),
+        );
+      } else if (rawValue is String) {
+        // 字符串按字面量处理；需要绑定时用 {bind}。
+      } else {
+        _checkBinding(rawValue, childPath(indexPath(path, index), 'value'));
+      }
+      _warnUnknownKeys(
+        item,
+        const <String>{'label', 'value'},
+        indexPath(path, index),
+        issues,
+      );
+    }
+  }
+
+  void _checkOptions(Object? value, String path) {
+    if (value == null) {
+      return;
+    }
+    final list = asJsonList(value);
+    if (list == null) {
+      issues.add(PluginIssue(path, 'options 必须是数组'));
+      return;
+    }
+    if (list.isEmpty) {
+      issues.add(PluginIssue(path, 'options 至少有一个选项'));
+      return;
+    }
+    final seen = <String>{};
+    for (var index = 0; index < list.length; index++) {
+      final item = asJsonMap(list[index]);
+      if (item == null) {
+        issues.add(PluginIssue(indexPath(path, index), '选项必须是对象'));
+        continue;
+      }
+      final label = readString(
+        item,
+        'label',
+        path: indexPath(path, index),
+        issues: issues,
+        required: true,
+        maxRunes: 40,
+      );
+      final rawValue = item['value'];
+      if (rawValue == null) {
+        issues.add(
+          PluginIssue(childPath(indexPath(path, index), 'value'), '选项缺少 value'),
+        );
+      } else if (rawValue is! String && rawValue is! num && rawValue is! bool) {
+        issues.add(
+          PluginIssue(
+            childPath(indexPath(path, index), 'value'),
+            '选项 value 只能是字符串/数字/布尔',
+          ),
+        );
+      } else {
+        final key = '${rawValue.runtimeType}:$rawValue';
+        if (!seen.add(key)) {
+          issues.add(
+            PluginIssue(
+              childPath(indexPath(path, index), 'value'),
+              '选项 value 重复',
+              severity: PluginIssueSeverity.warning,
+            ),
+          );
+        }
+      }
+      if (label == null) {
+        continue;
+      }
+      _warnUnknownKeys(
+        item,
+        const <String>{'label', 'value'},
+        indexPath(path, index),
+        issues,
+      );
+    }
+  }
+
+  void _checkConfirm(Object? value, String path) {
+    final map = asJsonMap(value);
+    if (map == null) {
+      issues.add(PluginIssue(path, 'confirm 必须是对象'));
+      return;
+    }
+    readString(
+      map,
+      'title',
+      path: path,
+      issues: issues,
+      required: true,
+      maxRunes: 40,
+    );
+    readString(map, 'message', path: path, issues: issues, maxRunes: 200);
+    readString(map, 'actionLabel', path: path, issues: issues, maxRunes: 20);
+    _warnUnknownKeys(
+      map,
+      const <String>{'title', 'message', 'actionLabel'},
+      path,
+      issues,
+    );
+  }
+
+  PluginUiActionRef? parseAction(Object? value, String path) {
+    if (value == null) {
+      return null;
+    }
+    final map = asJsonMap(value);
+    if (map == null) {
+      issues.add(PluginIssue(path, '动作必须是 {action, params?} 对象'));
+      return null;
+    }
+    final action = readString(
+      map,
+      'action',
+      path: path,
+      issues: issues,
+      required: true,
+      maxRunes: 64,
+    );
+    if (action == null) {
+      return null;
+    }
+    // UI 既可以触发 manifest.uses 里的宿主动作（multi.segment），也可以触发
+    // manifest.actions 里的包内脚本动作（允许单段，如 generate）。
+    if (!isValidActionId(action) && !isValidScriptActionId(action)) {
+      issues.add(PluginIssue(childPath(path, 'action'), '动作 id「$action」不合法'));
+    }
+    if (allowedActions != null && !allowedActions!.contains(action)) {
+      issues.add(
+        PluginIssue(
+          childPath(path, 'action'),
+          '动作「$action」未在 manifest.uses / manifest.actions 中声明',
+        ),
+      );
+    }
+    final rawParams = map['params'];
+    final params = <String, Object?>{};
+    if (rawParams != null) {
+      final parsed = asJsonMap(rawParams);
+      if (parsed == null) {
+        issues.add(PluginIssue(childPath(path, 'params'), 'params 必须是对象'));
+      } else {
+        params.addAll(parsed);
+        _checkActionParams(parsed, childPath(path, 'params'));
+      }
+    }
+    _warnUnknownKeys(map, const <String>{'action', 'params'}, path, issues);
+    return PluginUiActionRef(action: action, params: params);
+  }
+
+  PluginUiLifecycle parseLifecycle(Object? value, String path) {
+    if (value == null) {
+      return const PluginUiLifecycle();
+    }
+    final map = asJsonMap(value);
+    if (map == null) {
+      issues.add(PluginIssue(path, 'lifecycle 必须是对象'));
+      return const PluginUiLifecycle();
+    }
+    _warnUnknownKeys(
+      map,
+      const <String>{'show', 'hide', 'dispose', 'suspend', 'resume'},
+      path,
+      issues,
+    );
+    return PluginUiLifecycle(
+      show: parseAction(map['show'], childPath(path, 'show')),
+      hide: parseAction(map['hide'], childPath(path, 'hide')),
+      dispose: parseAction(map['dispose'], childPath(path, 'dispose')),
+      suspend: parseAction(map['suspend'], childPath(path, 'suspend')),
+      resume: parseAction(map['resume'], childPath(path, 'resume')),
+    );
+  }
+
+  /// 解析事件订阅声明：`subscriptions` 是数组，每项一个订阅。
+  ///
+  /// 订阅 id 必须页面内唯一（事件负载按 id 落到 `state.events.<id>`）；
+  /// `onEvent` 是处理动作，必须在 `manifest.uses` / `manifest.actions` 里声明。
+  List<PluginUiSubscription> parseSubscriptions(Object? value, String path) {
+    if (value == null) {
+      return const <PluginUiSubscription>[];
+    }
+    final list = asJsonList(value);
+    if (list == null) {
+      issues.add(PluginIssue(path, 'subscriptions 必须是数组'));
+      return const <PluginUiSubscription>[];
+    }
+    final result = <PluginUiSubscription>[];
+    final seen = <String>{};
+    for (var index = 0; index < list.length; index++) {
+      final itemPath = indexPath(path, index);
+      final map = asJsonMap(list[index]);
+      if (map == null) {
+        issues.add(PluginIssue(itemPath, '订阅必须是对象'));
+        continue;
+      }
+      final id = readString(
+        map,
+        'id',
+        path: itemPath,
+        issues: issues,
+        required: true,
+        maxRunes: 40,
+      );
+      if (id != null && !RegExp(r'^[a-z0-9_-]{1,40}$').hasMatch(id)) {
+        issues.add(
+          PluginIssue(childPath(itemPath, 'id'), '订阅 id 只能是小写字母/数字/-/_，最长 40'),
+        );
+      }
+      if (id != null && !seen.add(id)) {
+        issues.add(PluginIssue(childPath(itemPath, 'id'), '订阅 id「$id」重复'));
+      }
+      final source = readString(
+        map,
+        'source',
+        path: itemPath,
+        issues: issues,
+        required: true,
+        maxRunes: 80,
+      );
+      final channel = readString(
+        map,
+        'channel',
+        path: itemPath,
+        issues: issues,
+        maxRunes: 80,
+      );
+      final onEvent = parseAction(
+        map['onEvent'],
+        childPath(itemPath, 'onEvent'),
+      );
+      _warnUnknownKeys(
+        map,
+        const <String>{'id', 'source', 'channel', 'onEvent'},
+        itemPath,
+        issues,
+      );
+      if (id == null || source == null) {
+        continue;
+      }
+      result.add(
+        PluginUiSubscription(
+          id: id,
+          source: source.trim(),
+          channel: channel?.trim().isEmpty ?? true ? null : channel!.trim(),
+          onEvent: onEvent,
+        ),
+      );
+    }
+    return result;
+  }
+
+  void _checkActionParams(Object? value, String path) {
+    if (value is String) {
+      final match = RegExp(r'^\{\{(.+)\}\}$').firstMatch(value);
+      if (match != null) {
+        final bindingPath = match.group(1)!.trim();
+        if (!isValidBindingPath(bindingPath)) {
+          issues.add(PluginIssue(path, '绑定路径「$bindingPath」不合法'));
+        }
+        return;
+      }
+      if (value.contains('{{') || value.contains('}}')) {
+        issues.add(PluginIssue(path, 'v1 不支持字符串内插值，绑定必须单独占一个字符串'));
+      }
+      return;
+    }
+    if (value is List) {
+      for (var index = 0; index < value.length; index++) {
+        _checkActionParams(value[index], indexPath(path, index));
+      }
+      return;
+    }
+    final map = asJsonMap(value);
+    if (map != null) {
+      for (final entry in map.entries) {
+        _checkActionParams(entry.value, childPath(path, entry.key));
+      }
+    }
+  }
+
+  PluginUiCondition? parseCondition(Object? value, String path) {
+    if (value == null) {
+      return null;
+    }
+    final map = asJsonMap(value);
+    if (map == null) {
+      issues.add(PluginIssue(path, 'visibleIf 必须是对象'));
+      return null;
+    }
+    final bindingPath = readString(
+      map,
+      'path',
+      path: path,
+      issues: issues,
+      required: true,
+      maxRunes: 120,
+    );
+    if (bindingPath != null && !isValidBindingPath(bindingPath)) {
+      issues.add(PluginIssue(childPath(path, 'path'), '条件路径「$bindingPath」不合法'));
+    }
+    final opKeys = <String>[
+      for (final key in const <String>[
+        'equals',
+        'notEquals',
+        'in',
+        'exists',
+        'empty',
+      ])
+        if (map.containsKey(key)) key,
+    ];
+    if (opKeys.length != 1) {
+      issues.add(
+        PluginIssue(
+          path,
+          '条件必须且只能有一个操作符（equals / notEquals / in / exists / empty）',
+        ),
+      );
+      return null;
+    }
+    final key = opKeys.single;
+    final raw = map[key];
+    switch (key) {
+      case 'equals':
+        return PluginUiCondition(
+          path: bindingPath ?? '',
+          op: PluginUiConditionOp.equals,
+          value: raw,
+        );
+      case 'notEquals':
+        return PluginUiCondition(
+          path: bindingPath ?? '',
+          op: PluginUiConditionOp.notEquals,
+          value: raw,
+        );
+      case 'in':
+        if (raw is! List) {
+          issues.add(PluginIssue(childPath(path, key), 'in 的值必须是数组'));
+          return null;
+        }
+        return PluginUiCondition(
+          path: bindingPath ?? '',
+          op: PluginUiConditionOp.inList,
+          value: raw.cast<Object?>(),
+        );
+      case 'exists':
+        if (raw is! bool) {
+          issues.add(PluginIssue(childPath(path, key), 'exists 的值必须是布尔'));
+          return null;
+        }
+        return PluginUiCondition(
+          path: bindingPath ?? '',
+          op: PluginUiConditionOp.exists,
+          value: raw,
+        );
+      case 'empty':
+        if (raw is! bool) {
+          issues.add(PluginIssue(childPath(path, key), 'empty 的值必须是布尔'));
+          return null;
+        }
+        return PluginUiCondition(
+          path: bindingPath ?? '',
+          op: PluginUiConditionOp.empty,
+          value: raw,
+        );
+      default:
+        return null;
+    }
+  }
+
+  void _checkEnum(
+    Map<String, Object?> map,
+    String key,
+    Set<String> allowed,
+    String path,
+  ) {
+    final raw = map[key];
+    if (raw == null) {
+      return;
+    }
+    if (raw is! String || !allowed.contains(raw)) {
+      issues.add(
+        PluginIssue(childPath(path, key), '「$key」只能是 ${allowed.join(' / ')}'),
+      );
+    }
+  }
+
+  /// 样式 token 既可以是字面量，也可以绑定 `state.*` / `form.*`。
+  ///
+  /// 绑定只允许取回白名单里的 token（例如 `state.tone` 返回 `warning`），
+  /// 由宿主渲染器再做一次兜底。
+  void _checkEnumOrBinding(
+    Map<String, Object?> map,
+    String key,
+    Set<String> allowed,
+    String path,
+  ) {
+    final raw = map[key];
+    if (raw == null) {
+      return;
+    }
+    if (raw is Map) {
+      _checkBinding(
+        raw,
+        childPath(path, key),
+        roots: const <String>{'state', 'form'},
+      );
+      return;
+    }
+    if (raw is! String || !allowed.contains(raw)) {
+      issues.add(
+        PluginIssue(childPath(path, key), '「$key」只能是 ${allowed.join(' / ')}'),
+      );
+    }
+  }
+
+  /// 颜色既可以是 `#RRGGBB` 字面量，也可以绑定 `state.*` / `form.*`。
+  ///
+  /// 只允许六位 RGB：插件配色不应该能写出带透明度的值让文字不可读。
+  void _checkHexOrBinding(Map<String, Object?> map, String key, String path) {
+    final raw = map[key];
+    if (raw == null) {
+      return;
+    }
+    if (raw is Map) {
+      _checkBinding(
+        raw,
+        childPath(path, key),
+        roots: const <String>{'state', 'form'},
+      );
+      return;
+    }
+    if (raw is! String || !_hexColorPattern.hasMatch(raw.trim())) {
+      issues.add(
+        PluginIssue(
+          childPath(path, key),
+          '「$key」必须是 #RRGGBB 颜色或 state/form 绑定',
+        ),
+      );
+    }
+  }
+
+  void _checkString(
+    Map<String, Object?> map,
+    String key,
+    String path, {
+    bool required = false,
+    int? maxRunes,
+  }) {
+    final value = readString(
+      map,
+      key,
+      path: path,
+      issues: issues,
+      maxRunes: maxRunes,
+    );
+    if (required && value != null && value.isEmpty) {
+      issues.add(PluginIssue(childPath(path, key), '「$key」不能为空'));
+    }
+  }
+
+  void _checkInt(
+    Map<String, Object?> map,
+    String key,
+    String path, {
+    int? min,
+    int? max,
+  }) {
+    final value = readInt(map, key, path: path, issues: issues);
+    if (value == null) {
+      return;
+    }
+    if (min != null && value < min) {
+      issues.add(PluginIssue(childPath(path, key), '「$key」不能小于 $min'));
+    }
+    if (max != null && value > max) {
+      issues.add(PluginIssue(childPath(path, key), '「$key」不能大于 $max'));
+    }
+  }
+
+  void _checkNumber(Map<String, Object?> map, String key, String path) {
+    readNumber(map, key, path: path, issues: issues);
+  }
+
+  void _checkBool(Map<String, Object?> map, String key, String path) {
+    readBool(map, key, path: path, issues: issues);
+  }
+}
+
+void _warnUnknownKeys(
+  Map<String, Object?> map,
+  Set<String> known,
+  String path,
+  List<PluginIssue> issues,
+) {
+  for (final key in map.keys) {
+    if (!known.contains(key)) {
+      issues.add(
+        PluginIssue(
+          childPath(path, key),
+          '未知字段「$key」，将被忽略',
+          severity: PluginIssueSeverity.warning,
+        ),
+      );
+    }
+  }
+}

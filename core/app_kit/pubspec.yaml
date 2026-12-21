@@ -1,0 +1,85 @@
+name: dobuilder_app_kit
+description: "主终端与分身共用的 Flutter 共享层：core/models/data/services/widgets/modules。"
+publish_to: 'none'
+version: 0.1.0
+
+# lib/ 只保留主终端入口与界面（main/app/main_agent + screens + 组合根），
+# 其余共享层都在这里。本包不得 import `package:do_builder/`（由 no_app_import_test 守）。
+environment:
+  sdk: ^3.13.4
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # 共享内核（纯 Dart），与无头 worker 仓库各持一份。
+  dobuilder_agent_protocol:
+    path: ../agent_protocol
+  dobuilder_chat_core:
+    path: ../chat_core
+  dobuilder_bot_parser:
+    path: ../bot_parser
+  dobuilder_app_core:
+    path: ../app_core
+  dobuilder_reminder_core:
+    path: ../reminder_core
+  dobuilder_plugin_core:
+    path: ../plugin_core
+  dobuilder_plugin_ui_runtime:
+    path: ../plugin_ui_runtime
+  dobuilder_task_core:
+    path: ../task_core
+  dobuilder_satellite_core:
+    path: ../satellite_core
+  dobuilder_module_core:
+    path: ../module_core
+  # 日历内核（纯 Dart）：重复规则、北京时间与法定工作日，日记与千里眼共用。
+  dobuilder_calendar_core:
+    path: ../calendar_core
+  # 千里眼内核（纯 Dart）：观测点 / 指标 / 结果集契约。
+  dobuilder_vision_core:
+    path: ../vision_core
+  dobuilder_capability_core:
+    path: ../capability_core
+  dobuilder_builtin_core:
+    path: ../builtin_core
+  dobuilder_vault_access_core:
+    path: ../vault_access_core
+  # 分身执行内核（纯 Dart）：能力契约、任务帧与连接，worker 与桌面分身模式共用。
+  dobuilder_runtime_core:
+    path: ../runtime_core
+
+  sqflite_common_ffi: ^2.4.5
+  path_provider: ^2.1.6
+  path: ^1.9.1
+  flutter_markdown_plus: ^1.0.12
+  http: ^1.6.0
+  archive: ^4.0.7
+  url_launcher: ^6.3.3
+  cryptography: ^2.9.0
+  crypto: ^3.0.8
+  pointycastle: ^4.0.0
+  ffi: ^2.2.0
+  win32: ^5.15.0
+  file_picker: ^10.3.10
+  desktop_drop: ^0.8.4
+  window_manager: ^0.5.2
+  tray_manager: ^0.8.0
+  launch_at_startup: ^0.5.1
+  flutter_qjs_next: ^1.5.2
+  qr_flutter: ^4.1.0
+  just_audio: ^0.10.6
+  just_audio_media_kit: ^2.1.0
+  media_kit_libs_windows_audio: ^1.0.9
+  media_kit_libs_macos_audio: ^1.0.9
+  audio_metadata_reader: ^1.8.1
+  fast_gbk: ^1.0.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  test: ^1.31.0
+
+flutter:
+  uses-material-design: true

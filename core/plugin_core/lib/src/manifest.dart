@@ -1,0 +1,1158 @@
+import 'compatibility.dart';
+import 'dashboard.dart';
+import 'permission_policy.dart';
+import 'semver.dart';
+import 'validation.dart';
+
+/// 插件的 UI 实现形态。
+///
+/// - [builtin]：页面仍在宿主里，`builtinId` 指向主终端 `PluginCatalog` 的内置 id；
+///   插件包只贡献元数据、版本与兼容性。迁移期用它把存量插件放进同一份目录。
+/// - [declarative]：渲染包内 `ui.json`，动作由宿主注册表或包内 QuickJS
+///   脚本（`runtime.entry` + `actions`）提供。
+/// - [script]：包内 QuickJS 通过 `pluginUi.render` 返回组件树，宿主原生渲染；
+///   不需要 `ui.json`，仍使用 `runtime.entry` 与 `uses` 白名单。
+/// - [web]：预留的 Web 资源形态，宿主当前一律判为不可用，等原生/脚本运行时补齐。
+enum PluginUiKind {
+  builtin('builtin'),
+  declarative('declarative'),
+  script('script'),
+  web('web');
+
+  const PluginUiKind(this.wire);
+
+  final String wire;
+
+  static PluginUiKind? tryParse(String value) {
+    for (final kind in values) {
+      if (kind.wire == value) {
+        return kind;
+      }
+    }
+    return null;
+  }
+}
+
+/// manifest 可声明的权限 id。
+///
+/// v1 只做声明、展示与市场审核口径；真正的执行边界仍是宿主动作白名单
+/// （`uses`）+ 能力审批。新增权限 id 时同步更新
+/// `doc/plugin-marketplace-plan.md#4.3` 与能力文档。
+const Set<String> kPluginPermissions = <String>{
+  'storage',
+  'network',
+  'clipboard',
+  'process',
+  'notifications',
+  'files',
+  'native',
+  'input.keyboard',
+  'audio.output',
+};
+
+/// 插件 manifest：包的身份、版本、兼容性、UI 入口与可用动作声明。
+///
+/// 解析入口是 [parsePluginManifest]；任何 error 级问题都会让宿主拒绝加载。
+final class PluginManifest {
+  const PluginManifest({
+    required this.schemaVersion,
+    required this.apiVersion,
+    required this.id,
+    required this.name,
+    required this.version,
+    required this.uses,
+    this.uiKind = PluginUiKind.declarative,
+    this.uiPath,
+    this.cleanupPath,
+    this.builtinId,
+    this.permissions = const <String>[],
+    this.networkHosts = const <String>[],
+    this.runtimePath,
+    this.scriptActions = const <String>[],
+    this.description = '',
+    this.iconPath,
+    this.minAppVersion,
+    this.compatibility = const PluginCompatibility(),
+    this.dashboardContributionId,
+    this.dashboardPanels = const <PluginDashboardPanel>[],
+  });
+
+  /// 支持的 manifest 结构版本区间。当前只有 1；未来升版本时把上限往上调，
+  /// 旧插件声明的低版本仍然可以加载。
+  static const int minSupportedSchemaVersion = 1;
+  static const int supportedSchemaVersion = 1;
+
+  /// 支持的宿主 API 版本区间。插件声明 `apiVersion` 时应落在区间内。
+  static const int minSupportedApiVersion = 1;
+  static const int supportedApiVersion = 1;
+
+  static bool isSupportedSchemaVersion(int value) =>
+      value >= minSupportedSchemaVersion && value <= supportedSchemaVersion;
+
+  static bool isSupportedApiVersion(int value) =>
+      value >= minSupportedApiVersion && value <= supportedApiVersion;
+
+  final int schemaVersion;
+  final int apiVersion;
+  final String id;
+  final String name;
+  final PluginVersion version;
+
+  /// UI 形态；缺省按 `declarative` 处理，兼容旧 manifest。
+  final PluginUiKind uiKind;
+
+  /// 包内 UI 文档的相对路径；[PluginUiKind.builtin] 时为空。
+  final String? uiPath;
+
+  /// 包内清理规则 `cleanup.json` 的相对路径；为空表示插件不声明清理规则。
+  final String? cleanupPath;
+
+  /// [PluginUiKind.builtin] 时指向宿主内置插件 id（如 `motto`）。
+  final String? builtinId;
+
+  /// 插件声明的权限 id；只接受 [kPluginPermissions] 里的值。
+  final List<String> permissions;
+
+  /// `network` 权限可访问的主机白名单；精确主机或 `*.example.com` 子域。
+  final List<String> networkHosts;
+
+  /// 由 manifest 生成的运行时权限策略。
+  PluginPermissionPolicy get permissionPolicy => PluginPermissionPolicy(
+    permissions: permissions.toSet(),
+    networkHosts: networkHosts,
+  );
+
+  /// 包内 QuickJS 入口（相对路径，`.js`）；为空表示动作全部由宿主注册表实现。
+  final String? runtimePath;
+
+  /// 由包内脚本实现的动作名；与 [uses]（宿主动作）分开校验与调度。
+  final List<String> scriptActions;
+
+  /// 插件声明会调用的动作 id；宿主加载时逐个校验是否已注册。
+  final List<String> uses;
+
+  final String description;
+  final String? iconPath;
+  final PluginVersion? minAppVersion;
+  final PluginCompatibility compatibility;
+
+  /// 旧版关联已有大盘贡献的兼容字段；新插件应改用 [dashboardPanels]。
+  final String? dashboardContributionId;
+
+  /// 插件自带的数据大盘面板；宿主在安装/卸载后动态装配。
+  final List<PluginDashboardPanel> dashboardPanels;
+
+  Map<String, Object?> toJson() {
+    return <String, Object?>{
+      'schemaVersion': schemaVersion,
+      'apiVersion': apiVersion,
+      'id': id,
+      'name': name,
+      'version': version.toString(),
+      'description': description,
+      'icon': iconPath,
+      'minAppVersion': minAppVersion?.toString(),
+      'compatibility': compatibility.toJson(),
+      'uiKind': uiKind.wire,
+      if (builtinId != null) 'builtinId': builtinId,
+      if (permissions.isNotEmpty) 'permissions': permissions,
+      if (networkHosts.isNotEmpty) 'networkHosts': networkHosts,
+      if (runtimePath != null)
+        'runtime': <String, Object?>{'entry': runtimePath},
+      if (scriptActions.isNotEmpty) 'actions': scriptActions,
+      'ui': uiPath,
+      if (cleanupPath != null) 'cleanup': cleanupPath,
+      'uses': uses,
+      if (dashboardContributionId != null || dashboardPanels.isNotEmpty)
+        'dashboard': <String, Object?>{
+          if (dashboardContributionId != null)
+            'contributionId': dashboardContributionId,
+          if (dashboardPanels.isNotEmpty)
+            'panels': <Object?>[
+              for (final panel in dashboardPanels) panel.toJson(),
+            ],
+        },
+    };
+  }
+}
+
+/// 解析 manifest。结构不可用或存在 error 时 `value` 为 null。
+PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
+  const root = 'manifest';
+  final issues = <PluginIssue>[];
+  final map = asJsonMap(json);
+  if (map == null) {
+    issues.add(const PluginIssue(root, 'manifest 根节点必须是对象'));
+    return PluginDeserializeResult<PluginManifest>(issues: issues);
+  }
+
+  final schemaVersion = readInt(
+    map,
+    'schemaVersion',
+    path: root,
+    issues: issues,
+    required: true,
+  );
+  if (schemaVersion != null &&
+      !PluginManifest.isSupportedSchemaVersion(schemaVersion)) {
+    issues.add(
+      PluginIssue(
+        'manifest.schemaVersion',
+        '不支持的 manifest schemaVersion「$schemaVersion」，只接受 '
+            '${PluginManifest.minSupportedSchemaVersion}~'
+            '${PluginManifest.supportedSchemaVersion}',
+      ),
+    );
+  }
+
+  final apiVersion = readInt(
+    map,
+    'apiVersion',
+    path: root,
+    issues: issues,
+    required: true,
+  );
+  if (apiVersion != null && !PluginManifest.isSupportedApiVersion(apiVersion)) {
+    issues.add(
+      PluginIssue(
+        'manifest.apiVersion',
+        '不支持的 apiVersion「$apiVersion」，只接受 '
+            '${PluginManifest.minSupportedApiVersion}~'
+            '${PluginManifest.supportedApiVersion}',
+      ),
+    );
+  }
+
+  final id = readString(map, 'id', path: root, issues: issues, required: true);
+  if (id != null && !isValidPluginId(id)) {
+    issues.add(
+      PluginIssue('manifest.id', '插件 id「$id」不合法（小写反向域名，如 com.dobuilder.motto）'),
+    );
+  }
+
+  final name = readString(
+    map,
+    'name',
+    path: root,
+    issues: issues,
+    required: true,
+    maxRunes: 40,
+  );
+
+  final rawVersion = readString(
+    map,
+    'version',
+    path: root,
+    issues: issues,
+    required: true,
+  );
+  final version = rawVersion == null
+      ? null
+      : PluginVersion.tryParse(rawVersion);
+  if (rawVersion != null && version == null) {
+    issues.add(
+      const PluginIssue(
+        'manifest.version',
+        'version 必须是 major.minor.patch（如 1.0.0）',
+      ),
+    );
+  }
+
+  final description = readString(
+    map,
+    'description',
+    path: root,
+    issues: issues,
+    maxRunes: 200,
+  );
+
+  final iconPath = readString(map, 'icon', path: root, issues: issues);
+  if (iconPath != null && !isValidRelativePath(iconPath, extension: '.png')) {
+    issues.add(
+      const PluginIssue('manifest.icon', 'icon 必须是包内 .png 相对路径，且不能包含 ..'),
+    );
+  }
+
+  final rawMinAppVersion = readString(
+    map,
+    'minAppVersion',
+    path: root,
+    issues: issues,
+  );
+  final minAppVersion = rawMinAppVersion == null
+      ? null
+      : PluginVersion.tryParse(rawMinAppVersion);
+  if (rawMinAppVersion != null && minAppVersion == null) {
+    issues.add(
+      const PluginIssue(
+        'manifest.minAppVersion',
+        'minAppVersion 必须是 major.minor.patch',
+      ),
+    );
+  }
+
+  final rawUiKind = readString(map, 'uiKind', path: root, issues: issues);
+  final parsedUiKind = rawUiKind == null
+      ? PluginUiKind.declarative
+      : PluginUiKind.tryParse(rawUiKind);
+  if (rawUiKind != null && parsedUiKind == null) {
+    issues.add(
+      PluginIssue(
+        'manifest.uiKind',
+        '未知 uiKind「$rawUiKind」，只允许 builtin / declarative / script / web',
+      ),
+    );
+  }
+  final uiKind = parsedUiKind ?? PluginUiKind.declarative;
+
+  final builtinId = readString(
+    map,
+    'builtinId',
+    path: root,
+    issues: issues,
+    maxRunes: 64,
+  );
+  if (builtinId != null && !isValidBuiltinId(builtinId)) {
+    issues.add(
+      const PluginIssue(
+        'manifest.builtinId',
+        'builtinId 必须是小写字母开头的标识符（如 motto / keyboard_music）',
+      ),
+    );
+  }
+  if (uiKind == PluginUiKind.builtin && builtinId == null) {
+    issues.add(
+      const PluginIssue(
+        'manifest.builtinId',
+        'uiKind 为 builtin 时必须声明 builtinId',
+      ),
+    );
+  }
+  if (uiKind != PluginUiKind.builtin && builtinId != null) {
+    issues.add(
+      const PluginIssue(
+        'manifest.builtinId',
+        '只有 uiKind=builtin 的插件才需要 builtinId',
+        severity: PluginIssueSeverity.warning,
+      ),
+    );
+  }
+  // 允许市场包接管内置页面的前提是 id 与内置命名空间一一对应，
+  // 否则任意 id 都能声明 builtinId 顶替 hosts / startup 等页面。
+  if (builtinId != null && id != null && id != 'com.dobuilder.$builtinId') {
+    issues.add(
+      PluginIssue(
+        'manifest.builtinId',
+        '声明 builtinId「$builtinId」时插件 id 必须是 com.dobuilder.$builtinId',
+      ),
+    );
+  }
+
+  final uiPath = readString(
+    map,
+    'ui',
+    path: root,
+    issues: issues,
+    required: uiKind == PluginUiKind.declarative || uiKind == PluginUiKind.web,
+  );
+  if (uiPath != null) {
+    final validUiPath = uiKind == PluginUiKind.web
+        ? isValidRelativePath(uiPath, extension: '.html')
+        : isValidRelativePath(uiPath, extension: '.json');
+    if (!validUiPath) {
+      issues.add(
+        PluginIssue(
+          'manifest.ui',
+          uiKind == PluginUiKind.web
+              ? 'web 插件的 ui 必须是包内 .html 相对路径，且不能包含 ..'
+              : 'ui 必须是包内 .json 相对路径，且不能包含 ..',
+        ),
+      );
+    }
+  }
+
+  final cleanupPath = readString(
+    map,
+    'cleanup',
+    path: root,
+    issues: issues,
+    maxRunes: 160,
+  );
+  if (cleanupPath != null &&
+      !isValidRelativePath(cleanupPath, extension: '.json')) {
+    issues.add(
+      const PluginIssue(
+        'manifest.cleanup',
+        'cleanup 必须是包内 .json 相对路径，且不能包含 ..',
+      ),
+    );
+  }
+
+  final permissions = _parsePermissions(map, issues);
+  final networkHosts = _parseNetworkHosts(map, issues, permissions);
+
+  final uses = _parseUses(map, issues);
+
+  final runtimePath = _parseRuntime(map, issues, uiKind);
+  final scriptActions = _parseScriptActions(map, issues, runtimePath);
+  if (uiKind == PluginUiKind.script && runtimePath == null) {
+    issues.add(
+      const PluginIssue(
+        'manifest.runtime.entry',
+        'uiKind=script 时必须声明 runtime.entry（QuickJS 入口）',
+      ),
+    );
+  }
+  if (runtimePath != null &&
+      scriptActions.isEmpty &&
+      uiKind != PluginUiKind.script) {
+    issues.add(
+      const PluginIssue(
+        'manifest.actions',
+        '声明了 runtime.entry 但没有 actions，脚本不会被调用',
+        severity: PluginIssueSeverity.warning,
+      ),
+    );
+  }
+  final duplicated = scriptActions.where(uses.contains).toList(growable: false);
+  if (duplicated.isNotEmpty) {
+    issues.add(
+      PluginIssue(
+        'manifest.actions',
+        '动作「${duplicated.join('、')}」同时声明在 uses 与 actions 里，'
+            '请只保留一个来源（宿主实现走 uses，脚本实现走 actions）',
+      ),
+    );
+  }
+
+  final compatibility = PluginCompatibility.parse(
+    map['compatibility'],
+    path: 'manifest.compatibility',
+    issues: issues,
+  );
+
+  final dashboard = _parseDashboard(
+    map,
+    issues,
+    declaredActions: <String>{...uses, ...scriptActions},
+  );
+
+  _warnUnknownKeys(
+    map,
+    const <String>{
+      'schemaVersion',
+      'apiVersion',
+      'id',
+      'name',
+      'version',
+      'description',
+      'icon',
+      'minAppVersion',
+      'hostApiVersion',
+      'uiSchemaVersion',
+      'compatibility',
+      'ui',
+      'cleanup',
+      'uses',
+      'dashboard',
+      'uiKind',
+      'builtinId',
+      'permissions',
+      'networkHosts',
+      'runtime',
+      'actions',
+    },
+    root,
+    issues,
+  );
+
+  if (issues.any((issue) => issue.isError)) {
+    return PluginDeserializeResult<PluginManifest>(issues: issues);
+  }
+
+  return PluginDeserializeResult<PluginManifest>(
+    value: PluginManifest(
+      schemaVersion: schemaVersion!,
+      apiVersion: apiVersion!,
+      id: id!,
+      name: name!,
+      version: version!,
+      uiPath: uiPath,
+      cleanupPath: cleanupPath,
+      uses: uses,
+      uiKind: uiKind,
+      builtinId: builtinId,
+      permissions: permissions,
+      networkHosts: networkHosts,
+      runtimePath: runtimePath,
+      scriptActions: scriptActions,
+      description: description ?? '',
+      iconPath: iconPath,
+      minAppVersion: minAppVersion,
+      compatibility: compatibility,
+      dashboardContributionId: dashboard.contributionId,
+      dashboardPanels: dashboard.panels,
+    ),
+    issues: issues,
+  );
+}
+
+List<String> _parseUses(Map<String, Object?> map, List<PluginIssue> issues) {
+  final raw = map['uses'];
+  if (raw == null) {
+    issues.add(const PluginIssue('manifest.uses', '缺少必填字段「uses」'));
+    return const <String>[];
+  }
+  final list = asJsonList(raw);
+  if (list == null) {
+    issues.add(const PluginIssue('manifest.uses', 'uses 必须是数组'));
+    return const <String>[];
+  }
+  if (list.isEmpty) {
+    // 纯展示页可以没有任何动作（例如只有静态说明的插件）。
+    return const <String>[];
+  }
+  final result = <String>[];
+  for (var index = 0; index < list.length; index++) {
+    final rawId = list[index];
+    if (rawId is! String) {
+      issues.add(
+        PluginIssue(indexPath('manifest.uses', index), '动作 id 必须是字符串'),
+      );
+      continue;
+    }
+    final id = rawId.trim();
+    if (!isValidActionId(id)) {
+      issues.add(
+        PluginIssue(
+          indexPath('manifest.uses', index),
+          '动作 id「$rawId」不合法（如 motto.load）',
+        ),
+      );
+      continue;
+    }
+    if (result.contains(id)) {
+      issues.add(
+        PluginIssue(
+          indexPath('manifest.uses', index),
+          '动作「$id」重复声明',
+          severity: PluginIssueSeverity.warning,
+        ),
+      );
+      continue;
+    }
+    result.add(id);
+  }
+  return result;
+}
+
+List<String> _parsePermissions(
+  Map<String, Object?> map,
+  List<PluginIssue> issues,
+) {
+  final raw = map['permissions'];
+  if (raw == null) {
+    return const <String>[];
+  }
+  final list = asJsonList(raw);
+  if (list == null) {
+    issues.add(const PluginIssue('manifest.permissions', 'permissions 必须是数组'));
+    return const <String>[];
+  }
+  final result = <String>[];
+  for (var index = 0; index < list.length; index++) {
+    final value = list[index];
+    if (value is! String) {
+      issues.add(
+        PluginIssue(indexPath('manifest.permissions', index), '权限 id 必须是字符串'),
+      );
+      continue;
+    }
+    final id = value.trim();
+    if (!kPluginPermissions.contains(id)) {
+      issues.add(
+        PluginIssue(
+          indexPath('manifest.permissions', index),
+          '未知权限「$value」，将被忽略',
+          severity: PluginIssueSeverity.warning,
+        ),
+      );
+      continue;
+    }
+    if (result.contains(id)) {
+      issues.add(
+        PluginIssue(
+          indexPath('manifest.permissions', index),
+          '权限「$id」重复声明',
+          severity: PluginIssueSeverity.warning,
+        ),
+      );
+      continue;
+    }
+    result.add(id);
+  }
+  return result;
+}
+
+List<String> _parseNetworkHosts(
+  Map<String, Object?> map,
+  List<PluginIssue> issues,
+  List<String> permissions,
+) {
+  final raw = map['networkHosts'];
+  if (raw == null) {
+    if (permissions.contains('network')) {
+      issues.add(
+        const PluginIssue(
+          'manifest.networkHosts',
+          '声明了 network 权限但没有 networkHosts，脚本的网络请求会被全部拒绝',
+          severity: PluginIssueSeverity.warning,
+        ),
+      );
+    }
+    return const <String>[];
+  }
+  final list = asJsonList(raw);
+  if (list == null) {
+    issues.add(
+      const PluginIssue('manifest.networkHosts', 'networkHosts 必须是数组'),
+    );
+    return const <String>[];
+  }
+  final result = <String>[];
+  for (var index = 0; index < list.length; index++) {
+    final value = list[index];
+    if (value is! String) {
+      issues.add(
+        PluginIssue(
+          indexPath('manifest.networkHosts', index),
+          '主机模式必须是字符串',
+          severity: PluginIssueSeverity.warning,
+        ),
+      );
+      continue;
+    }
+    final host = value.trim().toLowerCase();
+    if (!isValidNetworkHostPattern(host)) {
+      issues.add(
+        PluginIssue(
+          indexPath('manifest.networkHosts', index),
+          '主机模式「$value」不合法（示例：api.example.com 或 *.example.com）',
+          severity: PluginIssueSeverity.warning,
+        ),
+      );
+      continue;
+    }
+    if (result.contains(host)) {
+      issues.add(
+        PluginIssue(
+          indexPath('manifest.networkHosts', index),
+          '主机模式「$host」重复声明',
+          severity: PluginIssueSeverity.warning,
+        ),
+      );
+      continue;
+    }
+    result.add(host);
+  }
+  if (result.isNotEmpty && !permissions.contains('network')) {
+    issues.add(
+      const PluginIssue(
+        'manifest.networkHosts',
+        '声明 networkHosts 时必须同时声明 permissions 里的 network',
+        severity: PluginIssueSeverity.warning,
+      ),
+    );
+  }
+  return result;
+}
+
+String? _parseRuntime(
+  Map<String, Object?> map,
+  List<PluginIssue> issues,
+  PluginUiKind uiKind,
+) {
+  final raw = map['runtime'];
+  if (raw == null) {
+    return null;
+  }
+  String? entry;
+  if (raw is String) {
+    entry = raw.trim();
+  } else {
+    final runtime = asJsonMap(raw);
+    if (runtime == null) {
+      issues.add(
+        const PluginIssue('manifest.runtime', 'runtime 必须是对象或包内 .js 路径'),
+      );
+      return null;
+    }
+    entry = readString(
+      runtime,
+      'entry',
+      path: 'manifest.runtime',
+      issues: issues,
+      required: true,
+      maxRunes: 160,
+    );
+    _warnUnknownKeys(
+      runtime,
+      const <String>{'entry'},
+      'manifest.runtime',
+      issues,
+    );
+  }
+  if (uiKind != PluginUiKind.declarative && uiKind != PluginUiKind.script) {
+    issues.add(
+      const PluginIssue(
+        'manifest.runtime',
+        '只有 uiKind=declarative / script 的插件才能声明 runtime',
+      ),
+    );
+    return null;
+  }
+  if (entry == null) {
+    return null;
+  }
+  if (!isValidRelativePath(entry, extension: '.js')) {
+    issues.add(
+      const PluginIssue(
+        'manifest.runtime.entry',
+        'runtime.entry 必须是包内 .js 相对路径，且不能包含 ..',
+      ),
+    );
+    return null;
+  }
+  return entry;
+}
+
+List<String> _parseScriptActions(
+  Map<String, Object?> map,
+  List<PluginIssue> issues,
+  String? runtimePath,
+) {
+  final raw = map['actions'];
+  if (raw == null) {
+    return const <String>[];
+  }
+  final list = asJsonList(raw);
+  if (list == null) {
+    issues.add(const PluginIssue('manifest.actions', 'actions 必须是数组'));
+    return const <String>[];
+  }
+  final result = <String>[];
+  for (var index = 0; index < list.length; index++) {
+    final value = list[index];
+    if (value is! String) {
+      issues.add(
+        PluginIssue(indexPath('manifest.actions', index), '动作名必须是字符串'),
+      );
+      continue;
+    }
+    final id = value.trim();
+    if (id == 'ui.close') {
+      issues.add(
+        PluginIssue(
+          indexPath('manifest.actions', index),
+          '「ui.close」由宿主保留，不能作为脚本动作',
+        ),
+      );
+      continue;
+    }
+    if (!isValidScriptActionId(id)) {
+      issues.add(
+        PluginIssue(
+          indexPath('manifest.actions', index),
+          '动作名「$value」不合法（小写字母开头，可含数字、下划线与点）',
+        ),
+      );
+      continue;
+    }
+    if (result.contains(id)) {
+      issues.add(
+        PluginIssue(
+          indexPath('manifest.actions', index),
+          '动作「$id」重复声明',
+          severity: PluginIssueSeverity.warning,
+        ),
+      );
+      continue;
+    }
+    result.add(id);
+  }
+  if (result.isNotEmpty && runtimePath == null) {
+    issues.add(
+      const PluginIssue(
+        'manifest.actions',
+        '声明 actions 时必须同时声明 runtime.entry（脚本入口）',
+      ),
+    );
+  }
+  return result;
+}
+
+final class _DashboardDeclaration {
+  const _DashboardDeclaration({
+    this.contributionId,
+    this.panels = const <PluginDashboardPanel>[],
+  });
+
+  final String? contributionId;
+  final List<PluginDashboardPanel> panels;
+}
+
+const int _maxDashboardPanels = 12;
+
+final RegExp _panelIdPattern = RegExp(r'^[a-z][a-z0-9_.]{0,63}$');
+
+final RegExp _dataSourceIdPattern = RegExp(
+  r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$',
+);
+
+_DashboardDeclaration _parseDashboard(
+  Map<String, Object?> map,
+  List<PluginIssue> issues, {
+  required Set<String> declaredActions,
+}) {
+  final raw = map['dashboard'];
+  if (raw == null) {
+    return const _DashboardDeclaration();
+  }
+  const root = 'manifest.dashboard';
+  final dashboard = asJsonMap(raw);
+  if (dashboard == null) {
+    issues.add(const PluginIssue(root, 'dashboard 必须是对象'));
+    return const _DashboardDeclaration();
+  }
+  final contributionId = readString(
+    dashboard,
+    'contributionId',
+    path: root,
+    issues: issues,
+    maxRunes: 64,
+  );
+  final rawPanels = dashboard['panels'];
+  final panels = <PluginDashboardPanel>[];
+  if (rawPanels != null) {
+    final list = asJsonList(rawPanels);
+    if (list == null) {
+      issues.add(const PluginIssue('$root.panels', 'panels 必须是数组'));
+    } else if (list.length > _maxDashboardPanels) {
+      issues.add(
+        const PluginIssue('$root.panels', '一个插件最多声明 $_maxDashboardPanels 块面板'),
+      );
+    } else {
+      final ids = <String>{};
+      for (var index = 0; index < list.length; index++) {
+        final panel = _parseDashboardPanel(
+          list[index],
+          indexPath('$root.panels', index),
+          issues,
+          declaredActions: declaredActions,
+        );
+        if (panel == null) {
+          continue;
+        }
+        if (!ids.add(panel.id)) {
+          issues.add(
+            PluginIssue(
+              indexPath('$root.panels', index),
+              '面板 id「${panel.id}」重复声明',
+            ),
+          );
+          continue;
+        }
+        panels.add(panel);
+      }
+    }
+  }
+  _warnUnknownKeys(
+    dashboard,
+    const <String>{'contributionId', 'panels'},
+    root,
+    issues,
+  );
+  return _DashboardDeclaration(
+    contributionId: contributionId,
+    panels: List<PluginDashboardPanel>.unmodifiable(panels),
+  );
+}
+
+PluginDashboardPanel? _parseDashboardPanel(
+  Object? raw,
+  String path,
+  List<PluginIssue> issues, {
+  required Set<String> declaredActions,
+}) {
+  final map = asJsonMap(raw);
+  if (map == null) {
+    issues.add(PluginIssue(path, '面板必须是对象'));
+    return null;
+  }
+  final id = readString(
+    map,
+    'id',
+    path: path,
+    issues: issues,
+    required: true,
+    maxRunes: 64,
+  );
+  if (id != null && !_panelIdPattern.hasMatch(id)) {
+    issues.add(
+      PluginIssue(childPath(path, 'id'), '面板 id「$id」不合法（小写字母开头，可含数字、下划线与点）'),
+    );
+  }
+  final title = readString(
+    map,
+    'title',
+    path: path,
+    issues: issues,
+    required: true,
+    maxRunes: 40,
+  );
+  final description = readString(
+    map,
+    'description',
+    path: path,
+    issues: issues,
+    maxRunes: 200,
+  );
+  final icon = readString(
+    map,
+    'icon',
+    path: path,
+    issues: issues,
+    maxRunes: 32,
+  );
+  final group = readString(
+    map,
+    'group',
+    path: path,
+    issues: issues,
+    maxRunes: 40,
+  );
+  final priority = readInt(map, 'priority', path: path, issues: issues) ?? 100;
+  if (priority < 0 || priority > 1000) {
+    issues.add(
+      PluginIssue(childPath(path, 'priority'), 'priority 必须在 0~1000 之间'),
+    );
+  }
+
+  final cardPath = readString(
+    map,
+    'card',
+    path: path,
+    issues: issues,
+    maxRunes: 160,
+  );
+  if (cardPath != null && !isValidRelativePath(cardPath, extension: '.json')) {
+    issues.add(
+      PluginIssue(childPath(path, 'card'), 'card 必须是包内 .json 相对路径，且不能包含 ..'),
+    );
+  }
+  final settingsPath = readString(
+    map,
+    'settings',
+    path: path,
+    issues: issues,
+    maxRunes: 160,
+  );
+  if (settingsPath != null &&
+      !isValidRelativePath(settingsPath, extension: '.json')) {
+    issues.add(
+      PluginIssue(
+        childPath(path, 'settings'),
+        'settings 必须是包内 .json 相对路径，且不能包含 ..',
+      ),
+    );
+  }
+
+  final rawDisplay = readString(
+    map,
+    'display',
+    path: path,
+    issues: issues,
+    maxRunes: 20,
+  );
+  final parsedDisplay = rawDisplay == null
+      ? null
+      : PluginDashboardDisplay.tryParse(rawDisplay);
+  if (rawDisplay != null && parsedDisplay == null) {
+    issues.add(
+      PluginIssue(
+        childPath(path, 'display'),
+        '未知 display「$rawDisplay」，只允许 '
+        'number / progress / status / text / dsl',
+      ),
+    );
+  }
+  final display =
+      parsedDisplay ??
+      (cardPath == null
+          ? PluginDashboardDisplay.text
+          : PluginDashboardDisplay.dsl);
+  if (display == PluginDashboardDisplay.dsl && cardPath == null) {
+    issues.add(
+      PluginIssue(childPath(path, 'card'), 'display=dsl 时必须声明包内卡片 card'),
+    );
+  }
+
+  final dataSource = readString(
+    map,
+    'dataSource',
+    path: path,
+    issues: issues,
+    maxRunes: 96,
+  );
+  if (dataSource != null && !_dataSourceIdPattern.hasMatch(dataSource)) {
+    issues.add(
+      PluginIssue(
+        childPath(path, 'dataSource'),
+        '数据源 id「$dataSource」不合法（字母/数字开头，只含字母、数字、下划线、点与连字符）',
+      ),
+    );
+  }
+
+  final metricIds = <String>[];
+  final rawMetrics = map['metrics'];
+  if (rawMetrics != null) {
+    final list = asJsonList(rawMetrics);
+    if (list == null) {
+      issues.add(PluginIssue(childPath(path, 'metrics'), 'metrics 必须是数组'));
+    } else {
+      for (var index = 0; index < list.length; index++) {
+        final value = list[index];
+        if (value is! String || value.trim().isEmpty) {
+          issues.add(
+            PluginIssue(
+              indexPath(childPath(path, 'metrics'), index),
+              '指标 id 必须是非空字符串',
+            ),
+          );
+          continue;
+        }
+        metricIds.add(value.trim());
+      }
+    }
+  }
+
+  final rawTick = map['tick'];
+  PluginDashboardTick? tick;
+  if (rawTick != null) {
+    const tickPath = 'tick';
+    final tickMap = asJsonMap(rawTick);
+    if (tickMap == null) {
+      issues.add(PluginIssue(childPath(path, tickPath), 'tick 必须是对象'));
+    } else {
+      final action = readString(
+        tickMap,
+        'action',
+        path: childPath(path, tickPath),
+        issues: issues,
+        required: true,
+        maxRunes: 64,
+      );
+      final interval =
+          readInt(
+            tickMap,
+            'intervalSeconds',
+            path: childPath(path, tickPath),
+            issues: issues,
+          ) ??
+          PluginDashboardTick.defaultIntervalSeconds;
+      if (action != null && !declaredActions.contains(action)) {
+        issues.add(
+          PluginIssue(
+            childPath(childPath(path, tickPath), 'action'),
+            'tick 动作「$action」没有在 uses 或 actions 里声明',
+          ),
+        );
+      }
+      if (interval < PluginDashboardTick.minIntervalSeconds ||
+          interval > PluginDashboardTick.maxIntervalSeconds) {
+        issues.add(
+          PluginIssue(
+            childPath(childPath(path, tickPath), 'intervalSeconds'),
+            'intervalSeconds 必须在 '
+            '${PluginDashboardTick.minIntervalSeconds}~'
+            '${PluginDashboardTick.maxIntervalSeconds} 之间',
+          ),
+        );
+      }
+      if (action != null) {
+        tick = PluginDashboardTick(
+          action: action,
+          intervalSeconds: interval
+              .clamp(
+                PluginDashboardTick.minIntervalSeconds,
+                PluginDashboardTick.maxIntervalSeconds,
+              )
+              .toInt(),
+        );
+      }
+    }
+    _warnUnknownKeys(
+      tickMap ?? const <String, Object?>{},
+      const <String>{'action', 'intervalSeconds'},
+      childPath(path, tickPath),
+      issues,
+    );
+  }
+
+  _warnUnknownKeys(
+    map,
+    const <String>{
+      'id',
+      'title',
+      'description',
+      'icon',
+      'group',
+      'priority',
+      'display',
+      'card',
+      'settings',
+      'metrics',
+      'dataSource',
+      'tick',
+    },
+    path,
+    issues,
+  );
+
+  if (id == null || title == null) {
+    return null;
+  }
+  return PluginDashboardPanel(
+    id: id,
+    title: title,
+    description: description ?? '',
+    icon: icon ?? 'dashboard',
+    group: group ?? '',
+    priority: priority,
+    display: display,
+    cardPath: cardPath,
+    settingsPath: settingsPath,
+    metricIds: List<String>.unmodifiable(metricIds),
+    dataSource: dataSource,
+    tick: tick,
+  );
+}
+
+void _warnUnknownKeys(
+  Map<String, Object?> map,
+  Set<String> known,
+  String path,
+  List<PluginIssue> issues,
+) {
+  for (final key in map.keys) {
+    if (!known.contains(key)) {
+      issues.add(
+        PluginIssue(
+          childPath(path, key),
+          '未知字段「$key」，将被忽略',
+          severity: PluginIssueSeverity.warning,
+        ),
+      );
+    }
+  }
+}

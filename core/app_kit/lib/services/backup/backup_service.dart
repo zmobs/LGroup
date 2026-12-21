@@ -1,0 +1,1576 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as p;
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import '../../core/app_logger.dart';
+import '../../core/atomic_file.dart';
+import '../../data/backup_store.dart';
+import '../../models/task_record.dart';
+import '../../modules/task/records/task_center_service.dart';
+import '../vault/vault_folder_coordinator.dart';
+import 'backup_cipher.dart';
+import 'backup_config_store.dart';
+import '../../models/backup_models.dart';
+import 'backup_paths.dart';
+import 'backup_provider.dart';
+import 'backup_provider_config.dart';
+import 'backup_scanner.dart';
+import 'backup_snapshot.dart';
+import 'backup_support.dart';
+import 'backup_transport.dart';
+import 'backup_trash.dart';
+import 'baidu_oauth.dart';
+
+/// 把本地数据目录镜像到一个或多个备份位置。
+///
+/// 每个备份位置的结构相同：
+///
+/// ```
+/// DoBuilder/
+///   diary/2026-10-29.md.dbb          日记（按日期派生密钥加密）
+///   diary/attachments/2026-10-29/... 日记附件（同样加密）
+///   diary/diary_annotations.db.dbb   日记元数据（标签/话题/提醒，加密）
+///   music_data/夜曲.mp3.dbb          曲库音频（固定日期键加密）
+///   music_data/music.db.dbb          曲库数据库（快照后加密）
+///   db/do_builder.db                 SQLCipher 密码库（原样上传）
+///   web_bookmarks.json.dbb           网址收藏（固定日期键加密）
+///   apps/config.json.dbb             应用安装包配置（固定日期键加密）
+///   apps/installers/<应用>/<平台>/... 归档的第三方应用安装包（同样加密）
+///   trash/<时间戳>/...                回收站，最多 30 个文件，密码库 2 个
+/// ```
+///
+/// 同步是手动触发的：每个位置只保留与本地一致的最新状态，没有历史版本。
+/// 百度网盘和任意数量的本地目录可以同时启用，也可以只启用其中一个。
+class BackupService extends ChangeNotifier {
+  factory BackupService({
+    required Directory dataDirectory,
+    required String masterPassword,
+    Database? database,
+    BackupProviderConfig? builtInConfig,
+    http.Client? httpClient,
+    BaiduOAuth? oauth,
+    BackupStore? store,
+    BackupProvider Function(BackupConfig config)? providerFactory,
+    TaskCenterService? taskCenter,
+    Future<void> Function()? beforeSync,
+  }) {
+    final client = httpClient ?? http.Client();
+    return BackupService._(
+      dataDirectory,
+      masterPassword,
+      database,
+      builtInConfig,
+      BackupConfigStore(store ?? BackupStore(dataDirectory)),
+      BackupTransport(
+        httpClient: client,
+        oauth: oauth ?? BaiduOAuth(client: client),
+        providerFactory: providerFactory,
+        ownsClient: httpClient == null,
+      ),
+      taskCenter ?? TaskCenterService.instance,
+      beforeSync,
+    );
+  }
+
+  BackupService._(
+    this._dataDirectory,
+    this._masterPassword,
+    this._database,
+    this._builtInConfig,
+    this._store,
+    this._transport,
+    this._taskCenter,
+    this._beforeSync,
+  );
+
+  static const String baiduDestinationId = 'baidu';
+  static const String databaseKey = backupDatabaseKey;
+  static const String databaseRemotePath = 'db/do_builder.db';
+  static const int trashFileLimit = 30;
+  static const int trashDatabaseLimit = 2;
+
+  final Directory _dataDirectory;
+  final String _masterPassword;
+  final Database? _database;
+  final BackupProviderConfig? _builtInConfig;
+  final BackupConfigStore _store;
+  final BackupTransport _transport;
+  final TaskCenterService _taskCenter;
+
+  /// 扫描前的刷盘钩子（托管文件夹把工作目录里未提交的改动落成密文）。
+  final Future<void> Function()? _beforeSync;
+
+  BackupConfig get _config => _store.config;
+  set _config(BackupConfig value) => _store.config = value;
+  BackupState get _state => _store.state;
+
+  BackupCipher? _cipher;
+  BackupSummary _summary = const BackupSummary();
+  BaiduDriveQuota? _quota;
+  String? _quotaError;
+  bool _quotaLoading = false;
+  Future<BaiduDriveQuota?>? _quotaFuture;
+  int _quotaGeneration = 0;
+  List<BackupItem> _items = const [];
+  List<BackupTrashEntry> _trashEntries = const [];
+
+  Future<bool>? _activeSync;
+  TaskRecord? _activeSyncTask;
+  List<BackupDestinationRef> _activeSyncRefs = const [];
+  Future<void>? _pendingRefresh;
+  Timer? _dirtyTimer;
+  int _pendingGeneration = 0;
+
+  bool _initialized = false;
+  bool _disposed = false;
+  bool _connecting = false;
+  bool _syncing = false;
+  final Map<String, BackupSyncProgress> _progress =
+      <String, BackupSyncProgress>{};
+  final Map<String, String> _errors = <String, String>{};
+  final Map<String, int> _pendingByDestination = <String, int>{};
+  int _pendingChanges = 0;
+  int _trashCount = 0;
+  String? _activeDestinationId;
+  String? _message;
+  String? _error;
+
+  BackupConfig get config => _config;
+  BackupSummary get summary => _summary;
+
+  /// 最近一次查询到的百度网盘容量；未连接或查询失败时为 null。
+  BaiduDriveQuota? get quota => _quota;
+
+  /// 容量查询失败原因；成功或未查询时为 null。
+  String? get quotaError => _quotaError;
+
+  bool get quotaLoading => _quotaLoading;
+
+  /// 某个本地文件（相对数据目录的 key）在已启用备份位置中的最新同步记录。
+  ///
+  /// 只读内存状态，不做磁盘 IO。
+  BackupFileEntry? backedUpEntry(String key) {
+    for (final ref in _allRefs) {
+      if (!ref.enabled || !ref.configured) {
+        continue;
+      }
+      final entry = _state.destinations[ref.id]?.files[key];
+      if (entry != null) {
+        return entry;
+      }
+    }
+    return null;
+  }
+
+  /// 最近一次扫描到的本地文件，用于展示备份内容明细。
+  List<BackupItem> get items => _items;
+  List<BackupTrashEntry> get trashEntries => _trashEntries;
+  int get pendingCount => _pendingChanges;
+  int get trashCount => _trashCount;
+  bool get isBusy => _connecting || _syncing;
+  bool get hasBuiltInProvider => _builtInConfig != null;
+  bool get hasEnabledDestination => _config.hasEnabledDestination;
+
+  /// 至少有一个启用且可用的备份位置。
+  bool get isConnected => _enabledRefs.any((ref) => ref.ready);
+
+  String get baiduProviderName => _builtInConfig?.displayName ?? '百度网盘';
+
+  String get remoteDisplayPath {
+    final appName = _config.appName.trim();
+    return '我的应用数据 / ${appName.isEmpty ? '应用名' : appName} / DoBuilder';
+  }
+
+  /// 所有备份位置的展示状态，包含未启用的百度网盘。
+  List<BackupDestinationSnapshot> get destinations {
+    final refs = _allRefs;
+    return [for (final ref in refs) _snapshotFor(ref)];
+  }
+
+  BackupSnapshot get snapshot {
+    final enabled = destinations.where((item) => item.enabled).toList();
+    final syncing = enabled.any((item) => item.phase == BackupPhase.syncing);
+    final firstError = firstOrNull(
+      enabled
+          .map((item) => item.error)
+          .whereType<String>()
+          .where((error) => error.isNotEmpty),
+    );
+
+    final BackupPhase phase;
+    if (syncing) {
+      phase = BackupPhase.syncing;
+    } else if (firstError != null) {
+      phase = BackupPhase.error;
+    } else if (enabled.isEmpty) {
+      phase = BackupPhase.unconfigured;
+    } else if (enabled.every((item) => !item.connected)) {
+      phase = BackupPhase.disconnected;
+    } else if (enabled.any((item) => item.lastSyncAt != null)) {
+      phase = BackupPhase.success;
+    } else {
+      phase = BackupPhase.idle;
+    }
+
+    DateTime? lastSyncAt;
+    for (final item in enabled) {
+      final value = item.lastSyncAt;
+      if (value != null && (lastSyncAt == null || value.isAfter(lastSyncAt))) {
+        lastSyncAt = value;
+      }
+    }
+
+    final message = firstOrNull(
+      enabled.map((item) => item.message).whereType<String>(),
+    );
+
+    return BackupSnapshot(
+      phase: phase,
+      connected: enabled.any((item) => item.connected),
+      lastSyncAt: lastSyncAt,
+      error: _error ?? firstError,
+      userName: _config.userName,
+      uploaded: enabled.fold(0, (sum, item) => sum + item.uploaded),
+      pending: enabled.fold(0, (sum, item) => sum + item.pendingUploads),
+      message: message ?? _message,
+    );
+  }
+
+  List<BackupDestinationRef> get _allRefs => [
+    BackupDestinationRef(
+      id: baiduDestinationId,
+      kind: BackupDestinationKind.baidu,
+      name: baiduProviderName,
+      enabled: _config.baiduEnabled,
+      configured: _config.hasBaiduCredentials,
+      connected: _config.isBaiduConnected,
+    ),
+    for (final target in _config.localTargets)
+      BackupDestinationRef(
+        id: target.id,
+        kind: BackupDestinationKind.local,
+        name: _localTargetName(target),
+        enabled: target.enabled,
+        configured: target.path.trim().isNotEmpty,
+        connected: target.path.trim().isNotEmpty,
+        target: target,
+      ),
+  ];
+
+  static String _localTargetName(LocalBackupTarget target) {
+    final folder = p.basename(p.normalize(target.path));
+    return folder.isEmpty ? '本地目录' : '本地目录 · $folder';
+  }
+
+  Iterable<BackupDestinationRef> get _enabledRefs =>
+      _allRefs.where((ref) => ref.enabled);
+
+  BackupDestinationRef? _refById(String id) {
+    for (final ref in _allRefs) {
+      if (ref.id == id) {
+        return ref;
+      }
+    }
+    return null;
+  }
+
+  BackupDestinationSnapshot _snapshotFor(BackupDestinationRef ref) {
+    final target = ref.target;
+    final progress = _progress[ref.id];
+    final error =
+        _errors[ref.id] ??
+        (ref.isLocal ? target?.lastError : _config.lastError);
+    final lastSyncAt = ref.isLocal ? target?.lastSyncAt : _config.lastSyncAt;
+
+    final configured = ref.configured;
+    final connected = ref.connected;
+
+    final BackupPhase phase;
+    if (!configured) {
+      phase = BackupPhase.unconfigured;
+    } else if (ref.enabled && _syncing && _activeDestinationId == ref.id) {
+      phase = BackupPhase.syncing;
+    } else if (error != null && error.isNotEmpty) {
+      phase = BackupPhase.error;
+    } else if (!connected) {
+      phase = BackupPhase.disconnected;
+    } else if (lastSyncAt != null) {
+      phase = BackupPhase.success;
+    } else {
+      phase = BackupPhase.idle;
+    }
+
+    return BackupDestinationSnapshot(
+      id: ref.id,
+      kind: ref.kind,
+      name: ref.name,
+      enabled: ref.enabled,
+      configured: configured,
+      connected: connected,
+      phase: phase,
+      path: ref.isLocal ? target?.path : null,
+      lastSyncAt: lastSyncAt,
+      error: error,
+      userName: ref.isLocal ? null : _config.userName,
+      pending: ref.enabled ? _pendingByDestination[ref.id] ?? 0 : 0,
+      uploaded: progress?.uploaded ?? 0,
+      pendingUploads: progress?.pending ?? 0,
+      message: progress?.message,
+    );
+  }
+
+  Future<void> initialize() async {
+    try {
+      await _store.load(database: _database);
+      final builtIn = _builtInConfig;
+      if (builtIn != null) {
+        final credentialsChanged =
+            builtIn.appKey != _config.appKey ||
+            builtIn.appSecret != _config.appSecret ||
+            builtIn.appName != _config.appName;
+        _config = _config.copyWith(
+          appKey: builtIn.appKey,
+          appSecret: builtIn.appSecret,
+          appName: builtIn.appName,
+          lastError: null,
+        );
+        if (credentialsChanged) {
+          _config = _config.copyWith(
+            accessToken: null,
+            refreshToken: null,
+            expiresAt: null,
+            userName: null,
+            lastSyncAt: null,
+          );
+          await _resetDestinationState(baiduDestinationId);
+        }
+        await _store.saveConfig();
+      }
+    } catch (error) {
+      _error = '读取备份配置失败：$error';
+    }
+    _initialized = true;
+    _notify();
+    unawaited(refreshPending());
+    if (_enabledRefs.any((ref) => ref.ready)) {
+      unawaited(refreshTrash());
+    }
+  }
+
+  Future<void> saveSettings({
+    required String appKey,
+    required String appSecret,
+    required String appName,
+  }) async {
+    if (_builtInConfig != null) {
+      throw const BackupException('当前使用本地配置文件中的云盘信息，不能手动修改');
+    }
+
+    final normalizedKey = normalizeCredential(appKey);
+    final normalizedSecret = normalizeCredential(appSecret);
+    final normalizedName = appName.trim();
+
+    if (normalizedKey.isEmpty ||
+        normalizedSecret.isEmpty ||
+        normalizedName.isEmpty) {
+      throw const BackupException('请完整填写 AppKey、SecretKey 和应用名');
+    }
+    if (normalizedName.contains('/') ||
+        normalizedName.contains(r'\') ||
+        normalizedName == '.' ||
+        normalizedName == '..' ||
+        RegExp(r'[\x00-\x1f]').hasMatch(normalizedName)) {
+      throw const BackupException('应用名包含不支持的字符');
+    }
+
+    final appNameChanged = normalizedName != _config.appName;
+    final credentialsChanged =
+        normalizedKey != _config.appKey ||
+        normalizedSecret != _config.appSecret ||
+        appNameChanged;
+
+    var next = _config.copyWith(
+      appKey: normalizedKey,
+      appSecret: normalizedSecret,
+      appName: normalizedName,
+      lastError: null,
+      lastSyncAt: appNameChanged ? null : _config.lastSyncAt,
+    );
+
+    if (credentialsChanged) {
+      next = next.copyWith(
+        accessToken: null,
+        refreshToken: null,
+        expiresAt: null,
+        userName: null,
+      );
+      await _resetDestinationState(baiduDestinationId);
+      _transport.forgetFolders(baiduDestinationId);
+    }
+
+    _config = next;
+    await _store.saveConfig();
+    _error = null;
+    _message = null;
+    _errors.remove(baiduDestinationId);
+    _notify();
+    unawaited(refreshPending());
+  }
+
+  Future<void> setBaiduEnabled(bool enabled) async {
+    if (enabled && !_config.hasBaiduCredentials) {
+      throw const BackupException('请先填写百度网盘应用信息');
+    }
+    if (_config.baiduEnabled == enabled) {
+      return;
+    }
+    _config = _config.copyWith(baiduEnabled: enabled, lastError: null);
+    _errors.remove(baiduDestinationId);
+    await _store.saveConfig();
+    _error = null;
+    _message = null;
+    _notify();
+    unawaited(refreshPending());
+    if (enabled && _config.isBaiduConnected) {
+      unawaited(refreshTrash());
+    } else if (!enabled) {
+      unawaited(refreshTrash());
+    }
+  }
+
+  /// 添加一个本地目录备份位置。
+  Future<LocalBackupTarget> addLocalTarget(String directoryPath) async {
+    final normalized = await _validateLocalPath(directoryPath);
+    if (_config.localTargets.any(
+      (target) => p.equals(p.normalize(target.path), normalized),
+    )) {
+      throw const BackupException('该目录已经作为备份位置');
+    }
+
+    final target = LocalBackupTarget(id: _newLocalTargetId(), path: normalized);
+    _config = _config.copyWith(
+      localTargets: [..._config.localTargets, target],
+      lastError: null,
+    );
+    await _store.saveConfig();
+    _notify();
+    unawaited(refreshPending());
+    unawaited(refreshTrash());
+    return target;
+  }
+
+  /// 更换某个本地备份位置的目录。旧目录中的备份文件不会被删除。
+  Future<void> updateLocalTargetPath(String id, String directoryPath) async {
+    final current = _config.localTargets.where((target) => target.id == id);
+    if (current.isEmpty) {
+      throw const BackupException('备份位置不存在');
+    }
+    final normalized = await _validateLocalPath(directoryPath);
+    if (_config.localTargets.any(
+      (target) =>
+          target.id != id && p.equals(p.normalize(target.path), normalized),
+    )) {
+      throw const BackupException('该目录已经作为备份位置');
+    }
+
+    _replaceLocalTarget(
+      current.first.copyWith(
+        path: normalized,
+        lastSyncAt: null,
+        lastError: null,
+      ),
+    );
+    await _store.saveConfig();
+    await _resetDestinationState(id);
+    _errors.remove(id);
+    _transport.forgetFolders(id);
+    _notify();
+    unawaited(refreshPending());
+    unawaited(refreshTrash());
+  }
+
+  Future<void> setLocalTargetEnabled(String id, bool enabled) async {
+    final current = _config.localTargets.where((target) => target.id == id);
+    if (current.isEmpty) {
+      return;
+    }
+    _replaceLocalTarget(
+      current.first.copyWith(enabled: enabled, lastError: null),
+    );
+    _errors.remove(id);
+    await _store.saveConfig();
+    _notify();
+    unawaited(refreshPending());
+    unawaited(refreshTrash());
+  }
+
+  /// 停止管理某个本地目录。目录中的备份文件不会被删除。
+  Future<void> removeLocalTarget(String id) async {
+    if (!_config.localTargets.any((target) => target.id == id)) {
+      return;
+    }
+    _config = _config.copyWith(
+      localTargets: [
+        for (final target in _config.localTargets)
+          if (target.id != id) target,
+      ],
+    );
+    _state.destinations.remove(id);
+    _pendingByDestination.remove(id);
+    _errors.remove(id);
+    _transport.forgetFolders(id);
+    await _store.saveConfig();
+    await _store.saveState();
+    _notify();
+    unawaited(refreshPending());
+    unawaited(refreshTrash());
+  }
+
+  Future<bool> connect({required AuthorizationCodePrompt requestCode}) async {
+    if (_connecting || _syncing) {
+      return false;
+    }
+    if (!_config.hasBaiduCredentials) {
+      _errors[baiduDestinationId] = '请先保存百度网盘应用信息';
+      _notify();
+      return false;
+    }
+
+    _connecting = true;
+    _error = null;
+    _errors.remove(baiduDestinationId);
+    _message = '请在浏览器中完成授权，然后粘贴授权码';
+    _notify();
+
+    try {
+      final tokens = await _transport.oauth.authorize(
+        _config,
+        requestCode: requestCode,
+      );
+      if (tokens == null) {
+        _message = '已取消授权';
+        _error = null;
+        _notify();
+        return false;
+      }
+      _config = _config.copyWith(
+        baiduEnabled: true,
+        accessToken: tokens.accessToken,
+        refreshToken: tokens.refreshToken,
+        expiresAt: tokens.expiresAt,
+        lastError: null,
+      );
+      await _store.saveConfig();
+      _transport.forgetFolders(baiduDestinationId);
+      _message = '已连接百度网盘';
+      _notify();
+
+      try {
+        if (_transport.providerFactory == null) {
+          final client = _transport.createBaiduClient(
+            _config,
+            onConfigChanged: _handleProviderConfigChanged,
+          );
+          final userName = await client.fetchUserName();
+          if (userName != null && userName.isNotEmpty) {
+            _config = _config.copyWith(userName: userName);
+            await _store.saveConfig();
+            _notify();
+          }
+        }
+      } catch (_) {
+        // 用户名只用于展示，不影响授权与备份。
+      }
+
+      unawaited(refreshTrash());
+      return true;
+    } catch (error) {
+      _errors[baiduDestinationId] = _describe(error);
+      return false;
+    } finally {
+      _connecting = false;
+      _notify();
+    }
+  }
+
+  Future<void> disconnect() async {
+    _config = _config.copyWith(
+      baiduEnabled: false,
+      accessToken: null,
+      refreshToken: null,
+      expiresAt: null,
+      userName: null,
+      lastError: null,
+    );
+    await _store.saveConfig();
+    _transport.forgetFolders(baiduDestinationId);
+    _errors.remove(baiduDestinationId);
+    _error = null;
+    _message = '已断开百度网盘';
+    _trashEntries = [
+      for (final entry in _trashEntries)
+        if (entry.destinationId != baiduDestinationId) entry,
+    ];
+    _trashCount = _trashEntries.length;
+    _dirtyTimer?.cancel();
+    // 断开后作废在途查询，避免它把旧账号的容量写回来。
+    _quotaGeneration++;
+    _quota = null;
+    _quotaError = null;
+    _notify();
+  }
+
+  /// 查询百度网盘容量。并发调用共享同一次请求。
+  Future<BaiduDriveQuota?> refreshQuota() {
+    final pending = _quotaFuture;
+    if (pending != null) {
+      return pending;
+    }
+    final ref = _refById(baiduDestinationId);
+    if (ref == null || !ref.configured || !ref.connected) {
+      _quota = null;
+      _quotaError = '请先连接百度网盘';
+      _notify();
+      return Future<BaiduDriveQuota?>.value(null);
+    }
+    return _quotaFuture = _refreshQuota(ref);
+  }
+
+  Future<BaiduDriveQuota?> _refreshQuota(BackupDestinationRef ref) async {
+    final generation = _quotaGeneration;
+    _quotaLoading = true;
+    _quotaError = null;
+    _notify();
+    try {
+      final quota = await _transport
+          .providerFor(
+            ref,
+            _config,
+            onConfigChanged: _handleProviderConfigChanged,
+          )
+          .fetchQuota();
+      if (generation != _quotaGeneration) {
+        return null;
+      }
+      if (quota == null) {
+        throw const BackupException('当前备份位置不支持容量查询');
+      }
+      _quota = quota;
+      return quota;
+    } catch (error) {
+      if (generation == _quotaGeneration) {
+        _quota = null;
+        _quotaError = _describe(error);
+      }
+      return null;
+    } finally {
+      _quotaFuture = null;
+      _quotaLoading = false;
+      _notify();
+    }
+  }
+
+  /// 本地数据变化后调用，只刷新待同步数量，不会自动上传。
+  void markDirty({Duration delay = const Duration(milliseconds: 600)}) {
+    if (!_initialized || _disposed) {
+      return;
+    }
+    _dirtyTimer?.cancel();
+    if (delay == Duration.zero) {
+      unawaited(refreshPending());
+      return;
+    }
+    _dirtyTimer = Timer(delay, () {
+      unawaited(refreshPending());
+    });
+  }
+
+  /// 取消尚未触发的待同步刷新，界面销毁时调用。
+  void cancelPendingRefresh() {
+    _dirtyTimer?.cancel();
+    _dirtyTimer = null;
+  }
+
+  Future<void> refreshPending() async {
+    final active = _pendingRefresh;
+    if (active != null) {
+      return active;
+    }
+    final future = _refreshPending();
+    _pendingRefresh = future;
+    try {
+      await future;
+    } finally {
+      if (identical(_pendingRefresh, future)) {
+        _pendingRefresh = null;
+      }
+    }
+  }
+
+  Future<void> _refreshPending() async {
+    if (!_initialized || _disposed || _syncing) {
+      return;
+    }
+    try {
+      final generation = _pendingGeneration;
+      final scan = await scanBackupItems(dataDirectory: _dataDirectory);
+      // 扫描期间又开始了新的同步时，这次结果已经过时，交给同步结束后的刷新。
+      if (_syncing || generation != _pendingGeneration) {
+        return;
+      }
+      final pendingKeys = <String>{};
+      _pendingByDestination.clear();
+
+      for (final ref in _allRefs) {
+        if (!ref.enabled || !ref.configured) {
+          _pendingByDestination[ref.id] = 0;
+          continue;
+        }
+        final files = _state.filesFor(ref.id);
+        var pending = 0;
+        for (final item in scan.items) {
+          final entry = files[item.key];
+          if (entry == null ||
+              entry.size != item.size ||
+              entry.modifiedMs != item.modifiedMs) {
+            pending++;
+            pendingKeys.add(item.key);
+          }
+        }
+        final missing = <String>[
+          for (final key in files.keys)
+            if (!scan.byKey.containsKey(key)) key,
+        ];
+        // 目录布局调整只是换了路径，不应在待同步数里报出假的「删除」。
+        // 这里只做无磁盘 IO 的身份匹配，内容哈希匹配留给实际同步。
+        final relocated = relocatedKeys(
+          files: files,
+          missingKeys: missing,
+          newItems: scan.items,
+        );
+        for (final key in missing) {
+          if (relocated.contains(key)) {
+            continue;
+          }
+          pending++;
+          pendingKeys.add('deleted:$key');
+        }
+        _pendingByDestination[ref.id] = pending;
+      }
+
+      _summary = scan.summary;
+      _items = scan.items;
+      _pendingChanges = pendingKeys.length;
+      _notify();
+    } catch (error) {
+      _error = '扫描本地数据失败：$error';
+      _notify();
+    }
+  }
+
+  Future<bool> syncNow() {
+    if (_activeSync != null) {
+      return _activeSync!;
+    }
+    final refs = _enabledRefs.where((ref) => ref.configured).toList();
+    if (refs.isEmpty) {
+      _setError(_config.hasEnabledDestination ? '请先完成备份位置配置' : '请先启用至少一个备份位置');
+      return Future.value(false);
+    }
+
+    final future = _runSync(refs);
+    _activeSync = future;
+    return future.whenComplete(() {
+      _activeSync = null;
+    });
+  }
+
+  Future<bool> _runSync(List<BackupDestinationRef> refs) async {
+    // 先让托管文件夹把未提交的明文改动落成密文，再取锁扫描：备份读的是密文，
+    // 少了这一步，刚写入的文件会漏出一版。
+    await _flushBeforeSync();
+    return VaultFolderCoordinator.instance.run(() => _runSyncLocked(refs));
+  }
+
+  /// 刷盘失败不阻断备份：最差情况是备份到上一次已提交的状态。
+  Future<void> _flushBeforeSync() async {
+    final flush = _beforeSync;
+    if (flush == null || _disposed) {
+      return;
+    }
+    try {
+      await flush();
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Backup',
+        '备份前同步托管文件夹失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  Future<bool> _runSyncLocked(List<BackupDestinationRef> refs) async {
+    _syncing = true;
+    // 首刷/首同步可能和任务中心加载并发，先等它读完再写入，避免记录被清掉。
+    await _taskCenter.load();
+    _activeSyncRefs = refs;
+    _activeSyncTask = _taskCenter.begin(
+      source: TaskRecordSource.backup,
+      label: '备份同步',
+      detail: '扫描本地数据',
+    );
+    _pendingGeneration++;
+    _activeDestinationId = null;
+    _message = null;
+    _error = null;
+    _progress.clear();
+    for (final ref in refs) {
+      _progress[ref.id] = BackupSyncProgress();
+      _errors.remove(ref.id);
+    }
+    _notify();
+
+    var allSuccess = true;
+    try {
+      final scan = await scanBackupItems(dataDirectory: _dataDirectory);
+      _summary = scan.summary;
+      _items = scan.items;
+      final salt = await _ensureInstallSalt();
+
+      for (final ref in refs) {
+        final progress = _progress[ref.id]!;
+
+        if (!ref.ready) {
+          allSuccess = false;
+          progress.message = ref.isLocal ? '备份目录尚未配置' : '百度网盘尚未连接';
+          _reportSyncProgress();
+          _notify();
+          continue;
+        }
+
+        _activeDestinationId = ref.id;
+        _notify();
+        try {
+          await _syncDestination(
+            ref,
+            scan: scan,
+            salt: salt,
+            progress: progress,
+          );
+          _setDestinationLastSync(ref, DateTime.now());
+          await _store.saveState();
+          await _store.saveConfig();
+        } catch (error) {
+          allSuccess = false;
+          final message = _describe(error);
+          progress.message = message;
+          _errors[ref.id] = message;
+          _setDestinationError(ref, message);
+          _reportSyncProgress();
+          try {
+            await _store.saveState();
+            await _store.saveConfig();
+          } catch (_) {
+            // 落盘失败时保留内存状态，界面仍能看到错误信息。
+          }
+        } finally {
+          progress.active = false;
+          _activeDestinationId = null;
+          _notify();
+        }
+      }
+
+      if (allSuccess) {
+        final uploaded = _progress.values.fold(
+          0,
+          (sum, progress) => sum + progress.uploaded,
+        );
+        _message = uploaded == 0
+            ? '所有数据都已是最新状态'
+            : '已备份 $uploaded 个文件到 ${refs.length} 个位置';
+        _error = null;
+        _finishSyncTask(
+          allSuccess ? TaskStatus.succeeded : TaskStatus.failed,
+          detail: _message,
+        );
+      } else {
+        _message = '部分备份位置没有完成，请查看各自的错误信息';
+        _finishSyncTask(TaskStatus.failed, detail: _message);
+      }
+      return allSuccess;
+    } catch (error) {
+      _error = _describe(error);
+      _message = null;
+      _finishSyncTask(TaskStatus.failed, detail: _error);
+      return false;
+    } finally {
+      // 兜底：任何未预期的提前退出都不能留下永远转圈的任务记录。
+      _finishSyncTask(TaskStatus.failed, detail: '备份同步中断');
+      _activeSyncRefs = const [];
+      _syncing = false;
+      _pendingGeneration++;
+      _activeDestinationId = null;
+      _notify();
+      _pendingRefresh = null;
+      await refreshPending();
+      unawaited(refreshTrash());
+    }
+  }
+
+  /// 把各备份位置当前的完成数/总数汇总成任务进度。
+  void _reportSyncProgress() {
+    final task = _activeSyncTask;
+    if (task == null) {
+      return;
+    }
+    var completed = 0;
+    var total = 0;
+    final parts = <String>[];
+    for (final ref in _activeSyncRefs) {
+      final progress = _progress[ref.id];
+      if (progress == null) {
+        continue;
+      }
+      completed += progress.completed;
+      total += progress.total;
+      final count = progress.total > 0
+          ? '${progress.completed}/${progress.total}'
+          : '';
+      final message = _errors[ref.id] ?? progress.message ?? '';
+      parts.add(
+        [ref.name, count, message].where((part) => part.isNotEmpty).join(' '),
+      );
+    }
+    var detail = parts.join(' · ');
+    if (detail.length > 200) {
+      detail = '${detail.substring(0, 199)}…';
+    }
+    _taskCenter.updateProgress(
+      task,
+      completed: completed,
+      total: total,
+      detail: detail,
+    );
+  }
+
+  void _finishSyncTask(TaskStatus status, {String? detail}) {
+    final task = _activeSyncTask;
+    if (task == null) {
+      return;
+    }
+    _activeSyncTask = null;
+    switch (status) {
+      case TaskStatus.succeeded:
+        _taskCenter.completeSuccess(task, detail: detail);
+      case TaskStatus.failed:
+        _taskCenter.completeFailed(task, detail: detail);
+      case TaskStatus.pending:
+      case TaskStatus.starting:
+      case TaskStatus.running:
+      case TaskStatus.stopping:
+      case TaskStatus.cancelled:
+      case TaskStatus.skipped:
+        break;
+    }
+  }
+
+  Future<void> _syncDestination(
+    BackupDestinationRef ref, {
+    required BackupScanResult scan,
+    required Uint8List salt,
+    required BackupSyncProgress progress,
+  }) async {
+    final client = _transport.providerFor(
+      ref,
+      _config,
+      onConfigChanged: _handleProviderConfigChanged,
+    );
+    await _transport.ensureFolders(ref, client);
+    final trash = _trashManager(client, ref);
+
+    final files = _state.filesFor(ref.id);
+    final uploads = <BackupItem>[];
+    for (final item in scan.items) {
+      final entry = files[item.key];
+      final remotePath = '${client.remoteRoot}/${item.remoteRelative}';
+      if (entry != null &&
+          entry.size == item.size &&
+          entry.modifiedMs == item.modifiedMs &&
+          entry.remotePath == remotePath) {
+        continue;
+      }
+      uploads.add(item);
+    }
+
+    final deletions = <String>[
+      for (final key in files.keys)
+        if (!scan.byKey.containsKey(key) && key != databaseKey) key,
+    ];
+
+    // 同步状态用相对路径当文件身份，路径一变就会被当成「用户删除」。日记布局
+    // 迁移（平铺文件搬进日期目录、附件换目录、内联 Segment 拆文件）会一次性
+    // 让所有 key 失效，旧实现会把整批旧备份搬进回收站。先认出这些搬迁。
+    final Set<String> relocated;
+    if (deletions.isEmpty) {
+      relocated = <String>{};
+    } else {
+      final newItems = <BackupItem>[
+        for (final item in scan.items)
+          if (!files.containsKey(item.key)) item,
+      ];
+      final relevantSizes = <int>{
+        for (final key in deletions)
+          if (files[key] != null) files[key]!.size,
+      };
+      relocated = relocatedKeys(
+        files: files,
+        missingKeys: deletions,
+        newItems: newItems,
+        contentHashes: await contentHashes(newItems, relevantSizes),
+      );
+    }
+
+    uploads.sort((a, b) {
+      if (a.isDatabase == b.isDatabase) {
+        return a.key.compareTo(b.key);
+      }
+      return a.isDatabase ? 1 : -1;
+    });
+
+    progress.total = uploads.length + deletions.length;
+    progress.pending = progress.total;
+    _reportSyncProgress();
+    _notify();
+
+    if (uploads.isEmpty && deletions.isEmpty) {
+      progress.pending = 0;
+      progress.message = '备份位置已是最新状态';
+      _reportSyncProgress();
+      _notify();
+      // 即便本次没有变化，也要整理历史遗留的回收站，否则失败的整理永远没机会重跑。
+      await _trimTrash(client, ref);
+      return;
+    }
+
+    final now = DateTime.now();
+    final batch = backupStamp(now);
+    final ensuredDirectories = <String>{};
+
+    if (deletions.isNotEmpty) {
+      for (final key in deletions) {
+        final entry = files[key];
+        if (entry == null) {
+          continue;
+        }
+        if (relocated.contains(key)) {
+          // 只是换了路径：旧位置的备份清掉即可，新路径随后会重新上传。
+          // 它不是用户删除，不占回收站名额，也不该出现在「回收站」页面。
+          await trash.deleteRemote(entry.remotePath, tolerateMissing: true);
+        } else {
+          final relative = relativeTo(entry.remotePath, client.remoteRoot);
+          if (relative != null) {
+            await trash.moveToTrash(
+              source: entry.remotePath,
+              relative: relative,
+              batch: batch,
+            );
+          }
+        }
+        files.remove(key);
+        _tickProgress(progress);
+      }
+    }
+
+    for (final item in uploads) {
+      final previous = files[item.key];
+      final bytes = item.isDatabase
+          ? await readDatabaseBytes(
+              dataDirectory: _dataDirectory,
+              database: _database,
+              masterPassword: _masterPassword,
+            )
+          : item.needsSqliteSnapshot
+          ? await readSqliteSnapshot(item.localPath)
+          : await File(item.localPath).readAsBytes();
+      final modifiedMs = item.isDatabase
+          ? (await File(item.localPath).stat()).modified.millisecondsSinceEpoch
+          : item.modifiedMs;
+      final hash = sha256Hex(bytes);
+
+      if (previous != null && previous.hash == hash) {
+        files[item.key] = previous.copyWith(
+          // 待备份判定用的是本地文件的 size + mtime，状态里也记本地值。
+          // 内部数据库上传的是 VACUUM 快照，字节数通常小于主文件；若写快照
+          // 长度，这条记录会永远和扫描结果不一致，一直显示「1 个文件待备份」。
+          size: item.size,
+          modifiedMs: modifiedMs,
+        );
+        _tickProgress(progress);
+        continue;
+      }
+
+      final payload = item.isDatabase || item.isPreEncrypted
+          ? bytes
+          : await _cipherFor().encryptForDate(
+              bytes,
+              dateKey: item.dateKey ?? '',
+              installSalt: salt,
+            );
+
+      final remotePath = '${client.remoteRoot}/${item.remoteRelative}';
+      final parent = posixDirname(remotePath);
+      if (ensuredDirectories.add(parent)) {
+        await client.ensureDirectory(parent);
+      }
+
+      final trashRelative = item.isDatabase
+          ? databaseRemotePath
+          : item.remoteRelative;
+      String? previousPath = previous?.remotePath;
+      // 本地状态没有这条记录，但云端已存在同名文件：首次连接一个此前
+      // 已备份过的网盘、换设备，或上次备份在「上传成功→写状态」之间中断
+      // 留下的孤儿。不移走它，precreate 的 rtype=0 会报「云端已存在同名
+      // 文件」，而这条状态又永远补不回来，之后每次备份都卡在同一文件上。
+      if (previousPath == null && await trash.remoteExists(remotePath)) {
+        previousPath = remotePath;
+      }
+
+      String? trashedPath;
+      if (previousPath != null) {
+        // 旧版一律进回收站而不是硬删：上传失败时还有东西可以移回来。
+        await trash.moveToTrash(
+          source: previousPath,
+          relative: trashRelative,
+          batch: batch,
+        );
+        trashedPath = trash.pathFor(batch: batch, relative: trashRelative);
+      }
+
+      // 有旧版时先上传到临时路径，成功后再原子替换；失败则把旧版从回收站
+      // 移回原位。这样远端不会出现「旧版已删、新版未到」的永久缺口。
+      if (trashedPath == null) {
+        await client.uploadBytes(bytes: payload, remotePath: remotePath);
+      } else {
+        final tempPath = '$remotePath.uploading-$batch';
+        try {
+          await client.uploadBytes(bytes: payload, remotePath: tempPath);
+          await client.movePath(from: tempPath, to: remotePath);
+        } catch (error, stackTrace) {
+          try {
+            await client.movePath(from: trashedPath, to: remotePath);
+          } catch (restoreError, restoreStackTrace) {
+            AppLogger.instance.error(
+              'Backup',
+              '替换失败后恢复旧备份失败：$remotePath',
+              error: restoreError,
+              stackTrace: restoreStackTrace,
+            );
+          }
+          try {
+            await client.deletePaths([tempPath]);
+          } catch (_) {
+            // 临时文件清不掉不影响本次失败上报。
+          }
+          AppLogger.instance.error(
+            'Backup',
+            '替换备份文件失败，已尝试恢复旧版：$remotePath',
+            error: error,
+            stackTrace: stackTrace,
+          );
+          rethrow;
+        }
+      }
+
+      files[item.key] = BackupFileEntry(
+        key: item.key,
+        hash: hash,
+        remotePath: remotePath,
+        size: item.size,
+        modifiedMs: modifiedMs,
+        uploadedAt: now,
+      );
+      progress.uploaded++;
+      _tickProgress(progress);
+    }
+
+    await _store.saveState();
+    await _trimTrash(client, ref);
+
+    progress.pending = 0;
+    progress.message = progress.uploaded == 0
+        ? '备份位置已是最新状态'
+        : '已备份 ${progress.uploaded} 个文件';
+    _reportSyncProgress();
+    _notify();
+  }
+
+  Future<void> refreshTrash() async {
+    if (_disposed) {
+      return;
+    }
+    final refs = _enabledRefs.where((ref) => ref.ready).toList();
+    if (refs.isEmpty) {
+      _trashEntries = const [];
+      _trashCount = 0;
+      _notify();
+      return;
+    }
+
+    final entries = <BackupTrashEntry>[];
+    for (final ref in refs) {
+      try {
+        entries.addAll(await _trashManagerFor(ref).collect());
+      } catch (error) {
+        _errors[ref.id] = _describe(error);
+      }
+    }
+    entries.sort((a, b) {
+      final byTime = b.deletedAt.compareTo(a.deletedAt);
+      return byTime != 0 ? byTime : a.relativePath.compareTo(b.relativePath);
+    });
+    _trashEntries = entries;
+    _trashCount = entries.length;
+    _notify();
+  }
+
+  Future<List<BackupTrashEntry>> loadTrash() async {
+    final refs = _enabledRefs.where((ref) => ref.ready).toList();
+    if (refs.isEmpty) {
+      throw BackupException(_disabledDestinationMessage);
+    }
+
+    final entries = <BackupTrashEntry>[];
+    String? firstError;
+    for (final ref in refs) {
+      try {
+        entries.addAll(await _trashManagerFor(ref).collect());
+      } catch (error) {
+        firstError ??= _describe(error);
+      }
+    }
+    if (entries.isEmpty && firstError != null) {
+      throw BackupException(firstError);
+    }
+    entries.sort((a, b) {
+      final byTime = b.deletedAt.compareTo(a.deletedAt);
+      return byTime != 0 ? byTime : a.relativePath.compareTo(b.relativePath);
+    });
+    _trashEntries = entries;
+    _trashCount = entries.length;
+    _notify();
+    return entries;
+  }
+
+  /// 恢复一条回收站记录。
+  ///
+  /// 日记与附件会同时恢复到备份位置的原路径和本地数据目录；
+  /// 密码库只下载一份副本，避免覆盖正在使用的数据库。
+  Future<String> restoreTrashEntry(BackupTrashEntry entry) async {
+    final ref = _refById(entry.destinationId);
+    if (ref == null || !ref.ready) {
+      throw BackupException(_disabledDestinationMessage);
+    }
+    final client = _providerFor(ref);
+    final trashPrefix = '${client.trashRoot}/';
+    if (!entry.remotePath.startsWith(trashPrefix)) {
+      throw const BackupException('回收站记录路径非法');
+    }
+
+    final parent = posixDirname(entry.remotePath);
+    final remoteFiles = await client.listFiles(parent);
+    RemoteBackupFile? remote;
+    for (final file in remoteFiles) {
+      if (file.path == entry.remotePath) {
+        remote = file;
+        break;
+      }
+    }
+    if (remote == null) {
+      throw const BackupException('备份文件已不存在，请刷新回收站');
+    }
+    final encrypted = await client.downloadBackup(remote);
+
+    if (entry.isDatabase) {
+      final directory = Directory(p.join(_dataDirectory.path, 'restored'));
+      await directory.create(recursive: true);
+      final file = File(
+        p.join(directory.path, 'do_builder-${backupStamp(DateTime.now())}.db'),
+      );
+      await file.writeAsBytes(encrypted, flush: true);
+      await refreshTrash();
+      return '密码库副本已保存到 restored 目录，关闭应用后可手动替换 do_builder.db';
+    }
+
+    final clear = BackupCipher.isEncryptedFile(encrypted)
+        ? await _cipherFor().decryptFile(encrypted)
+        : encrypted;
+
+    final relative = entry.relativePath.endsWith('.dbb')
+        ? entry.relativePath.substring(0, entry.relativePath.length - 4)
+        : entry.relativePath;
+    final localFile = safeLocalBackupFile(_dataDirectory, relative);
+    final target = safeRemoteBackupPath(client.remoteRoot, '$relative.dbb');
+    if (localFile == null || target == null) {
+      throw const BackupException('回收站记录包含非法文件路径');
+    }
+    await writeBytesAtomically(localFile, clear);
+    await client.movePath(from: entry.remotePath, to: target);
+
+    final stat = await localFile.stat();
+    _state.filesFor(ref.id)[relative] = BackupFileEntry(
+      key: relative,
+      hash: sha256Hex(clear),
+      remotePath: target,
+      size: clear.length,
+      modifiedMs: stat.modified.millisecondsSinceEpoch,
+      uploadedAt: DateTime.now(),
+    );
+    await _store.saveState();
+    await refreshTrash();
+    await refreshPending();
+    return '已恢复 ${displayName(relative)}';
+  }
+
+  Future<void> deleteTrashEntry(BackupTrashEntry entry) async {
+    final ref = _refById(entry.destinationId);
+    if (ref == null || !ref.ready) {
+      throw BackupException(_disabledDestinationMessage);
+    }
+    await _providerFor(ref).deletePaths([entry.remotePath]);
+    _trashEntries = [
+      for (final item in _trashEntries)
+        if (item.remotePath != entry.remotePath ||
+            item.destinationId != entry.destinationId)
+          item,
+    ];
+    _trashCount = _trashEntries.length;
+    _notify();
+  }
+
+  Future<void> emptyTrash() async {
+    final refs = _enabledRefs.where((ref) => ref.ready).toList();
+    if (refs.isEmpty) {
+      throw BackupException(_disabledDestinationMessage);
+    }
+    for (final ref in refs) {
+      final client = _providerFor(ref);
+      final entries = await _trashManager(client, ref).collect();
+      if (entries.isEmpty) {
+        continue;
+      }
+      await client.deletePaths([for (final entry in entries) entry.remotePath]);
+    }
+    _trashEntries = const [];
+    _trashCount = 0;
+    _notify();
+  }
+
+  /// 整理回收站失败不能让整次备份失败，但也不能静默吞掉：否则回收站会
+  /// 无声膨胀，用户只会看到「备份成功」和一堆莫名其妙的文件。
+  Future<void> _trimTrash(
+    BackupProvider client,
+    BackupDestinationRef ref,
+  ) async {
+    try {
+      await _trashManager(client, ref).enforceRetention(
+        fileLimit: trashFileLimit,
+        databaseLimit: trashDatabaseLimit,
+      );
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Backup',
+        '回收站整理失败：${ref.name}',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  BackupTrashManager _trashManagerFor(BackupDestinationRef ref) {
+    return _trashManager(_providerFor(ref), ref);
+  }
+
+  BackupTrashManager _trashManager(
+    BackupProvider client,
+    BackupDestinationRef ref,
+  ) {
+    return BackupTrashManager(
+      client: client,
+      destinationId: ref.id,
+      destinationName: ref.name,
+      databaseRemotePath: databaseRemotePath,
+    );
+  }
+
+  Future<Uint8List> _ensureInstallSalt() async {
+    final existing = _state.salt;
+    if (existing != null && existing.isNotEmpty) {
+      try {
+        final salt = base64Decode(existing);
+        if (salt.length >= 8) {
+          return Uint8List.fromList(salt);
+        }
+      } catch (_) {
+        // 盐值损坏时重新生成。
+      }
+    }
+    final salt = BackupCipher.generateSalt();
+    _state.salt = base64Encode(salt);
+    await _store.saveState();
+    return salt;
+  }
+
+  Future<void> _resetDestinationState(String id) async {
+    _state.destinations.remove(id);
+    await _store.saveState();
+    _summary = const BackupSummary();
+    _items = const [];
+    _pendingByDestination.remove(id);
+    _pendingChanges = 0;
+  }
+
+  Future<String> _validateLocalPath(String rawPath) async {
+    final value = rawPath.trim();
+    if (value.isEmpty) {
+      throw const BackupException('请选择本地备份目录');
+    }
+    final normalized = p.normalize(p.absolute(value));
+    final dataDirectory = p.normalize(p.absolute(_dataDirectory.path));
+    if (p.equals(normalized, dataDirectory) ||
+        p.isWithin(dataDirectory, normalized) ||
+        p.isWithin(normalized, dataDirectory)) {
+      throw const BackupException('备份目录不能放在数据目录内，也不能包含数据目录');
+    }
+
+    final directory = Directory(normalized);
+    try {
+      await directory.create(recursive: true);
+    } catch (error) {
+      throw BackupException('无法创建备份目录：$error');
+    }
+
+    final probe = File(
+      p.join(
+        normalized,
+        '.dbb-write-test-${DateTime.now().microsecondsSinceEpoch}',
+      ),
+    );
+    try {
+      await probe.writeAsString('ok', flush: true);
+    } catch (error) {
+      throw BackupException('备份目录不可写：$error');
+    } finally {
+      try {
+        if (await probe.exists()) {
+          await probe.delete();
+        }
+      } catch (_) {
+        // 忽略清理失败。
+      }
+    }
+    return normalized;
+  }
+
+  void _replaceLocalTarget(LocalBackupTarget updated) {
+    _config = _config.copyWith(
+      localTargets: [
+        for (final target in _config.localTargets)
+          if (target.id == updated.id) updated else target,
+      ],
+    );
+  }
+
+  String _newLocalTargetId() {
+    return 'local-${DateTime.now().microsecondsSinceEpoch}-${_config.localTargets.length}';
+  }
+
+  void _setDestinationLastSync(BackupDestinationRef ref, DateTime time) {
+    if (ref.isLocal) {
+      final target = ref.target;
+      if (target != null) {
+        _replaceLocalTarget(target.copyWith(lastSyncAt: time, lastError: null));
+      }
+    } else {
+      _config = _config.copyWith(lastSyncAt: time, lastError: null);
+    }
+    _errors.remove(ref.id);
+  }
+
+  void _setDestinationError(BackupDestinationRef ref, String error) {
+    if (ref.isLocal) {
+      final target = ref.target;
+      if (target != null) {
+        _replaceLocalTarget(target.copyWith(lastError: error));
+      }
+    } else {
+      _config = _config.copyWith(lastError: error);
+    }
+  }
+
+  String get _disabledDestinationMessage {
+    if (!_config.hasEnabledDestination) {
+      return '请先在「备份」中启用至少一个备份位置';
+    }
+    return '请先在「备份」中连接或启用可用的备份位置';
+  }
+
+  BackupCipher _cipherFor() {
+    return _cipher ??= BackupCipher(_masterPassword);
+  }
+
+  BackupProvider _providerFor(BackupDestinationRef ref) {
+    return _transport.providerFor(
+      ref,
+      _config,
+      onConfigChanged: _handleProviderConfigChanged,
+    );
+  }
+
+  Future<void> _handleProviderConfigChanged(BackupConfig updated) async {
+    _config = updated;
+    await _store.saveConfig();
+    _notify();
+  }
+
+  void _setError(String message) {
+    _error = message;
+    _notify();
+  }
+
+  void _tickProgress(BackupSyncProgress progress) {
+    if (progress.pending > 0) {
+      progress.pending--;
+    }
+    progress.completed++;
+    _reportSyncProgress();
+    _notify();
+  }
+
+  void _notify() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
+
+  String _describe(Object error) {
+    if (error is BackupException) {
+      return error.message;
+    }
+    return '$error';
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _dirtyTimer?.cancel();
+    _cipher?.clearCache();
+    _transport.dispose();
+    super.dispose();
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "appId": "workbuddy",
+  "name": "WorkBuddy",
+  "version": "1.0.0",
+  "platforms": ["win64", "mac64"],
+  "compatibleDoBuilder": ">=1.0.0",
+  "defaultAction": "workbuddy.run",
+  "risk": "write",
+  "summary": "AI 工作台命令行入口 codebuddy/cbc；受控只读工具集执行任务，支持 owner 开启续接会话。",
+  "limits": [
+    "只允许 instruction 与 allowedTools 两个参数，不能传路径或任意开关",
+    "-y 与 --resume 只能由本机 owner 在应用页开启，模型不能传",
+    "写操作必须在设备本机确认卡片通过后才执行"
+  ],
+  "actions": [
+    {
+      "id": "workbuddy.run",
+      "label": "执行 WorkBuddy 任务",
+      "description": "在本机调用 WorkBuddy CLI 执行一条受控任务；结果 JSON 经聊天室回填。",
+      "write": true,
+      "sessionResumable": true,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "instruction": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "description": "要执行的任务指令"
+          },
+          "allowedTools": {
+            "type": "array",
+            "description": "只读工具集，默认 Read、Grep、WebSearch",
+            "items": {
+              "type": "string",
+              "enum": ["Read", "Grep", "Glob", "WebSearch"]
+            },
+            "maxItems": 4
+          }
+        },
+        "required": ["instruction"],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "guide": "guide.md",
+  "examples": ["example-resume.md"]
+}

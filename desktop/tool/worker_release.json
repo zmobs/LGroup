@@ -1,0 +1,14 @@
+{
+  "repo": "dobuilder-agent-worker",
+  "commit": "e9fa6bd7aa537904bb8c971ea62a3a919c51ab13",
+  "protocol": "3",
+  "windows": {
+    "source": "dist/windows",
+    "target": "worker/windows",
+    "files": [
+      "dobuilder-agent.exe",
+      "dobuilder-runtime.exe",
+      "libdobuilder_qjs.dll"
+    ]
+  }
+}

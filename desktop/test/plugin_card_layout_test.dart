@@ -1,0 +1,144 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:dobuilder_app_kit/services/plugins/plugin_action.dart';
+import 'package:dobuilder_app_kit/widgets/plugin_ui/plugin_ui_controller.dart';
+import 'package:dobuilder_app_kit/widgets/plugin_ui/plugin_ui_renderer.dart';
+import 'package:dobuilder_plugin_core/plugin_core.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+class _Noop implements PluginActionDispatcher {
+  const _Noop();
+  @override
+  Future<PluginActionResult> dispatch(
+    String action,
+    Map<String, Object?> params, {
+    PluginActionReporter? reporter,
+  }) async => const PluginActionResult();
+}
+
+PluginUiDocument _doc(String path, {Set<String>? allowed}) {
+  final result = parsePluginUiDocument(
+    jsonDecode(File(path).readAsStringSync()),
+    allowedActions: allowed,
+  );
+  expect(result.issues.where((i) => i.isError), isEmpty, reason: path);
+  return result.value!;
+}
+
+Future<void> _pump(
+  WidgetTester tester,
+  PluginUiDocument doc,
+  Map<String, Object?> state,
+  double height,
+) async {
+  final controller = PluginUiController(
+    pluginId: 'test',
+    document: doc,
+    dispatcher: const _Noop(),
+    env: const <String, Object?>{'compact': true},
+    initialState: state,
+  );
+  addTearDown(controller.dispose);
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: SizedBox(
+          width: 220,
+          height: height,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+            child: PluginUiRenderer(
+              pluginId: 'test',
+              controller: controller,
+              node: doc.root,
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('deepseek card compact fits', (tester) async {
+    final doc = _doc('plugins/official/com.dobuilder.deepseek_peak/card.json');
+    await _pump(tester, doc, <String, Object?>{
+      'headline': '当前高峰时段',
+      'tone': 'warning',
+      'icon': 'warning',
+      'accent': '#E6A23C',
+      'detail': '较高负载，建议避开高峰时段使用',
+      'remainingLabel': '距离空闲还有',
+      'switchAt': DateTime.now()
+          .add(const Duration(hours: 2, minutes: 30))
+          .millisecondsSinceEpoch,
+      'switchText': '下次切换：今天 14:30',
+    }, 108);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('system info compact fits', (tester) async {
+    final doc = _doc(
+      'plugins/official/com.dobuilder.system_info/card.json',
+      allowed: kDashboardHostActions,
+    );
+    await _pump(tester, doc, <String, Object?>{
+      'panel': <String, Object?>{'title': '系统信息'},
+      'metrics': <String, Object?>{
+        'system_info': <String, Object?>{
+          'cpu': {'ratio': 0.42, 'status': 'normal'},
+          'gpu': {'ratio': 0.75, 'status': 'warning'},
+          'memory': {'ratio': 0.9, 'status': 'error'},
+        },
+      },
+    }, 108);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('opencode window compact fits', (tester) async {
+    final doc = _doc(
+      'plugins/official/com.dobuilder.opencode/card_window.json',
+      allowed: kDashboardHostActions,
+    );
+    await _pump(tester, doc, <String, Object?>{
+      'panel': <String, Object?>{'title': '5 小时额度'},
+      'metric': {'ratio': 0.42, 'status': 'normal'},
+    }, 108);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('opencode summary compact fits', (tester) async {
+    final doc = _doc(
+      'plugins/official/com.dobuilder.opencode/card_summary.json',
+      allowed: kDashboardHostActions,
+    );
+    await _pump(tester, doc, <String, Object?>{
+      'panel': <String, Object?>{'title': '额度汇总'},
+      'metrics': <String, Object?>{
+        'opencode_quota': <String, Object?>{
+          'rolling': {
+            'usedPercent': {
+              'label': '5 小时额度',
+              'ratio': 0.42,
+              'status': 'normal',
+            },
+          },
+          'weekly': {
+            'usedPercent': {
+              'label': '本周额度',
+              'ratio': 0.75,
+              'status': 'warning',
+            },
+          },
+          'monthly': {
+            'usedPercent': {'label': '本月额度', 'ratio': 0.9, 'status': 'error'},
+          },
+        },
+      },
+    }, 108);
+    expect(tester.takeException(), isNull);
+  });
+}

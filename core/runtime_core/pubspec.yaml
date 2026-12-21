@@ -1,0 +1,23 @@
+name: dobuilder_runtime_core
+description: "DoBuilder 分身执行内核（纯 Dart）：能力契约、任务帧、连接、配对与凭据。"
+publish_to: none
+version: 0.1.0
+
+# 纯 Dart：worker daemon 与桌面主终端共用同一份执行内核。
+# 不 import Flutter、不读主力端数据层、不含 QuickJS——执行器仍留在各宿主。
+# 见 doc/satellite-runtime-architecture.md。
+environment:
+  sdk: ^3.13.4
+
+dependencies:
+  dobuilder_capability_core:
+    path: ../capability_core
+  dobuilder_chat_core:
+    path: ../chat_core
+  dobuilder_task_core:
+    path: ../task_core
+  cryptography: ^2.9.0
+  http: ^1.6.0
+
+dev_dependencies:
+  test: ^1.31.0

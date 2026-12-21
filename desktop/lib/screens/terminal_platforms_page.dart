@@ -1,0 +1,3250 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:dobuilder_satellite_core/dobuilder_satellite_core.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'package:dobuilder_app_kit/composition/app_scope.dart';
+import 'package:dobuilder_app_kit/core/app_colors.dart';
+import 'package:dobuilder_app_kit/core/app_confirm.dart';
+import 'package:dobuilder_app_kit/core/app_feedback.dart';
+import 'package:dobuilder_app_kit/core/app_logger.dart';
+import 'package:dobuilder_app_kit/core/design_tokens.dart';
+import 'package:dobuilder_app_kit/core/formatters.dart';
+import 'package:dobuilder_app_kit/core/terminal_platforms.dart';
+import 'package:dobuilder_app_kit/models/chat_models.dart';
+import 'package:dobuilder_app_kit/models/terminal_slot.dart';
+import 'package:dobuilder_app_kit/services/apps/app_invocation_service.dart';
+import 'package:dobuilder_app_kit/services/apps/app_manager_service.dart';
+import 'package:dobuilder_app_kit/services/capability/device_capability_catalog.dart';
+import 'package:dobuilder_app_kit/services/chat/account_controller.dart';
+import 'package:dobuilder_app_kit/services/chat/bot_capability_catalog.dart';
+import 'package:dobuilder_app_kit/services/chat/chat_credentials_store.dart';
+import 'package:dobuilder_app_kit/services/chat/chat_controller.dart';
+import 'package:dobuilder_app_kit/services/chat/complex_task_readiness.dart';
+import 'package:dobuilder_app_kit/services/chat/pairing_service.dart';
+import 'package:dobuilder_app_kit/widgets/chat_device_dispatch_dialog.dart';
+import 'package:dobuilder_app_kit/widgets/page_header.dart';
+import 'package:dobuilder_app_kit/widgets/pairing_code_panel.dart';
+import 'package:dobuilder_app_kit/widgets/terminal_extra_dialog.dart';
+import 'package:dobuilder_app_kit/widgets/terminal_slot_editor_dialog.dart';
+
+import 'capability_docs_page.dart';
+
+/// 名额排序权重：越该被处理的越靠前。
+///
+/// 在线（能派活）→ 待配对（码还有效）→ 未接入（该生成码了）→ 已绑定但从未
+/// 上线（幽灵绑定，该重新配对）→ 离线（等它自己连回来）→ 已停用（只等清理）。
+int slotOrderRank(TerminalSlot slot) {
+  if (slot.isRevoked) {
+    return 5;
+  }
+  if (slot.isOnline) {
+    return 0;
+  }
+  if (slot.isPairing) {
+    return 1;
+  }
+  if (slot.isUnclaimed) {
+    return 2;
+  }
+  if (slot.isBoundButNeverSeen) {
+    return 3;
+  }
+  return 4;
+}
+
+/// 应用目录 id → 展示名；未订阅时回落到目录定义，仍然找不到就原样显示 id。
+String _deviceAppName(BuildContext context, String appId) {
+  final store = AppScope.maybeOf(context)?.appCatalog;
+  for (final app in store?.subscribedApps ?? const <ManagedApp>[]) {
+    if (app.id == appId) {
+      return app.name;
+    }
+  }
+  final definition = store?.definitionOf(appId);
+  if (definition != null) {
+    return definition.name;
+  }
+  return appId;
+}
+
+/// 按平台 id 归组「终端名额」。
+///
+/// 一个名额就是一台设备实例，**不论它有没有接入**：未接入、待配对、离线、
+/// 已停用的都要列出来。以前只收「已认领且未停用」的，导致刚装好还没配对的那台
+/// 机器在这一页凭空消失，只剩聊天室弹窗一个入口。
+/// 平台 id 不在目录里的老名额归到空串键，由页面单独列成「未指定平台」。
+///
+/// 归组一律走 [TerminalSlot.groupingPlatform]：空平台的主终端名额归到主终端
+/// 平台（见 `groupingPlatformFor`），不会让这台唯一在线的设备掉进「未指定平台」。
+/// 其余名额（含目录外的旧分身平台）原样归组，页面再合成临时卡片展示。
+Map<String, List<TerminalSlot>> groupInstancesByPlatform(
+  Iterable<TerminalSlot> slots,
+) {
+  final grouped = <String, List<TerminalSlot>>{};
+  for (final slot in slots) {
+    grouped
+        .putIfAbsent(slot.groupingPlatform, () => <TerminalSlot>[])
+        .add(slot);
+  }
+  for (final instances in grouped.values) {
+    instances.sort((a, b) {
+      final rank = slotOrderRank(a).compareTo(slotOrderRank(b));
+      if (rank != 0) {
+        return rank;
+      }
+      return a.deviceName.toLowerCase().compareTo(b.deviceName.toLowerCase());
+    });
+  }
+  return grouped;
+}
+
+/// 实例行上的短状态词。
+///
+/// 平时直接读服务端下发的状态，只有「已绑定但从未上线」是界面补的一层：
+/// 它同样是 offline，但下一步动作完全不同（重新配对，而不是等它连回来）。
+String slotStateLabel(TerminalSlot slot) {
+  if (slot.isBoundButNeverSeen) {
+    return '已绑定 · 从未上线';
+  }
+  return slot.statusLabel;
+}
+
+/// 这一行现在唯一该做的事；没有额外说明时返回空串。
+///
+/// 「已绑定但从未上线」必须和「关机掉线」分开说：前者几乎都是配对时凭据没存
+/// 下来，重新配对就好；后者只能等设备自己连回来。
+String slotNextStepHint(TerminalSlot slot) {
+  if (slot.isRevoked) {
+    return '名额已停用，设备连不上；恢复后要重新生成配对码。';
+  }
+  if (slot.isOnline) {
+    return '';
+  }
+  if (slot.isPairing) {
+    return '配对码已签给这台设备，等它在分身端输入。';
+  }
+  if (slot.isUnclaimed) {
+    return '还没有设备接入：生成配对码，在分身端输入这 6 位数字即可。';
+  }
+  if (slot.isBoundButNeverSeen) {
+    return '服务端已绑定一台终端，但它从没连上过——多半是配对时凭据没存下来。'
+        '点「重新配对」解绑并生成新码即可。';
+  }
+  return '设备当前不在线（关机、休眠或断网都会这样），等它自己连回来即可。';
+}
+
+/// 终端（终端平台）：账号名下的主终端平台 / 实例与分身平台 / 实例。
+///
+/// 这里是终端的唯一入口——准入（名额 / 配对码 / 凭据 / 能力与审批）只在
+/// 这一页做，聊天室只负责会话。平台是静态产物目录；实例是账号下的终端席位，
+/// 一个实例 = 一个名额。主终端按「槽位」展示：桌面主终端与移动主终端各 1 个
+/// 槽位固定占一行（桌面 2/3、移动 1/3），未登录只显示空槽位；分身席位每账号
+/// 最多 4 个，去掉平台分组后直接网格展示、一行 4 个。未接入、待配对、离线、
+/// 已停用的实例都列在对应槽位里。只有主终端能管理名额，本页因此只出现在主力端侧栏。
+class TerminalPlatformsPage extends StatefulWidget {
+  const TerminalPlatformsPage({
+    super.key,
+    required this.dataDirectory,
+    this.service,
+    this.credentialsLoader,
+    this.chatService,
+    this.account,
+    this.onOpenAccount,
+    this.appInvocation,
+    this.onOpenComplexTask,
+    this.isActive = true,
+  });
+
+  /// 数据目录：凭据在它下面的 `chat/credentials.json`。
+  final Directory dataDirectory;
+
+  /// 名额接口；测试注入 MockClient 的实例，正式环境按需创建。
+  final PairingService? service;
+
+  /// 凭据读取入口；测试注入固定凭据，正式环境从 [dataDirectory] 读。
+  final Future<ChatCredentialsRead> Function()? credentialsLoader;
+
+  /// 首页共享的云端连接：只用来显示本机是否真的连着云端，以及派发任务。
+  ///
+  /// 为空时（测试 / 未装配）不显示本机连接状态，也不提供派发。
+  final ChatController? chatService;
+
+  /// 当前账号：用于展示「账号拥有终端实例」与账号入口；测试可为空。
+  final AccountController? account;
+
+  /// 打开账号信息弹窗的入口。
+  final VoidCallback? onOpenAccount;
+
+  /// 应用受控调用服务；由主壳从依赖容器注入，页面不直接读 AppScope。
+  final AppInvocationService? appInvocation;
+
+  /// 点开某个远程应用会话：由主壳切到聊天室并选中该群，复用同一段会话。
+  final ValueChanged<String>? onOpenComplexTask;
+
+  /// 是否是当前可见分区；不可见时停止 20 秒在线轮询。
+  final bool isActive;
+
+  @override
+  State<TerminalPlatformsPage> createState() => _TerminalPlatformsPageState();
+}
+
+class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
+  /// 只预置已有无头 Agent 产物的平台；其余平台可见但不可建。
+  static const List<(String label, String platform)> _presets =
+      <(String, String)>[('Mac mini', 'macos'), ('云服务器', 'linux')];
+
+  PairingService? _service;
+  Timer? _refreshTimer;
+
+  /// 设备上下线后补拉名额的定时器；见 [_schedulePushRefresh]。
+  Timer? _pushRefreshTimer;
+
+  /// 上一次看到的「设备在线快照」，用来识别房间推送里的上下线变化。
+  ///
+  /// 只用于决定「要不要立刻补拉一次名额」，**不参与在线判定**：名额状态仍只认
+  /// 服务端下发的 `status`（见 `doc/cloud-presence.md` 的禁止项）。
+  String _deviceSignature = '';
+
+  /// 上一次看到的云端连接状态；刚连上时补拉一次，替身横幅才能及时出现。
+  bool _chatWasConnected = false;
+
+  List<TerminalSlot> _slots = const <TerminalSlot>[];
+  TerminalSlotLimits? _limits;
+  ChatCredentials? _credentials;
+
+  /// 各平台当前最新的 agent 产物；只用于展示版本对齐，不影响名额与派发。
+  ///
+  /// 20 秒轮询频繁，产物索引最多每 5 分钟拉一次；换账号/换终端时缓存键变化会重拉。
+  List<SatelliteArtifact> _artifacts = const <SatelliteArtifact>[];
+  String _artifactsCacheKey = '';
+  DateTime? _artifactsFetchedAt;
+  final ArtifactIndexService _artifactsService = ArtifactIndexService();
+
+  /// 当前账号的分身席位配额。旧服务端没有 `limits` 时按 4 台兜底展示，
+  /// 但真正的拦截仍以服务端 409 为准。
+  TerminalSlotLimits get _quota {
+    final used = _slots
+        .where((slot) => !slot.isPrimary && !slot.isRevoked)
+        .length;
+    return _limits ?? TerminalSlotLimits.fallback(used);
+  }
+
+  /// 本次会话里生成的配对码，按名额 id 保存。
+  ///
+  /// 服务端会回读仍在有效期内的码，这里留一份是为了刚生成、列表还没刷回来
+  /// 的那几秒也能看到码，而不是闪一下空白。
+  final Map<String, PairingCode> _codes = <String, PairingCode>{};
+
+  /// 实例行的展开状态，按名额 id 保存。
+  ///
+  /// 默认闭合：一行只留名称、状态和上次在线，详情 / 提示 / 操作点开才看。
+  /// 存显式值而不是反向记「收起的行」，是为了让用户的选择压过默认值——
+  /// 否则每次刷新都可能把刚收起的行按默认规则又弹开。
+  final Map<String, bool> _expanded = <String, bool>{};
+
+  bool _loading = true;
+  bool _refreshing = false;
+  bool _busy = false;
+  bool _credentialUnreadable = false;
+  bool _hasCredentials = false;
+  String _error = '';
+
+  PairingService get _pairing =>
+      widget.service ?? (_service ??= PairingService());
+
+  ChatController? get _chat => widget.chatService;
+
+  bool get _cloudConnected => _chat?.isConnected ?? false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.chatService?.addListener(_handleChatChanged);
+    widget.account?.addListener(_handleAccountChanged);
+    _chatWasConnected = widget.chatService?.isConnected ?? false;
+    _deviceSignature = _currentDeviceSignature();
+    if (widget.isActive) {
+      unawaited(_load());
+      _startTimer();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant TerminalPlatformsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.chatService != oldWidget.chatService) {
+      oldWidget.chatService?.removeListener(_handleChatChanged);
+      widget.chatService?.addListener(_handleChatChanged);
+      _deviceSignature = _currentDeviceSignature();
+    }
+    if (widget.account != oldWidget.account) {
+      oldWidget.account?.removeListener(_handleAccountChanged);
+      widget.account?.addListener(_handleAccountChanged);
+    }
+    if (widget.isActive == oldWidget.isActive) {
+      return;
+    }
+    if (widget.isActive) {
+      unawaited(_load(quiet: true));
+      _startTimer();
+    } else {
+      _refreshTimer?.cancel();
+      _refreshTimer = null;
+      _pushRefreshTimer?.cancel();
+      _pushRefreshTimer = null;
+    }
+  }
+
+  void _handleAccountChanged() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  void _handleChatChanged() {
+    if (!mounted) {
+      return;
+    }
+    final signature = _currentDeviceSignature();
+    final changed = signature != _deviceSignature;
+    _deviceSignature = signature;
+    // 连接状态变化也要补拉：替身横幅与「替身」入口都依赖 isServerOwner，
+    // 刚连上云端时 owner 才可知，不能干等下一次 20 秒轮询。
+    final connected = _chat?.isConnected ?? false;
+    final connectionChanged = connected != _chatWasConnected;
+    _chatWasConnected = connected;
+    setState(() {});
+    if (changed || connectionChanged) {
+      _schedulePushRefresh();
+    }
+  }
+
+  /// 房间里各台设备的在线快照：名额 / 终端 + 在线位，排序后拼成可比较的串。
+  ///
+  /// 只用来判断「是不是发生了上下线」，不当作在线状态展示。
+  String _currentDeviceSignature() {
+    final chat = _chat;
+    if (chat == null) {
+      return '';
+    }
+    final parts = <String>[
+      for (final device in chat.devices)
+        '${device.slotId}|${device.terminalId}|${device.online ? 1 : 0}',
+    ]..sort();
+    return parts.join(';');
+  }
+
+  /// 设备上下线后立刻补拉一次名额，不必干等下一次 20 秒轮询。
+  ///
+  /// 为什么不在收到推送时马上拉：服务端把设备助手 `online = 1` 写进房间库之后
+  /// 才广播 `device_status`，而 `terminals.online` / `last_seen_at`（名额状态的唯一
+  /// 依据）是紧跟着写的 D1。广播比这两次写更早到达客户端，立刻拉会读到旧状态，
+  /// 所以留 1 秒余量。上一次拉取还没回来时再等一轮，避免被 `_refreshing` 直接吞掉。
+  void _schedulePushRefresh() {
+    _pushRefreshTimer?.cancel();
+    if (!widget.isActive) {
+      return;
+    }
+    _pushRefreshTimer = Timer(const Duration(seconds: 1), () {
+      if (!mounted || !widget.isActive) {
+        return;
+      }
+      if (_refreshing) {
+        _schedulePushRefresh();
+        return;
+      }
+      unawaited(_load(quiet: true));
+    });
+  }
+
+  void _startTimer() {
+    _refreshTimer?.cancel();
+    // 服务端按 90 秒窗口判在线，20 秒轮询一次即可让「刚连上 / 刚掉线」
+    // 在卡片上及时反映出来；切到其它分区时停止轮询。
+    // 这是兜底：房间推送（device_status）会先触发一次即时补拉，见 _schedulePushRefresh。
+    _refreshTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (mounted && widget.isActive) {
+        unawaited(_load(quiet: true));
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _refreshTimer?.cancel();
+    _pushRefreshTimer?.cancel();
+    widget.chatService?.removeListener(_handleChatChanged);
+    widget.account?.removeListener(_handleAccountChanged);
+    _service?.close();
+    _artifactsService.close();
+    super.dispose();
+  }
+
+  /// 读取本机凭据与云端名额。
+  ///
+  /// [quiet] 用于轮询：不显示加载态、失败不覆盖已经显示的实例，避免每 20 秒
+  /// 闪一下。凭据读不出来时只提示原因，不引导重新配对（那会把已配对设备弄丢）。
+  Future<void> _load({bool quiet = false}) async {
+    if (_refreshing) {
+      return;
+    }
+    _refreshing = true;
+    if (!quiet) {
+      setState(() {
+        _loading = true;
+        _error = '';
+      });
+    }
+    try {
+      final read = await (widget.credentialsLoader ?? _readCredentials)();
+      final credentials = read.credentials;
+      if (credentials == null) {
+        if (!mounted) {
+          return;
+        }
+        setState(() {
+          _loading = false;
+          _slots = const <TerminalSlot>[];
+          _limits = null;
+          _credentials = null;
+          _artifacts = const <SatelliteArtifact>[];
+          _artifactsCacheKey = '';
+          _artifactsFetchedAt = null;
+          _codes.clear();
+          _hasCredentials = false;
+          _credentialUnreadable = read.fileExists;
+          if (!quiet) {
+            _error = '';
+          }
+        });
+        return;
+      }
+      final page = await _pairing.readSlotsPage(
+        credentials: credentials,
+        room: credentials.room,
+      );
+      final slots = page.slots;
+      final artifacts = await _loadArtifacts(credentials);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _slots = slots;
+        _limits = page.limits;
+        _credentials = credentials;
+        _artifacts = artifacts;
+        _loading = false;
+        _hasCredentials = true;
+        _credentialUnreadable = false;
+        _error = '';
+        _pruneCodes(slots);
+        // 名额删掉后它的展开状态也一并清掉，避免下次同名 id 复用时凭空展开。
+        final ids = <String>{for (final slot in slots) slot.id};
+        _expanded.removeWhere((slotId, _) => !ids.contains(slotId));
+      });
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'TerminalPlatform',
+        '读取终端名额失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _loading = false;
+        if (!quiet) {
+          _error = '$error';
+        }
+      });
+    } finally {
+      _refreshing = false;
+    }
+  }
+
+  Future<ChatCredentialsRead> _readCredentials() {
+    return ChatCredentialsStore(widget.dataDirectory).readWithSource();
+  }
+
+  /// 拉取产物索引：5 分钟缓存、按凭据隔离；失败时保留上一次结果，不打断名额列表。
+  Future<List<SatelliteArtifact>> _loadArtifacts(
+    ChatCredentials credentials,
+  ) async {
+    final key = '${credentials.normalizedServerUrl}|${credentials.terminalId}';
+    final fetchedAt = _artifactsFetchedAt;
+    final fresh =
+        key == _artifactsCacheKey &&
+        fetchedAt != null &&
+        DateTime.now().difference(fetchedAt) < const Duration(minutes: 5);
+    if (fresh) {
+      return _artifacts;
+    }
+    try {
+      final latest = await _artifactsService.fetchLatest(
+        credentials: credentials,
+      );
+      _artifactsCacheKey = key;
+      _artifactsFetchedAt = DateTime.now();
+      return latest;
+    } on Object catch (error) {
+      // 产物索引是可选数据：读不到就不显示版本对齐，不打断名额列表，也不刷告警。
+      AppLogger.instance.debug('TerminalPlatform', '读取产物索引失败：$error');
+      return _artifacts;
+    }
+  }
+
+  /// 与最新产物不一致（或产物不唯一）的分身数量，用于页面顶部提示。
+  int get _versionAttentionCount {
+    if (_artifacts.isEmpty) {
+      return 0;
+    }
+    var count = 0;
+    for (final slot in _slots) {
+      if (slot.isPrimary || slot.isRevoked) {
+        continue;
+      }
+      if ((slot.terminalId ?? '').isEmpty) {
+        continue;
+      }
+      final check = resolvePlatformDrift(
+        label: slot.deviceName,
+        platform: slot.platform,
+        versionLabel: slot.version,
+        artifacts: _artifacts,
+      );
+      if (check.state == SatelliteVersionState.mismatch ||
+          check.state == SatelliteVersionState.ambiguous) {
+        count++;
+      }
+    }
+    return count;
+  }
+
+  /// 现在是不是本机持权。
+  bool get _selfHoldsControl => _chat?.holdsControl ?? false;
+
+  /// 本机是不是已登记的主终端（只有主终端有资格接管控制权）。
+  bool get _selfIsPrimary {
+    final chat = _chat;
+    final selfId = chat?.self?.id ?? _credentials?.terminalId ?? '';
+    if (chat == null || selfId.isEmpty) {
+      return false;
+    }
+    for (final device in chat.devices) {
+      if (device.terminalId == selfId) {
+        return device.kind == ChatDeviceKind.primary;
+      }
+    }
+    return false;
+  }
+
+  /// 持权主终端的展示名；找不到设备档案时退回服务端给的标签。
+  String get _controlHolderLabel {
+    final control = _chat?.control;
+    if (control == null || !control.hasHolder) {
+      return '';
+    }
+    for (final device in _chat!.devices) {
+      if (device.terminalId == control.holderTerminalId) {
+        return device.name;
+      }
+    }
+    return control.deviceLabel.isEmpty ? '另一台主终端' : control.deviceLabel;
+  }
+
+  /// 丢掉已经不该显示的码：名额被认领、停用、删除，或换成了一条新码。
+  void _pruneCodes(List<TerminalSlot> slots) {
+    final byId = <String, TerminalSlot>{
+      for (final slot in slots) slot.id: slot,
+    };
+    _codes.removeWhere((slotId, code) {
+      final slot = byId[slotId];
+      if (slot == null || slot.claimed || slot.isRevoked) {
+        return true;
+      }
+      if (slot.pairingCode.isNotEmpty && slot.pairingCode != code.code) {
+        return true;
+      }
+      return slot.isPairing && slot.codeRemaining == Duration.zero;
+    });
+  }
+
+  /// 这一行现在应该显示的码：服务端回读优先，其次本次会话生成的。
+  PairingCode? _codeFor(TerminalSlot slot) {
+    if (slot.hasLiveCode) {
+      return PairingCode(
+        code: slot.pairingCode,
+        room: slot.room,
+        slotId: slot.id,
+        expiresAt: slot.codeExpiresAt!,
+      );
+    }
+    final local = _codes[slot.id];
+    if (local != null && local.remaining > Duration.zero) {
+      return local;
+    }
+    return null;
+  }
+
+  /// 实例行是否展开：默认闭合，有配对码的名额默认展开（码摆出来才有意义）。
+  ///
+  /// 用户点过之后以 [_expanded] 里的显式值优先，刷新不会把选择改回去。
+  bool _isExpanded(TerminalSlot slot) =>
+      _expanded[slot.id] ?? _codeFor(slot) != null;
+
+  void _toggleExpanded(TerminalSlot slot) {
+    setState(() => _expanded[slot.id] = !_isExpanded(slot));
+  }
+
+  ChatDeviceStatus? _deviceFor(TerminalSlot slot) {
+    final chat = _chat;
+    if (chat == null) {
+      return null;
+    }
+    for (final device in chat.devices) {
+      if (slot.id.isNotEmpty && device.slotId == slot.id) {
+        return device;
+      }
+    }
+    final terminalId = slot.terminalId;
+    if (terminalId == null || terminalId.isEmpty) {
+      return null;
+    }
+    for (final device in chat.devices) {
+      if (device.terminalId == terminalId) {
+        return device;
+      }
+    }
+    return null;
+  }
+
+  /// 这台实例作为执行终端的远程应用会话，最近活动的在前。
+  ///
+  /// 远程应用会话本来就绑定唯一执行分身（`topic.participants` 只有一台），
+  /// 所以直接按执行终端 id 归到实例下面，点开就是复用原会话。
+  List<_ComplexTaskEntry> _complexTasksFor(TerminalSlot slot) {
+    final chat = _chat;
+    final terminalId = slot.terminalId;
+    if (chat == null || terminalId == null || terminalId.isEmpty) {
+      return const <_ComplexTaskEntry>[];
+    }
+    final topics =
+        chat.topics
+            .where(
+              (topic) =>
+                  topic.isComplex && topic.executorTerminalId == terminalId,
+            )
+            .toList()
+          ..sort((a, b) => b.lastActiveAt.compareTo(a.lastActiveAt));
+    return <_ComplexTaskEntry>[
+      for (final topic in topics)
+        _ComplexTaskEntry(
+          id: topic.id,
+          name: topic.name,
+          subtitle: <String>[
+            if (topic.appId.isNotEmpty) _deviceAppName(context, topic.appId),
+            if (topic.projectId.isNotEmpty) _projectName(chat, topic.projectId),
+            formatDateTime(topic.lastActive),
+          ].where((part) => part.isNotEmpty).join(' · '),
+        ),
+    ];
+  }
+
+  String _projectName(ChatController chat, String projectId) {
+    for (final project in chat.projects) {
+      if (project.id == projectId) {
+        return project.name;
+      }
+    }
+    return '';
+  }
+
+  // ---------------------------------------------------------------- 名额维护
+
+  Future<void> _createSlot({String platform = ''}) async {
+    final credentials = _credentials;
+    if (credentials == null || _busy) {
+      return;
+    }
+    if (_quota.isFull) {
+      context.showAppMessage(
+        '分身名额已满：每个账号最多 ${_quota.satellites} 个分身实例。'
+        '先在实例菜单里删除一个旧名额，再新增。',
+      );
+      return;
+    }
+    final values = await showDialog<TerminalSlotFormResult>(
+      context: context,
+      builder: (dialogContext) =>
+          TerminalSlotEditorDialog(initialPlatform: platform),
+    );
+    if (values == null || !mounted) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await _pairing.createSlot(
+        credentials: credentials,
+        label: values.label,
+        platform: values.platform,
+        chatEnabled: values.chatEnabled,
+        approvalMode: values.approvalMode,
+        allowWriteAuto: values.allowWriteAuto,
+        allowMediumAuto: values.allowMediumAuto,
+      );
+      if (!mounted) {
+        return;
+      }
+      context.showAppMessage('已新增名额「${values.label}」。');
+      await _load(quiet: true);
+    } catch (error) {
+      if (mounted) {
+        context.showAppError('新增名额失败：$error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  /// 一键补齐 Mac mini / 云服务器两个常用名额（只补缺的）。
+  Future<void> _preset() async {
+    final credentials = _credentials;
+    if (credentials == null || _busy) {
+      return;
+    }
+    final existing = _slots.map((slot) => slot.label).toSet();
+    final missing = _presets
+        .where((preset) => !existing.contains(preset.$1))
+        .toList();
+    if (missing.isEmpty) {
+      context.showAppMessage('常用分身名额已齐全。');
+      return;
+    }
+    final remaining = _quota.remaining;
+    if (remaining <= 0) {
+      context.showAppMessage(
+        '分身名额已满：每个账号最多 ${_quota.satellites} 个分身实例。'
+        '先在实例菜单里删除一个旧名额，再预置。',
+      );
+      return;
+    }
+    final targets = missing.take(remaining).toList(growable: false);
+    setState(() => _busy = true);
+    try {
+      for (final preset in targets) {
+        await _pairing.createSlot(
+          credentials: credentials,
+          label: preset.$1,
+          platform: preset.$2,
+        );
+      }
+      if (!mounted) {
+        return;
+      }
+      final skipped = missing.length - targets.length;
+      context.showAppMessage(
+        skipped > 0
+            ? '已预置 ${targets.length} 个常用分身名额；还剩 $skipped 个未建，名额已满。'
+            : '已预置 ${targets.length} 个常用分身名额。',
+      );
+      await _load(quiet: true);
+    } catch (error) {
+      if (mounted) {
+        context.showAppError('预置名额失败：$error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  Future<void> _editSlot(TerminalSlot slot) async {
+    final credentials = _credentials;
+    if (credentials == null || _busy) {
+      return;
+    }
+    final values = await showDialog<TerminalSlotFormResult>(
+      context: context,
+      builder: (dialogContext) =>
+          TerminalSlotEditorDialog(initial: slot, nameOnly: slot.isPrimary),
+    );
+    if (values == null || !mounted) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await _pairing.updateSlot(
+        credentials: credentials,
+        slotId: slot.id,
+        label: values.label,
+        platform: values.platform,
+        chatEnabled: values.chatEnabled,
+        approvalMode: values.approvalMode,
+        allowWriteAuto: values.allowWriteAuto,
+        allowMediumAuto: values.allowMediumAuto,
+      );
+      if (!mounted) {
+        return;
+      }
+      context.showAppMessage('已更新名额「${values.label}」。');
+      await _load(quiet: true);
+    } catch (error) {
+      if (mounted) {
+        context.showAppError('更新名额失败：$error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  /// 生成（或换一条）配对码，并顺手把完整配对串放进剪贴板。
+  Future<void> _generateCode(TerminalSlot slot) async {
+    final credentials = _credentials;
+    if (credentials == null || _busy) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final code = await _pairing.createCode(
+        credentials: credentials,
+        slotId: slot.id,
+        room: slot.room,
+      );
+      if (!mounted) {
+        return;
+      }
+      // 新码就地展开显示：行默认闭合，刚生成的码要先看得见。
+      setState(() {
+        _codes[slot.id] = code;
+        _expanded[slot.id] = true;
+      });
+      final link = PairingLink(
+        serverUrl: normalizeChatServerUrl(credentials.serverUrl),
+        code: code.code,
+      ).encode();
+      await Clipboard.setData(ClipboardData(text: link));
+      if (!mounted) {
+        return;
+      }
+      context.showAppMessage('配对码已生成，完整配对串已复制。');
+      await _load(quiet: true);
+    } catch (error) {
+      if (mounted) {
+        context.showAppError('生成配对码失败：$error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  /// 重新配对：先解绑换成「未接入」，再签发一条新码。
+  ///
+  /// 「分身端说没配对、主终端说离线」基本都是同一个原因——服务端已经绑了终端，
+  /// 设备却没把凭据存下来。解绑 + 生成一条龙是这类幽灵绑定唯一正确的下一步。
+  Future<void> _pairAgain(TerminalSlot slot) async {
+    final credentials = _credentials;
+    if (credentials == null || _busy) {
+      return;
+    }
+    final confirmed = await showAppConfirm(
+      context,
+      title: '重新配对「${slot.label}」？',
+      message:
+          '先解绑这台设备，再生成一条新配对码。旧凭据立即失效，'
+          '没被使用的旧码同时作废。',
+      actionLabel: '重新配对',
+      destructive: true,
+    );
+    if (!confirmed || !mounted) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await _pairing.unbindSlot(
+        credentials: credentials,
+        slotId: slot.id,
+        room: slot.room,
+      );
+      final code = await _pairing.createCode(
+        credentials: credentials,
+        slotId: slot.id,
+        room: slot.room,
+      );
+      if (!mounted) {
+        return;
+      }
+      // 新码就地展开显示：行默认闭合，刚生成的码要先看得见。
+      setState(() {
+        _codes[slot.id] = code;
+        _expanded[slot.id] = true;
+      });
+      final link = PairingLink(
+        serverUrl: normalizeChatServerUrl(credentials.serverUrl),
+        code: code.code,
+      ).encode();
+      await Clipboard.setData(ClipboardData(text: link));
+      if (!mounted) {
+        return;
+      }
+      context.showAppMessage('已解绑并生成新配对码，配对串已复制。');
+      await _load(quiet: true);
+    } catch (error) {
+      if (mounted) {
+        context.showAppError('重新配对失败：$error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  Future<void> _unbind(TerminalSlot slot) async {
+    final credentials = _credentials;
+    if (credentials == null || _busy) {
+      return;
+    }
+    final confirmed = await showAppConfirm(
+      context,
+      title: '解绑「${slot.label}」？',
+      message: '这台设备会立刻失去接入资格，名额保留；重新配对后才能再次连接。',
+      actionLabel: '解绑',
+      destructive: true,
+    );
+    if (!confirmed || !mounted) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await _pairing.unbindSlot(
+        credentials: credentials,
+        slotId: slot.id,
+        room: slot.room,
+      );
+      if (!mounted) {
+        return;
+      }
+      context.showAppMessage('已解绑「${slot.label}」。');
+      await _load(quiet: true);
+    } catch (error) {
+      if (mounted) {
+        context.showAppError('解绑失败：$error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  /// 恢复已停用的名额：重新占用一个分身配额，名额回到「未接入」。
+  Future<void> _revive(TerminalSlot slot) async {
+    final credentials = _credentials;
+    if (credentials == null || _busy) {
+      return;
+    }
+    final confirmed = await showAppConfirm(
+      context,
+      title: '恢复「${slot.label}」？',
+      message: '名额会回到「未接入」，之后要重新生成配对码才能让设备接入。',
+      actionLabel: '恢复',
+    );
+    if (!confirmed || !mounted) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await _pairing.restoreSlot(
+        credentials: credentials,
+        slotId: slot.id,
+        room: slot.room,
+      );
+      if (!mounted) {
+        return;
+      }
+      context.showAppMessage('已恢复「${slot.label}」，可以重新生成配对码了。');
+      await _load(quiet: true);
+    } catch (error) {
+      if (mounted) {
+        context.showAppError('恢复失败：$error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  Future<void> _delete(TerminalSlot slot) async {
+    final credentials = _credentials;
+    if (credentials == null || _busy) {
+      return;
+    }
+    final confirmed = await showAppConfirm(
+      context,
+      title: '删除名额「${slot.label}」？',
+      message: '这台设备将无法接入，尚未使用的配对码同时作废。名额删除后无法恢复。',
+      actionLabel: '删除',
+      destructive: true,
+    );
+    if (!confirmed || !mounted) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await _pairing.deleteSlot(
+        credentials: credentials,
+        slotId: slot.id,
+        room: slot.room,
+      );
+      if (!mounted) {
+        return;
+      }
+      context.showAppMessage('已删除名额「${slot.label}」。');
+      await _load(quiet: true);
+    } catch (error) {
+      if (mounted) {
+        context.showAppError('删除名额失败：$error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  Future<void> _reissue(TerminalSlot slot) async {
+    final credentials = _credentials;
+    if (credentials == null || _busy) {
+      return;
+    }
+    final confirmed = await showAppConfirm(
+      context,
+      title: '重新签发「${slot.label}」的凭据？',
+      message:
+          '旧 Token 立即失效。分身不会自动更新：请在这台设备上重新配对，'
+          '或把下面的新 Token 写入它的凭据文件。',
+      actionLabel: '重新签发',
+      destructive: true,
+    );
+    if (!confirmed || !mounted) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final token = await _pairing.rotateSlot(
+        credentials: credentials,
+        slotId: slot.id,
+        room: slot.room,
+      );
+      if (!mounted) {
+        return;
+      }
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('新终端凭据'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              const Text('请把它写入该分身的凭据文件，或在分身上重新配对。'),
+              const SizedBox(height: AppSpacing.sm),
+              SelectableText(
+                token,
+                style: const TextStyle(fontFamily: 'monospace'),
+              ),
+            ],
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () {
+                Clipboard.setData(ClipboardData(text: token));
+                Navigator.of(dialogContext).pop();
+                context.showAppMessage('新凭据已复制。');
+              },
+              child: const Text('复制'),
+            ),
+          ],
+        ),
+      );
+    } catch (error) {
+      if (mounted) {
+        context.showAppError('重新签发凭据失败：$error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  // ------------------------------------------------------- 自定义注册 / 远程连接
+
+  /// 主终端为这个实例登记自定义信息（当前是 RustDesk 设备号）。
+  ///
+  /// 设备自报的 ID 只作预填：服务端名册里的 `rustdeskId` 取自 `ChatBotDef`。
+  Future<void> _registerExtra(TerminalSlot slot) async {
+    final credentials = _credentials;
+    if (credentials == null) {
+      context.showAppError('注册信息失败：本机凭据不可用。');
+      return;
+    }
+    String suggested = '';
+    final chat = _chat;
+    if (chat != null) {
+      for (final bot in chat.bots) {
+        if (bot.isDevice &&
+            bot.slotId == slot.id &&
+            bot.rustdeskId.isNotEmpty) {
+          suggested = bot.rustdeskId;
+          break;
+        }
+      }
+    }
+    final extra = await showDialog<Map<String, String>>(
+      context: context,
+      builder: (_) =>
+          TerminalExtraDialog(slot: slot, suggestedRustdeskId: suggested),
+    );
+    if (extra == null || !mounted) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await _pairing.updateSlot(
+        credentials: credentials,
+        slotId: slot.id,
+        label: slot.label,
+        platform: slot.platform,
+        room: slot.room,
+        extra: extra,
+      );
+      if (!mounted) {
+        return;
+      }
+      context.showAppMessage('注册信息已保存。');
+      await _load();
+    } catch (error) {
+      if (mounted) {
+        context.showAppError('保存注册信息失败：$error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  /// 用登记的设备号在本机启动 RustDesk 连接。
+  ///
+  /// 走应用受控调用：确认卡、未安装提示等规则由 [AppInvocationService] 统一处理。
+  Future<void> _connectRustdesk(TerminalSlot slot) async {
+    final peerId = slot.extraValue(TerminalExtraDialog.rustdeskKey).trim();
+    if (peerId.isEmpty) {
+      context.showAppError('这个实例还没有登记 RustDesk 设备号。');
+      return;
+    }
+    final invocation = widget.appInvocation;
+    if (invocation == null) {
+      context.showAppError('应用调用服务未就绪，无法发起连接。');
+      return;
+    }
+    final app = AppScope.maybeOf(context)?.appCatalog?.appById('rustdesk');
+    if (app == null) {
+      context.showAppError('还没有订阅 RustDesk，请先到应用页订阅。');
+      return;
+    }
+    final spec = app.invokeSpec('rustdesk.connect');
+    if (spec == null) {
+      context.showAppError('RustDesk 连接动作未注册。');
+      return;
+    }
+    final result = await invocation.invoke(app, spec, <String, dynamic>{
+      'peerId': peerId,
+    });
+    if (!mounted) {
+      return;
+    }
+    if (result.ok) {
+      context.showAppMessage('已启动 RustDesk，正在连接 $peerId。');
+    } else {
+      context.showAppError('RustDesk 连接失败：${result.message}');
+    }
+  }
+
+  /// 在本机以主控端启动 Deskflow，把键鼠共享给已配好的被控设备。
+  ///
+  /// `deskflow-core` 不接受地址参数（主控地址与屏幕布局存在它自己的配置里），
+  /// 所以这里只负责启动 server；是否连上以 Deskflow 界面为准，不在这里谎报。
+  Future<void> _startDeskflowServer(TerminalSlot slot) async {
+    final invocation = widget.appInvocation;
+    if (invocation == null) {
+      context.showAppError('应用调用服务未就绪，无法启动 Deskflow。');
+      return;
+    }
+    final app = AppScope.maybeOf(context)?.appCatalog?.appById('deskflow');
+    if (app == null) {
+      context.showAppError('还没有订阅 Deskflow，请先到应用页订阅。');
+      return;
+    }
+    final spec = app.invokeSpec('deskflow.server');
+    if (spec == null) {
+      context.showAppError('Deskflow 启动动作未注册。');
+      return;
+    }
+    final result = await invocation.invoke(
+      app,
+      spec,
+      const <String, dynamic>{},
+    );
+    if (!mounted) {
+      return;
+    }
+    if (result.ok) {
+      final host = slot.extraValue(TerminalExtraDialog.deskflowKey).trim();
+      context.showAppMessage(
+        host.isEmpty
+            ? '已在本机启动 Deskflow 主控；被控机配置好主控地址后会连过来。'
+            : '已在本机启动 Deskflow 主控；被控机填 $host 即可连过来。',
+      );
+    } else {
+      context.showAppError('Deskflow 启动失败：${result.message}');
+    }
+  }
+
+  /// 把 `deskflow.client` 直接派给选中的分身，省掉手动选动作这一步。
+  ///
+  /// 走元动作 `app.invoke`：分身端没有大模型，只认 `app` / `action` / `args`
+  /// 这套结构。Deskflow 的 core 不接受地址参数（地址在它自己的配置里），
+  /// 所以这里不带任何额外参数，也不承诺已经连上。
+  Future<void> _startDeskflowClient(
+    TerminalSlot slot,
+    ChatDeviceStatus device,
+  ) async {
+    final chat = _chat;
+    if (chat == null) {
+      return;
+    }
+    if (!chat.isConnected) {
+      context.showAppError('派发失败：云端连接已断开');
+      return;
+    }
+    if (!device.online) {
+      context.showAppError('${device.name} 当前离线：等它的无头 Agent 连上后再派发');
+      return;
+    }
+    ChatBotDef? bot;
+    for (final item in chat.bots) {
+      if (item.id == device.botId) {
+        bot = item;
+        break;
+      }
+    }
+    if (bot != null && !chat.canDispatchTo(bot)) {
+      context.showAppError(
+        chat.serverOwnerId.isEmpty ? '派发失败：服务器尚未认领主终端' : '派发失败：只有主终端能给分身派发任务',
+      );
+      return;
+    }
+    final taskId = chat.dispatchBotTask(
+      botId: device.botId,
+      actionId: 'app.invoke',
+      args: <String, dynamic>{
+        'app': 'deskflow',
+        'action': 'deskflow.client',
+        'args': const <String, dynamic>{},
+      },
+      appId: 'deskflow',
+    );
+    if (taskId == null) {
+      context.showAppError('派发失败：云端连接已断开');
+      return;
+    }
+    AppLogger.instance.info(
+      'TerminalPlatform',
+      '派发 Deskflow 被控：$taskId（${device.botId}）',
+    );
+    context.showAppMessage('已把 Deskflow 被控派给 ${device.name}');
+  }
+
+  // ---------------------------------------------------------------- 派发
+  /// 选动作、填参数，然后把结构化任务派给这台设备。  ///
+  /// 分身端没有大模型，只接受带 `actionId` 的任务；主力端负责选动作与参数。
+  Future<void> _dispatch(TerminalSlot slot, ChatDeviceStatus device) async {
+    final chat = _chat;
+    if (chat == null) {
+      return;
+    }
+    if (!chat.isConnected) {
+      context.showAppError('派发失败：云端连接已断开');
+      return;
+    }
+    if (!device.online) {
+      context.showAppError('${device.name} 当前离线：等它的无头 Agent 连上后再派发');
+      return;
+    }
+    ChatBotDef? bot;
+    for (final item in chat.bots) {
+      if (item.id == device.botId) {
+        bot = item;
+        break;
+      }
+    }
+    if (bot != null && !chat.canDispatchTo(bot)) {
+      context.showAppError(
+        chat.serverOwnerId.isEmpty ? '派发失败：服务器尚未认领主终端' : '派发失败：只有主终端能给分身派发任务',
+      );
+      return;
+    }
+    var botName = device.name;
+    for (final item in chat.bots) {
+      if (item.id == device.botId) {
+        botName = item.name;
+        break;
+      }
+    }
+    final request = await showDialog<DeviceDispatchRequest>(
+      context: context,
+      builder: (dialogContext) =>
+          ChatDeviceDispatchDialog(device: device, botName: botName),
+    );
+    if (request == null || !mounted) {
+      return;
+    }
+    final taskId = chat.dispatchBotTask(
+      botId: device.botId,
+      actionId: request.actionId,
+      args: request.args,
+    );
+    if (taskId == null) {
+      context.showAppError('派发失败：云端连接已断开');
+      return;
+    }
+    AppLogger.instance.info(
+      'TerminalPlatform',
+      '派发结构化任务：$taskId（${device.botId} / ${request.actionId}）',
+    );
+    context.showAppMessage(
+      '已派发给${device.name}：${botCapabilityLabel(request.actionId)}',
+    );
+  }
+
+  // ---------------------------------------------------------------- 界面
+
+  Future<void> _showDeviceInfo(TerminalSlot slot) {
+    return showDialog<void>(
+      context: context,
+      builder: (_) => _DeviceInfoDialog(
+        slot: slot,
+        device: _deviceFor(slot),
+        latest: latestArtifactForPlatform(_artifacts, slot.platform),
+        versionCheck: resolvePlatformDrift(
+          label: slot.deviceName,
+          platform: slot.platform,
+          versionLabel: slot.version,
+          artifacts: _artifacts,
+        ),
+        platform:
+            terminalPlatformById(slot.groupingPlatform) ??
+            TerminalPlatform(
+              id: slot.groupingPlatform,
+              label: slot.groupingPlatform.isEmpty
+                  ? '未指定'
+                  : slot.groupingPlatform,
+              role: TerminalRole.satellite,
+              status: TerminalPlatformStatus.planned,
+            ),
+      ),
+    );
+  }
+
+  /// 打开能力手册整页：目录由房间里的设备能力快照合并而来。
+  Future<void> _openCapabilityDocs() async {
+    await showCapabilityDocsPage(
+      context,
+      loadCatalog: () async =>
+          capabilityCatalogFromDevices(widget.chatService?.devices ?? const []),
+      emptyMessage:
+          '这台主力端还没有收到任何终端的能力目录。先登录账号，'
+          '让分身/daemon 连上房间后再回来。',
+    );
+  }
+
+  /// 构造一条实例行；主终端与分身共用同一套操作入口。
+  Widget _instanceTile(
+    TerminalSlot slot, {
+    required bool isPrimary,
+    required String holderTerminalId,
+    required bool holderOnline,
+    required String? selfTerminalId,
+    required String serverUrl,
+  }) {
+    return _InstanceTile(
+      scheme: Theme.of(context).colorScheme,
+      slot: slot,
+      serverUrl: serverUrl,
+      isSelf: slot.boundToTerminal(selfTerminalId),
+      isActivePrimary:
+          isPrimary &&
+          holderOnline &&
+          holderTerminalId.isNotEmpty &&
+          slot.terminalId == holderTerminalId,
+      isStandbyPrimary:
+          isPrimary &&
+          slot.isOnline &&
+          (holderTerminalId.isEmpty || slot.terminalId != holderTerminalId),
+      busy: _busy,
+      code: _codeFor(slot),
+      device: _deviceFor(slot),
+      complexTasks: _complexTasksFor(slot),
+      expanded: _isExpanded(slot),
+      onToggleExpanded: () => _toggleExpanded(slot),
+      onOpenComplexTask: widget.onOpenComplexTask,
+      onDetails: () => unawaited(_showDeviceInfo(slot)),
+      onEdit: () => unawaited(_editSlot(slot)),
+      onPair: () => unawaited(_generateCode(slot)),
+      onRegenerate: () => unawaited(_generateCode(slot)),
+      onPairAgain: () => unawaited(_pairAgain(slot)),
+      onUnbind: () => unawaited(_unbind(slot)),
+      onRevive: () => unawaited(_revive(slot)),
+      onDelete: () => unawaited(_delete(slot)),
+      onReissue: () => unawaited(_reissue(slot)),
+      onRegisterExtra: () => unawaited(_registerExtra(slot)),
+      onRustdeskConnect: () => unawaited(_connectRustdesk(slot)),
+      onDeskflowServer: () => unawaited(_startDeskflowServer(slot)),
+      onDeskflowClient: (device) =>
+          unawaited(_startDeskflowClient(slot, device)),
+      onDispatch: (device) => unawaited(_dispatch(slot, device)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final selfTerminalId = _credentials?.terminalId;
+    final serverUrl = normalizeChatServerUrl(_credentials?.serverUrl ?? '');
+    final noSlots = !_loading && _hasCredentials && _slots.isEmpty;
+    final primarySlots = _slots
+        .where((slot) => slot.isPrimary && !slot.isRevoked)
+        .toList(growable: false);
+    final desktopPrimarySlots = primarySlots
+        .where((slot) => slot.isDesktopPrimary)
+        .toList(growable: false);
+    final mobilePrimarySlots = primarySlots
+        .where((slot) => slot.isMobilePrimary)
+        .toList(growable: false);
+    final satelliteActiveSlots =
+        _slots.where((slot) => !slot.isPrimary && !slot.isRevoked).toList()
+          ..sort((a, b) {
+            final rank = slotOrderRank(a).compareTo(slotOrderRank(b));
+            if (rank != 0) {
+              return rank;
+            }
+            return a.deviceName.toLowerCase().compareTo(
+              b.deviceName.toLowerCase(),
+            );
+          });
+    final satelliteRevokedSlots = _slots
+        .where((slot) => !slot.isPrimary && slot.isRevoked)
+        .toList(growable: false);
+    final satelliteLimit = _quota.satellites;
+    final satelliteRemaining = satelliteLimit > satelliteActiveSlots.length
+        ? satelliteLimit - satelliteActiveSlots.length
+        : 0;
+    final primaryUsed = primarySlots.length;
+    final primaryLimit = _limits?.primaries ?? 2;
+    final primaryOnlineCount = primarySlots
+        .where((slot) => slot.isOnline)
+        .length;
+    final satelliteOnlineCount = satelliteActiveSlots
+        .where((slot) => slot.isOnline)
+        .length;
+    final holderTerminalId = _chat?.control.holderTerminalId ?? '';
+    final holderOnline = _chat?.control.holderOnline ?? false;
+    final accountUser = widget.account?.user;
+    final showAccountScope =
+        _hasCredentials || (widget.account?.signedIn ?? false);
+    final satelliteCells = <Widget>[
+      for (final slot in satelliteActiveSlots)
+        _SatelliteSlotCard(
+          child: _instanceTile(
+            slot,
+            isPrimary: false,
+            holderTerminalId: holderTerminalId,
+            holderOnline: holderOnline,
+            selfTerminalId: selfTerminalId,
+            serverUrl: serverUrl,
+          ),
+        ),
+      if (_hasCredentials)
+        for (var i = 0; i < satelliteRemaining; i++)
+          _EmptySlotCard(
+            scheme: scheme,
+            busy: _busy,
+            onAdd: () => unawaited(_createSlot()),
+          ),
+      for (final slot in satelliteRevokedSlots)
+        _SatelliteSlotCard(
+          child: _instanceTile(
+            slot,
+            isPrimary: false,
+            holderTerminalId: holderTerminalId,
+            holderOnline: holderOnline,
+            selfTerminalId: selfTerminalId,
+            serverUrl: serverUrl,
+          ),
+        ),
+    ];
+    return Padding(
+      padding: AppSpacing.pagePadding,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          PageHeader(
+            title: '终端',
+            subtitle: '账号下的桌面终端 / 移动终端 / 分身',
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                if (noSlots)
+                  OutlinedButton.icon(
+                    onPressed: _busy ? null : () => unawaited(_preset()),
+                    icon: const Icon(Icons.auto_awesome_outlined, size: 16),
+                    label: const Text('预置常用分身'),
+                  ),
+                if (noSlots) const SizedBox(width: AppSpacing.sm),
+                TextButton.icon(
+                  onPressed: () => unawaited(_openCapabilityDocs()),
+                  icon: const Icon(Icons.menu_book_outlined, size: 16),
+                  label: const Text('能力手册'),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                FilledButton.icon(
+                  onPressed: _busy || !_hasCredentials
+                      ? null
+                      : () => unawaited(_createSlot()),
+                  icon: const Icon(Icons.add_rounded, size: 16),
+                  label: const Text('新增分身'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xxl),
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+              children: [
+                if (showAccountScope)
+                  _AccountScopeCard(
+                    scheme: scheme,
+                    email: accountUser?.email ?? '',
+                    fallbackLabel: _credentials?.userId ?? '',
+                    onOpenAccount: widget.onOpenAccount,
+                    primaryUsed: primaryUsed,
+                    primaryLimit: primaryLimit,
+                    primaryOnlineCount: primaryOnlineCount,
+                    activeLabel: _controlHolderLabel,
+                    activeOnline: holderOnline,
+                    satelliteUsed: _quota.used,
+                    satelliteLimit: _quota.satellites,
+                    satelliteOnlineCount: satelliteOnlineCount,
+                  ),
+                if (_loading)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: AppSpacing.md),
+                    child: Center(
+                      child: SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    ),
+                  ),
+                if (_error.isNotEmpty)
+                  _ErrorBanner(
+                    scheme: scheme,
+                    message: '读取终端实例失败：$_error',
+                    onRetry: () => unawaited(_load()),
+                  ),
+                if (_credentialUnreadable)
+                  _InfoBanner(
+                    scheme: scheme,
+                    icon: Icons.key_off_outlined,
+                    text:
+                        '本机已配对，但终端凭据读不出来：请检查系统钥匙串后重启，'
+                        '不要删除 chat/credentials.json 重新配对。',
+                  ),
+                if (!_loading && !_credentialUnreadable && !_hasCredentials)
+                  _InfoBanner(
+                    scheme: scheme,
+                    icon: Icons.cloud_off_outlined,
+                    text:
+                        '本机还没有终端凭据：先在「分身对话」页接入，'
+                        '回来后这里才会显示各平台的名额。',
+                  ),
+                if (noSlots) _EmptyStateCard(scheme: scheme),
+                if (_hasCredentials && _chat != null)
+                  _LocalCloudBar(
+                    scheme: scheme,
+                    connected: _cloudConnected,
+                    onConnect: () => unawaited(_chat!.connect()),
+                  ),
+                if (_hasCredentials && _quota.isFull)
+                  _InfoBanner(
+                    scheme: scheme,
+                    icon: Icons.inventory_2_outlined,
+                    text:
+                        '分身名额已满（${_quota.used}/${_quota.satellites}）：'
+                        '删除一个旧实例后才能新增或恢复名额。',
+                  ),
+                if (_hasCredentials && _chat != null && _selfIsPrimary)
+                  _ControlLeaseBar(
+                    scheme: scheme,
+                    holderLabel: _controlHolderLabel,
+                    holdsControl: _selfHoldsControl,
+                    holderOnline: _chat?.control.holderOnline ?? false,
+                    connected: _cloudConnected,
+                  ),
+                _SectionLabel(
+                  scheme: scheme,
+                  icon: Icons.computer_rounded,
+                  text: '主终端席位',
+                  description:
+                      '两个主终端槽位固定占一行：桌面主终端在左、移动主终端在右。'
+                      '对应设备登录账号后自动显示实例（移动槽位可能是 Android 或鸿蒙）；'
+                      '未登录时只显示空槽位，不显示在线状态。',
+                ),
+                _PrimarySlotRow(
+                  desktop: _PrimarySlotCard(
+                    scheme: scheme,
+                    icon: Icons.computer_rounded,
+                    title: '桌面主终端',
+                    emptyHint: '这个槽位还没有终端接入：在桌面设备上登录账号后会自动显示。',
+                    platformLabel: desktopPrimarySlots.isEmpty
+                        ? ''
+                        : desktopPrimarySlots.first.groupingPlatformLabel,
+                    children: [
+                      for (final slot in desktopPrimarySlots)
+                        _instanceTile(
+                          slot,
+                          isPrimary: true,
+                          holderTerminalId: holderTerminalId,
+                          holderOnline: holderOnline,
+                          selfTerminalId: selfTerminalId,
+                          serverUrl: serverUrl,
+                        ),
+                    ],
+                  ),
+                  mobile: _PrimarySlotCard(
+                    scheme: scheme,
+                    icon: Icons.smartphone_rounded,
+                    title: '移动主终端',
+                    emptyHint: '这个槽位还没有终端接入：在手机（Android / 鸿蒙）上登录账号后会自动显示。',
+                    platformLabel: mobilePrimarySlots.isEmpty
+                        ? ''
+                        : mobilePrimarySlots.first.groupingPlatformLabel,
+                    children: [
+                      for (final slot in mobilePrimarySlots)
+                        _instanceTile(
+                          slot,
+                          isPrimary: true,
+                          holderTerminalId: holderTerminalId,
+                          holderOnline: holderOnline,
+                          selfTerminalId: selfTerminalId,
+                          serverUrl: serverUrl,
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                _SectionLabel(
+                  scheme: scheme,
+                  icon: Icons.devices_other_rounded,
+                  text: '分身',
+                  description:
+                      '分身席位：账号下最多 4 个，网格一行展示 4 个；'
+                      '点空席位的「添加分身」占用名额，生成配对码后由分身设备接入，负责执行任务。',
+                ),
+                if (_versionAttentionCount > 0)
+                  _InfoBanner(
+                    scheme: scheme,
+                    icon: Icons.system_update_alt_rounded,
+                    text:
+                        '有 $_versionAttentionCount 台分身与最新产物不一致：'
+                        '在设备「详情」里看版本对齐，或运行 dobuilder-version check 查看全部。',
+                  ),
+                _SlotGrid(children: satelliteCells),
+                const SizedBox(height: AppSpacing.sm),
+                _InfoBanner(
+                  scheme: scheme,
+                  icon: Icons.info_outline_rounded,
+                  text:
+                      '平台是产物目录，实例是账号下的席位：主终端负责解析、派发与审批（移动主终端固定优先为控制器），'
+                      '分身实例负责执行任务。角色由构建产物决定，运行期不能切换；点一行展开配对与操作，'
+                      '主机、版本等身份信息在「详情」里。',
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 本机的云端连接状态：在线判定读的是服务端心跳，没连上时本机也会显示离线，
+/// 所以这里单独把「云端连接」摆出来，避免「我坐在这台机器前，它却说离线」。
+class _LocalCloudBar extends StatelessWidget {
+  const _LocalCloudBar({
+    required this.scheme,
+    required this.connected,
+    required this.onConnect,
+  });
+
+  final ColorScheme scheme;
+  final bool connected;
+  final VoidCallback onConnect;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = connected
+        ? AppColors.success(scheme)
+        : AppColors.warning(scheme);
+    return Container(
+      margin: const EdgeInsets.only(bottom: AppSpacing.md),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm,
+      ),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHigh.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: 0.35),
+        ),
+      ),
+      child: Row(
+        children: <Widget>[
+          Icon(
+            connected ? Icons.cloud_done_outlined : Icons.cloud_off_outlined,
+            size: 18,
+            color: color,
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Text(
+              connected
+                  ? '本机云端已连接：这一行的心跳正常，其他终端能看到本机在线。'
+                  : '本机云端未连接：在线判定读的是服务端心跳，没连上时'
+                        '本机这一行也会显示离线。',
+              style: TextStyle(
+                fontSize: AppTextSizes.small,
+                height: 1.5,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          if (!connected)
+            TextButton(onPressed: onConnect, child: const Text('连接云端')),
+        ],
+      ),
+    );
+  }
+}
+
+/// 控制权横幅：显示当前控制器（移动主终端固定优先）；不提供手动接管/移交/让出。
+///
+/// 两台主终端同时在线时，只有激活（持权）的一台负责解析、派发与审批；
+/// 另一台保持聊天与待机。激活者在线时只能由它主动移交给在线继任；
+/// 激活者离线后待机端才能接管（或等宽限后自动接棒）。
+class _ControlLeaseBar extends StatelessWidget {
+  const _ControlLeaseBar({
+    required this.scheme,
+    required this.holderLabel,
+    required this.holdsControl,
+    required this.holderOnline,
+    required this.connected,
+  });
+
+  final ColorScheme scheme;
+  final String holderLabel;
+  final bool holdsControl;
+  final bool holderOnline;
+  final bool connected;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = holdsControl ? scheme.primary : scheme.outline;
+    final String text;
+    if (holdsControl) {
+      text =
+          '本机是当前控制器：任务解析、派发与审批由本机处理；'
+          '移动主终端上线后会自动接管，本机可切换为分身模式。';
+    } else if (holderLabel.isEmpty) {
+      text =
+          '当前没有在线控制器：移动主终端上线时优先由移动主终端控制，'
+          '否则由桌面主终端控制。';
+    } else if (!holderOnline) {
+      text = '「$holderLabel」当前不在线；在线主终端按「移动优先、桌面其次」自动接管控制权。';
+    } else {
+      text =
+          '「$holderLabel」正在控制（移动主终端固定为控制器）；'
+          '本机为待机主终端，只保留聊天。';
+    }
+    return Container(
+      margin: const EdgeInsets.only(bottom: AppSpacing.md),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm,
+      ),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        border: Border.all(color: accent.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        children: <Widget>[
+          Icon(
+            holdsControl
+                ? Icons.verified_user_outlined
+                : Icons.supervisor_account_outlined,
+            size: 18,
+            color: accent,
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                fontSize: AppTextSizes.small,
+                height: 1.5,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          if (!connected)
+            Text(
+              '未连接',
+              style: TextStyle(
+                fontSize: AppTextSizes.small,
+                color: scheme.outline,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 主终端两个槽位固定占一行：桌面在左占 2/3、移动在右占 1/3。
+///
+/// 窄窗口放不下时退化为上下两行，避免移动槽位被挤成细条。
+class _PrimarySlotRow extends StatelessWidget {
+  const _PrimarySlotRow({required this.desktop, required this.mobile});
+
+  final Widget desktop;
+  final Widget mobile;
+
+  @override
+  Widget build(BuildContext context) {
+    const gap = AppSpacing.md;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 680) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              desktop,
+              const SizedBox(height: gap),
+              mobile,
+            ],
+          );
+        }
+        return IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Expanded(flex: 2, child: desktop),
+              const SizedBox(width: gap),
+              Expanded(flex: 1, child: mobile),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// 一个主终端槽位：登录后显示实例（含实际平台），未登录只显示空槽位、不显示在线状态。
+class _PrimarySlotCard extends StatelessWidget {
+  const _PrimarySlotCard({
+    required this.scheme,
+    required this.icon,
+    required this.title,
+    required this.emptyHint,
+    required this.children,
+    this.platformLabel = '',
+  });
+
+  final ColorScheme scheme;
+  final IconData icon;
+  final String title;
+  final String emptyHint;
+
+  /// 已经接入时显示的实际平台名（Android / 鸿蒙 / Windows 等）。
+  final String platformLabel;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasContent = children.isNotEmpty;
+    return Material(
+      color: scheme.surfaceContainerLow,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadii.lg),
+        side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.4)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Icon(icon, size: 20, color: scheme.primary),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    title,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: AppTextSizes.bodyLarge,
+                      fontWeight: FontWeight.w600,
+                      color: scheme.onSurface,
+                    ),
+                  ),
+                ),
+                if (hasContent && platformLabel.isNotEmpty)
+                  _PlatformTag(
+                    text: platformLabel,
+                    color: scheme.onSurfaceVariant,
+                    background: scheme.onSurfaceVariant.withValues(alpha: 0.08),
+                  ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.md),
+            if (!hasContent)
+              Text(
+                emptyHint,
+                style: TextStyle(
+                  fontSize: AppTextSizes.small,
+                  height: 1.5,
+                  color: scheme.onSurfaceVariant,
+                ),
+              )
+            else
+              for (var index = 0; index < children.length; index++) ...[
+                if (index > 0)
+                  Divider(
+                    height: 1,
+                    color: scheme.outlineVariant.withValues(alpha: 0.3),
+                  ),
+                children[index],
+              ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 分身网格：一行最多 4 个槽位，窗口变窄时按可用宽度收列。
+class _SlotGrid extends StatelessWidget {
+  const _SlotGrid({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (children.isEmpty) return const SizedBox.shrink();
+        const gap = AppSpacing.md;
+        const minCardWidth = 220.0;
+        var columns = (constraints.maxWidth / (minCardWidth + gap)).floor();
+        if (columns < 1) columns = 1;
+        if (columns > 4) columns = 4;
+        final cardWidth =
+            (constraints.maxWidth - gap * (columns - 1)) / columns;
+        return Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: [
+            for (final child in children)
+              SizedBox(width: cardWidth, child: child),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// 分身网格里承载一条实例的槽位卡。
+class _SatelliteSlotCard extends StatelessWidget {
+  const _SatelliteSlotCard({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      color: scheme.surfaceContainerLow,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadii.lg),
+        side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.4)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: child,
+      ),
+    );
+  }
+}
+
+/// 分身分组的空席位卡：账号还有空闲名额时的「激活席位」入口。
+class _EmptySlotCard extends StatelessWidget {
+  const _EmptySlotCard({
+    required this.scheme,
+    required this.busy,
+    required this.onAdd,
+  });
+
+  final ColorScheme scheme;
+  final bool busy;
+  final VoidCallback onAdd;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.add_circle_outline_rounded,
+                  size: 20,
+                  color: scheme.outline,
+                ),
+                const SizedBox(width: 12),
+                Text(
+                  '空席位',
+                  style: TextStyle(
+                    fontSize: AppTextSizes.bodyLarge,
+                    fontWeight: FontWeight.w600,
+                    color: scheme.onSurface,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              '还没有设备占用这个席位：点「添加分身」先占住名额，'
+              '再生成配对码接入设备。',
+              style: TextStyle(
+                fontSize: AppTextSizes.small,
+                height: 1.5,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton.tonalIcon(
+                onPressed: busy ? null : onAdd,
+                icon: const Icon(Icons.add_rounded, size: 16),
+                label: const Text('添加分身'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 账号资源总览：账号拥有终端实例，下面是两类实例的配额与在线/激活摘要。
+class _AccountScopeCard extends StatelessWidget {
+  const _AccountScopeCard({
+    required this.scheme,
+    required this.email,
+    required this.fallbackLabel,
+    required this.onOpenAccount,
+    required this.primaryUsed,
+    required this.primaryLimit,
+    required this.primaryOnlineCount,
+    required this.activeLabel,
+    required this.activeOnline,
+    required this.satelliteUsed,
+    required this.satelliteLimit,
+    required this.satelliteOnlineCount,
+  });
+
+  final ColorScheme scheme;
+  final String email;
+  final String fallbackLabel;
+  final VoidCallback? onOpenAccount;
+  final int primaryUsed;
+  final int primaryLimit;
+  final int primaryOnlineCount;
+  final String activeLabel;
+  final bool activeOnline;
+  final int satelliteUsed;
+  final int satelliteLimit;
+  final int satelliteOnlineCount;
+
+  String get _accountText {
+    if (email.trim().isNotEmpty) {
+      return email.trim();
+    }
+    if (fallbackLabel.trim().isNotEmpty) {
+      return fallbackLabel.trim();
+    }
+    return '未读取到账号信息';
+  }
+
+  String get _activeHint {
+    if (activeLabel.isEmpty) {
+      return '暂无激活';
+    }
+    return activeOnline ? '激活：$activeLabel' : '激活离线：$activeLabel';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: AppSpacing.md),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(AppRadii.lg),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: 0.45),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(
+                Icons.account_circle_outlined,
+                size: 20,
+                color: scheme.primary,
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      '当前账号',
+                      style: TextStyle(
+                        fontSize: AppTextSizes.caption,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    Text(
+                      _accountText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: AppTextSizes.bodyLarge,
+                        fontWeight: FontWeight.w600,
+                        color: scheme.onSurface,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (onOpenAccount != null)
+                TextButton(onPressed: onOpenAccount, child: const Text('账号页')),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Expanded(
+                child: _AccountQuotaTile(
+                  scheme: scheme,
+                  icon: Icons.computer_rounded,
+                  title: '主终端实例',
+                  used: primaryUsed,
+                  limit: primaryLimit,
+                  hint: '在线 $primaryOnlineCount · $_activeHint',
+                ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: _AccountQuotaTile(
+                  scheme: scheme,
+                  icon: Icons.devices_other_rounded,
+                  title: '分身实例',
+                  used: satelliteUsed,
+                  limit: satelliteLimit,
+                  hint: '在线 $satelliteOnlineCount 台',
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            '账号拥有全部终端实例：主终端负责解析、派发与审批，分身负责执行任务。',
+            style: TextStyle(
+              fontSize: AppTextSizes.small,
+              height: 1.5,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AccountQuotaTile extends StatelessWidget {
+  const _AccountQuotaTile({
+    required this.scheme,
+    required this.icon,
+    required this.title,
+    required this.used,
+    required this.limit,
+    required this.hint,
+  });
+
+  final ColorScheme scheme;
+  final IconData icon;
+  final String title;
+  final int used;
+  final int limit;
+  final String hint;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: 0.45),
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Icon(icon, size: 18, color: scheme.primary),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: AppTextSizes.caption,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '$used / $limit',
+                  style: TextStyle(
+                    fontSize: AppTextSizes.titleLarge,
+                    fontWeight: FontWeight.w600,
+                    color: scheme.onSurface,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  hint,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: AppTextSizes.small,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 终端页的分段标题：平台组名 + 这一组实例的模型说明。
+class _SectionLabel extends StatelessWidget {
+  const _SectionLabel({
+    required this.scheme,
+    required this.icon,
+    required this.text,
+    this.description = '',
+  });
+
+  final ColorScheme scheme;
+  final IconData icon;
+  final String text;
+  final String description;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm, top: AppSpacing.xs),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(icon, size: 16, color: scheme.onSurfaceVariant),
+              const SizedBox(width: AppSpacing.sm),
+              Text(
+                text,
+                style: TextStyle(
+                  fontSize: AppTextSizes.small,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.5,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+          if (description.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(left: 24, top: 2),
+              child: Text(
+                description,
+                style: TextStyle(
+                  fontSize: AppTextSizes.small,
+                  height: 1.5,
+                  color: scheme.onSurfaceVariant.withValues(alpha: 0.82),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 一个设备实例：状态 + 身份 + 唯一该做的下一步 + 配对码面板。
+class _InstanceTile extends StatelessWidget {
+  const _InstanceTile({
+    required this.scheme,
+    required this.slot,
+    required this.serverUrl,
+    required this.isSelf,
+    this.isActivePrimary = false,
+    this.isStandbyPrimary = false,
+    required this.busy,
+    required this.code,
+    required this.device,
+    required this.complexTasks,
+    required this.expanded,
+    required this.onToggleExpanded,
+    required this.onOpenComplexTask,
+    required this.onDetails,
+    required this.onEdit,
+    required this.onPair,
+    required this.onRegenerate,
+    required this.onPairAgain,
+    required this.onUnbind,
+    required this.onRevive,
+    required this.onDelete,
+    required this.onReissue,
+    required this.onRegisterExtra,
+    required this.onRustdeskConnect,
+    required this.onDeskflowServer,
+    required this.onDeskflowClient,
+    required this.onDispatch,
+  });
+
+  final ColorScheme scheme;
+  final TerminalSlot slot;
+
+  /// Worker 地址：配对串与二维码里带的就是它。
+  final String serverUrl;
+  final bool isSelf;
+
+  /// 主终端实例的激活 / 待机状态；分身实例始终为 false。
+  final bool isActivePrimary;
+  final bool isStandbyPrimary;
+
+  final bool busy;
+  final PairingCode? code;
+  final ChatDeviceStatus? device;
+
+  /// 挂在这台执行终端下的远程应用会话；点一项就回到原有会话。
+  final List<_ComplexTaskEntry> complexTasks;
+
+  /// 是否展开；闭合时只留「名称 + 状态 + 上次在线」这一行。
+  final bool expanded;
+  final VoidCallback onToggleExpanded;
+  final ValueChanged<String>? onOpenComplexTask;
+  final VoidCallback onDetails;
+  final VoidCallback onEdit;
+  final VoidCallback onPair;
+  final VoidCallback onRegenerate;
+  final VoidCallback onPairAgain;
+  final VoidCallback onUnbind;
+  final VoidCallback onRevive;
+  final VoidCallback onDelete;
+  final VoidCallback onReissue;
+  final VoidCallback onRegisterExtra;
+  final VoidCallback onRustdeskConnect;
+
+  /// 在本机以主控端启动 Deskflow；Deskflow 不走画面传输，只共享键鼠。
+  final VoidCallback onDeskflowServer;
+
+  /// 把 Deskflow 被控（client）派给这台分身；设备离线时按钮不出现。
+  final void Function(ChatDeviceStatus device)? onDeskflowClient;
+  final void Function(ChatDeviceStatus device)? onDispatch;
+
+  /// 已登记 RustDesk 设备号时才给连接按钮；离线也能发起（对方不在线会失败，
+  /// 但那是 RustDesk 自己的提示，比按钮直接灰掉更容易理解）。
+  bool get _canRustdesk =>
+      slot.extraValue(TerminalExtraDialog.rustdeskKey).isNotEmpty;
+
+  bool get _canDispatch =>
+      onDispatch != null &&
+      device != null &&
+      device!.ready &&
+      device!.capabilities.isNotEmpty;
+
+  @override
+  Widget build(BuildContext context) {
+    final live = slot.isOnline;
+    // 状态点：在线/本机用主色，等待接入用警告色，其余（离线 / 已停用）用灰。
+    final accent = live || isSelf
+        ? scheme.primary
+        : slot.isPairing || slot.isUnclaimed
+        ? AppColors.warning(scheme)
+        : scheme.outline;
+    final hint = isSelf
+        ? (live ? '' : '本机这一行的心跳来自服务端：云端没连接时这里也会显示离线。')
+        : slotNextStepHint(slot);
+    // 「在线」与「能执行远程应用会话」分开显示：在线只说明有连接，无头 Agent
+    // 同样在线但不能 app.invoke。两处都读同一份判定，避免各说各话。
+    final readiness = complexTaskReadinessOf(device);
+    final showReadiness = !isSelf && !slot.isPrimary && live;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxs),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          // 缩略行：名称 + 标签 + 状态 + 上次在线。整行可点，展开后才看详情与操作。
+          InkWell(
+            onTap: onToggleExpanded,
+            borderRadius: BorderRadius.circular(AppRadii.sm),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+              child: Row(
+                children: <Widget>[
+                  Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      color: accent,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Wrap(
+                      spacing: AppSpacing.xs,
+                      runSpacing: 2,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: <Widget>[
+                        Text(
+                          slot.deviceName,
+                          style: TextStyle(
+                            fontSize: AppTextSizes.body,
+                            fontWeight: isSelf ? FontWeight.w600 : null,
+                            color: live || isSelf
+                                ? scheme.onSurface
+                                : scheme.onSurfaceVariant,
+                          ),
+                        ),
+                        if (isSelf)
+                          _PlatformTag(
+                            text: '本机',
+                            color: scheme.primary,
+                            background: scheme.primary.withValues(alpha: 0.1),
+                          ),
+                        if (isActivePrimary)
+                          _PlatformTag(
+                            text: '激活',
+                            color: scheme.primary,
+                            background: scheme.primary.withValues(alpha: 0.12),
+                          )
+                        else if (isStandbyPrimary)
+                          _PlatformTag(
+                            text: '待机',
+                            color: scheme.onSurfaceVariant,
+                            background: scheme.onSurfaceVariant.withValues(
+                              alpha: 0.08,
+                            ),
+                          ),
+                        Text(
+                          isSelf
+                              ? (live ? '在线' : '云端未连接')
+                              : slotStateLabel(slot),
+                          style: TextStyle(
+                            fontSize: AppTextSizes.small,
+                            fontWeight: FontWeight.w600,
+                            color: accent,
+                          ),
+                        ),
+                        if (showReadiness && !readiness.isReady)
+                          _PlatformTag(
+                            text: readiness.label,
+                            color: AppColors.warning(scheme),
+                            background: AppColors.warning(scheme)
+                                .withValues(alpha: 0.1),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.xxs),
+                  Icon(
+                    expanded
+                        ? Icons.expand_less_rounded
+                        : Icons.expand_more_rounded,
+                    size: 18,
+                    color: scheme.outline,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (expanded) ...[
+            if (hint.isNotEmpty)
+              Padding(
+                // 和名称左对齐：状态点 7 + 间距 8 = 15。
+                padding: const EdgeInsets.only(left: 15, top: 2),
+                child: Text(
+                  hint,
+                  style: TextStyle(
+                    fontSize: AppTextSizes.small,
+                    height: 1.5,
+                    color: scheme.onSurfaceVariant.withValues(alpha: 0.85),
+                  ),
+                ),
+              ),
+            if (showReadiness && !readiness.isReady)
+              Padding(
+                padding: const EdgeInsets.only(left: 15, top: 4),
+                child: Text(
+                  readiness.advice,
+                  style: TextStyle(
+                    fontSize: AppTextSizes.small,
+                    height: 1.5,
+                    color: AppColors.warning(scheme).withValues(alpha: 0.95),
+                  ),
+                ),
+              ),
+            if (code != null)
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.xs),
+                child: PairingCodePanel(
+                  code: code!,
+                  slotLabel: slot.deviceName,
+                  serverUrl: serverUrl,
+                  busy: busy,
+                  onRegenerate: onRegenerate,
+                ),
+              ),
+            if (complexTasks.isNotEmpty) _buildComplexTasks(),
+            const SizedBox(height: AppSpacing.xs),
+            _buildActions(),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// 实例下挂的远程应用会话：点一行回到原会话（复用，不新建）。
+  Widget _buildComplexTasks() {
+    final canOpen = onOpenComplexTask != null;
+    return Padding(
+      padding: const EdgeInsets.only(left: 15, top: AppSpacing.sm),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Text(
+            '远程应用会话',
+            style: TextStyle(
+              fontSize: AppTextSizes.small,
+              fontWeight: FontWeight.w600,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xxs),
+          for (final task in complexTasks)
+            InkWell(
+              onTap: canOpen ? () => onOpenComplexTask!(task.id) : null,
+              borderRadius: BorderRadius.circular(AppRadii.sm),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  children: <Widget>[
+                    Icon(
+                      Icons.rocket_launch_outlined,
+                      size: 15,
+                      color: scheme.primary,
+                    ),
+                    const SizedBox(width: AppSpacing.xs),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            task.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: AppTextSizes.small,
+                              color: scheme.onSurface,
+                            ),
+                          ),
+                          if (task.subtitle.isNotEmpty)
+                            Text(
+                              task.subtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: AppTextSizes.caption,
+                                color: scheme.onSurfaceVariant.withValues(
+                                  alpha: 0.85,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    if (canOpen)
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 16,
+                        color: scheme.outline,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildActions() {
+    final actions = <Widget>[];
+    if (_canDispatch) {
+      actions.add(
+        TextButton.icon(
+          onPressed: busy ? null : () => onDispatch!(device!),
+          icon: const Icon(Icons.send_rounded, size: 15),
+          label: const Text('派发'),
+        ),
+      );
+    }
+    // 已绑定、未停用的实例才登记自定义信息与发起远程连接。
+    if (slot.claimed && !slot.isRevoked) {
+      actions.add(
+        TextButton.icon(
+          onPressed: busy ? null : onRegisterExtra,
+          icon: const Icon(Icons.tune_rounded, size: 15),
+          label: const Text('注册信息'),
+        ),
+      );
+      if (_canRustdesk) {
+        actions.add(
+          TextButton.icon(
+            onPressed: busy ? null : onRustdeskConnect,
+            icon: const Icon(Icons.desktop_windows_outlined, size: 15),
+            label: const Text('RustDesk 连接'),
+          ),
+        );
+      }
+      actions.add(
+        TextButton.icon(
+          onPressed: busy ? null : onDeskflowServer,
+          icon: const Icon(Icons.keyboard_alt_outlined, size: 15),
+          label: const Text('Deskflow 主控'),
+        ),
+      );
+      if (onDeskflowClient != null && device != null && device!.online) {
+        actions.add(
+          TextButton.icon(
+            onPressed: busy ? null : () => onDeskflowClient!(device!),
+            icon: const Icon(Icons.keyboard_alt, size: 15),
+            label: const Text('Deskflow 被控'),
+          ),
+        );
+      }
+    }
+    if (isSelf) {
+      actions.add(
+        TextButton.icon(
+          onPressed: busy ? null : onEdit,
+          icon: const Icon(Icons.drive_file_rename_outline_rounded, size: 15),
+          label: const Text('改名称'),
+        ),
+      );
+      actions.add(_detailsButton());
+      return Wrap(
+        spacing: AppSpacing.xs,
+        runSpacing: AppSpacing.xs,
+        children: actions,
+      );
+    }
+    if (slot.isRevoked) {
+      actions.add(
+        TextButton.icon(
+          onPressed: busy ? null : onRevive,
+          icon: const Icon(Icons.restore_rounded, size: 15),
+          label: const Text('恢复'),
+        ),
+      );
+      actions.add(_detailsButton());
+      actions.add(_deleteButton());
+      return Wrap(
+        spacing: AppSpacing.xs,
+        runSpacing: AppSpacing.xs,
+        children: actions,
+      );
+    }
+    if (slot.isUnclaimed) {
+      actions.add(_pairButton());
+    } else if (slot.isPairing) {
+      actions.add(
+        TextButton.icon(
+          onPressed: busy ? null : onRegenerate,
+          icon: const Icon(Icons.refresh_rounded, size: 15),
+          label: const Text('换一条码'),
+        ),
+      );
+    } else {
+      // 已绑定的设备：幽灵绑定与真掉线都要能一键重新配对。
+      actions.add(
+        TextButton.icon(
+          onPressed: busy ? null : onPairAgain,
+          icon: const Icon(Icons.link_rounded, size: 15),
+          label: const Text('重新配对'),
+        ),
+      );
+    }
+    actions.add(_detailsButton());
+    actions.add(_moreMenu());
+    return Wrap(
+      spacing: AppSpacing.xs,
+      runSpacing: AppSpacing.xs,
+      children: actions,
+    );
+  }
+
+  Widget _pairButton() {
+    final enabled = !busy && slot.platformReady;
+    return Tooltip(
+      message: slot.platformReady
+          ? ''
+          : (slot.platformReason.isEmpty
+                ? '该平台暂无无头 Agent'
+                : slot.platformReason),
+      child: FilledButton.tonalIcon(
+        onPressed: enabled ? onPair : null,
+        icon: const Icon(Icons.qr_code_2_rounded, size: 15),
+        label: Text(slot.platformReady ? '配对' : '平台未实现'),
+      ),
+    );
+  }
+
+  Widget _detailsButton() {
+    return TextButton.icon(
+      onPressed: onDetails,
+      icon: const Icon(Icons.info_outline_rounded, size: 15),
+      label: const Text('详情'),
+    );
+  }
+
+  Widget _deleteButton() {
+    return TextButton.icon(
+      onPressed: busy ? null : onDelete,
+      icon: const Icon(Icons.delete_outline_rounded, size: 15),
+      label: const Text('删除'),
+    );
+  }
+
+  /// 低频操作收进菜单：编辑、重新签发、解绑、删除。
+  Widget _moreMenu() {
+    return PopupMenuButton<String>(
+      tooltip: '更多操作',
+      enabled: !busy,
+      icon: const Icon(Icons.more_horiz_rounded, size: 18),
+      onSelected: (value) {
+        switch (value) {
+          case 'edit':
+            onEdit();
+          case 'reissue':
+            onReissue();
+          case 'unbind':
+            onUnbind();
+          case 'delete':
+            onDelete();
+        }
+      },
+      itemBuilder: (context) => <PopupMenuEntry<String>>[
+        const PopupMenuItem<String>(
+          value: 'edit',
+          child: _MenuAction(icon: Icons.edit_outlined, label: '编辑名额'),
+        ),
+        if (slot.claimed)
+          const PopupMenuItem<String>(
+            value: 'reissue',
+            child: _MenuAction(icon: Icons.key_outlined, label: '重新签发凭据'),
+          ),
+        if (slot.claimed)
+          const PopupMenuItem<String>(
+            value: 'unbind',
+            child: _MenuAction(icon: Icons.link_off_outlined, label: '解绑设备'),
+          ),
+        const PopupMenuItem<String>(
+          value: 'delete',
+          child: _MenuAction(icon: Icons.delete_outline_rounded, label: '删除名额'),
+        ),
+      ],
+    );
+  }
+}
+
+/// 实例行里展示的一条远程应用会话：只带展示所需的摘要，点击按 id 回到会话。
+class _ComplexTaskEntry {
+  const _ComplexTaskEntry({
+    required this.id,
+    required this.name,
+    required this.subtitle,
+  });
+
+  final String id;
+  final String name;
+  final String subtitle;
+}
+
+class _MenuAction extends StatelessWidget {
+  const _MenuAction({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: <Widget>[
+        Icon(icon, size: 16),
+        const SizedBox(width: AppSpacing.sm),
+        Text(label),
+      ],
+    );
+  }
+}
+
+/// 一个名额都没有时的说明卡：解释名额是什么，操作入口在页头。
+class _EmptyStateCard extends StatelessWidget {
+  const _EmptyStateCard({required this.scheme});
+
+  final ColorScheme scheme;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: AppSpacing.md),
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(AppRadii.lg),
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.4)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            '还没有任何终端实例',
+            style: TextStyle(
+              fontSize: AppTextSizes.body,
+              fontWeight: FontWeight.w600,
+              color: scheme.onSurface,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '一个实例 = 一个终端名额，都归属当前账号：主终端实例由登录领取，'
+            '分身实例用主终端生成的一次性配对码接入。',
+            style: TextStyle(
+              fontSize: AppTextSizes.small,
+              height: 1.5,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 设备信息弹窗：只读展示，不提供任何会改动设备的操作。
+class _DeviceInfoDialog extends StatelessWidget {
+  const _DeviceInfoDialog({
+    required this.slot,
+    required this.platform,
+    this.device,
+    this.latest,
+    this.versionCheck,
+  });
+
+  final TerminalSlot slot;
+  final TerminalPlatform platform;
+
+  /// 房间推送里的设备快照：只用于补充「本机应用」这类运行期信息。
+  final ChatDeviceStatus? device;
+
+  /// 该平台最新 agent 产物；读不到时为 null。
+  final SatelliteArtifact? latest;
+
+  /// 设备版本与最新产物的对齐结论；与 CLI 共用同一套纯函数。
+  final DeviceVersionCheck? versionCheck;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final hint = slotNextStepHint(slot);
+    // 「在线」与「能执行远程应用会话」是两个维度：详情里也按同一份判定说明，
+    // 避免用户看到在线却不知道为什么建不了远程应用会话。
+    final readiness = device == null ? null : complexTaskReadinessOf(device);
+    final rows = <(String, String)>[
+      ('状态', slotStateLabel(slot)),
+      ('别名', slot.deviceName),
+      ('主机名', slot.hostnameLabel),
+      ('IP', slot.addressDetail),
+      ('平台', '${platform.label} · ${platform.role.label}'),
+      ('版本', slot.version.trim().isEmpty ? '未知' : 'v${slot.version.trim()}'),
+      if (!slot.isPrimary && latest != null)
+        ('最新产物', '${latest!.shortSha} · ${PlatformArtifacts.stamp(latest!)}'),
+      if (!slot.isPrimary && latest != null)
+        ('版本对齐', versionCheck?.message ?? '未知'),
+      ('审批模式', slot.approvalModeLabel),
+      ('自动批准写操作', slot.allowWriteAuto ? '允许（仅自动审批生效）' : '不允许'),
+      ('自动批准 L2', slot.allowMediumAuto ? '允许' : '不允许'),
+      ('聊天通道', slot.chatEnabled ? '开' : '关'),
+      (
+        '最后在线',
+        slot.lastSeenAt == null ? '从未上线' : formatDateTime(slot.lastSeenAt!),
+      ),
+      ('名称来源', slot.displayName.trim().isEmpty ? '未知' : slot.displayName),
+      ('终端 ID', slot.terminalId ?? '未知'),
+      ('名额 ID', slot.id),
+      if (!slot.platformReady)
+        (
+          '平台状态',
+          slot.platformReason.isEmpty ? '该平台暂无无头 Agent。' : slot.platformReason,
+        ),
+      if (!slot.isPrimary && readiness != null)
+        ('远程应用会话', readiness.isReady ? '支持' : readiness.label),
+      if (!slot.isPrimary && readiness != null && !readiness.isReady)
+        ('原因', readiness.advice),
+      if (hint.isNotEmpty) ('下一步', hint),
+    ];
+    return AlertDialog(
+      title: Row(
+        children: [
+          Icon(
+            slot.isOnline ? Icons.sensors_rounded : Icons.sensors_off_rounded,
+            size: 20,
+            color: slot.isOnline ? scheme.primary : scheme.outline,
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Text(
+              slot.deviceName,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: AppTextSizes.title,
+                color: scheme.onSurface,
+              ),
+            ),
+          ),
+        ],
+      ),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var index = 0; index < rows.length; index++) ...[
+                if (index > 0) const SizedBox(height: AppSpacing.sm),
+                _InfoRow(
+                  scheme: scheme,
+                  label: rows[index].$1,
+                  value: rows[index].$2,
+                ),
+              ],
+              if (device != null && device!.apps.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.md),
+                Text(
+                  '本机应用',
+                  style: TextStyle(
+                    fontSize: AppTextSizes.small,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Wrap(
+                  spacing: AppSpacing.xs,
+                  runSpacing: AppSpacing.xs,
+                  children: <Widget>[
+                    for (final app in device!.apps) _AppStatusTag(app: app),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('关闭'),
+        ),
+      ],
+    );
+  }
+}
+
+class _InfoRow extends StatelessWidget {
+  const _InfoRow({
+    required this.scheme,
+    required this.label,
+    required this.value,
+  });
+
+  final ColorScheme scheme;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 76,
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: AppTextSizes.small,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        Expanded(
+          child: SelectableText(
+            value,
+            style: TextStyle(
+              fontSize: AppTextSizes.body,
+              color: scheme.onSurface,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ErrorBanner extends StatelessWidget {
+  const _ErrorBanner({
+    required this.scheme,
+    required this.message,
+    required this.onRetry,
+  });
+
+  final ColorScheme scheme;
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: AppSpacing.md),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: scheme.errorContainer.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        border: Border.all(color: scheme.error.withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.error_outline_rounded, size: 18, color: scheme.error),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(
+                fontSize: AppTextSizes.small,
+                height: 1.55,
+                color: scheme.onSurface,
+              ),
+            ),
+          ),
+          TextButton(onPressed: onRetry, child: const Text('重试')),
+        ],
+      ),
+    );
+  }
+}
+
+/// 一台设备上报的应用状态小标签：已安装 / 未安装 / 平台不支持。
+///
+/// 只是展示：不提供启动按钮，也不改变 `app.open` 白名单。
+class _AppStatusTag extends StatelessWidget {
+  const _AppStatusTag({required this.app});
+
+  final ChatAppStatus app;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final name = _deviceAppName(context, app.appId);
+    final label = app.unsupported
+        ? '平台不支持'
+        : app.installed
+        ? '已安装'
+        : '未安装';
+    final color = app.installed ? scheme.primary : scheme.onSurfaceVariant;
+    return Tooltip(
+      message: '${app.appId} · $label',
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(AppRadii.pill),
+          border: Border.all(color: color.withValues(alpha: 0.22)),
+        ),
+        child: Text(
+          '$name · $label',
+          style: TextStyle(
+            fontSize: AppTextSizes.caption,
+            fontWeight: app.installed ? FontWeight.w600 : null,
+            color: color,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PlatformTag extends StatelessWidget {
+  const _PlatformTag({
+    required this.text,
+    required this.color,
+    required this.background,
+  });
+
+  final String text;
+  final Color color;
+  final Color background;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: AppTextSizes.caption,
+          fontWeight: FontWeight.w600,
+          color: color,
+        ),
+      ),
+    );
+  }
+}
+
+class _InfoBanner extends StatelessWidget {
+  const _InfoBanner({
+    required this.scheme,
+    required this.text,
+    this.icon = Icons.info_outline_rounded,
+  });
+
+  final ColorScheme scheme;
+  final String text;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: AppSpacing.md),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHigh.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: 0.35),
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Icon(icon, size: 18, color: scheme.onSurfaceVariant),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                fontSize: AppTextSizes.small,
+                height: 1.55,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

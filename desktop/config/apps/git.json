@@ -1,0 +1,59 @@
+{
+  "id": "git",
+  "version": "1.0.0",
+  "name": "Git",
+  "description": "分布式版本控制；工程页的提交、拉取与推送都依赖系统 Git，这里负责检测与安装。",
+  "instructions": "## 安装\n\n- Windows 用 `winget install Git.Git`，macOS 用 `brew install git`，或从官网下载安装包。\n- 安装后在终端执行 `git --version` 验证 PATH 可用。\n\n## 使用\n\n- 工程页的提交、拉取、推送依赖本机 Git；DoBuilder 只检测与调用，不改 Git 配置。\n- 远程 `git.status` 需要在「应用」页设置仓库工作目录；模型不能传路径。\n- 首次推送前请自行配置用户身份与凭据（SSH key 或 credential helper）。",
+  "source": "builtin",
+  "license": "GPL-2.0",
+  "licenseUrl": "https://git-scm.com/about/free-and-open-source",
+  "upstream": "",
+  "dependencies": [],
+  "artifacts": [],
+  "detect": {
+    "windows": {
+      "paths": [
+        "%ProgramFiles%\\Git\\cmd\\git.exe",
+        "%ProgramFiles%\\Git\\bin\\git.exe",
+        "%ProgramFiles(x86)%\\Git\\cmd\\git.exe",
+        "%LOCALAPPDATA%\\Programs\\Git\\cmd\\git.exe"
+      ],
+      "pathCommand": "git"
+    },
+    "macos": {
+      "paths": [
+        "/Library/Developer/CommandLineTools/usr/bin/git",
+        "/Applications/Xcode.app/Contents/Developer/usr/bin/git",
+        "/opt/homebrew/bin/git",
+        "/usr/local/bin/git",
+        "~/.local/bin/git"
+      ],
+      "pathCommand": "git"
+    }
+  },
+  "installChannels": [
+    {
+      "channel": "winget",
+      "packageId": "Git.Git",
+      "platforms": [
+        "windows"
+      ],
+      "label": "winget 安装",
+      "description": "调用 Windows 包管理器安装 Git，需要本机已装 App Installer（winget）。"
+    },
+    {
+      "channel": "brew",
+      "packageId": "git",
+      "platforms": [
+        "macos"
+      ],
+      "label": "Homebrew 安装",
+      "description": "用 Homebrew 安装 Git，需要本机已装 Homebrew。"
+    }
+  ],
+  "launchable": false,
+  "managedInstall": true,
+  "capabilityPack": "git",
+  "launch": {},
+  "runtimeDefaults": {}
+}

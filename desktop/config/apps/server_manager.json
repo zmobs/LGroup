@@ -1,0 +1,29 @@
+{
+  "id": "server_manager",
+  "version": "1.0.0",
+  "name": "服务器应用管理",
+  "description": "管理 Debian 上的 Go + SQLite 部署；由安装脚本部署为系统服务。",
+  "instructions": "## 安装\n\n- 在 Debian 主机执行 `server_manager/deploy/install.sh` 安装 `server-manager`，默认注册为 systemd 服务。\n- 确认 `/usr/local/bin/server-manager` 或 `~/bin/server-manager` 可执行。\n\n## 使用\n\n- DoBuilder 通过 SSH 控制通道调用固定 CLI，不开放公网管理 API。\n- 只有 `com.dqq.server_manager` 插件可以调用 `server_manager.*` 动作；写操作执行前会弹本机确认。\n- 安装、部署、回滚与日志查询都以 `server-manager` 自身输出为准。",
+  "source": "builtin",
+  "license": "Proprietary",
+  "licenseUrl": "",
+  "upstream": "",
+  "dependencies": [],
+  "artifacts": [],
+  "detect": {
+    "linux": {
+      "paths": [
+        "/usr/local/bin/server-manager",
+        "~/bin/server-manager"
+      ],
+      "pathCommand": "server-manager",
+      "processName": "server-manager"
+    }
+  },
+  "installChannels": [],
+  "launchable": false,
+  "managedInstall": false,
+  "capabilityPack": "server_manager",
+  "launch": {},
+  "runtimeDefaults": {}
+}

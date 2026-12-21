@@ -1,0 +1,13 @@
+# 共享 Flutter 层：与主应用同一套规范，独立分析（根 pubspec 已 exclude packages/**）。
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  exclude:
+    - build/**
+
+linter:
+  rules:
+    always_declare_return_types: true
+    avoid_dynamic_calls: true
+    prefer_final_locals: true
+    unawaited_futures: true

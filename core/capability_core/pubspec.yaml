@@ -1,0 +1,16 @@
+name: dobuilder_capability_core
+description: "DoBuilder 能力模块（纯 Dart）：描述符、注册表、可用性策略与文档渲染。"
+publish_to: none
+version: 0.1.0
+
+# 纯 Dart：不 import Flutter、不读主力端数据层。
+# daemon、CLI、QuickJS 与 Flutter 宿主共用同一份能力描述与文档渲染；
+# 具体执行器留在各宿主。见 doc/capability-module-plan.md。
+environment:
+  sdk: ^3.13.4
+
+dependencies:
+  crypto: ^3.0.8
+
+dev_dependencies:
+  test: ^1.31.0

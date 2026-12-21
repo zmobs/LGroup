@@ -1,0 +1,540 @@
+import 'package:flutter/material.dart';
+
+import '../core/accents.dart';
+import '../core/design_tokens.dart';
+import '../core/formatters.dart';
+import '../core/web_link.dart';
+import '../models/password_entry.dart';
+import '../models/vault_basis.dart';
+import '../models/vault_folder.dart';
+import '../services/vault/vault_folder_service.dart';
+import 'empty_state.dart';
+import 'vault_folder_tile.dart';
+
+/// 保险箱统一列表里的一行。
+///
+/// 一行 = 一个可点开的凭据容器：文件夹凭据是一整个目录，密码凭据是同一
+/// 服务名下的若干账号。两种依据的存储完全不同，但列表只按「名称 + 副标题
+/// + 类型」渲染，所以抽象落在这一层。
+sealed class VaultListRow {
+  const VaultListRow();
+
+  /// 这行属于哪种依据。用来做类型筛选与类型标签。
+  VaultBasisKind get kind;
+
+  /// 行标题：文件夹是显示名，密码是服务名或分组名。
+  String get name;
+
+  /// 排序用的时间：文件夹按导入时间，密码按组内最近一次更新。
+  DateTime get sortTime;
+}
+
+/// 文件夹凭据的一行。
+class VaultFolderRow extends VaultListRow {
+  const VaultFolderRow({required this.folder});
+
+  final VaultFolder folder;
+
+  @override
+  VaultBasisKind get kind => VaultBasisKind.folder;
+
+  @override
+  String get name => folder.name.trim().isEmpty ? folder.id : folder.name;
+
+  @override
+  DateTime get sortTime => folder.createdAt;
+}
+
+/// 密码凭据的一行：同一服务名下的账号归为一组。
+class VaultServiceRow extends VaultListRow {
+  const VaultServiceRow({
+    required this.serviceName,
+    required this.entries,
+    this.groupName = '',
+  });
+
+  final String serviceName;
+  final List<PasswordEntry> entries;
+
+  /// 所属的用户自建分组；空串表示「未分组」。
+  final String groupName;
+
+  @override
+  VaultBasisKind get kind => VaultBasisKind.password;
+
+  @override
+  String get name => serviceName;
+
+  @override
+  DateTime get sortTime {
+    var latest = DateTime.fromMillisecondsSinceEpoch(0);
+    for (final entry in entries) {
+      if (entry.updatedAt.isAfter(latest)) {
+        latest = entry.updatedAt;
+      }
+    }
+    return latest;
+  }
+}
+
+/// 密码凭据的用户自建分组标题行。
+///
+/// 只做分区标识与分组管理入口（重命名 / 删除），不承载账号数据；
+/// 「未分组」分区也用它渲染，但不提供管理菜单。
+class VaultGroupHeaderRow extends VaultListRow {
+  const VaultGroupHeaderRow({
+    required this.groupName,
+    required this.serviceCount,
+    this.ungrouped = false,
+  });
+
+  final String groupName;
+
+  /// 分组下的服务数量（不是账号数：账号数在各服务卡片上）。
+  final int serviceCount;
+
+  /// 是否是「未分组」分区；未分组不提供重命名 / 删除菜单。
+  final bool ungrouped;
+
+  @override
+  VaultBasisKind get kind => VaultBasisKind.password;
+
+  @override
+  String get name => ungrouped ? '未分组' : groupName;
+
+  @override
+  DateTime get sortTime => DateTime.fromMillisecondsSinceEpoch(0);
+}
+
+/// 保险箱的单一混合列表。
+///
+/// 文件夹凭据与密码凭据混在同一个滚动列表里，靠类型图标与副标题里的类型
+/// 名区分；顶部筛选器可以只看其中一种。
+///
+/// 密码凭据按「分组 → 服务 → 账号」三级组织：分组标题行把列表切成若干
+/// 分区，分区内的服务卡片默认收起，展开后才列出账号。
+///
+/// 行的顺序由调用方组织（页面按分组分区排好后再传入），本组件按传入顺序
+/// 渲染、不再自行排序。
+class VaultMixedList extends StatelessWidget {
+  const VaultMixedList({
+    super.key,
+    required this.rows,
+    required this.folderService,
+    required this.onOpenEntry,
+    required this.onAddAccount,
+    this.onRenameGroup,
+    this.onDeleteGroup,
+    this.emptyIcon,
+    this.emptyTitle,
+    this.emptyMessage,
+    this.emptyAction,
+  });
+
+  final List<VaultListRow> rows;
+
+  /// 渲染文件夹行时用；未解锁时为 null，此时不会有文件夹行。
+  final VaultFolderService? folderService;
+
+  final ValueChanged<PasswordEntry> onOpenEntry;
+
+  /// 在某个服务下再加一个账号；参数是服务名与所属分组名（可为空串）。
+  final void Function(String serviceName, String groupName) onAddAccount;
+
+  /// 重命名一个用户自建分组；为 null 时不显示分组管理菜单。
+  final ValueChanged<String>? onRenameGroup;
+
+  /// 删除一个用户自建分组（账号移入未分组）；为 null 时不显示管理菜单。
+  final ValueChanged<String>? onDeleteGroup;
+
+  final IconData? emptyIcon;
+  final String? emptyTitle;
+  final String? emptyMessage;
+  final Widget? emptyAction;
+
+  @override
+  Widget build(BuildContext context) {
+    if (rows.isEmpty) {
+      return EmptyState(
+        icon: emptyIcon ?? Icons.key_outlined,
+        title: emptyTitle ?? '还没有任何凭据',
+        message: emptyMessage ?? '把常用的服务账号或配置目录保存在这里。',
+        action: emptyAction,
+      );
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.only(bottom: 8),
+      itemCount: rows.length,
+      separatorBuilder: (context, index) => const SizedBox(height: 12),
+      itemBuilder: (context, index) {
+        final row = rows[index];
+        return switch (row) {
+          VaultFolderRow(:final folder) =>
+            folderService == null
+                ? const SizedBox.shrink()
+                : VaultFolderTile(service: folderService!, folder: folder),
+          VaultGroupHeaderRow(
+            :final groupName,
+            :final serviceCount,
+            :final ungrouped,
+          ) =>
+            _GroupHeaderRow(
+              // 用分组名做 key：列表重排后展开状态等仍能对上同一分组。
+              key: ValueKey('vault-group-$groupName'),
+              groupName: groupName,
+              serviceCount: serviceCount,
+              ungrouped: ungrouped,
+              onRename: onRenameGroup,
+              onDelete: onDeleteGroup,
+            ),
+          VaultServiceRow(
+            :final serviceName,
+            :final groupName,
+            :final entries,
+          ) =>
+            _ServiceRowCard(
+              // 用服务名做 key：列表重排后，展开状态仍留在原分组上。
+              key: ValueKey('vault-service-$groupName-$serviceName'),
+              serviceName: serviceName,
+              groupName: groupName,
+              entries: entries,
+              onOpen: onOpenEntry,
+              onAddAccount: onAddAccount,
+            ),
+        };
+      },
+    );
+  }
+}
+
+/// 组内账号行相对卡片左边界的缩进。
+///
+/// 数值 = 卡片内边距 14 + 分组图标块 40 + 间距 12。账号行的图标因此正好落在
+/// 分组标题文字的起点上，一眼能看出它属于哪个分组。
+const double _groupChildIndent = 66;
+
+/// 分组标题行：比服务卡片轻一档，标出分组名与服务数量。
+///
+/// 用户自建分组带管理菜单（重命名 / 删除账号会移入未分组）；「未分组」
+/// 只做分区标识。
+class _GroupHeaderRow extends StatelessWidget {
+  const _GroupHeaderRow({
+    super.key,
+    required this.groupName,
+    required this.serviceCount,
+    required this.ungrouped,
+    this.onRename,
+    this.onDelete,
+  });
+
+  final String groupName;
+  final int serviceCount;
+  final bool ungrouped;
+  final ValueChanged<String>? onRename;
+  final ValueChanged<String>? onDelete;
+
+  bool get _hasMenu => !ungrouped && (onRename != null || onDelete != null);
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final muted = scheme.onSurfaceVariant.withValues(alpha: 0.75);
+    final displayName = ungrouped ? '未分组' : groupName;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
+      child: Row(
+        children: [
+          Icon(Icons.category_outlined, size: 16, color: muted),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              displayName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: AppTextSizes.body,
+                fontWeight: FontWeight.w700,
+                color: scheme.onSurface,
+              ),
+            ),
+          ),
+          Text(
+            '$serviceCount 个服务',
+            style: TextStyle(fontSize: AppTextSizes.small, color: muted),
+          ),
+          if (_hasMenu) ...[
+            const SizedBox(width: 4),
+            PopupMenuButton<String>(
+              tooltip: '分组管理',
+              iconSize: 18,
+              onSelected: (action) {
+                if (action == 'rename') {
+                  onRename?.call(groupName);
+                } else if (action == 'delete') {
+                  onDelete?.call(groupName);
+                }
+              },
+              itemBuilder: (context) => [
+                if (onRename != null)
+                  const PopupMenuItem(value: 'rename', child: Text('重命名分组')),
+                if (onDelete != null)
+                  const PopupMenuItem(value: 'delete', child: Text('删除分组')),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// 密码凭据分组卡片：服务名 + 组内账号，与文件夹行结构同构。
+///
+/// 分组默认收起：标题行给出服务名与账号数量，点标题行或右侧箭头才展开账号，
+/// 账号一多时列表不会被撑得很长。展开状态由分组自己持有，列表重排不会丢。
+class _ServiceRowCard extends StatefulWidget {
+  const _ServiceRowCard({
+    super.key,
+    required this.serviceName,
+    required this.groupName,
+    required this.entries,
+    required this.onOpen,
+    required this.onAddAccount,
+  });
+
+  final String serviceName;
+  final String groupName;
+  final List<PasswordEntry> entries;
+  final ValueChanged<PasswordEntry> onOpen;
+  final void Function(String serviceName, String groupName) onAddAccount;
+
+  @override
+  State<_ServiceRowCard> createState() => _ServiceRowCardState();
+}
+
+class _ServiceRowCardState extends State<_ServiceRowCard> {
+  /// 默认收起。
+  bool _expanded = false;
+
+  void _toggle() {
+    setState(() {
+      _expanded = !_expanded;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final accent = accentColorFor(widget.serviceName, scheme);
+    final muted = scheme.onSurfaceVariant.withValues(alpha: 0.75);
+    final basisTitle = vaultBasisDescriptor(VaultBasisKind.password).title;
+
+    return Material(
+      color: scheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(8),
+      clipBehavior: Clip.antiAlias,
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: scheme.outlineVariant.withValues(alpha: 0.4),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            InkWell(
+              onTap: _toggle,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: accent.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      alignment: Alignment.center,
+                      child: Icon(Icons.key_outlined, size: 20, color: accent),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            widget.serviceName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: AppTextSizes.titleLarge,
+                              fontWeight: FontWeight.w700,
+                              color: scheme.onSurface,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '$basisTitle · ${widget.entries.length} 个账号',
+                            style: TextStyle(
+                              fontSize: AppTextSizes.small,
+                              color: muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: () => widget.onAddAccount(
+                        widget.serviceName,
+                        widget.groupName,
+                      ),
+                      icon: const Icon(Icons.add_rounded, size: 16),
+                      label: const Text('添加账号'),
+                    ),
+                    IconButton(
+                      onPressed: _toggle,
+                      tooltip: _expanded ? '收起账号' : '展开账号',
+                      icon: Icon(
+                        _expanded
+                            ? Icons.expand_less_rounded
+                            : Icons.expand_more_rounded,
+                        size: 20,
+                      ),
+                      color: scheme.onSurfaceVariant,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (_expanded) ...[
+              Divider(
+                height: 1,
+                color: scheme.outlineVariant.withValues(alpha: 0.35),
+              ),
+              for (var index = 0; index < widget.entries.length; index++) ...[
+                if (index > 0)
+                  Divider(
+                    height: 1,
+                    indent: _groupChildIndent,
+                    endIndent: 16,
+                    color: scheme.outlineVariant.withValues(alpha: 0.25),
+                  ),
+                _AccountRow(
+                  entry: widget.entries[index],
+                  onTap: () => widget.onOpen(widget.entries[index]),
+                ),
+              ],
+              const SizedBox(height: 4),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 用来标识这条账号的一行：账号优先，其次邮箱，最后手机号。
+String accountIdentifierOf(PasswordEntry entry) {
+  for (final value in [entry.username, entry.email, entry.phone]) {
+    if (value.trim().isNotEmpty) {
+      return value.trim();
+    }
+  }
+  return '';
+}
+
+/// 副标题补充账号之外的邮箱、手机号与网站，都没有时显示更新时间。
+String accountSecondaryOf(PasswordEntry entry) {
+  final identifier = accountIdentifierOf(entry);
+  final parts = <String>[];
+  final email = entry.email.trim();
+  if (email.isNotEmpty && email != identifier) {
+    parts.add(email);
+  }
+  final phone = entry.phone.trim();
+  if (phone.isNotEmpty && phone != identifier) {
+    parts.add(phone);
+  }
+  final website = entry.website.trim();
+  if (website.isNotEmpty) {
+    parts.add(parseWebLink(website)?.host ?? website);
+  }
+  if (parts.isEmpty) {
+    return '更新于 ${formatDateTime(entry.updatedAt)}';
+  }
+  return parts.join(' · ');
+}
+
+class _AccountRow extends StatelessWidget {
+  const _AccountRow({required this.entry, required this.onTap});
+
+  final PasswordEntry entry;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final muted = scheme.onSurfaceVariant.withValues(alpha: 0.75);
+    final identifier = accountIdentifierOf(entry);
+
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        // 左侧缩进：组内账号比分组标题更靠右，标明它属于这个分组。
+        padding: const EdgeInsets.fromLTRB(_groupChildIndent, 12, 16, 12),
+        child: Row(
+          children: [
+            Icon(Icons.person_outline_rounded, size: 18, color: muted),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    identifier.isEmpty ? '未填写账号' : identifier,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: AppTextSizes.title,
+                      fontWeight: FontWeight.w600,
+                      color: scheme.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    accountSecondaryOf(entry),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: AppTextSizes.small,
+                      color: muted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            Icon(Icons.lock_outline_rounded, size: 13, color: muted),
+            const SizedBox(width: 5),
+            Text(
+              entry.password.isEmpty ? '未设置密码' : '••••••••',
+              style: TextStyle(
+                fontSize: AppTextSizes.small,
+                letterSpacing: entry.password.isEmpty ? 0 : 1.4,
+                color: muted,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Icon(Icons.chevron_right_rounded, size: 18, color: muted),
+          ],
+        ),
+      ),
+    );
+  }
+}

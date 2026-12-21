@@ -1,0 +1,43 @@
+{
+  "appId": "wrangler",
+  "name": "Cloudflare Wrangler",
+  "version": "1.0.0",
+  "platforms": ["win64", "mac64"],
+  "compatibleDoBuilder": ">=1.0.0",
+  "defaultAction": "wrangler.whoami",
+  "risk": "write",
+  "summary": "Cloudflare Workers / D1 / KV 官方 CLI；whoami 查账号、deploy 部署 Workers，动作不接模型参数。",
+  "limits": [
+    "动作不接模型参数：deploy 在 owner 设置的工作目录执行，模型不能传路径",
+    "未设置工作目录或目录不存在时直接拒绝",
+    "未登录 Cloudflare 时先让用户在本机终端完成 wrangler login",
+    "写操作必须在设备本机确认卡片通过后才执行"
+  ],
+  "actions": [
+    {
+      "id": "wrangler.whoami",
+      "label": "查询 Cloudflare 账号",
+      "description": "运行 wrangler whoami 查看当前登录账号与权限范围；未登录或未联网时返回明确失败。",
+      "write": true,
+      "sessionResumable": false,
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "id": "wrangler.deploy",
+      "label": "部署 Workers 项目",
+      "description": "在 owner 指定的项目目录运行 wrangler deploy，把 wrangler.toml 声明的 Worker 部署到 Cloudflare。",
+      "write": true,
+      "sessionResumable": false,
+      "parameters": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    }
+  ],
+  "guide": "guide.md"
+}

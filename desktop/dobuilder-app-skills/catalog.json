@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "compatibleDoBuilder": ">=1.0.0",
+  "updatedAt": "2026-12-09",
+  "apps": [
+    {
+      "appId": "opencode",
+      "version": "1.0.0",
+      "skill": "apps/opencode/skill.json",
+      "checksum": "sha256:26dccacf1431bd55940efca8a105213fd75c39935261c7c8db25686efd4bb09f"
+    },
+    {
+      "appId": "wrangler",
+      "version": "1.0.0",
+      "skill": "apps/wrangler/skill.json",
+      "checksum": "sha256:6b1f4d34810efb56d394b4e4504e08e5f5e12667382d4252acea10fede69e682"
+    },
+    {
+      "appId": "workbuddy",
+      "version": "1.0.0",
+      "skill": "apps/workbuddy/skill.json",
+      "checksum": "sha256:4660ca2ef4c6e174516e538f5026a82025ba002f972d92bbd3c87cb2793dce60"
+    }
+  ]
+}

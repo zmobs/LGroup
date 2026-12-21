@@ -1,0 +1,627 @@
+import 'app_invoke_spec.dart';
+import 'managed_app.dart';
+
+/// 代码侧执行契约：受控调用动作与官方脚本安装渠道。
+///
+/// 应用展示、检测路径、系统包安装渠道、依赖与订阅关系都来自应用中心定义
+/// [AppDefinition]；这里只保留不能交给服务端定义的安全边界：argv 模板、
+/// 参数 Schema、会话/工作目录资格，以及 winget/brew/npm 之外必须由代码写死
+/// 命令的官方脚本渠道。
+///
+/// 目录只有一份数据源（离线快照 / 服务端签名定义 / 账号清单），
+/// 运行时视图 [ManagedApp] 由定义 + 本契约合成，不再手写第二份目录。
+class AppRuntimeContract {
+  const AppRuntimeContract({
+    required this.id,
+    this.invokes = const <AppInvokeSpec>[],
+    this.installChannels = const <AppInstallChannel>[],
+  });
+
+  final String id;
+  final List<AppInvokeSpec> invokes;
+  final List<AppInstallChannel> installChannels;
+
+  /// 按动作 id 查找该契约声明的调用规格。
+  AppInvokeSpec? invokeSpec(String specId) {
+    for (final spec in invokes) {
+      if (spec.id == specId) {
+        return spec;
+      }
+    }
+    return null;
+  }
+}
+
+const List<AppRuntimeContract> kAppRuntimeContracts = <AppRuntimeContract>[
+  AppRuntimeContract(
+    id: 'rustdesk',
+    invokes: <AppInvokeSpec>[
+      AppInvokeSpec(
+        id: 'rustdesk.connect',
+        label: '连接远程设备',
+        description: '在本机启动 RustDesk 并连接到指定设备号；只负责启动，不等待退出。设备号未安装时不会自动安装。设备号可由主终端在「终端平台」页登记，或由目标设备自报。',
+        parameters: <String, dynamic>{
+          'type': 'object',
+          'properties': <String, dynamic>{
+            'peerId': <String, dynamic>{
+              'type': 'string',
+              'description': '对端设备号，4–64 位数字、字母、下划线、点或短横线',
+              'pattern': r'^[0-9A-Za-z_.-]{4,64}$',
+              'maxLength': 64,
+            },
+          },
+          'required': <String>['peerId'],
+          'additionalProperties': false,
+        },
+        argvTemplate: <String>['--connect', '{peerId}'],
+        waitForExit: false,
+        captureOutput: false,
+        maxArgLength: 64,
+        timeout: Duration(seconds: 30),
+        maxOutputBytes: 2048,
+      ),
+    ],
+  ),
+  AppRuntimeContract(
+    id: 'deskflow',
+    invokes: <AppInvokeSpec>[
+      AppInvokeSpec(
+        id: 'deskflow.server',
+        label: '启动 Deskflow 主控',
+        description:
+            '以主控端（server）启动 Deskflow，把本机的键盘鼠标共享给已配好的被控设备。'
+            '只负责启动、不等待退出：是否真正连上以 Deskflow 自身界面为准，'
+            '屏幕布局与监听地址取自 Deskflow 配置文件（首次需在界面里配置一次）。'
+            '未安装时直接返回未安装。',
+        parameters: <String, dynamic>{
+          'type': 'object',
+          'properties': <String, dynamic>{},
+          'required': <String>[],
+          'additionalProperties': false,
+        },
+        argvTemplate: <String>['server'],
+        waitForExit: false,
+        captureOutput: false,
+        maxOutputBytes: 2048,
+        timeout: Duration(seconds: 30),
+      ),
+      AppInvokeSpec(
+        id: 'deskflow.client',
+        label: '启动 Deskflow 被控',
+        description:
+            '以被控端（client）启动 Deskflow，让主控设备的键盘鼠标可以进入这台机器。'
+            '只负责启动、不等待退出：主控地址取自 Deskflow 配置文件'
+            '（首次需在界面里填写主控地址与屏幕名）；未安装时直接返回未安装。',
+        parameters: <String, dynamic>{
+          'type': 'object',
+          'properties': <String, dynamic>{},
+          'required': <String>[],
+          'additionalProperties': false,
+        },
+        argvTemplate: <String>['client'],
+        waitForExit: false,
+        captureOutput: false,
+        maxOutputBytes: 2048,
+        timeout: Duration(seconds: 30),
+      ),
+      AppInvokeSpec(
+        id: 'deskflow.status',
+        label: '查询 Deskflow 版本',
+        description:
+            '运行 deskflow-core --version 确认本机 Deskflow 可用与版本；只读查询，未安装时返回未安装。',
+        parameters: <String, dynamic>{
+          'type': 'object',
+          'properties': <String, dynamic>{},
+          'required': <String>[],
+          'additionalProperties': false,
+        },
+        argvTemplate: <String>['--version'],
+        timeout: Duration(seconds: 30),
+        maxOutputBytes: 2048,
+      ),
+    ],
+  ),
+  AppRuntimeContract(
+    id: 'opencode',
+    invokes: <AppInvokeSpec>[
+      AppInvokeSpec(
+        id: 'opencode.run',
+        label: '执行 OpenCode 任务',
+        description:
+            '在本机调用 OpenCode 命令行执行一条受控任务，输出 JSON 事件。'
+            '可作为远程应用会话：可选 model / agent / variant，目录由绑定工程提供；'
+            '不能传路径或任意开关，未安装时直接返回未安装。',
+        parameters: <String, dynamic>{
+          'type': 'object',
+          'properties': <String, dynamic>{
+            'instruction': <String, dynamic>{
+              'type': 'string',
+              'description': '要执行的任务指令',
+              'minLength': 1,
+              'maxLength': 4000,
+            },
+            'model': <String, dynamic>{
+              'type': 'string',
+              'title': '模型',
+              'description': '模型（provider/model）；不填沿用 OpenCode 本机默认',
+              'minLength': 1,
+              'maxLength': 200,
+              'pattern': r'^[A-Za-z0-9._:/@+-]+$',
+            },
+            'agent': <String, dynamic>{
+              'type': 'string',
+              'title': 'Agent',
+              'description': '要使用的 agent 名称；不填沿用默认 agent',
+              'minLength': 1,
+              'maxLength': 80,
+              'pattern': r'^[A-Za-z0-9._-]+$',
+            },
+            'variant': <String, dynamic>{
+              'type': 'string',
+              'title': '推理强度',
+              'description': '推理强度/变体（如 high、max）；不填沿用模型默认',
+              'minLength': 1,
+              'maxLength': 80,
+              'pattern': r'^[A-Za-z0-9._-]+$',
+            },
+          },
+          'required': <String>['instruction'],
+          'additionalProperties': false,
+        },
+        argvTemplate: <String>['run', '{instruction}', '--format', 'json'],
+        optionalArgvGroups: <List<String>>[
+          <String>['-m', '{model}'],
+          <String>['--agent', '{agent}'],
+          <String>['--variant', '{variant}'],
+        ],
+        supportsSessionResume: true,
+        resumeFlag: '--session',
+        supportsProjectDirectory: true,
+        remoteSession: true,
+        // OpenCode 1.19.5 实测：`--format json` 是逐行事件（step_start /
+        // tool_use / step_finish / session.idle），可归一成 phase 进度。
+        streaming: true,
+        outputFormat: AppInvokeOutputFormat.opencodeEvents,
+        timeout: Duration(seconds: 120),
+        maxOutputBytes: 8192,
+      ),
+    ],
+    installChannels: const <AppInstallChannel>[
+      AppInstallChannel(
+        id: 'script',
+        label: '官方脚本',
+        description: 'opencode.ai 的官方安装脚本，不依赖 Node.js。',
+        commands: <String, List<String>>{
+          AppPlatforms.win64: <String>[
+            'powershell',
+            '-NoProfile',
+            '-ExecutionPolicy',
+            'Bypass',
+            '-Command',
+            'irm https://opencode.ai/install | iex',
+          ],
+          AppPlatforms.mac64: <String>[
+            'bash',
+            '-c',
+            'curl -fsSL https://opencode.ai/install | bash',
+          ],
+        },
+      ),
+    ],
+  ),
+  AppRuntimeContract(
+    id: 'workbuddy',
+    invokes: <AppInvokeSpec>[
+      AppInvokeSpec(
+        id: 'workbuddy.run',
+        label: '执行 WorkBuddy 任务',
+        description: '在本机调用 WorkBuddy 命令行入口执行一条受控任务，输出 JSON 结果。只能使用只读工具集，不能传路径或任意开关；未安装时直接返回未安装。',
+        parameters: <String, dynamic>{
+          'type': 'object',
+          'properties': <String, dynamic>{
+            'instruction': <String, dynamic>{
+              'type': 'string',
+              'description': '要执行的任务指令',
+              'minLength': 1,
+              'maxLength': 4000,
+            },
+            'allowedTools': <String, dynamic>{
+              'type': 'array',
+              'title': '允许的工具',
+              'description': '允许使用的只读工具集，默认 Read、Grep、WebSearch',
+              'default': <String>['Read', 'Grep', 'WebSearch'],
+              'items': <String, dynamic>{
+                'type': 'string',
+                'enum': <String>['Read', 'Grep', 'Glob', 'WebSearch'],
+              },
+              'maxItems': 4,
+            },
+          },
+          'required': <String>['instruction'],
+          'additionalProperties': false,
+        },
+        argvTemplate: <String>[
+          '-p',
+          '{instruction}',
+          '--output-format',
+          'json',
+          '--allowedTools',
+          '{allowedTools}',
+          '--permission-mode',
+          'acceptEdits',
+        ],
+        // -y 与 --resume 只能在 owner 设置里打开，由执行端追加，模型不能传参。
+        supportsOwnerSkipPermissions: true,
+        supportsSessionResume: true,
+        supportsProjectDirectory: true,
+        remoteSession: true,
+        outputFormat: AppInvokeOutputFormat.jsonObject,
+        timeout: Duration(seconds: 120),
+        maxOutputBytes: 8192,
+      ),
+    ],
+  ),
+  AppRuntimeContract(
+    id: 'wrangler',
+    invokes: <AppInvokeSpec>[
+      AppInvokeSpec(
+        id: 'wrangler.whoami',
+        label: '查询 Cloudflare 账号',
+        description:
+            '运行 wrangler whoami 查看当前登录的账号与权限范围；只读查询，'
+            '未登录或未联网时返回明确失败。',
+        parameters: <String, dynamic>{
+          'type': 'object',
+          'properties': <String, dynamic>{},
+          'required': <String>[],
+          'additionalProperties': false,
+        },
+        argvTemplate: <String>['whoami'],
+        timeout: Duration(seconds: 30),
+        maxOutputBytes: 4096,
+      ),
+      AppInvokeSpec(
+        id: 'wrangler.deploy',
+        label: '部署 Workers 项目',
+        description:
+            '在 owner 指定的项目目录运行 wrangler deploy，把 wrangler.toml '
+            '声明的 Worker 部署到 Cloudflare。目录只能在「应用」页的运行选项里设置，'
+            '模型不能传路径；未设置或目录不存在时直接拒绝。',
+        parameters: <String, dynamic>{
+          'type': 'object',
+          'properties': <String, dynamic>{},
+          'required': <String>[],
+          'additionalProperties': false,
+        },
+        argvTemplate: <String>['deploy'],
+        supportsWorkingDirectory: true,
+        timeout: Duration(minutes: 5),
+        maxOutputBytes: 8192,
+      ),
+    ],
+  ),
+  AppRuntimeContract(
+    id: 'git',
+    invokes: <AppInvokeSpec>[
+      AppInvokeSpec(
+        id: 'git.version',
+        label: '查询 Git 版本',
+        description: '运行 git --version 确认本机 Git 可用与版本；只读查询，未安装时返回未安装。',
+        parameters: <String, dynamic>{
+          'type': 'object',
+          'properties': <String, dynamic>{},
+          'required': <String>[],
+          'additionalProperties': false,
+        },
+        argvTemplate: <String>['--version'],
+        timeout: Duration(seconds: 30),
+        maxOutputBytes: 2048,
+      ),
+      AppInvokeSpec(
+        id: 'git.status',
+        label: '查看仓库状态',
+        description:
+            '在 owner 指定的仓库目录运行 git status --short --branch，返回分支与改动清单；'
+            '目录只能在「应用」页的运行选项里设置，模型不能传路径。',
+        parameters: <String, dynamic>{
+          'type': 'object',
+          'properties': <String, dynamic>{},
+          'required': <String>[],
+          'additionalProperties': false,
+        },
+        argvTemplate: <String>['status', '--short', '--branch'],
+        supportsWorkingDirectory: true,
+        timeout: Duration(seconds: 30),
+        maxOutputBytes: 4096,
+      ),
+    ],
+  ),
+  AppRuntimeContract(
+    id: 'traecli',
+    invokes: <AppInvokeSpec>[
+      AppInvokeSpec(
+        id: 'traecli.run',
+        label: '执行 TRAE CLI 任务',
+        description:
+            '在本机调用 traecli exec 以只读沙箱执行一条受控任务，输出 JSON 结果；'
+            '目录只能由 owner 或协作项目设置，模型不能传路径，未安装时直接返回未安装。',
+        parameters: <String, dynamic>{
+          'type': 'object',
+          'properties': <String, dynamic>{
+            'instruction': <String, dynamic>{
+              'type': 'string',
+              'description': '要执行的任务指令',
+              'minLength': 1,
+              'maxLength': 4000,
+            },
+          },
+          'required': <String>['instruction'],
+          'additionalProperties': false,
+        },
+        argvTemplate: <String>[
+          'exec',
+          '--json',
+          '--sandbox',
+          'read-only',
+          '--ask-for-approval',
+          'never',
+          '--skip-git-repo-check',
+          '{instruction}',
+        ],
+        supportsProjectDirectory: true,
+        timeout: Duration(seconds: 120),
+        maxOutputBytes: 8192,
+      ),
+    ],
+    installChannels: const <AppInstallChannel>[
+      AppInstallChannel(
+        id: 'script',
+        label: '官方脚本',
+        description: 'TRAE 官方安装脚本，Windows 装到 %LOCALAPPDATA%\\Programs\\TraeCLI，macOS 默认装到 ~/.local/bin。',
+        commands: <String, List<String>>{
+          AppPlatforms.win64: <String>[
+            'powershell',
+            '-NoProfile',
+            '-ExecutionPolicy',
+            'Bypass',
+            '-Command',
+            'irm https://trae.cn/trae-cli/install_v2.ps1 | iex',
+          ],
+          AppPlatforms.mac64: <String>[
+            'sh',
+            '-c',
+            'curl -fsSL https://trae.cn/trae-cli/install_v2.sh | sh',
+          ],
+        },
+      ),
+    ],
+  ),
+  AppRuntimeContract(
+    id: 'server_manager',
+    invokes: <AppInvokeSpec>[
+      AppInvokeSpec(
+        id: 'server_manager.version',
+        label: '版本',
+        description: '读取 server-manager 版本。只读。',
+        parameters: const <String, dynamic>{
+          'type': 'object',
+          'properties': <String, dynamic>{},
+          'required': <String>[],
+          'additionalProperties': false,
+        },
+        argvTemplate: <String>['version', '--json'],
+        write: false,
+        timeout: Duration(seconds: 30),
+        maxOutputBytes: 4096,
+      ),
+      AppInvokeSpec(
+        id: 'server_manager.env',
+        label: '环境信息',
+        description: '读取 Debian 主机的系统、CPU、内存、磁盘、端口与部署数量。只读。',
+        parameters: const <String, dynamic>{
+          'type': 'object',
+          'properties': <String, dynamic>{},
+          'required': <String>[],
+          'additionalProperties': false,
+        },
+        argvTemplate: <String>['env', '--json'],
+        write: false,
+        timeout: Duration(seconds: 60),
+        maxOutputBytes: 16384,
+      ),
+      AppInvokeSpec(
+        id: 'server_manager.apps_list',
+        label: '部署列表',
+        description: '列出 server-manager 管理的全部部署及当前版本。只读。',
+        parameters: const <String, dynamic>{
+          'type': 'object',
+          'properties': <String, dynamic>{},
+          'required': <String>[],
+          'additionalProperties': false,
+        },
+        argvTemplate: <String>['apps', 'list', '--json'],
+        write: false,
+        timeout: Duration(seconds: 60),
+        maxOutputBytes: 65536,
+      ),
+      AppInvokeSpec(
+        id: 'server_manager.apps_health',
+        label: '部署健康',
+        description: '对指定部署执行一次健康检查。只读。',
+        parameters: const <String, dynamic>{
+          'type': 'object',
+          'properties': <String, dynamic>{
+            'id': <String, dynamic>{
+              'type': 'string',
+              'description': '部署 id，例如 billing',
+              'pattern': r'^[a-z][a-z0-9_-]{1,40}$',
+              'maxLength': 41,
+            },
+          },
+          'required': <String>['id'],
+          'additionalProperties': false,
+        },
+        argvTemplate: <String>['apps', 'health', '{id}', '--json'],
+        write: false,
+        timeout: Duration(minutes: 2),
+        maxOutputBytes: 8192,
+      ),
+      AppInvokeSpec(
+        id: 'server_manager.apps_logs',
+        label: '部署日志',
+        description: '读取指定部署最近 N 行 journal 日志。只读。',
+        parameters: const <String, dynamic>{
+          'type': 'object',
+          'properties': <String, dynamic>{
+            'id': <String, dynamic>{
+              'type': 'string',
+              'description': '部署 id，例如 billing',
+              'pattern': r'^[a-z][a-z0-9_-]{1,40}$',
+              'maxLength': 41,
+            },
+            'lines': <String, dynamic>{
+              'type': 'integer',
+              'description': '行数，1-2000',
+              'minimum': 1,
+              'maximum': 2000,
+              'default': 200,
+            },
+          },
+          'required': <String>['id'],
+          'additionalProperties': false,
+        },
+        argvTemplate: <String>[
+          'apps',
+          'logs',
+          '{id}',
+          '--lines',
+          '{lines}',
+          '--json',
+        ],
+        write: false,
+        timeout: Duration(minutes: 2),
+        maxOutputBytes: 65536,
+      ),
+      AppInvokeSpec(
+        id: 'server_manager.apps_deploy',
+        label: '部署应用',
+        description:
+            '按版本部署一个应用：下载制品、校验 SHA256、切换 current、重启并健康检查；'
+            '失败会自动回滚。写操作，执行前需要本机确认。',
+        parameters: const <String, dynamic>{
+          'type': 'object',
+          'properties': <String, dynamic>{
+            'id': <String, dynamic>{
+              'type': 'string',
+              'description': '部署 id，例如 billing',
+              'pattern': r'^[a-z][a-z0-9_-]{1,40}$',
+              'maxLength': 41,
+            },
+            'version': <String, dynamic>{
+              'type': 'string',
+              'description': '目标版本，例如 1.2.0',
+              'pattern': r'^[0-9]+\.[0-9]+\.[0-9]+([.+-][0-9A-Za-z.-]+)?$',
+              'maxLength': 64,
+            },
+          },
+          'required': <String>['id', 'version'],
+          'additionalProperties': false,
+        },
+        argvTemplate: <String>[
+          'apps',
+          'deploy',
+          '{id}',
+          '--version',
+          '{version}',
+          '--json',
+        ],
+        timeout: Duration(minutes: 10),
+        maxOutputBytes: 16384,
+      ),
+      AppInvokeSpec(
+        id: 'server_manager.apps_start',
+        label: '启动部署',
+        description: '启动指定部署；写操作，执行前需要本机确认。',
+        parameters: const <String, dynamic>{
+          'type': 'object',
+          'properties': <String, dynamic>{
+            'id': <String, dynamic>{
+              'type': 'string',
+              'description': '部署 id，例如 billing',
+              'pattern': r'^[a-z][a-z0-9_-]{1,40}$',
+              'maxLength': 41,
+            },
+          },
+          'required': <String>['id'],
+          'additionalProperties': false,
+        },
+        argvTemplate: <String>['apps', 'start', '{id}', '--json'],
+        timeout: Duration(minutes: 5),
+        maxOutputBytes: 16384,
+      ),
+      AppInvokeSpec(
+        id: 'server_manager.apps_stop',
+        label: '停止部署',
+        description: '停止指定部署；写操作，执行前需要本机确认。',
+        parameters: const <String, dynamic>{
+          'type': 'object',
+          'properties': <String, dynamic>{
+            'id': <String, dynamic>{
+              'type': 'string',
+              'description': '部署 id，例如 billing',
+              'pattern': r'^[a-z][a-z0-9_-]{1,40}$',
+              'maxLength': 41,
+            },
+          },
+          'required': <String>['id'],
+          'additionalProperties': false,
+        },
+        argvTemplate: <String>['apps', 'stop', '{id}', '--json'],
+        timeout: Duration(minutes: 5),
+        maxOutputBytes: 16384,
+      ),
+      AppInvokeSpec(
+        id: 'server_manager.apps_restart',
+        label: '重启部署',
+        description: '重启指定部署并做健康检查；写操作，执行前需要本机确认。',
+        parameters: const <String, dynamic>{
+          'type': 'object',
+          'properties': <String, dynamic>{
+            'id': <String, dynamic>{
+              'type': 'string',
+              'description': '部署 id，例如 billing',
+              'pattern': r'^[a-z][a-z0-9_-]{1,40}$',
+              'maxLength': 41,
+            },
+          },
+          'required': <String>['id'],
+          'additionalProperties': false,
+        },
+        argvTemplate: <String>['apps', 'restart', '{id}', '--json'],
+        timeout: Duration(minutes: 5),
+        maxOutputBytes: 16384,
+      ),
+      AppInvokeSpec(
+        id: 'server_manager.apps_rollback',
+        label: '回滚部署',
+        description: '切回上一个已安装版本并重启；写操作，执行前需要本机确认。',
+        parameters: const <String, dynamic>{
+          'type': 'object',
+          'properties': <String, dynamic>{
+            'id': <String, dynamic>{
+              'type': 'string',
+              'description': '部署 id，例如 billing',
+              'pattern': r'^[a-z][a-z0-9_-]{1,40}$',
+              'maxLength': 41,
+            },
+          },
+          'required': <String>['id'],
+          'additionalProperties': false,
+        },
+        argvTemplate: <String>['apps', 'rollback', '{id}', '--json'],
+        timeout: Duration(minutes: 10),
+        maxOutputBytes: 16384,
+      ),
+    ],
+  ),
+];

@@ -1,0 +1,138 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:dobuilder_app_kit/services/plugins/plugin_ui_action_registry.dart';
+import 'package:dobuilder_app_kit/services/plugins/plugin_descriptor.dart';
+import 'package:dobuilder_app_kit/services/plugins/plugin_host.dart';
+import 'package:dobuilder_plugin_core/plugin_core.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('损坏的已安装包会记录加载失败原因，而不是静默消失', () async {
+    final data = await Directory.systemTemp.createTemp('dobuilder_bad_host_');
+    addTearDown(() async {
+      if (await data.exists()) {
+        await data.delete(recursive: true);
+      }
+    });
+    final pluginsDir = Directory(p.join(data.path, 'plugins'));
+    await Directory(p.join(pluginsDir.path, 'com.example.broken', '1.0.0'))
+        .create(recursive: true);
+    await File(p.join(pluginsDir.path, 'installed.json')).writeAsString(
+      jsonEncode(<String, Object?>{
+        'schemaVersion': 1,
+        'plugins': <String, Object?>{
+          'com.example.broken': <String, Object?>{
+            'version': '1.0.0',
+            'enabled': true,
+          },
+        },
+      }),
+    );
+
+    final failures = <PluginLoadFailure>[];
+    final entries = await PluginHost.load(
+      dataDirectory: data,
+      registry: PluginUiActionRegistry.instance,
+      role: PluginRole.primary,
+      platformId: 'windows',
+      appVersion: '1.2.0',
+      failures: failures,
+    );
+    expect(
+      entries.where((entry) => entry.manifest.id == 'com.example.broken'),
+      isEmpty,
+    );
+    expect(failures, hasLength(1));
+    expect(failures.single.pluginId, 'com.example.broken');
+    expect(failures.single.version, '1.0.0');
+    expect(failures.single.reason, contains('manifest.json'));
+  });
+
+  test('座右铭已改为市场分发，未安装时不在插件目录', () async {
+    final entries = await PluginHost.load(
+      dataDirectory: Directory.systemTemp,
+      registry: PluginUiActionRegistry.instance,
+      role: PluginRole.primary,
+      platformId: 'windows',
+      appVersion: '1.2.0',
+    );
+    expect(
+      entries.where((entry) => entry.manifest.id == 'com.dobuilder.motto'),
+      isEmpty,
+    );
+    expect(entries.where((entry) => entry.builtinId == 'motto'), isEmpty);
+  });
+
+  test('所有插件都已迁为随包分发，未安装时目录为空', () async {
+    final entries = await PluginHost.load(
+      dataDirectory: Directory.systemTemp,
+      registry: PluginUiActionRegistry.instance,
+      role: PluginRole.primary,
+      platformId: 'windows',
+      appVersion: '1.2.0',
+    );
+    expect(entries, isEmpty);
+  });
+
+  test('二维码已迁出内置目录，未安装时不出现在插件目录', () async {
+    final entries = await PluginHost.load(
+      dataDirectory: Directory.systemTemp,
+      registry: PluginUiActionRegistry.instance,
+      role: PluginRole.primary,
+      platformId: 'windows',
+      appVersion: '1.2.0',
+    );
+    expect(
+      entries.where((entry) => entry.manifest.id == 'com.dobuilder.qr_code'),
+      isEmpty,
+    );
+  });
+
+  test('卫星终端与 macOS 同样没有内置插件回退', () async {
+    final entries = await PluginHost.load(
+      dataDirectory: Directory.systemTemp,
+      registry: PluginUiActionRegistry.instance,
+      role: PluginRole.satellite,
+      platformId: 'macos',
+      appVersion: '1.2.0',
+    );
+    expect(entries, isEmpty);
+  });
+
+  test('每个内置插件都有 manifest 包，标题与说明和目录一致', () async {
+    final entries = await PluginHost.load(
+      dataDirectory: Directory.systemTemp,
+      registry: PluginUiActionRegistry.instance,
+      role: PluginRole.primary,
+      platformId: 'windows',
+      appVersion: '1.2.0',
+    );
+    final byId = <String, PluginHostEntry>{
+      for (final entry in entries) entry.manifest.id: entry,
+    };
+    for (final descriptor in PluginCatalog.all) {
+      final id = 'com.dobuilder.${descriptor.id}';
+      final entry = byId[id];
+      expect(entry, isNotNull, reason: '缺少内置插件包 $id');
+      expect(entry!.manifest.name, descriptor.title, reason: id);
+      expect(entry.manifest.description, descriptor.description, reason: id);
+      if (entry.manifest.uiKind == PluginUiKind.declarative) {
+        expect(entry.document, isNotNull, reason: '$id 的 ui.json 解析失败');
+        expect(
+          entry.enabled,
+          isTrue,
+          reason: '$id 不可用：${entry.disabledReason} ${entry.issues}',
+        );
+        expect(
+          entry.issues.where((issue) => issue.isError),
+          isEmpty,
+          reason: '$id 的包校验有错误',
+        );
+      }
+    }
+  });
+}

@@ -1,0 +1,21 @@
+/node_modules
+/oh_modules
+/local.properties
+/.idea
+/.sign
+**/build
+/.hvigor
+.cxx
+/.clangd
+/.clang-format
+/.clang-tidy
+**/.test
+/.appanalyzer
+
+# DevEco / hvigor caches
+/.cache
+/.preview
+
+# OS
+.DS_Store
+Thumbs.db

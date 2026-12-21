@@ -1,0 +1,15 @@
+name: dobuilder_plugin_ui_runtime
+description: "插件脚本 UI 运行时协议（纯 Dart）：组件树解析、限额、错误码与 patch 占位。"
+publish_to: none
+version: 0.1.0
+
+# 纯 Dart：不 import Flutter / app_kit；Flutter 渲染层在 app_kit。
+environment:
+  sdk: ^3.13.4
+
+dependencies:
+  dobuilder_plugin_core:
+    path: ../plugin_core
+
+dev_dependencies:
+  test: ^1.31.0

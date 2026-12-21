@@ -1,0 +1,15 @@
+name: dobuilder_reminder_core
+description: "提醒中心内核（纯 Dart）：模型、文件存储、用例与 CLI，Flutter 只做客户端。"
+publish_to: none
+version: 0.1.0
+
+# 纯 Dart：不 import Flutter、不读主力端数据层。
+# 外部应用通过 `remind` CLI 使用同一套能力，Flutter 提醒中心只是另一个客户端。
+environment:
+  sdk: ^3.13.4
+
+dependencies:
+  path: ^1.9.1
+
+dev_dependencies:
+  test: ^1.31.0

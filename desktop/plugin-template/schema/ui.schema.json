@@ -1,0 +1,2111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dobuilder.local/schema/ui.schema.json",
+  "title": "DoBuilder plugin ui.json",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "root"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1
+    },
+    "title": {
+      "type": "string",
+      "maxLength": 40
+    },
+    "onLoad": {
+      "$ref": "#/$defs/action"
+    },
+    "subscriptions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_.]{0,63}$"
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "channel": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "onEvent": {
+            "$ref": "#/$defs/action"
+          }
+        },
+        "required": [
+          "id",
+          "source"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "root": {
+      "$ref": "#/$defs/node"
+    }
+  },
+  "$defs": {
+    "node": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "button"
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "key": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "flex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "padding": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "lg",
+                    "md",
+                    "sm",
+                    "xl",
+                    "xs"
+                  ]
+                },
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 96
+                }
+              ]
+            },
+            "visibleIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "testKey": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "compact": {},
+            "confirm": {
+              "$ref": "#/$defs/confirm"
+            },
+            "disabledIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "icon": {
+              "type": "string",
+              "enum": [
+                "error",
+                "info",
+                "success",
+                "warning"
+              ]
+            },
+            "label": {
+              "description": "字符串或绑定对象"
+            },
+            "onTap": {
+              "$ref": "#/$defs/action"
+            },
+            "tooltip": {},
+            "variant": {
+              "type": "string",
+              "enum": [
+                "danger",
+                "primary",
+                "secondary",
+                "text"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "label",
+            "onTap"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "checkbox"
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "key": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "flex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "padding": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "lg",
+                    "md",
+                    "sm",
+                    "xl",
+                    "xs"
+                  ]
+                },
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 96
+                }
+              ]
+            },
+            "visibleIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "testKey": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "bind": {
+              "description": "字符串或绑定对象"
+            },
+            "description": {
+              "description": "字符串或绑定对象"
+            },
+            "label": {
+              "description": "字符串或绑定对象"
+            },
+            "onChange": {
+              "$ref": "#/$defs/action"
+            }
+          },
+          "required": [
+            "type",
+            "bind"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "codeEditor"
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "key": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "flex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "padding": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "lg",
+                    "md",
+                    "sm",
+                    "xl",
+                    "xs"
+                  ]
+                },
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 96
+                }
+              ]
+            },
+            "visibleIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "testKey": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "bind": {
+              "description": "字符串或绑定对象"
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "label": {
+              "description": "字符串或绑定对象"
+            },
+            "maxLines": {
+              "type": "integer"
+            },
+            "minLines": {
+              "type": "integer"
+            },
+            "placeholder": {
+              "description": "字符串或绑定对象"
+            },
+            "required": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "bind"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "column"
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "key": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "flex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "padding": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "lg",
+                    "md",
+                    "sm",
+                    "xl",
+                    "xs"
+                  ]
+                },
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 96
+                }
+              ]
+            },
+            "visibleIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "testKey": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "children": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/node"
+              }
+            },
+            "align": {
+              "type": "string",
+              "enum": [
+                "center",
+                "end",
+                "start",
+                "stretch"
+              ]
+            },
+            "gap": {
+              "type": "string",
+              "enum": [
+                "lg",
+                "md",
+                "sm",
+                "xl",
+                "xs"
+              ]
+            },
+            "justify": {
+              "type": "string",
+              "enum": [
+                "center",
+                "end",
+                "spaceBetween",
+                "start"
+              ]
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "dataGrid"
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "key": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "flex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "padding": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "lg",
+                    "md",
+                    "sm",
+                    "xl",
+                    "xs"
+                  ]
+                },
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 96
+                }
+              ]
+            },
+            "visibleIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "testKey": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "columns": {
+              "type": "array",
+              "items": {
+                "description": "结构化数组"
+              }
+            },
+            "columnsBind": {},
+            "emptyText": {
+              "description": "字符串或绑定对象"
+            },
+            "rowActions": {
+              "type": "array",
+              "items": {
+                "description": "结构化数组"
+              }
+            },
+            "rows": {
+              "type": "array",
+              "items": {
+                "description": "结构化数组"
+              }
+            },
+            "selectBind": {}
+          },
+          "required": [
+            "type",
+            "rows"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "dialog"
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "key": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "flex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "padding": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "lg",
+                    "md",
+                    "sm",
+                    "xl",
+                    "xs"
+                  ]
+                },
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 96
+                }
+              ]
+            },
+            "visibleIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "testKey": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "children": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/node"
+              }
+            },
+            "bind": {
+              "description": "字符串或绑定对象"
+            },
+            "closeLabel": {
+              "description": "字符串或绑定对象"
+            },
+            "description": {
+              "description": "字符串或绑定对象"
+            },
+            "gap": {
+              "type": "string",
+              "enum": [
+                "lg",
+                "md",
+                "sm",
+                "xl",
+                "xs"
+              ]
+            },
+            "title": {
+              "description": "字符串或绑定对象"
+            }
+          },
+          "required": [
+            "type",
+            "bind",
+            "title"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "divider"
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "key": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "flex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "padding": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "lg",
+                    "md",
+                    "sm",
+                    "xl",
+                    "xs"
+                  ]
+                },
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 96
+                }
+              ]
+            },
+            "visibleIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "testKey": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "dynamicForm"
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "key": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "flex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "padding": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "lg",
+                    "md",
+                    "sm",
+                    "xl",
+                    "xs"
+                  ]
+                },
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 96
+                }
+              ]
+            },
+            "visibleIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "testKey": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "bind": {
+              "description": "字符串或绑定对象"
+            },
+            "emptyText": {
+              "description": "字符串或绑定对象"
+            },
+            "fields": {
+              "type": "array",
+              "items": {
+                "description": "结构化数组"
+              }
+            },
+            "gap": {
+              "type": "string",
+              "enum": [
+                "lg",
+                "md",
+                "sm",
+                "xl",
+                "xs"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "fields",
+            "bind"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "image"
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "key": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "flex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "height": {
+              "description": "字符串或绑定对象"
+            },
+            "padding": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "lg",
+                    "md",
+                    "sm",
+                    "xl",
+                    "xs"
+                  ]
+                },
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 96
+                }
+              ]
+            },
+            "visibleIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "testKey": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "fit": {
+              "type": "string",
+              "enum": [
+                "contain",
+                "cover",
+                "fill"
+              ]
+            },
+            "src": {
+              "description": "字符串或绑定对象"
+            }
+          },
+          "required": [
+            "type",
+            "src"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "keyGrid"
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "key": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "flex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "padding": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "lg",
+                    "md",
+                    "sm",
+                    "xl",
+                    "xs"
+                  ]
+                },
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 96
+                }
+              ]
+            },
+            "visibleIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "testKey": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "active": {},
+            "columns": {
+              "type": "array",
+              "items": {
+                "description": "结构化数组"
+              }
+            },
+            "emptyText": {
+              "description": "字符串或绑定对象"
+            },
+            "keys": {},
+            "onPress": {},
+            "rows": {
+              "type": "array",
+              "items": {
+                "description": "结构化数组"
+              }
+            }
+          },
+          "required": [
+            "type",
+            "keys"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "keyValue"
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "key": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "flex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "padding": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "lg",
+                    "md",
+                    "sm",
+                    "xl",
+                    "xs"
+                  ]
+                },
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 96
+                }
+              ]
+            },
+            "visibleIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "testKey": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "description": "结构化数组"
+              }
+            }
+          },
+          "required": [
+            "type",
+            "items"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "list"
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "key": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "flex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "padding": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "lg",
+                    "md",
+                    "sm",
+                    "xl",
+                    "xs"
+                  ]
+                },
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 96
+                }
+              ]
+            },
+            "visibleIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "testKey": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "emptyText": {
+              "description": "字符串或绑定对象"
+            },
+            "item": {},
+            "items": {
+              "type": "array",
+              "items": {
+                "description": "结构化数组"
+              }
+            },
+            "itemsKey": {},
+            "keyField": {},
+            "pageSize": {
+              "type": "integer"
+            },
+            "source": {
+              "$ref": "#/$defs/action"
+            }
+          },
+          "required": [
+            "type",
+            "item"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "numberField"
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "key": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "flex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "padding": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "lg",
+                    "md",
+                    "sm",
+                    "xl",
+                    "xs"
+                  ]
+                },
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 96
+                }
+              ]
+            },
+            "visibleIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "testKey": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "bind": {
+              "description": "字符串或绑定对象"
+            },
+            "label": {
+              "description": "字符串或绑定对象"
+            },
+            "max": {
+              "type": "integer"
+            },
+            "min": {
+              "type": "integer"
+            },
+            "required": {
+              "type": "boolean"
+            },
+            "step": {
+              "type": "integer"
+            },
+            "suffix": {
+              "description": "字符串或绑定对象"
+            }
+          },
+          "required": [
+            "type",
+            "bind"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "progress"
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "key": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "flex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "padding": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "lg",
+                    "md",
+                    "sm",
+                    "xl",
+                    "xs"
+                  ]
+                },
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 96
+                }
+              ]
+            },
+            "visibleIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "testKey": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "label": {
+              "description": "字符串或绑定对象"
+            },
+            "thickness": {},
+            "tone": {
+              "type": "string",
+              "enum": [
+                "error",
+                "primary",
+                "secondary",
+                "success",
+                "warning"
+              ]
+            },
+            "value": {
+              "description": "字符串或绑定对象"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "repeater"
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "key": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "flex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "padding": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "lg",
+                    "md",
+                    "sm",
+                    "xl",
+                    "xs"
+                  ]
+                },
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 96
+                }
+              ]
+            },
+            "visibleIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "testKey": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "addLabel": {
+              "description": "字符串或绑定对象"
+            },
+            "bind": {
+              "description": "字符串或绑定对象"
+            },
+            "item": {},
+            "itemMaxLength": {
+              "type": "integer"
+            },
+            "maxItems": {
+              "type": "integer"
+            },
+            "minItems": {
+              "type": "integer"
+            },
+            "removeLabel": {
+              "description": "字符串或绑定对象"
+            }
+          },
+          "required": [
+            "type",
+            "bind",
+            "item"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "row"
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "key": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "flex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "padding": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "lg",
+                    "md",
+                    "sm",
+                    "xl",
+                    "xs"
+                  ]
+                },
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 96
+                }
+              ]
+            },
+            "visibleIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "testKey": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "children": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/node"
+              }
+            },
+            "align": {
+              "type": "string",
+              "enum": [
+                "center",
+                "end",
+                "start",
+                "stretch"
+              ]
+            },
+            "gap": {
+              "type": "string",
+              "enum": [
+                "lg",
+                "md",
+                "sm",
+                "xl",
+                "xs"
+              ]
+            },
+            "justify": {
+              "type": "string",
+              "enum": [
+                "center",
+                "end",
+                "spaceBetween",
+                "start"
+              ]
+            },
+            "wrap": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "section"
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "key": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "flex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "padding": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "lg",
+                    "md",
+                    "sm",
+                    "xl",
+                    "xs"
+                  ]
+                },
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 96
+                }
+              ]
+            },
+            "visibleIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "testKey": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "children": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/node"
+              }
+            },
+            "description": {
+              "description": "字符串或绑定对象"
+            },
+            "gap": {
+              "type": "string",
+              "enum": [
+                "lg",
+                "md",
+                "sm",
+                "xl",
+                "xs"
+              ]
+            },
+            "title": {
+              "description": "字符串或绑定对象"
+            }
+          },
+          "required": [
+            "type",
+            "title"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "segmented"
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "key": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "flex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "padding": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "lg",
+                    "md",
+                    "sm",
+                    "xl",
+                    "xs"
+                  ]
+                },
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 96
+                }
+              ]
+            },
+            "visibleIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "testKey": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "bind": {
+              "description": "字符串或绑定对象"
+            },
+            "label": {
+              "description": "字符串或绑定对象"
+            },
+            "options": {
+              "type": "array",
+              "items": {
+                "description": "结构化数组"
+              }
+            }
+          },
+          "required": [
+            "type",
+            "bind",
+            "options"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "select"
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "key": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "flex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "padding": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "lg",
+                    "md",
+                    "sm",
+                    "xl",
+                    "xs"
+                  ]
+                },
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 96
+                }
+              ]
+            },
+            "visibleIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "testKey": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "bind": {
+              "description": "字符串或绑定对象"
+            },
+            "label": {
+              "description": "字符串或绑定对象"
+            },
+            "onChange": {
+              "$ref": "#/$defs/action"
+            },
+            "options": {
+              "type": "array",
+              "items": {
+                "description": "结构化数组"
+              }
+            },
+            "placeholder": {
+              "description": "字符串或绑定对象"
+            },
+            "required": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "bind",
+            "options"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "spacer"
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "key": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "flex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "padding": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "lg",
+                    "md",
+                    "sm",
+                    "xl",
+                    "xs"
+                  ]
+                },
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 96
+                }
+              ]
+            },
+            "visibleIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "testKey": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "size": {
+              "type": "string",
+              "enum": [
+                "body",
+                "small",
+                "title"
+              ]
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "status"
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "key": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "flex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "padding": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "lg",
+                    "md",
+                    "sm",
+                    "xl",
+                    "xs"
+                  ]
+                },
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 96
+                }
+              ]
+            },
+            "visibleIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "testKey": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "color": {
+              "description": "字符串或绑定对象"
+            },
+            "icon": {
+              "type": "string",
+              "enum": [
+                "error",
+                "info",
+                "success",
+                "warning"
+              ]
+            },
+            "text": {
+              "description": "字符串或绑定对象"
+            },
+            "tone": {
+              "type": "string",
+              "enum": [
+                "error",
+                "primary",
+                "secondary",
+                "success",
+                "warning"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "switch"
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "key": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "flex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "padding": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "lg",
+                    "md",
+                    "sm",
+                    "xl",
+                    "xs"
+                  ]
+                },
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 96
+                }
+              ]
+            },
+            "visibleIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "testKey": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "bind": {
+              "description": "字符串或绑定对象"
+            },
+            "description": {
+              "description": "字符串或绑定对象"
+            },
+            "label": {
+              "description": "字符串或绑定对象"
+            },
+            "onChange": {
+              "$ref": "#/$defs/action"
+            }
+          },
+          "required": [
+            "type",
+            "bind"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "text"
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "key": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "flex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "padding": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "lg",
+                    "md",
+                    "sm",
+                    "xl",
+                    "xs"
+                  ]
+                },
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 96
+                }
+              ]
+            },
+            "visibleIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "testKey": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "align": {
+              "type": "string",
+              "enum": [
+                "center",
+                "end",
+                "start",
+                "stretch"
+              ]
+            },
+            "color": {
+              "description": "字符串或绑定对象"
+            },
+            "fontFamily": {
+              "description": "字符串或绑定对象"
+            },
+            "fontSize": {
+              "description": "字符串或绑定对象"
+            },
+            "maxLines": {
+              "type": "integer"
+            },
+            "size": {
+              "type": "string",
+              "enum": [
+                "body",
+                "small",
+                "title"
+              ]
+            },
+            "text": {
+              "description": "字符串或绑定对象"
+            },
+            "tone": {
+              "type": "string",
+              "enum": [
+                "error",
+                "primary",
+                "secondary",
+                "success",
+                "warning"
+              ]
+            },
+            "weight": {
+              "type": "string",
+              "enum": [
+                "bold",
+                "medium",
+                "normal"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "text"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "textField"
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "key": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "flex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "padding": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "lg",
+                    "md",
+                    "sm",
+                    "xl",
+                    "xs"
+                  ]
+                },
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 96
+                }
+              ]
+            },
+            "visibleIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "testKey": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "bind": {
+              "description": "字符串或绑定对象"
+            },
+            "enabled": {
+              "type": "boolean"
+            },
+            "label": {
+              "description": "字符串或绑定对象"
+            },
+            "maxLength": {
+              "type": "integer"
+            },
+            "multiline": {
+              "type": "boolean"
+            },
+            "placeholder": {
+              "description": "字符串或绑定对象"
+            },
+            "required": {
+              "type": "boolean"
+            },
+            "secret": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "bind"
+          ],
+          "additionalProperties": true
+        }
+      ]
+    },
+    "action": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": true
+    },
+    "condition": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "equals": {
+          "description": "等于"
+        },
+        "notEquals": {
+          "description": "不等于"
+        },
+        "in": {
+          "type": "array",
+          "items": {
+            "description": "枚举值"
+          }
+        },
+        "exists": {
+          "type": "boolean"
+        },
+        "empty": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "confirm": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "actionLabel": {
+          "type": "string",
+          "maxLength": 20
+        }
+      },
+      "required": [
+        "title",
+        "message"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

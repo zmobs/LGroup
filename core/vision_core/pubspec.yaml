@@ -1,0 +1,15 @@
+name: dobuilder_vision_core
+description: "DoBuilder 千里眼内核（纯 Dart）：观测点、指标、结果集与执行器契约。"
+publish_to: none
+version: 0.1.0
+
+# 纯 Dart：不 import Flutter、不读主仓 lib/。Flutter、CLI 与无头 worker 共用。
+environment:
+  sdk: ^3.13.4
+
+dependencies:
+  dobuilder_calendar_core:
+    path: ../calendar_core
+
+dev_dependencies:
+  test: ^1.31.0

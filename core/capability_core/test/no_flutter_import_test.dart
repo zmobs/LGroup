@@ -1,0 +1,41 @@
+import 'dart:io';
+
+import 'package:test/test.dart';
+
+/// 反向依赖门禁：能力模块必须能在无 Flutter 的环境里跑。
+///
+/// 出现下列任意一种就失败：
+/// - `import 'package:flutter/...'`
+/// - `import 'dart:ui'`
+/// - 反向引用主工程 `lib/`
+/// - 依赖主工程包 `do_builder`
+void main() {
+  test('lib/ 不引用 Flutter 或主力端代码', () {
+    final offenders = <String>[];
+    final patterns = <RegExp>[
+      RegExp(r'''import\s+['"]package:flutter'''),
+      RegExp(r'''import\s+['"]dart:ui'''),
+      RegExp(r'''import\s+['"][^'"]*\.\./\.\./lib/'''),
+      RegExp(r'''import\s+['"]package:do_builder'''),
+    ];
+    for (final entity in Directory('lib').listSync(recursive: true)) {
+      if (entity is! File || !entity.path.endsWith('.dart')) {
+        continue;
+      }
+      final source = entity.readAsStringSync();
+      for (final pattern in patterns) {
+        if (pattern.hasMatch(source)) {
+          offenders.add('${entity.path}: ${pattern.pattern}');
+        }
+      }
+    }
+    expect(offenders, isEmpty, reason: '能力模块不得依赖 Flutter 或主力端代码');
+  });
+
+  test('pubspec 不依赖主工程或 Flutter', () {
+    final pubspec = File('pubspec.yaml').readAsStringSync();
+    expect(pubspec, isNot(contains('do_builder:')));
+    expect(pubspec, isNot(contains('flutter:')));
+    expect(pubspec, isNot(contains('sdk: flutter')));
+  });
+}

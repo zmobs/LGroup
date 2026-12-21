@@ -1,0 +1,87 @@
+import 'package:flutter/material.dart';
+
+/// 应用级设计 token：统一间距、圆角与字号，避免页面里散落的魔法数字。
+///
+/// 优先使用这里的常量，而不是直接写 8、12、16 之类的数字；主题切换或整体
+/// 调整密度时只需改这一处。
+class AppSpacing {
+  const AppSpacing._();
+
+  static const double xxs = 2;
+  static const double xs = 4;
+  static const double sm = 8;
+  static const double md = 12;
+  static const double lg = 16;
+  static const double xl = 20;
+  static const double xxl = 24;
+  static const double page = 30;
+
+  /// 页面统一外边距：左右 [page]，上下 [xxl]。
+  /// 各功能页的外层 Padding 一律使用它，避免手写数字造成密度不一致。
+  static const EdgeInsets pagePadding = EdgeInsets.fromLTRB(
+    page,
+    xxl,
+    page,
+    xxl,
+  );
+}
+
+class AppRadii {
+  const AppRadii._();
+
+  static const double xs = 4;
+  static const double sm = 6;
+  static const double md = 8;
+  static const double lg = 10;
+
+  /// 胶囊状标签（状态、数量）：足够大，任何高度下都是全圆角。
+  static const double pill = 999;
+}
+
+/// 全应用统一使用的字体族。
+class AppFonts {
+  const AppFonts._();
+
+  static const String family = 'Microsoft YaHei UI';
+}
+
+/// 全应用统一的字号阶梯。
+///
+/// 页面里所有 `fontSize` 都应引用这里的常量；需要整体放大/缩小界面时只改
+/// 这一组数值即可。新增字号前先看能否复用现有档位。
+class AppTextSizes {
+  const AppTextSizes._();
+
+  /// 辅助说明、徽标、极小的元信息。
+  static const double caption = 10;
+
+  /// 次要信息、列表副标题。
+  static const double small = 11.5;
+
+  /// 正文、表格内容。
+  static const double body = 12.5;
+
+  /// 需要强调的正文。
+  static const double bodyLarge = 13.5;
+
+  /// 小标题、按钮文字。
+  static const double title = 14.5;
+
+  /// 卡片标题、对话框小节标题。
+  static const double titleLarge = 16;
+
+  /// 区块标题、页面内主标题。
+  static const double heading = 18;
+
+  /// 页面标题。
+  static const double headline = 22;
+
+  /// 大号数字、强调指标。
+  static const double display = 24;
+
+  /// 更大的统计数字。
+  static const double displayLarge = 30;
+
+  /// 巨号数字、欢迎页等特殊展示。
+  static const double displayXl = 36;
+}

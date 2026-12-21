@@ -1,0 +1,13 @@
+{
+  "json.schemas": [
+    {
+      "fileMatch": ["/manifest.json"],
+      "url": "./schema/manifest.schema.json"
+    },
+    {
+      "fileMatch": ["/ui.json", "/settings.json", "/card.json", "/card_rolling.json"],
+      "url": "./schema/ui.schema.json"
+    }
+  ],
+  "js/ts.implicitProjectConfig.checkJs": true
+}

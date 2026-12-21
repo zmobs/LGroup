@@ -1,0 +1,48 @@
+{
+  "appId": "opencode",
+  "name": "OpenCode",
+  "version": "1.0.0",
+  "platforms": ["win64", "mac64"],
+  "compatibleDoBuilder": ">=1.0.0",
+  "defaultAction": "opencode.run",
+  "risk": "write",
+  "summary": "命令行编码助手；受控工具集执行任务，输出 JSON。设备未安装时提前拒绝，不编造参数。",
+  "limits": [
+    "只允许 instruction 与 allowedTools 两个参数，不能传路径或任意开关",
+    "allowedTools 只能取 Read/Grep/Glob/WebSearch/Edit/Write",
+    "写操作必须在设备本机确认卡片通过后才执行"
+  ],
+  "actions": [
+    {
+      "id": "opencode.run",
+      "label": "执行 OpenCode 任务",
+      "description": "在本机调用 opencode run 执行一条受控任务；结果 JSON 经聊天室回填。",
+      "write": true,
+      "sessionResumable": false,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "instruction": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "description": "要执行的任务指令"
+          },
+          "allowedTools": {
+            "type": "array",
+            "description": "工具集，默认 Read、Grep、WebSearch；写文件需显式指定 Edit / Write",
+            "items": {
+              "type": "string",
+              "enum": ["Read", "Grep", "Glob", "WebSearch", "Edit", "Write"]
+            },
+            "maxItems": 6
+          }
+        },
+        "required": ["instruction"],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "guide": "guide.md",
+  "examples": ["example-basic.md"]
+}

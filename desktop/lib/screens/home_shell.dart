@@ -1,0 +1,1780 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:math' as math;
+
+import 'package:desktop_drop/desktop_drop.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
+
+import 'package:dobuilder_app_kit/core/app_feedback.dart';
+import 'package:dobuilder_app_kit/core/app_logger.dart';
+import 'package:dobuilder_app_kit/core/app_shortcuts.dart';
+import 'package:dobuilder_app_kit/core/design_tokens.dart';
+import 'package:dobuilder_app_kit/composition/app_scope.dart';
+import 'package:dobuilder_app_kit/widgets/file_editor_session.dart';
+import 'package:dobuilder_app_kit/core/formatters.dart';
+import 'package:dobuilder_app_kit/core/nav_sections.dart';
+import 'package:dobuilder_app_kit/core/terminal_platforms.dart';
+import 'package:dobuilder_app_kit/core/workspace_layout.dart';
+import 'package:dobuilder_app_kit/core/unsaved_changes_guard.dart';
+import 'package:dobuilder_app_kit/data/app_config.dart';
+import 'package:dobuilder_app_kit/data/diary_meta_database.dart';
+import 'package:dobuilder_app_kit/models/diary_reminder.dart';
+import 'package:dobuilder_app_kit/models/music_track.dart';
+import 'package:dobuilder_app_kit/models/quick_tool.dart';
+import 'package:dobuilder_app_kit/services/library_service.dart';
+import 'package:dobuilder_app_kit/services/apps/app_manager_service.dart';
+import 'package:dobuilder_app_kit/services/backup/backup_service.dart';
+import 'package:dobuilder_app_kit/services/chat/account_controller.dart';
+import 'package:dobuilder_app_kit/services/chat/chat_config_notifier.dart';
+import 'package:dobuilder_app_kit/services/chat/chat_credentials_store.dart';
+import 'package:dobuilder_app_kit/services/chat/chat_server_url.dart';
+import 'package:dobuilder_app_kit/services/chat/chat_service.dart';
+import 'package:dobuilder_app_kit/services/chat/chat_settings_service.dart';
+import 'package:dobuilder_app_kit/services/chat/chat_usage_service.dart';
+import 'package:dobuilder_app_kit/services/js_console/js_console_service.dart';
+import 'package:dobuilder_app_kit/services/music_library_service.dart';
+import 'package:dobuilder_app_kit/services/music_player_service.dart';
+import 'package:dobuilder_app_kit/modules/dashboard/application/attention_delivery.dart';
+import 'package:dobuilder_app_kit/modules/dashboard/application/dashboard_service.dart';
+import 'package:dobuilder_app_kit/modules/dashboard/presentation/attention/attention_host.dart';
+import 'package:dobuilder_app_kit/modules/dashboard/presentation/dashboard_manager_dialog.dart';
+import 'package:dobuilder_app_kit/modules/dashboard/presentation/dashboard_page.dart';
+import 'package:dobuilder_app_kit/modules/dashboard/presentation/dashboard_panel.dart';
+import 'package:dobuilder_app_kit/modules/dashboard/presentation/reminders/reminder_banner.dart';
+import 'package:dobuilder_app_kit/modules/dashboard/presentation/reminders/reminder_center_page.dart';
+import 'package:dobuilder_app_kit/modules/dashboard/presentation/reminders/reminder_dialog.dart';
+import 'package:dobuilder_app_kit/modules/dashboard/presentation/reminders/reminder_panel_dialog.dart';
+import 'package:dobuilder_app_kit/modules/task/records/task_center_service.dart';
+import 'package:dobuilder_app_kit/services/plugins/bookmark_service.dart';
+import 'package:dobuilder_app_kit/services/plugins/keyboard_music_service.dart';
+import 'package:dobuilder_app_kit/services/plugins/opencode_quota_service.dart';
+import 'package:dobuilder_app_kit/services/plugins/plugin_catalog_service.dart';
+import 'package:dobuilder_app_kit/services/plugins/plugin_install_watch.dart';
+
+import '../composition/plugin_registry.dart';
+
+import 'package:dobuilder_app_kit/services/project_file_service.dart';
+import 'package:dobuilder_app_kit/services/quick_tools_service.dart';
+import 'package:dobuilder_app_kit/services/script_runner.dart';
+import 'package:dobuilder_app_kit/services/single_instance_service.dart';
+import 'package:dobuilder_app_kit/services/tray_service.dart';
+import 'package:dobuilder_app_kit/widgets/app_sidebar.dart';
+import 'package:dobuilder_app_kit/widgets/compact_main_header.dart';
+import 'package:dobuilder_app_kit/widgets/file_viewer_panel.dart';
+import 'package:dobuilder_app_kit/widgets/home_status_lights.dart';
+import 'package:dobuilder_app_kit/widgets/locked_section_panel.dart';
+import 'package:dobuilder_app_kit/widgets/project_drop_overlay.dart';
+import 'package:dobuilder_app_kit/widgets/quick_tool_log_dialog.dart';
+import 'package:dobuilder_app_kit/widgets/quick_tools_bar.dart';
+import 'package:dobuilder_app_kit/widgets/quick_tools_dialogs.dart';
+import 'package:dobuilder_app_kit/widgets/terminal_dock.dart';
+import 'package:dobuilder_app_kit/widgets/vault_share_banner.dart';
+import 'package:dobuilder_app_kit/widgets/workspace_scope.dart';
+import 'package:dobuilder_app_kit/widgets/workspace_view.dart';
+
+import 'account_page.dart';
+import 'apps_page.dart';
+import 'assets_page.dart';
+import 'backup_page.dart';
+import 'brain_page.dart';
+import 'chat_page.dart';
+import 'group_posts_page.dart';
+import 'user_rooms_page.dart';
+import 'data_security_dialog.dart';
+import 'diary_page.dart';
+import 'files_page.dart';
+import 'library_page.dart';
+import 'music_player_page.dart';
+import 'projects_page.dart';
+import 'settings_page.dart';
+import 'terminal_platforms_page.dart';
+import 'vault_cli_access_dialog.dart';
+import 'tasks_page.dart';
+import 'tools_page.dart';
+
+/// 关闭带未保存修改的标签时的选择。
+enum _UnsavedTabAction { save, discard, cancel }
+
+class HomeShell extends StatefulWidget {
+  const HomeShell({super.key, this.initialFiles});
+
+  /// 启动时命令行带进来的文件，会在工作区里开成标签。
+  final List<String>? initialFiles;
+
+  @override
+  State<HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends State<HomeShell> {
+  static const double _mainMinHeight = 44;
+  static const double _mainCompactThreshold = 120;
+  static const double _mainMinLayoutHeight = 320;
+  static const double _dockMinHeight = 160;
+
+  int _selectedIndex = 0;
+  bool _dragging = false;
+  bool _consoleOpen = false;
+  final ValueNotifier<double> _dockHeight = ValueNotifier<double>(320);
+  final WorkspaceController _workspace = WorkspaceController();
+
+  /// 已经访问过的分区。未访问的分区在 IndexedStack 里只放占位，避免启动时
+  /// 把工程页的 Git 扫描、应用页的安装检测、聊天页的终端申领等副作用全部
+  /// 跑一遍。
+  final Set<NavSectionId> _visitedSections = <NavSectionId>{};
+
+  /// 每个日期的日记页用一个 GlobalKey 缓存，跨日期跳转（话题时间线、
+  /// 标签工作区）时才能定位到已经打开的那一天。
+  final Map<String, GlobalKey<DiaryPageState>> _diaryPageKeys =
+      <String, GlobalKey<DiaryPageState>>{};
+
+  final Map<String, FileEditorSession> _fileSessions =
+      <String, FileEditorSession>{};
+  final QuickToolsService _quickTools = QuickToolsService.instance;
+  late final Listenable _quickToolsListenable = Listenable.merge(<Listenable>[
+    _quickTools,
+    PluginCatalogService.instance,
+  ]);
+  final BookmarkService _bookmarks = BookmarkService.instance;
+  final DashboardService _dashboard = DashboardService.instance;
+
+  /// 从顶部面板跳到数据大盘时要定位的面板 id；定位完成后清空。
+  String? _dashboardFocusPanelId;
+
+  /// 从托盘或横幅跳到提醒中心时要定位的分区：0 = 日记提醒，1 = 条件提醒。
+  int _reminderCenterTab = 0;
+
+  final ToolsPageController _toolsController = ToolsPageController();
+  final JsConsoleService _jsConsole = JsConsoleService();
+
+  /// 顶部状态灯用：云端 Worker 连通性探测。与设置页各持一个实例，只发起
+  /// /health 请求、无持久副作用；数据目录切换时随 State 一起重建。
+  ChatUsageService? _cloud;
+
+  /// 顶部「云端」灯与聊天页共享的同一条 WS 连接。聊天页进入时才建立连接，
+  /// 但实例由本页持有、不随聊天页销毁，连接状态实时驱动状态灯，二者不再各持
+  /// 独立实例。数据目录切换时随本页 State 重建。
+  ChatService? _chatService;
+
+  /// 这条 ChatService 是不是本页自己创建的。
+  ///
+  /// 组合根注入了合并连接（聊天 + 执行共用一条 socket）时归组合根 / 执行代理
+  /// 所有，本页只借用，不能 dispose；只有退回旧的自建路径才由本页释放。
+  bool _ownsChatService = false;
+
+  /// 已挂上账号监听的实例，依赖重建或换账号时先摘掉旧的。
+  AccountController? _accountListener;
+
+  /// 已经自动连接过的终端身份；同一身份不重复触发（断线由会话自己重连）。
+  String _autoConnectedKey = '';
+
+  /// 数据目录切换/恢复前统一保存文件标签，避免页面重建时静默丢失内容。
+  late final VoidCallback _unregisterFlush;
+
+  /// 监听管理台（独立进程）改写过的插件安装态，变化时热加载插件目录。
+  LocalManageWatch? _pluginsWatch;
+
+  /// 已经弹过完成提示的运行 id，用于避免同一次运行重复提示。
+  ///
+  /// 只保留最近若干条：长期运行会不断累积运行 id，不裁剪的话集合会一直涨。
+  final Set<String> _notifiedRunIds = <String>{};
+  AppDependencies? _dependencies;
+
+  AppDependencies get _deps => _dependencies!;
+
+  AttentionDelivery? get _attentionDelivery => _dependencies?.attentionDelivery;
+
+  bool get _unlocked => _deps.passwordRepository != null;
+
+  /// 当前应在主内容区显示的组落地页。
+  ///
+  /// 未解锁且选中项落在配了落地页的分组（目前是个人数据）时才出现；
+  /// 解锁后或用户切到别的分组就自动消失，不需要额外状态去同步。
+  NavSectionGroup? get _landingGroup {
+    if (_unlocked) {
+      return null;
+    }
+    final group = kNavSections[_selectedIndex].group;
+    if (group != null && group.landing == NavSectionGroupLanding.unlock) {
+      return group;
+    }
+    return null;
+  }
+
+  /// 云端模块（分身对话 / 用户聊天室）的登录门禁：账号是应用级状态，
+  /// 与保险箱无关。没有账号控制器（测试 / 分身宿主裁剪过依赖）时按未登录处理。
+  AccountController? get _account => _deps.accountController;
+
+  bool get _signedIn => _account?.signedIn ?? false;
+
+  /// 客户端解析出的 Worker 地址（默认内置域名）：账号对话框展示 / 登录时直接用。
+  String _accountServerUrl = '';
+  bool _accountServerUrlResolved = false;
+
+  Future<void> _resolveAccountServerUrl() async {
+    // 没有注入账号服务（测试 / 分身宿主）时不读配置：省一次文件 IO，
+    // 也避免测试去读开发机上的真实 config.json。
+    if (_account == null) {
+      return;
+    }
+    final resolved = await resolveChatServerUrl(
+      dataDirectory: _deps.dataDirectory,
+    );
+    if (!mounted) {
+      return;
+    }
+    setState(() => _accountServerUrl = resolved);
+  }
+
+  void _handleChatConfigChanged() {
+    _accountServerUrlResolved = true;
+    unawaited(_resolveAccountServerUrl());
+  }
+
+  void _handleAccountConnectionChanged() => _syncAccountChatConnection();
+
+  /// 登录成功且本机终端就绪后，自动建立共享云端长连接。
+  ///
+  /// 状态灯、终端与终端聊天室读的是同一条 [ChatService]；登录本身只申领终端
+  /// 凭据，不会建立 WS，所以这里统一补一次，避免「已登录却处处提示未连接」。
+  /// 同一终端身份只自动连一次，掉线交给会话自己的重连退避，避免重复调用。
+  void _syncAccountChatConnection() {
+    final account = _accountListener;
+    final chat = _chatService;
+    if (account == null || chat == null) {
+      return;
+    }
+    if (!account.signedIn) {
+      _autoConnectedKey = '';
+      // 启动期账号状态还在读盘：当前共享连接可能已由 RemoteBotAgent 用本机
+      // 凭据连上，别因为「暂时还没读到会话」把它断掉；读完后会再判断一次。
+      if (!account.loading && chat.state != ChatConnectionState.disconnected) {
+        unawaited(chat.disconnect());
+      }
+      return;
+    }
+    final terminal = account.terminal;
+    if (terminal == null) {
+      return;
+    }
+    final key = '${terminal.terminalId}|${terminal.token}|${terminal.wsUrl}';
+    if (key == _autoConnectedKey) {
+      return;
+    }
+    // 已经连着的旧连接不会因为换 token 自动重建；先断开再挂新凭据，
+    // 避免继续用旧身份（合并连接后这一条同时承载聊天与执行）。
+    final previous = chat.hasCredentials ? chat.credentials : null;
+    final credentialsChanged =
+        previous != null &&
+        (previous.terminalId != terminal.terminalId ||
+            previous.token != terminal.token ||
+            previous.wsUrl != terminal.wsUrl ||
+            previous.room != terminal.room);
+    final previousKey = _autoConnectedKey;
+    _autoConnectedKey = key;
+    if ((previousKey.isNotEmpty && previousKey != key) || credentialsChanged) {
+      unawaited(() async {
+        await chat.disconnect();
+        if (!mounted || _autoConnectedKey != key) {
+          return;
+        }
+        chat.attachCredentials(terminal);
+        await chat.connect();
+      }());
+      return;
+    }
+    chat.attachCredentials(terminal);
+    unawaited(chat.connect());
+  }
+
+  /// 日记页共用的元数据库连接。有提醒服务时复用它的连接，避免同一个库被
+  /// 打开两次；否则由本页负责关闭。
+  late final DiaryMetaDatabase _diaryMetaDatabase =
+      _deps.diaryReminders?.metaDatabase ??
+      DiaryMetaDatabase(_deps.diaryRepository.dataDirectory);
+  late final bool _ownsDiaryMetaDatabase = _deps.diaryReminders == null;
+
+  @override
+  void initState() {
+    super.initState();
+    _visitedSections.add(kNavSections[_selectedIndex].id);
+    _unregisterFlush = UnsavedChangesGuard.register(_flushUnsavedEditors);
+    _quickTools.onRunFinalized = _handleRunFinalized;
+    _workspace.addListener(_handleWorkspaceChanged);
+    SingleInstanceService.instance.setOpenFilesHandler(_handleExternalOpen);
+    TrayService.instance.onOpenAttention = _openAttentionCenter;
+    unawaited(_quickTools.load());
+    unawaited(_dashboard.load());
+    unawaited(TaskCenterService.instance.load());
+    // 历史配置变更时刷新账号对话框展示的 Worker 地址；本页被 IndexedStack 缓存，
+    // 不能只靠重建读一次配置。
+    chatConfigRevision.addListener(_handleChatConfigChanged);
+    // 预热大模型配置，让顶部状态灯启动即可显示正确状态。
+    unawaited(AppConfig.instance.readLlmAgentConfigs());
+    final initialFiles = widget.initialFiles;
+    if (initialFiles != null && initialFiles.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        unawaited(_openFilesInWorkspace(initialFiles));
+      });
+    }
+  }
+
+  /// 重建页面前把所有文件标签的未保存内容落盘。
+  Future<bool> _flushUnsavedEditors() async {
+    for (final session in _fileSessions.values.toList()) {
+      if (session.isDirty && !await session.save()) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// 处理从命令行或资源管理器转发过来的文件。
+  void _handleExternalOpen(List<String> paths) {
+    if (!mounted) {
+      return;
+    }
+    unawaited(_openFilesInWorkspace(paths));
+  }
+
+  /// 把文件开成标签，并跳到日记分区。
+  Future<void> _openFilesInWorkspace(List<String> paths) async {
+    if (!mounted) {
+      return;
+    }
+    for (final path in paths) {
+      if (!File(path).existsSync()) {
+        _showMessage('文件不存在：$path');
+        continue;
+      }
+      if (!ProjectFileService.isSupportedFile(path)) {
+        final result = await promptOpenUnknownAsText(context, path);
+        if (!mounted) {
+          return;
+        }
+        if (result == UnknownFileOpenResult.openAsText) {
+          _workspace.openFile(path);
+        } else if (result == UnknownFileOpenResult.notText) {
+          _showMessage('该文件格式暂不支持打开：${p.basename(path)}');
+        }
+        continue;
+      }
+      _workspace.openFile(path);
+    }
+  }
+
+  /// 有新文件标签打开时切回日记分区，让用户直接看到新标签。
+  void _handleWorkspaceChanged() {
+    if (!_workspace.consumeOpenedPath()) {
+      return;
+    }
+    if (!mounted || _selectedSection == NavSectionId.diary) {
+      return;
+    }
+    _visitedSections.add(NavSectionId.diary);
+    setState(() => _selectedIndex = _sectionIndex(NavSectionId.diary));
+  }
+
+  /// 快捷入口脚本结束后的提示。
+  ///
+  /// 后台运行的打包脚本没有输出窗口，失败时必须立刻能看日志：失败自动弹出
+  /// 日志窗口，成功则弹一条带「查看日志」的提示，任务页也常留日志入口。
+  void _handleRunFinalized(ScriptRun run, String? logPath) {
+    if (!mounted || _notifiedRunIds.contains(run.id)) {
+      return;
+    }
+    _notifiedRunIds.add(run.id);
+    _trimNotifiedRunIds();
+    final failed = !run.succeeded && !run.isRunning;
+    if (failed && logPath != null) {
+      _showError('${run.label} ${run.statusText}，日志已打开');
+      unawaited(
+        showQuickToolLogDialog(
+          context,
+          path: logPath,
+          title: '${run.label} 运行日志',
+        ),
+      );
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    final logFile = logPath;
+    if (logFile == null) {
+      _showMessage('${run.label} ${run.statusText}');
+      return;
+    }
+    context.showAppActionMessage(
+      '${run.label} ${run.statusText}',
+      actionLabel: '查看日志',
+      onAction: () {
+        if (!mounted) {
+          return;
+        }
+        unawaited(
+          showQuickToolLogDialog(
+            context,
+            path: logFile,
+            title: '${run.label} 运行日志',
+          ),
+        );
+      },
+    );
+  }
+
+  /// 只保留最近的运行 id，避免长时间运行后集合无限增长。
+  void _trimNotifiedRunIds() {
+    const int keep = 64;
+    while (_notifiedRunIds.length > keep) {
+      _notifiedRunIds.remove(_notifiedRunIds.first);
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final dependencies = AppScope.of(context);
+    final previous = _dependencies;
+    _dependencies = dependencies;
+    // 插件快捷入口按安装态显隐；首页不经过插件页也要先加载统一目录。
+    unawaited(
+      PluginCatalogService.instance.load(
+        dataDirectory: dependencies.dataDirectory,
+      ),
+    );
+    // 管理台是独立进程：它装/停/卸载插件后，这里按文件签名变化热加载目录。
+    _pluginsWatch ??= LocalManageWatch(
+      dataDirectory: dependencies.dataDirectory,
+      onPluginsChanged: () {
+        unawaited(PluginCatalogService.instance.reload());
+      },
+    )..start();
+    if (previous?.backupService != dependencies.backupService) {
+      _scheduleInitialBackupRefresh(dependencies.backupService);
+    }
+    // 组合根注入的合并连接：主终端聊天与执行共用这一条 socket，
+    // RemoteBotAgent 也挂同一实例的解析 / 任务回调。
+    if (_chatService == null) {
+      final shared = dependencies.chatServiceProvider?.call();
+      if (shared != null) {
+        _chatService = shared;
+      } else {
+        // 没有组合根（测试 / 独立宿主）时退回旧的 chat 连接。
+        // 只建立云端探测实例，连通性交给用户点击状态灯触发：避免首页启动即发起
+        // 未经请求的网络请求，也规避「探测回调」与「页面销毁」之间的竞态。
+        _cloud ??= ChatUsageService(
+          store: ChatCredentialsStore(dependencies.dataDirectory),
+        );
+        // 顶部「云端」灯与聊天页共享同一条 WS：以 _cloud 作为其用量服务实例，
+        // 连通性、用量刷新与聊天连接落在同一份状态上；首页不主动 connect()。
+        _chatService = ChatService(
+          store: ChatCredentialsStore(dependencies.dataDirectory),
+          settings: ChatSettingsService.instance,
+          usageService: _cloud!,
+          taskCenter: TaskCenterService.instance,
+        );
+        _ownsChatService = true;
+      }
+    }
+    // 账号登录后自动连共享 WS：登录只申领终端，不会自己建长连接。
+    final account = dependencies.accountController;
+    if (!identical(_accountListener, account)) {
+      _accountListener?.removeListener(_handleAccountConnectionChanged);
+      _accountListener = account;
+      account?.addListener(_handleAccountConnectionChanged);
+    }
+    _syncAccountChatConnection();
+    // 账号对话框要展示 Worker 地址：依赖在这里才可用，所以延后到本回调里读一次。
+    if (!_accountServerUrlResolved) {
+      _accountServerUrlResolved = true;
+      unawaited(_resolveAccountServerUrl());
+    }
+  }
+
+  void _scheduleInitialBackupRefresh(BackupService? service) {
+    if (service == null) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !identical(_dependencies?.backupService, service)) {
+        return;
+      }
+      service.markDirty(delay: Duration.zero);
+    });
+  }
+
+  void _markBackupDirty() {
+    _deps.backupService?.markDirty();
+  }
+
+  @override
+  void dispose() {
+    _unregisterFlush();
+    _pluginsWatch?.stop();
+    _pluginsWatch = null;
+    chatConfigRevision.removeListener(_handleChatConfigChanged);
+    _quickTools.onRunFinalized = null;
+    _workspace.removeListener(_handleWorkspaceChanged);
+    // 数据目录切换时旧实例会先被销毁，只有回调仍然属于自己时才清空。
+    if (identical(
+      SingleInstanceService.instance.openFilesHandler,
+      _handleExternalOpen,
+    )) {
+      SingleInstanceService.instance.setOpenFilesHandler(null);
+    }
+    if (identical(TrayService.instance.onOpenAttention, _openAttentionCenter)) {
+      TrayService.instance.onOpenAttention = null;
+    }
+    for (final session in _fileSessions.values) {
+      session.dispose();
+    }
+    _fileSessions.clear();
+    if (_ownsDiaryMetaDatabase) {
+      unawaited(_diaryMetaDatabase.close());
+    }
+    _dockHeight.dispose();
+    _jsConsole.dispose();
+    _accountListener?.removeListener(_handleAccountConnectionChanged);
+    _accountListener = null;
+    if (_ownsChatService) {
+      _chatService?.dispose();
+    }
+    _chatService = null;
+    _cloud?.dispose();
+    _cloud = null;
+    _dependencies?.backupService?.cancelPendingRefresh();
+    super.dispose();
+  }
+
+  /// 当前分区。跨模块跳转一律用 id，不再写死数字下标。
+  NavSectionId get _selectedSection => kNavSections[_selectedIndex].id;
+
+  int _sectionIndex(NavSectionId id) =>
+      kNavSections.indexWhere((section) => section.id == id);
+
+  static const List<LogicalKeyboardKey> _sectionShortcutDigits =
+      <LogicalKeyboardKey>[
+        LogicalKeyboardKey.digit1,
+        LogicalKeyboardKey.digit2,
+        LogicalKeyboardKey.digit3,
+        LogicalKeyboardKey.digit4,
+        LogicalKeyboardKey.digit5,
+        LogicalKeyboardKey.digit6,
+        LogicalKeyboardKey.digit7,
+        LogicalKeyboardKey.digit8,
+        LogicalKeyboardKey.digit9,
+      ];
+
+  /// Ctrl+1~9 按 [kNavSections] 的顺序生成，分区数量或顺序变化时不用手改
+  /// 映射；Ctrl+0 固定打开最后一个分区。Ctrl+O 由 `openFileShortcut` 单独注册，
+  /// 不放进这张分区表。
+  Map<ShortcutActivator, VoidCallback> _globalShortcutBindings() {
+    final sections = kNavSections.take(_sectionShortcutDigits.length).toList();
+    return {
+      for (var index = 0; index < sections.length; index++)
+        SingleActivator(_sectionShortcutDigits[index], control: true): () =>
+            unawaited(_selectSection(sections[index].id)),
+      const SingleActivator(LogicalKeyboardKey.digit0, control: true): () =>
+          unawaited(_selectSection(kNavSections.last.id)),
+    };
+  }
+
+  Future<bool> _requestUnlock() {
+    if (_unlocked) {
+      return Future.value(true);
+    }
+    return _deps.onRequestUnlock?.call() ?? Future.value(false);
+  }
+
+  /// 点侧栏「个人数据 已锁定」组头：弹主密码解锁，成功后落到日记页。
+  ///
+  /// 解锁成功后组合根会重建依赖、_unlocked 变 true，落地页与侧栏锁定态
+  /// 自动消失；这里只负责把当前分区切到数据组的默认入口（日记）。
+  Future<void> _unlockFromSidebar(NavSectionGroup group) async {
+    if (!group.requiresUnlock) {
+      return;
+    }
+    final unlocked = await _requestUnlock();
+    if (!unlocked || !mounted) {
+      return;
+    }
+    _visitedSections.add(NavSectionId.diary);
+    setState(() => _selectedIndex = _sectionIndex(NavSectionId.diary));
+  }
+
+  /// 切换分区。侧栏、快捷键、快捷工具都只传 [NavSectionId]，下标只在
+  /// 这里从 [kNavSections] 现算一次。
+  Future<void> _selectSection(NavSectionId id) async {
+    final index = _sectionIndex(id);
+    if (index < 0 || _selectedIndex == index) {
+      return;
+    }
+    if (kNavSections[index].requiresUnlock && !_unlocked) {
+      final unlocked = await _requestUnlock();
+      if (!unlocked || !mounted) {
+        return;
+      }
+    }
+    // 云端模块必须先登录账号。未登录时不弹保险箱，直接弹登录框；登录成功
+    // 后继续切到用户原本要去的分区。
+    if (kNavSections[index].requiresAccount && !_signedIn) {
+      if (!mounted) {
+        return;
+      }
+      await _promptSignIn(id);
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    // IndexedStack 会保活插件页，离开「插件」分区时收不到 dispose，
+    // 全局键盘捕获必须在这里显式停掉，否则键盘会一直被拦截。
+    if (_selectedSection == NavSectionId.plugins &&
+        id != NavSectionId.plugins) {
+      unawaited(KeyboardMusicService.instance.stop(reason: '切换到其它导航分区'));
+    }
+    _visitedSections.add(id);
+    setState(() => _selectedIndex = index);
+  }
+
+  Future<void> _openSettings() {
+    return _pushSettings(SettingsSection.appearance);
+  }
+
+  /// 左下角账号入口：未登录时是登录框，已登录时是账号 / 设备 / 退出。
+  Future<void> _openAccountDialog() async {
+    final account = _account;
+    if (account == null) {
+      return;
+    }
+    await showAccountDialog(
+      context,
+      controller: account,
+      serverUrl: _accountServerUrl,
+      onOpenUserRooms: () {
+        unawaited(_selectSection(NavSectionId.cloudRooms));
+      },
+      onOpenTerminalChat: () {
+        unawaited(_selectSection(NavSectionId.cloud));
+      },
+      onOpenTerminalPlatforms: () {
+        unawaited(_selectSection(NavSectionId.terminalPlatforms));
+      },
+      closeOnSignIn: true,
+    );
+  }
+
+  /// 未登录访问云端分区：先弹登录框，登录成功后再放行原目标。
+  Future<void> _promptSignIn(NavSectionId target) async {
+    context.showAppMessage('云端模块需要先登录账号');
+    await _openAccountDialog();
+    if (!mounted || !_signedIn) {
+      return;
+    }
+    await _selectSection(target);
+  }
+
+  /// 顶部 LLM 状态灯专用：直接落到「智能代理」分区。
+  Future<void> _openLlmSettings() => _selectSection(NavSectionId.brain);
+
+  Future<void> _pushSettings(SettingsSection initialSection) {
+    return Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => SettingsPage(
+          themeMode: _deps.themeMode,
+          dataDirectory: _deps.dataDirectory,
+          initialSection: initialSection,
+          onThemeModeChanged: _deps.onThemeModeChanged,
+          startupService: _deps.startupService,
+          onOpenQuickToolsManager: _openQuickToolsManager,
+          onOpenQuickToolRuns: _openQuickToolRuns,
+          onOpenDashboardManager: _openDashboardManager,
+          onOpenDataSecurity: _canOpenDataSecurity
+              ? () => unawaited(_openDataSecurity())
+              : null,
+          onRequestUnlock: _requestUnlock,
+        ),
+      ),
+    );
+  }
+
+  bool get _canOpenDataSecurity =>
+      _deps.appPaths != null &&
+      _deps.onDataDirectoryChanged != null &&
+      _deps.onRestored != null;
+
+  Future<void> _openDataSecurity() {
+    final paths = _deps.appPaths;
+    final onDataDirectoryChanged = _deps.onDataDirectoryChanged;
+    final onRestored = _deps.onRestored;
+    if (paths == null || onDataDirectoryChanged == null || onRestored == null) {
+      return Future.value();
+    }
+    return showDialog<void>(
+      context: context,
+      builder: (dialogContext) => DataSecurityDialog(
+        paths: paths,
+        unlocked: _unlocked,
+        vaultFolderService: _deps.vaultFolderService,
+        onDataDirectoryChanged: onDataDirectoryChanged,
+        onPrepareDirectorySwitch: _deps.onPrepareDirectorySwitch,
+        onDirectorySwitchCancelled: _deps.onDirectorySwitchCancelled,
+        onRestored: onRestored,
+        onLock: _deps.onLock,
+      ),
+    );
+  }
+
+  Widget _buildSidebar() {
+    final service = _deps.backupService;
+    final tasks = TaskCenterService.instance;
+    final reminders = _deps.diaryReminders;
+    final attention = _deps.attentionDelivery;
+    void onSelected(NavSectionId id) => unawaited(_selectSection(id));
+
+    return ListenableBuilder(
+      listenable: Listenable.merge(<Listenable?>[
+        service,
+        tasks,
+        reminders,
+        attention,
+        _account,
+      ]),
+      builder: (context, _) {
+        return AppSidebar(
+          selectedId: _selectedSection,
+          onSelected: onSelected,
+          // 未解锁时，带门禁的分组（个人数据）在侧栏折叠成可点击的锁定头。
+          lockedGroups: _unlocked
+              ? const <NavSectionGroup>{}
+              : kNavSectionGroups
+                    .where((group) => group.requiresUnlock)
+                    .toSet(),
+          onGroupUnlock: (group) => unawaited(_unlockFromSidebar(group)),
+          pendingBackup: service?.pendingCount ?? 0,
+          trashCount: service?.trashCount ?? 0,
+          runningTasks: tasks.runningCount,
+          // 与托盘角标同一口径：待确认通知 + 到点未确认 + 条件提醒待确认。
+          pendingNotices:
+              (reminders?.unconfirmedCount ?? 0) +
+              (attention?.pendingCount ?? 0),
+          onOpenSettings: _openSettings,
+          accountLabel: _account?.user?.email ?? '',
+          accountName: _account?.user?.displayName ?? '',
+          accountAvatar: _account?.user?.avatar ?? '',
+          accountSignedIn: _signedIn,
+          onOpenAccount: _account == null
+              ? null
+              : () => unawaited(_openAccountDialog()),
+        );
+      },
+    );
+  }
+
+  Widget _buildLockedPanel({
+    required IconData icon,
+    required String title,
+    required String message,
+  }) {
+    return LockedSectionPanel(
+      icon: icon,
+      title: title,
+      message: message,
+      onUnlock: _deps.onRequestUnlock == null
+          ? null
+          : () => unawaited(_requestUnlock()),
+    );
+  }
+
+  Widget _buildMainArea(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final available = constraints.maxHeight;
+        final compact = available < _mainCompactThreshold;
+        final layoutHeight = math.max(available, _mainMinLayoutHeight);
+        return ClipRect(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              OverflowBox(
+                alignment: Alignment.topCenter,
+                minHeight: layoutHeight,
+                maxHeight: layoutHeight,
+                child: _buildMainContent(),
+              ),
+              if (compact) _buildCompactMainHeader(context),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildCompactMainHeader(BuildContext context) {
+    final landingGroup = _landingGroup;
+    if (landingGroup != null) {
+      return _buildCompactLandingHeader(landingGroup);
+    }
+    final index = _selectedIndex >= 0 && _selectedIndex < kNavSections.length
+        ? _selectedIndex
+        : 0;
+    return CompactMainHeader(
+      workspace: _workspace,
+      section: kNavSections[index],
+      isDiary: _selectedSection == NavSectionId.diary && _unlocked,
+    );
+  }
+
+  /// 落地页在紧凑布局下的标题：锁图标 + 组名，不显示日记标签名。
+  Widget _buildCompactLandingHeader(NavSectionGroup group) {
+    final scheme = Theme.of(context).colorScheme;
+    return ColoredBox(
+      color: scheme.surface,
+      child: Align(
+        alignment: Alignment.topLeft,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+          child: Row(
+            children: [
+              Icon(Icons.lock_outlined, size: 18, color: scheme.primary),
+              const SizedBox(width: 8),
+              Text(
+                '${group.label}已锁定',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: AppTextSizes.heading,
+                  fontWeight: FontWeight.w700,
+                  color: scheme.onSurface,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMainContent() {
+    final landingGroup = _landingGroup;
+    if (landingGroup != null) {
+      return _buildGroupLandingPage(landingGroup);
+    }
+    return IndexedStack(
+      index: _selectedIndex,
+      children: [
+        for (var index = 0; index < kNavSections.length; index++)
+          if (!_visitedSections.contains(kNavSections[index].id))
+            const SizedBox.shrink()
+          else
+            _buildSectionPage(
+              kNavSections[index],
+              active: index == _selectedIndex,
+            ),
+      ],
+    );
+  }
+
+  /// 分组未解锁时的落地页：整组门禁 + 隐私说明，点解锁走统一弹窗
+  /// （首次使用会自动切到「设置主密码」引导）。
+  Widget _buildGroupLandingPage(NavSectionGroup group) {
+    return switch (group.landing) {
+      NavSectionGroupLanding.unlock => _buildLockedPanel(
+        icon: Icons.lock_outlined,
+        title: '${group.label}已锁定',
+        message:
+            '你的日记、音乐、资料库和备份都只储存在这台终端本地，备份位置由你自己设置。'
+            '备份写出前已加密、不保存主密码；即使备份到百度网盘，也是写进你自己的账号，'
+            '本软件不会读取，也不会上传到本软件的服务器。'
+            '首次使用会在下一步引导你设置主密码，之后输入主密码即可解锁，本次运行内都可查看。',
+      ),
+      NavSectionGroupLanding.none => const SizedBox.shrink(),
+    };
+  }
+
+  Widget _buildDashboardPage(bool active) {
+    return DashboardPage(
+      service: _dashboard,
+      isActive: active,
+      onOpenManager: _openDashboardManager,
+      focusPanelId: _dashboardFocusPanelId,
+      onFocusConsumed: () {
+        if (mounted) {
+          setState(() => _dashboardFocusPanelId = null);
+        }
+      },
+    );
+  }
+
+  /// 分区 id → 页面。
+  ///
+  /// 顺序完全由 [kNavSections] 决定，这里只按 id 配对，不按下标；新增
+  /// [NavSectionId] 时这个 switch 少一个分支会直接编译报错。
+  Widget _buildSectionPage(NavSection section, {required bool active}) {
+    // 数据组统一门禁，放在渲染层而不是只在 _selectSection 切换时拦截。
+    // 冷启动默认落在日记页、外部文件打开强制切回日记等路径会绕过切换门禁，
+    // 只有在这里兜底才能保证未解锁时绝不渲染数据组的真实内容。
+    if (section.requiresUnlock && !_unlocked) {
+      return _buildLockedPanel(
+        icon: section.outlinedIcon,
+        title: '${section.title}未解锁',
+        message: '个人数据只储存在这台终端本地，备份位置由你自己设置。备份写出前已加密、不保存主密码；即使备份到百度网盘，也是写进你自己的账号，本软件不会读取，也不会上传到本软件的服务器。输入主密码即可解锁，本次运行内都可查看。',
+      );
+    }
+    final passwordRepository = _deps.passwordRepository;
+    final backupService = _deps.backupService;
+    return switch (section.id) {
+      NavSectionId.diary => ExcludeFocus(
+        excluding: !active,
+        child: WorkspaceView(
+          controller: _workspace,
+          today: dateOnly(DateTime.now()),
+          builder: _buildWorkspaceTab,
+          onTabClose: _handleTabClose,
+          onCopyPath: _copyTabPath,
+          onSaveTab: _saveTab,
+          onAddToLibrary: _addPathToLibrary,
+          isPathInLibrary: _isPathInLibrary,
+        ),
+      ),
+      NavSectionId.reminders => ExcludeFocus(
+        excluding: !active,
+        child: ReminderCenterPage(
+          reminders: _deps.diaryReminders,
+          rules: _deps.attentionRules,
+          delivery: _deps.attentionDelivery,
+          initialTab: _reminderCenterTab,
+        ),
+      ),
+      NavSectionId.files => FilesPage(
+        dataDirectory: _deps.dataDirectory,
+        isActive: active,
+        onPlayAudio: _openAudioInMusic,
+      ),
+      NavSectionId.projects => ProjectsPage(
+        repository: _deps.projectRepository,
+        onChanged: _markBackupDirty,
+        gitStatusService: _deps.gitStatusService,
+        account: _account,
+        onOpenAccount: _account == null
+            ? null
+            : () => unawaited(_openAccountDialog()),
+        dataDirectory: _deps.dataDirectory,
+        isActive: active,
+      ),
+      // 数据组的锁定态已由顶部门禁统一拦截；能走到这里说明已解锁，
+      // passwordRepository / backupService 必非空（与主壳的 _unlocked 同源）。
+      NavSectionId.vault => AssetsPage(
+        repository: passwordRepository!,
+        vaultFolderService: _deps.vaultFolderService,
+        onChanged: _markBackupDirty,
+      ),
+      NavSectionId.music => MusicPlayerPage(
+        dataDirectory: _deps.dataDirectory,
+        isActive: active,
+      ),
+      NavSectionId.library => LibraryPage(
+        dataDirectory: _deps.dataDirectory,
+        isActive: active,
+        onChanged: _markBackupDirty,
+        onOpenTextFile: (path) => _workspace.openFile(path),
+      ),
+      NavSectionId.plugins => ToolsPage(
+        dataDirectory: _deps.dataDirectory,
+        controller: _toolsController,
+      ),
+      NavSectionId.apps => AppsPage(
+        service: _deps.appManager ?? AppManagerService(_deps.dataDirectory),
+        account: _account,
+        appCatalog: _deps.appCatalog,
+      ),
+      NavSectionId.tasks => const TasksPage(),
+      NavSectionId.backup => BackupPage(
+        service: backupService!,
+        isActive: active,
+      ),
+      NavSectionId.dashboard => _buildDashboardPage(active),
+      NavSectionId.terminalPlatforms => TerminalPlatformsPage(
+        dataDirectory: _deps.dataDirectory,
+        // 本机在线判定与派发都读这条共享连接：终端页没连云端时本机也会显灰，
+        // 所以要把「云端未连接」的原因直接摆在这一页上，而不是让它冒充离线。
+        chatService: _chatService,
+        account: _account,
+        onOpenAccount: _account == null
+            ? null
+            : () => unawaited(_openAccountDialog()),
+        // 页面不直接读 AppScope：依赖由主壳从这里注入，保持 screens 不向上依赖。
+        appInvocation: _deps.appInvocation,
+        // 终端里点开远程应用会话：先选中该群，再切到聊天室，复用同一段会话。
+        onOpenComplexTask: (topicId) {
+          _chatService?.selectGroup(topicId);
+          unawaited(_selectSection(NavSectionId.cloud));
+        },
+        isActive: active,
+      ),
+      NavSectionId.cloud => ChatPage(
+        dataDirectory: _deps.dataDirectory,
+        isActive: active,
+        sharedChatService: _chatService,
+        accountController: _account,
+        onOpenAccount: () => unawaited(_openAccountDialog()),
+        onOpenTerminalPlatforms: () =>
+            unawaited(_selectSection(NavSectionId.terminalPlatforms)),
+      ),
+      NavSectionId.cloudRooms =>
+        _account == null
+            ? _buildLockedPanel(
+                icon: Icons.forum_outlined,
+                title: '账号未接入',
+                message: '当前宿主没有注入账号服务，用户聊天室不可用。',
+              )
+            : UserRoomsPage(
+                controller: _account!,
+                isActive: active,
+                serverUrl: _accountServerUrl,
+                onGoToAccount: () => unawaited(_openAccountDialog()),
+              ),
+      NavSectionId.groupPosts =>
+        _account == null
+            ? _buildLockedPanel(
+                icon: Icons.groups_outlined,
+                title: '账号未接入',
+                message: '当前宿主没有注入账号服务，组团信息不可用。',
+              )
+            : GroupPostsPage(
+                controller: _account!,
+                isActive: active,
+                onGoToAccount: () => unawaited(_openAccountDialog()),
+              ),
+      NavSectionId.brain => BrainPage(onRequestUnlock: () => _requestUnlock()),
+    };
+  }
+
+  /// 工作区标签对应的内容：日记页与外部文件。
+  Widget _buildWorkspaceTab(WorkspaceTab tab) {
+    if (tab.isDiary) {
+      final dateKey = tab.dateKey ?? formatDateKey(dateOnly(DateTime.now()));
+      final pageKey = _diaryPageKeys.putIfAbsent(
+        dateKey,
+        () => GlobalKey<DiaryPageState>(),
+      );
+      return DiaryPage(
+        key: pageKey,
+        repository: _deps.diaryRepository,
+        reminders: _deps.diaryReminders,
+        onSaved: _markBackupDirty,
+        initialDate: DateTime.parse(dateKey),
+        onOpenDate: _openDiaryDate,
+        onOpenSegmentAtDate: _openDiarySegmentAtDate,
+        onDirtyChanged: (dirty) => _workspace.setDirty(tab.id, dirty),
+        sharedMetaDatabase: _diaryMetaDatabase,
+        dataDirectory: _deps.dataDirectory,
+      );
+    }
+
+    final path = tab.path;
+    if (path == null) {
+      return const SizedBox.shrink();
+    }
+    final session = _fileSessions.putIfAbsent(
+      path,
+      () => FileEditorSession(path),
+    );
+    return FileViewerPanel(
+      key: ValueKey(tab.id),
+      session: session,
+      showHeader: false,
+      onAddToLibrary: _addPathToLibrary,
+      isPathInLibrary: _isPathInLibrary,
+      onDirtyChanged: (dirty) => _workspace.setDirty(tab.id, dirty),
+    );
+  }
+
+  /// 日历里选了别的日期：把它作为新的顶层日记标签打开。
+  void _openDiaryDate(DateTime date) {
+    _workspace.openDiary(formatDateKey(dateOnly(date)));
+  }
+
+  /// 从话题时间线/标签工作区跳到某天的某条 Segment。
+  void _openDiarySegmentAtDate(String dateKey, String segmentId) {
+    _workspace.openDiary(dateKey);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      _diaryPageKeys[dateKey]?.currentState?.openSegmentById(segmentId);
+    });
+  }
+
+  /// 关闭标签前处理未保存的修改。
+  Future<bool> _handleTabClose(WorkspaceTab tab) async {
+    if (tab.isDiary) {
+      // 日记由 DiaryPage 自己负责保存（dispose 时 flush），这里直接放行。
+      // 缓存的 key 一并清掉，下次打开同一天会建新的页面状态。
+      if (tab.dateKey != null) {
+        _diaryPageKeys.remove(tab.dateKey);
+      }
+      return true;
+    }
+    final session = _fileSessions[tab.path ?? ''];
+    if (session == null || !session.isDirty) {
+      _releaseSession(tab);
+      return true;
+    }
+
+    final action = await showDialog<_UnsavedTabAction>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('有未保存的修改'),
+          content: Text('${tab.title} 的修改尚未保存，是否先保存？'),
+          actions: [
+            TextButton(
+              onPressed: () =>
+                  Navigator.of(dialogContext).pop(_UnsavedTabAction.cancel),
+              child: const Text('取消'),
+            ),
+            TextButton(
+              onPressed: () =>
+                  Navigator.of(dialogContext).pop(_UnsavedTabAction.discard),
+              child: const Text('放弃修改'),
+            ),
+            FilledButton(
+              onPressed: () =>
+                  Navigator.of(dialogContext).pop(_UnsavedTabAction.save),
+              child: const Text('保存并继续'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (!mounted) {
+      return false;
+    }
+    if (_fileSessions[tab.path ?? ''] != session) {
+      // 页面在弹窗期间被重建，会话已失效。
+      return false;
+    }
+
+    switch (action) {
+      case _UnsavedTabAction.save:
+        final saved = await session.save();
+        if (!saved) {
+          _showError('保存失败，标签未关闭');
+          return false;
+        }
+      case _UnsavedTabAction.discard:
+        break;
+      case _UnsavedTabAction.cancel:
+      case null:
+        return false;
+    }
+    _releaseSession(tab);
+    return true;
+  }
+
+  /// 标签关闭后释放对应的文件会话。
+  void _releaseSession(WorkspaceTab tab) {
+    final path = tab.path;
+    if (path == null) {
+      return;
+    }
+    final session = _fileSessions.remove(path);
+    if (session == null) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) => session.dispose());
+  }
+
+  Future<void> _saveTab(WorkspaceTab tab) async {
+    final path = tab.path;
+    if (path == null) {
+      return;
+    }
+    final session = _fileSessions[path];
+    if (session == null) {
+      return;
+    }
+    final saved = await session.save();
+    if (!saved) {
+      _showError('保存失败：${session.lastError ?? '未知错误'}');
+    }
+  }
+
+  void _copyTabPath(WorkspaceTab tab) {
+    final path = tab.path;
+    if (path == null) {
+      return;
+    }
+    unawaited(
+      Clipboard.setData(ClipboardData(text: path))
+          .then((_) => _showMessage('已复制路径：$path')),
+    );
+  }
+
+  /// 判断一个外部文件是否已经在资料库里。
+  Future<bool> _isPathInLibrary(String path) async {
+    try {
+      final library = LibraryService.sharedFor(_deps.dataDirectory);
+      return await library.containsPath(path);
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Library',
+        '判断是否已在资料库失败：$path',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return false;
+    }
+  }
+
+  /// 把工作区里打开的文件加入资料库。
+  ///
+  /// 目标分类由全局后缀规则决定；与资料库页「导入文件」共用同一条导入链路：
+  /// 复制去重，不移动原文件。
+  Future<void> _addPathToLibrary(String path) async {
+    try {
+      final result = await LibraryService.sharedFor(_deps.dataDirectory)
+          .importPaths([path]);
+      if (!mounted) {
+        return;
+      }
+      final label = result.items.isEmpty
+          ? '资料库'
+          : result.items.first.bucket.label;
+      if (result.added > 0) {
+        _markBackupDirty();
+        _showMessage('已加入$label：${p.basename(path)}');
+      } else if (result.duplicates > 0) {
+        _showMessage('已在$label中：${p.basename(path)}');
+      } else if (result.failed > 0) {
+        _showError('加入资料库失败：${p.basename(path)}');
+      } else {
+        _showMessage(result.summaryText);
+      }
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'Library',
+        '加入资料库失败：$path',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      _showError('加入资料库失败：$error');
+    }
+  }
+
+  /// 打开外部文件是全局能力：成功后切到日记工作区，避免标签开在后台没人看见。
+  Future<void> _openExternalFile() async {
+    final path = await openFileViewer(context, controller: _workspace);
+    await _revealOpenedFile(path);
+  }
+
+  Future<void> _revealOpenedFile(String? path) async {
+    if (path == null || !mounted) {
+      return;
+    }
+    await _selectSection(NavSectionId.diary);
+    if (!mounted) {
+      return;
+    }
+    _showMessage('已打开：${p.basename(path)}');
+  }
+
+  /// 「文件」分区里的音频：链接进曲库（不复制原文件）后交给音乐播放。
+  Future<void> _openAudioInMusic(String path) async {
+    final library = MusicLibraryService.sharedFor(_deps.dataDirectory);
+    try {
+      await library.importPaths([path], copyIntoLibrary: false);
+      final track = await _findImportedTrack(library, path);
+      if (track == null) {
+        await _selectSection(NavSectionId.music);
+        _showMessage('已加入曲库，可在音乐分区查看：${p.basename(path)}');
+        return;
+      }
+      await MusicPlayerService.instance.initialize(library.database);
+      await MusicPlayerService.instance.playQueue([track], startIndex: 0);
+      await _selectSection(NavSectionId.music);
+      _showMessage('正在音乐中播放：${track.title}');
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'Files',
+        '播放音频失败：$path',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) {
+        _showError('无法播放音频：$error');
+      }
+    }
+  }
+
+  /// 找到刚导入（或曲库里已有）的曲目。
+  ///
+  /// 普通音频按原路径命中；ncm 解密后会以相同文件名拷进曲库，按文件名兜底。
+  Future<MusicTrack?> _findImportedTrack(
+    MusicLibraryService library,
+    String path,
+  ) async {
+    final normalized = p.normalize(p.absolute(path));
+    final exact =
+        await library.database.trackByPath(normalized) ??
+        await library.database.trackById(MusicTrack.idForPath(normalized));
+    if (exact != null) {
+      return exact;
+    }
+    final base = p.basenameWithoutExtension(normalized);
+    final tracks = await library.loadLibrary();
+    MusicTrack? match;
+    for (final track in tracks) {
+      if (p.basenameWithoutExtension(track.filePath) != base) {
+        continue;
+      }
+      if (match == null || track.addedAt > match.addedAt) {
+        match = track;
+      }
+    }
+    return match;
+  }
+
+  Future<void> _dispatchQuickTool(QuickTool tool) async {
+    switch (tool.kind) {
+      case QuickToolKind.openFile:
+        await _openExternalFile();
+      case QuickToolKind.console:
+        _toggleConsole();
+      case QuickToolKind.script:
+        await _runScriptTool(tool);
+      case QuickToolKind.opencodeCleaner:
+        await _openOpencodeCleaner();
+      case QuickToolKind.plugin:
+        await _openPluginQuickTool(tool);
+      case QuickToolKind.bookmarks:
+        await _openBookmarkPicker();
+      case QuickToolKind.section:
+        await _openSectionQuickTool(tool);
+    }
+  }
+
+  /// 内置分区快捷入口：按稳定 id 跳转，找不到时给出可读提示。
+  Future<void> _openSectionQuickTool(QuickTool tool) async {
+    final raw = tool.sectionId;
+    final section = raw == null ? null : navSectionIdByName(raw);
+    if (section == null) {
+      _showMessage('快捷入口「${tool.label}」指向的分区不存在');
+      return;
+    }
+    await _selectSection(section);
+  }
+
+  Future<void> _openBookmarkPicker() async {
+    final bookmark = await showBookmarkPickerDialog(context, _bookmarks);
+    if (bookmark == null || !mounted) {
+      return;
+    }
+    final opened = await _bookmarks.open(bookmark);
+    if (!mounted) {
+      return;
+    }
+    if (opened) {
+      context.showAppMessage('已用浏览器打开：${bookmark.title}');
+    } else {
+      context.showAppError('无法打开网址：${bookmark.url}');
+    }
+  }
+
+  void _toggleConsole() {
+    setState(() => _consoleOpen = !_consoleOpen);
+    if (_consoleOpen) {
+      unawaited(_jsConsole.loadHistory());
+    }
+  }
+
+  Future<void> _runScriptTool(QuickTool tool) async {
+    late final ScriptRun run;
+    try {
+      run = await _quickTools.runScript(tool);
+    } on ScriptException catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'Home',
+        '脚本运行失败：${tool.label}',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      _showError(error.message);
+      return;
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'Home',
+        '启动脚本失败：${tool.label}',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      _showError('启动脚本失败：$error');
+      return;
+    }
+    if (!tool.runInBackground) {
+      if (!mounted) {
+        return;
+      }
+      _notifiedRunIds.add(run.id);
+      await showQuickToolRunDialog(context, _quickTools, run);
+      return;
+    }
+    _showMessage('${tool.label} 已在后台运行，可在左侧「任务」或 设置 → 运行记录 查看状态');
+  }
+
+  Future<void> _openOpencodeCleaner() async {
+    const pluginId = OpencodeQuotaService.marketPluginId;
+    final catalog = PluginCatalogService.instance;
+    await catalog.load(dataDirectory: _deps.dataDirectory);
+    if (!mounted) {
+      return;
+    }
+    final entry = catalog.entryFor(pluginId);
+    if (entry == null) {
+      _showMessage('请先在插件市场安装「OpenCode 工具」');
+      return;
+    }
+    if (!entry.usable) {
+      _showMessage(
+        entry.disabledReason.isEmpty
+            ? '「OpenCode 工具」当前不可用'
+            : '「OpenCode 工具」不可用：${entry.disabledReason}',
+      );
+      return;
+    }
+    await _selectSection(NavSectionId.plugins);
+    if (!mounted) {
+      return;
+    }
+    _toolsController.openPlugin(pluginId);
+  }
+
+  Future<void> _openPluginQuickTool(QuickTool tool) async {
+    final pluginId = tool.pluginId;
+    if (pluginId == null || pluginId.isEmpty) {
+      _showMessage('该快捷入口未绑定插件');
+      return;
+    }
+    final plugin = PluginRegistry.byId(pluginId);
+    if (plugin == null) {
+      // 随包分发/市场安装的声明式插件没有 AppPlugin 绑定，交给插件页
+      // 按统一目录打开；未安装时插件页会提示，不会回退到旧 Dart 页面。
+      await _selectSection(NavSectionId.plugins);
+      if (!mounted) {
+        return;
+      }
+      _toolsController.openPlugin(pluginId);
+      return;
+    }
+    if (!plugin.supports(
+      currentTerminalRole(),
+      currentTerminalPlatform()?.id,
+    )) {
+      _showMessage('「${plugin.title}」不支持当前终端或平台');
+      return;
+    }
+    if (plugin.buildPage != null) {
+      await _selectSection(NavSectionId.plugins);
+      if (!mounted) {
+        return;
+      }
+      _toolsController.openPlugin(pluginId);
+      return;
+    }
+    final configure = plugin.configure;
+    if (configure != null) {
+      await configure(context);
+      return;
+    }
+    await plugin.activate?.call(context);
+  }
+
+  void _openQuickToolRuns() {
+    unawaited(showQuickToolRunsDialog(context, _quickTools));
+  }
+
+  void _openQuickToolsManager() {
+    unawaited(showQuickToolsManagerDialog(context, _quickTools));
+  }
+
+  void _openDashboardManager() {
+    unawaited(showDashboardManagerDialog(context, _dashboard));
+  }
+
+  /// 托盘「待确认提醒」入口：优先定位到还有待确认内容的那一块。
+  Future<void> _openAttentionCenter() async {
+    if (!mounted) {
+      return;
+    }
+    final hasReminders = (_deps.diaryReminders?.unconfirmedCount ?? 0) > 0;
+    final hasAttention = (_deps.attentionDelivery?.pendingCount ?? 0) > 0;
+    // 只有条件提醒待确认时才切到条件区块；日记提醒 / 通知优先。
+    setState(() => _reminderCenterTab = !hasReminders && hasAttention ? 1 : 0);
+    await _selectSection(NavSectionId.reminders);
+  }
+
+  /// 顶部面板点击：切到数据大盘并让目标卡片滚动到可见区域。
+  Future<void> _openDashboardPanel(String panelId) async {
+    if (!mounted) {
+      return;
+    }
+    setState(() => _dashboardFocusPanelId = panelId);
+    await _selectSection(NavSectionId.dashboard);
+  }
+
+  /// 顶部提醒横幅：数据来自提醒服务的应用内通知队列。
+  Widget _buildDiaryReminderBanner() {
+    final service = _deps.diaryReminders;
+    if (service == null) {
+      return const SizedBox.shrink();
+    }
+    return ReminderBanner(
+      service: service,
+      onOpen: (notice) => unawaited(_openReminderFromBanner(notice)),
+    );
+  }
+
+  /// 点击横幅：关闭该条横幅，切到提醒中心并打开对应日期的提醒弹窗。
+  ///
+  /// 汇总横幅（启动补偿）不指向具体一条，直接打开全部提醒列表。
+  Future<void> _openReminderFromBanner(DiaryReminderNotice notice) async {
+    final service = _deps.diaryReminders;
+    if (service == null) {
+      return;
+    }
+    service.dismissNotice(notice.id);
+    setState(() => _reminderCenterTab = 0);
+    await _selectSection(NavSectionId.reminders);
+    if (!mounted) {
+      return;
+    }
+    if (notice.isSummary) {
+      await showReminderPanelDialog(context, reminders: service);
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (_) =>
+          ReminderDialog(service: service, date: notice.reminder.scheduledAt),
+    );
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) {
+      return;
+    }
+    context.showAppMessage(message);
+  }
+
+  /// 失败提示。走包装方法而不是直接用 context，避免跨 await 使用 BuildContext。
+  void _showError(String message) {
+    if (!mounted) {
+      return;
+    }
+    context.showAppError(message);
+  }
+
+  Future<void> _handleGlobalDrop(DropDoneDetails details) async {
+    // 音频文件不进文件查看器：统一加进音乐曲库（引用原位置）。
+    final audioPaths = <String>[
+      for (final item in details.files)
+        if (item.path.isNotEmpty &&
+            MusicLibraryService.isImportableFile(item.path))
+          item.path,
+    ];
+    if (audioPaths.isNotEmpty) {
+      await _importAudioDrops(audioPaths);
+      return;
+    }
+
+    if (details.files.length != 1) {
+      _showMessage('一次只能拖入一个文件');
+      return;
+    }
+
+    final item = details.files.single;
+    if (item is DropItemDirectory) {
+      _showMessage('该文件无法打开：不支持文件夹');
+      return;
+    }
+    if (item.path.isEmpty) {
+      _showMessage('该文件无法打开：无法读取文件路径');
+      return;
+    }
+
+    if (!mounted) {
+      return;
+    }
+    await _revealOpenedFile(
+      await openFileAtPath(context, item.path, controller: _workspace),
+    );
+  }
+
+  /// 把拖进来的音频文件加入曲库。
+  ///
+  /// 曲库服务与播放器页面共享同一个实例，页面会自动刷新列表。
+  Future<void> _importAudioDrops(List<String> paths) async {
+    try {
+      final result = await MusicLibraryService.sharedFor(_deps.dataDirectory)
+          .importPaths(paths, copyIntoLibrary: false);
+      final duplicateNote = result.duplicates > 0
+          ? '，跳过重复 ${result.duplicates} 首'
+          : '';
+      _showMessage(
+        result.added > 0
+            ? '已加入曲库 ${result.added} 首$duplicateNote'
+            : '这些歌曲已经在曲库里了',
+      );
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'Home',
+        '加入曲库失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      _showError('加入曲库失败：$error');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return WorkspaceScope(
+      controller: _workspace,
+      child: openFileShortcut(
+        onOpenFile: _openExternalFile,
+        child: CallbackShortcuts(
+          bindings: _globalShortcutBindings(),
+          child: Focus(
+            autofocus: true,
+            child: DropTarget(
+              onDragEntered: (_) => setState(() => _dragging = true),
+              onDragExited: (_) => setState(() => _dragging = false),
+              onDragDone: (details) {
+                setState(() => _dragging = false);
+                unawaited(_handleGlobalDrop(details));
+              },
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Scaffold(
+                    body: Row(
+                      children: [
+                        _buildSidebar(),
+                        Expanded(
+                          child: Column(
+                            children: [
+                              _buildDiaryReminderBanner(),
+                              VaultShareBanner(
+                                onManage: () => unawaited(
+                                  showVaultCliAccessDialog(
+                                    context,
+                                    dataDirectory: _deps.dataDirectory,
+                                  ),
+                                ),
+                              ),
+                              ListenableBuilder(
+                                listenable: _quickToolsListenable,
+                                builder: (context, _) {
+                                  return QuickToolsBar(
+                                    tools: _quickTools.tools,
+                                    runningCount: _quickTools.runningCount,
+                                    onToolTap: (tool) =>
+                                        unawaited(_dispatchQuickTool(tool)),
+                                    onOpenRuns: _openQuickToolRuns,
+                                    statusLights: buildHomeStatusLights(
+                                      chat: _chatService,
+                                      account: _account,
+                                      onRequestUnlock: _requestUnlock,
+                                      onOpenSettings: () =>
+                                          unawaited(_openLlmSettings()),
+                                      onOpenVault: () => unawaited(
+                                        _selectSection(NavSectionId.vault),
+                                      ),
+                                      onOpenChat: () => unawaited(
+                                        _selectSection(NavSectionId.cloud),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                              DashboardHomePanel(
+                                service: _dashboard,
+                                onOpenPanel: _openDashboardPanel,
+                              ),
+                              Expanded(
+                                child: LayoutBuilder(
+                                  builder: (context, constraints) {
+                                    final splitHeight = constraints.maxHeight;
+                                    final maxDockHeight = math.max(
+                                      0.0,
+                                      splitHeight - _mainMinHeight,
+                                    );
+                                    final minDockHeight = math.min(
+                                      _dockMinHeight,
+                                      maxDockHeight,
+                                    );
+                                    return Column(
+                                      children: [
+                                        Expanded(
+                                          child: _buildMainArea(context),
+                                        ),
+                                        if (_consoleOpen)
+                                          ValueListenableBuilder<double>(
+                                            valueListenable: _dockHeight,
+                                            builder: (context, height, _) {
+                                              final dockHeight = height
+                                                  .clamp(
+                                                    minDockHeight,
+                                                    maxDockHeight,
+                                                  )
+                                                  .toDouble();
+                                              return SizedBox(
+                                                height: dockHeight,
+                                                child: TerminalDock(
+                                                  consoleOpen: _consoleOpen,
+                                                  consoleService: _jsConsole,
+                                                  onCloseConsole: () =>
+                                                      setState(
+                                                        () => _consoleOpen =
+                                                            false,
+                                                      ),
+                                                  onResize: (delta) {
+                                                    _dockHeight.value =
+                                                        (dockHeight + delta)
+                                                            .clamp(
+                                                              minDockHeight,
+                                                              maxDockHeight,
+                                                            )
+                                                            .toDouble();
+                                                  },
+                                                ),
+                                              );
+                                            },
+                                          ),
+                                      ],
+                                    );
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (_attentionDelivery != null)
+                    AttentionHost(delivery: _attentionDelivery!),
+                  if (_dragging) const ProjectDropOverlay(),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

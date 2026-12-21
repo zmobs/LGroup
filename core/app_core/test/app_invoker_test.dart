@@ -1,0 +1,506 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:dobuilder_app_core/app_core.dart';
+import 'package:test/test.dart';
+
+void main() {
+  ProcessResult result(int exitCode, String stdout, String stderr) =>
+      ProcessResult(1, exitCode, stdout, stderr);
+
+  AppInvokeSpec spec({
+    bool supportsProjectDirectory = false,
+    bool supportsWorkingDirectory = false,
+    bool supportsSessionResume = true,
+  }) {
+    return AppInvokeSpec(
+      id: 'demo.run',
+      label: '执行 Demo 任务',
+      description: '测试用动作',
+      parameters: <String, dynamic>{
+        'type': 'object',
+        'properties': <String, dynamic>{
+          'instruction': <String, dynamic>{'type': 'string'},
+        },
+        'required': <String>['instruction'],
+      },
+      argvTemplate: const <String>['--run', '{instruction}'],
+      supportsSessionResume: supportsSessionResume,
+      supportsProjectDirectory: supportsProjectDirectory,
+      supportsWorkingDirectory: supportsWorkingDirectory,
+    );
+  }
+
+  ManagedApp appFor(AppInvokeSpec value) {
+    return ManagedApp(
+      id: 'demo',
+      name: 'Demo',
+      description: '测试应用',
+      platforms: <String, AppPlatformSpec>{
+        AppPlatforms.win64: const AppPlatformSpec(detectPaths: <String>[]),
+        AppPlatforms.mac64: const AppPlatformSpec(detectPaths: <String>[]),
+      },
+      invokes: <AppInvokeSpec>[value],
+    );
+  }
+
+  AppInvoker invoker({
+    required AppProcessRunner runner,
+    AppExecutableResolver? resolver,
+    AppRuntimeOptions options = const AppRuntimeOptions(),
+    void Function(String appId, AppRuntimeOptions options)? onSave,
+  }) {
+    return AppInvoker(
+      runner: runner,
+      resolver: resolver ?? (app, {configuredPath}) async => '/fake/demo',
+      loadRuntimeOptions: (appId) async => options,
+      saveRuntimeOptions: (appId, next) async => onSave?.call(appId, next),
+    );
+  }
+
+  test('缺少必填参数时拒绝，不启动进程', () async {
+    var calls = 0;
+    final value = spec();
+    final demo = appFor(value);
+    final resultValue = await invoker(
+      runner:
+          (
+            exe,
+            args, {
+            Duration timeout = const Duration(seconds: 120),
+            String? workingDirectory,
+          }) async {
+            calls++;
+            return result(0, '', '');
+          },
+    ).invoke(demo, value, const <String, dynamic>{});
+
+    expect(resultValue.outcome, AppInvokeOutcome.invalidArguments);
+    expect(calls, 0);
+  });
+
+  test('可执行文件缺失时返回 notInstalled', () async {
+    final value = spec();
+    final demo = appFor(value);
+    final resultValue = await invoker(
+      runner: (
+        exe,
+        args, {
+        Duration timeout = const Duration(seconds: 120),
+        String? workingDirectory,
+      }) async => result(0, '', ''),
+      resolver: (app, {configuredPath}) async => null,
+    ).invoke(demo, value, <String, dynamic>{'instruction': '任务'});
+
+    expect(resultValue.outcome, AppInvokeOutcome.notInstalled);
+    expect(resultValue.ok, isFalse);
+  });
+
+  test('参数作为独立 argv 元素传入，成功返回 stdout', () async {
+    final value = spec();
+    final demo = appFor(value);
+    List<String>? captured;
+    final resultValue = await invoker(
+      runner:
+          (
+            exe,
+            args, {
+            Duration timeout = const Duration(seconds: 120),
+            String? workingDirectory,
+          }) async {
+            captured = args;
+            return result(0, '{"result":"ok"}', '');
+          },
+    ).invoke(demo, value, <String, dynamic>{'instruction': '总结周报'});
+
+    expect(resultValue.outcome, AppInvokeOutcome.launched);
+    expect(resultValue.stdout, '{"result":"ok"}');
+    expect(captured, <String>['--run', '总结周报']);
+  });
+
+  test('超时返回 timedOut', () async {
+    final value = spec();
+    final demo = appFor(value);
+    final resultValue = await invoker(
+      runner: (
+        exe,
+        args, {
+        Duration timeout = const Duration(seconds: 120),
+        String? workingDirectory,
+      }) async => throw TimeoutException('slow'),
+    ).invoke(demo, value, <String, dynamic>{'instruction': '任务'});
+
+    expect(resultValue.outcome, AppInvokeOutcome.timedOut);
+  });
+
+  test('任务会话优先于本机全局会话，且不写回全局会话', () async {
+    final value = spec();
+    final demo = appFor(value);
+    List<String>? captured;
+    AppRuntimeOptions? saved;
+    final resultValue =
+        await invoker(
+          runner:
+              (
+                exe,
+                args, {
+                Duration timeout = const Duration(seconds: 120),
+                String? workingDirectory,
+              }) async {
+                captured = args;
+                return result(0, '{"session_id":"sess_new"}', '');
+              },
+          options: const AppRuntimeOptions(
+            resumeSession: true,
+            sessionId: 'sess_global',
+          ),
+          onSave: (appId, next) => saved = next,
+        ).invoke(
+          demo,
+          value,
+          <String, dynamic>{'instruction': '第二轮'},
+          resumeSessionId: 'sess_task',
+          sessionScoped: true,
+        );
+
+    expect(captured, containsAllInOrder(<String>['--resume', 'sess_task']));
+    expect(resultValue.sessionId, 'sess_new');
+    expect(saved, isNull);
+  });
+
+  test('需要项目目录但未设置时规范失败', () async {
+    final value = spec(supportsWorkingDirectory: true);
+    final demo = appFor(value);
+    var calls = 0;
+    final resultValue = await invoker(
+      runner:
+          (
+            exe,
+            args, {
+            Duration timeout = const Duration(seconds: 120),
+            String? workingDirectory,
+          }) async {
+            calls++;
+            return result(0, '', '');
+          },
+    ).invoke(demo, value, <String, dynamic>{'instruction': '任务'});
+
+    expect(resultValue.outcome, AppInvokeOutcome.invalidArguments);
+    expect(calls, 0);
+  });
+
+  test('stderr 中疑似凭据的行被过滤', () async {
+    final value = spec();
+    final demo = appFor(value);
+    final resultValue = await invoker(
+      runner: (
+        exe,
+        args, {
+        Duration timeout = const Duration(seconds: 120),
+        String? workingDirectory,
+      }) async => result(2, '', 'Authorization: Bearer abc\nbad exit'),
+    ).invoke(demo, value, <String, dynamic>{'instruction': '任务'});
+
+    expect(resultValue.outcome, AppInvokeOutcome.failed);
+    expect(resultValue.stderr, contains('bad exit'));
+    expect(resultValue.stderr, isNot(contains('Bearer')));
+  });
+
+  test('可选参数组未填时整组省略，填写后按独立 argv 追加', () async {
+    final value = AppInvokeSpec(
+      id: 'demo.run',
+      label: '执行 Demo 任务',
+      description: '测试可选参数',
+      parameters: <String, dynamic>{
+        'type': 'object',
+        'properties': <String, dynamic>{
+          'instruction': <String, dynamic>{'type': 'string'},
+          'model': <String, dynamic>{'type': 'string'},
+        },
+        'required': <String>['instruction'],
+      },
+      argvTemplate: const <String>['run', '{instruction}'],
+      optionalArgvGroups: const <List<String>>[
+        <String>['-m', '{model}'],
+      ],
+    );
+    final demo = appFor(value);
+    final captured = <List<String>>[];
+    final testInvoker = invoker(
+      runner:
+          (
+            exe,
+            args, {
+            Duration timeout = const Duration(seconds: 120),
+            String? workingDirectory,
+          }) async {
+            captured.add(List<String>.from(args));
+            return result(0, 'ok', '');
+          },
+    );
+    await testInvoker.invoke(demo, value, <String, dynamic>{
+      'instruction': '任务',
+    });
+    await testInvoker.invoke(demo, value, <String, dynamic>{
+      'instruction': '任务',
+      'model': 'provider/model',
+    });
+    expect(captured[0], <String>['run', '任务']);
+    expect(captured[1], <String>['run', '任务', '-m', 'provider/model']);
+  });
+
+  test('OpenCode 事件流提取会话与回复，续接用 --session', () async {
+    final value = AppInvokeSpec(
+      id: 'demo.run',
+      label: '执行 Demo 任务',
+      description: '测试事件流',
+      parameters: <String, dynamic>{
+        'type': 'object',
+        'properties': <String, dynamic>{
+          'instruction': <String, dynamic>{'type': 'string'},
+        },
+        'required': <String>['instruction'],
+      },
+      argvTemplate: const <String>['run', '{instruction}', '--format', 'json'],
+      supportsSessionResume: true,
+      resumeFlag: '--session',
+      outputFormat: AppInvokeOutputFormat.opencodeEvents,
+    );
+    final demo = appFor(value);
+    List<String>? captured;
+    final resultValue =
+        await invoker(
+          runner:
+              (
+                exe,
+                args, {
+                Duration timeout = const Duration(seconds: 120),
+                String? workingDirectory,
+              }) async {
+                captured = args;
+                return result(
+                  0,
+                  <String>[
+                    '{"type":"step_start","sessionID":"ses_abc"}',
+                    '{"type":"text","text":"第一段"}',
+                    '{"type":"text","text":"最终回复"}',
+                  ].join('\n'),
+                  '',
+                );
+              },
+        ).invoke(
+          demo,
+          value,
+          <String, dynamic>{'instruction': '任务'},
+          resumeSessionId: 'ses_abc',
+          sessionScoped: true,
+        );
+
+    expect(captured, containsAllInOrder(<String>['--session', 'ses_abc']));
+    expect(captured, isNot(contains('--resume')));
+    expect(resultValue.outcome, AppInvokeOutcome.launched);
+    expect(resultValue.sessionId, 'ses_abc');
+    expect(resultValue.reply, '最终回复');
+  });
+
+  test('WorkBuddy JSON 输出提取 result 作为回复', () async {
+    final value = AppInvokeSpec(
+      id: 'demo.run',
+      label: '执行 Demo 任务',
+      description: '测试 JSON 输出',
+      parameters: <String, dynamic>{
+        'type': 'object',
+        'properties': <String, dynamic>{
+          'instruction': <String, dynamic>{'type': 'string'},
+        },
+        'required': <String>['instruction'],
+      },
+      argvTemplate: const <String>['-p', '{instruction}'],
+      supportsSessionResume: true,
+      outputFormat: AppInvokeOutputFormat.jsonObject,
+    );
+    final demo = appFor(value);
+    final resultValue =
+        await invoker(
+          runner: (
+            exe,
+            args, {
+            Duration timeout = const Duration(seconds: 120),
+            String? workingDirectory,
+          }) async => result(0, '{"result":"完成","session_id":"sess_new"}', ''),
+        ).invoke(demo, value, <String, dynamic>{
+          'instruction': '任务',
+        }, sessionScoped: true);
+
+    expect(resultValue.sessionId, 'sess_new');
+    expect(resultValue.reply, '完成');
+  });
+
+  test('streaming 动作逐行提取 phase 并按 seq 单调上报', () async {
+    final value = AppInvokeSpec(
+      id: 'demo.run',
+      label: '执行 Demo 任务',
+      description: '测试流式进度',
+      parameters: <String, dynamic>{
+        'type': 'object',
+        'properties': <String, dynamic>{
+          'instruction': <String, dynamic>{'type': 'string'},
+        },
+        'required': <String>['instruction'],
+      },
+      argvTemplate: const <String>['run', '{instruction}', '--format', 'json'],
+      supportsSessionResume: true,
+      streaming: true,
+      outputFormat: AppInvokeOutputFormat.opencodeEvents,
+    );
+    final demo = appFor(value);
+    final stdout = StreamController<List<int>>();
+    final exit = Completer<int>();
+    final phases = <String>[];
+    final seqs = <int>[];
+    final notes = <String>[];
+    String? sessionId;
+
+    final testInvoker = AppInvoker(
+      resolver: (app, {configuredPath}) async => '/fake/opencode',
+      processStarter: (exe, args, {String? workingDirectory}) async =>
+          _FakeProcess(stdout: stdout.stream, exitCode: exit.future),
+      loadRuntimeOptions: (appId) async => const AppRuntimeOptions(),
+      saveRuntimeOptions: (appId, options) async {},
+    );
+
+    final pending = testInvoker.invoke(
+      demo,
+      value,
+      <String, dynamic>{'instruction': '任务'},
+      sessionScoped: true,
+      onPhase: (phase, seq, note) {
+        phases.add(phase);
+        seqs.add(seq);
+        notes.add(note);
+      },
+    );
+
+    stdout.add(
+      utf8.encode(
+        <String>[
+              '{"type":"step_start","sessionID":"ses_stream"}',
+              '{"type":"tool_use","part":{"type":"tool_use","tool":"bash"}}',
+              '{"type":"step_finish"}',
+              '{"type":"session.idle"}',
+              '{"type":"text","text":"最终回复"}',
+            ].join('\n') +
+            '\n',
+      ),
+    );
+    await stdout.close();
+    exit.complete(0);
+    final resultValue = await pending;
+
+    expect(resultValue.outcome, AppInvokeOutcome.launched);
+    expect(resultValue.sessionId, 'ses_stream');
+    expect(resultValue.reply, '最终回复');
+    expect(phases, <String>['thinking', 'tool_call', 'working', 'done']);
+    expect(seqs, <int>[1, 2, 3, 4]);
+    expect(notes[1], 'bash');
+  });
+
+  test('取消探针命中时终止进程并返回 canceled', () async {
+    final value = AppInvokeSpec(
+      id: 'demo.run',
+      label: '执行 Demo 任务',
+      description: '测试取消',
+      parameters: <String, dynamic>{
+        'type': 'object',
+        'properties': <String, dynamic>{
+          'instruction': <String, dynamic>{'type': 'string'},
+        },
+        'required': <String>['instruction'],
+      },
+      argvTemplate: const <String>['run', '{instruction}', '--format', 'json'],
+      supportsSessionResume: true,
+      streaming: true,
+      outputFormat: AppInvokeOutputFormat.opencodeEvents,
+    );
+    final demo = appFor(value);
+    final stdout = StreamController<List<int>>();
+    final exit = Completer<int>();
+    var canceled = false;
+    var killed = false;
+
+    final testInvoker = AppInvoker(
+      resolver: (app, {configuredPath}) async => '/fake/opencode',
+      processStarter: (exe, args, {String? workingDirectory}) async =>
+          _FakeProcess(
+            stdout: stdout.stream,
+            exitCode: exit.future,
+            onKill: () {
+              killed = true;
+              stdout.close();
+              if (!exit.isCompleted) {
+                exit.complete(-1);
+              }
+            },
+          ),
+      processKiller: (process) async {
+        if (process is _FakeProcess) {
+          process.onKill?.call();
+        }
+      },
+      loadRuntimeOptions: (appId) async => const AppRuntimeOptions(),
+      saveRuntimeOptions: (appId, options) async {},
+    );
+
+    final pending = testInvoker.invoke(
+      demo,
+      value,
+      <String, dynamic>{'instruction': '任务'},
+      sessionScoped: true,
+      onPhase: (phase, seq, note) {},
+      isCanceled: () => canceled,
+    );
+
+    stdout.add(utf8.encode('{"type":"step_start","sessionID":"ses_x"}\n'));
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    canceled = true;
+    final resultValue = await pending;
+
+    expect(resultValue.outcome, AppInvokeOutcome.canceled);
+    expect(killed, isTrue);
+  });
+}
+
+/// 流式执行测试替身：只提供 invoker 读取的 stdout / stderr / exitCode / kill。
+class _FakeProcess implements Process {
+  _FakeProcess({
+    required this.stdout,
+    required this.exitCode,
+    Stream<List<int>>? stderrStream,
+    this.onKill,
+    this.pid = 999999,
+  }) : stderr = stderrStream ?? const Stream<List<int>>.empty();
+
+  @override
+  final int pid;
+
+  @override
+  final Stream<List<int>> stdout;
+
+  @override
+  final Stream<List<int>> stderr;
+
+  @override
+  final Future<int> exitCode;
+
+  final void Function()? onKill;
+
+  @override
+  bool kill([ProcessSignal signal = ProcessSignal.sigterm]) {
+    onKill?.call();
+    return true;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}

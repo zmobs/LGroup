@@ -1,0 +1,715 @@
+import 'dart:async';
+
+import 'package:dobuilder_chat_core/dobuilder_chat_core.dart';
+import 'package:flutter/material.dart';
+
+import 'package:dobuilder_app_kit/core/app_confirm.dart';
+import 'package:dobuilder_app_kit/core/app_feedback.dart';
+import 'package:dobuilder_app_kit/core/design_tokens.dart';
+import 'package:dobuilder_app_kit/services/chat/account_controller.dart';
+import 'package:dobuilder_app_kit/services/chat/account_service.dart';
+import 'package:dobuilder_app_kit/widgets/chat_name_avatar.dart';
+import 'package:dobuilder_app_kit/widgets/page_header.dart';
+import 'package:dobuilder_app_kit/widgets/text_prompt_dialog.dart';
+
+/// 用户聊天室：主体聊天室目录 + 纯文本房间。
+///
+/// 与「终端聊天室」的分工：
+/// - 终端聊天室 = 自己多台设备之间的私有房间（终端 token，有任务群/远程应用会话）；
+/// - 用户聊天室 = 不同账号之间的共享房间（账号会话，纯文本，v0 没有机器人/文件）。
+///
+/// 账号登录不再是这一页的表单：登录在左下角账号按钮弹出的对话框里，本页只读
+/// 全局 [AccountController]。未登录时显示「登录账号」，不 push 新窗口（由主壳
+/// 打开账号对话框）。
+class UserRoomsPage extends StatefulWidget {
+  const UserRoomsPage({
+    super.key,
+    required this.controller,
+    this.isActive = true,
+    this.serverUrl = '',
+    this.onGoToAccount,
+  });
+
+  /// 全局账号状态（组合根创建，账号对话框 / 本页 / 终端聊天室共用）。
+  final AccountController controller;
+
+  /// 只有当前分区被选中时才加载（与其它云端页面同一约定）。
+  final bool isActive;
+
+  /// 客户端解析出的 Worker 地址（未登录时展示）。
+  final String serverUrl;
+
+  /// 未登录时的引导：打开账号对话框（不 push 新窗口）。
+  final VoidCallback? onGoToAccount;
+
+  @override
+  State<UserRoomsPage> createState() => _UserRoomsPageState();
+}
+
+class _UserRoomsPageState extends State<UserRoomsPage> {
+  AccountService get _account => widget.controller.service;
+
+  bool _loading = true;
+  String _error = '';
+  List<SharedRoomInfo> _rooms = const <SharedRoomInfo>[];
+  SharedRoomInfo? _openRoom;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_handleControllerChanged);
+    unawaited(_init());
+  }
+
+  @override
+  void didUpdateWidget(covariant UserRoomsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_handleControllerChanged);
+      widget.controller.addListener(_handleControllerChanged);
+    }
+    if (!oldWidget.isActive && widget.isActive) {
+      unawaited(_refreshRooms());
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_handleControllerChanged);
+    super.dispose();
+  }
+
+  void _handleControllerChanged() {
+    if (!mounted) {
+      return;
+    }
+    if (!widget.controller.signedIn) {
+      // 退出登录 / 换账号：房间目录属于上一个账号，必须清掉，避免串数据。
+      if (_rooms.isNotEmpty || _openRoom != null || _error.isNotEmpty) {
+        setState(() {
+          _rooms = const <SharedRoomInfo>[];
+          _openRoom = null;
+          _error = '';
+        });
+      }
+      return;
+    }
+    setState(() {});
+    if (_rooms.isEmpty && !_loading) {
+      unawaited(_refreshRooms());
+    }
+  }
+
+  Future<void> _init() async {
+    if (widget.controller.signedIn) {
+      await _refreshRooms();
+    }
+    if (mounted) {
+      setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _refreshRooms() async {
+    if (!widget.controller.signedIn) {
+      return;
+    }
+    try {
+      final rooms = await _account.rooms();
+      if (mounted) {
+        setState(() {
+          _rooms = rooms;
+          _error = '';
+        });
+      }
+    } on AccountException catch (error) {
+      if (mounted) {
+        setState(() => _error = error.message);
+      }
+    }
+  }
+
+  Future<void> _join(SharedRoomInfo room) async {
+    try {
+      await _account.joinRoom(room.id);
+      await _refreshRooms();
+    } on AccountException catch (error) {
+      if (mounted) {
+        context.showAppError(error.message);
+      }
+    }
+  }
+
+  Future<void> _archive(SharedRoomInfo room) async {
+    final confirmed = await showAppConfirm(
+      context,
+      title: '归档聊天室「${room.name}」',
+      message: '归档后成员不能再进入，历史消息按 7 天保留期清理。',
+      actionLabel: '归档',
+    );
+    if (!confirmed) {
+      return;
+    }
+    try {
+      await _account.deleteRoom(room.id);
+      await _refreshRooms();
+    } on AccountException catch (error) {
+      if (mounted) {
+        context.showAppError(error.message);
+      }
+    }
+  }
+
+  Future<void> _createRoom() async {
+    final name = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => const TextPromptDialog(
+        title: '新建聊天室',
+        label: '聊天室名称',
+        confirmLabel: '创建',
+      ),
+    );
+    if (name == null || name.isEmpty) {
+      return;
+    }
+    try {
+      await _account.createRoom(name);
+      await _refreshRooms();
+    } on AccountException catch (error) {
+      if (mounted) {
+        context.showAppError(error.message);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final room = _openRoom;
+    if (room != null) {
+      return _SharedRoomChatView(
+        key: ValueKey<String>('shared-room-${room.id}'),
+        room: room,
+        account: _account,
+        onBack: () => setState(() => _openRoom = null),
+      );
+    }
+    final signedIn = widget.controller.signedIn;
+    return Padding(
+      padding: AppSpacing.pagePadding,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          PageHeader(
+            title: '用户聊天室',
+            subtitle: signedIn
+                ? '登录账号之间的共享聊天室 · 纯文本（v0 没有机器人与文件）'
+                : '云端模块需要先登录账号',
+            trailing: signedIn
+                ? Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      TextButton.icon(
+                        onPressed: widget.onGoToAccount,
+                        icon: const Icon(Icons.person_outline, size: 16),
+                        label: const Text('账号'),
+                      ),
+                    ],
+                  )
+                : null,
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Expanded(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : signedIn
+                ? _buildRoomList(context)
+                : _buildNeedLogin(context),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNeedLogin(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Icon(Icons.lock_open_rounded, size: 32, color: scheme.primary),
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              '登录后才能进入用户聊天室',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: AppTextSizes.title,
+                fontWeight: FontWeight.w600,
+                color: scheme.onSurface,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              '用户聊天室是不同账号之间的共享房间，需要账号会话来认成员身份。'
+              '登录后本机还会自动获得一个终端，分身对话同时可用。',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: AppTextSizes.caption,
+                color: scheme.outline,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            FilledButton.icon(
+              onPressed: widget.onGoToAccount,
+              icon: const Icon(Icons.login_rounded, size: 16),
+              label: const Text('登录账号'),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            Text(
+              '服务器：${widget.serverUrl}',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: AppTextSizes.caption,
+                color: scheme.outline,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRoomList(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final user = widget.controller.user;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Icon(Icons.person_outline, size: 16, color: scheme.primary),
+            const SizedBox(width: AppSpacing.xs),
+            Expanded(
+              child: Text(
+                '${user?.email ?? ''}'
+                '${user?.isOwner == true ? ' · 主账号' : ''}',
+                style: TextStyle(
+                  fontSize: AppTextSizes.caption,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+            if (user?.isOwner == true)
+              TextButton.icon(
+                onPressed: _createRoom,
+                icon: const Icon(Icons.add_rounded, size: 16),
+                label: const Text('新建聊天室'),
+              ),
+            IconButton(
+              tooltip: '刷新',
+              onPressed: _refreshRooms,
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        if (_error.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+            child: Text(
+              _error,
+              style: TextStyle(
+                fontSize: AppTextSizes.caption,
+                color: scheme.error,
+              ),
+            ),
+          ),
+        Expanded(
+          child: _rooms.isEmpty
+              ? Center(
+                  child: Text(
+                    '还没有可用的聊天室',
+                    style: TextStyle(color: scheme.outline),
+                  ),
+                )
+              : ListView.separated(
+                  itemCount: _rooms.length,
+                  separatorBuilder: (_, _) =>
+                      const SizedBox(height: AppSpacing.xs),
+                  itemBuilder: (context, index) {
+                    final room = _rooms[index];
+                    return _RoomTile(
+                      room: room,
+                      onEnter: () => setState(() => _openRoom = room),
+                      onJoin: () => _join(room),
+                      onArchive: () => _archive(room),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+class _RoomTile extends StatelessWidget {
+  const _RoomTile({
+    required this.room,
+    required this.onEnter,
+    required this.onJoin,
+    required this.onArchive,
+  });
+
+  final SharedRoomInfo room;
+  final VoidCallback onEnter;
+  final VoidCallback onJoin;
+  final VoidCallback onArchive;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm,
+      ),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
+      ),
+      child: Row(
+        children: <Widget>[
+          Icon(Icons.forum_outlined, size: 20, color: scheme.primary),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  room.name,
+                  style: TextStyle(
+                    fontSize: AppTextSizes.body,
+                    fontWeight: FontWeight.w600,
+                    color: scheme.onSurface,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${room.members} 位成员 · ${room.joinPolicy == 'open' ? '开放加入' : '需审批'}',
+                  style: TextStyle(
+                    fontSize: AppTextSizes.caption,
+                    color: scheme.outline,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (room.joined)
+            FilledButton(onPressed: onEnter, child: const Text('进入'))
+          else
+            OutlinedButton(onPressed: onJoin, child: const Text('加入')),
+          if (room.canDelete) ...<Widget>[
+            const SizedBox(width: AppSpacing.xs),
+            IconButton(
+              tooltip: '归档聊天室',
+              onPressed: onArchive,
+              icon: const Icon(Icons.archive_outlined, size: 18),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// 单个共享房间的纯文本聊天。
+class _SharedRoomChatView extends StatefulWidget {
+  const _SharedRoomChatView({
+    super.key,
+    required this.room,
+    required this.account,
+    required this.onBack,
+  });
+
+  final SharedRoomInfo room;
+  final AccountService account;
+  final VoidCallback onBack;
+
+  @override
+  State<_SharedRoomChatView> createState() => _SharedRoomChatViewState();
+}
+
+class _SharedRoomChatViewState extends State<_SharedRoomChatView> {
+  ChatSession? _session;
+  final TextEditingController _composer = TextEditingController();
+  final ScrollController _scroll = ScrollController();
+  bool _connecting = true;
+  String _error = '';
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_connect());
+  }
+
+  @override
+  void dispose() {
+    _session?.removeListener(_onSessionChanged);
+    _session?.dispose();
+    _composer.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _connect() async {
+    try {
+      final access = await widget.account.ensureAccess();
+      if (access == null) {
+        throw const AccountException('请先登录');
+      }
+      final session = ChatSession(
+        credentials: ChatCredentials(
+          serverUrl: widget.account.serverUrl,
+          terminalId: widget.account.user!.id,
+          token: access,
+          room: 'g_${widget.room.id}',
+          displayName: widget.account.user!.displayName,
+          avatar: widget.account.user!.avatar,
+        ),
+        role: 'user',
+      );
+      session.addListener(_onSessionChanged);
+      _session = session;
+      await session.connect();
+      if (!session.isConnected) {
+        _error = '连接失败，请稍后重试';
+      }
+    } on AccountException catch (error) {
+      _error = error.message;
+    } catch (error) {
+      _error = '连接失败：$error';
+    } finally {
+      if (mounted) {
+        setState(() => _connecting = false);
+        _scrollToBottom();
+      }
+    }
+  }
+
+  void _onSessionChanged() {
+    if (!mounted) {
+      return;
+    }
+    setState(() {});
+    _scrollToBottom();
+  }
+
+  void _scrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_scroll.hasClients) {
+        return;
+      }
+      _scroll.jumpTo(_scroll.position.maxScrollExtent);
+    });
+  }
+
+  void _send() {
+    final text = _composer.text.trim();
+    if (text.isEmpty) {
+      return;
+    }
+    final session = _session;
+    final id = session?.sendText(text);
+    if (id == null) {
+      setState(() => _error = '还没有连上聊天室，稍后再试');
+      return;
+    }
+    _composer.clear();
+    setState(() => _error = '');
+  }
+
+  String _stateLabel(ChatSession session) {
+    if (session.isConnected) {
+      return '已连接';
+    }
+    return switch (session.state) {
+      ChatConnectionState.connecting => '连接中…',
+      ChatConnectionState.error => '连接失败',
+      ChatConnectionState.disconnected => '未连接',
+      ChatConnectionState.connected => '已连接',
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final session = _session;
+    final messages = session?.messages ?? const <ChatMessage>[];
+    return Padding(
+      padding: AppSpacing.pagePadding,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              IconButton(
+                tooltip: '返回聊天室列表',
+                onPressed: widget.onBack,
+                icon: const Icon(Icons.arrow_back_rounded),
+              ),
+              Expanded(
+                child: Text(
+                  widget.room.name,
+                  style: TextStyle(
+                    fontSize: AppTextSizes.title,
+                    fontWeight: FontWeight.w700,
+                    color: scheme.onSurface,
+                  ),
+                ),
+              ),
+              Text(
+                session == null ? '连接中…' : _stateLabel(session),
+                style: TextStyle(
+                  fontSize: AppTextSizes.caption,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Text(
+                '${session?.members.length ?? widget.room.members} 人',
+                style: TextStyle(
+                  fontSize: AppTextSizes.caption,
+                  color: scheme.outline,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          if (_error.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+              child: Text(
+                _error,
+                style: TextStyle(
+                  fontSize: AppTextSizes.caption,
+                  color: scheme.error,
+                ),
+              ),
+            ),
+          Expanded(
+            child: _connecting
+                ? const Center(child: CircularProgressIndicator())
+                : messages.isEmpty
+                ? Center(
+                    child: Text(
+                      '还没有消息，说点什么吧',
+                      style: TextStyle(color: scheme.outline),
+                    ),
+                  )
+                : ListView.builder(
+                    controller: _scroll,
+                    padding: const EdgeInsets.symmetric(
+                      vertical: AppSpacing.sm,
+                    ),
+                    itemCount: messages.length,
+                    itemBuilder: (context, index) {
+                      final message = messages[index];
+                      final self = message.from.id == widget.account.user?.id;
+                      return _MessageBubble(message: message, self: self);
+                    },
+                  ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: TextField(
+                  controller: _composer,
+                  minLines: 1,
+                  maxLines: 4,
+                  textInputAction: TextInputAction.send,
+                  onSubmitted: (_) => _send(),
+                  decoration: const InputDecoration(
+                    hintText: '发消息给这个聊天室…',
+                    isDense: true,
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              FilledButton.icon(
+                onPressed: session?.isConnected == true ? _send : null,
+                icon: const Icon(Icons.send_rounded, size: 16),
+                label: const Text('发送'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MessageBubble extends StatelessWidget {
+  const _MessageBubble({required this.message, required this.self});
+
+  final ChatMessage message;
+  final bool self;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final time = message.createdAt;
+    final stamp =
+        '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
+    return Align(
+      alignment: self ? Alignment.centerRight : Alignment.centerLeft,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: AppSpacing.xs),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.sm,
+          vertical: AppSpacing.xs,
+        ),
+        constraints: const BoxConstraints(maxWidth: 520),
+        decoration: BoxDecoration(
+          color: self ? scheme.primaryContainer : scheme.surfaceContainerHigh,
+          borderRadius: BorderRadius.circular(AppRadii.md),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                NameAvatar(
+                  name: message.from.name,
+                  avatar: message.from.avatar,
+                  radius: 9,
+                ),
+                const SizedBox(width: AppSpacing.xxs),
+                Text(
+                  '${self ? '我' : message.from.name} · $stamp',
+                  style: TextStyle(
+                    fontSize: AppTextSizes.caption,
+                    color: self
+                        ? scheme.onPrimaryContainer.withValues(alpha: 0.8)
+                        : scheme.outline,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 2),
+            SelectableText(
+              message.text,
+              style: TextStyle(
+                fontSize: AppTextSizes.body,
+                color: self ? scheme.onPrimaryContainer : scheme.onSurface,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

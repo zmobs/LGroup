@@ -1,0 +1,921 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
+
+import 'package:dobuilder_app_kit/core/app_feedback.dart';
+import 'package:dobuilder_app_kit/core/app_logger.dart';
+import 'package:dobuilder_app_kit/core/design_tokens.dart';
+import 'package:dobuilder_app_kit/core/unsaved_changes_guard.dart';
+import 'package:dobuilder_app_kit/data/app_config.dart';
+import 'package:dobuilder_app_kit/services/file_open_registry.dart';
+import 'package:dobuilder_app_kit/services/project_file_service.dart';
+import 'package:dobuilder_app_kit/services/shell_service.dart';
+import 'package:dobuilder_app_kit/widgets/empty_state.dart';
+import 'package:dobuilder_app_kit/widgets/file_editor_session.dart';
+import 'package:dobuilder_app_kit/widgets/file_viewer_panel.dart';
+import 'package:dobuilder_app_kit/widgets/page_header.dart';
+import 'package:dobuilder_app_kit/widgets/project_file_tree.dart';
+
+enum _UnsavedAction { save, discard, cancel }
+
+/// 通用文件浏览器：打开任意文件夹，按 [FileOpenRegistry] 把文件交给对应查看器。
+///
+/// 只读浏览，不做新建/重命名/删除；个人数据目录在选根、列目录、打开三处都被
+/// 挡住，避免绕过保险箱门禁（扩展能力组本身没有解锁门禁）。
+class FilesPage extends StatefulWidget {
+  const FilesPage({
+    super.key,
+    required this.dataDirectory,
+    this.isActive = true,
+    this.config,
+    this.onPlayAudio,
+  });
+
+  final Directory dataDirectory;
+
+  /// 页面是否处于前台；未激活前不做磁盘 IO。`IndexedStack` 会同时挂载所有页面。
+  final bool isActive;
+
+  /// 配置实例；测试注入临时目录，生产传 null 走 [AppConfig.instance]。
+  final AppConfig? config;
+
+  /// 音频交给音乐模块播放；未注入时回退到系统默认程序。
+  final Future<void> Function(String path)? onPlayAudio;
+
+  @override
+  State<FilesPage> createState() => _FilesPageState();
+}
+
+class _FilesPageState extends State<FilesPage> {
+  static const ShellService _shell = ShellService();
+
+  String? _rootPath;
+  final Map<String, List<ProjectFileItem>> _children =
+      <String, List<ProjectFileItem>>{};
+  final Set<String> _expanded = <String>{};
+  final Set<String> _loadingDirectories = <String>{};
+  final Set<String> _failedDirectories = <String>{};
+  bool _treeLoading = false;
+  String? _treeError;
+
+  String? _selectedPath;
+  FileEditorSession? _session;
+
+  bool _started = false;
+  VoidCallback? _unregisterGuard;
+
+  AppConfig get _config => widget.config ?? AppConfig.instance;
+
+  String get _normalizedDataDirectory =>
+      p.normalize(p.absolute(widget.dataDirectory.path));
+
+  String? _resolvedDataDirectory;
+
+  @override
+  void initState() {
+    super.initState();
+    _unregisterGuard = UnsavedChangesGuard.register(_flushUnsaved);
+    _startIfActive();
+  }
+
+  @override
+  void didUpdateWidget(FilesPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isActive && !oldWidget.isActive) {
+      _startIfActive();
+    }
+  }
+
+  @override
+  void dispose() {
+    _unregisterGuard?.call();
+    _unregisterGuard = null;
+    _session?.dispose();
+    _session = null;
+    super.dispose();
+  }
+
+  void _startIfActive() {
+    if (_started || !widget.isActive) {
+      return;
+    }
+    _started = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        unawaited(_restoreRoot());
+      }
+    });
+  }
+
+  Future<void> _restoreRoot() async {
+    String? saved;
+    try {
+      saved = await _config.readFilesPageDirectory();
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Files',
+        '读取上次打开的文件夹失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+    if (!mounted || saved == null || saved.trim().isEmpty) {
+      return;
+    }
+    if (!Directory(saved).existsSync() || _isBlocked(saved)) {
+      return;
+    }
+    await _openRoot(saved, persist: false);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 目录加载
+
+  Future<void> _openRoot(String path, {bool persist = true}) async {
+    final normalized = p.normalize(p.absolute(path));
+    if (_isBlocked(normalized)) {
+      _showError('个人数据请从日记、保险柜、资料库等分区打开');
+      return;
+    }
+    if (!await _confirmUnsaved()) {
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+
+    setState(() {
+      _retireSession();
+      _selectedPath = null;
+      _rootPath = normalized;
+      _children.clear();
+      _expanded.clear();
+      _loadingDirectories.clear();
+      _failedDirectories.clear();
+      _treeError = null;
+      _treeLoading = true;
+    });
+
+    if (persist) {
+      unawaited(_persistRoot(normalized));
+    }
+    await _loadDirectory(normalized, isRoot: true);
+  }
+
+  Future<void> _persistRoot(String path) async {
+    try {
+      await _config.writeFilesPageDirectory(path);
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Files',
+        '记住文件夹失败：$path',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  Future<void> _loadDirectory(String path, {bool isRoot = false}) async {
+    if (_loadingDirectories.contains(path)) {
+      return;
+    }
+    if (!isRoot && _children.containsKey(path)) {
+      return;
+    }
+    setState(() {
+      _loadingDirectories.add(path);
+      _failedDirectories.remove(path);
+      if (isRoot) {
+        _treeLoading = true;
+        _treeError = null;
+      }
+    });
+
+    try {
+      final items = await ProjectFileService.listDirectory(path);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        // 数据目录整棵子树不进入浏览范围：即使根目录包含它，树里也不出现。
+        _children[path] = items
+            .where((item) => !_isBlocked(item.path))
+            .toList(growable: false);
+        _loadingDirectories.remove(path);
+        if (isRoot) {
+          _treeLoading = false;
+        }
+      });
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'Files',
+        '读取目录失败：$path',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _loadingDirectories.remove(path);
+        _failedDirectories.add(path);
+        if (isRoot) {
+          _treeLoading = false;
+          _treeError = '$error';
+        }
+      });
+      if (!isRoot) {
+        _showError('$error');
+      }
+    }
+  }
+
+  void _toggleDirectory(ProjectFileItem item) {
+    if (_expanded.contains(item.path)) {
+      setState(() => _expanded.remove(item.path));
+      return;
+    }
+    setState(() => _expanded.add(item.path));
+    unawaited(_loadDirectory(item.path));
+  }
+
+  Future<void> _reloadTree() async {
+    final root = _rootPath;
+    if (root == null) {
+      return;
+    }
+    setState(() {
+      _children.clear();
+      _expanded.clear();
+      _failedDirectories.clear();
+      _loadingDirectories.clear();
+      _treeError = null;
+      _treeLoading = true;
+    });
+    await _loadDirectory(root, isRoot: true);
+  }
+
+  Future<void> _goUp() async {
+    final root = _rootPath;
+    if (root == null) {
+      return;
+    }
+    final parent = Directory(root).parent.path;
+    if (p.equals(parent, root)) {
+      return;
+    }
+    await _openRoot(parent);
+  }
+
+  // ---------------------------------------------------------------------------
+  // 打开文件
+
+  Future<void> _pickFolder() async {
+    String? picked;
+    try {
+      picked = await FilePicker.platform.getDirectoryPath(dialogTitle: '打开文件夹');
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'Files',
+        '打开文件夹选择器失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) {
+        _showError('打开文件夹选择器失败：$error');
+      }
+      return;
+    }
+    if (picked == null || picked.trim().isEmpty || !mounted) {
+      return;
+    }
+    await _openRoot(picked);
+  }
+
+  Future<void> _pickFile() async {
+    FilePickerResult? result;
+    try {
+      result = await FilePicker.platform.pickFiles(dialogTitle: '打开文件');
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'Files',
+        '打开文件选择器失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) {
+        _showError('打开文件选择器失败：$error');
+      }
+      return;
+    }
+    final path = result?.files.single.path;
+    if (path == null || path.trim().isEmpty || !mounted) {
+      return;
+    }
+    await _openPath(path);
+  }
+
+  Future<void> _openItem(ProjectFileItem item) async {
+    if (item.isDirectory) {
+      _toggleDirectory(item);
+      return;
+    }
+    await _openPath(item.path);
+  }
+
+  Future<void> _openPath(String path) async {
+    final normalized = p.normalize(p.absolute(path));
+    if (_isBlocked(normalized)) {
+      _showError('个人数据请从日记、保险柜、资料库等分区打开');
+      return;
+    }
+    if (!File(normalized).existsSync()) {
+      _showError('文件不存在或已被移动：$normalized');
+      return;
+    }
+
+    final plan = FileOpenRegistry.resolve(normalized);
+    switch (plan.action) {
+      case FileOpenAction.editText:
+      case FileOpenAction.previewImage:
+        await _previewInPage(normalized);
+        break;
+      case FileOpenAction.playAudio:
+        final handler = widget.onPlayAudio;
+        if (handler == null) {
+          await _openSystem(normalized);
+        } else {
+          try {
+            await handler(normalized);
+          } catch (error, stackTrace) {
+            AppLogger.instance.error(
+              'Files',
+              '交给音乐模块播放失败：$normalized',
+              error: error,
+              stackTrace: stackTrace,
+            );
+            if (mounted) {
+              _showError('无法在音乐中播放：$error');
+            }
+          }
+        }
+        break;
+      case FileOpenAction.openSystem:
+        await _openSystem(normalized);
+        break;
+    }
+  }
+
+  Future<void> _openSystem(String path) async {
+    try {
+      await _shell.openPath(path);
+    } on ShellException catch (error) {
+      AppLogger.instance.warn('Files', '系统打开失败：$path', error: error);
+      if (mounted) {
+        _showError(error.message);
+      }
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'Files',
+        '系统打开失败：$path',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) {
+        _showError('无法打开：$error');
+      }
+    }
+  }
+
+  Future<void> _previewInPage(String path) async {
+    if (_selectedPath == path && _session != null) {
+      return;
+    }
+    if (!await _confirmUnsaved()) {
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _retireSession();
+      _selectedPath = path;
+      _session = FileEditorSession(path);
+    });
+  }
+
+  Future<void> _closePreview() async {
+    if (!await _confirmUnsaved()) {
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _retireSession();
+      _selectedPath = null;
+    });
+  }
+
+  Future<void> _openAsText(String path) async {
+    ProjectFileService.acceptTextFile(path);
+    await _previewInPage(path);
+  }
+
+  void _retireSession() {
+    final session = _session;
+    _session = null;
+    if (session == null) {
+      return;
+    }
+    // 正在渲染的面板会先解绑监听；下一帧再释放，避免访问已释放的会话。
+    WidgetsBinding.instance.addPostFrameCallback((_) => session.dispose());
+  }
+
+  // ---------------------------------------------------------------------------
+  // 未保存保护
+
+  Future<bool> _confirmUnsaved() async {
+    final session = _session;
+    if (session == null || !session.isDirty) {
+      return true;
+    }
+    final action = await showDialog<_UnsavedAction>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('有未保存的修改'),
+          content: Text('${p.basename(session.path)} 的修改尚未保存，是否先保存？'),
+          actions: [
+            TextButton(
+              onPressed: () =>
+                  Navigator.of(dialogContext).pop(_UnsavedAction.cancel),
+              child: const Text('取消'),
+            ),
+            TextButton(
+              onPressed: () =>
+                  Navigator.of(dialogContext).pop(_UnsavedAction.discard),
+              child: const Text('放弃修改'),
+            ),
+            FilledButton(
+              onPressed: () =>
+                  Navigator.of(dialogContext).pop(_UnsavedAction.save),
+              child: const Text('保存并继续'),
+            ),
+          ],
+        );
+      },
+    );
+    if (!mounted) {
+      return false;
+    }
+    if (_session != session) {
+      return false;
+    }
+    switch (action) {
+      case _UnsavedAction.save:
+        final saved = await session.save();
+        if (!saved && mounted) {
+          _showError('保存失败：${session.lastError ?? '未知错误'}');
+        }
+        return saved;
+      case _UnsavedAction.discard:
+        return true;
+      case _UnsavedAction.cancel:
+      case null:
+        return false;
+    }
+  }
+
+  Future<bool> _flushUnsaved() async {
+    final session = _session;
+    if (session == null || !session.isDirty) {
+      return true;
+    }
+    final saved = await session.save();
+    if (!saved) {
+      AppLogger.instance.error(
+        'Files',
+        '退出前保存失败：${session.path}',
+        error: session.lastError,
+      );
+    }
+    return saved;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 数据目录门禁
+
+  bool _isBlocked(String path) {
+    final candidates = <String>{
+      _normalizeForComparison(path),
+      _normalizeForComparison(_resolveRealPath(path)),
+    };
+    final roots = <String>{
+      _normalizeForComparison(_normalizedDataDirectory),
+      _normalizeForComparison(_resolvedDataDirectoryPath),
+    };
+    for (final candidate in candidates) {
+      for (final root in roots) {
+        if (candidate == root || p.isWithin(root, candidate)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  String get _resolvedDataDirectoryPath {
+    final cached = _resolvedDataDirectory;
+    if (cached != null) {
+      return cached;
+    }
+    final resolved = _resolveRealPath(_normalizedDataDirectory);
+    _resolvedDataDirectory = resolved;
+    return resolved;
+  }
+
+  static String _normalizeForComparison(String path) {
+    final normalized = p.normalize(p.absolute(path));
+    return Platform.isWindows ? normalized.toLowerCase() : normalized;
+  }
+
+  static String _resolveRealPath(String path) {
+    try {
+      return Directory(path).resolveSymbolicLinksSync();
+    } on FileSystemException {
+      // 不是目录或不存在，继续按文件尝试。
+    }
+    try {
+      return File(path).resolveSymbolicLinksSync();
+    } on FileSystemException {
+      return path;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 右键菜单
+
+  Future<void> _showItemMenu(
+    BuildContext context,
+    Offset position,
+    ProjectFileItem item,
+  ) async {
+    final overlay = Overlay.of(context).context.findRenderObject();
+    if (overlay is! RenderBox) {
+      return;
+    }
+    final isDirectory = item.isDirectory;
+    final kind = FileOpenRegistry.resolve(item.path).kind;
+    final items = <PopupMenuEntry<String>>[
+      PopupMenuItem<String>(
+        value: 'open',
+        child: Row(
+          children: [
+            const Icon(Icons.open_in_new_rounded, size: 16),
+            const SizedBox(width: 8),
+            Text(isDirectory ? '在资源管理器中打开' : '打开'),
+          ],
+        ),
+      ),
+      if (!isDirectory) ...[
+        const PopupMenuItem<String>(
+          value: 'system',
+          child: Row(
+            children: [
+              Icon(Icons.launch_outlined, size: 16),
+              SizedBox(width: 8),
+              Text('用默认程序打开'),
+            ],
+          ),
+        ),
+        if (kind != FileOpenKind.text)
+          const PopupMenuItem<String>(
+            value: 'as-text',
+            child: Row(
+              children: [
+                Icon(Icons.description_outlined, size: 16),
+                SizedBox(width: 8),
+                Text('以文本方式打开'),
+              ],
+            ),
+          ),
+      ],
+      const PopupMenuItem<String>(
+        value: 'copy',
+        child: Row(
+          children: [
+            Icon(Icons.content_copy_rounded, size: 16),
+            SizedBox(width: 8),
+            Text('复制路径'),
+          ],
+        ),
+      ),
+      if (!isDirectory)
+        const PopupMenuItem<String>(
+          value: 'reveal',
+          child: Row(
+            children: [
+              Icon(Icons.folder_open_outlined, size: 16),
+              SizedBox(width: 8),
+              Text('在资源管理器中显示'),
+            ],
+          ),
+        ),
+    ];
+
+    final action = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(
+        position & const Size(1, 1),
+        Offset.zero & overlay.size,
+      ),
+      items: items,
+    );
+    if (!mounted || action == null) {
+      return;
+    }
+    switch (action) {
+      case 'open':
+        if (isDirectory) {
+          await _reveal(item.path);
+        } else {
+          await _openPath(item.path);
+        }
+        break;
+      case 'system':
+        await _openSystem(item.path);
+        break;
+      case 'as-text':
+        await _openAsText(item.path);
+        break;
+      case 'copy':
+        await _copyPath(item.path);
+        break;
+      case 'reveal':
+        await _reveal(item.path);
+        break;
+    }
+  }
+
+  Future<void> _copyPath(String path) async {
+    await Clipboard.setData(ClipboardData(text: path));
+    if (mounted) {
+      _showMessage('已复制路径');
+    }
+  }
+
+  Future<void> _reveal(String path) async {
+    try {
+      if (Directory(path).existsSync()) {
+        await _shell.openDirectory(path);
+      } else {
+        await _shell.revealFile(path);
+      }
+    } on ShellException catch (error) {
+      AppLogger.instance.warn('Files', '打开资源管理器失败：$path', error: error);
+      if (mounted) {
+        _showError(error.message);
+      }
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'Files',
+        '打开资源管理器失败：$path',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) {
+        _showError('无法打开资源管理器：$error');
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // UI
+
+  void _showMessage(String message) => context.showAppMessage(message);
+
+  void _showError(String message) => context.showAppError(message);
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final root = _rootPath;
+    return Padding(
+      padding: AppSpacing.pagePadding,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          PageHeader(
+            title: '文件',
+            subtitle:
+                '浏览本机文件夹：文本可直接编辑保存，图片可预览；'
+                '音频交给音乐播放，其他格式交给系统默认程序。'
+                '个人数据请从日记、保险柜、资料库等分区打开。',
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  onPressed: root == null || _treeLoading
+                      ? null
+                      : () => unawaited(_reloadTree()),
+                  icon: const Icon(Icons.refresh_rounded, size: 20),
+                  tooltip: '刷新',
+                ),
+                IconButton(
+                  onPressed: root == null
+                      ? null
+                      : () => unawaited(_reveal(root)),
+                  icon: const Icon(Icons.folder_open_rounded, size: 20),
+                  tooltip: '在资源管理器中打开当前文件夹',
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                OutlinedButton.icon(
+                  onPressed: () => unawaited(_pickFile()),
+                  icon: const Icon(Icons.description_outlined, size: 18),
+                  label: const Text('打开文件'),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                FilledButton.tonalIcon(
+                  onPressed: () => unawaited(_pickFolder()),
+                  icon: const Icon(Icons.folder_open_outlined, size: 18),
+                  label: const Text('打开文件夹'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xl),
+          if (root == null)
+            Expanded(child: _buildEmptyState())
+          else ...[
+            _buildRootBar(root, scheme),
+            const SizedBox(height: AppSpacing.md),
+            Expanded(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(width: 320, child: _buildSidebar(scheme)),
+                  const SizedBox(width: AppSpacing.xl),
+                  Expanded(child: _buildPreview(scheme)),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyState() {
+    return EmptyState(
+      icon: Icons.folder_open_outlined,
+      title: '还没有打开文件夹',
+      message:
+          '选择任意目录即可开始浏览。文本文件可以直接编辑保存，'
+          '图片可以预览；音频交给音乐播放，其他格式交给系统默认程序。',
+      action: FilledButton.tonalIcon(
+        onPressed: () => unawaited(_pickFolder()),
+        icon: const Icon(Icons.folder_open_outlined, size: 18),
+        label: const Text('打开文件夹'),
+      ),
+    );
+  }
+
+  Widget _buildRootBar(String root, ColorScheme scheme) {
+    final parent = Directory(root).parent.path;
+    final canGoUp = !p.equals(parent, root);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(4, 4, 12, 4),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: 0.45),
+        ),
+      ),
+      child: Row(
+        children: [
+          IconButton(
+            onPressed: canGoUp ? () => unawaited(_goUp()) : null,
+            icon: const Icon(Icons.arrow_upward_rounded, size: 18),
+            tooltip: '上一级',
+            visualDensity: VisualDensity.compact,
+          ),
+          const SizedBox(width: 2),
+          Icon(Icons.folder_rounded, size: 18, color: scheme.primary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              root,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: AppTextSizes.body,
+                color: scheme.onSurface,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSidebar(ColorScheme scheme) {
+    return Container(
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: 0.45),
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.account_tree_outlined,
+                  size: 16,
+                  color: scheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  '目录',
+                  style: TextStyle(
+                    fontSize: AppTextSizes.body,
+                    fontWeight: FontWeight.w600,
+                    color: scheme.onSurface,
+                  ),
+                ),
+                const Spacer(),
+                if (_loadingDirectories.isNotEmpty)
+                  SizedBox(
+                    width: 12,
+                    height: 12,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 1.6,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: ProjectFileTree(
+              rootPath: _rootPath!,
+              children: _children,
+              expanded: _expanded,
+              loadingDirectories: _loadingDirectories,
+              failedDirectories: _failedDirectories,
+              selectedFile: _selectedPath,
+              gitStatus: null,
+              loading: _treeLoading,
+              error: _treeError,
+              emptyText: '这个文件夹是空的',
+              onReload: () => unawaited(_reloadTree()),
+              onToggleDirectory: _toggleDirectory,
+              onOpenFile: (item) => unawaited(_openItem(item)),
+              onShowFileMenu: (context, position, item) =>
+                  unawaited(_showItemMenu(context, position, item)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPreview(ColorScheme scheme) {
+    final session = _session;
+    return Container(
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: 0.45),
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: session == null
+          ? const EmptyState(
+              compact: true,
+              icon: Icons.description_outlined,
+              title: '未选择文件',
+              message:
+                  '从左侧目录树选择文本或图片，'
+                  '也可以直接拖入文件或点右上角「打开文件」。',
+            )
+          : FileViewerPanel(
+              session: session,
+              onClose: () => unawaited(_closePreview()),
+            ),
+    );
+  }
+}

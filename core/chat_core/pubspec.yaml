@@ -1,0 +1,17 @@
+name: dobuilder_chat_core
+description: "DoBuilder 终端聊天室内核（纯 Dart）：模型、协议帧、连接与传输。"
+publish_to: none
+version: 0.1.0
+
+# 纯 Dart：不 import Flutter、不读主力端数据层。
+# Flutter 宿主（主力端 / 分身 UI）与无头 daemon 共用同一份聊天内核，
+# 见 doc/chat-core-ipc-plan.md §3.1。反向依赖由 test/no_flutter_import_test.dart 守护。
+environment:
+  sdk: ^3.13.4
+
+dependencies:
+  http: ^1.6.0
+  path: ^1.9.1
+
+dev_dependencies:
+  test: ^1.31.0

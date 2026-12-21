@@ -1,0 +1,620 @@
+/// 应用中心的新一代定义模型（P0）。
+///
+/// 与旧 [ManagedApp] 的关系：旧目录只描述“本机装没装、怎么受控调用”，
+/// 这里的 [AppDefinition] 额外描述“哪个版本、从哪下载、依赖谁、怎么解包、怎么注入环境”。
+/// 两者暂时并存，P5 之后再收敛，避免一次性打断 `app.invoke` 与现有测试。
+library;
+
+/// 应用定义的来源，决定信任级别与能否进入机器人能力面。
+enum AppSource {
+  /// 代码内置，随客户端发版，完全受控。
+  builtin,
+
+  /// 管理员在服务端策展、签名后下发，客户端验签后使用。
+  adminPublic,
+
+  /// 用户自己创建或从公共定义 fork，私有，仅 owner 本机可用。
+  personal;
+
+  String get wireName => switch (this) {
+    AppSource.builtin => 'builtin',
+    AppSource.adminPublic => 'adminPublic',
+    AppSource.personal => 'personal',
+  };
+
+  static AppSource? tryParse(Object? raw) {
+    if (raw is! String) {
+      return null;
+    }
+    for (final value in AppSource.values) {
+      if (value.wireName == raw) {
+        return value;
+      }
+    }
+    return null;
+  }
+
+  /// 只有内置与管理员公共定义可以进入机器人能力面。
+  bool get botVisible => this != AppSource.personal;
+}
+
+/// 分发包的托管方式。
+enum ArtifactSource {
+  /// 外部链接（官方发布页 / 镜像），二进制不进 DoBuilder 的存储。
+  external,
+
+  /// 托管在服务端 R2 `apps` 桶，走 multipart 上传，客户端按 key 下载。
+  managed;
+
+  String get wireName => switch (this) {
+    ArtifactSource.external => 'external',
+    ArtifactSource.managed => 'managed',
+  };
+
+  static ArtifactSource? tryParse(Object? raw) {
+    if (raw is! String) {
+      return null;
+    }
+    for (final value in ArtifactSource.values) {
+      if (value.wireName == raw) {
+        return value;
+      }
+    }
+    return null;
+  }
+}
+
+/// 账号清单里某个应用的更新策略。
+enum UpdatePolicy {
+  /// 锁定清单里写的精确版本；新设备重建时不会漂移。
+  pinned,
+
+  /// 跟随公共库的最新稳定版本；.lock 仍记录解析时的精确版本。
+  trackStable;
+
+  String get wireName => switch (this) {
+    UpdatePolicy.pinned => 'pinned',
+    UpdatePolicy.trackStable => 'trackStable',
+  };
+
+  static UpdatePolicy tryParse(Object? raw) =>
+      raw == UpdatePolicy.trackStable.wireName
+      ? UpdatePolicy.trackStable
+      : UpdatePolicy.pinned;
+}
+
+/// 归档包格式。JDK 的 Windows 包是 zip，macOS / Linux 是 tar.gz。
+enum ArtifactFormat {
+  zip,
+  tarGz;
+
+  String get wireName => switch (this) {
+    ArtifactFormat.zip => 'zip',
+    ArtifactFormat.tarGz => 'tar.gz',
+  };
+
+  static ArtifactFormat? tryParse(Object? raw) {
+    if (raw is! String) {
+      return null;
+    }
+    for (final value in ArtifactFormat.values) {
+      if (value.wireName == raw) {
+        return value;
+      }
+    }
+    return null;
+  }
+}
+
+/// 平台 / 架构的稳定标识。
+///
+/// 与旧 `AppPlatforms` 的 `win_64` / `mac_64` 不同，这里是能力契约与服务端
+/// 共用的 `windows` / `macos` / `linux`。`any` 表示跨平台通用包（如 jadx 的
+/// 脚本 + jar 包），会匹配所有平台。
+abstract final class AppArtifactTargets {
+  const AppArtifactTargets._();
+
+  static const String any = 'any';
+  static const String windows = 'windows';
+  static const String macos = 'macos';
+  static const String linux = 'linux';
+  static const String x64 = 'x64';
+  static const String arm64 = 'arm64';
+
+  static const List<String> platforms = <String>[windows, macos, linux];
+  static const List<String> architectures = <String>[x64, arm64];
+}
+
+/// 应用 → 应用的精确依赖（Maven 式，不做能力抽象）。
+class AppDependency {
+  const AppDependency({
+    required this.appId,
+    required this.version,
+    this.artifactRole = 'full',
+  });
+
+  final String appId;
+
+  /// 精确到小版本，例如 `21.0.13.1`；不允许区间。
+  final String version;
+
+  /// 依赖方的产物角色：`full` 或 `runtime`。
+  ///
+  /// 这是应用定义里的固定声明，模型不能改；P1 的安装器用它选择 jlink 精简
+  /// 运行时还是完整 JDK，节省下载与磁盘。
+  final String artifactRole;
+
+  String get key => '$appId@$version';
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'appId': appId,
+    'version': version,
+    'artifactRole': artifactRole,
+  };
+
+  static AppDependency? tryParse(Object? raw) {
+    if (raw is! Map) {
+      return null;
+    }
+    final map = Map<String, dynamic>.from(raw);
+    final id = map['appId'];
+    final version = map['version'];
+    if (id is! String || id.trim().isEmpty || version is! String) {
+      return null;
+    }
+    final role = map['artifactRole'];
+    return AppDependency(
+      appId: id.trim(),
+      version: version.trim(),
+      artifactRole: role is String && role.isNotEmpty ? role : 'full',
+    );
+  }
+}
+
+/// 某个平台 / 架构的一个可下载产物。
+class AppArtifact {
+  const AppArtifact({
+    required this.platform,
+    required this.arch,
+    required this.sha256,
+    required this.size,
+    required this.format,
+    required this.unpackRoot,
+    required this.executable,
+    this.source = ArtifactSource.external,
+    this.url = '',
+    this.mirrors = const <String>[],
+    this.r2Key = '',
+  });
+
+  final String platform;
+  final String arch;
+
+  /// 必填。客户端下载后无条件复核，镜像也不例外。
+  final String sha256;
+
+  /// 字节数，0 表示未知。
+  final int size;
+
+  final ArtifactFormat format;
+
+  /// 归档内作为安装根目录的相对路径；空串表示归档根就是安装根。
+  ///
+  /// Temurin 的 zip/tar.gz 都套了一层 `jdk-21.0.13.1+2/`，这里就填它；
+  /// jadx 的包直接是 `bin/` + `lib/`，这里为空。
+  final String unpackRoot;
+
+  /// 相对安装目录的入口文件，如 `bin/java.exe` / `bin/jadx.bat`。
+  final String executable;
+
+  final ArtifactSource source;
+
+  /// 主下载地址；[source] 为 [ArtifactSource.managed] 时留空。
+  final String url;
+
+  /// 备选镜像，按顺序尝试；任何一个源下载完都按同一个 [sha256] 验收。
+  final List<String> mirrors;
+
+  /// R2 对象 key，仅 [ArtifactSource.managed] 使用。
+  final String r2Key;
+
+  /// 全部候选下载源，主源在前。
+  List<String> get urls => <String>[if (url.isNotEmpty) url, ...mirrors];
+
+  bool matches(String targetPlatform, String targetArch) {
+    final platformOk =
+        platform == AppArtifactTargets.any || platform == targetPlatform;
+    final archOk = arch == AppArtifactTargets.any || arch == targetArch;
+    return platformOk && archOk;
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'platform': platform,
+    'arch': arch,
+    'sha256': sha256,
+    'size': size,
+    'format': format.wireName,
+    'unpackRoot': unpackRoot,
+    'executable': executable,
+    'source': source.wireName,
+    'url': url,
+    'mirrors': mirrors.toList(),
+    'r2Key': r2Key,
+  };
+
+  static AppArtifact? tryParse(Object? raw) {
+    if (raw is! Map) {
+      return null;
+    }
+    final map = Map<String, dynamic>.from(raw);
+    final platform = map['platform'];
+    final arch = map['arch'];
+    final sha = map['sha256'];
+    final format = ArtifactFormat.tryParse(map['format']);
+    if (platform is! String ||
+        arch is! String ||
+        sha is! String ||
+        format == null) {
+      return null;
+    }
+    final mirrors = map['mirrors'];
+    final size = map['size'];
+    final unpackRoot = map['unpackRoot'];
+    final executable = map['executable'];
+    final url = map['url'];
+    final r2Key = map['r2Key'];
+    return AppArtifact(
+      platform: platform,
+      arch: arch,
+      sha256: sha,
+      size: size is int && size > 0 ? size : 0,
+      format: format,
+      unpackRoot: unpackRoot is String ? unpackRoot : '',
+      executable: executable is String ? executable : '',
+      source: ArtifactSource.tryParse(map['source']) ?? ArtifactSource.external,
+      url: url is String ? url : '',
+      mirrors: mirrors is List
+          ? mirrors.whereType<String>().toList()
+          : const <String>[],
+      r2Key: r2Key is String ? r2Key : '',
+    );
+  }
+}
+
+/// 启动参数与环境注入。
+///
+/// [environment] 的值可以引用依赖安装目录，形如 `{deps.jdk21.home}` 或
+/// `{self.home}`；P1 的执行器按依赖闭包替换。所有值都来自应用定义，
+/// 模型永远不能提供环境变量、路径或命令。
+class AppLaunch {
+  const AppLaunch({
+    this.executable = '',
+    this.argvTemplate = const <String>[],
+    this.environment = const <String, String>{},
+  });
+
+  /// 留空时采用匹配到的 [AppArtifact.executable]。
+  final String executable;
+  final List<String> argvTemplate;
+  final Map<String, String> environment;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'executable': executable,
+    'argvTemplate': argvTemplate.toList(),
+    'environment': Map<String, String>.from(environment),
+  };
+
+  static AppLaunch tryParse(Object? raw) {
+    if (raw is! Map) {
+      return const AppLaunch();
+    }
+    final map = Map<String, dynamic>.from(raw);
+    final executable = map['executable'];
+    final argv = map['argvTemplate'];
+    final env = map['environment'];
+    return AppLaunch(
+      executable: executable is String ? executable : '',
+      argvTemplate: argv is List
+          ? argv.whereType<String>().toList()
+          : const <String>[],
+      environment: env is Map
+          ? <String, String>{
+              for (final entry in env.entries)
+                if (entry.key is String && entry.value is String)
+                  entry.key as String: entry.value as String,
+            }
+          : const <String, String>{},
+    );
+  }
+}
+
+/// 某个平台上的安装检测规则。
+///
+/// [platform] 用能力契约的平台 id（`windows` / `macos` / `linux`），
+/// 与旧 `AppPlatforms.win_64` / `mac_64` 在构造 [ManagedApp] 视图时互转。
+class AppPlatformDetect {
+  const AppPlatformDetect({
+    this.paths = const <String>[],
+    this.pathCommand = '',
+    this.processName = '',
+  });
+
+  final List<String> paths;
+  final String pathCommand;
+  final String processName;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'paths': paths.toList(),
+    'pathCommand': pathCommand,
+    'processName': processName,
+  };
+
+  static AppPlatformDetect? tryParse(Object? raw) {
+    if (raw is! Map) {
+      return null;
+    }
+    final map = Map<String, dynamic>.from(raw);
+    final paths = map['paths'];
+    final pathCommand = map['pathCommand'];
+    final processName = map['processName'];
+    return AppPlatformDetect(
+      paths: paths is List
+          ? paths.whereType<String>().toList(growable: false)
+          : const <String>[],
+      pathCommand: pathCommand is String ? pathCommand.trim() : '',
+      processName: processName is String ? processName.trim() : '',
+    );
+  }
+}
+
+/// 一个系统包安装渠道的声明。
+///
+/// 只允许 winget / brew / npm 这类有固定命令模板的渠道；命令由客户端按
+/// [channel] + [packageId] 拼装，服务端定义不能携带任意 argv 或 shell 脚本。
+class AppPackageRef {
+  const AppPackageRef({
+    required this.channel,
+    required this.packageId,
+    this.platforms = const <String>[],
+    this.label = '',
+    this.description = '',
+  });
+
+  final String channel;
+  final String packageId;
+
+  /// 空列表表示所有平台；否则用能力契约的平台 id 过滤。
+  final List<String> platforms;
+  final String label;
+  final String description;
+
+  bool supports(String platform) =>
+      platforms.isEmpty || platforms.contains(platform);
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'channel': channel,
+    'packageId': packageId,
+    'platforms': platforms.toList(),
+    'label': label,
+    'description': description,
+  };
+
+  static AppPackageRef? tryParse(Object? raw) {
+    if (raw is! Map) {
+      return null;
+    }
+    final map = Map<String, dynamic>.from(raw);
+    final channel = map['channel'];
+    final packageId = map['packageId'];
+    if (channel is! String ||
+        !const <String>{'winget', 'brew', 'npm'}.contains(channel) ||
+        packageId is! String ||
+        packageId.trim().isEmpty) {
+      return null;
+    }
+    final platforms = map['platforms'];
+    final label = map['label'];
+    final description = map['description'];
+    return AppPackageRef(
+      channel: channel,
+      packageId: packageId.trim(),
+      platforms: platforms is List
+          ? platforms.whereType<String>().toList(growable: false)
+          : const <String>[],
+      label: label is String ? label : '',
+      description: description is String ? description : '',
+    );
+  }
+}
+
+/// 一份“某个应用某个版本”的完整定义。
+class AppDefinition {
+  const AppDefinition({
+    required this.id,
+    required this.version,
+    required this.name,
+    required this.description,
+    required this.source,
+    this.instructions = '',
+    this.upstream = '',
+    this.dependencies = const <AppDependency>[],
+    this.artifacts = const <AppArtifact>[],
+    this.detect = const <String, AppPlatformDetect>{},
+    this.installChannels = const <AppPackageRef>[],
+    this.launchable = false,
+    this.managedInstall = true,
+    this.capabilityPack = '',
+    this.launch = const AppLaunch(),
+    this.runtimeDefaults = const <String, dynamic>{},
+    this.license = '',
+    this.licenseUrl = '',
+    this.tags = const <String>[],
+  });
+
+  /// 大版本进 id：`jdk21` / `jadx`，两个独立应用。
+  final String id;
+  final String version;
+  final String name;
+  final String description;
+  final AppSource source;
+
+  /// Markdown 使用说明：安装前提、首次配置、权限与常见问题。
+  ///
+  /// 公共应用由服务端强制非空；快照定义也必须提供。客户端允许旧定义为空
+  /// 以兼容历史签名数据。
+  final String instructions;
+
+  /// fork 时指向上游定义，形如 `jdk21@21.0.13.1`。
+  final String upstream;
+  final List<AppDependency> dependencies;
+  final List<AppArtifact> artifacts;
+
+  /// 平台 id → 安装检测规则；空表示由安装器状态判断（便携包应用）。
+  final Map<String, AppPlatformDetect> detect;
+
+  /// 系统包安装渠道；只提供包 id，命令由客户端拼装。
+  final List<AppPackageRef> installChannels;
+
+  /// 是否允许 `app.open` 启动这个应用。
+  final bool launchable;
+
+  /// 是否由 DoBuilder 代管安装；false 表示只检测与启动。
+  final bool managedInstall;
+
+  /// 代码侧执行契约 id；空表示没有 `app.invoke` 动作。
+  final String capabilityPack;
+  final AppLaunch launch;
+  final Map<String, dynamic> runtimeDefaults;
+
+  /// 公共应用必须记录可再分发许可证。
+  final String license;
+  final String licenseUrl;
+
+  /// 应用标签：小写 kebab，只做筛选与分组（如 `remote-agent`），
+  /// 不参与任何准入 / 派发判断。内置应用随 JSON 发布，公共应用由服务端
+  /// `app_tags` 表单独维护；缺省或非法项归空列表。见
+  /// doc/satellite-dialog-design.md §4.2。
+  final List<String> tags;
+
+  String get key => '$id@$version';
+
+  /// 按平台 + 架构挑第一个可用产物；空串表示没适配。
+  AppArtifact? artifactFor(String platform, String arch) {
+    for (final artifact in artifacts) {
+      if (artifact.matches(platform, arch)) {
+        return artifact;
+      }
+    }
+    return null;
+  }
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'id': id,
+    'version': version,
+    'name': name,
+    'description': description,
+    'source': source.wireName,
+    'instructions': instructions,
+    'upstream': upstream,
+    'dependencies': [
+      for (final dependency in dependencies) dependency.toJson(),
+    ],
+    'artifacts': [for (final artifact in artifacts) artifact.toJson()],
+    'detect': <String, dynamic>{
+      for (final entry in detect.entries) entry.key: entry.value.toJson(),
+    },
+    'installChannels': [
+      for (final channel in installChannels) channel.toJson(),
+    ],
+    'launchable': launchable,
+    'managedInstall': managedInstall,
+    'capabilityPack': capabilityPack,
+    'launch': launch.toJson(),
+    'runtimeDefaults': runtimeDefaults,
+    'license': license,
+    'licenseUrl': licenseUrl,
+    'tags': tags.toList(),
+  };
+
+  static AppDefinition? tryParse(Object? raw) {
+    if (raw is! Map) {
+      return null;
+    }
+    final map = Map<String, dynamic>.from(raw);
+    final id = map['id'];
+    final version = map['version'];
+    final name = map['name'];
+    final source = AppSource.tryParse(map['source']);
+    if (id is! String ||
+        id.trim().isEmpty ||
+        version is! String ||
+        version.trim().isEmpty ||
+        name is! String ||
+        source == null) {
+      return null;
+    }
+    final description = map['description'];
+    final instructions = map['instructions'];
+    final upstream = map['upstream'];
+    final license = map['license'];
+    final licenseUrl = map['licenseUrl'];
+    final tags = map['tags'];
+    final deps = map['dependencies'];
+    final artifacts = map['artifacts'];
+    final defaults = map['runtimeDefaults'];
+    final detect = map['detect'];
+    final installChannels = map['installChannels'];
+    final launchable = map['launchable'];
+    final managedInstall = map['managedInstall'];
+    final capabilityPack = map['capabilityPack'];
+    return AppDefinition(
+      id: id.trim(),
+      version: version.trim(),
+      name: name,
+      description: description is String ? description : '',
+      source: source,
+      instructions: instructions is String ? instructions : '',
+      upstream: upstream is String ? upstream : '',
+      dependencies: deps is List
+          ? [
+              for (final item in deps)
+                if (AppDependency.tryParse(item) case final dependency?)
+                  dependency,
+            ]
+          : const <AppDependency>[],
+      artifacts: artifacts is List
+          ? [
+              for (final item in artifacts)
+                if (AppArtifact.tryParse(item) case final artifact?) artifact,
+            ]
+          : const <AppArtifact>[],
+      detect: detect is Map
+          ? <String, AppPlatformDetect>{
+              for (final entry in detect.entries)
+                if (entry.key is String)
+                  if (AppPlatformDetect.tryParse(entry.value)
+                      case final platformDetect?)
+                    entry.key as String: platformDetect,
+            }
+          : const <String, AppPlatformDetect>{},
+      installChannels: installChannels is List
+          ? [
+              for (final item in installChannels)
+                if (AppPackageRef.tryParse(item) case final channel?) channel,
+            ]
+          : const <AppPackageRef>[],
+      launchable: launchable == true,
+      managedInstall: managedInstall is bool ? managedInstall : true,
+      capabilityPack: capabilityPack is String ? capabilityPack.trim() : '',
+      launch: AppLaunch.tryParse(map['launch']),
+      runtimeDefaults: defaults is Map
+          ? Map<String, dynamic>.from(defaults)
+          : const <String, dynamic>{},
+      license: license is String ? license : '',
+      licenseUrl: licenseUrl is String ? licenseUrl : '',
+      tags: tags is List
+          ? tags.whereType<String>().toList(growable: false)
+          : const <String>[],
+    );
+  }
+}

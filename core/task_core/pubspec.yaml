@@ -1,0 +1,17 @@
+name: dobuilder_task_core
+description: "DoBuilder 任务内核（纯 Dart）：任务契约、自动化任务定义与 automation_tasks.json 存储。"
+publish_to: none
+version: 0.1.0
+
+# 纯 Dart：不 import Flutter、不读主力端数据层。
+# 主终端、无头 agent、分身控制台与 CLI 共用同一份任务契约与任务定义；调度与执行仍留在各宿主。
+# 见 doc/architecture.md「任务中心」、doc/satellite-cli-first-consolidation.md §1.2
+# 与 doc/builtin-module-sync-plan.md §3.5。
+environment:
+  sdk: ^3.13.4
+
+dependencies:
+  path: ^1.9.1
+
+dev_dependencies:
+  test: ^1.31.0

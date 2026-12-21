@@ -1,0 +1,750 @@
+# 插件声明式 UI 契约（v1）
+
+> 状态：契约稿（未动代码）｜2026-12-13
+> 实施进度：**S1 已完成**（`packages/plugin_core`，51 项测试）；**S2 已完成**（渲染器 + 页面宿主，12 项测试）；**S3 已完成**（宿主、动作注册表、motto 内置包）；**S4 已完成**（本地包安装/启停/卸载）；**S5 已完成**（客户端市场：目录 / resolve / 下载 / SHA256 / 安装，服务端 `market.ts` 已对接）；**S6 部分完成**（`uiKind` 三态 + `builtinId` + `permissions` 声明；`PluginHost` 把内置页面插件与声明式包合并成一份目录；市场支持更新与回退、显示撤销；新增 QuickJS 脚本运行时 `runtime.entry` + `actions`，DeepSeek 时段、二维码、OpenCode 工具、系统信息、本机 IP 已迁为随包分发插件包（声明式 / QuickJS，复用宿主动作）；座右铭已改为纯市场分发（内置包与注册表项已移除，旧版市场包由宿主兜底面板声明）；Web/原生加载仍未做）。
+> 范围：只做官方插件；插件不碰本地数据；没有 JS、没有 HTML、没有脚本。
+> 目标：插件 = `manifest.json` + `ui.json` + 资源；界面由宿主渲染，动作由宿主 Dart 实现（随 App 发版）。
+> 首个验证插件：**motto（座右铭）**。
+
+---
+
+## 0. 设计原则
+
+1. **插件包是数据，不是代码**：没有可执行脚本；`ui.json` 只能使用白名单组件。
+2. **动作是宿主能力**：每个 `actionId` 由宿主注册 Dart 实现；插件必须在 `manifest.uses` 里声明，未声明/未注册一律拒绝。
+3. **界面只做绑定，不做计算**：`{{path}}` 只能取值；条件用 `visibleIf` 的有限操作符；格式化用宿主内置 `format` 枚举。
+4. **样式只能用 token**：`tone` / `size` / `gap` / `align`，不允许自定义颜色、字体、像素值（motto 的字体/字号是**业务数据**，通过绑定传入，不算样式自定义）。
+5. **新旧并存**：未迁移的内置插件继续用 `buildPage`；迁移一个、注册一个，不做大爆炸。
+
+---
+
+## 1. 包布局
+
+```
+# 内置（随 App 发布，只读；系统能力页面走 uiKind=builtin）
+assets/plugins/index.json                 # {"plugins":["com.dobuilder.cleaner", "com.dobuilder.hosts", ...]}
+assets/plugins/com.dobuilder.cleaner/
+  manifest.json
+
+# 随包分发（默认不安装，可安装/卸载；声明式或 QuickJS）
+plugins/official/index.json          # {"plugins":[{"path":"com.dobuilder.system_info","files":["ui.json"]}]}
+plugins/official/com.dobuilder.system_info/
+  manifest.json
+  ui.json
+  icon.png
+
+# 已安装（数据目录，可写）
+<数据目录>/plugins/
+  installed.json                          # 安装态索引
+  com.dobuilder.motto/
+    1.0.0/
+      manifest.json
+      ui.json
+      icon.png
+```
+
+`installed.json`：
+
+```json
+{
+  "schemaVersion": 1,
+  "plugins": {
+    "com.dobuilder.motto": {
+      "version": "1.0.1",
+      "enabled": true,
+      "installedAt": "2026-12-13T09:00:00Z",
+      "sha256": "…",
+      "pending": null
+    }
+  }
+}
+```
+
+`pending` 取值：`null` / `"activate"` / `"remove"`。v1 不做 DLL，`activate` 只用于「下次启动生效」的预留；UI 文档与资源可以热加载。
+
+---
+
+## 2. manifest.json
+
+```json
+{
+  "schemaVersion": 1,
+  "apiVersion": 1,
+  "id": "com.dobuilder.motto",
+  "name": "座右铭",
+  "version": "1.0.0",
+  "description": "在首页卡片轮播多条座右铭。",
+  "icon": "icon.png",
+  "minAppVersion": "1.2.0",
+  "uiKind": "declarative",
+  "compatibility": { "roles": ["primary"], "platforms": [] },
+  "ui": "ui.json",
+  "uses": ["motto.load", "motto.save", "ui.close"],
+  "dashboard": { "contributionId": "motto" }
+}
+```
+
+字段约束：
+
+| 字段 | 必填 | 约束 |
+| --- | --- | --- |
+| `schemaVersion` | 是 | 目前只接受 `1` |
+| `apiVersion` | 是 | 宿主支持的 UI/动作 API 版本，目前只接受 `1` |
+| `id` | 是 | `^[a-z][a-z0-9]*(\.[a-z][a-z0-9_-]*)+$`，≤64；`com.dobuilder.*` 保留给官方 |
+| `name` | 是 | 1~40 字符 |
+| `version` | 是 | 严格 semver `x.y.z` |
+| `description` | 否 | ≤200 字符 |
+| `icon` | 否 | 包内相对路径，png，≤256KB |
+| `minAppVersion` | 否 | semver；当前 App 版本低于它时禁用 |
+| `uiKind` | 否 | `builtin` / `declarative` / `web`，缺省 `declarative`；`web` 当前一律禁用 |
+| `builtinId` | 条件 | `uiKind=builtin` 时必填，指向 `PluginCatalog` 的内置 id（如 `motto`） |
+| `permissions` | 否 | 权限 id 数组，只接受 `storage / network / clipboard / process / notifications / files / native`；v1 只声明不授权 |
+| `compatibility.roles` | 否 | `primary` / `satellite`；空数组 = 不限 |
+| `compatibility.platforms` | 否 | `windows` / `macos` / `linux`；空数组 = 不限 |
+| `ui` | 条件 | 包内相对路径；`declarative` 必须指向 `.json`，`web` 必须指向 `.html`，`builtin` 不需要 |
+| `cleanup` | 否 | 包内清理规则 `.json` 相对路径；宿主加载/安装时解析校验，契约见 [plugin-cleanup-spec.md](./plugin-cleanup-spec.md) |
+| `uses` | 是 | 动作 id 列表，必须全部已注册；否则插件禁用并给出原因 |
+| `dashboard.contributionId` | 否 | 关联已有大盘贡献；v1 只做校验，不动态注册面板 |
+| `config` | 否 | v1 不启用（motto 用 `ui.json` 自绘配置页） |
+
+**保留 id**：`com.dobuilder.*` 只能由内置包使用；已安装包用同 id 覆盖内置时，版本必须 ≥ 内置版本。
+
+---
+
+## 3. ui.json
+
+```json
+{
+  "schemaVersion": 1,
+  "title": "座右铭",
+  "onLoad": { "action": "motto.load" },
+  "subscriptions": [],
+  "root": { "type": "column", "gap": "lg", "children": [] }
+}
+```
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `schemaVersion` | 是 | 目前只接受 `1` |
+| `title` | 否 | 页面标题；缺省用 manifest.name |
+| `onLoad` | 否 | 页面打开时执行一次；用于把配置读进 `state` / `form` |
+| `subscriptions` | 否 | 事件订阅声明；宿主在页面打开时订阅，之后主动推事件（见 §3.3） |
+| `root` | 是 | 单个节点，通常是 `column` 或 `section` |
+
+### 3.1 通用节点字段
+
+```json
+{
+  "type": "text",
+  "id": "optional-stable-id",
+  "visibleIf": { "path": "state.loaded", "equals": true },
+  "testKey": "motto-text-1"
+}
+```
+
+- `type`：组件名，必须在白名单内。
+- `id`：可选，仅用于调试与测试定位；不参与业务。
+- `visibleIf`：条件显示，见 §5.3。
+- `testKey`：可选，渲染为 `Key('plugin:<pluginId>:<testKey>')`，供测试使用。
+
+### 3.2 样式 token
+
+| token | 取值 |
+| --- | --- |
+| `gap` | `xs` `sm` `md` `lg` `xl` |
+| `padding` | `none` `sm` `md` `lg` |
+| `align` | `start` `center` `end` `stretch` |
+| `justify` | `start` `center` `end` `spaceBetween` |
+| `tone` | `primary` `secondary` `error` `success` `warning` |
+| `size` | `small` `body` `title` |
+| `weight` | `normal` `medium` `bold` |
+| `variant` | `primary` `secondary` `text` `danger` |
+
+不允许 `color`、`fontSize`、`width`、`height` 等原始样式；motto 的字体/字号属于业务值，走绑定。
+
+### 3.3 事件订阅
+
+```json
+{
+  "subscriptions": [
+    {
+      "id": "reminder",
+      "source": "reminder.due",
+      "channel": "diary",
+      "onEvent": { "action": "reminder.refresh" }
+    }
+  ]
+}
+```
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `id` | 是 | 页面内唯一的订阅标识；事件负载落在 `state.events.<id>` |
+| `source` | 是 | 事件源 id；宿主事件总线里的源名（如 `reminder.due`、`plugin.event`） |
+| `channel` | 否 | 频道；带频道的订阅只收同频道事件 |
+| `onEvent` | 否 | 事件到达时宿主调用的处理动作（handler）；必须在 `manifest.uses` / `manifest.actions` 里声明 |
+
+语义：**宿主主动推送**，不经动作调用。页面打开时宿主按声明建立订阅，之后事件源
+产生事件就直接推到页面；插件不需要发起任何动作调用就能收到。
+
+事件信封（落在 `state.events.<id>`）：
+
+```json
+{
+  "name": "due",
+  "source": "reminder.due",
+  "channel": "diary",
+  "at": 1790000000000,
+  "data": { "id": "r1", "message": "该写日记了" }
+}
+```
+
+- 插件按 `state.events.<id>.data.<字段>` 取负载；`name` / `at` 表示「什么事件、
+  什么时候到的」。
+- 最近一条事件同时落在 `state.lastEvent`，累计条数落在 `state.eventCount`。
+- 声明了 `onEvent` 时，宿主用信封调用该动作，动作参数里的 `event` 就是这份信封。
+- 事件源不存在时页面给出提示，订阅不生效；页面销毁时订阅自动取消。
+
+> 范围：目前只有**声明式页面**支持订阅。QuickJS 脚本插件还没有事件回调通道
+> （脚本运行时是「动作调用 → 宿主」的单向模型），后续需要时按同一份信封契约
+> 补 `plugin.subscribe`。
+
+---
+
+## 4. 组件白名单（v1）
+
+### 4.1 布局
+
+| 组件 | 字段 |
+| --- | --- |
+| `column` | `children` `gap` `align` `justify`（`justify` 控制纵向排布） |
+| `row` | `children` `gap` `align` `justify` `wrap` |
+| `section` | `title` `description` `children` `gap` |
+| `divider` | — |
+| `spacer` | `size`（`xs`~`xl`） |
+| `dialog` | `bind`（必须是 `form.*`，为真时弹出模态框，关闭写回 `false`）、`title` `description` `closeLabel` `gap` `children` |
+
+### 4.2 展示
+
+| 组件 | 字段 |
+| --- | --- |
+| `text` | `text`（字符串或 `{bind,format}`）、`tone` `size` `weight` `align` `maxLines`；可选 `fontFamily` / `fontSize`（仅绑定，见 §4.5） |
+| `status` | `text` `tone` `icon`（`info` `success` `warning` `error`） |
+| `progress` | `value`（绑定 0~1）、`label`、`tone`（支持 `state/form` 绑定）、`thickness`（1~24dp，默认 6） |
+| `keyValue` | `items: [{label, value}]`，`value` 支持绑定 |
+| `image` | `src`（包内相对路径）、`height`（token）、`fit` |
+| `list` | `items`（绑定数组）、`item`（模板节点）、`emptyText` |
+| `dataGrid` | `rows`（绑定数组）、`columns: [{key,label,align?,format?}]` 或 `columnsBind`（绑定 `state.*` / `env.*` 的动态列）、`emptyText`、`selectBind`（`form.*` 行勾选）、`rowActions: [{label,variant?,onTap,confirm?,disabledIf?}]`；行内 `item.*` 可用于参数绑定 |
+| `keyGrid` | `keys: [{id,label?,x,y,w,h,kind?}]`（相对坐标，`kind` 为 `white`/`black`）、`columns` `rows` `emptyText`、`active: {session?,bind?,field?}`（session 走宿主状态通道，bind 走 `state.*`）、`onPress: {action,params?}`（鼠标点击预览，低频） |
+| `dynamicForm` | `fields`（绑定数组，schema 来自 `state`/`env`/`form`）、`bind`（必须是 `form.*`，字段值写到 `bind.<key>`）、`emptyText` `gap`；字段描述 `{key,label?,type?,placeholder?,description?,enabled?,options?,min?,max?,suffix?,maxLength?,minLines?,maxLines?,onChange?}`，`type` 支持 `text`（默认）/ `multiline` / `secret` / `number` / `select` / `switch` / `checkbox` / `code` |
+
+### 4.3 输入
+
+| 组件 | 字段 |
+| --- | --- |
+| `textField` | `bind` `label` `placeholder` `maxLength` `multiline` `enabled` `required` |
+| `codeEditor` | `bind` `label` `placeholder` `enabled` `required` `minLines` `maxLines`（带行号，复用 `CodeEditor`） |
+| `numberField` | `bind` `label` `min` `max` `step` `suffix` `required` |
+| `select` | `bind` `label` `options: [{value,label}]` `placeholder` `required` `onChange: {action, params}`（可选，选完后先写回表单再触发动作） |
+| `switch` | `bind` `label` `description` `onChange: {action, params}`（可选，切换后先写回表单再触发动作） |
+| `checkbox` | `bind` `label` `description` `onChange: {action, params}`（可选，同 switch） |
+| `segmented` | `bind` `label` `options: [{value,label}]`（配合 `visibleIf` 做视图切换） |
+| `repeater` | `bind`（字符串数组）、`item`（模板，`bind:"item"`）、`minItems` `maxItems` `itemMaxLength` `addLabel` `removeLabel` |
+
+`bind` 必须是 `form.*`（可写）；展示组件用 `state.*` / `env.*`。
+
+列表项模板（`list.item` / `repeater.item`）里的 `form.<key>` 绑定按「当前项槽位」解释：读取 `form[key][index]`，写入走 `setFormListItem`，适合勾选/启停列表行；`item.<field>` 仍用于读取当前项数据。
+
+### 4.4 动作
+
+| 组件 | 字段 |
+| --- | --- |
+| `button` | `label`（可为空，但非空或提供 icon 之一）`variant` `onTap: {action, params}` `confirm: {title,message,actionLabel}` `disabledIf`；可选 `icon`（语义 token，支持绑定）、`tooltip` `compact`（图标按钮或紧凑文字按钮） |
+
+`disabledIf` 与 `visibleIf` 用同一套条件语法（`{path, equals/notEquals/in/exists/empty}`），
+语义是**条件成立即禁用**；没有 `disabledIf` 的按钮永远可用。`dataGrid.rowActions`
+里的 `disabledIf` 同样按行内 `item.*` 取值（例如
+`{"path": "item.enabled", "equals": true}` 表示「该项已启用时禁用该操作」）。
+
+### 4.5 生命周期动作
+
+`ui.json` 顶层可声明 `lifecycle`，宿主在对应时机调用；动作同样受
+`manifest.uses / manifest.actions` 约束：
+
+```json
+"lifecycle": {
+  "show": { "action": "test.on_show" },
+  "hide": { "action": "test.on_hide" },
+  "dispose": { "action": "test.on_dispose" }
+}
+```
+
+- `show`：进入插件页或应用回到前台；
+- `hide`：切走页面、最小化、托盘、应用进入后台；
+- `dispose`：关闭页面、卸载插件、退出应用（尽力而为，失败只记日志）；
+- `suspend` / `resume` 预留，暂不保证每个平台都触发。
+
+高频输入（如键盘捕获）必须在 `hide` 时停止；宿主后续会对全局捕获会话做强制兜底。
+
+### 4.6 motto 需要的两个特殊点
+
+- `text` 支持 `fontFamily` / `fontSize` **绑定**（只接受 `form.*`），用于实时预览；这是业务值，不是任意样式。
+- `text.text` 支持 `format: "firstNonEmpty"`，用于「取第一条非空座右铭」；宿主内置格式化，不是脚本。
+
+### 4.7 数据看点卡片 profile
+
+数据看点复用同一份 `ui.json` 渲染 widget 卡片（见 [`dashboard-widget-host-plan.md`](./dashboard-widget-host-plan.md)），额外约束：
+
+- 根节点只允许 `column` / `row` / `section`；可用展示组件为 `text` / `status` / `progress` / `keyValue` / `divider` / `spacer`；需要操作时可用 `button`（图标按钮用 `compact`）。
+- 顶部紧凑槽位（`env.compact == true`）禁用 `repeater` / `list` / `image`；宿主槽位固定尺寸（页面 168px / 顶部 108px），DSL 不改外壳尺寸与字号，但卡片宿主会统一加标准内边距（页面 12/10，紧凑 10/8）。
+- 指标绑定根为 `state.metrics.<指标 id 按 . 分段>.<字段>`，字段含 `value` / `text` / `unit` / `ratio` / `status` / `label` / `updatedAt`；单指标卡片可用 `state.metric`（面板第一个可用指标），刷新结果在 `state.result.{ok,message}`，面板信息在 `state.panel.{id,title,description}`。
+- 宿主动作：`dashboard.refresh`（刷新指标）、`dashboard.open_settings`（打开配置界面）；这两个动作不需要写进 `manifest.uses`，其余动作走插件自己的执行器。
+- `onLoad` 在卡片挂载时执行一次；快照变化时宿主只覆盖 `state.panel` / `state.metrics` / `state.metric` / `state.result`，动作写回的 `state` 字段保留。
+- 宿主不再为单个面板写 Dart 卡片；需要复杂外观时用通用组件组合，或在 `ui.json` 之外声明 `tick` 动作推送状态。
+
+---
+
+## 5. 绑定、格式化与条件
+
+### 5.1 取值
+
+```json
+{ "bind": "form.intervalSeconds" }
+{ "bind": "state.savedMottos", "format": "firstNonEmpty" }
+```
+
+- 路径根只能是 `state` / `form` / `ui` / `env` / `item`。
+- 路径按 `.` 分段，只支持对象字段与数组下标（`form.mottos.0`）；不支持函数、运算、括号。
+- 缺失路径返回 `null`；`text` 渲染为空串，动作参数得到 `null`（由动作校验决定是否报错）。
+
+### 5.2 格式化（白名单）
+
+| `format` | 作用 |
+| --- | --- |
+| `text`（默认） | 原样转字符串；`null` → 空串 |
+| `firstNonEmpty` | 数组里第一条非空字符串 |
+| `joinLines` | 数组按换行拼接 |
+| `bytes` | 数字 → `1.2 MB` |
+| `percent` | 0~1 → `42%` |
+| `datetime` | 毫秒时间戳 → 本地时间 |
+
+### 5.3 条件
+
+```json
+{ "visibleIf": { "path": "ui.error", "exists": false } }
+{ "visibleIf": { "path": "env.role", "equals": "primary" } }
+```
+
+操作符只有：`equals`、`notEquals`、`in`（数组）、`exists`（布尔）、`empty`（布尔）。不支持 `&&` / `||` / 比较大小；需要组合时用嵌套节点或让动作返回视图字段。
+
+---
+
+## 6. 动作契约
+
+### 6.1 声明
+
+manifest 的 `uses` 列出动作 id；宿主注册表里必须存在同名实现。未声明就调用 → 运行时拒绝并报错（不是静默忽略）。
+
+参数目前由各宿主动作自行校验；`plugin-template/schema/host-actions.json` 与
+`docs/host-actions.md` 里的参数 schema 是开发者参考（`pluginctl docs` 同源），
+宿主尚未统一做 JSON Schema 校验。
+
+### 6.2 调用
+
+```json
+{ "action": "motto.save",
+  "params": {
+    "mottos": "{{form.mottos}}",
+    "intervalSeconds": "{{form.intervalSeconds}}",
+    "fontFamily": "{{form.fontFamily}}",
+    "fontSize": "{{form.fontSize}}"
+  } }
+```
+
+参数解析规则：
+
+- 字符串整体等于 `{{path}}` → 取原始值（数组/数字保持类型）；
+- 其他字符串 → 原样；v1 不支持字符串内插值；
+- `null` / 缺失 → 原样传给动作，由动作校验。
+
+### 6.3 返回
+
+```json
+{ "ok": true, "state": { "savedMottos": ["…"] }, "form": {}, "toast": "已保存", "close": true }
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `ok` | 必填；`false` 时读 `code` / `message` |
+| `state` | 浅合并进 `state` |
+| `form` | 浅合并进 `form`（`onLoad` 用它初始化表单） |
+| `toast` | 成功提示，走 `showGlobalAppMessage` |
+| `close` | `true` 时关闭插件页 |
+| `code` / `message` | 失败时的稳定错误码与可读文案 |
+
+宿主行为：有动作执行期间 `ui.busy = true`；不同动作可并发执行，仅相同 `action + 解析后 params` 的 `button` 会去重禁用；输入组件不再因其他动作执行而整页锁定。失败显示错误条，不抛异常、不白屏。
+
+**进度与取消**：一次动作调用期间，宿主动作用 `context.report(state: …, form: …, toast: …)`、脚本用 `plugin.report({state, form, toast})` 上报增量（`state` / `form` 浅合并，`toast` 弹轻提示）；`context.isCancelled` / `plugin.cancelled()` 感知页面取消。页面发 `ui.cancel`，参数 `{action}` 取消该动作的全部在途调用，再加 `{params}` 只取消参数完全相同的那次，不传则取消全部；取消只是信号，耗时动作应自行尽快返回。页面销毁时也会取消全部在途动作。见 §6.5。
+
+**常驻 job**：耗时任务可以「先返回、后推送」——宿主动作（Dart）调用 `context.startJob(name, onCancel: …)` 得到 `PluginJobHandle`，把 `job.id` 写进 `state` 后先返回；随后用 `job.report(state/form/toast)` 持续推送、`job.complete(...)` 正常结束或 `job.fail(message, code: …)` 写入页面错误条。`ui.cancel` 传 `{job: jobId}` 取消指定 job，传 `{action}` 或留空也会取消同名/全部 job；页面销毁时自动取消全部 job。job 不向脚本暴露（QuickJS 没有定时器/后台生命周期），只有宿主动作可以持有。
+
+### 6.4 Dart 形状
+
+```dart
+abstract class PluginActionHandler {
+  String get id;                       // 例：motto.save
+  Map<String, dynamic> get params;     // 简化的 JSON Schema 子集
+  Future<PluginActionResult> invoke(
+    PluginInvocationContext context,
+    Map<String, dynamic> args,
+  );
+}
+
+class PluginInvocationContext {
+  final String pluginId;
+  final Directory dataDirectory;
+  final PluginConfigStore config;
+  final Future<bool> Function(PluginConfirmRequest) confirm;
+  final void Function(String message) toast;
+}
+```
+
+### 6.5 v1 内置动作
+
+| id | 参数 | 返回 | 用途 |
+| --- | --- | --- | --- |
+| `ui.close` | — | `{ok:true, close:true}` | 取消/关闭页面 |
+| `ui.cancel` | `job?` `action?` `params?` | — | 页面控制器内建：取消指定 job / 在途动作（置位取消信号，动作自行尽快返回） |
+| `ui.set_form` | 字段名 → 值（如 `{"addOpen":true}`） | — | 页面控制器内建：把字段写进 `form`（`add.name` 这种带点的键写嵌套字段）；按钮打开弹窗等纯页面交互用它 |
+| `ui.pick_file` | `title` `extensions`（如 `["db","sqlite"]`）`multiple` `directory` `initialDirectory` | `state:{pickedCancelled,pickedPath,pickedPaths,pickedName,pickedCount}` | 弹出系统文件/目录选择器，把用户选中的路径写进 `state`；需 `permissions:["files"]`，超时 10 分钟 |
+| `ui.save_file` | `title` `fileName` `extensions` `initialDirectory` | 同 `ui.pick_file`（`pickedPath` 为目标路径；取消时 `pickedCancelled:true`） | 弹出系统保存对话框，只返回路径、不写文件；需 `permissions:["files"]` |
+| `motto.load` | — | `{ok:true, form:{mottos,intervalSeconds,fontFamily,fontSize}}` | 读配置 |
+| `motto.save` | `mottos` `intervalSeconds` `fontFamily` `fontSize` | `{ok:true,toast,close}` | 写配置 |
+
+`motto.load` / `motto.save` 复用 `MottoService`，行为与现有弹窗一致（去空白、去重、按码点截断、上限 10 条、间隔 1~3600、字号取预设档、字体取预设值）。
+
+SQLite 编辑工具的 `sqlite.*` Host API（打开、分页、行级增删改、SQL 执行）与字段约定见
+[`plugin-sdk.md`](./plugin-sdk.md)。
+
+---
+
+## 7. 配置存储
+
+- **内置插件**：沿用 `AppConfig` 的 `plugins.<id>`（motto 现有数据不动）。
+- **已安装插件**：`<数据目录>/plugins/<id>/config.json`，原子写、串行队列。
+- 统一接口：
+
+```dart
+abstract class PluginConfigStore {
+  Future<Map<String, dynamic>> read();
+  Future<void> write(Map<String, dynamic> values);
+}
+```
+
+- v1 不开放 `secret` 字段；需要密钥的插件等后续接 `SecretProtector`。
+- 配置读取失败不阻塞页面：动作返回 `code=config_unreadable`，页面显示错误 + 重试。
+
+---
+
+## 8. 加载、合并与兼容
+
+1. 启动时读 `assets/plugins/index.json` 与 `<数据目录>/plugins/installed.json`。
+2. 读每个包的 `manifest.json`，用 `plugin_core` 校验；失败 → 该插件标记 `invalid` 并记日志，不阻塞其他插件。
+3. 同 id 合并：已安装版本 ≥ 内置版本 → 用已安装；否则用内置，并在卡片上提示「有更新」。
+4. 兼容性：`minAppVersion`、`apiVersion`、`compatibility.roles/platforms` 任一不满足 → 禁用并给出原因。
+5. `uses` 里有未注册动作 → 禁用（防止运行到一半报错）。
+6. 插件卡片显示：名称、描述、版本、来源（内置/已安装）、状态（可用/禁用/更新/加载失败）。
+
+**保留旧路径**：`AppPlugin.buildPage` 不为空且没有 `ui` 的插件，继续走旧渲染；迁移一个就删一个旧入口。
+
+---
+
+## 9. 错误模型
+
+| code | 场景 | UI |
+| --- | --- | --- |
+| `manifest_invalid` | manifest 解析/校验失败 | 卡片禁用 + 原因 |
+| `ui_invalid` | ui.json 解析/校验失败 | 打开时错误页 + 「重试」 |
+| `api_unsupported` | `apiVersion` 不匹配 | 卡片禁用 |
+| `app_too_old` | `minAppVersion` 不满足 | 卡片禁用 + 「请更新应用」 |
+| `action_unknown` | 调用未注册/未声明动作 | 错误条，动作不执行 |
+| `action_failed` | 动作返回 `ok=false` | 错误条 + `message` |
+| `action_timeout` | 超过 10s | 错误条，可重试 |
+| `component_unknown` | 遇到未知组件 | 该节点渲染为错误占位，其余正常 |
+
+原则：**任何插件错误都不能导致 App 崩溃或白屏**。
+
+---
+
+## 10. 安全边界（v1）
+
+- 无脚本、无 HTML、无网络、无文件系统访问；`image.src` 只允许包内相对路径，解析后必须仍在包目录内（禁 `..`）。
+- 组件白名单；未知组件不执行。
+- 动作是宿主代码，参数经 schema 校验；破坏性动作由宿主 `confirm` 二次确认。
+- `uses` 声明 + 注册表双重校验；插件不能调用未声明动作。
+- 只做官方插件；包签名与市场校验放到市场阶段（v1 先校验 SHA256）。
+
+---
+
+## 11. motto 完整示例
+
+> 座右铭最初是首个内置验证插件，现已改为纯市场分发；下面的 manifest 与
+> `ui.json` 作为标准插件包示例保留，不再放在 `assets/plugins/`。
+
+### 11.1 `com.dobuilder.motto/manifest.json`
+
+```json
+{
+  "schemaVersion": 1,
+  "apiVersion": 1,
+  "id": "com.dobuilder.motto",
+  "name": "座右铭",
+  "version": "1.0.0",
+  "description": "在首页卡片轮播多条座右铭。",
+  "icon": "icon.png",
+  "minAppVersion": "1.2.0",
+  "uiKind": "declarative",
+  "compatibility": { "roles": ["primary"], "platforms": [] },
+  "ui": "ui.json",
+  "uses": ["motto.load", "motto.save", "ui.close"],
+  "dashboard": { "contributionId": "motto" }
+}
+```
+
+### 11.2 `ui.json`
+
+```json
+{
+  "schemaVersion": 1,
+  "title": "座右铭",
+  "onLoad": { "action": "motto.load" },
+  "root": {
+    "type": "column",
+    "gap": "lg",
+    "children": [
+      {
+        "type": "text",
+        "text": "可以写下多条座右铭，卡片会按设定的间隔自动滚动切换；保存后立即生效。",
+        "tone": "secondary",
+        "size": "body"
+      },
+      {
+        "type": "section",
+        "title": "内容",
+        "children": [
+          {
+            "type": "repeater",
+            "bind": "form.mottos",
+            "minItems": 1,
+            "maxItems": 10,
+            "itemMaxLength": 120,
+            "addLabel": "添加一条",
+            "removeLabel": "删除这条",
+            "item": {
+              "type": "textField",
+              "bind": "item",
+              "maxLength": 120,
+              "multiline": true,
+              "placeholder": "例如：把复杂留给自己，把简单留给用户。"
+            }
+          }
+        ]
+      },
+      {
+        "type": "row",
+        "gap": "md",
+        "children": [
+          {
+            "type": "numberField",
+            "bind": "form.intervalSeconds",
+            "label": "滚动间隔",
+            "min": 1,
+            "max": 3600,
+            "suffix": "秒"
+          },
+          {
+            "type": "select",
+            "bind": "form.fontFamily",
+            "label": "字体",
+            "options": [
+              { "value": "", "label": "跟随应用默认" },
+              { "value": "Microsoft YaHei UI", "label": "微软雅黑 UI" },
+              { "value": "SimSun", "label": "宋体" },
+              { "value": "SimHei", "label": "黑体" },
+              { "value": "KaiTi", "label": "楷体" },
+              { "value": "Consolas", "label": "等宽 Consolas" }
+            ]
+          },
+          {
+            "type": "select",
+            "bind": "form.fontSize",
+            "label": "字号",
+            "options": [
+              { "value": 12, "label": "12 px" },
+              { "value": 14, "label": "14 px" },
+              { "value": 16, "label": "16 px" },
+              { "value": 18, "label": "18 px" },
+              { "value": 20, "label": "20 px" },
+              { "value": 24, "label": "24 px" },
+              { "value": 28, "label": "28 px" },
+              { "value": 32, "label": "32 px" }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "section",
+        "title": "预览",
+        "children": [
+          {
+            "type": "text",
+            "text": { "bind": "form.mottos", "format": "firstNonEmpty" },
+            "fontFamily": { "bind": "form.fontFamily" },
+            "fontSize": { "bind": "form.fontSize" },
+            "align": "center",
+            "maxLines": 2
+          }
+        ]
+      },
+      {
+        "type": "row",
+        "justify": "end",
+        "gap": "sm",
+        "children": [
+          {
+            "type": "button",
+            "label": "取消",
+            "variant": "text",
+            "onTap": { "action": "ui.close" }
+          },
+          {
+            "type": "button",
+            "label": "保存",
+            "variant": "primary",
+            "onTap": {
+              "action": "motto.save",
+              "params": {
+                "mottos": "{{form.mottos}}",
+                "intervalSeconds": "{{form.intervalSeconds}}",
+                "fontFamily": "{{form.fontFamily}}",
+                "fontSize": "{{form.fontSize}}"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+---
+
+## 12. 竖切任务（15~22 人日）
+
+| 步骤 | 文件 | 验收 |
+| --- | --- | --- |
+| S1 核心包 | `packages/plugin_core/lib/src/{manifest,ui_document,compatibility,validation,semver}.dart` | 解析/校验/兼容性单测；无 Flutter import |
+| S2 渲染器 | `lib/widgets/plugin_ui/{plugin_page_host,plugin_ui_renderer,plugin_ui_state,binding}.dart` + `components/` | 12 个组件；绑定/条件/动作/错误态 widget 测试 |
+| S3 宿主 | `lib/services/plugins/{plugin_host,plugin_action_registry,plugin_config_store}.dart` + `actions/motto_actions.dart` | 合并内置/已安装；动作注册；`uses` 校验 |
+| S4 motto 包 | 历史：首个内置验证包（现已改为市场分发，宿主保留动作与卡片） | 从市场安装后插件页出现「座右铭」；打开、编辑、保存、关闭；卸载后入口与面板消失 |
+| S5 门禁 | `test/plugin_*_test.dart` + `tool/check.ps1` | 全部测试通过；架构门禁不新增反向依赖 |
+| S6 统一目录 | `packages/plugin_core/lib/src/manifest.dart`（`uiKind`/`builtinId`/`permissions`）+ `plugin_host.dart`（内置页面合成）+ `plugin_market_service.dart`（撤销/更新） | 内置页面、声明式包、已安装包出现在同一份 `PluginHost` 目录；市场版本更高时可更新，旧版本可回退，撤销版本有提示 |
+
+**验收清单**：
+
+1. 只放一个文件夹到数据目录，插件页就出现入口；删掉就消失。
+2. motto 页面能显示已保存的多条内容、间隔、字体、字号；保存后首页卡片立即变化。
+3. 改坏 `ui.json`（未知组件/未知动作/坏 JSON）→ 显示可读错误，不崩溃。
+4. 卸载已安装的 motto → 插件入口与数据大盘面板一起消失；从市场重新安装后恢复。
+5. 全程没有为 motto 写新的 Flutter 页面代码。
+6. 插件页只有一份目录：内置页面插件、声明式包、已安装包都来自 `PluginHost.load`；同 id 包接管内置页面时不重复出现。
+
+---
+
+## 13. 版本策略
+
+- `schemaVersion` / `apiVersion` 各自由宿主维护；不兼容时**拒绝加载**而不是猜测。
+- 新增字段必须可选；新增组件只增不改；删除/改语义要升 `apiVersion`。
+- 插件 `version` 用 semver；已安装版本低于内置版本时不覆盖。
+- 组件/字段弃用先标记、后移除；至少保留一个大版本。
+
+---
+
+## 14. 非目标（v1 明确不做）
+
+- 脚本/JS/HTML/WebView；任意样式；任意网络；文件系统访问。
+- 插件自定义窗口、自定义绘制、拖拽、图表、富文本。
+- 第三方作者、签名、市场审核、评分、内购。
+- 动态注册大盘面板（v1 只关联已有贡献）。
+- macOS/Linux 的安装包与公证（先 Windows 主端验证）。
+
+---
+
+## 15. 后续能力路线（v2+ 规划）
+
+> 状态：Phase A（UI 原语 + 文件选择宿主动作 + 流式进度/取消）与 Phase B（`codeEditor` / `dataGrid` / `dynamicForm`）已落地；Phase C 的会话句柄、常驻 job 与事件订阅已落地；启动项管理已完成端到端迁移验证｜2026-12-19
+> 背景：存量 5 个系统工具页面插件（清理 / Hosts / 启动项 / SQLite 编辑 / 音乐键盘）仍保留
+> `uiKind=builtin` 页面；逐页对齐现有 DSL 后，把缺口拆成「通用 UI 原语」「宿主能力与运行时」
+> 「长期保持 builtin」三层，按优先级逐步补齐，而不是把 DSL 扩成通用 Flutter 框架。
+
+### 15.1 分层原则
+
+1. **通用原语进白名单**：至少有 2~3 个插件真实需要才新增组件，优先组合现有节点，不为单个插件开特例。
+2. **系统能力留宿主**：文件选择、SQLite、注册表、hosts 写入、提权等继续通过宿主动作 + `uses` + 权限声明暴露，DSL 只声明与展示，不开放原始 fs/process。
+3. **实时/原生交互不硬迁**：全局键盘钩子、实时按键流、音频、动画等不进入声明式界面职责。
+4. **只增不改**：新增节点/属性必须可选，沿用 §13 版本策略；每个新组件同时更新 `ui_schema.dart`、校验器、渲染器、组件测试与渲染测试。
+5. **复用边界**：涉及新权限 id 时同步更新 `doc/plugin-marketplace-plan.md#4.3` 与能力文档。
+
+### 15.2 第一层：通用 UI 原语
+
+| 能力 | 解决什么 | 备注 |
+| --- | --- | --- |
+| `dialog` / 模态表单 | 新增/编辑条目等「弹一个表单」场景；目前只有按钮级 `confirm` | 复用现有输入组件；支持打开/提交/取消，动作返回关闭 |
+| `tabs` / `segmented` | Hosts 的条目/源码、分区切换 | 只做切换与 `visibleIf` 联动，不做任意布局 |
+| `checkbox` / 多选态 | 清理勾选、表格行选择 | 同时修 `list` 模板里的输入组件无法写回 `form` 数组的模型缺陷 |
+| 逐项 busy / 有限并发 | 当前 `PluginUiController.busy` 是整页唯一布尔，逐条启停/翻页会互相锁死 | 改为节点/行级忙态，动作可声明并发策略 |
+| `dataGrid` | SQLite 动态列、排序、分页、行选择、行内动作 | 高阶复合组件：仅列定义 + 排序/分页/行选择/行内动作，不开放任意渲染 |
+| 动态表单 | SQLite 按表结构生成新增/编辑表单 | 已实现 `dynamicForm`：schema 来自 `state`，优先于让插件手拼 `repeater` |
+| `codeEditor`（或增强 `textField`） | Hosts 源码、SQL、配置文本 | 最低要求等宽/行号/大型多行；不做完整 IDE |
+
+### 15.3 第二层：宿主能力与运行时（不是 UI 组件）
+
+| 能力 | 解决什么 | 备注 |
+| --- | --- | --- |
+| 文件/目录选择宿主动作 | `FilePicker` 选数据库、选 exe、导出保存 | 已实现 `ui.pick_file` / `ui.save_file`：路径写入 `state.pickedPath(s)`；复用 `files` 权限与 `uses` 白名单 |
+| 流式进度 / job 事件 | 清理扫描等耗时任务需要增量进度与取消 | 已实现动作级进度/取消通道 `PluginActionReporter`（`context.report` / `plugin.report`）与跨动作 `PluginJobHandle`（`context.startJob` / `job.report/complete/fail`）；`ui.cancel` 支持按 `job` / `action` / 参数取消，页面销毁自动收尾 |
+| 有状态会话句柄 | SQLite 连接、提权上下文等跨动作资源 | 已实现 `PluginSessionStore`：宿主动作层按插件隔离保存资源与 `onDispose`，通过 `context.openSession / sessionValue / closeSession` 使用；插件 `state` 只存句柄 id，调度器销毁时自动关闭该插件全部会话 |
+| 事件订阅 | 提醒到点、设备状态变化等**宿主主动推送**的场景 | 已实现 `PluginEventBus`：`ui.json` 声明 `subscriptions`（`id/source/channel/onEvent`），页面打开时建立订阅，宿主事件到达即推到 `state.events.<id>` 并按 `onEvent` 调处理动作；不需要插件发起动作调用。首个真实事件源：`reminder.due`（提醒到点） |
+| 系统能力白名单动作 | 注册表、hosts 写入、提权、sqlite | 继续走 `manifest.uses` 校验与权限策略，安全边界不因组件变多而放松 |
+
+### 15.4 第三层：长期保持 builtin
+
+- **音乐键盘**：全局键盘钩子、实时按键事件、虚拟键盘高亮动画、音频播放属于原生实时交互；除非未来引入受控 native view / audio 能力，否则不迁 DSL。
+- **提权/系统级 UX**：UAC 提权、写前备份失败提示等由宿主动作 + 状态展示承载，不做成通用组件。
+- **高度定制卡片**：清理分类卡等可后续用通用组件组合替代，优先级最低。
+
+### 15.5 存量插件缺口对照与迁移时机
+
+| 插件 | 主要缺口 | 可迁时机 |
+| --- | --- | --- |
+| 启动项管理 | dialog（或页内展开）、文件选择宿主动作、逐项 busy、表格化展示 | ✅ 已迁移（声明式包 `com.dobuilder.startup`，Phase A + `dataGrid` + `ui.set_form`；原生页面已删除，未安装时不在插件目录） |
+| Hosts 编辑 | `codeEditor`、`tabs/segmented`、dialog、逐项状态、未保存拦截 | Phase A + `codeEditor` 后 |
+| SQLite 编辑 | `dataGrid`、动态表单、有状态会话、文件选择 | Phase B + 会话句柄后 |
+| C 盘清理 | 流式进度、勾选多选、自定义卡片信息密度 | Phase A/C 后视情况部分迁移 |
+| 音乐键盘 | 实时事件、动画、音频、原生钩子 | 长期保持 builtin |
+
+### 15.6 分阶段建议
+
+- **Phase A（短期，性价比最高）**：`dialog`、`tabs/segmented`、`checkbox` 与 list 输入写回、逐项 busy、文件选择宿主动作、流式进度。
+  - 已完成（2026-12-19）：`dialog`、`checkbox`、`segmented`、list 项 `form` 槽位写回、`switch`/`checkbox` 的 `onChange` 动作、动作并发执行与按 `action+params` 去重（取代全局互斥）、`ui.pick_file` / `ui.save_file` 文件选择与保存对话框宿主动作（复用 `files` 权限与 `uses` 白名单）。
+  - 已完成（2026-12-19）：动作级流式进度与取消——`PluginActionReporter` 提供 `state` / `form` 增量浅合并与 `toast`，宿主动作用 `context.report` / `context.isCancelled`，脚本用 `plugin.report` / `plugin.cancelled()`；页面 `ui.cancel` 按动作/参数取消在途调用，页面销毁时自动取消。跨动作常驻 job/事件通道留待 Phase C。
+- **Phase B（中期）**：`dataGrid`、动态表单、`codeEditor`。
+  - 已完成（2026-12-19）：`codeEditor`（带行号的多行输入）、`dataGrid`（列定义、行勾选、行内动作、`item.*` 参数绑定）、`dynamicForm`（按 `state`/`env`/`form` 里的字段描述生成输入项，值写到 `form.<bind>.<key>`，支持字段级 `onChange`）。
+- **Phase C（长期）**：会话型资源模型、job/事件通道，支撑「工具型插件」而不只是「表单型插件」。
+  - 已完成（2026-12-19）：有状态会话句柄 `PluginSessionStore` / `PluginSessionHandle`——按插件 id 隔离、单插件上限（默认 16）、`onDispose` 释放、`context.openSession / sessionValue / findSession / closeSession`；`PluginUiActionRegistry.dispatcherFor` 每次绑定一份会话表，调度器 `dispose` 时关闭该插件全部会话（脚本调度器同时释放宿主调度器）。
+  - 已完成（2026-12-19）：跨动作常驻 job——`context.startJob(name, onCancel)` 返回 `PluginJobHandle`，动作返回后继续 `report` / `complete` / `fail`；`ui.cancel` 支持 `{job}`、`{action}`、`{params}`，页面销毁自动取消全部 job。
+  - 已完成（2026-12-19）：事件订阅——`ui.json` 顶层 `subscriptions` 声明 `id/source/channel/onEvent`；宿主 `PluginEventBus` 在页面打开时建立订阅，事件到达即写入 `state.events.<id>`（信封含 `name/source/at/data`）并按 `onEvent` 调用处理动作，**不经插件的动作调用**；宿主动作可用 `context.publishEvent(...)` 往通用源 `plugin.event` 广播。首个真实事件源是 `reminder.due`（日记提醒到点，`ReminderService._fireDue` 推事件）。契约见 §3.3。
+  - 已完成（2026-12-19）：存量插件端到端迁移验证——启动项管理迁为声明式包 `plugins/official/com.dobuilder.startup/`（`ui.json` + 宿主动作 `startup.load/set_enabled/delete/add`），安装后接管原生页面、卸载后回落原生页面；迁移记录见 [`plugin-standardization-plan.md`](./plugin-standardization-plan.md) §8.1。
+  - 仍待做：Hosts / SQLite / C 盘清理的端到端迁移（Hosts 源码编辑按本节末尾的规则保留原生页面，只迁包与安装态）。
+- 每个阶段完成后，用对应存量插件做一次端到端迁移验证；若 DSL 表达仍明显劣化原页面体验（如 Hosts 源码编辑），保留 builtin 页面并只迁包与安装态。

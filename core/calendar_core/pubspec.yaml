@@ -1,0 +1,11 @@
+name: dobuilder_calendar_core
+description: "DoBuilder 日历内核（纯 Dart）：重复规则、北京时间计算、法定工作日数据与月网格。"
+publish_to: none
+version: 0.1.0
+
+# 纯 Dart：不 import Flutter、不读主仓 lib/。千里眼、日记与 CLI 共用。
+environment:
+  sdk: ^3.13.4
+
+dev_dependencies:
+  test: ^1.31.0

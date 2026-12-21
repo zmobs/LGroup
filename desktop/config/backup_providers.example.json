@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "defaultProvider": "baidu",
+  "providers": {
+    "baidu": {
+      "type": "baidu",
+      "appKey": "YOUR_BAIDU_APP_KEY",
+      "appSecret": "YOUR_BAIDU_SECRET_KEY",
+      "appName": "YOUR_BAIDU_APP_NAME"
+    }
+  }
+}

@@ -1,0 +1,15 @@
+# Build outputs
+/desktop/build/
+/desktop/.dart_tool/
+/desktop/dist/
+/desktop/windows/flutter/ephemeral/
+/core/*/build/
+/core/*/.dart_tool/
+/coverage/
+
+# Local state
+**/.flutter-plugins-dependencies
+**/.flutter_tool_state
+*.log
+.DS_Store
+Thumbs.db

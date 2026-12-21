@@ -1,0 +1,286 @@
+/// 设备助手能力的风险级别。
+///
+/// 分级只影响「默认是否开启、界面上怎么提示」，执行端的校验与写操作确认
+/// 仍然走 `BotCapabilities`，不因为级别不同而放宽。
+enum BotCapabilityRisk {
+  /// 设备事实与应用只读数据：默认开启，和 CPU / 内存同级。
+  standard,
+
+  /// 本机隐私数据（进程、网络、软件清单、文件）：默认关闭，需要 owner 显式打开。
+  sensitive,
+
+  /// 会改动本机状态：默认开启，但每次执行都要本机用户确认。
+  write,
+}
+
+/// 一条设备能力对用户可见的说明。
+///
+/// 这里是能力开关的唯一数据源：默认值、分组、界面文案都从这里取；
+/// `BotCapabilities` 注册的动作 id 必须与这里一一对应（有测试守护）。
+class BotCapabilityInfo {
+  const BotCapabilityInfo({
+    required this.id,
+    required this.label,
+    required this.description,
+    required this.risk,
+    this.defaultEnabled = true,
+  });
+
+  /// 与 `BOT_DEFS` / 设备上报一致的领域动作 id，例如 `device.info`。
+  final String id;
+
+  /// 界面上的短名称。
+  final String label;
+
+  /// 一句话说明「开了会发生什么」，写清数据范围。
+  final String description;
+
+  final BotCapabilityRisk risk;
+
+  /// 首次安装时的默认开关状态。
+  final bool defaultEnabled;
+
+  /// 隐私能力默认关闭；显式传 [defaultEnabled] 的以显式值为准。
+  bool get enabledByDefault =>
+      risk == BotCapabilityRisk.sensitive ? false : defaultEnabled;
+}
+
+/// 设备能力目录：顺序即界面分组顺序。
+const List<BotCapabilityInfo> kBotCapabilityCatalog = <BotCapabilityInfo>[
+  BotCapabilityInfo(
+    id: 'device.info',
+    label: '设备信息',
+    description: '主机名、系统版本、CPU 型号与核心数、内存、磁盘、显卡型号与显存。',
+    risk: BotCapabilityRisk.standard,
+  ),
+  BotCapabilityInfo(
+    id: 'logs.tail',
+    label: '运行日志',
+    description: '读取这台设备最近的应用运行日志尾部，用于排查执行失败；只读。',
+    risk: BotCapabilityRisk.standard,
+  ),
+  BotCapabilityInfo(
+    id: 'system.metrics',
+    label: '实时占用',
+    description: '当前 CPU、内存与 GPU 占用（GPU 数据部分机器可能读不到）。',
+    risk: BotCapabilityRisk.standard,
+  ),
+  BotCapabilityInfo(
+    id: 'project.list',
+    label: '工程列表',
+    description: '本机最近打开过的工程名称、路径与分组。',
+    risk: BotCapabilityRisk.standard,
+  ),
+  BotCapabilityInfo(
+    id: 'git.status',
+    label: 'Git 状态',
+    description: '某个工程的分支、领先/落后与改动数量。',
+    risk: BotCapabilityRisk.standard,
+  ),
+  BotCapabilityInfo(
+    id: 'backup.status',
+    label: '备份状态',
+    description: '备份是否启用/连通、待备份与回收站数量（需解锁保险箱）。',
+    risk: BotCapabilityRisk.standard,
+  ),
+  BotCapabilityInfo(
+    id: 'diary.read',
+    label: '读日记',
+    description: '按日期区间读取日记正文，单次最多 31 天，超长会标注截断。',
+    risk: BotCapabilityRisk.standard,
+  ),
+  BotCapabilityInfo(
+    id: 'tasks.list',
+    label: '任务快照',
+    description: '按范围读取进行中 / 计划中 / 已完成任务，含下次触发时间与结果摘要。',
+    risk: BotCapabilityRisk.standard,
+  ),
+  BotCapabilityInfo(
+    id: 'device.runtime.status',
+    label: '运行状态',
+    description: '应用生命周期、保险箱锁定与任务调度器上次检查时间；定时任务仅在应用存活时触发。',
+    risk: BotCapabilityRisk.standard,
+  ),
+  BotCapabilityInfo(
+    id: 'notify',
+    label: '本机通知',
+    description: '在这台设备上弹一条应用内通知，用来验证任务确实在本机执行。',
+    risk: BotCapabilityRisk.standard,
+  ),
+  BotCapabilityInfo(
+    id: 'reminder.create',
+    label: '创建提醒',
+    description: '在本机创建定时提醒，支持「5 分钟后」「十分钟后」「2 天后」等相对时间；每次执行前都会在本机弹窗确认。',
+    risk: BotCapabilityRisk.write,
+  ),
+  BotCapabilityInfo(
+    id: 'app.status',
+    label: '应用安装状态',
+    description: '查询已注册应用的安装状态（是否已安装、当前平台是否支持）；只覆盖应用页声明的应用，不扫描全量软件清单。',
+    risk: BotCapabilityRisk.standard,
+  ),
+  BotCapabilityInfo(
+    id: 'app.invoke',
+    label: '调用已注册应用',
+    description:
+        '在本机调用一个已注册的外部应用动作（例如远程协助、WorkBuddy）；'
+        '每次执行前都会在本机弹窗确认。应用未安装时会明确返回「未安装」，不会自动安装。',
+    risk: BotCapabilityRisk.write,
+    defaultEnabled: false,
+  ),
+  BotCapabilityInfo(
+    id: 'app.open',
+    label: '启动已登记应用',
+    description:
+        '在本机启动应用目录里标记为可启动的应用（例如微信）；'
+        '只接受应用 id，不能传路径或命令，每次执行前都会在本机弹窗确认。',
+    risk: BotCapabilityRisk.write,
+    defaultEnabled: false,
+  ),
+  BotCapabilityInfo(
+    id: 'app.launch',
+    label: '启动自定义程序',
+    description:
+        '启动你在「可启动程序」里添加的程序；只能按 id 或名称选择，'
+        '不能传路径或命令行，每次执行前都会在本机弹窗确认。',
+    risk: BotCapabilityRisk.write,
+    defaultEnabled: false,
+  ),
+  BotCapabilityInfo(
+    id: 'system.power',
+    label: '电源与会话',
+    description:
+        '让这台设备关机、重启、锁屏或注销，或撤销已排期的电源操作；'
+        '关机/重启默认延迟 5 秒执行，每次执行前都会在本机弹窗确认，'
+        'macOS 的关机/重启无法撤销。',
+    risk: BotCapabilityRisk.write,
+    defaultEnabled: false,
+  ),
+  BotCapabilityInfo(
+    id: 'system.open_url',
+    label: '打开网址',
+    description:
+        '用默认浏览器打开 http / https / mailto 链接；'
+        '不能打开本地文件或在浏览器里执行脚本，每次执行前都会在本机弹窗确认。',
+    risk: BotCapabilityRisk.write,
+    defaultEnabled: false,
+  ),
+  BotCapabilityInfo(
+    id: 'runtime.shell',
+    label: '执行 shell 命令',
+    description:
+        '在本机执行一段 shell 脚本（Linux/macOS 为 bash/sh/zsh，Windows 为 PowerShell）；'
+        '不提供提权，cwd 限定在主题绑定工程目录或实例数据目录。'
+        '审批按名额策略：人工确认、主终端 LLM 复核自动放行或完全信任。',
+    risk: BotCapabilityRisk.write,
+    defaultEnabled: false,
+  ),
+  BotCapabilityInfo(
+    id: 'plugin.invoke',
+    label: '调用插件动作',
+    description:
+        '在本机执行已登记的只读插件动作（目前是读取运行日志、查看本机 IP）；'
+        '未登记的动作一律拒绝，输出超长会被截断。分身端的插件能力就靠它。',
+    risk: BotCapabilityRisk.standard,
+  ),
+  BotCapabilityInfo(
+    id: 'script.run',
+    label: '只读脚本',
+    description: '在无网络的沙箱里把多个只读能力组合成一次查询，不能读写文件或执行命令。',
+    risk: BotCapabilityRisk.standard,
+  ),
+  BotCapabilityInfo(
+    id: 'automation.run',
+    label: '执行自动化任务',
+    description: '触发本机已保存的任务；每次执行前都会在本机弹窗确认，模型不能现场生成脚本。',
+    risk: BotCapabilityRisk.write,
+  ),
+  BotCapabilityInfo(
+    id: 'project.push',
+    label: '推送工程',
+    description: '把指定工程的本地提交推送到远程仓库；可选单个工程、分组或全部，每次推送前都会在本机弹窗确认。',
+    risk: BotCapabilityRisk.write,
+  ),
+  BotCapabilityInfo(
+    id: 'github.repo.create',
+    label: '创建 GitHub 仓库',
+    description:
+        '用保险箱里的凭据新建仓库（默认私有、初始化 README）：组织走 App 安装令牌，'
+        '个人账号走 user_token 密钥项里的个人令牌；令牌不会离开本机，'
+        '每次执行前都会在本机弹窗确认并显示所用凭据。',
+    risk: BotCapabilityRisk.write,
+    defaultEnabled: false,
+  ),
+  BotCapabilityInfo(
+    id: 'system.processes',
+    label: '进程列表',
+    description: '占用最高的进程名称、PID、内存与 CPU；不包含命令行参数。',
+    risk: BotCapabilityRisk.sensitive,
+  ),
+  BotCapabilityInfo(
+    id: 'network.info',
+    label: '网络信息',
+    description: '本机网卡地址、默认网关与 DNS；不会发起公网探测或端口扫描。',
+    risk: BotCapabilityRisk.sensitive,
+  ),
+  BotCapabilityInfo(
+    id: 'system.software',
+    label: '已安装软件',
+    description: '软件名称、版本与发布者清单，可按关键字查询。',
+    risk: BotCapabilityRisk.sensitive,
+  ),
+  BotCapabilityInfo(
+    id: 'builtin.tasks.records',
+    label: '任务中心记录',
+    description: '按范围读取任务中心的执行记录与计划定义；只读。',
+    risk: BotCapabilityRisk.standard,
+  ),
+  BotCapabilityInfo(
+    id: 'builtin.reminder.list',
+    label: '提醒列表',
+    description: '读取提醒中心里的到点提醒与事件通知；只读。',
+    risk: BotCapabilityRisk.standard,
+  ),
+  BotCapabilityInfo(
+    id: 'builtin.reminder.create',
+    label: '创建提醒（内置）',
+    description: '与 reminder.create 同义的 canonical 能力；每次执行前在本机确认。',
+    risk: BotCapabilityRisk.write,
+  ),
+  BotCapabilityInfo(
+    id: 'builtin.reminder.ack',
+    label: '确认提醒',
+    description: '把一条到点提醒或事件通知标记为已完成；每次执行前在本机确认。',
+    risk: BotCapabilityRisk.write,
+  ),
+  BotCapabilityInfo(
+    id: 'builtin.reminder.cancel',
+    label: '取消提醒',
+    description: '取消一条尚未完成的提醒；每次执行前在本机确认。',
+    risk: BotCapabilityRisk.write,
+  ),
+  BotCapabilityInfo(
+    id: 'builtin.dashboard.snapshot',
+    label: '数据大盘快照',
+    description: '读取数据大盘最近一次刷新快照；不触发实时采集。只读。',
+    risk: BotCapabilityRisk.standard,
+  ),
+];
+
+BotCapabilityInfo? botCapabilityInfo(String id) {
+  for (final info in kBotCapabilityCatalog) {
+    if (info.id == id) {
+      return info;
+    }
+  }
+  return null;
+}
+
+/// 界面展示用的名称；目录里没有的 id 原样返回，避免把未知能力吞掉。
+String botCapabilityLabel(String id) => botCapabilityInfo(id)?.label ?? id;
+
+/// 按风险级别分组，界面按这个顺序渲染。
+List<BotCapabilityInfo> botCapabilitiesByRisk(BotCapabilityRisk risk) => [
+  for (final info in kBotCapabilityCatalog)
+    if (info.risk == risk) info,
+];

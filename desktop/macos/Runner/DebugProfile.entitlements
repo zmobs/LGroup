@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- 本地自用：关闭 App Sandbox，否则日记目录、项目目录、/etc/hosts 都无法访问。 -->
+	<key>com.apple.security.app-sandbox</key>
+	<false/>
+	<!-- file_picker 10.3.10 在 macOS 上无条件校验该 entitlement，未开启沙箱时也会拦截所有文件选择器。 -->
+	<key>com.apple.security.files.user-selected.read-write</key>
+	<true/>
+	<key>com.apple.security.cs.allow-jit</key>
+	<true/>
+</dict>
+</plist>

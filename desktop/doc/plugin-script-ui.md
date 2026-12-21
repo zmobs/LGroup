@@ -1,0 +1,212 @@
+# 插件脚本 UI（Weex-lite）
+
+> 状态：2026-12-19 试点实现。仅服务官方 `com.dobuilder.*` 插件。
+> 目标：让 QuickJS 在运行时返回组件树，突破 `ui.json` 静态树；仍然只允许白名单组件与宿主动作。
+
+## 1. 与声明式 UI 的关系
+
+| 形态 | `uiKind` | UI 来源 | 适用 |
+| --- | --- | --- | --- |
+| 声明式 | `declarative` | 包内 `ui.json` | 配置页、详情页、简单列表 |
+| 脚本 | `script` | `main.js` 的 `pluginUi.render(ctx)` | 需要计算布局/条件的复杂页 |
+| 内置 | `builtin` | 宿主 Dart 页面 | 无法插件化的系统能力 |
+| Web | `web` | 预留，宿主拒绝 | 暂不可用 |
+
+脚本 UI 仍然：
+
+- 只能使用 `plugin_core` 的组件白名单与 token 样式
+- 只能调用 `manifest.uses` 里声明的宿主动作
+- 输入状态 `form` 由宿主持有，打字不跨桥
+- 不提供 DOM、HTML、CSS、npm、自定义组件
+
+## 2. manifest
+
+```json
+{
+  "schemaVersion": 1,
+  "apiVersion": 1,
+  "id": "com.example.script_ui",
+  "name": "脚本页面示例",
+  "version": "1.0.0",
+  "uiKind": "script",
+  "minAppVersion": "1.1.1",
+  "runtime": { "entry": "main.js" },
+  "uses": ["system_info.load", "ui.close"]
+}
+```
+
+- 不需要 `ui.json`
+- `runtime.entry` 必填
+- `actions` 仍表示 `main.js` 实现的动作；只有 `render` 的页面可以省略
+- 旧宿主不认识 `uiKind=script`，必须用 `minAppVersion` 门槛
+
+## 3. `main.js` 契约
+
+```js
+globalThis.pluginUi = {
+  title: '示例页面',
+
+  onLoad(ctx) {
+    // 可选；异步允许。返回值和动作返回值同构。
+    return { form: { keyword: '' } };
+  },
+
+  render(ctx) {
+    // 同步返回组件树；ctx = { state, form, env, meta }
+    return ui.column({ gap: 'lg' }, [
+      ui.text({ text: `共 ${ctx.state.count || 0} 条` }),
+      ui.button({
+        label: '刷新',
+        onTap: ui.action('system_info.load', {}),
+      }),
+    ]);
+  },
+};
+```
+
+- `render` 必须是同步函数；宿主会在页面打开、`onLoad` 后、动作完成后调用
+- 动作返回 `{ ok, state, form, toast, close, rerender }`；`rerender:false` 可跳过重渲染
+- 事件仍是 `onTap: { action, params }`，不能传 JS 函数
+- 需要点击时读取最新表单值时，用模板字符串：
+  ```js
+  ui.button({
+    label: '保存',
+    onTap: ui.action('sqlite.row.update', {
+      values: '{{form.row}}',
+    }),
+  })
+  ```
+  宿主在派发动作前解析整串 `{{path}}`
+
+## 4. 节点格式
+
+节点是**扁平对象**，不是 `{ type, props }` 嵌套：
+
+```js
+{
+  type: 'column',
+  id: 'root',              // 可选；节点 id（同一父节点下建议唯一）
+  key: 'row-42',           // 可选；渲染身份，增删/重排兄弟节点必须给
+  gap: 'lg',               // 组件属性直接平铺
+  children: [ ... ],
+  visibleIf: { path: 'state.open', equals: true },
+}
+```
+
+`ui.*` builders 只是语法糖：
+
+```js
+ui.column({ gap: 'lg' }, [
+  ui.text({ text: 'hello' }),
+  ui.button({ label: '关闭', onTap: ui.action('ui.close') }),
+]);
+```
+
+可用组件：`column` / `row` / `section` / `divider` / `spacer` / `text` /
+`status` / `progress` / `keyValue` / `image` / `list` / `dataGrid` /
+`keyGrid` / `dynamicForm` / `textField` / `codeEditor` / `numberField` / `select` /
+`switch` / `checkbox` / `segmented` / `dialog` / `repeater` / `button`。
+
+字段类型见 `plugin-template/schema/ui.schema.json` 的 `$defs.node`，
+TypeScript 类型见 `plugin-template/plugin.d.ts`。
+
+### 4.1 渲染身份与重建
+
+- 节点身份优先级：`key` > `testKey` > `id`。`key` 必须在**同一父节点下唯一**，
+  重复会被协议层拒绝并显示错误条。
+- 列表数据用 `list` 的 `keyField`（默认 `id`）从数据取稳定身份；数据缺这个字段
+  时退回下标，重复身份只让第一个生效，不会把宿主断言打崩。
+- `repeater` 的行身份由宿主生成，删除中间行不会让后面的输入框继承前一行的选区
+  与组合输入状态。
+- 每次 `render` 后宿主对整棵树做一次 keyed diff：结果与当前页一致时**不替换文档**，
+  跳过整页重建（例如只改 `state` 不改界面的动作）。
+
+### 4.2 布局子集
+
+所有组件都可选填下列布局属性（数值样式，不接受 CSS 字符串）：
+
+| 属性 | 取值 | 效果 |
+| --- | --- | --- |
+| `flex` | 1–24 | 在 `row` / `column` 里占弹性权重（其余兄弟按内容宽度） |
+| `width` | 0–4096（dp） | 固定宽度 |
+| `height` | 0–4096（dp） | 固定高度 |
+| `padding` | `xs/sm/md/lg/xl` 或 0–96 | 节点内边距，叠加在组件自带内边距之上 |
+
+- `flex` 只在 `row` / `column` 直接子节点上生效，其它容器忽略。
+- 仍然没有绝对定位、百分比、负边距与嵌套滚动容器；复杂布局用
+  `column` / `row` / `section` / `spacer` 组合。
+
+### 4.3 数据源列表（list.source）
+
+`list` 支持「内联数据」与「分页取数」二选一：
+
+- 内联：`items: { bind: 'state.xxx' }`（原有用法）。
+- 分页：`source: { action: 'xxx.page', params: {...} }`，动作必须写进
+  `manifest.uses`。
+
+分页契约：
+
+- 宿主给动作追加 `offset`（已加载条数）与 `limit`（= `pageSize`，1–200，
+  默认 50）两个参数。
+- 动作把本页数组放进 `state.<itemsKey>`（默认 `items`）返回；数据项结构不变，
+  模板里仍用 `item.xxx` 绑定。
+- 返回条数 `< pageSize` 视为没有更多；否则底部出现「加载更多」，点击继续取数。
+- 加载失败显示错误文案并可重试；加载中显示进度条。
+- 只渲染已加载的窗口，因此再长的数据也不会撞单页 2000 节点上限。
+- 可选 `itemsKey`（默认 `items`）、`keyField`（默认 `id`）、`emptyText`。
+
+适合表级浏览、搜索结果、日志等大数据量页面；每页几十行的场景用内联 `items`
+更简单。
+
+## 5. 限额与安全
+
+默认限额（`packages/plugin_ui_runtime`）：
+
+| 项 | 上限 |
+| --- | --- |
+| 节点数 | 2000 |
+| 深度 | 32 |
+| 单节点 children | 200 |
+| 单文本 | 4000 字符 |
+| 单节点 props | 64 |
+| 单字符串 | 8 KiB |
+| 整树 | 512 KiB |
+
+- 未知组件、未声明动作、非 JSON 值、循环引用、超限 → 错误页/错误条
+- `render` 超时沿用 QuickJS 动作超时；后续单独加渲染超时
+- 组件属性、权限、官方专属限制沿用现有宿主校验
+
+实测（`packages/plugin_ui_runtime/test/tree_parse_benchmark_test.dart`，开发机）：
+1990 节点整树解析中位约 4.4 ms，同树 diff 约 4.8 ms。当前「整树替换 + diff 跳过」
+足够，暂不需要增量补丁；节点规模或重渲染频率上去再考虑。
+
+## 6. 页面栈
+
+```js
+ui.button({
+  label: '详情',
+  onTap: ui.action('ui.navigate', { page: 'detail', params: { id: 7 } }),
+});
+ui.button({ label: '返回', onTap: ui.action('ui.back') });
+```
+
+- 两个导航动作已登记在 Host API 目录（`ui` 分组），写进 manifest `uses` 即可用。
+- `ui.navigate` 先快照当前页的组件树、`state` 与 `form`，再以新
+  `ctx.meta.page` / `ctx.meta.params` 重跑 `onLoad` + `render`。
+- `ui.back` 恢复快照并重绘，**不重跑 `onLoad`**；需要刷新时在 `render` 里按
+  `ctx.meta.page` 自行判断。
+- 页面栈不为空时，`onLoad` 返回 `close: true` 视为返回上一页；栈空才关闭插件页。
+- 暂不提供 `onShow` / `onHide`；从子页返回后如需刷新，在 `render` 里按
+  `ctx.meta.page` 与 `state` 自行判断。
+- 暂无页面间的路由参数校验与深链，页名由插件自己约定（`home` / `detail` …）。
+
+## 7. 开发与发布
+
+- 开发期仍用「插件管理 → 安装本地插件…」；同版本重装限制暂未放开
+- 脚本错误看页面错误条与 `dobuilder.log`；QuickJS 报错已带出源码位置，
+  形如 `main.js:12:5`，错误条与日志里能直接看到行号
+- 每次渲染宿主会记 DEBUG 日志（节点数与耗时，tag `PluginScriptUi`）
+- `plugin.reload` 对脚本 UI 会先重建 QuickJS 上下文（丢弃 main.js 全局状态）
+  再重跑 onLoad + render；源码内容仍是安装时的 main.js，改了文件要重装
+- 发布前跑 `pluginctl validate .`
+- 回退：manifest 改回 `uiKind: "declarative"` 并保留 `ui.json`

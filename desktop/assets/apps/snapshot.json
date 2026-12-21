@@ -1,0 +1,643 @@
+{
+  "revision": 1,
+  "apps": [
+    {
+      "id": "deskflow",
+      "version": "1.0.0",
+      "name": "Deskflow",
+      "description": "开源键鼠共享（软件 KVM）：一套键盘鼠标控制多台电脑，不走画面传输。主控机起 server、被控机起 client，鼠标移到屏幕边缘即切换；首次需要在 Deskflow 界面里配置屏幕布局并授予系统权限。",
+      "source": "builtin",
+      "instructions": "## 安装\n\n- 主控机与被控机都要安装 Deskflow；Windows 用 `winget install Deskflow.Deskflow`，macOS 用 `brew install deskflow`。\n- DoBuilder 实际调用的是 `deskflow-core`，必须安装带命令行核心的版本。\n\n## 首次配置\n\n1. 在主控机打开 Deskflow 界面，添加被控屏幕、填写屏幕名并拖好布局，然后启动 server。\n2. 在被控机界面填写主控机 IP，屏幕名与主控机配置保持一致。\n3. Windows 防火墙放行 TCP 24800；macOS 授予辅助功能与输入监控权限。\n\n## 在 DoBuilder 里使用\n\n- 「终端平台」页选中终端卡片：「Deskflow 主控」在本机启动 server，「Deskflow 被控」把 client 动作派给该分身。\n- DoBuilder 只负责拉起进程，是否连上以 Deskflow 界面为准；主控地址以 Deskflow 配置为准，「注册信息」里的地址只作备忘。",
+      "upstream": "",
+      "dependencies": [],
+      "artifacts": [],
+      "detect": {
+        "windows": {
+          "paths": [
+            "%ProgramFiles%\\Deskflow\\deskflow-core.exe",
+            "%ProgramFiles%\\Deskflow\\deskflow.exe",
+            "%LOCALAPPDATA%\\Programs\\Deskflow\\deskflow-core.exe",
+            "%LOCALAPPDATA%\\Programs\\Deskflow\\deskflow.exe"
+          ],
+          "pathCommand": "deskflow-core",
+          "processName": ""
+        },
+        "macos": {
+          "paths": [
+            "/Applications/Deskflow.app/Contents/MacOS/deskflow-core",
+            "/opt/homebrew/bin/deskflow-core",
+            "/usr/local/bin/deskflow-core",
+            "/Applications/Deskflow.app",
+            "~/Applications/Deskflow.app"
+          ],
+          "pathCommand": "deskflow-core",
+          "processName": ""
+        }
+      },
+      "installChannels": [
+        {
+          "channel": "winget",
+          "packageId": "Deskflow.Deskflow",
+          "platforms": [
+            "windows"
+          ],
+          "label": "winget 安装",
+          "description": "调用 Windows 包管理器安装 Deskflow，需要本机已装 App Installer（winget）。"
+        },
+        {
+          "channel": "brew",
+          "packageId": "deskflow",
+          "platforms": [
+            "macos"
+          ],
+          "label": "Homebrew 安装",
+          "description": "用 Homebrew 安装 Deskflow，需要本机已装 Homebrew。"
+        }
+      ],
+      "launchable": true,
+      "managedInstall": true,
+      "capabilityPack": "deskflow",
+      "launch": {
+        "executable": "",
+        "argvTemplate": [],
+        "environment": {}
+      },
+      "runtimeDefaults": {},
+      "license": "GPL-2.0",
+      "licenseUrl": "https://github.com/deskflow/deskflow/blob/master/LICENSE",
+      "tags": []
+    },
+    {
+      "id": "git",
+      "version": "1.0.0",
+      "name": "Git",
+      "description": "分布式版本控制；工程页的提交、拉取与推送都依赖系统 Git，这里负责检测与安装。",
+      "source": "builtin",
+      "instructions": "## 安装\n\n- Windows 用 `winget install Git.Git`，macOS 用 `brew install git`，或从官网下载安装包。\n- 安装后在终端执行 `git --version` 验证 PATH 可用。\n\n## 使用\n\n- 工程页的提交、拉取、推送依赖本机 Git；DoBuilder 只检测与调用，不改 Git 配置。\n- 远程 `git.status` 需要在「应用」页设置仓库工作目录；模型不能传路径。\n- 首次推送前请自行配置用户身份与凭据（SSH key 或 credential helper）。",
+      "upstream": "",
+      "dependencies": [],
+      "artifacts": [],
+      "detect": {
+        "windows": {
+          "paths": [
+            "%ProgramFiles%\\Git\\cmd\\git.exe",
+            "%ProgramFiles%\\Git\\bin\\git.exe",
+            "%ProgramFiles(x86)%\\Git\\cmd\\git.exe",
+            "%LOCALAPPDATA%\\Programs\\Git\\cmd\\git.exe"
+          ],
+          "pathCommand": "git",
+          "processName": ""
+        },
+        "macos": {
+          "paths": [
+            "/Library/Developer/CommandLineTools/usr/bin/git",
+            "/Applications/Xcode.app/Contents/Developer/usr/bin/git",
+            "/opt/homebrew/bin/git",
+            "/usr/local/bin/git",
+            "~/.local/bin/git"
+          ],
+          "pathCommand": "git",
+          "processName": ""
+        }
+      },
+      "installChannels": [
+        {
+          "channel": "winget",
+          "packageId": "Git.Git",
+          "platforms": [
+            "windows"
+          ],
+          "label": "winget 安装",
+          "description": "调用 Windows 包管理器安装 Git，需要本机已装 App Installer（winget）。"
+        },
+        {
+          "channel": "brew",
+          "packageId": "git",
+          "platforms": [
+            "macos"
+          ],
+          "label": "Homebrew 安装",
+          "description": "用 Homebrew 安装 Git，需要本机已装 Homebrew。"
+        }
+      ],
+      "launchable": false,
+      "managedInstall": true,
+      "capabilityPack": "git",
+      "launch": {
+        "executable": "",
+        "argvTemplate": [],
+        "environment": {}
+      },
+      "runtimeDefaults": {},
+      "license": "GPL-2.0",
+      "licenseUrl": "https://git-scm.com/about/free-and-open-source",
+      "tags": []
+    },
+    {
+      "id": "jadx",
+      "version": "1.5.7",
+      "name": "jadx",
+      "description": "开源的 Android DEX 反编译器（CLI + GUI 脚本，自带 jar），解压即用；运行时需要 Java，精确依赖 jdk21@21.0.13.1。",
+      "source": "builtin",
+      "instructions": "## 安装\n\n- 在应用页订阅并点「安装」，DoBuilder 会先按依赖安装 jdk21，再解压 jadx 到应用数据目录。\n- 不需要系统级安装。\n\n## 使用\n\n- CLI 入口是 `bin/jadx.bat`（Windows）或 `bin/jadx`（macOS / Linux）。\n- 运行时由 DoBuilder 自动注入依赖的 `JAVA_HOME`；不要手工改依赖版本，应用定义里锁定了 `jdk21@21.0.13.1`。\n- 只处理本机文件，模型不能传任意路径或命令。",
+      "upstream": "",
+      "dependencies": [
+        {
+          "appId": "jdk21",
+          "version": "21.0.13.1",
+          "artifactRole": "full"
+        }
+      ],
+      "artifacts": [
+        {
+          "platform": "windows",
+          "arch": "any",
+          "sha256": "1755e4242ade71a077438723689f404079592ec7764a3a0572f98fef94ebcbf3",
+          "size": 74766896,
+          "format": "zip",
+          "unpackRoot": "",
+          "executable": "bin/jadx.bat",
+          "source": "external",
+          "url": "https://github.com/skylot/jadx/releases/download/v1.5.7/jadx-1.5.7.zip",
+          "mirrors": [],
+          "r2Key": ""
+        },
+        {
+          "platform": "macos",
+          "arch": "any",
+          "sha256": "1755e4242ade71a077438723689f404079592ec7764a3a0572f98fef94ebcbf3",
+          "size": 74766896,
+          "format": "zip",
+          "unpackRoot": "",
+          "executable": "bin/jadx",
+          "source": "external",
+          "url": "https://github.com/skylot/jadx/releases/download/v1.5.7/jadx-1.5.7.zip",
+          "mirrors": [],
+          "r2Key": ""
+        },
+        {
+          "platform": "linux",
+          "arch": "any",
+          "sha256": "1755e4242ade71a077438723689f404079592ec7764a3a0572f98fef94ebcbf3",
+          "size": 74766896,
+          "format": "zip",
+          "unpackRoot": "",
+          "executable": "bin/jadx",
+          "source": "external",
+          "url": "https://github.com/skylot/jadx/releases/download/v1.5.7/jadx-1.5.7.zip",
+          "mirrors": [],
+          "r2Key": ""
+        }
+      ],
+      "detect": {},
+      "installChannels": [],
+      "launchable": true,
+      "managedInstall": true,
+      "capabilityPack": "",
+      "launch": {
+        "executable": "",
+        "argvTemplate": [],
+        "environment": {
+          "JAVA_HOME": "{deps.jdk21.home}"
+        }
+      },
+      "runtimeDefaults": {
+        "versionArgs": "--version"
+      },
+      "license": "Apache-2.0",
+      "licenseUrl": "https://github.com/skylot/jadx/blob/master/LICENSE",
+      "tags": []
+    },
+    {
+      "id": "jdk21",
+      "version": "21.0.13.1",
+      "name": "JDK 21",
+      "description": "Eclipse Temurin OpenJDK 21（LTS），解压即用的便携包；jadx 等 Java 应用依赖它。这里只负责下载校验、解压与环境注入，不调用系统安装器。",
+      "source": "builtin",
+      "instructions": "## 安装\n\n- 在应用页订阅并点「安装」（或页头「重建环境」），DoBuilder 会按 sha256 下载 Temurin 21 并解压到应用数据目录的 store 下。\n- 不需要系统级安装，也不会修改全局 PATH。\n\n## 使用\n\n- 依赖它的应用（如 jadx）会自动注入 `JAVA_HOME`，无需手工配置。\n- 只有声明了 `jdk21` 精确版本依赖的应用才能引用这个目录；模型不能传路径或环境变量。",
+      "upstream": "",
+      "dependencies": [],
+      "artifacts": [
+        {
+          "platform": "windows",
+          "arch": "x64",
+          "sha256": "bbebea1469996b276683c9299c227b294f85c847039c82633218186a4ad4fbf2",
+          "size": 205447663,
+          "format": "zip",
+          "unpackRoot": "jdk-21.0.13.1+2",
+          "executable": "bin/java.exe",
+          "source": "external",
+          "url": "https://mirrors.tuna.tsinghua.edu.cn/Adoptium/21/jdk/x64/windows/OpenJDK21U-jdk_x64_windows_hotspot_21.0.13.1_2.zip",
+          "mirrors": [
+            "https://api.adoptium.net/v3/binary/version/jdk-21.0.13.1%2B2/windows/x64/jdk/hotspot/normal/eclipse",
+            "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_windows_hotspot_21.0.13.1_2.zip"
+          ],
+          "r2Key": ""
+        },
+        {
+          "platform": "macos",
+          "arch": "x64",
+          "sha256": "1b5eff1741bb83d32e2e19aade71452bb42e40f047c01d3e178d438304c9a26d",
+          "size": 193986883,
+          "format": "tar.gz",
+          "unpackRoot": "jdk-21.0.13.1+2",
+          "executable": "bin/java",
+          "source": "external",
+          "url": "https://mirrors.tuna.tsinghua.edu.cn/Adoptium/21/jdk/x64/mac/OpenJDK21U-jdk_x64_mac_hotspot_21.0.13.1_2.tar.gz",
+          "mirrors": [
+            "https://api.adoptium.net/v3/binary/version/jdk-21.0.13.1%2B2/mac/x64/jdk/hotspot/normal/eclipse",
+            "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_mac_hotspot_21.0.13.1_2.tar.gz"
+          ],
+          "r2Key": ""
+        },
+        {
+          "platform": "macos",
+          "arch": "arm64",
+          "sha256": "48067f2b7c958ed104a9d8a5749be7d25220b0a356b4d2d1bcfaab3e16ad0b14",
+          "size": 199772678,
+          "format": "tar.gz",
+          "unpackRoot": "jdk-21.0.13.1+2",
+          "executable": "bin/java",
+          "source": "external",
+          "url": "https://mirrors.tuna.tsinghua.edu.cn/Adoptium/21/jdk/aarch64/mac/OpenJDK21U-jdk_aarch64_mac_hotspot_21.0.13.1_2.tar.gz",
+          "mirrors": [
+            "https://api.adoptium.net/v3/binary/version/jdk-21.0.13.1%2B2/mac/aarch64/jdk/hotspot/normal/eclipse",
+            "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_aarch64_mac_hotspot_21.0.13.1_2.tar.gz"
+          ],
+          "r2Key": ""
+        },
+        {
+          "platform": "linux",
+          "arch": "x64",
+          "sha256": "bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e",
+          "size": 207869899,
+          "format": "tar.gz",
+          "unpackRoot": "jdk-21.0.13.1+2",
+          "executable": "bin/java",
+          "source": "external",
+          "url": "https://mirrors.tuna.tsinghua.edu.cn/Adoptium/21/jdk/x64/linux/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz",
+          "mirrors": [
+            "https://api.adoptium.net/v3/binary/version/jdk-21.0.13.1%2B2/linux/x64/jdk/hotspot/normal/eclipse",
+            "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz"
+          ],
+          "r2Key": ""
+        }
+      ],
+      "detect": {},
+      "installChannels": [],
+      "launchable": true,
+      "managedInstall": true,
+      "capabilityPack": "",
+      "launch": {
+        "executable": "",
+        "argvTemplate": [],
+        "environment": {
+          "JAVA_HOME": "{self.home}"
+        }
+      },
+      "runtimeDefaults": {
+        "versionArgs": "-version"
+      },
+      "license": "GPL-2.0-with-classpath-exception",
+      "licenseUrl": "https://openjdk.org/legal/gplv2+ce.html",
+      "tags": []
+    },
+    {
+      "id": "opencode",
+      "version": "1.0.0",
+      "name": "OpenCode",
+      "description": "命令行编码助手；npm 或官方脚本都能装，聊天室调用走受控的 app.invoke。",
+      "source": "builtin",
+      "instructions": "## 安装\n\n- 已装 Node.js：`npm install -g opencode-ai`。\n- 不想装 Node.js：用官方脚本 `irm https://opencode.ai/install | iex`（Windows）或 `curl -fsSL https://opencode.ai/install | bash`（macOS）。\n\n## 使用\n\n- 首次运行 `opencode` 按提示完成模型 provider 登录或配置。\n- DoBuilder 通过 `opencode.run` 调用 `opencode run --format json`，只能传任务指令、model、agent、variant；不能传路径或任意开关。\n- 需要续接会话时，在「应用」页打开运行选项；工作目录由绑定的工程提供。",
+      "upstream": "",
+      "dependencies": [],
+      "artifacts": [],
+      "detect": {
+        "windows": {
+          "paths": [
+            "%LOCALAPPDATA%\\Programs\\opencode\\opencode.exe",
+            "%USERPROFILE%\\.opencode\\bin\\opencode.exe"
+          ],
+          "pathCommand": "opencode",
+          "processName": "opencode"
+        },
+        "macos": {
+          "paths": [
+            "~/.opencode/bin/opencode",
+            "/usr/local/bin/opencode"
+          ],
+          "pathCommand": "opencode",
+          "processName": "opencode"
+        }
+      },
+      "installChannels": [
+        {
+          "channel": "npm",
+          "packageId": "opencode-ai",
+          "platforms": [
+            "windows"
+          ],
+          "label": "npm 安装",
+          "description": "npm 全局安装，需要本机已装 Node.js。"
+        },
+        {
+          "channel": "npm",
+          "packageId": "opencode-ai",
+          "platforms": [
+            "macos"
+          ],
+          "label": "npm 安装",
+          "description": "npm 全局安装，需要本机已装 Node.js。"
+        }
+      ],
+      "launchable": false,
+      "managedInstall": true,
+      "capabilityPack": "opencode",
+      "launch": {
+        "executable": "",
+        "argvTemplate": [],
+        "environment": {}
+      },
+      "runtimeDefaults": {},
+      "license": "MIT",
+      "licenseUrl": "https://github.com/sst/opencode/blob/dev/LICENSE",
+      "tags": [
+        "remote-agent"
+      ]
+    },
+    {
+      "id": "rustdesk",
+      "version": "1.0.0",
+      "name": "RustDesk",
+      "description": "开源远程协助。装好后「远程协助」页可以在自己的终端之间直接连接。",
+      "source": "builtin",
+      "instructions": "## 安装\n\n- Windows 用 `winget install RustDesk.RustDesk`，macOS 用 `brew install --cask rustdesk`，也可以从官网下载安装包后在「应用」页导入。\n- 首次启动按提示授予屏幕录制、辅助功能与输入监控权限。\n\n## 使用\n\n- 打开 RustDesk 后记下本机设备号；在「终端平台」页的注册信息里填写设备号，主终端就能直接发起连接。\n- 设备号只用于连接，不参与准入与派发；连接仍由 RustDesk 自身的密码 / 授权确认控制。",
+      "upstream": "",
+      "dependencies": [],
+      "artifacts": [],
+      "detect": {
+        "windows": {
+          "paths": [
+            "%ProgramFiles%\\RustDesk\\rustdesk.exe",
+            "%ProgramFiles(x86)%\\RustDesk\\rustdesk.exe",
+            "%LOCALAPPDATA%\\Programs\\RustDesk\\rustdesk.exe"
+          ],
+          "pathCommand": "rustdesk",
+          "processName": "rustdesk"
+        },
+        "macos": {
+          "paths": [
+            "/Applications/RustDesk.app",
+            "~/Applications/RustDesk.app"
+          ],
+          "pathCommand": "rustdesk",
+          "processName": "rustdesk"
+        }
+      },
+      "installChannels": [],
+      "launchable": false,
+      "managedInstall": true,
+      "capabilityPack": "rustdesk",
+      "launch": {
+        "executable": "",
+        "argvTemplate": [],
+        "environment": {}
+      },
+      "runtimeDefaults": {},
+      "license": "GPL-3.0",
+      "licenseUrl": "https://github.com/rustdesk/rustdesk/blob/master/LICENCE",
+      "tags": []
+    },
+    {
+      "id": "server_manager",
+      "version": "1.0.0",
+      "name": "服务器应用管理",
+      "description": "管理 Debian 上的 Go + SQLite 部署；由安装脚本部署为系统服务。",
+      "source": "builtin",
+      "instructions": "## 安装\n\n- 在 Debian 主机执行 `server_manager/deploy/install.sh` 安装 `server-manager`，默认注册为 systemd 服务。\n- 确认 `/usr/local/bin/server-manager` 或 `~/bin/server-manager` 可执行。\n\n## 使用\n\n- DoBuilder 通过 SSH 控制通道调用固定 CLI，不开放公网管理 API。\n- 只有 `com.dqq.server_manager` 插件可以调用 `server_manager.*` 动作；写操作执行前会弹本机确认。\n- 安装、部署、回滚与日志查询都以 `server-manager` 自身输出为准。",
+      "upstream": "",
+      "dependencies": [],
+      "artifacts": [],
+      "detect": {
+        "linux": {
+          "paths": [
+            "/usr/local/bin/server-manager",
+            "~/bin/server-manager"
+          ],
+          "pathCommand": "server-manager",
+          "processName": "server-manager"
+        }
+      },
+      "installChannels": [],
+      "launchable": false,
+      "managedInstall": false,
+      "capabilityPack": "server_manager",
+      "launch": {
+        "executable": "",
+        "argvTemplate": [],
+        "environment": {}
+      },
+      "runtimeDefaults": {},
+      "license": "Proprietary",
+      "licenseUrl": "",
+      "tags": []
+    },
+    {
+      "id": "traecli",
+      "version": "1.0.0",
+      "name": "TRAE CLI",
+      "description": "字节 TRAE 的命令行编码智能体（traecli）；支持交互与 exec 非交互模式，这里负责检测、安装与受控调用。",
+      "source": "builtin",
+      "instructions": "## 安装\n\n- 使用 TRAE 官方安装脚本：Windows `irm https://trae.cn/trae-cli/install_v2.ps1 | iex`，macOS `curl -fsSL https://trae.cn/trae-cli/install_v2.sh | sh`。\n- 首次运行 `traecli` 按提示完成登录。\n\n## 使用\n\n- `traecli.run` 以 `exec --json --sandbox read-only` 执行受控任务，只接受任务指令；不能传路径或任意开关。\n- 工作目录只能由本机 owner 或协作工程设置，执行前会做权限确认。",
+      "upstream": "",
+      "dependencies": [],
+      "artifacts": [],
+      "detect": {
+        "windows": {
+          "paths": [
+            "%LOCALAPPDATA%\\Programs\\TraeCLI\\bin\\traecli.cmd",
+            "%LOCALAPPDATA%\\Programs\\TraeCLI\\bin\\traex.exe"
+          ],
+          "pathCommand": "traecli",
+          "processName": ""
+        },
+        "macos": {
+          "paths": [
+            "~/.local/bin/traecli",
+            "~/.local/share/traecli/current/traex",
+            "/opt/homebrew/bin/traecli",
+            "/usr/local/bin/traecli"
+          ],
+          "pathCommand": "traecli",
+          "processName": ""
+        }
+      },
+      "installChannels": [],
+      "launchable": false,
+      "managedInstall": true,
+      "capabilityPack": "traecli",
+      "launch": {
+        "executable": "",
+        "argvTemplate": [],
+        "environment": {}
+      },
+      "runtimeDefaults": {},
+      "license": "Proprietary",
+      "licenseUrl": "",
+      "tags": []
+    },
+    {
+      "id": "wechat",
+      "version": "1.0.0",
+      "name": "微信",
+      "description": "腾讯微信桌面版；DoBuilder 只负责检测与启动，不读取聊天内容，也不代管安装。打开动作通过 app.open 暴露，模型只能选应用 id。",
+      "source": "builtin",
+      "instructions": "## 安装\n\n- 从微信官网安装桌面版；DoBuilder 不代管安装包，只做检测与启动。\n\n## 使用\n\n- 「打开微信」走受控的 `app.open`，模型只能选应用 id，不能传路径或命令。\n- DoBuilder 不读取聊天内容，也不注入或自动化微信操作。",
+      "upstream": "",
+      "dependencies": [],
+      "artifacts": [],
+      "detect": {
+        "windows": {
+          "paths": [
+            "%ProgramFiles%\\Tencent\\WeChat\\WeChat.exe",
+            "%ProgramFiles(x86)%\\Tencent\\WeChat\\WeChat.exe",
+            "%LOCALAPPDATA%\\Tencent\\WeChat\\WeChat.exe"
+          ],
+          "pathCommand": "",
+          "processName": "WeChat"
+        },
+        "macos": {
+          "paths": [
+            "/Applications/WeChat.app",
+            "~/Applications/WeChat.app"
+          ],
+          "pathCommand": "",
+          "processName": "WeChat"
+        }
+      },
+      "installChannels": [],
+      "launchable": true,
+      "managedInstall": false,
+      "capabilityPack": "",
+      "launch": {
+        "executable": "",
+        "argvTemplate": [],
+        "environment": {}
+      },
+      "runtimeDefaults": {},
+      "license": "Proprietary",
+      "licenseUrl": "",
+      "tags": []
+    },
+    {
+      "id": "workbuddy",
+      "version": "1.0.0",
+      "name": "WorkBuddy",
+      "description": "AI 工作台，命令行入口 codebuddy / cbc；这里管安装与运行选项。「打开 WorkBuddy」走受控的 app.open，下任务走受控的 app.invoke。",
+      "source": "builtin",
+      "instructions": "## 安装\n\n- 从 WorkBuddy 官方渠道安装桌面端；DoBuilder 只检测本机安装位置，不代管安装包。\n- 命令行入口为 `codebuddy` / `cbc`，首次使用先完成账号登录。\n\n## 使用\n\n- 「打开 WorkBuddy」走受控的 `app.open`，只接受应用 id。\n- 下发任务走 `workbuddy.run`，默认只读工具集；`-y` 与 `--resume` 只能由本机 owner 在「应用」页运行选项里打开。\n- 工作目录可在「应用」页设置，模型不能传路径。",
+      "upstream": "",
+      "dependencies": [],
+      "artifacts": [],
+      "detect": {
+        "windows": {
+          "paths": [
+            "%LOCALAPPDATA%\\Programs\\WorkBuddy\\WorkBuddy.exe",
+            "%ProgramFiles%\\WorkBuddy\\WorkBuddy.exe",
+            "%USERPROFILE%\\.workbuddy\\bin\\codebuddy.cmd",
+            "%LOCALAPPDATA%\\Programs\\WorkBuddy\\bin\\codebuddy.cmd"
+          ],
+          "pathCommand": "codebuddy",
+          "processName": "WorkBuddy"
+        },
+        "macos": {
+          "paths": [
+            "/Applications/WorkBuddy.app",
+            "~/Applications/WorkBuddy.app",
+            "~/.workbuddy/bin/codebuddy",
+            "/usr/local/bin/codebuddy"
+          ],
+          "pathCommand": "codebuddy",
+          "processName": "WorkBuddy"
+        }
+      },
+      "installChannels": [],
+      "launchable": true,
+      "managedInstall": true,
+      "capabilityPack": "workbuddy",
+      "launch": {
+        "executable": "",
+        "argvTemplate": [],
+        "environment": {}
+      },
+      "runtimeDefaults": {},
+      "license": "Proprietary",
+      "licenseUrl": "",
+      "tags": [
+        "remote-agent"
+      ]
+    },
+    {
+      "id": "wrangler",
+      "version": "1.0.0",
+      "name": "Cloudflare Wrangler",
+      "description": "Cloudflare Workers / D1 / KV 的官方 CLI（npm 包，需要本机已装 Node.js）。npm 一条命令即可装好；首次使用需先在终端完成 wrangler login 授权。",
+      "source": "builtin",
+      "instructions": "## 安装\n\n- 先安装 Node.js，然后执行 `npm install -g wrangler`。\n- 首次使用运行 `wrangler login` 完成 Cloudflare 授权。\n\n## 使用\n\n- `wrangler.whoami` 只读查询当前账号。\n- `wrangler.deploy` 需要在「应用」页设置工作目录（包含 `wrangler.toml` 的工程目录）；模型不能传路径。\n- 部署属于写操作，执行前会弹本机确认。",
+      "upstream": "",
+      "dependencies": [],
+      "artifacts": [],
+      "detect": {
+        "windows": {
+          "paths": [
+            "%APPDATA%\\npm\\wrangler.cmd",
+            "%LOCALAPPDATA%\\npm\\wrangler.cmd"
+          ],
+          "pathCommand": "wrangler",
+          "processName": ""
+        },
+        "macos": {
+          "paths": [
+            "/usr/local/bin/wrangler",
+            "/opt/homebrew/bin/wrangler",
+            "~/.npm-global/bin/wrangler"
+          ],
+          "pathCommand": "wrangler",
+          "processName": ""
+        }
+      },
+      "installChannels": [
+        {
+          "channel": "npm",
+          "packageId": "wrangler",
+          "platforms": [
+            "windows"
+          ],
+          "label": "npm 安装",
+          "description": "npm 全局安装 wrangler，需要本机已装 Node.js。"
+        },
+        {
+          "channel": "npm",
+          "packageId": "wrangler",
+          "platforms": [
+            "macos"
+          ],
+          "label": "npm 安装",
+          "description": "npm 全局安装 wrangler，需要本机已装 Node.js。"
+        }
+      ],
+      "launchable": false,
+      "managedInstall": true,
+      "capabilityPack": "wrangler",
+      "launch": {
+        "executable": "",
+        "argvTemplate": [],
+        "environment": {}
+      },
+      "runtimeDefaults": {},
+      "license": "MIT",
+      "licenseUrl": "https://github.com/cloudflare/workers-sdk/blob/main/LICENSE",
+      "tags": []
+    }
+  ]
+}

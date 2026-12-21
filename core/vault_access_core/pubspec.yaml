@@ -1,0 +1,16 @@
+name: dobuilder_vault_access_core
+description: "保险箱本机 CLI 访问内核（纯 Dart）：keypass 格式、loopback 协议与 vault CLI。"
+publish_to: none
+version: 0.1.0
+
+# 纯 Dart：不 import Flutter、不读主力端数据层。
+# 主终端用它生成/校验 keypass，`vault` CLI 也直接复用它。
+environment:
+  sdk: ^3.13.4
+
+dependencies:
+  crypto: ^3.0.8
+  path: ^1.9.1
+
+dev_dependencies:
+  test: ^1.31.0

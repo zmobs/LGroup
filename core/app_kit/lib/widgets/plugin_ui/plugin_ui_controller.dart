@@ -1,0 +1,902 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:dobuilder_plugin_core/plugin_core.dart';
+import 'package:flutter/foundation.dart';
+
+import '../../services/plugins/plugin_action.dart';
+import '../../services/plugins/plugin_event_bus.dart';
+
+/// 一个插件页面的运行态：`state`（宿主数据）、`form`（用户输入）、
+/// `ui`（busy/error）与动作调度。
+///
+/// 渲染器只读这里；所有写入都走 [setFormValue] 或动作返回的 `state/form`。
+class PluginUiController extends ChangeNotifier {
+  PluginUiController({
+    required this.pluginId,
+    required this.document,
+    required this.dispatcher,
+    Map<String, Object?> env = const <String, Object?>{},
+    Map<String, Object?> initialState = const <String, Object?>{},
+    Map<String, Object?> initialForm = const <String, Object?>{},
+    this.onToast,
+    this.onActionCompleted,
+  }) : env = Map<String, Object?>.unmodifiable(env),
+       state = <String, Object?>{...initialState},
+       form = <String, Object?>{...initialForm};
+
+  /// 历史默认值；实际超时先问调度器（宿主动作可声明更长超时）。
+  static const Duration actionTimeout = defaultPluginActionTimeout;
+
+  Duration _timeoutFor(String action) {
+    final current = dispatcher;
+    if (current is PluginActionTimeoutProvider) {
+      return (current as PluginActionTimeoutProvider).timeoutFor(action) ??
+          actionTimeout;
+    }
+    return actionTimeout;
+  }
+
+  final String pluginId;
+  PluginUiDocument document;
+  final PluginActionDispatcher dispatcher;
+  final Map<String, Object?> env;
+  final void Function(String message)? onToast;
+
+  /// 动作完成并合并 state/form 后触发；脚本 UI 用它重渲染。
+  FutureOr<void> Function(PluginActionResult result)? onActionCompleted;
+
+  /// `plugin.reload` 的实现；由页面宿主绑定。
+  FutureOr<void> Function()? onReloadRequested;
+
+  /// 脚本 UI 每次渲染后替换当前页面文档。
+  void replaceDocument(PluginUiDocument next) {
+    if (_disposed) {
+      return;
+    }
+    document = next;
+    notifyListeners();
+  }
+
+  final Map<String, Object?> state;
+  final Map<String, Object?> form;
+
+  final Set<String> _inFlight = <String>{};
+  final Map<String, PluginActionReporter> _inFlightReporters =
+      <String, PluginActionReporter>{};
+  final Map<String, _ControllerJob> _jobs = <String, _ControllerJob>{};
+  int _busyCount = 0;
+  int _jobSeq = 0;
+  bool _disposed = false;
+
+  /// 当前仍存活的跨动作 job 数量（诊断/测试用）。
+  int get activeJobCount => _jobs.length;
+
+  /// 按 job id 取句柄；不存在时返回 null。
+  PluginJobHandle? jobById(String id) => _jobs[id];
+
+  /// 是否有任意动作正在执行；用于页面顶部进度条与 `ui.busy` 绑定。
+  ///
+  /// 与 v1 不同，动作之间不再互斥：并发动作各自独立，只有同一个
+  /// `action + 解析后的 params` 正在执行时才会被去重（见 [isBusy]）。
+  bool get busy => _busyCount > 0;
+  String? error;
+  bool closeRequested = false;
+
+  /// 指定的动作调用是否正在执行。
+  bool isBusy(String action, [Map<String, Object?> params = const {}]) {
+    return _inFlight.contains(_actionKey(action, params));
+  }
+
+  String _actionKey(String action, Map<String, Object?> params) {
+    try {
+      return '$action|${jsonEncode(params)}';
+    } catch (_) {
+      return '$action|$params';
+    }
+  }
+
+  /// 页面打开时执行一次 `onLoad`。
+  Future<void> load() async {
+    final onLoad = document.onLoad;
+    if (onLoad == null) {
+      notifyListeners();
+      return;
+    }
+    await _run(onLoad);
+  }
+
+  Future<void> dispatch(PluginUiActionRef action) => _run(action);
+
+  /// 后台 tick 使用：不切换 busy、不弹 toast/关闭，只把结果合并进 `state`。
+  ///
+  /// 卡片定时刷新失败时由调用方退避；这里的异常也转成失败结果，不冒泡。
+  Future<PluginActionResult> runSilently(
+    String action, [
+    Map<String, Object?> params = const <String, Object?>{},
+  ]) async {
+    final resolved = resolveValue(params);
+    final arguments = resolved is Map<String, Object?>
+        ? resolved
+        : const <String, Object?>{};
+    try {
+      final result = await dispatcher
+          .dispatch(action, arguments)
+          .timeout(_timeoutFor(action));
+      state.addAll(result.state);
+      form.addAll(result.form);
+      if (!result.ok) {
+        final message = result.message;
+        error = message != null && message.trim().isNotEmpty
+            ? message
+            : (result.code ?? '动作执行失败');
+      }
+      notifyListeners();
+      return result;
+    } on TimeoutException {
+      error = '动作超时，请重试';
+      notifyListeners();
+      return const PluginActionResult.failure('动作超时，请重试', code: 'timeout');
+    } catch (exception) {
+      error = '动作执行失败：$exception';
+      notifyListeners();
+      return PluginActionResult.failure(
+        '动作执行失败：$exception',
+        code: 'action_failed',
+      );
+    }
+  }
+
+  Future<void> _run(PluginUiActionRef action) {
+    // 关闭是页面行为，不需要注册动作实现。
+    if (action.action == 'ui.close') {
+      closeRequested = true;
+      notifyListeners();
+      return Future<void>.value();
+    }
+    if (action.action == 'ui.cancel') {
+      final resolved = resolveValue(action.params);
+      final params = resolved is Map<String, Object?>
+          ? resolved
+          : const <String, Object?>{};
+      cancelAction(params);
+      return Future<void>.value();
+    }
+    if (action.action == 'ui.set_form') {
+      setFormFields(action.params);
+      return Future<void>.value();
+    }
+    if (action.action == pluginReloadActionId) {
+      final reload = onReloadRequested;
+      if (reload != null) {
+        return Future<void>.sync(reload);
+      }
+      return Future<void>.value();
+    }
+    final resolved = resolveValue(action.params);
+    final params = resolved is Map<String, Object?>
+        ? resolved
+        : const <String, Object?>{};
+    return _runResolved(action.action, params);
+  }
+
+  /// 取消在途动作与常驻 job（`ui.cancel` 也走这里）。
+  ///
+  /// `params` 可带 `job`（job id，只取消该 job）、`action`（目标动作 id）与
+  /// `params`（目标参数组合）：只给 `action` 时取消该动作的全部在途调用与
+  /// 同名 job；`action` + `params` 只取消参数完全相同的那次调用；都不给时
+  /// 取消全部在途动作与 job。取消只是置位信号，宿主动作通过
+  /// `context.isCancelled` / job 的 `onCancel` 自行尽快收尾。
+  void cancelAction([Map<String, Object?> params = const <String, Object?>{}]) {
+    final rawJob = params['job'];
+    final jobId = rawJob is String && rawJob.trim().isNotEmpty
+        ? rawJob.trim()
+        : null;
+    final rawAction = params['action'];
+    final action = rawAction is String && rawAction.trim().isNotEmpty
+        ? rawAction.trim()
+        : null;
+    if (jobId != null) {
+      _jobs[jobId]?.cancel();
+      notifyListeners();
+      return;
+    }
+    final rawParams = params['params'];
+    Map<String, Object?>? targetParams;
+    if (rawParams is Map) {
+      targetParams = <String, Object?>{
+        for (final entry in rawParams.entries)
+          if (entry.key is String) entry.key as String: entry.value,
+      };
+    }
+    final expectedKey = action != null && targetParams != null
+        ? _actionKey(action, targetParams)
+        : null;
+    for (final key in _inFlight.toList()) {
+      final reporter = _inFlightReporters[key];
+      if (reporter == null) {
+        continue;
+      }
+      if (action != null && reporter.action != action) {
+        continue;
+      }
+      if (expectedKey != null && key != expectedKey) {
+        continue;
+      }
+      reporter.cancel();
+    }
+    if (targetParams == null) {
+      for (final job in _jobs.values.toList()) {
+        if (action != null && job.action != action) {
+          continue;
+        }
+        job.cancel();
+      }
+    }
+    notifyListeners();
+  }
+
+  _ControllerJob _startJob(
+    String action,
+    String name,
+    void Function()? onCancel,
+  ) {
+    final id = 'job_${++_jobSeq}';
+    final job = _ControllerJob(
+      id: id,
+      name: name,
+      action: action,
+      onProgress: _applyProgress,
+      onFail: _applyJobFailure,
+      onFinish: (finished) {
+        _jobs.remove(finished.id);
+      },
+      onCancel: onCancel,
+    );
+    _jobs[id] = job;
+    return job;
+  }
+
+  void _applyJobFailure(
+    String message,
+    String? code,
+    Map<String, Object?> state,
+    Map<String, Object?> form,
+  ) {
+    if (_disposed) {
+      return;
+    }
+    this.state.addAll(state);
+    this.form.addAll(form);
+    error = message.trim().isNotEmpty ? message : (code ?? '动作执行失败');
+    notifyListeners();
+  }
+
+  void _applyProgress(PluginActionProgress progress) {
+    if (_disposed) {
+      return;
+    }
+    state.addAll(progress.state);
+    form.addAll(progress.form);
+    final toast = progress.toast;
+    if (toast != null && toast.isNotEmpty) {
+      onToast?.call(toast);
+    }
+    notifyListeners();
+  }
+
+  /// 用已经解析好的参数执行动作。
+  ///
+  /// `list` 模板里的按钮先在自己的项上下文解析 `{{item.xxx}}`，再交给页面主
+  /// 控制器执行，保证动作返回的 `state` / `form` 能刷新整页。
+  Future<void> dispatchResolved(String action, Map<String, Object?> params) {
+    return _runResolved(action, params);
+  }
+
+  /// 宿主主动推送的事件：更新页面状态，并按声明调用处理动作（handler）。
+  ///
+  /// 事件不来自插件的动作调用，而是宿主在订阅源上产生后直接推给页面：
+  ///
+  /// - 负载写到 `state.events.<订阅 id>`（信封格式，见 [PluginEvent.toEnvelope]）；
+  /// - 最近一条事件同时写到 `state.lastEvent`，累计条数写到 `state.eventCount`；
+  /// - 声明了 `onEvent` 时，用信封的 `event` 字段调用该动作。
+  Future<void> applyEvent(
+    PluginEvent event, {
+    required String subscriptionId,
+    PluginUiActionRef? onEvent,
+  }) async {
+    if (_disposed) {
+      return;
+    }
+    final envelope = event.toEnvelope();
+    final events = _eventMap();
+    events[subscriptionId] = envelope;
+    state['events'] = events;
+    state['lastEvent'] = envelope;
+    final count = (state['eventCount'] as num?)?.toInt() ?? 0;
+    state['eventCount'] = count + 1;
+    notifyListeners();
+
+    if (onEvent == null) {
+      return;
+    }
+    final resolved = resolveValue(onEvent.params);
+    final params = resolved is Map<String, Object?>
+        ? <String, Object?>{...resolved}
+        : <String, Object?>{};
+    params['event'] = envelope;
+    await _runResolved(onEvent.action, params);
+  }
+
+  Map<String, Object?> _eventMap() {
+    final existing = state['events'];
+    if (existing is Map) {
+      final copy = <String, Object?>{};
+      for (final entry in existing.entries) {
+        if (entry.key is String) {
+          copy[entry.key as String] = entry.value;
+        }
+      }
+      return copy;
+    }
+    return <String, Object?>{};
+  }
+
+  Future<void> _runResolved(String action, Map<String, Object?> params) async {
+    if (_disposed) {
+      return;
+    }
+    final key = _actionKey(action, params);
+    if (_inFlight.contains(key)) {
+      return;
+    }
+    final reporter = PluginActionReporter(
+      action: action,
+      onProgress: _applyProgress,
+      onStartJob: (name, {onCancel}) => _startJob(action, name, onCancel),
+    );
+    _inFlight.add(key);
+    _inFlightReporters[key] = reporter;
+    _busyCount += 1;
+    error = null;
+    notifyListeners();
+    try {
+      final result = await dispatcher
+          .dispatch(action, params, reporter: reporter)
+          .timeout(_timeoutFor(action));
+      if (_disposed) {
+        return;
+      }
+      state.addAll(result.state);
+      form.addAll(result.form);
+      final toast = result.toast;
+      if (toast != null && toast.isNotEmpty) {
+        onToast?.call(toast);
+      }
+      if (result.close) {
+        closeRequested = true;
+      }
+      if (!result.ok) {
+        final message = result.message;
+        error = message != null && message.trim().isNotEmpty
+            ? message
+            : (result.code ?? '动作执行失败');
+      }
+      final hook = onActionCompleted;
+      if (hook != null &&
+          result.ok &&
+          result.rerender &&
+          !closeRequested &&
+          !_disposed) {
+        await hook(result);
+      }
+    } on TimeoutException {
+      if (!_disposed) {
+        error = '动作超时，请重试';
+      }
+    } catch (exception) {
+      if (!_disposed) {
+        error = '动作执行失败：$exception';
+      }
+    } finally {
+      _inFlight.remove(key);
+      _inFlightReporters.remove(key);
+      _busyCount -= 1;
+      if (!_disposed) {
+        notifyListeners();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    for (final reporter in _inFlightReporters.values) {
+      reporter.cancel();
+    }
+    for (final job in _jobs.values.toList()) {
+      job.cancel();
+    }
+    _jobs.clear();
+    super.dispose();
+  }
+
+  /// 宿主直接改了 [state] / [form] 后通知渲染器刷新。
+  ///
+  /// 正常写入仍应走 [setFormValue] 或动作返回的 `state` / `form`；这个方法
+  /// 只给"外部数据源注入"用，例如数据大盘把快照指标写进 `state.metrics`。
+  void notifyStateChanged() => notifyListeners();
+
+  /// 订阅建立失败等宿主侧问题的提示（写进页面错误条）。
+  void reportSubscriptionError(String message) {
+    if (_disposed) {
+      return;
+    }
+    error = message;
+    notifyListeners();
+  }
+
+  /// 解析 `state.foo` / `form.mottos.0`；缺失返回 null。
+  Object? resolvePath(String path, {Object? item}) {
+    final segments = path.trim().split('.');
+    if (segments.length < 2) {
+      return null;
+    }
+    Object? current = switch (segments.first) {
+      'state' => state,
+      'form' => form,
+      'ui' => <String, Object?>{'busy': busy, 'error': error},
+      'env' => env,
+      'item' => item,
+      _ => null,
+    };
+    for (final segment in segments.skip(1)) {
+      if (current is Map) {
+        current = current[segment];
+      } else if (current is List) {
+        final index = int.tryParse(segment);
+        if (index == null || index < 0 || index >= current.length) {
+          return null;
+        }
+        current = current[index];
+      } else {
+        return null;
+      }
+    }
+    return current;
+  }
+
+  /// 递归解析动作参数里的 `{{path}}`；整串绑定保留原始类型。
+  Object? resolveValue(Object? value) {
+    if (value is String) {
+      final match = RegExp(r'^\{\{(.+)\}\}$').firstMatch(value);
+      if (match != null) {
+        return resolvePath(match.group(1)!.trim());
+      }
+      return value;
+    }
+    if (value is List) {
+      return <Object?>[for (final item in value) resolveValue(item)];
+    }
+    if (value is Map) {
+      final result = <String, Object?>{};
+      for (final entry in value.entries) {
+        final key = entry.key;
+        if (key is String) {
+          result[key] = resolveValue(entry.value);
+        }
+      }
+      return result;
+    }
+    return value;
+  }
+
+  /// 展示组件用的取值：支持 `{bind, format}` 对象与字面量。
+  Object? resolveNodeValue(Object? value) {
+    if (value is Map) {
+      final bind = value['bind'];
+      if (bind is String) {
+        final raw = resolvePath(bind);
+        final format = value['format'];
+        return formatValue(raw, format is String ? format : null);
+      }
+    }
+    return resolveValue(value);
+  }
+
+  /// 取绑定的原始值（不做 `format`），样式类绑定用。
+  Object? resolveBoundValue(Object? value) {
+    if (value is Map) {
+      final bind = value['bind'];
+      if (bind is String) {
+        return resolvePath(bind);
+      }
+    }
+    return resolveValue(value);
+  }
+
+  String formatValue(Object? value, String? format) {
+    switch (format) {
+      case 'firstNonEmpty':
+        if (value is List) {
+          for (final item in value) {
+            if (item is String && item.trim().isNotEmpty) {
+              return item;
+            }
+          }
+          return '';
+        }
+        return value is String ? value : '';
+      case 'joinLines':
+        if (value is List) {
+          return value
+              .whereType<String>()
+              .where((item) => item.trim().isNotEmpty)
+              .join('\n');
+        }
+        return _stringify(value);
+      case 'bytes':
+        return value is num ? _formatBytes(value) : _stringify(value);
+      case 'percent':
+        return value is num ? '${(value * 100).round()}%' : _stringify(value);
+      case 'datetime':
+        if (value is num) {
+          final time = DateTime.fromMillisecondsSinceEpoch(value.toInt())
+              .toLocal();
+          return '${time.year}-${_pad(time.month)}-${_pad(time.day)} '
+              '${_pad(time.hour)}:${_pad(time.minute)}';
+        }
+        return _stringify(value);
+      case 'countdown':
+        if (value is num) {
+          return _formatCountdown(
+            DateTime.fromMillisecondsSinceEpoch(value.toInt())
+                .difference(DateTime.now()),
+          );
+        }
+        return _stringify(value);
+      case 'duration':
+        return value is num
+            ? _formatDuration(Duration(milliseconds: value.toInt()))
+            : _stringify(value);
+      default:
+        return _stringify(value);
+    }
+  }
+
+  /// 倒计时文本：天 / 小时 / 分 / 秒，不足一秒按 0 秒。
+  String _formatCountdown(Duration duration) {
+    final total = duration.inSeconds < 0 ? 0 : duration.inSeconds;
+    final days = total ~/ 86400;
+    final hours = (total % 86400) ~/ 3600;
+    final minutes = (total % 3600) ~/ 60;
+    final seconds = total % 60;
+    if (days > 0) {
+      return '$days 天 $hours 小时';
+    }
+    if (hours > 0) {
+      return '$hours 小时 $minutes 分';
+    }
+    if (minutes > 0) {
+      return '$minutes 分 $seconds 秒';
+    }
+    return '$seconds 秒';
+  }
+
+  /// 时长文本：`2 小时 13 分` 这类紧凑形式。
+  String _formatDuration(Duration duration) {
+    final total = duration.inSeconds < 0 ? 0 : duration.inSeconds;
+    final days = total ~/ 86400;
+    final hours = (total % 86400) ~/ 3600;
+    final minutes = (total % 3600) ~/ 60;
+    final seconds = total % 60;
+    final parts = <String>[];
+    if (days > 0) {
+      parts.add('$days 天');
+    }
+    if (hours > 0) {
+      parts.add('$hours 小时');
+    }
+    if (minutes > 0) {
+      parts.add('$minutes 分');
+    }
+    if (parts.isEmpty) {
+      parts.add('$seconds 秒');
+    }
+    return parts.join(' ');
+  }
+
+  void setFormValue(String bind, Object? value) {
+    const prefix = 'form.';
+    if (!bind.startsWith(prefix)) {
+      return;
+    }
+    final parts = bind.substring(prefix.length).split('.');
+    if (parts.isEmpty || parts.first.isEmpty) {
+      return;
+    }
+    var target = form;
+    for (var index = 0; index < parts.length - 1; index++) {
+      final key = parts[index];
+      final next = target[key];
+      final map = _asStringMap(next);
+      if (map == null) {
+        final created = <String, Object?>{};
+        target[key] = created;
+        target = created;
+      } else {
+        // 始终换成可变副本：initialForm 里可能是 const/unmodifiable map。
+        target[key] = map;
+        target = map;
+      }
+    }
+    target[parts.last] = value;
+    notifyListeners();
+  }
+
+  /// 把一批字段写进 `form`（`ui.set_form` 页面内建动作）。
+  ///
+  /// 键是相对 `form.` 的字段名（可用 `.` 分层，如 `add.name`）；值先按绑定
+  /// 解析，解析不到时按字面量写入。用于按钮打开弹窗这类纯页面交互。
+  void setFormFields(Map<String, Object?> fields) {
+    final resolved = resolveValue(fields);
+    final values = resolved is Map<String, Object?>
+        ? resolved
+        : const <String, Object?>{};
+    var changed = false;
+    for (final entry in values.entries) {
+      final key = entry.key.trim();
+      if (key.isEmpty ||
+          !RegExp(r'^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*$').hasMatch(key)) {
+        continue;
+      }
+      setFormValue('form.$key', entry.value);
+      changed = true;
+    }
+    if (changed) {
+      notifyListeners();
+    }
+  }
+
+  /// 写入列表项模板里 `form.<key>` 绑定的当前项槽位。  ///
+  /// 在 `list.item` 内，`form.selected` 表示 `form.selected[index]`；这个
+  /// 方法负责把数组复制一份后写入并通知刷新，保证输入控件写回主控制器。
+  void setFormListItem(
+    String key,
+    int index,
+    List<String> subPath,
+    Object? value,
+  ) {
+    final current = form[key];
+    final list = current is List ? List<Object?>.from(current) : <Object?>[];
+    while (list.length <= index) {
+      list.add(null);
+    }
+    if (subPath.isEmpty) {
+      list[index] = value;
+    } else {
+      final root = _copyStringMap(list[index]);
+      var node = root;
+      for (var i = 0; i < subPath.length - 1; i++) {
+        final child = _copyStringMap(node[subPath[i]]);
+        node[subPath[i]] = child;
+        node = child;
+      }
+      node[subPath.last] = value;
+      list[index] = root;
+    }
+    form[key] = list;
+    notifyListeners();
+  }
+
+  Map<String, Object?> _copyStringMap(Object? raw) {
+    final result = <String, Object?>{};
+    if (raw is Map) {
+      for (final entry in raw.entries) {
+        if (entry.key is String) {
+          result[entry.key as String] = entry.value;
+        }
+      }
+    }
+    return result;
+  }
+
+  List<Object?> listValue(String bind) {
+    final raw = resolvePath(bind);
+    if (raw is List) {
+      return raw.cast<Object?>();
+    }
+    return const <Object?>[];
+  }
+
+  bool isVisible(PluginUiCondition? condition, {Object? item}) {
+    if (condition == null) {
+      return true;
+    }
+    final value = resolvePath(condition.path, item: item);
+    return switch (condition.op) {
+      PluginUiConditionOp.equals => value == condition.value,
+      PluginUiConditionOp.notEquals => value != condition.value,
+      PluginUiConditionOp.inList => _inList(condition.value, value),
+      PluginUiConditionOp.exists =>
+        (value != null) == (condition.value == true),
+      PluginUiConditionOp.empty => _isEmpty(value) == (condition.value == true),
+    };
+  }
+
+  /// `disabledIf` 的判定：条件成立时按钮不可用。
+  ///
+  /// 没有条件时不算禁用。语义与字段名一致：`disabledIf` 命中即禁用。
+  bool isDisabledBy(PluginUiCondition? condition) {
+    if (condition == null) {
+      return false;
+    }
+    return isVisible(condition);
+  }
+
+  bool _inList(Object? list, Object? value) {
+    if (list is List) {
+      return list.contains(value);
+    }
+    return false;
+  }
+
+  Map<String, Object?>? _asStringMap(Object? value) {
+    if (value is! Map) {
+      return null;
+    }
+    final result = <String, Object?>{};
+    for (final entry in value.entries) {
+      final key = entry.key;
+      if (key is String) {
+        result[key] = entry.value;
+      }
+    }
+    return result;
+  }
+
+  bool _isEmpty(Object? value) {
+    if (value == null) {
+      return true;
+    }
+    if (value is String) {
+      return value.trim().isEmpty;
+    }
+    if (value is List) {
+      return value.isEmpty;
+    }
+    if (value is Map) {
+      return value.isEmpty;
+    }
+    return false;
+  }
+
+  String _stringify(Object? value) {
+    if (value == null) {
+      return '';
+    }
+    if (value is bool) {
+      return value ? '是' : '否';
+    }
+    if (value is num || value is String) {
+      return value.toString();
+    }
+    return '';
+  }
+
+  String _formatBytes(num value) {
+    const units = <String>['B', 'KB', 'MB', 'GB', 'TB'];
+    var size = value.toDouble();
+    var unit = 0;
+    while (size >= 1024 && unit < units.length - 1) {
+      size /= 1024;
+      unit++;
+    }
+    final text = unit == 0 ? size.toStringAsFixed(0) : size.toStringAsFixed(1);
+    return '$text ${units[unit]}';
+  }
+
+  String _pad(int value) => value.toString().padLeft(2, '0');
+}
+
+/// 页面控制器持有的常驻 job：把句柄调用转成进度/失败回调，并管理生命周期。
+final class _ControllerJob implements PluginJobHandle {
+  _ControllerJob({
+    required this.id,
+    required this.name,
+    required this.action,
+    required this.onProgress,
+    required this.onFail,
+    required this.onFinish,
+    this.onCancel,
+  });
+
+  @override
+  final String id;
+  @override
+  final String name;
+  final String action;
+  final void Function(PluginActionProgress progress) onProgress;
+  final void Function(
+    String message,
+    String? code,
+    Map<String, Object?> state,
+    Map<String, Object?> form,
+  )
+  onFail;
+  final void Function(_ControllerJob job) onFinish;
+  final void Function()? onCancel;
+
+  bool _cancelled = false;
+  bool _finished = false;
+
+  @override
+  bool get isCancelled => _cancelled;
+
+  void _emit({
+    Map<String, Object?> state = const <String, Object?>{},
+    Map<String, Object?> form = const <String, Object?>{},
+    String? toast,
+  }) {
+    onProgress(
+      PluginActionProgress(
+        action: action,
+        state: state,
+        form: form,
+        toast: toast,
+      ),
+    );
+  }
+
+  @override
+  void report({
+    Map<String, Object?> state = const <String, Object?>{},
+    Map<String, Object?> form = const <String, Object?>{},
+    String? toast,
+  }) {
+    if (_finished || _cancelled) {
+      return;
+    }
+    _emit(state: state, form: form, toast: toast);
+  }
+
+  @override
+  void complete({
+    Map<String, Object?> state = const <String, Object?>{},
+    Map<String, Object?> form = const <String, Object?>{},
+    String? toast,
+  }) {
+    if (_finished || _cancelled) {
+      return;
+    }
+    _finished = true;
+    _emit(state: state, form: form, toast: toast);
+    onFinish(this);
+  }
+
+  @override
+  void fail(
+    String message, {
+    String? code,
+    Map<String, Object?> state = const <String, Object?>{},
+    Map<String, Object?> form = const <String, Object?>{},
+  }) {
+    if (_finished || _cancelled) {
+      return;
+    }
+    _finished = true;
+    onFail(message, code, state, form);
+    onFinish(this);
+  }
+
+  /// 取消 job：置取消标记、通知宿主动作并结束生命周期。
+  void cancel() {
+    if (_finished || _cancelled) {
+      return;
+    }
+    _cancelled = true;
+    _finished = true;
+    onCancel?.call();
+    onFinish(this);
+  }
+}

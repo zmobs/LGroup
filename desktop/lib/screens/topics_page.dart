@@ -1,0 +1,2471 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import 'package:dobuilder_app_kit/composition/app_scope.dart';
+import 'package:dobuilder_app_kit/core/app_confirm.dart';
+import 'package:dobuilder_app_kit/core/app_logger.dart';
+import 'package:dobuilder_app_kit/core/design_tokens.dart';
+import 'package:dobuilder_app_kit/core/formatters.dart';
+import 'package:dobuilder_app_kit/models/chat_models.dart';
+import 'package:dobuilder_app_kit/services/apps/app_manager_service.dart';
+import 'package:dobuilder_app_kit/services/chat/chat_controller.dart';
+import 'package:dobuilder_app_kit/services/chat/complex_task_readiness.dart';
+import 'package:dobuilder_app_kit/widgets/empty_state.dart';
+import 'package:dobuilder_app_kit/widgets/page_header.dart';
+
+/// 群组（协作主题）：左侧群列表 + 群管理。
+///
+/// 「群」是云端聊天室的会话单位：默认群「大厅」承载所有终端，任务群是手工
+/// 建的主题，指定参与终端，任务与消息都归到群里。内部仍是协作主题
+/// （`ChatTopic`），不新建房间、不切换 WebSocket。
+///
+/// 本组件以 [TopicsPage.navigation] 形态嵌在聊天室左侧；紧凑/整页形态保留给
+/// 需要「列表 + 时间线」的旧调用方。
+///
+/// 与日记的「主题」是两个完全独立的数据域，这里只展示聊天侧的群。
+class TopicsPage extends StatefulWidget {
+  const TopicsPage({
+    super.key,
+    required this.service,
+    this.isActive = true,
+    this.compact = false,
+    this.onClose,
+    this.loadProjectOptions,
+    this.navigation = false,
+    this.selectedTopicId,
+    this.onSelect,
+  });
+
+  final ChatController service;
+  final bool isActive;
+
+  /// 紧凑形态：标题只占一行，列表与时间线用卡片行。
+  final bool compact;
+  final VoidCallback? onClose;
+
+  /// 本机项目选项来源（名称 + 是否配置了远程仓库 + 匹配到的注册表 id）。
+  ///
+  /// 为空时项目下拉不可用。
+  final Future<List<TopicProjectOption>> Function()? loadProjectOptions;
+
+  /// 导航形态：聊天室左侧的群组列表，点击只切换当前群，不显示时间线。
+  final bool navigation;
+
+  /// 当前选中的群；null 表示默认群「大厅」。
+  final String? selectedTopicId;
+
+  /// 切换群；参数为 null 表示切回默认群。
+  final ValueChanged<String?>? onSelect;
+
+  @override
+  State<TopicsPage> createState() => _TopicsPageState();
+}
+
+class _TopicsPageState extends State<TopicsPage> {
+  String? _openTopicId;
+  String _filter = 'all';
+
+  static const List<(String, String)> _filters = <(String, String)>[
+    ('all', '全部'),
+    ('open', '进行中'),
+    ('sleeping', '已休眠'),
+    ('archived', '已归档'),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    widget.service.addListener(_onChanged);
+    if (widget.isActive && widget.service.isConnected) {
+      widget.service.requestTopics();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant TopicsPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.service != widget.service) {
+      oldWidget.service.removeListener(_onChanged);
+      widget.service.addListener(_onChanged);
+    }
+    if (widget.isActive && !oldWidget.isActive && widget.service.isConnected) {
+      widget.service.requestTopics();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.service.removeListener(_onChanged);
+    super.dispose();
+  }
+
+  void _onChanged() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  List<ChatTopic> get _visible {
+    final topics = widget.service.allTopics;
+    if (_filter == 'all') {
+      return topics;
+    }
+    return topics.where((topic) => topic.status == _filter).toList();
+  }
+
+  ChatTopic? get _openTopic {
+    final id = _openTopicId;
+    if (id == null) {
+      return null;
+    }
+    for (final item in widget.service.allTopics) {
+      if (item.id == id) {
+        return item;
+      }
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.navigation) {
+      return _buildNavigation(context);
+    }
+    final topic = _openTopic;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (widget.compact)
+          _buildCompactHeader(context, topic)
+        else
+          _buildFullHeader(context, topic),
+        if (topic == null) _buildFilters(context),
+        Expanded(
+          child: topic == null
+              ? (widget.compact
+                    ? _buildCompactList(context)
+                    : _buildList(context))
+              : (widget.compact
+                    ? _buildCompactTimeline(context, topic)
+                    : _buildTimeline(context, topic)),
+        ),
+      ],
+    );
+  }
+
+  /// 导航形态：分身对话左侧的会话列表（satellite-dialog-design §2）。
+  ///
+  /// 三级结构：大厅（纯文本/文件）→ 最近对话（跨实例前 5 条）→ 实例分组
+  /// （按稳定 `instanceId` 聚合；未归属实例的单列一段）。任务群（旧 kind='group'
+  /// 主题）维持一段，本期不动。
+  Widget _buildNavigation(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final topics = widget.service.topics.where((topic) => !topic.isAuto);
+    final groups = topics
+        .where((topic) => !topic.isComplex)
+        .toList(growable: false);
+    final satelliteDialogs = topics
+        .where((topic) => topic.isComplex && topic.instanceId.isNotEmpty)
+        .toList(growable: false);
+    final unassigned = topics
+        .where((topic) => topic.isComplex && topic.instanceId.isEmpty)
+        .toList(growable: false);
+    // 最近对话：跨实例，按 last_active_at 倒序前 5 条。
+    final recent = [...topics.where((topic) => topic.isComplex)]
+      ..sort((a, b) => b.lastActiveAt.compareTo(a.lastActiveAt));
+    final recentFive = recent.take(5).toList(growable: false);
+    // 实例分组：按稳定 id 聚合，不读 participants[0]（会随重新配对漂移）。
+    final byInstance = <String, List<ChatTopic>>{};
+    for (final topic in satelliteDialogs) {
+      byInstance.putIfAbsent(topic.instanceId, () => <ChatTopic>[]).add(topic);
+    }
+    final instanceIds = byInstance.keys.toList()..sort();
+    final selected = widget.selectedTopicId;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.md,
+            AppSpacing.sm,
+            AppSpacing.xs,
+            AppSpacing.xs,
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.groups_2_outlined, size: 16, color: scheme.primary),
+              const SizedBox(width: AppSpacing.xs),
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        '会话',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: AppTextSizes.title,
+                          fontWeight: FontWeight.w700,
+                          color: scheme.onSurface,
+                        ),
+                      ),
+                    ),
+                    if (groups.isNotEmpty ||
+                        satelliteDialogs.isNotEmpty ||
+                        unassigned.isNotEmpty) ...[
+                      const SizedBox(width: AppSpacing.xs),
+                      _CountBadge(
+                        count:
+                            groups.length +
+                            satelliteDialogs.length +
+                            unassigned.length,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              _CreateTopicButton(onCreate: _showCreateDialog),
+              if (widget.onClose != null)
+                _CompactIconButton(
+                  icon: Icons.close_rounded,
+                  tooltip: '关闭会话',
+                  onPressed: widget.onClose!,
+                ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.sm,
+              AppSpacing.xs,
+              AppSpacing.sm,
+              AppSpacing.sm,
+            ),
+            children: [
+              _GroupTile(
+                icon: Icons.forum_rounded,
+                name: '大厅',
+                subtitle: '纯文本 / 文件 · 服务端不解析任何指令',
+                selected: selected == null,
+                badge: '默认',
+                onTap: () => widget.onSelect?.call(null),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              _SectionLabel(label: '任务群', count: groups.length),
+              if (groups.isEmpty)
+                const _GroupHint(text: '还没有任务群：点右上角 + 新建，指定参与终端。')
+              else
+                for (final topic in groups)
+                  _buildGroupTile(context, topic, selected),
+              const SizedBox(height: AppSpacing.md),
+              _SectionLabel(label: '最近对话', count: recentFive.length),
+              if (recentFive.isEmpty)
+                const _GroupHint(text: '暂无最近会话。')
+              else
+                for (final topic in recentFive)
+                  _buildGroupTile(
+                    context,
+                    topic,
+                    selected,
+                    runBadge: chatRunStateLabel(topic.run?.state ?? ''),
+                    runActive: topic.run?.isActive ?? false,
+                  ),
+              const SizedBox(height: AppSpacing.md),
+              _SectionLabel(label: '实例', count: instanceIds.length),
+              if (instanceIds.isEmpty && unassigned.isEmpty)
+                const _GroupHint(text: '还没有分身会话：新建时选实例与动作，或建分身控制器会话。')
+              else ...[
+                for (final instanceId in instanceIds)
+                  _buildInstanceSection(
+                    context,
+                    instanceId,
+                    byInstance[instanceId]!,
+                    selected,
+                  ),
+                if (unassigned.isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  _SectionLabel(label: '未归属实例', count: unassigned.length),
+                  for (final topic in unassigned)
+                    _buildGroupTile(context, topic, selected),
+                ],
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// 实例分组小节：实例名（拿不到就显示短 id）+ 该实例下的会话。
+  Widget _buildInstanceSection(
+    BuildContext context,
+    String instanceId,
+    List<ChatTopic> topics,
+    String? selected,
+  ) {
+    final shortId = instanceId.length > 12
+        ? '${instanceId.substring(0, 12)}…'
+        : instanceId;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.sm,
+              vertical: 2,
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.devices_other_outlined,
+                  size: 13,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: AppSpacing.xs),
+                Expanded(
+                  child: Text(
+                    shortId,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: AppTextSizes.small,
+                      fontWeight: FontWeight.w600,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          for (final topic in topics) _buildGroupTile(context, topic, selected),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildGroupTile(
+    BuildContext context,
+    ChatTopic topic,
+    String? selected, {
+    String runBadge = '',
+    bool runActive = false,
+  }) {
+    return _GroupTile(
+      icon: topic.isComplex
+          ? Icons.task_alt_outlined
+          : topic.isAuto
+          ? Icons.auto_awesome_outlined
+          : Icons.forum_outlined,
+      name: topic.name,
+      subtitle: topic.isComplex
+          ? '${_appLabel(topic.appId)} · '
+                '${_projectLabel(topic.projectId)} · '
+                '最近活动 ${formatDateTime(topic.lastActive)}'
+          : '${topic.participants.length} 个终端 · 最近活动 '
+                '${formatDateTime(topic.lastActive)}',
+      badge: runBadge.isNotEmpty ? runBadge : null,
+      badgeActive: runActive,
+      selected: topic.id == selected,
+      onTap: () => widget.onSelect?.call(topic.id),
+      menu: PopupMenuButton<String>(
+        tooltip: '群操作',
+        iconSize: 18,
+        padding: EdgeInsets.zero,
+        icon: const Icon(Icons.more_horiz_rounded, size: 18),
+        onSelected: (value) {
+          if (value == 'edit') {
+            _showTopicDialog(topic: topic);
+          } else if (value == 'archive') {
+            _archiveTopic(topic);
+          }
+        },
+        itemBuilder: (context) => <PopupMenuEntry<String>>[
+          PopupMenuItem<String>(
+            value: 'edit',
+            child: Text(topic.isComplex ? '编辑（终端 / 应用 / 项目）' : '编辑群（成员 / 项目）'),
+          ),
+          const PopupMenuItem<String>(value: 'archive', child: Text('归档（只读）')),
+        ],
+      ),
+    );
+  }
+
+  /// 应用显示名：已订阅应用里有就用中文名，没有就回落到 id。
+  String _appLabel(String appId) {
+    if (appId.isEmpty) {
+      return '未绑定应用';
+    }
+    for (final app in _subscribedApps) {
+      if (app.id == appId) {
+        return app.name;
+      }
+    }
+    return appId;
+  }
+
+  Iterable<ManagedApp> get _subscribedApps {
+    final store = AppScope.maybeOf(context)?.appCatalog;
+    if (store != null) {
+      return store.subscribedApps;
+    }
+    // 测试宿主或尚未接入组合根时没有目录；应用名回落到 id。
+    return const <ManagedApp>[];
+  }
+
+  /// 项目显示名：只拿到 projectId，名字从服务端下发的项目注册表里取。
+  String _projectLabel(String projectId) {
+    if (projectId.isEmpty) {
+      return '未绑定项目';
+    }
+    for (final project in widget.service.projects) {
+      if (project.id == projectId) {
+        return project.name;
+      }
+    }
+    return '项目已移除';
+  }
+
+  Future<void> _archiveTopic(ChatTopic topic) async {
+    final confirmed = await showAppConfirm(
+      context,
+      title: '归档任务群「${topic.name}」',
+      message: '归档后群变只读，不能再发消息或派发任务；30 天后历史会被清理。',
+      actionLabel: '归档',
+    );
+    if (!confirmed) {
+      return;
+    }
+    widget.service.archiveTopic(topic.id);
+  }
+
+  Widget _buildFullHeader(BuildContext context, ChatTopic? topic) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.lg,
+        AppSpacing.lg,
+        AppSpacing.lg,
+        AppSpacing.md,
+      ),
+      child: PageHeader(
+        title: topic == null ? '群组' : topic.name,
+        subtitle: topic == null
+            ? '默认群「大厅」+ 任务群（多终端）+ 远程应用会话（单分身持续对话）'
+            : topic.isComplex
+            ? '远程应用会话 · ${_appLabel(topic.appId)} · ${_projectLabel(topic.projectId)} · '
+                  '${_statusLabel(topic.status)}'
+            : '${topic.origin == 'auto' ? '自动主题' : '任务群'} · '
+                  '${_statusLabel(topic.status)} · 最近活动 '
+                  '${formatDateTime(topic.lastActive)}',
+        trailing: topic == null
+            ? _CreateTopicButton(onCreate: _showCreateDialog)
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (topic.isAuto && !topic.nameLocked && !topic.isArchived)
+                    IconButton(
+                      tooltip: '固定当前名字（之后模型不能改）',
+                      icon: const Icon(Icons.lock_outlined),
+                      onPressed: () {
+                        final id = topic.id;
+                        final name = topic.name;
+                        widget.service.renameTopic(id, name, byUser: true);
+                      },
+                    ),
+                  if (!topic.isArchived)
+                    IconButton(
+                      tooltip: '编辑应用 / 项目 / 参与终端',
+                      icon: const Icon(Icons.tune),
+                      onPressed: () => _showTopicDialog(topic: topic),
+                    ),
+                  if (!topic.isArchived)
+                    IconButton(
+                      tooltip: '归档（只读）',
+                      icon: const Icon(Icons.archive_outlined),
+                      onPressed: () {
+                        widget.service.archiveTopic(topic.id);
+                        setState(() => _openTopicId = null);
+                      },
+                    ),
+                  IconButton(
+                    tooltip: '返回列表',
+                    icon: const Icon(Icons.arrow_back),
+                    onPressed: () => setState(() => _openTopicId = null),
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+
+  /// 侧栏里的紧凑标题：一行放下标题、计数与操作，操作收进图标按钮。
+  Widget _buildCompactHeader(BuildContext context, ChatTopic? topic) {
+    final scheme = Theme.of(context).colorScheme;
+    final count = widget.service.allTopics.length;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        AppSpacing.sm,
+        AppSpacing.xs,
+        AppSpacing.xs,
+      ),
+      child: Row(
+        children: [
+          Icon(
+            topic == null ? Icons.topic_outlined : Icons.forum_outlined,
+            size: 16,
+            color: scheme.primary,
+          ),
+          const SizedBox(width: AppSpacing.xs),
+          Expanded(
+            child: Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    topic?.name ?? '群组',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: AppTextSizes.title,
+                      fontWeight: FontWeight.w700,
+                      color: scheme.onSurface,
+                    ),
+                  ),
+                ),
+                if (topic == null && count > 0) ...[
+                  const SizedBox(width: AppSpacing.xs),
+                  _CountBadge(count: count),
+                ],
+              ],
+            ),
+          ),
+          if (topic == null)
+            _CreateTopicButton(onCreate: _showCreateDialog)
+          else ...[
+            _CompactIconButton(
+              icon: Icons.arrow_back_rounded,
+              tooltip: '返回列表',
+              onPressed: () => setState(() => _openTopicId = null),
+            ),
+            PopupMenuButton<String>(
+              tooltip: '群操作',
+              iconSize: 18,
+              padding: EdgeInsets.zero,
+              icon: const Icon(Icons.more_vert_rounded, size: 18),
+              onSelected: (value) {
+                if (value == 'lock') {
+                  widget.service.renameTopic(
+                    topic.id,
+                    topic.name,
+                    byUser: true,
+                  );
+                } else if (value == 'edit') {
+                  _showTopicDialog(topic: topic);
+                } else if (value == 'archive') {
+                  widget.service.archiveTopic(topic.id);
+                  setState(() => _openTopicId = null);
+                }
+              },
+              itemBuilder: (context) => <PopupMenuEntry<String>>[
+                if (topic.isAuto && !topic.nameLocked && !topic.isArchived)
+                  const PopupMenuItem<String>(
+                    value: 'lock',
+                    child: Text('固定当前名字'),
+                  ),
+                if (!topic.isArchived)
+                  const PopupMenuItem<String>(
+                    value: 'edit',
+                    child: Text('编辑应用 / 项目 / 参与终端'),
+                  ),
+                if (!topic.isArchived)
+                  const PopupMenuItem<String>(
+                    value: 'archive',
+                    child: Text('归档（只读）'),
+                  ),
+              ],
+            ),
+          ],
+          if (widget.onClose != null)
+            _CompactIconButton(
+              icon: Icons.close_rounded,
+              tooltip: '关闭群组',
+              onPressed: widget.onClose!,
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFilters(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    if (!widget.compact) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+        child: Wrap(
+          spacing: AppSpacing.sm,
+          children: [
+            for (final (id, label) in _filters)
+              ChoiceChip(
+                label: Text(label),
+                selected: _filter == id,
+                onSelected: (_) => setState(() => _filter = id),
+              ),
+          ],
+        ),
+      );
+    }
+    // 侧栏窄：横向滚动放一行，避免四个 chip 换行把列表压到底部。
+    return SizedBox(
+      height: 32,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+        itemCount: _filters.length,
+        separatorBuilder: (_, _) => const SizedBox(width: AppSpacing.xs),
+        itemBuilder: (context, index) {
+          final (id, label) = _filters[index];
+          final selected = _filter == id;
+          return ChoiceChip(
+            label: Text(label),
+            selected: selected,
+            onSelected: (_) => setState(() => _filter = id),
+            showCheckmark: false,
+            visualDensity: VisualDensity.compact,
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+            labelStyle: TextStyle(
+              fontSize: AppTextSizes.small,
+              color: selected ? scheme.onSurface : scheme.onSurfaceVariant,
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildList(BuildContext context) {
+    final topics = _visible;
+    if (topics.isEmpty) {
+      return const Center(child: Text('还没有会话；点右上角新建任务群或远程应用会话'));
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      itemCount: topics.length,
+      separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.xs),
+      itemBuilder: (context, index) {
+        final topic = topics[index];
+        return ListTile(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadii.md),
+          ),
+          leading: Icon(
+            topic.isAuto ? Icons.auto_awesome_outlined : Icons.topic_outlined,
+          ),
+          title: Text(topic.name),
+          subtitle: Text(
+            '${_statusLabel(topic.status)} · ${topic.appId.isEmpty ? '未绑定应用' : topic.appId} · '
+            '${formatDateTime(topic.lastActive)}',
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () {
+            setState(() => _openTopicId = topic.id);
+            widget.service.loadTopicMessages(topic.id);
+          },
+        );
+      },
+    );
+  }
+
+  /// 侧栏列表：每行是一张卡片，名称一行，状态与时间一行。
+  Widget _buildCompactList(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final topics = _visible;
+    if (topics.isEmpty) {
+      return EmptyState(
+        icon: Icons.topic_outlined,
+        title: _filter == 'all' ? '还没有任务群' : '这个筛选下没有群',
+        message: _filter == 'all'
+            ? '派发任务时会自动创建，也可以点标题右侧的新建。'
+            : '换一个筛选看看，归档前群会一直保留。',
+        compact: true,
+      );
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.sm,
+        AppSpacing.sm,
+        AppSpacing.sm,
+        AppSpacing.sm,
+      ),
+      itemCount: topics.length,
+      separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.xs),
+      itemBuilder: (context, index) {
+        final topic = topics[index];
+        return Material(
+          color: scheme.surface,
+          borderRadius: BorderRadius.circular(AppRadii.md),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(AppRadii.md),
+            onTap: () {
+              setState(() => _openTopicId = topic.id);
+              widget.service.loadTopicMessages(topic.id);
+            },
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.sm,
+                vertical: AppSpacing.sm,
+              ),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(AppRadii.md),
+                border: Border.all(
+                  color: scheme.outlineVariant.withValues(alpha: 0.4),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        topic.isAuto
+                            ? Icons.auto_awesome_outlined
+                            : Icons.topic_outlined,
+                        size: 14,
+                        color: scheme.primary,
+                      ),
+                      const SizedBox(width: AppSpacing.xs),
+                      Expanded(
+                        child: Text(
+                          topic.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: AppTextSizes.bodyLarge,
+                            fontWeight: FontWeight.w600,
+                            color: scheme.onSurface,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.xs),
+                      _StatusPill(status: topic.status),
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    [
+                      '最近活动 ${formatDateTime(topic.lastActive)}',
+                      if (topic.appId.isNotEmpty) topic.appId,
+                    ].join(' · '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: AppTextSizes.small,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildTimeline(BuildContext context, ChatTopic topic) {
+    final messages = widget.service.topicMessages;
+    if (messages.isEmpty) {
+      return const Center(child: Text('这个群还没有消息'));
+    }
+    return Column(
+      children: [
+        if (widget.service.hasMoreTopicMessages)
+          TextButton.icon(
+            onPressed: () =>
+                widget.service.loadTopicMessages(topic.id, older: true),
+            icon: const Icon(Icons.expand_more),
+            label: const Text('加载更早的消息'),
+          ),
+        Expanded(
+          child: ListView.builder(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+            itemCount: messages.length,
+            itemBuilder: (context, index) {
+              final message = messages[index];
+              return ListTile(
+                dense: true,
+                title: Text('${message.from.name}：${message.text}'),
+                subtitle: Text(formatDateTime(message.createdAt)),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// 侧栏时间线：发送者与时间一行，正文另起一行，读起来像聊天而不是表格。
+  Widget _buildCompactTimeline(BuildContext context, ChatTopic topic) {
+    final scheme = Theme.of(context).colorScheme;
+    final messages = widget.service.topicMessages;
+    if (messages.isEmpty) {
+      return EmptyState(
+        icon: Icons.forum_outlined,
+        title: '这个群还没有消息',
+        message: '派发到这个群的任务与结果会出现在这里。',
+        compact: true,
+      );
+    }
+    return Column(
+      children: [
+        if (widget.service.hasMoreTopicMessages)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.xs),
+            child: TextButton.icon(
+              onPressed: () =>
+                  widget.service.loadTopicMessages(topic.id, older: true),
+              icon: const Icon(Icons.expand_more, size: 16),
+              label: const Text('加载更早的消息'),
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                textStyle: TextStyle(fontSize: AppTextSizes.small),
+              ),
+            ),
+          ),
+        Expanded(
+          child: ListView.builder(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.sm,
+              AppSpacing.xs,
+              AppSpacing.sm,
+              AppSpacing.sm,
+            ),
+            itemCount: messages.length,
+            itemBuilder: (context, index) {
+              final message = messages[index];
+              return Container(
+                margin: const EdgeInsets.only(bottom: AppSpacing.xs),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.sm,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: scheme.surface,
+                  borderRadius: BorderRadius.circular(AppRadii.md),
+                  border: Border.all(
+                    color: scheme.outlineVariant.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            message.from.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: AppTextSizes.small,
+                              fontWeight: FontWeight.w600,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.xs),
+                        Text(
+                          formatDateTime(message.createdAt),
+                          style: TextStyle(
+                            fontSize: AppTextSizes.caption,
+                            color: scheme.outline,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      message.text,
+                      style: TextStyle(
+                        fontSize: AppTextSizes.bodyLarge,
+                        color: scheme.onSurface,
+                        height: 1.35,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _showCreateDialog(String kind) => _showTopicDialog(kind: kind);
+
+  /// 新建 / 编辑：任务群（多终端）或远程应用会话（单终端 + 应用 + 项目）。
+  ///
+  /// 工程选项在弹窗打开之后才去读：读清单要打网络和 Git，等它回来再弹窗，
+  /// 「点新建」就会像卡住好几秒。弹窗里用「正在读取工程…」占位。
+  Future<void> _showTopicDialog({ChatTopic? topic, String? kind}) async {
+    final formKind = topic?.kind ?? kind ?? ChatTopicKind.group;
+    final result = await showDialog<_TopicFormResult>(
+      context: context,
+      builder: (context) => _TopicFormDialog(
+        service: widget.service,
+        options: const <TopicProjectOption>[],
+        optionsLoader: widget.loadProjectOptions,
+        kind: formKind,
+        existing: topic,
+      ),
+    );
+    if (result == null || !mounted) {
+      return;
+    }
+    if (topic == null) {
+      widget.service.createTopic(
+        name: result.name,
+        kind: result.kind,
+        appId: result.appId,
+        actionId: result.actionId,
+        projectId: result.projectId,
+        participants: result.participants,
+        invokeArgs: result.invokeArgs,
+      );
+    } else {
+      widget.service.updateTopic(
+        topic.id,
+        appId: result.appId,
+        actionId: result.actionId,
+        projectId: result.projectId,
+        participants: result.participants,
+        invokeArgs: result.kind == ChatTopicKind.complex
+            ? result.invokeArgs
+            : null,
+      );
+    }
+  }
+
+  static String _statusLabel(String status) => switch (status) {
+    'sleeping' => '已休眠',
+    'archived' => '已归档',
+    _ => '进行中',
+  };
+}
+
+/// 群列表标题旁的数量角标。
+class _CountBadge extends StatelessWidget {
+  const _CountBadge({required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(AppRadii.sm),
+      ),
+      child: Text(
+        '$count',
+        style: TextStyle(
+          fontSize: AppTextSizes.caption,
+          color: scheme.onSurfaceVariant,
+        ),
+      ),
+    );
+  }
+}
+
+/// 群状态小药丸：进行中 / 已休眠 / 已归档。
+class _StatusPill extends StatelessWidget {
+  const _StatusPill({required this.status});
+
+  final String status;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final (label, color) = switch (status) {
+      'archived' => ('已归档', scheme.outline),
+      'sleeping' => ('已休眠', scheme.tertiary),
+      _ => ('进行中', scheme.primary),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(AppRadii.sm),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(fontSize: AppTextSizes.caption, color: color),
+      ),
+    );
+  }
+}
+
+/// 侧栏标题上的小图标按钮：比默认 IconButton 更紧凑。
+class _CompactIconButton extends StatelessWidget {
+  const _CompactIconButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onPressed,
+      icon: Icon(icon, size: 18),
+      padding: EdgeInsets.zero,
+      visualDensity: VisualDensity.compact,
+      constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+    );
+  }
+}
+
+/// 「新建」入口：先选会话类型，再开对应表单。
+///
+/// 任务群与远程应用会话的字段完全不同，一个表单塞两套规则会互相干扰；用一步
+/// 选择把两种形态分开，也让新用户看得见「远程应用会话」这个入口。
+class _CreateTopicButton extends StatelessWidget {
+  const _CreateTopicButton({required this.onCreate});
+
+  final ValueChanged<String> onCreate;
+
+  Future<void> _pick(BuildContext context) async {
+    final kind = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('新建会话'),
+        children: <Widget>[
+          SimpleDialogOption(
+            key: const ValueKey<String>('create-group'),
+            onPressed: () => Navigator.pop(context, ChatTopicKind.group),
+            child: const ListTile(
+              leading: Icon(Icons.groups_2_outlined),
+              title: Text('任务群'),
+              subtitle: Text('多终端协作，@ 助手才派发'),
+            ),
+          ),
+          SimpleDialogOption(
+            key: const ValueKey<String>('create-complex'),
+            onPressed: () => Navigator.pop(context, ChatTopicKind.complex),
+            child: const ListTile(
+              leading: Icon(Icons.task_alt_outlined),
+              title: Text('远程应用会话'),
+              subtitle: Text('一台分身 + 一个应用 + 一个项目，消息直达应用'),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (kind != null) {
+      onCreate(kind);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: '新建',
+      onPressed: () => _pick(context),
+      icon: const Icon(Icons.add_comment_outlined, size: 18),
+      padding: EdgeInsets.zero,
+      visualDensity: VisualDensity.compact,
+      constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+    );
+  }
+}
+
+/// 左侧群列表里的一行：图标 + 名称 + 副标题 + 可选角标与操作菜单。
+///
+/// 默认群没有 [menu]，因此没有任何删除/归档入口。
+class _GroupTile extends StatelessWidget {
+  const _GroupTile({
+    required this.icon,
+    required this.name,
+    required this.subtitle,
+    required this.selected,
+    required this.onTap,
+    this.badge,
+    this.badgeActive = false,
+    this.menu,
+  });
+
+  final IconData icon;
+  final String name;
+  final String subtitle;
+  final bool selected;
+  final VoidCallback onTap;
+  final String? badge;
+  final Widget? menu;
+
+  /// §6.3：轮次状态徽标；true 时用主色高亮（在途）。
+  final bool badgeActive;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final radius = BorderRadius.circular(AppRadii.md);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+      child: Material(
+        color: selected
+            ? scheme.primaryContainer.withValues(alpha: 0.5)
+            : scheme.surface,
+        borderRadius: radius,
+        child: InkWell(
+          borderRadius: radius,
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.sm,
+              vertical: AppSpacing.sm,
+            ),
+            decoration: BoxDecoration(
+              borderRadius: radius,
+              border: Border.all(
+                color: selected
+                    ? scheme.primary.withValues(alpha: 0.55)
+                    : scheme.outlineVariant.withValues(alpha: 0.4),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  icon,
+                  size: 16,
+                  color: selected ? scheme.primary : scheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: AppSpacing.xs),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: AppTextSizes.bodyLarge,
+                                fontWeight: FontWeight.w600,
+                                color: scheme.onSurface,
+                              ),
+                            ),
+                          ),
+                          if (badge != null) ...[
+                            const SizedBox(width: AppSpacing.xs),
+                            _GroupBadge(label: badge!, active: badgeActive),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: AppTextSizes.small,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                ?menu,
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 群列表的分区标题：任务群。
+class _SectionLabel extends StatelessWidget {
+  const _SectionLabel({required this.label, required this.count});
+
+  final String label;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.xs,
+        AppSpacing.xs,
+        AppSpacing.xs,
+        0,
+      ),
+      child: Row(
+        children: [
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: AppTextSizes.caption,
+              fontWeight: FontWeight.w600,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(width: AppSpacing.xs),
+          Text(
+            '$count',
+            style: TextStyle(
+              fontSize: AppTextSizes.caption,
+              color: scheme.outline,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 群列表的空状态提示。
+class _GroupHint extends StatelessWidget {
+  const _GroupHint({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.xs,
+        AppSpacing.xs,
+        AppSpacing.xs,
+        0,
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: AppTextSizes.small,
+          height: 1.4,
+          color: scheme.outline,
+        ),
+      ),
+    );
+  }
+}
+
+/// 群名旁的小角标（目前只有「默认」）。
+class _GroupBadge extends StatelessWidget {
+  const _GroupBadge({required this.label, this.active = false});
+
+  final String label;
+
+  /// true 时用主色高亮（轮次在途）；默认用次要容器色。
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      decoration: BoxDecoration(
+        color: active
+            ? scheme.primary.withValues(alpha: 0.14)
+            : scheme.secondaryContainer,
+        borderRadius: BorderRadius.circular(AppRadii.sm),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: AppTextSizes.caption,
+          fontWeight: active ? FontWeight.w600 : null,
+          color: active ? scheme.primary : scheme.onSecondaryContainer,
+        ),
+      ),
+    );
+  }
+}
+
+/// 本机项目在「新建 / 编辑任务群」里的选项。
+///
+/// [disabledReason] 非空表示不可选（例如没有配置远程仓库）。
+/// [fromCloud] 表示这条来自账号目录（`/api/me/inventory`），此时
+/// [presentTerminals] 是哪些设备已经下载了它；远程应用会话只允许选当前执行分身
+/// 已下载的工程，未下载的在提示里单独列出，而不是伪装成「不存在」。
+class TopicProjectOption {
+  const TopicProjectOption({
+    required this.name,
+    this.remoteUrl = '',
+    this.projectId = '',
+    this.disabledReason = '',
+    this.presentTerminals = const <String>{},
+    this.fromCloud = false,
+  });
+
+  final String name;
+  final String remoteUrl;
+
+  /// 匹配到的服务端注册表 id；空串表示还没上报到云端。
+  final String projectId;
+
+  final String disabledReason;
+
+  /// 已下载该工程的终端 id（仅 [fromCloud] 时可信）。
+  final Set<String> presentTerminals;
+
+  /// 是否来自账号目录；旧服务端没有清单接口时为 false。
+  final bool fromCloud;
+
+  bool get selectable => disabledReason.isEmpty && projectId.isNotEmpty;
+
+  bool isPresentOn(String terminalId) =>
+      terminalId.isNotEmpty && presentTerminals.contains(terminalId);
+}
+
+class _TopicFormResult {
+  const _TopicFormResult({
+    required this.name,
+    required this.kind,
+    required this.appId,
+    required this.actionId,
+    required this.projectId,
+    required this.participants,
+    this.invokeArgs = const <String, dynamic>{},
+  });
+
+  final String name;
+  final String kind;
+  final String appId;
+  final String actionId;
+  final String projectId;
+  final List<String> participants;
+  final Map<String, dynamic> invokeArgs;
+}
+
+/// 会话表单：任务群（多终端）或远程应用会话（唯一执行终端 + 应用动作 + 项目）。
+///
+/// 项目按铁规则过滤：没有远程 Git 地址的项目置灰并提示先设置远程仓库。
+/// 远程应用会话的动作只从「目标分身已上报、且带 instruction 参数」的清单里选：
+/// 每条消息原样作为指令下发，没有 instruction 的动作没法对话。
+class _TopicFormDialog extends StatefulWidget {
+  const _TopicFormDialog({
+    required this.service,
+    required this.options,
+    required this.kind,
+    this.existing,
+    this.optionsLoader,
+  });
+
+  final ChatController service;
+  final List<TopicProjectOption> options;
+  final String kind;
+  final ChatTopic? existing;
+
+  /// 工程选项的异步来源：给了就在弹窗打开后后台读，不阻塞弹窗出现。
+  final Future<List<TopicProjectOption>> Function()? optionsLoader;
+
+  @override
+  State<_TopicFormDialog> createState() => _TopicFormDialogState();
+}
+
+class _TopicFormDialogState extends State<_TopicFormDialog> {
+  late final TextEditingController _name = TextEditingController(
+    text: widget.existing?.name ?? '',
+  );
+  late String _appId = widget.existing?.appId ?? '';
+  late String _actionId = widget.existing?.actionId ?? '';
+  late String _projectId = widget.existing?.projectId ?? '';
+  late final Map<String, dynamic> _invokeArgs = <String, dynamic>{
+    ...?widget.existing?.invokeArgs,
+  };
+  late String _terminalId =
+      widget.existing?.isComplex == true &&
+          widget.existing!.participants.isNotEmpty
+      ? widget.existing!.participants.first
+      : '';
+  late final Set<String> _participants = <String>{
+    ...?widget.existing?.participants,
+    // 任务群新建时默认勾上自己：至少要有一个参与终端。
+    if (widget.existing == null && !_isComplex && widget.service.self != null)
+      widget.service.self!.id,
+  };
+  String _error = '';
+
+  /// 工程选项：先空着，后台读回来再填。
+  late List<TopicProjectOption> _options = widget.options;
+
+  /// 工程选项还在读（要打网络和 Git）。
+  bool _loadingOptions = false;
+
+  /// 工程选项读失败：给出原因，别让下拉框空着像「没有工程」。
+  bool _optionsFailed = false;
+
+  /// 可选内容指纹，用来判断控制器变化是否影响这个表单。
+  late String _serviceSignature;
+
+  bool get _isCreate => widget.existing == null;
+
+  bool get _isComplex => widget.kind == ChatTopicKind.complex;
+
+  @override
+  void initState() {
+    super.initState();
+    // 设备名册会后到：分身上线后候选动作才出现，不监听就一直停在空态。
+    widget.service.addListener(_handleServiceChanged);
+    _serviceSignature = _currentServiceSignature();
+    final loader = widget.optionsLoader;
+    if (loader != null) {
+      _loadingOptions = true;
+      unawaited(_loadOptions(loader));
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.service.removeListener(_handleServiceChanged);
+    _name.dispose();
+    super.dispose();
+  }
+
+  /// 控制器变了就重建：候选执行终端、动作清单都来自它。
+  ///
+  /// 只在「可选内容真的变了」时重建：控制器每次收到消息都会通知，
+  /// 无差别 setState 会让这个弹窗跟着聊天消息一起抖。
+  void _handleServiceChanged() {
+    if (!mounted) {
+      return;
+    }
+    final signature = _currentServiceSignature();
+    if (signature == _serviceSignature) {
+      return;
+    }
+    _serviceSignature = signature;
+    setState(() {});
+  }
+
+  /// 可选内容的指纹：候选动作 + 可选终端。
+  String _currentServiceSignature() {
+    final buffer = StringBuffer();
+    for (final option in _complexOptions) {
+      buffer.write('${option.terminalId}:${option.appId}:${option.actionId};');
+    }
+    for (final device in widget.service.devices) {
+      buffer.write('d${device.terminalId};');
+    }
+    for (final member in widget.service.members) {
+      buffer.write('m${member.id};');
+    }
+    return buffer.toString();
+  }
+
+  /// 后台读工程选项；失败只提示，不让整个弹窗打不开。
+  Future<void> _loadOptions(
+    Future<List<TopicProjectOption>> Function() loader,
+  ) async {
+    try {
+      final options = await loader();
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _options = options;
+        _loadingOptions = false;
+      });
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'Chat',
+        '读取工程选项失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _loadingOptions = false;
+        _optionsFailed = true;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_isComplex) {
+      _normalizeComplex();
+    }
+    final title = _isComplex
+        ? (_isCreate ? '新建远程应用会话' : '编辑远程应用会话')
+        : (_isCreate ? '新建任务群' : '编辑任务群');
+    return AlertDialog(
+      title: Text(title),
+      content: SizedBox(
+        width: 460,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (_isComplex) ..._buildComplexFields(context),
+              if (!_isComplex) ..._buildGroupFields(context),
+              if (_error.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.sm),
+                Text(
+                  _error,
+                  style: TextStyle(
+                    fontSize: AppTextSizes.caption,
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: _canSubmit ? _submit : null,
+          child: Text(_isCreate ? '创建' : '保存'),
+        ),
+      ],
+    );
+  }
+
+  /// 远程应用会话一个候选执行终端都没有时根本建不出来：按钮置灰。
+  ///
+  /// 置灰比「点了创建再报『必须选择执行终端、应用和动作』」好——那句话在
+  /// 没有任何可选项时等于无解，用户只会觉得界面坏了。
+  ///
+  /// 编辑旧任务不置灰：老绑定还在，只是执行分身这会儿不在线，用户仍要能保存。
+  bool get _canSubmit => !(_isComplex && _isCreate && _complexOptions.isEmpty);
+
+  /// 远程应用会话可选项：目标分身已上报且满足全部资格的应用动作。
+  ///
+  /// 「在线」不等于「能执行」：判定统一走 [isRemoteAppSessionAction]，
+  /// 终端页展示的也是同一份结论，避免两处各说各话。
+  List<_ComplexActionOption> get _complexOptions {
+    final options = <_ComplexActionOption>[];
+    for (final device in widget.service.devices) {
+      if (!device.isSatellite) {
+        continue;
+      }
+      // 离线只影响「现在能不能执行」，不影响能不能先把绑定建起来：
+      // 这里只看能力链，执行时服务端仍会按在线状态拦截。
+      if (!complexTaskReadinessOf(device, requireOnline: false).isReady) {
+        continue;
+      }
+      for (final action in remoteAppSessionActionsOf(device)) {
+        final appId = action.id.split('.').first;
+        if (appId.isEmpty) {
+          continue;
+        }
+        options.add(
+          _ComplexActionOption(
+            terminalId: device.terminalId,
+            terminalName: device.name,
+            appId: appId,
+            actionId: action.id,
+            action: action,
+          ),
+        );
+      }
+    }
+    return options;
+  }
+
+  /// 当前选中的动作定义；参数表单按它的 schema 生成。
+  ChatCapabilityAction? get _selectedComplexAction {
+    for (final option in _complexOptions) {
+      if (option.terminalId == _terminalId &&
+          option.appId == _appId &&
+          option.actionId == _actionId) {
+        return option.action;
+      }
+    }
+    return null;
+  }
+
+  /// 只保留当前动作 schema 声明过的参数；切换动作/终端/应用后清掉旧参数。
+  void _pruneInvokeArgs() {
+    final action = _selectedComplexAction;
+    final properties = action?.properties ?? const <String, dynamic>{};
+    _invokeArgs.removeWhere(
+      (key, _) => key == 'instruction' || !properties.containsKey(key),
+    );
+  }
+
+  /// 空态文案：把「哪台设备在线、卡在哪一层、下一步做什么」一次说清。
+  ///
+  /// 最常见的误判是「终端显示这台 Mac mini 在线，为什么建不了远程应用会话」：
+  /// 在线只代表有连接，无头 Agent 没有 `app.invoke` 就不能跑远程应用会话。
+  /// 这里直接点名设备与本机版本，不再只给一句笼统的「没有可用的执行终端」。
+  String _complexEmptyHint() {
+    final satellites = <ChatDeviceStatus>[
+      for (final device in widget.service.devices)
+        if (device.isSatellite) device,
+    ];
+    if (satellites.isEmpty) {
+      return '没有可用的执行终端：房间里还没有分身接入。远程应用会话由分身执行，'
+          '请先在「终端」配对一台分身。';
+    }
+    final online = <ChatDeviceStatus>[
+      for (final device in satellites)
+        if (device.online) device,
+    ];
+    if (online.isEmpty) {
+      return '没有可用的执行终端：${satellites.length} 台分身当前都不在线，'
+          '等它们连上聊天室后再试。';
+    }
+    final entries = <(ChatDeviceStatus, ComplexTaskReadinessInfo)>[
+      for (final device in online) (device, complexTaskReadinessOf(device)),
+    ];
+    final blocked = <(ChatDeviceStatus, ComplexTaskReadinessInfo)>[
+      for (final entry in entries)
+        if (!entry.$2.isReady) entry,
+    ];
+    if (blocked.isEmpty) {
+      // 所有在线分身都就绪时一定有候选动作；走到这里说明清单刚好在刷新。
+      return '没有可用的执行终端：在线分身的动作清单暂时不可用，请稍后再试。';
+    }
+    final names = <String>[
+      for (final entry in blocked)
+        '${entry.$1.name}（${entry.$2.label}'
+            '${entry.$1.version.trim().isEmpty ? '' : ' · v${entry.$1.version.trim()}'}）',
+    ];
+    final advice = <String>[];
+    for (final entry in blocked) {
+      final text = entry.$2.advice;
+      if (text.isNotEmpty && !advice.contains(text)) {
+        advice.add(text);
+      }
+    }
+    return '没有可用的执行终端：${online.length} 台分身在线，但没有一台能执行远程应用会话'
+        '——${names.join('；')}。${advice.join(' ')}';
+  }
+
+  /// 当前执行终端上可选的工程。
+  ///
+  /// 远程应用会话：账号目录里有 presence 信息时只认「这台分身已下载」；
+  /// 旧服务端（没有清单）退回旧行为，避免升级期间无法创建。
+  List<TopicProjectOption> get _projectOptionsForTerminal {
+    final selectable = _options.where((option) => option.selectable);
+    if (!_isComplex) {
+      return selectable.toList(growable: false);
+    }
+    return selectable
+        .where((option) => !option.fromCloud || option.isPresentOn(_terminalId))
+        .toList(growable: false);
+  }
+
+  /// 账号里有、但这台执行分身没下载的工程。
+  List<TopicProjectOption> get _missingProjectOptions {
+    if (!_isComplex) {
+      return const <TopicProjectOption>[];
+    }
+    return _options
+        .where(
+          (option) =>
+              option.selectable &&
+              option.fromCloud &&
+              !option.isPresentOn(_terminalId),
+        )
+        .toList(growable: false);
+  }
+
+  /// 让「终端 → 应用 → 动作 → 工程」始终落在有效值上。
+  void _normalizeComplex() {
+    final options = _complexOptions;
+    final terminals = <String, String>{
+      for (final option in options) option.terminalId: option.terminalName,
+    };
+    if (!terminals.containsKey(_terminalId)) {
+      _terminalId = terminals.keys.isEmpty ? '' : terminals.keys.first;
+    }
+    final apps = <String>{
+      for (final option in options)
+        if (option.terminalId == _terminalId) option.appId,
+    };
+    if (!apps.contains(_appId)) {
+      _appId = apps.isEmpty ? '' : apps.first;
+    }
+    final actions = <String>[
+      for (final option in options)
+        if (option.terminalId == _terminalId && option.appId == _appId)
+          option.actionId,
+    ];
+    if (!actions.contains(_actionId)) {
+      _actionId = actions.isEmpty ? '' : actions.first;
+    }
+    // 新建时自动落到该分身已下载的工程；编辑时保留原值，交给提交时校验，
+    // 避免「打开编辑就悄悄换了工程」。
+    if (_isCreate) {
+      final projects = _projectOptionsForTerminal;
+      if (!projects.any((option) => option.projectId == _projectId)) {
+        _projectId = projects.isEmpty ? '' : projects.first.projectId;
+      }
+    }
+    _pruneInvokeArgs();
+  }
+
+  List<Widget> _buildComplexFields(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final options = _complexOptions;
+    if (options.isEmpty) {
+      // 一个候选都没有：别摆一张只剩名称输入框的表单，名字留空也没法生成。
+      // 直接说清卡在哪一层、怎么才能建。
+      return <Widget>[
+        EmptyState(
+          icon: Icons.rocket_launch_outlined,
+          title: _isCreate ? '现在还不能创建远程应用会话' : '暂时改不了这个远程应用会话',
+          message: _complexEmptyHint(),
+          compact: true,
+        ),
+      ];
+    }
+    final terminals = <String, String>{
+      for (final option in options)
+        option.terminalId: _isTerminalOnline(option.terminalId)
+            ? option.terminalName
+            : '${option.terminalName}（离线）',
+    };
+    final apps = <String>{
+      for (final option in options)
+        if (option.terminalId == _terminalId) option.appId,
+    };
+    final actions = <_ComplexActionOption>[
+      for (final option in options)
+        if (option.terminalId == _terminalId && option.appId == _appId) option,
+    ];
+    return <Widget>[
+      DropdownButtonFormField<String>(
+        initialValue: terminals.containsKey(_terminalId) ? _terminalId : null,
+        isExpanded: true,
+        decoration: const InputDecoration(labelText: '执行终端（一台）'),
+        items: <DropdownMenuItem<String>>[
+          for (final entry in terminals.entries)
+            DropdownMenuItem<String>(
+              value: entry.key,
+              child: Text(entry.value),
+            ),
+        ],
+        onChanged: (value) => setState(() {
+          _terminalId = value ?? '';
+          _normalizeComplex();
+        }),
+      ),
+      const SizedBox(height: AppSpacing.sm),
+      DropdownButtonFormField<String>(
+        initialValue: apps.contains(_appId) ? _appId : null,
+        isExpanded: true,
+        decoration: const InputDecoration(labelText: '应用'),
+        items: <DropdownMenuItem<String>>[
+          for (final appId in apps)
+            DropdownMenuItem<String>(
+              value: appId,
+              child: Text(_appName(appId)),
+            ),
+        ],
+        onChanged: (value) => setState(() {
+          _appId = value ?? '';
+          _normalizeComplex();
+        }),
+      ),
+      const SizedBox(height: AppSpacing.sm),
+      DropdownButtonFormField<String>(
+        initialValue: actions.any((option) => option.actionId == _actionId)
+            ? _actionId
+            : null,
+        isExpanded: true,
+        decoration: const InputDecoration(labelText: '动作'),
+        items: <DropdownMenuItem<String>>[
+          for (final option in actions)
+            DropdownMenuItem<String>(
+              value: option.actionId,
+              child: Text(_actionLabel(option.actionId)),
+            ),
+        ],
+        onChanged: (value) => setState(() {
+          final next = value ?? '';
+          if (next != _actionId) {
+            // 动作换了，参数集合与含义都变了：不能把旧参数带过去。
+            _invokeArgs.clear();
+          }
+          _actionId = next;
+          _pruneInvokeArgs();
+        }),
+      ),
+      const SizedBox(height: AppSpacing.sm),
+      _buildProjectField(context),
+      ..._buildInvokeArgsFields(context),
+      const SizedBox(height: AppSpacing.xs),
+      Text(
+        '每条消息都会作为指令发给这个动作，并续接同一段应用会话；'
+        '首次确认后 10 分钟内免确认。',
+        style: TextStyle(
+          fontSize: AppTextSizes.caption,
+          color: scheme.onSurfaceVariant,
+        ),
+      ),
+      const SizedBox(height: AppSpacing.md),
+      // 名称放在最后、明确写成可选：远程应用会话的名字默认按「应用 · 项目」生成，
+      // 放在最前面会被当成唯一必填项，用户填完名字才发现还缺一堆选择。
+      if (_isCreate)
+        TextField(
+          controller: _name,
+          maxLength: 24,
+          decoration: const InputDecoration(
+            labelText: '任务名称（可选）',
+            helperText: '留空自动按「应用 · 项目」生成',
+          ),
+        ),
+    ];
+  }
+
+  /// 按动作参数 Schema 生成运行参数区。
+  ///
+  /// `instruction` 由每条消息正文提供，不在绑定参数里出现；其余参数逐项按
+  /// 应用自己的声明渲染，不写死 OpenCode / WorkBuddy 的字段。
+  List<Widget> _buildInvokeArgsFields(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final action = _selectedComplexAction;
+    if (action == null) {
+      return const <Widget>[];
+    }
+    final entries = <MapEntry<String, Map<String, dynamic>>>[];
+    for (final entry in action.properties.entries) {
+      if (entry.key == 'instruction') {
+        continue;
+      }
+      final raw = entry.value;
+      if (raw is Map) {
+        entries.add(MapEntry(entry.key, Map<String, dynamic>.from(raw)));
+      }
+    }
+    if (entries.isEmpty) {
+      return const <Widget>[];
+    }
+    return <Widget>[
+      const SizedBox(height: AppSpacing.md),
+      Text(
+        '运行参数',
+        style: TextStyle(
+          fontSize: AppTextSizes.body,
+          fontWeight: FontWeight.w600,
+          color: scheme.onSurface,
+        ),
+      ),
+      const SizedBox(height: AppSpacing.xxs),
+      Text(
+        '按应用动作的参数定义填写；留空使用动作默认值，修改参数不会重置应用会话。',
+        style: TextStyle(
+          fontSize: AppTextSizes.caption,
+          color: scheme.onSurfaceVariant,
+        ),
+      ),
+      for (final entry in entries) ...<Widget>[
+        const SizedBox(height: AppSpacing.sm),
+        _buildInvokeArgField(context, entry.key, entry.value),
+      ],
+    ];
+  }
+
+  String _withDefault(String description, Map<String, dynamic> schema) {
+    final parts = <String>[];
+    final desc = description.trim();
+    if (desc.isNotEmpty) {
+      parts.add(desc);
+    }
+    if (schema.containsKey('default')) {
+      final raw = schema['default'];
+      final text = raw is List ? raw.join('、') : '$raw';
+      if (text.trim().isNotEmpty) {
+        parts.add('默认：${text.trim()}');
+      }
+    }
+    return parts.join('；');
+  }
+
+  String _argLabel(String name, Map<String, dynamic> schema) {
+    final title = schema['title'];
+    return title is String && title.trim().isNotEmpty ? title.trim() : name;
+  }
+
+  Widget _buildInvokeArgField(
+    BuildContext context,
+    String name,
+    Map<String, dynamic> schema,
+  ) {
+    final scheme = Theme.of(context).colorScheme;
+    final type = schema['type'];
+    final description = schema['description'] is String
+        ? schema['description'] as String
+        : '';
+    final hasDefault = schema.containsKey('default');
+    final defaultValue = schema['default'];
+    final explicit = _invokeArgs.containsKey(name);
+    final fieldKey = ValueKey<String>('invoke-$_actionId-$name');
+    final label = _argLabel(name, schema);
+    final helper = _withDefault(description, schema);
+    switch (type) {
+      case 'string':
+        final rawEnum = schema['enum'];
+        final enumValues = rawEnum is List
+            ? rawEnum.whereType<String>().toList(growable: false)
+            : const <String>[];
+        if (enumValues.isNotEmpty) {
+          final explicitValue = explicit && _invokeArgs[name] is String
+              ? _invokeArgs[name] as String
+              : '';
+          return DropdownButtonFormField<String>(
+            key: fieldKey,
+            initialValue: enumValues.contains(explicitValue)
+                ? explicitValue
+                : '',
+            isExpanded: true,
+            decoration: InputDecoration(
+              labelText: label,
+              helperText: helper,
+              helperMaxLines: 3,
+            ),
+            items: <DropdownMenuItem<String>>[
+              DropdownMenuItem<String>(
+                value: '',
+                child: Text(
+                  hasDefault
+                      ? '默认（${defaultValue is List ? defaultValue.join('、') : defaultValue}）'
+                      : '未设置',
+                ),
+              ),
+              for (final value in enumValues)
+                DropdownMenuItem<String>(value: value, child: Text(value)),
+            ],
+            onChanged: (value) => setState(() {
+              if (value == null || value.isEmpty) {
+                _invokeArgs.remove(name);
+              } else {
+                _invokeArgs[name] = value;
+              }
+            }),
+          );
+        }
+        final current = explicit && _invokeArgs[name] is String
+            ? _invokeArgs[name] as String
+            : '';
+        return TextFormField(
+          key: fieldKey,
+          initialValue: current,
+          decoration: InputDecoration(
+            labelText: label,
+            helperText: helper,
+            helperMaxLines: 3,
+          ),
+          onChanged: (value) {
+            final trimmed = value.trim();
+            if (trimmed.isEmpty) {
+              _invokeArgs.remove(name);
+            } else {
+              _invokeArgs[name] = trimmed;
+            }
+          },
+        );
+      case 'integer':
+        final current = explicit && _invokeArgs[name] is num
+            ? '${_invokeArgs[name]}'
+            : '';
+        return TextFormField(
+          key: fieldKey,
+          initialValue: current,
+          keyboardType: TextInputType.number,
+          decoration: InputDecoration(
+            labelText: label,
+            helperText: helper,
+            helperMaxLines: 3,
+          ),
+          onChanged: (value) {
+            final parsed = int.tryParse(value.trim());
+            if (parsed == null) {
+              _invokeArgs.remove(name);
+            } else {
+              _invokeArgs[name] = parsed;
+            }
+          },
+        );
+      case 'array':
+        final items = schema['items'];
+        final rawEnum = items is Map ? items['enum'] : null;
+        final enumValues = rawEnum is List
+            ? rawEnum.whereType<String>().toList(growable: false)
+            : const <String>[];
+        if (enumValues.isEmpty) {
+          return const SizedBox.shrink();
+        }
+        final selected = <String>{
+          if (explicit && _invokeArgs[name] is List)
+            ...(_invokeArgs[name] as List).whereType<String>()
+          else if (hasDefault && defaultValue is List)
+            ...defaultValue.whereType<String>(),
+        };
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: AppTextSizes.body,
+                color: scheme.onSurface,
+              ),
+            ),
+            const SizedBox(height: AppSpacing.xxs),
+            Wrap(
+              spacing: AppSpacing.xs,
+              runSpacing: AppSpacing.xs,
+              children: <Widget>[
+                for (final value in enumValues)
+                  FilterChip(
+                    key: ValueKey<String>('invoke-$_actionId-$name-$value'),
+                    label: Text(value),
+                    selected: selected.contains(value),
+                    onSelected: (on) {
+                      setState(() {
+                        final next = <String>{...selected};
+                        if (on) {
+                          next.add(value);
+                        } else {
+                          next.remove(value);
+                        }
+                        if (next.isEmpty) {
+                          _invokeArgs.remove(name);
+                        } else {
+                          _invokeArgs[name] = <String>[
+                            for (final item in enumValues)
+                              if (next.contains(item)) item,
+                          ];
+                        }
+                      });
+                    },
+                  ),
+              ],
+            ),
+            if (helper.isNotEmpty) ...<Widget>[
+              const SizedBox(height: AppSpacing.xxs),
+              Text(
+                helper,
+                style: TextStyle(
+                  fontSize: AppTextSizes.caption,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ],
+        );
+      case 'boolean':
+        final current = explicit && _invokeArgs[name] is bool
+            ? _invokeArgs[name] as bool
+            : hasDefault && defaultValue is bool
+            ? defaultValue
+            : false;
+        return SwitchListTile(
+          key: fieldKey,
+          contentPadding: EdgeInsets.zero,
+          title: Text(label, style: TextStyle(fontSize: AppTextSizes.body)),
+          subtitle: helper.isEmpty
+              ? null
+              : Text(
+                  helper,
+                  style: TextStyle(
+                    fontSize: AppTextSizes.caption,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+          value: current,
+          onChanged: (value) => setState(() {
+            if (hasDefault && value == defaultValue) {
+              _invokeArgs.remove(name);
+            } else {
+              _invokeArgs[name] = value;
+            }
+          }),
+        );
+      default:
+        return const SizedBox.shrink();
+    }
+  }
+
+  List<Widget> _buildGroupFields(BuildContext context) {
+    final apps = _subscribedApps
+        .where((app) => app.invokes.isNotEmpty)
+        .toList(growable: false);
+    // 可选成员：本机接口里的设备 + 房间里的聊天成员 + 自己，按终端 id 去重。
+    final terminals = <String, String>{};
+    for (final device in widget.service.devices) {
+      terminals[device.terminalId] = device.name;
+    }
+    for (final member in widget.service.members) {
+      if (!member.isBot) {
+        terminals.putIfAbsent(member.id, () => member.name);
+      }
+    }
+    final self = widget.service.self;
+    if (self != null) {
+      terminals.putIfAbsent(self.id, () => self.name);
+    }
+    final scheme = Theme.of(context).colorScheme;
+    return <Widget>[
+      if (_isCreate)
+        TextField(
+          controller: _name,
+          autofocus: true,
+          maxLength: 24,
+          decoration: const InputDecoration(labelText: '群名称'),
+        ),
+      DropdownButtonFormField<String>(
+        initialValue: apps.any((app) => app.id == _appId) ? _appId : null,
+        decoration: const InputDecoration(labelText: '应用（可选）'),
+        items: <DropdownMenuItem<String>>[
+          const DropdownMenuItem<String>(value: '', child: Text('不绑定应用')),
+          for (final app in apps)
+            DropdownMenuItem<String>(value: app.id, child: Text(app.name)),
+        ],
+        onChanged: (value) => setState(() => _appId = value ?? ''),
+      ),
+      const SizedBox(height: AppSpacing.sm),
+      _buildProjectField(context),
+      const SizedBox(height: AppSpacing.md),
+      Text(
+        '参与终端（至少一个）',
+        style: TextStyle(
+          fontSize: AppTextSizes.caption,
+          color: scheme.onSurfaceVariant,
+        ),
+      ),
+      const SizedBox(height: AppSpacing.xs),
+      if (terminals.isEmpty)
+        Text(
+          '还没有可用终端：请先让设备上的常驻代理连上',
+          style: TextStyle(
+            fontSize: AppTextSizes.caption,
+            color: scheme.outline,
+          ),
+        )
+      else
+        Wrap(
+          spacing: AppSpacing.xs,
+          runSpacing: AppSpacing.xs,
+          children: <Widget>[
+            for (final entry in terminals.entries)
+              FilterChip(
+                label: Text(entry.value),
+                selected: _participants.contains(entry.key),
+                onSelected: (selected) {
+                  setState(() {
+                    if (selected) {
+                      _participants.add(entry.key);
+                    } else {
+                      _participants.remove(entry.key);
+                    }
+                  });
+                },
+              ),
+          ],
+        ),
+    ];
+  }
+
+  /// 候选终端此刻是否在线：只用于在下拉里标「离线」，不参与候选过滤。
+  bool _isTerminalOnline(String terminalId) {
+    for (final device in widget.service.devices) {
+      if (device.terminalId == terminalId) {
+        return device.online;
+      }
+    }
+    return false;
+  }
+
+  /// 应用显示名：已订阅应用里有就用中文名，没有就回落到 id。
+  String _appName(String appId) {
+    for (final app in _subscribedApps) {
+      if (app.id == appId) {
+        return app.name;
+      }
+    }
+    return appId;
+  }
+
+  Iterable<ManagedApp> get _subscribedApps {
+    final store = AppScope.maybeOf(context)?.appCatalog;
+    if (store != null) {
+      return store.subscribedApps;
+    }
+    // 测试宿主或尚未接入组合根时没有目录；应用名回落到 id。
+    return const <ManagedApp>[];
+  }
+
+  /// 动作显示名：已订阅应用里有就用中文短名（「执行 WorkBuddy 任务」），
+  /// 没有就回落到动作 id。
+  ///
+  /// 直接把 `workbuddy.run` 摆在列表里，用户看不出这个动作要干什么。
+  String _actionLabel(String actionId) {
+    for (final app in _subscribedApps) {
+      for (final spec in app.invokes) {
+        if (spec.id == actionId) {
+          return spec.label;
+        }
+      }
+    }
+    return actionId;
+  }
+
+  Widget _buildProjectField(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final available = _projectOptionsForTerminal;
+    final entries = <DropdownMenuItem<String>>[
+      if (!_isComplex)
+        const DropdownMenuItem<String>(value: '', child: Text('不绑定项目')),
+    ];
+    final seen = <String>{};
+    for (final option in available) {
+      if (!seen.add(option.projectId)) {
+        continue;
+      }
+      entries.add(
+        DropdownMenuItem<String>(
+          value: option.projectId,
+          child: Text(option.name),
+        ),
+      );
+    }
+    final hasValue = available.any((option) => option.projectId == _projectId);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        DropdownButtonFormField<String>(
+          initialValue: hasValue ? _projectId : (_isComplex ? null : ''),
+          isExpanded: true,
+          decoration: InputDecoration(labelText: _isComplex ? '项目' : '项目（可选）'),
+          items: entries,
+          onChanged: (value) {
+            if (value == null) {
+              return;
+            }
+            setState(() => _projectId = value);
+          },
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          _projectHint(),
+          style: TextStyle(
+            fontSize: AppTextSizes.caption,
+            color: scheme.onSurfaceVariant,
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// 项目下拉下面的说明：读工程中、读失败、没有工程各说各的。
+  ///
+  /// 「正在读取工程…」不能省：读清单要打网络和 Git，不给进度用户会以为界面卡死。
+  String _projectHint() {
+    if (_loadingOptions) {
+      return '正在读取工程…';
+    }
+    if (_optionsFailed) {
+      return '工程清单读取失败：请检查网络后重新打开这个对话框';
+    }
+    if (_isComplex) {
+      if (_options.isEmpty) {
+        return '没有可绑定的工程：远程应用会话必须绑定一个账号里的工程';
+      }
+      final available = _projectOptionsForTerminal;
+      if (available.isEmpty) {
+        return '执行分身还没有下载任何工程：先在分身上克隆或添加，再回来创建';
+      }
+      final missingNames = <String>[];
+      final missingIds = <String>{};
+      for (final option in _missingProjectOptions) {
+        if (missingIds.add(option.projectId)) {
+          missingNames.add(option.name);
+        }
+      }
+      if (missingNames.isEmpty) {
+        return '远程应用会话必须绑定工程：执行分身会按远程地址在本机反查目录';
+      }
+      return '以下工程该分身未下载：${missingNames.join('、')}'
+          '（先在分身上克隆或添加）';
+    }
+    if (_options.isEmpty) {
+      return '没有可绑定的项目：可以先不绑定，之后在本机项目里设置远程仓库再来加';
+    }
+    return '任务群可以不绑定项目；绑定后任务会按远程地址在本机反查目录';
+  }
+
+  void _submit() {
+    final typedName = _isCreate
+        ? _name.text.trim()
+        : (widget.existing?.name ?? '');
+    final String reason;
+    if (_isComplex && _loadingOptions) {
+      // 远程应用会话必须绑工程：工程还在读就先别让用户点「创建」撞一个
+      // 莫名其妙的「必须选择项目」。任务群的项目是可选的，不受影响。
+      reason = '正在读取工程，请稍候再试';
+    } else if (_complexMissingBinding) {
+      if (_terminalId.isEmpty || _appId.isEmpty || _actionId.isEmpty) {
+        reason = '远程应用会话必须选择执行终端、应用和动作';
+      } else if (_projectOptionsForTerminal.isEmpty &&
+          _options.any((option) => option.selectable && option.fromCloud)) {
+        reason = '执行分身还没有下载账号里的任何工程：先在分身上克隆或添加';
+      } else {
+        reason = '远程应用会话必须选择项目';
+      }
+    } else if (_isComplex &&
+        _projectId.isNotEmpty &&
+        !_projectOptionsForTerminal.any(
+          (option) => option.projectId == _projectId,
+        )) {
+      // 编辑旧任务时保留了原工程，但执行分身没下载：提交前先给准确原因。
+      reason = '执行分身还没有下载该工程：先在分身上克隆或添加';
+    } else if (!_isComplex && _isCreate && typedName.isEmpty) {
+      reason = '请填写群名称';
+    } else if (!_isComplex && _participants.isEmpty) {
+      reason = '请至少选择一个参与终端';
+    } else {
+      reason = '';
+    }
+    if (reason.isNotEmpty) {
+      setState(() => _error = reason);
+      return;
+    }
+    // 远程应用会话的名称可以留空：按「应用 · 项目」生成一个能一眼认出来的默认名。
+    final name = typedName.isNotEmpty
+        ? typedName
+        : (_isCreate && _isComplex ? _autoComplexName() : typedName);
+    Navigator.pop(
+      context,
+      _TopicFormResult(
+        name: name,
+        kind: widget.kind,
+        appId: _appId,
+        actionId: _isComplex ? _actionId : '',
+        projectId: _projectId,
+        participants: _isComplex
+            ? <String>[_terminalId]
+            : _participants.toList(growable: false),
+        invokeArgs: _isComplex
+            ? Map<String, dynamic>.from(_invokeArgs)
+            : const <String, dynamic>{},
+      ),
+    );
+  }
+
+  /// 远程应用会话的必填绑定是否有缺口。
+  bool get _complexMissingBinding =>
+      _isComplex &&
+      (_terminalId.isEmpty ||
+          _appId.isEmpty ||
+          _actionId.isEmpty ||
+          _projectId.isEmpty);
+
+  /// 远程应用会话留空时的默认名称：`应用 · 项目`，撞名加序号。
+  ///
+  /// 服务端只做 `slice(0, 24)` 与「空名回落成『新主题』」，所以默认名必须在
+  /// 客户端生成：列表里直接显示「WorkBuddy · DoBuilder」比「新主题」有用得多。
+  String _autoComplexName() => buildComplexTaskName(
+    appName: _appName(_appId),
+    projectName: _projectName(_projectId),
+    existingNames: <String>{
+      for (final topic in widget.service.allTopics) topic.name,
+    },
+  );
+
+  /// 项目显示名：优先用当前项目下拉里的名字，退回服务端注册表。
+  String _projectName(String projectId) {
+    if (projectId.isEmpty) {
+      return '';
+    }
+    for (final option in _options) {
+      if (option.projectId == projectId) {
+        return option.name;
+      }
+    }
+    for (final project in widget.service.projects) {
+      if (project.id == projectId) {
+        return project.name;
+      }
+    }
+    return '';
+  }
+}
+
+/// 远程应用会话留空名称时的默认名：`应用 · 项目`，撞名加序号，最长 24 字。
+///
+/// 独立成顶层函数是为了单测：表单是私有 State，从外面测不到。
+String buildComplexTaskName({
+  required String appName,
+  required String projectName,
+  Set<String> existingNames = const <String>{},
+}) {
+  final parts = <String>[appName, projectName]
+      .map((part) => part.trim())
+      .where((part) => part.isNotEmpty)
+      .toList(growable: false);
+  final base = parts.isEmpty ? '远程应用会话' : parts.join(' · ');
+  final clipped = _clipName(base);
+  // 服务端存的是截断后的名字：主名与截断名都算撞名。
+  if (!existingNames.contains(base) && !existingNames.contains(clipped)) {
+    return clipped;
+  }
+  // 撞名就补「（2）」：比塞时间戳省字符，同一天建两个同名任务也分得开。
+  for (var index = 2; index < 100; index++) {
+    final suffix = '（$index）';
+    final stem = base.length <= 24 - suffix.length
+        ? base
+        : base.substring(0, 24 - suffix.length);
+    final candidate = '$stem$suffix';
+    if (!existingNames.contains(candidate)) {
+      return candidate;
+    }
+  }
+  return _clipName(base);
+}
+
+/// 服务端按 24 字存名，超长直接截断（不折行、不加省略号）。
+String _clipName(String name) =>
+    name.length <= 24 ? name : name.substring(0, 24);
+
+/// 远程应用会话的一个「终端 + 应用动作」候选。
+class _ComplexActionOption {
+  const _ComplexActionOption({
+    required this.terminalId,
+    required this.terminalName,
+    required this.appId,
+    required this.actionId,
+    required this.action,
+  });
+
+  final String terminalId;
+  final String terminalName;
+  final String appId;
+  final String actionId;
+
+  /// 执行端上报的动作定义（含参数 schema 与远程会话标志）。
+  final ChatCapabilityAction action;
+}

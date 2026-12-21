@@ -1,0 +1,137 @@
+import 'dart:io';
+
+import 'package:dobuilder_plugin_core/plugin_core.dart';
+import 'package:flutter/foundation.dart';
+
+import '../../core/app_logger.dart';
+import 'plugin_host.dart';
+import 'plugin_install_service.dart';
+import 'plugin_ui_action_registry.dart';
+
+/// 插件目录的单一入口：已安装插件与安装态。
+///
+/// 插件页、插件管理、插件市场与数据大盘都订阅它；安装/卸载/启停后调用
+/// [reload]，所有入口拿到同一份最新目录，不再各自调 [PluginHost.load]。
+final class PluginCatalogService extends ChangeNotifier {
+  PluginCatalogService._();
+
+  static final PluginCatalogService instance = PluginCatalogService._();
+
+  Directory? _dataDirectory;
+  List<PluginHostEntry> _entries = const <PluginHostEntry>[];
+  Map<String, InstalledPluginRecord> _installed =
+      const <String, InstalledPluginRecord>{};
+  List<PluginLoadFailure> _failures = const <PluginLoadFailure>[];
+  bool _loaded = false;
+  Future<void>? _loading;
+
+  List<PluginHostEntry> get entries => _entries;
+  Map<String, InstalledPluginRecord> get installed => _installed;
+
+  /// 安装态里存在但加载失败的插件；插件管理页用它解释缺失原因。
+  List<PluginLoadFailure> get failures => _failures;
+  bool get loaded => _loaded;
+
+  PluginHostEntry? entryFor(String id) {
+    for (final entry in _entries) {
+      if (entry.manifest.id == id) {
+        return entry;
+      }
+    }
+    return null;
+  }
+
+  bool isInstalled(String id) => _installed.containsKey(id);
+
+  /// 加载目录；同一个数据目录只会真正读一次，安装/卸载后调 [reload]。
+  Future<void> load({required Directory dataDirectory}) {
+    final current = _loading;
+    if (current != null) {
+      return current;
+    }
+    if (_loaded && _dataDirectory?.path == dataDirectory.path) {
+      return Future<void>.value();
+    }
+    _dataDirectory = dataDirectory;
+    return _loading = _load().whenComplete(() => _loading = null);
+  }
+
+  Future<void> reload() async {
+    _loaded = false;
+    final directory = _dataDirectory;
+    if (directory == null) {
+      return;
+    }
+    await load(dataDirectory: directory);
+  }
+
+  Future<void> _load() async {
+    final directory = _dataDirectory;
+    if (directory == null) {
+      return;
+    }
+    final installer = PluginInstallService(directory);
+    try {
+      _installed = await installer.listInstalled();
+    } catch (error) {
+      AppLogger.instance.warn('PluginCatalog', '读取插件安装态失败：$error');
+      _installed = const <String, InstalledPluginRecord>{};
+    }
+    final failures = <PluginLoadFailure>[];
+    try {
+      _entries = await PluginHost.load(
+        dataDirectory: directory,
+        registry: PluginUiActionRegistry.instance,
+        failures: failures,
+      );
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'PluginCatalog',
+        '加载插件目录失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      _entries = const <PluginHostEntry>[];
+    }
+    _failures = List<PluginLoadFailure>.unmodifiable(failures);
+    _loaded = true;
+    notifyListeners();
+  }
+
+  /// 从磁盘安装本地包，成功后刷新统一目录。
+  Future<PluginManifest> installFromDirectory(
+    String path, {
+    bool allowReservedIds = false,
+    bool replaceExisting = false,
+  }) async {
+    final directory = _dataDirectory;
+    if (directory == null) {
+      throw const PluginInstallException('插件目录尚未初始化');
+    }
+    final manifest = await PluginInstallService(directory).installFromDirectory(
+      path,
+      allowReservedIds: allowReservedIds,
+      replaceExisting: replaceExisting,
+    );
+    await reload();
+    return manifest;
+  }
+
+  Future<void> uninstall(String id) async {
+    final directory = _dataDirectory;
+    if (directory == null) {
+      throw const PluginInstallException('插件目录尚未初始化');
+    }
+    await PluginInstallService(directory).uninstall(id);
+    await reload();
+  }
+
+  Future<void> setEnabled(String id, bool enabled) async {
+    final directory = _dataDirectory;
+    if (directory == null) {
+      throw const PluginInstallException('插件目录尚未初始化');
+    }
+    await PluginInstallService(directory).setEnabled(id, enabled);
+    await reload();
+  }
+}

@@ -1,0 +1,94 @@
+name: release-plugin
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: windows-x64
+            python: python
+          - os: macos-13
+            target: macos-x64
+            python: python3
+          - os: macos-14
+            target: macos-arm64
+            python: python3
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # 1. 构建当前平台的原生产物，输出到 dist/。
+      #    纯声明式插件可以只放资源；这一步换成自己的构建命令。
+      - name: Build
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          # TODO: replace with your build command, e.g.
+          # cmake -S native -B build && cmake --build build --config Release
+          # cp build/Release/*.dll dist/
+
+      # 2. 打包 + 纯 SHA256 旁路。
+      - name: Package
+        shell: bash
+        run: |
+          set -euo pipefail
+          ${{ matrix.python }} scripts/package.py \
+            --dist dist \
+            --target "${{ matrix.target }}" \
+            --output release
+          cp manifest.json ui.json release/
+          # 如果仓库里有签名文件，一并带上：
+          # cp manifest.json.sig release/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plugin-${{ matrix.target }}
+          path: release/*
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: plugin-*
+          merge-multiple: true
+          path: release
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: release/*
+          generate_release_notes: false
+
+  # 可选：用主仓的 plugin_core 校验 manifest/ui。
+  # 在仓库 Variables 里配 DOBUILDER_REPO=owner/do-builder（私有仓库再加
+  # Secrets.DOBUILDER_REPO_TOKEN），这个 job 才会执行。
+  validate:
+    if: ${{ vars.DOBUILDER_REPO != '' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.DOBUILDER_REPO }}
+          token: ${{ secrets.DOBUILDER_REPO_TOKEN }}
+          path: .dobuilder
+      - name: Validate manifest / ui
+        run: |
+          cd .dobuilder/packages/plugin_core
+          dart pub get
+          dart run bin/validate_plugin.dart "$GITHUB_WORKSPACE"

@@ -1,0 +1,90 @@
+import '../models/quick_tool.dart';
+import 'plugins/plugin_catalog_service.dart';
+import 'quick_tool_registry.dart';
+
+/// 内置快捷入口的稳定 id。用户启用态按这个 id 持久化，改名等于丢配置。
+const String openFileQuickToolId = 'builtin_open_file';
+const String consoleQuickToolId = 'builtin_js_console';
+const String opencodeCleanerQuickToolId = 'builtin_opencode_cleaner';
+const String qrCodeQuickToolId = 'builtin_qr_code';
+const String musicPlayerQuickToolId = 'builtin_music_player';
+const String keyboardMusicQuickToolId = 'builtin_keyboard_music';
+const String bookmarksQuickToolId = 'builtin_web_bookmarks';
+
+/// 二维码已迁为随包分发的插件包；入口随安装态出现/消失。
+const String qrCodeQuickToolPluginId = 'com.dobuilder.qr_code';
+
+const QuickTool openFileQuickTool = QuickTool(
+  id: openFileQuickToolId,
+  iconKey: 'file',
+  label: '打开文件',
+  kind: QuickToolKind.openFile,
+  builtIn: true,
+);
+
+const QuickTool consoleQuickTool = QuickTool(
+  id: consoleQuickToolId,
+  iconKey: 'terminal',
+  label: 'JS 控制台',
+  kind: QuickToolKind.console,
+  builtIn: true,
+);
+
+const QuickTool opencodeCleanerQuickTool = QuickTool(
+  id: opencodeCleanerQuickToolId,
+  iconKey: 'clean',
+  label: 'OpenCode 工具',
+  kind: QuickToolKind.opencodeCleaner,
+  builtIn: true,
+);
+
+const QuickTool qrCodeQuickTool = QuickTool(
+  id: qrCodeQuickToolId,
+  iconKey: 'qr',
+  label: '二维码',
+  kind: QuickToolKind.plugin,
+  builtIn: true,
+  pluginId: qrCodeQuickToolPluginId,
+);
+
+const QuickTool musicPlayerQuickTool = QuickTool(
+  id: musicPlayerQuickToolId,
+  iconKey: 'music',
+  label: '音乐',
+  kind: QuickToolKind.section,
+  builtIn: true,
+  sectionId: 'music',
+);
+
+const QuickTool keyboardMusicQuickTool = QuickTool(
+  id: keyboardMusicQuickToolId,
+  iconKey: 'piano',
+  label: '音乐键盘',
+  kind: QuickToolKind.plugin,
+  builtIn: true,
+  pluginId: 'keyboard_music',
+);
+
+const QuickTool bookmarksQuickTool = QuickTool(
+  id: bookmarksQuickToolId,
+  iconKey: 'bookmarks',
+  label: '网址收藏',
+  kind: QuickToolKind.bookmarks,
+  builtIn: true,
+);
+
+/// 随程序发布的内置入口；用户可在「管理快捷入口」里打开或关闭。
+final List<QuickToolProvider> kBuiltInQuickToolProviders = <QuickToolProvider>[
+  const QuickToolProvider(tool: openFileQuickTool),
+  const QuickToolProvider(tool: consoleQuickTool),
+  const QuickToolProvider(tool: opencodeCleanerQuickTool),
+  QuickToolProvider(tool: qrCodeQuickTool, isAvailable: _isQrCodeAvailable),
+  const QuickToolProvider(tool: musicPlayerQuickTool),
+  const QuickToolProvider(tool: keyboardMusicQuickTool),
+  const QuickToolProvider(tool: bookmarksQuickTool),
+];
+
+bool _isQrCodeAvailable() {
+  final entry = PluginCatalogService.instance.entryFor(qrCodeQuickToolPluginId);
+  return entry != null && entry.usable;
+}

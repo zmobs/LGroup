@@ -1,0 +1,385 @@
+import 'package:dobuilder_plugin_core/plugin_core.dart';
+import 'package:test/test.dart';
+
+import 'fixtures.dart';
+
+void main() {
+  group('parsePluginManifest', () {
+    test('合法 manifest', () {
+      final result = parsePluginManifest(mottoManifest());
+      expect(result.ok, isTrue, reason: result.issues.join('\n'));
+      final manifest = result.value!;
+      expect(manifest.id, 'com.dobuilder.motto');
+      expect(manifest.name, '座右铭');
+      expect(manifest.version, const PluginVersion(1, 0, 0));
+      expect(manifest.uiPath, 'ui.json');
+      expect(manifest.minAppVersion, const PluginVersion(1, 2, 0));
+      expect(manifest.uses, <String>['motto.load', 'motto.save', 'ui.close']);
+      expect(manifest.dashboardContributionId, 'motto');
+      expect(manifest.compatibility.roles, <PluginRole>{PluginRole.primary});
+    });
+
+    test('缺少必填字段时不可用', () {
+      for (final key in <String>[
+        'schemaVersion',
+        'apiVersion',
+        'id',
+        'name',
+        'version',
+        'ui',
+        'uses',
+      ]) {
+        final json = mottoManifest()..remove(key);
+        final result = parsePluginManifest(json);
+        expect(result.value, isNull, reason: key);
+        expect(result.hasErrors, isTrue, reason: key);
+      }
+    });
+
+    test('不支持的 schemaVersion / apiVersion', () {
+      final schema = mottoManifest()..['schemaVersion'] = 2;
+      expect(parsePluginManifest(schema).value, isNull);
+
+      final api = mottoManifest()..['apiVersion'] = 2;
+      expect(parsePluginManifest(api).value, isNull);
+    });
+
+    test('非法 id / 版本 / 空名称', () {
+      final badId = mottoManifest()..['id'] = 'Motto';
+      expect(parsePluginManifest(badId).value, isNull);
+
+      final badVersion = mottoManifest()..['version'] = '1.0';
+      expect(parsePluginManifest(badVersion).value, isNull);
+
+      final emptyName = mottoManifest()..['name'] = '   ';
+      expect(parsePluginManifest(emptyName).value, isNull);
+    });
+
+    test('UI 与 icon 必须是包内相对路径', () {
+      for (final value in <String>[
+        '/etc/ui.json',
+        '../ui.json',
+        r'C:\ui.json',
+      ]) {
+        final json = mottoManifest()..['ui'] = value;
+        expect(parsePluginManifest(json).value, isNull, reason: value);
+      }
+      final icon = mottoManifest()..['icon'] = 'assets/icon.jpg';
+      expect(parsePluginManifest(icon).value, isNull);
+    });
+
+    test('uses 非法或重复', () {
+      final invalid = mottoManifest()
+        ..['uses'] = <Object?>['motto.load', 'Bad Action'];
+      expect(parsePluginManifest(invalid).value, isNull);
+
+      final duplicate = mottoManifest()
+        ..['uses'] = <Object?>['motto.load', 'motto.load', 'motto.save'];
+      final result = parsePluginManifest(duplicate);
+      expect(result.ok, isTrue);
+      expect(result.value!.uses, <String>['motto.load', 'motto.save']);
+      expect(result.hasWarnings, isTrue);
+
+      final empty = mottoManifest()..['uses'] = <Object?>[];
+      final emptyResult = parsePluginManifest(empty);
+      expect(emptyResult.ok, isTrue);
+      expect(emptyResult.value!.uses, isEmpty);
+    });
+
+    test('未知字段只记警告', () {
+      final json = mottoManifest()..['extra'] = true;
+      final result = parsePluginManifest(json);
+      expect(result.ok, isTrue);
+      expect(result.warnings.single.path, 'manifest.extra');
+    });
+
+    test('兼容性非法角色', () {
+      final json = mottoManifest()
+        ..['compatibility'] = <String, Object?>{
+          'roles': <Object?>['server'],
+        };
+      final result = parsePluginManifest(json);
+      expect(result.value, isNull);
+      expect(result.hasErrors, isTrue);
+    });
+
+    test('dashboard 可选且校验 contributionId', () {
+      final without = mottoManifest()..remove('dashboard');
+      expect(parsePluginManifest(without).ok, isTrue);
+
+      final bad = mottoManifest()
+        ..['dashboard'] = <String, Object?>{'contributionId': 42};
+      expect(parsePluginManifest(bad).value, isNull);
+    });
+
+    test('toJson 能回写核心字段', () {
+      final manifest = parsePluginManifest(mottoManifest()).value!;
+      final json = manifest.toJson();
+      expect(json['id'], 'com.dobuilder.motto');
+      expect(json['version'], '1.0.0');
+      expect(json['uses'], <String>['motto.load', 'motto.save', 'ui.close']);
+    });
+
+    test('缺省 uiKind 是 declarative，ui 必需', () {
+      final result = parsePluginManifest(mottoManifest());
+      expect(result.value!.uiKind, PluginUiKind.declarative);
+      expect(result.value!.uiPath, 'ui.json');
+      expect(result.value!.builtinId, isNull);
+      expect(result.value!.permissions, isEmpty);
+    });
+
+    test('uiKind=builtin 只需 builtinId，不再要求 ui.json', () {
+      final json = mottoManifest()
+        ..['uiKind'] = 'builtin'
+        ..['builtinId'] = 'motto'
+        ..remove('ui');
+      final result = parsePluginManifest(json);
+      expect(result.ok, isTrue, reason: result.issues.join('\n'));
+      expect(result.value!.uiKind, PluginUiKind.builtin);
+      expect(result.value!.builtinId, 'motto');
+      expect(result.value!.uiPath, isNull);
+    });
+
+    test('uiKind=builtin 缺 builtinId 或 id 非法时报错', () {
+      final missing = mottoManifest()..['uiKind'] = 'builtin';
+      expect(parsePluginManifest(missing).value, isNull);
+
+      final badId = mottoManifest()
+        ..['uiKind'] = 'builtin'
+        ..['builtinId'] = 'Motto-1'
+        ..remove('ui');
+      expect(parsePluginManifest(badId).value, isNull);
+    });
+
+    test('未知 uiKind 直接拒绝', () {
+      final json = mottoManifest()..['uiKind'] = 'native';
+      final result = parsePluginManifest(json);
+      expect(result.value, isNull);
+      expect(result.hasErrors, isTrue);
+    });
+
+    test('builtinId 只对 builtin 生效，其余只记警告', () {
+      final json = mottoManifest()..['builtinId'] = 'motto';
+      final result = parsePluginManifest(json);
+      expect(result.ok, isTrue);
+      expect(result.value!.builtinId, 'motto');
+      expect(result.hasWarnings, isTrue);
+    });
+
+    test('builtinId 必须与 com.dobuilder 命名空间一致', () {
+      final json = mottoManifest()
+        ..['uiKind'] = 'builtin'
+        ..['builtinId'] = 'hosts'
+        ..remove('ui');
+      final result = parsePluginManifest(json);
+      expect(result.value, isNull);
+      expect(result.hasErrors, isTrue);
+    });
+
+    test('permissions 只收已知权限，未知项记警告', () {
+      final json = mottoManifest()
+        ..['permissions'] = <Object?>['storage', 'network', 'unknown']
+        ..['networkHosts'] = <Object?>['api.example.com'];
+      final result = parsePluginManifest(json);
+      expect(result.ok, isTrue);
+      expect(result.value!.permissions, <String>['storage', 'network']);
+      expect(result.warnings.single.path, 'manifest.permissions[2]');
+
+      final notList = mottoManifest()..['permissions'] = 'storage';
+      expect(parsePluginManifest(notList).value, isNull);
+    });
+
+    test('web 插件要求 .html 入口', () {
+      final json = mottoManifest()..['uiKind'] = 'web';
+      expect(parsePluginManifest(json).value, isNull);
+
+      final html = mottoManifest()
+        ..['uiKind'] = 'web'
+        ..['ui'] = 'index.html';
+      expect(parsePluginManifest(html).ok, isTrue);
+    });
+
+    test('script 插件不需要 ui.json，但必须声明 runtime.entry', () {
+      final json = mottoManifest()
+        ..['uiKind'] = 'script'
+        ..remove('ui')
+        ..['runtime'] = <String, Object?>{'entry': 'main.js'};
+      final result = parsePluginManifest(json);
+      expect(result.ok, isTrue, reason: result.issues.join('\n'));
+      expect(result.value!.uiKind, PluginUiKind.script);
+      expect(result.value!.uiPath, isNull);
+      expect(result.value!.runtimePath, 'main.js');
+
+      final missingRuntime = mottoManifest()
+        ..['uiKind'] = 'script'
+        ..remove('ui');
+      final missingResult = parsePluginManifest(missingRuntime);
+      expect(missingResult.value, isNull);
+      expect(missingResult.hasErrors, isTrue);
+    });
+
+    test('declarative 可以声明 QuickJS 逻辑入口与脚本动作', () {
+      final json = mottoManifest()
+        ..['runtime'] = <String, Object?>{'entry': 'main.js'}
+        ..['actions'] = <Object?>['generate', 'save'];
+      final result = parsePluginManifest(json);
+      expect(result.ok, isTrue, reason: result.issues.join('\n'));
+      expect(result.value!.runtimePath, 'main.js');
+      expect(result.value!.scriptActions, <String>['generate', 'save']);
+    });
+
+    test('脚本动作不能与宿主动作重名，且必须配 runtime', () {
+      final duplicate = mottoManifest()
+        ..['runtime'] = <String, Object?>{'entry': 'main.js'}
+        ..['actions'] = <Object?>['motto.load'];
+      final duplicateResult = parsePluginManifest(duplicate);
+      expect(duplicateResult.value, isNull);
+      expect(duplicateResult.hasErrors, isTrue);
+
+      final missingRuntime = mottoManifest()
+        ..['actions'] = <Object?>['generate'];
+      expect(parsePluginManifest(missingRuntime).value, isNull);
+
+      final duplicateAction = mottoManifest()
+        ..['runtime'] = <String, Object?>{'entry': 'main.js'}
+        ..['actions'] = <Object?>['generate', 'generate'];
+      final duplicateActionResult = parsePluginManifest(duplicateAction);
+      expect(duplicateActionResult.ok, isTrue);
+      expect(duplicateActionResult.value!.scriptActions, <String>['generate']);
+      expect(duplicateActionResult.hasWarnings, isTrue);
+    });
+
+    test('networkHosts 校验主机模式并要求 network 权限', () {
+      final json = mottoManifest()
+        ..['permissions'] = <Object?>['network']
+        ..['networkHosts'] = <Object?>[
+          'api.example.com',
+          '*.example.org',
+          '*.example.org',
+          'http://bad.example.com',
+          '*',
+        ];
+      final result = parsePluginManifest(json);
+      expect(result.ok, isTrue);
+      expect(result.value!.networkHosts, <String>[
+        'api.example.com',
+        '*.example.org',
+      ]);
+      expect(
+        result.warnings.map((issue) => issue.path),
+        containsAll(<String>[
+          'manifest.networkHosts[2]',
+          'manifest.networkHosts[3]',
+          'manifest.networkHosts[4]',
+        ]),
+      );
+
+      final missingPermission = mottoManifest()
+        ..['networkHosts'] = <Object?>['api.example.com'];
+      final missingResult = parsePluginManifest(missingPermission);
+      expect(missingResult.ok, isTrue);
+      expect(missingResult.hasWarnings, isTrue);
+    });
+
+    test('保留 id 判定', () {
+      expect(isReservedPluginId('com.dobuilder.cleaner'), isTrue);
+      expect(isReservedPluginId('com.dobuilder2.demo'), isFalse);
+      expect(isReservedPluginId('com.example.demo'), isFalse);
+    });
+
+    test('dashboard.panels 解析面板、卡片与 tick', () {
+      final json = mottoManifest()
+        ..['runtime'] = <String, Object?>{'entry': 'main.js'}
+        ..['actions'] = <Object?>['status', 'load', 'save']
+        ..['uses'] = <Object?>['ui.close']
+        ..['dashboard'] = <String, Object?>{
+          'panels': <Object?>[
+            <String, Object?>{
+              'id': 'deepseek_peak',
+              'title': 'DeepSeek 时段',
+              'description': '高峰/空闲与倒计时',
+              'icon': 'schedule',
+              'group': 'DeepSeek',
+              'priority': 31,
+              'display': 'dsl',
+              'card': 'card.json',
+              'settings': 'ui.json',
+              'metrics': <Object?>['deepseek_peak.switchAt'],
+              'dataSource': 'deepseek_peak',
+              'tick': <String, Object?>{
+                'action': 'status',
+                'intervalSeconds': 30,
+              },
+            },
+          ],
+        };
+      final result = parsePluginManifest(json);
+      expect(result.ok, isTrue, reason: result.issues.join('\n'));
+      final panel = result.value!.dashboardPanels.single;
+      expect(panel.id, 'deepseek_peak');
+      expect(panel.display, PluginDashboardDisplay.dsl);
+      expect(panel.cardPath, 'card.json');
+      expect(panel.settingsPath, 'ui.json');
+      expect(panel.metricIds, <String>['deepseek_peak.switchAt']);
+      expect(panel.dataSource, 'deepseek_peak');
+      expect(panel.tick!.action, 'status');
+      expect(panel.tick!.intervalSeconds, 30);
+      expect(result.value!.toJson()['dashboard'], isA<Map<String, Object?>>());
+    });
+
+    test('dashboard 面板校验 id、display、路径与 tick', () {
+      Map<String, Object?> panel(Map<String, Object?> overrides) =>
+          <String, Object?>{
+            'id': 'demo_panel',
+            'title': '演示',
+            'display': 'dsl',
+            'card': 'card.json',
+            ...overrides,
+          };
+
+      final cases = <Map<String, Object?>>[
+        panel(<String, Object?>{'id': 'Bad-Panel'}),
+        panel(<String, Object?>{'display': 'customBuiltin'}),
+        panel(<String, Object?>{'display': 'dsl', 'card': null}),
+        panel(<String, Object?>{'card': '../card.json'}),
+        panel(<String, Object?>{'settings': 'C:/ui.json'}),
+        panel(<String, Object?>{'dataSource': 'bad/source'}),
+        panel(<String, Object?>{
+          'tick': <String, Object?>{'action': 'missing', 'intervalSeconds': 30},
+        }),
+        panel(<String, Object?>{
+          'tick': <String, Object?>{'action': 'status', 'intervalSeconds': 0},
+        }),
+      ];
+      for (final item in cases) {
+        final json = mottoManifest()
+          ..['runtime'] = <String, Object?>{'entry': 'main.js'}
+          ..['actions'] = <Object?>['status']
+          ..['dashboard'] = <String, Object?>{
+            'panels': <Object?>[item],
+          };
+        expect(parsePluginManifest(json).value, isNull, reason: '$item');
+      }
+    });
+
+    test('dashboard 面板 id 重复与数量上限', () {
+      final duplicate = mottoManifest()
+        ..['dashboard'] = <String, Object?>{
+          'panels': <Object?>[
+            <String, Object?>{'id': 'same', 'title': 'A'},
+            <String, Object?>{'id': 'same', 'title': 'B'},
+          ],
+        };
+      expect(parsePluginManifest(duplicate).value, isNull);
+
+      final tooMany = mottoManifest()
+        ..['dashboard'] = <String, Object?>{
+          'panels': <Object?>[
+            for (var index = 0; index < 13; index++)
+              <String, Object?>{'id': 'p$index', 'title': 'P$index'},
+          ],
+        };
+      expect(parsePluginManifest(tooMany).value, isNull);
+    });
+  });
+}

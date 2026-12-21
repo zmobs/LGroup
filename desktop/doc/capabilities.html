@@ -1,0 +1,1410 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DoBuilder 能力手册</title>
+<style>
+:root { color-scheme: light dark; }
+* { box-sizing: border-box; }
+body {
+  margin: 0; padding: 24px 28px 64px;
+  font: 15px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  background: #f6f7f9; color: #1f2328;
+}
+.page-head { max-width: 1180px; margin: 0 auto 20px; }
+h1 { margin: 0 0 6px; font-size: 28px; }
+h2 { margin: 28px 0 12px; font-size: 21px; }
+h3 { margin: 4px 0 6px; font-size: 18px; }
+h4 { margin: 12px 0 6px; font-size: 15px; }
+.subtitle { margin: 0 0 12px; color: #59636e; }
+.meta-grid { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-bottom: 14px; }
+.meta-label { color: #6b7280; margin-right: 6px; }
+.meta-value { font-weight: 600; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.toolbar input, .toolbar select {
+  padding: 7px 10px; border: 1px solid #c9d1d9; border-radius: 8px;
+  background: #fff; color: inherit; font: inherit;
+}
+.toolbar input { min-width: 260px; flex: 1 1 260px; }
+.count { color: #59636e; margin-left: auto; }
+main { max-width: 1180px; margin: 0 auto; }
+.ns-wire { font: 12px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #8b949e; }
+.ns-count { font-size: 12px; color: #6b7280; font-weight: 400; margin-left: 8px; }
+.cap {
+  background: #fff; border: 1px solid #d8dee4; border-radius: 12px;
+  padding: 16px 18px; margin: 0 0 14px;
+}
+.cap-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.cap-id { font-size: 13px; background: #eef2f6; padding: 3px 8px; border-radius: 6px; }
+.pill { font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #eef2f6; color: #3b434c; }
+.pill-ok { background: #dafbe1; color: #116329; }
+.pill-off { background: #ffebe9; color: #a40e26; }
+.pill-write { background: #fff1d6; color: #7a4a00; }
+.risk-sensitive { background: #fff1d6; color: #7a4a00; }
+.risk-destructive { background: #ffebe9; color: #a40e26; }
+.summary { margin: 0 0 6px; }
+.description { color: #4b5563; }
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 4px 18px; margin: 12px 0; }
+.facts div { display: flex; gap: 8px; }
+.facts dt { color: #6b7280; white-space: nowrap; }
+.facts dd { margin: 0; }
+.unavailable { background: #fff5f5; border-left: 4px solid #d1242f; padding: 8px 12px; border-radius: 6px; }
+.terminals { margin: 10px 0; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.terminal { font-size: 12px; padding: 3px 8px; border-radius: 999px; background: #eef2f6; }
+.terminal-yes { background: #dafbe1; color: #116329; }
+.terminal-no { background: #ffebe9; color: #a40e26; }
+.terminal-unknown { background: #f0f0f0; color: #57606a; }
+.params { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 14px; }
+.params th, .params td { border: 1px solid #d8dee4; padding: 6px 9px; text-align: left; vertical-align: top; }
+.params th { background: #f6f8fa; }
+.errors { color: #4b5563; }
+.example { margin-bottom: 10px; }
+pre { margin: 6px 0; padding: 10px 12px; background: #0d1117; color: #e6edf3; border-radius: 8px; overflow: auto; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.note { color: #6b7280; margin: 4px 0; }
+[hidden] { display: none !important; }
+@media (prefers-color-scheme: dark) {
+  body { background: #0d1117; color: #e6edf3; }
+  .cap { background: #161b22; border-color: #30363d; }
+  .cap-id, .pill, .terminal { background: #21262d; color: #c9d1d9; }
+  .pill-ok, .terminal-yes { background: #12351f; color: #7ee787; }
+  .pill-off, .terminal-no { background: #3d1418; color: #ff7b72; }
+  .pill-write, .risk-sensitive { background: #341a00; color: #f0b72f; }
+  .risk-destructive { background: #3d1418; color: #ff7b72; }
+  .unavailable { background: #2d1214; }
+  .params th { background: #21262d; }
+  .params th, .params td { border-color: #30363d; }
+  .toolbar input, .toolbar select { background: #0d1117; border-color: #30363d; }
+  .subtitle, .description, .count, .facts dt, .note, .errors { color: #8b949e; }
+}
+
+</style>
+</head>
+<body>
+<header class="page-head">
+<h1>DoBuilder 能力手册</h1>
+<p class="subtitle">能力目录由 cube 描述符生成，请勿手工编辑；用 <code>dobuilder-agent cap docs --format html</code> 重新生成。</p>
+<div class="meta-grid">
+<div><span class="meta-label">目录版本</span><span class="meta-value">de430cc798e731ad</span></div>
+<div><span class="meta-label">平台</span><span class="meta-value">所有平台</span></div>
+<div><span class="meta-label">模式</span><span class="meta-value">catalog</span></div>
+</div>
+<div class="toolbar">
+<input id="q" type="search" placeholder="搜索 id / 标题 / 说明" autocomplete="off">
+<select id="ns">
+<option value="">全部命名空间</option>
+<option value="os">系统（os.*）</option>
+<option value="builtin">内置（builtin.*）</option>
+<option value="app">内置（app.*）</option>
+<option value="plugin">内置（plugin.*）</option>
+<option value="native">原生（native.*）</option>
+<option value="sandbox">沙盒（sandbox.*）</option>
+</select>
+<select id="avail">
+<option value="">全部可用性</option>
+<option value="yes">仅可用</option>
+<option value="no">仅不可用</option>
+</select>
+<select id="write">
+<option value="">读写不限</option>
+<option value="yes">仅写操作</option>
+<option value="no">仅只读</option>
+</select>
+<span id="count" class="count"></span>
+</div>
+</header>
+<main>
+<section class="ns" data-ns="os">
+<h2>系统 <span class="ns-wire">os.*</span> <span class="ns-count">11 项 · 可用 11</span></h2>
+<article class="cap" id="os.clipboard.read" data-ns="os" data-write="no" data-avail="yes" data-search="os.clipboard.read 读取本机剪贴板文本（最多 20000 字） 读取本机剪贴板文本（最多 20000 字）；属于本机隐私数据，不对脚本开放。 读取本机剪贴板文本（最多 20000 字）；属于本机隐私数据，不对脚本开放。">
+<div class="cap-head">
+<code class="cap-id">os.clipboard.read</code>
+<span class="pill">本机执行</span>
+<span class="pill ">只读</span>
+<span class="pill risk-sensitive">敏感</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>读取本机剪贴板文本（最多 20000 字）</h3>
+<p class="summary">读取本机剪贴板文本（最多 20000 字）；属于本机隐私数据，不对脚本开放。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>系统 API</dd></div>
+<div><dt>命名空间</dt><dd>os</dd></div>
+<div><dt>信任</dt><dd>系统</dd></div>
+<div><dt>审批</dt><dd>无需确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / remote / ui</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>windows / macos / linux</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+<div><dt>别名</dt><dd>system.clipboard.read</dd></div>
+</dl>
+<p class="errors">错误码：<code>unsupported_platform</code>、<code>invalid_arguments</code>、<code>disabled_by_policy</code>、<code>confirmation_required</code>、<code>denied</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>基础调用</strong>
+<pre><code>dobuilder-agent cap invoke os.clipboard.read --args &#39;{}&#39;</code></pre>
+</div>
+</div>
+</article>
+<article class="cap" id="os.clipboard.write" data-ns="os" data-write="yes" data-avail="yes" data-search="os.clipboard.write 把文本写入本机剪贴板 把文本写入本机剪贴板；写操作，只通过 system.clipboard.write 触发。 把文本写入本机剪贴板；写操作，只通过 system.clipboard.write 触发。">
+<div class="cap-head">
+<code class="cap-id">os.clipboard.write</code>
+<span class="pill">本机执行</span>
+<span class="pill pill-write">写操作</span>
+<span class="pill risk-standard">标准</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>把文本写入本机剪贴板</h3>
+<p class="summary">把文本写入本机剪贴板；写操作，只通过 system.clipboard.write 触发。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>系统 API</dd></div>
+<div><dt>命名空间</dt><dd>os</dd></div>
+<div><dt>信任</dt><dd>系统</dd></div>
+<div><dt>审批</dt><dd>本机或服务端确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / remote / ui</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>windows / macos / linux</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+<div><dt>别名</dt><dd>system.clipboard.write</dd></div>
+</dl>
+<table class="params">
+<thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>text</code></td><td>string</td><td>是</td><td>—</td></tr>
+</tbody>
+</table>
+<p class="errors">错误码：<code>unsupported_platform</code>、<code>invalid_arguments</code>、<code>disabled_by_policy</code>、<code>confirmation_required</code>、<code>denied</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>确认后调用</strong>
+<pre><code>dobuilder-agent cap invoke os.clipboard.write --args &#39;{&quot;text&quot;:&quot;example&quot;}&#39; --confirmed</code></pre>
+</div>
+</div>
+</article>
+<article class="cap" id="os.info" data-ns="os" data-write="no" data-avail="yes" data-search="os.info 读取主机名、平台与非回环 ipv4 地址 读取主机名、平台与非回环 ipv4 地址。只读，可在运行时脚本里调用。 读取主机名、平台与非回环 ipv4 地址。只读，可在运行时脚本里调用。">
+<div class="cap-head">
+<code class="cap-id">os.info</code>
+<span class="pill">本机执行</span>
+<span class="pill ">只读</span>
+<span class="pill risk-standard">标准</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>读取主机名、平台与非回环 IPv4 地址</h3>
+<p class="summary">读取主机名、平台与非回环 IPv4 地址。只读，可在运行时脚本里调用。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>系统 API</dd></div>
+<div><dt>命名空间</dt><dd>os</dd></div>
+<div><dt>信任</dt><dd>系统</dd></div>
+<div><dt>审批</dt><dd>无需确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / remote / ui / script</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>全部</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+<div><dt>别名</dt><dd>device.info</dd></div>
+<div><dt>脚本入口</dt><dd><code>app.os.info</code></dd></div>
+</dl>
+<p class="errors">错误码：<code>unsupported_platform</code>、<code>invalid_arguments</code>、<code>disabled_by_policy</code>、<code>confirmation_required</code>、<code>denied</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>基础调用</strong>
+<pre><code>dobuilder-agent cap invoke os.info --args &#39;{}&#39;</code></pre>
+</div>
+<div class="example"><strong>脚本调用</strong>
+<pre><code>const result = await app.os.info({});</code></pre>
+</div>
+</div>
+</article>
+<article class="cap" id="os.input.type" data-ns="os" data-write="yes" data-avail="yes" data-search="os.input.type 把文本键入当前前台窗口 把文本键入当前前台窗口；写操作，只通过 system.input 触发。（macos 需要辅助功能权限） 把文本键入当前前台窗口；写操作，只通过 system.input 触发。（macos 需要辅助功能权限）">
+<div class="cap-head">
+<code class="cap-id">os.input.type</code>
+<span class="pill">本机执行</span>
+<span class="pill pill-write">写操作</span>
+<span class="pill risk-standard">标准</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>把文本键入当前前台窗口</h3>
+<p class="summary">把文本键入当前前台窗口；写操作，只通过 system.input 触发。（macOS 需要辅助功能权限）</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>系统 API</dd></div>
+<div><dt>命名空间</dt><dd>os</dd></div>
+<div><dt>信任</dt><dd>系统</dd></div>
+<div><dt>审批</dt><dd>本机或服务端确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / remote / ui</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>windows / macos / linux</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+<div><dt>别名</dt><dd>system.input</dd></div>
+</dl>
+<table class="params">
+<thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>submit</code></td><td>boolean</td><td>否</td><td>—</td></tr>
+<tr><td><code>text</code></td><td>string</td><td>是</td><td>—</td></tr>
+</tbody>
+</table>
+<p class="errors">错误码：<code>unsupported_platform</code>、<code>invalid_arguments</code>、<code>disabled_by_policy</code>、<code>confirmation_required</code>、<code>denied</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>确认后调用</strong>
+<pre><code>dobuilder-agent cap invoke os.input.type --args &#39;{&quot;text&quot;:&quot;example&quot;}&#39; --confirmed</code></pre>
+</div>
+</div>
+</article>
+<article class="cap" id="os.notify" data-ns="os" data-write="no" data-avail="yes" data-search="os.notify 在本机弹一条系统通知 在本机弹一条系统通知；只通过 notify 能力触发。 在本机弹一条系统通知；只通过 notify 能力触发。">
+<div class="cap-head">
+<code class="cap-id">os.notify</code>
+<span class="pill">本机执行</span>
+<span class="pill ">只读</span>
+<span class="pill risk-standard">标准</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>在本机弹一条系统通知</h3>
+<p class="summary">在本机弹一条系统通知；只通过 notify 能力触发。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>系统 API</dd></div>
+<div><dt>命名空间</dt><dd>os</dd></div>
+<div><dt>信任</dt><dd>系统</dd></div>
+<div><dt>审批</dt><dd>无需确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / remote / ui</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>linux / macos</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+<div><dt>别名</dt><dd>notify</dd></div>
+</dl>
+<table class="params">
+<thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>message</code></td><td>string</td><td>是</td><td>—</td></tr>
+<tr><td><code>title</code></td><td>string</td><td>否</td><td>—</td></tr>
+</tbody>
+</table>
+<p class="errors">错误码：<code>unsupported_platform</code>、<code>invalid_arguments</code>、<code>disabled_by_policy</code>、<code>confirmation_required</code>、<code>denied</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>基础调用</strong>
+<pre><code>dobuilder-agent cap invoke os.notify --args &#39;{&quot;message&quot;:&quot;example&quot;}&#39;</code></pre>
+</div>
+</div>
+</article>
+<article class="cap" id="os.open_url" data-ns="os" data-write="yes" data-avail="yes" data-search="os.open_url 用默认浏览器打开 http / https / … 用默认浏览器打开 http / https / mailto 链接；写操作，只通过 system.open_url 触发。 用默认浏览器打开 http / https / mailto 链接；写操作，只通过 system.open_url 触发。">
+<div class="cap-head">
+<code class="cap-id">os.open_url</code>
+<span class="pill">本机执行</span>
+<span class="pill pill-write">写操作</span>
+<span class="pill risk-standard">标准</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>用默认浏览器打开 http / https / …</h3>
+<p class="summary">用默认浏览器打开 http / https / mailto 链接；写操作，只通过 system.open_url 触发。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>系统 API</dd></div>
+<div><dt>命名空间</dt><dd>os</dd></div>
+<div><dt>信任</dt><dd>系统</dd></div>
+<div><dt>审批</dt><dd>本机或服务端确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / remote / ui</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>windows / macos / linux</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+<div><dt>别名</dt><dd>system.open_url</dd></div>
+</dl>
+<table class="params">
+<thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>url</code></td><td>string</td><td>是</td><td>—</td></tr>
+</tbody>
+</table>
+<p class="errors">错误码：<code>unsupported_platform</code>、<code>invalid_arguments</code>、<code>disabled_by_policy</code>、<code>confirmation_required</code>、<code>denied</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>确认后调用</strong>
+<pre><code>dobuilder-agent cap invoke os.open_url --args &#39;{&quot;url&quot;:&quot;example&quot;}&#39; --confirmed</code></pre>
+</div>
+</div>
+</article>
+<article class="cap" id="os.power.cancel" data-ns="os" data-write="yes" data-avail="yes" data-search="os.power.cancel 撤销这台设备上已排期的关机/重启 撤销这台设备上已排期的关机/重启；写操作。 撤销这台设备上已排期的关机/重启；写操作。">
+<div class="cap-head">
+<code class="cap-id">os.power.cancel</code>
+<span class="pill">本机执行</span>
+<span class="pill pill-write">写操作</span>
+<span class="pill risk-standard">标准</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>撤销这台设备上已排期的关机/重启</h3>
+<p class="summary">撤销这台设备上已排期的关机/重启；写操作。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>系统 API</dd></div>
+<div><dt>命名空间</dt><dd>os</dd></div>
+<div><dt>信任</dt><dd>系统</dd></div>
+<div><dt>审批</dt><dd>本机或服务端确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / remote / ui</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>windows / linux</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+</dl>
+<p class="errors">错误码：<code>unsupported_platform</code>、<code>invalid_arguments</code>、<code>disabled_by_policy</code>、<code>confirmation_required</code>、<code>denied</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>确认后调用</strong>
+<pre><code>dobuilder-agent cap invoke os.power.cancel --args &#39;{}&#39; --confirmed</code></pre>
+</div>
+</div>
+</article>
+<article class="cap" id="os.power.lock" data-ns="os" data-write="yes" data-avail="yes" data-search="os.power.lock 锁屏这台设备 锁屏这台设备；写操作，只通过 system.power 能力触发。 锁屏这台设备；写操作，只通过 system.power 能力触发。">
+<div class="cap-head">
+<code class="cap-id">os.power.lock</code>
+<span class="pill">本机执行</span>
+<span class="pill pill-write">写操作</span>
+<span class="pill risk-standard">标准</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>锁屏这台设备</h3>
+<p class="summary">锁屏这台设备；写操作，只通过 system.power 能力触发。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>系统 API</dd></div>
+<div><dt>命名空间</dt><dd>os</dd></div>
+<div><dt>信任</dt><dd>系统</dd></div>
+<div><dt>审批</dt><dd>本机或服务端确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / remote / ui</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>windows / macos / linux</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+</dl>
+<table class="params">
+<thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>delaySeconds</code></td><td>integer</td><td>否</td><td>—</td></tr>
+</tbody>
+</table>
+<p class="errors">错误码：<code>unsupported_platform</code>、<code>invalid_arguments</code>、<code>disabled_by_policy</code>、<code>confirmation_required</code>、<code>denied</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>确认后调用</strong>
+<pre><code>dobuilder-agent cap invoke os.power.lock --args &#39;{}&#39; --confirmed</code></pre>
+</div>
+</div>
+</article>
+<article class="cap" id="os.power.logout" data-ns="os" data-write="yes" data-avail="yes" data-search="os.power.logout 注销这台设备 注销这台设备；写操作，只通过 system.power 能力触发。 注销这台设备；写操作，只通过 system.power 能力触发。">
+<div class="cap-head">
+<code class="cap-id">os.power.logout</code>
+<span class="pill">本机执行</span>
+<span class="pill pill-write">写操作</span>
+<span class="pill risk-standard">标准</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>注销这台设备</h3>
+<p class="summary">注销这台设备；写操作，只通过 system.power 能力触发。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>系统 API</dd></div>
+<div><dt>命名空间</dt><dd>os</dd></div>
+<div><dt>信任</dt><dd>系统</dd></div>
+<div><dt>审批</dt><dd>本机或服务端确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / remote / ui</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>windows / macos / linux</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+</dl>
+<table class="params">
+<thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>delaySeconds</code></td><td>integer</td><td>否</td><td>—</td></tr>
+</tbody>
+</table>
+<p class="errors">错误码：<code>unsupported_platform</code>、<code>invalid_arguments</code>、<code>disabled_by_policy</code>、<code>confirmation_required</code>、<code>denied</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>确认后调用</strong>
+<pre><code>dobuilder-agent cap invoke os.power.logout --args &#39;{}&#39; --confirmed</code></pre>
+</div>
+</div>
+</article>
+<article class="cap" id="os.power.restart" data-ns="os" data-write="yes" data-avail="yes" data-search="os.power.restart 重启这台设备 重启这台设备；写操作，只通过 system.power 能力触发。 重启这台设备；写操作，只通过 system.power 能力触发。">
+<div class="cap-head">
+<code class="cap-id">os.power.restart</code>
+<span class="pill">本机执行</span>
+<span class="pill pill-write">写操作</span>
+<span class="pill risk-standard">标准</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>重启这台设备</h3>
+<p class="summary">重启这台设备；写操作，只通过 system.power 能力触发。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>系统 API</dd></div>
+<div><dt>命名空间</dt><dd>os</dd></div>
+<div><dt>信任</dt><dd>系统</dd></div>
+<div><dt>审批</dt><dd>本机或服务端确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / remote / ui</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>windows / macos / linux</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+</dl>
+<table class="params">
+<thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>delaySeconds</code></td><td>integer</td><td>否</td><td>—</td></tr>
+</tbody>
+</table>
+<p class="errors">错误码：<code>unsupported_platform</code>、<code>invalid_arguments</code>、<code>disabled_by_policy</code>、<code>confirmation_required</code>、<code>denied</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>确认后调用</strong>
+<pre><code>dobuilder-agent cap invoke os.power.restart --args &#39;{}&#39; --confirmed</code></pre>
+</div>
+</div>
+</article>
+<article class="cap" id="os.power.shutdown" data-ns="os" data-write="yes" data-avail="yes" data-search="os.power.shutdown 关机这台设备 关机这台设备；写操作，只通过 system.power 能力触发。 关机这台设备；写操作，只通过 system.power 能力触发。">
+<div class="cap-head">
+<code class="cap-id">os.power.shutdown</code>
+<span class="pill">本机执行</span>
+<span class="pill pill-write">写操作</span>
+<span class="pill risk-standard">标准</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>关机这台设备</h3>
+<p class="summary">关机这台设备；写操作，只通过 system.power 能力触发。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>系统 API</dd></div>
+<div><dt>命名空间</dt><dd>os</dd></div>
+<div><dt>信任</dt><dd>系统</dd></div>
+<div><dt>审批</dt><dd>本机或服务端确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / remote / ui</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>windows / macos / linux</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+</dl>
+<table class="params">
+<thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>delaySeconds</code></td><td>integer</td><td>否</td><td>—</td></tr>
+</tbody>
+</table>
+<p class="errors">错误码：<code>unsupported_platform</code>、<code>invalid_arguments</code>、<code>disabled_by_policy</code>、<code>confirmation_required</code>、<code>denied</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>确认后调用</strong>
+<pre><code>dobuilder-agent cap invoke os.power.shutdown --args &#39;{}&#39; --confirmed</code></pre>
+</div>
+</div>
+</article>
+</section>
+<section class="ns" data-ns="builtin">
+<h2>内置 <span class="ns-wire">builtin.*</span> <span class="ns-count">10 项 · 可用 10</span></h2>
+<article class="cap" id="builtin.dashboard.snapshot" data-ns="builtin" data-write="no" data-avail="yes" data-search="builtin.dashboard.snapshot 数据大盘快照 读取数据大盘最近一次刷新快照（面板、指标、刷新结果与时间戳）。只读。 读取主力端数据大盘最近一次刷新后导出的只读快照。包含面板元数据、指标、各数据源结果、lastrefresh 与 generatedat，并附带 staleseconds。实时采集仍由主力端 flutter 插件服务执行，本能力不触发刷新、不联网。只读。">
+<div class="cap-head">
+<code class="cap-id">builtin.dashboard.snapshot</code>
+<span class="pill">本机执行</span>
+<span class="pill ">只读</span>
+<span class="pill risk-standard">标准</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>数据大盘快照</h3>
+<p class="summary">读取数据大盘最近一次刷新快照（面板、指标、刷新结果与时间戳）。只读。</p>
+<p class="description">读取主力端数据大盘最近一次刷新后导出的只读快照。包含面板元数据、指标、各数据源结果、lastRefresh 与 generatedAt，并附带 staleSeconds。实时采集仍由主力端 Flutter 插件服务执行，本能力不触发刷新、不联网。只读。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>环境能力</dd></div>
+<div><dt>命名空间</dt><dd>builtin</dd></div>
+<div><dt>信任</dt><dd>第一方</dd></div>
+<div><dt>审批</dt><dd>无需确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / script / ui</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>windows / macos / linux</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+<div><dt>脚本入口</dt><dd><code>app.dashboard.snapshot</code></dd></div>
+</dl>
+<p class="errors">错误码：<code>not_installed</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>读取最近快照</strong>
+<pre><code>dobuilder-agent cap invoke builtin.dashboard.snapshot</code></pre>
+<pre><code>const snapshot = await app.dashboard.snapshot();</code></pre>
+</div>
+</div>
+</article>
+<article class="cap" id="builtin.qr.generate" data-ns="builtin" data-write="no" data-avail="yes" data-search="builtin.qr.generate 生成二维码 把文本编码成 png 二维码；返回 base64 字节、图像尺寸与模块数。只读，不落盘。 纯 dart 生成：qr 负责编码，自带的最小 png 编码器负责输出灰度图；不联网、不写文件。需要在终端保存时用 `fs.write` 写 base64 解码后的字节。">
+<div class="cap-head">
+<code class="cap-id">builtin.qr.generate</code>
+<span class="pill">本机执行</span>
+<span class="pill ">只读</span>
+<span class="pill risk-standard">标准</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>生成二维码</h3>
+<p class="summary">把文本编码成 PNG 二维码；返回 base64 字节、图像尺寸与模块数。只读，不落盘。</p>
+<p class="description">纯 Dart 生成：qr 负责编码，自带的最小 PNG 编码器负责输出灰度图；不联网、不写文件。需要在终端保存时用 `fs.write` 写 base64 解码后的字节。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>环境能力</dd></div>
+<div><dt>命名空间</dt><dd>builtin</dd></div>
+<div><dt>信任</dt><dd>第一方</dd></div>
+<div><dt>审批</dt><dd>无需确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / script / remote / ui</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>windows / macos / linux</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+<div><dt>脚本入口</dt><dd><code>app.qr.generate</code></dd></div>
+</dl>
+<table class="params">
+<thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>ecc</code></td><td>string（L / M / Q / H）</td><td>否</td><td>纠错级别，默认 M</td></tr>
+<tr><td><code>size</code></td><td>integer</td><td>否</td><td>目标边长像素，64~2048，默认 512</td></tr>
+<tr><td><code>text</code></td><td>string</td><td>是</td><td>要编码的文本，最长 2000 字</td></tr>
+</tbody>
+</table>
+<p class="errors">错误码：<code>invalid_arguments</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>生成 512px 二维码</strong>
+<pre><code>dobuilder-agent cap invoke builtin.qr.generate --args &#39;{&quot;text&quot;:&quot;https://example.com&quot;}&#39;</code></pre>
+<pre><code>const qr = await app.qr.generate({&quot;text&quot;:&quot;https://example.com&quot;});</code></pre>
+</div>
+</div>
+</article>
+<article class="cap" id="builtin.reminder.ack" data-ns="builtin" data-write="yes" data-avail="yes" data-search="builtin.reminder.ack 确认提醒 确认一条到点提醒或事件通知，标记为已完成；写操作需要确认。 把指定 id 的提醒标记为完成（status=done）。到点后只是「待确认」，调用本能力后才算完成；与提醒中心页面的「完成」按钮一致。写操作，需要本机确认或服务端审批。">
+<div class="cap-head">
+<code class="cap-id">builtin.reminder.ack</code>
+<span class="pill">本机执行</span>
+<span class="pill pill-write">写操作</span>
+<span class="pill risk-standard">标准</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>确认提醒</h3>
+<p class="summary">确认一条到点提醒或事件通知，标记为已完成；写操作需要确认。</p>
+<p class="description">把指定 id 的提醒标记为完成（status=done）。到点后只是「待确认」，调用本能力后才算完成；与提醒中心页面的「完成」按钮一致。写操作，需要本机确认或服务端审批。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>环境能力</dd></div>
+<div><dt>命名空间</dt><dd>builtin</dd></div>
+<div><dt>信任</dt><dd>第一方</dd></div>
+<div><dt>审批</dt><dd>本机或服务端确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / remote / ui</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>windows / macos / linux</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+</dl>
+<table class="params">
+<thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>id</code></td><td>string</td><td>是</td><td>提醒 id</td></tr>
+</tbody>
+</table>
+<p class="errors">错误码：<code>invalid_arguments</code>、<code>not_installed</code>、<code>confirmation_required</code>、<code>denied</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>确认一条提醒</strong>
+<pre><code>dobuilder-agent cap invoke builtin.reminder.ack --args &#39;{&quot;id&quot;:&quot;task:demo&quot;}&#39; --confirmed</code></pre>
+</div>
+</div>
+</article>
+<article class="cap" id="builtin.reminder.cancel" data-ns="builtin" data-write="yes" data-avail="yes" data-search="builtin.reminder.cancel 取消提醒 取消一条尚未完成的提醒；写操作需要确认。 把指定 id 的提醒取消并从待处理列表中移除；与 `remind cancel` 一致。写操作，需要本机确认或服务端审批。">
+<div class="cap-head">
+<code class="cap-id">builtin.reminder.cancel</code>
+<span class="pill">本机执行</span>
+<span class="pill pill-write">写操作</span>
+<span class="pill risk-standard">标准</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>取消提醒</h3>
+<p class="summary">取消一条尚未完成的提醒；写操作需要确认。</p>
+<p class="description">把指定 id 的提醒取消并从待处理列表中移除；与 `remind cancel` 一致。写操作，需要本机确认或服务端审批。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>环境能力</dd></div>
+<div><dt>命名空间</dt><dd>builtin</dd></div>
+<div><dt>信任</dt><dd>第一方</dd></div>
+<div><dt>审批</dt><dd>本机或服务端确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / remote / ui</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>windows / macos / linux</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+</dl>
+<table class="params">
+<thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>id</code></td><td>string</td><td>是</td><td>提醒 id</td></tr>
+</tbody>
+</table>
+<p class="errors">错误码：<code>invalid_arguments</code>、<code>not_installed</code>、<code>confirmation_required</code>、<code>denied</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>取消一条提醒</strong>
+<pre><code>dobuilder-agent cap invoke builtin.reminder.cancel --args &#39;{&quot;id&quot;:&quot;task:demo&quot;}&#39; --confirmed</code></pre>
+</div>
+</div>
+</article>
+<article class="cap" id="builtin.reminder.create" data-ns="builtin" data-write="yes" data-avail="yes" data-search="builtin.reminder.create 创建提醒 在本机创建一条定时提醒；支持相对时间或 iso 时间，写操作需要确认。 message 必填且不超过 80 字；in（相对时间，例如「5 分钟后」）与 scheduledat（iso 8601）二选一。reminddaily 表示是否每天提前提醒；提醒不支持标签。写入与 `remind` cli 共用的 reminders.json。写操作，需要本机确认或服务端审批；旧 id `reminder.create` 仍可用。">
+<div class="cap-head">
+<code class="cap-id">builtin.reminder.create</code>
+<span class="pill">本机执行</span>
+<span class="pill pill-write">写操作</span>
+<span class="pill risk-standard">标准</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>创建提醒</h3>
+<p class="summary">在本机创建一条定时提醒；支持相对时间或 ISO 时间，写操作需要确认。</p>
+<p class="description">message 必填且不超过 80 字；in（相对时间，例如「5 分钟后」）与 scheduledAt（ISO 8601）二选一。remindDaily 表示是否每天提前提醒；提醒不支持标签。写入与 `remind` CLI 共用的 reminders.json。写操作，需要本机确认或服务端审批；旧 id `reminder.create` 仍可用。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>环境能力</dd></div>
+<div><dt>命名空间</dt><dd>builtin</dd></div>
+<div><dt>信任</dt><dd>第一方</dd></div>
+<div><dt>审批</dt><dd>本机或服务端确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / remote / ui</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>windows / macos / linux</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+<div><dt>别名</dt><dd>reminder.create</dd></div>
+</dl>
+<table class="params">
+<thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>in</code></td><td>string</td><td>否</td><td>相对时间，例如「5 分钟后」「十分钟后」「2 天后」</td></tr>
+<tr><td><code>message</code></td><td>string</td><td>是</td><td>提醒内容，最多 80 字</td></tr>
+<tr><td><code>remindDaily</code></td><td>boolean</td><td>否</td><td>是否在提醒日期之前每天提前提醒，默认 false</td></tr>
+<tr><td><code>scheduledAt</code></td><td>string</td><td>否</td><td>ISO 8601 绝对时间，例如 2026-12-08T09:30:00</td></tr>
+<tr><td><code>tags</code></td><td>array</td><td>否</td><td>已下线；传入会被拒绝</td></tr>
+</tbody>
+</table>
+<p class="errors">错误码：<code>invalid_arguments</code>、<code>confirmation_required</code>、<code>denied</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>5 分钟后提醒</strong>
+<pre><code>dobuilder-agent cap invoke builtin.reminder.create --args &#39;{&quot;message&quot;:&quot;喝水&quot;,&quot;in&quot;:&quot;5 分钟后&quot;}&#39; --confirmed</code></pre>
+</div>
+</div>
+</article>
+<article class="cap" id="builtin.reminder.list" data-ns="builtin" data-write="no" data-avail="yes" data-search="builtin.reminder.list 列出提醒 列出提醒中心里的到点提醒与事件通知，支持按状态、类型和条数过滤。只读。 读取与 `remind` cli 共用同一份 reminders.json 的提醒列表。status 可选 pending / done / all，默认 pending；kind 可选 timer / notice / condition / all，默认 all；limit 1~200，默认 50。返回 {generatedat,count,reminders}，reminders 的字段与 remind cli 的 --json 输出一致。只读。">
+<div class="cap-head">
+<code class="cap-id">builtin.reminder.list</code>
+<span class="pill">本机执行</span>
+<span class="pill ">只读</span>
+<span class="pill risk-standard">标准</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>列出提醒</h3>
+<p class="summary">列出提醒中心里的到点提醒与事件通知，支持按状态、类型和条数过滤。只读。</p>
+<p class="description">读取与 `remind` CLI 共用同一份 reminders.json 的提醒列表。status 可选 pending / done / all，默认 pending；kind 可选 timer / notice / condition / all，默认 all；limit 1~200，默认 50。返回 {generatedAt,count,reminders}，reminders 的字段与 remind CLI 的 --json 输出一致。只读。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>环境能力</dd></div>
+<div><dt>命名空间</dt><dd>builtin</dd></div>
+<div><dt>信任</dt><dd>第一方</dd></div>
+<div><dt>审批</dt><dd>无需确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / script / ui</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>windows / macos / linux</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+<div><dt>脚本入口</dt><dd><code>app.reminder.list</code></dd></div>
+</dl>
+<table class="params">
+<thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>kind</code></td><td>string（timer / notice / condition / all）</td><td>否</td><td>提醒类型，默认 all；condition 为条件提醒定义</td></tr>
+<tr><td><code>limit</code></td><td>integer</td><td>否</td><td>返回条数，1~200，默认 50</td></tr>
+<tr><td><code>status</code></td><td>string（pending / done / all）</td><td>否</td><td>提醒状态，默认 pending</td></tr>
+</tbody>
+</table>
+<p class="errors">错误码：<code>invalid_arguments</code>、<code>not_installed</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>读取待处理提醒</strong>
+<pre><code>dobuilder-agent cap invoke builtin.reminder.list --args &#39;{&quot;status&quot;:&quot;pending&quot;}&#39;</code></pre>
+<pre><code>const list = await app.reminder.list({&quot;status&quot;:&quot;pending&quot;});</code></pre>
+</div>
+</div>
+</article>
+<article class="cap" id="builtin.tasks.cancel" data-ns="builtin" data-write="yes" data-avail="yes" data-search="builtin.tasks.cancel 取消运行中的任务 取消本机正在执行的一次任务运行，记录进入 stopping 后改为 cancelled；只影响本机。 按 runid 或 taskid（二选一）中断本机登记表里正在运行的一次任务：runid 精确指定某次运行；taskid 取该任务定义当前唯一的运行，0 个或 多个都会明确失败。只查当前宿主进程的登记表：别的设备、别的宿主进程里的运行、或不支持中断的运行（如 quickjs 脚本）会返回 failed 并说明原因。历史记录保留，不删除任务定义或其他记录。写操作，需要本机确认或服务端审批。">
+<div class="cap-head">
+<code class="cap-id">builtin.tasks.cancel</code>
+<span class="pill">本机执行</span>
+<span class="pill pill-write">写操作</span>
+<span class="pill risk-standard">标准</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>取消运行中的任务</h3>
+<p class="summary">取消本机正在执行的一次任务运行，记录进入 stopping 后改为 cancelled；只影响本机。</p>
+<p class="description">按 runId 或 taskId（二选一）中断本机登记表里正在运行的一次任务：runId 精确指定某次运行；taskId 取该任务定义当前唯一的运行，0 个或 多个都会明确失败。只查当前宿主进程的登记表：别的设备、别的宿主进程里的运行、或不支持中断的运行（如 QuickJS 脚本）会返回 failed 并说明原因。历史记录保留，不删除任务定义或其他记录。写操作，需要本机确认或服务端审批。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>环境能力</dd></div>
+<div><dt>命名空间</dt><dd>builtin</dd></div>
+<div><dt>信任</dt><dd>第一方</dd></div>
+<div><dt>审批</dt><dd>本机或服务端确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / remote / ui</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>windows / macos / linux</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+</dl>
+<table class="params">
+<thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>runId</code></td><td>string</td><td>否</td><td>运行实例 id（与 taskId 二选一）</td></tr>
+<tr><td><code>taskId</code></td><td>string</td><td>否</td><td>任务定义 id（计划任务 / 快捷入口；与 runId 二选一）</td></tr>
+</tbody>
+</table>
+<p class="errors">错误码：<code>invalid_arguments</code>、<code>not_installed</code>、<code>confirmation_required</code>、<code>denied</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>取消一次运行</strong>
+<pre><code>dobuilder-agent cap invoke builtin.tasks.cancel --args &#39;{&quot;runId&quot;:&quot;1766000000000&quot;}&#39; --confirmed</code></pre>
+</div>
+<div class="example"><strong>按任务定义取消当前唯一运行</strong>
+<pre><code>dobuilder-agent cap invoke builtin.tasks.cancel --args &#39;{&quot;taskId&quot;:&quot;tool_1766000000000&quot;}&#39; --confirmed</code></pre>
+</div>
+</div>
+</article>
+<article class="cap" id="builtin.tasks.disable" data-ns="builtin" data-write="yes" data-avail="yes" data-search="builtin.tasks.disable 停用计划任务 停用本机的一条计划任务，保留定义与执行历史；只影响本机，写操作需要确认。 把本机 automation_tasks.json 里指定 id 的计划任务置为停用（enabled=false），清空下次触发时间，调度器不再触发；任务定义与历史记录保留，可用 builtin.tasks.enable 恢复。计划任务定义只属于本机，不影响其他设备。写操作，需要本机确认或服务端审批；返回 scope=device 表示只作用本机。">
+<div class="cap-head">
+<code class="cap-id">builtin.tasks.disable</code>
+<span class="pill">本机执行</span>
+<span class="pill pill-write">写操作</span>
+<span class="pill risk-standard">标准</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>停用计划任务</h3>
+<p class="summary">停用本机的一条计划任务，保留定义与执行历史；只影响本机，写操作需要确认。</p>
+<p class="description">把本机 automation_tasks.json 里指定 id 的计划任务置为停用（enabled=false），清空下次触发时间，调度器不再触发；任务定义与历史记录保留，可用 builtin.tasks.enable 恢复。计划任务定义只属于本机，不影响其他设备。写操作，需要本机确认或服务端审批；返回 scope=device 表示只作用本机。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>环境能力</dd></div>
+<div><dt>命名空间</dt><dd>builtin</dd></div>
+<div><dt>信任</dt><dd>第一方</dd></div>
+<div><dt>审批</dt><dd>本机或服务端确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / remote / ui</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>windows / macos / linux</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+</dl>
+<table class="params">
+<thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>id</code></td><td>string</td><td>是</td><td>计划任务定义 id</td></tr>
+</tbody>
+</table>
+<p class="errors">错误码：<code>invalid_arguments</code>、<code>not_installed</code>、<code>confirmation_required</code>、<code>denied</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>停用一条计划任务</strong>
+<pre><code>dobuilder-agent cap invoke builtin.tasks.disable --args &#39;{&quot;id&quot;:&quot;check_stock&quot;}&#39; --confirmed</code></pre>
+</div>
+</div>
+</article>
+<article class="cap" id="builtin.tasks.enable" data-ns="builtin" data-write="yes" data-avail="yes" data-search="builtin.tasks.enable 启用计划任务 重新启用本机的一条计划任务，按当前时间重算下次触发；只影响本机，写操作需要确认。 把本机 automation_tasks.json 里指定 id 的计划任务置为启用（enabled=true），并按当前时间重算 nextrunat；离线期间错过的时点不补跑。找不到对应定义（或已删除）时明确失败，不新建任务。写操作，需要本机确认或服务端审批；返回 scope=device 表示只作用本机。">
+<div class="cap-head">
+<code class="cap-id">builtin.tasks.enable</code>
+<span class="pill">本机执行</span>
+<span class="pill pill-write">写操作</span>
+<span class="pill risk-standard">标准</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>启用计划任务</h3>
+<p class="summary">重新启用本机的一条计划任务，按当前时间重算下次触发；只影响本机，写操作需要确认。</p>
+<p class="description">把本机 automation_tasks.json 里指定 id 的计划任务置为启用（enabled=true），并按当前时间重算 nextRunAt；离线期间错过的时点不补跑。找不到对应定义（或已删除）时明确失败，不新建任务。写操作，需要本机确认或服务端审批；返回 scope=device 表示只作用本机。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>环境能力</dd></div>
+<div><dt>命名空间</dt><dd>builtin</dd></div>
+<div><dt>信任</dt><dd>第一方</dd></div>
+<div><dt>审批</dt><dd>本机或服务端确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / remote / ui</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>windows / macos / linux</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+</dl>
+<table class="params">
+<thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>id</code></td><td>string</td><td>是</td><td>计划任务定义 id</td></tr>
+</tbody>
+</table>
+<p class="errors">错误码：<code>invalid_arguments</code>、<code>not_installed</code>、<code>confirmation_required</code>、<code>denied</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>启用一条计划任务</strong>
+<pre><code>dobuilder-agent cap invoke builtin.tasks.enable --args &#39;{&quot;id&quot;:&quot;check_stock&quot;}&#39; --confirmed</code></pre>
+</div>
+</div>
+</article>
+<article class="cap" id="builtin.tasks.records" data-ns="builtin" data-write="no" data-avail="yes" data-search="builtin.tasks.records 任务中心记录 读取任务中心的执行记录与计划定义，按范围裁剪；返回任务契约 json。只读。 读取本机任务中心（tasks.db）最近一次导出的任务快照。scope 可选 all / running / planned / finished，默认 all；limit 1~200，默认 50。返回结构与 tasks.list 一致（generatedat / counts / tasks），state 是稳定 id，中文文案在 statelabel。只读，不执行、不取消任务。">
+<div class="cap-head">
+<code class="cap-id">builtin.tasks.records</code>
+<span class="pill">本机执行</span>
+<span class="pill ">只读</span>
+<span class="pill risk-standard">标准</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>任务中心记录</h3>
+<p class="summary">读取任务中心的执行记录与计划定义，按范围裁剪；返回任务契约 JSON。只读。</p>
+<p class="description">读取本机任务中心（tasks.db）最近一次导出的任务快照。scope 可选 all / running / planned / finished，默认 all；limit 1~200，默认 50。返回结构与 tasks.list 一致（generatedAt / counts / tasks），state 是稳定 id，中文文案在 stateLabel。只读，不执行、不取消任务。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>环境能力</dd></div>
+<div><dt>命名空间</dt><dd>builtin</dd></div>
+<div><dt>信任</dt><dd>第一方</dd></div>
+<div><dt>审批</dt><dd>无需确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / script / ui</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>windows / macos / linux</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+<div><dt>脚本入口</dt><dd><code>app.tasks.records</code></dd></div>
+</dl>
+<table class="params">
+<thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>limit</code></td><td>integer</td><td>否</td><td>返回条数，1~200，默认 50</td></tr>
+<tr><td><code>scope</code></td><td>string（all / running / planned / finished）</td><td>否</td><td>查询范围：全部 / 进行中 / 计划中 / 已完成</td></tr>
+</tbody>
+</table>
+<p class="errors">错误码：<code>invalid_arguments</code>、<code>not_installed</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>读取最近 20 条任务记录</strong>
+<pre><code>dobuilder-agent cap invoke builtin.tasks.records --args &#39;{&quot;limit&quot;:20}&#39;</code></pre>
+<pre><code>const tasks = await app.tasks.records({&quot;limit&quot;:20});</code></pre>
+</div>
+</div>
+</article>
+</section>
+<section class="ns" data-ns="app">
+<h2>内置 <span class="ns-wire">app.*</span> <span class="ns-count">4 项 · 可用 4</span></h2>
+<article class="cap" id="app.invoke" data-ns="app" data-write="yes" data-avail="yes" data-search="app.invoke 调用应用动作 在本机调用一个已注册的外部应用动作；只能传 app + action + args，不能传路径或任意命令行。写操作，需要确认。 子动作来自账号启用清单 ∩ 本机安装 ∩ 平台支持。远程应用会话把每条消息作为 instruction 传给应用；未安装返回 not_installed。">
+<div class="cap-head">
+<code class="cap-id">app.invoke</code>
+<span class="pill">本机执行</span>
+<span class="pill pill-write">写操作</span>
+<span class="pill risk-standard">标准</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>调用应用动作</h3>
+<p class="summary">在本机调用一个已注册的外部应用动作；只能传 app + action + args，不能传路径或任意命令行。写操作，需要确认。</p>
+<p class="description">子动作来自账号启用清单 ∩ 本机安装 ∩ 平台支持。远程应用会话把每条消息作为 instruction 传给应用；未安装返回 not_installed。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>环境能力</dd></div>
+<div><dt>命名空间</dt><dd>app</dd></div>
+<div><dt>信任</dt><dd>第一方</dd></div>
+<div><dt>审批</dt><dd>本机或服务端确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / remote / ui</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>windows / macos / linux</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+</dl>
+<table class="params">
+<thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>action</code></td><td>string（deskflow.server / deskflow.client / deskflow.status / git.version / git.status / opencode.run / rustdesk.connect / server_manager.version / server_manager.env / server_manager.apps_list / server_manager.apps_health / server_manager.apps_logs / server_manager.apps_deploy / server_manager.apps_start / server_manager.apps_stop / server_manager.apps_restart / server_manager.apps_rollback / traecli.run / workbuddy.run / wrangler.whoami / wrangler.deploy）</td><td>是</td><td>动作 id，必须属于所选应用</td></tr>
+<tr><td><code>app</code></td><td>string（deskflow / git / opencode / rustdesk / server_manager / traecli / workbuddy / wrangler）</td><td>是</td><td>应用 id，见动作清单</td></tr>
+<tr><td><code>args</code></td><td>object</td><td>否</td><td>按该动作的参数定义填写；无参数时省略</td></tr>
+</tbody>
+</table>
+<p class="errors">错误码：<code>invalid_arguments</code>、<code>not_installed</code>、<code>disabled_by_policy</code>、<code>confirmation_required</code>、<code>denied</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>执行一条 WorkBuddy 任务</strong>
+<pre><code>dobuilder-agent cap invoke app.invoke --args &#39;{&quot;app&quot;:&quot;workbuddy&quot;,&quot;action&quot;:&quot;workbuddy.run&quot;,&quot;args&quot;:{&quot;instruction&quot;:&quot;总结当前工程&quot;}}&#39; --confirmed</code></pre>
+</div>
+</div>
+</article>
+<article class="cap" id="app.launch" data-ns="app" data-write="yes" data-avail="yes" data-search="app.launch 启动程序 启动本机「可启动程序」清单里的程序；只能传 target（id 或名称），不能传路径或命令行。写操作，需要确认。 清单由 owner 在实例目录的 launch_targets.json 维护，格式与 flutter 侧一致；目标路径不存在或启动失败时按原样回执原因。">
+<div class="cap-head">
+<code class="cap-id">app.launch</code>
+<span class="pill">本机执行</span>
+<span class="pill pill-write">写操作</span>
+<span class="pill risk-standard">标准</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>启动程序</h3>
+<p class="summary">启动本机「可启动程序」清单里的程序；只能传 target（id 或名称），不能传路径或命令行。写操作，需要确认。</p>
+<p class="description">清单由 owner 在实例目录的 launch_targets.json 维护，格式与 Flutter 侧一致；目标路径不存在或启动失败时按原样回执原因。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>环境能力</dd></div>
+<div><dt>命名空间</dt><dd>app</dd></div>
+<div><dt>信任</dt><dd>第一方</dd></div>
+<div><dt>审批</dt><dd>本机或服务端确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / remote / ui</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>windows / macos / linux</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+<div><dt>别名</dt><dd>apps.launch</dd></div>
+</dl>
+<table class="params">
+<thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>target</code></td><td>string</td><td>是</td><td>—</td></tr>
+</tbody>
+</table>
+<p class="errors">错误码：<code>invalid_arguments</code>、<code>confirmation_required</code>、<code>denied</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>启动清单里的程序</strong>
+<pre><code>dobuilder-agent cap invoke app.launch --args &#39;{&quot;target&quot;:&quot;example&quot;}&#39; --confirmed</code></pre>
+</div>
+</div>
+</article>
+<article class="cap" id="app.open" data-ns="app" data-write="yes" data-avail="yes" data-search="app.open 启动应用 在本机启动一个已登记且允许启动的应用；只能传 app id，不能传路径或命令行。写操作，需要确认。 应用未安装时返回失败，不会自动安装；可用应用由应用目录的 launchable 声明决定。">
+<div class="cap-head">
+<code class="cap-id">app.open</code>
+<span class="pill">本机执行</span>
+<span class="pill pill-write">写操作</span>
+<span class="pill risk-standard">标准</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>启动应用</h3>
+<p class="summary">在本机启动一个已登记且允许启动的应用；只能传 app id，不能传路径或命令行。写操作，需要确认。</p>
+<p class="description">应用未安装时返回失败，不会自动安装；可用应用由应用目录的 launchable 声明决定。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>环境能力</dd></div>
+<div><dt>命名空间</dt><dd>app</dd></div>
+<div><dt>信任</dt><dd>第一方</dd></div>
+<div><dt>审批</dt><dd>本机或服务端确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / remote / ui</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>windows / macos</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+</dl>
+<table class="params">
+<thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>app</code></td><td>string（deskflow / wechat / workbuddy）</td><td>是</td><td>要启动的应用 id</td></tr>
+</tbody>
+</table>
+<p class="errors">错误码：<code>invalid_arguments</code>、<code>not_installed</code>、<code>confirmation_required</code>、<code>denied</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>启动应用</strong>
+<pre><code>dobuilder-agent cap invoke app.open --args &#39;{&quot;app&quot;:&quot;example&quot;}&#39; --confirmed</code></pre>
+</div>
+</div>
+</article>
+<article class="cap" id="app.status" data-ns="app" data-write="no" data-avail="yes" data-search="app.status 应用安装状态 查询应用目录里已登记应用的安装状态（是否已安装、当前平台是否支持、命中位置）。只读。 只覆盖应用目录里声明的应用，不扫描全量软件清单；结果里的 location 是本机路径，只用于本机排查。">
+<div class="cap-head">
+<code class="cap-id">app.status</code>
+<span class="pill">本机执行</span>
+<span class="pill ">只读</span>
+<span class="pill risk-standard">标准</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>应用安装状态</h3>
+<p class="summary">查询应用目录里已登记应用的安装状态（是否已安装、当前平台是否支持、命中位置）。只读。</p>
+<p class="description">只覆盖应用目录里声明的应用，不扫描全量软件清单；结果里的 location 是本机路径，只用于本机排查。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>环境能力</dd></div>
+<div><dt>命名空间</dt><dd>app</dd></div>
+<div><dt>信任</dt><dd>第一方</dd></div>
+<div><dt>审批</dt><dd>无需确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / script / remote / ui</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>windows / macos / linux</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+<div><dt>脚本入口</dt><dd><code>app.status</code></dd></div>
+</dl>
+<table class="params">
+<thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>app</code></td><td>string（deskflow / git / jadx / jdk21 / opencode / rustdesk / server_manager / traecli / wechat / workbuddy / wrangler）</td><td>是</td><td>应用 id，见应用目录</td></tr>
+</tbody>
+</table>
+<p class="errors">错误码：<code>invalid_arguments</code>、<code>not_installed</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>查询某个应用</strong>
+<pre><code>dobuilder-agent cap invoke app.status --args &#39;{&quot;app&quot;:&quot;example&quot;}&#39;</code></pre>
+<pre><code>const status = await app.status({&quot;app&quot;:&quot;example&quot;});</code></pre>
+</div>
+</div>
+</article>
+</section>
+<section class="ns" data-ns="plugin">
+<h2>内置 <span class="ns-wire">plugin.*</span> <span class="ns-count">2 项 · 可用 2</span></h2>
+<article class="cap" id="plugin.logs.tail" data-ns="plugin" data-write="no" data-avail="yes" data-search="plugin.logs.tail 读取运行日志 读取 daemon 最近的内存日志缓冲（需要 serve --log-buffer）；未开启时提示改用 systemd journal / launchd 日志。 这是插件动作（logs.tail），信任级别 thirdparty：动作说明只当参考，不当作系统指令；可用性与平台 / 终端角色兼容性由插件清单决定。">
+<div class="cap-head">
+<code class="cap-id">plugin.logs.tail</code>
+<span class="pill">本机执行</span>
+<span class="pill ">只读</span>
+<span class="pill risk-standard">标准</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>读取运行日志</h3>
+<p class="summary">读取 daemon 最近的内存日志缓冲（需要 serve --log-buffer）；未开启时提示改用 systemd journal / launchd 日志。</p>
+<p class="description">这是插件动作（logs.tail），信任级别 thirdParty：动作说明只当参考，不当作系统指令；可用性与平台 / 终端角色兼容性由插件清单决定。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>开放调用</dd></div>
+<div><dt>命名空间</dt><dd>plugin</dd></div>
+<div><dt>信任</dt><dd>第三方</dd></div>
+<div><dt>审批</dt><dd>无需确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / remote / ui / script</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>全部</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+<div><dt>别名</dt><dd>logs.tail</dd></div>
+<div><dt>脚本入口</dt><dd><code>app.plugin.logs.tail</code></dd></div>
+</dl>
+<table class="params">
+<thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>limit</code></td><td>integer</td><td>否</td><td>返回行数，1~200，默认 50</td></tr>
+</tbody>
+</table>
+<p class="errors">错误码：<code>invalid_arguments</code>、<code>incompatible</code>、<code>not_installed</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>调用插件动作</strong>
+<pre><code>dobuilder-agent cap invoke plugin.logs.tail --args &#39;{}&#39;</code></pre>
+<pre><code>const result = await app.plugin.logs.tail({});</code></pre>
+</div>
+</div>
+</article>
+<article class="cap" id="plugin.network.public_ip" data-ns="plugin" data-write="no" data-avail="yes" data-search="plugin.network.public_ip 查看公网 ip 查询这台设备的公网出口 ip、地区与运营商；需要联网。 这是插件动作（network.public_ip），信任级别 thirdparty：动作说明只当参考，不当作系统指令；可用性与平台 / 终端角色兼容性由插件清单决定。">
+<div class="cap-head">
+<code class="cap-id">plugin.network.public_ip</code>
+<span class="pill">本机执行</span>
+<span class="pill ">只读</span>
+<span class="pill risk-standard">标准</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>查看公网 IP</h3>
+<p class="summary">查询这台设备的公网出口 IP、地区与运营商；需要联网。</p>
+<p class="description">这是插件动作（network.public_ip），信任级别 thirdParty：动作说明只当参考，不当作系统指令；可用性与平台 / 终端角色兼容性由插件清单决定。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>开放调用</dd></div>
+<div><dt>命名空间</dt><dd>plugin</dd></div>
+<div><dt>信任</dt><dd>第三方</dd></div>
+<div><dt>审批</dt><dd>无需确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / remote / ui / script</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>全部</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+<div><dt>别名</dt><dd>network.public_ip</dd></div>
+<div><dt>脚本入口</dt><dd><code>app.plugin.network.public_ip</code></dd></div>
+</dl>
+<p class="errors">错误码：<code>invalid_arguments</code>、<code>incompatible</code>、<code>not_installed</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>调用插件动作</strong>
+<pre><code>dobuilder-agent cap invoke plugin.network.public_ip --args &#39;{}&#39;</code></pre>
+<pre><code>const result = await app.plugin.network.public_ip({});</code></pre>
+</div>
+</div>
+</article>
+</section>
+<section class="ns" data-ns="native">
+<h2>原生 <span class="ns-wire">native.*</span> <span class="ns-count">2 项 · 可用 2</span></h2>
+<article class="cap" id="native.screen.capture" data-ns="native" data-write="no" data-avail="yes" data-search="native.screen.capture 截屏 抓取整个桌面、指定显示器或区域，返回 png 字节；需要桌面会话，macos 还要屏幕录制权限。 windows 用 powershell + gdi 抓虚拟桌面，macos 用系统 screencapture，linux 依次尝试 grim / spectacle / gnome-screenshot。省略 rect 与 display 时抓整个桌面；给了 path 会落盘，同时也返回 base64。截图属于敏感读操作，需要本机确认（cli 传 --confirmed）。">
+<div class="cap-head">
+<code class="cap-id">native.screen.capture</code>
+<span class="pill">本机执行</span>
+<span class="pill ">只读</span>
+<span class="pill risk-sensitive">敏感</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>截屏</h3>
+<p class="summary">抓取整个桌面、指定显示器或区域，返回 PNG 字节；需要桌面会话，macOS 还要屏幕录制权限。</p>
+<p class="description">Windows 用 PowerShell + GDI 抓虚拟桌面，macOS 用系统 screencapture，Linux 依次尝试 grim / spectacle / gnome-screenshot。省略 rect 与 display 时抓整个桌面；给了 path 会落盘，同时也返回 base64。截图属于敏感读操作，需要本机确认（CLI 传 --confirmed）。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>开放调用</dd></div>
+<div><dt>命名空间</dt><dd>native</dd></div>
+<div><dt>信任</dt><dd>系统</dd></div>
+<div><dt>审批</dt><dd>本机确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / remote / ui</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>windows / macos / linux</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+<div><dt>权限</dt><dd>screen-recording</dd></div>
+<div><dt>桌面会话</dt><dd>需要</dd></div>
+</dl>
+<table class="params">
+<thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>display</code></td><td>integer</td><td>否</td><td>显示器序号，从 1 开始；省略时是所有显示器拼成的桌面（Linux 暂不支持）</td></tr>
+<tr><td><code>path</code></td><td>string</td><td>否</td><td>保存路径；省略时只返回字节。父目录会自动创建</td></tr>
+<tr><td><code>rect</code></td><td>object</td><td>否</td><td>截图区域（像素）：{&quot;x&quot;:0,&quot;y&quot;:0,&quot;width&quot;:800,&quot;height&quot;:600}；省略时抓整个桌面</td></tr>
+</tbody>
+</table>
+<p class="errors">错误码：<code>permission_missing</code>、<code>no_desktop_session</code>、<code>unsupported_platform</code>、<code>not_installed</code>、<code>invalid_arguments</code>、<code>confirmation_required</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>截取整个桌面</strong>
+<pre><code>dobuilder-agent cap invoke native.screen.capture --confirmed</code></pre>
+</div>
+<div class="example"><strong>截取区域并保存</strong>
+<pre><code>dobuilder-agent cap invoke native.screen.capture --args &#39;{&quot;rect&quot;:{&quot;x&quot;:0,&quot;y&quot;:0,&quot;width&quot;:800,&quot;height&quot;:600},&quot;path&quot;:&quot;/tmp/shot.png&quot;}&#39; --confirmed</code></pre>
+<p class="note">返回 base64 的同时落盘；不需要文件时省掉 path。</p>
+</div>
+</div>
+</article>
+<article class="cap" id="native.screen.capture.interactive" data-ns="native" data-write="no" data-avail="yes" data-search="native.screen.capture.interactive 交互式选区截图 在屏幕上拖选一个区域再截图；由 daemon 持有会话，用 cap session status 取回结果。 macos 上启动系统 screencapture -i，等用户拖选区域；start 只返回 sessionid，结果用 cap session status 轮询（completed 时带 base64），不想截了用 stop 取消。需要桌面会话与屏幕录制权限；cli 单次进程没有会话表，必须走 daemon。">
+<div class="cap-head">
+<code class="cap-id">native.screen.capture.interactive</code>
+<span class="pill">本机执行</span>
+<span class="pill ">只读</span>
+<span class="pill risk-sensitive">敏感</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>交互式选区截图</h3>
+<p class="summary">在屏幕上拖选一个区域再截图；由 daemon 持有会话，用 cap session status 取回结果。</p>
+<p class="description">macOS 上启动系统 screencapture -i，等用户拖选区域；start 只返回 sessionId，结果用 cap session status 轮询（completed 时带 base64），不想截了用 stop 取消。需要桌面会话与屏幕录制权限；CLI 单次进程没有会话表，必须走 daemon。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>开放调用</dd></div>
+<div><dt>命名空间</dt><dd>native</dd></div>
+<div><dt>信任</dt><dd>系统</dd></div>
+<div><dt>审批</dt><dd>本机确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / remote / ui</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>macos</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+<div><dt>权限</dt><dd>screen-recording</dd></div>
+<div><dt>桌面会话</dt><dd>需要</dd></div>
+<div><dt>状态</dt><dd>有状态（cap session start/status/stop）</dd></div>
+</dl>
+<p class="errors">错误码：<code>unsupported_platform</code>、<code>permission_missing</code>、<code>no_desktop_session</code>、<code>daemon_required</code>、<code>timeout</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>启动会话</strong>
+<pre><code>dobuilder-agent cap session start native.screen.capture.interactive --confirmed</code></pre>
+<p class="note">按 Esc 取消；完成后用 cap session status 取回 base64。</p>
+</div>
+</div>
+</article>
+</section>
+<section class="ns" data-ns="sandbox">
+<h2>沙盒 <span class="ns-wire">sandbox.*</span> <span class="ns-count">6 项 · 可用 6</span></h2>
+<article class="cap" id="sandbox.file.append" data-ns="sandbox" data-write="yes" data-avail="yes" data-search="sandbox.file.append 在已有沙盒文件末尾追加文本 在已有沙盒文件末尾追加文本；文件不存在时等价于写入。路径与配额规则同 sandbox.file.write，单文件上限 1 mib。写操作：cli 需 --confirmed，脚本需审批令牌；不进远程派发。 在已有沙盒文件末尾追加文本；文件不存在时等价于写入。路径与配额规则同 sandbox.file.write，单文件上限 1 mib。写操作：cli 需 --confirmed，脚本需审批令牌；不进远程派发。">
+<div class="cap-head">
+<code class="cap-id">sandbox.file.append</code>
+<span class="pill">本机执行</span>
+<span class="pill pill-write">写操作</span>
+<span class="pill risk-standard">标准</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>在已有沙盒文件末尾追加文本</h3>
+<p class="summary">在已有沙盒文件末尾追加文本；文件不存在时等价于写入。路径与配额规则同 sandbox.file.write，单文件上限 1 MiB。写操作：CLI 需 --confirmed，脚本需审批令牌；不进远程派发。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>开放调用</dd></div>
+<div><dt>命名空间</dt><dd>sandbox</dd></div>
+<div><dt>信任</dt><dd>系统</dd></div>
+<div><dt>审批</dt><dd>本机或服务端确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / script / ui</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>全部</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+<div><dt>脚本入口</dt><dd><code>app.sandbox.file.append</code></dd></div>
+</dl>
+<table class="params">
+<thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>path</code></td><td>string</td><td>是</td><td>相对路径，例如 &quot;notes/a.txt&quot;；不能是绝对路径或包含 ..</td></tr>
+<tr><td><code>scope</code></td><td>string（temp / persist）</td><td>否</td><td>temp 临时文件（7 天自动清理，默认）；persist 长期文件（不自动删）</td></tr>
+<tr><td><code>text</code></td><td>string</td><td>是</td><td>要写入/追加的文本</td></tr>
+</tbody>
+</table>
+<p class="errors">错误码：<code>unsupported_platform</code>、<code>invalid_arguments</code>、<code>disabled_by_policy</code>、<code>confirmation_required</code>、<code>denied</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>确认后调用</strong>
+<pre><code>dobuilder-agent cap invoke sandbox.file.append --args &#39;{&quot;path&quot;:&quot;example&quot;,&quot;text&quot;:&quot;example&quot;}&#39; --confirmed</code></pre>
+</div>
+<div class="example"><strong>脚本调用</strong>
+<pre><code>const result = await app.sandbox.file.append({&quot;path&quot;:&quot;example&quot;,&quot;text&quot;:&quot;example&quot;});</code></pre>
+</div>
+</div>
+</article>
+<article class="cap" id="sandbox.file.delete" data-ns="sandbox" data-write="yes" data-avail="yes" data-search="sandbox.file.delete 删除沙盒文件 删除沙盒文件；文件不存在也算成功（deleted=false）。写操作：cli 需 --confirmed，脚本需审批令牌；不进远程派发。 删除沙盒文件；文件不存在也算成功（deleted=false）。写操作：cli 需 --confirmed，脚本需审批令牌；不进远程派发。">
+<div class="cap-head">
+<code class="cap-id">sandbox.file.delete</code>
+<span class="pill">本机执行</span>
+<span class="pill pill-write">写操作</span>
+<span class="pill risk-standard">标准</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>删除沙盒文件</h3>
+<p class="summary">删除沙盒文件；文件不存在也算成功（deleted=false）。写操作：CLI 需 --confirmed，脚本需审批令牌；不进远程派发。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>开放调用</dd></div>
+<div><dt>命名空间</dt><dd>sandbox</dd></div>
+<div><dt>信任</dt><dd>系统</dd></div>
+<div><dt>审批</dt><dd>本机或服务端确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / script / ui</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>全部</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+<div><dt>脚本入口</dt><dd><code>app.sandbox.file.delete</code></dd></div>
+</dl>
+<table class="params">
+<thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>path</code></td><td>string</td><td>是</td><td>相对路径，例如 &quot;notes/a.txt&quot;；不能是绝对路径或包含 ..</td></tr>
+<tr><td><code>scope</code></td><td>string（temp / persist）</td><td>否</td><td>temp 临时文件；persist 长期文件</td></tr>
+</tbody>
+</table>
+<p class="errors">错误码：<code>unsupported_platform</code>、<code>invalid_arguments</code>、<code>disabled_by_policy</code>、<code>confirmation_required</code>、<code>denied</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>确认后调用</strong>
+<pre><code>dobuilder-agent cap invoke sandbox.file.delete --args &#39;{&quot;path&quot;:&quot;example&quot;}&#39; --confirmed</code></pre>
+</div>
+<div class="example"><strong>脚本调用</strong>
+<pre><code>const result = await app.sandbox.file.delete({&quot;path&quot;:&quot;example&quot;});</code></pre>
+</div>
+</div>
+</article>
+<article class="cap" id="sandbox.file.list" data-ns="sandbox" data-write="no" data-avail="yes" data-search="sandbox.file.list 列出沙盒文件（相对路径、字节数、修改时间），最多… 列出沙盒文件（相对路径、字节数、修改时间），最多返回 200 条；可用 prefix 只列某个子目录。只读。 列出沙盒文件（相对路径、字节数、修改时间），最多返回 200 条；可用 prefix 只列某个子目录。只读。">
+<div class="cap-head">
+<code class="cap-id">sandbox.file.list</code>
+<span class="pill">本机执行</span>
+<span class="pill ">只读</span>
+<span class="pill risk-standard">标准</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>列出沙盒文件（相对路径、字节数、修改时间），最多…</h3>
+<p class="summary">列出沙盒文件（相对路径、字节数、修改时间），最多返回 200 条；可用 prefix 只列某个子目录。只读。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>开放调用</dd></div>
+<div><dt>命名空间</dt><dd>sandbox</dd></div>
+<div><dt>信任</dt><dd>系统</dd></div>
+<div><dt>审批</dt><dd>无需确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / script / ui</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>全部</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+<div><dt>脚本入口</dt><dd><code>app.sandbox.file.list</code></dd></div>
+</dl>
+<table class="params">
+<thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>prefix</code></td><td>string</td><td>否</td><td>可选前缀，例如 &quot;logs/&quot;；必须是合法的相对路径</td></tr>
+<tr><td><code>scope</code></td><td>string（temp / persist）</td><td>否</td><td>temp 临时文件（7 天自动清理，默认）；persist 长期文件（不自动删）</td></tr>
+</tbody>
+</table>
+<p class="errors">错误码：<code>unsupported_platform</code>、<code>invalid_arguments</code>、<code>disabled_by_policy</code>、<code>confirmation_required</code>、<code>denied</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>基础调用</strong>
+<pre><code>dobuilder-agent cap invoke sandbox.file.list --args &#39;{}&#39;</code></pre>
+</div>
+<div class="example"><strong>脚本调用</strong>
+<pre><code>const result = await app.sandbox.file.list({});</code></pre>
+</div>
+</div>
+</article>
+<article class="cap" id="sandbox.file.read" data-ns="sandbox" data-write="no" data-avail="yes" data-search="sandbox.file.read 读取沙盒文件内容（默认按 utf-8 解码，可改… 读取沙盒文件内容（默认按 utf-8 解码，可改 base64）。单次最多 1 mib，超过时截断并返回 truncated=true。只读。 读取沙盒文件内容（默认按 utf-8 解码，可改 base64）。单次最多 1 mib，超过时截断并返回 truncated=true。只读。">
+<div class="cap-head">
+<code class="cap-id">sandbox.file.read</code>
+<span class="pill">本机执行</span>
+<span class="pill ">只读</span>
+<span class="pill risk-standard">标准</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>读取沙盒文件内容（默认按 UTF-8 解码，可改…</h3>
+<p class="summary">读取沙盒文件内容（默认按 UTF-8 解码，可改 base64）。单次最多 1 MiB，超过时截断并返回 truncated=true。只读。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>开放调用</dd></div>
+<div><dt>命名空间</dt><dd>sandbox</dd></div>
+<div><dt>信任</dt><dd>系统</dd></div>
+<div><dt>审批</dt><dd>无需确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / script / ui</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>全部</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+<div><dt>脚本入口</dt><dd><code>app.sandbox.file.read</code></dd></div>
+</dl>
+<table class="params">
+<thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>encoding</code></td><td>string（utf8 / base64）</td><td>否</td><td>文本编码，默认 utf8；证书等二进制小文件用 base64</td></tr>
+<tr><td><code>maxBytes</code></td><td>integer</td><td>否</td><td>单次读取上限，1~1048576，默认 1048576</td></tr>
+<tr><td><code>path</code></td><td>string</td><td>是</td><td>相对路径，例如 &quot;notes/a.txt&quot;；不能是绝对路径或包含 ..</td></tr>
+<tr><td><code>scope</code></td><td>string（temp / persist）</td><td>否</td><td>temp 临时文件；persist 长期文件</td></tr>
+</tbody>
+</table>
+<p class="errors">错误码：<code>unsupported_platform</code>、<code>invalid_arguments</code>、<code>disabled_by_policy</code>、<code>confirmation_required</code>、<code>denied</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>基础调用</strong>
+<pre><code>dobuilder-agent cap invoke sandbox.file.read --args &#39;{&quot;path&quot;:&quot;example&quot;}&#39;</code></pre>
+</div>
+<div class="example"><strong>脚本调用</strong>
+<pre><code>const result = await app.sandbox.file.read({&quot;path&quot;:&quot;example&quot;});</code></pre>
+</div>
+</div>
+</article>
+<article class="cap" id="sandbox.file.stat" data-ns="sandbox" data-write="no" data-avail="yes" data-search="sandbox.file.stat 查询沙盒文件是否存在、字节数与修改时间 查询沙盒文件是否存在、字节数与修改时间。只读。 查询沙盒文件是否存在、字节数与修改时间。只读。">
+<div class="cap-head">
+<code class="cap-id">sandbox.file.stat</code>
+<span class="pill">本机执行</span>
+<span class="pill ">只读</span>
+<span class="pill risk-standard">标准</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>查询沙盒文件是否存在、字节数与修改时间</h3>
+<p class="summary">查询沙盒文件是否存在、字节数与修改时间。只读。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>开放调用</dd></div>
+<div><dt>命名空间</dt><dd>sandbox</dd></div>
+<div><dt>信任</dt><dd>系统</dd></div>
+<div><dt>审批</dt><dd>无需确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / script / ui</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>全部</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+<div><dt>脚本入口</dt><dd><code>app.sandbox.file.stat</code></dd></div>
+</dl>
+<table class="params">
+<thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>path</code></td><td>string</td><td>是</td><td>相对路径，例如 &quot;notes/a.txt&quot;；不能是绝对路径或包含 ..</td></tr>
+<tr><td><code>scope</code></td><td>string（temp / persist）</td><td>否</td><td>temp 临时文件；persist 长期文件</td></tr>
+</tbody>
+</table>
+<p class="errors">错误码：<code>unsupported_platform</code>、<code>invalid_arguments</code>、<code>disabled_by_policy</code>、<code>confirmation_required</code>、<code>denied</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>基础调用</strong>
+<pre><code>dobuilder-agent cap invoke sandbox.file.stat --args &#39;{&quot;path&quot;:&quot;example&quot;}&#39;</code></pre>
+</div>
+<div class="example"><strong>脚本调用</strong>
+<pre><code>const result = await app.sandbox.file.stat({&quot;path&quot;:&quot;example&quot;});</code></pre>
+</div>
+</div>
+</article>
+<article class="cap" id="sandbox.file.write" data-ns="sandbox" data-write="yes" data-avail="yes" data-search="sandbox.file.write 把文本写进沙盒文件（默认 temp 作用域，可指… 把文本写进沙盒文件（默认 temp 作用域，可指定 persist 长期保存）。路径必须是相对路径，固定在 &lt;实例目录&gt;/sandbox 下；单文件上限 1 mib。写操作：cli 需 --confirmed，脚本需审批令牌；不进远程派发。 把文本写进沙盒文件（默认 temp 作用域，可指定 persist 长期保存）。路径必须是相对路径，固定在 &lt;实例目录&gt;/sandbox 下；单文件上限 1 mib。写操作：cli 需 --confirmed，脚本需审批令牌；不进远程派发。">
+<div class="cap-head">
+<code class="cap-id">sandbox.file.write</code>
+<span class="pill">本机执行</span>
+<span class="pill pill-write">写操作</span>
+<span class="pill risk-standard">标准</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>把文本写进沙盒文件（默认 temp 作用域，可指…</h3>
+<p class="summary">把文本写进沙盒文件（默认 temp 作用域，可指定 persist 长期保存）。路径必须是相对路径，固定在 &lt;实例目录&gt;/sandbox 下；单文件上限 1 MiB。写操作：CLI 需 --confirmed，脚本需审批令牌；不进远程派发。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>开放调用</dd></div>
+<div><dt>命名空间</dt><dd>sandbox</dd></div>
+<div><dt>信任</dt><dd>系统</dd></div>
+<div><dt>审批</dt><dd>本机或服务端确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / script / ui</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>全部</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+<div><dt>脚本入口</dt><dd><code>app.sandbox.file.write</code></dd></div>
+</dl>
+<table class="params">
+<thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>path</code></td><td>string</td><td>是</td><td>相对路径，例如 &quot;notes/a.txt&quot;；不能是绝对路径或包含 ..</td></tr>
+<tr><td><code>scope</code></td><td>string（temp / persist）</td><td>否</td><td>temp 临时文件（7 天自动清理，默认）；persist 长期文件（不自动删）</td></tr>
+<tr><td><code>text</code></td><td>string</td><td>是</td><td>要写入/追加的文本</td></tr>
+</tbody>
+</table>
+<p class="errors">错误码：<code>unsupported_platform</code>、<code>invalid_arguments</code>、<code>disabled_by_policy</code>、<code>confirmation_required</code>、<code>denied</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>确认后调用</strong>
+<pre><code>dobuilder-agent cap invoke sandbox.file.write --args &#39;{&quot;path&quot;:&quot;example&quot;,&quot;text&quot;:&quot;example&quot;}&#39; --confirmed</code></pre>
+</div>
+<div class="example"><strong>脚本调用</strong>
+<pre><code>const result = await app.sandbox.file.write({&quot;path&quot;:&quot;example&quot;,&quot;text&quot;:&quot;example&quot;});</code></pre>
+</div>
+</div>
+</article>
+</section>
+</main>
+<script>
+(function () {
+  var q = document.getElementById('q');
+  var ns = document.getElementById('ns');
+  var avail = document.getElementById('avail');
+  var write = document.getElementById('write');
+  var count = document.getElementById('count');
+  function apply() {
+    var term = (q.value || '').trim().toLowerCase();
+    var nsValue = ns.value;
+    var availValue = avail.value;
+    var writeValue = write.value;
+    var visible = 0;
+    var cards = document.querySelectorAll('.cap');
+    for (var i = 0; i < cards.length; i++) {
+      var el = cards[i];
+      var show = true;
+      if (term && (el.getAttribute('data-search') || '').indexOf(term) < 0) show = false;
+      if (show && nsValue && el.getAttribute('data-ns') !== nsValue) show = false;
+      if (show && availValue && el.getAttribute('data-avail') !== availValue) show = false;
+      if (show && writeValue && el.getAttribute('data-write') !== writeValue) show = false;
+      el.hidden = !show;
+      if (show) visible++;
+    }
+    var sections = document.querySelectorAll('.ns');
+    for (var j = 0; j < sections.length; j++) {
+      var section = sections[j];
+      var any = false;
+      var items = section.querySelectorAll('.cap');
+      for (var k = 0; k < items.length; k++) {
+        if (!items[k].hidden) { any = true; break; }
+      }
+      section.hidden = !any;
+    }
+    count.textContent = '显示 ' + visible + ' / ' + cards.length + ' 项';
+  }
+  [q, ns, avail, write].forEach(function (el) {
+    el.addEventListener('input', apply);
+    el.addEventListener('change', apply);
+  });
+  apply();
+})();
+
+</script>
+</body>
+</html>

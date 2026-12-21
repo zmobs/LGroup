@@ -1,0 +1,176 @@
+{
+  "terminal": {
+    "catalogVersion": "8351a9e8d3535e18",
+    "label": "办公室 Mac",
+    "platform": "macos",
+    "agentVersion": "0.1.0+abc1234.20261214",
+    "mode": "daemon"
+  },
+  "tools": [
+    {
+      "name": "os_info",
+      "description": "读取主机名、平台、CPU 数量、内存与磁盘容量，以及非回环 IPv4 地址。只读。；可在脚本中通过 app.os.info 调用",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "canonicalId": "os.info",
+        "tier": "systemApi",
+        "namespace": "os",
+        "trust": "system",
+        "hostRoles": [],
+        "platforms": [
+          "windows",
+          "macos",
+          "linux"
+        ],
+        "write": false,
+        "risk": "standard",
+        "approval": "none",
+        "exposures": [
+          "cli",
+          "script",
+          "remote"
+        ],
+        "scriptable": true,
+        "stateful": false,
+        "requiresDesktopSession": false,
+        "permissions": [],
+        "aliases": [
+          "device.info"
+        ],
+        "scriptPath": [
+          "os",
+          "info"
+        ]
+      },
+      "examples": [
+        {
+          "args": {}
+        }
+      ]
+    },
+    {
+      "name": "os_power_shutdown",
+      "description": "安排这台设备在指定延迟后关机；Windows/Linux 可用 cancel 撤销，macOS 不可撤销。；写操作；破坏性操作；需要本机或服务端确认",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "shutdown",
+              "restart",
+              "lock",
+              "logout",
+              "cancel"
+            ],
+            "description": "要执行的电源动作"
+          },
+          "delaySeconds": {
+            "type": "integer",
+            "description": "5~600，默认 5"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "annotations": {
+        "canonicalId": "os.power.shutdown",
+        "tier": "systemApi",
+        "namespace": "os",
+        "trust": "system",
+        "hostRoles": [],
+        "platforms": [
+          "windows",
+          "macos",
+          "linux"
+        ],
+        "write": true,
+        "risk": "destructive",
+        "approval": "localOrServer",
+        "exposures": [
+          "cli",
+          "remote"
+        ],
+        "scriptable": false,
+        "stateful": false,
+        "requiresDesktopSession": false,
+        "permissions": [],
+        "aliases": [
+          "system.power"
+        ]
+      },
+      "examples": [
+        {
+          "args": {
+            "action": "shutdown",
+            "delaySeconds": 60
+          }
+        }
+      ]
+    },
+    {
+      "name": "builtin_qr_generate",
+      "description": "把文本编码成 PNG 二维码；返回字节或写入指定路径。；可在脚本中通过 app.qr.generate 调用",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "要编码的文本"
+          },
+          "size": {
+            "type": "integer",
+            "description": "像素边长，默认 512"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "annotations": {
+        "canonicalId": "builtin.qr.generate",
+        "tier": "builderEnv",
+        "namespace": "builtin",
+        "trust": "firstParty",
+        "hostRoles": [],
+        "platforms": [],
+        "write": false,
+        "risk": "standard",
+        "approval": "none",
+        "exposures": [
+          "cli",
+          "script",
+          "remote",
+          "ui"
+        ],
+        "scriptable": true,
+        "stateful": false,
+        "requiresDesktopSession": false,
+        "permissions": [],
+        "scriptPath": [
+          "qr",
+          "generate"
+        ]
+      },
+      "examples": [
+        {
+          "args": {
+            "text": "https://example.com"
+          }
+        }
+      ]
+    }
+  ],
+  "unavailable": [
+    {
+      "id": "native.screen.capture",
+      "available": false,
+      "reason": "permission_missing",
+      "hint": "在系统设置里授予权限：屏幕录制（macOS：隐私与安全性 → 屏幕录制）"
+    }
+  ]
+}

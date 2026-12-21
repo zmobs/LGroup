@@ -1,0 +1,290 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import '../../../core/app_logger.dart';
+import '../../../models/task_record.dart';
+import '../models/task_outcome.dart';
+import '../records/task_center_service.dart';
+import 'scheduled_job.dart';
+import 'task_schedule.dart';
+
+/// 通用任务调度器。
+///
+/// 只持有内存中的待触发任务，到点分发并写执行记录；业务定义仍由各模块
+/// 自己持久化，应用启动后再重新注册。高频连续数据流不进入这里。
+class TaskScheduler extends ChangeNotifier {
+  TaskScheduler({
+    TaskCenterService? taskCenter,
+    DateTime Function()? clock,
+    this.tickInterval = const Duration(seconds: 1),
+  }) : _taskCenter = taskCenter ?? TaskCenterService.instance,
+       _clock = clock ?? DateTime.now;
+
+  static final TaskScheduler instance = TaskScheduler();
+
+  final TaskCenterService _taskCenter;
+  final DateTime Function() _clock;
+  final Duration tickInterval;
+
+  final Map<String, ScheduledJob> _jobs = <String, ScheduledJob>{};
+  final Map<String, DateTime> _nextRunAt = <String, DateTime>{};
+  final Set<String> _running = <String>{};
+  Timer? _timer;
+  bool _paused = false;
+  bool _checking = false;
+  bool _disposed = false;
+
+  List<ScheduledJob> get jobs => List.unmodifiable(_jobs.values);
+
+  bool get isRunning => _timer != null;
+
+  bool get paused => _paused;
+
+  DateTime? nextRunAtOf(String id) => _nextRunAt[id];
+
+  DateTime? nextDueAt() {
+    DateTime? earliest;
+    for (final value in _nextRunAt.values) {
+      if (earliest == null || value.isBefore(earliest)) {
+        earliest = value;
+      }
+    }
+    return earliest;
+  }
+
+  bool isJobRunning(String id) => _running.contains(id);
+
+  /// 启动周期轮询；重复调用无副作用。
+  void start() {
+    if (_disposed || _timer != null) {
+      return;
+    }
+    _paused = false;
+    _timer = Timer.periodic(tickInterval, (_) => unawaited(checkDue()));
+  }
+
+  /// 停止周期轮询，但保留已注册任务。
+  void stop() {
+    _timer?.cancel();
+    _timer = null;
+  }
+
+  /// 暂停分发；手动 [checkDue] 也返回 0，恢复后继续。
+  void pause() {
+    _paused = true;
+    stop();
+  }
+
+  void resume() {
+    _paused = false;
+    start();
+  }
+
+  /// 注册或覆盖一条任务，返回下次触发时间。
+  ///
+  /// 同一 id 的周期任务在间隔未变时保留原来的下次触发时间，避免设置页
+  /// 每次刷新都把等待时间重新推后。
+  DateTime register(ScheduledJob job) {
+    if (job.id.isEmpty) {
+      throw ArgumentError.value(job.id, 'id', '任务 id 不能为空');
+    }
+    final now = _clock();
+    final existing = _jobs[job.id];
+    final schedule = job.schedule;
+    final DateTime next;
+    switch (schedule.kind) {
+      case TaskScheduleKind.oneShot:
+        next = schedule.runAt!;
+        break;
+      case TaskScheduleKind.interval:
+        final interval = schedule.interval!;
+        if (interval <= Duration.zero) {
+          throw ArgumentError.value(interval, 'interval', '间隔必须大于 0');
+        }
+        final previous = existing?.schedule;
+        final sameInterval =
+            previous != null &&
+            previous.kind == TaskScheduleKind.interval &&
+            previous.interval == interval;
+        next = sameInterval
+            ? (_nextRunAt[job.id] ?? now.add(interval))
+            : now.add(interval);
+        break;
+    }
+    _jobs[job.id] = job;
+    _nextRunAt[job.id] = next;
+    _notify();
+    return next;
+  }
+
+  bool unregister(String id) {
+    final removed = _jobs.remove(id) != null;
+    _nextRunAt.remove(id);
+    _running.remove(id);
+    if (removed) {
+      _notify();
+    }
+    return removed;
+  }
+
+  /// 取消某个模块注册的全部任务，例如数据目录切换或模块停用。
+  void unregisterOwner(String owner) {
+    final ids = [
+      for (final entry in _jobs.entries)
+        if (entry.value.owner == owner) entry.key,
+    ];
+    if (ids.isEmpty) {
+      return;
+    }
+    for (final id in ids) {
+      _jobs.remove(id);
+      _nextRunAt.remove(id);
+      _running.remove(id);
+    }
+    _notify();
+  }
+
+  /// 检查到点任务并逐个执行，返回本次分发数（含跳过）。
+  Future<int> checkDue({DateTime? at}) async {
+    if (_disposed || _paused || _checking) {
+      return 0;
+    }
+    _checking = true;
+    final now = at ?? _clock();
+    var count = 0;
+    try {
+      final due = [
+        for (final entry in _nextRunAt.entries)
+          if (_jobs.containsKey(entry.key) && !entry.value.isAfter(now))
+            entry.key,
+      ]..sort((a, b) => _nextRunAt[a]!.compareTo(_nextRunAt[b]!));
+
+      for (final id in due) {
+        final job = _jobs[id];
+        final dueAt = _nextRunAt[id];
+        if (job == null || dueAt == null || dueAt.isAfter(now)) {
+          continue;
+        }
+        _advance(job, now);
+        if (_running.contains(id)) {
+          _recordSkipped(job, '上一次执行尚未结束');
+        } else if (job.concurrent) {
+          // 长任务不阻塞同轮其它任务；执行记录/异常仍由 _execute 收口。
+          unawaited(_execute(job));
+        } else {
+          await _execute(job);
+        }
+        count++;
+      }
+    } finally {
+      _checking = false;
+    }
+    if (count > 0) {
+      _notify();
+    }
+    return count;
+  }
+
+  /// 立即执行一条任务；一次性任务执行后移除。
+  ///
+  /// 任务不存在时返回 null。上一次还没结束时返回 skipped 并写记录。
+  Future<TaskOutcome?> runNow(String id) async {
+    final job = _jobs[id];
+    if (job == null) {
+      return null;
+    }
+    _advance(job, _clock());
+    if (_running.contains(id)) {
+      const outcome = TaskOutcome.skipped(detail: '上一次执行尚未结束');
+      _recordSkipped(job, outcome.detail);
+      return outcome;
+    }
+    return _execute(job);
+  }
+
+  void _advance(ScheduledJob job, DateTime from) {
+    if (job.schedule.kind == TaskScheduleKind.oneShot) {
+      _jobs.remove(job.id);
+      _nextRunAt.remove(job.id);
+      return;
+    }
+    _nextRunAt[job.id] = from.add(job.schedule.interval!);
+    _notify();
+  }
+
+  Future<TaskOutcome> _execute(ScheduledJob job) async {
+    _running.add(job.id);
+    // 记录可能在启动时还在加载；先等加载完成再写，避免刚写入的记录被
+    // 随后完成的 load 清空。
+    TaskRecord? record;
+    if (job.record) {
+      await _taskCenter.load();
+      record = _taskCenter.begin(
+        source: job.source ?? TaskRecordSource(job.owner, job.owner),
+        label: job.label,
+      );
+    }
+    TaskOutcome outcome;
+    try {
+      final Future<TaskOutcome> run = job.onRun();
+      outcome = await run.timeout(job.timeout);
+    } on TimeoutException {
+      outcome = TaskOutcome.failed(detail: '执行超时（${job.timeout.inMinutes} 分钟）');
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'TaskScheduler',
+        '任务 ${job.id} 执行失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      outcome = TaskOutcome.failed(detail: '$error');
+    } finally {
+      _running.remove(job.id);
+      _notify();
+    }
+
+    if (record != null) {
+      switch (outcome.status) {
+        case TaskOutcomeStatus.succeeded:
+          _taskCenter.completeSuccess(record, detail: outcome.detail);
+          break;
+        case TaskOutcomeStatus.skipped:
+          _taskCenter.completeSkipped(record, detail: outcome.detail);
+          break;
+        case TaskOutcomeStatus.failed:
+          _taskCenter.completeFailed(record, detail: outcome.detail);
+          break;
+      }
+    }
+    return outcome;
+  }
+
+  void _recordSkipped(ScheduledJob job, String detail) {
+    if (!job.record) {
+      return;
+    }
+    _taskCenter.recordFinished(
+      source: job.source ?? TaskRecordSource(job.owner, job.owner),
+      label: job.label,
+      status: TaskStatus.skipped,
+      detail: detail,
+    );
+  }
+
+  void _notify() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    stop();
+    _jobs.clear();
+    _nextRunAt.clear();
+    _running.clear();
+    super.dispose();
+  }
+}

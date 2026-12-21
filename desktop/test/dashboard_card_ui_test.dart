@@ -1,0 +1,396 @@
+import 'dart:io';
+
+import 'package:dobuilder_app_kit/data/app_config.dart';
+import 'package:dobuilder_app_kit/modules/dashboard/application/dashboard_service.dart';
+import 'package:dobuilder_app_kit/modules/dashboard/domain/dashboard_data_source.dart';
+import 'package:dobuilder_app_kit/modules/dashboard/domain/dashboard_metric.dart';
+import 'package:dobuilder_app_kit/modules/dashboard/domain/dashboard_panel.dart';
+import 'package:dobuilder_app_kit/modules/dashboard/domain/dashboard_refresh_result.dart';
+import 'package:dobuilder_app_kit/modules/dashboard/presentation/dashboard_card_registry.dart';
+import 'package:dobuilder_app_kit/modules/dashboard/presentation/dashboard_card_ui.dart';
+import 'package:dobuilder_app_kit/modules/dashboard/presentation/dashboard_manager_dialog.dart';
+import 'package:dobuilder_app_kit/modules/task/records/task_center_service.dart';
+import 'package:dobuilder_app_kit/modules/task/scheduler/task_scheduler.dart';
+import 'package:dobuilder_module_core/dobuilder_module_core.dart'
+    show DashboardPanelPrefs, DashboardPanelStore;
+import 'package:dobuilder_plugin_core/plugin_core.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+class _MemoryConfig extends AppConfig {
+  _MemoryConfig() : super(rootDirectory: Directory.systemTemp);
+
+  @override
+  Future<List<String>> readDashboardHomePanelIds() async => const [];
+
+  @override
+  Future<void> writeDashboardHomePanelIds(List<String> ids) async {}
+
+  @override
+  Future<List<String>> readDashboardPluginIds() async => const [];
+
+  @override
+  Future<void> writeDashboardPluginIds(List<String> ids) async {}
+
+  @override
+  Future<bool> readDashboardAutoRefresh() async => false;
+
+  @override
+  Future<void> writeDashboardAutoRefresh(bool enabled) async {}
+
+  @override
+  Future<int> readDashboardRefreshMinutes() async => 5;
+
+  @override
+  Future<void> writeDashboardRefreshMinutes(int minutes) async {}
+
+  @override
+  Future<void> clearDashboardPanelSelection() async {}
+}
+
+/// 面板配置存储的内存替身：`testWidgets` 假时钟里不做真实文件 IO。
+class _MemoryPanelStore extends DashboardPanelStore {
+  _MemoryPanelStore() : super(Directory.systemTemp);
+
+  List<String>? ids;
+
+  @override
+  Future<DashboardPanelPrefs?> load() async =>
+      ids == null ? null : DashboardPanelPrefs(homePanelIds: ids!);
+
+  @override
+  Future<void> save(DashboardPanelPrefs prefs) async {
+    ids = List.of(prefs.homePanelIds);
+  }
+
+  @override
+  Future<void> clear() async {
+    ids = null;
+  }
+
+  @override
+  Future<void> setDirectory(Directory directory) async {}
+}
+
+class _FakeSource implements DashboardDataSource {
+  @override
+  String get id => 'fake';
+
+  @override
+  String get title => '假数据源';
+
+  @override
+  bool get isPull => true;
+
+  @override
+  Duration? get refreshInterval => null;
+
+  final ChangeNotifier _notifier = ChangeNotifier();
+
+  @override
+  Listenable get listenable => _notifier;
+
+  @override
+  Future<void> start() async {}
+
+  @override
+  Future<void> stop() async {}
+
+  @override
+  Future<DashboardRefreshResult> refresh() async {
+    return DashboardRefreshResult.success(
+      message: 'ok',
+      metrics: <String, DashboardMetric>{
+        'fake.value': DashboardMetric(
+          id: 'fake.value',
+          label: '数值',
+          value: 42,
+          unit: '%',
+          ratio: 0.42,
+          updatedAt: DateTime.now(),
+        ),
+      },
+    );
+  }
+}
+
+PluginUiDocument _document(
+  Map<String, Object?> root, {
+  Map<String, Object?>? onLoad,
+}) {
+  final result = parsePluginUiDocument(<String, Object?>{
+    'schemaVersion': 1,
+    'onLoad': ?onLoad,
+    'root': root,
+  });
+  expect(result.value, isNotNull, reason: result.issues.join('\n'));
+  return result.value!;
+}
+
+DashboardPanel _panel(String id) => DashboardPanel(
+  id: id,
+  title: id,
+  description: id,
+  icon: Icons.circle_outlined,
+  metricIds: const <String>['fake.value'],
+  dataSourceId: 'fake',
+);
+
+DashboardService _service(DashboardPanel panel, TaskScheduler scheduler) =>
+    DashboardService(
+      config: _MemoryConfig(),
+      panelStore: _MemoryPanelStore(),
+      panels: <DashboardPanel>[panel],
+      dataSources: <String, DashboardDataSource>{'fake': _FakeSource()},
+      scheduler: scheduler,
+    );
+
+class _CardHost extends StatelessWidget {
+  const _CardHost({
+    required this.panel,
+    required this.service,
+    required this.compact,
+  });
+
+  final DashboardPanel panel;
+  final DashboardService service;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    return DashboardCardRegistry.buildPanel(
+      context,
+      panel: panel,
+      service: service,
+      compact: compact,
+    );
+  }
+}
+
+Future<void> _pumpCard(
+  WidgetTester tester, {
+  required DashboardPanel panel,
+  required DashboardService service,
+  bool compact = false,
+}) {
+  return tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: SizedBox(
+          width: 320,
+          height: 160,
+          child: _CardHost(panel: panel, service: service, compact: compact),
+        ),
+      ),
+    ),
+  );
+}
+
+void main() {
+  late Directory tempDirectory;
+  late TaskCenterService center;
+  late TaskScheduler scheduler;
+
+  setUp(() async {
+    tempDirectory = await Directory.systemTemp.createTemp('dashboard_card_ui_');
+    center = TaskCenterService(storageDirectory: tempDirectory);
+    scheduler = TaskScheduler(taskCenter: center);
+  });
+
+  tearDown(() async {
+    scheduler.dispose();
+    await center.idle;
+    for (var attempt = 0; attempt < 20; attempt++) {
+      try {
+        if (await tempDirectory.exists()) {
+          await tempDirectory.delete(recursive: true);
+        }
+        return;
+      } on FileSystemException {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+    }
+  });
+
+  testWidgets('ui.json 卡片按 metrics 绑定渲染，并按 compact 切换节点', (tester) async {
+    final panel = _panel('dsl_binding');
+    final service = _service(panel, scheduler);
+    await service.load();
+    // 任务中心落盘是真 IO，必须放进真实异步区，否则假时钟下永不完成。
+    await tester.runAsync(() => service.refreshNow());
+
+    final card = _document(<String, Object?>{
+      'type': 'column',
+      'children': <Object?>[
+        <String, Object?>{
+          'type': 'text',
+          'text': <String, Object?>{'bind': 'state.metrics.fake.value.value'},
+          'testKey': 'value',
+        },
+        <String, Object?>{
+          'type': 'text',
+          'text': '仅紧凑',
+          'visibleIf': <String, Object?>{'path': 'env.compact', 'equals': true},
+          'testKey': 'compact',
+        },
+      ],
+    });
+    DashboardCardRegistry.registerDsl(
+      panel.id,
+      DashboardCardUiBinding(pluginId: 'fake', card: card),
+    );
+
+    await _pumpCard(tester, panel: panel, service: service, compact: true);
+
+    expect(find.text('42'), findsOneWidget);
+    expect(find.text('仅紧凑'), findsOneWidget);
+  });
+
+  testWidgets('卡片宿主注入 state.metric / result 并保留统一内边距', (tester) async {
+    final panel = _panel('dsl_metric_result');
+    final service = _service(panel, scheduler);
+    await service.load();
+    await tester.runAsync(() => service.refreshNow());
+
+    final card = _document(<String, Object?>{
+      'type': 'column',
+      'children': <Object?>[
+        <String, Object?>{
+          'type': 'text',
+          'text': <String, Object?>{
+            'bind': 'state.metric.ratio',
+            'format': 'percent',
+          },
+          'testKey': 'ratio',
+        },
+        <String, Object?>{
+          'type': 'text',
+          'text': <String, Object?>{'bind': 'state.result.message'},
+          'testKey': 'message',
+        },
+      ],
+    });
+    DashboardCardRegistry.registerDsl(
+      panel.id,
+      DashboardCardUiBinding(pluginId: 'fake', card: card),
+    );
+
+    await _pumpCard(tester, panel: panel, service: service);
+
+    expect(find.text('42%'), findsOneWidget);
+    expect(find.text('ok'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Padding &&
+            widget.padding == const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('dashboard.refresh 动作触发宿主刷新', (tester) async {
+    final panel = _panel('dsl_refresh');
+    final service = _service(panel, scheduler);
+    await service.load();
+
+    final dispatcher = DashboardCardDispatcher(
+      service: service,
+      delegate: null,
+      onOpenSettings: null,
+    );
+    expect(service.lastRefresh, isNull);
+
+    await tester.runAsync(
+      () => dispatcher.dispatch('dashboard.refresh', const <String, Object?>{}),
+    );
+
+    expect(service.lastRefresh, isNotNull);
+  });
+
+  testWidgets('dashboard.open_settings 动作打开配置界面', (tester) async {
+    final panel = _panel('dsl_settings');
+    final service = _service(panel, scheduler);
+    await service.load();
+
+    final card = _document(<String, Object?>{
+      'type': 'column',
+      'children': <Object?>[
+        <String, Object?>{
+          'type': 'button',
+          'label': '设置',
+          'onTap': <String, Object?>{'action': 'dashboard.open_settings'},
+        },
+      ],
+    });
+    final settings = _document(<String, Object?>{
+      'type': 'column',
+      'children': <Object?>[
+        <String, Object?>{'type': 'text', 'text': '配置表单'},
+      ],
+    });
+    DashboardCardRegistry.registerDsl(
+      panel.id,
+      DashboardCardUiBinding(pluginId: 'fake', card: card, settings: settings),
+    );
+
+    await _pumpCard(tester, panel: panel, service: service);
+    await tester.tap(find.text('设置'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('配置表单'), findsOneWidget);
+  });
+
+  testWidgets('管理弹窗为有配置界面的面板显示齿轮，保存后复检 isReady', (tester) async {
+    var ready = false;
+    var readyChecks = 0;
+    final panel = DashboardPanel(
+      id: 'dsl_manager_settings',
+      title: '可配置面板',
+      description: '测试',
+      icon: Icons.circle_outlined,
+      metricIds: const <String>['fake.value'],
+      dataSourceId: 'fake',
+      isReady: () async {
+        readyChecks++;
+        return ready;
+      },
+    );
+    final service = _service(panel, scheduler);
+    final card = _document(<String, Object?>{'type': 'text', 'text': '卡片'});
+    final settings = _document(<String, Object?>{
+      'type': 'column',
+      'children': <Object?>[
+        <String, Object?>{
+          'type': 'button',
+          'label': '完成',
+          'onTap': <String, Object?>{'action': 'ui.close'},
+        },
+      ],
+    });
+    DashboardCardRegistry.registerDsl(
+      panel.id,
+      DashboardCardUiBinding(pluginId: 'fake', card: card, settings: settings),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: DashboardManagerDialog(service: service)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('配置面板'), findsOneWidget);
+    final before = readyChecks;
+
+    await tester.tap(find.byTooltip('配置面板'));
+    await tester.pumpAndSettle();
+    expect(find.text('完成'), findsOneWidget);
+
+    ready = true;
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+
+    expect(readyChecks, greaterThan(before));
+  });
+}

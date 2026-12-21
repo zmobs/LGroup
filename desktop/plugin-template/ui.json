@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "title": "示例插件",
+  "root": {
+    "type": "column",
+    "gap": "lg",
+    "children": [
+      {
+        "type": "text",
+        "text": "这是一个示例插件。复制模板后把这里换成自己的界面。",
+        "tone": "secondary"
+      },
+      {
+        "type": "row",
+        "justify": "end",
+        "children": [
+          {
+            "type": "button",
+            "label": "关闭",
+            "variant": "text",
+            "onTap": { "action": "ui.close" }
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,157 @@
+# DoBuilder 插件 Host API
+
+> 由 `packages/plugin_core` 的 `kPluginHostActions` 生成，请勿手改。 重新生成：`dart run tool/generate_plugin_sdk.dart`。
+
+## ui
+
+| 动作 | 说明 | 参数 | 返回 | 权限 | 限制 |
+| --- | --- | --- | --- | --- | --- |
+| `ui.close` | 关闭当前插件页（宿主内建，不需要注册实现）。 | — | `close`：宿主收到后关闭页面 | — | — |
+| `ui.cancel` | 取消在途动作或常驻 job（宿主内建）。 | `job`<br>`action`<br>`params` | — | — | — |
+| `ui.set_form` | 把参数字段写入 form，用于按钮打开弹窗等纯页面交互（宿主内建）；键名就是字段名，带点的键写嵌套字段。 | — | — | — | — |
+| `plugin.reload` | 重新加载页面：静态页重跑 onLoad，脚本 UI 重跑 onLoad + render（宿主内建）。 | — | — | — | — |
+| `ui.navigate` | 脚本 UI 内打开下一个页面：快照当前页后以新 page/params 重跑 onLoad + render（宿主内建）。 | `page`<br>`params` | — | — | — |
+| `ui.back` | 回到上一个页面，恢复它的组件树、state 与 form（宿主内建）。 | — | — | — | — |
+| `ui.pick_file` | 弹出系统文件/目录选择器，返回用户选中的路径。 | `title`<br>`extensions`<br>`multiple`<br>`directory`<br>`initialDirectory` | `state.pickedCancelled`：用户是否取消<br>`state.pickedPath`：第一个选中路径<br>`state.pickedPaths`：全部选中路径<br>`state.pickedName`：第一个路径的文件名<br>`state.pickedCount`：选中数量 | files | 超时 600s |
+| `ui.save_file` | 弹出系统保存对话框，只返回目标路径，不写文件。 | `title`<br>`fileName`<br>`extensions`<br>`initialDirectory` | `state.pickedCancelled`：用户是否取消<br>`state.pickedPath`：目标路径<br>`state.pickedName`：目标文件名 | files | 超时 600s |
+
+## motto
+
+| 动作 | 说明 | 参数 | 返回 | 权限 | 限制 |
+| --- | --- | --- | --- | --- | --- |
+| `motto.load` | 读取座右铭配置。 | — | `form.mottos`：座右铭列表<br>`form.intervalSeconds`：切换间隔（秒）<br>`form.fontFamily`：字体<br>`form.fontSize`：字号 | — | — |
+| `motto.save` | 保存座右铭配置。 | `mottos`<br>`intervalSeconds`<br>`fontFamily`<br>`fontSize` | `toast`：“已保存”<br>`close`：保存后关闭页面 | — | — |
+
+## network
+
+| 动作 | 说明 | 参数 | 返回 | 权限 | 限制 |
+| --- | --- | --- | --- | --- | --- |
+| `network.public_ip` | 查询公网出口 IP 与局域网地址（只读）。 | — | `state.publicIp`：公网 IP<br>`state.location`：归属地<br>`state.isp`：运营商<br>`state.source`：数据来源<br>`state.localAddresses`：局域网地址列表 | network | — |
+| `network.load` | 刷新公网 IP、局域网地址与历史记录。 | — | `state.publicIp`：公网 IP<br>`state.publicSummary`：归属地/运营商摘要<br>`state.publicError`：公网 IP 查询失败原因<br>`state.local`：局域网地址列表<br>`state.history`：历史记录列表 | network | — |
+| `network.clear_history` | 清空本机保存的 IP 查看历史。 | — | `state.history`：空列表<br>`state.historyCount`：0 | — | — |
+
+## system_info
+
+| 动作 | 说明 | 参数 | 返回 | 权限 | 限制 |
+| --- | --- | --- | --- | --- | --- |
+| `system_info.load` | 读取系统信息刷新间隔。 | — | `form.intervalSeconds`：刷新间隔（秒） | — | — |
+| `system_info.save` | 保存系统信息刷新间隔（1~60 秒）。 | `intervalSeconds` | `toast`：“已保存”<br>`close`：保存后关闭 | — | — |
+
+## qr
+
+| 动作 | 说明 | 参数 | 返回 | 权限 | 限制 |
+| --- | --- | --- | --- | --- | --- |
+| `qr.generate` | 在本机生成二维码 PNG data URL。 | `text` | `state.qrImage`：data:image/png;base64,...<br>`state.qrText`：生成时使用的文本 | — | — |
+| `qr.save` | 把文本重新渲染成 PNG 并弹出保存对话框。 | `text` | `toast`：保存结果提示 | files | — |
+
+## web_bookmarks
+
+| 动作 | 说明 | 参数 | 返回 | 权限 | 限制 |
+| --- | --- | --- | --- | --- | --- |
+| `web_bookmarks.load` | 读取全部网址收藏。 | — | `state.bookmarks`：收藏列表<br>`state.count`：数量<br>`state.empty`：是否为空 | — | — |
+| `web_bookmarks.save` | 新增或修改一条网址收藏。 | `id`<br>`title`<br>`url` | `state.bookmarks`：更新后的列表<br>`form`：清空编辑表单 | — | — |
+| `web_bookmarks.delete` | 删除一条网址收藏。 | `id` | `state.bookmarks`：更新后的列表 | — | — |
+| `web_bookmarks.open` | 用系统默认浏览器打开一条收藏。 | `id` | — | — | — |
+| `web_bookmarks.select` | 把一条收藏载入编辑表单。 | `id` | `form.editId`：正在编辑的 id<br>`form.title`：标题<br>`form.url`：网址 | — | — |
+| `web_bookmarks.reset` | 清空新增/编辑表单。 | — | `form`：空表单 | — | — |
+
+## opencode
+
+| 动作 | 说明 | 参数 | 返回 | 权限 | 限制 |
+| --- | --- | --- | --- | --- | --- |
+| `opencode_tool.load` | 读取 OpenCode 工具页配置（含额度 Key 状态）。 | — | `form.apiKey`：已保存的 Key<br>`form.hasApiKey`：是否已保存 Key<br>`form.uninstall`：清理时是否卸载<br>`form.customPaths`：自定义数据目录<br>`form.reinstallCommand`：重装命令 | files | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `opencode_quota.load` | 读取 OpenCode 额度查询配置。 | — | `form.apiKey`：已保存的 Key<br>`form.hasApiKey`：是否已保存 Key | — | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `opencode_quota.save` | 保存 OpenCode 额度 Key，并顺带查询一次。 | `apiKey`<br>`close` | `form.hasApiKey`：是否已保存 Key | — | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+
+## app_traces
+
+| 动作 | 说明 | 参数 | 返回 | 权限 | 限制 |
+| --- | --- | --- | --- | --- | --- |
+| `app_traces.load` | 读取应用清理设置。 | — | `form.uninstall`：是否卸载<br>`form.customPaths`：自定义目录<br>`form.reinstallCommand`：重装命令 | files | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `app_traces.save_settings` | 保存应用清理设置。 | `customPaths`<br>`reinstallCommand` | — | files | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `app_traces.scan` | 按插件清理规则扫描应用数据与缓存。 | `customPaths` | `state.locations`：扫描到的位置<br>`state.existsCount`：存在的目录数<br>`state.totalBytes`：总大小 | files | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 300s |
+| `app_traces.clean` | 清理扫描到的应用数据，可选卸载。 | `customPaths`<br>`uninstall` | — | files | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 600s |
+| `app_traces.kill_processes` | 结束占用的应用进程。 | — | — | process | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 120s |
+| `app_traces.reinstall` | 执行插件配置的重装命令。 | `reinstallCommand` | — | process | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 960s |
+
+## cleaner
+
+| 动作 | 说明 | 参数 | 返回 | 权限 | 限制 |
+| --- | --- | --- | --- | --- | --- |
+| `cleaner.scan` | 扫描全部清理项并返回可清理大小。 | — | `state.categories`：清理项列表<br>`state.totalBytes`：总大小<br>`state.totalFiles`：总文件数<br>`form.selected`：默认勾选状态 | files | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 300s |
+| `cleaner.clean` | 清理选中的项目，完成后重新扫描。 | `ids`<br>`selection` | `state.lastFreedBytes`：本次释放字节数<br>`state.lastFailed`：失败项数<br>`state.categories`：刷新后的列表 | files | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 900s |
+
+## hosts
+
+| 动作 | 说明 | 参数 | 返回 | 权限 | 限制 |
+| --- | --- | --- | --- | --- | --- |
+| `hosts.load` | 读取并解析系统 hosts 文件。 | — | `state.entries`：hosts 条目<br>`state.elevated`：是否有管理员权限<br>`form.text`：原始文本 | files | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `hosts.save` | 把编辑器文本写入系统 hosts 文件。 | `text` | — | files | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 600s |
+| `hosts.apply` | 按条目操作（新增/修改/启停/删除）更新 hosts。 | `op`<br>`entry`<br>`enabled`<br>`ip`<br>`hostnames`<br>`comment`<br>`text` | — | files | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+
+## startup
+
+| 动作 | 说明 | 参数 | 返回 | 权限 | 限制 |
+| --- | --- | --- | --- | --- | --- |
+| `startup.load` | 列出注册表 Run 与启动文件夹里的登录启动项。 | — | `state.items`：启动项列表<br>`state.count`：数量 | process | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `startup.set_enabled` | 启用或停用一个启动项。 | `item`<br>`enabled` | — | process | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `startup.delete` | 删除一个启动项。 | `item` | — | process | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `startup.add` | 新增一个登录启动项。 | `name`<br>`command`<br>`scope` | — | process | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `startup.copy_command` | 复制某个启动项的启动命令到剪贴板。 | `item` | — | clipboard | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `startup.export` | 把当前启动项列表导出成文本文件。 | — | `toast`：导出结果提示 | files | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 600s |
+
+## input
+
+| 动作 | 说明 | 参数 | 返回 | 权限 | 限制 |
+| --- | --- | --- | --- | --- | --- |
+| `input.keyboard.start` | 开始全局键盘捕获，返回会话 id 与按键状态通道。仅 Windows、仅插件页前台。 | — | `state.sessionId`：捕获会话 id<br>`state.captureSession`：与 sessionId 相同的便捷字段<br>`state.pressedCount`：当前按下的键数 | audio.output、input.keyboard | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 60s |
+| `input.keyboard.stop` | 停止全局键盘捕获并归还系统键盘。 | `id` | — | input.keyboard | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 60s |
+| `input.keyboard.diagnostics` | 读取捕获会话的原生运行快照。 | `id` | — | input.keyboard | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+
+## audio
+
+| 动作 | 说明 | 参数 | 返回 | 权限 | 限制 |
+| --- | --- | --- | --- | --- | --- |
+| `audio.synth.start` | 打开（或复用）合成音频设备，与键盘捕获共用同一套音源。 | `volume`<br>`instrument` | — | audio.output | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 60s |
+| `audio.synth.stop` | 关闭合成音频设备；捕获期间原生层会忽略。 | — | — | audio.output | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `audio.synth.note_on` | 播放一个音符（不经过键盘钩子）。 | `vk`<br>`scan`<br>`volume` | — | audio.output | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `audio.synth.note_off` | 停止一个音符；当前原生音源为一次性采样，保留该动作用于以后的可持续音色。 | `vk` | — | audio.output | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `audio.synth.set_instrument` | 切换合成音色。 | `instrument` | — | audio.output | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `audio.synth.set_volume` | 设置合成音量。 | `volume` | — | audio.output | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `audio.sequence.play` | 播放一段音符序列，并在任务中心登记执行记录；支持进度与取消。 | `notes`<br>`bpm`<br>`instrument`<br>`volume`<br>`label` | `state.runId`：序列 runId<br>`state.taskId`：任务中心记录 id<br>`state.noteCount`：音符数<br>`state.durationMs`：预计总时长 | audio.output | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 60s |
+| `audio.sequence.stop` | 停止当前插件或指定 runId 的音频序列。 | `runId` | `state.stoppedCount`：停止数量 | audio.output | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `audio.sequence.status` | 查询当前插件的音频序列进度。 | — | `state.runs`：正在播放的序列列表<br>`state.count`：数量 | audio.output | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+
+## sqlite
+
+| 动作 | 说明 | 参数 | 返回 | 权限 | 限制 |
+| --- | --- | --- | --- | --- | --- |
+| `sqlite.open` | 打开用户选中的 SQLite 文件并建立插件会话。 | `path` | `state.sessionId`：会话 id<br>`state.dbPath`：数据库路径<br>`state.tables`：表列表 | files | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 120s |
+| `sqlite.close` | 关闭数据库会话。 | `id` | — | files | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 120s |
+| `sqlite.tables` | 重新读取表列表。 | `id` | — | files | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 120s |
+| `sqlite.table` | 读取一张表的列与分页数据。 | `id`<br>`table`<br>`page` | — | files | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 120s |
+| `sqlite.page` | 上一页 / 下一页。 | `id`<br>`table`<br>`page`<br>`direction` | — | files | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 120s |
+| `sqlite.row.load` | 读取一行到编辑表单。 | `id`<br>`table`<br>`rowid` | — | files | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 120s |
+| `sqlite.row.blank` | 为新增打开空白行表单。 | `id`<br>`table` | — | files | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 120s |
+| `sqlite.row.insert` | 插入一行并刷新当前页。 | `id`<br>`table`<br>`values`<br>`page` | — | files | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 120s |
+| `sqlite.row.update` | 按 rowid 更新一行。 | `id`<br>`table`<br>`rowid`<br>`values`<br>`page` | — | files | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 120s |
+| `sqlite.row.delete` | 按 rowid 删除一行。 | `id`<br>`table`<br>`rowid`<br>`page` | — | files | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 120s |
+| `sqlite.exec` | 执行原始 SQL（页面必须二次确认）。 | `id`<br>`sql` | `state.sqlKind`：select / mutate<br>`state.sqlColumns`：结果列<br>`state.sqlRows`：结果行<br>`state.sqlAffected`：影响行数 | files | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 120s |
+
+## server_manager
+
+| 动作 | 说明 | 参数 | 返回 | 权限 | 限制 |
+| --- | --- | --- | --- | --- | --- |
+| `server_manager.config.get` | 读取 server-manager SSH 连接配置。 | — | `form.host`：主机<br>`form.user`：用户<br>`form.port`：端口<br>`form.identityFile`：私钥路径<br>`form.knownHostsFile`：known_hosts 路径<br>`form.remoteBinary`：远端 CLI 路径 | — | 仅 com.dqq.server_manager；超时 60s |
+| `server_manager.config.set` | 保存 server-manager SSH 连接配置。 | `host`<br>`user`<br>`port`<br>`identityFile`<br>`knownHostsFile`<br>`remoteBinary` | — | — | 仅 com.dqq.server_manager；超时 60s |
+| `server_manager.ping` | 探测远端 CLI 是否可用。 | — | — | — | 仅 com.dqq.server_manager；超时 60s |
+| `server_manager.env` | 读取远端环境信息。 | — | — | — | 仅 com.dqq.server_manager；超时 60s |
+| `server_manager.apps.list` | 列出远端受管应用。 | — | — | — | 仅 com.dqq.server_manager；超时 60s |
+| `server_manager.apps.show` | 查看单个应用详情。 | `id` | — | — | 仅 com.dqq.server_manager；超时 60s |
+| `server_manager.apps.deploy` | 部署指定版本。 | `id`<br>`version` | — | — | 仅 com.dqq.server_manager；超时 600s |
+| `server_manager.apps.start` | 应用生命周期：start。 | `id` | — | — | 仅 com.dqq.server_manager；超时 300s |
+| `server_manager.apps.stop` | 应用生命周期：stop。 | `id` | — | — | 仅 com.dqq.server_manager；超时 300s |
+| `server_manager.apps.restart` | 应用生命周期：restart。 | `id` | — | — | 仅 com.dqq.server_manager；超时 300s |
+| `server_manager.apps.rollback` | 应用生命周期：rollback。 | `id` | — | — | 仅 com.dqq.server_manager；超时 600s |
+| `server_manager.apps.logs` | 读取应用日志。 | `id`<br>`lines` | — | — | 仅 com.dqq.server_manager；超时 120s |
+| `server_manager.apps.health` | 读取应用健康状态。 | `id` | — | — | 仅 com.dqq.server_manager；超时 120s |

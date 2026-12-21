@@ -1,0 +1,22 @@
+name: dobuilder_module_core
+description: "内置模块内核（纯 Dart）：提醒/任务/数据大盘的共享快照契约与 cube 能力描述符。"
+publish_to: none
+version: 0.1.0
+
+# 纯 Dart：不 import Flutter、不读主仓 lib/。
+# CLI 与 Flutter 各自注入 backends，能力 spec 与参数校验只在这里写一次。
+environment:
+  sdk: ^3.13.4
+
+dependencies:
+  dobuilder_capability_core:
+    path: ../capability_core
+  dobuilder_reminder_core:
+    path: ../reminder_core
+  dobuilder_task_core:
+    path: ../task_core
+  http: ^1.6.0
+  path: ^1.9.1
+
+dev_dependencies:
+  test: ^1.31.0

@@ -1,0 +1,512 @@
+import 'dart:async';
+
+import 'package:dobuilder_plugin_core/plugin_core.dart';
+import 'package:flutter/material.dart';
+
+import '../../../core/app_feedback.dart';
+import '../../../core/app_logger.dart';
+import '../../../services/plugins/plugin_action.dart';
+import '../../../widgets/plugin_ui/plugin_page_host.dart';
+import '../../../widgets/plugin_ui/plugin_ui_controller.dart';
+import '../../../widgets/plugin_ui/plugin_ui_renderer.dart';
+import '../application/dashboard_service.dart';
+import '../domain/dashboard_metric.dart';
+import '../domain/dashboard_panel.dart';
+
+/// 卡片动作调度器的工厂。
+///
+/// 每块挂载的卡片、每个配置弹窗各拿一个实例：包内 QuickJS 引擎跟着宿主
+/// 生命周期释放，不跨页面共享。
+typedef DashboardDispatcherFactory = PluginActionDispatcher Function();
+
+/// 一块面板用 `ui.json` 提供的卡片组件与配置界面。
+///
+/// 卡片与配置都只描述数据与交互，外壳尺寸、栅格与三态仍由数据大盘控制。
+/// [dispatcher] / [dispatcherFactory] 是插件自己的动作执行器；宿主的
+/// `dashboard.*` 动作由这里补齐。动态面板优先用 [dispatcherFactory]，避免
+/// 装配期就创建 QuickJS 引擎。
+class DashboardCardUiBinding {
+  const DashboardCardUiBinding({
+    required this.pluginId,
+    this.card,
+    this.settings,
+    this.dispatcher,
+    this.dispatcherFactory,
+    this.imageResolver,
+    this.tick,
+  }) : assert(card != null || settings != null, '卡片与配置界面至少提供一份');
+
+  final String pluginId;
+
+  /// 卡片 ui.json，根组件由 `PluginUiRenderer` 渲染；仅提供配置界面的面板为 null。
+  final PluginUiDocument? card;
+
+  /// 可选的配置界面 ui.json，由宿主弹窗承载（对应 Android configure activity）。
+  final PluginUiDocument? settings;
+
+  /// 固定执行器（内置 DSL 卡片用）。
+  final PluginActionDispatcher? dispatcher;
+
+  /// 按需创建执行器（已安装插件用）；调用方负责释放。
+  final DashboardDispatcherFactory? dispatcherFactory;
+
+  /// 包内图片路径解析器。
+  final PluginImageResolver? imageResolver;
+
+  /// 可选定时刷新声明；由宿主 tick 调插件动作。
+  final PluginDashboardTick? tick;
+
+  PluginActionDispatcher? createDispatcher() =>
+      dispatcherFactory?.call() ?? dispatcher;
+
+  bool get hasCountdown {
+    final document = card;
+    return document != null && _containsCountdown(document.root);
+  }
+
+  static bool _containsCountdown(PluginUiNode node) {
+    for (final value in node.props.values) {
+      if (value is Map && value['format'] == 'countdown') {
+        return true;
+      }
+    }
+    for (final child in node.children) {
+      if (_containsCountdown(child)) {
+        return true;
+      }
+    }
+    return false;
+  }
+}
+
+/// 用 ui.json 组件树渲染一块面板。
+///
+/// 宿主把快照里的指标注入控制器的 `state.metrics`，把顶部/页面区分注入
+/// `env.compact`；插件不需要知道 `DashboardService` 的存在。
+class DashboardCardUiHost extends StatefulWidget {
+  const DashboardCardUiHost({
+    super.key,
+    required this.binding,
+    required this.service,
+    required this.panel,
+    required this.compact,
+    this.onOpenSettings,
+  });
+
+  final DashboardCardUiBinding binding;
+  final DashboardService service;
+  final DashboardPanel panel;
+  final bool compact;
+  final VoidCallback? onOpenSettings;
+
+  @override
+  State<DashboardCardUiHost> createState() => _DashboardCardUiHostState();
+}
+
+class _DashboardCardUiHostState extends State<DashboardCardUiHost>
+    with WidgetsBindingObserver {
+  late PluginUiController _controller;
+  PluginActionDispatcher? _dispatcher;
+  bool _ownsDispatcher = false;
+
+  Timer? _actionTimer;
+  Timer? _repaintTimer;
+  bool _tickInFlight = false;
+  int _tickFailures = 0;
+  bool _paused = false;
+  bool _disposed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _controller = _buildController();
+    widget.service.addListener(_onServiceChanged);
+    unawaited(_bootstrap());
+  }
+
+  Future<void> _bootstrap() async {
+    await _controller.load();
+    if (!mounted || _disposed) {
+      return;
+    }
+    _startTicks();
+  }
+
+  PluginUiController _buildController() {
+    _disposeDispatcher();
+    final dispatcher = widget.binding.createDispatcher();
+    _dispatcher = dispatcher;
+    _ownsDispatcher =
+        widget.binding.dispatcherFactory != null && dispatcher != null;
+    return PluginUiController(
+      pluginId: widget.binding.pluginId,
+      document: widget.binding.card!,
+      dispatcher: DashboardCardDispatcher(
+        service: widget.service,
+        delegate: dispatcher,
+        onOpenSettings: widget.onOpenSettings,
+      ),
+      env: <String, Object?>{'compact': widget.compact},
+      initialState: _state(),
+      onToast: (message) => showGlobalAppMessage(message),
+    );
+  }
+
+  Map<String, Object?> _state() {
+    final sourceId = widget.panel.dataSourceId;
+    final result = sourceId == null
+        ? null
+        : widget.service.snapshot.results[sourceId];
+    final metrics = widget.service.metricsForPanel(widget.panel);
+    return <String, Object?>{
+      'panel': <String, Object?>{
+        'id': widget.panel.id,
+        'title': widget.panel.title,
+        'description': widget.panel.description,
+      },
+      'metrics': _metricTree(metrics),
+      'metric': metrics.isEmpty ? null : _metricPayload(metrics.values.first),
+      'result': <String, Object?>{
+        'ok': result?.ok ?? false,
+        'message': result?.message ?? '',
+      },
+    };
+  }
+
+  /// 指标 id 含点号，按 `.` 拆成嵌套 map，才能被 DSL 的路径解析器逐段读取。
+  static Map<String, Object?> _metricTree(
+    Map<String, DashboardMetric> metrics,
+  ) {
+    final root = <String, Object?>{};
+    for (final entry in metrics.entries) {
+      final segments = entry.key.split('.');
+      var node = root;
+      for (final segment in segments.take(segments.length - 1)) {
+        final child = node[segment];
+        if (child is Map<String, Object?>) {
+          node = child;
+        } else {
+          final created = <String, Object?>{};
+          node[segment] = created;
+          node = created;
+        }
+      }
+      node[segments.last] = _metricPayload(entry.value);
+    }
+    return root;
+  }
+
+  /// 单块指标的通用字段；`state.metric` 取面板的第一个可用指标，供
+  /// 单指标卡片用同一份 `ui.json` 复用在多个面板上。
+  static Map<String, Object?> _metricPayload(DashboardMetric metric) {
+    return <String, Object?>{
+      'id': metric.id,
+      'label': metric.label,
+      'value': metric.value,
+      'text': metric.text,
+      'unit': metric.unit,
+      'ratio': metric.ratio,
+      'status': metric.status.name,
+      'updatedAt': metric.updatedAt.toIso8601String(),
+    };
+  }
+
+  void _onServiceChanged() {
+    if (!mounted) {
+      return;
+    }
+    // 只覆盖宿主负责的几块数据，保留 onLoad / 动作写回的 state 字段。
+    final state = _state();
+    _controller.state['panel'] = state['panel'];
+    _controller.state['metrics'] = state['metrics'];
+    _controller.state['metric'] = state['metric'];
+    _controller.state['result'] = state['result'];
+    _controller.notifyStateChanged();
+    // 插件配置保存后宿主会通知一次；顺手补跑 tick，配色立即生效。
+    final tick = widget.binding.tick;
+    if (tick != null) {
+      unawaited(_runTick(tick));
+    }
+  }
+
+  /// 启动宿主 tick：动作按 `intervalSeconds` 调插件，倒计时每秒本地重绘。
+  ///
+  /// 倒计时不需要每秒进 QuickJS：插件动作返回切换时间戳，DSL 用
+  /// `format: countdown` 在 Dart 侧算文本。
+  void _startTicks() {
+    final tick = widget.binding.tick;
+    if (tick == null || widget.binding.card == null) {
+      return;
+    }
+    _actionTimer?.cancel();
+    _repaintTimer?.cancel();
+    _actionTimer = Timer.periodic(
+      Duration(seconds: tick.intervalSeconds),
+      (_) => unawaited(_runTick(tick)),
+    );
+    if (widget.binding.hasCountdown) {
+      _repaintTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (!_paused && !_disposed) {
+          _controller.notifyStateChanged();
+        }
+      });
+    }
+  }
+
+  Future<void> _runTick(PluginDashboardTick tick) async {
+    if (_paused || _disposed || _tickInFlight) {
+      return;
+    }
+    _tickInFlight = true;
+    try {
+      final result = await _controller.runSilently(tick.action);
+      if (_disposed) {
+        return;
+      }
+      if (result.ok) {
+        _tickFailures = 0;
+        return;
+      }
+      _tickFailures++;
+      AppLogger.instance.warn(
+        'Dashboard',
+        '面板 ${widget.panel.id} 的定时动作 ${tick.action} 失败'
+            '（连续 $_tickFailures 次）：${result.message ?? result.code ?? ''}',
+      );
+      if (_tickFailures >= 3) {
+        _actionTimer?.cancel();
+        _actionTimer = null;
+      }
+    } finally {
+      _tickInFlight = false;
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final paused =
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.detached ||
+        state == AppLifecycleState.hidden;
+    if (_paused == paused) {
+      return;
+    }
+    _paused = paused;
+    if (!paused) {
+      final tick = widget.binding.tick;
+      if (tick != null) {
+        unawaited(_runTick(tick));
+      }
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant DashboardCardUiHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.binding == widget.binding &&
+        oldWidget.panel.id == widget.panel.id &&
+        oldWidget.compact == widget.compact &&
+        oldWidget.service == widget.service &&
+        oldWidget.onOpenSettings == widget.onOpenSettings) {
+      return;
+    }
+    oldWidget.service.removeListener(_onServiceChanged);
+    _actionTimer?.cancel();
+    _repaintTimer?.cancel();
+    _controller.dispose();
+    _controller = _buildController();
+    widget.service.addListener(_onServiceChanged);
+    unawaited(_bootstrap());
+  }
+
+  void _disposeDispatcher() {
+    final dispatcher = _dispatcher;
+    _dispatcher = null;
+    if (_ownsDispatcher && dispatcher is DisposablePluginActionDispatcher) {
+      dispatcher.dispose();
+    }
+    _ownsDispatcher = false;
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    WidgetsBinding.instance.removeObserver(this);
+    _actionTimer?.cancel();
+    _repaintTimer?.cancel();
+    widget.service.removeListener(_onServiceChanged);
+    _controller.dispose();
+    _disposeDispatcher();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        widget.compact ? 10 : 12,
+        widget.compact ? 8 : 10,
+        widget.compact ? 10 : 12,
+        widget.compact ? 8 : 10,
+      ),
+      child: ListenableBuilder(
+        listenable: _controller,
+        builder: (context, _) => PluginUiRenderer(
+          pluginId: widget.binding.pluginId,
+          controller: _controller,
+          node: widget.binding.card!.root,
+          imageResolver: widget.binding.imageResolver,
+        ),
+      ),
+    );
+  }
+}
+
+/// 宿主补进插件动作的 `dashboard.*` 部分；其余委托给插件自己的执行器。
+class DashboardCardDispatcher
+    implements DisposablePluginActionDispatcher, PluginActionTimeoutProvider {
+  const DashboardCardDispatcher({
+    required this.service,
+    required this.delegate,
+    required this.onOpenSettings,
+  });
+
+  final DashboardService service;
+  final PluginActionDispatcher? delegate;
+  final VoidCallback? onOpenSettings;
+
+  @override
+  Future<PluginActionResult> dispatch(
+    String action,
+    Map<String, Object?> params, {
+    PluginActionReporter? reporter,
+  }) async {
+    switch (action) {
+      case 'dashboard.refresh':
+        await service.refreshNow();
+        return const PluginActionResult();
+      // 旧文档曾使用 camelCase 的非法动作 id，保留兼容别名但不再推荐。
+      case 'dashboard.open_settings' || 'dashboard.openSettings':
+        onOpenSettings?.call();
+        return const PluginActionResult();
+      default:
+        final dispatcher = delegate;
+        if (dispatcher == null) {
+          return PluginActionResult.failure(
+            '未注册动作「$action」',
+            code: 'action_unknown',
+          );
+        }
+        return dispatcher.dispatch(action, params, reporter: reporter);
+    }
+  }
+
+  @override
+  Duration? timeoutFor(String action) {
+    final dispatcher = delegate;
+    if (dispatcher is PluginActionTimeoutProvider) {
+      return (dispatcher as PluginActionTimeoutProvider).timeoutFor(action);
+    }
+    return null;
+  }
+
+  @override
+  void dispose() {
+    final dispatcher = delegate;
+    if (dispatcher is DisposablePluginActionDispatcher) {
+      dispatcher.dispose();
+    }
+  }
+}
+
+/// 在宿主弹窗里打开一块面板的配置界面。
+///
+/// 表单、onLoad、保存动作与关闭都复用 `PluginPageHost` 的既有语义。
+Future<void> showDashboardCardSettingsDialog(
+  BuildContext context, {
+  required DashboardCardUiBinding binding,
+  required DashboardService service,
+  required DashboardPanel panel,
+}) {
+  final document = binding.settings;
+  if (document == null) {
+    return Future.value();
+  }
+  return showDialog<void>(
+    context: context,
+    builder: (_) => _DashboardCardSettingsDialog(
+      document: document,
+      binding: binding,
+      service: service,
+      panel: panel,
+    ),
+  );
+}
+
+/// 设置弹窗自己持有插件执行器：每打开一次建一个 QuickJS 引擎，关闭即释放。
+class _DashboardCardSettingsDialog extends StatefulWidget {
+  const _DashboardCardSettingsDialog({
+    required this.document,
+    required this.binding,
+    required this.service,
+    required this.panel,
+  });
+
+  final PluginUiDocument document;
+  final DashboardCardUiBinding binding;
+  final DashboardService service;
+  final DashboardPanel panel;
+
+  @override
+  State<_DashboardCardSettingsDialog> createState() =>
+      _DashboardCardSettingsDialogState();
+}
+
+class _DashboardCardSettingsDialogState
+    extends State<_DashboardCardSettingsDialog> {
+  late final PluginActionDispatcher _dispatcher;
+
+  @override
+  void initState() {
+    super.initState();
+    _dispatcher = DashboardCardDispatcher(
+      service: widget.service,
+      delegate: widget.binding.createDispatcher(),
+      onOpenSettings: null,
+    );
+  }
+
+  @override
+  void dispose() {
+    final dispatcher = _dispatcher;
+    if (dispatcher is DisposablePluginActionDispatcher) {
+      dispatcher.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      child: SizedBox(
+        width: 520,
+        child: PluginPageHost(
+          pluginId: widget.binding.pluginId,
+          document: widget.document,
+          dispatcher: _dispatcher,
+          env: const <String, Object?>{'compact': false},
+          initialState: <String, Object?>{
+            'panel': <String, Object?>{
+              'id': widget.panel.id,
+              'title': widget.panel.title,
+            },
+          },
+          imageResolver: widget.binding.imageResolver,
+          onClose: () => Navigator.of(context).pop(),
+        ),
+      ),
+    );
+  }
+}

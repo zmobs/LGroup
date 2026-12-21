@@ -1,0 +1,277 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dobuilder.local/schema/manifest.schema.json",
+  "title": "DoBuilder plugin manifest",
+  "description": "DoBuilder 插件 manifest（schemaVersion / apiVersion = 1）。",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "apiVersion",
+    "id",
+    "name",
+    "version",
+    "uses"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "type": "integer",
+      "const": 1,
+      "description": "manifest 结构版本，目前只接受 1"
+    },
+    "apiVersion": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1,
+      "description": "Host API 兼容版本"
+    },
+    "hostApiVersion": {
+      "type": "integer",
+      "description": "市场索引字段；插件包里可省略"
+    },
+    "uiSchemaVersion": {
+      "type": "integer",
+      "description": "市场索引字段；插件包里可省略"
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(\\.[a-z][a-z0-9_-]*)+$",
+      "minLength": 3,
+      "maxLength": 64,
+      "description": "小写反向域名，如 com.example.demo"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "description": "major.minor.patch"
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 200
+    },
+    "icon": {
+      "type": "string",
+      "pattern": "^(?!.*\\.\\.)[^\\\\:]+\\.png$",
+      "maxLength": 160,
+      "description": "包内 .png 相对路径"
+    },
+    "minAppVersion": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "uiKind": {
+      "type": "string",
+      "enum": [
+        "builtin",
+        "declarative",
+        "script",
+        "web"
+      ]
+    },
+    "builtinId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "maxLength": 64,
+      "description": "uiKind=builtin 时指向宿主内置页"
+    },
+    "compatibility": {
+      "type": "object",
+      "properties": {
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "primary",
+              "satellite"
+            ]
+          }
+        },
+        "platforms": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "description": "windows / macos / linux"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ui": {
+      "type": "string",
+      "pattern": "^(?!.*\\.\\.)[^\\\\:]+\\.(json|html)$",
+      "maxLength": 160
+    },
+    "cleanup": {
+      "type": "string",
+      "pattern": "^(?!.*\\.\\.)[^\\\\:]+\\.json$",
+      "maxLength": 160
+    },
+    "runtime": {
+      "oneOf": [
+        {
+          "type": "string",
+          "pattern": "^(?!.*\\.\\.)[^\\\\:]+\\.js$"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "entry": {
+              "type": "string",
+              "pattern": "^(?!.*\\.\\.)[^\\\\:]+\\.js$",
+              "maxLength": 160
+            }
+          },
+          "required": [
+            "entry"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$",
+        "maxLength": 64
+      },
+      "description": "main.js 实现的动作名；ui. 前缀保留给宿主"
+    },
+    "uses": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$",
+        "maxLength": 64
+      },
+      "description": "宿主动作白名单；必须全部已注册"
+    },
+    "permissions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "audio.output",
+          "clipboard",
+          "files",
+          "input.keyboard",
+          "native",
+          "network",
+          "notifications",
+          "process",
+          "storage"
+        ]
+      }
+    },
+    "networkHosts": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^(\\*\\.)?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$"
+      },
+      "description": "network 权限可访问的主机白名单，支持 *.example.com"
+    },
+    "dashboard": {
+      "type": "object",
+      "properties": {
+        "contributionId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "panels": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_.]{0,63}$"
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "description": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "icon": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "group": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "priority": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 1000
+              },
+              "display": {
+                "type": "string",
+                "enum": [
+                  "number",
+                  "progress",
+                  "status",
+                  "text",
+                  "dsl"
+                ]
+              },
+              "card": {
+                "type": "string",
+                "pattern": "^(?!.*\\.\\.)[^\\\\:]+\\.json$"
+              },
+              "settings": {
+                "type": "string",
+                "pattern": "^(?!.*\\.\\.)[^\\\\:]+\\.json$"
+              },
+              "metrics": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "dataSource": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$"
+              },
+              "tick": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "maxLength": 64
+                  },
+                  "intervalSeconds": {
+                    "type": "integer",
+                    "minimum": 5,
+                    "maximum": 86400
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 12
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

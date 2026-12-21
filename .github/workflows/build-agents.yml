@@ -1,0 +1,106 @@
+name: Build satellite app bundles
+
+# 分身 Flutter 界面（可选形态）单独出包。无头 worker 已迁到独立仓库
+# dobuilder-agent-worker，它的三平台产物在那里构建与发布，本 workflow 不再产出。
+#
+# 产物：
+#   macOS  app   DoBuilder-Agent-macos-<sha>.zip   Flutter 分身界面
+#
+# macOS runner 按 10 倍分钟计费，只在打 tag 或手动触发时构建，避免每次 push 都烧额度。
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  # 需要写权限：构建成功后把产物作为 Release asset 上传，供本机按 SHA 复用。
+  contents: write
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: desktop
+    # 产物服务器（可选分发通道）：仓库 Variables 里配 DOBUILDER_SERVER_URL、
+    # Secrets 里配 ARTIFACT_TOKEN 才会执行上传；没配就完全跳过，行为与改造前一致。
+    env:
+      ARTIFACT_SERVER: ${{ vars.DOUBUILDER_SERVER_URL }}
+      ARTIFACT_TOKEN: ${{ secrets.ARTIFACT_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # 版本与 ci.yaml 的 quality job 保持一致（同一条版本锁定的理由），
+      # 保证 CI 出的包与本机 Mac 上的 Flutter 完全相同。
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.5'
+          channel: stable
+          cache: true
+
+      # pubspec.yaml 里的 SQLCipher url_pattern 走国内镜像（ghproxy.net），
+      # GitHub runner 直连官方 releases 更快更稳；去掉该行即回退到 package:sqlite3 的默认下载地址。
+      - name: Use direct SQLCipher download
+        run: sed -i '' '/url_pattern:/d' pubspec.yaml
+
+      # 复用本机构建脚本的同一段纯出包逻辑，参数不会漂移。
+      # 产物目录用 runner 临时目录，避免污染 workspace 与 upload-artifact 的扫描范围。
+      - name: Build and sign bundle
+        run: bash tool/build_macos_bundle.sh --release --output "$RUNNER_TEMP/dobuilder-out"
+
+      # 先核对 manifest 里的产物路径与 ad-hoc 签名，再打包上传。
+      - name: Verify bundle
+        run: |
+          APP="$(cat "$RUNNER_TEMP/dobuilder-out/release/.manifest")"
+          test -d "$APP"
+          codesign -v "$APP"
+          plutil -p "$APP/Contents/Info.plist" | grep -q 'com.dobuilder.agent'
+
+      # ditto 打包保留符号链接、扩展属性与 quarantine 之外的元数据，
+      # 直接上传 .app 目录可能丢失 Frameworks 里的 symlink，导致解压后无法启动。
+      - name: Package artifact
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent \
+            "$RUNNER_TEMP/dobuilder-out/release/DoBuilder Agent.app" \
+            "$RUNNER_TEMP/DoBuilder-Agent-macos.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DoBuilder-Agent-macos
+          path: ${{ runner.temp }}/DoBuilder-Agent-macos.zip
+          retention-days: 30
+          if-no-files-found: error
+
+      # 同时上传到 GitHub Release，asset 名带 commit SHA。本机 build_macos.sh
+      # 按当前 HEAD SHA 精确匹配，命中即跳过 flutter build。复用同一段上传脚本，
+      # 避免 CI 与本机的命名/校验规则漂移。GITHUB_TOKEN 由 Actions 自动提供。
+      - name: Publish artifact to Release
+        env:
+          DOBUILDER_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DOBUILDER_GITHUB_REPO: ${{ github.repository }}
+        run: |
+          bash tool/macos_release.sh upload --allow-dirty \
+            --sha "$GITHUB_SHA" \
+            --output "$RUNNER_TEMP/dobuilder-out" \
+            --app "$RUNNER_TEMP/dobuilder-out/release/DoBuilder Agent.app"
+
+      # 产物服务器上传（可选）：`kind=app`。continue-on-error：GitHub Release 已经是
+      # 可用通道，服务端抖动不该让构建变红；失败会在日志里留 curl 的报错。
+      - name: Publish to artifact server
+        if: env.ARTIFACT_TOKEN != '' && env.ARTIFACT_SERVER != ''
+        continue-on-error: true
+        env:
+          ARTIFACT_RUNNER: macos-latest
+        run: |
+          set -euo pipefail
+          arch="$(uname -m)"
+          case "$arch" in
+            arm64) arch=arm64 ;;
+            x86_64) arch=x64 ;;
+            *) echo "未知架构 $arch，跳过产物上传" >&2; exit 0 ;;
+          esac
+          # App 产物原本叫 DoBuilder-Agent-macos.zip（无 SHA），补上后缀再传，
+          # 让桶里的文件名与 Release asset 一致。
+          app_zip="$RUNNER_TEMP/DoBuilder-Agent-macos-$GITHUB_SHA.zip"
+          cp "$RUNNER_TEMP/DoBuilder-Agent-macos.zip" "$app_zip"
+          bash tool/upload_artifact.sh "$app_zip" macos "$arch" app

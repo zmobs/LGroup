@@ -1,0 +1,2399 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dobuilder_plugin_core/plugin_core.dart';
+import 'package:flutter/material.dart';
+
+import '../../core/app_confirm.dart';
+import '../../core/design_tokens.dart';
+import '../code_editor.dart';
+import 'plugin_key_grid.dart';
+import 'plugin_ui_controller.dart';
+import 'plugin_ui_tokens.dart';
+
+/// 把包内相对路径解析成图片；S3 由插件包加载器提供，S2 可以为空。
+typedef PluginImageResolver = ImageProvider? Function(String relativePath);
+
+/// 声明式 UI 渲染器：按 `ui.json` 的节点树构建 Flutter Widget。
+///
+/// 只认白名单组件；未知组件渲染错误占位，不影响其他节点。
+class PluginUiRenderer extends StatelessWidget {
+  const PluginUiRenderer({
+    super.key,
+    required this.pluginId,
+    required this.controller,
+    required this.node,
+    this.imageResolver,
+  });
+
+  final String pluginId;
+  final PluginUiController controller;
+  final PluginUiNode node;
+  final PluginImageResolver? imageResolver;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!controller.isVisible(node.visibleIf)) {
+      return const SizedBox.shrink();
+    }
+    Widget child = _buildNode(context);
+    final padding = _paddingValue(_props['padding']);
+    if (padding > 0) {
+      child = Padding(padding: EdgeInsets.all(padding), child: child);
+    }
+    final width = _num(_props['width']);
+    final height = _num(_props['height']);
+    if (width != null || height != null) {
+      child = SizedBox(
+        width: width?.toDouble(),
+        height: height?.toDouble(),
+        child: child,
+      );
+    }
+    final key = _nodeKey();
+    if (key == null) {
+      return child;
+    }
+    return KeyedSubtree(key: ValueKey<String>(key), child: child);
+  }
+
+  /// 节点身份优先级：显式 `key`（同层唯一，由 `plugin_core` 协议校验）>
+  /// `testKey`（测试钩子）> `id`。
+  String? _nodeKey() {
+    final explicit = node.key?.trim();
+    if (explicit != null && explicit.isNotEmpty) {
+      return 'plugin:$pluginId:key:$explicit';
+    }
+    final testKey = node.testKey;
+    if (testKey != null) {
+      return 'plugin:$pluginId:$testKey';
+    }
+    final nodeId = node.id;
+    return nodeId == null ? null : 'plugin:$pluginId:id:$nodeId';
+  }
+
+  Map<String, Object?> get _props => node.props;
+
+  Widget _buildNode(BuildContext context) {
+    return switch (node.type) {
+      'column' => _buildColumn(context),
+      'row' => _buildRow(context),
+      'section' => _buildSection(context),
+      'divider' => const Divider(height: 1),
+      'spacer' => SizedBox(height: pluginGap(_string(_props['size']))),
+      'text' => _buildText(context),
+      'status' => _buildStatus(context),
+      'progress' => _buildProgress(context),
+      'keyValue' => _buildKeyValue(context),
+      'image' => _buildImage(context),
+      'list' => _buildList(context),
+      'textField' => _buildTextField(context),
+      'codeEditor' => _buildCodeEditor(context),
+      'numberField' => _buildNumberField(context),
+      'select' => _buildSelect(context),
+      'switch' => _buildSwitch(context),
+      'checkbox' => _buildCheckbox(context),
+      'segmented' => _buildSegmented(context),
+      'dataGrid' => _buildDataGrid(context),
+      'keyGrid' => _buildKeyGrid(context),
+      'dynamicForm' => _buildDynamicForm(context),
+      'dialog' => _buildDialog(context),
+      'repeater' => _buildRepeater(context),
+      'button' => _buildButton(context),
+      _ => _buildUnknown(context),
+    };
+  }
+
+  /// 子节点包装：`row` 里无 `flex` 的子节点保持原有松散弹性；
+  /// `column` / `row` 里带 `flex` 的子节点占权重。
+  List<Widget> _visibleChildren(
+    BuildContext context, {
+    bool elasticRow = false,
+    bool elasticColumn = false,
+  }) {
+    final result = <Widget>[];
+    for (final child in node.children) {
+      if (!controller.isVisible(child.visibleIf)) {
+        continue;
+      }
+      final renderer = PluginUiRenderer(
+        pluginId: pluginId,
+        controller: controller,
+        node: child,
+        imageResolver: imageResolver,
+      );
+      final flex = _int(child.props['flex']);
+      if ((elasticRow || elasticColumn) && flex != null) {
+        result.add(Expanded(flex: flex, child: renderer));
+        continue;
+      }
+      if (elasticRow) {
+        result.add(Flexible(fit: FlexFit.loose, child: renderer));
+        continue;
+      }
+      result.add(renderer);
+    }
+    return result;
+  }
+
+  Widget _buildColumn(BuildContext context) {
+    final gap = pluginGap(_string(_props['gap']));
+    final children = _visibleChildren(context, elasticColumn: true);
+    return Column(
+      mainAxisAlignment: pluginMainAlign(_string(_props['justify'])),
+      crossAxisAlignment: pluginCrossAlign(_string(_props['align'])),
+      children: _withVerticalGaps(children, gap),
+    );
+  }
+
+  Widget _buildRow(BuildContext context) {
+    final gap = pluginGap(_string(_props['gap']));
+    final children = _visibleChildren(context, elasticRow: true);
+    if (_bool(_props['wrap'])) {
+      return Wrap(
+        spacing: gap,
+        runSpacing: gap,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: children,
+      );
+    }
+    final spaced = <Widget>[];
+    for (var index = 0; index < children.length; index++) {
+      if (index > 0) {
+        spaced.add(SizedBox(width: gap));
+      }
+      spaced.add(children[index]);
+    }
+    return Row(
+      mainAxisAlignment: pluginMainAlign(_string(_props['justify'])),
+      crossAxisAlignment: pluginCrossAlign(_string(_props['align'])),
+      children: spaced,
+    );
+  }
+
+  Widget _buildSection(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final title = _string(_props['title']) ?? '';
+    final description = _string(_props['description']);
+    final gap = pluginGap(_string(_props['gap']));
+    final children = _visibleChildren(context);
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(AppRadii.md),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Text(
+            title,
+            style: TextStyle(
+              fontSize: AppTextSizes.titleLarge,
+              fontWeight: FontWeight.w600,
+              color: scheme.onSurface,
+            ),
+          ),
+          if (description != null && description.isNotEmpty) ...<Widget>[
+            const SizedBox(height: AppSpacing.xxs),
+            Text(
+              description,
+              style: TextStyle(
+                fontSize: AppTextSizes.small,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+          const SizedBox(height: AppSpacing.sm),
+          ..._withVerticalGaps(children, gap),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildText(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = controller.resolveNodeValue(_props['text'])?.toString() ?? '';
+    final tone = controller.resolveBoundValue(_props['tone']);
+    final family = controller.resolveBoundValue(_props['fontFamily']);
+    final size = controller.resolveBoundValue(_props['fontSize']);
+    final custom = pluginHexColor(
+      controller.resolveBoundValue(_props['color']),
+    );
+    final maxLines = _int(_props['maxLines']);
+    return Text(
+      text,
+      maxLines: maxLines,
+      overflow: maxLines == null ? null : TextOverflow.ellipsis,
+      textAlign: _textAlign(_string(_props['align'])),
+      style: TextStyle(
+        fontSize: size is num
+            ? size.toDouble()
+            : pluginTextSize(_string(_props['size'])),
+        fontWeight: pluginWeight(_string(_props['weight'])),
+        color:
+            custom ??
+            (tone is! String
+                ? scheme.onSurface
+                : pluginToneColor(context, tone)),
+        fontFamily: family is String && family.trim().isNotEmpty
+            ? family
+            : null,
+      ),
+    );
+  }
+
+  Widget _buildStatus(BuildContext context) {
+    final tone = controller.resolveBoundValue(_props['tone']);
+    final rawIcon = controller.resolveBoundValue(_props['icon']);
+    final text = controller.resolveNodeValue(_props['text'])?.toString() ?? '';
+    final color =
+        pluginHexColor(controller.resolveBoundValue(_props['color'])) ??
+        pluginToneColor(context, tone is String ? tone : 'primary');
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Icon(
+          pluginStatusIcon(rawIcon is String ? rawIcon : null),
+          size: 16,
+          color: color,
+        ),
+        const SizedBox(width: AppSpacing.xs),
+        Expanded(
+          child: Text(
+            text,
+            style: TextStyle(fontSize: AppTextSizes.body, color: color),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildProgress(BuildContext context) {
+    final value = controller.resolveBoundValue(_props['value']);
+    final normalized = value is num ? value.clamp(0, 1).toDouble() : 0.0;
+    final label = _string(_props['label']);
+    final rawTone = controller.resolveBoundValue(_props['tone']);
+    final tone = rawTone is String && rawTone.isNotEmpty ? rawTone : 'primary';
+    final thickness = _num(_props['thickness'])?.toDouble() ?? 6.0;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        if (label != null && label.isNotEmpty) ...<Widget>[
+          Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: AppTextSizes.small,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xxs),
+        ],
+        ClipRRect(
+          borderRadius: BorderRadius.circular(AppRadii.pill),
+          child: LinearProgressIndicator(
+            value: normalized,
+            minHeight: thickness.clamp(1, 24).toDouble(),
+            color: pluginToneColor(context, tone),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildKeyValue(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final items = _list(_props['items']);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        for (final raw in items)
+          if (_map(raw) != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxs),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  SizedBox(
+                    width: 108,
+                    child: Text(
+                      _string(_map(raw)!['label']) ?? '',
+                      style: TextStyle(
+                        fontSize: AppTextSizes.small,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      controller
+                              .resolveNodeValue(_map(raw)!['value'])
+                              ?.toString() ??
+                          '',
+                      style: TextStyle(
+                        fontSize: AppTextSizes.body,
+                        color: scheme.onSurface,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+      ],
+    );
+  }
+
+  Widget _buildImage(BuildContext context) {
+    final rawSrc = _props['src'];
+    final resolved = rawSrc is Map
+        ? controller.resolveBoundValue(rawSrc)
+        : rawSrc;
+    final src = resolved is String ? resolved : null;
+    final height = switch (_string(_props['height'])) {
+      'sm' => 80.0,
+      'lg' => 180.0,
+      _ => 120.0,
+    };
+    final fit = switch (_string(_props['fit'])) {
+      'contain' => BoxFit.contain,
+      'fill' => BoxFit.fill,
+      _ => BoxFit.cover,
+    };
+    final provider = _resolveImageProvider(src);
+    if (provider == null) {
+      return Container(
+        height: height,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(AppRadii.md),
+        ),
+        child: Icon(
+          Icons.image_outlined,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+      );
+    }
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(AppRadii.md),
+      child: Image(image: provider, height: height, fit: fit),
+    );
+  }
+
+  /// 包内路径交给 [imageResolver]；`data:image/...;base64,...` 由宿主直接解码。
+  ImageProvider? _resolveImageProvider(String? src) {
+    if (src == null || src.isEmpty) {
+      return null;
+    }
+    if (!src.startsWith('data:image/')) {
+      return imageResolver?.call(src);
+    }
+    final comma = src.indexOf(',');
+    if (comma <= 0) {
+      return null;
+    }
+    final meta = src.substring(0, comma);
+    final payload = src.substring(comma + 1);
+    try {
+      if (!meta.contains(';base64')) {
+        return MemoryImage(
+          Uint8List.fromList(utf8.encode(Uri.decodeComponent(payload))),
+        );
+      }
+      return MemoryImage(base64Decode(payload));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Widget _buildList(BuildContext context) {
+    final template = _node(_props['item']);
+    if (template == null) {
+      return const SizedBox.shrink();
+    }
+    final listEmptyText = _string(_props['emptyText']) ?? '暂无内容';
+    final listKeyField = _string(_props['keyField']) ?? 'id';
+    final source = _props['source'];
+    if (source is Map) {
+      final action = _string(source['action']);
+      if (action != null && action.isNotEmpty) {
+        final rawParams = source['params'];
+        return _PluginPagedList(
+          pluginId: pluginId,
+          controller: controller,
+          node: template,
+          action: action,
+          baseParams: rawParams is Map
+              ? <String, Object?>{
+                  for (final entry in rawParams.entries)
+                    if (entry.key is String) entry.key as String: entry.value,
+                }
+              : const <String, Object?>{},
+          pageSize: _int(_props['pageSize']) ?? 50,
+          itemsKey: _string(_props['itemsKey']) ?? 'items',
+          keyField: listKeyField,
+          emptyText: listEmptyText,
+          imageResolver: imageResolver,
+        );
+      }
+    }
+    final rawItems = _props['items'];
+    final resolved = rawItems is Map
+        ? controller.resolveBoundValue(rawItems)
+        : controller.listValue(_string(rawItems) ?? '');
+    final items = resolved is List
+        ? resolved.cast<Object?>()
+        : const <Object?>[];
+    final itemTemplate = _node(_props['item']);
+    final emptyText = _string(_props['emptyText']) ?? '暂无内容';
+    final keyField = _string(_props['keyField']) ?? 'id';
+    final takenKeys = <String>{};
+    if (items.isEmpty) {
+      return Text(
+        emptyText,
+        style: TextStyle(
+          fontSize: AppTextSizes.body,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+      );
+    }
+    if (itemTemplate == null) {
+      return const SizedBox.shrink();
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        for (var index = 0; index < items.length; index++)
+          _keyedListItem(
+            identity: _itemIdentity(items[index], keyField),
+            taken: takenKeys,
+            index: index,
+            child: PluginUiRenderer(
+              pluginId: pluginId,
+              controller: _ItemControllerView(
+                base: controller,
+                item: items[index],
+                index: index,
+              ),
+              node: itemTemplate,
+              imageResolver: imageResolver,
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// 列表项身份：优先取数据里的 [field]（默认 `id`），取不到退回下标。
+  String? _itemIdentity(Object? item, String field) {
+    if (item is! Map) {
+      return null;
+    }
+    final value = item[field];
+    if (value is String) {
+      final trimmed = value.trim();
+      return trimmed.isEmpty ? null : trimmed;
+    }
+    if (value is num || value is bool) {
+      return value.toString();
+    }
+    return null;
+  }
+
+  /// 同层 key 必须唯一；数据里重复 id 时只有第一个拿 key，其余退回下标，
+  /// 避免插件数据错误直接把宿主断言打崩。
+  Widget _keyedListItem({
+    required String? identity,
+    required Set<String> taken,
+    required int index,
+    required Widget child,
+  }) {
+    if (identity == null || !taken.add(identity)) {
+      return child;
+    }
+    return KeyedSubtree(
+      key: ValueKey<String>('plugin:$pluginId:list:$identity'),
+      child: child,
+    );
+  }
+
+  Widget _buildTextField(BuildContext context) {
+    return _PluginTextField(
+      pluginId: pluginId,
+      controller: controller,
+      bind: _string(_props['bind']) ?? '',
+      label: _string(_props['label']),
+      placeholder: _string(_props['placeholder']),
+      maxLength: _int(_props['maxLength']),
+      multiline: _bool(_props['multiline']),
+      enabled: _props['enabled'] != false,
+      secret: _bool(_props['secret']),
+      testKey: node.testKey,
+    );
+  }
+
+  Widget _buildNumberField(BuildContext context) {
+    return _PluginNumberField(
+      controller: controller,
+      bind: _string(_props['bind']) ?? '',
+      label: _string(_props['label']),
+      min: _num(_props['min']),
+      max: _num(_props['max']),
+      suffix: _string(_props['suffix']),
+      enabled: _props['enabled'] != false,
+    );
+  }
+
+  Widget _buildSelect(BuildContext context) {
+    return _PluginSelectField(
+      controller: controller,
+      bind: _string(_props['bind']) ?? '',
+      label: _string(_props['label']),
+      placeholder: _string(_props['placeholder']),
+      options: _list(_props['options']),
+      onChange: _actionRef(_props['onChange']),
+    );
+  }
+
+  Widget _buildSwitch(BuildContext context) {
+    return _PluginSwitchField(
+      controller: controller,
+      bind: _string(_props['bind']) ?? '',
+      label: _string(_props['label']),
+      description: _string(_props['description']),
+      onChange: _actionRef(_props['onChange']),
+    );
+  }
+
+  Widget _buildRepeater(BuildContext context) {
+    return _PluginRepeaterField(
+      pluginId: pluginId,
+      controller: controller,
+      bind: _string(_props['bind']) ?? '',
+      item: _node(_props['item']),
+      minItems: _int(_props['minItems']) ?? 1,
+      maxItems: _int(_props['maxItems']) ?? 10,
+      itemMaxLength: _int(_props['itemMaxLength']),
+      addLabel: _string(_props['addLabel']) ?? '添加一条',
+      removeLabel: _string(_props['removeLabel']) ?? '删除这条',
+      testKey: node.testKey,
+    );
+  }
+
+  Widget _buildCheckbox(BuildContext context) {
+    final bind = _string(_props['bind']) ?? '';
+    final value = controller.resolvePath(bind) == true;
+    final action = _actionRef(_props['onChange']);
+    return CheckboxListTile(
+      value: value,
+      contentPadding: EdgeInsets.zero,
+      controlAffinity: ListTileControlAffinity.leading,
+      title: Text(_string(_props['label']) ?? ''),
+      subtitle: _string(_props['description']) == null
+          ? null
+          : Text(_string(_props['description'])!),
+      onChanged: (next) {
+        controller.setFormValue(bind, next == true);
+        if (action != null) {
+          unawaited(controller.dispatch(action));
+        }
+      },
+    );
+  }
+
+  Widget _buildSegmented(BuildContext context) {
+    final bind = _string(_props['bind']) ?? '';
+    final options = <_SelectOption>[];
+    for (final raw in _list(_props['options'])) {
+      final map = _map(raw);
+      if (map == null) {
+        continue;
+      }
+      final value = map['value'];
+      final label = _string(map['label']);
+      if (value != null && label != null) {
+        options.add(_SelectOption(value: value, label: label));
+      }
+    }
+    final current = controller.resolvePath(bind);
+    String? selectedKey;
+    final keyByOption = <String, Object?>{};
+    for (var index = 0; index < options.length; index++) {
+      final option = options[index];
+      final key = '$index';
+      keyByOption[key] = option.value;
+      if (selectedKey == null &&
+          (option.value == current ||
+              option.value.toString() == current?.toString())) {
+        selectedKey = key;
+      }
+    }
+    final label = _string(_props['label']);
+    final control = SegmentedButton<String>(
+      segments: <ButtonSegment<String>>[
+        for (var index = 0; index < options.length; index++)
+          ButtonSegment<String>(
+            value: '$index',
+            label: Text(options[index].label),
+          ),
+      ],
+      selected: selectedKey == null ? <String>{} : <String>{selectedKey},
+      onSelectionChanged: (selection) {
+        if (selection.isEmpty) {
+          return;
+        }
+        final key = selection.first;
+        controller.setFormValue(bind, keyByOption[key]);
+      },
+    );
+    if (label == null || label.isEmpty) {
+      return control;
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: AppTextSizes.small,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.xxs),
+        control,
+      ],
+    );
+  }
+
+  Widget _buildCodeEditor(BuildContext context) {
+    return _PluginCodeEditor(
+      pluginId: pluginId,
+      controller: controller,
+      bind: _string(_props['bind']) ?? '',
+      label: _string(_props['label']),
+      placeholder: _string(_props['placeholder']),
+      enabled: _props['enabled'] != false,
+      minLines: _int(_props['minLines']) ?? 6,
+      maxLines: _int(_props['maxLines']) ?? 12,
+      testKey: node.testKey,
+    );
+  }
+
+  Widget _buildDataGrid(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final rawRows = controller.resolveBoundValue(_props['rows']);
+    final rows = rawRows is List ? rawRows.cast<Object?>() : const <Object?>[];
+    final boundColumns = controller.resolveBoundValue(_props['columnsBind']);
+    final rawColumns = boundColumns is List
+        ? boundColumns
+        : _list(_props['columns']);
+    final columns = <_DataGridColumn>[];
+    for (final raw in rawColumns) {
+      final map = _map(raw);
+      if (map == null) {
+        continue;
+      }
+      final key = _string(map['key']);
+      final label = _string(map['label']);
+      if (key == null || label == null) {
+        continue;
+      }
+      columns.add(
+        _DataGridColumn(
+          key: key,
+          label: label,
+          align: _string(map['align']),
+          format: _string(map['format']),
+        ),
+      );
+    }
+    final actions = <_DataGridAction>[];
+    for (final raw in _list(_props['rowActions'])) {
+      final map = _map(raw);
+      final action = _actionRef(map?['onTap']);
+      final label = _string(map?['label']);
+      if (map == null || action == null || label == null) {
+        continue;
+      }
+      actions.add(
+        _DataGridAction(
+          label: label,
+          variant: _string(map['variant']) ?? 'text',
+          action: action,
+          confirm: _map(map['confirm']),
+          disabledIf: _conditionFromRaw(map['disabledIf']),
+        ),
+      );
+    }
+    final emptyText = _string(_props['emptyText']) ?? '暂无数据';
+    if (rows.isEmpty) {
+      return Text(
+        emptyText,
+        style: TextStyle(
+          fontSize: AppTextSizes.body,
+          color: scheme.onSurfaceVariant,
+        ),
+      );
+    }
+    final selectBind = _string(_props['selectBind']);
+    final tableRows = <TableRow>[];
+    tableRows.add(
+      TableRow(
+        decoration: BoxDecoration(color: scheme.surfaceContainerHighest),
+        children: <Widget>[
+          if (selectBind != null) const SizedBox.shrink(),
+          for (final column in columns)
+            _gridCell(
+              context,
+              column.label,
+              bold: true,
+              align: column.align,
+              muted: true,
+            ),
+          if (actions.isNotEmpty)
+            _gridCell(context, '操作', bold: true, muted: true),
+        ],
+      ),
+    );
+    for (var index = 0; index < rows.length; index++) {
+      final row = rows[index];
+      final rowController = _ItemControllerView(
+        base: controller,
+        item: row,
+        index: index,
+      );
+      tableRows.add(
+        TableRow(
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(color: scheme.outlineVariant, width: 0.6),
+            ),
+          ),
+          children: <Widget>[
+            if (selectBind != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxs),
+                child: Checkbox(
+                  value: rowController.resolvePath(selectBind) == true,
+                  onChanged: (next) {
+                    rowController.setFormValue(selectBind, next == true);
+                  },
+                ),
+              ),
+            for (final column in columns)
+              _gridCell(
+                context,
+                controller.formatValue(
+                  rowController.resolvePath('item.${column.key}'),
+                  column.format,
+                ),
+                align: column.align,
+              ),
+            if (actions.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxs),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    for (final action in actions)
+                      _gridActionButton(context, rowController, action),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      );
+    }
+    return Table(
+      columnWidths: <int, TableColumnWidth>{
+        if (selectBind != null) 0: const IntrinsicColumnWidth(),
+        for (var index = 0; index < columns.length; index++)
+          index + (selectBind == null ? 0 : 1): const FlexColumnWidth(),
+        if (actions.isNotEmpty)
+          columns.length + (selectBind == null ? 0 : 1):
+              const IntrinsicColumnWidth(),
+      },
+      defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+      children: tableRows,
+    );
+  }
+
+  Widget _gridCell(
+    BuildContext context,
+    String text, {
+    bool bold = false,
+    String? align,
+    bool muted = false,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.xs,
+        vertical: AppSpacing.xs,
+      ),
+      child: Text(
+        text,
+        maxLines: 3,
+        overflow: TextOverflow.ellipsis,
+        textAlign: _textAlign(align),
+        style: TextStyle(
+          fontSize: bold ? AppTextSizes.small : AppTextSizes.body,
+          fontWeight: bold ? FontWeight.w600 : FontWeight.normal,
+          color: muted ? scheme.onSurfaceVariant : scheme.onSurface,
+        ),
+      ),
+    );
+  }
+
+  Widget _gridActionButton(
+    BuildContext context,
+    PluginUiController rowController,
+    _DataGridAction action,
+  ) {
+    final disabled = rowController.isDisabledBy(action.disabledIf);
+    final resolved = rowController.resolveValue(action.action.params);
+    final params = _map(resolved) ?? const <String, Object?>{};
+    final running = rowController.isBusy(action.action.action, params);
+    final onPressed = disabled || running
+        ? null
+        : () => unawaited(_runGridAction(context, rowController, action));
+    final label = Text(action.label);
+    return switch (action.variant) {
+      'primary' => FilledButton(onPressed: onPressed, child: label),
+      'danger' => FilledButton(
+        style: FilledButton.styleFrom(
+          backgroundColor: Theme.of(context).colorScheme.error,
+          foregroundColor: Theme.of(context).colorScheme.onError,
+        ),
+        onPressed: onPressed,
+        child: label,
+      ),
+      'secondary' => OutlinedButton(onPressed: onPressed, child: label),
+      _ => TextButton(onPressed: onPressed, child: label),
+    };
+  }
+
+  Future<void> _runGridAction(
+    BuildContext context,
+    PluginUiController rowController,
+    _DataGridAction action,
+  ) async {
+    final confirm = action.confirm;
+    if (confirm != null) {
+      final confirmed = await showAppConfirm(
+        context,
+        title: _string(confirm['title']) ?? '确认操作',
+        message: _string(confirm['message']) ?? '',
+        actionLabel: _string(confirm['actionLabel']) ?? '继续',
+      );
+      if (!confirmed) {
+        return;
+      }
+    }
+    await rowController.dispatch(action.action);
+  }
+
+  /// `dynamicForm`：按 `state`/`form` 里的字段描述运行时生成输入项。
+  ///
+  /// 字段描述：`{key, label?, type?, placeholder?, description?, enabled?,
+  /// options?, min?, max?, suffix?, maxLength?, minLines?, maxLines?,
+  /// onChange?}`；`type` 支持 `text`（默认）、`multiline`、`secret` /
+  /// `password`、`number`、`select`、`switch`、`checkbox`、`code`。
+  /// 值读写到 `dynamicForm.bind` + `.` + `key`（例如 `form.row.name`）。
+  Widget _buildKeyGrid(BuildContext context) {
+    final model = PluginKeyGridModel.fromNode(node, controller);
+    if (model == null) {
+      return _buildUnknown(context);
+    }
+    return PluginKeyGrid(
+      model: model,
+      pluginId: pluginId,
+      controller: controller,
+    );
+  }
+
+  Widget _buildDynamicForm(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final raw = controller.resolveBoundValue(_props['fields']);
+    final rawFields = raw is List ? raw : const <Object?>[];
+    final prefix = _string(_props['bind']) ?? '';
+    final seen = <String>{};
+    final children = <Widget>[];
+    for (final rawField in rawFields) {
+      final map = _map(rawField);
+      if (map == null) {
+        continue;
+      }
+      final key = _string(map['key'])?.trim() ?? '';
+      if (key.isEmpty || !seen.add(key)) {
+        continue;
+      }
+      final bind = '$prefix.$key';
+      final label = _string(map['label']) ?? key;
+      final type = _string(map['type']) ?? 'text';
+      final enabled = map['enabled'] != false;
+      final placeholder = _string(map['placeholder']);
+      final onChange = _actionRef(map['onChange']);
+      final Widget field = switch (type) {
+        'number' => _PluginNumberField(
+          controller: controller,
+          bind: bind,
+          label: label,
+          min: _num(map['min']),
+          max: _num(map['max']),
+          suffix: _string(map['suffix']),
+          enabled: enabled,
+        ),
+        'select' => _PluginSelectField(
+          controller: controller,
+          bind: bind,
+          label: label,
+          placeholder: placeholder,
+          options: _list(map['options']),
+        ),
+        'switch' => _PluginSwitchField(
+          controller: controller,
+          bind: bind,
+          label: label,
+          description: _string(map['description']),
+          onChange: onChange,
+        ),
+        'checkbox' => CheckboxListTile(
+          value: controller.resolvePath(bind) == true,
+          contentPadding: EdgeInsets.zero,
+          controlAffinity: ListTileControlAffinity.leading,
+          title: Text(label),
+          subtitle: _string(map['description']) == null
+              ? null
+              : Text(_string(map['description'])!),
+          onChanged: (next) {
+            controller.setFormValue(bind, next == true);
+            if (onChange != null) {
+              unawaited(controller.dispatch(onChange));
+            }
+          },
+        ),
+        'code' || 'codeEditor' => _PluginCodeEditor(
+          pluginId: pluginId,
+          controller: controller,
+          bind: bind,
+          label: label,
+          placeholder: placeholder,
+          enabled: enabled,
+          minLines: _int(map['minLines']) ?? 4,
+          maxLines: _int(map['maxLines']) ?? 10,
+        ),
+        'multiline' || 'textarea' => _PluginTextField(
+          pluginId: pluginId,
+          controller: controller,
+          bind: bind,
+          label: label,
+          placeholder: placeholder,
+          maxLength: _int(map['maxLength']),
+          multiline: true,
+          enabled: enabled,
+        ),
+        'secret' || 'password' => _PluginTextField(
+          pluginId: pluginId,
+          controller: controller,
+          bind: bind,
+          label: label,
+          placeholder: placeholder,
+          maxLength: _int(map['maxLength']),
+          enabled: enabled,
+          secret: true,
+        ),
+        _ => _PluginTextField(
+          pluginId: pluginId,
+          controller: controller,
+          bind: bind,
+          label: label,
+          placeholder: placeholder,
+          maxLength: _int(map['maxLength']),
+          enabled: enabled,
+        ),
+      };
+      children.add(
+        KeyedSubtree(key: ValueKey<String>('dynamic:$key'), child: field),
+      );
+    }
+    if (children.isEmpty) {
+      return Text(
+        _string(_props['emptyText']) ?? '暂无可填写字段',
+        style: TextStyle(
+          fontSize: AppTextSizes.body,
+          color: scheme.onSurfaceVariant,
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: _withVerticalGaps(children, pluginGap(_string(_props['gap']))),
+    );
+  }
+
+  Widget _buildDialog(BuildContext context) {
+    return _PluginDialogHost(
+      pluginId: pluginId,
+      controller: controller,
+      node: node,
+      bind: _string(_props['bind']) ?? '',
+      title: _string(_props['title']) ?? '',
+      description: _string(_props['description']),
+      closeLabel: _string(_props['closeLabel']) ?? '取消',
+      gap: _string(_props['gap']) ?? 'md',
+      imageResolver: imageResolver,
+    );
+  }
+
+  Widget _buildButton(BuildContext context) {
+    final label = _string(_props['label']) ?? '';
+    final variant = _string(_props['variant']) ?? 'secondary';
+    final rawIcon = controller.resolveBoundValue(_props['icon']);
+    final icon = rawIcon is String ? pluginActionIcon(rawIcon) : null;
+    final tooltip = _string(_props['tooltip']);
+    final compact = _bool(_props['compact']);
+    final action = _actionRef(_props['onTap']);
+    final disabledByCondition = controller.isDisabledBy(
+      _conditionFromRaw(_props['disabledIf']),
+    );
+    final resolved = action == null
+        ? null
+        : controller.resolveValue(action.params);
+    final params = _map(resolved) ?? const <String, Object?>{};
+    final running = action != null && controller.isBusy(action.action, params);
+    final onPressed = running || disabledByCondition || action == null
+        ? null
+        : () {
+            unawaited(_runAction(context, action));
+          };
+    if (label.isEmpty && icon != null) {
+      final scheme = Theme.of(context).colorScheme;
+      final color = switch (variant) {
+        'primary' => scheme.primary,
+        'danger' => scheme.error,
+        _ => null,
+      };
+      return IconButton(
+        onPressed: onPressed,
+        icon: Icon(icon),
+        tooltip: tooltip,
+        color: color,
+        padding: compact ? EdgeInsets.zero : null,
+        constraints: compact
+            ? const BoxConstraints.tightFor(width: 24, height: 24)
+            : null,
+        visualDensity: VisualDensity.compact,
+      );
+    }
+    final child = icon == null
+        ? Text(label)
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(icon, size: compact ? 14 : 16),
+              const SizedBox(width: AppSpacing.xxs),
+              Text(label),
+            ],
+          );
+    final compactStyle = compact
+        ? ButtonStyle(
+            minimumSize: const WidgetStatePropertyAll(Size(0, 24)),
+            padding: const WidgetStatePropertyAll(
+              EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+            ),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            visualDensity: VisualDensity.compact,
+          )
+        : null;
+    return switch (variant) {
+      'primary' => FilledButton(
+        style: compactStyle,
+        onPressed: onPressed,
+        child: child,
+      ),
+      'text' => TextButton(
+        style: compactStyle,
+        onPressed: onPressed,
+        child: child,
+      ),
+      'danger' => FilledButton(
+        style: compact
+            ? compactStyle!.merge(
+                FilledButton.styleFrom(
+                  backgroundColor: Theme.of(context).colorScheme.error,
+                  foregroundColor: Theme.of(context).colorScheme.onError,
+                ),
+              )
+            : FilledButton.styleFrom(
+                backgroundColor: Theme.of(context).colorScheme.error,
+                foregroundColor: Theme.of(context).colorScheme.onError,
+              ),
+        onPressed: onPressed,
+        child: child,
+      ),
+      _ => OutlinedButton(
+        style: compactStyle,
+        onPressed: onPressed,
+        child: child,
+      ),
+    };
+  }
+
+  Future<void> _runAction(
+    BuildContext context,
+    PluginUiActionRef action,
+  ) async {
+    final confirm = _map(_props['confirm']);
+    if (confirm != null) {
+      final confirmed = await showAppConfirm(
+        context,
+        title: _string(confirm['title']) ?? '确认操作',
+        message: _string(confirm['message']) ?? '',
+        actionLabel: _string(confirm['actionLabel']) ?? '继续',
+      );
+      if (!confirmed) {
+        return;
+      }
+    }
+    await controller.dispatch(action);
+  }
+
+  Widget _buildUnknown(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.sm),
+      decoration: BoxDecoration(
+        color: scheme.errorContainer,
+        borderRadius: BorderRadius.circular(AppRadii.sm),
+      ),
+      child: Text(
+        '未知组件「${node.type}」',
+        style: TextStyle(
+          fontSize: AppTextSizes.small,
+          color: scheme.onErrorContainer,
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _withVerticalGaps(List<Widget> children, double gap) {
+    if (gap <= 0 || children.length <= 1) {
+      return children;
+    }
+    final result = <Widget>[];
+    for (var index = 0; index < children.length; index++) {
+      if (index > 0) {
+        result.add(SizedBox(height: gap));
+      }
+      result.add(children[index]);
+    }
+    return result;
+  }
+
+  TextAlign _textAlign(String? token) {
+    return switch (token) {
+      'center' => TextAlign.center,
+      'end' => TextAlign.end,
+      _ => TextAlign.start,
+    };
+  }
+
+  String? _string(Object? value) => value is String ? value : null;
+
+  bool _bool(Object? value) => value == true;
+
+  int? _int(Object? value) => value is num ? value.toInt() : null;
+
+  num? _num(Object? value) => value is num ? value : null;
+
+  /// 节点 `padding`：token（xs/sm/md/lg/xl）或 0–96 的数值，统一折成像素。
+  double _paddingValue(Object? value) {
+    if (value is num) {
+      return value.toDouble();
+    }
+    if (value is String) {
+      return pluginGap(value);
+    }
+    return 0;
+  }
+
+  Map<String, Object?>? _map(Object? value) {
+    if (value is! Map) {
+      return null;
+    }
+    final result = <String, Object?>{};
+    for (final entry in value.entries) {
+      final key = entry.key;
+      if (key is String) {
+        result[key] = entry.value;
+      }
+    }
+    return result;
+  }
+
+  List<Object?> _list(Object? value) {
+    if (value is List) {
+      return value.cast<Object?>();
+    }
+    return const <Object?>[];
+  }
+
+  PluginUiNode? _node(Object? value) {
+    final map = _map(value);
+    if (map == null) {
+      return null;
+    }
+    final type = _string(map['type']);
+    if (type == null) {
+      return null;
+    }
+    final children = <PluginUiNode>[];
+    for (final child in _list(map['children'])) {
+      final parsed = _node(child);
+      if (parsed != null) {
+        children.add(parsed);
+      }
+    }
+    return PluginUiNode(
+      type: type,
+      children: children,
+      props: map,
+      testKey: _string(map['testKey']),
+    );
+  }
+
+  PluginUiActionRef? _actionRef(Object? value) {
+    final map = _map(value);
+    if (map == null) {
+      return null;
+    }
+    final action = _string(map['action']);
+    if (action == null || action.isEmpty) {
+      return null;
+    }
+    return PluginUiActionRef(
+      action: action,
+      params: _map(map['params']) ?? const <String, Object?>{},
+    );
+  }
+
+  PluginUiCondition? _conditionFromRaw(Object? value) {
+    final map = _map(value);
+    if (map == null) {
+      return null;
+    }
+    final path = _string(map['path']);
+    if (path == null) {
+      return null;
+    }
+    for (final entry in map.entries) {
+      if (entry.key == 'path') {
+        continue;
+      }
+      final op = PluginUiConditionOp.fromId(entry.key);
+      if (op != null) {
+        return PluginUiCondition(path: path, op: op, value: entry.value);
+      }
+    }
+    return null;
+  }
+}
+
+/// 在 `list` 模板里把当前项注入取值上下文。
+///
+/// 同时把 `form.<key>` 约束到「当前项槽位」`base.form[key][index]`：读取
+/// 从这里取，写入走 [PluginUiController.setFormListItem]，解决列表项里的
+/// 输入组件（开关/勾选/文本框）写不回主控制器 `form` 的问题。
+class _ItemControllerView extends PluginUiController {
+  _ItemControllerView({
+    required this.base,
+    required this.item,
+    required this.index,
+  }) : super(
+         pluginId: base.pluginId,
+         document: base.document,
+         dispatcher: base.dispatcher,
+         env: base.env,
+         initialState: base.state,
+         initialForm: base.form,
+         onToast: base.onToast,
+       );
+
+  final PluginUiController base;
+  final Object? item;
+  final int index;
+
+  /// 列表项里的按钮：参数按当前项解析，执行结果交给页面主控制器。
+  @override
+  Future<void> dispatch(PluginUiActionRef action) {
+    if (action.action == 'ui.close') {
+      return base.dispatch(action);
+    }
+    final resolved = resolveValue(action.params);
+    final params = resolved is Map<String, Object?>
+        ? resolved
+        : const <String, Object?>{};
+    return base.dispatchResolved(action.action, params);
+  }
+
+  @override
+  Object? resolvePath(String path, {Object? item}) {
+    if (path == 'item') {
+      return this.item;
+    }
+    if (path.startsWith('item.')) {
+      Object? current = this.item;
+      for (final segment in path.substring('item.'.length).split('.')) {
+        if (current is Map) {
+          current = current[segment];
+        } else if (current is List) {
+          final position = int.tryParse(segment);
+          if (position == null || position < 0 || position >= current.length) {
+            return null;
+          }
+          current = current[position];
+        } else {
+          return null;
+        }
+      }
+      return current;
+    }
+    if (path.startsWith('form.')) {
+      final parts = path.substring('form.'.length).split('.');
+      final key = parts.first;
+      final list = base.form[key];
+      if (list is! List) {
+        // 列表项里的 `form.<key>` 只对「按行存的数组」做槽位解释；普通的
+        // 全局表单字段（如源码文本）仍按页面主控制器读取，避免行内动作拿到
+        // null 或误读成第 index 行。
+        return baseResolve(path);
+      }
+      Object? current = index < list.length ? list[index] : null;
+      for (final segment in parts.skip(1)) {
+        if (current is Map) {
+          current = current[segment];
+        } else if (current is List) {
+          final position = int.tryParse(segment);
+          if (position == null || position < 0 || position >= current.length) {
+            return null;
+          }
+          current = current[position];
+        } else {
+          return null;
+        }
+      }
+      return current;
+    }
+    return baseResolve(path);
+  }
+
+  @override
+  void setFormValue(String bind, Object? value) {
+    if (!bind.startsWith('form.')) {
+      return;
+    }
+    final parts = bind.substring('form.'.length).split('.');
+    if (parts.isEmpty || parts.first.isEmpty) {
+      return;
+    }
+    final subPath = parts.skip(1).where((part) => part.isNotEmpty).toList();
+    // 列表项的 form 绑定写进主控制器；如果主控制器本身就是列表项视图，
+    // 逐层写入会落到同一槽位。
+    base.setFormListItem(parts.first, index, subPath, value);
+  }
+
+  Object? baseResolve(String path) => super.resolvePath(path);
+}
+
+class _PluginTextField extends StatefulWidget {
+  const _PluginTextField({
+    required this.pluginId,
+    required this.controller,
+    required this.bind,
+    this.label,
+    this.placeholder,
+    this.maxLength,
+    this.multiline = false,
+    this.enabled = true,
+    this.secret = false,
+    this.testKey,
+  });
+
+  final String pluginId;
+  final PluginUiController controller;
+  final String bind;
+  final String? label;
+  final String? placeholder;
+  final int? maxLength;
+  final bool multiline;
+  final bool enabled;
+
+  /// 密钥类输入：用密码框显示，避免 API Key 直接暴露在屏幕上。
+  final bool secret;
+  final String? testKey;
+
+  @override
+  State<_PluginTextField> createState() => _PluginTextFieldState();
+}
+
+class _PluginTextFieldState extends State<_PluginTextField> {
+  late final TextEditingController _text = TextEditingController(
+    text: _current,
+  );
+  final FocusNode _focus = FocusNode();
+
+  String get _current {
+    final value = widget.controller.resolvePath(widget.bind);
+    return value == null ? '' : value.toString();
+  }
+
+  @override
+  void didUpdateWidget(_PluginTextField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_focus.hasFocus && _text.text != _current) {
+      _text.text = _current;
+    }
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      key: widget.testKey == null
+          ? null
+          : ValueKey<String>(
+              'plugin:${widget.pluginId}:${widget.testKey}:input',
+            ),
+      controller: _text,
+      focusNode: _focus,
+      enabled: widget.enabled,
+      maxLength: widget.maxLength,
+      maxLines: widget.multiline ? 4 : 1,
+      minLines: 1,
+      obscureText: widget.secret,
+      onChanged: (value) => widget.controller.setFormValue(widget.bind, value),
+      decoration: InputDecoration(
+        labelText: widget.label,
+        hintText: widget.placeholder,
+        counterText: widget.maxLength == null ? null : '',
+        border: const OutlineInputBorder(),
+        isDense: true,
+      ),
+    );
+  }
+}
+
+class _PluginNumberField extends StatefulWidget {
+  const _PluginNumberField({
+    required this.controller,
+    required this.bind,
+    this.label,
+    this.min,
+    this.max,
+    this.suffix,
+    this.enabled = true,
+  });
+
+  final PluginUiController controller;
+  final String bind;
+  final String? label;
+  final num? min;
+  final num? max;
+  final String? suffix;
+  final bool enabled;
+
+  @override
+  State<_PluginNumberField> createState() => _PluginNumberFieldState();
+}
+
+class _PluginNumberFieldState extends State<_PluginNumberField> {
+  late final TextEditingController _text = TextEditingController(
+    text: _currentText,
+  );
+  final FocusNode _focus = FocusNode();
+  String? _error;
+
+  String get _currentText {
+    final value = widget.controller.resolvePath(widget.bind);
+    if (value is num) {
+      return value is int ? value.toString() : value.toString();
+    }
+    return '';
+  }
+
+  @override
+  void didUpdateWidget(_PluginNumberField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_focus.hasFocus && _text.text != _currentText) {
+      _text.text = _currentText;
+    }
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _onChanged(String value) {
+    final text = value.trim();
+    if (text.isEmpty) {
+      setState(() => _error = null);
+      widget.controller.setFormValue(widget.bind, null);
+      return;
+    }
+    final number = num.tryParse(text);
+    if (number == null) {
+      setState(() => _error = '请输入数字');
+      return;
+    }
+    if (widget.min != null && number < widget.min!) {
+      setState(() => _error = '不能小于 ${widget.min}');
+      return;
+    }
+    if (widget.max != null && number > widget.max!) {
+      setState(() => _error = '不能大于 ${widget.max}');
+      return;
+    }
+    setState(() => _error = null);
+    widget.controller.setFormValue(widget.bind, number);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: _text,
+      focusNode: _focus,
+      enabled: widget.enabled,
+      keyboardType: const TextInputType.numberWithOptions(
+        decimal: true,
+        signed: true,
+      ),
+      onChanged: _onChanged,
+      decoration: InputDecoration(
+        labelText: widget.label,
+        suffixText: widget.suffix,
+        errorText: _error,
+        border: const OutlineInputBorder(),
+        isDense: true,
+      ),
+    );
+  }
+}
+
+class _PluginSelectField extends StatelessWidget {
+  const _PluginSelectField({
+    required this.controller,
+    required this.bind,
+    this.label,
+    this.placeholder,
+    required this.options,
+    this.onChange,
+  });
+
+  final PluginUiController controller;
+  final String bind;
+  final String? label;
+  final String? placeholder;
+  final List<Object?> options;
+  final PluginUiActionRef? onChange;
+
+  @override
+  Widget build(BuildContext context) {
+    final entries = <_SelectOption>[];
+    for (final raw in options) {
+      final map = raw is Map ? raw : null;
+      if (map == null) {
+        continue;
+      }
+      final value = map['value'];
+      final text = map['label'];
+      if (text is String && value != null) {
+        entries.add(_SelectOption(value: value, label: text));
+      }
+    }
+    final current = controller.resolvePath(bind);
+    _SelectOption? selected;
+    for (final entry in entries) {
+      if (entry.value == current ||
+          entry.value.toString() == current?.toString()) {
+        selected = entry;
+        break;
+      }
+    }
+    return InputDecorator(
+      decoration: InputDecoration(
+        labelText: label,
+        border: const OutlineInputBorder(),
+        isDense: true,
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<Object?>(
+          value: selected?.value,
+          isDense: true,
+          isExpanded: true,
+          hint: placeholder == null ? null : Text(placeholder!),
+          items: <DropdownMenuItem<Object?>>[
+            for (final entry in entries)
+              DropdownMenuItem<Object?>(
+                value: entry.value,
+                child: Text(entry.label),
+              ),
+          ],
+          onChanged: (value) {
+            controller.setFormValue(bind, value);
+            final action = onChange;
+            if (action != null) {
+              unawaited(controller.dispatch(action));
+            }
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _SelectOption {
+  const _SelectOption({required this.value, required this.label});
+
+  final Object? value;
+  final String label;
+}
+
+class _PluginSwitchField extends StatelessWidget {
+  const _PluginSwitchField({
+    required this.controller,
+    required this.bind,
+    this.label,
+    this.description,
+    this.onChange,
+  });
+
+  final PluginUiController controller;
+  final String bind;
+  final String? label;
+  final String? description;
+  final PluginUiActionRef? onChange;
+
+  @override
+  Widget build(BuildContext context) {
+    final value = controller.resolvePath(bind) == true;
+    return SwitchListTile(
+      value: value,
+      contentPadding: EdgeInsets.zero,
+      title: Text(label ?? ''),
+      subtitle: description == null ? null : Text(description!),
+      onChanged: (next) {
+        controller.setFormValue(bind, next);
+        final action = onChange;
+        if (action != null) {
+          unawaited(controller.dispatch(action));
+        }
+      },
+    );
+  }
+}
+
+class _PluginRepeaterField extends StatefulWidget {
+  const _PluginRepeaterField({
+    required this.pluginId,
+    required this.controller,
+    required this.bind,
+    required this.item,
+    required this.minItems,
+    required this.maxItems,
+    this.itemMaxLength,
+    required this.addLabel,
+    required this.removeLabel,
+    this.testKey,
+  });
+
+  final String pluginId;
+  final PluginUiController controller;
+  final String bind;
+  final PluginUiNode? item;
+  final int minItems;
+  final int maxItems;
+  final int? itemMaxLength;
+  final String addLabel;
+  final String removeLabel;
+  final String? testKey;
+
+  @override
+  State<_PluginRepeaterField> createState() => _PluginRepeaterFieldState();
+}
+
+class _PluginRepeaterFieldState extends State<_PluginRepeaterField> {
+  final List<TextEditingController> _controllers = <TextEditingController>[];
+
+  /// 每一行的稳定身份；删除中间行时按 id 复用 Element，不让后面的输入框继承
+  /// 前一行残留下来的选区/组合输入状态。
+  final List<int> _rowIds = <int>[];
+  int _nextRowId = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _sync();
+  }
+
+  @override
+  void didUpdateWidget(_PluginRepeaterField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _sync();
+  }
+
+  @override
+  void dispose() {
+    for (final controller in _controllers) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  void _sync() {
+    final values = widget.controller
+        .listValue(widget.bind)
+        .map((value) => value?.toString() ?? '')
+        .toList(growable: false);
+    while (_controllers.length < values.length) {
+      _controllers.add(TextEditingController());
+      _rowIds.add(_nextRowId++);
+    }
+    while (_controllers.length > values.length) {
+      _controllers.removeLast().dispose();
+      if (_rowIds.isNotEmpty) {
+        _rowIds.removeLast();
+      }
+    }
+    for (var index = 0; index < values.length; index++) {
+      if (_controllers[index].text != values[index]) {
+        _controllers[index].text = values[index];
+      }
+    }
+  }
+
+  void _commit() {
+    widget.controller.setFormValue(widget.bind, <String>[
+      for (final controller in _controllers) controller.text,
+    ]);
+  }
+
+  void _add() {
+    if (_controllers.length >= widget.maxItems) {
+      return;
+    }
+    setState(() {
+      _controllers.add(TextEditingController());
+      _rowIds.add(_nextRowId++);
+    });
+    _commit();
+  }
+
+  void _remove(int index) {
+    if (_controllers.length <= widget.minItems) {
+      return;
+    }
+    setState(() {
+      _controllers.removeAt(index).dispose();
+      if (index < _rowIds.length) {
+        _rowIds.removeAt(index);
+      }
+    });
+    _commit();
+  }
+
+  String get _keyPrefix =>
+      'plugin:${widget.pluginId}:${widget.testKey ?? 'repeater'}';
+
+  @override
+  Widget build(BuildContext context) {
+    final itemProps = widget.item?.props ?? const <String, Object?>{};
+    final multiline = itemProps['multiline'] == true;
+    final maxLength =
+        widget.itemMaxLength ??
+        (itemProps['maxLength'] is num
+            ? (itemProps['maxLength']! as num).toInt()
+            : null);
+    final placeholder = itemProps['placeholder'];
+    final canAdd = _controllers.length < widget.maxItems;
+    final canRemove = _controllers.length > widget.minItems;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        for (var index = 0; index < _controllers.length; index++)
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Expanded(
+                  child: TextField(
+                    key: ValueKey<String>(
+                      '$_keyPrefix-row-${_rowIds.length > index ? _rowIds[index] : index}',
+                    ),
+                    controller: _controllers[index],
+                    maxLength: maxLength,
+                    maxLines: multiline ? 4 : 1,
+                    minLines: 1,
+                    onChanged: (_) => _commit(),
+                    decoration: InputDecoration(
+                      hintText: placeholder is String ? placeholder : null,
+                      counterText: maxLength == null ? null : '',
+                      border: const OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  key: ValueKey<String>(
+                    '$_keyPrefix-remove-${_rowIds.length > index ? _rowIds[index] : index}',
+                  ),
+                  tooltip: widget.removeLabel,
+                  onPressed: canRemove ? () => _remove(index) : null,
+                  icon: const Icon(
+                    Icons.remove_circle_outline_rounded,
+                    size: 18,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            key: ValueKey<String>('$_keyPrefix-add'),
+            onPressed: canAdd ? _add : null,
+            icon: const Icon(Icons.add_rounded, size: 17),
+            label: Text(widget.addLabel),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// `dialog` 节点的宿主：`bind` 为真时弹出模态框，关闭或动作写回 false 时收起。
+///
+/// 模态框内容复用同一套渲染器与控制器；`bind` 必须在 `form.*` 下，宿主在
+/// 用户点关闭/遮罩时写回 `false`，动作也可以通过返回 `form` 关闭它。
+class _PluginDialogHost extends StatefulWidget {
+  const _PluginDialogHost({
+    required this.pluginId,
+    required this.controller,
+    required this.node,
+    required this.bind,
+    required this.title,
+    required this.description,
+    required this.closeLabel,
+    required this.gap,
+    required this.imageResolver,
+  });
+
+  final String pluginId;
+  final PluginUiController controller;
+  final PluginUiNode node;
+  final String bind;
+  final String title;
+  final String? description;
+  final String closeLabel;
+  final String gap;
+  final PluginImageResolver? imageResolver;
+
+  @override
+  State<_PluginDialogHost> createState() => _PluginDialogHostState();
+}
+
+class _PluginDialogHostState extends State<_PluginDialogHost> {
+  bool _showing = false;
+  bool _syncScheduled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_onControllerChanged);
+    _scheduleSync();
+  }
+
+  @override
+  void didUpdateWidget(covariant _PluginDialogHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+    }
+    _scheduleSync();
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
+    super.dispose();
+  }
+
+  void _onControllerChanged() => _scheduleSync();
+
+  void _scheduleSync() {
+    if (_syncScheduled) {
+      return;
+    }
+    _syncScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _syncScheduled = false;
+      if (!mounted) {
+        return;
+      }
+      _sync();
+    });
+  }
+
+  void _sync() {
+    final open = widget.controller.resolvePath(widget.bind) == true;
+    if (open && !_showing) {
+      _showing = true;
+      unawaited(_present());
+      return;
+    }
+    if (!open && _showing) {
+      _showing = false;
+      final navigator = Navigator.of(context, rootNavigator: true);
+      if (navigator.canPop()) {
+        navigator.pop();
+      }
+    }
+  }
+
+  Future<void> _present() async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return _PluginDialogContent(
+          pluginId: widget.pluginId,
+          controller: widget.controller,
+          node: widget.node,
+          title: widget.title,
+          description: widget.description,
+          closeLabel: widget.closeLabel,
+          gap: widget.gap,
+          imageResolver: widget.imageResolver,
+        );
+      },
+    );
+    if (!mounted) {
+      return;
+    }
+    _showing = false;
+    if (widget.controller.resolvePath(widget.bind) == true) {
+      widget.controller.setFormValue(widget.bind, false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
+}
+
+class _PluginDialogContent extends StatelessWidget {
+  const _PluginDialogContent({
+    required this.pluginId,
+    required this.controller,
+    required this.node,
+    required this.title,
+    required this.description,
+    required this.closeLabel,
+    required this.gap,
+    required this.imageResolver,
+  });
+
+  final String pluginId;
+  final PluginUiController controller;
+  final PluginUiNode node;
+  final String title;
+  final String? description;
+  final String closeLabel;
+  final String gap;
+  final PluginImageResolver? imageResolver;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final content = PluginUiNode(
+      type: 'column',
+      children: node.children,
+      props: <String, Object?>{'gap': gap},
+    );
+    return AnimatedBuilder(
+      animation: controller,
+      builder: (context, _) {
+        return AlertDialog(
+          title: Row(
+            children: <Widget>[
+              Expanded(child: Text(title)),
+              IconButton(
+                key: ValueKey<String>('plugin:$pluginId:dialog-close'),
+                tooltip: closeLabel,
+                onPressed: () => Navigator.of(context).maybePop(),
+                icon: const Icon(Icons.close_rounded),
+              ),
+            ],
+          ),
+          content: SizedBox(
+            width: 520,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  if (description != null &&
+                      description!.isNotEmpty) ...<Widget>[
+                    Text(
+                      description!,
+                      style: TextStyle(
+                        fontSize: AppTextSizes.small,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.sm),
+                  ],
+                  PluginUiRenderer(
+                    pluginId: pluginId,
+                    controller: controller,
+                    node: content,
+                    imageResolver: imageResolver,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(context).maybePop(),
+              child: Text(closeLabel),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _DataGridColumn {
+  const _DataGridColumn({
+    required this.key,
+    required this.label,
+    this.align,
+    this.format,
+  });
+
+  final String key;
+  final String label;
+  final String? align;
+  final String? format;
+}
+
+class _DataGridAction {
+  const _DataGridAction({
+    required this.label,
+    required this.variant,
+    required this.action,
+    this.confirm,
+    this.disabledIf,
+  });
+
+  final String label;
+  final String variant;
+  final PluginUiActionRef action;
+  final Map<String, Object?>? confirm;
+  final PluginUiCondition? disabledIf;
+}
+
+/// 带行号的多行代码输入，复用日记/工程文件共用的 [CodeEditor]。
+class _PluginCodeEditor extends StatefulWidget {
+  const _PluginCodeEditor({
+    required this.pluginId,
+    required this.controller,
+    required this.bind,
+    this.label,
+    this.placeholder,
+    this.enabled = true,
+    required this.minLines,
+    required this.maxLines,
+    this.testKey,
+  });
+
+  final String pluginId;
+  final PluginUiController controller;
+  final String bind;
+  final String? label;
+  final String? placeholder;
+  final bool enabled;
+  final int minLines;
+  final int maxLines;
+  final String? testKey;
+
+  @override
+  State<_PluginCodeEditor> createState() => _PluginCodeEditorState();
+}
+
+class _PluginCodeEditorState extends State<_PluginCodeEditor> {
+  late final TextEditingController _text = TextEditingController(
+    text: _current,
+  );
+  final FocusNode _focus = FocusNode();
+
+  String get _current {
+    final value = widget.controller.resolvePath(widget.bind);
+    return value == null ? '' : value.toString();
+  }
+
+  @override
+  void didUpdateWidget(_PluginCodeEditor oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_focus.hasFocus && _text.text != _current) {
+      _text.text = _current;
+    }
+  }
+
+  @override
+  void dispose() {
+    _text.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final lines = widget.maxLines < widget.minLines
+        ? widget.minLines
+        : widget.maxLines;
+    final height = (lines * 22 + 28).toDouble().clamp(120.0, 480.0);
+    final editor = Container(
+      key: widget.testKey == null
+          ? null
+          : ValueKey<String>('plugin:${widget.pluginId}:${widget.testKey}'),
+      height: height,
+      decoration: BoxDecoration(
+        border: Border.all(color: scheme.outlineVariant),
+        borderRadius: BorderRadius.circular(AppRadii.sm),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: CodeEditor(
+        controller: _text,
+        focusNode: _focus,
+        style: TextStyle(
+          fontSize: AppTextSizes.body,
+          height: 1.45,
+          fontFamily: 'Consolas',
+          fontFamilyFallback: const <String>['Menlo', 'monospace'],
+          color: scheme.onSurface,
+        ),
+        hintText: widget.placeholder,
+        hintMaxLines: 2,
+        onChanged: (value) =>
+            widget.controller.setFormValue(widget.bind, value),
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.sm,
+          AppSpacing.xs,
+          AppSpacing.sm,
+          AppSpacing.xs,
+        ),
+      ),
+    );
+    final content = widget.enabled
+        ? editor
+        : ExcludeFocus(
+            child: AbsorbPointer(child: Opacity(opacity: 0.55, child: editor)),
+          );
+    final label = widget.label;
+    if (label == null || label.isEmpty) {
+      return content;
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: AppTextSizes.small,
+            color: scheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.xxs),
+        content,
+      ],
+    );
+  }
+}
+
+/// 数据源列表：按页向宿主动作取数，只渲染已加载的窗口。
+class _PluginPagedList extends StatefulWidget {
+  const _PluginPagedList({
+    required this.pluginId,
+    required this.controller,
+    required this.node,
+    required this.action,
+    required this.baseParams,
+    required this.pageSize,
+    required this.itemsKey,
+    required this.keyField,
+    required this.emptyText,
+    this.imageResolver,
+  });
+
+  final String pluginId;
+  final PluginUiController controller;
+  final PluginUiNode node;
+  final String action;
+  final Map<String, Object?> baseParams;
+  final int pageSize;
+  final String itemsKey;
+  final String keyField;
+  final String emptyText;
+  final PluginImageResolver? imageResolver;
+
+  @override
+  State<_PluginPagedList> createState() => _PluginPagedListState();
+}
+
+class _PluginPagedListState extends State<_PluginPagedList> {
+  final List<Object?> _items = <Object?>[];
+  bool _loading = false;
+  bool _hasMore = true;
+  String? _error;
+  int _offset = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadMore());
+  }
+
+  Future<void> _loadMore() async {
+    if (_loading || !_hasMore) {
+      return;
+    }
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    final result = await widget.controller.runSilently(
+      widget.action,
+      <String, Object?>{
+        ...widget.baseParams,
+        'offset': _offset,
+        'limit': widget.pageSize,
+      },
+    );
+    if (!mounted) {
+      return;
+    }
+    if (!result.ok) {
+      setState(() {
+        _loading = false;
+        _error = result.message ?? '加载失败';
+      });
+      return;
+    }
+    final raw = result.state[widget.itemsKey];
+    final rows = raw is List ? raw.cast<Object?>() : const <Object?>[];
+    setState(() {
+      _loading = false;
+      _items.addAll(rows);
+      _offset += rows.length;
+      _hasMore = rows.length >= widget.pageSize;
+    });
+  }
+
+  String? _identity(Object? item) {
+    if (item is! Map) {
+      return null;
+    }
+    final value = item[widget.keyField];
+    if (value is String) {
+      final trimmed = value.trim();
+      return trimmed.isEmpty ? null : trimmed;
+    }
+    if (value is num || value is bool) {
+      return value.toString();
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    if (_items.isEmpty && !_loading && _error == null) {
+      return Text(
+        widget.emptyText,
+        style: TextStyle(
+          fontSize: AppTextSizes.body,
+          color: scheme.onSurfaceVariant,
+        ),
+      );
+    }
+    final taken = <String>{};
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        for (var index = 0; index < _items.length; index++) _item(index, taken),
+        if (_error != null)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.sm),
+            child: Text(
+              _error!,
+              style: TextStyle(
+                fontSize: AppTextSizes.body,
+                color: scheme.error,
+              ),
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.only(top: AppSpacing.sm),
+          child: _loading
+              ? const LinearProgressIndicator(minHeight: 2)
+              : _hasMore
+              ? Align(
+                  alignment: Alignment.center,
+                  child: TextButton(
+                    onPressed: _loadMore,
+                    child: const Text('加载更多'),
+                  ),
+                )
+              : const SizedBox.shrink(),
+        ),
+      ],
+    );
+  }
+
+  Widget _item(int index, Set<String> taken) {
+    final identity = _identity(_items[index]);
+    final renderer = PluginUiRenderer(
+      pluginId: widget.pluginId,
+      controller: _ItemControllerView(
+        base: widget.controller,
+        item: _items[index],
+        index: index,
+      ),
+      node: widget.node,
+      imageResolver: widget.imageResolver,
+    );
+    if (identity == null || !taken.add(identity)) {
+      return renderer;
+    }
+    return KeyedSubtree(
+      key: ValueKey<String>('plugin:${widget.pluginId}:list:$identity'),
+      child: renderer,
+    );
+  }
+}

@@ -1,0 +1,906 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:dobuilder_app_kit/core/formatters.dart';
+import 'package:dobuilder_app_kit/core/theme.dart';
+import 'package:dobuilder_app_kit/data/diary_meta_database.dart';
+import 'package:dobuilder_app_kit/data/diary_pages.dart' as pages;
+import 'package:dobuilder_app_kit/data/diary_repair.dart';
+import 'package:dobuilder_app_kit/data/diary_repository.dart';
+import 'package:dobuilder_app_kit/data/diary_segment_docs.dart';
+import 'package:dobuilder_app_kit/data/diary_tag_repository.dart';
+import 'package:dobuilder_app_kit/data/diary_topic_records.dart';
+import 'package:dobuilder_app_kit/data/diary_topic_repository.dart';
+import 'package:dobuilder_app_kit/data/diary_topic_variables.dart';
+import 'package:do_builder/screens/diary_page.dart';
+import 'package:do_builder/screens/diary_tag_dialogs.dart';
+import 'package:do_builder/screens/diary_topic_dialogs.dart';
+import 'package:dobuilder_app_kit/modules/dashboard/application/reminder_service.dart';
+import 'package:dobuilder_app_kit/modules/dashboard/presentation/reminders/reminder_dialog.dart';
+import 'package:dobuilder_app_kit/modules/task/records/task_center_service.dart';
+import 'package:dobuilder_app_kit/services/library_service.dart';
+import 'package:dobuilder_app_kit/widgets/diary_attachment_image.dart';
+import 'package:dobuilder_app_kit/widgets/diary_side_panel.dart';
+import 'package:dobuilder_app_kit/widgets/diary_special_footer.dart';
+import 'package:dobuilder_app_kit/widgets/month_calendar.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+/// 4x4 纯色 PNG，用于测试日记附件的内置预览。
+const String _pngBase64 =
+    'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAAXNSR0IArs4c6QAAAARn'
+    'QU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAASSURBVBhXY9CoOPEfGTOQ'
+    'LgAABMcmcQ8A1zYAAAAASUVORK5CYII=';
+
+/// 内存版日记仓库：页模型（[loadDay] / [saveDay]）与正文读写都留在内存里。
+///
+/// 页模型（`b813db3` 之后）界面会同时读 `contentFor`（拼装正文）与 `loadDay`
+/// （页列表、标签），写回也走 `save` / `saveDay`。只覆写 `contentFor` 会让界面
+/// 拿到空页，而且基类这些方法都会走**跨用例共享的静态日期锁**，真实 IO 在
+/// widget 测试的假异步里收不了尾时会把后续用例全部锁死，所以这里把用得到的
+/// 读写全部换成内存实现，不碰磁盘。
+class _FakeDiaryRepository extends DiaryRepository {
+  _FakeDiaryRepository(super.directory);
+
+  /// 日期 → 当天正文。多页时是页标记拼装形态，与真实仓库 `contentFor` 一致。
+  final Map<String, String> entries = {};
+  bool failSave = false;
+  final Map<String, Completer<void>> _gates = {};
+
+  /// 让某一天的读取挂起，直到 [releaseGate]；用于模拟慢磁盘。
+  Completer<void> gateFor(String dateKey) =>
+      _gates[dateKey] ??= Completer<void>();
+
+  void releaseGate(String dateKey) {
+    final gate = _gates[dateKey];
+    if (gate != null && !gate.isCompleted) {
+      gate.complete();
+    }
+  }
+
+  Future<void> _awaitGate(String dateKey) async {
+    final gate = _gates[dateKey];
+    if (gate != null) {
+      await gate.future;
+    }
+  }
+
+  List<pages.DiaryPage> _pagesFor(String dateKey) {
+    final content = entries[dateKey] ?? '';
+    if (content.trim().isEmpty) {
+      return const [pages.DiaryPage(id: '', title: '', body: '')];
+    }
+    return pages.DiaryPages.split(content);
+  }
+
+  Future<void> _write(String dateKey, String content) async {
+    if (failSave) {
+      throw const FileSystemException('磁盘不可写');
+    }
+    if (content.trim().isEmpty) {
+      entries.remove(dateKey);
+    } else {
+      entries[dateKey] = content;
+    }
+  }
+
+  @override
+  Future<String> contentFor(String dateKey) async {
+    await _awaitGate(dateKey);
+    return entries[dateKey] ?? '';
+  }
+
+  @override
+  Future<pages.DiaryDay> loadDay(String dateKey) async {
+    await _awaitGate(dateKey);
+    return pages.DiaryDay(dateKey: dateKey, pages: _pagesFor(dateKey));
+  }
+
+  @override
+  Future<void> saveDay(String dateKey, pages.DiaryDay day) =>
+      _write(dateKey, pages.DiaryPages.join(day.pages));
+
+  @override
+  Future<void> save(String dateKey, String content) => _write(dateKey, content);
+
+  @override
+  Future<String?> updateContent(
+    String dateKey,
+    String Function(String content) transform,
+  ) async {
+    final content = entries[dateKey] ?? '';
+    final updated = transform(content);
+    if (updated == content) {
+      return null;
+    }
+    await _write(dateKey, updated);
+    return updated;
+  }
+
+  @override
+  Future<Set<String>> entryDates() async => {
+    for (final entry in entries.entries)
+      if (entry.value.trim().isNotEmpty) entry.key,
+  };
+
+  // 一天的对账、资料条目统计、旧格式迁移都在磁盘上做，内存仓库没有这些；
+  // 返回空结果让页面按「本来就没有」处理，用例只验证界面行为。
+  @override
+  Future<DiaryRepairReport> repairDate(String dateKey) async =>
+      const DiaryRepairReport();
+
+  @override
+  Future<Map<String, SegmentDocStats>> segmentDocStatsForDate(
+    String dateKey,
+  ) async => const <String, SegmentDocStats>{};
+
+  @override
+  Future<bool> segmentHasExtraDocs(String dateKey, String segmentId) async =>
+      false;
+
+  @override
+  Future<String?> dateKeyForSegment(String segmentId) async => null;
+
+  /// 迁移（`DiaryPagesMigration`）由独立测试覆盖，内存仓库里没有旧格式文件。
+  @override
+  Future<String> legacyExpandedContentFor(String dateKey) async => '';
+}
+
+Future<void> _pumpDiary(
+  WidgetTester tester,
+  DiaryRepository repository, {
+  DiaryReminderService? reminders,
+}) async {
+  tester.view.physicalSize = const Size(1440, 1000);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+
+  final page = DiaryPage(
+    repository: repository,
+    reminders: reminders,
+    // 迁移会读写真实目录与资料库数据库，widget 测试只验证界面。
+    migrateLocalAttachments: false,
+  );
+
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: buildAppTheme(Brightness.light),
+      home: Scaffold(body: page),
+    ),
+  );
+  await _settleAsync(tester);
+}
+
+Future<void> _openTagWorkspace(WidgetTester tester) async {
+  await tester.tap(find.byTooltip('打开标签工作区'));
+  await tester.pump();
+  // 标签目录要查数据库：假异步推不动真实 IO，直接 pumpAndSettle 会被加载圈
+  // 拖到超时。先用 _settleAsync 让查询跑完，再收掉对话框的入场动画。
+  await _settleAsync(tester);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _settleAsync(WidgetTester tester) async {
+  for (var i = 0; i < 20; i++) {
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    });
+    await tester.pump();
+  }
+  // 部分用例传入的是真实 DiaryRepository，首屏要读真文件；文件 IO 只在
+  // runAsync 期间推进，固定 20 轮在多轮迁移之后已经不够用——页面会停在
+  // 加载动画上，后续断言全部连锁失败。这里等到加载动画消失为止。
+  for (var i = 0; i < 200; i++) {
+    if (find.byType(CircularProgressIndicator).evaluate().isEmpty) {
+      return;
+    }
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    });
+    await tester.pump();
+  }
+}
+
+/// 固定推进若干轮「假异步 + 真 IO」，用于页面里没有加载圈、但有多段
+/// 数据库/文件等待的链路（如新增进展后重开详情）。
+Future<void> _flushAsync(WidgetTester tester, {int rounds = 40}) async {
+  for (var i = 0; i < rounds; i++) {
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    });
+    await tester.pump();
+  }
+}
+
+Finder _dayCell(int day) {
+  return find.descendant(
+    of: find.byType(MonthCalendar),
+    matching: find.text('$day'),
+  );
+}
+
+void main() {
+  late Directory tempDirectory;
+  late _FakeDiaryRepository repository;
+
+  setUpAll(() {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfiNoIsolate;
+  });
+
+  setUp(() async {
+    tempDirectory = await Directory.systemTemp.createTemp(
+      'do_builder_diary_page_',
+    );
+
+    /// 测试里不传 `dataDirectory`，资料库根就退回这个临时目录，天然隔离。
+    repository = _FakeDiaryRepository(tempDirectory);
+  });
+
+  tearDown(() async {
+    // 资料库把对象和元数据库握在手里，先关掉再删目录。
+    try {
+      await LibraryService.sharedFor(tempDirectory).close();
+    } catch (_) {
+      // 这个测试没用过资料库时，关闭是空操作。
+    }
+    for (var attempt = 0; attempt < 20; attempt++) {
+      try {
+        if (await tempDirectory.exists()) {
+          await tempDirectory.delete(recursive: true);
+        }
+        return;
+      } on FileSystemException {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
+    }
+  });
+
+  testWidgets('shows the stored entry once loading finishes', (tester) async {
+    final dateKey = formatDateKey(DateTime.now());
+    repository.entries[dateKey] = '# 今天\n\n已经写好的内容';
+
+    await _pumpDiary(tester, repository);
+
+    expect(find.text('# 今天\n\n已经写好的内容'), findsOneWidget);
+  });
+
+  testWidgets('keeps unsaved text and the current date when saving fails', (
+    tester,
+  ) async {
+    final today = DateTime.now();
+    final targetDay = today.day == 1 ? 2 : 1;
+
+    await _pumpDiary(tester, repository);
+
+    await tester.enterText(find.byType(TextField), '刚才写的内容');
+    await tester.pump();
+    repository.failSave = true;
+
+    await tester.tap(_dayCell(targetDay));
+    await tester.pump();
+    await _settleAsync(tester);
+
+    expect(find.text('刚才写的内容'), findsOneWidget);
+    expect(find.textContaining('自动保存失败'), findsOneWidget);
+    // 日期未切换：右侧日历仍停留在今天。
+    final calendar = tester.widget<MonthCalendar>(find.byType(MonthCalendar));
+    expect(isSameDay(calendar.selectedDate, today), isTrue);
+  });
+
+  testWidgets('ignores a slower load for a date that is no longer selected', (
+    tester,
+  ) async {
+    final today = DateTime.now();
+    final staleDay = today.day == 1 ? 2 : 1;
+    final currentDay = staleDay == 1 ? 3 : 1;
+    final staleKey = formatDateKey(DateTime(today.year, today.month, staleDay));
+    final currentKey = formatDateKey(
+      DateTime(today.year, today.month, currentDay),
+    );
+    repository.entries[staleKey] = '旧日期的内容';
+    repository.entries[currentKey] = '当前日期的内容';
+    final gate = repository.gateFor(staleKey);
+
+    await _pumpDiary(tester, repository);
+
+    await tester.tap(_dayCell(staleDay));
+    await tester.pump();
+    expect(gate.isCompleted, isFalse);
+
+    await tester.tap(_dayCell(currentDay));
+    await tester.pump();
+    await _settleAsync(tester);
+    expect(find.text('当前日期的内容'), findsOneWidget);
+
+    repository.releaseGate(staleKey);
+    await _settleAsync(tester);
+    await tester.pumpAndSettle();
+
+    expect(find.text('当前日期的内容'), findsOneWidget);
+    expect(find.text('旧日期的内容'), findsNothing);
+  });
+
+  testWidgets('saves the typed entry before switching dates', (tester) async {
+    final today = DateTime.now();
+    final targetDay = today.day == 1 ? 2 : 1;
+
+    final gate = repository.gateFor(
+      formatDateKey(DateTime(today.year, today.month, targetDay)),
+    );
+    await _pumpDiary(tester, repository);
+
+    await tester.enterText(find.byType(TextField), '切换前的输入');
+    await tester.pump();
+    await tester.tap(_dayCell(targetDay));
+    await tester.pump();
+
+    expect(
+      pages.DiaryPages.plainText(repository.entries[formatDateKey(today)]!),
+      '切换前的输入',
+    );
+
+    repository.releaseGate(
+      formatDateKey(DateTime(today.year, today.month, targetDay)),
+    );
+    await _settleAsync(tester);
+    await tester.pumpAndSettle();
+    expect(gate.isCompleted, isTrue);
+    expect(find.byType(TextField), findsOneWidget);
+  });
+
+  testWidgets('keeps editing after switching dates', (tester) async {
+    final today = DateTime.now();
+    final targetDay = today.day == 1 ? 2 : 1;
+    final targetKey = formatDateKey(
+      DateTime(today.year, today.month, targetDay),
+    );
+    final gate = repository.gateFor(targetKey);
+
+    await _pumpDiary(tester, repository);
+
+    await tester.tap(_dayCell(targetDay));
+    await tester.pump();
+    repository.releaseGate(targetKey);
+    await _settleAsync(tester);
+    await tester.pumpAndSettle();
+
+    // 切换日期后，编辑区仍然指向新日期的正文块，写入的内容要落到新日期。
+    await tester.enterText(find.byType(TextField), '切换后的输入');
+    await tester.pump(const Duration(milliseconds: 600));
+    await _settleAsync(tester);
+
+    expect(gate.isCompleted, isTrue);
+    expect(repository.entries[targetKey], contains('切换后的输入'));
+  });
+
+  testWidgets('shows reminders and attachments in the read-only footer', (
+    tester,
+  ) async {
+    late DiaryReminderService reminders;
+    await tester.runAsync(() async {
+      reminders = DiaryReminderService(
+        directory: tempDirectory,
+        clock: () => DateTime(
+          DateTime.now().year,
+          DateTime.now().month,
+          DateTime.now().day,
+          7,
+        ),
+        checkInterval: const Duration(hours: 1),
+        onNotify: (_) async {},
+        taskCenter: TaskCenterService(storageDirectory: tempDirectory),
+      );
+      await reminders.initialize();
+      await reminders.addReminder(
+        scheduledAt: DateTime(
+          DateTime.now().year,
+          DateTime.now().month,
+          DateTime.now().day,
+          8,
+          30,
+        ),
+        message: '只读提醒',
+      );
+    });
+    addTearDown(() async {
+      await reminders.close();
+      reminders.dispose();
+    });
+
+    final dateKey = formatDateKey(DateTime.now());
+    repository.entries[dateKey] =
+        '# 正文\n\n[报告](library://item/3f2a9c4b7d6e8f10)';
+
+    await _pumpDiary(tester, repository, reminders: reminders);
+
+    final field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.controller!.text, '# 正文');
+    expect(
+      find.descendant(
+        of: find.byType(DiarySpecialFooter),
+        matching: find.text('只读提醒'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(DiarySpecialFooter),
+        matching: find.text('报告'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('只读'), findsOneWidget);
+    expect(find.textContaining('<!-- r:'), findsNothing);
+  });
+
+  testWidgets('图片附件点击后打开内置图片查看器', (tester) async {
+    final dateKey = formatDateKey(DateTime.now());
+    repository.entries[dateKey] =
+        '# 正文\n\n![截图](attachments/3f2a9c4b7d6e8f10.png)';
+
+    await tester.runAsync(() async {
+      final attachment = File(
+        p.join(
+          tempDirectory.path,
+          dateKey,
+          'attachments',
+          '3f2a9c4b7d6e8f10.png',
+        ),
+      );
+      await attachment.create(recursive: true);
+      await attachment.writeAsBytes(base64Decode(_pngBase64));
+    });
+
+    await _pumpDiary(tester, repository);
+
+    // 预览态才把 Markdown 图片渲染成组件；编辑态只是一段文本。
+    await tester.tap(find.byTooltip('视图模式：编辑'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('预览'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // 未迁移的本地图片仍按只读兜底路径渲染，不会显示成坏图提示。
+    expect(find.byType(DiaryAttachmentImage), findsOneWidget);
+    expect(find.byIcon(Icons.broken_image_outlined), findsNothing);
+  });
+
+  testWidgets('right-click menu adjusts font size and toggles the panel', (
+    tester,
+  ) async {
+    await _pumpDiary(tester, repository);
+
+    final initialFontSize = tester
+        .widget<TextField>(find.byType(TextField))
+        .style!
+        .fontSize;
+
+    await tester.tap(find.byTooltip('增大字号'));
+    await tester.pumpAndSettle();
+
+    final enlargedFontSize = tester
+        .widget<TextField>(find.byType(TextField))
+        .style!
+        .fontSize;
+    expect(enlargedFontSize, greaterThan(initialFontSize!));
+
+    await tester.tap(find.byTooltip('隐藏功能面板'));
+    await tester.pumpAndSettle();
+    expect(find.byType(MonthCalendar), findsNothing);
+
+    // 标题栏上的按钮可以重新展开面板。
+    await tester.tap(find.byTooltip('展开功能面板'));
+    await tester.pumpAndSettle();
+    expect(find.byType(MonthCalendar), findsOneWidget);
+  });
+
+  testWidgets('右侧工具卡片显示日期信息且侧栏折叠状态跨页面保留', (tester) async {
+    await _pumpDiary(tester, repository);
+
+    final today = DateTime.now();
+    expect(
+      find.descendant(
+        of: find.byType(DiarySidePanel),
+        matching: find.text('回到今天：${formatChineseDate(today)}'),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byTooltip('隐藏功能面板'));
+    await tester.pumpAndSettle();
+    await _settleAsync(tester);
+    expect(find.byType(MonthCalendar), findsNothing);
+
+    // 重新打开日记页，偏好从 app_meta 读回，面板仍保持隐藏。
+    await _pumpDiary(tester, repository);
+    expect(find.byType(MonthCalendar), findsNothing);
+    expect(find.byTooltip('展开功能面板'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('展开功能面板'));
+    await tester.pumpAndSettle();
+    expect(find.byType(MonthCalendar), findsOneWidget);
+  });
+
+  testWidgets('侧栏引用分区可点击标题折叠与展开', (tester) async {
+    await _pumpDiary(tester, repository);
+
+    final sidebar = find.byType(DiarySidePanel);
+    final header = find.descendant(of: sidebar, matching: find.text('引用'));
+    final content = find.descendant(
+      of: sidebar,
+      matching: find.text('这一天还没有引用，点击右上角 + 导入文件'),
+    );
+    expect(content, findsOneWidget);
+
+    await tester.tap(header);
+    await tester.pumpAndSettle();
+    expect(content, findsNothing);
+
+    await tester.tap(header);
+    await tester.pumpAndSettle();
+    expect(content, findsOneWidget);
+  });
+
+  testWidgets('编辑器工具移到顶栏，字号与视图可操作', (tester) async {
+    await _pumpDiary(tester, repository);
+
+    final sidebar = find.byType(DiarySidePanel);
+    expect(
+      find.descendant(of: sidebar, matching: find.text('编辑工具')),
+      findsNothing,
+    );
+    expect(find.byTooltip('增大字号'), findsOneWidget);
+    expect(find.byTooltip('视图模式：编辑'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('视图模式：编辑'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('分屏预览').last);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('视图模式：分屏预览'), findsOneWidget);
+  });
+
+  testWidgets('opens the reminder manager for the selected date', (
+    tester,
+  ) async {
+    late Directory directory;
+    late DiaryReminderService reminders;
+    await tester.runAsync(() async {
+      directory = await Directory.systemTemp.createTemp(
+        'do_builder_diary_reminder_ui_',
+      );
+      reminders = DiaryReminderService(
+        directory: directory,
+        checkInterval: const Duration(hours: 1),
+        onNotify: (_) async {},
+        taskCenter: TaskCenterService(storageDirectory: directory),
+      );
+      await reminders.initialize();
+    });
+    addTearDown(() async {
+      reminders.dispose();
+      if (await directory.exists()) {
+        await directory.delete(recursive: true);
+      }
+    });
+
+    await _pumpDiary(tester, repository, reminders: reminders);
+
+    // 页模型下提醒入口在编辑区顶栏「提醒」，只打开当天（选中日期）的管理弹窗；
+    // 提醒不再属于日记内容，正文里不会出现提醒行。
+    await tester.tap(find.byTooltip('在本篇新建提醒'));
+    await _settleAsync(tester);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ReminderDialog), findsOneWidget);
+    expect(
+      find.text('${formatChineseDate(DateTime.now())} 提醒'),
+      findsOneWidget,
+    );
+    expect(find.text('这一天还没有提醒'), findsOneWidget);
+    expect(find.text('添加提醒'), findsOneWidget);
+  });
+
+  testWidgets('marks a due reminder awaiting ack in the open editor', (
+    tester,
+  ) async {
+    late DiaryRepository repository;
+    late DiaryReminderService reminders;
+    final today = dateOnly(DateTime.now());
+    final dateKey = formatDateKey(today);
+    final scheduled = '${today.month}月${today.day}日 08:00';
+    var now = DateTime(today.year, today.month, today.day, 7);
+
+    await tester.runAsync(() async {
+      repository = DiaryRepository(tempDirectory);
+      reminders = DiaryReminderService(
+        directory: tempDirectory,
+        clock: () => now,
+        checkInterval: const Duration(hours: 1),
+        onNotify: (_) async {},
+        taskCenter: TaskCenterService(storageDirectory: tempDirectory),
+      );
+      await reminders.initialize();
+      await reminders.addReminder(
+        scheduledAt: DateTime(today.year, today.month, today.day, 8),
+        message: '写周报',
+      );
+    });
+    addTearDown(() async {
+      await reminders.close();
+      reminders.dispose();
+    });
+
+    await _pumpDiary(tester, repository, reminders: reminders);
+    // 当天发起的提醒只读展示在编辑区底部，正文一个字都不会写。
+    expect(
+      find.descendant(
+        of: find.byType(DiarySpecialFooter),
+        matching: find.text('写周报'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(DiarySpecialFooter),
+        matching: find.text(scheduled),
+      ),
+      findsOneWidget,
+    );
+    expect(reminders.remindersFor(today).single.isAwaitingAck, isFalse);
+    expect(find.textContaining('<!-- r:'), findsNothing);
+
+    // 在假异步环境中推进服务，真实 IO 由 _settleAsync 里的 runAsync 驱动。
+    now = DateTime(today.year, today.month, today.day, 9);
+    final due = reminders.checkDue();
+    await _settleAsync(tester);
+    expect(await due, 1);
+
+    // 到点是「待确认」：服务侧要能查到，日记正文仍然没有提醒行。
+    expect(reminders.remindersFor(today).single.isAwaitingAck, isTrue);
+    expect(reminders.unconfirmedCount, 1);
+    expect(find.textContaining('<!-- r:'), findsNothing);
+    final saved = await tester.runAsync(() => repository.contentFor(dateKey));
+    expect(saved, isEmpty);
+  });
+
+  testWidgets('顶部不再有打标签/新建 Segment，标签入口在右上角', (tester) async {
+    await _pumpDiary(tester, repository);
+
+    // 编辑区顶栏只留主题/标签/提醒/搜索、字号、JSON、字数与视图切换。
+    expect(find.byTooltip('打标签'), findsNothing);
+    expect(find.byTooltip('新建 Segment'), findsNothing);
+    // 页模型已取代碎片网格：顶部不再有「碎片」入口，正文也不再提供转化为碎片。
+    expect(find.text('碎片'), findsNothing);
+    expect(find.text('转化为碎片'), findsNothing);
+    // 页面左上角的标题/日期/文件路径已移除。
+    expect(find.text('日记'), findsNothing);
+
+    // 「标签搜索」「标签管理」合并成右上角「标签」入口。
+    await _openTagWorkspace(tester);
+    await _settleAsync(tester);
+    await tester.pumpAndSettle();
+    expect(find.byType(TagWorkspaceDialog), findsOneWidget);
+
+    await tester.tap(find.text('关闭'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TagWorkspaceDialog), findsNothing);
+  });
+
+  /// 在独立的元数据库连接上读标签目录，模拟标签工作区的取数路径。
+  ///
+  /// sqflite 的单实例模式按文件路径共享连接，这里**不能**读完就 close()：
+  /// 那会把日记页正在用的连接一起关掉，后续「标签工作区里能看到它」的断言
+  /// 就只会拿到空列表。连接留到用例结束再关。
+  Future<List<String>> storedTagNames() async {
+    final metaDb = DiaryMetaDatabase(tempDirectory);
+    addTearDown(metaDb.close);
+    final tags = await DiaryTagRepository(metaDb).listTags();
+    return [for (final tag in tags) tag.name];
+  }
+
+  testWidgets('页头部的标签会登记进标签目录并在工作区可见', (tester) async {
+    final dateKey = formatDateKey(DateTime.now());
+    // 页模型下标签的真相是页文件头部（`content.md`），不再是内联碎片的属性。
+    repository.entries[dateKey] =
+        '<!-- page:start id="pg_f1lm2024" title="影评草稿" tags="影评" -->\n'
+        '今天看了一部电影\n'
+        '<!-- page:end -->';
+
+    await _pumpDiary(tester, repository);
+
+    expect(await tester.runAsync(storedTagNames), contains('影评'));
+    // 页签上是这一页的标题，说明页头信息也被读出来了。
+    expect(find.text('影评草稿'), findsOneWidget);
+
+    await _openTagWorkspace(tester);
+    await _settleAsync(tester);
+    await tester.pumpAndSettle();
+    expect(find.byType(TagWorkspaceDialog), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(TagWorkspaceDialog),
+        matching: find.text('影评'),
+      ),
+      findsWidgets,
+    );
+
+    await tester.tap(find.text('关闭'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TagWorkspaceDialog), findsNothing);
+  });
+
+  testWidgets('主题详情「新增记录」只写数据库，不碰日记正文', (tester) async {
+    final dateKey = formatDateKey(DateTime.now());
+    final meta = DiaryMetaDatabase(tempDirectory);
+    late String topicId;
+    late String variableId;
+
+    await _pumpDiary(tester, repository);
+    await tester.runAsync(() async {
+      final topics = DiaryTopicRepository(meta);
+      final topic = await topics.create(
+        name: '咖啡记录',
+        variables: [TopicVariable(name: '杯数', unit: '杯', scale: 0)],
+      );
+      topicId = topic.id;
+      variableId = (await topics.variablesOf(topicId)).single.id;
+    });
+    // 同类型同 key 的 pumpWidget 会复用旧 State，换掉再进一次才会重读主题列表。
+    await tester.pumpWidget(const SizedBox());
+    await _pumpDiary(tester, repository);
+    final contentBefore = repository.entries[dateKey] ?? '';
+
+    // 顶栏「主题」→ 主题列表 → 详情。
+    await tester.tap(find.text('主题'));
+    await _settleAsync(tester);
+    await tester.pumpAndSettle();
+    expect(find.byType(TopicListDialog), findsOneWidget);
+
+    await tester.tap(find.text('咖啡记录'));
+    await _settleAsync(tester);
+    await tester.pumpAndSettle();
+    expect(find.byType(TopicDetailDialog), findsOneWidget);
+    expect(find.text('新增记录'), findsOneWidget);
+
+    await tester.tap(find.text('新增记录'));
+    await _settleAsync(tester);
+    await tester.pumpAndSettle();
+    expect(find.byType(TopicRecordDialog), findsOneWidget);
+    expect(find.widgetWithText(TextField, dateKey), findsOneWidget);
+
+    // 日期框、备注框、变量框：备注与变量按 label 定位，页面上还有一个
+    // 编辑器文本框排在前面，按序号取会错位。
+    final recordFields = find.descendant(
+      of: find.byType(TopicRecordDialog),
+      matching: find.byType(TextField),
+    );
+    expect(recordFields, findsNWidgets(3));
+    await tester.enterText(find.widgetWithText(TextField, '备注'), '下午拿铁');
+    await tester.enterText(find.widgetWithText(TextField, '杯数（杯）'), '2');
+    await tester.tap(find.text('保存'));
+    await _flushAsync(tester);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(TopicDetailDialog), findsOneWidget);
+    expect(find.text('记录 · 1 条'), findsOneWidget);
+    expect(find.textContaining('下午拿铁'), findsWidgets);
+
+    // 主题记录与累计值都来自数据库，日记正文一个字都没变。
+    expect(repository.entries[dateKey] ?? '', contentBefore);
+    final recordsDb = DiaryMetaDatabase(tempDirectory);
+    final totals = await tester.runAsync(
+      () => DiaryTopicRecordRepository(recordsDb).sumFor(topicId),
+    );
+    expect(totals?[variableId], TopicVariables.parseToMicros('2'));
+    await tester.runAsync(recordsDb.close);
+  });
+
+  testWidgets('分页日记可切页编辑，所有页仍写回同一个文件', (tester) async {
+    final dateKey = formatDateKey(DateTime.now());
+    repository.entries[dateKey] =
+        '<!-- page:start id="pg_a1b2c3d4" title="上午" -->\n'
+        '上午内容\n'
+        '<!-- page:end -->\n'
+        '<!-- page:start id="pg_e5f6g7h8" title="下午" -->\n'
+        '下午内容\n'
+        '<!-- page:end -->';
+
+    await _pumpDiary(tester, repository);
+
+    expect(find.text('上午'), findsOneWidget);
+    expect(find.text('下午'), findsOneWidget);
+    expect(find.text('上午内容'), findsOneWidget);
+
+    await tester.tap(find.text('下午'));
+    await tester.pumpAndSettle();
+    expect(find.text('下午内容'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).last, '下午新内容');
+    await tester.pump(const Duration(milliseconds: 600));
+    await _settleAsync(tester);
+
+    final saved = repository.entries[dateKey] ?? '';
+    expect(saved, contains('上午内容'));
+    expect(saved, contains('下午新内容'));
+    expect(saved, isNot(contains('下午内容')));
+    expect(saved.split('<!-- page:start').length - 1, 2);
+  });
+
+  testWidgets('新增页后两页内容仍保存在同一个日记文件里', (tester) async {
+    final dateKey = formatDateKey(DateTime.now());
+    repository.entries[dateKey] = '单页内容';
+
+    await _pumpDiary(tester, repository);
+
+    await tester.tap(find.byTooltip('新增页'));
+    await tester.pumpAndSettle();
+    expect(find.text('第 2 页'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).last, '第二页内容');
+    await tester.pump(const Duration(milliseconds: 600));
+    await _settleAsync(tester);
+
+    final saved = repository.entries[dateKey] ?? '';
+    expect(saved, contains('单页内容'));
+    expect(saved, contains('第二页内容'));
+    expect(saved, contains('<!-- page:start'));
+    expect(saved, contains('<!-- page:end -->'));
+  });
+
+  testWidgets('第 2 页起正文上方有可编辑标题', (tester) async {
+    final dateKey = formatDateKey(DateTime.now());
+    repository.entries[dateKey] = '单页内容';
+
+    await _pumpDiary(tester, repository);
+    const titleKey = ValueKey('diary-page-title-input');
+    expect(find.byKey(titleKey), findsNothing);
+
+    await tester.tap(find.byTooltip('新增页'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(titleKey), findsOneWidget);
+
+    await tester.enterText(find.byKey(titleKey), '工作笔记');
+    await tester.pump(const Duration(milliseconds: 600));
+    await _settleAsync(tester);
+
+    expect(find.text('工作笔记'), findsWidgets);
+    final saved = repository.entries[dateKey] ?? '';
+    expect(saved, contains('title="工作笔记"'));
+  });
+
+  testWidgets('第一页是默认页不能删除，后续页可以删除', (tester) async {
+    final dateKey = formatDateKey(DateTime.now());
+    repository.entries[dateKey] = '单页内容';
+
+    await _pumpDiary(tester, repository);
+
+    // 只有一页时没有删除按钮，菜单里的删除项也是禁用的。
+    expect(find.byTooltip('删除此页'), findsNothing);
+    await tester.tap(find.byTooltip('页操作：第 1 页'));
+    await tester.pumpAndSettle();
+    final items = tester
+        .widgetList<PopupMenuItem<String>>(find.byType(PopupMenuItem<String>))
+        .toList();
+    expect(items.last.enabled, isFalse);
+    await tester.tapAt(const Offset(2, 2));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('新增页'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 / 2'), findsOneWidget);
+    // 删除入口只出现在第 2 页上。
+    expect(find.byTooltip('删除此页'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('删除此页'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '删除'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 / 1'), findsOneWidget);
+  });
+}

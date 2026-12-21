@@ -1,0 +1,424 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+
+import '../core/app_logger.dart';
+import '../core/artifact_resolver.dart';
+import '../core/quick_tool_logs.dart';
+import '../data/app_config.dart';
+import '../models/quick_tool.dart';
+
+import 'package:dobuilder_task_core/dobuilder_task_core.dart';
+
+import '../models/task_record.dart';
+import 'quick_tool_providers.dart';
+import 'quick_tool_registry.dart';
+import 'script_runner.dart';
+import '../modules/task/records/task_center_service.dart';
+
+/// 快捷入口注册表。
+///
+/// 内置入口由 [QuickToolRegistry] 的 provider 注册，用户可在「管理快捷入口」里
+/// 打开或关闭；脚本入口保存在 config.json 中，运行记录只保留在内存里。
+class QuickToolsService extends ChangeNotifier {
+  QuickToolsService({
+    AppConfig? config,
+    ScriptRunner? runner,
+    TaskCenterService? taskCenter,
+  }) : _config = config ?? AppConfig.instance,
+       _runner = runner ?? const ScriptRunner(),
+       _taskCenter = taskCenter ?? TaskCenterService.instance {
+    QuickToolRegistry.instance.registerAll(kBuiltInQuickToolProviders);
+  }
+
+  static final QuickToolsService instance = QuickToolsService();
+
+  static const String openFileToolId = openFileQuickToolId;
+  static const String consoleToolId = consoleQuickToolId;
+  static const String opencodeCleanerToolId = opencodeCleanerQuickToolId;
+  static const String qrCodeToolId = qrCodeQuickToolId;
+  static const String qrCodePluginId = qrCodeQuickToolPluginId;
+  static const String musicPlayerToolId = musicPlayerQuickToolId;
+  static const String keyboardMusicToolId = keyboardMusicQuickToolId;
+  static const String bookmarksToolId = bookmarksQuickToolId;
+  static const int _maxRuns = 12;
+
+  final AppConfig _config;
+  final ScriptRunner _runner;
+
+  /// 任务记录归属。分身端注入指向 agent 目录的实例，避免工程能力执行记录
+  /// 落进主力端的数据目录；默认沿用全局单例保持主力端行为不变。
+  final TaskCenterService _taskCenter;
+
+  final List<QuickTool> _customTools = [];
+  final List<ScriptRun> _runs = [];
+  final Set<String> _cancelledRunIds = <String>{};
+  // 一次运行只在结束时同步一次任务记录：ScriptRun 的输出更新会反复触发
+  // onChanged，产物解析不能被重复执行。
+  final Set<String> _finalizedRunIds = <String>{};
+  // 运行 id -> 日志文件路径，供「任务」页与完成提示直接打开。
+  final Map<String, String> _runLogPaths = <String, String>{};
+
+  /// 用户显式配置过的启用态；null 表示按 provider 的默认值。
+  Set<String>? _enabledIds;
+
+  bool _loaded = false;
+  bool _loading = false;
+
+  /// 一次运行彻底结束（状态与日志都落定）后的回调。
+  ///
+  /// 界面用它弹完成提示：日志是异步写的，等在这里才能把「查看日志」一起给出去。
+  void Function(ScriptRun run, String? logPath)? onRunFinalized;
+
+  bool get loaded => _loaded;
+
+  List<QuickTool> get tools => [
+    for (final provider in QuickToolRegistry.instance.providers)
+      if (provider.available && isBuiltInEnabled(provider.tool.id))
+        provider.tool,
+    ..._customTools,
+  ];
+
+  /// 已启用、但当前不可用（如二维码插件未安装）的 provider 也返回 false。
+  bool isBuiltInEnabled(String id) {
+    final provider = QuickToolRegistry.instance.byId(id);
+    if (provider == null) {
+      return false;
+    }
+    final enabled = _enabledIds;
+    return enabled == null ? provider.defaultEnabled : enabled.contains(id);
+  }
+
+  /// 还没加入顶部、但可以添加的内置入口。
+  List<QuickToolProvider> get availableProviders => [
+    for (final provider in QuickToolRegistry.instance.providers)
+      if (provider.available && !isBuiltInEnabled(provider.tool.id)) provider,
+  ];
+
+  List<ScriptRun> get runs => List.unmodifiable(_runs);
+
+  int get runningCount => _runs.where((run) => run.isRunning).length;
+
+  static String newToolId() => 'tool_${DateTime.now().microsecondsSinceEpoch}';
+
+  /// 重新从配置加载脚本入口。应用功能迁移旧打包快捷入口后需要调用，
+  /// 否则本服务内存里还留着已经被移除的两条入口。
+  Future<void> reload() async {
+    _loaded = false;
+    _customTools.clear();
+    _enabledIds = null;
+    await load();
+  }
+
+  Future<void> load() async {
+    if (_loaded || _loading) {
+      return;
+    }
+    _loading = true;
+    try {
+      _enabledIds = await _config.readQuickToolEnabledIds();
+      final stored = await _config.readQuickTools();
+      if (stored == null) {
+        await _persist();
+      } else {
+        _customTools
+          ..clear()
+          ..addAll(
+            stored
+                .map(QuickTool.fromJson)
+                .where((tool) => tool.kind == QuickToolKind.script),
+          );
+      }
+      _loaded = true;
+    } finally {
+      _loading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> addTool(QuickTool tool) async {
+    if (QuickToolRegistry.instance.byId(tool.id) != null) {
+      await setBuiltInEnabled(tool.id, true);
+      return;
+    }
+    _customTools.add(tool);
+    await _persist();
+    notifyListeners();
+  }
+
+  /// 打开/关闭一个已注册的内置入口；脚本入口不经过这里。
+  Future<void> setBuiltInEnabled(String id, bool enabled) async {
+    final provider = QuickToolRegistry.instance.byId(id);
+    if (provider == null) {
+      return;
+    }
+    final current = <String>{
+      for (final item in QuickToolRegistry.instance.providers)
+        if (isBuiltInEnabled(item.tool.id)) item.tool.id,
+    };
+    if (enabled) {
+      current.add(id);
+    } else {
+      current.remove(id);
+    }
+    _enabledIds = current;
+    // 先刷新界面再落盘：磁盘写入慢时不能让用户点了「移除」却看不到变化。
+    notifyListeners();
+    await _config.writeQuickToolEnabledIds(current);
+  }
+
+  Future<void> updateTool(QuickTool tool) async {
+    final index = _customTools.indexWhere((item) => item.id == tool.id);
+    if (index < 0) {
+      return;
+    }
+    _customTools[index] = tool;
+    await _persist();
+    notifyListeners();
+  }
+
+  Future<void> removeTool(String id) async {
+    if (QuickToolRegistry.instance.byId(id) != null) {
+      await setBuiltInEnabled(id, false);
+      return;
+    }
+    _customTools.removeWhere((tool) => tool.id == id);
+    await _persist();
+    notifyListeners();
+  }
+
+  Future<ScriptRun> runScript(
+    QuickTool tool, {
+    TaskRecordSource source = TaskRecordSource.quickTool,
+    String? projectRoot,
+    TaskAudit? audit,
+    void Function(ScriptRun run)? onFinished,
+  }) async {
+    final task = _taskCenter.begin(
+      source: source,
+      label: tool.label,
+      detail: tool.scriptPath,
+    );
+    if (audit != null) {
+      _taskCenter.attachAudit(
+        task,
+        fingerprint: audit.fingerprint,
+        commit: audit.commit,
+        dirty: audit.dirty,
+      );
+    }
+    ScriptRun? startedRun;
+    try {
+      final run = await _runner.start(
+        toolId: tool.id,
+        label: tool.label,
+        scriptPath: tool.scriptPath,
+        // 快捷入口就是典型的一次性任务：触发一次、跑完即止，没有下次触发。
+        definition: OneShotTask(
+          id: tool.id,
+          name: tool.label,
+          description: tool.scriptPath,
+        ),
+        arguments: tool.arguments,
+        workingDirectory: tool.workingDirectory,
+        projectRoot: projectRoot,
+        extraEnvironment: tool.environment,
+        onChanged: () {
+          final current = startedRun;
+          if (current != null) {
+            _syncTaskRecord(current, task, tool);
+          }
+          notifyListeners();
+        },
+      );
+      startedRun = run;
+      // 运行实例拿到后立刻与台账关联，之后按它的状态收尾。
+      _taskCenter.attachRun(task, run);
+      // 登记为可取消运行：进程型脚本结束进程树，托管运行交给 onStop。
+      RunRegistry.instance.register(
+        run.id,
+        recordId: task.id,
+        definitionId: tool.id,
+        source: source.id,
+        cancel: () => cancelRun(run),
+      );
+    } catch (error) {
+      _taskCenter.completeFailed(task, detail: '启动失败：$error');
+      rethrow;
+    }
+    // start 刚返回时进程必然还在运行，这里注册不会错过结束回调。
+    if (onFinished != null) {
+      _finishCallbacks[startedRun.id] = onFinished;
+    }
+    _runs.insert(0, startedRun);
+    if (_runs.length > _maxRuns) {
+      _runs.removeRange(_maxRuns, _runs.length);
+    }
+    notifyListeners();
+    return startedRun;
+  }
+
+  /// 脚本结束时把结果同步到任务中心：成功、启动失败、非零退出码、取消。
+  ///
+  /// 同时把完整输出落成日志文件（后台运行的打包脚本关掉窗口就看不到输出了，
+  /// 失败原因只能靠它回看）；成功时还会解析入口配置的产物通配符，把最新
+  /// 产物挂到任务记录上，之后在任务页就能一键打开（例如刚打完的 debug exe）。
+  void _syncTaskRecord(ScriptRun run, TaskRecord task, QuickTool tool) {
+    if (run.isRunning) {
+      return;
+    }
+    if (!_finalizedRunIds.add(run.id)) {
+      return;
+    }
+    unawaited(_finalizeRun(run, task, tool));
+  }
+
+  /// 运行彻底结束时（成功、失败或取消）额外触发的回调。
+  final Map<String, void Function(ScriptRun run)> _finishCallbacks = {};
+
+  Future<void> _finalizeRun(
+    ScriptRun run,
+    TaskRecord task,
+    QuickTool tool,
+  ) async {
+    RunRegistry.instance.unregister(run.id);
+    final service = _taskCenter;
+    String? logPath;
+    try {
+      logPath = await QuickToolLogs.write(
+        rootDirectory: _config.rootDirectory,
+        label: run.label,
+        output: run.output,
+        startedAt: run.startedAt,
+      );
+    } catch (error) {
+      AppLogger.instance.warn('QuickTool', '${run.label} 日志写入失败', error: error);
+    }
+    if (logPath != null) {
+      _runLogPaths[run.id] = logPath;
+      notifyListeners();
+    }
+
+    if (_cancelledRunIds.remove(run.id)) {
+      service.completeRun(
+        run,
+        status: TaskStatus.cancelled,
+        detail: '已手动停止（退出码 ${run.exitCode ?? '-'}）',
+        logPath: logPath,
+      );
+      onRunFinalized?.call(run, logPath);
+      _dispatchFinishCallback(run);
+      return;
+    }
+    if (run.succeeded) {
+      service.completeRun(run, detail: '退出码 0', logPath: logPath);
+      if (tool.artifactPattern.trim().isNotEmpty) {
+        unawaited(_attachArtifact(run, task, tool));
+      }
+    } else if (run.error != null) {
+      service.completeRun(
+        run,
+        status: TaskStatus.failed,
+        detail: '启动失败：${run.error}',
+        logPath: logPath,
+      );
+    } else {
+      service.completeRun(
+        run,
+        status: TaskStatus.failed,
+        detail: '退出码 ${run.exitCode}',
+        logPath: logPath,
+      );
+    }
+    onRunFinalized?.call(run, logPath);
+    _dispatchFinishCallback(run);
+  }
+
+  void _dispatchFinishCallback(ScriptRun run) {
+    final callback = _finishCallbacks.remove(run.id);
+    if (callback != null) {
+      callback(run);
+    }
+  }
+
+  /// 解析入口的产物通配符，把最新产物挂到任务记录上。
+  Future<void> _attachArtifact(
+    ScriptRun run,
+    TaskRecord task,
+    QuickTool tool,
+  ) async {
+    final service = _taskCenter;
+    String? path;
+    try {
+      path = await ArtifactResolver.findLatest(tool.artifactPattern);
+    } catch (error) {
+      AppLogger.instance.warn(
+        'QuickTool',
+        '解析产物失败：${tool.artifactPattern}',
+        error: error,
+      );
+      return;
+    }
+    if (path == null || path.isEmpty) {
+      AppLogger.instance.warn(
+        'QuickTool',
+        '${run.label} 已结束，但没有匹配到产物：${tool.artifactPattern}',
+      );
+      return;
+    }
+    service.attachArtifact(
+      task,
+      path,
+      detail: '产物 ${path.split(RegExp(r'[\\/]')).last}',
+    );
+  }
+
+  /// 注册一个非进程型的运行句柄（如内置静态服务器），使它能被任务页与
+  /// 能力面板的「运行中 / 停止」逻辑识别。调用方负责在结束时移除它。
+  ScriptRun registerManagedRun(ScriptRun run) {
+    _runs.insert(0, run);
+    if (_runs.length > _maxRuns) {
+      _runs.removeRange(_maxRuns, _runs.length);
+    }
+    RunRegistry.instance.register(
+      run.id,
+      recordId: _taskCenter.recordIdForRun(run.id),
+      definitionId: run.definition?.id,
+      source: TaskRecordSource.quickTool.id,
+      cancel: run.cancelable ? () => cancelRun(run) : null,
+    );
+    notifyListeners();
+    return run;
+  }
+
+  /// 移除一个已结束的托管运行句柄。
+  void unregisterManagedRun(ScriptRun run) {
+    RunRegistry.instance.unregister(run.id);
+    _runs.removeWhere((item) => item.id == run.id);
+    _cancelledRunIds.remove(run.id);
+    notifyListeners();
+  }
+
+  Future<void> cancelRun(ScriptRun run) async {
+    _cancelledRunIds.add(run.id);
+    _taskCenter.markRunStopping(run.id);
+    await _runner.cancel(run);
+    notifyListeners();
+  }
+
+  void clearFinishedRuns() {
+    final removed = _runs.where((run) => !run.isRunning).map((run) => run.id);
+    _finalizedRunIds.removeAll(removed);
+    for (final id in removed) {
+      _runLogPaths.remove(id);
+    }
+    _runs.removeWhere((run) => !run.isRunning);
+    notifyListeners();
+  }
+
+  Future<void> _persist() async {
+    await _config.writeQuickTools(
+      _customTools.map((tool) => tool.toJson()).toList(),
+    );
+  }
+}

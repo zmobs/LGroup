@@ -1,0 +1,151 @@
+import 'dart:io';
+
+import 'package:dobuilder_app_core/app_core.dart';
+import 'package:path/path.dart' as p;
+import 'package:test/test.dart';
+
+import 'support/catalog_fixture.dart';
+
+void main() {
+  final apps = catalogFixture();
+
+  test('应用目录 id 唯一，微信与 WorkBuddy 可启动但不代管安装', () {
+    final ids = apps.map((app) => app.id).toList();
+    expect(ids.toSet(), hasLength(ids.length));
+    final wechat = AppCatalog.findApp(apps, 'wechat');
+    expect(wechat, isNotNull);
+    expect(wechat!.launchable, isTrue);
+    expect(wechat.managedInstall, isFalse);
+    // WorkBuddy 的「打开」是聊天室里最常见的意图之一，必须能落到 app.open；
+    // 否则模型只能硬凑 app.invoke → workbuddy.run，然后因为缺 instruction 失败。
+    final workbuddy = AppCatalog.findApp(apps, 'workbuddy');
+    expect(workbuddy, isNotNull);
+    expect(workbuddy!.launchable, isTrue);
+  });
+
+  test('只有显式适配远程应用会话的动作才能进入', () {
+    // 远程应用会话要的是「自带模型、接受文本输入输出、能续接会话」的 CLI；
+    // 当前只有 WorkBuddy 与 OpenCode 的 run 动作显式声明 remoteSession。
+    final remoteSessions = <String>[
+      for (final app in apps)
+        for (final spec in app.invokes)
+          if (spec.remoteSession) spec.id,
+    ];
+    expect(
+      remoteSessions,
+      containsAll(<String>['workbuddy.run', 'opencode.run']),
+    );
+    expect(remoteSessions, isNot(contains('wrangler.deploy')));
+    expect(remoteSessions, isNot(contains('git.status')));
+    expect(remoteSessions, isNot(contains('traecli.run')));
+    final workbuddy = AppCatalog.findApp(
+      apps,
+      'workbuddy',
+    )!.invokeSpec('workbuddy.run')!;
+    final opencode = AppCatalog.findApp(
+      apps,
+      'opencode',
+    )!.invokeSpec('opencode.run')!;
+    expect(workbuddy.remoteSession, isTrue);
+    expect(workbuddy.supportsSessionResume, isTrue);
+    expect(workbuddy.supportsProjectDirectory, isTrue);
+    expect(opencode.remoteSession, isTrue);
+    expect(opencode.supportsSessionResume, isTrue);
+    expect(opencode.supportsProjectDirectory, isTrue);
+    expect(opencode.resumeFlag, '--session');
+  });
+
+  test('launchableApps 只列 declare 了当前平台的应用', () {
+    final mac = AppCatalog.launchableApps(apps, platform: AppPlatforms.mac64);
+    expect(mac.map((app) => app.id), contains('wechat'));
+    expect(mac.map((app) => app.id), contains('workbuddy'));
+    final windows = AppCatalog.launchableApps(
+      apps,
+      platform: AppPlatforms.win64,
+    );
+    expect(windows.map((app) => app.id), contains('wechat'));
+    expect(windows.map((app) => app.id), contains('workbuddy'));
+    expect(
+      AppCatalog.launchableApps(apps, platform: 'unknown_platform'),
+      isEmpty,
+    );
+  });
+
+  test('应用目录平台键映射成能力契约的平台 id', () {
+    expect(AppPlatforms.wireIdFor(AppPlatforms.win64), 'windows');
+    expect(AppPlatforms.wireIdFor(AppPlatforms.mac64), 'macos');
+    expect(AppPlatforms.wireIdFor('linux'), isNull);
+    final wechat = AppCatalog.findApp(apps, 'wechat')!;
+    expect(wechat.supportedPlatforms, <String>{'windows', 'macos'});
+    final all = AppCatalog.supportedPlatforms(apps);
+    expect(all, containsAll(<String>['windows', 'macos', 'linux']));
+    expect(AppCatalog.supportedPlatforms(const <ManagedApp>[]), isEmpty);
+  });
+
+  test('app.open 只启动 launchable 应用，macOS 走 open -a', () async {
+    final directory = await Directory.systemTemp.createTemp('app_core_open_');
+    addTearDown(() async {
+      if (await directory.exists()) {
+        await directory.delete(recursive: true);
+      }
+    });
+    final appPath = Directory(p.join(directory.path, 'Demo.app'))
+      ..createSync(recursive: true);
+    final app = ManagedApp(
+      id: 'demo',
+      name: 'Demo',
+      description: 'demo',
+      platforms: <String, AppPlatformSpec>{
+        AppPlatforms.mac64: AppPlatformSpec(
+          detectPaths: <String>[appPath.path],
+        ),
+      },
+      launchable: true,
+    );
+    final calls = <List<String>>[];
+    final result = await AppCatalog.open(
+      app,
+      platform: AppPlatforms.mac64,
+      launcher: (executable, arguments) async {
+        calls.add(<String>[executable, ...arguments]);
+      },
+    );
+    expect(result.ok, isTrue);
+    expect(calls.single, <String>['open', '-a', appPath.path]);
+  });
+
+  test('未声明 launchable 或未安装时 app.open 返回规范失败', () async {
+    const app = ManagedApp(
+      id: 'demo',
+      name: 'Demo',
+      description: 'demo',
+      platforms: <String, AppPlatformSpec>{
+        AppPlatforms.mac64: AppPlatformSpec(detectPaths: <String>[]),
+      },
+    );
+    final notLaunchable = await AppCatalog.open(
+      app,
+      platform: AppPlatforms.mac64,
+    );
+    expect(notLaunchable.ok, isFalse);
+    expect(notLaunchable.message, contains('没有开放启动动作'));
+
+    final missing = await AppCatalog.open(
+      const ManagedApp(
+        id: 'demo',
+        name: 'Demo',
+        description: 'demo',
+        platforms: <String, AppPlatformSpec>{
+          AppPlatforms.mac64: AppPlatformSpec(
+            detectPaths: <String>['/definitely/not/installed/Demo.app'],
+          ),
+        },
+        launchable: true,
+      ),
+      platform: AppPlatforms.mac64,
+      launcher: (_, _) async => fail('未安装时不应启动进程'),
+    );
+    expect(missing.ok, isFalse);
+    expect(missing.message, contains('未找到'));
+  });
+}

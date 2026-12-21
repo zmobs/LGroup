@@ -1,0 +1,1065 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:dobuilder_app_kit/core/theme.dart';
+import 'package:dobuilder_app_kit/models/chat_models.dart';
+import 'package:do_builder/screens/terminal_platforms_page.dart';
+import 'package:dobuilder_app_kit/services/chat/chat_credentials_store.dart';
+import 'package:dobuilder_app_kit/services/chat/chat_service.dart';
+import 'package:dobuilder_app_kit/services/chat/pairing_service.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+import 'support/app_catalog_host.dart';
+import 'support/temp_dir.dart';
+
+/// 「终端平台」页是终端的唯一入口：每个平台下面列出它的全部实例（名额），
+/// 未接入的也要在，并且就地给配对码和「下一步」。
+///
+/// 这里用假名额接口守住四件事：未接入的名额不再凭空消失、待配对的码直接显示在
+/// 实例行下面、已绑定但从没上线的「幽灵设备」能被认出来、点详情能看身份信息。
+void main() {
+  late Directory dataDirectory;
+
+  late TestAppCatalogHost catalog;
+  setUpAll(() async {
+    catalog = await TestAppCatalogHost.create();
+  });
+  tearDownAll(() => catalog.dispose());
+
+  setUp(() async {
+    dataDirectory = await Directory.systemTemp.createTemp(
+      'dobuilder_terminal_platforms_',
+    );
+  });
+
+  tearDown(() async {
+    await deleteTempDirectory(dataDirectory);
+  });
+
+  Widget buildPage(
+    PairingService service, {
+    ChatService? chatService,
+    ValueChanged<String>? onOpenComplexTask,
+    String userId = '',
+    VoidCallback? onOpenAccount,
+  }) {
+    return MaterialApp(
+      theme: buildAppTheme(Brightness.light),
+      // 页面本身只返回 Padding（Scaffold 由主壳提供），但提示条要靠
+      // ScaffoldMessenger 找到 Scaffold，测试里补一个，和主壳行为一致。
+      home: Scaffold(
+        body: TerminalPlatformsPage(
+          dataDirectory: dataDirectory,
+          service: service,
+          chatService: chatService,
+          onOpenComplexTask: onOpenComplexTask,
+          onOpenAccount: onOpenAccount,
+          credentialsLoader: () async => ChatCredentialsRead(
+            fileExists: true,
+            credentials: ChatCredentials(
+              serverUrl: 'https://chat.test.dev',
+              terminalId: 'term_primary',
+              token: 'primary-token',
+              userId: userId,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  PairingService slotsService(
+    List<Map<String, dynamic>> slots, {
+    Map<String, dynamic>? limits,
+  }) {
+    return PairingService(
+      client: MockClient(
+        (_) async => http.Response(
+          jsonEncode(<String, dynamic>{
+            'room': 'lobby',
+            'slots': slots,
+            'limits': ?limits,
+          }),
+          200,
+          headers: <String, String>{'content-type': 'application/json'},
+        ),
+      ),
+    );
+  }
+
+  // 页面每 20 秒轮询一次在线实例，pumpAndSettle 会一直有新帧而超时；
+  // 只推几帧固定时间，让首屏与弹窗动画落定。
+  Future<void> pumpPage(WidgetTester tester) async {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+  }
+
+  /// 大屏：一页要放下五块平台卡片和配对面板。
+  void useLargeSurface(WidgetTester tester) {
+    tester.view.physicalSize = const Size(1280, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+  }
+
+  testWidgets('不可见时不读取名额，变为可见后才加载', (tester) async {
+    var loads = 0;
+    Widget page(bool active) {
+      return MaterialApp(
+        theme: buildAppTheme(Brightness.light),
+        home: TerminalPlatformsPage(
+          dataDirectory: dataDirectory,
+          isActive: active,
+          service: slotsService(<Map<String, dynamic>>[]),
+          credentialsLoader: () async {
+            loads++;
+            return const ChatCredentialsRead(fileExists: false);
+          },
+        ),
+      );
+    }
+
+    await tester.pumpWidget(page(false));
+    await tester.pump();
+    expect(loads, 0);
+
+    await tester.pumpWidget(page(true));
+    await tester.pump();
+    expect(loads, 1);
+  });
+
+  testWidgets('页头的「能力手册」按钮整页打开能力手册', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(Brightness.light),
+        home: Scaffold(
+          body: TerminalPlatformsPage(
+            dataDirectory: dataDirectory,
+            isActive: false,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('能力手册'), findsOneWidget);
+
+    await tester.tap(find.text('能力手册'));
+    await tester.pumpAndSettle();
+    expect(find.text('还没有能力目录'), findsOneWidget);
+    expect(find.byTooltip('返回'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('还没有能力目录'), findsNothing);
+  });
+
+  testWidgets('未接入的名额也列在对应平台下面，并给出配对入口', (tester) async {
+    useLargeSurface(tester);
+    await tester.pumpWidget(
+      buildPage(
+        slotsService(<Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'slot_primary',
+            'label': '主力端 PC',
+            'platform': 'windows',
+            'isPrimary': true,
+            'terminalId': 'term_primary',
+            'status': 'online',
+            'hostname': 'DESKTOP-01',
+            'ip': '192.168.1.2',
+            'version': '1.2.3',
+          },
+          <String, dynamic>{
+            'id': 'slot_linux_a',
+            'label': '云服务器',
+            'platform': 'linux',
+            'terminalId': 'term_linux_a',
+            'status': 'online',
+            'hostname': 'debian-box',
+            'ip': '192.168.1.8',
+          },
+          // 刚装好还没配对的那台：以前会被过滤掉，只剩聊天室弹窗一个入口。
+          <String, dynamic>{
+            'id': 'slot_mac',
+            'label': 'Mac mini',
+            'platform': 'macos',
+            'status': 'unclaimed',
+          },
+        ]),
+      ),
+    );
+    await pumpPage(tester);
+
+    // 缩略态：名称与状态一直在；主机名、提示与操作要展开才出现。
+    expect(find.text('云服务器'), findsOneWidget);
+    expect(find.text('Mac mini'), findsOneWidget);
+    expect(find.text('未接入'), findsOneWidget);
+    expect(find.text('主力端 PC'), findsOneWidget);
+    // 本机那一行按凭据里的 terminalId 认，而不是按平台猜。
+    expect(find.text('本机'), findsOneWidget);
+    expect(find.textContaining('debian-box'), findsNothing);
+
+    await tester.tap(find.text('云服务器'));
+    await tester.pump();
+    expect(
+      find.textContaining('debian-box'),
+      findsNothing,
+      reason: '主机名等身份信息只在「详情」弹窗里，不进列表',
+    );
+
+    await tester.tap(find.text('Mac mini'));
+    await tester.pump();
+    expect(find.text('配对'), findsOneWidget);
+  });
+
+  testWidgets('待配对的名额直接把有效码显示在实例行下面', (tester) async {
+    useLargeSurface(tester);
+    final expiresAt = DateTime.now().add(const Duration(minutes: 4));
+    await tester.pumpWidget(
+      buildPage(
+        slotsService(<Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'slot_mac',
+            'label': 'Mac mini',
+            'platform': 'macos',
+            'status': 'pairing',
+            'codeExpiresAt': expiresAt.millisecondsSinceEpoch,
+            'pairingCode': '428137',
+          },
+        ]),
+      ),
+    );
+    await pumpPage(tester);
+
+    expect(find.text('待配对'), findsOneWidget);
+    // 6 位码分三组显示，与服务端回读的码一致。
+    expect(find.text('428 137'), findsOneWidget);
+    expect(find.text('复制配对串'), findsOneWidget);
+    expect(find.text('换一条码'), findsOneWidget);
+
+    // 收起页面，让倒计时定时器随控件一起销毁。
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('已绑定但从未上线的设备给出「重新配对」而不是干等', (tester) async {
+    useLargeSurface(tester);
+    await tester.pumpWidget(
+      buildPage(
+        slotsService(<Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'slot_mac',
+            'label': 'Mac mini',
+            'platform': 'macos',
+            'terminalId': 'term_mac',
+            'status': 'offline',
+            'lastSeenAt': null,
+          },
+        ]),
+      ),
+    );
+    await pumpPage(tester);
+
+    expect(find.text('已绑定 · 从未上线'), findsOneWidget);
+    // 缩略态只有状态词，下一步与按钮在展开区。
+    expect(find.text('重新配对'), findsNothing);
+
+    await tester.tap(find.text('Mac mini'));
+    await tester.pump();
+
+    expect(find.text('重新配对'), findsOneWidget);
+    expect(find.textContaining('凭据没存下来'), findsOneWidget);
+  });
+
+  testWidgets('点详情打开设备信息弹窗', (tester) async {
+    useLargeSurface(tester);
+    await tester.pumpWidget(
+      buildPage(
+        slotsService(<Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'slot_linux_a',
+            'label': '云服务器',
+            'platform': 'linux',
+            'terminalId': 'term_linux_a',
+            'status': 'online',
+            'hostname': 'debian-box',
+            'ip': '192.168.1.8',
+            'remoteIp': '203.0.113.9',
+            'version': '1.2.3',
+          },
+        ]),
+      ),
+    );
+    await pumpPage(tester);
+
+    // 「详情」在展开区，先点行展开。
+    await tester.tap(find.text('云服务器'));
+    await tester.pump();
+    await tester.tap(find.text('详情'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('主机名'), findsOneWidget);
+    expect(find.text('debian-box'), findsOneWidget);
+    expect(find.text('本机 192.168.1.8 · 公网 203.0.113.9'), findsOneWidget);
+    expect(find.text('v1.2.3'), findsWidgets);
+    expect(find.text('term_linux_a'), findsOneWidget);
+  });
+
+  testWidgets('实例行默认闭合，点一下展开、再点收起', (tester) async {
+    useLargeSurface(tester);
+    await tester.pumpWidget(
+      buildPage(
+        slotsService(<Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'slot_linux_a',
+            'label': '云服务器',
+            'platform': 'linux',
+            'terminalId': 'term_linux_a',
+            'status': 'online',
+            'hostname': 'debian-box',
+            'ip': '192.168.1.8',
+            'version': '1.2.3',
+          },
+        ]),
+      ),
+    );
+    await pumpPage(tester);
+
+    // 闭合：只有名称与状态，主机名、下一步和操作都不占地方。
+    expect(find.text('云服务器'), findsOneWidget);
+    expect(find.text('在线'), findsOneWidget);
+    expect(find.textContaining('debian-box'), findsNothing);
+    expect(find.text('详情'), findsNothing);
+    expect(find.byIcon(Icons.expand_more_rounded), findsOneWidget);
+
+    await tester.tap(find.text('云服务器'));
+    await tester.pump();
+
+    // 展开只放下一步提示与操作；主机名等身份信息仍在详情弹窗里。
+    expect(find.textContaining('debian-box'), findsNothing);
+    expect(find.text('详情'), findsOneWidget);
+    expect(find.byIcon(Icons.expand_less_rounded), findsOneWidget);
+
+    await tester.tap(find.text('云服务器'));
+    await tester.pump();
+
+    expect(find.textContaining('debian-box'), findsNothing);
+    expect(find.text('详情'), findsNothing);
+    expect(find.byIcon(Icons.expand_more_rounded), findsOneWidget);
+  });
+
+  testWidgets('详情弹窗显示分身启动上报的应用状态快照', (tester) async {
+    useLargeSurface(tester);
+    final service = slotsService(<Map<String, dynamic>>[
+      <String, dynamic>{
+        'id': 'slot_mac',
+        'label': 'Mac mini',
+        'platform': 'macos',
+        'terminalId': 'term_mac',
+        'status': 'online',
+        'online': true,
+        'lastSeenAt': DateTime.now().millisecondsSinceEpoch,
+      },
+    ]);
+    final chat = _FakeChatService(<ChatDeviceStatus>[
+      const ChatDeviceStatus(
+        terminalId: 'term_mac',
+        botId: 'bot_slot_mac',
+        slotId: 'slot_mac',
+        name: 'Mac mini',
+        online: true,
+        ready: true,
+        capabilities: <String>['app.status'],
+        apps: <ChatAppStatus>[
+          ChatAppStatus(appId: 'workbuddy', installed: true),
+          ChatAppStatus(appId: 'opencode', installed: false),
+        ],
+      ),
+    ]);
+    await tester.pumpWidget(
+      catalog.wrap(
+        MaterialApp(
+          theme: buildAppTheme(Brightness.light),
+          home: Scaffold(
+            body: TerminalPlatformsPage(
+              dataDirectory: dataDirectory,
+              service: service,
+              chatService: chat,
+              credentialsLoader: () async => const ChatCredentialsRead(
+                fileExists: true,
+                credentials: ChatCredentials(
+                  serverUrl: 'https://chat.test.dev',
+                  terminalId: 'term_primary',
+                  token: 'primary-token',
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await pumpPage(tester);
+    await tester.tap(find.text('Mac mini'));
+    await pumpPage(tester);
+    await tester.tap(find.text('详情'));
+    await pumpPage(tester);
+
+    expect(find.text('本机应用'), findsOneWidget);
+    expect(find.text('WorkBuddy · 已安装'), findsOneWidget);
+    expect(find.text('OpenCode · 未安装'), findsOneWidget);
+    // 快照只是展示，不提供启动入口。
+    expect(find.text('打开'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('房间推送设备上线后立刻补拉名额，不等 20 秒轮询', (tester) async {
+    useLargeSurface(tester);
+    // 用列表当计数器：MockClient 的闭包里要改它，final 局部变量才能过 lint。
+    final requests = <int>[];
+    // 第一次读还是旧状态（设备刚上线，服务端 D1 的 online 还没写完），
+    // 补拉那一次才是 online——正是真实时序。
+    final service = PairingService(
+      client: MockClient((_) async {
+        requests.add(1);
+        return http.Response(
+          jsonEncode(<String, dynamic>{
+            'room': 'lobby',
+            'slots': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'id': 'slot_mac',
+                'label': 'Mac mini',
+                'platform': 'macos',
+                'terminalId': 'term_mac',
+                'status': requests.length == 1 ? 'offline' : 'online',
+                'lastSeenAt': DateTime.now().millisecondsSinceEpoch,
+              },
+            ],
+          }),
+          200,
+          headers: <String, String>{'content-type': 'application/json'},
+        );
+      }),
+    );
+    final chat = _FakeChatService(<ChatDeviceStatus>[
+      const ChatDeviceStatus(
+        terminalId: 'term_mac',
+        botId: 'bot_slot_mac',
+        slotId: 'slot_mac',
+        name: 'Mac mini',
+        online: false,
+      ),
+    ]);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(Brightness.light),
+        home: TerminalPlatformsPage(
+          dataDirectory: dataDirectory,
+          service: service,
+          chatService: chat,
+          credentialsLoader: () async => const ChatCredentialsRead(
+            fileExists: true,
+            credentials: ChatCredentials(
+              serverUrl: 'https://chat.test.dev',
+              terminalId: 'term_primary',
+              token: 'primary-token',
+            ),
+          ),
+        ),
+      ),
+    );
+    await pumpPage(tester);
+    expect(requests, hasLength(1));
+    expect(find.text('离线'), findsOneWidget);
+
+    // 房间推送：值守的无头 Agent 连上来了。
+    chat.setDevices(<ChatDeviceStatus>[
+      const ChatDeviceStatus(
+        terminalId: 'term_mac',
+        botId: 'bot_slot_mac',
+        slotId: 'slot_mac',
+        name: 'Mac mini',
+        online: true,
+      ),
+    ]);
+    await tester.pump();
+    // 补拉留了 1 秒余量：服务端先广播 device_status，后写 D1 的名额状态。
+    await tester.pump(const Duration(milliseconds: 1100));
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(requests, hasLength(2), reason: '上下线推送应触发一次即时补拉');
+    expect(find.text('在线'), findsWidgets);
+
+    // 收起页面，让轮询定时器随控件一起销毁。
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('已登记设备号的实例显示连接入口，点注册信息可整体提交 extra', (tester) async {
+    useLargeSurface(tester);
+    final bodies = <Map<String, dynamic>>[];
+    final service = PairingService(
+      client: MockClient((request) async {
+        if (request.url.path.endsWith('/update')) {
+          bodies.add(jsonDecode(request.body) as Map<String, dynamic>);
+          return http.Response(
+            jsonEncode(<String, dynamic>{'ok': true}),
+            200,
+            headers: <String, String>{'content-type': 'application/json'},
+          );
+        }
+        return http.Response(
+          jsonEncode(<String, dynamic>{
+            'room': 'lobby',
+            'slots': <dynamic>[
+              <String, dynamic>{
+                'id': 'slot_mac',
+                'label': 'Mac mini',
+                'platform': 'macos',
+                'terminalId': 'term_mac',
+                'status': 'online',
+                'online': true,
+                'extra': <String, String>{'rustdesk.id': '123456789'},
+              },
+            ],
+          }),
+          200,
+          headers: <String, String>{'content-type': 'application/json'},
+        );
+      }),
+    );
+
+    await tester.pumpWidget(buildPage(service));
+    await pumpPage(tester);
+
+    // 展开实例才能看到操作区。
+    await tester.tap(find.text('Mac mini'));
+    await pumpPage(tester);
+    expect(find.text('RustDesk 连接'), findsOneWidget);
+
+    await tester.tap(find.text('注册信息'));
+    await pumpPage(tester);
+    expect(find.text('RustDesk 设备号'), findsOneWidget);
+    expect(find.text('Deskflow 主控地址'), findsOneWidget);
+    // 第一个输入框是 RustDesk 设备号，第二个是 Deskflow 主控地址。
+    await tester.enterText(find.byType(TextField).first, '987654321');
+    await tester.enterText(find.byType(TextField).last, '192.168.1.10');
+    await tester.tap(find.text('保存'));
+    await pumpPage(tester);
+
+    expect(bodies, hasLength(1));
+    expect(bodies.first['extra'], <String, String>{
+      'rustdesk.id': '987654321',
+      'deskflow.host': '192.168.1.10',
+    });
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('在线但不可执行复杂任务的分身要标出原因，复杂任务挂在实例下可点开', (tester) async {
+    useLargeSurface(tester);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final opened = <String>[];
+    final chat = _FakeChatService(
+      <ChatDeviceStatus>[
+        ChatDeviceStatus(
+          terminalId: 'term_mac',
+          botId: 'bot_slot_mac',
+          slotId: 'slot_mac',
+          name: 'Mac mini',
+          kind: ChatDeviceKind.satellite,
+          online: true,
+          ready: true,
+          capabilities: const <String>['tasks.list'],
+          version: '0.1.0+15d3123.20261214',
+        ),
+      ],
+      topics: <ChatTopic>[
+        ChatTopic(
+          id: 'top_complex',
+          name: 'WorkBuddy · DoBuilder',
+          nameSource: 'auto',
+          origin: 'manual',
+          appId: 'workbuddy',
+          kind: ChatTopicKind.complex,
+          actionId: 'workbuddy.run',
+          projectId: 'proj_1',
+          participants: const <String>['term_mac'],
+          status: 'open',
+          createdBy: 'term_primary',
+          createdAt: now,
+          lastActiveAt: now,
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      buildPage(
+        slotsService(<Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'slot_mac',
+            'label': 'Mac mini',
+            'platform': 'macos',
+            'terminalId': 'term_mac',
+            'status': 'online',
+            'online': true,
+          },
+        ]),
+        chatService: chat,
+        onOpenComplexTask: opened.add,
+      ),
+    );
+    await pumpPage(tester);
+
+    // 在线与「能执行复杂任务」分开说：无头 Agent 没有 app.invoke。
+    expect(find.text('未开放「调用应用」'), findsOneWidget);
+
+    await tester.tap(find.text('Mac mini'));
+    await pumpPage(tester);
+
+    expect(find.text('远程应用会话'), findsOneWidget);
+    expect(find.text('WorkBuddy · DoBuilder'), findsOneWidget);
+
+    await tester.tap(find.text('WorkBuddy · DoBuilder'));
+    expect(opened, <String>['top_complex']);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('主终端两个槽位占一行，分身按 4 列网格展示', (tester) async {
+    useLargeSurface(tester);
+    await tester.pumpWidget(
+      buildPage(
+        slotsService(<Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'slot_primary',
+            'label': '主力端 PC',
+            'platform': 'windows',
+            'isPrimary': true,
+            'primaryKind': 'desktop',
+            'terminalId': 'term_primary',
+            'status': 'online',
+            'hostname': 'DESKTOP-01',
+          },
+        ]),
+      ),
+    );
+    await pumpPage(tester);
+
+    // 主终端两个槽位固定占一行：桌面 + 移动；未登录的一侧只显示空槽位。
+    expect(find.text('主终端席位'), findsOneWidget);
+    expect(find.text('桌面主终端'), findsOneWidget);
+    expect(find.text('移动主终端'), findsOneWidget);
+    expect(find.text('主力端 PC'), findsOneWidget);
+    expect(find.textContaining('这个槽位还没有终端接入'), findsOneWidget);
+    // 桌面槽位显示实际平台，移动槽位未接入时不显示在线状态。
+    expect(find.text('Windows'), findsOneWidget);
+
+    // 分身去掉平台分组，直接网格展示 4 个空席位。
+    expect(find.text('分身'), findsOneWidget);
+    expect(find.text('Mac mini'), findsNothing);
+    expect(find.text('空席位'), findsNWidgets(4));
+    expect(find.text('添加分身'), findsNWidgets(4));
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('账号资源卡显示主终端与分身配额、在线数和激活摘要', (tester) async {
+    useLargeSurface(tester);
+    final chat = _FakeChatService(
+      <ChatDeviceStatus>[
+        const ChatDeviceStatus(
+          terminalId: 'term_primary',
+          botId: 'bot_primary',
+          name: '主力端 PC',
+          kind: ChatDeviceKind.primary,
+          online: true,
+          ready: true,
+        ),
+        const ChatDeviceStatus(
+          terminalId: 'term_harmony',
+          botId: 'bot_harmony',
+          name: '鸿蒙手机',
+          kind: ChatDeviceKind.primary,
+          online: true,
+          ready: true,
+        ),
+      ],
+      self: const ChatMember(id: 'term_primary', name: '主力端 PC'),
+      control: const ChatControlLease(
+        holderTerminalId: 'term_primary',
+        holderOnline: true,
+        epoch: 2,
+        deviceLabel: '主力端 PC',
+      ),
+      holdsControl: true,
+    );
+    await tester.pumpWidget(
+      buildPage(
+        slotsService(
+          <Map<String, dynamic>>[
+            <String, dynamic>{
+              'id': 'slot_primary',
+              'label': '主力端 PC',
+              'platform': 'windows',
+              'isPrimary': true,
+              'terminalId': 'term_primary',
+              'status': 'online',
+            },
+            <String, dynamic>{
+              'id': 'slot_harmony',
+              'label': '鸿蒙手机',
+              'platform': 'harmonyos',
+              'isPrimary': true,
+              'terminalId': 'term_harmony',
+              'status': 'online',
+            },
+            <String, dynamic>{
+              'id': 'slot_mac',
+              'label': 'Mac mini',
+              'platform': 'macos',
+              'terminalId': 'term_mac',
+              'status': 'online',
+            },
+            <String, dynamic>{
+              'id': 'slot_linux',
+              'label': '云服务器',
+              'platform': 'linux',
+              'status': 'unclaimed',
+            },
+          ],
+          limits: <String, dynamic>{
+            'satellites': 4,
+            'used': 2,
+            'remaining': 2,
+            'primaries': 2,
+            'primaryUsed': 2,
+            'primaryRemaining': 0,
+          },
+        ),
+        chatService: chat,
+      ),
+    );
+    await pumpPage(tester);
+
+    expect(find.text('当前账号'), findsOneWidget);
+    expect(find.text('主终端实例'), findsOneWidget);
+    expect(find.text('分身实例'), findsOneWidget);
+    expect(find.text('2 / 2'), findsOneWidget);
+    expect(find.text('2 / 4'), findsOneWidget);
+    expect(find.textContaining('在线 2 · 激活：主力端 PC'), findsOneWidget);
+    expect(find.textContaining('在线 1 台'), findsOneWidget);
+    // 主终端实例行：激活者标「激活」，另一台在线主终端标「待机」。
+    expect(find.text('激活'), findsOneWidget);
+    expect(find.text('待机'), findsOneWidget);
+    expect(
+      find.textContaining('账号拥有全部终端实例：主终端负责解析、派发与审批，分身负责执行任务。'),
+      findsOneWidget,
+    );
+    expect(find.text('主终端席位'), findsOneWidget);
+    expect(find.text('桌面主终端'), findsOneWidget);
+    expect(find.text('移动主终端'), findsOneWidget);
+    expect(find.text('分身'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('账号资源卡展示账号标识与账号页入口', (tester) async {
+    useLargeSurface(tester);
+    await tester.pumpWidget(
+      buildPage(
+        slotsService(<Map<String, dynamic>>[]),
+        userId: 'usr_owner',
+        onOpenAccount: () {},
+      ),
+    );
+    await pumpPage(tester);
+
+    expect(find.text('usr_owner'), findsOneWidget);
+    expect(find.text('账号页'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('页头显示平台与账号范围说明', (tester) async {
+    useLargeSurface(tester);
+    await tester.pumpWidget(
+      buildPage(
+        slotsService(
+          <Map<String, dynamic>>[
+            <String, dynamic>{
+              'id': 'slot_a',
+              'label': 'Mac mini',
+              'platform': 'macos',
+              'terminalId': null,
+              'status': 'unclaimed',
+            },
+            <String, dynamic>{
+              'id': 'slot_b',
+              'label': '云服务器',
+              'platform': 'linux',
+              'terminalId': null,
+              'status': 'unclaimed',
+            },
+          ],
+          limits: <String, dynamic>{'satellites': 4, 'used': 2, 'remaining': 2},
+        ),
+      ),
+    );
+    await pumpPage(tester);
+
+    expect(find.textContaining('账号下的桌面终端 / 移动终端 / 分身'), findsOneWidget);
+    expect(find.text('2 / 4'), findsOneWidget);
+    expect(find.textContaining('已满'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('名额已满时点「新增分身」直接拦截，不打开表单', (tester) async {
+    useLargeSurface(tester);
+    await tester.pumpWidget(
+      buildPage(
+        slotsService(
+          <Map<String, dynamic>>[
+            for (final entry in <(String, String)>[
+              ('Mac mini', 'macos'),
+              ('云服务器', 'linux'),
+              ('客厅平板', 'macos'),
+              ('备用机', 'linux'),
+            ])
+              <String, dynamic>{
+                'id': 'slot_${entry.$1}',
+                'label': entry.$1,
+                'platform': entry.$2,
+                'terminalId': null,
+                'status': 'unclaimed',
+              },
+          ],
+          limits: <String, dynamic>{'satellites': 4, 'used': 4, 'remaining': 0},
+        ),
+      ),
+    );
+    await pumpPage(tester);
+
+    expect(find.text('4 / 4'), findsOneWidget);
+    await tester.tap(find.text('新增分身'));
+    await tester.pump();
+    expect(
+      find.text('分身名额已满：每个账号最多 4 个分身实例。先在实例菜单里删除一个旧名额，再新增。'),
+      findsOneWidget,
+    );
+    expect(find.text('新增分身名额'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+  testWidgets('激活主终端可指定在线继任移交控制权', (tester) async {
+    useLargeSurface(tester);
+    final chat = _FakeChatService(
+      <ChatDeviceStatus>[
+        const ChatDeviceStatus(
+          terminalId: 'term_primary',
+          botId: 'bot_primary',
+          name: '主力端 PC',
+          kind: ChatDeviceKind.primary,
+          online: true,
+          ready: true,
+        ),
+        const ChatDeviceStatus(
+          terminalId: 'term_harmony',
+          botId: 'bot_harmony',
+          name: '鸿蒙手机',
+          kind: ChatDeviceKind.primary,
+          online: true,
+          ready: true,
+        ),
+      ],
+      self: const ChatMember(id: 'term_primary', name: '主力端 PC'),
+      control: const ChatControlLease(
+        holderTerminalId: 'term_primary',
+        holderOnline: true,
+        epoch: 2,
+        deviceLabel: '主力端 PC',
+      ),
+      holdsControl: true,
+    );
+    await tester.pumpWidget(
+      buildPage(
+        slotsService(<Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'slot_primary',
+            'label': '主力端 PC',
+            'platform': 'windows',
+            'isPrimary': true,
+            'terminalId': 'term_primary',
+            'status': 'online',
+            'hostname': 'DESKTOP-01',
+          },
+        ]),
+        chatService: chat,
+      ),
+    );
+    await pumpPage(tester);
+
+    expect(find.textContaining('本机是当前控制器'), findsOneWidget);
+    expect(find.text('移交控制权'), findsNothing);
+    expect(find.text('让出控制权'), findsNothing);
+    expect(find.text('接管控制权'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('激活主终端在线时待机端不显示接管入口', (tester) async {
+    useLargeSurface(tester);
+    final chat = _FakeChatService(
+      <ChatDeviceStatus>[
+        const ChatDeviceStatus(
+          terminalId: 'term_primary',
+          botId: 'bot_primary',
+          name: '主力端 PC',
+          kind: ChatDeviceKind.primary,
+          online: true,
+          ready: true,
+        ),
+        const ChatDeviceStatus(
+          terminalId: 'term_harmony',
+          botId: 'bot_harmony',
+          name: '鸿蒙手机',
+          kind: ChatDeviceKind.primary,
+          online: true,
+          ready: true,
+        ),
+      ],
+      self: const ChatMember(id: 'term_primary', name: '主力端 PC'),
+      control: const ChatControlLease(
+        holderTerminalId: 'term_harmony',
+        holderOnline: true,
+        epoch: 2,
+        deviceLabel: '鸿蒙手机',
+      ),
+    );
+    await tester.pumpWidget(
+      buildPage(
+        slotsService(<Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'slot_primary',
+            'label': '主力端 PC',
+            'platform': 'windows',
+            'isPrimary': true,
+            'terminalId': 'term_primary',
+            'status': 'online',
+            'hostname': 'DESKTOP-01',
+          },
+        ]),
+        chatService: chat,
+      ),
+    );
+    await pumpPage(tester);
+
+    expect(find.textContaining('「鸿蒙手机」正在控制（移动主终端固定为控制器）'), findsOneWidget);
+    expect(find.text('接管控制权'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('激活主终端离线后待机端可以接管', (tester) async {
+    useLargeSurface(tester);
+    final chat = _FakeChatService(
+      <ChatDeviceStatus>[
+        const ChatDeviceStatus(
+          terminalId: 'term_primary',
+          botId: 'bot_primary',
+          name: '主力端 PC',
+          kind: ChatDeviceKind.primary,
+          online: true,
+          ready: true,
+        ),
+        const ChatDeviceStatus(
+          terminalId: 'term_harmony',
+          botId: 'bot_harmony',
+          name: '鸿蒙手机',
+          kind: ChatDeviceKind.primary,
+          online: false,
+        ),
+      ],
+      self: const ChatMember(id: 'term_primary', name: '主力端 PC'),
+      control: const ChatControlLease(
+        holderTerminalId: 'term_harmony',
+        holderOnline: false,
+        epoch: 2,
+        deviceLabel: '鸿蒙手机',
+      ),
+    );
+    await tester.pumpWidget(
+      buildPage(
+        slotsService(<Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'slot_primary',
+            'label': '主力端 PC',
+            'platform': 'windows',
+            'isPrimary': true,
+            'terminalId': 'term_primary',
+            'status': 'online',
+            'hostname': 'DESKTOP-01',
+          },
+        ]),
+        chatService: chat,
+      ),
+    );
+    await pumpPage(tester);
+
+    expect(
+      find.textContaining('「鸿蒙手机」当前不在线；在线主终端按「移动优先、桌面其次」自动接管控制权'),
+      findsOneWidget,
+    );
+    expect(find.text('接管控制权'), findsNothing);
+    expect(find.text('移交控制权'), findsNothing);
+    expect(find.text('让出控制权'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+}
+
+/// 只提供「房间里各设备在线快照」的聊天连接替身。
+///
+/// 终端平台页拿它判断要不要补拉名额，不拿它推导在线状态。
+class _FakeChatService extends ChatService {
+  _FakeChatService(
+    this._devices, {
+    this._topics = const <ChatTopic>[],
+    this._self,
+    this._control = ChatControlLease.none,
+    this._holdsControl = false,
+  });
+
+  List<ChatDeviceStatus> _devices;
+  final List<ChatTopic> _topics;
+  final ChatMember? _self;
+  final ChatControlLease _control;
+  final bool _holdsControl;
+
+  @override
+  List<ChatDeviceStatus> get devices => _devices;
+
+  @override
+  List<ChatTopic> get topics => _topics;
+
+  @override
+  ChatMember? get self => _self;
+
+  @override
+  ChatControlLease get control => _control;
+
+  @override
+  bool get holdsControl => _holdsControl;
+
+  @override
+  bool get isConnected => true;
+
+  void setDevices(List<ChatDeviceStatus> devices) {
+    _devices = devices;
+    notifyListeners();
+  }
+}

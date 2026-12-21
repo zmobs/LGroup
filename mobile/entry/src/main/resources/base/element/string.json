@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "DoBuilder 鸿蒙主终端：聊天、指挥分身与接管控制权"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "DoBuilder 鸿蒙主终端主入口"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "DoBuilder 主终端"
+    }
+  ]
+}

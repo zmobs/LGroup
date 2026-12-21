@@ -1,0 +1,10 @@
+# 纯 Dart 子包，独立分析；不继承主工程的 flutter_lints。
+analyzer:
+  exclude:
+    - build/**
+
+linter:
+  rules:
+    always_declare_return_types: true
+    prefer_final_locals: true
+    unawaited_futures: true

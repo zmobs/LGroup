@@ -1,0 +1,489 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:dobuilder_plugin_core/plugin_core.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+
+import '../core/app_confirm.dart';
+import '../core/app_feedback.dart';
+import '../core/design_tokens.dart';
+import '../services/plugins/plugin_catalog_service.dart';
+import '../services/plugins/plugin_extension_sync.dart';
+import '../services/plugins/plugin_host.dart';
+import '../services/plugins/plugin_install_service.dart';
+import '../services/chat/inventory_service.dart' show CloudPlugin;
+
+/// 插件管理：安装本地插件包、启用/停用、卸载。
+Future<void> showPluginManagerDialog(
+  BuildContext context, {
+  required Directory dataDirectory,
+}) {
+  return showDialog<void>(
+    context: context,
+    builder: (_) => PluginManagerPanel(dataDirectory: dataDirectory),
+  );
+}
+
+final class _ManagedPlugin {
+  const _ManagedPlugin({
+    required this.record,
+    required this.entry,
+    this.olderVersion,
+  });
+
+  final InstalledPluginRecord record;
+  final PluginHostEntry? entry;
+
+  /// 比当前版本低的最高版本；为空表示没有可回退的版本。
+  final String? olderVersion;
+
+  String get name => entry?.manifest.name ?? record.id;
+}
+
+/// 插件管理面板：安装本地包、启用/停用、回退、卸载。
+///
+/// [embedded] 为 true 时不自己包 `AlertDialog`，供管理台放进页面分区。
+class PluginManagerPanel extends StatefulWidget {
+  const PluginManagerPanel({
+    super.key,
+    required this.dataDirectory,
+    this.embedded = false,
+  });
+
+  final Directory dataDirectory;
+  final bool embedded;
+
+  @override
+  State<PluginManagerPanel> createState() => _PluginManagerPanelState();
+}
+
+class _PluginManagerPanelState extends State<PluginManagerPanel> {
+  late final PluginInstallService _service = PluginInstallService(
+    widget.dataDirectory,
+  );
+  late final PluginExtensionSync _sync = PluginExtensionSync(
+    widget.dataDirectory,
+  );
+  List<_ManagedPlugin> _plugins = const <_ManagedPlugin>[];
+  List<CloudPlugin> _cloudOnlyPlugins = const <CloudPlugin>[];
+  List<PluginLoadFailure> _failures = const <PluginLoadFailure>[];
+  bool _loading = true;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    _sync.close();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    try {
+      final catalog = PluginCatalogService.instance;
+      await catalog.load(dataDirectory: widget.dataDirectory);
+      final records = catalog.installed;
+      final byId = <String, PluginHostEntry>{};
+      for (final entry in catalog.entries) {
+        if (entry.source == PluginEntrySource.installed) {
+          byId[entry.manifest.id] = entry;
+        }
+      }
+      final plugins = <_ManagedPlugin>[
+        for (final record in records.values)
+          _ManagedPlugin(
+            record: record,
+            entry: byId[record.id],
+            olderVersion: await _olderVersion(record.id, record.version),
+          ),
+      ]..sort((a, b) => a.name.compareTo(b.name));
+      final inventory = await _sync.loadCloudInventory();
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _plugins = plugins;
+        _failures = catalog.failures;
+        _cloudOnlyPlugins = inventory == null
+            ? const <CloudPlugin>[]
+            : inventory.plugins
+                  .where(
+                    (item) => item.enabled && !records.containsKey(item.id),
+                  )
+                  .toList(growable: false);
+        _loading = false;
+        _error = null;
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _loading = false;
+        _error = '读取插件失败：$error';
+      });
+    }
+  }
+
+  Future<void> _install() async {
+    final path = await FilePicker.platform.getDirectoryPath(
+      dialogTitle: '选择插件文件夹（包含 manifest.json）',
+    );
+    if (path == null || path.trim().isEmpty || !mounted) {
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final manifest = await _installPath(path);
+      if (manifest == null || !mounted) {
+        return;
+      }
+      unawaited(_sync.syncOne(manifest.id));
+      showGlobalAppMessage('已安装「${manifest.name}」${manifest.version}');
+      await _load();
+    } on PluginInstallException catch (error) {
+      if (mounted) {
+        setState(() => _error = error.message);
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() => _error = '安装失败：$error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  /// 安装本地包；同版本已存在时询问是否覆盖，方便开发期反复安装。
+  Future<PluginManifest?> _installPath(String path) async {
+    try {
+      return await PluginCatalogService.instance.installFromDirectory(path);
+    } on PluginInstallException catch (error) {
+      if (!error.message.contains('已安装') || !mounted) {
+        rethrow;
+      }
+      final confirmed = await showAppConfirm(
+        context,
+        title: '覆盖安装同版本？',
+        message: '开发期可以覆盖同版本插件。会替换安装目录与安装记录，旧文件不再保留。',
+        actionLabel: '覆盖安装',
+        destructive: true,
+      );
+      if (!confirmed || !mounted) {
+        return null;
+      }
+      return PluginCatalogService.instance.installFromDirectory(
+        path,
+        replaceExisting: true,
+      );
+    }
+  }
+
+  /// 比当前版本低、且文件仍在的最高版本。
+  Future<String?> _olderVersion(String id, String current) async {
+    final currentParsed = PluginVersion.tryParse(current);
+    if (currentParsed == null) {
+      return null;
+    }
+    final versions = await _service.installedVersions(id);
+    for (final raw in versions) {
+      final candidate = PluginVersion.tryParse(raw);
+      if (candidate != null && candidate < currentParsed) {
+        return raw;
+      }
+    }
+    return null;
+  }
+
+  Future<void> _setEnabled(_ManagedPlugin plugin, bool enabled) async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await PluginCatalogService.instance.setEnabled(plugin.record.id, enabled);
+      unawaited(_sync.syncOne(plugin.record.id));
+      await _load();
+    } on PluginInstallException catch (error) {
+      if (mounted) {
+        setState(() => _error = error.message);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  Future<void> _rollback(_ManagedPlugin plugin) async {
+    final target = plugin.olderVersion;
+    if (target == null) {
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final version = await _service.rollback(plugin.record.id);
+      await PluginCatalogService.instance.reload();
+      unawaited(_sync.syncOne(plugin.record.id));
+      showGlobalAppMessage('已回退「${plugin.name}」到 $version');
+      await _load();
+    } on PluginInstallException catch (error) {
+      if (mounted) {
+        setState(() => _error = error.message);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  Future<void> _uninstall(_ManagedPlugin plugin) async {
+    final confirmed = await showAppConfirm(
+      context,
+      title: '卸载「${plugin.name}」',
+      message: '会删除安装目录与安装记录；如果同 id 有内置版本，会回退到内置版本。',
+      actionLabel: '卸载',
+      destructive: true,
+    );
+    if (!confirmed || !mounted) {
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await PluginCatalogService.instance.uninstall(plugin.record.id);
+      unawaited(_sync.markRemoved(plugin.record.id));
+      showGlobalAppMessage('已卸载「${plugin.name}」');
+      await _load();
+    } on PluginInstallException catch (error) {
+      if (mounted) {
+        setState(() => _error = error.message);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final content = SizedBox(
+      width: widget.embedded ? null : 540,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Text(
+            '本地插件包是包含 manifest.json 与 ui.json 的文件夹。'
+            '安装后从「插件」页打开；同 id 的已安装版本会覆盖内置版本，'
+            '升级后旧版本会保留，可用「回退」切回。',
+            style: TextStyle(
+              fontSize: AppTextSizes.small,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          if (_error != null) ...<Widget>[
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              _error!,
+              style: TextStyle(
+                fontSize: AppTextSizes.small,
+                color: scheme.error,
+              ),
+            ),
+          ],
+          if (_failures.isNotEmpty) ...<Widget>[
+            const SizedBox(height: AppSpacing.sm),
+            Container(
+              padding: const EdgeInsets.all(AppSpacing.sm),
+              decoration: BoxDecoration(
+                color: scheme.errorContainer,
+                borderRadius: BorderRadius.circular(AppRadii.sm),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Text(
+                    '以下已安装插件加载失败，已从可用列表中隐藏：',
+                    style: TextStyle(
+                      fontSize: AppTextSizes.small,
+                      fontWeight: FontWeight.w600,
+                      color: scheme.onErrorContainer,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.xxs),
+                  for (final failure in _failures)
+                    Text(
+                      failure.describe,
+                      style: TextStyle(
+                        fontSize: AppTextSizes.small,
+                        color: scheme.onErrorContainer,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+          if (widget.embedded)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: _busy ? null : _install,
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('安装本地插件…'),
+              ),
+            ),
+          const SizedBox(height: AppSpacing.md),
+          if (_loading)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: AppSpacing.lg),
+              child: Text('加载中…'),
+            )
+          else if (_plugins.isEmpty && _cloudOnlyPlugins.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
+              child: Text(
+                '还没有安装任何插件。',
+                style: TextStyle(
+                  fontSize: AppTextSizes.body,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            )
+          else
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 360),
+              child: ListView(
+                shrinkWrap: true,
+                children: <Widget>[
+                  for (final plugin in _plugins)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(plugin.name),
+                      subtitle: Text(
+                        'v${plugin.record.version}'
+                        '${plugin.entry == null ? ' · 包无效' : ''}'
+                        '${plugin.entry != null && !plugin.entry!.usable ? ' · ${plugin.entry!.disabledReason}' : ''}',
+                        style: TextStyle(fontSize: AppTextSizes.small),
+                      ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          if (plugin.olderVersion != null)
+                            IconButton(
+                              tooltip: '回退到 v${plugin.olderVersion}',
+                              onPressed: _busy
+                                  ? null
+                                  : () => unawaited(_rollback(plugin)),
+                              icon: const Icon(Icons.undo_rounded, size: 20),
+                            ),
+                          Switch(
+                            value: plugin.record.enabled,
+                            onChanged: _busy || plugin.entry == null
+                                ? null
+                                : (value) =>
+                                      unawaited(_setEnabled(plugin, value)),
+                          ),
+                          IconButton(
+                            tooltip: '卸载',
+                            onPressed: _busy
+                                ? null
+                                : () => unawaited(_uninstall(plugin)),
+                            icon: const Icon(
+                              Icons.delete_outline_rounded,
+                              size: 20,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (_cloudOnlyPlugins.isNotEmpty) ...<Widget>[
+                    const Divider(),
+                    Padding(
+                      padding: const EdgeInsets.only(
+                        top: AppSpacing.xs,
+                        bottom: AppSpacing.xxs,
+                      ),
+                      child: Text(
+                        '账号已启用 · 本机未安装',
+                        style: TextStyle(
+                          fontSize: AppTextSizes.small,
+                          fontWeight: FontWeight.w600,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    for (final plugin in _cloudOnlyPlugins)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(plugin.id),
+                        subtitle: Text(
+                          '${plugin.installedVersion.isEmpty ? '' : 'v${plugin.installedVersion} · '}'
+                          '在插件市场重新安装后即可使用',
+                          style: TextStyle(fontSize: AppTextSizes.small),
+                        ),
+                        trailing: Icon(
+                          Icons.cloud_download_outlined,
+                          size: 20,
+                          color: scheme.outline,
+                        ),
+                      ),
+                  ],
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+    if (widget.embedded) {
+      return content;
+    }
+    return AlertDialog(
+      title: Row(
+        children: <Widget>[
+          const Icon(Icons.extension_outlined, size: 22),
+          const SizedBox(width: 8),
+          const Text('插件管理'),
+          const Spacer(),
+          if (_busy)
+            const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+        ],
+      ),
+      content: content,
+      actions: <Widget>[
+        TextButton.icon(
+          onPressed: _busy ? null : _install,
+          icon: const Icon(Icons.add_rounded, size: 18),
+          label: const Text('安装本地插件…'),
+        ),
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.of(context).pop(),
+          child: const Text('关闭'),
+        ),
+      ],
+    );
+  }
+}

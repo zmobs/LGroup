@@ -1,0 +1,55 @@
+{
+  "id": "wrangler",
+  "version": "1.0.0",
+  "name": "Cloudflare Wrangler",
+  "description": "Cloudflare Workers / D1 / KV 的官方 CLI（npm 包，需要本机已装 Node.js）。npm 一条命令即可装好；首次使用需先在终端完成 wrangler login 授权。",
+  "instructions": "## 安装\n\n- 先安装 Node.js，然后执行 `npm install -g wrangler`。\n- 首次使用运行 `wrangler login` 完成 Cloudflare 授权。\n\n## 使用\n\n- `wrangler.whoami` 只读查询当前账号。\n- `wrangler.deploy` 需要在「应用」页设置工作目录（包含 `wrangler.toml` 的工程目录）；模型不能传路径。\n- 部署属于写操作，执行前会弹本机确认。",
+  "source": "builtin",
+  "license": "MIT",
+  "licenseUrl": "https://github.com/cloudflare/workers-sdk/blob/main/LICENSE",
+  "upstream": "",
+  "dependencies": [],
+  "artifacts": [],
+  "detect": {
+    "windows": {
+      "paths": [
+        "%APPDATA%\\npm\\wrangler.cmd",
+        "%LOCALAPPDATA%\\npm\\wrangler.cmd"
+      ],
+      "pathCommand": "wrangler"
+    },
+    "macos": {
+      "paths": [
+        "/usr/local/bin/wrangler",
+        "/opt/homebrew/bin/wrangler",
+        "~/.npm-global/bin/wrangler"
+      ],
+      "pathCommand": "wrangler"
+    }
+  },
+  "installChannels": [
+    {
+      "channel": "npm",
+      "packageId": "wrangler",
+      "platforms": [
+        "windows"
+      ],
+      "label": "npm 安装",
+      "description": "npm 全局安装 wrangler，需要本机已装 Node.js。"
+    },
+    {
+      "channel": "npm",
+      "packageId": "wrangler",
+      "platforms": [
+        "macos"
+      ],
+      "label": "npm 安装",
+      "description": "npm 全局安装 wrangler，需要本机已装 Node.js。"
+    }
+  ],
+  "launchable": false,
+  "managedInstall": true,
+  "capabilityPack": "wrangler",
+  "launch": {},
+  "runtimeDefaults": {}
+}

@@ -1,0 +1,275 @@
+/// UI 组件白名单与样式 token。
+///
+/// 这里只声明「允许哪些组件、每个组件允许哪些属性」，具体渲染在 Flutter 宿主；
+/// 插件核心包保持纯 Dart，渲染器按 `type` 分派。
+library;
+
+/// 一个组件的声明：允许的属性、是否接受 children、必填属性。
+final class PluginComponentSpec {
+  const PluginComponentSpec({
+    required this.props,
+    this.children = false,
+    this.requiredProps = const <String>{},
+  });
+
+  final Set<String> props;
+  final bool children;
+  final Set<String> requiredProps;
+}
+
+/// v1 组件白名单。`type` 不在表里的节点会保留为 unknown，由宿主渲染错误占位。
+const Map<String, PluginComponentSpec> kPluginComponents =
+    <String, PluginComponentSpec>{
+      'column': PluginComponentSpec(
+        props: <String>{'gap', 'align', 'justify'},
+        children: true,
+      ),
+      'row': PluginComponentSpec(
+        props: <String>{'gap', 'align', 'justify', 'wrap'},
+        children: true,
+      ),
+      'section': PluginComponentSpec(
+        props: <String>{'title', 'description', 'gap'},
+        children: true,
+        requiredProps: <String>{'title'},
+      ),
+      'divider': PluginComponentSpec(props: <String>{}),
+      'spacer': PluginComponentSpec(props: <String>{'size'}),
+      'text': PluginComponentSpec(
+        props: <String>{
+          'text',
+          'tone',
+          'size',
+          'weight',
+          'align',
+          'maxLines',
+          'fontFamily',
+          'fontSize',
+          'color',
+        },
+        requiredProps: <String>{'text'},
+      ),
+      'status': PluginComponentSpec(
+        props: <String>{'text', 'tone', 'icon', 'color'},
+        requiredProps: <String>{'text'},
+      ),
+      'progress': PluginComponentSpec(
+        props: <String>{'value', 'label', 'tone', 'thickness'},
+      ),
+      'keyValue': PluginComponentSpec(
+        props: <String>{'items'},
+        requiredProps: <String>{'items'},
+      ),
+      'image': PluginComponentSpec(
+        props: <String>{'src', 'height', 'fit'},
+        requiredProps: <String>{'src'},
+      ),
+      'list': PluginComponentSpec(
+        props: <String>{
+          'items',
+          'source',
+          'pageSize',
+          'itemsKey',
+          'item',
+          'emptyText',
+          'keyField',
+        },
+        requiredProps: <String>{'item'},
+      ),
+      'textField': PluginComponentSpec(
+        props: <String>{
+          'bind',
+          'label',
+          'placeholder',
+          'maxLength',
+          'multiline',
+          'enabled',
+          'required',
+          'secret',
+        },
+        requiredProps: <String>{'bind'},
+      ),
+      'codeEditor': PluginComponentSpec(
+        props: <String>{
+          'bind',
+          'label',
+          'placeholder',
+          'enabled',
+          'required',
+          'minLines',
+          'maxLines',
+        },
+        requiredProps: <String>{'bind'},
+      ),
+      'dataGrid': PluginComponentSpec(
+        props: <String>{
+          'rows',
+          'columns',
+          'columnsBind',
+          'emptyText',
+          'selectBind',
+          'rowActions',
+        },
+        requiredProps: <String>{'rows'},
+      ),
+      'keyGrid': PluginComponentSpec(
+        props: <String>{
+          'keys',
+          'active',
+          'columns',
+          'rows',
+          'emptyText',
+          'onPress',
+        },
+        requiredProps: <String>{'keys'},
+      ),
+      'dynamicForm': PluginComponentSpec(
+        props: <String>{'fields', 'bind', 'emptyText', 'gap'},
+        requiredProps: <String>{'fields', 'bind'},
+      ),
+      'numberField': PluginComponentSpec(
+        props: <String>{
+          'bind',
+          'label',
+          'min',
+          'max',
+          'step',
+          'suffix',
+          'required',
+        },
+        requiredProps: <String>{'bind'},
+      ),
+      'select': PluginComponentSpec(
+        props: <String>{
+          'bind',
+          'label',
+          'options',
+          'placeholder',
+          'required',
+          'onChange',
+        },
+        requiredProps: <String>{'bind', 'options'},
+      ),
+      'switch': PluginComponentSpec(
+        props: <String>{'bind', 'label', 'description', 'onChange'},
+        requiredProps: <String>{'bind'},
+      ),
+      'checkbox': PluginComponentSpec(
+        props: <String>{'bind', 'label', 'description', 'onChange'},
+        requiredProps: <String>{'bind'},
+      ),
+      'segmented': PluginComponentSpec(
+        props: <String>{'bind', 'label', 'options'},
+        requiredProps: <String>{'bind', 'options'},
+      ),
+      'dialog': PluginComponentSpec(
+        props: <String>{'bind', 'title', 'description', 'closeLabel', 'gap'},
+        children: true,
+        requiredProps: <String>{'bind', 'title'},
+      ),
+      'repeater': PluginComponentSpec(
+        props: <String>{
+          'bind',
+          'item',
+          'minItems',
+          'maxItems',
+          'itemMaxLength',
+          'addLabel',
+          'removeLabel',
+        },
+        requiredProps: <String>{'bind', 'item'},
+      ),
+      'button': PluginComponentSpec(
+        props: <String>{
+          'label',
+          'variant',
+          'onTap',
+          'confirm',
+          'disabledIf',
+          'icon',
+          'tooltip',
+          'compact',
+        },
+        requiredProps: <String>{'label', 'onTap'},
+      ),
+    };
+
+/// 所有组件都可用的布局属性（数值样式子集，不接受 CSS 字符串）。
+///
+/// - `flex`：在 `row` / `column` 里占的弹性权重（1–24）
+/// - `width` / `height`：dp，0–4096
+/// - `padding`：token（xs/sm/md/lg/xl）或 0–96 的数值
+const Set<String> kLayoutProps = <String>{'flex', 'width', 'height', 'padding'};
+
+/// 会写入 `form.*` 的输入组件。
+const Set<String> kFormComponents = <String>{
+  'textField',
+  'numberField',
+  'select',
+  'switch',
+  'checkbox',
+  'segmented',
+  'codeEditor',
+  'repeater',
+};
+
+/// 会出现在 `repeater.item` 里的叶子输入组件。
+const Set<String> kRepeaterItemComponents = <String>{
+  'textField',
+  'numberField',
+  'select',
+  'switch',
+  'checkbox',
+};
+
+const Set<String> kGapTokens = <String>{'xs', 'sm', 'md', 'lg', 'xl'};
+const Set<String> kPaddingTokens = <String>{'none', 'sm', 'md', 'lg'};
+const Set<String> kAlignTokens = <String>{'start', 'center', 'end', 'stretch'};
+const Set<String> kJustifyTokens = <String>{
+  'start',
+  'center',
+  'end',
+  'spaceBetween',
+};
+const Set<String> kToneTokens = <String>{
+  'primary',
+  'secondary',
+  'error',
+  'success',
+  'warning',
+};
+const Set<String> kSizeTokens = <String>{'small', 'body', 'title'};
+const Set<String> kWeightTokens = <String>{'normal', 'medium', 'bold'};
+const Set<String> kVariantTokens = <String>{
+  'primary',
+  'secondary',
+  'text',
+  'danger',
+};
+const Set<String> kStatusIcons = <String>{
+  'info',
+  'success',
+  'warning',
+  'error',
+};
+
+/// 通用动作图标 token；按钮只允许这些语义名，不接受任意图标字体编码。
+const Set<String> kActionIcons = <String>{
+  'add',
+  'check',
+  'close',
+  'delete',
+  'edit',
+  'more',
+  'next',
+  'open',
+  'pause',
+  'play',
+  'previous',
+  'refresh',
+  'search',
+  'settings',
+  'stop',
+};
+const Set<String> kImageFits = <String>{'cover', 'contain', 'fill'};
+const Set<String> kSpacerSizes = <String>{'xs', 'sm', 'md', 'lg', 'xl'};

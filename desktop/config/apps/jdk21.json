@@ -1,0 +1,89 @@
+{
+  "id": "jdk21",
+  "version": "21.0.13.1",
+  "name": "JDK 21",
+  "description": "Eclipse Temurin OpenJDK 21（LTS），解压即用的便携包；jadx 等 Java 应用依赖它。这里只负责下载校验、解压与环境注入，不调用系统安装器。",
+  "instructions": "## 安装\n\n- 在应用页订阅并点「安装」（或页头「重建环境」），DoBuilder 会按 sha256 下载 Temurin 21 并解压到应用数据目录的 store 下。\n- 不需要系统级安装，也不会修改全局 PATH。\n\n## 使用\n\n- 依赖它的应用（如 jadx）会自动注入 `JAVA_HOME`，无需手工配置。\n- 只有声明了 `jdk21` 精确版本依赖的应用才能引用这个目录；模型不能传路径或环境变量。",
+  "source": "builtin",
+  "license": "GPL-2.0-with-classpath-exception",
+  "licenseUrl": "https://openjdk.org/legal/gplv2+ce.html",
+  "upstream": "",
+  "dependencies": [],
+  "artifacts": [
+    {
+      "platform": "windows",
+      "arch": "x64",
+      "source": "external",
+      "url": "https://mirrors.tuna.tsinghua.edu.cn/Adoptium/21/jdk/x64/windows/OpenJDK21U-jdk_x64_windows_hotspot_21.0.13.1_2.zip",
+      "mirrors": [
+        "https://api.adoptium.net/v3/binary/version/jdk-21.0.13.1%2B2/windows/x64/jdk/hotspot/normal/eclipse",
+        "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_windows_hotspot_21.0.13.1_2.zip"
+      ],
+      "sha256": "bbebea1469996b276683c9299c227b294f85c847039c82633218186a4ad4fbf2",
+      "size": 205447663,
+      "format": "zip",
+      "unpackRoot": "jdk-21.0.13.1+2",
+      "executable": "bin/java.exe"
+    },
+    {
+      "platform": "macos",
+      "arch": "x64",
+      "source": "external",
+      "url": "https://mirrors.tuna.tsinghua.edu.cn/Adoptium/21/jdk/x64/mac/OpenJDK21U-jdk_x64_mac_hotspot_21.0.13.1_2.tar.gz",
+      "mirrors": [
+        "https://api.adoptium.net/v3/binary/version/jdk-21.0.13.1%2B2/mac/x64/jdk/hotspot/normal/eclipse",
+        "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_mac_hotspot_21.0.13.1_2.tar.gz"
+      ],
+      "sha256": "1b5eff1741bb83d32e2e19aade71452bb42e40f047c01d3e178d438304c9a26d",
+      "size": 193986883,
+      "format": "tar.gz",
+      "unpackRoot": "jdk-21.0.13.1+2",
+      "executable": "bin/java"
+    },
+    {
+      "platform": "macos",
+      "arch": "arm64",
+      "source": "external",
+      "url": "https://mirrors.tuna.tsinghua.edu.cn/Adoptium/21/jdk/aarch64/mac/OpenJDK21U-jdk_aarch64_mac_hotspot_21.0.13.1_2.tar.gz",
+      "mirrors": [
+        "https://api.adoptium.net/v3/binary/version/jdk-21.0.13.1%2B2/mac/aarch64/jdk/hotspot/normal/eclipse",
+        "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_aarch64_mac_hotspot_21.0.13.1_2.tar.gz"
+      ],
+      "sha256": "48067f2b7c958ed104a9d8a5749be7d25220b0a356b4d2d1bcfaab3e16ad0b14",
+      "size": 199772678,
+      "format": "tar.gz",
+      "unpackRoot": "jdk-21.0.13.1+2",
+      "executable": "bin/java"
+    },
+    {
+      "platform": "linux",
+      "arch": "x64",
+      "source": "external",
+      "url": "https://mirrors.tuna.tsinghua.edu.cn/Adoptium/21/jdk/x64/linux/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz",
+      "mirrors": [
+        "https://api.adoptium.net/v3/binary/version/jdk-21.0.13.1%2B2/linux/x64/jdk/hotspot/normal/eclipse",
+        "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz"
+      ],
+      "sha256": "bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e",
+      "size": 207869899,
+      "format": "tar.gz",
+      "unpackRoot": "jdk-21.0.13.1+2",
+      "executable": "bin/java"
+    }
+  ],
+  "detect": {},
+  "installChannels": [],
+  "launchable": true,
+  "managedInstall": true,
+  "capabilityPack": "",
+  "launch": {
+    "executable": "",
+    "argvTemplate": [],
+    "environment": {
+      "JAVA_HOME": "{self.home}"
+    }
+  },
+  "runtimeDefaults": {
+    "versionArgs": "-version"
+  }
+}

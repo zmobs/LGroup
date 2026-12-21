@@ -1,0 +1,37 @@
+{
+  "id": "traecli",
+  "version": "1.0.0",
+  "name": "TRAE CLI",
+  "description": "字节 TRAE 的命令行编码智能体（traecli）；支持交互与 exec 非交互模式，这里负责检测、安装与受控调用。",
+  "instructions": "## 安装\n\n- 使用 TRAE 官方安装脚本：Windows `irm https://trae.cn/trae-cli/install_v2.ps1 | iex`，macOS `curl -fsSL https://trae.cn/trae-cli/install_v2.sh | sh`。\n- 首次运行 `traecli` 按提示完成登录。\n\n## 使用\n\n- `traecli.run` 以 `exec --json --sandbox read-only` 执行受控任务，只接受任务指令；不能传路径或任意开关。\n- 工作目录只能由本机 owner 或协作工程设置，执行前会做权限确认。",
+  "source": "builtin",
+  "license": "Proprietary",
+  "licenseUrl": "",
+  "upstream": "",
+  "dependencies": [],
+  "artifacts": [],
+  "detect": {
+    "windows": {
+      "paths": [
+        "%LOCALAPPDATA%\\Programs\\TraeCLI\\bin\\traecli.cmd",
+        "%LOCALAPPDATA%\\Programs\\TraeCLI\\bin\\traex.exe"
+      ],
+      "pathCommand": "traecli"
+    },
+    "macos": {
+      "paths": [
+        "~/.local/bin/traecli",
+        "~/.local/share/traecli/current/traex",
+        "/opt/homebrew/bin/traecli",
+        "/usr/local/bin/traecli"
+      ],
+      "pathCommand": "traecli"
+    }
+  },
+  "installChannels": [],
+  "launchable": false,
+  "managedInstall": true,
+  "capabilityPack": "traecli",
+  "launch": {},
+  "runtimeDefaults": {}
+}

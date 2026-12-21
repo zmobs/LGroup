@@ -1,0 +1,128 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# 同一分支连推多次只保留最后一次，避免排队堆积。
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Flutter 版本必须显式锁定，不能用 channel 漂移：3.50 起 material 标了废弃，
+  # analyze 会把几百条 info 当失败。要升级先完成 material_ui 迁移，再改这里。
+  FLUTTER_VERSION: '3.47.5'
+
+# 本仓是 main-app：desktop/ 是 Flutter 项目根，core/ 是 20 个共享 Dart 包。
+# server / admin 已拆到各自仓库，门禁在那里单独跑。
+jobs:
+  # 主终端根包：format / analyze / test。UI 规范门禁随 flutter test 一起跑
+  # （desktop/test/ui_conventions_gate_test.dart）。
+  quality:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      # windows-latest 不自带 unzip，而 subosito/flutter-action 的 setup.sh 依赖它。
+      - name: Ensure unzip is available
+        shell: pwsh
+        run: |
+          if (-not (Get-Command unzip -ErrorAction SilentlyContinue)) {
+            choco install unzip --yes --no-progress
+            "$env:ProgramData\chocolatey\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+          }
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+      - run: dart format --output=none --set-exit-if-changed lib test
+      - run: flutter analyze
+      - run: flutter test
+
+  # 纯 Dart 共享包：同一段门禁，按包展开成 matrix。fail-fast: false 保证
+  # 一个包挂了不吞掉其它包的结果。
+  packages:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package:
+          - agent_protocol
+          - chat_core
+          - plugin_core
+          - plugin_ui_runtime
+          - plugin_publish_core
+          - app_core
+          - capability_core
+          - runtime_core
+          - vault_access_core
+          - builtin_core
+          - reminder_core
+          - satellite_core
+          - task_core
+          - module_core
+          - calendar_core
+          - vision_core
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+
+      - name: Check ${{ matrix.package }}
+        working-directory: core/${{ matrix.package }}
+        run: |
+          dart pub get
+          dart format --output=none --set-exit-if-changed .
+          dart analyze
+          dart test
+
+  # 共享 Flutter 层：主终端与分身 UI 共用，必须用 Flutter 工具链跑。
+  app_kit:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: core/app_kit
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+      - run: dart format --output=none --set-exit-if-changed .
+      - run: flutter analyze
+      - run: flutter test
+
+  # 构建/运维 shell 脚本静态检查。版本锁定 v0.10.0，与本地验证一致。
+  shellcheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install shellcheck
+        run: |
+          curl -fsSL -o /tmp/shellcheck.tar.xz \
+            https://github.com/koalaman/shellcheck/releases/download/v0.10.0/shellcheck-v0.10.0.linux.x86_64.tar.xz
+          tar -xJf /tmp/shellcheck.tar.xz -C /tmp
+          sudo install -m 0755 /tmp/shellcheck-v0.10.0/shellcheck /usr/local/bin/shellcheck
+
+      - name: Check shell scripts
+        # --shell=bash：脚本用了 [[ ]]、数组等 bash 特性。
+        run: shellcheck --shell=bash -S style desktop/tool/*.sh

@@ -1,0 +1,27 @@
+# This file configures the analyzer, which statically analyzes Dart code to
+# check for errors, warnings, and lints.
+#
+# The issues identified by the analyzer are surfaced in the UI of Dart-enabled
+# IDEs (https://dart.dev/tools#ides-and-editors). The analyzer can also be
+# invoked from the command line by running `flutter analyze`.
+
+include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  exclude:
+    - build/**
+    - windows/**
+    - macos/**
+    # 独立管理台（manage_console）：同样是独立 Flutter 应用，自带 package 配置。
+    # 独立 Dart 包（../core/*）各有自己的 package 配置与 CI job；干净检出时
+    # 子包还没有 .dart_tool，根包去分析它们会连 package:test 都解析不到，
+    # 一次报出上千条假错误（quality job 长期红）。
+    - ../core/**
+
+linter:
+  rules:
+    # 异步与可读性：避免忘记 await、隐式 dynamic 调用和过宽的可变局部变量。
+    always_declare_return_types: true
+    avoid_dynamic_calls: true
+    prefer_final_locals: true
+    unawaited_futures: true

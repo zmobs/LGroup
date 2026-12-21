@@ -1,0 +1,464 @@
+// 由 packages/plugin_core 生成，请勿手改。
+// 重新生成：dart run tool/generate_plugin_sdk.dart
+
+export {};
+
+export type PluginPermission = "audio.output" | "clipboard" | "files" | "input.keyboard" | "native" | "network" | "notifications" | "process" | "storage";
+
+export interface PluginActionResult {
+  ok?: boolean;
+  state?: Record<string, unknown>;
+  form?: Record<string, unknown>;
+  toast?: string;
+  close?: boolean;
+  rerender?: boolean;
+  code?: string;
+  message?: string;
+}
+
+export interface PluginNetworkResponse {
+  ok: boolean;
+  status: number;
+  headers: Record<string, string>;
+  body: string;
+}
+
+export type PluginHostActionId =
+  "ui.close"
+  | "ui.cancel"
+  | "ui.set_form"
+  | "plugin.reload"
+  | "ui.navigate"
+  | "ui.back"
+  | "ui.pick_file"
+  | "ui.save_file"
+  | "motto.load"
+  | "motto.save"
+  | "network.public_ip"
+  | "network.load"
+  | "network.clear_history"
+  | "system_info.load"
+  | "system_info.save"
+  | "qr.generate"
+  | "qr.save"
+  | "web_bookmarks.load"
+  | "web_bookmarks.save"
+  | "web_bookmarks.delete"
+  | "web_bookmarks.open"
+  | "web_bookmarks.select"
+  | "web_bookmarks.reset"
+  | "opencode_tool.load"
+  | "opencode_quota.load"
+  | "opencode_quota.save"
+  | "app_traces.load"
+  | "app_traces.save_settings"
+  | "app_traces.scan"
+  | "app_traces.clean"
+  | "app_traces.kill_processes"
+  | "app_traces.reinstall"
+  | "cleaner.scan"
+  | "cleaner.clean"
+  | "hosts.load"
+  | "hosts.save"
+  | "hosts.apply"
+  | "startup.load"
+  | "startup.set_enabled"
+  | "startup.delete"
+  | "startup.add"
+  | "startup.copy_command"
+  | "startup.export"
+  | "input.keyboard.start"
+  | "input.keyboard.stop"
+  | "input.keyboard.diagnostics"
+  | "audio.synth.start"
+  | "audio.synth.stop"
+  | "audio.synth.note_on"
+  | "audio.synth.note_off"
+  | "audio.synth.set_instrument"
+  | "audio.synth.set_volume"
+  | "audio.sequence.play"
+  | "audio.sequence.stop"
+  | "audio.sequence.status"
+  | "sqlite.open"
+  | "sqlite.close"
+  | "sqlite.tables"
+  | "sqlite.table"
+  | "sqlite.page"
+  | "sqlite.row.load"
+  | "sqlite.row.blank"
+  | "sqlite.row.insert"
+  | "sqlite.row.update"
+  | "sqlite.row.delete"
+  | "sqlite.exec"
+  | "server_manager.config.get"
+  | "server_manager.config.set"
+  | "server_manager.ping"
+  | "server_manager.env"
+  | "server_manager.apps.list"
+  | "server_manager.apps.show"
+  | "server_manager.apps.deploy"
+  | "server_manager.apps.start"
+  | "server_manager.apps.stop"
+  | "server_manager.apps.restart"
+  | "server_manager.apps.rollback"
+  | "server_manager.apps.logs"
+  | "server_manager.apps.health"
+;
+
+export interface PluginHostActionParams {
+  "ui.close": Record<string, unknown>;
+  "ui.cancel": {
+    job?: string;
+    action?: string;
+    params?: Record<string, unknown>;
+  };
+  "ui.set_form": Record<string, unknown>;
+  "plugin.reload": Record<string, unknown>;
+  "ui.navigate": {
+    page?: string;
+    params?: Record<string, unknown>;
+  };
+  "ui.back": Record<string, unknown>;
+  "ui.pick_file": {
+    title?: string;
+    extensions?: string[];
+    multiple?: boolean;
+    directory?: boolean;
+    initialDirectory?: string;
+  };
+  "ui.save_file": {
+    title?: string;
+    fileName?: string;
+    extensions?: string[];
+    initialDirectory?: string;
+  };
+  "motto.load": Record<string, unknown>;
+  "motto.save": {
+    mottos?: string[];
+    intervalSeconds?: number;
+    fontFamily?: string;
+    fontSize?: number;
+  };
+  "network.public_ip": Record<string, unknown>;
+  "network.load": Record<string, unknown>;
+  "network.clear_history": Record<string, unknown>;
+  "system_info.load": Record<string, unknown>;
+  "system_info.save": {
+    intervalSeconds?: number;
+  };
+  "qr.generate": {
+    text?: string;
+  };
+  "qr.save": {
+    text?: string;
+  };
+  "web_bookmarks.load": Record<string, unknown>;
+  "web_bookmarks.save": {
+    id?: string;
+    title?: string;
+    url?: string;
+  };
+  "web_bookmarks.delete": {
+    id?: string;
+  };
+  "web_bookmarks.open": {
+    id?: string;
+  };
+  "web_bookmarks.select": {
+    id?: string;
+  };
+  "web_bookmarks.reset": Record<string, unknown>;
+  "opencode_tool.load": Record<string, unknown>;
+  "opencode_quota.load": Record<string, unknown>;
+  "opencode_quota.save": {
+    apiKey?: string;
+    close?: boolean;
+  };
+  "app_traces.load": Record<string, unknown>;
+  "app_traces.save_settings": {
+    customPaths?: string;
+    reinstallCommand?: string;
+  };
+  "app_traces.scan": {
+    customPaths?: string;
+  };
+  "app_traces.clean": {
+    customPaths?: string;
+    uninstall?: boolean;
+  };
+  "app_traces.kill_processes": Record<string, unknown>;
+  "app_traces.reinstall": {
+    reinstallCommand?: string;
+  };
+  "cleaner.scan": Record<string, unknown>;
+  "cleaner.clean": {
+    ids?: string[];
+    selection?: boolean[];
+  };
+  "hosts.load": Record<string, unknown>;
+  "hosts.save": {
+    text?: string;
+  };
+  "hosts.apply": {
+    op?: string;
+    entry?: Record<string, unknown>;
+    enabled?: boolean;
+    ip?: string;
+    hostnames?: string;
+    comment?: string;
+    text?: string;
+  };
+  "startup.load": Record<string, unknown>;
+  "startup.set_enabled": {
+    item?: Record<string, unknown>;
+    enabled?: boolean;
+  };
+  "startup.delete": {
+    item?: Record<string, unknown>;
+  };
+  "startup.add": {
+    name?: string;
+    command?: string;
+    scope?: string;
+  };
+  "startup.copy_command": {
+    item?: Record<string, unknown>;
+  };
+  "startup.export": Record<string, unknown>;
+  "input.keyboard.start": Record<string, unknown>;
+  "input.keyboard.stop": {
+    id?: string;
+  };
+  "input.keyboard.diagnostics": {
+    id?: string;
+  };
+  "audio.synth.start": {
+    volume?: number;
+    instrument?: string;
+  };
+  "audio.synth.stop": Record<string, unknown>;
+  "audio.synth.note_on": {
+    vk?: number;
+    scan?: number;
+    volume?: number;
+  };
+  "audio.synth.note_off": {
+    vk?: number;
+  };
+  "audio.synth.set_instrument": {
+    instrument?: string;
+  };
+  "audio.synth.set_volume": {
+    volume?: number;
+  };
+  "audio.sequence.play": {
+    notes: Record<string, unknown>[];
+    bpm?: number;
+    instrument?: string;
+    volume?: number;
+    label?: string;
+  };
+  "audio.sequence.stop": {
+    runId?: string;
+  };
+  "audio.sequence.status": Record<string, unknown>;
+  "sqlite.open": {
+    path?: string;
+  };
+  "sqlite.close": {
+    id?: string;
+  };
+  "sqlite.tables": {
+    id?: string;
+  };
+  "sqlite.table": {
+    id?: string;
+    table?: string;
+    page?: number;
+  };
+  "sqlite.page": {
+    id?: string;
+    table?: string;
+    page?: number;
+    direction?: string;
+  };
+  "sqlite.row.load": {
+    id?: string;
+    table?: string;
+    rowid?: number;
+  };
+  "sqlite.row.blank": {
+    id?: string;
+    table?: string;
+  };
+  "sqlite.row.insert": {
+    id?: string;
+    table?: string;
+    values?: Record<string, unknown>;
+    page?: number;
+  };
+  "sqlite.row.update": {
+    id?: string;
+    table?: string;
+    rowid?: number;
+    values?: Record<string, unknown>;
+    page?: number;
+  };
+  "sqlite.row.delete": {
+    id?: string;
+    table?: string;
+    rowid?: number;
+    page?: number;
+  };
+  "sqlite.exec": {
+    id?: string;
+    sql?: string;
+  };
+  "server_manager.config.get": Record<string, unknown>;
+  "server_manager.config.set": {
+    host?: string;
+    user?: string;
+    port?: number;
+    identityFile?: string;
+    knownHostsFile?: string;
+    remoteBinary?: string;
+  };
+  "server_manager.ping": Record<string, unknown>;
+  "server_manager.env": Record<string, unknown>;
+  "server_manager.apps.list": Record<string, unknown>;
+  "server_manager.apps.show": {
+    id?: string;
+  };
+  "server_manager.apps.deploy": {
+    id?: string;
+    version?: string;
+  };
+  "server_manager.apps.start": {
+    id?: string;
+  };
+  "server_manager.apps.stop": {
+    id?: string;
+  };
+  "server_manager.apps.restart": {
+    id?: string;
+  };
+  "server_manager.apps.rollback": {
+    id?: string;
+  };
+  "server_manager.apps.logs": {
+    id?: string;
+    lines?: number;
+  };
+  "server_manager.apps.health": {
+    id?: string;
+  };
+}
+
+export interface PluginHostApi {
+  call<K extends PluginHostActionId>(
+    action: K,
+    params?: PluginHostActionParams[K],
+  ): Promise<PluginActionResult>;
+  storage: {
+    get(key: string): Promise<unknown>;
+    set(key: string, value: unknown): Promise<boolean>;
+    remove(key: string): Promise<boolean>;
+  };
+  network: {
+    get(url: string, headers?: Record<string, string>):
+      Promise<PluginNetworkResponse>;
+  };
+  notify(title: string, body: string): Promise<boolean>;
+  log(level: 'debug' | 'info' | 'warn' | 'error', message: string): Promise<boolean>;
+  report(progress: {
+    state?: Record<string, unknown>;
+    form?: Record<string, unknown>;
+    toast?: string;
+  }): Promise<boolean>;
+  cancelled(): Promise<boolean>;
+}
+
+export type PluginActionHandler = (
+  params: Record<string, unknown>,
+) => PluginActionResult | Promise<PluginActionResult>;
+
+export type PluginUiProps = Record<string, unknown>;
+
+export interface PluginUiCondition {
+  path: string;
+  equals?: unknown;
+  notEquals?: unknown;
+  in?: unknown[];
+  exists?: boolean;
+  empty?: boolean;
+}
+
+export interface PluginUiAction {
+  action: string;
+  params?: Record<string, unknown>;
+}
+
+export interface PluginUiNode {
+  type: string;
+  id?: string;
+  key?: string;
+  flex?: number;
+  width?: number;
+  height?: number;
+  padding?: number | 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+  testKey?: string;
+  visibleIf?: PluginUiCondition;
+  children?: PluginUiNode[];
+  [prop: string]: unknown;
+}
+
+export interface PluginUiRenderContext {
+  state: Record<string, unknown>;
+  form: Record<string, unknown>;
+  env: Record<string, unknown>;
+  meta: { pluginId: string; [key: string]: unknown };
+}
+
+export interface PluginUiApi {
+  node(type: string, props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
+  action(action: string, params?: Record<string, unknown>): PluginUiAction;
+  column(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
+  row(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
+  section(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
+  divider(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
+  spacer(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
+  text(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
+  status(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
+  progress(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
+  keyValue(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
+  image(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
+  list(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
+  textField(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
+  codeEditor(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
+  dataGrid(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
+  keyGrid(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
+  dynamicForm(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
+  numberField(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
+  select(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
+  "switch"(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
+  checkbox(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
+  segmented(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
+  dialog(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
+  repeater(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
+  button(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
+}
+
+export interface PluginUiDefinition {
+  title?: string;
+  onLoad?(
+    ctx: PluginUiRenderContext,
+  ): PluginActionResult | null | Promise<PluginActionResult | null>;
+  render(ctx: PluginUiRenderContext): PluginUiNode | Promise<PluginUiNode>;
+}
+
+declare global {
+  const plugin: PluginHostApi;
+  var pluginActions: Record<string, PluginActionHandler>;
+  const ui: PluginUiApi;
+  var pluginUi: PluginUiDefinition;
+}

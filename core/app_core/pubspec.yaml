@@ -1,0 +1,22 @@
+name: dobuilder_app_core
+description: "DoBuilder 应用目录（纯 Dart）：应用清单、检测与受控启动。"
+publish_to: none
+version: 0.1.0
+
+# 纯 Dart：不 import Flutter、不读主力端数据层。
+# Flutter 宿主（主力端 / 分身 UI）与无头 daemon 共用同一份应用目录，
+# 避免「UI 加了微信、CLI 却看不到」的能力漂移。
+environment:
+  sdk: ^3.13.4
+
+dependencies:
+  path: ^1.9.1
+  # P1 便携包安装器：下载、sha256 流式校验与 zip/tar.gz 解包，纯 Dart 无 Flutter。
+  archive: ^4.0.7
+  crypto: ^3.0.8
+  http: ^1.6.0
+  # P2：服务端公共定义用 Ed25519 签名，客户端本地验签。
+  cryptography: ^2.9.0
+
+dev_dependencies:
+  test: ^1.31.0

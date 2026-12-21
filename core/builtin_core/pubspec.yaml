@@ -1,0 +1,16 @@
+name: dobuilder_builtin_core
+description: "DoBuilder 内置能力（纯 Dart）：二维码编码与最小 PNG 输出，daemon 与 Flutter 共用。"
+publish_to: none
+version: 0.1.0
+
+# 纯 Dart：不 import Flutter、不读主力端数据层。
+# `builtin.*` 的实现放这里，宿主（daemon / Flutter）只负责把结果接到 CLI / UI。
+# 见 doc/capability-module-plan.md。
+environment:
+  sdk: ^3.13.4
+
+dependencies:
+  qr: ^3.0.3
+
+dev_dependencies:
+  test: ^1.31.0

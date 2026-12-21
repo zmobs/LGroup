@@ -1,0 +1,886 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'app_catalog.dart';
+import 'app_invoke_spec.dart';
+import 'managed_app.dart';
+
+/// 进程启动的可注入入口；单测用它替身，不真的起外部程序。
+typedef AppProcessRunner = Future<ProcessResult> Function(
+  String executable,
+  List<String> arguments, {
+  Duration timeout,
+  String? workingDirectory,
+});
+
+/// 流式执行的进程启动入口（§6.1）；单测用它替身，不真的起外部程序。
+typedef AppProcessStarter = Future<Process> Function(
+  String executable,
+  List<String> arguments, {
+  String? workingDirectory,
+});
+
+/// 行式进度回报：`phase` 为归一阶段，`seq` 单调，`note` 是短摘要（≤80 字）。
+typedef AppInvokePhaseSink = void Function(String phase, int seq, String note);
+
+/// 取消探针：执行端收到 `bot_task_cancel` 后返回 true，invoker 终止进程树。
+typedef AppInvokeCancelProbe = bool Function();
+
+/// 终止进程树的可注入入口（含子进程）；默认 Windows 走 taskkill /T，
+/// 其他平台按 pid 强杀。单测用它替身，避免真的操作系统进程。
+typedef AppProcessKiller = Future<void> Function(Process process);
+
+/// 流式进程的一次采集结果；与 `ProcessResult` 同形，额外带取消标记。
+class _StreamedProcessRun {
+  const _StreamedProcessRun({
+    required this.stdout,
+    required this.stderr,
+    required this.exitCode,
+    required this.canceled,
+  });
+
+  final String stdout;
+  final String stderr;
+  final int? exitCode;
+  final bool canceled;
+}
+
+/// 可执行文件定位的可注入入口；默认走 [AppCatalog.resolveExecutable]。
+typedef AppExecutableResolver = Future<String?> Function(
+  ManagedApp app, {
+  String? configuredPath,
+});
+
+/// 本机运行选项读取入口；daemon 与 Flutter 各自提供自己的持久化实现。
+typedef AppRuntimeOptionsLoader = Future<AppRuntimeOptions> Function(
+  String appId,
+);
+
+/// 本机运行选项保存入口；不注入时只回传 sessionId，不落盘。
+typedef AppRuntimeOptionsSaver = Future<void> Function(
+  String appId,
+  AppRuntimeOptions options,
+);
+
+/// 共享执行器的日志出口；level 为 `info` / `warn`。
+typedef AppInvokerLog = void Function(
+  String level,
+  String message, {
+  Object? error,
+  StackTrace? stackTrace,
+});
+
+/// 外部应用的受控调用执行器（纯 Dart）。
+///
+/// 链路固定：spec 归属 → 平台支持 → 参数校验 → 解析可执行文件 → 渲染 argv
+/// → 进程执行 → 结果分类。任何一步失败都返回 [AppInvokeResult]，不抛异常给调用方。
+///
+/// 这里只负责“怎么调用一个已声明的动作”，不负责安装、不读界面配置：
+/// 可执行文件位置、运行选项与日志都由宿主注入。Flutter 与无头 daemon 共用这一份，
+/// 避免同一条动作在两套宿主里各写一遍校验与 argv 规则。
+class AppInvoker {
+  AppInvoker({
+    AppExecutableResolver? resolver,
+    AppProcessRunner? runner,
+    AppRuntimeOptionsLoader? loadRuntimeOptions,
+    AppRuntimeOptionsSaver? saveRuntimeOptions,
+    AppInvokerLog? log,
+    AppProcessStarter? processStarter,
+    AppProcessKiller? processKiller,
+  }) : _resolver = resolver ?? _defaultResolver,
+       _runner = runner ?? _defaultRunner,
+       _starter = processStarter ?? _defaultStarter,
+       _killer = processKiller ?? _defaultKiller,
+       _loadRuntimeOptions = loadRuntimeOptions ?? _defaultLoadRuntimeOptions,
+       _saveRuntimeOptions = saveRuntimeOptions ?? _defaultSaveRuntimeOptions,
+       _log = log ?? _noopLog;
+
+  final AppExecutableResolver _resolver;
+  final AppProcessRunner _runner;
+  final AppProcessStarter _starter;
+  final AppProcessKiller _killer;
+  final AppRuntimeOptionsLoader _loadRuntimeOptions;
+  final AppRuntimeOptionsSaver _saveRuntimeOptions;
+  final AppInvokerLog _log;
+
+  static Future<String?> _defaultResolver(
+    ManagedApp app, {
+    String? configuredPath,
+  }) => AppCatalog.resolveExecutable(app, configuredPath: configuredPath);
+
+  static Future<ProcessResult> _defaultRunner(
+    String executable,
+    List<String> arguments, {
+    Duration timeout = const Duration(seconds: 120),
+    String? workingDirectory,
+  }) {
+    return Process.run(
+      executable,
+      arguments,
+      workingDirectory: workingDirectory,
+      stdoutEncoding: utf8,
+      stderrEncoding: utf8,
+    ).timeout(timeout);
+  }
+
+  static Future<Process> _defaultStarter(
+    String executable,
+    List<String> arguments, {
+    String? workingDirectory,
+  }) {
+    return Process.start(
+      executable,
+      arguments,
+      workingDirectory: workingDirectory,
+      mode: ProcessStartMode.normal,
+    );
+  }
+
+  static Future<void> _defaultKiller(Process process) async {
+    try {
+      if (Platform.isWindows) {
+        // 不经 shell：taskkill 的 /T 负责连同子进程一起终止。
+        await Process.run('taskkill', <String>[
+          '/PID',
+          '${process.pid}',
+          '/T',
+          '/F',
+        ]).timeout(const Duration(seconds: 5));
+      } else {
+        Process.killPid(process.pid, ProcessSignal.sigkill);
+      }
+    } catch (_) {
+      // 进程已退出/无权限时忽略：取消仍按本地标记收敛。
+    }
+  }
+
+  static Future<AppRuntimeOptions> _defaultLoadRuntimeOptions(
+    String appId,
+  ) async => const AppRuntimeOptions();
+
+  static Future<void> _defaultSaveRuntimeOptions(
+    String appId,
+    AppRuntimeOptions options,
+  ) async {}
+
+  static void _noopLog(
+    String level,
+    String message, {
+    Object? error,
+    StackTrace? stackTrace,
+  }) {}
+
+  /// 受控调用一条动作。
+  ///
+  /// [resumeSessionId] 非空表示这次调用要续接指定会话（复杂任务由服务端保管
+  /// 会话 id）；[sessionScoped] 表示这次调用属于某个任务，即使会话 id 为空也
+  /// 不回落本机「按应用」记住的全局会话（否则第一个复杂任务会续上无关会话，
+  /// 且不会覆盖全局会话）。
+  Future<AppInvokeResult> invoke(
+    ManagedApp app,
+    AppInvokeSpec spec,
+    Map<String, dynamic> args, {
+    String? configuredPath,
+    String? workingDirectory,
+    String resumeSessionId = '',
+    bool sessionScoped = false,
+    AppInvokePhaseSink? onPhase,
+    AppInvokeCancelProbe? isCanceled,
+  }) async {
+    final started = DateTime.now();
+    AppInvokeResult fail(AppInvokeOutcome outcome, String message) =>
+        _result(outcome, message, started);
+
+    if (isCanceled?.call() ?? false) {
+      return fail(AppInvokeOutcome.canceled, '任务已取消');
+    }
+
+    // 1. spec 必须属于该应用（防止跨应用调用）。
+    if (!identical(app.invokeSpec(spec.id), spec)) {
+      return fail(
+        AppInvokeOutcome.invalidArguments,
+        '动作 ${spec.id} 不属于 ${app.name}',
+      );
+    }
+
+    // 2. 平台支持。
+    final platform = AppCatalog.platformKey;
+    if (platform == null || app.specFor(platform) == null) {
+      return fail(AppInvokeOutcome.unsupported, '${app.name} 不支持当前系统');
+    }
+
+    // 3. 参数校验。先补 schema 声明的默认值：可选参数缺省时不该把 `{x}`
+    //    占位符原样送进 argv（复杂任务只传 instruction 就会踩到）。
+    final effectiveArgs = _withSchemaDefaults(spec, args);
+    final error = validate(spec, effectiveArgs);
+    if (error != null) {
+      return fail(AppInvokeOutcome.invalidArguments, error);
+    }
+
+    // 4. 解析可执行文件：规范失败点，未安装直接返回，不安装、不抛异常。
+    String executable;
+    try {
+      executable = (await _resolver(app, configuredPath: configuredPath)) ?? '';
+    } catch (error, stackTrace) {
+      _log('warn', '定位 ${app.name} 失败', error: error, stackTrace: stackTrace);
+      return fail(AppInvokeOutcome.notInstalled, '本机未找到 ${app.name}');
+    }
+    if (executable.isEmpty) {
+      return fail(
+        AppInvokeOutcome.notInstalled,
+        '本机未安装 ${app.name}，请在「应用」页安装后重试',
+      );
+    }
+
+    // 5. 渲染 argv：每个参数都是独立元素，不经过 shell。
+    final stringArgs = _stringArgs(spec, effectiveArgs);
+    final argv = <String>[
+      ...spec.renderArgv(stringArgs),
+      ...spec.renderOptionalArgv(stringArgs),
+    ];
+    final runtime = await _loadRuntimeOptions(app.id);
+    if (spec.supportsOwnerSkipPermissions && runtime.skipPermissions) {
+      argv.add('-y');
+    }
+    if (spec.supportsSessionResume) {
+      final resumeId = resumeSessionId.trim().isNotEmpty
+          ? resumeSessionId.trim()
+          : (!sessionScoped &&
+                    runtime.resumeSession &&
+                    runtime.sessionId.isNotEmpty
+                ? runtime.sessionId
+                : '');
+      if (resumeId.isNotEmpty) {
+        argv
+          ..add(spec.resumeFlag)
+          ..add(resumeId);
+      }
+    }
+
+    // 工作目录优先级：主题项目目录（执行端解析）> owner 本机设置。
+    // 两者都为空时，只有必填工作目录的动作（如 wrangler deploy）才失败。
+    String? runDirectory;
+    if (spec.supportsWorkingDirectory || spec.supportsProjectDirectory) {
+      final projectDirectory = (workingDirectory ?? '').trim();
+      final configuredDirectory = runtime.workingDirectory.trim();
+      final directory = projectDirectory.isNotEmpty
+          ? projectDirectory
+          : configuredDirectory;
+      if (directory.isEmpty) {
+        if (spec.supportsWorkingDirectory) {
+          return fail(
+            AppInvokeOutcome.invalidArguments,
+            '未设置项目目录：请先在「应用」页的运行选项里为 ${app.name} 指定工作目录',
+          );
+        }
+      } else {
+        if (!Directory(directory).existsSync()) {
+          return fail(AppInvokeOutcome.invalidArguments, '项目目录不存在：$directory');
+        }
+        runDirectory = directory;
+      }
+    }
+
+    _log(
+      'info',
+      '调用 ${spec.id}：${argv.length} 个参数，超时 ${spec.timeout.inSeconds}s',
+    );
+
+    // 6. 执行。声明了 streaming 且宿主提供了进度入口时走逐行读取；
+    // 其余动作保持原 Process.run 行为（无回归）。
+    final streaming = spec.streaming && onPhase != null;
+    late final String rawStdout;
+    late final String rawStderr;
+    late final int? exitCode;
+    if (streaming) {
+      final _StreamedProcessRun run;
+      try {
+        run = await _runStreamed(
+          spec,
+          executable,
+          argv,
+          runDirectory,
+          onPhase: onPhase,
+          isCanceled: isCanceled,
+        );
+      } on TimeoutException {
+        return fail(AppInvokeOutcome.timedOut, '${app.name} 调用超时');
+      } catch (error, stackTrace) {
+        _log('warn', '启动 ${spec.id} 失败', error: error, stackTrace: stackTrace);
+        return fail(AppInvokeOutcome.failed, '启动 ${app.name} 失败：$error');
+      }
+      if (run.canceled) {
+        return fail(AppInvokeOutcome.canceled, '任务已取消');
+      }
+      rawStdout = run.stdout;
+      rawStderr = run.stderr;
+      exitCode = run.exitCode;
+    } else {
+      final ProcessResult process;
+      try {
+        process = await _runner(
+          executable,
+          argv,
+          timeout: spec.timeout,
+          workingDirectory: runDirectory,
+        );
+      } on TimeoutException {
+        return fail(AppInvokeOutcome.timedOut, '${app.name} 调用超时');
+      } catch (error, stackTrace) {
+        _log('warn', '启动 ${spec.id} 失败', error: error, stackTrace: stackTrace);
+        return fail(AppInvokeOutcome.failed, '启动 ${app.name} 失败：$error');
+      }
+      rawStdout = '${process.stdout}';
+      rawStderr = '${process.stderr}';
+      exitCode = process.exitCode;
+    }
+
+    final stdout = spec.captureOutput
+        ? _clip(rawStdout, spec.maxOutputBytes)
+        : '';
+    final stderr = spec.captureOutput
+        ? _clip(_sanitizeStderr(rawStderr), spec.maxOutputBytes)
+        : '';
+
+    if (!spec.waitForExit) {
+      return AppInvokeResult(
+        outcome: AppInvokeOutcome.launched,
+        message: '已启动 ${app.name}',
+        elapsed: DateTime.now().difference(started),
+        exitCode: exitCode,
+        stdout: stdout,
+        stderr: stderr,
+      );
+    }
+
+    if (exitCode != 0) {
+      return AppInvokeResult(
+        outcome: AppInvokeOutcome.failed,
+        message:
+            '${app.name} 执行失败（退出码 $exitCode）${stderr.isEmpty ? '' : '：$stderr'}',
+        elapsed: DateTime.now().difference(started),
+        exitCode: exitCode,
+        stdout: stdout,
+        stderr: stderr,
+      );
+    }
+
+    var nextSessionId = '';
+    if (spec.supportsSessionResume && spec.captureOutput) {
+      nextSessionId = _extractSessionId(spec, rawStdout);
+      // 远程应用会话的会话由服务端保管（随任务下发、回写主题）：只在「按应用」
+      // 的那条路径上落盘，避免把另一个远程应用的会话冲掉。
+      if (resumeSessionId.trim().isNotEmpty || sessionScoped) {
+        // 任务自带会话：不写本机全局会话，只把新 id 回传给调用方。
+      } else if (nextSessionId.isNotEmpty &&
+          nextSessionId != runtime.sessionId) {
+        await _saveRuntimeOptions(
+          app.id,
+          runtime.copyWith(sessionId: nextSessionId),
+        );
+        _log('info', '${spec.id} 已记录续接会话 id');
+      }
+    }
+    final reply = spec.captureOutput ? _extractReply(spec, rawStdout) : '';
+
+    _log('info', '${spec.id} 完成：退出码 $exitCode，输出 ${stdout.length} 字');
+    return AppInvokeResult(
+      outcome: AppInvokeOutcome.launched,
+      message: '${app.name} 执行完成',
+      elapsed: DateTime.now().difference(started),
+      exitCode: exitCode,
+      stdout: stdout,
+      stderr: stderr,
+      sessionId: nextSessionId,
+      reply: reply,
+    );
+  }
+
+  /// §6.1：逐行读 stdout/stderr，把行事件归一成 phase 后节流上报。
+  ///
+  /// 只在动作声明 `streaming` 且宿主给了 [onPhase] 时走这里；退出码、输出
+  /// 截断、sessionId / reply 提取仍与 `Process.run` 路径共用后半段逻辑。
+  Future<_StreamedProcessRun> _runStreamed(
+    AppInvokeSpec spec,
+    String executable,
+    List<String> argv,
+    String? workingDirectory, {
+    AppInvokePhaseSink? onPhase,
+    AppInvokeCancelProbe? isCanceled,
+  }) async {
+    final process = await _starter(
+      executable,
+      argv,
+      workingDirectory: workingDirectory,
+    );
+    final stdout = StringBuffer();
+    final stderr = StringBuffer();
+    var canceled = false;
+    var seq = 0;
+    var lastPhase = '';
+    var lastAt = DateTime.fromMillisecondsSinceEpoch(0);
+    late final Timer cancelTimer;
+
+    Future<void> killTree() => _killer(process);
+
+    void checkCanceled() {
+      if (canceled || !(isCanceled?.call() ?? false)) {
+        return;
+      }
+      canceled = true;
+      unawaited(killTree());
+    }
+
+    void onLine(String line, {required bool isStdout}) {
+      if (isStdout && spec.captureOutput) {
+        stdout.writeln(line);
+      }
+      if (!isStdout && spec.captureOutput) {
+        stderr.writeln(line);
+      }
+      if (canceled || onPhase == null) {
+        return;
+      }
+      checkCanceled();
+      if (canceled) {
+        return;
+      }
+      final phase = _phaseFromEventLine(spec, line);
+      if (phase.isEmpty) {
+        return;
+      }
+      final now = DateTime.now();
+      if (phase == lastPhase && now.difference(lastAt).inMilliseconds < 500) {
+        return;
+      }
+      lastPhase = phase;
+      lastAt = now;
+      onPhase(phase, ++seq, _noteFromEventLine(line, phase));
+    }
+
+    final stdoutDone = process.stdout
+        .transform(const Utf8Decoder(allowMalformed: true))
+        .transform(const LineSplitter())
+        .listen(
+          (line) => onLine(line, isStdout: true),
+          onError: (Object error) {},
+          cancelOnError: true,
+        )
+        .asFuture<void>();
+    final stderrDone = process.stderr
+        .transform(const Utf8Decoder(allowMalformed: true))
+        .transform(const LineSplitter())
+        .listen(
+          (line) => onLine(line, isStdout: false),
+          onError: (Object error) {},
+          cancelOnError: true,
+        )
+        .asFuture<void>();
+
+    cancelTimer = Timer.periodic(const Duration(milliseconds: 250), (_) {
+      checkCanceled();
+    });
+    try {
+      final exitCode = await process.exitCode.timeout(
+        spec.timeout,
+        onTimeout: () {
+          unawaited(killTree());
+          throw TimeoutException('${spec.id} 执行超时', spec.timeout);
+        },
+      );
+      await Future.wait<void>(<Future<void>>[stdoutDone, stderrDone]);
+      return _StreamedProcessRun(
+        stdout: stdout.toString(),
+        stderr: stderr.toString(),
+        exitCode: exitCode,
+        canceled: canceled,
+      );
+    } finally {
+      cancelTimer.cancel();
+      if (canceled) {
+        await killTree();
+      }
+    }
+  }
+
+  /// OpenCode `--format json` 的逐行事件 → §4.4 phase。
+  ///
+  /// 非事件格式不猜阶段，返回空串（调用方不发帧）。
+  static String _phaseFromEventLine(AppInvokeSpec spec, String line) {
+    if (spec.outputFormat != AppInvokeOutputFormat.opencodeEvents) {
+      return '';
+    }
+    try {
+      final decoded = jsonDecode(line.trim());
+      if (decoded is! Map) {
+        return '';
+      }
+      return switch (decoded['type']) {
+        'step_start' || 'message.updated' => 'thinking',
+        'tool_use' => 'tool_call',
+        'step_finish' || 'session.updated' => 'working',
+        'session.idle' => 'done',
+        _ => '',
+      };
+    } catch (_) {
+      return '';
+    }
+  }
+
+  /// 进度摘要只带事件类型与工具名，不回灌原始输出/文件内容。
+  static String _noteFromEventLine(String line, String phase) {
+    if (phase != 'tool_call') {
+      return '';
+    }
+    try {
+      final decoded = jsonDecode(line.trim());
+      if (decoded is! Map) {
+        return '';
+      }
+      final part = decoded['part'];
+      final tool = decoded['tool'];
+      final name = tool is String
+          ? tool
+          : part is Map && part['tool'] is String
+          ? part['tool'] as String
+          : '';
+      final short = '$name'.trim();
+      return short.isEmpty || short.length > 80 ? '' : short;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  /// 把 schema 里声明的 `default` 补进参数。
+  ///
+  /// 可选参数缺省时，`renderArgv` 会把 `{x}` 占位符原样保留（便于发现漏传），
+  /// 但执行前必须给出真实值，否则占位符会被当成普通参数传给外部程序。
+  Map<String, dynamic> _withSchemaDefaults(
+    AppInvokeSpec spec,
+    Map<String, dynamic> args,
+  ) {
+    final properties = spec.parameters['properties'];
+    if (properties is! Map) {
+      return args;
+    }
+    Map<String, dynamic>? merged;
+    for (final entry in properties.entries) {
+      final schema = entry.value;
+      final key = entry.key;
+      if (schema is! Map ||
+          key is! String ||
+          !schema.containsKey('default') ||
+          args.containsKey(key)) {
+        continue;
+      }
+      merged ??= Map<String, dynamic>.from(args);
+      final value = schema['default'];
+      merged[key] = value is List ? List<dynamic>.from(value) : value;
+    }
+    return merged ?? args;
+  }
+
+  /// 校验参数，返回给调用方看的错误；null 表示通过。
+  ///
+  /// 只接受 schema `properties` 里声明过的键；`enum` / `items.enum` 作为白名单。
+  String? validate(AppInvokeSpec spec, Map<String, dynamic> args) {
+    final schema = spec.parameters;
+    if (schema['type'] != 'object') {
+      return '${spec.id} 的参数定义无效';
+    }
+    final properties = schema['properties'];
+    if (properties is! Map) {
+      return '${spec.id} 的参数定义无效';
+    }
+    final allowed = properties.keys.whereType<String>().toSet();
+    for (final key in args.keys) {
+      if (!allowed.contains(key)) {
+        return '不支持的参数：$key';
+      }
+    }
+    final required = schema['required'];
+    if (required is List) {
+      for (final key in required) {
+        if (key is String && !args.containsKey(key)) {
+          return '缺少必填参数：$key';
+        }
+      }
+    }
+
+    for (final entry in args.entries) {
+      final key = entry.key;
+      final raw = properties[key];
+      if (raw is! Map) {
+        return '参数 $key 没有有效定义';
+      }
+      final error = _validateValue(spec, key, entry.value, raw);
+      if (error != null) {
+        return error;
+      }
+    }
+    return null;
+  }
+
+  String? _validateValue(
+    AppInvokeSpec spec,
+    String key,
+    Object? value,
+    Map<dynamic, dynamic> schema,
+  ) {
+    final type = schema['type'];
+    switch (type) {
+      case 'string':
+        if (value is! String) {
+          return '$key 必须是字符串';
+        }
+        final limit = _intLimit(schema['maxLength']) ?? spec.maxArgLength;
+        if (value.length > limit) {
+          return '$key 最多 $limit 字';
+        }
+        final min = _intLimit(schema['minLength']);
+        if (min != null && value.length < min) {
+          return '$key 至少 $min 字';
+        }
+        final pattern = schema['pattern'];
+        if (pattern is String && RegExp(pattern).hasMatch(value) == false) {
+          return '$key 格式不正确';
+        }
+        final enumValues = spec.allowedValuesFor(key);
+        if (enumValues.isNotEmpty && !enumValues.contains(value)) {
+          return '$key 只能取：${enumValues.join('、')}';
+        }
+        return null;
+
+      case 'integer':
+        if (value is! num || value.toDouble() != value.toInt().toDouble()) {
+          return '$key 必须是整数';
+        }
+        final min = _intLimit(schema['minimum']);
+        final max = _intLimit(schema['maximum']);
+        if (min != null && value.toInt() < min) {
+          return '$key 不能小于 $min';
+        }
+        if (max != null && value.toInt() > max) {
+          return '$key 不能大于 $max';
+        }
+        return null;
+
+      case 'array':
+        if (value is! List) {
+          return '$key 必须是数组';
+        }
+        final maxItems = _intLimit(schema['maxItems']);
+        if (maxItems != null && value.length > maxItems) {
+          return '$key 最多 $maxItems 项';
+        }
+        final enumValues = spec.allowedValuesFor(key);
+        for (final item in value) {
+          if (item is! String) {
+            return '$key 的每一项必须是字符串';
+          }
+          if (enumValues.isNotEmpty && !enumValues.contains(item)) {
+            return '$key 包含不支持的值：$item';
+          }
+          if (item.length > spec.maxArgLength) {
+            return '$key 的项过长';
+          }
+        }
+        return null;
+
+      default:
+        return '暂不支持的参数类型：$type';
+    }
+  }
+
+  static int? _intLimit(Object? value) => value is num ? value.toInt() : null;
+
+  /// 把校验过的参数转成 argv 模板需要的字符串值。
+  Map<String, String> _stringArgs(
+    AppInvokeSpec spec,
+    Map<String, dynamic> args,
+  ) {
+    final values = <String, String>{};
+    for (final entry in args.entries) {
+      final value = entry.value;
+      if (value is String) {
+        values[entry.key] = value;
+      } else if (value is num) {
+        values[entry.key] = value.toString();
+      } else if (value is List) {
+        values[entry.key] = value.join(',');
+      }
+    }
+    return values;
+  }
+
+  static String _clip(String value, int maxBytes) {
+    if (value.length <= maxBytes) {
+      return value;
+    }
+    return '${value.substring(0, maxBytes)}…（已截断）';
+  }
+
+  /// stderr 里带 token / 密钥的行不回聊天室，避免无意泄密。
+  static String _sanitizeStderr(String value) {
+    final sensitive = RegExp(
+      r'api[_-]?key|authorization|bearer|token|secret|password',
+      caseSensitive: false,
+    );
+    return value
+        .split(RegExp(r'\r?\n'))
+        .where((line) => !sensitive.hasMatch(line))
+        .join('\n');
+  }
+
+  /// 从输出里取 session id；只接受短标识，避免回灌大段文本。
+  ///
+  /// 非事件格式按单个 JSON 对象解析（旧行为）；[AppInvokeOutputFormat.opencodeEvents]
+  /// 按行解析 JSON 事件。会话键同时接受 `sessionID` / `sessionId` / `session_id`。
+  static String _extractSessionId(AppInvokeSpec spec, String stdout) {
+    if (spec.outputFormat == AppInvokeOutputFormat.opencodeEvents) {
+      for (final event in _decodeLines(stdout)) {
+        final found = _sessionIdIn(event);
+        if (found.isNotEmpty) {
+          return found;
+        }
+      }
+      return '';
+    }
+    try {
+      final decoded = jsonDecode(stdout);
+      return _sessionIdIn(decoded);
+    } catch (_) {
+      return '';
+    }
+  }
+
+  /// 从动作输出里整理面向会话的回复文本；提取不到返回空串，由调用方回退。
+  static String _extractReply(AppInvokeSpec spec, String stdout) {
+    return switch (spec.outputFormat) {
+      AppInvokeOutputFormat.plain => '',
+      AppInvokeOutputFormat.jsonObject => _replyFromJsonObject(stdout),
+      AppInvokeOutputFormat.opencodeEvents => _replyFromEvents(stdout),
+    };
+  }
+
+  static String _replyFromJsonObject(String stdout) {
+    try {
+      final decoded = jsonDecode(stdout);
+      if (decoded is! Map) {
+        return '';
+      }
+      for (final key in const <String>['result', 'reply', 'text']) {
+        final value = decoded[key];
+        if (value is String && value.trim().isNotEmpty) {
+          return value.trim();
+        }
+      }
+    } catch (_) {
+      // 不是合法 JSON：没有可提取的回复。
+    }
+    return '';
+  }
+
+  /// OpenCode `--format json` 的事件流：一行一个 JSON 事件。
+  ///
+  /// 会话 id 递归取 `sessionID` / `sessionId` / `session_id`；回复文本取最后
+  /// 一条 `type == text`（或其 `part.type == text`）的文本。无法识别时返回空串，
+  /// 由上层回退到原始输出，不猜内容。
+  static String _replyFromEvents(String stdout) {
+    String reply = '';
+    for (final event in _decodeLines(stdout)) {
+      final candidates = <String>[];
+      _collectTextCandidates(event, candidates);
+      if (candidates.isNotEmpty) {
+        reply = candidates.last.trim();
+      }
+    }
+    return reply;
+  }
+
+  static Iterable<Object?> _decodeLines(String stdout) sync* {
+    var parsedAny = false;
+    for (final line in stdout.split(RegExp(r'\r?\n'))) {
+      final trimmed = line.trim();
+      if (trimmed.isEmpty) {
+        continue;
+      }
+      try {
+        parsedAny = true;
+        yield jsonDecode(trimmed);
+      } catch (_) {
+        // 跳过非 JSON 行（例如 CLI 的提示日志）。
+      }
+    }
+    if (!parsedAny) {
+      try {
+        yield jsonDecode(stdout);
+      } catch (_) {
+        // 整个输出都不是 JSON。
+      }
+    }
+  }
+
+  static String _sessionIdIn(Object? value) {
+    final pattern = RegExp(r'^[A-Za-z0-9_-]{1,200}$');
+    if (value is Map) {
+      for (final key in const <String>[
+        'sessionID',
+        'sessionId',
+        'session_id',
+      ]) {
+        final raw = value[key];
+        if (raw is String) {
+          final id = raw.trim();
+          if (pattern.hasMatch(id)) {
+            return id;
+          }
+        }
+      }
+      for (final child in value.values) {
+        final found = _sessionIdIn(child);
+        if (found.isNotEmpty) {
+          return found;
+        }
+      }
+    } else if (value is List) {
+      for (final child in value) {
+        final found = _sessionIdIn(child);
+        if (found.isNotEmpty) {
+          return found;
+        }
+      }
+    }
+    return '';
+  }
+
+  static void _collectTextCandidates(Object? value, List<String> out) {
+    if (value is Map) {
+      final type = value['type'];
+      final text = value['text'];
+      if (type == 'text' && text is String && text.trim().isNotEmpty) {
+        out.add(text);
+      }
+      for (final child in value.values) {
+        _collectTextCandidates(child, out);
+      }
+    } else if (value is List) {
+      for (final child in value) {
+        _collectTextCandidates(child, out);
+      }
+    }
+  }
+
+  static AppInvokeResult _result(
+    AppInvokeOutcome outcome,
+    String message,
+    DateTime started,
+  ) {
+    return AppInvokeResult(
+      outcome: outcome,
+      message: message,
+      elapsed: DateTime.now().difference(started),
+    );
+  }
+}
