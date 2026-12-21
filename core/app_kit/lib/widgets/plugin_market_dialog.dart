@@ -4,13 +4,16 @@ import 'dart:io';
 import 'package:dobuilder_plugin_core/plugin_core.dart';
 import 'package:flutter/material.dart';
 
-import '../core/app_feedback.dart';
+import '../core/app_colors.dart';
 import '../core/app_confirm.dart';
+import '../core/app_feedback.dart';
+import '../core/app_logger.dart';
 import '../core/design_tokens.dart';
 import '../services/plugins/plugin_catalog_service.dart';
 import '../services/plugins/plugin_extension_sync.dart';
 import '../services/plugins/plugin_market_service.dart';
 import '../services/plugins/plugin_revocations.dart';
+import 'empty_state.dart';
 
 Future<void> showPluginMarketDialog(
   BuildContext context, {
@@ -22,7 +25,9 @@ Future<void> showPluginMarketDialog(
   );
 }
 
-/// 插件市场面板：浏览、安装/更新、撤销提示。
+enum _MarketFilter { all, installed, updatable }
+
+/// 插件市场面板：浏览、下载安装/更新、撤销提示。
 ///
 /// [embedded] 为 true 时不自己包 `AlertDialog`，供管理台放进页面分区。
 class PluginMarketPanel extends StatefulWidget {
@@ -31,6 +36,7 @@ class PluginMarketPanel extends StatefulWidget {
     required this.dataDirectoryPath,
     this.embedded = false,
     this.allowInstall = true,
+    this.service,
   });
 
   final String dataDirectoryPath;
@@ -39,31 +45,40 @@ class PluginMarketPanel extends StatefulWidget {
   /// 管理台只浏览市场时传 false：不读本机安装态，也不显示安装/更新按钮。
   final bool allowInstall;
 
+  /// 测试或外部复用时可注入市场客户端；为空时按 [dataDirectoryPath] 自建。
+  final PluginMarketService? service;
+
   @override
   State<PluginMarketPanel> createState() => _PluginMarketPanelState();
 }
 
 class _PluginMarketPanelState extends State<PluginMarketPanel> {
   late final PluginMarketService _service;
+  late final bool _ownsService;
   late final PluginExtensionSync _sync;
   final TextEditingController _search = TextEditingController();
   Timer? _debounce;
   List<MarketPluginSummary> _plugins = const <MarketPluginSummary>[];
   final Map<String, String> _installed = <String, String>{};
   final Map<String, PluginRevocation> _revoked = <String, PluginRevocation>{};
+  bool _installedReady = false;
   bool _loading = true;
   String? _installingId;
   String? _error;
+  _MarketFilter _filter = _MarketFilter.all;
 
   @override
   void initState() {
     super.initState();
-    _service = PluginMarketService(
-      dataDirectory: Directory(widget.dataDirectoryPath),
-    );
+    _ownsService = widget.service == null;
+    _service =
+        widget.service ??
+        PluginMarketService(dataDirectory: Directory(widget.dataDirectoryPath));
     _sync = PluginExtensionSync(Directory(widget.dataDirectoryPath));
     if (widget.allowInstall) {
       unawaited(_loadInstalled());
+    } else {
+      _installedReady = true;
     }
     unawaited(_loadRevocations());
     unawaited(_searchPlugins());
@@ -74,7 +89,9 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
     _debounce?.cancel();
     _search.dispose();
     _sync.close();
-    unawaited(_service.close());
+    if (_ownsService) {
+      unawaited(_service.close());
+    }
     super.dispose();
   }
 
@@ -93,9 +110,19 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
               (record) => MapEntry(record.id, record.version),
             ),
           );
+        _installedReady = true;
       });
-    } catch (_) {
-      // 安装态读取失败不阻塞市场浏览。
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'PluginMarket',
+        '读取本机插件安装态失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (!mounted) {
+        return;
+      }
+      setState(() => _installedReady = true);
     }
   }
 
@@ -104,8 +131,9 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
     var changed = false;
     try {
       changed = await store.merge(await _service.revocations());
-    } catch (_) {
+    } catch (error) {
       // 旧服务端可能没有撤销接口 / 当前断网；用磁盘上的清单兜底。
+      AppLogger.instance.debug('PluginMarket', '拉取市场撤销列表失败，改用本机记录：$error');
     }
     final merged = await store.load();
     if (!mounted) {
@@ -141,6 +169,11 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
         pluginId;
   }
 
+  int get _installedCount =>
+      _plugins.where((plugin) => _installed.containsKey(plugin.id)).length;
+
+  int get _updatableCount => _plugins.where(_hasUpdate).length;
+
   bool _hasUpdate(MarketPluginSummary plugin) {
     final installed = _installed[plugin.id];
     if (installed == null) {
@@ -154,44 +187,26 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
     return remote > local;
   }
 
-  Widget _buildTrailing(MarketPluginSummary plugin) {
-    if (!widget.allowInstall) {
-      return Text('v');
+  List<MarketPluginSummary> _visiblePlugins() {
+    switch (_filter) {
+      case _MarketFilter.all:
+        return _plugins;
+      case _MarketFilter.installed:
+        return _plugins
+            .where((plugin) => _installed.containsKey(plugin.id))
+            .toList(growable: false);
+      case _MarketFilter.updatable:
+        return _plugins.where(_hasUpdate).toList(growable: false);
     }
-    final installed = _installed[plugin.id];
-    if (installed == null) {
-      return FilledButton(
-        onPressed: _installingId == null
-            ? () => unawaited(_install(plugin))
-            : null,
-        child: const Text('安装'),
-      );
-    }
-    final revocation = _revocationFor(plugin);
-    if (revocation != null) {
-      return Tooltip(
-        message: revocation.reason.isEmpty
-            ? '该版本已被市场撤销'
-            : '该版本已被市场撤销：${revocation.reason}',
-        child: OutlinedButton(onPressed: null, child: Text('已撤销 v$installed')),
-      );
-    }
-    if (_hasUpdate(plugin)) {
-      return FilledButton(
-        onPressed: _installingId == null
-            ? () => unawaited(_install(plugin))
-            : null,
-        child: Text('更新到 v${plugin.version}'),
-      );
-    }
-    return OutlinedButton(onPressed: null, child: Text('已安装 v$installed'));
   }
 
   Future<void> _searchPlugins() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    if (mounted && (!_loading || _error != null)) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final plugins = await _service.listPlugins(query: _search.text);
       if (!mounted) {
@@ -202,28 +217,50 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
         _loading = false;
       });
     } on PluginMarketException catch (error) {
-      if (mounted) {
-        setState(() {
-          _loading = false;
-          _error = error.message;
-        });
+      AppLogger.instance.warn('PluginMarket', '读取插件市场目录失败：${error.message}');
+      if (!mounted) {
+        return;
       }
-    } catch (error) {
-      if (mounted) {
-        setState(() {
-          _loading = false;
-          _error = '加载插件市场失败：$error';
-        });
+      setState(() {
+        _loading = false;
+        _error = error.message;
+      });
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'PluginMarket',
+        '读取插件市场目录异常',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (!mounted) {
+        return;
       }
+      setState(() {
+        _loading = false;
+        _error = '加载插件市场失败：$error';
+      });
     }
   }
 
   void _onSearchChanged(String value) {
+    setState(() {});
     _debounce?.cancel();
     _debounce = Timer(
       const Duration(milliseconds: 300),
       () => unawaited(_searchPlugins()),
     );
+  }
+
+  void _submitSearch() {
+    _debounce?.cancel();
+    unawaited(_searchPlugins());
+  }
+
+  void _clearSearch() {
+    _debounce?.cancel();
+    _search.clear();
+    setState(() {});
+    unawaited(_searchPlugins());
   }
 
   String _installSummary(MarketResolvedPlugin resolved) {
@@ -251,11 +288,21 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
     try {
       resolved = await _service.resolve(plugin.id);
     } on PluginMarketException catch (error) {
+      AppLogger.instance.warn(
+        'PluginMarket',
+        '解析市场插件 ${plugin.id} 失败：${error.message}',
+      );
       if (mounted) {
         setState(() => _error = error.message);
       }
       return;
-    } catch (error) {
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'PluginMarket',
+        '解析市场插件 ${plugin.id} 异常',
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (mounted) {
         setState(() => _error = '读取插件信息失败：$error');
       }
@@ -292,10 +339,20 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
       );
       await _loadInstalled();
     } on PluginMarketException catch (error) {
+      AppLogger.instance.warn(
+        'PluginMarket',
+        '安装市场插件 ${plugin.id} 失败：${error.message}',
+      );
       if (mounted) {
         setState(() => _error = error.message);
       }
-    } catch (error) {
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'PluginMarket',
+        '安装市场插件 ${plugin.id} 异常',
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (mounted) {
         setState(() => _error = '安装失败：$error');
       }
@@ -308,145 +365,33 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final content = SizedBox(
-      width: widget.embedded ? null : 620,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Text(
-            '官方插件市场。安装后从「插件」页打开；同 id 的已安装版本会覆盖内置版本。'
-            '市场版本更高时按钮会变成「更新」。',
-            style: TextStyle(
-              fontSize: AppTextSizes.small,
-              color: scheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          TextField(
-            controller: _search,
-            onChanged: _onSearchChanged,
-            decoration: const InputDecoration(
-              hintText: '搜索插件名称或说明',
-              prefixIcon: Icon(Icons.search_rounded, size: 18),
-              border: OutlineInputBorder(),
-              isDense: true,
-            ),
-          ),
-          if (_error != null) ...<Widget>[
-            const SizedBox(height: AppSpacing.sm),
-            Text(
-              _error!,
-              style: TextStyle(
-                fontSize: AppTextSizes.small,
-                color: scheme.error,
-              ),
-            ),
-          ],
-          const SizedBox(height: AppSpacing.md),
-          if (_revokedInstalled.isNotEmpty) ...<Widget>[
-            Text(
-              '已安装但被撤销',
-              style: TextStyle(
-                fontSize: AppTextSizes.small,
-                fontWeight: FontWeight.w600,
-                color: scheme.error,
-              ),
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            for (final revocation in _revokedInstalled)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(_nameFor(revocation.pluginId)),
-                subtitle: Text(
-                  'v${revocation.version}'
-                  '${revocation.reason.isEmpty ? ' · 该版本已被市场撤销' : ' · ${revocation.reason}'}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: AppTextSizes.small,
-                    color: scheme.error,
-                  ),
-                ),
-                trailing: OutlinedButton(
-                  onPressed: null,
-                  child: const Text('已停用'),
-                ),
-              ),
-            const Divider(),
-          ],
-          Text(
-            '官方市场',
-            style: TextStyle(
-              fontSize: AppTextSizes.small,
-              fontWeight: FontWeight.w600,
-              color: scheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: AppSpacing.xs),
-          if (_loading)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: AppSpacing.lg),
-              child: Text('正在读取插件市场…'),
-            )
-          else if (_plugins.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
-              child: Text(
-                _error == null ? '没有找到插件。' : '市场暂时不可用，请检查网络或稍后重试。',
-                style: TextStyle(
-                  fontSize: AppTextSizes.body,
-                  color: scheme.onSurfaceVariant,
-                ),
-              ),
-            )
-          else
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 380),
-              child: ListView(
-                shrinkWrap: true,
-                children: <Widget>[
-                  for (final plugin in _plugins)
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(plugin.name),
-                      subtitle: Text(
-                        'v${plugin.version}'
-                        '${plugin.description.isEmpty ? '' : ' · ${plugin.description}'}',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: AppTextSizes.small),
-                      ),
-                      trailing: _installingId == plugin.id
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : _buildTrailing(plugin),
-                    ),
-                ],
-              ),
-            ),
-        ],
-      ),
-    );
+    final body = _buildBody(context);
     if (widget.embedded) {
-      return content;
+      return body;
     }
     return AlertDialog(
-      title: Row(
-        children: <Widget>[
-          const Icon(Icons.storefront_outlined, size: 22),
-          const SizedBox(width: 8),
-          const Text('插件市场'),
-        ],
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      surfaceTintColor: Colors.transparent,
+      clipBehavior: Clip.antiAlias,
+      insetPadding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.xxl,
+        vertical: AppSpacing.xxl,
       ),
-      content: content,
+      titlePadding: EdgeInsets.zero,
+      contentPadding: EdgeInsets.zero,
+      actionsPadding: const EdgeInsets.fromLTRB(
+        AppSpacing.xl,
+        AppSpacing.xs,
+        AppSpacing.xl,
+        AppSpacing.lg,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadii.lg),
+      ),
+      content: SizedBox(width: 760, child: body),
       actions: <Widget>[
         TextButton(
-          onPressed: _loading ? null : () => unawaited(_searchPlugins()),
+          onPressed: _loading ? null : _submitSearch,
           child: const Text('刷新'),
         ),
         TextButton(
@@ -456,4 +401,927 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
       ],
     );
   }
+
+  Widget _buildBody(BuildContext context) {
+    final leading = <Widget>[
+      _buildHero(context),
+      _buildToolbar(context),
+      if (_error != null) _buildErrorBanner(context),
+      if (_revokedInstalled.isNotEmpty) _buildRevokedBanner(context),
+      const SizedBox(height: AppSpacing.md),
+    ];
+    if (widget.embedded) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          ...leading,
+          _buildListArea(context),
+          const SizedBox(height: AppSpacing.sm),
+        ],
+      );
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        ...leading,
+        Flexible(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+            child: _buildListArea(context),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+      ],
+    );
+  }
+
+  Widget _buildHero(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final title = widget.embedded ? '官方插件市场' : '插件市场';
+    final subtitle = widget.allowInstall
+        ? '从官方市场下载并安装插件，安装后即可在「插件」页打开'
+        : '浏览官方市场的插件与版本；安装、启停由各终端的插件页完成';
+    return Padding(
+      padding: widget.embedded
+          ? EdgeInsets.zero
+          : const EdgeInsets.fromLTRB(
+              AppSpacing.xl,
+              AppSpacing.lg,
+              AppSpacing.xl,
+              0,
+            ),
+      child: Container(
+        padding: const EdgeInsets.all(AppSpacing.lg),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: <Color>[
+              scheme.primaryContainer.withValues(alpha: 0.72),
+              scheme.surfaceContainerLow,
+            ],
+          ),
+          borderRadius: BorderRadius.circular(AppRadii.lg),
+          border: Border.all(color: scheme.primary.withValues(alpha: 0.14)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: scheme.primary.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(AppRadii.md),
+                  ),
+                  child: Icon(
+                    Icons.storefront_rounded,
+                    size: 24,
+                    color: scheme.primary,
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: AppTextSizes.heading,
+                          fontWeight: FontWeight.w700,
+                          color: scheme.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.xxs),
+                      Text(
+                        subtitle,
+                        style: TextStyle(
+                          fontSize: AppTextSizes.small,
+                          height: 1.45,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                IconButton(
+                  tooltip: '刷新',
+                  onPressed: _loading ? null : _submitSearch,
+                  style: IconButton.styleFrom(
+                    backgroundColor: scheme.surface.withValues(alpha: 0.72),
+                    foregroundColor: scheme.onSurfaceVariant,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppRadii.md),
+                    ),
+                  ),
+                  icon: _loading
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh_rounded, size: 20),
+                ),
+              ],
+            ),
+            if (!_loading || _plugins.isNotEmpty) ...<Widget>[
+              const SizedBox(height: AppSpacing.md),
+              Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.xs,
+                children: <Widget>[
+                  _statChip(
+                    context,
+                    icon: Icons.extension_outlined,
+                    label: '共 ${_plugins.length} 个插件',
+                  ),
+                  if (widget.allowInstall)
+                    _statChip(
+                      context,
+                      icon: Icons.check_circle_outline_rounded,
+                      label: '已安装 $_installedCount',
+                      color: AppColors.success(scheme),
+                    ),
+                  if (widget.allowInstall && _updatableCount > 0)
+                    _statChip(
+                      context,
+                      icon: Icons.system_update_alt_rounded,
+                      label: '可更新 $_updatableCount',
+                      color: scheme.primary,
+                    ),
+                ],
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _statChip(
+    BuildContext context, {
+    required IconData icon,
+    required String label,
+    Color? color,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    final foreground = color ?? scheme.onSurfaceVariant;
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.sm,
+        vertical: AppSpacing.xs,
+      ),
+      decoration: BoxDecoration(
+        color: scheme.surface.withValues(alpha: 0.72),
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: 0.35),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(icon, size: 13, color: foreground),
+          const SizedBox(width: AppSpacing.xs),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: AppTextSizes.caption,
+              fontWeight: FontWeight.w600,
+              color: foreground,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildToolbar(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final showFilters =
+        widget.allowInstall && (_plugins.isNotEmpty || !_loading);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.xl,
+        AppSpacing.lg,
+        AppSpacing.xl,
+        0,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          TextField(
+            controller: _search,
+            onChanged: _onSearchChanged,
+            onSubmitted: (_) => _submitSearch(),
+            textInputAction: TextInputAction.search,
+            decoration: InputDecoration(
+              hintText: '搜索插件名称、ID 或说明',
+              prefixIcon: const Icon(Icons.search_rounded, size: 20),
+              suffixIcon: _search.text.isEmpty
+                  ? null
+                  : IconButton(
+                      tooltip: '清空搜索',
+                      onPressed: _clearSearch,
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                    ),
+              isDense: true,
+            ),
+          ),
+          if (showFilters) ...<Widget>[
+            const SizedBox(height: AppSpacing.sm),
+            Wrap(
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.xs,
+              children: <Widget>[
+                _filterChip(
+                  context,
+                  filter: _MarketFilter.all,
+                  label: '全部 ${_plugins.length}',
+                ),
+                _filterChip(
+                  context,
+                  filter: _MarketFilter.installed,
+                  label: '已安装 $_installedCount',
+                ),
+                _filterChip(
+                  context,
+                  filter: _MarketFilter.updatable,
+                  label: '可更新 $_updatableCount',
+                  enabled: _updatableCount > 0,
+                ),
+              ],
+            ),
+          ],
+          if (!widget.allowInstall)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.xs),
+              child: Text(
+                '仅浏览官方市场目录',
+                style: TextStyle(
+                  fontSize: AppTextSizes.caption,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _filterChip(
+    BuildContext context, {
+    required _MarketFilter filter,
+    required String label,
+    bool enabled = true,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    final selected = _filter == filter;
+    return ChoiceChip(
+      label: Text(label),
+      selected: selected,
+      showCheckmark: false,
+      onSelected: enabled
+          ? (_) {
+              if (_filter != filter) {
+                setState(() => _filter = filter);
+              }
+            }
+          : null,
+      labelStyle: TextStyle(
+        fontSize: AppTextSizes.small,
+        fontWeight: FontWeight.w600,
+        color: selected
+            ? scheme.onPrimaryContainer
+            : enabled
+            ? scheme.onSurfaceVariant
+            : scheme.onSurfaceVariant.withValues(alpha: 0.45),
+      ),
+      selectedColor: scheme.primaryContainer,
+      backgroundColor: scheme.surfaceContainerHighest.withValues(alpha: 0.45),
+      side: BorderSide(
+        color: selected
+            ? scheme.primary.withValues(alpha: 0.35)
+            : scheme.outlineVariant.withValues(alpha: 0.35),
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+      ),
+      visualDensity: VisualDensity.compact,
+    );
+  }
+
+  Widget _buildErrorBanner(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.xl,
+        AppSpacing.md,
+        AppSpacing.xl,
+        0,
+      ),
+      child: Container(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        decoration: BoxDecoration(
+          color: scheme.errorContainer.withValues(alpha: 0.65),
+          borderRadius: BorderRadius.circular(AppRadii.md),
+          border: Border.all(color: scheme.error.withValues(alpha: 0.22)),
+        ),
+        child: Row(
+          children: <Widget>[
+            Icon(
+              Icons.error_outline_rounded,
+              size: 18,
+              color: scheme.onErrorContainer,
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Text(
+                _error!,
+                style: TextStyle(
+                  fontSize: AppTextSizes.small,
+                  height: 1.45,
+                  color: scheme.onErrorContainer,
+                ),
+              ),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            TextButton(
+              onPressed: _loading ? null : _submitSearch,
+              child: const Text('重试'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRevokedBanner(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final revoked = _revokedInstalled;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.xl,
+        AppSpacing.md,
+        AppSpacing.xl,
+        0,
+      ),
+      child: Container(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        decoration: BoxDecoration(
+          color: scheme.errorContainer.withValues(alpha: 0.55),
+          borderRadius: BorderRadius.circular(AppRadii.md),
+          border: Border.all(color: scheme.error.withValues(alpha: 0.22)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Icon(
+                  Icons.gpp_maybe_outlined,
+                  size: 18,
+                  color: scheme.onErrorContainer,
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Text(
+                  '已安装的版本已被市场撤销',
+                  style: TextStyle(
+                    fontSize: AppTextSizes.small,
+                    fontWeight: FontWeight.w700,
+                    color: scheme.onErrorContainer,
+                  ),
+                ),
+              ],
+            ),
+            for (final item in revoked)
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.sm),
+                child: Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Text(
+                        '${_nameFor(item.pluginId)} v${item.version}'
+                        '${item.reason.isEmpty ? '' : ' · ${item.reason}'}',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: AppTextSizes.small,
+                          height: 1.45,
+                          color: scheme.onErrorContainer,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.sm,
+                        vertical: AppSpacing.xxs,
+                      ),
+                      decoration: BoxDecoration(
+                        color: scheme.error.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(AppRadii.pill),
+                      ),
+                      child: Text(
+                        '已停用',
+                        style: TextStyle(
+                          fontSize: AppTextSizes.caption,
+                          fontWeight: FontWeight.w700,
+                          color: scheme.error,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildListArea(BuildContext context) {
+    if (_loading) {
+      return _buildLoading(context);
+    }
+    if (_plugins.isEmpty) {
+      return _buildEmpty(context);
+    }
+    final visible = _visiblePlugins();
+    if (visible.isEmpty) {
+      return _buildFilterEmpty(context);
+    }
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final gap = AppSpacing.md;
+          final twoColumns = constraints.maxWidth >= 620;
+          final cardWidth = twoColumns
+              ? (constraints.maxWidth - gap) / 2
+              : constraints.maxWidth;
+          return Wrap(
+            spacing: gap,
+            runSpacing: gap,
+            children: <Widget>[
+              for (final plugin in visible)
+                SizedBox(
+                  width: cardWidth,
+                  height: 186,
+                  child: _MarketPluginCard(
+                    plugin: plugin,
+                    allowInstall: widget.allowInstall,
+                    installedVersion: _installed[plugin.id],
+                    revocation: _revocationFor(plugin),
+                    hasUpdate: _hasUpdate(plugin),
+                    installedReady: _installedReady,
+                    busy: _installingId != null,
+                    installing: _installingId == plugin.id,
+                    onInstall: () => unawaited(_install(plugin)),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildLoading(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxl),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          const SizedBox(
+            width: 26,
+            height: 26,
+            child: CircularProgressIndicator(strokeWidth: 2.4),
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Text(
+            '正在读取插件市场…',
+            style: TextStyle(
+              fontSize: AppTextSizes.body,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmpty(BuildContext context) {
+    final hasQuery = _search.text.trim().isNotEmpty;
+    final failed = _error != null;
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.xl,
+        vertical: AppSpacing.xl,
+      ),
+      child: EmptyState(
+        compact: true,
+        icon: failed ? Icons.cloud_off_outlined : Icons.storefront_outlined,
+        title: failed
+            ? '插件市场暂时不可用'
+            : hasQuery
+            ? '没有找到匹配的插件'
+            : '市场里暂时没有插件',
+        message: failed
+            ? '请检查网络或稍后重试；已经安装的插件仍可正常使用。'
+            : hasQuery
+            ? '换个关键词试试，或清空搜索查看全部插件。'
+            : '官方市场还没有上架插件，稍后再来看看。',
+        action: hasQuery
+            ? OutlinedButton.icon(
+                onPressed: _clearSearch,
+                icon: const Icon(Icons.search_off_rounded, size: 18),
+                label: const Text('清空搜索'),
+              )
+            : null,
+      ),
+    );
+  }
+
+  Widget _buildFilterEmpty(BuildContext context) {
+    final title = _filter == _MarketFilter.updatable
+        ? '暂时没有可更新的插件'
+        : '还没有已安装的插件';
+    final message = _filter == _MarketFilter.updatable
+        ? '已安装的插件都是市场里的最新版本。'
+        : '在上方切换「全部」即可浏览并安装市场插件。';
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.xl,
+        vertical: AppSpacing.xl,
+      ),
+      child: EmptyState(
+        compact: true,
+        icon: _filter == _MarketFilter.updatable
+            ? Icons.check_circle_outline_rounded
+            : Icons.cloud_download_outlined,
+        title: title,
+        message: message,
+        action: OutlinedButton(
+          onPressed: () => setState(() => _filter = _MarketFilter.all),
+          child: const Text('查看全部插件'),
+        ),
+      ),
+    );
+  }
+}
+
+class _MarketPluginCard extends StatelessWidget {
+  const _MarketPluginCard({
+    required this.plugin,
+    required this.allowInstall,
+    required this.installedVersion,
+    required this.revocation,
+    required this.hasUpdate,
+    required this.installedReady,
+    required this.busy,
+    required this.installing,
+    required this.onInstall,
+  });
+
+  final MarketPluginSummary plugin;
+  final bool allowInstall;
+  final String? installedVersion;
+  final PluginRevocation? revocation;
+  final bool hasUpdate;
+  final bool installedReady;
+  final bool busy;
+  final bool installing;
+  final VoidCallback onInstall;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final status = _buildStatus(context);
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.lg),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(AppRadii.lg),
+        border: Border.all(
+          color: status.highlight
+              ? scheme.primary.withValues(alpha: 0.35)
+              : scheme.outlineVariant.withValues(alpha: 0.42),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: <Color>[
+                      scheme.primary.withValues(alpha: 0.18),
+                      scheme.primary.withValues(alpha: 0.07),
+                    ],
+                  ),
+                  borderRadius: BorderRadius.circular(AppRadii.md),
+                ),
+                child: Icon(
+                  _pluginIcon(plugin.id, plugin.name),
+                  size: 22,
+                  color: scheme.primary,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: Text(
+                            plugin.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: AppTextSizes.titleLarge,
+                              fontWeight: FontWeight.w700,
+                              color: scheme.onSurface,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.xs),
+                        _VersionPill(
+                          version: plugin.version,
+                          highlighted: allowInstall && hasUpdate,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: AppSpacing.xxs),
+                    Text(
+                      plugin.id,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: AppTextSizes.caption,
+                        color: scheme.onSurfaceVariant.withValues(alpha: 0.85),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          Text(
+            plugin.description.isEmpty ? '暂无插件说明' : plugin.description,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: AppTextSizes.body,
+              height: 1.55,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          const Spacer(),
+          Row(
+            children: <Widget>[
+              Icon(status.icon, size: 15, color: status.color),
+              const SizedBox(width: AppSpacing.xs),
+              Expanded(
+                child: Text(
+                  status.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: AppTextSizes.small,
+                    fontWeight: FontWeight.w600,
+                    color: status.color,
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              status.action ?? const SizedBox.shrink(),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  _CardStatus _buildStatus(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    if (!allowInstall) {
+      return _CardStatus(
+        icon: Icons.verified_outlined,
+        color: scheme.primary,
+        label: plugin.repo.isEmpty ? '官方市场插件' : plugin.repo,
+      );
+    }
+    if (installing) {
+      return _CardStatus(
+        icon: Icons.downloading_rounded,
+        color: scheme.primary,
+        label: '正在下载并安装…',
+        highlight: true,
+        action: const SizedBox(
+          width: 18,
+          height: 18,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+      );
+    }
+    if (!installedReady) {
+      return _CardStatus(
+        icon: Icons.sync_rounded,
+        color: scheme.onSurfaceVariant,
+        label: '读取安装状态…',
+      );
+    }
+    if (installedVersion == null) {
+      return _CardStatus(
+        icon: Icons.cloud_download_outlined,
+        color: scheme.primary,
+        label: '尚未安装',
+        action: _button(label: '安装', onPressed: busy ? null : onInstall),
+      );
+    }
+    if (revocation != null) {
+      final reason = revocation!.reason.isEmpty
+          ? '该版本已被市场撤销'
+          : '该版本已被市场撤销：${revocation!.reason}';
+      return _CardStatus(
+        icon: Icons.gpp_bad_outlined,
+        color: scheme.error,
+        label: '当前版本已撤销',
+        action: Tooltip(
+          message: reason,
+          child: _button(label: '已停用', onPressed: null, outlined: true),
+        ),
+      );
+    }
+    if (hasUpdate) {
+      return _CardStatus(
+        icon: Icons.system_update_alt_rounded,
+        color: AppColors.warning(scheme),
+        label: '发现新版本',
+        highlight: true,
+        action: _button(
+          label: '更新到 v${plugin.version}',
+          onPressed: busy ? null : onInstall,
+        ),
+      );
+    }
+    return _CardStatus(
+      icon: Icons.check_circle_rounded,
+      color: AppColors.success(scheme),
+      label: '已安装 v$installedVersion',
+      action: _button(label: '已安装', onPressed: null, outlined: true),
+    );
+  }
+
+  Widget _button({
+    required String label,
+    required VoidCallback? onPressed,
+    bool outlined = false,
+  }) {
+    final style = ButtonStyle(
+      minimumSize: const WidgetStatePropertyAll<Size>(Size(0, 34)),
+      padding: const WidgetStatePropertyAll<EdgeInsetsGeometry>(
+        EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.xs,
+        ),
+      ),
+      textStyle: const WidgetStatePropertyAll<TextStyle>(
+        TextStyle(fontSize: AppTextSizes.body, fontWeight: FontWeight.w600),
+      ),
+      shape: WidgetStatePropertyAll<OutlinedBorder>(
+        RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadii.sm),
+        ),
+      ),
+    );
+    if (outlined) {
+      return OutlinedButton(
+        onPressed: onPressed,
+        style: style,
+        child: Text(label),
+      );
+    }
+    return FilledButton(onPressed: onPressed, style: style, child: Text(label));
+  }
+}
+
+class _CardStatus {
+  const _CardStatus({
+    required this.icon,
+    required this.color,
+    required this.label,
+    this.action,
+    this.highlight = false,
+  });
+
+  final IconData icon;
+  final Color color;
+  final String label;
+  final Widget? action;
+  final bool highlight;
+}
+
+class _VersionPill extends StatelessWidget {
+  const _VersionPill({required this.version, required this.highlighted});
+
+  final String version;
+  final bool highlighted;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.sm,
+        vertical: AppSpacing.xxs,
+      ),
+      decoration: BoxDecoration(
+        color: highlighted
+            ? scheme.primaryContainer
+            : scheme.surfaceContainerHighest.withValues(alpha: 0.8),
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+      ),
+      child: Text(
+        'v$version',
+        style: TextStyle(
+          fontSize: AppTextSizes.caption,
+          fontWeight: FontWeight.w700,
+          color: highlighted
+              ? scheme.onPrimaryContainer
+              : scheme.onSurfaceVariant,
+        ),
+      ),
+    );
+  }
+}
+
+IconData _pluginIcon(String id, String name) {
+  final key = '$id $name'.toLowerCase();
+  if (key.contains('opencode') ||
+      key.contains('deepseek') ||
+      key.contains('code')) {
+    return Icons.terminal_rounded;
+  }
+  if (key.contains('motto') || key.contains('座右铭')) {
+    return Icons.format_quote_rounded;
+  }
+  if (key.contains('clean') || key.contains('清理')) {
+    return Icons.cleaning_services_rounded;
+  }
+  if (key.contains('qr') || key.contains('二维码')) {
+    return Icons.qr_code_2_rounded;
+  }
+  if (key.contains('system') || key.contains('系统信息')) {
+    return Icons.memory_rounded;
+  }
+  if (key.contains('public_ip') || key.contains('network')) {
+    return Icons.lan_rounded;
+  }
+  if (key.contains('music') || key.contains('音乐')) {
+    return Icons.music_note_rounded;
+  }
+  if (key.contains('server')) {
+    return Icons.dns_rounded;
+  }
+  if (key.contains('quota') || key.contains('额度')) {
+    return Icons.speed_rounded;
+  }
+  if (key.contains('bookmark') || key.contains('书签')) {
+    return Icons.bookmark_rounded;
+  }
+  if (key.contains('diary') || key.contains('日记')) {
+    return Icons.menu_book_rounded;
+  }
+  if (key.contains('hosts') || key.contains('host')) {
+    return Icons.route_rounded;
+  }
+  if (key.contains('sqlite') || key.contains('database')) {
+    return Icons.storage_rounded;
+  }
+  if (key.contains('startup') || key.contains('启动')) {
+    return Icons.rocket_launch_rounded;
+  }
+  return Icons.extension_rounded;
 }

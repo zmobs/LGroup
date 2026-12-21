@@ -61,9 +61,63 @@ void main() {
     expect(find.text('加载中…'), findsNothing);
     expect(find.text('C 盘清理'), findsOneWidget);
     expect(find.text('系统信息'), findsNothing);
-    // 市场与管理入口已移到「DoBuilder 管理台」，插件页只负责打开插件。
-    expect(find.text('插件管理'), findsNothing);
-    expect(find.text('插件市场'), findsNothing);
+    // 主程序插件页保留「插件市场 / 插件管理」入口：前者下载安装插件，
+    // 后者安装本地插件包并启停、回退、卸载。
+    expect(find.text('插件管理'), findsOneWidget);
+    expect(find.text('插件市场'), findsOneWidget);
+  });
+
+  testWidgets('插件页的插件管理入口可打开本地插件安装面板', (tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final data = Directory.systemTemp.createTempSync(
+      'dobuilder_tools_manager_',
+    );
+    addTearDown(() => deleteTempDirectory(data));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: ToolsPage(dataDirectory: data)),
+      ),
+    );
+    await tester.pump();
+    for (var i = 0; i < 20 && find.text('加载中…').evaluate().isNotEmpty; i++) {
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('插件管理'));
+    await tester.pumpAndSettle();
+    expect(find.text('安装本地插件…'), findsOneWidget);
+    expect(find.text('插件管理'), findsNWidgets(2));
+  });
+
+  testWidgets('没有安装插件时插件页给出市场与本地安装入口', (tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final data = Directory.systemTemp.createTempSync('dobuilder_tools_empty_');
+    addTearDown(() => deleteTempDirectory(data));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: ToolsPage(dataDirectory: data)),
+      ),
+    );
+    await tester.pump();
+    for (var i = 0; i < 20 && find.text('加载中…').evaluate().isNotEmpty; i++) {
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('还没有安装插件'), findsOneWidget);
+    expect(find.text('打开插件市场'), findsOneWidget);
+    expect(find.text('安装本地插件'), findsOneWidget);
   });
 
   testWidgets('插件页挂载前收到的打开请求会在目录加载后补开声明式插件', (tester) async {

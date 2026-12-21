@@ -18,7 +18,10 @@ import 'package:dobuilder_app_kit/services/plugins/plugin_descriptor.dart';
 import 'package:dobuilder_app_kit/services/plugins/plugin_dispatchers.dart';
 import 'package:dobuilder_app_kit/services/plugins/plugin_host.dart';
 import 'package:dobuilder_app_kit/services/plugins/plugin_http_client.dart';
+import 'package:dobuilder_app_kit/widgets/empty_state.dart';
 import 'package:dobuilder_app_kit/widgets/page_header.dart';
+import 'package:dobuilder_app_kit/widgets/plugin_manager_dialog.dart';
+import 'package:dobuilder_app_kit/widgets/plugin_market_dialog.dart';
 import 'package:dobuilder_app_kit/widgets/plugin_ui/plugin_page_host.dart';
 import 'package:dobuilder_app_kit/widgets/plugin_ui/plugin_script_page_host.dart';
 
@@ -239,7 +242,7 @@ class _ToolsPageState extends State<ToolsPage> {
     }
     final plugin = PluginRegistry.byId(id);
     if (plugin == null) {
-      context.showAppMessage('插件「$id」未安装或不可用，请先到「DoBuilder 管理台」安装');
+      context.showAppMessage('插件「$id」未安装或不可用，请先到插件市场安装');
       return;
     }
     if (!_ensureAvailable(plugin)) {
@@ -422,6 +425,25 @@ class _ToolsPageState extends State<ToolsPage> {
     return labels;
   }
 
+  Future<void> _openManager() async {
+    await showPluginManagerDialog(context, dataDirectory: widget.dataDirectory);
+    if (!mounted) {
+      return;
+    }
+    await _loadHost();
+  }
+
+  Future<void> _openMarket() async {
+    await showPluginMarketDialog(
+      context,
+      dataDirectoryPath: widget.dataDirectory.path,
+    );
+    if (!mounted) {
+      return;
+    }
+    await _loadHost();
+  }
+
   @override
   Widget build(BuildContext context) {
     final activeHostId = _activeHostId;
@@ -474,6 +496,7 @@ class _ToolsPageState extends State<ToolsPage> {
       }
     }
 
+    final cards = _catalogCards();
     return Padding(
       padding: AppSpacing.pagePadding,
       child: Column(
@@ -481,27 +504,72 @@ class _ToolsPageState extends State<ToolsPage> {
         children: [
           PageHeader(
             title: '插件',
-            subtitle: '打开已安装插件；安装、启停与更新在「DoBuilder 管理台」完成',
+            subtitle: '打开已安装插件；也可从插件市场下载安装，或在插件管理中安装本地插件包',
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                OutlinedButton.icon(
+                  onPressed: _openMarket,
+                  icon: const Icon(Icons.storefront_outlined, size: 18),
+                  label: const Text('插件市场'),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                OutlinedButton.icon(
+                  onPressed: _openManager,
+                  icon: const Icon(Icons.extension_outlined, size: 18),
+                  label: const Text('插件管理'),
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 22),
           Expanded(
-            child: GridView(
-              padding: const EdgeInsets.only(bottom: 8),
-              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                maxCrossAxisExtent: 380,
-                mainAxisExtent: 212,
-                crossAxisSpacing: 16,
-                mainAxisSpacing: 16,
-              ),
-              children: [
-                if (_hostLoading)
-                  const Padding(
+            child: _hostLoading
+                ? const Padding(
                     padding: EdgeInsets.all(AppSpacing.lg),
                     child: Text('加载中…'),
+                  )
+                : cards.isEmpty
+                ? Center(
+                    child: EmptyState(
+                      icon: Icons.extension_outlined,
+                      title: '还没有安装插件',
+                      message: '从插件市场下载安装官方插件，或在插件管理中安装本地插件包。',
+                      action: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          FilledButton.icon(
+                            onPressed: _openMarket,
+                            icon: const Icon(
+                              Icons.storefront_outlined,
+                              size: 18,
+                            ),
+                            label: const Text('打开插件市场'),
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          OutlinedButton.icon(
+                            onPressed: _openManager,
+                            icon: const Icon(
+                              Icons.extension_outlined,
+                              size: 18,
+                            ),
+                            label: const Text('安装本地插件'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
+                : GridView(
+                    padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                    gridDelegate:
+                        const SliverGridDelegateWithMaxCrossAxisExtent(
+                          maxCrossAxisExtent: 380,
+                          mainAxisExtent: 212,
+                          crossAxisSpacing: AppSpacing.lg,
+                          mainAxisSpacing: AppSpacing.lg,
+                        ),
+                    children: cards,
                   ),
-                ..._catalogCards(),
-              ],
-            ),
           ),
         ],
       ),

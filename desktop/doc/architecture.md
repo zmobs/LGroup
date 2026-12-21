@@ -233,13 +233,14 @@ diary/YYYY-MM-DD/
 
 数据模型、能力分级与分阶段落地见 [apps-capability-plan.md](./apps-capability-plan.md)。
 
-**使用面与管理面分开**：主力端应用页与插件页只做使用（订阅、安装、打开、只读说明），
-安装包归档、静默参数、运行选项、插件市场与插件启停/回滚/卸载都在独立管理台
-`manage_console/`（owner 账号登录，会话只存内存）。管理台与主程序共享同一份数据目录，
-写 `installed.json` 走 `PluginInstallService` 的跨进程锁文件，主程序用
-`LocalManageWatch` 轮询文件签名热加载；服务端管理接口接受 `ADMIN_TOKEN` 或 owner
-会话（`resolveAdminActor`），审计记 `owner:<userId>`。方案与分区见
-[manage-console-plan.md](./manage-console-plan.md)。
+**使用面与管理面分开**：主力端应用页只做使用（订阅、安装、打开、只读说明）；
+插件页保留「插件市场」「插件管理」入口，可下载安装/更新市场插件、安装本地插件包
+并启停/回退/卸载。安装包归档、静默参数与运行选项在独立管理台 `manage_console/`
+（现 `lg-admin/`，owner 账号登录，会话只存内存）；管理台插件页只读浏览市场目录与发布。
+管理台与主程序共享同一份数据目录，写 `installed.json` 走 `PluginInstallService` 的
+跨进程锁文件，主程序用 `LocalManageWatch` 轮询文件签名热加载；服务端管理接口接受
+`ADMIN_TOKEN` 或 owner 会话（`resolveAdminActor`），审计记 `owner:<userId>`。
+方案与分区见 [manage-console-plan.md](./manage-console-plan.md)。
 
 ## 标签工作区
 
