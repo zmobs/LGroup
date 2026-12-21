@@ -14,7 +14,7 @@
 同一个仓库产出两个独立安装包 / 可执行程序：
 
 - **主力端 DoBuilder**：唯一的带数据终端。持有数据目录、密码库、日记、相册、曲库、备份配置和 Worker 注册身份 `primary`。
-- **分身端 DoBuilder Agent**：不持有主力端数据的后台执行节点。不备份、不恢复、不解锁；接受主力端下发的受控任务，使用插件、应用、任务、云端四类能力，Worker 注册身份 `satellite`。另开放**本机工程**能力：浏览 Mac 本机磁盘上的工程目录并运行工程声明的能力（见 §4.4）。
+- **分身端 DoBuilder Agent**：不持有主力端数据的后台执行节点。不备份、不恢复、不解锁；接受主力端下发的受控任务，使用插件、应用、任务、云端四类能力，Worker 注册身份 `satellite`。另开放**本机工程**能力：在本机磁盘的工程目录上运行工程声明的能力（见 §4.4）。这些能力仍由 daemon 承载，但分身 UI 侧栏只保留「分身对话」；浏览 / 管理入口收回主力端，本机运行状态、派发任务、定时任务与能力清单放在分身设置页。
 
 不做「主力和分身替换」，不做数据源共享，不做多端备份合并。要换主力就安装主力端并走一次既有恢复流程；分身端永远保持无**主力端**数据。「无数据」指不持有主力端的数据目录与用户资料，不指本机工程的工作副本。
 
@@ -157,11 +157,11 @@ flutter build macos -t lib/main_agent.dart \
 
 ### 4.4 本机工程能力
 
-分身端复用主力端同一个 `ProjectsPage`，但只在 Mac 本机磁盘上工作：
+分身端保留同一套本机工程服务供 daemon 执行，但 UI 不再挂载 `ProjectsPage`，只对本机磁盘上的工程执行声明的能力：
 
 - **数据边界**：最近工程清单（`recent_projects.json`）、分组、能力执行指纹、任务记录与脚本日志全部写在 `agent/projects/`，与 `AgentSettings` 的 `agent/config.json` 和主力端数据目录三处隔离；`app_artifact.dart` 的 `isSatelliteArtifact` 决定装配分支，运行期不可切换。
 - **能力边界**：Git 保持只读查看（除工程模块既有的 `push` / `fetch` 两个显式例外），`capabilities.json` 声明的构建 / 运行 / 发布按 `engineering-module.md` 的脚本契约执行；macOS 上 `.sh` / `.dart` 可用，`.ps1` 明确拒绝（见 `script_runner.dart`）。
-- **复用接缝**：`ProjectsPage` 的 `capabilityService` / `quickTools` 与 `QuickToolsService` 的 `taskCenter` 都是可选注入；主力端不传时沿用全局单例，行为不变；分身端由 `AgentRuntime` 注入指向 agent 目录的实例。页面只解监听，服务的释放归组合根。
+- **注入接缝**：`ProjectsPage` 的 `capabilityService` / `quickTools` 与 `QuickToolsService` 的 `taskCenter` 都是可选注入；主力端不传时沿用全局单例，行为不变。分身端由 `AgentRuntime` 注入指向 agent 目录的实例，供 daemon 侧执行使用；页面本身不再在分身端挂载。
 - **不下发**：本机工程能力不进 `kSatelliteCapabilityIds`，主力端不能通过 `task.dispatch` 远程触发；工程产物与执行结果只留在分身本机，不回传主力端。
 
 ## 5. 任务下发与结果回传

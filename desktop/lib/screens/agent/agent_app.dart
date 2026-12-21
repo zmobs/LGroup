@@ -8,6 +8,7 @@ import 'package:dobuilder_app_kit/core/app_confirm.dart';
 import 'package:dobuilder_app_kit/core/app_feedback.dart';
 import 'package:dobuilder_app_kit/core/app_logger.dart';
 import 'package:dobuilder_app_kit/core/design_tokens.dart';
+import 'package:dobuilder_app_kit/core/formatters.dart';
 import 'package:dobuilder_app_kit/core/nav_sections.dart';
 import 'package:dobuilder_app_kit/core/secret_protector.dart';
 import 'package:dobuilder_app_kit/services/agent/agent_daemon_bridge.dart';
@@ -22,17 +23,13 @@ import 'package:dobuilder_app_kit/widgets/app_sidebar.dart';
 
 import '../capability_docs_page.dart';
 import '../chat_page.dart';
-import '../projects_page.dart';
-import 'agent_catalog_views.dart';
 import 'agent_pairing_view.dart';
 
-/// 分身端的唯一界面：与主力端同一套壳（左侧栏 + 页面区），只保留五项导航。
+/// 分身端的唯一界面：左侧栏只有「分身对话」一个入口。
 ///
-/// 分身不持有主力端数据，所以侧栏里没有「数据」组；保留的四项能力
-/// （工程、插件、应用、任务）放在「能力」折叠卡片里，默认收起。云端作为关键
-/// 通道常驻置顶、不参与折叠，不能隐藏：配对、收任务和回结果都靠它。工程页复用
-/// 主力端同一个 [ProjectsPage]，但服务由 [AgentRuntime] 注入并指向 agent 自己的
-/// 数据目录，不碰主力端。设置入口在侧栏底部齿轮里。
+/// 分身是执行节点，不再提供工程 / 插件 / 应用 / 任务中心等浏览型一级导航；
+/// 本机运行状态、派发任务、定时任务与能力清单都收在设置页（侧栏底部齿轮）。
+/// 配对、收任务和回结果都走分身对话，不能隐藏。
 class AgentApp extends StatelessWidget {
   const AgentApp({
     super.key,
@@ -176,22 +173,6 @@ class _AgentShellState extends State<_AgentShell> {
           runtime: widget.runtime,
           onPaired: () => setState(() => _credentialEpoch += 1),
         ),
-      ),
-      NavSectionId.projects => ProjectsPage(
-        repository: widget.runtime.projectRepository,
-        gitStatusService: widget.runtime.projectGitStatus,
-        remoteVersionService: widget.runtime.projectRemoteVersions,
-        capabilityService: widget.runtime.projectCapabilities,
-        quickTools: widget.runtime.projectQuickTools,
-        dataDirectory: widget.runtime.projectDataDirectory,
-        isActive: active,
-      ),
-      NavSectionId.tasks => AgentTasksView(scheduler: widget.runtime.scheduler),
-      NavSectionId.apps => AgentAppsView(
-        loadCapabilities: widget.runtime.capabilities,
-      ),
-      NavSectionId.plugins => AgentPluginsView(
-        loadCapabilities: widget.runtime.capabilities,
       ),
       _ => const SizedBox.shrink(),
     };
@@ -445,6 +426,57 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
                     ),
               ],
             ),
+          ),
+          const SizedBox(height: 16),
+          // 本机定时任务从侧栏挪到这里：分身只执行，不提供新建与编辑。
+          _Section(
+            title: '本机定时任务',
+            subtitle:
+                '这台分身上保存的定时任务，可被主力端触发；这里只读，'
+                '新建与编辑在主力端完成。',
+            children: <Widget>[
+              if (widget.runtime.scheduler == null)
+                Text(
+                  '分身尚未启动完成。',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                )
+              else
+                ListenableBuilder(
+                  listenable: widget.runtime.scheduler!,
+                  builder: (context, _) {
+                    final records = widget.runtime.scheduler!.records;
+                    if (records.isEmpty) {
+                      return Text(
+                        '这台分身还没有保存任何任务。',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      );
+                    }
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        for (final record in records)
+                          ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: const Icon(
+                              Icons.schedule_outlined,
+                              size: 18,
+                            ),
+                            title: Text(record.task.name),
+                            subtitle: Text(
+                              '上次：${record.lastRunAt == null ? '未运行' : formatDateTime(record.lastRunAt!)}'
+                              '　下次：${record.task.enabled && record.nextRunAt != null ? formatDateTime(record.nextRunAt!) : '停用'}',
+                            ),
+                            dense: true,
+                          ),
+                      ],
+                    );
+                  },
+                ),
+            ],
           ),
           if (widget.runtime.isDaemonConsole) ...<Widget>[
             const SizedBox(height: 16),

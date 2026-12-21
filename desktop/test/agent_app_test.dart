@@ -2,12 +2,12 @@ import 'dart:io';
 
 import 'package:do_builder/screens/agent/agent_app.dart';
 import 'package:do_builder/screens/chat_page.dart';
-import 'package:do_builder/screens/projects_page.dart';
 import 'package:dobuilder_app_kit/services/agent/agent_daemon_bridge.dart';
 import 'package:dobuilder_app_kit/services/agent/agent_runtime.dart';
 import 'package:dobuilder_app_kit/services/agent/agent_settings.dart';
 import 'package:dobuilder_app_kit/services/chat/chat_controller.dart';
 import 'package:dobuilder_app_kit/services/git_status_service.dart';
+import 'package:dobuilder_app_kit/widgets/app_sidebar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -96,12 +96,18 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
   }
 
-  testWidgets('分身端外壳只有分身对话、工程、任务中心、应用、插件五个分区', (tester) async {
+  testWidgets('分身端侧栏只有分身对话一个分区', (tester) async {
     await pumpApp(tester);
 
-    // 五项都在：侧栏图标与页面标题可能各出现一次。
-    for (final title in <String>['分身对话', '工程', '任务中心', '应用', '插件']) {
-      expect(find.text(title), findsWidgets, reason: '分身端缺少「$title」分区');
+    expect(find.text('分身对话'), findsWidgets);
+    // 浏览/管理型入口不再进侧栏；限定在侧栏内断言，避免误判聊天页正文。
+    final sidebar = find.byType(AppSidebar);
+    for (final forbidden in <String>['工程', '任务中心', '应用', '插件']) {
+      expect(
+        find.descendant(of: sidebar, matching: find.text(forbidden)),
+        findsNothing,
+        reason: '分身端侧栏不应出现「$forbidden」',
+      );
     }
 
     // 主力端的数据分区一个都不能出现。
@@ -144,31 +150,6 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('点侧栏工程进入本机工程页，复用主力端页面但用分身自己的服务', (tester) async {
-    await pumpApp(tester);
-
-    await tester.tap(find.widgetWithText(InkWell, '工程'));
-    await tester.pump();
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 100)),
-    );
-    await tester.pump();
-
-    expect(find.byType(ProjectsPage), findsOneWidget);
-    // 页面与服务都由组合根注入，数据目录落在 agent 的 projects/ 子目录。
-    final page = tester.widget<ProjectsPage>(find.byType(ProjectsPage));
-    expect(page.repository, same(runtime.projectRepository));
-    expect(page.capabilityService, same(runtime.projectCapabilities));
-    expect(page.quickTools, same(runtime.projectQuickTools));
-    expect(
-      page.dataDirectory,
-      same(runtime.projectDataDirectory),
-      reason: '工程页不得写入主力端数据目录',
-    );
-
-    await tester.pumpWidget(const SizedBox());
-  });
-
   testWidgets('设置页从侧栏齿轮进入，只保留状态、任务与边界', (tester) async {
     await pumpApp(tester);
 
@@ -178,6 +159,9 @@ void main() {
     expect(find.text('DoBuilder 分身'), findsOneWidget);
     expect(find.text('运行状态'), findsOneWidget);
     expect(find.text('边界'), findsOneWidget);
+    // 侧栏拿掉的只读入口收进设置页，排障状态仍可在本机查看。
+    expect(find.text('任务工作台'), findsOneWidget);
+    expect(find.text('本机定时任务'), findsOneWidget);
 
     // 分身只走主终端配对：不得再出现 Worker 地址与自申领入口。
     expect(find.text('云端接入'), findsNothing);

@@ -274,21 +274,13 @@ const List<NavSection> kNavSections = <NavSection>[
   ),
 ];
 
-/// 分身端侧栏的显示顺序：扩展能力 → 内置 → 云端。
+/// 分身端侧栏只保留「分身对话」：配对、收任务、回结果都靠它。
 ///
-/// 分身端不持有主力端的数据，数据组在这里不存在；工程是唯一例外——
-/// 它只浏览本机磁盘上的工程目录，清单与执行记录写在 agent 自己的
-/// 子目录，不碰主力端数据，因此按产物定义开放。数据大盘虽属内置组，但依赖主力端
-/// 的全局 AppConfig / TaskCenterService，分身端没有对应注入，暂不开放。
-/// 终端是主力端只读信息，不在分身侧栏出现；分身对话仍是分身的关键通道，
-/// 配对、收任务和回结果都靠它。能力手册也不在分身侧栏，入口在设置页「本机能力」。
-/// 条目仍从 [kNavSections] 取，标题与图标
-/// 只有一份来源，不重复写。
+/// 分身是执行节点，不是第二套个人工作台；工程 / 插件 / 应用 / 任务中心这类
+/// 浏览与管理入口一律不进一级导航，避免出现「数据在哪台机器」的误读。
+/// 运行状态、派发任务、本机定时任务与本机能力清单收在设置页，保留排障所需的
+/// 可观测性而不占侧栏。条目仍从 [kNavSections] 取，标题与图标只有一份来源。
 const List<NavSectionId> _kSatelliteNavOrder = <NavSectionId>[
-  NavSectionId.projects,
-  NavSectionId.plugins,
-  NavSectionId.apps,
-  NavSectionId.tasks,
   NavSectionId.cloud,
 ];
 

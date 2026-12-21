@@ -340,12 +340,12 @@ Git 部分在本阶段保持**只读查看器**定位，除下面两个显式例
 - **未部署判定**：只有远端明确返回 HTTP 404 / 410 时才标「未部署」；DNS 失败、断网、超时、解析失败等无法区分「没部署」和「暂时连不上」，标「检查失败」并把原因放进悬停提示。
 - **列表侧取数**：工程列表加载完成后按工程后台对比（有缓存不重复请求），切换 Tab 复用缓存，手动刷新才强制重新取数；结果只存在内存里，不落盘，重启应用后重新检查。
 
-## 分身端复用
+## 分身端的本机工程能力（无 UI 入口）
 
-Mac 分身端复用同一个 `ProjectsPage`，但只浏览本机磁盘上的工程，与主力端数据源无关：
+分身端侧栏只保留「分身对话」，不再挂载 `ProjectsPage`。本机工程仓储仍由 `AgentRuntime` 装配，供 daemon 执行派发任务使用，与主力端数据源无关：
 
 - 分身组合根 `AgentRuntime` 在 `agent/projects/` 下装配独立的 `ProjectRepository` / `TaskCenterService` / `QuickToolsService` / `ProjectCapabilityService`；最近工程、分组、任务记录与脚本日志都写在这个子目录，不碰 `AgentSettings` 的 `agent/config.json`，也不碰主力端数据目录。
-- `ProjectsPage` 的 `capabilityService` / `quickTools` 与 `QuickToolsService` 的 `taskCenter` 均为可选注入：主力端不传时沿用全局单例，行为不变；分身端由组合根注入。页面只解监听，不释放注入实例。
+- `ProjectsPage` 的 `capabilityService` / `quickTools` 与 `QuickToolsService` 的 `taskCenter` 均为可选注入：不传时沿用全局单例；这些服务类仍由分身组合根注入给 daemon 侧执行，页面本身不再在分身端出现。
 - Git 保持只读查看（既有 `push` / `fetch` 例外不变）；macOS 上 `.sh` / `.dart` 可用，`.ps1` 明确拒绝。
 - 本机工程能力不进 `kSatelliteCapabilityIds`，主力端不能远程派发 `project.list` / `git.status` 命令分身。边界契约见 `dual-artifact-design.md` §4.4。
 

@@ -183,7 +183,7 @@
 
 ### 4.8 分身端 — `agent/projects/`、`doc/dual-artifact-design.md`
 
-- 分身端复用同一个 `ProjectsPage`；远程构建只要能拿到 token 与网络即可用，不受「macOS 无 QuickJS sidecar」限制。
+- 分身端不再挂载 `ProjectsPage`，本机工程服务保留给 daemon 执行；远程构建只要能拿到 token 与网络即可用，不受「macOS 无 QuickJS sidecar」限制。
 - 本机工程能力不进 `kSatelliteCapabilityIds` 的边界不变；确认 `github_token` 解析在 macOS 路径同样可用。
 
 ## 5. 分阶段实施

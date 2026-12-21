@@ -207,16 +207,10 @@ void main() {
     }
   });
 
-  test('分身端只保留工程、插件、应用、任务、云端，顺序固定', () {
+  test('分身端侧栏只保留分身对话', () {
     expect(
       kSatelliteNavSections.map((section) => section.id).toList(),
-      <NavSectionId>[
-        NavSectionId.projects,
-        NavSectionId.plugins,
-        NavSectionId.apps,
-        NavSectionId.tasks,
-        NavSectionId.cloud,
-      ],
+      <NavSectionId>[NavSectionId.cloud],
     );
     // 条目从主数据源派生：标题、图标、徽标必须与主力端同一份。
     final byId = {for (final section in kNavSections) section.id: section};
