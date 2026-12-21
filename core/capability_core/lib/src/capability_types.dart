@@ -238,6 +238,7 @@ abstract final class CapabilityErrorCodes {
   static const String unknownCapability = 'unknown_capability';
   static const String unsupportedPlatform = 'unsupported_platform';
   static const String notInstalled = 'not_installed';
+  static const String notFound = 'not_found';
   static const String incompatible = 'incompatible';
   static const String permissionMissing = 'permission_missing';
   static const String noDesktopSession = 'no_desktop_session';
