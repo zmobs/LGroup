@@ -34,4 +34,4 @@ cd mobile && devecocli build
 ## 依赖关系
 
 - `desktop/pubspec.yaml` 通过 `path: ../core/<pkg>` 引用共享包；`core` 内部包之间仍是 `path: ../<pkg>`，迁移后无需改动。
-- 无头 worker 与部分工具脚本各自 vendor 了 `core` 的副本（`../lg-agent-worker/packages`），改共享契约要两边同步；`plugin_ui_runtime` 的权威源在 `../weex-lite`，本仓 `core/plugin_ui_runtime` 是公开可构建的副本。
+- 无头 worker 与部分工具脚本各自 vendor 了 `core` 的副本（`../lg-agent-worker/packages`），改共享契约要两边同步；`plugin_ui_runtime` 与 `plugin-template` 的唯一源就在本仓。

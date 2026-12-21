@@ -10,10 +10,8 @@
 LBuilder/
 ├─ main-app/          # 本仓（公开）：core/ 共享包 + desktop/ 桌面端 + mobile/ 鸿蒙端
 ├─ lg-agent-worker/   # 无头 worker（私有，独立 git 仓，远端仍叫 dobuilder-agent-worker）
-├─ weex-lite/         # 插件脚本 UI 协议与模板（独立仓）
 ├─ lg-server/         # 云端 worker（TS）+ server_manager（Go）
 ├─ lg-admin/          # 统一管理台（原 manage_console）
-├─ plugins/           # 仓库内的示例/官方插件
 └─ doc/
 ```
 
