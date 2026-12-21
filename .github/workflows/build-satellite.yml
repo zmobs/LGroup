@@ -1,0 +1,93 @@
+name: Build satellite worker
+
+# 在公开的 main-app 仓里构建私有的 lg-agent-worker 三平台产物，借用公开仓不计分钟的
+# 标准 runner。源码通过只读凭据拉取：
+#   - Repository variable  WORKER_REPO       私有镜像的 owner/repo
+#   - Repository secret    WORKER_REPO_TOKEN fine-grained PAT，仅 contents:read
+# 只用 workflow_dispatch / tag 触发，绝不在 pull_request 上跑，避免 fork 触达凭据。
+#
+# 注意：产物先作为 Actions artifact 保留；公开仓的 artifact 不是私有分发通道，
+# 正式分发请走自建产物服务器（见 doc/satellite-ci.md）。
+
+on:
+  workflow_dispatch:
+    inputs:
+      worker_ref:
+        description: 'lg-agent-worker 的 commit / 分支 / tag'
+        required: true
+        default: 'main'
+  push:
+    tags: ['worker-v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-satellite-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  WORKER_REPO: ${{ vars.WORKER_REPO || 'zmobs/dobuilder-agent-worker' }}
+  WORKER_REF: ${{ inputs.worker_ref || github.ref_name }}
+
+jobs:
+  build:
+    name: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            runner: ubuntu-22.04
+            script: tool/build_agent_linux.sh
+            shell: bash
+            out: dist/linux
+          - platform: windows-x64
+            runner: windows-latest
+            script: tool/build_agent_windows.ps1
+            shell: pwsh
+            out: dist/windows
+          - platform: macos-arm64
+            runner: macos-14
+            script: tool/build_agent_macos.sh
+            shell: bash
+            out: dist/macos
+    steps:
+      - name: Checkout worker (private)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.WORKER_REPO }}
+          ref: ${{ env.WORKER_REF }}
+          token: ${{ secrets.WORKER_REPO_TOKEN }}
+          persist-credentials: false
+          path: worker
+
+      - name: Resolve worker commit
+        id: worker
+        shell: bash
+        working-directory: worker
+        run: echo "sha=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+
+      # QuickJS 原生库需要 C 工具链；ubuntu runner 默认没有 build-essential 的完整头文件。
+      - name: Install Linux build deps
+        if: matrix.platform == 'linux-x64'
+        run: sudo apt-get update && sudo apt-get install -y build-essential
+
+      - name: Build
+        shell: ${{ matrix.shell }}
+        working-directory: worker
+        run: ${{ matrix.script }}
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dobuilder-agent-${{ matrix.platform }}-${{ steps.worker.outputs.sha }}
+          path: worker/${{ matrix.out }}
+          if-no-files-found: error
+          retention-days: 14

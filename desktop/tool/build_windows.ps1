@@ -1,4 +1,4 @@
-# Build the primary Windows app and bundle the pinned worker artifacts.
+﻿# Build the primary Windows app and bundle the pinned worker artifacts.
 #
 # Usage:
 #   powershell -NoProfile -File tool/build_windows.ps1
@@ -9,7 +9,7 @@
 #
 # Output:
 #   build/windows/x64/runner/Release/DoBuilder.exe
-#   build/windows/x64/runner/Release/worker/windows/{exe,dll,manifest.json}
+#   build/windows/x64/runner/Release/worker/windows/{exe,dll,manifest.json}（有 worker 时）
 param(
     [string]$WorkerSource = '',
     [switch]$SkipWorkerBuild
@@ -17,7 +17,12 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path $PSScriptRoot -Parent
-$workerRepo = Join-Path (Split-Path (Split-Path $repoRoot -Parent) -Parent) 'lg-agent-worker'
+# 兄弟目录优先，其次环境变量覆盖（CI 里 worker 可能检出在别处）。
+$workerRepo = if ($env:DOBUILDER_WORKER_DIR) {
+    $env:DOBUILDER_WORKER_DIR
+} else {
+    Join-Path (Split-Path (Split-Path $repoRoot -Parent) -Parent) 'lg-agent-worker'
+}
 
 Push-Location $repoRoot
 try {
@@ -32,26 +37,31 @@ try {
     }
     if (-not (Test-Path -LiteralPath $WorkerSource)) {
         if ($SkipWorkerBuild) {
-            throw "worker artifacts not found: $WorkerSource"
+            Write-Warning "worker artifacts not found: $WorkerSource；跳过 worker 打包（产物不含分身）"
+            $WorkerSource = ''
         }
-        $buildScript = Join-Path $workerRepo 'tool/build_agent_windows.ps1'
-        if (-not (Test-Path -LiteralPath $buildScript)) {
-            throw "worker build script not found: $buildScript"
+        else {
+            $buildScript = Join-Path $workerRepo 'tool/build_agent_windows.ps1'
+            if (-not (Test-Path -LiteralPath $buildScript)) {
+                throw "worker build script not found: $buildScript"
+            }
+            Write-Host "building worker: $buildScript"
+            & $buildScript
+            if ($LASTEXITCODE -ne 0) {
+                throw "worker build failed: $LASTEXITCODE"
+            }
+            $WorkerSource = Join-Path $workerRepo 'dist/windows'
         }
-        Write-Host "building worker: $buildScript"
-        & $buildScript
-        if ($LASTEXITCODE -ne 0) {
-            throw "worker build failed: $LASTEXITCODE"
-        }
-        $WorkerSource = Join-Path $workerRepo 'dist/windows'
     }
 
     $release = Join-Path $repoRoot 'build/windows/x64/runner/Release'
-    & (Join-Path $PSScriptRoot 'package_worker_windows.ps1') `
-        -Target $release `
-        -WorkerSource $WorkerSource
-    if ($LASTEXITCODE -ne 0) {
-        throw "package worker failed: $LASTEXITCODE"
+    if ($WorkerSource) {
+        & (Join-Path $PSScriptRoot 'package_worker_windows.ps1') `
+            -Target $release `
+            -WorkerSource $WorkerSource
+        if ($LASTEXITCODE -ne 0) {
+            throw "package worker failed: $LASTEXITCODE"
+        }
     }
     Write-Host "release ready: $release"
 }

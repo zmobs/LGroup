@@ -1,4 +1,4 @@
-# 把同版本 worker 产物打进主终端 Windows 发布目录的 worker/windows/。
+﻿# 把同版本 worker 产物打进主终端 Windows 发布目录的 worker/windows/。
 #
 # 用法（先 flutter build windows --release）：
 #   powershell -NoProfile -File tool/package_worker_windows.ps1 `
@@ -29,7 +29,18 @@ if (-not (Test-Path -LiteralPath $lockPath)) {
     throw "missing worker_release.json: $lockPath"
 }
 $lock = Get-Content -LiteralPath $lockPath -Raw | ConvertFrom-Json
-$workerRepo = Join-Path $repoRoot ([string]$lock.repo)
+# worker 仓可能在不同位置：环境变量 > 工作区兄弟目录 > 旧的仓内目录布局。
+$workerCandidates = @()
+if ($env:DOBUILDER_WORKER_DIR) { $workerCandidates += $env:DOBUILDER_WORKER_DIR }
+$workerCandidates += (Join-Path (Split-Path (Split-Path $repoRoot -Parent) -Parent) 'lg-agent-worker')
+$workerCandidates += (Join-Path $repoRoot ([string]$lock.repo))
+$workerRepo = $workerCandidates |
+    Where-Object { Test-Path -LiteralPath (Join-Path $_ 'agent') } |
+    Select-Object -First 1
+if (-not $workerRepo) {
+    $workerRepo = $workerCandidates[0]
+    Write-Warning "worker 仓不存在：$workerRepo（只用 -WorkerSource 或 -Verify）"
+}
 $targetRoot = if ([System.IO.Path]::IsPathRooted($Target)) {
     $Target
 } else {

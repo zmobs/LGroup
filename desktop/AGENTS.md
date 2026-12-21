@@ -276,6 +276,10 @@ Flutter 的「提醒中心」只是它的一个客户端；外部应用用 `remi
   脚本。**改控制面协议要两个仓库同时改**，这里和那边各有一份 `core/agent_protocol`。
   主仓不再有 `agent/` 目录、`tool/build_agent_*.sh`、能力文档生成门禁（`cap docs --check`
   已移到 worker 仓库的 CI）。
+- **worker 产物由本仓 CI 构建**：`.github/workflows/build-satellite.yml` 用只读凭据
+  （`WORKER_REPO_TOKEN`）拉私有源码，借用公开仓的不计分钟额度出 linux/windows/macos
+  三平台产物；配置与产物去向见 `doc/satellite-ci.md`。本地打包按
+  `tool/worker_release.json` 锁定的 commit 校验，换版本要同步该字段。
 - 无头运行时是纯 Dart 单包（worker 仓库的 `agent/`，不 import Flutter、不读主力端数据层）：
   - 公共入口 `agent/lib/dobuilder_agent.dart`；宿主只引用这个入口，不直接 import `src/`。
   - `agent/lib/src/` 按协议、连接、能力、控制面、凭据、日志分文件。

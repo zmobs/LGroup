@@ -31,6 +31,10 @@ powershell -NoProfile -File tool/check.ps1
 cd mobile && devecocli build
 ```
 
+分身 worker（源码在私有仓）由本仓 CI 构建，三平台产物走公开仓的免费额度：
+工作流 `.github/workflows/build-satellite.yml`，配置与用法见
+[`desktop/doc/satellite-ci.md`](desktop/doc/satellite-ci.md)。
+
 ## 依赖关系
 
 - `desktop/pubspec.yaml` 通过 `path: ../core/<pkg>` 引用共享包；`core` 内部包之间仍是 `path: ../<pkg>`，迁移后无需改动。
