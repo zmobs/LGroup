@@ -2,6 +2,7 @@
 
 > 状态：现行 ｜ 最后更新：2026-12-20 ｜ 适用范围：主力端「终端平台」页（`lib/screens/terminal_platforms_page.dart`）
 > 相关：[cloud-presence.md](./cloud-presence.md)（在线判定）｜[cloud-chat-dispatch-design.md](./cloud-chat-dispatch-design.md)（配对与派发协议）
+> **插件边界**：桌面主终端 / 移动主终端的定义沿用服务端 `primaryKindForPlatform`（windows/macos/linux → desktop，harmonyos/android/ios → mobile）；插件只允许桌面主终端承载，判定口径见 [plugin-host-boundary.md](./plugin-host-boundary.md)。
 
 ## 0. 四个名词：平台是目录，实例是席位
 

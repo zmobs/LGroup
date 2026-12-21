@@ -6,6 +6,7 @@ import '../../core/app_logger.dart';
 import '../../core/terminal_platforms.dart';
 import '../network_info_service.dart';
 import 'plugin_descriptor.dart';
+import 'plugin_host_policy.dart';
 
 /// 插件动作的执行体：按 `插件 id.动作 id` 由宿主绑定。
 typedef PluginActionExecutor = Future<String> Function(
@@ -83,12 +84,18 @@ class PluginActionRegistry {
     NetworkInfoService? network,
     List<PluginActionSpec>? actions,
     Map<String, PluginActionExecutor>? executors,
-  }) : _network = network ?? NetworkInfoService() {
+    PluginHostEligibility? eligibility,
+  }) : _network = network ?? NetworkInfoService(),
+       _eligibility = eligibility {
     _actions = actions ?? _buildFromCatalog(executors ?? _defaultExecutors());
   }
 
   final NetworkInfoService _network;
+  final PluginHostEligibility? _eligibility;
   late final List<PluginActionSpec> _actions;
+
+  PluginHostEligibility get hostEligibility =>
+      _eligibility ?? PluginHostEligibility.current;
 
   Map<String, PluginActionExecutor> _defaultExecutors() {
     return <String, PluginActionExecutor>{'network.public_ip': _publicIp};
@@ -132,7 +139,12 @@ class PluginActionRegistry {
       List<PluginActionSpec>.unmodifiable(_actions);
 
   /// 当前终端可用的动作，顺序与注册顺序一致。
+  ///
+  /// 非宿主直接返回空清单：分身 / 移动主终端既不展示也不上报插件动作。
   List<PluginActionSpec> actionsFor(TerminalRole role, String? platformId) {
+    if (!hostEligibility.allowed) {
+      return const <PluginActionSpec>[];
+    }
     return <PluginActionSpec>[
       for (final action in _actions)
         if (action.supports(role, platformId)) action,
@@ -156,6 +168,9 @@ class PluginActionRegistry {
     TerminalRole role,
     String? platformId,
   ) {
+    if (!hostEligibility.allowed) {
+      return null;
+    }
     final action = find(pluginId, actionId);
     return action != null && action.supports(role, platformId) ? action : null;
   }

@@ -29,6 +29,7 @@ import '../../modules/dashboard/application/reminder_service.dart';
 import '../git_status_service.dart';
 import '../github_repo_service.dart';
 import '../plugins/plugin_actions.dart';
+import '../plugins/plugin_host_policy.dart';
 import '../../modules/task/records/task_center_service.dart';
 import 'bot_capability_catalog.dart';
 import 'bot_capability_settings.dart';
@@ -109,6 +110,7 @@ class BotCapabilities {
     Iterable<ManagedApp> Function()? appCatalogProvider,
     GitHubRepoService? githubRepos,
     PluginActionRegistry? pluginActions,
+    PluginHostEligibility? pluginHostEligibility,
     SystemPowerController? powerController,
     LaunchTargetStore? launchTargets,
     SystemUrlOpener? urlOpener,
@@ -144,7 +146,10 @@ class BotCapabilities {
     // 机器人能力面只认应用中心已订阅的应用：个人定义遮蔽的应用整条排除。
     _automationScheduler = automationScheduler;
     _writeConfirmer = writeConfirmer;
-    _pluginActions = pluginActions ?? PluginActionRegistry();
+    _pluginHostEligibility =
+        pluginHostEligibility ?? PluginHostEligibility.current;
+    _pluginActions =
+        pluginActions ?? PluginActionRegistry(eligibility: _pluginHostEligibility);
     _moduleCapabilities = ModuleCapabilityService(
       FlutterModuleBackends(
         reminders: reminderService,
@@ -540,6 +545,7 @@ class BotCapabilities {
   final SystemUrlOpener _urlOpener;
   final AppLaunchRunner _launchRunner;
   late final PluginActionRegistry _pluginActions;
+  late final PluginHostEligibility _pluginHostEligibility;
   late final AutomationTaskScheduler? _automationScheduler;
   late final BotWriteConfirmer? _writeConfirmer;
   final void Function(String message) _notifier;
@@ -804,6 +810,9 @@ class BotCapabilities {
 
   /// 元动作 plugin.invoke 的内层校验：插件动作没有独立校验器，按必填项判断。
   String? _validatePluginInvokeArgs(Map<String, dynamic> args) {
+    if (!_pluginHostEligibility.allowed) {
+      return '${_pluginHostEligibility.message}，不能远程调用插件动作。';
+    }
     final pluginId = '${args['plugin'] ?? ''}'.trim();
     final actionId = '${args['action'] ?? ''}'.trim();
     final spec = _pluginActions.find(pluginId, actionId);
@@ -1510,6 +1519,9 @@ class BotCapabilities {
   /// 与 app.invoke 一样，必填索引放在最前面，散文说明随后，防止描述被服务端
   /// 截断后模型看不到必填项。
   String _buildPluginInvokeDescription() {
+    if (!_pluginHostEligibility.allowed) {
+      return '${_pluginHostEligibility.message}，本机没有可调用的插件动作。';
+    }
     return <String>[
       '在本机执行一个已登记的只读插件动作，只能传 plugin + action + args，'
           '不能传脚本或路径；未登记或当前终端不支持的动作一律拒绝。',
@@ -1523,6 +1535,9 @@ class BotCapabilities {
 
   /// `plugin.invoke` 的子动作清单：只列当前终端能执行的动作。
   List<Map<String, dynamic>> _pluginInvokeActions() {
+    if (!_pluginHostEligibility.allowed) {
+      return const <Map<String, dynamic>>[];
+    }
     final available = _pluginActions.actionsFor(
       currentTerminalRole(),
       currentTerminalPlatform()?.id,
@@ -1539,6 +1554,9 @@ class BotCapabilities {
   }
 
   Map<String, dynamic> _pluginInvokeParameters() {
+    if (!_pluginHostEligibility.allowed) {
+      return const <String, dynamic>{'type': 'object'};
+    }
     final available = _pluginActions.actionsFor(
       currentTerminalRole(),
       currentTerminalPlatform()?.id,
@@ -1572,6 +1590,13 @@ class BotCapabilities {
     Map<String, dynamic> args,
     _BotActionContext context,
   ) async {
+    if (!_pluginHostEligibility.allowed) {
+      return jsonEncode(<String, dynamic>{
+        'ok': false,
+        'reason': 'hostUnsupported',
+        'message': _pluginHostEligibility.message,
+      });
+    }
     final pluginId = (args['plugin'] as String? ?? '').trim();
     final actionId = (args['action'] as String? ?? '').trim();
     if (pluginId.isEmpty || actionId.isEmpty) {

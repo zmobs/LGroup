@@ -3,6 +3,7 @@
 > 状态：服务端 + Windows 主力端已实施（2026-12-16）：迁移 `023_multi_primary.sql`、替身代码已删除；`terminal_platforms_page.dart` 增加控制权条；控制权定向移交与确定性继任已对齐。鸿蒙主终端已按 §9 接入（`harmony_primary/`，云端模块）；交接自动化 e2e 待补。
 > 关联：`doc/stand-in-design.md`（替身，本方案实施后废弃）、`doc/terminal-management.md`、
 > `doc/account-system-plan-b.md`、`doc/cloud-chat-dispatch-design.md`。
+> **插件远程规则**：多主终端控制权交接不改变插件宿主边界——插件只在桌面主终端装 / 跑 / 调用；移动主终端（鸿蒙）即使是主终端也不承载插件，远程直调属第二阶段受控例外。口径见 [plugin-host-boundary.md](./plugin-host-boundary.md)。
 
 > **2026-12-16 v2 调整（当前实现，覆盖下文冲突规则）：**
 >

@@ -18,6 +18,8 @@ LBuilder/
 本文件位于 `LGroup/desktop/`，其中所有 `core/...`、`mobile/...` 路径都相对 **LGroup 仓库根**；
 `../lg-server`、`../lg-agent-worker`、`../lg-admin` 是同一工作区的兄弟仓。
 
+> **插件宿主边界**：插件只能在桌面主终端（primary 产物 + windows/macos/linux 白名单平台）加载与执行；判定、门禁分层、远程分阶段的唯一口径见 [doc/plugin-host-boundary.md](./doc/plugin-host-boundary.md)。涉及插件装 / 跑 / 调用、市场发布、云端派发的改动都以此为准。
+
 ## 开工前先同步远端（必做）
 
 **开始任何任务前，第一件事是同步远端**，不要直接在过时或已分叉的基线上改代码、提交、推送。

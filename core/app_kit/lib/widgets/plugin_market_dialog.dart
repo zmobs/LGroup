@@ -11,6 +11,7 @@ import '../core/app_logger.dart';
 import '../core/design_tokens.dart';
 import '../services/plugins/plugin_catalog_service.dart';
 import '../services/plugins/plugin_extension_sync.dart';
+import '../services/plugins/plugin_host_policy.dart';
 import '../services/plugins/plugin_market_service.dart';
 import '../services/plugins/plugin_revocations.dart';
 import 'empty_state.dart';
@@ -37,6 +38,7 @@ class PluginMarketPanel extends StatefulWidget {
     this.embedded = false,
     this.allowInstall = true,
     this.service,
+    this.eligibility,
   });
 
   final String dataDirectoryPath;
@@ -48,11 +50,21 @@ class PluginMarketPanel extends StatefulWidget {
   /// 测试或外部复用时可注入市场客户端；为空时按 [dataDirectoryPath] 自建。
   final PluginMarketService? service;
 
+  /// 仅供测试 / 组合根注入宿主判定；服务层仍会独立拦截写入。
+  /// 非宿主时市场目录保持只读，隐藏安装 / 更新入口。
+  final PluginHostEligibility? eligibility;
+
   @override
   State<PluginMarketPanel> createState() => _PluginMarketPanelState();
 }
 
 class _PluginMarketPanelState extends State<PluginMarketPanel> {
+  PluginHostEligibility get hostEligibility =>
+      widget.eligibility ?? PluginHostEligibility.current;
+
+  /// 宿主允许 + 调用方允许，两者都满足才显示安装 / 更新入口。
+  bool get _canInstall => widget.allowInstall && hostEligibility.allowed;
+
   late final PluginMarketService _service;
   late final bool _ownsService;
   late final PluginExtensionSync _sync;
@@ -73,9 +85,12 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
     _ownsService = widget.service == null;
     _service =
         widget.service ??
-        PluginMarketService(dataDirectory: Directory(widget.dataDirectoryPath));
+        PluginMarketService(
+          dataDirectory: Directory(widget.dataDirectoryPath),
+          eligibility: widget.eligibility,
+        );
     _sync = PluginExtensionSync(Directory(widget.dataDirectoryPath));
-    if (widget.allowInstall) {
+    if (_canInstall) {
       unawaited(_loadInstalled());
     } else {
       _installedReady = true;
@@ -277,7 +292,7 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
   }
 
   Future<void> _install(MarketPluginSummary plugin) async {
-    if (_installingId != null) {
+    if (!_canInstall || _installingId != null) {
       return;
     }
     setState(() {
@@ -440,7 +455,9 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
   Widget _buildHero(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final title = widget.embedded ? '官方插件市场' : '插件市场';
-    final subtitle = widget.allowInstall
+    final subtitle = !hostEligibility.allowed
+        ? hostEligibility.message
+        : _canInstall
         ? '从官方市场下载并安装插件，安装后即可在「插件」页打开'
         : '浏览官方市场的插件与版本；安装、启停由各终端的插件页完成';
     return Padding(
@@ -543,14 +560,14 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
                     icon: Icons.extension_outlined,
                     label: '共 ${_plugins.length} 个插件',
                   ),
-                  if (widget.allowInstall)
+                  if (_canInstall)
                     _statChip(
                       context,
                       icon: Icons.check_circle_outline_rounded,
                       label: '已安装 $_installedCount',
                       color: AppColors.success(scheme),
                     ),
-                  if (widget.allowInstall && _updatableCount > 0)
+                  if (_canInstall && _updatableCount > 0)
                     _statChip(
                       context,
                       icon: Icons.system_update_alt_rounded,
@@ -606,8 +623,7 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
 
   Widget _buildToolbar(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final showFilters =
-        widget.allowInstall && (_plugins.isNotEmpty || !_loading);
+    final showFilters = _canInstall && (_plugins.isNotEmpty || !_loading);
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.xl,
@@ -661,7 +677,18 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
               ],
             ),
           ],
-          if (!widget.allowInstall)
+          if (!hostEligibility.allowed)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.xs),
+              child: Text(
+                hostEligibility.message,
+                style: TextStyle(
+                  fontSize: AppTextSizes.caption,
+                  color: scheme.error,
+                ),
+              ),
+            )
+          else if (!widget.allowInstall)
             Padding(
               padding: const EdgeInsets.only(top: AppSpacing.xs),
               child: Text(
@@ -879,7 +906,7 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
                   height: 186,
                   child: _MarketPluginCard(
                     plugin: plugin,
-                    allowInstall: widget.allowInstall,
+                    allowInstall: _canInstall,
                     installedVersion: _installed[plugin.id],
                     revocation: _revocationFor(plugin),
                     hasUpdate: _hasUpdate(plugin),

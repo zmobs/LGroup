@@ -24,6 +24,7 @@ import 'motto_service.dart';
 import 'opencode_quota_service.dart';
 import 'plugin_action.dart';
 import 'plugin_event_bus.dart';
+import 'plugin_host_policy.dart';
 import 'plugin_session.dart';
 import 'plugin_state_channel.dart';
 import 'server_manager_actions.dart';
@@ -37,7 +38,10 @@ export 'plugin_action.dart' show PluginActionHandler, PluginInvocationContext;
 ///
 /// 只接受已注册动作；未注册直接返回失败，不让异常冒到界面。
 final class PluginUiActionRegistry {
-  PluginUiActionRegistry({Iterable<PluginActionHandler> handlers = const []}) {
+  PluginUiActionRegistry({
+    Iterable<PluginActionHandler> handlers = const [],
+    PluginHostEligibility? eligibility,
+  }) : _eligibility = eligibility {
     for (final handler in handlers) {
       register(handler);
     }
@@ -117,6 +121,10 @@ final class PluginUiActionRegistry {
 
   final Map<String, PluginActionHandler> _handlers =
       <String, PluginActionHandler>{};
+  final PluginHostEligibility? _eligibility;
+
+  PluginHostEligibility get hostEligibility =>
+      _eligibility ?? PluginHostEligibility.current;
 
   /// `ui.close` 由页面宿主内建，不需要注册表实现。
   static const String closeActionId = 'ui.close';
@@ -195,6 +203,17 @@ final class PluginUiActionRegistry {
     String action,
     Map<String, Object?> params,
   ) async {
+    final eligibility = hostEligibility;
+    if (!eligibility.allowed) {
+      AppLogger.instance.warn(
+        'PluginAction',
+        '插件 ${context.pluginId} 调用 $action 被拒绝：${eligibility.describe}',
+      );
+      return PluginActionResult.failure(
+        eligibility.message,
+        code: 'host_unsupported',
+      );
+    }
     final handler = _handlers[action];
     if (handler == null) {
       return PluginActionResult.failure(

@@ -2,7 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:do_builder/screens/tools_page.dart';
+import 'package:dobuilder_app_kit/core/terminal_platforms.dart';
 import 'package:dobuilder_app_kit/services/plugins/plugin_catalog_service.dart';
+import 'package:dobuilder_app_kit/services/plugins/plugin_host_policy.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,6 +24,49 @@ void main() {
     // widget 用例的 fake-async zone 已经结束，下个用例在 runAsync 里 await 它
     // 会一直等不到回调，所以每个用例前清掉缓存。
     rootBundle.clear();
+  });
+
+  testWidgets('非宿主不显示插件市场 / 管理入口，显示统一说明', (tester) async {
+    final data = Directory.systemTemp.createTempSync(
+      'dobuilder_tools_nonhost_',
+    );
+    addTearDown(() => deleteTempDirectory(data));
+    final eligibility = PluginHostEligibility.evaluate(
+      role: TerminalRole.primary,
+      platformId: 'harmonyos',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ToolsPage(dataDirectory: data, eligibility: eligibility),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(kPluginHostUnavailableMessage), findsOneWidget);
+    expect(find.text('插件市场'), findsNothing);
+    expect(find.text('插件管理'), findsNothing);
+    expect(find.text('打开插件市场'), findsNothing);
+    expect(find.text('安装本地插件'), findsNothing);
+  });
+
+  testWidgets('分身不显示插件市场 / 管理入口', (tester) async {
+    final data = Directory.systemTemp.createTempSync('dobuilder_tools_sat_');
+    addTearDown(() => deleteTempDirectory(data));
+    final eligibility = PluginHostEligibility.evaluate(
+      role: TerminalRole.satellite,
+      platformId: 'windows',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ToolsPage(dataDirectory: data, eligibility: eligibility),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(kPluginHostUnavailableMessage), findsOneWidget);
+    expect(find.text('插件管理'), findsNothing);
   });
 
   testWidgets('插件页列出内置声明式插件', (tester) async {

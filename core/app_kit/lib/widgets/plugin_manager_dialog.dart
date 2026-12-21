@@ -11,6 +11,7 @@ import '../core/design_tokens.dart';
 import '../services/plugins/plugin_catalog_service.dart';
 import '../services/plugins/plugin_extension_sync.dart';
 import '../services/plugins/plugin_host.dart';
+import '../services/plugins/plugin_host_policy.dart';
 import '../services/plugins/plugin_install_service.dart';
 import '../services/chat/inventory_service.dart' show CloudPlugin;
 
@@ -49,18 +50,26 @@ class PluginManagerPanel extends StatefulWidget {
     super.key,
     required this.dataDirectory,
     this.embedded = false,
+    this.eligibility,
   });
 
   final Directory dataDirectory;
   final bool embedded;
+
+  /// 仅供测试 / 组合根注入宿主判定；服务层仍会独立拦截写入。
+  final PluginHostEligibility? eligibility;
 
   @override
   State<PluginManagerPanel> createState() => _PluginManagerPanelState();
 }
 
 class _PluginManagerPanelState extends State<PluginManagerPanel> {
+  PluginHostEligibility get hostEligibility =>
+      widget.eligibility ?? PluginHostEligibility.current;
+
   late final PluginInstallService _service = PluginInstallService(
     widget.dataDirectory,
+    eligibility: widget.eligibility,
   );
   late final PluginExtensionSync _sync = PluginExtensionSync(
     widget.dataDirectory,
@@ -286,21 +295,38 @@ class _PluginManagerPanelState extends State<PluginManagerPanel> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final allowed = hostEligibility.allowed;
     final content = SizedBox(
       width: widget.embedded ? null : 540,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          Text(
-            '本地插件包是包含 manifest.json 与 ui.json 的文件夹。'
-            '安装后从「插件」页打开；同 id 的已安装版本会覆盖内置版本，'
-            '升级后旧版本会保留，可用「回退」切回。',
-            style: TextStyle(
-              fontSize: AppTextSizes.small,
-              color: scheme.onSurfaceVariant,
+          if (!allowed)
+            Container(
+              padding: const EdgeInsets.all(AppSpacing.sm),
+              decoration: BoxDecoration(
+                color: scheme.errorContainer,
+                borderRadius: BorderRadius.circular(AppRadii.sm),
+              ),
+              child: Text(
+                hostEligibility.message,
+                style: TextStyle(
+                  fontSize: AppTextSizes.small,
+                  color: scheme.onErrorContainer,
+                ),
+              ),
             ),
-          ),
+          if (allowed)
+            Text(
+              '本地插件包是包含 manifest.json 与 ui.json 的文件夹。'
+              '安装后从「插件」页打开；同 id 的已安装版本会覆盖内置版本，'
+              '升级后旧版本会保留，可用「回退」切回。',
+              style: TextStyle(
+                fontSize: AppTextSizes.small,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
           if (_error != null) ...<Widget>[
             const SizedBox(height: AppSpacing.sm),
             Text(
@@ -343,7 +369,7 @@ class _PluginManagerPanelState extends State<PluginManagerPanel> {
               ),
             ),
           ],
-          if (widget.embedded)
+          if (widget.embedded && allowed)
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
@@ -474,11 +500,12 @@ class _PluginManagerPanelState extends State<PluginManagerPanel> {
       ),
       content: content,
       actions: <Widget>[
-        TextButton.icon(
-          onPressed: _busy ? null : _install,
-          icon: const Icon(Icons.add_rounded, size: 18),
-          label: const Text('安装本地插件…'),
-        ),
+        if (allowed)
+          TextButton.icon(
+            onPressed: _busy ? null : _install,
+            icon: const Icon(Icons.add_rounded, size: 18),
+            label: const Text('安装本地插件…'),
+          ),
         TextButton(
           onPressed: _busy ? null : () => Navigator.of(context).pop(),
           child: const Text('关闭'),

@@ -1,5 +1,7 @@
 # 插件市场：服务端 ↔ 客户端整合说明
 
+> **宿主边界**：市场目录对所有终端只读开放；下载 / 安装 / 解析只对桌面主终端放行，非宿主在服务层被拒（统一文案「插件仅在桌面主终端可用」）。发布新包不得声明 `satellite` 或移动平台，旧包保持可读。唯一口径见 [plugin-host-boundary.md](./plugin-host-boundary.md)。
+
 > 状态：S5 客户端接入（2026-12-13）
 > 服务端：`server/src/market.ts`、`server/migrations/0016_plugin_market.sql`（commit `36616fd`，已 cherry-pick 到 `feat/plugin-declarative-ui`）。
 > 客户端：`lib/services/plugins/plugin_market_service.dart`、`lib/widgets/plugin_market_dialog.dart`。

@@ -12,6 +12,7 @@ import 'package:path/path.dart' as p;
 import '../../models/chat_models.dart';
 import '../../core/terminal_platforms.dart';
 import '../chat/chat_credentials_store.dart';
+import 'plugin_host_policy.dart';
 import 'plugin_install_service.dart';
 import 'plugin_revocations.dart';
 
@@ -141,11 +142,15 @@ final class PluginMarketService {
     http.Client? client,
     String? baseUrl,
     PluginInstallService? installer,
+    PluginHostEligibility? eligibility,
     this.timeout = const Duration(seconds: 20),
   }) : _client = client ?? http.Client(),
        _ownsClient = client == null,
        _baseUrl = baseUrl?.trim(),
-       _installer = installer ?? PluginInstallService(dataDirectory);
+       _eligibility = eligibility,
+       _installer =
+           installer ??
+           PluginInstallService(dataDirectory, eligibility: eligibility);
 
   final Directory dataDirectory;
   final Duration timeout;
@@ -153,6 +158,10 @@ final class PluginMarketService {
   final bool _ownsClient;
   final String? _baseUrl;
   final PluginInstallService _installer;
+  final PluginHostEligibility? _eligibility;
+
+  PluginHostEligibility get hostEligibility =>
+      _eligibility ?? PluginHostEligibility.current;
 
   String? _resolvedBase;
 
@@ -238,6 +247,7 @@ final class PluginMarketService {
   }
 
   Future<MarketResolvedPlugin> resolve(String pluginId) async {
+    _ensureHost();
     final platform = _currentPlatform();
     if (platform == null) {
       throw const PluginMarketException('当前平台不支持插件市场（仅 Windows / macOS）');
@@ -334,6 +344,7 @@ final class PluginMarketService {
   /// 按已经解析过的市场结果安装；市场弹窗在用户确认权限后走这里，
   /// 避免确认前后重复请求 `/resolve`。
   Future<PluginManifest> installResolved(MarketResolvedPlugin resolved) async {
+    _ensureHost();
     final id = resolved.manifest.id;
     final version = resolved.manifest.version.toString();
     // 回退到旧版本后，目标版本目录仍在磁盘上；这里只切 `installed.json`
@@ -559,6 +570,13 @@ final class PluginMarketService {
       }
     }
     return result;
+  }
+
+  void _ensureHost() {
+    final eligibility = hostEligibility;
+    if (!eligibility.allowed) {
+      throw PluginMarketException(eligibility.message);
+    }
   }
 
   PluginRole _currentRole() {

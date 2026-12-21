@@ -1,5 +1,7 @@
 # 插件声明式 UI 契约（v1）
 
+> **宿主边界**：本文所有 UI 只在桌面主终端承载；`roles` 仅 `primary` 有效、`satellite` 废弃，`platforms` 只接受桌面平台（空集合表示在宿主允许平台上不限）。唯一判定见 [plugin-host-boundary.md](./plugin-host-boundary.md)。
+
 > 状态：契约稿（未动代码）｜2026-12-13
 > 实施进度：**S1 已完成**（`packages/plugin_core`，51 项测试）；**S2 已完成**（渲染器 + 页面宿主，12 项测试）；**S3 已完成**（宿主、动作注册表；motto 已改为市场分发）；**S4 已完成**（本地包安装/启停/卸载）；**S5 已完成**（客户端市场：目录 / resolve / 下载 / SHA256 / 安装，服务端 `market.ts` 已对接）；**S6 部分完成**（`uiKind` 三态 + `builtinId` + `permissions` 声明；`PluginHost` 把内置页面插件与声明式包合并成一份目录；市场支持更新与回退、显示撤销；新增 QuickJS 脚本运行时 `runtime.entry` + `actions`，DeepSeek 时段、二维码、OpenCode 工具、系统信息、本机 IP 已迁为随包分发插件包（声明式 / QuickJS，复用宿主动作）；座右铭已改为纯市场分发（内置包与注册表项已移除，旧版市场包由宿主兜底面板声明）；Web/原生加载仍未做）。
 > 范围：只做官方插件；插件不碰本地数据；没有 JS、没有 HTML、没有脚本。

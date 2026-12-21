@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/app_logger.dart';
 import 'plugin_host.dart';
+import 'plugin_host_policy.dart';
 import 'plugin_install_service.dart';
 import 'plugin_ui_action_registry.dart';
 
@@ -24,9 +25,13 @@ final class PluginCatalogService extends ChangeNotifier {
   List<PluginLoadFailure> _failures = const <PluginLoadFailure>[];
   bool _loaded = false;
   Future<void>? _loading;
+  PluginHostEligibility _eligibility = PluginHostEligibility.current;
 
   List<PluginHostEntry> get entries => _entries;
   Map<String, InstalledPluginRecord> get installed => _installed;
+
+  /// 当前进程是否允许承载插件；界面只展示 [PluginHostEligibility.message]。
+  PluginHostEligibility get eligibility => _eligibility;
 
   /// 安装态里存在但加载失败的插件；插件管理页用它解释缺失原因。
   List<PluginLoadFailure> get failures => _failures;
@@ -44,7 +49,20 @@ final class PluginCatalogService extends ChangeNotifier {
   bool isInstalled(String id) => _installed.containsKey(id);
 
   /// 加载目录；同一个数据目录只会真正读一次，安装/卸载后调 [reload]。
-  Future<void> load({required Directory dataDirectory}) {
+  ///
+  /// [eligibility] 只给测试或组合根显式注入；生产环境默认按当前产物 / 平台
+  /// 判定。非宿主返回空目录，不读也不写 `installed.json`。
+  Future<void> load({
+    required Directory dataDirectory,
+    PluginHostEligibility? eligibility,
+  }) {
+    final resolved = eligibility ?? PluginHostEligibility.current;
+    if (resolved.allowed != _eligibility.allowed ||
+        resolved.reason != _eligibility.reason ||
+        resolved.platformId != _eligibility.platformId) {
+      _eligibility = resolved;
+      _loaded = false;
+    }
     final current = _loading;
     if (current != null) {
       return current;
@@ -68,6 +86,14 @@ final class PluginCatalogService extends ChangeNotifier {
   Future<void> _load() async {
     final directory = _dataDirectory;
     if (directory == null) {
+      return;
+    }
+    if (!_eligibility.allowed) {
+      _entries = const <PluginHostEntry>[];
+      _installed = const <String, InstalledPluginRecord>{};
+      _failures = const <PluginLoadFailure>[];
+      _loaded = true;
+      notifyListeners();
       return;
     }
     final installer = PluginInstallService(directory);
@@ -104,6 +130,7 @@ final class PluginCatalogService extends ChangeNotifier {
     bool allowReservedIds = false,
     bool replaceExisting = false,
   }) async {
+    _ensureHost();
     final directory = _dataDirectory;
     if (directory == null) {
       throw const PluginInstallException('插件目录尚未初始化');
@@ -118,6 +145,7 @@ final class PluginCatalogService extends ChangeNotifier {
   }
 
   Future<void> uninstall(String id) async {
+    _ensureHost();
     final directory = _dataDirectory;
     if (directory == null) {
       throw const PluginInstallException('插件目录尚未初始化');
@@ -127,11 +155,18 @@ final class PluginCatalogService extends ChangeNotifier {
   }
 
   Future<void> setEnabled(String id, bool enabled) async {
+    _ensureHost();
     final directory = _dataDirectory;
     if (directory == null) {
       throw const PluginInstallException('插件目录尚未初始化');
     }
     await PluginInstallService(directory).setEnabled(id, enabled);
     await reload();
+  }
+
+  void _ensureHost() {
+    if (!_eligibility.allowed) {
+      throw PluginInstallException(_eligibility.message);
+    }
   }
 }

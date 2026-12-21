@@ -17,6 +17,7 @@ import 'package:dobuilder_app_kit/services/plugins/plugin_catalog_service.dart';
 import 'package:dobuilder_app_kit/services/plugins/plugin_descriptor.dart';
 import 'package:dobuilder_app_kit/services/plugins/plugin_dispatchers.dart';
 import 'package:dobuilder_app_kit/services/plugins/plugin_host.dart';
+import 'package:dobuilder_app_kit/services/plugins/plugin_host_policy.dart';
 import 'package:dobuilder_app_kit/services/plugins/plugin_http_client.dart';
 import 'package:dobuilder_app_kit/widgets/empty_state.dart';
 import 'package:dobuilder_app_kit/widgets/page_header.dart';
@@ -63,10 +64,19 @@ class ToolsPageController {
 }
 
 class ToolsPage extends StatefulWidget {
-  const ToolsPage({super.key, required this.dataDirectory, this.controller});
+  const ToolsPage({
+    super.key,
+    required this.dataDirectory,
+    this.controller,
+    this.eligibility,
+  });
 
   final Directory dataDirectory;
   final ToolsPageController? controller;
+
+  /// 仅供测试 / 组合根注入宿主判定；生产环境取 [PluginHostEligibility.current]。
+  /// UI 只用它决定显示，真正的写入拦截在服务层。
+  final PluginHostEligibility? eligibility;
 
   @override
   State<ToolsPage> createState() => _ToolsPageState();
@@ -79,6 +89,9 @@ class _ToolsPageState extends State<ToolsPage> {
   PluginActionDispatcher? _activeDispatcher;
   List<PluginHostEntry> _hostEntries = const <PluginHostEntry>[];
   bool _hostLoading = true;
+
+  PluginHostEligibility get hostEligibility =>
+      widget.eligibility ?? PluginCatalogService.instance.eligibility;
 
   @override
   void initState() {
@@ -111,7 +124,10 @@ class _ToolsPageState extends State<ToolsPage> {
   Future<void> _loadHost() async {
     try {
       final catalog = PluginCatalogService.instance;
-      await catalog.load(dataDirectory: widget.dataDirectory);
+      await catalog.load(
+        dataDirectory: widget.dataDirectory,
+        eligibility: widget.eligibility,
+      );
       final entries = catalog.entries;
       if (!mounted) {
         return;
@@ -445,8 +461,32 @@ class _ToolsPageState extends State<ToolsPage> {
     await _loadHost();
   }
 
+  /// 非宿主只展示统一说明，不渲染任何安装 / 管理入口，也不渲染插件卡片。
+  Widget _unsupportedView() {
+    return Padding(
+      padding: AppSpacing.pagePadding,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          const PageHeader(title: '插件', subtitle: ''),
+          const SizedBox(height: 22),
+          Expanded(
+            child: EmptyState(
+              icon: Icons.extension_outlined,
+              title: kPluginHostUnavailableMessage,
+              message: '跨端只能读取插件结果，安装、管理与执行请到桌面主终端完成。',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (!hostEligibility.allowed) {
+      return _unsupportedView();
+    }
     final activeHostId = _activeHostId;
     if (activeHostId != null) {
       final entry = _hostById(activeHostId);

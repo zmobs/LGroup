@@ -3,8 +3,10 @@ import 'dart:io';
 
 import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
+import 'package:dobuilder_app_kit/core/terminal_platforms.dart';
 import 'package:dobuilder_app_kit/core/theme.dart';
 import 'package:dobuilder_app_kit/services/plugins/plugin_catalog_service.dart';
+import 'package:dobuilder_app_kit/services/plugins/plugin_host_policy.dart';
 import 'package:dobuilder_app_kit/services/plugins/plugin_market_service.dart';
 import 'package:dobuilder_app_kit/widgets/plugin_market_dialog.dart';
 import 'package:flutter/material.dart';
@@ -113,6 +115,7 @@ Widget _hostPanel(
   Directory data,
   PluginMarketService service, {
   bool allowInstall = true,
+  PluginHostEligibility? eligibility,
 }) {
   return MaterialApp(
     theme: buildAppTheme(Brightness.light),
@@ -124,6 +127,7 @@ Widget _hostPanel(
           embedded: true,
           allowInstall: allowInstall,
           service: service,
+          eligibility: eligibility,
         ),
       ),
     ),
@@ -269,5 +273,49 @@ void main() {
     expect(find.textContaining('已安装'), findsNothing);
     expect(requests, isNot(contains('/api/market/download')));
     expect(requests.where((path) => path.endsWith('/resolve')), isEmpty);
+  });
+
+  testWidgets('非宿主只读浏览市场，显示统一文案且不显示安装入口', (tester) async {
+    tester.view.physicalSize = const Size(1280, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final data = Directory.systemTemp.createTempSync(
+      'dobuilder_market_nonhost_',
+    );
+    addTearDown(() => deleteTempDirectory(data));
+    final client = MockClient((request) async {
+      if (request.url.path == '/api/market/plugins') {
+        return _listResponse();
+      }
+      if (request.url.path == '/api/market/revocations') {
+        return _emptyRevocations();
+      }
+      return http.Response('not found', 404);
+    });
+    final service = PluginMarketService(
+      dataDirectory: data,
+      client: client,
+      baseUrl: 'https://market.test',
+      eligibility: PluginHostEligibility.evaluate(
+        role: TerminalRole.primary,
+        platformId: 'harmonyos',
+      ),
+    );
+    addTearDown(service.close);
+    final eligibility = service.hostEligibility;
+
+    await tester.pumpWidget(
+      _hostPanel(data, service, eligibility: eligibility),
+    );
+    await _pumpUntil(tester, () => find.text('演示插件').evaluate().isNotEmpty);
+
+    // 目录仍然可读；安装入口全部隐藏，并显示统一宿主说明。
+    expect(find.text('官方插件市场'), findsOneWidget);
+    expect(find.text('演示插件'), findsOneWidget);
+    expect(find.text(kPluginHostUnavailableMessage), findsWidgets);
+    expect(find.widgetWithText(FilledButton, '安装'), findsNothing);
+    expect(find.widgetWithText(OutlinedButton, '安装'), findsNothing);
   });
 }

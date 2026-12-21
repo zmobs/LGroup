@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import '../../core/app_logger.dart';
 import '../../core/atomic_file.dart';
 import '../../core/terminal_platforms.dart';
+import 'plugin_host_policy.dart';
 import 'plugin_ui_action_registry.dart';
 
 /// 本地插件安装失败；[message] 可直接展示给用户。
@@ -76,8 +77,12 @@ final class InstalledPluginRecord {
 ///
 /// 只做本地包，不做下载与签名；manifest/ui 在落盘前必须校验通过。
 final class PluginInstallService {
-  PluginInstallService(this.dataDirectory, {PluginUiActionRegistry? registry})
-    : registry = registry ?? PluginUiActionRegistry.instance;
+  PluginInstallService(
+    this.dataDirectory, {
+    PluginUiActionRegistry? registry,
+    PluginHostEligibility? eligibility,
+  }) : registry = registry ?? PluginUiActionRegistry.instance,
+       _eligibility = eligibility;
 
   static const int maxFiles = 500;
   static const int maxBytes = 100 * 1024 * 1024;
@@ -85,6 +90,12 @@ final class PluginInstallService {
 
   final Directory dataDirectory;
   final PluginUiActionRegistry registry;
+
+  /// 非空时用于测试 / 组合根显式覆盖；生产环境按当前产物与平台判定。
+  final PluginHostEligibility? _eligibility;
+
+  PluginHostEligibility get hostEligibility =>
+      _eligibility ?? PluginHostEligibility.current;
 
   Directory get pluginsDirectory =>
       Directory(p.join(dataDirectory.path, 'plugins'));
@@ -198,6 +209,7 @@ final class PluginInstallService {
     String? source,
     String? artifactSha256,
   }) {
+    _ensureHost();
     return _serialized(() async {
       final sourceDir = Directory(sourcePath);
       if (!await sourceDir.exists()) {
@@ -337,6 +349,7 @@ final class PluginInstallService {
 
   /// 把安装态切到指定版本（升级后回退用）。
   Future<void> switchVersion(String id, String version) {
+    _ensureHost();
     return _serialized(() async {
       final parsed = PluginVersion.tryParse(version.trim());
       if (parsed == null) {
@@ -361,6 +374,7 @@ final class PluginInstallService {
 
   /// 回退到比当前版本低的最高版本；没有更早版本时抛 [PluginInstallException]。
   Future<String> rollback(String id) {
+    _ensureHost();
     return _serialized(() async {
       final values = await _readIndex();
       final record = values[id];
@@ -387,6 +401,7 @@ final class PluginInstallService {
   }
 
   Future<void> setEnabled(String id, bool enabled) {
+    _ensureHost();
     return _serialized(() async {
       final values = await _readIndex();
       final record = values[id];
@@ -399,6 +414,7 @@ final class PluginInstallService {
   }
 
   Future<void> uninstall(String id) {
+    _ensureHost();
     return _serialized(() async {
       final values = await _readIndex();
       if (!values.containsKey(id)) {
@@ -530,6 +546,13 @@ final class PluginInstallService {
         await Directory(p.dirname(destination)).create(recursive: true);
         await entity.copy(destination);
       }
+    }
+  }
+
+  void _ensureHost() {
+    final eligibility = hostEligibility;
+    if (!eligibility.allowed) {
+      throw PluginInstallException(eligibility.message);
     }
   }
 

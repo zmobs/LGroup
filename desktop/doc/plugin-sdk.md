@@ -1,5 +1,7 @@
 # DoBuilder 插件 SDK
 
+> **宿主边界**：SDK 声明的 `compatibility.roles` 仅 `primary` 有效、`satellite` 废弃并在新发布校验中拒绝；`platforms` 只接受桌面平台，空集合表示在宿主允许的平台上不额外限制。插件只在桌面主终端承载，唯一判定见 [plugin-host-boundary.md](./plugin-host-boundary.md)。
+
 > 状态：2026-12-19 初版。定义插件开发者看到的稳定契约；不是一个新的 Dart 包。
 
 DoBuilder 插件 SDK = **包契约 + 宿主 Host API + 发布工具链**。插件开发者不需要 import

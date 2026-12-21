@@ -6,6 +6,7 @@ import 'package:dobuilder_plugin_core/plugin_core.dart';
 import '../../core/app_info.dart';
 import '../../core/app_logger.dart';
 import '../../core/terminal_platforms.dart';
+import 'plugin_host_policy.dart';
 import 'plugin_package_assets.dart';
 import 'plugin_revocations.dart';
 import 'plugin_ui_action_registry.dart';
@@ -111,7 +112,16 @@ final class PluginHost {
     String? platformId,
     String? appVersion,
     List<PluginLoadFailure>? failures,
+    PluginHostEligibility? eligibility,
   }) async {
+    final hostEligibility = eligibility ?? PluginHostEligibility.current;
+    if (!hostEligibility.allowed) {
+      AppLogger.instance.debug(
+        'PluginHost',
+        '跳过插件目录：${hostEligibility.describe}',
+      );
+      return const <PluginHostEntry>[];
+    }
     final resolvedRole = role ?? _currentRole();
     final resolvedPlatform = platformId ?? currentTerminalPlatform()?.id;
     final version = PluginVersion.tryParse(appVersion ?? AppInfo.version);

@@ -51,6 +51,7 @@ import 'package:dobuilder_app_kit/services/plugins/bookmark_service.dart';
 import 'package:dobuilder_app_kit/services/plugins/keyboard_music_service.dart';
 import 'package:dobuilder_app_kit/services/plugins/opencode_quota_service.dart';
 import 'package:dobuilder_app_kit/services/plugins/plugin_catalog_service.dart';
+import 'package:dobuilder_app_kit/services/plugins/plugin_host_policy.dart';
 import 'package:dobuilder_app_kit/services/plugins/plugin_install_watch.dart';
 
 import '../composition/plugin_registry.dart';
@@ -1427,6 +1428,10 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   Future<void> _openOpencodeCleaner() async {
+    if (!PluginHostEligibility.current.allowed) {
+      _showMessage(PluginHostEligibility.current.message);
+      return;
+    }
     const pluginId = OpencodeQuotaService.marketPluginId;
     final catalog = PluginCatalogService.instance;
     await catalog.load(dataDirectory: _deps.dataDirectory);
@@ -1454,6 +1459,11 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   Future<void> _openPluginQuickTool(QuickTool tool) async {
+    final hostEligibility = PluginHostEligibility.current;
+    if (!hostEligibility.allowed) {
+      _showMessage(hostEligibility.message);
+      return;
+    }
     final pluginId = tool.pluginId;
     if (pluginId == null || pluginId.isEmpty) {
       _showMessage('该快捷入口未绑定插件');
