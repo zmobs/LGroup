@@ -7,7 +7,7 @@ import 'package:path/path.dart' as p;
 /// 测试用目录：直接读仓库里的离线快照，避免在测试里再抄一份应用数据。
 List<AppDefinition> loadSnapshotDefinitions() {
   final candidates = <String>[
-    // 应用目录快照在 main-app/desktop/assets（桌面端打包资源）。
+    // 应用目录快照在 LGroup/desktop/assets（桌面端打包资源）。
     p.join(
       Directory.current.path,
       '..',

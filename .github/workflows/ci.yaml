@@ -18,7 +18,7 @@ env:
   # analyze 会把几百条 info 当失败。要升级先完成 material_ui 迁移，再改这里。
   FLUTTER_VERSION: '3.47.5'
 
-# 本仓是 main-app：desktop/ 是 Flutter 项目根，core/ 是 20 个共享 Dart 包。
+# 本仓是 LGroup：desktop/ 是 Flutter 项目根，core/ 是 20 个共享 Dart 包。
 # server / admin 已拆到各自仓库，门禁在那里单独跑。
 jobs:
   # 主终端根包：format / analyze / test。UI 规范门禁随 flutter test 一起跑

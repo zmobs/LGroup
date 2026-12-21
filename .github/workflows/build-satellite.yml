@@ -1,6 +1,6 @@
 name: Build satellite worker
 
-# 在公开的 main-app 仓里构建私有的 lg-agent-worker 三平台产物，借用公开仓不计分钟的
+# 在公开的 LGroup 仓里构建私有的 lg-agent-worker 三平台产物，借用公开仓不计分钟的
 # 标准 runner。源码通过只读凭据拉取：
 #   - Repository variable  WORKER_REPO       私有镜像的 owner/repo
 #   - Repository secret    WORKER_REPO_TOKEN fine-grained PAT，仅 contents:read

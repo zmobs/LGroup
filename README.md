@@ -1,9 +1,9 @@
-# main-app
+# LGroup
 
 DoBuilder 主终端仓库（公开）：Flutter 桌面端 + 鸿蒙主终端 + 20 个共享纯 Dart 包。
 
 ```
-main-app/
+LGroup/
 ├─ core/                # 共享包（原 packages/，直接平铺）
 │  ├─ app_kit/          # 共享 Flutter 层
 │  ├─ agent_protocol/ chat_core/ app_core/ runtime_core/ ...

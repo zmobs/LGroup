@@ -8,14 +8,14 @@
 
 ```
 LBuilder/
-├─ main-app/          # 本仓（公开）：core/ 共享包 + desktop/ 桌面端 + mobile/ 鸿蒙端
+├─ LGroup/          # 本仓（公开）：core/ 共享包 + desktop/ 桌面端 + mobile/ 鸿蒙端
 ├─ lg-agent-worker/   # 无头 worker（私有，独立 git 仓，远端仍叫 dobuilder-agent-worker）
 ├─ lg-server/         # 云端 worker（TS）+ server_manager（Go）
 ├─ lg-admin/          # 统一管理台（原 manage_console）
 └─ doc/
 ```
 
-本文件位于 `main-app/desktop/`，其中所有 `core/...`、`mobile/...` 路径都相对 **main-app 仓库根**；
+本文件位于 `LGroup/desktop/`，其中所有 `core/...`、`mobile/...` 路径都相对 **LGroup 仓库根**；
 `../lg-server`、`../lg-agent-worker`、`../lg-admin` 是同一工作区的兄弟仓。
 
 ## 开工前先同步远端（必做）

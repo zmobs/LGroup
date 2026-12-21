@@ -1,11 +1,11 @@
 # 分身 worker 的 CI 构建（私有源码 + 公开仓免费额度）
 
-`lg-agent-worker` 源码私有，但三平台产物由公开的 `main-app` 仓库构建：公开仓的标准 runner
+`lg-agent-worker` 源码私有，但三平台产物由公开的 `LGroup` 仓库构建：公开仓的标准 runner
 不计分钟（Windows ×2、macOS ×10 都不计），私有仓只承担源码托管。
 
 ## 一次性配置
 
-在 `main-app`（公开仓）的 **Settings → Secrets and variables → Actions** 里加：
+在 `LGroup`（公开仓）的 **Settings → Secrets and variables → Actions** 里加：
 
 | 类型 | 名称 | 值 |
 | --- | --- | --- |
