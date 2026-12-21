@@ -457,6 +457,89 @@ void main() {
     expect(find.text('dirty'), findsOneWidget);
   });
 
+  group('分组内打开与拖放工程', () {
+    Future<void> seedGroups(WidgetTester tester) async {
+      await tester.runAsync(() async {
+        await ProjectGroupsStore(repository.dataDirectory).save(['Story']);
+        await repository.replaceAll([
+          ProjectRecord(
+            path: cleanDir.path,
+            name: 'clean',
+            lastOpenedAt: DateTime(2026, 10, 29),
+            group: 'Story',
+          ),
+          ProjectRecord(
+            path: dirtyDir.path,
+            name: 'dirty',
+            lastOpenedAt: DateTime(2026, 10, 28),
+          ),
+        ]);
+      });
+    }
+
+    /// 直接触发目标分组的放置回调，等价于把工程卡片拖到该分组上。
+    Future<void> dropRecordIntoGroup(
+      WidgetTester tester,
+      String name,
+      int targetIndex,
+    ) async {
+      final records = await tester.runAsync(() => repository.load());
+      final record = records!.firstWhere((item) => item.name == name);
+      final target = tester.widget<DragTarget<ProjectDragData>>(
+        find.byType(DragTarget<ProjectDragData>).at(targetIndex),
+      );
+      target.onAcceptWithDetails?.call(
+        DragTargetDetails<ProjectDragData>(
+          data: ProjectDragData.local(record),
+          offset: Offset.zero,
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('每个分组都提供「在此分组打开工程」入口', (tester) async {
+      await seedGroups(tester);
+      await pumpPage(tester);
+
+      // Story 与未分组各一个入口。
+      expect(find.byTooltip('在此分组打开工程'), findsNWidgets(2));
+      // 卡片可长按拖动；默认只展开第一个分组。
+      expect(find.byType(LongPressDraggable<ProjectDragData>), findsOneWidget);
+      await tester.tap(find.text('未分组'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byType(LongPressDraggable<ProjectDragData>),
+        findsNWidgets(2),
+      );
+    });
+
+    testWidgets('拖动工程到已有分组会直接改归属', (tester) async {
+      await seedGroups(tester);
+      await pumpPage(tester);
+      await tester.tap(find.text('未分组'));
+      await tester.pumpAndSettle();
+
+      await dropRecordIntoGroup(tester, 'dirty', 0);
+
+      final records = await tester.runAsync(() => repository.load());
+      expect(
+        records!.firstWhere((item) => item.name == 'dirty').group,
+        'Story',
+      );
+    });
+
+    testWidgets('收起的分组也能接住拖放', (tester) async {
+      await seedGroups(tester);
+      await pumpPage(tester);
+
+      // 未分组默认收起，拖放目标是第 2 个；落入后工程回到未分组。
+      await dropRecordIntoGroup(tester, 'clean', 1);
+
+      final records = await tester.runAsync(() => repository.load());
+      expect(records!.firstWhere((item) => item.name == 'clean').group, '');
+    });
+  });
+
   testWidgets('代码状态是主状态：冲突压过待推送与改动', (tester) async {
     git.statuses[dirtyDir.path] = _gitStatus(
       dirtyDir.path,

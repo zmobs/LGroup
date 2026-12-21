@@ -1184,13 +1184,19 @@ class _ProjectsPageState extends State<ProjectsPage> {
     await _loadCloudProjects();
   }
 
-  Future<void> _moveCloudToGroup(CloudProject project) async {
-    final target = await showMoveToGroupDialog(
-      context,
-      projectName: project.displayName,
-      groups: _knownGroups(),
-      currentGroup: project.group,
-    );
+  /// [targetGroup] 给出时跳过选择对话框，直接移动到该分组（空串表示未分组）。
+  Future<void> _moveCloudToGroup(
+    CloudProject project, {
+    String? targetGroup,
+  }) async {
+    final target =
+        targetGroup ??
+        (await showMoveToGroupDialog(
+          context,
+          projectName: project.displayName,
+          groups: _knownGroups(),
+          currentGroup: project.group,
+        ));
     if (!mounted || target == null) {
       return;
     }
@@ -1302,7 +1308,9 @@ class _ProjectsPageState extends State<ProjectsPage> {
     unawaited(_refreshGitStatuses(force: true));
   }
 
-  Future<void> _pickProject() async {
+  /// [group] 非空时表示从某个分组的入口打开工程：选中的目录会直接归入该分组，
+  /// 传 null 时保留顶部「打开工程」的旧行为（不改动已有分组）。
+  Future<void> _pickProject({String? group}) async {
     if (_picking) {
       return;
     }
@@ -1330,7 +1338,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
     if (path == null) {
       return;
     }
-    await _enterProject(path);
+    await _enterProject(path, group: group);
   }
 
   Future<void> _openRecord(ProjectRecord record) async {
@@ -1343,7 +1351,11 @@ class _ProjectsPageState extends State<ProjectsPage> {
     await _enterProject(record.path);
   }
 
-  Future<void> _enterProject(String path) async {
+  /// 打开 / 登记一个工程。
+  ///
+  /// [group] 传 null 时保留工程原有分组；传空串表示归入「未分组」，传具体
+  /// 分组名时把工程直接加进该分组（包括刚从目录选择器打开的新工程）。
+  Future<void> _enterProject(String path, {String? group}) async {
     if (!await Directory(path).exists()) {
       if (!mounted) {
         return;
@@ -1353,24 +1365,52 @@ class _ProjectsPageState extends State<ProjectsPage> {
     }
 
     try {
-      final records = await widget.repository.touch(path);
+      var records = await widget.repository.touch(path);
       if (!mounted) {
         return;
       }
-      final current = records.isNotEmpty
+      var current = records.isNotEmpty
           ? records.first
           : ProjectRecord(
               path: p.normalize(p.absolute(path)),
               name: p.basename(path),
               lastOpenedAt: DateTime.now(),
             );
+      final targetGroup = group?.trim();
+      if (targetGroup != null && current.group.trim() != targetGroup) {
+        records = await widget.repository.assignGroup(
+          current.path,
+          targetGroup,
+        );
+        if (!mounted) {
+          return;
+        }
+        final moved = records
+            .where((item) => item.path == current.path)
+            .firstOrNull;
+        if (moved != null) {
+          current = moved;
+        }
+        // 新分组先落进本机顺序表，避免出现「工程进组了但组名没显示」。
+        if (targetGroup.isNotEmpty && !_groupOrder.contains(targetGroup)) {
+          await _saveGroupOrder([..._groupOrder, targetGroup]);
+        }
+      }
       setState(() {
         _records = records;
         _current = current;
       });
       // 打开即入库：账号里还没有这个工程时补一条，别的设备才能看到。
       if (_signedIn) {
-        unawaited(_extensionSync.syncRecord(current));
+        if (targetGroup != null && targetGroup.isNotEmpty) {
+          unawaited(_extensionSync.createGroup(targetGroup));
+          if (!_cloudGroupOrder.contains(targetGroup)) {
+            setState(
+              () => _cloudGroupOrder = [..._cloudGroupOrder, targetGroup],
+            );
+          }
+        }
+        unawaited(_extensionSync.syncRecord(current, group: targetGroup));
       }
       widget.onChanged?.call();
       unawaited(_refreshCapabilities());
@@ -1535,13 +1575,16 @@ class _ProjectsPageState extends State<ProjectsPage> {
     }
   }
 
-  Future<void> _moveToGroup(ProjectRecord record) async {
-    final target = await showMoveToGroupDialog(
-      context,
-      projectName: record.name,
-      groups: _knownGroups(),
-      currentGroup: record.group,
-    );
+  /// [targetGroup] 给出时跳过选择对话框，直接移动到该分组（空串表示未分组）。
+  Future<void> _moveToGroup(ProjectRecord record, {String? targetGroup}) async {
+    final target =
+        targetGroup ??
+        (await showMoveToGroupDialog(
+          context,
+          projectName: record.name,
+          groups: _knownGroups(),
+          currentGroup: record.group,
+        ));
     if (!mounted || target == null) {
       return;
     }
@@ -2477,29 +2520,118 @@ class _ProjectsPageState extends State<ProjectsPage> {
       return const <Widget>[];
     }
     final showHeaders = groups.length > 1 || !groups.first.isUngrouped;
-    final widgets = <Widget>[];
-    for (final group in groups) {
-      // 空分组也要渲染标题，否则新建的分组在移动工程之前就「消失」了。
-      if (showHeaders) {
-        widgets.add(_buildGroupHeader(scheme, group));
-      }
-      // 分组默认收起，展开后才铺开组内卡片。
-      if (showHeaders && !_isGroupExpanded(group.name)) {
-        continue;
-      }
+    return [
+      for (final group in groups)
+        _buildGroupSection(scheme, group, showHeaders: showHeaders),
+    ];
+  }
+
+  /// 分组标题与组内卡片合在一起作为放置目标：分组收起时拖到标题上也能归入。
+  Widget _buildGroupSection(
+    ColorScheme scheme,
+    _MergedGroup group, {
+    required bool showHeaders,
+  }) {
+    final children = <Widget>[];
+    // 空分组也要渲染标题，否则新建的分组在移动工程之前就「消失」了。
+    if (showHeaders) {
+      children.add(_buildGroupHeader(scheme, group));
+    }
+    // 分组默认收起，展开后才铺开组内卡片。
+    if (!showHeaders || _isGroupExpanded(group.name)) {
       for (final record in group.records) {
-        widgets.add(_buildCard(record));
-        widgets.add(const SizedBox(height: AppSpacing.md));
+        children.add(
+          _withProjectDrag(
+            _buildCard(record),
+            ProjectDragData.local(record),
+            scheme,
+          ),
+        );
+        children.add(const SizedBox(height: AppSpacing.md));
       }
       for (final project in group.cloudProjects) {
-        widgets.add(_buildCloudCard(project));
-        widgets.add(const SizedBox(height: AppSpacing.md));
-      }
-      if (group.isEmpty) {
-        widgets.add(const SizedBox(height: 6));
+        children.add(
+          _withProjectDrag(
+            _buildCloudCard(project),
+            ProjectDragData.cloud(project),
+            scheme,
+          ),
+        );
+        children.add(const SizedBox(height: AppSpacing.md));
       }
     }
-    return widgets;
+    if (group.isEmpty) {
+      children.add(const SizedBox(height: 6));
+    }
+    return DragTarget<ProjectDragData>(
+      onWillAcceptWithDetails: (details) => !details.data.isEmpty,
+      onAcceptWithDetails: (details) =>
+          unawaited(_dropIntoGroup(details.data, group.name)),
+      builder: (context, candidate, rejected) {
+        final hovered = candidate.isNotEmpty;
+        return AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          margin: const EdgeInsets.symmetric(vertical: 2),
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          decoration: BoxDecoration(
+            color: hovered ? scheme.primary.withValues(alpha: 0.06) : null,
+            borderRadius: BorderRadius.circular(AppRadii.md),
+            border: hovered
+                ? Border.all(color: scheme.primary.withValues(alpha: 0.55))
+                : null,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: children,
+          ),
+        );
+      },
+    );
+  }
+
+  /// 长按工程卡片即可拖动；长按而非按下即拖，避免与纵向滚动列表抢手势。
+  Widget _withProjectDrag(
+    Widget child,
+    ProjectDragData data,
+    ColorScheme scheme,
+  ) {
+    return LongPressDraggable<ProjectDragData>(
+      data: data,
+      dragAnchorStrategy: pointerDragAnchorStrategy,
+      feedback: Material(
+        elevation: 4,
+        color: scheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md,
+            vertical: AppSpacing.xs,
+          ),
+          child: Text(
+            data.displayName,
+            style: TextStyle(
+              fontSize: AppTextSizes.body,
+              color: scheme.onSurface,
+            ),
+          ),
+        ),
+      ),
+      childWhenDragging: Opacity(opacity: 0.35, child: child),
+      child: child,
+    );
+  }
+
+  /// 拖放落点：本地工程改本机记录，账号里未下载的工程改云端分组。
+  Future<void> _dropIntoGroup(ProjectDragData data, String groupName) async {
+    final record = data.record;
+    if (record != null) {
+      await _moveToGroup(record, targetGroup: groupName);
+      return;
+    }
+    final project = data.project;
+    if (project != null) {
+      await _moveCloudToGroup(project, targetGroup: groupName);
+    }
   }
 
   Widget _buildCloudCard(CloudProject project) {
@@ -2618,6 +2750,14 @@ class _ProjectsPageState extends State<ProjectsPage> {
                     ),
                     visualDensity: VisualDensity.compact,
                   ),
+                IconButton(
+                  onPressed: _picking
+                      ? null
+                      : () => unawaited(_pickProject(group: group.name)),
+                  tooltip: '在此分组打开工程',
+                  icon: const Icon(Icons.create_new_folder_outlined, size: 18),
+                  visualDensity: VisualDensity.compact,
+                ),
                 if (!group.isUngrouped)
                   PopupMenuButton<_GroupMenuAction>(
                     tooltip: '分组操作',
@@ -2766,6 +2906,19 @@ class _ProjectsPageState extends State<ProjectsPage> {
 }
 
 enum _GroupMenuAction { rename, delete }
+
+/// 拖放工程时携带的数据：本机工程与账号里未下载的工程都能作为拖拽源。
+class ProjectDragData {
+  const ProjectDragData.local(this.record) : project = null;
+  const ProjectDragData.cloud(this.project) : record = null;
+
+  final ProjectRecord? record;
+  final CloudProject? project;
+
+  String get displayName => record?.displayName ?? project?.displayName ?? '';
+
+  bool get isEmpty => record == null && project == null;
+}
 
 /// 一个分组里同时包含「本机已下载的工程」和「账号里未下载的工程」。
 class _MergedGroup {
