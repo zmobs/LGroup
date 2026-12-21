@@ -100,6 +100,7 @@ PluginActionDispatcher pluginDispatcherForEntry({
   PluginUiActionRegistry? registry,
   PluginScriptEngineFactory? engineFactory,
   PluginHttpFetcher? httpFetcher,
+  PluginHttpPostFetcher? httpPostFetcher,
   PluginNotifyHandler? notifier,
   PluginSessionStore? sessions,
   PluginEventBus? events,
@@ -140,6 +141,7 @@ PluginActionDispatcher pluginDispatcherForEntry({
     dataDirectory: dataDirectory,
     hostDispatcher: scriptHost,
     httpFetcher: httpFetcher,
+    httpPostFetcher: httpPostFetcher,
     notifier: notifier,
   );
   final engine = (engineFactory ?? QuickJsPluginScriptEngine.new)(config);

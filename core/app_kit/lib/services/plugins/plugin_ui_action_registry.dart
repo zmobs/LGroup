@@ -17,6 +17,7 @@ import 'app_trace_actions.dart';
 import 'audio_sequence_actions.dart';
 import 'bookmark_service.dart';
 import 'cleaner_actions.dart';
+import 'gsm_actions.dart';
 import 'hosts_actions.dart';
 import 'input_audio_actions.dart';
 import 'motto_service.dart';
@@ -107,6 +108,7 @@ final class PluginUiActionRegistry {
         SqliteRowDeleteHandler(),
         SqliteExecHandler(),
         ...serverManagerActionHandlers(),
+        ...gsmActionHandlers(),
         UiPickFileHandler(),
         UiSaveFileHandler(),
       ],

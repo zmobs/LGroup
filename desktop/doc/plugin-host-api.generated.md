@@ -154,4 +154,22 @@
 | `server_manager.apps.restart` | 应用生命周期：restart。 | `id` | — | — | 仅 com.dqq.server_manager；超时 300s |
 | `server_manager.apps.rollback` | 应用生命周期：rollback。 | `id` | — | — | 仅 com.dqq.server_manager；超时 600s |
 | `server_manager.apps.logs` | 读取应用日志。 | `id`<br>`lines` | — | — | 仅 com.dqq.server_manager；超时 120s |
-| `server_manager.apps.health` | 读取应用健康状态。 | `id` | — | — | 仅 com.dqq.server_manager；超时 120s |
+| `server_manager.apps.health` | Read managed app health. | `id` | — | — | 仅 com.dqq.server_manager；超时 120s |
+
+## gsm
+
+| 动作 | 说明 | 参数 | 返回 | 权限 | 限制 |
+| --- | --- | --- | --- | --- | --- |
+| `gsm.config.get` | Read go-server-manager connection config. | — | `form.serverUrl`：server url<br>`form.appId`：app id<br>`form.keyVersion`：key version<br>`form.key`：base64 aes-256 key<br>`form.configured`：whether configured | network | 仅 com.dobuilder.server_manager；超时 30s |
+| `gsm.config.set` | Save go-server-manager connection config. | `serverUrl`<br>`appId`<br>`keyVersion`<br>`key`<br>`insecureTls`<br>`timeoutSeconds` | — | network | 仅 com.dobuilder.server_manager；超时 30s |
+| `gsm.ping` | Verify connection and admin key. | — | — | network | 仅 com.dobuilder.server_manager；超时 30s |
+| `gsm.status` | Read machine status and managed apps. | — | `state.machine`：machine status<br>`state.apps`：managed apps<br>`state.version`：manager version | network | 仅 com.dobuilder.server_manager；超时 30s |
+| `gsm.apps.list` | List managed apps. | — | — | network | 仅 com.dobuilder.server_manager；超时 30s |
+| `gsm.apps.get` | Read one managed app. | `id` | — | network | 仅 com.dobuilder.server_manager；超时 30s |
+| `gsm.apps.create` | Create a managed app from the bundled template. | `id`<br>`name`<br>`port` | — | network | 仅 com.dobuilder.server_manager；超时 600s |
+| `gsm.apps.delete` | Delete a managed app. | `id`<br>`keepData` | — | network | 仅 com.dobuilder.server_manager；超时 300s |
+| `gsm.apps.start` | Managed app lifecycle: start. | `id` | — | network | 仅 com.dobuilder.server_manager；超时 300s |
+| `gsm.apps.stop` | Managed app lifecycle: stop. | `id` | — | network | 仅 com.dobuilder.server_manager；超时 300s |
+| `gsm.apps.restart` | Managed app lifecycle: restart. | `id` | — | network | 仅 com.dobuilder.server_manager；超时 300s |
+| `gsm.apps.rotate` | Rotate the app encryption key. | `id`<br>`revokePrevious` | — | network | 仅 com.dobuilder.server_manager；超时 300s |
+| `gsm.apps.logs` | Read managed app logs. | `id`<br>`lines` | — | network | 仅 com.dobuilder.server_manager；超时 120s |

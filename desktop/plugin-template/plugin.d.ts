@@ -103,6 +103,19 @@ export type PluginHostActionId =
   | "server_manager.apps.rollback"
   | "server_manager.apps.logs"
   | "server_manager.apps.health"
+  | "gsm.config.get"
+  | "gsm.config.set"
+  | "gsm.ping"
+  | "gsm.status"
+  | "gsm.apps.list"
+  | "gsm.apps.get"
+  | "gsm.apps.create"
+  | "gsm.apps.delete"
+  | "gsm.apps.start"
+  | "gsm.apps.stop"
+  | "gsm.apps.restart"
+  | "gsm.apps.rotate"
+  | "gsm.apps.logs"
 ;
 
 export interface PluginHostActionParams {
@@ -352,6 +365,47 @@ export interface PluginHostActionParams {
   "server_manager.apps.health": {
     id?: string;
   };
+  "gsm.config.get": Record<string, unknown>;
+  "gsm.config.set": {
+    serverUrl?: string;
+    appId?: string;
+    keyVersion?: number;
+    key?: string;
+    insecureTls?: boolean;
+    timeoutSeconds?: number;
+  };
+  "gsm.ping": Record<string, unknown>;
+  "gsm.status": Record<string, unknown>;
+  "gsm.apps.list": Record<string, unknown>;
+  "gsm.apps.get": {
+    id?: string;
+  };
+  "gsm.apps.create": {
+    id?: string;
+    name?: string;
+    port?: number;
+  };
+  "gsm.apps.delete": {
+    id?: string;
+    keepData?: boolean;
+  };
+  "gsm.apps.start": {
+    id?: string;
+  };
+  "gsm.apps.stop": {
+    id?: string;
+  };
+  "gsm.apps.restart": {
+    id?: string;
+  };
+  "gsm.apps.rotate": {
+    id?: string;
+    revokePrevious?: boolean;
+  };
+  "gsm.apps.logs": {
+    id?: string;
+    lines?: number;
+  };
 }
 
 export interface PluginHostApi {
@@ -366,6 +420,8 @@ export interface PluginHostApi {
   };
   network: {
     get(url: string, headers?: Record<string, string>):
+      Promise<PluginNetworkResponse>;
+    post(url: string, body: string, headers?: Record<string, string>):
       Promise<PluginNetworkResponse>;
   };
   notify(title: string, body: string): Promise<boolean>;

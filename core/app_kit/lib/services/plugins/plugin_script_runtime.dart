@@ -30,6 +30,14 @@ typedef PluginHttpFetcher = Future<PluginHttpResponse> Function(
   Duration timeout,
 );
 
+/// 宿主 POST 出口；与 GET 分开，避免破坏既有注入方。
+typedef PluginHttpPostFetcher = Future<PluginHttpResponse> Function(
+  Uri uri,
+  Map<String, String> headers,
+  String body,
+  Duration timeout,
+);
+
 /// 宿主的通知出口；脚本调用 `plugin.notify` 时触发。
 typedef PluginNotifyHandler = Future<void> Function(
   String pluginId,
@@ -49,6 +57,7 @@ final class PluginScriptConfig {
     this.scriptActions = const <String>{},
     this.networkHosts = const <String>[],
     this.httpFetcher,
+    this.httpPostFetcher,
     this.notifier,
     this.timeout = const Duration(seconds: 10),
     this.httpTimeout = const Duration(seconds: 15),
@@ -75,6 +84,7 @@ final class PluginScriptConfig {
   final List<String> networkHosts;
 
   final PluginHttpFetcher? httpFetcher;
+  final PluginHttpPostFetcher? httpPostFetcher;
   final PluginNotifyHandler? notifier;
   final Directory dataDirectory;
   final PluginActionDispatcher hostDispatcher;
@@ -586,6 +596,8 @@ final class QuickJsPluginScriptEngine
         return _callHost(arguments);
       case 'network.get':
         return _networkGet(arguments);
+      case 'network.post':
+        return _networkPost(arguments);
       case 'notify':
         return _notify(arguments);
       case 'storage.get':
@@ -695,6 +707,34 @@ final class QuickJsPluginScriptEngine
     }
     final headers = _parseHeaders(arguments['headers']);
     final response = await fetcher(uri, headers, config.httpTimeout);
+    if (response.body.length > config.maxResponseBytes) {
+      throw StateError('响应超过 ${config.maxResponseBytes ~/ 1024} KiB 上限');
+    }
+    return <String, Object?>{
+      'ok': true,
+      'status': response.statusCode,
+      'headers': response.headers,
+      'body': response.body,
+    };
+  }
+
+  Future<Object?> _networkPost(Map<String, Object?> arguments) async {
+    final url = _requireString(arguments['url'], 'url', max: 2048);
+    final uri = Uri.tryParse(url);
+    if (uri == null) {
+      throw const FormatException('url 不是合法地址');
+    }
+    final reason = _policy.checkNetworkUri(uri);
+    if (reason != null) {
+      throw StateError('网络请求被拒绝：$reason');
+    }
+    final body = _requireString(arguments['body'], 'body', max: 2 * 1024 * 1024);
+    final fetcher = config.httpPostFetcher;
+    if (fetcher == null) {
+      throw StateError('宿主没有提供 POST 网络出口');
+    }
+    final headers = _parseHeaders(arguments['headers']);
+    final response = await fetcher(uri, headers, body, config.httpTimeout);
     if (response.body.length > config.maxResponseBytes) {
       throw StateError('响应超过 ${config.maxResponseBytes ~/ 1024} KiB 上限');
     }
@@ -883,6 +923,13 @@ const String _prelude = r'''
   var network = Object.freeze({
     get: function (url, headers) {
       return call('network.get', { url: String(url), headers: headers || {} });
+    },
+    post: function (url, body, headers) {
+      return call('network.post', {
+        url: String(url),
+        body: body == null ? '' : String(body),
+        headers: headers || {}
+      });
     }
   });
   globalThis.plugin = Object.freeze({

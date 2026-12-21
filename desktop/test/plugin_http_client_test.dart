@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:dobuilder_app_kit/services/plugins/plugin_http_client.dart';
@@ -23,6 +24,31 @@ void main() {
     expect(response.statusCode, 200);
     expect(response.headers['x-demo'], 'ok');
     expect(response.body, 'hello');
+  });
+
+  test('POST 发送请求体并返回响应', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(server.close);
+    String? received;
+    server.listen((request) {
+      utf8.decoder.bind(request).join().then((body) {
+        received = body;
+        request.response
+          ..statusCode = 201
+          ..write('created');
+        request.response.close();
+      });
+    });
+
+    final response = await fetchPluginHttpPost(
+      Uri.parse('http://127.0.0.1:${server.port}/create'),
+      const <String, String>{'content-type': 'application/json'},
+      '{"ok":true}',
+      const Duration(seconds: 2),
+    );
+    expect(response.statusCode, 201);
+    expect(response.body, 'created');
+    expect(received, '{"ok":true}');
   });
 
   test('拒绝跟随 3xx 重定向，避免绕过白名单与私网拦截', () async {

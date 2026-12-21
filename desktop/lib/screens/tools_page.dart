@@ -287,6 +287,7 @@ class _ToolsPageState extends State<ToolsPage> {
       entry: entry,
       dataDirectory: widget.dataDirectory,
       httpFetcher: fetchPluginHttp,
+      httpPostFetcher: fetchPluginHttpPost,
       notifier: _notifyPlugin,
     );
     setState(() {

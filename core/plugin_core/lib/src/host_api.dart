@@ -1035,10 +1035,159 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
   _spec(
     'server_manager.apps.health',
     group: 'server_manager',
-    summary: '读取应用健康状态。',
-    properties: <String, Object?>{'id': _str('应用 id')},
+    summary: 'Read managed app health.',
+    properties: <String, Object?>{'id': _str('搴旂敤 id')},
     access: const PluginActionAccess(
       pluginIds: <String>{'com.dqq.server_manager'},
+    ),
+    timeoutSeconds: 120,
+  ),
+
+  // ------------------------------------------------- go-server-manager (gsm)
+  _spec(
+    'gsm.config.get',
+    group: 'gsm',
+    summary: 'Read go-server-manager connection config.',
+    returns: <String, String>{
+      'form.serverUrl': 'server url',
+      'form.appId': 'app id',
+      'form.keyVersion': 'key version',
+      'form.key': 'base64 aes-256 key',
+      'form.configured': 'whether configured',
+    },
+    permissions: const <String>{'network'},
+    access: const PluginActionAccess(
+      pluginIds: <String>{'com.dobuilder.server_manager'},
+    ),
+    timeoutSeconds: 30,
+  ),
+  _spec(
+    'gsm.config.set',
+    group: 'gsm',
+    summary: 'Save go-server-manager connection config.',
+    properties: <String, Object?>{
+      'serverUrl': _str('https url of go-server-manager'),
+      'appId': _str('app id, usually admin'),
+      'keyVersion': _int('key version'),
+      'key': _str('base64 aes-256 key'),
+      'insecureTls': _bool('allow self-signed certificate'),
+      'timeoutSeconds': _int('request timeout 5-120s'),
+    },
+    permissions: const <String>{'network'},
+    access: const PluginActionAccess(
+      pluginIds: <String>{'com.dobuilder.server_manager'},
+    ),
+    timeoutSeconds: 30,
+  ),
+  _spec(
+    'gsm.ping',
+    group: 'gsm',
+    summary: 'Verify connection and admin key.',
+    permissions: const <String>{'network'},
+    access: const PluginActionAccess(
+      pluginIds: <String>{'com.dobuilder.server_manager'},
+    ),
+    timeoutSeconds: 30,
+  ),
+  _spec(
+    'gsm.status',
+    group: 'gsm',
+    summary: 'Read machine status and managed apps.',
+    returns: <String, String>{
+      'state.machine': 'machine status',
+      'state.apps': 'managed apps',
+      'state.version': 'manager version',
+    },
+    permissions: const <String>{'network'},
+    access: const PluginActionAccess(
+      pluginIds: <String>{'com.dobuilder.server_manager'},
+    ),
+    timeoutSeconds: 30,
+  ),
+  _spec(
+    'gsm.apps.list',
+    group: 'gsm',
+    summary: 'List managed apps.',
+    permissions: const <String>{'network'},
+    access: const PluginActionAccess(
+      pluginIds: <String>{'com.dobuilder.server_manager'},
+    ),
+    timeoutSeconds: 30,
+  ),
+  _spec(
+    'gsm.apps.get',
+    group: 'gsm',
+    summary: 'Read one managed app.',
+    properties: <String, Object?>{'id': _str('app id')},
+    permissions: const <String>{'network'},
+    access: const PluginActionAccess(
+      pluginIds: <String>{'com.dobuilder.server_manager'},
+    ),
+    timeoutSeconds: 30,
+  ),
+  _spec(
+    'gsm.apps.create',
+    group: 'gsm',
+    summary: 'Create a managed app from the bundled template.',
+    properties: <String, Object?>{
+      'id': _str('app id'),
+      'name': _str('display name'),
+      'port': _int('port, 0 for auto'),
+    },
+    permissions: const <String>{'network'},
+    access: const PluginActionAccess(
+      pluginIds: <String>{'com.dobuilder.server_manager'},
+    ),
+    timeoutSeconds: 600,
+  ),
+  _spec(
+    'gsm.apps.delete',
+    group: 'gsm',
+    summary: 'Delete a managed app.',
+    properties: <String, Object?>{
+      'id': _str('app id'),
+      'keepData': _bool('keep app data'),
+    },
+    permissions: const <String>{'network'},
+    access: const PluginActionAccess(
+      pluginIds: <String>{'com.dobuilder.server_manager'},
+    ),
+    timeoutSeconds: 300,
+  ),
+  for (final action in const <String>['start', 'stop', 'restart'])
+    _spec(
+      'gsm.apps.$action',
+      group: 'gsm',
+      summary: 'Managed app lifecycle: $action.',
+      properties: <String, Object?>{'id': _str('app id')},
+      permissions: const <String>{'network'},
+      access: const PluginActionAccess(
+        pluginIds: <String>{'com.dobuilder.server_manager'},
+      ),
+      timeoutSeconds: 300,
+    ),
+  _spec(
+    'gsm.apps.rotate',
+    group: 'gsm',
+    summary: 'Rotate the app encryption key.',
+    properties: <String, Object?>{
+      'id': _str('app id'),
+      'revokePrevious': _bool('revoke previous version'),
+    },
+    permissions: const <String>{'network'},
+    access: const PluginActionAccess(
+      pluginIds: <String>{'com.dobuilder.server_manager'},
+    ),
+    timeoutSeconds: 300,
+  ),
+  _spec(
+    'gsm.apps.logs',
+    group: 'gsm',
+    summary: 'Read managed app logs.',
+    properties: <String, Object?>{'id': _str('app id'), 'lines': _int('lines')},
+    permissions: const <String>{'network'},
+    access: const PluginActionAccess(
+      pluginIds: <String>{'com.dobuilder.server_manager'},
     ),
     timeoutSeconds: 120,
   ),

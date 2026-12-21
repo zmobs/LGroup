@@ -608,6 +608,10 @@ String buildPluginDts() {
     ..writeln('  network: {')
     ..writeln('    get(url: string, headers?: Record<string, string>):')
     ..writeln('      Promise<PluginNetworkResponse>;')
+    ..writeln(
+      '    post(url: string, body: string, headers?: Record<string, string>):',
+    )
+    ..writeln('      Promise<PluginNetworkResponse>;')
     ..writeln('  };')
     ..writeln('  notify(title: string, body: string): Promise<boolean>;')
     ..writeln(

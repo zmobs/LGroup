@@ -2133,13 +2133,13 @@
     {
       "id": "server_manager.apps.health",
       "group": "server_manager",
-      "summary": "读取应用健康状态。",
+      "summary": "Read managed app health.",
       "params": {
         "type": "object",
         "properties": {
           "id": {
             "type": "string",
-            "description": "应用 id"
+            "description": "搴旂敤 id"
           }
         },
         "additionalProperties": true
@@ -2148,6 +2148,374 @@
       "access": {
         "pluginIds": [
           "com.dqq.server_manager"
+        ]
+      },
+      "timeoutSeconds": 120,
+      "apiVersion": 1
+    },
+    {
+      "id": "gsm.config.get",
+      "group": "gsm",
+      "summary": "Read go-server-manager connection config.",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "returns": {
+        "form.serverUrl": "server url",
+        "form.appId": "app id",
+        "form.keyVersion": "key version",
+        "form.key": "base64 aes-256 key",
+        "form.configured": "whether configured"
+      },
+      "permissions": [
+        "network"
+      ],
+      "access": {
+        "pluginIds": [
+          "com.dobuilder.server_manager"
+        ]
+      },
+      "timeoutSeconds": 30,
+      "apiVersion": 1
+    },
+    {
+      "id": "gsm.config.set",
+      "group": "gsm",
+      "summary": "Save go-server-manager connection config.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "serverUrl": {
+            "type": "string",
+            "description": "https url of go-server-manager"
+          },
+          "appId": {
+            "type": "string",
+            "description": "app id, usually admin"
+          },
+          "keyVersion": {
+            "type": "integer",
+            "description": "key version"
+          },
+          "key": {
+            "type": "string",
+            "description": "base64 aes-256 key"
+          },
+          "insecureTls": {
+            "type": "boolean",
+            "description": "allow self-signed certificate"
+          },
+          "timeoutSeconds": {
+            "type": "integer",
+            "description": "request timeout 5-120s"
+          }
+        },
+        "additionalProperties": true
+      },
+      "returns": {},
+      "permissions": [
+        "network"
+      ],
+      "access": {
+        "pluginIds": [
+          "com.dobuilder.server_manager"
+        ]
+      },
+      "timeoutSeconds": 30,
+      "apiVersion": 1
+    },
+    {
+      "id": "gsm.ping",
+      "group": "gsm",
+      "summary": "Verify connection and admin key.",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "returns": {},
+      "permissions": [
+        "network"
+      ],
+      "access": {
+        "pluginIds": [
+          "com.dobuilder.server_manager"
+        ]
+      },
+      "timeoutSeconds": 30,
+      "apiVersion": 1
+    },
+    {
+      "id": "gsm.status",
+      "group": "gsm",
+      "summary": "Read machine status and managed apps.",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.machine": "machine status",
+        "state.apps": "managed apps",
+        "state.version": "manager version"
+      },
+      "permissions": [
+        "network"
+      ],
+      "access": {
+        "pluginIds": [
+          "com.dobuilder.server_manager"
+        ]
+      },
+      "timeoutSeconds": 30,
+      "apiVersion": 1
+    },
+    {
+      "id": "gsm.apps.list",
+      "group": "gsm",
+      "summary": "List managed apps.",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "returns": {},
+      "permissions": [
+        "network"
+      ],
+      "access": {
+        "pluginIds": [
+          "com.dobuilder.server_manager"
+        ]
+      },
+      "timeoutSeconds": 30,
+      "apiVersion": 1
+    },
+    {
+      "id": "gsm.apps.get",
+      "group": "gsm",
+      "summary": "Read one managed app.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "app id"
+          }
+        },
+        "additionalProperties": true
+      },
+      "returns": {},
+      "permissions": [
+        "network"
+      ],
+      "access": {
+        "pluginIds": [
+          "com.dobuilder.server_manager"
+        ]
+      },
+      "timeoutSeconds": 30,
+      "apiVersion": 1
+    },
+    {
+      "id": "gsm.apps.create",
+      "group": "gsm",
+      "summary": "Create a managed app from the bundled template.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "app id"
+          },
+          "name": {
+            "type": "string",
+            "description": "display name"
+          },
+          "port": {
+            "type": "integer",
+            "description": "port, 0 for auto"
+          }
+        },
+        "additionalProperties": true
+      },
+      "returns": {},
+      "permissions": [
+        "network"
+      ],
+      "access": {
+        "pluginIds": [
+          "com.dobuilder.server_manager"
+        ]
+      },
+      "timeoutSeconds": 600,
+      "apiVersion": 1
+    },
+    {
+      "id": "gsm.apps.delete",
+      "group": "gsm",
+      "summary": "Delete a managed app.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "app id"
+          },
+          "keepData": {
+            "type": "boolean",
+            "description": "keep app data"
+          }
+        },
+        "additionalProperties": true
+      },
+      "returns": {},
+      "permissions": [
+        "network"
+      ],
+      "access": {
+        "pluginIds": [
+          "com.dobuilder.server_manager"
+        ]
+      },
+      "timeoutSeconds": 300,
+      "apiVersion": 1
+    },
+    {
+      "id": "gsm.apps.start",
+      "group": "gsm",
+      "summary": "Managed app lifecycle: start.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "app id"
+          }
+        },
+        "additionalProperties": true
+      },
+      "returns": {},
+      "permissions": [
+        "network"
+      ],
+      "access": {
+        "pluginIds": [
+          "com.dobuilder.server_manager"
+        ]
+      },
+      "timeoutSeconds": 300,
+      "apiVersion": 1
+    },
+    {
+      "id": "gsm.apps.stop",
+      "group": "gsm",
+      "summary": "Managed app lifecycle: stop.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "app id"
+          }
+        },
+        "additionalProperties": true
+      },
+      "returns": {},
+      "permissions": [
+        "network"
+      ],
+      "access": {
+        "pluginIds": [
+          "com.dobuilder.server_manager"
+        ]
+      },
+      "timeoutSeconds": 300,
+      "apiVersion": 1
+    },
+    {
+      "id": "gsm.apps.restart",
+      "group": "gsm",
+      "summary": "Managed app lifecycle: restart.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "app id"
+          }
+        },
+        "additionalProperties": true
+      },
+      "returns": {},
+      "permissions": [
+        "network"
+      ],
+      "access": {
+        "pluginIds": [
+          "com.dobuilder.server_manager"
+        ]
+      },
+      "timeoutSeconds": 300,
+      "apiVersion": 1
+    },
+    {
+      "id": "gsm.apps.rotate",
+      "group": "gsm",
+      "summary": "Rotate the app encryption key.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "app id"
+          },
+          "revokePrevious": {
+            "type": "boolean",
+            "description": "revoke previous version"
+          }
+        },
+        "additionalProperties": true
+      },
+      "returns": {},
+      "permissions": [
+        "network"
+      ],
+      "access": {
+        "pluginIds": [
+          "com.dobuilder.server_manager"
+        ]
+      },
+      "timeoutSeconds": 300,
+      "apiVersion": 1
+    },
+    {
+      "id": "gsm.apps.logs",
+      "group": "gsm",
+      "summary": "Read managed app logs.",
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "app id"
+          },
+          "lines": {
+            "type": "integer",
+            "description": "lines"
+          }
+        },
+        "additionalProperties": true
+      },
+      "returns": {},
+      "permissions": [
+        "network"
+      ],
+      "access": {
+        "pluginIds": [
+          "com.dobuilder.server_manager"
         ]
       },
       "timeoutSeconds": 120,

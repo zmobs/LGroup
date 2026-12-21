@@ -61,6 +61,56 @@ Future<PluginHttpResponse> fetchPluginHttp(
   }
 }
 
+/// 宿主默认的 POST 网络出口；与 GET 共用超时、响应上限与不跟随重定向策略。
+Future<PluginHttpResponse> fetchPluginHttpPost(
+  Uri uri,
+  Map<String, String> headers,
+  String body,
+  Duration timeout, {
+  http.Client? client,
+}) async {
+  final ownsClient = client == null;
+  final httpClient = client ?? http.Client();
+  try {
+    final request = http.Request('POST', uri)
+      ..followRedirects = false
+      ..headers.addAll(headers)
+      ..body = body;
+    final streamed = await httpClient.send(request).timeout(timeout);
+    if (streamed.statusCode >= 300 && streamed.statusCode < 400) {
+      throw StateError(
+        '插件网络请求不允许重定向（HTTP ${streamed.statusCode}）',
+      );
+    }
+    final bytes = await _readLimited(
+      streamed.stream,
+      kPluginHttpMaxBytes,
+    ).timeout(timeout);
+    final responseHeaders = <String, String>{};
+    for (final entry in streamed.headers.entries) {
+      if (responseHeaders.length >= 50) {
+        break;
+      }
+      responseHeaders[entry.key] = entry.value;
+    }
+    final String text;
+    try {
+      text = utf8.decode(bytes);
+    } on FormatException {
+      throw StateError('响应不是 UTF-8 文本，插件网络只支持文本响应');
+    }
+    return PluginHttpResponse(
+      statusCode: streamed.statusCode,
+      headers: responseHeaders,
+      body: text,
+    );
+  } finally {
+    if (ownsClient) {
+      httpClient.close();
+    }
+  }
+}
+
 Future<List<int>> _readLimited(Stream<List<int>> stream, int maxBytes) async {
   final builder = BytesBuilder(copy: false);
   await for (final chunk in stream) {
