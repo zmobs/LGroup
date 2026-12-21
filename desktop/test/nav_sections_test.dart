@@ -28,7 +28,7 @@ void main() {
     expect(byId[NavSectionId.tasks]!.title, '任务中心');
     expect(byId[NavSectionId.backup]!.title, '备份');
     expect(byId[NavSectionId.dashboard]!.title, '数据大盘');
-    expect(byId[NavSectionId.reminders]!.title, '提醒中心');
+    expect(byId[NavSectionId.reminders]!.title, '提醒');
     expect(byId[NavSectionId.terminalPlatforms]!.title, '终端');
     expect(byId[NavSectionId.cloud]!.title, '分身对话');
     expect(byId[NavSectionId.cloudRooms]!.title, '用户聊天室');
@@ -48,7 +48,7 @@ void main() {
       NavSectionId.backup,
     });
 
-    // 云端模块改成「先登录账号」：登录入口是左下角账号按钮弹出的对话框，
+    // 网络模块改成「先登录账号」：登录入口是左下角账号按钮弹出的对话框，
     // 不是一级导航分区。终端聊天室 / 用户聊天室 / 组团信息都要账号。
     final accountGated = {
       for (final section in kNavSections)
@@ -61,7 +61,7 @@ void main() {
     });
   });
 
-  test('分区按数据、扩展能力、内置、云端四组归类', () {
+  test('分区按数据、扩展能力、内置、网络四组归类', () {
     final byId = {for (final section in kNavSections) section.id: section};
 
     for (final id in <NavSectionId>[
@@ -73,37 +73,30 @@ void main() {
     ]) {
       expect(byId[id]!.group, NavSectionGroup.data, reason: '$id 应归数据');
     }
+    // 扩展能力 = 随账号走的内容：原有四项 + 提醒 + 终端。
     for (final id in <NavSectionId>[
       NavSectionId.files,
       NavSectionId.projects,
       NavSectionId.plugins,
       NavSectionId.apps,
+      NavSectionId.reminders,
+      NavSectionId.terminalPlatforms,
     ]) {
       expect(byId[id]!.group, NavSectionGroup.capability, reason: '$id 应归能力');
     }
     for (final id in <NavSectionId>[
-      NavSectionId.reminders,
       NavSectionId.tasks,
       NavSectionId.dashboard,
     ]) {
       expect(byId[id]!.group, NavSectionGroup.builtin, reason: '$id 应归内置');
     }
-    expect(
-      byId[NavSectionId.terminalPlatforms]!.group,
-      NavSectionGroup.terminal,
-      reason: '终端归云端组',
-    );
-    expect(
-      byId[NavSectionId.cloud]!.group,
-      NavSectionGroup.terminal,
-      reason: '分身对话与终端同组',
-    );
     for (final id in <NavSectionId>[
+      NavSectionId.cloud,
       NavSectionId.cloudRooms,
       NavSectionId.groupPosts,
       NavSectionId.brain,
     ]) {
-      expect(byId[id]!.group, NavSectionGroup.terminal, reason: '$id 应归云端');
+      expect(byId[id]!.group, NavSectionGroup.terminal, reason: '$id 应归网络组');
     }
     expect(kNavSectionGroups, <NavSectionGroup>[
       NavSectionGroup.data,
@@ -114,7 +107,7 @@ void main() {
     expect(NavSectionGroup.data.label, '个人数据');
     expect(NavSectionGroup.capability.label, '扩展能力');
     expect(NavSectionGroup.builtin.label, '内置模块');
-    expect(NavSectionGroup.terminal.label, '云端');
+    expect(NavSectionGroup.terminal.label, '网络');
   });
 
   test('解锁门禁从分组派生，数据组整体受保护', () {
@@ -223,10 +216,10 @@ void main() {
     }
   });
 
-  test('提醒中心与数据大盘归内置组', () {
+  test('提醒归扩展能力组，数据大盘归内置组', () {
     final byId = {for (final section in kNavSections) section.id: section};
-    expect(byId[NavSectionId.reminders]?.title, '提醒中心');
-    expect(byId[NavSectionId.reminders]?.group, NavSectionGroup.builtin);
+    expect(byId[NavSectionId.reminders]?.title, '提醒');
+    expect(byId[NavSectionId.reminders]?.group, NavSectionGroup.capability);
     expect(byId[NavSectionId.dashboard]?.title, '数据大盘');
     expect(byId[NavSectionId.dashboard]?.group, NavSectionGroup.builtin);
     expect(

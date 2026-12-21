@@ -2060,7 +2060,7 @@ class _ChatPageState extends State<ChatPage> {
                       icon: Icons.person_outline_rounded,
                       title: '请先登录账号',
                       message:
-                          '云端模块需要账号登录：登录后本机会自动获得一个归属该账号的终端，'
+                          '网络模块需要账号登录：登录后本机会自动获得一个归属该账号的终端，'
                           '不需要再走配对或申领。',
                       actionLabel: '登录账号',
                       onAction: widget.onOpenAccount,

@@ -187,7 +187,7 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           PageHeader(
-            title: '提醒中心',
+            title: '提醒',
             subtitle: '按触发条件管理全部提醒：到点、外部通知与指标条件；待确认置顶，未来按时间分组。',
             trailing: Row(
               mainAxisSize: MainAxisSize.min,

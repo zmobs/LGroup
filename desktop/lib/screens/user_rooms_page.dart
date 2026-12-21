@@ -202,7 +202,7 @@ class _UserRoomsPageState extends State<UserRoomsPage> {
             title: '用户聊天室',
             subtitle: signedIn
                 ? '登录账号之间的共享聊天室 · 纯文本（v0 没有机器人与文件）'
-                : '云端模块需要先登录账号',
+                : '网络模块需要先登录账号',
             trailing: signedIn
                 ? Row(
                     mainAxisSize: MainAxisSize.min,

@@ -126,7 +126,7 @@ class _TasksPageState extends State<TasksPage> {
             children: [
               PageHeader(
                 title: '任务中心',
-                subtitle: plans ? '计划任务到点由应用执行脚本；关闭应用后不会触发，且只存在并作用于本机。' : '后台任务、定时备份与实时面板刷新的执行记录，按进行中 / 已完成分区展示；成功的高频后台记录收进「系统后台」。需要确认的提醒请到提醒中心。',
+                subtitle: plans ? '计划任务到点由应用执行脚本；关闭应用后不会触发，且只存在并作用于本机。' : '后台任务、定时备份与实时面板刷新的执行记录，按进行中 / 已完成分区展示；成功的高频后台记录收进「系统后台」。需要确认的提醒请到「提醒」。',
                 trailing: plans
                     ? FilledButton.icon(
                         onPressed: _createAutomationTask,
@@ -171,7 +171,7 @@ class _TasksPageState extends State<TasksPage> {
                   child: EmptyState(
                     icon: Icons.task_alt_outlined,
                     title: '还没有任务记录',
-                    message: '在这里查看打包脚本、定时备份和实时面板刷新的每次执行结果；到点提醒由提醒中心管理。',
+                    message: '在这里查看打包脚本、定时备份和实时面板刷新的每次执行结果；到点提醒由「提醒」管理。',
                   ),
                 )
               else

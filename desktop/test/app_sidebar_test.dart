@@ -129,8 +129,8 @@ void main() {
     await _pumpSidebar(tester, sections: kNavSections);
 
     expect(tester.takeException(), isNull);
-    // 云端组在最后，组标签仍可见。
-    expect(find.text('云端'), findsOneWidget);
+    // 网络组在最后，组标签仍可见。
+    expect(find.text('网络'), findsOneWidget);
     // 组标签只是分隔，不折叠任何内容。
     expect(find.text('个人数据'), findsOneWidget);
     expect(find.text('扩展能力'), findsOneWidget);

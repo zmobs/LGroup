@@ -669,7 +669,7 @@ class _HomeShellState extends State<HomeShell> {
 
   /// 未登录访问云端分区：先弹登录框，登录成功后再放行原目标。
   Future<void> _promptSignIn(NavSectionId target) async {
-    context.showAppMessage('云端模块需要先登录账号');
+    context.showAppMessage('网络模块需要先登录账号');
     await _openAccountDialog();
     if (!mounted || !_signedIn) {
       return;

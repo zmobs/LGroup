@@ -31,24 +31,28 @@ enum NavSectionId {
 /// 分组描述「入口是什么」，不是「能力在哪里执行」：文件 / 工程 / 插件 / 应用
 /// 在主力端与分身端都归 [capability]，不会因产物不同而漂移。
 ///
-/// [NavSectionGroup.terminal] 收拢终端形态与连接入口（终端、分身对话、
-/// 用户聊天室、智能代理），界面标签叫「云端」；内部名保留 `terminal`，
-/// 避免和 [NavSectionId.cloud] 混淆。能力手册不是一级分区：入口在终端页头
-/// 按钮（分身端在设置页「本机能力」）。[NavSectionGroup.builtin] 是随程序发布的
-/// 内置模块（提醒中心、任务中心、数据大盘），界面标签叫「内置模块」：能力在 cube
-/// 里声明、以 CLI 为第一入口、跨设备同义的定义类数据随账号同步。与「扩展能力」
-/// 的区别是来源由程序自带，不是用户装/配的。
+/// [NavSectionGroup.capability]（界面叫「扩展能力」）收拢随账号走的内容：工程由账号
+/// 目录同步、插件与应用由账号/服务端供数、提醒的定义与状态随账号同步、终端是账号下的
+/// 席位与连接；文件虽落在本机，也借账号能力在多端间取用，归这一组保持「能力」语义一致。
+/// [NavSectionGroup.builtin] 是随程序发布的内置模块（任务中心、数据大盘），界面标签叫
+/// 「内置模块」：能力在 cube 里声明、以 CLI 为第一入口；与扩展能力的区别是来源由程序
+/// 自带，不是用户装/配的。
+///
+/// [NavSectionGroup.terminal] 收拢端与端之间的网络协作入口（分身对话、用户聊天室、
+/// 组团信息、智能代理），界面标签叫「网络」；内部名保留 `terminal`，避免和
+/// [NavSectionId.cloud] 混淆。能力手册不是一级分区：入口在终端页头按钮（分身端在设置页
+/// 「本机能力」）。
 ///
 /// [NavSection.group] 为 null 的分区不属于任何分组，是常驻独立入口；目前没有
 /// 这样的分区，保留该能力给真正需要脱离分组的入口。
 ///
-/// 界面叫「个人数据」、内部名保留 `data`：这一组是本机私有数据，与账号 / 云端
+/// 界面叫「个人数据」、内部名保留 `data`：这一组是本机私有数据，与账号 / 网络
 /// 无关，界面名点明性质，内部名不改（沿用术语表「界面叫法与内部名分离」）。
 enum NavSectionGroup { terminal, data, capability, builtin }
 
 extension NavSectionGroupLabel on NavSectionGroup {
   String get label => switch (this) {
-    NavSectionGroup.terminal => '云端',
+    NavSectionGroup.terminal => '网络',
     NavSectionGroup.data => '个人数据',
     NavSectionGroup.capability => '扩展能力',
     NavSectionGroup.builtin => '内置模块',
@@ -77,7 +81,7 @@ extension NavSectionGroupLandingFor on NavSectionGroup {
   };
 }
 
-/// 侧栏分组的显示顺序；数据组置顶，云端组在最后。
+/// 侧栏分组的显示顺序；数据组置顶，网络组在最后。
 const List<NavSectionGroup> kNavSectionGroups = <NavSectionGroup>[
   NavSectionGroup.data,
   NavSectionGroup.capability,
@@ -141,8 +145,9 @@ class NavSection {
 
 /// 侧边栏分区，顺序即显示顺序，与 Ctrl+1~9 一一对应。
 ///
-/// 顺序按「数据 → 扩展能力 → 内置 → 云端」排，和 [kNavSectionGroups] 一致；
-/// Ctrl+1 打开的就是侧栏第一项，不会再出现快捷键和视觉顺序错位。
+/// 顺序按「数据 → 扩展能力（含提醒、终端）→ 内置 → 网络」排，和
+/// [kNavSectionGroups] 一致；Ctrl+1 打开的就是侧栏第一项，不会再出现快捷键和
+/// 视觉顺序错位。
 const List<NavSection> kNavSections = <NavSection>[
   NavSection(
     id: NavSectionId.diary,
@@ -210,12 +215,19 @@ const List<NavSection> kNavSections = <NavSection>[
   ),
   NavSection(
     id: NavSectionId.reminders,
-    title: '提醒中心',
+    title: '提醒',
     outlinedIcon: Icons.notifications_none_outlined,
     filledIcon: Icons.notifications_none_rounded,
-    group: NavSectionGroup.builtin,
+    group: NavSectionGroup.capability,
     // 待确认提醒（到点未确认 + 待确认通知 + 条件提醒）：侧栏显示数量，避免"有提醒但看不见"。
     badge: NavBadgeKind.pendingNotices,
+  ),
+  NavSection(
+    id: NavSectionId.terminalPlatforms,
+    title: '终端',
+    outlinedIcon: Icons.devices_other_outlined,
+    filledIcon: Icons.devices_other_rounded,
+    group: NavSectionGroup.capability,
   ),
   NavSection(
     id: NavSectionId.tasks,
@@ -231,13 +243,6 @@ const List<NavSection> kNavSections = <NavSection>[
     outlinedIcon: Icons.space_dashboard_outlined,
     filledIcon: Icons.space_dashboard_rounded,
     group: NavSectionGroup.builtin,
-  ),
-  NavSection(
-    id: NavSectionId.terminalPlatforms,
-    title: '终端',
-    outlinedIcon: Icons.devices_other_outlined,
-    filledIcon: Icons.devices_other_rounded,
-    group: NavSectionGroup.terminal,
   ),
   NavSection(
     id: NavSectionId.cloud,

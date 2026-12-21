@@ -230,7 +230,7 @@ powershell -NoProfile -File tool/install_build_watch.ps1 -Uninstall
 ### 提醒中心内核（CLI 优先）
 
 提醒的模型、存储与用例在纯 Dart 包 `core/reminder_core`（`dobuilder_reminder_core`），
-Flutter 的「提醒中心」只是它的一个客户端；外部应用用 `remind` CLI，不需要知道数据目录与 JSON 编码。
+Flutter 的「提醒」（内核仍叫提醒中心）只是它的一个客户端；外部应用用 `remind` CLI，不需要知道数据目录与 JSON 编码。
 
 - 存储：`<数据目录>/reminders/reminders.json`（跨进程锁 + 原子替换），不依赖 SQLite，
   CLI 可 `dart compile exe` 成单文件分发；文件损坏时报错而不是静默清空。
@@ -248,9 +248,9 @@ Flutter 的「提醒中心」只是它的一个客户端；外部应用用 `remi
   `notice` 只待确认、不进调度，提醒中心里单独一个「通知」区块（`notice_section.dart`），
   到达时弹一次顶部横幅（同一 id 只弹一次）。
 - **到点是「待确认」不是「完成」**：`_fireDue` / 启动补偿只写 `notifiedAt`，用户点
-  「完成 / 稍后 / 顺延」后才 `done`；侧栏「提醒中心」角标、托盘角标与
+  「完成 / 稍后 / 顺延」后才 `done`；侧栏「提醒」角标、托盘角标与
   `DeviceRuntimeStatus.reminders.unconfirmedCount` 统计 `isAwaitingAck`
-  （到点未确认 + 待确认通知），别改回只数 `notice`。启动补跑用
+  （到点未确认 + 待确认通知），别改回只数 `notice`。侧栏入口 2026-12-21 起叫「提醒」。启动补跑用
   `checkDue(aggregate: true)`，多条命中只出一条汇总横幅。
 - **后台投递只剩一条链路**：`DiaryReminderService.onNotify` → `AttentionDelivery.deliverReminder`
   （前台只补提示音；后台按偏好写托盘 + 发系统通知）。系统通知在

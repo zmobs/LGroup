@@ -753,9 +753,23 @@ flutter test test/ui_conventions_gate_test.dart   # 门禁用例，期望全过
 > 背景：§7 声称"已同步 `ui-conventions.md` 术语表"，但实测该表仍写「数据看点」「提醒工具」「下属聊天室」，
 > `nav_sections.dart` 也仍是旧展示名——三份记录不一致，且门禁查不到这类漂移。本次补做。
 
-- **权威名**：数据大盘（面板集中页）／提醒中心（提醒集中页）／用户聊天室（群列表管理页，ADR D7 已定）。
+- **权威名**：数据大盘（面板集中页）／提醒（提醒集中页，2026-12-21 由「提醒中心」简化）／用户聊天室（群列表管理页，ADR D7 已定）。
 - 三处同步：`doc/ui-conventions.md` §2 术语表、`lib/core/nav_sections.dart` 展示名、各页面与插件描述文案、
   测试断言；历史方案文档（`data-dashboard-plan.md` 等）不动，它们是决策记录。
 - 门禁补词：`tool/ui_conventions_scanner.dart` 的 `deprecatedUiTerms` 新增上述三条旧名 → 新名映射，
   `doc/ui-conventions.md` §6.1 规则说明同步。今后界面文案再用旧名会直接让门禁变红。
 - 验证：`dart tool/check_ui_conventions.dart lib` 通过；`dart analyze` 无问题。
+
+## 9. 2026-12-21 侧栏分组调整：提醒归扩展能力、终端归扩展能力、云端组改名网络
+
+- 需求方确认的三项：①「提醒中心」简化为「提醒」，从「内置模块」组移到「扩展能力」组；
+  ②「终端」从「云端」组移到「扩展能力」组；③「云端」组界面名改为「网络」。
+- 分组定位据此收敛：「扩展能力」= 随账号走的内容（文件 / 工程 / 插件 / 应用 / 提醒 / 终端），
+  「内置模块」= 程序自带且以 CLI 为第一入口（任务中心 / 数据大盘），「网络」= 端与端协作入口
+  （分身对话 / 用户聊天室 / 组团信息 / 智能代理）。内部名 `NavSectionGroup.terminal` 不改。
+- 改动：`lib/core/nav_sections.dart`（label、分组归属、物理顺序、注释）、提醒页标题、
+  任务页/聊天室/用户聊天室引导文案、`tool/ui_conventions_scanner.dart` 废弃词映射（新增
+  「提醒中心」→「提醒」）、`test/{nav_sections,agent_app,app_sidebar}_test.dart` 断言、
+  `doc/ui-conventions.md` §2 术语表与 §6.1 门禁、`AGENTS.md`。
+- 内核名保留：`reminder_core` 包、CLI「提醒中心 CLI」、能力 `builtin.*` 与文档标题不改
+  （界面叫法与内部名分离）；架构文档「云端模块」是技术术语，不随分组改名。

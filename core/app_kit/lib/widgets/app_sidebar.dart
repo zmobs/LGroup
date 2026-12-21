@@ -39,7 +39,7 @@ const double _groupTopGap = 4;
 /// 左侧一级导航侧栏。
 ///
 /// 结构：品牌区固定在顶部，设置入口固定在底部，中间是一级导航，
-/// 按 [kNavSectionGroups] 分组（数据 → 能力 → 内置 → 云端），组与组之间用一条
+/// 按 [kNavSectionGroups] 分组（数据 → 能力 → 内置 → 网络），组与组之间用一条
 /// 轻量文字标签隔开。默认所有入口平铺可见；若某组列入 [lockedGroups]，
 /// 该组折叠成可点击的「已锁定」组头、入口行不渲染，点击走 [onGroupUnlock]。
 /// 分身端不传这两个参数，行为与平铺时完全一致。
@@ -77,7 +77,7 @@ class AppSidebar extends StatefulWidget {
   final int runningTasks;
 
   /// 待确认提醒数量（外部通知 + 到点未确认的日记提醒 + 条件提醒），
-  /// 用于「提醒中心」入口的徽标。
+  /// 用于「提醒」入口的徽标。
   final int pendingNotices;
   final VoidCallback? onOpenSettings;
 
