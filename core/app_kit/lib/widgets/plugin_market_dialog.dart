@@ -30,10 +30,14 @@ class PluginMarketPanel extends StatefulWidget {
     super.key,
     required this.dataDirectoryPath,
     this.embedded = false,
+    this.allowInstall = true,
   });
 
   final String dataDirectoryPath;
   final bool embedded;
+
+  /// 管理台只浏览市场时传 false：不读本机安装态，也不显示安装/更新按钮。
+  final bool allowInstall;
 
   @override
   State<PluginMarketPanel> createState() => _PluginMarketPanelState();
@@ -58,7 +62,9 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
       dataDirectory: Directory(widget.dataDirectoryPath),
     );
     _sync = PluginExtensionSync(Directory(widget.dataDirectoryPath));
-    unawaited(_loadInstalled());
+    if (widget.allowInstall) {
+      unawaited(_loadInstalled());
+    }
     unawaited(_loadRevocations());
     unawaited(_searchPlugins());
   }
@@ -149,6 +155,9 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
   }
 
   Widget _buildTrailing(MarketPluginSummary plugin) {
+    if (!widget.allowInstall) {
+      return Text('v');
+    }
     final installed = _installed[plugin.id];
     if (installed == null) {
       return FilledButton(
