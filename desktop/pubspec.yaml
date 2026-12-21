@@ -163,8 +163,6 @@ flutter:
     - assets/apps/snapshot.json
     # 内置像素头像：32x32 人形 PNG，客户端用最近邻放大，不走网络。
     - assets/avatars/pixel/
-    # 内置插件包：与已安装插件走同一套 manifest / ui.json 解析。
-    - assets/plugins/index.json
     # 构建时内置的技能快照：离线可用，运行时由 AppSkillService 读取。
     - dobuilder-app-skills/catalog.json
     - dobuilder-app-skills/apps/opencode/skill.json

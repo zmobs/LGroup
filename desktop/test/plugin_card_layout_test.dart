@@ -8,6 +8,8 @@ import 'package:dobuilder_plugin_core/plugin_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/plugin_source.dart';
+
 class _Noop implements PluginActionDispatcher {
   const _Noop();
   @override
@@ -63,8 +65,12 @@ Future<void> _pump(
 }
 
 void main() {
+  if (!pluginSourceAvailable) {
+    test('缺少 ../../lg-plugin', () {}, skip: 'lg-plugin 未检出，跳过官方插件包用例');
+    return;
+  }
   testWidgets('deepseek card compact fits', (tester) async {
-    final doc = _doc('plugins/official/com.dobuilder.deepseek_peak/card.json');
+    final doc = _doc('$pluginSourceRoot/com.dobuilder.deepseek_peak/card.json');
     await _pump(tester, doc, <String, Object?>{
       'headline': '当前高峰时段',
       'tone': 'warning',
@@ -82,7 +88,7 @@ void main() {
 
   testWidgets('system info compact fits', (tester) async {
     final doc = _doc(
-      'plugins/official/com.dobuilder.system_info/card.json',
+      '$pluginSourceRoot/com.dobuilder.system_info/card.json',
       allowed: kDashboardHostActions,
     );
     await _pump(tester, doc, <String, Object?>{
@@ -100,7 +106,7 @@ void main() {
 
   testWidgets('opencode window compact fits', (tester) async {
     final doc = _doc(
-      'plugins/official/com.dobuilder.opencode/card_window.json',
+      '$pluginSourceRoot/com.dobuilder.opencode/card_window.json',
       allowed: kDashboardHostActions,
     );
     await _pump(tester, doc, <String, Object?>{
@@ -112,7 +118,7 @@ void main() {
 
   testWidgets('opencode summary compact fits', (tester) async {
     final doc = _doc(
-      'plugins/official/com.dobuilder.opencode/card_summary.json',
+      '$pluginSourceRoot/com.dobuilder.opencode/card_summary.json',
       allowed: kDashboardHostActions,
     );
     await _pump(tester, doc, <String, Object?>{

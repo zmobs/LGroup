@@ -3,8 +3,13 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/app_flow_harness.dart';
 import '../support/sidebar_navigation.dart';
+import '../support/plugin_source.dart';
 
 void main() {
+  if (!pluginSourceAvailable) {
+    test('缺少 ../../lg-plugin', () {}, skip: 'lg-plugin 未检出，跳过官方插件包用例');
+    return;
+  }
   late MemoryDiaryRepository diaryRepository;
 
   setUpAll(initAppFlowTestDatabase);
@@ -21,7 +26,7 @@ void main() {
       database,
       diaryRepository,
       // 清理插件已迁到官方市场包，默认不随包分发；这里按已安装状态验证卡片。
-      installPlugins: const <String>['plugins/official/com.dobuilder.cleaner'],
+      installPlugins: const <String>['$pluginSourceRoot/com.dobuilder.cleaner'],
     );
 
     await tapSidebarSection(tester, NavSectionId.plugins);

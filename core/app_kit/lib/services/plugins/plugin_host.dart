@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dobuilder_plugin_core/plugin_core.dart';
-import 'package:flutter/services.dart' show rootBundle;
 
 import '../../core/app_info.dart';
 import '../../core/app_logger.dart';
@@ -99,13 +98,11 @@ final class PluginLoadFailure {
       version.isEmpty ? '$pluginId：$reason' : '$pluginId v$version：$reason';
 }
 
-/// 扫描内置与已安装插件，返回合并后的目录。
+/// 扫描已安装插件，返回合并后的目录。
 ///
-/// 同 id 时已安装版本更高就覆盖内置；加载失败只影响该插件，不阻塞其他插件。
+/// 同 id 时已安装版本更高就覆盖内置页面描述；加载失败只影响该插件，不阻塞其他插件。
 final class PluginHost {
   const PluginHost._();
-
-  static const String builtinIndexAsset = 'assets/plugins/index.json';
 
   static Future<List<PluginHostEntry>> load({
     required Directory dataDirectory,
@@ -120,18 +117,6 @@ final class PluginHost {
     final version = PluginVersion.tryParse(appVersion ?? AppInfo.version);
 
     final entries = <String, PluginHostEntry>{};
-    final builtinEntries = await _loadBuiltin(
-      registry: registry,
-      role: resolvedRole,
-      platformId: resolvedPlatform,
-      appVersion: version,
-    );
-    final builtinPackageIds = <String>{
-      for (final entry in builtinEntries) entry.manifest.id,
-    };
-    for (final entry in builtinEntries) {
-      entries[entry.manifest.id] = entry;
-    }
     final revocations = await PluginRevocationStore(dataDirectory).load();
     for (final entry in await _loadInstalled(
       dataDirectory: dataDirectory,
@@ -161,10 +146,8 @@ final class PluginHost {
       }
       final existing = entries[manifestId];
       if (existing != null) {
-        // 有内置包的插件已在上面按“已安装版本 >= 内置包版本”合并过，这里不再
-        // 用应用版本参与比较。只有纯合成条目才把应用版本当作内置版本。
+        // 纯合成条目把应用版本当作内置版本，市场包要覆盖它就不能低于应用版本。
         final installedIsOlder =
-            !builtinPackageIds.contains(manifestId) &&
             existing.source == PluginEntrySource.installed &&
             version != null &&
             existing.manifest.version < version;
@@ -185,18 +168,18 @@ final class PluginHost {
     return result;
   }
 
-  /// 内置页面插件在市场里的稳定 id；与 `assets/plugins` 包的 id 同一命名空间。
+  /// 内置页面插件在市场里的稳定 id（`com.dobuilder.<builtinId>`）。
   static String _builtinManifestId(String builtinId) =>
       'com.dobuilder.$builtinId';
 
   /// 把 `PluginCatalog` 的内置页面插件包装成目录条目。
   ///
-  /// 这是「一份目录」的兜底：没有发布声明式包的内置插件仍然出现在插件页、
-  /// 插件管理与市场对照里，只是页面走 [PluginRegistry] 的 Dart 实现。
+  /// 这是「一份目录」的兜底：内置页面插件仍然出现在插件页、插件管理与市场对照里，
+  /// 只是页面走 [PluginRegistry] 的 Dart 实现。当前 `PluginCatalog.all` 为空，
+  /// 该通道只为旧版内置插件保留。
   ///
   /// 合成条目没有独立包版本，这里用应用版本充当内置版本：市场包要覆盖它，
-  /// 版本号不能低于应用版本。`assets/plugins` 下存在 manifest 的内置包在
-  /// [load] 的合并阶段已按包版本处理，不会走到这条规则。
+  /// 版本号不能低于应用版本。
   static PluginHostEntry _builtinEntry(
     PluginDescriptor descriptor, {
     required PluginRole? role,
@@ -249,46 +232,6 @@ final class PluginHost {
       TerminalRole.primary => PluginRole.primary,
       TerminalRole.satellite => PluginRole.satellite,
     };
-  }
-
-  static Future<List<PluginHostEntry>> _loadBuiltin({
-    required PluginUiActionRegistry registry,
-    required PluginRole? role,
-    required String? platformId,
-    required PluginVersion? appVersion,
-  }) async {
-    final indexRaw = await _readAsset(builtinIndexAsset);
-    if (indexRaw == null) {
-      return const <PluginHostEntry>[];
-    }
-    final decoded = _decode(indexRaw);
-    final ids = decoded is Map ? decoded['plugins'] : null;
-    if (ids is! List) {
-      return const <PluginHostEntry>[];
-    }
-    final result = <PluginHostEntry>[];
-    for (final rawId in ids.whereType<String>()) {
-      final id = rawId.trim();
-      if (id.isEmpty) {
-        continue;
-      }
-      final assets = PluginPackageAssets.asset('assets/plugins/$id');
-      final entry = await _loadPackage(
-        source: PluginEntrySource.builtin,
-        trust: PluginTrust.builtin,
-        assets: assets,
-        registry: registry,
-        role: role,
-        platformId: platformId,
-        appVersion: appVersion,
-        readManifest: () => assets.readText('manifest.json'),
-        readFile: assets.readText,
-      );
-      if (entry != null) {
-        result.add(entry);
-      }
-    }
-    return result;
   }
 
   static Future<List<PluginHostEntry>> _loadInstalled({
@@ -640,15 +583,6 @@ final class PluginHost {
       return jsonDecode(raw);
     } catch (error) {
       AppLogger.instance.warn('PluginHost', '插件 JSON 解析失败：$error');
-      return null;
-    }
-  }
-
-  static Future<String?> _readAsset(String path) async {
-    try {
-      return await rootBundle.loadString(path);
-    } catch (error) {
-      AppLogger.instance.debug('PluginHost', '读取内置插件资源失败 $path：$error');
       return null;
     }
   }

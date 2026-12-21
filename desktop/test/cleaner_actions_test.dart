@@ -9,6 +9,8 @@ import 'package:dobuilder_plugin_core/plugin_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/plugin_source.dart';
+
 class _FakeCleanerRunner implements CleanerActionRunner {
   _FakeCleanerRunner(this._categories, this.results);
 
@@ -55,6 +57,10 @@ PluginInvocationContext _context() {
 }
 
 void main() {
+  if (!pluginSourceAvailable) {
+    test('缺少 ../../lg-plugin', () {}, skip: 'lg-plugin 未检出，跳过官方插件包用例');
+    return;
+  }
   group('清理宿主动作', () {
     late _FakeCleanerRunner runner;
 
@@ -175,7 +181,7 @@ void main() {
       );
       final parsed = parsePluginUiDocument(
         jsonDecode(
-          File('plugins/official/com.dobuilder.cleaner/ui.json')
+          File('$pluginSourceRoot/com.dobuilder.cleaner/ui.json')
               .readAsStringSync(),
         ),
         allowedActions: <String>{

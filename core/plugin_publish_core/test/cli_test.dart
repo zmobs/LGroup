@@ -24,7 +24,7 @@ void main() {
         name: 'release-plugin',
         status: 'completed',
         conclusion: 'success',
-        headBranch: 'v1.0.0',
+        headBranch: 'com.example.demo-v1.0.0',
         headSha: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
         htmlUrl: 'https://github.com/acme/demo/actions/runs/7',
       ),
@@ -84,7 +84,10 @@ void main() {
     final decoded = jsonDecode(out) as Map<String, Object?>;
     expect(decoded['ok'], isTrue);
     final registry = PluginRepoRegistry(config.registryFile);
-    expect((await registry.find('com.example.demo'))?.latestTag, 'v1.0.0');
+    expect(
+      (await registry.find('com.example.demo'))?.latestTag,
+      'com.example.demo-v1.0.0',
+    );
   });
 
   test('pack 本地生成 universal zip 与纯 SHA256 旁路', () async {
@@ -156,7 +159,7 @@ void main() {
       const PluginRepoRecord(
         id: 'com.example.demo',
         repo: 'acme/demo',
-        latestTag: 'v1.0.0',
+        latestTag: 'com.example.demo-v1.0.0',
         marketStatus: 'released',
       ),
     );

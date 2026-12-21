@@ -8,10 +8,15 @@ import 'package:dobuilder_plugin_core/plugin_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/temp_dir.dart';
+import 'support/plugin_source.dart';
 
 /// 二维码已迁为随包分发插件：默认不安装，安装后进入统一目录与快捷入口，
 /// 卸载后页面、快捷入口一起消失。
 void main() {
+  if (!pluginSourceAvailable) {
+    test('缺少 ../../lg-plugin', () {}, skip: 'lg-plugin 未检出，跳过官方插件包用例');
+    return;
+  }
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('二维码随包分发：默认未安装，安装可用，卸载后入口消失', () async {
@@ -30,7 +35,7 @@ void main() {
     );
 
     final manifest = await catalog.installFromDirectory(
-      'plugins/official/com.dobuilder.qr_code',
+      '$pluginSourceRoot/com.dobuilder.qr_code',
       allowReservedIds: true,
     );
     expect(manifest.id, 'com.dobuilder.qr_code');

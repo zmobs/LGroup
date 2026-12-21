@@ -7,6 +7,8 @@ import 'package:dobuilder_plugin_core/plugin_core.dart';
 import 'package:dobuilder_plugin_ui_runtime/dobuilder_plugin_ui_runtime.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/plugin_source.dart';
+
 final class _FakeHostDispatcher implements PluginActionDispatcher {
   @override
   Future<PluginActionResult> dispatch(
@@ -32,8 +34,14 @@ PluginUiNode? _find(PluginUiNode node, String type) {
 }
 
 void main() {
+  if (!pluginSourceAvailable) {
+    test('缺少 ../../lg-plugin', () {}, skip: 'lg-plugin 未检出，跳过官方插件包用例');
+    return;
+  }
   test('SQLite 试点脚本能返回组件树', () async {
-    final directory = Directory('plugins/official/com.dobuilder.sqlite_editor');
+    final directory = Directory(
+      '$pluginSourceRoot/com.dobuilder.sqlite_editor',
+    );
     final manifestResult = parsePluginManifest(
       jsonDecode(File('${directory.path}/manifest.json').readAsStringSync()),
     );

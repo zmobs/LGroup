@@ -1,6 +1,3 @@
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:do_builder/composition/plugin_registry.dart';
 import 'package:dobuilder_app_kit/services/plugins/plugin_actions.dart';
 import 'package:dobuilder_app_kit/services/plugins/plugin_descriptor.dart';
@@ -33,10 +30,7 @@ void main() {
     }
   });
 
-  test('内置目录、资产索引与注册表一一对应', () {
-    final decoded =
-        jsonDecode(File('assets/plugins/index.json').readAsStringSync()) as Map;
-    final indexed = (decoded['plugins'] as List).cast<String>().toSet();
+  test('内置目录与注册表都为空，插件全部随包/市场分发', () {
     final catalog = <String>{
       for (final plugin in PluginCatalog.all) 'com.dobuilder.${plugin.id}',
     };
@@ -46,12 +40,8 @@ void main() {
 
     expect(catalog, hasLength(PluginCatalog.all.length), reason: '目录里有重复插件');
     expect(registry, hasLength(PluginRegistry.all.length), reason: '注册表里有重复插件');
-    expect(
-      indexed,
-      catalog,
-      reason: 'assets/plugins/index.json 与 PluginCatalog 不一致',
-    );
     expect(registry, catalog, reason: 'PluginRegistry.all 与 PluginCatalog 不一致');
+    expect(catalog, isEmpty, reason: '官方插件已全部移出内置目录');
     expect(catalog, isNot(contains('com.dobuilder.system_info')));
     expect(catalog, isNot(contains('com.dobuilder.network')));
     expect(catalog, isNot(contains('com.dobuilder.music_player')));

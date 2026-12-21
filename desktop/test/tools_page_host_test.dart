@@ -8,8 +8,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/temp_dir.dart';
+import 'support/plugin_source.dart';
 
 void main() {
+  if (!pluginSourceAvailable) {
+    test('缺少 ../../lg-plugin', () {}, skip: 'lg-plugin 未检出，跳过官方插件包用例');
+    return;
+  }
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUp(() {
@@ -33,7 +38,7 @@ void main() {
       final catalog = PluginCatalogService.instance;
       await catalog.load(dataDirectory: data);
       await catalog.installFromDirectory(
-        'plugins/official/com.dobuilder.cleaner',
+        '$pluginSourceRoot/com.dobuilder.cleaner',
         allowReservedIds: true,
       );
     });
@@ -73,7 +78,7 @@ void main() {
       final catalog = PluginCatalogService.instance;
       await catalog.load(dataDirectory: data);
       await catalog.installFromDirectory(
-        'plugins/official/com.dobuilder.qr_code',
+        '$pluginSourceRoot/com.dobuilder.qr_code',
         allowReservedIds: true,
       );
     });

@@ -9,6 +9,8 @@ import 'package:dobuilder_plugin_core/plugin_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/plugin_source.dart';
+
 class _FakeHostsService extends HostsService {
   _FakeHostsService(this.text)
     : super(filePath: r'C:\Windows\System32\drivers\etc\hosts');
@@ -51,6 +53,10 @@ Map<String, Object?> _entry(HostsEntry entry) {
 }
 
 void main() {
+  if (!pluginSourceAvailable) {
+    test('缺少 ../../lg-plugin', () {}, skip: 'lg-plugin 未检出，跳过官方插件包用例');
+    return;
+  }
   const sample = '127.0.0.1 localhost\n# 10.0.0.1 disabled.local\n';
   final entries = HostsService.parse(sample);
 
@@ -168,7 +174,7 @@ void main() {
       final service = _FakeHostsService('127.0.0.1 localhost\n');
       final parsed = parsePluginUiDocument(
         jsonDecode(
-          File('plugins/official/com.dobuilder.hosts/ui.json')
+          File('$pluginSourceRoot/com.dobuilder.hosts/ui.json')
               .readAsStringSync(),
         ),
         allowedActions: <String>{

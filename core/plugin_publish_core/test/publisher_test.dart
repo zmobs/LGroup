@@ -26,7 +26,7 @@ void main() {
         name: 'release-plugin',
         status: 'completed',
         conclusion: 'success',
-        headBranch: 'v1.0.0',
+        headBranch: 'com.example.demo-v1.0.0',
         headSha: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
         htmlUrl: 'https://github.com/acme/demo/actions/runs/7',
       ),
@@ -53,7 +53,7 @@ void main() {
       directory: pluginDir.path,
       version: '1.0.0',
     );
-    expect(outcome.tag, 'v1.0.0');
+    expect(outcome.tag, 'com.example.demo-v1.0.0');
     expect(outcome.repo, 'acme/demo');
     expect(outcome.verification.ok, isTrue);
     expect(outcome.run?.id, 7);
@@ -62,12 +62,12 @@ void main() {
     expect(github.runFetches, 1);
 
     final record = await registry.find('com.example.demo');
-    expect(record?.latestTag, 'v1.0.0');
+    expect(record?.latestTag, 'com.example.demo-v1.0.0');
     expect(record?.marketStatus, 'released');
   });
 
   test('release：tag 指向别的提交时拒绝', () async {
-    git.tags['v1.0.0'] = 'other';
+    git.tags['com.example.demo-v1.0.0'] = 'other';
     await expectLater(
       publisher.release(directory: pluginDir.path, version: '1.0.0'),
       throwsA(
@@ -137,11 +137,71 @@ void main() {
     );
     expect(outcome.registered, isTrue);
     expect(outcome.sync.artifacts, isNotEmpty);
-    expect(market.calls, contains('sync:com.example.demo:v1.0.0'));
+    expect(
+      market.calls,
+      contains('sync:com.example.demo:com.example.demo-v1.0.0'),
+    );
     expect(market.calls, contains('publish:com.example.demo:1.0.0'));
     final record = await registry.find('com.example.demo');
     expect(record?.marketVersion, '1.0.0');
     expect(record?.marketStatus, 'published');
+  });
+
+  test('publish：没有仓库但有本地目录时走本地直传，不碰 GitHub', () async {
+    final outcome = await publisher.publish(
+      pluginId: 'com.example.demo',
+      version: '1.0.0',
+      directory: pluginDir.path,
+    );
+    expect(outcome.tag, 'local');
+    expect(outcome.repo, isEmpty);
+    expect(market.calls, contains('putVersion:com.example.demo:1.0.0'));
+    expect(
+      market.calls,
+      contains('putArtifact:com.example.demo:1.0.0:universal'),
+    );
+    expect(market.calls, contains('publish:com.example.demo:1.0.0'));
+    final record = await registry.find('com.example.demo');
+    expect(record?.latestTag, 'local');
+    expect(record?.marketVersion, '1.0.0');
+  });
+
+  test('publish：既没有仓库也没有目录时报参数错误', () async {
+    await expectLater(
+      publisher.publish(pluginId: 'com.example.demo', version: '1.0.0'),
+      throwsA(
+        isA<PluginPublishException>().having(
+          (error) => error.code,
+          'code',
+          'usage',
+        ),
+      ),
+    );
+  });
+
+  test('release：tag 带插件 id，同一仓库可放多个插件', () async {
+    final other = writeDemoPlugin(id: 'com.example.other', name: '另一个插件');
+    addTearDown(() => other.deleteSync(recursive: true));
+    final first = await publisher.release(
+      directory: pluginDir.path,
+      version: '1.0.0',
+    );
+    github.release = demoRelease(id: 'com.example.other');
+    github.assets
+      ..clear()
+      ..addAll(
+        releaseAssetBytes(
+          github.release!,
+          manifest: demoManifest(id: 'com.example.other'),
+        ),
+      );
+    final second = await publisher.release(
+      directory: other.path,
+      version: '1.0.0',
+    );
+    expect(first.tag, 'com.example.demo-v1.0.0');
+    expect(second.tag, 'com.example.other-v1.0.0');
+    expect(first.tag, isNot(second.tag));
   });
 
   test('shipLocal：本地打包 universal zip、直传市场并写台账', () async {
@@ -183,7 +243,7 @@ void main() {
       const PluginRepoRecord(
         id: 'com.example.demo',
         repo: 'acme/demo',
-        latestTag: 'v1.0.0',
+        latestTag: 'com.example.demo-v1.0.0',
         marketStatus: 'released',
       ),
     );

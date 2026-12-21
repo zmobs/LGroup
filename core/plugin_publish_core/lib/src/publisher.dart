@@ -134,6 +134,19 @@ final class LocalShipOutcome {
   };
 }
 
+/// 本地直传（不经过 GitHub）的中间结果。
+final class _LocalUpload {
+  const _LocalUpload({
+    required this.pack,
+    required this.registered,
+    required this.publish,
+  });
+
+  final PluginPackResult pack;
+  final bool registered;
+  final PublishOutcome publish;
+}
+
 /// `status` 一行：本地台账 + GitHub Release + 市场版本 + 本机安装态。
 final class PluginStatus {
   const PluginStatus({
@@ -278,7 +291,7 @@ final class PluginPublisher {
       );
     }
     final head = await git.headSha();
-    final tag = 'v$normalized';
+    final tag = _releaseTag(manifest.id, normalized);
     final existingTagCommit = await git.tagCommit(tag);
     if (existingTagCommit != null && existingTagCommit != head) {
       throw PluginPublishException(
@@ -413,9 +426,12 @@ final class PluginPublisher {
       }
     }
     final resolvedRepo = (repo ?? record?.repo ?? '').trim();
-    if (resolvedRepo.isEmpty) {
+    final localDirectory = (directory ?? '').trim();
+    if (resolvedRepo.isEmpty && localDirectory.isEmpty) {
       throw const PluginPublishException(
-        '不知道插件仓库：先 release 一次写入台账，或传 --repo owner/name',
+        '不知道插件仓库：本地插件用 pluginctl ship <目录>，'
+        '或给 publish 传 --dir <目录> 走本地直传；'
+        'GitHub 路径需要 --repo owner/name',
         code: 'usage',
         exitCode: 2,
       );
@@ -425,7 +441,20 @@ final class PluginPublisher {
     final displayDescription =
         (description ?? record?.description ?? package?.description ?? '')
             .trim();
-    final resolvedTag = (tag ?? 'v$normalized').trim();
+
+    // 没有仓库时走纯本地直传：打包 → 登记 → 上传 → 上架，完全不碰 GitHub。
+    if (resolvedRepo.isEmpty) {
+      final upload = await _uploadLocal(
+        pluginId: pluginId,
+        directory: Directory(localDirectory),
+        version: normalized,
+        name: displayName.isEmpty ? pluginId : displayName,
+        description: displayDescription,
+      );
+      return upload.publish;
+    }
+
+    final resolvedTag = (tag ?? _releaseTag(pluginId, normalized)).trim();
 
     final created = await market.register(
       id: pluginId,
@@ -492,66 +521,14 @@ final class PluginPublisher {
     );
     final manifest = pack.package.manifest;
     final record = await registry.find(manifest.id);
-    final resolvedRepo = (repo ?? record?.repo ?? '').trim();
-    final displayName = manifest.name.trim().isEmpty
-        ? manifest.id
-        : manifest.name;
-    final created = await market.register(
-      id: manifest.id,
-      name: displayName,
+    final upload = await _uploadLocal(
+      pluginId: manifest.id,
+      directory: pluginDir,
+      version: normalized,
+      name: manifest.name.trim().isEmpty ? manifest.id : manifest.name,
       description: manifest.description,
-      repo: resolvedRepo,
-    );
-    await market.putVersion(
-      id: manifest.id,
-      version: normalized,
-      manifest: pack.package.manifestJson,
-      ui: pack.package.uiJson,
-    );
-    final artifact = await market.putArtifact(
-      id: manifest.id,
-      version: normalized,
-      target: pack.target,
-      sha256: pack.sha256,
-      bytes: pack.bytes,
-    );
-    await market.publish(id: manifest.id, version: normalized);
-
-    MarketResolveInfo? resolved;
-    final target = _currentTarget();
-    if (target != null) {
-      resolved = await market.resolve(
-        manifest.id,
-        platform: target.$1,
-        arch: target.$2,
-      );
-    }
-    final sync = MarketSyncInfo(
-      pluginId: manifest.id,
-      version: normalized,
-      tag: 'local',
-      status: 'draft',
-      artifacts: <MarketArtifactInfo>[artifact],
-    );
-    final publish = PublishOutcome(
-      pluginId: manifest.id,
-      version: normalized,
-      tag: 'local',
-      repo: resolvedRepo,
-      registered: created,
-      sync: sync,
-      resolved: resolved,
-    );
-    await registry.upsert(
-      (record ?? PluginRepoRecord(id: manifest.id, repo: resolvedRepo))
-          .copyWith(
-            repo: resolvedRepo,
-            name: displayName,
-            description: manifest.description,
-            latestTag: 'local',
-            marketVersion: normalized,
-            marketStatus: 'published',
-          ),
+      repo: (repo ?? record?.repo ?? '').trim(),
+      pack: pack,
     );
     return LocalShipOutcome(
       pluginId: manifest.id,
@@ -560,9 +537,92 @@ final class PluginPublisher {
       fileName: pack.fileName,
       sha256: pack.sha256,
       size: pack.size,
-      registered: created,
-      publish: publish,
+      registered: upload.registered,
+      publish: upload.publish,
     );
+  }
+
+  /// 本地直传的公共实现：打包结果 → 市场登记 → 上传 → 上架 → 写台账。
+  ///
+  /// 不要求 git、GitHub 或 tag；`repo` 只是可选的台账信息。
+  Future<_LocalUpload> _uploadLocal({
+    required String pluginId,
+    required Directory directory,
+    required String version,
+    required String name,
+    required String description,
+    String repo = '',
+    PluginPackResult? pack,
+  }) async {
+    final packed =
+        pack ?? await packPluginPackage(directory: directory, version: version);
+    if (packed.package.manifest.id != pluginId) {
+      throw PluginPublishException(
+        '目录里的 manifest.id=${packed.package.manifest.id} '
+        '与 $pluginId 不一致',
+        code: 'plugin_invalid',
+        exitCode: 8,
+      );
+    }
+    final record = await registry.find(pluginId);
+    final resolvedRepo = repo.trim();
+    final created = await market.register(
+      id: pluginId,
+      name: name,
+      description: description,
+      repo: resolvedRepo,
+    );
+    await market.putVersion(
+      id: pluginId,
+      version: version,
+      manifest: packed.package.manifestJson,
+      ui: packed.package.uiJson,
+    );
+    final artifact = await market.putArtifact(
+      id: pluginId,
+      version: version,
+      target: packed.target,
+      sha256: packed.sha256,
+      bytes: packed.bytes,
+    );
+    await market.publish(id: pluginId, version: version);
+
+    MarketResolveInfo? resolved;
+    final target = _currentTarget();
+    if (target != null) {
+      resolved = await market.resolve(
+        pluginId,
+        platform: target.$1,
+        arch: target.$2,
+      );
+    }
+    final sync = MarketSyncInfo(
+      pluginId: pluginId,
+      version: version,
+      tag: 'local',
+      status: 'draft',
+      artifacts: <MarketArtifactInfo>[artifact],
+    );
+    final publish = PublishOutcome(
+      pluginId: pluginId,
+      version: version,
+      tag: 'local',
+      repo: resolvedRepo,
+      registered: created,
+      sync: sync,
+      resolved: resolved,
+    );
+    await registry.upsert(
+      (record ?? PluginRepoRecord(id: pluginId, repo: resolvedRepo)).copyWith(
+        repo: resolvedRepo,
+        name: name,
+        description: description,
+        latestTag: 'local',
+        marketVersion: version,
+        marketStatus: 'published',
+      ),
+    );
+    return _LocalUpload(pack: packed, registered: created, publish: publish);
   }
 
   /// `release` + `publish`。Release 成功但上架失败时，保留 release 结果并报错。
@@ -636,7 +696,9 @@ final class PluginPublisher {
       }
       var assets = 0;
       var error = '';
-      if (record.repo.isNotEmpty && record.latestTag.isNotEmpty) {
+      if (record.repo.isNotEmpty &&
+          record.latestTag.isNotEmpty &&
+          record.latestTag != 'local') {
         try {
           final release = await github.getReleaseByTag(
             record.repo,
@@ -841,6 +903,10 @@ final class PluginPublisher {
     }
     return runs.first;
   }
+
+  /// 一个仓库可以放多个插件，所以 tag 必须带插件 id，避免同版本撞名。
+  static String _releaseTag(String pluginId, String version) =>
+      '$pluginId-v$version';
 
   Future<String> _resolveRepo({
     required String? explicit,

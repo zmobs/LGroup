@@ -460,7 +460,8 @@ Future<int> runPluginPublishCli(
         final version = (parsed.options['version'] ?? '').trim();
         if (id.isEmpty || version.isEmpty) {
           throw const PluginPublishException(
-            'publish 需要插件 id 与版本：pluginctl publish <id> --version 1.0.0',
+            'publish 需要插件 id 与版本：'
+            'pluginctl publish <id> --version 1.0.0 [--dir <目录>]',
             code: 'usage',
             exitCode: 2,
           );
@@ -967,8 +968,8 @@ const String _usage = '''
   ship <目录> --version 1.0.0     本地打包 → 市场登记/上传/上架（默认，日常用这一条）
   ship <目录> --version 1.0.0 --github
                                   GitHub Release 路径：release + publish（原生构建插件）
-  publish <id> --version 1.0.0    将已发布的 GitHub tag 同步到市场并上架
-  release <目录> --version 1.0.0  GitHub 路径：建/推 tag → 等 Actions → 校验 Release
+  publish <id> --version 1.0.0    同步 GitHub tag 到市场；加 --dir <目录> 则本地直传
+  release <目录> --version 1.0.0  GitHub 路径（可选）：建/推 tag → 等 Actions → 校验
   repo create <id> --owner <o>    从模板仓库新建插件仓库（默认私有，可选）
   clone <id|owner/repo> --dir <目录>
                                   克隆插件仓库到本地（可选）
@@ -983,11 +984,12 @@ const String _usage = '''
   --group <分组>          docs 只显示某个分组（如 sqlite）
   --github                ship 使用 GitHub Release 路径（默认本地打包直传）
   --repo owner/name       插件仓库（可选；本地直传可留空）
+  --dir <目录>            插件目录（publish 本地直传、push 等命令用）
   --from <目录>           init 用的本地模板目录（默认找 plugin-template）
   --force                 init 允许覆盖非空目录
   --message <文本>        push 的提交信息
   --branch <分支>         push 初始化/推送用的分支，默认 main
-  --tag v1.0.0            市场同步用的 tag（默认 v<version>）
+  --tag <id>-v<ver>       市场同步用的 tag（默认 <插件id>-v<version>；本地直传为 local）
   --targets windows-x64,macos-arm64
                            期望的 Release 产物（默认至少一个 zip；--github 路径）
   --template owner/name   repo create 的模板仓库（默认 <owner>/dobuilder-plugin-template）
@@ -1003,7 +1005,7 @@ const String _usage = '''
   --server <url>          市场 Worker 地址（默认读 config.json / chat.laizutuan.com）
 
 凭据（不接受命令行参数）：
-  GitHub（仅 release / publish / ship --github 需要）：
+  GitHub（仅 release / publish 的 GitHub 路径 / ship --github 需要）：
           DOBUILDER_GITHUB_TOKEN → GH_TOKEN → ~/.config/dobuilder/github_token
           → git credential fill（系统 Git 凭据，GIT_TERMINAL_PROMPT=0）
   市场（pack 不需要；ship / publish 需要）：

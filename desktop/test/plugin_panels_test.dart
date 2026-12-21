@@ -4,34 +4,31 @@ import 'dart:io';
 import 'package:dobuilder_plugin_core/plugin_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// 守内置插件包（`assets/plugins`）的面板声明：面板指向的卡片/配置界面必须
+import 'support/plugin_source.dart';
+
+/// 守官方插件包（`../lg-plugin`）的面板声明：面板指向的卡片/配置界面必须
 /// 真实存在，指标/数据源/tick 的引用关系在加载前就能判断对错。
 void main() {
-  final indexFile = File('assets/plugins/index.json');
+  if (!pluginSourceAvailable) {
+    test('缺少 ../../lg-plugin', () {}, skip: 'lg-plugin 未检出，跳过官方插件包用例');
+    return;
+  }
 
-  test('内置插件包声明的面板文件都存在且引用合法', () {
-    expect(indexFile.existsSync(), isTrue);
-    final index = jsonDecode(indexFile.readAsStringSync()) as Map;
-    final plugins = (index['plugins'] as List).cast<String>();
-    // 官方插件已改为市场分发，内置包列表可以为空；有包时继续校验面板引用。
-    if (plugins.isEmpty) {
-      return;
-    }
+  test('官方插件包声明的面板文件都存在且引用合法', () {
+    final directories = pluginSourceDirectories();
+    expect(directories, isNotEmpty, reason: '$pluginSourceRoot 下没有插件目录');
 
     final panelIds = <String>{};
-    for (final id in plugins) {
-      final directory = 'assets/plugins/$id';
-      final manifestFile = File('$directory/manifest.json');
-      if (!manifestFile.existsSync()) {
-        continue;
-      }
+    for (final directory in directories) {
+      final path = directory.path;
+      final manifestFile = File('$path/manifest.json');
       final parsed = parsePluginManifest(
         jsonDecode(manifestFile.readAsStringSync()),
       );
       expect(
         parsed.issues.where((issue) => issue.isError),
         isEmpty,
-        reason: '$directory/manifest.json 校验失败',
+        reason: '$path/manifest.json 校验失败',
       );
       final manifest = parsed.value!;
       for (final panel in manifest.dashboardPanels) {
@@ -43,17 +40,17 @@ void main() {
         final cardPath = panel.cardPath;
         if (cardPath != null) {
           expect(
-            File('$directory/$cardPath').existsSync(),
+            File('$path/$cardPath').existsSync(),
             isTrue,
-            reason: '$directory 缺少卡片 $cardPath',
+            reason: '$path 缺少卡片 $cardPath',
           );
         }
         final settingsPath = panel.settingsPath;
         if (settingsPath != null) {
           expect(
-            File('$directory/$settingsPath').existsSync(),
+            File('$path/$settingsPath').existsSync(),
             isTrue,
-            reason: '$directory 缺少配置界面 $settingsPath',
+            reason: '$path 缺少配置界面 $settingsPath',
           );
         }
         final tick = panel.tick;
@@ -71,39 +68,13 @@ void main() {
   test('系统信息与额度面板保留原有的面板与指标 id', () {
     // 面板 id 会写进用户顶部槽位配置，迁移到 manifest 时不能改名。
     final declared = <String, PluginDashboardPanel>{};
-    final indexes = <({String root, String key})>[
-      (root: 'assets/plugins', key: 'assets/plugins/index.json'),
-      (root: 'plugins/official', key: 'plugins/official/index.json'),
-    ];
-    for (final source in indexes) {
-      final file = File(source.key);
-      if (!file.existsSync()) {
-        continue;
-      }
-      final index = jsonDecode(file.readAsStringSync());
-      if (index is! Map) {
-        continue;
-      }
-      for (final raw in index['plugins'] as List? ?? const <Object?>[]) {
-        final id = raw is String
-            ? raw
-            : raw is Map && raw['path'] is String
-            ? raw['path'] as String
-            : null;
-        if (id == null) {
-          continue;
-        }
-        final manifestFile = File('${source.root}/$id/manifest.json');
-        if (!manifestFile.existsSync()) {
-          continue;
-        }
-        final manifest = parsePluginManifest(
-          jsonDecode(manifestFile.readAsStringSync()),
-        ).value;
-        for (final panel
-            in manifest?.dashboardPanels ?? const <PluginDashboardPanel>[]) {
-          declared[panel.id] = panel;
-        }
+    for (final directory in pluginSourceDirectories()) {
+      final manifest = parsePluginManifest(
+        jsonDecode(File('${directory.path}/manifest.json').readAsStringSync()),
+      ).value;
+      for (final panel
+          in manifest?.dashboardPanels ?? const <PluginDashboardPanel>[]) {
+        declared[panel.id] = panel;
       }
     }
 

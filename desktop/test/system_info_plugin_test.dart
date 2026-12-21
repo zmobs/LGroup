@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/plugin_panel_fixtures.dart';
+import 'support/plugin_source.dart';
 
 class _MemoryConfig extends AppConfig {
   _MemoryConfig() : super(rootDirectory: Directory.systemTemp);
@@ -45,7 +46,7 @@ class _NoopDispatcher implements PluginActionDispatcher {
 }
 
 PluginUiDocument _cardDocument() {
-  final raw = File('plugins/official/com.dobuilder.system_info/card.json');
+  final raw = File('$pluginSourceRoot/com.dobuilder.system_info/card.json');
   final result = parsePluginUiDocument(
     jsonDecode(raw.readAsStringSync()),
     allowedActions: const <String>{'dashboard.open_settings'},
@@ -61,6 +62,10 @@ Map<String, Object?> _metric(double ratio, String status) => <String, Object?>{
 };
 
 void main() {
+  if (!pluginSourceAvailable) {
+    test('缺少 ../../lg-plugin', () {}, skip: 'lg-plugin 未检出，跳过官方插件包用例');
+    return;
+  }
   test('normalizes the interval from config', () {
     expect(SystemInfoService.normalizeInterval(null), 5);
     expect(SystemInfoService.normalizeInterval('8'), 5);
@@ -121,7 +126,7 @@ void main() {
 
   test('keeps the streaming dashboard source and manifest card', () {
     final panel = builtinDeclaredPanel(DashboardCatalog.systemInfoPanelId);
-    expect(panel, isNotNull, reason: '面板应由 plugins/official manifest 声明');
+    expect(panel, isNotNull, reason: '面板应由 lg-plugin manifest 声明');
     expect(panel!.dataSource, DashboardCatalog.systemInfoPanelId);
     expect(panel.cardPath, 'card.json');
     expect(panel.settingsPath, 'ui.json');

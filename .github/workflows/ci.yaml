@@ -31,6 +31,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # 官方插件源码在独立仓库 lg-plugin；拿不到时插件用例会 skip。
+      # 配置仓库 Variables.DOBUILDER_PLUGINS_REPO（如 owner/lg-plugin）与
+      # Secrets.DOBUILDER_PLUGINS_TOKEN（私有仓需要）。
+      - name: Checkout plugin sources (optional)
+        uses: actions/checkout@v4
+        continue-on-error: true
+        with:
+          repository: ${{ vars.DOBUILDER_PLUGINS_REPO }}
+          token: ${{ secrets.DOBUILDER_PLUGINS_TOKEN }}
+          path: lg-plugin
+
       # windows-latest 不自带 unzip，而 subosito/flutter-action 的 setup.sh 依赖它。
       - name: Ensure unzip is available
         shell: pwsh

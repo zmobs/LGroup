@@ -12,6 +12,8 @@ import 'package:dobuilder_plugin_core/plugin_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/plugin_source.dart';
+
 /// 启动项管理的假服务：不碰真实注册表，只记录调用。
 class _FakeStartupService extends StartupItemService {
   _FakeStartupService(this.items);
@@ -64,6 +66,10 @@ PluginInvocationContext _context() {
 }
 
 void main() {
+  if (!pluginSourceAvailable) {
+    test('缺少 ../../lg-plugin', () {}, skip: 'lg-plugin 未检出，跳过官方插件包用例');
+    return;
+  }
   group('启动项插件包', () {
     test('只从市场包分发：未安装时不在插件目录，安装后可用，卸载后消失', () async {
       TestWidgetsFlutterBinding.ensureInitialized();
@@ -78,7 +84,7 @@ void main() {
         expect(catalog.entryFor('com.dobuilder.startup'), isNull);
 
         final manifest = await catalog.installFromDirectory(
-          'plugins/official/com.dobuilder.startup',
+          '$pluginSourceRoot/com.dobuilder.startup',
           allowReservedIds: true,
         );
         expect(manifest.id, 'com.dobuilder.startup');
@@ -106,7 +112,7 @@ void main() {
     });
 
     test('UI 文档自身可解析（声明式页面无错误）', () {
-      final raw = File('plugins/official/com.dobuilder.startup/ui.json')
+      final raw = File('$pluginSourceRoot/com.dobuilder.startup/ui.json')
           .readAsStringSync();
       final result = parsePluginUiDocument(
         jsonDecode(raw),
@@ -262,7 +268,7 @@ void main() {
           StartupAddHandler(service: service),
         ],
       );
-      final raw = File('plugins/official/com.dobuilder.startup/ui.json')
+      final raw = File('$pluginSourceRoot/com.dobuilder.startup/ui.json')
           .readAsStringSync();
       final parsed = parsePluginUiDocument(
         jsonDecode(raw),
@@ -328,7 +334,7 @@ void main() {
           StartupAddHandler(service: service),
         ],
       );
-      final raw = File('plugins/official/com.dobuilder.startup/ui.json')
+      final raw = File('$pluginSourceRoot/com.dobuilder.startup/ui.json')
           .readAsStringSync();
       final parsed = parsePluginUiDocument(
         jsonDecode(raw),

@@ -171,9 +171,9 @@ sqlite.close(id)       → 释放连接
 ## 5. 发布
 
 ```bash
-pluginctl validate plugins/official/com.dobuilder.sqlite_editor
-pluginctl pack plugins/official/com.dobuilder.sqlite_editor --version 1.1.0
-pluginctl ship plugins/official/com.dobuilder.sqlite_editor --version 1.1.0
+pluginctl validate ../lg-plugin/com.dobuilder.sqlite_editor
+pluginctl pack ../lg-plugin/com.dobuilder.sqlite_editor --version 1.1.0
+pluginctl ship ../lg-plugin/com.dobuilder.sqlite_editor --version 1.1.0
 ```
 
 宿主 App 的 `apiVersion` 低于包要求时，市场解析会拒绝；插件升级前先确认 `minAppVersion`。

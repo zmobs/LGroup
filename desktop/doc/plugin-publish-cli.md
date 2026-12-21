@@ -48,7 +48,7 @@ dart compile exe packages/plugin_publish_core/bin/pluginctl.dart -o dist/pluginc
 | --- | --- | --- |
 | 数据目录 | `--data-dir` → `config.json` 的 `dataDirectory` → `<root>/data` | 台账 `plugin_repos.json` 在这里 |
 | 市场地址 | `--server` → `DOBUILDER_SERVER_URL` → `config.json` 的 `plugins.cloudflare_chat.serverUrl` → `https://chat.laizutuan.com` | 本地 `ship` / `publish` 需要 |
-| GitHub 令牌 | `DOBUILDER_GITHUB_TOKEN` → `GH_TOKEN` → `~/.config/dobuilder/github_token` → `git credential fill` | **仅** `release` / `publish` / `ship --github` 需要；纯声明式 / QuickJS 插件可完全不配置 |
+| GitHub 令牌 | `DOBUILDER_GITHUB_TOKEN` → `GH_TOKEN` → `~/.config/dobuilder/github_token` → `git credential fill` | **仅** `release` / `publish` 的 GitHub 分支 / `ship --github` 需要；纯声明式 / QuickJS 插件可完全不配置 |
 | 市场管理员口令 | `DOBUILDER_MARKET_ADMIN_TOKEN` → `~/.config/dobuilder/market_token` | 与服务端 `ADMIN_TOKEN` 相同；`ship` / `publish` 必需 |
 
 **令牌不要放命令行参数**：会进进程列表和 shell 历史。文件权限按本机用户保护即可。
@@ -140,6 +140,23 @@ pluginctl publish com.example.native --version 1.0.0
 ```
 
 需要台账里已有仓库，或显式 `--repo owner/name` 与 `--name/--description`。
+只做本地直传时可以完全不带仓库：`pluginctl publish <id> --version X --dir <目录>`
+会打包上传，不查询 GitHub。
+
+### 3.3.1 多插件共仓（官方插件推荐）
+
+官方插件可以全部放在一个仓库里，各自一个子目录（例如 `lg-plugin/com.dobuilder.motto`），
+构建时按目录分别打包：
+
+`ash
+pluginctl ship ./com.dobuilder.motto --version 1.0.1
+pluginctl ship ./com.dobuilder.cleaner --version 1.0.0
+`
+
+GitHub 路径下，tag 使用 `<插件id>-v<版本>`（`com.dobuilder.motto-v1.0.1`），
+避免同一仓库里不同插件的 1.0.0 互相撞 tag；服务端 `market.ts` 的 `parseVersion`
+同时兼容老 `v1.2.3` 与新格式。仓库字段在市场上按插件登记，共仓时所有插件填同一个
+`owner/repo` 即可。
 
 ### 3.4 建仓库
 

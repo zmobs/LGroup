@@ -9,13 +9,18 @@ import 'package:dobuilder_app_kit/services/plugins/plugin_ui_action_registry.dar
 import 'package:dobuilder_plugin_core/plugin_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// 守官方插件包（plugins/official，发布到市场的源目录）自身是否自洽：索引、manifest、UI 文档与脚本入口。
+import 'support/plugin_source.dart';
+
+/// 守官方插件包（`../lg-plugin`，发布到市场的源目录）自身是否自洽：manifest、
+/// UI 文档与脚本入口。
 ///
 /// 这些文件是运行时直接交给 QuickJS / DSL 渲染器的，缺一个字段只会在用户
 /// 点「安装」之后才炸；这里在门禁阶段就把错误挡住。
 void main() {
-  final bundleRoot = Directory('plugins/official');
-  final indexFile = File('${bundleRoot.path}/index.json');
+  if (!pluginSourceAvailable) {
+    test('缺少 ../../lg-plugin', () {}, skip: 'lg-plugin 未检出，跳过官方插件包用例');
+    return;
+  }
 
   test('随包分发的 OpenCode 工具可安装、可用并可卸载', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
@@ -26,7 +31,7 @@ void main() {
       final catalog = PluginCatalogService.instance;
       await catalog.load(dataDirectory: data);
       final manifest = await catalog.installFromDirectory(
-        'plugins/official/com.dobuilder.opencode',
+        '$pluginSourceRoot/com.dobuilder.opencode',
         allowReservedIds: true,
       );
       expect(manifest.id, 'com.dobuilder.opencode');
@@ -59,7 +64,7 @@ void main() {
       await catalog.load(dataDirectory: data);
       expect(catalog.entryFor('com.dobuilder.web_bookmarks'), isNull);
       final manifest = await catalog.installFromDirectory(
-        'plugins/official/com.dobuilder.web_bookmarks',
+        '$pluginSourceRoot/com.dobuilder.web_bookmarks',
         allowReservedIds: true,
       );
       expect(manifest.id, 'com.dobuilder.web_bookmarks');
@@ -89,7 +94,7 @@ void main() {
       expect(catalog.entryFor('com.dobuilder.system_info'), isNull);
 
       final manifest = await catalog.installFromDirectory(
-        'plugins/official/com.dobuilder.system_info',
+        '$pluginSourceRoot/com.dobuilder.system_info',
         allowReservedIds: true,
       );
       expect(manifest.id, 'com.dobuilder.system_info');
@@ -129,7 +134,7 @@ void main() {
       expect(catalog.entryFor('com.dobuilder.network'), isNull);
 
       final manifest = await catalog.installFromDirectory(
-        'plugins/official/com.dobuilder.network',
+        '$pluginSourceRoot/com.dobuilder.network',
         allowReservedIds: true,
       );
       expect(manifest.id, 'com.dobuilder.network');
@@ -168,7 +173,7 @@ void main() {
       expect(catalog.entryFor('com.dobuilder.cleaner'), isNull);
 
       final manifest = await catalog.installFromDirectory(
-        'plugins/official/com.dobuilder.cleaner',
+        '$pluginSourceRoot/com.dobuilder.cleaner',
         allowReservedIds: true,
       );
       expect(manifest.id, 'com.dobuilder.cleaner');
@@ -206,7 +211,7 @@ void main() {
       expect(catalog.entryFor('com.dobuilder.hosts'), isNull);
 
       final manifest = await catalog.installFromDirectory(
-        'plugins/official/com.dobuilder.hosts',
+        '$pluginSourceRoot/com.dobuilder.hosts',
         allowReservedIds: true,
       );
       expect(manifest.id, 'com.dobuilder.hosts');
@@ -244,7 +249,7 @@ void main() {
       expect(catalog.entryFor('com.dobuilder.sqlite_editor'), isNull);
 
       final manifest = await catalog.installFromDirectory(
-        'plugins/official/com.dobuilder.sqlite_editor',
+        '$pluginSourceRoot/com.dobuilder.sqlite_editor',
         allowReservedIds: true,
       );
       expect(manifest.id, 'com.dobuilder.sqlite_editor');
@@ -282,43 +287,60 @@ void main() {
     }
   });
 
-  test('插件包索引指向真实存在的包目录', () {
-    expect(indexFile.existsSync(), isTrue);
-    final index = jsonDecode(indexFile.readAsStringSync()) as Map;
-    final plugins = index['plugins'] as List;
-    expect(plugins, isNotEmpty);
+  test('每个官方插件目录都能直接打包发布', () {
+    final directories = pluginSourceDirectories();
+    expect(directories, isNotEmpty, reason: '$pluginSourceRoot 下没有插件目录');
 
-    for (final raw in plugins) {
-      final entry = raw as Map;
-      final path = entry['path'] as String;
-      final directory = Directory('${bundleRoot.path}/$path');
-      expect(directory.existsSync(), isTrue, reason: '索引里的 $path 不存在');
-      final files = (entry['files'] as List).cast<String>();
-      expect(files, contains('ui.json'));
-      if (path == 'com.dobuilder.opencode') {
-        expect(files, contains('cleanup.json'));
-      }
-      for (final file in files) {
+    for (final directory in directories) {
+      final path = directory.path.split(Platform.pathSeparator).last;
+      final manifestFile = File('${directory.path}/manifest.json');
+      expect(
+        manifestFile.existsSync(),
+        isTrue,
+        reason: '$path 缺少 manifest.json',
+      );
+      final manifest = parsePluginManifest(
+        jsonDecode(manifestFile.readAsStringSync()),
+      ).value;
+      expect(manifest, isNotNull, reason: '$path 的 manifest.json 不合法');
+      expect(manifest!.id, path, reason: '目录名必须等于 manifest.id');
+      final uiPath = manifest.uiPath;
+      if (uiPath != null) {
         expect(
-          File('${directory.path}/$file').existsSync(),
+          File('${directory.path}/$uiPath').existsSync(),
           isTrue,
-          reason: '$path 缺少文件 $file',
+          reason: '$path 缺少 $uiPath',
+        );
+      }
+      final runtimePath = manifest.runtimePath;
+      if (runtimePath != null) {
+        expect(
+          File('${directory.path}/$runtimePath').existsSync(),
+          isTrue,
+          reason: '$path 缺少脚本入口 $runtimePath',
+        );
+      }
+      final cleanupPath = manifest.cleanupPath;
+      if (cleanupPath != null) {
+        expect(
+          File('${directory.path}/$cleanupPath').existsSync(),
+          isTrue,
+          reason: '$path 缺少清理规则 $cleanupPath',
         );
       }
     }
   });
 
   test('每个插件包的 manifest / ui / 卡片文档都能通过校验', () {
-    final index = jsonDecode(indexFile.readAsStringSync()) as Map;
-    for (final raw in (index['plugins'] as List).cast<Map>()) {
-      final directory = '${bundleRoot.path}/${raw['path']}';
+    for (final directory in pluginSourceDirectories()) {
+      final dirPath = directory.path;
       final manifestResult = parsePluginManifest(
-        jsonDecode(File('$directory/manifest.json').readAsStringSync()),
+        jsonDecode(File('$dirPath/manifest.json').readAsStringSync()),
       );
       expect(
         manifestResult.issues.where((issue) => issue.isError),
         isEmpty,
-        reason: '$directory/manifest.json 校验失败',
+        reason: '$dirPath/manifest.json 校验失败',
       );
       final manifest = manifestResult.value!;
       final allowedActions = <String>{
@@ -329,31 +351,31 @@ void main() {
 
       if (manifest.uiKind == PluginUiKind.declarative) {
         final uiResult = parsePluginUiDocument(
-          jsonDecode(File('$directory/${manifest.uiPath}').readAsStringSync()),
+          jsonDecode(File('$dirPath/${manifest.uiPath}').readAsStringSync()),
           allowedActions: allowedActions,
         );
         expect(
           uiResult.issues.where((issue) => issue.isError),
           isEmpty,
-          reason: '$directory/${manifest.uiPath} 校验失败',
+          reason: '$dirPath/${manifest.uiPath} 校验失败',
         );
       } else if (manifest.uiKind == PluginUiKind.script) {
         final runtimePath = manifest.runtimePath;
-        expect(runtimePath, isNotNull, reason: '$directory 缺少 runtime.entry');
+        expect(runtimePath, isNotNull, reason: '$dirPath 缺少 runtime.entry');
         expect(
-          File('$directory/$runtimePath').existsSync(),
+          File('$dirPath/$runtimePath').existsSync(),
           isTrue,
-          reason: '$directory 缺少脚本入口 $runtimePath',
+          reason: '$dirPath 缺少脚本入口 $runtimePath',
         );
       }
 
       final cleanupPath = manifest.cleanupPath;
       if (cleanupPath != null) {
-        final cleanupFile = File('$directory/$cleanupPath');
+        final cleanupFile = File('$dirPath/$cleanupPath');
         expect(
           cleanupFile.existsSync(),
           isTrue,
-          reason: '$directory 缺少清理规则 $cleanupPath',
+          reason: '$dirPath 缺少清理规则 $cleanupPath',
         );
         final cleanupResult = parsePluginCleanupSpec(
           jsonDecode(cleanupFile.readAsStringSync()),
@@ -361,7 +383,7 @@ void main() {
         expect(
           cleanupResult.issues.where((issue) => issue.isError),
           isEmpty,
-          reason: '$directory/$cleanupPath 校验失败',
+          reason: '$dirPath/$cleanupPath 校验失败',
         );
         expect(cleanupResult.value, isNotNull);
       }
@@ -372,34 +394,34 @@ void main() {
           continue;
         }
         expect(
-          File('$directory/$cardPath').existsSync(),
+          File('$dirPath/$cardPath').existsSync(),
           isTrue,
-          reason: '$directory 缺少卡片文件 $cardPath',
+          reason: '$dirPath 缺少卡片文件 $cardPath',
         );
         final cardResult = parsePluginUiDocument(
-          jsonDecode(File('$directory/$cardPath').readAsStringSync()),
+          jsonDecode(File('$dirPath/$cardPath').readAsStringSync()),
           allowedActions: allowedActions,
         );
         expect(
           cardResult.issues.where((issue) => issue.isError),
           isEmpty,
-          reason: '$directory/$cardPath 校验失败',
+          reason: '$dirPath/$cardPath 校验失败',
         );
         final settingsPath = panel.settingsPath;
         if (settingsPath != null) {
           expect(
-            File('$directory/$settingsPath').existsSync(),
+            File('$dirPath/$settingsPath').existsSync(),
             isTrue,
-            reason: '$directory 缺少配置界面 $settingsPath',
+            reason: '$dirPath 缺少配置界面 $settingsPath',
           );
           final settingsResult = parsePluginUiDocument(
-            jsonDecode(File('$directory/$settingsPath').readAsStringSync()),
+            jsonDecode(File('$dirPath/$settingsPath').readAsStringSync()),
             allowedActions: allowedActions,
           );
           expect(
             settingsResult.issues.where((issue) => issue.isError),
             isEmpty,
-            reason: '$directory/$settingsPath 校验失败',
+            reason: '$dirPath/$settingsPath 校验失败',
           );
         }
         final tick = panel.tick;
@@ -418,18 +440,18 @@ void main() {
           continue;
         }
         expect(
-          File('$directory/$settingsPath').existsSync(),
+          File('$dirPath/$settingsPath').existsSync(),
           isTrue,
-          reason: '$directory 缺少配置界面 $settingsPath',
+          reason: '$dirPath 缺少配置界面 $settingsPath',
         );
         final settingsResult = parsePluginUiDocument(
-          jsonDecode(File('$directory/$settingsPath').readAsStringSync()),
+          jsonDecode(File('$dirPath/$settingsPath').readAsStringSync()),
           allowedActions: allowedActions,
         );
         expect(
           settingsResult.issues.where((issue) => issue.isError),
           isEmpty,
-          reason: '$directory/$settingsPath 校验失败',
+          reason: '$dirPath/$settingsPath 校验失败',
         );
       }
     }

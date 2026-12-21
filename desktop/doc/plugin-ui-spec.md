@@ -1,7 +1,7 @@
 # 插件声明式 UI 契约（v1）
 
 > 状态：契约稿（未动代码）｜2026-12-13
-> 实施进度：**S1 已完成**（`packages/plugin_core`，51 项测试）；**S2 已完成**（渲染器 + 页面宿主，12 项测试）；**S3 已完成**（宿主、动作注册表、motto 内置包）；**S4 已完成**（本地包安装/启停/卸载）；**S5 已完成**（客户端市场：目录 / resolve / 下载 / SHA256 / 安装，服务端 `market.ts` 已对接）；**S6 部分完成**（`uiKind` 三态 + `builtinId` + `permissions` 声明；`PluginHost` 把内置页面插件与声明式包合并成一份目录；市场支持更新与回退、显示撤销；新增 QuickJS 脚本运行时 `runtime.entry` + `actions`，DeepSeek 时段、二维码、OpenCode 工具、系统信息、本机 IP 已迁为随包分发插件包（声明式 / QuickJS，复用宿主动作）；座右铭已改为纯市场分发（内置包与注册表项已移除，旧版市场包由宿主兜底面板声明）；Web/原生加载仍未做）。
+> 实施进度：**S1 已完成**（`packages/plugin_core`，51 项测试）；**S2 已完成**（渲染器 + 页面宿主，12 项测试）；**S3 已完成**（宿主、动作注册表；motto 已改为市场分发）；**S4 已完成**（本地包安装/启停/卸载）；**S5 已完成**（客户端市场：目录 / resolve / 下载 / SHA256 / 安装，服务端 `market.ts` 已对接）；**S6 部分完成**（`uiKind` 三态 + `builtinId` + `permissions` 声明；`PluginHost` 把内置页面插件与声明式包合并成一份目录；市场支持更新与回退、显示撤销；新增 QuickJS 脚本运行时 `runtime.entry` + `actions`，DeepSeek 时段、二维码、OpenCode 工具、系统信息、本机 IP 已迁为随包分发插件包（声明式 / QuickJS，复用宿主动作）；座右铭已改为纯市场分发（内置包与注册表项已移除，旧版市场包由宿主兜底面板声明）；Web/原生加载仍未做）。
 > 范围：只做官方插件；插件不碰本地数据；没有 JS、没有 HTML、没有脚本。
 > 目标：插件 = `manifest.json` + `ui.json` + 资源；界面由宿主渲染，动作由宿主 Dart 实现（随 App 发版）。
 > 首个验证插件：**motto（座右铭）**。
@@ -21,14 +21,8 @@
 ## 1. 包布局
 
 ```
-# 内置（随 App 发布，只读；系统能力页面走 uiKind=builtin）
-assets/plugins/index.json                 # {"plugins":["com.dobuilder.cleaner", "com.dobuilder.hosts", ...]}
-assets/plugins/com.dobuilder.cleaner/
-  manifest.json
-
-# 随包分发（默认不安装，可安装/卸载；声明式或 QuickJS）
-plugins/official/index.json          # {"plugins":[{"path":"com.dobuilder.system_info","files":["ui.json"]}]}
-plugins/official/com.dobuilder.system_info/
+# 官方插件源目录（市场分发的源码；默认不安装，可安装/卸载）
+../lg-plugin/com.dobuilder.system_info/
   manifest.json
   ui.json
   icon.png
@@ -42,6 +36,9 @@ plugins/official/com.dobuilder.system_info/
       ui.json
       icon.png
 ```
+
+> 应用不再随包内置插件包：`assets/plugins/index.json` 与 `_loadBuiltin` 已删除，
+> 官方插件统一放在 `../lg-plugin/` 作为市场源目录，用 `pluginctl ship` 发布。
 
 `installed.json`：
 
@@ -448,9 +445,9 @@ abstract class PluginConfigStore {
 
 ## 8. 加载、合并与兼容
 
-1. 启动时读 `assets/plugins/index.json` 与 `<数据目录>/plugins/installed.json`。
+1. 启动时只读 `<数据目录>/plugins/installed.json`；内置页面描述（`PluginCatalog`）当前为空，作为旧版兼容通道保留。
 2. 读每个包的 `manifest.json`，用 `plugin_core` 校验；失败 → 该插件标记 `invalid` 并记日志，不阻塞其他插件。
-3. 同 id 合并：已安装版本 ≥ 内置版本 → 用已安装；否则用内置，并在卡片上提示「有更新」。
+3. 同 id 合并：已安装版本 ≥ 内置页面合成版本 → 用已安装。
 4. 兼容性：`minAppVersion`、`apiVersion`、`compatibility.roles/platforms` 任一不满足 → 禁用并给出原因。
 5. `uses` 里有未注册动作 → 禁用（防止运行到一半报错）。
 6. 插件卡片显示：名称、描述、版本、来源（内置/已安装）、状态（可用/禁用/更新/加载失败）。
@@ -745,6 +742,6 @@ abstract class PluginConfigStore {
   - 已完成（2026-12-19）：有状态会话句柄 `PluginSessionStore` / `PluginSessionHandle`——按插件 id 隔离、单插件上限（默认 16）、`onDispose` 释放、`context.openSession / sessionValue / findSession / closeSession`；`PluginUiActionRegistry.dispatcherFor` 每次绑定一份会话表，调度器 `dispose` 时关闭该插件全部会话（脚本调度器同时释放宿主调度器）。
   - 已完成（2026-12-19）：跨动作常驻 job——`context.startJob(name, onCancel)` 返回 `PluginJobHandle`，动作返回后继续 `report` / `complete` / `fail`；`ui.cancel` 支持 `{job}`、`{action}`、`{params}`，页面销毁自动取消全部 job。
   - 已完成（2026-12-19）：事件订阅——`ui.json` 顶层 `subscriptions` 声明 `id/source/channel/onEvent`；宿主 `PluginEventBus` 在页面打开时建立订阅，事件到达即写入 `state.events.<id>`（信封含 `name/source/at/data`）并按 `onEvent` 调用处理动作，**不经插件的动作调用**；宿主动作可用 `context.publishEvent(...)` 往通用源 `plugin.event` 广播。首个真实事件源是 `reminder.due`（日记提醒到点，`ReminderService._fireDue` 推事件）。契约见 §3.3。
-  - 已完成（2026-12-19）：存量插件端到端迁移验证——启动项管理迁为声明式包 `plugins/official/com.dobuilder.startup/`（`ui.json` + 宿主动作 `startup.load/set_enabled/delete/add`），安装后接管原生页面、卸载后回落原生页面；迁移记录见 [`plugin-standardization-plan.md`](./plugin-standardization-plan.md) §8.1。
+  - 已完成（2026-12-19）：存量插件端到端迁移验证——启动项管理迁为声明式包 `../lg-plugin/com.dobuilder.startup/`（`ui.json` + 宿主动作 `startup.load/set_enabled/delete/add`），安装后接管原生页面、卸载后回落原生页面；迁移记录见 [`plugin-standardization-plan.md`](./plugin-standardization-plan.md) §8.1。
   - 仍待做：Hosts / SQLite / C 盘清理的端到端迁移（Hosts 源码编辑按本节末尾的规则保留原生页面，只迁包与安装态）。
 - 每个阶段完成后，用对应存量插件做一次端到端迁移验证；若 DSL 表达仍明显劣化原页面体验（如 Hosts 源码编辑），保留 builtin 页面并只迁包与安装态。

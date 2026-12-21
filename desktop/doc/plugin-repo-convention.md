@@ -10,8 +10,8 @@
 
 **插件身份是稳定的反向域名 id，不强制绑定 GitHub 仓库。** 纯声明式 / QuickJS 插件
 在本地 `pluginctl pack` 打出 `universal` zip，再用 `pluginctl ship` 直传 Worker；
-需要多平台原生构建的插件才选择 GitHub：一个插件 id 对应一个仓库、一个 `vX.Y.Z`
-tag 对应一次 Release，Release 资产作为 Worker 的构建产物输入。
+需要多平台原生构建的插件才选择 GitHub：一个插件 id 对应一个仓库（多个插件也可以
+共用一个仓库）、一次 Release 对应一个版本，Release 资产作为 Worker 的构建产物输入。
 
 ---
 
@@ -20,14 +20,14 @@ tag 对应一次 Release，Release 资产作为 Worker 的构建产物输入。
 | 规则 | 说明 |
 | --- | --- |
 | 本地直传 | 默认路径，不需要仓库、tag、Actions；`pluginctl ship <目录> --version X` 即可 |
-| 一仓一插件 | 仅 GitHub 路径：`server/src/market.ts` 的 `parseVersion(tag)` 只接受 `v1.2.3` / `1.2.3`；不支持 `motto-v1.0.0` 这类前缀 |
+| 一仓多插件 | 仅 GitHub 路径：官方插件可放在同一仓库的不同目录；tag 用 `<插件id>-vX.Y.Z`，`market.ts` 的 `parseVersion` 同时接受老 `v1.2.3` 与新格式 |
 | 仓库字段 | 平台登记 `{id, repo:"owner/name"}` 时 `repo` 可留空；只有 GitHub 同步需要 |
-| tag | 必须是 `vX.Y.Z`（或不带 v 的 `X.Y.Z`），且与 `manifest.version` 完全一致 |
+| tag | `vX.Y.Z`（老格式）或 `<插件id>-vX.Y.Z`（多插件共仓），版本号必须与 `manifest.version` 完全一致 |
 | 不可变 | 一个版本只发布一次；直接上传只能更新草稿版本，已发布版本要改就发新版本 |
 | 可见性 | GitHub 公开仓库不需要 token；私有仓库必须配 `MARKET_GITHUB_TOKEN`（只读 repo 权限） |
 
-> 建议一个插件仓库里只放一个插件；原因仅针对 GitHub 路径（tag 和 Release 资产会混在一起），
-> 本地直传没有这个限制。
+> 多个官方插件可以放在同一个仓库的不同目录；GitHub 路径下用 `<插件id>-vX.Y.Z`
+> 区分 tag 即可。本地直传与仓库布局无关。
 
 ---
 
@@ -79,7 +79,7 @@ Windows PowerShell：
 
 ### 3.1 服务端会检查的字段
 - `manifest.id === 登记的 id`
-- `manifest.version === tag 去掉 v`
+- `manifest.version === tag 末尾的版本号`（`v1.2.3` 与 `<id>-v1.2.3` 都行）
 - `hostApiVersion`（≥1，缺省 1）
 - `uiSchemaVersion`（≥1，缺省 1）
 

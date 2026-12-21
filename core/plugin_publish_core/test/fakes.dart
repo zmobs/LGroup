@@ -340,7 +340,9 @@ class FakeMarket implements MarketApi {
     return syncResult ??
         MarketSyncInfo(
           pluginId: id,
-          version: tag.replaceFirst('v', ''),
+          version:
+              (RegExp(r'(\d+\.\d+\.\d+)$').firstMatch(tag)?.group(0) ??
+              tag.replaceFirst('v', '')),
           tag: tag,
           status: 'draft',
           artifacts: <MarketArtifactInfo>[

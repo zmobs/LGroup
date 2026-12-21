@@ -8,6 +8,8 @@ import 'package:dobuilder_plugin_core/plugin_core.dart';
 import 'package:dobuilder_plugin_ui_runtime/dobuilder_plugin_ui_runtime.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/plugin_source.dart';
+
 final class _FakeHostDispatcher implements PluginActionDispatcher {
   final List<String> calls = <String>[];
   final List<PluginActionReporter?> reporters = <PluginActionReporter?>[];
@@ -50,6 +52,10 @@ final class _FakeScriptEngine implements PluginScriptEngine {
 }
 
 void main() {
+  if (!pluginSourceAvailable) {
+    test('缺少 ../../lg-plugin', () {}, skip: 'lg-plugin 未检出，跳过官方插件包用例');
+    return;
+  }
   test('脚本动作与宿主动作按来源分派', () async {
     final host = _FakeHostDispatcher();
     final engine = _FakeScriptEngine();
@@ -603,8 +609,9 @@ globalThis.pluginActions = {
         data.deleteSync(recursive: true);
       }
     });
-    final source = File('plugins/official/com.dobuilder.keyboard_music/main.js')
-        .readAsStringSync();
+    final source = File(
+      '$pluginSourceRoot/com.dobuilder.keyboard_music/main.js',
+    ).readAsStringSync();
     final engine = QuickJsPluginScriptEngine(
       PluginScriptConfig(
         pluginId: 'com.dobuilder.keyboard_music',

@@ -8,8 +8,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/plugin_panel_fixtures.dart';
+import 'support/plugin_source.dart';
 
 void main() {
+  if (!pluginSourceAvailable) {
+    test('缺少 ../../lg-plugin', () {}, skip: 'lg-plugin 未检出，跳过官方插件包用例');
+    return;
+  }
   test('贡献 id 受终端兼容性过滤', () {
     final primaryOnly = AppPlugin(
       descriptor: const PluginDescriptor(
@@ -116,7 +121,7 @@ void main() {
 
   test('系统信息面板在 manifest 中声明卡片，不再靠宿主专用卡', () {
     final panel = builtinDeclaredPanel(DashboardCatalog.systemInfoPanelId);
-    expect(panel, isNotNull, reason: '面板应由 plugins/official manifest 声明');
+    expect(panel, isNotNull, reason: '面板应由 lg-plugin manifest 声明');
     expect(panel!.dataSource, DashboardCatalog.systemInfoPanelId);
     expect(panel.cardPath, 'card.json');
     expect(panel.settingsPath, 'ui.json');

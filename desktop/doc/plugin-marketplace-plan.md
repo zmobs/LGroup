@@ -370,7 +370,7 @@ v1 只开放这些（脚本桥统一走 `PluginScriptConfig`，权限判定集�
 **2026-12-20 追加**：宿主动作授权从 `OfficialOnlyPluginAction` 标记改为
 `plugin_core` 的 `PluginActionAccess`（发布者 / 插件 id / 信任级别 / 入口 / 能力），
 注册表与加载期共用同一判定；`startup` 包升到 1.2.0，补齐复制命令与导出动作，
-上架后即可移除内置 Dart 页面回退。音乐键盘也已迁为 `plugins/official/com.dobuilder.keyboard_music/` 脚本 UI 包，内置页面与曲目/播放 Dart 实现已删除。
+上架后即可移除内置 Dart 页面回退。音乐键盘也已迁为 `../lg-plugin/com.dobuilder.keyboard_music/` 脚本 UI 包，内置页面与曲目/播放 Dart 实现已删除。
 
 **总估时：客户端约 33~49 人日**；Step 5 服务端市场模块已实现（2026-12-13），不再计入新增工作量。整体仍按 45~65 人日排期，与 v2 分析一致。
 

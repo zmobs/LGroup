@@ -414,7 +414,7 @@ dobuilder-agent cap invoke os.power.shutdown \
 | `SystemPowerController` | `os.power.*` 的 Flutter handler | P5 或保留为确认层 |
 | `runtime_engine` 的 `fs/exec/project/git` | 保持 runtime host API | 非目标，不强行迁入 |
 | `screen_capture_service.dart` | `native.screen.capture` 的 UI 会话 | P4 |
-| `plugins/official/com.dobuilder.qr_code/` | `builtin.qr.generate` 的声明式插件 UI（已迁出 Dart 页面） | 已完成 |
+| `../lg-plugin/com.dobuilder.qr_code/` | `builtin.qr.generate` 的声明式插件 UI（已迁出 Dart 页面） | 已完成 |
 
 ### 4.1 ID 迁移
 
@@ -506,7 +506,7 @@ dobuilder-agent cap invoke os.power.shutdown \
 
 - 共享 spec：`capability_core` 新增 `kSharedCapabilitySpecs`（`lib/src/shared_capability_specs.dart`）作为**聊天能力 spec 唯一真源**，目前覆盖 13 个 id：`device.info` / `system.power` / `system.open_url` / `system.clipboard.*` / `system.input` / `notify` / `system.metrics` / `device.runtime.status` / `project.list` / `git.status` / `tasks.list` / `reminder.create`；daemon 的 `system_ops.dart`、`project_capability.dart`、`capabilities.dart`、`reminder_capability.dart` 与 Flutter `BotCapabilities` 都从这里取值；`SystemPowerController` 保持执行器不变，只让 spec 同源。新增双向 parity 测试：`agent/test/capability_shared_specs_test.dart`（用 `buildCliCapabilities` 比对 daemon 上报）与根包 `test/bot_capabilities_test.dart`（Flutter 上报），改描述/参数任一端都会红。
 - 能力文档导出：分身控制台「本机能力」弹窗加「导出文档」按钮（`lib/widgets/agent_capability_dialog.dart` → `capability_doc_dialog.dart`），从控制面 `capabilities.catalog` 还原 `CapabilitySpec`（新增 `CapabilitySpec.fromJson` / `CapabilityAvailability.fromJson`），用同一份 `CapabilityDocRenderer` 渲染 Markdown / LLM tools / MCP / JSON / 使用规则，支持复制与保存；`agent_runtime` / `agent_daemon_bridge` 增加 `capabilityCatalog()`。
-- 二维码接线：编码器下沉到新的纯 Dart 包 `packages/builtin_core`（`generateQrPng` + 最小 PNG 编码器），daemon 的 `builtin.qr.generate` 与 Flutter 插件动作（原 `qr_code_page.dart`，现已迁为 `plugins/official/com.dobuilder.qr_code/`）调用同一份实现；包门禁进 `tool/check.ps1` 与 CI `builtin_core` job。
+- 二维码接线：编码器下沉到新的纯 Dart 包 `packages/builtin_core`（`generateQrPng` + 最小 PNG 编码器），daemon 的 `builtin.qr.generate` 与 Flutter 插件动作（原 `qr_code_page.dart`，现已迁为 `../lg-plugin/com.dobuilder.qr_code/`）调用同一份实现；包门禁进 `tool/check.ps1` 与 CI `builtin_core` job。
 - 未完成：`notify` 同名但语义不同（daemon 系统通知 / Flutter 应用内通知），暂列例外；`descriptorFromAgentCapability`（`agent/lib/src/capability/capability_adapters.dart`）已写好但尚未接线，聊天能力（`diary.*` / `music.*` ...）还没投影进 `capabilities.catalog`；`system.clipboard.*` / `system.input` 目前只有 daemon 侧实现（共享 spec 已注明单向）；`app.*` 与 `plugin.invoke` 仍是动态描述（参数枚举来自 `app_core` / `plugin_core` 的共享目录，但描述模板与参数构造各写一份），需要先定「静态骨架 + 动态枚举」的拆分方式再收口；`diary.*` / `music.*` 两端 id 不一致（Flutter 是 `diary.read`，daemon 是 `diary.*` 细分），不属于同 id parity 范围；主力端（非分身控制台）仍没有导出入口。
 
 ### P6：文档与门禁

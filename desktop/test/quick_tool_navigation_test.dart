@@ -20,6 +20,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'support/temp_dir.dart';
+import 'support/plugin_source.dart';
 
 class _MemoryDiaryRepository extends DiaryRepository {
   _MemoryDiaryRepository() : super(Directory.systemTemp);
@@ -54,6 +55,10 @@ FontWeight? _navFontWeight(WidgetTester tester, String label) {
 }
 
 void main() {
+  if (!pluginSourceAvailable) {
+    test('缺少 ../../lg-plugin', () {}, skip: 'lg-plugin 未检出，跳过官方插件包用例');
+    return;
+  }
   setUpAll(() {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfiNoIsolate;
@@ -118,7 +123,7 @@ void main() {
 
     await tester.runAsync(
       () => PluginCatalogService.instance.installFromDirectory(
-        'plugins/official/${QuickToolsService.qrCodePluginId}',
+        '$pluginSourceRoot/${QuickToolsService.qrCodePluginId}',
         allowReservedIds: true,
       ),
     );

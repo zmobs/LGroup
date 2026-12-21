@@ -6,7 +6,13 @@ import 'package:dobuilder_plugin_core/plugin_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
+import 'support/plugin_source.dart';
+
 void main() {
+  if (!pluginSourceAvailable) {
+    test('缺少 ../../lg-plugin', () {}, skip: 'lg-plugin 未检出，跳过官方插件包用例');
+    return;
+  }
   late Directory tempDirectory;
   late Map<String, String> environment;
   late PluginCleanupSpec spec;
@@ -28,7 +34,7 @@ void main() {
     };
     final parsed = parsePluginCleanupSpec(
       jsonDecode(
-        File('plugins/official/com.dobuilder.opencode/cleanup.json')
+        File('$pluginSourceRoot/com.dobuilder.opencode/cleanup.json')
             .readAsStringSync(),
       ),
     );

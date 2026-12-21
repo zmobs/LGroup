@@ -8,7 +8,13 @@ import 'package:dobuilder_app_kit/services/plugins/plugin_descriptor.dart';
 import 'package:dobuilder_plugin_core/plugin_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/plugin_source.dart';
+
 void main() {
+  if (!pluginSourceAvailable) {
+    test('缺少 ../../lg-plugin', () {}, skip: 'lg-plugin 未检出，跳过官方插件包用例');
+    return;
+  }
   group('插件终端兼容性', () {
     test('未声明的插件默认在所有终端与平台可用', () {
       const plugin = PluginDescriptor(
@@ -23,7 +29,7 @@ void main() {
     test('启动项管理包只允许 Windows，不限制终端角色', () {
       final parsed = parsePluginManifest(
         jsonDecode(
-          File('plugins/official/com.dobuilder.startup/manifest.json')
+          File('$pluginSourceRoot/com.dobuilder.startup/manifest.json')
               .readAsStringSync(),
         ),
       );
@@ -62,7 +68,7 @@ void main() {
     test('音乐键盘包只允许主终端 Windows', () {
       final parsed = parsePluginManifest(
         jsonDecode(
-          File('plugins/official/com.dobuilder.keyboard_music/manifest.json')
+          File('$pluginSourceRoot/com.dobuilder.keyboard_music/manifest.json')
               .readAsStringSync(),
         ),
       );

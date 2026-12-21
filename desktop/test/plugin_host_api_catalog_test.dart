@@ -6,12 +6,18 @@ import 'package:dobuilder_plugin_core/plugin_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
+import 'support/plugin_source.dart';
+
 /// 守 Host API 目录与宿主实现的一致性：
 ///
 /// - 每个已注册动作都必须有 spec，反向也不能多；
 /// - 权限、官方专属、超时必须与 handler 实现一致；
 /// - 官方插件与模板里 `uses` 的动作都必须在目录里。
 void main() {
+  if (!pluginSourceAvailable) {
+    test('缺少 ../../lg-plugin', () {}, skip: 'lg-plugin 未检出，跳过官方插件包用例');
+    return;
+  }
   TestWidgetsFlutterBinding.ensureInitialized();
 
   final registry = PluginUiActionRegistry.instance;
@@ -58,7 +64,7 @@ void main() {
 
   test('官方插件与模板声明的 uses 都在目录里', () {
     final missing = <String>[];
-    final roots = <String>['plugin-template', 'plugins/official'];
+    final roots = <String>['plugin-template', pluginSourceRoot];
     for (final root in roots) {
       final index = File(p.join(root, 'index.json'));
       final directories = <Directory>[];

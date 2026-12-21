@@ -1,16 +1,16 @@
 # 插件标准化方案与落地记录
 
-> 状态：第一阶段已落地（DeepSeek 时段作为首个「可安装插件包」跑通）；座右铭已改为纯市场分发（内置包与注册表项已移除，Dart 动作与宿主卡片暂留）；二维码、系统信息、本机 IP 的插件源位于 `plugins/official/`；OpenCode 额度 + 清理已合并为声明式插件包 `com.dobuilder.opencode`（清理改走宿主可复用 `app_traces.*` 动作）；系统信息与本机 IP 的 Dart 动作、宿主卡片保留，`network.public_ip` 改为宿主独立动作声明｜2026-12-18
+> 状态：第一阶段已落地（DeepSeek 时段作为首个「可安装插件包」跑通）；座右铭已改为纯市场分发（内置包与注册表项已移除，Dart 动作与宿主卡片暂留）；二维码、系统信息、本机 IP 的插件源位于 `../lg-plugin/`；OpenCode 额度 + 清理已合并为声明式插件包 `com.dobuilder.opencode`（清理改走宿主可复用 `app_traces.*` 动作）；系统信息与本机 IP 的 Dart 动作、宿主卡片保留，`network.public_ip` 改为宿主独立动作声明｜2026-12-18
 >
 > **2026-12-20 更新**：宿主专用卡片已全部移除。OpenCode 四个额度面板与系统信息改用包内 `card*.json`，音乐正在播放改用内置声明式卡片；旧版座右铭市场包由 `composition/builtin_dashboard_cards.dart` 的通用兜底卡承接。`PluginUiRenderer` 同时新增 `column.justify`、`progress.tone/thickness`、`button.icon/tooltip/compact`，卡片宿主统一内边距并注入 `state.metric` / `state.result`；宿主设置动作统一为合法 id `dashboard.open_settings`（旧 camelCase 仅保留运行期兼容）。
 >
-> **2026-12-19 调整**：官方插件不再随应用分发。`plugins/official/` 只作为发布到官方市场的源目录，不再打进安装包；客户端已移除 `PluginBundle`、`installBundle` 与市场弹窗的「随应用分发」分组，所有插件统一走官方市场安装。
+> **2026-12-19 调整**：官方插件不再随应用分发。`../lg-plugin/` 只作为发布到官方市场的源目录，不再打进安装包；客户端已移除 `PluginBundle`、`installBundle` 与市场弹窗的「随应用分发」分组，所有插件统一走官方市场安装。
 >
-> **2026-12-19 续**：C 盘清理与 Hosts 编辑已迁为声明式包 `plugins/official/com.dobuilder.cleaner` / `com.dobuilder.hosts`，宿主动作分别为 `cleaner.scan/clean` 与 `hosts.load/save/apply`；内置包、`PluginCatalog` / `PluginRegistry` 条目与原生页面已删除，未安装时插件页不出现。
+> **2026-12-19 续**：C 盘清理与 Hosts 编辑已迁为声明式包 `../lg-plugin/com.dobuilder.cleaner` / `com.dobuilder.hosts`，宿主动作分别为 `cleaner.scan/clean` 与 `hosts.load/save/apply`；内置包、`PluginCatalog` / `PluginRegistry` 条目与原生页面已删除，未安装时插件页不出现。
 >
-> **2026-12-19 SQLite**：SQLite 编辑工具迁为声明式包 `plugins/official/com.dobuilder.sqlite_editor`，SQLite 驱动留在宿主，通过 `sqlite.*` Host API + 会话 id 暴露；新增 `dataGrid.columnsBind` 支持动态列。插件 SDK 口径见 [`plugin-sdk.md`](./plugin-sdk.md)。
+> **2026-12-19 SQLite**：SQLite 编辑工具迁为声明式包 `../lg-plugin/com.dobuilder.sqlite_editor`，SQLite 驱动留在宿主，通过 `sqlite.*` Host API + 会话 id 暴露；新增 `dataGrid.columnsBind` 支持动态列。插件 SDK 口径见 [`plugin-sdk.md`](./plugin-sdk.md)。
 >
-> **2026-12-20 发布**：`plugins/official/` 下 11 个官方插件已全部 ship 到官方市场
+> **2026-12-20 发布**：`../lg-plugin/` 下 11 个官方插件已全部 ship 到官方市场
 > （`https://chat.laizutuan.com`），市场公开列表共 12 个包（含座右铭）。
 >
 > 目标：把插件从「编译进主程序」改成「标准插件包 + 统一目录 + 动态装配 + 市场安装」。
@@ -50,7 +50,7 @@ Dart 卡片、Dart 配置弹窗和编译期面板注册表。
 | 卡片宿主 | `lib/modules/dashboard/presentation/dashboard_card_ui.dart` | tick 定时刷新、倒计时重绘、执行器生命周期、配置弹窗 |
 | UI 渲染 | `lib/widgets/plugin_ui/*` | DSL 渲染、绑定求值、表单、动作调度 |
 | 市场 | `lib/services/plugins/plugin_market_service.dart`、`lib/widgets/plugin_market_dialog.dart` | 官方市场、随包分发区、安装态、远程安装 |
-| 分发资源 | `plugins/official/` | 官方市场发布源目录，不打进安装包 |
+| 分发资源 | `../lg-plugin/` | 官方市场发布源目录，不打进安装包 |
 
 依赖方向：`dashboard` 模块不 import 插件服务；插件与大盘的粘合只放在
 `lib/composition/`，由 `main.dart` 在 `runApp` 前装配。这条边界由
@@ -71,23 +71,8 @@ Dart 卡片、Dart 配置弹窗和编译期面板注册表。
   assets/...           # 可选：图片等包内资源
 ```
 
-官方插件源放在 `plugins/official/<插件 id>/`，索引在
-`plugins/official/index.json`（仅用于发布到官方市场，不参与客户端运行时加载）：
-
-```json
-{
-  "schemaVersion": 1,
-  "plugins": [
-    {
-      "path": "com.dobuilder.deepseek_peak",
-      "files": ["ui.json", "card.json", "main.js"]
-    }
-  ]
-}
-```
-
-`files` 必须列出除 `manifest.json` 外的全部运行时文件；安装时按这个清单从
-asset 复制到临时目录，再走与本地安装完全相同的校验流程。
+官方插件源放在 `../lg-plugin/<插件 id>/`，一个插件一个目录，不再维护索引文件；
+发布脚本按目录枚举，`pluginctl pack` 只收集 manifest 引用到的运行时文件。
 
 ### 2.2 manifest 关键字段
 
@@ -146,11 +131,11 @@ asset 复制到临时目录，再走与本地安装完全相同的校验流程�
 
 | 来源 | 位置 | 默认可用 | 说明 |
 | --- | --- | --- | --- |
-| 内置插件包 | `assets/plugins/<id>` | 是 | 迁移期存量；已编译页面用 `uiKind=builtin` |
-| 官方插件源 | `plugins/official/<id>` | 否 | 仅作为市场发布源，不打进安装包；客户端统一走官方市场安装 |
+| 内置页面（历史） | `PluginCatalog` 合成条目 | 是 | 仅剩兼容通道；`PluginCatalog.all` 已为空，`assets/plugins` 内置包与索引已删除 |
+| 官方插件源 | `../lg-plugin/<id>` 或 `lg-plugin/<id>` | 否 | 仅作为市场发布源，不打进安装包；客户端统一走官方市场安装 |
 | 市场插件 | 远程下载到 `<数据目录>/plugins/<id>/<version>` | 否 | 官方市场安装；与本地安装共用安装器 |
 
-合并规则：同 id 时已安装版本 ≥ 内置包版本则覆盖内置包；bundle 不参与自动合并，
+合并规则：同 id 时已安装版本 ≥ 内置页面合成版本则覆盖；官方插件源不参与自动合并，
 只有安装后才进入目录。
 
 ---
@@ -280,7 +265,7 @@ DSL 侧：
 
 ## 6. 市场与分发
 
-- **官方市场区（唯一入口）**：远程目录合并安装态，已安装显示版本与卸载入口；原「随包分发区」已移除，`plugins/official/` 只作为发布源。
+- **官方市场区（唯一入口）**：远程目录合并安装态，已安装显示版本与卸载入口；原「随包分发区」已移除，`../lg-plugin/` 只作为发布源。
 - **安装态唯一**：两个区都读 `PluginCatalogService.installed`，安装/卸载后自动刷新。
 - **manifest 不再丢字段**：市场安装落盘时保留 `dashboard`、`networkHosts`、`icon`、
   `permissions`，避免远程安装的插件丢面板或网络白名单。
@@ -294,7 +279,7 @@ DSL 侧：
 ### 7.1 包位置
 
 ```text
-plugins/official/com.dobuilder.deepseek_peak/
+../lg-plugin/com.dobuilder.deepseek_peak/
   manifest.json
   ui.json       # 配置界面：配色、预览、节假日更新
   card.json     # 大盘卡片：状态、说明、倒计时、切换时间
@@ -387,7 +372,7 @@ cd packages/plugin_core && dart test           # manifest 与 dashboard.panels �
 **包位置**
 
 ```text
-plugins/official/com.dobuilder.startup/
+../lg-plugin/com.dobuilder.startup/
   manifest.json   # uiKind=declarative，uses: startup.load/set_enabled/delete/add + ui.set_form
   ui.json         # keyValue 统计 + dataGrid 行内操作 + dialog 新增表单
 ```
@@ -454,7 +439,7 @@ cd packages/plugin_core && dart test                # subscriptions 解析
       声明，`dashboard_contributions.dart` 只保留数据源；`test/plugin_panels_test.dart`
       守住面板 id / 指标 / 数据源引用；
 - [x] OpenCode 额度的就绪探针移到 `DashboardCatalog.pluginReadiness`，不再挂在编译期面板上；
-- [x] 二维码迁入 `plugins/official/com.dobuilder.qr_code/`（声明式 + QuickJS，复用宿主
+- [x] 二维码迁入 `../lg-plugin/com.dobuilder.qr_code/`（声明式 + QuickJS，复用宿主
       `qr.generate` / `qr.save`），删除 `qr_code_page.dart`、`PluginRegistry` 与
       `PluginCatalog` 旧条目；快捷入口按安装态显隐，卸载后页面与入口一起消失。
 - [x] 座右铭改为纯市场分发：删除 `assets/plugins/com.dobuilder.motto/`（索引与资产声明同步
@@ -462,7 +447,7 @@ cd packages/plugin_core && dart test                # subscriptions 解析
       `motto.load` / `motto.save` 与 `MottoCard`，`PluginDashboardBridge` 为只写
       `dashboard.contributionId` 的旧版市场包兜底面板声明。
 - [x] OpenCode 额度与清理整合为声明式随包插件 `com.dobuilder.opencode`
-      （`plugins/official/com.dobuilder.opencode/`），默认不安装；
+      （`../lg-plugin/com.dobuilder.opencode/`），默认不安装；
       面板/配置从旧内置包迁到 bundle，卸载后插件页、大盘面板与配置入口一起消失；
       旧 `assets/plugins/com.dobuilder.opencode_quota` / `com.dobuilder.traces_opencode`
       与 `AppTracesPage` 页面/弹窗已删除；
@@ -473,11 +458,11 @@ cd packages/plugin_core && dart test                # subscriptions 解析
       Dart 只保留通用扫描/删除/进程/重装引擎，动作不再接受 `appId` 或任意目标路径参数；
 - [x] 快捷入口「OpenCode 工具」改为打开已安装的插件（未安装时提示去插件市场安装）；
 - [x] `test/app_trace_actions_test.dart` 覆盖设置保存/回读、拒绝不安全路径与非官方调用。
-- [x] 系统信息迁入 `plugins/official/com.dobuilder.system_info/`：删除
+- [x] 系统信息迁入 `../lg-plugin/com.dobuilder.system_info/`：删除
       `PluginCatalog` / `PluginRegistry` 旧条目与 `system_info` 注册表常量；面板与配置 UI
       随包分发，`SystemInfoService` 数据源在 `DashboardCatalog` 显式登记，`SystemInfoCard`
       与 `system_info.load` / `system_info.save` 暂留宿主。
-- [x] 本机 IP 迁入 `plugins/official/com.dobuilder.network/`：删除 `PluginCatalog` /
+- [x] 本机 IP 迁入 `../lg-plugin/com.dobuilder.network/`：删除 `PluginCatalog` /
       `PluginRegistry` 旧条目、`network_info_page.dart` 与 `network_info_widgets.dart`；
       `network.public_ip` 改为 `PluginCatalog.hostActions` 宿主独立声明，`PluginActionRegistry`
       合并目录与宿主声明，本机 IP 面板、配置与历史记录随包安装/卸载。
@@ -485,16 +470,16 @@ cd packages/plugin_core && dart test                # subscriptions 解析
       插件页在 `ui.json` 声明 `subscriptions`，宿主在页面打开时订阅并**主动推送**事件，
       事件落到 `state.events.<id>`，可按 `onEvent` 调处理动作；首个真实事件源是
       `reminder.due`（日记提醒到点）。契约见 [`plugin-ui-spec.md`](./plugin-ui-spec.md) §3.3。
-- [x] 启动项管理端到端迁移验证：声明式包 `plugins/official/com.dobuilder.startup/`
+- [x] 启动项管理端到端迁移验证：声明式包 `../lg-plugin/com.dobuilder.startup/`
       + 宿主动作 `startup.load/set_enabled/delete/add`（只允许官方插件调用，位置走白名单），
       安装后接管原生页面、卸载后回落；记录见 §8.1。
-- [x] C 盘清理迁入 `plugins/official/com.dobuilder.cleaner/`：声明式页面 + 宿主
+- [x] C 盘清理迁入 `../lg-plugin/com.dobuilder.cleaner/`：声明式页面 + 宿主
       `cleaner.scan` / `cleaner.clean`（逐项上报进度、只接受已知清理项 id、删除走 isolate），
       内置包与原生页面已删除，卸载后入口消失；`test/cleaner_actions_test.dart` 覆盖动作与页面端到端。
-- [x] Hosts 编辑迁入 `plugins/official/com.dobuilder.hosts/`：声明式页面 + 宿主
+- [x] Hosts 编辑迁入 `../lg-plugin/com.dobuilder.hosts/`：声明式页面 + 宿主
       `hosts.load` / `hosts.save` / `hosts.apply`（行内操作只改文本、保存才写盘并走 UAC），
       内置包与原生页面已删除，卸载后入口消失；`test/hosts_actions_test.dart` 覆盖动作与页面端到端。
-- [x] SQLite 编辑工具迁入 `plugins/official/com.dobuilder.sqlite_editor/`：驱动留在宿主，
+- [x] SQLite 编辑工具迁入 `../lg-plugin/com.dobuilder.sqlite_editor/`：驱动留在宿主，
       `sqlite.open/close/tables/table/page/row.*/exec` 按会话 id 暴露，只允许官方插件调用；
       `dataGrid.columnsBind` 支持动态列；内置包与原生页面已删除；
       `test/sqlite_actions_test.dart` 覆盖打开、分页、增删改、SQL 与会话关闭。
