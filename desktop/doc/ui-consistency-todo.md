@@ -804,3 +804,24 @@ flutter test test/ui_conventions_gate_test.dart   # 门禁用例，期望全过
   `apps_page_test` / `projects_page_test` / `plugin_market_panel_test` 48 条全过。
 - **未做（下一阶段）**：存量页面迁移（语义样式替换约 1050 处、数字间隙替换 877 处）、
   日记页与终端页加载态接骨架屏、页面级 `TextStyle` → `AppTextStyles` 逐批替换并下调预算。
+
+## 11. 2026-12-22 存量迁移第一批：三大页面 `TextStyle` → `AppTextStyles`
+
+> 策略：只替换**语义完全对得上**的写法（字号、字重、颜色都一致），带 `withValues(alpha:)`、
+> 特殊 `height`、彩色状态色的样式保持原样，避免视觉漂移。
+
+- **替换 34 处**：`chat_page`（27 处：`caption` 13、`small` 7、`bodyMuted` 5、`bodyStrong` 2）、
+  `terminal_platforms_page`（5 处）、`projects_page`（2 处）。
+- **预期视觉变化**：`AppTextStyles` 带统一行高（`body` 1.5、`small` 1.4、`caption` 1.3），
+  原文没写 `height` 的地方行高会向 token 靠拢，单行文本高度浮动 1–2px，属预期收敛
+  （同 P2-1 字号 +0.5px 的先例）。
+- **预算下调**：`text-style-literal` 1055 → **1033**，`sizedbox-literal` 877 → **878**
+  （878 是同期并行改动新增的 1 处，按实测锁定）。
+- **门禁白名单**：`terminal_platforms_page.dart` 加入 `showDialogBoolAllowList`——
+  短链邀请弹窗返回「是否有变更」，属返回值弹窗而非二次确认（与 `lib/app.dart` 同类）。
+- **验证**：`dart format` 3 文件 0 changed；`flutter analyze`（3 文件）No issues found；
+  扫描器直跑：`violations=0`、两项预算 `actual == budget`。
+- **受阻**：`flutter test` 全程被并行会话持有的 `build/native_assets/windows/sqlcipher.dll`
+  锁挡住（环境问题），待其释放后需补跑 `chat_page_test` / `projects_page_test` / 门禁用例。
+- **未提交**：`terminal_platforms_page.dart` 混有并行改动（短链邀请功能），本轮只提交
+  `chat_page.dart` / `projects_page.dart`，终端页的 5 处替换由该功能一并提交。

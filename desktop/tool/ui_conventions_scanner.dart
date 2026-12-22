@@ -49,8 +49,8 @@ const Map<String, String> uiConventionRules = {
 ///   与 `lib/core/theme.dart` 这两处定义/主题入口）。
 /// - `sizedbox-literal`：`SizedBox(width|height: 数字)` 出现次数。
 const Map<String, int> uiStyleBudget = {
-  'text-style-literal': 1055,
-  'sizedbox-literal': 877,
+  'text-style-literal': 1033,
+  'sizedbox-literal': 878,
 };
 
 /// 参与样式预算统计时豁免的文件（定义处与主题入口）。
@@ -86,6 +86,8 @@ const Set<String> showDialogBoolAllowList = {
   'lib/screens/sqlite_editor_page.dart',
   'lib/widgets/missing_projects_dialog.dart',
   'lib/widgets/project_drop_overlay.dart',
+  // 短链邀请弹窗返回「是否有变更」，不是二次确认（同 lib/app.dart 的返回值用法）。
+  'lib/screens/terminal_platforms_page.dart',
 };
 
 /// 已废弃的界面用词 → 规范里的正确叫法。

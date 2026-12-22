@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:lgroup_app_kit/core/app_confirm.dart';
 import 'package:lgroup_app_kit/core/app_feedback.dart';
 import 'package:lgroup_app_kit/core/app_logger.dart';
+import 'package:lgroup_app_kit/core/app_text_styles.dart';
 import 'package:lgroup_app_kit/core/formatters.dart';
 import 'package:lgroup_app_kit/core/project_grouping.dart';
 import 'package:lgroup_app_kit/core/web_link.dart';
@@ -2601,13 +2602,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
             horizontal: AppSpacing.md,
             vertical: AppSpacing.xs,
           ),
-          child: Text(
-            data.displayName,
-            style: TextStyle(
-              fontSize: AppTextSizes.body,
-              color: scheme.onSurface,
-            ),
-          ),
+          child: Text(data.displayName, style: AppTextStyles.body(scheme)),
         ),
       ),
       childWhenDragging: Opacity(opacity: 0.35, child: child),
@@ -3044,13 +3039,7 @@ class _RemoteVersionDialog extends StatelessWidget {
             for (final line in details)
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
-                child: Text(
-                  line,
-                  style: TextStyle(
-                    fontSize: AppTextSizes.small,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
+                child: Text(line, style: AppTextStyles.small(scheme)),
               ),
             const SizedBox(height: 8),
             Text(

@@ -44,7 +44,7 @@
 | 硬编码 `EdgeInsets` 字面量 | `lib/screens/` 48 处、`lib/widgets/` 96 处（2026-12-03 复测） | **新代码不许加**；存量分批收敛（todo P1-5） |
 | `AppSpacing.pagePadding` 覆盖率 | 32 个 screen 里 15 个在用 | 补齐（todo P1-5） |
 | token 文件自身硬编码 | **已清零**（2026-12-03，P2-4）。`theme.dart:110` → `AppSpacing.xl`、`:95` `vertical`→`md`、`horizontal:14`→`lg 16`（+2px） | ✅ 完成 |
-| 内联 `TextStyle(` | **1055 处**（2026-12-22 实测，不含 `app_text_styles.dart`／`theme.dart`） | 只许下降：门禁按全仓预算锁死 |
+| 内联 `TextStyle(` | **1033 处**（2026-12-22 实测，不含 `app_text_styles.dart`／`theme.dart`） | 只许下降：门禁按全仓预算锁死 |
 | `SizedBox(width\|height: 数字)` | **877 处**（2026-12-22 实测） | 只许下降：同上 |
 
 > **字号清零的取值说明**：原字面量 11/12/13/14 映射到 `small`/`body`/`bodyLarge`/`title`
@@ -276,7 +276,7 @@ flutter test test/<受影响文件>.dart
 | `hardcoded-font-size` | 某文件的硬编码 `fontSize` 超过基线条数 | **无**（2026-12-03 `17b710a` 已清零） |
 | `page-padding-literal` | 手写 `EdgeInsets.fromLTRB(30, 24, 30, 24)` | 无 |
 | `print-statement` | `print(...)` | 无 |
-| `text-style-literal` | 全仓 `TextStyle(` 总数超过预算（`uiStyleBudget`） | 预算 1055 处，只许下降 |
+| `text-style-literal` | 全仓 `TextStyle(` 总数超过预算（`uiStyleBudget`） | 预算 1033 处，只许下降 |
 | `sizedbox-literal` | 全仓 `SizedBox(width\|height: 数字)` 总数超过预算 | 预算 877 处，只许下降 |
 
 - 只想快速查一个目录：`dart run tool/check_ui_conventions.dart lib`

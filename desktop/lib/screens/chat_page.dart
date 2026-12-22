@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:lgroup_app_kit/core/app_confirm.dart';
 import 'package:lgroup_app_kit/core/app_feedback.dart';
 import 'package:lgroup_app_kit/core/app_logger.dart';
+import 'package:lgroup_app_kit/core/app_text_styles.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/core/formatters.dart';
 import 'package:lgroup_app_kit/data/agent_memory_store.dart';
@@ -1193,10 +1194,7 @@ class _ChatPageState extends State<ChatPage> {
                       padding: const EdgeInsets.only(top: AppSpacing.xs),
                       child: Text(
                         '名称跟随你的显示名自动生成，不可修改',
-                        style: TextStyle(
-                          fontSize: AppTextSizes.small,
-                          color: scheme.onSurfaceVariant,
-                        ),
+                        style: AppTextStyles.small(scheme),
                       ),
                     ),
                     const SizedBox(height: AppSpacing.xs),
@@ -1211,10 +1209,7 @@ class _ChatPageState extends State<ChatPage> {
                     const SizedBox(height: AppSpacing.xs),
                     Text(
                       bot.online ? '状态：在线' : '状态：离线',
-                      style: TextStyle(
-                        fontSize: AppTextSizes.small,
-                        color: scheme.onSurfaceVariant,
-                      ),
+                      style: AppTextStyles.small(scheme),
                     ),
                     ListenableBuilder(
                       listenable: BotCapabilitySettings.instance,
@@ -2367,10 +2362,7 @@ class _ChatPageState extends State<ChatPage> {
                     Text(
                       '${service.activeGroup?.name ?? '大厅'} · '
                       '${service.members.length} 个终端',
-                      style: TextStyle(
-                        fontSize: AppTextSizes.caption,
-                        color: scheme.onSurfaceVariant,
-                      ),
+                      style: AppTextStyles.caption(scheme),
                     ),
                   ],
                 ),
@@ -2484,13 +2476,7 @@ class _ChatPageState extends State<ChatPage> {
           children: [
             const CircularProgressIndicator(strokeWidth: 2),
             const SizedBox(height: AppSpacing.md),
-            Text(
-              '正在加载消息…',
-              style: TextStyle(
-                fontSize: AppTextSizes.body,
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
+            Text('正在加载消息…', style: AppTextStyles.bodyMuted(scheme)),
           ],
         ),
       );
@@ -2502,15 +2488,7 @@ class _ChatPageState extends State<ChatPage> {
           : group.isComplex
           ? '这个远程应用会话还没有消息；说一句，它会直接发给绑定的应用。'
           : '这个任务群还没有消息，发一条试试。';
-      return Center(
-        child: Text(
-          hint,
-          style: TextStyle(
-            fontSize: AppTextSizes.body,
-            color: scheme.onSurfaceVariant,
-          ),
-        ),
-      );
+      return Center(child: Text(hint, style: AppTextStyles.bodyMuted(scheme)));
     }
     final selfId = service.self?.id ?? service.credentials.terminalId;
     final items = <_ChatListItem>[
@@ -2658,10 +2636,7 @@ class _ChatPageState extends State<ChatPage> {
                       ),
                       Text(
                         _botMentionLabel(bot, selfId),
-                        style: TextStyle(
-                          fontSize: AppTextSizes.small,
-                          color: scheme.onSurfaceVariant,
-                        ),
+                        style: AppTextStyles.small(scheme),
                       ),
                       const SizedBox(width: AppSpacing.sm),
                       Text(
@@ -2701,13 +2676,7 @@ class _ChatPageState extends State<ChatPage> {
               AppSpacing.md,
               0,
             ),
-            child: Text(
-              '切换群（不会新建或改名）',
-              style: TextStyle(
-                fontSize: AppTextSizes.small,
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
+            child: Text('切换群（不会新建或改名）', style: AppTextStyles.small(scheme)),
           ),
           for (final topic in _topicMatches)
             ListTile(
@@ -2721,10 +2690,7 @@ class _ChatPageState extends State<ChatPage> {
               title: Text(topic.name),
               subtitle: Text(
                 '${topic.status} · ${formatDateTime(topic.lastActive)}',
-                style: TextStyle(
-                  fontSize: AppTextSizes.small,
-                  color: scheme.onSurfaceVariant,
-                ),
+                style: AppTextStyles.small(scheme),
               ),
               onTap: () => _selectTopicFromComposer(topic),
             ),
@@ -2937,10 +2903,7 @@ class _UploadProgressRow extends StatelessWidget {
         const SizedBox(width: AppSpacing.sm),
         Text(
           '上传中 ${(progress * 100).round()}%',
-          style: TextStyle(
-            fontSize: AppTextSizes.caption,
-            color: scheme.onSurfaceVariant,
-          ),
+          style: AppTextStyles.caption(scheme),
         ),
         if (onCancel != null) ...[
           const SizedBox(width: AppSpacing.xs),
@@ -3005,10 +2968,7 @@ class _PendingState extends StatelessWidget {
         Text(
           message,
           textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: AppTextSizes.body,
-            color: scheme.onSurfaceVariant,
-          ),
+          style: AppTextStyles.bodyMuted(scheme),
         ),
         ?child,
         if (actionLabel != null && onAction != null) ...[
@@ -3045,10 +3005,7 @@ class _SystemLine extends StatelessWidget {
       child: Center(
         child: Text(
           '${message.text} · ${_formatTime(message.createdAt)}',
-          style: TextStyle(
-            fontSize: AppTextSizes.caption,
-            color: scheme.onSurfaceVariant,
-          ),
+          style: AppTextStyles.caption(scheme),
         ),
       ),
     );
@@ -3255,11 +3212,7 @@ class _BotConfirmCardState extends State<_BotConfirmCard> {
                       Expanded(
                         child: Text(
                           '请求确认：${confirm.actionLabel}',
-                          style: TextStyle(
-                            fontSize: AppTextSizes.bodyLarge,
-                            fontWeight: FontWeight.w600,
-                            color: scheme.onSurface,
-                          ),
+                          style: AppTextStyles.bodyStrong(scheme),
                         ),
                       ),
                     ],
@@ -3268,10 +3221,7 @@ class _BotConfirmCardState extends State<_BotConfirmCard> {
                     const SizedBox(height: AppSpacing.xxs),
                     Text(
                       '来自 ${confirm.requesterName} 的请求',
-                      style: TextStyle(
-                        fontSize: AppTextSizes.caption,
-                        color: scheme.onSurfaceVariant,
-                      ),
+                      style: AppTextStyles.caption(scheme),
                     ),
                   ],
                   if (confirm.target.isNotEmpty) ...[
@@ -3373,10 +3323,7 @@ class _MessageHeader extends StatelessWidget {
             child: Text(
               '${message.from.name} · ${_formatTime(message.createdAt)}',
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: AppTextSizes.caption,
-                color: scheme.onSurfaceVariant,
-              ),
+              style: AppTextStyles.caption(scheme),
             ),
           ),
         ],
@@ -3461,19 +3408,12 @@ class _BotResultCardState extends State<_BotResultCard> {
                             children: [
                               Text(
                                 card.title,
-                                style: TextStyle(
-                                  fontSize: AppTextSizes.bodyLarge,
-                                  fontWeight: FontWeight.w600,
-                                  color: scheme.onSurface,
-                                ),
+                                style: AppTextStyles.bodyStrong(scheme),
                               ),
                               if (card.subtitle.isNotEmpty)
                                 Text(
                                   card.subtitle,
-                                  style: TextStyle(
-                                    fontSize: AppTextSizes.caption,
-                                    color: scheme.onSurfaceVariant,
-                                  ),
+                                  style: AppTextStyles.caption(scheme),
                                 ),
                             ],
                           ),
@@ -3501,10 +3441,7 @@ class _BotResultCardState extends State<_BotResultCard> {
                               width: 72,
                               child: Text(
                                 field.label,
-                                style: TextStyle(
-                                  fontSize: AppTextSizes.caption,
-                                  color: scheme.onSurfaceVariant,
-                                ),
+                                style: AppTextStyles.caption(scheme),
                               ),
                             ),
                             const SizedBox(width: AppSpacing.sm),
@@ -3664,10 +3601,7 @@ class _ProgressCard extends StatelessWidget {
                               progress.note,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: AppTextSizes.caption,
-                                color: scheme.onSurfaceVariant,
-                              ),
+                              style: AppTextStyles.caption(scheme),
                             ),
                           ),
                         ],
@@ -3871,10 +3805,7 @@ class _MessageBubbleState extends State<_MessageBubble> {
                 onTap: widget.onTapRead,
                 child: Text(
                   '已读 ${widget.readCount}',
-                  style: TextStyle(
-                    fontSize: AppTextSizes.caption,
-                    color: scheme.onSurfaceVariant,
-                  ),
+                  style: AppTextStyles.caption(scheme),
                 ),
               ),
             ),
@@ -3898,13 +3829,7 @@ class _RecalledLine extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
       child: Center(
-        child: Text(
-          '$who 撤回了一条消息',
-          style: TextStyle(
-            fontSize: AppTextSizes.caption,
-            color: scheme.onSurfaceVariant,
-          ),
-        ),
+        child: Text('$who 撤回了一条消息', style: AppTextStyles.caption(scheme)),
       ),
     );
   }
@@ -3931,13 +3856,7 @@ class _ReadStatusSheet extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              '已读 / 未读',
-              style: TextStyle(
-                fontSize: AppTextSizes.small,
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
+            Text('已读 / 未读', style: AppTextStyles.small(scheme)),
             const SizedBox(height: AppSpacing.md),
             Flexible(
               child: FutureBuilder<ChatReadStatus?>(
@@ -3959,10 +3878,7 @@ class _ReadStatusSheet extends StatelessWidget {
                       ),
                       child: Text(
                         '暂时无法获取已读情况',
-                        style: TextStyle(
-                          fontSize: AppTextSizes.body,
-                          color: scheme.onSurfaceVariant,
-                        ),
+                        style: AppTextStyles.bodyMuted(scheme),
                       ),
                     );
                   }
@@ -4013,22 +3929,10 @@ class _ReadGroup extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          title,
-          style: TextStyle(
-            fontSize: AppTextSizes.small,
-            color: scheme.onSurfaceVariant,
-          ),
-        ),
+        Text(title, style: AppTextStyles.small(scheme)),
         const SizedBox(height: AppSpacing.sm),
         if (members.isEmpty)
-          Text(
-            emptyHint,
-            style: TextStyle(
-              fontSize: AppTextSizes.body,
-              color: scheme.onSurfaceVariant,
-            ),
-          )
+          Text(emptyHint, style: AppTextStyles.bodyMuted(scheme))
         else
           for (final member in members)
             Padding(
@@ -4091,10 +3995,7 @@ class _FileContent extends StatelessWidget {
               const SizedBox(height: 2),
               Text(
                 formatBytes(file.size),
-                style: TextStyle(
-                  fontSize: AppTextSizes.caption,
-                  color: scheme.onSurfaceVariant,
-                ),
+                style: AppTextStyles.caption(scheme),
               ),
             ],
           ),
@@ -4235,13 +4136,7 @@ class _LoadOlderRow extends StatelessWidget {
               )
             : TextButton(
                 onPressed: onTap,
-                child: Text(
-                  '加载更早的消息',
-                  style: TextStyle(
-                    fontSize: AppTextSizes.caption,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
+                child: Text('加载更早的消息', style: AppTextStyles.caption(scheme)),
               ),
       ),
     );
@@ -4259,15 +4154,7 @@ class _DaySeparator extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
-      child: Center(
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: AppTextSizes.caption,
-            color: scheme.onSurfaceVariant,
-          ),
-        ),
-      ),
+      child: Center(child: Text(label, style: AppTextStyles.caption(scheme))),
     );
   }
 }
