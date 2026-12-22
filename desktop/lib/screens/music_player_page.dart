@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:lgroup_app_kit/core/app_confirm.dart';
 import 'package:lgroup_app_kit/core/app_feedback.dart';
 import 'package:lgroup_app_kit/core/app_logger.dart';
+import 'package:lgroup_app_kit/core/app_text_styles.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/models/music_playlist.dart';
 import 'package:lgroup_app_kit/models/music_track.dart';
@@ -788,10 +789,7 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
                 ),
                 Text(
                   '${_visibleTracks.length} 首',
-                  style: TextStyle(
-                    fontSize: AppTextSizes.caption,
-                    color: scheme.outline,
-                  ),
+                  style: AppTextStyles.captionFaint(scheme),
                 ),
               ],
             ),
@@ -951,10 +949,7 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
                                 '${track.albumOrUnknown}',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: AppTextSizes.small,
-                                  color: scheme.outline,
-                                ),
+                                style: AppTextStyles.smallFaint(scheme),
                               ),
                             ),
                           ],
@@ -987,10 +982,7 @@ class _MusicPlayerPageState extends State<MusicPlayerPage> {
                               if (trackGroups.length > 2)
                                 Text(
                                   '+${trackGroups.length - 2}',
-                                  style: TextStyle(
-                                    fontSize: AppTextSizes.caption,
-                                    color: scheme.outline,
-                                  ),
+                                  style: AppTextStyles.captionFaint(scheme),
                                 ),
                             ],
                           ),
@@ -1247,10 +1239,7 @@ class _MiniPlayerBar extends StatelessWidget {
                     '${track.artistOrUnknown} · ${track.albumOrUnknown}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: AppTextSizes.small,
-                      color: scheme.outline,
-                    ),
+                    style: AppTextStyles.smallFaint(scheme),
                   ),
                 ],
               ),
@@ -1318,10 +1307,7 @@ class _MiniPlayerBar extends StatelessWidget {
       children: [
         Text(
           _formatDuration(position),
-          style: TextStyle(
-            fontSize: AppTextSizes.caption,
-            color: scheme.outline,
-          ),
+          style: AppTextStyles.captionFaint(scheme),
         ),
         Expanded(
           child: SliderTheme(
@@ -1341,10 +1327,7 @@ class _MiniPlayerBar extends StatelessWidget {
         ),
         Text(
           _formatDuration(duration),
-          style: TextStyle(
-            fontSize: AppTextSizes.caption,
-            color: scheme.outline,
-          ),
+          style: AppTextStyles.captionFaint(scheme),
         ),
       ],
     );

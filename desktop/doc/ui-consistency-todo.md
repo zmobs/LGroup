@@ -825,3 +825,17 @@ flutter test test/ui_conventions_gate_test.dart   # 门禁用例，期望全过
   锁挡住（环境问题），待其释放后需补跑 `chat_page_test` / `projects_page_test` / 门禁用例。
 - **未提交**：`terminal_platforms_page.dart` 混有并行改动（短链邀请功能），本轮只提交
   `chat_page.dart` / `projects_page.dart`，终端页的 5 处替换由该功能一并提交。
+
+### 11.1 第二批（同日）：终端页补齐 + 主题 / 账号 / 音乐页
+
+- 并行会话提交后，终端页只剩本轮的 5 处替换，已同批提交。
+- **新增两个语义样式**：`captionFaint`（`caption` + `scheme.outline`）、
+  `smallFaint`（`small` + `scheme.outline`）——原代码里大量用边框色当极淡文字色，
+  先按原色收进 token，颜色是否正确留给后续可访问性梳理。
+- **替换 35 处**：`topics_page` 14、`account_page` 15、`music_player_page` 6；
+  加上终端页 5 处，本批共 40 处。
+- **预算下调**：`text-style-literal` 1033 → **996**。
+- **验证**：`dart format` 0 changed；`flutter analyze`（5 文件）No issues found；
+  扫描器直跑 `violations=0`，两项预算 `actual == budget`（878 / 996）。
+- **仍未动**：带 `withValues(alpha:)` 的淡色、`height` 非 token 值的样式、
+  `title` + `w700` 这类与现有语义档位不一致的写法（继续按「完全对得上才替换」推进）。

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:lgroup_app_kit/composition/app_scope.dart';
 import 'package:lgroup_app_kit/core/app_confirm.dart';
 import 'package:lgroup_app_kit/core/app_logger.dart';
+import 'package:lgroup_app_kit/core/app_text_styles.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/core/formatters.dart';
 import 'package:lgroup_app_kit/models/chat_models.dart';
@@ -743,11 +744,7 @@ class _TopicsPageState extends State<TopicsPage> {
                           topic.name,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: AppTextSizes.bodyLarge,
-                            fontWeight: FontWeight.w600,
-                            color: scheme.onSurface,
-                          ),
+                          style: AppTextStyles.bodyStrong(scheme),
                         ),
                       ),
                       const SizedBox(width: AppSpacing.xs),
@@ -762,10 +759,7 @@ class _TopicsPageState extends State<TopicsPage> {
                     ].join(' · '),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: AppTextSizes.small,
-                      color: scheme.onSurfaceVariant,
-                    ),
+                    style: AppTextStyles.small(scheme),
                   ),
                 ],
               ),
@@ -881,10 +875,7 @@ class _TopicsPageState extends State<TopicsPage> {
                         const SizedBox(width: AppSpacing.xs),
                         Text(
                           formatDateTime(message.createdAt),
-                          style: TextStyle(
-                            fontSize: AppTextSizes.caption,
-                            color: scheme.outline,
-                          ),
+                          style: AppTextStyles.captionFaint(scheme),
                         ),
                       ],
                     ),
@@ -974,13 +965,7 @@ class _CountBadge extends StatelessWidget {
         color: scheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(AppRadii.sm),
       ),
-      child: Text(
-        '$count',
-        style: TextStyle(
-          fontSize: AppTextSizes.caption,
-          color: scheme.onSurfaceVariant,
-        ),
-      ),
+      child: Text('$count', style: AppTextStyles.caption(scheme)),
     );
   }
 }
@@ -1165,11 +1150,7 @@ class _GroupTile extends StatelessWidget {
                               name,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: AppTextSizes.bodyLarge,
-                                fontWeight: FontWeight.w600,
-                                color: scheme.onSurface,
-                              ),
+                              style: AppTextStyles.bodyStrong(scheme),
                             ),
                           ),
                           if (badge != null) ...[
@@ -1183,10 +1164,7 @@ class _GroupTile extends StatelessWidget {
                         subtitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: AppTextSizes.small,
-                          color: scheme.onSurfaceVariant,
-                        ),
+                        style: AppTextStyles.small(scheme),
                       ),
                     ],
                   ),
@@ -1229,13 +1207,7 @@ class _SectionLabel extends StatelessWidget {
             ),
           ),
           const SizedBox(width: AppSpacing.xs),
-          Text(
-            '$count',
-            style: TextStyle(
-              fontSize: AppTextSizes.caption,
-              color: scheme.outline,
-            ),
-          ),
+          Text('$count', style: AppTextStyles.captionFaint(scheme)),
         ],
       ),
     );
@@ -1820,10 +1792,7 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
       Text(
         '每条消息都会作为指令发给这个动作，并续接同一段应用会话；'
         '首次确认后 10 分钟内免确认。',
-        style: TextStyle(
-          fontSize: AppTextSizes.caption,
-          color: scheme.onSurfaceVariant,
-        ),
+        style: AppTextStyles.caption(scheme),
       ),
       const SizedBox(height: AppSpacing.md),
       // 名称放在最后、明确写成可选：远程应用会话的名字默认按「应用 · 项目」生成，
@@ -1876,10 +1845,7 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
       const SizedBox(height: AppSpacing.xxs),
       Text(
         '按应用动作的参数定义填写；留空使用动作默认值，修改参数不会重置应用会话。',
-        style: TextStyle(
-          fontSize: AppTextSizes.caption,
-          color: scheme.onSurfaceVariant,
-        ),
+        style: AppTextStyles.caption(scheme),
       ),
       for (final entry in entries) ...<Widget>[
         const SizedBox(height: AppSpacing.sm),
@@ -2067,13 +2033,7 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
             ),
             if (helper.isNotEmpty) ...<Widget>[
               const SizedBox(height: AppSpacing.xxs),
-              Text(
-                helper,
-                style: TextStyle(
-                  fontSize: AppTextSizes.caption,
-                  color: scheme.onSurfaceVariant,
-                ),
-              ),
+              Text(helper, style: AppTextStyles.caption(scheme)),
             ],
           ],
         );
@@ -2089,13 +2049,7 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
           title: Text(label, style: TextStyle(fontSize: AppTextSizes.body)),
           subtitle: helper.isEmpty
               ? null
-              : Text(
-                  helper,
-                  style: TextStyle(
-                    fontSize: AppTextSizes.caption,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
+              : Text(helper, style: AppTextStyles.caption(scheme)),
           value: current,
           onChanged: (value) => setState(() {
             if (hasDefault && value == defaultValue) {
@@ -2150,22 +2104,10 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
       const SizedBox(height: AppSpacing.sm),
       _buildProjectField(context),
       const SizedBox(height: AppSpacing.md),
-      Text(
-        '参与终端（至少一个）',
-        style: TextStyle(
-          fontSize: AppTextSizes.caption,
-          color: scheme.onSurfaceVariant,
-        ),
-      ),
+      Text('参与终端（至少一个）', style: AppTextStyles.caption(scheme)),
       const SizedBox(height: AppSpacing.xs),
       if (terminals.isEmpty)
-        Text(
-          '还没有可用终端：请先让设备上的常驻代理连上',
-          style: TextStyle(
-            fontSize: AppTextSizes.caption,
-            color: scheme.outline,
-          ),
-        )
+        Text('还没有可用终端：请先让设备上的常驻代理连上', style: AppTextStyles.captionFaint(scheme))
       else
         Wrap(
           spacing: AppSpacing.xs,
@@ -2270,13 +2212,7 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
           },
         ),
         const SizedBox(height: AppSpacing.xs),
-        Text(
-          _projectHint(),
-          style: TextStyle(
-            fontSize: AppTextSizes.caption,
-            color: scheme.onSurfaceVariant,
-          ),
-        ),
+        Text(_projectHint(), style: AppTextStyles.caption(scheme)),
       ],
     );
   }

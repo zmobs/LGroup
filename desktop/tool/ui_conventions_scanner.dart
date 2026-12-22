@@ -49,7 +49,7 @@ const Map<String, String> uiConventionRules = {
 ///   与 `lib/core/theme.dart` 这两处定义/主题入口）。
 /// - `sizedbox-literal`：`SizedBox(width|height: 数字)` 出现次数。
 const Map<String, int> uiStyleBudget = {
-  'text-style-literal': 1033,
+  'text-style-literal': 996,
   'sizedbox-literal': 878,
 };
 

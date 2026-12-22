@@ -79,6 +79,21 @@ abstract final class AppTextStyles {
     color: scheme.onSurfaceVariant,
   );
 
+  /// 极淡的辅助文字：[caption] 尺寸、边框色，比分隔线略强、比 [small] 更弱。
+  /// 用于占位提示、次要元信息，不用于需要阅读的正文。
+  static TextStyle captionFaint(ColorScheme scheme) => TextStyle(
+    fontSize: AppTextSizes.caption,
+    height: 1.3,
+    color: scheme.outline,
+  );
+
+  /// 极淡的小号文字：与 [captionFaint] 同色，尺寸升到 [AppTextSizes.small]。
+  static TextStyle smallFaint(ColorScheme scheme) => TextStyle(
+    fontSize: AppTextSizes.small,
+    height: 1.4,
+    color: scheme.outline,
+  );
+
   /// 表单标签 / 表格表头。
   static TextStyle label(ColorScheme scheme) => TextStyle(
     fontSize: AppTextSizes.small,

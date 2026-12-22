@@ -10,6 +10,7 @@ import 'package:lgroup_app_kit/core/app_colors.dart';
 import 'package:lgroup_app_kit/core/app_confirm.dart';
 import 'package:lgroup_app_kit/core/app_feedback.dart';
 import 'package:lgroup_app_kit/core/app_logger.dart';
+import 'package:lgroup_app_kit/core/app_text_styles.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/core/formatters.dart';
 import 'package:lgroup_app_kit/core/satellite_implementations.dart';
@@ -2066,11 +2067,7 @@ class _PrimarySlotCard extends StatelessWidget {
                   child: Text(
                     title,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: AppTextSizes.bodyLarge,
-                      fontWeight: FontWeight.w600,
-                      color: scheme.onSurface,
-                    ),
+                    style: AppTextStyles.bodyStrong(scheme),
                   ),
                 ),
                 if (hasContent && platformLabel.isNotEmpty)
@@ -2685,11 +2682,7 @@ class _EmptySlotCard extends StatelessWidget {
                   child: Text(
                     '空席位',
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: AppTextSizes.bodyLarge,
-                      fontWeight: FontWeight.w600,
-                      color: scheme.onSurface,
-                    ),
+                    style: AppTextStyles.bodyStrong(scheme),
                   ),
                 ),
               ],
@@ -3526,13 +3519,7 @@ class _DeviceInfoDialog extends StatelessWidget {
               ],
               if (device != null && device!.apps.isNotEmpty) ...[
                 const SizedBox(height: AppSpacing.md),
-                Text(
-                  '本机应用',
-                  style: TextStyle(
-                    fontSize: AppTextSizes.small,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
+                Text('本机应用', style: AppTextStyles.small(scheme)),
                 const SizedBox(height: AppSpacing.xs),
                 Wrap(
                   spacing: AppSpacing.xs,
@@ -3574,22 +3561,10 @@ class _InfoRow extends StatelessWidget {
       children: [
         SizedBox(
           width: 76,
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: AppTextSizes.small,
-              color: scheme.onSurfaceVariant,
-            ),
-          ),
+          child: Text(label, style: AppTextStyles.small(scheme)),
         ),
         Expanded(
-          child: SelectableText(
-            value,
-            style: TextStyle(
-              fontSize: AppTextSizes.body,
-              color: scheme.onSurface,
-            ),
-          ),
+          child: SelectableText(value, style: AppTextStyles.body(scheme)),
         ),
       ],
     );

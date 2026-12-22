@@ -6,6 +6,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import 'package:lgroup_app_kit/core/app_confirm.dart';
 import 'package:lgroup_app_kit/core/app_feedback.dart';
+import 'package:lgroup_app_kit/core/app_text_styles.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/services/chat/account_controller.dart';
 import 'package:lgroup_app_kit/services/chat/account_service.dart';
@@ -654,10 +655,7 @@ class _AccountPageState extends State<AccountPage> {
               controller.user?.email ?? '',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: AppTextSizes.caption,
-                color: scheme.outline,
-              ),
+              style: AppTextStyles.captionFaint(scheme),
             ),
           ),
         ] else
@@ -740,10 +738,7 @@ class _AccountPageState extends State<AccountPage> {
               '第一次用？认证器要先绑定',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: AppTextSizes.small,
-                color: scheme.onSurfaceVariant,
-              ),
+              style: AppTextStyles.small(scheme),
             ),
           ),
           TextButton(
@@ -776,11 +771,7 @@ class _AccountPageState extends State<AccountPage> {
                 Text(
                   'LGroup 账号没有自助注册：二维码（TOTP secret）只在创建账号那一次给出，'
                   '没绑定过就收不到 6 位验证码。',
-                  style: TextStyle(
-                    fontSize: AppTextSizes.small,
-                    color: scheme.onSurfaceVariant,
-                    height: 1.4,
-                  ),
+                  style: AppTextStyles.small(scheme),
                 ),
                 const SizedBox(height: AppSpacing.md),
                 _BindStep(
@@ -876,10 +867,7 @@ class _AccountPageState extends State<AccountPage> {
           '服务器：${widget.serverUrl}',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: AppTextSizes.caption,
-            color: scheme.outline,
-          ),
+          style: AppTextStyles.captionFaint(scheme),
         ),
       ],
     );
@@ -1101,10 +1089,7 @@ class _AccountPageState extends State<AccountPage> {
                       user?.email ?? '',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: AppTextSizes.caption,
-                        color: scheme.onSurfaceVariant,
-                      ),
+                      style: AppTextStyles.caption(scheme),
                     ),
                   ],
                 ),
@@ -1129,13 +1114,7 @@ class _AccountPageState extends State<AccountPage> {
           height: 12,
           child: CircularProgressIndicator(strokeWidth: 2),
         );
-        status = Text(
-          '领取中…',
-          style: TextStyle(
-            fontSize: AppTextSizes.caption,
-            color: scheme.onSurfaceVariant,
-          ),
-        );
+        status = Text('领取中…', style: AppTextStyles.caption(scheme));
       case AccountTerminalPhase.ready:
         icon = Icon(Icons.dns_outlined, size: 16, color: scheme.primary);
         final limits = controller.terminalLimits;
@@ -1153,10 +1132,7 @@ class _AccountPageState extends State<AccountPage> {
               const SizedBox(width: AppSpacing.sm),
               Text(
                 '分身实例 ${limits.used}/${limits.satellites}',
-                style: TextStyle(
-                  fontSize: AppTextSizes.caption,
-                  color: scheme.outline,
-                ),
+                style: AppTextStyles.captionFaint(scheme),
               ),
             ],
           ],
@@ -1182,13 +1158,7 @@ class _AccountPageState extends State<AccountPage> {
         status = Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Text(
-              '未领取',
-              style: TextStyle(
-                fontSize: AppTextSizes.caption,
-                color: scheme.outline,
-              ),
-            ),
+            Text('未领取', style: AppTextStyles.captionFaint(scheme)),
             const SizedBox(width: AppSpacing.xs),
             TextButton(
               onPressed: () => unawaited(controller.ensureTerminal()),
@@ -1229,13 +1199,7 @@ class _AccountPageState extends State<AccountPage> {
               size: 16,
               color: scheme.outline,
             ),
-            title: Text(
-              '详细信息',
-              style: TextStyle(
-                fontSize: AppTextSizes.small,
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
+            title: Text('详细信息', style: AppTextStyles.small(scheme)),
             children: <Widget>[
               _KeyValue(label: '服务器', value: controller.serverUrl),
               if (device != null)
@@ -1339,10 +1303,7 @@ class _DeviceTile extends StatelessWidget {
                   '$kind · $status'
                   '${device.platform.isEmpty ? '' : ' · ${device.platform}'}'
                   '${device.hostname.isEmpty ? '' : ' · ${device.hostname}'}',
-                  style: TextStyle(
-                    fontSize: AppTextSizes.caption,
-                    color: scheme.outline,
-                  ),
+                  style: AppTextStyles.captionFaint(scheme),
                 ),
               ],
             ),
@@ -1458,13 +1419,7 @@ class _BindStep extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 2),
-                Text(
-                  detail,
-                  style: TextStyle(
-                    fontSize: AppTextSizes.small,
-                    color: scheme.outline,
-                  ),
-                ),
+                Text(detail, style: AppTextStyles.smallFaint(scheme)),
               ],
             ),
           ),
@@ -1490,22 +1445,10 @@ class _KeyValue extends StatelessWidget {
         children: <Widget>[
           SizedBox(
             width: 96,
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: AppTextSizes.caption,
-                color: scheme.outline,
-              ),
-            ),
+            child: Text(label, style: AppTextStyles.captionFaint(scheme)),
           ),
           Expanded(
-            child: SelectableText(
-              value,
-              style: TextStyle(
-                fontSize: AppTextSizes.caption,
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
+            child: SelectableText(value, style: AppTextStyles.caption(scheme)),
           ),
         ],
       ),
@@ -1558,11 +1501,7 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
               '会立即删除 ${widget.email} 的账号、设备与云端清单，'
               '并吊销所有会话与终端，删除后无法恢复。'
               '本机的日记、工程与保险箱仍在本地，不受影响。',
-              style: TextStyle(
-                fontSize: AppTextSizes.small,
-                color: scheme.onSurfaceVariant,
-                height: 1.4,
-              ),
+              style: AppTextStyles.small(scheme),
             ),
             const SizedBox(height: AppSpacing.md),
             TextField(
@@ -1706,10 +1645,7 @@ class _TotpQrDialogState extends State<_TotpQrDialog> {
               const SizedBox(height: AppSpacing.sm),
               Text(
                 '二维码只在本机生成，不会上传到服务器或第三方网站。',
-                style: TextStyle(
-                  fontSize: AppTextSizes.caption,
-                  color: scheme.outline,
-                ),
+                style: AppTextStyles.captionFaint(scheme),
               ),
             ],
           ),
