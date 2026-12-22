@@ -41,7 +41,7 @@ jobs:
     # 产物服务器（可选分发通道）：仓库 Variables 里配 DOBUILDER_SERVER_URL、
     # Secrets 里配 ARTIFACT_TOKEN 才会执行上传；没配就完全跳过，行为与改造前一致。
     env:
-      ARTIFACT_SERVER: ${{ vars.DOUBUILDER_SERVER_URL }}
+      ARTIFACT_SERVER: ${{ vars.DOBUILDER_SERVER_URL }}
       ARTIFACT_TOKEN: ${{ secrets.ARTIFACT_TOKEN }}
     steps:
       - uses: actions/checkout@v4
@@ -124,7 +124,7 @@ jobs:
       run:
         working-directory: desktop
     env:
-      ARTIFACT_SERVER: ${{ vars.DOUBUILDER_SERVER_URL }}
+      ARTIFACT_SERVER: ${{ vars.DOBUILDER_SERVER_URL }}
       ARTIFACT_TOKEN: ${{ secrets.ARTIFACT_TOKEN }}
     steps:
       - uses: actions/checkout@v4
