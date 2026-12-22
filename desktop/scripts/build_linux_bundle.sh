@@ -35,6 +35,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --output) OUTPUT_DIR="$(realpath "$2")"; shift 2 ;;
     --flutter) FLUTTER_BIN="$2"; shift 2 ;;
+    --release) MODE="release"; shift ;;
     --debug) MODE="debug"; shift ;;
     -h|--help) usage ;;
     *) echo "错误：未知参数 $1" >&2; usage; exit 1 ;;

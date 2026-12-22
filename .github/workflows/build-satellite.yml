@@ -54,6 +54,11 @@ jobs:
             script: tool/build_agent_macos.sh
             shell: bash
             out: dist/macos
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+        working-directory: worker
+
     steps:
       - name: Checkout worker (private)
         uses: actions/checkout@v4
@@ -66,8 +71,6 @@ jobs:
 
       - name: Resolve worker commit
         id: worker
-        shell: bash
-        working-directory: worker
         run: echo "sha=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
 
       - uses: dart-lang/setup-dart@v1
@@ -80,8 +83,6 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y build-essential
 
       - name: Build
-        shell: ${{ matrix.shell }}
-        working-directory: worker
         run: ${{ matrix.script }}
 
       - name: Upload artifact
