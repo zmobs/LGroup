@@ -1,3 +1,4 @@
+import 'app_definition.dart';
 import 'app_invoke_spec.dart';
 
 /// 应用的运行时视图：安装检测、受控启动与调用服务使用的扁平结构。
@@ -16,6 +17,7 @@ class ManagedApp {
     required this.name,
     required this.description,
     required this.platforms,
+    this.kind = AppKind.ordinary,
     this.pathCommand = '',
     this.processName = '',
     this.invokes = const <AppInvokeSpec>[],
@@ -27,6 +29,10 @@ class ManagedApp {
   final String id;
   final String name;
   final String description;
+
+  /// 应用类型：智能应用 / 普通应用。只有智能应用能进入远程分身对话；
+  /// 由 [managedAppView] 从签名定义传入，客户端不提供修改入口。
+  final AppKind kind;
 
   /// 平台键（[AppPlatforms.win64] / [AppPlatforms.mac64]）→ 该平台的检测与
   /// 静默安装规则。一个应用可以同时声明多个平台，安装包配置按平台分别保存。
@@ -65,9 +71,9 @@ class ManagedApp {
   /// 选 id，不能传路径或命令。默认关闭，避免把「安装检测」误当成「可执行」。
   final bool launchable;
 
-  /// 是否由 DoBuilder 代管安装。
+  /// 是否由 LGroup 代管安装。
   ///
-  /// false 表示应用走系统自带安装（例如微信），DoBuilder 只做检测与启动；
+  /// false 表示应用走系统自带安装（例如微信），LGroup 只做检测与启动；
   /// 「应用」页不会显示安装包选择与安装按钮，安装入口由系统负责。
   final bool managedInstall;
 

@@ -15,7 +15,7 @@
     - **分身对话**：与任一 worker 实例（2 个主终端实例 + 4 个分身实例）的对话，三级分组：实例 → 分身agent / 分身控制器 → 会话。
    - **任务群**（`kind='group'`）本期不动；用户聊天室、组团信息不动。
 2. **账号级配置**：Agent 源（`agent_sources`，加密备份）与分身控制器（`worker_proxies`，一实例一个，多个控制器可共用一个源）。
-3. **应用标签**：所有应用都有标签；应用只由管理员上传、标签只由管理员编辑；`remote-agent` 为保留标签。
+3. **应用类型**：应用只由管理员上传；类型（智能应用 / 普通应用）写在已签名定义里，只由管理员设置；只有智能应用能搭配远程分身对话。**标签功能已下线**（原 `remote-agent` 标签由类型取代）。
 4. **会话模型**：`ChatTopic` 增 `dialogMode`（`remoteAgent` / `controller`）与 `instanceId`（稳定席位 id）。
 5. **远程 agent 执行状态 / 进度 / 取消**：归一化 phase 帧、会话列表状态徽标、取消（终止进程）。
 6. **大厅清零迁移**。
@@ -40,10 +40,10 @@
 | 分身实例 | `role = satellite`（`is_primary=0`） | 配额 3 个，跨平台合计，不限平台组合。 | 同上 |
 | **分身控制器** | `worker_proxy` | 主终端侧给每个实例配置的逻辑对象：绑定一个 Agent 源（或回落全局智能代理 LLM），负责解释用户指令并组织上下文。**每实例 1 个**；多个控制器可引用同一个 Agent 源。 | 配置行：`worker_proxies`（按 `slot_id` 1:1）；运行态仍读 `device_bots` 的 `bot_<slotId>` |
 | **Agent 源** | `agent_source` | 账号级 LLM 配置：provider / base_url / model / api_key。服务端加密备份；多个控制器共享同一源 = 共用该供应商 key 额度。 | 持久实体：`agent_sources` |
-| **分身agent** | `remote_agent` | 分身实例 + 该实例上安装的带 `remote-agent` 标签的应用。 | **派生视图**：`(instanceId, 应用定义, 动作)`，不落库 |
-| **远程应用标签** | `tags` 含 `remote-agent` | 应用定义上的保留标签，管理员维护。只做筛选与分组；**准入仍看动作级 `remoteSession` 等标志**。 | 元数据：内置在 `config/apps/*.json`，公共应用在 D1 `app_tags` |
+| **分身agent** | `remote_agent` | 分身实例 + 该实例上安装的**智能应用**。 | **派生视图**：`(instanceId, 应用定义, 动作)`，不落库 |
+| **应用类型** | `kind` = `smart` / `ordinary` | 智能应用（自带 LLM / Agent 能力，如 opencode、workbuddy）可搭配远程分身对话；普通应用不可以。类型进签名定义（`app_versions.definition.kind`），只有管理员能设置，客户端不提供修改入口。 | 签名定义字段；`app_versions.kind` 是目录列表的冗余索引 |
 | **会话**（远程应用对话） | `session` = `ChatTopic`（`dialogMode` 非空） | 主终端与一个 分身agent 或 分身控制器 围绕一个任务主题的一次对话。真正新开上下文。 | 持久实体：Room DO `topics` |
-| 对话模式 | `dialogMode` | `remote_agent`：消息直达 CLI 应用，主终端 LLM 不参与；`controller`：主终端经分身控制器解释、确认后派发结构化任务（`remote-agent` 为空）。 | `topics.dialog_mode` |
+| 对话模式 | `dialogMode` | `remote_agent`：消息直达 CLI 应用，主终端 LLM 不参与；`controller`：主终端经分身控制器解释、确认后派发结构化任务（未选智能应用时为空）。 | `topics.dialog_mode` |
 | 轮次执行态 | `phase` | 当前一轮的能力进度：`queued / thinking / tool_call / working / waiting_approval / done / failed / canceled`。 | 派生自 `bot_tasks`；不新增会话级状态字段 |
 
 > **命名纪律**：`holder` / `controllerTerminalId` 已被「激活主终端（`control_lease`）」占用，
@@ -59,7 +59,7 @@
 ├─ 大厅（lobby，topic_id=''）    纯文本 / 文件；服务端不解析任何指令
 ├─ 最近对话                       跨实例，按 last_active_at 倒序前 5 条，带实例名 + 状态徽标
 └─ 实例（5 个，带「主终端」/「分身」徽标）
-    ├─ 分身agent（实例已装的 remote-agent 应用 × 可对话动作）         ┐ 派生
+    ├─ 分身agent（实例已装的智能应用 × 可对话动作）                      ┐ 派生
     │   └─ 会话（dialogMode=remote_agent，绑 appId/actionId/projectId）│
     └─ 分身控制器（每实例一个虚拟节点，显示所绑 Agent 源；空则显示「默认」）┘
         └─ 会话（dialogMode=controller，不绑应用）
@@ -72,8 +72,9 @@
 第三层 `topic.id`。分组一律按稳定 id 聚合，**不读 `participants[0]`（那是 terminalId，重新配对后会漂移）**。
 
 **「分身agent」节点规则**：
-- 先按实例在线/已安装应用（`device_bots.apps_json` / 应用中心清单）筛出带 `remote-agent` 标签的已安装应用；
+- 先按实例在线/已安装应用（`device_bots.apps_json` / 应用中心清单）筛出**智能应用**（`kind = smart`，来自签名定义）；
 - 再筛动作级资格 `remoteSession && sessionResume && projectDirectory && required.contains('instruction')`；
+- 普通应用即使动作定义里误写了这些标志，执行端也不上报、不接受带会话的调用（见 worker `app_invoke_service.dart`）；
 - 实例离线时不隐藏节点（保持上次已知清单），置灰并提示「实例离线」。
 
 ---
@@ -116,31 +117,23 @@ CREATE TABLE IF NOT EXISTS worker_proxies (
   UNIQUE(slot_id)
 );
 CREATE INDEX IF NOT EXISTS idx_worker_proxies_user ON worker_proxies(user_id);
-
-CREATE TABLE IF NOT EXISTS app_tags (
-  app_id     TEXT NOT NULL,
-  tag        TEXT NOT NULL,                   -- 规范化：小写 kebab，≤32 字符
-  created_at INTEGER NOT NULL,
-  PRIMARY KEY (app_id, tag)
-);
 ```
 
 - **不多建第二个实体**：`worker_proxies` 只是挂在席位上的配置行；在线、平台、能力、应用清单仍来自 `device_bots` / `terminal_slots`。首次保存配置时懒创建；未配置等价于 `agent_source_id=''`（走全局 LLM）。
 - `worker_proxies` 不做 `agent_source_id` 唯一约束 → 一个源可被多个控制器引用（共享供应商额度，程序逻辑分开）。
 - 密钥复用 `server/src/accounts.ts` 的 `encryptSecret/decryptSecret`（AES-GCM，`AUTH_SECRET`，与 TOTP secret 同机制），实现时抽成共享模块（如 `server/src/secrets.ts`），accounts.ts 改为引用。
 
-### 4.2 应用标签
+### 4.2 应用类型（取代已下线的标签）
 
-| 来源 | 存储 | 谁维护 |
+| 载体 | 存储 | 谁维护 |
 | --- | --- | --- |
-| 内置（`source=builtin`） | `config/apps/<id>.json` 新增 `"tags": [...]`（随程序发布） | 仓库管理员 |
-| 公共（`source=adminPublic`） | D1 `app_tags`；**不放进已签名的 `app_versions.definition`**，改标签无需重新签名/重传 | 管理员（`isAdminRequest`） |
-| 个人（`source=personal`，本机） | 本地定义，`tags` 默认空 | 本期不提供打 `remote-agent` 入口 |
+| 已签名定义 | `app_versions.definition.kind`（`smart` / `ordinary`，缺省 `ordinary`） | 管理员发布定义时设置（`normalizeDefinition` 校验） |
+| 内置应用 | `config/apps/<id>.json` 的 `"kind": "smart"`（随程序发布并生成 `assets/apps/snapshot.json`） | 仓库管理员 |
+| 目录列表冗余索引 | `app_versions.kind` 列（迁移 `0034_app_kind.sql`，只为不反序列化整份定义） | 发布时与签名定义同写；仅作列表展示 |
 
-- `AppDefinition`（`packages/app_core/lib/src/app_definition.dart`）新增 `tags: List<String>`（默认 `const []`），JSON 键 `tags`；缺省/非法归 `[]`。
-- 规范化：trim → 小写 → 仅 `[a-z0-9-]`，长度 1..32，去重，每应用 ≤20 个；空数组允许。
-- `remote-agent` 为保留标签：只允许管理员写入；**任何代码不得依据标签做准入/派发判断**（准入只看动作级 `remoteSession` / `sessionResume` / `projectDirectory`）。
-- 服务端管理接口：`PUT /api/admin/apps/:appId/tags`（管理员鉴权，body `{tags: [...]}`，写 `app_tags` 并记 `app_audit_log`）；公共应用目录响应带 `tags`。
+- 类型进签名：客户端验签覆盖 `kind`，旧客户端忽略未知字段、缺省按普通应用处理；**修改类型必须发布新版本**，不能像旧标签那样原地改。
+- 只有智能应用（`kind = smart`）能搭配远程分身对话；这是执行端的硬性准入，不只看动作标志。
+- 标签功能（`app_tags` 表、`PUT /api/admin/apps/:id/tags`、`tags` 字段）已全部删除，未迁移到新表；分类维度只剩应用类型一个。
 
 ### 4.3 房间态 Room DO SQLite（`server/src/room.ts` `ensureSchema`）
 
@@ -256,7 +249,7 @@ CREATE TABLE IF NOT EXISTS app_tags (
 ## 8. 安全与兼容
 
 - **Agent 源密钥**：AES-GCM（`AUTH_SECRET`）加密存库；列表/详情只给尾号；`restore` 需账号 owner 登录态、HTTPS；不进日志、不进房间帧、不进 topic。
-- **标签不可提权**：`remote-agent` 仅管理员可打；服务端与客户端资格判断都不读标签。
+- **类型不可提权**：`kind` 只由管理员发布时写入，且进签名定义；客户端验签后才能读取，不能自行把普通应用改成智能应用。准入同时要求 `kind = smart` 与动作级标志。
 - **大厅**：服务端为唯一闸门，旧客户端也无法在 `topic_id=''` 发指令。
 - **兼容**：
   - 旧客户端：可连、可看历史；无 `dialogMode` 字段按 `''`；`kind='complex'` 自动按 `remote_agent` 处理；进度帧多出的 `phase/seq` 被忽略。
@@ -270,7 +263,7 @@ CREATE TABLE IF NOT EXISTS app_tags (
 
 | 阶段 | 内容 | 验收 |
 | --- | --- | --- |
-| **P0 命名与配置底座** | 导航 `cloud` 标题改「分身对话」；`agent_sources` / `worker_proxies` / `app_tags` 迁移与接口；`AppDefinition.tags` + 内置 JSON 标签；管理员改标签接口；相关 dart/npm typecheck | 接口往返、加密落库、明文不回显；`AppDefinition.tags` 解析测试；公共应用目录带 tags |
+| **P0 命名与配置底座** | 导航 `cloud` 标题改「分身对话」；`agent_sources` / `worker_proxies` 迁移与接口；应用类型 `kind`（`0034` 取代原 `app_tags`）；内置 JSON 写 `"kind": "smart"`；两端分组与类型筛选；相关 dart/npm typecheck | 接口往返、加密落库、明文不回显；`kind` 校验与缺省 compatible；分身对话只出现智能应用 |
 | **P1 会话模型与大厅锁** | `topics` 增列与回填；topic 帧与校验；三级分组数据（按 `instanceId`）；controller 会话创建与 topic 级上下文；大厅锁；大厅清零迁移与客户端缓存清理；页面重构（最近对话 / 实例树 / 会话） | 服务端校验用例；大厅发 `@` 无派发；旧 complex 会话出现在对应实例下；controller 新会话不继承旧上下文 |
 | **P2 状态、进度与取消** | `AppInvoker` 流式化 + `streaming` 标志；OpenCode 适配；phase 帧/节流/seq；`run` 派生字段；进度卡徽标与取消；会话列表状态 | 真机 OpenCode：一轮内看到 thinking/tool_call；取消中止进程并落 canceled；重进会话显示当前状态 |
 | **P3 文档与收尾** | `ui-conventions.md` 术语表（分身 / 实例 / 分身agent / 分身控制器 / Agent 源 / 分身对话 / 会话）；`remote-app-session-design.md` 标注被本文补充；能力文档再生；`tool/check.ps1` 全绿 | 门禁通过；文档一致 |
@@ -286,7 +279,7 @@ CREATE TABLE IF NOT EXISTS app_tags (
 
 - 服务端：`server/migrations/0033_*.sql`、`server/src/{index,accounts,secrets?,apps,room,slots,seats}.ts`
 - 共享层：`packages/chat_core/lib/src/chat_models.dart`（`ChatTopic.dialogMode/instanceId/run`、phase 常量）、`chat_session.dart`（进度卡/取消/topic 级上下文）
-- 应用层：`packages/app_core/lib/src/{app_definition,app_invoke_spec,app_invoker,app_invoke_reply,managed_app}.dart`（tags、`streaming`、`Process.start`）
+- 应用层：`packages/app_core/lib/src/{app_definition,app_catalog_client,app_catalog_view,managed_app,app_invoke_spec,app_invoker,app_invoke_reply}.dart`（`kind`、`streaming`、`Process.start`）
 - 主终端 UI：`lib/screens/chat_page.dart`（改名、大厅视图、实例树、会话视图）、`lib/screens/user_rooms_page.dart`（仅若共用文案）、`packages/app_kit/lib/core/nav_sections.dart`
-- 配置/生成物：`config/apps/opencode.json`、`config/apps/workbuddy.json`（`tags: ["remote-agent"]`）、`doc/capabilities.*`、`doc/ui-conventions.md`
+- 配置/生成物：`config/apps/opencode.json`、`config/apps/workbuddy.json`、`config/apps/traecli.json`（`kind: "smart"`）、`assets/apps/snapshot.json`、`doc/capabilities.*`、`doc/ui-conventions.md`
 - 文档：本文、`doc/satellite-dialog-naming-review.md`（已定稿）、`doc/remote-app-session-design.md`（标注补充关系）

@@ -7,7 +7,8 @@
       "name": "Deskflow",
       "description": "开源键鼠共享（软件 KVM）：一套键盘鼠标控制多台电脑，不走画面传输。主控机起 server、被控机起 client，鼠标移到屏幕边缘即切换；首次需要在 Deskflow 界面里配置屏幕布局并授予系统权限。",
       "source": "builtin",
-      "instructions": "## 安装\n\n- 主控机与被控机都要安装 Deskflow；Windows 用 `winget install Deskflow.Deskflow`，macOS 用 `brew install deskflow`。\n- DoBuilder 实际调用的是 `deskflow-core`，必须安装带命令行核心的版本。\n\n## 首次配置\n\n1. 在主控机打开 Deskflow 界面，添加被控屏幕、填写屏幕名并拖好布局，然后启动 server。\n2. 在被控机界面填写主控机 IP，屏幕名与主控机配置保持一致。\n3. Windows 防火墙放行 TCP 24800；macOS 授予辅助功能与输入监控权限。\n\n## 在 DoBuilder 里使用\n\n- 「终端平台」页选中终端卡片：「Deskflow 主控」在本机启动 server，「Deskflow 被控」把 client 动作派给该分身。\n- DoBuilder 只负责拉起进程，是否连上以 Deskflow 界面为准；主控地址以 Deskflow 配置为准，「注册信息」里的地址只作备忘。",
+      "kind": "ordinary",
+      "instructions": "## 安装\n\n- 主控机与被控机都要安装 Deskflow；Windows 用 `winget install Deskflow.Deskflow`，macOS 用 `brew install deskflow`。\n- LGroup 实际调用的是 `deskflow-core`，必须安装带命令行核心的版本。\n\n## 首次配置\n\n1. 在主控机打开 Deskflow 界面，添加被控屏幕、填写屏幕名并拖好布局，然后启动 server。\n2. 在被控机界面填写主控机 IP，屏幕名与主控机配置保持一致。\n3. Windows 防火墙放行 TCP 24800；macOS 授予辅助功能与输入监控权限。\n\n## 在 LGroup 里使用\n\n- 「终端平台」页选中终端卡片：「Deskflow 主控」在本机启动 server，「Deskflow 被控」把 client 动作派给该分身。\n- LGroup 只负责拉起进程，是否连上以 Deskflow 界面为准；主控地址以 Deskflow 配置为准，「注册信息」里的地址只作备忘。",
       "upstream": "",
       "dependencies": [],
       "artifacts": [],
@@ -64,8 +65,7 @@
       },
       "runtimeDefaults": {},
       "license": "GPL-2.0",
-      "licenseUrl": "https://github.com/deskflow/deskflow/blob/master/LICENSE",
-      "tags": []
+      "licenseUrl": "https://github.com/deskflow/deskflow/blob/master/LICENSE"
     },
     {
       "id": "git",
@@ -73,7 +73,8 @@
       "name": "Git",
       "description": "分布式版本控制；工程页的提交、拉取与推送都依赖系统 Git，这里负责检测与安装。",
       "source": "builtin",
-      "instructions": "## 安装\n\n- Windows 用 `winget install Git.Git`，macOS 用 `brew install git`，或从官网下载安装包。\n- 安装后在终端执行 `git --version` 验证 PATH 可用。\n\n## 使用\n\n- 工程页的提交、拉取、推送依赖本机 Git；DoBuilder 只检测与调用，不改 Git 配置。\n- 远程 `git.status` 需要在「应用」页设置仓库工作目录；模型不能传路径。\n- 首次推送前请自行配置用户身份与凭据（SSH key 或 credential helper）。",
+      "kind": "ordinary",
+      "instructions": "## 安装\n\n- Windows 用 `winget install Git.Git`，macOS 用 `brew install git`，或从官网下载安装包。\n- 安装后在终端执行 `git --version` 验证 PATH 可用。\n\n## 使用\n\n- 工程页的提交、拉取、推送依赖本机 Git；LGroup 只检测与调用，不改 Git 配置。\n- 远程 `git.status` 需要在「应用」页设置仓库工作目录；模型不能传路径。\n- 首次推送前请自行配置用户身份与凭据（SSH key 或 credential helper）。",
       "upstream": "",
       "dependencies": [],
       "artifacts": [],
@@ -130,8 +131,7 @@
       },
       "runtimeDefaults": {},
       "license": "GPL-2.0",
-      "licenseUrl": "https://git-scm.com/about/free-and-open-source",
-      "tags": []
+      "licenseUrl": "https://git-scm.com/about/free-and-open-source"
     },
     {
       "id": "jadx",
@@ -139,7 +139,8 @@
       "name": "jadx",
       "description": "开源的 Android DEX 反编译器（CLI + GUI 脚本，自带 jar），解压即用；运行时需要 Java，精确依赖 jdk21@21.0.13.1。",
       "source": "builtin",
-      "instructions": "## 安装\n\n- 在应用页订阅并点「安装」，DoBuilder 会先按依赖安装 jdk21，再解压 jadx 到应用数据目录。\n- 不需要系统级安装。\n\n## 使用\n\n- CLI 入口是 `bin/jadx.bat`（Windows）或 `bin/jadx`（macOS / Linux）。\n- 运行时由 DoBuilder 自动注入依赖的 `JAVA_HOME`；不要手工改依赖版本，应用定义里锁定了 `jdk21@21.0.13.1`。\n- 只处理本机文件，模型不能传任意路径或命令。",
+      "kind": "ordinary",
+      "instructions": "## 安装\n\n- 在应用页订阅并点「安装」，LGroup 会先按依赖安装 jdk21，再解压 jadx 到应用数据目录。\n- 不需要系统级安装。\n\n## 使用\n\n- CLI 入口是 `bin/jadx.bat`（Windows）或 `bin/jadx`（macOS / Linux）。\n- 运行时由 LGroup 自动注入依赖的 `JAVA_HOME`；不要手工改依赖版本，应用定义里锁定了 `jdk21@21.0.13.1`。\n- 只处理本机文件，模型不能传任意路径或命令。",
       "upstream": "",
       "dependencies": [
         {
@@ -205,8 +206,7 @@
         "versionArgs": "--version"
       },
       "license": "Apache-2.0",
-      "licenseUrl": "https://github.com/skylot/jadx/blob/master/LICENSE",
-      "tags": []
+      "licenseUrl": "https://github.com/skylot/jadx/blob/master/LICENSE"
     },
     {
       "id": "jdk21",
@@ -214,7 +214,8 @@
       "name": "JDK 21",
       "description": "Eclipse Temurin OpenJDK 21（LTS），解压即用的便携包；jadx 等 Java 应用依赖它。这里只负责下载校验、解压与环境注入，不调用系统安装器。",
       "source": "builtin",
-      "instructions": "## 安装\n\n- 在应用页订阅并点「安装」（或页头「重建环境」），DoBuilder 会按 sha256 下载 Temurin 21 并解压到应用数据目录的 store 下。\n- 不需要系统级安装，也不会修改全局 PATH。\n\n## 使用\n\n- 依赖它的应用（如 jadx）会自动注入 `JAVA_HOME`，无需手工配置。\n- 只有声明了 `jdk21` 精确版本依赖的应用才能引用这个目录；模型不能传路径或环境变量。",
+      "kind": "ordinary",
+      "instructions": "## 安装\n\n- 在应用页订阅并点「安装」（或页头「重建环境」），LGroup 会按 sha256 下载 Temurin 21 并解压到应用数据目录的 store 下。\n- 不需要系统级安装，也不会修改全局 PATH。\n\n## 使用\n\n- 依赖它的应用（如 jadx）会自动注入 `JAVA_HOME`，无需手工配置。\n- 只有声明了 `jdk21` 精确版本依赖的应用才能引用这个目录；模型不能传路径或环境变量。",
       "upstream": "",
       "dependencies": [],
       "artifacts": [
@@ -299,8 +300,7 @@
         "versionArgs": "-version"
       },
       "license": "GPL-2.0-with-classpath-exception",
-      "licenseUrl": "https://openjdk.org/legal/gplv2+ce.html",
-      "tags": []
+      "licenseUrl": "https://openjdk.org/legal/gplv2+ce.html"
     },
     {
       "id": "opencode",
@@ -308,7 +308,8 @@
       "name": "OpenCode",
       "description": "命令行编码助手；npm 或官方脚本都能装，聊天室调用走受控的 app.invoke。",
       "source": "builtin",
-      "instructions": "## 安装\n\n- 已装 Node.js：`npm install -g opencode-ai`。\n- 不想装 Node.js：用官方脚本 `irm https://opencode.ai/install | iex`（Windows）或 `curl -fsSL https://opencode.ai/install | bash`（macOS）。\n\n## 使用\n\n- 首次运行 `opencode` 按提示完成模型 provider 登录或配置。\n- DoBuilder 通过 `opencode.run` 调用 `opencode run --format json`，只能传任务指令、model、agent、variant；不能传路径或任意开关。\n- 需要续接会话时，在「应用」页打开运行选项；工作目录由绑定的工程提供。",
+      "kind": "smart",
+      "instructions": "## 安装\n\n- 已装 Node.js：`npm install -g opencode-ai`。\n- 不想装 Node.js：用官方脚本 `irm https://opencode.ai/install | iex`（Windows）或 `curl -fsSL https://opencode.ai/install | bash`（macOS）。\n\n## 使用\n\n- 首次运行 `opencode` 按提示完成模型 provider 登录或配置。\n- LGroup 通过 `opencode.run` 调用 `opencode run --format json`，只能传任务指令、model、agent、variant；不能传路径或任意开关。\n- 需要续接会话时，在「应用」页打开运行选项；工作目录由绑定的工程提供。",
       "upstream": "",
       "dependencies": [],
       "artifacts": [],
@@ -360,10 +361,7 @@
       },
       "runtimeDefaults": {},
       "license": "MIT",
-      "licenseUrl": "https://github.com/sst/opencode/blob/dev/LICENSE",
-      "tags": [
-        "remote-agent"
-      ]
+      "licenseUrl": "https://github.com/sst/opencode/blob/dev/LICENSE"
     },
     {
       "id": "rustdesk",
@@ -371,6 +369,7 @@
       "name": "RustDesk",
       "description": "开源远程协助。装好后「远程协助」页可以在自己的终端之间直接连接。",
       "source": "builtin",
+      "kind": "ordinary",
       "instructions": "## 安装\n\n- Windows 用 `winget install RustDesk.RustDesk`，macOS 用 `brew install --cask rustdesk`，也可以从官网下载安装包后在「应用」页导入。\n- 首次启动按提示授予屏幕录制、辅助功能与输入监控权限。\n\n## 使用\n\n- 打开 RustDesk 后记下本机设备号；在「终端平台」页的注册信息里填写设备号，主终端就能直接发起连接。\n- 设备号只用于连接，不参与准入与派发；连接仍由 RustDesk 自身的密码 / 授权确认控制。",
       "upstream": "",
       "dependencies": [],
@@ -415,8 +414,7 @@
       },
       "runtimeDefaults": {},
       "license": "GPL-3.0",
-      "licenseUrl": "https://github.com/rustdesk/rustdesk/blob/master/LICENCE",
-      "tags": []
+      "licenseUrl": "https://github.com/rustdesk/rustdesk/blob/master/LICENCE"
     },
     {
       "id": "server_manager",
@@ -424,7 +422,8 @@
       "name": "服务器应用管理",
       "description": "管理 Debian 上的 Go + SQLite 部署；由安装脚本部署为系统服务。",
       "source": "builtin",
-      "instructions": "## 安装\n\n- 在 Debian 主机执行 `server_manager/deploy/install.sh` 安装 `server-manager`，默认注册为 systemd 服务。\n- 确认 `/usr/local/bin/server-manager` 或 `~/bin/server-manager` 可执行。\n\n## 使用\n\n- DoBuilder 通过 SSH 控制通道调用固定 CLI，不开放公网管理 API。\n- 只有 `com.dqq.server_manager` 插件可以调用 `server_manager.*` 动作；写操作执行前会弹本机确认。\n- 安装、部署、回滚与日志查询都以 `server-manager` 自身输出为准。",
+      "kind": "ordinary",
+      "instructions": "## 安装\n\n- 在 Debian 主机执行 `server_manager/deploy/install.sh` 安装 `server-manager`，默认注册为 systemd 服务。\n- 确认 `/usr/local/bin/server-manager` 或 `~/bin/server-manager` 可执行。\n\n## 使用\n\n- LGroup 通过 SSH 控制通道调用固定 CLI，不开放公网管理 API。\n- 只有 `com.dqq.server_manager` 插件可以调用 `server_manager.*` 动作；写操作执行前会弹本机确认。\n- 安装、部署、回滚与日志查询都以 `server-manager` 自身输出为准。",
       "upstream": "",
       "dependencies": [],
       "artifacts": [],
@@ -449,8 +448,7 @@
       },
       "runtimeDefaults": {},
       "license": "Proprietary",
-      "licenseUrl": "",
-      "tags": []
+      "licenseUrl": ""
     },
     {
       "id": "traecli",
@@ -458,6 +456,7 @@
       "name": "TRAE CLI",
       "description": "字节 TRAE 的命令行编码智能体（traecli）；支持交互与 exec 非交互模式，这里负责检测、安装与受控调用。",
       "source": "builtin",
+      "kind": "smart",
       "instructions": "## 安装\n\n- 使用 TRAE 官方安装脚本：Windows `irm https://trae.cn/trae-cli/install_v2.ps1 | iex`，macOS `curl -fsSL https://trae.cn/trae-cli/install_v2.sh | sh`。\n- 首次运行 `traecli` 按提示完成登录。\n\n## 使用\n\n- `traecli.run` 以 `exec --json --sandbox read-only` 执行受控任务，只接受任务指令；不能传路径或任意开关。\n- 工作目录只能由本机 owner 或协作工程设置，执行前会做权限确认。",
       "upstream": "",
       "dependencies": [],
@@ -493,16 +492,16 @@
       },
       "runtimeDefaults": {},
       "license": "Proprietary",
-      "licenseUrl": "",
-      "tags": []
+      "licenseUrl": ""
     },
     {
       "id": "wechat",
       "version": "1.0.0",
       "name": "微信",
-      "description": "腾讯微信桌面版；DoBuilder 只负责检测与启动，不读取聊天内容，也不代管安装。打开动作通过 app.open 暴露，模型只能选应用 id。",
+      "description": "腾讯微信桌面版；LGroup 只负责检测与启动，不读取聊天内容，也不代管安装。打开动作通过 app.open 暴露，模型只能选应用 id。",
       "source": "builtin",
-      "instructions": "## 安装\n\n- 从微信官网安装桌面版；DoBuilder 不代管安装包，只做检测与启动。\n\n## 使用\n\n- 「打开微信」走受控的 `app.open`，模型只能选应用 id，不能传路径或命令。\n- DoBuilder 不读取聊天内容，也不注入或自动化微信操作。",
+      "kind": "ordinary",
+      "instructions": "## 安装\n\n- 从微信官网安装桌面版；LGroup 不代管安装包，只做检测与启动。\n\n## 使用\n\n- 「打开微信」走受控的 `app.open`，模型只能选应用 id，不能传路径或命令。\n- LGroup 不读取聊天内容，也不注入或自动化微信操作。",
       "upstream": "",
       "dependencies": [],
       "artifacts": [],
@@ -536,8 +535,7 @@
       },
       "runtimeDefaults": {},
       "license": "Proprietary",
-      "licenseUrl": "",
-      "tags": []
+      "licenseUrl": ""
     },
     {
       "id": "workbuddy",
@@ -545,7 +543,8 @@
       "name": "WorkBuddy",
       "description": "AI 工作台，命令行入口 codebuddy / cbc；这里管安装与运行选项。「打开 WorkBuddy」走受控的 app.open，下任务走受控的 app.invoke。",
       "source": "builtin",
-      "instructions": "## 安装\n\n- 从 WorkBuddy 官方渠道安装桌面端；DoBuilder 只检测本机安装位置，不代管安装包。\n- 命令行入口为 `codebuddy` / `cbc`，首次使用先完成账号登录。\n\n## 使用\n\n- 「打开 WorkBuddy」走受控的 `app.open`，只接受应用 id。\n- 下发任务走 `workbuddy.run`，默认只读工具集；`-y` 与 `--resume` 只能由本机 owner 在「应用」页运行选项里打开。\n- 工作目录可在「应用」页设置，模型不能传路径。",
+      "kind": "smart",
+      "instructions": "## 安装\n\n- 从 WorkBuddy 官方渠道安装桌面端；LGroup 只检测本机安装位置，不代管安装包。\n- 命令行入口为 `codebuddy` / `cbc`，首次使用先完成账号登录。\n\n## 使用\n\n- 「打开 WorkBuddy」走受控的 `app.open`，只接受应用 id。\n- 下发任务走 `workbuddy.run`，默认只读工具集；`-y` 与 `--resume` 只能由本机 owner 在「应用」页运行选项里打开。\n- 工作目录可在「应用」页设置，模型不能传路径。",
       "upstream": "",
       "dependencies": [],
       "artifacts": [],
@@ -582,10 +581,7 @@
       },
       "runtimeDefaults": {},
       "license": "Proprietary",
-      "licenseUrl": "",
-      "tags": [
-        "remote-agent"
-      ]
+      "licenseUrl": ""
     },
     {
       "id": "wrangler",
@@ -593,6 +589,7 @@
       "name": "Cloudflare Wrangler",
       "description": "Cloudflare Workers / D1 / KV 的官方 CLI（npm 包，需要本机已装 Node.js）。npm 一条命令即可装好；首次使用需先在终端完成 wrangler login 授权。",
       "source": "builtin",
+      "kind": "ordinary",
       "instructions": "## 安装\n\n- 先安装 Node.js，然后执行 `npm install -g wrangler`。\n- 首次使用运行 `wrangler login` 完成 Cloudflare 授权。\n\n## 使用\n\n- `wrangler.whoami` 只读查询当前账号。\n- `wrangler.deploy` 需要在「应用」页设置工作目录（包含 `wrangler.toml` 的工程目录）；模型不能传路径。\n- 部署属于写操作，执行前会弹本机确认。",
       "upstream": "",
       "dependencies": [],
@@ -646,8 +643,7 @@
       },
       "runtimeDefaults": {},
       "license": "MIT",
-      "licenseUrl": "https://github.com/cloudflare/workers-sdk/blob/main/LICENSE",
-      "tags": []
+      "licenseUrl": "https://github.com/cloudflare/workers-sdk/blob/main/LICENSE"
     }
   ]
 }

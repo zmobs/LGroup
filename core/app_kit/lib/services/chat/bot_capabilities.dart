@@ -964,6 +964,10 @@ class BotCapabilities {
   ///
   /// 远程应用会话的资格（`remoteSession` / `sessionResume` / `projectDirectory`）
   /// 一起上报，主终端和服务端只认执行端的这份声明，不再读本地应用目录猜测。
+  ///
+  /// 准入先看应用类型：普通应用即使动作定义里误写了远程与会话标志，也不上报，
+  /// 保证「远程分身对话只搭配智能应用」在执行端就收口。`kind` 来自签名的应用
+  /// 定义，客户端不提供修改入口。
   List<Map<String, dynamic>> _appInvokeActions() {
     return <Map<String, dynamic>>[
       for (final app in _invokeAppsForCurrentPlatform())
@@ -972,9 +976,13 @@ class BotCapabilities {
             'id': spec.id,
             'description': '${app.name} · ${spec.label}：${spec.description}',
             'parameters': spec.parameters,
-            'remoteSession': spec.remoteSession,
-            'sessionResume': spec.supportsSessionResume,
-            'projectDirectory': spec.supportsProjectDirectory,
+            'remoteSession':
+                app.kind.supportsSatelliteDialog && spec.remoteSession,
+            'sessionResume':
+                app.kind.supportsSatelliteDialog && spec.supportsSessionResume,
+            'projectDirectory':
+                app.kind.supportsSatelliteDialog &&
+                spec.supportsProjectDirectory,
           },
     ];
   }

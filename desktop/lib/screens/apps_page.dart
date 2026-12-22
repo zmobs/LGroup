@@ -296,30 +296,108 @@ class _AppsPageState extends State<AppsPage> {
                       child: const Text('重新加载'),
                     ),
                   )
-                : GridView.builder(
-                    padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-                    gridDelegate:
-                        const SliverGridDelegateWithMaxCrossAxisExtent(
-                          maxCrossAxisExtent: 140,
-                          mainAxisSpacing: AppSpacing.lg,
-                          crossAxisSpacing: AppSpacing.lg,
-                          childAspectRatio: 0.82,
-                        ),
-                    itemCount: _entries.length,
-                    itemBuilder: (context, index) {
-                      final entry = _entries[index];
-                      return AppGridTile(
-                        entry: entry,
-                        onTap: () => unawaited(_openDetail(entry)),
-                      );
-                    },
-                  ),
+                : _buildGroupedCatalog(),
           ),
           if (_busy)
             const Padding(
               padding: EdgeInsets.only(top: AppSpacing.sm),
               child: LinearProgressIndicator(),
             ),
+        ],
+      ),
+    );
+  }
+
+  /// 按应用类型分组展示：智能应用（自带 LLM 能力，可搭配远程分身对话）在前，
+  /// 普通应用在后；类型来自签名定义，客户端不能改。
+  Widget _buildGroupedCatalog() {
+    final smart = <AppEntryState>[
+      for (final entry in _entries)
+        if (entry.definition.kind == AppKind.smart) entry,
+    ];
+    final ordinary = <AppEntryState>[
+      for (final entry in _entries)
+        if (entry.definition.kind != AppKind.smart) entry,
+    ];
+    final groups = <_AppGroup>[
+      if (smart.isNotEmpty)
+        _AppGroup(
+          title: '智能应用',
+          subtitle: '内置 LLM 能力，可搭配远程分身对话',
+          icon: Icons.auto_awesome_outlined,
+          entries: smart,
+        ),
+      if (ordinary.isNotEmpty)
+        _AppGroup(
+          title: '普通应用',
+          subtitle: '本地工具与应用，不参与远程分身对话',
+          icon: Icons.widgets_outlined,
+          entries: ordinary,
+        ),
+    ];
+    final scheme = Theme.of(context).colorScheme;
+    return CustomScrollView(
+      slivers: <Widget>[
+        for (final group in groups) ...<Widget>[
+          SliverToBoxAdapter(child: _buildGroupHeader(group, scheme)),
+          SliverPadding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.lg),
+            sliver: SliverGrid(
+              gridDelegate:
+                  const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 140,
+                    mainAxisSpacing: AppSpacing.lg,
+                    crossAxisSpacing: AppSpacing.lg,
+                    childAspectRatio: 0.82,
+                  ),
+              delegate: SliverChildBuilderDelegate(
+                (context, index) {
+                  final entry = group.entries[index];
+                  return AppGridTile(
+                    entry: entry,
+                    onTap: () => unawaited(_openDetail(entry)),
+                  );
+                },
+                childCount: group.entries.length,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildGroupHeader(_AppGroup group, ColorScheme scheme) {
+    final muted = scheme.onSurfaceVariant;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm, top: AppSpacing.xs),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(group.icon, size: 18, color: scheme.primary),
+              const SizedBox(width: AppSpacing.xs),
+              Text(
+                group.title,
+                style: TextStyle(
+                  fontSize: AppTextSizes.title,
+                  fontWeight: FontWeight.w600,
+                  color: scheme.onSurface,
+                ),
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              Text(
+                '${group.entries.length}',
+                style: TextStyle(fontSize: AppTextSizes.small, color: muted),
+              ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          Text(
+            group.subtitle,
+            style: TextStyle(fontSize: AppTextSizes.small, color: muted),
+          ),
         ],
       ),
     );
@@ -356,4 +434,19 @@ class _AppsPageState extends State<AppsPage> {
       ),
     );
   }
+}
+
+/// 一页里的一个类型分组。
+class _AppGroup {
+  const _AppGroup({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.entries,
+  });
+
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final List<AppEntryState> entries;
 }

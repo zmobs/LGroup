@@ -78,7 +78,7 @@ class AppCatalogEntry {
     required this.license,
     required this.versions,
     required this.updatedAtMs,
-    this.tags = const <String>[],
+    this.kind = AppKind.ordinary,
   });
 
   final String id;
@@ -88,9 +88,9 @@ class AppCatalogEntry {
   final List<String> versions;
   final int updatedAtMs;
 
-  /// 服务端 `app_tags` 表里的标签：只做筛选与分组（例如 `remote-agent`），
-  /// 不参与任何准入判断。老服务端不返回该字段时为空列表。
-  final List<String> tags;
+  /// 应用类型：服务端目录从最新签名定义里派生的冗余索引。
+  /// 缺省普通应用；真正的准判依据是签名定义里的 `kind`。
+  final AppKind kind;
 
   static AppCatalogEntry? tryParse(Object? raw) {
     if (raw is! Map) {
@@ -103,7 +103,6 @@ class AppCatalogEntry {
     }
     final versions = raw['versions'];
     final updated = raw['updatedAt'];
-    final tags = raw['tags'];
     return AppCatalogEntry(
       id: id,
       name: name,
@@ -115,9 +114,7 @@ class AppCatalogEntry {
           ? versions.whereType<String>().toList(growable: false)
           : const <String>[],
       updatedAtMs: updated is num ? updated.toInt() : 0,
-      tags: tags is List
-          ? tags.whereType<String>().toList(growable: false)
-          : const <String>[],
+      kind: AppKind.parse(raw['kind']),
     );
   }
 }

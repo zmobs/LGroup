@@ -572,6 +572,17 @@ class _AppDetailDialogState extends State<AppDetailDialog> {
                         color: scheme.onSurfaceVariant,
                       ),
                     ),
+                    _Tag(
+                      text: _definition.kind.label,
+                      color: _definition.kind == AppKind.smart
+                          ? scheme.primary
+                          : scheme.onSurfaceVariant,
+                      background:
+                          (_definition.kind == AppKind.smart
+                                  ? scheme.primary
+                                  : scheme.onSurfaceVariant)
+                              .withValues(alpha: 0.1),
+                    ),
                     _statusChip(scheme),
                   ],
                 ),

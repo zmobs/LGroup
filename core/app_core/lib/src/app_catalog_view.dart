@@ -81,6 +81,7 @@ ManagedApp managedAppView(AppDefinition definition) {
     id: definition.id,
     name: definition.name,
     description: definition.description,
+    kind: definition.kind,
     platforms: platforms,
     pathCommand: pathCommand,
     processName: processName,

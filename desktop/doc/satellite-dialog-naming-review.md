@@ -1,6 +1,12 @@
 # 「分身对话」命名与概念模型方案审查（v5 · 定稿）
 
 > 状态：审查意见 v5（2026-12-20，第四轮答复已吸收，方案定稿）｜ 对照基线：当前工作分支 `feature/files-section`
+
+> **2026-12-22 变更（覆盖本文件中的标签相关拍板）**：应用标签功能已下线（`app_tags` 表、
+> `PUT /api/admin/apps/:id/tags`、`AppDefinition.tags` 一并删除）。分类改为单一的
+> **应用类型** `kind: smart | ordinary`，写进已签名定义，只由管理员在发布定义时设置；
+> 只有智能应用能搭配远程分身对话。下文涉及标签的第 3 / 13 / 17 条及 §1.2 仅作历史记录。
+> 当前契约以 [satellite-dialog-design.md](./satellite-dialog-design.md) §4.2 为准。
 > 正式设计稿见 [satellite-dialog-design.md](./satellite-dialog-design.md)（本文件保留审查过程与历次拍板）。
 > 相关：[ui-conventions.md](./ui-conventions.md) §2、[terminal-management.md](./terminal-management.md) §0、
 > [remote-app-session-design.md](./remote-app-session-design.md)、[app-center-plan.md](./app-center-plan.md)、

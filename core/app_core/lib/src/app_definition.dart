@@ -38,9 +38,40 @@ enum AppSource {
   bool get botVisible => this != AppSource.personal;
 }
 
+/// 应用类型：唯一决定能否进入远程分身对话的分类维度。
+///
+/// 智能应用自带 LLM / Agent 执行能力（如 opencode、workbuddy），普通应用只是
+/// 本地工具。类型写在已签名定义里，只有管理员能设置，客户端不提供修改入口；
+/// 缺省为普通应用，兼容没有该字段的存量签名定义。
+///
+/// 注意：不要用字符串比较类型，统一用本枚举。
+enum AppKind {
+  smart,
+  ordinary;
+
+  String get wireName => switch (this) {
+    AppKind.smart => 'smart',
+    AppKind.ordinary => 'ordinary',
+  };
+
+  /// 管理端 / 应用中心分组用的中文标签。
+  String get label => switch (this) {
+    AppKind.smart => '智能应用',
+    AppKind.ordinary => '普通应用',
+  };
+
+  /// 只有智能应用允许进入远程分身对话（动作级标志另需满足）。
+  bool get supportsSatelliteDialog => this == AppKind.smart;
+
+  static AppKind parse(Object? raw) =>
+      raw is String && raw.trim().toLowerCase() == 'smart'
+      ? AppKind.smart
+      : AppKind.ordinary;
+}
+
 /// 分发包的托管方式。
 enum ArtifactSource {
-  /// 外部链接（官方发布页 / 镜像），二进制不进 DoBuilder 的存储。
+  /// 外部链接（官方发布页 / 镜像），二进制不进 LGroup 的存储。
   external,
 
   /// 托管在服务端 R2 `apps` 桶，走 multipart 上传，客户端按 key 下载。
@@ -435,6 +466,7 @@ class AppDefinition {
     required this.name,
     required this.description,
     required this.source,
+    this.kind = AppKind.ordinary,
     this.instructions = '',
     this.upstream = '',
     this.dependencies = const <AppDependency>[],
@@ -448,7 +480,6 @@ class AppDefinition {
     this.runtimeDefaults = const <String, dynamic>{},
     this.license = '',
     this.licenseUrl = '',
-    this.tags = const <String>[],
   });
 
   /// 大版本进 id：`jdk21` / `jadx`，两个独立应用。
@@ -457,6 +488,10 @@ class AppDefinition {
   final String name;
   final String description;
   final AppSource source;
+
+  /// 应用类型：智能应用 / 普通应用。进签名定义，由管理员设置；
+  /// 缺省普通应用。只有智能应用能进入远程分身对话。
+  final AppKind kind;
 
   /// Markdown 使用说明：安装前提、首次配置、权限与常见问题。
   ///
@@ -478,7 +513,7 @@ class AppDefinition {
   /// 是否允许 `app.open` 启动这个应用。
   final bool launchable;
 
-  /// 是否由 DoBuilder 代管安装；false 表示只检测与启动。
+  /// 是否由 LGroup 代管安装；false 表示只检测与启动。
   final bool managedInstall;
 
   /// 代码侧执行契约 id；空表示没有 `app.invoke` 动作。
@@ -489,12 +524,6 @@ class AppDefinition {
   /// 公共应用必须记录可再分发许可证。
   final String license;
   final String licenseUrl;
-
-  /// 应用标签：小写 kebab，只做筛选与分组（如 `remote-agent`），
-  /// 不参与任何准入 / 派发判断。内置应用随 JSON 发布，公共应用由服务端
-  /// `app_tags` 表单独维护；缺省或非法项归空列表。见
-  /// doc/satellite-dialog-design.md §4.2。
-  final List<String> tags;
 
   String get key => '$id@$version';
 
@@ -514,6 +543,7 @@ class AppDefinition {
     'name': name,
     'description': description,
     'source': source.wireName,
+    'kind': kind.wireName,
     'instructions': instructions,
     'upstream': upstream,
     'dependencies': [
@@ -533,7 +563,6 @@ class AppDefinition {
     'runtimeDefaults': runtimeDefaults,
     'license': license,
     'licenseUrl': licenseUrl,
-    'tags': tags.toList(),
   };
 
   static AppDefinition? tryParse(Object? raw) {
@@ -558,7 +587,6 @@ class AppDefinition {
     final upstream = map['upstream'];
     final license = map['license'];
     final licenseUrl = map['licenseUrl'];
-    final tags = map['tags'];
     final deps = map['dependencies'];
     final artifacts = map['artifacts'];
     final defaults = map['runtimeDefaults'];
@@ -573,6 +601,7 @@ class AppDefinition {
       name: name,
       description: description is String ? description : '',
       source: source,
+      kind: AppKind.parse(map['kind']),
       instructions: instructions is String ? instructions : '',
       upstream: upstream is String ? upstream : '',
       dependencies: deps is List
@@ -612,9 +641,6 @@ class AppDefinition {
           : const <String, dynamic>{},
       license: license is String ? license : '',
       licenseUrl: licenseUrl is String ? licenseUrl : '',
-      tags: tags is List
-          ? tags.whereType<String>().toList(growable: false)
-          : const <String>[],
     );
   }
 }
