@@ -34,6 +34,7 @@ final class PluginHostEntry {
     this.enabled = true,
     this.disabledReason = '',
     this.issues = const <PluginIssue>[],
+    this.nativeArtifact,
   });
 
   final PluginManifest manifest;
@@ -54,6 +55,9 @@ final class PluginHostEntry {
   final bool enabled;
   final String disabledReason;
   final List<PluginIssue> issues;
+
+  /// 当前平台/架构选中的原生产物；没有 native 声明时为 null。
+  final PluginNativeArtifact? nativeArtifact;
 
   PluginUiKind get uiKind => manifest.uiKind;
 
@@ -412,6 +416,31 @@ final class PluginHost {
     var reason = '';
     final issues = <PluginIssue>[...manifestResult.issues];
 
+    PluginNativeArtifact? nativeArtifact;
+    final native = manifest.native;
+    if (native != null) {
+      if (!isReservedPluginId(manifest.id)) {
+        enabled = false;
+        reason = '原生插件目前只对 com.dobuilder 官方插件开放';
+      } else {
+        final platform = currentPluginPlatformId();
+        final arch = currentPluginArch();
+        nativeArtifact = platform == null
+            ? null
+            : native.artifactFor(platformId: platform, archId: arch);
+        if (nativeArtifact == null) {
+          enabled = false;
+          reason = '缺少当前平台可用的原生产物（$platform/$arch）';
+        } else {
+          final executable = assets.resolveFile(nativeArtifact.entry);
+          if (executable == null || !await executable.exists()) {
+            enabled = false;
+            reason = '缺少原生入口 ${nativeArtifact.entry}';
+          }
+        }
+      }
+    }
+
     final cleanupPath = manifest.cleanupPath;
     if (cleanupPath != null) {
       final cleanupRaw = await readFile(cleanupPath);
@@ -560,6 +589,7 @@ final class PluginHost {
       enabled: enabled,
       disabledReason: reason,
       issues: issues,
+      nativeArtifact: nativeArtifact,
     );
   }
 

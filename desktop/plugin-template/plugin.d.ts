@@ -79,6 +79,10 @@ export type PluginHostActionId =
   | "audio.sequence.play"
   | "audio.sequence.stop"
   | "audio.sequence.status"
+  | "native.start"
+  | "native.call"
+  | "native.stop"
+  | "native.status"
   | "sqlite.open"
   | "sqlite.close"
   | "sqlite.tables"
@@ -275,6 +279,18 @@ export interface PluginHostActionParams {
     runId?: string;
   };
   "audio.sequence.status": Record<string, unknown>;
+  "native.start": Record<string, unknown>;
+  "native.call": {
+    command?: string;
+    params?: Record<string, unknown>;
+    id?: string;
+  };
+  "native.stop": {
+    id?: string;
+  };
+  "native.status": {
+    id?: string;
+  };
   "sqlite.open": {
     path?: string;
   };

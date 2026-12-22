@@ -1064,7 +1064,7 @@
     {
       "id": "input.keyboard.start",
       "group": "input",
-      "summary": "开始全局键盘捕获，返回会话 id 与按键状态通道。仅 Windows、仅插件页前台。",
+      "summary": "开始全局键盘捕获，返回会话 id 与按键状态通道。仅 Windows、仅插件页前台（声明式或脚本 UI）。",
       "params": {
         "type": "object",
         "properties": {},
@@ -1085,7 +1085,8 @@
         ],
         "minTrust": "market",
         "exposures": [
-          "ui"
+          "ui",
+          "script"
         ]
       },
       "timeoutSeconds": 60,
@@ -1115,7 +1116,8 @@
         ],
         "minTrust": "market",
         "exposures": [
-          "ui"
+          "ui",
+          "script"
         ]
       },
       "timeoutSeconds": 60,
@@ -1145,7 +1147,8 @@
         ],
         "minTrust": "market",
         "exposures": [
-          "ui"
+          "ui",
+          "script"
         ]
       },
       "apiVersion": 1
@@ -1444,6 +1447,142 @@
       },
       "permissions": [
         "audio.output"
+      ],
+      "access": {
+        "publishers": [
+          "com.dobuilder"
+        ],
+        "minTrust": "market",
+        "exposures": [
+          "ui",
+          "script"
+        ]
+      },
+      "apiVersion": 1
+    },
+    {
+      "id": "native.start",
+      "group": "native",
+      "summary": "启动或复用一个插件自带的 sidecar 进程，并打开宿主会话。",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.sessionId": "原生会话 id",
+        "state.pid": "sidecar 进程 pid",
+        "state.running": "是否已启动"
+      },
+      "permissions": [
+        "native"
+      ],
+      "access": {
+        "publishers": [
+          "com.dobuilder"
+        ],
+        "minTrust": "market",
+        "exposures": [
+          "ui",
+          "script"
+        ]
+      },
+      "timeoutSeconds": 60,
+      "apiVersion": 1
+    },
+    {
+      "id": "native.call",
+      "group": "native",
+      "summary": "向当前原生 sidecar 发送一条命令并等待响应。",
+      "params": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "sidecar 命令名，例如 start / stop / diagnostics"
+          },
+          "params": {
+            "type": "object",
+            "description": "命令参数"
+          },
+          "id": {
+            "type": "string",
+            "description": "会话 id；省略时使用当前插件的原生会话"
+          }
+        },
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.response": "sidecar 返回的 state",
+        "state.running": "命令执行后是否仍在运行"
+      },
+      "permissions": [
+        "native"
+      ],
+      "access": {
+        "publishers": [
+          "com.dobuilder"
+        ],
+        "minTrust": "market",
+        "exposures": [
+          "ui",
+          "script"
+        ]
+      },
+      "timeoutSeconds": 60,
+      "apiVersion": 1
+    },
+    {
+      "id": "native.stop",
+      "group": "native",
+      "summary": "关闭原生会话并停止 sidecar 进程。",
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "会话 id；省略时关闭当前插件会话"
+          }
+        },
+        "additionalProperties": true
+      },
+      "returns": {},
+      "permissions": [
+        "native"
+      ],
+      "access": {
+        "publishers": [
+          "com.dobuilder"
+        ],
+        "minTrust": "market",
+        "exposures": [
+          "ui",
+          "script"
+        ]
+      },
+      "timeoutSeconds": 60,
+      "apiVersion": 1
+    },
+    {
+      "id": "native.status",
+      "group": "native",
+      "summary": "读取原生 sidecar 的运行诊断。",
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "会话 id；省略时读取当前插件会话"
+          }
+        },
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.running": "sidecar 是否在运行",
+        "state.diagnostics": "sidecar 返回的诊断对象"
+      },
+      "permissions": [
+        "native"
       ],
       "access": {
         "publishers": [

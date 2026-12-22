@@ -51,6 +51,76 @@ const Set<String> kPluginPermissions = <String>{
   'audio.output',
 };
 
+/// 原生插件当前支持的 sidecar ABI 版本。
+///
+/// 宿主与 sidecar 握手时校验；升版本意味着旧二进制不能直接加载。
+const int kSupportedNativeAbiVersion = 1;
+
+/// 一个平台/架构对应的原生 sidecar 产物。
+final class PluginNativeArtifact {
+  const PluginNativeArtifact({
+    required this.platform,
+    required this.arch,
+    required this.entry,
+    this.sha256 = '',
+  });
+
+  final String platform;
+  final String arch;
+
+  /// 包内相对路径；Windows 必须是 `.exe`。
+  final String entry;
+
+  /// 小写十六进制 SHA256；源码仓库可为空，发布时必须注入。
+  final String sha256;
+
+  bool matches({required String platformId, required String archId}) =>
+      platform == platformId && arch == archId;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'platform': platform,
+    'arch': arch,
+    'entry': entry,
+    if (sha256.isNotEmpty) 'sha256': sha256,
+  };
+}
+
+/// 原生插件声明：只支持进程外 sidecar。
+final class PluginNativeSpec {
+  const PluginNativeSpec({
+    this.kind = 'sidecar',
+    this.abiVersion = kSupportedNativeAbiVersion,
+    this.artifacts = const <PluginNativeArtifact>[],
+    this.capabilities = const <String>[],
+  });
+
+  final String kind;
+  final int abiVersion;
+  final List<PluginNativeArtifact> artifacts;
+
+  /// 原生层实际需要的高危能力；必须是 manifest.permissions 的子集。
+  final List<String> capabilities;
+
+  PluginNativeArtifact? artifactFor({
+    required String platformId,
+    required String archId,
+  }) {
+    for (final artifact in artifacts) {
+      if (artifact.matches(platformId: platformId, archId: archId)) {
+        return artifact;
+      }
+    }
+    return null;
+  }
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'kind': kind,
+    'abiVersion': abiVersion,
+    'artifacts': <Object?>[for (final artifact in artifacts) artifact.toJson()],
+    if (capabilities.isNotEmpty) 'capabilities': capabilities,
+  };
+}
+
 /// 插件 manifest：包的身份、版本、兼容性、UI 入口与可用动作声明。
 ///
 /// 解析入口是 [parsePluginManifest]；任何 error 级问题都会让宿主拒绝加载。
@@ -77,6 +147,7 @@ final class PluginManifest {
     this.dashboardContributionId,
     this.dashboardPanels = const <PluginDashboardPanel>[],
     this.visionPoints = const <PluginVisionPoint>[],
+    this.native,
   });
 
   /// 支持的 manifest 结构版本区间。当前只有 1；未来升版本时把上限往上调，
@@ -147,6 +218,9 @@ final class PluginManifest {
   /// 插件声明的千里眼观测点（`vision.points`）；千里眼宿主统一调度采集。
   final List<PluginVisionPoint> visionPoints;
 
+  /// 插件自带的原生 sidecar；没有声明时为 null。
+  final PluginNativeSpec? native;
+
   Map<String, Object?> toJson() {
     return <String, Object?>{
       'schemaVersion': schemaVersion,
@@ -181,6 +255,7 @@ final class PluginManifest {
         'vision': <String, Object?>{
           'points': <Object?>[for (final point in visionPoints) point.toJson()],
         },
+      if (native != null) 'native': native!.toJson(),
     };
   }
 }
@@ -402,6 +477,8 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
 
   final uses = _parseUses(map, issues);
 
+  final native = _parseNative(map, issues, uiKind, permissions);
+
   final runtimePath = _parseRuntime(map, issues, uiKind);
   final scriptActions = _parseScriptActions(map, issues, runtimePath);
   if (uiKind == PluginUiKind.script && runtimePath == null) {
@@ -471,6 +548,7 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
       'networkHosts',
       'runtime',
       'actions',
+      'native',
     },
     root,
     issues,
@@ -509,6 +587,7 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
       dashboardContributionId: dashboard.contributionId,
       dashboardPanels: dashboard.panels,
       visionPoints: visionPoints,
+      native: native,
     ),
     issues: issues,
   );
@@ -561,6 +640,227 @@ List<String> _parseUses(Map<String, Object?> map, List<PluginIssue> issues) {
     result.add(id);
   }
   return result;
+}
+
+PluginNativeSpec? _parseNative(
+  Map<String, Object?> map,
+  List<PluginIssue> issues,
+  PluginUiKind uiKind,
+  List<String> permissions,
+) {
+  final raw = map['native'];
+  if (raw == null) {
+    return null;
+  }
+  const root = 'manifest.native';
+  final nativeMap = asJsonMap(raw);
+  if (nativeMap == null) {
+    issues.add(const PluginIssue(root, 'native 必须是对象'));
+    return null;
+  }
+  final kind = readString(
+    nativeMap,
+    'kind',
+    path: root,
+    issues: issues,
+    required: true,
+    maxRunes: 20,
+  );
+  if (kind != null && kind != 'sidecar') {
+    issues.add(
+      PluginIssue(
+        '$root.kind',
+        kind == 'dll'
+            ? '进程内 DLL 暂不支持，原生插件必须使用 kind=sidecar'
+            : '未知 native.kind「$kind」，只允许 sidecar',
+      ),
+    );
+  }
+  final abiVersion = readInt(
+    nativeMap,
+    'abiVersion',
+    path: root,
+    issues: issues,
+    required: true,
+  );
+  if (abiVersion != null && abiVersion != kSupportedNativeAbiVersion) {
+    issues.add(
+      PluginIssue(
+        '$root.abiVersion',
+        'native ABI $abiVersion 不受支持，只接受 $kSupportedNativeAbiVersion',
+      ),
+    );
+  }
+  if (uiKind == PluginUiKind.builtin) {
+    issues.add(
+      const PluginIssue(root, 'uiKind=builtin 的插件不能声明 native sidecar'),
+    );
+  }
+
+  final artifacts = <PluginNativeArtifact>[];
+  final rawArtifacts = nativeMap['artifacts'];
+  final artifactList = asJsonList(rawArtifacts);
+  if (artifactList == null || artifactList.isEmpty) {
+    issues.add(const PluginIssue('$root.artifacts', 'artifacts 必须是非空数组'));
+  } else if (artifactList.length > 4) {
+    issues.add(const PluginIssue('$root.artifacts', '一个插件最多声明 4 个原生产物'));
+  } else {
+    final seen = <String>{};
+    for (var index = 0; index < artifactList.length; index++) {
+      final path = indexPath('$root.artifacts', index);
+      final artifactMap = asJsonMap(artifactList[index]);
+      if (artifactMap == null) {
+        issues.add(PluginIssue(path, '原生产物必须是对象'));
+        continue;
+      }
+      final platform = readString(
+        artifactMap,
+        'platform',
+        path: path,
+        issues: issues,
+        required: true,
+        maxRunes: 20,
+      );
+      final arch = readString(
+        artifactMap,
+        'arch',
+        path: path,
+        issues: issues,
+        required: true,
+        maxRunes: 20,
+      );
+      final entry = readString(
+        artifactMap,
+        'entry',
+        path: path,
+        issues: issues,
+        required: true,
+        maxRunes: 160,
+      );
+      final sha256 = readString(
+        artifactMap,
+        'sha256',
+        path: path,
+        issues: issues,
+        maxRunes: 64,
+      );
+      final platformId = platform?.trim() ?? '';
+      if (platformId.isNotEmpty &&
+          (!isValidPlatformId(platformId) ||
+              !kPluginHostDesktopPlatformIds.contains(platformId))) {
+        issues.add(
+          PluginIssue(childPath(path, 'platform'), '平台「$platform」不是桌面主终端平台'),
+        );
+        continue;
+      }
+      final archId = arch?.trim() ?? '';
+      if (archId.isNotEmpty && archId != 'x64' && archId != 'arm64') {
+        issues.add(PluginIssue(childPath(path, 'arch'), '架构只允许 x64 / arm64'));
+        continue;
+      }
+      if (entry != null) {
+        final normalized = entry.trim();
+        final windowsEntry = platformId == 'windows';
+        final valid =
+            isValidRelativePath(normalized) &&
+            (windowsEntry
+                ? normalized.toLowerCase().endsWith('.exe')
+                : !normalized.toLowerCase().endsWith('.exe'));
+        if (!valid) {
+          issues.add(
+            PluginIssue(
+              childPath(path, 'entry'),
+              windowsEntry
+                  ? 'Windows sidecar 必须是包内 .exe 相对路径'
+                  : 'sidecar 必须是包内可执行相对路径（非 .exe）',
+            ),
+          );
+        }
+      }
+      if (sha256 != null &&
+          sha256.trim().isNotEmpty &&
+          !RegExp(r'^[0-9a-f]{64}$').hasMatch(sha256.trim())) {
+        issues.add(
+          PluginIssue(childPath(path, 'sha256'), 'sha256 必须是 64 位小写十六进制'),
+        );
+      }
+      final key = '$platformId/$archId';
+      if (platformId.isNotEmpty && archId.isNotEmpty && !seen.add(key)) {
+        issues.add(PluginIssue(path, '同一平台/架构的产物重复声明：$key'));
+      }
+      if (platformId.isNotEmpty && archId.isNotEmpty && entry != null) {
+        artifacts.add(
+          PluginNativeArtifact(
+            platform: platformId,
+            arch: archId,
+            entry: entry.trim(),
+            sha256: (sha256 ?? '').trim(),
+          ),
+        );
+      }
+      _warnUnknownKeys(
+        artifactMap,
+        const <String>{'platform', 'arch', 'entry', 'sha256'},
+        path,
+        issues,
+      );
+    }
+  }
+
+  final capabilities = <String>[];
+  final rawCapabilities = nativeMap['capabilities'];
+  if (rawCapabilities != null) {
+    final list = asJsonList(rawCapabilities);
+    if (list == null) {
+      issues.add(const PluginIssue('$root.capabilities', 'capabilities 必须是数组'));
+    } else {
+      for (var index = 0; index < list.length; index++) {
+        final value = list[index];
+        if (value is! String) {
+          issues.add(
+            PluginIssue(indexPath('$root.capabilities', index), '能力 id 必须是字符串'),
+          );
+          continue;
+        }
+        final id = value.trim();
+        if (!kPluginPermissions.contains(id)) {
+          issues.add(
+            PluginIssue(indexPath('$root.capabilities', index), '未知能力「$id」'),
+          );
+          continue;
+        }
+        if (!permissions.contains(id)) {
+          issues.add(
+            PluginIssue(
+              indexPath('$root.capabilities', index),
+              '能力「$id」必须在 manifest.permissions 里声明',
+            ),
+          );
+          continue;
+        }
+        if (!capabilities.contains(id)) {
+          capabilities.add(id);
+        }
+      }
+    }
+  }
+
+  _warnUnknownKeys(
+    nativeMap,
+    const <String>{'kind', 'abiVersion', 'artifacts', 'capabilities'},
+    root,
+    issues,
+  );
+
+  if (issues.any((issue) => issue.isError && issue.path.startsWith(root))) {
+    return null;
+  }
+  return PluginNativeSpec(
+    kind: kind ?? 'sidecar',
+    abiVersion: abiVersion ?? kSupportedNativeAbiVersion,
+    artifacts: List<PluginNativeArtifact>.unmodifiable(artifacts),
+    capabilities: List<String>.unmodifiable(capabilities),
+  );
 }
 
 List<String> _parsePermissions(

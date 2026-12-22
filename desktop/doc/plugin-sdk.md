@@ -77,8 +77,12 @@ globalThis.pluginUi = {
 
 - 需要**新系统能力**：在宿主加一个窄动作，随 App 发版；插件只声明 `uses`。
 - 需要**改页面/文案/流程**：改包内 `ui.json` / `main.js`，发市场版本即可。
-- 不要把 SQLite 驱动、DLL、任意 `fs.*` / `process.*` 塞进插件：脚本层没有这些 API，
-  `native` / `process` / `files` 目前是“声明 + 宿主动作审批”语义，不是执行权限。
+- 不要把 SQLite 驱动、任意 `fs.*` / `process.*` 塞进插件：脚本层没有这些 API，
+  `process` / `files` 目前是“声明 + 宿主动作审批”语义，不是执行权限。
+- **原生 sidecar（官方插件）**：manifest 可声明 `native`（只支持 `kind: sidecar`），
+  包内提供 `native/<platform>/<arch>/<entry>` 可执行文件，通过 `native.start / call /
+  stop / status` 调用。只对 `com.dobuilder.*` + 官方市场开放；manifest 必须带服务端
+  Ed25519 签名，二进制必须带 SHA256 与正确架构。协议见 `native-plugin-platform-adr.md`。
 
 ---
 

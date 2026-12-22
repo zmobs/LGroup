@@ -609,7 +609,7 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
   _spec(
     'input.keyboard.start',
     group: 'input',
-    summary: '开始全局键盘捕获，返回会话 id 与按键状态通道。仅 Windows、仅插件页前台。',
+    summary: '开始全局键盘捕获，返回会话 id 与按键状态通道。仅 Windows、仅插件页前台（声明式或脚本 UI）。',
     returns: <String, String>{
       'state.sessionId': '捕获会话 id',
       'state.captureSession': '与 sessionId 相同的便捷字段',
@@ -619,7 +619,7 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     access: const PluginActionAccess(
       publishers: <String>{'com.dobuilder'},
       minTrust: PluginTrust.market,
-      exposures: <PluginExposure>{PluginExposure.ui},
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
     ),
     timeoutSeconds: 60,
   ),
@@ -632,7 +632,7 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     access: const PluginActionAccess(
       publishers: <String>{'com.dobuilder'},
       minTrust: PluginTrust.market,
-      exposures: <PluginExposure>{PluginExposure.ui},
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
     ),
     timeoutSeconds: 60,
   ),
@@ -645,7 +645,7 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     access: const PluginActionAccess(
       publishers: <String>{'com.dobuilder'},
       minTrust: PluginTrust.market,
-      exposures: <PluginExposure>{PluginExposure.ui},
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
     ),
   ),
 
@@ -781,6 +781,75 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     summary: '查询当前插件的音频序列进度。',
     returns: <String, String>{'state.runs': '正在播放的序列列表', 'state.count': '数量'},
     permissions: const <String>{'audio.output'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+
+  // --------------------------------------------------------------- native
+  _spec(
+    'native.start',
+    group: 'native',
+    summary: '启动或复用一个插件自带的 sidecar 进程，并打开宿主会话。',
+    returns: <String, String>{
+      'state.sessionId': '原生会话 id',
+      'state.pid': 'sidecar 进程 pid',
+      'state.running': '是否已启动',
+    },
+    permissions: const <String>{'native'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+    timeoutSeconds: 60,
+  ),
+  _spec(
+    'native.call',
+    group: 'native',
+    summary: '向当前原生 sidecar 发送一条命令并等待响应。',
+    properties: <String, Object?>{
+      'command': _str('sidecar 命令名，例如 start / stop / diagnostics'),
+      'params': _object('命令参数'),
+      'id': _str('会话 id；省略时使用当前插件的原生会话'),
+    },
+    returns: <String, String>{
+      'state.response': 'sidecar 返回的 state',
+      'state.running': '命令执行后是否仍在运行',
+    },
+    permissions: const <String>{'native'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+    timeoutSeconds: 60,
+  ),
+  _spec(
+    'native.stop',
+    group: 'native',
+    summary: '关闭原生会话并停止 sidecar 进程。',
+    properties: <String, Object?>{'id': _str('会话 id；省略时关闭当前插件会话')},
+    permissions: const <String>{'native'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+    timeoutSeconds: 60,
+  ),
+  _spec(
+    'native.status',
+    group: 'native',
+    summary: '读取原生 sidecar 的运行诊断。',
+    properties: <String, Object?>{'id': _str('会话 id；省略时读取当前插件会话')},
+    returns: <String, String>{
+      'state.running': 'sidecar 是否在运行',
+      'state.diagnostics': 'sidecar 返回的诊断对象',
+    },
+    permissions: const <String>{'native'},
     access: const PluginActionAccess(
       publishers: <String>{'com.dobuilder'},
       minTrust: PluginTrust.market,

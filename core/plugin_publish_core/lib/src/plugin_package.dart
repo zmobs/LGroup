@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:path/path.dart' as p;
 
@@ -152,12 +153,59 @@ Future<PluginPackageInfo> loadPluginPackage(Directory directory) async {
       );
     }
   }
+  final publishedManifest = _jsonMap(manifestJson, 'manifest.json');
+  await _injectNativeSha(directory, manifest, publishedManifest);
   return PluginPackageInfo(
     manifest: manifest,
     ui: ui,
-    manifestJson: _jsonMap(manifestJson, 'manifest.json'),
+    manifestJson: publishedManifest,
     uiJson: uiJson,
   );
+}
+
+/// 发布前把本地原生文件的真实 SHA256 注入 manifest；源码仓库可以留空。
+Future<void> _injectNativeSha(
+  Directory directory,
+  PluginManifest manifest,
+  Map<String, Object?> manifestJson,
+) async {
+  final native = manifest.native;
+  if (native == null) {
+    return;
+  }
+  final rawNative = manifestJson['native'];
+  if (rawNative is! Map) {
+    return;
+  }
+  final rawArtifacts = rawNative['artifacts'];
+  if (rawArtifacts is! List) {
+    return;
+  }
+  final artifacts = <Object?>[];
+  for (final raw in rawArtifacts) {
+    if (raw is! Map) {
+      artifacts.add(raw);
+      continue;
+    }
+    final artifact = <String, Object?>{
+      for (final entry in raw.entries)
+        if (entry.key is String) entry.key as String: entry.value,
+    };
+    final entry = artifact['entry'];
+    if (entry is String && entry.trim().isNotEmpty) {
+      final file = File(p.join(directory.path, entry.trim()));
+      if (await file.exists()) {
+        final digest = await sha256.bind(file.openRead()).first;
+        artifact['sha256'] = digest.toString();
+      }
+    }
+    artifacts.add(artifact);
+  }
+  manifestJson['native'] = <String, Object?>{
+    for (final entry in rawNative.entries)
+      if (entry.key is String) entry.key as String: entry.value,
+    'artifacts': artifacts,
+  };
 }
 
 Map<String, Object?> _jsonMap(Object? value, String name) {

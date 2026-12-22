@@ -17,6 +17,9 @@ const String qrCodeQuickToolPluginId = 'com.dobuilder.qr_code';
 /// 网址收藏已迁为随包分发的插件包；入口随安装态出现/消失。
 const String bookmarksQuickToolPluginId = 'com.dobuilder.web_bookmarks';
 
+/// 音乐键盘已迁为官方插件包；入口随安装态出现/消失。
+const String keyboardMusicQuickToolPluginId = 'com.dobuilder.keyboard_music';
+
 const QuickTool openFileQuickTool = QuickTool(
   id: openFileQuickToolId,
   iconKey: 'file',
@@ -65,7 +68,7 @@ const QuickTool keyboardMusicQuickTool = QuickTool(
   label: '音乐键盘',
   kind: QuickToolKind.plugin,
   builtIn: true,
-  pluginId: 'keyboard_music',
+  pluginId: keyboardMusicQuickToolPluginId,
 );
 
 const QuickTool bookmarksQuickTool = QuickTool(
@@ -84,7 +87,10 @@ final List<QuickToolProvider> kBuiltInQuickToolProviders = <QuickToolProvider>[
   const QuickToolProvider(tool: opencodeCleanerQuickTool),
   QuickToolProvider(tool: qrCodeQuickTool, isAvailable: _isQrCodeAvailable),
   const QuickToolProvider(tool: musicPlayerQuickTool),
-  const QuickToolProvider(tool: keyboardMusicQuickTool),
+  QuickToolProvider(
+    tool: keyboardMusicQuickTool,
+    isAvailable: _isKeyboardMusicAvailable,
+  ),
   QuickToolProvider(
     tool: bookmarksQuickTool,
     isAvailable: _isBookmarksAvailable,
@@ -97,5 +103,8 @@ bool _isPluginAvailable(String pluginId) {
 }
 
 bool _isQrCodeAvailable() => _isPluginAvailable(qrCodeQuickToolPluginId);
+
+bool _isKeyboardMusicAvailable() =>
+    _isPluginAvailable(keyboardMusicQuickToolPluginId);
 
 bool _isBookmarksAvailable() => _isPluginAvailable(bookmarksQuickToolPluginId);

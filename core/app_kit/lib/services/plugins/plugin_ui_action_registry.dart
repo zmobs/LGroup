@@ -21,6 +21,7 @@ import 'gsm_actions.dart';
 import 'hosts_actions.dart';
 import 'input_audio_actions.dart';
 import 'motto_service.dart';
+import 'native_plugin_actions.dart';
 import 'opencode_quota_service.dart';
 import 'plugin_action.dart';
 import 'plugin_event_bus.dart';
@@ -95,6 +96,10 @@ final class PluginUiActionRegistry {
         AudioSequencePlayHandler(),
         AudioSequenceStopHandler(),
         AudioSequenceStatusHandler(),
+        NativeStartHandler(),
+        NativeCallHandler(),
+        NativeStopHandler(),
+        NativeStatusHandler(),
         CleanerScanHandler(),
         CleanerCleanHandler(),
         HostsLoadHandler(),
@@ -170,6 +175,7 @@ final class PluginUiActionRegistry {
     PluginExposure exposure = PluginExposure.ui,
     PluginSessionStore? sessions,
     PluginEventBus? events,
+    PluginManifest? manifest,
   }) {
     // 生产入口由 PluginHostEntry 传入 principal；直接构造（测试 / 内置页面）
     // 时按保留命名空间回退，保证没有安装上下文的调用方不被误判为官方。
@@ -194,6 +200,7 @@ final class PluginUiActionRegistry {
         exposure: exposure,
         sessions: sessions ?? PluginSessionStore(),
         events: events ?? PluginEventBus.instance,
+        manifest: manifest,
       ),
     );
   }

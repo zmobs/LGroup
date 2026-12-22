@@ -1,4 +1,4 @@
-# DoBuilder 插件 Host API
+# LGroup 插件 Host API
 
 > 由 `packages/plugin_core` 的 `kPluginHostActions` 生成，请勿手改。 重新生成：`dart run tool/generate_plugin_sdk.dart`。
 
@@ -104,7 +104,7 @@
 
 | 动作 | 说明 | 参数 | 返回 | 权限 | 限制 |
 | --- | --- | --- | --- | --- | --- |
-| `input.keyboard.start` | 开始全局键盘捕获，返回会话 id 与按键状态通道。仅 Windows、仅插件页前台。 | — | `state.sessionId`：捕获会话 id<br>`state.captureSession`：与 sessionId 相同的便捷字段<br>`state.pressedCount`：当前按下的键数 | audio.output、input.keyboard | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 60s |
+| `input.keyboard.start` | 开始全局键盘捕获，返回会话 id 与按键状态通道。仅 Windows、仅插件页前台（声明式或脚本 UI）。 | — | `state.sessionId`：捕获会话 id<br>`state.captureSession`：与 sessionId 相同的便捷字段<br>`state.pressedCount`：当前按下的键数 | audio.output、input.keyboard | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 60s |
 | `input.keyboard.stop` | 停止全局键盘捕获并归还系统键盘。 | `id` | — | input.keyboard | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 60s |
 | `input.keyboard.diagnostics` | 读取捕获会话的原生运行快照。 | `id` | — | input.keyboard | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
 
@@ -121,6 +121,15 @@
 | `audio.sequence.play` | 播放一段音符序列，并在任务中心登记执行记录；支持进度与取消。 | `notes`<br>`bpm`<br>`instrument`<br>`volume`<br>`label` | `state.runId`：序列 runId<br>`state.taskId`：任务中心记录 id<br>`state.noteCount`：音符数<br>`state.durationMs`：预计总时长 | audio.output | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 60s |
 | `audio.sequence.stop` | 停止当前插件或指定 runId 的音频序列。 | `runId` | `state.stoppedCount`：停止数量 | audio.output | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
 | `audio.sequence.status` | 查询当前插件的音频序列进度。 | — | `state.runs`：正在播放的序列列表<br>`state.count`：数量 | audio.output | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+
+## native
+
+| 动作 | 说明 | 参数 | 返回 | 权限 | 限制 |
+| --- | --- | --- | --- | --- | --- |
+| `native.start` | 启动或复用一个插件自带的 sidecar 进程，并打开宿主会话。 | — | `state.sessionId`：原生会话 id<br>`state.pid`：sidecar 进程 pid<br>`state.running`：是否已启动 | native | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 60s |
+| `native.call` | 向当前原生 sidecar 发送一条命令并等待响应。 | `command`<br>`params`<br>`id` | `state.response`：sidecar 返回的 state<br>`state.running`：命令执行后是否仍在运行 | native | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 60s |
+| `native.stop` | 关闭原生会话并停止 sidecar 进程。 | `id` | — | native | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 60s |
+| `native.status` | 读取原生 sidecar 的运行诊断。 | `id` | `state.running`：sidecar 是否在运行<br>`state.diagnostics`：sidecar 返回的诊断对象 | native | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
 
 ## sqlite
 

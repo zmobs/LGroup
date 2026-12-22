@@ -1,6 +1,7 @@
 import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_event_bus.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_script_runtime.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_state_channel.dart';
 import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_script_page_host.dart';
 import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_ui_controller.dart';
 import 'package:lgroup_plugin_core/plugin_core.dart';
@@ -320,4 +321,68 @@ void main() {
     expect(find.text('脚本页面'), findsOneWidget);
     expect(find.text('计数 0'), findsOneWidget);
   });
+
+  test('脚本导航包装层保留状态通道、超时与释放能力', () {
+    final channel = PluginValueStateChannel('pressed');
+    final inner = _ChannelDispatcher(channel);
+    final session = PluginScriptUiSession(
+      pluginId: 'com.example.script',
+      engine: _FakeUiEngine(),
+      env: const <String, Object?>{},
+      fallbackTitle: '插件',
+    );
+    addTearDown(session.dispose);
+    final wrapped = session.dispatcherFor(inner);
+    expect(wrapped, isA<PluginStateChannelProvider>());
+    expect(
+      (wrapped as PluginStateChannelProvider).channelFor(
+        pluginId: 'com.example.script',
+        sessionId: 's1',
+      ),
+      same(channel),
+    );
+    expect(
+      (wrapped as PluginActionTimeoutProvider).timeoutFor('start'),
+      const Duration(seconds: 7),
+    );
+    (wrapped as DisposablePluginActionDispatcher).dispose();
+    expect(inner.disposed, isTrue);
+  });
+}
+
+final class _ChannelDispatcher
+    implements
+        DisposablePluginActionDispatcher,
+        PluginActionTimeoutProvider,
+        PluginStateChannelProvider {
+  _ChannelDispatcher(this.channel);
+
+  final PluginStateChannel channel;
+  bool disposed = false;
+
+  @override
+  Future<PluginActionResult> dispatch(
+    String action,
+    Map<String, Object?> params, {
+    PluginActionReporter? reporter,
+  }) async {
+    return const PluginActionResult();
+  }
+
+  @override
+  PluginStateChannel? channelFor({
+    required String pluginId,
+    required String sessionId,
+    String field = 'default',
+  }) {
+    return channel;
+  }
+
+  @override
+  Duration? timeoutFor(String action) => const Duration(seconds: 7);
+
+  @override
+  void dispose() {
+    disposed = true;
+  }
 }

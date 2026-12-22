@@ -7,19 +7,29 @@ import 'plugin_event_bus.dart';
 import 'plugin_host.dart';
 import 'plugin_script_runtime.dart';
 import 'plugin_session.dart';
+import 'plugin_state_channel.dart';
 import 'plugin_ui_action_registry.dart';
 
 /// 插件页动作调度：宿主动作走 Dart 注册表，脚本动作走 QuickJS。
 final class PluginScriptActionDispatcher
-    implements DisposablePluginActionDispatcher, PluginActionTimeoutProvider {
+    implements
+        DisposablePluginActionDispatcher,
+        PluginActionTimeoutProvider,
+        PluginStateChannelProvider {
   PluginScriptActionDispatcher({
     required this.host,
+    required this.scriptHost,
     required this.engine,
     required this.hostActions,
     required this.scriptActions,
   });
 
+  /// 页面（UI 入口）调度器；负责生命周期与页面状态通道。
   final PluginActionDispatcher host;
+
+  /// 脚本 `plugin.call` 使用的调度器；与 [host] 共享同一份会话表。
+  final PluginActionDispatcher scriptHost;
+
   final PluginScriptEngine engine;
 
   /// 脚本 UI 引擎（实现 `PluginUiScriptEngine` 时可用）。
@@ -77,6 +87,23 @@ final class PluginScriptActionDispatcher
   }
 
   @override
+  PluginStateChannel? channelFor({
+    required String pluginId,
+    required String sessionId,
+    String field = 'default',
+  }) {
+    final current = host;
+    if (current is PluginStateChannelProvider) {
+      return (current as PluginStateChannelProvider).channelFor(
+        pluginId: pluginId,
+        sessionId: sessionId,
+        field: field,
+      );
+    }
+    return null;
+  }
+
+  @override
   void dispose() {
     if (_disposed) {
       return;
@@ -86,6 +113,11 @@ final class PluginScriptActionDispatcher
     final hostDispatcher = host;
     if (hostDispatcher is DisposablePluginActionDispatcher) {
       hostDispatcher.dispose();
+    }
+    final scriptDispatcher = scriptHost;
+    if (!identical(scriptDispatcher, hostDispatcher) &&
+        scriptDispatcher is DisposablePluginActionDispatcher) {
+      scriptDispatcher.dispose();
     }
   }
 }
@@ -107,6 +139,9 @@ PluginActionDispatcher pluginDispatcherForEntry({
 }) {
   final actionRegistry = registry ?? PluginUiActionRegistry.instance;
   final permissions = entry.manifest.permissions.toSet();
+  // UI 与脚本两个调度器必须共享同一份会话表：脚本 `plugin.call` 打开的
+  // 捕获/原生会话，页面 dispose 时要能一起关闭。
+  final store = sessions ?? PluginSessionStore();
   final host = actionRegistry.dispatcherFor(
     pluginId: entry.manifest.id,
     dataDirectory: dataDirectory,
@@ -114,8 +149,9 @@ PluginActionDispatcher pluginDispatcherForEntry({
     permissions: permissions,
     principal: entry.principal,
     exposure: PluginExposure.ui,
-    sessions: sessions,
+    sessions: store,
     events: events,
+    manifest: entry.manifest,
   );
   final source = entry.scriptSource;
   if (source == null) {
@@ -128,8 +164,9 @@ PluginActionDispatcher pluginDispatcherForEntry({
     permissions: permissions,
     principal: entry.principal,
     exposure: PluginExposure.script,
-    sessions: sessions,
+    sessions: store,
     events: events,
+    manifest: entry.manifest,
   );
   final config = PluginScriptConfig(
     pluginId: entry.manifest.id,
@@ -147,6 +184,7 @@ PluginActionDispatcher pluginDispatcherForEntry({
   final engine = (engineFactory ?? QuickJsPluginScriptEngine.new)(config);
   return PluginScriptActionDispatcher(
     host: host,
+    scriptHost: scriptHost,
     engine: engine,
     hostActions: entry.manifest.uses.toSet(),
     scriptActions: entry.manifest.scriptActions.toSet(),

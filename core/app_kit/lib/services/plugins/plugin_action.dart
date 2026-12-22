@@ -21,6 +21,7 @@ final class PluginInvocationContext {
     this.reporter,
     this.sessions,
     this.events,
+    this.manifest,
   });
 
   final String pluginId;
@@ -43,6 +44,11 @@ final class PluginInvocationContext {
 
   /// 宿主事件总线；动作可以往事件源推事件，订阅该源的页面会收到。
   final PluginEventBus? events;
+
+  /// 调用方插件自己的 manifest；native 等需要包级声明的动作从这里取。
+  ///
+  /// 只由 `pluginDispatcherForEntry` 注入，不来自动作参数，避免脚本伪造。
+  final PluginManifest? manifest;
 
   bool hasPermission(String permission) => permissions.contains(permission);
 
@@ -127,6 +133,7 @@ final class PluginInvocationContext {
       reporter: reporter,
       sessions: sessions,
       events: events,
+      manifest: manifest,
     );
   }
 

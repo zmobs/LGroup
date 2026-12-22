@@ -330,6 +330,17 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
     if (manifest.networkHosts.isNotEmpty) {
       buffer.write('\n可访问域名：${manifest.networkHosts.join('、')}');
     }
+    final native = manifest.native;
+    if (native != null) {
+      final capabilities = native.capabilities.isEmpty
+          ? '未声明具体能力'
+          : native.capabilities.join('、');
+      buffer.write('\n\n原生能力：$capabilities');
+      if (native.capabilities.contains('input.keyboard')) {
+        buffer.write('\n注意：该插件会读取你在所有程序中输入的按键（包括密码），只在插件页打开时生效。');
+      }
+      buffer.write('\n原生进程在页面关闭、切换分区或卸载插件时会被停止。');
+    }
     buffer.write('\n\n安装后插件只能调用宿主已注册的动作，不会读取保险箱、终端凭据或日记正文。');
     return buffer.toString();
   }

@@ -64,6 +64,21 @@ final class PluginPackageAssets {
     }
   }
 
+  /// 解析成已安装包里的实际文件；asset 包或路径非法时返回 null。
+  ///
+  /// 原生 sidecar 只能来自已安装目录，不能被内置 asset 路径启动。
+  File? resolveFile(String relativePath) {
+    final root = directory;
+    if (root == null) {
+      return null;
+    }
+    final normalized = normalize(relativePath);
+    if (normalized == null) {
+      return null;
+    }
+    return File(p.join(root.path, normalized));
+  }
+
   /// 读取二进制；文件不存在或路径非法返回 null。
   Future<Uint8List?> readBytes(String relativePath) async {
     final normalized = normalize(relativePath);

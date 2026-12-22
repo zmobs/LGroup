@@ -48,6 +48,7 @@ import 'package:lgroup_app_kit/modules/dashboard/presentation/reminders/reminder
 import 'package:lgroup_app_kit/modules/dashboard/presentation/reminders/reminder_panel_dialog.dart';
 import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
 import 'package:lgroup_app_kit/services/plugins/keyboard_music_service.dart';
+import 'package:lgroup_app_kit/services/plugins/native_plugin_supervisor.dart';
 import 'package:lgroup_app_kit/services/plugins/opencode_quota_service.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_catalog_service.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_host_policy.dart';
@@ -633,6 +634,7 @@ class _HomeShellState extends State<HomeShell> {
     if (_selectedSection == NavSectionId.plugins &&
         id != NavSectionId.plugins) {
       unawaited(KeyboardMusicService.instance.stop(reason: '切换到其它导航分区'));
+      unawaited(NativePluginSupervisor.instance.stopAll(reason: '切换到其它导航分区'));
     }
     _visitedSections.add(id);
     setState(() => _selectedIndex = index);

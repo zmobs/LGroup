@@ -12,6 +12,7 @@ import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/core/terminal_platforms.dart';
 import 'package:lgroup_app_kit/services/desktop_notification_service.dart';
 import 'package:lgroup_app_kit/services/plugins/app_plugin.dart';
+import 'package:lgroup_app_kit/services/plugins/audio_sequence_service.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_catalog_service.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_descriptor.dart';
@@ -202,9 +203,14 @@ class _ToolsPageState extends State<ToolsPage> {
   /// 一个运行时，关页、切目录或离开页面时释放。
   void _disposeActiveDispatcher() {
     final dispatcher = _activeDispatcher;
+    final pluginId = _activeHostId;
     _activeDispatcher = null;
     if (dispatcher is DisposablePluginActionDispatcher) {
       dispatcher.dispose();
+    }
+    // 页面关闭时音频序列不会随会话一起停，必须显式收尾。
+    if (pluginId != null && pluginId.isNotEmpty) {
+      unawaited(AudioSequenceService.instance.stopForPlugin(pluginId));
     }
   }
 

@@ -1,3 +1,6 @@
+import 'dart:ffi';
+import 'dart:io';
+
 import '../../core/terminal_platforms.dart';
 
 /// 非宿主环境对外展示的统一文案；服务层异常与 UI 都用它，测试按它断言。
@@ -128,6 +131,35 @@ final class PluginHostEligibility {
 }
 
 /// 平台是否属于插件宿主允许的桌面平台。
+/// 当前插件宿主平台 id；只返回桌面白名单里的值。
+String? currentPluginPlatformId() {
+  if (Platform.isWindows) {
+    return 'windows';
+  }
+  if (Platform.isMacOS) {
+    return 'macos';
+  }
+  if (Platform.isLinux) {
+    return 'linux';
+  }
+  return null;
+}
+
+/// 当前进程架构 id（x64 / arm64）。
+String currentPluginArch() {
+  final abi = Abi.current();
+  if (Platform.isWindows) {
+    return abi == Abi.windowsArm64 ? 'arm64' : 'x64';
+  }
+  if (Platform.isMacOS) {
+    return abi == Abi.macosArm64 ? 'arm64' : 'x64';
+  }
+  if (Platform.isLinux) {
+    return abi == Abi.linuxArm64 ? 'arm64' : 'x64';
+  }
+  return 'x64';
+}
+
 bool isDesktopPrimaryPlatform(String? platformId) {
   final id = platformId?.trim().toLowerCase() ?? '';
   return id.isNotEmpty && kPluginHostDesktopPlatformIds.contains(id);

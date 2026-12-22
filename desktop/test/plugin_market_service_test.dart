@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
+import 'package:cryptography/cryptography.dart';
+import 'package:lgroup_app_core/app_core.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_ui_action_registry.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_host.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_market_service.dart';
@@ -61,6 +63,38 @@ Map<String, Object?> _resolveJson(String sha, int size) {
     'artifact': <String, Object?>{
       'platform': 'windows',
       'arch': 'x64',
+      'fileName': 'demo.zip',
+      'sha256': sha,
+      'size': size,
+      'url': '/api/market/download?plugin=com.example.demo',
+    },
+  };
+}
+
+Map<String, Object?> _scriptResolveJson(String sha, int size) {
+  return <String, Object?>{
+    'pluginId': 'com.example.demo',
+    'version': '1.0.0',
+    'hostApiVersion': 1,
+    'uiSchemaVersion': 1,
+    'manifest': <String, Object?>{
+      'id': 'com.example.demo',
+      'name': '脚本插件',
+      'version': '1.0.0',
+      'uiKind': 'script',
+      'runtime': <String, Object?>{'entry': 'main.js'},
+      'actions': <Object?>['start'],
+      'uses': <Object?>[],
+      'compatibility': <String, Object?>{
+        'roles': <Object?>[],
+        'platforms': <Object?>[],
+      },
+    },
+    // 脚本插件没有声明式 UI，市场侧回空对象。
+    'ui': <String, Object?>{},
+    'artifact': <String, Object?>{
+      'platform': 'universal',
+      'arch': 'any',
       'fileName': 'demo.zip',
       'sha256': sha,
       'size': size,
@@ -140,6 +174,25 @@ void main() {
     expect(items.single.pluginId, 'com.example.demo');
     expect(items.single.version, '1.0.0');
     expect(items.single.reason, '崩溃，请升级');
+    await service.close();
+  });
+
+  test('script 插件带空 ui 对象也能解析（不缺 schemaVersion 报错）', () async {
+    final client = MockClient((request) async {
+      return http.Response(
+        jsonEncode(_scriptResolveJson('a' * 64, 1)),
+        200,
+        headers: <String, String>{'content-type': 'application/json'},
+      );
+    });
+    final service = PluginMarketService(
+      dataDirectory: _temp('market_script_resolve'),
+      client: client,
+      baseUrl: 'https://market.test',
+    );
+    final resolved = await service.resolve('com.example.demo');
+    expect(resolved.manifest.uiKind, PluginUiKind.script);
+    expect(resolved.ui, isNull);
     await service.close();
   });
 
@@ -345,5 +398,100 @@ void main() {
       isFalse,
       reason: '相同撤销记录不应重复落盘',
     );
+  });
+
+  test('原生插件 manifest 必须验签通过', () async {
+    final pair = await Ed25519().newKeyPair();
+    final publicKey = await pair.extractPublicKey();
+    final publicKeyB64 = base64Url.encode(publicKey.bytes).replaceAll('=', '');
+    final manifest = <String, Object?>{
+      'schemaVersion': 1,
+      'apiVersion': 1,
+      'id': 'com.dobuilder.native_demo',
+      'name': '原生演示',
+      'version': '1.0.0',
+      'uiKind': 'script',
+      'runtime': <String, Object?>{'entry': 'main.js'},
+      'actions': <Object?>['run'],
+      'uses': <Object?>['native.start', 'native.call', 'native.stop'],
+      'permissions': <Object?>['native'],
+      'compatibility': <String, Object?>{
+        'roles': <Object?>['primary'],
+        'platforms': <Object?>['windows'],
+      },
+      'native': <String, Object?>{
+        'kind': 'sidecar',
+        'abiVersion': 1,
+        'artifacts': <Object?>[
+          <String, Object?>{
+            'platform': 'windows',
+            'arch': 'x64',
+            'entry': 'native/win-x64/host.exe',
+            'sha256': 'a' * 64,
+          },
+        ],
+        'capabilities': <Object?>[],
+      },
+    };
+    final signature = await Ed25519().sign(
+      utf8.encode(canonicalAppJson(manifest)),
+      keyPair: pair,
+    );
+    final signatureB64 = base64Url.encode(signature.bytes).replaceAll('=', '');
+    Map<String, Object?> resolveBody(String sig) => <String, Object?>{
+      'pluginId': 'com.dobuilder.native_demo',
+      'version': '1.0.0',
+      'hostApiVersion': 1,
+      'uiSchemaVersion': 1,
+      'manifest': manifest,
+      'ui': <String, Object?>{},
+      'signature': sig,
+      'artifact': <String, Object?>{
+        'platform': 'universal',
+        'arch': 'any',
+        'fileName': 'demo.zip',
+        'sha256': 'b' * 64,
+        'size': 1,
+        'url': '/api/market/download?plugin=com.dobuilder.native_demo',
+      },
+    };
+
+    final okService = PluginMarketService(
+      dataDirectory: _temp('market_native_sig_ok'),
+      client: MockClient(
+        (request) async => http.Response(
+          jsonEncode(resolveBody(signatureB64)),
+          200,
+          headers: <String, String>{'content-type': 'application/json'},
+        ),
+      ),
+      baseUrl: 'https://market.test',
+      publicKey: publicKeyB64,
+    );
+    final resolved = await okService.resolve('com.dobuilder.native_demo');
+    expect(resolved.manifest.native, isNotNull);
+    await okService.close();
+
+    final tampered = Map<String, Object?>.from(manifest)..['name'] = '被篡改';
+    final badService = PluginMarketService(
+      dataDirectory: _temp('market_native_sig_bad'),
+      client: MockClient(
+        (request) async => http.Response(
+          jsonEncode(<String, Object?>{
+            ...resolveBody(signatureB64),
+            'manifest': tampered,
+          }),
+          200,
+          headers: <String, String>{'content-type': 'application/json'},
+        ),
+      ),
+      baseUrl: 'https://market.test',
+      publicKey: publicKeyB64,
+    );
+    await expectLater(
+      badService.resolve('com.dobuilder.native_demo'),
+      throwsA(isA<PluginMarketException>()),
+    );
+    await badService.close();
   });
 }

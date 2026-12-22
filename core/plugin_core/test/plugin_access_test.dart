@@ -98,6 +98,18 @@ void main() {
     expect(missingPermission.code, 'permission_missing');
   });
 
+  test('键盘捕获动作允许脚本 UI 入口', () {
+    for (final action in <String>[
+      'input.keyboard.start',
+      'input.keyboard.stop',
+      'input.keyboard.diagnostics',
+    ]) {
+      final spec = pluginHostActionById(action);
+      expect(spec, isNotNull, reason: action);
+      expect(spec!.access.exposures, contains(PluginExposure.script));
+    }
+  });
+
   test('需要二次确认时仍然放行但带确认标记', () {
     const access = PluginActionAccess(requiresConfirmation: true);
     final decision = evaluatePluginActionAccess(

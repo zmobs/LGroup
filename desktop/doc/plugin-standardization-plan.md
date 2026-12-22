@@ -343,7 +343,7 @@ cd packages/plugin_core && dart test           # manifest 与 dashboard.panels �
 | 音乐播放器 | 内置整页 | 页面暂留；`正在播放` 面板改插件声明 | 🚧 依赖页面迁移 |
 | 启动项 / C 盘清理 / Hosts | 声明式页面 + OS 能力 | 已迁官方包；启动项保留原生回落，清理与 Hosts 已删除内置回落 | ✅ 清理/Hosts 完成，启动项待收尾 |
 | SQLite | 声明式页面 + 宿主 SQLite 会话 | 已迁官方包，驱动由宿主持有 | ✅ 已完成 |
-| 键盘音乐 | 原生页面 + OS 能力 | 页面暂留 `uiKind=builtin`；需要全局键盘钩子与原生音频 | 🚧 长期 |
+| 键盘音乐 | 原生页面 + OS 能力 | `uiKind=script` + 官方 sidecar（`native/win-x64/keyboard-music-host.exe`）；页面可市场更新，钩子/音频在进程外 | 🚧 2.1 试点（Windows） |
 | 运行日志 | 原生页面 + `logs.tail` | 同原生页面组 | 🚧 长期 |
 
 迁移原则：
@@ -562,8 +562,9 @@ cd packages/plugin_core && dart test                # subscriptions 解析
 ### 12.2 第三方审核口径
 
 - **先审后签、签后上架**：第三方提交先走人工审核（`permissions` 与
-  `networkHosts` 逐条确认、host API 使用面、`cleanup.json` 规则审计、无私有
-  原生二进制、`plugin_storage` 不存密钥），通过后由官方密钥签名上架，审核
+  `networkHosts` 逐条确认、host API 使用面、`cleanup.json` 规则审计、原生
+  二进制仅限官方 sidecar（manifest 签名 + SHA256 + 架构校验）、
+  `plugin_storage` 不存密钥），通过后由官方密钥签名上架，审核
   记录进市场审计日志；
 - **签名不是沙盒**：签名只证明「包来自审核通过的那次构建」，运行时安全仍靠
   窄接口 + 二次确认 + 审计（见迁移矩阵 §4 与 §7.5）；

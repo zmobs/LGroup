@@ -12,7 +12,9 @@ import 'package:path/path.dart' as p;
 import '../../models/chat_models.dart';
 import '../../core/terminal_platforms.dart';
 import '../chat/chat_credentials_store.dart';
+import 'native_plugin_supervisor.dart';
 import 'plugin_host_policy.dart';
+import 'plugin_market_keys.dart';
 import 'plugin_install_service.dart';
 import 'plugin_revocations.dart';
 
@@ -127,7 +129,9 @@ final class MarketResolvedPlugin {
   });
 
   final PluginManifest manifest;
-  final PluginUiDocument ui;
+
+  /// 声明式 UI 文档；脚本 UI（`uiKind=script`）没有，此时为 null。
+  final PluginUiDocument? ui;
   final Map<String, Object?> uiJson;
   final MarketArtifact artifact;
   final String? signature;
@@ -143,10 +147,12 @@ final class PluginMarketService {
     String? baseUrl,
     PluginInstallService? installer,
     PluginHostEligibility? eligibility,
+    String? publicKey,
     this.timeout = const Duration(seconds: 20),
   }) : _client = client ?? http.Client(),
        _ownsClient = client == null,
        _baseUrl = baseUrl?.trim(),
+       _explicitPublicKey = publicKey?.trim(),
        _eligibility = eligibility,
        _installer =
            installer ??
@@ -157,8 +163,10 @@ final class PluginMarketService {
   final http.Client _client;
   final bool _ownsClient;
   final String? _baseUrl;
+  final String? _explicitPublicKey;
   final PluginInstallService _installer;
   final PluginHostEligibility? _eligibility;
+  String? _fetchedPublicKey;
 
   PluginHostEligibility get hostEligibility =>
       _eligibility ?? PluginHostEligibility.current;
@@ -204,6 +212,43 @@ final class PluginMarketService {
     }
     _resolvedBase = normalized;
     return normalized;
+  }
+
+  /// 解析验签公钥：显式注入 > 编译期注入 > 服务端下发（必须命中指纹）。
+  Future<String?> _publicKeyFor(String base) async {
+    final explicit = _explicitPublicKey;
+    if (explicit != null && explicit.isNotEmpty) {
+      return explicit;
+    }
+    if (kPluginMarketPublicKey.isNotEmpty) {
+      final check = checkPluginMarketKey(kPluginMarketPublicKey);
+      if (!check.ok) {
+        throw PluginMarketException(check.message);
+      }
+      return kPluginMarketPublicKey;
+    }
+    final cached = _fetchedPublicKey;
+    if (cached != null && cached.isNotEmpty) {
+      return cached;
+    }
+    try {
+      final decoded = await _getJson(Uri.parse('$base/api/market/public-key'));
+      final map = _map(decoded);
+      final key = _string(map?['publicKey']);
+      if (key == null || key.isEmpty) {
+        return null;
+      }
+      final check = checkPluginMarketKey(key);
+      if (!check.ok) {
+        throw PluginMarketException(check.message);
+      }
+      _fetchedPublicKey = key;
+      return key;
+    } on PluginMarketException {
+      rethrow;
+    } catch (error) {
+      throw PluginMarketException('读取插件市场公钥失败：$error');
+    }
   }
 
   Future<List<MarketPluginSummary>> listPlugins({
@@ -274,7 +319,13 @@ final class PluginMarketService {
       throw const PluginMarketException('市场解析结果格式不正确');
     }
     final manifestJson = _map(map['manifest']);
-    final uiJson = _map(map['ui']);
+    // 脚本 / 内置插件没有声明式 UI 文档，市场侧会回 `ui: {}` 或干脆不带；
+    // 只有 declarative / web 才要求 market 返回可解析的 ui 对象。
+    final rawUiKind = _string(manifestJson?['uiKind']);
+    final needsUiDocument =
+        rawUiKind == null || rawUiKind == 'declarative' || rawUiKind == 'web';
+    final uiJson =
+        _map(map['ui']) ?? (needsUiDocument ? null : const <String, Object?>{});
     if (manifestJson == null || uiJson == null) {
       throw const PluginMarketException('市场返回的 manifest / ui 不完整');
     }
@@ -297,7 +348,7 @@ final class PluginMarketService {
       'compatibility':
           _map(manifestJson['compatibility']) ??
           <String, Object?>{'roles': <Object?>[], 'platforms': <Object?>[]},
-      'ui': 'ui.json',
+      if (needsUiDocument) 'ui': 'ui.json',
       if (manifestJson['cleanup'] != null) 'cleanup': manifestJson['cleanup'],
       'uses': uses,
       if (manifestJson['uiKind'] != null) 'uiKind': manifestJson['uiKind'],
@@ -308,6 +359,7 @@ final class PluginMarketService {
         'networkHosts': manifestJson['networkHosts'],
       if (manifestJson['dashboard'] != null)
         'dashboard': manifestJson['dashboard'],
+      if (manifestJson['native'] != null) 'native': manifestJson['native'],
       if (manifestJson['runtime'] != null) 'runtime': manifestJson['runtime'],
       if (scriptActions.isNotEmpty) 'actions': scriptActions,
     };
@@ -319,15 +371,36 @@ final class PluginMarketService {
         '插件 manifest 不兼容：${summarizeIssues(manifestResult.issues)}',
       );
     }
-    final uiResult = parsePluginUiDocument(
-      uiJson,
-      allowedActions: <String>{...uses, ...scriptActions},
-    );
-    final ui = uiResult.value;
-    if (ui == null || uiResult.hasErrors) {
-      throw PluginMarketException(
-        '插件 UI 不兼容：${summarizeIssues(uiResult.issues)}',
+    if (manifest.native != null) {
+      final signature = _string(map['signature']);
+      if (signature == null || signature.trim().isEmpty) {
+        throw const PluginMarketException('原生插件缺少市场签名，已拒绝安装');
+      }
+      final publicKey = await _publicKeyFor(base);
+      if (publicKey == null || publicKey.isEmpty) {
+        throw const PluginMarketException('未配置插件市场公钥，无法安装原生插件');
+      }
+      final check = await verifyPluginManifestSignature(
+        manifest: manifestJson,
+        signature: signature,
+        publicKey: publicKey,
       );
+      if (!check.ok) {
+        throw PluginMarketException(check.message);
+      }
+    }
+    PluginUiDocument? ui;
+    if (manifest.uiKind == PluginUiKind.declarative) {
+      final uiResult = parsePluginUiDocument(
+        uiJson,
+        allowedActions: <String>{...uses, ...scriptActions},
+      );
+      ui = uiResult.value;
+      if (ui == null || uiResult.hasErrors) {
+        throw PluginMarketException(
+          '插件 UI 不兼容：${summarizeIssues(uiResult.issues)}',
+        );
+      }
     }
     final signature = _string(map['signature']);
     return MarketResolvedPlugin(
@@ -368,8 +441,15 @@ final class PluginMarketService {
       await _extract(zipFile, unpacked);
       await File(p.join(unpacked.path, 'manifest.json'))
           .writeAsString(jsonEncode(_canonicalManifestJson(resolved)));
-      await File(p.join(unpacked.path, 'ui.json'))
-          .writeAsString(jsonEncode(resolved.uiJson));
+      if (resolved.manifest.uiKind == PluginUiKind.declarative) {
+        await File(p.join(unpacked.path, 'ui.json'))
+            .writeAsString(jsonEncode(resolved.uiJson));
+      }
+      // 覆盖安装/升级前先停掉旧 sidecar，避免 Windows 占用旧 exe。
+      await NativePluginSupervisor.instance.stopForPlugin(
+        id,
+        reason: '安装/升级插件',
+      );
       final installed = await _installer.installFromDirectory(
         unpacked.path,
         role: _currentRole(),
@@ -395,7 +475,13 @@ final class PluginMarketService {
   /// 落盘用的 manifest：直接用解析结果回写，避免新增字段（dashboard /
   /// networkHosts / icon）在市场安装链路上悄悄丢失。
   Map<String, Object?> _canonicalManifestJson(MarketResolvedPlugin resolved) {
-    return <String, Object?>{...resolved.manifest.toJson(), 'ui': 'ui.json'};
+    final json = resolved.manifest.toJson();
+    if (resolved.manifest.uiKind == PluginUiKind.declarative) {
+      json['ui'] = 'ui.json';
+    } else {
+      json.remove('ui');
+    }
+    return json;
   }
 
   Future<Object?> _getJson(Uri uri) async {

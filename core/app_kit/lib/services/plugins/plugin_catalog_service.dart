@@ -4,6 +4,7 @@ import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../core/app_logger.dart';
+import 'native_plugin_supervisor.dart';
 import 'plugin_host.dart';
 import 'plugin_host_policy.dart';
 import 'plugin_install_service.dart';
@@ -150,6 +151,7 @@ final class PluginCatalogService extends ChangeNotifier {
     if (directory == null) {
       throw const PluginInstallException('插件目录尚未初始化');
     }
+    await NativePluginSupervisor.instance.stopForPlugin(id, reason: '插件卸载');
     await PluginInstallService(directory).uninstall(id);
     await reload();
   }
@@ -159,6 +161,9 @@ final class PluginCatalogService extends ChangeNotifier {
     final directory = _dataDirectory;
     if (directory == null) {
       throw const PluginInstallException('插件目录尚未初始化');
+    }
+    if (!enabled) {
+      await NativePluginSupervisor.instance.stopForPlugin(id, reason: '插件禁用');
     }
     await PluginInstallService(directory).setEnabled(id, enabled);
     await reload();

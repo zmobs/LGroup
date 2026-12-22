@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://dobuilder.local/schema/manifest.schema.json",
-  "title": "DoBuilder plugin manifest",
-  "description": "DoBuilder 插件 manifest（schemaVersion / apiVersion = 1）。",
+  "title": "LGroup plugin manifest",
+  "description": "LGroup 插件 manifest（schemaVersion / apiVersion = 1）。",
   "type": "object",
   "required": [
     "schemaVersion",
@@ -276,6 +276,84 @@
           "maxItems": 12
         }
       },
+      "additionalProperties": false
+    },
+    "native": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "sidecar"
+          ],
+          "description": "v1 只支持进程外 sidecar"
+        },
+        "abiVersion": {
+          "type": "integer",
+          "const": 1
+        },
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "platform": {
+                "type": "string",
+                "enum": [
+                  "windows",
+                  "macos",
+                  "linux"
+                ]
+              },
+              "arch": {
+                "type": "string",
+                "enum": [
+                  "x64",
+                  "arm64"
+                ]
+              },
+              "entry": {
+                "type": "string",
+                "pattern": "^(?!.*\\.\\.)[^\\\\:]+$",
+                "maxLength": 160
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            },
+            "required": [
+              "platform",
+              "arch",
+              "entry"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 4
+        },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "audio.output",
+              "clipboard",
+              "files",
+              "input.keyboard",
+              "native",
+              "network",
+              "notifications",
+              "process",
+              "storage"
+            ]
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "abiVersion",
+        "artifacts"
+      ],
       "additionalProperties": false
     }
   }

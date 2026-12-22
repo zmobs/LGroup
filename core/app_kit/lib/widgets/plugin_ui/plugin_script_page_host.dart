@@ -8,6 +8,7 @@ import '../../core/app_logger.dart';
 import '../../services/plugins/plugin_action.dart';
 import '../../services/plugins/plugin_event_bus.dart';
 import '../../services/plugins/plugin_script_runtime.dart';
+import '../../services/plugins/plugin_state_channel.dart';
 import 'plugin_page_host.dart';
 import 'plugin_ui_controller.dart';
 import 'plugin_ui_renderer.dart';
@@ -352,8 +353,14 @@ final class _PluginScriptPageFrame {
 }
 
 /// 把 `ui.navigate` / `ui.back` 交给会话处理，其余动作透传。
+///
+/// 包装层必须保留原调度器的可选能力（状态通道、超时、释放），否则 keyGrid
+/// 拿不到按键通道、页面 dispose 也不会释放 QuickJS/宿主会话。
 final class _PluginScriptNavigatingDispatcher
-    implements PluginActionDispatcher {
+    implements
+        DisposablePluginActionDispatcher,
+        PluginActionTimeoutProvider,
+        PluginStateChannelProvider {
   const _PluginScriptNavigatingDispatcher(this.session, this.inner);
 
   final PluginScriptUiSession session;
@@ -387,6 +394,40 @@ final class _PluginScriptNavigatingDispatcher
         return const PluginActionResult(rerender: false);
       default:
         return inner.dispatch(action, params, reporter: reporter);
+    }
+  }
+
+  @override
+  Duration? timeoutFor(String action) {
+    final current = inner;
+    if (current is PluginActionTimeoutProvider) {
+      return (current as PluginActionTimeoutProvider).timeoutFor(action);
+    }
+    return null;
+  }
+
+  @override
+  PluginStateChannel? channelFor({
+    required String pluginId,
+    required String sessionId,
+    String field = 'default',
+  }) {
+    final current = inner;
+    if (current is PluginStateChannelProvider) {
+      return (current as PluginStateChannelProvider).channelFor(
+        pluginId: pluginId,
+        sessionId: sessionId,
+        field: field,
+      );
+    }
+    return null;
+  }
+
+  @override
+  void dispose() {
+    final current = inner;
+    if (current is DisposablePluginActionDispatcher) {
+      current.dispose();
     }
   }
 }

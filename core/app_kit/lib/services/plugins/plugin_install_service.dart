@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import '../../core/app_logger.dart';
 import '../../core/atomic_file.dart';
 import '../../core/terminal_platforms.dart';
+import 'native_binary.dart';
 import 'plugin_host_policy.dart';
 import 'plugin_ui_action_registry.dart';
 
@@ -87,6 +88,7 @@ final class PluginInstallService {
   static const int maxFiles = 500;
   static const int maxBytes = 100 * 1024 * 1024;
   static const int maxScriptBytes = 256 * 1024;
+  static const int maxNativeBytes = 64 * 1024 * 1024;
 
   final Directory dataDirectory;
   final PluginUiActionRegistry registry;
@@ -514,7 +516,55 @@ final class PluginInstallService {
         );
       }
     }
+    await _validateNative(source, manifest);
     return manifest;
+  }
+
+  /// 原生 sidecar 校验：只允许官方插件，且必须能在当前平台/架构上运行。
+  Future<void> _validateNative(
+    Directory source,
+    PluginManifest manifest,
+  ) async {
+    final native = manifest.native;
+    if (native == null) {
+      return;
+    }
+    if (!isReservedPluginId(manifest.id)) {
+      throw const PluginInstallException('原生插件目前只对 com.dobuilder 官方插件开放');
+    }
+    final platform = currentPluginPlatformId();
+    final arch = currentPluginArch();
+    if (platform == null) {
+      throw const PluginInstallException('当前平台不支持原生插件');
+    }
+    final artifact = native.artifactFor(platformId: platform, archId: arch);
+    if (artifact == null) {
+      throw PluginInstallException('缺少当前平台可用的原生产物（$platform/$arch）');
+    }
+    final file = File(p.join(source.path, artifact.entry));
+    if (!await file.exists()) {
+      throw PluginInstallException('缺少原生入口 ${artifact.entry}');
+    }
+    final length = await file.length();
+    if (length > maxNativeBytes) {
+      throw const PluginInstallException('原生入口太大（最多 64 MB）');
+    }
+    final expected = artifact.sha256.trim().toLowerCase();
+    if (expected.isEmpty) {
+      throw const PluginInstallException('原生入口缺少 sha256：发布/打包时必须注入');
+    }
+    final actual = await sha256File(file);
+    if (actual != expected) {
+      throw const PluginInstallException('原生入口 SHA256 校验失败');
+    }
+    final archError = await verifyNativeBinaryArch(
+      file: file,
+      expectedArch: arch,
+      platform: platform,
+    );
+    if (archError != null) {
+      throw PluginInstallException(archError);
+    }
   }
 
   /// 边复制边计数：校验与复制在同一遍完成，避免源目录在两次扫描之间被替换

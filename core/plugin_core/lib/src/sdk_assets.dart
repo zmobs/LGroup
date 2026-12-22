@@ -72,8 +72,8 @@ Map<String, Object?> buildManifestSchema() {
   return <String, Object?>{
     r'$schema': _jsonSchemaDialect,
     r'$id': 'https://dobuilder.local/schema/manifest.schema.json',
-    'title': 'DoBuilder plugin manifest',
-    'description': 'DoBuilder 插件 manifest（schemaVersion / apiVersion = 1）。',
+    'title': 'LGroup plugin manifest',
+    'description': 'LGroup 插件 manifest（schemaVersion / apiVersion = 1）。',
     'type': 'object',
     'required': <String>[
       'schemaVersion',
@@ -200,6 +200,36 @@ Map<String, Object?> buildManifestSchema() {
           'panels': _arraySchema(_dashboardPanelSchema(), maxItems: 12),
         },
       ),
+      'native': _objectSchema(
+        required: <String>['kind', 'abiVersion', 'artifacts'],
+        properties: <String, Object?>{
+          'kind': _stringSchema(
+            values: <String>['sidecar'],
+            description: 'v1 只支持进程外 sidecar',
+          ),
+          'abiVersion': <String, Object?>{'type': 'integer', 'const': 1},
+          'artifacts': _arraySchema(
+            _objectSchema(
+              required: <String>['platform', 'arch', 'entry'],
+              properties: <String, Object?>{
+                'platform': _stringSchema(
+                  values: <String>['windows', 'macos', 'linux'],
+                ),
+                'arch': _stringSchema(values: <String>['x64', 'arm64']),
+                'entry': _stringSchema(
+                  pattern: r'^(?!.*\.\.)[^\\:]+$',
+                  maxLength: 160,
+                ),
+                'sha256': _stringSchema(pattern: r'^[0-9a-f]{64}$'),
+              },
+            ),
+            maxItems: 4,
+          ),
+          'capabilities': _arraySchema(
+            _stringSchema(values: kPluginPermissions.toList()..sort()),
+          ),
+        },
+      ),
     },
   };
 }
@@ -248,7 +278,7 @@ Map<String, Object?> buildUiSchema() {
   return <String, Object?>{
     r'$schema': _jsonSchemaDialect,
     r'$id': 'https://dobuilder.local/schema/ui.schema.json',
-    'title': 'DoBuilder plugin ui.json',
+    'title': 'LGroup plugin ui.json',
     'type': 'object',
     'required': <String>['schemaVersion', 'root'],
     'additionalProperties': false,
@@ -456,7 +486,7 @@ String buildHostApiMarkdown({String? filter}) {
         spec,
   ];
   final buffer = StringBuffer()
-    ..writeln('# DoBuilder 插件 Host API')
+    ..writeln('# LGroup 插件 Host API')
     ..writeln()
     ..writeln(
       '> 由 `packages/plugin_core` 的 `kPluginHostActions` 生成，请勿手改。'

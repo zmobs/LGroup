@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:lgroup_app_kit/services/plugins/native_binary.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_ui_action_registry.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_host.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_install_service.dart';
@@ -54,6 +55,59 @@ Future<Directory> _package(
       },
     }),
   );
+  return directory;
+}
+
+Future<Directory> _nativePackage(
+  Directory root, {
+  required String sha256,
+}) async {
+  final directory = Directory(p.join(root.path, 'com.dobuilder.demo-1.0.0'));
+  await directory.create(recursive: true);
+  final nativeDir = Directory(p.join(directory.path, 'native', 'win-x64'));
+  await nativeDir.create(recursive: true);
+  final bytes = List<int>.filled(512, 0);
+  bytes[0] = 0x4d;
+  bytes[1] = 0x5a;
+  bytes[0x3c] = 0x80;
+  bytes[0x80] = 0x50;
+  bytes[0x81] = 0x45;
+  bytes[0x84] = 0x64;
+  bytes[0x85] = 0x86;
+  await File(p.join(nativeDir.path, 'demo.exe')).writeAsBytes(bytes);
+  await File(p.join(directory.path, 'manifest.json')).writeAsString(
+    jsonEncode(<String, Object?>{
+      'schemaVersion': 1,
+      'apiVersion': 1,
+      'id': 'com.dobuilder.demo',
+      'name': '原生演示',
+      'version': '1.0.0',
+      'uiKind': 'script',
+      'runtime': <String, Object?>{'entry': 'main.js'},
+      'actions': <Object?>['run'],
+      'uses': <Object?>['native.start', 'native.call', 'native.stop'],
+      'permissions': <Object?>['native'],
+      'compatibility': <String, Object?>{
+        'roles': <Object?>['primary'],
+        'platforms': <Object?>['windows'],
+      },
+      'native': <String, Object?>{
+        'kind': 'sidecar',
+        'abiVersion': 1,
+        'artifacts': <Object?>[
+          <String, Object?>{
+            'platform': 'windows',
+            'arch': 'x64',
+            'entry': 'native/win-x64/demo.exe',
+            'sha256': sha256,
+          },
+        ],
+        'capabilities': <Object?>[],
+      },
+    }),
+  );
+  await File(p.join(directory.path, 'main.js'))
+      .writeAsString('globalThis.pluginUi = { render() { return null; } };');
   return directory;
 }
 
@@ -324,6 +378,63 @@ void main() {
     expect(
       await File(p.join(data.path, 'plugins', 'installed.json')).exists(),
       isFalse,
+    );
+  });
+
+  test('原生 sidecar 校验通过并可安装', () async {
+    final data = _temp('native_install');
+    final sourceRoot = _temp('native_source');
+    final probe = Directory(p.join(sourceRoot.path, 'probe'))
+      ..createSync(recursive: true);
+    final exe = File(p.join(probe.path, 'demo.exe'));
+    final bytes = List<int>.filled(512, 0);
+    bytes[0] = 0x4d;
+    bytes[1] = 0x5a;
+    bytes[0x3c] = 0x80;
+    bytes[0x80] = 0x50;
+    bytes[0x81] = 0x45;
+    bytes[0x84] = 0x64;
+    bytes[0x85] = 0x86;
+    await exe.writeAsBytes(bytes);
+    final sha = await sha256File(exe);
+    final source = await _nativePackage(sourceRoot, sha256: sha);
+    final service = PluginInstallService(data);
+    final manifest = await service.installFromDirectory(
+      source.path,
+      role: PluginRole.primary,
+      platformId: 'windows',
+      allowReservedIds: true,
+    );
+    expect(manifest.id, 'com.dobuilder.demo');
+    expect(
+      await File(
+        p.join(
+          data.path,
+          'plugins',
+          'com.dobuilder.demo',
+          '1.0.0',
+          'native',
+          'win-x64',
+          'demo.exe',
+        ),
+      ).exists(),
+      isTrue,
+    );
+  });
+
+  test('原生 sidecar SHA256 不匹配时拒绝安装', () async {
+    final data = _temp('native_bad_sha');
+    final sourceRoot = _temp('native_bad_source');
+    final source = await _nativePackage(sourceRoot, sha256: 'a' * 64);
+    final service = PluginInstallService(data);
+    await expectLater(
+      service.installFromDirectory(
+        source.path,
+        role: PluginRole.primary,
+        platformId: 'windows',
+        allowReservedIds: true,
+      ),
+      throwsA(isA<PluginInstallException>()),
     );
   });
 }

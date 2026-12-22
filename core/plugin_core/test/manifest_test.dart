@@ -381,5 +381,80 @@ void main() {
         };
       expect(parsePluginManifest(tooMany).value, isNull);
     });
+
+    test('native sidecar 声明可解析并回写', () {
+      final json = mottoManifest()
+        ..['permissions'] = <Object?>['native', 'input.keyboard']
+        ..['native'] = <String, Object?>{
+          'kind': 'sidecar',
+          'abiVersion': 1,
+          'artifacts': <Object?>[
+            <String, Object?>{
+              'platform': 'windows',
+              'arch': 'x64',
+              'entry': 'native/win-x64/host.exe',
+              'sha256': 'a' * 64,
+            },
+          ],
+          'capabilities': <Object?>['input.keyboard'],
+        };
+      final result = parsePluginManifest(json);
+      expect(result.ok, isTrue, reason: result.issues.join('\n'));
+      final native = result.value!.native!;
+      expect(native.kind, 'sidecar');
+      expect(native.abiVersion, kSupportedNativeAbiVersion);
+      expect(native.capabilities, <String>['input.keyboard']);
+      final artifact = native.artifactFor(platformId: 'windows', archId: 'x64');
+      expect(artifact?.entry, 'native/win-x64/host.exe');
+      expect(result.value!.toJson()['native'], isA<Map<String, Object?>>());
+    });
+
+    test('native 拒绝 DLL、错误能力与 Windows 非 exe 入口', () {
+      final dll = mottoManifest()
+        ..['permissions'] = <Object?>['native']
+        ..['native'] = <String, Object?>{
+          'kind': 'dll',
+          'abiVersion': 1,
+          'artifacts': <Object?>[
+            <String, Object?>{
+              'platform': 'windows',
+              'arch': 'x64',
+              'entry': 'native/host.dll',
+            },
+          ],
+        };
+      expect(parsePluginManifest(dll).value, isNull);
+
+      final capability = mottoManifest()
+        ..['permissions'] = <Object?>['native']
+        ..['native'] = <String, Object?>{
+          'kind': 'sidecar',
+          'abiVersion': 1,
+          'artifacts': <Object?>[
+            <String, Object?>{
+              'platform': 'windows',
+              'arch': 'x64',
+              'entry': 'native/host.exe',
+            },
+          ],
+          'capabilities': <Object?>['input.keyboard'],
+        };
+      expect(parsePluginManifest(capability).value, isNull);
+
+      final wrongEntry = mottoManifest()
+        ..['permissions'] = <Object?>['native']
+        ..['native'] = <String, Object?>{
+          'kind': 'sidecar',
+          'abiVersion': 1,
+          'artifacts': <Object?>[
+            <String, Object?>{
+              'platform': 'windows',
+              'arch': 'x64',
+              'entry': 'native/host',
+            },
+          ],
+        };
+      expect(parsePluginManifest(wrongEntry).value, isNull);
+    });
   });
 }
