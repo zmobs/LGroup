@@ -47,6 +47,7 @@ import 'package:dobuilder_app_kit/modules/task/scheduler/task_scheduler.dart';
 import 'package:dobuilder_app_kit/services/automation/task_scheduler.dart';
 import 'package:dobuilder_app_kit/services/backup/auto_backup_scheduler.dart';
 import 'package:dobuilder_app_kit/services/calendar/workday_calendar_service.dart';
+import 'package:dobuilder_app_kit/services/chat/chat_server_url.dart';
 import 'package:dobuilder_app_kit/services/chat/bot_capability_settings.dart';
 import 'package:dobuilder_app_kit/services/chat/bot_capabilities.dart';
 import 'package:dobuilder_app_kit/services/chat/bot_write_policy.dart';
@@ -77,6 +78,24 @@ import 'package:dobuilder_app_kit/services/reminder_sound_service.dart';
 import 'package:dobuilder_app_kit/services/single_instance_service.dart';
 import 'package:dobuilder_app_kit/services/startup_service.dart';
 import 'package:dobuilder_app_kit/services/tray_service.dart';
+
+/// 法定工作日数据包的分发地址：与登录同一套服务端，路径固定。
+///
+/// 服务端还没上线该端点时请求会 404；同步按周重试，不影响本机数据。
+Future<Uri?> _workdayPackageEndpoint(Directory dataDirectory) async {
+  try {
+    final server = await resolveChatServerUrl(dataDirectory: dataDirectory);
+    if (server.isEmpty) {
+      return null;
+    }
+    final base = server.endsWith('/')
+        ? server.substring(0, server.length - 1)
+        : server;
+    return Uri.parse('$base/api/calendar/cn-workdays');
+  } catch (_) {
+    return null;
+  }
+}
 
 Future<void> main(List<String> args) async {
   await runZonedGuarded(() => _bootstrap(args), (error, stackTrace) {
@@ -482,7 +501,14 @@ Future<void> _bootstrap(List<String> args) async {
 
   // 组合根把大盘面板目录、数据源与卡片绑定注入大盘模块，避免服务层
   // 反向依赖界面层；插件只保留工具与配置入口。
-  await WorkdayCalendarService.instance.configure(paths.dataDirectory);
+  final workday = WorkdayCalendarService.instance;
+  await workday.configure(
+    paths.dataDirectory,
+    packageUrl: await _workdayPackageEndpoint(paths.dataDirectory),
+    // 公钥在构建时固定（--dart-define=CALENDAR_PUBKEY=...），不从分发端动态取，
+    // 这样签名才能防住镜像/中间人篡改；未注入时只做 checksum 校验。
+    packagePublicKey: const String.fromEnvironment('CALENDAR_PUBKEY'),
+  );
   DashboardCatalog.install();
   // 已安装插件自带的面板由 manifest 动态装配；安装/卸载后自动重建目录。
   await PluginDashboardBridge.install(dataDirectory: paths.dataDirectory);
@@ -490,10 +516,17 @@ Future<void> _bootstrap(List<String> args) async {
   final vision = buildVisionService(
     dataDirectory: paths.dataDirectory,
     producerTerminalId: deviceIdentity.deviceId,
+    workdayCalendar: workday.data,
     allowExecution: canExecuteVision,
   );
   DashboardService.instance.attachVision(vision);
   await vision.start();
+  // 日历数据更新后（本机数据包替换或分发同步落地）立即重算下一次触发，
+  // 并补采「法定工作日」观测点，避免大盘等到下一个周周期才看到新版本。
+  workday.addListener(() {
+    vision.notifyCalendarUpdated(workday.data);
+    unawaited(vision.refreshPoint(WorkdayCalendarService.sourceId));
+  });
   final ruleReminderCenter = core.ReminderCenter(
     store: core.ReminderStore(
       core.ReminderStore.defaultFile(

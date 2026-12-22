@@ -4,9 +4,11 @@
 >
 > 已实施：`packages/calendar_core`、`packages/vision_core`、常驻
 > `VisionService`（按点调度 / 需求判定 / 退避 / 本机缓存）、数据大盘接入、
-> 法定工作日内置观测点与数据源、首页多指标弹窗、桌面主终端执行门禁。
+> 法定工作日内置观测点与数据源、首页多指标弹窗、桌面主终端执行门禁、
+> 法定节假日数据包客户端与服务端分发（ETag / checksum / Ed25519 / 原子写回 /
+> 发布端点与公钥下发）。
 > 未实施：插件 `vision.points` 声明与动作桥接、账号级结果集云同步、
-> 移动端/分身只读页、日历规则编辑 UI、法定节假日数据包分发链路。
+> 移动端/分身只读页、日历规则编辑 UI。
 >
 >
 > 定位：**数据大盘**是展示面，**千里眼**是观测层。内部模块 id 继续用
@@ -593,13 +595,14 @@ MonthGridView(
 | 旧数据源适配 | `packages/app_kit/lib/modules/dashboard/application/dashboard_source_executor.dart` |
 | 大盘接入 | `packages/app_kit/lib/modules/dashboard/application/dashboard_service.dart` |
 | 组合根 | `lib/composition/vision_catalog.dart`、`lib/main.dart` |
-| 工作日数据 | `packages/app_kit/lib/services/calendar/workday_calendar_service.dart` |
+| 工作日数据 | `packages/app_kit/lib/services/calendar/workday_calendar_service.dart`、`workday_package_client.dart` |
+| 数据包分发 | `lg-server/src/calendar.ts`（发布 / 读取 / 公钥） |
 | 工作日观测点 | `packages/app_kit/lib/modules/dashboard/application/workday_calendar_source.dart` |
 | 多指标展示 | `packages/app_kit/lib/modules/dashboard/presentation/cards/dashboard_metric_card.dart`、`dashboard_metrics_dialog.dart` |
 | 测试 | `test/vision_service_test.dart`、`test/workday_calendar_test.dart`、`test/dashboard_metric_card_test.dart`、两个纯 Dart 包的 `test/` |
 
 未实施部分：插件 `vision.points` 解析与动作桥接、账号结果集云同步、移动端/分身只读页、
-日历规则编辑 UI、法定节假日数据包分发链路。
+日历规则编辑 UI。
 
 ## 10. 分阶段实施
 
@@ -623,7 +626,7 @@ MonthGridView(
 - 需求判定：可见 ∪ 规则启用；最小化不停；
 - 验收：页面切走后规则仍能取到新值；最小化 30 分钟后恢复仍是最新结果。
 
-### P2：日历与工作日（数据服务与内置点已实施，数据包分发未实施）
+### P2：日历与工作日（数据服务、内置点与客户端/服务端分发均已实施）
 
 - `WorkdayCalendarService`：数据包拉取、校验、落盘、覆盖范围检查、内置兜底；
 - 内置观测点 `builtin.workday.calendar`，固定第一格、不可删除；
