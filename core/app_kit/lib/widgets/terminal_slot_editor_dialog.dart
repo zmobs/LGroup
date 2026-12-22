@@ -99,7 +99,8 @@ class _TerminalSlotEditorDialogState extends State<TerminalSlotEditorDialog> {
       final impl = _defaultImplementation();
       _implId = impl.id;
       _arch = '';
-      _platform = widget.initialPlatform.isNotEmpty &&
+      _platform =
+          widget.initialPlatform.isNotEmpty &&
               impl.supports(widget.initialPlatform)
           ? widget.initialPlatform
           : _defaultPlatformOf(impl);
@@ -110,8 +111,19 @@ class _TerminalSlotEditorDialogState extends State<TerminalSlotEditorDialog> {
     _allowMediumAuto = initial?.allowMediumAuto ?? false;
   }
 
-  /// 当前选中的实现；实例引用了未知实现时按官方实现展示，不允许静默改写。
-  SatelliteImplementation? get _impl => satelliteImplementationById(_implId);
+  /// 当前选中的实现。
+  ///
+  /// 优先用调用方传入的实现列表（分身页传的是产物索引派生的「生效
+  /// 实现」）；找不到再查全局注册表——实例引用了未知实现时按官方实现
+  /// 展示，不允许静默改写。
+  SatelliteImplementation? get _impl {
+    for (final implementation in widget.implementations) {
+      if (implementation.id == _implId) {
+        return implementation;
+      }
+    }
+    return satelliteImplementationById(_implId);
+  }
 
   SatelliteImplementation _defaultImplementation() {
     if (widget.implementations.isEmpty) {
@@ -181,6 +193,17 @@ class _TerminalSlotEditorDialogState extends State<TerminalSlotEditorDialog> {
     return platform.installHint.isEmpty
         ? ''
         : 'Agent 安装：${platform.installHint}';
+  }
+
+  /// 平台支持面之外的第二行提示：该平台另有带界面的分身产物（app）。
+  String _uiArtifactHint(SatelliteImplementation? impl) {
+    if (_platform.isEmpty ||
+        impl == null ||
+        !impl.supports(_platform) ||
+        !impl.hasAppFor(_platform)) {
+      return '';
+    }
+    return '该平台另有带界面的分身产物（app），可从「最新产物」下载分身界面。';
   }
 
   /// 平台被实现支持时，架构下拉取该实现的架构矩阵；
@@ -263,6 +286,7 @@ class _TerminalSlotEditorDialogState extends State<TerminalSlotEditorDialog> {
     final archOptions = _archOptions(impl);
     final showArchField = archOptions.length > 1;
     final platformHint = _platformHint(impl);
+    final uiArtifactHint = _uiArtifactHint(impl);
     final platformSupported =
         impl != null && (_platform.isEmpty || impl.supports(_platform));
     return AlertDialog(
@@ -368,7 +392,8 @@ class _TerminalSlotEditorDialogState extends State<TerminalSlotEditorDialog> {
                         }
                         setState(() {
                           _platform = value;
-                          final arches = impl?.archesFor(value) ?? const <String>[];
+                          final arches =
+                              impl?.archesFor(value) ?? const <String>[];
                           if (_arch.isNotEmpty && !arches.contains(_arch)) {
                             _arch = '';
                           }
@@ -386,6 +411,17 @@ class _TerminalSlotEditorDialogState extends State<TerminalSlotEditorDialog> {
                       color: platformSupported
                           ? scheme.onSurfaceVariant
                           : scheme.error,
+                    ),
+                  ),
+                ),
+              if (uiArtifactHint.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.xs),
+                  child: Text(
+                    uiArtifactHint,
+                    style: TextStyle(
+                      fontSize: AppTextSizes.small,
+                      color: scheme.onSurfaceVariant,
                     ),
                   ),
                 ),
@@ -409,8 +445,7 @@ class _TerminalSlotEditorDialogState extends State<TerminalSlotEditorDialog> {
                         child: Text(satelliteArchLabel(arch)),
                       ),
                   ],
-                  onChanged: (value) =>
-                      setState(() => _arch = value ?? ''),
+                  onChanged: (value) => setState(() => _arch = value ?? ''),
                 ),
                 Padding(
                   padding: const EdgeInsets.only(top: AppSpacing.xs),
@@ -517,7 +552,8 @@ class _TerminalSlotEditorDialogState extends State<TerminalSlotEditorDialog> {
               context.showAppMessage('该实现不支持所选平台，请重新选择');
               return;
             }
-            if (_arch.isNotEmpty && !impl.archesFor(_platform).contains(_arch)) {
+            if (_arch.isNotEmpty &&
+                !impl.archesFor(_platform).contains(_arch)) {
               context.showAppMessage('该实现不支持所选架构，请重新选择');
               return;
             }

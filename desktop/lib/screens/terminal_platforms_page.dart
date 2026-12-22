@@ -198,8 +198,43 @@ class TerminalPlatformsPage extends StatefulWidget {
 }
 
 class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
-  /// 只预置已有无头 Agent 产物的平台；其余平台可见但不可建。
-  static const List<(String label, String platform)> _presets =
+  /// 预置实例的展示名：平台 id → 常用叫法。
+  static const Map<String, String> _presetLabels = <String, String>{
+    'macos': 'Mac mini',
+    'linux': '云服务器',
+    'windows': 'Windows 分身',
+  };
+
+  /// 预置常用实例的平台：产物索引里已发布 agent 产物的平台（上传即注册）；
+  /// 索引不可用（空）时回退 Mac mini / 云服务器两个常用预置。
+  /// 顺序按桌面口径（macOS → Linux → Windows）。
+  List<(String label, String platform)> get _presets {
+    final matrix = satelliteMatrixFromArtifacts(_artifacts);
+    if (matrix.isEmpty) {
+      return _kFallbackPresets;
+    }
+    return <(String, String)>[
+      for (final platform in kSatelliteTerminalPlatforms)
+        if (matrix.containsKey(platform.id))
+          (_presetLabels[platform.id] ?? platform.label, platform.id),
+    ];
+  }
+
+  /// 生效实现列表：官方实现按产物索引派生声明（上传即注册），传给席位
+  /// 编辑对话框；索引不可用（空）时保持全局常量，回退静态三平台目录。
+  List<SatelliteImplementation> get _effectiveImplementations {
+    final matrix = satelliteMatrixFromArtifacts(_artifacts);
+    if (matrix.isEmpty) {
+      return kSatelliteImplementations;
+    }
+    return <SatelliteImplementation>[
+      for (final impl in kSatelliteImplementations)
+        if (impl.isBuiltin) impl.withIndexMatrix(matrix) else impl,
+    ];
+  }
+
+  /// 索引不可用时的预置兑底（与旧行为一致：Mac mini / 云服务器）。
+  static const List<(String label, String platform)> _kFallbackPresets =
       <(String, String)>[('Mac mini', 'macos'), ('云服务器', 'linux')];
 
   PairingService? _service;
@@ -682,6 +717,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
       context: context,
       builder: (dialogContext) => TerminalSlotEditorDialog(
         initialPlatform: platform,
+        implementations: _effectiveImplementations,
       ),
     );
     if (values == null || !mounted) {
@@ -729,7 +765,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     await _showSlotActions(_slotById(fresh.id) ?? fresh);
   }
 
-  /// 一键补齐 Mac mini / 云服务器两个常用实例（只补缺的）。
+  /// 一键补齐产物索引里已发布 agent 产物的平台各一个常用实例（只补缺的）。
   Future<void> _preset() async {
     final credentials = _credentials;
     if (credentials == null || _busy) {
@@ -792,6 +828,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
       builder: (dialogContext) => TerminalSlotEditorDialog(
         initial: slot,
         nameOnly: slot.isPrimary,
+        implementations: _effectiveImplementations,
       ),
     );
     if (values == null || !mounted) {
@@ -2379,7 +2416,8 @@ class _SatelliteSlotDialog extends StatelessWidget {
                         ),
                       ),
                     ],
-                    if (versionCheck.state == SatelliteVersionState.mismatch) ...[
+                    if (versionCheck.state ==
+                        SatelliteVersionState.mismatch) ...[
                       const SizedBox(height: AppSpacing.sm),
                       Container(
                         padding: const EdgeInsets.all(AppSpacing.sm),

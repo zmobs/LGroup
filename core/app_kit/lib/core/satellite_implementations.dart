@@ -1,4 +1,4 @@
-import 'terminal_platforms.dart';
+import 'package:lgroup_satellite_core/lgroup_satellite_core.dart';
 
 /// 官方内置分身实现的稳定 id。
 ///
@@ -64,6 +64,7 @@ class SatelliteImplementation {
     required this.source,
     this.note = '',
     this.artifactRefs = const <SatelliteArtifactRef>[],
+    this.indexMatrix = const <String, SatellitePlatformMatrix>{},
   });
 
   /// 稳定标识，落进实例 `extra['impl']`。
@@ -79,31 +80,51 @@ class SatelliteImplementation {
   /// 自注册实现登记的固定产物；内置实现为空。
   final List<SatelliteArtifactRef> artifactRefs;
 
+  /// 内置实现的产物索引派生矩阵（「上传即注册」）：分身页从服务端
+  /// `/api/artifacts/latest` 拉到清单后按 `(platform, arch, kind)` 聚合
+  /// 填进来；为空表示索引尚未读到，按 [kSatellitePlatformArches] 兜底。
+  ///
+  /// 自注册实现不走这里（它的矩阵由 [artifactRefs] 派生）。
+  final Map<String, SatellitePlatformMatrix> indexMatrix;
+
   bool get isBuiltin => source == SatelliteImplementationSource.builtin;
 
   /// 内置实现的产物坐标来自服务端索引（`/api/artifacts/latest`）。
   bool get usesServerIndex => isBuiltin;
 
-  /// 支持的平台（桌面三平台口径，见 [kSatelliteTerminalPlatforms]）。
-  Set<String> get platforms {
-    if (usesServerIndex) {
-      return <String>{
-        for (final platform in kSatelliteTerminalPlatforms) platform.id,
-      };
+  /// 生效的矩阵：内置实现优先用索引派生结果，空则回退静态目录；
+  /// 自注册实现始终从 [artifactRefs] 聚合。
+  Map<String, SatellitePlatformMatrix> get effectiveMatrix {
+    if (!usesServerIndex) {
+      final merged = <String, SatellitePlatformMatrix>{};
+      for (final ref in artifactRefs) {
+        merged[ref.platform] = _mergeMatrix(
+          previous: merged[ref.platform],
+          arch: ref.arch,
+        );
+      }
+      return merged;
     }
-    return <String>{for (final ref in artifactRefs) ref.platform};
+    if (indexMatrix.isEmpty) {
+      return kSatellitePlatformArches;
+    }
+    return indexMatrix;
+  }
+
+  /// 支持的平台（按生效矩阵；内置实现索引未读到时是静态三平台目录）。
+  Set<String> get platforms {
+    return <String>{for (final entry in effectiveMatrix.keys) entry};
   }
 
   /// 某平台下实现可安装的架构；空列表表示该平台不受支持。
   List<String> archesFor(String platform) {
     final id = platform.trim();
-    if (usesServerIndex) {
-      return kSatellitePlatformArches[id] ?? const <String>[];
-    }
-    return <String>[
-      for (final ref in artifactRefs)
-        if (ref.platform == id && ref.arch.trim().isNotEmpty) ref.arch.trim(),
-    ];
+    return effectiveMatrix[id]?.arches ?? const <String>[];
+  }
+
+  /// 某平台是否有带界面的分身产物（`kind=app`）；用于「可装分身界面」标注。
+  bool hasAppFor(String platform) {
+    return effectiveMatrix[platform.trim()]?.hasApp ?? false;
   }
 
   /// 是否支持某个平台（可指定架构；不指定时只看平台）。
@@ -117,18 +138,85 @@ class SatelliteImplementation {
     }
     return archesFor(id).contains(arch.trim());
   }
+
+  /// 聚合自注册产物引用：同平台多架构合并进同一个矩阵。
+  static SatellitePlatformMatrix _mergeMatrix({
+    required SatellitePlatformMatrix? previous,
+    required String arch,
+  }) {
+    final archId = arch.trim();
+    final arches = <String>[
+      ...?previous?.arches,
+      if (archId.isNotEmpty && !(previous?.arches.contains(archId) ?? false))
+        archId,
+    ];
+    return SatellitePlatformMatrix(
+      arches: arches,
+      // 自注册引用按 agent 语义登记（URL+SHA 安装的就是可执行本体）。
+      kinds: const <String>['agent'],
+    );
+  }
+
+  /// 以产物索引派生矩阵派生一份实现实例（上传即注册）。
+  ///
+  /// 分身页加载产物索引后用它构造「生效实现」传给席位编辑对话框；
+  /// 索引不可用时保持全局常量（`indexMatrix` 为空走静态目录兜底）。
+  SatelliteImplementation withIndexMatrix(
+    Map<String, SatellitePlatformMatrix> matrix,
+  ) => SatelliteImplementation(
+    id: id,
+    name: name,
+    vendor: vendor,
+    source: source,
+    note: note,
+    artifactRefs: artifactRefs,
+    indexMatrix: matrix,
+  );
 }
 
-/// 分身平台 → 官方实现已有的产物架构。
+/// 分身实现的产物矩阵：`(平台 → 架构 × 形态)`。
 ///
-/// 与 `lg-server/src/artifacts.ts` 的 `COMBOS` 对应：macOS 与 Linux 双架构，
-/// Windows 目前只有 x64。新增架构时两边一起改。
-const Map<String, List<String>> kSatellitePlatformArches =
-    <String, List<String>>{
-      'windows': <String>['x64'],
-      'macos': <String>['arm64', 'x64'],
-      'linux': <String>['x64', 'arm64'],
+/// - `kinds` 里的 `agent` 是无头分身本体（建席位的门槛，所有支持平台必有）；
+///   `app` 是带界面的分身 UI（可选装，有就是能装）。
+/// - 这是**兜底静态目录**：索引不可用时按它展示；服务端上传了新组合而
+///   客户端未发版时，以 [satelliteMatrixFromArtifacts] 的派生结果为准
+///   （与 `lg-server/src/artifacts.ts` 的 `COMBOS` 对应）。
+const Map<String, SatellitePlatformMatrix> kSatellitePlatformArches =
+    <String, SatellitePlatformMatrix>{
+      'windows': SatellitePlatformMatrix(
+        arches: <String>['x64'],
+        kinds: <String>['agent', 'app'],
+      ),
+      'macos': SatellitePlatformMatrix(
+        arches: <String>['arm64', 'x64'],
+        kinds: <String>['agent', 'app'],
+      ),
+      'linux': SatellitePlatformMatrix(
+        arches: <String>['x64', 'arm64'],
+        kinds: <String>['agent', 'app'],
+      ),
     };
+
+/// 一个平台的实现产物矩阵：支持的架构与形态（kind）。
+class SatellitePlatformMatrix {
+  const SatellitePlatformMatrix({
+    required this.arches,
+    this.kinds = const <String>['agent'],
+  });
+
+  final List<String> arches;
+
+  /// 产物形态：`agent`（无头本体，必需）/ `app`（带界面，可选）。
+  ///
+  /// 注意：kinds 是**平台级**聚合——静态兜底目录里该平台任一架构有
+  /// app 即标记（例如 linux 仅 x64 有 app）；精确到架构的形态以
+  /// 索引派生矩阵为准。
+  final List<String> kinds;
+
+  bool get hasApp => kinds.contains('app');
+
+  bool get hasAgent => kinds.contains('agent');
+}
 
 /// 内置的官方实现：产物坐标读服务端索引，平台覆盖桌面三平台。
 const SatelliteImplementation kOfficialSatelliteImplementation =
@@ -171,6 +259,38 @@ String satelliteImplementationLabel(String? id) {
     return kOfficialSatelliteImplementation.name;
   }
   return satelliteImplementationById(target)?.name ?? '未知实现（$target）';
+}
+
+/// 从服务端产物索引清单派生官方实现的矩阵（「上传即注册」）。
+///
+/// 输入是 `/api/artifacts/latest` 返回的记录（`platform/arch/kind`），
+/// CI 上传了什么组合，创建分身界面就能选什么。kind 维度区分
+/// `agent`（无头本体）与 `app`（带界面 UI）。空清单返回空 Map，
+/// 调用方应保持实现的 `indexMatrix` 为空以走静态目录兜底。
+Map<String, SatellitePlatformMatrix> satelliteMatrixFromArtifacts(
+  List<SatelliteArtifact> artifacts,
+) {
+  final result = <String, SatellitePlatformMatrix>{};
+  for (final artifact in artifacts) {
+    final platform = artifact.platform.trim();
+    final arch = artifact.arch.trim();
+    final kind = artifact.kind.trim();
+    if (platform.isEmpty || arch.isEmpty || kind.isEmpty) {
+      continue;
+    }
+    final current = result[platform];
+    final previousArches = current?.arches ?? const <String>[];
+    final arches = <String>[
+      ...previousArches,
+      if (!previousArches.contains(arch)) arch,
+    ];
+    final kinds = <String>[...?current?.kinds];
+    if (!kinds.contains(kind)) {
+      kinds.add(kind);
+    }
+    result[platform] = SatellitePlatformMatrix(arches: arches, kinds: kinds);
+  }
+  return result;
 }
 
 /// 界面上的架构文案。
