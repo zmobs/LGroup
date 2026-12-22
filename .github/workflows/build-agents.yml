@@ -4,11 +4,15 @@ name: Build satellite app bundles
 # lg-agent-worker，它的三平台产物在那里构建与发布，本 workflow 不再产出。
 #
 # 产物：
-#   macOS  app   LGroup-Agent-macos-<sha>.zip        Flutter 分身界面
+#   macOS  app   LGroup-Agent-macos-<sha>.zip        Flutter 分身界面（arm64 / x64）
 #   Linux  app   LGroup-Agent-linux-app-x64.tar.gz    Flutter 分身界面（22.04 基线）
 #
 # macOS runner 按 10 倍分钟计费，只在打 tag 或手动触发时构建，避免每次 push 都烧额度；
 # Linux job 随同一触发器出包，保持两个 app 产物版本一致。
+#
+# macOS 两个架构各跑一个 runner（与 build-satellite.yml 同口径）：
+#   - macos-15 是 arm64（Apple Silicon）
+#   - macos-15-intel 是最后一个 Intel x64 镜像（macOS 14 已退役，不要再改回去）
 on:
   push:
     tags: ['v*']
@@ -20,7 +24,17 @@ permissions:
 
 jobs:
   macos:
-    runs-on: macos-latest
+    name: macos-${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x64
     defaults:
       run:
         working-directory: desktop
@@ -64,19 +78,22 @@ jobs:
         run: |
           ditto -c -k --sequesterRsrc --keepParent \
             "$RUNNER_TEMP/dobuilder-out/release/LGroup Agent.app" \
-            "$RUNNER_TEMP/LGroup-Agent-macos.zip"
+            "$RUNNER_TEMP/LGroup-Agent-macos-${{ matrix.arch }}.zip"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: LGroup-Agent-macos
-          path: ${{ runner.temp }}/LGroup-Agent-macos.zip
+          name: LGroup-Agent-macos-${{ matrix.arch }}
+          path: ${{ runner.temp }}/LGroup-Agent-macos-${{ matrix.arch }}.zip
           retention-days: 30
           if-no-files-found: error
 
       # 同时上传到 GitHub Release，asset 名带 commit SHA。本机 build_macos.sh
       # 按当前 HEAD SHA 精确匹配，命中即跳过 flutter build。复用同一段上传脚本，
       # 避免 CI 与本机的命名/校验规则漂移。GITHUB_TOKEN 由 Actions 自动提供。
+      # Release asset 名不带架构（LGroup-Agent-macos-<sha>.zip），只让 arm64 上传，
+      # 避免两个架构互相覆盖；x64 走产物服务器（kind=app）分发。
       - name: Publish artifact to Release
+        if: matrix.arch == 'arm64'
         env:
           DOBUILDER_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DOBUILDER_GITHUB_REPO: ${{ github.repository }}
@@ -92,20 +109,13 @@ jobs:
         if: env.ARTIFACT_TOKEN != '' && env.ARTIFACT_SERVER != ''
         continue-on-error: true
         env:
-          ARTIFACT_RUNNER: macos-latest
+          ARTIFACT_RUNNER: ${{ matrix.runner }}
         run: |
           set -euo pipefail
-          arch="$(uname -m)"
-          case "$arch" in
-            arm64) arch=arm64 ;;
-            x86_64) arch=x64 ;;
-            *) echo "未知架构 $arch，跳过产物上传" >&2; exit 0 ;;
-          esac
-          # App 产物原本叫 LGroup-Agent-macos.zip（无 SHA），补上后缀再传，
-          # 让桶里的文件名与 Release asset 一致。
+          # 桶里的文件名与 Release asset 一致：LGroup-Agent-macos-<sha>.zip。
           app_zip="$RUNNER_TEMP/LGroup-Agent-macos-$GITHUB_SHA.zip"
-          cp "$RUNNER_TEMP/LGroup-Agent-macos.zip" "$app_zip"
-          bash scripts/upload_artifact.sh "$app_zip" macos "$arch" app
+          cp "$RUNNER_TEMP/LGroup-Agent-macos-${{ matrix.arch }}.zip" "$app_zip"
+          bash scripts/upload_artifact.sh "$app_zip" macos "${{ matrix.arch }}" app
 
   # Ubuntu 分身 UI：构建机是 22.04，glibc 基线 2.35，产物可跑 22.04+（含 24）。
   linux-app:
