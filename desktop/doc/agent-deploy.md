@@ -29,11 +29,11 @@ macOS worker 默认从自身所在目录找 `dobuilder-keychain`，两者必须�
 `DOBUILDER_KEYCHAIN_HELPER` 指定路径。
 
 也可以直接取 CI 产物：打 `v*` tag 或手动 dispatch `.github/workflows/build-agents.yml`，
-Linux job 会把三个文件打进 `DoBuilder-Agent-linux-<sha>.tar.gz`（附 `.sha256`）上传到
+Linux job 会把三个文件打进 `LGroup-Agent-linux-<sha>.tar.gz`（附 `.sha256`）上传到
 Release tag `satellite-artifacts`，解压得到 `dobuilder-agent/` 目录：
 
 ```bash
-tar -xzf DoBuilder-Agent-linux-<sha>.tar.gz
+tar -xzf LGroup-Agent-linux-<sha>.tar.gz
 ls dobuilder-agent/   # dobuilder-agent / dobuilder-runtime / libdobuilder_qjs.so
 ```
 
@@ -347,7 +347,7 @@ powershell -NoProfile -File tool/build_agent_windows.ps1
 Visual Studio 2019 16.7+（C++ 工作负载，`/experimental:c11atomics`）；没有 MSVC 时
 用 `-SkipQuickJs` 只出两个 exe，`runtime.*` 会按 `not_installed` 报错。
 
-CI：`build-agents.yml` 的 `windows` job 产出 `DoBuilder-Agent-windows-<sha>.zip`
+CI：`build-agents.yml` 的 `windows` job 产出 `LGroup-Agent-windows-<sha>.zip`
 （两个 exe + dll + 安装脚本 + `SHA256SUMS`），上传 Release `satellite-artifacts`，
 供按 SHA 复用。
 

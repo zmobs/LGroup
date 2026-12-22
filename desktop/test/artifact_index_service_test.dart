@@ -26,7 +26,7 @@ void main() {
       'arch': 'arm64',
       'kind': kind,
       'sha': 'abcdef1234567890',
-      'file': 'DoBuilder-Agent-$platform-$kind.zip',
+      'file': 'LGroup-Agent-$platform-$kind.zip',
       'size': 2048,
       'sha256': 'a' * 64,
       'builtAt': 1765600000000,

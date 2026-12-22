@@ -4,8 +4,8 @@ name: Build satellite app bundles
 # lg-agent-worker，它的三平台产物在那里构建与发布，本 workflow 不再产出。
 #
 # 产物：
-#   macOS  app   DoBuilder-Agent-macos-<sha>.zip        Flutter 分身界面
-#   Linux  app   DoBuilder-Agent-linux-app-x64.tar.gz    Flutter 分身界面（22.04 基线）
+#   macOS  app   LGroup-Agent-macos-<sha>.zip        Flutter 分身界面
+#   Linux  app   LGroup-Agent-linux-app-x64.tar.gz    Flutter 分身界面（22.04 基线）
 #
 # macOS runner 按 10 倍分钟计费，只在打 tag 或手动触发时构建，避免每次 push 都烧额度；
 # Linux job 随同一触发器出包，保持两个 app 产物版本一致。
@@ -64,12 +64,12 @@ jobs:
         run: |
           ditto -c -k --sequesterRsrc --keepParent \
             "$RUNNER_TEMP/dobuilder-out/release/LGroup Agent.app" \
-            "$RUNNER_TEMP/DoBuilder-Agent-macos.zip"
+            "$RUNNER_TEMP/LGroup-Agent-macos.zip"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: DoBuilder-Agent-macos
-          path: ${{ runner.temp }}/DoBuilder-Agent-macos.zip
+          name: LGroup-Agent-macos
+          path: ${{ runner.temp }}/LGroup-Agent-macos.zip
           retention-days: 30
           if-no-files-found: error
 
@@ -101,10 +101,10 @@ jobs:
             x86_64) arch=x64 ;;
             *) echo "未知架构 $arch，跳过产物上传" >&2; exit 0 ;;
           esac
-          # App 产物原本叫 DoBuilder-Agent-macos.zip（无 SHA），补上后缀再传，
+          # App 产物原本叫 LGroup-Agent-macos.zip（无 SHA），补上后缀再传，
           # 让桶里的文件名与 Release asset 一致。
-          app_zip="$RUNNER_TEMP/DoBuilder-Agent-macos-$GITHUB_SHA.zip"
-          cp "$RUNNER_TEMP/DoBuilder-Agent-macos.zip" "$app_zip"
+          app_zip="$RUNNER_TEMP/LGroup-Agent-macos-$GITHUB_SHA.zip"
+          cp "$RUNNER_TEMP/LGroup-Agent-macos.zip" "$app_zip"
           bash scripts/upload_artifact.sh "$app_zip" macos "$arch" app
 
   # Ubuntu 分身 UI：构建机是 22.04，glibc 基线 2.35，产物可跑 22.04+（含 24）。
@@ -142,13 +142,13 @@ jobs:
         run: |
           TARBALL="$(tail -1 "$RUNNER_TEMP/dobuilder-out/release/.manifest")"
           test -f "$TARBALL"
-          tar -tzf "$TARBALL" | grep -q 'DoBuilder-Agent-Linux/lgroup'
+          tar -tzf "$TARBALL" | grep -q 'LGroup-Agent-Linux/lgroup'
           echo "bundle ok: $TARBALL"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: DoBuilder-Agent-linux-app
-          path: ${{ runner.temp }}/dobuilder-out/release/DoBuilder-Agent-linux-app-x64.tar.gz
+          name: LGroup-Agent-linux-app
+          path: ${{ runner.temp }}/dobuilder-out/release/LGroup-Agent-linux-app-x64.tar.gz
           retention-days: 30
           if-no-files-found: error
 
@@ -160,7 +160,7 @@ jobs:
           ARTIFACT_RUNNER: ubuntu-22.04
         run: |
           set -euo pipefail
-          tarball="$RUNNER_TEMP/dobuilder-out/release/DoBuilder-Agent-linux-app-x64.tar.gz"
-          named="$RUNNER_TEMP/DoBuilder-Agent-linux-app-$GITHUB_SHA.tar.gz"
+          tarball="$RUNNER_TEMP/dobuilder-out/release/LGroup-Agent-linux-app-x64.tar.gz"
+          named="$RUNNER_TEMP/LGroup-Agent-linux-app-$GITHUB_SHA.tar.gz"
           cp "$tarball" "$named"
           bash scripts/upload_artifact.sh "$named" linux x64 app

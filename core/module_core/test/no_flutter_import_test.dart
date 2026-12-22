@@ -10,7 +10,7 @@ void main() {
       RegExp(r'''import\s+['"]package:flutter'''),
       RegExp(r'''import\s+['"]dart:ui'''),
       RegExp(r'''import\s+['"][^'"]*\.\./\.\./lib/'''),
-      RegExp(r'''import\s+['"]package:lgroup'''),
+      RegExp(r'''import\s+['"]package:lgroup/'''),
     ];
     for (final entity in Directory('lib').listSync(recursive: true)) {
       if (entity is! File || !entity.path.endsWith('.dart')) {

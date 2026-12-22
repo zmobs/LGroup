@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 通过 GitHub Releases 复用 macOS 分身构建产物，避免每次拉代码都跑一遍 flutter build。
 #
-# 产物按 commit SHA 精确匹配：asset 名为 DoBuilder-Agent-macos-<sha>.zip，
+# 产物按 commit SHA 精确匹配：asset 名为 LGroup-Agent-macos-<sha>.zip，
 # 配套 .sha256 校验文件。拉取命中后做 SHA256 + 签名 + bundle id + entitlements
 # 四重校验，全通过才替换 dist 里的产物；任何一步失败都返回非 0，
 # 由调用方（build_macos.sh）回退到本地构建。
@@ -134,7 +134,7 @@ resolve_repo || { fail "无法从 github remote 解析仓库 owner/repo"; exit 4
 resolve_sha || { fail "无法解析 commit SHA"; exit 4; }
 
 API_BASE="$GH_HOST/repos/$OWNER/$REPO"
-ZIP_NAME="DoBuilder-Agent-macos-$SHA.zip"
+ZIP_NAME="LGroup-Agent-macos-$SHA.zip"
 SUM_NAME="$ZIP_NAME.sha256"
 
 api_get() {

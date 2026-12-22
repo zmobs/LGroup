@@ -87,7 +87,7 @@
       构建后 tar.gz 上传 artifact + 可选产物服务器 kind=app）。
 - [x] B7 打包：`desktop/scripts/build_linux_bundle.sh`（镜像
       build_macos_bundle.sh 的纯出包逻辑），产出解压即用目录 +
-      `DoBuilder-Agent-linux-app-<arch>.tar.gz`；deb 后置。
+      `LGroup-Agent-linux-app-<arch>.tar.gz`；deb 后置。
 - [ ] B8 下载通道：ticket 接口已支持 kind 参数（INSTALL_SH 的 payload 是
       示例）；app 产物走分身页「最新产物」入口，与 macos app 同路径，
       不改 `artifact_install.ts` 的引导脚本语义。

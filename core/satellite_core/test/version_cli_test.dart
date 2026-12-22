@@ -36,7 +36,7 @@ void main() {
       'arch': 'arm64',
       'kind': 'agent',
       'sha': sha,
-      'file': 'DoBuilder-Agent-macos-arm64.zip',
+      'file': 'LGroup-Agent-macos-arm64.zip',
       'builtAt': 1765600000000,
     };
   }

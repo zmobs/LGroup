@@ -210,14 +210,14 @@ launchd / systemd
 
 | 产物 | asset | 内容 |
 | --- | --- | --- |
-| macOS `app` | `DoBuilder-Agent-macos-<sha>.zip` | Flutter 分身界面（可选形态，沿用旧名，`build_macos.sh` 按 SHA 复用） |
-| macOS `agent` | `DoBuilder-Agent-macos-headless-<sha>.zip` | `dobuilder-agent` + `dobuilder-keychain`，解压为 `dobuilder-agent/` 目录 |
-| Linux `agent` | `DoBuilder-Agent-linux-<sha>.tar.gz` | `dobuilder-agent` + `dobuilder-runtime` + `libdobuilder_qjs.so` |
+| macOS `app` | `LGroup-Agent-macos-<sha>.zip` | Flutter 分身界面（可选形态，沿用旧名，`build_macos.sh` 按 SHA 复用） |
+| macOS `agent` | `LGroup-Agent-macos-headless-<sha>.zip` | `dobuilder-agent` + `dobuilder-keychain`，解压为 `dobuilder-agent/` 目录 |
+| Linux `agent` | `LGroup-Agent-linux-<sha>.tar.gz` | `dobuilder-agent` + `dobuilder-runtime` + `libdobuilder_qjs.so` |
 
 - [x] **S1 macOS 无头产物进 CI**（2026-12-13）：`build-agents.yml` 的 macos job 在改
       pubspec **之前**先跑 `tool/build_agent_macos.sh`（工作区干净 → 版本标签是
       `0.1.0+<sha>.<date>` 而不是 `-dirty`），校验后打成
-      `DoBuilder-Agent-macos-headless-<sha>.zip` + `.sha256`，与 App 产物同 Release、
+      `LGroup-Agent-macos-headless-<sha>.zip` + `.sha256`，与 App 产物同 Release、
       同 SHA。Linux runner 固定 `ubuntu-22.04`：`dart compile exe` 与 QuickJS 都在
       runner 上编译，产物绑 runner 的 glibc（2.35 即 Linux 分身最低支持基线），
       不能跟着 `ubuntu-latest` 漂。

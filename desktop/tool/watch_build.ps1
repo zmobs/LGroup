@@ -312,24 +312,24 @@ function Wait-Run {
 function Test-ReleaseAssets {
     param([string]$Commit, [string]$RunId = '')
     $expected = @(
-        "DoBuilder-Agent-macos-$Commit.zip",
-        "DoBuilder-Agent-macos-$Commit.zip.sha256",
-        "DoBuilder-Agent-linux-$Commit.tar.gz",
-        "DoBuilder-Agent-linux-$Commit.tar.gz.sha256"
+        "LGroup-Agent-macos-$Commit.zip",
+        "LGroup-Agent-macos-$Commit.zip.sha256",
+        "LGroup-Agent-linux-$Commit.tar.gz",
+        "LGroup-Agent-linux-$Commit.tar.gz.sha256"
     )
     # macOS 无头 agent 是 2026-12-13 才加的产物：历史 run 的 workflow 不会上传它，
     # 所以用「这次 run 有没有这个 actions artifact」决定要不要要求 Release 里也有，
     # 否则回看旧 run 会永远报「缺 2 个」。打包本身失败时 job 已经红了，不靠这里兜底。
-    $headless = "DoBuilder-Agent-macos-headless-$Commit.zip"
-    $windows = "DoBuilder-Agent-windows-$Commit.zip"
+    $headless = "LGroup-Agent-macos-headless-$Commit.zip"
+    $windows = "LGroup-Agent-windows-$Commit.zip"
     if ($RunId) {
         try {
             $artifacts = Invoke-GhApi "/actions/runs/$RunId/artifacts"
-            $has = @($artifacts.artifacts | Where-Object { $_.name -eq 'DoBuilder-Agent-macos-headless' })
+            $has = @($artifacts.artifacts | Where-Object { $_.name -eq 'LGroup-Agent-macos-headless' })
             if ($has.Count -gt 0) { $expected += @($headless, "$headless.sha256") }
             # Windows 分身是后加的产物：同样按「本次 run 有没有出这个 artifact」决定，
             # 回看历史 run 时不会误报缺失。
-            $hasWindows = @($artifacts.artifacts | Where-Object { $_.name -eq 'DoBuilder-Agent-windows' })
+            $hasWindows = @($artifacts.artifacts | Where-Object { $_.name -eq 'LGroup-Agent-windows' })
             if ($hasWindows.Count -gt 0) { $expected += @($windows, "$windows.sha256") }
         } catch {
             # 读不到 artifacts 就按老口径核对，不要把「权限/网络抖动」报成产物缺失。

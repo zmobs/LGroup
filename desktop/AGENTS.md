@@ -175,15 +175,15 @@ bash scripts/build_macos.sh
 ### 产物复用（GitHub Releases，按 commit SHA 匹配）
 
 `build_macos.sh` 默认先按当前 HEAD 的完整 SHA 从 GitHub Release（tag `satellite-artifacts`）
-查找 `DoBuilder-Agent-macos-<sha>.zip`，命中且校验通过就直接使用、跳过 flutter build；
+查找 `LGroup-Agent-macos-<sha>.zip`，命中且校验通过就直接使用、跳过 flutter build；
 未命中 / 无 token / 校验失败一律回退本地构建。本地构建成功后会按 SHA 上传，供其他机器复用。
 CI 打 `v*` tag 或手动 dispatch `.github/workflows/build-agents.yml` 时也会上传一份作为兜底，
 产物按「平台 + 种类」分开（`agent` 是分身本体，`app` 只是可选界面）：
-`macos` job 出 `DoBuilder-Agent-macos-<sha>.zip`（Flutter 分身界面）和
-`DoBuilder-Agent-macos-headless-<sha>.zip`（无头 worker + 钥匙串助手，解压是 `dobuilder-agent/`
-目录），`linux` job 出 `DoBuilder-Agent-linux-<sha>.tar.gz`（+ `.sha256`，解压后是
+`macos` job 出 `LGroup-Agent-macos-<sha>.zip`（Flutter 分身界面）和
+`LGroup-Agent-macos-headless-<sha>.zip`（无头 worker + 钥匙串助手，解压是 `dobuilder-agent/`
+目录），`linux` job 出 `LGroup-Agent-linux-<sha>.tar.gz`（+ `.sha256`，解压后是
 `dobuilder-agent/` 目录，含 `dobuilder-agent` / `dobuilder-runtime` / `libdobuilder_qjs.so`），
-`windows` job 出 `DoBuilder-Agent-windows-<sha>.zip`（+ `.sha256`，含两个 `.exe`、
+`windows` job 出 `LGroup-Agent-windows-<sha>.zip`（+ `.sha256`，含两个 `.exe`、
 `libdobuilder_qjs.dll`、安装/卸载脚本与 `SHA256SUMS`）。
 四者都进同一个 Release tag `satellite-artifacts`；push 到 `main` 只跑 `ci.yaml` 的检查，不出包。
 macOS 无头 agent 由 job 里**改 pubspec 之前**的步骤产出，保证版本标签不带 `-dirty`；

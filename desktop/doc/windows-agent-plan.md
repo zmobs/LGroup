@@ -266,7 +266,7 @@ tool/
 4. `uninstall.ps1`：注销任务 → 停进程 → 保留配置目录（`-Purge` 才删）。
 5. `config.dart:414-426`：Windows 默认目录 + 旧目录迁移（§D6）。
 6. `.github/workflows/build-agents.yml` 新增 `windows` job（`windows-latest`）：
-   产物 `DoBuilder-Agent-windows-<sha>.zip`（exe ×2 + dll + `install.ps1` + `SHA256SUMS`），
+   产物 `LGroup-Agent-windows-<sha>.zip`（exe ×2 + dll + `install.ps1` + `SHA256SUMS`），
    上传 artifact + `satellite-artifacts` Release + artifact server（`platform=windows`）。
 7. `tool/watch_build.ps1` 的产物齐全性核对加 Windows 条目。
 
@@ -387,7 +387,7 @@ P2 完成后才具备交付给用户的条件。
   根包 `test/terminal_platforms_test.dart`、`test/chat_models_test.dart` 与
   `test/platform_catalog_parity_test.dart` 同步更新。
 - 安装与配对路径不变：`agent/deploy/windows/install.ps1`（登录自启）+ `dobuilder-agent.exe pair`；
-  CI 出包 `DoBuilder-Agent-windows-<sha>.zip`。
+  CI 出包 `LGroup-Agent-windows-<sha>.zip`。
 
 验证结果：
 
@@ -403,6 +403,6 @@ P2 完成后才具备交付给用户的条件。
 
 1. 真实 Windows 账户 + 真实配对：安装 → 开机登录自启 → 服务端显示 `platform=windows`。
 2. Flutter 分身 UI 在 Windows 上自动发现 daemon 并切控制台模式（用真实 daemon 回归一次）。
-3. CI `windows` job 首次跑通并产出 `DoBuilder-Agent-windows-<sha>.zip`。
+3. CI `windows` job 首次跑通并产出 `LGroup-Agent-windows-<sha>.zip`。
 4. `Platform.is*` 边界门禁：目前仍散落在 `quickjs/`、`runtime_client.dart`、
    `cli.dart`（信号处理）等白名单文件；新增调用前先看 §3 D3。

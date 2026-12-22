@@ -32,7 +32,7 @@ SatelliteArtifact artifact({
     arch: arch,
     kind: kind,
     sha: sha,
-    file: 'DoBuilder-Agent-$platform-$arch.zip',
+    file: 'LGroup-Agent-$platform-$arch.zip',
     size: 1024,
     sha256: 'f' * 64,
     builtAt: builtAt,

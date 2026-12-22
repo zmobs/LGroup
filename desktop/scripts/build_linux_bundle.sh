@@ -15,7 +15,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-APP_DIR_NAME="DoBuilder-Agent-Linux"
+APP_DIR_NAME="LGroup-Agent-Linux"
 MODE="release"
 OUTPUT_DIR="$ROOT/dist/linux-app"
 FLUTTER_BIN="${FLUTTER_BIN:-}"
@@ -98,7 +98,7 @@ mkdir -p "$OUT_DIR"
 rm -rf "$DST"
 cp -a "$SRC" "$DST"
 
-TARBALL="$OUT_DIR/DoBuilder-Agent-linux-app-$ARCH_DIR.tar.gz"
+TARBALL="$OUT_DIR/LGroup-Agent-linux-app-$ARCH_DIR.tar.gz"
 tar -czf "$TARBALL" -C "$OUT_DIR" "$APP_DIR_NAME"
 
 log "产物目录：$DST"

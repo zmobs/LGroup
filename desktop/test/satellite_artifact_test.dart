@@ -18,8 +18,8 @@ SatelliteArtifact artifact({
     kind: kind,
     sha: sha,
     file: kind == 'app'
-        ? 'DoBuilder-Agent-macos-$sha.zip'
-        : 'DoBuilder-Agent-macos-headless-$sha.zip',
+        ? 'LGroup-Agent-macos-$sha.zip'
+        : 'LGroup-Agent-macos-headless-$sha.zip',
     size: 1024,
     sha256: 'f' * 64,
     builtAt: builtAt,
@@ -35,7 +35,7 @@ void main() {
         'arch': 'x64',
         'kind': 'agent',
         'sha': '0123456789abcdef0123456789abcdef01234567',
-        'file': 'DoBuilder-Agent-linux-0123456.tar.gz',
+        'file': 'LGroup-Agent-linux-0123456.tar.gz',
         'size': 2048,
         'sha256': 'a' * 64,
         'builtAt': 1765600000000,

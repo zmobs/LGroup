@@ -16,7 +16,7 @@ void main() {
       RegExp(r'''import\s+['"]package:flutter'''),
       RegExp(r'''import\s+['"]dart:ui'''),
       RegExp(r'''import\s+['"][^'"]*\.\./\.\./lib/'''),
-      RegExp(r'''import\s+['"]package:lgroup'''),
+      RegExp(r'''import\s+['"]package:lgroup/'''),
     ];
     final lib = Directory('lib');
     for (final entity in lib.listSync(recursive: true)) {

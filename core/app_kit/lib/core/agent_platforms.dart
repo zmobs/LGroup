@@ -47,7 +47,7 @@ const List<AgentPlatform> kAgentPlatforms = <AgentPlatform>[
     label: 'Windows',
     support: AgentPlatformSupport.ready,
     reason: '',
-    installHint: '解压 lg-agent-worker 的 DoBuilder-Agent-windows 产物，执行 agent/deploy/windows/install.ps1 -Binary .\\dist\\windows -Start，再用 dobuilder-agent.exe pair 完成配对',
+    installHint: '解压 lg-agent-worker 的 LGroup-Agent-windows 产物，执行 agent/deploy/windows/install.ps1 -Binary .\\dist\\windows -Start，再用 dobuilder-agent.exe pair 完成配对',
   ),
   AgentPlatform(
     id: 'android',
