@@ -198,8 +198,15 @@ const Map<String, PluginComponentSpec> kPluginComponents =
 ///
 /// - `flex`：在 `row` / `column` 里占的弹性权重（1–24）
 /// - `width` / `height`：dp，0–4096
-/// - `padding`：token（xs/sm/md/lg/xl）或 0–96 的数值
-const Set<String> kLayoutProps = <String>{'flex', 'width', 'height', 'padding'};
+/// - `padding`：token（none/xs/sm/md/lg/xl）或 0–96 的数值
+/// - `transition`：内容变化时的过渡（none/fade/slide）
+const Set<String> kLayoutProps = <String>{
+  'flex',
+  'width',
+  'height',
+  'padding',
+  'transition',
+};
 
 /// 会写入 `form.*` 的输入组件。
 const Set<String> kFormComponents = <String>{
@@ -223,8 +230,16 @@ const Set<String> kRepeaterItemComponents = <String>{
 };
 
 const Set<String> kGapTokens = <String>{'xs', 'sm', 'md', 'lg', 'xl'};
-const Set<String> kPaddingTokens = <String>{'none', 'sm', 'md', 'lg'};
+const Set<String> kPaddingTokens = <String>{
+  'none',
+  'xs',
+  'sm',
+  'md',
+  'lg',
+  'xl',
+};
 const Set<String> kAlignTokens = <String>{'start', 'center', 'end', 'stretch'};
+const Set<String> kTransitionTokens = <String>{'none', 'fade', 'slide'};
 const Set<String> kJustifyTokens = <String>{
   'start',
   'center',

@@ -130,16 +130,24 @@ class PluginUiController extends ChangeNotifier {
         error = message != null && message.trim().isNotEmpty
             ? message
             : (result.code ?? '动作执行失败');
+      } else {
+        error = null;
       }
-      notifyListeners();
+      if (!_disposed) {
+        notifyListeners();
+      }
       return result;
     } on TimeoutException {
       error = '动作超时，请重试';
-      notifyListeners();
+      if (!_disposed) {
+        notifyListeners();
+      }
       return const PluginActionResult.failure('动作超时，请重试', code: 'timeout');
     } catch (exception) {
       error = '动作执行失败：$exception';
-      notifyListeners();
+      if (!_disposed) {
+        notifyListeners();
+      }
       return PluginActionResult.failure(
         '动作执行失败：$exception',
         code: 'action_failed',

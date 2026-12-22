@@ -104,11 +104,20 @@ class DashboardCardUiHost extends StatefulWidget {
   State<DashboardCardUiHost> createState() => _DashboardCardUiHostState();
 }
 
+/// 承载可能每次 build 都变化的设置回调。
+///
+/// 卡片控制器和 QuickJS 执行器只在真正需要时重建，不能把闭包引用当成
+/// 重建条件；回调通过稳定 holder 转发，避免父级 rebuild 击穿运行态。
+class _SettingsCallbackHolder {
+  VoidCallback? callback;
+}
+
 class _DashboardCardUiHostState extends State<DashboardCardUiHost>
     with WidgetsBindingObserver {
   late PluginUiController _controller;
   PluginActionDispatcher? _dispatcher;
   bool _ownsDispatcher = false;
+  final _settingsCallback = _SettingsCallbackHolder();
 
   Timer? _actionTimer;
   Timer? _repaintTimer;
@@ -117,10 +126,14 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
   bool _paused = false;
   bool _disposed = false;
 
+  /// 控制器代数；旧 tick 的异步结果不得回写或复位新控制器的在途标记。
+  int _generation = 0;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _settingsCallback.callback = widget.onOpenSettings;
     _controller = _buildController();
     widget.service.addListener(_onServiceChanged);
     unawaited(_bootstrap());
@@ -132,6 +145,15 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
       return;
     }
     _startTicks();
+  }
+
+  /// 上一次控制器里由插件动作写入的 state；重建时带过去，避免先渲染空帧。
+  Map<String, Object?> _carryOverState = const <String, Object?>{};
+
+  /// 当前明暗模式，作为标准环境参数交给插件动作与 DSL 的 `env.brightness`。
+  String get _currentBrightness {
+    final brightness = Theme.of(context).colorScheme.brightness;
+    return brightness == Brightness.dark ? 'dark' : 'light';
   }
 
   PluginUiController _buildController() {
@@ -146,21 +168,27 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
       dispatcher: DashboardCardDispatcher(
         service: widget.service,
         delegate: dispatcher,
-        onOpenSettings: widget.onOpenSettings,
+        onOpenSettings: () => _settingsCallback.callback?.call(),
       ),
-      env: <String, Object?>{'compact': widget.compact},
-      initialState: _state(),
+      env: <String, Object?>{
+        'compact': widget.compact,
+        'brightness': _currentBrightness,
+      },
+      initialState: _state(carryOver: _carryOverState),
       onToast: (message) => showGlobalAppMessage(message),
     );
   }
 
-  Map<String, Object?> _state() {
+  Map<String, Object?> _state({
+    Map<String, Object?> carryOver = const <String, Object?>{},
+  }) {
     final sourceId = widget.panel.dataSourceId;
     final result = sourceId == null
         ? null
         : widget.service.snapshot.results[sourceId];
     final metrics = widget.service.metricsForPanel(widget.panel);
     return <String, Object?>{
+      ...carryOver,
       'panel': <String, Object?>{
         'id': widget.panel.id,
         'title': widget.panel.title,
@@ -262,10 +290,14 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
     if (_paused || _disposed || _tickInFlight) {
       return;
     }
+    final generation = _generation;
     _tickInFlight = true;
     try {
-      final result = await _controller.runSilently(tick.action);
-      if (_disposed) {
+      final result = await _controller.runSilently(
+        tick.action,
+        <String, Object?>{'brightness': _currentBrightness},
+      );
+      if (_disposed || generation != _generation) {
         return;
       }
       if (result.ok) {
@@ -283,7 +315,9 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
         _actionTimer = null;
       }
     } finally {
-      _tickInFlight = false;
+      if (generation == _generation) {
+        _tickInFlight = false;
+      }
     }
   }
 
@@ -309,17 +343,25 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
   @override
   void didUpdateWidget(covariant DashboardCardUiHost oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // 父级每次 rebuild 都会新建 onOpenSettings 闭包；只更新 holder，
+    // 不把运行中的控制器与 QuickJS 引擎一起销毁。
+    _settingsCallback.callback = widget.onOpenSettings;
     if (oldWidget.binding == widget.binding &&
         oldWidget.panel.id == widget.panel.id &&
         oldWidget.compact == widget.compact &&
-        oldWidget.service == widget.service &&
-        oldWidget.onOpenSettings == widget.onOpenSettings) {
+        oldWidget.service == widget.service) {
       return;
     }
     oldWidget.service.removeListener(_onServiceChanged);
     _actionTimer?.cancel();
     _repaintTimer?.cancel();
+    _actionTimer = null;
+    _repaintTimer = null;
+    _carryOverState = Map<String, Object?>.from(_controller.state);
     _controller.dispose();
+    _generation++;
+    _tickInFlight = false;
+    _tickFailures = 0;
     _controller = _buildController();
     widget.service.addListener(_onServiceChanged);
     unawaited(_bootstrap());
@@ -357,7 +399,7 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
         final background = pluginHexColor(
           _controller.resolveBoundValue(document.root.props['background']),
         );
-        final content = Padding(
+        Widget content = Padding(
           padding: EdgeInsets.fromLTRB(
             widget.compact ? 10 : 12,
             widget.compact ? 8 : 10,
@@ -369,8 +411,41 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
             controller: _controller,
             node: document.root,
             imageResolver: widget.binding.imageResolver,
+            applyRootBackground: false,
           ),
         );
+        final error = _controller.error;
+        if (error != null && error.trim().isNotEmpty) {
+          final errorColor = Theme.of(context).colorScheme.error;
+          content = Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              content,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.error_outline_rounded,
+                      size: 14,
+                      color: errorColor,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        error,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 11, color: errorColor),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          );
+        }
         if (background == null) {
           return content;
         }
@@ -512,7 +587,14 @@ class _DashboardCardSettingsDialogState
           pluginId: widget.binding.pluginId,
           document: widget.document,
           dispatcher: _dispatcher,
-          env: const <String, Object?>{'compact': false},
+          env: <String, Object?>{
+            'compact': false,
+            'brightness':
+                Theme.of(context).colorScheme.brightness ==
+                        Brightness.dark
+                    ? 'dark'
+                    : 'light',
+          },
           initialState: <String, Object?>{
             'panel': <String, Object?>{
               'id': widget.panel.id,

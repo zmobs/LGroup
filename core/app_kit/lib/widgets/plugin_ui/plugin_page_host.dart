@@ -283,11 +283,19 @@ class _PluginPageHostState extends State<PluginPageHost>
               child: SingleChildScrollView(
                 key: PageStorageKey<String>('plugin-scroll-${widget.pluginId}'),
                 padding: AppSpacing.pagePadding,
-                child: PluginUiRenderer(
-                  pluginId: widget.pluginId,
-                  controller: _controller,
-                  node: _controller.document.root,
-                  imageResolver: widget.imageResolver,
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 180),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  child: KeyedSubtree(
+                    key: ValueKey<Object>(_controller.document.root),
+                    child: PluginUiRenderer(
+                      pluginId: widget.pluginId,
+                      controller: _controller,
+                      node: _controller.document.root,
+                      imageResolver: widget.imageResolver,
+                    ),
+                  ),
                 ),
               ),
             ),

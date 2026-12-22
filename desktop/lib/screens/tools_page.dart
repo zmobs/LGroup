@@ -490,8 +490,30 @@ class _ToolsPageState extends State<ToolsPage> {
 
   @override
   Widget build(BuildContext context) {
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 180),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      transitionBuilder: (child, animation) => FadeTransition(
+        opacity: animation,
+        child: SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0, 0.02),
+            end: Offset.zero,
+          ).animate(animation),
+          child: child,
+        ),
+      ),
+      child: _buildBody(context),
+    );
+  }
+
+  Widget _buildBody(BuildContext context) {
     if (!hostEligibility.allowed) {
-      return _unsupportedView();
+      return KeyedSubtree(
+        key: const ValueKey<String>('plugin-unsupported'),
+        child: _unsupportedView(),
+      );
     }
     final activeHostId = _activeHostId;
     if (activeHostId != null) {
@@ -539,12 +561,16 @@ class _ToolsPageState extends State<ToolsPage> {
       final plugin = PluginRegistry.byId(activeId);
       final buildPage = plugin?.buildPage;
       if (plugin != null && buildPage != null) {
-        return buildPage(context, widget.dataDirectory, _closePlugin);
+        return KeyedSubtree(
+          key: ValueKey<String>('native-$activeId'),
+          child: buildPage(context, widget.dataDirectory, _closePlugin),
+        );
       }
     }
 
     final cards = _catalogCards();
     return Padding(
+      key: const ValueKey<String>('plugin-catalog'),
       padding: AppSpacing.pagePadding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

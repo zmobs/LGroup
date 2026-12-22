@@ -25,12 +25,17 @@ class PluginUiRenderer extends StatelessWidget {
     required this.controller,
     required this.node,
     this.imageResolver,
+    this.applyRootBackground = true,
   });
 
   final String pluginId;
   final PluginUiController controller;
   final PluginUiNode node;
   final PluginImageResolver? imageResolver;
+
+  /// 卡片宿主已用 root 的 `background` 铺满整块面板时置 false，
+  /// 避免同一底色被画两遍（并产生一层多余圆角裁切）。
+  final bool applyRootBackground;
 
   @override
   Widget build(BuildContext context) {
@@ -51,11 +56,59 @@ class PluginUiRenderer extends StatelessWidget {
         child: child,
       );
     }
+    final transition = _string(_props['transition']);
+    if (transition == 'fade' || transition == 'slide') {
+      return AnimatedSwitcher(
+        duration: const Duration(milliseconds: 220),
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeInCubic,
+        transitionBuilder: (switchChild, animation) {
+          final faded = FadeTransition(
+            opacity: animation,
+            child: switchChild,
+          );
+          return transition == 'slide'
+              ? SlideTransition(
+                  position: Tween<Offset>(
+                    begin: const Offset(0, 0.08),
+                    end: Offset.zero,
+                  ).animate(animation),
+                  child: faded,
+                )
+              : faded;
+        },
+        child: KeyedSubtree(
+          key: ValueKey<Object>(_transitionKey()),
+          child: child,
+        ),
+      );
+    }
     final key = _nodeKey();
     if (key == null) {
       return child;
     }
     return KeyedSubtree(key: ValueKey<String>(key), child: child);
+  }
+
+  /// 过渡动画的切换键：绑定值变化时换 key 才会触发 AnimatedSwitcher。
+  Object _transitionKey() {
+    for (final name in const <String>[
+      'text',
+      'label',
+      'value',
+      'background',
+      'color',
+    ]) {
+      final raw = _props[name];
+      if (raw == null) {
+        continue;
+      }
+      final resolved = controller.resolveNodeValue(raw);
+      if (resolved != null) {
+        return '$name:$resolved';
+      }
+    }
+    return _nodeKey() ?? node.type;
   }
 
   /// 节点身份优先级：显式 `key`（同层唯一，由 `plugin_core` 协议校验）>
@@ -139,6 +192,9 @@ class PluginUiRenderer extends StatelessWidget {
 
   /// 容器可选的背景色（`background` 支持字面量或绑定）；圆角跟随卡片外框。
   Widget _withBackground(Widget child) {
+    if (!applyRootBackground) {
+      return child;
+    }
     final background = pluginHexColor(
       controller.resolveBoundValue(_props['background']),
     );
@@ -186,10 +242,15 @@ class PluginUiRenderer extends StatelessWidget {
       }
       spaced.add(children[index]);
     }
+    final align = _string(_props['align']);
     return _withBackground(
       Row(
         mainAxisAlignment: pluginMainAlign(_string(_props['justify'])),
-        crossAxisAlignment: pluginCrossAlign(_string(_props['align'])),
+        // 未显式声明时按交叉轴居中：按钮组里不同 variant 的高度/字号不同，
+        // 默认的顶部对齐会让底边和文字中线同时错开。
+        crossAxisAlignment: align == null
+            ? CrossAxisAlignment.center
+            : pluginCrossAlign(align),
         children: spaced,
       ),
     );
@@ -1099,8 +1160,8 @@ class PluginUiRenderer extends StatelessWidget {
         : () {
             unawaited(_runAction(context, action));
           };
+    final scheme = Theme.of(context).colorScheme;
     if (label.isEmpty && icon != null) {
-      final scheme = Theme.of(context).colorScheme;
       final color = switch (variant) {
         'primary' => scheme.primary,
         'danger' => scheme.error,
@@ -1128,44 +1189,51 @@ class PluginUiRenderer extends StatelessWidget {
               Text(label),
             ],
           );
-    final compactStyle = compact
-        ? ButtonStyle(
-            minimumSize: const WidgetStatePropertyAll(Size(0, 24)),
-            padding: const WidgetStatePropertyAll(
-              EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            ),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            visualDensity: VisualDensity.compact,
-          )
-        : null;
+    // 主题给 FilledButton / TextButton / OutlinedButton 的 padding 与字号不同，
+    // 同一行混排时高度和文字基线会错开；DSL 按钮统一收口到同一套几何度量。
+    final baseStyle = ButtonStyle(
+      minimumSize: WidgetStatePropertyAll(Size(0, compact ? 24 : 34)),
+      padding: WidgetStatePropertyAll(
+        compact
+            ? const EdgeInsets.symmetric(horizontal: 8, vertical: 2)
+            : const EdgeInsets.symmetric(horizontal: 14, vertical: 0),
+      ),
+      textStyle: WidgetStatePropertyAll(
+        TextStyle(fontSize: compact ? 12 : 13.5, fontWeight: FontWeight.w500),
+      ),
+      shape: WidgetStatePropertyAll(
+        RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadii.sm),
+        ),
+      ),
+      tapTargetSize: compact
+          ? MaterialTapTargetSize.shrinkWrap
+          : MaterialTapTargetSize.padded,
+      visualDensity: compact ? VisualDensity.compact : VisualDensity.standard,
+    );
     return switch (variant) {
       'primary' => FilledButton(
-        style: compactStyle,
+        style: baseStyle,
         onPressed: onPressed,
         child: child,
       ),
       'text' => TextButton(
-        style: compactStyle,
+        style: baseStyle,
         onPressed: onPressed,
         child: child,
       ),
       'danger' => FilledButton(
-        style: compact
-            ? compactStyle!.merge(
-                FilledButton.styleFrom(
-                  backgroundColor: Theme.of(context).colorScheme.error,
-                  foregroundColor: Theme.of(context).colorScheme.onError,
-                ),
-              )
-            : FilledButton.styleFrom(
-                backgroundColor: Theme.of(context).colorScheme.error,
-                foregroundColor: Theme.of(context).colorScheme.onError,
-              ),
+        style: baseStyle.merge(
+          FilledButton.styleFrom(
+            backgroundColor: scheme.error,
+            foregroundColor: scheme.onError,
+          ),
+        ),
         onPressed: onPressed,
         child: child,
       ),
       _ => OutlinedButton(
-        style: compactStyle,
+        style: baseStyle,
         onPressed: onPressed,
         child: child,
       ),
@@ -1239,13 +1307,13 @@ class PluginUiRenderer extends StatelessWidget {
 
   num? _num(Object? value) => value is num ? value : null;
 
-  /// 节点 `padding`：token（xs/sm/md/lg/xl）或 0–96 的数值，统一折成像素。
+  /// 节点 `padding`：token（none/xs/sm/md/lg/xl）或 0–96 的数值，统一折成像素。
   double _paddingValue(Object? value) {
     if (value is num) {
       return value.toDouble();
     }
     if (value is String) {
-      return pluginGap(value);
+      return pluginPadding(value);
     }
     return 0;
   }

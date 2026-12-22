@@ -430,6 +430,7 @@ final class _UiParser {
         issues.add(PluginIssue(childPath(path, key), '「$key」必须在 0–4096 之间'));
       }
     }
+    _checkEnum(map, 'transition', kTransitionTokens, path);
     if (owned.contains('padding')) {
       return;
     }
@@ -445,13 +446,13 @@ final class _UiParser {
       }
       return;
     }
-    if (padding is String && kGapTokens.contains(padding)) {
+    if (padding is String && kPaddingTokens.contains(padding)) {
       return;
     }
     issues.add(
       PluginIssue(
         childPath(path, 'padding'),
-        '「padding」只能是 ${kGapTokens.join('/')} 或 0–96 的数值',
+        '「padding」只能是 ${kPaddingTokens.join('/')} 或 0–96 的数值',
       ),
     );
   }

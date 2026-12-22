@@ -564,5 +564,31 @@ void main() {
       }, allowedActions: const <String>{});
       expect(result.hasErrors, isTrue);
     });
+
+    test('padding none 与 transition 过渡属性通过校验', () {
+      final result = parsePluginUiDocument(_doc(<String, Object?>{
+        'type': 'column',
+        'padding': 'none',
+        'children': <Object?>[
+          <String, Object?>{
+            'type': 'text',
+            'text': '你好',
+            'transition': 'fade',
+          },
+        ],
+      }));
+      expect(result.ok, isTrue, reason: result.issues.join('\n'));
+      expect(result.value!.root.props['padding'], 'none');
+      expect(result.value!.root.children.single.props['transition'], 'fade');
+    });
+
+    test('非法的 transition 值报错', () {
+      final result = parsePluginUiDocument(_doc(<String, Object?>{
+        'type': 'text',
+        'text': '你好',
+        'transition': 'bounce',
+      }));
+      expect(result.hasErrors, isTrue);
+    });
   });
 }

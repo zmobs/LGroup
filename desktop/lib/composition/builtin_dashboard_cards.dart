@@ -163,6 +163,9 @@ final PluginUiDocument _mottoFallbackCard = _parseBuiltinCard(
       'type': 'column',
       'gap': 'sm',
       'justify': 'center',
+      // stretch 让子节点占满卡片宽度，内部 text 的 align: center 才真正居中。
+      'align': 'stretch',
+      'padding': 'sm',
       'children': <Object?>[
         <String, Object?>{
           'type': 'row',
@@ -188,18 +191,34 @@ final PluginUiDocument _mottoFallbackCard = _parseBuiltinCard(
           ],
         },
         <String, Object?>{
-          'type': 'text',
-          'text': <String, Object?>{'bind': 'state.motto.text'},
-          'size': 'title',
-          'weight': 'medium',
-          'align': 'center',
-          'maxLines': 3,
-          'fontFamily': <String, Object?>{'bind': 'state.motto.fontFamily'},
-          'fontSize': <String, Object?>{'bind': 'state.motto.fontSize'},
+          'type': 'column',
+          'gap': 'xs',
+          'align': 'stretch',
           'visibleIf': <String, Object?>{
             'path': 'state.motto.empty',
             'equals': false,
           },
+          'children': <Object?>[
+            <String, Object?>{
+              'type': 'text',
+              'text': '“',
+              'size': 'title',
+              'weight': 'bold',
+              'tone': 'secondary',
+              'align': 'center',
+            },
+            <String, Object?>{
+              'type': 'text',
+              'text': <String, Object?>{'bind': 'state.motto.text'},
+              'size': 'title',
+              'weight': 'medium',
+              'align': 'center',
+              'maxLines': 3,
+              'transition': 'fade',
+              'fontFamily': <String, Object?>{'bind': 'state.motto.fontFamily'},
+              'fontSize': <String, Object?>{'bind': 'state.motto.fontSize'},
+            },
+          ],
         },
         <String, Object?>{
           'type': 'text',
@@ -207,6 +226,7 @@ final PluginUiDocument _mottoFallbackCard = _parseBuiltinCard(
           'size': 'small',
           'tone': 'secondary',
           'align': 'center',
+          'transition': 'fade',
           'visibleIf': <String, Object?>{
             'path': 'state.motto.empty',
             'equals': true,

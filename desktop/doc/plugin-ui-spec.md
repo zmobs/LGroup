@@ -151,7 +151,7 @@
 | token | 取值 |
 | --- | --- |
 | `gap` | `xs` `sm` `md` `lg` `xl` |
-| `padding` | `none` `sm` `md` `lg` |
+| `padding` | `none` `xs` `sm` `md` `lg` `xl` |
 | `align` | `start` `center` `end` `stretch` |
 | `justify` | `start` `center` `end` `spaceBetween` |
 | `tone` | `primary` `secondary` `error` `success` `warning` |

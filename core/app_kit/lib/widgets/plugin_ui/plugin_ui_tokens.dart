@@ -8,6 +8,7 @@ import '../../core/design_tokens.dart';
 /// 插件不能写颜色/字号/像素；这里只认白名单 token，未知值走默认。
 double pluginGap(String? token) {
   return switch (token) {
+    'none' => 0,
     'xs' => AppSpacing.xs,
     'sm' => AppSpacing.sm,
     'md' => AppSpacing.md,
@@ -17,15 +18,7 @@ double pluginGap(String? token) {
   };
 }
 
-double pluginPadding(String? token) {
-  return switch (token) {
-    'none' => 0,
-    'sm' => AppSpacing.sm,
-    'md' => AppSpacing.md,
-    'lg' => AppSpacing.lg,
-    _ => AppSpacing.md,
-  };
-}
+double pluginPadding(String? token) => pluginGap(token);
 
 double pluginTextSize(String? token) {
   return switch (token) {
