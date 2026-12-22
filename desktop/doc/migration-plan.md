@@ -14,7 +14,7 @@
 | 事项 | 决定 |
 | --- | --- |
 | `LGroup`（原 main-app） | **公开**，托管 GitHub `zmobs/LGroup`；对外构建入口 |
-| `lg-agent-worker` | **私有**（GitHub，远端仍叫 `dobuilder-agent-worker`） |
+| `lg-agent-worker` | **私有**（GitHub，远端仍叫 `lg-agent-worker`） |
 | `lg-admin` / `lg-server` | 私有，托管 Gitee |
 | `weex-lite` | 曾独立成仓，后删除：协议与模板以 `LGroup` 为唯一源 |
 | worker 源码位置 | 保留原结构整体搬（`agent/ packages/ tool/ doc/`），不按 core/platform 重排 |

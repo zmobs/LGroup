@@ -1,5 +1,5 @@
 {
-  "repo": "dobuilder-agent-worker",
+  "repo": "lg-agent-worker",
   "commit": "677430b35f46e41a305e1c35ae29d820ebe5b2a3",
   "protocol": "3",
   "windows": {

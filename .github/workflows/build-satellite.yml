@@ -27,7 +27,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  WORKER_REPO: ${{ vars.WORKER_REPO || 'zmobs/dobuilder-agent-worker' }}
+  WORKER_REPO: ${{ vars.WORKER_REPO || 'zmobs/lg-agent-worker' }}
   WORKER_REF: ${{ inputs.worker_ref || github.ref_name }}
 
 jobs:

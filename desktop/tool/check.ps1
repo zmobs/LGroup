@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Stop'
 
 # UI 规范门禁（doc/ui-conventions.md）以 test/ui_conventions_gate_test.dart 的形式
 # 跑在下面的 flutter test 里；只想快速查一个目录时用：
@@ -81,7 +81,7 @@ Invoke-PackageGates '../core/calendar_core'
 Invoke-PackageGates '../core/vision_core'
 
 # 控制面契约（实例目录 / 控制面客户端 / toast）：主终端与 worker 仓库共用一份。
-# 无头 worker 本体已迁到 dobuilder-agent-worker，门禁在那里单独跑。
+# 无头 worker 本体已迁到 lg-agent-worker，门禁在那里单独跑。
 Invoke-PackageGates '../core/agent_protocol'
 
 # 共享 Flutter 层：主终端与分身 UI 共用的 core/models/data/services/widgets/modules。

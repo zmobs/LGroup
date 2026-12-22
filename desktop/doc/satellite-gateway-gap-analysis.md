@@ -1,7 +1,7 @@
 # 分身对标 OpenClaw Gateway：差距与取舍记录
 
 日期：2026-12-19
-对象：`dobuilder-agent-worker`（独立仓）+ 主仓 `room.ts` / `app_kit` 编排层
+对象：`lg-agent-worker`（独立仓）+ 主仓 `room.ts` / `app_kit` 编排层
 基线：OpenClaw v2026.12.x 文档（gateway protocol / operator scopes / node pairing / security）
 
 ## 0. 一句话结论

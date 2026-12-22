@@ -4,7 +4,7 @@ publish_to: none
 version: 0.1.0
 
 # 纯 Dart：不依赖 Flutter，也不依赖 worker 内部实现。
-# 主终端与 dobuilder-agent-worker 各持一份副本，协议变更要两边同时更新。
+# 主终端与 lg-agent-worker 各持一份副本，协议变更要两边同时更新。
 environment:
   sdk: ^3.13.4
 

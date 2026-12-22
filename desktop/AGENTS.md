@@ -9,7 +9,7 @@
 ```
 LBuilder/
 ├─ LGroup/          # 本仓（公开）：core/ 共享包 + desktop/ 桌面端 + mobile/ 鸿蒙端
-├─ lg-agent-worker/   # 无头 worker（私有，独立 git 仓，远端仍叫 dobuilder-agent-worker）
+├─ lg-agent-worker/   # 无头 worker（私有，独立 git 仓，远端仍叫 lg-agent-worker）
 ├─ lg-server/         # 云端 worker（TS）+ server_manager（Go）
 ├─ lg-admin/          # 统一管理台（原 manage_console）
 └─ doc/
@@ -279,7 +279,7 @@ Flutter 的「提醒」（内核仍叫提醒中心）只是它的一个客户端
 ## 无头 Agent / 分身包结构
 
 - **运行时已迁出主仓**：无头 worker（协议、连接、能力、runtime、CLI、三平台构建脚本）
-  在独立仓库 `dobuilder-agent-worker`（本地并列检出在 `../lg-agent-worker`，不纳入本仓）。
+  在独立仓库 `lg-agent-worker`（本地并列检出在 `../lg-agent-worker`，不纳入本仓）。
   主仓只保留 `core/agent_protocol`：实例目录约定、控制面传输与客户端、Windows toast
   脚本。**改控制面协议要两个仓库同时改**，这里和那边各有一份 `core/agent_protocol`。
   主仓不再有 `agent/` 目录、`tool/build_agent_*.sh`、能力文档生成门禁（`cap docs --check`
@@ -306,7 +306,7 @@ Flutter 的「提醒」（内核仍叫提醒中心）只是它的一个客户端
   Windows 是回环 TCP + `worker.port`（协议、令牌文件后缀与首帧鉴权不变）。CLI、Flutter
   `AgentDaemonBridge` 与 `AgentControlClient` 都只认 `ControlEndpoint`/地址串，不要
   在别处直接 `Socket.connect(InternetAddressType.unix)`。
-- Windows 宿主（在 `dobuilder-agent-worker` 仓库）：`tool/build_agent_windows.ps1`（+ `build_quickjs_windows.ps1`）出
+- Windows 宿主（在 `lg-agent-worker` 仓库）：`tool/build_agent_windows.ps1`（+ `build_quickjs_windows.ps1`）出
   `dist/windows/{dobuilder-agent.exe,dobuilder-runtime.exe,libdobuilder_qjs.dll}`；
   `agent/deploy/windows/install.ps1` 装到 `%LOCALAPPDATA%\Programs\DoBuilderAgent`，
   注册**登录时启动**的计划任务（不装 Windows 服务：Session 0 没有交互桌面，输入/截屏失效）。

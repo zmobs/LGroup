@@ -55,13 +55,13 @@
 | # | 现状 | 位置 | 影响 |
 |---|---|---|---|
 | 1 | 分身模式走进程内 `RemoteBotAgent` + `BotCapabilities`，同时以 `agent+chat` 角色连 WS | `packages/app_kit/lib/services/chat/remote_bot_agent.dart`、`lib/app.dart`（`_prepareSatelliteMode`） | 与 daemon 是同一语义的两份实现，能力/目录/策略持续漂移 |
-| 2 | daemon 有独立 `role=agent`、sidecar、`runtime/workspaces`、jail/快照/策略 | `dobuilder-agent-worker/agent/lib/src/`、`doc/agent-deploy.md` §4.4 | 主终端分身模式没有这些目录与边界 |
+| 2 | daemon 有独立 `role=agent`、sidecar、`runtime/workspaces`、jail/快照/策略 | `lg-agent-worker/agent/lib/src/`、`doc/agent-deploy.md` §4.4 | 主终端分身模式没有这些目录与边界 |
 | 3 | 服务端按 `terminalId` 找执行连接，同一 `terminalId` 只允许一条 executor，新连接会踢掉旧连接 | `server/src/room.ts` 的 `closeOtherExecutors`、`hasOtherSocket` | 委托需要严格的「主终端先释放 executor，再让 daemon 接入」顺序 |
 | 4 | 已有同机冲突探测：daemon 与主终端 `terminalId` 相同则暂停进程内执行 | `remote_bot_agent.dart` 的 `detectLocalDaemonConflict` / `suspendExecution` | 现在是「发现就停」，没有「接管 / 生命周期管理」 |
-| 5 | 服务端 `device_bots.kind` 由 slot 决定（主终端正确），但 `artifact` 取客户端上报；`pairState` 按 `artifact` 分主/分身；daemon 把 `artifact` 硬编码为 `satellite` | `room.ts:2781-2803`、`:7634-7647`；`dobuilder-agent-worker/agent/lib/src/cli.dart:725-729` | 委托 daemon 用主终端身份连上后，设备名册/配对状态可能被误判为分身 |
+| 5 | 服务端 `device_bots.kind` 由 slot 决定（主终端正确），但 `artifact` 取客户端上报；`pairState` 按 `artifact` 分主/分身；daemon 把 `artifact` 硬编码为 `satellite` | `room.ts:2781-2803`、`:7634-7647`；`lg-agent-worker/agent/lib/src/cli.dart:725-729` | 委托 daemon 用主终端身份连上后，设备名册/配对状态可能被误判为分身 |
 | 6 | 数据查询由服务端路由给 owner 执行器，且 owner 自己发查询会被拒绝（「主终端请用本地查询接口」） | `room.ts:1500-1600` | 委托 daemon 与主终端同 `terminalId`，不能走云端自查询，只能本机中继 |
 | 7 | 写确认在 daemon 侧只有「发远程确认卡 / 失败关闭」，主终端有本地确认 UI 与写策略 | `bot_write_policy.dart`、worker `runtime/` 写确认路径 | 委托模式需要把确认请求送回主终端控制台 |
-| 8 | worker 在主仓之外，产物按 worker 自己的 commit SHA 发布；主终端 Windows 发布没有携带 worker | `dobuilder-agent-worker/tool/build_agent_windows.ps1`、`tool/`、`.github/workflows/` | 必须锁定 worker 版本，否则只是把代码漂移换成版本漂移 |
+| 8 | worker 在主仓之外，产物按 worker 自己的 commit SHA 发布；主终端 Windows 发布没有携带 worker | `lg-agent-worker/tool/build_agent_windows.ps1`、`tool/`、`.github/workflows/` | 必须锁定 worker 版本，否则只是把代码漂移换成版本漂移 |
 | 9 | Windows 分身平台已置为 `ready`（2026-12-20） | `packages/app_kit/lib/core/terminal_platforms.dart`、`server/src/platforms.ts` | Windows 不做 Flutter 分身端，只出 headless worker；主终端分身模式内置同一份 `worker/windows` |
 | 10 | 主终端工程清单在 `~/LGroup/projects`，daemon 的工程注册表在实例目录 `runtime/projects.json` | `app_kit` 工程服务、worker `ProjectRegistry` | 委托执行要跑主终端工程时，必须把工程清单与路径映射在启动时同步给 daemon |
 
@@ -227,7 +227,7 @@
 ### D5 Worker 构建与版本锁定
 
 - 主仓新增 `scripts/worker_release.json`（或 `.lock`）钉住
-  `dobuilder-agent-worker` 的 commit SHA、Windows 产物名与 SHA256。
+  `lg-agent-worker` 的 commit SHA、Windows 产物名与 SHA256。
 - 发布 / 构建 Windows 主终端时按该 commit 获取或构建 worker 产物
   （优先复用 worker 仓库 `satellite-artifacts` 中该 SHA 的 zip，取不到再在
   worker 仓库构建），复制到主终端可执行文件旁的 `worker/windows/`：
@@ -273,7 +273,7 @@ P3 打包与 Windows 默认启用 → P4 清理收敛。P0 与 P1 在接口敲�
 
 ### P1 Worker 委托执行模式
 
-改动（`dobuilder-agent-worker`，改协议时同步主仓 `packages/agent_protocol` 等）：
+改动（`lg-agent-worker`，改协议时同步主仓 `packages/agent_protocol` 等）：
 
 - `agent/lib/src/cli.dart`：
   - 新增 `serve --delegated`：从 stdin 读一行引导 JSON；不读/不写

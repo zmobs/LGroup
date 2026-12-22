@@ -112,7 +112,7 @@ class TerminalPlatform {
 /// 新增或调整平台时同步三处，否则会各说各话：
 /// - `lib/core/agent_platforms.dart`（分身配对的白名单，与服务端同构）；
 /// - `server/src/platforms.ts`（服务端最终校验）；
-/// - `dobuilder-agent-worker` 仓库的 `tool/build_agent_*.sh` 与 `agent/deploy/`（分身产物与安装脚本）。
+/// - `lg-agent-worker` 仓库的 `tool/build_agent_*.sh` 与 `agent/deploy/`（分身产物与安装脚本）。
 const List<TerminalPlatform> kTerminalPlatforms = <TerminalPlatform>[
   TerminalPlatform(
     id: 'windows',

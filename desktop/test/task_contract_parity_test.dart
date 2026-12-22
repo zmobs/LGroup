@@ -6,7 +6,7 @@ import 'package:lgroup_app_kit/models/task_record.dart';
 
 /// 主终端状态机必须真的用 `../core/task_core` 的契约。
 ///
-/// 无头 worker 那一半（`AgentTaskFeed` 行字段）已迁到 dobuilder-agent-worker
+/// 无头 worker 那一半（`AgentTaskFeed` 行字段）已迁到 lg-agent-worker
 /// 的 `test/task_contract_parity_test.dart`，契约本体仍是同一个 `task_core`。
 void main() {
   test('主终端状态机与契约状态一一对应，展示文案同源', () {

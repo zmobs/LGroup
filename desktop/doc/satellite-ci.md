@@ -9,7 +9,7 @@
 
 | 类型 | 名称 | 值 |
 | --- | --- | --- |
-| Variable | `WORKER_REPO` | 私有 worker 的 `owner/repo`（默认 `zmobs/dobuilder-agent-worker`） |
+| Variable | `WORKER_REPO` | 私有 worker 的 `owner/repo`（默认 `zmobs/lg-agent-worker`） |
 | Secret | `WORKER_REPO_TOKEN` | fine-grained PAT，**只**勾该仓库的 `Contents: Read` |
 
 不要给它写权限、不要勾别的仓库。workflow 只做 `actions/checkout`，不推送任何东西。

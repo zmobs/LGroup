@@ -1,7 +1,7 @@
 name: Build satellite app bundles
 
 # 分身 Flutter 界面（可选形态）单独出包。无头 worker 已迁到独立仓库
-# dobuilder-agent-worker，它的三平台产物在那里构建与发布，本 workflow 不再产出。
+# lg-agent-worker，它的三平台产物在那里构建与发布，本 workflow 不再产出。
 #
 # 产物：
 #   macOS  app   DoBuilder-Agent-macos-<sha>.zip        Flutter 分身界面

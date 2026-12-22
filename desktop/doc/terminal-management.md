@@ -26,7 +26,7 @@
 | Linux | — | 已支持 |
 
 > Windows 分身只出无头 worker（`dobuilder-agent.exe serve`），不出独立的 Flutter 分身 UI：
-> 安装走 `dobuilder-agent-worker` 的 `agent/deploy/windows/install.ps1`（登录自启计划任务，
+> 安装走 `lg-agent-worker` 的 `agent/deploy/windows/install.ps1`（登录自启计划任务，
 > 不装 Session 0 服务），配对用 `dobuilder-agent.exe pair`（也可以直接执行主终端生成的一键安装命令自动完成）。
 > 主终端「分身模式」内置同一份 `worker/windows`，通过 `serve --delegated` 委托执行，与独立分身实例是两条路径。
 > 实现范围（P0–P5，2026-12-16）与待回归项（P6）见 `doc/windows-agent-plan.md`。

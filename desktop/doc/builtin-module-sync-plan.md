@@ -188,7 +188,7 @@ FlutterModuleBackends(reminders: reminderService))`）。写能力要两边都�
    参数校验与错误映射只在 `module_core` 做一次；`FileModuleBackends`（CLI / daemon）
    与 `FlutterModuleBackends`（主终端、Flutter 分身）分别实现，共用同一定义文件与 `RunRegistry`。
 3. `RunRegistry` 放纯 Dart 包导出的单例，按宿主进程天然隔离。
-4. `dobuilder-agent-worker/` 是独立仓库，`packages/*` 由 `.sync-source` 同步；
+4. `lg-agent-worker/` 是独立仓库，`packages/*` 由 `.sync-source` 同步；
    下沉后需同步两仓并通过各自门禁；新增 spec 后按 `dobuilder-agent cap docs` 重新生成
    `doc/capabilities.generated.md`（CI 守漂移）。
 
@@ -317,7 +317,7 @@ FlutterModuleBackends(reminders: reminderService))`）。写能力要两边都�
     规则的本地状态 / 待确认事件）。在 `lib/app.dart` 接入：登录 / 切账号 / 切数据目录后
     立即同步、每 3 分钟拉取、提醒与规则变更防抖 2 秒只推本地变更；未登录 / 离线 /
     服务端未升级（404）静默跳过。
-  - worker（CLI / daemon）：`dobuilder-agent-worker` 通过 `tool/sync_packages.sh` 同步
+  - worker（CLI / daemon）：`lg-agent-worker` 通过 `tool/sync_packages.sh` 同步
     `packages/*`；`agent/lib/src/module_sync.dart` 用 `ModuleSyncEngine` 同步提醒、条件
     规则与面板配置三个模块（worker 不评估规则，但会像主终端一样拉取落盘 / 推送本机改动，保持账号
     镜像完整；规则的运行状态与待确认事件只在本机主终端评估）。`serve` 启动时确保

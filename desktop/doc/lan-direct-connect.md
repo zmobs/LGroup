@@ -95,10 +95,10 @@ Windows 防火墙首次可能拦截入站 UDP/48986、48987，需要放行私网
 
 **第二阶段（已完成）——接入结果回程加速，派发/审批不变：**
 
-1. **包来源统一**：`dobuilder-agent-worker/agent/pubspec.yaml` 的 10 个共享包
+1. **包来源统一**：`lg-agent-worker/agent/pubspec.yaml` 的 10 个共享包
    `path` 由 worker 自带副本改指仓库根目录 `../../packages/*`，两端编译同一份
    底座（副本缺第一阶段的直连改动，且落后 Linux/server-manager 等更新）。
-2. daemon（`dobuilder-agent-worker/agent/lib/src/cli.dart`）：实例化
+2. daemon（`lg-agent-worker/agent/lib/src/cli.dart`）：实例化
    `LanDirectHost`，挂 `onDirectTicket`；`onTask` 的 `send` 包一层——全量帧
    照旧发云端，终态帧（`bot_response` / `bot_task_status` 终态）另转成
    `bot_agent_step_result` 经 LAN 直回。服务端 `botTaskPayload` 回填 `stepId`

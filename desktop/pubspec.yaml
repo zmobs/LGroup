@@ -37,7 +37,7 @@ dependencies:
     path: ../core/app_kit
 
   # 控制面契约（纯 Dart）：实例目录约定、控制面客户端与 Windows toast 脚本。
-  # 执行侧在独立仓库 dobuilder-agent-worker，这里只保留线协议客户端。
+  # 执行侧在独立仓库 lg-agent-worker，这里只保留线协议客户端。
   lgroup_agent_protocol:
     path: ../core/agent_protocol
 

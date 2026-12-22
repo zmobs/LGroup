@@ -342,7 +342,7 @@ C 盘清理已迁出为声明式插件包 `../lg-plugin/com.dobuilder.cleaner/`�
 
 | 部分 | 落点 | 职责 |
 | --- | --- | --- |
-| 常驻内核 | `dobuilder-agent-worker` 仓库的 `agent/`（纯 Dart，`dobuilder-agent serve`） | 协议、凭据、连接、能力白名单、控制面、项目注册表；不 import Flutter，**也不 import QuickJS** |
+| 常驻内核 | `lg-agent-worker` 仓库的 `agent/`（纯 Dart，`dobuilder-agent serve`） | 协议、凭据、连接、能力白名单、控制面、项目注册表；不 import Flutter，**也不 import QuickJS** |
 | 运行时 | `dobuilder-runtime` sidecar | 承载 QuickJS（vendored FFI）执行 `runtime.run` 脚本，提供 `app.fs` / `app.exec` / `app.git` / `app.project` 宿主 API |
 | 前端（可选） | CLI（`pair` / `serve` / `status` / `rekey` / `ctl`）与 Flutter 分身 App | 只做托管与可视化；不注册能力、不持有 `role=agent`（收敛目标，现状见 [satellite-cli-first-consolidation.md](./satellite-cli-first-consolidation.md)） |
 

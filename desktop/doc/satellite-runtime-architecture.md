@@ -46,7 +46,7 @@
 
 `role=agent` 的令牌只存在 daemon 里。控制面与心跳不在子进程。
 
-- 证据：sidecar 入口 `dobuilder-agent-worker/agent/bin/runtime_exec.dart` 的全部 import
+- 证据：sidecar 入口 `lg-agent-worker/agent/bin/runtime_exec.dart` 的全部 import
   里没有 `ws_client` / `http` / socket；它只读 `dart:io` 的 stdin/stdout。
 - 推论：一台机器只能有一条 `role=agent`，否则会抢任务、重复执行
   （`packages/app_kit/lib/services/agent/agent_runtime.dart:251`）。
@@ -73,7 +73,7 @@ sidecar 崩了，daemon 只收到非零退出码，回一条失败结果，连�
 三个入口不能各写一份动作表，否则「UI 有、CLI 没有」或「声明了却执行不了」。
 
 - 契约：`AgentCapability` 的「声明 + 执行器」一起注册，spec 与执行入口同源
-  （`dobuilder-agent-worker/agent/lib/src/capabilities.dart:36-40`）。
+  （`lg-agent-worker/agent/lib/src/capabilities.dart:36-40`）。
 - 跨端对齐：`kSharedCapabilitySpecs` 是聊天能力 spec 的唯一真源，两端各实现执行器，
   parity 由测试守（`shared_capability_specs.dart:58-62`）。
 
@@ -83,7 +83,7 @@ sidecar 崩了，daemon 只收到非零退出码，回一条失败结果，连�
 - **本地**：控制面 `worker.sock`（Windows 为回环 TCP + `worker.port`）。
 
 sidecar 与 daemon 之间只有一种：**stdio 上的一行 JSON 请求 / 一行 JSON 结果**
-（`dobuilder-agent-worker/agent/lib/src/runtime/runtime_client.dart:79-100`）。
+（`lg-agent-worker/agent/lib/src/runtime/runtime_client.dart:79-100`）。
 不要新增第三种通道。
 
 ## 数据能力跨端中继
@@ -95,8 +95,8 @@ sidecar 与 daemon 之间只有一种：**stdio 上的一行 JSON 请求 / 一�
 - 查询参数不携带任何长期凭据；
 - 日记三条标 `sensitive`，替身接管期间不派发。
 
-证据：`dobuilder-agent-worker/agent/lib/src/data_query.dart:43-44`、`:210`；
-`dobuilder-agent-worker/agent/lib/src/diary_query.dart:55`。
+证据：`lg-agent-worker/agent/lib/src/data_query.dart:43-44`、`:210`；
+`lg-agent-worker/agent/lib/src/diary_query.dart:55`。
 
 所以「两套系统」是错觉：**契约整合、执行不整合**——数据永远在它所属的那台机器上执行。
 
