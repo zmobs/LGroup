@@ -1,6 +1,6 @@
 {
   "repo": "lg-agent-worker",
-  "commit": "677430b35f46e41a305e1c35ae29d820ebe5b2a3",
+  "commit": "2077f2df9fd905845822a8800697361a3fdb6ae2",
   "protocol": "3",
   "windows": {
     "source": "dist/windows",
