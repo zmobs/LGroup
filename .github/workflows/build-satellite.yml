@@ -1,13 +1,20 @@
 name: Build satellite worker
 
-# 在公开的 LGroup 仓里构建私有的 lg-agent-worker 三平台产物，借用公开仓不计分钟的
-# 标准 runner。源码通过只读凭据拉取：
+# 在公开的 LGroup 仓里构建私有的 lg-agent-worker 四组合产物（Linux x64、Windows x64、
+# macOS arm64、macOS x64），借用公开仓不计分钟的标准 runner。源码通过只读凭据拉取：
 #   - Repository variable  WORKER_REPO       私有镜像的 owner/repo
 #   - Repository secret    WORKER_REPO_TOKEN fine-grained PAT，仅 contents:read
 # 只用 workflow_dispatch / tag 触发，绝不在 pull_request 上跑，避免 fork 触达凭据。
 #
-# 注意：产物先作为 Actions artifact 保留；公开仓的 artifact 不是私有分发通道，
-# 正式分发请走自建产物服务器（见 doc/satellite-ci.md）。
+# 产物通道：
+#   - Actions artifact / 正式分发：配了 Variables DOBUILDER_SERVER_URL 与
+#     Secrets ARTIFACT_TOKEN 后，打包成 /api/artifacts/install.sh 期望的格式直传
+#     自建产物服务器（各组合单独 latest.json，不互相覆盖）。
+#
+# macOS runner 说明：
+#   - macos-15 是 arm64（M1），macos-15-intel 是最后一个 Intel x64 镜像
+#     （macOS 14 已于 2026-11 退役，不要再改回 macos-14）。
+#   - dart compile exe 不能交叉编译，两个架构必须各跑一个 runner。
 
 on:
   workflow_dispatch:
@@ -35,6 +42,9 @@ jobs:
     name: ${{ matrix.platform }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
+    env:
+      ARTIFACT_SERVER: ${{ vars.DOBUILDER_SERVER_URL }}
+      ARTIFACT_TOKEN: ${{ secrets.ARTIFACT_TOKEN }}
     strategy:
       fail-fast: false
       matrix:
@@ -50,7 +60,12 @@ jobs:
             shell: pwsh
             out: dist/windows
           - platform: macos-arm64
-            runner: macos-14
+            runner: macos-15
+            script: tool/build_agent_macos.sh
+            shell: bash
+            out: dist/macos
+          - platform: macos-x64
+            runner: macos-15-intel
             script: tool/build_agent_macos.sh
             shell: bash
             out: dist/macos
@@ -85,6 +100,59 @@ jobs:
       - name: Build
         run: ${{ matrix.script }}
 
+      # 产物服务器要求解压后是 dobuilder-agent/ 目录，里面同时有可执行文件与
+      # 对应平台的 install.sh（与服务端 /api/artifacts/install.sh 的约定一致）。
+      - name: Package for artifact server (unix)
+        if: matrix.platform != 'windows-x64'
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/dobuilder-agent"
+          rm -rf "$stage"
+          mkdir -p "$stage"
+          case "${{ matrix.platform }}" in
+            linux-*)
+              cp dist/linux/dobuilder-agent dist/linux/dobuilder-runtime \
+                dist/linux/libdobuilder_qjs.so "$stage/"
+              cp agent/deploy/install.sh "$stage/install.sh"
+              cp agent/deploy/dobuilder-agent.service "$stage/"
+              cp -R agent/deploy/power "$stage/power"
+              chmod +x "$stage/dobuilder-agent" "$stage/install.sh"
+              tar -C "$RUNNER_TEMP" -czf \
+                "$RUNNER_TEMP/LGroup-Agent-linux-$GITHUB_SHA.tar.gz" dobuilder-agent
+              ;;
+            macos-*)
+              cp dist/macos/dobuilder-agent dist/macos/dobuilder-keychain "$stage/"
+              cp agent/deploy/macos/install.sh "$stage/install.sh"
+              chmod +x "$stage/dobuilder-agent" "$stage/install.sh"
+              cp -R dist/macos/power "$stage/power"
+              ( cd "$RUNNER_TEMP" &&
+                ditto -c -k --sequesterRsrc --keepParent dobuilder-agent \
+                  "LGroup-Agent-macos-$GITHUB_SHA.zip" )
+              ;;
+          esac
+
+      - name: Package for artifact server (windows)
+        if: matrix.platform == 'windows-x64'
+        shell: pwsh
+        run: |
+          $name = "LGroup-Agent-windows-$env:GITHUB_SHA"
+          $staging = Join-Path $env:RUNNER_TEMP $name
+          Remove-Item -Recurse -Force $staging -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path $staging | Out-Null
+          Copy-Item dist/windows/dobuilder-agent.exe $staging
+          Copy-Item dist/windows/dobuilder-runtime.exe $staging
+          Copy-Item dist/windows/libdobuilder_qjs.dll $staging
+          Copy-Item agent/deploy/windows/install.ps1 $staging
+          Copy-Item agent/deploy/windows/uninstall.ps1 $staging
+          $lines = Get-ChildItem -LiteralPath $staging -File |
+            Where-Object { $_.Name -ne "SHA256SUMS" } |
+            ForEach-Object {
+              $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLower()
+              "$hash  $($_.Name)"
+            }
+          $lines | Set-Content -LiteralPath (Join-Path $staging "SHA256SUMS") -Encoding ascii
+          Compress-Archive -Path (Join-Path $staging "*") -DestinationPath "$staging.zip" -Force
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
@@ -92,3 +160,47 @@ jobs:
           path: worker/${{ matrix.out }}
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish to artifact server
+        if: env.ARTIFACT_TOKEN != '' && env.ARTIFACT_SERVER != ''
+        continue-on-error: true
+        shell: bash
+        env:
+          ARTIFACT_RUNNER: ${{ matrix.runner }}
+        run: |
+          set -euo pipefail
+          tmp="$RUNNER_TEMP"
+          # Windows runner 的 bash 需要 POSIX 路径才能把文件交给 curl。
+          if command -v cygpath >/dev/null 2>&1; then
+            tmp="$(cygpath -u "$RUNNER_TEMP")"
+          fi
+          case "${{ matrix.platform }}" in
+            linux-x64)
+              file="$tmp/LGroup-Agent-linux-$GITHUB_SHA.tar.gz"
+              plat=linux
+              arch=x64
+              ;;
+            macos-arm64)
+              file="$tmp/LGroup-Agent-macos-$GITHUB_SHA.zip"
+              plat=macos
+              arch=arm64
+              ;;
+            macos-x64)
+              file="$tmp/LGroup-Agent-macos-$GITHUB_SHA.zip"
+              plat=macos
+              arch=x64
+              ;;
+            windows-x64)
+              file="$tmp/LGroup-Agent-windows-$GITHUB_SHA.zip"
+              plat=windows
+              arch=x64
+              ;;
+            *)
+              echo "未知平台 ${{ matrix.platform }}，跳过产物上传" >&2
+              exit 0
+              ;;
+          esac
+          worker_sha="$(git rev-parse HEAD)"
+          # 产物 sha 用 worker 源码提交号（binary 里编的 BUILD_SHA 也是它），
+          # 不用公开仓的 GITHUB_SHA，避免主终端按 SHA 比对版本时对不上。
+          GITHUB_SHA="$worker_sha" bash tool/upload_artifact.sh "$file" "$plat" "$arch" agent
