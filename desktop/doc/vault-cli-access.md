@@ -137,9 +137,23 @@ keypass 来源优先级：
 示例：
 
 ```powershell
-& dist\vault\vault.exe list --json --keypass-file "$env:APPDATA\DoBuilder\data\vault\keypasses\<id>.keypass"
-& dist\vault\vault.exe get vsh_a1b2c3d4e5f60718 --json --keypass-file "$env:APPDATA\DoBuilder\data\vault\keypasses\<id>.keypass"
+& dist\vault\vault.exe list --json --keypass-file "$env:APPDATA\LGroup\data\vault\keypasses\<id>.keypass"
+& dist\vault\vault.exe get vsh_a1b2c3d4e5f60718 --json --keypass-file "$env:APPDATA\LGroup\data\vault\keypasses\<id>.keypass"
 ```
+
+## UI / 分享说明
+
+- **倒计时**：首页顶部提示条、生成成功弹窗与 keypass 列表都显示秒级「剩余 mm:ss」；
+  1 小时以上显示「h 小时 mm 分」，1 天以上显示「d 天 h 小时」，到期显示「已过期」。
+  secret keypass 同时显示剩余读取次数。实现见 `widgets/vault_countdown.dart`。
+- **分享 ID**：每次签发在弹窗顶部与列表卡片显示 keypass id（12 位，审计用）；
+  读取仍使用字段级 `shareId`（`vsh_...`），一个 keypass 绑定多个字段时不会合并读取。
+- **复制给 LLM**：生成成功弹窗与每条有效 keypass 都提供「复制给 LLM」，复制一段
+  Markdown：分享 ID、到期时间（含剩余）、字段清单、keypass 路径与 PowerShell 命令。
+  单字段直接给 `get <shareId>`；多字段先 `list` 再按 `shareId` `get`，不提供整组读取。
+  文案由 `services/vault/vault_cli_usage.dart` 的 `buildVaultLlmPrompt` 生成（纯 Dart，可测）。
+- 命令优先使用能定位到的 `vault.exe` 绝对路径（当前目录 / 应用目录 / `dist/vault`），
+  找不到时回退相对路径，避免 LLM 因工作目录不同执行失败。
 
 ## 安全边界
 

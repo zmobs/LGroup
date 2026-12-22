@@ -8,9 +8,12 @@ import 'package:dobuilder_app_kit/core/formatters.dart';
 import 'package:dobuilder_app_kit/core/vault_state.dart';
 import 'package:dobuilder_app_kit/services/vault/vault_cli_keypass_store.dart';
 import 'package:dobuilder_app_kit/services/vault/vault_cli_service.dart';
+import 'package:dobuilder_app_kit/services/vault/vault_cli_usage.dart';
+import 'package:dobuilder_app_kit/widgets/vault_countdown.dart';
 import 'package:dobuilder_vault_access_core/vault_access_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
 
 Future<void> showVaultCliAccessDialog(
   BuildContext context, {
@@ -34,17 +37,26 @@ class VaultCliAccessDialog extends StatefulWidget {
 class _VaultCliAccessDialogState extends State<VaultCliAccessDialog> {
   final VaultCliService _service = VaultCliService.instance;
   final VaultCliKeypassStore _store = VaultCliKeypassStore.instance;
+  late final String _executable = _resolveVaultExecutable();
+  Timer? _ticker;
   bool _busy = false;
 
   @override
   void initState() {
     super.initState();
     _store.addListener(_onStoreChanged);
+    // 倒计时到点后让列表的「有效 / 已失效」与按钮状态同步刷新。
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) {
+        setState(() {});
+      }
+    });
     unawaited(_prepare());
   }
 
   @override
   void dispose() {
+    _ticker?.cancel();
     _store.removeListener(_onStoreChanged);
     super.dispose();
   }
@@ -122,11 +134,60 @@ class _VaultCliAccessDialogState extends State<VaultCliAccessDialog> {
     }
   }
 
-  static String _vaultCommand(String shareId, String keypassPath) {
-    final executable = Platform.isWindows
-        ? r'dist\vault\vault.exe'
-        : 'dist/vault/vault';
-    return '$executable get $shareId --keypass-file "$keypassPath"';
+  /// 优先用能定位到的绝对路径，LLM 复制后不依赖当前工作目录。
+  static String _resolveVaultExecutable() {
+    final name = Platform.isWindows ? 'vault.exe' : 'vault';
+    final candidates = <String>[
+      p.join(Directory.current.path, 'dist', 'vault', name),
+      p.join(File(Platform.resolvedExecutable).parent.path, 'vault', name),
+      p.join(
+        File(Platform.resolvedExecutable).parent.path,
+        'dist',
+        'vault',
+        name,
+      ),
+    ];
+    for (final candidate in candidates) {
+      try {
+        if (File(candidate).existsSync()) {
+          return candidate;
+        }
+      } on FileSystemException {
+        continue;
+      }
+    }
+    return Platform.isWindows ? r'dist\vault\vault.exe' : 'dist/vault/vault';
+  }
+
+  String _vaultCommand(
+    String shareId,
+    String keypassPath, {
+    bool json = false,
+  }) {
+    final flag = json ? ' --json' : '';
+    return '& "$_executable" get $shareId$flag '
+        '--keypass-file "$keypassPath"';
+  }
+
+  String _buildPrompt(IssuedVaultKeypass issued, File file) {
+    return buildVaultLlmPrompt(
+      executable: _executable,
+      keypassPath: file.path,
+      keypassId: issued.record.id,
+      shares: issued.record.shares,
+      expiresAt: issued.record.expiresAt,
+    );
+  }
+
+  Future<void> _copyPrompt(
+    BuildContext context,
+    String prompt, {
+    String message = '已复制给 LLM 的使用说明',
+  }) async {
+    await Clipboard.setData(ClipboardData(text: prompt));
+    if (context.mounted) {
+      context.showAppMessage(message);
+    }
   }
 
   Future<void> _showIssued(IssuedVaultKeypass issued, File file) {
@@ -151,6 +212,99 @@ class _VaultCliAccessDialogState extends State<VaultCliAccessDialog> {
                       fontSize: AppTextSizes.body,
                       height: 1.55,
                       color: dialogScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+                    decoration: BoxDecoration(
+                      color: dialogScheme.primaryContainer.withValues(
+                        alpha: 0.35,
+                      ),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '分享 ID',
+                                    style: TextStyle(
+                                      fontSize: AppTextSizes.small,
+                                      fontWeight: FontWeight.w600,
+                                      color: dialogScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  SelectableText(
+                                    issued.record.id,
+                                    style: TextStyle(
+                                      fontFamily: 'monospace',
+                                      fontSize: AppTextSizes.small,
+                                      color: dialogScheme.onSurface,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: '复制给 LLM（含用法）',
+                              icon: const Icon(
+                                Icons.smart_toy_outlined,
+                                size: 18,
+                              ),
+                              onPressed: () => _copyPrompt(
+                                dialogContext,
+                                _buildPrompt(issued, file),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            VaultCountdownText(
+                              expiresAt: issued.record.expiresAt,
+                              prefix: '剩余 ',
+                              style: TextStyle(
+                                fontSize: AppTextSizes.small,
+                                fontWeight: FontWeight.w600,
+                                color: dialogScheme.primary,
+                              ),
+                              expiredStyle: TextStyle(
+                                fontSize: AppTextSizes.small,
+                                fontWeight: FontWeight.w600,
+                                color: dialogScheme.error,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Text(
+                              '有效至 ${formatDateTime(issued.record.expiresAt)}',
+                              style: TextStyle(
+                                fontSize: AppTextSizes.small,
+                                color: dialogScheme.onSurfaceVariant,
+                              ),
+                            ),
+                            if (issued.record.allowSecret) ...[
+                              const SizedBox(width: 10),
+                              Text(
+                                '密钥项剩余 '
+                                '${issued.record.remainingSecretReads(DateTime.now())}/'
+                                '${issued.record.secretReadLimit} 次',
+                                style: TextStyle(
+                                  fontSize: AppTextSizes.small,
+                                  color: dialogScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ],
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -228,10 +382,10 @@ class _VaultCliAccessDialogState extends State<VaultCliAccessDialog> {
                   const SizedBox(height: 4),
                   Text(
                     issued.record.allowSecret
-                        ? '这是 secret keypass：5 分钟后过期，最多读取 '
-                              '${issued.record.secretReadLimit} 次密钥项。'
-                        : '有效期至 ${formatDateTime(issued.record.expiresAt)}，'
-                              '共 ${issued.record.shares.length} 个字段。',
+                        ? '这是 secret keypass：最多读取 '
+                              '${issued.record.secretReadLimit} 次密钥项，锁箱立即失效。'
+                        : '本次分享共 ${issued.record.shares.length} 个字段；'
+                              '撤销会同时删除本地 keypass 文件。',
                     style: TextStyle(
                       fontSize: AppTextSizes.small,
                       color: dialogScheme.onSurfaceVariant,
@@ -267,21 +421,26 @@ class _VaultCliAccessDialogState extends State<VaultCliAccessDialog> {
               onPressed: () => Navigator.of(dialogContext).pop(),
               child: const Text('完成'),
             ),
-            FilledButton.icon(
+            OutlinedButton.icon(
               onPressed: () async {
                 final commands = <String>[
                   for (final share in issued.record.shares)
                     _vaultCommand(share.id, file.path),
                 ];
-                await Clipboard.setData(
-                  ClipboardData(text: commands.join('\n')),
+                await _copyPrompt(
+                  dialogContext,
+                  commands.join('\n'),
+                  message: '已复制读取命令（不含明文口令）',
                 );
-                if (dialogContext.mounted) {
-                  dialogContext.showAppMessage('已复制读取命令（不含明文口令）');
-                }
               },
               icon: const Icon(Icons.copy_rounded, size: 18),
               label: const Text('复制读取命令'),
+            ),
+            FilledButton.icon(
+              onPressed: () =>
+                  _copyPrompt(dialogContext, _buildPrompt(issued, file)),
+              icon: const Icon(Icons.smart_toy_outlined, size: 18),
+              label: const Text('复制给 LLM'),
             ),
           ],
         );
@@ -396,6 +555,15 @@ class _VaultCliAccessDialogState extends State<VaultCliAccessDialog> {
                 for (final keypass in keypasses)
                   _KeypassTile(
                     keypass: keypass,
+                    executable: _executable,
+                    keypassFile: File(
+                      p.join(
+                        widget.dataDirectory.path,
+                        'vault',
+                        'keypasses',
+                        '${keypass.id}.keypass',
+                      ),
+                    ),
                     onRevoke: _busy ? null : () => unawaited(_revoke(keypass)),
                   ),
               const SizedBox(height: 14),
@@ -425,10 +593,27 @@ class _VaultCliAccessDialogState extends State<VaultCliAccessDialog> {
 }
 
 class _KeypassTile extends StatelessWidget {
-  const _KeypassTile({required this.keypass, required this.onRevoke});
+  const _KeypassTile({
+    required this.keypass,
+    required this.executable,
+    required this.keypassFile,
+    required this.onRevoke,
+  });
 
   final VaultKeypass keypass;
+  final String executable;
+  final File keypassFile;
   final VoidCallback? onRevoke;
+
+  String _prompt() {
+    return buildVaultLlmPrompt(
+      executable: executable,
+      keypassPath: keypassFile.path,
+      keypassId: keypass.id,
+      shares: keypass.shares,
+      expiresAt: keypass.expiresAt,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -439,12 +624,15 @@ class _KeypassTile extends StatelessWidget {
         ? '已撤销'
         : keypass.isExpired(now)
         ? '已过期'
-        : '有效至 ${formatDateTime(keypass.expiresAt)}';
+        : null;
     final bits = <String>[
       '${keypass.shares.length} 个字段',
-      state,
-      if (keypass.allowSecret) 'secret · 5 分钟',
+      if (keypass.allowSecret) 'secret · 最多 ${keypass.secretReadLimit} 次',
     ];
+    final smallStyle = TextStyle(
+      fontSize: AppTextSizes.small,
+      color: scheme.onSurfaceVariant.withValues(alpha: 0.8),
+    );
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
@@ -477,15 +665,60 @@ class _KeypassTile extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  bits.join(' · '),
+                  'ID ${keypass.id}',
                   style: TextStyle(
+                    fontFamily: 'monospace',
                     fontSize: AppTextSizes.small,
-                    color: scheme.onSurfaceVariant.withValues(alpha: 0.8),
+                    color: scheme.onSurfaceVariant,
                   ),
                 ),
+                const SizedBox(height: 2),
+                Text(bits.join(' · '), style: smallStyle),
+                const SizedBox(height: 2),
+                if (active)
+                  Row(
+                    children: [
+                      Tooltip(
+                        message: '有效至 ${formatDateTime(keypass.expiresAt)}',
+                        child: VaultCountdownText(
+                          expiresAt: keypass.expiresAt,
+                          prefix: '剩余 ',
+                          style: smallStyle.copyWith(
+                            color: scheme.primary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                          expiredStyle: smallStyle.copyWith(
+                            color: scheme.error,
+                          ),
+                        ),
+                      ),
+                      if (keypass.allowSecret) ...[
+                        const SizedBox(width: 8),
+                        Text(
+                          '密钥项剩余 '
+                          '${keypass.remainingSecretReads(now)}/'
+                          '${keypass.secretReadLimit} 次',
+                          style: smallStyle,
+                        ),
+                      ],
+                    ],
+                  )
+                else
+                  Text(state ?? '已失效', style: smallStyle),
               ],
             ),
           ),
+          if (active)
+            IconButton(
+              tooltip: '复制给 LLM（含用法）',
+              icon: const Icon(Icons.smart_toy_outlined, size: 18),
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: _prompt()));
+                if (context.mounted) {
+                  context.showAppMessage('已复制给 LLM 的使用说明');
+                }
+              },
+            ),
           if (active)
             TextButton(
               onPressed: onRevoke,

@@ -384,6 +384,8 @@ class VaultCliKeypassStore extends ChangeNotifier {
         stackTrace: stackTrace,
       );
     }
+    // 让首页提示条与分享列表里的剩余次数立即刷新。
+    notifyListeners();
     return updated;
   }
 

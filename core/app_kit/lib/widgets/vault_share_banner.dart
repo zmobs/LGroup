@@ -6,6 +6,7 @@ import '../core/app_confirm.dart';
 import '../core/design_tokens.dart';
 import '../core/vault_state.dart';
 import '../services/vault/vault_cli_keypass_store.dart';
+import '../services/vault/vault_cli_usage.dart';
 
 /// 保险箱对外分享状态条：只要存在有效 share/keypass 就常驻在首页顶部。
 ///
@@ -97,7 +98,7 @@ class _VaultShareBannerState extends State<VaultShareBanner> {
     final unlocked = _vaultState.unlocked;
     final parts = <String>[
       if (!unlocked) '保险箱已锁定 · 分享暂不可用' else '本次分享仅 $shares 个字段',
-      '剩余 ${_formatRemaining(earliest.difference(now))}',
+      '剩余 ${formatVaultRemaining(earliest.difference(now))}',
       if (allowSecret && secretLimit > 0) '最多 $secretLimit 次',
     ];
     final scheme = Theme.of(context).colorScheme;
@@ -132,15 +133,5 @@ class _VaultShareBannerState extends State<VaultShareBanner> {
         ),
       ),
     );
-  }
-
-  static String _formatRemaining(Duration duration) {
-    final total = duration.inSeconds < 0 ? 0 : duration.inSeconds;
-    final hours = total ~/ 3600;
-    final minutes = (total % 3600) ~/ 60;
-    final seconds = total % 60;
-    final mm = minutes.toString().padLeft(2, '0');
-    final ss = seconds.toString().padLeft(2, '0');
-    return hours > 0 ? '$hours:$mm:$ss' : '$mm:$ss';
   }
 }
