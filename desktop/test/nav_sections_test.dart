@@ -29,8 +29,8 @@ void main() {
     expect(byId[NavSectionId.backup]!.title, '备份');
     expect(byId[NavSectionId.dashboard]!.title, '数据大盘');
     expect(byId[NavSectionId.reminders]!.title, '提醒');
-    expect(byId[NavSectionId.terminalPlatforms]!.title, '终端');
-    expect(byId[NavSectionId.cloud]!.title, '分身对话');
+    expect(byId[NavSectionId.terminalPlatforms]!.title, '分身');
+    expect(byId[NavSectionId.cloud]!.title, '智能对话');
     expect(byId[NavSectionId.cloudRooms]!.title, '用户聊天室');
     expect(byId[NavSectionId.groupPosts]!.title, '组团信息');
     expect(byId[NavSectionId.brain]!.title, '智能代理');

@@ -39,9 +39,9 @@ enum NavSectionId {
 /// 数据大盘的能力在 cube 里声明、以 CLI 为第一入口，文件则是本机目录的页内浏览，
 /// 三者共性是「随程序自带」，分组按来源划分，不按执行形态划分。
 ///
-/// [NavSectionGroup.terminal] 收拢端与端之间的网络协作入口（分身对话、用户聊天室、
+/// [NavSectionGroup.terminal] 收拢端与端之间的网络协作入口（智能对话、用户聊天室、
 /// 组团信息、智能代理），界面标签叫「网络」；内部名保留 `terminal`，避免和
-/// [NavSectionId.cloud] 混淆。能力手册不是一级分区：入口在终端页头按钮（分身端在设置页
+/// [NavSectionId.cloud] 混淆。能力手册不是一级分区：入口在分身页头按钮（分身端在设置页
 /// 「本机能力」）。
 ///
 /// [NavSection.group] 为 null 的分区不属于任何分组，是常驻独立入口；目前没有
@@ -219,7 +219,7 @@ const List<NavSection> kNavSections = <NavSection>[
   ),
   NavSection(
     id: NavSectionId.terminalPlatforms,
-    title: '终端',
+    title: '分身',
     outlinedIcon: Icons.devices_other_outlined,
     filledIcon: Icons.devices_other_rounded,
     group: NavSectionGroup.capability,
@@ -251,7 +251,7 @@ const List<NavSection> kNavSections = <NavSection>[
   ),
   NavSection(
     id: NavSectionId.cloud,
-    title: '分身对话',
+    title: '智能对话',
     outlinedIcon: Icons.cloud_outlined,
     filledIcon: Icons.cloud_rounded,
     requiresAccount: true,
@@ -284,7 +284,7 @@ const List<NavSection> kNavSections = <NavSection>[
   ),
 ];
 
-/// 分身端侧栏只保留「分身对话」：配对、收任务、回结果都靠它。
+/// 分身端侧栏只保留「智能对话」：配对、收任务、回结果都靠它。
 ///
 /// 分身是执行节点，不是第二套个人工作台；工程 / 插件 / 应用 / 任务中心这类
 /// 浏览与管理入口一律不进一级导航，避免出现「数据在哪台机器」的误读。

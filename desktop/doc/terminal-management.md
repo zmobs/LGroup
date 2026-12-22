@@ -198,8 +198,9 @@
 | `../lg-server/migrations/0022_terminal_seat_unification.sql` | 回填归属、去重、孤儿清理、唯一索引 |
 
 产物索引模型与客户端在 `core/satellite_core/lib/src/artifact.dart` / `artifact_index_client.dart`，
-终端页只用于选预期产物与不一致提示，不把构建信息混进卡片摘要。分发与引导安装契约见
-[satellite-cli-first-consolidation.md](./satellite-cli-first-consolidation.md) §10.1。
+分身的产物坐标属于「分身实现」（见 [satellite-implementation.md](./satellite-implementation.md)）：
+实例只引用实现与平台/架构，不存 SHA；页面不再提供预期产物选择，也不再展示顶部限额。
+分发与引导安装契约见 [satellite-cli-first-consolidation.md](./satellite-cli-first-consolidation.md) §10.1。
 
 测试：`test/terminal_platforms_page_test.dart`（页面）、`test/terminal_slots_test.dart`（模型与归组）、
 `test/install_command_panel_test.dart`（安装命令与过期态）、

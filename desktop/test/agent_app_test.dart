@@ -96,10 +96,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
   }
 
-  testWidgets('分身端侧栏只有分身对话一个分区', (tester) async {
+  testWidgets('分身端侧栏只有智能对话一个分区', (tester) async {
     await pumpApp(tester);
 
-    expect(find.text('分身对话'), findsWidgets);
+    expect(find.text('智能对话'), findsWidgets);
     // 浏览/管理型入口不再进侧栏；限定在侧栏内断言，避免误判聊天页正文。
     final sidebar = find.byType(AppSidebar);
     for (final forbidden in <String>['工程', '任务中心', '应用', '插件']) {
@@ -156,7 +156,7 @@ void main() {
     await tester.tap(find.byIcon(Icons.settings_outlined));
     await tester.pumpAndSettle();
 
-    expect(find.text('DoBuilder 分身'), findsOneWidget);
+    expect(find.text('LGroup 分身'), findsOneWidget);
     expect(find.text('运行状态'), findsOneWidget);
     expect(find.text('边界'), findsOneWidget);
     // 侧栏拿掉的只读入口收进设置页，排障状态仍可在本机查看。
@@ -183,7 +183,7 @@ void main() {
     await pumpApp(tester, warning: '钥匙串主密钥不可用，终端凭据暂时无法加密保存或解密');
 
     expect(find.textContaining('钥匙串主密钥不可用'), findsOneWidget);
-    expect(find.text('分身对话'), findsWidgets);
+    expect(find.text('智能对话'), findsWidgets);
 
     await tester.pumpWidget(const SizedBox());
   });

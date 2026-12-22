@@ -1,10 +1,10 @@
-import 'package:lgroup_satellite_core/lgroup_satellite_core.dart';
 import 'package:flutter/material.dart';
 
 import '../core/agent_platforms.dart';
 import '../core/app_feedback.dart';
 import '../core/design_tokens.dart';
-import '../core/formatters.dart';
+import '../core/satellite_implementations.dart';
+import '../core/terminal_platforms.dart';
 import '../models/terminal_slot.dart';
 
 /// 实例编辑结果：新建与编辑共用同一份表单。
@@ -12,52 +12,64 @@ class TerminalSlotFormResult {
   const TerminalSlotFormResult({
     required this.label,
     required this.platform,
+    required this.implId,
     required this.chatEnabled,
     required this.approvalMode,
+    this.arch = '',
     this.allowWriteAuto = false,
     this.allowMediumAuto = false,
-    this.expectedArtifact,
   });
 
   final String label;
   final String platform;
+
+  /// 分身实现 id：新建时选定，编辑时沿用原值（不可改）。
+  final String implId;
+
+  /// 架构：空串表示「自动」，安装机自检后取对应产物。
+  final String arch;
+
   final bool chatEnabled;
+
+  /// `confirm` / `auto` / `trust`；主终端实例固定全能，不读这个字段。
   final String approvalMode;
 
-  /// 自动审批模式下是否允许复核器放行写操作。
+  /// 是否允许自动批准写操作。
   final bool allowWriteAuto;
 
   /// 是否允许自动批准 L2（部分可逆）写操作。
   final bool allowMediumAuto;
-
-  /// 登记到实例 extra 里的预期产物；null 表示不指定（安装时取最新）。
-  final ExpectedArtifact? expectedArtifact;
 }
 
-/// 新增 / 编辑终端实例。
+/// 新增 / 编辑分身实例。
 ///
-/// 只在「终端平台」页打开：准入配置（平台、聊天通道、审批模式）属于终端身份，
-/// 不属于聊天会话。
+/// 只在「分身」页打开：准入配置（实现、平台、聊天通道、审批模式）属于
+/// 分身身份，不属于聊天会话。
+///
+/// 实现是分身的分发标准件，声明自己支持哪些 `平台 × 架构`：
+/// - 平台下拉 = 所选实现支持的平台（桌面三平台口径）；
+/// - 实现新建时可选，编辑时锁定（换实现等于换运行时，应重建实例）；
+/// - 架构默认「自动」，由安装机自检后取对应产物。
 class TerminalSlotEditorDialog extends StatefulWidget {
   const TerminalSlotEditorDialog({
     super.key,
     this.initial,
     this.initialPlatform = '',
     this.nameOnly = false,
-    this.artifacts = const <SatelliteArtifact>[],
+    this.implementations = kSatelliteImplementations,
   });
 
   /// 为空表示新建；非空表示编辑。
   final TerminalSlot? initial;
 
-  /// 新建时预填的平台（从某个平台卡片的「新增」进来就不会选错平台）。
+  /// 新建时预填的平台（从某个席位的「新增」进来就不会选错平台）。
   final String initialPlatform;
 
   /// 主终端实例：固定全能，只允许改名字。
   final bool nameOnly;
 
-  /// 服务器当前最新产物索引；用于选择预期产物（只记录 SHA，不做严格锁定）。
-  final List<SatelliteArtifact> artifacts;
+  /// 可选的分身实现；默认为当前软件已注册的实现（v1 只有官方内置）。
+  final List<SatelliteImplementation> implementations;
 
   @override
   State<TerminalSlotEditorDialog> createState() =>
@@ -66,33 +78,52 @@ class TerminalSlotEditorDialog extends StatefulWidget {
 
 class _TerminalSlotEditorDialogState extends State<TerminalSlotEditorDialog> {
   final TextEditingController _label = TextEditingController();
+  late String _implId;
   late String _platform;
+  late String _arch;
   late bool _chatEnabled;
   late String _approvalMode;
   late bool _allowWriteAuto;
   late bool _allowMediumAuto;
-  ExpectedArtifact? _expectedArtifact;
 
   @override
   void initState() {
     super.initState();
     final initial = widget.initial;
-    _expectedArtifact = ExpectedArtifact.fromExtra(initial?.extra);
     _label.text = initial?.label ?? '';
-    _platform =
-        initial?.platform ??
-        (widget.initialPlatform.isNotEmpty
-            ? widget.initialPlatform
-            : _defaultPlatform());
+    if (initial != null) {
+      _implId = initial.implId;
+      _platform = initial.platform;
+      _arch = initial.arch;
+    } else {
+      final impl = _defaultImplementation();
+      _implId = impl.id;
+      _arch = '';
+      _platform = widget.initialPlatform.isNotEmpty &&
+              impl.supports(widget.initialPlatform)
+          ? widget.initialPlatform
+          : _defaultPlatformOf(impl);
+    }
     _chatEnabled = initial?.chatEnabled ?? true;
     _approvalMode = initial?.approvalMode ?? 'confirm';
     _allowWriteAuto = initial?.allowWriteAuto ?? false;
     _allowMediumAuto = initial?.allowMediumAuto ?? false;
   }
 
-  static String _defaultPlatform() {
-    for (final platform in kAgentPlatforms) {
-      if (platform.ready) {
+  /// 当前选中的实现；实例引用了未知实现时按官方实现展示，不允许静默改写。
+  SatelliteImplementation? get _impl => satelliteImplementationById(_implId);
+
+  SatelliteImplementation _defaultImplementation() {
+    if (widget.implementations.isEmpty) {
+      return kOfficialSatelliteImplementation;
+    }
+    return widget.implementations.first;
+  }
+
+  /// 实现支持的平台按桌面口径排序（macOS → Linux → Windows）。
+  static String _defaultPlatformOf(SatelliteImplementation implementation) {
+    for (final platform in kSatelliteTerminalPlatforms) {
+      if (implementation.supports(platform.id)) {
         return platform.id;
       }
     }
@@ -105,113 +136,60 @@ class _TerminalSlotEditorDialogState extends State<TerminalSlotEditorDialog> {
     super.dispose();
   }
 
-  List<SatelliteArtifact> _agentArtifactsFor(String platform) {
-    final seen = <String>{};
-    final list =
-        widget.artifacts
-            .where(
-              (a) =>
-                  a.kind == 'agent' &&
-                  a.platform == platform &&
-                  a.sha.isNotEmpty &&
-                  seen.add('${a.arch}|${a.sha}'),
-            )
-            .toList()
-          ..sort((a, b) => b.builtAt.compareTo(a.builtAt));
-    return list;
-  }
-
-  String _artifactLabel(SatelliteArtifact artifact) {
-    final parts = <String>[artifact.arch.toUpperCase(), artifact.shortSha];
-    final time = artifact.builtAtTime;
-    if (time != null) {
-      parts.add('${time.year}-${twoDigits(time.month)}-${twoDigits(time.day)}');
+  /// 平台选项：实现支持的平台 + 存量实例当前平台（只读保留）。
+  List<TerminalPlatform> _platformOptions(SatelliteImplementation? impl) {
+    final options = <TerminalPlatform>[
+      for (final platform in kSatelliteTerminalPlatforms)
+        if (impl != null && impl.supports(platform.id)) platform,
+    ];
+    final current = terminalPlatformById(_platform);
+    if (_platform.isNotEmpty &&
+        current != null &&
+        !options.any((platform) => platform.id == current.id)) {
+      options.add(current);
     }
-    return parts.join(' · ');
+    return options;
   }
 
-  Widget _buildArtifactPicker(ColorScheme scheme) {
-    final artifacts = _agentArtifactsFor(_platform);
-    final selectedKey = _expectedArtifact == null
+  /// 平台是否还能改：新建可改；编辑只允许在实现支持的平台之间改。
+  bool get _canChangePlatform {
+    final impl = _impl;
+    if (impl == null) {
+      return false;
+    }
+    if (widget.initial == null) {
+      return true;
+    }
+    return _platformOptions(impl).length > 1;
+  }
+
+  String _platformHint(SatelliteImplementation? impl) {
+    if (_platform.isEmpty) {
+      return '';
+    }
+    if (impl != null && !impl.supports(_platform)) {
+      return '当前实现不支持 ${terminalPlatformById(_platform)?.label ?? _platform}；'
+          '旧实例可保留查看，新建请换一个平台。';
+    }
+    final platform = agentPlatformById(_platform);
+    if (platform == null) {
+      return '';
+    }
+    if (!platform.ready) {
+      return platform.reason;
+    }
+    return platform.installHint.isEmpty
         ? ''
-        : '${_expectedArtifact!.arch}|${_expectedArtifact!.sha}';
-    final missingSelected =
-        selectedKey.isNotEmpty &&
-        !artifacts.any((a) => '${a.arch}|${a.sha}' == selectedKey);
-    final hint = artifacts.isEmpty
-        ? '暂未读取到该平台的产物索引；可先不指定，安装时自动取最新。'
-        : '只记录预期 SHA；安装后若与服务器最新产物不一致会给出提示。不指定则安装时取最新。';
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        DropdownButtonFormField<String>(
-          key: ValueKey<String>(
-            'artifact-$_platform-${widget.initial?.id ?? ''}',
-          ),
-          initialValue: selectedKey,
-          isExpanded: true,
-          decoration: const InputDecoration(
-            labelText: '分身构建产物',
-            border: OutlineInputBorder(),
-            isDense: true,
-          ),
-          items: <DropdownMenuItem<String>>[
-            const DropdownMenuItem<String>(
-              value: '',
-              child: Text('不指定（安装时取最新）'),
-            ),
-            for (final artifact in artifacts)
-              DropdownMenuItem<String>(
-                value: '${artifact.arch}|${artifact.sha}',
-                child: Text(_artifactLabel(artifact)),
-              ),
-            if (missingSelected)
-              DropdownMenuItem<String>(
-                value: selectedKey,
-                child: Text(
-                  '${_expectedArtifact!.arch.toUpperCase()} · '
-                  '${_expectedArtifact!.shortSha}（已不在服务器最新列表）',
-                ),
-              ),
-          ],
-          onChanged: (value) {
-            setState(() {
-              if (value == null || value.isEmpty) {
-                _expectedArtifact = null;
-                return;
-              }
-              final picked = artifacts
-                  .where((a) => '${a.arch}|${a.sha}' == value)
-                  .toList();
-              if (picked.isNotEmpty) {
-                _expectedArtifact = ExpectedArtifact(
-                  platform: _platform,
-                  arch: picked.first.arch,
-                  sha: picked.first.sha,
-                );
-              } else if (_expectedArtifact != null) {
-                final current = _expectedArtifact!;
-                _expectedArtifact = ExpectedArtifact(
-                  platform: _platform,
-                  arch: current.arch,
-                  sha: current.sha,
-                );
-              }
-            });
-          },
-        ),
-        Padding(
-          padding: const EdgeInsets.only(top: AppSpacing.xs),
-          child: Text(
-            hint,
-            style: TextStyle(
-              fontSize: AppTextSizes.small,
-              color: scheme.onSurfaceVariant,
-            ),
-          ),
-        ),
-      ],
-    );
+        : 'Agent 安装：${platform.installHint}';
+  }
+
+  /// 平台被实现支持时，架构下拉取该实现的架构矩阵；
+  /// 只有一个架构时不占位（例如官方 Windows 只有 x64）。
+  List<String> _archOptions(SatelliteImplementation? impl) {
+    if (impl == null || _platform.isEmpty) {
+      return const <String>[];
+    }
+    return impl.archesFor(_platform);
   }
 
   @override
@@ -266,11 +244,12 @@ class _TerminalSlotEditorDialogState extends State<TerminalSlotEditorDialog> {
                 TerminalSlotFormResult(
                   label: label,
                   platform: initial.platform,
+                  implId: initial.implId,
+                  arch: initial.arch,
                   chatEnabled: initial.chatEnabled,
                   approvalMode: initial.approvalMode,
                   allowWriteAuto: initial.allowWriteAuto,
                   allowMediumAuto: initial.allowMediumAuto,
-                  expectedArtifact: ExpectedArtifact.fromExtra(initial.extra),
                 ),
               );
             },
@@ -279,10 +258,13 @@ class _TerminalSlotEditorDialogState extends State<TerminalSlotEditorDialog> {
         ],
       );
     }
-    final selected = agentPlatformById(_platform);
-    // 已有实例如果落在未实现平台，只允许查看，不允许再改平台。
-    final canChangePlatform =
-        widget.initial == null || (selected?.ready ?? false);
+    final impl = _impl;
+    final platformOptions = _platformOptions(impl);
+    final archOptions = _archOptions(impl);
+    final showArchField = archOptions.length > 1;
+    final platformHint = _platformHint(impl);
+    final platformSupported =
+        impl != null && (_platform.isEmpty || impl.supports(_platform));
     return AlertDialog(
       title: Text(widget.initial == null ? '新增分身实例' : '编辑分身实例'),
       content: SizedBox(
@@ -305,7 +287,61 @@ class _TerminalSlotEditorDialogState extends State<TerminalSlotEditorDialog> {
               ),
               const SizedBox(height: AppSpacing.md),
               DropdownButtonFormField<String>(
-                initialValue: _platform,
+                initialValue: _implId,
+                decoration: const InputDecoration(
+                  labelText: '分身实现',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                items: <DropdownMenuItem<String>>[
+                  for (final implementation in widget.implementations)
+                    DropdownMenuItem<String>(
+                      value: implementation.id,
+                      child: Text(
+                        implementation.isBuiltin
+                            ? implementation.name
+                            : '${implementation.name}（自注册）',
+                      ),
+                    ),
+                  if (impl == null)
+                    DropdownMenuItem<String>(
+                      value: _implId,
+                      enabled: false,
+                      child: Text('未知实现（$_implId）'),
+                    ),
+                ],
+                // 实现在新建时选定，编辑时不可更改：换实现等于换运行时。
+                onChanged: widget.initial == null
+                    ? (value) {
+                        if (value == null || value == _implId) {
+                          return;
+                        }
+                        final next = satelliteImplementationById(value);
+                        setState(() {
+                          _implId = value;
+                          _arch = '';
+                          if (next != null && !next.supports(_platform)) {
+                            _platform = _defaultPlatformOf(next);
+                          }
+                        });
+                      }
+                    : null,
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.xs),
+                child: Text(
+                  widget.initial == null
+                      ? '实现是分身的分发标准件，决定可选的平台与架构；保存后不可更改。'
+                      : '实现已固定；如需更换，请删除后重建实例。',
+                  style: TextStyle(
+                    fontSize: AppTextSizes.small,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              DropdownButtonFormField<String>(
+                initialValue: _platform.isEmpty ? '' : _platform,
                 decoration: const InputDecoration(
                   labelText: '平台',
                   border: OutlineInputBorder(),
@@ -319,54 +355,75 @@ class _TerminalSlotEditorDialogState extends State<TerminalSlotEditorDialog> {
                       enabled: false,
                       child: Text('未指定（旧实例）'),
                     ),
-                  for (final platform in kAgentPlatforms)
+                  for (final platform in platformOptions)
                     DropdownMenuItem<String>(
                       value: platform.id,
-                      enabled: platform.ready || platform.id == _platform,
-                      child: Text(
-                        platform.ready
-                            ? platform.label
-                            : '${platform.label}（未实现）',
-                      ),
+                      child: Text(platform.label),
                     ),
                 ],
-                onChanged: canChangePlatform
+                onChanged: _canChangePlatform
                     ? (value) {
-                        if (value != null) {
-                          setState(() {
-                            if (value != _platform) {
-                              _platform = value;
-                              _expectedArtifact = null;
-                            }
-                          });
+                        if (value == null || value == _platform) {
+                          return;
                         }
+                        setState(() {
+                          _platform = value;
+                          final arches = impl?.archesFor(value) ?? const <String>[];
+                          if (_arch.isNotEmpty && !arches.contains(_arch)) {
+                            _arch = '';
+                          }
+                        });
                       }
                     : null,
               ),
-              if (selected != null && !selected.ready)
+              if (platformHint.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: AppSpacing.xs),
                   child: Text(
-                    selected.reason,
+                    platformHint,
                     style: TextStyle(
                       fontSize: AppTextSizes.small,
-                      color: scheme.error,
+                      color: platformSupported
+                          ? scheme.onSurfaceVariant
+                          : scheme.error,
                     ),
                   ),
-                )
-              else if (selected != null && selected.installHint.isNotEmpty)
+                ),
+              if (showArchField) ...<Widget>[
+                const SizedBox(height: AppSpacing.md),
+                DropdownButtonFormField<String>(
+                  initialValue: _arch,
+                  decoration: const InputDecoration(
+                    labelText: '架构',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  items: <DropdownMenuItem<String>>[
+                    const DropdownMenuItem<String>(
+                      value: '',
+                      child: Text('自动（安装机自检）'),
+                    ),
+                    for (final arch in archOptions)
+                      DropdownMenuItem<String>(
+                        value: arch,
+                        child: Text(satelliteArchLabel(arch)),
+                      ),
+                  ],
+                  onChanged: (value) =>
+                      setState(() => _arch = value ?? ''),
+                ),
                 Padding(
                   padding: const EdgeInsets.only(top: AppSpacing.xs),
                   child: Text(
-                    'Agent 安装：${selected.installHint}',
+                    '自动时由安装机上报的架构决定下载哪一份产物；'
+                    '为别的机器准备安装包时可手动指定。',
                     style: TextStyle(
                       fontSize: AppTextSizes.small,
                       color: scheme.onSurfaceVariant,
                     ),
                   ),
                 ),
-              const SizedBox(height: AppSpacing.md),
-              _buildArtifactPicker(scheme),
+              ],
               const SizedBox(height: AppSpacing.sm),
               SwitchListTile(
                 value: _chatEnabled,
@@ -445,22 +502,31 @@ class _TerminalSlotEditorDialogState extends State<TerminalSlotEditorDialog> {
         FilledButton(
           onPressed: () {
             final label = _label.text.trim();
-            final platform = agentPlatformById(_platform);
             if (label.isEmpty) {
               context.showAppMessage('请填写分身名称');
               return;
             }
+            if (impl == null) {
+              context.showAppMessage('该分身实现未注册，不能创建实例');
+              return;
+            }
             final keepExistingPlatform =
                 widget.initial != null && widget.initial!.platform == _platform;
-            if (platform == null ||
-                (!platform.ready && !keepExistingPlatform)) {
-              context.showAppMessage('该平台暂无无头 Agent，暂不能创建实例');
+            if (_platform.isEmpty ||
+                (!impl.supports(_platform) && !keepExistingPlatform)) {
+              context.showAppMessage('该实现不支持所选平台，请重新选择');
+              return;
+            }
+            if (_arch.isNotEmpty && !impl.archesFor(_platform).contains(_arch)) {
+              context.showAppMessage('该实现不支持所选架构，请重新选择');
               return;
             }
             Navigator.of(context).pop(
               TerminalSlotFormResult(
                 label: label,
                 platform: _platform,
+                implId: impl.id,
+                arch: _arch,
                 chatEnabled: _chatEnabled,
                 approvalMode: _approvalMode,
                 allowWriteAuto: _approvalMode == 'auto' && _allowWriteAuto,
@@ -468,7 +534,6 @@ class _TerminalSlotEditorDialogState extends State<TerminalSlotEditorDialog> {
                     _approvalMode == 'auto' &&
                     _allowWriteAuto &&
                     _allowMediumAuto,
-                expectedArtifact: _expectedArtifact,
               ),
             );
           },

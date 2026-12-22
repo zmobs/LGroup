@@ -440,7 +440,7 @@ void main() {
       );
     });
 
-    test('新增实例提交名称、平台与预期产物 extra', () async {
+    test('新增实例提交名称、平台与分身实现 extra', () async {
       late http.Request captured;
       final client = MockClient((request) async {
         captured = request;
@@ -456,10 +456,8 @@ void main() {
       });
       final extra = <String, String>{
         'rustdesk.id': '123456789',
-        'artifact.platform': 'linux',
-        'artifact.arch': 'x64',
-        'artifact.kind': 'agent',
-        'artifact.sha': 'abcdef1234567890',
+        'impl': 'official',
+        'arch': 'x64',
       };
       final slot = await PairingService(client: client).createSlot(
         credentials: credentials,
@@ -473,7 +471,8 @@ void main() {
       expect(slot?.botId, 'bot_new');
       expect(slot?.allowWriteAuto, isTrue);
       expect(slot?.extra, isNot(same(extra)), reason: '返回值应是不可变副本');
-      expect(slot?.extra['artifact.sha'], 'abcdef1234567890');
+      expect(slot?.extra['impl'], 'official');
+      expect(slot?.extra['arch'], 'x64');
       expect(slot?.extra['rustdesk.id'], '123456789');
       expect(captured.method, 'POST');
       final body = jsonDecode(captured.body) as Map<String, dynamic>;

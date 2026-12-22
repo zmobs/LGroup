@@ -709,7 +709,7 @@ void main() {
     expect(find.text('Windows'), findsOneWidget);
 
     // 分身去掉平台分组，直接网格展示 4 个空席位。
-    expect(find.text('分身'), findsOneWidget);
+    expect(find.text('分身网格'), findsOneWidget);
     expect(find.text('Mac mini'), findsNothing);
     expect(find.text('空席位'), findsNWidgets(4));
     expect(find.text('添加分身'), findsNWidgets(4));
@@ -717,7 +717,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('账号资源卡显示主终端与分身配额、在线数和激活摘要', (tester) async {
+  testWidgets('页面只展示主终端席位与分身网格，不再展示限额', (tester) async {
     useLargeSurface(tester);
     final chat = _FakeChatService(
       <ChatDeviceStatus>[
@@ -795,29 +795,29 @@ void main() {
     );
     await pumpPage(tester);
 
-    expect(find.text('当前账号'), findsOneWidget);
-    expect(find.text('主终端实例'), findsOneWidget);
-    expect(find.text('分身实例'), findsOneWidget);
-    expect(find.text('2 / 2'), findsOneWidget);
-    expect(find.text('2 / 4'), findsOneWidget);
-    expect(find.textContaining('在线 2 · 激活：主力端 PC'), findsOneWidget);
-    expect(find.textContaining('在线 1 台'), findsOneWidget);
+    expect(find.text('主终端席位'), findsOneWidget);
+    expect(find.text('分身网格'), findsOneWidget);
+    // 顶部限额卡已移除：不再出现账号资源、配额与激活摘要。
+    expect(find.text('当前账号'), findsNothing);
+    expect(find.text('主终端实例'), findsNothing);
+    expect(find.text('分身实例'), findsNothing);
     // 主终端实例行：激活者标「激活」，另一台在线主终端标「待机」。
     expect(find.text('激活'), findsOneWidget);
     expect(find.text('待机'), findsOneWidget);
+    // 账号资源卡的说明文字随卡一起移除。
     expect(
-      find.textContaining('账号拥有全部终端实例：主终端负责解析、派发与审批，分身负责执行任务。'),
-      findsOneWidget,
+      find.textContaining('账号拥有全部终端实例'),
+      findsNothing,
     );
     expect(find.text('主终端席位'), findsOneWidget);
     expect(find.text('桌面主终端'), findsOneWidget);
     expect(find.text('移动主终端'), findsOneWidget);
-    expect(find.text('分身'), findsOneWidget);
+    expect(find.text('分身网格'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('账号资源卡展示账号标识与账号页入口', (tester) async {
+  testWidgets('账号资源卡已移除：不再展示账号标识与账号页入口', (tester) async {
     useLargeSurface(tester);
     await tester.pumpWidget(
       buildPage(
@@ -828,8 +828,9 @@ void main() {
     );
     await pumpPage(tester);
 
-    expect(find.text('usr_owner'), findsOneWidget);
-    expect(find.text('账号页'), findsOneWidget);
+    expect(find.text('当前账号'), findsNothing);
+    expect(find.text('usr_owner'), findsNothing);
+    expect(find.text('账号页'), findsNothing);
 
     await tester.pumpWidget(const SizedBox());
   });
@@ -861,14 +862,17 @@ void main() {
     );
     await pumpPage(tester);
 
-    expect(find.textContaining('账号下的桌面终端 / 移动终端 / 分身'), findsOneWidget);
-    expect(find.text('2 / 4'), findsOneWidget);
+    expect(
+      find.textContaining('账号下的分身实例：选择实现、分配平台、下发安装'),
+      findsOneWidget,
+    );
+    expect(find.text('2 / 4'), findsNothing);
     expect(find.textContaining('已满'), findsNothing);
 
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('实例已满时点「新增分身」直接拦截，不打开表单', (tester) async {
+  testWidgets('实例已满时「新增分身」置灰，不打开表单', (tester) async {
     useLargeSurface(tester);
     await tester.pumpWidget(
       buildPage(
@@ -894,13 +898,14 @@ void main() {
     );
     await pumpPage(tester);
 
-    expect(find.text('4 / 4'), findsOneWidget);
+    // 满额时按钮置灰：不再展示 4/4 限额，也不弹表单。
+    expect(find.text('4 / 4'), findsNothing);
+    final addButton = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, '新增分身'),
+    );
+    expect(addButton.onPressed, isNull);
     await tester.tap(find.text('新增分身'));
     await tester.pump();
-    expect(
-      find.text('分身实例已满：每个账号最多 4 个分身实例。先在实例菜单里删除一个旧实例，再新增。'),
-      findsOneWidget,
-    );
     expect(find.text('新增分身实例'), findsNothing);
 
     await tester.pumpWidget(const SizedBox());
@@ -1071,7 +1076,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('新增分身实例可选预期产物，创建后自动生成一键安装命令并带入架构', (tester) async {
+  testWidgets('新增分身实例选择实现与架构，创建后自动生成一键安装命令并带入架构', (tester) async {
     useLargeSurface(tester);
     const sha = 'abcdef1234567890abcdef1234567890abcdef12';
     final copied = <String>[];
@@ -1156,11 +1161,11 @@ void main() {
     await pumpPage(tester);
     expect(find.text('新增分身实例'), findsOneWidget);
     await tester.enterText(find.byType(TextField).first, '新 Mac');
-    await tester.tap(find.byKey(const ValueKey<String>('artifact-macos-')));
+    // 平台保持 macOS；架构默认「自动」，这里手选 arm64 验证命令带入 --arch。
+    await tester.tap(find.text('自动（安装机自检）'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('ARM64 · abcdef1 · 2026-12-20'), findsOneWidget);
-    await tester.tap(find.text('ARM64 · abcdef1 · 2026-12-20'));
+    await tester.tap(find.text('arm64'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
@@ -1171,10 +1176,8 @@ void main() {
 
     expect(createdBodies, hasLength(1));
     expect(createdBodies.single['extra'], <String, String>{
-      'artifact.platform': 'macos',
-      'artifact.arch': 'arm64',
-      'artifact.kind': 'agent',
-      'artifact.sha': sha,
+      'impl': 'official',
+      'arch': 'arm64',
     });
     expect(offerBodies, hasLength(1));
     expect(offerBodies.single['slotId'], 'slot_new');
@@ -1202,6 +1205,9 @@ void main() {
             'platform': 'macos',
             'terminalId': 'term_mac',
             'status': 'offline',
+            // 设备自报版本是 `0.1.0+<shortSha>.<date>` 形式，比对取 + 后的提交号。
+            'version': '0.1.0+1111111.20261220',
+            // 旧版预期产物字段保留：新界面应忽略它，只看设备上报版本。
             'extra': <String, String>{
               'artifact.platform': 'macos',
               'artifact.arch': 'arm64',
@@ -1227,11 +1233,12 @@ void main() {
     );
     await pumpPage(tester);
 
-    expect(find.text('产物不一致'), findsOneWidget);
+    expect(find.text('版本落后'), findsOneWidget);
 
     await tester.tap(find.text('Mac mini'), warnIfMissed: false);
     await pumpPage(tester);
-    expect(find.text('预期产物 1111111，服务器当前最新是 abcdef1'), findsOneWidget);
+    // 实例不再记录预期产物 SHA：卡片与详情里不再出现「预期产物」。
+    expect(find.textContaining('预期产物'), findsNothing);
 
     await tester.pumpWidget(const SizedBox());
   });

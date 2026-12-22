@@ -12,6 +12,7 @@ import 'package:lgroup_app_kit/core/app_feedback.dart';
 import 'package:lgroup_app_kit/core/app_logger.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/core/formatters.dart';
+import 'package:lgroup_app_kit/core/satellite_implementations.dart';
 import 'package:lgroup_app_kit/core/terminal_platforms.dart';
 import 'package:lgroup_app_kit/models/chat_models.dart';
 import 'package:lgroup_app_kit/models/terminal_slot.dart';
@@ -498,33 +499,6 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     }
   }
 
-  /// 与最新产物不一致（或产物不唯一）的分身数量，用于页面顶部提示。
-  int get _versionAttentionCount {
-    if (_artifacts.isEmpty) {
-      return 0;
-    }
-    var count = 0;
-    for (final slot in _slots) {
-      if (slot.isPrimary || slot.isRevoked) {
-        continue;
-      }
-      if ((slot.terminalId ?? '').isEmpty) {
-        continue;
-      }
-      final check = resolvePlatformDrift(
-        label: slot.deviceName,
-        platform: slot.platform,
-        versionLabel: slot.version,
-        artifacts: _artifacts,
-      );
-      if (check.state == SatelliteVersionState.mismatch ||
-          check.state == SatelliteVersionState.ambiguous) {
-        count++;
-      }
-    }
-    return count;
-  }
-
   /// 现在是不是本机持权。
   bool get _selfHoldsControl => _chat?.holdsControl ?? false;
 
@@ -607,12 +581,24 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     return null;
   }
 
-  ExpectedArtifactCheck _artifactCheckFor(TerminalSlot slot) {
-    return checkExpectedArtifact(
-      expected: ExpectedArtifact.fromExtra(slot.extra),
-      platform: slot.platform,
-      artifacts: _artifacts,
-    );
+  /// 这台实例是否落后于本平台最新产物（版本对齐只看设备上报的提交号）。
+  ///
+  /// 席位不存 SHA，也不存版本：SHA 属于实现产物，随构建变；这里只把设备
+  /// 上报的版本和服务器最新产物做一次比对。
+  bool _versionOutdated(TerminalSlot slot) {
+    if (slot.isPrimary || slot.isRevoked) {
+      return false;
+    }
+    if ((slot.terminalId ?? '').isEmpty) {
+      return false;
+    }
+    return resolvePlatformDrift(
+          label: slot.deviceName,
+          platform: slot.platform,
+          versionLabel: slot.version,
+          artifacts: _artifacts,
+        ).state ==
+        SatelliteVersionState.mismatch;
   }
 
   ChatDeviceStatus? _deviceFor(TerminalSlot slot) {
@@ -696,7 +682,6 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
       context: context,
       builder: (dialogContext) => TerminalSlotEditorDialog(
         initialPlatform: platform,
-        artifacts: _artifacts,
       ),
     );
     if (values == null || !mounted) {
@@ -713,9 +698,10 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
         approvalMode: values.approvalMode,
         allowWriteAuto: values.allowWriteAuto,
         allowMediumAuto: values.allowMediumAuto,
-        extra: mergeExpectedArtifactExtra(
+        extra: satelliteSlotExtra(
           const <String, String>{},
-          values.expectedArtifact,
+          implId: values.implId,
+          arch: values.arch,
         ),
       );
       if (!mounted) {
@@ -806,7 +792,6 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
       builder: (dialogContext) => TerminalSlotEditorDialog(
         initial: slot,
         nameOnly: slot.isPrimary,
-        artifacts: _artifacts,
       ),
     );
     if (values == null || !mounted) {
@@ -825,7 +810,11 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
         allowMediumAuto: values.allowMediumAuto,
         extra: slot.isPrimary
             ? null
-            : mergeExpectedArtifactExtra(slot.extra, values.expectedArtifact),
+            : satelliteSlotExtra(
+                slot.extra,
+                implId: values.implId,
+                arch: values.arch,
+              ),
       );
       if (!mounted) {
         return;
@@ -854,7 +843,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
       serverUrl: serverUrl,
       platform: slot.platform,
       code: code.code,
-      arch: ExpectedArtifact.fromExtra(slot.extra)?.arch ?? '',
+      arch: slot.arch,
     );
     if (command.isNotEmpty) {
       await Clipboard.setData(ClipboardData(text: command));
@@ -1414,7 +1403,12 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
               isSelf: slot.boundToTerminal(selfTerminalId),
               device: _deviceFor(slot),
               complexTasks: _complexTasksFor(slot),
-              artifactCheck: _artifactCheckFor(slot),
+              versionCheck: resolvePlatformDrift(
+                label: slot.deviceName,
+                platform: slot.platform,
+                versionLabel: slot.version,
+                artifacts: _artifacts,
+              ),
               onOpenComplexTask: widget.onOpenComplexTask == null
                   ? null
                   : (id) {
@@ -1466,8 +1460,6 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
           versionLabel: slot.version,
           artifacts: _artifacts,
         ),
-        expectedArtifact: ExpectedArtifact.fromExtra(slot.extra),
-        artifactCheck: _artifactCheckFor(slot),
         platform:
             terminalPlatformById(slot.groupingPlatform) ??
             TerminalPlatform(
@@ -1575,26 +1567,15 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     final satelliteRemaining = satelliteLimit > satelliteActiveSlots.length
         ? satelliteLimit - satelliteActiveSlots.length
         : 0;
-    final primaryUsed = primarySlots.length;
-    final primaryLimit = _limits?.primaries ?? 2;
-    final primaryOnlineCount = primarySlots
-        .where((slot) => slot.isOnline)
-        .length;
-    final satelliteOnlineCount = satelliteActiveSlots
-        .where((slot) => slot.isOnline)
-        .length;
     final holderTerminalId = _chat?.control.holderTerminalId ?? '';
     final holderOnline = _chat?.control.holderOnline ?? false;
-    final accountUser = widget.account?.user;
-    final showAccountScope =
-        _hasCredentials || (widget.account?.signedIn ?? false);
     final satelliteCells = <Widget>[
       for (final slot in satelliteActiveSlots)
         _SatelliteSlotCard(
           slot: slot,
           isSelf: slot.boundToTerminal(selfTerminalId),
           device: _deviceFor(slot),
-          artifactWarning: _artifactCheckFor(slot).isWarning,
+          versionOutdated: _versionOutdated(slot),
           onTap: () => unawaited(_showSlotActions(slot)),
         ),
       if (_hasCredentials)
@@ -1609,7 +1590,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
           slot: slot,
           isSelf: slot.boundToTerminal(selfTerminalId),
           device: _deviceFor(slot),
-          artifactWarning: _artifactCheckFor(slot).isWarning,
+          versionOutdated: _versionOutdated(slot),
           onTap: () => unawaited(_showSlotActions(slot)),
         ),
     ];
@@ -1619,8 +1600,8 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           PageHeader(
-            title: '终端',
-            subtitle: '账号下的桌面终端 / 移动终端 / 分身',
+            title: '分身',
+            subtitle: '账号下的分身实例：选择实现、分配平台、下发安装',
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
@@ -1638,7 +1619,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
                 ),
                 const SizedBox(width: AppSpacing.sm),
                 FilledButton.icon(
-                  onPressed: _busy || !_hasCredentials
+                  onPressed: _busy || !_hasCredentials || _quota.isFull
                       ? null
                       : () => unawaited(_createSlot()),
                   icon: const Icon(Icons.add_rounded, size: 16),
@@ -1652,21 +1633,6 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
             child: ListView(
               padding: const EdgeInsets.only(bottom: AppSpacing.sm),
               children: [
-                if (showAccountScope)
-                  _AccountScopeCard(
-                    scheme: scheme,
-                    email: accountUser?.email ?? '',
-                    fallbackLabel: _credentials?.userId ?? '',
-                    onOpenAccount: widget.onOpenAccount,
-                    primaryUsed: primaryUsed,
-                    primaryLimit: primaryLimit,
-                    primaryOnlineCount: primaryOnlineCount,
-                    activeLabel: _controlHolderLabel,
-                    activeOnline: holderOnline,
-                    satelliteUsed: _quota.used,
-                    satelliteLimit: _quota.satellites,
-                    satelliteOnlineCount: satelliteOnlineCount,
-                  ),
                 if (_loading)
                   const Padding(
                     padding: EdgeInsets.only(bottom: AppSpacing.md),
@@ -1697,7 +1663,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
                     scheme: scheme,
                     icon: Icons.cloud_off_outlined,
                     text:
-                        '本机还没有终端凭据：先在「分身对话」页接入，'
+                        '本机还没有终端凭据：先在「智能对话」页接入，'
                         '回来后这里才会显示各平台的实例。',
                   ),
                 if (noSlots) _EmptyStateCard(scheme: scheme),
@@ -1706,14 +1672,6 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
                     scheme: scheme,
                     connected: _cloudConnected,
                     onConnect: () => unawaited(_chat!.connect()),
-                  ),
-                if (_hasCredentials && _quota.isFull)
-                  _InfoBanner(
-                    scheme: scheme,
-                    icon: Icons.inventory_2_outlined,
-                    text:
-                        '分身实例已满（${_quota.used}/${_quota.satellites}）：'
-                        '删除一个旧实例后才能新增或恢复实例。',
                   ),
                 if (_hasCredentials && _chat != null && _selfIsPrimary)
                   _ControlLeaseBar(
@@ -1778,28 +1736,22 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
                 _SectionLabel(
                   scheme: scheme,
                   icon: Icons.devices_other_rounded,
-                  text: '分身',
+                  text: '分身网格',
                   description:
-                      '分身实例：账号下最多 4 个，网格一行展示 4 个；'
-                      '点空席位的「添加分身」占用席位，生成安装命令后由分身设备接入，负责执行任务。',
+                      '每个实例都属于一个分身实现；实现决定可选的平台与架构。'
+                      '点空席位的「添加分身」新建实例，生成安装命令后由分身设备接入，负责执行任务。',
                 ),
-                if (_versionAttentionCount > 0)
-                  _InfoBanner(
-                    scheme: scheme,
-                    icon: Icons.system_update_alt_rounded,
-                    text:
-                        '有 $_versionAttentionCount 台分身与最新产物不一致：'
-                        '在设备「详情」里看版本对齐，或运行 dobuilder-version check 查看全部。',
-                  ),
                 _SlotGrid(children: satelliteCells),
                 const SizedBox(height: AppSpacing.sm),
                 _InfoBanner(
                   scheme: scheme,
                   icon: Icons.info_outline_rounded,
                   text:
-                      '平台是产物目录，实例是账号下的席位：主终端负责解析、派发与审批（移动主终端固定优先为控制器），'
-                      '分身实例负责执行任务。角色由构建产物决定，运行期不能切换；点主终端行展开配对与操作，'
-                      '点分身卡片弹出安装与操作，主机、版本等身份信息在「详情」里。',
+                      '一个分身实现对应一份可分发的分身程序，实例是账号下的席位：'
+                      '主终端负责解析、派发与审批（移动主终端固定优先为控制器），'
+                      '分身实例负责执行任务。实现声明支持的平台与架构，新建时选定后不可更换；'
+                      '产物 SHA256 属于实现，下载时校验。点主终端行展开配对与操作，'
+                      '点分身卡片弹出安装与操作，实现、版本等身份信息在「详情」里。',
                 ),
               ],
             ),
@@ -2118,14 +2070,14 @@ class _SatelliteSlotCard extends StatelessWidget {
     required this.slot,
     required this.isSelf,
     required this.device,
-    required this.artifactWarning,
+    required this.versionOutdated,
     required this.onTap,
   });
 
   final TerminalSlot slot;
   final bool isSelf;
   final ChatDeviceStatus? device;
-  final bool artifactWarning;
+  final bool versionOutdated;
   final VoidCallback onTap;
 
   @override
@@ -2227,9 +2179,9 @@ class _SatelliteSlotCard extends StatelessWidget {
                       background: AppColors.warning(scheme)
                           .withValues(alpha: 0.1),
                     ),
-                  if (artifactWarning)
+                  if (versionOutdated)
                     _PlatformTag(
-                      text: '产物不一致',
+                      text: '版本落后',
                       color: AppColors.warning(scheme),
                       background: AppColors.warning(scheme)
                           .withValues(alpha: 0.1),
@@ -2267,7 +2219,7 @@ class _SatelliteSlotDialog extends StatelessWidget {
     required this.isSelf,
     required this.device,
     required this.complexTasks,
-    required this.artifactCheck,
+    required this.versionCheck,
     required this.onOpenComplexTask,
     required this.onDetails,
     required this.onEdit,
@@ -2292,7 +2244,7 @@ class _SatelliteSlotDialog extends StatelessWidget {
   final bool isSelf;
   final ChatDeviceStatus? device;
   final List<_ComplexTaskEntry> complexTasks;
-  final ExpectedArtifactCheck artifactCheck;
+  final DeviceVersionCheck versionCheck;
   final ValueChanged<String>? onOpenComplexTask;
   final VoidCallback onDetails;
   final VoidCallback onEdit;
@@ -2427,7 +2379,7 @@ class _SatelliteSlotDialog extends StatelessWidget {
                         ),
                       ),
                     ],
-                    if (artifactCheck.isWarning) ...[
+                    if (versionCheck.state == SatelliteVersionState.mismatch) ...[
                       const SizedBox(height: AppSpacing.sm),
                       Container(
                         padding: const EdgeInsets.all(AppSpacing.sm),
@@ -2451,7 +2403,7 @@ class _SatelliteSlotDialog extends StatelessWidget {
                             const SizedBox(width: AppSpacing.xs),
                             Expanded(
                               child: Text(
-                                artifactCheck.message,
+                                versionCheck.message,
                                 style: TextStyle(
                                   fontSize: AppTextSizes.small,
                                   height: 1.45,
@@ -2691,218 +2643,6 @@ class _EmptySlotCard extends StatelessWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-/// 账号资源总览：账号拥有终端实例，下面是两类实例的配额与在线/激活摘要。
-class _AccountScopeCard extends StatelessWidget {
-  const _AccountScopeCard({
-    required this.scheme,
-    required this.email,
-    required this.fallbackLabel,
-    required this.onOpenAccount,
-    required this.primaryUsed,
-    required this.primaryLimit,
-    required this.primaryOnlineCount,
-    required this.activeLabel,
-    required this.activeOnline,
-    required this.satelliteUsed,
-    required this.satelliteLimit,
-    required this.satelliteOnlineCount,
-  });
-
-  final ColorScheme scheme;
-  final String email;
-  final String fallbackLabel;
-  final VoidCallback? onOpenAccount;
-  final int primaryUsed;
-  final int primaryLimit;
-  final int primaryOnlineCount;
-  final String activeLabel;
-  final bool activeOnline;
-  final int satelliteUsed;
-  final int satelliteLimit;
-  final int satelliteOnlineCount;
-
-  String get _accountText {
-    if (email.trim().isNotEmpty) {
-      return email.trim();
-    }
-    if (fallbackLabel.trim().isNotEmpty) {
-      return fallbackLabel.trim();
-    }
-    return '未读取到账号信息';
-  }
-
-  String get _activeHint {
-    if (activeLabel.isEmpty) {
-      return '暂无激活';
-    }
-    return activeOnline ? '激活：$activeLabel' : '激活离线：$activeLabel';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: AppSpacing.md),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(AppRadii.lg),
-        border: Border.all(
-          color: scheme.outlineVariant.withValues(alpha: 0.45),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Row(
-            children: <Widget>[
-              Icon(
-                Icons.account_circle_outlined,
-                size: 20,
-                color: scheme.primary,
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      '当前账号',
-                      style: TextStyle(
-                        fontSize: AppTextSizes.caption,
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                    Text(
-                      _accountText,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: AppTextSizes.bodyLarge,
-                        fontWeight: FontWeight.w600,
-                        color: scheme.onSurface,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (onOpenAccount != null)
-                TextButton(onPressed: onOpenAccount, child: const Text('账号页')),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Expanded(
-                child: _AccountQuotaTile(
-                  scheme: scheme,
-                  icon: Icons.computer_rounded,
-                  title: '主终端实例',
-                  used: primaryUsed,
-                  limit: primaryLimit,
-                  hint: '在线 $primaryOnlineCount · $_activeHint',
-                ),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: _AccountQuotaTile(
-                  scheme: scheme,
-                  icon: Icons.devices_other_rounded,
-                  title: '分身实例',
-                  used: satelliteUsed,
-                  limit: satelliteLimit,
-                  hint: '在线 $satelliteOnlineCount 台',
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          Text(
-            '账号拥有全部终端实例：主终端负责解析、派发与审批，分身负责执行任务。',
-            style: TextStyle(
-              fontSize: AppTextSizes.small,
-              height: 1.5,
-              color: scheme.onSurfaceVariant,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _AccountQuotaTile extends StatelessWidget {
-  const _AccountQuotaTile({
-    required this.scheme,
-    required this.icon,
-    required this.title,
-    required this.used,
-    required this.limit,
-    required this.hint,
-  });
-
-  final ColorScheme scheme;
-  final IconData icon;
-  final String title;
-  final int used;
-  final int limit;
-  final String hint;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        color: scheme.surface,
-        borderRadius: BorderRadius.circular(AppRadii.md),
-        border: Border.all(
-          color: scheme.outlineVariant.withValues(alpha: 0.45),
-        ),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Icon(icon, size: 18, color: scheme.primary),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: AppTextSizes.caption,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '$used / $limit',
-                  style: TextStyle(
-                    fontSize: AppTextSizes.titleLarge,
-                    fontWeight: FontWeight.w600,
-                    color: scheme.onSurface,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  hint,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: AppTextSizes.small,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -3613,8 +3353,6 @@ class _DeviceInfoDialog extends StatelessWidget {
     this.device,
     this.latest,
     this.versionCheck,
-    this.expectedArtifact,
-    this.artifactCheck,
   });
 
   final TerminalSlot slot;
@@ -3629,10 +3367,6 @@ class _DeviceInfoDialog extends StatelessWidget {
   /// 设备版本与最新产物的对齐结论；与 CLI 共用同一套纯函数。
   final DeviceVersionCheck? versionCheck;
 
-  /// 创建实例时选定的预期产物与核对结果。
-  final ExpectedArtifact? expectedArtifact;
-  final ExpectedArtifactCheck? artifactCheck;
-
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -3646,6 +3380,8 @@ class _DeviceInfoDialog extends StatelessWidget {
       ('主机名', slot.hostnameLabel),
       ('IP', slot.addressDetail),
       ('平台', '${platform.label} · ${platform.role.label}'),
+      if (!slot.isPrimary) ('分身实现', satelliteImplementationLabel(slot.implId)),
+      if (!slot.isPrimary) ('架构', satelliteArchLabel(slot.arch)),
       ('版本', slot.version.trim().isEmpty ? '未知' : 'v${slot.version.trim()}'),
       if (!slot.isPrimary && latest != null)
         ('最新产物', '${latest!.shortSha} · ${PlatformArtifacts.stamp(latest!)}'),
@@ -3662,13 +3398,6 @@ class _DeviceInfoDialog extends StatelessWidget {
       ('名称来源', slot.displayName.trim().isEmpty ? '未知' : slot.displayName),
       ('终端 ID', slot.terminalId ?? '未知'),
       ('实例 ID', slot.id),
-      if (!slot.isPrimary && expectedArtifact != null)
-        (
-          '预期产物',
-          '${expectedArtifact!.arch.toUpperCase()} · ${expectedArtifact!.shortSha}',
-        ),
-      if (!slot.isPrimary && artifactCheck != null && artifactCheck!.isWarning)
-        ('预期核对', artifactCheck!.message),
       if (!slot.platformReady)
         (
           '平台状态',

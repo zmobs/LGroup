@@ -1,4 +1,5 @@
 import '../core/agent_platforms.dart';
+import '../core/satellite_implementations.dart';
 import '../core/terminal_platforms.dart';
 import 'chat_models.dart';
 
@@ -241,6 +242,18 @@ class TerminalSlot {
 
   /// 读取一条注册信息；缺失返回空串。
   String extraValue(String key) => extra[key] ?? '';
+
+  /// 分身实现 id：`extra['impl']`，旧实例缺失时按官方实现。
+  ///
+  /// 实现在新建时选定，编辑不可改；实现声明支持的平台与架构，平台下拉
+  /// 只在它的交集里取值。SHA / 版本属于实现产物，不属于实例。
+  String get implId {
+    final id = (extra['impl'] ?? '').trim();
+    return id.isEmpty ? kOfficialSatelliteImplementationId : id;
+  }
+
+  /// 实例选定的架构；空串表示「自动」，由安装机自检后取对应产物。
+  String get arch => (extra['arch'] ?? '').trim();
 
   /// 已经有一台设备认领了这个名额。
   bool get claimed => terminalId != null && terminalId!.isNotEmpty;
