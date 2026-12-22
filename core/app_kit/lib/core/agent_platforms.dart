@@ -33,7 +33,7 @@ const List<AgentPlatform> kAgentPlatforms = <AgentPlatform>[
     label: 'macOS',
     support: AgentPlatformSupport.ready,
     reason: '',
-    installHint: '先安装 DoBuilder Agent.app 并完成配对，再执行 lg-agent-worker 的 tool/manage_agent_service.sh install',
+    installHint: '先安装 LGroup Agent.app 并完成配对，再执行 lg-agent-worker 的 tool/manage_agent_service.sh install',
   ),
   AgentPlatform(
     id: 'linux',

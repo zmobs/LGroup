@@ -14,7 +14,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-APP_NAME="DoBuilder Agent"
+APP_NAME="LGroup Agent"
 BUNDLE_ID="com.dobuilder.agent"
 RELEASE_TAG="satellite-artifacts"
 GH_HOST="https://api.github.com"
@@ -40,7 +40,7 @@ usage() {
 选项:
   --sha <sha>          commit SHA（默认：git rev-parse HEAD）
   --output <dir>       产物根目录（默认 dist/macos）
-  --app <path>         upload 用的 .app 路径（默认 dist/macos/release/DoBuilder Agent.app）
+  --app <path>         upload 用的 .app 路径（默认 dist/macos/release/LGroup Agent.app）
   --tag <tag>          Release tag（默认 satellite-artifacts）
   --allow-dirty        允许在脏工作区上传（仅 CI 用：sed 改了 pubspec 但产物仍对应 SHA）
   -h, --help           显示本帮助

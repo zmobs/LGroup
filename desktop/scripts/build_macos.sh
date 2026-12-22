@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # 一键构建 macOS 分身端。Mac 上日常只需要分身，主力端在 Windows。
-# 默认构建 release 产物到 dist/macos/release/DoBuilder Agent.app，不碰 /Applications。
+# 默认构建 release 产物到 dist/macos/release/LGroup Agent.app，不碰 /Applications。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-APP_NAME="DoBuilder Agent"
+APP_NAME="LGroup Agent"
 BUNDLE_ID="com.dobuilder.agent"
 MODE="release"
 INSTALL=0
@@ -24,7 +24,7 @@ usage() {
   cat <<'EOF'
 用法: bash scripts/build_macos.sh [选项]
 
-默认：构建 release 版分身到 dist/macos/release/DoBuilder Agent.app，不安装。
+默认：构建 release 版分身到 dist/macos/release/LGroup Agent.app，不安装。
 
 选项:
   --debug           构建 debug 版（更快，产物在 dist/macos/debug/）
@@ -70,9 +70,9 @@ bundle_path_from_pid() {
   local pid="$1" cmd
   cmd="$(ps -p "$pid" -o command= 2>/dev/null)" || return 1
   case "$cmd" in
-    *"DoBuilder Agent.app/Contents/MacOS/DoBuilder"*)
-      local prefix="${cmd%%DoBuilder Agent.app/Contents/MacOS/DoBuilder*}"
-      printf '%s\n' "${prefix}DoBuilder Agent.app"
+    *"LGroup Agent.app/Contents/MacOS/DoBuilder"*)
+      local prefix="${cmd%%LGroup Agent.app/Contents/MacOS/DoBuilder*}"
+      printf '%s\n' "${prefix}LGroup Agent.app"
       ;;
   esac
 }
@@ -80,7 +80,7 @@ bundle_path_from_pid() {
 # 构建前若分身正在运行，先优雅退出。避免替换 dist 里的同一路径时碰到运行中的 bundle。
 detect_and_quit_agent() {
   local pids pid path
-  pids="$(pgrep -f 'DoBuilder Agent.app/Contents/MacOS/DoBuilder' 2>/dev/null || true)"
+  pids="$(pgrep -f 'LGroup Agent.app/Contents/MacOS/DoBuilder' 2>/dev/null || true)"
   [[ -n "$pids" ]] || return 1
 
   for pid in $pids; do
@@ -94,10 +94,10 @@ detect_and_quit_agent() {
   log "检测到分身正在运行${RUNNING_PATH:+：$RUNNING_PATH}，先退出再构建"
   osascript -e "tell application id \"$BUNDLE_ID\" to quit" >/dev/null 2>&1 || true
   for _ in $(seq 1 20); do
-    pgrep -f 'DoBuilder Agent.app/Contents/MacOS/DoBuilder' >/dev/null 2>&1 || break
+    pgrep -f 'LGroup Agent.app/Contents/MacOS/DoBuilder' >/dev/null 2>&1 || break
     sleep 0.25
   done
-  pkill -f 'DoBuilder Agent.app/Contents/MacOS/DoBuilder' >/dev/null 2>&1 || true
+  pkill -f 'LGroup Agent.app/Contents/MacOS/DoBuilder' >/dev/null 2>&1 || true
   return 0
 }
 

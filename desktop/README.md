@@ -23,7 +23,7 @@ flutter run -d macos -t lib/main_agent.dart --dart-define=DOBUILDER_ARTIFACT=sat
 一键构建分身端（默认 release，自动定位 Flutter 与 CocoaPods，并绕开 Ruby 2.6 的 pod 启动问题，不需要配 PATH）：
 
 ```bash
-bash scripts/build_macos.sh           # release → dist/macos/release/DoBuilder Agent.app
+bash scripts/build_macos.sh           # release → dist/macos/release/LGroup Agent.app
 bash scripts/build_macos.sh --debug   # 快速迭代 → dist/macos/debug/
 bash scripts/build_macos.sh --install # 构建后装到 /Applications，旧版留 *.app.bak，并打开分身
 ```
@@ -38,7 +38,7 @@ bash scripts/build_macos.sh --install # 构建后装到 /Applications，旧版�
 bash scripts/install_macos.sh
 ```
 
-首次构建会联网下载 SQLCipher（pubspec 的 hooks 配置）与 libmpv 预编译框架，网络受限时先配好代理。应用为 ad-hoc 签名，本机使用无需开发者账号；拷到其他 Mac 首次打开若被 Gatekeeper 拦，执行 `xattr -dr com.apple.quarantine "/Applications/DoBuilder Agent.app"`。
+首次构建会联网下载 SQLCipher（pubspec 的 hooks 配置）与 libmpv 预编译框架，网络受限时先配好代理。应用为 ad-hoc 签名，本机使用无需开发者账号；拷到其他 Mac 首次打开若被 Gatekeeper 拦，执行 `xattr -dr com.apple.quarantine "/Applications/LGroup Agent.app"`。
 
 ## 质量门禁
 

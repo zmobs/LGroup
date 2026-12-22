@@ -264,7 +264,7 @@ launchd / systemd
 4. macOS launchd 与 Linux systemd 均可独立完成配对 → 收任务 → 回报全流程。
 5. Windows 上 UI 不再自建 `role=agent`（P3 完成后）。
 6. 代码门禁全绿；Mac `bash scripts/build_macos.sh` 产出
-   `dist/macos/release/DoBuilder Agent.app`。
+   `dist/macos/release/LGroup Agent.app`。
 
 ## 7. 风险与回滚
 

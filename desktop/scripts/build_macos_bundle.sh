@@ -8,7 +8,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-APP_NAME="DoBuilder Agent"
+APP_NAME="LGroup Agent"
 BUNDLE_ID="com.dobuilder.agent"
 MODE="release"
 OUTPUT_DIR="$ROOT/dist/macos"
@@ -18,7 +18,7 @@ usage() {
   cat <<'EOF'
 用法: bash scripts/build_macos_bundle.sh [选项]
 
-默认构建 release 分身到 dist/macos/release/DoBuilder Agent.app，不安装。
+默认构建 release 分身到 dist/macos/release/LGroup Agent.app，不安装。
 
 选项:
   --release            构建 release 版（默认）

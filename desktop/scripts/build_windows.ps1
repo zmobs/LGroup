@@ -8,7 +8,7 @@
 #   -SkipWorkerBuild    do not build worker when artifacts are missing
 #
 # Output:
-#   build/windows/x64/runner/Release/DoBuilder.exe
+#   build/windows/x64/runner/Release/lgroup.exe
 #   build/windows/x64/runner/Release/worker/windows/{exe,dll,manifest.json}（有 worker 时）
 param(
     [string]$WorkerSource = '',

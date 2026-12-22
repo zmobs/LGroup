@@ -9,7 +9,7 @@
 | `build_windows.ps1` | Windows | `build/windows/x64/runner/Release` | 构建 + 可选打包 worker |
 | `package_worker_windows.ps1` | Windows | `<Release>/worker/windows/` | 按 `worker_release.json` 复制并校验 worker |
 | `worker_release.json` | — | — | worker 的 repo / commit / 协议 / 文件锁 |
-| `build_macos.sh` | macOS | `dist/macos/{release,debug}/DoBuilder Agent.app` | 分身 UI 主入口（含按 SHA 复用产物） |
+| `build_macos.sh` | macOS | `dist/macos/{release,debug}/LGroup Agent.app` | 分身 UI 主入口（含按 SHA 复用产物） |
 | `build_macos_bundle.sh` | macOS | 同上 | 纯出包（CI 直接调用，不做安装/重启） |
 | `macos_release.sh` | macOS | GitHub Release asset | 产物按 SHA 上传 / 拉取 |
 | `install_macos.sh` | macOS | `/Applications` | 安装分身 |

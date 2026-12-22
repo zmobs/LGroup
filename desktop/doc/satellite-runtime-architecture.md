@@ -31,7 +31,7 @@
 产物
   dobuilder-agent        = daemon
   dobuilder-runtime      = sidecar（macOS 暂不提供）
-  DoBuilder Agent.app    = UI（仅 macOS）
+  LGroup Agent.app    = UI（仅 macOS）
 ```
 
 **cube 里没有「实现端」，只有「实现者」。** 执行器一律留在宿主，理由见

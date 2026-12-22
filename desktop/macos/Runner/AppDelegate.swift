@@ -10,11 +10,11 @@ class AppDelegate: FlutterAppDelegate {
   override func applicationDidFinishLaunching(_ aNotification: Notification) {
     super.applicationDidFinishLaunching(aNotification)
     // 隐藏到菜单栏后 AppKit 可能把 App 判为空闲自动终止；显式关闭。
-    ProcessInfo.processInfo.disableAutomaticTermination("DoBuilder Agent 后台常驻")
+    ProcessInfo.processInfo.disableAutomaticTermination("LGroup Agent 后台常驻")
     if Self.backgroundActivity == nil {
       Self.backgroundActivity = ProcessInfo.processInfo.beginActivity(
         options: [.userInitiated],
-        reason: "DoBuilder Agent 后台接单"
+        reason: "LGroup Agent 后台接单"
       )
     }
   }

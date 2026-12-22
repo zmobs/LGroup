@@ -139,7 +139,7 @@ dobuilder-runtime（sidecar，按需启动，崩溃/超时只影响自己）
 ### 4.2 macOS
 
 - launchd worker 用同一个 `dobuilder-agent` 二进制；凭据复用 Flutter 分身已配对的那份。
-- Flutter `DoBuilder Agent.app` 变为可选 UI；两者不要同时开 `role=agent`（沿用 `manage_agent_service.sh` 的切换约定）。
+- Flutter `LGroup Agent.app` 变为可选 UI；两者不要同时开 `role=agent`（沿用 `manage_agent_service.sh` 的切换约定）。
 - QuickJS 原生库放 app bundle 或 `/usr/local/lib/dobuilder`；`DynamicLibrary.open` 按顺序查找。
 
 ### 4.3 Windows（后续）

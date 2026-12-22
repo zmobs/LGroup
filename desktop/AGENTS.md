@@ -163,7 +163,7 @@ bash scripts/build_macos.sh
 校验失败 / 工作区脏）才回退到本地构建**，本地构建成功后会按 SHA 上传供后续复用。
 即：优先复用远端构建物，拉不到才本地编译，不是每次都重新编译。
 
-- 默认即 release，产物固定为 `dist/macos/release/DoBuilder Agent.app`。
+- 默认即 release，产物固定为 `dist/macos/release/LGroup Agent.app`。
 - 脚本自动定位 Flutter 与 CocoaPods，并处理 Ruby 2.6 的 `pod` 启动问题，
   不需要额外配 PATH；不要改用 `flutter build` 手敲命令。
 - 构建完成后向用户报告**产物路径**与成功/失败；失败要定位并修好，不能只说失败。

@@ -63,7 +63,7 @@ jobs:
       - name: Package artifact
         run: |
           ditto -c -k --sequesterRsrc --keepParent \
-            "$RUNNER_TEMP/dobuilder-out/release/DoBuilder Agent.app" \
+            "$RUNNER_TEMP/dobuilder-out/release/LGroup Agent.app" \
             "$RUNNER_TEMP/DoBuilder-Agent-macos.zip"
 
       - uses: actions/upload-artifact@v4
@@ -84,7 +84,7 @@ jobs:
           bash scripts/macos_release.sh upload --allow-dirty \
             --sha "$GITHUB_SHA" \
             --output "$RUNNER_TEMP/dobuilder-out" \
-            --app "$RUNNER_TEMP/dobuilder-out/release/DoBuilder Agent.app"
+            --app "$RUNNER_TEMP/dobuilder-out/release/LGroup Agent.app"
 
       # 产物服务器上传（可选）：`kind=app`。continue-on-error：GitHub Release 已经是
       # 可用通道，服务端抖动不该让构建变红；失败会在日志里留 curl 的报错。

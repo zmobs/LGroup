@@ -4,13 +4,13 @@ setlocal EnableExtensions
 cd /d "%~dp0.."
 set "PROJECT_ROOT=%CD%"
 
-set "PACKAGE_NAME=DoBuilder-debug"
+set "PACKAGE_NAME=LGroup-debug"
 set "BUILD_DIR=%PROJECT_ROOT%\build\windows\x64\runner\Debug"
 set "DIST_ROOT=%PROJECT_ROOT%\dist"
 set "PACKAGE_DIR=%DIST_ROOT%\%PACKAGE_NAME%"
 set "ZIP_PATH=%DIST_ROOT%\%PACKAGE_NAME%.zip"
 
-echo === DoBuilder debug build ===
+echo === LGroup debug build ===
 echo Project: %PROJECT_ROOT%
 
 call flutter pub get
@@ -35,20 +35,20 @@ rem the runner exe. Stamp it so the About dialog shows this build's time.
 powershell -NoProfile -Command "(Get-Item '%BUILD_DIR%\lgroup.exe').LastWriteTime = Get-Date"
 if errorlevel 1 goto :error
 
-set "BACKUP_DIR=%TEMP%\DoBuilder-debug-data"
+set "BACKUP_DIR=%TEMP%\LGroup-debug-data"
 if exist "%BACKUP_DIR%" rmdir /s /q "%BACKUP_DIR%"
 if exist "%PACKAGE_DIR%\data\do_builder.db" (
     mkdir "%BACKUP_DIR%" >nul 2>nul
     copy /y "%PACKAGE_DIR%\data\do_builder.db*" "%BACKUP_DIR%\" >nul
     if errorlevel 1 (
-        echo Failed to preserve data. Close DoBuilder and retry.
+        echo Failed to preserve data. Close LGroup and retry.
         goto :error
     )
 )
 if exist "%PACKAGE_DIR%\data\diary" (
     robocopy "%PACKAGE_DIR%\data\diary" "%BACKUP_DIR%\diary" /E /NFL /NDL /NJH /NJS /NP >nul
     if errorlevel 8 (
-        echo Failed to preserve diary data. Close DoBuilder and retry.
+        echo Failed to preserve diary data. Close LGroup and retry.
         goto :error
     )
 )
@@ -72,7 +72,7 @@ if exist "%BACKUP_DIR%" (
     rmdir /s /q "%BACKUP_DIR%"
 )
 
-set "ZIP_STAGE=%TEMP%\DoBuilder-debug-zip"
+set "ZIP_STAGE=%TEMP%\LGroup-debug-zip"
 if exist "%ZIP_STAGE%" rmdir /s /q "%ZIP_STAGE%"
 mkdir "%ZIP_STAGE%"
 robocopy "%BUILD_DIR%" "%ZIP_STAGE%\%PACKAGE_NAME%" /E /NFL /NDL /NJH /NJS /NP >nul
