@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/app_feedback.dart';
 import '../../../core/app_logger.dart';
+import '../../../core/design_tokens.dart';
 import '../../../services/plugins/plugin_action.dart';
 import '../../../widgets/plugin_ui/plugin_page_host.dart';
 import '../../../widgets/plugin_ui/plugin_ui_controller.dart';
@@ -437,7 +438,10 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
                         error,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 11, color: errorColor),
+                        style: TextStyle(
+                          fontSize: AppTextSizes.small,
+                          color: errorColor,
+                        ),
                       ),
                     ),
                   ],

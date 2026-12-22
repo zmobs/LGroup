@@ -35,6 +35,7 @@ import 'package:lgroup_app_kit/services/remote_artifact_service.dart';
 import 'package:lgroup_app_kit/services/remote_version_service.dart';
 import 'package:lgroup_app_kit/services/script_runner.dart';
 import 'package:lgroup_app_kit/services/shell_service.dart';
+import 'package:lgroup_app_kit/widgets/app_skeleton.dart';
 import 'package:lgroup_app_kit/widgets/empty_state.dart';
 import 'package:lgroup_app_kit/widgets/cloud_project_card.dart';
 import 'package:lgroup_app_kit/widgets/git_fetch_progress_dialog.dart';
@@ -2411,15 +2412,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
 
   Widget _buildBody(ColorScheme scheme) {
     if (_loading) {
-      return Center(
-        child: Text(
-          '正在加载工程记录…',
-          style: TextStyle(
-            fontSize: AppTextSizes.body,
-            color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
-          ),
-        ),
-      );
+      return const AppSkeletonList(rows: 5);
     }
 
     if (!_signedIn) {

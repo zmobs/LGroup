@@ -151,6 +151,46 @@ class AppSkeletonList extends StatelessWidget {
   }
 }
 
+/// 卡片网格骨架：给应用页、插件市场这类卡片流用，自动换行。
+class AppSkeletonGrid extends StatelessWidget {
+  const AppSkeletonGrid({
+    super.key,
+    this.count = 6,
+    this.itemWidth = 220,
+    this.itemHeight = 96,
+    this.padding = AppSpacing.pagePadding,
+  });
+
+  final int count;
+  final double itemWidth;
+  final double itemHeight;
+  final EdgeInsets padding;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      label: '加载中',
+      child: ExcludeSemantics(
+        child: SingleChildScrollView(
+          padding: padding,
+          physics: const NeverScrollableScrollPhysics(),
+          child: Wrap(
+            spacing: AppSpacing.lg,
+            runSpacing: AppSpacing.lg,
+            children: [
+              for (var index = 0; index < count; index++)
+                SizedBox(
+                  width: itemWidth,
+                  child: AppSkeletonCard(height: itemHeight),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// 卡片骨架：给应用网格、插件市场这类卡片流用。
 class AppSkeletonCard extends StatelessWidget {
   const AppSkeletonCard({super.key, this.height = 96, this.showFooter = true});

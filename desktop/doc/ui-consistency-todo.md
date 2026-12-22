@@ -787,13 +787,20 @@ flutter test test/ui_conventions_gate_test.dart   # 门禁用例，期望全过
 - **新增** `AppGap`（`design_tokens.dart`）：`.xxs`–`.xxl` 七档，替代 `SizedBox` 数字。
 - **新增** `core/app_kit/lib/widgets/app_skeleton.dart`：`AppSkeleton` /
   `AppSkeletonPulse`（单子树一个 ticker，尊重系统「减少动画」）/ `AppSkeletonList` /
-  `AppSkeletonCard`，列表加载态用它替整屏转圈。
-- **门禁扩两条**（`tool/ui_conventions_scanner.dart`）：`text-style-literal`（预算 1049）、
+  `AppSkeletonGrid` / `AppSkeletonCard`，加载态用它替整屏转圈。
+- **门禁扩两条**（`tool/ui_conventions_scanner.dart`）：`text-style-literal`（预算 1055）、
   `sizedbox-literal`（预算 877）。按**全仓总数**锁基线，新增一处即红；每迁移一批把
   `uiStyleBudget` 调小，目标降到 0。统计豁免 `app_text_styles.dart` 与 `theme.dart`。
+  预算按提交时实测值锁定（含同期并行的资料库网格改动）。
+- **骨架屏接入 4 处**：应用页网格（`AppSkeletonGrid`）、工程列表（`AppSkeletonList`）、
+  插件市场加载态（`AppSkeletonGrid`）、资料库列表（`AppSkeletonList`，与并行改动同批）。
+  `apps_page_test` 的加载断言由 `CircularProgressIndicator` 改为 `AppSkeleton`。
 - **文档**：`doc/ui-conventions.md` §1.1 token 表、§1.2 硬性规则 6–8、§1.3 现状、
   §4.3 加载态、§6.1 门禁表、§7 相关文件同步。
-- **验证**：`dart format` 通过；`flutter analyze`（desktop）No issues found；
-  `flutter test test/ui_conventions_gate_test.dart` 7 条全过（新增预算用例）。
-- **未做（下一阶段）**：存量页面迁移（语义样式替换 1049 处、数字间隙替换 877 处）、
-  骨架屏接入项目列表 / 日记列表 / 插件市场 / 终端列表。
+- **门禁修复**：`dashboard_card_ui.dart:440` 的 `fontSize: 11` 改为 `AppTextSizes.small`
+  （同期 `c84e1f3` 引入，门禁当场变红）。
+- **验证**：`dart format` 0 changed；`flutter analyze`（desktop）No issues found；
+  `flutter test test/ui_conventions_gate_test.dart` 7 条全过（新增预算用例）；
+  `apps_page_test` / `projects_page_test` / `plugin_market_panel_test` 48 条全过。
+- **未做（下一阶段）**：存量页面迁移（语义样式替换约 1050 处、数字间隙替换 877 处）、
+  日记页与终端页加载态接骨架屏、页面级 `TextStyle` → `AppTextStyles` 逐批替换并下调预算。

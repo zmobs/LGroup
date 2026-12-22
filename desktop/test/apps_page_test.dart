@@ -5,6 +5,7 @@ import 'package:lgroup_app_kit/core/theme.dart';
 import 'package:lgroup_app_kit/services/apps/app_catalog_store.dart';
 import 'package:lgroup_app_kit/services/apps/app_launch_service.dart';
 import 'package:lgroup_app_kit/services/apps/app_manager_service.dart';
+import 'package:lgroup_app_kit/widgets/app_skeleton.dart';
 import 'package:lgroup_app_kit/widgets/apps/app_advanced_settings_panel.dart';
 import 'package:lgroup/screens/apps/app_detail_dialog.dart';
 import 'package:lgroup/screens/apps_page.dart';
@@ -228,11 +229,11 @@ class _AppTestHost {
         () => Future<void>.delayed(const Duration(milliseconds: 20)),
       );
       await tester.pump();
-      if (find.byType(CircularProgressIndicator).evaluate().isEmpty) {
+      if (find.byType(AppSkeleton).evaluate().isEmpty) {
         break;
       }
     }
-    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(AppSkeleton), findsNothing);
   }
 
   void dispose() {

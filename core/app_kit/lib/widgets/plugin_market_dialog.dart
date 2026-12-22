@@ -15,6 +15,7 @@ import '../services/plugins/plugin_host_policy.dart';
 import '../services/plugins/plugin_install_service.dart';
 import '../services/plugins/plugin_market_service.dart';
 import '../services/plugins/plugin_revocations.dart';
+import 'app_skeleton.dart';
 import 'empty_state.dart';
 
 Future<void> showPluginMarketDialog(
@@ -989,7 +990,7 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
 
   Widget _buildListArea(BuildContext context) {
     if (_loading) {
-      return _buildLoading(context);
+      return _buildLoading();
     }
     if (_plugins.isEmpty) {
       return _buildEmpty(context);
@@ -1039,27 +1040,14 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
     );
   }
 
-  Widget _buildLoading(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxl),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          const SizedBox(
-            width: 26,
-            height: 26,
-            child: CircularProgressIndicator(strokeWidth: 2.4),
-          ),
-          const SizedBox(height: AppSpacing.md),
-          Text(
-            '正在读取插件市场…',
-            style: TextStyle(
-              fontSize: AppTextSizes.body,
-              color: scheme.onSurfaceVariant,
-            ),
-          ),
-        ],
+  Widget _buildLoading() {
+    return const Padding(
+      padding: EdgeInsets.symmetric(vertical: AppSpacing.xxl),
+      child: AppSkeletonGrid(
+        count: 4,
+        itemWidth: 320,
+        itemHeight: 186,
+        padding: EdgeInsets.zero,
       ),
     );
   }
