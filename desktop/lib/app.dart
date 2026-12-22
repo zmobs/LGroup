@@ -77,8 +77,8 @@ String _themeModeKey(ThemeMode mode) {
   };
 }
 
-class DoBuilderApp extends StatefulWidget {
-  const DoBuilderApp({
+class LGroupApp extends StatefulWidget {
+  const LGroupApp({
     super.key,
     required this.paths,
     this.reminders,
@@ -136,10 +136,10 @@ class DoBuilderApp extends StatefulWidget {
   final Future<void> Function(AppPaths paths)? onRuntimeDataDirectoryChanged;
 
   @override
-  State<DoBuilderApp> createState() => _DoBuilderAppState();
+  State<LGroupApp> createState() => _LGroupAppState();
 }
 
-class _DoBuilderAppState extends State<DoBuilderApp> {
+class _LGroupAppState extends State<LGroupApp> {
   /// 复用 core 里的全局句柄：后台服务弹确认框时也需要同一棵导航器。
   final GlobalKey<NavigatorState> _navigatorKey = appNavigatorKey;
 
@@ -226,7 +226,7 @@ class _DoBuilderAppState extends State<DoBuilderApp> {
   }
 
   @override
-  void didUpdateWidget(covariant DoBuilderApp oldWidget) {
+  void didUpdateWidget(covariant LGroupApp oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.primaryState != widget.primaryState) {
       oldWidget.primaryState?.removeListener(_handlePrimaryStateChanged);

@@ -5,7 +5,7 @@ import 'app_logger.dart';
 /// 应用根导航器句柄。
 ///
 /// 后台服务（远程机器人代理、定时任务等）没有 BuildContext，需要弹二次确认时
-/// 从这里取根导航器的上下文；与 `appScaffoldMessengerKey` 一样由 `DoBuilderApp`
+/// 从这里取根导航器的上下文；与 `appScaffoldMessengerKey` 一样由 `LGroupApp`
 /// 挂到 MaterialApp 上。
 final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 

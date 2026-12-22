@@ -135,7 +135,7 @@ const SatelliteImplementation kOfficialSatelliteImplementation =
     SatelliteImplementation(
       id: kOfficialSatelliteImplementationId,
       name: '官方分身',
-      vendor: 'DoBuilder 官方',
+      vendor: 'LGroup 官方',
       source: SatelliteImplementationSource.builtin,
       note: '随官方构建发布；下载时按服务端登记的 SHA256 校验。',
     );

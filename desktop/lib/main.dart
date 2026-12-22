@@ -610,7 +610,7 @@ Future<void> _bootstrap(List<String> args) async {
   syncTrayAttention();
 
   runApp(
-    DoBuilderApp(
+    LGroupApp(
       paths: paths,
       reminders: reminders,
       autoBackup: autoBackup,
