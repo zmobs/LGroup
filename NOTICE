@@ -1,0 +1,24 @@
+LGroup
+Copyright 2026 zmobs
+
+This product is licensed under the Apache License, Version 2.0
+(http://www.apache.org/licenses/LICENSE-2.0).
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+
+Third-party components
+----------------------
+This project depends on third-party packages (Flutter/Dart pub packages,
+OpenHarmony SDK components, and native libraries). Each third-party
+component is distributed under its own license, which governs that
+component. See the respective package metadata (pubspec.lock,
+oh-package-lock.json5, package manifests) and upstream repositories for
+the applicable license texts.
+
+"LGroup", "DoBuilder", and their logos are trademarks of the project
+owner and are NOT licensed under the Apache License, Version 2.0.
+See TRADEMARK.md.

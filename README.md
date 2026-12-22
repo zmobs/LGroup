@@ -39,3 +39,9 @@ cd mobile && devecocli build
 
 - `desktop/pubspec.yaml` 通过 `path: ../core/<pkg>` 引用共享包；`core` 内部包之间仍是 `path: ../<pkg>`，迁移后无需改动。
 - 无头 worker 与部分工具脚本各自 vendor 了 `core` 的副本（`../lg-agent-worker/packages`），改共享契约要两边同步；`plugin_ui_runtime` 与 `plugin-template` 的唯一源就在本仓。
+
+## 许可证
+
+- 代码：[Apache License 2.0](LICENSE)，版权声明见 [NOTICE](NOTICE)。
+- 商标：Apache-2.0 不授予商标权，`LGroup` / `DoBuilder` 名称与图标的使用规则见 [TRADEMARK.md](TRADEMARK.md)。
+- 贡献：除非另有书面约定，提交的 PR 按 Apache-2.0 第 5 条视为以同一许可提交。
