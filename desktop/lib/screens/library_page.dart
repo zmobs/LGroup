@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 import 'package:lgroup_app_kit/core/app_confirm.dart';
 import 'package:lgroup_app_kit/core/app_feedback.dart';
 import 'package:lgroup_app_kit/core/app_logger.dart';
+import 'package:lgroup_app_kit/data/app_config.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/models/library_bucket.dart';
 import 'package:lgroup_app_kit/models/library_group.dart';
@@ -16,18 +17,20 @@ import 'package:lgroup_app_kit/models/library_item.dart';
 import 'package:lgroup_app_kit/models/library_node.dart';
 import 'package:lgroup_app_kit/services/library/library_node_tree.dart';
 import 'package:lgroup_app_kit/services/library/library_reference_index.dart';
+import 'package:lgroup_app_kit/services/library/library_thumbnail_service.dart';
 import 'package:lgroup_app_kit/services/library_service.dart';
 import 'package:lgroup_app_kit/services/project_file_service.dart';
 import 'package:lgroup_app_kit/services/screen_capture_service.dart';
 import 'package:lgroup_app_kit/services/shell_service.dart';
+import 'package:lgroup_app_kit/widgets/app_skeleton.dart';
 import 'package:lgroup_app_kit/widgets/empty_state.dart';
 import 'package:lgroup_app_kit/widgets/image_viewer_dialog.dart';
-import 'package:lgroup_app_kit/widgets/library_album_grid.dart';
 import 'package:lgroup_app_kit/widgets/library_bucket_tabs.dart';
 import 'package:lgroup_app_kit/widgets/library_context_menu.dart';
 import 'package:lgroup_app_kit/widgets/library_diary_reference_list.dart';
 import 'package:lgroup_app_kit/widgets/library_file_list.dart';
 import 'package:lgroup_app_kit/widgets/library_folder_picker.dart';
+import 'package:lgroup_app_kit/widgets/library_grid.dart';
 import 'package:lgroup_app_kit/widgets/library_folder_rail.dart';
 import 'package:lgroup_app_kit/widgets/library_group_dialog.dart';
 import 'package:lgroup_app_kit/widgets/library_selection_bar.dart';
@@ -50,6 +53,8 @@ class LibraryPage extends StatefulWidget {
     this.onChanged,
     this.onOpenTextFile,
     this.screenCapture = const ScreenCaptureService(),
+    this.readLibraryViewMode,
+    this.writeLibraryViewMode,
   });
 
   final Directory dataDirectory;
@@ -64,6 +69,10 @@ class LibraryPage extends StatefulWidget {
 
   /// 截图能力；测试里换成假实现，避免真的去抓屏幕。
   final ScreenCaptureService screenCapture;
+
+  /// 展示方式的读写入口；默认落到 `AppConfig`，测试里可以换成内存实现。
+  final Future<String> Function()? readLibraryViewMode;
+  final Future<void> Function(String mode)? writeLibraryViewMode;
 
   @override
   State<LibraryPage> createState() => _LibraryPageState();
@@ -93,15 +102,41 @@ class _LibraryPageState extends State<LibraryPage> {
   String? _error;
   String _query = '';
 
+  /// 展示方式：默认网格，视频走系统缩略图；列表模式保留给大量长文件名场景。
+  bool _gridView = true;
+  late LibraryThumbnailService _thumbnails;
+
   @override
   void initState() {
     super.initState();
     _bucket = widget.initialBucket;
     _service = LibraryService.sharedFor(widget.dataDirectory)
       ..addListener(_handleServiceChanged);
+    _thumbnails = LibraryThumbnailService(dataDirectory: widget.dataDirectory);
+    unawaited(_restoreViewMode());
     if (widget.isActive) {
       unawaited(_load());
     }
+  }
+
+  Future<void> _restoreViewMode() async {
+    final reader =
+        widget.readLibraryViewMode ?? AppConfig.instance.readLibraryViewMode;
+    final mode = await reader();
+    if (!mounted) {
+      return;
+    }
+    setState(() => _gridView = mode != 'list');
+  }
+
+  Future<void> _setViewMode(bool grid) async {
+    if (_gridView == grid) {
+      return;
+    }
+    setState(() => _gridView = grid);
+    final writer =
+        widget.writeLibraryViewMode ?? AppConfig.instance.writeLibraryViewMode;
+    await writer(grid ? 'grid' : 'list');
   }
 
   @override
@@ -111,6 +146,9 @@ class _LibraryPageState extends State<LibraryPage> {
       _service.removeListener(_handleServiceChanged);
       _service = LibraryService.sharedFor(widget.dataDirectory)
         ..addListener(_handleServiceChanged);
+      _thumbnails = LibraryThumbnailService(
+        dataDirectory: widget.dataDirectory,
+      );
       unawaited(_load());
     } else if (widget.isActive && !oldWidget.isActive) {
       unawaited(_load());
@@ -1049,13 +1087,7 @@ class _LibraryPageState extends State<LibraryPage> {
 
   Widget _buildBody(ColorScheme scheme) {
     if (_loading) {
-      return const Center(
-        child: SizedBox(
-          width: 24,
-          height: 24,
-          child: CircularProgressIndicator(strokeWidth: 2.4),
-        ),
-      );
+      return const AppSkeletonList(rows: 8);
     }
     final error = _error;
     if (error != null) {
@@ -1126,6 +1158,29 @@ class _LibraryPageState extends State<LibraryPage> {
             icon: const Icon(Icons.checklist_rounded, size: 16),
             label: const Text('批量选择'),
           ),
+        const SizedBox(width: AppSpacing.xs),
+        SegmentedButton<bool>(
+          segments: const <ButtonSegment<bool>>[
+            ButtonSegment<bool>(
+              value: true,
+              icon: Icon(Icons.grid_view_rounded, size: 16),
+              tooltip: '网格视图',
+            ),
+            ButtonSegment<bool>(
+              value: false,
+              icon: Icon(Icons.view_list_rounded, size: 16),
+              tooltip: '列表视图',
+            ),
+          ],
+          selected: <bool>{_gridView},
+          showSelectedIcon: false,
+          style: const ButtonStyle(
+            visualDensity: VisualDensity.compact,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          onSelectionChanged: (selection) =>
+              unawaited(_setViewMode(selection.first)),
+        ),
         const SizedBox(width: AppSpacing.sm),
         Text(
           '共 ${_visibleItems.length} 个',
@@ -1183,12 +1238,15 @@ class _LibraryPageState extends State<LibraryPage> {
         dragIdsOf: _dragIdsOf,
       );
     }
-    if (_bucket == LibraryBucket.photo) {
-      return LibraryAlbumGrid(
+    if (_gridView) {
+      return LibraryGrid(
         items: items,
         pathOf: _service.absolutePathOf,
         selectedIds: _selectedIds,
         selectionMode: _selectionMode,
+        showBucket: _bucket == null,
+        thumbnailOf: (item) =>
+            _thumbnails.thumbnailFor(_service.absolutePathOf(item)),
         onOpen: (item) => unawaited(_openItem(item)),
         onReveal: (item) => unawaited(_revealItem(item)),
         onDelete: (item) => unawaited(_deleteItems([item])),

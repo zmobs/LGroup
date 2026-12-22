@@ -164,6 +164,21 @@ class AppConfig {
     });
   }
 
+  /// 资料库上次使用的展示方式：`grid` / `list`；缺省网格。
+  Future<String> readLibraryViewMode() async {
+    final config = await _readConfigMap();
+    final value = config['libraryViewMode'];
+    return value == 'list' ? 'list' : 'grid';
+  }
+
+  Future<void> writeLibraryViewMode(String mode) {
+    return _enqueueWrite(() async {
+      final config = await _readConfigMap(strict: true);
+      config['libraryViewMode'] = mode == 'list' ? 'list' : 'grid';
+      await _writeConfigMap(config);
+    });
+  }
+
   Future<List<String>> readTraceDataDirectories(String appId) async {
     final config = await _readConfigMap();
     final value = config['traceDataDirectories'];

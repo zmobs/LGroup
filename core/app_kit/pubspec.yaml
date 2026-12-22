@@ -55,6 +55,7 @@ dependencies:
   flutter_markdown_plus: ^1.0.12
   http: ^1.6.0
   archive: ^4.0.7
+  image: ^4.13.1
   url_launcher: ^6.3.3
   cryptography: ^2.9.0
   crypto: ^3.0.8

@@ -5,7 +5,9 @@ import 'package:lgroup_app_kit/models/library_bucket.dart';
 import 'package:lgroup_app_kit/models/library_drag_payload.dart';
 import 'package:lgroup/screens/library_page.dart';
 import 'package:lgroup_app_kit/services/library_service.dart';
+import 'package:lgroup_app_kit/widgets/library_file_list.dart';
 import 'package:lgroup_app_kit/widgets/library_folder_rail.dart';
+import 'package:lgroup_app_kit/widgets/library_grid.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -43,6 +45,8 @@ void main() {
   Future<void> pumpPage(
     WidgetTester tester, {
     ValueChanged<String>? onOpenTextFile,
+    Future<String> Function()? readViewMode,
+    Future<void> Function(String mode)? writeViewMode,
   }) async {
     tester.view.physicalSize = const Size(1500, 950);
     tester.view.devicePixelRatio = 1.0;
@@ -55,6 +59,8 @@ void main() {
           body: LibraryPage(
             dataDirectory: dataDir,
             onOpenTextFile: onOpenTextFile,
+            readLibraryViewMode: readViewMode,
+            writeLibraryViewMode: writeViewMode,
           ),
         ),
       ),
@@ -319,6 +325,37 @@ void main() {
     await _settle(tester);
 
     expect(find.textContaining('文档库'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('资料库默认网格展示，可切到列表并记住选择', (tester) async {
+    final writes = <String>[];
+    await tester.runAsync(() async {
+      final image = File(p.join(dataDir.path, 'cover.png'));
+      await image.writeAsBytes([1, 2, 3, 4]);
+      final doc = File(p.join(dataDir.path, 'readme.md'));
+      await doc.writeAsString('hello');
+      final service = LibraryService.sharedFor(dataDir);
+      await service.importPaths([image.path, doc.path]);
+    });
+
+    await pumpPage(
+      tester,
+      readViewMode: () async => 'grid',
+      writeViewMode: (mode) async => writes.add(mode),
+    );
+
+    expect(find.byType(LibraryGrid), findsOneWidget);
+    expect(find.byType(LibraryFileList), findsNothing);
+    expect(find.text('cover.png'), findsOneWidget);
+    expect(find.text('readme.md'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('列表视图'));
+    await _settle(tester);
+
+    expect(find.byType(LibraryFileList), findsOneWidget);
+    expect(find.byType(LibraryGrid), findsNothing);
+    expect(writes, <String>['list']);
     expect(tester.takeException(), isNull);
   });
 }
