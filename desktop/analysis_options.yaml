@@ -17,6 +17,7 @@ analyzer:
     # 子包还没有 .dart_tool，根包去分析它们会连 package:test 都解析不到，
     # 一次报出上千条假错误（quality job 长期红）。
     - ../core/**
+    - linux/**
 
 linter:
   rules:
