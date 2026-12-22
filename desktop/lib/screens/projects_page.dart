@@ -2589,13 +2589,14 @@ class _ProjectsPageState extends State<ProjectsPage> {
     );
   }
 
-  /// 长按工程卡片即可拖动；长按而非按下即拖，避免与纵向滚动列表抢手势。
+  /// 直接拖动工程卡片即可移动分组；桌面端鼠标按下后移动就起拖，不再要求长按
+  /// （长按在鼠标上既难发现，又容易和卡片点击抢手势）。
   Widget _withProjectDrag(
     Widget child,
     ProjectDragData data,
     ColorScheme scheme,
   ) {
-    return LongPressDraggable<ProjectDragData>(
+    return Draggable<ProjectDragData>(
       data: data,
       dragAnchorStrategy: pointerDragAnchorStrategy,
       feedback: Material(
@@ -2622,16 +2623,22 @@ class _ProjectsPageState extends State<ProjectsPage> {
   }
 
   /// 拖放落点：本地工程改本机记录，账号里未下载的工程改云端分组。
+  ///
+  /// 移动完成后展开目标分组，避免工程落进收起的分组后「看起来消失了」。
   Future<void> _dropIntoGroup(ProjectDragData data, String groupName) async {
     final record = data.record;
     if (record != null) {
       await _moveToGroup(record, targetGroup: groupName);
+    } else {
+      final project = data.project;
+      if (project != null) {
+        await _moveCloudToGroup(project, targetGroup: groupName);
+      }
+    }
+    if (!mounted) {
       return;
     }
-    final project = data.project;
-    if (project != null) {
-      await _moveCloudToGroup(project, targetGroup: groupName);
-    }
+    setState(() => _expandedGroups.add(_groupKey(groupName)));
   }
 
   Widget _buildCloudCard(CloudProject project) {

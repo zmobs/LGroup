@@ -15,6 +15,7 @@ import 'package:dobuilder_app_kit/services/git_status_service.dart';
 import 'package:dobuilder_app_kit/services/remote_artifact_service.dart';
 import 'package:dobuilder_app_kit/services/remote_version_service.dart';
 import 'package:dobuilder_app_kit/widgets/project_status_badges.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -477,6 +478,30 @@ void main() {
       });
     }
 
+    /// 等真实文件 IO 把 [name] 的分组写成 [expected]。
+    ///
+    /// 放置后改分组要落盘：必须放进 runAsync 轮询，否则会卡在 testWidgets 的
+    /// 假时钟里，断言读到的还是旧记录。
+    Future<void> waitForGroup(
+      WidgetTester tester,
+      String name,
+      String expected,
+    ) async {
+      final done = await tester.runAsync(() async {
+        final deadline = DateTime.now().add(const Duration(seconds: 5));
+        while (DateTime.now().isBefore(deadline)) {
+          final latest = await repository.load();
+          if (latest.firstWhere((item) => item.name == name).group ==
+              expected) {
+            return true;
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        return false;
+      });
+      expect(done, isTrue, reason: '等待「$name」移入「$expected」超时');
+    }
+
     /// 直接触发目标分组的放置回调，等价于把工程卡片拖到该分组上。
     Future<void> dropRecordIntoGroup(
       WidgetTester tester,
@@ -488,12 +513,14 @@ void main() {
       final target = tester.widget<DragTarget<ProjectDragData>>(
         find.byType(DragTarget<ProjectDragData>).at(targetIndex),
       );
-      target.onAcceptWithDetails?.call(
-        DragTargetDetails<ProjectDragData>(
-          data: ProjectDragData.local(record),
-          offset: Offset.zero,
-        ),
-      );
+      await tester.runAsync(() async {
+        target.onAcceptWithDetails?.call(
+          DragTargetDetails<ProjectDragData>(
+            data: ProjectDragData.local(record),
+            offset: Offset.zero,
+          ),
+        );
+      });
       await tester.pumpAndSettle();
     }
 
@@ -503,14 +530,11 @@ void main() {
 
       // Story 与未分组各一个入口。
       expect(find.byTooltip('在此分组打开工程'), findsNWidgets(2));
-      // 卡片可长按拖动；默认只展开第一个分组。
-      expect(find.byType(LongPressDraggable<ProjectDragData>), findsOneWidget);
+      // 卡片可拖动；默认只展开第一个分组。
+      expect(find.byType(Draggable<ProjectDragData>), findsOneWidget);
       await tester.tap(find.text('未分组'));
       await tester.pumpAndSettle();
-      expect(
-        find.byType(LongPressDraggable<ProjectDragData>),
-        findsNWidgets(2),
-      );
+      expect(find.byType(Draggable<ProjectDragData>), findsNWidgets(2));
     });
 
     testWidgets('拖动工程到已有分组会直接改归属', (tester) async {
@@ -520,6 +544,7 @@ void main() {
       await tester.pumpAndSettle();
 
       await dropRecordIntoGroup(tester, 'dirty', 0);
+      await waitForGroup(tester, 'dirty', 'Story');
 
       final records = await tester.runAsync(() => repository.load());
       expect(
@@ -528,12 +553,42 @@ void main() {
       );
     });
 
+    testWidgets('鼠标把卡片拖到分组标题上就改归属', (tester) async {
+      await seedGroups(tester);
+      await pumpPage(tester);
+      await tester.tap(find.text('未分组'));
+      await tester.pumpAndSettle();
+
+      // 桌面端按下即拖：一次指针拖拽把「dirty」拖到 Story 分组标题上。
+      final from = tester.getCenter(find.text('dirty'));
+      final to = tester.getCenter(find.text('Story'));
+      final gesture = await tester.startGesture(
+        from,
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pump();
+      await gesture.moveTo(to);
+      await tester.pump();
+      // 抬手会触发落盘，放进 runAsync 让真实文件 IO 能跑完。
+      await tester.runAsync(() async {
+        await gesture.up();
+      });
+      await tester.pumpAndSettle();
+
+      await waitForGroup(tester, 'dirty', 'Story');
+    });
+
     testWidgets('收起的分组也能接住拖放', (tester) async {
       await seedGroups(tester);
       await pumpPage(tester);
 
       // 未分组默认收起，拖放目标是第 2 个；落入后工程回到未分组。
       await dropRecordIntoGroup(tester, 'clean', 1);
+      await waitForGroup(tester, 'clean', '');
+
+      // 落入收起的分组后自动展开，工程不会「看起来消失」。
+      await tester.pumpAndSettle();
+      expect(find.text('clean'), findsOneWidget);
 
       final records = await tester.runAsync(() => repository.load());
       expect(records!.firstWhere((item) => item.name == 'clean').group, '');
