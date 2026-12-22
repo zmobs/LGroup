@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:do_builder/screens/brain_page.dart';
 import 'package:dobuilder_app_kit/data/app_config.dart';
+import 'package:dobuilder_app_kit/models/llm_source.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -27,31 +28,36 @@ void main() {
     }
   });
 
-  testWidgets('智能代理列出槽位与代理源区块', (tester) async {
+  void setViewport(WidgetTester tester) {
     tester.view.physicalSize = const Size(1280, 1200);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+  }
 
+  /// 首屏读配置走真实文件 IO，加载态里有转圈动画；pumpAndSettle 会一直
+  /// 有新帧而超时，改为让真实 IO 落地后再推帧。
+  Future<void> pumpBrainPage(WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(body: BrainPage(onRequestUnlock: () async => true)),
       ),
     );
-    // 页面首屏读配置走真实文件 IO，加载态里有转圈动画；
-    // pumpAndSettle 会一直有新帧而超时，改为让真实 IO 落地后再推帧。
     for (var i = 0; i < 30; i++) {
       if (find.byType(CircularProgressIndicator).evaluate().isEmpty) {
-        break;
+        return;
       }
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 20)),
       );
       await tester.pump();
     }
-    if (find.byType(CircularProgressIndicator).evaluate().isNotEmpty) {
-      fail('页面停在加载态，未渲染出槽位与代理源');
-    }
+    fail('页面停在加载态，未渲染出槽位与代理源');
+  }
+
+  testWidgets('智能代理列出槽位与代理源区块', (tester) async {
+    setViewport(tester);
+    await pumpBrainPage(tester);
 
     expect(find.text('智能代理'), findsOneWidget);
     // 上部槽位网格：两个内置 agent 各一张卡，各带「请求记录」入口。
@@ -64,5 +70,38 @@ void main() {
     expect(find.text('新增代理源'), findsOneWidget);
     // 没有源时不显示任何已绑定状态。
     expect(find.textContaining('已绑定'), findsNothing);
+  });
+
+  testWidgets('代理源以紧凑行展示在容器卡里，不再用等宽卡片网格', (tester) async {
+    setViewport(tester);
+    await AppConfig.instance.writeLlmSource(
+      const LlmSource(
+        id: 'src-test-1',
+        name: '测试源',
+        baseUrl: 'https://api.example.com/v1',
+        model: 'glm-5.3',
+      ),
+    );
+    await AppConfig.instance.writeLlmSource(
+      const LlmSource(
+        id: 'src-test-2',
+        name: '',
+        baseUrl: 'http://localhost:8000',
+        model: 'qwen2.5',
+      ),
+    );
+    await pumpBrainPage(tester);
+
+    expect(find.text('测试源'), findsOneWidget);
+    // 无名源按序号展示。
+    expect(find.text('源 2'), findsOneWidget);
+    expect(find.textContaining('api.example.com'), findsOneWidget);
+    expect(find.textContaining('localhost:8000'), findsOneWidget);
+    // 未配置 Key 的已填源展示为本地模型态。
+    expect(find.textContaining('已配置'), findsNWidgets(2));
+    // 空态提示不再出现。
+    expect(find.textContaining('还没有代理源'), findsNothing);
+    // 未绑定任何槽位时不显示绑定计数。
+    expect(find.textContaining('已绑'), findsNothing);
   });
 }

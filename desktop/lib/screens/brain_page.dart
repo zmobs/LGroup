@@ -20,8 +20,8 @@ import 'llm_trace_page.dart';
 ///
 /// 槽位是固定的「用途位」：每个槽位要么绑定一个代理源，要么回退到旧的
 /// per-agent 配置。源是可复用的接入配置（地址 + 模型 + Key），可以建多份、
-/// 删除、改名；同一份源可以被多个槽位共用。把一张源卡拖到槽位卡上即完成
-/// 绑定；源卡右上角的删除按钮会先解除所有槽位绑定再删除（有确认弹窗）。
+/// 删除、改名；同一份源可以被多个槽位共用。把源列表里的一行拖到槽位卡上
+/// 即完成绑定；源行内的删除按钮会先解除所有槽位绑定再删除（有确认弹窗）。
 class BrainPage extends StatefulWidget {
   const BrainPage({super.key, required this.onRequestUnlock});
 
@@ -262,7 +262,7 @@ class _BrainPageState extends State<BrainPage> {
                       const SizedBox(height: AppSpacing.xs),
                       Text(
                         '上面是内置槽位（聊天理解 / 命令审核），下面是可复用的代理源；'
-                        '把源卡拖到槽位上完成绑定。Key 由保险箱加密。',
+                        '把代理源拖到槽位卡上完成绑定。Key 由保险箱加密。',
                         style: TextStyle(
                           fontSize: AppTextSizes.small,
                           height: 1.5,
@@ -360,66 +360,20 @@ class _BrainPageState extends State<BrainPage> {
                 scheme: scheme,
                 icon: Icons.dns_outlined,
                 title: '代理源',
-                description: '可复用的接入配置；删除会先解除槽位绑定。',
+                description: '可复用的接入配置，拖到上方槽位即可绑定；删除会先解除槽位绑定。',
               ),
               const SizedBox(height: AppSpacing.md),
               if (_sources.isEmpty)
                 _EmptySourcesCard(scheme: scheme)
               else
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    const gap = AppSpacing.md;
-                    var columns = (constraints.maxWidth / 380).floor();
-                    if (columns < 1) columns = 1;
-                    if (columns > 3) columns = 3;
-                    final cardWidth =
-                        (constraints.maxWidth - gap * (columns - 1)) / columns;
-                    return Wrap(
-                      spacing: gap,
-                      runSpacing: gap,
-                      children: [
-                        for (final source in _sources.values)
-                          SizedBox(
-                            width: cardWidth,
-                            child: Draggable<String>(
-                              data: source.id,
-                              feedback: _DragCardFeedback(
-                                scheme: scheme,
-                                label: _sourceName(source),
-                              ),
-                              childWhenDragging: Opacity(
-                                opacity: 0.4,
-                                child: _SourceCard(
-                                  scheme: scheme,
-                                  source: source,
-                                  index:
-                                      _sources.keys.toList().indexOf(
-                                        source.id,
-                                      ) +
-                                      1,
-                                  boundCount: _boundCount(source.id),
-                                  busy: true,
-                                  onEdit: () {},
-                                  onDelete: () {},
-                                ),
-                              ),
-                              child: _SourceCard(
-                                scheme: scheme,
-                                source: source,
-                                index:
-                                    _sources.keys.toList().indexOf(source.id) +
-                                    1,
-                                boundCount: _boundCount(source.id),
-                                busy: _busy,
-                                onEdit: () => unawaited(_editSource(source)),
-                                onDelete: () =>
-                                    unawaited(_deleteSource(source)),
-                              ),
-                            ),
-                          ),
-                      ],
-                    );
-                  },
+                _SourceList(
+                  scheme: scheme,
+                  sources: _sources,
+                  busy: _busy,
+                  boundCountOf: _boundCount,
+                  sourceNameOf: _sourceName,
+                  onEdit: (source) => unawaited(_editSource(source)),
+                  onDelete: (source) => unawaited(_deleteSource(source)),
                 ),
               const SizedBox(height: AppSpacing.xl),
               _SlotDropTargetsInfo(scheme: scheme),
@@ -673,8 +627,78 @@ class _BindingChip extends StatelessWidget {
   }
 }
 
-class _SourceCard extends StatelessWidget {
-  const _SourceCard({
+/// 代理源列表：一张容器卡里的紧凑行，每行独立可拖动（拖到槽位卡完成绑定）。
+///
+/// 槽位数量固定、要展示绑定详情，用大卡；源是可增长的配置项，用紧凑行收进
+/// 一张卡里，避免两种东西同尺寸同形态混在一起显得乱。
+class _SourceList extends StatelessWidget {
+  const _SourceList({
+    required this.scheme,
+    required this.sources,
+    required this.busy,
+    required this.boundCountOf,
+    required this.sourceNameOf,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final ColorScheme scheme;
+  final Map<String, LlmSource> sources;
+  final bool busy;
+  final int Function(String sourceId) boundCountOf;
+  final String Function(LlmSource? source) sourceNameOf;
+  final ValueChanged<LlmSource> onEdit;
+  final ValueChanged<LlmSource> onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final ids = sources.keys.toList(growable: false);
+    return Card(
+      margin: EdgeInsets.zero,
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          for (var i = 0; i < ids.length; i++) ...[
+            if (i > 0) const Divider(height: 1),
+            _buildRow(sources[ids[i]]!, i + 1),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRow(LlmSource source, int index) {
+    return Draggable<String>(
+      data: source.id,
+      feedback: _DragCardFeedback(scheme: scheme, label: sourceNameOf(source)),
+      childWhenDragging: Opacity(
+        opacity: 0.4,
+        child: _SourceTile(
+          scheme: scheme,
+          source: source,
+          index: index,
+          boundCount: boundCountOf(source.id),
+          busy: true,
+          onEdit: () {},
+          onDelete: () {},
+        ),
+      ),
+      child: _SourceTile(
+        scheme: scheme,
+        source: source,
+        index: index,
+        boundCount: boundCountOf(source.id),
+        busy: busy,
+        onEdit: () => onEdit(source),
+        onDelete: () => onDelete(source),
+      ),
+    );
+  }
+}
+
+/// 代理源的一行：拖拽把手 + 名称/状态 + 地址·模型 + 绑定数 + 编辑/删除。
+class _SourceTile extends StatelessWidget {
+  const _SourceTile({
     required this.scheme,
     required this.source,
     required this.index,
@@ -700,79 +724,86 @@ class _SourceCard extends StatelessWidget {
         : source.isConfigured
         ? (source.hasKey ? '已配置' : '已配置（本地模型）')
         : '未配置';
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.md),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+    final stateColor = source.keyLocked
+        ? scheme.outline
+        : source.isConfigured
+        ? scheme.primary
+        : scheme.error;
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm,
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.drag_indicator_rounded, size: 16, color: scheme.outline),
+          const SizedBox(width: AppSpacing.sm),
+          Icon(Icons.dns_outlined, size: 16, color: scheme.primary),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.dns_outlined, size: 18, color: scheme.primary),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: Text(
-                    title,
-                    style: TextStyle(
-                      fontSize: AppTextSizes.bodyLarge,
-                      fontWeight: FontWeight.w600,
-                      color: scheme.onSurface,
-                    ),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                if (boundCount > 0)
-                  Padding(
-                    padding: const EdgeInsets.only(right: AppSpacing.sm),
-                    child: Text(
-                      '已绑 $boundCount 个槽位',
-                      style: TextStyle(
-                        fontSize: AppTextSizes.caption,
-                        color: scheme.primary,
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: AppTextSizes.body,
+                          fontWeight: FontWeight.w600,
+                          color: scheme.onSurface,
+                        ),
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                  ),
-                IconButton(
-                  tooltip: '删除代理源',
-                  onPressed: busy ? null : onDelete,
-                  icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                    const SizedBox(width: AppSpacing.sm),
+                    Text(
+                      stateText,
+                      style: TextStyle(
+                        fontSize: AppTextSizes.caption,
+                        color: stateColor,
+                      ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              '${source.baseUrl.isEmpty ? '未填地址' : source.baseUrl} · '
-              '${source.model.isEmpty ? '未选模型' : source.model}',
-              style: TextStyle(
-                fontSize: AppTextSizes.small,
-                color: scheme.onSurfaceVariant,
-              ),
-              overflow: TextOverflow.ellipsis,
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            Row(
-              children: [
+                const SizedBox(height: 2),
                 Text(
-                  stateText,
+                  '${source.baseUrl.isEmpty ? '未填地址' : source.baseUrl} · '
+                  '${source.model.isEmpty ? '未选模型' : source.model}',
                   style: TextStyle(
-                    fontSize: AppTextSizes.small,
-                    color: source.keyLocked
-                        ? scheme.outline
-                        : source.isConfigured
-                        ? scheme.primary
-                        : scheme.error,
+                    fontSize: AppTextSizes.caption,
+                    color: scheme.onSurfaceVariant,
                   ),
-                ),
-                const Spacer(),
-                TextButton(
-                  onPressed: busy ? null : onEdit,
-                  child: const Text('编辑'),
+                  overflow: TextOverflow.ellipsis,
                 ),
               ],
+            ),
+          ),
+          if (boundCount > 0) ...[
+            const SizedBox(width: AppSpacing.sm),
+            Text(
+              '已绑 $boundCount 个槽位',
+              style: TextStyle(
+                fontSize: AppTextSizes.caption,
+                color: scheme.primary,
+              ),
             ),
           ],
-        ),
+          const SizedBox(width: AppSpacing.sm),
+          IconButton(
+            tooltip: '编辑代理源',
+            onPressed: busy ? null : onEdit,
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.edit_outlined, size: 18),
+          ),
+          IconButton(
+            tooltip: '删除代理源',
+            onPressed: busy ? null : onDelete,
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.delete_outline_rounded, size: 18),
+          ),
+        ],
       ),
     );
   }
@@ -851,7 +882,7 @@ class _SlotDropTargetsInfo extends StatelessWidget {
         const SizedBox(width: AppSpacing.sm),
         Expanded(
           child: Text(
-            '拖动源卡到槽位卡完成绑定；点槽位上的 ✕ 解除绑定，点源卡右上角删除。',
+            '把代理源拖到槽位卡完成绑定；点槽位上的 ✕ 解除绑定，行内按钮编辑或删除。',
             style: TextStyle(
               fontSize: AppTextSizes.small,
               color: scheme.onSurfaceVariant,
