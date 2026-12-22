@@ -7,6 +7,8 @@ import 'package:lgroup_app_kit/data/password_repository.dart';
 import 'package:lgroup_app_kit/models/password_entry.dart';
 import 'package:lgroup/screens/assets_page.dart';
 import 'package:lgroup_app_kit/services/vault/vault_folder_service.dart';
+import 'package:lgroup_app_kit/widgets/vault_folder_tile.dart';
+import 'package:lgroup_app_kit/widgets/vault_mixed_list.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -207,5 +209,62 @@ void main() {
       findsOneWidget,
       reason: '顶部只有一个搜索框，两类依据共用',
     );
+  });
+
+  testWidgets('新建分组入口可创建空分组并持久保存', (tester) async {
+    await pumpPage(tester);
+
+    await tester.tap(find.text('新建分组'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), '工作');
+    await tester.tap(find.text('创建'));
+    await tester.pumpAndSettle();
+
+    // 数据库写入是真实 IO，等它落地后再检查列表与仓库。
+    for (var i = 0; i < 10 && find.text('工作').evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+
+    expect(find.text('工作'), findsOneWidget);
+    expect(find.text('空分组'), findsOneWidget);
+    expect(await repository.groupNames(), ['工作']);
+  });
+
+  testWidgets('文件夹凭据保持通栏，密码凭据一行两张', (tester) async {
+    await tester.runAsync(() async {
+      await folderService.importDirectory(source.path, name: '生产服务器');
+      for (final title in ['GitHub', 'Google']) {
+        await repository.insert(
+          PasswordEntry(
+            title: title,
+            username: 'octocat',
+            password: 'secret',
+            notes: '',
+            createdAt: DateTime(2026, 1, 1),
+            updatedAt: DateTime(2026, 1, 2),
+          ),
+        );
+      }
+    });
+    await pumpPage(tester);
+
+    final contentWidth = tester.getSize(find.byType(VaultMixedList)).width;
+    expect(
+      tester.getRect(find.byType(VaultFolderTile)).width,
+      closeTo(contentWidth, 2),
+    );
+
+    final github = tester.getRect(
+      find.byKey(const ValueKey('vault-service-card--GitHub')),
+    );
+    final google = tester.getRect(
+      find.byKey(const ValueKey('vault-service-card--Google')),
+    );
+    expect(github.top, closeTo(google.top, 1));
+    expect(github.width, closeTo((contentWidth - 12) / 2, 2));
   });
 }

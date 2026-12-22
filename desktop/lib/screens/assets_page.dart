@@ -63,6 +63,7 @@ class _AssetsPageState extends State<AssetsPage> {
   final TextEditingController _searchController = TextEditingController();
 
   List<PasswordEntry> _entries = [];
+  List<String> _groups = const [];
   bool _loading = true;
   String _query = '';
   VaultListFilter _filter = VaultListFilter.all;
@@ -109,11 +110,14 @@ class _AssetsPageState extends State<AssetsPage> {
   Future<void> _load() async {
     try {
       final entries = await widget.repository.list(query: _query);
+      // 分组目录另读一次：空分组没有凭据，不会出现在 entries 里。
+      final groups = await widget.repository.groupNames();
       if (!mounted) {
         return;
       }
       setState(() {
         _entries = entries;
+        _groups = groups;
         _loading = false;
       });
     } catch (error, stackTrace) {
@@ -189,7 +193,7 @@ class _AssetsPageState extends State<AssetsPage> {
     }
 
     if (_filter != VaultListFilter.folder) {
-      for (final section in _sectionEntries(_entries)) {
+      for (final section in _sectionEntries(_entries, _groups)) {
         rows.add(
           VaultGroupHeaderRow(
             groupName: section.groupName,
@@ -211,11 +215,49 @@ class _AssetsPageState extends State<AssetsPage> {
     return rows;
   }
 
-  /// 编辑器可选的分组名：取自当前列表里的非空分组。
+  /// 编辑器可选的分组名：取自分组目录（含空分组）。
   Set<String> get _availableGroups => {
-    for (final entry in _entries)
-      if (entry.group.trim().isNotEmpty) entry.group.trim(),
+    for (final group in _groups)
+      if (group.trim().isNotEmpty) group.trim(),
   };
+
+  /// 新建空分组：先建目录，建好后可在编辑凭据时选用。
+  Future<void> _createGroup() async {
+    final name = await VaultNameDialog.show(
+      context,
+      title: '新建分组',
+      initialName: '',
+      helper: '分组用来整理密码凭据，可以先建空分组，之后在编辑凭据时选用。',
+      confirmLabel: '创建',
+    );
+    final trimmed = name?.trim() ?? '';
+    if (trimmed.isEmpty) {
+      return;
+    }
+    if (_groups.contains(trimmed)) {
+      _showError('分组「$trimmed」已存在');
+      return;
+    }
+    try {
+      await widget.repository.createGroup(trimmed);
+      if (!mounted) {
+        return;
+      }
+      _showMessage('已新建分组「$trimmed」');
+      unawaited(_load());
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'Vault',
+        '新建分组失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (!mounted) {
+        return;
+      }
+      _showError('新建分组失败：$error');
+    }
+  }
 
   /// 重命名分组：只改分组名，服务与账号内容不动。
   Future<void> _renameGroup(String groupName) async {
@@ -227,6 +269,10 @@ class _AssetsPageState extends State<AssetsPage> {
     );
     final trimmed = newName?.trim() ?? '';
     if (trimmed.isEmpty || trimmed == groupName) {
+      return;
+    }
+    if (_groups.contains(trimmed)) {
+      _showError('分组「$trimmed」已存在');
       return;
     }
     try {
@@ -387,6 +433,14 @@ class _AssetsPageState extends State<AssetsPage> {
         const SizedBox(width: 12),
         _buildFilterChips(scheme),
         const Spacer(),
+        if (_filter != VaultListFilter.folder) ...[
+          OutlinedButton.icon(
+            onPressed: () => unawaited(_createGroup()),
+            icon: const Icon(Icons.create_new_folder_outlined, size: 18),
+            label: const Text('新建分组'),
+          ),
+          const SizedBox(width: 12),
+        ],
         _buildNewButton(scheme),
       ],
     );
@@ -454,10 +508,21 @@ class _AssetsPageState extends State<AssetsPage> {
 
   /// 把账号先按用户分组分区、再按服务名归组。
   ///
-  /// 分组名为空串表示「未分组」。显式分组按组内最近更新时间倒序排，
-  /// 「未分组」固定排最后，鼓励把常用凭据归组。
-  List<_GroupSection> _sectionEntries(List<PasswordEntry> entries) {
-    final groupBuckets = <String, List<PasswordEntry>>{};
+  /// 分组名为空串表示「未分组」。[groups] 是持久化的分组目录（含空分组），
+  /// 与 entries 里出现的分组取并集：空分组也会显示，历史数据里只写在凭据
+  /// 上的分组同样不会丢。显式分组按组内最近更新时间倒序排，同时间按名称
+  /// 排；「未分组」固定排最后，鼓励把常用凭据归组。
+  List<_GroupSection> _sectionEntries(
+    List<PasswordEntry> entries,
+    List<String> groups,
+  ) {
+    final includeEmptyGroups = _query.trim().isEmpty;
+    final groupBuckets = <String, List<PasswordEntry>>{
+      // 搜索时空分组没有命中内容，不参与展示，免得干扰结果。
+      for (final name in groups)
+        if (name.trim().isNotEmpty && includeEmptyGroups)
+          name.trim(): <PasswordEntry>[],
+    };
     for (final entry in entries) {
       final name = entry.group.trim();
       groupBuckets.putIfAbsent(name, () => <PasswordEntry>[]).add(entry);
@@ -472,7 +537,8 @@ class _AssetsPageState extends State<AssetsPage> {
       if (a.isUngrouped != b.isUngrouped) {
         return a.isUngrouped ? 1 : -1;
       }
-      return b.latest.compareTo(a.latest);
+      final byLatest = b.latest.compareTo(a.latest);
+      return byLatest != 0 ? byLatest : a.groupName.compareTo(b.groupName);
     });
   }
 

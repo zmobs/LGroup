@@ -240,6 +240,76 @@ void main() {
     expect(service.name, 'GitHub');
     expect(folder.name, '服务器');
   });
+
+  testWidgets('密码服务卡片一行两张，展开的卡片占满整行', (tester) async {
+    final now = DateTime(2026, 1, 1, 9, 30);
+    final rows = <VaultListRow>[
+      VaultServiceRow(
+        serviceName: 'GitHub',
+        entries: [entry('GitHub', 'octocat', now)],
+      ),
+      VaultServiceRow(
+        serviceName: 'Google',
+        entries: [entry('Google', 'me@example.com', now)],
+      ),
+      VaultServiceRow(
+        serviceName: 'Apple',
+        entries: [entry('Apple', 'apple@example.com', now)],
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: VaultMixedList(
+            rows: rows,
+            folderService: null,
+            onOpenEntry: (_) {},
+            onAddAccount: (_, _) {},
+          ),
+        ),
+      ),
+    );
+
+    final github = find.byKey(const ValueKey('vault-service-card--GitHub'));
+    final google = find.byKey(const ValueKey('vault-service-card--Google'));
+    final apple = find.byKey(const ValueKey('vault-service-card--Apple'));
+    final listWidth = tester.getSize(find.byType(VaultMixedList)).width;
+
+    // GitHub 与 Google 并排一行，各占约半宽。
+    final githubRect = tester.getRect(github);
+    final googleRect = tester.getRect(google);
+    expect(githubRect.top, closeTo(googleRect.top, 1));
+    expect(googleRect.left, greaterThan(githubRect.right));
+    expect(githubRect.width, closeTo((listWidth - 12) / 2, 2));
+    // 第三张换行，左边缘与第一行对齐。
+    expect(tester.getRect(apple).top, greaterThan(githubRect.bottom));
+    expect(tester.getRect(apple).left, closeTo(githubRect.left, 1));
+
+    // 展开 GitHub 后它独占整行，账号内容不被半宽挤压。
+    await tester.tap(find.text('GitHub'));
+    await tester.pumpAndSettle();
+    expect(find.text('octocat'), findsOneWidget);
+    expect(tester.getRect(github).width, closeTo(listWidth, 2));
+  });
+
+  testWidgets('空分组标题给出空分组提示', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: VaultMixedList(
+            rows: const [VaultGroupHeaderRow(groupName: '工作', serviceCount: 0)],
+            folderService: null,
+            onOpenEntry: (_) {},
+            onAddAccount: (_, _) {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('工作'), findsOneWidget);
+    expect(find.text('空分组'), findsOneWidget);
+  });
 }
 
 VaultFolder _folder(String name, DateTime createdAt) {

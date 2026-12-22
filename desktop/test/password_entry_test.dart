@@ -234,5 +234,53 @@ void main() {
     final columns = await db.rawQuery('PRAGMA table_info(password_entries)');
     final names = columns.map((row) => row['name'] as String).toSet();
     expect(names, containsAll(<String>['group_name', 'options']));
+    final tables = await db.rawQuery(
+      "SELECT name FROM sqlite_master WHERE type='table'",
+    );
+    expect(tables.map((row) => row['name']), contains('vault_groups'));
+  });
+
+  test('空分组可持久新建、重命名与删除，重名会被拒绝', () async {
+    final db = await databaseFactory.openDatabase(inMemoryDatabasePath);
+    addTearDown(db.close);
+    await AppDatabase.createSchema(db);
+    final repository = PasswordRepository(db);
+
+    await repository.createGroup('工作');
+    await repository.createGroup('临时');
+    expect(await repository.groupNames(), unorderedEquals(['工作', '临时']));
+    // 空分组没有凭据，仍要留在目录里。
+    expect(await repository.list(), isEmpty);
+    await expectLater(repository.createGroup('工作'), throwsA(isA<Exception>()));
+
+    await repository.moveGroup(from: '临时', to: '项目');
+    expect(await repository.groupNames(), unorderedEquals(['工作', '项目']));
+
+    await repository.moveGroup(from: '项目', to: '');
+    expect(await repository.groupNames(), ['工作']);
+  });
+
+  test('历史分组只写在凭据上时也能出现在分组目录里', () async {
+    final db = await databaseFactory.openDatabase(inMemoryDatabasePath);
+    addTearDown(db.close);
+    await AppDatabase.createSchema(db);
+    await db.execute('DELETE FROM vault_groups');
+    final repository = PasswordRepository(db);
+    await repository.insert(
+      PasswordEntry(
+        title: 'GitHub',
+        username: 'octocat',
+        password: 'secret',
+        notes: '',
+        group: '旧分组',
+        createdAt: DateTime(2026, 1, 1),
+        updatedAt: DateTime(2026, 1, 1),
+      ),
+    );
+
+    expect(await repository.groupNames(), ['旧分组']);
+    await repository.moveGroup(from: '旧分组', to: '新分组');
+    expect(await repository.groupNames(), ['新分组']);
+    expect((await repository.list()).single.group, '新分组');
   });
 }

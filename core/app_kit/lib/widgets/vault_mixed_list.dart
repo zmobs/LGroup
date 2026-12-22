@@ -112,7 +112,8 @@ class VaultGroupHeaderRow extends VaultListRow {
 /// 名区分；顶部筛选器可以只看其中一种。
 ///
 /// 密码凭据按「分组 → 服务 → 账号」三级组织：分组标题行把列表切成若干
-/// 分区，分区内的服务卡片默认收起，展开后才列出账号。
+/// 分区，分区内的服务卡片默认收起，**一行两张**并排展示，展开后才列出账号。
+/// 文件夹凭据与分组标题保持通栏一行一个。
 ///
 /// 行的顺序由调用方组织（页面按分组分区排好后再传入），本组件按传入顺序
 /// 渲染、不再自行排序。
@@ -154,7 +155,8 @@ class VaultMixedList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (rows.isEmpty) {
+    final blocks = _groupIntoBlocks(rows);
+    if (blocks.isEmpty) {
       return EmptyState(
         icon: emptyIcon ?? Icons.key_outlined,
         title: emptyTitle ?? '还没有任何凭据',
@@ -164,11 +166,10 @@ class VaultMixedList extends StatelessWidget {
     }
     return ListView.separated(
       padding: const EdgeInsets.only(bottom: 8),
-      itemCount: rows.length,
+      itemCount: blocks.length,
       separatorBuilder: (context, index) => const SizedBox(height: 12),
-      itemBuilder: (context, index) {
-        final row = rows[index];
-        return switch (row) {
+      itemBuilder: (context, index) => switch (blocks[index]) {
+        _SingleBlock(:final row) => switch (row) {
           VaultFolderRow(:final folder) =>
             folderService == null
                 ? const SizedBox.shrink()
@@ -179,7 +180,7 @@ class VaultMixedList extends StatelessWidget {
             :final ungrouped,
           ) =>
             _GroupHeaderRow(
-              // 用分组名做 key：列表重排后展开状态等仍能对上同一分组。
+              // 用分组名做 key：列表重排后仍能对上同一分组。
               key: ValueKey('vault-group-$groupName'),
               groupName: groupName,
               serviceCount: serviceCount,
@@ -187,24 +188,57 @@ class VaultMixedList extends StatelessWidget {
               onRename: onRenameGroup,
               onDelete: onDeleteGroup,
             ),
-          VaultServiceRow(
-            :final serviceName,
-            :final groupName,
-            :final entries,
-          ) =>
-            _ServiceRowCard(
-              // 用服务名做 key：列表重排后，展开状态仍留在原分组上。
-              key: ValueKey('vault-service-$groupName-$serviceName'),
-              serviceName: serviceName,
-              groupName: groupName,
-              entries: entries,
-              onOpen: onOpenEntry,
-              onAddAccount: onAddAccount,
-            ),
-        };
+          // 密码服务行不会落进单列分支，连续的服务行统一打成两列网格块。
+          VaultServiceRow() => const SizedBox.shrink(),
+        },
+        _ServiceGridBlock(:final services) => _ServiceCardGrid(
+          services: services,
+          onOpen: onOpenEntry,
+          onAddAccount: onAddAccount,
+        ),
       },
     );
   }
+
+  /// 把扁平行整理成渲染块：文件夹与分组标题各占一块（通栏），
+  /// 连续的密码服务行收进同一块，内部按两列排布。
+  List<_VaultBlock> _groupIntoBlocks(List<VaultListRow> rows) {
+    final blocks = <_VaultBlock>[];
+    List<VaultServiceRow>? pending;
+    void flush() {
+      if (pending != null && pending!.isNotEmpty) {
+        blocks.add(_ServiceGridBlock(List.unmodifiable(pending!)));
+      }
+      pending = null;
+    }
+
+    for (final row in rows) {
+      if (row is VaultServiceRow) {
+        (pending ??= <VaultServiceRow>[]).add(row);
+      } else {
+        flush();
+        blocks.add(_SingleBlock(row));
+      }
+    }
+    flush();
+    return blocks;
+  }
+}
+
+sealed class _VaultBlock {
+  const _VaultBlock();
+}
+
+class _SingleBlock extends _VaultBlock {
+  const _SingleBlock(this.row);
+
+  final VaultListRow row;
+}
+
+class _ServiceGridBlock extends _VaultBlock {
+  const _ServiceGridBlock(this.services);
+
+  final List<VaultServiceRow> services;
 }
 
 /// 组内账号行相对卡片左边界的缩进。
@@ -260,7 +294,7 @@ class _GroupHeaderRow extends StatelessWidget {
             ),
           ),
           Text(
-            '$serviceCount 个服务',
+            serviceCount == 0 ? '空分组' : '$serviceCount 个服务',
             style: TextStyle(fontSize: AppTextSizes.small, color: muted),
           ),
           if (_hasMenu) ...[
@@ -289,16 +323,130 @@ class _GroupHeaderRow extends StatelessWidget {
   }
 }
 
+/// 分组内密码服务卡片的排布：一行两张；展开账号的卡片自动占满整行。
+///
+/// 展开状态由本组件持有而不是每张卡片各自持有：这样展开/收起时卡片能在
+/// 同一行（半宽）与整行（通栏）之间切换，账号列表不会被半宽挤压。
+class _ServiceCardGrid extends StatefulWidget {
+  const _ServiceCardGrid({
+    required this.services,
+    required this.onOpen,
+    required this.onAddAccount,
+  });
+
+  final List<VaultServiceRow> services;
+  final ValueChanged<PasswordEntry> onOpen;
+  final void Function(String serviceName, String groupName) onAddAccount;
+
+  @override
+  State<_ServiceCardGrid> createState() => _ServiceCardGridState();
+}
+
+class _ServiceCardGridState extends State<_ServiceCardGrid> {
+  final Set<String> _expanded = <String>{};
+
+  void _toggle(VaultServiceRow row) {
+    final key = _serviceKey(row);
+    setState(() {
+      if (!_expanded.remove(key)) {
+        _expanded.add(key);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // 相邻的两张收起卡片并排；展开的卡片单独占满一行。
+    final lines = <List<VaultServiceRow>>[];
+    for (final row in widget.services) {
+      final last = lines.isEmpty ? null : lines.last;
+      if (_expanded.contains(_serviceKey(row))) {
+        lines.add([row]);
+      } else if (last != null &&
+          last.length == 1 &&
+          !_expanded.contains(_serviceKey(last.single))) {
+        last.add(row);
+      } else {
+        lines.add([row]);
+      }
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var index = 0; index < lines.length; index++) ...[
+          if (index > 0) const SizedBox(height: 12),
+          _ServiceCardLine(
+            rows: lines[index],
+            expandedKeys: _expanded,
+            onToggle: _toggle,
+            onOpen: widget.onOpen,
+            onAddAccount: widget.onAddAccount,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+String _serviceKey(VaultServiceRow row) =>
+    '${row.groupName}\u0000${row.serviceName}';
+
+/// 一行两张密码服务卡片；展开态或奇数最后一张时只放一张，占满整行。
+class _ServiceCardLine extends StatelessWidget {
+  const _ServiceCardLine({
+    required this.rows,
+    required this.expandedKeys,
+    required this.onToggle,
+    required this.onOpen,
+    required this.onAddAccount,
+  });
+
+  final List<VaultServiceRow> rows;
+  final Set<String> expandedKeys;
+  final ValueChanged<VaultServiceRow> onToggle;
+  final ValueChanged<PasswordEntry> onOpen;
+  final void Function(String serviceName, String groupName) onAddAccount;
+
+  Widget _card(VaultServiceRow row) => _ServiceRowCard(
+    key: ValueKey('vault-service-card-${row.groupName}-${row.serviceName}'),
+    serviceName: row.serviceName,
+    groupName: row.groupName,
+    entries: row.entries,
+    expanded: expandedKeys.contains(_serviceKey(row)),
+    onToggle: () => onToggle(row),
+    onOpen: onOpen,
+    onAddAccount: onAddAccount,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    if (rows.length == 1) {
+      return _card(rows.single);
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(child: _card(rows[0])),
+        const SizedBox(width: 12),
+        Expanded(child: _card(rows[1])),
+      ],
+    );
+  }
+}
+
 /// 密码凭据分组卡片：服务名 + 组内账号，与文件夹行结构同构。
 ///
-/// 分组默认收起：标题行给出服务名与账号数量，点标题行或右侧箭头才展开账号，
-/// 账号一多时列表不会被撑得很长。展开状态由分组自己持有，列表重排不会丢。
-class _ServiceRowCard extends StatefulWidget {
+/// 默认收起：标题行给出服务名与账号数量，点标题行或右侧箭头才展开账号，
+/// 账号一多时列表不会被撑得很长。展开状态由 [_ServiceCardGrid] 持有，
+/// 列表重排不会丢；展开后卡片占满整行，账号行仍从标题文字起点缩进。
+class _ServiceRowCard extends StatelessWidget {
   const _ServiceRowCard({
     super.key,
     required this.serviceName,
     required this.groupName,
     required this.entries,
+    required this.expanded,
+    required this.onToggle,
     required this.onOpen,
     required this.onAddAccount,
   });
@@ -306,27 +454,15 @@ class _ServiceRowCard extends StatefulWidget {
   final String serviceName;
   final String groupName;
   final List<PasswordEntry> entries;
+  final bool expanded;
+  final VoidCallback onToggle;
   final ValueChanged<PasswordEntry> onOpen;
   final void Function(String serviceName, String groupName) onAddAccount;
 
   @override
-  State<_ServiceRowCard> createState() => _ServiceRowCardState();
-}
-
-class _ServiceRowCardState extends State<_ServiceRowCard> {
-  /// 默认收起。
-  bool _expanded = false;
-
-  void _toggle() {
-    setState(() {
-      _expanded = !_expanded;
-    });
-  }
-
-  @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final accent = accentColorFor(widget.serviceName, scheme);
+    final accent = accentColorFor(serviceName, scheme);
     final muted = scheme.onSurfaceVariant.withValues(alpha: 0.75);
     final basisTitle = vaultBasisDescriptor(VaultBasisKind.password).title;
 
@@ -345,7 +481,7 @@ class _ServiceRowCardState extends State<_ServiceRowCard> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             InkWell(
-              onTap: _toggle,
+              onTap: onToggle,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
                 child: Row(
@@ -367,7 +503,7 @@ class _ServiceRowCardState extends State<_ServiceRowCard> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            widget.serviceName,
+                            serviceName,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -378,7 +514,7 @@ class _ServiceRowCardState extends State<_ServiceRowCard> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            '$basisTitle · ${widget.entries.length} 个账号',
+                            '$basisTitle · ${entries.length} 个账号',
                             style: TextStyle(
                               fontSize: AppTextSizes.small,
                               color: muted,
@@ -388,18 +524,15 @@ class _ServiceRowCardState extends State<_ServiceRowCard> {
                       ),
                     ),
                     TextButton.icon(
-                      onPressed: () => widget.onAddAccount(
-                        widget.serviceName,
-                        widget.groupName,
-                      ),
+                      onPressed: () => onAddAccount(serviceName, groupName),
                       icon: const Icon(Icons.add_rounded, size: 16),
                       label: const Text('添加账号'),
                     ),
                     IconButton(
-                      onPressed: _toggle,
-                      tooltip: _expanded ? '收起账号' : '展开账号',
+                      onPressed: onToggle,
+                      tooltip: expanded ? '收起账号' : '展开账号',
                       icon: Icon(
-                        _expanded
+                        expanded
                             ? Icons.expand_less_rounded
                             : Icons.expand_more_rounded,
                         size: 20,
@@ -411,12 +544,12 @@ class _ServiceRowCardState extends State<_ServiceRowCard> {
                 ),
               ),
             ),
-            if (_expanded) ...[
+            if (expanded) ...[
               Divider(
                 height: 1,
                 color: scheme.outlineVariant.withValues(alpha: 0.35),
               ),
-              for (var index = 0; index < widget.entries.length; index++) ...[
+              for (var index = 0; index < entries.length; index++) ...[
                 if (index > 0)
                   Divider(
                     height: 1,
@@ -425,8 +558,8 @@ class _ServiceRowCardState extends State<_ServiceRowCard> {
                     color: scheme.outlineVariant.withValues(alpha: 0.25),
                   ),
                 _AccountRow(
-                  entry: widget.entries[index],
-                  onTap: () => widget.onOpen(widget.entries[index]),
+                  entry: entries[index],
+                  onTap: () => onOpen(entries[index]),
                 ),
               ],
               const SizedBox(height: 4),

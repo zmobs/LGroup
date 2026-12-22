@@ -44,7 +44,7 @@ class AppDatabase {
   static const String _plaintextHeader = 'SQLite format 3\u0000';
 
   /// 当前主库 schema 版本。新增迁移步骤时同时递增它。
-  static const int schemaVersion = 7;
+  static const int schemaVersion = 8;
 
   static Future<DatabaseFileState> inspectFile(AppPaths paths) async {
     if (paths.migrateLegacy) {
@@ -243,6 +243,9 @@ class AppDatabase {
       case 7:
         await createSchema(db);
         break;
+      case 8:
+        await _createGroupsTable(db);
+        break;
       default:
         // 未知版本不做破坏性动作，交给上面的 createSchema 对账。
         break;
@@ -283,6 +286,21 @@ class AppDatabase {
     await _ensureCredentialColumns(db);
     await _migrateLegacyContacts(db);
     await _createSiteKeysTable(db);
+    await _createGroupsTable(db);
+  }
+
+  /// 用户自建的凭据分组目录。
+  ///
+  /// 分组名同时以 `password_entries.group_name` 落在凭据上；这张表让空分组
+  /// （还没添加任何凭据的分组）也能持久保存。整库做一致性快照备份，因此
+  /// 本表随库一起备份与恢复，不另外参与备份扫描。
+  static Future<void> _createGroupsTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS vault_groups (
+        name TEXT PRIMARY KEY,
+        created_at INTEGER NOT NULL
+      )
+    ''');
   }
 
   /// 网页授权用的站点密钥表。
