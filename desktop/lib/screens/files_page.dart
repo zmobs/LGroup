@@ -892,7 +892,7 @@ class _FilesPageState extends State<FilesPage> {
                   child: Text(
                     extension,
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: AppTextSizes.small,
                       color: scheme.onSurfaceVariant,
                     ),
                   ),

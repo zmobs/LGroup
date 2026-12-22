@@ -805,10 +805,7 @@ void main() {
     expect(find.text('激活'), findsOneWidget);
     expect(find.text('待机'), findsOneWidget);
     // 账号资源卡的说明文字随卡一起移除。
-    expect(
-      find.textContaining('账号拥有全部终端实例'),
-      findsNothing,
-    );
+    expect(find.textContaining('账号拥有全部终端实例'), findsNothing);
     expect(find.text('主终端席位'), findsOneWidget);
     expect(find.text('桌面主终端'), findsOneWidget);
     expect(find.text('移动主终端'), findsOneWidget);
@@ -862,10 +859,7 @@ void main() {
     );
     await pumpPage(tester);
 
-    expect(
-      find.textContaining('账号下的分身实例：选择实现、分配平台、下发安装'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('账号下的分身实例：选择实现、分配平台、下发安装'), findsOneWidget);
     expect(find.text('2 / 4'), findsNothing);
     expect(find.textContaining('已满'), findsNothing);
 
@@ -1076,7 +1070,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('新增分身实例选择实现与架构，创建后自动生成一键安装命令并带入架构', (tester) async {
+  testWidgets('新增分身实例选择实现，创建后自动生成一键安装命令', (tester) async {
     useLargeSurface(tester);
     const sha = 'abcdef1234567890abcdef1234567890abcdef12';
     final copied = <String>[];
@@ -1161,13 +1155,8 @@ void main() {
     await pumpPage(tester);
     expect(find.text('新增分身实例'), findsOneWidget);
     await tester.enterText(find.byType(TextField).first, '新 Mac');
-    // 平台保持 macOS；架构默认「自动」，这里手选 arm64 验证命令带入 --arch。
-    await tester.tap(find.text('自动（安装机自检）'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.tap(find.text('arm64'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
+    // 产物索引里该实现只有 macos/arm64 一个架构时弹窗不再渲染架构选择，
+    // 保持默认「自动」：安装命令不带 --arch，由安装机自检后取对应产物。
 
     await tester.tap(find.text('保存'));
     for (var i = 0; i < 10; i++) {
@@ -1175,16 +1164,13 @@ void main() {
     }
 
     expect(createdBodies, hasLength(1));
-    expect(createdBodies.single['extra'], <String, String>{
-      'impl': 'official',
-      'arch': 'arm64',
-    });
+    expect(createdBodies.single['extra'], <String, String>{'impl': 'official'});
     expect(offerBodies, hasLength(1));
     expect(offerBodies.single['slotId'], 'slot_new');
     expect(copied, hasLength(1));
     expect(copied.single, contains("--code '654321'"));
     expect(copied.single, contains("--platform 'macos'"));
-    expect(copied.single, contains("--arch 'arm64'"));
+    expect(copied.single, isNot(contains('--arch')));
     expect(find.text('「新 Mac」一键安装'), findsOneWidget);
     expect(find.textContaining('654321'), findsOneWidget);
     expect(find.text('复制安装命令'), findsOneWidget);

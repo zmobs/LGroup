@@ -74,22 +74,26 @@ void main() {
 
   testWidgets('代理源以紧凑行展示在容器卡里，不再用等宽卡片网格', (tester) async {
     setViewport(tester);
-    await AppConfig.instance.writeLlmSource(
-      const LlmSource(
-        id: 'src-test-1',
-        name: '测试源',
-        baseUrl: 'https://api.example.com/v1',
-        model: 'glm-5.3',
-      ),
-    );
-    await AppConfig.instance.writeLlmSource(
-      const LlmSource(
-        id: 'src-test-2',
-        name: '',
-        baseUrl: 'http://localhost:8000',
-        model: 'qwen2.5',
-      ),
-    );
+    // 写配置走真实文件 IO，testWidgets 的 fake async 不会推进真实事件循环，
+    // 必须放进 runAsync，否则整个用例会卡在这一步直到超时。
+    await tester.runAsync(() async {
+      await AppConfig.instance.writeLlmSource(
+        const LlmSource(
+          id: 'src-test-1',
+          name: '测试源',
+          baseUrl: 'https://api.example.com/v1',
+          model: 'glm-5.3',
+        ),
+      );
+      await AppConfig.instance.writeLlmSource(
+        const LlmSource(
+          id: 'src-test-2',
+          name: '',
+          baseUrl: 'http://localhost:8000',
+          model: 'qwen2.5',
+        ),
+      );
+    });
     await pumpBrainPage(tester);
 
     expect(find.text('测试源'), findsOneWidget);

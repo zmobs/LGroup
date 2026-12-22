@@ -375,7 +375,7 @@ class _PrimaryMetricBody extends StatelessWidget {
         overflow: TextOverflow.ellipsis,
         textAlign: TextAlign.center,
         style: TextStyle(
-          fontSize: 24,
+          fontSize: AppTextSizes.display,
           fontWeight: FontWeight.w700,
           color: scheme.onSurface,
         ),

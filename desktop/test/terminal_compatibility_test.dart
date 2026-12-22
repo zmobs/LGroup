@@ -26,7 +26,7 @@ void main() {
       expect(plugin.supports(TerminalRole.satellite, 'macos'), isTrue);
     });
 
-    test('启动项管理包只允许 Windows，不限制终端角色', () {
+    test('启动项管理包只允许 Windows 桌面主终端', () {
       final parsed = parsePluginManifest(
         jsonDecode(
           File('$pluginSourceRoot/com.dobuilder.startup/manifest.json')
@@ -47,7 +47,7 @@ void main() {
           role: PluginRole.satellite,
           platformId: 'windows',
         ),
-        isTrue,
+        isFalse,
       );
       expect(
         plugin.compatibility.supports(

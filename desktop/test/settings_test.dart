@@ -238,9 +238,8 @@ void main() {
   });
 
   testWidgets('shows the read-only terminal platform page', (tester) async {
-    // 终端页现在是五张平台卡片（桌面终端 Windows + 移动终端鸿蒙 +
-    // 分身 macOS / Linux / Windows）分三组展示，放大会话窗口才能一屏渲染完，
-    // 避免 ListView 懒加载把最下面的卡片跳过。
+    // 终端模块已改造为「分身」页：页头 + 主终端席位（桌面 / 移动）+ 分身网格。
+    // 放大会话窗口才能一屏渲染完，避免 ListView 懒加载把下面的卡片跳过。
     tester.view.physicalSize = const Size(1000, 2000);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -256,16 +255,14 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
 
-    // 终端页分上下两段：主终端平台 Windows / 鸿蒙 + 分身平台 macOS / Linux /
-    // Windows（Windows 分身只出无头 worker）。Windows 因此出现两次。
-    expect(find.text('终端'), findsOneWidget);
-    expect(find.text('桌面终端'), findsOneWidget);
-    expect(find.text('移动终端'), findsOneWidget);
+    // 未登录时仍渲染页头、两个主终端槽位与分身网格的说明。
     expect(find.text('分身'), findsOneWidget);
-    expect(find.text('Windows'), findsNWidgets(2));
-    expect(find.text('macOS'), findsOneWidget);
-    expect(find.text('Linux'), findsOneWidget);
-    expect(find.text('鸿蒙'), findsOneWidget);
-    expect(find.textContaining('账号下的桌面终端 / 移动终端 / 分身'), findsOneWidget);
+    expect(find.textContaining('账号下的分身实例'), findsOneWidget);
+    expect(find.text('主终端席位'), findsOneWidget);
+    expect(find.text('桌面主终端'), findsOneWidget);
+    expect(find.text('移动主终端'), findsOneWidget);
+    expect(find.text('分身网格'), findsOneWidget);
+    // 未登录时「新增分身」仍在，只是不可点。
+    expect(find.text('新增分身'), findsOneWidget);
   });
 }
