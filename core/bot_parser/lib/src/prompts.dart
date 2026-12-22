@@ -55,6 +55,25 @@ abstract final class BotParsePrompts {
         }
       }
     }
+    if (request.accountProjects.isNotEmpty) {
+      buffer
+        ..writeln()
+        ..writeln('账号里的工程（克隆时用 project.clone，优先传 projectId）：');
+      for (final project in request.accountProjects) {
+        final alias = project.alias.isNotEmpty && project.alias != project.name
+            ? '，别名：${project.alias}'
+            : '';
+        final group = project.group.isEmpty ? '' : '，分组：${project.group}';
+        buffer.writeln(
+          '- ${project.name}（id: ${project.id}$alias$group）：'
+          '${project.cloneable ? '可克隆' : '无远程地址，不可克隆'}',
+        );
+      }
+      buffer.writeln(
+        '- 克隆账号工程优先用 project.clone，不要自己拼 git clone；'
+        '主题绑定了分身尚未下载的工程时解析会被拒。',
+      );
+    }
     buffer
       ..writeln()
       ..writeln('规则：')

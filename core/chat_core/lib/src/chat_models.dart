@@ -1033,6 +1033,49 @@ class ChatPrimaryState {
 }
 
 /// 服务端发给主终端 Agent 的解析请求：把一条 @机器人 指令翻成结构化任务。
+/// `bot_parse` 帧随带的账号工程条目（克隆账号工程时给模型选目标用）。
+///
+/// 刻意不含远程地址：仓库地址可能带凭据，而且克隆时由分身自己的账号清单按
+/// `projectId` / 名称解析。
+class RemoteAccountProject {
+  const RemoteAccountProject({
+    required this.id,
+    required this.name,
+    this.alias = '',
+    this.group = '',
+    this.cloneable = false,
+  });
+
+  final String id;
+  final String name;
+  final String alias;
+  final String group;
+
+  /// 账号里这个工程是否有可克隆的 Git 远程地址。
+  final bool cloneable;
+
+  /// 展示名：有别名用别名，否则用工程名。
+  String get displayLabel => alias.trim().isNotEmpty ? alias.trim() : name;
+
+  static RemoteAccountProject? tryParse(Object? value) {
+    if (value is! Map) {
+      return null;
+    }
+    final id = value['id'];
+    if (id is! String || id.trim().isEmpty) {
+      return null;
+    }
+    final name = value['name'];
+    return RemoteAccountProject(
+      id: id.trim(),
+      name: name is String && name.trim().isNotEmpty ? name.trim() : id.trim(),
+      alias: value['alias'] is String ? (value['alias'] as String).trim() : '',
+      group: value['group'] is String ? (value['group'] as String).trim() : '',
+      cloneable: value['cloneable'] == true,
+    );
+  }
+}
+
 class RemoteBotParseRequest {
   const RemoteBotParseRequest({
     required this.parseId,
@@ -1041,6 +1084,7 @@ class RemoteBotParseRequest {
     required this.instruction,
     this.context = const <String>[],
     this.capabilities = const <ChatCapabilitySpec>[],
+    this.accountProjects = const <RemoteAccountProject>[],
     this.approvalMode = 'confirm',
     this.allowWriteAuto = false,
     this.allowMediumAuto = false,
@@ -1054,6 +1098,9 @@ class RemoteBotParseRequest {
   final String instruction;
   final List<String> context;
   final List<ChatCapabilitySpec> capabilities;
+
+  /// 主终端所属账号里的工程目录（只含 id / 名称 / 别名 / 分组 / 可克隆）。
+  final List<RemoteAccountProject> accountProjects;
 
   /// 目标设备所在平台；旧服务端不下发时为空串。
   final String targetPlatform;
@@ -1103,6 +1150,19 @@ class RemoteBotParseRequest {
         }
       }
     }
+    final accountProjects = <RemoteAccountProject>[];
+    final rawProjects = map['accountProjects'];
+    if (rawProjects is List) {
+      for (final item in rawProjects) {
+        final project = RemoteAccountProject.tryParse(item);
+        if (project != null) {
+          accountProjects.add(project);
+        }
+        if (accountProjects.length >= 50) {
+          break;
+        }
+      }
+    }
     return RemoteBotParseRequest(
       parseId: parseId,
       targetBotId: targetBotId,
@@ -1112,6 +1172,7 @@ class RemoteBotParseRequest {
       instruction: instruction.trim(),
       context: _stringList(map['context']),
       capabilities: specs,
+      accountProjects: accountProjects,
       approvalMode: map['approvalMode'] is String
           ? map['approvalMode'] as String
           : 'confirm',

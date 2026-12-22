@@ -5,6 +5,7 @@ import 'package:test/test.dart';
 RemoteBotParseRequest _request({
   List<ChatCapabilitySpec> capabilities = const <ChatCapabilitySpec>[],
   List<String> context = const <String>[],
+  List<RemoteAccountProject> accountProjects = const <RemoteAccountProject>[],
   String targetPlatform = '',
 }) {
   return RemoteBotParseRequest(
@@ -14,6 +15,7 @@ RemoteBotParseRequest _request({
     instruction: '查一下 git 状态',
     context: context,
     capabilities: capabilities,
+    accountProjects: accountProjects,
     targetPlatform: targetPlatform,
   );
 }
@@ -50,6 +52,34 @@ void main() {
       expect(messages.user, contains('阿豆：在吗'));
       expect(messages.messages, hasLength(2));
       expect(messages.messages.first['role'], 'system');
+    });
+
+    test('账号工程目录按 id/别名/可克隆标记列出', () {
+      final messages = BotParsePrompts.build(
+        _request(
+          capabilities: const <ChatCapabilitySpec>[
+            ChatCapabilitySpec(
+              id: 'project.clone',
+              description: '克隆账号工程',
+              write: true,
+            ),
+          ],
+          accountProjects: const <RemoteAccountProject>[
+            RemoteAccountProject(
+              id: 'prj_1',
+              name: 'LGroup',
+              alias: '主力工程',
+              group: '默认',
+              cloneable: true,
+            ),
+            RemoteAccountProject(id: 'prj_2', name: 'notes'),
+          ],
+        ),
+      );
+      expect(messages.system, contains('账号里的工程'));
+      expect(messages.system, contains('LGroup（id: prj_1，别名：主力工程，分组：默认）：可克隆'));
+      expect(messages.system, contains('notes（id: prj_2）：无远程地址，不可克隆'));
+      expect(messages.system, contains('不要自己拼 git clone'));
     });
 
     test('元动作的子动作按条打印，各自带参数 Schema', () {

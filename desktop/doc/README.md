@@ -60,6 +60,7 @@
 | [satellite-runtime-engine-handoff.md](./satellite-runtime-engine-handoff.md) | 分身运行时引擎交接：当前架构、已完成提交、验证结果、未完成项与下一步 | 交接（2026-12-11） |
 | [agent-deploy.md](./agent-deploy.md) | 无头 Agent 部署：Linux systemd / macOS launchd、配对、doctor 自检、升级与吊销 | 现行 |
 | [satellite-cli-first-consolidation.md](./satellite-cli-first-consolidation.md) | 分身 CLI 优先收敛：以 `serve` 为唯一执行内核、能力与 UI 控制台对齐、分阶段迁移与验收 | 方案（待评审） |
+| [satellite-project-clone-plan.md](./satellite-project-clone-plan.md) | 分身「账号工程克隆」方案：`project.clone` 能力、落点 `~/DoBuilder/projects/<工程名>`、`bot_parse` 账号工程清单注入、复用 `projects_report` 刷新 presence 与 P0–P2 阶段 | P0/P1 已实施（2026-12-22）；P2 待做 |
 | [agent-host-api.md](./agent-host-api.md) | 分身宿主 API：能力只在 agent 实现一次，聊天能力与运行时脚本共用注册表、平台/权限/风险元数据与读写规则 | 现行（2026-12-13，Phase 1） |
 | [windows-agent-plan.md](./windows-agent-plan.md) | Windows 分身：控制面端点抽象（回环 TCP）、登录自启、平台上报单一真源、DPAPI/ACL、构建与 CI，P0–P6 阶段与验收 | 已开放（2026-12-20）；P0–P5 已实施，P6 真机/CI 回归待补 |
 | [capability-module-plan.md](./capability-module-plan.md) | 能力模块：描述符/注册表/可用性/会话 + 文档生成，daemon、CLI、QuickJS 与 Flutter 共用同一份 spec | 现行（P0–P6 完成，含已列例外） |

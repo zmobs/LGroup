@@ -665,6 +665,42 @@ void main() {
     );
   });
 
+  test('RemoteBotParseRequest 解析账号工程目录；缺字段或旧服务端为空', () {
+    final parsed = RemoteBotParseRequest.tryParse({
+      'parseId': 'prs_1',
+      'targetBotId': 'bot_1',
+      'instruction': '克隆账号里的 LGroup',
+      'accountProjects': [
+        {
+          'id': 'prj_1',
+          'name': 'LGroup',
+          'alias': '主力工程',
+          'group': '默认',
+          'cloneable': true,
+          'remoteUrl': 'https://github.com/acme/lgroup.git',
+        },
+        {'id': 'prj_2', 'name': 'notes'},
+        {'id': ''},
+      ],
+    });
+    expect(parsed, isNotNull);
+    expect(parsed!.accountProjects, hasLength(2));
+    expect(parsed.accountProjects.first.id, 'prj_1');
+    expect(parsed.accountProjects.first.name, 'LGroup');
+    expect(parsed.accountProjects.first.alias, '主力工程');
+    expect(parsed.accountProjects.first.group, '默认');
+    expect(parsed.accountProjects.first.cloneable, isTrue);
+    expect(parsed.accountProjects.last.id, 'prj_2');
+    expect(parsed.accountProjects.last.cloneable, isFalse);
+
+    final legacy = RemoteBotParseRequest.tryParse({
+      'parseId': 'prs_2',
+      'targetBotId': 'bot_1',
+      'instruction': '查状态',
+    });
+    expect(legacy!.accountProjects, isEmpty);
+  });
+
   test('RemoteBotTask 带 approval 时目标端跳过写确认', () {
     final task = RemoteBotTask.tryParse({
       'taskId': 'tsk_1',

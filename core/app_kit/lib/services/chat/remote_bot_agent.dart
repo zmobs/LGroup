@@ -2006,17 +2006,37 @@ class _DeviceAgentRun {
 
   String _systemPrompt() {
     final buffer = StringBuffer();
+    final hasShell = request.capabilities.any(
+      (spec) => spec.id == 'runtime.shell',
+    );
+    final hasClone = request.capabilities.any(
+      (spec) => spec.id == 'project.clone',
+    );
     buffer
       ..writeln(
         '你是主终端上的任务调度员：把用户的一句需求拆成若干步，逐步在设备'
         '「${request.targetName}」上执行，每拿到一步结果再决定下一步。',
       )
       ..writeln('规则：')
-      ..writeln('- 一次只下发一步，必须等结果回来再决定下一步，不要假设或编造结果。')
-      ..writeln(
+      ..writeln('- 一次只下发一步，必须等结果回来再决定下一步，不要假设或编造结果。');
+    if (_hasRuntime) {
+      buffer.writeln(
         '- 需要跑 shell 命令时用 device_command（解释器按设备平台选择：'
         'Windows 用 powershell，macOS / Linux 用 bash）。',
-      )
+      );
+    } else if (hasShell) {
+      buffer.writeln(
+        '- 这台设备没有 device_command；需要跑 shell 命令时用 device_action 调 '
+        'runtime.shell（参数 script），说明里写清楚要做什么。',
+      );
+    }
+    if (hasClone) {
+      buffer.writeln(
+        '- 克隆账号里的工程用 device_action 调 project.clone，传 projectId'
+        '（或工程名）；不要自己拼 git clone。',
+      );
+    }
+    buffer
       ..writeln('- 需要读设备状态、操作应用时用 device_action 调对应能力。')
       ..writeln('- 写操作可能会在聊天室里弹出确认卡，等待是正常的。')
       ..writeln(
@@ -2043,6 +2063,24 @@ class _DeviceAgentRun {
           '- ${spec.id}${spec.write ? '（写操作）' : ''}：${spec.description}$params',
         );
       }
+    }
+    if (request.accountProjects.isNotEmpty) {
+      buffer
+        ..writeln()
+        ..writeln('账号里的工程（克隆时用 device_action 调 project.clone，优先传 projectId）：');
+      for (final project in request.accountProjects) {
+        final alias = project.alias.isNotEmpty && project.alias != project.name
+            ? '，别名：${project.alias}'
+            : '';
+        final group = project.group.isEmpty ? '' : '，分组：${project.group}';
+        buffer.writeln(
+          '- ${project.name}（id: ${project.id}$alias$group）：'
+          '${project.cloneable ? '可克隆' : '无远程地址，不可克隆'}',
+        );
+      }
+      buffer.writeln(
+        '- 主题绑定了分身尚未下载的工程时解析会被拒；克隆请在大厅或未绑定工程的主题里发起。',
+      );
     }
     if (request.runtimePolicy.isNotEmpty) {
       buffer
