@@ -64,7 +64,14 @@ void main() {
         canHostPlugins(role: TerminalRole.primary, platformId: ''),
         isFalse,
       );
-      expect(canHostPlugins(role: TerminalRole.primary), isFalse);
+      // 不传平台时按当前进程平台判定：在桌面主机上允许，未知环境拒绝。
+      expect(
+        canHostPlugins(role: TerminalRole.primary),
+        canHostPlugins(
+          role: TerminalRole.primary,
+          platformId: currentTerminalPlatform()?.id,
+        ),
+      );
     });
 
     test('平台 id 大小写与空白不影响判定', () {
@@ -229,7 +236,7 @@ void main() {
             '"ui":{"schemaVersion":1,"root":{"type":"column",'
             '"children":[{"type":"text","text":"来自市场"}]}},'
             '"artifact":{"platform":"windows","arch":"x64",'
-            '"fileName":"demo.zip","sha256":"00","size":1,'
+            '"fileName":"demo.zip","sha256":"0000000000000000000000000000000000000000000000000000000000000000","size":1,'
             '"url":"https://market.test/api/market/download?plugin=demo"}}',
             200,
             headers: <String, String>{'content-type': 'application/json'},

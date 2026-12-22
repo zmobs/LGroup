@@ -138,6 +138,12 @@ PluginActionDispatcher pluginDispatcherForEntry({
   PluginEventBus? events,
 }) {
   final actionRegistry = registry ?? PluginUiActionRegistry.instance;
+  final eventBus = events ?? PluginEventBus.instance;
+  if (entry.manifest.native != null) {
+    // 页面加载时 sidecar 还没启动，先声明事件源，脚本 UI 才能订阅
+    // `native.<id>` 的 status 事件（外部停止/崩溃时自动复位界面）。
+    eventBus.declare('native.${entry.manifest.id}');
+  }
   final permissions = entry.manifest.permissions.toSet();
   // UI 与脚本两个调度器必须共享同一份会话表：脚本 `plugin.call` 打开的
   // 捕获/原生会话，页面 dispose 时要能一起关闭。
@@ -150,7 +156,7 @@ PluginActionDispatcher pluginDispatcherForEntry({
     principal: entry.principal,
     exposure: PluginExposure.ui,
     sessions: store,
-    events: events,
+    events: eventBus,
     manifest: entry.manifest,
   );
   final source = entry.scriptSource;
@@ -165,7 +171,7 @@ PluginActionDispatcher pluginDispatcherForEntry({
     principal: entry.principal,
     exposure: PluginExposure.script,
     sessions: store,
-    events: events,
+    events: eventBus,
     manifest: entry.manifest,
   );
   final config = PluginScriptConfig(

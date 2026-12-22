@@ -33,8 +33,7 @@ import 'package:lgroup_app_kit/modules/dashboard/application/dashboard_service.d
 import 'package:lgroup_app_kit/modules/dashboard/application/reminder_service.dart';
 import 'package:lgroup_app_kit/services/module_sync/module_sync_service.dart';
 import 'package:lgroup_app_kit/services/reminder_core_migration.dart';
-import 'package:lgroup_app_kit/models/chat_models.dart'
-    show ChatPrimaryState;
+import 'package:lgroup_app_kit/models/chat_models.dart' show ChatPrimaryState;
 
 import 'screens/data_security_dialog.dart';
 import 'screens/home_shell.dart';
@@ -54,6 +53,7 @@ import 'package:lgroup_app_kit/models/backup_models.dart';
 import 'package:lgroup_app_kit/services/backup/backup_provider_config.dart';
 import 'package:lgroup_app_kit/services/backup/backup_service.dart';
 import 'package:lgroup_app_kit/services/plugins/bookmark_service.dart';
+import 'package:lgroup_app_kit/services/plugins/native_plugin_supervisor.dart';
 import 'package:lgroup_app_kit/services/vault/site_identity.dart';
 import 'package:lgroup_app_kit/services/vault/vault_cli_service.dart';
 import 'package:lgroup_app_kit/services/vault/vault_credential_scope.dart';
@@ -238,6 +238,7 @@ class _DoBuilderAppState extends State<DoBuilderApp> {
 
   @override
   void dispose() {
+    unawaited(NativePluginSupervisor.instance.stopAll(reason: '应用退出'));
     widget.primaryState?.removeListener(_handlePrimaryStateChanged);
     _moduleSyncDebounce?.cancel();
     _moduleSync?.dispose();
