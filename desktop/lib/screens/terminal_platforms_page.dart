@@ -25,9 +25,11 @@ import 'package:lgroup_app_kit/services/chat/bot_capability_catalog.dart';
 import 'package:lgroup_app_kit/services/chat/chat_credentials_store.dart';
 import 'package:lgroup_app_kit/services/chat/chat_controller.dart';
 import 'package:lgroup_app_kit/services/chat/complex_task_readiness.dart';
+import 'package:lgroup_app_kit/services/chat/enroll_service.dart';
 import 'package:lgroup_app_kit/services/chat/pairing_service.dart';
+import 'package:lgroup_app_kit/services/chat/ssh_maintenance_key.dart';
 import 'package:lgroup_app_kit/widgets/chat_device_dispatch_dialog.dart';
-import 'package:lgroup_app_kit/widgets/enroll_invite_dialog.dart';
+import 'package:lgroup_app_kit/widgets/enroll_install_panel.dart';
 import 'package:lgroup_app_kit/widgets/install_command_panel.dart';
 import 'package:lgroup_app_kit/widgets/page_header.dart';
 import 'package:lgroup_app_kit/widgets/pairing_code_panel.dart';
@@ -153,6 +155,7 @@ class TerminalPlatformsPage extends StatefulWidget {
     super.key,
     required this.dataDirectory,
     this.service,
+    this.enrollService,
     this.credentialsLoader,
     this.chatService,
     this.account,
@@ -168,6 +171,9 @@ class TerminalPlatformsPage extends StatefulWidget {
 
   /// 名额接口；测试注入 MockClient 的实例，正式环境按需创建。
   final PairingService? service;
+
+  /// 短链登记接口；测试注入 MockClient 的实例，正式环境按需创建。
+  final EnrollService? enrollService;
 
   /// 凭据读取入口；测试注入固定凭据，正式环境从 [dataDirectory] 读。
   final Future<ChatCredentialsRead> Function()? credentialsLoader;
@@ -281,6 +287,9 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
   /// 服务端会回读仍在有效期内的码，这里留一份是为了刚生成、列表还没刷回来
   /// 的那几秒也能看到码，而不是闪一下空白。
   final Map<String, PairingCode> _codes = <String, PairingCode>{};
+
+  /// 本次会话生成的短链安装邀请；服务端回读优先（见 [_inviteFor]）。
+  final Map<String, EnrollInvite> _invites = <String, EnrollInvite>{};
 
   /// 主终端实例行的展开状态，按实例 id 保存；分身卡片改用弹窗。
   final Map<String, bool> _expandedPrimary = <String, bool>{};
@@ -454,6 +463,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
           _artifactsCacheKey = '';
           _artifactsFetchedAt = null;
           _codes.clear();
+          _invites.clear();
           _hasCredentials = false;
           _credentialUnreadable = read.fileExists;
           if (!quiet) {
@@ -481,6 +491,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
         _credentialUnreadable = false;
         _error = '';
         _pruneCodes(slots);
+        _pruneInvites(slots);
         final ids = <String>{for (final slot in slots) slot.id};
         _expandedPrimary.removeWhere((slotId, _) => !ids.contains(slotId));
       });
@@ -584,6 +595,47 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
       return slot.isPairing && slot.codeRemaining == Duration.zero;
     });
   }
+
+  /// 丢掉已经不该显示的短链邀请：名额被认领、停用、删除，或换成了一条新短链。
+  void _pruneInvites(List<TerminalSlot> slots) {
+    final byId = <String, TerminalSlot>{
+      for (final slot in slots) slot.id: slot,
+    };
+    _invites.removeWhere((slotId, invite) {
+      final slot = byId[slotId];
+      if (slot == null || slot.claimed || slot.isRevoked) {
+        return true;
+      }
+      if (slot.hasLiveInvite && slot.inviteCode != invite.code) {
+        return true;
+      }
+      return invite.remaining == Duration.zero;
+    });
+  }
+
+  /// 这一行现在应该显示的短链安装邀请：服务端回读优先，其次本次会话生成的。
+  EnrollInvite? _inviteFor(TerminalSlot slot) {
+    if (slot.hasLiveInvite) {
+      final serverUrl = normalizeChatServerUrl(_credentials?.serverUrl ?? '');
+      return EnrollInvite(
+        code: slot.inviteCode,
+        url: '$serverUrl/j/${slot.inviteCode}',
+        expiresAt: slot.inviteExpiresAt!,
+        autoApprove: true,
+        sshEnabled: true,
+        slotId: slot.id,
+      );
+    }
+    final local = _invites[slot.id];
+    if (local != null && local.remaining > Duration.zero) {
+      return local;
+    }
+    return null;
+  }
+
+  /// 这些平台用短链安装替换长安装命令；Windows 仍走原 PowerShell 安装命令。
+  bool _usesShortLinkInstall(TerminalSlot slot) =>
+      slot.platform == 'macos' || slot.platform == 'linux';
 
   /// 这一行现在应该显示的码：服务端回读优先，其次本次会话生成的。
   PairingCode? _codeFor(TerminalSlot slot) {
@@ -703,36 +755,6 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
 
   // ---------------------------------------------------------------- 名额维护
 
-  /// 短链邀请：生成一次性 `/j/<code>` 短链，目标机手敲后自动登记并安装。
-  ///
-  /// 服务端默认 autoApprove：目标机上报即按主机名建席位、签发配对码；
-  /// 弹窗里同时保留待确认列表，自动通过关闭或失败时可手动接入。
-  Future<void> _openEnrollInvite() async {
-    final credentials = _credentials;
-    if (credentials == null || _busy) {
-      return;
-    }
-    if (_quota.isFull) {
-      context.showAppMessage(
-        '分身实例已满：每个账号最多 ${_quota.satellites} 个分身实例。'
-        '先删除一个旧实例，再邀请新设备。',
-      );
-      return;
-    }
-    await showDialog<bool>(
-      context: context,
-      builder: (_) => EnrollInviteDialog(
-        credentials: credentials,
-        dataDirectory: widget.dataDirectory,
-      ),
-    );
-    if (!mounted) {
-      return;
-    }
-    // 弹窗期间可能已有设备自动通过并完成安装：关闭后补拉一次名额。
-    await _load(quiet: true);
-  }
-
   Future<void> _createSlot({String platform = ''}) async {
     final credentials = _credentials;
     if (credentials == null || _busy) {
@@ -790,7 +812,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
       return;
     }
     final fresh = _slotById(created.id) ?? created;
-    await _generateCode(fresh);
+    await _generateInstall(fresh);
     if (!mounted) {
       return;
     }
@@ -923,7 +945,77 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     return '完整配对串已复制，可在分身端直接粘贴。';
   }
 
-  /// 生成（或换一条）配对码，并把安装命令顺手放进剪贴板。
+  /// 生成安装入口：macOS / Linux 用绑定席位的短链，Windows 沿用配对码长命令。
+  Future<void> _generateInstall(TerminalSlot slot) async {
+    if (_usesShortLinkInstall(slot)) {
+      await _generateInvite(slot);
+      return;
+    }
+    await _generateCode(slot);
+  }
+
+  Future<EnrollInvite> _requestSlotInvite(
+    ChatCredentials credentials,
+    TerminalSlot slot,
+  ) async {
+    final key = await SshMaintenanceKeyStore.loadOrCreate(widget.dataDirectory);
+    final injected = widget.enrollService;
+    final service = injected ?? EnrollService();
+    try {
+      return await service.createInvite(
+        credentials: credentials,
+        autoApprove: true,
+        sshEnabled: true,
+        sshPublicKey: key.publicKeyOpenSsh,
+        slotId: slot.id,
+      );
+    } finally {
+      if (injected == null) {
+        service.close();
+      }
+    }
+  }
+
+  String _joinCommandOf(ChatCredentials credentials, EnrollInvite invite) {
+    final serverUrl = normalizeChatServerUrl(credentials.serverUrl);
+    return buildJoinCommand(serverUrl: serverUrl, code: invite.code);
+  }
+
+  /// 生成（或换一条）绑定该席位的短链安装命令，并顺手放进剪贴板。
+  Future<EnrollInvite?> _generateInvite(TerminalSlot slot) async {
+    final credentials = _credentials;
+    if (credentials == null || _busy) {
+      return null;
+    }
+    setState(() => _busy = true);
+    try {
+      final invite = await _requestSlotInvite(credentials, slot);
+      if (!mounted) {
+        return null;
+      }
+      setState(() => _invites[slot.id] = invite);
+      await Clipboard.setData(
+        ClipboardData(text: _joinCommandOf(credentials, invite)),
+      );
+      if (!mounted) {
+        return null;
+      }
+      context.showAppMessage('安装短链已生成并复制，在目标机器终端执行即可。');
+      await _load(quiet: true);
+      return invite;
+    } catch (error) {
+      if (mounted) {
+        context.showAppError('生成安装短链失败：$error');
+      }
+      return null;
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  /// 生成（或换一条）配对码，并把安装命令顺手放进剪贴板（Windows 沿用）。
   Future<PairingCode?> _generateCode(TerminalSlot slot) async {
     final credentials = _credentials;
     if (credentials == null || _busy) {
@@ -972,8 +1064,8 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
       context,
       title: '重新配对「${slot.label}」？',
       message:
-          '先解绑这台设备，再生成一条新配对码。旧凭据立即失效，'
-          '没被使用的旧码同时作废。',
+          '先解绑这台设备，再生成一条新的安装命令。旧凭据立即失效，'
+          '没被使用的旧命令同时作废。',
       actionLabel: '重新配对',
       destructive: true,
     );
@@ -987,6 +1079,22 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
         slotId: slot.id,
         room: slot.room,
       );
+      if (_usesShortLinkInstall(slot)) {
+        final invite = await _requestSlotInvite(credentials, slot);
+        if (!mounted) {
+          return;
+        }
+        setState(() => _invites[slot.id] = invite);
+        await Clipboard.setData(
+          ClipboardData(text: _joinCommandOf(credentials, invite)),
+        );
+        if (!mounted) {
+          return;
+        }
+        context.showAppMessage('已解绑，新安装短链已复制，在目标机器终端执行即可。');
+        await _load(quiet: true);
+        return;
+      }
       final code = await _pairing.createCode(
         credentials: credentials,
         slotId: slot.id,
@@ -1468,6 +1576,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
               slot: slot,
               serverUrl: normalizeChatServerUrl(_credentials?.serverUrl ?? ''),
               code: _codeFor(slot),
+              invite: _inviteFor(slot),
               busy: _busy,
               isSelf: slot.boundToTerminal(selfTerminalId),
               device: _deviceFor(slot),
@@ -1485,8 +1594,8 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
                       widget.onOpenComplexTask!(id);
                     },
               onEdit: () => run(() => _editSlot(slot)),
-              onPair: () => run(() => _generateCode(slot)),
-              onRegenerate: () => run(() => _generateCode(slot)),
+              onPair: () => run(() => _generateInstall(slot)),
+              onRegenerate: () => run(() => _generateInstall(slot)),
               onPairAgain: () => run(() => _pairAgain(slot)),
               onUnbind: () => run(() => _unbind(slot)),
               onRevive: () => run(() => _revive(slot)),
@@ -1587,8 +1696,8 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
       onOpenComplexTask: widget.onOpenComplexTask,
       onDetails: () => unawaited(_showDeviceInfo(slot)),
       onEdit: () => unawaited(_editSlot(slot)),
-      onPair: () => unawaited(_generateCode(slot)),
-      onRegenerate: () => unawaited(_generateCode(slot)),
+      onPair: () => unawaited(_generateInstall(slot)),
+      onRegenerate: () => unawaited(_generateInstall(slot)),
       onPairAgain: () => unawaited(_pairAgain(slot)),
       onUnbind: () => unawaited(_unbind(slot)),
       onRevive: () => unawaited(_revive(slot)),
@@ -1681,16 +1790,6 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
                     label: const Text('预置常用分身'),
                   ),
                 if (noSlots) const SizedBox(width: AppSpacing.sm),
-                if (_hasCredentials) ...<Widget>[
-                  OutlinedButton.icon(
-                    onPressed: _busy || _quota.isFull
-                        ? null
-                        : () => unawaited(_openEnrollInvite()),
-                    icon: const Icon(Icons.link_rounded, size: 16),
-                    label: const Text('短链邀请'),
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                ],
                 TextButton.icon(
                   onPressed: () => unawaited(_openCapabilityDocs()),
                   icon: const Icon(Icons.menu_book_outlined, size: 16),
@@ -2290,6 +2389,7 @@ class _SatelliteSlotDialog extends StatelessWidget {
     required this.slot,
     required this.serverUrl,
     required this.code,
+    required this.invite,
     required this.busy,
     required this.isSelf,
     required this.device,
@@ -2315,6 +2415,7 @@ class _SatelliteSlotDialog extends StatelessWidget {
   final TerminalSlot slot;
   final String serverUrl;
   final PairingCode? code;
+  final EnrollInvite? invite;
   final bool busy;
   final bool isSelf;
   final ChatDeviceStatus? device;
@@ -2352,6 +2453,8 @@ class _SatelliteSlotDialog extends StatelessWidget {
     final showReadiness = !isSelf && live;
     final expected = ExpectedArtifact.fromExtra(slot.extra);
     final planButtonLabel = slot.isUnclaimed ? '生成一键安装命令' : '生成新配对码';
+    final shortLinkInstall =
+        slot.platform == 'macos' || slot.platform == 'linux';
     return Dialog(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 560),
@@ -2499,7 +2602,15 @@ class _SatelliteSlotDialog extends StatelessWidget {
                       ),
                     ],
                     const SizedBox(height: AppSpacing.md),
-                    if (code != null)
+                    if (invite != null)
+                      EnrollInstallPanel(
+                        invite: invite!,
+                        slotLabel: slot.deviceName,
+                        serverUrl: serverUrl,
+                        busy: busy,
+                        onRegenerate: onRegenerate,
+                      )
+                    else if (code != null)
                       InstallCommandPanel(
                         code: code!,
                         slotLabel: slot.deviceName,
@@ -2549,7 +2660,9 @@ class _SatelliteSlotDialog extends StatelessWidget {
                             const SizedBox(height: AppSpacing.xs),
                             Text(
                               slot.platformReady
-                                  ? '生成配对码后会把配对码内嵌进安装命令；在目标机器执行即可自动下载、安装并配对。'
+                                  ? (shortLinkInstall
+                                        ? '生成一条一次性短链安装命令；在目标机器手敲或复制执行，即可自动上报机器信息、下载、安装并配对。'
+                                        : '生成配对码后会把配对码内嵌进安装命令；在目标机器执行即可自动下载、安装并配对。')
                                   : (slot.platformReason.isEmpty
                                         ? '该平台暂不支持一键安装命令，可以生成配对码后手动配对。'
                                         : slot.platformReason),

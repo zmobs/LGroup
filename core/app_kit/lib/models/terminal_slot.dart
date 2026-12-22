@@ -146,6 +146,8 @@ class TerminalSlot {
     this.displayName = '',
     this.lastSeenAt,
     this.codeExpiresAt,
+    this.inviteCode = '',
+    this.inviteExpiresAt,
     this.revokedAt,
     this.chatEnabled = true,
     this.approvalMode = 'confirm',
@@ -197,6 +199,14 @@ class TerminalSlot {
   /// 因此「有效期内可回读」不增加权限，只是让关掉页面后还能看到同一条码。
   /// 已使用或已过期时服务端不返回，避免一次性凭据变成长期口令。
   final String pairingCode;
+
+  /// 绑定到该席位、仍在有效期内的短链邀请码（一键安装命令）；其他状态为空串。
+  ///
+  /// 与 [pairingCode] 一样由服务端回读，关掉弹窗后重新打开还能看到同一条短链。
+  final String inviteCode;
+
+  /// 短链邀请的过期时间；没有邀请时为 null。
+  final DateTime? inviteExpiresAt;
 
   final DateTime? revokedAt;
 
@@ -315,6 +325,20 @@ class TerminalSlot {
     return left.isNegative ? Duration.zero : left;
   }
 
+  /// 服务端回读回来的、仍在有效期内的短链邀请。
+  bool get hasLiveInvite =>
+      inviteCode.isNotEmpty && inviteRemaining > Duration.zero;
+
+  /// 短链邀请剩余有效时间；已过期或没有邀请返回 [Duration.zero]。
+  Duration get inviteRemaining {
+    final expires = inviteExpiresAt;
+    if (expires == null) {
+      return Duration.zero;
+    }
+    final left = expires.difference(DateTime.now());
+    return left.isNegative ? Duration.zero : left;
+  }
+
   /// 平台是否已有无头 Agent；legacy / 空串表示旧服务端或 0008 之前的空平台名额，
   /// 按旧行为允许配对，避免客户端先升级时把存量名额全部锁死。
   bool get platformReady =>
@@ -415,6 +439,7 @@ class TerminalSlot {
         : null;
     final seen = value['lastSeenAt'];
     final codeExpires = value['codeExpiresAt'];
+    final inviteExpires = value['inviteExpiresAt'];
     final revoked = value['revokedAt'];
     final room = value['room'];
     final platformSupport = value['platformSupport'];
@@ -476,6 +501,12 @@ class TerminalSlot {
       pairingCode: value['pairingCode'] is String
           ? value['pairingCode'] as String
           : '',
+      inviteCode: value['inviteCode'] is String
+          ? value['inviteCode'] as String
+          : '',
+      inviteExpiresAt: inviteExpires is num
+          ? DateTime.fromMillisecondsSinceEpoch(inviteExpires.toInt())
+          : null,
       extra: _parseExtra(value['extra']),
     );
   }

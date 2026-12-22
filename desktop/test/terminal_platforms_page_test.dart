@@ -7,6 +7,7 @@ import 'package:lgroup_satellite_core/lgroup_satellite_core.dart';
 import 'package:lgroup/screens/terminal_platforms_page.dart';
 import 'package:lgroup_app_kit/services/chat/chat_credentials_store.dart';
 import 'package:lgroup_app_kit/services/chat/chat_service.dart';
+import 'package:lgroup_app_kit/services/chat/enroll_service.dart';
 import 'package:lgroup_app_kit/services/chat/pairing_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -43,6 +44,7 @@ void main() {
 
   Widget buildPage(
     PairingService service, {
+    EnrollService? enrollService,
     ChatService? chatService,
     ValueChanged<String>? onOpenComplexTask,
     String userId = '',
@@ -57,6 +59,7 @@ void main() {
         body: TerminalPlatformsPage(
           dataDirectory: dataDirectory,
           service: service,
+          enrollService: enrollService,
           chatService: chatService,
           onOpenComplexTask: onOpenComplexTask,
           onOpenAccount: onOpenAccount,
@@ -1089,6 +1092,7 @@ void main() {
     final slots = <Map<String, dynamic>>[];
     final createdBodies = <Map<String, dynamic>>[];
     final offerBodies = <Map<String, dynamic>>[];
+    final inviteBodies = <Map<String, dynamic>>[];
     final service = PairingService(
       client: MockClient((request) async {
         final path = request.url.path;
@@ -1134,6 +1138,26 @@ void main() {
         return http.Response('not found', 404);
       }),
     );
+    final enrollService = EnrollService(
+      client: MockClient((request) async {
+        if (request.method == 'POST' &&
+            request.url.path == '/api/enroll/invites') {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          inviteBodies.add(body);
+          return jsonResponse(<String, dynamic>{
+            'code': 'k7m2x9abcd',
+            'url': 'https://chat.test.dev/j/k7m2x9abcd',
+            'expiresAt': DateTime.now()
+                .add(const Duration(minutes: 30))
+                .millisecondsSinceEpoch,
+            'autoApprove': true,
+            'sshEnabled': true,
+            'slotId': body['slotId'],
+          });
+        }
+        return http.Response('not found', 404);
+      }),
+    );
     final artifacts = artifactsService(<Map<String, dynamic>>[
       <String, dynamic>{
         'platform': 'macos',
@@ -1148,7 +1172,13 @@ void main() {
       },
     ]);
 
-    await tester.pumpWidget(buildPage(service, artifactsService: artifacts));
+    await tester.pumpWidget(
+      buildPage(
+        service,
+        enrollService: enrollService,
+        artifactsService: artifacts,
+      ),
+    );
     await pumpPage(tester);
 
     await tester.tap(find.text('添加分身').first);
@@ -1159,21 +1189,25 @@ void main() {
     // 保持默认「自动」：安装命令不带 --arch，由安装机自检后取对应产物。
 
     await tester.tap(find.text('保存'));
-    for (var i = 0; i < 10; i++) {
+    for (var i = 0; i < 20; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
 
     expect(createdBodies, hasLength(1));
     expect(createdBodies.single['extra'], <String, String>{'impl': 'official'});
-    expect(offerBodies, hasLength(1));
-    expect(offerBodies.single['slotId'], 'slot_new');
+    // macOS / Linux 用短链安装替换原来的长安装命令：不再签发配对码。
+    expect(offerBodies, isEmpty);
+    expect(inviteBodies, hasLength(1));
+    expect(inviteBodies.single['slotId'], 'slot_new');
+    expect(inviteBodies.single['autoApprove'], isTrue);
+    expect(inviteBodies.single['sshPublicKey'], startsWith('ssh-ed25519 '));
     expect(copied, hasLength(1));
-    expect(copied.single, contains("--code '654321'"));
-    expect(copied.single, contains("--platform 'macos'"));
-    expect(copied.single, isNot(contains('--arch')));
+    expect(copied.single, contains('curl -fsSL'));
+    expect(copied.single, contains('/j/k7m2x9abcd'));
     expect(find.text('「新 Mac」一键安装'), findsOneWidget);
-    expect(find.textContaining('654321'), findsOneWidget);
+    expect(find.textContaining('/j/k7m2x9abcd'), findsWidgets);
     expect(find.text('复制安装命令'), findsOneWidget);
+    expect(find.text('换一条'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
   });

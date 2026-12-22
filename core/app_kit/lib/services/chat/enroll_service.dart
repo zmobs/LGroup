@@ -25,6 +25,7 @@ class EnrollInvite {
     required this.expiresAt,
     required this.autoApprove,
     required this.sshEnabled,
+    this.slotId = '',
   });
 
   final String code;
@@ -32,6 +33,9 @@ class EnrollInvite {
   final DateTime expiresAt;
   final bool autoApprove;
   final bool sshEnabled;
+
+  /// 绑定到的未接入席位 id；空串表示目标机上报后按主机名自动新建席位。
+  final String slotId;
 
   Duration get remaining {
     final left = expiresAt.difference(DateTime.now());
@@ -120,11 +124,15 @@ class EnrollService {
   void close() => _client.close();
 
   /// 生成一次性短链邀请。默认自动通过（目标机上报即建席位并发配对码）。
+  ///
+  /// 传入 [slotId] 时把短链绑定到该未接入席位（一键安装命令走这条路），
+  /// 目标机上报后直接把该席位签给这台设备；不传时按主机名自动新建席位。
   Future<EnrollInvite> createInvite({
     required ChatCredentials credentials,
     bool autoApprove = true,
     bool sshEnabled = true,
     String sshPublicKey = '',
+    String slotId = '',
   }) async {
     final base = _baseOf(credentials);
     final decoded = await _request(
@@ -135,6 +143,7 @@ class EnrollService {
         'autoApprove': autoApprove,
         'sshEnabled': sshEnabled,
         if (sshPublicKey.trim().isNotEmpty) 'sshPublicKey': sshPublicKey.trim(),
+        if (slotId.trim().isNotEmpty) 'slotId': slotId.trim(),
       },
     );
     final code = decoded['code'];
@@ -150,6 +159,9 @@ class EnrollService {
       expiresAt: DateTime.fromMillisecondsSinceEpoch(expiresAt.toInt()),
       autoApprove: decoded['autoApprove'] != false,
       sshEnabled: decoded['sshEnabled'] != false,
+      slotId: decoded['slotId'] is String
+          ? decoded['slotId'] as String
+          : slotId.trim(),
     );
   }
 
