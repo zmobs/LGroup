@@ -36,7 +36,7 @@ export 'src/expected_artifact.dart'
         checkExpectedArtifact,
         mergeExpectedArtifactExtra;
 export 'src/install_command.dart'
-    show buildInstallCommand, kInstallCommandPlatforms;
+    show buildInstallCommand, buildJoinCommand, kInstallCommandPlatforms;
 export 'src/secret_unprotect.dart'
     show SecretUnprotectException, unprotectSecretValue;
 export 'src/version_cli.dart'

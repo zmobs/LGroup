@@ -26,6 +26,7 @@ import 'package:lgroup_app_kit/services/chat/chat_controller.dart';
 import 'package:lgroup_app_kit/services/chat/complex_task_readiness.dart';
 import 'package:lgroup_app_kit/services/chat/pairing_service.dart';
 import 'package:lgroup_app_kit/widgets/chat_device_dispatch_dialog.dart';
+import 'package:lgroup_app_kit/widgets/enroll_invite_dialog.dart';
 import 'package:lgroup_app_kit/widgets/install_command_panel.dart';
 import 'package:lgroup_app_kit/widgets/page_header.dart';
 import 'package:lgroup_app_kit/widgets/pairing_code_panel.dart';
@@ -700,6 +701,36 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
   }
 
   // ---------------------------------------------------------------- 名额维护
+
+  /// 短链邀请：生成一次性 `/j/<code>` 短链，目标机手敲后自动登记并安装。
+  ///
+  /// 服务端默认 autoApprove：目标机上报即按主机名建席位、签发配对码；
+  /// 弹窗里同时保留待确认列表，自动通过关闭或失败时可手动接入。
+  Future<void> _openEnrollInvite() async {
+    final credentials = _credentials;
+    if (credentials == null || _busy) {
+      return;
+    }
+    if (_quota.isFull) {
+      context.showAppMessage(
+        '分身实例已满：每个账号最多 ${_quota.satellites} 个分身实例。'
+        '先删除一个旧实例，再邀请新设备。',
+      );
+      return;
+    }
+    await showDialog<bool>(
+      context: context,
+      builder: (_) => EnrollInviteDialog(
+        credentials: credentials,
+        dataDirectory: widget.dataDirectory,
+      ),
+    );
+    if (!mounted) {
+      return;
+    }
+    // 弹窗期间可能已有设备自动通过并完成安装：关闭后补拉一次名额。
+    await _load(quiet: true);
+  }
 
   Future<void> _createSlot({String platform = ''}) async {
     final credentials = _credentials;
@@ -1649,6 +1680,16 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
                     label: const Text('预置常用分身'),
                   ),
                 if (noSlots) const SizedBox(width: AppSpacing.sm),
+                if (_hasCredentials) ...<Widget>[
+                  OutlinedButton.icon(
+                    onPressed: _busy || _quota.isFull
+                        ? null
+                        : () => unawaited(_openEnrollInvite()),
+                    icon: const Icon(Icons.link_rounded, size: 16),
+                    label: const Text('短链邀请'),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                ],
                 TextButton.icon(
                   onPressed: () => unawaited(_openCapabilityDocs()),
                   icon: const Icon(Icons.menu_book_outlined, size: 16),

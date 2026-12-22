@@ -56,3 +56,24 @@ String buildInstallCommand({
       '--code ${_singleQuoteSh(normalizedCode)} '
       '--platform ${_singleQuoteSh(normalizedPlatform)}$archArg';
 }
+
+/// 生成短链邀请命令：主终端生成一次性 `/j/<code>` 短链后，目标机器手敲执行。
+///
+/// 脚本会自报主机名 / 系统 / 架构，等待主终端确认（或自动通过），再复用
+/// [buildInstallCommand] 背后的同一套安装链路；[wget] 为 true 时给没有 curl
+/// 的 Debian 机器用。
+String buildJoinCommand({
+  required String serverUrl,
+  required String code,
+  bool wget = false,
+}) {
+  final server = serverUrl.trim().replaceFirst(RegExp(r'/+$'), '');
+  final normalizedCode = code.trim();
+  if (server.isEmpty || normalizedCode.isEmpty) {
+    return '';
+  }
+  final url = '$server/j/$normalizedCode';
+  return wget
+      ? 'wget -qO- ${_singleQuoteSh(url)} | sh'
+      : 'curl -fsSL ${_singleQuoteSh(url)} | sh';
+}

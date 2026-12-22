@@ -73,4 +73,32 @@ void main() {
       );
     });
   });
+
+  group('buildJoinCommand', () {
+    test('生成短链邀请命令，curl 与 wget 两种写法', () {
+      expect(
+        buildJoinCommand(
+          serverUrl: 'https://chat.example.com/',
+          code: 'k7m2x9abcd',
+        ),
+        "curl -fsSL 'https://chat.example.com/j/k7m2x9abcd' | sh",
+      );
+      expect(
+        buildJoinCommand(
+          serverUrl: 'https://chat.example.com',
+          code: 'k7m2x9abcd',
+          wget: true,
+        ),
+        "wget -qO- 'https://chat.example.com/j/k7m2x9abcd' | sh",
+      );
+    });
+
+    test('服务器或邀请码为空返回空串', () {
+      expect(buildJoinCommand(serverUrl: '', code: 'k7m2x9abcd'), isEmpty);
+      expect(
+        buildJoinCommand(serverUrl: 'https://chat.example.com', code: '  '),
+        isEmpty,
+      );
+    });
+  });
 }
