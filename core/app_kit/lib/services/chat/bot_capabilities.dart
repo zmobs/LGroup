@@ -149,7 +149,8 @@ class BotCapabilities {
     _pluginHostEligibility =
         pluginHostEligibility ?? PluginHostEligibility.current;
     _pluginActions =
-        pluginActions ?? PluginActionRegistry(eligibility: _pluginHostEligibility);
+        pluginActions ??
+        PluginActionRegistry(eligibility: _pluginHostEligibility);
     _moduleCapabilities = ModuleCapabilityService(
       FlutterModuleBackends(
         reminders: reminderService,
@@ -470,7 +471,7 @@ class BotCapabilities {
         description:
             '在这台主终端 / 分身设备上执行一段 shell 脚本（Linux/macOS 为 '
             'bash/sh/zsh，Windows 为 PowerShell，回退 cmd）。'
-            '是否放行由主终端名额审批策略决定：人工确认、LLM 复核自动放行或完全信任；'
+            '是否放行由主终端实例审批策略决定：人工确认、LLM 复核自动放行或完全信任；'
             '以当前应用的系统用户身份运行，不提供提权。'
             'cwd 必须是主题绑定工程目录或实例数据目录，脚本内仍可 cd。'
             '返回 exitCode / stdout / stderr（各最多 64 KB）。',

@@ -639,7 +639,7 @@ void main() {
 
     await tester.tap(find.byIcon(Icons.more_vert_rounded));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('终端（名额与配对码）'));
+    await tester.tap(find.text('终端（实例与配对码）'));
     await tester.pumpAndSettle();
 
     expect(opened, 1);
@@ -651,7 +651,7 @@ void main() {
     expect(find.byTooltip('终端与机器人'), findsNothing);
     await tester.tap(find.byIcon(Icons.more_vert_rounded));
     await tester.pumpAndSettle();
-    expect(find.text('终端（名额与配对码）'), findsNothing);
+    expect(find.text('终端（实例与配对码）'), findsNothing);
     await tester.tapAt(const Offset(5, 5));
     await tester.pumpAndSettle();
     await _finish(tester);

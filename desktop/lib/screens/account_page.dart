@@ -1152,7 +1152,7 @@ class _AccountPageState extends State<AccountPage> {
             if (limits != null) ...<Widget>[
               const SizedBox(width: AppSpacing.sm),
               Text(
-                '分身名额 ${limits.used}/${limits.satellites}',
+                '分身实例 ${limits.used}/${limits.satellites}',
                 style: TextStyle(
                   fontSize: AppTextSizes.caption,
                   color: scheme.outline,

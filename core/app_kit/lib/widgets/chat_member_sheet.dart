@@ -174,7 +174,7 @@ class _SelfNameCard extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
                     child: Text(
-                      '名称由设备名额决定',
+                      '名称由设备实例决定',
                       style: TextStyle(
                         fontSize: AppTextSizes.small,
                         color: scheme.outline,

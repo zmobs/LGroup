@@ -1922,7 +1922,7 @@ class _ChatPageState extends State<ChatPage> {
         final open = widget.onOpenTerminalPlatforms;
         if (open == null) {
           if (mounted) {
-            context.showAppMessage('名称由名额决定：在「终端」里改');
+            context.showAppMessage('名称由实例决定：在「终端」里改');
           }
           return;
         }
@@ -1931,7 +1931,7 @@ class _ChatPageState extends State<ChatPage> {
           context.showAppMessage('终端名称在「终端」的「本机」那一行修改');
         }
       } else if (mounted) {
-        context.showAppMessage('名称由主终端的设备名额决定');
+        context.showAppMessage('名称由主终端的设备实例决定');
       }
       return;
     }
@@ -2084,7 +2084,7 @@ class _ChatPageState extends State<ChatPage> {
                       icon: Icons.key_off_rounded,
                       title: '已配对，但本机凭据无法解密',
                       message:
-                          '云端那边的终端名额是有效的，问题在本机：钥匙串主密钥不可用，'
+                          '云端那边的终端实例是有效的，问题在本机：钥匙串主密钥不可用，'
                           '或凭据文件已损坏。可先点「重新读取」；如果仍失败，'
                           '请到主力端解绑这台设备并生成新的配对码，再点「重新配对」清除损坏凭据。',
                       actionLabel: '重新配对',
@@ -2429,7 +2429,7 @@ class _ChatPageState extends State<ChatPage> {
             value: 'terminal-platforms',
             child: _MenuAction(
               icon: Icons.devices_other_outlined,
-              label: '终端（名额与配对码）',
+              label: '终端（实例与配对码）',
             ),
           ),
         const PopupMenuItem(

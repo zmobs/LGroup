@@ -329,7 +329,7 @@ class _DoBuilderAppState extends State<DoBuilderApp> {
         title: '移动主终端已上线',
         message:
             '鸿蒙主终端已上线并接管控制权。\n\n'
-            '进入分身模式后，本机作为分身设备接受它的指令（保留主终端名额、不占分身名额）；'
+            '进入分身模式后，本机作为分身设备接受它的指令（保留主终端实例、不占分身实例）；'
             '移动主终端离线后自动恢复主终端模式。',
         actionLabel: '进入分身模式',
         cancelLabel: '暂不',

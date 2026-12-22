@@ -33,7 +33,7 @@ void main() {
 
     expect(find.text('分身模式'), findsOneWidget);
     expect(find.textContaining('受控于移动主终端'), findsOneWidget);
-    expect(find.textContaining('不占分身名额'), findsOneWidget);
+    expect(find.textContaining('不占分身实例'), findsOneWidget);
     expect(find.text('等待移动主终端下发任务…'), findsOneWidget);
   });
 

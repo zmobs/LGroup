@@ -442,7 +442,7 @@ class _ConsoleHeader extends StatelessWidget {
                 const SizedBox(width: AppSpacing.sm),
                 Expanded(
                   child: Text(
-                    '主终端名额保留、不占分身名额；聊天与主终端派发/审批功能在分身模式期间收起。',
+                    '主终端实例保留、不占分身实例；聊天与主终端派发/审批功能在分身模式期间收起。',
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: scheme.onSurfaceVariant,
                     ),

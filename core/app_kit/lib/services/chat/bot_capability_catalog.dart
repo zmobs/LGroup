@@ -171,7 +171,7 @@ const List<BotCapabilityInfo> kBotCapabilityCatalog = <BotCapabilityInfo>[
     description:
         '在本机执行一段 shell 脚本（Linux/macOS 为 bash/sh/zsh，Windows 为 PowerShell）；'
         '不提供提权，cwd 限定在主题绑定工程目录或实例数据目录。'
-        '审批按名额策略：人工确认、主终端 LLM 复核自动放行或完全信任。',
+        '审批按实例策略：人工确认、主终端 LLM 复核自动放行或完全信任。',
     risk: BotCapabilityRisk.write,
     defaultEnabled: false,
   ),
