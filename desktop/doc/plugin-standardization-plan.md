@@ -4,6 +4,11 @@
 >
 > **2026-12-20 更新**：宿主专用卡片已全部移除。OpenCode 四个额度面板与系统信息改用包内 `card*.json`，音乐正在播放改用内置声明式卡片；旧版座右铭市场包由 `composition/builtin_dashboard_cards.dart` 的通用兜底卡承接。`PluginUiRenderer` 同时新增 `column.justify`、`progress.tone/thickness`、`button.icon/tooltip/compact`，卡片宿主统一内边距并注入 `state.metric` / `state.result`；宿主设置动作统一为合法 id `dashboard.open_settings`（旧 camelCase 仅保留运行期兼容）。
 >
+> **2026-12-21 更新**：插件市场新增「回退」入口——磁盘上保留了旧版本目录的插件
+> 在卡片上出现「回退到 vX.Y.Z」，确认后走安装器 `rollback` 切 `installed.json`
+> 指针并即时刷新；插件包签名与第三方审核口径定稿（§12）；迁移矩阵文档已与
+> 本文状态同步。
+>
 > **2026-12-19 调整**：官方插件不再随应用分发。`../lg-plugin/` 只作为发布到官方市场的源目录，不再打进安装包；客户端已移除 `PluginBundle`、`installBundle` 与市场弹窗的「随应用分发」分组，所有插件统一走官方市场安装。
 >
 > **2026-12-19 续**：C 盘清理与 Hosts 编辑已迁为声明式包 `../lg-plugin/com.dobuilder.cleaner` / `com.dobuilder.hosts`，宿主动作分别为 `cleaner.scan/clean` 与 `hosts.load/save/apply`；内置包、`PluginCatalog` / `PluginRegistry` 条目与原生页面已删除，未安装时插件页不出现。
@@ -493,9 +498,14 @@ cd packages/plugin_core && dart test                # subscriptions 解析
 - [x] 官方插件包已用 `scripts/publish_official_plugins.ps1` 全部发布到官方市场
       （2026-12-20：清理 / Hosts / SQLite / 启动项 / 音乐键盘 / DeepSeek 时段 / OpenCode /
       二维码 / 本机 IP / 系统信息 / 网址收藏，共 11 个；需要 `DOBUILDER_MARKET_ADMIN_TOKEN`）；
-- [ ] 插件市场补「更新」「回退」入口（安装器已有 `switchVersion` / `installedVersions`）；
-- [ ] 插件包签名与第三方审核口径（当前只做官方包）；
-- [ ] 迁移矩阵文档 `plugin-remoteization-matrix.md` 与本文状态同步。
+- [x] 插件市场补「更新」「回退」入口（2026-12-21）：更新入口随安装流程已有；
+      回退入口接安装器 `installedVersions` / `rollback`——磁盘上保留旧版本的插件
+      在卡片显示「回退到 vX.Y.Z」，确认后只切指针并即时刷新
+      （`plugin_market_dialog.dart`，由 `test/plugin_market_panel_test.dart`
+      新增「升级后可回退到旧版本」用例守住）；
+- [x] 插件包签名与第三方审核口径（2026-12-21 定稿于 §12；当前仍只做官方包，
+      签名链路在开放第三方前落地）；
+- [x] 迁移矩阵文档 `plugin-remoteization-matrix.md` 与本文状态同步（2026-12-21）。
 
 ---
 
@@ -524,3 +534,40 @@ cd packages/plugin_core && dart test                # subscriptions 解析
 4. 需要实时数据时走宿主 tick，不在脚本里造定时器；
 5. `test/plugin_bundles_test.dart` 能校验它的 manifest / ui / card / tick；
 6. 相关 Dart 代码、注册表项、旧资源目录已经删除，而不是留在仓库里当“备份”。
+
+---
+
+## 12. 插件包签名与第三方审核口径（2026-12-21 定稿）
+
+> 现状基线：市场当前只收官方包。`com.dobuilder.*` 保留命名空间仅官方市场通道
+> 可装（`allowReservedIds`），且安装时强制携带 SHA256 来源凭据与来源标记
+> （`requireProvenance`）；本地文件夹安装默认拒绝占用保留命名空间。
+> 服务端版本表已有 `sig` 列、resolve 已返回 `signature` 字段，但发布内核
+> 尚不产出签名、客户端也未参与校验——签名链路端到端未启用。本节是开放
+> 第三方前必须补齐的口径，不是现状描述。
+
+### 12.1 目标签名方案
+
+1. **发布侧签名**：`plugin_publish_core` 打包后对制品 zip 的 SHA256 摘要做
+   Ed25519 签名，`pluginctl` 上传时一并提交 `sig`；签名私钥只存在于发布机
+   环境变量（如 `DOBUILDER_PLUGIN_SIGNING_KEY`），官方包一律在 CI 内签名，
+   禁止手工传包。
+2. **服务端存证**：版本登记接收并校验 `sig`（复用现有列），resolve 响应把
+   `signature` 透传给客户端（字段已就位）。
+3. **客户端验签**：安装器在落盘前用随程序分发的官方公钥验签，验签失败或
+   缺失一律拒绝安装；公钥轮换随 App 发版进行。
+4. **回退不重验**：`rollback` / `switchVersion` 只切 `installed.json` 指针，
+   磁盘上的版本目录在首次安装时已验过，不重复下载也不重复验签。
+
+### 12.2 第三方审核口径
+
+- **先审后签、签后上架**：第三方提交先走人工审核（`permissions` 与
+  `networkHosts` 逐条确认、host API 使用面、`cleanup.json` 规则审计、无私有
+  原生二进制、`plugin_storage` 不存密钥），通过后由官方密钥签名上架，审核
+  记录进市场审计日志；
+- **签名不是沙盒**：签名只证明「包来自审核通过的那次构建」，运行时安全仍靠
+  窄接口 + 二次确认 + 审计（见迁移矩阵 §4 与 §7.5）；
+- **撤销优先于修复**：发现问题版本先 `revoke`（撤销版本在市场卡片标红并停用
+  安装入口，已安装终端按撤销列表停用并可回退旧版），修复版重走审核；
+- **多发布者扩展**：后续引入 per-publisher 密钥与发布者身份列，市场按发布者
+  分区展示。

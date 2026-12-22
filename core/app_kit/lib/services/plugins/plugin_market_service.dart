@@ -163,6 +163,9 @@ final class PluginMarketService {
   PluginHostEligibility get hostEligibility =>
       _eligibility ?? PluginHostEligibility.current;
 
+  /// 本机安装器；市场弹窗用它查询磁盘上的历史版本并执行「回退」。
+  PluginInstallService get installer => _installer;
+
   String? _resolvedBase;
 
   Future<void> close() async {
