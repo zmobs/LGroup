@@ -137,13 +137,32 @@ class PluginUiRenderer extends StatelessWidget {
     return result;
   }
 
+  /// 容器可选的背景色（`background` 支持字面量或绑定）；圆角跟随卡片外框。
+  Widget _withBackground(Widget child) {
+    final background = pluginHexColor(
+      controller.resolveBoundValue(_props['background']),
+    );
+    if (background == null) {
+      return child;
+    }
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(AppRadii.md),
+      ),
+      child: child,
+    );
+  }
+
   Widget _buildColumn(BuildContext context) {
     final gap = pluginGap(_string(_props['gap']));
     final children = _visibleChildren(context, elasticColumn: true);
-    return Column(
-      mainAxisAlignment: pluginMainAlign(_string(_props['justify'])),
-      crossAxisAlignment: pluginCrossAlign(_string(_props['align'])),
-      children: _withVerticalGaps(children, gap),
+    return _withBackground(
+      Column(
+        mainAxisAlignment: pluginMainAlign(_string(_props['justify'])),
+        crossAxisAlignment: pluginCrossAlign(_string(_props['align'])),
+        children: _withVerticalGaps(children, gap),
+      ),
     );
   }
 
@@ -151,11 +170,13 @@ class PluginUiRenderer extends StatelessWidget {
     final gap = pluginGap(_string(_props['gap']));
     final children = _visibleChildren(context, elasticRow: true);
     if (_bool(_props['wrap'])) {
-      return Wrap(
-        spacing: gap,
-        runSpacing: gap,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: children,
+      return _withBackground(
+        Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: children,
+        ),
       );
     }
     final spaced = <Widget>[];
@@ -165,10 +186,12 @@ class PluginUiRenderer extends StatelessWidget {
       }
       spaced.add(children[index]);
     }
-    return Row(
-      mainAxisAlignment: pluginMainAlign(_string(_props['justify'])),
-      crossAxisAlignment: pluginCrossAlign(_string(_props['align'])),
-      children: spaced,
+    return _withBackground(
+      Row(
+        mainAxisAlignment: pluginMainAlign(_string(_props['justify'])),
+        crossAxisAlignment: pluginCrossAlign(_string(_props['align'])),
+        children: spaced,
+      ),
     );
   }
 
@@ -178,10 +201,13 @@ class PluginUiRenderer extends StatelessWidget {
     final description = _string(_props['description']);
     final gap = pluginGap(_string(_props['gap']));
     final children = _visibleChildren(context);
+    final background = pluginHexColor(
+      controller.resolveBoundValue(_props['background']),
+    );
     return Container(
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
+        color: background ?? scheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(AppRadii.md),
       ),
       child: Column(
@@ -276,6 +302,9 @@ class PluginUiRenderer extends StatelessWidget {
     final label = _string(_props['label']);
     final rawTone = controller.resolveBoundValue(_props['tone']);
     final tone = rawTone is String && rawTone.isNotEmpty ? rawTone : 'primary';
+    final custom = pluginHexColor(
+      controller.resolveBoundValue(_props['color']),
+    );
     final thickness = _num(_props['thickness'])?.toDouble() ?? 6.0;
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -298,7 +327,7 @@ class PluginUiRenderer extends StatelessWidget {
           child: LinearProgressIndicator(
             value: normalized,
             minHeight: thickness.clamp(1, 24).toDouble(),
-            color: pluginToneColor(context, tone),
+            color: custom ?? pluginToneColor(context, tone),
           ),
         ),
       ],

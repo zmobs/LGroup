@@ -33,13 +33,14 @@ Future<void> _pump(
   WidgetTester tester,
   PluginUiDocument doc,
   Map<String, Object?> state,
-  double height,
-) async {
+  double height, {
+  bool compact = true,
+}) async {
   final controller = PluginUiController(
     pluginId: 'test',
     document: doc,
     dispatcher: const _Noop(),
-    env: const <String, Object?>{'compact': true},
+    env: <String, Object?>{'compact': compact},
     initialState: state,
   );
   addTearDown(controller.dispose);
@@ -71,19 +72,43 @@ void main() {
   }
   testWidgets('deepseek card compact fits', (tester) async {
     final doc = _doc('$pluginSourceRoot/com.dobuilder.deepseek_peak/card.json');
-    await _pump(tester, doc, <String, Object?>{
+    final state = <String, Object?>{
       'headline': '当前高峰时段',
       'tone': 'warning',
       'icon': 'warning',
       'accent': '#E6A23C',
+      'background': '#FAEDDC',
+      'progress': 0.42,
       'detail': '较高负载，建议避开高峰时段使用',
       'remainingLabel': '距离空闲还有',
       'switchAt': DateTime.now()
           .add(const Duration(hours: 2, minutes: 30))
           .millisecondsSinceEpoch,
       'switchText': '下次切换：今天 14:30',
-    }, 108);
+    };
+    await _pump(tester, doc, state, 108);
     expect(tester.takeException(), isNull);
+    final progress = tester.widget<LinearProgressIndicator>(
+      find.byType(LinearProgressIndicator),
+    );
+    expect(progress.value, closeTo(0.42, 0.0001));
+    expect(progress.color, const Color(0xFFE6A23C));
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is DecoratedBox &&
+            widget.decoration is BoxDecoration &&
+            (widget.decoration as BoxDecoration).color ==
+                const Color(0xFFFAEDDC),
+      ),
+      findsOneWidget,
+    );
+
+    // 同卡片在数据大盘页按完整尺寸渲染，长文案也不能溢出。
+    await _pump(tester, doc, state, 168, compact: false);
+    expect(tester.takeException(), isNull);
+    expect(find.text('距离空闲还有'), findsOneWidget);
+    expect(find.text('下次切换：今天 14:30'), findsOneWidget);
   });
 
   testWidgets('system info compact fits', (tester) async {

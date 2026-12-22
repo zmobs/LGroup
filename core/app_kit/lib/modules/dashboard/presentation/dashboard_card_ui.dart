@@ -9,6 +9,7 @@ import '../../../services/plugins/plugin_action.dart';
 import '../../../widgets/plugin_ui/plugin_page_host.dart';
 import '../../../widgets/plugin_ui/plugin_ui_controller.dart';
 import '../../../widgets/plugin_ui/plugin_ui_renderer.dart';
+import '../../../widgets/plugin_ui/plugin_ui_tokens.dart';
 import '../application/dashboard_service.dart';
 import '../domain/dashboard_metric.dart';
 import '../domain/dashboard_panel.dart';
@@ -252,6 +253,9 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
         }
       });
     }
+    // 卡片初值只来自插件动作（card.json 通常没有 onLoad），周期定时器要到
+    // 第一个 interval 才触发；挂载时先跑一次，避免新卡片空文本一个周期。
+    unawaited(_runTick(tick));
   }
 
   Future<void> _runTick(PluginDashboardTick tick) async {
@@ -344,22 +348,34 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        widget.compact ? 10 : 12,
-        widget.compact ? 8 : 10,
-        widget.compact ? 10 : 12,
-        widget.compact ? 8 : 10,
-      ),
-      child: ListenableBuilder(
-        listenable: _controller,
-        builder: (context, _) => PluginUiRenderer(
-          pluginId: widget.binding.pluginId,
-          controller: _controller,
-          node: widget.binding.card!.root,
-          imageResolver: widget.binding.imageResolver,
-        ),
-      ),
+    return ListenableBuilder(
+      listenable: _controller,
+      builder: (context, _) {
+        final document = widget.binding.card!;
+        // 根节点声明的背景色铺满整块面板（含宿主内边距），让插件能按时段、
+        // 状态整卡换色，而不只是给内部一块上色。
+        final background = pluginHexColor(
+          _controller.resolveBoundValue(document.root.props['background']),
+        );
+        final content = Padding(
+          padding: EdgeInsets.fromLTRB(
+            widget.compact ? 10 : 12,
+            widget.compact ? 8 : 10,
+            widget.compact ? 10 : 12,
+            widget.compact ? 8 : 10,
+          ),
+          child: PluginUiRenderer(
+            pluginId: widget.binding.pluginId,
+            controller: _controller,
+            node: document.root,
+            imageResolver: widget.binding.imageResolver,
+          ),
+        );
+        if (background == null) {
+          return content;
+        }
+        return ColoredBox(color: background, child: content);
+      },
     );
   }
 }

@@ -21,15 +21,15 @@ final class PluginComponentSpec {
 const Map<String, PluginComponentSpec> kPluginComponents =
     <String, PluginComponentSpec>{
       'column': PluginComponentSpec(
-        props: <String>{'gap', 'align', 'justify'},
+        props: <String>{'gap', 'align', 'justify', 'background'},
         children: true,
       ),
       'row': PluginComponentSpec(
-        props: <String>{'gap', 'align', 'justify', 'wrap'},
+        props: <String>{'gap', 'align', 'justify', 'wrap', 'background'},
         children: true,
       ),
       'section': PluginComponentSpec(
-        props: <String>{'title', 'description', 'gap'},
+        props: <String>{'title', 'description', 'gap', 'background'},
         children: true,
         requiredProps: <String>{'title'},
       ),
@@ -54,7 +54,7 @@ const Map<String, PluginComponentSpec> kPluginComponents =
         requiredProps: <String>{'text'},
       ),
       'progress': PluginComponentSpec(
-        props: <String>{'value', 'label', 'tone', 'thickness'},
+        props: <String>{'value', 'label', 'tone', 'thickness', 'color'},
       ),
       'keyValue': PluginComponentSpec(
         props: <String>{'items'},
@@ -238,7 +238,7 @@ const Set<String> kToneTokens = <String>{
   'success',
   'warning',
 };
-const Set<String> kSizeTokens = <String>{'small', 'body', 'title'};
+const Set<String> kSizeTokens = <String>{'small', 'body', 'title', 'large'};
 const Set<String> kWeightTokens = <String>{'normal', 'medium', 'bold'};
 const Set<String> kVariantTokens = <String>{
   'primary',

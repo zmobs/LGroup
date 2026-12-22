@@ -426,6 +426,7 @@ Map<String, Object?> _uiPropSchema(String prop) {
     case 'fontFamily':
     case 'fontSize':
     case 'color':
+    case 'background':
     case 'height':
       return <String, Object?>{'description': '字符串或绑定对象'};
     default:

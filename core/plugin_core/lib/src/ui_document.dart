@@ -468,15 +468,18 @@ final class _UiParser {
         _checkEnum(map, 'gap', kGapTokens, path);
         _checkEnum(map, 'align', kAlignTokens, path);
         _checkEnum(map, 'justify', kJustifyTokens, path);
+        _checkHexOrBinding(map, 'background', path);
       case 'row':
         _checkEnum(map, 'gap', kGapTokens, path);
         _checkEnum(map, 'align', kAlignTokens, path);
         _checkEnum(map, 'justify', kJustifyTokens, path);
         _checkBool(map, 'wrap', path);
+        _checkHexOrBinding(map, 'background', path);
       case 'section':
         _checkString(map, 'title', path, required: true, maxRunes: 40);
         _checkString(map, 'description', path, maxRunes: 200);
         _checkEnum(map, 'gap', kGapTokens, path);
+        _checkHexOrBinding(map, 'background', path);
       case 'divider':
         break;
       case 'spacer':
@@ -519,6 +522,7 @@ final class _UiParser {
         }
         _checkString(map, 'label', path, maxRunes: 80);
         _checkEnumOrBinding(map, 'tone', kToneTokens, path);
+        _checkHexOrBinding(map, 'color', path);
         final thickness = map['thickness'];
         if (thickness != null &&
             (thickness is! num || thickness < 1 || thickness > 24)) {

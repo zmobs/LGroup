@@ -377,6 +377,9 @@
                 "stretch"
               ]
             },
+            "background": {
+              "description": "字符串或绑定对象"
+            },
             "gap": {
               "type": "string",
               "enum": [
@@ -1161,6 +1164,9 @@
               "type": "string",
               "maxLength": 64
             },
+            "color": {
+              "description": "字符串或绑定对象"
+            },
             "label": {
               "description": "字符串或绑定对象"
             },
@@ -1336,6 +1342,9 @@
                 "stretch"
               ]
             },
+            "background": {
+              "description": "字符串或绑定对象"
+            },
             "gap": {
               "type": "string",
               "enum": [
@@ -1424,6 +1433,9 @@
               "items": {
                 "$ref": "#/$defs/node"
               }
+            },
+            "background": {
+              "description": "字符串或绑定对象"
             },
             "description": {
               "description": "字符串或绑定对象"
@@ -1666,6 +1678,7 @@
               "type": "string",
               "enum": [
                 "body",
+                "large",
                 "small",
                 "title"
               ]
@@ -1917,6 +1930,7 @@
               "type": "string",
               "enum": [
                 "body",
+                "large",
                 "small",
                 "title"
               ]

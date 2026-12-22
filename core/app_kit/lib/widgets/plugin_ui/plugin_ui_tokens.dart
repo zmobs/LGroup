@@ -31,6 +31,7 @@ double pluginTextSize(String? token) {
   return switch (token) {
     'small' => AppTextSizes.small,
     'title' => AppTextSizes.title,
+    'large' => AppTextSizes.headline,
     _ => AppTextSizes.body,
   };
 }

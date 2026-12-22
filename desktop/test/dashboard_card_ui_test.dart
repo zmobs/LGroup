@@ -289,6 +289,34 @@ void main() {
     );
   });
 
+  testWidgets('卡片根节点 background 铺满面板', (tester) async {
+    final panel = _panel('dsl_background');
+    final service = _service(panel, scheduler);
+    await service.load();
+
+    final card = _document(<String, Object?>{
+      'type': 'column',
+      'background': '#FAEDDC',
+      'children': <Object?>[
+        <String, Object?>{'type': 'text', 'text': '高峰时段'},
+      ],
+    });
+    DashboardCardRegistry.registerDsl(
+      panel.id,
+      DashboardCardUiBinding(pluginId: 'fake', card: card),
+    );
+
+    await _pumpCard(tester, panel: panel, service: service);
+
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is ColoredBox && widget.color == const Color(0xFFFAEDDC),
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('dashboard.refresh 动作触发宿主刷新', (tester) async {
     final panel = _panel('dsl_refresh');
     final service = _service(panel, scheduler);

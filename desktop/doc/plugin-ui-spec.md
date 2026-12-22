@@ -155,7 +155,7 @@
 | `align` | `start` `center` `end` `stretch` |
 | `justify` | `start` `center` `end` `spaceBetween` |
 | `tone` | `primary` `secondary` `error` `success` `warning` |
-| `size` | `small` `body` `title` |
+| `size` | `small` `body` `title` `large` |
 | `weight` | `normal` `medium` `bold` |
 | `variant` | `primary` `secondary` `text` `danger` |
 
@@ -216,9 +216,9 @@
 
 | 组件 | 字段 |
 | --- | --- |
-| `column` | `children` `gap` `align` `justify`（`justify` 控制纵向排布） |
-| `row` | `children` `gap` `align` `justify` `wrap` |
-| `section` | `title` `description` `children` `gap` |
+| `column` | `children` `gap` `align` `justify`（`justify` 控制纵向排布）、`background`（`#RRGGBB` 或 `state/form` 绑定） |
+| `row` | `children` `gap` `align` `justify` `wrap`、`background` |
+| `section` | `title` `description` `children` `gap`、`background`（覆盖默认区块底色） |
 | `divider` | — |
 | `spacer` | `size`（`xs`~`xl`） |
 | `dialog` | `bind`（必须是 `form.*`，为真时弹出模态框，关闭写回 `false`）、`title` `description` `closeLabel` `gap` `children` |
@@ -229,7 +229,7 @@
 | --- | --- |
 | `text` | `text`（字符串或 `{bind,format}`）、`tone` `size` `weight` `align` `maxLines`；可选 `fontFamily` / `fontSize`（仅绑定，见 §4.5） |
 | `status` | `text` `tone` `icon`（`info` `success` `warning` `error`） |
-| `progress` | `value`（绑定 0~1）、`label`、`tone`（支持 `state/form` 绑定）、`thickness`（1~24dp，默认 6） |
+| `progress` | `value`（绑定 0~1）、`label`、`tone`（支持 `state/form` 绑定）、`color`（`#RRGGBB` 或绑定）、`thickness`（1~24dp，默认 6） |
 | `keyValue` | `items: [{label, value}]`，`value` 支持绑定 |
 | `image` | `src`（包内相对路径）、`height`（token）、`fit` |
 | `list` | `items`（绑定数组）、`item`（模板节点）、`emptyText` |
