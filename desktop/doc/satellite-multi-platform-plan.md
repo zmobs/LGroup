@@ -65,23 +65,29 @@
 
 - [ ] B1 `LGroup/desktop` 新建 `linux/` runner
       （`flutter create --platforms=linux .`），核对生成的插件注册表。
-- [ ] B2 **音频排除**：不添加 `media_kit_libs_linux`；若注册表自动拉到
-      media_kit 的 Linux 插件壳，在构建配置排除（分身入口不初始化音频）。
-- [ ] B3 托盘：`TrayService.isSupported` 增加 `Platform.isLinux`；新增
-      `.png` 图标资源；目标机依赖 `libayatana-appindicator3-1`
-      （`tray_manager` Linux 走 AppIndicator，Ubuntu 自带扩展支持）。
-- [ ] B4 `flutter_qjs_next` Linux 原生编译验证；若分身入口的 import 图
-      实际未触达 QuickJS，从分身入口裁掉该依赖（减小包体与构建面）。
-- [ ] B5 `main_agent.dart` 平台守卫审计：单实例锁、macOS 窗口激活
-      try/catch、`path_provider` Linux 路径、`launch_at_startup`
-      Linux 自启形态（`.desktop` autostart）。
-- [ ] B6 CI：`build-satellite.yml` 增加 linux-app job（ubuntu-22.04，
-      装 GTK3 dev / ninja / clang；`flutter build linux -t
-      lib/main_agent.dart --dart-define=DOBUILDER_ARTIFACT=satellite`），
-      产物 `kind=app` 上传。
-- [ ] B7 打包形态 v1：tar.gz 解压即用；deb 后置。打包脚本放
-      `LGroup/desktop/scripts/`（对齐 mac 先例 `build_macos_bundle.sh`——
-      UI 包脚本归 desktop 仓，worker 仓只管无头 daemon）。
+- [x] B2 **音频排除**：已验证——`flutter create` 生成的 Linux 插件注册表
+      只有 desktop_drop / flutter_qjs_next / screen_retriever / url_launcher /
+      window_manager（+ jni FFI），没有任何媒体插件，无需排除动作。
+- [x] B3 托盘：**决策修订（实施中确认）**——`tray_manager 0.8.3` 没有
+      Linux 实现（包内无 linux/ 目录），v1 分身 UI 在 Ubuntu 上不带托盘：
+      `isSupported` 保持 Win/macOS，`initialize()` 安全空转，窗口关闭即退出，
+      目标机零额外依赖；`exitApp`/`showWindow` 全程有守卫，安全。Ubuntu
+      托盘（AppIndicator，需换 system_tray 系包）后置为独立任务。
+- [x] B4 `flutter_qjs_next`：已在生成注册表中确认有 Linux CMake 实现
+      （generated_plugins.cmake 含它），可随 Linux 构建编译；真实编译在
+      CI 首跑验证，如失败再评估从分身入口裁掉。
+- [x] B5 `main_agent.dart` 平台守卫审计完成：`SecretProtector.initialize()`
+      非 macOS 直接返回（无误导告警）；`resolveSatelliteRoot` 平台无关；
+      修复 SingleInstanceService——原 `_acquireLock()` 在非 Windows 直接
+      返回成功（锁形同虚设，可双开），已改为 macOS/Linux 统一走 POSIX
+      文件锁；linux runner 窗口标题改为「LGroup 分身」。运行时备注：
+      sqflite_ffi 依赖系统 libsqlite3（Ubuntu 默认自带）。
+- [x] B6 CI：`build-agents.yml` 增加 linux-app job（ubuntu-22.04 基线，
+      装 clang/cmake/ninja/pkg-config/libgtk-3-dev，flutter 3.47.5，
+      构建后 tar.gz 上传 artifact + 可选产物服务器 kind=app）。
+- [x] B7 打包：`desktop/scripts/build_linux_bundle.sh`（镜像
+      build_macos_bundle.sh 的纯出包逻辑），产出解压即用目录 +
+      `DoBuilder-Agent-linux-app-<arch>.tar.gz`；deb 后置。
 - [ ] B8 下载通道：ticket 接口已支持 kind 参数（INSTALL_SH 的 payload 是
       示例）；app 产物走分身页「最新产物」入口，与 macos app 同路径，
       不改 `artifact_install.ts` 的引导脚本语义。

@@ -126,7 +126,9 @@ class SingleInstanceService {
   ///
   /// 返回 false 表示已经有实例在运行，调用方应当把请求转发过去。
   Future<bool> tryStartPrimary() async {
-    if (Platform.isMacOS) {
+    if (!Platform.isWindows) {
+      // macOS / Linux 都走 POSIX 文件锁：拿不到锁说明已有实例在跑，
+      // 锁随进程退出自动释放。Linux 分身 UI 与 macOS 同构。
       final posixLock = _acquirePosixLock();
       if (posixLock == null) {
         return false;
