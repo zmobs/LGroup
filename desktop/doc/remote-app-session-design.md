@@ -22,7 +22,7 @@
   交给该应用。应用的自身 agent 负责理解、规划、工具调用与会话上下文；
   LGroup 主终端不编排、不参与推理。
 - 本期目标：
-  1. 只有明确适配的 CLI 应用可以进入（当前 OpenCode、WorkBuddy）。
+  1. 只有明确适配的 CLI 应用可以进入（当前 OpenCode、WorkBuddy、Qoder CN）。
   2. 参数按应用定制，绑定在会话上，与每条消息的 `instruction` 分离。
   3. 目录只能是账号里已登记的工程，继续走 `projectId` 绑定。
   4. 资格、目录、会话续接等能力由执行端上报，主终端与服务端按同一份数据校验。
@@ -90,6 +90,7 @@
 |---|---|---|---|---|
 | `opencode.run` | true（本期补齐后） | true（本期补 `-s/--session`） | true | 按 1.19.5 校准参数与输出 |
 | `workbuddy.run` | true | true | true | 已具备 |
+| `qodercn.run` | true | true（`--resume`，owner 开启） | true | `-p --output-format json --permission-mode dont_ask`，只读工具集 |
 | `traecli.run` 等其他 CLI 动作 | 不标记 | 不满足 | true | 不进入，除非逐项适配 |
 | `rustdesk.*` 等非文本 CLI 动作 | 不标记 | — | — | 不进入 |
 

@@ -41,7 +41,7 @@
 | **分身控制器** | `worker_proxy` | 主终端侧给每个实例配置的逻辑对象：绑定一个 Agent 源（或回落全局智能代理 LLM），负责解释用户指令并组织上下文。**每实例 1 个**；多个控制器可引用同一个 Agent 源。 | 配置行：`worker_proxies`（按 `slot_id` 1:1）；运行态仍读 `device_bots` 的 `bot_<slotId>` |
 | **Agent 源** | `agent_source` | 账号级 LLM 配置：provider / base_url / model / api_key。服务端加密备份；多个控制器共享同一源 = 共用该供应商 key 额度。 | 持久实体：`agent_sources` |
 | **分身agent** | `remote_agent` | 分身实例 + 该实例上安装的**智能应用**。 | **派生视图**：`(instanceId, 应用定义, 动作)`，不落库 |
-| **应用类型** | `kind` = `smart` / `ordinary` | 智能应用（自带 LLM / Agent 能力，如 opencode、workbuddy）可搭配远程分身对话；普通应用不可以。类型进签名定义（`app_versions.definition.kind`），只有管理员能设置，客户端不提供修改入口。 | 签名定义字段；`app_versions.kind` 是目录列表的冗余索引 |
+| **应用类型** | `kind` = `smart` / `ordinary` | 智能应用（自带 LLM / Agent 能力，如 opencode、workbuddy、qodercn）可搭配远程分身对话；普通应用不可以。类型进签名定义（`app_versions.definition.kind`），只有管理员能设置，客户端不提供修改入口。 | 签名定义字段；`app_versions.kind` 是目录列表的冗余索引 |
 | **会话**（远程应用对话） | `session` = `ChatTopic`（`dialogMode` 非空） | 主终端与一个 分身agent 或 分身控制器 围绕一个任务主题的一次对话。真正新开上下文。 | 持久实体：Room DO `topics` |
 | 对话模式 | `dialogMode` | `remote_agent`：消息直达 CLI 应用，主终端 LLM 不参与；`controller`：主终端经分身控制器解释、确认后派发结构化任务（未选智能应用时为空）。 | `topics.dialog_mode` |
 | 轮次执行态 | `phase` | 当前一轮的能力进度：`queued / thinking / tool_call / working / waiting_approval / done / failed / canceled`。 | 派生自 `bot_tasks`；不新增会话级状态字段 |
@@ -281,5 +281,5 @@ CREATE INDEX IF NOT EXISTS idx_worker_proxies_user ON worker_proxies(user_id);
 - 共享层：`packages/chat_core/lib/src/chat_models.dart`（`ChatTopic.dialogMode/instanceId/run`、phase 常量）、`chat_session.dart`（进度卡/取消/topic 级上下文）
 - 应用层：`packages/app_core/lib/src/{app_definition,app_catalog_client,app_catalog_view,managed_app,app_invoke_spec,app_invoker,app_invoke_reply}.dart`（`kind`、`streaming`、`Process.start`）
 - 主终端 UI：`lib/screens/chat_page.dart`（改名、大厅视图、实例树、会话视图）、`lib/screens/user_rooms_page.dart`（仅若共用文案）、`packages/app_kit/lib/core/nav_sections.dart`
-- 配置/生成物：`config/apps/opencode.json`、`config/apps/workbuddy.json`、`config/apps/traecli.json`（`kind: "smart"`）、`assets/apps/snapshot.json`、`doc/capabilities.*`、`doc/ui-conventions.md`
+- 配置/生成物：`config/apps/opencode.json`、`config/apps/workbuddy.json`、`config/apps/traecli.json`、`config/apps/qodercn.json`（`kind: "smart"`）、`assets/apps/snapshot.json`、`doc/capabilities.*`、`doc/ui-conventions.md`
 - 文档：本文、`doc/satellite-dialog-naming-review.md`（已定稿）、`doc/remote-app-session-design.md`（标注补充关系）

@@ -364,6 +364,48 @@
       "licenseUrl": "https://github.com/sst/opencode/blob/dev/LICENSE"
     },
     {
+      "id": "qodercn",
+      "version": "1.0.0",
+      "name": "Qoder CN",
+      "description": "Qoder 中国的命令行编码智能体（qodercn / qoderclicn）；支持 -p 非交互模式与 JSON 输出，这里负责检测、安装与受控调用。",
+      "source": "builtin",
+      "kind": "smart",
+      "instructions": "## 安装\n\n- 使用 Qoder CN 官方安装脚本：Windows `irm https://static.qoder.com.cn/qoder-cli-cn/install.ps1 | iex`，macOS `curl -fsSL https://static.qoder.com.cn/qoder-cli-cn/install.sh | bash`。\n- 首次运行 `qodercn` 按提示完成登录；也可用环境变量 `QODERCN_PERSONAL_ACCESS_TOKEN` 或 `QODERCN_SERVICE_ACCOUNT_KEY` 认证。\n\n## 使用\n\n- `qodercn.run` 以 `-p --output-format json --permission-mode dont_ask` 执行受控任务，只接受任务指令、只读工具集与可选模型；不能传路径或任意开关。\n- 需要续接会话时，在「应用」页打开运行选项；工作目录只能由本机 owner 或协作工程设置，模型不能传路径。",
+      "upstream": "",
+      "dependencies": [],
+      "artifacts": [],
+      "detect": {
+        "windows": {
+          "paths": [
+            "%USERPROFILE%\\.qoder-cn\\bin\\qoderclicn\\qoderclicn.exe"
+          ],
+          "pathCommand": "qoderclicn",
+          "processName": "qoderclicn"
+        },
+        "macos": {
+          "paths": [
+            "~/.qoder-cn/bin/qoderclicn/qoderclicn",
+            "~/.local/bin/qoderclicn",
+            "~/.local/bin/qodercn"
+          ],
+          "pathCommand": "qoderclicn",
+          "processName": "qoderclicn"
+        }
+      },
+      "installChannels": [],
+      "launchable": false,
+      "managedInstall": true,
+      "capabilityPack": "qodercn",
+      "launch": {
+        "executable": "",
+        "argvTemplate": [],
+        "environment": {}
+      },
+      "runtimeDefaults": {},
+      "license": "Proprietary",
+      "licenseUrl": ""
+    },
+    {
       "id": "rustdesk",
       "version": "1.0.0",
       "name": "RustDesk",

@@ -171,6 +171,8 @@ flutter:
     - dobuilder-app-skills/apps/wrangler/guide.md
     - dobuilder-app-skills/apps/workbuddy/skill.json
     - dobuilder-app-skills/apps/workbuddy/guide.md
+    - dobuilder-app-skills/apps/qodercn/skill.json
+    - dobuilder-app-skills/apps/qodercn/guide.md
 
   # To add assets to your application, add an assets section, like this:
   # assets:

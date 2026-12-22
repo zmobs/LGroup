@@ -108,6 +108,26 @@ void main() {
         ]),
       );
       expect(opencode.parameterNames, isNot(contains('auto')));
+      final qodercn = specById('qodercn.run');
+      expect(qodercn.allowedValuesFor('allowedTools'), <String>{
+        'Read',
+        'Grep',
+        'Glob',
+        'WebSearch',
+      });
+      expect(qodercn.parameterNames, <String>{
+        'instruction',
+        'allowedTools',
+        'model',
+      });
+      expect(qodercn.argvTemplate, containsAll(<String>['-p', 'json']));
+      expect(qodercn.argvTemplate, contains('--permission-mode'));
+      expect(qodercn.argvTemplate, contains('dont_ask'));
+      expect(qodercn.supportsOwnerSkipPermissions, isFalse);
+      expect(qodercn.supportsSessionResume, isTrue);
+      expect(qodercn.resumeFlag, '--resume');
+      expect(qodercn.supportsProjectDirectory, isTrue);
+      expect(qodercn.remoteSession, isTrue);
       expect(workbuddy.remoteSession, isTrue);
       expect(opencode.remoteSession, isTrue);
     });
@@ -158,6 +178,7 @@ void main() {
       };
       expect(withProjectDir, <String>{
         'opencode.run',
+        'qodercn.run',
         'workbuddy.run',
         'traecli.run',
       });

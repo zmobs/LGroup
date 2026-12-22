@@ -262,6 +262,94 @@ const List<AppRuntimeContract> kAppRuntimeContracts = <AppRuntimeContract>[
     ],
   ),
   AppRuntimeContract(
+    id: 'qodercn',
+    invokes: <AppInvokeSpec>[
+      AppInvokeSpec(
+        id: 'qodercn.run',
+        label: '执行 Qoder CN 任务',
+        description:
+            '在本机调用 Qoder CN 命令行以非交互模式执行一条受控任务，输出 JSON 结果。'
+            '默认只允许只读工具集，可选模型；可作为远程应用会话，目录由绑定工程提供；'
+            '不能传路径或任意开关，未安装时直接返回未安装。',
+        parameters: <String, dynamic>{
+          'type': 'object',
+          'properties': <String, dynamic>{
+            'instruction': <String, dynamic>{
+              'type': 'string',
+              'description': '要执行的任务指令',
+              'minLength': 1,
+              'maxLength': 4000,
+            },
+            'allowedTools': <String, dynamic>{
+              'type': 'array',
+              'title': '允许的工具',
+              'description': '允许使用的只读工具集，默认 Read、Grep、WebSearch',
+              'default': <String>['Read', 'Grep', 'WebSearch'],
+              'items': <String, dynamic>{
+                'type': 'string',
+                'enum': <String>['Read', 'Grep', 'Glob', 'WebSearch'],
+              },
+              'maxItems': 4,
+            },
+            'model': <String, dynamic>{
+              'type': 'string',
+              'title': '模型',
+              'description': '模型名称；不填沿用 Qoder CN 本机默认',
+              'minLength': 1,
+              'maxLength': 200,
+              'pattern': r'^[A-Za-z0-9._:/@+-]+$',
+            },
+          },
+          'required': <String>['instruction'],
+          'additionalProperties': false,
+        },
+        argvTemplate: <String>[
+          '-p',
+          '--output-format',
+          'json',
+          '--permission-mode',
+          'dont_ask',
+          '--allowed-tools',
+          '{allowedTools}',
+          '{instruction}',
+        ],
+        optionalArgvGroups: <List<String>>[
+          <String>['-m', '{model}'],
+        ],
+        // --resume 只能在 owner 设置里打开，由执行端追加，模型不能传参。
+        supportsSessionResume: true,
+        resumeFlag: '--resume',
+        supportsProjectDirectory: true,
+        remoteSession: true,
+        outputFormat: AppInvokeOutputFormat.jsonObject,
+        timeout: Duration(seconds: 120),
+        maxOutputBytes: 8192,
+      ),
+    ],
+    installChannels: const <AppInstallChannel>[
+      AppInstallChannel(
+        id: 'script',
+        label: '官方脚本',
+        description: 'Qoder CN 官方安装脚本，Windows 装到 %USERPROFILE%\\.qoder-cn，macOS 默认装到 ~/.local/bin 与 ~/.qoder-cn。',
+        commands: <String, List<String>>{
+          AppPlatforms.win64: <String>[
+            'powershell',
+            '-NoProfile',
+            '-ExecutionPolicy',
+            'Bypass',
+            '-Command',
+            'irm https://static.qoder.com.cn/qoder-cli-cn/install.ps1 | iex',
+          ],
+          AppPlatforms.mac64: <String>[
+            'bash',
+            '-c',
+            'curl -fsSL https://static.qoder.com.cn/qoder-cli-cn/install.sh | bash',
+          ],
+        },
+      ),
+    ],
+  ),
+  AppRuntimeContract(
     id: 'wrangler',
     invokes: <AppInvokeSpec>[
       AppInvokeSpec(

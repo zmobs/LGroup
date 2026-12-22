@@ -1,0 +1,56 @@
+{
+  "appId": "qodercn",
+  "name": "Qoder CN",
+  "version": "1.0.0",
+  "platforms": ["win64", "mac64"],
+  "compatibleDoBuilder": ">=1.0.0",
+  "defaultAction": "qodercn.run",
+  "risk": "write",
+  "summary": "Qoder 中国的命令行编码智能体 qodercn；受控只读工具集执行任务，支持 owner 开启续接会话。",
+  "limits": [
+    "只允许 instruction、allowedTools 与 model 三个参数，不能传路径或任意开关",
+    "默认以 dont_ask 权限模式运行，只能使用 Read / Grep / Glob / WebSearch 只读工具",
+    "--resume 只能由本机 owner 在应用页开启，模型不能传会话 id",
+    "写操作必须在设备本机确认卡片通过后才执行"
+  ],
+  "actions": [
+    {
+      "id": "qodercn.run",
+      "label": "执行 Qoder CN 任务",
+      "description": "在本机调用 Qoder CN CLI 以 -p 非交互模式执行一条受控任务；结果 JSON 经聊天室回填。",
+      "write": true,
+      "sessionResumable": true,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "instruction": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000,
+            "description": "要执行的任务指令"
+          },
+          "allowedTools": {
+            "type": "array",
+            "description": "只读工具集，默认 Read、Grep、WebSearch",
+            "items": {
+              "type": "string",
+              "enum": ["Read", "Grep", "Glob", "WebSearch"]
+            },
+            "maxItems": 4
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[A-Za-z0-9._:/@+-]+$",
+            "description": "模型名称；不填沿用 Qoder CN 本机默认"
+          }
+        },
+        "required": ["instruction"],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "guide": "guide.md",
+  "examples": ["example-resume.md"]
+}

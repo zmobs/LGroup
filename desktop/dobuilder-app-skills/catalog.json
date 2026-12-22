@@ -1,8 +1,14 @@
 {
   "schemaVersion": 1,
   "compatibleDoBuilder": ">=1.0.0",
-  "updatedAt": "2026-12-09",
+  "updatedAt": "2026-12-22",
   "apps": [
+    {
+      "appId": "qodercn",
+      "version": "1.0.0",
+      "skill": "apps/qodercn/skill.json",
+      "checksum": "sha256:acbf10cdce99c545e8b6a9b3150d9c1ee87bc9c28bd7cf13ae4f779f60a55f3c"
+    },
     {
       "appId": "opencode",
       "version": "1.0.0",

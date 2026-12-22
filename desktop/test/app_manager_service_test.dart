@@ -221,6 +221,43 @@ void main() {
     );
   });
 
+  test('应用目录包含 Qoder CN，声明智能应用、官方脚本渠道与远程会话动作', () {
+    final app = testCatalog().firstWhere((item) => item.id == 'qodercn');
+    expect(app.name, 'Qoder CN');
+    expect(app.kind, AppKind.smart);
+    expect(app.pathCommand, 'qoderclicn');
+    expect(app.managedInstall, isTrue);
+    expect(app.invokes.map((spec) => spec.id), <String>['qodercn.run']);
+    final run = app.invokeSpec('qodercn.run')!;
+    expect(run.remoteSession, isTrue);
+    expect(run.supportsSessionResume, isTrue);
+    expect(run.supportsProjectDirectory, isTrue);
+    expect(run.argvTemplate, contains('dont_ask'));
+    final script = app.installChannels
+        .where((channel) => channel.id == 'script')
+        .toList();
+    expect(script, hasLength(1));
+    expect(
+      app.installChannelsFor(AppPlatforms.win64).map((channel) => channel.id),
+      <String>['script'],
+    );
+    expect(
+      app.installChannelsFor(AppPlatforms.mac64).map((channel) => channel.id),
+      <String>['script'],
+    );
+    // 检测只认真正的 CLI 二进制：entry 下的 .cmd 是 IDE 侧的分发壳，
+    // 没装 CLI 时也存在，不能当作「已安装」。
+    final winPaths = app.platforms[AppPlatforms.win64]!.detectPaths;
+    expect(
+      winPaths,
+      contains(r'%USERPROFILE%\.qoder-cn\bin\qoderclicn\qoderclicn.exe'),
+    );
+    expect(
+      winPaths,
+      isNot(contains(r'%USERPROFILE%\.qoder-cn\entry\qodercn.cmd')),
+    );
+  });
+
   test('在线安装渠道在应用级只定义一次，命令按平台键给出', () {
     for (final app in testCatalog()) {
       final ids = <String>{};

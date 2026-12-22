@@ -25,7 +25,7 @@ void main() {
 
   test('只有显式适配远程应用会话的动作才能进入', () {
     // 远程应用会话要的是「自带模型、接受文本输入输出、能续接会话」的 CLI；
-    // 当前只有 WorkBuddy 与 OpenCode 的 run 动作显式声明 remoteSession。
+    // 当前 WorkBuddy、OpenCode 与 Qoder CN 的 run 动作显式声明 remoteSession。
     final remoteSessions = <String>[
       for (final app in apps)
         for (final spec in app.invokes)
@@ -33,7 +33,7 @@ void main() {
     ];
     expect(
       remoteSessions,
-      containsAll(<String>['workbuddy.run', 'opencode.run']),
+      containsAll(<String>['workbuddy.run', 'opencode.run', 'qodercn.run']),
     );
     expect(remoteSessions, isNot(contains('wrangler.deploy')));
     expect(remoteSessions, isNot(contains('git.status')));
@@ -46,6 +46,10 @@ void main() {
       apps,
       'opencode',
     )!.invokeSpec('opencode.run')!;
+    final qodercn = AppCatalog.findApp(
+      apps,
+      'qodercn',
+    )!.invokeSpec('qodercn.run')!;
     expect(workbuddy.remoteSession, isTrue);
     expect(workbuddy.supportsSessionResume, isTrue);
     expect(workbuddy.supportsProjectDirectory, isTrue);
@@ -53,6 +57,10 @@ void main() {
     expect(opencode.supportsSessionResume, isTrue);
     expect(opencode.supportsProjectDirectory, isTrue);
     expect(opencode.resumeFlag, '--session');
+    expect(qodercn.remoteSession, isTrue);
+    expect(qodercn.supportsSessionResume, isTrue);
+    expect(qodercn.supportsProjectDirectory, isTrue);
+    expect(qodercn.resumeFlag, '--resume');
   });
 
   test('launchableApps 只列 declare 了当前平台的应用', () {
