@@ -1,17 +1,22 @@
 ﻿# 千里眼观测层方案（观测点 / 指标 / 日历调度）
 
-> 状态：方案（2026-12-21 定稿）；P0–P2 已实施，P3/P4 未实施。
+> 状态：方案（2026-12-21 定稿，2026-12-21 修订「大盘即千里眼视图」）；
+> P0–P2 已实施；P3 的插件 `vision.points` 契约、宿主装配与大盘观测点网格
+> 已实施（不建独立千里眼页面）；P4 未实施。
 >
 > 已实施：`packages/calendar_core`、`packages/vision_core`、常驻
 > `VisionService`（按点调度 / 需求判定 / 退避 / 本机缓存）、数据大盘接入、
 > 法定工作日内置观测点与数据源、首页多指标弹窗、桌面主终端执行门禁、
-> 法定节假日数据包客户端与服务端分发（ETag / checksum / Ed25519 / 原子写回 /
-> 发布端点与公钥下发）。
-> 未实施：插件 `vision.points` 声明与动作桥接、账号级结果集云同步、
+> 法定节假日数据包客户端分发（ETag / checksum / Ed25519 / 覆盖期校验 /
+> 原子写回 / 失败退避）、日历更新事件接线，以及服务端发布与分发端点
+> （`/api/calendar/cn-workdays`、`/api/calendar/pubkey`，发布需 ADMIN_TOKEN）。
+> 未实施：opencode 指标采集搬回插件侧、账号级结果集云同步、
 > 移动端/分身只读页、日历规则编辑 UI。
 >
 >
-> 定位：**数据大盘**是展示面，**千里眼**是观测层。内部模块 id 继续用
+> 定位：**数据大盘**是展示面，**千里眼**是观测层。数据大盘即千里眼在 UI 层
+> 的展示宿主：所有已注册有效观测点按「格子 = 观测点」聚合展示，不另建独立
+> 千里眼页面；面板管理保留为观测点/面板的注册入口。内部模块 id 继续用
 > `dashboard`，界面叫法与内部名分离，避免无谓迁移。
 >
 > 关系：本文承接 [`reminder-center-inbox-redesign.md`](./reminder-center-inbox-redesign.md)
@@ -601,8 +606,7 @@ MonthGridView(
 | 多指标展示 | `packages/app_kit/lib/modules/dashboard/presentation/cards/dashboard_metric_card.dart`、`dashboard_metrics_dialog.dart` |
 | 测试 | `test/vision_service_test.dart`、`test/workday_calendar_test.dart`、`test/dashboard_metric_card_test.dart`、两个纯 Dart 包的 `test/` |
 
-未实施部分：插件 `vision.points` 解析与动作桥接、账号结果集云同步、移动端/分身只读页、
-日历规则编辑 UI。
+未实施部分：账号结果集云同步、移动端/分身只读页、日历规则编辑 UI。
 
 ## 10. 分阶段实施
 
@@ -628,19 +632,31 @@ MonthGridView(
 
 ### P2：日历与工作日（数据服务、内置点与客户端/服务端分发均已实施）
 
-- `WorkdayCalendarService`：数据包拉取、校验、落盘、覆盖范围检查、内置兜底；
+- `WorkdayCalendarService`：数据包拉取、校验、落盘、覆盖范围检查、内置兜底
+  （客户端部分已实施：`workday_package_client.dart` + 同步元数据/退避）；
 - 内置观测点 `builtin.workday.calendar`，固定第一格、不可删除；
 - `calendar` 周期与 `nextOccurrence` 接入调度；
 - 数据更新事件触发规则重算；
 - 验收：工作日 09:15 规则在节假日跳过、调休日执行；断网使用兜底数据。
 
-### P3：插件契约与千里眼页面（未实施）
+### P3：插件契约与观测点网格（2026-12-21 修订：大盘即千里眼视图，已实施）
 
-- `vision.points` manifest 解析与校验；旧 `dashboard.panels` 兼容映射；
-- opencode 指标采集搬回插件侧；
-- 千里眼页面：格子 = 观测点，默认主指标，剩余指标弹窗；格子严重度取全指标最坏；
-- 规则编辑器接入指标选择与日历周期；
-- 验收：插件不提供卡片也能正常显示；多指标点告警不被主指标掩盖。
+- 定位修订：不新建独立「千里眼页面」。数据大盘保留，原地成为千里眼的 UI 层：
+  观测点网格在大盘页新增「格子 = 观测点」区块（主指标 + 全指标最坏严重度 +
+  剩余指标弹窗）；已有观测点承接的数据源不再重复渲染旧面板卡片；注册了
+  DSL 卡片的插件面板继续兼容展示。
+- `vision.points` manifest 解析与校验（`plugin_core/vision_points.dart`），
+  旧 `dashboard.panels` 兼容映射保留；
+- 宿主装配：`vision_points_bridge.dart` 把已安装插件的观测点注册进常驻
+  `VisionService`，采集动作经插件调度器执行，结果归一化为快照；
+  安装/卸载后由桥接增删对应观测点；
+- 面板管理（大盘管理弹窗）继续作为用户侧注册/配置入口，与插件原生声明并存；
+- 未实施：opencode 指标采集搬回插件侧、规则编辑器接入指标选择与日历周期；
+- 验收：插件不提供卡片也能正常显示（已实现，观测点网格不依赖卡片）；
+  多指标点告警不被主指标掩盖（已实现，格子严重度取全指标最坏）；卸载插件后
+  其观测点从大盘消失并停止采集（已实现并用例覆盖：
+  `desktop/test/vision_points_bridge_test.dart` 覆盖注册 / 幂等 / 定义变更 /
+  卸载清理 / 禁用跳过，清理只作用于桥接自己登记的条目，不误删迁移观测点）。
 
 ### P4：账号缓存与只读端（未实施）
 

@@ -17,3 +17,4 @@ export 'src/semver.dart';
 export 'src/ui_document.dart';
 export 'src/ui_schema.dart';
 export 'src/validation.dart';
+export 'src/vision_points.dart';

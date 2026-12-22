@@ -8,6 +8,7 @@ import '../../../../widgets/page_header.dart';
 import '../application/dashboard_service.dart';
 import '../domain/dashboard_panel.dart';
 import 'dashboard_card_registry.dart';
+import 'vision_point_grid.dart';
 
 /// 数据大盘页：只负责数据面板的整理与展示。
 ///
@@ -153,7 +154,10 @@ class _DashboardPageState extends State<DashboardPage> {
                   controller: _scrollController,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [_buildOverview(context, panels)],
+                    children: [
+                      _buildVisionPoints(context),
+                      _buildOverview(context, _panelsWithoutVisionSource()),
+                    ],
                   ),
                 ),
               ),
@@ -162,6 +166,64 @@ class _DashboardPageState extends State<DashboardPage> {
         );
       },
     );
+  }
+
+  Widget _buildVisionPoints(BuildContext context) {
+    final vision = widget.service.vision;
+    if (vision == null || vision.points.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          '观测点',
+          style: TextStyle(
+            fontSize: AppTextSizes.title,
+            fontWeight: FontWeight.w700,
+            color: Theme.of(context).colorScheme.onSurface,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Text(
+          '已注册观测点由千里眼统一采集，指标按点聚合成一格；'
+          '点击格子查看全部指标。',
+          style: TextStyle(
+            fontSize: AppTextSizes.caption,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        VisionPointGrid(vision: vision),
+        const SizedBox(height: AppSpacing.lg),
+        Text(
+          '插件卡片',
+          style: TextStyle(
+            fontSize: AppTextSizes.title,
+            fontWeight: FontWeight.w700,
+            color: Theme.of(context).colorScheme.onSurface,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+      ],
+    );
+  }
+
+  /// 已经有观测点承接的数据源，不再重复渲染旧面板卡片；注册了 DSL 卡片
+  /// 的插件面板保留兼容展示。
+  List<DashboardPanel> _panelsWithoutVisionSource() {
+    final vision = widget.service.vision;
+    if (vision == null) {
+      return widget.service.pagePanels;
+    }
+    final pointIds = {for (final point in vision.points) point.id};
+    return [
+      for (final panel in widget.service.pagePanels)
+        if (panel.dataSourceId == null ||
+            DashboardCardRegistry.has(panel.id) ||
+            !pointIds.contains(panel.dataSourceId))
+          panel,
+    ];
   }
 
   Widget _buildOverview(BuildContext context, List<DashboardPanel> panels) {

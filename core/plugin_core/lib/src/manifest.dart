@@ -3,6 +3,7 @@ import 'dashboard.dart';
 import 'permission_policy.dart';
 import 'semver.dart';
 import 'validation.dart';
+import 'vision_points.dart';
 
 /// 插件的 UI 实现形态。
 ///
@@ -75,6 +76,7 @@ final class PluginManifest {
     this.compatibility = const PluginCompatibility(),
     this.dashboardContributionId,
     this.dashboardPanels = const <PluginDashboardPanel>[],
+    this.visionPoints = const <PluginVisionPoint>[],
   });
 
   /// 支持的 manifest 结构版本区间。当前只有 1；未来升版本时把上限往上调，
@@ -142,6 +144,9 @@ final class PluginManifest {
   /// 插件自带的数据大盘面板；宿主在安装/卸载后动态装配。
   final List<PluginDashboardPanel> dashboardPanels;
 
+  /// 插件声明的千里眼观测点（`vision.points`）；千里眼宿主统一调度采集。
+  final List<PluginVisionPoint> visionPoints;
+
   Map<String, Object?> toJson() {
     return <String, Object?>{
       'schemaVersion': schemaVersion,
@@ -171,6 +176,10 @@ final class PluginManifest {
             'panels': <Object?>[
               for (final panel in dashboardPanels) panel.toJson(),
             ],
+        },
+      if (visionPoints.isNotEmpty)
+        'vision': <String, Object?>{
+          'points': <Object?>[for (final point in visionPoints) point.toJson()],
         },
     };
   }
@@ -455,6 +464,7 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
       'cleanup',
       'uses',
       'dashboard',
+      'vision',
       'uiKind',
       'builtinId',
       'permissions',
@@ -464,6 +474,12 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
     },
     root,
     issues,
+  );
+
+  final visionPoints = parsePluginVisionPoints(
+    map,
+    issues,
+    declaredActions: <String>{...uses, ...scriptActions},
   );
 
   if (issues.any((issue) => issue.isError)) {
@@ -492,6 +508,7 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
       compatibility: compatibility,
       dashboardContributionId: dashboard.contributionId,
       dashboardPanels: dashboard.panels,
+      visionPoints: visionPoints,
     ),
     issues: issues,
   );

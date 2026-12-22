@@ -233,6 +233,9 @@ class DashboardService extends ChangeNotifier {
   DateTime? get nextRefreshAt =>
       _vision?.nextDueAt ?? _panelScheduler.nextRunAt;
 
+  /// 大盘页面与规则读取常驻千里眼服务；未接入时为 null（测试与兼容路径）。
+  VisionService? get vision => _vision;
+
   /// 接入常驻千里眼服务。为空时保留旧的 PanelScheduler 行为（测试与兼容路径）。
   void attachVision(VisionService vision) {
     if (identical(_vision, vision)) {
