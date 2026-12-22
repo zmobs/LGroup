@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_capability_core/capability_core.dart';
+import 'package:lgroup_capability_core/capability_core.dart';
 import 'package:test/test.dart';
 
 import 'support/fixed_host.dart';

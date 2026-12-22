@@ -1,5 +1,5 @@
-import 'package:dobuilder_app_kit/core/app_colors.dart';
-import 'package:dobuilder_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_kit/core/app_colors.dart';
+import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:flutter/material.dart';
 
 /// 应用图标：按应用 id 稳定取色的生成式色块 + 名称缩写。

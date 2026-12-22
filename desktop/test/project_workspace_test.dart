@@ -1,10 +1,10 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/core/theme.dart';
-import 'package:dobuilder_app_kit/models/git_status.dart';
-import 'package:do_builder/screens/project_workspace.dart';
-import 'package:dobuilder_app_kit/services/git_status_service.dart';
-import 'package:dobuilder_app_kit/services/shell_service.dart';
+import 'package:lgroup_app_kit/core/theme.dart';
+import 'package:lgroup_app_kit/models/git_status.dart';
+import 'package:lgroup/screens/project_workspace.dart';
+import 'package:lgroup_app_kit/services/git_status_service.dart';
+import 'package:lgroup_app_kit/services/shell_service.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';

@@ -1,14 +1,14 @@
-import 'package:dobuilder_plugin_core/plugin_core.dart';
+import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:flutter/foundation.dart' show Listenable;
 
-import 'package:dobuilder_app_kit/models/opencode_quota.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/domain/dashboard_contribution.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/domain/dashboard_data_source.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/domain/dashboard_metric.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/domain/dashboard_refresh_result.dart';
-import 'package:dobuilder_app_kit/services/plugins/motto_service.dart';
-import 'package:dobuilder_app_kit/services/plugins/opencode_quota_service.dart';
-import 'package:dobuilder_app_kit/services/plugins/system_info_service.dart';
+import 'package:lgroup_app_kit/models/opencode_quota.dart';
+import 'package:lgroup_app_kit/modules/dashboard/domain/dashboard_contribution.dart';
+import 'package:lgroup_app_kit/modules/dashboard/domain/dashboard_data_source.dart';
+import 'package:lgroup_app_kit/modules/dashboard/domain/dashboard_metric.dart';
+import 'package:lgroup_app_kit/modules/dashboard/domain/dashboard_refresh_result.dart';
+import 'package:lgroup_app_kit/services/plugins/motto_service.dart';
+import 'package:lgroup_app_kit/services/plugins/opencode_quota_service.dart';
+import 'package:lgroup_app_kit/services/plugins/system_info_service.dart';
 
 /// 插件向「数据大盘」贡献的面板与数据源。
 ///

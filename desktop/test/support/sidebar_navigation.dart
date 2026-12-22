@@ -4,8 +4,8 @@
 /// 即可，不需要先展开分组。只在 AppSidebar 内查找，避免误命中页面内容里同名的标题。
 library;
 
-import 'package:dobuilder_app_kit/core/nav_sections.dart';
-import 'package:dobuilder_app_kit/widgets/app_sidebar.dart';
+import 'package:lgroup_app_kit/core/nav_sections.dart';
+import 'package:lgroup_app_kit/widgets/app_sidebar.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// 推进有限帧。

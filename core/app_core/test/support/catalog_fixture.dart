@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_app_core/app_core.dart';
+import 'package:lgroup_app_core/app_core.dart';
 import 'package:path/path.dart' as p;
 
 /// 测试用目录：直接读仓库里的离线快照，避免在测试里再抄一份应用数据。

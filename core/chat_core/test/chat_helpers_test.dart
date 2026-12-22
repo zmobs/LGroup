@@ -1,4 +1,4 @@
-import 'package:dobuilder_chat_core/dobuilder_chat_core.dart';
+import 'package:lgroup_chat_core/lgroup_chat_core.dart';
 import 'package:test/test.dart';
 
 /// 从主工程搬进 core 的纯函数：帧领域解析、参数透传、地址采集、日志空实现。

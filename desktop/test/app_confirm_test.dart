@@ -1,5 +1,5 @@
-import 'package:dobuilder_app_kit/core/app_confirm.dart';
-import 'package:dobuilder_app_kit/core/theme.dart';
+import 'package:lgroup_app_kit/core/app_confirm.dart';
+import 'package:lgroup_app_kit/core/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

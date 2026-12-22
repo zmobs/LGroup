@@ -5,18 +5,18 @@ import 'dart:ui' show PlatformDispatcher;
 import 'package:flutter/material.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-import 'package:dobuilder_app_kit/core/app_artifact.dart';
-import 'package:dobuilder_app_kit/core/app_lifecycle_tracker.dart';
-import 'package:dobuilder_app_kit/core/app_logger.dart';
-import 'package:dobuilder_app_kit/core/secret_protector.dart';
+import 'package:lgroup_app_kit/core/app_artifact.dart';
+import 'package:lgroup_app_kit/core/app_lifecycle_tracker.dart';
+import 'package:lgroup_app_kit/core/app_logger.dart';
+import 'package:lgroup_app_kit/core/secret_protector.dart';
 
 import 'screens/agent/agent_app.dart';
 
-import 'package:dobuilder_app_kit/services/agent/agent_runtime.dart';
-import 'package:dobuilder_app_kit/services/agent/agent_settings.dart';
-import 'package:dobuilder_app_kit/services/agent/satellite_paths.dart';
-import 'package:dobuilder_app_kit/services/single_instance_service.dart';
-import 'package:dobuilder_app_kit/services/tray_service.dart';
+import 'package:lgroup_app_kit/services/agent/agent_runtime.dart';
+import 'package:lgroup_app_kit/services/agent/agent_settings.dart';
+import 'package:lgroup_app_kit/services/agent/satellite_paths.dart';
+import 'package:lgroup_app_kit/services/single_instance_service.dart';
+import 'package:lgroup_app_kit/services/tray_service.dart';
 
 /// 分身端入口：无数据、无解锁、无备份的后台执行节点。
 ///

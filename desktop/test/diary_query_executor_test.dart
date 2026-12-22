@@ -1,10 +1,10 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/data/diary_repository.dart';
-import 'package:dobuilder_app_kit/models/terminal_slot.dart';
-import 'package:dobuilder_app_kit/services/data_query/data_query_executor.dart';
-import 'package:dobuilder_app_kit/services/data_query/diary_query_executor.dart';
-import 'package:dobuilder_app_kit/services/data_query/terminal_set_authorizer.dart';
+import 'package:lgroup_app_kit/data/diary_repository.dart';
+import 'package:lgroup_app_kit/models/terminal_slot.dart';
+import 'package:lgroup_app_kit/services/data_query/data_query_executor.dart';
+import 'package:lgroup_app_kit/services/data_query/diary_query_executor.dart';
+import 'package:lgroup_app_kit/services/data_query/terminal_set_authorizer.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 

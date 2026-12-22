@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:dobuilder_app_kit/services/ncm_decoder.dart';
+import 'package:lgroup_app_kit/services/ncm_decoder.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pointycastle/api.dart';
 import 'package:pointycastle/block/aes.dart';

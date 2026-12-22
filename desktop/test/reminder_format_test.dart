@@ -1,5 +1,5 @@
-import 'package:dobuilder_app_kit/models/diary_reminder.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/presentation/reminders/reminder_format.dart';
+import 'package:lgroup_app_kit/models/diary_reminder.dart';
+import 'package:lgroup_app_kit/modules/dashboard/presentation/reminders/reminder_format.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

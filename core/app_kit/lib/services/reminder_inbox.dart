@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:dobuilder_reminder_core/dobuilder_reminder_core.dart' as core;
+import 'package:lgroup_reminder_core/lgroup_reminder_core.dart' as core;
 
 import '../core/app_logger.dart';
 import '../modules/dashboard/application/reminder_service.dart';

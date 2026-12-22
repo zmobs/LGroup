@@ -1,9 +1,9 @@
 import 'dart:typed_data';
 
-import 'package:dobuilder_app_kit/models/password_entry.dart';
-import 'package:dobuilder_app_kit/models/vault_basis.dart';
-import 'package:dobuilder_app_kit/models/vault_folder.dart';
-import 'package:dobuilder_app_kit/widgets/vault_mixed_list.dart';
+import 'package:lgroup_app_kit/models/password_entry.dart';
+import 'package:lgroup_app_kit/models/vault_basis.dart';
+import 'package:lgroup_app_kit/models/vault_folder.dart';
+import 'package:lgroup_app_kit/widgets/vault_mixed_list.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

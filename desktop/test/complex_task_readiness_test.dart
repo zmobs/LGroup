@@ -1,5 +1,5 @@
-import 'package:dobuilder_app_kit/models/chat_models.dart';
-import 'package:dobuilder_app_kit/services/chat/complex_task_readiness.dart';
+import 'package:lgroup_app_kit/models/chat_models.dart';
+import 'package:lgroup_app_kit/services/chat/complex_task_readiness.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

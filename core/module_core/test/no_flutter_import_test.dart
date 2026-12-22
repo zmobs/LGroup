@@ -10,7 +10,7 @@ void main() {
       RegExp(r'''import\s+['"]package:flutter'''),
       RegExp(r'''import\s+['"]dart:ui'''),
       RegExp(r'''import\s+['"][^'"]*\.\./\.\./lib/'''),
-      RegExp(r'''import\s+['"]package:do_builder'''),
+      RegExp(r'''import\s+['"]package:lgroup'''),
     ];
     for (final entity in Directory('lib').listSync(recursive: true)) {
       if (entity is! File || !entity.path.endsWith('.dart')) {
@@ -28,7 +28,7 @@ void main() {
 
   test('pubspec 不依赖主工程或 Flutter', () {
     final pubspec = File('pubspec.yaml').readAsStringSync();
-    expect(pubspec, isNot(contains('do_builder:')));
+    expect(pubspec, isNot(contains('lgroup:')));
     expect(pubspec, isNot(contains('flutter:')));
     expect(pubspec, isNot(contains('sdk: flutter')));
   });

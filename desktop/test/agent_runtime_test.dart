@@ -1,13 +1,13 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/models/agent_task_record.dart';
-import 'package:dobuilder_app_kit/services/agent/agent_daemon_bridge.dart';
-import 'package:dobuilder_app_kit/services/agent/agent_runtime.dart';
-import 'package:dobuilder_app_kit/services/agent/agent_settings.dart';
-import 'package:dobuilder_app_kit/services/chat/bot_capability_settings.dart';
-import 'package:dobuilder_app_kit/services/chat/chat_service.dart';
-import 'package:dobuilder_app_kit/services/chat/daemon_chat_controller.dart';
-import 'package:dobuilder_app_kit/services/chat/pairing_service.dart'
+import 'package:lgroup_app_kit/models/agent_task_record.dart';
+import 'package:lgroup_app_kit/services/agent/agent_daemon_bridge.dart';
+import 'package:lgroup_app_kit/services/agent/agent_runtime.dart';
+import 'package:lgroup_app_kit/services/agent/agent_settings.dart';
+import 'package:lgroup_app_kit/services/chat/bot_capability_settings.dart';
+import 'package:lgroup_app_kit/services/chat/chat_service.dart';
+import 'package:lgroup_app_kit/services/chat/daemon_chat_controller.dart';
+import 'package:lgroup_app_kit/services/chat/pairing_service.dart'
     show PairingLink;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;

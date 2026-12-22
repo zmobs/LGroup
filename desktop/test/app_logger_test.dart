@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/core/app_logger.dart';
+import 'package:lgroup_app_kit/core/app_logger.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

@@ -8,7 +8,7 @@ import '../core/quick_tool_logs.dart';
 import '../data/app_config.dart';
 import '../models/quick_tool.dart';
 
-import 'package:dobuilder_task_core/dobuilder_task_core.dart';
+import 'package:lgroup_task_core/lgroup_task_core.dart';
 
 import '../models/task_record.dart';
 import 'quick_tool_providers.dart';

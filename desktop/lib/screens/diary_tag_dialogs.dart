@@ -2,16 +2,16 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import 'package:dobuilder_app_kit/core/app_confirm.dart';
-import 'package:dobuilder_app_kit/core/app_colors.dart';
-import 'package:dobuilder_app_kit/core/app_feedback.dart';
-import 'package:dobuilder_app_kit/core/design_tokens.dart';
-import 'package:dobuilder_app_kit/core/app_logger.dart';
-import 'package:dobuilder_app_kit/core/formatters.dart';
-import 'package:dobuilder_app_kit/data/diary_tag_repository.dart';
-import 'package:dobuilder_app_kit/data/diary_tag_search.dart';
-import 'package:dobuilder_app_kit/models/diary_tag_catalog.dart';
-import 'package:dobuilder_app_kit/widgets/diary_tag_editor.dart';
+import 'package:lgroup_app_kit/core/app_confirm.dart';
+import 'package:lgroup_app_kit/core/app_colors.dart';
+import 'package:lgroup_app_kit/core/app_feedback.dart';
+import 'package:lgroup_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_kit/core/app_logger.dart';
+import 'package:lgroup_app_kit/core/formatters.dart';
+import 'package:lgroup_app_kit/data/diary_tag_repository.dart';
+import 'package:lgroup_app_kit/data/diary_tag_search.dart';
+import 'package:lgroup_app_kit/models/diary_tag_catalog.dart';
+import 'package:lgroup_app_kit/widgets/diary_tag_editor.dart';
 
 class _TagEditResult {
   const _TagEditResult({required this.name, required this.color});

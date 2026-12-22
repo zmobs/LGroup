@@ -2,8 +2,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:dobuilder_app_kit/data/build_history_store.dart';
-import 'package:dobuilder_app_kit/models/build_record.dart';
+import 'package:lgroup_app_kit/data/build_history_store.dart';
+import 'package:lgroup_app_kit/models/build_record.dart';
 
 BuildRecord _record({
   required int finishedAt,

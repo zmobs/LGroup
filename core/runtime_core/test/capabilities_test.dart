@@ -1,7 +1,7 @@
 import 'dart:convert';
 
-import 'package:dobuilder_runtime_core/dobuilder_runtime_core.dart';
-import 'package:dobuilder_task_core/dobuilder_task_core.dart';
+import 'package:lgroup_runtime_core/lgroup_runtime_core.dart';
+import 'package:lgroup_task_core/lgroup_task_core.dart';
 import 'package:test/test.dart';
 
 final DateTime _fixedNow = DateTime.utc(2026, 12, 9, 10, 0, 0);

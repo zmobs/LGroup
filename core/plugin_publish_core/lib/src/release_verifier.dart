@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
-import 'package:dobuilder_plugin_core/plugin_core.dart';
+import 'package:lgroup_plugin_core/plugin_core.dart';
 
 import 'models.dart';
 

@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:dobuilder_capability_core/capability_core.dart';
+import 'package:lgroup_capability_core/capability_core.dart';
 
 /// 把控制面 `capabilities.catalog` 的 JSON 还原成可渲染的能力宿主。
 ///

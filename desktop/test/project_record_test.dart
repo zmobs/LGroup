@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:dobuilder_app_kit/models/project_capability.dart';
-import 'package:dobuilder_app_kit/models/project_record.dart';
+import 'package:lgroup_app_kit/models/project_capability.dart';
+import 'package:lgroup_app_kit/models/project_record.dart';
 
 ProjectRecord _record([Map<String, CapabilityState> states = const {}]) {
   return ProjectRecord(

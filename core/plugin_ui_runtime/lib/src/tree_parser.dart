@@ -1,7 +1,7 @@
 import 'dart:collection';
 import 'dart:convert';
 
-import 'package:dobuilder_plugin_core/plugin_core.dart';
+import 'package:lgroup_plugin_core/plugin_core.dart';
 
 import 'limits.dart';
 import 'script_ui.dart';

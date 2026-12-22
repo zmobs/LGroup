@@ -1,4 +1,4 @@
-import 'package:dobuilder_app_kit/models/vault_basis.dart';
+import 'package:lgroup_app_kit/models/vault_basis.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// 「依据」目录的契约测试。

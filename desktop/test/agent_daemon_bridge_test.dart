@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/models/agent_task_record.dart';
-import 'package:dobuilder_app_kit/services/agent/agent_daemon_bridge.dart';
+import 'package:lgroup_app_kit/models/agent_task_record.dart';
+import 'package:lgroup_app_kit/services/agent/agent_daemon_bridge.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// 最小控制面服务端：只实现 UI 控制台用到的那几条命令。

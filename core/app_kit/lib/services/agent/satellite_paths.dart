@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:dobuilder_agent_protocol/dobuilder_agent_protocol.dart'
+import 'package:lgroup_agent_protocol/lgroup_agent_protocol.dart'
     show kConfigDirEnvVar, kInstanceEnvVar, resolveAgentInstance;
 import 'package:path/path.dart' as p;
 

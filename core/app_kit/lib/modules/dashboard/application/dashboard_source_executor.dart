@@ -1,4 +1,4 @@
-import 'package:dobuilder_vision_core/dobuilder_vision_core.dart';
+import 'package:lgroup_vision_core/lgroup_vision_core.dart';
 
 import '../domain/dashboard_data_source.dart';
 import '../domain/dashboard_metric.dart';

@@ -3,16 +3,16 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
-import 'package:dobuilder_app_kit/core/app_confirm.dart';
-import 'package:dobuilder_app_kit/core/app_feedback.dart';
-import 'package:dobuilder_app_kit/core/app_logger.dart';
-import 'package:dobuilder_app_kit/core/design_tokens.dart';
-import 'package:dobuilder_app_kit/core/vault_key_guard.dart';
-import 'package:dobuilder_app_kit/data/app_config.dart';
-import 'package:dobuilder_app_kit/models/llm_agent.dart';
-import 'package:dobuilder_app_kit/models/llm_config.dart';
-import 'package:dobuilder_app_kit/models/llm_source.dart';
-import 'package:dobuilder_app_kit/widgets/llm_source_dialog.dart';
+import 'package:lgroup_app_kit/core/app_confirm.dart';
+import 'package:lgroup_app_kit/core/app_feedback.dart';
+import 'package:lgroup_app_kit/core/app_logger.dart';
+import 'package:lgroup_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_kit/core/vault_key_guard.dart';
+import 'package:lgroup_app_kit/data/app_config.dart';
+import 'package:lgroup_app_kit/models/llm_agent.dart';
+import 'package:lgroup_app_kit/models/llm_config.dart';
+import 'package:lgroup_app_kit/models/llm_source.dart';
+import 'package:lgroup_app_kit/widgets/llm_source_dialog.dart';
 
 import 'llm_trace_page.dart';
 

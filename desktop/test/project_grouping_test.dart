@@ -2,9 +2,9 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:dobuilder_app_kit/core/project_grouping.dart';
-import 'package:dobuilder_app_kit/data/project_groups_store.dart';
-import 'package:dobuilder_app_kit/models/project_record.dart';
+import 'package:lgroup_app_kit/core/project_grouping.dart';
+import 'package:lgroup_app_kit/data/project_groups_store.dart';
+import 'package:lgroup_app_kit/models/project_record.dart';
 
 ProjectRecord _record(String name, {String group = ''}) {
   return ProjectRecord(

@@ -1,12 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/modules/task/records/task_center_service.dart';
-import 'package:dobuilder_app_kit/services/chat/bot_capabilities.dart';
-import 'package:dobuilder_app_kit/services/chat/bot_capability_settings.dart';
-import 'package:dobuilder_app_kit/services/device_task_registry.dart';
-import 'package:dobuilder_capability_core/capability_core.dart';
-import 'package:dobuilder_runtime_core/dobuilder_runtime_core.dart';
+import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
+import 'package:lgroup_app_kit/services/chat/bot_capabilities.dart';
+import 'package:lgroup_app_kit/services/chat/bot_capability_settings.dart';
+import 'package:lgroup_app_kit/services/device_task_registry.dart';
+import 'package:lgroup_capability_core/capability_core.dart';
+import 'package:lgroup_runtime_core/lgroup_runtime_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 

@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:dobuilder_agent_protocol/dobuilder_agent_protocol.dart'
+import 'package:lgroup_agent_protocol/lgroup_agent_protocol.dart'
     as agent;
 
 import '../core/app_logger.dart';

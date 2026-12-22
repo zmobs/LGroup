@@ -1,8 +1,8 @@
 import 'dart:async';
 
-import 'package:dobuilder_agent_protocol/dobuilder_agent_protocol.dart'
+import 'package:lgroup_agent_protocol/lgroup_agent_protocol.dart'
     show AgentControlClient, AgentControlSubscription;
-import 'package:dobuilder_chat_core/dobuilder_chat_core.dart';
+import 'package:lgroup_chat_core/lgroup_chat_core.dart';
 import 'package:flutter/foundation.dart';
 
 import 'chat_controller.dart';

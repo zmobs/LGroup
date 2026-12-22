@@ -1,4 +1,4 @@
-name: dobuilder_plugin_core
+name: lgroup_plugin_core
 description: "LGroup 插件声明（纯 Dart）：manifest、UI 文档、兼容性与校验。"
 publish_to: none
 version: 0.1.0

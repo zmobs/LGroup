@@ -1,4 +1,4 @@
-import 'package:dobuilder_satellite_core/dobuilder_satellite_core.dart';
+import 'package:lgroup_satellite_core/lgroup_satellite_core.dart';
 import 'package:test/test.dart';
 
 void main() {

@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:dobuilder_satellite_core/dobuilder_satellite_core.dart';
+import 'package:lgroup_satellite_core/lgroup_satellite_core.dart';
 
 /// `dobuilder-version` 可执行入口：只负责把参数交给 [runVersionCli]，然后按退出码退出。
 ///

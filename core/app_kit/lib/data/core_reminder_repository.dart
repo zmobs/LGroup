@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_reminder_core/dobuilder_reminder_core.dart' as core;
+import 'package:lgroup_reminder_core/lgroup_reminder_core.dart' as core;
 
 import '../models/diary_reminder.dart';
 import 'reminder_repository.dart';

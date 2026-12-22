@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:dobuilder_plugin_publish_core/dobuilder_plugin_publish_core.dart';
+import 'package:lgroup_plugin_publish_core/lgroup_plugin_publish_core.dart';
 
 /// `pluginctl` 可执行入口：只把参数交给 [runPluginPublishCli]，再按退出码退出。
 ///

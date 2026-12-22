@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:dobuilder_reminder_core/dobuilder_reminder_core.dart';
+import 'package:lgroup_reminder_core/lgroup_reminder_core.dart';
 
 /// `remind` 可执行入口：只负责把参数交给 [runReminderCli]，然后按退出码退出。
 ///

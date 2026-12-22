@@ -1,8 +1,8 @@
-import 'package:dobuilder_app_kit/modules/dashboard/presentation/dashboard_card_ui.dart';
-import 'package:dobuilder_app_kit/services/music_player_service.dart';
-import 'package:dobuilder_app_kit/services/plugins/motto_service.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_action.dart';
-import 'package:dobuilder_plugin_core/plugin_core.dart';
+import 'package:lgroup_app_kit/modules/dashboard/presentation/dashboard_card_ui.dart';
+import 'package:lgroup_app_kit/services/music_player_service.dart';
+import 'package:lgroup_app_kit/services/plugins/motto_service.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
+import 'package:lgroup_plugin_core/plugin_core.dart';
 
 /// 内置面板与旧版市场插件面板的通用卡片文档。
 ///

@@ -1,12 +1,12 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/core/app_info.dart';
-import 'package:dobuilder_app_kit/core/nav_sections.dart';
-import 'package:dobuilder_app_kit/core/theme.dart';
-import 'package:do_builder/screens/settings_page.dart';
-import 'package:do_builder/screens/terminal_platforms_page.dart';
-import 'package:dobuilder_app_kit/services/startup_service.dart';
-import 'package:dobuilder_app_kit/widgets/app_sidebar.dart';
+import 'package:lgroup_app_kit/core/app_info.dart';
+import 'package:lgroup_app_kit/core/nav_sections.dart';
+import 'package:lgroup_app_kit/core/theme.dart';
+import 'package:lgroup/screens/settings_page.dart';
+import 'package:lgroup/screens/terminal_platforms_page.dart';
+import 'package:lgroup_app_kit/services/startup_service.dart';
+import 'package:lgroup_app_kit/widgets/app_sidebar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

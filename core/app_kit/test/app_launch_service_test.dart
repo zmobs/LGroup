@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_app_core/app_core.dart';
-import 'package:dobuilder_app_kit/services/apps/app_catalog_store.dart';
-import 'package:dobuilder_app_kit/services/apps/app_launch_service.dart';
+import 'package:lgroup_app_core/app_core.dart';
+import 'package:lgroup_app_kit/services/apps/app_catalog_store.dart';
+import 'package:lgroup_app_kit/services/apps/app_launch_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 

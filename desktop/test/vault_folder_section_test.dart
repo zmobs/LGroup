@@ -1,8 +1,8 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/data/app_paths.dart';
-import 'package:dobuilder_app_kit/services/vault/vault_folder_service.dart';
-import 'package:dobuilder_app_kit/widgets/vault_folder_section.dart';
+import 'package:lgroup_app_kit/data/app_paths.dart';
+import 'package:lgroup_app_kit/services/vault/vault_folder_service.dart';
+import 'package:lgroup_app_kit/widgets/vault_folder_section.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;

@@ -1,11 +1,11 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:dobuilder_task_core/dobuilder_task_core.dart';
-import 'package:do_builder/screens/tasks_page.dart';
-import 'package:dobuilder_app_kit/services/automation/script_validator.dart';
-import 'package:dobuilder_app_kit/services/automation/task_scheduler.dart';
-import 'package:dobuilder_app_kit/widgets/automation_task_dialog.dart';
+import 'package:lgroup_task_core/lgroup_task_core.dart';
+import 'package:lgroup/screens/tasks_page.dart';
+import 'package:lgroup_app_kit/services/automation/script_validator.dart';
+import 'package:lgroup_app_kit/services/automation/task_scheduler.dart';
+import 'package:lgroup_app_kit/widgets/automation_task_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

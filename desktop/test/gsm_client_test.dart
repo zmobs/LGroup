@@ -3,8 +3,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
-import 'package:dobuilder_app_kit/services/server_manager/gsm_client.dart';
-import 'package:dobuilder_app_kit/services/server_manager/gsm_config.dart';
+import 'package:lgroup_app_kit/services/server_manager/gsm_client.dart';
+import 'package:lgroup_app_kit/services/server_manager/gsm_config.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 final AesGcm _aes = AesGcm.with256bits();

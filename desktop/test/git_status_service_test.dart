@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/models/git_status.dart';
-import 'package:dobuilder_app_kit/services/git_status_service.dart';
+import 'package:lgroup_app_kit/models/git_status.dart';
+import 'package:lgroup_app_kit/services/git_status_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _FakeGitRunner implements GitProcessRunner {

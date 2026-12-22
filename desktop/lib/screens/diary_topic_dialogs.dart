@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 
-import 'package:dobuilder_app_kit/core/design_tokens.dart';
-import 'package:dobuilder_app_kit/core/formatters.dart';
-import 'package:dobuilder_app_kit/widgets/empty_state.dart';
-import 'package:dobuilder_app_kit/data/diary_topic_records.dart';
-import 'package:dobuilder_app_kit/data/diary_topic_repository.dart';
-import 'package:dobuilder_app_kit/data/diary_topic_variables.dart';
+import 'package:lgroup_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_kit/core/formatters.dart';
+import 'package:lgroup_app_kit/widgets/empty_state.dart';
+import 'package:lgroup_app_kit/data/diary_topic_records.dart';
+import 'package:lgroup_app_kit/data/diary_topic_repository.dart';
+import 'package:lgroup_app_kit/data/diary_topic_variables.dart';
 
 /// 新建主题时的名称输入，返回去空白后的名称。
 class TopicNameDialog extends StatefulWidget {

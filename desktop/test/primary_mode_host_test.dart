@@ -1,4 +1,4 @@
-import 'package:dobuilder_app_kit/widgets/primary_mode_host.dart';
+import 'package:lgroup_app_kit/widgets/primary_mode_host.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

@@ -1,8 +1,8 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/modules/dashboard/presentation/reminders/reminder_dialog.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/application/reminder_service.dart';
-import 'package:dobuilder_app_kit/modules/task/records/task_center_service.dart';
+import 'package:lgroup_app_kit/modules/dashboard/presentation/reminders/reminder_dialog.dart';
+import 'package:lgroup_app_kit/modules/dashboard/application/reminder_service.dart';
+import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';

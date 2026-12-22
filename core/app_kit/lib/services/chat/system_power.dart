@@ -1,11 +1,11 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:dobuilder_app_core/app_core.dart';
+import 'package:lgroup_app_core/app_core.dart';
 
 import '../../core/app_logger.dart';
 
-export 'package:dobuilder_app_core/app_core.dart'
+export 'package:lgroup_app_core/app_core.dart'
     show
         MacOsPowerPermissionProbe,
         MacOsPowerPermissionState,

@@ -1,5 +1,5 @@
-import 'package:dobuilder_capability_core/capability_core.dart';
-import 'package:dobuilder_module_core/dobuilder_module_core.dart';
+import 'package:lgroup_capability_core/capability_core.dart';
+import 'package:lgroup_module_core/lgroup_module_core.dart';
 
 /// Flutter 侧的模块能力宿主：与 CLI 用同一份 spec 与描述符构造器。
 ///

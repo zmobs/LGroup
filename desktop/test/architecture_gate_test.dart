@@ -27,7 +27,7 @@ void main() {
   test('共享层不得反向依赖主应用', () {
     final violations = scanForbiddenImports(
       Directory('../core/app_kit/lib'),
-      packages: const <String>{'do_builder'},
+      packages: const <String>{'lgroup'},
       reportPrefix: '../core/app_kit/lib/',
     );
     final report = violations

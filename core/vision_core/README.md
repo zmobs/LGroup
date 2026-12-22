@@ -1,4 +1,4 @@
-# dobuilder_vision_core
+# lgroup_vision_core
 
 LGroup 千里眼内核（纯 Dart）：观测点、指标、结果集与执行器契约。
 

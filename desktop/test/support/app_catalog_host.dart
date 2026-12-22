@@ -1,11 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_app_core/app_core.dart';
-import 'package:dobuilder_app_kit/composition/app_scope.dart';
-import 'package:dobuilder_app_kit/data/diary_repository.dart';
-import 'package:dobuilder_app_kit/data/project_repository.dart';
-import 'package:dobuilder_app_kit/services/apps/app_catalog_store.dart';
+import 'package:lgroup_app_core/app_core.dart';
+import 'package:lgroup_app_kit/composition/app_scope.dart';
+import 'package:lgroup_app_kit/data/diary_repository.dart';
+import 'package:lgroup_app_kit/data/project_repository.dart';
+import 'package:lgroup_app_kit/services/apps/app_catalog_store.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path/path.dart' as p;
 

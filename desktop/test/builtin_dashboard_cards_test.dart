@@ -1,7 +1,7 @@
-import 'package:do_builder/composition/builtin_dashboard_cards.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_action.dart';
-import 'package:dobuilder_app_kit/widgets/plugin_ui/plugin_ui_controller.dart';
-import 'package:dobuilder_app_kit/widgets/plugin_ui/plugin_ui_renderer.dart';
+import 'package:lgroup/composition/builtin_dashboard_cards.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
+import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_ui_controller.dart';
+import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_ui_renderer.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

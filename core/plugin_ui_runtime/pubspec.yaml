@@ -1,4 +1,4 @@
-name: dobuilder_plugin_ui_runtime
+name: lgroup_plugin_ui_runtime
 description: "插件脚本 UI 运行时协议（纯 Dart）：组件树解析、限额、错误码与 patch 占位。"
 publish_to: none
 version: 0.1.0
@@ -8,7 +8,7 @@ environment:
   sdk: ^3.13.4
 
 dependencies:
-  dobuilder_plugin_core:
+  lgroup_plugin_core:
     path: ../plugin_core
 
 dev_dependencies:

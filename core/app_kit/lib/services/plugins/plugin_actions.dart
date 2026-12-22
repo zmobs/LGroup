@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:dobuilder_plugin_core/plugin_core.dart';
+import 'package:lgroup_plugin_core/plugin_core.dart';
 
 import '../../core/app_logger.dart';
 import '../../core/terminal_platforms.dart';

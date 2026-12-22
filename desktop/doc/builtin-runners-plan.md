@@ -159,7 +159,7 @@ P3 实测（2026-12-20）：契约与清单测试 14 项全过；`kDeployerImple
 - 命令构造：占位符展开、端口注入、workingDirectory 解析（不起真进程）。
 - 端口预检：占用探测 + netstat 解析（可注入假 netstat 输出）。
 - `tool/check.ps1`（format + analyze + test）与 `tool/check_architecture.dart`
-  照常；app_kit 不得 import `package:do_builder/` 的既有门禁不变。
+  照常；app_kit 不得 import `package:lgroup/` 的既有门禁不变。
 - 文档同步：`doc/engineering-module.md` 能力清单段落补 runner 字段说明；
   UI 文案遵循 `doc/ui-conventions.md`（术语「本地调试」label 暂不改，
   面板描述改为「运行 / 运行预览」时按按钮动词表复核）。

@@ -1,5 +1,5 @@
-import 'package:dobuilder_app_kit/models/diary_reminder.dart';
-import 'package:dobuilder_app_kit/widgets/diary_special_footer.dart';
+import 'package:lgroup_app_kit/models/diary_reminder.dart';
+import 'package:lgroup_app_kit/widgets/diary_special_footer.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

@@ -1,11 +1,11 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/models/task_record.dart';
-import 'package:dobuilder_app_kit/modules/task/records/task_center_service.dart';
-import 'package:dobuilder_app_kit/services/plugins/audio_sequence_actions.dart';
-import 'package:dobuilder_app_kit/services/plugins/audio_sequence_service.dart';
-import 'package:dobuilder_app_kit/services/plugins/audio_synth.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_ui_action_registry.dart';
+import 'package:lgroup_app_kit/models/task_record.dart';
+import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
+import 'package:lgroup_app_kit/services/plugins/audio_sequence_actions.dart';
+import 'package:lgroup_app_kit/services/plugins/audio_sequence_service.dart';
+import 'package:lgroup_app_kit/services/plugins/audio_synth.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_ui_action_registry.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 final class _FakeSynth implements SynthAudioPort {

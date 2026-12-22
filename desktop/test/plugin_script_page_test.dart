@@ -1,10 +1,10 @@
-import 'package:dobuilder_app_kit/services/plugins/plugin_action.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_event_bus.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_script_runtime.dart';
-import 'package:dobuilder_app_kit/widgets/plugin_ui/plugin_script_page_host.dart';
-import 'package:dobuilder_app_kit/widgets/plugin_ui/plugin_ui_controller.dart';
-import 'package:dobuilder_plugin_core/plugin_core.dart';
-import 'package:dobuilder_plugin_ui_runtime/dobuilder_plugin_ui_runtime.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_event_bus.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_script_runtime.dart';
+import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_script_page_host.dart';
+import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_ui_controller.dart';
+import 'package:lgroup_plugin_core/plugin_core.dart';
+import 'package:lgroup_plugin_ui_runtime/lgroup_plugin_ui_runtime.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

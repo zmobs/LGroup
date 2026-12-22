@@ -1,7 +1,7 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/data/project_repository.dart';
-import 'package:dobuilder_app_kit/models/project_capability.dart';
+import 'package:lgroup_app_kit/data/project_repository.dart';
+import 'package:lgroup_app_kit/models/project_capability.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 

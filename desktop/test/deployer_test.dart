@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:dobuilder_app_kit/models/deployer.dart';
+import 'package:lgroup_app_kit/models/deployer.dart';
 
 void main() {
   group('部署器注册表', () {

@@ -1,7 +1,7 @@
 import 'dart:io';
 
-import 'package:dobuilder_module_core/dobuilder_module_core.dart';
-import 'package:dobuilder_task_core/dobuilder_task_core.dart';
+import 'package:lgroup_module_core/lgroup_module_core.dart';
+import 'package:lgroup_task_core/lgroup_task_core.dart';
 
 import '../../../models/task_record.dart';
 

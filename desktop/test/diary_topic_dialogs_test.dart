@@ -1,7 +1,7 @@
-import 'package:dobuilder_app_kit/data/diary_topic_records.dart';
-import 'package:dobuilder_app_kit/data/diary_topic_repository.dart';
-import 'package:dobuilder_app_kit/data/diary_topic_variables.dart';
-import 'package:do_builder/screens/diary_topic_dialogs.dart';
+import 'package:lgroup_app_kit/data/diary_topic_records.dart';
+import 'package:lgroup_app_kit/data/diary_topic_repository.dart';
+import 'package:lgroup_app_kit/data/diary_topic_variables.dart';
+import 'package:lgroup/screens/diary_topic_dialogs.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

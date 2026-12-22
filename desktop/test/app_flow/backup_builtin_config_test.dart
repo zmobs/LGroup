@@ -1,5 +1,5 @@
-import 'package:dobuilder_app_kit/core/nav_sections.dart';
-import 'package:dobuilder_app_kit/services/backup/backup_provider_config.dart';
+import 'package:lgroup_app_kit/core/nav_sections.dart';
+import 'package:lgroup_app_kit/services/backup/backup_provider_config.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/app_flow_harness.dart';

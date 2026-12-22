@@ -3,7 +3,7 @@ import 'dart:io';
 
 // 只借控制面客户端：agent 包也有同名的 AgentTaskRecord（无头侧模型），
 // UI 用的是 lib/models/agent_task_record.dart，这里显式 show 避免撞名。
-import 'package:dobuilder_agent_protocol/dobuilder_agent_protocol.dart'
+import 'package:lgroup_agent_protocol/lgroup_agent_protocol.dart'
     show
         AgentControlClient,
         AgentControlSubscription,

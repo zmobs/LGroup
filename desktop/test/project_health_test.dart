@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:dobuilder_app_kit/models/git_status.dart';
-import 'package:dobuilder_app_kit/models/project_capability.dart';
-import 'package:dobuilder_app_kit/models/project_health.dart';
-import 'package:dobuilder_app_kit/services/project_capability_service.dart';
-import 'package:dobuilder_app_kit/services/remote_version_service.dart';
+import 'package:lgroup_app_kit/models/git_status.dart';
+import 'package:lgroup_app_kit/models/project_capability.dart';
+import 'package:lgroup_app_kit/models/project_health.dart';
+import 'package:lgroup_app_kit/services/project_capability_service.dart';
+import 'package:lgroup_app_kit/services/remote_version_service.dart';
 
 GitStatus _git({
   int changed = 0,

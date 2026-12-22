@@ -1,5 +1,5 @@
-import 'package:dobuilder_app_kit/core/formatters.dart';
-import 'package:dobuilder_app_kit/core/workspace_layout.dart';
+import 'package:lgroup_app_kit/core/formatters.dart';
+import 'package:lgroup_app_kit/core/workspace_layout.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 

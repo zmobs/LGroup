@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart' as crypto;
-import 'package:dobuilder_agent_protocol/dobuilder_agent_protocol.dart'
+import 'package:lgroup_agent_protocol/lgroup_agent_protocol.dart'
     show AgentControlClient, AgentControlSubscription, defaultControlMarkerPath;
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;

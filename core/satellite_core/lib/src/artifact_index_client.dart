@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:dobuilder_chat_core/chat_models.dart';
+import 'package:lgroup_chat_core/chat_models.dart';
 import 'package:http/http.dart' as http;
 
 import 'artifact.dart';

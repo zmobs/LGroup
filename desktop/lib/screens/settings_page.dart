@@ -6,15 +6,15 @@ import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
-import 'package:dobuilder_app_kit/core/app_info.dart';
-import 'package:dobuilder_app_kit/core/app_shortcuts.dart';
-import 'package:dobuilder_app_kit/core/design_tokens.dart';
-import 'package:dobuilder_app_kit/data/editor_preferences.dart';
-import 'package:dobuilder_app_kit/data/app_config.dart';
-import 'package:dobuilder_app_kit/services/file_association_service.dart';
-import 'package:dobuilder_app_kit/services/backup/auto_backup_scheduler.dart';
-import 'package:dobuilder_app_kit/services/startup_service.dart';
-import 'package:dobuilder_app_kit/widgets/help_tip.dart';
+import 'package:lgroup_app_kit/core/app_info.dart';
+import 'package:lgroup_app_kit/core/app_shortcuts.dart';
+import 'package:lgroup_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_kit/data/editor_preferences.dart';
+import 'package:lgroup_app_kit/data/app_config.dart';
+import 'package:lgroup_app_kit/services/file_association_service.dart';
+import 'package:lgroup_app_kit/services/backup/auto_backup_scheduler.dart';
+import 'package:lgroup_app_kit/services/startup_service.dart';
+import 'package:lgroup_app_kit/widgets/help_tip.dart';
 
 import 'site_identity_dialog.dart';
 import 'vault_cli_access_dialog.dart';

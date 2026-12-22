@@ -100,7 +100,7 @@ UI 只连本机控制面；控制面若将来改 TCP，必须带本机鉴权（�
 
 ### 3.1 包边界：`packages/chat_core`
 
-新包 `dobuilder_chat_core`（纯 Dart，path 依赖，写法照抄 [pubspec.yaml:36-37](../pubspec.yaml) 与
+新包 `lgroup_chat_core`（纯 Dart，path 依赖，写法照抄 [pubspec.yaml:36-37](../pubspec.yaml) 与
 `origin/refactor/agent-core` 分支上的包骨架：`analysis_options.yaml` + `lib/<name>.dart` 入口 + `lib/src/*`）。
 
 **放进去**：
@@ -221,7 +221,7 @@ S4 之后分身 UI 不再建 `role=chat`，`ChatCredentialsStore` 在分身侧�
 - [x] 抽帧编解码为纯函数，配一份帧清单测试（入站 27 / 出站 25，改名/新增必须改清单）。
 - [x] 搬连接与状态机 → `ChatSession`：core 内部监听器替代 `ChangeNotifier`，
       宿主经 `ChatLogger` / `ChatAuthProvider` / `ChatSettingsSink` / `ChatTaskSink` /
-      `ChatDataQueryHandler` 注入五件事；假服务端下沉为 `package:dobuilder_chat_core/testing.dart`，
+      `ChatDataQueryHandler` 注入五件事；假服务端下沉为 `package:lgroup_chat_core/testing.dart`，
       新增 `dart test` 下的会话冒烟（连接、发消息、已读、改名、agent 档案、任务落账、断开）。
 - [x] 上传下载不单拆：`ChatTransfer` 只有两百行 HTTP，和会话共用凭据与错误处理，
       留在 `ChatSession` 内（§3.1 的 `ChatTransfer` 一项作废）。

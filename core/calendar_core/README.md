@@ -1,4 +1,4 @@
-# dobuilder_calendar_core
+# lgroup_calendar_core
 
 LGroup 日历内核（纯 Dart）：重复规则、北京时间计算、法定工作日数据与月网格。
 

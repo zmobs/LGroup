@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:dobuilder_reminder_core/dobuilder_reminder_core.dart'
+import 'package:lgroup_reminder_core/lgroup_reminder_core.dart'
     show ReminderDelivery, RunOn;
 import 'package:path/path.dart' as p;
 

@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/services/chat/system_url_open.dart';
+import 'package:lgroup_app_kit/services/chat/system_url_open.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

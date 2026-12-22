@@ -1,7 +1,7 @@
 /// 观测点描述：注册、采集、新鲜度与生命周期的单位。
 library;
 
-import 'package:dobuilder_calendar_core/dobuilder_calendar_core.dart';
+import 'package:lgroup_calendar_core/lgroup_calendar_core.dart';
 
 import 'metric.dart';
 

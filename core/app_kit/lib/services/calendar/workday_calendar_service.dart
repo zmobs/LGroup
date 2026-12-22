@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_calendar_core/dobuilder_calendar_core.dart';
+import 'package:lgroup_calendar_core/lgroup_calendar_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 

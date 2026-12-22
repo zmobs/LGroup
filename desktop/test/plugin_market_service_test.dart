@@ -3,11 +3,11 @@ import 'dart:io';
 
 import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_ui_action_registry.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_host.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_market_service.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_revocations.dart';
-import 'package:dobuilder_plugin_core/plugin_core.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_ui_action_registry.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_host.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_market_service.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_revocations.dart';
+import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';

@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:dobuilder_module_core/dobuilder_module_core.dart';
+import 'package:lgroup_module_core/lgroup_module_core.dart';
 import 'package:test/test.dart';
 
 void main() {

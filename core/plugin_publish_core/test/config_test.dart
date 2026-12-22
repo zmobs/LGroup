@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_plugin_publish_core/dobuilder_plugin_publish_core.dart';
+import 'package:lgroup_plugin_publish_core/lgroup_plugin_publish_core.dart';
 import 'package:test/test.dart';
 
 import 'fakes.dart';

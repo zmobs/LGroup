@@ -1,9 +1,9 @@
 import 'dart:io';
 
-import 'package:dobuilder_calendar_core/dobuilder_calendar_core.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/application/vision_service.dart';
-import 'package:dobuilder_app_kit/modules/task/scheduler/task_scheduler.dart';
-import 'package:dobuilder_vision_core/dobuilder_vision_core.dart';
+import 'package:lgroup_calendar_core/lgroup_calendar_core.dart';
+import 'package:lgroup_app_kit/modules/dashboard/application/vision_service.dart';
+import 'package:lgroup_app_kit/modules/task/scheduler/task_scheduler.dart';
+import 'package:lgroup_vision_core/lgroup_vision_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _FakeExecutor implements ObservationExecutor {

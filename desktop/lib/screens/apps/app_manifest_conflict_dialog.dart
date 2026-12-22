@@ -1,5 +1,5 @@
-import 'package:dobuilder_app_core/app_core.dart';
-import 'package:dobuilder_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_core/app_core.dart';
+import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:flutter/material.dart';
 
 /// 账号清单在其它设备更新时的取舍弹窗。

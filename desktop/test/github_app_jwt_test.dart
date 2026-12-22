@@ -1,4 +1,4 @@
-import 'package:dobuilder_app_kit/services/github_app_jwt.dart';
+import 'package:lgroup_app_kit/services/github_app_jwt.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/github_app_test_key.dart';

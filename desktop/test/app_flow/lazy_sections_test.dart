@@ -1,6 +1,6 @@
-import 'package:dobuilder_app_kit/core/nav_sections.dart';
-import 'package:do_builder/screens/apps_page.dart';
-import 'package:do_builder/screens/projects_page.dart';
+import 'package:lgroup_app_kit/core/nav_sections.dart';
+import 'package:lgroup/screens/apps_page.dart';
+import 'package:lgroup/screens/projects_page.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/app_flow_harness.dart';

@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/services/vault/vault_cli_keypass_store.dart';
-import 'package:dobuilder_vault_access_core/vault_access_core.dart';
+import 'package:lgroup_app_kit/services/vault/vault_cli_keypass_store.dart';
+import 'package:lgroup_vault_access_core/vault_access_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 VaultShare _testShare({bool secret = false}) => VaultShare(

@@ -1,10 +1,10 @@
 import 'dart:convert';
 
-import 'package:dobuilder_app_kit/data/app_database.dart';
-import 'package:dobuilder_app_kit/data/password_repository.dart';
-import 'package:dobuilder_app_kit/models/password_entry.dart';
-import 'package:dobuilder_app_kit/services/github_app_token_service.dart';
-import 'package:dobuilder_app_kit/services/vault/vault_credential_scope.dart';
+import 'package:lgroup_app_kit/data/app_database.dart';
+import 'package:lgroup_app_kit/data/password_repository.dart';
+import 'package:lgroup_app_kit/models/password_entry.dart';
+import 'package:lgroup_app_kit/services/github_app_token_service.dart';
+import 'package:lgroup_app_kit/services/vault/vault_credential_scope.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';

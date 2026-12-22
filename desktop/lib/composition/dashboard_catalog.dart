@@ -1,16 +1,16 @@
 import 'package:flutter/material.dart' show Icons;
 
-import 'package:dobuilder_app_kit/core/terminal_platforms.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/application/dashboard_service.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/application/workday_calendar_source.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/domain/dashboard_contribution.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/domain/dashboard_data_source.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/domain/dashboard_panel.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/presentation/dashboard_card_registry.dart';
-import 'package:dobuilder_app_kit/services/plugins/app_plugin.dart';
-import 'package:dobuilder_app_kit/services/plugins/opencode_quota_service.dart';
-import 'package:dobuilder_app_kit/services/plugins/system_info_service.dart';
-import 'package:dobuilder_app_kit/services/calendar/workday_calendar_service.dart';
+import 'package:lgroup_app_kit/core/terminal_platforms.dart';
+import 'package:lgroup_app_kit/modules/dashboard/application/dashboard_service.dart';
+import 'package:lgroup_app_kit/modules/dashboard/application/workday_calendar_source.dart';
+import 'package:lgroup_app_kit/modules/dashboard/domain/dashboard_contribution.dart';
+import 'package:lgroup_app_kit/modules/dashboard/domain/dashboard_data_source.dart';
+import 'package:lgroup_app_kit/modules/dashboard/domain/dashboard_panel.dart';
+import 'package:lgroup_app_kit/modules/dashboard/presentation/dashboard_card_registry.dart';
+import 'package:lgroup_app_kit/services/plugins/app_plugin.dart';
+import 'package:lgroup_app_kit/services/plugins/opencode_quota_service.dart';
+import 'package:lgroup_app_kit/services/plugins/system_info_service.dart';
+import 'package:lgroup_app_kit/services/calendar/workday_calendar_service.dart';
 
 import 'builtin_dashboard_cards.dart';
 import 'dashboard_contributions.dart';

@@ -3,11 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'package:dobuilder_app_kit/core/app_feedback.dart';
-import 'package:dobuilder_app_kit/core/design_tokens.dart';
-import 'package:dobuilder_app_kit/models/chat_models.dart';
-import 'package:dobuilder_app_kit/services/agent/agent_runtime.dart';
-import 'package:dobuilder_app_kit/services/chat/pairing_service.dart';
+import 'package:lgroup_app_kit/core/app_feedback.dart';
+import 'package:lgroup_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_kit/models/chat_models.dart';
+import 'package:lgroup_app_kit/services/agent/agent_runtime.dart';
+import 'package:lgroup_app_kit/services/chat/pairing_service.dart';
 
 /// 分身端首次接入的配对视图：输入 6 位配对码（或粘贴完整配对串），换回终端凭据。
 ///

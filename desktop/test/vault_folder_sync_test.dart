@@ -2,9 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:dobuilder_app_kit/models/vault_folder.dart';
-import 'package:dobuilder_app_kit/services/vault/vault_folder_cipher.dart';
-import 'package:dobuilder_app_kit/services/vault/vault_folder_sync.dart';
+import 'package:lgroup_app_kit/models/vault_folder.dart';
+import 'package:lgroup_app_kit/services/vault/vault_folder_cipher.dart';
+import 'package:lgroup_app_kit/services/vault/vault_folder_sync.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 

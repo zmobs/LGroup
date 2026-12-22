@@ -1,4 +1,4 @@
-import 'package:dobuilder_task_core/dobuilder_task_core.dart';
+import 'package:lgroup_task_core/lgroup_task_core.dart';
 
 /// 任务生命周期状态。
 ///

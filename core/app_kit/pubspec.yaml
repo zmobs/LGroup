@@ -1,10 +1,10 @@
-name: dobuilder_app_kit
+name: lgroup_app_kit
 description: "主终端与分身共用的 Flutter 共享层：core/models/data/services/widgets/modules。"
 publish_to: 'none'
 version: 0.1.0
 
 # lib/ 只保留主终端入口与界面（main/app/main_agent + screens + 组合根），
-# 其余共享层都在这里。本包不得 import `package:do_builder/`（由 no_app_import_test 守）。
+# 其余共享层都在这里。本包不得 import `package:lgroup/`（由 no_app_import_test 守）。
 environment:
   sdk: ^3.13.4
 
@@ -13,40 +13,40 @@ dependencies:
     sdk: flutter
 
   # 共享内核（纯 Dart），与无头 worker 仓库各持一份。
-  dobuilder_agent_protocol:
+  lgroup_agent_protocol:
     path: ../agent_protocol
-  dobuilder_chat_core:
+  lgroup_chat_core:
     path: ../chat_core
-  dobuilder_bot_parser:
+  lgroup_bot_parser:
     path: ../bot_parser
-  dobuilder_app_core:
+  lgroup_app_core:
     path: ../app_core
-  dobuilder_reminder_core:
+  lgroup_reminder_core:
     path: ../reminder_core
-  dobuilder_plugin_core:
+  lgroup_plugin_core:
     path: ../plugin_core
-  dobuilder_plugin_ui_runtime:
+  lgroup_plugin_ui_runtime:
     path: ../plugin_ui_runtime
-  dobuilder_task_core:
+  lgroup_task_core:
     path: ../task_core
-  dobuilder_satellite_core:
+  lgroup_satellite_core:
     path: ../satellite_core
-  dobuilder_module_core:
+  lgroup_module_core:
     path: ../module_core
   # 日历内核（纯 Dart）：重复规则、北京时间与法定工作日，日记与千里眼共用。
-  dobuilder_calendar_core:
+  lgroup_calendar_core:
     path: ../calendar_core
   # 千里眼内核（纯 Dart）：观测点 / 指标 / 结果集契约。
-  dobuilder_vision_core:
+  lgroup_vision_core:
     path: ../vision_core
-  dobuilder_capability_core:
+  lgroup_capability_core:
     path: ../capability_core
-  dobuilder_builtin_core:
+  lgroup_builtin_core:
     path: ../builtin_core
-  dobuilder_vault_access_core:
+  lgroup_vault_access_core:
     path: ../vault_access_core
   # 分身执行内核（纯 Dart）：能力契约、任务帧与连接，worker 与桌面分身模式共用。
-  dobuilder_runtime_core:
+  lgroup_runtime_core:
     path: ../runtime_core
 
   sqflite_common_ffi: ^2.4.5

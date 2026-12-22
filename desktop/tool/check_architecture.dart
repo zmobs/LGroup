@@ -14,7 +14,7 @@ class _Root {
 ///
 /// 用法：`dart run tool/check_architecture.dart [目录]`。
 /// 不带参数时扫两处：主应用 `lib/` 与共享层 `../core/app_kit/lib`，
-/// 外加「app_kit 不得 import package:do_builder」的单向依赖检查。
+/// 外加「app_kit 不得 import package:lgroup」的单向依赖检查。
 /// 有违规就打印清单并以退出码 1 结束；`flutter test` 里也有对应的门禁用例
 /// （`test/architecture_gate_test.dart`），所以 `tool/check.ps1` 会自动卡住。
 void main(List<String> args) {
@@ -40,7 +40,7 @@ void main(List<String> args) {
     violations.addAll(
       scanForbiddenImports(
         Directory('../core/app_kit/lib'),
-        packages: const <String>{'do_builder'},
+        packages: const <String>{'lgroup'},
         reportPrefix: '../core/app_kit/lib/',
       ),
     );

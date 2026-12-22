@@ -1,11 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/services/project_file_service.dart';
-import 'package:dobuilder_app_kit/widgets/code_editor.dart';
-import 'package:dobuilder_app_kit/widgets/file_editor_session.dart';
-import 'package:dobuilder_app_kit/core/theme.dart';
-import 'package:dobuilder_app_kit/widgets/file_viewer_panel.dart';
+import 'package:lgroup_app_kit/services/project_file_service.dart';
+import 'package:lgroup_app_kit/widgets/code_editor.dart';
+import 'package:lgroup_app_kit/widgets/file_editor_session.dart';
+import 'package:lgroup_app_kit/core/theme.dart';
+import 'package:lgroup_app_kit/widgets/file_viewer_panel.dart';
 import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';

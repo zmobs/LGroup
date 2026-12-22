@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/data/app_config.dart';
+import 'package:lgroup_app_kit/data/app_config.dart';
 
 /// 测试用的配置：历史只存在内存里。
 ///

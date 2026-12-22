@@ -52,7 +52,7 @@ lib/                    主应用：入口 + 主终端界面 + 组合根
   screens/              页面级编排与交互
   main.dart / main_agent.dart
 
-packages/app_kit/lib/   共享 Flutter 层（包名 dobuilder_app_kit）
+packages/app_kit/lib/   共享 Flutter 层（包名 lgroup_app_kit）
   composition/app_scope.dart   依赖容器（AppScope / AppDependencies）
   core/                 无业务状态的通用能力（日志、主题、格式化、异步守卫）
   data/                 持久化与文件格式（SQLite、Markdown 解析/序列化）
@@ -64,7 +64,7 @@ packages/app_kit/lib/   共享 Flutter 层（包名 dobuilder_app_kit）
 
 为什么分成两层：主终端界面（`screens/`）与分身 UI 都需要同一份 `data` / `services` /
 `widgets`；把它们放进 `packages/app_kit` 后，分身 UI 只依赖共享层，不再依赖主终端页面。
-`packages/app_kit` **不得** import `package:do_builder/`（`architecture_guard` 的
+`packages/app_kit` **不得** import `package:lgroup/`（`architecture_guard` 的
 `package-boundary` 规则 + 包内 `no_app_import_test` 双向守着）。
 
 依赖方向（层号越小越底层，只能依赖同层或更底层）：
@@ -450,7 +450,7 @@ DeepSeek 时段插件已迁为官方随包分发的插件包 `../lg-plugin/com.d
 
 ### 对外契约（`packages/task_core`）
 
-任务中心不产生「执行」：执行体留在各业务模块（脚本用 `Process.start`、备份是进程内异步、自动化走 QuickJS），它只记账。给 CLI / 机器人 / 分身控制台读的**唯一形状**在纯 Dart 包 `packages/task_core`（`dobuilder_task_core`）：
+任务中心不产生「执行」：执行体留在各业务模块（脚本用 `Process.start`、备份是进程内异步、自动化走 QuickJS），它只记账。给 CLI / 机器人 / 分身控制台读的**唯一形状**在纯 Dart 包 `packages/task_core`（`lgroup_task_core`）：
 
 - `TaskState`：状态 id + 展示文案。id（`succeeded` / `failed` / `timeout` / `skipped`…）落盘、对外发过就不再改，中文只在 `label`；判断用 `isFinished` / `isFailure`，不匹配中文。
 - `TaskKind`：`schedule`（计划定义）与 `record`（执行记录），取代旧契约里 `owner != 'taskCenter'` 的魔法字符串。

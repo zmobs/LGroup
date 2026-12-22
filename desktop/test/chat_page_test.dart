@@ -1,9 +1,9 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/data/app_config.dart';
-import 'package:dobuilder_app_kit/models/chat_models.dart';
-import 'package:do_builder/screens/chat_page.dart';
-import 'package:dobuilder_app_kit/services/chat/chat_credentials_store.dart';
+import 'package:lgroup_app_kit/data/app_config.dart';
+import 'package:lgroup_app_kit/models/chat_models.dart';
+import 'package:lgroup/screens/chat_page.dart';
+import 'package:lgroup_app_kit/services/chat/chat_credentials_store.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';

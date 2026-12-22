@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:dobuilder_plugin_core/plugin_core.dart';
+import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../core/app_logger.dart';

@@ -1,7 +1,7 @@
-import 'package:dobuilder_app_kit/core/theme.dart';
-import 'package:dobuilder_app_kit/models/terminal_slot.dart';
-import 'package:dobuilder_app_kit/widgets/terminal_slot_editor_dialog.dart';
-import 'package:dobuilder_satellite_core/dobuilder_satellite_core.dart';
+import 'package:lgroup_app_kit/core/theme.dart';
+import 'package:lgroup_app_kit/models/terminal_slot.dart';
+import 'package:lgroup_app_kit/widgets/terminal_slot_editor_dialog.dart';
+import 'package:lgroup_satellite_core/lgroup_satellite_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

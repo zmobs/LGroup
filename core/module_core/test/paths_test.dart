@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_module_core/dobuilder_module_core.dart';
+import 'package:lgroup_module_core/lgroup_module_core.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 

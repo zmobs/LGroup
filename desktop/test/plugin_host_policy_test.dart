@@ -1,10 +1,10 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/core/terminal_platforms.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_catalog_service.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_host_policy.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_install_service.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_market_service.dart';
+import 'package:lgroup_app_kit/core/terminal_platforms.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_catalog_service.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_host_policy.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_install_service.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_market_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';

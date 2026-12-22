@@ -1,12 +1,12 @@
 import 'dart:async';
 
-import 'package:dobuilder_capability_core/capability_core.dart';
+import 'package:lgroup_capability_core/capability_core.dart';
 import 'package:flutter/material.dart';
 
-import 'package:dobuilder_app_kit/core/design_tokens.dart';
-import 'package:dobuilder_app_kit/widgets/capability_doc_dialog.dart';
-import 'package:dobuilder_app_kit/widgets/empty_state.dart';
-import 'package:dobuilder_app_kit/widgets/page_header.dart';
+import 'package:lgroup_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_kit/widgets/capability_doc_dialog.dart';
+import 'package:lgroup_app_kit/widgets/empty_state.dart';
+import 'package:lgroup_app_kit/widgets/page_header.dart';
 
 /// 以整页路由打开能力手册：入口在终端页头（分身端在设置页「本机能力」）。
 Future<void> showCapabilityDocsPage(

@@ -2,8 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:cryptography/cryptography.dart';
-import 'package:dobuilder_app_kit/services/calendar/workday_calendar_service.dart';
-import 'package:dobuilder_app_kit/services/calendar/workday_package_client.dart';
+import 'package:lgroup_app_kit/services/calendar/workday_calendar_service.dart';
+import 'package:lgroup_app_kit/services/calendar/workday_package_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';

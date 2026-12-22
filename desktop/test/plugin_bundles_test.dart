@@ -1,14 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/models/quick_tool.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_actions.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_catalog_service.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_dispatchers.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_host.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_ui_action_registry.dart';
-import 'package:dobuilder_app_kit/services/quick_tools_service.dart';
-import 'package:dobuilder_plugin_core/plugin_core.dart';
+import 'package:lgroup_app_kit/models/quick_tool.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_actions.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_catalog_service.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_dispatchers.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_host.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_ui_action_registry.dart';
+import 'package:lgroup_app_kit/services/quick_tools_service.dart';
+import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/plugin_source.dart';

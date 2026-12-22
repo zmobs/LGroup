@@ -3,4 +3,4 @@
 /// 这里只做转发，既有测试的 import 路径不变。
 library;
 
-export 'package:dobuilder_chat_core/testing.dart';
+export 'package:lgroup_chat_core/testing.dart';

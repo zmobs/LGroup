@@ -1,13 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/data/app_config.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_action.dart';
-import 'package:dobuilder_app_kit/services/plugins/system_info_service.dart';
-import 'package:dobuilder_app_kit/widgets/plugin_ui/plugin_ui_controller.dart';
-import 'package:dobuilder_app_kit/widgets/plugin_ui/plugin_ui_renderer.dart';
-import 'package:do_builder/composition/dashboard_catalog.dart';
-import 'package:dobuilder_plugin_core/plugin_core.dart';
+import 'package:lgroup_app_kit/data/app_config.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
+import 'package:lgroup_app_kit/services/plugins/system_info_service.dart';
+import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_ui_controller.dart';
+import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_ui_renderer.dart';
+import 'package:lgroup/composition/dashboard_catalog.dart';
+import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

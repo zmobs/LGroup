@@ -1,9 +1,9 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/models/task_record.dart';
-import 'package:dobuilder_app_kit/modules/task/records/task_center_service.dart';
-import 'package:do_builder/screens/tasks_page.dart';
-import 'package:dobuilder_app_kit/services/automation/task_scheduler.dart';
+import 'package:lgroup_app_kit/models/task_record.dart';
+import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
+import 'package:lgroup/screens/tasks_page.dart';
+import 'package:lgroup_app_kit/services/automation/task_scheduler.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;

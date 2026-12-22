@@ -1,4 +1,4 @@
-import 'package:dobuilder_app_core/app_core.dart';
+import 'package:lgroup_app_core/app_core.dart';
 
 /// 图标网格里一个应用的可展示状态。
 ///

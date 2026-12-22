@@ -3,7 +3,7 @@ import 'package:http/http.dart' as http;
 import '../../core/app_logger.dart';
 import '../../data/automation_task_storage_store.dart';
 
-import 'package:dobuilder_task_core/dobuilder_task_core.dart';
+import 'package:lgroup_task_core/lgroup_task_core.dart';
 
 import '../../modules/task/models/automation_task_run.dart';
 import '../../models/task_record.dart';

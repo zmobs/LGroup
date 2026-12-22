@@ -6,16 +6,16 @@ import 'package:desktop_drop/desktop_drop.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
-import 'package:dobuilder_app_kit/core/app_confirm.dart';
-import 'package:dobuilder_app_kit/core/app_feedback.dart';
-import 'package:dobuilder_app_kit/core/app_logger.dart';
-import 'package:dobuilder_app_kit/core/design_tokens.dart';
-import 'package:dobuilder_app_kit/models/music_playlist.dart';
-import 'package:dobuilder_app_kit/models/music_track.dart';
-import 'package:dobuilder_app_kit/services/lyrics_parser.dart';
-import 'package:dobuilder_app_kit/services/music_library_service.dart';
-import 'package:dobuilder_app_kit/services/music_player_service.dart';
-import 'package:dobuilder_app_kit/widgets/empty_state.dart';
+import 'package:lgroup_app_kit/core/app_confirm.dart';
+import 'package:lgroup_app_kit/core/app_feedback.dart';
+import 'package:lgroup_app_kit/core/app_logger.dart';
+import 'package:lgroup_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_kit/models/music_playlist.dart';
+import 'package:lgroup_app_kit/models/music_track.dart';
+import 'package:lgroup_app_kit/services/lyrics_parser.dart';
+import 'package:lgroup_app_kit/services/music_library_service.dart';
+import 'package:lgroup_app_kit/services/music_player_service.dart';
+import 'package:lgroup_app_kit/widgets/empty_state.dart';
 
 import 'music_name_dialog.dart';
 import 'music_track_picker_dialog.dart';

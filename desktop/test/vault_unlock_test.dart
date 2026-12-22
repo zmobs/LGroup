@@ -1,13 +1,13 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/composition/app_scope.dart';
-import 'package:dobuilder_app_kit/core/nav_sections.dart';
-import 'package:dobuilder_app_kit/core/theme.dart';
-import 'package:dobuilder_app_kit/widgets/app_sidebar.dart';
-import 'package:dobuilder_app_kit/data/diary_repository.dart';
-import 'package:dobuilder_app_kit/data/project_repository.dart';
-import 'package:do_builder/screens/home_shell.dart';
-import 'package:do_builder/screens/vault_unlock_dialog.dart';
+import 'package:lgroup_app_kit/composition/app_scope.dart';
+import 'package:lgroup_app_kit/core/nav_sections.dart';
+import 'package:lgroup_app_kit/core/theme.dart';
+import 'package:lgroup_app_kit/widgets/app_sidebar.dart';
+import 'package:lgroup_app_kit/data/diary_repository.dart';
+import 'package:lgroup_app_kit/data/project_repository.dart';
+import 'package:lgroup/screens/home_shell.dart';
+import 'package:lgroup/screens/vault_unlock_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';

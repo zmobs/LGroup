@@ -1,8 +1,8 @@
 import 'dart:async';
 
-import 'package:dobuilder_app_kit/services/chat/chat_controller.dart';
-import 'package:dobuilder_app_kit/services/chat/daemon_chat_controller.dart';
-import 'package:dobuilder_chat_core/dobuilder_chat_core.dart';
+import 'package:lgroup_app_kit/services/chat/chat_controller.dart';
+import 'package:lgroup_app_kit/services/chat/daemon_chat_controller.dart';
+import 'package:lgroup_chat_core/lgroup_chat_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// 用内存传输覆盖控制面控制器：Windows 上也能跑（真控制面只在 Unix 可用）。

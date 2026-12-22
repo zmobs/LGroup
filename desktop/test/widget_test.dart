@@ -1,4 +1,4 @@
-import 'package:dobuilder_app_kit/core/formatters.dart';
+import 'package:lgroup_app_kit/core/formatters.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

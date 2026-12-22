@@ -6,19 +6,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
-import 'package:dobuilder_app_kit/core/app_feedback.dart';
-import 'package:dobuilder_app_kit/core/app_logger.dart';
-import 'package:dobuilder_app_kit/core/design_tokens.dart';
-import 'package:dobuilder_app_kit/core/unsaved_changes_guard.dart';
-import 'package:dobuilder_app_kit/data/app_config.dart';
-import 'package:dobuilder_app_kit/services/file_open_registry.dart';
-import 'package:dobuilder_app_kit/services/project_file_service.dart';
-import 'package:dobuilder_app_kit/services/shell_service.dart';
-import 'package:dobuilder_app_kit/widgets/empty_state.dart';
-import 'package:dobuilder_app_kit/widgets/file_editor_session.dart';
-import 'package:dobuilder_app_kit/widgets/file_viewer_panel.dart';
-import 'package:dobuilder_app_kit/widgets/page_header.dart';
-import 'package:dobuilder_app_kit/widgets/project_file_tree.dart';
+import 'package:lgroup_app_kit/core/app_feedback.dart';
+import 'package:lgroup_app_kit/core/app_logger.dart';
+import 'package:lgroup_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_kit/core/unsaved_changes_guard.dart';
+import 'package:lgroup_app_kit/data/app_config.dart';
+import 'package:lgroup_app_kit/services/file_open_registry.dart';
+import 'package:lgroup_app_kit/services/project_file_service.dart';
+import 'package:lgroup_app_kit/services/shell_service.dart';
+import 'package:lgroup_app_kit/widgets/empty_state.dart';
+import 'package:lgroup_app_kit/widgets/file_editor_session.dart';
+import 'package:lgroup_app_kit/widgets/file_viewer_panel.dart';
+import 'package:lgroup_app_kit/widgets/page_header.dart';
+import 'package:lgroup_app_kit/widgets/project_file_tree.dart';
 
 enum _UnsavedAction { save, discard, cancel }
 

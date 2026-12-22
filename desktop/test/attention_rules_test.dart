@@ -1,16 +1,16 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/modules/dashboard/application/attention_delivery.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/application/attention_rule_service.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/data/attention_rule_store.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/domain/attention_event.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/domain/attention_rule.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/domain/dashboard_metric.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/domain/dashboard_panel.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/domain/dashboard_snapshot.dart';
-import 'package:dobuilder_module_core/dobuilder_module_core.dart'
+import 'package:lgroup_app_kit/modules/dashboard/application/attention_delivery.dart';
+import 'package:lgroup_app_kit/modules/dashboard/application/attention_rule_service.dart';
+import 'package:lgroup_app_kit/modules/dashboard/data/attention_rule_store.dart';
+import 'package:lgroup_app_kit/modules/dashboard/domain/attention_event.dart';
+import 'package:lgroup_app_kit/modules/dashboard/domain/attention_rule.dart';
+import 'package:lgroup_app_kit/modules/dashboard/domain/dashboard_metric.dart';
+import 'package:lgroup_app_kit/modules/dashboard/domain/dashboard_panel.dart';
+import 'package:lgroup_app_kit/modules/dashboard/domain/dashboard_snapshot.dart';
+import 'package:lgroup_module_core/lgroup_module_core.dart'
     show ReminderRuleRepository;
-import 'package:dobuilder_reminder_core/dobuilder_reminder_core.dart';
+import 'package:lgroup_reminder_core/lgroup_reminder_core.dart';
 import 'package:path/path.dart' as p;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';

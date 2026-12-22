@@ -1,7 +1,7 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/services/reminder_core_migration.dart';
-import 'package:dobuilder_reminder_core/dobuilder_reminder_core.dart' as core;
+import 'package:lgroup_app_kit/services/reminder_core_migration.dart';
+import 'package:lgroup_reminder_core/lgroup_reminder_core.dart' as core;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 

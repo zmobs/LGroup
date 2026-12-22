@@ -1,4 +1,4 @@
-name: dobuilder_plugin_publish_core
+name: lgroup_plugin_publish_core
 description: "插件发布内核（纯 Dart）：本地打包直传市场，以及可选的 GitHub Release/Actions 校验与上架。"
 publish_to: none
 version: 0.1.0
@@ -14,7 +14,7 @@ dependencies:
   http: ^1.6.0
   path: ^1.9.1
   # 插件声明与 UI 校验（纯 Dart）：发布前用与客户端同一套规则预检。
-  dobuilder_plugin_core:
+  lgroup_plugin_core:
     path: ../plugin_core
 
 dev_dependencies:

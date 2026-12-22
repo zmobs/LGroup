@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/models/chat_models.dart';
-import 'package:dobuilder_app_kit/services/chat/inventory_service.dart';
-import 'package:do_builder/screens/topics_page.dart';
+import 'package:lgroup_app_kit/models/chat_models.dart';
+import 'package:lgroup_app_kit/services/chat/inventory_service.dart';
+import 'package:lgroup/screens/topics_page.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';

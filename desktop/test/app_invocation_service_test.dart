@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/services/apps/app_invocation_service.dart';
-import 'package:dobuilder_app_kit/services/apps/app_manager_service.dart';
+import 'package:lgroup_app_kit/services/apps/app_invocation_service.dart';
+import 'package:lgroup_app_kit/services/apps/app_manager_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 

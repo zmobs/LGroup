@@ -8,7 +8,7 @@ import '../core/app_logger.dart';
 import '../core/design_tokens.dart';
 import '../core/formatters.dart';
 
-import 'package:dobuilder_task_core/dobuilder_task_core.dart';
+import 'package:lgroup_task_core/lgroup_task_core.dart';
 
 import '../services/automation/task_scheduler.dart';
 import 'automation_task_dialog.dart';

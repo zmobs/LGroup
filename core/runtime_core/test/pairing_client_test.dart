@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:dobuilder_runtime_core/dobuilder_runtime_core.dart';
+import 'package:lgroup_runtime_core/lgroup_runtime_core.dart';
 import 'package:http/http.dart' as http;
 import 'package:test/test.dart';
 

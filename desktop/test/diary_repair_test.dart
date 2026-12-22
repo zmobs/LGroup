@@ -1,8 +1,8 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/data/diary_page_file.dart';
-import 'package:dobuilder_app_kit/data/diary_pages.dart';
-import 'package:dobuilder_app_kit/data/diary_repair.dart';
+import 'package:lgroup_app_kit/data/diary_page_file.dart';
+import 'package:lgroup_app_kit/data/diary_pages.dart';
+import 'package:lgroup_app_kit/data/diary_repair.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 

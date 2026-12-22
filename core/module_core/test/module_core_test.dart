@@ -1,9 +1,9 @@
 import 'dart:io';
 
-import 'package:dobuilder_capability_core/capability_core.dart';
-import 'package:dobuilder_module_core/dobuilder_module_core.dart';
-import 'package:dobuilder_reminder_core/dobuilder_reminder_core.dart';
-import 'package:dobuilder_task_core/dobuilder_task_core.dart';
+import 'package:lgroup_capability_core/capability_core.dart';
+import 'package:lgroup_module_core/lgroup_module_core.dart';
+import 'package:lgroup_reminder_core/lgroup_reminder_core.dart';
+import 'package:lgroup_task_core/lgroup_task_core.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 

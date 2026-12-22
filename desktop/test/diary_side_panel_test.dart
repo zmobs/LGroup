@@ -1,6 +1,6 @@
-import 'package:dobuilder_app_kit/core/theme.dart';
-import 'package:dobuilder_app_kit/models/diary_library_reference.dart';
-import 'package:dobuilder_app_kit/widgets/diary_side_panel.dart';
+import 'package:lgroup_app_kit/core/theme.dart';
+import 'package:lgroup_app_kit/models/diary_library_reference.dart';
+import 'package:lgroup_app_kit/widgets/diary_side_panel.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

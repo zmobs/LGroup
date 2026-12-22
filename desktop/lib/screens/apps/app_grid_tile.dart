@@ -1,5 +1,5 @@
-import 'package:dobuilder_app_kit/core/design_tokens.dart';
-import 'package:dobuilder_app_kit/services/apps/app_entry_state.dart';
+import 'package:lgroup_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_kit/services/apps/app_entry_state.dart';
 import 'package:flutter/material.dart';
 
 import 'app_icon_tile.dart';

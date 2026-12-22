@@ -1,4 +1,4 @@
-# dobuilder_plugin_publish_core
+# lgroup_plugin_publish_core
 
 LGroup 插件发布内核（纯 Dart），供 `pluginctl` CLI（以及以后的 Flutter 发布页）共用。
 

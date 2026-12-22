@@ -6,15 +6,15 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'package:dobuilder_app_kit/core/app_confirm.dart';
-import 'package:dobuilder_app_kit/core/app_feedback.dart';
-import 'package:dobuilder_app_kit/core/app_logger.dart';
-import 'package:dobuilder_app_kit/core/accents.dart';
-import 'package:dobuilder_app_kit/core/formatters.dart';
-import 'package:dobuilder_app_kit/core/web_link.dart';
-import 'package:dobuilder_app_kit/data/password_repository.dart';
-import 'package:dobuilder_app_kit/models/password_entry.dart';
-import 'package:dobuilder_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_kit/core/app_confirm.dart';
+import 'package:lgroup_app_kit/core/app_feedback.dart';
+import 'package:lgroup_app_kit/core/app_logger.dart';
+import 'package:lgroup_app_kit/core/accents.dart';
+import 'package:lgroup_app_kit/core/formatters.dart';
+import 'package:lgroup_app_kit/core/web_link.dart';
+import 'package:lgroup_app_kit/data/password_repository.dart';
+import 'package:lgroup_app_kit/models/password_entry.dart';
+import 'package:lgroup_app_kit/core/design_tokens.dart';
 
 class AssetDetailView extends StatefulWidget {
   const AssetDetailView({

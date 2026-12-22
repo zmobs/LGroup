@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/modules/dashboard/application/workday_calendar_source.dart';
-import 'package:dobuilder_app_kit/services/calendar/workday_calendar_service.dart';
+import 'package:lgroup_app_kit/modules/dashboard/application/workday_calendar_source.dart';
+import 'package:lgroup_app_kit/services/calendar/workday_calendar_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

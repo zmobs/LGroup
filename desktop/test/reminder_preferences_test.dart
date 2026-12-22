@@ -1,8 +1,8 @@
-import 'package:dobuilder_app_kit/modules/dashboard/application/attention_delivery.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/domain/attention_event.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/domain/attention_rule.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/domain/dashboard_metric.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/domain/reminder_preferences.dart';
+import 'package:lgroup_app_kit/modules/dashboard/application/attention_delivery.dart';
+import 'package:lgroup_app_kit/modules/dashboard/domain/attention_event.dart';
+import 'package:lgroup_app_kit/modules/dashboard/domain/attention_rule.dart';
+import 'package:lgroup_app_kit/modules/dashboard/domain/dashboard_metric.dart';
+import 'package:lgroup_app_kit/modules/dashboard/domain/reminder_preferences.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 AttentionEvent _event({AttentionDeliveryKind? delivery}) {

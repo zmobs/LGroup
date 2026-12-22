@@ -1,13 +1,13 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/data/app_config.dart';
-import 'package:dobuilder_app_kit/models/task_record.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/application/dashboard_service.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/domain/dashboard_data_source.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/domain/dashboard_panel.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/domain/dashboard_refresh_result.dart';
-import 'package:dobuilder_app_kit/modules/task/records/task_center_service.dart';
-import 'package:dobuilder_app_kit/modules/task/scheduler/task_scheduler.dart';
+import 'package:lgroup_app_kit/data/app_config.dart';
+import 'package:lgroup_app_kit/models/task_record.dart';
+import 'package:lgroup_app_kit/modules/dashboard/application/dashboard_service.dart';
+import 'package:lgroup_app_kit/modules/dashboard/domain/dashboard_data_source.dart';
+import 'package:lgroup_app_kit/modules/dashboard/domain/dashboard_panel.dart';
+import 'package:lgroup_app_kit/modules/dashboard/domain/dashboard_refresh_result.dart';
+import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
+import 'package:lgroup_app_kit/modules/task/scheduler/task_scheduler.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;

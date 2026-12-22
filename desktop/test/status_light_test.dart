@@ -1,5 +1,5 @@
-import 'package:dobuilder_app_kit/core/app_colors.dart';
-import 'package:dobuilder_app_kit/core/status_light.dart';
+import 'package:lgroup_app_kit/core/app_colors.dart';
+import 'package:lgroup_app_kit/core/status_light.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

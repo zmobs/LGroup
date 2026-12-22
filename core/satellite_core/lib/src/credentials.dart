@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_chat_core/chat_models.dart';
+import 'package:lgroup_chat_core/chat_models.dart';
 import 'package:path/path.dart' as p;
 
 import 'secret_unprotect.dart';

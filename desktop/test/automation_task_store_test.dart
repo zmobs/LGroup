@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_task_core/dobuilder_task_core.dart';
+import 'package:lgroup_task_core/lgroup_task_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

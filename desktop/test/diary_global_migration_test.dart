@@ -1,13 +1,13 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/data/diary_meta_database.dart';
-import 'package:dobuilder_app_kit/data/diary_page_index_repository.dart';
-import 'package:dobuilder_app_kit/data/diary_pages_migration.dart';
-import 'package:dobuilder_app_kit/data/diary_repository.dart';
-import 'package:dobuilder_app_kit/data/diary_tag_repository.dart';
-import 'package:dobuilder_app_kit/data/diary_topic_records.dart';
-import 'package:dobuilder_app_kit/data/diary_topic_repository.dart';
-import 'package:dobuilder_app_kit/data/diary_topic_variables.dart';
+import 'package:lgroup_app_kit/data/diary_meta_database.dart';
+import 'package:lgroup_app_kit/data/diary_page_index_repository.dart';
+import 'package:lgroup_app_kit/data/diary_pages_migration.dart';
+import 'package:lgroup_app_kit/data/diary_repository.dart';
+import 'package:lgroup_app_kit/data/diary_tag_repository.dart';
+import 'package:lgroup_app_kit/data/diary_topic_records.dart';
+import 'package:lgroup_app_kit/data/diary_topic_repository.dart';
+import 'package:lgroup_app_kit/data/diary_topic_variables.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';

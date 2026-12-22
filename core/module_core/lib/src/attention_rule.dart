@@ -1,4 +1,4 @@
-import 'package:dobuilder_reminder_core/dobuilder_reminder_core.dart';
+import 'package:lgroup_reminder_core/lgroup_reminder_core.dart';
 
 /// 条件提醒的比较方式。
 enum AttentionComparator { gte, gt, lte, lt }

@@ -40,14 +40,14 @@ rem cache unreusable and keeps growing it.
 call flutter build windows --release
 if errorlevel 1 goto :error
 
-if not exist "%BUILD_DIR%\do_builder.exe" (
+if not exist "%BUILD_DIR%\lgroup.exe" (
     echo Build output not found: %BUILD_DIR%
     goto :error
 )
 
 rem Dart code lives in data\app.so, so incremental builds often do not relink
 rem the runner exe. Stamp it so the About dialog shows this build's time.
-powershell -NoProfile -Command "(Get-Item '%BUILD_DIR%\do_builder.exe').LastWriteTime = Get-Date"
+powershell -NoProfile -Command "(Get-Item '%BUILD_DIR%\lgroup.exe').LastWriteTime = Get-Date"
 if errorlevel 1 goto :error
 
 set "BACKUP_DIR=%TEMP%\DoBuilder-release-data"

@@ -2,12 +2,12 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import 'package:dobuilder_app_kit/core/app_confirm.dart';
-import 'package:dobuilder_app_kit/core/design_tokens.dart';
-import 'package:dobuilder_app_kit/core/app_feedback.dart';
-import 'package:dobuilder_app_kit/services/chat/account_controller.dart';
-import 'package:dobuilder_app_kit/services/chat/account_service.dart';
-import 'package:dobuilder_app_kit/widgets/page_header.dart';
+import 'package:lgroup_app_kit/core/app_confirm.dart';
+import 'package:lgroup_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_kit/core/app_feedback.dart';
+import 'package:lgroup_app_kit/services/chat/account_controller.dart';
+import 'package:lgroup_app_kit/services/chat/account_service.dart';
+import 'package:lgroup_app_kit/widgets/page_header.dart';
 
 /// 组团信息：跨用户的组队/拼团公告。
 ///

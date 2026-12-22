@@ -1,4 +1,4 @@
-import 'package:dobuilder_runtime_core/dobuilder_runtime_core.dart';
+import 'package:lgroup_runtime_core/lgroup_runtime_core.dart';
 import 'package:test/test.dart';
 
 /// 迁移护栏：帧形状与迁移前逐字段一致。

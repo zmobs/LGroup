@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_core/app_core.dart';
+import 'package:lgroup_app_core/app_core.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 

@@ -1,4 +1,4 @@
-import 'package:do_builder/screens/music_player_page.dart';
+import 'package:lgroup/screens/music_player_page.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

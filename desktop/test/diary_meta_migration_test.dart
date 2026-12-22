@@ -1,7 +1,7 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/data/diary_meta_database.dart';
-import 'package:dobuilder_app_kit/models/diary_tagging.dart';
+import 'package:lgroup_app_kit/data/diary_meta_database.dart';
+import 'package:lgroup_app_kit/models/diary_tagging.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';

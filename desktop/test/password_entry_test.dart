@@ -1,6 +1,6 @@
-import 'package:dobuilder_app_kit/data/app_database.dart';
-import 'package:dobuilder_app_kit/data/password_repository.dart';
-import 'package:dobuilder_app_kit/models/password_entry.dart';
+import 'package:lgroup_app_kit/data/app_database.dart';
+import 'package:lgroup_app_kit/data/password_repository.dart';
+import 'package:lgroup_app_kit/models/password_entry.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 

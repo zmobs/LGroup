@@ -1,4 +1,4 @@
-import 'package:dobuilder_plugin_core/plugin_core.dart';
+import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:test/test.dart';
 
 void main() {

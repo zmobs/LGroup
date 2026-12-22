@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:dobuilder_chat_core/dobuilder_chat_core.dart';
+import 'package:lgroup_chat_core/lgroup_chat_core.dart';
 
 /// daemon 侧局域网直连宿主：beacon 广播 + 票据门禁 ws 服务端。
 ///

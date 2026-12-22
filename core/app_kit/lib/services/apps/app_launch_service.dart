@@ -1,4 +1,4 @@
-import 'package:dobuilder_app_core/app_core.dart';
+import 'package:lgroup_app_core/app_core.dart';
 
 import 'app_catalog_store.dart';
 

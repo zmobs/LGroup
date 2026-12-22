@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:dobuilder_vision_core/dobuilder_vision_core.dart';
+import 'package:lgroup_vision_core/lgroup_vision_core.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../core/design_tokens.dart';

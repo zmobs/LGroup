@@ -1,6 +1,6 @@
-import 'package:dobuilder_app_kit/core/theme.dart';
-import 'package:dobuilder_app_kit/services/chat/pairing_service.dart';
-import 'package:dobuilder_app_kit/widgets/install_command_panel.dart';
+import 'package:lgroup_app_kit/core/theme.dart';
+import 'package:lgroup_app_kit/services/chat/pairing_service.dart';
+import 'package:lgroup_app_kit/widgets/install_command_panel.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';

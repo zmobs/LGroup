@@ -1,6 +1,6 @@
-import 'package:dobuilder_app_kit/core/nav_sections.dart';
-import 'package:dobuilder_app_kit/data/password_repository.dart';
-import 'package:dobuilder_app_kit/models/password_entry.dart';
+import 'package:lgroup_app_kit/core/nav_sections.dart';
+import 'package:lgroup_app_kit/data/password_repository.dart';
+import 'package:lgroup_app_kit/models/password_entry.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/app_flow_harness.dart';

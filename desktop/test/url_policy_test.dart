@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/services/automation/url_policy.dart';
+import 'package:lgroup_app_kit/services/automation/url_policy.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

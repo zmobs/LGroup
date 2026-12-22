@@ -1,4 +1,4 @@
-import 'package:dobuilder_app_kit/services/chat/remote_bot_agent.dart';
+import 'package:lgroup_app_kit/services/chat/remote_bot_agent.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// `device_command` 的解释器按目标平台选择：Windows 分身没有预装 bash，

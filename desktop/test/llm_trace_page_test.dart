@@ -1,7 +1,7 @@
-import 'package:dobuilder_app_kit/core/theme.dart';
-import 'package:dobuilder_app_kit/models/llm_usage.dart';
-import 'package:do_builder/screens/llm_trace_page.dart';
-import 'package:dobuilder_app_kit/services/llm/llm_trace.dart';
+import 'package:lgroup_app_kit/core/theme.dart';
+import 'package:lgroup_app_kit/models/llm_usage.dart';
+import 'package:lgroup/screens/llm_trace_page.dart';
+import 'package:lgroup_app_kit/services/llm/llm_trace.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

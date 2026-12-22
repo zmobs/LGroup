@@ -1,4 +1,4 @@
-import 'package:dobuilder_capability_core/capability_core.dart';
+import 'package:lgroup_capability_core/capability_core.dart';
 import 'package:test/test.dart';
 
 CapabilitySpec _spec({

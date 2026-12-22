@@ -1,9 +1,9 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/data/app_config.dart';
-import 'package:dobuilder_app_kit/models/quick_tool.dart';
-import 'package:dobuilder_app_kit/services/quick_tools_service.dart';
-import 'package:dobuilder_app_kit/widgets/quick_tools_dialogs.dart';
+import 'package:lgroup_app_kit/data/app_config.dart';
+import 'package:lgroup_app_kit/models/quick_tool.dart';
+import 'package:lgroup_app_kit/services/quick_tools_service.dart';
+import 'package:lgroup_app_kit/widgets/quick_tools_dialogs.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

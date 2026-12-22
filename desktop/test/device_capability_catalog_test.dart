@@ -1,6 +1,6 @@
-import 'package:dobuilder_app_kit/services/capability/device_capability_catalog.dart';
-import 'package:dobuilder_capability_core/capability_core.dart';
-import 'package:dobuilder_chat_core/dobuilder_chat_core.dart';
+import 'package:lgroup_app_kit/services/capability/device_capability_catalog.dart';
+import 'package:lgroup_capability_core/capability_core.dart';
+import 'package:lgroup_chat_core/lgroup_chat_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// 主力端能力手册由设备快照合并而来。这里守住平台兼容性的两个维度：

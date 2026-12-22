@@ -1,16 +1,16 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/data/diary_meta_database.dart';
-import 'package:dobuilder_app_kit/data/diary_reminder_markdown.dart';
-import 'package:dobuilder_app_kit/data/diary_reminder_migration.dart';
-import 'package:dobuilder_app_kit/data/diary_reminder_repository.dart';
-import 'package:dobuilder_app_kit/data/diary_reminder_state_store.dart';
-import 'package:dobuilder_app_kit/data/diary_repository.dart';
-import 'package:dobuilder_app_kit/models/diary_reminder.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/application/reminder_service.dart';
-import 'package:dobuilder_app_kit/modules/task/records/task_center_service.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/presentation/reminders/reminder_banner.dart';
+import 'package:lgroup_app_kit/data/diary_meta_database.dart';
+import 'package:lgroup_app_kit/data/diary_reminder_markdown.dart';
+import 'package:lgroup_app_kit/data/diary_reminder_migration.dart';
+import 'package:lgroup_app_kit/data/diary_reminder_repository.dart';
+import 'package:lgroup_app_kit/data/diary_reminder_state_store.dart';
+import 'package:lgroup_app_kit/data/diary_repository.dart';
+import 'package:lgroup_app_kit/models/diary_reminder.dart';
+import 'package:lgroup_app_kit/modules/dashboard/application/reminder_service.dart';
+import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
+import 'package:lgroup_app_kit/modules/dashboard/presentation/reminders/reminder_banner.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;

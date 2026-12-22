@@ -1,10 +1,10 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/data/diary_meta_database.dart';
-import 'package:dobuilder_app_kit/data/diary_page_index_repository.dart';
-import 'package:dobuilder_app_kit/data/diary_tag_repository.dart';
-import 'package:dobuilder_app_kit/data/diary_tag_search.dart';
-import 'package:do_builder/screens/diary_tag_dialogs.dart';
+import 'package:lgroup_app_kit/data/diary_meta_database.dart';
+import 'package:lgroup_app_kit/data/diary_page_index_repository.dart';
+import 'package:lgroup_app_kit/data/diary_tag_repository.dart';
+import 'package:lgroup_app_kit/data/diary_tag_search.dart';
+import 'package:lgroup/screens/diary_tag_dialogs.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';

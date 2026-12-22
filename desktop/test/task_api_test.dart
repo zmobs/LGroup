@@ -1,9 +1,9 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/services/apps/app_invocation_service.dart';
-import 'package:dobuilder_app_kit/services/apps/app_manager_service.dart';
-import 'package:dobuilder_app_kit/services/automation/task_api.dart';
-import 'package:dobuilder_app_kit/services/automation/url_policy.dart';
+import 'package:lgroup_app_kit/services/apps/app_invocation_service.dart';
+import 'package:lgroup_app_kit/services/apps/app_manager_service.dart';
+import 'package:lgroup_app_kit/services/automation/task_api.dart';
+import 'package:lgroup_app_kit/services/automation/url_policy.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';

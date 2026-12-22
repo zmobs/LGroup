@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'package:dobuilder_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_kit/core/design_tokens.dart';
 
 /// 桌面主终端待机提示条。
 ///

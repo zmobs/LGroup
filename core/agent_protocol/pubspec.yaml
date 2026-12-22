@@ -1,4 +1,4 @@
-name: dobuilder_agent_protocol
+name: lgroup_agent_protocol
 description: "控制面线协议与实例目录约定的共享契约：worker 端与主终端客户端共用一份。"
 publish_to: none
 version: 0.1.0

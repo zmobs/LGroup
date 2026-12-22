@@ -1,7 +1,7 @@
-import 'package:dobuilder_app_kit/models/agent_task_record.dart';
-import 'package:dobuilder_app_kit/services/chat/runtime_task_feed_adapter.dart';
-import 'package:dobuilder_runtime_core/dobuilder_runtime_core.dart';
-import 'package:dobuilder_task_core/dobuilder_task_core.dart';
+import 'package:lgroup_app_kit/models/agent_task_record.dart';
+import 'package:lgroup_app_kit/services/chat/runtime_task_feed_adapter.dart';
+import 'package:lgroup_runtime_core/lgroup_runtime_core.dart';
+import 'package:lgroup_task_core/lgroup_task_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 AgentTask _task(String id) => AgentTask(

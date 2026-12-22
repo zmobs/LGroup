@@ -1,7 +1,7 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/services/chat/bot_capability_catalog.dart';
-import 'package:dobuilder_app_kit/services/chat/bot_capability_settings.dart';
+import 'package:lgroup_app_kit/services/chat/bot_capability_catalog.dart';
+import 'package:lgroup_app_kit/services/chat/bot_capability_settings.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

@@ -1,6 +1,6 @@
-import 'package:do_builder/composition/plugin_registry.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_actions.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_descriptor.dart';
+import 'package:lgroup/composition/plugin_registry.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_actions.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_descriptor.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

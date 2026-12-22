@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:dobuilder_chat_core/dobuilder_chat_core.dart';
+import 'package:lgroup_chat_core/lgroup_chat_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// 帧清单守卫：`ChatService` 的入站 switch 必须与 `ChatFrame.inbound` 一致。

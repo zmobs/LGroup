@@ -1,4 +1,4 @@
-import 'package:dobuilder_chat_core/dobuilder_chat_core.dart';
+import 'package:lgroup_chat_core/lgroup_chat_core.dart';
 import 'package:flutter/foundation.dart' show Listenable;
 
 /// UI 面对的聊天能力面。

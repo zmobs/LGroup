@@ -1,5 +1,5 @@
-import 'package:dobuilder_app_kit/services/js_console/js_console_service.dart';
-import 'package:dobuilder_app_kit/widgets/js_console_panel.dart';
+import 'package:lgroup_app_kit/services/js_console/js_console_service.dart';
+import 'package:lgroup_app_kit/widgets/js_console_panel.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';

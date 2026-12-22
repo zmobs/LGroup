@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:dobuilder_vault_access_core/vault_access_core.dart';
+import 'package:lgroup_vault_access_core/vault_access_core.dart';
 import 'package:test/test.dart';
 
 import 'support/fake_vault_server.dart';

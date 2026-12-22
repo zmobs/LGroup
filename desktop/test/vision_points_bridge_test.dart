@@ -1,11 +1,11 @@
 import 'dart:io';
 
-import 'package:do_builder/composition/vision_points_bridge.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/application/vision_service.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_host.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_package_assets.dart';
-import 'package:dobuilder_calendar_core/dobuilder_calendar_core.dart';
-import 'package:dobuilder_plugin_core/plugin_core.dart';
+import 'package:lgroup/composition/vision_points_bridge.dart';
+import 'package:lgroup_app_kit/modules/dashboard/application/vision_service.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_host.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_package_assets.dart';
+import 'package:lgroup_calendar_core/lgroup_calendar_core.dart';
+import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// P3 验收：卸载插件后其观测点从注册表消失并停止采集。

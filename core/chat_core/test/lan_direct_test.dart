@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:dobuilder_chat_core/dobuilder_chat_core.dart';
+import 'package:lgroup_chat_core/lgroup_chat_core.dart';
 import 'package:test/test.dart';
 
 /// 等待 [condition] 成立；超时后直接返回（断言交给 expect）。

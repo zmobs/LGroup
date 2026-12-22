@@ -3,8 +3,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
-import 'package:dobuilder_app_kit/services/git_status_service.dart';
-import 'package:dobuilder_app_kit/services/source_fingerprint_service.dart';
+import 'package:lgroup_app_kit/services/git_status_service.dart';
+import 'package:lgroup_app_kit/services/source_fingerprint_service.dart';
 
 /// 可配置的假 Git：只回放固定输出，避免测试依赖真实仓库。
 class _FakeGitRunner implements GitProcessRunner {

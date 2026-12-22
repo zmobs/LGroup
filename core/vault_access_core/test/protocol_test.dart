@@ -1,4 +1,4 @@
-import 'package:dobuilder_vault_access_core/vault_access_core.dart';
+import 'package:lgroup_vault_access_core/vault_access_core.dart';
 import 'package:test/test.dart';
 
 void main() {

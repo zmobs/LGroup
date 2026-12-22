@@ -2,18 +2,18 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import 'package:dobuilder_app_kit/core/app_confirm.dart';
-import 'package:dobuilder_app_kit/core/app_feedback.dart';
-import 'package:dobuilder_app_kit/core/app_logger.dart';
-import 'package:dobuilder_app_kit/core/design_tokens.dart';
-import 'package:dobuilder_app_kit/data/password_repository.dart';
-import 'package:dobuilder_app_kit/models/password_entry.dart';
-import 'package:dobuilder_app_kit/models/vault_basis.dart';
-import 'package:dobuilder_app_kit/services/vault/vault_folder_service.dart';
-import 'package:dobuilder_app_kit/widgets/page_header.dart';
-import 'package:dobuilder_app_kit/widgets/vault_folder_import.dart';
-import 'package:dobuilder_app_kit/widgets/vault_mixed_list.dart';
-import 'package:dobuilder_app_kit/widgets/vault_name_dialog.dart';
+import 'package:lgroup_app_kit/core/app_confirm.dart';
+import 'package:lgroup_app_kit/core/app_feedback.dart';
+import 'package:lgroup_app_kit/core/app_logger.dart';
+import 'package:lgroup_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_kit/data/password_repository.dart';
+import 'package:lgroup_app_kit/models/password_entry.dart';
+import 'package:lgroup_app_kit/models/vault_basis.dart';
+import 'package:lgroup_app_kit/services/vault/vault_folder_service.dart';
+import 'package:lgroup_app_kit/widgets/page_header.dart';
+import 'package:lgroup_app_kit/widgets/vault_folder_import.dart';
+import 'package:lgroup_app_kit/widgets/vault_mixed_list.dart';
+import 'package:lgroup_app_kit/widgets/vault_name_dialog.dart';
 
 import 'asset_detail_view.dart';
 

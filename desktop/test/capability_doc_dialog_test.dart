@@ -1,5 +1,5 @@
-import 'package:dobuilder_app_kit/widgets/capability_doc_dialog.dart';
-import 'package:dobuilder_capability_core/capability_core.dart';
+import 'package:lgroup_app_kit/widgets/capability_doc_dialog.dart';
+import 'package:lgroup_capability_core/capability_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

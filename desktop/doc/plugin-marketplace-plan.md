@@ -212,7 +212,8 @@ v1 只开放这些（脚本桥统一走 `PluginScriptConfig`，权限判定集�
 | `plugin.notify(title, body)` | 需要 `permissions: ["notifications"]`；走宿主通知出口（当前为系统通知 + 日志），标题 ≤80、正文 ≤2000 | 需声明 |
 | `plugin.log(level, message)` | 写 AppLogger，带插件 id | 总是 |
 | `diary.read` / `tasks.read` | 只读、按天/按 id；尚未开放脚本 API | 预留 |
-| `files` / `process` / `native` / `clipboard` | 只接受声明，v1 没有执行 API；调用会被拒绝并写警告日志 | 仅声明 |
+| `files` / `process` / `clipboard` | 只接受声明，v1 没有执行 API；调用会被拒绝并写警告日志 | 仅声明 |
+| `native` | 官方 sidecar 的执行门槛：manifest 声明 `native` 后可用 `native.start/call/stop/status`；只对 `com.dobuilder.*` + 市场签名开放，不等同沙盒 | 官方 sidecar |
 
 **不开放**：`fetch`、`setTimeout`（宿主提供 `sleep` 需另议）、文件系统、进程/命令、任意宿主对话框、终端凭据、保险箱、设置写入。
 **配额**：单次动作 10s / 32MB、单次宿主调用 100 次、网络响应 2MB；每插件每天调用次数、崩溃 3 次自动停用仍待补。
@@ -287,7 +288,7 @@ v1 只开放这些（脚本桥统一走 `PluginScriptConfig`，权限判定集�
 
 ### Step 1：把目录下沉到纯 Dart 包（2~3 人日）
 
-新建 `packages/plugin_core`（`dobuilder_plugin_core`）：
+新建 `packages/plugin_core`（`lgroup_plugin_core`）：
 - `PluginManifest` / `PluginAction` / `PluginPermission` / `PluginCompatibility` 模型；
 - 版本与 semver 比较、`apiVersion` / `minAppVersion` 校验；
 - 包校验（SHA256、签名接口）、安装态模型；

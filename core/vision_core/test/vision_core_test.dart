@@ -1,5 +1,5 @@
-import 'package:dobuilder_calendar_core/dobuilder_calendar_core.dart';
-import 'package:dobuilder_vision_core/dobuilder_vision_core.dart';
+import 'package:lgroup_calendar_core/lgroup_calendar_core.dart';
+import 'package:lgroup_vision_core/lgroup_vision_core.dart';
 import 'package:test/test.dart';
 
 ObservationPoint _point() {

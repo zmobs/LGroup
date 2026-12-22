@@ -1,6 +1,6 @@
-import 'package:dobuilder_app_kit/services/vault/vault_cli_usage.dart';
-import 'package:dobuilder_app_kit/widgets/vault_countdown.dart';
-import 'package:dobuilder_vault_access_core/vault_access_core.dart';
+import 'package:lgroup_app_kit/services/vault/vault_cli_usage.dart';
+import 'package:lgroup_app_kit/widgets/vault_countdown.dart';
+import 'package:lgroup_vault_access_core/vault_access_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

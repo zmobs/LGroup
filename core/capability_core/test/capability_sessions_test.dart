@@ -1,4 +1,4 @@
-import 'package:dobuilder_capability_core/capability_core.dart';
+import 'package:lgroup_capability_core/capability_core.dart';
 import 'package:test/test.dart';
 
 /// 有状态能力的一次可控实现：状态由测试直接改。

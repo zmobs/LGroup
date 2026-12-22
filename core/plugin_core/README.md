@@ -1,4 +1,4 @@
-# dobuilder_plugin_core
+# lgroup_plugin_core
 
 LGroup 插件的**声明**模型（纯 Dart）：manifest、UI 文档、组件白名单、兼容性与校验。
 

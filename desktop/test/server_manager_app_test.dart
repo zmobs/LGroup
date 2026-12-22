@@ -1,4 +1,4 @@
-import 'package:dobuilder_app_core/app_core.dart';
+import 'package:lgroup_app_core/app_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/app_catalog_fixture.dart';

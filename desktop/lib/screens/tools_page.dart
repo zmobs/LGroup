@@ -1,30 +1,30 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:dobuilder_plugin_core/plugin_core.dart';
+import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:flutter/material.dart';
 
 import '../composition/plugin_registry.dart';
 
-import 'package:dobuilder_app_kit/core/app_feedback.dart';
-import 'package:dobuilder_app_kit/core/app_logger.dart';
-import 'package:dobuilder_app_kit/core/design_tokens.dart';
-import 'package:dobuilder_app_kit/core/terminal_platforms.dart';
-import 'package:dobuilder_app_kit/services/desktop_notification_service.dart';
-import 'package:dobuilder_app_kit/services/plugins/app_plugin.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_action.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_catalog_service.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_descriptor.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_dispatchers.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_host.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_host_policy.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_http_client.dart';
-import 'package:dobuilder_app_kit/widgets/empty_state.dart';
-import 'package:dobuilder_app_kit/widgets/page_header.dart';
-import 'package:dobuilder_app_kit/widgets/plugin_manager_dialog.dart';
-import 'package:dobuilder_app_kit/widgets/plugin_market_dialog.dart';
-import 'package:dobuilder_app_kit/widgets/plugin_ui/plugin_page_host.dart';
-import 'package:dobuilder_app_kit/widgets/plugin_ui/plugin_script_page_host.dart';
+import 'package:lgroup_app_kit/core/app_feedback.dart';
+import 'package:lgroup_app_kit/core/app_logger.dart';
+import 'package:lgroup_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_kit/core/terminal_platforms.dart';
+import 'package:lgroup_app_kit/services/desktop_notification_service.dart';
+import 'package:lgroup_app_kit/services/plugins/app_plugin.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_catalog_service.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_descriptor.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_dispatchers.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_host.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_host_policy.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_http_client.dart';
+import 'package:lgroup_app_kit/widgets/empty_state.dart';
+import 'package:lgroup_app_kit/widgets/page_header.dart';
+import 'package:lgroup_app_kit/widgets/plugin_manager_dialog.dart';
+import 'package:lgroup_app_kit/widgets/plugin_market_dialog.dart';
+import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_page_host.dart';
+import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_script_page_host.dart';
 
 /// 允许外部（例如顶部快捷入口）请求插件页打开指定插件。
 class ToolsPageController {

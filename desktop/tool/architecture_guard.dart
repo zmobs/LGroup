@@ -33,7 +33,7 @@ const Map<String, String> architectureRules = {
   'reexport-shim': '不允许只含 export 的转发文件：同一个类型只保留一个入口路径',
   'module-purity': 'modules/task 只做调度与执行记录，不得 import 界面层或其他业务模块',
   'layer-pure-dart': 'models/ 与 data/ 不引入 Flutter，为无头端复用保留可能',
-  'package-boundary': '共享 Flutter 层（app_kit）不得反向依赖主应用（package:do_builder）',
+  'package-boundary': '共享 Flutter 层（app_kit）不得反向依赖主应用（package:lgroup）',
 };
 
 /// 目录 → 层号，数字越小越底层。
@@ -91,8 +91,8 @@ const Set<String> layerPureDartAllowList = {
   '../core/app_kit/lib/data/app_config.dart',
 };
 
-/// 本包名，用于解析 `package:do_builder/...` 形式的 import。
-const String _packageName = 'do_builder';
+/// 本包名，用于解析 `package:lgroup/...` 形式的 import。
+const String _packageName = 'lgroup';
 
 final RegExp _directive = RegExp(
   r"""^\s*(import|export)\s+'([^']+)'""",
@@ -365,7 +365,7 @@ String _reportPrefix(Directory root, [String? override]) {
 /// 反向依赖门禁：`root` 下不允许 import [packages] 里的包。
 ///
 /// 用来守住「共享层不得依赖主应用」：`../core/app_kit` 一旦 import
-/// `package:do_builder/...`，就会形成包级环，也意味着有人把界面层的东西塞回共享层。
+/// `package:lgroup/...`，就会形成包级环，也意味着有人把界面层的东西塞回共享层。
 List<ArchitectureViolation> scanForbiddenImports(
   Directory root, {
   required Set<String> packages,

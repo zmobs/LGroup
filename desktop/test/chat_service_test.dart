@@ -1,11 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/models/chat_models.dart';
-import 'package:dobuilder_app_kit/modules/task/records/task_center_service.dart';
-import 'package:dobuilder_app_kit/services/chat/chat_bot_runner.dart';
-import 'package:dobuilder_app_kit/services/chat/chat_service.dart';
-import 'package:dobuilder_app_kit/services/chat/command_reviewer.dart';
+import 'package:lgroup_app_kit/models/chat_models.dart';
+import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
+import 'package:lgroup_app_kit/services/chat/chat_bot_runner.dart';
+import 'package:lgroup_app_kit/services/chat/chat_service.dart';
+import 'package:lgroup_app_kit/services/chat/command_reviewer.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fake_chat_server.dart';

@@ -1,11 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:do_builder/composition/plugin_registry.dart';
-import 'package:dobuilder_app_kit/core/terminal_platforms.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_actions.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_descriptor.dart';
-import 'package:dobuilder_plugin_core/plugin_core.dart';
+import 'package:lgroup/composition/plugin_registry.dart';
+import 'package:lgroup_app_kit/core/terminal_platforms.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_actions.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_descriptor.dart';
+import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/plugin_source.dart';

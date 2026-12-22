@@ -1,4 +1,4 @@
-import 'package:dobuilder_chat_core/dobuilder_chat_core.dart';
+import 'package:lgroup_chat_core/lgroup_chat_core.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../core/chat_logger_adapter.dart';
@@ -11,7 +11,7 @@ import 'chat_settings_service.dart';
 import 'chat_usage_service.dart';
 
 /// 聊天连接的状态机与异常已随会话进 core；这里 re-export 让既有 import 不变。
-export 'package:dobuilder_chat_core/dobuilder_chat_core.dart'
+export 'package:lgroup_chat_core/lgroup_chat_core.dart'
     show ChatConnectionState, ChatException, kChatMaxUploadBytes;
 
 /// 终端聊天室的 Flutter 宿主装配。

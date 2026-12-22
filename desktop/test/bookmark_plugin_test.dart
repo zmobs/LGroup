@@ -1,12 +1,12 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/data/app_config.dart';
-import 'package:dobuilder_app_kit/models/quick_tool.dart';
-import 'package:dobuilder_app_kit/models/web_bookmark.dart';
-import 'package:dobuilder_app_kit/services/plugins/bookmark_icon_service.dart';
-import 'package:dobuilder_app_kit/services/plugins/bookmark_service.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_descriptor.dart';
-import 'package:dobuilder_app_kit/services/quick_tool_providers.dart';
+import 'package:lgroup_app_kit/data/app_config.dart';
+import 'package:lgroup_app_kit/models/quick_tool.dart';
+import 'package:lgroup_app_kit/models/web_bookmark.dart';
+import 'package:lgroup_app_kit/services/plugins/bookmark_icon_service.dart';
+import 'package:lgroup_app_kit/services/plugins/bookmark_service.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_descriptor.dart';
+import 'package:lgroup_app_kit/services/quick_tool_providers.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';

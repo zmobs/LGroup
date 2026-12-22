@@ -111,11 +111,11 @@ YYYY-MM-DD HH:MM:SS.mmm [级别] [模块Tag] 消息
   和「快捷入口跳错分区」都是下标硬编码漂移导致的。
 - **共享 Flutter 层在 `core/app_kit`**：`core` / `models` / `data` / `services` /
   `widgets` / `modules` 与依赖容器 `composition/app_scope.dart` 都在这里，包名
-  `dobuilder_app_kit`。`lib/` 只放主终端入口（`main.dart` / `app.dart` /
+  `lgroup_app_kit`。`lib/` 只放主终端入口（`main.dart` / `app.dart` /
   `main_agent.dart`）、`screens/` 和需要引用页面的装配清单
   （`composition/{plugin_registry,dashboard_catalog,dashboard_contributions,plugin_dashboard_bridge}.dart`）。
   新增基础能力先判断它属于「主终端独有界面」还是「两端共用」：共用的放 app_kit。
-  app_kit **不得** import `package:do_builder/`（`package-boundary` 规则 +
+  app_kit **不得** import `package:lgroup/`（`package-boundary` 规则 +
   `core/app_kit/test/no_app_import_test.dart`），否则会形成包级环。
 - **架构边界有门禁**：分层方向、转发垫片、`modules/task` 纯度、`models`/`data` 的
   Flutter 纯度由 `tool/architecture_guard.dart` 检查，`test/architecture_gate_test.dart`
@@ -229,7 +229,7 @@ powershell -NoProfile -File tool/install_build_watch.ps1 -Uninstall
 
 ### 提醒中心内核（CLI 优先）
 
-提醒的模型、存储与用例在纯 Dart 包 `core/reminder_core`（`dobuilder_reminder_core`），
+提醒的模型、存储与用例在纯 Dart 包 `core/reminder_core`（`lgroup_reminder_core`），
 Flutter 的「提醒」（内核仍叫提醒中心）只是它的一个客户端；外部应用用 `remind` CLI，不需要知道数据目录与 JSON 编码。
 
 - 存储：`<数据目录>/reminders/reminders.json`（跨进程锁 + 原子替换），不依赖 SQLite，
@@ -346,7 +346,7 @@ Flutter 的「提醒」（内核仍叫提醒中心）只是它的一个客户端
   `dart compile exe`**，否则设备永远上报裸语义版本，主终端分不清新旧构建。
 - 部署与自检见 `doc/agent-deploy.md`。`doc/headless-agent-architecture.md` 是后续把
   `agent/` 再拆成独立包的**设计稿**，不是当前结构；改动以 `agent/` 代码为准。
-- 聊天内核在纯 Dart 包 `core/chat_core`（`dobuilder_chat_core`）：聊天室模型、协议帧、
+- 聊天内核在纯 Dart 包 `core/chat_core`（`lgroup_chat_core`）：聊天室模型、协议帧、
   连接与传输，主力端、分身 UI 与 daemon 共用同一份。门禁（CI 的 `chat_core` job）：
   ```
   cd core/chat_core && dart pub get && dart format --output=none --set-exit-if-changed . && dart analyze && dart test
@@ -354,7 +354,7 @@ Flutter 的「提醒」（内核仍叫提醒中心）只是它的一个客户端
   `test/no_flutter_import_test.dart` 守护反向依赖：出现 Flutter / 主力端 import 即失败。
   主仓 `lib/models/chat_models.dart` 只是 re-export 转发。实施方案见 `doc/chat-core-ipc-plan.md`。
 
-- 应用目录在纯 Dart 包 `core/app_core`（`dobuilder_app_core`）：`ManagedApp` /
+- 应用目录在纯 Dart 包 `core/app_core`（`lgroup_app_core`）：`ManagedApp` /
   `AppInvokeSpec` / `kManagedAppCatalog` / 安装检测 / 受控启动，Flutter 的
   `AppManagerService` 与无头 `agent/` 共用同一份，避免「UI 加了应用、CLI 看不到」。
   `app.open` 只接受目录里 `launchable=true` 的应用 id，不接受路径/命令；新增可启动应用
@@ -364,7 +364,7 @@ Flutter 的「提醒」（内核仍叫提醒中心）只是它的一个客户端
   ```
   `test/no_flutter_import_test.dart` 守护反向依赖。
 
-- 任务契约在纯 Dart 包 `core/task_core`（`dobuilder_task_core`）：`TaskState` /
+- 任务契约在纯 Dart 包 `core/task_core`（`lgroup_task_core`）：`TaskState` /
   `TaskKind` / `TaskScope` / `TaskEntry` / `TaskSnapshot`，是 `tasks.list`、控制面
   `tasks`、机器人能力与分身控制台共用的**唯一** JSON 形状。主终端 `lib/models/
   device_task_snapshot.dart` 只是转发（保留本机运行态 `DeviceRuntimeStatus`），
@@ -380,7 +380,7 @@ Flutter 的「提醒」（内核仍叫提醒中心）只是它的一个客户端
   cd core/task_core && dart pub get && dart format --output=none --set-exit-if-changed . && dart analyze && dart test
   ```
 
-- 分身版本巡检在纯 Dart 包 `core/satellite_core`（`dobuilder_satellite_core`）：
+- 分身版本巡检在纯 Dart 包 `core/satellite_core`（`lgroup_satellite_core`）：
   产物索引客户端、`runningCommitOf` / `resolveDeviceDrift` 判定、主终端凭据解析
   （Windows DPAPI）与 `dobuilder-version` CLI。终端设备详情与 CLI 共用同一份口径；
   根包不再保留转发垫片（架构门禁禁止），调用方直接 import 该包。只比 commit SHA，
@@ -392,7 +392,7 @@ Flutter 的「提醒」（内核仍叫提醒中心）只是它的一个客户端
   ```
   构建 CLI 用 `scripts/build_version_cli.ps1` / `.sh`（产物 `dist/version/`），不要手敲 `dart compile exe`。
 
-- 能力模块在纯 Dart 包 `core/capability_core`（`dobuilder_capability_core`）：
+- 能力模块在纯 Dart 包 `core/capability_core`（`lgroup_capability_core`）：
   `CapabilitySpec` / `CapabilityDescriptor` / `CapabilityRegistry` / `CapabilityHost`
   与文档渲染器，daemon（`agent/lib/src/capability/`）与 Flutter（`BotCapabilities`、
   能力文档导出）共用同一份描述与可用性口径。这套能力契约对外叫 **cube**（能力魔方）；
@@ -433,7 +433,7 @@ Flutter 的「提醒」（内核仍叫提醒中心）只是它的一个客户端
   cd core/capability_core && dart pub get && dart format --output=none --set-exit-if-changed . && dart analyze && dart test
   ```
 
-- 分身执行内核在纯 Dart 包 `core/runtime_core`（`dobuilder_runtime_core`）：
+- 分身执行内核在纯 Dart 包 `core/runtime_core`（`lgroup_runtime_core`）：
   `AgentCapability` / `AgentCapabilities`（声明 + 执行器 + 双重白名单）、`protocol`
   帧与 `RuntimeEndpointInfo`、`AgentWsClient`（`RuntimeConnectionConfig` + `ChatLogger`）、
   `PairingClient` / `CredentialCipher`、`AgentTaskFeed` / `AgentBotRegistry`。

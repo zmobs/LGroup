@@ -1,4 +1,4 @@
-import 'package:dobuilder_task_core/dobuilder_task_core.dart';
+import 'package:lgroup_task_core/lgroup_task_core.dart';
 
 /// 分身任务工作台的记录模型。
 ///

@@ -1,9 +1,9 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/modules/dashboard/application/reminder_service.dart';
-import 'package:dobuilder_reminder_core/dobuilder_reminder_core.dart';
-import 'package:dobuilder_app_kit/modules/task/records/task_center_service.dart';
-import 'package:dobuilder_app_kit/modules/task/scheduler/task_scheduler.dart';
+import 'package:lgroup_app_kit/modules/dashboard/application/reminder_service.dart';
+import 'package:lgroup_reminder_core/lgroup_reminder_core.dart';
+import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
+import 'package:lgroup_app_kit/modules/task/scheduler/task_scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 

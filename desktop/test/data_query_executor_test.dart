@@ -1,4 +1,4 @@
-import 'package:dobuilder_app_kit/services/data_query/data_query_executor.dart';
+import 'package:lgroup_app_kit/services/data_query/data_query_executor.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

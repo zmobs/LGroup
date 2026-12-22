@@ -1,6 +1,6 @@
 import 'dart:ui' as ui;
 
-import 'package:dobuilder_app_kit/services/screen_capture_service.dart';
+import 'package:lgroup_app_kit/services/screen_capture_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

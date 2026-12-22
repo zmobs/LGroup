@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:dobuilder_chat_core/dobuilder_chat_core.dart';
+import 'package:lgroup_chat_core/lgroup_chat_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// 只读查询领域名单在 chat_core 与 server 两处必须一致。

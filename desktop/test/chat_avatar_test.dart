@@ -1,6 +1,6 @@
-import 'package:dobuilder_app_kit/widgets/chat_avatar_picker.dart';
-import 'package:dobuilder_app_kit/widgets/chat_avatar_presets.dart';
-import 'package:dobuilder_app_kit/widgets/chat_name_avatar.dart';
+import 'package:lgroup_app_kit/widgets/chat_avatar_picker.dart';
+import 'package:lgroup_app_kit/widgets/chat_avatar_presets.dart';
+import 'package:lgroup_app_kit/widgets/chat_name_avatar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';

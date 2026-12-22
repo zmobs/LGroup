@@ -1,10 +1,10 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/data/agent_memory_store.dart';
-import 'package:dobuilder_app_kit/models/llm_agent.dart';
-import 'package:dobuilder_app_kit/models/llm_config.dart';
-import 'package:dobuilder_app_kit/services/chat/agent_memory_distiller.dart';
-import 'package:dobuilder_app_kit/services/llm/llm_service.dart';
+import 'package:lgroup_app_kit/data/agent_memory_store.dart';
+import 'package:lgroup_app_kit/models/llm_agent.dart';
+import 'package:lgroup_app_kit/models/llm_config.dart';
+import 'package:lgroup_app_kit/services/chat/agent_memory_distiller.dart';
+import 'package:lgroup_app_kit/services/llm/llm_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

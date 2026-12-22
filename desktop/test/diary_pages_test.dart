@@ -1,4 +1,4 @@
-import 'package:dobuilder_app_kit/data/diary_pages.dart';
+import 'package:lgroup_app_kit/data/diary_pages.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

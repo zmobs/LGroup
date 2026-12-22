@@ -1,7 +1,7 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/models/chat_models.dart';
-import 'package:dobuilder_app_kit/services/chat/chat_credentials_store.dart';
+import 'package:lgroup_app_kit/models/chat_models.dart';
+import 'package:lgroup_app_kit/services/chat/chat_credentials_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

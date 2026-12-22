@@ -1,11 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:do_builder/screens/account_page.dart';
-import 'package:dobuilder_app_kit/services/chat/account_controller.dart';
-import 'package:dobuilder_app_kit/services/chat/account_service.dart';
-import 'package:dobuilder_app_kit/services/chat/local_totp_record.dart';
-import 'package:dobuilder_app_kit/services/chat/terminal_provision_service.dart';
+import 'package:lgroup/screens/account_page.dart';
+import 'package:lgroup_app_kit/services/chat/account_controller.dart';
+import 'package:lgroup_app_kit/services/chat/account_service.dart';
+import 'package:lgroup_app_kit/services/chat/local_totp_record.dart';
+import 'package:lgroup_app_kit/services/chat/terminal_provision_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;

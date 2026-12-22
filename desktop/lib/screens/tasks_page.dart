@@ -2,19 +2,19 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import 'package:dobuilder_app_kit/core/app_confirm.dart';
-import 'package:dobuilder_app_kit/core/app_feedback.dart';
-import 'package:dobuilder_app_kit/core/app_logger.dart';
-import 'package:dobuilder_app_kit/core/design_tokens.dart';
-import 'package:dobuilder_app_kit/models/task_record.dart';
-import 'package:dobuilder_app_kit/services/automation/task_scheduler.dart';
-import 'package:dobuilder_app_kit/modules/task/records/task_center_service.dart';
-import 'package:dobuilder_app_kit/widgets/automation_task_dialog.dart';
-import 'package:dobuilder_app_kit/widgets/automation_task_panel.dart';
-import 'package:dobuilder_app_kit/widgets/empty_state.dart';
-import 'package:dobuilder_app_kit/widgets/page_header.dart';
-import 'package:dobuilder_app_kit/widgets/task_filter_bar.dart';
-import 'package:dobuilder_app_kit/widgets/task_record_card.dart';
+import 'package:lgroup_app_kit/core/app_confirm.dart';
+import 'package:lgroup_app_kit/core/app_feedback.dart';
+import 'package:lgroup_app_kit/core/app_logger.dart';
+import 'package:lgroup_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_kit/models/task_record.dart';
+import 'package:lgroup_app_kit/services/automation/task_scheduler.dart';
+import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
+import 'package:lgroup_app_kit/widgets/automation_task_dialog.dart';
+import 'package:lgroup_app_kit/widgets/automation_task_panel.dart';
+import 'package:lgroup_app_kit/widgets/empty_state.dart';
+import 'package:lgroup_app_kit/widgets/page_header.dart';
+import 'package:lgroup_app_kit/widgets/task_filter_bar.dart';
+import 'package:lgroup_app_kit/widgets/task_record_card.dart';
 
 enum _TasksView { records, plans }
 

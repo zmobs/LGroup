@@ -1,4 +1,4 @@
-name: dobuilder_module_core
+name: lgroup_module_core
 description: "内置模块内核（纯 Dart）：提醒/任务/数据大盘的共享快照契约与 cube 能力描述符。"
 publish_to: none
 version: 0.1.0
@@ -9,11 +9,11 @@ environment:
   sdk: ^3.13.4
 
 dependencies:
-  dobuilder_capability_core:
+  lgroup_capability_core:
     path: ../capability_core
-  dobuilder_reminder_core:
+  lgroup_reminder_core:
     path: ../reminder_core
-  dobuilder_task_core:
+  lgroup_task_core:
     path: ../task_core
   http: ^1.6.0
   path: ^1.9.1

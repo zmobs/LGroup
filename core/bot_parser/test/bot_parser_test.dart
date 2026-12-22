@@ -1,5 +1,5 @@
-import 'package:dobuilder_bot_parser/dobuilder_bot_parser.dart';
-import 'package:dobuilder_chat_core/protocol.dart';
+import 'package:lgroup_bot_parser/lgroup_bot_parser.dart';
+import 'package:lgroup_chat_core/protocol.dart';
 import 'package:test/test.dart';
 
 RemoteBotParseRequest _request({

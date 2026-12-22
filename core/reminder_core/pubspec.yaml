@@ -1,4 +1,4 @@
-name: dobuilder_reminder_core
+name: lgroup_reminder_core
 description: "提醒中心内核（纯 Dart）：模型、文件存储、用例与 CLI，Flutter 只做客户端。"
 publish_to: none
 version: 0.1.0

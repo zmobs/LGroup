@@ -1,18 +1,18 @@
 import 'dart:async';
 
-import 'package:dobuilder_app_kit/core/app_colors.dart';
-import 'package:dobuilder_app_kit/core/app_feedback.dart';
-import 'package:dobuilder_app_kit/core/app_logger.dart';
-import 'package:dobuilder_app_kit/core/design_tokens.dart';
-import 'package:dobuilder_app_kit/services/apps/app_catalog_store.dart';
-import 'package:dobuilder_app_kit/services/apps/app_entry_state.dart';
-import 'package:dobuilder_app_kit/services/apps/app_launch_service.dart';
-import 'package:dobuilder_app_kit/services/apps/app_manager_service.dart';
-import 'package:dobuilder_app_kit/services/chat/account_controller.dart';
-import 'package:dobuilder_app_kit/services/chat/inventory_service.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_install_watch.dart';
-import 'package:dobuilder_app_kit/widgets/empty_state.dart';
-import 'package:dobuilder_app_kit/widgets/page_header.dart';
+import 'package:lgroup_app_kit/core/app_colors.dart';
+import 'package:lgroup_app_kit/core/app_feedback.dart';
+import 'package:lgroup_app_kit/core/app_logger.dart';
+import 'package:lgroup_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_kit/services/apps/app_catalog_store.dart';
+import 'package:lgroup_app_kit/services/apps/app_entry_state.dart';
+import 'package:lgroup_app_kit/services/apps/app_launch_service.dart';
+import 'package:lgroup_app_kit/services/apps/app_manager_service.dart';
+import 'package:lgroup_app_kit/services/chat/account_controller.dart';
+import 'package:lgroup_app_kit/services/chat/inventory_service.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_install_watch.dart';
+import 'package:lgroup_app_kit/widgets/empty_state.dart';
+import 'package:lgroup_app_kit/widgets/page_header.dart';
 import 'package:flutter/material.dart';
 
 import 'apps/app_detail_dialog.dart';

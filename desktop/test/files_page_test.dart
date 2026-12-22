@@ -1,8 +1,8 @@
 import 'dart:io';
 
-import 'package:do_builder/screens/files_page.dart';
-import 'package:dobuilder_app_kit/data/app_config.dart';
-import 'package:dobuilder_app_kit/widgets/file_viewer_panel.dart';
+import 'package:lgroup/screens/files_page.dart';
+import 'package:lgroup_app_kit/data/app_config.dart';
+import 'package:lgroup_app_kit/widgets/file_viewer_panel.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

@@ -1,11 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/services/cleaner_service.dart';
-import 'package:dobuilder_app_kit/services/plugins/cleaner_actions.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_ui_action_registry.dart';
-import 'package:dobuilder_app_kit/widgets/plugin_ui/plugin_page_host.dart';
-import 'package:dobuilder_plugin_core/plugin_core.dart';
+import 'package:lgroup_app_kit/services/cleaner_service.dart';
+import 'package:lgroup_app_kit/services/plugins/cleaner_actions.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_ui_action_registry.dart';
+import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_page_host.dart';
+import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

@@ -1,9 +1,9 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/core/theme.dart';
-import 'package:dobuilder_app_kit/models/chat_models.dart';
-import 'package:dobuilder_app_kit/services/chat/bot_write_policy.dart';
-import 'package:dobuilder_app_kit/widgets/bot_write_policy_dialog.dart';
+import 'package:lgroup_app_kit/core/theme.dart';
+import 'package:lgroup_app_kit/models/chat_models.dart';
+import 'package:lgroup_app_kit/services/chat/bot_write_policy.dart';
+import 'package:lgroup_app_kit/widgets/bot_write_policy_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

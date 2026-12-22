@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:dobuilder_app_kit/core/artifact_resolver.dart';
-import 'package:dobuilder_app_kit/core/theme.dart';
-import 'package:dobuilder_app_kit/models/build_record.dart';
-import 'package:dobuilder_app_kit/widgets/artifact_history_dialog.dart';
+import 'package:lgroup_app_kit/core/artifact_resolver.dart';
+import 'package:lgroup_app_kit/core/theme.dart';
+import 'package:lgroup_app_kit/models/build_record.dart';
+import 'package:lgroup_app_kit/widgets/artifact_history_dialog.dart';
 
 BuildRecord _record({
   required int finishedAt,

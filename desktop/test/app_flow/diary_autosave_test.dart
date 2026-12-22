@@ -1,5 +1,5 @@
-import 'package:dobuilder_app_kit/core/formatters.dart';
-import 'package:dobuilder_app_kit/data/diary_pages.dart';
+import 'package:lgroup_app_kit/core/formatters.dart';
+import 'package:lgroup_app_kit/data/diary_pages.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

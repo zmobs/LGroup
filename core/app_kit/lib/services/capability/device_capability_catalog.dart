@@ -1,5 +1,5 @@
-import 'package:dobuilder_capability_core/capability_core.dart';
-import 'package:dobuilder_chat_core/dobuilder_chat_core.dart';
+import 'package:lgroup_capability_core/capability_core.dart';
+import 'package:lgroup_chat_core/lgroup_chat_core.dart';
 
 /// 把房间里的设备能力快照合并成一份「能力手册」目录。
 ///

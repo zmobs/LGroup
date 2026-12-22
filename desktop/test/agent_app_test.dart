@@ -1,13 +1,13 @@
 import 'dart:io';
 
-import 'package:do_builder/screens/agent/agent_app.dart';
-import 'package:do_builder/screens/chat_page.dart';
-import 'package:dobuilder_app_kit/services/agent/agent_daemon_bridge.dart';
-import 'package:dobuilder_app_kit/services/agent/agent_runtime.dart';
-import 'package:dobuilder_app_kit/services/agent/agent_settings.dart';
-import 'package:dobuilder_app_kit/services/chat/chat_controller.dart';
-import 'package:dobuilder_app_kit/services/git_status_service.dart';
-import 'package:dobuilder_app_kit/widgets/app_sidebar.dart';
+import 'package:lgroup/screens/agent/agent_app.dart';
+import 'package:lgroup/screens/chat_page.dart';
+import 'package:lgroup_app_kit/services/agent/agent_daemon_bridge.dart';
+import 'package:lgroup_app_kit/services/agent/agent_runtime.dart';
+import 'package:lgroup_app_kit/services/agent/agent_settings.dart';
+import 'package:lgroup_app_kit/services/chat/chat_controller.dart';
+import 'package:lgroup_app_kit/services/git_status_service.dart';
+import 'package:lgroup_app_kit/widgets/app_sidebar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

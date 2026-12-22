@@ -3,12 +3,12 @@ import 'dart:io';
 
 import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
-import 'package:dobuilder_app_kit/core/terminal_platforms.dart';
-import 'package:dobuilder_app_kit/core/theme.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_catalog_service.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_host_policy.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_market_service.dart';
-import 'package:dobuilder_app_kit/widgets/plugin_market_dialog.dart';
+import 'package:lgroup_app_kit/core/terminal_platforms.dart';
+import 'package:lgroup_app_kit/core/theme.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_catalog_service.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_host_policy.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_market_service.dart';
+import 'package:lgroup_app_kit/widgets/plugin_market_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;

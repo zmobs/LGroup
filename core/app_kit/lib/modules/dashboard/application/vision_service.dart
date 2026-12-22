@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_calendar_core/dobuilder_calendar_core.dart';
-import 'package:dobuilder_vision_core/dobuilder_vision_core.dart';
+import 'package:lgroup_calendar_core/lgroup_calendar_core.dart';
+import 'package:lgroup_vision_core/lgroup_vision_core.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../../core/app_logger.dart';

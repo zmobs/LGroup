@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:dobuilder_reminder_core/dobuilder_reminder_core.dart'
+import 'package:lgroup_reminder_core/lgroup_reminder_core.dart'
     show ReminderDelivery, RunOn;
 import 'package:flutter/material.dart';
 

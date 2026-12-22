@@ -4,14 +4,14 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'package:dobuilder_app_kit/core/app_colors.dart';
-import 'package:dobuilder_app_kit/core/app_confirm.dart';
-import 'package:dobuilder_app_kit/core/app_feedback.dart';
-import 'package:dobuilder_app_kit/core/design_tokens.dart';
-import 'package:dobuilder_app_kit/models/llm_agent.dart';
-import 'package:dobuilder_app_kit/models/llm_usage.dart';
-import 'package:dobuilder_app_kit/services/llm/llm_trace.dart';
-import 'package:dobuilder_app_kit/widgets/empty_state.dart';
+import 'package:lgroup_app_kit/core/app_colors.dart';
+import 'package:lgroup_app_kit/core/app_confirm.dart';
+import 'package:lgroup_app_kit/core/app_feedback.dart';
+import 'package:lgroup_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_kit/models/llm_agent.dart';
+import 'package:lgroup_app_kit/models/llm_usage.dart';
+import 'package:lgroup_app_kit/services/llm/llm_trace.dart';
+import 'package:lgroup_app_kit/widgets/empty_state.dart';
 
 /// 「大模型请求」页：左边是每一次请求，右边是这次请求的 prompt 与模型返回。
 ///

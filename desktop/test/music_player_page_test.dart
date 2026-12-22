@@ -1,9 +1,9 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/models/music_track.dart';
-import 'package:do_builder/screens/music_player_page.dart';
-import 'package:dobuilder_app_kit/services/music_library_service.dart';
-import 'package:dobuilder_app_kit/services/music_player_service.dart';
+import 'package:lgroup_app_kit/models/music_track.dart';
+import 'package:lgroup/screens/music_player_page.dart';
+import 'package:lgroup_app_kit/services/music_library_service.dart';
+import 'package:lgroup_app_kit/services/music_player_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';

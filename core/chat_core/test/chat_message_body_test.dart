@@ -1,4 +1,4 @@
-import 'package:dobuilder_chat_core/dobuilder_chat_core.dart';
+import 'package:lgroup_chat_core/lgroup_chat_core.dart';
 import 'package:test/test.dart';
 
 /// 消息正文 sealed 化后的行为守护：解析优先级、派生 getter 与分组规则

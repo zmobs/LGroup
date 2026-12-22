@@ -1,5 +1,5 @@
-import 'package:dobuilder_chat_core/dobuilder_chat_core.dart';
-import 'package:dobuilder_runtime_core/dobuilder_runtime_core.dart';
+import 'package:lgroup_chat_core/lgroup_chat_core.dart';
+import 'package:lgroup_runtime_core/lgroup_runtime_core.dart';
 import 'package:test/test.dart';
 
 /// 局域网直连宿主的行为测试：票据接收、校验与过期。

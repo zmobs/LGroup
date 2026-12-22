@@ -1,14 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/data/app_config.dart';
-import 'package:dobuilder_task_core/dobuilder_task_core.dart';
-import 'package:dobuilder_app_kit/models/task_record.dart';
-import 'package:dobuilder_app_kit/services/automation/task_scheduler.dart';
-import 'package:dobuilder_app_kit/services/backup/auto_backup_scheduler.dart';
-import 'package:dobuilder_app_kit/services/device_task_registry.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/application/reminder_service.dart';
-import 'package:dobuilder_app_kit/modules/task/records/task_center_service.dart';
+import 'package:lgroup_app_kit/data/app_config.dart';
+import 'package:lgroup_task_core/lgroup_task_core.dart';
+import 'package:lgroup_app_kit/models/task_record.dart';
+import 'package:lgroup_app_kit/services/automation/task_scheduler.dart';
+import 'package:lgroup_app_kit/services/backup/auto_backup_scheduler.dart';
+import 'package:lgroup_app_kit/services/device_task_registry.dart';
+import 'package:lgroup_app_kit/modules/dashboard/application/reminder_service.dart';
+import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 

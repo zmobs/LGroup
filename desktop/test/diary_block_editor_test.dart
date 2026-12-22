@@ -1,9 +1,9 @@
 import 'dart:async';
 
-import 'package:dobuilder_app_kit/core/editor_context_menu_registry.dart';
-import 'package:dobuilder_app_kit/data/diary_segment_markdown.dart';
-import 'package:dobuilder_app_kit/widgets/diary_block_editor.dart';
-import 'package:dobuilder_app_kit/widgets/diary_segment_edit_dialog.dart';
+import 'package:lgroup_app_kit/core/editor_context_menu_registry.dart';
+import 'package:lgroup_app_kit/data/diary_segment_markdown.dart';
+import 'package:lgroup_app_kit/widgets/diary_block_editor.dart';
+import 'package:lgroup_app_kit/widgets/diary_segment_edit_dialog.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind, kSecondaryButton;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';

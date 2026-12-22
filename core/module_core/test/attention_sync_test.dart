@@ -1,7 +1,7 @@
 import 'dart:io';
 
-import 'package:dobuilder_module_core/dobuilder_module_core.dart';
-import 'package:dobuilder_reminder_core/dobuilder_reminder_core.dart'
+import 'package:lgroup_module_core/lgroup_module_core.dart';
+import 'package:lgroup_reminder_core/lgroup_reminder_core.dart'
     show ReminderDelivery, ReminderKind, RunOn;
 import 'package:test/test.dart';
 

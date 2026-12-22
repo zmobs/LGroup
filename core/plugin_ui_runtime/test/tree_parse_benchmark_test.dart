@@ -1,4 +1,4 @@
-import 'package:dobuilder_plugin_ui_runtime/dobuilder_plugin_ui_runtime.dart';
+import 'package:lgroup_plugin_ui_runtime/lgroup_plugin_ui_runtime.dart';
 import 'package:test/test.dart';
 
 /// 组件树规模基准：决定后续是否需要做增量更新。

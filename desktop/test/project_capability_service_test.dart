@@ -3,16 +3,16 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
-import 'package:dobuilder_app_kit/data/build_history_store.dart';
-import 'package:dobuilder_app_kit/data/project_repository.dart';
-import 'package:dobuilder_app_kit/models/build_record.dart';
-import 'package:dobuilder_app_kit/models/project_capability.dart';
-import 'package:dobuilder_app_kit/models/project_record.dart';
-import 'package:dobuilder_app_kit/services/git_status_service.dart';
-import 'package:dobuilder_app_kit/services/project_capability_service.dart';
-import 'package:dobuilder_app_kit/services/quick_tools_service.dart';
-import 'package:dobuilder_app_kit/services/shell_service.dart';
-import 'package:dobuilder_app_kit/services/source_fingerprint_service.dart';
+import 'package:lgroup_app_kit/data/build_history_store.dart';
+import 'package:lgroup_app_kit/data/project_repository.dart';
+import 'package:lgroup_app_kit/models/build_record.dart';
+import 'package:lgroup_app_kit/models/project_capability.dart';
+import 'package:lgroup_app_kit/models/project_record.dart';
+import 'package:lgroup_app_kit/services/git_status_service.dart';
+import 'package:lgroup_app_kit/services/project_capability_service.dart';
+import 'package:lgroup_app_kit/services/quick_tools_service.dart';
+import 'package:lgroup_app_kit/services/shell_service.dart';
+import 'package:lgroup_app_kit/services/source_fingerprint_service.dart';
 
 /// 只记录打开了什么，不真的调系统外壳。
 class _RecordingShell extends ShellService {

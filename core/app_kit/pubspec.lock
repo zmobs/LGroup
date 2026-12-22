@@ -185,118 +185,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "0.8.4"
-  dobuilder_agent_protocol:
-    dependency: "direct main"
-    description:
-      path: "../agent_protocol"
-      relative: true
-    source: path
-    version: "0.1.0"
-  dobuilder_app_core:
-    dependency: "direct main"
-    description:
-      path: "../app_core"
-      relative: true
-    source: path
-    version: "0.1.0"
-  dobuilder_bot_parser:
-    dependency: "direct main"
-    description:
-      path: "../bot_parser"
-      relative: true
-    source: path
-    version: "0.1.0"
-  dobuilder_builtin_core:
-    dependency: "direct main"
-    description:
-      path: "../builtin_core"
-      relative: true
-    source: path
-    version: "0.1.0"
-  dobuilder_calendar_core:
-    dependency: "direct main"
-    description:
-      path: "../calendar_core"
-      relative: true
-    source: path
-    version: "0.1.0"
-  dobuilder_capability_core:
-    dependency: "direct main"
-    description:
-      path: "../capability_core"
-      relative: true
-    source: path
-    version: "0.1.0"
-  dobuilder_chat_core:
-    dependency: "direct main"
-    description:
-      path: "../chat_core"
-      relative: true
-    source: path
-    version: "0.1.0"
-  dobuilder_module_core:
-    dependency: "direct main"
-    description:
-      path: "../module_core"
-      relative: true
-    source: path
-    version: "0.1.0"
-  dobuilder_plugin_core:
-    dependency: "direct main"
-    description:
-      path: "../plugin_core"
-      relative: true
-    source: path
-    version: "0.1.0"
-  dobuilder_plugin_ui_runtime:
-    dependency: "direct main"
-    description:
-      path: "../plugin_ui_runtime"
-      relative: true
-    source: path
-    version: "0.1.0"
-  dobuilder_reminder_core:
-    dependency: "direct main"
-    description:
-      path: "../reminder_core"
-      relative: true
-    source: path
-    version: "0.1.0"
-  dobuilder_runtime_core:
-    dependency: "direct main"
-    description:
-      path: "../runtime_core"
-      relative: true
-    source: path
-    version: "0.1.0"
-  dobuilder_satellite_core:
-    dependency: "direct main"
-    description:
-      path: "../satellite_core"
-      relative: true
-    source: path
-    version: "0.1.0"
-  dobuilder_task_core:
-    dependency: "direct main"
-    description:
-      path: "../task_core"
-      relative: true
-    source: path
-    version: "0.1.0"
-  dobuilder_vault_access_core:
-    dependency: "direct main"
-    description:
-      path: "../vault_access_core"
-      relative: true
-    source: path
-    version: "0.1.0"
-  dobuilder_vision_core:
-    dependency: "direct main"
-    description:
-      path: "../vision_core"
-      relative: true
-    source: path
-    version: "0.1.0"
   fake_async:
     dependency: transitive
     description:
@@ -560,6 +448,118 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.0.2"
+  lgroup_agent_protocol:
+    dependency: "direct main"
+    description:
+      path: "../agent_protocol"
+      relative: true
+    source: path
+    version: "0.1.0"
+  lgroup_app_core:
+    dependency: "direct main"
+    description:
+      path: "../app_core"
+      relative: true
+    source: path
+    version: "0.1.0"
+  lgroup_bot_parser:
+    dependency: "direct main"
+    description:
+      path: "../bot_parser"
+      relative: true
+    source: path
+    version: "0.1.0"
+  lgroup_builtin_core:
+    dependency: "direct main"
+    description:
+      path: "../builtin_core"
+      relative: true
+    source: path
+    version: "0.1.0"
+  lgroup_calendar_core:
+    dependency: "direct main"
+    description:
+      path: "../calendar_core"
+      relative: true
+    source: path
+    version: "0.1.0"
+  lgroup_capability_core:
+    dependency: "direct main"
+    description:
+      path: "../capability_core"
+      relative: true
+    source: path
+    version: "0.1.0"
+  lgroup_chat_core:
+    dependency: "direct main"
+    description:
+      path: "../chat_core"
+      relative: true
+    source: path
+    version: "0.1.0"
+  lgroup_module_core:
+    dependency: "direct main"
+    description:
+      path: "../module_core"
+      relative: true
+    source: path
+    version: "0.1.0"
+  lgroup_plugin_core:
+    dependency: "direct main"
+    description:
+      path: "../plugin_core"
+      relative: true
+    source: path
+    version: "0.1.0"
+  lgroup_plugin_ui_runtime:
+    dependency: "direct main"
+    description:
+      path: "../plugin_ui_runtime"
+      relative: true
+    source: path
+    version: "0.1.0"
+  lgroup_reminder_core:
+    dependency: "direct main"
+    description:
+      path: "../reminder_core"
+      relative: true
+    source: path
+    version: "0.1.0"
+  lgroup_runtime_core:
+    dependency: "direct main"
+    description:
+      path: "../runtime_core"
+      relative: true
+    source: path
+    version: "0.1.0"
+  lgroup_satellite_core:
+    dependency: "direct main"
+    description:
+      path: "../satellite_core"
+      relative: true
+    source: path
+    version: "0.1.0"
+  lgroup_task_core:
+    dependency: "direct main"
+    description:
+      path: "../task_core"
+      relative: true
+    source: path
+    version: "0.1.0"
+  lgroup_vault_access_core:
+    dependency: "direct main"
+    description:
+      path: "../vault_access_core"
+      relative: true
+    source: path
+    version: "0.1.0"
+  lgroup_vision_core:
+    dependency: "direct main"
+    description:
+      path: "../vision_core"
+      relative: true
+    source: path
+    version: "0.1.0"
   lints:
     dependency: transitive
     description:

@@ -1,17 +1,17 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/data/agent_memory_store.dart';
-import 'package:dobuilder_app_kit/data/project_repository.dart';
-import 'package:dobuilder_app_kit/models/chat_models.dart';
-import 'package:dobuilder_app_kit/models/llm_agent.dart';
-import 'package:dobuilder_app_kit/models/llm_config.dart';
-import 'package:dobuilder_app_kit/services/chat/bot_capability_settings.dart';
-import 'package:dobuilder_app_kit/services/chat/bot_capabilities.dart';
-import 'package:dobuilder_app_kit/services/chat/chat_credentials_store.dart';
-import 'package:dobuilder_app_kit/services/chat/remote_bot_agent.dart';
-import 'package:dobuilder_app_kit/services/git_status_service.dart';
-import 'package:dobuilder_app_kit/services/llm/llm_service.dart';
+import 'package:lgroup_app_kit/data/agent_memory_store.dart';
+import 'package:lgroup_app_kit/data/project_repository.dart';
+import 'package:lgroup_app_kit/models/chat_models.dart';
+import 'package:lgroup_app_kit/models/llm_agent.dart';
+import 'package:lgroup_app_kit/models/llm_config.dart';
+import 'package:lgroup_app_kit/services/chat/bot_capability_settings.dart';
+import 'package:lgroup_app_kit/services/chat/bot_capabilities.dart';
+import 'package:lgroup_app_kit/services/chat/chat_credentials_store.dart';
+import 'package:lgroup_app_kit/services/chat/remote_bot_agent.dart';
+import 'package:lgroup_app_kit/services/git_status_service.dart';
+import 'package:lgroup_app_kit/services/llm/llm_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 

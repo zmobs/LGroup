@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_app_core/app_core.dart';
-import 'package:dobuilder_capability_core/capability_core.dart';
-import 'package:dobuilder_runtime_core/dobuilder_runtime_core.dart';
+import 'package:lgroup_app_core/app_core.dart';
+import 'package:lgroup_capability_core/capability_core.dart';
+import 'package:lgroup_runtime_core/lgroup_runtime_core.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/app_feedback.dart';
@@ -17,7 +17,7 @@ import '../../core/terminal_platforms.dart';
 import '../../data/diary_repository.dart';
 import '../../data/project_repository.dart';
 
-import 'package:dobuilder_task_core/dobuilder_task_core.dart';
+import 'package:lgroup_task_core/lgroup_task_core.dart';
 
 import '../../models/chat_models.dart';
 import '../../models/project_record.dart';

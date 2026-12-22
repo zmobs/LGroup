@@ -5,27 +5,27 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
-import 'package:dobuilder_app_kit/core/app_feedback.dart';
-import 'package:dobuilder_app_kit/core/app_logger.dart';
-import 'package:dobuilder_app_kit/core/app_shortcuts.dart';
-import 'package:dobuilder_app_kit/core/unsaved_changes_guard.dart';
-import 'package:dobuilder_app_kit/widgets/project_drop_overlay.dart';
-import 'package:dobuilder_app_kit/models/git_commit.dart';
-import 'package:dobuilder_app_kit/models/git_status.dart';
-import 'package:dobuilder_app_kit/models/project_capability.dart';
-import 'package:dobuilder_app_kit/models/project_record.dart';
-import 'package:dobuilder_app_kit/services/git_status_service.dart';
-import 'package:dobuilder_app_kit/services/project_capability_service.dart';
-import 'package:dobuilder_app_kit/services/project_file_service.dart';
-import 'package:dobuilder_app_kit/services/shell_service.dart';
-import 'package:dobuilder_app_kit/widgets/project_changes_list.dart';
-import 'package:dobuilder_app_kit/widgets/project_editor_panel.dart';
-import 'package:dobuilder_app_kit/widgets/project_file_tree.dart';
-import 'package:dobuilder_app_kit/widgets/project_history_list.dart';
-import 'package:dobuilder_app_kit/widgets/project_capability_panel.dart';
-import 'package:dobuilder_app_kit/widgets/project_workspace_dialogs.dart';
-import 'package:dobuilder_app_kit/widgets/project_workspace_header.dart';
-import 'package:dobuilder_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_kit/core/app_feedback.dart';
+import 'package:lgroup_app_kit/core/app_logger.dart';
+import 'package:lgroup_app_kit/core/app_shortcuts.dart';
+import 'package:lgroup_app_kit/core/unsaved_changes_guard.dart';
+import 'package:lgroup_app_kit/widgets/project_drop_overlay.dart';
+import 'package:lgroup_app_kit/models/git_commit.dart';
+import 'package:lgroup_app_kit/models/git_status.dart';
+import 'package:lgroup_app_kit/models/project_capability.dart';
+import 'package:lgroup_app_kit/models/project_record.dart';
+import 'package:lgroup_app_kit/services/git_status_service.dart';
+import 'package:lgroup_app_kit/services/project_capability_service.dart';
+import 'package:lgroup_app_kit/services/project_file_service.dart';
+import 'package:lgroup_app_kit/services/shell_service.dart';
+import 'package:lgroup_app_kit/widgets/project_changes_list.dart';
+import 'package:lgroup_app_kit/widgets/project_editor_panel.dart';
+import 'package:lgroup_app_kit/widgets/project_file_tree.dart';
+import 'package:lgroup_app_kit/widgets/project_history_list.dart';
+import 'package:lgroup_app_kit/widgets/project_capability_panel.dart';
+import 'package:lgroup_app_kit/widgets/project_workspace_dialogs.dart';
+import 'package:lgroup_app_kit/widgets/project_workspace_header.dart';
+import 'package:lgroup_app_kit/core/design_tokens.dart';
 
 enum _UnsavedAction { save, discard, cancel }
 

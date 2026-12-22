@@ -1,5 +1,5 @@
-import 'package:dobuilder_app_kit/services/file_open_registry.dart';
-import 'package:dobuilder_app_kit/services/music_library_service.dart';
+import 'package:lgroup_app_kit/services/file_open_registry.dart';
+import 'package:lgroup_app_kit/services/music_library_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

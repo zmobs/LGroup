@@ -2,13 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_app_core/app_core.dart';
+import 'package:lgroup_app_core/app_core.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/app_logger.dart';
 import '../../core/atomic_file.dart';
 
-export 'package:dobuilder_app_core/app_core.dart';
+export 'package:lgroup_app_core/app_core.dart';
 
 /// 第三方应用的检测与安装服务。
 ///

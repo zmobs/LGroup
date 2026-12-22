@@ -1,8 +1,8 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/data/app_config.dart';
-import 'package:dobuilder_app_kit/services/agent/satellite_paths.dart';
-import 'package:dobuilder_agent_protocol/dobuilder_agent_protocol.dart'
+import 'package:lgroup_app_kit/data/app_config.dart';
+import 'package:lgroup_app_kit/services/agent/satellite_paths.dart';
+import 'package:lgroup_agent_protocol/lgroup_agent_protocol.dart'
     show kConfigDirEnvVar, kInstanceEnvVar;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;

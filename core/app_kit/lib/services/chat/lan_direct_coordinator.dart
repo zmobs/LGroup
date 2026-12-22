@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:dobuilder_chat_core/dobuilder_chat_core.dart';
+import 'package:lgroup_chat_core/lgroup_chat_core.dart';
 
 import 'chat_service.dart';
 

@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:dobuilder_bot_parser/dobuilder_bot_parser.dart';
+import 'package:lgroup_bot_parser/lgroup_bot_parser.dart';
 
 import '../../core/app_logger.dart';
 import '../../data/app_config.dart';

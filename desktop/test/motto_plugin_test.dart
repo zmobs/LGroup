@@ -1,15 +1,15 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/data/app_config.dart';
-import 'package:dobuilder_app_kit/models/motto_style.dart';
-import 'package:dobuilder_app_kit/services/plugins/motto_service.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_action.dart';
-import 'package:dobuilder_app_kit/widgets/plugin_ui/plugin_ui_controller.dart';
-import 'package:dobuilder_app_kit/widgets/plugin_ui/plugin_ui_renderer.dart';
-import 'package:do_builder/composition/builtin_dashboard_cards.dart';
-import 'package:do_builder/composition/dashboard_catalog.dart';
-import 'package:do_builder/composition/dashboard_contributions.dart';
-import 'package:do_builder/composition/plugin_registry.dart';
+import 'package:lgroup_app_kit/data/app_config.dart';
+import 'package:lgroup_app_kit/models/motto_style.dart';
+import 'package:lgroup_app_kit/services/plugins/motto_service.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
+import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_ui_controller.dart';
+import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_ui_renderer.dart';
+import 'package:lgroup/composition/builtin_dashboard_cards.dart';
+import 'package:lgroup/composition/dashboard_catalog.dart';
+import 'package:lgroup/composition/dashboard_contributions.dart';
+import 'package:lgroup/composition/plugin_registry.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;

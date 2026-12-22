@@ -5,14 +5,14 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-import 'package:dobuilder_app_kit/data/app_database.dart';
-import 'package:dobuilder_app_kit/data/password_repository.dart';
-import 'package:dobuilder_app_kit/models/password_entry.dart';
-import 'package:dobuilder_app_kit/models/project_capability.dart';
-import 'package:dobuilder_app_kit/services/github_actions_service.dart';
-import 'package:dobuilder_app_kit/services/github_app_token_service.dart';
-import 'package:dobuilder_app_kit/services/git_status_service.dart';
-import 'package:dobuilder_app_kit/services/vault/vault_credential_scope.dart';
+import 'package:lgroup_app_kit/data/app_database.dart';
+import 'package:lgroup_app_kit/data/password_repository.dart';
+import 'package:lgroup_app_kit/models/password_entry.dart';
+import 'package:lgroup_app_kit/models/project_capability.dart';
+import 'package:lgroup_app_kit/services/github_actions_service.dart';
+import 'package:lgroup_app_kit/services/github_app_token_service.dart';
+import 'package:lgroup_app_kit/services/git_status_service.dart';
+import 'package:lgroup_app_kit/services/vault/vault_credential_scope.dart';
 
 import 'support/github_app_test_key.dart';
 

@@ -1,4 +1,4 @@
-import 'package:dobuilder_satellite_core/dobuilder_satellite_core.dart';
+import 'package:lgroup_satellite_core/lgroup_satellite_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// 产物索引的展示口径：解析容错 + 平台卡片那一行文案。

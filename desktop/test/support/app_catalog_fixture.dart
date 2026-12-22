@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_app_core/app_core.dart';
+import 'package:lgroup_app_core/app_core.dart';
 
 /// 根包测试用的应用定义：从仓库快照读取。
 List<AppDefinition> loadTestDefinitions() {

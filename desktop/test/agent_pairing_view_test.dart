@@ -1,9 +1,9 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/models/chat_models.dart';
-import 'package:do_builder/screens/agent/agent_pairing_view.dart';
-import 'package:dobuilder_app_kit/services/agent/agent_runtime.dart';
-import 'package:dobuilder_app_kit/services/agent/agent_settings.dart';
+import 'package:lgroup_app_kit/models/chat_models.dart';
+import 'package:lgroup/screens/agent/agent_pairing_view.dart';
+import 'package:lgroup_app_kit/services/agent/agent_runtime.dart';
+import 'package:lgroup_app_kit/services/agent/agent_settings.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

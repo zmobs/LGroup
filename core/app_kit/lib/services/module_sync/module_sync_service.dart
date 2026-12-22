@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:dobuilder_module_core/dobuilder_module_core.dart' as sync;
-import 'package:dobuilder_reminder_core/dobuilder_reminder_core.dart'
+import 'package:lgroup_module_core/lgroup_module_core.dart' as sync;
+import 'package:lgroup_reminder_core/lgroup_reminder_core.dart'
     show moduleDataRoot;
 
 import '../../core/app_logger.dart';
@@ -30,7 +30,7 @@ typedef ModuleSyncAuthProvider = Future<ModuleSyncAuth?> Function();
 /// 账号级模块配置同步（提醒定义 / 状态、条件提醒规则、数据大盘面板配置）。
 ///
 /// 同步循环、传输协议以及三个模块的本地读写适配器都在
-/// `dobuilder_module_core`（与 worker 同一份）；Flutter 侧只负责：
+/// `lgroup_module_core`（与 worker 同一份）；Flutter 侧只负责：
 /// 按账号给出本地根目录、落地后通知界面服务刷新。计划任务定义、脚本、执行记录
 /// 不参与（设备级，纯本机）；未登录 / 离线 / 服务端未升级（404）静默跳过。
 class ModuleSyncService {

@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_reminder_core/dobuilder_reminder_core.dart';
+import 'package:lgroup_reminder_core/lgroup_reminder_core.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 

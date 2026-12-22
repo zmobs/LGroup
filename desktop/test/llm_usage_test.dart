@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:dobuilder_app_kit/models/llm_usage.dart';
+import 'package:lgroup_app_kit/models/llm_usage.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

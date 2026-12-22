@@ -1,4 +1,4 @@
-import 'package:dobuilder_vault_access_core/vault_access_core.dart';
+import 'package:lgroup_vault_access_core/vault_access_core.dart';
 
 /// 保险箱分享剩余时间的统一文案：天 / 小时 / 分秒三档，过期统一显示。
 String formatVaultRemaining(Duration duration) {

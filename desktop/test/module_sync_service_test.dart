@@ -1,14 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/data/app_config.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/application/dashboard_service.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/domain/dashboard_panel.dart';
-import 'package:dobuilder_app_kit/modules/task/scheduler/task_scheduler.dart';
-import 'package:dobuilder_app_kit/services/module_sync/module_sync_service.dart';
-import 'package:dobuilder_module_core/dobuilder_module_core.dart'
+import 'package:lgroup_app_kit/data/app_config.dart';
+import 'package:lgroup_app_kit/modules/dashboard/application/dashboard_service.dart';
+import 'package:lgroup_app_kit/modules/dashboard/domain/dashboard_panel.dart';
+import 'package:lgroup_app_kit/modules/task/scheduler/task_scheduler.dart';
+import 'package:lgroup_app_kit/services/module_sync/module_sync_service.dart';
+import 'package:lgroup_module_core/lgroup_module_core.dart'
     show DashboardPanelPrefs, DashboardPanelStore, ModuleSyncClient;
-import 'package:dobuilder_reminder_core/dobuilder_reminder_core.dart' as core;
+import 'package:lgroup_reminder_core/lgroup_reminder_core.dart' as core;
 import 'package:flutter/material.dart' show Icons;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;

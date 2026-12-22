@@ -3,8 +3,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:dobuilder_app_kit/data/project_capabilities_manifest.dart';
-import 'package:dobuilder_app_kit/models/project_capability.dart';
+import 'package:lgroup_app_kit/data/project_capabilities_manifest.dart';
+import 'package:lgroup_app_kit/models/project_capability.dart';
 
 Future<Directory> _tempProject() async {
   return Directory.systemTemp.createTemp('dobuilder_runner_manifest_');

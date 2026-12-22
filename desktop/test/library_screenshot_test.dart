@@ -1,12 +1,12 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:dobuilder_app_kit/core/theme.dart';
-import 'package:dobuilder_app_kit/models/library_bucket.dart';
-import 'package:do_builder/screens/library_page.dart';
-import 'package:dobuilder_app_kit/services/library_service.dart';
-import 'package:dobuilder_app_kit/services/screen_capture_service.dart';
-import 'package:dobuilder_app_kit/widgets/screenshot_overlay.dart';
+import 'package:lgroup_app_kit/core/theme.dart';
+import 'package:lgroup_app_kit/models/library_bucket.dart';
+import 'package:lgroup/screens/library_page.dart';
+import 'package:lgroup_app_kit/services/library_service.dart';
+import 'package:lgroup_app_kit/services/screen_capture_service.dart';
+import 'package:lgroup_app_kit/widgets/screenshot_overlay.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';

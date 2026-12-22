@@ -1,12 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/data/app_database.dart';
-import 'package:dobuilder_app_kit/data/password_repository.dart';
-import 'package:dobuilder_app_kit/models/password_entry.dart';
-import 'package:dobuilder_app_kit/services/vault/vault_cli_keypass_store.dart';
-import 'package:dobuilder_app_kit/services/vault/vault_cli_server.dart';
-import 'package:dobuilder_vault_access_core/vault_access_core.dart';
+import 'package:lgroup_app_kit/data/app_database.dart';
+import 'package:lgroup_app_kit/data/password_repository.dart';
+import 'package:lgroup_app_kit/models/password_entry.dart';
+import 'package:lgroup_app_kit/services/vault/vault_cli_keypass_store.dart';
+import 'package:lgroup_app_kit/services/vault/vault_cli_server.dart';
+import 'package:lgroup_vault_access_core/vault_access_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 

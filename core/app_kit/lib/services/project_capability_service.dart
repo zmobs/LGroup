@@ -19,7 +19,7 @@ import '../models/project_readiness.dart';
 import '../models/project_record.dart';
 import '../models/quick_tool.dart';
 
-import 'package:dobuilder_task_core/dobuilder_task_core.dart';
+import 'package:lgroup_task_core/lgroup_task_core.dart';
 
 import '../models/task_record.dart';
 import '../modules/task/records/task_center_service.dart';

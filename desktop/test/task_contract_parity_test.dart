@@ -1,8 +1,8 @@
-import 'package:dobuilder_task_core/dobuilder_task_core.dart';
+import 'package:lgroup_task_core/lgroup_task_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:dobuilder_app_kit/models/agent_task_record.dart';
-import 'package:dobuilder_app_kit/models/task_record.dart';
+import 'package:lgroup_app_kit/models/agent_task_record.dart';
+import 'package:lgroup_app_kit/models/task_record.dart';
 
 /// 主终端状态机必须真的用 `../core/task_core` 的契约。
 ///

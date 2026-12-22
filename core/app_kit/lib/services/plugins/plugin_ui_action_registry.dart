@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_builtin_core/builtin_core.dart';
-import 'package:dobuilder_plugin_core/plugin_core.dart';
+import 'package:lgroup_builtin_core/builtin_core.dart';
+import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:file_picker/file_picker.dart';
 
 import '../../core/app_logger.dart';

@@ -1,4 +1,4 @@
-name: dobuilder_bot_parser
+name: lgroup_bot_parser
 description: LGroup 机器人任务解析：把自然语言指令翻成结构化任务（纯 Dart）
 publish_to: none
 version: 0.1.0
@@ -7,7 +7,7 @@ environment:
   sdk: ^3.13.4
 
 dependencies:
-  dobuilder_chat_core:
+  lgroup_chat_core:
     path: ../chat_core
 
 dev_dependencies:

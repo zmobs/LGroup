@@ -1,4 +1,4 @@
-import 'package:dobuilder_app_kit/core/nav_sections.dart';
+import 'package:lgroup_app_kit/core/nav_sections.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// 导航分区的契约测试。

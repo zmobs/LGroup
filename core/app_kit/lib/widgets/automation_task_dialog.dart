@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../core/design_tokens.dart';
 
-import 'package:dobuilder_task_core/dobuilder_task_core.dart';
+import 'package:lgroup_task_core/lgroup_task_core.dart';
 
 import '../services/automation/script_validator.dart';
 import 'automation_task_form.dart';

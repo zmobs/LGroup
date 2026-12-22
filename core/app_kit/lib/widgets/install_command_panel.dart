@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:dobuilder_satellite_core/dobuilder_satellite_core.dart';
+import 'package:lgroup_satellite_core/lgroup_satellite_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 

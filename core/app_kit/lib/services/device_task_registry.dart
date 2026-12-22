@@ -1,7 +1,7 @@
 import '../core/app_lifecycle_tracker.dart';
 import '../core/vault_key_guard.dart';
 
-import 'package:dobuilder_task_core/dobuilder_task_core.dart';
+import 'package:lgroup_task_core/lgroup_task_core.dart';
 
 import '../models/device_task_snapshot.dart';
 import '../models/task_record.dart';

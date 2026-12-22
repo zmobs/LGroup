@@ -1,6 +1,6 @@
 import 'dart:ui' as ui;
 
-import 'package:dobuilder_app_kit/widgets/screenshot_overlay.dart';
+import 'package:lgroup_app_kit/widgets/screenshot_overlay.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';

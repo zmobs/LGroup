@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:dobuilder_app_kit/services/js_console/js_console_service.dart';
+import 'package:lgroup_app_kit/services/js_console/js_console_service.dart';
 
 /// 假引擎：不依赖 QuickJS，只用来测控制台的交互和状态流转。
 ///

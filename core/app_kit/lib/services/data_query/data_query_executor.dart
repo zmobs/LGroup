@@ -1,12 +1,12 @@
 import 'dart:async';
 
-import 'package:dobuilder_chat_core/dobuilder_chat_core.dart'
+import 'package:lgroup_chat_core/lgroup_chat_core.dart'
     show DataQueryErrorCodes;
 
 /// 只读查询的纯约定（领域名单、参数透传、错误码）已下沉到 `packages/chat_core`：
 /// 无头 daemon 与主终端要用同一套帧语义。这里 re-export 保持既有调用点不变，
 /// 本文件只保留主工程侧的注册表与执行器契约。
-export 'package:dobuilder_chat_core/dobuilder_chat_core.dart'
+export 'package:lgroup_chat_core/lgroup_chat_core.dart'
     show
         DataQueryErrorCodes,
         dataQueryArgsFromFrame,

@@ -1,12 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/core/vault_key_guard.dart';
-import 'package:dobuilder_app_kit/data/app_config.dart';
-import 'package:dobuilder_app_kit/data/app_paths.dart';
-import 'package:dobuilder_app_kit/models/llm_agent.dart';
-import 'package:dobuilder_app_kit/models/llm_config.dart';
-import 'package:dobuilder_app_kit/models/llm_source.dart';
+import 'package:lgroup_app_kit/core/vault_key_guard.dart';
+import 'package:lgroup_app_kit/data/app_config.dart';
+import 'package:lgroup_app_kit/data/app_paths.dart';
+import 'package:lgroup_app_kit/models/llm_agent.dart';
+import 'package:lgroup_app_kit/models/llm_config.dart';
+import 'package:lgroup_app_kit/models/llm_source.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 

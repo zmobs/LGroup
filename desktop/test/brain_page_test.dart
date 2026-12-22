@@ -1,8 +1,8 @@
 import 'dart:io';
 
-import 'package:do_builder/screens/brain_page.dart';
-import 'package:dobuilder_app_kit/data/app_config.dart';
-import 'package:dobuilder_app_kit/models/llm_source.dart';
+import 'package:lgroup/screens/brain_page.dart';
+import 'package:lgroup_app_kit/data/app_config.dart';
+import 'package:lgroup_app_kit/models/llm_source.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;

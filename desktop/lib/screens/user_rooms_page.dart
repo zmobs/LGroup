@@ -1,16 +1,16 @@
 import 'dart:async';
 
-import 'package:dobuilder_chat_core/dobuilder_chat_core.dart';
+import 'package:lgroup_chat_core/lgroup_chat_core.dart';
 import 'package:flutter/material.dart';
 
-import 'package:dobuilder_app_kit/core/app_confirm.dart';
-import 'package:dobuilder_app_kit/core/app_feedback.dart';
-import 'package:dobuilder_app_kit/core/design_tokens.dart';
-import 'package:dobuilder_app_kit/services/chat/account_controller.dart';
-import 'package:dobuilder_app_kit/services/chat/account_service.dart';
-import 'package:dobuilder_app_kit/widgets/chat_name_avatar.dart';
-import 'package:dobuilder_app_kit/widgets/page_header.dart';
-import 'package:dobuilder_app_kit/widgets/text_prompt_dialog.dart';
+import 'package:lgroup_app_kit/core/app_confirm.dart';
+import 'package:lgroup_app_kit/core/app_feedback.dart';
+import 'package:lgroup_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_kit/services/chat/account_controller.dart';
+import 'package:lgroup_app_kit/services/chat/account_service.dart';
+import 'package:lgroup_app_kit/widgets/chat_name_avatar.dart';
+import 'package:lgroup_app_kit/widgets/page_header.dart';
+import 'package:lgroup_app_kit/widgets/text_prompt_dialog.dart';
 
 /// 用户聊天室：主体聊天室目录 + 纯文本房间。
 ///

@@ -2,9 +2,9 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:dobuilder_module_core/dobuilder_module_core.dart'
+import 'package:lgroup_module_core/lgroup_module_core.dart'
     show ReminderRuleRepository;
-import 'package:dobuilder_reminder_core/dobuilder_reminder_core.dart';
+import 'package:lgroup_reminder_core/lgroup_reminder_core.dart';
 
 import '../data/attention_rule_store.dart';
 import '../domain/attention_event.dart';

@@ -1,5 +1,5 @@
-import 'package:dobuilder_app_kit/models/project_artifact_status.dart';
-import 'package:dobuilder_app_kit/models/project_health.dart';
+import 'package:lgroup_app_kit/models/project_artifact_status.dart';
+import 'package:lgroup_app_kit/models/project_health.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 RemoteArtifactCheck _check({

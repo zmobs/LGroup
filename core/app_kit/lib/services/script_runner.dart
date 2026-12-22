@@ -6,7 +6,7 @@ import 'package:path/path.dart' as p;
 import '../core/app_logger.dart';
 import '../core/process_tree.dart';
 
-import 'package:dobuilder_task_core/dobuilder_task_core.dart';
+import 'package:lgroup_task_core/lgroup_task_core.dart';
 
 import '../modules/task/models/task_run.dart';
 import '../models/task/task_status.dart';

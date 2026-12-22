@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/widgets/code_editor.dart';
+import 'package:lgroup_app_kit/widgets/code_editor.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;

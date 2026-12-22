@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:dobuilder_chat_core/protocol.dart';
+import 'package:lgroup_chat_core/protocol.dart';
 
 import 'decision.dart';
 

@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_plugin_core/plugin_core.dart';
+import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:path/path.dart' as p;
 
 /// 生成插件 SDK 静态资产（schema / plugin.d.ts / Host API 文档）。

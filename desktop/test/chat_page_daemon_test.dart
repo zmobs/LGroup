@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/data/app_config.dart';
-import 'package:do_builder/screens/chat_page.dart';
-import 'package:dobuilder_app_kit/services/chat/daemon_chat_controller.dart';
+import 'package:lgroup_app_kit/data/app_config.dart';
+import 'package:lgroup/screens/chat_page.dart';
+import 'package:lgroup_app_kit/services/chat/daemon_chat_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;

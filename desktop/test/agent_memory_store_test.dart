@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/data/agent_memory_store.dart';
-import 'package:dobuilder_app_kit/services/chat/agent_memory.dart';
+import 'package:lgroup_app_kit/data/agent_memory_store.dart';
+import 'package:lgroup_app_kit/services/chat/agent_memory.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/data/app_config.dart';
-import 'package:dobuilder_app_kit/services/file_association_service.dart';
-import 'package:dobuilder_app_kit/services/project_file_service.dart';
+import 'package:lgroup_app_kit/data/app_config.dart';
+import 'package:lgroup_app_kit/services/file_association_service.dart';
+import 'package:lgroup_app_kit/services/project_file_service.dart';
 import 'package:fast_gbk/fast_gbk.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;

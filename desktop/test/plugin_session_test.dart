@@ -1,8 +1,8 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/services/plugins/plugin_action.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_session.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_ui_action_registry.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_session.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_ui_action_registry.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 final class _OpenSessionHandler implements PluginActionHandler {

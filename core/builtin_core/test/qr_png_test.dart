@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:dobuilder_builtin_core/builtin_core.dart';
+import 'package:lgroup_builtin_core/builtin_core.dart';
 import 'package:test/test.dart';
 
 void main() {

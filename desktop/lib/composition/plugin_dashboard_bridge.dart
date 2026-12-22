@@ -2,17 +2,17 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_plugin_core/plugin_core.dart';
+import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:flutter/material.dart' show IconData, Icons;
 
-import 'package:dobuilder_app_kit/core/app_logger.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/application/dashboard_service.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/domain/dashboard_panel.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/presentation/dashboard_card_registry.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/presentation/dashboard_card_ui.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_catalog_service.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_dispatchers.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_host.dart';
+import 'package:lgroup_app_kit/core/app_logger.dart';
+import 'package:lgroup_app_kit/modules/dashboard/application/dashboard_service.dart';
+import 'package:lgroup_app_kit/modules/dashboard/domain/dashboard_panel.dart';
+import 'package:lgroup_app_kit/modules/dashboard/presentation/dashboard_card_registry.dart';
+import 'package:lgroup_app_kit/modules/dashboard/presentation/dashboard_card_ui.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_catalog_service.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_dispatchers.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_host.dart';
 
 import 'dashboard_catalog.dart';
 import 'dashboard_contributions.dart';

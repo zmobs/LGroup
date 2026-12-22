@@ -1,4 +1,4 @@
-import 'package:dobuilder_calendar_core/dobuilder_calendar_core.dart';
+import 'package:lgroup_calendar_core/lgroup_calendar_core.dart';
 import 'package:test/test.dart';
 
 void main() {

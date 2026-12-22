@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/core/secret_protector.dart';
+import 'package:lgroup_app_kit/core/secret_protector.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 

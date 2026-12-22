@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'package:dobuilder_app_kit/models/music_track.dart';
+import 'package:lgroup_app_kit/models/music_track.dart';
 
 /// 批量挑选曲目加入某个分组的对话框。
 ///

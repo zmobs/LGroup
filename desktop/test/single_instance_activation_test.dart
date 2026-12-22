@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'dart:math';
 
-import 'package:dobuilder_app_kit/services/single_instance_service.dart';
+import 'package:lgroup_app_kit/services/single_instance_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// 端口固定在 47811 会和本机正在运行的 LGroup 抢监听，测试里改用随机高位端口。

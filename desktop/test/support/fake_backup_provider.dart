@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
-import 'package:dobuilder_app_kit/models/backup_models.dart';
-import 'package:dobuilder_app_kit/services/backup/backup_provider.dart';
+import 'package:lgroup_app_kit/models/backup_models.dart';
+import 'package:lgroup_app_kit/services/backup/backup_provider.dart';
 
 /// 内存版的云盘，用来在测试中验证镜像同步与回收站逻辑。
 class FakeBackupProvider implements BackupProvider {

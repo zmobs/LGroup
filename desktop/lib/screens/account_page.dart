@@ -4,15 +4,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
-import 'package:dobuilder_app_kit/core/app_confirm.dart';
-import 'package:dobuilder_app_kit/core/app_feedback.dart';
-import 'package:dobuilder_app_kit/core/design_tokens.dart';
-import 'package:dobuilder_app_kit/services/chat/account_controller.dart';
-import 'package:dobuilder_app_kit/services/chat/account_service.dart';
-import 'package:dobuilder_app_kit/services/chat/local_totp_record.dart';
-import 'package:dobuilder_app_kit/widgets/chat_avatar_picker.dart';
-import 'package:dobuilder_app_kit/widgets/chat_name_avatar.dart';
-import 'package:dobuilder_app_kit/widgets/text_prompt_dialog.dart';
+import 'package:lgroup_app_kit/core/app_confirm.dart';
+import 'package:lgroup_app_kit/core/app_feedback.dart';
+import 'package:lgroup_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_kit/services/chat/account_controller.dart';
+import 'package:lgroup_app_kit/services/chat/account_service.dart';
+import 'package:lgroup_app_kit/services/chat/local_totp_record.dart';
+import 'package:lgroup_app_kit/widgets/chat_avatar_picker.dart';
+import 'package:lgroup_app_kit/widgets/chat_name_avatar.dart';
+import 'package:lgroup_app_kit/widgets/text_prompt_dialog.dart';
 
 /// 账号对话框：登录 / 邀请兑换 / 我的设备 / 退出登录。
 ///

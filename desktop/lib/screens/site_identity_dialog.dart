@@ -4,13 +4,13 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'package:dobuilder_app_kit/core/app_confirm.dart';
-import 'package:dobuilder_app_kit/core/app_feedback.dart';
-import 'package:dobuilder_app_kit/core/app_logger.dart';
-import 'package:dobuilder_app_kit/core/design_tokens.dart';
-import 'package:dobuilder_app_kit/services/vault/site_identity.dart';
-import 'package:dobuilder_app_kit/services/vault/site_identity_store.dart';
-import 'package:dobuilder_app_kit/services/vault/vault_site_keys.dart';
+import 'package:lgroup_app_kit/core/app_confirm.dart';
+import 'package:lgroup_app_kit/core/app_feedback.dart';
+import 'package:lgroup_app_kit/core/app_logger.dart';
+import 'package:lgroup_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_kit/services/vault/site_identity.dart';
+import 'package:lgroup_app_kit/services/vault/site_identity_store.dart';
+import 'package:lgroup_app_kit/services/vault/vault_site_keys.dart';
 
 /// 打开「站点身份」设置：管理本机站点密钥与本地签名服务。
 Future<void> showSiteIdentityDialog(

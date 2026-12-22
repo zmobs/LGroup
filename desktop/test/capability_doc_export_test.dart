@@ -1,7 +1,7 @@
 import 'dart:convert';
 
-import 'package:dobuilder_app_kit/services/agent/capability_doc_export.dart';
-import 'package:dobuilder_capability_core/capability_core.dart';
+import 'package:lgroup_app_kit/services/agent/capability_doc_export.dart';
+import 'package:lgroup_capability_core/capability_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 CapabilitySpec _infoSpec() => CapabilitySpec(

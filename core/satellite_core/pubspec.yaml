@@ -1,4 +1,4 @@
-name: dobuilder_satellite_core
+name: lgroup_satellite_core
 description: "分身版本巡检内核（纯 Dart）：产物索引、版本比对、主终端凭据解析与 dobuilder-version CLI。"
 publish_to: none
 version: 0.1.0
@@ -9,7 +9,7 @@ environment:
   sdk: ^3.13.4
 
 dependencies:
-  dobuilder_chat_core:
+  lgroup_chat_core:
     path: ../chat_core
   ffi: ^2.2.0
   http: ^1.6.0

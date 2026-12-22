@@ -1,4 +1,4 @@
-import 'package:dobuilder_app_kit/services/apps/app_manager_service.dart';
+import 'package:lgroup_app_kit/services/apps/app_manager_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/app_catalog_fixture.dart';

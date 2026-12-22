@@ -1,4 +1,4 @@
-import 'package:dobuilder_runtime_core/dobuilder_runtime_core.dart';
+import 'package:lgroup_runtime_core/lgroup_runtime_core.dart';
 import 'package:test/test.dart';
 
 /// 原 `agent/test/protocol_test.dart` 的平移：帧语义与地址/配对口径必须一致。

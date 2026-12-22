@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_plugin_publish_core/dobuilder_plugin_publish_core.dart';
+import 'package:lgroup_plugin_publish_core/lgroup_plugin_publish_core.dart';
 
 /// 测试用的临时目录；调用方负责在 tearDown 里删除。
 Directory tempDir(String name) {

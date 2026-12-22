@@ -1,10 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/models/chat_models.dart';
-import 'package:dobuilder_app_kit/models/chat_usage.dart';
-import 'package:dobuilder_app_kit/services/chat/chat_credentials_store.dart';
-import 'package:dobuilder_app_kit/services/chat/chat_usage_service.dart';
+import 'package:lgroup_app_kit/models/chat_models.dart';
+import 'package:lgroup_app_kit/models/chat_usage.dart';
+import 'package:lgroup_app_kit/services/chat/chat_credentials_store.dart';
+import 'package:lgroup_app_kit/services/chat/chat_usage_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';

@@ -1,4 +1,4 @@
-import 'package:dobuilder_chat_core/dobuilder_chat_core.dart';
+import 'package:lgroup_chat_core/lgroup_chat_core.dart';
 import 'package:test/test.dart';
 
 /// 出站帧的金样本：字段名、缺省（必须省略而不是 null）、裁剪规则都钉死。

@@ -1,7 +1,7 @@
-import 'package:dobuilder_app_kit/core/agent_platforms.dart';
-import 'package:dobuilder_app_kit/models/chat_models.dart';
-import 'package:dobuilder_app_kit/models/terminal_slot.dart';
-import 'package:dobuilder_app_kit/widgets/chat_avatar_presets.dart';
+import 'package:lgroup_app_kit/core/agent_platforms.dart';
+import 'package:lgroup_app_kit/models/chat_models.dart';
+import 'package:lgroup_app_kit/models/terminal_slot.dart';
+import 'package:lgroup_app_kit/widgets/chat_avatar_presets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

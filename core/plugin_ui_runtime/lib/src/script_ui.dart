@@ -1,4 +1,4 @@
-import 'package:dobuilder_plugin_core/plugin_core.dart';
+import 'package:lgroup_plugin_core/plugin_core.dart';
 
 /// 一次脚本 UI 渲染的上下文；传给 `pluginUi.render(ctx)` / `onLoad(ctx)`。
 final class PluginUiRenderRequest {

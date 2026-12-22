@@ -1,5 +1,5 @@
-import 'package:dobuilder_app_kit/models/diary_tag_catalog.dart';
-import 'package:dobuilder_app_kit/widgets/diary_tag_editor.dart';
+import 'package:lgroup_app_kit/models/diary_tag_catalog.dart';
+import 'package:lgroup_app_kit/widgets/diary_tag_editor.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

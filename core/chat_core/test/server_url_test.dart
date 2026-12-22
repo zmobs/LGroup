@@ -1,4 +1,4 @@
-import 'package:dobuilder_chat_core/protocol.dart';
+import 'package:lgroup_chat_core/protocol.dart';
 import 'package:test/test.dart';
 
 /// Worker 地址规范化：补协议、去尾斜杠、丢 query/fragment，

@@ -1,5 +1,5 @@
-import 'package:dobuilder_app_kit/models/chat_models.dart';
-import 'package:dobuilder_app_kit/services/chat/cloud_credential_gate.dart';
+import 'package:lgroup_app_kit/models/chat_models.dart';
+import 'package:lgroup_app_kit/services/chat/cloud_credential_gate.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// 云端页的起点判定：这四种情况必须互斥，且各自的修复动作不同。

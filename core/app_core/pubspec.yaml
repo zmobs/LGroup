@@ -1,4 +1,4 @@
-name: dobuilder_app_core
+name: lgroup_app_core
 description: "LGroup 应用目录（纯 Dart）：应用清单、检测与受控启动。"
 publish_to: none
 version: 0.1.0

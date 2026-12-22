@@ -1,4 +1,4 @@
-name: dobuilder_runtime_core
+name: lgroup_runtime_core
 description: "LGroup 分身执行内核（纯 Dart）：能力契约、任务帧、连接、配对与凭据。"
 publish_to: none
 version: 0.1.0
@@ -10,11 +10,11 @@ environment:
   sdk: ^3.13.4
 
 dependencies:
-  dobuilder_capability_core:
+  lgroup_capability_core:
     path: ../capability_core
-  dobuilder_chat_core:
+  lgroup_chat_core:
     path: ../chat_core
-  dobuilder_task_core:
+  lgroup_task_core:
     path: ../task_core
   cryptography: ^2.9.0
   http: ^1.6.0

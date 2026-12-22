@@ -1,7 +1,7 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/core/agent_platforms.dart';
-import 'package:dobuilder_app_kit/core/terminal_platforms.dart';
+import 'package:lgroup_app_kit/core/agent_platforms.dart';
+import 'package:lgroup_app_kit/core/terminal_platforms.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// 平台目录客户端/服务端各存一份，靠这条测试守住 id 集合一致。

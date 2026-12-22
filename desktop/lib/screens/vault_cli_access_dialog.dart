@@ -1,16 +1,16 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/core/app_confirm.dart';
-import 'package:dobuilder_app_kit/core/app_feedback.dart';
-import 'package:dobuilder_app_kit/core/design_tokens.dart';
-import 'package:dobuilder_app_kit/core/formatters.dart';
-import 'package:dobuilder_app_kit/core/vault_state.dart';
-import 'package:dobuilder_app_kit/services/vault/vault_cli_keypass_store.dart';
-import 'package:dobuilder_app_kit/services/vault/vault_cli_service.dart';
-import 'package:dobuilder_app_kit/services/vault/vault_cli_usage.dart';
-import 'package:dobuilder_app_kit/widgets/vault_countdown.dart';
-import 'package:dobuilder_vault_access_core/vault_access_core.dart';
+import 'package:lgroup_app_kit/core/app_confirm.dart';
+import 'package:lgroup_app_kit/core/app_feedback.dart';
+import 'package:lgroup_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_kit/core/formatters.dart';
+import 'package:lgroup_app_kit/core/vault_state.dart';
+import 'package:lgroup_app_kit/services/vault/vault_cli_keypass_store.dart';
+import 'package:lgroup_app_kit/services/vault/vault_cli_service.dart';
+import 'package:lgroup_app_kit/services/vault/vault_cli_usage.dart';
+import 'package:lgroup_app_kit/widgets/vault_countdown.dart';
+import 'package:lgroup_vault_access_core/vault_access_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;

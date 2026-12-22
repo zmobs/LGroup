@@ -1,15 +1,15 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/core/theme.dart';
-import 'package:dobuilder_app_kit/data/app_config.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/application/dashboard_service.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/domain/dashboard_panel.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/presentation/dashboard_card_registry.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/presentation/dashboard_card_ui.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/presentation/dashboard_panel.dart';
-import 'package:dobuilder_app_kit/modules/task/scheduler/task_scheduler.dart';
-import 'package:dobuilder_module_core/dobuilder_module_core.dart';
-import 'package:dobuilder_reminder_core/dobuilder_reminder_core.dart'
+import 'package:lgroup_app_kit/core/theme.dart';
+import 'package:lgroup_app_kit/data/app_config.dart';
+import 'package:lgroup_app_kit/modules/dashboard/application/dashboard_service.dart';
+import 'package:lgroup_app_kit/modules/dashboard/domain/dashboard_panel.dart';
+import 'package:lgroup_app_kit/modules/dashboard/presentation/dashboard_card_registry.dart';
+import 'package:lgroup_app_kit/modules/dashboard/presentation/dashboard_card_ui.dart';
+import 'package:lgroup_app_kit/modules/dashboard/presentation/dashboard_panel.dart';
+import 'package:lgroup_app_kit/modules/task/scheduler/task_scheduler.dart';
+import 'package:lgroup_module_core/lgroup_module_core.dart';
+import 'package:lgroup_reminder_core/lgroup_reminder_core.dart'
     show moduleDataRoot;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';

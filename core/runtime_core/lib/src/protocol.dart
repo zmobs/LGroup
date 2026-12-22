@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:dobuilder_chat_core/protocol.dart' as chat_core;
+import 'package:lgroup_chat_core/protocol.dart' as chat_core;
 
 import 'endpoint_info.dart';
 
@@ -9,7 +9,7 @@ const String kChatDefaultRoom = 'lobby';
 
 /// 把用户填写的 Worker 地址规范成 `scheme://host[:port][/path]`。
 ///
-/// 直接复用 `dobuilder_chat_core` 的实现：补 https、去尾斜杠、丢 query/fragment，
+/// 直接复用 `lgroup_chat_core` 的实现：补 https、去尾斜杠、丢 query/fragment，
 /// 并把已解绑的旧部署域名换成现在的域名。分身与主力端必须保持同一套地址语义，
 /// 否则同一份配置在两边会算出不同结果。
 String normalizeChatServerUrl(String raw) =>

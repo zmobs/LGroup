@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:dobuilder_app_kit/services/static_file_server.dart';
+import 'package:lgroup_app_kit/services/static_file_server.dart';
 
 void main() {
   late Directory root;

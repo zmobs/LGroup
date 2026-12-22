@@ -1,6 +1,6 @@
-import 'package:dobuilder_app_kit/models/agent_task_record.dart';
-import 'package:dobuilder_app_kit/models/chat_models.dart';
-import 'package:do_builder/screens/satellite_mode_console.dart';
+import 'package:lgroup_app_kit/models/agent_task_record.dart';
+import 'package:lgroup_app_kit/models/chat_models.dart';
+import 'package:lgroup/screens/satellite_mode_console.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

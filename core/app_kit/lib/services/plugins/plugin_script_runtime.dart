@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_plugin_core/plugin_core.dart';
-import 'package:dobuilder_plugin_ui_runtime/dobuilder_plugin_ui_runtime.dart';
+import 'package:lgroup_plugin_core/plugin_core.dart';
+import 'package:lgroup_plugin_ui_runtime/lgroup_plugin_ui_runtime.dart';
 import 'package:flutter_qjs_next/flutter_qjs.dart';
 
 import '../../core/app_logger.dart';

@@ -1,12 +1,12 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_core/app_core.dart';
+import 'package:lgroup_app_core/app_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/app_logger.dart';
 
-export 'package:dobuilder_app_core/app_core.dart'
+export 'package:lgroup_app_core/app_core.dart'
     show AppLaunchResult, AppLaunchRunner, LaunchTarget, defaultAppLaunchRunner;
 
 /// 可启动程序清单的 Flutter 侧包装。

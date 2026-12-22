@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/services/plugins/plugin_action.dart';
-import 'package:dobuilder_app_kit/services/plugins/server_manager_actions.dart';
-import 'package:dobuilder_app_kit/services/server_manager/server_manager_config.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
+import 'package:lgroup_app_kit/services/plugins/server_manager_actions.dart';
+import 'package:lgroup_app_kit/services/server_manager/server_manager_config.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

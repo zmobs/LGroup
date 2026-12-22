@@ -1,4 +1,4 @@
-name: dobuilder_vault_access_core
+name: lgroup_vault_access_core
 description: "保险箱本机 CLI 访问内核（纯 Dart）：keypass 格式、loopback 协议与 vault CLI。"
 publish_to: none
 version: 0.1.0

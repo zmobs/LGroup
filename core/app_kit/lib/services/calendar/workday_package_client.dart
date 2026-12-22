@@ -5,7 +5,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:cryptography/cryptography.dart';
-import 'package:dobuilder_calendar_core/dobuilder_calendar_core.dart';
+import 'package:lgroup_calendar_core/lgroup_calendar_core.dart';
 import 'package:http/http.dart' as http;
 
 /// 法定工作日数据包的下载、校验与结果。

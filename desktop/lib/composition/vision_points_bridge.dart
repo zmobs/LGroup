@@ -1,16 +1,16 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/core/app_logger.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_action.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_catalog_service.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_dispatchers.dart';
-import 'package:dobuilder_app_kit/services/plugins/plugin_host.dart';
-import 'package:dobuilder_calendar_core/dobuilder_calendar_core.dart';
-import 'package:dobuilder_plugin_core/plugin_core.dart';
-import 'package:dobuilder_vision_core/dobuilder_vision_core.dart';
+import 'package:lgroup_app_kit/core/app_logger.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_catalog_service.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_dispatchers.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_host.dart';
+import 'package:lgroup_calendar_core/lgroup_calendar_core.dart';
+import 'package:lgroup_plugin_core/plugin_core.dart';
+import 'package:lgroup_vision_core/lgroup_vision_core.dart';
 
-import 'package:dobuilder_app_kit/modules/dashboard/application/vision_service.dart';
+import 'package:lgroup_app_kit/modules/dashboard/application/vision_service.dart';
 
 /// 把插件 manifest 的 `vision.points` 注册进常驻千里眼服务。
 ///

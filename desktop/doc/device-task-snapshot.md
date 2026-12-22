@@ -24,7 +24,7 @@
 
 ## 新增模型
 
-契约在纯 Dart 包 `packages/task_core`（`dobuilder_task_core`）：主终端、无头 agent 与分身控制台读同一份形状。主仓 `lib/models/device_task_snapshot.dart` 只做转发，保留本机运行态 `DeviceRuntimeStatus`。
+契约在纯 Dart 包 `packages/task_core`（`lgroup_task_core`）：主终端、无头 agent 与分身控制台读同一份形状。主仓 `lib/models/device_task_snapshot.dart` 只做转发，保留本机运行态 `DeviceRuntimeStatus`。
 
 ### `TaskScope`
 

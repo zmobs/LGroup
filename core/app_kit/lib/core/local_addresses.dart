@@ -1,4 +1,4 @@
-import 'package:dobuilder_chat_core/dobuilder_chat_core.dart' as core;
+import 'package:lgroup_chat_core/lgroup_chat_core.dart' as core;
 
 import 'chat_logger_adapter.dart';
 

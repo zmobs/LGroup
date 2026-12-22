@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:dobuilder_task_core/dobuilder_task_core.dart';
+import 'package:lgroup_task_core/lgroup_task_core.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../core/app_logger.dart';

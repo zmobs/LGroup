@@ -1,4 +1,4 @@
-import 'package:dobuilder_app_kit/services/plugins/app_plugin.dart';
+import 'package:lgroup_app_kit/services/plugins/app_plugin.dart';
 
 /// 插件注册表：把目录里的「能力」绑定到主终端的界面入口。
 ///

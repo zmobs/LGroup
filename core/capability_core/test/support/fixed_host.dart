@@ -1,4 +1,4 @@
-import 'package:dobuilder_capability_core/capability_core.dart';
+import 'package:lgroup_capability_core/capability_core.dart';
 
 /// 固定目录 + 固定环境：golden / 文档测试共用，保证输出可复现。
 CapabilityHost buildFixedHost({bool includeUnavailable = true}) {

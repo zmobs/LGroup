@@ -1,10 +1,10 @@
 import 'dart:io';
 
-import 'package:dobuilder_app_kit/data/core_reminder_repository.dart';
-import 'package:dobuilder_app_kit/data/reminder_repository.dart';
-import 'package:dobuilder_app_kit/modules/dashboard/application/reminder_service.dart';
-import 'package:dobuilder_app_kit/modules/task/records/task_center_service.dart';
-import 'package:dobuilder_reminder_core/dobuilder_reminder_core.dart' as core;
+import 'package:lgroup_app_kit/data/core_reminder_repository.dart';
+import 'package:lgroup_app_kit/data/reminder_repository.dart';
+import 'package:lgroup_app_kit/modules/dashboard/application/reminder_service.dart';
+import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
+import 'package:lgroup_reminder_core/lgroup_reminder_core.dart' as core;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
