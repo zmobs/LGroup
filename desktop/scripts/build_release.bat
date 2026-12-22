@@ -13,8 +13,12 @@ set "ZIP_PATH=%DIST_ROOT%\%PACKAGE_NAME%.zip"
 echo === DoBuilder release build ===
 echo Project: %PROJECT_ROOT%
 
-rem CMakeCache.txt 里记的是绝对路径：仓库搬过目录后缓存会指向旧路径，直接构建会报
-rem "directory ... is different than ... where CMakeCache.txt was created"。这里先自检。
+rem CMakeCache.txt stores absolute paths: after the repo folder moves the cache
+rem points at the old path and the build fails with "directory ... is different".
+rem Self-check here and drop the stale cache before building.
+rem Keep this .bat pure ASCII: cmd.exe parses it in the OEM code page (CP936 on
+rem zh-CN Windows) and UTF-8 Chinese bytes can swallow the line break.
+
 set "PROJECT_FWD=%PROJECT_ROOT:\=/%"
 if exist "%PROJECT_ROOT%\build\windows\x64\CMakeCache.txt" (
     findstr /C:"%PROJECT_FWD%" "%PROJECT_ROOT%\build\windows\x64\CMakeCache.txt" >nul 2>nul
