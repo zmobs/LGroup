@@ -423,7 +423,7 @@ void main() {
     test('主终端不是 owner 时把服务端原因透出', () async {
       final client = MockClient(
         (_) async => http.Response(
-          jsonEncode(<String, String>{'error': '只有主终端能管理终端名额'}),
+          jsonEncode(<String, String>{'error': '只有主终端能管理终端实例'}),
           403,
           headers: <String, String>{'content-type': 'application/json'},
         ),
@@ -434,38 +434,55 @@ void main() {
           isA<PairingException>().having(
             (error) => error.message,
             'message',
-            contains('只有主终端能管理终端名额'),
+            contains('只有主终端能管理终端实例'),
           ),
         ),
       );
     });
 
-    test('新增名额提交名称与平台', () async {
+    test('新增实例提交名称、平台与预期产物 extra', () async {
       late http.Request captured;
       final client = MockClient((request) async {
         captured = request;
         return http.Response(
-          jsonEncode(<String, String>{'ok': 'true', 'id': 'slot_new'}),
+          jsonEncode(<String, String>{
+            'ok': 'true',
+            'id': 'slot_new',
+            'botId': 'bot_new',
+          }),
           200,
           headers: <String, String>{'content-type': 'application/json'},
         );
       });
+      final extra = <String, String>{
+        'rustdesk.id': '123456789',
+        'artifact.platform': 'linux',
+        'artifact.arch': 'x64',
+        'artifact.kind': 'agent',
+        'artifact.sha': 'abcdef1234567890',
+      };
       final slot = await PairingService(client: client).createSlot(
         credentials: credentials,
         label: '云服务器',
         platform: 'linux',
         approvalMode: 'auto',
         allowWriteAuto: true,
+        extra: extra,
       );
       expect(slot?.id, 'slot_new');
+      expect(slot?.botId, 'bot_new');
       expect(slot?.allowWriteAuto, isTrue);
+      expect(slot?.extra, isNot(same(extra)), reason: '返回值应是不可变副本');
+      expect(slot?.extra['artifact.sha'], 'abcdef1234567890');
+      expect(slot?.extra['rustdesk.id'], '123456789');
       expect(captured.method, 'POST');
       final body = jsonDecode(captured.body) as Map<String, dynamic>;
       expect(body['label'], '云服务器');
       expect(body['platform'], 'linux');
       expect(body['approvalMode'], 'auto');
       expect(body['allowWriteAuto'], isTrue);
-      // 主终端只能由登录申领；新建名额不再提交 isPrimary。
+      expect(body['extra'], extra);
+      // 主终端只能由登录申领；新建实例不再提交 isPrimary。
       expect(body.containsKey('isPrimary'), isFalse);
     });
 

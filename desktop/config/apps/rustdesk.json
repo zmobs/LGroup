@@ -29,7 +29,15 @@
       "processName": "rustdesk"
     }
   },
-  "installChannels": [],
+  "installChannels": [
+    {
+      "channel": "winget",
+      "packageId": "RustDesk.RustDesk",
+      "platforms": ["windows"],
+      "label": "winget 安装",
+      "description": "调用 Windows 包管理器安装 RustDesk，需要本机已装 App Installer（winget）。"
+    }
+  ],
   "launchable": false,
   "managedInstall": true,
   "capabilityPack": "rustdesk",

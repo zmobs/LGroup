@@ -394,7 +394,17 @@
           "processName": "rustdesk"
         }
       },
-      "installChannels": [],
+      "installChannels": [
+        {
+          "channel": "winget",
+          "packageId": "RustDesk.RustDesk",
+          "platforms": [
+            "windows"
+          ],
+          "label": "winget 安装",
+          "description": "调用 Windows 包管理器安装 RustDesk，需要本机已装 App Installer（winget）。"
+        }
+      ],
       "launchable": false,
       "managedInstall": true,
       "capabilityPack": "rustdesk",
@@ -474,7 +484,7 @@
       },
       "installChannels": [],
       "launchable": false,
-      "managedInstall": true,
+      "managedInstall": false,
       "capabilityPack": "traecli",
       "launch": {
         "executable": "",
@@ -563,7 +573,7 @@
       },
       "installChannels": [],
       "launchable": true,
-      "managedInstall": true,
+      "managedInstall": false,
       "capabilityPack": "workbuddy",
       "launch": {
         "executable": "",

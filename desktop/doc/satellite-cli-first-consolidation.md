@@ -338,6 +338,18 @@ launchd / systemd
 | `GET` | `/api/artifacts/latest[?platform=&arch=&kind=]` | 终端凭据 | 已配对设备查「当前最新是什么」（返回 `{artifacts:[…]}`） |
 | `POST` | `/api/artifacts/ticket` | 配对码 | 请求体 `{code, platform, arch?, kind?}`；**只校验码有效、不消耗**，发 10 分钟票据 |
 | `GET` | `/api/artifacts/download?t=` | 票据 | 流式下载，响应带 `x-artifact-sha256` 与 `content-disposition` |
+| `GET` | `/api/artifacts/install.sh` | 无（公开引导脚本） | Linux / macOS 一键安装引导脚本，`cache-control: no-store`；参数 `--server --code --platform [--arch]` |
+| `GET` | `/api/artifacts/install.ps1` | 无（公开引导脚本） | Windows PowerShell 一键安装引导脚本，参数 `-Server -Code -Platform -Arch` |
+
+其中配对码有效期 30 分钟（`PAIR_CODE_TTL_MS = 30 * 60 * 1000`），安装票据有效期 10 分钟。
+
+一键安装流程（`install.sh` / `install.ps1`）：校验参数与平台 → 用配对码 `POST /api/artifacts/ticket`
+换票据（不消耗码）→ `GET /api/artifacts/download?t=` 下载最新产物 → 校验 `x-artifact-sha256` /
+`SHA256SUMS` → 解压到临时目录 → 调用包内安装脚本（Linux systemd / macOS LaunchAgent /
+Windows 登录计划任务）→ 执行 `dobuilder-agent pair` 写入凭据 → 启动常驻服务。
+包结构：macOS 无头 zip 解压为 `dobuilder-agent/`（含 `install.sh`、worker、钥匙串助手、`power/`）；
+Linux tar.gz 含 `install.sh`、`dobuilder-agent.service`、`power/`；Windows zip 为平铺
+exe/dll + `install.ps1` / `uninstall.ps1` / `SHA256SUMS`。
 
 存储与边界：
 
@@ -354,10 +366,10 @@ launchd / systemd
 （macOS 传 `agent` 与 `app`，Linux 传 `agent`；配好仓库 Variables `DOBUILDER_SERVER_URL`
 与 Secrets `ARTIFACT_TOKEN` 才执行，未配置整步跳过，`continue-on-error` 不回滚构建）。
 
-产物索引客户端（`lib/models/satellite_artifact.dart` +
-`lib/services/cloudflare/artifact_index_service.dart`）保留给后续升级入口；终端页
-已不再展示产物就绪与 `产物 <sha7>` 标签，避免把构建信息混进终端列表（见
-`doc/terminal-management.md`）。
+产物索引客户端在 `core/satellite_core/lib/src/artifact_index_client.dart`；主力端终端页用它
+（最多 5 分钟缓存）在新建 / 编辑分身实例时选择预期产物并记录到实例 `extra` 的
+`artifact.platform / artifact.arch / artifact.kind / artifact.sha`，列表与弹窗只做不一致提示
+（`checkExpectedArtifact`），不做严格锁定（见 `doc/terminal-management.md`）。
 
 仍待做：设备升级入口（设备侧下载 → 校验 → 原子替换 → 重启，macOS 还要解 quarantine；
 服务端契约已具备）、S2 真机验证、S4 默认切换。

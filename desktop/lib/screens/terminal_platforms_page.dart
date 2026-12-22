@@ -25,6 +25,7 @@ import 'package:dobuilder_app_kit/services/chat/chat_controller.dart';
 import 'package:dobuilder_app_kit/services/chat/complex_task_readiness.dart';
 import 'package:dobuilder_app_kit/services/chat/pairing_service.dart';
 import 'package:dobuilder_app_kit/widgets/chat_device_dispatch_dialog.dart';
+import 'package:dobuilder_app_kit/widgets/install_command_panel.dart';
 import 'package:dobuilder_app_kit/widgets/page_header.dart';
 import 'package:dobuilder_app_kit/widgets/pairing_code_panel.dart';
 import 'package:dobuilder_app_kit/widgets/terminal_extra_dialog.dart';
@@ -118,16 +119,16 @@ String slotStateLabel(TerminalSlot slot) {
 /// 下来，重新配对就好；后者只能等设备自己连回来。
 String slotNextStepHint(TerminalSlot slot) {
   if (slot.isRevoked) {
-    return '名额已停用，设备连不上；恢复后要重新生成配对码。';
+    return '实例已停用，设备连不上；恢复后要重新生成配对码。';
   }
   if (slot.isOnline) {
     return '';
   }
   if (slot.isPairing) {
-    return '配对码已签给这台设备，等它在分身端输入。';
+    return '配对码已生成，在目标机器执行安装命令即可接入。';
   }
   if (slot.isUnclaimed) {
-    return '还没有设备接入：生成配对码，在分身端输入这 6 位数字即可。';
+    return '还没有设备接入：点开生成一键安装命令或配对码，在目标机器接入。';
   }
   if (slot.isBoundButNeverSeen) {
     return '服务端已绑定一台终端，但它从没连上过——多半是配对时凭据没存下来。'
@@ -155,6 +156,7 @@ class TerminalPlatformsPage extends StatefulWidget {
     this.onOpenAccount,
     this.appInvocation,
     this.onOpenComplexTask,
+    this.artifactsService,
     this.isActive = true,
   });
 
@@ -183,6 +185,9 @@ class TerminalPlatformsPage extends StatefulWidget {
 
   /// 点开某个远程应用会话：由主壳切到聊天室并选中该群，复用同一段会话。
   final ValueChanged<String>? onOpenComplexTask;
+
+  /// 产物索引接口；测试注入 MockClient 的实例，正式环境按需创建。
+  final ArtifactIndexService? artifactsService;
 
   /// 是否是当前可见分区；不可见时停止 20 秒在线轮询。
   final bool isActive;
@@ -221,7 +226,8 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
   List<SatelliteArtifact> _artifacts = const <SatelliteArtifact>[];
   String _artifactsCacheKey = '';
   DateTime? _artifactsFetchedAt;
-  final ArtifactIndexService _artifactsService = ArtifactIndexService();
+  late final ArtifactIndexService _artifactsService =
+      widget.artifactsService ?? ArtifactIndexService();
 
   /// 当前账号的分身席位配额。旧服务端没有 `limits` 时按 4 台兜底展示，
   /// 但真正的拦截仍以服务端 409 为准。
@@ -238,12 +244,8 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
   /// 的那几秒也能看到码，而不是闪一下空白。
   final Map<String, PairingCode> _codes = <String, PairingCode>{};
 
-  /// 实例行的展开状态，按名额 id 保存。
-  ///
-  /// 默认闭合：一行只留名称、状态和上次在线，详情 / 提示 / 操作点开才看。
-  /// 存显式值而不是反向记「收起的行」，是为了让用户的选择压过默认值——
-  /// 否则每次刷新都可能把刚收起的行按默认规则又弹开。
-  final Map<String, bool> _expanded = <String, bool>{};
+  /// 主终端实例行的展开状态，按实例 id 保存；分身卡片改用弹窗。
+  final Map<String, bool> _expandedPrimary = <String, bool>{};
 
   bool _loading = true;
   bool _refreshing = false;
@@ -441,14 +443,13 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
         _credentialUnreadable = false;
         _error = '';
         _pruneCodes(slots);
-        // 名额删掉后它的展开状态也一并清掉，避免下次同名 id 复用时凭空展开。
         final ids = <String>{for (final slot in slots) slot.id};
-        _expanded.removeWhere((slotId, _) => !ids.contains(slotId));
+        _expandedPrimary.removeWhere((slotId, _) => !ids.contains(slotId));
       });
     } catch (error, stackTrace) {
       AppLogger.instance.warn(
         'TerminalPlatform',
-        '读取终端名额失败',
+        '读取终端实例失败',
         error: error,
         stackTrace: stackTrace,
       );
@@ -590,14 +591,28 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     return null;
   }
 
-  /// 实例行是否展开：默认闭合，有配对码的名额默认展开（码摆出来才有意义）。
-  ///
-  /// 用户点过之后以 [_expanded] 里的显式值优先，刷新不会把选择改回去。
-  bool _isExpanded(TerminalSlot slot) =>
-      _expanded[slot.id] ?? _codeFor(slot) != null;
+  bool _isPrimaryExpanded(TerminalSlot slot) =>
+      _expandedPrimary[slot.id] ?? _codeFor(slot) != null;
 
-  void _toggleExpanded(TerminalSlot slot) {
-    setState(() => _expanded[slot.id] = !_isExpanded(slot));
+  void _togglePrimaryExpanded(TerminalSlot slot) {
+    setState(() => _expandedPrimary[slot.id] = !_isPrimaryExpanded(slot));
+  }
+
+  TerminalSlot? _slotById(String id) {
+    for (final slot in _slots) {
+      if (slot.id == id) {
+        return slot;
+      }
+    }
+    return null;
+  }
+
+  ExpectedArtifactCheck _artifactCheckFor(TerminalSlot slot) {
+    return checkExpectedArtifact(
+      expected: ExpectedArtifact.fromExtra(slot.extra),
+      platform: slot.platform,
+      artifacts: _artifacts,
+    );
   }
 
   ChatDeviceStatus? _deviceFor(TerminalSlot slot) {
@@ -672,22 +687,25 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     }
     if (_quota.isFull) {
       context.showAppMessage(
-        '分身名额已满：每个账号最多 ${_quota.satellites} 个分身实例。'
-        '先在实例菜单里删除一个旧名额，再新增。',
+        '分身实例已满：每个账号最多 ${_quota.satellites} 个分身实例。'
+        '先在实例菜单里删除一个旧实例，再新增。',
       );
       return;
     }
     final values = await showDialog<TerminalSlotFormResult>(
       context: context,
-      builder: (dialogContext) =>
-          TerminalSlotEditorDialog(initialPlatform: platform),
+      builder: (dialogContext) => TerminalSlotEditorDialog(
+        initialPlatform: platform,
+        artifacts: _artifacts,
+      ),
     );
     if (values == null || !mounted) {
       return;
     }
     setState(() => _busy = true);
+    TerminalSlot? created;
     try {
-      await _pairing.createSlot(
+      created = await _pairing.createSlot(
         credentials: credentials,
         label: values.label,
         platform: values.platform,
@@ -695,24 +713,37 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
         approvalMode: values.approvalMode,
         allowWriteAuto: values.allowWriteAuto,
         allowMediumAuto: values.allowMediumAuto,
+        extra: mergeExpectedArtifactExtra(
+          const <String, String>{},
+          values.expectedArtifact,
+        ),
       );
       if (!mounted) {
         return;
       }
-      context.showAppMessage('已新增名额「${values.label}」。');
+      context.showAppMessage('已新增分身实例「${values.label}」。');
       await _load(quiet: true);
     } catch (error) {
       if (mounted) {
-        context.showAppError('新增名额失败：$error');
+        context.showAppError('新增实例失败：$error');
       }
     } finally {
       if (mounted) {
         setState(() => _busy = false);
       }
     }
+    if (!mounted || created == null) {
+      return;
+    }
+    final fresh = _slotById(created.id) ?? created;
+    await _generateCode(fresh);
+    if (!mounted) {
+      return;
+    }
+    await _showSlotActions(_slotById(fresh.id) ?? fresh);
   }
 
-  /// 一键补齐 Mac mini / 云服务器两个常用名额（只补缺的）。
+  /// 一键补齐 Mac mini / 云服务器两个常用实例（只补缺的）。
   Future<void> _preset() async {
     final credentials = _credentials;
     if (credentials == null || _busy) {
@@ -723,14 +754,14 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
         .where((preset) => !existing.contains(preset.$1))
         .toList();
     if (missing.isEmpty) {
-      context.showAppMessage('常用分身名额已齐全。');
+      context.showAppMessage('常用分身实例已齐全。');
       return;
     }
     final remaining = _quota.remaining;
     if (remaining <= 0) {
       context.showAppMessage(
-        '分身名额已满：每个账号最多 ${_quota.satellites} 个分身实例。'
-        '先在实例菜单里删除一个旧名额，再预置。',
+        '分身实例已满：每个账号最多 ${_quota.satellites} 个分身实例。'
+        '先在实例菜单里删除一个旧实例，再预置。',
       );
       return;
     }
@@ -750,13 +781,13 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
       final skipped = missing.length - targets.length;
       context.showAppMessage(
         skipped > 0
-            ? '已预置 ${targets.length} 个常用分身名额；还剩 $skipped 个未建，名额已满。'
-            : '已预置 ${targets.length} 个常用分身名额。',
+            ? '已预置 ${targets.length} 个常用分身实例；还剩 $skipped 个未建，席位已满。'
+            : '已预置 ${targets.length} 个常用分身实例。',
       );
       await _load(quiet: true);
     } catch (error) {
       if (mounted) {
-        context.showAppError('预置名额失败：$error');
+        context.showAppError('预置实例失败：$error');
       }
     } finally {
       if (mounted) {
@@ -772,8 +803,11 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     }
     final values = await showDialog<TerminalSlotFormResult>(
       context: context,
-      builder: (dialogContext) =>
-          TerminalSlotEditorDialog(initial: slot, nameOnly: slot.isPrimary),
+      builder: (dialogContext) => TerminalSlotEditorDialog(
+        initial: slot,
+        nameOnly: slot.isPrimary,
+        artifacts: _artifacts,
+      ),
     );
     if (values == null || !mounted) {
       return;
@@ -789,15 +823,18 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
         approvalMode: values.approvalMode,
         allowWriteAuto: values.allowWriteAuto,
         allowMediumAuto: values.allowMediumAuto,
+        extra: slot.isPrimary
+            ? null
+            : mergeExpectedArtifactExtra(slot.extra, values.expectedArtifact),
       );
       if (!mounted) {
         return;
       }
-      context.showAppMessage('已更新名额「${values.label}」。');
+      context.showAppMessage('已更新实例「${values.label}」。');
       await _load(quiet: true);
     } catch (error) {
       if (mounted) {
-        context.showAppError('更新名额失败：$error');
+        context.showAppError('更新实例失败：$error');
       }
     } finally {
       if (mounted) {
@@ -806,11 +843,33 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     }
   }
 
-  /// 生成（或换一条）配对码，并顺手把完整配对串放进剪贴板。
-  Future<void> _generateCode(TerminalSlot slot) async {
+  /// 把一键安装命令（平台不支持时退回配对串）放进剪贴板。
+  Future<String> _copyBootstrap(
+    ChatCredentials credentials,
+    TerminalSlot slot,
+    PairingCode code,
+  ) async {
+    final serverUrl = normalizeChatServerUrl(credentials.serverUrl);
+    final command = buildInstallCommand(
+      serverUrl: serverUrl,
+      platform: slot.platform,
+      code: code.code,
+      arch: ExpectedArtifact.fromExtra(slot.extra)?.arch ?? '',
+    );
+    if (command.isNotEmpty) {
+      await Clipboard.setData(ClipboardData(text: command));
+      return '一键安装命令已复制，在目标机器终端执行即可。';
+    }
+    final link = PairingLink(serverUrl: serverUrl, code: code.code).encode();
+    await Clipboard.setData(ClipboardData(text: link));
+    return '完整配对串已复制，可在分身端直接粘贴。';
+  }
+
+  /// 生成（或换一条）配对码，并把安装命令顺手放进剪贴板。
+  Future<PairingCode?> _generateCode(TerminalSlot slot) async {
     final credentials = _credentials;
     if (credentials == null || _busy) {
-      return;
+      return null;
     }
     setState(() => _busy = true);
     try {
@@ -820,27 +879,21 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
         room: slot.room,
       );
       if (!mounted) {
-        return;
+        return null;
       }
-      // 新码就地展开显示：行默认闭合，刚生成的码要先看得见。
-      setState(() {
-        _codes[slot.id] = code;
-        _expanded[slot.id] = true;
-      });
-      final link = PairingLink(
-        serverUrl: normalizeChatServerUrl(credentials.serverUrl),
-        code: code.code,
-      ).encode();
-      await Clipboard.setData(ClipboardData(text: link));
+      setState(() => _codes[slot.id] = code);
+      final copied = await _copyBootstrap(credentials, slot, code);
       if (!mounted) {
-        return;
+        return null;
       }
-      context.showAppMessage('配对码已生成，完整配对串已复制。');
+      context.showAppMessage('配对码已生成，$copied');
       await _load(quiet: true);
+      return code;
     } catch (error) {
       if (mounted) {
         context.showAppError('生成配对码失败：$error');
       }
+      return null;
     } finally {
       if (mounted) {
         setState(() => _busy = false);
@@ -884,20 +937,12 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
       if (!mounted) {
         return;
       }
-      // 新码就地展开显示：行默认闭合，刚生成的码要先看得见。
-      setState(() {
-        _codes[slot.id] = code;
-        _expanded[slot.id] = true;
-      });
-      final link = PairingLink(
-        serverUrl: normalizeChatServerUrl(credentials.serverUrl),
-        code: code.code,
-      ).encode();
-      await Clipboard.setData(ClipboardData(text: link));
+      setState(() => _codes[slot.id] = code);
+      final copied = await _copyBootstrap(credentials, slot, code);
       if (!mounted) {
         return;
       }
-      context.showAppMessage('已解绑并生成新配对码，配对串已复制。');
+      context.showAppMessage('已解绑并生成新配对码，$copied');
       await _load(quiet: true);
     } catch (error) {
       if (mounted) {
@@ -918,7 +963,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     final confirmed = await showAppConfirm(
       context,
       title: '解绑「${slot.label}」？',
-      message: '这台设备会立刻失去接入资格，名额保留；重新配对后才能再次连接。',
+      message: '这台设备会立刻失去接入资格，实例保留；重新配对后才能再次连接。',
       actionLabel: '解绑',
       destructive: true,
     );
@@ -948,7 +993,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     }
   }
 
-  /// 恢复已停用的名额：重新占用一个分身配额，名额回到「未接入」。
+  /// 恢复已停用的实例：重新占用一个分身配额，实例回到「未接入」。
   Future<void> _revive(TerminalSlot slot) async {
     final credentials = _credentials;
     if (credentials == null || _busy) {
@@ -957,7 +1002,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     final confirmed = await showAppConfirm(
       context,
       title: '恢复「${slot.label}」？',
-      message: '名额会回到「未接入」，之后要重新生成配对码才能让设备接入。',
+      message: '实例会回到「未接入」，之后要重新生成配对码才能让设备接入。',
       actionLabel: '恢复',
     );
     if (!confirmed || !mounted) {
@@ -986,20 +1031,20 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     }
   }
 
-  Future<void> _delete(TerminalSlot slot) async {
+  Future<bool> _delete(TerminalSlot slot) async {
     final credentials = _credentials;
     if (credentials == null || _busy) {
-      return;
+      return false;
     }
     final confirmed = await showAppConfirm(
       context,
-      title: '删除名额「${slot.label}」？',
-      message: '这台设备将无法接入，尚未使用的配对码同时作废。名额删除后无法恢复。',
+      title: '删除实例「${slot.label}」？',
+      message: '这台设备将无法接入，尚未使用的配对码同时作废。实例删除后无法恢复。',
       actionLabel: '删除',
       destructive: true,
     );
     if (!confirmed || !mounted) {
-      return;
+      return false;
     }
     setState(() => _busy = true);
     try {
@@ -1009,14 +1054,16 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
         room: slot.room,
       );
       if (!mounted) {
-        return;
+        return false;
       }
-      context.showAppMessage('已删除名额「${slot.label}」。');
+      context.showAppMessage('已删除实例「${slot.label}」。');
       await _load(quiet: true);
+      return true;
     } catch (error) {
       if (mounted) {
-        context.showAppError('删除名额失败：$error');
+        context.showAppError('删除实例失败：$error');
       }
+      return false;
     } finally {
       if (mounted) {
         setState(() => _busy = false);
@@ -1343,6 +1390,69 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
 
   // ---------------------------------------------------------------- 界面
 
+  Future<void> _showSlotActions(TerminalSlot initial) {
+    final slotId = initial.id;
+    return showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            final slot = _slotById(slotId) ?? initial;
+            final selfTerminalId = _credentials?.terminalId;
+            Future<void> run(Future<void> Function() action) async {
+              await action();
+              if (mounted && dialogContext.mounted) {
+                setDialogState(() {});
+              }
+            }
+
+            return _SatelliteSlotDialog(
+              slot: slot,
+              serverUrl: normalizeChatServerUrl(_credentials?.serverUrl ?? ''),
+              code: _codeFor(slot),
+              busy: _busy,
+              isSelf: slot.boundToTerminal(selfTerminalId),
+              device: _deviceFor(slot),
+              complexTasks: _complexTasksFor(slot),
+              artifactCheck: _artifactCheckFor(slot),
+              onOpenComplexTask: widget.onOpenComplexTask == null
+                  ? null
+                  : (id) {
+                      Navigator.of(dialogContext).pop();
+                      widget.onOpenComplexTask!(id);
+                    },
+              onEdit: () => run(() => _editSlot(slot)),
+              onPair: () => run(() => _generateCode(slot)),
+              onRegenerate: () => run(() => _generateCode(slot)),
+              onPairAgain: () => run(() => _pairAgain(slot)),
+              onUnbind: () => run(() => _unbind(slot)),
+              onRevive: () => run(() => _revive(slot)),
+              onDelete: () async {
+                final deleted = await _delete(slot);
+                if (!mounted || !dialogContext.mounted) {
+                  return;
+                }
+                if (deleted) {
+                  Navigator.of(dialogContext).pop();
+                } else {
+                  setDialogState(() {});
+                }
+              },
+              onReissue: () => run(() => _reissue(slot)),
+              onRegisterExtra: () => run(() => _registerExtra(slot)),
+              onRustdeskConnect: () => run(() => _connectRustdesk(slot)),
+              onDeskflowServer: () => run(() => _startDeskflowServer(slot)),
+              onDeskflowClient: (device) =>
+                  run(() => _startDeskflowClient(slot, device)),
+              onDispatch: (device) => run(() => _dispatch(slot, device)),
+              onDetails: () => unawaited(_showDeviceInfo(slot)),
+            );
+          },
+        );
+      },
+    );
+  }
+
   Future<void> _showDeviceInfo(TerminalSlot slot) {
     return showDialog<void>(
       context: context,
@@ -1356,6 +1466,8 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
           versionLabel: slot.version,
           artifacts: _artifacts,
         ),
+        expectedArtifact: ExpectedArtifact.fromExtra(slot.extra),
+        artifactCheck: _artifactCheckFor(slot),
         platform:
             terminalPlatformById(slot.groupingPlatform) ??
             TerminalPlatform(
@@ -1409,8 +1521,8 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
       code: _codeFor(slot),
       device: _deviceFor(slot),
       complexTasks: _complexTasksFor(slot),
-      expanded: _isExpanded(slot),
-      onToggleExpanded: () => _toggleExpanded(slot),
+      expanded: _isPrimaryExpanded(slot),
+      onToggleExpanded: () => _togglePrimaryExpanded(slot),
       onOpenComplexTask: widget.onOpenComplexTask,
       onDetails: () => unawaited(_showDeviceInfo(slot)),
       onEdit: () => unawaited(_editSlot(slot)),
@@ -1479,14 +1591,11 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     final satelliteCells = <Widget>[
       for (final slot in satelliteActiveSlots)
         _SatelliteSlotCard(
-          child: _instanceTile(
-            slot,
-            isPrimary: false,
-            holderTerminalId: holderTerminalId,
-            holderOnline: holderOnline,
-            selfTerminalId: selfTerminalId,
-            serverUrl: serverUrl,
-          ),
+          slot: slot,
+          isSelf: slot.boundToTerminal(selfTerminalId),
+          device: _deviceFor(slot),
+          artifactWarning: _artifactCheckFor(slot).isWarning,
+          onTap: () => unawaited(_showSlotActions(slot)),
         ),
       if (_hasCredentials)
         for (var i = 0; i < satelliteRemaining; i++)
@@ -1497,14 +1606,11 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
           ),
       for (final slot in satelliteRevokedSlots)
         _SatelliteSlotCard(
-          child: _instanceTile(
-            slot,
-            isPrimary: false,
-            holderTerminalId: holderTerminalId,
-            holderOnline: holderOnline,
-            selfTerminalId: selfTerminalId,
-            serverUrl: serverUrl,
-          ),
+          slot: slot,
+          isSelf: slot.boundToTerminal(selfTerminalId),
+          device: _deviceFor(slot),
+          artifactWarning: _artifactCheckFor(slot).isWarning,
+          onTap: () => unawaited(_showSlotActions(slot)),
         ),
     ];
     return Padding(
@@ -1592,7 +1698,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
                     icon: Icons.cloud_off_outlined,
                     text:
                         '本机还没有终端凭据：先在「分身对话」页接入，'
-                        '回来后这里才会显示各平台的名额。',
+                        '回来后这里才会显示各平台的实例。',
                   ),
                 if (noSlots) _EmptyStateCard(scheme: scheme),
                 if (_hasCredentials && _chat != null)
@@ -1606,8 +1712,8 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
                     scheme: scheme,
                     icon: Icons.inventory_2_outlined,
                     text:
-                        '分身名额已满（${_quota.used}/${_quota.satellites}）：'
-                        '删除一个旧实例后才能新增或恢复名额。',
+                        '分身实例已满（${_quota.used}/${_quota.satellites}）：'
+                        '删除一个旧实例后才能新增或恢复实例。',
                   ),
                 if (_hasCredentials && _chat != null && _selfIsPrimary)
                   _ControlLeaseBar(
@@ -1674,8 +1780,8 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
                   icon: Icons.devices_other_rounded,
                   text: '分身',
                   description:
-                      '分身席位：账号下最多 4 个，网格一行展示 4 个；'
-                      '点空席位的「添加分身」占用名额，生成配对码后由分身设备接入，负责执行任务。',
+                      '分身实例：账号下最多 4 个，网格一行展示 4 个；'
+                      '点空席位的「添加分身」占用席位，生成安装命令后由分身设备接入，负责执行任务。',
                 ),
                 if (_versionAttentionCount > 0)
                   _InfoBanner(
@@ -1692,8 +1798,8 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
                   icon: Icons.info_outline_rounded,
                   text:
                       '平台是产物目录，实例是账号下的席位：主终端负责解析、派发与审批（移动主终端固定优先为控制器），'
-                      '分身实例负责执行任务。角色由构建产物决定，运行期不能切换；点一行展开配对与操作，'
-                      '主机、版本等身份信息在「详情」里。',
+                      '分身实例负责执行任务。角色由构建产物决定，运行期不能切换；点主终端行展开配对与操作，'
+                      '点分身卡片弹出安装与操作，主机、版本等身份信息在「详情」里。',
                 ),
               ],
             ),
@@ -1972,10 +2078,14 @@ class _PrimarySlotCard extends StatelessWidget {
 }
 
 /// 分身网格：一行最多 4 个槽位，窗口变窄时按可用宽度收列。
+///
+/// 所有卡片使用同一高度，只是内容不同（实例 / 空席位），网格始终整齐。
 class _SlotGrid extends StatelessWidget {
   const _SlotGrid({required this.children});
 
   final List<Widget> children;
+
+  static const double cardHeight = 156;
 
   @override
   Widget build(BuildContext context) {
@@ -1994,7 +2104,7 @@ class _SlotGrid extends StatelessWidget {
           runSpacing: gap,
           children: [
             for (final child in children)
-              SizedBox(width: cardWidth, child: child),
+              SizedBox(width: cardWidth, height: cardHeight, child: child),
           ],
         );
       },
@@ -2002,15 +2112,41 @@ class _SlotGrid extends StatelessWidget {
   }
 }
 
-/// 分身网格里承载一条实例的槽位卡。
+/// 分身卡片：只展示摘要，点一下弹出安装、配对与操作。
 class _SatelliteSlotCard extends StatelessWidget {
-  const _SatelliteSlotCard({required this.child});
+  const _SatelliteSlotCard({
+    required this.slot,
+    required this.isSelf,
+    required this.device,
+    required this.artifactWarning,
+    required this.onTap,
+  });
 
-  final Widget child;
+  final TerminalSlot slot;
+  final bool isSelf;
+  final ChatDeviceStatus? device;
+  final bool artifactWarning;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final live = slot.isOnline;
+    final accent = live || isSelf
+        ? scheme.primary
+        : slot.isPairing || slot.isUnclaimed
+        ? AppColors.warning(scheme)
+        : scheme.outline;
+    final hint = isSelf
+        ? (live ? '' : '本机这一行的心跳来自服务端：云端没连接时这里也会显示离线。')
+        : slotNextStepHint(slot);
+    final readiness = complexTaskReadinessOf(device);
+    final showReadiness = !isSelf && live;
+    final summary = hint.isNotEmpty
+        ? hint
+        : (showReadiness && !readiness.isReady
+              ? readiness.advice
+              : '点击查看安装、配对与详情。');
     return Material(
       color: scheme.surfaceContainerLow,
       clipBehavior: Clip.antiAlias,
@@ -2018,15 +2154,469 @@ class _SatelliteSlotCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(AppRadii.lg),
         side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.4)),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.md),
-        child: child,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      color: accent,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      slot.deviceName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: AppTextSizes.bodyLarge,
+                        fontWeight: FontWeight.w600,
+                        color: live || isSelf
+                            ? scheme.onSurface
+                            : scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 18,
+                    color: scheme.outline,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: AppSpacing.xs,
+                runSpacing: 2,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: <Widget>[
+                  if (slot.platformLabel.isNotEmpty)
+                    _PlatformTag(
+                      text: slot.platformLabel,
+                      color: scheme.onSurfaceVariant,
+                      background: scheme.onSurfaceVariant.withValues(
+                        alpha: 0.08,
+                      ),
+                    ),
+                  _PlatformTag(
+                    text: isSelf
+                        ? (live ? '在线' : '云端未连接')
+                        : slotStateLabel(slot),
+                    color: accent,
+                    background: accent.withValues(alpha: 0.1),
+                  ),
+                  if (isSelf)
+                    _PlatformTag(
+                      text: '本机',
+                      color: scheme.primary,
+                      background: scheme.primary.withValues(alpha: 0.1),
+                    ),
+                  if (showReadiness && !readiness.isReady)
+                    _PlatformTag(
+                      text: readiness.label,
+                      color: AppColors.warning(scheme),
+                      background: AppColors.warning(scheme)
+                          .withValues(alpha: 0.1),
+                    ),
+                  if (artifactWarning)
+                    _PlatformTag(
+                      text: '产物不一致',
+                      color: AppColors.warning(scheme),
+                      background: AppColors.warning(scheme)
+                          .withValues(alpha: 0.1),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Expanded(
+                child: Text(
+                  summary,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: AppTextSizes.small,
+                    height: 1.45,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
 }
 
-/// 分身分组的空席位卡：账号还有空闲名额时的「激活席位」入口。
+/// 分身卡片的弹窗：安装命令、配对码、远程会话与全部操作都在这里。
+class _SatelliteSlotDialog extends StatelessWidget {
+  const _SatelliteSlotDialog({
+    required this.slot,
+    required this.serverUrl,
+    required this.code,
+    required this.busy,
+    required this.isSelf,
+    required this.device,
+    required this.complexTasks,
+    required this.artifactCheck,
+    required this.onOpenComplexTask,
+    required this.onDetails,
+    required this.onEdit,
+    required this.onPair,
+    required this.onRegenerate,
+    required this.onPairAgain,
+    required this.onUnbind,
+    required this.onRevive,
+    required this.onDelete,
+    required this.onReissue,
+    required this.onRegisterExtra,
+    required this.onRustdeskConnect,
+    required this.onDeskflowServer,
+    required this.onDeskflowClient,
+    required this.onDispatch,
+  });
+
+  final TerminalSlot slot;
+  final String serverUrl;
+  final PairingCode? code;
+  final bool busy;
+  final bool isSelf;
+  final ChatDeviceStatus? device;
+  final List<_ComplexTaskEntry> complexTasks;
+  final ExpectedArtifactCheck artifactCheck;
+  final ValueChanged<String>? onOpenComplexTask;
+  final VoidCallback onDetails;
+  final VoidCallback onEdit;
+  final VoidCallback onPair;
+  final VoidCallback onRegenerate;
+  final VoidCallback onPairAgain;
+  final VoidCallback onUnbind;
+  final VoidCallback onRevive;
+  final VoidCallback onDelete;
+  final VoidCallback onReissue;
+  final VoidCallback onRegisterExtra;
+  final VoidCallback onRustdeskConnect;
+  final VoidCallback onDeskflowServer;
+  final void Function(ChatDeviceStatus device)? onDeskflowClient;
+  final void Function(ChatDeviceStatus device)? onDispatch;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final live = slot.isOnline;
+    final accent = live || isSelf
+        ? scheme.primary
+        : slot.isPairing || slot.isUnclaimed
+        ? AppColors.warning(scheme)
+        : scheme.outline;
+    final hint = isSelf
+        ? (live ? '' : '本机这一行的心跳来自服务端：云端没连接时这里也会显示离线。')
+        : slotNextStepHint(slot);
+    final readiness = complexTaskReadinessOf(device);
+    final showReadiness = !isSelf && live;
+    final expected = ExpectedArtifact.fromExtra(slot.extra);
+    final planButtonLabel = slot.isUnclaimed ? '生成一键安装命令' : '生成新配对码';
+    return Dialog(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.xxl,
+                AppSpacing.xl,
+                AppSpacing.xxl,
+                AppSpacing.md,
+              ),
+              child: Row(
+                children: <Widget>[
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: accent,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      slot.deviceName,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: AppTextSizes.title,
+                        color: scheme.onSurface,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxl),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    Wrap(
+                      spacing: AppSpacing.xs,
+                      runSpacing: AppSpacing.xs,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: <Widget>[
+                        if (slot.platformLabel.isNotEmpty)
+                          _PlatformTag(
+                            text: slot.platformLabel,
+                            color: scheme.onSurfaceVariant,
+                            background: scheme.onSurfaceVariant.withValues(
+                              alpha: 0.08,
+                            ),
+                          ),
+                        _PlatformTag(
+                          text: isSelf
+                              ? (live ? '在线' : '云端未连接')
+                              : slotStateLabel(slot),
+                          color: accent,
+                          background: accent.withValues(alpha: 0.1),
+                        ),
+                        if (isSelf)
+                          _PlatformTag(
+                            text: '本机',
+                            color: scheme.primary,
+                            background: scheme.primary.withValues(alpha: 0.1),
+                          ),
+                        if (showReadiness && !readiness.isReady)
+                          _PlatformTag(
+                            text: readiness.label,
+                            color: AppColors.warning(scheme),
+                            background: AppColors.warning(scheme)
+                                .withValues(alpha: 0.1),
+                          ),
+                      ],
+                    ),
+                    if (hint.isNotEmpty) ...[
+                      const SizedBox(height: AppSpacing.sm),
+                      Text(
+                        hint,
+                        style: TextStyle(
+                          fontSize: AppTextSizes.small,
+                          height: 1.5,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                    if (showReadiness && !readiness.isReady) ...[
+                      const SizedBox(height: AppSpacing.xs),
+                      Text(
+                        readiness.advice,
+                        style: TextStyle(
+                          fontSize: AppTextSizes.small,
+                          height: 1.5,
+                          color: AppColors.warning(scheme),
+                        ),
+                      ),
+                    ],
+                    if (artifactCheck.isWarning) ...[
+                      const SizedBox(height: AppSpacing.sm),
+                      Container(
+                        padding: const EdgeInsets.all(AppSpacing.sm),
+                        decoration: BoxDecoration(
+                          color: AppColors.warning(scheme)
+                              .withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(AppRadii.sm),
+                          border: Border.all(
+                            color: AppColors.warning(scheme)
+                                .withValues(alpha: 0.3),
+                          ),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Icon(
+                              Icons.system_update_alt_rounded,
+                              size: 16,
+                              color: AppColors.warning(scheme),
+                            ),
+                            const SizedBox(width: AppSpacing.xs),
+                            Expanded(
+                              child: Text(
+                                artifactCheck.message,
+                                style: TextStyle(
+                                  fontSize: AppTextSizes.small,
+                                  height: 1.45,
+                                  color: scheme.onSurface,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    if (complexTasks.isNotEmpty) ...[
+                      const SizedBox(height: AppSpacing.md),
+                      _ComplexTasksSection(
+                        tasks: complexTasks,
+                        onOpen: onOpenComplexTask,
+                      ),
+                    ],
+                    const SizedBox(height: AppSpacing.md),
+                    if (code != null)
+                      InstallCommandPanel(
+                        code: code!,
+                        slotLabel: slot.deviceName,
+                        serverUrl: serverUrl,
+                        platform: slot.platform,
+                        arch: expected?.arch ?? '',
+                        busy: busy,
+                        onRegenerate: onRegenerate,
+                      )
+                    else if (slot.canPair)
+                      Container(
+                        padding: const EdgeInsets.all(AppSpacing.md),
+                        decoration: BoxDecoration(
+                          color: scheme.surfaceContainerHighest.withValues(
+                            alpha: 0.45,
+                          ),
+                          borderRadius: BorderRadius.circular(AppRadii.md),
+                          border: Border.all(
+                            color: scheme.outlineVariant.withValues(
+                              alpha: 0.35,
+                            ),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: <Widget>[
+                            Row(
+                              children: <Widget>[
+                                Icon(
+                                  Icons.terminal_rounded,
+                                  size: 16,
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                                const SizedBox(width: AppSpacing.xs),
+                                Expanded(
+                                  child: Text(
+                                    '一键安装',
+                                    style: TextStyle(
+                                      fontSize: AppTextSizes.small,
+                                      fontWeight: FontWeight.w600,
+                                      color: scheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: AppSpacing.xs),
+                            Text(
+                              slot.platformReady
+                                  ? '生成配对码后会把配对码内嵌进安装命令；在目标机器执行即可自动下载、安装并配对。'
+                                  : (slot.platformReason.isEmpty
+                                        ? '该平台暂不支持一键安装命令，可以生成配对码后手动配对。'
+                                        : slot.platformReason),
+                              style: TextStyle(
+                                fontSize: AppTextSizes.small,
+                                height: 1.5,
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                            const SizedBox(height: AppSpacing.sm),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: Tooltip(
+                                message: slot.platformReady
+                                    ? ''
+                                    : (slot.platformReason.isEmpty
+                                          ? '该平台暂无无头 Agent'
+                                          : slot.platformReason),
+                                child: FilledButton.tonalIcon(
+                                  onPressed: busy || !slot.platformReady
+                                      ? null
+                                      : onPair,
+                                  icon: const Icon(
+                                    Icons.qr_code_2_rounded,
+                                    size: 16,
+                                  ),
+                                  label: Text(
+                                    slot.platformReady
+                                        ? planButtonLabel
+                                        : '平台未实现',
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    else
+                      Text(
+                        '需要重新安装这台设备时，先点下方「重新配对」生成新的安装命令。',
+                        style: TextStyle(
+                          fontSize: AppTextSizes.small,
+                          height: 1.5,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    const SizedBox(height: AppSpacing.sm),
+                    _SlotActions(
+                      slot: slot,
+                      busy: busy,
+                      isSelf: isSelf,
+                      device: device,
+                      hasCode: code != null,
+                      onDetails: onDetails,
+                      onEdit: onEdit,
+                      onPair: onPair,
+                      onRegenerate: onRegenerate,
+                      onPairAgain: onPairAgain,
+                      onUnbind: onUnbind,
+                      onRevive: onRevive,
+                      onDelete: onDelete,
+                      onReissue: onReissue,
+                      onRegisterExtra: onRegisterExtra,
+                      onRustdeskConnect: onRustdeskConnect,
+                      onDeskflowServer: onDeskflowServer,
+                      onDeskflowClient: onDeskflowClient,
+                      onDispatch: onDispatch,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.xxl,
+                AppSpacing.sm,
+                AppSpacing.xxl,
+                AppSpacing.lg,
+              ),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('关闭'),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 分身分组的空席位卡：账号还有空闲席位时的「添加分身」入口。
 class _EmptySlotCard extends StatelessWidget {
   const _EmptySlotCard({
     required this.scheme,
@@ -2040,45 +2630,60 @@ class _EmptySlotCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
+    return Material(
+      color: scheme.surfaceContainerLow,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadii.lg),
+        side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.4)),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.md),
         child: Column(
-          mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
+          children: <Widget>[
             Row(
-              children: [
+              children: <Widget>[
                 Icon(
                   Icons.add_circle_outline_rounded,
                   size: 20,
                   color: scheme.outline,
                 ),
-                const SizedBox(width: 12),
-                Text(
-                  '空席位',
-                  style: TextStyle(
-                    fontSize: AppTextSizes.bodyLarge,
-                    fontWeight: FontWeight.w600,
-                    color: scheme.onSurface,
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Text(
+                    '空席位',
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: AppTextSizes.bodyLarge,
+                      fontWeight: FontWeight.w600,
+                      color: scheme.onSurface,
+                    ),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: AppSpacing.sm),
-            Text(
-              '还没有设备占用这个席位：点「添加分身」先占住名额，'
-              '再生成配对码接入设备。',
-              style: TextStyle(
-                fontSize: AppTextSizes.small,
-                height: 1.5,
-                color: scheme.onSurfaceVariant,
+            const SizedBox(height: 6),
+            Expanded(
+              child: Text(
+                '还没有设备占用：点「添加分身」占住席位，再生成安装命令接入。',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: AppTextSizes.small,
+                  height: 1.45,
+                  color: scheme.onSurfaceVariant,
+                ),
               ),
             ),
-            const SizedBox(height: AppSpacing.md),
             Align(
               alignment: Alignment.centerRight,
               child: FilledButton.tonalIcon(
+                style: FilledButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  minimumSize: const Size(0, 32),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                ),
                 onPressed: busy ? null : onAdd,
                 icon: const Icon(Icons.add_rounded, size: 16),
                 label: const Text('添加分身'),
@@ -2357,7 +2962,7 @@ class _SectionLabel extends StatelessWidget {
   }
 }
 
-/// 一个设备实例：状态 + 身份 + 唯一该做的下一步 + 配对码面板。
+/// 主终端实例行：状态 + 身份 + 唯一该做的下一步 + 配对码面板（点行展开）。
 class _InstanceTile extends StatelessWidget {
   const _InstanceTile({
     required this.scheme,
@@ -2429,17 +3034,6 @@ class _InstanceTile extends StatelessWidget {
   /// 把 Deskflow 被控（client）派给这台分身；设备离线时按钮不出现。
   final void Function(ChatDeviceStatus device)? onDeskflowClient;
   final void Function(ChatDeviceStatus device)? onDispatch;
-
-  /// 已登记 RustDesk 设备号时才给连接按钮；离线也能发起（对方不在线会失败，
-  /// 但那是 RustDesk 自己的提示，比按钮直接灰掉更容易理解）。
-  bool get _canRustdesk =>
-      slot.extraValue(TerminalExtraDialog.rustdeskKey).isNotEmpty;
-
-  bool get _canDispatch =>
-      onDispatch != null &&
-      device != null &&
-      device!.ready &&
-      device!.capabilities.isNotEmpty;
 
   @override
   Widget build(BuildContext context) {
@@ -2584,90 +3178,180 @@ class _InstanceTile extends StatelessWidget {
                   onRegenerate: onRegenerate,
                 ),
               ),
-            if (complexTasks.isNotEmpty) _buildComplexTasks(),
+            if (complexTasks.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(left: 15, top: AppSpacing.sm),
+                child: _ComplexTasksSection(
+                  tasks: complexTasks,
+                  onOpen: onOpenComplexTask,
+                ),
+              ),
             const SizedBox(height: AppSpacing.xs),
-            _buildActions(),
+            _SlotActions(
+              slot: slot,
+              busy: busy,
+              isSelf: isSelf,
+              device: device,
+              hasCode: code != null,
+              onDetails: onDetails,
+              onEdit: onEdit,
+              onPair: onPair,
+              onRegenerate: onRegenerate,
+              onPairAgain: onPairAgain,
+              onUnbind: onUnbind,
+              onRevive: onRevive,
+              onDelete: onDelete,
+              onReissue: onReissue,
+              onRegisterExtra: onRegisterExtra,
+              onRustdeskConnect: onRustdeskConnect,
+              onDeskflowServer: onDeskflowServer,
+              onDeskflowClient: onDeskflowClient,
+              onDispatch: onDispatch,
+            ),
           ],
         ],
       ),
     );
   }
+}
 
-  /// 实例下挂的远程应用会话：点一行回到原会话（复用，不新建）。
-  Widget _buildComplexTasks() {
-    final canOpen = onOpenComplexTask != null;
-    return Padding(
-      padding: const EdgeInsets.only(left: 15, top: AppSpacing.sm),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Text(
-            '远程应用会话',
-            style: TextStyle(
-              fontSize: AppTextSizes.small,
-              fontWeight: FontWeight.w600,
-              color: scheme.onSurfaceVariant,
-            ),
+/// 实例下挂的远程应用会话：点一行回到原会话（复用，不新建）。
+class _ComplexTasksSection extends StatelessWidget {
+  const _ComplexTasksSection({required this.tasks, this.onOpen});
+
+  final List<_ComplexTaskEntry> tasks;
+  final ValueChanged<String>? onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final canOpen = onOpen != null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Text(
+          '远程应用会话',
+          style: TextStyle(
+            fontSize: AppTextSizes.small,
+            fontWeight: FontWeight.w600,
+            color: scheme.onSurfaceVariant,
           ),
-          const SizedBox(height: AppSpacing.xxs),
-          for (final task in complexTasks)
-            InkWell(
-              onTap: canOpen ? () => onOpenComplexTask!(task.id) : null,
-              borderRadius: BorderRadius.circular(AppRadii.sm),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Row(
-                  children: <Widget>[
-                    Icon(
-                      Icons.rocket_launch_outlined,
-                      size: 15,
-                      color: scheme.primary,
-                    ),
-                    const SizedBox(width: AppSpacing.xs),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
+        ),
+        const SizedBox(height: AppSpacing.xxs),
+        for (final task in tasks)
+          InkWell(
+            onTap: canOpen ? () => onOpen!(task.id) : null,
+            borderRadius: BorderRadius.circular(AppRadii.sm),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                children: <Widget>[
+                  Icon(
+                    Icons.rocket_launch_outlined,
+                    size: 15,
+                    color: scheme.primary,
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          task.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: AppTextSizes.small,
+                            color: scheme.onSurface,
+                          ),
+                        ),
+                        if (task.subtitle.isNotEmpty)
                           Text(
-                            task.name,
+                            task.subtitle,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: AppTextSizes.small,
-                              color: scheme.onSurface,
-                            ),
-                          ),
-                          if (task.subtitle.isNotEmpty)
-                            Text(
-                              task.subtitle,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: AppTextSizes.caption,
-                                color: scheme.onSurfaceVariant.withValues(
-                                  alpha: 0.85,
-                                ),
+                              fontSize: AppTextSizes.caption,
+                              color: scheme.onSurfaceVariant.withValues(
+                                alpha: 0.85,
                               ),
                             ),
-                        ],
-                      ),
+                          ),
+                      ],
                     ),
-                    if (canOpen)
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        size: 16,
-                        color: scheme.outline,
-                      ),
-                  ],
-                ),
+                  ),
+                  if (canOpen)
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 16,
+                      color: scheme.outline,
+                    ),
+                ],
               ),
             ),
-        ],
-      ),
+          ),
+      ],
     );
   }
+}
 
-  Widget _buildActions() {
+/// 主终端行与分身弹窗共用的一排操作按钮。
+class _SlotActions extends StatelessWidget {
+  const _SlotActions({
+    required this.slot,
+    required this.busy,
+    required this.isSelf,
+    required this.device,
+    required this.hasCode,
+    required this.onDetails,
+    required this.onEdit,
+    required this.onPair,
+    required this.onRegenerate,
+    required this.onPairAgain,
+    required this.onUnbind,
+    required this.onRevive,
+    required this.onDelete,
+    required this.onReissue,
+    required this.onRegisterExtra,
+    required this.onRustdeskConnect,
+    required this.onDeskflowServer,
+    required this.onDeskflowClient,
+    required this.onDispatch,
+  });
+
+  final TerminalSlot slot;
+  final bool busy;
+  final bool isSelf;
+  final ChatDeviceStatus? device;
+  final bool hasCode;
+  final VoidCallback onDetails;
+  final VoidCallback onEdit;
+  final VoidCallback onPair;
+  final VoidCallback onRegenerate;
+  final VoidCallback onPairAgain;
+  final VoidCallback onUnbind;
+  final VoidCallback onRevive;
+  final VoidCallback onDelete;
+  final VoidCallback onReissue;
+  final VoidCallback onRegisterExtra;
+  final VoidCallback onRustdeskConnect;
+  final VoidCallback onDeskflowServer;
+  final void Function(ChatDeviceStatus device)? onDeskflowClient;
+  final void Function(ChatDeviceStatus device)? onDispatch;
+
+  /// 已登记 RustDesk 设备号时才给连接按钮；离线也能发起（对方不在线会失败，
+  /// 但那是 RustDesk 自己的提示，比按钮直接灰掉更容易理解）。
+  bool get _canRustdesk =>
+      slot.extraValue(TerminalExtraDialog.rustdeskKey).isNotEmpty;
+
+  bool get _canDispatch =>
+      onDispatch != null &&
+      device != null &&
+      device!.ready &&
+      device!.capabilities.isNotEmpty;
+
+  @override
+  Widget build(BuildContext context) {
     final actions = <Widget>[];
     if (_canDispatch) {
       actions.add(
@@ -2744,9 +3428,9 @@ class _InstanceTile extends StatelessWidget {
         children: actions,
       );
     }
-    if (slot.isUnclaimed) {
+    if (slot.isUnclaimed && !hasCode) {
       actions.add(_pairButton());
-    } else if (slot.isPairing) {
+    } else if (slot.isPairing || hasCode) {
       actions.add(
         TextButton.icon(
           onPressed: busy ? null : onRegenerate,
@@ -2826,7 +3510,7 @@ class _InstanceTile extends StatelessWidget {
       itemBuilder: (context) => <PopupMenuEntry<String>>[
         const PopupMenuItem<String>(
           value: 'edit',
-          child: _MenuAction(icon: Icons.edit_outlined, label: '编辑名额'),
+          child: _MenuAction(icon: Icons.edit_outlined, label: '编辑实例'),
         ),
         if (slot.claimed)
           const PopupMenuItem<String>(
@@ -2840,7 +3524,7 @@ class _InstanceTile extends StatelessWidget {
           ),
         const PopupMenuItem<String>(
           value: 'delete',
-          child: _MenuAction(icon: Icons.delete_outline_rounded, label: '删除名额'),
+          child: _MenuAction(icon: Icons.delete_outline_rounded, label: '删除实例'),
         ),
       ],
     );
@@ -2878,7 +3562,7 @@ class _MenuAction extends StatelessWidget {
   }
 }
 
-/// 一个名额都没有时的说明卡：解释名额是什么，操作入口在页头。
+/// 一个实例都没有时的说明卡：解释实例是什么，操作入口在页头。
 class _EmptyStateCard extends StatelessWidget {
   const _EmptyStateCard({required this.scheme});
 
@@ -2907,8 +3591,8 @@ class _EmptyStateCard extends StatelessWidget {
           ),
           const SizedBox(height: 4),
           Text(
-            '一个实例 = 一个终端名额，都归属当前账号：主终端实例由登录领取，'
-            '分身实例用主终端生成的一次性配对码接入。',
+            '一个实例 = 一个终端席位，都归属当前账号：主终端实例由登录领取，'
+            '分身实例用主终端生成的一次性安装命令接入。',
             style: TextStyle(
               fontSize: AppTextSizes.small,
               height: 1.5,
@@ -2929,6 +3613,8 @@ class _DeviceInfoDialog extends StatelessWidget {
     this.device,
     this.latest,
     this.versionCheck,
+    this.expectedArtifact,
+    this.artifactCheck,
   });
 
   final TerminalSlot slot;
@@ -2942,6 +3628,10 @@ class _DeviceInfoDialog extends StatelessWidget {
 
   /// 设备版本与最新产物的对齐结论；与 CLI 共用同一套纯函数。
   final DeviceVersionCheck? versionCheck;
+
+  /// 创建实例时选定的预期产物与核对结果。
+  final ExpectedArtifact? expectedArtifact;
+  final ExpectedArtifactCheck? artifactCheck;
 
   @override
   Widget build(BuildContext context) {
@@ -2971,7 +3661,14 @@ class _DeviceInfoDialog extends StatelessWidget {
       ),
       ('名称来源', slot.displayName.trim().isEmpty ? '未知' : slot.displayName),
       ('终端 ID', slot.terminalId ?? '未知'),
-      ('名额 ID', slot.id),
+      ('实例 ID', slot.id),
+      if (!slot.isPrimary && expectedArtifact != null)
+        (
+          '预期产物',
+          '${expectedArtifact!.arch.toUpperCase()} · ${expectedArtifact!.shortSha}',
+        ),
+      if (!slot.isPrimary && artifactCheck != null && artifactCheck!.isWarning)
+        ('预期核对', artifactCheck!.message),
       if (!slot.platformReady)
         (
           '平台状态',

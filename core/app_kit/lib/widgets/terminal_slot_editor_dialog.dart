@@ -1,11 +1,13 @@
+import 'package:dobuilder_satellite_core/dobuilder_satellite_core.dart';
 import 'package:flutter/material.dart';
 
 import '../core/agent_platforms.dart';
 import '../core/app_feedback.dart';
 import '../core/design_tokens.dart';
+import '../core/formatters.dart';
 import '../models/terminal_slot.dart';
 
-/// 名额编辑结果：新建与编辑共用同一份表单。
+/// 实例编辑结果：新建与编辑共用同一份表单。
 class TerminalSlotFormResult {
   const TerminalSlotFormResult({
     required this.label,
@@ -14,6 +16,7 @@ class TerminalSlotFormResult {
     required this.approvalMode,
     this.allowWriteAuto = false,
     this.allowMediumAuto = false,
+    this.expectedArtifact,
   });
 
   final String label;
@@ -26,9 +29,12 @@ class TerminalSlotFormResult {
 
   /// 是否允许自动批准 L2（部分可逆）写操作。
   final bool allowMediumAuto;
+
+  /// 登记到实例 extra 里的预期产物；null 表示不指定（安装时取最新）。
+  final ExpectedArtifact? expectedArtifact;
 }
 
-/// 新增 / 编辑终端名额。
+/// 新增 / 编辑终端实例。
 ///
 /// 只在「终端平台」页打开：准入配置（平台、聊天通道、审批模式）属于终端身份，
 /// 不属于聊天会话。
@@ -38,6 +44,7 @@ class TerminalSlotEditorDialog extends StatefulWidget {
     this.initial,
     this.initialPlatform = '',
     this.nameOnly = false,
+    this.artifacts = const <SatelliteArtifact>[],
   });
 
   /// 为空表示新建；非空表示编辑。
@@ -46,8 +53,11 @@ class TerminalSlotEditorDialog extends StatefulWidget {
   /// 新建时预填的平台（从某个平台卡片的「新增」进来就不会选错平台）。
   final String initialPlatform;
 
-  /// 主终端名额：固定全能，只允许改名字。
+  /// 主终端实例：固定全能，只允许改名字。
   final bool nameOnly;
+
+  /// 服务器当前最新产物索引；用于选择预期产物（只记录 SHA，不做严格锁定）。
+  final List<SatelliteArtifact> artifacts;
 
   @override
   State<TerminalSlotEditorDialog> createState() =>
@@ -61,11 +71,13 @@ class _TerminalSlotEditorDialogState extends State<TerminalSlotEditorDialog> {
   late String _approvalMode;
   late bool _allowWriteAuto;
   late bool _allowMediumAuto;
+  ExpectedArtifact? _expectedArtifact;
 
   @override
   void initState() {
     super.initState();
     final initial = widget.initial;
+    _expectedArtifact = ExpectedArtifact.fromExtra(initial?.extra);
     _label.text = initial?.label ?? '';
     _platform =
         initial?.platform ??
@@ -93,10 +105,119 @@ class _TerminalSlotEditorDialogState extends State<TerminalSlotEditorDialog> {
     super.dispose();
   }
 
+  List<SatelliteArtifact> _agentArtifactsFor(String platform) {
+    final seen = <String>{};
+    final list =
+        widget.artifacts
+            .where(
+              (a) =>
+                  a.kind == 'agent' &&
+                  a.platform == platform &&
+                  a.sha.isNotEmpty &&
+                  seen.add('${a.arch}|${a.sha}'),
+            )
+            .toList()
+          ..sort((a, b) => b.builtAt.compareTo(a.builtAt));
+    return list;
+  }
+
+  String _artifactLabel(SatelliteArtifact artifact) {
+    final parts = <String>[artifact.arch.toUpperCase(), artifact.shortSha];
+    final time = artifact.builtAtTime;
+    if (time != null) {
+      parts.add('${time.year}-${twoDigits(time.month)}-${twoDigits(time.day)}');
+    }
+    return parts.join(' · ');
+  }
+
+  Widget _buildArtifactPicker(ColorScheme scheme) {
+    final artifacts = _agentArtifactsFor(_platform);
+    final selectedKey = _expectedArtifact == null
+        ? ''
+        : '${_expectedArtifact!.arch}|${_expectedArtifact!.sha}';
+    final missingSelected =
+        selectedKey.isNotEmpty &&
+        !artifacts.any((a) => '${a.arch}|${a.sha}' == selectedKey);
+    final hint = artifacts.isEmpty
+        ? '暂未读取到该平台的产物索引；可先不指定，安装时自动取最新。'
+        : '只记录预期 SHA；安装后若与服务器最新产物不一致会给出提示。不指定则安装时取最新。';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        DropdownButtonFormField<String>(
+          key: ValueKey<String>(
+            'artifact-$_platform-${widget.initial?.id ?? ''}',
+          ),
+          initialValue: selectedKey,
+          isExpanded: true,
+          decoration: const InputDecoration(
+            labelText: '分身构建产物',
+            border: OutlineInputBorder(),
+            isDense: true,
+          ),
+          items: <DropdownMenuItem<String>>[
+            const DropdownMenuItem<String>(
+              value: '',
+              child: Text('不指定（安装时取最新）'),
+            ),
+            for (final artifact in artifacts)
+              DropdownMenuItem<String>(
+                value: '${artifact.arch}|${artifact.sha}',
+                child: Text(_artifactLabel(artifact)),
+              ),
+            if (missingSelected)
+              DropdownMenuItem<String>(
+                value: selectedKey,
+                child: Text(
+                  '${_expectedArtifact!.arch.toUpperCase()} · '
+                  '${_expectedArtifact!.shortSha}（已不在服务器最新列表）',
+                ),
+              ),
+          ],
+          onChanged: (value) {
+            setState(() {
+              if (value == null || value.isEmpty) {
+                _expectedArtifact = null;
+                return;
+              }
+              final picked = artifacts
+                  .where((a) => '${a.arch}|${a.sha}' == value)
+                  .toList();
+              if (picked.isNotEmpty) {
+                _expectedArtifact = ExpectedArtifact(
+                  platform: _platform,
+                  arch: picked.first.arch,
+                  sha: picked.first.sha,
+                );
+              } else if (_expectedArtifact != null) {
+                final current = _expectedArtifact!;
+                _expectedArtifact = ExpectedArtifact(
+                  platform: _platform,
+                  arch: current.arch,
+                  sha: current.sha,
+                );
+              }
+            });
+          },
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: AppSpacing.xs),
+          child: Text(
+            hint,
+            style: TextStyle(
+              fontSize: AppTextSizes.small,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    // 主终端名额固定全能，只让改名字：其余字段一律沿用原值。
+    // 主终端实例固定全能，只让改名字：其余字段一律沿用原值。
     if (widget.nameOnly) {
       final initial = widget.initial!;
       return AlertDialog(
@@ -149,6 +270,7 @@ class _TerminalSlotEditorDialogState extends State<TerminalSlotEditorDialog> {
                   approvalMode: initial.approvalMode,
                   allowWriteAuto: initial.allowWriteAuto,
                   allowMediumAuto: initial.allowMediumAuto,
+                  expectedArtifact: ExpectedArtifact.fromExtra(initial.extra),
                 ),
               );
             },
@@ -158,11 +280,11 @@ class _TerminalSlotEditorDialogState extends State<TerminalSlotEditorDialog> {
       );
     }
     final selected = agentPlatformById(_platform);
-    // 已有名额如果落在未实现平台，只允许查看，不允许再改平台。
+    // 已有实例如果落在未实现平台，只允许查看，不允许再改平台。
     final canChangePlatform =
         widget.initial == null || (selected?.ready ?? false);
     return AlertDialog(
-      title: Text(widget.initial == null ? '新增分身名额' : '编辑分身名额'),
+      title: Text(widget.initial == null ? '新增分身实例' : '编辑分身实例'),
       content: SizedBox(
         width: 460,
         child: SingleChildScrollView(
@@ -190,12 +312,12 @@ class _TerminalSlotEditorDialogState extends State<TerminalSlotEditorDialog> {
                   isDense: true,
                 ),
                 items: <DropdownMenuItem<String>>[
-                  // 0008 之前的存量名额平台可能为空：允许查看，不允许新建。
+                  // 0008 之前的存量实例平台可能为空：允许查看，不允许新建。
                   if (_platform.isEmpty)
                     const DropdownMenuItem<String>(
                       value: '',
                       enabled: false,
-                      child: Text('未指定（旧名额）'),
+                      child: Text('未指定（旧实例）'),
                     ),
                   for (final platform in kAgentPlatforms)
                     DropdownMenuItem<String>(
@@ -211,7 +333,12 @@ class _TerminalSlotEditorDialogState extends State<TerminalSlotEditorDialog> {
                 onChanged: canChangePlatform
                     ? (value) {
                         if (value != null) {
-                          setState(() => _platform = value);
+                          setState(() {
+                            if (value != _platform) {
+                              _platform = value;
+                              _expectedArtifact = null;
+                            }
+                          });
                         }
                       }
                     : null,
@@ -238,6 +365,8 @@ class _TerminalSlotEditorDialogState extends State<TerminalSlotEditorDialog> {
                     ),
                   ),
                 ),
+              const SizedBox(height: AppSpacing.md),
+              _buildArtifactPicker(scheme),
               const SizedBox(height: AppSpacing.sm),
               SwitchListTile(
                 value: _chatEnabled,
@@ -325,7 +454,7 @@ class _TerminalSlotEditorDialogState extends State<TerminalSlotEditorDialog> {
                 widget.initial != null && widget.initial!.platform == _platform;
             if (platform == null ||
                 (!platform.ready && !keepExistingPlatform)) {
-              context.showAppMessage('该平台暂无无头 Agent，暂不能创建名额');
+              context.showAppMessage('该平台暂无无头 Agent，暂不能创建实例');
               return;
             }
             Navigator.of(context).pop(
@@ -339,6 +468,7 @@ class _TerminalSlotEditorDialogState extends State<TerminalSlotEditorDialog> {
                     _approvalMode == 'auto' &&
                     _allowWriteAuto &&
                     _allowMediumAuto,
+                expectedArtifact: _expectedArtifact,
               ),
             );
           },

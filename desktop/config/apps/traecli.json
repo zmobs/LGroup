@@ -30,7 +30,7 @@
   },
   "installChannels": [],
   "launchable": false,
-  "managedInstall": true,
+  "managedInstall": false,
   "capabilityPack": "traecli",
   "launch": {},
   "runtimeDefaults": {}

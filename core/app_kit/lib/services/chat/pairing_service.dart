@@ -243,7 +243,7 @@ class PairingService {
   }) async {
     final targetSlot = slotId.trim();
     if (targetSlot.isEmpty) {
-      throw const PairingException('请先选择一个终端名额');
+      throw const PairingException('请先选择一个终端实例');
     }
     final base = normalizeChatServerUrl(credentials.serverUrl);
     final targetRoom = (room ?? credentials.room).trim().isEmpty
@@ -408,13 +408,13 @@ class PairingService {
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw PairingException(
-        '${_errorOf(response) ?? '读取终端名额失败'}（HTTP ${response.statusCode}）',
+        '${_errorOf(response) ?? '读取终端实例失败'}（HTTP ${response.statusCode}）',
       );
     }
     final decoded = _decode(response);
     final slots = decoded?['slots'];
     if (slots is! List) {
-      throw const PairingException('终端名额返回格式无法识别');
+      throw const PairingException('终端实例返回格式无法识别');
     }
     return TerminalSlotPage(
       slots: slots
@@ -434,6 +434,7 @@ class PairingService {
     String approvalMode = 'confirm',
     bool allowWriteAuto = false,
     bool allowMediumAuto = false,
+    Map<String, String>? extra,
     String? room,
   }) async {
     final decoded = await _post(
@@ -448,6 +449,7 @@ class PairingService {
         'approvalMode': approvalMode,
         'allowWriteAuto': allowWriteAuto,
         'allowMediumAuto': allowMediumAuto,
+        'extra': ?extra,
       },
       credentials: credentials,
     );
@@ -467,6 +469,9 @@ class PairingService {
             allowMediumAuto: allowMediumAuto,
             botId: decoded['botId'] is String ? decoded['botId'] as String : '',
             platformSupport: 'ready',
+            extra: Map<String, String>.unmodifiable(
+              extra ?? const <String, String>{},
+            ),
           )
         : null;
   }

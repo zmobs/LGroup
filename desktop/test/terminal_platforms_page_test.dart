@@ -3,11 +3,13 @@ import 'dart:io';
 
 import 'package:dobuilder_app_kit/core/theme.dart';
 import 'package:dobuilder_app_kit/models/chat_models.dart';
+import 'package:dobuilder_satellite_core/dobuilder_satellite_core.dart';
 import 'package:do_builder/screens/terminal_platforms_page.dart';
 import 'package:dobuilder_app_kit/services/chat/chat_credentials_store.dart';
 import 'package:dobuilder_app_kit/services/chat/chat_service.dart';
 import 'package:dobuilder_app_kit/services/chat/pairing_service.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -45,6 +47,7 @@ void main() {
     ValueChanged<String>? onOpenComplexTask,
     String userId = '',
     VoidCallback? onOpenAccount,
+    ArtifactIndexService? artifactsService,
   }) {
     return MaterialApp(
       theme: buildAppTheme(Brightness.light),
@@ -57,6 +60,7 @@ void main() {
           chatService: chatService,
           onOpenComplexTask: onOpenComplexTask,
           onOpenAccount: onOpenAccount,
+          artifactsService: artifactsService,
           credentialsLoader: () async => ChatCredentialsRead(
             fileExists: true,
             credentials: ChatCredentials(
@@ -87,6 +91,26 @@ void main() {
           headers: <String, String>{'content-type': 'application/json'},
         ),
       ),
+    );
+  }
+
+  http.Response jsonResponse(Object body) {
+    return http.Response(
+      jsonEncode(body),
+      200,
+      headers: <String, String>{'content-type': 'application/json'},
+    );
+  }
+
+  ArtifactIndexService artifactsService(List<Map<String, dynamic>> artifacts) {
+    return ArtifactIndexService(
+      client: MockClient((request) async {
+        if (request.method == 'GET' &&
+            request.url.path == '/api/artifacts/latest') {
+          return jsonResponse(<String, dynamic>{'artifacts': artifacts});
+        }
+        return http.Response('not found', 404);
+      }),
     );
   }
 
@@ -157,7 +181,7 @@ void main() {
     expect(find.text('还没有能力目录'), findsNothing);
   });
 
-  testWidgets('未接入的名额也列在对应平台下面，并给出配对入口', (tester) async {
+  testWidgets('未接入的实例也列在对应平台下面，点卡片弹出安装入口', (tester) async {
     useLargeSurface(tester);
     await tester.pumpWidget(
       buildPage(
@@ -203,20 +227,30 @@ void main() {
     expect(find.text('本机'), findsOneWidget);
     expect(find.textContaining('debian-box'), findsNothing);
 
-    await tester.tap(find.text('云服务器'));
+    await tester.tap(find.text('云服务器'), warnIfMissed: false);
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     expect(
       find.textContaining('debian-box'),
       findsNothing,
-      reason: '主机名等身份信息只在「详情」弹窗里，不进列表',
+      reason: '主机名等身份信息只在「详情」弹窗里，不进弹窗摘要',
     );
+    expect(find.text('关闭'), findsOneWidget);
 
-    await tester.tap(find.text('Mac mini'));
+    await tester.tap(find.text('关闭'));
     await tester.pump();
-    expect(find.text('配对'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.tap(find.text('Mac mini'), warnIfMissed: false);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('一键安装'), findsOneWidget);
+    expect(find.text('生成一键安装命令'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('待配对的名额直接把有效码显示在实例行下面', (tester) async {
+  testWidgets('待配对的实例点开后用一键安装命令展示有效码', (tester) async {
     useLargeSurface(tester);
     final expiresAt = DateTime.now().add(const Duration(minutes: 4));
     await tester.pumpWidget(
@@ -236,10 +270,23 @@ void main() {
     await pumpPage(tester);
 
     expect(find.text('待配对'), findsOneWidget);
+
+    await tester.tap(find.text('Mac mini'), warnIfMissed: false);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // 配对码内嵌在一键安装命令里；手动配对面板折叠保留。
+    expect(find.textContaining('428137'), findsOneWidget);
+    expect(find.text('复制安装命令'), findsOneWidget);
+    expect(find.text('换一条'), findsOneWidget);
+    expect(find.text('换一条码'), findsOneWidget);
+
+    await tester.tap(find.text('手动配对（没有一键安装时）'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     // 6 位码分三组显示，与服务端回读的码一致。
     expect(find.text('428 137'), findsOneWidget);
     expect(find.text('复制配对串'), findsOneWidget);
-    expect(find.text('换一条码'), findsOneWidget);
 
     // 收起页面，让倒计时定时器随控件一起销毁。
     await tester.pumpWidget(const SizedBox());
@@ -267,11 +314,12 @@ void main() {
     // 缩略态只有状态词，下一步与按钮在展开区。
     expect(find.text('重新配对'), findsNothing);
 
-    await tester.tap(find.text('Mac mini'));
+    await tester.tap(find.text('Mac mini'), warnIfMissed: false);
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.text('重新配对'), findsOneWidget);
-    expect(find.textContaining('凭据没存下来'), findsOneWidget);
+    expect(find.textContaining('凭据没存下来'), findsWidgets);
   });
 
   testWidgets('点详情打开设备信息弹窗', (tester) async {
@@ -309,7 +357,7 @@ void main() {
     expect(find.text('term_linux_a'), findsOneWidget);
   });
 
-  testWidgets('实例行默认闭合，点一下展开、再点收起', (tester) async {
+  testWidgets('分身卡片只显示摘要，点开弹窗看操作，关闭后回到网格', (tester) async {
     useLargeSurface(tester);
     await tester.pumpWidget(
       buildPage(
@@ -329,27 +377,29 @@ void main() {
     );
     await pumpPage(tester);
 
-    // 闭合：只有名称与状态，主机名、下一步和操作都不占地方。
+    // 卡片只展示摘要：主机名、操作都不占地方，也没有内联展开箭头。
     expect(find.text('云服务器'), findsOneWidget);
     expect(find.text('在线'), findsOneWidget);
     expect(find.textContaining('debian-box'), findsNothing);
     expect(find.text('详情'), findsNothing);
-    expect(find.byIcon(Icons.expand_more_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.chevron_right_rounded), findsOneWidget);
 
-    await tester.tap(find.text('云服务器'));
+    await tester.tap(find.text('云服务器'), warnIfMissed: false);
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
 
-    // 展开只放下一步提示与操作；主机名等身份信息仍在详情弹窗里。
+    // 点卡片弹窗：操作都在弹窗里；主机名等身份信息仍在详情弹窗里。
     expect(find.textContaining('debian-box'), findsNothing);
     expect(find.text('详情'), findsOneWidget);
-    expect(find.byIcon(Icons.expand_less_rounded), findsOneWidget);
+    expect(find.text('关闭'), findsOneWidget);
 
-    await tester.tap(find.text('云服务器'));
+    await tester.tap(find.text('关闭'));
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.textContaining('debian-box'), findsNothing);
     expect(find.text('详情'), findsNothing);
-    expect(find.byIcon(Icons.expand_more_rounded), findsOneWidget);
+    expect(find.byIcon(Icons.chevron_right_rounded), findsOneWidget);
   });
 
   testWidgets('详情弹窗显示分身启动上报的应用状态快照', (tester) async {
@@ -818,7 +868,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('名额已满时点「新增分身」直接拦截，不打开表单', (tester) async {
+  testWidgets('实例已满时点「新增分身」直接拦截，不打开表单', (tester) async {
     useLargeSurface(tester);
     await tester.pumpWidget(
       buildPage(
@@ -848,10 +898,10 @@ void main() {
     await tester.tap(find.text('新增分身'));
     await tester.pump();
     expect(
-      find.text('分身名额已满：每个账号最多 4 个分身实例。先在实例菜单里删除一个旧名额，再新增。'),
+      find.text('分身实例已满：每个账号最多 4 个分身实例。先在实例菜单里删除一个旧实例，再新增。'),
       findsOneWidget,
     );
-    expect(find.text('新增分身名额'), findsNothing);
+    expect(find.text('新增分身实例'), findsNothing);
 
     await tester.pumpWidget(const SizedBox());
   });
@@ -1017,6 +1067,171 @@ void main() {
     expect(find.text('接管控制权'), findsNothing);
     expect(find.text('移交控制权'), findsNothing);
     expect(find.text('让出控制权'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('新增分身实例可选预期产物，创建后自动生成一键安装命令并带入架构', (tester) async {
+    useLargeSurface(tester);
+    const sha = 'abcdef1234567890abcdef1234567890abcdef12';
+    final copied = <String>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+          if (call.method == 'Clipboard.setData') {
+            copied.add((call.arguments as Map)['text'] as String);
+          }
+          return null;
+        });
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+
+    final slots = <Map<String, dynamic>>[];
+    final createdBodies = <Map<String, dynamic>>[];
+    final offerBodies = <Map<String, dynamic>>[];
+    final service = PairingService(
+      client: MockClient((request) async {
+        final path = request.url.path;
+        if (request.method == 'GET' && path == '/api/terminals/slots') {
+          return jsonResponse(<String, dynamic>{
+            'room': 'lobby',
+            'slots': slots,
+            'limits': <String, dynamic>{
+              'satellites': 4,
+              'used': slots.length,
+              'remaining': 4 - slots.length,
+            },
+          });
+        }
+        if (request.method == 'POST' && path == '/api/terminals/slots') {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          createdBodies.add(body);
+          slots.add(<String, dynamic>{
+            'id': 'slot_new',
+            'label': body['label'],
+            'platform': body['platform'],
+            'terminalId': null,
+            'status': 'unclaimed',
+            'extra': body['extra'],
+          });
+          return jsonResponse(<String, dynamic>{
+            'ok': true,
+            'id': 'slot_new',
+            'botId': 'bot_slot_new',
+          });
+        }
+        if (request.method == 'POST' && path == '/api/pair/offer') {
+          offerBodies.add(jsonDecode(request.body) as Map<String, dynamic>);
+          return jsonResponse(<String, dynamic>{
+            'code': '654321',
+            'room': 'lobby',
+            'slotId': 'slot_new',
+            'expiresAt': DateTime.now()
+                .add(const Duration(minutes: 10))
+                .millisecondsSinceEpoch,
+          });
+        }
+        return http.Response('not found', 404);
+      }),
+    );
+    final artifacts = artifactsService(<Map<String, dynamic>>[
+      <String, dynamic>{
+        'platform': 'macos',
+        'arch': 'arm64',
+        'kind': 'agent',
+        'sha': sha,
+        'file': 'DoBuilder-Agent-macos-headless-abcdef1.zip',
+        'size': 1024,
+        'sha256': 'aa',
+        'builtAt': DateTime(2026, 12, 20, 10, 30).millisecondsSinceEpoch,
+        'runner': 'macos-14',
+      },
+    ]);
+
+    await tester.pumpWidget(buildPage(service, artifactsService: artifacts));
+    await pumpPage(tester);
+
+    await tester.tap(find.text('添加分身').first);
+    await pumpPage(tester);
+    expect(find.text('新增分身实例'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, '新 Mac');
+    await tester.tap(find.byKey(const ValueKey<String>('artifact-macos-')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('ARM64 · abcdef1 · 2026-12-20'), findsOneWidget);
+    await tester.tap(find.text('ARM64 · abcdef1 · 2026-12-20'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    await tester.tap(find.text('保存'));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(createdBodies, hasLength(1));
+    expect(createdBodies.single['extra'], <String, String>{
+      'artifact.platform': 'macos',
+      'artifact.arch': 'arm64',
+      'artifact.kind': 'agent',
+      'artifact.sha': sha,
+    });
+    expect(offerBodies, hasLength(1));
+    expect(offerBodies.single['slotId'], 'slot_new');
+    expect(copied, hasLength(1));
+    expect(copied.single, contains("--code '654321'"));
+    expect(copied.single, contains("--platform 'macos'"));
+    expect(copied.single, contains("--arch 'arm64'"));
+    expect(find.text('「新 Mac」一键安装'), findsOneWidget);
+    expect(find.textContaining('654321'), findsOneWidget);
+    expect(find.text('复制安装命令'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('弹窗对预期产物与服务器最新不一致给出提示', (tester) async {
+    useLargeSurface(tester);
+    const oldSha = '1111111222222222222222222222222222222222';
+    const latestSha = 'abcdef1234567890abcdef1234567890abcdef12';
+    await tester.pumpWidget(
+      buildPage(
+        slotsService(<Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'slot_mac',
+            'label': 'Mac mini',
+            'platform': 'macos',
+            'terminalId': 'term_mac',
+            'status': 'offline',
+            'extra': <String, String>{
+              'artifact.platform': 'macos',
+              'artifact.arch': 'arm64',
+              'artifact.kind': 'agent',
+              'artifact.sha': oldSha,
+            },
+          },
+        ]),
+        artifactsService: artifactsService(<Map<String, dynamic>>[
+          <String, dynamic>{
+            'platform': 'macos',
+            'arch': 'arm64',
+            'kind': 'agent',
+            'sha': latestSha,
+            'file': 'DoBuilder-Agent-macos-headless-abcdef1.zip',
+            'size': 1024,
+            'sha256': 'aa',
+            'builtAt': DateTime(2026, 12, 20, 10, 30).millisecondsSinceEpoch,
+            'runner': 'macos-14',
+          },
+        ]),
+      ),
+    );
+    await pumpPage(tester);
+
+    expect(find.text('产物不一致'), findsOneWidget);
+
+    await tester.tap(find.text('Mac mini'), warnIfMissed: false);
+    await pumpPage(tester);
+    expect(find.text('预期产物 1111111，服务器当前最新是 abcdef1'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
   });
