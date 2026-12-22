@@ -312,7 +312,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_terminals_user_device
 **当前线上状态（2026-12-14）**
 
 - Worker 已部署 `ec79cd8`；D1 迁移到 `0019`；`AUTH_SECRET` 已配置；
-- owner 账号 `zmobs0@163.com` 已 bootstrap；默认共享房间 `DoBuilder 用户交流` 已建；
+- owner 账号 `zmobs0@163.com` 已 bootstrap；默认共享房间 `LGroup 用户交流` 已建；
 - 本机密钥文件：`~/.config/dobuilder/{auth_secret, admin_token, owner-bootstrap.json}`。
 
 **门禁命令**

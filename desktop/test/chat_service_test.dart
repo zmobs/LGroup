@@ -1146,7 +1146,7 @@ void main() {
   test('会话创建被服务端拒绝时回调 onTopicError，不静默失败', () async {
     final server = await FakeChatServer.start();
     addTearDown(server.close);
-    server.topicCreateError = '执行终端还没有上报项目「DoBuilder」';
+    server.topicCreateError = '执行终端还没有上报项目「LGroup」';
     final service = await _connect(server);
 
     String? error;
@@ -1161,7 +1161,7 @@ void main() {
     );
 
     await _waitUntil(() => error != null);
-    expect(error, '执行终端还没有上报项目「DoBuilder」');
+    expect(error, '执行终端还没有上报项目「LGroup」');
     expect(service.topics, isEmpty);
   });
 

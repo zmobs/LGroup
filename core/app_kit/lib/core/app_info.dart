@@ -5,7 +5,7 @@ import 'build_info.g.dart';
 class AppInfo {
   const AppInfo._();
 
-  static const String name = 'DoBuilder';
+  static const String name = 'LGroup';
   static const String description = '本地优先的日记、资产与工具工作台';
   static const String version = appVersion;
   static const String buildNumber = appBuildNumber;

@@ -311,7 +311,7 @@ DO 收到后按 `slotId` upsert 机器人：
   "parseId": "prs_...",
   "targetBotId": "bot_slot_xxx",
   "targetName": "Mac mini",
-  "instruction": "查一下 DoBuilder 的 git 状态",
+  "instruction": "查一下 LGroup 的 git 状态",
   "context": ["最近聊天记录..."],
   "topicId": "top_...",
   "approvalMode": "confirm",

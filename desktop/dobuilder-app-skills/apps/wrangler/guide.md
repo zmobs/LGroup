@@ -1,6 +1,6 @@
 # Cloudflare Wrangler 使用指南
 
-Wrangler 是 Cloudflare Workers / D1 / KV 的官方 CLI，npm 全局包。DoBuilder 暴露
+Wrangler 是 Cloudflare Workers / D1 / KV 的官方 CLI，npm 全局包。LGroup 暴露
 `wrangler.whoami` 与 `wrangler.deploy` 两个动作；主终端的大模型负责拆意图，
 分身端只校验并执行，**分身端没有大模型**。
 

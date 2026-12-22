@@ -31,7 +31,7 @@ import 'baidu_oauth.dart';
 /// 每个备份位置的结构相同：
 ///
 /// ```
-/// DoBuilder/
+/// LGroup/
 ///   diary/2026-10-29.md.dbb          日记（按日期派生密钥加密）
 ///   diary/attachments/2026-10-29/... 日记附件（同样加密）
 ///   diary/diary_annotations.db.dbb   日记元数据（标签/话题/提醒，加密）
@@ -183,7 +183,7 @@ class BackupService extends ChangeNotifier {
 
   String get remoteDisplayPath {
     final appName = _config.appName.trim();
-    return '我的应用数据 / ${appName.isEmpty ? '应用名' : appName} / DoBuilder';
+    return '我的应用数据 / ${appName.isEmpty ? '应用名' : appName} / LGroup';
   }
 
   /// 所有备份位置的展示状态，包含未启用的百度网盘。

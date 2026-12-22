@@ -36,7 +36,7 @@
 | # | 维度 | 现状 | OpenClaw 对标 | 决定 |
 |---|---|---|---|---|
 | 4 | 多 Agent | `AgentBotRegistry` = 名额 + 能力白名单，`@分身` 由主终端 LLM 解析派发 | 子 Agent 派生 / 委派 / 隔离工作区 / `sessions_spawn` | 待补，但需明确「名额」与「真子 Agent」边界 |
-| 5 | 渠道层与 bindings | 只有 DoBuilder 自有聊天室（room=lobby）| 多 IM 渠道 + 按渠道/账号/对端的 bindings 路由 | 待评估：自定义 IM 接入是否在本产品范围 |
+| 5 | 渠道层与 bindings | 只有 LGroup 自有聊天室（room=lobby）| 多 IM 渠道 + 按渠道/账号/对端的 bindings 路由 | 待评估：自定义 IM 接入是否在本产品范围 |
 | 6 | 统一调度 | 提醒 timer + 账号同步 + 条件规则，碎片化 | 统一 scheduler + cron + hooks + heartbeat | 待补，先做统一 scheduler 抽象 |
 | 7 | Skills 体系 | 能力 ≈ tool；保险箱挂载有 SKILL.md | SKILL.md 指令包 + 技能目录 + 按需加载 / 热更新 | 部分已有，待体系化（见 §3 落地） |
 

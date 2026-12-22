@@ -1,6 +1,6 @@
 # WorkBuddy 使用指南
 
-WorkBuddy 是本机的 AI 工作台，命令行入口是 `codebuddy` / `cbc`。DoBuilder
+WorkBuddy 是本机的 AI 工作台，命令行入口是 `codebuddy` / `cbc`。LGroup
 只暴露 `workbuddy.run`：主终端大模型拆任务，分身端按参数执行，不装配大模型。
 
 ## 何时使用

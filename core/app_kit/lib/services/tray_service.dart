@@ -58,7 +58,7 @@ class TrayService with WindowListener {
 
   Future<void> initialize({
     bool startHidden = false,
-    String appLabel = 'DoBuilder',
+    String appLabel = 'LGroup',
     String? exitLabel,
   }) async {
     launchHidden = startHidden;
@@ -249,8 +249,8 @@ class TrayService with WindowListener {
         ? '待确认提醒（$_attentionCount）'
         : '待确认提醒';
     final summary = _attentionCount > 0
-        ? 'DoBuilder · $_attentionCount 条待确认提醒'
-        : 'DoBuilder';
+        ? 'LGroup · $_attentionCount 条待确认提醒'
+        : 'LGroup';
     final alert = _alert;
     _trayIcon!.setTooltip(alert == null ? summary : '$summary\n$alert');
   }

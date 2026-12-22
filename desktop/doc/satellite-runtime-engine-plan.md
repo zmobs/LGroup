@@ -96,7 +96,7 @@ dobuilder-runtime（sidecar，按需启动，崩溃/超时只影响自己）
   └─ RunStore（runtime/runs/<id>/）
         ▲
         │ 控制面（P3）
-  DoBuilder Agent UI（Flutter，可选；role=chat + 控制台）
+  LGroup Agent UI（Flutter，可选；role=chat + 控制台）
 ```
 
 > 为什么用 sidecar：主 daemon 一旦 import QuickJS FFI，`pair` / `status` 也会在启动时加载原生库；
@@ -233,7 +233,7 @@ return { runId: build.runId, pushed: push.ok, message: push.message };
   "stdout": "…",
   "stderr": "",
   "changedFiles": ["scripts/release.sh"],
-  "artifacts": ["build/linux/DoBuilder"],
+  "artifacts": ["build/linux/LGroup"],
   "hostCalls": 23,
   "durationMs": 18432
 }

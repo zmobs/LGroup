@@ -9,7 +9,7 @@
       {
         "type": "section",
         "title": "连接",
-        "description": "通过 SSH 调用 Debian 上的 server-manager；私钥只保存路径，制品 token 不进入 DoBuilder。",
+        "description": "通过 SSH 调用 Debian 上的 server-manager；私钥只保存路径，制品 token 不进入 LGroup。",
         "children": [
           {
             "type": "textField",

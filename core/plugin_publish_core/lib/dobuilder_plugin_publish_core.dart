@@ -1,4 +1,4 @@
-/// DoBuilder 插件发布内核（纯 Dart）。
+/// LGroup 插件发布内核（纯 Dart）。
 ///
 /// 默认路径：本地打包（平台无关 zip）→ 市场登记 → 上传 → 上架，不依赖 GitHub。
 /// GitHub 仓库 / Release / Actions 仅作为原生构建插件的可选路径保留。

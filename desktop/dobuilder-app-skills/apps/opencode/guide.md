@@ -1,6 +1,6 @@
 # OpenCode 使用指南
 
-OpenCode 是本机命令行编码助手。DoBuilder 只暴露 `opencode.run` 一个动作：
+OpenCode 是本机命令行编码助手。LGroup 只暴露 `opencode.run` 一个动作：
 主终端的大模型负责把用户意图拆成一句明确指令，分身端只校验参数并执行，
 **分身端没有大模型**。
 

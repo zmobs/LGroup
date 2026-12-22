@@ -64,7 +64,7 @@ agent/lib/src/capability/   lib/services/capability/
 | 命名空间 | 例子 | 可用性由什么决定 | 信任级别 |
 |---|---|---|---|
 | `os.*` | `os.power.shutdown`、`os.input.type`、`os.clipboard.read`、`os.notify`、`os.open_url`、`os.info` | 平台、OS 权限、本机策略 | system |
-| `builtin.*` | `builtin.qr.generate`、`builtin.text.*`、`builtin.file.*` | DoBuilder 版本、平台 | firstParty |
+| `builtin.*` | `builtin.qr.generate`、`builtin.text.*`、`builtin.file.*` | LGroup 版本、平台 | firstParty |
 | `app.*` | `app.status`、`app.open`、`app.launch` | 应用目录、是否安装、平台 | firstParty |
 | `plugin.*` | `plugin.logs.tail`、`plugin.network.public_ip`、未来 `plugin.<id>.<action>` | 是否安装、manifest、平台、版本兼容 | thirdParty |
 | `native.*` | `native.screen.capture`、`native.window.*`、`native.keyboard.hook`、`native.session.*` | OS 权限、是否有桌面会话、原生库 | system/native |

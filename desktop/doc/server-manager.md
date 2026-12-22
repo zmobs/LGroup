@@ -1,29 +1,29 @@
 # server-manager（Debian Go + SQLite 部署管理）
 
-`server-manager` 是运行在 Debian 上的独立 Go 服务/CLI，用来管理同一台机器上的多个 Go + SQLite 应用部署。DoBuilder 侧提供两层入口：
+`server-manager` 是运行在 Debian 上的独立 Go 服务/CLI，用来管理同一台机器上的多个 Go + SQLite 应用部署。LGroup 侧提供两层入口：
 
 1. **插件 UI**：`com.dqq.server_manager`，通过宿主 SSH action 调用远端 CLI，适合人工操作；
 2. **应用模块**：在 `packages/app_core` 注册为 Linux 应用 `server_manager`，通过 `app.invoke` 供机器人 / 自动化 / 程序调用。
 
-二进制不经过 DoBuilder 上传；服务器自己从 GitHub Releases 拉取并校验 SHA256。
+二进制不经过 LGroup 上传；服务器自己从 GitHub Releases 拉取并校验 SHA256。
 
 ## 架构
 
 ```text
-DoBuilder 插件 UI
+LGroup 插件 UI
   → 宿主 action: server_manager.*
       → ssh deploy@host sudo -n /usr/local/bin/server-manager ...
           → systemd (serverapp-<id>.service)
           → /var/lib/server-manager/apps/<id>/
 
-DoBuilder app.invoke
+LGroup app.invoke
   → server_manager.env / apps_deploy / ...
       → 同一套 server-manager CLI
 ```
 
 - 插件没有 `network` 权限，也拿不到 SSH key；连接配置由宿主保存，私钥只存路径。
 - 管理端口不暴露公网；不需要 HTTP 管理 API。
-- 制品库只给服务器只读 token；DoBuilder 不持有制品库凭据。
+- 制品库只给服务器只读 token；LGroup 不持有制品库凭据。
 
 ## 目录
 
@@ -126,11 +126,11 @@ server-manager self-update --json
 
 所有命令支持 `--json`；失败返回非零退出码与 `{ok:false,code,message}`。
 
-## DoBuilder 插件
+## LGroup 插件
 
 插件包：`plugins/com.dqq.server_manager/`
 
-- 安装：DoBuilder「插件管理 → 从文件夹安装」选择该目录；
+- 安装：LGroup「插件管理 → 从文件夹安装」选择该目录；
 - 页面内配置 SSH host / port / user / 私钥路径 / known_hosts；
 - 环境、部署列表、部署、启停、重启、日志、健康、回滚；
 - 不需要 `network` 权限，也没有 `main.js`；全部走宿主 action。
@@ -174,7 +174,7 @@ server-manager self-update --json
 
 - 不提供任意 shell / 任意 SQL；只接受固定 CLI 与 manifest；
 - 应用以非 root `serverapp` 运行；
-- DoBuilder 只存 SSH 私钥路径，不存密钥内容；
+- LGroup 只存 SSH 私钥路径，不存密钥内容；
 - 插件无网络权限；SSH 目标主机严格校验；
 - 制品校验 SHA256，失败不替换；
 - 管理 API 不暴露公网。

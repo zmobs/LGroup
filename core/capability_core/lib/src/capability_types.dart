@@ -80,8 +80,8 @@ enum CapabilityTier {
   /// 封装好的系统 API：`os.*`。开箱即用、审批可控的系统操作。
   systemApi('systemApi'),
 
-  /// DoBuilder 环境能力：`builtin` / `app` / `data` / `runtime` / `device` / `terminal`。
-  /// 读写 DoBuilder 自身的数据与运行时，依赖本机环境。
+  /// LGroup 环境能力：`builtin` / `app` / `data` / `runtime` / `device` / `terminal`。
+  /// 读写 LGroup 自身的数据与运行时，依赖本机环境。
   builderEnv('builderEnv'),
 
   /// 更开放的调用系统 API：`native` / `sandbox` / `plugin`。
@@ -100,7 +100,7 @@ enum CapabilityTier {
 
   String get description => switch (this) {
     CapabilityTier.systemApi => '封装好的系统 API，开箱即用',
-    CapabilityTier.builderEnv => 'DoBuilder 数据与运行环境能力',
+    CapabilityTier.builderEnv => 'LGroup 数据与运行环境能力',
     CapabilityTier.openApi => '原生、沙盒与插件等开放调用',
   };
 

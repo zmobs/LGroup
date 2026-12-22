@@ -406,7 +406,7 @@ class InventoryService {
               'x-terminal-id': credentials.terminalId,
               'x-terminal-token': credentials.token,
               'accept': 'application/json',
-              'user-agent': 'DoBuilder/1.0',
+              'user-agent': 'LGroup/1.0',
             },
           )
           .timeout(timeout);

@@ -342,7 +342,7 @@ class AppManagerService {
     if (!app.managedInstall) {
       return AppInstallResult(
         ok: false,
-        message: '${app.name} 由系统安装，不通过 DoBuilder 管理',
+        message: '${app.name} 由系统安装，不通过 LGroup 管理',
       );
     }
     final config = await loadInstaller(app.id);
@@ -429,7 +429,7 @@ class AppManagerService {
     if (!app.managedInstall) {
       return AppInstallResult(
         ok: false,
-        message: '${app.name} 由系统安装，不通过 DoBuilder 管理',
+        message: '${app.name} 由系统安装，不通过 LGroup 管理',
       );
     }
     final key = platformKey;

@@ -106,7 +106,7 @@ extension MacOsPowerPermissionCode on MacOsPowerPermissionState {
 /// 与 `scripts/install_power_helper_macos.sh` 内嵌的 helper 保持一致；改动须同步两处。
 /// 只接受 shutdown|restart + 5~600 秒，root:wheel 0755，后台延迟执行，无注入面。
 const String kMacOsPowerHelperScript = r'''#!/bin/bash
-# DoBuilder 窄权限电源 helper。仅接受 shutdown|restart + 5~600 秒。
+# LGroup 窄权限电源 helper。仅接受 shutdown|restart + 5~600 秒。
 # 由 root:wheel 拥有，普通用户不可改写；参数白名单严格校验，无 eval、无注入面。
 set -euo pipefail
 
@@ -140,7 +140,7 @@ fi
 /usr/bin/logger -t dobuilder-power "scheduled $ACTION in ${SEC}s"
 /usr/bin/nohup /bin/bash -c '
   sleep "$1"
-  /sbin/shutdown "$2" now "DoBuilder 远程电源操作"
+  /sbin/shutdown "$2" now "LGroup 远程电源操作"
 ' dobuilder-power "$SEC" "$FLAG" >/dev/null 2>&1 &
 echo "scheduled $ACTION in ${SEC}s"
 exit 0
@@ -150,8 +150,8 @@ exit 0
 ///
 /// 与 `scripts/install_power_helper_macos.sh` 内嵌的 sudoers 保持一致；改动须同步两处。
 const String kMacOsPowerSudoersScript =
-    r'''# DoBuilder 电源 helper：仅放行固定脚本 + 固定参数形状，NOPASSWD 只作用于这些命令。
-# 由 DoBuilder 分身「电源权限」引导安装，请勿手改。
+    r'''# LGroup 电源 helper：仅放行固定脚本 + 固定参数形状，NOPASSWD 只作用于这些命令。
+# 由 LGroup 分身「电源权限」引导安装，请勿手改。
 Cmnd_Alias DOBUILDER_POWER = /usr/local/libexec/dobuilder-power shutdown [0-9]*, \
     /usr/local/libexec/dobuilder-power restart [0-9]*, \
     /usr/local/libexec/dobuilder-power --check shutdown [0-9]*, \

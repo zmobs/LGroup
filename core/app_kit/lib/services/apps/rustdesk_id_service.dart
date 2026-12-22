@@ -10,7 +10,7 @@ import 'app_manager_service.dart';
 /// 本机 RustDesk ID 探测：常驻聊天代理用它把 ID 上报到设备名册。
 ///
 /// 从「远程协助」插件迁出后归属应用侧：只读取 ID，不连接、不保存密码。
-/// 画面与输入始终由 RustDesk 自己的窗口承载，DoBuilder 不接触音视频数据。
+/// 画面与输入始终由 RustDesk 自己的窗口承载，LGroup 不接触音视频数据。
 class RustdeskIdService {
   RustdeskIdService(
     this.dataDirectory, {

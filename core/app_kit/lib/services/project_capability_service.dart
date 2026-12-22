@@ -1054,7 +1054,7 @@ class ProjectCapabilityService extends ChangeNotifier {
     }
     throw StateError(
       '「$title」需要端口 $port，但它已被 PID ${owner.pid}（${owner.name}）占用——'
-      '先停止该进程，或把 port 改成 "auto" 让 DoBuilder 自动分配',
+      '先停止该进程，或把 port 改成 "auto" 让 LGroup 自动分配',
     );
   }
 
@@ -1172,7 +1172,7 @@ class ProjectCapabilityService extends ChangeNotifier {
     return uri.scheme == 'https' ? 443 : 80;
   }
 
-  /// 发布：发布脚本自带构建与上传逻辑，DoBuilder 只负责启动并记录时间。
+  /// 发布：发布脚本自带构建与上传逻辑，LGroup 只负责启动并记录时间。
   Future<ScriptRun> _publish(
     ProjectRecord project,
     ProjectCapabilities capabilities,

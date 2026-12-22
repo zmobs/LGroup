@@ -105,7 +105,7 @@ Future<void> main(List<String> args) async {
       error: error,
       stackTrace: stackTrace,
     );
-    stderr.writeln('[DoBuilder] 未捕获异常：$error');
+    stderr.writeln('[LGroup] 未捕获异常：$error');
   });
 }
 
@@ -118,7 +118,7 @@ Future<void> _bootstrap(List<String> args) async {
   sqfliteFfiInit();
   databaseFactory = databaseFactoryFfi;
 
-  // 从命令行带进来的文件，通常是资源管理器里「用 DoBuilder 打开」触发的。
+  // 从命令行带进来的文件，通常是资源管理器里「用 LGroup 打开」触发的。
   final launchFiles = SingleInstanceService.parseFileArguments(
     args,
     ignored: {StartupService.autostartArgument},
@@ -212,7 +212,7 @@ Future<void> _bootstrap(List<String> args) async {
   await ProjectFileService.loadCustomTextExtensions();
   AppLogger.instance.info(
     'App',
-    'DoBuilder ${AppInfo.versionLabel} 启动，数据目录：${paths.dataDirectory.path}',
+    'LGroup ${AppInfo.versionLabel} 启动，数据目录：${paths.dataDirectory.path}',
   );
 
   // 通用任务调度器：提醒、拉取型面板刷新等离散到点动作都注册到这里，

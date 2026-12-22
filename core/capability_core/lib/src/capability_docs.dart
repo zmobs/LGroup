@@ -52,7 +52,7 @@ class CapabilityDocRenderer {
     this.redact = true,
     this.generatedAt,
     this.terminals = const <CapabilityHtmlTerminal>[],
-    this.title = 'DoBuilder 能力手册',
+    this.title = 'LGroup 能力手册',
   });
 
   final CapabilityHost host;
@@ -101,7 +101,7 @@ class CapabilityDocRenderer {
   String renderMarkdown() {
     final entries = _entries();
     final buffer = StringBuffer()
-      ..writeln('# DoBuilder 能力文档')
+      ..writeln('# LGroup 能力文档')
       ..writeln()
       ..writeln(
         '> 本文档由能力描述符生成，请勿手工编辑；'
@@ -414,7 +414,7 @@ class CapabilityDocRenderer {
       ..writeln()
       ..writeln(
         '- 屏幕录制权限（macOS）：系统设置 → 隐私与安全性 → 屏幕录制里'
-        '勾选 DoBuilder Agent，改完要重启进程才生效。',
+        '勾选 LGroup Agent，改完要重启进程才生效。',
       )
       ..writeln(
         '- 无桌面会话：SSH / 无头 Linux 上没有 `DISPLAY` 或 `WAYLAND_DISPLAY`，'
@@ -985,7 +985,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
         if (!entry.availability.available) entry,
     ];
     final buffer = StringBuffer()
-      ..writeln('# DoBuilder 能力使用规则')
+      ..writeln('# LGroup 能力使用规则')
       ..writeln()
       ..writeln('> 本文件由能力描述符生成，配合 capabilities.tools.json 使用；请勿手工编辑。')
       ..writeln()

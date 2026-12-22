@@ -84,7 +84,7 @@ class BackupCipher {
   /// 解密由 [encryptForDate] 生成的文件。
   Future<Uint8List> decryptFile(Uint8List encryptedBytes) async {
     if (!isEncryptedFile(encryptedBytes)) {
-      throw const FormatException('不是 DoBuilder 备份文件');
+      throw const FormatException('不是 LGroup 备份文件');
     }
 
     var offset = _magic.length;

@@ -846,13 +846,13 @@ void main() {
   test('migrates a legacy single local directory config', () {
     final config = BackupConfig.fromJson({
       'provider': 'local',
-      'localPath': 'D:/DoBuilderBackup',
+      'localPath': 'D:/LGroupBackup',
       'lastSyncAt': 1761613323000,
     });
 
     expect(config.baiduEnabled, isFalse);
     expect(config.localTargets, hasLength(1));
-    expect(config.localTargets.single.path, 'D:/DoBuilderBackup');
+    expect(config.localTargets.single.path, 'D:/LGroupBackup');
     expect(config.localTargets.single.enabled, isTrue);
     expect(config.hasEnabledDestination, isTrue);
   });

@@ -96,7 +96,7 @@ void main() {
     bool isNew = false,
   }) async {
     final target =
-        segment ?? DiarySegmentMarkdown.newSegment(title: '改DoBuilder');
+        segment ?? DiarySegmentMarkdown.newSegment(title: '改LGroup');
     await tester.pumpWidget(
       _Host(
         segment: target,
@@ -201,7 +201,7 @@ void main() {
   testWidgets('标题只读居中，正文是唯一内容输入', (tester) async {
     await openDialog(tester);
 
-    final titleText = tester.widget<Text>(find.text('改DoBuilder'));
+    final titleText = tester.widget<Text>(find.text('改LGroup'));
     expect(titleText.textAlign, TextAlign.center);
     expect(find.widgetWithText(TextField, '记录内容…'), findsOneWidget);
     expect(find.widgetWithText(TextField, 'Segment 标题'), findsNothing);

@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "name": "Deskflow",
   "description": "开源键鼠共享（软件 KVM）：一套键盘鼠标控制多台电脑，不走画面传输。主控机起 server、被控机起 client，鼠标移到屏幕边缘即切换；首次需要在 Deskflow 界面里配置屏幕布局并授予系统权限。",
-  "instructions": "## 安装\n\n- 主控机与被控机都要安装 Deskflow；Windows 用 `winget install Deskflow.Deskflow`，macOS 用 `brew install deskflow`。\n- DoBuilder 实际调用的是 `deskflow-core`，必须安装带命令行核心的版本。\n\n## 首次配置\n\n1. 在主控机打开 Deskflow 界面，添加被控屏幕、填写屏幕名并拖好布局，然后启动 server。\n2. 在被控机界面填写主控机 IP，屏幕名与主控机配置保持一致。\n3. Windows 防火墙放行 TCP 24800；macOS 授予辅助功能与输入监控权限。\n\n## 在 DoBuilder 里使用\n\n- 「终端平台」页选中终端卡片：「Deskflow 主控」在本机启动 server，「Deskflow 被控」把 client 动作派给该分身。\n- DoBuilder 只负责拉起进程，是否连上以 Deskflow 界面为准；主控地址以 Deskflow 配置为准，「注册信息」里的地址只作备忘。",
+  "instructions": "## 安装\n\n- 主控机与被控机都要安装 Deskflow；Windows 用 `winget install Deskflow.Deskflow`，macOS 用 `brew install deskflow`。\n- LGroup 实际调用的是 `deskflow-core`，必须安装带命令行核心的版本。\n\n## 首次配置\n\n1. 在主控机打开 Deskflow 界面，添加被控屏幕、填写屏幕名并拖好布局，然后启动 server。\n2. 在被控机界面填写主控机 IP，屏幕名与主控机配置保持一致。\n3. Windows 防火墙放行 TCP 24800；macOS 授予辅助功能与输入监控权限。\n\n## 在 LGroup 里使用\n\n- 「终端平台」页选中终端卡片：「Deskflow 主控」在本机启动 server，「Deskflow 被控」把 client 动作派给该分身。\n- LGroup 只负责拉起进程，是否连上以 Deskflow 界面为准；主控地址以 Deskflow 配置为准，「注册信息」里的地址只作备忘。",
   "source": "builtin",
   "license": "GPL-2.0",
   "licenseUrl": "https://github.com/deskflow/deskflow/blob/master/LICENSE",

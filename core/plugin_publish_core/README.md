@@ -1,6 +1,6 @@
 # dobuilder_plugin_publish_core
 
-DoBuilder 插件发布内核（纯 Dart），供 `pluginctl` CLI（以及以后的 Flutter 发布页）共用。
+LGroup 插件发布内核（纯 Dart），供 `pluginctl` CLI（以及以后的 Flutter 发布页）共用。
 
 默认路径是**本地打包直传**：一个插件目录 → universal zip → 市场登记/上传/上架，
 不需要 GitHub、git 或 Actions。官方插件可以全部放在一个仓库里，各自目录独立打包。

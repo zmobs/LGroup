@@ -151,7 +151,7 @@ class _DataSecurityDialogState extends State<DataSecurityDialog> {
               const SizedBox(height: 14),
               Text(
                 hasData
-                    ? '该目录中已有 DoBuilder 数据，将直接使用其中的内容。'
+                    ? '该目录中已有 LGroup 数据，将直接使用其中的内容。'
                     : '新目录为空，可以先把当前目录的数据复制过去。',
                 style: TextStyle(
                   fontSize: AppTextSizes.body,
@@ -323,7 +323,7 @@ class _DataSecurityDialogState extends State<DataSecurityDialog> {
     String? picked;
     try {
       picked = await FilePicker.platform.getDirectoryPath(
-        dialogTitle: '选择 DoBuilder 备份目录',
+        dialogTitle: '选择 LGroup 备份目录',
       );
     } catch (error, stackTrace) {
       AppLogger.instance.error(

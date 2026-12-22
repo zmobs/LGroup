@@ -21,7 +21,7 @@
 | [library-plan.md](./library-plan.md) | 资料库（相册分组 + 云盘 + 日记引用）实施方案：统一对象库、相册/云盘互斥、双「日记附件」系统分组、备份迁移 | 历史（分类模型已被 library-buckets-plan.md 取代） |
 | [library-folders-plan.md](./library-folders-plan.md) | 日记云盘文件夹树：内置相册/云盘、带类型的嵌套文件夹、单归属与日记附件智能视图 | 历史（分类模型已被 library-buckets-plan.md 取代） |
 | [library-buckets-plan.md](./library-buckets-plan.md) | 资料库分类重整：四桶（相册/视频库/文档库/其他附件）+ 全局后缀规则表 + 跨桶共享文件夹 + 日记引用实时镜头，含 v3 迁移与验收 | 已实施（2026-12-11，v3） |
-| [web-auth-integration.md](./web-auth-integration.md) | 站点身份登录：DoBuilder 站点密钥、`/v1/sign` 端点与网站验签示例 | 现行 |
+| [web-auth-integration.md](./web-auth-integration.md) | 站点身份登录：LGroup 站点密钥、`/v1/sign` 端点与网站验签示例 | 现行 |
 | [vault-folders-plan.md](./vault-folders-plan.md) | 保险箱托管文件夹实施方案 | 方案 |
 | [diary-segment-model.md](./diary-segment-model.md) | 日记概念模型重整方案（含 Segment 碎片模型） | 草案 |
 | [diary-tags.md](./diary-tags.md) | 日记标签模型与一致性约定 | 现行 |

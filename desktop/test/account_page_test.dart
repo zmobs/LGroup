@@ -153,7 +153,7 @@ void main() {
             ..._authPayload(),
             'totp': <String, Object?>{
               'secret': 'JBSWY3DPEHPK3PXP',
-              'otpauth': 'otpauth://totp/DoBuilder:owner@example.com?secret=JBSWY3DPEHPK3PXP&issuer=DoBuilder',
+              'otpauth': 'otpauth://totp/LGroup:owner@example.com?secret=JBSWY3DPEHPK3PXP&issuer=LGroup',
             },
           }),
           200,
@@ -175,7 +175,7 @@ void main() {
             'ok': true,
             'totp': <String, Object?>{
               'secret': 'M7UTWBLA2E3AE6LNN2KJK67LA7FGX3HJ',
-              'otpauth': 'otpauth://totp/DoBuilder:member@example.com?secret=M7UTWBLA2E3AE6LNN2KJK67LA7FGX3HJ&issuer=DoBuilder',
+              'otpauth': 'otpauth://totp/LGroup:member@example.com?secret=M7UTWBLA2E3AE6LNN2KJK67LA7FGX3HJ&issuer=LGroup',
             },
           }),
           200,
@@ -475,7 +475,7 @@ void main() {
             email: 'owner@example.com',
             setup: const AccountTotpSetup(
               secret: 'JBSWY3DPEHPK3PXP',
-              otpauth: 'otpauth://totp/DoBuilder:owner@example.com?secret=JBSWY3DPEHPK3PXP&issuer=DoBuilder',
+              otpauth: 'otpauth://totp/LGroup:owner@example.com?secret=JBSWY3DPEHPK3PXP&issuer=LGroup',
               recoveryCodes: <String>['AAAAA-BBBBB'],
             ),
           ),

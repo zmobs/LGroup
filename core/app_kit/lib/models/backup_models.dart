@@ -293,7 +293,7 @@ class BackupItem {
 
   final String localPath;
 
-  /// 相对云端 DoBuilder 目录的路径。
+  /// 相对云端 LGroup 目录的路径。
   final String remoteRelative;
 
   final int size;

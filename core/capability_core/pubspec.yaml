@@ -1,5 +1,5 @@
 name: dobuilder_capability_core
-description: "DoBuilder 能力模块（纯 Dart）：描述符、注册表、可用性策略与文档渲染。"
+description: "LGroup 能力模块（纯 Dart）：描述符、注册表、可用性策略与文档渲染。"
 publish_to: none
 version: 0.1.0
 

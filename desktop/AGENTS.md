@@ -51,7 +51,7 @@ git pull --rebase origin main
 
 - 文件超过 **2 MB** 自动轮转：当前内容改名 `dobuilder.previous.log`，新建 `dobuilder.log` 继续写（只保留一份历史，旧的 previous 会被覆盖）。
 - 如果用户自定义过数据目录（设置里改过），则以自定义目录为准，日志仍在其下的 `logs/`。
-- 路径解析代码：`lib/data/app_config.dart`（`defaultDataDirectory` → `%APPDATA%/DoBuilder/data`）、`lib/data/app_paths.dart`。
+- 路径解析代码：`lib/data/app_config.dart`（`defaultDataDirectory` → `%APPDATA%/LGroup/data`）、`lib/data/app_paths.dart`。
 
 ### 日志格式
 
@@ -219,7 +219,7 @@ powershell -NoProfile -File tool/install_build_watch.ps1 -Uninstall
   解析；token 按 `DOBUILDER_GITHUB_TOKEN` → `~/.config/dobuilder/github_token` → `git credential`
   里已存的 GitHub 凭据解析（不落盘）。
 - 常驻守望只报「上次之后新结束」的 run（状态在 `%LOCALAPPDATA%\DoBuilder\ci-watch\`）。
-- 构建结果默认写进 **DoBuilder 提醒中心**：优先调 `remind` CLI（`dist/remind/`，带 JSON
+- 构建结果默认写进 **LGroup 提醒中心**：优先调 `remind` CLI（`dist/remind/`，带 JSON
   回执），没有 CLI 时落盘 `<数据目录>/reminder_inbox/<runId>.json` 由应用每 15s 导入
   （`lib/services/reminder_inbox.dart`）。应用当时没开也不会丢，下次启动补进来。
   默认只投失败，成功加 `-NotifySuccess`；要另弹桌面通知加 `-DesktopNotify`，
@@ -264,10 +264,10 @@ Flutter 的「提醒」（内核仍叫提醒中心）只是它的一个客户端
 ## server-manager（Debian Go + SQLite 部署管理）
 
 - Go 服务/CLI 在 `server_manager/`：管理多个 Go + SQLite 部署（manifest、systemd、制品拉取、SHA256、回滚、自更新）。安装脚本 `server_manager/deploy/install.sh`；门禁：`cd server_manager && go test ./... && go vet ./...`。
-- 控制通道是 SSH，不是公网 API：DoBuilder 宿主桥 `core/app_kit/lib/services/server_manager/` 拼装固定 CLI，`server_manager.*` action 注册在 `core/app_kit/lib/services/plugins/server_manager_actions.dart`；只有 `com.dqq.server_manager` 插件可调用。
+- 控制通道是 SSH，不是公网 API：LGroup 宿主桥 `core/app_kit/lib/services/server_manager/` 拼装固定 CLI，`server_manager.*` action 注册在 `core/app_kit/lib/services/plugins/server_manager_actions.dart`；只有 `com.dqq.server_manager` 插件可调用。
 - 插件包在 `plugins/com.dqq.server_manager/`（声明式 UI，无 `network` 权限、无 `main.js`），从「插件管理 → 从文件夹安装」安装。
 - 应用模块：`core/app_core/lib/src/catalog.dart` 注册 `server_manager`（`linux_64`，`pathCommand: server-manager`），暴露 `server_manager.env / apps_list / apps_deploy / ...` 给 `app.invoke`。`linux_64` 不加入 `AppPlatforms.all`，应用页不显示 Linux 安装标签。
-- 发布：`.github/workflows/release-server-manager.yml` 出 linux amd64/arm64 + sha256 + `latest.json`；服务器只拿只读 token，DoBuilder 不持有制品库凭据。
+- 发布：`.github/workflows/release-server-manager.yml` 出 linux amd64/arm64 + sha256 + `latest.json`；服务器只拿只读 token，LGroup 不持有制品库凭据。
 - 详细设计、manifest、部署与安全边界见 `doc/server-manager.md`。
 
 ## 无头 Agent / 分身包结构
@@ -419,7 +419,7 @@ Flutter 的「提醒」（内核仍叫提醒中心）只是它的一个客户端
     `data`（主终端代理查询）、`runtime`（RuntimeEngine）、`device`（设备自述）与
     `terminal.<pack>.<action>`（终端专属能力包）。新增能力先看
     `doc/capability-unification-plan.md`，不要再往旧 `AgentCapabilities` 里加。
-  - DoBuilder 的「能力手册」页（`lib/screens/capability_docs_page.dart`）只读
+  - LGroup 的「能力手册」页（`lib/screens/capability_docs_page.dart`）只读
     `capabilities.catalog`，导出文档复用同一个渲染器；不要在页面里手写能力说明。
     它不是一级导航：主力端入口在「终端」页头按钮，分身端在设置页「本机能力」区块。
   - `builtin.*` 的实现放纯 Dart 包 `core/builtin_core`（目前是二维码编码 + 最小

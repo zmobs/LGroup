@@ -258,7 +258,7 @@ diary/YYYY-MM-DD/
 
 - `services/file_association_service.dart` 用 `win32` 的注册表 API 在 `HKEY_CURRENT_USER` 下写三类键：`Software\Classes` 里的 ProgID（图标与 `shell\open\command`）和 `Applications\<exe>` + `SupportedTypes`（出现在“打开方式 → 选择其他应用”列表），以及 `...\Explorer\FileExts\<ext>\OpenWithList`（右键“打开方式”推荐列表）。全部只影响当前用户，不需要管理员权限，也不会抢走系统默认打开方式——双击 `.bat` 仍执行脚本。注意两个 Windows 陷阱：不能在扩展名键（如 `.bat\shell`）下注册自定义动词（会覆盖 ProgID 默认动作）；不能在 `HKCU\Software\Classes\<ext>\OpenWithProgids` 里引用第三方 ProgID（Windows 会拒绝回退默认 ProgID，双击弹“打开方式”选择框）。旧版本写入的这两类残留由 `register`/`unregister` 清理，清理时只删自己的值，不动其他软件的注册项。
 - 注册项由设置里的开关控制（`screens/settings_dialog.dart`），发布版启动时会按配置自动同步一次，调试运行不自动注册，避免把开发中的程序写成默认打开方式。
-- `services/single_instance_service.dart` 负责单实例：主实例独占打开配置目录下的锁文件，并在回环地址上开一个带令牌的监听端口；再次启动时（资源管理器“用 DoBuilder 打开”会带上文件路径）新实例把路径转发给正在运行的实例并激活它的窗口，然后自己退出。`windows/runner/main.cpp` 不再提前结束进程，否则 Dart 侧收不到要打开的文件。
+- `services/single_instance_service.dart` 负责单实例：主实例独占打开配置目录下的锁文件，并在回环地址上开一个带令牌的监听端口；再次启动时（资源管理器“用 LGroup 打开”会带上文件路径）新实例把路径转发给正在运行的实例并激活它的窗口，然后自己退出。`windows/runner/main.cpp` 不再提前结束进程，否则 Dart 侧收不到要打开的文件。
 - 命令行参数解析在 `SingleInstanceService.parseFileArguments`，启动时的文件由 `main.dart` 传给 `DoBuilderApp`，再交给 `HomeShell` 在工作区里开成标签。
 
 ## 应用痕迹

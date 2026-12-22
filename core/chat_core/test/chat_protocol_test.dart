@@ -39,7 +39,7 @@ void main() {
           'ips': <String>['10.0.0.2'],
         },
         projects: <Map<String, dynamic>>[
-          <String, dynamic>{'name': 'DoBuilder', 'remoteUrl': 'git@x:y.git'},
+          <String, dynamic>{'name': 'LGroup', 'remoteUrl': 'git@x:y.git'},
         ],
       );
       expect(frame['displayName'], '');

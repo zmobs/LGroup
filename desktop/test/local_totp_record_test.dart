@@ -26,7 +26,7 @@ void main() {
         'user': <String, Object?>{'email': 'owner@example.com'},
         'totp': <String, Object?>{
           'secret': 'JBSWY3DPEHPK3PXP',
-          'otpauth': 'otpauth://totp/DoBuilder:owner@example.com?secret=JBSWY3DPEHPK3PXP',
+          'otpauth': 'otpauth://totp/LGroup:owner@example.com?secret=JBSWY3DPEHPK3PXP',
         },
         'recoveryCodes': <String>['AAAAA-BBBBB', 'CCCCC-DDDDD'],
       }),

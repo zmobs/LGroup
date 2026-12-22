@@ -1,5 +1,5 @@
 name: dobuilder_task_core
-description: "DoBuilder 任务内核（纯 Dart）：任务契约、自动化任务定义与 automation_tasks.json 存储。"
+description: "LGroup 任务内核（纯 Dart）：任务契约、自动化任务定义与 automation_tasks.json 存储。"
 publish_to: none
 version: 0.1.0
 

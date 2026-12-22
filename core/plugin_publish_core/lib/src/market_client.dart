@@ -343,7 +343,7 @@ final class MarketClient implements MarketApi {
           )
           ..headers.addAll(<String, String>{
             'accept': 'application/json',
-            'user-agent': 'DoBuilder-PluginPublish/1.0',
+            'user-agent': 'LGroup-PluginPublish/1.0',
             'content-type': 'application/zip',
             'x-plugin-sha256': sha256,
             'authorization': 'Bearer ${_requireAdminToken()}',
@@ -427,7 +427,7 @@ final class MarketClient implements MarketApi {
     final request = http.Request(method, uri)
       ..headers.addAll(<String, String>{
         'accept': 'application/json',
-        'user-agent': 'DoBuilder-PluginPublish/1.0',
+        'user-agent': 'LGroup-PluginPublish/1.0',
         if (body != null) 'content-type': 'application/json',
         if (auth) 'authorization': 'Bearer ${_requireAdminToken()}',
       });

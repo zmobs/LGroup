@@ -57,7 +57,7 @@ class AppSidebar extends StatefulWidget {
     this.pendingNotices = 0,
     this.onOpenSettings,
     this.sections = kNavSections,
-    this.brandLabel = 'DoBuilder',
+    this.brandLabel = 'LGroup',
     this.accountLabel = '',
     this.accountName = '',
     this.accountAvatar = '',

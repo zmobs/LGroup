@@ -46,7 +46,7 @@
 ### 2.1 邮箱 + TOTP，不存密码
 
 - 账号标识：`email_norm = lower(trim(email))`，唯一。
-- 第二因子：TOTP（RFC 6238，SHA-1 / 6 位 / 30 秒），secret 20 字节，`otpauth://totp/DoBuilder:<email>?issuer=DoBuilder&secret=...`。
+- 第二因子：TOTP（RFC 6238，SHA-1 / 6 位 / 30 秒），secret 20 字节，`otpauth://totp/LGroup:<email>?issuer=LGroup&secret=...`。
 - 服务端只做 `HMAC-SHA1`，Workers 上约 0.1ms，**免费版 10ms CPU 也够**（这正是取代 PBKDF2 的原因）。
 - secret 加密存 D1：AES-GCM，密钥 `AUTH_SECRET`（64 位 hex = 32 字节）放 `wrangler secret`，不落库；
 - 恢复码：~~注册时生成 10 个，只存 SHA-256，一次性使用；显示一次。~~
@@ -249,7 +249,7 @@ dobuilder-agent plugin list [--json]
 | 内容 | 任务群、复杂任务、设备机器人、文件 | **仅纯文本** |
 | 设备信息 | 有 | **没有**（不注册 bot，不上报主机名/IP/RustDesk） |
 
-**默认房间**：bootstrap 时创建 `DoBuilder 用户交流`（`join_policy='open'`），登录用户可加入。
+**默认房间**：bootstrap 时创建 `LGroup 用户交流`（`join_policy='open'`），登录用户可加入。
 
 ### 4.2 v0 能力边界
 

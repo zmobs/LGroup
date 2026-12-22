@@ -92,7 +92,7 @@ class LlmService {
       headers['Authorization'] = 'Bearer ${config.apiKey}';
     }
     if (_isOpencodeHost(endpoint.host)) {
-      headers['User-Agent'] = 'DoBuilder/${AppInfo.version}';
+      headers['User-Agent'] = 'LGroup/${AppInfo.version}';
       headers['x-opencode-session'] = sessionId;
     }
     return headers;

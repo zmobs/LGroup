@@ -6,10 +6,10 @@ import 'package:path/path.dart' as p;
 import '../../core/app_logger.dart';
 import '../../core/atomic_file.dart';
 
-/// DoBuilder 侧保存的 server-manager 连接配置。
+/// LGroup 侧保存的 server-manager 连接配置。
 ///
 /// 这里只存非敏感信息：SSH 私钥只存路径，不存密钥内容；制品库 token 在
-/// Debian 服务器上，不进入 DoBuilder。
+/// Debian 服务器上，不进入 LGroup。
 class ServerManagerConfig {
   const ServerManagerConfig({
     this.host = '',

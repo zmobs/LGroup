@@ -115,7 +115,7 @@ class GitHubRepoService {
               'accept': 'application/vnd.github+json',
               'authorization': 'Bearer ${plan.token}',
               'content-type': 'application/json',
-              'user-agent': 'DoBuilder/1.0',
+              'user-agent': 'LGroup/1.0',
               'x-github-api-version': '2022-11-28',
             },
             body: jsonEncode(<String, Object?>{

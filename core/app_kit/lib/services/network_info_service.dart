@@ -59,7 +59,7 @@ class NetworkInfoService {
 
   static const Map<String, String> _headers = {
     'Accept': 'application/json',
-    'User-Agent': 'DoBuilder/1.0',
+    'User-Agent': 'LGroup/1.0',
   };
 
   Future<List<LocalNetworkAddress>> loadLocalAddresses() async {

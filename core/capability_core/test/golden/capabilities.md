@@ -1,4 +1,4 @@
-# DoBuilder 能力文档
+# LGroup 能力文档
 
 > 本文档由能力描述符生成，请勿手工编辑；用 `dobuilder-agent cap docs` 重新生成。
 
@@ -160,7 +160,7 @@ dobuilder-agent cap invoke native.screen.capture
 |---|---|---|---|---|
 | native.screen.capture | windows / macos / linux | screen-recording | 需要 | ⛔ 不可用（permission_missing） |
 
-- 屏幕录制权限（macOS）：系统设置 → 隐私与安全性 → 屏幕录制里勾选 DoBuilder Agent，改完要重启进程才生效。
+- 屏幕录制权限（macOS）：系统设置 → 隐私与安全性 → 屏幕录制里勾选 LGroup Agent，改完要重启进程才生效。
 - 无桌面会话：SSH / 无头 Linux 上没有 `DISPLAY` 或 `WAYLAND_DISPLAY`，需要在已登录的图形会话里运行 daemon。
 - `native.*` 的 `remote` 暴露面默认关闭，需要在终端策略里显式放开。
 

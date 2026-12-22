@@ -86,7 +86,7 @@ void main() {
     expect(captured, hasLength(2));
     expect(captured[0].headers['x-opencode-session'], 'session-abc');
     expect(captured[1].headers['x-opencode-session'], 'session-abc');
-    expect(captured[0].headers['User-Agent'], contains('DoBuilder/'));
+    expect(captured[0].headers['User-Agent'], contains('LGroup/'));
   });
 
   test('leaves other providers untouched by OpenCode headers', () async {

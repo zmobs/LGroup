@@ -5,8 +5,8 @@ void main() {
   group('复杂任务默认名称', () {
     test('应用 + 项目直接拼成「应用 · 项目」', () {
       expect(
-        buildComplexTaskName(appName: 'WorkBuddy', projectName: 'DoBuilder'),
-        'WorkBuddy · DoBuilder',
+        buildComplexTaskName(appName: 'WorkBuddy', projectName: 'LGroup'),
+        'WorkBuddy · LGroup',
       );
     });
 
@@ -22,21 +22,21 @@ void main() {
       expect(
         buildComplexTaskName(
           appName: 'WorkBuddy',
-          projectName: 'DoBuilder',
-          existingNames: const <String>{'WorkBuddy · DoBuilder'},
+          projectName: 'LGroup',
+          existingNames: const <String>{'WorkBuddy · LGroup'},
         ),
-        'WorkBuddy · DoBuilder（2）',
+        'WorkBuddy · LGroup（2）',
       );
       expect(
         buildComplexTaskName(
           appName: 'WorkBuddy',
-          projectName: 'DoBuilder',
+          projectName: 'LGroup',
           existingNames: const <String>{
-            'WorkBuddy · DoBuilder',
-            'WorkBuddy · DoBuilder（2）',
+            'WorkBuddy · LGroup',
+            'WorkBuddy · LGroup（2）',
           },
         ),
-        'WorkBuddy · DoBuilder（3）',
+        'WorkBuddy · LGroup（3）',
       );
     });
 

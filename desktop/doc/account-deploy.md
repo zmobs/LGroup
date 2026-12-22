@@ -122,7 +122,7 @@ curl -H "x-terminal-id: term_xxx" -H "x-terminal-token: tk_xxx" \
 # → {"rev":N,"projects":[{...presence:[{terminalId,present}]}],"apps":[],"plugins":[]}
 ```
 
-- `projects` 里应能看到主终端上报过的工程（例如 DoBuilder）；
+- `projects` 里应能看到主终端上报过的工程（例如 LGroup）；
 - 分身设备那一项 `present` 为 `false` 时，表示「账号里有、这台设备没下载」；
 - 复杂任务创建失败时，文案应区分：
   - `所选工程不在你的账号里（可能已被移除）` —— 真的不在；
@@ -131,7 +131,7 @@ curl -H "x-terminal-id: term_xxx" -H "x-terminal-token: tk_xxx" \
 共享聊天室：
 
 ```bash
-# 目录（owner 首次访问时会补建默认房间「DoBuilder 用户交流」）
+# 目录（owner 首次访问时会补建默认房间「LGroup 用户交流」）
 curl -H "Authorization: Bearer <access>" https://chat.laizutuan.com/api/me/rooms
 
 # 加入 / 退出 / 成员（在线状态来自 SharedRoom DO）

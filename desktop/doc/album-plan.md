@@ -21,7 +21,7 @@
 ## 2. 数据布局
 
 ```
-%APPDATA%/DoBuilder/data/
+%APPDATA%/LGroup/data/
 ├── album/
 │   ├── originals/2026/12/<sha256前12位>.<ext>   # 原样保存，按年月分目录
 │   ├── thumbs/<sha256前12位>.jpg                 # 预生成缩略图（P1 才建，P0 见 §5）

@@ -58,7 +58,7 @@ final class GitHubClient implements GitHubApi {
   final http.Client _client;
   final bool _ownsClient;
 
-  static const String _userAgent = 'DoBuilder-PluginPublish/1.0';
+  static const String _userAgent = 'LGroup-PluginPublish/1.0';
 
   void close() {
     if (_ownsClient) {

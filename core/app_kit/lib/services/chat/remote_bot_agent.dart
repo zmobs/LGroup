@@ -1265,7 +1265,7 @@ class RemoteBotAgent {
 
   String _deviceName() {
     final host = Platform.localHostname.trim();
-    return host.isEmpty ? 'DoBuilder 终端' : host;
+    return host.isEmpty ? 'LGroup 终端' : host;
   }
 
   /// 凭据可能在运行期变化（首次申领、改 Worker 地址），

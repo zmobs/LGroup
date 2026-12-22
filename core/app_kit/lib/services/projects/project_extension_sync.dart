@@ -355,7 +355,7 @@ class ProjectExtensionSync {
     'x-terminal-token': credentials.token,
     'content-type': 'application/json',
     'accept': 'application/json',
-    'user-agent': 'DoBuilder/1.0',
+    'user-agent': 'LGroup/1.0',
   };
 
   bool _ok(String action, String id, int statusCode) {

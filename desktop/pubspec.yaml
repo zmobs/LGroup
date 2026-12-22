@@ -1,5 +1,5 @@
 name: do_builder
-description: "DoBuilder - 本地日记、资产与工具工作台。"
+description: "LGroup - 本地日记、资产与工具工作台。"
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev

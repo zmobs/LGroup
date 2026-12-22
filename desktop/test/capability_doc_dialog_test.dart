@@ -60,7 +60,7 @@ void main() {
 
     await tester.tap(find.text('使用规则'));
     await tester.pumpAndSettle();
-    expect(_currentText(tester), contains('# DoBuilder 能力使用规则'));
+    expect(_currentText(tester), contains('# LGroup 能力使用规则'));
 
     await tester.tap(find.text('关闭'));
     await tester.pumpAndSettle();

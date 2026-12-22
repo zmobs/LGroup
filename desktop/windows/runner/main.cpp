@@ -39,7 +39,7 @@ bool IsAnotherInstanceRunning() {
 
 // 与 lib/services/single_instance_service.dart 里的窗口类名、标题一致。
 constexpr wchar_t kWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
-constexpr wchar_t kWindowTitle[] = L"DoBuilder";
+constexpr wchar_t kWindowTitle[] = L"LGroup";
 
 // 把已经在运行的主窗口显示出来并调到前台。
 //
@@ -135,7 +135,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   FlutterWindow window(project, show_on_first_frame);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 760);
-  if (!window.Create(L"DoBuilder", origin, size)) {
+  if (!window.Create(L"LGroup", origin, size)) {
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);

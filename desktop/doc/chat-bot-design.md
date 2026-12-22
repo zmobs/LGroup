@@ -464,7 +464,7 @@ bot 的 LLM 调用**跑在触发者本机、用触发者自己的 API Key**，�
 ### 12.2 客户端
 
 - 仓库只有 `windows/` 目标，`chat_service.dart` 用的是 `dart:io` 的 `WebSocket` / `File`，**没有 web 目标、也不能靠 `flutter build web` 发版**。
-- 按现有流程产出 `dist/DoBuilder-release.zip`（见 `构建与发布流程统一方案.md`），随包发布。
+- 按现有流程产出 `dist/LGroup-release.zip`（见 `构建与发布流程统一方案.md`），随包发布。
 - 改完跑 `./tool/check.ps1`（format + analyze + test）。
 
 ### 12.3 上线顺序

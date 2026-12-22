@@ -63,12 +63,12 @@
 | 7 | 写确认在 daemon 侧只有「发远程确认卡 / 失败关闭」，主终端有本地确认 UI 与写策略 | `bot_write_policy.dart`、worker `runtime/` 写确认路径 | 委托模式需要把确认请求送回主终端控制台 |
 | 8 | worker 在主仓之外，产物按 worker 自己的 commit SHA 发布；主终端 Windows 发布没有携带 worker | `dobuilder-agent-worker/tool/build_agent_windows.ps1`、`tool/`、`.github/workflows/` | 必须锁定 worker 版本，否则只是把代码漂移换成版本漂移 |
 | 9 | Windows 分身平台已置为 `ready`（2026-12-20） | `packages/app_kit/lib/core/terminal_platforms.dart`、`server/src/platforms.ts` | Windows 不做 Flutter 分身端，只出 headless worker；主终端分身模式内置同一份 `worker/windows` |
-| 10 | 主终端工程清单在 `~/DoBuilder/projects`，daemon 的工程注册表在实例目录 `runtime/projects.json` | `app_kit` 工程服务、worker `ProjectRegistry` | 委托执行要跑主终端工程时，必须把工程清单与路径映射在启动时同步给 daemon |
+| 10 | 主终端工程清单在 `~/LGroup/projects`，daemon 的工程注册表在实例目录 `runtime/projects.json` | `app_kit` 工程服务、worker `ProjectRegistry` | 委托执行要跑主终端工程时，必须把工程清单与路径映射在启动时同步给 daemon |
 
 ## 3. 目标结构
 
 ```text
-主终端 DoBuilder（primary artifact，保持原产物）
+主终端 LGroup（primary artifact，保持原产物）
   ├─ UI / SatelliteModeConsole
   │    ├─ 任务记录（读 daemon 控制面 tasks + 订阅变化）
   │    ├─ 写确认卡片（沿用现有确认组件与 BotWritePolicy）
@@ -147,7 +147,7 @@
 
 - **独立实例目录**：`<主终端 config root>/delegated-worker/`
   （Windows 默认 `%APPDATA%\DoBuilder\delegated-worker`；macOS
-  `~/Library/Application Support/DoBuilder/delegated-worker`）。
+  `~/Library/Application Support/LGroup/delegated-worker`）。
   不复用用户的 `%LOCALAPPDATA%\DoBuilderAgent` 或 `~/.dobuilder-agent`，
   避免和独立分身 daemon 抢实例锁/配置/账号。
 - **启动方式**：主终端以子进程拉起内置 worker：

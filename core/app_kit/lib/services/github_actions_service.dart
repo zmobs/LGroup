@@ -144,7 +144,7 @@ class GitHubActionsService {
       <String, String>{
         'accept': 'application/vnd.github+json',
         'authorization': 'Bearer ${credential.token}',
-        'user-agent': 'DoBuilder/1.0',
+        'user-agent': 'LGroup/1.0',
         'x-github-api-version': '2022-11-28',
       };
 

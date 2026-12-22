@@ -871,7 +871,7 @@ struct Index {
       Column({ space: DB_SPACE_LG }) {
         Row() {
           Column({ space: DB_SPACE_XS }) {
-            Text('DoBuilder')
+            Text('LGroup')
               .fontSize(DB_TEXT_DISPLAY)
               .fontWeight(FontWeight.Bold)
               .fontColor(COLOR_TEXT)

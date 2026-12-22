@@ -1,7 +1,7 @@
 # 示例插件（模板）
 
 这是一个插件模板。插件身份是 `manifest.json` 的 id；纯声明式 / QuickJS 插件默认
-本地打包直传市场，GitHub 仓库与 Actions 只用于原生构建插件。仓库规则见 DoBuilder
+本地打包直传市场，GitHub 仓库与 Actions 只用于原生构建插件。仓库规则见 LGroup
 主仓的 `doc/plugin-repo-convention.md`。
 
 ## 目录
@@ -25,7 +25,7 @@ scripts/package.py            打 zip + 纯 SHA256 旁路（GitHub 路径用）
 `ui.json` 写法、`main.js` 契约、调试方式与宿主动作清单入口。
 
 `schema/`、`plugin.d.ts`、`docs/host-actions.md` 由
-`dart run tool/generate_plugin_sdk.dart`（DoBuilder 主仓）生成，不要手改。
+`dart run tool/generate_plugin_sdk.dart`（LGroup 主仓）生成，不要手改。
 
 ## 本地发布（默认，不需要 GitHub）
 

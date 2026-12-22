@@ -166,7 +166,7 @@ final class CapabilityRegistry {
 
 - 心跳、退避、认证失败策略沿用现有实现，抽进 core 后由测试固定。
 - 单实例：`AgentInstanceLock` 绑定回环端口 47832；已有实例时 `serve` 直接退出，systemd / launchd 不会因此反复拉起。
-- macOS 的 CLI 默认配置目录是 `~/Library/Application Support/DoBuilderAgent`，与 Flutter 分身（`DoBuilder/agent`）分开：两者可能同机安装，凭据格式不同（钥匙串 vs 口令加密），不能共用 `config.json` / `credentials.json`。
+- macOS 的 CLI 默认配置目录是 `~/Library/Application Support/DoBuilderAgent`，与 Flutter 分身（`LGroup/agent`）分开：两者可能同机安装，凭据格式不同（钥匙串 vs 口令加密），不能共用 `config.json` / `credentials.json`。
 - 健康快照：`status --json` 输出 `paired / connected / lastError / capabilities`，launchd/systemd 可据此做探活（后续可加本地 unix socket）。
 
 ## 8. UI 宿主（可选）

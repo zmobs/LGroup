@@ -100,7 +100,7 @@ void main() {
     );
   });
 
-  test('rejects a file without the DoBuilder header', () async {
+  test('rejects a file without the LGroup header', () async {
     await expectLater(
       BackupCipher('master-password')
           .decryptFile(Uint8List.fromList([1, 2, 3, 4, 5])),

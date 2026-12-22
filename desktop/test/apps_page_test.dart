@@ -45,7 +45,7 @@ void main() {
     await tester.tap(find.text(first.name));
     await _settle(tester);
 
-    // 点图标打开详情弹窗；管理类设置已移到「DoBuilder 管理台」，这里只有使用面。
+    // 点图标打开详情弹窗；管理类设置已移到「LGroup 管理台」，这里只有使用面。
     expect(find.byType(AppDetailDialog), findsOneWidget);
     expect(find.text('高级设置'), findsNothing);
   });

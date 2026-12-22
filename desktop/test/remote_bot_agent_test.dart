@@ -701,8 +701,8 @@ void main() {
         .writeAsString(
           jsonEncode(<Map<String, Object?>>[
             <String, Object?>{
-              'path': r'D:\DQQ\DoBuilder',
-              'name': 'DoBuilder',
+              'path': r'D:\DQQ\LGroup',
+              'name': 'LGroup',
               'lastOpenedAt': DateTime.now().millisecondsSinceEpoch,
             },
           ]),
@@ -722,7 +722,7 @@ void main() {
     final projects = server.projectsReportFrames.last['projects'] as List;
     expect(projects, hasLength(1));
     final project = projects.single as Map;
-    expect(project['name'], 'DoBuilder');
+    expect(project['name'], 'LGroup');
     expect(project['remoteUrl'], 'https://gitee.com/dqq/do-builder.git');
   });
 

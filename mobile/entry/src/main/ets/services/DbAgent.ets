@@ -147,7 +147,7 @@ export class DbAgent {
   }
 
   private buildSystemPrompt(frame: DbFrame): string {
-    let prompt = '你是 DoBuilder 鸿蒙主终端上的任务调度员：把用户的一句需求拆成一个设备动作，' +
+    let prompt = '你是 LGroup 鸿蒙主终端上的任务调度员：把用户的一句需求拆成一个设备动作，' +
       '交给目标设备「' + (frame.targetName ?? '分身') + '」执行。\n';
     prompt = prompt + '只能输出一个 JSON 对象，不要输出解释或 Markdown。\n';
     prompt = prompt + '可用输出格式：\n';

@@ -160,7 +160,7 @@ void main() {
       format: CapabilityDocFormat.markdown,
       platform: 'windows',
     );
-    expect(markdown, contains('# DoBuilder 能力文档'));
+    expect(markdown, contains('# LGroup 能力文档'));
     expect(markdown, contains('当前终端没有有状态能力'));
   });
 

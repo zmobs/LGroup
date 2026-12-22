@@ -279,12 +279,12 @@ manual     只在手动刷新或规则首次启用时采集
 
 ### 4.4 法定工作日数据
 
-国内法定节假日没有稳定的官方 JSON API，通常是国务院公告。采用「官方公告 → DoBuilder
+国内法定节假日没有稳定的官方 JSON API，通常是国务院公告。采用「官方公告 → LGroup
 整理为带版本的数据包 → 客户端拉镜像」的链路，不让每台设备直连官网：
 
 ```text
 官方公告
-  → DoBuilder 侧整理：version / coverageStart / coverageEnd / checksum / signature
+  → LGroup 侧整理：version / coverageStart / coverageEnd / checksum / signature
   → 客户端每周检查（ETag / If-None-Match，未变化不下载）
   → 校验通过后原子替换；旧数据保留到新数据可用
   → 离线时使用内置兜底表

@@ -25,10 +25,10 @@ class FileAssociationException implements Exception {
   String toString() => message;
 }
 
-/// Windows 文件关联：让资源管理器右键「打开方式」里出现 DoBuilder。
+/// Windows 文件关联：让资源管理器右键「打开方式」里出现 LGroup。
 ///
 /// 不改变任何文件类型的系统默认打开方式：双击 `.bat` 仍然执行脚本，
-/// 双击其他文本文件仍走系统默认程序，DoBuilder 只出现在「打开方式」里。
+/// 双击其他文本文件仍走系统默认程序，LGroup 只出现在「打开方式」里。
 ///
 /// 注册项全部写在 `HKEY_CURRENT_USER` 下，只影响当前用户，不需要管理员权限：
 ///
@@ -52,7 +52,7 @@ class FileAssociationService {
   static const String progId = 'DoBuilder.TextEditor';
 
   /// 「打开方式」列表里显示的名称。
-  static const String displayName = 'DoBuilder 文本编辑器';
+  static const String displayName = 'LGroup 文本编辑器';
 
   /// 参与文件关联的文本扩展名。
   ///
@@ -152,7 +152,7 @@ class FileAssociationService {
 
     return FileAssociationResult(
       success: true,
-      message: '已注册，资源管理器右键「打开方式」里可以选择 DoBuilder',
+      message: '已注册，资源管理器右键「打开方式」里可以选择 LGroup',
     );
   }
 

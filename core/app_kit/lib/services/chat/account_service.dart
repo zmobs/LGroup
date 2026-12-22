@@ -415,7 +415,7 @@ class AccountTotpSetup {
   /// Base32 秘密：认证器 App 里「手动输入设置密钥」填的就是它。
   final String secret;
 
-  /// `otpauth://totp/DoBuilder:<email>?secret=...`：支持扫码或粘贴。
+  /// `otpauth://totp/LGroup:<email>?secret=...`：支持扫码或粘贴。
   final String otpauth;
 
   /// 10 个一次性恢复码（`XXXXX-XXXXX`）。

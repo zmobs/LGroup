@@ -4,7 +4,7 @@ import 'dart:math';
 import 'package:dobuilder_app_kit/services/single_instance_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// 端口固定在 47811 会和本机正在运行的 DoBuilder 抢监听，测试里改用随机高位端口。
+/// 端口固定在 47811 会和本机正在运行的 LGroup 抢监听，测试里改用随机高位端口。
 int _freePort() => 30000 + Random().nextInt(20000);
 
 Future<void> _waitUntil(bool Function() condition) async {

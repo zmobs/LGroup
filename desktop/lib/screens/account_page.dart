@@ -260,12 +260,12 @@ class _AccountPageState extends State<AccountPage> {
 
   /// 服务端没返回 otpauth 时的兜底：按 otpauth 规范用 secret + 账号邮箱拼一个。
   String _buildOtpauthUri(String secret) {
-    final email = widget.controller.user?.email ?? 'DoBuilder';
-    final label = Uri.encodeComponent('DoBuilder:$email');
+    final email = widget.controller.user?.email ?? 'LGroup';
+    final label = Uri.encodeComponent('LGroup:$email');
     final query = Uri(
       queryParameters: <String, String>{
         'secret': secret,
-        'issuer': 'DoBuilder',
+        'issuer': 'LGroup',
         'algorithm': 'SHA1',
         'digits': '6',
         'period': '30',
@@ -294,7 +294,7 @@ class _AccountPageState extends State<AccountPage> {
         ? setup.otpauth
         : _buildOtpauthUri(setup.secret);
     final buffer = StringBuffer()
-      ..writeln('DoBuilder 认证器配置${oneTime ? '（只显示一次）' : '（来自本机记录）'}')
+      ..writeln('LGroup 认证器配置${oneTime ? '（只显示一次）' : '（来自本机记录）'}')
       ..writeln('otpauth: $otpauth')
       ..writeln('secret: ${setup.secret}');
     await showDialog<void>(
@@ -774,7 +774,7 @@ class _AccountPageState extends State<AccountPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Text(
-                  'DoBuilder 账号没有自助注册：二维码（TOTP secret）只在创建账号那一次给出，'
+                  'LGroup 账号没有自助注册：二维码（TOTP secret）只在创建账号那一次给出，'
                   '没绑定过就收不到 6 位验证码。',
                   style: TextStyle(
                     fontSize: AppTextSizes.small,
@@ -1635,8 +1635,8 @@ class _TotpQrDialogState extends State<_TotpQrDialog> {
     }
     final secret = text.replaceAll(RegExp(r'[\s-]'), '').toUpperCase();
     if (RegExp(r'^[A-Z2-7]{16,}$').hasMatch(secret)) {
-      final label = Uri.encodeComponent('DoBuilder');
-      return 'otpauth://totp/$label?secret=$secret&issuer=DoBuilder'
+      final label = Uri.encodeComponent('LGroup');
+      return 'otpauth://totp/$label?secret=$secret&issuer=LGroup'
           '&algorithm=SHA1&digits=6&period=30';
     }
     return null;

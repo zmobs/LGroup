@@ -199,7 +199,7 @@ class RemoteVersionService {
     }
     final headers = <String, String>{
       'accept': 'application/json',
-      'user-agent': 'DoBuilder/1.0',
+      'user-agent': 'LGroup/1.0',
       ...source.headers,
     };
     http.Response response;

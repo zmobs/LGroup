@@ -34,12 +34,12 @@
 	<key>NSSupportsSuddenTermination</key>
 	<false/>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>DoBuilder 需要控制其他应用来执行你授权的自动化操作。</string>
+	<string>LGroup 需要控制其他应用来执行你授权的自动化操作。</string>
 	<key>NSDesktopFolderUsageDescription</key>
-	<string>DoBuilder 需要访问桌面目录，以打开或管理你放在桌面上的文件。</string>
+	<string>LGroup 需要访问桌面目录，以打开或管理你放在桌面上的文件。</string>
 	<key>NSDocumentsFolderUsageDescription</key>
-	<string>DoBuilder 需要访问文稿目录，以打开或管理你放在文稿中的文件。</string>
+	<string>LGroup 需要访问文稿目录，以打开或管理你放在文稿中的文件。</string>
 	<key>NSDownloadsFolderUsageDescription</key>
-	<string>DoBuilder 需要访问下载目录，以打开或管理你下载的文件。</string>
+	<string>LGroup 需要访问下载目录，以打开或管理你下载的文件。</string>
 </dict>
 </plist>

@@ -12,11 +12,11 @@ import 'package:win32/win32.dart';
 import '../core/app_logger.dart';
 import '../data/app_config.dart';
 
-/// 单实例服务：同一时间只保留一个 DoBuilder。
+/// 单实例服务：同一时间只保留一个 LGroup。
 ///
 /// 第一个实例会独占打开配置目录下的锁文件，并在回环地址上开一个监听端口，
 /// 把端口与令牌写进状态文件；之后再次启动时（包括从资源管理器
-/// 「用 DoBuilder 打开」带进来的文件路径），新实例会把文件路径转发给正在
+/// 「用 LGroup 打开」带进来的文件路径），新实例会把文件路径转发给正在
 /// 运行的实例，激活它的窗口后自己退出。
 class SingleInstanceService {
   SingleInstanceService([Directory? stateDirectory, this._port = 47811])
@@ -30,7 +30,7 @@ class SingleInstanceService {
 
   /// 窗口类名与标题，用来把已经运行的窗口调到前台。
   static const String _windowClassName = 'FLUTTER_RUNNER_WIN32_WINDOW';
-  static const String _windowTitle = 'DoBuilder';
+  static const String _windowTitle = 'LGroup';
 
   static const String _lockFileName = 'single-instance.lock';
   static const String _stateFileName = 'single-instance.json';
@@ -110,7 +110,7 @@ class SingleInstanceService {
     }
   }
 
-  /// 原生层（macOS 的「用 DoBuilder 打开」）送进来的文件路径。
+  /// 原生层（macOS 的「用 LGroup 打开」）送进来的文件路径。
   ///
   /// 与 socket 转发走同一条路径：先尝试激活窗口，再交给已注册的处理函数；
   /// 界面还没注册时先排队，等 `setOpenFilesHandler` 时补发。

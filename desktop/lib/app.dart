@@ -912,7 +912,7 @@ class _DoBuilderAppState extends State<DoBuilderApp> {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'DoBuilder',
+      title: 'LGroup',
       debugShowCheckedModeBanner: false,
       navigatorKey: _navigatorKey,
       // 提示条统一挂在最外层，任何页面/弹窗都能弹到同一个宿主上。

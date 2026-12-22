@@ -130,9 +130,9 @@ class RestoreSession {
       installerFiles.fold<int>(0, (sum, file) => sum + file.size) +
       (webBookmarksFile?.size ?? 0);
 
-  /// 把云端绝对路径转换为相对 DoBuilder 目录的路径。
+  /// 把云端绝对路径转换为相对 LGroup 目录的路径。
   ///
-  /// 不能直接查找 `/DoBuilder/`，因为应用名本身也可能叫 DoBuilder，
+  /// 不能直接查找 `/LGroup/`，因为应用名本身也可能叫 LGroup，
   /// 那样会从应用名的第一段开始截断。
   String? _relative(String remotePath) {
     final prefix = '${provider.remoteRoot}/';

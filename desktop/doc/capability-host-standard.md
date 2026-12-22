@@ -7,7 +7,7 @@
 
 **终端的一切原始能力由无头 Agent（daemon）提供；Flutter（主力端 / 分身 UI）只做界面与控制面客户端，不再实现第二套能力。**
 
-`app.invoke` 是调用本机已登记的外部 CLI（WorkBuddy / OpenCode / TRAE CLI 等），不是 DoBuilder 内置页面。它必须和无头 Agent 的其他能力一样，注册在 daemon 里，并从账号级配置获得白名单。
+`app.invoke` 是调用本机已登记的外部 CLI（WorkBuddy / OpenCode / TRAE CLI 等），不是 LGroup 内置页面。它必须和无头 Agent 的其他能力一样，注册在 daemon 里，并从账号级配置获得白名单。
 
 已确定的两个口径：
 

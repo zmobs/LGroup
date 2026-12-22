@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://dobuilder.local/schema/ui.schema.json",
-  "title": "DoBuilder plugin ui.json",
+  "title": "LGroup plugin ui.json",
   "type": "object",
   "required": [
     "schemaVersion",

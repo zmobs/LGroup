@@ -1,5 +1,5 @@
 name: dobuilder_chat_core
-description: "DoBuilder 终端聊天室内核（纯 Dart）：模型、协议帧、连接与传输。"
+description: "LGroup 终端聊天室内核（纯 Dart）：模型、协议帧、连接与传输。"
 publish_to: none
 version: 0.1.0
 

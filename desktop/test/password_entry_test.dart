@@ -51,7 +51,7 @@ void main() {
     ];
     final entry = PasswordEntry(
       title: 'GitHub App',
-      username: 'DoBuilder2',
+      username: 'LGroup2',
       password: '',
       notes: '',
       options: options,

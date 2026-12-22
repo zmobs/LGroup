@@ -153,7 +153,7 @@ void main() {
     );
     addTearDown(session.dispose);
     session.updateAgentProjects(<Map<String, dynamic>>[
-      <String, dynamic>{'name': 'DoBuilder', 'remoteUrl': 'git@x:y.git'},
+      <String, dynamic>{'name': 'LGroup', 'remoteUrl': 'git@x:y.git'},
     ]);
 
     await session.connect();
@@ -189,7 +189,7 @@ void main() {
     );
     addTearDown(session.dispose);
     session.updateAgentProjects(<Map<String, dynamic>>[
-      <String, dynamic>{'name': 'DoBuilder', 'remoteUrl': 'git@x:y.git'},
+      <String, dynamic>{'name': 'LGroup', 'remoteUrl': 'git@x:y.git'},
     ]);
 
     await session.connect();

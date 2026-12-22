@@ -228,7 +228,7 @@ void main() {
 
   testWidgets('新建会话被服务端拒绝时弹错误，不静默关窗', (tester) async {
     final env = await _ChatTestEnv.create(tester);
-    env.server.topicCreateError = '执行终端还没有上报项目「DoBuilder」';
+    env.server.topicCreateError = '执行终端还没有上报项目「LGroup」';
 
     await tester.tap(find.byTooltip('新建'));
     await _settle(tester);

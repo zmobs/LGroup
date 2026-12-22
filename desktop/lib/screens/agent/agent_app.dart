@@ -51,7 +51,7 @@ class AgentApp extends StatelessWidget {
       useMaterial3: true,
     );
     return MaterialApp(
-      title: 'DoBuilder 分身',
+      title: 'LGroup 分身',
       theme: theme,
       debugShowCheckedModeBanner: false,
       home: _AgentShell(
@@ -363,7 +363,7 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('DoBuilder 分身'),
+        title: const Text('LGroup 分身'),
         actions: <Widget>[
           Padding(
             padding: const EdgeInsets.only(right: 8),

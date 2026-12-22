@@ -77,7 +77,7 @@ class HostsService {
   }
 
   static const String _template = '''
-# Hosts 文件由 DoBuilder 创建
+# Hosts 文件由 LGroup 创建
 # 每行一条映射：IP 主机名 [别名...]
 127.0.0.1 localhost
 ::1 localhost

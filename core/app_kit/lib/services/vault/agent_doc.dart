@@ -15,7 +15,7 @@ class AgentDoc {
         ? '当前目录'
         : '`$aliasPath`';
     return '''
-# DoBuilder ${vaultBasisDescriptor(VaultBasisKind.folder).title}
+# LGroup ${vaultBasisDescriptor(VaultBasisKind.folder).title}
 
 你正在访问「${folderName.isEmpty ? '未命名' : folderName}」的明文工作目录：$location
 
@@ -36,7 +36,7 @@ class AgentDoc {
     return '''
 ---
 name: dobuilder-vault-folder
-description: 读写 DoBuilder 托管的加密配置目录，或在其中轮换 SSH 密钥。
+description: 读写 LGroup 托管的加密配置目录，或在其中轮换 SSH 密钥。
 ---
 
 # 托管配置目录

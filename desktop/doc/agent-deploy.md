@@ -10,7 +10,7 @@
 - Linux 需要先在主终端生成配对码，再用 `dobuilder-agent pair` 配对。
 - macOS 有两条凭据来源（见 §4）：**自配对**（`install --pair`，写 `~/.dobuilder-agent`，
   不需要钥匙串也不需要 App），或**复用 Flutter 分身的凭据**（读
-  `~/Library/Application Support/DoBuilder/agent/chat/credentials.json` 里的
+  `~/Library/Application Support/LGroup/agent/chat/credentials.json` 里的
   `mek:v1:` 密文，用同目录的 `dobuilder-keychain` 解出 Token，不重新配对）。
 - 名额能力由主终端「终端名额 → 能力」配置；服务端在派发（含离线补发）时校验。
 
@@ -164,7 +164,7 @@ bash tool/manage_agent_service.sh install          # 发现 App 凭据就自动�
 bash tool/manage_agent_service.sh install --use-app-credentials   # 显式强制
 ```
 
-- 读取 `~/Library/Application Support/DoBuilder/agent/chat/credentials.json` 的
+- 读取 `~/Library/Application Support/LGroup/agent/chat/credentials.json` 的
   `mek:v1:` 密文，借同目录的 `dobuilder-keychain` 解出 Token；不重新配对、不占新名额，
   worker 与 Flutter 分身共用同一个终端身份。
 - 只有这条路需要钥匙串助手；plist 里的 `DOBUILDER_KEYCHAIN_HELPER` 也只在此时写入。
@@ -229,7 +229,7 @@ MCP 侧另有三个只读工具（`chat_status` / `chat_members` / `chat_history
   成员身份，那种场景用 `--no-chat` 启动 worker（合并连接只声明 `agent`）。
 - 没有 UI 订阅时，worker 会对新消息发系统通知（macOS `osascript` / Linux `notify-send`）。
 - `chat.history` 会先触发一次翻页（最多等 2 秒）再返回快照。
-- 日志：`~/Library/Application Support/DoBuilder/agent/logs`。
+- 日志：`~/Library/Application Support/LGroup/agent/logs`。
 - 复用 App 凭据时不需要重新配对，也不占额外名额（worker 与 Flutter 分身共用同一个终端身份）；
   自配对（§4.1）则是一个全新的终端名额，等价于多接了一台分身。
 - 想回到 UI 形态：先 `manage_agent_service.sh uninstall`，再打开 Flutter 分身
@@ -287,7 +287,7 @@ dobuilder-agent project add ~/code/foo --instance ops
 - `--config-dir` 语义不变：它就是实例的基础目录，`--instance` 只是在它下面再分一层。
   不带 `--instance` 时路径与旧版完全一致，老部署不用改。
 - 从旧版升级后**重跑一次 `install`**：控制面 socket 会从
-  `~/Library/Application Support/DoBuilder/agent/worker.sock` 迁到
+  `~/Library/Application Support/LGroup/agent/worker.sock` 迁到
   `~/.dobuilder-agent/worker.sock`（UI 按后者探测 daemon）。`status` 发现旧位置还有
   socket 时会提示重装。
 

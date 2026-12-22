@@ -631,7 +631,7 @@ class _ChatPageState extends State<ChatPage> {
 
   String _deviceName() {
     final host = Platform.localHostname.trim();
-    return host.isEmpty ? 'DoBuilder 终端' : host;
+    return host.isEmpty ? 'LGroup 终端' : host;
   }
 
   void _maybeAutoConnect() {

@@ -350,7 +350,7 @@ class GitHubAppTokenService {
   Map<String, String> _headers(String jwt) => <String, String>{
     'accept': 'application/vnd.github+json',
     'authorization': 'Bearer $jwt',
-    'user-agent': 'DoBuilder/1.0',
+    'user-agent': 'LGroup/1.0',
     'x-github-api-version': '2022-11-28',
   };
 

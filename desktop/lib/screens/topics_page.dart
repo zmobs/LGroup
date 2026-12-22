@@ -2387,7 +2387,7 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
   /// 远程应用会话留空时的默认名称：`应用 · 项目`，撞名加序号。
   ///
   /// 服务端只做 `slice(0, 24)` 与「空名回落成『新主题』」，所以默认名必须在
-  /// 客户端生成：列表里直接显示「WorkBuddy · DoBuilder」比「新主题」有用得多。
+  /// 客户端生成：列表里直接显示「WorkBuddy · LGroup」比「新主题」有用得多。
   String _autoComplexName() => buildComplexTaskName(
     appName: _appName(_appId),
     projectName: _projectName(_projectId),

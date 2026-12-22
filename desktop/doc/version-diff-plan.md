@@ -10,7 +10,7 @@
 
 ## 2. 关键结论：比对原语是 git commit，不是源码指纹
 
-DoBuilder 现有的 `SourceFingerprintService` 算的是 `SHA-256(HEAD^{tree} + git status + git diff HEAD + 未跟踪文件摘要)`，**把本地未提交改动也哈希进去了**。这个值：
+LGroup 现有的 `SourceFingerprintService` 算的是 `SHA-256(HEAD^{tree} + git status + git diff HEAD + 未跟踪文件摘要)`，**把本地未提交改动也哈希进去了**。这个值：
 
 - 只能在本机算，**远端永远算不出来**——部署产物只知道自己是「哪个 commit 构建的」，不知道你现在工作区脏不脏；
 - 所以它适合做「本地构建缓存门禁」（现状用途），**不适合**做「远端 vs 本地」的直接相等比对。
@@ -26,13 +26,13 @@ DoBuilder 现有的 `SourceFingerprintService` 算的是 `SHA-256(HEAD^{tree} + 
 
 ## 3. 两种远端版本来源（都要支持）
 
-用户需要两种：web 静态文件、服务端接口。二者只是「怎么拿到远端 commit」不同，DoBuilder 侧的比对与展示完全复用同一套逻辑，只是取数适配器不同。
+用户需要两种：web 静态文件、服务端接口。二者只是「怎么拿到远端 commit」不同，LGroup 侧的比对与展示完全复用同一套逻辑，只是取数适配器不同。
 
 ### 方案 A —— 静态版本文件（适合 web / Cloudflare Pages）
 
 适用：`InputStoryCreator`、`InputStoryWeb` 等 Flutter web 工程（走 `wrangler pages deploy build/web`）。
 
-机制：构建/发布脚本在产出 `build/web/` 时，**额外写一个 `build/web/version.json`**，随静态资源一起部署到线上。DoBuilder 直接 `GET <siteUrl>/version.json`。
+机制：构建/发布脚本在产出 `build/web/` 时，**额外写一个 `build/web/version.json`**，随静态资源一起部署到线上。LGroup 直接 `GET <siteUrl>/version.json`。
 
 `version.json` 约定字段（最小集）：
 
@@ -65,7 +65,7 @@ DoBuilder 现有的 `SourceFingerprintService` 算的是 `SHA-256(HEAD^{tree} + 
 
 - commit **必须在 Gradle 构建期注入**（写进随包资源，如 `version.properties` / BuildConfig 字段），运行时读取返回。**不能运行时再 `git rev-parse`**——生产机器上通常没有 `.git`。
 - 注入方式：Gradle task 在 `processResources` 前执行 `git rev-parse HEAD` / `git status --porcelain`，写入生成的属性文件；打包进 jar。失败时降级为 `unknown`，不阻断构建。
-- 接口保持**无副作用、无敏感信息**（只回 commit/branch/时间），以便 DoBuilder 无需复杂鉴权即可访问；若确需鉴权，见 §5「敏感信息不进可提交清单」。
+- 接口保持**无副作用、无敏感信息**（只回 commit/branch/时间），以便 LGroup 无需复杂鉴权即可访问；若确需鉴权，见 §5「敏感信息不进可提交清单」。
 
 ## 4. capabilities.json 扩展：新增 manifest 级 `remoteVersion` 段
 
@@ -79,7 +79,7 @@ DoBuilder 现有的 `SourceFingerprintService` 算的是 `SHA-256(HEAD^{tree} + 
   "remoteVersion": {
     // 取数方式：file = 静态 version.json；endpoint = 服务端接口
     "scheme": "file",
-    // 直接可 GET 的完整地址；DoBuilder 不猜路径，地址即真源
+    // 直接可 GET 的完整地址；LGroup 不猜路径，地址即真源
     "url": "https://inputstorycreator.pages.dev/version.json",
     // 可选，默认按下述规则从返回体取 commit：
     //   优先 commit → 其次 fields.commit 指定的键名
@@ -94,11 +94,11 @@ DoBuilder 现有的 `SourceFingerprintService` 算的是 `SHA-256(HEAD^{tree} + 
 解析与兼容：
 
 - `remoteVersion` **可省略**（已确认）：缺失时该字段为 `null`，UI 不显示「版本差异」入口（与「工程未声明能力则无入口」的既有约定一致）。不需要远程对比的工程（如 Admin）**直接不写这一段即可**。
-- **声明式真源**：`remoteVersion` 由工程作者手写、可提交、团队共享。DoBuilder 只读取，不代写、不用 LLM 判定、不做配置向导或脚手架（见 §6）。
+- **声明式真源**：`remoteVersion` 由工程作者手写、可提交、团队共享。LGroup 只读取，不代写、不用 LLM 判定、不做配置向导或脚手架（见 §6）。
 - `scheme` 只认 `file` / `endpoint`；非法值忽略并写 `AppLogger`（与现有能力 id 冲突处理风格一致）。
 - `url` 必须是绝对 https 地址（复用 `build_config.dart` 里 `rejectedBaseUrl` 的校验思路，避免误指向本地 `:18841` 之类的开发地址）。
 
-## 5. DoBuilder 侧数据流与判定逻辑
+## 5. LGroup 侧数据流与判定逻辑
 
 新增服务 `RemoteVersionService`（与 `SourceFingerprintService` 同层，只读、无写库副作用）：
 
@@ -118,7 +118,7 @@ DoBuilder 现有的 `SourceFingerprintService` 算的是 `SHA-256(HEAD^{tree} + 
 
 - **工作区**：`project_workspace.dart` 的能力面板（`project_capability_panel.dart`）新增「版本差异」区块，仅当 `remoteVersion != null` 时渲染；展示比对结果 + 「刷新」按钮（重新发一次只读请求）。
 - **工程卡片徽标本期不做**（已确认）：批量拉取的节流/缓存成本单独评估，留待后续。
-- **无配置向导 / 无脚手架生成器**（已确认）：`remoteVersion` 由工程作者在 `capabilities.json` 手写；`version.json` 生成、`/api/version` 端点由各工程自己的构建/部署脚本实现。DoBuilder 既不代写清单、也不生成工程代码，只读取 + 比对 + 展示——与 `doc/engineering-module.md`「脚本契约：业务逻辑在工程自己的脚本里」一致。
+- **无配置向导 / 无脚手架生成器**（已确认）：`remoteVersion` 由工程作者在 `capabilities.json` 手写；`version.json` 生成、`/api/version` 端点由各工程自己的构建/部署脚本实现。LGroup 既不代写清单、也不生成工程代码，只读取 + 比对 + 展示——与 `doc/engineering-module.md`「脚本契约：业务逻辑在工程自己的脚本里」一致。
 
 ## 7. 各 DoStory 工程接入清单（示例）
 
@@ -135,7 +135,7 @@ DoBuilder 现有的 `SourceFingerprintService` 算的是 `SHA-256(HEAD^{tree} + 
 
 ### InputStoryWeb（web → 方案 A）
 
-- 该工程当前**无 `.dobuilder/`**，尚未在 DoBuilder 注册任何能力。接入版本差异前，需先建 `.dobuilder/capabilities.json` 声明 `build`/`publish`（参照 Creator），再按方案 A 写 `version.json` 与 `remoteVersion`。属于「先补基础能力，再加版本差异」的情况。
+- 该工程当前**无 `.dobuilder/`**，尚未在 LGroup 注册任何能力。接入版本差异前，需先建 `.dobuilder/capabilities.json` 声明 `build`/`publish`（参照 Creator），再按方案 A 写 `version.json` 与 `remoteVersion`。属于「先补基础能力，再加版本差异」的情况。
 
 ### InputStoryServer（服务端 → 方案 B）
 
@@ -161,4 +161,4 @@ DoBuilder 现有的 `SourceFingerprintService` 算的是 `SHA-256(HEAD^{tree} + 
 2. **只显示计数**：仅「远端独有 N / 本地独有 N」+ 方向（已同步/超前/落后/分叉），不列提交、不分页。
 3. **不支持多环境**：一个工程一个 `remoteVersion`。
 4. **卡片徽标本期不做**：只在工作区面板落地。
-5. **方案内置、选择声明式、不引入 LLM/向导/脚手架**：`file` / `endpoint` 两种取数方式内置于 DoBuilder；用哪个方案由工程作者在 `capabilities.json` 手写 `remoteVersion` 决定；DoBuilder 不自动识别、不代写清单、不生成工程脚手架。`version.json` 生成与 `/api/version` 端点是各工程自己脚本的职责。
+5. **方案内置、选择声明式、不引入 LLM/向导/脚手架**：`file` / `endpoint` 两种取数方式内置于 LGroup；用哪个方案由工程作者在 `capabilities.json` 手写 `remoteVersion` 决定；LGroup 不自动识别、不代写清单、不生成工程脚手架。`version.json` 生成与 `/api/version` 端点是各工程自己脚本的职责。

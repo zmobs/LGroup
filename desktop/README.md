@@ -1,4 +1,4 @@
-# DoBuilder
+# LGroup
 
 面向 Windows / macOS 桌面的本地优先工作台：日记、工程文件、Git 状态与备份集中在一个应用内。
 
@@ -30,7 +30,7 @@ bash scripts/build_macos.sh --install # 构建后装到 /Applications，旧版�
 
 构建前如果检测到分身正在运行，脚本会先优雅退出它，避免替换 `dist/` 下同一路径时碰到运行中的 bundle；构建完成后默认从**新产物**自动重启。加 `--no-restart` 可只退出不重启；`--install` 模式下由安装后的打开动作完成重启（配合 `--no-open` 则不启动）。
 
-产物会改成独立 bundle id `com.dobuilder.agent`、显示名「DoBuilder Agent」、隐藏 Dock 图标，可以和主力端同机运行。钥匙串服务名是硬编码的，改 bundle id 不会丢凭据。
+产物会改成独立 bundle id `com.dobuilder.agent`、显示名「LGroup Agent」、隐藏 Dock 图标，可以和主力端同机运行。钥匙串服务名是硬编码的，改 bundle id 不会丢凭据。
 
 如需在 Mac 上临时装主力端（非日常路径），旧脚本仍可用：
 

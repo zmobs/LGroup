@@ -51,7 +51,7 @@ class AppPaths {
 
   /// 第三方应用安装包仓库：`apps/installers/<应用id>/<平台键>/<文件名>`。
   ///
-  /// 安装包由 DoBuilder 复制入库而不是记录外部路径，这样换设备或恢复备份后
+  /// 安装包由 LGroup 复制入库而不是记录外部路径，这样换设备或恢复备份后
   /// 路径仍然有效；`apps/config.json` 里保存的是相对数据目录的路径。
   Directory get appsInstallersDirectory =>
       Directory(p.join(dataDirectory.path, 'apps', 'installers'));

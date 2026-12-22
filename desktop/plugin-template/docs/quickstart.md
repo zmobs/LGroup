@@ -95,7 +95,7 @@ globalThis.pluginUi = {
 
 节点是扁平对象：`{ type, id?, ...props, children?, visibleIf? }`。
 需要点击时读取最新表单值时，用 `'{{form.x}}'` 模板。限额与完整契约见
-DoBuilder 主仓的 `doc/plugin-script-ui.md`，节点字段见
+LGroup 主仓的 `doc/plugin-script-ui.md`，节点字段见
 `schema/ui.schema.json` 里的 `$defs.node`。
 
 ## 3. 写逻辑（main.js，可选）
@@ -153,14 +153,14 @@ globalThis.pluginActions = {
 | `sqlite.*` | SQLite 会话式读写（仅官方） |
 
 宿主没有通用 `fs.*` / `process.run` / 任意 HTTP。需要新系统能力时，先在
-DoBuilder 宿主里加一个窄动作，再让插件声明 `uses`。
+LGroup 宿主里加一个窄动作，再让插件声明 `uses`。
 
 ## 5. 本地调试
 
-1. 用 DoBuilder「插件管理 → 安装本地插件…」选择本目录。
+1. 用 LGroup「插件管理 → 安装本地插件…」选择本目录。
 2. 改 `ui.json` 后需要重新安装；**同版本重复安装会被拒绝**，开发期请卸载后
    重装，或每次升一个 `-dev` 版本号（`1.0.1`）。
-3. 脚本里用 `plugin.log('info', ...)`，日志写入 DoBuilder 的 `dobuilder.log`；
+3. 脚本里用 `plugin.log('info', ...)`，日志写入 LGroup 的 `dobuilder.log`；
    页面错误条会显示 `ok:false` 的 `message`。
 4. 提交前跑：
 
@@ -178,5 +178,5 @@ pluginctl pack . --version 1.0.0
 pluginctl ship . --version 1.0.0
 ```
 
-详见 `../README.md`；发布 CLI 的完整参数见 DoBuilder 主仓
+详见 `../README.md`；发布 CLI 的完整参数见 LGroup 主仓
 `doc/plugin-publish-cli.md`。

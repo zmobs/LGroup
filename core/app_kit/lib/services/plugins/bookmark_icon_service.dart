@@ -38,7 +38,7 @@ class BookmarkIconService {
   static const int maxTransportFailures = 2;
 
   static const String _userAgent =
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) DoBuilder/1.0';
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) LGroup/1.0';
 
   final http.Client _client;
   final BookmarkIconEncoder _encoder;

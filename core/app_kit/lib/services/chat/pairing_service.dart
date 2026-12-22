@@ -741,7 +741,7 @@ class PairingService {
   Map<String, String> _headers() => <String, String>{
     'content-type': 'application/json; charset=utf-8',
     'accept': 'application/json',
-    'user-agent': 'DoBuilder/1.0',
+    'user-agent': 'LGroup/1.0',
   };
 
   Map<String, dynamic>? _decode(http.Response response) {

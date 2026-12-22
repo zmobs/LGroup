@@ -1,5 +1,5 @@
 name: dobuilder_runtime_core
-description: "DoBuilder 分身执行内核（纯 Dart）：能力契约、任务帧、连接、配对与凭据。"
+description: "LGroup 分身执行内核（纯 Dart）：能力契约、任务帧、连接、配对与凭据。"
 publish_to: none
 version: 0.1.0
 

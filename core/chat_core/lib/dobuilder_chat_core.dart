@@ -1,4 +1,4 @@
-/// DoBuilder 终端聊天室内核（纯 Dart）。
+/// LGroup 终端聊天室内核（纯 Dart）。
 ///
 /// 只依赖 `dart:*` 与纯 Dart 包：没有 Flutter、没有主力端数据层。
 /// Flutter 宿主（主力端 / 分身 UI）与无头 daemon 都从这里拿聊天模型、

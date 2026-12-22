@@ -340,7 +340,7 @@ class SystemPowerController {
           '${timedOut ? '（Mac 上可能正弹着「自动化」授权框，允许后重试）' : ''}。'
           '推荐在分身设置页「电源权限」卡片点「一键安装」装窄权限 helper，'
           '永久免授权；或到 Mac 的「系统设置 → 隐私与安全性 → 自动化」里允许 '
-          'DoBuilder 控制「System Events」后重试',
+          'LGroup 控制「System Events」后重试',
       command: probe.commandLine,
       exitCode: probeResult.exitCode,
     );

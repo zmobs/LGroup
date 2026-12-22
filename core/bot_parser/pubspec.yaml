@@ -1,5 +1,5 @@
 name: dobuilder_bot_parser
-description: DoBuilder 机器人任务解析：把自然语言指令翻成结构化任务（纯 Dart）
+description: LGroup 机器人任务解析：把自然语言指令翻成结构化任务（纯 Dart）
 publish_to: none
 version: 0.1.0
 

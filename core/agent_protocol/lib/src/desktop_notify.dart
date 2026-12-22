@@ -19,7 +19,7 @@ String windowsToastScript({
 \$ErrorActionPreference = 'Stop'
 \$key = 'HKCU:\\Software\\Classes\\AppUserModelId\\$appId'
 if (-not (Test-Path \$key)) { New-Item -Path \$key -Force | Out-Null }
-New-ItemProperty -Path \$key -Name 'DisplayName' -Value 'DoBuilder' -PropertyType String -Force | Out-Null
+New-ItemProperty -Path \$key -Name 'DisplayName' -Value 'LGroup' -PropertyType String -Force | Out-Null
 [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
 [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
 \$xml = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)

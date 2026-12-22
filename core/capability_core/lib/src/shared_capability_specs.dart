@@ -103,7 +103,7 @@ const Map<String, SharedCapabilitySpec> kSharedCapabilitySpecs =
             },
             'title': <String, dynamic>{
               'type': 'string',
-              'description': '可选标题，最多 80 字，默认 DoBuilder',
+              'description': '可选标题，最多 80 字，默认 LGroup',
             },
           },
           'required': <String>['message'],

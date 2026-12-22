@@ -171,7 +171,7 @@ class TerminalProvisionService {
             headers: <String, String>{
               'content-type': 'application/json; charset=utf-8',
               'accept': 'application/json',
-              'user-agent': 'DoBuilder/1.0',
+              'user-agent': 'LGroup/1.0',
             },
             body: jsonEncode(<String, String>{
               'label': _clip(label, 64),
@@ -239,7 +239,7 @@ class TerminalProvisionService {
               'content-type': 'application/json; charset=utf-8',
               'accept': 'application/json',
               'authorization': 'Bearer ${accessToken.trim()}',
-              'user-agent': 'DoBuilder/1.0',
+              'user-agent': 'LGroup/1.0',
             },
             body: jsonEncode(<String, String>{
               'deviceId': _clip(deviceId, 80),

@@ -2,9 +2,9 @@ import 'dart:io';
 
 import 'app_artifact.dart';
 
-/// 终端角色：同一套 DoBuilder 代码在不同平台上的身份。
+/// 终端角色：同一套 LGroup 代码在不同平台上的身份。
 ///
-/// 「终端」指跑着 DoBuilder 的一个实例：主终端持有全部用户数据，分身只接
+/// 「终端」指跑着 LGroup 的一个实例：主终端持有全部用户数据，分身只接
 /// 云端下发的任务。角色由构建产物决定，运行期不能互换（见 `app_artifact.dart`）。
 ///
 /// 注意与「终端名额」（`TerminalSlot`，云端聊天室里一台已配对设备）区分：
@@ -102,7 +102,7 @@ class TerminalPlatform {
 ///
 /// 主终端支持 Windows 与鸿蒙：Windows 持有本机数据与全部导航，鸿蒙是只做云端
 /// 模块的第二台主终端（`harmony_primary/`），两台可同时在线并由控制权租约交替
-/// 持有解析与派发权。分身支持 macOS / Linux / Windows：macOS 出 DoBuilder
+/// 持有解析与派发权。分身支持 macOS / Linux / Windows：macOS 出 LGroup
 /// Agent.app + worker，Linux 出 worker，Windows 只出无头 worker（主终端分身
 /// 模式内置同一份 `worker/windows`）；三者共用同一套配对目录。终端页的顺序
 /// 不读这里的定义顺序：

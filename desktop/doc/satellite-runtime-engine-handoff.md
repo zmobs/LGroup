@@ -25,7 +25,7 @@
        ├─ RuntimePolicy: 路径 jail / 命令白名单 / 限额
        └─ GitReader / ProjectManifest
 
-DoBuilder Agent UI（Flutter，可选）
+LGroup Agent UI（Flutter，可选）
   ├─ 无 daemon：过渡态 B，UI 内嵌执行（旧的 role=agent 路径）
   └─ 有 daemon：控制台（AgentDaemonBridge → 控制面，只读任务/状态/日志）+ role=chat
 ```
@@ -129,7 +129,7 @@ Windows 没有 Unix socket，控制面与 UI 控制台模式都只在 macOS/Linu
 Windows 冒烟需要：
 
 ```powershell
-$dir='D:\DQQ\DoBuilder\build\windows\x64\runner\Release'
+$dir='D:\DQQ\LGroup\build\windows\x64\runner\Release'
 $env:DOBUILDER_QJS_LIB=Join-Path $dir 'flutter_qjs_next_plugin.dll'
 $env:PATH="$dir;$env:PATH"
 ```

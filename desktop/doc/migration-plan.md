@@ -1,4 +1,4 @@
-# DoBuilder → LBuilder 多仓迁移记录
+# LGroup → LBuilder 多仓迁移记录
 
 > 迁移已完成。目录名在实施后又有调整：`main-app` → `LGroup`、`agent-worker` → `lg-agent-worker`、
 > `admin` → `lg-admin`、`server` → `lg-server`；`weex-lite` 已删除（内容与 `LGroup` 内副本完全一致）。
@@ -8,7 +8,7 @@
 
 ## 1. 背景与决策
 
-源仓库 `D:\DQQ\DoBuilder`（Flutter 单仓 + 共享 Dart 包 + 独立 worker 子仓）拆成多仓，
+源仓库 `D:\DQQ\LGroup`（Flutter 单仓 + 共享 Dart 包 + 独立 worker 子仓）拆成多仓，
 统一放在工作区 `D:\DQQ\LBuilder` 下。源仓只读，不做改动。
 
 | 事项 | 决定 |

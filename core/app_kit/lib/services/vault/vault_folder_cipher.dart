@@ -55,7 +55,7 @@ class VaultFolderCipher {
 
   Future<Uint8List> decrypt(Uint8List encryptedBytes) async {
     if (!isEncryptedFile(encryptedBytes)) {
-      throw const FormatException('不是 DoBuilder 托管文件夹文件');
+      throw const FormatException('不是 LGroup 托管文件夹文件');
     }
     final nonceStart = magic.length;
     final nonceEnd = nonceStart + nonceLength;

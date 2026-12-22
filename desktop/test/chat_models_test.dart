@@ -78,7 +78,7 @@ void main() {
   test('RemoteProject 只保留名称与远程地址', () {
     final project = RemoteProject.tryParse(<String, dynamic>{
       'id': 'pj_1',
-      'name': 'DoBuilder',
+      'name': 'LGroup',
       'remoteUrl': 'gitee.com/dqq/do-builder',
       'terminals': <String>['t1'],
     });

@@ -20,7 +20,7 @@
 
 目标场景（用户原话落地）：
 
-> Windows 和 Mac 各跑一个 DoBuilder，连同一个终端聊天室。在 Win 上发 `@Mac助手 备份一下项目`，指令被送到 Mac 那台机器，Mac 在本地执行，结果以 bot 身份回到群里，Win 和 Mac 都能看到。
+> Windows 和 Mac 各跑一个 LGroup，连同一个终端聊天室。在 Win 上发 `@Mac助手 备份一下项目`，指令被送到 Mac 那台机器，Mac 在本地执行，结果以 bot 身份回到群里，Win 和 Mac 都能看到。
 
 **结论：技术上可行，且不需要重写聊天协议**——需要的是给 bot 增加"归属设备"与"类型"，把 `@` 检测和任务路由放到服务端，并让目标设备有一个常驻执行代理。
 
@@ -119,7 +119,7 @@ CREATE INDEX IF NOT EXISTS idx_bot_tasks_owner
 
 ### 3.4 设备自注册（P1 形态）
 
-产品目标改变：**装一台 DoBuilder 就自动多一个代表该设备的助手**，不需要管理员去服务端改 `BOT_DEFS`。这个助手默认同时具备两组能力：房间级聊天工具（读聊天记录/成员）与本机领域动作（§8）。人通过 UI 操作本机，外部通过 LLM 把文本指令翻成同一套领域动作，两条入口最终落到同一个助手身份上。这是 P1 的主线，取代原计划的「D1 名册 + admin CRUD 手工建 bot」。
+产品目标改变：**装一台 LGroup 就自动多一个代表该设备的助手**，不需要管理员去服务端改 `BOT_DEFS`。这个助手默认同时具备两组能力：房间级聊天工具（读聊天记录/成员）与本机领域动作（§8）。人通过 UI 操作本机，外部通过 LLM 把文本指令翻成同一套领域动作，两条入口最终落到同一个助手身份上。这是 P1 的主线，取代原计划的「D1 名册 + admin CRUD 手工建 bot」。
 
 注册流程：
 
@@ -346,7 +346,7 @@ P0 的 `ChatService` 由 `chat_page` 持有，`dispose` 即断线——owner 不
 
 ### 7.3 Mac 端适配
 
-仓库目前只有 `windows/` 构建目标，`chat_service.dart` 依赖 `dart:io`（P0 文档 §12.2）。要让 Mac 真正成为执行端，需要补 `macos/` runner。`dart:io` 的 `WebSocket`/`File` 在 macOS 可用，`FlutterError`/`PlatformDispatcher` 日志钩子仍适用；`%APPDATA%` 的数据目录默认值（`lib/data/app_config.dart`）要按平台分支（macOS 用 `~/Library/Application Support/DoBuilder`）。这是独立工作量，请单独立项。
+仓库目前只有 `windows/` 构建目标，`chat_service.dart` 依赖 `dart:io`（P0 文档 §12.2）。要让 Mac 真正成为执行端，需要补 `macos/` runner。`dart:io` 的 `WebSocket`/`File` 在 macOS 可用，`FlutterError`/`PlatformDispatcher` 日志钩子仍适用；`%APPDATA%` 的数据目录默认值（`lib/data/app_config.dart`）要按平台分支（macOS 用 `~/Library/Application Support/LGroup`）。这是独立工作量，请单独立项。
 
 ## 8. 「做事」能力层与安全边界
 
@@ -483,7 +483,7 @@ pending --(agent 上线/收到 bot_task)--> dispatched --> running --> success
 | 写操作幂等 | Agent 掉线重投时写操作可能重复，动作实现必须幂等；P1 加去重键 |
 | Mac 端构建 | 需新增 `macos/` runner 与数据目录分支，独立工作量 |
 | bot 名册静态配置 | P0 改 `BOT_DEFS` 要重新 deploy；P1 由设备自注册（§3.4）解决；P1-c 起默认 `BOT_DEFS` 为 `[]`，需要房间级公共助手时再配 `local` / `cloud` bot |
-| 自动注册放大攻击面 | 任何人装一个 DoBuilder 就多一个可被 @ 的执行入口；P1 默认 ACL 反转为 owner + 显式白名单（决策 5），写操作仍须 owner 本机确认 |
+| 自动注册放大攻击面 | 任何人装一个 LGroup 就多一个可被 @ 的执行入口；P1 默认 ACL 反转为 owner + 显式白名单（决策 5），写操作仍须 owner 本机确认 |
 | 设备名重复 | @ 是文本匹配，重名产生歧义；注册时按 `-2` 后缀自动去重，名称始终由服务端生成且唯一 |
 | 重装产生幽灵 bot | 换 terminalId 后旧记录残留；助手身份锁定不可移除，只靠 30 天心跳 TTL 自动从名册隐藏 |
 
@@ -529,7 +529,7 @@ pending --(agent 上线/收到 bot_task)--> dispatched --> running --> success
 
 **结论**：P1 不再由管理员手工配 bot，改为 Agent 连上即自注册（§3.4），`BOT_DEFS` 只保留服务端自有的 `local` / `cloud` bot（P1-c 起默认连 `local` 也不配，改为设备助手自带聊天工具）。与此同时，ACL 默认策略必须从「放开给所有已认证终端」反转为「仅 owner + 显式白名单」。
 
-**理由**：决策 1 的「默认放开」成立的前提是 bot 由管理员手工创建、数量和归属都受控，被陌生人触发最多泄露一点只读状态。自动注册把这个前提打掉了——任何能领到终端凭据的人装一个 DoBuilder，就等于给终端聊天室贡献了一个可被别人 @ 的执行入口。身份边界没有变强，但入口数量从「管理员审批过的几个」变成「不受控的任意多个」，风险量级不同。因此注册形态一改，ACL 就必须跟着反转，这两件事不能拆开做。
+**理由**：决策 1 的「默认放开」成立的前提是 bot 由管理员手工创建、数量和归属都受控，被陌生人触发最多泄露一点只读状态。自动注册把这个前提打掉了——任何能领到终端凭据的人装一个 LGroup，就等于给终端聊天室贡献了一个可被别人 @ 的执行入口。身份边界没有变强，但入口数量从「管理员审批过的几个」变成「不受控的任意多个」，风险量级不同。因此注册形态一改，ACL 就必须跟着反转，这两件事不能拆开做。
 
 **实现（P1-a 已落地）**：`handleAuth` 的 agent 分支 upsert `device_bots`，默认 `allowedRequesters = [terminalId]`（只有本机自己能 @）；聊天页头部菜单「本机助手」提供「允许其他成员使用」开关，保存时发 `device_config` 帧。`dispatchRemoteBots` 的 ACL 检查逻辑不变，只是默认值的来源从常量变成注册记录。
 

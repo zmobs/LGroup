@@ -131,7 +131,7 @@ class AppInvocationService {
 `isRunning`（`app_manager_service.dart:471`）当前 Windows 用 `tasklist /FI IMAGENAME eq` 精确、macOS 用 `pgrep -i -f` 子串，语义不一致。改造：
 
 - `status` 返回 `installed / running / pids`；
-- `stop` 只允许终止**本会话由 DoBuilder 启动并记录了 PID** 的进程，禁止按进程名批量 kill；PID 记录在内存 `Map<specId, Set<int>>`，应用退出即失效。
+- `stop` 只允许终止**本会话由 LGroup 启动并记录了 PID** 的进程，禁止按进程名批量 kill；PID 记录在内存 `Map<specId, Set<int>>`，应用退出即失效。
 - 若不做 PID 跟踪，则 P1 不开放 `stop`，只开放 `start` / `status`。
 
 ### 2.4 顺手修
@@ -214,7 +214,7 @@ BotCapabilityInfo(
 
 ## 7. 已确认决策
 
-1. **`stop` 范围**：首期不做按进程名批量 kill；只做 `start` / `status`，`stop` 严格限定「本会话 DoBuilder 启动并记录 PID 的进程」。
+1. **`stop` 范围**：首期不做按进程名批量 kill；只做 `start` / `status`，`stop` 严格限定「本会话 LGroup 启动并记录 PID 的进程」。
 2. **`app.status`**：已开放给机器人——只读、仅覆盖 catalog 内应用，不泄漏 `system.software` 那种全量软件清单；daemon 侧也已注册（`agent/lib/src/app_capability.dart`）。
    - **`app.open`**：2026-12-12 新增，只接受 `ManagedApp.launchable=true` 的应用 id（当前为微信、WorkBuddy），由 `AppCatalog.open` 按平台启动；Flutter 与 daemon 同名注册，Flutter 侧强制每次本机确认。它不是 `app.invoke` 的替代品：CLI 动作仍走 `app.invoke`，启动 GUI 应用走 `app.open`。
    - **元动作的子动作清单（`capabilitySpecs[].actions`）**：`app.invoke` / `plugin.invoke` 一个能力包了多个子动作，子动作的必填项没法用嵌套 Schema 表达。设备随能力上报 `actions: [{id, description, parameters}]`，服务端逐条透传（每条的 Schema 单独受 2000 字符上限约束，不占 16 个能力槽位），解析提示词按条打印子动作的 Schema。**不要再把参数定义写进 description**：服务端会把描述截到 240 字再投给解析模型，散文里的契约会被切掉（2026-12-13 的「缺少必填参数：instruction」就是这一条引起的）。

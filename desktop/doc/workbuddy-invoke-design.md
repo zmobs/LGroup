@@ -17,7 +17,7 @@
 - MCP：`--mcp-config <file|json>`、`--strict-mcp-config`。
 - 稳定性：单发 `-p` 模式不支持后台任务；设置 `CODEBUDDY_CODE_DISABLE_BACKGROUND_TASKS=1` 可关闭后台事件，避免输出流里混入 `task_notification`。
 
-结论：**CLI 足以作为本地桥**。风险点集中在 `-y` 的授权范围，因此 DoBuilder 不能直接把模型给的任意参数透传给 CLI。
+结论：**CLI 足以作为本地桥**。风险点集中在 `-y` 的授权范围，因此 LGroup 不能直接把模型给的任意参数透传给 CLI。
 
 ## 1. 能力定义
 
@@ -84,7 +84,7 @@ Win 聊天室 @Mac助手 "调用 WorkBuddy 生成周报"
 ```
 
 - `-y` 只在 owner 设置里显式开启「允许 WorkBuddy 修改文件」时追加；默认不加，拒绝需要授权的工具而不是绕过权限。
-- 工作目录：从 `projectId` 映射到 Mac 本机工程路径；未给 `projectId` 时用 DoBuilder 数据目录下专门的 `workbuddy/` 子目录，避免落到任意系统目录。
+- 工作目录：从 `projectId` 映射到 Mac 本机工程路径；未给 `projectId` 时用 LGroup 数据目录下专门的 `workbuddy/` 子目录，避免落到任意系统目录。
 - `instruction` 作为 `Process.run` 的独立参数传入，不经过 shell，不拼进字符串命令。
 - 输出超过 8 KB 截断并标注；stderr 只取尾部 2 KB 且去掉疑似 token 的行。
 

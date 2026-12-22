@@ -13,8 +13,8 @@
 
 同一个仓库产出两个独立安装包 / 可执行程序：
 
-- **主力端 DoBuilder**：唯一的带数据终端。持有数据目录、密码库、日记、相册、曲库、备份配置和 Worker 注册身份 `primary`。
-- **分身端 DoBuilder Agent**：不持有主力端数据的后台执行节点。不备份、不恢复、不解锁；接受主力端下发的受控任务，使用插件、应用、任务、云端四类能力，Worker 注册身份 `satellite`。另开放**本机工程**能力：在本机磁盘的工程目录上运行工程声明的能力（见 §4.4）。这些能力仍由 daemon 承载，但分身 UI 侧栏只保留「分身对话」；浏览 / 管理入口收回主力端，本机运行状态、派发任务、定时任务与能力清单放在分身设置页。
+- **主力端 LGroup**：唯一的带数据终端。持有数据目录、密码库、日记、相册、曲库、备份配置和 Worker 注册身份 `primary`。
+- **分身端 LGroup Agent**：不持有主力端数据的后台执行节点。不备份、不恢复、不解锁；接受主力端下发的受控任务，使用插件、应用、任务、云端四类能力，Worker 注册身份 `satellite`。另开放**本机工程**能力：在本机磁盘的工程目录上运行工程声明的能力（见 §4.4）。这些能力仍由 daemon 承载，但分身 UI 侧栏只保留「分身对话」；浏览 / 管理入口收回主力端，本机运行状态、派发任务、定时任务与能力清单放在分身设置页。
 
 不做「主力和分身替换」，不做数据源共享，不做多端备份合并。要换主力就安装主力端并走一次既有恢复流程；分身端永远保持无**主力端**数据。「无数据」指不持有主力端的数据目录与用户资料，不指本机工程的工作副本。
 
@@ -35,8 +35,8 @@
 ### 2.1 构建入口
 
 ```
-lib/main.dart          → DoBuilder（主力端）
-lib/main_agent.dart    → DoBuilder Agent（分身端）
+lib/main.dart          → LGroup（主力端）
+lib/main_agent.dart    → LGroup Agent（分身端）
 ```
 
 用编译常量标识产物：
@@ -86,7 +86,7 @@ flutter build macos -t lib/main_agent.dart \
 分身端不使用主力端的数据目录，只用一个小型配置目录：
 
 ```
-~/Library/Application Support/DoBuilder/agent/   # macOS
+~/Library/Application Support/LGroup/agent/   # macOS
   config.json               # Worker 地址、显示名、大模型（Key 为设备密钥密文）
   chat/credentials.json     # 终端凭据，落盘前经 SecretProtector 保护
   bot_capabilities.json     # 能力开关（白名单里的项启动时强制打开）
@@ -254,7 +254,7 @@ flutter build macos -t lib/main_agent.dart \
 
 ## 8. 部署与升级
 
-- 两个产物独立发版，版本号里带产物标识：`DoBuilder 1.x` / `DoBuilder Agent 1.x`；
+- 两个产物独立发版，版本号里带产物标识：`LGroup 1.x` / `LGroup Agent 1.x`；
 - Agent 体积小、升级可以静默；主力端保持现有发布节奏；
 - 配置格式必须带 `version` 字段，新增字段只允许追加，不允许改语义；
 - 同一台机器同时安装两个产物时，配置目录互不可见，Worker 上表现为两条终端记录。

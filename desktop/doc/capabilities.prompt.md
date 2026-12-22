@@ -1,4 +1,4 @@
-# DoBuilder 能力使用规则
+# LGroup 能力使用规则
 
 > 本文件由能力描述符生成，配合 capabilities.tools.json 使用；请勿手工编辑。
 

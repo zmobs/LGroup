@@ -2,7 +2,7 @@
 
 > 供新会话直接接手。开始前先读本文件，再按「快速恢复上下文」检查两个仓库的当前状态。
 >
-> 目标：把 `ui/geo-client/tool/pack.ps1` 的打包流程迁移为 Dart 脚本，并由 DoBuilder 的「工程构建」直接调用；最终不再依赖 `.bat` / Windows PowerShell 才能启动打包。
+> 目标：把 `ui/geo-client/tool/pack.ps1` 的打包流程迁移为 Dart 脚本，并由 LGroup 的「工程构建」直接调用；最终不再依赖 `.bat` / Windows PowerShell 才能启动打包。
 >
 > 重要前提：这只是「脚本」跨平台。交付物仍是 Windows exe，Flutter 不支持从 Linux/macOS 交叉编译 Windows，所以 CI 仍然是 Windows runner，产品本身依旧 Windows-only。
 
@@ -12,7 +12,7 @@
   - InputStoryClient：`pack.dart` 主实现移到 `.dobuilder/pack.dart`；`toolDirectory()` 优先读 `DOBUILDER_PROJECT_ROOT` 拼 `ui/geo-client/tool`，原 `ui/geo-client/tool/pack.dart` 改为 re-export 转发（CLI/CI/单测 import 不变）。
   - 新增 `.dobuilder/build.json`：debug/release 的 scriptPath / arguments / workingDirectory / artifactPattern，不写指纹与打包时间。
   - `.dobuilder/` 建成独立 Dart 包（`pubspec.yaml` + `pubspec.lock`，只依赖 path），`dart pub get --offline` 生成 `.dart_tool/`（已忽略）；实测注入 `DOBUILDER_PROJECT_ROOT` 后 `toolDirectory()` 正确返回 `ui/geo-client/tool`。
-  - DoBuilder：新增 `data/project_build_manifest.dart`；`ProjectRecord` 加 `buildSource`（project/local）；`ProjectRepository.touch` 打开工程时读清单并保留本机指纹（顺带修复原来 touch 丢 build 配置的问题）；`ScriptRunner` / `QuickToolsService.runScript` 支持注入 `DOBUILDER_PROJECT_ROOT`（复制父环境再覆盖，保住 PATH）；构建面板加「重置为工程打包清单」。
+  - LGroup：新增 `data/project_build_manifest.dart`；`ProjectRecord` 加 `buildSource`（project/local）；`ProjectRepository.touch` 打开工程时读清单并保留本机指纹（顺带修复原来 touch 丢 build 配置的问题）；`ScriptRunner` / `QuickToolsService.runScript` 支持注入 `DOBUILDER_PROJECT_ROOT`（复制父环境再覆盖，保住 PATH）；构建面板加「重置为工程打包清单」。
   - 工程列表卡片加 bolt 构建入口，按 `isConfigured` 只列已配置的 debug/release；修复 `_reloadRecordsQuietly` 不比较 build 配置导致按钮不刷新的问题。
   - 测试：新增 `test/project_build_manifest_test.dart`（6 项）、`test/project_card_build_test.dart`（2 项）；`project_build_service_test.dart` 增加工程根注入断言。
 
@@ -43,19 +43,19 @@
   - 新增 `ui/geo-client/tool/pack_artifacts.dart`：creator 删 seed_tree 并断言 / admin 断言 L1.json、`config.json` + `version.json` 写入、流式 zip（前缀 + 空目录 entry + 读回计数）、解压并校验 exe/文件数、清理旧包（删不掉 → exit 7）、`pack-result` 输出、D16 失败 → exit 8、锁释放、`restoreCreatorIdentity`（`-Edition Both` 收尾）。
   - 新增 `test/tool/pack_zip_test.dart`（10 项），`test/tool` 共 75 项全过，`dart analyze` 干净。
   - 真实产物对照：用户运行中的 admin 客户端已退出，跑 `pack.ps1 -NoBuild -Edition Creator -Out <临时目录>` 成功（exit 0，36 文件 / 38 entry），再对同一份 build 输出跑 Dart `PackJob`，两者 zip 的 **entry 名 + 未压缩大小逐条一致**，`config.json` 字节一致，`version.json` 语义一致（仅 builtAtUtc 与缩进不同）。`package:archive` 的压缩后 zip 字节数比 .NET 大约 1%（实现差异，解压结果一致）。临时产物已删除，`pack.ps1` 仍为原始哈希。
-- [x] **Phase 5** — DoBuilder 切换完成，`pack.ps1` / `.bat` 保留作回退，未删除。
+- [x] **Phase 5** — LGroup 切换完成，`pack.ps1` / `.bat` 保留作回退，未删除。
   - `lib/services/script_runner.dart`：`.dart` → `dart run "<script>" <args>`；`.ps1` / `.bat` / `.cmd` / `.exe` 行为不变。
   - 采用方案 A（显式 workingDirectory）：`BuildProfile` 增 `workingDirectory`（JSON/copyWith 兼容旧数据），`ProjectBuildService.build` 解析后传给 `QuickTool`，`ScriptRunner` 用它作 cwd；对话框增输入框与存在性校验，允许扩展名加 `.dart`。
-  - DoBuilder 验证：`./tool/check.ps1` 三步中的 format + analyze 干净；`script_runner` / `build_profile` / `project_build_service` / `build_migration` / `artifact_resolver` 共 27 项测试全过。
+  - LGroup 验证：`./tool/check.ps1` 三步中的 format + analyze 干净；`script_runner` / `build_profile` / `project_build_service` / `build_migration` / `artifact_resolver` 共 27 项测试全过。
   - InputStoryClient 配置已切：`recent_projects.json` 的 debug/release `scriptPath` → `ui\geo-client\tool\pack.dart`，`workingDirectory` → `ui\geo-client`，参数与产物通配符不变；备份 `recent_projects.json.bak-20261130-1705`。
   - CI `.github/workflows/package-windows.yml`：`package` 任务加 `flutter pub get`，打包改为 `dart run tool/pack.dart`；`client-gate` 不变。
   - `tool/pack.dart` 与 `startup/pack-dobuilder.bat` 头部说明 Dart 入口与回退关系；`pack.ps1` 哈希仍为基线值。
-  - 注：切换时 DoBuilder 进程（PID 25508）仍在运行，外部改了配置文件，若该进程缓存了旧配置需重启后再打包。
+  - 注：切换时 LGroup 进程（PID 25508）仍在运行，外部改了配置文件，若该进程缓存了旧配置需重启后再打包。
 - [x] **Phase 6** — 文档与验收完成。
   - 新增 InputStoryClient `doc/pack-script-usage.md`（按 AGENTS.md 的 `-usage.md` 命名，99 行）：入口、两套参数、前置条件、构建链路、产物布局、退出码、`pack-result.json` 字段、回退。
-  - 同步 `doc/ci-package-alive.md`（CI 步骤改为 `flutter pub get` + `dart run tool/pack.dart`）、InputStoryClient `AGENTS.md`（tool/startup/打包前置/旧包作废段落）、DoBuilder `doc/engineering-module.md` 与 `doc/architecture.md`（`.dart` 与 workingDirectory 契约）。DoBuilder `AGENTS.md` 无构建契约段落，无需改。
+  - 同步 `doc/ci-package-alive.md`（CI 步骤改为 `flutter pub get` + `dart run tool/pack.dart`）、InputStoryClient `AGENTS.md`（tool/startup/打包前置/旧包作废段落）、LGroup `doc/engineering-module.md` 与 `doc/architecture.md`（`.dart` 与 workingDirectory 契约）。LGroup `AGENTS.md` 无构建契约段落，无需改。
   - §8 可执行项实测：仓根 `dart run ui\geo-client\tool\pack.dart -NoBuild -Edition Both` → exit 2；`-ExpectVersion 9.9.9` → exit 2；`-NoBuild -Edition Creator -Out <临时目录>` → exit 0，产出 zip + 解包目录 + `pack-result.json`（36 文件）。默认/`-Edition Both`/`-Flavour Debug -Edition Admin` 三项需要完整 build + 种子树暂存，未在本轮跑（会改动用户 build 与 dist）。
-  - DoBuilder `./tool/check.ps1`：format 与 analyze 干净；`flutter test` 全量 875 通过 / 16 失败，失败集中在 bookmark / diary 等既有测试，与本迁移无关；构建相关 5 个文件 27 项定向测试全过。
+  - LGroup `./tool/check.ps1`：format 与 analyze 干净；`flutter test` 全量 875 通过 / 16 失败，失败集中在 bookmark / diary 等既有测试，与本迁移无关；构建相关 5 个文件 27 项定向测试全过。
    - **阻塞**：收尾时发现 InputStoryClient 出现并行任务的 git 合并冲突（`ui/client-li-field` 多个 `UU`/`DU` 文件），已按该仓 AGENTS.md 停止触碰冲突文件，等待用户处置。
    - 注（2026-11-30 复查）：该仓 `git status` 干净，无冲突；上面一条仅为当时快照，已失效。
 
@@ -67,24 +67,24 @@
 
 | 仓库 | 路径 | 角色 |
 | --- | --- | --- |
-| DoBuilder | `D:\DQQ\DoBuilder` | Flutter 桌面工作台；「工程」模块负责按配置调用打包脚本 |
+| LGroup | `D:\DQQ\LGroup` | Flutter 桌面工作台；「工程」模块负责按配置调用打包脚本 |
 | InputStoryClient | `D:\DQQ\DoStory\InputStoryClient` | Gradle 多模块 + Flutter UI；打包逻辑目前是 PowerShell |
 
 ### 当前已存在（上一个会话的成果，勿重复/勿回退）
 
-- `D:\DQQ\DoStory\InputStoryClient\startup\pack-dobuilder.bat`：为 DoBuilder 写的 `.bat` 入口，参数 `<debug|release> [creator|admin] [extra]`，内部转调 `startup\pack-<flavour>-<edition>.bat`。
-- DoBuilder 数据目录 `C:\Users\Administrator\AppData\Roaming\DoBuilder\data\recent_projects.json` 已加入 InputStoryClient 记录：
+- `D:\DQQ\DoStory\InputStoryClient\startup\pack-dobuilder.bat`：为 LGroup 写的 `.bat` 入口，参数 `<debug|release> [creator|admin] [extra]`，内部转调 `startup\pack-<flavour>-<edition>.bat`。
+- LGroup 数据目录 `C:\Users\Administrator\AppData\Roaming\LGroup\data\recent_projects.json` 已加入 InputStoryClient 记录：
   - debug → 参数 `["debug","admin"]`，产物 `...\dist\debug\admin\*\geo_client_admin.exe`
   - release → 参数 `["release","creator"]`，产物 `...\dist\release\creator\*\geo_client_creator.exe`
   - 备份：`recent_projects.json.bak-20261130-145250`
-- DoBuilder 已完成的构建模块改动（当前工作区，未提交）：
+- LGroup 已完成的构建模块改动（当前工作区，未提交）：
   - `lib/core/build_paths.dart`（新增）：脚本路径/产物通配符支持相对工程根。
   - `lib/services/script_runner.dart`：`.ps1` 经 `powershell -NoProfile -ExecutionPolicy Bypass -File` 启动；`.bat/.cmd/.exe` 走 cmd。
   - `lib/services/project_build_service.dart`：相对路径解析；退出码 0 但匹配不到产物时不写指纹基线；产物时间戳过旧仅告警。
   - `lib/widgets/project_build_dialogs.dart`：保存时校验脚本扩展名/存在性；提示相对路径。
   - `lib/services/build_migration.dart`：修复已存在记录未写回 `records`、以及路径被小写化的迁移 bug。
   - `doc/engineering-module.md` 新增「打包脚本契约」；`doc/architecture.md` 同步。
-- DoBuilder 工作区有大量未提交改动，其中 `lib/models/build_profile.dart`、`lib/services/project_build_service.dart`、`build_migration.dart`、`test/build_migration_test.dart` 等仍是 **untracked**（新功能）。新会话不要 `git clean` / 不要回退这些文件。
+- LGroup 工作区有大量未提交改动，其中 `lib/models/build_profile.dart`、`lib/services/project_build_service.dart`、`build_migration.dart`、`test/build_migration_test.dart` 等仍是 **untracked**（新功能）。新会话不要 `git clean` / 不要回退这些文件。
 - 上一轮验证：`flutter analyze` 干净；构建相关 4 个测试文件 20 项全过；全量 `flutter test` 仍有与本功能无关的既有失败（quick_tool_navigation、bookmark、diary、music 缺 `libmpv-2.dll`）。
 
 ### 工具链现状
@@ -191,12 +191,12 @@ dart run tool\pack.dart -Flavour Debug -Edition Creator
 ### Phase 1 — Dart 入口 + 委托（低风险、立即可用；已完成 2026-11-30）
 
 - `pack.dart` 只做：解析参数（与 `pack.ps1` 同名/同默认值）→ 组装 `pack-result` 外壳 → 通过 `Process.start('powershell', [... '-File', pack.ps1, ...])` 调现有脚本 → 透传 stdout/stderr、退出码。
-- 同时支持 DoBuilder 的位置参数风格（`debug admin` / `release creator`），以及 PowerShell 的 `-Flavour/-Edition/-NoBuild/-Out/-ExpectVersion`。
+- 同时支持 LGroup 的位置参数风格（`debug admin` / `release creator`），以及 PowerShell 的 `-Flavour/-Edition/-NoBuild/-Out/-ExpectVersion`。
 - 验收：
   - 同样的输入，`pack.dart` 与 `pack.ps1` 退出码一致；
   - 输出目录、包名、zip 结构一致；
   - `pack-result.json` 字段一致（Dart 层至少透传/补齐）。
-- 此阶段 DoBuilder 仍可继续用 `pack-dobuilder.bat`，不强制切换。
+- 此阶段 LGroup 仍可继续用 `pack-dobuilder.bat`，不强制切换。
 
 ### Phase 2 — 纯函数与前端校验（可单测，不接主流程；已完成 2026-11-30）
 
@@ -243,7 +243,7 @@ dart run tool\pack.dart -Flavour Debug -Edition Creator
 
 ### Phase 5 — 切换与清理（已完成 2026-11-30）
 
-- DoBuilder 的 InputStoryClient 配置改为调用 `pack.dart`（见 §5）。
+- LGroup 的 InputStoryClient 配置改为调用 `pack.dart`（见 §5）。
 - 保留一个版本周期：`pack.ps1` 与 `.bat` 继续存在作为回退。
 - 更新 `ui/geo-client/tool/` 与 `startup/` 的注释/README，说明 Dart 入口。
 - 更新 CI `.github/workflows/package-windows.yml`：安装 Flutter/Dart 后 `dart run tool/pack.dart`（先确认 CI 的 Windows runner 与缓存）。
@@ -252,13 +252,13 @@ dart run tool\pack.dart -Flavour Debug -Edition Creator
 ### Phase 6 — 文档与验收（已完成 2026-11-30）
 
 - InputStoryClient `doc/` 增加打包脚本文档：参数、退出码、产物布局、`pack-result.json`。
-- DoBuilder `doc/engineering-module.md` 的「打包脚本契约」补充 `.dart` 运行方式与工作目录规则。
+- LGroup `doc/engineering-module.md` 的「打包脚本契约」补充 `.dart` 运行方式与工作目录规则。
 - `AGENTS.md` 若有构建相关说明，同步。
 - 全量验收矩阵见 §8。
 
 ---
 
-## 5. DoBuilder 侧需要的改动
+## 5. LGroup 侧需要的改动
 
 ### 5.1 `.dart` 可执行类型
 
@@ -273,10 +273,10 @@ dart run tool\pack.dart -Flavour Debug -Edition Creator
 
 现在 ScriptRunner 的 cwd 是「脚本所在目录」。`pack.dart` 在 `ui/geo-client/tool/`，而包解析需要 `ui/geo-client/pubspec.yaml` / `.dart_tool/package_config.json`。两条路：
 
-- 方案 A（推荐）：给 `BuildProfile` / `QuickTool` 增加可选 `workingDirectory`；DoBuilder 配置里设为 `ui/geo-client`；ScriptRunner 用它作为 cwd。向后兼容（空 = 脚本目录）。
+- 方案 A（推荐）：给 `BuildProfile` / `QuickTool` 增加可选 `workingDirectory`；LGroup 配置里设为 `ui/geo-client`；ScriptRunner 用它作为 cwd。向后兼容（空 = 脚本目录）。
 - 方案 B：ScriptRunner 对 `.dart` 自动向上找到最近的 `pubspec.yaml` 作为 cwd，再 `dart run tool/pack.dart`。
 
-无论选哪个，先在 DoBuilder 补测试：
+无论选哪个，先在 LGroup 补测试：
 - `.dart` 命令拼接（类似现有 `.ps1` 测试）。
 - 相对/绝对 workingDirectory 解析。
 - 对话框保存校验。
@@ -285,7 +285,7 @@ dart run tool\pack.dart -Flavour Debug -Edition Creator
 
 切换时把 InputStoryClient 的 `scriptPath` 从 `startup\pack-dobuilder.bat` 改为 `ui\geo-client\tool\pack.dart`（或相对写法），参数保持 `debug admin` / `release creator`，产物通配符不变。
 
-注意：DoBuilder 的 `ProjectBuildService._handleSuccess` 已实现「退出码 0 但无产物不写基线」，`pack.dart` 必须保持产物路径与通配符匹配。
+注意：LGroup 的 `ProjectBuildService._handleSuccess` 已实现「退出码 0 但无产物不写基线」，`pack.dart` 必须保持产物路径与通配符匹配。
 
 ---
 
@@ -300,7 +300,7 @@ dart run tool\pack.dart -Flavour Debug -Edition Creator
 | CI 环境无 Dart 包缓存 | 在 workflow 里 `flutter pub get`（或 `dart pub get`）并缓存 |
 | Windows 进程检查/删除锁定文件仍需平台能力 | 封装 `platform_windows.dart`，集中 `tasklist`/`Remove-Item` 等价操作 |
 | 迁移期间两种实现争抢同一 `.pack.lock` | 锁格式保持一致；切换前不并行运行两者 |
-| DoBuilder 工作区已有大量未提交改动 | 新会话先 `git status`，只改目标文件，不 reset/clean |
+| LGroup 工作区已有大量未提交改动 | 新会话先 `git status`，只改目标文件，不 reset/clean |
 
 ---
 
@@ -339,16 +339,16 @@ dart run ui\geo-client\tool\pack.dart -ExpectVersion 9.9.9    REM 期望 exit 2
 - [ ] `pack-result.json` 字段与 `[pack-result]` 行一致
 - [ ] 陈旧锁 / 运行中 exe / 缺 seed tree / 缺 exe 等错误路径退出码一致
 
-DoBuilder 侧：
+LGroup 侧：
 
 ```bat
-cd /d D:\DQQ\DoBuilder
+cd /d D:\DQQ\LGroup
 flutter analyze
 flutter test test\project_build_service_test.dart test\script_runner_test.dart test\build_migration_test.dart test\artifact_resolver_test.dart
 ```
 
 - [ ] `.dart` 命令拼接/工作目录有测试
-- [ ] DoBuilder 配置切到 `pack.dart` 后能 debug/admin 与 release/creator 各成功打包一次
+- [ ] LGroup 配置切到 `pack.dart` 后能 debug/admin 与 release/creator 各成功打包一次
 - [ ] `doc/engineering-module.md` 契约更新
 
 ---
@@ -356,8 +356,8 @@ flutter test test\project_build_service_test.dart test\script_runner_test.dart t
 ## 9. 新会话开场建议
 
 ```
-读 D:\DQQ\DoBuilder\doc\pack-dart-migration-plan.md，然后从 Phase 0 开始。
-先分别在 D:\DQQ\DoBuilder 和 D:\DQQ\DoStory\InputStoryClient 跑 git status，
+读 D:\DQQ\LGroup\doc\pack-dart-migration-plan.md，然后从 Phase 0 开始。
+先分别在 D:\DQQ\LGroup 和 D:\DQQ\DoStory\InputStoryClient 跑 git status，
 不要回退未提交改动。按计划先做 Phase 1（pack.dart 委托 ps1），再逐段迁移。
 ```
 

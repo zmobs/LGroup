@@ -41,7 +41,7 @@ Map<String, Object?> _roomsPayload() => <String, Object?>{
   'rooms': <Map<String, Object?>>[
     <String, Object?>{
       'id': 'sr_1',
-      'name': 'DoBuilder 用户交流',
+      'name': 'LGroup 用户交流',
       'createdBy': 'usr_1',
       'joinPolicy': 'open',
       'members': 1,
@@ -107,7 +107,7 @@ void main() {
 
     final rooms = await service.rooms();
     expect(rooms, hasLength(1));
-    expect(rooms.single.name, 'DoBuilder 用户交流');
+    expect(rooms.single.name, 'LGroup 用户交流');
     expect(rooms.single.joined, isTrue);
 
     // 新实例从磁盘恢复会话。
@@ -204,7 +204,7 @@ void main() {
             ..._authPayload(),
             'totp': <String, Object?>{
               'secret': 'JBSWY3DPEHPK3PXP',
-              'otpauth': 'otpauth://totp/DoBuilder:owner@example.com?secret=JBSWY3DPEHPK3PXP&issuer=DoBuilder',
+              'otpauth': 'otpauth://totp/LGroup:owner@example.com?secret=JBSWY3DPEHPK3PXP&issuer=LGroup',
             },
           }),
           200,

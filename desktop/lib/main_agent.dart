@@ -50,7 +50,7 @@ Future<void> _bootstrap(List<String> args) async {
   await AppLogger.instance.init(agentRoot);
   AppLogger.instance.info(
     'Agent',
-    'DoBuilder ${AppArtifact.satellite.label}启动，目录：${agentRoot.path}',
+    'LGroup ${AppArtifact.satellite.label}启动，目录：${agentRoot.path}',
   );
 
   // macOS 的密钥需要先拿到钥匙串主密钥，之后读配置才能解密。
@@ -133,8 +133,8 @@ Future<void> _bootstrap(List<String> args) async {
   final startHidden = args.contains('--autostart');
   await TrayService.instance.initialize(
     startHidden: startHidden,
-    appLabel: 'DoBuilder 分身',
-    exitLabel: '退出 DoBuilder 分身',
+    appLabel: 'LGroup 分身',
+    exitLabel: '退出 LGroup 分身',
   );
   if (!startHidden) {
     await TrayService.instance.showWindow();

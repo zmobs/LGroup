@@ -100,7 +100,7 @@ class AgentSettings {
       return text;
     }
     final host = Platform.localHostname.trim();
-    return host.isEmpty ? 'DoBuilder 分身' : host;
+    return host.isEmpty ? 'LGroup 分身' : host;
   }
 
   Future<String> readRoom() async {

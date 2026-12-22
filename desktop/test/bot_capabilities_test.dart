@@ -685,7 +685,7 @@ void main() {
     expect(
       await tool.execute(const <String, dynamic>{
         'all': true,
-        'project': 'DoBuilder',
+        'project': 'LGroup',
       }, service),
       contains('只能指定一个'),
     );
@@ -1595,7 +1595,7 @@ void main() {
     await repository.insert(
       PasswordEntry(
         title: 'GitHub App',
-        username: 'DoBuilder2',
+        username: 'LGroup2',
         password: '',
         notes: '',
         options: const <PasswordOption>[

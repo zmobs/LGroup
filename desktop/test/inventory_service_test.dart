@@ -23,7 +23,7 @@ Map<String, Object?> _payload() => <String, Object?>{
   'projects': <Map<String, Object?>>[
     <String, Object?>{
       'id': 'pj_1',
-      'name': 'DoBuilder',
+      'name': 'LGroup',
       'remoteUrl': 'gitee.com/dqq/do-builder',
       'alias': '',
       'grp': 'Story',
@@ -97,7 +97,7 @@ void main() {
     expect(inventory!.rev, 7);
     expect(inventory.projects, hasLength(2));
     final doBuilder = inventory.projects.first;
-    expect(doBuilder.name, 'DoBuilder');
+    expect(doBuilder.name, 'LGroup');
     expect(doBuilder.remoteUrl, 'gitee.com/dqq/do-builder');
     // presence 只收 present=true 的终端。
     expect(doBuilder.presentTerminals, <String>{'term_main'});
@@ -141,7 +141,7 @@ void main() {
       client: MockClient((_) async => http.Response('', 500)),
     );
     final cached = await offline.load();
-    expect(cached?.projects.first.name, 'DoBuilder');
+    expect(cached?.projects.first.name, 'LGroup');
     offline.close();
 
     final fresh = InventoryService(
@@ -150,7 +150,7 @@ void main() {
     );
     final missing = await fresh.load(refresh: true, credentials: _credentials);
     // 404 时保留缓存，调用方按旧服务端处理。
-    expect(missing?.projects.first.name, 'DoBuilder');
+    expect(missing?.projects.first.name, 'LGroup');
     fresh.close();
   });
 
@@ -187,7 +187,7 @@ void main() {
 
   test('TopicProjectOption 按执行终端判断未下载', () {
     const option = TopicProjectOption(
-      name: 'DoBuilder',
+      name: 'LGroup',
       projectId: 'pj_1',
       fromCloud: true,
       presentTerminals: <String>{'term_main'},

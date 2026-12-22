@@ -1,6 +1,6 @@
 # dobuilder_reminder_core
 
-DoBuilder 提醒中心的**内核**：模型、文件存储、用例与 `remind` CLI。纯 Dart，
+LGroup 提醒中心的**内核**：模型、文件存储、用例与 `remind` CLI。纯 Dart，
 不 import Flutter、不依赖 sqflite；Flutter 的提醒中心页面是它的一个客户端，
 外部应用通过 CLI 使用同一套能力。
 

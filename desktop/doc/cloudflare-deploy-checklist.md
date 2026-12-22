@@ -47,13 +47,13 @@ $bytes = New-Object byte[] 32
 ($bytes | ForEach-Object { $_.ToString('x2') }) -join ''
 ```
 
-把输出（64 位十六进制）存到 DoBuilder 保险箱，例如 `cloudflare` 条目的备注或独立字段。
+把输出（64 位十六进制）存到 LGroup 保险箱，例如 `cloudflare` 条目的备注或独立字段。
 后面第 6、9 步都要用它。
 
 ## 2. 安装依赖并登录
 
 ```powershell
-cd D:\DQQ\DoBuilder\server
+cd D:\DQQ\LGroup\server
 npm install
 npx wrangler login
 npx wrangler whoami
@@ -150,7 +150,7 @@ npm run deploy
 
 `npm run deploy` 会先读取当前 `git rev-parse HEAD` / 分支 / 时间，通过 `--var`
 注入 `BUILD_COMMIT` / `BUILD_BRANCH` / `BUILD_TIME`，部署后 `/api/version`
-即可返回这些信息，供 DoBuilder 工程列表对比「线上部署版本 vs 本地代码」。
+即可返回这些信息，供 LGroup 工程列表对比「线上部署版本 vs 本地代码」。
 **不要绕过脚本直接 `wrangler deploy`**，否则线上不会带版本信息，`/api/version`
 会返回 503。
 
@@ -215,7 +215,7 @@ curl.exe https://chat.laizutuan.com/api/version
 改了 `server/src/*` 或迁移后：
 
 ```powershell
-cd D:\DQQ\DoBuilder\server
+cd D:\DQQ\LGroup\server
 npm run db:migrate:remote   # 只有新增迁移时才需要
 npm run deploy
 ```
@@ -248,14 +248,14 @@ Worker 的 CORS 已经是 `*`，不需要额外配置。
 
 ```powershell
 # 1) 迁移（新增 0011_standin.sql 时必须先执行）
-cd D:\DQQ\DoBuilder\server
+cd D:\DQQ\LGroup\server
 npm run db:migrate:remote
 
 # 2) 部署 Worker
 npm run deploy
 
 # 3) 构建并发布替身网页
-cd D:\DQQ\DoBuilder\stand_in
+cd D:\DQQ\LGroup\stand_in
 flutter pub get
 flutter build web --release --no-wasm-dry-run
 cd ..\server

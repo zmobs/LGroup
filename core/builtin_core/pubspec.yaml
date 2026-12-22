@@ -1,5 +1,5 @@
 name: dobuilder_builtin_core
-description: "DoBuilder 内置能力（纯 Dart）：二维码编码与最小 PNG 输出，daemon 与 Flutter 共用。"
+description: "LGroup 内置能力（纯 Dart）：二维码编码与最小 PNG 输出，daemon 与 Flutter 共用。"
 publish_to: none
 version: 0.1.0
 

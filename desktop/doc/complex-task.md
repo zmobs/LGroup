@@ -57,7 +57,7 @@
 
 ### 3.1 名称（可自动生成）
 
-任务名称**可以留空**：客户端按「应用 · 项目」生成（如 `WorkBuddy · DoBuilder`），
+任务名称**可以留空**：客户端按「应用 · 项目」生成（如 `WorkBuddy · LGroup`），
 撞名加「（2）」，并按服务端上限截断到 24 字（`buildComplexTaskName`，
 `lib/screens/topics_page.dart`）。用户填了就用用户的，不覆盖。
 

@@ -82,7 +82,7 @@ class _Harness {
           'totp': <String, Object?>{
             'secret': 'JBSWY3DPEHPK3PXP',
             'otpauth':
-                'otpauth://totp/DoBuilder:$loginEmail?secret=JBSWY3DPEHPK3PXP',
+                'otpauth://totp/LGroup:$loginEmail?secret=JBSWY3DPEHPK3PXP',
           },
         }),
         200,

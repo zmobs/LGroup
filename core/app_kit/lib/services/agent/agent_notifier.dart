@@ -11,7 +11,7 @@ import '../../core/app_logger.dart';
 /// 通知权限声明；代价是通知署名显示为「脚本编辑器」，后续可以换成原生
 /// UNUserNotificationCenter。其他平台退回应用内提示，方便本机调试。
 class AgentNotifier {
-  AgentNotifier({this.appName = 'DoBuilder 分身'});
+  AgentNotifier({this.appName = 'LGroup 分身'});
 
   final String appName;
 

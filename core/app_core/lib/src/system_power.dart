@@ -140,7 +140,7 @@ SystemPowerCommand _windowsSchedule(
     '/t',
     '$seconds',
     '/c',
-    shuttingDown ? 'DoBuilder 远程关机' : 'DoBuilder 远程重启',
+    shuttingDown ? 'LGroup 远程关机' : 'LGroup 远程重启',
   ]);
 }
 
@@ -158,7 +158,7 @@ SystemPowerCommand _linuxSchedule(SystemPowerAction action, int seconds) {
   return SystemPowerCommand('shutdown', <String>[
     shuttingDown ? '-h' : '-r',
     '+$minutes',
-    shuttingDown ? 'DoBuilder 远程关机' : 'DoBuilder 远程重启',
+    shuttingDown ? 'LGroup 远程关机' : 'LGroup 远程重启',
   ]);
 }
 

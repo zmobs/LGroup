@@ -379,7 +379,7 @@ class ScreenCaptureService {
         'CGRequestScreenCaptureAccess',
       )();
       throw const ScreenCaptureException(
-        '截图需要「屏幕录制」权限：到系统设置 → 隐私与安全性 → 屏幕录制里勾选 DoBuilder Agent，然后重试。',
+        '截图需要「屏幕录制」权限：到系统设置 → 隐私与安全性 → 屏幕录制里勾选 LGroup Agent，然后重试。',
       );
     } on ScreenCaptureException {
       rethrow;

@@ -583,7 +583,7 @@
 ### 4.15 音乐键盘：系统睡眠导致「回到锁屏」可见化（2026-12-11）
 
 - **现象**：22:09 左右捕获中按到某个键，屏幕闪一下后回到锁屏，软件像重启又不是重启。
-- **取证**：DoBuilder 日志 `22:03:23` 开启捕获后心跳连续到 `22:11:01`，期间没有 `[App] 启动`
+- **取证**：LGroup 日志 `22:03:23` 开启捕获后心跳连续到 `22:11:01`，期间没有 `[App] 启动`
   行 → 进程没重启；但心跳间隔在 `22:09:21 → 22:10:01` 从 30 秒变成 40 秒。Windows 系统日志
   同一时刻：`22:09:23` Kernel-Power 42 `Sleep Reason: Button or Lid`、
   `22:09:36.7` Power-Troubleshooter `Sleep Time 22:09:23.4 → Wake Time 22:09:36.7`、
@@ -721,7 +721,7 @@ flutter test test/ui_conventions_gate_test.dart   # 门禁用例，期望全过
    它的确认框迁移只有静态分析背书。
 
 **约定**（沿用至今，别破）：改完不自动提交，说「提交」才提交；提交用 `git commit --only <精确路径>`；
-`git` 命令都要带 `-c safe.directory=D:/DQQ/DoBuilder`。
+`git` 命令都要带 `-c safe.directory=D:/DQQ/LGroup`。
 
 ## 7. 2026-12-11 数据大盘文案同步
 

@@ -1,4 +1,4 @@
-/// DoBuilder 插件声明（纯 Dart）。
+/// LGroup 插件声明（纯 Dart）。
 ///
 /// 只包含 manifest、UI 文档、兼容性与校验；不依赖 Flutter，也不做文件 IO。
 library;

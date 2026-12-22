@@ -1,6 +1,6 @@
 # 工程模块「内置运行器」方案（serve/run 的 runner 化）
 
-> 状态：P0 / P1 已实施并提交（DoBuilder `e4708eaa`）；P2 已接入 InputStoryAdmin
+> 状态：P0 / P1 已实施并提交（LGroup `e4708eaa`）；P2 已接入 InputStoryAdmin
 > （该工程 `.dobuilder/capabilities.json` 本地提交 `4adf3f6`，未推送）。
 > P3 已定形实现（部署器契约 + 清单接入 + 测试），**无任何执行实现**。
 
@@ -19,7 +19,7 @@
 
 ### 1.2 目标
 
-工程能力清单里声明「运行器类型 + 工作目录 + 端口」，DoBuilder 负责
+工程能力清单里声明「运行器类型 + 工作目录 + 端口」，LGroup 负责
 **工具链检测 → 构造命令 → 启动 → 健康检查 → 停止**，覆盖：
 
 | 运行器 | 对应能力 | 场景 |
@@ -38,10 +38,10 @@
 | 已有 | 位置 | 说明 |
 | --- | --- | --- |
 | 能力五分类 build/run/serve/open/publish | `packages/app_kit/lib/models/project_capability.dart:9-13` | `serve` 现名「本地调试」 |
-| 能力清单 `.dobuilder/capabilities.json` | `packages/app_kit/lib/data/project_capabilities_manifest.dart:18` | 工程自带、可提交、DoBuilder 只读不代写 |
+| 能力清单 `.dobuilder/capabilities.json` | `packages/app_kit/lib/data/project_capabilities_manifest.dart:18` | 工程自带、可提交、LGroup 只读不代写 |
 | `ProjectCapability.script / url / staticRoot` | `models/project_capability.dart:211-291` | `staticRoot` 配置后走内置静态服务器（`usesBuiltInServer`） |
 | serve 编排：起脚本 → 等端口 → 开浏览器 | `packages/app_kit/lib/services/project_capability_service.dart:784`（`_serve`） | 端口就绪轮询已有 |
-| 内置静态服务器 runner 先例 | 同文件 `:822`（`_serveStatic`）+ `services/static_file_server.dart` | **DoBuilder 已经内置过一种 runner**，本方案是把这一模式泛化 |
+| 内置静态服务器 runner 先例 | 同文件 `:822`（`_serveStatic`）+ `services/static_file_server.dart` | **LGroup 已经内置过一种 runner**，本方案是把这一模式泛化 |
 | 停止进程树 | `ScriptRun.onStop`；任务中心取消 = `taskkill /T /F` | 常驻能力卡片与工作区面板都有停止入口 |
 | `build.runner`（local/github）字段先例 | `models/project_capability.dart` `BuildRunner` + `GitHubBuildConfig` | 清单里 runner 字段命名与「凭据不进清单」原则已有先例 |
 

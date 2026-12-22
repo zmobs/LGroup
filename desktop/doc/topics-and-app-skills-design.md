@@ -163,7 +163,7 @@ topic_rename(name: string, reason?: string)
 
 ```
 dobuilder-app-skills/
-  catalog.json                 # 索引：appId / 最新版本 / 校验和 / 兼容的 DoBuilder 版本
+  catalog.json                 # 索引：appId / 最新版本 / 校验和 / 兼容的 LGroup 版本
   schema/skill.schema.json
   apps/
     opencode/
@@ -175,7 +175,7 @@ dobuilder-app-skills/
       guide.md
 ```
 
-- **消费**：DoBuilder 内置构建时快照（离线可用，当前以本仓 `dobuilder-app-skills/` 子目录 + pubspec assets 形式提供）→ 运行时读本地 `skills/` → 可选检查更新（校验和/签名，原子替换，可回滚内置版）。`catalog.json` 的 `checksum` 已按 `skill.json` 的 sha256 填写；远端更新与签名校验尚未接。
+- **消费**：LGroup 内置构建时快照（离线可用，当前以本仓 `dobuilder-app-skills/` 子目录 + pubspec assets 形式提供）→ 运行时读本地 `skills/` → 可选检查更新（校验和/签名，原子替换，可回滚内置版）。`catalog.json` 的 `checksum` 已按 `skill.json` 的 sha256 填写；远端更新与签名校验尚未接。
 - **编辑**：本地覆盖层 `skills.local/<appId>/guide.md` 优先于内置与远端，UI 可编辑、可恢复默认。
 - **安全**：skill 文本是提示词内容，只接受官方仓库或用户显式导入；**绝不接受被控设备推送的 skill 文本**（分身只上报安装状态与版本）。
 

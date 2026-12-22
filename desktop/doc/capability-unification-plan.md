@@ -2,7 +2,7 @@
 
 > 状态：实施中（2026-12-15）。P0 契约、HTML 文档、能力手册页、服务端截断修复已完成；
 > 协议 v2 与旧能力表删除待实施。进度见文末「实施进度」。
-> 目标：结束「cube 契约」与「旧聊天能力表」并存的局面，把 DoBuilder / 分身 / 终端专属能力全部收进
+> 目标：结束「cube 契约」与「旧聊天能力表」并存的局面，把 LGroup / 分身 / 终端专属能力全部收进
 > `packages/capability_core`（对外叫 **cube**），用一份目录、一套描述符、一条上报通道驱动
 > CLI、聊天派发、终端 UI、能力文档。
 > 关联：[capability-module-plan.md](./capability-module-plan.md)、
@@ -24,7 +24,7 @@
    完整 spec 由双方内置字典解析；版本不一致或未知 id 时按需补发。
 5. **服务端不再定义能力、不再按条数截断**：只做格式/大小校验与转发。
 6. **HTML 文档是一等交付物**：`cap docs --format html` 生成自包含 HTML，提交到仓库，
-   并在 DoBuilder 内提供可搜索的「能力手册」页。
+   并在 LGroup 内提供可搜索的「能力手册」页。
 7. **终端专属能力有独立命名空间**：`terminal.<pack>.<action>`，按「能力包」维度注册，
    id 里不出现 terminalId / hostname。
 
@@ -87,7 +87,7 @@ server/src/room.ts            只做转发与存储：canonical id + 原始 spec
 | 命名空间 | 执行模型 | 例子 | 可用性由什么决定 |
 |---|---|---|---|
 | `os.*` | local | `os.power.shutdown`、`os.clipboard.read` | 平台、系统权限 |
-| `builtin.*` | local | `builtin.reminder.create`、`builtin.tasks.records` | DoBuilder 版本、模块 backends |
+| `builtin.*` | local | `builtin.reminder.create`、`builtin.tasks.records` | LGroup 版本、模块 backends |
 | `app.*` | local | `app.workbuddy.run`、`app.open`、`app.status` | 应用目录、安装状态、账号启用清单 |
 | `plugin.*` | local | `plugin.logs.tail`、`plugin.network.public_ip` | 插件安装、manifest、角色/平台兼容性 |
 | `native.*` | local | `native.screen.capture` | 原生库、系统权限、桌面会话 |
@@ -222,7 +222,7 @@ final host = buildSystemCapabilityHost(
 
 ---
 
-## 3. HTML 文档与 DoBuilder 内查询
+## 3. HTML 文档与 LGroup 内查询
 
 ### 3.1 生成
 
@@ -254,7 +254,7 @@ dobuilder-agent cap docs --format html --check   # CI 防漂移
 
 提交 `doc/capabilities.html`；CI 与 `tool/check.ps1` 增加 `--check` 步骤。
 
-### 3.2 在 DoBuilder 中查询
+### 3.2 在 LGroup 中查询
 
 新增一级分区 **能力手册**（`NavSectionId.capabilities`，`NavSectionGroup.capability`，
 主力端与分身端都显示；分身端只显示本机能力与已连接终端的可用性）。
@@ -328,7 +328,7 @@ class TerminalCapabilityPack {
 ### 4.3 文档与 UI
 
 - HTML 文档单独分组「终端专属」，显示包 id、版本、平台、终端类型；
-- DoBuilder 能力手册中，终端专属能力按包折叠；未连接任何该类终端时整体置灰并给出提示；
+- LGroup 能力手册中，终端专属能力按包折叠；未连接任何该类终端时整体置灰并给出提示；
 - 每台终端的可用性矩阵里，终端专属能力只在该终端声明了对应包时显示为可用。
 
 ---
@@ -458,7 +458,7 @@ class TerminalCapabilityPack {
 1. `capabilities` 上报中只有 canonical id，旧 id 零出现。
 2. mac mini、Windows 主力端、其它分身看到同一套能力目录与 `catalogVersion`。
 3. 新增一个 cube 能力只需改 `capability_core` 描述符 + 宿主执行器，不改服务端、不改协议。
-4. `doc/capabilities.html` 可通过 `--check` 守漂移，并能在 DoBuilder「能力手册」中搜索到。
+4. `doc/capabilities.html` 可通过 `--check` 守漂移，并能在 LGroup「能力手册」中搜索到。
 5. 一台声明了 `terminal.*` 能力包的终端，其专属能力在文档、终端列表、派发表单中
    都能正确显示可用性；未声明该包的终端显示为不可用且原因明确。
 6. 服务端不再出现「在线但能力清单被截断」类问题。
@@ -486,7 +486,7 @@ class TerminalCapabilityPack {
   - `agent/lib/src/capability/legacy_capability_bridge.dart` 把旧表的 data/runtime/device 投影进 cube 目录；
   - daemon 的 `capabilities.catalog` 已包含 `data.*` / `runtime.*` / `device.*`；
   - 测试：`agent/test/capability_bridge_test.dart`。
-- DoBuilder 界面：
+- LGroup 界面：
   - 新增「能力手册」一级分区（`NavSectionId.capabilities`）；
   - `lib/screens/capability_docs_page.dart`：搜索、命名空间/可用性筛选、参数/示例/版本/审批、文档导出（含 HTML）；
   - 主力端从 `device_status` 合并目录（`lib/services/capability/device_capability_catalog.dart`），分身端读本机 daemon 目录；

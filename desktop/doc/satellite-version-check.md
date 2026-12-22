@@ -67,8 +67,8 @@ dist\version\dobuilder-version.exe check --include-primary
    `DOBUILDER_TERMINAL_TOKEN` / `DOBUILDER_TERMINAL_ROOM`
 3. `<数据目录>/chat/credentials.json`
 
-数据目录：`--data-dir` → `DOBUILDER_DATA_DIR` → `%APPDATA%/DoBuilder/config.json`
-的 `dataDirectory` → `%APPDATA%/DoBuilder/data`。
+数据目录：`--data-dir` → `DOBUILDER_DATA_DIR` → `%APPDATA%/LGroup/config.json`
+的 `dataDirectory` → `%APPDATA%/LGroup/data`。
 
 - Windows 上 token 以 `dpapi:v1:` 包裹，CLI 用与 `SecretProtector` 完全一致的
   DPAPI entropy / flags 解开，**不会**退回明文。

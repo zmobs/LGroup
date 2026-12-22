@@ -185,8 +185,8 @@ class _SettingsPageState extends State<SettingsPage> {
       _fileAssociationEnabled = registered;
       _fileAssociationMessage = service.isSupported
           ? (registered
-                ? '已注册：资源管理器右键文本文件即可看到「用 DoBuilder 打开」。'
-                : '未注册：开启后资源管理器右键菜单会出现「用 DoBuilder 打开」。')
+                ? '已注册：资源管理器右键文本文件即可看到「用 LGroup 打开」。'
+                : '未注册：开启后资源管理器右键菜单会出现「用 LGroup 打开」。')
           : '当前系统不支持文件关联。';
     });
   }
@@ -334,7 +334,7 @@ class _SettingsPageState extends State<SettingsPage> {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8),
             child: Text(
-              'DoBuilder 偏好',
+              'LGroup 偏好',
               style: TextStyle(
                 fontSize: AppTextSizes.small,
                 color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
@@ -620,7 +620,7 @@ class _SettingsPageState extends State<SettingsPage> {
         _InfoBanner(
           scheme: scheme,
           icon: Icons.notifications_active_outlined,
-          text: '提醒与定时备份依赖 DoBuilder 保持运行，最小化到托盘后仍会执行。',
+          text: '提醒与定时备份依赖 LGroup 保持运行，最小化到托盘后仍会执行。',
           trailing: HelpTip(
             tooltip: '查看运行要求与补记规则',
             onTap: () => showHelpNotesDialog(
@@ -673,7 +673,7 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
               title: const Text('用本程序打开文本文件'),
               subtitle: Text(
-                _fileAssociationMessage ?? '在资源管理器里右键文本文件时选择「用 DoBuilder 打开」。',
+                _fileAssociationMessage ?? '在资源管理器里右键文本文件时选择「用 LGroup 打开」。',
                 style: TextStyle(
                   fontSize: AppTextSizes.small,
                   height: 1.5,

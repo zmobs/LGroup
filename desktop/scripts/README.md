@@ -4,7 +4,7 @@
 
 | 脚本 | 平台 | 产物 | 用途 |
 | --- | --- | --- | --- |
-| `build_release.bat` | Windows | `dist/DoBuilder-release/` + `.zip` | 正式发布包（含 config，保留 user data） |
+| `build_release.bat` | Windows | `dist/LGroup-release/` + `.zip` | 正式发布包（含 config，保留 user data） |
 | `build_debug.bat` | Windows | `build/windows/x64/runner/Debug` | 调试构建 |
 | `build_windows.ps1` | Windows | `build/windows/x64/runner/Release` | 构建 + 可选打包 worker |
 | `package_worker_windows.ps1` | Windows | `<Release>/worker/windows/` | 按 `worker_release.json` 复制并校验 worker |

@@ -2,7 +2,7 @@
 
 审查对象：[openBitFun/OpenBitFun](https://github.com/openBitFun/OpenBitFun)（Rust workspace + NSH UI，`main` 分支，2026-12-18 抓取）。
 
-审查目的：对比"调用多台终端设备能力"的产品模型，重点回答"对方怎么实现远程关机"，并据此列出 DoBuilder 当前的不足与改造建议。
+审查目的：对比"调用多台终端设备能力"的产品模型，重点回答"对方怎么实现远程关机"，并据此列出 LGroup 当前的不足与改造建议。
 
 > 说明：本仓库约 390 MB，完整克隆与 tarball 下载在本机网络下均中断，结论基于 GitHub API 抓取的仓库文档与分层 `AGENTS.md`、以及 `docs/architecture/**` 原文。凡属架构推断的地方都已标注「推断」。
 
@@ -12,7 +12,7 @@
 
 1. **竞品没有"远程关机"这个专用能力。** 它没有 power / system 类 crate，`computer-use` 明确写明「锁屏主机不唤醒、不解锁」。电源操作在它那里等价于「远程 Agent 在目标机上执行一条 shell 命令」，安全性完全由**权限信箱 + 审批策略**保证，而不是由"关机"这个动作本身的元数据保证。
 2. 它的核心竞争力不在"动作多"，而在**分布式运行时的可靠性契约**：目标端持有 job / 会话 / 权限信箱 / 事件日志，控制端只做提交与按 cursor 观察；目标离线直接失败、不排队；提交响应丢失有 `submission_unknown` 可对账；目标重启**不重放** prompt，避免工具副作用重复。
-3. DoBuilder 的方向（专用能力 + 双重白名单 + 两段人工确认 + 参数级 schema）**在可限制性上强于竞品的通用 shell**，这次远程关机卡死也印证了这一点：问题不在"要不要专用能力"，而在**确认链路的持久性、失败可见性、能力协商**这三块做薄了。
+3. LGroup 的方向（专用能力 + 双重白名单 + 两段人工确认 + 参数级 schema）**在可限制性上强于竞品的通用 shell**，这次远程关机卡死也印证了这一点：问题不在"要不要专用能力"，而在**确认链路的持久性、失败可见性、能力协商**这三块做薄了。
 4. 最该补的五件事（按优先级）：
    - P0 确认状态要**持久、幂等、可跨重启恢复**（现在是服务端消息 + 内存 `Map` + 客户端内存 `Completer`）。
    - P0 **禁止假成功**要成为全仓规则（macOS detached 那类问题已修，但缺规则化与测试守护）。
@@ -107,7 +107,7 @@ Rust workspace，依赖自上而下六层（`AGENTS-CN.md`）：
 
 与我们的差别可以一句话概括：**它是"通用命令 + 通用审批"，我们是"专用能力 + 专用审批"**。两种都能达成目的，但各自缺的东西不同：
 
-| | 竞品（通用 shell） | DoBuilder（专用能力） |
+| | 竞品（通用 shell） | LGroup（专用能力） |
 |---|---|---|
 | 参数可限制性 | 弱：一条 shell 里什么都能干 | 强：`action` 枚举、`delaySeconds` 10~600 夹取 |
 | 审批语义 | 强：三档显式策略 + 目标端信箱 + 幂等答复 | 中：两段人工确认，但状态活在内存与消息表 |
@@ -121,7 +121,7 @@ Rust workspace，依赖自上而下六层（`AGENTS-CN.md`）：
 
 ## 4. 逐项对比
 
-| 维度 | OpenBitFun | DoBuilder 现状 | 差距 |
+| 维度 | OpenBitFun | LGroup 现状 | 差距 |
 |---|---|---|---|
 | 能力模型 | 通用 ExecCommand + 工具组 | `system.power` 等专用 capability，`capability_core` 统一 spec | 我们限制更细，方向正确 |
 | 确认位置 | 目标端权限信箱（持久、幂等） | 服务端消息卡 + `botConfirmOrigins`（内存）+ 客户端 `_pendingConfirms`（内存） | **确认状态不持久，重启即丢** |
@@ -142,13 +142,13 @@ Rust workspace，依赖自上而下六层（`AGENTS-CN.md`）：
 
 ### P0-1 确认状态不持久
 
-- 服务端：确认卡是 `messages` 表里的一条 `kind=confirm`；「哪条连接在等这张卡」存在 `botConfirmOrigins`（[server/src/room.ts](file:///d:/DQQ/DoBuilder/server/src/room.ts) 的 `rememberBotConfirmOrigin` / `handleBotConfirmResponse`）——**纯内存**，Room 被驱逐或部署即丢。
-- 执行端：`RemoteBotAgent._pendingConfirms` / `_pendingConfirmDetails` 也是内存 `Map`（[remote_bot_agent.dart](file:///d:/DQQ/DoBuilder/packages/app_kit/lib/services/chat/remote_bot_agent.dart)），分身重启后这张卡就再也对不上号。
+- 服务端：确认卡是 `messages` 表里的一条 `kind=confirm`；「哪条连接在等这张卡」存在 `botConfirmOrigins`（[server/src/room.ts](file:///d:/DQQ/LGroup/server/src/room.ts) 的 `rememberBotConfirmOrigin` / `handleBotConfirmResponse`）——**纯内存**，Room 被驱逐或部署即丢。
+- 执行端：`RemoteBotAgent._pendingConfirms` / `_pendingConfirmDetails` 也是内存 `Map`（[remote_bot_agent.dart](file:///d:/DQQ/LGroup/packages/app_kit/lib/services/chat/remote_bot_agent.dart)），分身重启后这张卡就再也对不上号。
 - 后果：用户点了卡、执行端却已不认识这张卡；或者执行端在等、卡片已被清掉。竞品把权限信箱放在**目标端并持久化**，正是为了消灭这个窗口。
 
 ### P0-2 假成功/静默丢弃还没有成为规则
 
-- 已修的两处：macOS `detached osascript` 丢 stderr 后仍回执成功（[system_power.dart](file:///d:/DQQ/DoBuilder/packages/app_kit/lib/services/chat/system_power.dart)）；确认卡过期点击被服务端静默 `return`（[room.ts](file:///d:/DQQ/DoBuilder/server/src/room.ts)）。
+- 已修的两处：macOS `detached osascript` 丢 stderr 后仍回执成功（[system_power.dart](file:///d:/DQQ/LGroup/packages/app_kit/lib/services/chat/system_power.dart)）；确认卡过期点击被服务端静默 `return`（[room.ts](file:///d:/DQQ/LGroup/server/src/room.ts)）。
 - 未覆盖：Linux worker helper 缺失时回退直调 `shutdown`（可读到失败，较好），但 `runtime`/`app.invoke` 等路径仍存在"受理即成功"的表述；建议在 `doc/architecture.md` 立一条硬规则：**任何远程动作的回执必须区分「已受理」与「已执行」**，并在测试里守。
 
 ### P0-3 缺"执行前提"能力上报
@@ -167,7 +167,7 @@ Rust workspace，依赖自上而下六层（`AGENTS-CN.md`）：
 
 ### P1-1 审批策略语义不全
 
-我们有 `alwaysConfirm` / `firstConfirmThenGrant` / `alwaysAllow`，但缺竞品那种显式的 **`reject-and-report`（无人在线时直接失败关闭）**。当前无头 worker 的 `confirmer == null` 已经等价于 fail closed（[bot_capabilities.dart](file:///d:/DQQ/DoBuilder/packages/app_kit/lib/services/chat/bot_capabilities.dart)），但没有暴露成策略名，用户无法预期"我这台无头机会不会直接拒"。
+我们有 `alwaysConfirm` / `firstConfirmThenGrant` / `alwaysAllow`，但缺竞品那种显式的 **`reject-and-report`（无人在线时直接失败关闭）**。当前无头 worker 的 `confirmer == null` 已经等价于 fail closed（[bot_capabilities.dart](file:///d:/DQQ/LGroup/packages/app_kit/lib/services/chat/bot_capabilities.dart)），但没有暴露成策略名，用户无法预期"我这台无头机会不会直接拒"。
 
 ### P1-2 缺持久审计
 
@@ -230,11 +230,11 @@ Rust workspace，依赖自上而下六层（`AGENTS-CN.md`）：
 - `src/crates/execution/tool-execution/AGENTS.md`：`ExecCommand` 与 `shell-analysis`，权限决策留在 Core。
 - `docs/architecture/product-control-plane.md`：peer 命令需要运行时效果时「由 peer 自己的界面确认，没有可用界面时明确失败并回滚」。
 
-DoBuilder（本文引用的位置）：
+LGroup（本文引用的位置）：
 
-- [server/src/room.ts](file:///d:/DQQ/DoBuilder/server/src/room.ts)：审批卡、设备确认卡、`botConfirmOrigins`、`expireConfirms`。
-- [remote_bot_agent.dart](file:///d:/DQQ/DoBuilder/packages/app_kit/lib/services/chat/remote_bot_agent.dart)：`_requestWriteConfirm`、`_confirmTimeout`、`_FinishedTaskReply`、`agentStepWaitBudget`。
-- [bot_capabilities.dart](file:///d:/DQQ/DoBuilder/packages/app_kit/lib/services/chat/bot_capabilities.dart)：`system.power` 执行分支与写确认。
-- [system_power.dart](file:///d:/DQQ/DoBuilder/packages/app_kit/lib/services/chat/system_power.dart)：macOS helper 优先与回退排期。
-- [system_power.dart(app_core)](file:///d:/DQQ/DoBuilder/packages/app_core/lib/src/system_power.dart)：命令构造与 helper 路径常量。
-- [bot_write_policy.dart](file:///d:/DQQ/DoBuilder/packages/app_kit/lib/services/chat/bot_write_policy.dart)：`alwaysConfirmActionIds` / `everyTimeConfirmActionIds`。
+- [server/src/room.ts](file:///d:/DQQ/LGroup/server/src/room.ts)：审批卡、设备确认卡、`botConfirmOrigins`、`expireConfirms`。
+- [remote_bot_agent.dart](file:///d:/DQQ/LGroup/packages/app_kit/lib/services/chat/remote_bot_agent.dart)：`_requestWriteConfirm`、`_confirmTimeout`、`_FinishedTaskReply`、`agentStepWaitBudget`。
+- [bot_capabilities.dart](file:///d:/DQQ/LGroup/packages/app_kit/lib/services/chat/bot_capabilities.dart)：`system.power` 执行分支与写确认。
+- [system_power.dart](file:///d:/DQQ/LGroup/packages/app_kit/lib/services/chat/system_power.dart)：macOS helper 优先与回退排期。
+- [system_power.dart(app_core)](file:///d:/DQQ/LGroup/packages/app_core/lib/src/system_power.dart)：命令构造与 helper 路径常量。
+- [bot_write_policy.dart](file:///d:/DQQ/LGroup/packages/app_kit/lib/services/chat/bot_write_policy.dart)：`alwaysConfirmActionIds` / `everyTimeConfirmActionIds`。

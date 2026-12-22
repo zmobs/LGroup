@@ -252,7 +252,7 @@ class ProjectCapability {
   /// 时按 `build.<environment>` 解析到生命周期里的对应环境构建。
   final String environment;
 
-  /// serve 能力托管的静态目录（相对工程根或绝对）；配置后由 DoBuilder 内置服务器提供，无需外部脚本。
+  /// serve 能力托管的静态目录（相对工程根或绝对）；配置后由 LGroup 内置服务器提供，无需外部脚本。
   final String staticRoot;
 
   /// 是否按源码指纹跳过重复执行；构建类默认开启。
@@ -295,7 +295,7 @@ class ProjectCapability {
 
   /// serve / run 的内置运行器 id（清单里的 `runner` 字段，如 `flutter-web`）。
   ///
-  /// 与 [script] 互斥：配了运行器就由 DoBuilder 负责检测工具链、构造命令和
+  /// 与 [script] 互斥：配了运行器就由 LGroup 负责检测工具链、构造命令和
   /// 等待就绪，不需要工程自带脚本。可用类型见 `models/serve_runner.dart`。
   final String runnerId;
 
@@ -313,7 +313,7 @@ class ProjectCapability {
   bool get usesBuiltInServer =>
       kind == CapabilityKind.serve && staticRoot.trim().isNotEmpty;
 
-  /// serve / run 配了内置运行器：由 DoBuilder 起进程，不需要脚本。
+  /// serve / run 配了内置运行器：由 LGroup 起进程，不需要脚本。
   bool get usesRunner =>
       (kind == CapabilityKind.serve || kind == CapabilityKind.run) &&
       runnerId.trim().isNotEmpty;
@@ -737,7 +737,7 @@ class ArtifactTarget {
 /// 「生命周期·产物」声明：按本地 HEAD 去 GitHub 查有没有对应的运行与产物。
 ///
 /// 只读观测配置，不触发构建也不下载。来源、工作流与目标平台都由工程清单声明，
-/// DoBuilder 不猜 workflow / job 的平台含义；本地构建的「构建」维度与此独立。
+/// LGroup 不猜 workflow / job 的平台含义；本地构建的「构建」维度与此独立。
 class ArtifactsLifecycle {
   const ArtifactsLifecycle({
     this.source = ArtifactSource.githubActions,
@@ -830,7 +830,7 @@ class ArtifactsLifecycle {
 
 /// 远端版本信息的取数方式。
 ///
-/// DoBuilder 对两者都只做「HTTP GET 一个返回 JSON 的地址」，差别只在语义与
+/// LGroup 对两者都只做「HTTP GET 一个返回 JSON 的地址」，差别只在语义与
 /// 校验，比对逻辑完全一致：`file` 指向静态 `version.json`，`endpoint` 指向
 /// 服务端版本接口。
 enum RemoteVersionScheme {
@@ -871,7 +871,7 @@ class RemoteVersion {
 
   final RemoteVersionScheme scheme;
 
-  /// 可直接 GET 的完整地址；DoBuilder 不猜路径，地址即真源。
+  /// 可直接 GET 的完整地址；LGroup 不猜路径，地址即真源。
   final String url;
 
   /// 从返回体读取 commit 的键名，默认 `commit`。
@@ -885,7 +885,7 @@ class RemoteVersion {
   final bool enabled;
 
   /// 手动部署入口网页（如 GitHub Actions 的 workflow 页面）；为空表示该工程
-  /// 不支持手动触发部署，界面不显示入口。DoBuilder 只负责打开，不代为触发。
+  /// 不支持手动触发部署，界面不显示入口。LGroup 只负责打开，不代为触发。
   final String manualUrl;
 
   static RemoteVersion? fromJson(Object? raw) {

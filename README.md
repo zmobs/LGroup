@@ -1,6 +1,6 @@
 # LGroup
 
-DoBuilder 主终端仓库（公开）：Flutter 桌面端 + 鸿蒙主终端 + 20 个共享纯 Dart 包。
+LGroup 主终端仓库（公开）：Flutter 桌面端 + 鸿蒙主终端 + 20 个共享纯 Dart 包。
 
 ```
 LGroup/

@@ -549,7 +549,7 @@ class _AppAdvancedSettingsPanelState extends State<AppAdvancedSettingsPanel> {
                         if (!_definition.managedInstall) ...<Widget>[
                           const SizedBox(height: AppSpacing.md),
                           Text(
-                            '由系统安装；DoBuilder 只负责检测与启动，不归档安装包。',
+                            '由系统安装；LGroup 只负责检测与启动，不归档安装包。',
                             style: TextStyle(
                               fontSize: AppTextSizes.small,
                               color: scheme.onSurfaceVariant,

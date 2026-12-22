@@ -49,7 +49,7 @@
 ## 3. 数据布局
 
 ```text
-%APPDATA%/DoBuilder/data/
+%APPDATA%/LGroup/data/
 ├── library/
 │   ├── objects/
 │   │   └── <sha256前2位>/<sha256第3-4位>/<sha256>.<ext>

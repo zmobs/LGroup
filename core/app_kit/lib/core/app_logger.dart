@@ -163,7 +163,7 @@ class AppLogger {
         // _writeFailureReported 防止刷屏：每条日志都失败时只报一次。
         if (!_writeFailureReported) {
           _writeFailureReported = true;
-          stderr.writeln('[DoBuilder][AppLogger] 日志写入失败，本次运行仅保留内存日志：$error');
+          stderr.writeln('[LGroup][AppLogger] 日志写入失败，本次运行仅保留内存日志：$error');
         }
       }
     }
@@ -216,7 +216,7 @@ class AppLogger {
       }
       await File(p.join(directory.path, '$base.log')).rename(logPath(1).path);
     } catch (error) {
-      stderr.writeln('[DoBuilder][AppLogger] 日志轮转失败：$error');
+      stderr.writeln('[LGroup][AppLogger] 日志轮转失败：$error');
     }
   }
 

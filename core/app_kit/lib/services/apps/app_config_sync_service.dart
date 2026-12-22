@@ -123,7 +123,7 @@ class AppConfigSyncService {
               'x-terminal-token': credentials.token,
               'content-type': 'application/json',
               'accept': 'application/json',
-              'user-agent': 'DoBuilder/1.0',
+              'user-agent': 'LGroup/1.0',
             },
             body: jsonEncode(<String, Object?>{
               'enabled': enabled,

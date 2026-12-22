@@ -142,7 +142,7 @@ class DeviceIdentityService {
   static String _safeName(String raw) {
     final text = raw.trim().replaceAll(RegExp(r'[*?"<>|]'), '-');
     if (text.isEmpty) {
-      return 'DoBuilder 设备';
+      return 'LGroup 设备';
     }
     return text.length <= 48 ? text : text.substring(0, 48);
   }

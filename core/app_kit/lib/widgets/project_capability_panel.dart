@@ -519,7 +519,7 @@ class _ProjectCapabilityPanelState extends State<ProjectCapabilityPanel> {
           const SizedBox(height: 8),
           Text(
             '在工程根创建 .dobuilder/capabilities.json，声明 build / run / serve / open / publish '
-            '能力，DoBuilder 就会在这里显示对应入口。',
+            '能力，LGroup 就会在这里显示对应入口。',
             style: TextStyle(
               fontSize: AppTextSizes.small,
               height: 1.6,
