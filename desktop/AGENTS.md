@@ -100,6 +100,12 @@ YYYY-MM-DD HH:MM:SS.mmm [级别] [模块Tag] 消息
 - 质量门禁：`./tool/check.ps1`（format + analyze + test），CI 见 `.github/workflows/ci.yaml`。
 - 文档：`doc/architecture.md`、`doc/engineering-module.md`。
 
+## 命名约定（LGroup 改名后）
+
+- 品牌与界面文案统一叫 **LGroup**；应用主类 `LGroupApp`，Dart 包前缀 `lgroup_`（如 `lgroup_app_kit`），主程序包 `lgroup`。
+- Windows 产物：`lgroup.exe`（主程序）、`lgroup_manage.exe`（管理台）。改了 `BINARY_NAME` / `project()` 后必须删掉 `build/windows` 再构建，否则旧 CMakeCache 里的 `$<TARGET_FILE_DIR:旧名>` 会让生成步骤直接失败。
+- **有意未改**：数据目录（`%APPDATA%\DoBuilder`、`~/.do_builder`、`do_builder.db`）、加密派生串（`DoBuilder/secret/v1` 等）、`MethodChannel` 名（`dobuilder/*`）、开机自启/文件关联注册名（`DoBuilder.TextEditor`、AUMID `DoBuilder.Reminder`）、插件 id（`com.dobuilder.*`）、鸿蒙 bundleName（`com.dobuilder.primary`）、macOS bundle id（`com.dobuilder.app`）、worker 侧二进制与服务名（`dobuilder-agent`）、`DOBUILDER_*` 环境变量、云端 Worker/D1/R2 物理名与域名。改这些要连带做数据/身份迁移，单独评估。
+
 ## 开发约定
 
 - **导航分区单一数据源**：新增/调整一级导航只改 `lib/core/nav_sections.dart`。
@@ -283,7 +289,7 @@ Flutter 的「提醒」（内核仍叫提醒中心）只是它的一个客户端
   三平台产物；配置与产物去向见 `doc/satellite-ci.md`。本地打包按
   `scripts/worker_release.json` 锁定的 commit 校验，换版本要同步该字段。
 - 无头运行时是纯 Dart 单包（worker 仓库的 `agent/`，不 import Flutter、不读主力端数据层）：
-  - 公共入口 `agent/lib/dobuilder_agent.dart`；宿主只引用这个入口，不直接 import `src/`。
+  - 公共入口 `agent/lib/lgroup_agent.dart`；宿主只引用这个入口，不直接 import `src/`。
   - `agent/lib/src/` 按协议、连接、能力、控制面、凭据、日志分文件。
   - 能力通过 `AgentCapability` 注入：core 负责协议、连接、白名单与回报，具体动作
     （应用、提醒、插件、工程）由宿主在构造 `AgentCapabilities` 时注册。
@@ -473,7 +479,7 @@ Flutter 的「提醒」（内核仍叫提醒中心）只是它的一个客户端
   ```
   构建：`flutter build windows --release`（产物在 `admin_console/build/windows/x64/runner/Release/`）。
 
-- **统一管理台 `manage_console/`（包名 `dobuilder_manage`）**取代上面的认证器
+- **统一管理台 `manage_console/`（包名 `lgroup_manage`）**取代上面的认证器
   重置工具：owner 账号（邮箱 + TOTP）登录后管理「本机应用设置」「插件市场」
   「账号与审计」，其中插件页只读浏览市场目录与发布。设计见 `doc/manage-console-plan.md`。
   - 主界面插件页保留「插件市场」「插件管理」入口：前者从市场下载安装/更新插件，
