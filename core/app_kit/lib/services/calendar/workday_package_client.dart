@@ -268,8 +268,7 @@ String _checksumOf(Object? payload) {
 
 String workdayPayloadChecksum(Object? payload) => _checksumOf(payload);
 
-List<int> _sha256Digest(List<int> bytes) =>
-    crypto.sha256.convert(bytes).bytes;
+List<int> _sha256Digest(List<int> bytes) => crypto.sha256.convert(bytes).bytes;
 
 String _hex(List<int> bytes) =>
     bytes.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();

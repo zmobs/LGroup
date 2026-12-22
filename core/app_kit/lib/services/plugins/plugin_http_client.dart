@@ -78,9 +78,7 @@ Future<PluginHttpResponse> fetchPluginHttpPost(
       ..body = body;
     final streamed = await httpClient.send(request).timeout(timeout);
     if (streamed.statusCode >= 300 && streamed.statusCode < 400) {
-      throw StateError(
-        '插件网络请求不允许重定向（HTTP ${streamed.statusCode}）',
-      );
+      throw StateError('插件网络请求不允许重定向（HTTP ${streamed.statusCode}）');
     }
     final bytes = await _readLimited(
       streamed.stream,

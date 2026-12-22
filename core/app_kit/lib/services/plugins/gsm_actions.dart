@@ -135,10 +135,7 @@ class GsmConfigSetHandler extends _GsmHandler {
     await GsmConfigStore(context.dataDirectory).save(config);
     return PluginActionResult(
       state: <String, Object?>{'config': config.toJson()},
-      form: <String, Object?>{
-        ...config.toJson(),
-        'configured': true,
-      },
+      form: <String, Object?>{...config.toJson(), 'configured': true},
       toast: '连接配置已保存',
     );
   }
@@ -258,9 +255,7 @@ class GsmCreateHandler extends _GsmHandler {
   ) async {
     final id = '${params['id'] ?? ''}'.trim();
     if (!RegExp(r'^[a-z][a-z0-9_-]{1,40}$').hasMatch(id)) {
-      return PluginActionResult.failure(
-        '应用 id 必须匹配 ^[a-z][a-z0-9_-]{1,40}\$',
-      );
+      return PluginActionResult.failure('应用 id 必须匹配 ^[a-z][a-z0-9_-]{1,40}\$');
     }
     final port = _intOr(params['port'], 0);
     if (port < 0 || port > 65535) {
@@ -402,10 +397,7 @@ class GsmLogsHandler extends _GsmHandler {
     final map = data is Map ? data : const <String, Object?>{};
     return PluginActionResult(
       state: <String, Object?>{
-        'logs': <String, Object?>{
-          'id': map['id'],
-          'output': map['output'],
-        },
+        'logs': <String, Object?>{'id': map['id'], 'output': map['output']},
         'lastJson': const JsonEncoder.withIndent('  ').convert(result),
       },
     );

@@ -101,9 +101,7 @@ class _VisionPointCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(10),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: samples.length > 1
-            ? () => _showMetricsDialog(context)
-            : null,
+        onTap: samples.length > 1 ? () => _showMetricsDialog(context) : null,
         child: Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
@@ -186,7 +184,11 @@ class _VisionPointCard extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      _footerText(stale: stale, snapshot: snapshot, nextDue: nextDue),
+                      _footerText(
+                        stale: stale,
+                        snapshot: snapshot,
+                        nextDue: nextDue,
+                      ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -305,7 +307,11 @@ class _MetricRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
         children: [
-          Icon(Icons.circle, size: 8, color: _colorForSeverity(severity, scheme)),
+          Icon(
+            Icons.circle,
+            size: 8,
+            color: _colorForSeverity(severity, scheme),
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Text(

@@ -219,9 +219,7 @@ class WorkdayCalendarService extends ChangeNotifier {
             ..checksum = package.checksum
             ..version = package.data.version
             ..lastCheckedAtMs = now.millisecondsSinceEpoch
-            ..nextAttemptAtMs = now
-                .add(_checkInterval)
-                .millisecondsSinceEpoch;
+            ..nextAttemptAtMs = now.add(_checkInterval).millisecondsSinceEpoch;
           await _writeMeta(directory, meta);
           _loaded = true;
           notifyListeners();
@@ -236,22 +234,15 @@ class WorkdayCalendarService extends ChangeNotifier {
           meta
             ..etag = result.etag ?? meta.etag
             ..lastCheckedAtMs = now.millisecondsSinceEpoch
-            ..nextAttemptAtMs = now
-                .add(_checkInterval)
-                .millisecondsSinceEpoch;
+            ..nextAttemptAtMs = now.add(_checkInterval).millisecondsSinceEpoch;
           await _writeMeta(directory, meta);
           return result;
         case WorkdayPackageStatus.unavailable:
         case WorkdayPackageStatus.busy:
           _lastSyncError = result.message ?? '数据包同步失败';
-          meta.nextAttemptAtMs = now
-              .add(_failureRetry)
-              .millisecondsSinceEpoch;
+          meta.nextAttemptAtMs = now.add(_failureRetry).millisecondsSinceEpoch;
           await _writeMeta(directory, meta);
-          AppLogger.instance.debug(
-            _tag,
-            '检查法定工作日数据包失败：$_lastSyncError',
-          );
+          AppLogger.instance.debug(_tag, '检查法定工作日数据包失败：$_lastSyncError');
           return result;
       }
     } catch (error, stackTrace) {

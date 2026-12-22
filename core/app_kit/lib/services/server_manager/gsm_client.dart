@@ -83,17 +83,12 @@ class GsmClient {
     final aad = '${config.appId}|${config.keyVersion}|$timestamp|req';
     final plaintext = utf8.encode(jsonEncode(payload));
     final sealed = await _seal(key, aad, plaintext);
-    final response = await _send(
-      'POST',
-      _uri(path),
-      <String, String>{
-        'X-GSM-App-Id': config.appId,
-        'X-GSM-Key-Version': '${config.keyVersion}',
-        'X-GSM-Timestamp': '$timestamp',
-        'Content-Type': 'text/plain; charset=utf-8',
-      },
-      utf8.encode(base64Encode(sealed)),
-    );
+    final response = await _send('POST', _uri(path), <String, String>{
+      'X-GSM-App-Id': config.appId,
+      'X-GSM-Key-Version': '${config.keyVersion}',
+      'X-GSM-Timestamp': '$timestamp',
+      'Content-Type': 'text/plain; charset=utf-8',
+    }, utf8.encode(base64Encode(sealed)));
     if (_looksLikeJson(response.bytes)) {
       final decoded = _decodeJson(response.bytes);
       if (decoded['ok'] == false) {
@@ -111,9 +106,11 @@ class GsmClient {
       return decoded;
     }
     final respAad = '${config.appId}|${config.keyVersion}|$timestamp|resp';
-    final opened = await _open(key, respAad, base64Decode(
-      utf8.decode(response.bytes).trim(),
-    ));
+    final opened = await _open(
+      key,
+      respAad,
+      base64Decode(utf8.decode(response.bytes).trim()),
+    );
     final decoded = _decodeJson(opened);
     if (decoded['ok'] == false) {
       throw GsmException(
@@ -154,11 +151,7 @@ class GsmClient {
     return builder.takeBytes();
   }
 
-  Future<Uint8List> _open(
-    Uint8List key,
-    String aad,
-    List<int> raw,
-  ) async {
+  Future<Uint8List> _open(Uint8List key, String aad, List<int> raw) async {
     if (raw.length < _nonceBytes + _macBytes) {
       throw const GsmException('decrypt_failed', '响应密文过短');
     }
@@ -206,8 +199,11 @@ class GsmClient {
     final client = HttpClient()
       ..connectionTimeout = Duration(seconds: config.timeoutSeconds);
     if (config.insecureTls) {
-      client.badCertificateCallback =
-          (X509Certificate cert, String host, int port) => true;
+      client.badCertificateCallback = (
+        X509Certificate cert,
+        String host,
+        int port,
+      ) => true;
     }
     try {
       final request = await client.openUrl(method, uri);

@@ -728,7 +728,11 @@ final class QuickJsPluginScriptEngine
     if (reason != null) {
       throw StateError('网络请求被拒绝：$reason');
     }
-    final body = _requireString(arguments['body'], 'body', max: 2 * 1024 * 1024);
+    final body = _requireString(
+      arguments['body'],
+      'body',
+      max: 2 * 1024 * 1024,
+    );
     final fetcher = config.httpPostFetcher;
     if (fetcher == null) {
       throw StateError('宿主没有提供 POST 网络出口');
