@@ -773,3 +773,27 @@ flutter test test/ui_conventions_gate_test.dart   # 门禁用例，期望全过
   `doc/ui-conventions.md` §2 术语表与 §6.1 门禁、`AGENTS.md`。
 - 内核名保留：`reminder_core` 包、CLI「提醒中心 CLI」、能力 `builtin.*` 与文档标题不改
   （界面叫法与内部名分离）；架构文档「云端模块」是技术术语，不随分组改名。
+
+## 10. 2026-12-22 UI 阶段 1：语义文本样式 + 间隙 token + 门禁扩两条 + 骨架屏
+
+> 背景：UI 审查发现 token 只覆盖了页面级——字号虽已零硬编码，但内联 `TextStyle(`
+> 1049 处、`SizedBox` 数字 877 处，字重／颜色／微间距仍在各页面手写；加载态只有转圈，
+> 无骨架屏。本节只做「增量约束 + 组件」，不迁移存量页面。
+
+- **新增** `core/app_kit/lib/core/app_text_styles.dart`：语义样式 `pageTitle` /
+  `sectionTitle` / `cardTitle` / `body` / `bodyStrong` / `bodyMuted` / `small` /
+  `caption` / `label` / `code` / `numeric`，字号＋字重＋行高＋颜色一次给全；
+  颜色取语义色，不再叠 `withValues(alpha:)`。
+- **新增** `AppGap`（`design_tokens.dart`）：`.xxs`–`.xxl` 七档，替代 `SizedBox` 数字。
+- **新增** `core/app_kit/lib/widgets/app_skeleton.dart`：`AppSkeleton` /
+  `AppSkeletonPulse`（单子树一个 ticker，尊重系统「减少动画」）/ `AppSkeletonList` /
+  `AppSkeletonCard`，列表加载态用它替整屏转圈。
+- **门禁扩两条**（`tool/ui_conventions_scanner.dart`）：`text-style-literal`（预算 1049）、
+  `sizedbox-literal`（预算 877）。按**全仓总数**锁基线，新增一处即红；每迁移一批把
+  `uiStyleBudget` 调小，目标降到 0。统计豁免 `app_text_styles.dart` 与 `theme.dart`。
+- **文档**：`doc/ui-conventions.md` §1.1 token 表、§1.2 硬性规则 6–8、§1.3 现状、
+  §4.3 加载态、§6.1 门禁表、§7 相关文件同步。
+- **验证**：`dart format` 通过；`flutter analyze`（desktop）No issues found；
+  `flutter test test/ui_conventions_gate_test.dart` 7 条全过（新增预算用例）。
+- **未做（下一阶段）**：存量页面迁移（语义样式替换 1049 处、数字间隙替换 877 处）、
+  骨架屏接入项目列表 / 日记列表 / 插件市场 / 终端列表。

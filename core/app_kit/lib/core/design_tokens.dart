@@ -38,6 +38,36 @@ class AppRadii {
   static const double pill = 999;
 }
 
+/// 统一间隙：替代 `SizedBox(width|height: 数字)`。
+///
+/// 只接受 [AppSpacing] 的档位，避免出现 6 / 10 / 18 这类一次性数字：
+///
+/// ```dart
+/// Column(
+///   children: [
+///     Text('标题'),
+///     const AppGap.sm(),
+///     Text('说明'),
+///   ],
+/// )
+/// ```
+class AppGap extends StatelessWidget {
+  const AppGap(this.size, {super.key});
+
+  const AppGap.xxs({super.key}) : size = AppSpacing.xxs;
+  const AppGap.xs({super.key}) : size = AppSpacing.xs;
+  const AppGap.sm({super.key}) : size = AppSpacing.sm;
+  const AppGap.md({super.key}) : size = AppSpacing.md;
+  const AppGap.lg({super.key}) : size = AppSpacing.lg;
+  const AppGap.xl({super.key}) : size = AppSpacing.xl;
+  const AppGap.xxl({super.key}) : size = AppSpacing.xxl;
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(width: size, height: size);
+}
+
 /// 全应用统一使用的字体族。
 class AppFonts {
   const AppFonts._();

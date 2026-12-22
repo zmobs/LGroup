@@ -94,4 +94,28 @@ const c = TextStyle(fontSize: 14);
     ).where((violation) => violation.rule == 'hardcoded-font-size');
     expect(violations, hasLength(1));
   });
+
+  test('内联样式字面量不超过预算（只许下降）', () {
+    final actual = sumStyleLiterals([
+      Directory('lib'),
+      Directory('../core/app_kit/lib'),
+    ]);
+    final overBudget = <String>[];
+    for (final entry in uiStyleBudget.entries) {
+      final value = actual[entry.key] ?? 0;
+      if (value > entry.value) {
+        overBudget.add(
+          '${entry.key}: 实际 $value 处，预算 ${entry.value} 处，'
+          '新增 ${value - entry.value} 处',
+        );
+      }
+    }
+    expect(
+      overBudget.join('\n'),
+      isEmpty,
+      reason:
+          'TextStyle( 用 AppTextStyles，SizedBox 数字用 AppGap / AppSpacing；'
+          '确实清理了存量就把 tool/ui_conventions_scanner.dart 的 uiStyleBudget 调小',
+    );
+  });
 }

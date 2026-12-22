@@ -35,7 +35,34 @@ const Map<String, String> uiConventionRules = {
   'hardcoded-font-size': '字号必须引用 AppTextSizes，不得写死数字',
   'page-padding-literal': '页面外层 Padding 统一用 AppSpacing.pagePadding',
   'print-statement': '禁止 print，日志统一走 core/app_logger.dart',
+  'text-style-literal': '文字样式统一用 core/app_text_styles.dart 的语义样式',
+  'sizedbox-literal': '间隙统一用 AppGap / AppSpacing，不要写 SizedBox 数字',
 };
+
+/// 内联样式字面量的存量预算：只许下降，不许上涨。
+///
+/// 两类量都太大，一上来清零做不完，所以按「全仓总数」锁定基线：新增任何一处
+/// 都会让 `scanStyleBudgets` 报错。每迁移一批存量就手改这里的数字（只能改小），
+/// 目标是把两项都降到 0。
+///
+/// - `text-style-literal`：`TextStyle(` 出现次数（不含 `lib/core/app_text_styles.dart`
+///   与 `lib/core/theme.dart` 这两处定义/主题入口）。
+/// - `sizedbox-literal`：`SizedBox(width|height: 数字)` 出现次数。
+const Map<String, int> uiStyleBudget = {
+  'text-style-literal': 1049,
+  'sizedbox-literal': 877,
+};
+
+/// 参与样式预算统计时豁免的文件（定义处与主题入口）。
+const Set<String> styleLiteralAllowList = {
+  'lib/core/app_text_styles.dart',
+  'lib/core/theme.dart',
+};
+
+final RegExp _textStyleLiteral = RegExp(r'\bTextStyle\s*\(');
+final RegExp _sizedBoxLiteral = RegExp(
+  r'\bSizedBox\s*\(\s*(?:const\s+)?(?:width|height)\s*:\s*\d',
+);
 
 /// 硬编码字号的存量基线：按文件计数，超过即视为新增违规。
 ///
@@ -228,6 +255,40 @@ List<UiConventionViolation> scanSource(String relativePath, String source) {
   }
 
   return violations;
+}
+
+/// 统计一个目录下两类内联样式字面量的次数（按规则编号 → 次数）。
+///
+/// 只看去掉注释后的代码，[styleLiteralAllowList] 里的文件不计入。
+Map<String, int> countStyleLiterals(Directory dir) {
+  final counts = <String, int>{'text-style-literal': 0, 'sizedbox-literal': 0};
+  for (final file in dir.listSync(recursive: true)) {
+    if (file is! File || !file.path.endsWith('.dart')) {
+      continue;
+    }
+    if (styleLiteralAllowList.contains(_relativePath(file.path))) {
+      continue;
+    }
+    final code = _parse(file.readAsStringSync()).code;
+    counts['text-style-literal'] =
+        counts['text-style-literal']! +
+        _textStyleLiteral.allMatches(code).length;
+    counts['sizedbox-literal'] =
+        counts['sizedbox-literal']! + _sizedBoxLiteral.allMatches(code).length;
+  }
+  return counts;
+}
+
+/// 合并多个目录的样式字面量统计。
+Map<String, int> sumStyleLiterals(Iterable<Directory> dirs) {
+  final total = <String, int>{'text-style-literal': 0, 'sizedbox-literal': 0};
+  for (final dir in dirs) {
+    final counts = countStyleLiterals(dir);
+    for (final entry in counts.entries) {
+      total[entry.key] = (total[entry.key] ?? 0) + entry.value;
+    }
+  }
+  return total;
 }
 
 /// 把源文件切成「代码」与「去掉注释的源码」两份，并记下每个字符串字面量的位置。

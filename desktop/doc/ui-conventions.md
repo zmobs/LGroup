@@ -19,6 +19,8 @@
 | `AppTextSizes` | `lib/core/design_tokens.dart:49` | `caption 10`／`small 11.5`／`body 12.5`／`bodyLarge 13.5`／`title 14.5`／`titleLarge 16`／`heading 18`／`headline 22`／`display 24`／`displayLarge 30`／`displayXl 36` |
 | `AppFonts.family` | `lib/core/design_tokens.dart:39` | `Microsoft YaHei UI` |
 | `AppColors` | `lib/core/app_colors.dart` | 基础色取 `ColorScheme`；语义色（成功／警告／危险／Git 同步状态／标签色板）集中在这里 |
+| `AppTextStyles` | `lib/core/app_text_styles.dart` | 语义文本样式：`pageTitle`／`sectionTitle`／`cardTitle`／`body`／`bodyStrong`／`bodyMuted`／`small`／`caption`／`label`／`code`／`numeric`，字号＋字重＋行高＋颜色一次给全；颜色取 `onSurface`／`onSurfaceVariant`，不再叠 `withValues(alpha:)` |
+| `AppGap` | `lib/core/design_tokens.dart:44` | 间隙组件（`.xxs`–`.xxl`），替代 `SizedBox(width\|height: 数字)` |
 | `buildAppTheme` | `lib/core/theme.dart:6` | 主题唯一入口，`TextTheme` 13 个档位全部映射到 `AppTextSizes` |
 
 ### 1.2 硬性规则
@@ -28,6 +30,11 @@
 3. 圆角用 `AppRadii`，不写数字。
 4. 颜色从 `ColorScheme` / `AppColors` 取；`Color(0x…)` 只允许出现在 `app_colors.dart` 这类常量文件里。
 5. 不在页面里自建第二套 spacing／字号／颜色常量。
+6. 文字样式用 `AppTextStyles`，不要手写 `TextStyle(...)`；需要微调用 `copyWith`，
+   不要再补一遍字号／颜色。
+7. 间隙用 `AppGap`（或 `AppSpacing`），不要写 `SizedBox(width|height: 数字)`。
+8. 背景层级用 `surfaceContainerLow`／`surfaceContainerHighest` 这类语义色，
+   不要用 `withValues(alpha:)` 反复叠透明度——深色主题下对比度不可控。
 
 ### 1.3 现状（2026-12-03 实测）与例外
 
@@ -37,6 +44,8 @@
 | 硬编码 `EdgeInsets` 字面量 | `lib/screens/` 48 处、`lib/widgets/` 96 处（2026-12-03 复测） | **新代码不许加**；存量分批收敛（todo P1-5） |
 | `AppSpacing.pagePadding` 覆盖率 | 32 个 screen 里 15 个在用 | 补齐（todo P1-5） |
 | token 文件自身硬编码 | **已清零**（2026-12-03，P2-4）。`theme.dart:110` → `AppSpacing.xl`、`:95` `vertical`→`md`、`horizontal:14`→`lg 16`（+2px） | ✅ 完成 |
+| 内联 `TextStyle(` | **1049 处**（2026-12-22 实测，不含 `app_text_styles.dart`／`theme.dart`） | 只许下降：门禁按全仓预算锁死 |
+| `SizedBox(width\|height: 数字)` | **877 处**（2026-12-22 实测） | 只许下降：同上 |
 
 > **字号清零的取值说明**：原字面量 11/12/13/14 映射到 `small`/`body`/`bodyLarge`/`title`
 > 后分别是 11.5/12.5/13.5/14.5，各 **+0.5px**（`headline=22` 不变）。
@@ -183,7 +192,7 @@
 
 | 状态 | 要求 |
 | --- | --- |
-| 加载中 | 有明确指示（转圈或进度条），长操作要禁用触发按钮防重复提交 |
+| 加载中 | 有明确指示（转圈或进度条）；整屏／整列数据加载优先用 `lib/widgets/app_skeleton.dart` 的 `AppSkeletonList`／`AppSkeletonCard` 占位，避免内容到达时跳动。长操作要禁用触发按钮防重复提交 |
 | 空 | 有空状态组件（`lib/widgets/empty_state.dart`）或明确的空态文案 |
 | 错误 | 有错误提示 + 能重试；**不能用空状态冒充失败** |
 
@@ -267,11 +276,13 @@ flutter test test/<受影响文件>.dart
 | `hardcoded-font-size` | 某文件的硬编码 `fontSize` 超过基线条数 | **无**（2026-12-03 `17b710a` 已清零） |
 | `page-padding-literal` | 手写 `EdgeInsets.fromLTRB(30, 24, 30, 24)` | 无 |
 | `print-statement` | `print(...)` | 无 |
+| `text-style-literal` | 全仓 `TextStyle(` 总数超过预算（`uiStyleBudget`） | 预算 1049 处，只许下降 |
+| `sizedbox-literal` | 全仓 `SizedBox(width\|height: 数字)` 总数超过预算 | 预算 877 处，只许下降 |
 
 - 只想快速查一个目录：`dart run tool/check_ui_conventions.dart lib`
   （独立跑 dart 脚本会触发 native assets 的构建钩子，跑完可能需要 `flutter pub get` 复位依赖状态）。
-- 基线数字写在 `tool/ui_conventions_scanner.dart` 的 `hardcodedFontSizeBaseline` 与
-  `showDialogBoolAllowList` 里；清掉存量后把数字调小，门禁就会更紧。
+- 基线数字写在 `tool/ui_conventions_scanner.dart` 的 `hardcodedFontSizeBaseline`、
+  `showDialogBoolAllowList` 与 `uiStyleBudget` 里；清掉存量后把数字调小，门禁就会更紧。
 
 ---
 
@@ -279,7 +290,9 @@ flutter test test/<受影响文件>.dart
 
 | 文件 | 作用 |
 | --- | --- |
-| `lib/core/design_tokens.dart` | 间距／圆角／字号／字体 token |
+| `lib/core/design_tokens.dart` | 间距／圆角／字号／字体 token + `AppGap` |
+| `lib/core/app_text_styles.dart` | 语义文本样式唯一入口 |
+| `lib/widgets/app_skeleton.dart` | 骨架屏（`AppSkeleton`／`AppSkeletonPulse`／`AppSkeletonList`／`AppSkeletonCard`） |
 | `lib/core/theme.dart` | 主题唯一入口 |
 | `lib/core/app_colors.dart` | 颜色唯一入口 |
 | `lib/core/app_feedback.dart` | SnackBar 统一入口 |
