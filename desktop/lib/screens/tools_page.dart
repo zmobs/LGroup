@@ -26,6 +26,7 @@ import 'package:lgroup_app_kit/widgets/plugin_manager_dialog.dart';
 import 'package:lgroup_app_kit/widgets/plugin_market_dialog.dart';
 import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_page_host.dart';
 import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_script_page_host.dart';
+import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_ui_tokens.dart';
 
 /// 允许外部（例如顶部快捷入口）请求插件页打开指定插件。
 class ToolsPageController {
@@ -523,6 +524,9 @@ class _ToolsPageState extends State<ToolsPage> {
         final env = <String, Object?>{
           'role': currentTerminalRole().name,
           'platform': currentTerminalPlatform()?.id ?? '',
+          // 明暗与真实表面色：插件页也要能按当前主题调色，
+          // 以前这里只有 role/platform，`{{env.brightness}}` 永远取不到值。
+          ...pluginThemeEnv(context),
         };
         if (entry.isScriptUi) {
           final uiEngine = dispatcher is PluginScriptActionDispatcher

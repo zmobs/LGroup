@@ -150,7 +150,7 @@
 
 | token | 取值 |
 | --- | --- |
-| `gap` | `xs` `sm` `md` `lg` `xl` |
+| `gap` | `xs` `sm` `md` `lg` `xl`（不写时按 `md` = 12px） |
 | `padding` | `none` `xs` `sm` `md` `lg` `xl` |
 | `align` | `start` `center` `end` `stretch` |
 | `justify` | `start` `center` `end` `spaceBetween` |
@@ -160,6 +160,61 @@
 | `variant` | `primary` `secondary` `text` `danger` |
 
 不允许 `color`、`fontSize`、`width`、`height` 等原始样式；motto 的字体/字号属于业务值，走绑定。
+
+### 3.2.1 布局语义（`row` / `column`）
+
+这一节是 DSL 布局的**契约**，改引擎行为前先读它。
+
+- **间距**：没写 `gap` 时按 `md`（12px）排布——官方插件包与第三方包都依赖这个
+  默认值。紧凑卡片（108px）里每一处间距都要算进高度预算，卡片应显式写更小
+  的 `gap`（例如 `xs`）。
+- **行内分配**：
+  - 写了 `flex` 的子节点按权重瓜分剩余空间（`flex: 1` = 占满剩余部分）。
+  - **固定尺寸组件**（`button` / `status` / `image` / `spacer`）按自然宽度排布，
+    不参与剩余空间分配——尾部图标按钮因此贴在行尾，而不是被塞进右半区的
+    左端（落在卡片正中）。
+  - 其余组件（`text` 与各种表单控件）默认参与分配，需要收缩或换行。
+- **纵向伸展**：`column` 里的 `flex` 是**纵向**伸展，只在高度有界的容器里成立；
+  插件页是滚动容器（高度无界），此时 `flex` 会被忽略并给出警告。要控制宽度，
+  把子节点放进 `row` 并在 `row` 的子节点上写 `flex`。
+- **按钮组**：多个 `button` 放在同一行时都按自然宽度排布，不会被摊开；
+  用 `justify: end` / `spaceBetween` 决定它们贴左还是贴右。
+
+```json
+{
+  "type": "row",
+  "align": "center",
+  "gap": "sm",
+  "children": [
+    { "type": "text", "text": { "bind": "state.panel.title" }, "flex": 1 },
+    {
+      "type": "button",
+      "label": "",
+      "icon": "edit",
+      "tooltip": "编辑",
+      "variant": "text",
+      "compact": true,
+      "onTap": { "action": "dashboard.open_settings" }
+    }
+  ]
+}
+```
+
+> 这一版之前，所有没写 `flex` 的子节点都被包进弹性约束（默认权重 1），
+> 于是「标题 + 图标按钮」这种最常见的卡片头会变成：标题只占一半宽，
+> 图标按钮跑到卡片正中，正文被挤到下面去。座右铭卡片就是这个症状。
+
+### 3.2.2 颜色
+
+- `background` / `color` 接受 `#RRGGBB`，也接受 `#RRGGBBAA`（带 alpha，
+  例如 `#E1EFEB80`），便于在宿主表面上叠一层半透明强调色。
+- 宿主把**真实表面色**注入 `env`：`env.surface` / `env.surfaceContainerLow` /
+  `env.surfaceContainer` / `env.onSurface` / `env.onSurfaceVariant` /
+  `env.brightness`。插件要调出「带一点强调色的卡片底」时，用
+  `env.surface` 当底色去混，**不要假定底色是纯白**——宿主的表面色来自
+  Material 3 主题（浅色 `surface` ≈ `#F7F9FF`，深色 ≈ `#101418`）。
+- 卡片宿主会把动作参数里的 `surface` / `brightness` 一并传给插件动作，
+  卡片 tick 因此能按当前主题重算配色；主题切换时宿主会立刻重跑一次。
 
 ### 3.3 事件订阅
 
@@ -300,6 +355,13 @@
 - 宿主动作：`dashboard.refresh`（刷新指标）、`dashboard.open_settings`（打开配置界面）；这两个动作不需要写进 `manifest.uses`，其余动作走插件自己的执行器。
 - `onLoad` 在卡片挂载时执行一次；快照变化时宿主只覆盖 `state.panel` / `state.metrics` / `state.metric` / `state.result`，动作写回的 `state` 字段保留。
 - 宿主不再为单个面板写 Dart 卡片；需要复杂外观时用通用组件组合，或在 `ui.json` 之外声明 `tick` 动作推送状态。
+- **高度预算**：槽位是定高的（顶部 108px / 页面 168px），卡片内容必须放得下。
+  宿主会裁剪越界内容，但被裁掉的正文等于没显示，因此卡片里不要绑定自由字号
+  （座右铭的卡片字号由宿主按槽位封顶：紧凑 16px / 页面 22px）。
+- **配色**：卡片根节点可以声明 `background`，宿主会把它铺满整张卡（含宿主内边距）。
+  底色请用 `env.surface` 派生：动作参数里宿主会带上 `surface` / `brightness`，
+  主题切换时宿主会立刻重跑一次 tick 重新配色。
+  根节点背景是**满铺**的，一块大面积底色会被放大，注意别用接近纯白的颜色。
 
 ---
 

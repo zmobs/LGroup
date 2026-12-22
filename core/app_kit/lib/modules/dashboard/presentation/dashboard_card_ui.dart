@@ -151,10 +151,42 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
   /// 上一次控制器里由插件动作写入的 state；重建时带过去，避免先渲染空帧。
   Map<String, Object?> _carryOverState = const <String, Object?>{};
 
-  /// 当前明暗模式，作为标准环境参数交给插件动作与 DSL 的 `env.brightness`。
-  String get _currentBrightness {
-    final brightness = Theme.of(context).colorScheme.brightness;
-    return brightness == Brightness.dark ? 'dark' : 'light';
+  /// 当前主题的表面语义色（明暗、surface、onSurface …）。
+  ///
+  /// 主题色只能在 `didChangeDependencies` 之后读：`initState` 里调
+  /// `Theme.of` 会在 debug 下直接抛「before initState() completed」。
+  Map<String, Object?> _themeEnv = const <String, Object?>{};
+
+  String get _currentBrightness => _themeEnv['brightness'] is String
+      ? _themeEnv['brightness']! as String
+      : 'light';
+
+  /// 传给插件动作的环境参数：真实表面色让插件不必再猜底色。
+  Map<String, Object?> get _actionEnv => <String, Object?>{
+    'brightness': _currentBrightness,
+    'compact': widget.compact,
+    'surface': _themeEnv['surface'],
+    'surfaceContainerLow': _themeEnv['surfaceContainerLow'],
+    'surfaceContainer': _themeEnv['surfaceContainer'],
+    'onSurface': _themeEnv['onSurface'],
+    'onSurfaceVariant': _themeEnv['onSurfaceVariant'],
+  };
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final next = pluginThemeEnv(context);
+    final changed = next['brightness'] != _themeEnv['brightness'];
+    _themeEnv = next;
+    _controller.updateEnv(next);
+    if (!changed) {
+      return;
+    }
+    // 明暗切换：立刻按新主题重算一次配色，不等下一个 tick 周期。
+    final tick = widget.binding.tick;
+    if (tick != null) {
+      unawaited(_runTick(tick));
+    }
   }
 
   PluginUiController _buildController() {
@@ -171,10 +203,7 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
         delegate: dispatcher,
         onOpenSettings: () => _settingsCallback.callback?.call(),
       ),
-      env: <String, Object?>{
-        'compact': widget.compact,
-        'brightness': _currentBrightness,
-      },
+      env: <String, Object?>{'compact': widget.compact, ..._themeEnv},
       initialState: _state(carryOver: _carryOverState),
       onToast: (message) => showGlobalAppMessage(message),
     );
@@ -294,10 +323,7 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
     final generation = _generation;
     _tickInFlight = true;
     try {
-      final result = await _controller.runSilently(
-        tick.action,
-        <String, Object?>{'brightness': _currentBrightness},
-      );
+      final result = await _controller.runSilently(tick.action, _actionEnv);
       if (_disposed || generation != _generation) {
         return;
       }
@@ -451,9 +477,12 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
           );
         }
         if (background == null) {
-          return content;
+          // 卡片内容超出槽位时裁掉，不让文字溢到相邻卡片上。
+          return ClipRect(child: content);
         }
-        return ColoredBox(color: background, child: content);
+        return ClipRect(
+          child: ColoredBox(color: background, child: content),
+        );
       },
     );
   }
@@ -591,14 +620,7 @@ class _DashboardCardSettingsDialogState
           pluginId: widget.binding.pluginId,
           document: widget.document,
           dispatcher: _dispatcher,
-          env: <String, Object?>{
-            'compact': false,
-            'brightness':
-                Theme.of(context).colorScheme.brightness ==
-                        Brightness.dark
-                    ? 'dark'
-                    : 'light',
-          },
+          env: <String, Object?>{'compact': false, ...pluginThemeEnv(context)},
           initialState: <String, Object?>{
             'panel': <String, Object?>{
               'id': widget.panel.id,

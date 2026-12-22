@@ -154,88 +154,101 @@ DashboardCardUiBinding musicDashboardCardBinding() {
   );
 }
 
-final PluginUiDocument _mottoFallbackCard = _parseBuiltinCard(
-  'motto-fallback',
-  <String, Object?>{
-    'schemaVersion': 1,
-    'onLoad': <String, Object?>{'action': 'motto.status'},
-    'root': <String, Object?>{
-      'type': 'column',
-      'gap': 'sm',
-      'justify': 'center',
-      // stretch 让子节点占满卡片宽度，内部 text 的 align: center 才真正居中。
-      'align': 'stretch',
-      'padding': 'sm',
-      'children': <Object?>[
-        <String, Object?>{
-          'type': 'row',
-          'align': 'center',
-          'children': <Object?>[
-            <String, Object?>{
-              'type': 'text',
-              'text': <String, Object?>{'bind': 'state.panel.title'},
-              'size': 'small',
-              'weight': 'bold',
-              'tone': 'secondary',
-              'flex': 1,
-            },
-            <String, Object?>{
-              'type': 'button',
-              'label': '',
-              'icon': 'edit',
-              'tooltip': '编辑座右铭',
-              'variant': 'text',
-              'compact': true,
-              'onTap': <String, Object?>{'action': 'dashboard.open_settings'},
-            },
-          ],
-        },
-        <String, Object?>{
-          'type': 'column',
-          'gap': 'xs',
-          'align': 'stretch',
-          'visibleIf': <String, Object?>{
-            'path': 'state.motto.empty',
-            'equals': false,
+final PluginUiDocument
+_mottoFallbackCard = _parseBuiltinCard('motto-fallback', <String, Object?>{
+  'schemaVersion': 1,
+  'onLoad': <String, Object?>{'action': 'motto.status'},
+  'root': <String, Object?>{
+    'type': 'column',
+    'gap': 'xs',
+    'justify': 'center',
+    // stretch 让子节点占满卡片宽度，内部 text 的 align: center 才真正居中。
+    'align': 'stretch',
+    'padding': 'sm',
+    'children': <Object?>[
+      // 页面槽位（168px）：标题行 + 正文。
+      <String, Object?>{
+        'type': 'row',
+        'align': 'center',
+        'gap': 'sm',
+        'visibleIf': <String, Object?>{'path': 'env.compact', 'equals': false},
+        'children': <Object?>[
+          <String, Object?>{
+            'type': 'text',
+            'text': <String, Object?>{'bind': 'state.panel.title'},
+            'size': 'small',
+            'weight': 'bold',
+            'tone': 'secondary',
+            'flex': 1,
           },
-          'children': <Object?>[
-            <String, Object?>{
-              'type': 'text',
-              'text': '“',
-              'size': 'title',
-              'weight': 'bold',
-              'tone': 'secondary',
-              'align': 'center',
-            },
-            <String, Object?>{
-              'type': 'text',
-              'text': <String, Object?>{'bind': 'state.motto.text'},
-              'size': 'title',
-              'weight': 'medium',
-              'align': 'center',
-              'maxLines': 3,
-              'transition': 'fade',
-              'fontFamily': <String, Object?>{'bind': 'state.motto.fontFamily'},
-              'fontSize': <String, Object?>{'bind': 'state.motto.fontSize'},
-            },
-          ],
-        },
-        <String, Object?>{
-          'type': 'text',
-          'text': '点击写下你的座右铭',
-          'size': 'small',
-          'tone': 'secondary',
-          'align': 'center',
-          'transition': 'fade',
-          'visibleIf': <String, Object?>{
-            'path': 'state.motto.empty',
-            'equals': true,
+          <String, Object?>{
+            'type': 'button',
+            'label': '',
+            'icon': 'edit',
+            'tooltip': '编辑座右铭',
+            'variant': 'text',
+            'compact': true,
+            'onTap': <String, Object?>{'action': 'dashboard.open_settings'},
           },
+        ],
+      },
+      <String, Object?>{
+        'type': 'text',
+        'text': <String, Object?>{'bind': 'state.motto.text'},
+        'size': 'title',
+        'weight': 'medium',
+        'align': 'center',
+        'maxLines': 2,
+        'transition': 'fade',
+        'fontFamily': <String, Object?>{'bind': 'state.motto.fontFamily'},
+        'fontSize': <String, Object?>{'bind': 'state.motto.fontSize'},
+        'visibleIf': <String, Object?>{'path': 'env.compact', 'equals': false},
+      },
+      // 顶部紧凑槽位（108px）：标题行放不下，正文与编辑按钮并排。
+      <String, Object?>{
+        'type': 'row',
+        'align': 'center',
+        'gap': 'sm',
+        'visibleIf': <String, Object?>{'path': 'env.compact', 'equals': true},
+        'children': <Object?>[
+          <String, Object?>{
+            'type': 'text',
+            'text': <String, Object?>{'bind': 'state.motto.text'},
+            'size': 'title',
+            'weight': 'medium',
+            'align': 'center',
+            'maxLines': 2,
+            'transition': 'fade',
+            'fontFamily': <String, Object?>{'bind': 'state.motto.fontFamily'},
+            'fontSize': <String, Object?>{'bind': 'state.motto.fontSize'},
+            'flex': 1,
+          },
+          <String, Object?>{
+            'type': 'button',
+            'label': '',
+            'icon': 'edit',
+            'tooltip': '编辑座右铭',
+            'variant': 'text',
+            'compact': true,
+            'onTap': <String, Object?>{'action': 'dashboard.open_settings'},
+          },
+        ],
+      },
+      <String, Object?>{
+        'type': 'text',
+        'text': '点击写下你的座右铭',
+        'size': 'small',
+        'tone': 'secondary',
+        'align': 'center',
+        'transition': 'fade',
+        'visibleIf': <String, Object?>{
+          'path': 'state.motto.empty',
+          'equals': true,
         },
-      ],
-    },
+      },
+    ],
   },
-);
+});
 
 const PluginDashboardTick _mottoTick = PluginDashboardTick(
   action: 'motto.status',
@@ -383,10 +396,12 @@ class MottoCardDispatcher implements PluginActionDispatcher {
     }
     final service = _service;
     await service.load();
-    return PluginActionResult(state: _status(service));
+    return PluginActionResult(
+      state: _status(service, compact: params['compact'] == true),
+    );
   }
 
-  Map<String, Object?> _status(MottoService service) {
+  Map<String, Object?> _status(MottoService service, {required bool compact}) {
     final mottos = service.mottos;
     final style = service.style;
     final empty = mottos.isEmpty;
@@ -412,9 +427,21 @@ class MottoCardDispatcher implements PluginActionDispatcher {
         'empty': empty,
         'text': text,
         'fontFamily': style.fontFamily,
-        'fontSize': style.fontSize,
+        // 卡片槽位是定高的（顶部 108px / 页面 168px），字号必须按槽位封顶，
+        // 否则用户选 32px 时正文会整块溢出到卡片外面。
+        'fontSize': _cardFontSize(style.fontSize, compact: compact),
         'intervalSeconds': service.intervalSeconds,
       },
     };
+  }
+
+  /// 卡片里可用的字号上限：紧凑槽位 16px，页面槽位 22px。
+  static double _cardFontSize(double? size, {required bool compact}) {
+    final limit = compact ? 16.0 : 22.0;
+    final value = size ?? limit;
+    if (value < 10) {
+      return 10;
+    }
+    return value > limit ? limit : value;
   }
 }

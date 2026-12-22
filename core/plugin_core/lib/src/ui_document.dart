@@ -1,8 +1,10 @@
 import 'ui_schema.dart';
 import 'validation.dart';
 
-/// DSL 颜色字面量：`RRGGBB` 或 `#RRGGBB`。
-final RegExp _hexColorPattern = RegExp(r'^#?[0-9a-fA-F]{6}$');
+/// DSL 颜色字面量：`RRGGBB` / `#RRGGBB`，或带透明度的 `RRGGBBAA` / `#RRGGBBAA`。
+final RegExp _hexColorPattern = RegExp(
+  r'^#?(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$',
+);
 
 /// 一个动作调用：`action` 是宿主注册的动作 id，`params` 里可以放绑定。
 final class PluginUiActionRef {
@@ -262,6 +264,7 @@ final class _UiParser {
     Object? value,
     String path, {
     bool itemTemplate = false,
+    String? parentType,
   }) {
     final map = asJsonMap(value);
     if (map == null) {
@@ -343,6 +346,7 @@ final class _UiParser {
             final child = parseNode(
               list[index],
               indexPath(childPath(path, 'children'), index),
+              parentType: type,
             );
             if (child != null) {
               children.add(child);
@@ -400,6 +404,17 @@ final class _UiParser {
           PluginIssue(childPath(path, required), '组件「$type」缺少必填属性「$required」'),
         );
       }
+    }
+
+    if (parentType == 'column' && map.containsKey('flex')) {
+      issues.add(
+        PluginIssue(
+          childPath(path, 'flex'),
+          'column 里的「flex」按纵向伸展解释，只在高度有界的容器里生效；'
+          '要控制宽度请把子节点放进 row，并在 row 的子节点上写 flex',
+          severity: PluginIssueSeverity.warning,
+        ),
+      );
     }
 
     _validateProps(type, map, path, itemTemplate: itemTemplate);
@@ -1527,7 +1542,8 @@ final class _UiParser {
 
   /// 颜色既可以是 `#RRGGBB` 字面量，也可以绑定 `state.*` / `form.*`。
   ///
-  /// 只允许六位 RGB：插件配色不应该能写出带透明度的值让文字不可读。
+  /// 允许六位 RGB 与八位 RGBA（`#RRGGBBAA`）：卡片底色常需要在宿主表面上
+  /// 叠一层半透明强调色，只给不透明色时插件只能自己假定底色去混。
   void _checkHexOrBinding(Map<String, Object?> map, String key, String path) {
     final raw = map[key];
     if (raw == null) {
@@ -1545,7 +1561,7 @@ final class _UiParser {
       issues.add(
         PluginIssue(
           childPath(path, key),
-          '「$key」必须是 #RRGGBB 颜色或 state/form 绑定',
+          '「$key」必须是 #RRGGBB / #RRGGBBAA 颜色或 state/form 绑定',
         ),
       );
     }

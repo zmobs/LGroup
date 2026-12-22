@@ -63,10 +63,7 @@ class PluginUiRenderer extends StatelessWidget {
         switchInCurve: Curves.easeOutCubic,
         switchOutCurve: Curves.easeInCubic,
         transitionBuilder: (switchChild, animation) {
-          final faded = FadeTransition(
-            opacity: animation,
-            child: switchChild,
-          );
+          final faded = FadeTransition(opacity: animation, child: switchChild);
           return transition == 'slide'
               ? SlideTransition(
                   position: Tween<Offset>(
@@ -158,8 +155,15 @@ class PluginUiRenderer extends StatelessWidget {
     };
   }
 
-  /// 子节点包装：`row` 里无 `flex` 的子节点保持原有松散弹性；
-  /// `column` / `row` 里带 `flex` 的子节点占权重。
+  /// 子节点包装：
+  ///
+  /// - `row` 里写了 `flex` 的子节点按权重瓜分剩余空间；没写 `flex` 的，
+  ///   固定尺寸组件（按钮 / 状态 / 图片 / 占位）按自然宽度排布，其余仍按
+  ///   弹性处理（文本与表单控件需要能收缩、能换行）。
+  /// - `column` 里写了 `flex` 的子节点纵向伸展，仅在高度有界时成立。
+  ///
+  /// 固定尺寸组件此前一律被包进 `Flexible(fit: loose)`（默认 flex=1），于是
+  /// 尾部图标按钮被塞进右半区的左端、落在卡片正中，正文只剩一半宽度。
   List<Widget> _visibleChildren(
     BuildContext context, {
     bool elasticRow = false,
@@ -177,11 +181,15 @@ class PluginUiRenderer extends StatelessWidget {
         imageResolver: imageResolver,
       );
       final flex = _int(child.props['flex']);
-      if ((elasticRow || elasticColumn) && flex != null) {
+      if (flex != null && (elasticRow || elasticColumn)) {
         result.add(Expanded(flex: flex, child: renderer));
         continue;
       }
       if (elasticRow) {
+        if (kPluginNaturalWidthComponents.contains(child.type)) {
+          result.add(renderer);
+          continue;
+        }
         result.add(Flexible(fit: FlexFit.loose, child: renderer));
         continue;
       }
@@ -212,47 +220,60 @@ class PluginUiRenderer extends StatelessWidget {
 
   Widget _buildColumn(BuildContext context) {
     final gap = pluginGap(_string(_props['gap']));
-    final children = _visibleChildren(context, elasticColumn: true);
-    return _withBackground(
-      Column(
-        mainAxisAlignment: pluginMainAlign(_string(_props['justify'])),
-        crossAxisAlignment: pluginCrossAlign(_string(_props['align'])),
-        children: _withVerticalGaps(children, gap),
-      ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // column 里的 flex 是纵向伸展：只有高度有界时才成立。无界高度
+        // （滚动页面）下按普通子节点处理，否则 RenderFlex 会直接断言失败。
+        final bounded = constraints.maxHeight.isFinite;
+        final children = _visibleChildren(context, elasticColumn: bounded);
+        return _withBackground(
+          Column(
+            mainAxisAlignment: pluginMainAlign(_string(_props['justify'])),
+            crossAxisAlignment: pluginCrossAlign(_string(_props['align'])),
+            children: _withVerticalGaps(children, gap),
+          ),
+        );
+      },
     );
   }
 
   Widget _buildRow(BuildContext context) {
     final gap = pluginGap(_string(_props['gap']));
-    final children = _visibleChildren(context, elasticRow: true);
-    if (_bool(_props['wrap'])) {
-      return _withBackground(
-        Wrap(
-          spacing: gap,
-          runSpacing: gap,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: children,
-        ),
-      );
-    }
-    final spaced = <Widget>[];
-    for (var index = 0; index < children.length; index++) {
-      if (index > 0) {
-        spaced.add(SizedBox(width: gap));
-      }
-      spaced.add(children[index]);
-    }
-    final align = _string(_props['align']);
-    return _withBackground(
-      Row(
-        mainAxisAlignment: pluginMainAlign(_string(_props['justify'])),
-        // 未显式声明时按交叉轴居中：按钮组里不同 variant 的高度/字号不同，
-        // 默认的顶部对齐会让底边和文字中线同时错开。
-        crossAxisAlignment: align == null
-            ? CrossAxisAlignment.center
-            : pluginCrossAlign(align),
-        children: spaced,
-      ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // 宽度无界时不能出现 flex 子节点（Row 的断言），整行按自然宽度排布。
+        final bounded = constraints.maxWidth.isFinite;
+        final children = _visibleChildren(context, elasticRow: bounded);
+        if (_bool(_props['wrap'])) {
+          return _withBackground(
+            Wrap(
+              spacing: gap,
+              runSpacing: gap,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: children,
+            ),
+          );
+        }
+        final spaced = <Widget>[];
+        for (var index = 0; index < children.length; index++) {
+          if (index > 0) {
+            spaced.add(SizedBox(width: gap));
+          }
+          spaced.add(children[index]);
+        }
+        final align = _string(_props['align']);
+        return _withBackground(
+          Row(
+            mainAxisAlignment: pluginMainAlign(_string(_props['justify'])),
+            // 未显式声明时按交叉轴居中：按钮组里不同 variant 的高度/字号不同，
+            // 默认的顶部对齐会让底边和文字中线同时错开。
+            crossAxisAlignment: align == null
+                ? CrossAxisAlignment.center
+                : pluginCrossAlign(align),
+            children: spaced,
+          ),
+        );
+      },
     );
   }
 
@@ -338,22 +359,39 @@ class PluginUiRenderer extends StatelessWidget {
     final color =
         pluginHexColor(controller.resolveBoundValue(_props['color'])) ??
         pluginToneColor(context, tone is String ? tone : 'primary');
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Icon(
-          pluginStatusIcon(rawIcon is String ? rawIcon : null),
-          size: 16,
-          color: color,
-        ),
-        const SizedBox(width: AppSpacing.xs),
-        Expanded(
-          child: Text(
-            text,
-            style: TextStyle(fontSize: AppTextSizes.body, color: color),
-          ),
-        ),
-      ],
+    final icon = Icon(
+      pluginStatusIcon(rawIcon is String ? rawIcon : null),
+      size: 16,
+      color: color,
+    );
+    final label = Text(
+      text,
+      style: TextStyle(fontSize: AppTextSizes.body, color: color),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (!constraints.maxWidth.isFinite) {
+          // 无界宽度（status 作为 row 里的自然宽度组件）：按内容排布。
+          // 这里不能用 Expanded/Flexible —— 无界宽度下 flex 子节点会断言失败。
+          return Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              icon,
+              const SizedBox(width: AppSpacing.xs),
+              label,
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            icon,
+            const SizedBox(width: AppSpacing.xs),
+            Flexible(child: label),
+          ],
+        );
+      },
     );
   }
 
@@ -1177,6 +1215,18 @@ class PluginUiRenderer extends StatelessWidget {
             ? const BoxConstraints.tightFor(width: 24, height: 24)
             : null,
         visualDensity: VisualDensity.compact,
+        // Material 3 的 IconButton 会把尺寸算进 ButtonStyle：只给
+        // constraints/padding 时图标按钮仍然是 40x40，卡片里的尾部图标
+        // 会占掉一整行高度。这里显式收口成 24x24 的紧凑按钮。
+        style: compact
+            ? IconButton.styleFrom(
+                minimumSize: const Size(24, 24),
+                maximumSize: const Size(24, 24),
+                padding: EdgeInsets.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                iconSize: 20,
+              )
+            : null,
       );
     }
     final child = icon == null
@@ -1232,11 +1282,7 @@ class PluginUiRenderer extends StatelessWidget {
         onPressed: onPressed,
         child: child,
       ),
-      _ => OutlinedButton(
-        style: baseStyle,
-        onPressed: onPressed,
-        child: child,
-      ),
+      _ => OutlinedButton(style: baseStyle, onPressed: onPressed, child: child),
     };
   }
 

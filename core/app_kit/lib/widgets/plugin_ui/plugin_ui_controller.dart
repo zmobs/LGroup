@@ -21,7 +21,7 @@ class PluginUiController extends ChangeNotifier {
     Map<String, Object?> initialForm = const <String, Object?>{},
     this.onToast,
     this.onActionCompleted,
-  }) : env = Map<String, Object?>.unmodifiable(env),
+  }) : _env = Map<String, Object?>.unmodifiable(env),
        state = <String, Object?>{...initialState},
        form = <String, Object?>{...initialForm};
 
@@ -40,7 +40,39 @@ class PluginUiController extends ChangeNotifier {
   final String pluginId;
   PluginUiDocument document;
   final PluginActionDispatcher dispatcher;
-  final Map<String, Object?> env;
+
+  Map<String, Object?> _env;
+
+  /// 宿主环境参数（`env.compact` / `env.brightness` / `env.surface` …）。
+  Map<String, Object?> get env => _env;
+
+  /// 明暗主题切换后由宿主更新环境参数。
+  ///
+  /// 之前 `env` 只能在构造时给定，主题切换后插件仍按旧值调色，卡片要等到
+  /// 下一个 tick 周期才换色。更新后立即通知渲染器刷新。
+  void updateEnv(Map<String, Object?> values) {
+    if (values.isEmpty) {
+      return;
+    }
+    var changed = false;
+    for (final entry in values.entries) {
+      if (_env[entry.key] != entry.value) {
+        changed = true;
+        break;
+      }
+    }
+    if (!changed) {
+      return;
+    }
+    _env = Map<String, Object?>.unmodifiable(<String, Object?>{
+      ..._env,
+      ...values,
+    });
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
+
   final void Function(String message)? onToast;
 
   /// 动作完成并合并 state/form 后触发；脚本 UI 用它重渲染。
