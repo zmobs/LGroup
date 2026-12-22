@@ -243,6 +243,167 @@ void main() {
     expect(button.right, closeTo(box.right - 20, 1.5));
   });
 
+  testWidgets('座右铭卡片：标题行贴顶、画笔收小、正文在剩余空间居中', (tester) async {
+    final service = MottoService(config: _MemoryConfig());
+    await service.save(const ['宁静致远'], style: const MottoStyle(fontSize: 20));
+    final dispatcher = MottoCardDispatcher(service: service);
+    final result = await dispatcher.dispatch(
+      'motto.status',
+      const <String, Object?>{'compact': false},
+    );
+    final mottoState = (result.state['motto']! as Map).cast<String, Object?>();
+
+    final document = builtinFallbackCard(MottoService.pluginId)!;
+    final box = await _pump(
+      tester,
+      document: document,
+      state: <String, Object?>{
+        'panel': <String, Object?>{'title': '座右铭'},
+        'motto': mottoState,
+      },
+      env: const <String, Object?>{'compact': false},
+      width: 320,
+      height: 168,
+      hostPadding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+    );
+
+    expect(tester.takeException(), isNull);
+    final title = tester.getRect(find.text('座右铭'));
+    final button = tester.getRect(find.byType(IconButton));
+    final motto = tester.getRect(find.text('宁静致远'));
+
+    // 画笔收口到 20x20（compact 档是 24x24）。
+    expect(button.width, closeTo(20, 0.5));
+    expect(button.height, closeTo(20, 0.5));
+
+    // 标题行贴卡片顶端：标题上缘 = 宿主内边距 10 + 根节点内边距 8。
+    expect(title.top, closeTo(box.top + 18, 1.5));
+    // 画笔与标题顶端对齐（不是垂直居中），并贴住内容区右缘。
+    expect(button.top, closeTo(title.top, 1.5));
+    expect(button.right, closeTo(box.right - 20, 1.5));
+
+    // 正文在标题行下方的剩余空间里居中：剩余区 = 标题行底部 + gap(4)
+    // 到内容区底部（宿主 10 + 根节点 8）。
+    final areaTop = title.bottom + 4;
+    final areaBottom = box.bottom - 18;
+    expect(motto.top, greaterThan(title.bottom));
+    expect((motto.center.dy - (areaTop + areaBottom) / 2).abs(), lessThan(10));
+  });
+
+  testWidgets('座右铭卡片：紧凑槽位的画笔同样收小', (tester) async {
+    final service = MottoService(config: _MemoryConfig());
+    await service.save(const ['宁静致远'], style: const MottoStyle(fontSize: 20));
+    final dispatcher = MottoCardDispatcher(service: service);
+    final result = await dispatcher.dispatch(
+      'motto.status',
+      const <String, Object?>{'compact': true},
+    );
+    final mottoState = (result.state['motto']! as Map).cast<String, Object?>();
+
+    final document = builtinFallbackCard(MottoService.pluginId)!;
+    await _pump(
+      tester,
+      document: document,
+      state: <String, Object?>{
+        'panel': <String, Object?>{'title': '座右铭'},
+        'motto': mottoState,
+      },
+      env: const <String, Object?>{'compact': true},
+      width: 240,
+      height: 108,
+      hostPadding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+    );
+
+    expect(tester.takeException(), isNull);
+    final button = tester.getRect(find.byType(IconButton));
+    expect(button.width, closeTo(20, 0.5));
+    expect(button.height, closeTo(20, 0.5));
+  });
+
+  testWidgets('button：size 档位决定图标按钮的命中区', (tester) async {
+    Future<Rect> pumpButton(Map<String, Object?> props) async {
+      final document = _document(<String, Object?>{
+        'type': 'row',
+        'children': <Object?>[
+          <String, Object?>{
+            'type': 'button',
+            'label': '',
+            'icon': 'edit',
+            'onTap': <String, Object?>{'action': 'test.edit'},
+            ...props,
+          },
+        ],
+      });
+      await _pump(tester, document: document, width: 240);
+      return tester.getRect(find.byType(IconButton));
+    }
+
+    // xs：卡片角标用，20x20。
+    final xs = await pumpButton(<String, Object?>{'size': 'xs'});
+    expect(xs.width, closeTo(20, 0.5));
+    expect(xs.height, closeTo(20, 0.5));
+
+    // sm / compact：24x24。
+    final sm = await pumpButton(<String, Object?>{'size': 'sm'});
+    expect(sm.width, closeTo(24, 0.5));
+    expect(sm.height, closeTo(24, 0.5));
+
+    final compact = await pumpButton(<String, Object?>{'compact': true});
+    expect(compact.width, closeTo(24, 0.5));
+    expect(compact.height, closeTo(24, 0.5));
+
+    // md：M3 默认尺寸（40x40）。
+    final md = await pumpButton(<String, Object?>{'size': 'md'});
+    expect(md.width, greaterThanOrEqualTo(40));
+  });
+
+  test('插件核心：按钮 size 只接受 xs / sm / md', () {
+    final ok = parsePluginUiDocument(<String, Object?>{
+      'schemaVersion': 1,
+      'root': <String, Object?>{
+        'type': 'column',
+        'children': <Object?>[
+          <String, Object?>{
+            'type': 'button',
+            'label': '',
+            'icon': 'edit',
+            'size': 'xs',
+            'onTap': <String, Object?>{'action': 'test.edit'},
+          },
+        ],
+      },
+    });
+    expect(ok.value, isNotNull);
+    expect(
+      ok.issues.where((issue) => issue.severity == PluginIssueSeverity.error),
+      isEmpty,
+    );
+
+    final bad = parsePluginUiDocument(<String, Object?>{
+      'schemaVersion': 1,
+      'root': <String, Object?>{
+        'type': 'column',
+        'children': <Object?>[
+          <String, Object?>{
+            'type': 'button',
+            'label': '',
+            'icon': 'edit',
+            'size': 'huge',
+            'onTap': <String, Object?>{'action': 'test.edit'},
+          },
+        ],
+      },
+    });
+    expect(
+      bad.issues.any(
+        (issue) =>
+            issue.severity == PluginIssueSeverity.error &&
+            issue.message.contains('size'),
+      ),
+      isTrue,
+    );
+  });
+
   test('颜色通道支持 8 位 hex（含 alpha）', () {
     expect(pluginHexColor('#E1EFEB'), const Color(0xFFE1EFEB));
     expect(pluginHexColor('E1EFEB'), const Color(0xFFE1EFEB));

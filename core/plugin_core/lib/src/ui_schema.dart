@@ -189,6 +189,7 @@ const Map<String, PluginComponentSpec> kPluginComponents =
           'icon',
           'tooltip',
           'compact',
+          'size',
         },
         requiredProps: <String>{'label', 'onTap'},
       ),
@@ -254,6 +255,12 @@ const Set<String> kToneTokens = <String>{
   'warning',
 };
 const Set<String> kSizeTokens = <String>{'small', 'body', 'title', 'large'};
+
+/// 按钮尺寸档位：xs（卡片角落的次要图标）/ sm（紧凑）/ md（默认）。
+///
+/// 与文本的 `kSizeTokens` 分开：文本用「small/body/title/large」描述字号，
+/// 按钮用「xs/sm/md」描述控件本身的大小。
+const Set<String> kButtonSizeTokens = <String>{'xs', 'sm', 'md'};
 const Set<String> kWeightTokens = <String>{'normal', 'medium', 'bold'};
 const Set<String> kVariantTokens = <String>{
   'primary',

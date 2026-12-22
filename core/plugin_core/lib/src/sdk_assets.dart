@@ -374,7 +374,7 @@ Map<String, Object?> _buildNodeSchema() {
     };
     final propNames = spec.props.toList()..sort();
     for (final prop in propNames) {
-      properties[prop] = _uiPropSchema(prop);
+      properties[prop] = _uiPropSchema(prop, type);
     }
     variants.add(
       _objectSchema(
@@ -387,7 +387,7 @@ Map<String, Object?> _buildNodeSchema() {
   return <String, Object?>{'oneOf': variants};
 }
 
-Map<String, Object?> _uiPropSchema(String prop) {
+Map<String, Object?> _uiPropSchema(String prop, String type) {
   switch (prop) {
     case 'multiline':
     case 'enabled':
@@ -431,7 +431,15 @@ Map<String, Object?> _uiPropSchema(String prop) {
     case 'tone':
       return _stringSchema(values: kToneTokens.toList()..sort());
     case 'size':
-      return _stringSchema(values: kSizeTokens.toList()..sort());
+      // `size` 在不同组件上不是同一套 token：文本描述字号、按钮描述控件
+      // 尺寸、spacer 描述留白档位。
+      return _stringSchema(
+        values: switch (type) {
+          'button' => kButtonSizeTokens.toList()..sort(),
+          'spacer' => kSpacerSizes.toList()..sort(),
+          _ => kSizeTokens.toList()..sort(),
+        },
+      );
     case 'weight':
       return _stringSchema(values: kWeightTokens.toList()..sort());
     case 'variant':

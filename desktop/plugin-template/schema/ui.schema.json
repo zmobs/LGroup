@@ -132,6 +132,14 @@
             "onTap": {
               "$ref": "#/$defs/action"
             },
+            "size": {
+              "type": "string",
+              "enum": [
+                "md",
+                "sm",
+                "xs"
+              ]
+            },
             "tooltip": {},
             "variant": {
               "type": "string",
@@ -1677,10 +1685,11 @@
             "size": {
               "type": "string",
               "enum": [
-                "body",
-                "large",
-                "small",
-                "title"
+                "lg",
+                "md",
+                "sm",
+                "xl",
+                "xs"
               ]
             }
           },

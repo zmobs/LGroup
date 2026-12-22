@@ -783,6 +783,7 @@ final class _UiParser {
         _checkEnumOrBinding(map, 'icon', kActionIcons, path);
         _checkString(map, 'tooltip', path, maxRunes: 40);
         _checkBool(map, 'compact', path);
+        _checkEnum(map, 'size', kButtonSizeTokens, path);
         final hasLabel =
             map['label'] is String &&
             (map['label'] as String).trim().isNotEmpty;

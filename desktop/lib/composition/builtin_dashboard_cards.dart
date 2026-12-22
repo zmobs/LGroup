@@ -161,15 +161,19 @@ _mottoFallbackCard = _parseBuiltinCard('motto-fallback', <String, Object?>{
   'root': <String, Object?>{
     'type': 'column',
     'gap': 'xs',
-    'justify': 'center',
+    // 顶部对齐：标题行贴卡片顶端，画笔按钮落在真正的右上角；正文放在
+    // 剩余空间里居中，避免整块内容浮在卡片垂直中间。
+    'justify': 'start',
     // stretch 让子节点占满卡片宽度，内部 text 的 align: center 才真正居中。
     'align': 'stretch',
     'padding': 'sm',
     'children': <Object?>[
-      // 页面槽位（168px）：标题行 + 正文。
+      // 页面槽位（168px）：标题行贴顶 + 正文在剩余空间居中。
       <String, Object?>{
         'type': 'row',
-        'align': 'center',
+        // start 让画笔按钮与标题顶端对齐；默认的 center 会把按钮压在
+        // 标题文字的垂直中线上，看起来像浮在卡片中间。
+        'align': 'start',
         'gap': 'sm',
         'visibleIf': <String, Object?>{'path': 'env.compact', 'equals': false},
         'children': <Object?>[
@@ -187,29 +191,18 @@ _mottoFallbackCard = _parseBuiltinCard('motto-fallback', <String, Object?>{
             'icon': 'edit',
             'tooltip': '编辑座右铭',
             'variant': 'text',
-            'compact': true,
+            'size': 'xs',
             'onTap': <String, Object?>{'action': 'dashboard.open_settings'},
           },
         ],
       },
       <String, Object?>{
-        'type': 'text',
-        'text': <String, Object?>{'bind': 'state.motto.text'},
-        'size': 'title',
-        'weight': 'medium',
-        'align': 'center',
-        'maxLines': 2,
-        'transition': 'fade',
-        'fontFamily': <String, Object?>{'bind': 'state.motto.fontFamily'},
-        'fontSize': <String, Object?>{'bind': 'state.motto.fontSize'},
+        'type': 'column',
+        'flex': 1,
+        'justify': 'center',
+        'align': 'stretch',
+        'gap': 'xs',
         'visibleIf': <String, Object?>{'path': 'env.compact', 'equals': false},
-      },
-      // 顶部紧凑槽位（108px）：标题行放不下，正文与编辑按钮并排。
-      <String, Object?>{
-        'type': 'row',
-        'align': 'center',
-        'gap': 'sm',
-        'visibleIf': <String, Object?>{'path': 'env.compact', 'equals': true},
         'children': <Object?>[
           <String, Object?>{
             'type': 'text',
@@ -221,30 +214,82 @@ _mottoFallbackCard = _parseBuiltinCard('motto-fallback', <String, Object?>{
             'transition': 'fade',
             'fontFamily': <String, Object?>{'bind': 'state.motto.fontFamily'},
             'fontSize': <String, Object?>{'bind': 'state.motto.fontSize'},
-            'flex': 1,
+            'visibleIf': <String, Object?>{
+              'path': 'state.motto.empty',
+              'equals': false,
+            },
           },
           <String, Object?>{
-            'type': 'button',
-            'label': '',
-            'icon': 'edit',
-            'tooltip': '编辑座右铭',
-            'variant': 'text',
-            'compact': true,
-            'onTap': <String, Object?>{'action': 'dashboard.open_settings'},
+            'type': 'text',
+            'text': '点击写下你的座右铭',
+            'size': 'small',
+            'tone': 'secondary',
+            'align': 'center',
+            'transition': 'fade',
+            'visibleIf': <String, Object?>{
+              'path': 'state.motto.empty',
+              'equals': true,
+            },
           },
         ],
       },
+      // 顶部紧凑槽位（108px）：标题行放不下，正文与编辑按钮并排，
+      // 整块在槽位里居中。
       <String, Object?>{
-        'type': 'text',
-        'text': '点击写下你的座右铭',
-        'size': 'small',
-        'tone': 'secondary',
-        'align': 'center',
-        'transition': 'fade',
-        'visibleIf': <String, Object?>{
-          'path': 'state.motto.empty',
-          'equals': true,
-        },
+        'type': 'column',
+        'flex': 1,
+        'justify': 'center',
+        'align': 'stretch',
+        'gap': 'xs',
+        'visibleIf': <String, Object?>{'path': 'env.compact', 'equals': true},
+        'children': <Object?>[
+          <String, Object?>{
+            'type': 'row',
+            'align': 'center',
+            'gap': 'sm',
+            'visibleIf': <String, Object?>{
+              'path': 'state.motto.empty',
+              'equals': false,
+            },
+            'children': <Object?>[
+              <String, Object?>{
+                'type': 'text',
+                'text': <String, Object?>{'bind': 'state.motto.text'},
+                'size': 'title',
+                'weight': 'medium',
+                'align': 'center',
+                'maxLines': 2,
+                'transition': 'fade',
+                'fontFamily': <String, Object?>{
+                  'bind': 'state.motto.fontFamily',
+                },
+                'fontSize': <String, Object?>{'bind': 'state.motto.fontSize'},
+                'flex': 1,
+              },
+              <String, Object?>{
+                'type': 'button',
+                'label': '',
+                'icon': 'edit',
+                'tooltip': '编辑座右铭',
+                'variant': 'text',
+                'size': 'xs',
+                'onTap': <String, Object?>{'action': 'dashboard.open_settings'},
+              },
+            ],
+          },
+          <String, Object?>{
+            'type': 'text',
+            'text': '点击写下你的座右铭',
+            'size': 'small',
+            'tone': 'secondary',
+            'align': 'center',
+            'transition': 'fade',
+            'visibleIf': <String, Object?>{
+              'path': 'state.motto.empty',
+              'equals': true,
+            },
+          },
+        ],
       },
     ],
   },

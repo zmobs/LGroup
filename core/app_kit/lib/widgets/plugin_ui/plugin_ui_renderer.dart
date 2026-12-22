@@ -1183,7 +1183,15 @@ class PluginUiRenderer extends StatelessWidget {
     final rawIcon = controller.resolveBoundValue(_props['icon']);
     final icon = rawIcon is String ? pluginActionIcon(rawIcon) : null;
     final tooltip = _string(_props['tooltip']);
-    final compact = _bool(_props['compact']);
+    // 尺寸档位：xs（卡片角落的次要图标）/ sm（紧凑）/ md（默认）。
+    // 显式写 size 时以 size 为准；只写 compact 时等价于 sm。
+    final sizeToken = _string(_props['size']);
+    final size = switch (sizeToken) {
+      'xs' => 'xs',
+      'sm' => 'sm',
+      _ => _bool(_props['compact']) ? 'sm' : 'md',
+    };
+    final compact = size != 'md';
     final action = _actionRef(_props['onTap']);
     final disabledByCondition = controller.isDisabledBy(
       _conditionFromRaw(_props['disabledIf']),
@@ -1205,51 +1213,78 @@ class PluginUiRenderer extends StatelessWidget {
         'danger' => scheme.error,
         _ => null,
       };
-      return IconButton(
+      // 只有图标时没有文字做视觉锚点，命中区必须收口，否则角落图标会
+      // 顶着整行高度。xs 档给卡片角标用：20x20 命中区 + 14px 图标。
+      final box = switch (size) {
+        'xs' => 20.0,
+        'sm' => 24.0,
+        _ => null,
+      };
+      final glyph = switch (size) {
+        'xs' => 14.0,
+        'sm' => 20.0,
+        _ => null,
+      };
+      final button = IconButton(
         onPressed: onPressed,
         icon: Icon(icon),
         tooltip: tooltip,
         color: color,
-        padding: compact ? EdgeInsets.zero : null,
-        constraints: compact
-            ? const BoxConstraints.tightFor(width: 24, height: 24)
-            : null,
         visualDensity: VisualDensity.compact,
-        // Material 3 的 IconButton 会把尺寸算进 ButtonStyle：只给
-        // constraints/padding 时图标按钮仍然是 40x40，卡片里的尾部图标
-        // 会占掉一整行高度。这里显式收口成 24x24 的紧凑按钮。
-        style: compact
-            ? IconButton.styleFrom(
-                minimumSize: const Size(24, 24),
-                maximumSize: const Size(24, 24),
+        // Material 3 的 IconButton 把尺寸折进 ButtonStyle，再被
+        // VisualDensity 二次压缩，最终命中区会塌成图标本身大小
+        // （constraints / style 里的 minimumSize 都不作数）。真正的
+        // 命中区只能由父级的紧约束决定，所以用 SizedBox 兜住。
+        style: box == null
+            ? null
+            : IconButton.styleFrom(
                 padding: EdgeInsets.zero,
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                iconSize: 20,
-              )
-            : null,
+                iconSize: glyph,
+              ),
       );
+      if (box == null) {
+        return button;
+      }
+      return SizedBox.square(dimension: box, child: button);
     }
     final child = icon == null
         ? Text(label)
         : Row(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              Icon(icon, size: compact ? 14 : 16),
+              Icon(icon, size: size == 'xs' ? 12 : (compact ? 14 : 16)),
               const SizedBox(width: AppSpacing.xxs),
               Text(label),
             ],
           );
     // 主题给 FilledButton / TextButton / OutlinedButton 的 padding 与字号不同，
     // 同一行混排时高度和文字基线会错开；DSL 按钮统一收口到同一套几何度量。
+    final height = switch (size) {
+      'xs' => 22.0,
+      'sm' => 24.0,
+      _ => 34.0,
+    };
+    final fontSize = switch (size) {
+      'xs' => 11.5,
+      'sm' => 12.0,
+      _ => 13.5,
+    };
+    final horizontalPadding = switch (size) {
+      'xs' => 6.0,
+      'sm' => 8.0,
+      _ => 14.0,
+    };
     final baseStyle = ButtonStyle(
-      minimumSize: WidgetStatePropertyAll(Size(0, compact ? 24 : 34)),
+      minimumSize: WidgetStatePropertyAll(Size(0, height)),
       padding: WidgetStatePropertyAll(
-        compact
-            ? const EdgeInsets.symmetric(horizontal: 8, vertical: 2)
-            : const EdgeInsets.symmetric(horizontal: 14, vertical: 0),
+        EdgeInsets.symmetric(
+          horizontal: horizontalPadding,
+          vertical: size == 'md' ? 0 : 2,
+        ),
       ),
       textStyle: WidgetStatePropertyAll(
-        TextStyle(fontSize: compact ? 12 : 13.5, fontWeight: FontWeight.w500),
+        TextStyle(fontSize: fontSize, fontWeight: FontWeight.w500),
       ),
       shape: WidgetStatePropertyAll(
         RoundedRectangleBorder(

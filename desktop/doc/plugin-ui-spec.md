@@ -177,13 +177,37 @@
 - **纵向伸展**：`column` 里的 `flex` 是**纵向**伸展，只在高度有界的容器里成立；
   插件页是滚动容器（高度无界），此时 `flex` 会被忽略并给出警告。要控制宽度，
   把子节点放进 `row` 并在 `row` 的子节点上写 `flex`。
+- **纵向对齐**：
+  - `row` 的 `align` 决定子节点的**交叉轴**（竖直方向）对齐：`start`（贴顶）/
+    `center`（居中）/ `end`（贴底）/ `stretch`（拉满）。`row` 不写 `align` 时
+    按 `center` 处理——同一行里不同 variant 的按钮高度/字号不同，居中才不会
+    底边和文字中线同时错开。卡片角标这类「贴右上角」的场景要显式写
+    `align: start`，否则小图标会浮在标题文字的垂直中线上。
+  - `column` 的 `justify` 决定子节点的**主轴**（竖直方向）分布：
+    `start`（贴顶）/ `center`（居中）/ `end`（贴底）/ `spaceBetween`。
+    卡片里有多段内容（标题行 + 正文）时用 `start`，别让整块内容浮在卡片
+    垂直中间；正文若要留在剩余空间里居中，把它单独放进一个
+    `column`（`flex: 1` + `justify: center`）。
 - **按钮组**：多个 `button` 放在同一行时都按自然宽度排布，不会被摊开；
   用 `justify: end` / `spaceBetween` 决定它们贴左还是贴右。
+- **按钮尺寸档位**（`button.size`）：
+
+  | 档位 | 图标按钮命中区 | 图标 | 文字按钮高度 / 字号 |
+  | --- | --- | --- | --- |
+  | `xs` | 20×20 | 14px | 22px / 11.5px |
+  | `sm`（= `compact: true`） | 24×24 | 20px | 24px / 12px |
+  | `md`（默认） | M3 默认（48×48） | 24px | 34px / 13.5px |
+
+  卡片角标（标题行右侧的编辑/设置图标）用 `xs`：它没有文字做视觉锚点，
+  默认尺寸会在标题旁显得很重。注意 Material 3 的 `IconButton` 会把尺寸折进
+  `ButtonStyle` 再被 `VisualDensity` 二次压缩，`style`/`constraints` 里的
+  `minimumSize` 并不作数——命中区由宿主的 `SizedBox` 兜住，别指望插件自己
+  写 `size` 就能得到 20×20。
 
 ```json
 {
   "type": "row",
-  "align": "center",
+  "align": "start",
   "gap": "sm",
   "children": [
     { "type": "text", "text": { "bind": "state.panel.title" }, "flex": 1 },
@@ -193,7 +217,7 @@
       "icon": "edit",
       "tooltip": "编辑",
       "variant": "text",
-      "compact": true,
+      "size": "xs",
       "onTap": { "action": "dashboard.open_settings" }
     }
   ]
@@ -313,7 +337,7 @@
 
 | 组件 | 字段 |
 | --- | --- |
-| `button` | `label`（可为空，但非空或提供 icon 之一）`variant` `onTap: {action, params}` `confirm: {title,message,actionLabel}` `disabledIf`；可选 `icon`（语义 token，支持绑定）、`tooltip` `compact`（图标按钮或紧凑文字按钮） |
+| `button` | `label`（可为空，但非空或提供 icon 之一）`variant` `onTap: {action, params}` `confirm: {title,message,actionLabel}` `disabledIf`；可选 `icon`（语义 token，支持绑定）、`tooltip` `compact`（图标按钮或紧凑文字按钮）、`size`（`xs`/`sm`/`md`，控件尺寸档位） |
 
 `disabledIf` 与 `visibleIf` 用同一套条件语法（`{path, equals/notEquals/in/exists/empty}`），
 语义是**条件成立即禁用**；没有 `disabledIf` 的按钮永远可用。`dataGrid.rowActions`
