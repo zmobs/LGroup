@@ -185,6 +185,9 @@ class ProjectFileService {
     ..._textExtensions,
     ..._customTextExtensions,
   };
+
+  /// 用户是否已自定义文本后缀（「支持类型」面板据此提示）。
+  static bool get hasCustomTextExtensions => _customTextExtensions.isNotEmpty;
   static Set<String> get supportedImageExtensions => _imageExtensions;
 
   static bool isSupportedFile(String nameOrPath) {

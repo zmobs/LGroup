@@ -1,4 +1,5 @@
 import 'package:dobuilder_app_kit/services/file_open_registry.dart';
+import 'package:dobuilder_app_kit/services/music_library_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -64,5 +65,51 @@ void main() {
     expect(resolve('A.TXT').action, FileOpenAction.editText);
     expect(resolve('A.PNG').action, FileOpenAction.previewImage);
     expect(resolve('A.MP4').kind, FileOpenKind.video);
+  });
+
+  test('支持类型分组覆盖全部后缀且不重复', () {
+    final groups = FileOpenRegistry.supportedExtensionGroups();
+    expect(groups, isNotEmpty);
+
+    final seen = <String>{};
+    for (final group in groups) {
+      expect(group.extensions, isNotEmpty, reason: '${group.label} 不应为空');
+      for (final extension in group.extensions) {
+        expect(seen.add(extension), isTrue, reason: '后缀 $extension 重复出现在多个分组');
+      }
+    }
+
+    // 每组的 kind/action 必须与 resolve 对该组首个后缀的判定一致：
+    // 展示列表与实际打开行为不能漂移。
+    for (final group in groups) {
+      final plan = resolve('probe.${group.extensions.first}');
+      expect(plan.kind, group.kind, reason: '${group.label} 与 resolve 不一致');
+      expect(plan.action, group.action, reason: '${group.label} 与 resolve 不一致');
+    }
+  });
+
+  test('音频组覆盖音乐模块后缀与 ncm，heic/heif 归系统打开的图片组', () {
+    final groups = FileOpenRegistry.supportedExtensionGroups();
+
+    final audio = groups.singleWhere(
+      (g) => g.action == FileOpenAction.playAudio,
+    );
+    expect(
+      audio.extensions,
+      containsAll(<String>[...MusicLibraryService.supportedExtensions, 'ncm']),
+    );
+
+    final systemImage = groups
+        .where(
+          (g) =>
+              g.kind == FileOpenKind.image &&
+              g.action == FileOpenAction.openSystem,
+        )
+        .toList();
+    expect(systemImage, hasLength(1));
+    expect(
+      systemImage.single.extensions,
+      containsAll(<String>['heic', 'heif']),
+    );
   });
 }

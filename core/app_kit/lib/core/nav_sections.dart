@@ -28,15 +28,16 @@ enum NavSectionId {
 
 /// 一级导航的分组。
 ///
-/// 分组描述「入口是什么」，不是「能力在哪里执行」：文件 / 工程 / 插件 / 应用
+/// 分组描述「入口是什么」，不是「能力在哪里执行」：工程 / 插件 / 应用
 /// 在主力端与分身端都归 [capability]，不会因产物不同而漂移。
 ///
 /// [NavSectionGroup.capability]（界面叫「扩展能力」）收拢随账号走的内容：工程由账号
 /// 目录同步、插件与应用由账号/服务端供数、提醒的定义与状态随账号同步、终端是账号下的
-/// 席位与连接；文件虽落在本机，也借账号能力在多端间取用，归这一组保持「能力」语义一致。
-/// [NavSectionGroup.builtin] 是随程序发布的内置模块（任务中心、数据大盘），界面标签叫
-/// 「内置模块」：能力在 cube 里声明、以 CLI 为第一入口；与扩展能力的区别是来源由程序
-/// 自带，不是用户装/配的。
+/// 席位与连接。
+/// [NavSectionGroup.builtin] 是随程序发布的内置模块（任务中心、数据大盘、文件），界面
+/// 标签叫「内置模块」：来源由程序自带，不随账号走，也不是用户装/配的。任务中心与
+/// 数据大盘的能力在 cube 里声明、以 CLI 为第一入口，文件则是本机目录的页内浏览，
+/// 三者共性是「随程序自带」，分组按来源划分，不按执行形态划分。
 ///
 /// [NavSectionGroup.terminal] 收拢端与端之间的网络协作入口（分身对话、用户聊天室、
 /// 组团信息、智能代理），界面标签叫「网络」；内部名保留 `terminal`，避免和
@@ -145,9 +146,10 @@ class NavSection {
 
 /// 侧边栏分区，顺序即显示顺序，与 Ctrl+1~9 一一对应。
 ///
-/// 顺序按「数据 → 扩展能力（含提醒、终端）→ 内置 → 网络」排，和
+/// 顺序按「数据 → 扩展能力 → 内置（任务中心、数据大盘、文件）→ 网络」排，和
 /// [kNavSectionGroups] 一致；Ctrl+1 打开的就是侧栏第一项，不会再出现快捷键和
-/// 视觉顺序错位。
+/// 视觉顺序错位。文件排在内置组末尾（第 13 位）后落在 Ctrl+1~0 之外，无快捷键，
+/// 调整顺序时注意这种位移。
 const List<NavSection> kNavSections = <NavSection>[
   NavSection(
     id: NavSectionId.diary,
@@ -184,13 +186,6 @@ const List<NavSection> kNavSections = <NavSection>[
     filledIcon: Icons.backup_rounded,
     badge: NavBadgeKind.pendingBackup,
     group: NavSectionGroup.data,
-  ),
-  NavSection(
-    id: NavSectionId.files,
-    title: '文件',
-    outlinedIcon: Icons.insert_drive_file_outlined,
-    filledIcon: Icons.insert_drive_file_rounded,
-    group: NavSectionGroup.capability,
   ),
   NavSection(
     id: NavSectionId.projects,
@@ -242,6 +237,16 @@ const List<NavSection> kNavSections = <NavSection>[
     title: '数据大盘',
     outlinedIcon: Icons.space_dashboard_outlined,
     filledIcon: Icons.space_dashboard_rounded,
+    group: NavSectionGroup.builtin,
+  ),
+  // 文件：本机目录的只读浏览器，无账号依赖也无同步；随程序自带，归内置模块
+  // 而不是扩展能力（扩展能力收拢「随账号走的内容」）。排在内置组末尾，
+  // 在 Ctrl+1~0 之外，不占用快捷键。
+  NavSection(
+    id: NavSectionId.files,
+    title: '文件',
+    outlinedIcon: Icons.insert_drive_file_outlined,
+    filledIcon: Icons.insert_drive_file_rounded,
     group: NavSectionGroup.builtin,
   ),
   NavSection(

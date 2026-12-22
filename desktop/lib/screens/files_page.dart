@@ -25,7 +25,7 @@ enum _UnsavedAction { save, discard, cancel }
 /// 通用文件浏览器：打开任意文件夹，按 [FileOpenRegistry] 把文件交给对应查看器。
 ///
 /// 只读浏览，不做新建/重命名/删除；个人数据目录在选根、列目录、打开三处都被
-/// 挡住，避免绕过保险箱门禁（扩展能力组本身没有解锁门禁）。
+/// 挡住，避免绕过保险箱门禁（内置模块组本身没有解锁门禁）。
 class FilesPage extends StatefulWidget {
   const FilesPage({
     super.key,
@@ -720,6 +720,11 @@ class _FilesPageState extends State<FilesPage> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 IconButton(
+                  onPressed: _showSupportedTypesDialog,
+                  icon: const Icon(Icons.help_outline_rounded, size: 20),
+                  tooltip: '支持的文件类型',
+                ),
+                IconButton(
                   onPressed: root == null || _treeLoading
                       ? null
                       : () => unawaited(_reloadTree()),
@@ -777,11 +782,125 @@ class _FilesPageState extends State<FilesPage> {
       message:
           '选择任意目录即可开始浏览。文本文件可以直接编辑保存，'
           '图片可以预览；音频交给音乐播放，其他格式交给系统默认程序。',
-      action: FilledButton.tonalIcon(
-        onPressed: () => unawaited(_pickFolder()),
-        icon: const Icon(Icons.folder_open_outlined, size: 18),
-        label: const Text('打开文件夹'),
+      action: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          FilledButton.tonalIcon(
+            onPressed: () => unawaited(_pickFolder()),
+            icon: const Icon(Icons.folder_open_outlined, size: 18),
+            label: const Text('打开文件夹'),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          TextButton.icon(
+            onPressed: _showSupportedTypesDialog,
+            icon: const Icon(Icons.rule_outlined, size: 16),
+            label: const Text('查看支持的文件类型'),
+          ),
+        ],
       ),
+    );
+  }
+
+  /// 「支持的文件类型」弹窗：分组列表全部派生自
+  /// [FileOpenRegistry.supportedExtensionGroups]，不在页面里另维护一份表。
+  void _showSupportedTypesDialog() {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        final scheme = Theme.of(dialogContext).colorScheme;
+        final groups = FileOpenRegistry.supportedExtensionGroups();
+        return AlertDialog(
+          title: const Text('支持的文件类型'),
+          content: SizedBox(
+            width: 480,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final group in groups) ...[
+                    _buildSupportGroupTile(group, scheme),
+                    const SizedBox(height: AppSpacing.lg),
+                  ],
+                  Text(
+                    '未列出的格式也会尝试交给系统默认程序打开。',
+                    style: TextStyle(
+                      fontSize: AppTextSizes.small,
+                      color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('关闭'),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  String _supportActionLabel(FileOpenAction action) => switch (action) {
+    FileOpenAction.editText => '页内编辑',
+    FileOpenAction.previewImage => '页内预览',
+    FileOpenAction.playAudio => '音乐播放',
+    FileOpenAction.openSystem => '系统打开',
+  };
+
+  Widget _buildSupportGroupTile(
+    FileOpenExtensionGroup group,
+    ColorScheme scheme,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '${group.label} · ${_supportActionLabel(group.action)}',
+          style: TextStyle(
+            fontSize: AppTextSizes.body,
+            fontWeight: FontWeight.w700,
+            color: scheme.onSurface,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          group.description,
+          style: TextStyle(
+            fontSize: AppTextSizes.small,
+            color: scheme.onSurfaceVariant.withValues(alpha: 0.8),
+          ),
+        ),
+        if (group.extensions.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final extension in group.extensions)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    extension,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ],
     );
   }
 

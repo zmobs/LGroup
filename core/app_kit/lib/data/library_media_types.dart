@@ -102,6 +102,11 @@ class LibraryMediaTypes {
     'htm': 'text/html',
   };
 
+  /// 文档类后缀。文本类后缀归 [ProjectFileService] 判定，两者有重叠
+  /// （txt、md、csv 等），打开方式以 [FileOpenRegistry.resolve] 的判定
+  /// 顺序为准；这里的列表只供「支持类型」展示用。
+  static Set<String> get documentExtensions => _documentExtensions;
+
   static String extensionOf(String path) {
     final extension = p.extension(path).toLowerCase();
     return extension.isEmpty ? '' : extension.substring(1);

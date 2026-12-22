@@ -73,9 +73,8 @@ void main() {
     ]) {
       expect(byId[id]!.group, NavSectionGroup.data, reason: '$id 应归数据');
     }
-    // 扩展能力 = 随账号走的内容：原有四项 + 提醒 + 终端。
+    // 扩展能力 = 随账号走的内容：工程、插件、应用 + 提醒 + 终端。
     for (final id in <NavSectionId>[
-      NavSectionId.files,
       NavSectionId.projects,
       NavSectionId.plugins,
       NavSectionId.apps,
@@ -84,9 +83,11 @@ void main() {
     ]) {
       expect(byId[id]!.group, NavSectionGroup.capability, reason: '$id 应归能力');
     }
+    // 内置模块 = 随程序自带、不随账号走：任务中心、数据大盘、文件。
     for (final id in <NavSectionId>[
       NavSectionId.tasks,
       NavSectionId.dashboard,
+      NavSectionId.files,
     ]) {
       expect(byId[id]!.group, NavSectionGroup.builtin, reason: '$id 应归内置');
     }
