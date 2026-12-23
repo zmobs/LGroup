@@ -28,6 +28,9 @@ jobs:
     defaults:
       run:
         working-directory: desktop
+    env:
+      # 脚本 UI 的 render 校验依赖 Node；CI 上缺 Node 必须失败而不是静默跳过。
+      DOBUILDER_SCRIPT_UI_RENDER_REQUIRED: '1'
     steps:
       - uses: actions/checkout@v4
 

@@ -129,10 +129,21 @@
             "icon": {
               "type": "string",
               "enum": [
-                "error",
-                "info",
-                "success",
-                "warning"
+                "add",
+                "check",
+                "close",
+                "delete",
+                "edit",
+                "more",
+                "next",
+                "open",
+                "pause",
+                "play",
+                "previous",
+                "refresh",
+                "search",
+                "settings",
+                "stop"
               ]
             },
             "label": {
@@ -525,10 +536,13 @@
             "columns": {
               "type": "array",
               "items": {
-                "description": "结构化数组"
+                "description": "列定义数组"
               }
             },
-            "columnsBind": {},
+            "columnsBind": {
+              "type": "object",
+              "description": "state/env 绑定（列定义数组）"
+            },
             "emptyText": {
               "description": "字符串或绑定对象"
             },
@@ -539,10 +553,8 @@
               }
             },
             "rows": {
-              "type": "array",
-              "items": {
-                "description": "结构化数组"
-              }
+              "type": "object",
+              "description": "state/form/env 绑定（行为数组）"
             },
             "selectBind": {}
           },
@@ -802,10 +814,8 @@
               "description": "字符串或绑定对象"
             },
             "fields": {
-              "type": "array",
-              "items": {
-                "description": "结构化数组"
-              }
+              "type": "object",
+              "description": "state/form/env 绑定（字段定义数组）"
             },
             "gap": {
               "type": "string",
@@ -850,7 +860,22 @@
               "maximum": 4096
             },
             "height": {
-              "description": "字符串或绑定对象"
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "lg",
+                    "md",
+                    "sm",
+                    "xl",
+                    "xs"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "description": "state/form/env 绑定"
+                }
+              ]
             },
             "padding": {
               "anyOf": [
@@ -977,10 +1002,9 @@
             },
             "active": {},
             "columns": {
-              "type": "array",
-              "items": {
-                "description": "结构化数组"
-              }
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
             },
             "emptyText": {
               "description": "字符串或绑定对象"
@@ -988,10 +1012,9 @@
             "keys": {},
             "onPress": {},
             "rows": {
-              "type": "array",
-              "items": {
-                "description": "结构化数组"
-              }
+              "type": "number",
+              "minimum": 0,
+              "maximum": 40
             }
           },
           "required": [
@@ -1152,10 +1175,8 @@
             },
             "item": {},
             "items": {
-              "type": "array",
-              "items": {
-                "description": "结构化数组"
-              }
+              "type": "object",
+              "description": "state/form/env 绑定（元素为结构化对象）"
             },
             "itemsKey": {},
             "keyField": {},
@@ -1246,16 +1267,16 @@
               "description": "字符串或绑定对象"
             },
             "max": {
-              "type": "integer"
+              "type": "number"
             },
             "min": {
-              "type": "integer"
+              "type": "number"
             },
             "required": {
               "type": "boolean"
             },
             "step": {
-              "type": "integer"
+              "type": "number"
             },
             "suffix": {
               "description": "字符串或绑定对象"
@@ -1340,7 +1361,19 @@
             "label": {
               "description": "字符串或绑定对象"
             },
-            "thickness": {},
+            "thickness": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 1,
+                  "maximum": 24
+                },
+                {
+                  "type": "object",
+                  "description": "state/form/env 绑定"
+                }
+              ]
+            },
             "tone": {
               "type": "string",
               "enum": [
@@ -1352,7 +1385,17 @@
               ]
             },
             "value": {
-              "description": "字符串或绑定对象"
+              "anyOf": [
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1
+                },
+                {
+                  "type": "object",
+                  "description": "state/form/ui 绑定"
+                }
+              ]
             }
           },
           "required": [
@@ -2213,10 +2256,12 @@
               "description": "字符串或绑定对象"
             },
             "fontFamily": {
-              "description": "字符串或绑定对象"
+              "type": "object",
+              "description": "state/form/env 绑定"
             },
             "fontSize": {
-              "description": "字符串或绑定对象"
+              "type": "object",
+              "description": "state/form/env 绑定"
             },
             "maxLines": {
               "type": "integer"

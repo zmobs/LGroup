@@ -1,4 +1,4 @@
-﻿/// 插件 SDK 静态资产生成（纯 Dart，不做 IO）。
+/// 插件 SDK 静态资产生成（纯 Dart，不做 IO）。
 ///
 /// 生成内容与宿主解析器共用同一份常量：
 ///
@@ -467,15 +467,54 @@ Map<String, Object?> _uiPropSchema(String prop, String type) {
     case 'maxItems':
     case 'itemMaxLength':
     case 'pageSize':
+      return <String, Object?>{'type': 'integer'};
     case 'min':
     case 'max':
     case 'step':
-      return <String, Object?>{'type': 'integer'};
+      return <String, Object?>{'type': 'number'};
     case 'items':
+      // keyValue 是结构化数组；list 允许 `{ bind: 'state.items' }`，
+      // 运行时只接受绑定对象，不能写成数组字面量。
+      if (type == 'list') {
+        return <String, Object?>{
+          'type': 'object',
+          'description': 'state/form/env 绑定（元素为结构化对象）',
+        };
+      }
+      return _arraySchema(<String, Object?>{'description': '结构化数组'});
     case 'columns':
+      // dataGrid 是列定义数组；keyGrid 是"最多几列"的整数格宽。
+      if (type == 'keyGrid') {
+        return <String, Object?>{
+          'type': 'integer',
+          'minimum': 1,
+          'maximum': 200,
+        };
+      }
+      return _arraySchema(<String, Object?>{'description': '列定义数组'});
+    case 'columnsBind':
+      return <String, Object?>{
+        'type': 'object',
+        'description': 'state/env 绑定（列定义数组）',
+      };
     case 'rows':
-    case 'rowActions':
+      // dataGrid 行数据只接受绑定；keyGrid 的 rows 是行数。
+      if (type == 'dataGrid') {
+        return <String, Object?>{
+          'type': 'object',
+          'description': 'state/form/env 绑定（行为数组）',
+        };
+      }
+      if (type == 'keyGrid') {
+        return <String, Object?>{'type': 'number', 'minimum': 0, 'maximum': 40};
+      }
+      return _arraySchema(<String, Object?>{'description': '结构化数组'});
     case 'fields':
+      return <String, Object?>{
+        'type': 'object',
+        'description': 'state/form/env 绑定（字段定义数组）',
+      };
+    case 'rowActions':
       return _arraySchema(<String, Object?>{'description': '结构化数组'});
     case 'options':
       return <String, Object?>{
@@ -519,14 +558,59 @@ Map<String, Object?> _uiPropSchema(String prop, String type) {
     case 'variant':
       return _stringSchema(values: kVariantTokens.toList()..sort());
     case 'icon':
-      return _stringSchema(values: kStatusIcons.toList()..sort());
+      // status 用状态图标；button 只接受动作图标。
+      return _stringSchema(
+        values: (type == 'status' ? kStatusIcons : kActionIcons).toList()
+          ..sort(),
+      );
     case 'fit':
       return _stringSchema(values: kImageFits.toList()..sort());
+    case 'value':
+      // progress.value：0~1 的数字，或 state/form/ui 绑定。
+      return <String, Object?>{
+        'anyOf': <Object?>[
+          <String, Object?>{'type': 'number', 'minimum': 0, 'maximum': 1},
+          <String, Object?>{
+            'type': 'object',
+            'description': 'state/form/ui 绑定',
+          },
+        ],
+      };
+    case 'thickness':
+      return <String, Object?>{
+        'anyOf': <Object?>[
+          <String, Object?>{'type': 'number', 'minimum': 1, 'maximum': 24},
+          <String, Object?>{
+            'type': 'object',
+            'description': 'state/form/env 绑定',
+          },
+        ],
+      };
+    case 'fontFamily':
+    case 'fontSize':
+      // 运行时只接受绑定对象，字面量要么走 token，要么由宿主解析。
+      return <String, Object?>{
+        'type': 'object',
+        'description': 'state/form/env 绑定',
+      };
+    case 'height':
+      // image 的 height 是留白档位 token；其余节点的 height 是通用 dp。
+      if (type == 'image') {
+        return <String, Object?>{
+          'anyOf': <Object?>[
+            _stringSchema(values: kSpacerSizes.toList()..sort()),
+            <String, Object?>{
+              'type': 'object',
+              'description': 'state/form/env 绑定',
+            },
+          ],
+        };
+      }
+      return <String, Object?>{'type': 'number', 'minimum': 0, 'maximum': 4096};
     case 'src':
     case 'bind':
     case 'text':
     case 'label':
-    case 'value':
     case 'emptyText':
     case 'placeholder':
     case 'title':
@@ -535,11 +619,8 @@ Map<String, Object?> _uiPropSchema(String prop, String type) {
     case 'addLabel':
     case 'removeLabel':
     case 'suffix':
-    case 'fontFamily':
-    case 'fontSize':
     case 'color':
     case 'background':
-    case 'height':
       return <String, Object?>{'description': '字符串或绑定对象'};
     default:
       return <String, Object?>{};
