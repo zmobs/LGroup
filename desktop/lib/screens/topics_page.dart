@@ -13,6 +13,7 @@ import 'package:lgroup_app_kit/models/chat_models.dart';
 import 'package:lgroup_app_kit/services/apps/app_manager_service.dart';
 import 'package:lgroup_app_kit/services/chat/chat_controller.dart';
 import 'package:lgroup_app_kit/services/chat/complex_task_readiness.dart';
+import 'package:lgroup_app_kit/services/chat/local_terminal.dart';
 import 'package:lgroup_app_kit/widgets/empty_state.dart';
 import 'package:lgroup_app_kit/widgets/page_header.dart';
 
@@ -262,11 +263,14 @@ class _TopicsPageState extends State<TopicsPage> {
     );
   }
 
-  /// 分身对话左侧三级树：在线/离线分身 → 智能应用 → 会话。
+  /// 分身对话左侧三级树：本机 / 在线分身 / 离线分身 → 智能应用 → 会话。
   ///
-  /// 已安装应用彩色可点，未安装灰色；离线分身折叠置灰，但历史会话可进入只读。
+  /// 本机是主终端自己的实例，可承接 remote_agent 会话；它不和分身混排，
+  /// 单独一组并带「本机」徽标，避免把「数据在哪台机器」读错。
+  /// 已安装应用彩色可点，未安装灰色；离线实例折叠置灰，但历史会话可进入只读。
   Widget _buildSatelliteNavigation(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final local = widget.service.localPrimaryDevice;
     final devices = <ChatDeviceStatus>[
       for (final device in widget.service.devices)
         if (device.isSatellite) device,
@@ -358,6 +362,18 @@ class _TopicsPageState extends State<TopicsPage> {
               AppSpacing.sm,
             ),
             children: [
+              if (local != null) ...[
+                const _SectionLabel(label: '本机'),
+                _buildSatelliteDevice(
+                  context,
+                  local,
+                  smartApps,
+                  byInstanceApp,
+                  selected,
+                  isLocal: true,
+                ),
+                const SizedBox(height: AppSpacing.md),
+              ],
               _SectionLabel(label: '在线分身', count: online.length),
               if (online.isEmpty)
                 const _GroupHint(text: '没有在线分身：请先在终端页配对或启动分身。')
@@ -437,8 +453,9 @@ class _TopicsPageState extends State<TopicsPage> {
     ChatDeviceStatus device,
     List<ManagedApp> smartApps,
     Map<String, Map<String, List<ChatTopic>>> byInstanceApp,
-    String? selected,
-  ) {
+    String? selected, {
+    bool isLocal = false,
+  }) {
     final scheme = Theme.of(context).colorScheme;
     final expanded = _instanceExpanded(device);
     // 已安装：实例上报的 apps 为准；旧服务端 / 旧 worker 没上报快照时，
@@ -488,7 +505,9 @@ class _TopicsPageState extends State<TopicsPage> {
               child: Row(
                 children: [
                   Icon(
-                    Icons.devices_other_rounded,
+                    isLocal
+                        ? Icons.computer_rounded
+                        : Icons.devices_other_rounded,
                     size: 18,
                     color: device.online
                         ? scheme.primary
@@ -500,19 +519,31 @@ class _TopicsPageState extends State<TopicsPage> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(
-                          device.name.isEmpty ? device.slotId : device.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: AppTextSizes.body,
-                            fontWeight: FontWeight.w600,
-                            color: device.online
-                                ? scheme.onSurface
-                                : scheme.onSurfaceVariant.withValues(
-                                    alpha: 0.6,
-                                  ),
-                          ),
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                device.name.isEmpty
+                                    ? device.slotId
+                                    : device.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: AppTextSizes.body,
+                                  fontWeight: FontWeight.w600,
+                                  color: device.online
+                                      ? scheme.onSurface
+                                      : scheme.onSurfaceVariant.withValues(
+                                          alpha: 0.6,
+                                        ),
+                                ),
+                              ),
+                            ),
+                            if (isLocal) ...[
+                              const SizedBox(width: AppSpacing.xs),
+                              const _GroupBadge(label: '本机'),
+                            ],
+                          ],
                         ),
                         const SizedBox(height: 1),
                         Text(
@@ -581,13 +612,14 @@ class _TopicsPageState extends State<TopicsPage> {
     final expanded = installed && _appExpanded(device, appId);
     final name = app?.name ?? appId;
     final dimmed = !installed;
+    final isLocal = widget.service.isLocalPrimaryDevice(device);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         InkWell(
           onTap: () {
             if (!installed) {
-              context.showAppMessage('该分身未安装「$name」');
+              context.showAppMessage('${isLocal ? '本机' : '该分身'}未安装「$name」');
               return;
             }
             _toggleApp(device, appId);
@@ -684,7 +716,9 @@ class _TopicsPageState extends State<TopicsPage> {
     String appId,
   ) async {
     if (!device.online) {
-      context.showAppMessage('分身离线，仅可查看历史');
+      context.showAppMessage(
+        '${widget.service.isLocalPrimaryDevice(device) ? '本机' : '分身'}离线，仅可查看历史',
+      );
       return;
     }
     await _showTopicDialog(
@@ -1537,10 +1571,12 @@ class _GroupTile extends StatelessWidget {
 
 /// 群列表的分区标题：任务群。
 class _SectionLabel extends StatelessWidget {
-  const _SectionLabel({required this.label, required this.count});
+  const _SectionLabel({required this.label, this.count});
 
   final String label;
-  final int count;
+
+  /// 分组条目数；只有一个固定条目（如「本机」）时不传，避免显示无意义的 1。
+  final int? count;
 
   @override
   Widget build(BuildContext context) {
@@ -1563,7 +1599,8 @@ class _SectionLabel extends StatelessWidget {
             ),
           ),
           const SizedBox(width: AppSpacing.xs),
-          Text('$count', style: AppTextStyles.captionFaint(scheme)),
+          if (count != null)
+            Text('$count', style: AppTextStyles.captionFaint(scheme)),
         ],
       ),
     );
@@ -1894,14 +1931,16 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
   /// 编辑旧任务不置灰：老绑定还在，只是执行分身这会儿不在线，用户仍要能保存。
   bool get _canSubmit => !(_isComplex && _isCreate && _complexOptions.isEmpty);
 
-  /// 远程应用会话可选项：目标分身已上报且满足全部资格的应用动作。
+  /// 远程应用会话可选项：目标终端已上报且满足全部资格的应用动作。
   ///
+  /// 候选是「分身」+「本机主终端」：本机本身也是 executor，可以跑 remote_agent
+  /// 会话；移动主终端等其它 primary 实例仍不进来（那不是「本机」）。
   /// 「在线」不等于「能执行」：判定统一走 [isRemoteAppSessionAction]，
   /// 终端页展示的也是同一份结论，避免两处各说各话。
   List<_ComplexActionOption> get _complexOptions {
     final options = <_ComplexActionOption>[];
     for (final device in widget.service.devices) {
-      if (!device.isSatellite) {
+      if (!device.isSatellite && !widget.service.isLocalPrimaryDevice(device)) {
         continue;
       }
       // 离线只影响「现在能不能执行」，不影响能不能先把绑定建起来：
@@ -1954,21 +1993,25 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
   /// 最常见的误判是「终端显示这台 Mac mini 在线，为什么建不了远程应用会话」：
   /// 在线只代表有连接，无头 Agent 没有 `app.invoke` 就不能跑远程应用会话。
   /// 这里直接点名设备与本机版本，不再只给一句笼统的「没有可用的执行终端」。
+  /// 候选包含本机主终端，所以文案不再假设「一定是分身」。
   String _complexEmptyHint() {
-    final satellites = <ChatDeviceStatus>[
+    final candidates = <ChatDeviceStatus>[
       for (final device in widget.service.devices)
-        if (device.isSatellite) device,
+        if (device.isSatellite || widget.service.isLocalPrimaryDevice(device))
+          device,
     ];
-    if (satellites.isEmpty) {
-      return '没有可用的执行终端：房间里还没有分身接入。远程应用会话由分身执行，'
-          '请先在「终端」配对一台分身。';
+    bool isLocal(ChatDeviceStatus device) =>
+        widget.service.isLocalPrimaryDevice(device);
+    if (candidates.isEmpty) {
+      return '没有可用的执行终端：房间里还没有分身接入。远程应用会话由分身或本机执行，'
+          '请先在「终端」配对一台分身，或确认本机已登录并接入聊天室。';
     }
     final online = <ChatDeviceStatus>[
-      for (final device in satellites)
+      for (final device in candidates)
         if (device.online) device,
     ];
     if (online.isEmpty) {
-      return '没有可用的执行终端：${satellites.length} 台分身当前都不在线，'
+      return '没有可用的执行终端：${candidates.length} 台终端当前都不在线，'
           '等它们连上聊天室后再试。';
     }
     final entries = <(ChatDeviceStatus, ComplexTaskReadinessInfo)>[
@@ -1979,12 +2022,12 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
         if (!entry.$2.isReady) entry,
     ];
     if (blocked.isEmpty) {
-      // 所有在线分身都就绪时一定有候选动作；走到这里说明清单刚好在刷新。
-      return '没有可用的执行终端：在线分身的动作清单暂时不可用，请稍后再试。';
+      // 所有在线终端都就绪时一定有候选动作；走到这里说明清单刚好在刷新。
+      return '没有可用的执行终端：在线终端的动作清单暂时不可用，请稍后再试。';
     }
     final names = <String>[
       for (final entry in blocked)
-        '${entry.$1.name}（${entry.$2.label}'
+        '${isLocal(entry.$1) ? '本机' : entry.$1.name}（${entry.$2.label}'
             '${entry.$1.version.trim().isEmpty ? '' : ' · v${entry.$1.version.trim()}'}）',
     ];
     final advice = <String>[];
@@ -1994,7 +2037,7 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
         advice.add(text);
       }
     }
-    return '没有可用的执行终端：${online.length} 台分身在线，但没有一台能执行远程应用会话'
+    return '没有可用的执行终端：${online.length} 台终端在线，但没有一台能执行远程应用会话'
         '——${names.join('；')}。${advice.join(' ')}';
   }
 
@@ -2077,11 +2120,16 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
         ),
       ];
     }
+    final localTerminalId = widget.service.localPrimaryDevice?.terminalId ?? '';
+    String terminalLabel(_ComplexActionOption option) {
+      final local =
+          localTerminalId.isNotEmpty && option.terminalId == localTerminalId;
+      final name = local ? '${option.terminalName}（本机）' : option.terminalName;
+      return _isTerminalOnline(option.terminalId) ? name : '$name（离线）';
+    }
+
     final terminals = <String, String>{
-      for (final option in options)
-        option.terminalId: _isTerminalOnline(option.terminalId)
-            ? option.terminalName
-            : '${option.terminalName}（离线）',
+      for (final option in options) option.terminalId: terminalLabel(option),
     };
     final apps = <String>{
       for (final option in options)

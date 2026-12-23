@@ -517,6 +517,69 @@ void main() {
     await _finish(tester);
   });
 
+  testWidgets('分身对话：本机作为独立一组出现，可新建本机应用会话', (tester) async {
+    // 桌面主终端本身也是 executor：本机应该和分身一样能承接 remote_agent 会话，
+    // 但必须单独一组并带「本机」徽标，不能和分身混排。
+    await _ChatTestEnv.create(
+      tester,
+      satelliteDialog: true,
+      devices: [
+        {
+          'terminalId': 'term_a',
+          'botId': 'bot_slot_self',
+          'slotId': 'slot_self',
+          'name': '工作站',
+          'kind': 'primary',
+          'platform': 'windows',
+          'online': true,
+          'ready': true,
+          'capabilities': ['app.invoke'],
+          'apps': [
+            {'id': 'workbuddy'},
+          ],
+          'capabilitySpecs': [
+            {
+              'id': 'app.invoke',
+              'actions': [
+                {
+                  'id': 'workbuddy.run',
+                  'description': 'WorkBuddy',
+                  'remoteSession': true,
+                  'sessionResume': true,
+                  'projectDirectory': true,
+                  'parameters': {
+                    'type': 'object',
+                    'required': ['instruction'],
+                    'properties': {
+                      'instruction': {'type': 'string'},
+                    },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    );
+    await _settle(tester);
+
+    expect(find.text('本机'), findsWidgets);
+    expect(find.text('在线分身'), findsOneWidget);
+
+    // 本机节点默认展开，能看到已安装的智能应用与新建入口。
+    expect(find.text('WorkBuddy'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('新建「WorkBuddy」会话'));
+    await _settle(tester, rounds: 10);
+
+    expect(find.text('新建远程应用会话'), findsOneWidget);
+    expect(find.text('工作站（本机）'), findsWidgets);
+
+    await tester.tap(find.text('取消'));
+    await _settle(tester);
+    await _finish(tester);
+  });
+
   testWidgets('任务群只显示群内消息，发送时带上当前群', (tester) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     final env = await _ChatTestEnv.create(

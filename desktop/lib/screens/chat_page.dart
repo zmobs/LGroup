@@ -31,6 +31,7 @@ import 'package:lgroup_app_kit/services/chat/chat_service.dart';
 import 'package:lgroup_app_kit/services/chat/chat_settings_service.dart';
 import 'package:lgroup_app_kit/services/chat/command_reviewer.dart';
 import 'package:lgroup_app_kit/services/chat/inventory_service.dart';
+import 'package:lgroup_app_kit/services/chat/local_terminal.dart';
 import 'package:lgroup_app_kit/services/chat/account_controller.dart';
 import 'package:lgroup_app_kit/services/chat/terminal_provision_service.dart';
 import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
@@ -1476,21 +1477,26 @@ class _ChatPageState extends State<ChatPage> {
   /// 分身对话里输入区被禁用的原因；null 表示可以正常发送。
   ///
   /// 只对分身对话生效；智能对话的大厅 / 任务群不受影响。没有选中会话、
-  /// 或所属分身离线时都禁用——宁可只读，也不要让消息发进没人执行的会话。
+  /// 或所属实例（本机 / 分身）离线时都禁用——宁可只读，也不要让消息发进
+  /// 没人执行的会话。
   String? _composerBlockReason(ChatController service) {
     if (!widget.satelliteDialog) {
       return null;
     }
     final topic = service.activeGroup;
     if (topic == null || !topic.isComplex) {
-      return '从左侧选择一个分身会话';
+      return '从左侧选择一个会话';
     }
     if (topic.instanceId.isEmpty) {
       return null;
     }
     for (final device in service.devices) {
       if (device.slotId == topic.instanceId) {
-        return device.online ? null : '分身离线，仅可查看历史';
+        if (device.online) {
+          return null;
+        }
+        final local = service.isLocalPrimaryDevice(device);
+        return local ? '本机离线，仅可查看历史' : '分身离线，仅可查看历史';
       }
     }
     return '分身离线，仅可查看历史';
@@ -2518,7 +2524,7 @@ class _ChatPageState extends State<ChatPage> {
     if (widget.satelliteDialog && service.activeGroup == null) {
       return Center(
         child: Text(
-          '从左侧选择一个分身会话，或点应用旁的 + 新建。',
+          '从左侧选择一个会话，或点应用旁的 + 新建。',
           style: AppTextStyles.bodyMuted(scheme),
         ),
       );
