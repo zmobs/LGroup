@@ -36,8 +36,28 @@ try {
         }
     }
 
+    # 原生插件安装需要客户端内置市场公钥；公钥不敏感，通过环境变量注入，
+    # 默认值留空（此时原生插件无法安装，纯声明式 / QuickJS 插件不受影响）。
+    if (-not $env:DOBUILDER_PLUGIN_MARKET_PUBLIC_KEY) {
+        $keyFile = Join-Path $env:USERPROFILE '.config/dobuilder/plugin_public_key'
+        if (Test-Path -LiteralPath $keyFile) {
+            $env:DOBUILDER_PLUGIN_MARKET_PUBLIC_KEY =
+                (Get-Content -LiteralPath $keyFile -Raw).Trim()
+        }
+    }
+    $defines = @()
+    foreach ($name in @(
+        'DOBUILDER_PLUGIN_MARKET_PUBLIC_KEY',
+        'DOBUILDER_PLUGIN_MARKET_KEY_FINGERPRINTS'
+    )) {
+        $value = [Environment]::GetEnvironmentVariable($name)
+        if (-not [string]::IsNullOrWhiteSpace($value)) {
+            $defines += "--dart-define=$name=$($value.Trim())"
+        }
+    }
+
     Write-Host 'flutter build windows --release'
-    & flutter build windows --release
+    & flutter build windows --release @defines
     if ($LASTEXITCODE -ne 0) {
         throw "flutter build windows failed: $LASTEXITCODE"
     }

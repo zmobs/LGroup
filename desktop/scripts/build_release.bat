@@ -37,7 +37,14 @@ if errorlevel 1 goto :error
 rem Build date is read at runtime from the executable mtime (packaging keeps
 rem timestamps). Never pass a changing --dart-define: it makes flutter's build
 rem cache unreusable and keeps growing it.
-call flutter build windows --release
+rem Native plugins require the market public key compiled into the client.
+rem The key is public; pass it via environment so every build stays verifiable.
+set "PLUGIN_DEFINES="
+if not defined DOBUILDER_PLUGIN_MARKET_PUBLIC_KEY if exist "%USERPROFILE%\.config\dobuilder\plugin_public_key" set /p DOBUILDER_PLUGIN_MARKET_PUBLIC_KEY=<"%USERPROFILE%\.config\dobuilder\plugin_public_key"
+if defined DOBUILDER_PLUGIN_MARKET_PUBLIC_KEY set "PLUGIN_DEFINES=--dart-define=DOBUILDER_PLUGIN_MARKET_PUBLIC_KEY=%DOBUILDER_PLUGIN_MARKET_PUBLIC_KEY%"
+if defined DOBUILDER_PLUGIN_MARKET_KEY_FINGERPRINTS set "PLUGIN_DEFINES=%PLUGIN_DEFINES% --dart-define=DOBUILDER_PLUGIN_MARKET_KEY_FINGERPRINTS=%DOBUILDER_PLUGIN_MARKET_KEY_FINGERPRINTS%"
+
+call flutter build windows --release %PLUGIN_DEFINES%
 if errorlevel 1 goto :error
 
 if not exist "%BUILD_DIR%\lgroup.exe" (
