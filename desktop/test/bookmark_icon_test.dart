@@ -132,7 +132,7 @@ void main() {
         return http.Response(
           '<html><head><title>无图标</title></head></html>',
           200,
-          headers: <String, String>{'content-type': 'text/html'},
+          headers: <String, String>{'content-type': 'text/html; charset=utf-8'},
         );
       }
       return http.Response('not found', 404);
@@ -172,6 +172,68 @@ void main() {
     codec.dispose();
   });
 
+  group('parseBookmarkPageTitle', () {
+    test('prefers og:title and decodes basic entities', () {
+      final title = parseBookmarkPageTitle('''
+        <html><head>
+        <title>普通标题</title>
+        <meta property="og:title" content="R&amp;D 文档 &quot;首页&quot;">
+        </head></html>
+      ''');
+      expect(title, 'R&D 文档 "首页"');
+    });
+
+    test('falls back to title and collapses whitespace', () {
+      expect(
+        parseBookmarkPageTitle(
+          '<html><head><title>\n  多行\n  标题  </title></head></html>',
+        ),
+        '多行 标题',
+      );
+      expect(parseBookmarkPageTitle('<html><head></head></html>'), isNull);
+    });
+  });
+
+  test('fetcher returns the page title together with the icon', () async {
+    final client = MockClient((request) async {
+      if (request.url.path == '/page') {
+        return http.Response(
+          '<html><head><title>站点标题</title>'
+          '<link rel="icon" href="/img/logo.png"></head></html>',
+          200,
+          headers: <String, String>{'content-type': 'text/html; charset=utf-8'},
+        );
+      }
+      if (request.url.path == '/img/logo.png') {
+        return http.Response.bytes(_pngBytes, 200);
+      }
+      return http.Response('not found', 404);
+    });
+
+    final site = await _fakeIconService(client)
+        .fetchSite(Uri.parse('https://example.com/page'));
+    expect(site.title, '站点标题');
+    expect(site.png, _pngBytes);
+  });
+
+  test('fetcher still returns the title when no icon is available', () async {
+    final client = MockClient((request) async {
+      if (request.url.path == '/') {
+        return http.Response(
+          '<html><head><title>只有标题</title></head></html>',
+          200,
+          headers: <String, String>{'content-type': 'text/html; charset=utf-8'},
+        );
+      }
+      return http.Response('not found', 404);
+    });
+
+    final site = await _fakeIconService(client)
+        .fetchSite(Uri.parse('https://example.com/'));
+    expect(site.title, '只有标题');
+    expect(site.png, isNull);
+  });
+
   group('BookmarkService icon cache', () {
     late Directory tempDirectory;
     late Directory dataDirectory;
@@ -191,7 +253,7 @@ void main() {
         return http.Response(
           '<html><head><link rel="icon" href="/favicon.ico"></head></html>',
           200,
-          headers: <String, String>{'content-type': 'text/html'},
+          headers: <String, String>{'content-type': 'text/html; charset=utf-8'},
         );
       });
     });
@@ -300,6 +362,42 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 100));
       final updated = await service.refreshAllIcons();
       expect(updated, 2);
+    });
+
+    test('auto-filled title replaces the host placeholder only once', () async {
+      client = MockClient((request) async {
+        if (request.url.path == '/') {
+          return http.Response(
+            '<html><head><title>示例站点</title>'
+            '<link rel="icon" href="/favicon.ico"></head></html>',
+            200,
+            headers: <String, String>{
+              'content-type': 'text/html; charset=utf-8',
+            },
+          );
+        }
+        if (request.url.path == '/favicon.ico') {
+          return http.Response.bytes(_pngBytes, 200);
+        }
+        return http.Response('not found', 404);
+      });
+      final service = buildService();
+      // 名称留空：先存成域名，再由页面标题补全。
+      await service.save(const <WebBookmark>[
+        WebBookmark(id: 'b1', title: '', url: 'https://example.com/'),
+      ]);
+      await _waitFor(() => service.bookmarks.single.title == '示例站点');
+      expect(service.bookmarks.single.title, '示例站点');
+
+      final dataUrl = await service.iconDataUrl(service.bookmarks.single);
+      expect(dataUrl, startsWith('data:image/png;base64,'));
+
+      // 用户手动改过名字后不再被页面标题覆盖。
+      await service.save(<WebBookmark>[
+        service.bookmarks.single.copyWith(title: '我的名字'),
+      ]);
+      await service.refreshIcon(service.bookmarks.single);
+      expect(service.bookmarks.single.title, '我的名字');
     });
   });
 }

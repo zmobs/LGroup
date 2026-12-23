@@ -63,11 +63,30 @@ class BookmarkService extends ChangeNotifier {
   /// 图标文件名里的自增序号，保证同一毫秒内刷新也能换到新文件名。
   int _iconSequence = 0;
 
+  /// 图标 data URL 缓存；DSL 列表用 `data:image/png;base64,...` 展示本地图标，
+  /// 同一张图标只读盘与编码一次。
+  final Map<String, String> _iconDataUrls = <String, String>{};
+
+  /// 单张图标转 data URL 的体积上限，挡住异常大的缓存文件。
+  static const int maxIconDataBytes = 512 * 1024;
+
   static Future<bool> _defaultLauncher(Uri uri) {
     return launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
   List<WebBookmark> get bookmarks => List<WebBookmark>.unmodifiable(_bookmarks);
+
+  /// 现有分组名（按首次出现顺序，不含「未分组」）。
+  List<String> get groupNames {
+    final seen = <String>{};
+    final names = <String>[];
+    for (final bookmark in _bookmarks) {
+      if (bookmark.group.isNotEmpty && seen.add(bookmark.group)) {
+        names.add(bookmark.group);
+      }
+    }
+    return List<String>.unmodifiable(names);
+  }
 
   bool get loaded => _loaded;
 
@@ -96,6 +115,7 @@ class BookmarkService extends ChangeNotifier {
     _loaded = false;
     _loadFuture = null;
     _iconAttempted.clear();
+    _iconDataUrls.clear();
     await load();
   }
 
@@ -254,6 +274,7 @@ class BookmarkService extends ChangeNotifier {
           id: bookmark.id,
           title: title.isEmpty ? (normalizeWebUrl(url)?.host ?? url) : title,
           url: url,
+          group: WebBookmark.sanitizeGroup(bookmark.group),
           iconFileName: WebBookmark.sanitizeIconFileName(bookmark.iconFileName),
         ),
       );
@@ -314,6 +335,43 @@ class BookmarkService extends ChangeNotifier {
     return updated;
   }
 
+  /// 等这条收藏的站点信息抓取完成（标题 + 图标），返回最新数据。
+  ///
+  /// 抓取本身由 [save] 在后台启动，这里复用同一份在途任务，保存后能立刻拿到
+  /// 自动补全的标题与图标；超时由调用方控制。
+  Future<WebBookmark?> enrich(WebBookmark bookmark) async {
+    await _fetchIcon(bookmark);
+    return _bookmarkById(bookmark.id);
+  }
+
+  /// 书签图标的 data URL（`data:image/png;base64,...`），DSL 列表直接展示。
+  Future<String?> iconDataUrl(WebBookmark bookmark) async {
+    final name = WebBookmark.sanitizeIconFileName(bookmark.iconFileName);
+    if (name == null) {
+      return null;
+    }
+    final cached = _iconDataUrls[name];
+    if (cached != null) {
+      return cached;
+    }
+    final file = File(p.join(_iconsDirectory.path, name));
+    try {
+      if (!await file.exists()) {
+        return null;
+      }
+      final bytes = await file.readAsBytes();
+      if (bytes.isEmpty || bytes.length > maxIconDataBytes) {
+        return null;
+      }
+      final url = 'data:image/png;base64,${base64Encode(bytes)}';
+      _iconDataUrls[name] = url;
+      return url;
+    } catch (error) {
+      AppLogger.instance.debug('Bookmark', '读取图标缓存失败：$name（$error）');
+      return null;
+    }
+  }
+
   /// 同一个书签的抓取只跑一份：已有在途任务就复用它，避免并发重复下载。
   Future<bool> _fetchIcon(WebBookmark bookmark) {
     final inFlight = _iconFutures[bookmark.id];
@@ -333,25 +391,43 @@ class BookmarkService extends ChangeNotifier {
       return false;
     }
     try {
-      final png = await _icons.fetchPng(uri);
-      if (png == null || png.isEmpty) {
-        AppLogger.instance.debug('Bookmark', '没有取到站点图标：${bookmark.url}');
-        return false;
-      }
+      final site = await _icons.fetchSite(uri);
       final current = _bookmarkById(bookmark.id);
       if (current == null || current.url != bookmark.url) {
         // 抓取期间书签被删掉或改成了别的网址，这次结果作废。
         return false;
       }
-      final name = _newIconFileName(current);
-      final target = File(p.join(_iconsDirectory.path, name));
-      await writeBytesAtomically(target, png);
-      final previousName = current.iconFileName;
-      _replaceBookmark(current.copyWith(iconFileName: name));
+      var updated = current;
+      var changed = false;
+      final png = site.png;
+      if (png != null && png.isNotEmpty) {
+        final name = _newIconFileName(current);
+        await writeBytesAtomically(
+          File(p.join(_iconsDirectory.path, name)),
+          png,
+        );
+        updated = updated.copyWith(iconFileName: name);
+        changed = true;
+      } else {
+        AppLogger.instance.debug('Bookmark', '没有取到站点图标：${bookmark.url}');
+      }
+      // 名称还是域名默认值时，用页面标题补全；用户改过的名字不覆盖。
+      final siteTitle = site.title?.trim() ?? '';
+      if (siteTitle.isNotEmpty && _hasAutoTitle(updated)) {
+        updated = updated.copyWith(title: siteTitle);
+        changed = true;
+      }
+      if (!changed) {
+        return false;
+      }
+      final previousIcon = current.iconFileName;
+      _replaceBookmark(updated);
       await _persist();
       notifyListeners();
-      if (previousName != null && previousName != name) {
-        await _deleteIconFile(previousName);
+      if (updated.iconFileName != null &&
+          previousIcon != null &&
+          previousIcon != updated.iconFileName) {
+        await _deleteIconFile(previousIcon);
       }
       return true;
     } catch (error, stackTrace) {
@@ -363,6 +439,12 @@ class BookmarkService extends ChangeNotifier {
       );
       return false;
     }
+  }
+
+  /// 标题是否仍是「按域名生成的默认值」——只有这种标题允许被页面标题覆盖。
+  static bool _hasAutoTitle(WebBookmark bookmark) {
+    final host = bookmark.host;
+    return host.isNotEmpty && bookmark.title.trim() == host;
   }
 
   /// 文件名里带时间戳与自增序号：刷新图标后换成新文件，图片缓存自然失效。
@@ -418,6 +500,7 @@ class BookmarkService extends ChangeNotifier {
     if (name == null) {
       return;
     }
+    _iconDataUrls.remove(name);
     try {
       final file = File(p.join(_iconsDirectory.path, name));
       if (await file.exists()) {

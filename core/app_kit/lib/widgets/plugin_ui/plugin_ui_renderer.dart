@@ -482,6 +482,8 @@ class PluginUiRenderer extends StatelessWidget {
         : rawSrc;
     final src = resolved is String ? resolved : null;
     final height = switch (_string(_props['height'])) {
+      // xs 用于列表行里的小图标（站点图标 20px）。
+      'xs' => 20.0,
       'sm' => 80.0,
       'lg' => 180.0,
       _ => 120.0,
@@ -506,9 +508,17 @@ class PluginUiRenderer extends StatelessWidget {
         ),
       );
     }
+    final isSmallIcon = height == 20.0;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(AppRadii.md),
-      child: Image(image: provider, height: height, fit: fit),
+      borderRadius: BorderRadius.circular(
+        isSmallIcon ? AppRadii.xs : AppRadii.md,
+      ),
+      child: Image(
+        image: provider,
+        width: isSmallIcon ? height : null,
+        height: height,
+        fit: fit,
+      ),
     );
   }
 

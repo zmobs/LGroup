@@ -45,10 +45,19 @@ class BookmarkIconService {
 
   /// 抓取 [pageUri] 站点的图标，成功返回 PNG 字节，抓不到返回 null。
   Future<Uint8List?> fetchPng(Uri pageUri) async {
+    return (await fetchSite(pageUri)).png;
+  }
+
+  /// 一次请求同时拿到页面标题与站点图标。
+  ///
+  /// 标题取 `og:title` / `twitter:title`，没有时退回 `<title>`；图标流程同
+  /// [fetchPng]。两项互不依赖：标题拿到但图标没抓到时也会返回标题。
+  Future<({String? title, Uint8List? png})> fetchSite(Uri pageUri) async {
     if (pageUri.scheme != 'http' && pageUri.scheme != 'https') {
-      return null;
+      return (title: null, png: null);
     }
     final discovery = await _discoverFromPage(pageUri);
+    final title = discovery.title;
     var transportFailures = discovery.transportFailures;
     final candidates = <Uri>[
       ...discovery.links,
@@ -58,7 +67,7 @@ class BookmarkIconService {
     final seen = <String>{};
     for (final candidate in candidates) {
       if (transportFailures >= maxTransportFailures) {
-        return null;
+        return (title: title, png: null);
       }
       if (!seen.add(candidate.toString())) {
         continue;
@@ -71,16 +80,15 @@ class BookmarkIconService {
       transportFailures = 0;
       final png = await _encoder(download.bytes!);
       if (png != null && png.isNotEmpty) {
-        return png;
+        return (title: title, png: png);
       }
     }
-    return null;
+    return (title: title, png: null);
   }
 
-  /// 读网页 HTML，解析里面声明的图标地址；顺带报告网络层失败次数。
-  Future<({List<Uri> links, int transportFailures})> _discoverFromPage(
-    Uri pageUri,
-  ) async {
+  /// 读网页 HTML，解析标题与图标地址；顺带报告网络层失败次数。
+  Future<({String? title, List<Uri> links, int transportFailures})>
+  _discoverFromPage(Uri pageUri) async {
     try {
       final response = await _client
           .get(
@@ -92,28 +100,29 @@ class BookmarkIconService {
           )
           .timeout(requestTimeout);
       if (response.statusCode < 200 || response.statusCode > 299) {
-        return (links: const <Uri>[], transportFailures: 0);
+        return (title: null, links: const <Uri>[], transportFailures: 0);
       }
       final contentType = (response.headers['content-type'] ?? '')
           .toLowerCase();
       if (contentType.isNotEmpty && !contentType.contains('html')) {
-        return (links: const <Uri>[], transportFailures: 0);
+        return (title: null, links: const <Uri>[], transportFailures: 0);
       }
       final bytes = response.bodyBytes;
       if (bytes.isEmpty) {
-        return (links: const <Uri>[], transportFailures: 0);
+        return (title: null, links: const <Uri>[], transportFailures: 0);
       }
       final slice = bytes.length > maxPageBytes
           ? Uint8List.sublistView(bytes, 0, maxPageBytes)
           : bytes;
       final html = utf8.decode(slice, allowMalformed: true);
       return (
+        title: parseBookmarkPageTitle(html),
         links: parseBookmarkIconLinks(html, pageUri),
         transportFailures: 0,
       );
     } catch (error) {
       AppLogger.instance.debug('Bookmark', '读取网页图标声明失败：$pageUri（$error）');
-      return (links: const <Uri>[], transportFailures: 1);
+      return (title: null, links: const <Uri>[], transportFailures: 1);
     }
   }
 
@@ -171,6 +180,73 @@ class BookmarkIconService {
           Uri(scheme: pageUri.scheme, host: candidateHost, path: path),
     ];
   }
+}
+
+/// 从 HTML 里解析页面标题：`og:title` / `twitter:title` 优先，退回 `<title>`。
+///
+/// 只做最基本的 HTML 实体还原与空白折叠，解析失败返回 null。
+String? parseBookmarkPageTitle(String html) {
+  final metaTag = RegExp(r'<meta\b[^>]*>', caseSensitive: false);
+  final attribute = RegExp(
+    r'''([a-zA-Z:_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))''',
+  );
+  String? ogTitle;
+  String? twitterTitle;
+  for (final tag in metaTag.allMatches(html)) {
+    final attributes = <String, String>{};
+    for (final match in attribute.allMatches(tag.group(0)!)) {
+      final key = match.group(1)!.toLowerCase();
+      final value = match.group(2) ?? match.group(3) ?? match.group(4) ?? '';
+      attributes[key] = value;
+    }
+    final property = (attributes['property'] ?? attributes['name'] ?? '')
+        .toLowerCase();
+    final content = attributes['content'];
+    if (content == null || content.trim().isEmpty) {
+      continue;
+    }
+    if (property == 'og:title' && ogTitle == null) {
+      ogTitle = content;
+    } else if (property == 'twitter:title' && twitterTitle == null) {
+      twitterTitle = content;
+    }
+  }
+  final titleTag = RegExp(
+    r'<title[^>]*>([\s\S]*?)</title>',
+    caseSensitive: false,
+  ).firstMatch(html);
+  final candidates = <String?>[ogTitle, twitterTitle, titleTag?.group(1)];
+  for (final candidate in candidates) {
+    final normalized = _normalizeTitle(candidate);
+    if (normalized != null) {
+      return normalized;
+    }
+  }
+  return null;
+}
+
+String? _normalizeTitle(String? raw) {
+  if (raw == null) {
+    return null;
+  }
+  var text = raw
+      .replaceAll(RegExp(r'<[^>]*>'), ' ')
+      .replaceAll('&nbsp;', ' ')
+      .replaceAll('&amp;', '&')
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .replaceAll('&quot;', '"')
+      .replaceAll('&#39;', "'")
+      .replaceAll('&#x27;', "'");
+  text = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (text.isEmpty) {
+    return null;
+  }
+  final runes = text.runes.toList(growable: false);
+  if (runes.length > 120) {
+    text = String.fromCharCodes(runes.take(120));
+  }
+  return text;
 }
 
 /// 从 HTML 里解析站点图标候选地址（触摸图标通常更大更清晰，排在前面）。

@@ -174,6 +174,7 @@ export interface PluginHostActionParams {
     id?: string;
     title?: string;
     url?: string;
+    group?: string;
   };
   "web_bookmarks.delete": {
     id?: string;

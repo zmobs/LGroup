@@ -347,6 +347,9 @@ final class _UiParser {
               list[index],
               indexPath(childPath(path, 'children'), index),
               parentType: type,
+              // 列表项模板内的所有后代仍然是「当前项」作用域：`item.*`
+              // 绑定（例如站点图标）在任意层容器里都要能用。
+              itemTemplate: itemTemplate,
             );
             if (child != null) {
               children.add(child);
@@ -557,11 +560,14 @@ final class _UiParser {
             );
           }
         } else if (src != null) {
-          // 允许绑定宿主生成的数据 URL（例如二维码 PNG 的 data:image/...）。
+          // 允许绑定宿主生成的数据 URL（例如二维码 PNG 的 data:image/...）；
+          // 列表项里还可以绑定 `item.*`（站点图标等）。
           _checkBinding(
             src,
             childPath(path, 'src'),
-            roots: const <String>{'state', 'form'},
+            roots: itemTemplate
+                ? const <String>{'state', 'form', 'item'}
+                : const <String>{'state', 'form'},
           );
         }
         _checkEnum(map, 'height', kSpacerSizes, path);

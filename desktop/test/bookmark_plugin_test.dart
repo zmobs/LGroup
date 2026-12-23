@@ -93,6 +93,50 @@ void main() {
     expect(ok.iconFileName, 'b2-1-1.png');
   });
 
+  test('persists the group field and defaults missing groups to 未分组', () {
+    final withGroup = WebBookmark.fromJson(<String, dynamic>{
+      'id': 'b1',
+      'title': '示例',
+      'url': 'https://example.com',
+      'group': '  工作  ',
+    });
+    expect(withGroup.group, '工作');
+    expect(withGroup.toJson()['group'], '工作');
+
+    final withoutGroup = WebBookmark.fromJson(<String, dynamic>{
+      'id': 'b2',
+      'title': '示例',
+      'url': 'https://example.com',
+    });
+    expect(withoutGroup.group, '');
+    expect(withoutGroup.toJson().containsKey('group'), isFalse);
+
+    final renamed = withGroup.copyWith(title: '新名字');
+    expect(renamed.group, '工作');
+  });
+
+  test('service normalizes group names and lists them in order', () async {
+    final service = BookmarkService(
+      config: _MemoryConfig(dataDirectory),
+      dataDirectory: dataDirectory,
+      iconService: _offlineIconService(),
+    );
+    await service.load();
+    await service.save(const [
+      WebBookmark(
+        id: 'b1',
+        title: 'A',
+        url: 'https://a.example',
+        group: ' 工作 ',
+      ),
+      WebBookmark(id: 'b2', title: 'B', url: 'https://b.example', group: '生活'),
+      WebBookmark(id: 'b3', title: 'C', url: 'https://c.example'),
+      WebBookmark(id: 'b4', title: 'D', url: 'https://d.example', group: '工作'),
+    ]);
+    expect(service.bookmarks.map((item) => item.group), ['工作', '生活', '', '工作']);
+    expect(service.groupNames, ['工作', '生活']);
+  });
+
   test('persists bookmarks to a file in the data directory', () async {
     final config = AppConfig(
       rootDirectory: Directory(p.join(tempDirectory.path, 'config')),

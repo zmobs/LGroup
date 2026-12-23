@@ -739,7 +739,58 @@ Future<BookmarkService> _loadBookmarkService(Directory dataDirectory) async {
   return service;
 }
 
-PluginActionResult _bookmarkState(BookmarkService service, {String? toast}) {
+Future<PluginActionResult> _bookmarkState(
+  BookmarkService service, {
+  String? toast,
+}) async {
+  final grouped = <String, List<WebBookmark>>{};
+  final ungrouped = <WebBookmark>[];
+  for (final bookmark in service.bookmarks) {
+    if (bookmark.group.isEmpty) {
+      ungrouped.add(bookmark);
+    } else {
+      grouped.putIfAbsent(bookmark.group, () => <WebBookmark>[]).add(bookmark);
+    }
+  }
+
+  final rows = <Map<String, Object?>>[];
+  var rowIndex = 0;
+  Future<void> appendGroup(String label, List<WebBookmark> items) async {
+    rows.add(<String, Object?>{
+      'rowKey': 'group-$rowIndex',
+      'isHeader': true,
+      'hasIcon': false,
+      'label': items.isEmpty ? label : '$label · ${items.length}',
+      'id': '',
+      'title': '',
+      'url': '',
+      'group': label,
+    });
+    rowIndex++;
+    for (final bookmark in items) {
+      final icon = await service.iconDataUrl(bookmark);
+      rows.add(<String, Object?>{
+        'rowKey': 'bookmark-${bookmark.id}',
+        'isHeader': false,
+        'hasIcon': icon != null,
+        'icon': icon,
+        'label': '',
+        'id': bookmark.id,
+        'title': bookmark.title,
+        'url': bookmark.url,
+        'group': bookmark.group,
+      });
+      rowIndex++;
+    }
+  }
+
+  for (final entry in grouped.entries) {
+    await appendGroup(entry.key, entry.value);
+  }
+  if (ungrouped.isNotEmpty) {
+    await appendGroup('未分组', ungrouped);
+  }
+
   return PluginActionResult(
     state: <String, Object?>{
       'bookmarks': <Map<String, Object?>>[
@@ -748,9 +799,13 @@ PluginActionResult _bookmarkState(BookmarkService service, {String? toast}) {
             'id': bookmark.id,
             'title': bookmark.title,
             'url': bookmark.url,
+            'group': bookmark.group,
           },
       ],
+      'rows': rows,
       'count': service.bookmarks.length,
+      'groupCount': grouped.length + (ungrouped.isEmpty ? 0 : 1),
+      'groupNames': service.groupNames,
       'empty': service.bookmarks.isEmpty,
     },
     toast: toast,
@@ -758,9 +813,11 @@ PluginActionResult _bookmarkState(BookmarkService service, {String? toast}) {
 }
 
 const Map<String, Object?> _emptyBookmarkForm = <String, Object?>{
+  'editOpen': false,
   'editId': '',
   'title': '',
   'url': '',
+  'group': '',
 };
 
 /// 网址收藏声明式页面的加载动作。
@@ -774,15 +831,20 @@ final class BookmarkLoadHandler implements PluginActionHandler {
     Map<String, Object?> params,
   ) async {
     final service = await _loadBookmarkService(context.dataDirectory);
-    final result = _bookmarkState(service);
+    final result = await _bookmarkState(service);
     return PluginActionResult(state: result.state, form: _emptyBookmarkForm);
   }
 }
 
 /// 新增或修改一条网址收藏；`id` 为空表示新增。
-final class BookmarkSaveHandler implements PluginActionHandler {
+final class BookmarkSaveHandler
+    implements PluginActionHandler, PluginActionTimeoutAware {
   @override
   String get id => 'web_bookmarks.save';
+
+  /// 保存时可能顺手抓一次页面标题与图标；放宽到 30 秒，内部再按 12 秒截断。
+  @override
+  Duration get timeout => const Duration(seconds: 30);
 
   @override
   Future<PluginActionResult> invoke(
@@ -803,6 +865,7 @@ final class BookmarkSaveHandler implements PluginActionHandler {
     }
     final rawTitle = params['title'];
     final title = rawTitle is String ? rawTitle.trim() : '';
+    final group = WebBookmark.sanitizeGroup(params['group']);
     final service = await _loadBookmarkService(context.dataDirectory);
     try {
       final current = <String, WebBookmark>{
@@ -829,12 +892,14 @@ final class BookmarkSaveHandler implements PluginActionHandler {
           id: WebBookmark.newId(),
           title: title.isEmpty ? (uri.host.isEmpty ? url : uri.host) : title,
           url: url,
+          group: group,
         );
       } else {
         final existing = current!;
         bookmark = existing.copyWith(
           title: title.isEmpty ? existing.host : title,
           url: url,
+          group: group,
         );
       }
       final next = <WebBookmark>[];
@@ -851,7 +916,19 @@ final class BookmarkSaveHandler implements PluginActionHandler {
         next.add(bookmark);
       }
       await service.save(next);
-      final result = _bookmarkState(service, toast: id.isEmpty ? '已添加' : '已保存');
+      // 名称留空时用页面标题补全；图标也在这条链路里抓。超时就先不等，
+      // 后台抓完的结果会在下一次刷新时出现。
+      if (title.isEmpty) {
+        try {
+          await service.enrich(bookmark).timeout(const Duration(seconds: 12));
+        } catch (_) {
+          // 抓取失败不影响保存结果。
+        }
+      }
+      final result = await _bookmarkState(
+        service,
+        toast: id.isEmpty ? '已添加' : '已保存',
+      );
       return PluginActionResult(state: result.state, form: _emptyBookmarkForm);
     } catch (error) {
       return PluginActionResult(
@@ -895,7 +972,10 @@ final class BookmarkDeleteHandler implements PluginActionHandler {
         for (final bookmark in service.bookmarks)
           if (bookmark.id != id) bookmark,
       ]);
-      final result = _bookmarkState(service, toast: '已删除：${target.title}');
+      final result = await _bookmarkState(
+        service,
+        toast: '已删除：${target.title}',
+      );
       return PluginActionResult(state: result.state, form: _emptyBookmarkForm);
     } catch (error) {
       return PluginActionResult(
@@ -965,11 +1045,12 @@ final class BookmarkSelectHandler implements PluginActionHandler {
       }
       return PluginActionResult(
         form: <String, Object?>{
+          'editOpen': true,
           'editId': bookmark.id,
           'title': bookmark.title,
           'url': bookmark.url,
+          'group': bookmark.group,
         },
-        toast: '已载入编辑，保存后生效',
       );
     }
     return const PluginActionResult(

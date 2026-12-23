@@ -380,7 +380,9 @@
       },
       "returns": {
         "state.bookmarks": "收藏列表",
+        "state.rows": "按分组拍平的列表行（含表头与图标 data URL）",
         "state.count": "数量",
+        "state.groupCount": "分组数量",
         "state.empty": "是否为空"
       },
       "apiVersion": 1
@@ -398,19 +400,25 @@
           },
           "title": {
             "type": "string",
-            "description": "标题"
+            "description": "标题；留空时抓取网页标题"
           },
           "url": {
             "type": "string",
             "description": "http/https 网址"
+          },
+          "group": {
+            "type": "string",
+            "description": "分组名；留空为未分组"
           }
         },
         "additionalProperties": true
       },
       "returns": {
         "state.bookmarks": "更新后的列表",
-        "form": "清空编辑表单"
+        "state.rows": "按分组拍平的列表行（含表头）",
+        "form": "清空编辑表单并收起弹窗"
       },
+      "timeoutSeconds": 30,
       "apiVersion": 1
     },
     {
@@ -464,9 +472,11 @@
         "additionalProperties": true
       },
       "returns": {
+        "form.editOpen": "置 true，交给 dialog.bind 打开弹窗",
         "form.editId": "正在编辑的 id",
         "form.title": "标题",
-        "form.url": "网址"
+        "form.url": "网址",
+        "form.group": "分组名"
       },
       "apiVersion": 1
     },

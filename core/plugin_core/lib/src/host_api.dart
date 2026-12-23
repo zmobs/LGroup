@@ -324,7 +324,9 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     summary: '读取全部网址收藏。',
     returns: <String, String>{
       'state.bookmarks': '收藏列表',
+      'state.rows': '按分组拍平的列表行（含表头与图标 data URL）',
       'state.count': '数量',
+      'state.groupCount': '分组数量',
       'state.empty': '是否为空',
     },
   ),
@@ -334,10 +336,17 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     summary: '新增或修改一条网址收藏。',
     properties: <String, Object?>{
       'id': _str('为空表示新增'),
-      'title': _str('标题'),
+      'title': _str('标题；留空时抓取网页标题'),
       'url': _str('http/https 网址'),
+      'group': _str('分组名；留空为未分组'),
     },
-    returns: <String, String>{'state.bookmarks': '更新后的列表', 'form': '清空编辑表单'},
+    returns: <String, String>{
+      'state.bookmarks': '更新后的列表',
+      'state.rows': '按分组拍平的列表行（含表头）',
+      'form': '清空编辑表单并收起弹窗',
+    },
+    // 保存时可能顺手抓一次页面标题与站点图标。
+    timeoutSeconds: 30,
   ),
   _spec(
     'web_bookmarks.delete',
@@ -358,9 +367,11 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     summary: '把一条收藏载入编辑表单。',
     properties: <String, Object?>{'id': _str('收藏 id')},
     returns: <String, String>{
+      'form.editOpen': '置 true，交给 dialog.bind 打开弹窗',
       'form.editId': '正在编辑的 id',
       'form.title': '标题',
       'form.url': '网址',
+      'form.group': '分组名',
     },
   ),
   _spec(

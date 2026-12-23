@@ -4,12 +4,16 @@ class WebBookmark {
     required this.id,
     required this.title,
     required this.url,
+    this.group = '',
     this.iconFileName,
   });
 
   final String id;
   final String title;
   final String url;
+
+  /// 用户自定义的分组名；空串表示「未分组」。
+  final String group;
 
   /// 本地缓存的站点图标文件名（相对数据目录下的 `bookmark_icons/`），没抓到时为 null。
   ///
@@ -27,6 +31,7 @@ class WebBookmark {
   WebBookmark copyWith({
     String? title,
     String? url,
+    String? group,
     String? iconFileName,
     bool clearIcon = false,
   }) {
@@ -34,6 +39,7 @@ class WebBookmark {
       id: id,
       title: title ?? this.title,
       url: url ?? this.url,
+      group: group ?? this.group,
       iconFileName: clearIcon ? null : (iconFileName ?? this.iconFileName),
     );
   }
@@ -55,11 +61,24 @@ class WebBookmark {
     return name;
   }
 
+  /// 分组名只做去空白与长度截断；空串保留为「未分组」。
+  static String sanitizeGroup(Object? raw) {
+    if (raw is! String) {
+      return '';
+    }
+    final name = raw.trim();
+    if (name.isEmpty) {
+      return '';
+    }
+    return String.fromCharCodes(name.runes.take(40));
+  }
+
   Map<String, Object?> toJson() {
     return <String, Object?>{
       'id': id,
       'title': title,
       'url': url,
+      if (group.isNotEmpty) 'group': group,
       if (iconFileName != null) 'iconFileName': iconFileName,
     };
   }
@@ -74,6 +93,7 @@ class WebBookmark {
       id: rawId is String && rawId.trim().isNotEmpty ? rawId.trim() : newId(),
       title: title.isEmpty ? url : title,
       url: url,
+      group: sanitizeGroup(json['group']),
       iconFileName: sanitizeIconFileName(json['iconFileName']),
     );
   }

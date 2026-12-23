@@ -1,4 +1,4 @@
-import 'dart:io';
+﻿import 'dart:io';
 
 import 'package:lgroup_app_kit/composition/app_scope.dart';
 import 'package:lgroup_app_kit/core/nav_sections.dart';
@@ -155,10 +155,10 @@ void main() {
     }
     expect(find.byTooltip('网址收藏'), findsOneWidget);
     await tester.tap(find.byTooltip('网址收藏'));
-    for (var i = 0; i < 10 && find.text('新增 / 编辑').evaluate().isEmpty; i++) {
+    for (var i = 0; i < 10 && find.text('新增网址').evaluate().isEmpty; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
-    expect(find.text('新增 / 编辑'), findsOneWidget);
+    expect(find.text('新增网址'), findsOneWidget);
     expect(_navFontWeight(tester, '插件'), FontWeight.w700);
 
     await tester.tap(find.byTooltip('音乐'));

@@ -48,11 +48,11 @@
 
 | 动作 | 说明 | 参数 | 返回 | 权限 | 限制 |
 | --- | --- | --- | --- | --- | --- |
-| `web_bookmarks.load` | 读取全部网址收藏。 | — | `state.bookmarks`：收藏列表<br>`state.count`：数量<br>`state.empty`：是否为空 | — | — |
-| `web_bookmarks.save` | 新增或修改一条网址收藏。 | `id`<br>`title`<br>`url` | `state.bookmarks`：更新后的列表<br>`form`：清空编辑表单 | — | — |
+| `web_bookmarks.load` | 读取全部网址收藏。 | — | `state.bookmarks`：收藏列表<br>`state.rows`：按分组拍平的列表行（含表头与图标 data URL）<br>`state.count`：数量<br>`state.groupCount`：分组数量<br>`state.empty`：是否为空 | — | — |
+| `web_bookmarks.save` | 新增或修改一条网址收藏。 | `id`<br>`title`<br>`url`<br>`group` | `state.bookmarks`：更新后的列表<br>`state.rows`：按分组拍平的列表行（含表头）<br>`form`：清空编辑表单并收起弹窗 | — | 超时 30s |
 | `web_bookmarks.delete` | 删除一条网址收藏。 | `id` | `state.bookmarks`：更新后的列表 | — | — |
 | `web_bookmarks.open` | 用系统默认浏览器打开一条收藏。 | `id` | — | — | — |
-| `web_bookmarks.select` | 把一条收藏载入编辑表单。 | `id` | `form.editId`：正在编辑的 id<br>`form.title`：标题<br>`form.url`：网址 | — | — |
+| `web_bookmarks.select` | 把一条收藏载入编辑表单。 | `id` | `form.editOpen`：置 true，交给 dialog.bind 打开弹窗<br>`form.editId`：正在编辑的 id<br>`form.title`：标题<br>`form.url`：网址<br>`form.group`：分组名 | — | — |
 | `web_bookmarks.reset` | 清空新增/编辑表单。 | — | `form`：空表单 | — | — |
 
 ## opencode

@@ -310,7 +310,7 @@
 | `status` | `text` `tone` `icon`（`info` `success` `warning` `error`） |
 | `progress` | `value`（绑定 0~1）、`label`、`tone`（支持 `state/form` 绑定）、`color`（`#RRGGBB` 或绑定）、`thickness`（1~24dp，默认 6） |
 | `keyValue` | `items: [{label, value}]`，`value` 支持绑定 |
-| `image` | `src`（包内相对路径）、`height`（token）、`fit` |
+| `image` | `src`（包内相对路径，或 `data:image/...;base64,...`）、`height`（token：`xs` 20px 行内小图标 / `sm` 80 / `lg` 180，缺省 120）、`fit` |
 | `list` | `items`（绑定数组）、`item`（模板节点）、`emptyText` |
 | `dataGrid` | `rows`（绑定数组）、`columns: [{key,label,align?,format?}]` 或 `columnsBind`（绑定 `state.*` / `env.*` 的动态列）、`emptyText`、`selectBind`（`form.*` 行勾选）、`rowActions: [{label,variant?,onTap,confirm?,disabledIf?}]`；行内 `item.*` 可用于参数绑定 |
 | `keyGrid` | `keys: [{id,label?,x,y,w,h,kind?}]`（相对坐标，`kind` 为 `white`/`black`）、`columns` `rows` `emptyText`、`active: {session?,bind?,field?}`（session 走宿主状态通道，bind 走 `state.*`）、`onPress: {action,params?}`（鼠标点击预览，低频） |
@@ -331,7 +331,7 @@
 
 `bind` 必须是 `form.*`（可写）；展示组件用 `state.*` / `env.*`。
 
-列表项模板（`list.item` / `repeater.item`）里的 `form.<key>` 绑定按「当前项槽位」解释：读取 `form[key][index]`，写入走 `setFormListItem`，适合勾选/启停列表行；`item.<field>` 仍用于读取当前项数据。
+列表项模板（`list.item` / `repeater.item`）里的 `form.<key>` 绑定按「当前项槽位」解释：读取 `form[key][index]`，写入走 `setFormListItem`，适合勾选/启停列表行；`item.<field>` 仍用于读取当前项数据。模板内任意层容器里的 `visibleIf: {path: item.<field>}` 与 `image.src: {bind: item.icon}` 都按当前项解析（配合宿主返回的 `data:image/png;base64,...` 可显示本地图标）。
 
 ### 4.4 动作
 
