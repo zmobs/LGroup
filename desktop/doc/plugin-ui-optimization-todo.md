@@ -1,0 +1,187 @@
+﻿# DSL 引擎（plugin-ui）待优化清单
+
+> 状态：审查完成（2026-12-23）；**批次 1 已落地**（P0-1/2/3/7/9/10/12），批次 2/3 未开始
+> 基线：`main@10f2c3e`（审查时点）
+> 范围：`core/plugin_core`（组件白名单 / ui.json 校验 / Host API 目录）+ `core/app_kit/lib/widgets/plugin_ui`（渲染器 / 控制器 / 页面宿主）+ `desktop/doc/plugin-ui-spec.md`
+> 说明：本清单只记录「表达力 / 运行时」缺口，不评价具体插件。每条给出证据 `file:line` 与建议方案；`[ ]` 用于逐条销账，`[x]` 表示已处理。
+> 优先级：**P0** = 阻塞当前插件表达或明显影响体验；**P1** = 体验完善；**P2** = 长期 / 工程化。
+> 分层原则仍然适用（见 `plugin-ui-spec.md` §15.1）：**只增不改、通用原语才进白名单、系统能力留宿主、不做成通用 Flutter 框架**。
+
+## 0. 结论摘要
+
+引擎的「宿主能力」层已经比较完整：会话句柄、跨动作 job、事件订阅、流式进度/取消、文件选择、动作并发去重、`dialog/checkbox/segmented/dataGrid/keyGrid/codeEditor/dynamicForm` 都已落地。缺口集中在**展示层表达力**、**局部刷新与动效**、**可访问性**三块。
+
+| 层 | 判定 | 主要缺口 |
+| --- | --- | --- |
+| 交互原语 | ⚠️ 部分 | 只有按钮能点；属性绑定不统一；无表单校验；无多页面栈 |
+| 布局与样式 | ⚠️ 部分 | 间距/尺寸表达有限；无边框/阴影/卡片；固定宽高组件不能自适应 |
+| 动效 | ❌ 很弱 | 只有单节点 fade/slide（参数写死）；无列表增删/重排、无共享元素 |
+| 数据与逻辑 | ⚠️ 部分 | 无表达式；条件只能单条件；格式化器固定 8 种；页面无定时刷新 |
+| 动作与运行时 | ✅ 基本够用 | 缺一个节点多动作组合、行级 busy、声明式超时/去抖 |
+| 无障碍 / 工程 | ❌ 缺 | 无语义与焦点；未知属性静默降级；整页重建；调试工具缺失 |
+
+## 1. 交互与组件表达力
+
+### P0
+
+- [x] **P0-1 通用点击事件**
+  - 现状：只有 `button` / `keyGrid` / `dataGrid.rowActions` 能触发动作，`row` / `column` / `text` / `image` 都没有 `onTap` / `onLongPress`。
+  - 证据：`core/plugin_core/lib/src/ui_schema.dart:182-195`（仅 button 有 `onTap`）；`core/app_kit/lib/widgets/plugin_ui/plugin_ui_renderer.dart:1180` 起只在 `_buildButton` 绑动作。
+  - 方案：给所有节点加通用 `onTap` / `onLongPress`（复用 `disabledIf`），渲染层用 `InkWell` 包裹并保留现有 `key` 语义；列表行点击、图片点击、卡片跳转都靠它。
+- [x] **P0-2 属性绑定覆盖补齐**
+  - 现状：`text.text/tone/color/fontSize/fontFamily`、`status.*`、`background`、`icon` 支持绑定；`button.label/tooltip/variant/size`、`text.size/weight/align/maxLines`、`progress.label`、`list.emptyText`、`image.height/fit`、`dialog.title/description/closeLabel`、`gap/padding/transition` 都是静态读取。
+  - 证据：`plugin_ui_renderer.dart:325-351`（绑定）vs `:1180-1193`（`_string` 直读）。
+  - 方案：约定「展示类字符串属性一律走 `resolveNodeValue`」，逐组件补；校验器允许这些属性写 `{bind}`；在 spec 里标出可绑定属性集合。
+- [x] **P0-3 `select.options` 支持绑定**
+  - 现状：`options` 必须是静态数组，不能来自 `state.*`。
+  - 证据：`core/plugin_core/lib/src/ui_document.dart:1145`（`_checkOptions` 只认数组）；`plugin_ui_renderer.dart:694`。
+  - 方案：允许 `options: {bind: "state.options"}`（元素仍是 `{value,label}`），校验器放行 Map 绑定；顺带支持 `disabled` 选项。
+- [ ] **P0-4 表单校验与字段错误**
+  - 现状：`textField.required` 只在校验器里当元数据，渲染器从不读取；没有字段级错误、没有「提交时校验」。
+  - 证据：`ui_schema.dart:79-91`（`required` 声明）；渲染器全局 grep 无 `_props['required']`。
+  - 方案：输入组件支持 `required` / `minLength` / `maxLength` / `pattern`，宿主在按钮 `validate`（或表单容器 `form`）上统一校验，错误文案写回 `form` 的 `errors.<field>`，渲染器展示。
+- [ ] **P0-5 多页面 / 页面栈**
+  - 现状：声明式 UI 只有 `dialog` + `visibleIf` 切换，没有 tabs / stepper / 路由 / 返回栈。
+  - 证据：`ui_schema.dart` 组件白名单无导航类组件；`plugin_page_host.dart:224-250` 只有一个滚动页面。
+  - 方案：先评估最小方案——`pages` + `page` 容器 + `form.currentPage`，或 `tabs` 组件（`segmented` 升级版：内容区按 `visibleIf` 切换、支持图标/角标）。不引入任意路由。
+- [ ] **P0-6 列表虚拟化 / 本地分页**
+  - 现状：`list` 用 `Column` 一次性构建全部行；`dataGrid` 用 `Table` 全量构建。
+  - 证据：`plugin_ui_renderer.dart:595-615`、`:899-959`。
+  - 方案：`list` 超过阈值（如 50 行）切 `ListView.builder`（页面已有滚动，需要配合 `shrinkWrap` 或「内嵌固定高度 + 独立滚动」新属性）；`dataGrid` 加 `pageSize` 或懒加载。
+- [x] **P0-7 条件表达式（and / or / 比较）**
+  - 现状：`visibleIf` / `disabledIf` 只支持单条件 `equals/notEquals/inList/exists/empty`。
+  - 证据：`core/plugin_core/lib/src/ui_document.dart:26-53`（枚举）；`plugin_ui_controller.dart:752-765`。
+  - 方案：条件对象支持 `all` / `any` / `not` 组合，并加 `gt/lt/gte/lte`；宿主侧递归求值。注意保持 v1 单条件兼容。
+
+### P1
+
+- [ ] **P1-1 `dialog` 增强**：宽度可配（或 `sm/md/lg`）、`title/description` 可绑定、底部 `actions` 支持多个动作按钮、提交中禁用态。
+- [ ] **P1-2 列表排序 / 过滤 / 搜索**：`list` 增加 `sortBy` / `filter` / `searchBind`（宿主侧执行，插件只声明）；本地分页与 `source` 分页共用交互。
+- [ ] **P1-3 `dataGrid` 增强**：列宽（固定/弹性/内容）、列排序、行点击、固定表头、行级 busy。
+- [ ] **P1-4 补常见输入组件**：`slider`、`radio`、`datePicker` / `timePicker`、`chips`、`badge`；`numberField` 支持步进器样式与空值。
+- [ ] **P1-5 `textField` 交互补齐**：`onChange`（带去抖）、焦点/`autofocus`、错误态、`multiline` 行高控制、`secret` 的显示切换。
+- [ ] **P1-6 文本能力**：可选复制（`selectable`）、链接（`href` + 宿主打开）、`overflow`（`ellipsis` / `clip` / `fade`）、行高与字距 token。
+- [ ] **P1-7 `image` 增强**：`placeholder` / `errorText`、圆角 token、`aspectRatio`、`width` 档位（配合 `xs` 图标）。
+- [ ] **P1-8 `progress` 支持 indeterminate**：`value` 缺失时显示不确定进度（当前按 0 处理）。
+
+## 2. 布局与样式表达
+
+### P0
+
+- [ ] **P0-8 间距 / 尺寸表达扩展**
+  - 现状：`gap` 只有 `xs~xl` 5 档；`padding` 只能四边同值；无 `margin`、`minWidth/maxWidth`、百分比、`alignSelf`、`aspectRatio`。
+  - 证据：`ui_schema.dart:233-241`；`plugin_ui_renderer.dart:46-58`（只有 `width/height/flex`）。
+  - 方案：`gap` 允许 0–96 数值；`padding` 支持 `{top,right,bottom,left}` 与整体值；布局属性加 `minWidth/maxWidth/minHeight/maxHeight`（映射 `ConstrainedBox`）。
+
+### P1
+
+- [ ] **P1-9 容器样式**：`border`（宽/色/圆角 token）、`shadow`（低/中/高档位）、`hoverBackground` / `pressedBackground`；封面「卡片」场景不再只能靠 section 底色。
+- [ ] **P1-10 固定宽高组件的弹性行为**：`kPluginNaturalWidthComponents` 中的组件在剩余空间不足时应可收缩（当前会溢出），或在 row 上提供 `shrink` 开关。
+- [ ] **P1-11 `section` 可折叠**：`collapsible` + `collapsedBind`（写 `form`），带展开态图标；`title` 右侧支持 `actions`。
+- [ ] **P1-12 栅格**：`grid` 组件（列数 / 等分 / 最小宽度），替代手写多层 row/column。
+
+## 3. 动效
+
+### P0
+
+- [x] **P0-9 `transition` 参数化**
+  - 现状：只有 `fade/slide`，时长固定 220ms、曲线固定、`slide` 位移固定 8%。
+  - 证据：`plugin_ui_renderer.dart:59-81`。
+  - 方案：`transition: {type, durationMs, curve, offset}`；保留字符串简写兼容。时长限制在 80–600ms，曲线取白名单（linear/easeIn/easeOut/easeInOut/spring 近似）。
+- [x] **P0-10 列表增删 / 重排动画**
+  - 现状：`list` 直接重建 `Column`，增删行没有过渡；`AnimatedSwitcher` 只换内容，尺寸变化是跳变。
+  - 证据：`plugin_ui_renderer.dart:595-615`。
+  - 方案：列表项包 `AnimatedSize` + 增删淡入淡出；行 `key` 已具备（`keyField`），可直接做 `AnimatedList` 或 `ImplicitlyAnimatedList` 子集。
+- [ ] **P0-11 共享元素 / 跨容器转场**
+  - 现状：无 Hero/共享元素、无页面切换转场（页面栈本身也缺，见 P0-5）。
+  - 证据：`plugin_ui_renderer.dart` 无 `Hero`；`plugin_page_host.dart` 只有 `AnimatedSwitcher(document.root)`。
+  - 方案：依赖 P0-5；先做 `heroTag` 属性 + 宿主级 `PageRouteBuilder` 转场，避免在单页面内做伪转场。
+
+### P1
+
+- [ ] **P1-13 数值/进度动画**：`progress` 值变化补间、`keyValue` 数字滚动（`animate: true`）。
+- [ ] **P1-14 手势驱动动画**：评估 `swipeToDismiss` / 拖拽排序是否只做列表层面（不开放任意手势）。
+
+## 4. 数据与逻辑
+
+### P0
+
+- [x] **P0-12 绑定表达式 / 字符串模板**
+  - 现状：`resolveValue` 只支持整串 `{{path}}`；不能拼接、算术、取长度、条件取值。
+  - 证据：`plugin_ui_controller.dart:510-517`；`ui_document.dart:1397`（禁止字符串内插值）。
+  - 方案：动作参数支持 `{{...}}` 内嵌拼接（`https://{{host}}/{{path}}`）与少量函数（`len` / `join` / `default` / `upper`）；展示属性仍保持「整串绑定」以免样式注入，但允许 `format` 扩展。
+- [ ] **P0-13 格式化器扩展**
+  - 现状：只有 `text/firstNonEmpty/joinLines/bytes/percent/datetime/countdown/duration`。
+  - 证据：`core/plugin_core/lib/src/validation.dart:187-196`。
+  - 方案：加 `number`（千分位/小数位）、`currency`、`relativeTime`、`date`（自定义格式）、`truncate`、`filesize` 等纯函数；全部在宿主实现，插件只能引用名字。
+
+### P1
+
+- [ ] **P1-15 页面级定时刷新**：声明 `refresh: {intervalSeconds, action}`（页面可见时执行，切后台暂停），替代「只能等用户操作」；与事件订阅互补。
+- [ ] **P1-16 节点本地状态**：允许 `local` 命名空间（仅页面生命周期内、不落盘），支持展开态、页内 Tab、悬浮提示等不需要宿主持久化的状态。
+- [ ] **P1-17 列表项索引/总数**：`item.index` / `item.count` 内置字段，避免宿主为「第 N 项」「共 M 项」额外造字段。
+
+## 5. 动作与运行时
+
+### P1
+
+- [ ] **P1-18 一节点多动作**：`onTap` 支持数组（串行执行、失败即停）或 `then` 链；覆盖「打开弹窗 + 重置表单」「保存 + 刷新列表」。
+- [ ] **P1-19 行级 / 节点级 busy**：当前去重按 `action+params`，按钮会单独变灰，但页面进度条是全局一条；补行内 spinner 与 `ui.set_busy` 声明。
+- [ ] **P1-20 声明式超时 / 去抖 / 重试**：动作对象支持 `timeoutMs`（宿主校验不超过硬上限）、`debounceMs`，替代只能靠宿主动作实现 `PluginActionTimeoutAware`。
+- [ ] **P1-21 错误定位**：失败结果支持 `fields: {路径: 文案}`，渲染器把错误挂到对应输入组件，而不是只显示页面顶部 error 条。
+
+## 6. 无障碍、平台与工程
+
+### P1
+
+- [ ] **P1-22 语义与键盘**：节点支持 `semanticsLabel`；图标按钮必须有可读名称（tooltip 兜底）；页面声明 `focusOrder`；支持 Tab 顺序与 Enter/Space 激活。
+- [ ] **P1-23 未知属性 / 版本协商**：未知属性当前是 warning 并静默忽略（`ui_document.dart:387-397`），新包在旧宿主上会「少一块样式」。建议 manifest 增加 `minHostVersion` 或 `requires.hostFeatures`，安装/加载时显式提示。
+
+### P2
+
+- [ ] **P2-1 渲染性能**：整页 `AnimatedBuilder` 重建（`plugin_page_host.dart:198-202`）+ 任意 notify 全树 rebuild + `resolvePath` 每次 `split('.')`。方案：按节点粒度订阅（`ListenableBuilder` + 绑定路径依赖收集）、缓存解析结果、列表项 `const` 化。
+- [ ] **P2-2 多语言钩子**：文案全部硬编码在 `ui.json`；评估 `$t` 占位 + 宿主语言包，或明确「插件自带文案、不做 l10n」。
+- [ ] **P2-3 调试工具**：`plgb` / 宿主加「UI 结构树 + 节点高亮 + 绑定值检查」，安装校验失败给出可点击定位。
+- [ ] **P2-4 渲染测试基线**：新组件必须同时有校验测试与渲染测试（golden 或 widget 断言），纳入 `plugin-ui-spec.md` §15.1 的「只增不改」检查表。
+- [ ] **P2-5 脚本 UI 对齐**：`uiKind=script` 与声明式共用组件时，补齐两边能力差异清单（事件、局部刷新、节点 local 状态）。
+
+## 7. 实施计划（建议）
+
+### 批次 1：表达力 + 动效（性价比最高）——✅ 已完成（2026-12-23）
+
+实现摘要：通用 `onTap/onLongPress/disabledIf`；展示属性绑定补齐（含 `gap/padding` 与 `button.label`、
+`text.size/weight/align/maxLines`、`dialog.title/description/closeLabel`、`select.options`、`image.height/fit` 等）；
+条件支持 `all/any/not` 与 `gt/gte/lt/lte/contains`；`transition` 支持对象参数（时长/曲线/位移/方向）；
+本地列表增删淡入/收起；动作参数支持混排 `{{path}}` 与 `| len/upper/lower/trim/join/default/int/float` 转换。
+测试：`plugin_ui_dsl_enhancements_test`（点击/绑定/下拉/过渡/列表动画/模板）+ `plugin_core` 条件与模板用例。
+
+1. P0-1 通用 `onTap` / `onLongPress`
+2. P0-2 属性绑定补齐（含 `button.label`、`text.size/weight/align`、`dialog.title`、`list.emptyText`）
+3. P0-3 `select.options` 绑定
+4. P0-7 条件 `and/or` + 比较
+5. P0-9 `transition` 参数化 + P0-10 列表增删动画
+6. P0-12 动作参数字符串模板
+
+验收：`plugin-ui-spec.md` 更新 + `ui_document_test` 正反例 + 渲染 widget 测试；用网址收藏（列表行点击、分组下拉）与启动项（多动作）各做一次真实插件回归。
+
+### 批次 2：结构与体验
+
+P0-4 表单校验、P0-5 页面栈、P0-6 列表虚拟化、P0-8 尺寸表达、P1-18 多动作、P1-19 行级 busy、P1-1 dialog 增强。
+
+### 批次 3：长期 / 工程
+
+P0-11 共享元素、P1-15 定时刷新、P1-22 无障碍、P1-23 版本协商、P2-1 渲染性能、P2-3 调试工具。
+
+## 8. 验收与门禁
+
+- 协议变更：`core/plugin_core` 的 `ui_schema.dart` / `ui_document.dart` 同步更新，`dart test` 全绿；`dart run tool/generate_plugin_sdk.dart` 重新生成 `plugin-template/*` 与 `plugin-host-api.generated.md`，`plugin_sdk_assets_test` 守漂移。
+- 渲染变更：`core/app_kit/lib/widgets/plugin_ui` + `desktop/test/*plugin*` 至少各有一条渲染断言；布局改动补 `dsl_layout_regression_test`。
+- 文档：每个新组件/属性同时改 `desktop/doc/plugin-ui-spec.md`（组件表、绑定表、§13 版本策略），并在本节勾选销账。
+- 兼容：所有新增属性可选，保留字符串简写；旧 `ui.json` 不改也能加载。
+
+## 9. 明确不做
+
+- 不做任意布局/任意 Widget 映射（不引入 Flutter 代码执行）。
+- 不开放网络图片、任意文件路径、原始 fs/process（仍走 Host API + 权限）。
+- 音乐键盘这类实时键流/音频/原生钩子继续 builtin，不迁 DSL。
+- 不做完整 IDE（`codeEditor` 只做等宽/行号/大文本）。

@@ -199,14 +199,19 @@ const Map<String, PluginComponentSpec> kPluginComponents =
 ///
 /// - `flex`：在 `row` / `column` 里占的弹性权重（1–24）
 /// - `width` / `height`：dp，0–4096
-/// - `padding`：token（none/xs/sm/md/lg/xl）或 0–96 的数值
-/// - `transition`：内容变化时的过渡（none/fade/slide）
+/// - `padding`：token（none/xs/sm/md/lg/xl）、0–96 的数值，或 `state.*` 绑定
+/// - `transition`：内容变化时的过渡（none/fade/slide，或对象形式）
+/// - `onTap` / `onLongPress`：所有节点可点击；`button` 用自己的 `onTap`
+/// - `disabledIf`：条件成立时点击不生效
 const Set<String> kLayoutProps = <String>{
   'flex',
   'width',
   'height',
   'padding',
   'transition',
+  'onTap',
+  'onLongPress',
+  'disabledIf',
 };
 
 /// 会写入 `form.*` 的输入组件。
@@ -241,6 +246,31 @@ const Set<String> kPaddingTokens = <String>{
 };
 const Set<String> kAlignTokens = <String>{'start', 'center', 'end', 'stretch'};
 const Set<String> kTransitionTokens = <String>{'none', 'fade', 'slide'};
+
+/// `transition.curve` 白名单；宿主渲染器映射到固定几个 `Curves`。
+const Set<String> kTransitionCurves = <String>{
+  'linear',
+  'ease',
+  'easeIn',
+  'easeOut',
+  'easeInOut',
+  'easeInCubic',
+  'easeOutCubic',
+  'easeInOutCubic',
+  'fastOutSlowIn',
+};
+
+/// 动作参数字符串模板里允许的转换函数：`{{state.name | upper}}`。
+const Set<String> kTemplateTransforms = <String>{
+  'len',
+  'upper',
+  'lower',
+  'trim',
+  'join',
+  'default',
+  'int',
+  'float',
+};
 const Set<String> kJustifyTokens = <String>{
   'start',
   'center',

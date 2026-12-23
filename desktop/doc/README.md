@@ -46,6 +46,7 @@
 | [plugin-ui-spec.md](./plugin-ui-spec.md) | 插件声明式 UI 契约：manifest / ui.json / 组件白名单 / 绑定 / 动作 / 加载与兼容 | 现行（S1–S5 已实施） |
 | [plugin-sdk.md](./plugin-sdk.md) | 插件 SDK：包契约 + Host API + 工具链；开发者心智模型、权限边界、SDK 资产与发布 | 现行（2026-12-19） |
 | [plugin-script-ui.md](./plugin-script-ui.md) | 插件脚本 UI（Weex-lite）：`uiKind=script`、`pluginUi.render`、节点格式、限额与 SQLite 试点 | 试点（2026-12-19） |
+| [plugin-ui-optimization-todo.md](./plugin-ui-optimization-todo.md) | DSL 引擎待优化清单：交互原语 / 布局样式 / 动效 / 数据逻辑 / 动作运行时 / 无障碍，含证据、方案与分批计划 | 待办清单（2026-12-23 审查，未开始） |
 | [plugin-host-api.generated.md](./plugin-host-api.generated.md) | 插件 Host API 目录：动作、参数、返回、权限、官方专属与超时（从 `plugin_core` 生成） | 生成物，勿手改 |
 | [plugin-market-integration.md](./plugin-market-integration.md) | 市场服务端 ↔ 客户端整合：接口映射、manifest 字段适配、下载/解压/安装流程与待补安全项 | 现行（2026-12-13） |
 | [native-plugin-feasibility.md](./native-plugin-feasibility.md) | 原生插件可行性：以音乐键盘为例，DLL/sidecar、远端编译、平台签名与 ABI | 已落地 sidecar（见 native-plugin-platform-adr.md） |
@@ -68,6 +69,7 @@
 | [capabilities.generated.md](./capabilities.generated.md) | 能力参考文档（由 `dobuilder-agent cap docs` 生成，勿手改） | 自动生成，CI `--check` 守漂移 |
 | [chat-core-ipc-plan.md](./chat-core-ipc-plan.md) | 聊天内核下沉：抽 `chat_core` 纯 Dart 包、daemon 持有 `role=chat` 连接、UI 经控制面拿快照发命令、分阶段实施与回滚 | 方案（待评审） |
 | [stand-in-design.md](./stand-in-design.md) | 替身（主终端临时控制面）：限时控制权租约、一次性码、`role=proxy` 连接、自带模型解析、Web 优先与安全边界 | 历史设计：已被 [multi-primary-terminal-plan.md](./multi-primary-terminal-plan.md) 的多主终端方案替代，替身入口与网页已下线 |
+| [deskflow-lan-kvm-plan.md](./deskflow-lan-kvm-plan.md) | 局域网键鼠共享（Deskflow）：主终端按需 server、分身开关被控、一次控一台、配置模板、契约变更与分阶段 | P1 + P2 + P2.5 已实施；P3 部分实施（2026-12-23，热键/运行状态/失败提示/开关状态上报）；剩余权限引导与可达性诊断 |
 
 ## 约定
 

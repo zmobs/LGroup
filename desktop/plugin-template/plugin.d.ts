@@ -458,13 +458,29 @@ export type PluginActionHandler = (
 export type PluginUiProps = Record<string, unknown>;
 
 export interface PluginUiCondition {
-  path: string;
+  path?: string;
   equals?: unknown;
   notEquals?: unknown;
   in?: unknown[];
   exists?: boolean;
   empty?: boolean;
+  gt?: number;
+  gte?: number;
+  lt?: number;
+  lte?: number;
+  contains?: string | unknown[];
+  all?: PluginUiCondition[];
+  any?: PluginUiCondition[];
+  not?: PluginUiCondition;
 }
+
+export type PluginUiTransition = {
+  type?: 'none' | 'fade' | 'slide';
+  durationMs?: number;
+  curve?: string;
+  offset?: number;
+  direction?: 'up' | 'down' | 'left' | 'right';
+};
 
 export interface PluginUiAction {
   action: string;
@@ -481,6 +497,10 @@ export interface PluginUiNode {
   padding?: number | 'xs' | 'sm' | 'md' | 'lg' | 'xl';
   testKey?: string;
   visibleIf?: PluginUiCondition;
+  disabledIf?: PluginUiCondition;
+  onTap?: PluginUiAction;
+  onLongPress?: PluginUiAction;
+  transition?: 'none' | 'fade' | 'slide' | PluginUiTransition;
   children?: PluginUiNode[];
   [prop: string]: unknown;
 }

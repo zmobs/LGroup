@@ -1,4 +1,4 @@
-/// 插件 SDK 静态资产生成（纯 Dart，不做 IO）。
+﻿/// 插件 SDK 静态资产生成（纯 Dart，不做 IO）。
 ///
 /// 生成内容与宿主解析器共用同一份常量：
 ///
@@ -312,18 +312,79 @@ Map<String, Object?> buildUiSchema() {
           },
         },
       ),
-      'condition': _objectSchema(
-        required: <String>['path'],
-        additionalProperties: false,
-        properties: <String, Object?>{
-          'path': _stringSchema(maxLength: 200),
-          'equals': <String, Object?>{'description': '等于'},
-          'notEquals': <String, Object?>{'description': '不等于'},
-          'in': _arraySchema(<String, Object?>{'description': '枚举值'}),
-          'exists': _boolSchema(),
-          'empty': _boolSchema(),
-        },
-      ),
+      'condition': <String, Object?>{
+        'oneOf': <Object?>[
+          _objectSchema(
+            required: <String>['path'],
+            additionalProperties: false,
+            properties: <String, Object?>{
+              'path': _stringSchema(maxLength: 200),
+              'equals': <String, Object?>{'description': '等于'},
+              'notEquals': <String, Object?>{'description': '不等于'},
+              'in': _arraySchema(<String, Object?>{'description': '枚举值'}),
+              'exists': _boolSchema(),
+              'empty': _boolSchema(),
+              'gt': <String, Object?>{'type': 'number'},
+              'gte': <String, Object?>{'type': 'number'},
+              'lt': <String, Object?>{'type': 'number'},
+              'lte': <String, Object?>{'type': 'number'},
+              'contains': <String, Object?>{'description': '子串或数组包含'},
+            },
+          ),
+          _objectSchema(
+            required: <String>['all'],
+            additionalProperties: false,
+            properties: <String, Object?>{
+              'all': _arraySchema(<String, Object?>{
+                r'$ref': r'#/$defs/condition',
+              }),
+            },
+          ),
+          _objectSchema(
+            required: <String>['any'],
+            additionalProperties: false,
+            properties: <String, Object?>{
+              'any': _arraySchema(<String, Object?>{
+                r'$ref': r'#/$defs/condition',
+              }),
+            },
+          ),
+          _objectSchema(
+            required: <String>['not'],
+            additionalProperties: false,
+            properties: <String, Object?>{
+              'not': <String, Object?>{r'$ref': r'#/$defs/condition'},
+            },
+          ),
+        ],
+      },
+      'transition': <String, Object?>{
+        'oneOf': <Object?>[
+          _stringSchema(values: kTransitionTokens.toList()..sort()),
+          _objectSchema(
+            additionalProperties: false,
+            properties: <String, Object?>{
+              'type': _stringSchema(values: kTransitionTokens.toList()..sort()),
+              'durationMs': <String, Object?>{
+                'type': 'integer',
+                'minimum': 80,
+                'maximum': 600,
+              },
+              'curve': _stringSchema(
+                values: kTransitionCurves.toList()..sort(),
+              ),
+              'offset': <String, Object?>{
+                'type': 'number',
+                'minimum': 0,
+                'maximum': 0.5,
+              },
+              'direction': _stringSchema(
+                values: <String>['up', 'down', 'left', 'right'],
+              ),
+            },
+          ),
+        ],
+      },
       'confirm': _objectSchema(
         required: <String>['title', 'message'],
         additionalProperties: false,
@@ -368,6 +429,10 @@ Map<String, Object?> _buildNodeSchema() {
         ],
       },
       'visibleIf': <String, Object?>{r'$ref': r'#/$defs/condition'},
+      'disabledIf': <String, Object?>{r'$ref': r'#/$defs/condition'},
+      'onTap': <String, Object?>{r'$ref': r'#/$defs/action'},
+      'onLongPress': <String, Object?>{r'$ref': r'#/$defs/action'},
+      'transition': <String, Object?>{r'$ref': r'#/$defs/transition'},
       'testKey': _stringSchema(maxLength: 64),
       if (spec.children)
         'children': _arraySchema(<String, Object?>{r'$ref': r'#/$defs/node'}),
@@ -409,10 +474,19 @@ Map<String, Object?> _uiPropSchema(String prop, String type) {
     case 'items':
     case 'columns':
     case 'rows':
-    case 'options':
     case 'rowActions':
     case 'fields':
       return _arraySchema(<String, Object?>{'description': '结构化数组'});
+    case 'options':
+      return <String, Object?>{
+        'anyOf': <Object?>[
+          _arraySchema(<String, Object?>{'description': '结构化数组'}),
+          <String, Object?>{
+            'type': 'object',
+            'description': 'state/form 绑定（元素为 {value,label}）',
+          },
+        ],
+      };
     case 'onTap':
     case 'onChange':
     case 'source':
@@ -677,13 +751,29 @@ String buildPluginDts() {
     ..writeln('export type PluginUiProps = Record<string, unknown>;')
     ..writeln()
     ..writeln('export interface PluginUiCondition {')
-    ..writeln('  path: string;')
+    ..writeln('  path?: string;')
     ..writeln('  equals?: unknown;')
     ..writeln('  notEquals?: unknown;')
     ..writeln('  in?: unknown[];')
     ..writeln('  exists?: boolean;')
     ..writeln('  empty?: boolean;')
+    ..writeln('  gt?: number;')
+    ..writeln('  gte?: number;')
+    ..writeln('  lt?: number;')
+    ..writeln('  lte?: number;')
+    ..writeln('  contains?: string | unknown[];')
+    ..writeln('  all?: PluginUiCondition[];')
+    ..writeln('  any?: PluginUiCondition[];')
+    ..writeln('  not?: PluginUiCondition;')
     ..writeln('}')
+    ..writeln()
+    ..writeln('export type PluginUiTransition = {')
+    ..writeln("  type?: 'none' | 'fade' | 'slide';")
+    ..writeln('  durationMs?: number;')
+    ..writeln('  curve?: string;')
+    ..writeln('  offset?: number;')
+    ..writeln("  direction?: 'up' | 'down' | 'left' | 'right';")
+    ..writeln('};')
     ..writeln()
     ..writeln('export interface PluginUiAction {')
     ..writeln('  action: string;')
@@ -700,6 +790,10 @@ String buildPluginDts() {
     ..writeln("  padding?: number | 'xs' | 'sm' | 'md' | 'lg' | 'xl';")
     ..writeln('  testKey?: string;')
     ..writeln('  visibleIf?: PluginUiCondition;')
+    ..writeln('  disabledIf?: PluginUiCondition;')
+    ..writeln('  onTap?: PluginUiAction;')
+    ..writeln('  onLongPress?: PluginUiAction;')
+    ..writeln("  transition?: 'none' | 'fade' | 'slide' | PluginUiTransition;")
     ..writeln('  children?: PluginUiNode[];')
     ..writeln('  [prop: string]: unknown;')
     ..writeln('}')

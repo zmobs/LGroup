@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -43,7 +43,7 @@ class PluginUiRenderer extends StatelessWidget {
       return const SizedBox.shrink();
     }
     Widget child = _buildNode(context);
-    final padding = _paddingValue(_props['padding']);
+    final padding = _paddingValue(_propValue('padding'));
     if (padding > 0) {
       child = Padding(padding: EdgeInsets.all(padding), child: child);
     }
@@ -56,23 +56,56 @@ class PluginUiRenderer extends StatelessWidget {
         child: child,
       );
     }
-    final transition = _string(_props['transition']);
-    if (transition == 'fade' || transition == 'slide') {
+    // 通用点击：任意容器/文本/图片都能挂 onTap / onLongPress（button 用自己的）。
+    final tapAction = _actionRef(_props['onTap']);
+    final longPressAction = _actionRef(_props['onLongPress']);
+    if (node.type != 'button' &&
+        (tapAction != null || longPressAction != null)) {
+      final disabled = controller.isDisabledBy(
+        _conditionFromRaw(_props['disabledIf']),
+      );
+      final onTap = tapAction == null || disabled
+          ? null
+          : () => unawaited(_runAction(context, tapAction));
+      final onLongPress = longPressAction == null || disabled
+          ? null
+          : () => unawaited(_runAction(context, longPressAction));
+      if (onTap != null || onLongPress != null) {
+        child = _PluginTappable(
+          onTap: onTap,
+          onLongPress: onLongPress,
+          child: child,
+        );
+      }
+    }
+    final transition = _props['transition'];
+    final transitionConfig = _TransitionConfig.parse(transition);
+    if (transitionConfig != null) {
       return AnimatedSwitcher(
-        duration: const Duration(milliseconds: 220),
-        switchInCurve: Curves.easeOutCubic,
-        switchOutCurve: Curves.easeInCubic,
+        duration: transitionConfig.duration,
+        switchInCurve: transitionConfig.inCurve,
+        switchOutCurve: transitionConfig.outCurve,
         transitionBuilder: (switchChild, animation) {
           final faded = FadeTransition(opacity: animation, child: switchChild);
-          return transition == 'slide'
-              ? SlideTransition(
-                  position: Tween<Offset>(
-                    begin: const Offset(0, 0.08),
-                    end: Offset.zero,
-                  ).animate(animation),
-                  child: faded,
-                )
-              : faded;
+          if (transitionConfig.type != 'slide') {
+            return faded;
+          }
+          final offset = transitionConfig.offset;
+          final begin = switch (transitionConfig.direction) {
+            'up' => Offset(0, -offset),
+            'left' => Offset(-offset, 0),
+            'right' => Offset(offset, 0),
+            _ => Offset(0, offset),
+          };
+          return SlideTransition(
+            position: Tween<Offset>(begin: begin, end: Offset.zero).animate(
+              CurvedAnimation(
+                parent: animation,
+                curve: transitionConfig.inCurve,
+              ),
+            ),
+            child: faded,
+          );
         },
         child: KeyedSubtree(
           key: ValueKey<Object>(_transitionKey()),
@@ -219,7 +252,7 @@ class PluginUiRenderer extends StatelessWidget {
   }
 
   Widget _buildColumn(BuildContext context) {
-    final gap = pluginGap(_string(_props['gap']));
+    final gap = pluginGap(_propString('gap'));
     return LayoutBuilder(
       builder: (context, constraints) {
         // column 里的 flex 是纵向伸展：只有高度有界时才成立。无界高度
@@ -238,7 +271,7 @@ class PluginUiRenderer extends StatelessWidget {
   }
 
   Widget _buildRow(BuildContext context) {
-    final gap = pluginGap(_string(_props['gap']));
+    final gap = pluginGap(_propString('gap'));
     return LayoutBuilder(
       builder: (context, constraints) {
         // 宽度无界时不能出现 flex 子节点（Row 的断言），整行按自然宽度排布。
@@ -261,7 +294,7 @@ class PluginUiRenderer extends StatelessWidget {
           }
           spaced.add(children[index]);
         }
-        final align = _string(_props['align']);
+        final align = _propString('align');
         return _withBackground(
           Row(
             mainAxisAlignment: pluginMainAlign(_string(_props['justify'])),
@@ -279,9 +312,9 @@ class PluginUiRenderer extends StatelessWidget {
 
   Widget _buildSection(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final title = _string(_props['title']) ?? '';
-    final description = _string(_props['description']);
-    final gap = pluginGap(_string(_props['gap']));
+    final title = _propString('title') ?? '';
+    final description = _propString('description');
+    final gap = pluginGap(_propString('gap'));
     final children = _visibleChildren(context);
     final background = pluginHexColor(
       controller.resolveBoundValue(_props['background']),
@@ -323,23 +356,21 @@ class PluginUiRenderer extends StatelessWidget {
   Widget _buildText(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final text = controller.resolveNodeValue(_props['text'])?.toString() ?? '';
-    final tone = controller.resolveBoundValue(_props['tone']);
-    final family = controller.resolveBoundValue(_props['fontFamily']);
-    final size = controller.resolveBoundValue(_props['fontSize']);
-    final custom = pluginHexColor(
-      controller.resolveBoundValue(_props['color']),
-    );
-    final maxLines = _int(_props['maxLines']);
+    final tone = _propValue('tone');
+    final family = _propValue('fontFamily');
+    final size = _propValue('fontSize');
+    final custom = pluginHexColor(_propValue('color'));
+    final maxLines = _propInt('maxLines');
     return Text(
       text,
       maxLines: maxLines,
       overflow: maxLines == null ? null : TextOverflow.ellipsis,
-      textAlign: _textAlign(_string(_props['align'])),
+      textAlign: _textAlign(_propString('align')),
       style: TextStyle(
         fontSize: size is num
             ? size.toDouble()
-            : pluginTextSize(_string(_props['size'])),
-        fontWeight: pluginWeight(_string(_props['weight'])),
+            : pluginTextSize(_propString('size')),
+        fontWeight: pluginWeight(_propString('weight')),
         color:
             custom ??
             (tone is! String
@@ -353,11 +384,11 @@ class PluginUiRenderer extends StatelessWidget {
   }
 
   Widget _buildStatus(BuildContext context) {
-    final tone = controller.resolveBoundValue(_props['tone']);
-    final rawIcon = controller.resolveBoundValue(_props['icon']);
+    final tone = _propValue('tone');
+    final rawIcon = _propValue('icon');
     final text = controller.resolveNodeValue(_props['text'])?.toString() ?? '';
     final color =
-        pluginHexColor(controller.resolveBoundValue(_props['color'])) ??
+        pluginHexColor(_propValue('color')) ??
         pluginToneColor(context, tone is String ? tone : 'primary');
     final icon = Icon(
       pluginStatusIcon(rawIcon is String ? rawIcon : null),
@@ -398,13 +429,11 @@ class PluginUiRenderer extends StatelessWidget {
   Widget _buildProgress(BuildContext context) {
     final value = controller.resolveBoundValue(_props['value']);
     final normalized = value is num ? value.clamp(0, 1).toDouble() : 0.0;
-    final label = _string(_props['label']);
-    final rawTone = controller.resolveBoundValue(_props['tone']);
+    final label = _propString('label');
+    final rawTone = _propValue('tone');
     final tone = rawTone is String && rawTone.isNotEmpty ? rawTone : 'primary';
-    final custom = pluginHexColor(
-      controller.resolveBoundValue(_props['color']),
-    );
-    final thickness = _num(_props['thickness'])?.toDouble() ?? 6.0;
+    final custom = pluginHexColor(_propValue('color'));
+    final thickness = _propNum('thickness')?.toDouble() ?? 6.0;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -481,14 +510,14 @@ class PluginUiRenderer extends StatelessWidget {
         ? controller.resolveBoundValue(rawSrc)
         : rawSrc;
     final src = resolved is String ? resolved : null;
-    final height = switch (_string(_props['height'])) {
+    final height = switch (_propString('height')) {
       // xs 用于列表行里的小图标（站点图标 20px）。
       'xs' => 20.0,
       'sm' => 80.0,
       'lg' => 180.0,
       _ => 120.0,
     };
-    final fit = switch (_string(_props['fit'])) {
+    final fit = switch (_propString('fit')) {
       'contain' => BoxFit.contain,
       'fill' => BoxFit.fill,
       _ => BoxFit.cover,
@@ -553,7 +582,7 @@ class PluginUiRenderer extends StatelessWidget {
     if (template == null) {
       return const SizedBox.shrink();
     }
-    final listEmptyText = _string(_props['emptyText']) ?? '暂无内容';
+    final listEmptyText = _propString('emptyText') ?? '暂无内容';
     final listKeyField = _string(_props['keyField']) ?? 'id';
     final source = _props['source'];
     if (source is Map) {
@@ -587,42 +616,27 @@ class PluginUiRenderer extends StatelessWidget {
         ? resolved.cast<Object?>()
         : const <Object?>[];
     final itemTemplate = _node(_props['item']);
-    final emptyText = _string(_props['emptyText']) ?? '暂无内容';
+    final emptyText = _propString('emptyText') ?? '暂无内容';
     final keyField = _string(_props['keyField']) ?? 'id';
-    final takenKeys = <String>{};
-    if (items.isEmpty) {
-      return Text(
-        emptyText,
-        style: TextStyle(
-          fontSize: AppTextSizes.body,
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
-        ),
-      );
-    }
     if (itemTemplate == null) {
       return const SizedBox.shrink();
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        for (var index = 0; index < items.length; index++)
-          _keyedListItem(
-            identity: _itemIdentity(items[index], keyField),
-            taken: takenKeys,
-            index: index,
-            child: PluginUiRenderer(
-              pluginId: pluginId,
-              controller: _ItemControllerView(
-                base: controller,
-                item: items[index],
-                index: index,
-              ),
-              node: itemTemplate,
-              imageResolver: imageResolver,
-            ),
-          ),
-      ],
-    );
+    final rows = <_PluginAnimatedListRow>[];
+    for (var index = 0; index < items.length; index++) {
+      final identity = _itemIdentity(items[index], keyField) ?? 'index-$index';
+      rows.add(
+        _PluginAnimatedListRow(
+          key: identity,
+          node: itemTemplate,
+          item: items[index],
+          index: index,
+          controller: controller,
+          pluginId: pluginId,
+          imageResolver: imageResolver,
+        ),
+      );
+    }
+    return _PluginAnimatedListBody(rows: rows, emptyText: emptyText);
   }
 
   /// 列表项身份：优先取数据里的 [field]（默认 `id`），取不到退回下标。
@@ -641,30 +655,13 @@ class PluginUiRenderer extends StatelessWidget {
     return null;
   }
 
-  /// 同层 key 必须唯一；数据里重复 id 时只有第一个拿 key，其余退回下标，
-  /// 避免插件数据错误直接把宿主断言打崩。
-  Widget _keyedListItem({
-    required String? identity,
-    required Set<String> taken,
-    required int index,
-    required Widget child,
-  }) {
-    if (identity == null || !taken.add(identity)) {
-      return child;
-    }
-    return KeyedSubtree(
-      key: ValueKey<String>('plugin:$pluginId:list:$identity'),
-      child: child,
-    );
-  }
-
   Widget _buildTextField(BuildContext context) {
     return _PluginTextField(
       pluginId: pluginId,
       controller: controller,
       bind: _string(_props['bind']) ?? '',
-      label: _string(_props['label']),
-      placeholder: _string(_props['placeholder']),
+      label: _propString('label'),
+      placeholder: _propString('placeholder'),
       maxLength: _int(_props['maxLength']),
       multiline: _bool(_props['multiline']),
       enabled: _props['enabled'] != false,
@@ -677,10 +674,10 @@ class PluginUiRenderer extends StatelessWidget {
     return _PluginNumberField(
       controller: controller,
       bind: _string(_props['bind']) ?? '',
-      label: _string(_props['label']),
+      label: _propString('label'),
       min: _num(_props['min']),
       max: _num(_props['max']),
-      suffix: _string(_props['suffix']),
+      suffix: _propString('suffix'),
       enabled: _props['enabled'] != false,
     );
   }
@@ -689,9 +686,11 @@ class PluginUiRenderer extends StatelessWidget {
     return _PluginSelectField(
       controller: controller,
       bind: _string(_props['bind']) ?? '',
-      label: _string(_props['label']),
-      placeholder: _string(_props['placeholder']),
-      options: _list(_props['options']),
+      label: _propString('label'),
+      placeholder: _propString('placeholder'),
+      options: _propValue('options') is List
+          ? (_propValue('options')! as List).cast<Object?>()
+          : const <Object?>[],
       onChange: _actionRef(_props['onChange']),
     );
   }
@@ -715,8 +714,8 @@ class PluginUiRenderer extends StatelessWidget {
       minItems: _int(_props['minItems']) ?? 1,
       maxItems: _int(_props['maxItems']) ?? 10,
       itemMaxLength: _int(_props['itemMaxLength']),
-      addLabel: _string(_props['addLabel']) ?? '添加一条',
-      removeLabel: _string(_props['removeLabel']) ?? '删除这条',
+      addLabel: _propString('addLabel') ?? '添加一条',
+      removeLabel: _propString('removeLabel') ?? '删除这条',
       testKey: node.testKey,
     );
   }
@@ -811,8 +810,8 @@ class PluginUiRenderer extends StatelessWidget {
       pluginId: pluginId,
       controller: controller,
       bind: _string(_props['bind']) ?? '',
-      label: _string(_props['label']),
-      placeholder: _string(_props['placeholder']),
+      label: _propString('label'),
+      placeholder: _propString('placeholder'),
       enabled: _props['enabled'] != false,
       minLines: _int(_props['minLines']) ?? 6,
       maxLines: _int(_props['maxLines']) ?? 12,
@@ -866,7 +865,7 @@ class PluginUiRenderer extends StatelessWidget {
         ),
       );
     }
-    final emptyText = _string(_props['emptyText']) ?? '暂无数据';
+    final emptyText = _propString('emptyText') ?? '暂无数据';
     if (rows.isEmpty) {
       return Text(
         emptyText,
@@ -1179,27 +1178,27 @@ class PluginUiRenderer extends StatelessWidget {
       controller: controller,
       node: node,
       bind: _string(_props['bind']) ?? '',
-      title: _string(_props['title']) ?? '',
-      description: _string(_props['description']),
-      closeLabel: _string(_props['closeLabel']) ?? '取消',
-      gap: _string(_props['gap']) ?? 'md',
+      title: _propString('title') ?? '',
+      description: _propString('description'),
+      closeLabel: _propString('closeLabel') ?? '取消',
+      gap: _propString('gap') ?? 'md',
       imageResolver: imageResolver,
     );
   }
 
   Widget _buildButton(BuildContext context) {
-    final label = _string(_props['label']) ?? '';
-    final variant = _string(_props['variant']) ?? 'secondary';
+    final label = _propString('label') ?? '';
+    final variant = _propString('variant') ?? 'secondary';
     final rawIcon = controller.resolveBoundValue(_props['icon']);
     final icon = rawIcon is String ? pluginActionIcon(rawIcon) : null;
-    final tooltip = _string(_props['tooltip']);
+    final tooltip = _propString('tooltip');
     // 尺寸档位：xs（卡片角落的次要图标）/ sm（紧凑）/ md（默认）。
     // 显式写 size 时以 size 为准；只写 compact 时等价于 sm。
-    final sizeToken = _string(_props['size']);
+    final sizeToken = _propString('size');
     final size = switch (sizeToken) {
       'xs' => 'xs',
       'sm' => 'sm',
-      _ => _bool(_props['compact']) ? 'sm' : 'md',
+      _ => _propBool('compact') ? 'sm' : 'md',
     };
     final compact = size != 'md';
     final action = _actionRef(_props['onTap']);
@@ -1392,6 +1391,29 @@ class PluginUiRenderer extends StatelessWidget {
 
   String? _string(Object? value) => value is String ? value : null;
 
+  /// 展示属性取值：支持字面量与 `{bind}`（`item.*` 在列表项里同样有效）。
+  ///
+  /// 这里用 [PluginUiController.resolveBoundValue] 保留原始类型（数字/布尔/
+  /// 数组）；需要 `format` 的文本属性仍由 `resolveNodeValue` 处理。
+  Object? _propValue(String key) => controller.resolveBoundValue(_props[key]);
+
+  String? _propString(String key) {
+    final value = _propValue(key);
+    return value is String ? value : null;
+  }
+
+  int? _propInt(String key) {
+    final value = _propValue(key);
+    return value is num ? value.toInt() : null;
+  }
+
+  num? _propNum(String key) {
+    final value = _propValue(key);
+    return value is num ? value : null;
+  }
+
+  bool _propBool(String key) => _propValue(key) == true;
+
   bool _bool(Object? value) => value == true;
 
   int? _int(Object? value) => value is num ? value.toInt() : null;
@@ -1469,10 +1491,40 @@ class PluginUiRenderer extends StatelessWidget {
     );
   }
 
-  PluginUiCondition? _conditionFromRaw(Object? value) {
+  PluginUiCondition? _conditionFromRaw(Object? value, [int depth = 0]) {
     final map = _map(value);
-    if (map == null) {
+    if (map == null || depth > 6) {
       return null;
+    }
+    for (final key in const <String>['all', 'any']) {
+      final raw = map[key];
+      if (raw is! List || raw.isEmpty) {
+        continue;
+      }
+      final children = <PluginUiCondition>[];
+      for (final item in raw) {
+        final child = _conditionFromRaw(item, depth + 1);
+        if (child != null) {
+          children.add(child);
+        }
+      }
+      if (children.isEmpty) {
+        return null;
+      }
+      return PluginUiCondition(
+        op: key == 'all' ? PluginUiConditionOp.all : PluginUiConditionOp.any,
+        children: children,
+      );
+    }
+    if (map.containsKey('not')) {
+      final child = _conditionFromRaw(map['not'], depth + 1);
+      if (child == null) {
+        return null;
+      }
+      return PluginUiCondition(
+        op: PluginUiConditionOp.not,
+        children: <PluginUiCondition>[child],
+      );
     }
     final path = _string(map['path']);
     if (path == null) {
@@ -1483,7 +1535,7 @@ class PluginUiRenderer extends StatelessWidget {
         continue;
       }
       final op = PluginUiConditionOp.fromId(entry.key);
-      if (op != null) {
+      if (op != null && !op.isComposite) {
         return PluginUiCondition(path: path, op: op, value: entry.value);
       }
     }
@@ -2582,6 +2634,340 @@ class _PluginPagedListState extends State<_PluginPagedList> {
     return KeyedSubtree(
       key: ValueKey<String>('plugin:${widget.pluginId}:list:$identity'),
       child: renderer,
+    );
+  }
+}
+
+/// 节点过渡配置：`transition` 既支持 `fade` / `slide` 简写，也支持
+/// `{type, durationMs, curve, offset, direction}` 对象。
+class _TransitionConfig {
+  const _TransitionConfig({
+    required this.type,
+    required this.duration,
+    required this.inCurve,
+    required this.outCurve,
+    required this.offset,
+    required this.direction,
+  });
+
+  final String type;
+  final Duration duration;
+  final Curve inCurve;
+  final Curve outCurve;
+  final double offset;
+  final String direction;
+
+  static const Duration defaultDuration = Duration(milliseconds: 220);
+  static const double defaultOffset = 0.08;
+
+  static _TransitionConfig? parse(Object? raw) {
+    if (raw is String) {
+      if (raw != 'fade' && raw != 'slide') {
+        return null;
+      }
+      return _TransitionConfig(
+        type: raw,
+        duration: defaultDuration,
+        inCurve: Curves.easeOutCubic,
+        outCurve: Curves.easeInCubic,
+        offset: defaultOffset,
+        direction: 'down',
+      );
+    }
+    if (raw is! Map) {
+      return null;
+    }
+    final type = raw['type'] is String ? raw['type'] as String : 'fade';
+    if (type != 'fade' && type != 'slide') {
+      return null;
+    }
+    final rawDuration = raw['durationMs'];
+    final durationMs = rawDuration is num
+        ? rawDuration.toInt().clamp(80, 600)
+        : defaultDuration.inMilliseconds;
+    final curveName = raw['curve'] is String
+        ? raw['curve'] as String
+        : 'easeOutCubic';
+    final rawOffset = raw['offset'];
+    final offset = rawOffset is num
+        ? rawOffset.toDouble().clamp(0.0, 0.5)
+        : defaultOffset;
+    final direction = raw['direction'] is String
+        ? raw['direction'] as String
+        : 'down';
+    return _TransitionConfig(
+      type: type,
+      duration: Duration(milliseconds: durationMs),
+      inCurve: _curveFor(curveName),
+      outCurve: Curves.easeInCubic,
+      offset: offset,
+      direction: direction,
+    );
+  }
+
+  static Curve _curveFor(String name) {
+    return switch (name) {
+      'linear' => Curves.linear,
+      'ease' => Curves.ease,
+      'easeIn' => Curves.easeIn,
+      'easeOut' => Curves.easeOut,
+      'easeInOut' => Curves.easeInOut,
+      'easeInCubic' => Curves.easeInCubic,
+      'easeInOutCubic' => Curves.easeInOutCubic,
+      'fastOutSlowIn' => Curves.fastOutSlowIn,
+      _ => Curves.easeOutCubic,
+    };
+  }
+}
+
+/// 通用点击包装：任意节点都能挂 `onTap` / `onLongPress`。
+///
+/// 不用 `InkWell`：插件页与卡片不保证有 Material 祖先，这里只需要命中区域、
+/// 手型光标与轻量悬停/按压高亮。
+class _PluginTappable extends StatefulWidget {
+  const _PluginTappable({required this.child, this.onTap, this.onLongPress});
+
+  final Widget child;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+
+  @override
+  State<_PluginTappable> createState() => _PluginTappableState();
+}
+
+class _PluginTappableState extends State<_PluginTappable> {
+  bool _hover = false;
+  bool _pressed = false;
+
+  void _setHover(bool value) {
+    if (!mounted || _hover == value) {
+      return;
+    }
+    setState(() => _hover = value);
+  }
+
+  void _setPressed(bool value) {
+    if (!mounted || _pressed == value) {
+      return;
+    }
+    setState(() => _pressed = value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final highlight = _hover || _pressed;
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => _setHover(true),
+      onExit: (_) => _setHover(false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTapDown: (_) => _setPressed(true),
+        onTapUp: (_) => _setPressed(false),
+        onTapCancel: () => _setPressed(false),
+        onTap: widget.onTap,
+        onLongPress: widget.onLongPress,
+        child: Stack(
+          children: <Widget>[
+            widget.child,
+            if (highlight)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: scheme.primary.withValues(
+                        alpha: _pressed ? 0.10 : 0.06,
+                      ),
+                      borderRadius: BorderRadius.circular(AppRadii.sm),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 本地 `list` 的行：数据与模板放在一起，交给 [_PluginAnimatedListBody] 做增删动画。
+class _PluginAnimatedListRow {
+  const _PluginAnimatedListRow({
+    required this.key,
+    required this.node,
+    required this.item,
+    required this.index,
+    required this.controller,
+    required this.pluginId,
+    required this.imageResolver,
+  });
+
+  final String key;
+  final PluginUiNode node;
+  final Object? item;
+  final int index;
+  final PluginUiController controller;
+  final String pluginId;
+  final PluginImageResolver? imageResolver;
+
+  Widget build() {
+    return PluginUiRenderer(
+      pluginId: pluginId,
+      controller: _ItemControllerView(
+        base: controller,
+        item: item,
+        index: index,
+      ),
+      node: node,
+      imageResolver: imageResolver,
+    );
+  }
+}
+
+class _AnimatedRowEntry {
+  _AnimatedRowEntry({
+    required this.key,
+    required this.row,
+    required this.controller,
+  });
+
+  final String key;
+  _PluginAnimatedListRow row;
+  final AnimationController controller;
+  bool removing = false;
+}
+
+/// 列表增删过渡：新行淡入 + 高度展开，删除行淡出 + 高度收起后才真正移除。
+///
+/// 本地列表的行数通常不大（插件页最多几十条），这里只做隐式动画，不引入
+/// `AnimatedList` 的双列表账本，避免与宿主重建节奏打架。
+class _PluginAnimatedListBody extends StatefulWidget {
+  const _PluginAnimatedListBody({required this.rows, required this.emptyText});
+
+  final List<_PluginAnimatedListRow> rows;
+  final String emptyText;
+
+  @override
+  State<_PluginAnimatedListBody> createState() =>
+      _PluginAnimatedListBodyState();
+}
+
+class _PluginAnimatedListBodyState extends State<_PluginAnimatedListBody>
+    with TickerProviderStateMixin {
+  static const Duration _duration = Duration(milliseconds: 180);
+
+  final List<_AnimatedRowEntry> _entries = <_AnimatedRowEntry>[];
+
+  @override
+  void initState() {
+    super.initState();
+    _sync(initial: true);
+  }
+
+  @override
+  void didUpdateWidget(covariant _PluginAnimatedListBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _sync();
+  }
+
+  @override
+  void dispose() {
+    for (final entry in _entries) {
+      entry.controller.dispose();
+    }
+    _entries.clear();
+    super.dispose();
+  }
+
+  void _sync({bool initial = false}) {
+    final incoming = <String, _PluginAnimatedListRow>{
+      for (final row in widget.rows) row.key: row,
+    };
+    final existing = <String, _AnimatedRowEntry>{
+      for (final entry in _entries) entry.key: entry,
+    };
+    final next = <_AnimatedRowEntry>[];
+    final added = <_AnimatedRowEntry>[];
+    for (final row in widget.rows) {
+      final entry = existing[row.key];
+      if (entry != null) {
+        entry.row = row;
+        entry.removing = false;
+        next.add(entry);
+        if (entry.controller.status == AnimationStatus.reverse ||
+            entry.controller.status == AnimationStatus.dismissed) {
+          entry.controller.forward();
+        }
+        continue;
+      }
+      final controller = AnimationController(vsync: this, duration: _duration);
+      final created = _AnimatedRowEntry(
+        key: row.key,
+        row: row,
+        controller: controller,
+      );
+      next.add(created);
+      added.add(created);
+    }
+    final removed = <_AnimatedRowEntry>[];
+    for (final entry in _entries) {
+      if (incoming.containsKey(entry.key)) {
+        continue;
+      }
+      entry.removing = true;
+      next.add(entry);
+      removed.add(entry);
+    }
+    _entries
+      ..clear()
+      ..addAll(next);
+    if (!initial) {
+      setState(() {});
+    }
+    for (final entry in added) {
+      entry.controller.forward();
+    }
+    for (final entry in removed) {
+      entry.controller.reverse().whenComplete(() {
+        if (!mounted) {
+          return;
+        }
+        if (_entries.remove(entry)) {
+          entry.controller.dispose();
+          setState(() {});
+        }
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_entries.isEmpty) {
+      return Text(
+        widget.emptyText,
+        style: TextStyle(
+          fontSize: AppTextSizes.body,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        for (final entry in _entries)
+          SizeTransition(
+            sizeFactor: CurvedAnimation(
+              parent: entry.controller,
+              curve: Curves.easeOutCubic,
+            ),
+            alignment: Alignment.topCenter,
+            child: FadeTransition(
+              opacity: entry.controller,
+              child: entry.row.build(),
+            ),
+          ),
+      ],
     );
   }
 }

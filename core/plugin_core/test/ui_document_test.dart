@@ -1,4 +1,4 @@
-import 'package:lgroup_plugin_core/plugin_core.dart';
+﻿import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:test/test.dart';
 
 import 'fixtures.dart';
@@ -132,10 +132,62 @@ void main() {
       final result = parsePluginUiDocument(
         _doc(<String, Object?>{
           'type': 'column',
-          'visibleIf': <String, Object?>{'path': 'state.ready', 'gt': 1},
+          'visibleIf': <String, Object?>{
+            'path': 'state.ready',
+            'greaterThan': 1,
+          },
         }),
       );
       expect(result.hasErrors, isTrue);
+    });
+
+    test('条件支持数值比较与 all / any / not 组合', () {
+      final result = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'column',
+          'visibleIf': <String, Object?>{
+            'all': <Object?>[
+              <String, Object?>{
+                'any': <Object?>[
+                  <String, Object?>{'path': 'state.count', 'gt': 0},
+                  <String, Object?>{'path': 'state.count', 'lte': -1},
+                ],
+              },
+              <String, Object?>{
+                'not': <String, Object?>{
+                  'path': 'state.hidden',
+                  'equals': true,
+                },
+              },
+              <String, Object?>{'path': 'state.name', 'contains': 'a'},
+            ],
+          },
+        }),
+      );
+      expect(result.hasErrors, isFalse, reason: result.errors.join('; '));
+      final condition = result.value!.root.visibleIf!;
+      expect(condition.op, PluginUiConditionOp.all);
+      expect(condition.children, hasLength(3));
+      expect(condition.children.first.op, PluginUiConditionOp.any);
+      expect(condition.children[1].op, PluginUiConditionOp.not);
+    });
+
+    test('组合条件拒绝空数组与过深嵌套', () {
+      final empty = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'column',
+          'visibleIf': <String, Object?>{'all': <Object?>[]},
+        }),
+      );
+      expect(empty.hasErrors, isTrue);
+      Object? nested = <String, Object?>{'path': 'state.a', 'equals': 1};
+      for (var i = 0; i < 8; i++) {
+        nested = <String, Object?>{'not': nested};
+      }
+      final deep = parsePluginUiDocument(
+        _doc(<String, Object?>{'type': 'column', 'visibleIf': nested}),
+      );
+      expect(deep.hasErrors, isTrue);
     });
 
     test('允许脚本动作使用单段 id', () {
@@ -189,8 +241,8 @@ void main() {
       );
     });
 
-    test('动作参数不支持字符串内插值', () {
-      final result = parsePluginUiDocument(
+    test('动作参数支持字符串模板', () {
+      final ok = parsePluginUiDocument(
         _doc(<String, Object?>{
           'type': 'column',
           'children': <Object?>[
@@ -199,14 +251,43 @@ void main() {
               'label': '保存',
               'onTap': <String, Object?>{
                 'action': 'motto.save',
-                'params': <String, Object?>{'text': '前缀 {{state.name}}'},
+                'params': <String, Object?>{
+                  'text': '前缀 {{state.name | upper}} 后缀',
+                  'url': 'https://{{state.host}}/{{state.path}}',
+                },
               },
             },
           ],
         }),
         allowedActions: const <String>{'motto.save'},
       );
-      expect(result.hasErrors, isTrue);
+      expect(ok.hasErrors, isFalse, reason: ok.errors.join('; '));
+
+      final badTransform = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'button',
+          'label': '保存',
+          'onTap': <String, Object?>{
+            'action': 'motto.save',
+            'params': <String, Object?>{'text': '{{state.name | eval}}'},
+          },
+        }),
+        allowedActions: const <String>{'motto.save'},
+      );
+      expect(badTransform.hasErrors, isTrue);
+
+      final unmatched = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'button',
+          'label': '保存',
+          'onTap': <String, Object?>{
+            'action': 'motto.save',
+            'params': <String, Object?>{'text': '{{state.name'},
+          },
+        }),
+        allowedActions: const <String>{'motto.save'},
+      );
+      expect(unmatched.hasErrors, isTrue);
     });
 
     test('图片路径不能跳出包目录', () {
@@ -565,29 +646,144 @@ void main() {
       expect(result.hasErrors, isTrue);
     });
 
-    test('padding none 与 transition 过渡属性通过校验', () {
-      final result = parsePluginUiDocument(_doc(<String, Object?>{
-        'type': 'column',
-        'padding': 'none',
-        'children': <Object?>[
-          <String, Object?>{
-            'type': 'text',
-            'text': '你好',
-            'transition': 'fade',
+    test('任意节点可以声明 onTap / onLongPress / disabledIf', () {
+      final ok = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'row',
+          'onTap': <String, Object?>{
+            'action': 'motto.save',
+            'params': <String, Object?>{'text': '{{state.name}}'},
           },
-        ],
-      }));
+          'onLongPress': <String, Object?>{'action': 'motto.save'},
+          'disabledIf': <String, Object?>{'path': 'state.busy', 'equals': true},
+          'children': <Object?>[
+            <String, Object?>{'type': 'text', 'text': '行'},
+          ],
+        }),
+        allowedActions: const <String>{'motto.save'},
+      );
+      expect(ok.hasErrors, isFalse, reason: ok.errors.join('; '));
+
+      final undeclared = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'text',
+          'text': '行',
+          'onTap': <String, Object?>{'action': 'motto.save'},
+        }),
+        allowedActions: const <String>{'ui.close'},
+      );
+      expect(undeclared.hasErrors, isTrue);
+    });
+
+    test('展示属性支持 state 绑定（含列表项 item.*）', () {
+      final ok = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'column',
+          'gap': <String, Object?>{'bind': 'state.gap'},
+          'children': <Object?>[
+            <String, Object?>{
+              'type': 'button',
+              'label': <String, Object?>{'bind': 'state.actionLabel'},
+              'size': <String, Object?>{'bind': 'state.buttonSize'},
+              'compact': <String, Object?>{'bind': 'state.compact'},
+              'onTap': <String, Object?>{'action': 'motto.save'},
+            },
+            <String, Object?>{
+              'type': 'text',
+              'text': '正文',
+              'size': <String, Object?>{'bind': 'state.size'},
+              'weight': <String, Object?>{'bind': 'state.weight'},
+              'maxLines': <String, Object?>{'bind': 'state.maxLines'},
+            },
+            <String, Object?>{
+              'type': 'list',
+              'items': <String, Object?>{'bind': 'state.rows'},
+              'item': <String, Object?>{
+                'type': 'button',
+                'label': <String, Object?>{'bind': 'item.label'},
+                'onTap': <String, Object?>{'action': 'motto.save'},
+              },
+            },
+          ],
+        }),
+        allowedActions: const <String>{'motto.save'},
+      );
+      expect(ok.hasErrors, isFalse, reason: ok.errors.join('; '));
+    });
+
+    test('select.options 支持 state 绑定', () {
+      final ok = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'select',
+          'bind': 'form.pick',
+          'options': <String, Object?>{'bind': 'state.options'},
+        }),
+      );
+      expect(ok.hasErrors, isFalse, reason: ok.errors.join('; '));
+
+      final bad = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'select',
+          'bind': 'form.pick',
+          'options': <String, Object?>{'bind': 'local.options'},
+        }),
+      );
+      expect(bad.hasErrors, isTrue);
+    });
+
+    test('transition 对象形式与非法参数', () {
+      final ok = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'text',
+          'text': '内容',
+          'transition': <String, Object?>{
+            'type': 'slide',
+            'durationMs': 300,
+            'curve': 'easeInOut',
+            'offset': 0.2,
+            'direction': 'left',
+          },
+        }),
+      );
+      expect(ok.hasErrors, isFalse, reason: ok.errors.join('; '));
+
+      final bad = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'text',
+          'text': '内容',
+          'transition': <String, Object?>{'type': 'bounce', 'durationMs': 5000},
+        }),
+      );
+      expect(bad.hasErrors, isTrue);
+    });
+
+    test('padding none 与 transition 过渡属性通过校验', () {
+      final result = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'column',
+          'padding': 'none',
+          'children': <Object?>[
+            <String, Object?>{
+              'type': 'text',
+              'text': '你好',
+              'transition': 'fade',
+            },
+          ],
+        }),
+      );
       expect(result.ok, isTrue, reason: result.issues.join('\n'));
       expect(result.value!.root.props['padding'], 'none');
       expect(result.value!.root.children.single.props['transition'], 'fade');
     });
 
     test('非法的 transition 值报错', () {
-      final result = parsePluginUiDocument(_doc(<String, Object?>{
-        'type': 'text',
-        'text': '你好',
-        'transition': 'bounce',
-      }));
+      final result = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'text',
+          'text': '你好',
+          'transition': 'bounce',
+        }),
+      );
       expect(result.hasErrors, isTrue);
     });
   });

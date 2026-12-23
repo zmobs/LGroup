@@ -106,6 +106,18 @@
             "visibleIf": {
               "$ref": "#/$defs/condition"
             },
+            "disabledIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "onTap": {
+              "$ref": "#/$defs/action"
+            },
+            "onLongPress": {
+              "$ref": "#/$defs/action"
+            },
+            "transition": {
+              "$ref": "#/$defs/transition"
+            },
             "testKey": {
               "type": "string",
               "maxLength": 64
@@ -113,9 +125,6 @@
             "compact": {},
             "confirm": {
               "$ref": "#/$defs/confirm"
-            },
-            "disabledIf": {
-              "$ref": "#/$defs/condition"
             },
             "icon": {
               "type": "string",
@@ -128,9 +137,6 @@
             },
             "label": {
               "description": "字符串或绑定对象"
-            },
-            "onTap": {
-              "$ref": "#/$defs/action"
             },
             "size": {
               "type": "string",
@@ -209,6 +215,18 @@
             "visibleIf": {
               "$ref": "#/$defs/condition"
             },
+            "disabledIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "onTap": {
+              "$ref": "#/$defs/action"
+            },
+            "onLongPress": {
+              "$ref": "#/$defs/action"
+            },
+            "transition": {
+              "$ref": "#/$defs/transition"
+            },
             "testKey": {
               "type": "string",
               "maxLength": 64
@@ -282,6 +300,18 @@
             },
             "visibleIf": {
               "$ref": "#/$defs/condition"
+            },
+            "disabledIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "onTap": {
+              "$ref": "#/$defs/action"
+            },
+            "onLongPress": {
+              "$ref": "#/$defs/action"
+            },
+            "transition": {
+              "$ref": "#/$defs/transition"
             },
             "testKey": {
               "type": "string",
@@ -365,6 +395,18 @@
             },
             "visibleIf": {
               "$ref": "#/$defs/condition"
+            },
+            "disabledIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "onTap": {
+              "$ref": "#/$defs/action"
+            },
+            "onLongPress": {
+              "$ref": "#/$defs/action"
+            },
+            "transition": {
+              "$ref": "#/$defs/transition"
             },
             "testKey": {
               "type": "string",
@@ -464,6 +506,18 @@
             "visibleIf": {
               "$ref": "#/$defs/condition"
             },
+            "disabledIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "onTap": {
+              "$ref": "#/$defs/action"
+            },
+            "onLongPress": {
+              "$ref": "#/$defs/action"
+            },
+            "transition": {
+              "$ref": "#/$defs/transition"
+            },
             "testKey": {
               "type": "string",
               "maxLength": 64
@@ -548,6 +602,18 @@
             },
             "visibleIf": {
               "$ref": "#/$defs/condition"
+            },
+            "disabledIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "onTap": {
+              "$ref": "#/$defs/action"
+            },
+            "onLongPress": {
+              "$ref": "#/$defs/action"
+            },
+            "transition": {
+              "$ref": "#/$defs/transition"
             },
             "testKey": {
               "type": "string",
@@ -640,6 +706,18 @@
             "visibleIf": {
               "$ref": "#/$defs/condition"
             },
+            "disabledIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "onTap": {
+              "$ref": "#/$defs/action"
+            },
+            "onLongPress": {
+              "$ref": "#/$defs/action"
+            },
+            "transition": {
+              "$ref": "#/$defs/transition"
+            },
             "testKey": {
               "type": "string",
               "maxLength": 64
@@ -700,6 +778,18 @@
             },
             "visibleIf": {
               "$ref": "#/$defs/condition"
+            },
+            "disabledIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "onTap": {
+              "$ref": "#/$defs/action"
+            },
+            "onLongPress": {
+              "$ref": "#/$defs/action"
+            },
+            "transition": {
+              "$ref": "#/$defs/transition"
             },
             "testKey": {
               "type": "string",
@@ -784,6 +874,18 @@
             "visibleIf": {
               "$ref": "#/$defs/condition"
             },
+            "disabledIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "onTap": {
+              "$ref": "#/$defs/action"
+            },
+            "onLongPress": {
+              "$ref": "#/$defs/action"
+            },
+            "transition": {
+              "$ref": "#/$defs/transition"
+            },
             "testKey": {
               "type": "string",
               "maxLength": 64
@@ -856,6 +958,18 @@
             },
             "visibleIf": {
               "$ref": "#/$defs/condition"
+            },
+            "disabledIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "onTap": {
+              "$ref": "#/$defs/action"
+            },
+            "onLongPress": {
+              "$ref": "#/$defs/action"
+            },
+            "transition": {
+              "$ref": "#/$defs/transition"
             },
             "testKey": {
               "type": "string",
@@ -937,6 +1051,18 @@
             "visibleIf": {
               "$ref": "#/$defs/condition"
             },
+            "disabledIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "onTap": {
+              "$ref": "#/$defs/action"
+            },
+            "onLongPress": {
+              "$ref": "#/$defs/action"
+            },
+            "transition": {
+              "$ref": "#/$defs/transition"
+            },
             "testKey": {
               "type": "string",
               "maxLength": 64
@@ -1004,6 +1130,18 @@
             },
             "visibleIf": {
               "$ref": "#/$defs/condition"
+            },
+            "disabledIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "onTap": {
+              "$ref": "#/$defs/action"
+            },
+            "onLongPress": {
+              "$ref": "#/$defs/action"
+            },
+            "transition": {
+              "$ref": "#/$defs/transition"
             },
             "testKey": {
               "type": "string",
@@ -1084,6 +1222,18 @@
             },
             "visibleIf": {
               "$ref": "#/$defs/condition"
+            },
+            "disabledIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "onTap": {
+              "$ref": "#/$defs/action"
+            },
+            "onLongPress": {
+              "$ref": "#/$defs/action"
+            },
+            "transition": {
+              "$ref": "#/$defs/transition"
             },
             "testKey": {
               "type": "string",
@@ -1168,6 +1318,18 @@
             "visibleIf": {
               "$ref": "#/$defs/condition"
             },
+            "disabledIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "onTap": {
+              "$ref": "#/$defs/action"
+            },
+            "onLongPress": {
+              "$ref": "#/$defs/action"
+            },
+            "transition": {
+              "$ref": "#/$defs/transition"
+            },
             "testKey": {
               "type": "string",
               "maxLength": 64
@@ -1248,6 +1410,18 @@
             },
             "visibleIf": {
               "$ref": "#/$defs/condition"
+            },
+            "disabledIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "onTap": {
+              "$ref": "#/$defs/action"
+            },
+            "onLongPress": {
+              "$ref": "#/$defs/action"
+            },
+            "transition": {
+              "$ref": "#/$defs/transition"
             },
             "testKey": {
               "type": "string",
@@ -1330,6 +1504,18 @@
             },
             "visibleIf": {
               "$ref": "#/$defs/condition"
+            },
+            "disabledIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "onTap": {
+              "$ref": "#/$defs/action"
+            },
+            "onLongPress": {
+              "$ref": "#/$defs/action"
+            },
+            "transition": {
+              "$ref": "#/$defs/transition"
             },
             "testKey": {
               "type": "string",
@@ -1432,6 +1618,18 @@
             "visibleIf": {
               "$ref": "#/$defs/condition"
             },
+            "disabledIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "onTap": {
+              "$ref": "#/$defs/action"
+            },
+            "onLongPress": {
+              "$ref": "#/$defs/action"
+            },
+            "transition": {
+              "$ref": "#/$defs/transition"
+            },
             "testKey": {
               "type": "string",
               "maxLength": 64
@@ -1519,6 +1717,18 @@
             "visibleIf": {
               "$ref": "#/$defs/condition"
             },
+            "disabledIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "onTap": {
+              "$ref": "#/$defs/action"
+            },
+            "onLongPress": {
+              "$ref": "#/$defs/action"
+            },
+            "transition": {
+              "$ref": "#/$defs/transition"
+            },
             "testKey": {
               "type": "string",
               "maxLength": 64
@@ -1530,10 +1740,18 @@
               "description": "字符串或绑定对象"
             },
             "options": {
-              "type": "array",
-              "items": {
-                "description": "结构化数组"
-              }
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "description": "结构化数组"
+                  }
+                },
+                {
+                  "type": "object",
+                  "description": "state/form 绑定（元素为 {value,label}）"
+                }
+              ]
             }
           },
           "required": [
@@ -1594,6 +1812,18 @@
             "visibleIf": {
               "$ref": "#/$defs/condition"
             },
+            "disabledIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "onTap": {
+              "$ref": "#/$defs/action"
+            },
+            "onLongPress": {
+              "$ref": "#/$defs/action"
+            },
+            "transition": {
+              "$ref": "#/$defs/transition"
+            },
             "testKey": {
               "type": "string",
               "maxLength": 64
@@ -1608,10 +1838,18 @@
               "$ref": "#/$defs/action"
             },
             "options": {
-              "type": "array",
-              "items": {
-                "description": "结构化数组"
-              }
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "description": "结构化数组"
+                  }
+                },
+                {
+                  "type": "object",
+                  "description": "state/form 绑定（元素为 {value,label}）"
+                }
+              ]
             },
             "placeholder": {
               "description": "字符串或绑定对象"
@@ -1677,6 +1915,18 @@
             },
             "visibleIf": {
               "$ref": "#/$defs/condition"
+            },
+            "disabledIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "onTap": {
+              "$ref": "#/$defs/action"
+            },
+            "onLongPress": {
+              "$ref": "#/$defs/action"
+            },
+            "transition": {
+              "$ref": "#/$defs/transition"
             },
             "testKey": {
               "type": "string",
@@ -1748,6 +1998,18 @@
             },
             "visibleIf": {
               "$ref": "#/$defs/condition"
+            },
+            "disabledIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "onTap": {
+              "$ref": "#/$defs/action"
+            },
+            "onLongPress": {
+              "$ref": "#/$defs/action"
+            },
+            "transition": {
+              "$ref": "#/$defs/transition"
             },
             "testKey": {
               "type": "string",
@@ -1836,6 +2098,18 @@
             "visibleIf": {
               "$ref": "#/$defs/condition"
             },
+            "disabledIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "onTap": {
+              "$ref": "#/$defs/action"
+            },
+            "onLongPress": {
+              "$ref": "#/$defs/action"
+            },
+            "transition": {
+              "$ref": "#/$defs/transition"
+            },
             "testKey": {
               "type": "string",
               "maxLength": 64
@@ -1909,6 +2183,18 @@
             },
             "visibleIf": {
               "$ref": "#/$defs/condition"
+            },
+            "disabledIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "onTap": {
+              "$ref": "#/$defs/action"
+            },
+            "onLongPress": {
+              "$ref": "#/$defs/action"
+            },
+            "transition": {
+              "$ref": "#/$defs/transition"
             },
             "testKey": {
               "type": "string",
@@ -2023,6 +2309,18 @@
             "visibleIf": {
               "$ref": "#/$defs/condition"
             },
+            "disabledIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "onTap": {
+              "$ref": "#/$defs/action"
+            },
+            "onLongPress": {
+              "$ref": "#/$defs/action"
+            },
+            "transition": {
+              "$ref": "#/$defs/transition"
+            },
             "testKey": {
               "type": "string",
               "maxLength": 64
@@ -2078,35 +2376,155 @@
       "additionalProperties": true
     },
     "condition": {
-      "type": "object",
-      "properties": {
-        "path": {
-          "type": "string",
-          "maxLength": 200
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "equals": {
+              "description": "等于"
+            },
+            "notEquals": {
+              "description": "不等于"
+            },
+            "in": {
+              "type": "array",
+              "items": {
+                "description": "枚举值"
+              }
+            },
+            "exists": {
+              "type": "boolean"
+            },
+            "empty": {
+              "type": "boolean"
+            },
+            "gt": {
+              "type": "number"
+            },
+            "gte": {
+              "type": "number"
+            },
+            "lt": {
+              "type": "number"
+            },
+            "lte": {
+              "type": "number"
+            },
+            "contains": {
+              "description": "子串或数组包含"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "additionalProperties": false
         },
-        "equals": {
-          "description": "等于"
+        {
+          "type": "object",
+          "properties": {
+            "all": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/condition"
+              }
+            }
+          },
+          "required": [
+            "all"
+          ],
+          "additionalProperties": false
         },
-        "notEquals": {
-          "description": "不等于"
+        {
+          "type": "object",
+          "properties": {
+            "any": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/condition"
+              }
+            }
+          },
+          "required": [
+            "any"
+          ],
+          "additionalProperties": false
         },
-        "in": {
-          "type": "array",
-          "items": {
-            "description": "枚举值"
-          }
-        },
-        "exists": {
-          "type": "boolean"
-        },
-        "empty": {
-          "type": "boolean"
+        {
+          "type": "object",
+          "properties": {
+            "not": {
+              "$ref": "#/$defs/condition"
+            }
+          },
+          "required": [
+            "not"
+          ],
+          "additionalProperties": false
         }
-      },
-      "required": [
-        "path"
-      ],
-      "additionalProperties": false
+      ]
+    },
+    "transition": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "fade",
+            "none",
+            "slide"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "fade",
+                "none",
+                "slide"
+              ]
+            },
+            "durationMs": {
+              "type": "integer",
+              "minimum": 80,
+              "maximum": 600
+            },
+            "curve": {
+              "type": "string",
+              "enum": [
+                "ease",
+                "easeIn",
+                "easeInCubic",
+                "easeInOut",
+                "easeInOutCubic",
+                "easeOut",
+                "easeOutCubic",
+                "fastOutSlowIn",
+                "linear"
+              ]
+            },
+            "offset": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 0.5
+            },
+            "direction": {
+              "type": "string",
+              "enum": [
+                "up",
+                "down",
+                "left",
+                "right"
+              ]
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
     },
     "confirm": {
       "type": "object",

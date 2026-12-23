@@ -1,4 +1,4 @@
-# 插件声明式 UI 契约（v1）
+﻿# 插件声明式 UI 契约（v1）
 
 > **宿主边界**：本文所有 UI 只在桌面主终端承载；`roles` 仅 `primary` 有效、`satellite` 废弃，`platforms` 只接受桌面平台（空集合表示在宿主允许平台上不限）。唯一判定见 [plugin-host-boundary.md](./plugin-host-boundary.md)。
 
@@ -14,7 +14,7 @@
 
 1. **插件包是数据，不是代码**：没有可执行脚本；`ui.json` 只能使用白名单组件。
 2. **动作是宿主能力**：每个 `actionId` 由宿主注册 Dart 实现；插件必须在 `manifest.uses` 里声明，未声明/未注册一律拒绝。
-3. **界面只做绑定，不做计算**：`{{path}}` 只能取值；条件用 `visibleIf` 的有限操作符；格式化用宿主内置 `format` 枚举。
+3. **界面只做绑定，不做计算**：`{{path}}` 只能取值（动作参数里允许少量文本转换）；条件用 `visibleIf` 的有限操作符；格式化用宿主内置 `format` 枚举。
 4. **样式只能用 token**：`tone` / `size` / `gap` / `align`，不允许自定义颜色、字体、像素值（motto 的字体/字号是**业务数据**，通过绑定传入，不算样式自定义）。
 5. **新旧并存**：未迁移的内置插件继续用 `buildPage`；迁移一个、注册一个，不做大爆炸。
 
@@ -145,6 +145,25 @@
 - `id`：可选，仅用于调试与测试定位；不参与业务。
 - `visibleIf`：条件显示，见 §5.3。
 - `testKey`：可选，渲染为 `Key('plugin:<pluginId>:<testKey>')`，供测试使用。
+- `onTap` / `onLongPress`：**所有节点**都可挂点击/长按动作（列表行、图片、卡片都能点）；`button` 用自己的 `onTap`，规则一致。
+- `disabledIf`：条件成立时点击/长按不生效，语法同 `visibleIf`。
+- `transition`：内容变化时的过渡，见 §3.3。
+- `padding`：token / 0–96 数值，也可以绑定 `state.*`。
+
+### 3.3 过渡（transition）
+
+```json
+{ "transition": "fade" }
+{ "transition": { "type": "slide", "durationMs": 260, "curve": "easeOutCubic",
+                  "offset": 0.12, "direction": "up" } }
+```
+
+- `type`：`none` / `fade` / `slide`；字符串简写等价于默认参数。
+- `durationMs`：80–600，默认 220。
+- `curve`：`linear` `ease` `easeIn` `easeOut` `easeInOut` `easeInCubic` `easeOutCubic` `easeInOutCubic` `fastOutSlowIn`；默认 `easeOutCubic`。
+- `offset`：0–0.5，`slide` 的起始位移比例；`direction`：`up` / `down` / `left` / `right`（默认 `down`）。
+- 过渡按「绑定值变化」触发（`text` / `label` / `value` / `background` / `color` 作为切换键）；列表增删另有内置的行级淡入/收起动画。
+
 
 ### 3.2 样式 token
 
@@ -300,18 +319,18 @@
 | `section` | `title` `description` `children` `gap`、`background`（覆盖默认区块底色） |
 | `divider` | — |
 | `spacer` | `size`（`xs`~`xl`） |
-| `dialog` | `bind`（必须是 `form.*`，为真时弹出模态框，关闭写回 `false`）、`title` `description` `closeLabel` `gap` `children` |
+| `dialog` | `bind`（必须是 `form.*`，为真时弹出模态框，关闭写回 `false`）、`title` `description` `closeLabel` `gap` `children`（`title`/`description`/`closeLabel`/`gap` 都支持绑定） |
 
 ### 4.2 展示
 
 | 组件 | 字段 |
 | --- | --- |
-| `text` | `text`（字符串或 `{bind,format}`）、`tone` `size` `weight` `align` `maxLines`；可选 `fontFamily` / `fontSize`（仅绑定，见 §4.5） |
+| `text` | `text`（字符串或 `{bind,format}`）、`tone` `size` `weight` `align` `maxLines`（都可绑定）；可选 `fontFamily` / `fontSize`（仅绑定，见 §4.5） |
 | `status` | `text` `tone` `icon`（`info` `success` `warning` `error`） |
-| `progress` | `value`（绑定 0~1）、`label`、`tone`（支持 `state/form` 绑定）、`color`（`#RRGGBB` 或绑定）、`thickness`（1~24dp，默认 6） |
+| `progress` | `value`（绑定 0~1）、`label`（支持绑定）、`tone`（支持 `state/form` 绑定）、`color`（`#RRGGBB` 或绑定）、`thickness`（1~24dp，默认 6，支持绑定） |
 | `keyValue` | `items: [{label, value}]`，`value` 支持绑定 |
 | `image` | `src`（包内相对路径，或 `data:image/...;base64,...`）、`height`（token：`xs` 20px 行内小图标 / `sm` 80 / `lg` 180，缺省 120）、`fit` |
-| `list` | `items`（绑定数组）、`item`（模板节点）、`emptyText` |
+| `list` | `items`（绑定数组）、`item`（模板节点）、`emptyText`（支持绑定）；行增删带淡入/收起过渡 |
 | `dataGrid` | `rows`（绑定数组）、`columns: [{key,label,align?,format?}]` 或 `columnsBind`（绑定 `state.*` / `env.*` 的动态列）、`emptyText`、`selectBind`（`form.*` 行勾选）、`rowActions: [{label,variant?,onTap,confirm?,disabledIf?}]`；行内 `item.*` 可用于参数绑定 |
 | `keyGrid` | `keys: [{id,label?,x,y,w,h,kind?}]`（相对坐标，`kind` 为 `white`/`black`）、`columns` `rows` `emptyText`、`active: {session?,bind?,field?}`（session 走宿主状态通道，bind 走 `state.*`）、`onPress: {action,params?}`（鼠标点击预览，低频） |
 | `dynamicForm` | `fields`（绑定数组，schema 来自 `state`/`env`/`form`）、`bind`（必须是 `form.*`，字段值写到 `bind.<key>`）、`emptyText` `gap`；字段描述 `{key,label?,type?,placeholder?,description?,enabled?,options?,min?,max?,suffix?,maxLength?,minLines?,maxLines?,onChange?}`，`type` 支持 `text`（默认）/ `multiline` / `secret` / `number` / `select` / `switch` / `checkbox` / `code` |
@@ -323,7 +342,7 @@
 | `textField` | `bind` `label` `placeholder` `maxLength` `multiline` `enabled` `required` |
 | `codeEditor` | `bind` `label` `placeholder` `enabled` `required` `minLines` `maxLines`（带行号，复用 `CodeEditor`） |
 | `numberField` | `bind` `label` `min` `max` `step` `suffix` `required` |
-| `select` | `bind` `label` `options: [{value,label}]` `placeholder` `required` `onChange: {action, params}`（可选，选完后先写回表单再触发动作） |
+| `select` | `bind` `label` `options`（静态数组或 `state.*` 绑定，元素为 `{value,label}`）`placeholder` `required` `onChange: {action, params}`（可选，选完后先写回表单再触发动作） |
 | `switch` | `bind` `label` `description` `onChange: {action, params}`（可选，切换后先写回表单再触发动作） |
 | `checkbox` | `bind` `label` `description` `onChange: {action, params}`（可选，同 switch） |
 | `segmented` | `bind` `label` `options: [{value,label}]`（配合 `visibleIf` 做视图切换） |
@@ -339,7 +358,7 @@
 | --- | --- |
 | `button` | `label`（可为空，但非空或提供 icon 之一）`variant` `onTap: {action, params}` `confirm: {title,message,actionLabel}` `disabledIf`；可选 `icon`（语义 token，支持绑定）、`tooltip` `compact`（图标按钮或紧凑文字按钮）、`size`（`xs`/`sm`/`md`，控件尺寸档位） |
 
-`disabledIf` 与 `visibleIf` 用同一套条件语法（`{path, equals/notEquals/in/exists/empty}`），
+`disabledIf` 与 `visibleIf` 用同一套条件语法（叶子 `{path, equals/notEquals/in/exists/empty/gt/gte/lt/lte/contains}`，组合 `{all:[…]}` / `{any:[…]}` / `{not:{…}}`，见 §5.3），
 语义是**条件成立即禁用**；没有 `disabledIf` 的按钮永远可用。`dataGrid.rowActions`
 里的 `disabledIf` 同样按行内 `item.*` 取值（例如
 `{"path": "item.enabled", "equals": true}` 表示「该项已启用时禁用该操作」）。
@@ -418,9 +437,15 @@
 ```json
 { "visibleIf": { "path": "ui.error", "exists": false } }
 { "visibleIf": { "path": "env.role", "equals": "primary" } }
+{ "visibleIf": { "all": [
+    { "path": "state.count", "gt": 0 },
+    { "not": { "path": "state.readonly", "equals": true } }
+] } }
 ```
 
-操作符只有：`equals`、`notEquals`、`in`（数组）、`exists`（布尔）、`empty`（布尔）。不支持 `&&` / `||` / 比较大小；需要组合时用嵌套节点或让动作返回视图字段。
+叶子操作符：`equals`、`notEquals`、`in`（数组）、`exists`（布尔）、`empty`（布尔）、`gt` / `gte` / `lt` / `lte`（数值比较）、`contains`（字符串子串或数组包含）。
+组合条件：`{ "all": [条件…] }` / `{ "any": [条件…] }` / `{ "not": 条件 }`；最多 6 层嵌套、一次解析最多 32 个节点。
+仍不是通用表达式：没有算术与三元运算，需要计算的值请让动作返回视图字段。
 
 ---
 
@@ -449,7 +474,7 @@ manifest 的 `uses` 列出动作 id；宿主注册表里必须存在同名实现
 参数解析规则：
 
 - 字符串整体等于 `{{path}}` → 取原始值（数组/数字保持类型）；
-- 其他字符串 → 原样；v1 不支持字符串内插值；
+- 混排字符串里的 {{path}} 会被替换后拼接（https://{{state.host}}/{{state.path}}），值转文本；\n- 表达式支持 路径 | 转换(参数)，转换白名单：len upper lower 	rim join(分隔符) default(兜底值) int loat；\n- 没有 {{ / }} 的字符串 → 原样；
 - `null` / 缺失 → 原样传给动作，由动作校验。
 
 ### 6.3 返回

@@ -509,11 +509,7 @@ class PluginUiController extends ChangeNotifier {
   /// 递归解析动作参数里的 `{{path}}`；整串绑定保留原始类型。
   Object? resolveValue(Object? value) {
     if (value is String) {
-      final match = RegExp(r'^\{\{(.+)\}\}$').firstMatch(value);
-      if (match != null) {
-        return resolvePath(match.group(1)!.trim());
-      }
-      return value;
+      return _resolveTemplate(value);
     }
     if (value is List) {
       return <Object?>[for (final item in value) resolveValue(item)];
@@ -529,6 +525,146 @@ class PluginUiController extends ChangeNotifier {
       return result;
     }
     return value;
+  }
+
+  static final RegExp _templatePattern = RegExp(r'\{\{([^{}]*)\}\}');
+
+  /// 字符串模板：`{{path}}` 可以混在普通文字里，也可以整串只占一个占位符。
+  ///
+  /// 整串只有一个占位符时返回原始类型（数字/布尔/数组），方便直接作为动作
+  /// 参数；混排时把每个值转成文本再拼接。
+  Object? _resolveTemplate(String input) {
+    final matches = _templatePattern.allMatches(input).toList();
+    if (matches.isEmpty) {
+      return input;
+    }
+    if (matches.length == 1 &&
+        matches.single.start == 0 &&
+        matches.single.end == input.length) {
+      return _evaluateTemplate(matches.single.group(1)!.trim());
+    }
+    final buffer = StringBuffer();
+    var cursor = 0;
+    for (final match in matches) {
+      buffer.write(input.substring(cursor, match.start));
+      buffer.write(_templateText(_evaluateTemplate(match.group(1)!.trim())));
+      cursor = match.end;
+    }
+    buffer.write(input.substring(cursor));
+    return buffer.toString();
+  }
+
+  /// 表达式：`路径` 或 `路径 | 转换(参数)`；转换只认固定白名单。
+  Object? _evaluateTemplate(String expression) {
+    final parts = expression.split('|');
+    final path = parts.first.trim();
+    if (path.isEmpty) {
+      return null;
+    }
+    var value = resolvePath(path);
+    for (final raw in parts.skip(1)) {
+      value = _applyTemplateTransform(value, raw.trim());
+    }
+    return value;
+  }
+
+  Object? _applyTemplateTransform(Object? value, String transform) {
+    if (transform.isEmpty) {
+      return value;
+    }
+    final hasArgument = transform.contains('(') && transform.endsWith(')');
+    final name = hasArgument
+        ? transform.substring(0, transform.indexOf('(')).trim()
+        : transform;
+    final rawArgument = hasArgument
+        ? transform
+              .substring(transform.indexOf('(') + 1, transform.length - 1)
+              .trim()
+        : null;
+    switch (name) {
+      case 'len':
+        if (value is String) {
+          return value.runes.length;
+        }
+        if (value is List) {
+          return value.length;
+        }
+        if (value is Map) {
+          return value.length;
+        }
+        return 0;
+      case 'upper':
+        return value is String ? value.toUpperCase() : value;
+      case 'lower':
+        return value is String ? value.toLowerCase() : value;
+      case 'trim':
+        return value is String ? value.trim() : value;
+      case 'join':
+        final separator = _templateText(_templateArgument(rawArgument));
+        if (value is List) {
+          return value.map(_templateText).join(separator);
+        }
+        return _templateText(value);
+      case 'default':
+        final fallback = _templateArgument(rawArgument);
+        if (value == null || (value is String && value.trim().isEmpty)) {
+          return fallback;
+        }
+        return value;
+      case 'int':
+        if (value is num) {
+          return value.toInt();
+        }
+        return int.tryParse(_templateText(value));
+      case 'float':
+        if (value is num) {
+          return value.toDouble();
+        }
+        return double.tryParse(_templateText(value));
+      default:
+        return value;
+    }
+  }
+
+  /// 转换函数参数：支持 `'文本'` / `"文本"` / 数字 / true/false，其余按文本。
+  Object? _templateArgument(String? raw) {
+    if (raw == null) {
+      return null;
+    }
+    final text = raw.trim();
+    if (text.length >= 2 &&
+        ((text.startsWith("'") && text.endsWith("'")) ||
+            (text.startsWith('"') && text.endsWith('"')))) {
+      return text.substring(1, text.length - 1);
+    }
+    final number = num.tryParse(text);
+    if (number != null) {
+      return number;
+    }
+    if (text == 'true') {
+      return true;
+    }
+    if (text == 'false') {
+      return false;
+    }
+    return text;
+  }
+
+  String _templateText(Object? value) {
+    if (value == null) {
+      return '';
+    }
+    if (value is String) {
+      return value;
+    }
+    if (value is num || value is bool) {
+      return value.toString();
+    }
+    try {
+      return jsonEncode(value);
+    } catch (_) {
+      return value.toString();
+    }
   }
 
   /// 展示组件用的取值：支持 `{bind, format}` 对象与字面量。
@@ -753,6 +889,21 @@ class PluginUiController extends ChangeNotifier {
     if (condition == null) {
       return true;
     }
+    if (condition.op.isComposite) {
+      return switch (condition.op) {
+        PluginUiConditionOp.all => condition.children.every(
+          (child) => isVisible(child, item: item),
+        ),
+        PluginUiConditionOp.any => condition.children.any(
+          (child) => isVisible(child, item: item),
+        ),
+        PluginUiConditionOp.not =>
+          condition.children.isEmpty
+              ? true
+              : !isVisible(condition.children.first, item: item),
+        _ => false,
+      };
+    }
     final value = resolvePath(condition.path, item: item);
     return switch (condition.op) {
       PluginUiConditionOp.equals => value == condition.value,
@@ -761,7 +912,53 @@ class PluginUiController extends ChangeNotifier {
       PluginUiConditionOp.exists =>
         (value != null) == (condition.value == true),
       PluginUiConditionOp.empty => _isEmpty(value) == (condition.value == true),
+      PluginUiConditionOp.gt => _compareNumbers(
+        value,
+        condition.value,
+        (a, b) => a > b,
+      ),
+      PluginUiConditionOp.gte => _compareNumbers(
+        value,
+        condition.value,
+        (a, b) => a >= b,
+      ),
+      PluginUiConditionOp.lt => _compareNumbers(
+        value,
+        condition.value,
+        (a, b) => a < b,
+      ),
+      PluginUiConditionOp.lte => _compareNumbers(
+        value,
+        condition.value,
+        (a, b) => a <= b,
+      ),
+      PluginUiConditionOp.contains => _containsValue(value, condition.value),
+      _ => false,
     };
+  }
+
+  static bool _compareNumbers(
+    Object? value,
+    Object? target,
+    bool Function(num a, num b) compare,
+  ) {
+    if (value is! num || target is! num) {
+      return false;
+    }
+    return compare(value, target);
+  }
+
+  static bool _containsValue(Object? value, Object? needle) {
+    if (value is String && needle is String) {
+      return value.contains(needle);
+    }
+    if (value is List && needle is List) {
+      return needle.every(value.contains);
+    }
+    if (value is List) {
+      return value.contains(needle);
+    }
+    return false;
   }
 
   /// `disabledIf` 的判定：条件成立时按钮不可用。

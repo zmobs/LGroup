@@ -22,17 +22,32 @@ final class PluginUiActionRef {
   };
 }
 
-/// 条件操作符；v1 只支持这几个，避免在 UI 文档里长出一门表达式语言。
+/// 条件操作符。
+///
+/// 叶子条件比较一个绑定路径；`all` / `any` / `not` 是组合条件，子条件放在
+/// [PluginUiCondition.children] 里。仍然不是通用表达式语言，只覆盖
+/// 「多处状态同时成立」这类常见判断。
 enum PluginUiConditionOp {
   equals('equals'),
   notEquals('notEquals'),
   inList('in'),
   exists('exists'),
-  empty('empty');
+  empty('empty'),
+  gt('gt'),
+  gte('gte'),
+  lt('lt'),
+  lte('lte'),
+  contains('contains'),
+  all('all'),
+  any('any'),
+  not('not');
 
   const PluginUiConditionOp(this.id);
 
   final String id;
+
+  /// 组合条件：不绑定路径，只由子条件求值。
+  bool get isComposite => this == all || this == any || this == not;
 
   static PluginUiConditionOp? fromId(String value) {
     for (final op in values) {
@@ -45,11 +60,19 @@ enum PluginUiConditionOp {
 }
 
 final class PluginUiCondition {
-  const PluginUiCondition({required this.path, required this.op, this.value});
+  const PluginUiCondition({
+    this.path = '',
+    required this.op,
+    this.value,
+    this.children = const <PluginUiCondition>[],
+  });
 
   final String path;
   final PluginUiConditionOp op;
   final Object? value;
+
+  /// `all` / `any` / `not` 的子条件；叶子条件为空。
+  final List<PluginUiCondition> children;
 }
 
 /// 事件订阅声明：页面打开时向宿主登记一个事件源，之后由**宿主主动**把事件
@@ -422,6 +445,12 @@ final class _UiParser {
 
     _validateProps(type, map, path, itemTemplate: itemTemplate);
 
+    // 通用交互属性：任意节点都能点击（列表行、图片、卡片），`button` 的
+    // `onTap` 也走这里统一校验，避免两套规则。
+    parseAction(map['onTap'], childPath(path, 'onTap'));
+    parseAction(map['onLongPress'], childPath(path, 'onLongPress'));
+    parseCondition(map['disabledIf'], childPath(path, 'disabledIf'));
+
     return PluginUiNode(
       type: type,
       id: id,
@@ -434,7 +463,12 @@ final class _UiParser {
   }
 
   /// 布局属性对所有组件生效：数值样式子集，不接受 CSS 字符串。
-  void _checkLayout(Map<String, Object?> map, String path, String type) {
+  void _checkLayout(
+    Map<String, Object?> map,
+    String path,
+    String type, {
+    bool itemTemplate = false,
+  }) {
     final owned = kPluginComponents[type]?.props ?? const <String>{};
     if (!owned.contains('flex')) {
       _checkInt(map, 'flex', path, min: 1, max: 24);
@@ -448,12 +482,20 @@ final class _UiParser {
         issues.add(PluginIssue(childPath(path, key), '「$key」必须在 0–4096 之间'));
       }
     }
-    _checkEnum(map, 'transition', kTransitionTokens, path);
+    _checkTransition(map['transition'], childPath(path, 'transition'));
     if (owned.contains('padding')) {
       return;
     }
     final padding = map['padding'];
     if (padding == null) {
+      return;
+    }
+    if (padding is Map) {
+      _checkBinding(
+        padding,
+        childPath(path, 'padding'),
+        roots: _propBindRoots(itemTemplate),
+      );
       return;
     }
     if (padding is num) {
@@ -481,50 +523,130 @@ final class _UiParser {
     String path, {
     required bool itemTemplate,
   }) {
-    _checkLayout(map, path, type);
+    _checkLayout(map, path, type, itemTemplate: itemTemplate);
     switch (type) {
       case 'column':
-        _checkEnum(map, 'gap', kGapTokens, path);
+        _checkEnumOrBinding(
+          map,
+          'gap',
+          kGapTokens,
+          path,
+          itemTemplate: itemTemplate,
+        );
         _checkEnum(map, 'align', kAlignTokens, path);
         _checkEnum(map, 'justify', kJustifyTokens, path);
         _checkHexOrBinding(map, 'background', path);
       case 'row':
-        _checkEnum(map, 'gap', kGapTokens, path);
+        _checkEnumOrBinding(
+          map,
+          'gap',
+          kGapTokens,
+          path,
+          itemTemplate: itemTemplate,
+        );
         _checkEnum(map, 'align', kAlignTokens, path);
         _checkEnum(map, 'justify', kJustifyTokens, path);
         _checkBool(map, 'wrap', path);
         _checkHexOrBinding(map, 'background', path);
       case 'section':
-        _checkString(map, 'title', path, required: true, maxRunes: 40);
-        _checkString(map, 'description', path, maxRunes: 200);
-        _checkEnum(map, 'gap', kGapTokens, path);
+        _checkStringOrBinding(
+          map,
+          'title',
+          path,
+          required: true,
+          maxRunes: 40,
+          itemTemplate: itemTemplate,
+        );
+        _checkStringOrBinding(
+          map,
+          'description',
+          path,
+          maxRunes: 200,
+          itemTemplate: itemTemplate,
+        );
+        _checkEnumOrBinding(
+          map,
+          'gap',
+          kGapTokens,
+          path,
+          itemTemplate: itemTemplate,
+        );
         _checkHexOrBinding(map, 'background', path);
       case 'divider':
         break;
       case 'spacer':
-        _checkEnum(map, 'size', kSpacerSizes, path);
+        _checkEnumOrBinding(
+          map,
+          'size',
+          kSpacerSizes,
+          path,
+          itemTemplate: itemTemplate,
+        );
       case 'text':
         _checkValue(map['text'], childPath(path, 'text'), allowLiteral: true);
-        _checkEnumOrBinding(map, 'tone', kToneTokens, path);
+        _checkEnumOrBinding(
+          map,
+          'tone',
+          kToneTokens,
+          path,
+          itemTemplate: itemTemplate,
+        );
         _checkHexOrBinding(map, 'color', path);
-        _checkEnum(map, 'size', kSizeTokens, path);
-        _checkEnum(map, 'weight', kWeightTokens, path);
-        _checkEnum(map, 'align', kAlignTokens, path);
-        _checkInt(map, 'maxLines', path, min: 1, max: 10);
+        _checkEnumOrBinding(
+          map,
+          'size',
+          kSizeTokens,
+          path,
+          itemTemplate: itemTemplate,
+        );
+        _checkEnumOrBinding(
+          map,
+          'weight',
+          kWeightTokens,
+          path,
+          itemTemplate: itemTemplate,
+        );
+        _checkEnumOrBinding(
+          map,
+          'align',
+          kAlignTokens,
+          path,
+          itemTemplate: itemTemplate,
+        );
+        _checkIntOrBinding(
+          map,
+          'maxLines',
+          path,
+          min: 1,
+          max: 10,
+          itemTemplate: itemTemplate,
+        );
         _checkBinding(
           map['fontFamily'],
           childPath(path, 'fontFamily'),
-          roots: const <String>{'form', 'state'},
+          roots: _propBindRoots(itemTemplate),
         );
         _checkBinding(
           map['fontSize'],
           childPath(path, 'fontSize'),
-          roots: const <String>{'form', 'state'},
+          roots: _propBindRoots(itemTemplate),
         );
       case 'status':
         _checkValue(map['text'], childPath(path, 'text'), allowLiteral: true);
-        _checkEnumOrBinding(map, 'tone', kToneTokens, path);
-        _checkEnumOrBinding(map, 'icon', kStatusIcons, path);
+        _checkEnumOrBinding(
+          map,
+          'tone',
+          kToneTokens,
+          path,
+          itemTemplate: itemTemplate,
+        );
+        _checkEnumOrBinding(
+          map,
+          'icon',
+          kStatusIcons,
+          path,
+          itemTemplate: itemTemplate,
+        );
         _checkHexOrBinding(map, 'color', path);
       case 'progress':
         final raw = map['value'];
@@ -539,16 +661,29 @@ final class _UiParser {
             PluginIssue(childPath(path, 'value'), 'progress.value 必须在 0~1'),
           );
         }
-        _checkString(map, 'label', path, maxRunes: 80);
-        _checkEnumOrBinding(map, 'tone', kToneTokens, path);
+        _checkStringOrBinding(
+          map,
+          'label',
+          path,
+          maxRunes: 80,
+          itemTemplate: itemTemplate,
+        );
+        _checkEnumOrBinding(
+          map,
+          'tone',
+          kToneTokens,
+          path,
+          itemTemplate: itemTemplate,
+        );
         _checkHexOrBinding(map, 'color', path);
-        final thickness = map['thickness'];
-        if (thickness != null &&
-            (thickness is! num || thickness < 1 || thickness > 24)) {
-          issues.add(
-            PluginIssue(childPath(path, 'thickness'), '「thickness」必须在 1–24 之间'),
-          );
-        }
+        _checkNumberOrBinding(
+          map,
+          'thickness',
+          path,
+          min: 1,
+          max: 24,
+          itemTemplate: itemTemplate,
+        );
       case 'keyValue':
         _checkKeyValueItems(map['items'], childPath(path, 'items'));
       case 'image':
@@ -565,13 +700,23 @@ final class _UiParser {
           _checkBinding(
             src,
             childPath(path, 'src'),
-            roots: itemTemplate
-                ? const <String>{'state', 'form', 'item'}
-                : const <String>{'state', 'form'},
+            roots: _propBindRoots(itemTemplate),
           );
         }
-        _checkEnum(map, 'height', kSpacerSizes, path);
-        _checkEnum(map, 'fit', kImageFits, path);
+        _checkEnumOrBinding(
+          map,
+          'height',
+          kSpacerSizes,
+          path,
+          itemTemplate: itemTemplate,
+        );
+        _checkEnumOrBinding(
+          map,
+          'fit',
+          kImageFits,
+          path,
+          itemTemplate: itemTemplate,
+        );
       case 'list':
         _checkBinding(
           map['items'],
@@ -589,7 +734,13 @@ final class _UiParser {
             issues.add(PluginIssue(childPath(path, 'item'), 'list.item 必须是节点'));
           }
         }
-        _checkString(map, 'emptyText', path, maxRunes: 80);
+        _checkStringOrBinding(
+          map,
+          'emptyText',
+          path,
+          maxRunes: 80,
+          itemTemplate: itemTemplate,
+        );
         _checkString(map, 'keyField', path, maxRunes: 40);
         _checkString(map, 'itemsKey', path, maxRunes: 40);
         _checkInt(map, 'pageSize', path, min: 1, max: 200);
@@ -609,8 +760,20 @@ final class _UiParser {
         }
       case 'textField':
         _checkBind(map, path, itemTemplate: itemTemplate);
-        _checkString(map, 'label', path, maxRunes: 40);
-        _checkString(map, 'placeholder', path, maxRunes: 120);
+        _checkStringOrBinding(
+          map,
+          'label',
+          path,
+          maxRunes: 40,
+          itemTemplate: itemTemplate,
+        );
+        _checkStringOrBinding(
+          map,
+          'placeholder',
+          path,
+          maxRunes: 120,
+          itemTemplate: itemTemplate,
+        );
         _checkInt(map, 'maxLength', path, min: 1, max: 4000);
         _checkBool(map, 'multiline', path);
         _checkBool(map, 'enabled', path);
@@ -618,8 +781,20 @@ final class _UiParser {
         _checkBool(map, 'secret', path);
       case 'codeEditor':
         _checkBind(map, path, itemTemplate: itemTemplate);
-        _checkString(map, 'label', path, maxRunes: 40);
-        _checkString(map, 'placeholder', path, maxRunes: 120);
+        _checkStringOrBinding(
+          map,
+          'label',
+          path,
+          maxRunes: 40,
+          itemTemplate: itemTemplate,
+        );
+        _checkStringOrBinding(
+          map,
+          'placeholder',
+          path,
+          maxRunes: 120,
+          itemTemplate: itemTemplate,
+        );
         _checkBool(map, 'enabled', path);
         _checkBool(map, 'required', path);
         _checkInt(map, 'minLines', path, min: 3, max: 200);
@@ -645,7 +820,13 @@ final class _UiParser {
           childPath(path, 'columnsBind'),
           roots: const <String>{'state', 'env'},
         );
-        _checkString(map, 'emptyText', path, maxRunes: 80);
+        _checkStringOrBinding(
+          map,
+          'emptyText',
+          path,
+          maxRunes: 80,
+          itemTemplate: itemTemplate,
+        );
         final selectBind = map['selectBind'];
         if (selectBind != null) {
           if (selectBind is! String ||
@@ -691,37 +872,111 @@ final class _UiParser {
             ),
           );
         }
-        _checkString(map, 'emptyText', path, maxRunes: 80);
-        _checkEnum(map, 'gap', kGapTokens, path);
+        _checkStringOrBinding(
+          map,
+          'emptyText',
+          path,
+          maxRunes: 80,
+          itemTemplate: itemTemplate,
+        );
+        _checkEnumOrBinding(
+          map,
+          'gap',
+          kGapTokens,
+          path,
+          itemTemplate: itemTemplate,
+        );
       case 'numberField':
         _checkBind(map, path, itemTemplate: itemTemplate);
-        _checkString(map, 'label', path, maxRunes: 40);
+        _checkStringOrBinding(
+          map,
+          'label',
+          path,
+          maxRunes: 40,
+          itemTemplate: itemTemplate,
+        );
         _checkNumber(map, 'min', path);
         _checkNumber(map, 'max', path);
         _checkNumber(map, 'step', path);
-        _checkString(map, 'suffix', path, maxRunes: 20);
+        _checkStringOrBinding(
+          map,
+          'suffix',
+          path,
+          maxRunes: 20,
+          itemTemplate: itemTemplate,
+        );
         _checkBool(map, 'required', path);
       case 'select':
         _checkBind(map, path, itemTemplate: itemTemplate);
-        _checkString(map, 'label', path, maxRunes: 40);
-        _checkString(map, 'placeholder', path, maxRunes: 80);
+        _checkStringOrBinding(
+          map,
+          'label',
+          path,
+          maxRunes: 40,
+          itemTemplate: itemTemplate,
+        );
+        _checkStringOrBinding(
+          map,
+          'placeholder',
+          path,
+          maxRunes: 80,
+          itemTemplate: itemTemplate,
+        );
         _checkBool(map, 'required', path);
-        _checkOptions(map['options'], childPath(path, 'options'));
+        _checkOptions(
+          map['options'],
+          childPath(path, 'options'),
+          itemTemplate: itemTemplate,
+        );
         parseAction(map['onChange'], childPath(path, 'onChange'));
       case 'switch':
         _checkBind(map, path, itemTemplate: itemTemplate);
-        _checkString(map, 'label', path, maxRunes: 40);
-        _checkString(map, 'description', path, maxRunes: 120);
+        _checkStringOrBinding(
+          map,
+          'label',
+          path,
+          maxRunes: 40,
+          itemTemplate: itemTemplate,
+        );
+        _checkStringOrBinding(
+          map,
+          'description',
+          path,
+          maxRunes: 120,
+          itemTemplate: itemTemplate,
+        );
         parseAction(map['onChange'], childPath(path, 'onChange'));
       case 'checkbox':
         _checkBind(map, path, itemTemplate: itemTemplate);
-        _checkString(map, 'label', path, maxRunes: 40);
-        _checkString(map, 'description', path, maxRunes: 120);
+        _checkStringOrBinding(
+          map,
+          'label',
+          path,
+          maxRunes: 40,
+          itemTemplate: itemTemplate,
+        );
+        _checkStringOrBinding(
+          map,
+          'description',
+          path,
+          maxRunes: 120,
+          itemTemplate: itemTemplate,
+        );
         parseAction(map['onChange'], childPath(path, 'onChange'));
       case 'segmented':
         _checkBind(map, path, itemTemplate: itemTemplate);
-        _checkString(map, 'label', path, maxRunes: 40);
-        _checkOptions(map['options'], childPath(path, 'options'));
+        _checkStringOrBinding(
+          map,
+          'label',
+          path,
+          maxRunes: 40,
+          itemTemplate: itemTemplate,
+        );
+        _checkOptions(
+          map['options'],
+          childPath(path, 'options'),
+          itemTemplate: itemTemplate,
+        );
       case 'dialog':
         if (itemTemplate) {
           issues.add(
@@ -741,17 +996,54 @@ final class _UiParser {
             ),
           );
         }
-        _checkString(map, 'title', path, required: true, maxRunes: 40);
-        _checkString(map, 'description', path, maxRunes: 200);
-        _checkString(map, 'closeLabel', path, maxRunes: 20);
-        _checkEnum(map, 'gap', kGapTokens, path);
+        _checkStringOrBinding(
+          map,
+          'title',
+          path,
+          required: true,
+          maxRunes: 40,
+          itemTemplate: itemTemplate,
+        );
+        _checkStringOrBinding(
+          map,
+          'description',
+          path,
+          maxRunes: 200,
+          itemTemplate: itemTemplate,
+        );
+        _checkStringOrBinding(
+          map,
+          'closeLabel',
+          path,
+          maxRunes: 20,
+          itemTemplate: itemTemplate,
+        );
+        _checkEnumOrBinding(
+          map,
+          'gap',
+          kGapTokens,
+          path,
+          itemTemplate: itemTemplate,
+        );
       case 'repeater':
         _checkBind(map, path, itemTemplate: itemTemplate);
         _checkInt(map, 'minItems', path, min: 1, max: 100);
         _checkInt(map, 'maxItems', path, min: 1, max: 100);
         _checkInt(map, 'itemMaxLength', path, min: 1, max: 4000);
-        _checkString(map, 'addLabel', path, maxRunes: 20);
-        _checkString(map, 'removeLabel', path, maxRunes: 20);
+        _checkStringOrBinding(
+          map,
+          'addLabel',
+          path,
+          maxRunes: 20,
+          itemTemplate: itemTemplate,
+        );
+        _checkStringOrBinding(
+          map,
+          'removeLabel',
+          path,
+          maxRunes: 20,
+          itemTemplate: itemTemplate,
+        );
         final item = map['item'];
         if (item != null) {
           final node = parseNode(
@@ -784,26 +1076,55 @@ final class _UiParser {
           }
         }
       case 'button':
-        _checkString(map, 'label', path, maxRunes: 40);
-        _checkEnum(map, 'variant', kVariantTokens, path);
-        _checkEnumOrBinding(map, 'icon', kActionIcons, path);
-        _checkString(map, 'tooltip', path, maxRunes: 40);
-        _checkBool(map, 'compact', path);
-        _checkEnum(map, 'size', kButtonSizeTokens, path);
+        _checkStringOrBinding(
+          map,
+          'label',
+          path,
+          maxRunes: 40,
+          itemTemplate: itemTemplate,
+        );
+        _checkEnumOrBinding(
+          map,
+          'variant',
+          kVariantTokens,
+          path,
+          itemTemplate: itemTemplate,
+        );
+        _checkEnumOrBinding(
+          map,
+          'icon',
+          kActionIcons,
+          path,
+          itemTemplate: itemTemplate,
+        );
+        _checkStringOrBinding(
+          map,
+          'tooltip',
+          path,
+          maxRunes: 40,
+          itemTemplate: itemTemplate,
+        );
+        _checkBoolOrBinding(map, 'compact', path, itemTemplate: itemTemplate);
+        _checkEnumOrBinding(
+          map,
+          'size',
+          kButtonSizeTokens,
+          path,
+          itemTemplate: itemTemplate,
+        );
         final hasLabel =
-            map['label'] is String &&
-            (map['label'] as String).trim().isNotEmpty;
+            map['label'] is Map ||
+            (map['label'] is String &&
+                (map['label'] as String).trim().isNotEmpty);
         if (!hasLabel && map['icon'] == null) {
           issues.add(
             PluginIssue(childPath(path, 'label'), '按钮需要 label，或至少提供 icon'),
           );
         }
-        parseAction(map['onTap'], childPath(path, 'onTap'));
         final confirm = map['confirm'];
         if (confirm != null) {
           _checkConfirm(confirm, childPath(path, 'confirm'));
         }
-        parseCondition(map['disabledIf'], childPath(path, 'disabledIf'));
       default:
         break;
     }
@@ -1145,13 +1466,19 @@ final class _UiParser {
     }
   }
 
-  void _checkOptions(Object? value, String path) {
+  void _checkOptions(Object? value, String path, {bool itemTemplate = false}) {
     if (value == null) {
+      return;
+    }
+    if (value is Map) {
+      // 选项可以来自 `state.*`（例如宿主返回的分组枚举），元素形状仍由
+      // 渲染器按 `{value,label}` 解析。
+      _checkBinding(value, path, roots: _propBindRoots(itemTemplate));
       return;
     }
     final list = asJsonList(value);
     if (list == null) {
-      issues.add(PluginIssue(path, 'options 必须是数组'));
+      issues.add(PluginIssue(path, 'options 必须是数组或 state/form 绑定'));
       return;
     }
     if (list.isEmpty) {
@@ -1385,16 +1712,19 @@ final class _UiParser {
 
   void _checkActionParams(Object? value, String path) {
     if (value is String) {
-      final match = RegExp(r'^\{\{(.+)\}\}$').firstMatch(value);
-      if (match != null) {
-        final bindingPath = match.group(1)!.trim();
-        if (!isValidBindingPath(bindingPath)) {
-          issues.add(PluginIssue(path, '绑定路径「$bindingPath」不合法'));
+      final matches = _templatePattern.allMatches(value).toList();
+      if (matches.isEmpty) {
+        if (value.contains('{{') || value.contains('}}')) {
+          issues.add(PluginIssue(path, '字符串模板的 {{ }} 不匹配'));
         }
         return;
       }
-      if (value.contains('{{') || value.contains('}}')) {
-        issues.add(PluginIssue(path, 'v1 不支持字符串内插值，绑定必须单独占一个字符串'));
+      for (final match in matches) {
+        _checkTemplateExpression(match.group(1)!.trim(), path);
+      }
+      final stripped = value.replaceAll(_templatePattern, '');
+      if (stripped.contains('{{') || stripped.contains('}}')) {
+        issues.add(PluginIssue(path, '字符串模板的 {{ }} 不匹配'));
       }
       return;
     }
@@ -1412,8 +1742,75 @@ final class _UiParser {
     }
   }
 
+  static final RegExp _templatePattern = RegExp(r'\{\{([^{}]*)\}\}');
+
+  /// 模板表达式：`路径`，或 `路径 | 转换(参数)`。转换函数来自固定白名单。
+  void _checkTemplateExpression(String expression, String path) {
+    if (expression.isEmpty) {
+      issues.add(PluginIssue(path, '字符串模板不能为空'));
+      return;
+    }
+    final parts = expression.split('|');
+    final bindingPath = parts.first.trim();
+    if (!isValidBindingPath(bindingPath)) {
+      issues.add(PluginIssue(path, '模板绑定路径「$bindingPath」不合法'));
+    }
+    for (final raw in parts.skip(1)) {
+      final transform = raw.trim();
+      if (transform.isEmpty) {
+        issues.add(PluginIssue(path, '字符串模板里有空的转换'));
+        continue;
+      }
+      final name = transform.contains('(')
+          ? transform.substring(0, transform.indexOf('(')).trim()
+          : transform;
+      if (!RegExp(r'^[a-z]+$').hasMatch(name) ||
+          !kTemplateTransforms.contains(name)) {
+        issues.add(
+          PluginIssue(
+            path,
+            '模板转换「$transform」不支持；可用 ${kTemplateTransforms.join(' / ')}',
+          ),
+        );
+        continue;
+      }
+      if (transform.contains('(')) {
+        if (!transform.endsWith(')')) {
+          issues.add(PluginIssue(path, '模板转换「$transform」括号不匹配'));
+          continue;
+        }
+        final argument = transform
+            .substring(transform.indexOf('(') + 1, transform.length - 1)
+            .trim();
+        if (name == 'default' && argument.isEmpty) {
+          issues.add(PluginIssue(path, 'default 需要一个参数'));
+        }
+      }
+    }
+  }
+
   PluginUiCondition? parseCondition(Object? value, String path) {
+    return _parseCondition(value, path, 0, _ConditionBudget());
+  }
+
+  /// 条件递归解析：`all` / `any` / `not` 组合 + 叶子比较。
+  ///
+  /// 限制嵌套深度与节点总数，避免插件用组合条件写出指数级求值。
+  PluginUiCondition? _parseCondition(
+    Object? value,
+    String path,
+    int depth,
+    _ConditionBudget budget,
+  ) {
     if (value == null) {
+      return null;
+    }
+    if (depth > 6) {
+      issues.add(PluginIssue(path, '条件嵌套超过 6 层'));
+      return null;
+    }
+    if (!budget.take()) {
+      issues.add(PluginIssue(path, '条件节点过多（上限 32）'));
       return null;
     }
     final map = asJsonMap(value);
@@ -1421,6 +1818,62 @@ final class _UiParser {
       issues.add(PluginIssue(path, 'visibleIf 必须是对象'));
       return null;
     }
+    final compositeKeys = <String>[
+      for (final key in const <String>['all', 'any', 'not'])
+        if (map.containsKey(key)) key,
+    ];
+    if (compositeKeys.isNotEmpty) {
+      if (compositeKeys.length != 1) {
+        issues.add(PluginIssue(path, '组合条件只能有一个 all / any / not'));
+        return null;
+      }
+      final key = compositeKeys.single;
+      _warnUnknownKeys(map, <String>{key}, path, issues);
+      if (key == 'not') {
+        final child = _parseCondition(
+          map['not'],
+          childPath(path, 'not'),
+          depth + 1,
+          budget,
+        );
+        if (child == null) {
+          return null;
+        }
+        return PluginUiCondition(
+          op: PluginUiConditionOp.not,
+          children: <PluginUiCondition>[child],
+        );
+      }
+      final raw = map[key];
+      if (raw is! List || raw.isEmpty) {
+        issues.add(PluginIssue(childPath(path, key), '$key 必须是非空数组'));
+        return null;
+      }
+      if (raw.length > 12) {
+        issues.add(PluginIssue(childPath(path, key), '$key 最多 12 个子条件'));
+        return null;
+      }
+      final children = <PluginUiCondition>[];
+      for (var index = 0; index < raw.length; index++) {
+        final child = _parseCondition(
+          raw[index],
+          indexPath(childPath(path, key), index),
+          depth + 1,
+          budget,
+        );
+        if (child != null) {
+          children.add(child);
+        }
+      }
+      if (children.isEmpty) {
+        return null;
+      }
+      return PluginUiCondition(
+        op: key == 'all' ? PluginUiConditionOp.all : PluginUiConditionOp.any,
+        children: children,
+      );
+    }
+
     final bindingPath = readString(
       map,
       'path',
@@ -1432,26 +1885,34 @@ final class _UiParser {
     if (bindingPath != null && !isValidBindingPath(bindingPath)) {
       issues.add(PluginIssue(childPath(path, 'path'), '条件路径「$bindingPath」不合法'));
     }
-    final opKeys = <String>[
-      for (final key in const <String>[
-        'equals',
-        'notEquals',
-        'in',
-        'exists',
-        'empty',
-      ])
+    const opKeys = <String>[
+      'equals',
+      'notEquals',
+      'in',
+      'exists',
+      'empty',
+      'gt',
+      'gte',
+      'lt',
+      'lte',
+      'contains',
+    ];
+    final present = <String>[
+      for (final key in opKeys)
         if (map.containsKey(key)) key,
     ];
-    if (opKeys.length != 1) {
+    if (present.length != 1) {
       issues.add(
         PluginIssue(
           path,
-          '条件必须且只能有一个操作符（equals / notEquals / in / exists / empty）',
+          '条件必须且只能有一个操作符（${opKeys.join(' / ')}）或组合 '
+          'all / any / not',
         ),
       );
       return null;
     }
-    final key = opKeys.single;
+    final key = present.single;
+    _warnUnknownKeys(map, <String>{'path', key}, path, issues);
     final raw = map[key];
     switch (key) {
       case 'equals':
@@ -1496,8 +1957,243 @@ final class _UiParser {
           op: PluginUiConditionOp.empty,
           value: raw,
         );
+      case 'gt':
+      case 'gte':
+      case 'lt':
+      case 'lte':
+        if (raw is! num) {
+          issues.add(PluginIssue(childPath(path, key), '$key 的值必须是数值'));
+          return null;
+        }
+        return PluginUiCondition(
+          path: bindingPath ?? '',
+          op: PluginUiConditionOp.fromId(key)!,
+          value: raw,
+        );
+      case 'contains':
+        if (raw is! String && raw is! List) {
+          issues.add(PluginIssue(childPath(path, key), 'contains 的值必须是字符串或数组'));
+          return null;
+        }
+        return PluginUiCondition(
+          path: bindingPath ?? '',
+          op: PluginUiConditionOp.contains,
+          value: raw,
+        );
       default:
         return null;
+    }
+  }
+
+  /// 展示类属性允许绑定的数据域：列表项模板里额外允许 `item.*`。
+  Set<String> _propBindRoots(bool itemTemplate) => <String>{
+    'state',
+    'form',
+    'env',
+    if (itemTemplate) 'item',
+  };
+
+  /// `transition` 支持简写字符串，也支持
+  /// `{type, durationMs, curve, offset, direction}` 对象形式。
+  void _checkTransition(Object? raw, String path) {
+    if (raw == null) {
+      return;
+    }
+    if (raw is String) {
+      if (!kTransitionTokens.contains(raw)) {
+        issues.add(
+          PluginIssue(path, 'transition 只能是 ${kTransitionTokens.join(' / ')}'),
+        );
+      }
+      return;
+    }
+    final map = asJsonMap(raw);
+    if (map == null) {
+      issues.add(PluginIssue(path, 'transition 必须是字符串或对象'));
+      return;
+    }
+    _warnUnknownKeys(
+      map,
+      const <String>{'type', 'durationMs', 'curve', 'offset', 'direction'},
+      path,
+      issues,
+    );
+    final type = map['type'];
+    if (type != null &&
+        (type is! String || !kTransitionTokens.contains(type))) {
+      issues.add(
+        PluginIssue(
+          childPath(path, 'type'),
+          'transition.type 只能是 ${kTransitionTokens.join(' / ')}',
+        ),
+      );
+    }
+    final duration = map['durationMs'];
+    if (duration != null &&
+        (duration is! int || duration < 80 || duration > 600)) {
+      issues.add(
+        PluginIssue(childPath(path, 'durationMs'), 'durationMs 必须是 80–600 的整数'),
+      );
+    }
+    final curve = map['curve'];
+    if (curve != null &&
+        (curve is! String || !kTransitionCurves.contains(curve))) {
+      issues.add(
+        PluginIssue(
+          childPath(path, 'curve'),
+          'curve 只能是 ${kTransitionCurves.join(' / ')}',
+        ),
+      );
+    }
+    final offset = map['offset'];
+    if (offset != null && (offset is! num || offset < 0 || offset > 0.5)) {
+      issues.add(PluginIssue(childPath(path, 'offset'), 'offset 必须在 0–0.5 之间'));
+    }
+    final direction = map['direction'];
+    if (direction != null &&
+        (direction is! String ||
+            !const <String>{
+              'up',
+              'down',
+              'left',
+              'right',
+            }.contains(direction))) {
+      issues.add(
+        PluginIssue(
+          childPath(path, 'direction'),
+          'direction 只能是 up/down/left/right',
+        ),
+      );
+    }
+  }
+
+  void _checkStringOrBinding(
+    Map<String, Object?> map,
+    String key,
+    String path, {
+    bool required = false,
+    int? maxRunes,
+    bool itemTemplate = false,
+  }) {
+    final raw = map[key];
+    if (raw == null) {
+      if (required) {
+        issues.add(PluginIssue(childPath(path, key), '缺少必填字段「$key」'));
+      }
+      return;
+    }
+    if (raw is Map) {
+      _checkBinding(
+        raw,
+        childPath(path, key),
+        roots: _propBindRoots(itemTemplate),
+      );
+      return;
+    }
+    if (raw is! String) {
+      issues.add(
+        PluginIssue(childPath(path, key), '「$key」必须是字符串或 state/form 绑定'),
+      );
+      return;
+    }
+    if (required && raw.trim().isEmpty) {
+      issues.add(PluginIssue(childPath(path, key), '「$key」不能为空'));
+    }
+    if (maxRunes != null && raw.runes.length > maxRunes) {
+      issues.add(PluginIssue(childPath(path, key), '「$key」不能超过 $maxRunes 个字符'));
+    }
+  }
+
+  void _checkIntOrBinding(
+    Map<String, Object?> map,
+    String key,
+    String path, {
+    int? min,
+    int? max,
+    bool itemTemplate = false,
+  }) {
+    final raw = map[key];
+    if (raw == null) {
+      return;
+    }
+    if (raw is Map) {
+      _checkBinding(
+        raw,
+        childPath(path, key),
+        roots: _propBindRoots(itemTemplate),
+      );
+      return;
+    }
+    if (raw is! num || raw != raw.roundToDouble()) {
+      issues.add(
+        PluginIssue(childPath(path, key), '「$key」必须是整数或 state/form 绑定'),
+      );
+      return;
+    }
+    if (min != null && raw < min) {
+      issues.add(PluginIssue(childPath(path, key), '「$key」不能小于 $min'));
+    }
+    if (max != null && raw > max) {
+      issues.add(PluginIssue(childPath(path, key), '「$key」不能大于 $max'));
+    }
+  }
+
+  void _checkBoolOrBinding(
+    Map<String, Object?> map,
+    String key,
+    String path, {
+    bool itemTemplate = false,
+  }) {
+    final raw = map[key];
+    if (raw == null) {
+      return;
+    }
+    if (raw is Map) {
+      _checkBinding(
+        raw,
+        childPath(path, key),
+        roots: _propBindRoots(itemTemplate),
+      );
+      return;
+    }
+    if (raw is! bool) {
+      issues.add(
+        PluginIssue(childPath(path, key), '「$key」必须是布尔或 state/form 绑定'),
+      );
+    }
+  }
+
+  void _checkNumberOrBinding(
+    Map<String, Object?> map,
+    String key,
+    String path, {
+    num? min,
+    num? max,
+    bool itemTemplate = false,
+  }) {
+    final raw = map[key];
+    if (raw == null) {
+      return;
+    }
+    if (raw is Map) {
+      _checkBinding(
+        raw,
+        childPath(path, key),
+        roots: _propBindRoots(itemTemplate),
+      );
+      return;
+    }
+    if (raw is! num) {
+      issues.add(
+        PluginIssue(childPath(path, key), '「$key」必须是数值或 state/form 绑定'),
+      );
+      return;
+    }
+    if (min != null && raw < min) {
+      issues.add(PluginIssue(childPath(path, key), '「$key」不能小于 $min'));
+    }
+    if (max != null && raw > max) {
+      issues.add(PluginIssue(childPath(path, key), '「$key」不能大于 $max'));
     }
   }
 
@@ -1526,8 +2222,9 @@ final class _UiParser {
     Map<String, Object?> map,
     String key,
     Set<String> allowed,
-    String path,
-  ) {
+    String path, {
+    bool itemTemplate = false,
+  }) {
     final raw = map[key];
     if (raw == null) {
       return;
@@ -1536,10 +2233,11 @@ final class _UiParser {
       _checkBinding(
         raw,
         childPath(path, key),
-        roots: const <String>{'state', 'form'},
+        roots: _propBindRoots(itemTemplate),
       );
       return;
     }
+
     if (raw is! String || !allowed.contains(raw)) {
       issues.add(
         PluginIssue(childPath(path, key), '「$key」只能是 ${allowed.join(' / ')}'),
@@ -1637,5 +2335,18 @@ void _warnUnknownKeys(
         ),
       );
     }
+  }
+}
+
+/// 组合条件的节点预算：一次解析最多 32 个条件节点，避免指数级求值。
+final class _ConditionBudget {
+  int _remaining = 32;
+
+  bool take() {
+    if (_remaining <= 0) {
+      return false;
+    }
+    _remaining--;
+    return true;
   }
 }
