@@ -19,7 +19,7 @@ void main() {
 
     expect(byId[NavSectionId.diary]!.title, '日记');
     expect(byId[NavSectionId.projects]!.title, '工程');
-    expect(byId[NavSectionId.files]!.title, '文件');
+    expect(byId[NavSectionId.files]!.title, '文件阅读');
     expect(byId[NavSectionId.vault]!.title, '保险箱');
     expect(byId[NavSectionId.music]!.title, '音乐');
     expect(byId[NavSectionId.library]!.title, '资料库');

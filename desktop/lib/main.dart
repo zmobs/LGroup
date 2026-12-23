@@ -22,8 +22,7 @@ import 'package:lgroup_app_kit/core/app_lifecycle_tracker.dart';
 import 'package:lgroup_app_kit/core/app_logger.dart';
 import 'package:lgroup_app_kit/core/editor_context_menu_registry.dart';
 import 'package:lgroup_app_kit/core/secret_protector.dart';
-import 'package:lgroup_app_kit/models/chat_models.dart'
-    show ChatPrimaryState;
+import 'package:lgroup_app_kit/models/chat_models.dart' show ChatPrimaryState;
 
 import 'screens/satellite_mode_console.dart';
 
@@ -71,7 +70,7 @@ import 'package:lgroup_app_kit/services/device_task_registry.dart';
 import 'package:lgroup_app_kit/services/file_association_service.dart';
 import 'package:lgroup_app_kit/services/llm/llm_trace.dart';
 import 'package:lgroup_app_kit/services/plugins/bookmark_service.dart';
-import 'package:lgroup_app_kit/services/project_file_service.dart';
+import 'package:lgroup_app_kit/services/file_open_registry.dart';
 import 'package:lgroup_app_kit/services/reminder_core_migration.dart';
 import 'package:lgroup_app_kit/services/reminder_inbox.dart';
 import 'package:lgroup_app_kit/services/reminder_sound_service.dart';
@@ -209,7 +208,7 @@ Future<void> _bootstrap(List<String> args) async {
   // 书签随数据目录走，启动、切换目录与恢复后都需要重新绑定并读取。
   await BookmarkService.instance.configure(paths.dataDirectory);
   await EditorPreferences.instance.load();
-  await ProjectFileService.loadCustomTextExtensions();
+  await FileOpenRegistry.loadCapabilityExtensions();
   AppLogger.instance.info(
     'App',
     'LGroup ${AppInfo.versionLabel} 启动，数据目录：${paths.dataDirectory.path}',

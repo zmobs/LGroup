@@ -46,9 +46,22 @@ class ProjectFileService {
   /// 用户选择"默认以文本打开此类文件"时记住的扩展名。
   static final Set<String> _customTextExtensions = <String>{};
 
+  /// 用户在「文件阅读」里禁用掉的内置文本后缀。
+  static final Set<String> _removedTextExtensions = <String>{};
+
+  /// 用户在「文件阅读」里给图片阅读器追加的后缀。
+  static final Set<String> _customImageExtensions = <String>{};
+
+  /// 用户在「文件阅读」里禁用掉的内置图片后缀。
+  static final Set<String> _removedImageExtensions = <String>{};
+
   /// 用户对单个文件点了「以文本打开」但没勾选默认时，本次运行内按文本处理的
   /// 绝对路径。只放行这一个文件，不改变同扩展名其他文件的判定。
   static final Set<String> _acceptedTextPaths = <String>{};
+
+  static const String _removedTextExtensionsKey = 'removedTextFileExtensions';
+  static const String _customImageExtensionsKey = 'imageFileExtensions';
+  static const String _removedImageExtensionsKey = 'removedImageFileExtensions';
 
   static const Set<String> _imageExtensions = {
     '.png',
@@ -150,8 +163,9 @@ class ProjectFileService {
       return true;
     }
     final extension = p.extension(name);
-    if (_textExtensions.contains(extension) ||
-        _customTextExtensions.contains(extension)) {
+    if (!_removedTextExtensions.contains(extension) &&
+        (_textExtensions.contains(extension) ||
+            _customTextExtensions.contains(extension))) {
       return true;
     }
     // 用户对单个文件确认过「以文本打开」：只放行这个绝对路径。传进来的如果
@@ -178,17 +192,25 @@ class ProjectFileService {
 
   static bool isImageFile(String nameOrPath) {
     final extension = p.extension(p.basename(nameOrPath)).toLowerCase();
-    return _imageExtensions.contains(extension);
+    if (_removedImageExtensions.contains(extension)) {
+      return false;
+    }
+    return _imageExtensions.contains(extension) ||
+        _customImageExtensions.contains(extension);
   }
 
-  static Set<String> get supportedTextExtensions => <String>{
-    ..._textExtensions,
-    ..._customTextExtensions,
-  };
+  static Set<String> get supportedTextExtensions {
+    return <String>{..._textExtensions, ..._customTextExtensions}
+      ..removeAll(_removedTextExtensions);
+  }
 
-  /// 用户是否已自定义文本后缀（「支持类型」面板据此提示）。
+  /// 用户是否已自定义文本后缀（「文件阅读」面板据此提示）。
   static bool get hasCustomTextExtensions => _customTextExtensions.isNotEmpty;
-  static Set<String> get supportedImageExtensions => _imageExtensions;
+
+  static Set<String> get supportedImageExtensions {
+    return <String>{..._imageExtensions, ..._customImageExtensions}
+      ..removeAll(_removedImageExtensions);
+  }
 
   static bool isSupportedFile(String nameOrPath) {
     return isTextFile(nameOrPath) || isImageFile(nameOrPath);
@@ -196,11 +218,32 @@ class ProjectFileService {
 
   /// 启动时载入用户记住的扩展名，供同步的 [isTextFile] 使用。
   static Future<void> loadCustomTextExtensions({AppConfig? config}) async {
-    final extensions = await (config ?? AppConfig.instance)
-        .readTextFileExtensions();
+    final source = config ?? AppConfig.instance;
+    final extensions = await source.readTextFileExtensions();
+    final removed = await source.readStringListSetting(
+      _removedTextExtensionsKey,
+    );
     _customTextExtensions
       ..clear()
       ..addAll(extensions.map((extension) => extension.toLowerCase()));
+    _removedTextExtensions
+      ..clear()
+      ..addAll(removed.map((extension) => extension.toLowerCase()));
+  }
+
+  /// 启动时载入图片阅读器追加 / 禁用的后缀。
+  static Future<void> loadCustomImageExtensions({AppConfig? config}) async {
+    final source = config ?? AppConfig.instance;
+    final added = await source.readStringListSetting(_customImageExtensionsKey);
+    final removed = await source.readStringListSetting(
+      _removedImageExtensionsKey,
+    );
+    _customImageExtensions
+      ..clear()
+      ..addAll(added.map((extension) => extension.toLowerCase()));
+    _removedImageExtensions
+      ..clear()
+      ..addAll(removed.map((extension) => extension.toLowerCase()));
   }
 
   /// 记住某个扩展名，以后同类文件直接以文本打开，不再询问。
@@ -212,15 +255,108 @@ class ProjectFileService {
     if (!normalized.startsWith('.')) {
       return;
     }
+    _removedTextExtensions.remove(normalized);
     if (!_customTextExtensions.add(normalized)) {
       return;
     }
+    final source = config ?? AppConfig.instance;
     try {
-      await (config ?? AppConfig.instance).writeTextFileExtensions(
+      await source.writeStringListSetting(
+        _removedTextExtensionsKey,
+        _removedTextExtensions.toList()..sort(),
+      );
+      await source.writeTextFileExtensions(
         _customTextExtensions.toList()..sort(),
       );
     } catch (_) {
       // 写配置失败不影响本次打开，只是下次启动不会保留这个偏好。
+    }
+  }
+
+  /// 给图片阅读器追加一个后缀。
+  static Future<void> addCustomImageExtension(
+    String extension, {
+    AppConfig? config,
+  }) async {
+    final normalized = extension.toLowerCase();
+    if (!normalized.startsWith('.')) {
+      return;
+    }
+    _removedImageExtensions.remove(normalized);
+    if (!_customImageExtensions.add(normalized)) {
+      return;
+    }
+    final source = config ?? AppConfig.instance;
+    try {
+      await source.writeStringListSetting(
+        _removedImageExtensionsKey,
+        _removedImageExtensions.toList()..sort(),
+      );
+      await source.writeStringListSetting(
+        _customImageExtensionsKey,
+        _customImageExtensions.toList()..sort(),
+      );
+    } catch (_) {
+      // 写配置失败不影响本次打开，只是下次启动不会保留这个偏好。
+    }
+  }
+
+  /// 从文本阅读器移除一个后缀：内置的记入禁用表，自定义的直接删掉。
+  static Future<void> removeTextExtension(
+    String extension, {
+    AppConfig? config,
+  }) async {
+    final normalized = extension.toLowerCase();
+    if (normalized.isEmpty) {
+      return;
+    }
+    _customTextExtensions.remove(normalized);
+    if (_textExtensions.contains(normalized)) {
+      _removedTextExtensions.add(normalized);
+    } else {
+      _removedTextExtensions.remove(normalized);
+    }
+    final source = config ?? AppConfig.instance;
+    try {
+      await source.writeTextFileExtensions(
+        _customTextExtensions.toList()..sort(),
+      );
+      await source.writeStringListSetting(
+        _removedTextExtensionsKey,
+        _removedTextExtensions.toList()..sort(),
+      );
+    } catch (_) {
+      // 写配置失败不影响本次会话的判定。
+    }
+  }
+
+  /// 从图片阅读器移除一个后缀：内置的记入禁用表，自定义的直接删掉。
+  static Future<void> removeImageExtension(
+    String extension, {
+    AppConfig? config,
+  }) async {
+    final normalized = extension.toLowerCase();
+    if (normalized.isEmpty) {
+      return;
+    }
+    _customImageExtensions.remove(normalized);
+    if (_imageExtensions.contains(normalized)) {
+      _removedImageExtensions.add(normalized);
+    } else {
+      _removedImageExtensions.remove(normalized);
+    }
+    final source = config ?? AppConfig.instance;
+    try {
+      await source.writeStringListSetting(
+        _customImageExtensionsKey,
+        _customImageExtensions.toList()..sort(),
+      );
+      await source.writeStringListSetting(
+        _removedImageExtensionsKey,
+        _removedImageExtensions.toList()..sort(),
+      );
+    } catch (_) {
+      // 写配置失败不影响本次会话的判定。
     }
   }
 

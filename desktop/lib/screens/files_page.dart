@@ -711,7 +711,7 @@ class _FilesPageState extends State<FilesPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           PageHeader(
-            title: '文件',
+            title: '文件阅读',
             subtitle:
                 '浏览本机文件夹：文本可直接编辑保存，图片可预览；'
                 '音频交给音乐播放，其他格式交给系统默认程序。'
@@ -722,7 +722,7 @@ class _FilesPageState extends State<FilesPage> {
                 IconButton(
                   onPressed: _showSupportedTypesDialog,
                   icon: const Icon(Icons.help_outline_rounded, size: 20),
-                  tooltip: '支持的文件类型',
+                  tooltip: '阅读器与支持类型',
                 ),
                 IconButton(
                   onPressed: root == null || _treeLoading
@@ -794,50 +794,59 @@ class _FilesPageState extends State<FilesPage> {
           TextButton.icon(
             onPressed: _showSupportedTypesDialog,
             icon: const Icon(Icons.rule_outlined, size: 16),
-            label: const Text('查看支持的文件类型'),
+            label: const Text('查看阅读器支持类型'),
           ),
         ],
       ),
     );
   }
 
-  /// 「支持的文件类型」弹窗：分组列表全部派生自
-  /// [FileOpenRegistry.supportedExtensionGroups]，不在页面里另维护一份表。
-  void _showSupportedTypesDialog() {
-    showDialog<void>(
+  /// 「文件阅读」支持类型表：每行一个内置阅读器，后缀可直接增删。
+  ///
+  /// 表格全部派生自 [FileOpenRegistry.readCapabilities]，不在页面里另维护一份
+  /// 后缀表；交给系统默认程序打开的格式不进入这张表。
+  Future<void> _showSupportedTypesDialog() async {
+    await showDialog<void>(
       context: context,
       builder: (dialogContext) {
-        final scheme = Theme.of(dialogContext).colorScheme;
-        final groups = FileOpenRegistry.supportedExtensionGroups();
-        return AlertDialog(
-          title: const Text('支持的文件类型'),
-          content: SizedBox(
-            width: 480,
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (final group in groups) ...[
-                    _buildSupportGroupTile(group, scheme),
-                    const SizedBox(height: AppSpacing.lg),
-                  ],
-                  Text(
-                    '未列出的格式也会尝试交给系统默认程序打开。',
-                    style: TextStyle(
-                      fontSize: AppTextSizes.small,
-                      color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
-                    ),
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            final scheme = Theme.of(context).colorScheme;
+            final supports = FileOpenRegistry.readCapabilities();
+            return AlertDialog(
+              title: const Text('阅读器与支持类型'),
+              content: SizedBox(
+                width: 660,
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '应用内置的阅读器各支持一组后缀，可直接增删；'
+                        '交给系统默认程序打开的格式不在此列。',
+                        style: TextStyle(
+                          fontSize: AppTextSizes.small,
+                          color: scheme.onSurfaceVariant.withValues(alpha: 0.8),
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.md),
+                      _buildCapabilityTable(
+                        supports,
+                        dialogContext,
+                        setDialogState,
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('关闭'),
-            ),
-          ],
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text('关闭'),
+                ),
+              ],
+            );
+          },
         );
       },
     );
@@ -850,58 +859,193 @@ class _FilesPageState extends State<FilesPage> {
     FileOpenAction.openSystem => '系统打开',
   };
 
-  Widget _buildSupportGroupTile(
-    FileOpenExtensionGroup group,
-    ColorScheme scheme,
+  Widget _buildCapabilityTable(
+    List<FileReadCapabilitySupport> supports,
+    BuildContext dialogContext,
+    StateSetter setDialogState,
   ) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    final scheme = Theme.of(context).colorScheme;
+    Widget header(String text) => Padding(
+      padding: const EdgeInsets.fromLTRB(0, 4, 0, 8),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: AppTextSizes.small,
+          fontWeight: FontWeight.w700,
+          color: scheme.onSurfaceVariant,
+        ),
+      ),
+    );
+    Widget cell(Widget child) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
+      child: child,
+    );
+
+    return Table(
+      columnWidths: const {
+        0: FlexColumnWidth(2.1),
+        1: FixedColumnWidth(80),
+        2: FlexColumnWidth(4.4),
+      },
+      defaultVerticalAlignment: TableCellVerticalAlignment.top,
+      border: TableBorder(
+        horizontalInside: BorderSide(
+          color: scheme.outlineVariant.withValues(alpha: 0.4),
+        ),
+      ),
       children: [
-        Text(
-          '${group.label} · ${_supportActionLabel(group.action)}',
-          style: TextStyle(
-            fontSize: AppTextSizes.body,
-            fontWeight: FontWeight.w700,
-            color: scheme.onSurface,
-          ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          group.description,
-          style: TextStyle(
-            fontSize: AppTextSizes.small,
-            color: scheme.onSurfaceVariant.withValues(alpha: 0.8),
-          ),
-        ),
-        if (group.extensions.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
+        TableRow(children: [header('阅读器'), header('打开方式'), header('支持后缀')]),
+        for (final support in supports)
+          TableRow(
             children: [
-              for (final extension in group.extensions)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: scheme.surfaceContainerHigh,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    extension,
-                    style: TextStyle(
-                      fontSize: AppTextSizes.small,
-                      color: scheme.onSurfaceVariant,
+              cell(
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      support.label,
+                      style: TextStyle(
+                        fontSize: AppTextSizes.body,
+                        fontWeight: FontWeight.w700,
+                        color: scheme.onSurface,
+                      ),
                     ),
+                    const SizedBox(height: 4),
+                    Text(
+                      support.description,
+                      style: TextStyle(
+                        fontSize: AppTextSizes.small,
+                        color: scheme.onSurfaceVariant.withValues(alpha: 0.8),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              cell(
+                Text(
+                  _supportActionLabel(support.action),
+                  style: TextStyle(
+                    fontSize: AppTextSizes.small,
+                    color: scheme.onSurfaceVariant,
                   ),
                 ),
+              ),
+              cell(
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final extension in support.extensions)
+                      InputChip(
+                        label: Text(
+                          extension,
+                          style: TextStyle(
+                            fontSize: AppTextSizes.small,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                        onDeleted: () => unawaited(
+                          _removeCapabilityExtension(
+                            support.capability,
+                            extension,
+                            dialogContext,
+                            setDialogState,
+                          ),
+                        ),
+                        deleteIcon: const Icon(Icons.close_rounded, size: 14),
+                        deleteButtonTooltipMessage: '移除 .$extension',
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                    ActionChip(
+                      avatar: const Icon(Icons.add_rounded, size: 16),
+                      label: const Text('添加'),
+                      onPressed: () => unawaited(
+                        _addCapabilityExtension(
+                          support.capability,
+                          dialogContext,
+                          setDialogState,
+                        ),
+                      ),
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
-        ],
       ],
     );
+  }
+
+  Future<void> _addCapabilityExtension(
+    FileReadCapability capability,
+    BuildContext dialogContext,
+    StateSetter setDialogState,
+  ) async {
+    final controller = TextEditingController();
+    final input = await showDialog<String>(
+      context: context,
+      builder: (inputContext) => AlertDialog(
+        title: Text('添加到${capability.label}'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: '文件后缀',
+            hintText: '例如 epub',
+            prefixText: '.',
+          ),
+          onSubmitted: (value) => Navigator.of(inputContext).pop(value),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(inputContext).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(inputContext).pop(controller.text),
+            child: const Text('添加'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (!mounted || input == null || input.trim().isEmpty) {
+      return;
+    }
+    final error = await FileOpenRegistry.addExtension(
+      capability,
+      input,
+      config: widget.config,
+    );
+    if (!mounted) {
+      return;
+    }
+    if (error != null) {
+      _showError(error);
+      return;
+    }
+    if (dialogContext.mounted) {
+      setDialogState(() {});
+    }
+  }
+
+  Future<void> _removeCapabilityExtension(
+    FileReadCapability capability,
+    String extension,
+    BuildContext dialogContext,
+    StateSetter setDialogState,
+  ) async {
+    await FileOpenRegistry.removeExtension(
+      capability,
+      extension,
+      config: widget.config,
+    );
+    if (dialogContext.mounted) {
+      setDialogState(() {});
+    }
   }
 
   Widget _buildRootBar(String root, ColorScheme scheme) {

@@ -122,4 +122,21 @@ void main() {
     await settleIo(tester);
     expect(find.text('readme.md'), findsOneWidget);
   });
+
+  testWidgets('支持类型按内置阅读器表格展示，系统打开的格式不出现', (tester) async {
+    await pumpPage(tester);
+
+    await tester.tap(find.byTooltip('阅读器与支持类型'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('阅读器与支持类型'), findsOneWidget);
+    expect(find.text('文本阅读器'), findsOneWidget);
+    expect(find.text('图片查看器'), findsOneWidget);
+    expect(find.text('音乐播放器'), findsOneWidget);
+    expect(find.widgetWithText(ActionChip, '添加'), findsNWidgets(3));
+
+    expect(find.text('pdf'), findsNothing);
+    expect(find.text('mp4'), findsNothing);
+    expect(find.text('zip'), findsNothing);
+  });
 }

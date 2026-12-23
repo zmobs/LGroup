@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:lgroup_app_kit/data/app_config.dart';
 import 'package:lgroup_app_kit/services/file_open_registry.dart';
 import 'package:lgroup_app_kit/services/music_library_service.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -67,49 +70,75 @@ void main() {
     expect(resolve('A.MP4').kind, FileOpenKind.video);
   });
 
-  test('支持类型分组覆盖全部后缀且不重复', () {
-    final groups = FileOpenRegistry.supportedExtensionGroups();
-    expect(groups, isNotEmpty);
+  test('支持类型表只列内置阅读器，交给系统的格式不进入表格', () {
+    final capabilities = FileOpenRegistry.readCapabilities();
+    expect(
+      capabilities.map((row) => row.capability).toList(),
+      FileReadCapability.values,
+    );
 
     final seen = <String>{};
-    for (final group in groups) {
-      expect(group.extensions, isNotEmpty, reason: '${group.label} 不应为空');
-      for (final extension in group.extensions) {
-        expect(seen.add(extension), isTrue, reason: '后缀 $extension 重复出现在多个分组');
+    for (final row in capabilities) {
+      expect(row.extensions, isNotEmpty, reason: '${row.label} 不应为空');
+      for (final extension in row.extensions) {
+        expect(seen.add(extension), isTrue, reason: '后缀 $extension 重复出现在多行');
       }
+      final plan = resolve('probe.${row.extensions.first}');
+      expect(plan.kind, row.kind, reason: '${row.label} 与 resolve 不一致');
+      expect(plan.action, row.action, reason: '${row.label} 与 resolve 不一致');
     }
 
-    // 每组的 kind/action 必须与 resolve 对该组首个后缀的判定一致：
-    // 展示列表与实际打开行为不能漂移。
-    for (final group in groups) {
-      final plan = resolve('probe.${group.extensions.first}');
-      expect(plan.kind, group.kind, reason: '${group.label} 与 resolve 不一致');
-      expect(plan.action, group.action, reason: '${group.label} 与 resolve 不一致');
+    for (final systemOnly in <String>['mp4', 'pdf', 'zip', 'heic', 'db']) {
+      expect(seen, isNot(contains(systemOnly)), reason: '系统打开的格式不应展示');
     }
   });
 
-  test('音频组覆盖音乐模块后缀与 ncm，heic/heif 归系统打开的图片组', () {
-    final groups = FileOpenRegistry.supportedExtensionGroups();
-
-    final audio = groups.singleWhere(
-      (g) => g.action == FileOpenAction.playAudio,
+  test('音频行覆盖音乐模块后缀与 ncm', () {
+    final audio = FileOpenRegistry.readCapabilities().singleWhere(
+      (row) => row.capability == FileReadCapability.audio,
     );
     expect(
       audio.extensions,
       containsAll(<String>[...MusicLibraryService.supportedExtensions, 'ncm']),
     );
+  });
 
-    final systemImage = groups
-        .where(
-          (g) =>
-              g.kind == FileOpenKind.image &&
-              g.action == FileOpenAction.openSystem,
-        )
-        .toList();
-    expect(systemImage, hasLength(1));
-    expect(
-      systemImage.single.extensions,
-      containsAll(<String>['heic', 'heif']),
-    );
+  test('增删后缀会同时更新表格与打开判定', () async {
+    final directory = Directory.systemTemp.createTempSync('lgroup-file-read');
+    final config = AppConfig(rootDirectory: directory);
+    try {
+      for (final capability in FileReadCapability.values) {
+        final extension = switch (capability) {
+          FileReadCapability.text => 'mytxt',
+          FileReadCapability.image => 'myimg',
+          FileReadCapability.audio => 'myaud',
+        };
+        List<String> extensions() => FileOpenRegistry.readCapabilities()
+            .singleWhere((row) => row.capability == capability)
+            .extensions;
+
+        expect(extensions(), isNot(contains(extension)));
+        final error = await FileOpenRegistry.addExtension(
+          capability,
+          '.${extension.toUpperCase()}',
+          config: config,
+        );
+        expect(error, isNull);
+        expect(extensions(), contains(extension));
+        final plan = resolve('probe.$extension');
+        expect(plan.kind, capability.kind);
+        expect(plan.action, capability.action);
+
+        await FileOpenRegistry.removeExtension(
+          capability,
+          extension,
+          config: config,
+        );
+        expect(extensions(), isNot(contains(extension)));
+        expect(resolve('probe.$extension').action, FileOpenAction.openSystem);
+      }
+    } finally {
+      directory.deleteSync(recursive: true);
+    }
   });
 }

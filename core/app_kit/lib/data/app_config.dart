@@ -146,7 +146,7 @@ class AppConfig {
     });
   }
 
-  /// 「文件」分区上次打开的文件夹；未配置时返回 null。
+  /// 「文件阅读」分区上次打开的文件夹；未配置时返回 null。
   Future<String?> readFilesPageDirectory() async {
     final config = await _readConfigMap();
     final value = config['filesDirectory'];
@@ -337,6 +337,33 @@ class AppConfig {
     return _enqueueWrite(() async {
       final config = await _readConfigMap(strict: true);
       config['textFileExtensions'] = extensions;
+      await _writeConfigMap(config);
+    });
+  }
+
+  /// 读取一个字符串列表配置项；缺失或类型不符时返回空列表。
+  ///
+  /// 文件阅读能力（文本 / 图片 / 音频）的自定义与禁用后缀都走这里，
+  /// 避免为每一种能力再加一对专用方法。
+  Future<List<String>> readStringListSetting(String key) async {
+    final config = await _readConfigMap();
+    final value = config[key];
+    if (value is! List) {
+      return const [];
+    }
+    final items = <String>[];
+    for (final item in value) {
+      if (item is String && item.trim().isNotEmpty && !items.contains(item)) {
+        items.add(item);
+      }
+    }
+    return items;
+  }
+
+  Future<void> writeStringListSetting(String key, List<String> values) {
+    return _enqueueWrite(() async {
+      final config = await _readConfigMap(strict: true);
+      config[key] = values;
       await _writeConfigMap(config);
     });
   }
