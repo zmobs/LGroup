@@ -85,6 +85,12 @@ const List<LlmProvider> kLlmProviders = <LlmProvider>[
     ],
   ),
   LlmProvider(
+    id: 'flyrouter',
+    label: 'FlyRouter',
+    baseUrl: 'https://api.flyrouter.ai/v1',
+    models: <LlmProviderModel>[],
+  ),
+  LlmProvider(
     id: 'openai',
     label: 'OpenAI',
     baseUrl: 'https://api.openai.com/v1',

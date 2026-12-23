@@ -261,10 +261,6 @@ class _LlmSourceDialogState extends State<LlmSourceDialog> {
                       value: provider.id,
                       child: Text(provider.label),
                     ),
-                  const DropdownMenuItem(
-                    value: 'custom',
-                    child: Text('自定义 OpenAI 兼容'),
-                  ),
                 ],
                 onChanged: (value) {
                   if (value != null) {

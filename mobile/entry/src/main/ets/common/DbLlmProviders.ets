@@ -60,6 +60,13 @@ export const DB_LLM_PROVIDERS: DbLlmProvider[] = [
     custom: false
   },
   {
+    id: 'flyrouter',
+    label: 'FlyRouter',
+    baseUrl: 'https://api.flyrouter.ai/v1',
+    models: [],
+    custom: false
+  },
+  {
     id: 'openai',
     label: 'OpenAI',
     baseUrl: 'https://api.openai.com/v1',
