@@ -145,6 +145,10 @@ class AgentWsClient {
       resolveUrl: () async => config.wsUrl,
       buildAuth: _buildAuth,
       onFrame: _onData,
+      // 合并聊天的帧同步：socket 收到什么，ChatSession 就收到什么。
+      // 放在 ChatConnection 层做镜像而不是在 _onData 里手写，避免新增帧类型时
+      // 只处理了 agent 分支、忘记喂给聊天（表现是「显示已连接但收发都没有」）。
+      onFrameMirror: (frame) => chatBridge?.addFrame(frame),
       onConnectFailed: (error) {
         onState(false, '连接失败：$error');
       },

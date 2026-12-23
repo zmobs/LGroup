@@ -81,7 +81,10 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
   String _displayName = '';
   String _avatar = '';
   String _terminalId = '';
-  final String _room = kChatDefaultRoom;
+
+  /// 账号派生的房间串（owner=`lobby`，member=`u_<uid>/lobby`）；以 daemon
+  /// 快照为准，UI 不自己猜。
+  String _room = kChatDefaultRoom;
   bool _hasCredentials = false;
   String? _lastError;
   ChatConnectionState _state = ChatConnectionState.disconnected;
@@ -308,7 +311,9 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
       if (_disposed) {
         return;
       }
-      _state = ChatConnectionState.connected;
+      // 不在这里强写 connected：控制面能连上不代表 daemon 那侧的 ChatSession
+      // 已经收到 ready。真实状态由 status/snapshot 的 state 决定，否则 UI 会在
+      // daemon 尚未连上时误报在线并允许发消息。
     } catch (error) {
       if (_disposed) {
         return;
@@ -353,30 +358,21 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
     }
     final id = 'ui_${DateTime.now().microsecondsSinceEpoch}_${_localSeq++}';
     final groupId = (topicId ?? _activeGroupId)?.trim() ?? '';
-    final self =
-        _self ??
-        ChatMember(id: _terminalId, name: _displayName, avatar: _avatar);
-    _messages = <ChatMessage>[
-      ..._messages,
-      ChatMessage(
-        id: id,
-        room: _room,
-        from: self,
-        kind: ChatMessageKind.text,
-        topicId: groupId.isEmpty ? null : groupId,
-        text: value,
-        createdAt: DateTime.now(),
-        pending: true,
-      ),
-    ];
-    notifyListeners();
+    // 不在 UI 本地造占位：daemon 的 ChatSession 才是唯一聊天所有者，它会把
+    // pending 消息放进快照（带 pending=true），确认后再替换成服务端版本。
+    // 这样「显示已发送」永远等于「daemon 真的接住了」。
     unawaited(
-      _command(<String, dynamic>{
+      _send(<String, dynamic>{
         'cmd': 'chat.send',
         'text': value,
         'topicId': groupId,
         'clientId': id,
-      }).then((_) => _refresh()),
+      }).then((_) => _refresh()).catchError((Object error) {
+        final reason = error is StateError ? error.message : '$error';
+        _lastError = '发送失败：$reason';
+        notifyListeners();
+        return _refresh();
+      }),
     );
     return id;
   }
@@ -799,6 +795,10 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
     _hasCredentials = _status['hasCredentials'] == true;
     _displayName = '${_status['displayName'] ?? ''}';
     _avatar = '${_status['avatar'] ?? ''}';
+    final room = _nullIfEmpty(_status['room']);
+    if (room != null) {
+      _room = room;
+    }
     _activeGroupId = _nullIfEmpty(_status['activeGroupId']);
     _serverOwnerId = '${_status['serverOwnerId'] ?? ''}';
     final error = _status['lastError'];
@@ -857,6 +857,19 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
     final avatar = data['avatar'];
     if (avatar is String) {
       _avatar = avatar;
+    }
+    final room = _nullIfEmpty(data['room']);
+    if (room != null) {
+      _room = room;
+    }
+    // snapshot 带 daemon 会话的真实连接态：daemon 收到 ready 后事件会触发刷新，
+    // 这里同步回 UI，避免控制面已连、聊天却一直是 connecting 的假在线。
+    final state = data['state'];
+    if (state is String) {
+      _state = ChatConnectionState.values.firstWhere(
+        (value) => value.name == state,
+        orElse: () => _state,
+      );
     }
     notifyListeners();
   }

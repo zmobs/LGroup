@@ -23,6 +23,7 @@ void main() {
     // UI 拿到的身份里没有 token。
     expect(controller.credentials.token, isEmpty);
     expect(controller.credentials.terminalId, 't1');
+    expect(controller.credentials.room, 'u_42/lobby');
     expect(controller.isServerOwner, isTrue);
 
     expect(controller.groupMessages, hasLength(2));
@@ -37,7 +38,7 @@ void main() {
     expect(controller.selfSlot?.id, 'slot_1');
   });
 
-  test('sendText 先本地乐观插入，再带 clientId 发命令', () async {
+  test('sendText 交给 daemon，pending 从快照回填而不是 UI 伪造', () async {
     final transport = _FakeTransport();
     final controller = DaemonChatController(transport: transport);
     addTearDown(controller.dispose);
@@ -45,13 +46,17 @@ void main() {
 
     final id = controller.sendText('你好');
     expect(id, isNotNull);
-    expect(controller.groupMessages.last.id, id);
-    expect(controller.groupMessages.last.pending, isTrue);
+    // 同步阶段 UI 不再自己插占位：daemon 没收住时不能显示「已发送」。
+    expect(controller.groupMessages.any((m) => m.id == id), isFalse);
 
     await _until(() => transport.requests.any((r) => r['cmd'] == 'chat.send'));
     final sent = transport.requests.lastWhere((r) => r['cmd'] == 'chat.send');
     expect(sent['text'], '你好');
     expect(sent['clientId'], id);
+
+    // 占位来自 daemon 快照，并保留 pending 标记。
+    await _until(() => controller.groupMessages.any((m) => m.id == id));
+    expect(controller.groupMessages.last.pending, isTrue);
   });
 
   test('切群 / 已读 / 已读名单走命令，人数进缓存', () async {
@@ -154,6 +159,31 @@ void main() {
     expect(controller.cancelTransfer('   '), isFalse);
   });
 
+  test('daemon 未 ready 时控制面不冒充已连接', () async {
+    final transport = _FakeTransport(state: 'connecting');
+    final controller = DaemonChatController(transport: transport);
+    addTearDown(controller.dispose);
+
+    await controller.connect();
+
+    expect(controller.isConnected, isFalse);
+    expect(controller.state, ChatConnectionState.connecting);
+  });
+
+  test('daemon 拒收消息时报错，且不留下已发送气泡', () async {
+    final transport = _FakeTransport(failSend: true);
+    final controller = DaemonChatController(transport: transport);
+    addTearDown(controller.dispose);
+    await controller.connect();
+
+    final id = controller.sendText('发不出去');
+    expect(id, isNotNull);
+
+    await _until(() => controller.lastError?.contains('发送失败') == true);
+    expect(controller.groupMessages.any((m) => m.id == id), isFalse);
+    expect(controller.lastError, contains('chat_unavailable'));
+  });
+
   test('ChatPage 只用接口：控制器可赋给 ChatController', () async {
     final transport = _FakeTransport();
     final controller = DaemonChatController(transport: transport);
@@ -179,6 +209,14 @@ Future<void> _until(
 }
 
 class _FakeTransport implements ChatControlTransport {
+  _FakeTransport({this.state = 'connected', this.failSend = false});
+
+  final String state;
+  final bool failSend;
+
+  /// daemon 已接住、但还没被服务端确认的消息；快照用它回填 pending。
+  String lastSendId = '';
+  String lastSendText = '';
   final List<Map<String, dynamic>> requests = <Map<String, dynamic>>[];
   final StreamController<Map<String, dynamic>> _events =
       StreamController<Map<String, dynamic>>.broadcast();
@@ -191,16 +229,24 @@ class _FakeTransport implements ChatControlTransport {
     switch (request['cmd']) {
       case 'chat.status':
         return _ok(<String, dynamic>{
-          'state': 'connected',
-          'connected': true,
+          'state': state,
+          'connected': state == 'connected',
           'hasCredentials': true,
           'terminalId': 't1',
           'displayName': '我',
           'avatar': 'a1',
+          'room': 'u_42/lobby',
           'activeGroupId': null,
           'serverOwnerId': 't1',
           'lastError': '',
         });
+      case 'chat.send':
+        if (failSend) {
+          return _error('chat_unavailable');
+        }
+        lastSendId = '${request['clientId'] ?? ''}';
+        lastSendText = '${request['text'] ?? ''}';
+        return _ok(<String, dynamic>{'id': request['clientId']});
       case 'chat.snapshot':
       case 'chat.history':
         return _ok(_snapshot());
@@ -247,6 +293,12 @@ class _FakeTransport implements ChatControlTransport {
     'data': data,
   };
 
+  Map<String, dynamic> _error(String message) => <String, dynamic>{
+    'ok': false,
+    'version': '2',
+    'error': message,
+  };
+
   Map<String, dynamic> _snapshot() => <String, dynamic>{
     'revision': 1,
     'activeGroupId': null,
@@ -269,6 +321,17 @@ class _FakeTransport implements ChatControlTransport {
         'createdAt': 1000,
         'seq': 2,
       },
+      if (lastSendId.isNotEmpty)
+        <String, dynamic>{
+          'id': lastSendId,
+          'room': 'lobby',
+          'from': <String, dynamic>{'id': 't1', 'name': '我'},
+          'kind': 'text',
+          'text': lastSendText,
+          'createdAt': 2000,
+          'seq': 3,
+          'pending': true,
+        },
     ],
     'hasMoreOlder': true,
     'loadingOlder': false,
@@ -315,9 +378,10 @@ class _FakeTransport implements ChatControlTransport {
       'label': '这台',
     },
     'serverOwnerId': 't1',
-    'state': 'connected',
+    'state': state,
     'displayName': '我',
     'avatar': 'a1',
+    'room': 'u_42/lobby',
   };
 }
 

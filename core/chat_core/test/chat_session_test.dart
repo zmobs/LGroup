@@ -70,6 +70,44 @@ void main() {
     expect(session.state, ChatConnectionState.disconnected);
   });
 
+  test('合并传输：已解码的 Map 帧也能直接喂进会话', () async {
+    final bridge = ChatSocketBridge();
+    final sent = <Map<String, dynamic>>[];
+    final session = ChatSession(
+      transport: bridge,
+      credentials: const ChatCredentials(
+        serverUrl: 'wss://example.invalid/ws',
+        terminalId: 't1',
+        token: 'tok',
+        displayName: '阿豆',
+      ),
+    );
+    addTearDown(() async {
+      session.dispose();
+      await bridge.close();
+    });
+    await session.connect();
+    bridge.bindSender(sent.add);
+    bridge.markOpen();
+
+    // ChatConnection.onFrameMirror 传的是解码后的 Map，不应要求再序列化成文本。
+    bridge.addFrame(<String, dynamic>{
+      'type': 'ready',
+      'self': <String, dynamic>{'id': 't1', 'name': '阿豆', 'avatar': ''},
+      'members': <dynamic>[],
+      'history': <dynamic>[],
+      'bots': <dynamic>[],
+      'devices': <dynamic>[],
+      'topics': <dynamic>[],
+      'readCursors': <dynamic>[],
+    });
+    await _until(() => session.isConnected);
+
+    session.sendText('你好');
+    expect(sent.single['type'], 'message');
+    expect(sent.single['text'], '你好');
+  });
+
   test('连上假服务端：收消息、发消息、已读回执都走通', () async {
     final server = await FakeChatServer.start()
       ..echoMessages = true;

@@ -185,6 +185,37 @@ void main() {
     expect(connection.isActive, isFalse);
   });
 
+  test('每个服务端帧都镜像给第二个消费者（合并聊天的 ChatSession）', () async {
+    final server = await _TestWsServer.start();
+    addTearDown(server.close);
+    final hostFrames = <Map<String, dynamic>>[];
+    final mirrored = <Map<String, dynamic>>[];
+    final connection = ChatConnection(
+      policy: _fastPolicy,
+      resolveUrl: () async => server.url,
+      buildAuth: () async => <String, dynamic>{'type': 'auth'},
+      onFrame: hostFrames.add,
+      onFrameMirror: mirrored.add,
+    );
+    addTearDown(connection.stop);
+    final running = connection.run();
+    await _until(() => server.authFrames.length == 1);
+
+    server.connections.first.add(
+      jsonEncode(<String, dynamic>{
+        'type': 'ready',
+        'self': <String, dynamic>{'id': 't1', 'name': '分身'},
+      }),
+    );
+    await _until(() => mirrored.isNotEmpty);
+    expect(mirrored.single['type'], 'ready');
+    // 宿主自己的分支也必须照旧收到，镜像不能抢走帧。
+    expect(hostFrames.single['type'], 'ready');
+
+    await connection.stop();
+    await running.timeout(const Duration(seconds: 3));
+  });
+
   test('连续收不到 pong 判定半死：主动断开并重连', () async {
     final server = await _TestWsServer.start();
     addTearDown(server.close);

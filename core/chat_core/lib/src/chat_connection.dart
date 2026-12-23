@@ -85,6 +85,7 @@ class ChatConnection {
     required this.resolveUrl,
     required this.buildAuth,
     required this.onFrame,
+    this.onFrameMirror,
     this.onConnecting,
     this.onConnectFailed,
     this.onSocketError,
@@ -112,6 +113,15 @@ class ChatConnection {
   ///
   /// `pong` 已在内部更新静默计时，仍原样转发，宿主可自行打日志或忽略。
   final void Function(Map<String, dynamic> frame) onFrame;
+
+  /// 第二个帧消费者（合并聊天用）。
+  ///
+  /// socket 只有 [ChatConnection] 一处入口，所有解码后的帧都会先镜像给这里，
+  /// 再由宿主按自己的语义处理。daemon 的 `agent+chat` 合并连接靠它把
+  /// `ready` / `message` / 成员与主题帧同步给 [ChatSession]，避免宿主在
+  /// `_onData` 里手写转发时漏掉某一类帧（漏掉后表现为「UI 显示已连接，
+  /// 但收发都没有」）。
+  final void Function(Map<String, dynamic> frame)? onFrameMirror;
 
   /// 开始一次连接尝试（`connecting`）。
   final void Function()? onConnecting;
@@ -479,6 +489,8 @@ class ChatConnection {
     if (frame['type'] == 'pong') {
       _lastPongAt = DateTime.now();
     }
+    // 先镜像再交给宿主：保证合并聊天的会话不会因为宿主分支漏转发而收不到帧。
+    onFrameMirror?.call(frame);
     onFrame(frame);
   }
 

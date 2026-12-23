@@ -2002,16 +2002,20 @@ class ChatSession {
     'x-terminal-token': credentials.token,
   };
 
-  /// 外部传输（[ChatSocketBridge]）喂进来的是原始帧文本，这里解码后统一走
-  /// [_handleFrame]；自有连接由 [ChatConnection] 解码后直接调 [_handleFrame]。
+  /// 外部传输（[ChatSocketBridge]）喂进来的是原始帧文本或已解码的帧对象，
+  /// 这里统一走 [_handleFrame]。自有连接由 [ChatConnection] 解码后直接调
+  /// [_handleFrame]；合并连接经 [ChatConnection.onFrameMirror] 传的是已解码 Map。
   void _handleRaw(Object? raw) {
-    if (raw is! String) {
-      return;
-    }
     Object? decoded;
-    try {
-      decoded = jsonDecode(raw);
-    } catch (_) {
+    if (raw is String) {
+      try {
+        decoded = jsonDecode(raw);
+      } catch (_) {
+        return;
+      }
+    } else if (raw is Map) {
+      decoded = raw;
+    } else {
       return;
     }
     if (decoded is! Map) {

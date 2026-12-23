@@ -18,9 +18,10 @@ abstract interface class ChatSocketTransport {
 
 /// 把一条已存在的 socket 桥接给 [ChatSession]。
 ///
-/// 由 `AgentWsClient` 负责 `bindSender` / `addFrame` / `markOpen` / `markClosed`，
-/// `ChatSession` 只把它当成普通传输。连接断开不会关闭帧流：重连后同一会话
-/// 继续复用这个订阅，避免会话在每次重连时重建。
+/// 由持有 socket 的一方（`ChatConnection.onFrameMirror` / `AgentWsClient`）
+/// 负责 `bindSender` / `addFrame` / `markOpen` / `markClosed`，`ChatSession`
+/// 只把它当成普通传输。连接断开不会关闭帧流：重连后同一会话继续复用这个
+/// 订阅，避免会话在每次重连时重建。
 class ChatSocketBridge implements ChatSocketTransport {
   ChatSocketBridge();
 
@@ -44,7 +45,7 @@ class ChatSocketBridge implements ChatSocketTransport {
     _send = send;
   }
 
-  /// 收到一帧原始数据：原样交给会话解码。
+  /// 收到一帧原始数据（原始文本或已解码 Map）：原样交给会话处理。
   void addFrame(Object? raw) {
     if (!_frames.isClosed) {
       _frames.add(raw);

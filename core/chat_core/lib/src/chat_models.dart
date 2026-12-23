@@ -2126,6 +2126,7 @@ class ChatMessage {
       topicId: _optionalString(map['topicId']),
       seq: seq is num ? seq.toInt() : null,
       recalled: map['recalled'] == true,
+      pending: map['pending'] == true,
       body: ChatMessageBody.tryParse(map),
     );
   }
