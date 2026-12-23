@@ -194,9 +194,7 @@ void main() {
   testWidgets('新建任务群会指定参与终端并出现在群列表', (tester) async {
     final env = await _ChatTestEnv.create(tester);
 
-    await tester.tap(find.byTooltip('新建'));
-    await _settle(tester);
-    await tester.tap(find.byKey(const ValueKey<String>('create-group')));
+    await tester.tap(find.byTooltip('新建任务群'));
     // 群对话框会先读本机项目清单（真实 IO），用 runAsync 推进。
     await _settle(tester, rounds: 10);
     expect(find.byType(AlertDialog), findsOneWidget);
@@ -230,9 +228,7 @@ void main() {
     final env = await _ChatTestEnv.create(tester);
     env.server.topicCreateError = '执行终端还没有上报项目「LGroup」';
 
-    await tester.tap(find.byTooltip('新建'));
-    await _settle(tester);
-    await tester.tap(find.byKey(const ValueKey<String>('create-group')));
+    await tester.tap(find.byTooltip('新建任务群'));
     await _settle(tester, rounds: 10);
     await tester.enterText(
       find.descendant(
@@ -252,6 +248,7 @@ void main() {
   testWidgets('新建远程应用会话：只选一台执行终端，应用与项目必填', (tester) async {
     final env = await _ChatTestEnv.create(
       tester,
+      satelliteDialog: true,
       devices: [
         {
           'terminalId': 'sat_1',
@@ -289,9 +286,7 @@ void main() {
       ],
     );
 
-    await tester.tap(find.byTooltip('新建'));
-    await _settle(tester);
-    await tester.tap(find.byKey(const ValueKey<String>('create-complex')));
+    await tester.tap(find.byTooltip('新建会话'));
     await _settle(tester, rounds: 10);
 
     expect(find.text('新建远程应用会话'), findsOneWidget);
@@ -322,6 +317,7 @@ void main() {
   testWidgets('新建远程应用会话：任务名称是可选的，排在绑定项之后', (tester) async {
     await _ChatTestEnv.create(
       tester,
+      satelliteDialog: true,
       devices: [
         {
           'terminalId': 'sat_1',
@@ -359,9 +355,7 @@ void main() {
       ],
     );
 
-    await tester.tap(find.byTooltip('新建'));
-    await _settle(tester);
-    await tester.tap(find.byKey(const ValueKey<String>('create-complex')));
+    await tester.tap(find.byTooltip('新建会话'));
     await _settle(tester, rounds: 10);
 
     // 名称明确写成可选，并说明留空会怎么生成。
@@ -379,11 +373,9 @@ void main() {
   });
 
   testWidgets('新建远程应用会话：没有可用执行终端时说明原因并禁用创建', (tester) async {
-    final env = await _ChatTestEnv.create(tester);
+    final env = await _ChatTestEnv.create(tester, satelliteDialog: true);
 
-    await tester.tap(find.byTooltip('新建'));
-    await _settle(tester);
-    await tester.tap(find.byKey(const ValueKey<String>('create-complex')));
+    await tester.tap(find.byTooltip('新建会话'));
     await _settle(tester, rounds: 10);
 
     // 不再摆一张只剩名称输入框的表单：直接说清卡在哪一层。
@@ -413,6 +405,7 @@ void main() {
     // 空态必须说清「在线 ≠ 能执行复杂任务」，而不是笼统地说没有终端。
     await _ChatTestEnv.create(
       tester,
+      satelliteDialog: true,
       devices: <Map<String, dynamic>>[
         <String, dynamic>{
           'terminalId': 'term_mac',
@@ -428,13 +421,17 @@ void main() {
       ],
     );
 
-    await tester.tap(find.byTooltip('新建'));
-    await _settle(tester);
-    await tester.tap(find.byKey(const ValueKey<String>('create-complex')));
+    await tester.tap(find.byTooltip('新建会话'));
     await _settle(tester, rounds: 10);
 
     expect(find.text('现在还不能创建远程应用会话'), findsOneWidget);
-    expect(find.textContaining('Mac mini'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.textContaining('Mac mini'),
+      ),
+      findsOneWidget,
+    );
     expect(find.textContaining('未开放「调用应用」'), findsOneWidget);
     expect(find.textContaining('无头 Agent'), findsOneWidget);
 
@@ -449,11 +446,9 @@ void main() {
   });
 
   testWidgets('新建远程应用会话：弹窗不等工程清单就先出来', (tester) async {
-    await _ChatTestEnv.create(tester);
+    await _ChatTestEnv.create(tester, satelliteDialog: true);
 
-    await tester.tap(find.byTooltip('新建'));
-    await _settle(tester);
-    await tester.tap(find.byKey(const ValueKey<String>('create-complex')));
+    await tester.tap(find.byTooltip('新建会话'));
     // 只泵一帧：工程清单要打网络和 Git，不等它弹窗就该已经出现。
     await tester.pump();
 
@@ -461,6 +456,64 @@ void main() {
 
     await tester.tap(find.text('取消'));
     await _settle(tester);
+    await _finish(tester);
+  });
+
+  testWidgets('分身对话：离线分身可展开应用并只读查看历史', (tester) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await _ChatTestEnv.create(
+      tester,
+      satelliteDialog: true,
+      devices: [
+        {
+          'terminalId': 'sat_1',
+          'botId': 'bot_slot_a',
+          'slotId': 'slot_a',
+          'name': 'Mac mini',
+          'kind': 'satellite',
+          'online': false,
+          'ready': false,
+          'apps': [
+            {'id': 'workbuddy'},
+          ],
+        },
+      ],
+      topics: [
+        {
+          'id': 'top_sat',
+          'name': '修复登录',
+          'kind': 'complex',
+          'status': 'open',
+          'origin': 'manual',
+          'nameSource': 'user',
+          'dialogMode': 'remote_agent',
+          'instanceId': 'slot_a',
+          'appId': 'workbuddy',
+          'participants': ['sat_1'],
+          'createdBy': 'term_a',
+          'createdAt': now,
+          'lastActiveAt': now,
+        },
+      ],
+    );
+    await _settle(tester);
+
+    expect(find.text('分身'), findsOneWidget);
+    expect(find.text('离线分身'), findsOneWidget);
+    expect(find.text('离线 · 仅可查看历史'), findsOneWidget);
+
+    // 离线分身默认折叠：点开分身与应用，才能看到历史会话。
+    await tester.tap(find.text('Mac mini').first);
+    await _settle(tester);
+    await tester.tap(find.text('WorkBuddy'));
+    await _settle(tester);
+    await tester.tap(find.text('修复登录'));
+    await _settle(tester);
+
+    // 历史可进，但不能发：输入框禁用并给出离线提示。
+    expect(find.text('分身离线，仅可查看历史'), findsWidgets);
+    final field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.enabled, isFalse);
     await _finish(tester);
   });
 
@@ -1154,6 +1207,7 @@ class _ChatTestEnv {
     List<Map<String, dynamic>> topics = const [],
     String? ownerTerminalId,
     VoidCallback? onOpenTerminalPlatforms,
+    bool satelliteDialog = false,
   }) async {
     final server = await tester.runAsync(
       () => FakeChatServer.start(
@@ -1202,6 +1256,7 @@ class _ChatTestEnv {
           home: Scaffold(
             body: ChatPage(
               dataDirectory: directory,
+              satelliteDialog: satelliteDialog,
               onOpenTerminalPlatforms: onOpenTerminalPlatforms,
               // 换成指向临时目录的配置，避免读到本机的 config.json。
               config: AppConfig(

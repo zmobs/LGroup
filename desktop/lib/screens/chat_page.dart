@@ -63,6 +63,7 @@ class ChatPage extends StatefulWidget {
     this.onOpenTerminalPlatforms,
     this.accountController,
     this.onOpenAccount,
+    this.satelliteDialog = false,
   });
 
   final Directory dataDirectory;
@@ -110,6 +111,10 @@ class ChatPage extends StatefulWidget {
 
   /// 未登录时打开账号对话框（由主壳注入，不 push 新页面）。
   final VoidCallback? onOpenAccount;
+
+  /// true = 「分身对话」模块：左侧按分身 → 智能应用 → 会话三级展示；
+  /// false = 「智能对话」：只保留大厅与任务群（satellite-dialog-design §2 v2）。
+  final bool satelliteDialog;
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -997,6 +1002,10 @@ class _ChatPageState extends State<ChatPage> {
     if (service == null) {
       return;
     }
+    if (_isActiveTopicReadOnly(service)) {
+      // 离线分身的历史会话只读：切到会话仍可查看，但不能往里发消息。
+      return;
+    }
     if (text.trim().isEmpty) {
       // 只剩空白行时清掉，避免输入框卡在空行上发不出去。
       if (text.isNotEmpty) {
@@ -1412,7 +1421,8 @@ class _ChatPageState extends State<ChatPage> {
 
   List<ChatTopic> get _topicMatches {
     final query = _topicQuery;
-    if (query == null) {
+    // 分身对话按分身/应用筛选会话，`#` 切任务是智能对话的快捷方式，不在这里出现。
+    if (query == null || widget.satelliteDialog) {
       return const <ChatTopic>[];
     }
     final lower = query.toLowerCase();
@@ -1462,6 +1472,32 @@ class _ChatPageState extends State<ChatPage> {
     service.selectGroup(topicId);
     _scrollToBottom();
   }
+
+  /// 分身对话里输入区被禁用的原因；null 表示可以正常发送。
+  ///
+  /// 只对分身对话生效；智能对话的大厅 / 任务群不受影响。没有选中会话、
+  /// 或所属分身离线时都禁用——宁可只读，也不要让消息发进没人执行的会话。
+  String? _composerBlockReason(ChatController service) {
+    if (!widget.satelliteDialog) {
+      return null;
+    }
+    final topic = service.activeGroup;
+    if (topic == null || !topic.isComplex) {
+      return '从左侧选择一个分身会话';
+    }
+    if (topic.instanceId.isEmpty) {
+      return null;
+    }
+    for (final device in service.devices) {
+      if (device.slotId == topic.instanceId) {
+        return device.online ? null : '分身离线，仅可查看历史';
+      }
+    }
+    return '分身离线，仅可查看历史';
+  }
+
+  bool _isActiveTopicReadOnly(ChatController service) =>
+      _composerBlockReason(service) != null;
 
   /// 把选中的机器人补进输入框，替换掉当前 `@查询` 片段。
   void _insertBotMention(ChatBotDef bot) {
@@ -2013,7 +2049,10 @@ class _ChatPageState extends State<ChatPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const PageHeader(title: '云端', subtitle: '多台终端互发消息和文件，凭据由本机自动申领并保存。'),
+          PageHeader(
+            title: widget.satelliteDialog ? '分身对话' : '智能对话',
+            subtitle: '多台终端互发消息和文件，凭据由本机自动申领并保存。',
+          ),
           const SizedBox(height: AppSpacing.lg),
           Expanded(
             child: Center(
@@ -2204,6 +2243,7 @@ class _ChatPageState extends State<ChatPage> {
       child: TopicsPage(
         service: service,
         navigation: true,
+        satelliteDialog: widget.satelliteDialog,
         isActive: widget.isActive,
         selectedTopicId: service.activeGroupId,
         onSelect: _switchGroup,
@@ -2321,7 +2361,13 @@ class _ChatPageState extends State<ChatPage> {
       ),
       child: Row(
         children: [
-          Icon(Icons.forum_rounded, size: 20, color: scheme.primary),
+          Icon(
+            widget.satelliteDialog
+                ? Icons.devices_other_rounded
+                : Icons.forum_rounded,
+            size: 20,
+            color: scheme.primary,
+          ),
           const SizedBox(width: AppSpacing.sm),
           // 标题区占满剩余空间，右侧的按钮一定被推到最右边。
           Expanded(
@@ -2330,7 +2376,7 @@ class _ChatPageState extends State<ChatPage> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  '分身对话',
+                  widget.satelliteDialog ? '分身对话' : '智能对话',
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: AppTextSizes.title,
@@ -2360,7 +2406,7 @@ class _ChatPageState extends State<ChatPage> {
                     ),
                     const SizedBox(width: AppSpacing.sm),
                     Text(
-                      '${service.activeGroup?.name ?? '大厅'} · '
+                      '${service.activeGroup?.name ?? (widget.satelliteDialog ? '未选择会话' : '大厅')} · '
                       '${service.members.length} 个终端',
                       style: AppTextStyles.caption(scheme),
                     ),
@@ -2468,6 +2514,15 @@ class _ChatPageState extends State<ChatPage> {
 
   Widget _buildMessageList(BuildContext context, ChatController service) {
     final scheme = Theme.of(context).colorScheme;
+    // 分身对话不读大厅消息：没选会话时给占位，避免把大厅内容显示成会话。
+    if (widget.satelliteDialog && service.activeGroup == null) {
+      return Center(
+        child: Text(
+          '从左侧选择一个分身会话，或点应用旁的 + 新建。',
+          style: AppTextStyles.bodyMuted(scheme),
+        ),
+      );
+    }
     final messages = service.groupMessages;
     if (messages.isEmpty && service.state == ChatConnectionState.connecting) {
       return Center(
@@ -2702,10 +2757,25 @@ class _ChatPageState extends State<ChatPage> {
   Widget _buildComposer(BuildContext context, ChatController service) {
     final scheme = Theme.of(context).colorScheme;
     final connected = service.isConnected;
+    final blockReason = _composerBlockReason(service);
+    final readOnly = blockReason != null;
+    final canWrite = connected && !readOnly;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (blockReason != null) ...[
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+            child: Text(
+              blockReason,
+              style: TextStyle(
+                fontSize: AppTextSizes.small,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ],
         if (_topicMatches.isNotEmpty) ...[
           _buildTopicSuggestions(context, service),
           const SizedBox(height: AppSpacing.xs),
@@ -2757,7 +2827,7 @@ class _ChatPageState extends State<ChatPage> {
                     child: TextField(
                       controller: _messageController,
                       focusNode: _messageFocusNode,
-                      enabled: connected,
+                      enabled: canWrite,
                       minLines: 1,
                       maxLines: 4,
                       onChanged: (value) {
@@ -2767,11 +2837,13 @@ class _ChatPageState extends State<ChatPage> {
                       },
                       style: TextStyle(fontSize: AppTextSizes.bodyLarge),
                       decoration: InputDecoration(
-                        hintText: connected
-                            ? (service.activeGroup?.isComplex == true
+                        hintText: !connected
+                            ? '云端未连接'
+                            : readOnly
+                            ? blockReason
+                            : (service.activeGroup?.isComplex == true
                                   ? '输入指令，直接发给应用…'
-                                  : '输入消息…')
-                            : '云端未连接',
+                                  : '输入消息…'),
                         isDense: true,
                         filled: true,
                         fillColor: scheme.surfaceContainerHighest.withValues(
@@ -2806,21 +2878,19 @@ class _ChatPageState extends State<ChatPage> {
                 tooltip: '表情',
                 iconSize: 20,
                 style: _composerIconStyle,
-                onPressed: connected
-                    ? () => unawaited(_showEmojiPanel())
-                    : null,
+                onPressed: canWrite ? () => unawaited(_showEmojiPanel()) : null,
                 icon: const Icon(Icons.emoji_emotions_outlined),
               ),
               IconButton(
                 tooltip: '上传文件',
                 iconSize: 20,
                 style: _composerIconStyle,
-                onPressed: connected ? () => unawaited(_pickAndUpload()) : null,
+                onPressed: canWrite ? () => unawaited(_pickAndUpload()) : null,
                 icon: const Icon(Icons.attach_file_rounded),
               ),
               const SizedBox(width: AppSpacing.xs),
               FilledButton(
-                onPressed: connected ? _send : null,
+                onPressed: canWrite ? _send : null,
                 style: _composerSendStyle,
                 child: const Icon(Icons.send_rounded, size: 18),
               ),

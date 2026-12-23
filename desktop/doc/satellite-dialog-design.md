@@ -1,12 +1,14 @@
 # 分身对话：术语、数据模型与实施设计（定稿）
 
-> 状态：**已按设计实施**（P0–P3，2026-12-20 起；实施记录见 §9）。来源与历次拍板见
+> 状态：v1 **已按设计实施**（P0–P3，2026-12-20 起；实施记录见 §9）。**2026-12-23 起按 §2
+> 重新拆分模块**：大厅 / 任务群留在「智能对话」，「分身对话」成为独立一级模块，三级视图
+> 见 §2.1；旧分身会话按 §7.3 全量清零（测试数据）。来源与历次拍板见
 > [satellite-dialog-naming-review.md](./satellite-dialog-naming-review.md)（v5，无未决问题）。
 > 相关：[remote-app-session-design.md](./remote-app-session-design.md)、[terminal-management.md](./terminal-management.md)、
 > [app-center-plan.md](./app-center-plan.md)、[cross-device-bot-design.md](./cross-device-bot-design.md)、
 > [ui-conventions.md](./ui-conventions.md)、[headless-agent-architecture.md](./headless-agent-architecture.md)。
 
-## 0. 范围
+## 0. 范围（v1 历史，模块拆分以 §2 为准）
 
 ### 本期做
 
@@ -38,12 +40,12 @@
 | **实例** | `instance` = `terminal_slots` 席位（`slot_<hex>`，纪律见 §3） | 分身的真实运行对象。一个账号共 6 个：2 个主终端实例（桌面 1 + 移动 1）+ 4 个分身实例（可全同平台）。 | 持久实体：`terminal_slots`（已存在，稳定 id） |
 | 主终端实例 | `role = primary`（`is_primary=1`） | 主终端内核也是一个 worker，不特殊处理。 | 同上 |
 | 分身实例 | `role = satellite`（`is_primary=0`） | 配额 3 个，跨平台合计，不限平台组合。 | 同上 |
-| **分身控制器** | `worker_proxy` | 主终端侧给每个实例配置的逻辑对象：绑定一个 Agent 源（或回落全局智能代理 LLM），负责解释用户指令并组织上下文。**每实例 1 个**；多个控制器可引用同一个 Agent 源。 | 配置行：`worker_proxies`（按 `slot_id` 1:1）；运行态仍读 `device_bots` 的 `bot_<slotId>` |
+| **分身控制器** | `worker_proxy` | 主终端侧给每个实例配置的 LLM 编排对象（**不是通讯通道**）：绑定一个 Agent 源（或回落全局智能代理 LLM），负责解释用户指令并组织上下文。**每实例 1 个**；多个控制器可引用同一个 Agent 源。**v2 起不暴露给用户**，界面不出现其会话。 | 配置行：`worker_proxies`（按 `slot_id` 1:1）；运行态仍读 `device_bots` 的 `bot_<slotId>` |
 | **Agent 源** | `agent_source` | 账号级 LLM 配置：provider / base_url / model / api_key。服务端加密备份；多个控制器共享同一源 = 共用该供应商 key 额度。 | 持久实体：`agent_sources` |
-| **分身agent** | `remote_agent` | 分身实例 + 该实例上安装的**智能应用**。 | **派生视图**：`(instanceId, 应用定义, 动作)`，不落库 |
+| **分身agent** | `remote_agent` | 分身实例 + 该实例上安装的**智能应用**。 | **派生视图**：`(instanceId, appId)`，不落库（v2 第二级按应用聚合） |
 | **应用类型** | `kind` = `smart` / `ordinary` | 智能应用（自带 LLM / Agent 能力，如 opencode、workbuddy、qodercn）可搭配远程分身对话；普通应用不可以。类型进签名定义（`app_versions.definition.kind`），只有管理员能设置，客户端不提供修改入口。 | 签名定义字段；`app_versions.kind` 是目录列表的冗余索引 |
-| **会话**（远程应用对话） | `session` = `ChatTopic`（`dialogMode` 非空） | 主终端与一个 分身agent 或 分身控制器 围绕一个任务主题的一次对话。真正新开上下文。 | 持久实体：Room DO `topics` |
-| 对话模式 | `dialogMode` | `remote_agent`：消息直达 CLI 应用，主终端 LLM 不参与；`controller`：主终端经分身控制器解释、确认后派发结构化任务（未选智能应用时为空）。 | `topics.dialog_mode` |
+| **会话**（远程应用对话） | `session` = `ChatTopic`（`dialogMode` 非空） | 主终端与一个分身agent 围绕一个任务主题的一次对话。真正新开上下文。 | 持久实体：Room DO `topics` |
+| 对话模式 | `dialogMode` | `remote_agent`：消息直达 CLI 应用，主终端 LLM 不参与（v2 界面只用这一种）；`controller`：主终端经分身控制器解释、确认后派发结构化任务（v2 不暴露入口，历史会话清除）。 | `topics.dialog_mode` |
 | 轮次执行态 | `phase` | 当前一轮的能力进度：`queued / thinking / tool_call / working / waiting_approval / done / failed / canceled`。 | 派生自 `bot_tasks`；不新增会话级状态字段 |
 
 > **命名纪律**：`holder` / `controllerTerminalId` 已被「激活主终端（`control_lease`）」占用，
@@ -52,30 +54,67 @@
 
 ---
 
-## 2. 信息架构
+## 2. 信息架构（v2，2026-12-23）
+
+> v1 把「大厅 / 任务群 / 分身会话」塞在同一个 `NavSectionId.cloud` 里，实例层级还混入主终端
+> 与控制器。v2 拆成两个一级模块：**智能对话**只保留大厅与任务群；**分身对话**独立成模块，
+> 按「分身 → 智能应用 → 会话」三级展示。
 
 ```
-分身对话（NavSectionId.cloud，原「终端聊天室」）
-├─ 大厅（lobby，topic_id=''）    纯文本 / 文件；服务端不解析任何指令
-├─ 最近对话                       跨实例，按 last_active_at 倒序前 5 条，带实例名 + 状态徽标
-└─ 实例（5 个，带「主终端」/「分身」徽标）
-    ├─ 分身agent（实例已装的智能应用 × 可对话动作）                      ┐ 派生
-    │   └─ 会话（dialogMode=remote_agent，绑 appId/actionId/projectId）│
-    └─ 分身控制器（每实例一个虚拟节点，显示所绑 Agent 源；空则显示「默认」）┘
-        └─ 会话（dialogMode=controller，不绑应用）
-
-任务群（kind='group'）           本期不动
-用户聊天室 / 组团信息             不动
+一级导航
+├─ 智能对话（NavSectionId.cloud）
+│   ├─ 大厅（lobby，topic_id=''）    纯文本 / 文件；服务端不解析任何指令
+│   └─ 任务群（kind='group'）        多终端协作主题
+└─ 分身对话（NavSectionId.satelliteDialog，新增）
+    ├─ 在线分身（置顶，默认展开）
+    │   ├─ 智能应用（已安装：彩色、可点击）
+    │   │   └─ 会话（该分身 × 该应用，可多条）
+    │   └─ 智能应用（未安装：灰色、不可点击）
+    └─ 离线分身（折叠、置灰，保留历史入口）
+        └─ 智能应用（按最后一次上报的清单）
+            └─ 会话（只读：可进入查看历史，不能新开）
 ```
 
-**三级分组的键**：第一层 `instanceId`（`slot_<hex>`），第二层 `appId + actionId`（分身agent）或 `controller`（虚拟节点），
-第三层 `topic.id`。分组一律按稳定 id 聚合，**不读 `participants[0]`（那是 terminalId，重新配对后会漂移）**。
+### 2.1 三级视图规则
 
-**「分身agent」节点规则**：
-- 先按实例在线/已安装应用（`device_bots.apps_json` / 应用中心清单）筛出**智能应用**（`kind = smart`，来自签名定义）；
-- 再筛动作级资格 `remoteSession && sessionResume && projectDirectory && required.contains('instruction')`；
-- 普通应用即使动作定义里误写了这些标志，执行端也不上报、不接受带会话的调用（见 worker `app_invoke_service.dart`）；
-- 实例离线时不隐藏节点（保持上次已知清单），置灰并提示「实例离线」。
+1. **第一级（分身）**：取 `ChatDeviceStatus.kind == satellite`，按 `online` 分两组；在线置顶并默认展开，
+   离线折叠置灰。主终端实例不进分身对话（v1 的「实例」含主终端，v2 取消）。
+   在线排序按 `lastSeenAt` 倒序，其次 `name`。
+2. **第二级（智能应用）**：全集 = 应用目录里 `AppKind.smart` 的应用 ∪ 该分身 `apps` 上报的应用。
+   - **已安装** = 该分身 `ChatDeviceStatus.apps` 里有该 `appId`；彩色、可点击。
+   - **未安装** = 目录里是 smart、但该分身没上报；灰色、不可点击，提示「该分身未安装」。
+   - 目录项按实例 `platform` 过滤（不展示该平台装不了的应用）；离线分身用最后一次 `apps` 快照，
+     没有快照时只展示历史会话出现过的应用，其余不列出。
+   - 第二级直接按 `appId` 聚合，不再按动作拆分：当前每个智能应用只有一个可对话动作
+     （`opencode.run` / `workbuddy.run` / `qodercn.run` / `traecli.run`）。将来一个应用出现多个
+     可对话动作时，在会话列表内标注动作，不新增层级。
+3. **第三级（会话）**：`ChatTopic` 过滤 `dialogMode == remote_agent && instanceId == slotId &&
+   appId == 当前应用`，按 `lastActiveAt` 倒序；允许同一分身同一应用下多条会话。新建会话携带
+   `appId / actionId / projectId`。
+4. 分组一律按稳定 id（`instanceId`、`appId`），**不读 `participants[0]`（那是 terminalId，
+   重新配对后会漂移）**。
+5. **分身控制器不出现在界面**：`worker_proxy` 是主终端侧的 LLM 编排配置，不是通讯通道
+   （通讯走聊天室 WS + `bot_tasks`）。分身对话不再提供「不选应用」的新建入口，
+   `dialogMode=controller` 的历史会话随 §7.3 清除。
+6. **取消** v1 的「最近对话」与「未归属实例」两段。
+
+### 2.2 数据来源
+
+| 视图 | 来源 |
+| --- | --- |
+| 在线 / 离线分身 | `ChatController.devices` 的 `ChatDeviceStatus`（`slotId` / `kind` / `online` / `name`） |
+| 已安装应用 | `ChatDeviceStatus.apps`（`ChatAppStatus.appId`，实例启动时快照） |
+| 全部智能应用 | `AppCatalogStore` 中 `definition.kind == AppKind.smart`，按平台过滤 |
+| 会话 | `ChatController.topics` 的 `instanceId` + `appId` |
+
+### 2.3 交互边界
+
+- 在线分身 + 已安装应用：可新建、可继续对话。
+- 离线分身：可展开应用、可点进历史会话**只读**；输入框禁用并提示「分身离线，仅可查看历史」；
+  不提供新建。
+- 未安装应用：不可点，不可新建；提示去「应用」页在该分身安装。
+- 空态：无在线分身时提示「没有在线分身，请先在终端页配对或启动分身」。分身端（`kSatelliteNavSections`）
+  只有「智能对话」，不出现「分身对话」模块。
 
 ---
 
@@ -240,9 +279,20 @@ CREATE INDEX IF NOT EXISTS idx_worker_proxies_user ON worker_proxies(user_id);
 4. 写 meta `lobby_reset_at = now`；`room_sync`/握手响应带该字段；客户端发现 `lobbyResetAt` 变化即清空本地大厅消息缓存与已读态。
 - 旧 `kind='complex'` 会话（非大厅）不受影响；任务群 `kind='group'` 的消息保留（`topic_id` 非空）。
 
-### 7.2 存量主题回填
+### 7.2 存量主题回填（v1，已被 §7.3 取代）
 
 见 §4.3（`complex → remote_agent`，`instance_id` 反查）。回填失败（无对应席位）不阻断，归「未归属实例」。
+**v2 不再回填**：测试期分身会话直接按 §7.3 清除。
+
+### 7.3 v2 分身对话全量清零（Room DO 内一次性，meta 标记 `satellite_dialog_reset_v2`）
+
+当前分身会话均为测试数据，v2 上线时一次性清除，不做回填：
+
+1. 删除 `topics` 中所有分身会话：`dialog_mode != ''`，以及 `kind='complex'`（含 `instance_id` 为空的旧会话）；
+2. 连带删除这些 `topic_id` 的 `messages`、`bot_tasks`、`agent_runs`、`bot_confirm_origins`，并清理 `reads` 中对应已读态；
+3. **保留** 大厅（`topic_id=''` 的 `text` / `file`）与任务群（`kind='group'`）；
+4. 写 meta `satellite_dialog_reset_at = now`，`room_sync` / 握手响应带该字段；客户端发现变化后清空本地分身会话缓存；
+5. 只跑一次：meta 标记存在即跳过；失败回滚该标记，下次重试。
 
 ---
 
@@ -259,7 +309,7 @@ CREATE INDEX IF NOT EXISTS idx_worker_proxies_user ON worker_proxies(user_id);
 
 ---
 
-## 9. 实施顺序与验收
+## 9. 实施顺序与验收（v1，已完成；v2 见 §11）
 
 | 阶段 | 内容 | 验收 |
 | --- | --- | --- |
@@ -283,3 +333,24 @@ CREATE INDEX IF NOT EXISTS idx_worker_proxies_user ON worker_proxies(user_id);
 - 主终端 UI：`lib/screens/chat_page.dart`（改名、大厅视图、实例树、会话视图）、`lib/screens/user_rooms_page.dart`（仅若共用文案）、`packages/app_kit/lib/core/nav_sections.dart`
 - 配置/生成物：`config/apps/opencode.json`、`config/apps/workbuddy.json`、`config/apps/traecli.json`、`config/apps/qodercn.json`（`kind: "smart"`）、`assets/apps/snapshot.json`、`doc/capabilities.*`、`doc/ui-conventions.md`
 - 文档：本文、`doc/satellite-dialog-naming-review.md`（已定稿）、`doc/remote-app-session-design.md`（标注补充关系）
+
+---
+
+## 11. v2 实施计划（2026-12-23）
+
+| 阶段 | 内容 | 验收 |
+| --- | --- | --- |
+| **V2-P0 口径** | 更新本文 §2 / §7.3；`doc/ui-conventions.md` 术语表补「智能对话 / 分身对话 / 已安装 / 未安装」；确认分身控制器不出现 | 文档评审通过，无未决项 |
+| **V2-P1 导航拆分** | `nav_sections.dart` 新增 `NavSectionId.satelliteDialog`（标题「分身对话」、`requiresAccount`、`group: terminal`）；`home_shell._buildSectionPage` 补分支；`kSatelliteNavSections` 保持只有 `cloud`；两个页面共用同一条 `sharedChatService` | 两个入口互不串页；漏 switch 分支编译失败；分身端侧栏不变 |
+| **V2-P2 三级视图** | 从 `topics_page.dart` 抽离实例树；新建 `分身对话` 页面：在线/离线分身 → 智能应用（已装彩色 / 未装灰色）→ 会话；新建会话必须选已装智能应用 | 覆盖在线 / 离线 / 已装 / 未装 / 同应用多会话五条路径 |
+| **V2-P3 迁移清零** | 服务端按 §7.3 清空分身会话（保留大厅与任务群）；客户端按 `satelliteDialogResetAt` 清本地缓存 | 旧会话不再出现；大厅与任务群不受影响；重复执行不误删 |
+| **V2-P4 收尾** | 智能对话页移除分身实例树，只留大厅 + 任务群；删除「最近对话」「未归属实例」；离线会话只读输入框禁用；空态文案；`tool/check.ps1` 全绿 | 门禁通过；无残留入口 |
+
+**v2 影响面（相对 v1 新增/改动）**
+
+- 导航与宿主：`core/app_kit/lib/core/nav_sections.dart`、`desktop/lib/screens/home_shell.dart`
+- 页面：`desktop/lib/screens/topics_page.dart`（拆出实例树）、`desktop/lib/screens/chat_page.dart`（大厅/任务群视图）
+- 共享层：`core/chat_core` 模型无需改动；复用 `ChatDeviceStatus.slotId/kind/online/platform/apps` 与 `ChatTopic.instanceId/appId`
+- 应用目录：`core/app_kit/lib/services/apps/app_catalog_store.dart`（读 `AppKind.smart` 全集）
+- 服务端：`lg-server/src/room.ts`（§7.3 一次性清理与 meta）
+- 分身端：不改（`kSatelliteNavSections` 仍只有「智能对话」）

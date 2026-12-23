@@ -1008,10 +1008,10 @@ class _HomeShellState extends State<HomeShell> {
             : () => unawaited(_openAccountDialog()),
         // 页面不直接读 AppScope：依赖由主壳从这里注入，保持 screens 不向上依赖。
         appInvocation: _deps.appInvocation,
-        // 终端里点开远程应用会话：先选中该群，再切到聊天室，复用同一段会话。
+        // 终端里点开远程应用会话：先选中该群，再切到分身对话，复用同一段会话。
         onOpenComplexTask: (topicId) {
           _chatService?.selectGroup(topicId);
-          unawaited(_selectSection(NavSectionId.cloud));
+          unawaited(_selectSection(NavSectionId.satelliteDialog));
         },
         isActive: active,
       ),
@@ -1023,6 +1023,16 @@ class _HomeShellState extends State<HomeShell> {
         onOpenAccount: () => unawaited(_openAccountDialog()),
         onOpenTerminalPlatforms: () =>
             unawaited(_selectSection(NavSectionId.terminalPlatforms)),
+      ),
+      NavSectionId.satelliteDialog => ChatPage(
+        dataDirectory: _deps.dataDirectory,
+        isActive: active,
+        sharedChatService: _chatService,
+        accountController: _account,
+        onOpenAccount: () => unawaited(_openAccountDialog()),
+        onOpenTerminalPlatforms: () =>
+            unawaited(_selectSection(NavSectionId.terminalPlatforms)),
+        satelliteDialog: true,
       ),
       NavSectionId.cloudRooms =>
         _account == null

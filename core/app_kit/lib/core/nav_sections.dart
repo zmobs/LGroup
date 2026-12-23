@@ -21,6 +21,7 @@ enum NavSectionId {
   dashboard,
   terminalPlatforms,
   cloud,
+  satelliteDialog,
   cloudRooms,
   groupPosts,
   brain,
@@ -254,6 +255,16 @@ const List<NavSection> kNavSections = <NavSection>[
     title: '智能对话',
     outlinedIcon: Icons.cloud_outlined,
     filledIcon: Icons.cloud_rounded,
+    requiresAccount: true,
+    group: NavSectionGroup.terminal,
+  ),
+  // 分身对话：独立模块（satellite-dialog-design §2 v2）。智能对话只保留大厅与
+  // 任务群；这里按「分身 → 智能应用 → 会话」三级展示，内部 id 固定不改。
+  NavSection(
+    id: NavSectionId.satelliteDialog,
+    title: '分身对话',
+    outlinedIcon: Icons.devices_other_outlined,
+    filledIcon: Icons.devices_other_rounded,
     requiresAccount: true,
     group: NavSectionGroup.terminal,
   ),

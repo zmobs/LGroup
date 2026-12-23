@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'package:lgroup_app_kit/composition/app_scope.dart';
 import 'package:lgroup_app_kit/core/app_confirm.dart';
+import 'package:lgroup_app_kit/core/app_feedback.dart';
 import 'package:lgroup_app_kit/core/app_logger.dart';
 import 'package:lgroup_app_kit/core/app_text_styles.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
@@ -34,6 +35,7 @@ class TopicsPage extends StatefulWidget {
     this.onClose,
     this.loadProjectOptions,
     this.navigation = false,
+    this.satelliteDialog = false,
     this.selectedTopicId,
     this.onSelect,
   });
@@ -53,6 +55,11 @@ class TopicsPage extends StatefulWidget {
   /// 导航形态：聊天室左侧的群组列表，点击只切换当前群，不显示时间线。
   final bool navigation;
 
+  /// 分身对话形态：按「分身 → 智能应用 → 会话」三级展示。
+  ///
+  /// 仅在 [navigation] 为 true 时生效；false 时导航里只有大厅与任务群。
+  final bool satelliteDialog;
+
   /// 当前选中的群；null 表示默认群「大厅」。
   final String? selectedTopicId;
 
@@ -66,6 +73,12 @@ class TopicsPage extends StatefulWidget {
 class _TopicsPageState extends State<TopicsPage> {
   String? _openTopicId;
   String _filter = 'all';
+
+  /// 分身对话：分身节点的展开状态（缺省按在线展开、离线折叠）。
+  final Map<String, bool> _instanceToggle = <String, bool>{};
+
+  /// 分身对话：已展开的「分身 × 应用」节点，key 为 `slotId::appId`。
+  final Set<String> _expandedApps = <String>{};
 
   static const List<(String, String)> _filters = <(String, String)>[
     ('all', '全部'),
@@ -155,33 +168,18 @@ class _TopicsPageState extends State<TopicsPage> {
     );
   }
 
-  /// 导航形态：分身对话左侧的会话列表（satellite-dialog-design §2）。
+  /// 导航形态：智能对话左侧的列表（satellite-dialog-design §2 v2）。
   ///
-  /// 三级结构：大厅（纯文本/文件）→ 最近对话（跨实例前 5 条）→ 实例分组
-  /// （按稳定 `instanceId` 聚合；未归属实例的单列一段）。任务群（旧 kind='group'
-  /// 主题）维持一段，本期不动。
+  /// 只保留大厅与任务群；分身会话在独立模块「分身对话」里，按
+  /// 「分身 → 智能应用 → 会话」三级展示（见 [_buildSatelliteNavigation]）。
   Widget _buildNavigation(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final topics = widget.service.topics.where((topic) => !topic.isAuto);
-    final groups = topics
-        .where((topic) => !topic.isComplex)
-        .toList(growable: false);
-    final satelliteDialogs = topics
-        .where((topic) => topic.isComplex && topic.instanceId.isNotEmpty)
-        .toList(growable: false);
-    final unassigned = topics
-        .where((topic) => topic.isComplex && topic.instanceId.isEmpty)
-        .toList(growable: false);
-    // 最近对话：跨实例，按 last_active_at 倒序前 5 条。
-    final recent = [...topics.where((topic) => topic.isComplex)]
-      ..sort((a, b) => b.lastActiveAt.compareTo(a.lastActiveAt));
-    final recentFive = recent.take(5).toList(growable: false);
-    // 实例分组：按稳定 id 聚合，不读 participants[0]（会随重新配对漂移）。
-    final byInstance = <String, List<ChatTopic>>{};
-    for (final topic in satelliteDialogs) {
-      byInstance.putIfAbsent(topic.instanceId, () => <ChatTopic>[]).add(topic);
+    if (widget.satelliteDialog) {
+      return _buildSatelliteNavigation(context);
     }
-    final instanceIds = byInstance.keys.toList()..sort();
+    final scheme = Theme.of(context).colorScheme;
+    final groups = widget.service.topics
+        .where((topic) => !topic.isAuto && !topic.isComplex)
+        .toList(growable: false);
     final selected = widget.selectedTopicId;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -195,7 +193,7 @@ class _TopicsPageState extends State<TopicsPage> {
           ),
           child: Row(
             children: [
-              Icon(Icons.groups_2_outlined, size: 16, color: scheme.primary),
+              Icon(Icons.forum_outlined, size: 16, color: scheme.primary),
               const SizedBox(width: AppSpacing.xs),
               Expanded(
                 child: Row(
@@ -212,21 +210,18 @@ class _TopicsPageState extends State<TopicsPage> {
                         ),
                       ),
                     ),
-                    if (groups.isNotEmpty ||
-                        satelliteDialogs.isNotEmpty ||
-                        unassigned.isNotEmpty) ...[
+                    if (groups.isNotEmpty) ...[
                       const SizedBox(width: AppSpacing.xs),
-                      _CountBadge(
-                        count:
-                            groups.length +
-                            satelliteDialogs.length +
-                            unassigned.length,
-                      ),
+                      _CountBadge(count: groups.length),
                     ],
                   ],
                 ),
               ),
-              _CreateTopicButton(onCreate: _showCreateDialog),
+              _CompactIconButton(
+                icon: Icons.add_rounded,
+                tooltip: '新建任务群',
+                onPressed: () => _showCreateDialog(ChatTopicKind.group),
+              ),
               if (widget.onClose != null)
                 _CompactIconButton(
                   icon: Icons.close_rounded,
@@ -260,38 +255,6 @@ class _TopicsPageState extends State<TopicsPage> {
               else
                 for (final topic in groups)
                   _buildGroupTile(context, topic, selected),
-              const SizedBox(height: AppSpacing.md),
-              _SectionLabel(label: '最近对话', count: recentFive.length),
-              if (recentFive.isEmpty)
-                const _GroupHint(text: '暂无最近会话。')
-              else
-                for (final topic in recentFive)
-                  _buildGroupTile(
-                    context,
-                    topic,
-                    selected,
-                    runBadge: chatRunStateLabel(topic.run?.state ?? ''),
-                    runActive: topic.run?.isActive ?? false,
-                  ),
-              const SizedBox(height: AppSpacing.md),
-              _SectionLabel(label: '实例', count: instanceIds.length),
-              if (instanceIds.isEmpty && unassigned.isEmpty)
-                const _GroupHint(text: '还没有分身会话：新建时选实例与动作，或建分身控制器会话。')
-              else ...[
-                for (final instanceId in instanceIds)
-                  _buildInstanceSection(
-                    context,
-                    instanceId,
-                    byInstance[instanceId]!,
-                    selected,
-                  ),
-                if (unassigned.isNotEmpty) ...[
-                  const SizedBox(height: AppSpacing.xs),
-                  _SectionLabel(label: '未归属实例', count: unassigned.length),
-                  for (final topic in unassigned)
-                    _buildGroupTile(context, topic, selected),
-                ],
-              ],
             ],
           ),
         ),
@@ -299,52 +262,435 @@ class _TopicsPageState extends State<TopicsPage> {
     );
   }
 
-  /// 实例分组小节：实例名（拿不到就显示短 id）+ 该实例下的会话。
-  Widget _buildInstanceSection(
+  /// 分身对话左侧三级树：在线/离线分身 → 智能应用 → 会话。
+  ///
+  /// 已安装应用彩色可点，未安装灰色；离线分身折叠置灰，但历史会话可进入只读。
+  Widget _buildSatelliteNavigation(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final devices = <ChatDeviceStatus>[
+      for (final device in widget.service.devices)
+        if (device.isSatellite) device,
+    ];
+    final online =
+        <ChatDeviceStatus>[
+          for (final device in devices)
+            if (device.online) device,
+        ]..sort((a, b) {
+          final bySeen = b.lastSeenAt.compareTo(a.lastSeenAt);
+          return bySeen != 0 ? bySeen : a.name.compareTo(b.name);
+        });
+    final offline = <ChatDeviceStatus>[
+      for (final device in devices)
+        if (!device.online) device,
+    ]..sort((a, b) => a.name.compareTo(b.name));
+    final smartApps = _smartApps(context);
+    final byInstanceApp = <String, Map<String, List<ChatTopic>>>{};
+    for (final topic in widget.service.topics) {
+      if (!topic.isComplex || topic.instanceId.isEmpty) {
+        continue;
+      }
+      byInstanceApp
+          .putIfAbsent(topic.instanceId, () => <String, List<ChatTopic>>{})
+          .putIfAbsent(topic.appId, () => <ChatTopic>[])
+          .add(topic);
+    }
+    final selected = widget.selectedTopicId;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.md,
+            AppSpacing.sm,
+            AppSpacing.xs,
+            AppSpacing.xs,
+          ),
+          child: Row(
+            children: [
+              Icon(
+                Icons.devices_other_outlined,
+                size: 16,
+                color: scheme.primary,
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        '分身',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: AppTextSizes.title,
+                          fontWeight: FontWeight.w700,
+                          color: scheme.onSurface,
+                        ),
+                      ),
+                    ),
+                    if (online.isNotEmpty) ...[
+                      const SizedBox(width: AppSpacing.xs),
+                      _CountBadge(count: online.length),
+                    ],
+                  ],
+                ),
+              ),
+              _CompactIconButton(
+                icon: Icons.add_rounded,
+                tooltip: '新建会话',
+                onPressed: () => _showTopicDialog(kind: ChatTopicKind.complex),
+              ),
+              if (widget.onClose != null)
+                _CompactIconButton(
+                  icon: Icons.close_rounded,
+                  tooltip: '关闭会话',
+                  onPressed: widget.onClose!,
+                ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.sm,
+              AppSpacing.xs,
+              AppSpacing.sm,
+              AppSpacing.sm,
+            ),
+            children: [
+              _SectionLabel(label: '在线分身', count: online.length),
+              if (online.isEmpty)
+                const _GroupHint(text: '没有在线分身：请先在终端页配对或启动分身。')
+              else
+                for (final device in online)
+                  _buildSatelliteDevice(
+                    context,
+                    device,
+                    smartApps,
+                    byInstanceApp,
+                    selected,
+                  ),
+              const SizedBox(height: AppSpacing.md),
+              _SectionLabel(label: '离线分身', count: offline.length),
+              if (offline.isEmpty)
+                const _GroupHint(text: '没有离线分身。')
+              else
+                for (final device in offline)
+                  _buildSatelliteDevice(
+                    context,
+                    device,
+                    smartApps,
+                    byInstanceApp,
+                    selected,
+                  ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// 应用目录里的全部智能应用（按 id 去重取最新版）。
+  List<ManagedApp> _smartApps(BuildContext context) {
+    final store = AppScope.maybeOf(context)?.appCatalog;
+    if (store == null) {
+      return const <ManagedApp>[];
+    }
+    final latest = <String, ManagedApp>{};
+    for (final definition in store.libraryLatest) {
+      if (definition.kind != AppKind.smart) {
+        continue;
+      }
+      latest[definition.id] = managedAppView(definition);
+    }
+    final apps = latest.values.toList();
+    apps.sort((a, b) => a.name.compareTo(b.name));
+    return apps;
+  }
+
+  bool _instanceExpanded(ChatDeviceStatus device) {
+    return _instanceToggle['i:${device.slotId}'] ?? device.online;
+  }
+
+  void _toggleInstance(ChatDeviceStatus device) {
+    setState(() {
+      _instanceToggle['i:${device.slotId}'] = !_instanceExpanded(device);
+    });
+  }
+
+  bool _appExpanded(ChatDeviceStatus device, String appId) {
+    return _expandedApps.contains('${device.slotId}::$appId');
+  }
+
+  void _toggleApp(ChatDeviceStatus device, String appId) {
+    setState(() {
+      final key = '${device.slotId}::$appId';
+      if (!_expandedApps.remove(key)) {
+        _expandedApps.add(key);
+      }
+    });
+  }
+
+  /// 一个分身节点：名称 + 平台/安装数，展开后是该分身的智能应用。
+  Widget _buildSatelliteDevice(
     BuildContext context,
-    String instanceId,
-    List<ChatTopic> topics,
+    ChatDeviceStatus device,
+    List<ManagedApp> smartApps,
+    Map<String, Map<String, List<ChatTopic>>> byInstanceApp,
     String? selected,
   ) {
-    final shortId = instanceId.length > 12
-        ? '${instanceId.substring(0, 12)}…'
-        : instanceId;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+    final scheme = Theme.of(context).colorScheme;
+    final expanded = _instanceExpanded(device);
+    // 已安装：实例上报的 apps 为准；旧服务端 / 旧 worker 没上报快照时，
+    // 退回该实例已开放的可对话动作（有动作必然已安装且具备执行能力）。
+    final installed = <String>{
+      for (final app in device.apps)
+        if (app.appId.isNotEmpty) app.appId,
+      for (final action in remoteAppSessionActionsOf(device))
+        if (action.id.split('.').first.isNotEmpty) action.id.split('.').first,
+    };
+    final catalog = <String, ManagedApp>{
+      for (final app in smartApps) app.id: app,
+    };
+    final appIds =
+        <String>{
+          for (final app in smartApps)
+            if (_supportsPlatform(app, device.platform)) app.id,
+          ...installed,
+        }.toList()..sort((a, b) {
+          final an = catalog[a]?.name ?? a;
+          final bn = catalog[b]?.name ?? b;
+          return an.compareTo(bn);
+        });
+    final appTopics =
+        byInstanceApp[device.slotId] ?? const <String, List<ChatTopic>>{};
+    final installedSmartCount = appIds
+        .where((id) => installed.contains(id) && catalog.containsKey(id))
+        .length;
+    return Container(
+      margin: const EdgeInsets.only(bottom: AppSpacing.xs),
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.4)),
+      ),
+      clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.sm,
-              vertical: 2,
+          InkWell(
+            onTap: () => _toggleInstance(device),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.sm,
+                vertical: AppSpacing.xs,
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.devices_other_rounded,
+                    size: 18,
+                    color: device.online
+                        ? scheme.primary
+                        : scheme.onSurfaceVariant.withValues(alpha: 0.5),
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          device.name.isEmpty ? device.slotId : device.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: AppTextSizes.body,
+                            fontWeight: FontWeight.w600,
+                            color: device.online
+                                ? scheme.onSurface
+                                : scheme.onSurfaceVariant.withValues(
+                                    alpha: 0.6,
+                                  ),
+                          ),
+                        ),
+                        const SizedBox(height: 1),
+                        Text(
+                          [
+                            if (device.platform.isNotEmpty) device.platform,
+                            if (device.online)
+                              '已装 $installedSmartCount 个智能应用'
+                            else
+                              '离线 · 仅可查看历史',
+                          ].join(' · '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: AppTextSizes.caption,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    expanded
+                        ? Icons.expand_less_rounded
+                        : Icons.expand_more_rounded,
+                    size: 18,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (expanded)
+            for (final appId in appIds)
+              _buildSatelliteApp(
+                context,
+                device,
+                appId,
+                catalog[appId],
+                installed.contains(appId),
+                appTopics[appId] ?? const <ChatTopic>[],
+                selected,
+              ),
+        ],
+      ),
+    );
+  }
+
+  bool _supportsPlatform(ManagedApp app, String platform) {
+    if (platform.isEmpty) {
+      return true;
+    }
+    final supported = app.supportedPlatforms;
+    return supported.isEmpty || supported.contains(platform);
+  }
+
+  Widget _buildSatelliteApp(
+    BuildContext context,
+    ChatDeviceStatus device,
+    String appId,
+    ManagedApp? app,
+    bool installed,
+    List<ChatTopic> topics,
+    String? selected,
+  ) {
+    final scheme = Theme.of(context).colorScheme;
+    final expanded = installed && _appExpanded(device, appId);
+    final name = app?.name ?? appId;
+    final dimmed = !installed;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        InkWell(
+          onTap: () {
+            if (!installed) {
+              context.showAppMessage('该分身未安装「$name」');
+              return;
+            }
+            _toggleApp(device, appId);
+          },
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.lg,
+              AppSpacing.xs,
+              AppSpacing.xs,
+              AppSpacing.xs,
             ),
             child: Row(
               children: [
                 Icon(
-                  Icons.devices_other_outlined,
-                  size: 13,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  Icons.smart_toy_outlined,
+                  size: 15,
+                  color: dimmed
+                      ? scheme.onSurfaceVariant.withValues(alpha: 0.45)
+                      : scheme.primary,
                 ),
                 const SizedBox(width: AppSpacing.xs),
                 Expanded(
                   child: Text(
-                    shortId,
+                    name,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: AppTextSizes.small,
-                      fontWeight: FontWeight.w600,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      color: dimmed
+                          ? scheme.onSurfaceVariant.withValues(alpha: 0.5)
+                          : scheme.onSurface,
                     ),
                   ),
                 ),
+                if (topics.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 2),
+                    child: _CountBadge(count: topics.length),
+                  ),
+                if (installed && device.online)
+                  _CompactIconButton(
+                    icon: Icons.add_rounded,
+                    tooltip: '新建「$name」会话',
+                    onPressed: () => _createSatelliteTopic(device, appId),
+                  ),
+                if (installed)
+                  Icon(
+                    expanded
+                        ? Icons.expand_less_rounded
+                        : Icons.expand_more_rounded,
+                    size: 16,
+                    color: scheme.onSurfaceVariant,
+                  )
+                else
+                  Icon(
+                    Icons.block_rounded,
+                    size: 14,
+                    color: scheme.onSurfaceVariant.withValues(alpha: 0.4),
+                  ),
               ],
             ),
           ),
-          for (final topic in topics) _buildGroupTile(context, topic, selected),
+        ),
+        if (expanded) ...[
+          if (topics.isEmpty)
+            const Padding(
+              padding: EdgeInsets.fromLTRB(
+                AppSpacing.xl,
+                0,
+                AppSpacing.sm,
+                AppSpacing.xs,
+              ),
+              child: _GroupHint(text: '还没有会话，点 + 新建。'),
+            )
+          else
+            for (final topic in topics)
+              Padding(
+                padding: const EdgeInsets.only(left: AppSpacing.lg),
+                child: _buildGroupTile(
+                  context,
+                  topic,
+                  selected,
+                  runBadge: chatRunStateLabel(topic.run?.state ?? ''),
+                  runActive: topic.run?.isActive ?? false,
+                ),
+              ),
         ],
-      ),
+      ],
+    );
+  }
+
+  Future<void> _createSatelliteTopic(
+    ChatDeviceStatus device,
+    String appId,
+  ) async {
+    if (!device.online) {
+      context.showAppMessage('分身离线，仅可查看历史');
+      return;
+    }
+    await _showTopicDialog(
+      kind: ChatTopicKind.complex,
+      initialTerminalId: device.terminalId,
+      initialAppId: appId,
     );
   }
 
@@ -904,7 +1250,15 @@ class _TopicsPageState extends State<TopicsPage> {
   ///
   /// 工程选项在弹窗打开之后才去读：读清单要打网络和 Git，等它回来再弹窗，
   /// 「点新建」就会像卡住好几秒。弹窗里用「正在读取工程…」占位。
-  Future<void> _showTopicDialog({ChatTopic? topic, String? kind}) async {
+  ///
+  /// [initialTerminalId] / [initialAppId] 只在新建时使用：分身对话里点某个
+  /// 已安装应用的 +，表单直接落到该分身与该应用，不让用户再选一遍。
+  Future<void> _showTopicDialog({
+    ChatTopic? topic,
+    String? kind,
+    String? initialTerminalId,
+    String? initialAppId,
+  }) async {
     final formKind = topic?.kind ?? kind ?? ChatTopicKind.group;
     final result = await showDialog<_TopicFormResult>(
       context: context,
@@ -914,6 +1268,8 @@ class _TopicsPageState extends State<TopicsPage> {
         optionsLoader: widget.loadProjectOptions,
         kind: formKind,
         existing: topic,
+        initialTerminalId: initialTerminalId,
+        initialAppId: initialAppId,
       ),
     );
     if (result == null || !mounted) {
@@ -1342,12 +1698,20 @@ class _TopicFormDialog extends StatefulWidget {
     required this.kind,
     this.existing,
     this.optionsLoader,
+    this.initialTerminalId,
+    this.initialAppId,
   });
 
   final ChatController service;
   final List<TopicProjectOption> options;
   final String kind;
   final ChatTopic? existing;
+
+  /// 新建时的预选执行终端（分身对话里从某个应用节点进入）。
+  final String? initialTerminalId;
+
+  /// 新建时的预选应用。
+  final String? initialAppId;
 
   /// 工程选项的异步来源：给了就在弹窗打开后后台读，不阻塞弹窗出现。
   final Future<List<TopicProjectOption>> Function()? optionsLoader;
@@ -1360,7 +1724,7 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
   late final TextEditingController _name = TextEditingController(
     text: widget.existing?.name ?? '',
   );
-  late String _appId = widget.existing?.appId ?? '';
+  late String _appId = widget.existing?.appId ?? widget.initialAppId ?? '';
   late String _actionId = widget.existing?.actionId ?? '';
   late String _projectId = widget.existing?.projectId ?? '';
   late final Map<String, dynamic> _invokeArgs = <String, dynamic>{
@@ -1370,7 +1734,7 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
       widget.existing?.isComplex == true &&
           widget.existing!.participants.isNotEmpty
       ? widget.existing!.participants.first
-      : '';
+      : (widget.initialTerminalId ?? '');
   late final Set<String> _participants = <String>{
     ...?widget.existing?.participants,
     // 任务群新建时默认勾上自己：至少要有一个参与终端。

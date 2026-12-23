@@ -31,6 +31,7 @@ void main() {
     expect(byId[NavSectionId.reminders]!.title, '提醒');
     expect(byId[NavSectionId.terminalPlatforms]!.title, '分身');
     expect(byId[NavSectionId.cloud]!.title, '智能对话');
+    expect(byId[NavSectionId.satelliteDialog]!.title, '分身对话');
     expect(byId[NavSectionId.cloudRooms]!.title, '用户聊天室');
     expect(byId[NavSectionId.groupPosts]!.title, '组团信息');
     expect(byId[NavSectionId.brain]!.title, '智能代理');
@@ -56,6 +57,7 @@ void main() {
     };
     expect(accountGated, {
       NavSectionId.cloud,
+      NavSectionId.satelliteDialog,
       NavSectionId.cloudRooms,
       NavSectionId.groupPosts,
     });
@@ -93,6 +95,7 @@ void main() {
     }
     for (final id in <NavSectionId>[
       NavSectionId.cloud,
+      NavSectionId.satelliteDialog,
       NavSectionId.cloudRooms,
       NavSectionId.groupPosts,
       NavSectionId.brain,
