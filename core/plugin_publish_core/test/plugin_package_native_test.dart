@@ -20,8 +20,9 @@ void main() {
     await exe.writeAsBytes(List<int>.filled(64, 1));
     final expected = sha256.convert(await exe.readAsBytes()).toString();
 
-    await File(p.join(root.path, 'main.js'))
-        .writeAsString('globalThis.pluginUi = { render() { return null; } };');
+    await File(p.join(root.path, 'main.js')).writeAsString(
+      'globalThis.pluginUi = { render() { return ui.column({}, []); } };',
+    );
     await File(p.join(root.path, 'manifest.json')).writeAsString(
       jsonEncode(<String, Object?>{
         'schemaVersion': 1,

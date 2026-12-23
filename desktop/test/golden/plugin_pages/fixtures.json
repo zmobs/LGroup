@@ -1,0 +1,358 @@
+{
+  "com.dobuilder.cleaner": {
+    "state": {
+      "totalLabel": "1.2 GB",
+      "availableCount": 6,
+      "progress": 0.42,
+      "scanning": false,
+      "cleaning": false,
+      "categories": [
+        {
+          "id": "temp",
+          "name": "临时文件",
+          "bytes": 536870912,
+          "fileCount": 128,
+          "adminLabel": "普通",
+          "statusLabel": "可清理",
+          "available": true
+        },
+        {
+          "id": "update",
+          "name": "系统更新缓存",
+          "bytes": 402653184,
+          "fileCount": 32,
+          "adminLabel": "需管理员",
+          "statusLabel": "可清理",
+          "available": true
+        },
+        {
+          "id": "recycle",
+          "name": "回收站",
+          "bytes": 268435456,
+          "fileCount": 12,
+          "adminLabel": "普通",
+          "statusLabel": "可清理",
+          "available": true
+        }
+      ]
+    },
+    "form": {
+      "selected": ["temp"]
+    }
+  },
+  "com.dobuilder.deepseek_peak": {
+    "state": {
+      "holidaySummary": "2026 年法定节假日数据已更新（共 11 天假期）。",
+      "holidayHint": "下次自动检查：2026-01-01"
+    },
+    "form": {
+      "offPeakColor": "047857",
+      "peakColor": "B45309"
+    }
+  },
+  "com.dobuilder.hosts": {
+    "state": {
+      "filePath": "C:\\Windows\\System32\\drivers\\etc\\hosts",
+      "count": 3,
+      "enabledCount": 2,
+      "elevatedLabel": "管理员",
+      "entries": [
+        {
+          "lineIndex": 10,
+          "ip": "127.0.0.1",
+          "hostnameText": "localhost",
+          "hostnames": ["localhost"],
+          "comment": "本机回环",
+          "statusLabel": "已启用",
+          "enabled": true
+        },
+        {
+          "lineIndex": 11,
+          "ip": "192.168.1.10",
+          "hostnameText": "nas.local",
+          "hostnames": ["nas.local"],
+          "comment": "家庭 NAS",
+          "statusLabel": "已启用",
+          "enabled": true
+        },
+        {
+          "lineIndex": 12,
+          "ip": "10.0.0.5",
+          "hostnameText": "dev.local",
+          "hostnames": ["dev.local", "api.dev.local"],
+          "comment": "本地开发",
+          "statusLabel": "已停用",
+          "enabled": false
+        }
+      ]
+    },
+    "form": {
+      "view": "entries",
+      "text": "127.0.0.1 localhost\n192.168.1.10 nas.local\n# 10.0.0.5 dev.local",
+      "addOpen": false,
+      "editOpen": false,
+      "add": {"ip": "", "hostnames": "", "comment": ""},
+      "edit": {"ip": "", "hostnames": "", "comment": ""}
+    }
+  },
+  "com.dobuilder.keyboard_music": {
+    "state": {
+      "running": false,
+      "captureSession": "",
+      "playing": false,
+      "runId": "",
+      "statusText": "未开始",
+      "statusTone": "secondary",
+      "diagnosticsText": "开启捕获后这里显示钩子心跳。"
+    },
+    "form": {
+      "style": "marimba",
+      "volume": 75,
+      "song": "scale"
+    }
+  },
+  "com.dobuilder.motto": {
+    "state": {},
+    "form": {
+      "mottos": ["把复杂留给自己，把简单留给用户。", "知进退，明得失"],
+      "intervalSeconds": 8,
+      "fontFamily": "KaiTi",
+      "fontSize": 32
+    }
+  },
+  "com.dobuilder.network": {
+    "state": {
+      "publicIp": "203.0.113.42",
+      "publicSummary": "中国 · 浙江",
+      "publicSource": "ipapi.co",
+      "publicError": "",
+      "historyCount": 2,
+      "history": [
+        {
+          "ip": "203.0.113.42",
+          "time": "12-23 10:20",
+          "summary": "中国 · 浙江"
+        },
+        {
+          "ip": "198.51.100.8",
+          "time": "12-22 18:05",
+          "summary": "中国 · 上海"
+        }
+      ],
+      "local": [
+        {"name": "WLAN", "address": "192.168.1.20", "type": "IPv4", "loopback": ""},
+        {"name": "以太网", "address": "10.0.0.12", "type": "IPv4", "loopback": ""}
+      ],
+      "localError": ""
+    },
+    "form": {}
+  },
+  "com.dobuilder.opencode": {
+    "state": {
+      "summary": "5 小时额度已用 42%，本周已用 18%。",
+      "locations": [
+        {
+          "label": "配置目录",
+          "bytes": 12582912,
+          "path": "C:\\Users\\Administrator\\AppData\\Roaming\\opencode",
+          "note": "可安全清理"
+        },
+        {
+          "label": "缓存目录",
+          "bytes": 48234496,
+          "path": "C:\\Users\\Administrator\\AppData\\Local\\opencode\\cache",
+          "note": "清理后需要重新下载"
+        }
+      ]
+    },
+    "form": {
+      "apiKey": "",
+      "customPaths": "",
+      "reinstallCommand": "npm i -g opencode-ai@latest",
+      "uninstall": false
+    }
+  },
+  "com.dobuilder.qr_code": {
+    "state": {},
+    "form": {
+      "text": "https://example.com/docs"
+    }
+  },
+  "com.dobuilder.server_manager": {
+    "state": {
+      "machine": {
+        "hostname": "srv-01",
+        "os": "Debian 12",
+        "arch": "amd64",
+        "cpus": "4",
+        "memoryTotal": "8 GB",
+        "memoryAvailable": "3.2 GB",
+        "diskFree": "42 GB"
+      },
+      "version": "1.2.0",
+      "apps": [
+        {
+          "id": "billing",
+          "name": "Billing API",
+          "status": "running",
+          "port": 8080,
+          "currentVersion": 3
+        },
+        {
+          "id": "reports",
+          "name": "Reports",
+          "status": "stopped",
+          "port": 8081,
+          "currentVersion": 2
+        }
+      ],
+      "lastJson": "{\"ok\":true}",
+      "lastKey": "",
+      "lastKeyVersion": "",
+      "logs": {"output": "service billing: active (running)"}
+    },
+    "form": {
+      "serverUrl": "https://192.168.1.10:8443",
+      "appId": "admin",
+      "key": "",
+      "keyVersion": 1,
+      "insecureTls": false,
+      "timeoutSeconds": 15,
+      "createId": "",
+      "createName": "",
+      "createPort": 0,
+      "targetId": "",
+      "keepData": false,
+      "revokePrevious": false
+    }
+  },
+  "com.dobuilder.sqlite_editor": {
+    "state": {
+      "open": false,
+      "pickedPath": "",
+      "sessionId": "",
+      "dbPath": "",
+      "tableCount": 0,
+      "tables": [],
+      "columns": [],
+      "rows": [],
+      "page": 0,
+      "pageCount": 0,
+      "total": 0,
+      "hasPrev": false,
+      "hasNext": false,
+      "hasRowid": false,
+      "table": "",
+      "sqlRows": [],
+      "sqlColumns": [],
+      "sqlResultLabel": ""
+    },
+    "form": {
+      "sql": "SELECT * FROM sqlite_master LIMIT 20",
+      "addOpen": false,
+      "editOpen": false,
+      "row": {}
+    }
+  },
+  "com.dobuilder.startup": {
+    "state": {
+      "count": 3,
+      "enabledCount": 2,
+      "items": [
+        {
+          "name": "LGroup",
+          "displayCommand": "\"C:\\App\\lgroup.exe\" --startup",
+          "sourceLabel": "注册表 Run",
+          "enabledLabel": "已启用",
+          "enabled": true,
+          "command": "\"C:\\App\\lgroup.exe\" --startup",
+          "kind": "registry",
+          "scope": "currentUser",
+          "location": "HKCU",
+          "approvedLocation": "",
+          "filePath": "C:\\App\\lgroup.exe"
+        },
+        {
+          "name": "云盘同步",
+          "displayCommand": "\"C:\\Cloud\\sync.exe\" --silent",
+          "sourceLabel": "启动文件夹",
+          "enabledLabel": "已启用",
+          "enabled": true,
+          "command": "\"C:\\Cloud\\sync.exe\" --silent",
+          "kind": "startupFolder",
+          "scope": "currentUser",
+          "location": "Startup",
+          "approvedLocation": "",
+          "filePath": "C:\\Cloud\\sync.exe"
+        },
+        {
+          "name": "旧工具",
+          "displayCommand": "\"C:\\Tools\\legacy.exe\"",
+          "sourceLabel": "注册表 Run",
+          "enabledLabel": "已停用",
+          "enabled": false,
+          "command": "\"C:\\Tools\\legacy.exe\"",
+          "kind": "registry",
+          "scope": "currentUser",
+          "location": "HKCU",
+          "approvedLocation": "",
+          "filePath": "C:\\Tools\\legacy.exe"
+        }
+      ]
+    },
+    "form": {
+      "addOpen": false,
+      "addName": "",
+      "addCommand": "",
+      "addScope": "currentUser"
+    }
+  },
+  "com.dobuilder.system_info": {
+    "state": {},
+    "form": {
+      "intervalSeconds": 5
+    }
+  },
+  "com.dobuilder.web_bookmarks": {
+    "state": {
+      "count": 3,
+      "groupCount": 2,
+      "rows": [
+        {
+          "rowKey": "1",
+          "id": "1",
+          "isHeader": false,
+          "hasIcon": false,
+          "title": "LGroup 文档",
+          "url": "https://example.com/docs",
+          "label": "LGroup 文档"
+        },
+        {
+          "rowKey": "2",
+          "id": "2",
+          "isHeader": false,
+          "hasIcon": false,
+          "title": "Flutter",
+          "url": "https://flutter.dev",
+          "label": "Flutter"
+        },
+        {
+          "rowKey": "3",
+          "id": "3",
+          "isHeader": false,
+          "hasIcon": false,
+          "title": "GitHub",
+          "url": "https://github.com",
+          "label": "GitHub"
+        }
+      ]
+    },
+    "form": {
+      "editOpen": false,
+      "editId": "",
+      "title": "",
+      "url": "",
+      "group": ""
+    }
+  }
+}

@@ -168,6 +168,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  lgroup_plugin_ui_runtime:
+    dependency: "direct main"
+    description:
+      path: "../plugin_ui_runtime"
+      relative: true
+    source: path
+    version: "0.1.0"
   logging:
     dependency: transitive
     description:

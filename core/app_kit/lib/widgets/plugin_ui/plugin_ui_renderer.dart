@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -319,36 +319,42 @@ class PluginUiRenderer extends StatelessWidget {
     final background = pluginHexColor(
       controller.resolveBoundValue(_props['background']),
     );
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        color: background ?? scheme.surfaceContainerLow,
+    // section 用 Material 承载背景：内部可能放 CheckboxListTile / SwitchListTile，
+    // 需要最近的 Material 祖先来绘制水波纹；Container/DecoratedBox 会触发断言
+    // 并让点击反馈失效。
+    return Material(
+      color: background ?? scheme.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadii.md),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Text(
-            title,
-            style: TextStyle(
-              fontSize: AppTextSizes.titleLarge,
-              fontWeight: FontWeight.w600,
-              color: scheme.onSurface,
-            ),
-          ),
-          if (description != null && description.isNotEmpty) ...<Widget>[
-            const SizedBox(height: AppSpacing.xxs),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
             Text(
-              description,
+              title,
               style: TextStyle(
-                fontSize: AppTextSizes.small,
-                color: scheme.onSurfaceVariant,
+                fontSize: AppTextSizes.titleLarge,
+                fontWeight: FontWeight.w600,
+                color: scheme.onSurface,
               ),
             ),
+            if (description != null && description.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.xxs),
+              Text(
+                description,
+                style: TextStyle(
+                  fontSize: AppTextSizes.small,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+            const SizedBox(height: AppSpacing.sm),
+            ..._withVerticalGaps(children, gap),
           ],
-          const SizedBox(height: AppSpacing.sm),
-          ..._withVerticalGaps(children, gap),
-        ],
+        ),
       ),
     );
   }

@@ -25,24 +25,15 @@ if (-not (Test-Path -LiteralPath $cli)) {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
-# 脚本 UI（uiKind=script）只校验 manifest + main.js 存在是不够的：真正的
-# 组件树要跑过 onLoad + render 才能发现非法 token / 越界数值。这里在发布前
-# 用与客户端同一套协议校验器跑一遍，任意插件失败就终止发布。
-if (-not $SkipUiRenderCheck) {
-    if (-not (Get-Command flutter -ErrorAction SilentlyContinue)) {
-        throw '脚本 UI render 校验需要 Flutter；没有 Flutter 时用 -SkipUiRenderCheck 显式跳过'
-    }
-    $env:DOBUILDER_PLUGIN_SOURCE_ROOT = (Resolve-Path -LiteralPath $PluginRoot).Path
-    $env:DOBUILDER_SCRIPT_UI_RENDER_REQUIRED = '1'
-    Write-Host '==> 脚本 UI render 校验'
-    Push-Location $root
-    try {
-        flutter test test/plugin_script_ui_render_test.dart
-        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    }
-    finally {
-        Pop-Location
-    }
+# 脚本 UI 的 render 校验已经内置在 pluginctl 的 loadPluginPackage 里：
+# 每个插件 validate / pack / ship 时真实执行 onLoad + render。这里只负责把
+# 显式跳过开关翻译成环境变量，避免调用方各自记一套参数。
+if ($SkipUiRenderCheck) {
+    $env:DOBUILDER_SKIP_SCRIPT_UI_RENDER = '1'
+    Write-Warning '已显式跳过脚本 UI render 校验（DOBUILDER_SKIP_SCRIPT_UI_RENDER=1）'
+}
+else {
+    Remove-Item Env:\DOBUILDER_SKIP_SCRIPT_UI_RENDER -ErrorAction SilentlyContinue
 }
 
 $token = $env:DOBUILDER_MARKET_ADMIN_TOKEN

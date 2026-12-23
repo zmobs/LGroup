@@ -6,6 +6,7 @@ import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:path/path.dart' as p;
 
 import 'errors.dart';
+import 'script_ui_check.dart';
 
 /// 一个通过本地校验的插件包（manifest + 已解析的 UI 文档 + 原始 JSON）。
 final class PluginPackageInfo {
@@ -14,6 +15,7 @@ final class PluginPackageInfo {
     required this.ui,
     required this.manifestJson,
     required this.uiJson,
+    this.renderChecked = false,
   });
 
   final PluginManifest manifest;
@@ -25,12 +27,18 @@ final class PluginPackageInfo {
   /// 脚本 UI 的 `uiJson` 是空对象，manifest 才是入口。
   final Map<String, Object?> manifestJson;
   final Map<String, Object?> uiJson;
+
+  /// 脚本 UI 是否真实执行过 render 并过了协议校验。
+  final bool renderChecked;
 }
 
 /// 用与客户端同一套 `plugin_core` 规则读取并校验插件目录。
 ///
 /// 失败抛 [PluginPublishException]（`exitCode=8`），消息可直接展示。
-Future<PluginPackageInfo> loadPluginPackage(Directory directory) async {
+Future<PluginPackageInfo> loadPluginPackage(
+  Directory directory, {
+  bool? skipScriptUiRender,
+}) async {
   final manifestFile = File(p.join(directory.path, 'manifest.json'));
   if (!await manifestFile.exists()) {
     throw PluginPublishException(
@@ -68,6 +76,7 @@ Future<PluginPackageInfo> loadPluginPackage(Directory directory) async {
   }
   PluginUiDocument? ui;
   Map<String, Object?> uiJson = const <String, Object?>{};
+  var renderChecked = false;
   if (manifest.uiKind == PluginUiKind.script) {
     final runtimePath = manifest.runtimePath;
     if (runtimePath == null) {
@@ -77,12 +86,24 @@ Future<PluginPackageInfo> loadPluginPackage(Directory directory) async {
         exitCode: 8,
       );
     }
-    if (!await File(p.join(directory.path, runtimePath)).exists()) {
+    final scriptFile = File(p.join(directory.path, runtimePath));
+    if (!await scriptFile.exists()) {
       throw PluginPublishException(
         '缺少脚本入口 $runtimePath',
         code: 'plugin_invalid',
         exitCode: 8,
       );
+    }
+    final skip =
+        skipScriptUiRender ??
+        Platform.environment['DOBUILDER_SKIP_SCRIPT_UI_RENDER'] == '1';
+    if (!skip) {
+      await checkScriptUiRender(
+        pluginId: manifest.id,
+        source: await scriptFile.readAsString(),
+        allowedActions: <String>{...manifest.uses, ...manifest.scriptActions},
+      );
+      renderChecked = true;
     }
   } else {
     if (uiPath == null) {
@@ -160,6 +181,7 @@ Future<PluginPackageInfo> loadPluginPackage(Directory directory) async {
     ui: ui,
     manifestJson: publishedManifest,
     uiJson: uiJson,
+    renderChecked: renderChecked,
   );
 }
 

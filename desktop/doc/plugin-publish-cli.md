@@ -78,9 +78,9 @@ pluginctl validate ./plugins/com.example.demo
 pluginctl ship ./plugins/com.example.demo --version 1.0.0
 ```
 
-> `validate` 只查 manifest 与入口文件存在，不执行脚本 render。`uiKind: "script"`
-> 的插件发布前必须再跑 `desktop/test/plugin_script_ui_render_test.dart`（真实执行
-> `onLoad` + `render` 并过协议校验）；`scripts/publish_official_plugins.ps1` 已内置。
+> `uiKind: "script"` 的 `validate / pack / ship` 会真实执行 `onLoad` + `render`
+> 并过协议校验，需要本机 Node（`NODE_EXE` 可覆盖）。缺 Node 会直接失败；应急跳过
+> 用 `DOBUILDER_SKIP_SCRIPT_UI_RENDER=1`（官方发布脚本为 `-SkipUiRenderCheck`）。
 
 需要把源码托管到 GitHub（例如原生构建插件、或协作/版本管理）时再建远端：
 

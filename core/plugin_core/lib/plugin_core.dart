@@ -12,6 +12,7 @@ export 'src/manifest.dart';
 export 'src/package_validator.dart';
 export 'src/permission_policy.dart';
 export 'src/plugin_access.dart';
+export 'src/script_ui_harness.dart';
 export 'src/sdk_assets.dart';
 export 'src/semver.dart';
 export 'src/ui_document.dart';

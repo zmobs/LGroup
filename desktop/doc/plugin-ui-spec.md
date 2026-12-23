@@ -804,7 +804,8 @@ abstract class PluginConfigStore {
 2. **系统能力留宿主**：文件选择、SQLite、注册表、hosts 写入、提权等继续通过宿主动作 + `uses` + 权限声明暴露，DSL 只声明与展示，不开放原始 fs/process。
 3. **实时/原生交互不硬迁**：全局键盘钩子、实时按键流、音频、动画等不进入声明式界面职责。
 4. **只增不改**：新增节点/属性必须可选，沿用 §13 版本策略；每个新组件同时更新 `ui_schema.dart`、校验器、渲染器、组件测试与渲染测试。
-5. **复用边界**：涉及新权限 id 时同步更新 `doc/plugin-marketplace-plan.md#4.3` 与能力文档。
+5. **页面级视觉基线**：官方插件主页面改动必须同步更新 `desktop/test/goldens/plugin_pages/<id>.png`；新增插件默认纳入 `plugin_pages_golden_test.dart`（仅 Windows 维护，Ahem 字体，覆盖布局/颜色/间距，不覆盖字形）。更新命令：`cd desktop && flutter test --update-goldens test/plugin_pages_golden_test.dart`。
+6. **复用边界**：涉及新权限 id 时同步更新 `doc/plugin-marketplace-plan.md#4.3` 与能力文档。
 
 ### 15.2 第一层：通用 UI 原语
 

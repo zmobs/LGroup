@@ -142,13 +142,16 @@ Future<int> runPluginPublishCli(
             'data': <String, Object?>{
               'plugin': package.manifest.toJson(),
               'uiOk': true,
+              'renderOk': package.renderChecked,
             },
           }),
         );
       } else {
         stdoutSink.writeln(
           '✓ ${package.manifest.name} ${package.manifest.version}'
-          '（${package.manifest.id}）：manifest / ui 校验通过',
+          '（${package.manifest.id}）：'
+          '${package.renderChecked ? 'manifest / ui / render' : 'manifest / ui'}'
+          ' 校验通过',
         );
       }
       return exitOk;
@@ -696,7 +699,8 @@ void _printHuman(String? command, Object? data, StringSink out) {
       if (plugin is Map) {
         out.writeln(
           '✓ ${plugin['name']} ${plugin['version']}（${plugin['id']}）'
-          '：manifest / ui 校验通过',
+          '：${map['renderOk'] == true ? 'manifest / ui / render' : 'manifest / ui'}'
+          ' 校验通过',
         );
       } else {
         out.writeln('✓ 插件包校验通过');

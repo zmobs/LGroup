@@ -208,8 +208,12 @@ ui.button({ label: '返回', onTap: ui.action('ui.back') });
 - 每次渲染宿主会记 DEBUG 日志（节点数与耗时，tag `PluginScriptUi`）
 - `plugin.reload` 对脚本 UI 会先重建 QuickJS 上下文（丢弃 main.js 全局状态）
   再重跑 onLoad + render；源码内容仍是安装时的 main.js，改了文件要重装
-- `pluginctl validate .` 只校验 manifest 与 `runtime.entry` 是否存在，**不会执行 render**
-- 发布前必须跑真实渲染校验：`flutter test test/plugin_script_ui_render_test.dart`
-  （Node 隔离上下文执行 `onLoad` + `render`，再用客户端同一套协议校验组件树；
-  `scripts/publish_official_plugins.ps1` 已内置该前置门禁，CI 同样执行）
+- `pluginctl validate / pack / ship` 对 `uiKind=script` 会真实执行 `onLoad` + `render`，
+  再用客户端同一套协议校验组件树；校验通过才输出“manifest / ui / render 校验通过”
+- 执行器是本机 Node（`NODE_EXE` 可覆盖，默认 `node`）：发布机必须安装 Node；
+  确需应急跳过时设置 `DOBUILDER_SKIP_SCRIPT_UI_RENDER=1`，官方发布脚本对应
+  `-SkipUiRenderCheck`
+- CI 另跑 `flutter test test/plugin_script_ui_render_test.dart`，与发布门禁同源
+- 视觉回归另由 `plugin_pages_golden_test.dart` 承担（Windows、固定尺寸与主题、
+  Ahem 字体；只覆盖布局/颜色，不覆盖字形）
 - 回退：manifest 改回 `uiKind: "declarative"` 并保留 `ui.json`
