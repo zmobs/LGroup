@@ -25,7 +25,8 @@ class AppInvocationService {
     InstallProbe? probe,
     ExecutableResolver? resolver,
     Iterable<ManagedApp> Function()? catalogProvider,
-  }) : _probe = probe ?? apps.detect,
+  }) : _apps = apps,
+       _probe = probe ?? apps.detect,
        _catalogProvider = catalogProvider ?? (() => const <ManagedApp>[]),
        _invoker = AppInvoker(
          resolver: resolver ?? apps.resolveExecutable,
@@ -35,6 +36,7 @@ class AppInvocationService {
          log: _log,
        );
 
+  final AppManagerService _apps;
   final InstallProbe _probe;
   final Iterable<ManagedApp> Function() _catalogProvider;
   final AppInvoker _invoker;
@@ -97,6 +99,10 @@ class AppInvocationService {
 
   /// 当前安装状态，复用同一份探测入口。
   Future<AppInstallStatus> status(ManagedApp app) => _probe(app);
+
+  /// 定位可执行文件，复用与应用调用完全相同的一份规则。
+  Future<String?> resolveExecutable(ManagedApp app, {String? configuredPath}) =>
+      _apps.resolveExecutable(app, configuredPath: configuredPath);
 
   /// 校验参数，返回给调用方看的错误；null 表示通过。
   String? validate(AppInvokeSpec spec, Map<String, dynamic> args) =>

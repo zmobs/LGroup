@@ -28,6 +28,7 @@ import 'package:lgroup_app_kit/services/chat/complex_task_readiness.dart';
 import 'package:lgroup_app_kit/services/chat/enroll_service.dart';
 import 'package:lgroup_app_kit/services/chat/pairing_service.dart';
 import 'package:lgroup_app_kit/services/chat/ssh_maintenance_key.dart';
+import 'package:lgroup_app_kit/services/deskflow/deskflow_lan_service.dart';
 import 'package:lgroup_app_kit/widgets/chat_device_dispatch_dialog.dart';
 import 'package:lgroup_app_kit/widgets/enroll_install_panel.dart';
 import 'package:lgroup_app_kit/widgets/install_command_panel.dart';
@@ -37,6 +38,7 @@ import 'package:lgroup_app_kit/widgets/terminal_extra_dialog.dart';
 import 'package:lgroup_app_kit/widgets/terminal_slot_editor_dialog.dart';
 
 import 'capability_docs_page.dart';
+import 'terminal_deskflow_panel.dart';
 
 /// 名额排序权重：越该被处理的越靠前。
 ///
@@ -248,6 +250,9 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
   PairingService? _service;
   Timer? _refreshTimer;
 
+  /// 主端键鼠共享（Deskflow server）的本地进程；首次打开面板时创建。
+  DeskflowLanService? _deskflow;
+
   /// 设备上下线后补拉名额的定时器；见 [_schedulePushRefresh]。
   Timer? _pushRefreshTimer;
 
@@ -429,6 +434,14 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     widget.account?.removeListener(_handleAccountChanged);
     _service?.close();
     _artifactsService.close();
+    final deskflow = _deskflow;
+    if (deskflow != null && deskflow.isServerRunning) {
+      final peers = deskflow.activePeers;
+      unawaited(deskflow.stopServer());
+      for (final peer in peers) {
+        unawaited(_dispatchDeskflowClient(peer, '', false));
+      }
+    }
     super.dispose();
   }
 
@@ -1664,6 +1677,127 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     );
   }
 
+  /// 主端键鼠共享：挑在线分身，生成服务端配置并起停 Deskflow server。
+  Future<void> _openDeskflowShare() async {
+    final invocation = widget.appInvocation;
+    final app = invocation?.findApp('deskflow');
+    if (invocation == null || app == null) {
+      context.showAppError('还没有订阅 Deskflow，请先到「应用」页订阅。');
+      return;
+    }
+    final service = _deskflow ??= DeskflowLanService(
+      dataDirectory: widget.dataDirectory,
+      resolveExecutable: () => invocation.resolveExecutable(app),
+    );
+
+    final selfTerminalId = _credentials?.terminalId;
+    final peers = <DeskflowPeer>[];
+    for (final slot in _slots) {
+      if (!slot.claimed || slot.isRevoked) {
+        continue;
+      }
+      if (slot.boundToTerminal(selfTerminalId)) {
+        continue;
+      }
+      final device = _deviceFor(slot);
+      final online = device?.online ?? slot.isOnline;
+      if (!online) {
+        continue;
+      }
+      // 只有上报了 deskflow.client 能力的分身才表示「允许主端键鼠接管」。
+      if (device?.capabilities.contains('deskflow.client') != true) {
+        continue;
+      }
+      // 明确上报「未安装」的跳过；旧设备没有应用快照时放行，交给派发结果提示。
+      final apps = device?.apps ?? const <ChatAppStatus>[];
+      if (apps.isNotEmpty &&
+          !apps.any((app) => app.appId == 'deskflow' && app.installed)) {
+        continue;
+      }
+      final ip = slot.ip.trim();
+      if (ip.isEmpty) {
+        continue;
+      }
+      peers.add(
+        DeskflowPeer(
+          slotId: slot.id,
+          label: slot.deviceName,
+          ip: ip,
+          botId: device?.botId ?? '',
+        ),
+      );
+    }
+    if (peers.isEmpty) {
+      context.showAppMessage(
+        '没有可接入的在线分身：需要分身已绑定、在线、上报了局域网 IP，'
+        '并在设置里打开「允许主端键鼠接管」。',
+      );
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
+    await showDeskflowShareDialog(
+      context,
+      service: service,
+      peers: peers,
+      onDispatch: _dispatchDeskflowClient,
+    );
+  }
+
+  /// 把 Deskflow 被控启动/停止派发给分身；返回 null 表示已下发。
+  Future<String?> _dispatchDeskflowClient(
+    DeskflowPeer peer,
+    String remoteHost,
+    bool enabled,
+  ) async {
+    final chat = _chat;
+    if (chat == null) {
+      return '云端连接不可用';
+    }
+    if (!chat.isConnected) {
+      return '云端连接已断开';
+    }
+    if (peer.botId.isEmpty) {
+      return '找不到分身助手';
+    }
+    ChatDeviceStatus? device;
+    for (final item in chat.devices) {
+      if (item.botId == peer.botId) {
+        device = item;
+        break;
+      }
+    }
+    if (device == null || !device.online) {
+      return '分身当前离线';
+    }
+    ChatBotDef? bot;
+    for (final item in chat.bots) {
+      if (item.id == peer.botId) {
+        bot = item;
+        break;
+      }
+    }
+    if (bot != null && !chat.canDispatchTo(bot)) {
+      return chat.serverOwnerId.isEmpty ? '服务器尚未认领主终端' : '只有主终端能给分身派发任务';
+    }
+    final taskId = chat.dispatchBotTask(
+      botId: peer.botId,
+      actionId: 'app.invoke',
+      args: <String, dynamic>{
+        'app': 'deskflow',
+        'action': 'deskflow.client',
+        'args': <String, dynamic>{
+          if (remoteHost.isNotEmpty) 'remoteHost': remoteHost,
+          'slotId': peer.slotId,
+          'enabled': enabled,
+        },
+      },
+      appId: 'deskflow',
+    );
+    return taskId == null ? '云端连接已断开' : null;
+  }
+
   /// 构造一条实例行；主终端与分身共用同一套操作入口。
   Widget _instanceTile(
     TerminalSlot slot, {
@@ -1790,6 +1924,12 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
                     label: const Text('预置常用分身'),
                   ),
                 if (noSlots) const SizedBox(width: AppSpacing.sm),
+                TextButton.icon(
+                  onPressed: () => unawaited(_openDeskflowShare()),
+                  icon: const Icon(Icons.keyboard_alt_outlined, size: 16),
+                  label: const Text('键鼠共享'),
+                ),
+                const SizedBox(width: AppSpacing.sm),
                 TextButton.icon(
                   onPressed: () => unawaited(_openCapabilityDocs()),
                   icon: const Icon(Icons.menu_book_outlined, size: 16),
@@ -3278,123 +3418,52 @@ class _SlotActions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final actions = <Widget>[];
-    if (_canDispatch) {
+    // 只把「这一步最该做的事」留在外面：停用实例恢复、可派发实例派发。
+    // 配对、注册信息、远程连接与实例维护统一收进「更多」，避免一排按钮。
+    if (!isSelf && slot.isRevoked) {
       actions.add(
-        TextButton.icon(
-          onPressed: busy ? null : () => onDispatch!(device!),
-          icon: const Icon(Icons.send_rounded, size: 15),
-          label: const Text('派发'),
-        ),
-      );
-    }
-    // 已绑定、未停用的实例才登记自定义信息与发起远程连接。
-    if (slot.claimed && !slot.isRevoked) {
-      actions.add(
-        TextButton.icon(
-          onPressed: busy ? null : onRegisterExtra,
-          icon: const Icon(Icons.tune_rounded, size: 15),
-          label: const Text('注册信息'),
-        ),
-      );
-      if (_canRustdesk) {
-        actions.add(
-          TextButton.icon(
-            onPressed: busy ? null : onRustdeskConnect,
-            icon: const Icon(Icons.desktop_windows_outlined, size: 15),
-            label: const Text('RustDesk 连接'),
-          ),
-        );
-      }
-      actions.add(
-        TextButton.icon(
-          onPressed: busy ? null : onDeskflowServer,
-          icon: const Icon(Icons.keyboard_alt_outlined, size: 15),
-          label: const Text('Deskflow 主控'),
-        ),
-      );
-      if (onDeskflowClient != null && device != null && device!.online) {
-        actions.add(
-          TextButton.icon(
-            onPressed: busy ? null : () => onDeskflowClient!(device!),
-            icon: const Icon(Icons.keyboard_alt, size: 15),
-            label: const Text('Deskflow 被控'),
-          ),
-        );
-      }
-    }
-    if (isSelf) {
-      actions.add(
-        TextButton.icon(
-          onPressed: busy ? null : onEdit,
-          icon: const Icon(Icons.drive_file_rename_outline_rounded, size: 15),
-          label: const Text('改名称'),
-        ),
-      );
-      actions.add(_detailsButton());
-      return Wrap(
-        spacing: AppSpacing.xs,
-        runSpacing: AppSpacing.xs,
-        children: actions,
-      );
-    }
-    if (slot.isRevoked) {
-      actions.add(
-        TextButton.icon(
+        _primaryButton(
+          icon: Icons.restore_rounded,
+          label: '恢复',
           onPressed: busy ? null : onRevive,
-          icon: const Icon(Icons.restore_rounded, size: 15),
-          label: const Text('恢复'),
         ),
       );
-      actions.add(_detailsButton());
-      actions.add(_deleteButton());
-      return Wrap(
-        spacing: AppSpacing.xs,
-        runSpacing: AppSpacing.xs,
-        children: actions,
-      );
-    }
-    if (slot.isUnclaimed && !hasCode) {
-      actions.add(_pairButton());
-    } else if (slot.isPairing || hasCode) {
+    } else if (_canDispatch) {
       actions.add(
-        TextButton.icon(
-          onPressed: busy ? null : onRegenerate,
-          icon: const Icon(Icons.refresh_rounded, size: 15),
-          label: const Text('换一条码'),
-        ),
-      );
-    } else {
-      // 已绑定的设备：幽灵绑定与真掉线都要能一键重新配对。
-      actions.add(
-        TextButton.icon(
-          onPressed: busy ? null : onPairAgain,
-          icon: const Icon(Icons.link_rounded, size: 15),
-          label: const Text('重新配对'),
+        _primaryButton(
+          icon: Icons.send_rounded,
+          label: '派发',
+          onPressed: busy ? null : () => onDispatch!(device!),
         ),
       );
     }
     actions.add(_detailsButton());
     actions.add(_moreMenu());
-    return Wrap(
-      spacing: AppSpacing.xs,
-      runSpacing: AppSpacing.xs,
-      children: actions,
+    return Align(
+      alignment: Alignment.centerRight,
+      child: Wrap(
+        spacing: AppSpacing.xs,
+        runSpacing: AppSpacing.xs,
+        alignment: WrapAlignment.end,
+        children: actions,
+      ),
     );
   }
 
-  Widget _pairButton() {
-    final enabled = !busy && slot.platformReady;
-    return Tooltip(
-      message: slot.platformReady
-          ? ''
-          : (slot.platformReason.isEmpty
-                ? '该平台暂无无头 Agent'
-                : slot.platformReason),
-      child: FilledButton.tonalIcon(
-        onPressed: enabled ? onPair : null,
-        icon: const Icon(Icons.qr_code_2_rounded, size: 15),
-        label: Text(slot.platformReady ? '配对' : '平台未实现'),
+  Widget _primaryButton({
+    required IconData icon,
+    required String label,
+    required VoidCallback? onPressed,
+  }) {
+    return FilledButton.tonalIcon(
+      style: FilledButton.styleFrom(
+        visualDensity: VisualDensity.compact,
+        minimumSize: const Size(0, 32),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
       ),
+      onPressed: onPressed,
+      icon: Icon(icon, size: 16),
+      label: Text(label),
     );
   }
 
@@ -3406,52 +3475,118 @@ class _SlotActions extends StatelessWidget {
     );
   }
 
-  Widget _deleteButton() {
-    return TextButton.icon(
-      onPressed: busy ? null : onDelete,
-      icon: const Icon(Icons.delete_outline_rounded, size: 15),
-      label: const Text('删除'),
-    );
-  }
-
-  /// 低频操作收进菜单：编辑、重新签发、解绑、删除。
+  /// 配对、注册信息、远程控制与实例维护统一收进这里，按「接入 / 连接 / 维护」分组。
   Widget _moreMenu() {
+    final pairLabel = slot.isUnclaimed ? '生成安装命令' : '换一条码';
     return PopupMenuButton<String>(
       tooltip: '更多操作',
       enabled: !busy,
       icon: const Icon(Icons.more_horiz_rounded, size: 18),
       onSelected: (value) {
         switch (value) {
+          case 'pair':
+            onPair();
+          case 'regenerate':
+            onRegenerate();
+          case 'pairAgain':
+            onPairAgain();
+          case 'registerExtra':
+            onRegisterExtra();
+          case 'rustdesk':
+            onRustdeskConnect();
+          case 'deskflowServer':
+            onDeskflowServer();
+          case 'deskflowClient':
+            if (device != null) {
+              onDeskflowClient?.call(device!);
+            }
           case 'edit':
             onEdit();
           case 'reissue':
             onReissue();
           case 'unbind':
             onUnbind();
+          case 'revive':
+            onRevive();
           case 'delete':
             onDelete();
         }
       },
-      itemBuilder: (context) => <PopupMenuEntry<String>>[
-        const PopupMenuItem<String>(
-          value: 'edit',
-          child: _MenuAction(icon: Icons.edit_outlined, label: '编辑实例'),
-        ),
-        if (slot.claimed)
-          const PopupMenuItem<String>(
-            value: 'reissue',
-            child: _MenuAction(icon: Icons.key_outlined, label: '重新签发凭据'),
-          ),
-        if (slot.claimed)
-          const PopupMenuItem<String>(
-            value: 'unbind',
-            child: _MenuAction(icon: Icons.link_off_outlined, label: '解绑设备'),
-          ),
-        const PopupMenuItem<String>(
-          value: 'delete',
-          child: _MenuAction(icon: Icons.delete_outline_rounded, label: '删除实例'),
-        ),
-      ],
+      itemBuilder: (context) {
+        final items = <PopupMenuEntry<String>>[];
+        void add(
+          String value,
+          IconData icon,
+          String label, {
+          bool enabled = true,
+        }) {
+          items.add(
+            PopupMenuItem<String>(
+              value: value,
+              enabled: enabled,
+              child: _MenuAction(icon: icon, label: label),
+            ),
+          );
+        }
+
+        void divider() {
+          if (items.isNotEmpty) {
+            items.add(const PopupMenuDivider());
+          }
+        }
+
+        // 接入：未绑定先配对，已绑定重配或换码。
+        if (!isSelf && !slot.isRevoked) {
+          if (slot.isUnclaimed && !hasCode) {
+            add(
+              'pair',
+              Icons.qr_code_2_rounded,
+              slot.platformReady ? pairLabel : '配对 · 平台未实现',
+              enabled: slot.platformReady,
+            );
+          } else if (slot.isPairing || hasCode) {
+            add('regenerate', Icons.refresh_rounded, '换一条码');
+          } else {
+            add('pairAgain', Icons.link_rounded, '重新配对');
+          }
+        }
+
+        // 注册信息与远程控制：只对已绑定、未停用的实例提供。
+        if (slot.claimed && !slot.isRevoked) {
+          divider();
+          add('registerExtra', Icons.tune_rounded, '注册信息');
+          if (_canRustdesk) {
+            add('rustdesk', Icons.desktop_windows_outlined, 'RustDesk 连接');
+          }
+          add('deskflowServer', Icons.keyboard_alt_outlined, 'Deskflow 主控');
+          if (onDeskflowClient != null && device != null && device!.online) {
+            add('deskflowClient', Icons.keyboard_alt, 'Deskflow 被控');
+          }
+        }
+
+        // 实例维护。
+        divider();
+        if (slot.isRevoked) {
+          add('delete', Icons.delete_outline_rounded, '删除实例');
+          return items;
+        }
+        add(
+          'edit',
+          isSelf
+              ? Icons.drive_file_rename_outline_rounded
+              : Icons.edit_outlined,
+          isSelf ? '改名称' : '编辑实例',
+        );
+        if (isSelf) {
+          return items;
+        }
+        if (slot.claimed) {
+          add('reissue', Icons.key_outlined, '重新签发凭据');
+          add('unbind', Icons.link_off_outlined, '解绑设备');
+        }
+        add('delete', Icons.delete_outline_rounded, '删除实例');
+        return items;
+      },
     );
   }
 }

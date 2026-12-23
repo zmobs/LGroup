@@ -90,11 +90,26 @@ const List<AppRuntimeContract> kAppRuntimeContracts = <AppRuntimeContract>[
         label: '启动 Deskflow 被控',
         description:
             '以被控端（client）启动 Deskflow，让主控设备的键盘鼠标可以进入这台机器。'
-            '只负责启动、不等待退出：主控地址取自 Deskflow 配置文件'
-            '（首次需在界面里填写主控地址与屏幕名）；未安装时直接返回未安装。',
+            '分身宿主会用 remoteHost / slotId 代写隔离配置（不读用户 GUI 设置）后启动；'
+            'enabled=false 时停止被控。未安装时直接返回未安装。',
         parameters: <String, dynamic>{
           'type': 'object',
-          'properties': <String, dynamic>{},
+          'properties': <String, dynamic>{
+            'remoteHost': <String, dynamic>{
+              'type': 'string',
+              'description': '主控机局域网 IP 或主机名',
+              'maxLength': 253,
+            },
+            'slotId': <String, dynamic>{
+              'type': 'string',
+              'description': '名额 id，用来生成稳定的屏幕名',
+              'maxLength': 64,
+            },
+            'enabled': <String, dynamic>{
+              'type': 'boolean',
+              'description': 'true 启动被控，false 停止被控',
+            },
+          },
           'required': <String>[],
           'additionalProperties': false,
         },

@@ -69,7 +69,7 @@
 | [capabilities.generated.md](./capabilities.generated.md) | 能力参考文档（由 `dobuilder-agent cap docs` 生成，勿手改） | 自动生成，CI `--check` 守漂移 |
 | [chat-core-ipc-plan.md](./chat-core-ipc-plan.md) | 聊天内核下沉：抽 `chat_core` 纯 Dart 包、daemon 持有 `role=chat` 连接、UI 经控制面拿快照发命令、分阶段实施与回滚 | 方案（待评审） |
 | [stand-in-design.md](./stand-in-design.md) | 替身（主终端临时控制面）：限时控制权租约、一次性码、`role=proxy` 连接、自带模型解析、Web 优先与安全边界 | 历史设计：已被 [multi-primary-terminal-plan.md](./multi-primary-terminal-plan.md) 的多主终端方案替代，替身入口与网页已下线 |
-| [deskflow-lan-kvm-plan.md](./deskflow-lan-kvm-plan.md) | 局域网键鼠共享（Deskflow）：主终端按需 server、分身开关被控、一次控一台、配置模板、契约变更与分阶段 | P1 + P2 + P2.5 已实施；P3 部分实施（2026-12-23，热键/运行状态/失败提示/开关状态上报）；剩余权限引导与可达性诊断 |
+| [deskflow-lan-kvm-plan.md](./deskflow-lan-kvm-plan.md) | 局域网键鼠共享（Deskflow）：主终端按需 server、分身开关被控、一次控一台、配置模板、契约变更与分阶段 | P1–P3 已实施（2026-12-23）；含端口自检/诊断面板/权限入口；headless 无法预置 TLS 指纹，生成配置默认 `tlsEnabled=false` |
 
 ## 约定
 

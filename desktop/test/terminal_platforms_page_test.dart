@@ -282,7 +282,15 @@ void main() {
     expect(find.textContaining('428137'), findsOneWidget);
     expect(find.text('复制安装命令'), findsOneWidget);
     expect(find.text('换一条'), findsOneWidget);
+
+    // 换码等低频操作收进「更多」菜单，不再平铺成一排按钮。
+    await tester.tap(find.byIcon(Icons.more_horiz_rounded));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('换一条码'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
 
     await tester.tap(find.text('手动配对（没有一键安装时）'));
     await tester.pump();
@@ -318,6 +326,11 @@ void main() {
     expect(find.text('重新配对'), findsNothing);
 
     await tester.tap(find.text('Mac mini'), warnIfMissed: false);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // 重新配对收进「更多」菜单，先展开菜单再断言。
+    await tester.tap(find.byIcon(Icons.more_horiz_rounded));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
@@ -590,6 +603,10 @@ void main() {
 
     // 展开实例才能看到操作区。
     await tester.tap(find.text('Mac mini'));
+    await pumpPage(tester);
+
+    // 连接与注册信息收进「更多」菜单，先展开菜单。
+    await tester.tap(find.byIcon(Icons.more_horiz_rounded));
     await pumpPage(tester);
     expect(find.text('RustDesk 连接'), findsOneWidget);
 

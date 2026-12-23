@@ -273,6 +273,10 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
   /// 控制台模式下的 daemon 日志尾部；本地执行模式恒为空。
   List<String> _daemonLogs = const <String>[];
 
+  /// daemon 的「允许主端键鼠接管」开关；本地执行模式恒为 false。
+  bool _deskflowAllow = false;
+  bool _deskflowBusy = false;
+
   @override
   void initState() {
     super.initState();
@@ -294,13 +298,50 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
     final logs = widget.runtime.isDaemonConsole
         ? await widget.runtime.consoleLogs(limit: 80)
         : const <String>[];
+    var deskflowAllow = false;
+    if (widget.runtime.isDaemonConsole) {
+      final bridge = widget.runtime.daemonProbe.bridge;
+      if (bridge != null) {
+        try {
+          final settings = await bridge.settings();
+          deskflowAllow = settings['deskflowAllow'] == true;
+        } catch (_) {
+          // daemon 暂时不可用时保持关闭；下一次刷新再读。
+        }
+      }
+    }
     if (!mounted) {
       return;
     }
     setState(() {
       _status = status;
       _daemonLogs = logs;
+      _deskflowAllow = deskflowAllow;
     });
+  }
+
+  Future<void> _toggleDeskflow(bool value) async {
+    final bridge = widget.runtime.daemonProbe.bridge;
+    if (bridge == null) {
+      context.showAppError('daemon 未运行，无法修改键鼠开关。');
+      return;
+    }
+    setState(() {
+      _deskflowBusy = true;
+      _deskflowAllow = value;
+    });
+    try {
+      await bridge.setDeskflowAllow(value);
+    } catch (error) {
+      if (mounted) {
+        setState(() => _deskflowAllow = !value);
+        context.showAppError('保存键鼠开关失败：$error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _deskflowBusy = false);
+      }
+    }
   }
 
   Future<void> _refreshDaemonLogs() async {
@@ -327,6 +368,16 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
     if (Platform.isMacOS) {
       await Process.run('open', <String>[directory]);
     }
+  }
+
+  /// 打开 macOS 隐私设置的指定面板（辅助功能 / 输入监控）。
+  Future<void> _openPrivacyPane(String pane) async {
+    if (!Platform.isMacOS) {
+      return;
+    }
+    await Process.run('open', <String>[
+      'x-apple.systempreferences:com.apple.preference.security?$pane',
+    ]);
   }
 
   /// 控制台直接调用 daemon 能力：写操作在弹窗里二次确认后才带 confirmed。
@@ -479,6 +530,40 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
             ],
           ),
           if (widget.runtime.isDaemonConsole) ...<Widget>[
+            const SizedBox(height: 16),
+            _Section(
+              title: '键鼠共享',
+              subtitle:
+                  '允许主端在局域网内用它的键盘鼠标接管本机；'
+                  '需要主端与分身都安装 Deskflow，且在同一局域网。',
+              action: Platform.isMacOS
+                  ? TextButton.icon(
+                      onPressed: () =>
+                          unawaited(_openPrivacyPane('Privacy_Accessibility')),
+                      icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                      label: const Text('辅助功能设置'),
+                    )
+                  : null,
+              children: <Widget>[
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('允许主端键鼠接管本机'),
+                  subtitle: const Text('关闭时主端派发的被控启动会被本机拒绝。'),
+                  value: _deskflowAllow,
+                  onChanged: _deskflowBusy
+                      ? null
+                      : (value) => unawaited(_toggleDeskflow(value)),
+                ),
+                if (Platform.isMacOS)
+                  Text(
+                    '首次使用前，请在「隐私与安全性」给 Deskflow 授予'
+                    '辅助功能与输入监控；否则被控能启动但无法注入键鼠。',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+              ],
+            ),
             const SizedBox(height: 16),
             _Section(
               title: '本机能力',

@@ -276,13 +276,18 @@ void main() {
   });
 
   group('Deskflow 键鼠共享', () {
-    test('server / client 只带 coremode，不编造地址参数', () {
-      // Deskflow 的地址与屏幕布局存在它自己的配置文件里，CLI 只接受
-      // server / client 两个 coremode；多传位置参数会让它启动失败。
+    test('argv 只带 coremode；client 的地址由宿主代写配置，不进命令行', () {
+      // Deskflow 1.27 的 CLI 只接受 server / client 两个 coremode；地址与
+      // 屏幕名由宿主写成隔离的 -s 配置文件，不能拼进 argv。
       expect(specById('deskflow.server').argvTemplate, <String>['server']);
       expect(specById('deskflow.client').argvTemplate, <String>['client']);
       expect(specById('deskflow.server').parameterNames, isEmpty);
-      expect(specById('deskflow.client').parameterNames, isEmpty);
+      final client = specById('deskflow.client');
+      expect(
+        client.parameterNames,
+        containsAll(<String>['remoteHost', 'slotId', 'enabled']),
+      );
+      expect(client.argvTemplate, isNot(contains('{remoteHost}')));
     });
 
     test('启动类动作不等待退出、不读输出，避免把启动当连上', () {
