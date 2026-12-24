@@ -78,7 +78,9 @@ void main() {
       }
     }
 
-    expect(declared['motto'], isNull, reason: '座右铭已改为市场分发');
+    expect(declared['motto']?.cardPath, 'card.json');
+    expect(declared['motto']?.settingsPath, 'ui.json');
+    expect(declared['motto']?.tick?.action, 'motto.status');
     expect(declared['system_info']?.dataSource, 'system_info');
     expect(declared['system_info']?.cardPath, 'card.json');
     expect(declared['system_info']?.metricIds, <String>[

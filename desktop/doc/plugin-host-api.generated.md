@@ -20,6 +20,7 @@
 | 动作 | 说明 | 参数 | 返回 | 权限 | 限制 |
 | --- | --- | --- | --- | --- | --- |
 | `motto.load` | 读取座右铭配置。 | — | `form.mottos`：座右铭列表<br>`form.intervalSeconds`：切换间隔（秒）<br>`form.fontFamily`：字体<br>`form.fontSize`：字号 | — | — |
+| `motto.status` | 读取座右铭卡片当前轮播到的文案与样式（供卡片 tick 使用）。 | `compact` | `state.motto.empty`：是否还没有座右铭<br>`state.motto.text`：当前轮播到的文案<br>`state.motto.fontFamily`：字体<br>`state.motto.fontSize`：按卡片槽位封顶后的字号<br>`state.motto.intervalSeconds`：切换间隔（秒） | — | — |
 | `motto.save` | 保存座右铭配置。 | `mottos`<br>`intervalSeconds`<br>`fontFamily`<br>`fontSize` | `toast`：“已保存”<br>`close`：保存后关闭页面 | — | — |
 
 ## network

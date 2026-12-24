@@ -1,5 +1,6 @@
 import 'package:lgroup_app_kit/modules/dashboard/presentation/dashboard_card_ui.dart';
 import 'package:lgroup_app_kit/services/music_player_service.dart';
+import 'package:lgroup_app_kit/services/plugins/motto_card_status.dart';
 import 'package:lgroup_app_kit/services/plugins/motto_service.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
 import 'package:lgroup_plugin_core/plugin_core.dart';
@@ -408,20 +409,20 @@ class MusicCardDispatcher implements PluginActionDispatcher {
 }
 
 /// 座右铭旧版卡片的宿主动作：推进轮播并把当前文案/样式写回 `state.motto`。
+///
+/// 轮播与字号上限由 `MottoCardStatus` 提供，和插件自带 `card.json` 走同一份
+/// 计算；这里只负责把非 `motto.status` 的动作转给插件自己的调度器。
 class MottoCardDispatcher implements PluginActionDispatcher {
   MottoCardDispatcher({
     this.delegate,
     MottoService? service,
     DateTime Function()? now,
   }) : _service = service ?? MottoService.instance,
-       _now = now ?? DateTime.now;
+       _status = MottoCardStatus(now: now);
 
   final PluginActionDispatcher? delegate;
   final MottoService _service;
-  final DateTime Function() _now;
-
-  String? _signature;
-  DateTime? _since;
+  final MottoCardStatus _status;
 
   @override
   Future<PluginActionResult> dispatch(
@@ -439,54 +440,11 @@ class MottoCardDispatcher implements PluginActionDispatcher {
       }
       return delegate.dispatch(action, params, reporter: reporter);
     }
-    final service = _service;
-    await service.load();
     return PluginActionResult(
-      state: _status(service, compact: params['compact'] == true),
+      state: await _status.capture(
+        _service,
+        compact: params['compact'] == true,
+      ),
     );
-  }
-
-  Map<String, Object?> _status(MottoService service, {required bool compact}) {
-    final mottos = service.mottos;
-    final style = service.style;
-    final empty = mottos.isEmpty;
-    String text = '';
-    if (!empty) {
-      final interval = service.intervalSeconds < 1
-          ? 1
-          : service.intervalSeconds;
-      final signature =
-          '${mottos.join('\u0000')}|$interval|${style.fontFamily ?? ''}';
-      final now = _now();
-      if (_signature != signature || _since == null || now.isBefore(_since!)) {
-        _signature = signature;
-        _since = now;
-      }
-      final elapsed = now.difference(_since!);
-      final index =
-          (elapsed.inMilliseconds ~/ (interval * 1000)) % mottos.length;
-      text = mottos[index];
-    }
-    return <String, Object?>{
-      'motto': <String, Object?>{
-        'empty': empty,
-        'text': text,
-        'fontFamily': style.fontFamily,
-        // 卡片槽位是定高的（顶部 108px / 页面 168px），字号必须按槽位封顶，
-        // 否则用户选 32px 时正文会整块溢出到卡片外面。
-        'fontSize': _cardFontSize(style.fontSize, compact: compact),
-        'intervalSeconds': service.intervalSeconds,
-      },
-    };
-  }
-
-  /// 卡片里可用的字号上限：紧凑槽位 16px，页面槽位 22px。
-  static double _cardFontSize(double? size, {required bool compact}) {
-    final limit = compact ? 16.0 : 22.0;
-    final value = size ?? limit;
-    if (value < 10) {
-      return 10;
-    }
-    return value > limit ? limit : value;
   }
 }

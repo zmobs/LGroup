@@ -202,6 +202,29 @@
       "apiVersion": 1
     },
     {
+      "id": "motto.status",
+      "group": "motto",
+      "summary": "读取座右铭卡片当前轮播到的文案与样式（供卡片 tick 使用）。",
+      "params": {
+        "type": "object",
+        "properties": {
+          "compact": {
+            "type": "boolean",
+            "description": "是否紧凑槽位（顶部 108px）"
+          }
+        },
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.motto.empty": "是否还没有座右铭",
+        "state.motto.text": "当前轮播到的文案",
+        "state.motto.fontFamily": "字体",
+        "state.motto.fontSize": "按卡片槽位封顶后的字号",
+        "state.motto.intervalSeconds": "切换间隔（秒）"
+      },
+      "apiVersion": 1
+    },
+    {
       "id": "motto.save",
       "group": "motto",
       "summary": "保存座右铭配置。",

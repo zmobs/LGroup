@@ -20,6 +20,7 @@ import 'cleaner_actions.dart';
 import 'gsm_actions.dart';
 import 'hosts_actions.dart';
 import 'input_audio_actions.dart';
+import 'motto_card_status.dart';
 import 'motto_service.dart';
 import 'native_plugin_actions.dart';
 import 'opencode_quota_service.dart';
@@ -56,6 +57,7 @@ final class PluginUiActionRegistry {
       handlers: <PluginActionHandler>[
         MottoLoadHandler(),
         MottoSaveHandler(),
+        MottoStatusHandler(),
         OpenCodeQuotaLoadHandler(),
         OpenCodeQuotaSaveHandler(),
         SystemInfoLoadHandler(),
@@ -352,6 +354,34 @@ final class MottoLoadHandler implements PluginActionHandler {
         'fontFamily': service.style.fontFamily ?? '',
         'fontSize': service.style.fontSize,
       },
+    );
+  }
+}
+
+/// 座右铭卡片的轮播状态动作：返回 `state.motto.*` 给包内 `card.json`。
+///
+/// 旧版市场包走宿主的兜底调度器，插件自带卡片时由本动作提供同一份数据。
+final class MottoStatusHandler implements PluginActionHandler {
+  MottoStatusHandler({MottoService? service, DateTime Function()? now})
+    : _service = service ?? MottoService.instance,
+      _status = MottoCardStatus(now: now);
+
+  final MottoService _service;
+  final MottoCardStatus _status;
+
+  @override
+  String get id => 'motto.status';
+
+  @override
+  Future<PluginActionResult> invoke(
+    PluginInvocationContext context,
+    Map<String, Object?> params,
+  ) async {
+    return PluginActionResult(
+      state: await _status.capture(
+        _service,
+        compact: params['compact'] == true,
+      ),
     );
   }
 }

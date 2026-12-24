@@ -454,10 +454,12 @@ void main() {
         }
         final tick = panel.tick;
         if (tick != null) {
+          // tick 可以是包内脚本动作，也可以复用宿主为此插件提供的动作
+          // （如座右铭的 `motto.status`），但必须在 manifest 里声明。
           expect(
-            manifest.scriptActions,
+            <String>{...manifest.scriptActions, ...manifest.uses},
             contains(tick.action),
-            reason: '面板 ${panel.id} 的 tick 动作必须由包内脚本实现',
+            reason: '面板 ${panel.id} 的 tick 动作必须已声明',
           );
         }
       }

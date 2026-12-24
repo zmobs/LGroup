@@ -33,6 +33,7 @@ export type PluginHostActionId =
   | "ui.pick_file"
   | "ui.save_file"
   | "motto.load"
+  | "motto.status"
   | "motto.save"
   | "network.public_ip"
   | "network.load"
@@ -150,6 +151,9 @@ export interface PluginHostActionParams {
     initialDirectory?: string;
   };
   "motto.load": Record<string, unknown>;
+  "motto.status": {
+    compact?: boolean;
+  };
   "motto.save": {
     mottos?: string[];
     intervalSeconds?: number;

@@ -145,6 +145,38 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('motto card compact fits and switches with a vertical slide', (
+    tester,
+  ) async {
+    final doc = _doc(
+      '$pluginSourceRoot/com.dobuilder.motto/card.json',
+      allowed: kDashboardHostActions,
+    );
+    final state = <String, Object?>{
+      'panel': <String, Object?>{'title': '座右铭'},
+      'motto': <String, Object?>{
+        'empty': false,
+        'text': '把复杂留给自己，把简单留给用户。',
+        'fontFamily': 'KaiTi',
+        'fontSize': 16.0,
+        'intervalSeconds': 15,
+      },
+    };
+    await _pump(tester, doc, state, 108);
+    expect(tester.takeException(), isNull);
+    final text = tester.widget<Text>(find.text('把复杂留给自己，把简单留给用户。'));
+    expect(text.style?.fontFamily, 'KaiTi');
+    expect(find.byIcon(Icons.edit_outlined), findsOneWidget);
+    // 轮播切换走上下方向的 slide（不是整块淡入淡出）。
+    expect(find.byType(SlideTransition), findsWidgets);
+
+    await _pump(tester, doc, state, 168, compact: false);
+    expect(tester.takeException(), isNull);
+    expect(find.text('座右铭'), findsOneWidget);
+    expect(find.text('把复杂留给自己，把简单留给用户。'), findsOneWidget);
+    expect(find.byIcon(Icons.edit_outlined), findsOneWidget);
+  });
+
   testWidgets('opencode summary compact fits', (tester) async {
     final doc = _doc(
       '$pluginSourceRoot/com.dobuilder.opencode/card_summary.json',

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:lgroup_app_kit/data/app_config.dart';
 import 'package:lgroup_app_kit/models/motto_style.dart';
 import 'package:lgroup_app_kit/services/plugins/motto_service.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_ui_action_registry.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
 import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_ui_controller.dart';
 import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_ui_renderer.dart';
@@ -236,6 +237,35 @@ void main() {
     motto = await status();
     expect(motto['empty'], isTrue);
     expect(motto['text'], '');
+  });
+
+  test('插件卡片的 motto.status 动作与兜底卡共用轮播计算', () async {
+    final service = MottoService(config: _MemoryConfig());
+    await service.save(
+      const ['第一条', '第二条'],
+      style: const MottoStyle(fontFamily: 'KaiTi', fontSize: 32),
+      intervalSeconds: 2,
+    );
+    var now = DateTime(2026, 1, 1, 12);
+    final handler = MottoStatusHandler(service: service, now: () => now);
+    final context = PluginInvocationContext(
+      pluginId: MottoService.pluginId,
+      dataDirectory: Directory.systemTemp,
+    );
+
+    var result = await handler.invoke(context, const <String, Object?>{
+      'compact': true,
+    });
+    var motto = (result.state['motto']! as Map).cast<String, Object?>();
+    expect(motto['text'], '第一条');
+    expect(motto['fontFamily'], 'KaiTi');
+    expect(motto['fontSize'], 16);
+
+    now = now.add(const Duration(seconds: 2));
+    result = await handler.invoke(context, const <String, Object?>{});
+    motto = (result.state['motto']! as Map).cast<String, Object?>();
+    expect(motto['text'], '第二条');
+    expect(motto['fontSize'], 22);
   });
 
   testWidgets('通用兜底卡按绑定样式渲染座右铭并带编辑按钮', (tester) async {
