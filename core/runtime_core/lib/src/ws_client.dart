@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:lgroup_capability_core/capability_core.dart'
+    show RemoteCapabilityProjection;
 import 'package:lgroup_chat_core/lgroup_chat_core.dart'
     show
         ChatConnection,
@@ -28,7 +30,9 @@ class AgentWsClient {
     required String token,
     required this.logger,
     required this.bots,
-    required this.capabilities,
+    this.capabilities,
+    this.capabilityProjectionProvider,
+    this.inventoryStaleProvider,
     required this.endpoint,
     required this.onTokenRotated,
     required this.onTask,
@@ -55,7 +59,16 @@ class AgentWsClient {
   final RuntimeConnectionConfig config;
   final ChatLogger logger;
   final AgentBotRegistry bots;
-  final AgentCapabilities capabilities;
+
+  /// 仅给旧调用方/单测用的聊天能力表；协议 v2 生产路径改由
+  /// [capabilityProjectionProvider] 从 cube 目录投影 auth 帧。
+  final AgentCapabilities? capabilities;
+
+  /// 每次握手前从 cube 目录重新取 auth 帧能力投影（动态子动作随账号清单刷新）。
+  final RemoteCapabilityProjection Function()? capabilityProjectionProvider;
+
+  /// 账号清单陈旧状态（P3）：随 auth 帧上报，供主终端提示「清单未同步」。
+  final bool Function()? inventoryStaleProvider;
 
   /// 端身份：auth 帧里的 platform / artifact / version / purpose。
   final RuntimeEndpointInfo endpoint;
@@ -233,6 +246,13 @@ class AgentWsClient {
       bridge.bindSender(sendFrame);
       bridge.markOpen();
     }
+    final projection = capabilityProjectionProvider?.call();
+    final legacy = capabilities;
+    if (projection == null && legacy == null) {
+      throw StateError(
+        'AgentWsClient 需要 capabilityProjectionProvider 或 capabilities',
+      );
+    }
     return buildAuthFrame(
       terminalId: config.terminalId,
       token: token,
@@ -241,9 +261,11 @@ class AgentWsClient {
           ? (authDisplayName ?? config.displayName)
           : (chatDisplayName?.call() ?? config.displayName),
       avatar: bridge == null ? '' : (chatAvatar?.call() ?? ''),
-      capabilities: capabilities.actionIds,
-      capabilitySpecs: capabilities.specs,
-      writeCapabilities: capabilities.writeActionIds,
+      capabilities: projection?.capabilities ?? legacy!.actionIds,
+      capabilitySpecs: projection?.capabilitySpecs ?? legacy!.specs,
+      writeCapabilities:
+          projection?.writeCapabilities ?? legacy!.writeActionIds,
+      inventoryStale: inventoryStaleProvider?.call(),
       runtimePolicy: runtimePolicy,
       apps: apps,
       projects: projects,

@@ -588,14 +588,15 @@ class BotCapabilities {
   }
 
   /// 本机愿意接、且当前已开启的领域动作 id，随 agent 上线上报给服务端。
-  List<String> get actionIds =>
-      List<String>.unmodifiable(_actions.keys.where(_isEnabled));
+  List<String> get actionIds => List<String>.unmodifiable(
+    _actions.keys.where(_isEnabled).map(canonicalCapabilityId),
+  );
 
   /// 本机声明的写操作能力 id；服务端据此在 owner 离线时直接回绝而不是排队。
   List<String> get writeActionIds => List<String>.unmodifiable(
     _actions.values
         .where((action) => action.write && _isEnabled(action.id))
-        .map((action) => action.id),
+        .map((action) => canonicalCapabilityId(action.id)),
   );
 
   /// 能力元数据（说明、参数 Schema、是否写操作），随设备档案上报。
@@ -603,29 +604,9 @@ class BotCapabilities {
   /// 主力端据此生成派发表单与决策工具 schema，不必在客户端重复维护一份定义。
   /// 元动作（app.invoke / plugin.invoke）额外带上子动作清单：它们的子参数没法
   /// 塞进自己的 Schema，只能靠这份清单传给主力端的解析提示词。
-  List<Map<String, dynamic>> get specs {
-    final specs = <Map<String, dynamic>>[];
-    for (final action in _actions.values) {
-      if (!_isEnabled(action.id)) {
-        continue;
-      }
-      final subActions =
-          action.subActions?.call() ?? const <Map<String, dynamic>>[];
-      specs.add(<String, dynamic>{
-        'id': action.id,
-        'description': action.resolvedDescription,
-        'write': action.write,
-        'risk':
-            botCapabilityInfo(action.id)?.risk == BotCapabilityRisk.sensitive
-            ? 'sensitive'
-            : 'standard',
-        'parameters': action.resolvedParameters,
-        'platforms': action.platforms,
-        if (subActions.isNotEmpty) 'actions': subActions,
-      });
-    }
-    return specs;
-  }
+  List<Map<String, dynamic>> get specs => <Map<String, dynamic>>[
+    for (final capability in toRuntimeCapabilities()) capability.spec,
+  ];
 
   /// 投影到 `runtime_core` 的能力契约（[AgentCapability]）。
   ///
@@ -1657,18 +1638,16 @@ class BotCapabilities {
       return jsonEncode(<String, dynamic>{
         'ok': false,
         'reason': 'noDialogEngine',
-        'message': '本机未启用任何对话引擎；请在「应用」页启用一个智能应用'
+        'message':
+            '本机未启用任何对话引擎；请在「应用」页启用一个智能应用'
             '（${availableEngines.join(' / ')}）后再试',
         'engines': availableEngines,
       });
     }
-    final spec = chosen.invokes.firstWhere(
-      (item) {
-        final required = item.parameters['required'];
-        return required is List && required.contains('instruction');
-      },
-      orElse: () => chosen!.invokes.first,
-    );
+    final spec = chosen.invokes.firstWhere((item) {
+      final required = item.parameters['required'];
+      return required is List && required.contains('instruction');
+    }, orElse: () => chosen!.invokes.first);
     return _invokeApp(<String, dynamic>{
       'app': chosen.id,
       'action': spec.id,

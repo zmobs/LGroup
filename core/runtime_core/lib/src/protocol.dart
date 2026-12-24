@@ -287,6 +287,10 @@ Map<String, dynamic> buildAuthFrame({
   /// 主终端执行委托票据 id；非空时服务端按委托票据校验，token 不再是终端
   /// 长期凭据。
   String delegationId = '',
+
+  /// 账号清单是否陈旧（拉取失败/401/404 或缓存超期）；主终端据此提示
+  /// 「清单未同步」而不是「无可对话动作」。
+  bool? inventoryStale,
 }) {
   return <String, dynamic>{
     'type': 'auth',
@@ -318,6 +322,7 @@ Map<String, dynamic> buildAuthFrame({
       if (runtimePolicy != null) 'runtimePolicy': runtimePolicy,
       if (apps != null && apps.isNotEmpty) 'apps': apps,
       if (projects != null) 'projects': projects,
+      if (inventoryStale != null) 'inventoryStale': inventoryStale,
       'rustdeskId': '',
     },
   };

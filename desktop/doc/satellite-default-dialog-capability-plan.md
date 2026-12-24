@@ -1,6 +1,6 @@
 # 分身「默认可对话能力」与能力面统一方案
 
-- **状态**：P0 / P1 已实施（2026-12-24）；P2 / P3 待办。服务端执行清单见 [satellite-default-dialog-server-changes.md](./satellite-default-dialog-server-changes.md)。
+- **状态**：P0 / P1 / P2 / P3 已实施（2026-12-24，协议 v2 一步到位；两端必须同时升级）。服务端执行清单见 [satellite-default-dialog-server-changes.md](./satellite-default-dialog-server-changes.md)。
 - **范围**：`LGroup`（主终端判定、`BotCapabilities`、`app_core`）、`lg-agent-worker`（daemon 能力装配与上报）、`lg-server`（能力清洗与账号清单）
 - **关联**：[satellite-runtime-architecture.md](./satellite-runtime-architecture.md)、[capability-module-plan.md](./capability-module-plan.md)、[capability-unification-plan.md](./capability-unification-plan.md)、[apps-capability-plan.md](./apps-capability-plan.md)、[complex-task.md](./complex-task.md)
 
@@ -215,3 +215,12 @@ cat ~/.dobuilder-agent/account/inventory.json | jq '.apps'
 1. 默认对话能力的 id 用 `builtin.dialog.dispatch`（新能力）还是给 `app.invoke` 加默认子动作（改动更小，但语义更含糊）？**已决（2026-12-24）：采用 B 形态（`app.invoke` 默认子动作 `dialog.dispatch`）**——A 需要改 `chat_core` 协议模型与服务端派发映射且 `topics_page.dart` 候选链路强依赖 `appId:actionId` 两层级，属 P2 范畴；B 完全复用现有协议与 UI，服务端只需 P0 两处清洗修复。
 2. 新账号是否默认启用智能应用？如果默认启用，`user_apps` 需要服务端 seed + 审计记录。
 3. P1 是否要求「没有智能应用时也能对话」（例如让 worker 用本机 shell 执行只读指令），还是只做「明确提示 + 一键启用」？前者涉及安全边界，建议另行立项。
+
+## 11. P2 / P3 实施记录（2026-12-24）
+
+按「一步到位删旧表」策略落地协议 v2：
+
+- **canonical id 单一真源**：`core/capability_core/lib/src/canonical_capability_ids.dart` 收口旧聊天 id → canonical id 映射（含 `data.*` / `runtime.*` / `device.*` / `os.*` / `builtin.*`）；`runtime_core` 的 `AgentCapabilities` 在注册、查找、执行与 spec 输出时统一归一。
+- **cube 投影 auth 帧**：新增 `CapabilityHost` 的 `projectCapabilitiesForRemote()`（`core/capability_core/lib/src/remote_projection.dart`）；worker 的 `buildSystemCapabilityHost(agentCapabilities: ...)` 把旧表执行器以 canonical id 注册进同一份 cube 目录，`agent/lib/src/cli.dart` 每次握手现算投影（含 `app.invoke` 动态子动作与紧凑索引），`AgentWsClient` 由 `capabilityProjectionProvider` 生成 auth 帧。删除 `legacy_capability_bridge.dart` 与桌面端 `BotCapabilities.specs` 的第二份 spec 组装。
+- **P3 清单陈旧与默认引擎**：`AccountInventoryClient` 增加 `isStale` / `shouldFailOpen`（拉取失败、401/404 或缓存超 24h）；auth 帧上报 `inventoryStale`，服务端 `device_bots.inventory_stale` 落库并在 `device_status` 的 `reasons` 里输出「账号清单未同步」；`createUser` 为新账号 seed `opencode` / `qodercn` / `traecli` / `workbuddy` 并记审计日志。
+- **兼容边界**：协议 v2 要求主终端与执行分身同步升级；未升级的旧分身仍按旧 id 上报，升级后的服务端不再做旧 id 别名映射，旧分身需先升级 worker 才能继续派发。

@@ -32,9 +32,9 @@ void main() {
     expect(
       capabilities.actionIds,
       containsAll(<String>[
-        'tasks.list',
+        'device.tasks.list',
         'device.runtime.status',
-        'system.metrics',
+        'device.metrics',
       ]),
     );
     expect(capabilities.writeActionIds, isEmpty);
@@ -128,7 +128,7 @@ void main() {
     final automation = decoded['automation'] as Map<String, dynamic>;
     expect(automation['initialized'], isFalse);
     final agent = decoded['agent'] as Map<String, dynamic>;
-    expect(agent['capabilities'], contains('system.metrics'));
+    expect(agent['capabilities'], contains('device.metrics'));
     // 版本标签随状态一起回：排查「这台设备是不是旧构建」不用登录设备。
     expect(agent['version'], _buildInfo['version']);
     expect(agent['semanticVersion'], _buildInfo['semanticVersion']);

@@ -118,7 +118,7 @@ class AgentCapability {
 
   /// 与主力端 `BotCapabilities.specs` 同构：id / description / write / risk / parameters。
   Map<String, dynamic> get spec => <String, dynamic>{
-    'id': id,
+    'id': canonicalCapabilityId(id),
     'description': description,
     'write': write,
     'risk': risk,
@@ -147,11 +147,11 @@ class AgentCapabilities {
        _statusInfo = statusInfo ?? _emptyStatusInfo {
     if (includeBuiltIns) {
       for (final capability in _builtInCapabilities()) {
-        _handlers[capability.id] = capability;
+        _handlers[canonicalCapabilityId(capability.id)] = capability;
       }
     }
     for (final capability in capabilities ?? const <AgentCapability>[]) {
-      _handlers[capability.id] = capability;
+      _handlers[canonicalCapabilityId(capability.id)] = capability;
     }
   }
 
@@ -178,12 +178,12 @@ class AgentCapabilities {
   ///
   /// 同 id 会覆盖已有实现：宿主能力以主终端下发的描述与执行器为准。
   void register(AgentCapability capability) {
-    _handlers[capability.id] = capability;
+    _handlers[canonicalCapabilityId(capability.id)] = capability;
   }
 
   /// 移除一条能力（宿主能力下线时用）；不存在时静默忽略。
   void unregister(String actionId) {
-    _handlers.remove(actionId);
+    _handlers.remove(canonicalCapabilityId(actionId));
   }
 
   /// 无头原型默认开放的只读能力；外部注入同名能力时会覆盖默认实现。
@@ -204,16 +204,18 @@ class AgentCapabilities {
   /// 其中被标记为写操作的动作。
   List<String> get writeActionIds => _handlers.values
       .where((capability) => capability.write)
-      .map((capability) => capability.id)
+      .map((capability) => canonicalCapabilityId(capability.id))
       .toList();
 
   List<Map<String, dynamic>> get specs =>
       _handlers.values.map((capability) => capability.spec).toList();
 
-  bool supports(String actionId) => _handlers.containsKey(actionId);
+  bool supports(String actionId) =>
+      _handlers.containsKey(canonicalCapabilityId(actionId));
 
   /// 按 id 取当前执行器；不存在时返回 null。
-  AgentCapability? find(String actionId) => _handlers[actionId];
+  AgentCapability? find(String actionId) =>
+      _handlers[canonicalCapabilityId(actionId)];
 
   /// 双重白名单：本机支持 + 本次机器人的能力清单里声明过。
   Future<String> execute(
@@ -222,12 +224,15 @@ class AgentCapabilities {
     Set<String> allowedCapabilities = const <String>{},
     AgentCapabilityContext context = const AgentCapabilityContext(),
   }) async {
-    final capability = _handlers[actionId];
+    final canonical = canonicalCapabilityId(actionId);
+    final capability = _handlers[canonical];
     if (capability == null) {
-      throw CapabilityException('本机不支持的能力：$actionId');
+      throw CapabilityException('本机不支持的能力：$canonical');
     }
-    if (!allowedCapabilities.contains(actionId)) {
-      throw CapabilityException('该机器人没有开放能力 $actionId');
+    if (!allowedCapabilities.any(
+      (id) => canonicalCapabilityId(id) == canonical,
+    )) {
+      throw CapabilityException('该机器人没有开放能力 $canonical');
     }
     final withContext = capability.runWithContext;
     return withContext == null

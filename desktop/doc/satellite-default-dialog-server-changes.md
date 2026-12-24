@@ -15,7 +15,7 @@
 | 确认 `dialog.dispatch` 不被 `user_apps` 过滤、允许 `args.app = 'dialog'` | **必做（P1 配合）** |
 | 新增 `sanitizeCapabilityActions` 单测（§5 共 8 条） | **必做** |
 | 新增能力 id / 派发映射 / 协议变更 | **不做**（P1 采用 B 形态，复用现有 `app.invoke`；协议 v2 属 P2） |
-| `inventoryStale` / 新账号默认启用智能应用 | **不做**（属 P3） |
+| `inventoryStale` / 新账号默认启用智能应用 | 属 P3，已于 2026-12-24 实施（见主方案 §11） |
 
 ## 1. 执行前定位
 
