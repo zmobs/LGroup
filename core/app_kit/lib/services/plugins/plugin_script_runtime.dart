@@ -45,6 +45,10 @@ typedef PluginNotifyHandler = Future<void> Function(
   String body,
 );
 
+/// 单次 HTTP 请求的超时上限：必须小于脚本动作整体超时（默认 10s），
+/// 否则 QuickJS Promise 先被打断，HTTP 层永远等不到自己的超时。
+const Duration kPluginScriptHttpTimeoutMax = Duration(seconds: 8);
+
 /// 一次插件脚本运行时的装配参数。
 final class PluginScriptConfig {
   const PluginScriptConfig({
@@ -60,7 +64,7 @@ final class PluginScriptConfig {
     this.httpPostFetcher,
     this.notifier,
     this.timeout = const Duration(seconds: 10),
-    this.httpTimeout = const Duration(seconds: 15),
+    this.httpTimeout = kPluginScriptHttpTimeoutMax,
     this.memoryLimit = 32 * 1024 * 1024,
     this.maxHostCalls = 100,
     this.maxResponseBytes = 2 * 1024 * 1024,
@@ -97,6 +101,16 @@ final class PluginScriptConfig {
 
   /// 单次动作执行里允许的宿主调用次数。QuickJS 的 timeout 管不住宿主回调。
   final int maxHostCalls;
+
+  /// 单次 HTTP 请求实际使用的超时：不超过脚本动作整体超时，也不超过
+  /// [kPluginScriptHttpTimeoutMax]（8s）。宿主配置的更大值在这里被夹住，
+  /// 避免「动作 10s 超时先触发、HTTP 15s 永远等不到」的两个超时打架。
+  Duration get effectiveHttpTimeout {
+    final cappedByAction = httpTimeout < timeout ? httpTimeout : timeout;
+    return cappedByAction < kPluginScriptHttpTimeoutMax
+        ? cappedByAction
+        : kPluginScriptHttpTimeoutMax;
+  }
 }
 
 /// 插件脚本执行器抽象；真实实现走 QuickJS，单测可注入假实现。
@@ -156,6 +170,10 @@ final class QuickJsPluginScriptEngine
   bool _sourceLoaded = false;
   bool _disposed = false;
   int _hostCalls = 0;
+
+  /// 本次动作里网络出口是否已经因超时失败；用来把错误码区分为
+  /// `network_timeout`，而不是笼统的 `script_error` / `script_timeout`。
+  bool _networkTimedOut = false;
   PluginActionReporter? _activeReporter;
   late final PluginStorage _storage = PluginStorage(
     dataDirectory: config.dataDirectory,
@@ -191,6 +209,7 @@ final class QuickJsPluginScriptEngine
       );
     }
     _hostCalls = 0;
+    _networkTimedOut = false;
     _activeReporter = reporter;
     try {
       final code =
@@ -232,7 +251,7 @@ final class QuickJsPluginScriptEngine
         if (resolved.isError) {
           return PluginActionResult.failure(
             '脚本动作「$action」执行失败：${_shorten(_scriptErrorText(resolved.stringResult, resolved.rawResult))}',
-            code: 'script_error',
+            code: _networkTimedOut ? 'network_timeout' : 'script_error',
           );
         }
         return _toActionResult(resolved.rawResult);
@@ -706,7 +725,14 @@ final class QuickJsPluginScriptEngine
       throw StateError('宿主没有提供网络出口');
     }
     final headers = _parseHeaders(arguments['headers']);
-    final response = await fetcher(uri, headers, config.httpTimeout);
+    final timeout = config.effectiveHttpTimeout;
+    final PluginHttpResponse response;
+    try {
+      response = await fetcher(uri, headers, timeout);
+    } on TimeoutException {
+      _networkTimedOut = true;
+      throw StateError('网络请求超时（上限 ${timeout.inSeconds}s）');
+    }
     if (response.body.length > config.maxResponseBytes) {
       throw StateError('响应超过 ${config.maxResponseBytes ~/ 1024} KiB 上限');
     }
@@ -738,7 +764,14 @@ final class QuickJsPluginScriptEngine
       throw StateError('宿主没有提供 POST 网络出口');
     }
     final headers = _parseHeaders(arguments['headers']);
-    final response = await fetcher(uri, headers, body, config.httpTimeout);
+    final timeout = config.effectiveHttpTimeout;
+    final PluginHttpResponse response;
+    try {
+      response = await fetcher(uri, headers, body, timeout);
+    } on TimeoutException {
+      _networkTimedOut = true;
+      throw StateError('网络请求超时（上限 ${timeout.inSeconds}s）');
+    }
     if (response.body.length > config.maxResponseBytes) {
       throw StateError('响应超过 ${config.maxResponseBytes ~/ 1024} KiB 上限');
     }
@@ -762,31 +795,8 @@ final class QuickJsPluginScriptEngine
     return true;
   }
 
-  static Map<String, String> _parseHeaders(Object? raw) {
-    if (raw == null) {
-      return const <String, String>{};
-    }
-    if (raw is! Map) {
-      throw const FormatException('headers 必须是对象');
-    }
-    final result = <String, String>{};
-    for (final entry in raw.entries) {
-      if (result.length >= 20) {
-        throw const FormatException('headers 最多 20 个');
-      }
-      final name = entry.key;
-      final value = entry.value;
-      if (name is! String || value is! String) {
-        throw const FormatException('headers 的键和值都必须是字符串');
-      }
-      final trimmed = name.trim();
-      if (trimmed.isEmpty || trimmed.length > 64 || value.length > 256) {
-        throw const FormatException('header 名称或值过长');
-      }
-      result[trimmed] = value;
-    }
-    return result;
-  }
+  static Map<String, String> _parseHeaders(Object? raw) =>
+      parsePluginScriptHeaders(raw);
 
   void _requirePermission(String permission) {
     if (!config.permissions.contains(permission)) {
@@ -911,6 +921,60 @@ final class QuickJsPluginScriptEngine
     _sourceLoaded = false;
     runtime?.dispose();
   }
+}
+
+/// RFC 7230 token：header 名称只允许这些可见字符，杜绝把冒号 / 空白 /
+/// 换行塞进名称造成头部注入或语法歧义。
+final RegExp _kHeaderNamePattern = RegExp(r"^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$");
+
+/// 校验并归一化脚本传入的 `headers`；任何不合法直接抛 [FormatException]。
+///
+/// 限额：最多 20 个，name ≤64（且必须是 RFC 7230 token），value ≤256；
+/// value 拒绝 CR / LF / NUL 等控制字符（允许水平 Tab）。以前只限长度，
+/// 是否安全取决于底层 http 包，这里在宿主桥层显式收紧。
+Map<String, String> parsePluginScriptHeaders(Object? raw) {
+  if (raw == null) {
+    return const <String, String>{};
+  }
+  if (raw is! Map) {
+    throw const FormatException('headers 必须是对象');
+  }
+  final result = <String, String>{};
+  for (final entry in raw.entries) {
+    if (result.length >= 20) {
+      throw const FormatException('headers 最多 20 个');
+    }
+    final name = entry.key;
+    final value = entry.value;
+    if (name is! String || value is! String) {
+      throw const FormatException('headers 的键和值都必须是字符串');
+    }
+    final trimmed = name.trim();
+    if (trimmed.isEmpty || trimmed.length > 64 || value.length > 256) {
+      throw const FormatException('header 名称或值过长');
+    }
+    if (!_kHeaderNamePattern.hasMatch(trimmed)) {
+      throw const FormatException('header 名称/值包含非法字符');
+    }
+    if (_hasIllegalHeaderValueChar(value)) {
+      throw const FormatException('header 名称/值包含非法字符');
+    }
+    result[trimmed] = value;
+  }
+  return result;
+}
+
+bool _hasIllegalHeaderValueChar(String value) {
+  for (final unit in value.codeUnits) {
+    // 允许水平 Tab（0x09）；拒绝其它 C0 控制字符与 DEL。
+    if (unit == 0x09) {
+      continue;
+    }
+    if (unit < 0x20 || unit == 0x7f) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /// 注入脚本的宿主 API。

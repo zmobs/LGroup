@@ -174,7 +174,47 @@ sqlite.close(id)       → 释放连接
 
 ---
 
-## 5. 发布
+## 5. 定时任务的真实语义
+
+插件脚本**没有定时器**（`webApis: JsWebApis.none()`），也没有 DOM 或后台常驻调度。
+所有「定时」都是宿主驱动的，插件只声明意图：
+
+- `dashboard.panels[].tick`：只在卡片**挂载期间**跑——页面关闭、切走分区、应用进入
+  后台都会停；周期 1–3600s，默认 30s；连续失败 3 次停表，等下一次页面重新挂载。
+  卡片 tick 里的网络请求会形成高频请求，声明了 `network` 且 `tick < 10s` 的卡片
+  在评审时会被要求给出理由。
+- `vision.points[].schedule`：真实采集调度，支持 `interval`（最小 30s）、`daily`
+  （`HH:mm` + 周几 + `cn-workday`）与 `manual`；插件观测点 `alwaysOn=false`，
+  只有大盘可见或被有条件规则引用时才采集。
+- 事件订阅（`subscriptions`）是宿主推送，不是定时器：不产生周期执行。
+
+插件**不能声明 cron**，也**不能声明应用关闭后仍运行的任务**。需要后台执行请走
+自动化任务 / worker / 宿主动作（`uses`），由宿主负责生命周期。
+
+### 5.1 限额表
+
+| 项目 | 当前值 | 位置 |
+| --- | --- | --- |
+| 脚本动作超时 | 10s | `plugin_script_runtime.dart` `PluginScriptConfig.timeout` |
+| HTTP 超时 | 8s（不超过动作超时） | `PluginScriptConfig.effectiveHttpTimeout` |
+| HTTP 响应上限 | 2 MiB，仅 UTF-8 文本 | `plugin_http_client.dart` |
+| 重定向 | 不跟随 | `plugin_http_client.dart` |
+| DNS 预检 | 解析到私网 / 回环 / CGNAT 拒绝 | `plugin_http_client.dart` |
+| headers | ≤20 个，name ≤64（RFC 7230 token）、value ≤256，禁控制字符 | `parsePluginScriptHeaders` |
+| POST body | ≤2 MiB | `_networkPost` |
+| URL | ≤2048 字符 | `_networkGet` / `_networkPost` |
+| 单次动作宿主调用 | ≤100 次 | `PluginScriptConfig.maxHostCalls` |
+| 脚本内存 | 32 MiB | `PluginScriptConfig.memoryLimit` |
+| 通知 | title ≤80、body ≤2000 | `_notify` |
+| 面板 tick | 1–3600s，默认 30s，失败 3 次停表 | `dashboard.dart` |
+| 观测点 interval | ≥30s | `vision_points.dart` |
+
+插件若要更长的网络时间，必须在 `uses` 宿主动作里实现（动作有自己的 `timeoutFor`），
+不能靠调大脚本 HTTP 超时绕过。
+
+---
+
+## 6. 发布
 
 ```bash
 pluginctl validate ../lg-plugin/com.dobuilder.sqlite_editor

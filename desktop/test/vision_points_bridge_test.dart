@@ -2,11 +2,32 @@ import 'dart:io';
 
 import 'package:lgroup/composition/vision_points_bridge.dart';
 import 'package:lgroup_app_kit/modules/dashboard/application/vision_service.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_host.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_package_assets.dart';
 import 'package:lgroup_calendar_core/lgroup_calendar_core.dart';
 import 'package:lgroup_plugin_core/plugin_core.dart';
+import 'package:lgroup_vision_core/lgroup_vision_core.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+/// 计数调度器：验证观测点停止/注销时真的释放了 QuickJS 引擎。
+final class _CountingDispatcher implements DisposablePluginActionDispatcher {
+  int disposed = 0;
+
+  @override
+  Future<PluginActionResult> dispatch(
+    String action,
+    Map<String, Object?> params, {
+    PluginActionReporter? reporter,
+  }) async {
+    return const PluginActionResult(
+      state: <String, Object?>{'usedPercent': 42},
+    );
+  }
+
+  @override
+  void dispose() => disposed += 1;
+}
 
 /// P3 验收：卸载插件后其观测点从注册表消失并停止采集。
 ///
@@ -209,5 +230,69 @@ void main() {
       dataDirectory: tempDir,
     );
     expect(vision.pointFor('com.example.quota.rolling'), isNotNull);
+  });
+
+  ObservationPoint countingPoint() {
+    return ObservationPoint(
+      id: 'com.example.quota.counting',
+      title: '计数观测点',
+      owner: 'com.example.quota',
+      metrics: const <MetricDescriptor>[
+        MetricDescriptor(id: 'usedPercent', label: '已用百分比', unit: '%'),
+      ],
+      schedule: RecurrenceSchedule.interval(const Duration(seconds: 300)),
+      action: 'example.fetch',
+    );
+  }
+
+  test('start → fetch → stop 释放调度器，再次 start 可重新采集', () async {
+    final created = <_CountingDispatcher>[];
+    final executor = PluginVisionPointExecutor(
+      pluginId: 'com.example.quota',
+      dispatcherFactory: () {
+        final dispatcher = _CountingDispatcher();
+        created.add(dispatcher);
+        return dispatcher;
+      },
+    );
+    final point = countingPoint();
+
+    await executor.start(point);
+    final first = await executor.fetch(point);
+    expect(first.freshness, Freshness.fresh, reason: first.error);
+    await executor.stop(point);
+    expect(created.single.disposed, 1, reason: 'stop 必须释放 QuickJS 引擎');
+
+    await executor.start(point);
+    expect(created, hasLength(2));
+    final second = await executor.fetch(point);
+    expect(second.freshness, Freshness.fresh, reason: second.error);
+    await executor.stop(point);
+    expect(created.last.disposed, 1);
+  });
+
+  test('注销观测点时释放执行器持有的调度器（未走过 stop 也兜住）', () async {
+    final created = <_CountingDispatcher>[];
+    final point = countingPoint();
+    vision.registerPoint(
+      point,
+      PluginVisionPointExecutor(
+        pluginId: 'com.example.quota',
+        dispatcherFactory: () {
+          final dispatcher = _CountingDispatcher();
+          created.add(dispatcher);
+          return dispatcher;
+        },
+      ),
+      alwaysOn: true,
+    );
+    await vision.start();
+    await vision.refreshPoint(point.id);
+    expect(created, hasLength(1));
+
+    vision.unregisterPoint(point.id);
+    await Future<void>.delayed(Duration.zero);
+    expect(created.single.disposed, 1);
+    await vision.stop();
   });
 }

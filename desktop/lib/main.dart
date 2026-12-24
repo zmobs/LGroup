@@ -72,6 +72,8 @@ import 'package:lgroup_app_kit/services/device_task_registry.dart';
 import 'package:lgroup_app_kit/services/file_association_service.dart';
 import 'package:lgroup_app_kit/services/llm/llm_trace.dart';
 import 'package:lgroup_app_kit/services/plugins/bookmark_service.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_host_bindings.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_http_client.dart';
 import 'package:lgroup_app_kit/services/file_open_registry.dart';
 import 'package:lgroup_app_kit/services/reminder_core_migration.dart';
 import 'package:lgroup_app_kit/services/reminder_inbox.dart';
@@ -521,6 +523,13 @@ Future<void> _bootstrap(List<String> args) async {
     packagePublicKey: const String.fromEnvironment('CALENDAR_PUBKEY'),
   );
   DashboardCatalog.install();
+  // 插件脚本的网络 / 通知出口只注册一次：工具页、大盘卡片、千里眼观测点共用，
+  // 避免同一份 main.js 只在工具页能联网。
+  PluginHostBindings.configure(
+    httpFetcher: fetchPluginHttp,
+    httpPostFetcher: fetchPluginHttpPost,
+    notifier: notifyPluginHost,
+  );
   // 已安装插件自带的面板由 manifest 动态装配；安装/卸载后自动重建目录。
   await PluginDashboardBridge.install(dataDirectory: paths.dataDirectory);
   // 千里眼常驻采集：桌面主终端统一调度，页面/窗口状态不影响规则需求。

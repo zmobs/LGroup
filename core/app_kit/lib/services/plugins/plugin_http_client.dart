@@ -1,13 +1,44 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
+import 'package:lgroup_plugin_core/plugin_core.dart';
 
 import 'plugin_script_runtime.dart';
 
 /// 插件脚本单次响应最多读取的字节数。
 const int kPluginHttpMaxBytes = 2 * 1024 * 1024;
+
+/// DNS 解析出口；默认走系统解析，单测可注入假实现对 DNS rebinding 做覆盖。
+typedef PluginDnsLookup = Future<List<InternetAddress>> Function(String host);
+
+/// 解析目标主机，命中私网 / 回环 / CGNAT 等地址时拒绝。
+///
+/// `PluginPermissionPolicy.isBlockedHost` 只看字面量，挡不住「白名单域名解析到
+/// 内网」的 DNS rebinding；这里在请求前做一次解析校验。只做校验，不固定连接
+/// 用的 IP（那会引入代理 / IPv6 平台差异，单独评估）。
+Future<void> _ensurePublicHost(Uri uri, PluginDnsLookup lookup) async {
+  final host = uri.host;
+  if (host.isEmpty) {
+    throw StateError('插件网络请求缺少主机名');
+  }
+  final List<InternetAddress> addresses;
+  try {
+    addresses = await lookup(host);
+  } catch (error) {
+    throw StateError('域名解析失败：$host（$error）');
+  }
+  if (addresses.isEmpty) {
+    throw StateError('域名解析没有结果：$host');
+  }
+  for (final address in addresses) {
+    if (PluginPermissionPolicy.isBlockedHost(address.address)) {
+      throw StateError('插件网络请求命中了私网地址：$host → ${address.address}');
+    }
+  }
+}
 
 /// 宿主默认的网络出口：只做 GET，限制超时与响应大小。
 ///
@@ -18,7 +49,9 @@ Future<PluginHttpResponse> fetchPluginHttp(
   Map<String, String> headers,
   Duration timeout, {
   http.Client? client,
+  PluginDnsLookup? lookup,
 }) async {
+  await _ensurePublicHost(uri, lookup ?? InternetAddress.lookup);
   final ownsClient = client == null;
   final httpClient = client ?? http.Client();
   try {
@@ -68,7 +101,9 @@ Future<PluginHttpResponse> fetchPluginHttpPost(
   String body,
   Duration timeout, {
   http.Client? client,
+  PluginDnsLookup? lookup,
 }) async {
+  await _ensurePublicHost(uri, lookup ?? InternetAddress.lookup);
   final ownsClient = client == null;
   final httpClient = client ?? http.Client();
   try {

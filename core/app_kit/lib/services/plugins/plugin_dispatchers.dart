@@ -5,6 +5,7 @@ import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'plugin_action.dart';
 import 'plugin_event_bus.dart';
 import 'plugin_host.dart';
+import 'plugin_host_bindings.dart';
 import 'plugin_script_runtime.dart';
 import 'plugin_session.dart';
 import 'plugin_state_channel.dart';
@@ -174,6 +175,13 @@ PluginActionDispatcher pluginDispatcherForEntry({
     events: eventBus,
     manifest: entry.manifest,
   );
+  // 出口解析：调用方显式注入优先，否则回落到组合根注册的进程级默认值。
+  // 工具页、大盘卡片、千里眼观测点都走这里，保证同一份 main.js 三处行为一致。
+  final bindings = PluginHostBindings.resolve(
+    httpFetcher: httpFetcher,
+    httpPostFetcher: httpPostFetcher,
+    notifier: notifier,
+  );
   final config = PluginScriptConfig(
     pluginId: entry.manifest.id,
     source: source,
@@ -183,9 +191,9 @@ PluginActionDispatcher pluginDispatcherForEntry({
     networkHosts: entry.manifest.networkHosts,
     dataDirectory: dataDirectory,
     hostDispatcher: scriptHost,
-    httpFetcher: httpFetcher,
-    httpPostFetcher: httpPostFetcher,
-    notifier: notifier,
+    httpFetcher: bindings.httpFetcher,
+    httpPostFetcher: bindings.httpPostFetcher,
+    notifier: bindings.notifier,
   );
   final engine = (engineFactory ?? QuickJsPluginScriptEngine.new)(config);
   return PluginScriptActionDispatcher(

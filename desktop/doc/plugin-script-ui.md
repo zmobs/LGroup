@@ -175,6 +175,8 @@ TypeScript 类型见 `plugin-template/plugin.d.ts`。
 - 未知组件、未声明动作、非 JSON 值、循环引用、超限 → 错误页/错误条
 - `render` 超时沿用 QuickJS 动作超时；后续单独加渲染超时
 - 组件属性、权限、官方专属限制沿用现有宿主校验
+- 脚本里的 `plugin.network.*` / `plugin.notify` 由宿主统一注入出口：工具页、数据大盘
+  卡片 tick、千里眼观测点三处行为一致，不再只有工具页能用（限额见 `plugin-sdk.md` §5.1）
 
 实测（`packages/plugin_ui_runtime/test/tree_parse_benchmark_test.dart`，开发机）：
 1990 节点整树解析中位约 4.4 ms，同树 diff 约 4.8 ms。当前「整树替换 + diff 跳过」

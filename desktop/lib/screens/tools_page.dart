@@ -10,7 +10,6 @@ import 'package:lgroup_app_kit/core/app_feedback.dart';
 import 'package:lgroup_app_kit/core/app_logger.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/core/terminal_platforms.dart';
-import 'package:lgroup_app_kit/services/desktop_notification_service.dart';
 import 'package:lgroup_app_kit/services/plugins/app_plugin.dart';
 import 'package:lgroup_app_kit/services/plugins/audio_sequence_service.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
@@ -18,6 +17,7 @@ import 'package:lgroup_app_kit/services/plugins/plugin_catalog_service.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_descriptor.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_dispatchers.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_host.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_host_bindings.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_host_policy.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_http_client.dart';
 import 'package:lgroup_app_kit/widgets/empty_state.dart';
@@ -215,13 +215,9 @@ class _ToolsPageState extends State<ToolsPage> {
     }
   }
 
-  /// 插件脚本 `plugin.notify` 的宿主出口：先记日志，再走系统通知。
-  ///
-  /// 通知失败只降级为日志，不影响脚本动作本身的返回值。
-  Future<void> _notifyPlugin(String pluginId, String title, String body) async {
-    AppLogger.instance.info('Plugin', '插件 $pluginId 通知：$title');
-    await DesktopNotificationService.instance.notify(title, body);
-  }
+  /// 插件脚本 `plugin.notify` 的宿主出口：复用共享默认实现，避免三处漂移。
+  Future<void> _notifyPlugin(String pluginId, String title, String body) =>
+      notifyPluginHost(pluginId, title, body);
 
   void _closePlugin() {
     _disposeActiveDispatcher();

@@ -47,6 +47,7 @@
 | [plugin-repo-convention.md](./plugin-repo-convention.md) | 插件仓库规则：GitHub 唯一源码/构建来源、tag 与 Release 资产、zip/.sha256 命名、平台矩阵与上线步骤 | 现行约定（2026-12-13） |
 | [plugin-ui-spec.md](./plugin-ui-spec.md) | 插件声明式 UI 契约：manifest / ui.json / 组件白名单 / 绑定 / 动作 / 加载与兼容 | 现行（S1–S5 已实施） |
 | [plugin-sdk.md](./plugin-sdk.md) | 插件 SDK：包契约 + Host API + 工具链；开发者心智模型、权限边界、SDK 资产与发布 | 现行（2026-12-19） |
+| [plugin-capability-review-plan.md](./plugin-capability-review-plan.md) | 插件网络与定时能力审查修复计划：出口注入统一、超时自洽、观测点引擎释放、header 校验、文档限额表 | 已实施（2026-12-24） |
 | [plugin-script-ui.md](./plugin-script-ui.md) | 插件脚本 UI（Weex-lite）：`uiKind=script`、`pluginUi.render`、节点格式、限额与 SQLite 试点 | 试点（2026-12-19） |
 | [plugin-ui-optimization-todo.md](./plugin-ui-optimization-todo.md) | DSL 引擎待优化清单：交互原语 / 布局样式 / 动效 / 数据逻辑 / 动作运行时 / 无障碍，含证据、方案与分批计划 | 待办清单（2026-12-23 审查，未开始） |
 | [plugin-host-api.generated.md](./plugin-host-api.generated.md) | 插件 Host API 目录：动作、参数、返回、权限、官方专属与超时（从 `plugin_core` 生成） | 生成物，勿手改 |

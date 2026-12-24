@@ -256,8 +256,9 @@ final class PluginVisionPointExecutor implements ObservationExecutor {
 
   @override
   Future<void> stop(ObservationPoint point) async {
-    // 调度器（QuickJS 引擎）的释放由插件页生命周期管理，这里只解引用。
-    _dispatcher = null;
+    // 观测点没有插件页可依附，QuickJS 引擎由本执行器独占：停止即释放，
+    // 下次 start 会重新 dispatcherFactory() 建一个新的。
+    disposeDispatcher();
   }
 
   /// 桥接持有的调度器若实现 [DisposablePluginActionDispatcher]，

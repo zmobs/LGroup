@@ -181,13 +181,13 @@ class VisionService extends ChangeNotifier {
         _metricIndex.remove(globalId);
       }
     }
-    if (removed.started) {
-      unawaited(
-        removed.executor.stop(removed.point).catchError((Object error) {
-          AppLogger.instance.warn('Vision', '停止观测点 $pointId 失败', error: error);
-        }),
-      );
-    }
+    // 无论是否 start 过都调一次 stop：执行器可能在 fetch/lazy 路径上持有了
+    // 资源（例如插件观测点的 QuickJS 引擎），stop 是幂等的，注销时必须兜住。
+    unawaited(
+      removed.executor.stop(removed.point).catchError((Object error) {
+        AppLogger.instance.warn('Vision', '停止观测点 $pointId 失败', error: error);
+      }),
+    );
     notifyListeners();
   }
 

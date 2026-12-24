@@ -10,6 +10,7 @@ import 'package:lgroup_app_kit/modules/dashboard/application/dashboard_service.d
 import 'package:lgroup_app_kit/modules/dashboard/domain/dashboard_panel.dart';
 import 'package:lgroup_app_kit/modules/dashboard/presentation/dashboard_card_registry.dart';
 import 'package:lgroup_app_kit/modules/dashboard/presentation/dashboard_card_ui.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_catalog_service.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_dispatchers.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_host.dart';
@@ -78,6 +79,21 @@ class PluginDashboardBridge {
     }
   }
 
+  /// 卡片动作调度器装配：与工具页 / 千里眼走同一份默认出口（网络、通知），
+  /// 卡片 tick 里才能直接用 `plugin.network.*` / `plugin.notify`。
+  /// [wrap] 用于旧版卡片的宿主动作包装，新版插件卡片不传。
+  static PluginActionDispatcher dispatcherForEntry(
+    PluginHostEntry entry,
+    Directory dataDirectory, [
+    PluginActionDispatcher Function(PluginActionDispatcher delegate)? wrap,
+  ]) {
+    final delegate = pluginDispatcherForEntry(
+      entry: entry,
+      dataDirectory: dataDirectory,
+    );
+    return wrap == null ? delegate : wrap(delegate);
+  }
+
   static Future<void> _apply(
     PluginCatalogService catalog,
     Directory dataDirectory,
@@ -137,13 +153,8 @@ class PluginDashboardBridge {
               card: card,
               settings: settings,
               // 每块卡片各建一个 QuickJS 引擎，跟卡片生命周期一起释放。
-              dispatcherFactory: () {
-                final delegate = pluginDispatcherForEntry(
-                  entry: entry,
-                  dataDirectory: dataDirectory,
-                );
-                return wrapper == null ? delegate : wrapper(delegate);
-              },
+              dispatcherFactory: () =>
+                  dispatcherForEntry(entry, dataDirectory, wrapper),
               imageResolver: entry.assets.imageProvider,
               tick: tick,
             ),
