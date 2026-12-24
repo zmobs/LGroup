@@ -10,6 +10,7 @@
 # Local state
 **/.flutter-plugins-dependencies
 **/.flutter_tool_state
+/desktop/.metadata
 *.log
 .DS_Store
 Thumbs.db
