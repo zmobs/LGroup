@@ -56,6 +56,10 @@ class AppsPage extends StatefulWidget {
 class _AppsPageState extends State<AppsPage> {
   static const String _logTag = 'Apps';
 
+  /// 已迁出应用页的条目：`server_manager` 现在是扩展能力里的「服务」分区，
+  /// 不再作为可安装/启动的应用出现（能力本身仍保留给 app.invoke）。
+  static const Set<String> _hiddenAppIds = <String>{'server_manager'};
+
   /// 安装检测一次并行探测的应用数；太多会同时拉起过多子进程。
   static const int _detectConcurrency = 6;
 
@@ -181,7 +185,9 @@ class _AppsPageState extends State<AppsPage> {
     });
     try {
       final inventory = await _inventory.load(refresh: true);
-      final definitions = store?.libraryLatest ?? const <AppDefinition>[];
+      final definitions = (store?.libraryLatest ?? const <AppDefinition>[])
+          .where((definition) => !_hiddenAppIds.contains(definition.id))
+          .toList(growable: false);
       final entries = await _resolveEntries(definitions, store);
       final agents = await _resolveAgents(definitions, entries, store);
       entries.sort(_compareEntries);

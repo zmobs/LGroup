@@ -11,30 +11,10 @@ void main() {
     expect(AppPlatforms.all, isNot(contains(AppPlatforms.linux64)));
   });
 
-  test('server_manager 注册为 Linux 应用并暴露固定 invokes', () {
+  test('server_manager 已迁出应用页：不再作为可安装/启动的应用注册', () {
+    // 服务器管理现在是一级「服务」分区（ServicesPage + ServicesController），
+    // 通过 SSH 在桌面主终端操作，不再出现在应用页。
     final app = AppCatalog.findApp(testCatalog(), 'server_manager');
-    expect(app, isNotNull);
-    expect(app!.pathCommand, 'server-manager');
-    expect(app.launchable, isFalse);
-    expect(app.managedInstall, isFalse);
-    expect(
-      app.platforms[AppPlatforms.linux64]?.detectPaths,
-      contains('/usr/local/bin/server-manager'),
-    );
-
-    final ids = app.invokes.map((spec) => spec.id).toList();
-    expect(ids, contains('server_manager.env'));
-    expect(ids, contains('server_manager.apps_list'));
-    expect(ids, contains('server_manager.apps_deploy'));
-    expect(ids.toSet().length, ids.length);
-
-    final deploy = app.invokeSpec('server_manager.apps_deploy')!;
-    expect(deploy.write, isTrue);
-    expect(deploy.scriptable, isFalse);
-    expect(deploy.argvTemplate, contains('--version'));
-
-    final env = app.invokeSpec('server_manager.env')!;
-    expect(env.write, isFalse);
-    expect(env.argvTemplate, <String>['env', '--json']);
+    expect(app, isNull);
   });
 }

@@ -16,6 +16,7 @@ enum NavSectionId {
   library,
   plugins,
   apps,
+  services,
   tasks,
   backup,
   dashboard,
@@ -34,7 +35,7 @@ enum NavSectionId {
 ///
 /// [NavSectionGroup.capability]（界面叫「扩展能力」）收拢随账号走的内容：工程由账号
 /// 目录同步、插件与应用由账号/服务端供数、提醒的定义与状态随账号同步、终端是账号下的
-/// 席位与连接。
+/// 席位与连接、服务是本机持有 SSH 凭据的远端部署管理。
 /// [NavSectionGroup.builtin] 是随程序发布的内置模块（任务中心、数据大盘、文件阅读），界面
 /// 标签叫「内置模块」：来源由程序自带，不随账号走，也不是用户装/配的。任务中心与
 /// 数据大盘的能力在 cube 里声明、以 CLI 为第一入口，文件阅读则是本机目录的页内浏览，
@@ -207,6 +208,16 @@ const List<NavSection> kNavSections = <NavSection>[
     title: '应用',
     outlinedIcon: Icons.inventory_2_outlined,
     filledIcon: Icons.inventory_2_rounded,
+    group: NavSectionGroup.capability,
+  ),
+  // 服务：桌面主终端通过 SSH 管理远端 Debian 上受 server-manager 托管的
+  // Go + SQLite 应用。默认不启用；没有配置任何服务器时，页面只显示启用向导。
+  // 与「应用」区分：应用是本机可安装/启动的东西，服务是账号可操作的远端部署。
+  NavSection(
+    id: NavSectionId.services,
+    title: '服务',
+    outlinedIcon: Icons.dns_outlined,
+    filledIcon: Icons.dns_rounded,
     group: NavSectionGroup.capability,
   ),
   NavSection(

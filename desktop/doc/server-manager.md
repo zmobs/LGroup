@@ -1,9 +1,8 @@
 # server-manager（Debian Go + SQLite 部署管理）
 
-`server-manager` 是运行在 Debian 上的独立 Go 服务/CLI，用来管理同一台机器上的多个 Go + SQLite 应用部署。LGroup 侧提供两层入口：
+`server-manager` 是运行在 Debian 上的独立 Go 服务/CLI，用来管理同一台机器上的多个 Go + SQLite 应用部署。LGroup 侧的人机入口是「扩展能力 → 服务」一级分区（`ServicesPage` + `ServicesController`）：桌面主终端通过 SSH 调用远端 CLI，支持多台服务器与每台上的多个受管应用。
 
-1. **插件 UI**：`com.dqq.server_manager`，通过宿主 SSH action 调用远端 CLI，适合人工操作；
-2. **应用模块**：在 `packages/app_core` 注册为 Linux 应用 `server_manager`，通过 `app.invoke` 供机器人 / 自动化 / 程序调用。
+> 2026-12：旧的 `com.dqq.server_manager` 插件与 `server_manager` 应用页条目已移除；服务器管理不再是「应用」，也不再出现在插件页。移动端不接 SSH，只读视图属于后续阶段。`core/app_core` 的 `server_manager.*` 运行时契约保留，继续供 `app.invoke`（机器人/自动化）使用。
 
 二进制不经过 LGroup 上传；服务器自己从 GitHub Releases 拉取并校验 SHA256。
 

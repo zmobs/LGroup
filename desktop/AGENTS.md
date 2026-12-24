@@ -270,9 +270,9 @@ Flutter 的「提醒」（内核仍叫提醒中心）只是它的一个客户端
 ## server-manager（Debian Go + SQLite 部署管理）
 
 - Go 服务/CLI 在 `server_manager/`：管理多个 Go + SQLite 部署（manifest、systemd、制品拉取、SHA256、回滚、自更新）。安装脚本 `server_manager/deploy/install.sh`；门禁：`cd server_manager && go test ./... && go vet ./...`。
-- 控制通道是 SSH，不是公网 API：LGroup 宿主桥 `core/app_kit/lib/services/server_manager/` 拼装固定 CLI，`server_manager.*` action 注册在 `core/app_kit/lib/services/plugins/server_manager_actions.dart`；只有 `com.dqq.server_manager` 插件可调用。
-- 插件包在 `plugins/com.dqq.server_manager/`（声明式 UI，无 `network` 权限、无 `main.js`），从「插件管理 → 从文件夹安装」安装。
-- 应用模块：`core/app_core/lib/src/catalog.dart` 注册 `server_manager`（`linux_64`，`pathCommand: server-manager`），暴露 `server_manager.env / apps_list / apps_deploy / ...` 给 `app.invoke`。`linux_64` 不加入 `AppPlatforms.all`，应用页不显示 Linux 安装标签。
+- 人机入口是「扩展能力 → 服务」一级分区：`NavSectionId.services` + `desktop/lib/screens/services_page.dart`，状态与 SSH 操作在 `core/app_kit/lib/services/server_manager/services_controller.dart`（多服务器，配置存 `<数据目录>/services/config.json`）。旧的 `com.dqq.server_manager` 插件与 `server_manager` 应用页条目已移除。
+- 控制通道仍是 SSH，不是公网 API：`core/app_kit/lib/services/server_manager/` 拼装固定 CLI（`ServerManagerClient`），`server_manager.*` action 注册在 `core/app_kit/lib/services/plugins/server_manager_actions.dart`。
+- 运行时契约保留：`core/app_core/lib/src/app_runtime_contract.dart` 仍暴露 `server_manager.*` 给 `app.invoke`（机器人/自动化）；只是不再出现在应用页（`assets/apps/snapshot.json` 已移除条目，应用页按 id 兜底过滤）。
 - 发布：`.github/workflows/release-server-manager.yml` 出 linux amd64/arm64 + sha256 + `latest.json`；服务器只拿只读 token，LGroup 不持有制品库凭据。
 - 详细设计、manifest、部署与安全边界见 `doc/server-manager.md`。
 
