@@ -7,12 +7,14 @@ import 'package:flutter/material.dart';
 
 import '../core/app_confirm.dart';
 import '../core/app_feedback.dart';
+import '../core/app_logger.dart';
 import '../core/design_tokens.dart';
 import '../services/plugins/plugin_catalog_service.dart';
 import '../services/plugins/plugin_extension_sync.dart';
 import '../services/plugins/plugin_host.dart';
 import '../services/plugins/plugin_host_policy.dart';
 import '../services/plugins/plugin_install_service.dart';
+import '../services/plugins/plugin_market_service.dart';
 import '../services/chat/inventory_service.dart' show CloudPlugin;
 
 /// 插件管理：安装本地插件包、启用/停用、卸载。
@@ -31,6 +33,7 @@ final class _ManagedPlugin {
     required this.record,
     required this.entry,
     this.olderVersion,
+    this.marketVersion,
   });
 
   final InstalledPluginRecord record;
@@ -38,6 +41,9 @@ final class _ManagedPlugin {
 
   /// 比当前版本低的最高版本；为空表示没有可回退的版本。
   final String? olderVersion;
+
+  /// 插件市场里比当前安装版本更高的版本；为空表示没有可更新的版本。
+  final String? marketVersion;
 
   String get name => entry?.manifest.name ?? record.id;
 }
@@ -51,6 +57,7 @@ class PluginManagerPanel extends StatefulWidget {
     required this.dataDirectory,
     this.embedded = false,
     this.eligibility,
+    this.marketService,
   });
 
   final Directory dataDirectory;
@@ -58,6 +65,9 @@ class PluginManagerPanel extends StatefulWidget {
 
   /// 仅供测试 / 组合根注入宿主判定；服务层仍会独立拦截写入。
   final PluginHostEligibility? eligibility;
+
+  /// 仅供测试注入市场客户端；为空时按数据目录新建，用完即关。
+  final PluginMarketService? marketService;
 
   @override
   State<PluginManagerPanel> createState() => _PluginManagerPanelState();
@@ -129,6 +139,7 @@ class _PluginManagerPanelState extends State<PluginManagerPanel> {
         _loading = false;
         _error = null;
       });
+      unawaited(_refreshMarketVersions());
     } catch (error) {
       if (!mounted) {
         return;
@@ -213,6 +224,115 @@ class _PluginManagerPanelState extends State<PluginManagerPanel> {
       }
     }
     return null;
+  }
+
+  /// 后台拉一次市场版本，只给留了更新入口的插件点亮「更新」。
+  ///
+  /// 市场不可达、服务器未配置或宿主不允许时静默跳过：本地启停、回退、
+  /// 卸载都不该被一次网络失败拖住。
+  Future<void> _refreshMarketVersions() async {
+    if (!hostEligibility.allowed) {
+      return;
+    }
+    final market = _marketService();
+    final owned = widget.marketService == null;
+    try {
+      final summaries = await market.listPlugins(limit: 100);
+      _applyMarketVersions(<String, String>{
+        for (final summary in summaries) summary.id: summary.version,
+      });
+    } catch (error) {
+      AppLogger.instance.debug('Plugins', '读取市场可更新版本失败：$error');
+    } finally {
+      if (owned) {
+        await market.close();
+      }
+    }
+  }
+
+  PluginMarketService _marketService() {
+    return widget.marketService ??
+        PluginMarketService(
+          dataDirectory: widget.dataDirectory,
+          eligibility: widget.eligibility,
+        );
+  }
+
+  void _applyMarketVersions(Map<String, String> versions) {
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _plugins = <_ManagedPlugin>[
+        for (final plugin in _plugins)
+          _ManagedPlugin(
+            record: plugin.record,
+            entry: plugin.entry,
+            olderVersion: plugin.olderVersion,
+            marketVersion: _newerVersion(
+              plugin.record.version,
+              versions[plugin.record.id],
+            ),
+          ),
+      ];
+    });
+  }
+
+  static String? _newerVersion(String installed, String? market) {
+    final raw = market?.trim() ?? '';
+    if (raw.isEmpty) {
+      return null;
+    }
+    final current = PluginVersion.tryParse(installed);
+    final next = PluginVersion.tryParse(raw);
+    if (current == null || next == null || next <= current) {
+      return null;
+    }
+    return next.toString();
+  }
+
+  Future<void> _update(_ManagedPlugin plugin) async {
+    final target = plugin.marketVersion;
+    if (target == null) {
+      return;
+    }
+    final confirmed = await showAppConfirm(
+      context,
+      title: '更新「${plugin.name}」',
+      message: '从插件市场更新到 v$target。升级后旧版本会保留，可用「回退」切回。',
+      actionLabel: '更新',
+    );
+    if (!confirmed || !mounted) {
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final market = _marketService();
+    final owned = widget.marketService == null;
+    try {
+      final manifest = await market.install(plugin.record.id);
+      await PluginCatalogService.instance.reload();
+      unawaited(_sync.syncOne(plugin.record.id));
+      showGlobalAppMessage('已更新「${manifest.name}」到 ${manifest.version}');
+      await _load();
+    } on PluginMarketException catch (error) {
+      if (mounted) {
+        setState(() => _error = error.message);
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() => _error = '更新失败：$error');
+      }
+    } finally {
+      if (owned) {
+        await market.close();
+      }
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
   }
 
   Future<void> _setEnabled(_ManagedPlugin plugin, bool enabled) async {
@@ -407,6 +527,7 @@ class _PluginManagerPanelState extends State<PluginManagerPanel> {
                       title: Text(plugin.name),
                       subtitle: Text(
                         'v${plugin.record.version}'
+                        '${plugin.marketVersion == null ? '' : ' · 可更新 v${plugin.marketVersion}'}'
                         '${plugin.entry == null ? ' · 包无效' : ''}'
                         '${plugin.entry != null && !plugin.entry!.usable ? ' · ${plugin.entry!.disabledReason}' : ''}',
                         style: TextStyle(fontSize: AppTextSizes.small),
@@ -414,6 +535,17 @@ class _PluginManagerPanelState extends State<PluginManagerPanel> {
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: <Widget>[
+                          if (plugin.marketVersion != null)
+                            IconButton(
+                              tooltip: '更新到 v${plugin.marketVersion}',
+                              onPressed: _busy
+                                  ? null
+                                  : () => unawaited(_update(plugin)),
+                              icon: const Icon(
+                                Icons.system_update_alt_rounded,
+                                size: 20,
+                              ),
+                            ),
                           if (plugin.olderVersion != null)
                             IconButton(
                               tooltip: '回退到 v${plugin.olderVersion}',
