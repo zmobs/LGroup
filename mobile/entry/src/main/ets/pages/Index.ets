@@ -1,4 +1,5 @@
 import { hilog } from '@kit.PerformanceAnalysisKit';
+import { image } from '@kit.ImageKit';
 import {
   DB_APP_VERSION,
   DB_DEFAULT_SERVER,
@@ -22,6 +23,7 @@ import {
   dbDeviceLabel,
   dbFormatSize,
   dbFormatTime,
+  dbIsImageFile,
   dbIsVideoFile,
   dbNewId,
   dbNormalizeCode,
@@ -128,6 +130,14 @@ struct Index {
   @State videoPlaying: boolean = false;
   @State videoUri: string = '';
   @State videoTitle: string = '';
+  @State imageViewerVisible: boolean = false;
+  @State imageViewerTitle: string = '';
+  @State imageViewerThumb: image.PixelMap | undefined = undefined;
+  @State imageViewerFull: image.PixelMap | undefined = undefined;
+  @State imageViewerLoading: boolean = false;
+  @State imageViewerScale: number = 1;
+  @State imageViewerOffsetX: number = 0;
+  @State imageViewerOffsetY: number = 0;
 
   private store: DbStore = new DbStore();
   private chatLink: DbLink = new DbLink();
@@ -139,6 +149,9 @@ struct Index {
   private terminalToken: string = '';
   private room: string = '';
   private scroller: Scroller = new Scroller();
+  private viewerPinchBaseScale: number = 1;
+  private viewerPanBaseX: number = 0;
+  private viewerPanBaseY: number = 0;
 
   aboutToAppear(): void {
     this.agent.onNotice = (text: string) => {
@@ -752,10 +765,105 @@ struct Index {
     });
   }
 
-  private async openFile(line: DbChatLine): Promise<void> {
+  private openFile(line: DbChatLine): void {
     if (line.fileUrl.length === 0) {
       return;
     }
+    if (dbIsImageFile(line.fileType, line.fileName)) {
+      this.openImageViewer(line);
+      return;
+    }
+    this.previewFile(line).catch((err: Error) => {
+      this.errorText = err.message;
+    });
+  }
+
+  private openImageViewer(line: DbChatLine): void {
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      this.errorText = '无法获取应用上下文';
+      return;
+    }
+    this.imageViewerTitle = line.fileName;
+    this.imageViewerThumb = undefined;
+    this.releaseViewerFull();
+    this.resetViewerTransform();
+    this.imageViewerLoading = true;
+    this.imageViewerVisible = true;
+    const file: DbFileRef = {
+      name: line.fileName,
+      url: line.fileUrl,
+      contentType: line.fileType
+    };
+    DbFileService.loadThumbnail(
+      context,
+      DB_DEFAULT_SERVER,
+      this.terminalId,
+      this.terminalToken,
+      file
+    ).then((thumb: image.PixelMap | undefined) => {
+      if (this.imageViewerVisible && thumb !== undefined) {
+        this.imageViewerThumb = thumb;
+      }
+    }).catch(() => {
+      // 缩略图不可用时直接等待原图。
+    });
+    DbFileService.loadFullImage(
+      DB_DEFAULT_SERVER,
+      this.terminalId,
+      this.terminalToken,
+      file
+    ).then((full: image.PixelMap | undefined) => {
+      this.imageViewerLoading = false;
+      if (!this.imageViewerVisible) {
+        if (full !== undefined) {
+          full.release().catch(() => {
+            // 关闭后释放原图失败可忽略。
+          });
+        }
+        return;
+      }
+      if (full === undefined) {
+        this.errorText = '图片加载失败，请稍后重试';
+        return;
+      }
+      this.releaseViewerFull();
+      this.imageViewerFull = full;
+    }).catch(() => {
+      this.imageViewerLoading = false;
+      this.errorText = '图片加载失败，请稍后重试';
+    });
+  }
+
+  private closeImageViewer(): void {
+    this.imageViewerVisible = false;
+    this.imageViewerTitle = '';
+    this.imageViewerThumb = undefined;
+    this.releaseViewerFull();
+    this.imageViewerLoading = false;
+    this.resetViewerTransform();
+  }
+
+  private releaseViewerFull(): void {
+    const full = this.imageViewerFull;
+    this.imageViewerFull = undefined;
+    if (full !== undefined) {
+      full.release().catch(() => {
+        // 释放失败不影响界面。
+      });
+    }
+  }
+
+  private resetViewerTransform(): void {
+    this.imageViewerScale = 1;
+    this.imageViewerOffsetX = 0;
+    this.imageViewerOffsetY = 0;
+    this.viewerPinchBaseScale = 1;
+    this.viewerPanBaseX = 0;
+    this.viewerPanBaseY = 0;
+  }
+
+  private async previewFile(line: DbChatLine): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (context === undefined) {
       this.errorText = '无法获取应用上下文';
@@ -839,6 +947,7 @@ struct Index {
     this.videoPlaying = false;
     this.videoUri = '';
     this.videoTitle = '';
+    this.closeImageViewer();
     this.onlineCount = 0;
     await this.store.remove('accountAccess');
     await this.store.remove('terminalId');
@@ -1131,9 +1240,7 @@ struct Index {
       terminalId: this.terminalId,
       terminalToken: this.terminalToken,
       onOpen: () => {
-        this.openFile(line).catch((err: Error) => {
-          this.errorText = err.message;
-        });
+        this.openFile(line);
       }
     })
   }
@@ -1272,6 +1379,7 @@ struct Index {
                 Text(line.text)
                   .fontSize(DB_TEXT_SMALL)
                   .fontColor(COLOR_MUTED)
+                  .copyOption(CopyOptions.LocalDevice)
               }
               .width('100%')
               .justifyContent(FlexAlign.Center)
@@ -1284,10 +1392,12 @@ struct Index {
                   .fontSize(DB_TEXT_TITLE)
                   .fontWeight(FontWeight.Medium)
                   .fontColor(COLOR_TEXT)
+                  .copyOption(CopyOptions.LocalDevice)
                 if (line.confirmTarget.length > 0) {
                   Text(line.confirmTarget)
                     .fontSize(DB_TEXT_SMALL)
                     .fontColor(COLOR_MUTED)
+                    .copyOption(CopyOptions.LocalDevice)
                     .maxLines(6)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
                 }
@@ -1362,6 +1472,7 @@ struct Index {
                   Text(line.text)
                     .fontSize(DB_TEXT_BODY_LARGE)
                     .fontColor(DB_COLOR_ON_PRIMARY)
+                    .copyOption(CopyOptions.LocalDevice)
                   Text(line.timeText)
                     .fontSize(DB_TEXT_CAPTION)
                     .fontColor(DB_COLOR_PRIMARY_CONTAINER)
@@ -1382,6 +1493,7 @@ struct Index {
                   Text(line.text)
                     .fontSize(DB_TEXT_BODY_LARGE)
                     .fontColor(COLOR_TEXT)
+                    .copyOption(CopyOptions.LocalDevice)
                   Text(line.timeText)
                     .fontSize(DB_TEXT_CAPTION)
                     .fontColor(COLOR_MUTED)
@@ -1659,6 +1771,10 @@ struct Index {
   }
 
   onBackPress(): boolean {
+    if (this.imageViewerVisible) {
+      this.closeImageViewer();
+      return true;
+    }
     if (this.videoPlaying) {
       this.videoPlaying = false;
       this.videoUri = '';
@@ -1714,6 +1830,112 @@ struct Index {
     .backgroundColor('#000000')
   }
 
+  private viewerSource(): image.PixelMap | Resource {
+    if (this.imageViewerFull !== undefined) {
+      return this.imageViewerFull;
+    }
+    if (this.imageViewerThumb !== undefined) {
+      return this.imageViewerThumb;
+    }
+    return $r('app.media.app_icon');
+  }
+
+  @Builder
+  ImageViewerView(): void {
+    Column() {
+      Row() {
+        Text('关闭')
+          .fontSize(DB_TEXT_TITLE)
+          .fontColor('#FFFFFF')
+          .onClick(() => {
+            this.closeImageViewer();
+          })
+        Blank()
+        Text(this.imageViewerTitle.length > 0 ? this.imageViewerTitle : '查看图片')
+          .fontSize(DB_TEXT_TITLE)
+          .fontWeight(FontWeight.Medium)
+          .fontColor('#FFFFFF')
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .constraintSize({ maxWidth: '60%' })
+        Blank()
+        Text('      ')
+          .fontSize(DB_TEXT_TITLE)
+      }
+      .width('100%')
+      .height(56)
+      .padding({ left: DB_SPACE_LG, right: DB_SPACE_LG })
+      .alignItems(VerticalAlign.Center)
+      Stack({ alignContent: Alignment.Center }) {
+        if (this.imageViewerFull !== undefined || this.imageViewerThumb !== undefined) {
+          Image(this.viewerSource())
+            .width('100%')
+            .height('100%')
+            .objectFit(ImageFit.Contain)
+            .scale({ x: this.imageViewerScale, y: this.imageViewerScale })
+            .translate({ x: this.imageViewerOffsetX, y: this.imageViewerOffsetY })
+            .gesture(
+              GestureGroup(GestureMode.Parallel,
+                PinchGesture({ fingers: 2 })
+                  .onActionStart(() => {
+                    this.viewerPinchBaseScale = this.imageViewerScale;
+                  })
+                  .onActionUpdate((event: GestureEvent) => {
+                    const next = this.viewerPinchBaseScale * event.scale;
+                    this.imageViewerScale = Math.min(4, Math.max(1, next));
+                  })
+                  .onActionEnd(() => {
+                    if (this.imageViewerScale <= 1.02) {
+                      this.imageViewerScale = 1;
+                      this.imageViewerOffsetX = 0;
+                      this.imageViewerOffsetY = 0;
+                    }
+                  }),
+                PanGesture({ fingers: 1, distance: 8 })
+                  .onActionStart(() => {
+                    this.viewerPanBaseX = this.imageViewerOffsetX;
+                    this.viewerPanBaseY = this.imageViewerOffsetY;
+                  })
+                  .onActionUpdate((event: GestureEvent) => {
+                    if (this.imageViewerScale <= 1) {
+                      return;
+                    }
+                    this.imageViewerOffsetX = this.viewerPanBaseX + event.offsetX;
+                    this.imageViewerOffsetY = this.viewerPanBaseY + event.offsetY;
+                  }),
+                TapGesture({ count: 2 })
+                  .onAction(() => {
+                    if (this.imageViewerScale > 1) {
+                      this.imageViewerScale = 1;
+                      this.imageViewerOffsetX = 0;
+                      this.imageViewerOffsetY = 0;
+                    } else {
+                      this.imageViewerScale = 2.5;
+                    }
+                  })
+              )
+            )
+        } else {
+          LoadingProgress()
+            .width(56)
+            .height(56)
+            .color('#FFFFFF')
+        }
+      }
+      .width('100%')
+      .layoutWeight(1)
+      if (this.imageViewerLoading) {
+        Text('正在加载原图…')
+          .fontSize(DB_TEXT_SMALL)
+          .fontColor('#DDDDDD')
+          .padding({ top: DB_SPACE_SM, bottom: DB_SPACE_LG })
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor('#000000')
+  }
+
   build() {
     Stack() {
       Column() {
@@ -1734,6 +1956,9 @@ struct Index {
       .backgroundColor(COLOR_BG)
       if (this.videoPlaying) {
         this.VideoPlayerView()
+      }
+      if (this.imageViewerVisible) {
+        this.ImageViewerView()
       }
     }
     .width('100%')

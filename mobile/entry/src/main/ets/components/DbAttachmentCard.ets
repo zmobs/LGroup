@@ -1,6 +1,7 @@
 import { image } from '@kit.ImageKit';
 import {
   dbFileKindLabel,
+  dbIsImageFile,
   dbIsMediaFile,
   dbIsVideoFile
 } from '../common/DbFormat';
@@ -57,6 +58,10 @@ export struct DbAttachmentCard {
     return dbIsVideoFile(this.fileType, this.fileName);
   }
 
+  private isImage(): boolean {
+    return dbIsImageFile(this.fileType, this.fileName);
+  }
+
   private loadThumbnail(): void {
     if (!this.isMedia() || this.fileUrl.length === 0) {
       return;
@@ -103,6 +108,16 @@ export struct DbAttachmentCard {
     return this.mine ? DB_COLOR_PRIMARY_CONTAINER : DB_COLOR_MUTED;
   }
 
+  private openHint(): string {
+    if (this.isImage()) {
+      return '点击查看大图';
+    }
+    if (this.isVideo()) {
+      return '点击播放';
+    }
+    return '点击打开';
+  }
+
   @Builder
   MediaPlaceholder(): void {
     Column({ space: DB_SPACE_XS }) {
@@ -115,9 +130,9 @@ export struct DbAttachmentCard {
           .fontColor(this.secondaryTextColor())
       }
       .alignItems(VerticalAlign.Center)
-      Text(this.thumbFailed ? '缩略图不可用，点击打开原文件' : '正在生成缩略图…')
-        .fontSize(DB_TEXT_CAPTION)
-        .fontColor(this.secondaryTextColor())
+        Text(this.thumbFailed ? '缩略图不可用，点击打开原文件' : '正在生成缩略图…')
+          .fontSize(DB_TEXT_CAPTION)
+          .fontColor(this.secondaryTextColor())
     }
     .width('100%')
     .height('100%')
@@ -182,7 +197,7 @@ export struct DbAttachmentCard {
         Text(this.fileSizeText)
           .fontSize(DB_TEXT_CAPTION)
           .fontColor(this.secondaryTextColor())
-        Text('点击打开')
+        Text(this.openHint())
           .fontSize(DB_TEXT_CAPTION)
           .fontColor(this.secondaryTextColor())
       }

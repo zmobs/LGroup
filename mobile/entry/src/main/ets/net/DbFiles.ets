@@ -20,6 +20,8 @@ const DB_MAX_THUMB_SOURCE_BYTES: number = 32 * 1024 * 1024;
 const DB_THUMB_MAX_WIDTH: number = 640;
 const DB_THUMB_MAX_HEIGHT: number = 640;
 const DB_THUMB_CACHE_LIMIT: number = 24;
+const DB_FULL_IMAGE_MAX_BYTES: number = 96 * 1024 * 1024;
+const DB_FULL_IMAGE_MAX_EDGE: number = 2560;
 
 export class DbUploadOutcome {
   ok: boolean = false;
@@ -189,6 +191,59 @@ export class DbFileService {
       return await DbFileService.decodeVideoThumb(context, serverUrl, terminalId, token, file, url);
     }
     return undefined;
+  }
+
+  /// 加载聊天图片的大图：按原图比例解码，最长边限制在 2560 以内，避免大图撑爆内存。
+  static async loadFullImage(
+    serverUrl: string,
+    terminalId: string,
+    token: string,
+    file: DbFileRef
+  ): Promise<image.PixelMap | undefined> {
+    const url = file.url ?? '';
+    if (url.length === 0) {
+      return undefined;
+    }
+    const bytes = await DbFileService.fetchBytes(
+      serverUrl,
+      terminalId,
+      token,
+      url,
+      DB_FULL_IMAGE_MAX_BYTES
+    );
+    if (bytes === undefined) {
+      return undefined;
+    }
+    return await DbFileService.decodeFullImage(bytes);
+  }
+
+  private static async decodeFullImage(bytes: ArrayBuffer): Promise<image.PixelMap | undefined> {
+    const source = image.createImageSource(bytes);
+    try {
+      const info = await source.getImageInfo();
+      let width = info.size.width;
+      let height = info.size.height;
+      if (width <= 0 || height <= 0) {
+        return undefined;
+      }
+      if (width > DB_FULL_IMAGE_MAX_EDGE) {
+        height = Math.round((height * DB_FULL_IMAGE_MAX_EDGE) / width);
+        width = DB_FULL_IMAGE_MAX_EDGE;
+      }
+      if (height > DB_FULL_IMAGE_MAX_EDGE) {
+        width = Math.round((width * DB_FULL_IMAGE_MAX_EDGE) / height);
+        height = DB_FULL_IMAGE_MAX_EDGE;
+      }
+      const options: image.DecodingOptions = {
+        desiredSize: { width: width, height: height },
+        desiredPixelFormat: image.PixelMapFormat.RGBA_8888
+      };
+      return await source.createPixelMap(options);
+    } catch (err) {
+      return undefined;
+    } finally {
+      await source.release();
+    }
   }
 
   private static async decodeImageThumb(url: string, bytes: ArrayBuffer): Promise<image.PixelMap | undefined> {
