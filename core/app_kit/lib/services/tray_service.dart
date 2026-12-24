@@ -45,6 +45,9 @@ class TrayService with WindowListener {
   bool _ready = false;
   bool _quitting = false;
 
+  /// 托盘 tooltip 与默认退出项使用的应用名。
+  String _appLabel = 'LGroup';
+
   /// 窗口当前是否被隐藏到托盘（最小化 / 关闭按钮 / 开机静默启动）。
   ///
   /// 应用生命周期在桌面端不一定跟着窗口可见性走，提醒投递把这里也当作
@@ -80,8 +83,10 @@ class TrayService with WindowListener {
     bool startHidden = false,
     String appLabel = 'LGroup',
     String? exitLabel,
+    bool showAttentionItem = true,
   }) async {
     launchHidden = startHidden;
+    _appLabel = appLabel;
     if (!isSupported || _ready) {
       return;
     }
@@ -112,15 +117,16 @@ class TrayService with WindowListener {
         '显示主窗口',
         MenuItemType.normal,
       );
-      final attentionItem = MenuItem.createWithLabelAndType(
-        '待确认提醒',
-        MenuItemType.normal,
-      );
+      final attentionItem = showAttentionItem
+          ? MenuItem.createWithLabelAndType('待确认提醒', MenuItemType.normal)
+          : null;
       final exitItem = MenuItem.createWithLabelAndType(
         exitLabel ?? '退出 $appLabel',
         MenuItemType.normal,
       );
-      if (showItem == null || attentionItem == null || exitItem == null) {
+      if (showItem == null ||
+          (showAttentionItem && attentionItem == null) ||
+          exitItem == null) {
         menu.dispose();
         throw StateError('无法创建托盘菜单项');
       }
@@ -129,7 +135,7 @@ class TrayService with WindowListener {
           unawaited(showWindow());
         }
       });
-      attentionItem.addListener((event) {
+      attentionItem?.addListener((event) {
         if (event is MenuItemClickedEvent) {
           unawaited(showWindow());
           onOpenAttention?.call();
@@ -141,7 +147,9 @@ class TrayService with WindowListener {
         }
       });
       menu.addItem(showItem);
-      menu.addItem(attentionItem);
+      if (attentionItem != null) {
+        menu.addItem(attentionItem);
+      }
       menu.addSeparator();
       menu.addItem(exitItem);
       icon.setContextMenu(menu);
@@ -159,8 +167,11 @@ class TrayService with WindowListener {
       _retained
         ..add(menu)
         ..add(showItem)
-        ..add(attentionItem)
         ..add(exitItem);
+      final retainedAttention = attentionItem;
+      if (retainedAttention != null) {
+        _retained.add(retainedAttention);
+      }
       _ready = true;
       _refreshAttentionBadge();
       AppLogger.instance.info('Tray', '系统托盘已启用，最小化后可从托盘恢复');
@@ -185,6 +196,10 @@ class TrayService with WindowListener {
       }
     } catch (error, stackTrace) {
       icon?.dispose();
+      // 关闭拦截可能已经生效：托盘没建起来时必须放开，否则（×）会失效。
+      try {
+        await windowManager.setPreventClose(false);
+      } catch (_) {}
       AppLogger.instance.error(
         'Tray',
         '系统托盘初始化失败，最小化将保持普通行为',
@@ -347,8 +362,8 @@ class TrayService with WindowListener {
         ? '待确认提醒（$_attentionCount）'
         : '待确认提醒';
     var summary = _attentionCount > 0
-        ? 'LGroup · $_attentionCount 条待确认提醒'
-        : 'LGroup';
+        ? '$_appLabel · $_attentionCount 条待确认提醒'
+        : _appLabel;
     if (_chatUnread > 0) {
       summary = '$summary · $_chatUnread 条新消息';
     }
