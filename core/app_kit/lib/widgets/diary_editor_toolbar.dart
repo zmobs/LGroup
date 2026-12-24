@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 
 import '../core/design_tokens.dart';
 
@@ -79,124 +79,165 @@ class DiaryEditorToolbar extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
           child: Row(
             children: [
-              if (sectionHeader != null) ...[sectionHeader!, _divider(scheme)],
-              const Spacer(),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
-                child: Text(
-                  '$wordCount 字',
-                  style: TextStyle(
-                    fontSize: AppTextSizes.small,
-                    color: scheme.onSurfaceVariant.withValues(alpha: 0.75),
+              if (sectionHeader != null) ...[
+                // 分区按钮再多也不允许把工具栏撑破：双屏/窄窗口下按比例收缩，
+                // 超宽时在自身区域内横滚。
+                Flexible(
+                  flex: 2,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 480),
+                    child: SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: sectionHeader!,
+                    ),
                   ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(right: AppSpacing.sm),
-                child: DiarySaveIndicator(state: saveState),
-              ),
-              _divider(scheme),
-              if (onInsertJson != null) ...[
-                _toolIconButton(
-                  onPressed: onInsertJson,
-                  tooltip: '插入 JSON 块',
-                  icon: Icons.data_object_rounded,
-                  scheme: scheme,
                 ),
                 _divider(scheme),
               ],
-              _toolIconButton(
-                onPressed: fontSize > minFontSize
-                    ? () => onFontSizeChanged(-1)
-                    : null,
-                tooltip: '减小字号',
-                icon: Icons.remove_rounded,
-                scheme: scheme,
-              ),
-              SizedBox(
-                width: 26,
-                child: Text(
-                  '${fontSize.round()}',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: AppTextSizes.small,
-                    color: scheme.onSurface,
-                  ),
-                ),
-              ),
-              _toolIconButton(
-                onPressed: fontSize < maxFontSize
-                    ? () => onFontSizeChanged(1)
-                    : null,
-                tooltip: '增大字号',
-                icon: Icons.add_rounded,
-                scheme: scheme,
-              ),
-              if (fontSize != defaultFontSize)
-                _toolIconButton(
-                  onPressed: onResetFontSize,
-                  tooltip: '重置字号',
-                  icon: Icons.restart_alt_rounded,
-                  scheme: scheme,
-                ),
-              _divider(scheme),
-              PopupMenuButton<DiaryEditorMode>(
-                tooltip: '视图模式：$modeLabel',
-                onSelected: onModeChanged,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(),
-                itemBuilder: (context) => const [
-                  PopupMenuItem(value: DiaryEditorMode.edit, child: Text('编辑')),
-                  PopupMenuItem(
-                    value: DiaryEditorMode.split,
-                    child: Text('分屏预览'),
-                  ),
-                  PopupMenuItem(
-                    value: DiaryEditorMode.preview,
-                    child: Text('预览'),
-                  ),
-                ],
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AppSpacing.sm,
-                    vertical: 4,
-                  ),
+              // 工具栏在双屏/窄窗口下会被压到半宽：右侧控件改为横向可滚动，
+              // 内容不足时仍贴右显示，避免 RenderFlex 溢出。
+              Expanded(
+                flex: 5,
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  reverse: true,
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(modeIcon, size: 17, color: scheme.onSurfaceVariant),
-                      const SizedBox(width: 4),
-                      Text(
-                        modeLabel,
-                        style: TextStyle(
-                          fontSize: AppTextSizes.small,
-                          color: scheme.onSurfaceVariant,
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.sm,
+                        ),
+                        child: Text(
+                          '$wordCount 字',
+                          style: TextStyle(
+                            fontSize: AppTextSizes.small,
+                            color: scheme.onSurfaceVariant.withValues(
+                              alpha: 0.75,
+                            ),
+                          ),
                         ),
                       ),
-                      const SizedBox(width: 2),
-                      Icon(
-                        Icons.arrow_drop_down_rounded,
-                        size: 18,
+                      Padding(
+                        padding: const EdgeInsets.only(right: AppSpacing.sm),
+                        child: DiarySaveIndicator(state: saveState),
+                      ),
+                      _divider(scheme),
+                      if (onInsertJson != null) ...[
+                        _toolIconButton(
+                          onPressed: onInsertJson,
+                          tooltip: '插入 JSON 块',
+                          icon: Icons.data_object_rounded,
+                          scheme: scheme,
+                        ),
+                        _divider(scheme),
+                      ],
+                      _toolIconButton(
+                        onPressed: fontSize > minFontSize
+                            ? () => onFontSizeChanged(-1)
+                            : null,
+                        tooltip: '减小字号',
+                        icon: Icons.remove_rounded,
+                        scheme: scheme,
+                      ),
+                      SizedBox(
+                        width: 26,
+                        child: Text(
+                          '${fontSize.round()}',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: AppTextSizes.small,
+                            color: scheme.onSurface,
+                          ),
+                        ),
+                      ),
+                      _toolIconButton(
+                        onPressed: fontSize < maxFontSize
+                            ? () => onFontSizeChanged(1)
+                            : null,
+                        tooltip: '增大字号',
+                        icon: Icons.add_rounded,
+                        scheme: scheme,
+                      ),
+                      if (fontSize != defaultFontSize)
+                        _toolIconButton(
+                          onPressed: onResetFontSize,
+                          tooltip: '重置字号',
+                          icon: Icons.restart_alt_rounded,
+                          scheme: scheme,
+                        ),
+                      _divider(scheme),
+                      PopupMenuButton<DiaryEditorMode>(
+                        tooltip: '视图模式：$modeLabel',
+                        onSelected: onModeChanged,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(),
+                        itemBuilder: (context) => const [
+                          PopupMenuItem(
+                            value: DiaryEditorMode.edit,
+                            child: Text('编辑'),
+                          ),
+                          PopupMenuItem(
+                            value: DiaryEditorMode.split,
+                            child: Text('分屏预览'),
+                          ),
+                          PopupMenuItem(
+                            value: DiaryEditorMode.preview,
+                            child: Text('预览'),
+                          ),
+                        ],
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.sm,
+                            vertical: 4,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                modeIcon,
+                                size: 17,
+                                color: scheme.onSurfaceVariant,
+                              ),
+                              const AppGap.xs(),
+                              Text(
+                                modeLabel,
+                                style: TextStyle(
+                                  fontSize: AppTextSizes.small,
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ),
+                              const SizedBox(width: 2),
+                              Icon(
+                                Icons.arrow_drop_down_rounded,
+                                size: 18,
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      _divider(scheme),
+                      IconButton(
+                        onPressed: onToggleSidePanel,
+                        tooltip: sidePanelVisible ? '隐藏功能面板' : '展开功能面板',
+                        icon: Icon(
+                          sidePanelVisible
+                              ? Icons.view_sidebar_rounded
+                              : Icons.view_sidebar_outlined,
+                          size: 18,
+                        ),
                         color: scheme.onSurfaceVariant,
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 32,
+                          minHeight: 32,
+                        ),
                       ),
                     ],
                   ),
                 ),
-              ),
-              _divider(scheme),
-              IconButton(
-                onPressed: onToggleSidePanel,
-                tooltip: sidePanelVisible ? '隐藏功能面板' : '展开功能面板',
-                icon: Icon(
-                  sidePanelVisible
-                      ? Icons.view_sidebar_rounded
-                      : Icons.view_sidebar_outlined,
-                  size: 18,
-                ),
-                color: scheme.onSurfaceVariant,
-                visualDensity: VisualDensity.compact,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
               ),
             ],
           ),

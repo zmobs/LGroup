@@ -7,6 +7,9 @@ enum QuickToolKind {
 
   /// 跳转到一个一级导航分区（如「音乐」），不依赖插件 id。
   section,
+
+  /// 开关应用级左右双屏：左栏继续切换分区，右栏固定一个分区。
+  dualScreen,
 }
 
 /// 顶部快捷入口入口的定义。
@@ -150,6 +153,7 @@ class QuickTool {
         'opencodeCleaner' => QuickToolKind.opencodeCleaner,
         'plugin' => QuickToolKind.plugin,
         'section' => QuickToolKind.section,
+        'dualScreen' => QuickToolKind.dualScreen,
         _ => QuickToolKind.script,
       },
       scriptPath: rawPath is String ? rawPath : '',

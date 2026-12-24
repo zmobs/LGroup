@@ -1,4 +1,4 @@
-import 'dart:math' as math;
+﻿import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -65,6 +65,8 @@ class AppSidebar extends StatefulWidget {
     this.onOpenAccount,
     this.lockedGroups = const <NavSectionGroup>{},
     this.onGroupUnlock,
+    this.pinnedId,
+    this.draggableSections = false,
   });
 
   /// 当前选中的分区，按稳定 id 比较，不依赖列表下标。
@@ -106,6 +108,17 @@ class AppSidebar extends StatefulWidget {
   ///
   /// 默认空集，分身端与测试宿主不传就保持「分组只做视觉分隔」的原行为。
   final Set<NavSectionGroup> lockedGroups;
+
+  /// 已固定在右侧双屏的分区：该项置灰、不可点，并显示固定图标。
+  ///
+  /// null 表示当前没有固定分区（单屏或右栏为空）。
+  final NavSectionId? pinnedId;
+
+  /// 是否允许从侧栏拖拽分区到右屏。
+  ///
+  /// 只有双屏开启时主壳传 true；其它宿主（分身端、设置页）保持默认 false，
+  /// 不改变原有单击行为。
+  final bool draggableSections;
 
   /// 点击锁定组标签时请求解锁。为 null 时锁定头不可点。
   final ValueChanged<NavSectionGroup>? onGroupUnlock;
@@ -237,13 +250,16 @@ class _AppSidebarState extends State<AppSidebar> {
   }
 
   Widget _buildRow(NavSection section, double height) {
+    final pinned = section.id == widget.pinnedId;
     return _NavRow(
       section: section,
       height: height,
       selected: section.id == widget.selectedId,
       badge: _badgeFor(section),
       showRecoveryDot: _hasRecoveryDot(section),
-      onTap: () => widget.onSelected(section.id),
+      pinned: pinned,
+      draggable: widget.draggableSections && !pinned,
+      onTap: pinned ? null : () => widget.onSelected(section.id),
     );
   }
 
@@ -409,6 +425,8 @@ class _NavRow extends StatelessWidget {
     required this.onTap,
     this.badge = 0,
     this.showRecoveryDot = false,
+    this.pinned = false,
+    this.draggable = false,
   });
 
   final NavSection section;
@@ -418,18 +436,27 @@ class _NavRow extends StatelessWidget {
 
   /// 备份项是否叠加「有文件待恢复」的小圆点。
   final bool showRecoveryDot;
-  final VoidCallback onTap;
+
+  /// 该分区已固定在右侧双屏：置灰、不可点、显示固定图标。
+  final bool pinned;
+
+  /// 允许拖到右屏固定（仅双屏开启时）。
+  final bool draggable;
+
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final color = selected ? scheme.primary : scheme.onSurfaceVariant;
+    final color = pinned
+        ? scheme.outline
+        : (selected ? scheme.primary : scheme.onSurfaceVariant);
 
-    return Padding(
+    final row = Padding(
       padding: const EdgeInsets.only(bottom: _rowGap),
       child: Material(
         // 未选中时不铺底色，选中时只加一层浅色底，不再叠描边。
-        color: selected
+        color: selected && !pinned
             ? scheme.primary.withValues(alpha: 0.14)
             : Colors.transparent,
         borderRadius: BorderRadius.circular(AppRadii.md),
@@ -473,9 +500,72 @@ class _NavRow extends StatelessWidget {
                   ),
                 ),
                 if (badge > 0) _NavBadge(count: badge, selected: selected),
+                if (pinned)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 4),
+                    child: Icon(
+                      Icons.push_pin_outlined,
+                      size: 13,
+                      color: scheme.outline,
+                      key: ValueKey('nav-pinned-${section.id.name}'),
+                    ),
+                  ),
               ],
             ),
           ),
+        ),
+      ),
+    );
+
+    if (pinned) {
+      return Tooltip(
+        message: '已固定在右侧',
+        child: Opacity(opacity: 0.45, child: row),
+      );
+    }
+    if (!draggable) {
+      return row;
+    }
+    return Draggable<NavSectionId>(
+      data: section.id,
+      maxSimultaneousDrags: 1,
+      dragAnchorStrategy: pointerDragAnchorStrategy,
+      feedback: _NavDragFeedback(section: section),
+      childWhenDragging: Opacity(opacity: 0.35, child: row),
+      child: row,
+    );
+  }
+}
+
+/// 从侧栏拖出分区时的跟随光标小标签。
+class _NavDragFeedback extends StatelessWidget {
+  const _NavDragFeedback({required this.section});
+
+  final NavSection section;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Material(
+      elevation: 8,
+      color: scheme.surfaceContainerHigh,
+      borderRadius: BorderRadius.circular(AppRadii.md),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(section.filledIcon, size: 15, color: scheme.primary),
+            const AppGap.xs(),
+            Text(
+              section.title,
+              style: TextStyle(
+                fontSize: AppTextSizes.small,
+                fontWeight: FontWeight.w600,
+                color: scheme.onSurface,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -574,7 +664,7 @@ class _AccountButton extends StatelessWidget {
                   NameAvatar(name: displayName, avatar: avatar, radius: 12)
                 else
                   Icon(Icons.person_outline_rounded, size: 17, color: color),
-                const SizedBox(width: 8),
+                const AppGap.sm(),
                 Expanded(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,

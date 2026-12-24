@@ -39,6 +39,23 @@ void main() {
     expect(tool.artifactPattern, isEmpty);
   });
 
+  test('round-trips the builtin dual screen quick tool', () {
+    const tool = QuickTool(
+      id: 'builtin_dual_screen',
+      iconKey: 'split',
+      label: '双屏',
+      kind: QuickToolKind.dualScreen,
+      builtIn: true,
+    );
+
+    final json = tool.toJson();
+    expect(json['kind'], 'dualScreen');
+    final restored = QuickTool.fromJson(json);
+    expect(restored.kind, QuickToolKind.dualScreen);
+    expect(restored.label, '双屏');
+    expect(restored.iconKey, 'split');
+  });
+
   test('splits and formats quoted arguments', () {
     expect(splitArguments('--out=dist --name "my package"'), [
       '--out=dist',

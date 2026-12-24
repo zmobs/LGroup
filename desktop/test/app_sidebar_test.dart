@@ -23,6 +23,9 @@ Future<void> _pumpSidebar(
   double textScale = 1.0,
   Set<NavSectionGroup> lockedGroups = const <NavSectionGroup>{},
   ValueChanged<NavSectionGroup>? onGroupUnlock,
+  ValueChanged<NavSectionId>? onSelected,
+  NavSectionId? pinnedId,
+  bool draggableSections = false,
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -42,10 +45,12 @@ Future<void> _pumpSidebar(
               AppSidebar(
                 sections: sections,
                 selectedId: sections.first.id,
-                onSelected: (_) {},
+                onSelected: onSelected ?? (_) {},
                 onOpenSettings: () {},
                 lockedGroups: lockedGroups,
                 onGroupUnlock: onGroupUnlock,
+                pinnedId: pinnedId,
+                draggableSections: draggableSections,
               ),
             ],
           ),
@@ -301,5 +306,34 @@ void main() {
     );
     expect(tester.takeException(), isNull);
     expect(find.byIcon(Icons.settings_outlined), findsOneWidget);
+  });
+
+  testWidgets('pinned section is greyed out, marked and not selectable', (
+    tester,
+  ) async {
+    NavSectionId? selected;
+    await _pumpSidebar(
+      tester,
+      sections: kNavSections,
+      pinnedId: NavSectionId.dashboard,
+      draggableSections: true,
+      onSelected: (id) => selected = id,
+    );
+
+    final pinMark = find.byKey(
+      ValueKey('nav-pinned-${NavSectionId.dashboard.name}'),
+    );
+    expect(pinMark, findsOneWidget);
+
+    // 固定项不可点：其它分区照常响应。
+    await tester.tap(find.text('数据大盘'));
+    await tester.pumpAndSettle();
+    expect(selected, isNull);
+    await tester.tap(find.text('任务中心'));
+    await tester.pumpAndSettle();
+    expect(selected, NavSectionId.tasks);
+
+    // 未固定的分区可拖出，固定项没有拖拽源。
+    expect(find.byType(Draggable<NavSectionId>), findsWidgets);
   });
 }

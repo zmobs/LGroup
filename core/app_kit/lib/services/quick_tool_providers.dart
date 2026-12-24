@@ -10,6 +10,7 @@ const String qrCodeQuickToolId = 'builtin_qr_code';
 const String musicPlayerQuickToolId = 'builtin_music_player';
 const String keyboardMusicQuickToolId = 'builtin_keyboard_music';
 const String bookmarksQuickToolId = 'builtin_web_bookmarks';
+const String dualScreenQuickToolId = 'builtin_dual_screen';
 
 /// 二维码已迁为随包分发的插件包；入口随安装态出现/消失。
 const String qrCodeQuickToolPluginId = 'com.dobuilder.qr_code';
@@ -41,6 +42,14 @@ const QuickTool opencodeCleanerQuickTool = QuickTool(
   iconKey: 'clean',
   label: 'OpenCode 工具',
   kind: QuickToolKind.opencodeCleaner,
+  builtIn: true,
+);
+
+const QuickTool dualScreenQuickTool = QuickTool(
+  id: dualScreenQuickToolId,
+  iconKey: 'split',
+  label: '双屏',
+  kind: QuickToolKind.dualScreen,
   builtIn: true,
 );
 
@@ -84,6 +93,7 @@ const QuickTool bookmarksQuickTool = QuickTool(
 final List<QuickToolProvider> kBuiltInQuickToolProviders = <QuickToolProvider>[
   const QuickToolProvider(tool: openFileQuickTool),
   const QuickToolProvider(tool: consoleQuickTool),
+  const QuickToolProvider(tool: dualScreenQuickTool),
   const QuickToolProvider(tool: opencodeCleanerQuickTool),
   QuickToolProvider(tool: qrCodeQuickTool, isAvailable: _isQrCodeAvailable),
   const QuickToolProvider(tool: musicPlayerQuickTool),

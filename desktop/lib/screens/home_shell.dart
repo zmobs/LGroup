@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -63,6 +63,7 @@ import 'package:lgroup_app_kit/services/single_instance_service.dart';
 import 'package:lgroup_app_kit/services/tray_service.dart';
 import 'package:lgroup_app_kit/widgets/app_sidebar.dart';
 import 'package:lgroup_app_kit/widgets/compact_main_header.dart';
+import 'package:lgroup_app_kit/widgets/dual_pane_frame.dart';
 import 'package:lgroup_app_kit/widgets/file_viewer_panel.dart';
 import 'package:lgroup_app_kit/widgets/home_status_lights.dart';
 import 'package:lgroup_app_kit/widgets/locked_section_panel.dart';
@@ -117,6 +118,18 @@ class _HomeShellState extends State<HomeShell> {
   int _selectedIndex = 0;
   bool _dragging = false;
   bool _consoleOpen = false;
+
+  /// 应用级双屏：左栏继续切换分区，右栏固定一个分区。
+  bool _dualMode = false;
+  NavSectionId? _pinnedSection;
+
+  /// 固定「当前分区」时左栏回退到上一次选中的分区。
+  int _previousSectionIndex = 0;
+
+  /// 主区宽度低于此值时右栏暂时隐藏（双屏状态保留，拉宽自动恢复）。
+  /// 开启双屏与右栏可见性共用窗口宽度阈值，保证侧栏置灰与渲染两端一致。
+  static const double _dualMinWindowWidth = 1100;
+
   final ValueNotifier<double> _dockHeight = ValueNotifier<double>(320);
   final WorkspaceController _workspace = WorkspaceController();
 
@@ -372,6 +385,11 @@ class _HomeShellState extends State<HomeShell> {
     if (!mounted || _selectedSection == NavSectionId.diary) {
       return;
     }
+    // 日记已经固定在右栏时不再把左栏切走，否则同一分区会在两栏重复挂载。
+    if (_dualPaneShown && _pinnedSection == NavSectionId.diary) {
+      return;
+    }
+    _previousSectionIndex = _selectedIndex;
     _visitedSections.add(NavSectionId.diary);
     setState(() => _selectedIndex = _sectionIndex(NavSectionId.diary));
   }
@@ -601,6 +619,10 @@ class _HomeShellState extends State<HomeShell> {
       return;
     }
     _visitedSections.add(NavSectionId.diary);
+    if (_dualPaneShown && _pinnedSection == NavSectionId.diary) {
+      return;
+    }
+    _previousSectionIndex = _selectedIndex;
     setState(() => _selectedIndex = _sectionIndex(NavSectionId.diary));
   }
 
@@ -608,36 +630,61 @@ class _HomeShellState extends State<HomeShell> {
   /// 这里从 [kNavSections] 现算一次。
   Future<void> _selectSection(NavSectionId id) async {
     final index = _sectionIndex(id);
-    if (index < 0 || _selectedIndex == index) {
+    if (index < 0) {
       return;
     }
-    if (kNavSections[index].requiresUnlock && !_unlocked) {
+    if (_dualPaneShown && _pinnedSection == id) {
+      _showMessage('「${kNavSections[index].title}」已固定在右侧，先取消固定再切换');
+      return;
+    }
+    if (_selectedIndex == index) {
+      return;
+    }
+    if (!await _ensureSectionAccess(id) || !mounted) {
+      return;
+    }
+    _previousSectionIndex = _selectedIndex;
+    _visitedSections.add(id);
+    setState(() => _selectedIndex = index);
+    _stopHiddenPluginRuntime();
+  }
+
+  /// 解锁 / 登录校验：切换分区与固定到右屏共用同一套门禁。
+  Future<bool> _ensureSectionAccess(NavSectionId id) async {
+    final index = _sectionIndex(id);
+    if (index < 0) {
+      return false;
+    }
+    final section = kNavSections[index];
+    if (section.requiresUnlock && !_unlocked) {
       final unlocked = await _requestUnlock();
       if (!unlocked || !mounted) {
-        return;
+        return false;
       }
     }
     // 云端模块必须先登录账号。未登录时不弹保险箱，直接弹登录框；登录成功
-    // 后继续切到用户原本要去的分区。
-    if (kNavSections[index].requiresAccount && !_signedIn) {
+    // 后由调用方决定是切换还是继续固定。
+    if (section.requiresAccount && !_signedIn) {
       if (!mounted) {
-        return;
+        return false;
       }
       await _promptSignIn(id);
+      return false;
+    }
+    return true;
+  }
+
+  /// 插件页被保活时收不到 dispose：只有它既不在左栏也不在右栏可见时才停掉
+  /// 全局键盘音乐与原生插件，避免快捷键被继续拦截。
+  void _stopHiddenPluginRuntime() {
+    final pluginVisible =
+        _selectedSection == NavSectionId.plugins ||
+        _pinnedSection == NavSectionId.plugins;
+    if (pluginVisible) {
       return;
     }
-    if (!mounted) {
-      return;
-    }
-    // IndexedStack 会保活插件页，离开「插件」分区时收不到 dispose，
-    // 全局键盘捕获必须在这里显式停掉，否则键盘会一直被拦截。
-    if (_selectedSection == NavSectionId.plugins &&
-        id != NavSectionId.plugins) {
-      unawaited(KeyboardMusicService.instance.stop(reason: '切换到其它导航分区'));
-      unawaited(NativePluginSupervisor.instance.stopAll(reason: '切换到其它导航分区'));
-    }
-    _visitedSections.add(id);
-    setState(() => _selectedIndex = index);
+    unawaited(KeyboardMusicService.instance.stop(reason: '离开插件分区'));
+    unawaited(NativePluginSupervisor.instance.stopAll(reason: '离开插件分区'));
   }
 
   Future<void> _openSettings() {
@@ -766,6 +813,8 @@ class _HomeShellState extends State<HomeShell> {
           accountName: _account?.user?.displayName ?? '',
           accountAvatar: _account?.user?.avatar ?? '',
           accountSignedIn: _signedIn,
+          pinnedId: _dualPaneShown ? _pinnedSection : null,
+          draggableSections: _dualPaneShown,
           onOpenAccount: _account == null
               ? null
               : () => unawaited(_openAccountDialog()),
@@ -840,7 +889,7 @@ class _HomeShellState extends State<HomeShell> {
           child: Row(
             children: [
               Icon(Icons.lock_outlined, size: 18, color: scheme.primary),
-              const SizedBox(width: 8),
+              const AppGap.sm(),
               Text(
                 '${group.label}已锁定',
                 maxLines: 1,
@@ -863,17 +912,151 @@ class _HomeShellState extends State<HomeShell> {
     if (landingGroup != null) {
       return _buildGroupLandingPage(landingGroup);
     }
-    return IndexedStack(
+    // 双屏是否实际可见只看窗口宽度，与侧栏置灰、切分区守卫保持同一口径；
+    // 窗口太窄时右栏隐藏、被固定的分区回到左栏正常渲染。
+    final showRight = _dualPaneShown;
+    final pinned = showRight ? _pinnedSection : null;
+    // IndexedStack 的子项数量保持不变：被固定的分区换成占位，只在右栏挂载
+    // 一份，避免同一页面两套状态、重复跑连接与扫描。
+    final left = IndexedStack(
       index: _selectedIndex,
       children: [
         for (var index = 0; index < kNavSections.length; index++)
-          if (!_visitedSections.contains(kNavSections[index].id))
+          if (!_visitedSections.contains(kNavSections[index].id) ||
+              kNavSections[index].id == pinned)
             const SizedBox.shrink()
           else
             _buildSectionPage(
               kNavSections[index],
               active: index == _selectedIndex,
             ),
+      ],
+    );
+    // 单屏时 DualPaneFrame 仍在树里（right 为 null），开关双屏不会重建左栏。
+    return DualPaneFrame(
+      left: left,
+      right: showRight ? _buildDualRightPane() : null,
+    );
+  }
+
+  /// 双屏右栏当前是否可见：窗口够宽且已开启双屏。
+  bool get _dualPaneShown =>
+      _dualMode && MediaQuery.sizeOf(context).width >= _dualMinWindowWidth;
+
+  /// 右栏：可拖入分区的固定屏。空态给拖拽提示与「固定当前分区」兜底。
+  Widget _buildDualRightPane() {
+    final scheme = Theme.of(context).colorScheme;
+    final pinned = _pinnedSection;
+    return DragTarget<NavSectionId>(
+      onWillAcceptWithDetails: (_) => true,
+      onAcceptWithDetails: (details) => unawaited(_pinSection(details.data)),
+      builder: (context, candidates, rejected) {
+        final highlighting = candidates.isNotEmpty;
+        return Container(
+          key: const ValueKey('dual-pane-right'),
+          decoration: BoxDecoration(
+            border: highlighting
+                ? Border.all(color: scheme.primary, width: 1.5)
+                : null,
+          ),
+          child: pinned == null
+              ? _buildDualEmptyState()
+              : _buildDualPinnedPane(pinned),
+        );
+      },
+    );
+  }
+
+  Widget _buildDualEmptyState() {
+    final scheme = Theme.of(context).colorScheme;
+    return Center(
+      key: const ValueKey('dual-pane-empty'),
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.vertical_split_rounded,
+              size: 34,
+              color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
+            ),
+            const AppGap.md(),
+            Text(
+              '把左侧分区拖到这里固定；左栏继续切换不受影响',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: AppTextSizes.small,
+                height: 1.6,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const AppGap.md(),
+            FilledButton.tonal(
+              onPressed: () => unawaited(_pinSection(_selectedSection)),
+              child: const Text('固定当前分区'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDualPinnedPane(NavSectionId pinned) {
+    final scheme = Theme.of(context).colorScheme;
+    final index = _sectionIndex(pinned);
+    if (index < 0) {
+      return const SizedBox.shrink();
+    }
+    final section = kNavSections[index];
+    return Column(
+      children: [
+        Container(
+          height: 40,
+          padding: const EdgeInsets.only(left: 12, right: 4),
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerLow,
+            border: Border(
+              bottom: BorderSide(
+                color: scheme.outlineVariant.withValues(alpha: 0.45),
+              ),
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(section.filledIcon, size: 16, color: scheme.primary),
+              const AppGap.sm(),
+              Expanded(
+                child: Text(
+                  section.title,
+                  key: const ValueKey('dual-pane-title'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: AppTextSizes.small,
+                    fontWeight: FontWeight.w700,
+                    color: scheme.onSurface,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: '取消固定',
+                iconSize: 17,
+                visualDensity: VisualDensity.compact,
+                onPressed: _unpinSection,
+                icon: const Icon(Icons.push_pin_outlined),
+              ),
+              IconButton(
+                tooltip: '退出双屏',
+                iconSize: 17,
+                visualDensity: VisualDensity.compact,
+                onPressed: _exitDualScreen,
+                icon: const Icon(Icons.close_fullscreen_rounded),
+              ),
+            ],
+          ),
+        ),
+        Expanded(child: _buildSectionPage(section, active: true)),
       ],
     );
   }
@@ -1364,6 +1547,8 @@ class _HomeShellState extends State<HomeShell> {
         await _openPluginQuickTool(tool);
       case QuickToolKind.section:
         await _openSectionQuickTool(tool);
+      case QuickToolKind.dualScreen:
+        _toggleDualScreen();
     }
   }
 
@@ -1383,6 +1568,83 @@ class _HomeShellState extends State<HomeShell> {
     if (_consoleOpen) {
       unawaited(_jsConsole.loadHistory());
     }
+  }
+
+  /// 快捷入口「双屏」：开启后右栏为空态，等待拖入或点「固定当前分区」。
+  void _toggleDualScreen() {
+    if (_dualMode) {
+      _exitDualScreen();
+      return;
+    }
+    if (MediaQuery.sizeOf(context).width < _dualMinWindowWidth) {
+      _showMessage('窗口太窄，先拉宽窗口再开启双屏');
+      return;
+    }
+    setState(() {
+      _dualMode = true;
+      _pinnedSection = null;
+    });
+    _showMessage('双屏已开启：拖动左侧分区到右屏固定');
+  }
+
+  void _exitDualScreen() {
+    setState(() {
+      _dualMode = false;
+      _pinnedSection = null;
+    });
+    _stopHiddenPluginRuntime();
+    _showMessage('已退出双屏');
+  }
+
+  /// 把分区固定到右栏；固定的是当前分区时，左栏回退到上一个分区。
+  Future<void> _pinSection(NavSectionId id) async {
+    if (!await _ensureSectionAccess(id) || !mounted) {
+      return;
+    }
+    final index = _sectionIndex(id);
+    if (index < 0) {
+      return;
+    }
+    var leftIndex = _selectedIndex;
+    if (leftIndex == index) {
+      leftIndex = _fallbackSectionIndexExcluding(index);
+    }
+    _visitedSections.add(id);
+    if (leftIndex >= 0) {
+      _visitedSections.add(kNavSections[leftIndex].id);
+    }
+    setState(() {
+      _dualMode = true;
+      _pinnedSection = id;
+      if (leftIndex >= 0) {
+        _selectedIndex = leftIndex;
+      }
+    });
+    _stopHiddenPluginRuntime();
+  }
+
+  void _unpinSection() {
+    if (_pinnedSection == null) {
+      return;
+    }
+    setState(() => _pinnedSection = null);
+    _stopHiddenPluginRuntime();
+  }
+
+  /// 左栏回退目标：优先上一次选中的分区，其次第一个与固定项不同的分区。
+  int _fallbackSectionIndexExcluding(int pinnedIndex) {
+    final previous = _previousSectionIndex;
+    if (previous >= 0 &&
+        previous < kNavSections.length &&
+        previous != pinnedIndex) {
+      return previous;
+    }
+    for (var index = 0; index < kNavSections.length; index++) {
+      if (index != pinnedIndex) {
+        return index;
+      }
+    }
+    return -1;
   }
 
   Future<void> _runScriptTool(QuickTool tool) async {

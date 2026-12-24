@@ -32,6 +32,7 @@ const List<QuickToolIconOption> quickToolIconOptions = [
   QuickToolIconOption('piano', Icons.piano_rounded, '音乐键盘'),
   QuickToolIconOption('image', Icons.auto_awesome_rounded, '图片'),
   QuickToolIconOption('bookmarks', Icons.bookmarks_outlined, '网址收藏'),
+  QuickToolIconOption('split', Icons.vertical_split_rounded, '双屏'),
 ];
 
 IconData quickToolIconFor(String key) {
