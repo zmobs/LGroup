@@ -276,34 +276,27 @@ void main() {
   });
 
   group('Deskflow 键鼠共享', () {
-    test('argv 只带 coremode；client 的地址由宿主代写配置，不进命令行', () {
-      // Deskflow 1.27 的 CLI 只接受 server / client 两个 coremode；地址与
-      // 屏幕名由宿主写成隔离的 -s 配置文件，不能拼进 argv。
-      expect(specById('deskflow.server').argvTemplate, <String>['server']);
-      expect(specById('deskflow.client').argvTemplate, <String>['client']);
-      expect(specById('deskflow.server').parameterNames, isEmpty);
+    test('只有 client 动作；地址由宿主代写配置，不进命令行', () {
+      // Deskflow 1.27 的 CLI 只接受 server / client 两个 coremode；主端自己
+      // 起 server，派给分身的只有 client，地址写成隔离的 -s 配置文件。
       final client = specById('deskflow.client');
+      expect(client.argvTemplate, <String>['client']);
       expect(
         client.parameterNames,
         containsAll(<String>['remoteHost', 'slotId', 'enabled']),
       );
       expect(client.argvTemplate, isNot(contains('{remoteHost}')));
+      expect(
+        allSpecs().where((spec) => spec.id.startsWith('deskflow.')).map((s) => s.id),
+        <String>['deskflow.client'],
+      );
     });
 
     test('启动类动作不等待退出、不读输出，避免把启动当连上', () {
-      for (final id in <String>['deskflow.server', 'deskflow.client']) {
-        final spec = specById(id);
-        expect(spec.waitForExit, isFalse, reason: '$id 不应等待常驻进程退出');
-        expect(spec.captureOutput, isFalse, reason: '$id 不应假装读到了会话结果');
-        expect(spec.write, isTrue);
-      }
-    });
-
-    test('版本查询走 --version，只读语义由动作说明承担', () {
-      final status = specById('deskflow.status');
-      expect(status.argvTemplate, <String>['--version']);
-      expect(status.waitForExit, isTrue);
-      expect(status.captureOutput, isTrue);
+      final spec = specById('deskflow.client');
+      expect(spec.waitForExit, isFalse, reason: '不应等待常驻进程退出');
+      expect(spec.captureOutput, isFalse, reason: '不应假装读到了会话结果');
+      expect(spec.write, isTrue);
     });
   });
 

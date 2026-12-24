@@ -613,17 +613,14 @@ void main() {
     await tester.tap(find.text('注册信息'));
     await pumpPage(tester);
     expect(find.text('RustDesk 设备号'), findsOneWidget);
-    expect(find.text('Deskflow 主控地址'), findsOneWidget);
-    // 第一个输入框是 RustDesk 设备号，第二个是 Deskflow 主控地址。
+    expect(find.text('Deskflow 主控地址'), findsNothing);
     await tester.enterText(find.byType(TextField).first, '987654321');
-    await tester.enterText(find.byType(TextField).last, '192.168.1.10');
     await tester.tap(find.text('保存'));
     await pumpPage(tester);
 
     expect(bodies, hasLength(1));
     expect(bodies.first['extra'], <String, String>{
       'rustdesk.id': '987654321',
-      'deskflow.host': '192.168.1.10',
     });
 
     await tester.pumpWidget(const SizedBox());

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:lgroup_satellite_core/lgroup_satellite_core.dart';
@@ -38,7 +39,6 @@ import 'package:lgroup_app_kit/widgets/terminal_extra_dialog.dart';
 import 'package:lgroup_app_kit/widgets/terminal_slot_editor_dialog.dart';
 
 import 'capability_docs_page.dart';
-import 'terminal_deskflow_panel.dart';
 
 /// 名额排序权重：越该被处理的越靠前。
 ///
@@ -250,8 +250,19 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
   PairingService? _service;
   Timer? _refreshTimer;
 
-  /// 主端键鼠共享（Deskflow server）的本地进程；首次打开面板时创建。
+  /// 主端键鼠共享（Deskflow server）的本地进程；首次勾选分身被控时创建。
   DeskflowLanService? _deskflow;
+
+  /// 分身网格里勾选「被控」的名额 id；勾选状态即真实共享状态。
+  final Set<String> _deskflowControlled = <String>{};
+
+  /// 串行化键鼠共享的启停，避免连续勾选时 server 重建与任务派发交叉。
+  Future<void> _deskflowQueue = Future<void>.value();
+
+  /// 上一次派发给分身的主控地址；变化时重下发 client 配置。
+  String _deskflowRemoteHost = '';
+
+  bool _deskflowSelectionLoaded = false;
 
   /// 设备上下线后补拉名额的定时器；见 [_schedulePushRefresh]。
   Timer? _pushRefreshTimer;
@@ -374,6 +385,9 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     if (changed || connectionChanged) {
       _schedulePushRefresh();
     }
+    if (connectionChanged && connected) {
+      _enqueueDeskflowSync();
+    }
   }
 
   /// 房间里各台设备的在线快照：名额 / 终端 + 在线位，排序后拼成可比较的串。
@@ -436,11 +450,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     _artifactsService.close();
     final deskflow = _deskflow;
     if (deskflow != null && deskflow.isServerRunning) {
-      final peers = deskflow.activePeers;
-      unawaited(deskflow.stopServer());
-      for (final peer in peers) {
-        unawaited(_dispatchDeskflowClient(peer, '', false));
-      }
+      unawaited(_stopDeskflow(deskflow));
     }
     super.dispose();
   }
@@ -452,6 +462,9 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
   Future<void> _load({bool quiet = false}) async {
     if (_refreshing) {
       return;
+    }
+    if (!_deskflowSelectionLoaded) {
+      await _loadDeskflowSelection();
     }
     _refreshing = true;
     if (!quiet) {
@@ -508,6 +521,8 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
         final ids = <String>{for (final slot in slots) slot.id};
         _expandedPrimary.removeWhere((slotId, _) => !ids.contains(slotId));
       });
+      // 名额/在线/应用快照变化后，把勾选状态与本机 server、分身 client 对齐。
+      _enqueueDeskflowSync();
     } catch (error, stackTrace) {
       AppLogger.instance.warn(
         'TerminalPlatform',
@@ -1410,99 +1425,281 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     }
   }
 
-  /// 在本机以主控端启动 Deskflow，把键鼠共享给已配好的被控设备。
-  ///
-  /// `deskflow-core` 不接受地址参数（主控地址与屏幕布局存在它自己的配置里），
-  /// 所以这里只负责启动 server；是否连上以 Deskflow 界面为准，不在这里谎报。
-  Future<void> _startDeskflowServer(TerminalSlot slot) async {
-    final invocation = widget.appInvocation;
-    if (invocation == null) {
-      context.showAppError('应用调用服务未就绪，无法启动 Deskflow。');
-      return;
-    }
-    final app = AppScope.maybeOf(context)?.appCatalog?.appById('deskflow');
-    if (app == null) {
-      context.showAppError('还没有订阅 Deskflow，请先到应用页订阅。');
-      return;
-    }
-    final spec = app.invokeSpec('deskflow.server');
-    if (spec == null) {
-      context.showAppError('Deskflow 启动动作未注册。');
-      return;
-    }
-    final result = await invocation.invoke(
-      app,
-      spec,
-      const <String, dynamic>{},
-    );
-    if (!mounted) {
-      return;
-    }
-    if (result.ok) {
-      final host = slot.extraValue(TerminalExtraDialog.deskflowKey).trim();
-      context.showAppMessage(
-        host.isEmpty
-            ? '已在本机启动 Deskflow 主控；被控机配置好主控地址后会连过来。'
-            : '已在本机启动 Deskflow 主控；被控机填 $host 即可连过来。',
-      );
-    } else {
-      context.showAppError('Deskflow 启动失败：${result.message}');
+  // ------------------------------------------------------------ 键鼠共享
+  /// 勾选「被控」的名额 id 落盘位置；重启主端后仍能恢复共享状态。
+  File get _deskflowSelectionFile => File(
+    '${widget.dataDirectory.path}${Platform.pathSeparator}deskflow'
+    '${Platform.pathSeparator}controlled.json',
+  );
+
+  Future<void> _loadDeskflowSelection() async {
+    _deskflowSelectionLoaded = true;
+    try {
+      final raw = jsonDecode(await _deskflowSelectionFile.readAsString());
+      if (raw is List) {
+        _deskflowControlled
+          ..clear()
+          ..addAll(<String>[
+            for (final item in raw.take(DeskflowLanService.maxPeers))
+              if (item is String && item.isNotEmpty) item,
+          ]);
+      }
+    } on Object {
+      // 文件不存在或损坏时按「无勾选」处理。
     }
   }
 
-  /// 把 `deskflow.client` 直接派给选中的分身，省掉手动选动作这一步。
-  ///
-  /// 走元动作 `app.invoke`：分身端没有大模型，只认 `app` / `action` / `args`
-  /// 这套结构。Deskflow 的 core 不接受地址参数（地址在它自己的配置里），
-  /// 所以这里不带任何额外参数，也不承诺已经连上。
-  Future<void> _startDeskflowClient(
+  Future<void> _saveDeskflowSelection() async {
+    try {
+      final file = _deskflowSelectionFile;
+      await file.parent.create(recursive: true);
+      await file.writeAsString(
+        '${jsonEncode(_deskflowControlled.toList())}\n',
+        flush: true,
+      );
+    } on Object catch (error) {
+      AppLogger.instance.warn(
+        'TerminalPlatform',
+        '保存键鼠共享勾选失败',
+        error: error,
+      );
+    }
+  }
+
+  /// 分身应用快照是否明确上报已安装 Deskflow。
+  static bool _hasDeskflowInstalled(ChatDeviceStatus device) => device.apps.any(
+    (app) => app.appId == 'deskflow' && app.installed,
+  );
+
+  /// 勾选「被控」时检查前置条件；返回非空字符串表示不允许开启的原因。
+  Future<String?> _deskflowEnableBlockReason(
     TerminalSlot slot,
-    ChatDeviceStatus device,
+    ChatDeviceStatus? device,
   ) async {
+    final invocation = widget.appInvocation;
+    if (invocation == null) {
+      return '应用调用服务未就绪，无法开启键鼠共享';
+    }
+    final app = invocation.findApp('deskflow');
+    if (app == null) {
+      return '还没有订阅 Deskflow，请先到「应用」页订阅';
+    }
+    final executable = await invocation.resolveExecutable(app);
+    if (executable == null || executable.isEmpty) {
+      return '本机未安装 Deskflow，请先安装后再开启键鼠共享';
+    }
+    if (slot.isRevoked ||
+        !slot.claimed ||
+        slot.boundToTerminal(_credentials?.terminalId)) {
+      return '${slot.deviceName} 不能作为被控分身';
+    }
+    if (device == null || !device.online) {
+      return '${slot.deviceName} 当前离线，等它连上后再开启被控';
+    }
+    if (!_hasDeskflowInstalled(device)) {
+      return '${slot.deviceName} 未安装 Deskflow，不允许开启被控';
+    }
+    if (device.botId.isEmpty) {
+      return '${slot.deviceName} 找不到分身助手';
+    }
+    if (slot.ip.trim().isEmpty) {
+      return '${slot.deviceName} 没有上报局域网 IP，无法键鼠共享';
+    }
+    if (_deskflowControlled.length >= DeskflowLanService.maxPeers) {
+      return '最多同时被控 ${DeskflowLanService.maxPeers} 台分身';
+    }
+    return null;
+  }
+
+  /// 分身网格里「被控」复选框的唯一入口；勾选即生效。
+  Future<void> _toggleDeskflow(TerminalSlot slot, bool value) async {
+    if (!value) {
+      _deskflowControlled.remove(slot.id);
+      await _saveDeskflowSelection();
+      if (mounted) {
+        setState(() {});
+      }
+      _enqueueDeskflowSync();
+      return;
+    }
+    final reason = await _deskflowEnableBlockReason(slot, _deviceFor(slot));
+    if (reason != null) {
+      if (mounted) {
+        context.showAppError(reason);
+      }
+      return;
+    }
+    _deskflowControlled.add(slot.id);
+    await _saveDeskflowSelection();
+    if (mounted) {
+      setState(() {});
+    }
+    _enqueueDeskflowSync();
+  }
+
+  /// 串行化 server 重建与 client 派发，连续勾选不会互相覆盖。
+  void _enqueueDeskflowSync() {
+    final next = _deskflowQueue.then((_) => _applyDeskflowSelection());
+    _deskflowQueue = next.catchError((Object error, StackTrace stack) {
+      AppLogger.instance.warn(
+        'TerminalPlatform',
+        '同步键鼠共享失败',
+        error: error,
+        stackTrace: stack,
+      );
+    });
+  }
+
+  /// 让本机 server 与勾选集合一致，并把启停派发给对应分身。
+  ///
+  /// 勾选顺序决定屏幕方位（右/上/左/下），顺序变化时重建 server 配置。
+  Future<void> _applyDeskflowSelection() async {
+    if (!mounted) {
+      return;
+    }
+    final invocation = widget.appInvocation;
     final chat = _chat;
-    if (chat == null) {
+    final app = invocation?.findApp('deskflow');
+    if (invocation == null || app == null || chat == null || !chat.isConnected) {
       return;
     }
-    if (!chat.isConnected) {
-      context.showAppError('派发失败：云端连接已断开');
+    final executable = await invocation.resolveExecutable(app);
+    if (executable == null || executable.isEmpty) {
+      await _rollbackDeskflow('本机未安装 Deskflow，请先安装后再开启键鼠共享');
       return;
     }
-    if (!device.online) {
-      context.showAppError('${device.name} 当前离线：等它的无头 Agent 连上后再派发');
-      return;
+    final service = _deskflow ??= DeskflowLanService(
+      dataDirectory: widget.dataDirectory,
+      resolveExecutable: () => invocation.resolveExecutable(app),
+    );
+
+    final slotById = <String, TerminalSlot>{
+      for (final slot in _slots) slot.id: slot,
+    };
+    final peers = <DeskflowPeer>[];
+    for (final slotId in _deskflowControlled.toList()) {
+      final slot = slotById[slotId];
+      final device = slot == null ? null : _deviceFor(slot);
+      final ip = slot?.ip.trim() ?? '';
+      if (slot == null ||
+          slot.isRevoked ||
+          !slot.claimed ||
+          device == null ||
+          !device.online ||
+          device.botId.isEmpty ||
+          !_hasDeskflowInstalled(device) ||
+          ip.isEmpty) {
+        _deskflowControlled.remove(slotId);
+        continue;
+      }
+      peers.add(
+        DeskflowPeer(
+          slotId: slot.id,
+          label: slot.deviceName,
+          ip: ip,
+          botId: device.botId,
+        ),
+      );
     }
-    ChatBotDef? bot;
-    for (final item in chat.bots) {
-      if (item.id == device.botId) {
-        bot = item;
-        break;
+    if (peers.length != _deskflowControlled.length) {
+      await _saveDeskflowSelection();
+      if (mounted) {
+        setState(() {});
       }
     }
-    if (bot != null && !chat.canDispatchTo(bot)) {
-      context.showAppError(
-        chat.serverOwnerId.isEmpty ? '派发失败：服务器尚未认领主终端' : '派发失败：只有主终端能给分身派发任务',
-      );
+
+    final previous = service.activePeers;
+    if (peers.isEmpty) {
+      await _stopDeskflow(service);
       return;
     }
-    final taskId = chat.dispatchBotTask(
-      botId: device.botId,
-      actionId: 'app.invoke',
-      args: <String, dynamic>{
-        'app': 'deskflow',
-        'action': 'deskflow.client',
-        'args': const <String, dynamic>{},
-      },
-      appId: 'deskflow',
-    );
-    if (taskId == null) {
-      context.showAppError('派发失败：云端连接已断开');
+
+    final remoteHost = await service.resolveLocalHostFor(peers);
+    if (remoteHost == null) {
+      await _rollbackDeskflow('找不到与分身同网段的本机地址；请确认在同一局域网');
       return;
     }
-    AppLogger.instance.info(
-      'TerminalPlatform',
-      '派发 Deskflow 被控：$taskId（${device.botId}）',
-    );
-    context.showAppMessage('已把 Deskflow 被控派给 ${device.name}');
+    final offSubnet = <String>[
+      for (final peer in peers)
+        if (!DeskflowLanService.sameSubnet24(peer.ip, remoteHost)) peer.label,
+    ];
+    if (offSubnet.isNotEmpty) {
+      await _rollbackDeskflow('这些分身不在主端同一网段：${offSubnet.join('、')}');
+      return;
+    }
+
+    final nextIds = <String>{for (final peer in peers) peer.slotId};
+    final previousIds = <String>{for (final peer in previous) peer.slotId};
+    final needRestart = !service.isServerRunning ||
+        !_samePeerOrder(previous, peers) ||
+        previousIds.length != nextIds.length ||
+        !previousIds.containsAll(nextIds);
+    final previousHost = _deskflowRemoteHost;
+    try {
+      if (needRestart) {
+        await service.startServer(peers);
+      }
+      final failures = <String>[];
+      for (final peer in previous) {
+        if (nextIds.contains(peer.slotId)) {
+          continue;
+        }
+        final failure = await _dispatchDeskflowClient(peer, '', false);
+        if (failure != null) {
+          failures.add('${peer.label}：停止失败（$failure）');
+        }
+      }
+      for (final peer in peers) {
+        if (previousIds.contains(peer.slotId) && previousHost == remoteHost) {
+          continue;
+        }
+        final failure = await _dispatchDeskflowClient(peer, remoteHost, true);
+        if (failure != null) {
+          failures.add('${peer.label}：$failure');
+        }
+      }
+      _deskflowRemoteHost = remoteHost;
+      if (mounted && failures.isNotEmpty) {
+        context.showAppError(
+          '键鼠共享已更新，但部分分身未下发：${failures.join('；')}',
+        );
+      }
+    } on DeskflowLanException catch (err) {
+      await _rollbackDeskflow(err.message);
+    }
+  }
+
+  /// 同步失败时回到「无勾选」并给出原因，保证复选框与真实共享状态一致。
+  Future<void> _rollbackDeskflow(String message) async {
+    await _stopDeskflow(_deskflow);
+    _deskflowControlled.clear();
+    await _saveDeskflowSelection();
+    if (mounted) {
+      setState(() {});
+      context.showAppError(message);
+    }
+  }
+
+  Future<void> _stopDeskflow(DeskflowLanService? active) async {
+    final service = active ?? _deskflow;
+    final previous = service?.activePeers ?? const <DeskflowPeer>[];
+    await service?.stopServer();
+    _deskflowRemoteHost = '';
+    for (final peer in previous) {
+      await _dispatchDeskflowClient(peer, '', false);
+    }
+  }
+
+  static bool _samePeerOrder(List<DeskflowPeer> a, List<DeskflowPeer> b) {
+    if (a.length != b.length) {
+      return false;
+    }
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].slotId != b[i].slotId) {
+        return false;
+      }
+    }
+    return true;
   }
 
   // ---------------------------------------------------------------- 派发
@@ -1626,9 +1823,6 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
               onReissue: () => run(() => _reissue(slot)),
               onRegisterExtra: () => run(() => _registerExtra(slot)),
               onRustdeskConnect: () => run(() => _connectRustdesk(slot)),
-              onDeskflowServer: () => run(() => _startDeskflowServer(slot)),
-              onDeskflowClient: (device) =>
-                  run(() => _startDeskflowClient(slot, device)),
               onDispatch: (device) => run(() => _dispatch(slot, device)),
               onDetails: () => unawaited(_showDeviceInfo(slot)),
             );
@@ -1674,159 +1868,6 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
       emptyMessage:
           '这台主力端还没有收到任何终端的能力目录。先登录账号，'
           '让分身/daemon 连上房间后再回来。',
-    );
-  }
-
-  /// 主端键鼠共享：挑在线分身，生成服务端配置并起停 Deskflow server。
-  Future<void> _openDeskflowShare() async {
-    final invocation = widget.appInvocation;
-    final app = invocation?.findApp('deskflow');
-    if (invocation == null || app == null) {
-      context.showAppError('还没有订阅 Deskflow，请先到「应用」页订阅。');
-      return;
-    }
-    final service = _deskflow ??= DeskflowLanService(
-      dataDirectory: widget.dataDirectory,
-      resolveExecutable: () => invocation.resolveExecutable(app),
-    );
-
-    final selfTerminalId = _credentials?.terminalId;
-    final peers = <DeskflowPeer>[];
-    final skipped = <String>[];
-    for (final slot in _slots) {
-      if (slot.isRevoked) {
-        skipped.add('${slot.deviceName}：已停用');
-        continue;
-      }
-      if (!slot.claimed) {
-        skipped.add('${slot.deviceName}：尚未接入（还没有设备绑定这个名额）');
-        continue;
-      }
-      if (slot.boundToTerminal(selfTerminalId)) {
-        skipped.add('${slot.deviceName}：就是本机，不能控制自己');
-        continue;
-      }
-      final device = _deviceFor(slot);
-      final online = device?.online ?? slot.isOnline;
-      if (!online) {
-        skipped.add('${slot.deviceName}：离线');
-        continue;
-      }
-      if (device == null) {
-        skipped.add('${slot.deviceName}：没有收到设备能力上报（分身可能没在运行新版 worker）');
-        continue;
-      }
-      // 只有上报了 deskflow.client 能力的分身才表示「允许主端键鼠接管」。
-      if (!device.capabilities.contains('deskflow.client')) {
-        skipped.add(
-          '${slot.deviceName}：分身没有打开「允许主端键鼠接管本机」'
-          '（或 worker 版本过旧，没有这项能力）',
-        );
-        continue;
-      }
-      // 明确上报「未安装」的跳过；旧设备没有应用快照时放行，交给派发结果提示。
-      final apps = device.apps;
-      if (apps.isNotEmpty &&
-          !apps.any((app) => app.appId == 'deskflow' && app.installed)) {
-        skipped.add('${slot.deviceName}：分身没有安装 Deskflow');
-        continue;
-      }
-      final ip = slot.ip.trim();
-      if (ip.isEmpty) {
-        skipped.add(
-          '${slot.deviceName}：分身没有上报局域网 IP'
-          '（详情里显示「IP 未知」或只有公网地址时不能键鼠共享）',
-        );
-        continue;
-      }
-      peers.add(
-        DeskflowPeer(
-          slotId: slot.id,
-          label: slot.deviceName,
-          ip: ip,
-          botId: device.botId,
-        ),
-      );
-    }
-    AppLogger.instance.info(
-      'TerminalPlatform',
-      '键鼠共享：可接入 ${peers.length} 台'
-      '${skipped.isEmpty ? '' : '；跳过 ${skipped.join('；')}'}',
-    );
-    if (peers.isEmpty) {
-      await _showDeskflowUnavailable(skipped);
-      return;
-    }
-    if (!mounted) {
-      return;
-    }
-    await showDeskflowShareDialog(
-      context,
-      service: service,
-      peers: peers,
-      onDispatch: _dispatchDeskflowClient,
-    );
-  }
-
-  /// 没有可接入分身时，把每个名额被跳过的具体原因列出来，避免只给一句空提示。
-  Future<void> _showDeskflowUnavailable(List<String> reasons) async {
-    if (!mounted) {
-      return;
-    }
-    final scheme = Theme.of(context).colorScheme;
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('没有可以接入的分身'),
-        content: SizedBox(
-          width: 470,
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  '键鼠共享要求分身：已接入、在线、已安装 Deskflow、'
-                  '打开了「允许主端键鼠接管本机」，并且和主端在同一局域网。',
-                  style: AppTextStyles.small(scheme).copyWith(height: 1.5),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-                if (reasons.isEmpty)
-                  Text(
-                    _slots.isEmpty
-                        ? '当前没有读到分身列表，可能是服务端请求超时。'
-                        : '没有符合条件的分身。',
-                    style: AppTextStyles.small(scheme).copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  )
-                else
-                  for (final reason in reasons)
-                    Padding(
-                      padding: const EdgeInsets.only(top: AppSpacing.xxs),
-                      child: SelectableText(
-                        '· $reason',
-                        style: AppTextStyles.small(scheme).copyWith(height: 1.5),
-                      ),
-                    ),
-              ],
-            ),
-          ),
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () {
-              Navigator.of(dialogContext).pop();
-              unawaited(_load());
-            },
-            child: const Text('刷新分身列表'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('知道了'),
-          ),
-        ],
-      ),
     );
   }
 
@@ -1924,9 +1965,6 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
       onReissue: () => unawaited(_reissue(slot)),
       onRegisterExtra: () => unawaited(_registerExtra(slot)),
       onRustdeskConnect: () => unawaited(_connectRustdesk(slot)),
-      onDeskflowServer: () => unawaited(_startDeskflowServer(slot)),
-      onDeskflowClient: (device) =>
-          unawaited(_startDeskflowClient(slot, device)),
       onDispatch: (device) => unawaited(_dispatch(slot, device)),
     );
   }
@@ -1973,6 +2011,10 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
           isSelf: slot.boundToTerminal(selfTerminalId),
           device: _deviceFor(slot),
           versionOutdated: _versionOutdated(slot),
+          controlled: _deskflowControlled.contains(slot.id),
+          onControlledChanged: slot.boundToTerminal(selfTerminalId)
+              ? null
+              : (value) => unawaited(_toggleDeskflow(slot, value)),
           onTap: () => unawaited(_showSlotActions(slot)),
         ),
       if (_hasCredentials)
@@ -2009,12 +2051,6 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
                     label: const Text('预置常用分身'),
                   ),
                 if (noSlots) const SizedBox(width: AppSpacing.sm),
-                TextButton.icon(
-                  onPressed: () => unawaited(_openDeskflowShare()),
-                  icon: const Icon(Icons.keyboard_alt_outlined, size: 16),
-                  label: const Text('键鼠共享'),
-                ),
-                const SizedBox(width: AppSpacing.sm),
                 TextButton.icon(
                   onPressed: () => unawaited(_openCapabilityDocs()),
                   icon: const Icon(Icons.menu_book_outlined, size: 16),
@@ -2141,7 +2177,8 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
                   icon: Icons.devices_other_rounded,
                   text: '分身网格',
                   description:
-                      '每个实例都属于一个分身实现；实现决定可选的平台与架构。'
+                      '勾选分身卡片上的「被控」即用主端键鼠控制该分身；'
+                      '主端与该分身都需安装 Deskflow，且在同一局域网。'
                       '点空席位的「添加分身」新建实例，生成安装命令后由分身设备接入，负责执行任务。',
                 ),
                 _SlotGrid(children: satelliteCells),
@@ -2463,13 +2500,15 @@ class _SlotGrid extends StatelessWidget {
   }
 }
 
-/// 分身卡片：只展示摘要，点一下弹出安装、配对与操作。
+/// 分身卡片：只展示摘要与「被控」复选框，点卡片其余区域弹出安装、配对与操作。
 class _SatelliteSlotCard extends StatelessWidget {
   const _SatelliteSlotCard({
     required this.slot,
     required this.isSelf,
     required this.device,
     required this.versionOutdated,
+    this.controlled = false,
+    this.onControlledChanged,
     required this.onTap,
   });
 
@@ -2477,6 +2516,8 @@ class _SatelliteSlotCard extends StatelessWidget {
   final bool isSelf;
   final ChatDeviceStatus? device;
   final bool versionOutdated;
+  final bool controlled;
+  final ValueChanged<bool>? onControlledChanged;
   final VoidCallback onTap;
 
   @override
@@ -2493,6 +2534,10 @@ class _SatelliteSlotCard extends StatelessWidget {
         : slotNextStepHint(slot);
     final readiness = complexTaskReadinessOf(device);
     final showReadiness = !isSelf && live;
+    final missingDeskflow = showReadiness &&
+        device != null &&
+        device!.apps.isNotEmpty &&
+        !_TerminalPlatformsPageState._hasDeskflowInstalled(device!);
     final summary = hint.isNotEmpty
         ? hint
         : (showReadiness && !readiness.isReady
@@ -2537,11 +2582,40 @@ class _SatelliteSlotCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    size: 18,
-                    color: scheme.outline,
-                  ),
+                  if (onControlledChanged != null)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Text(
+                          '被控',
+                          style: TextStyle(
+                            fontSize: AppTextSizes.small,
+                            color: controlled
+                                ? scheme.primary
+                                : scheme.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                        SizedBox(
+                          width: 28,
+                          height: 28,
+                          child: Checkbox(
+                            value: controlled,
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
+                            onChanged: (value) =>
+                                onControlledChanged?.call(value ?? false),
+                          ),
+                        ),
+                      ],
+                    )
+                  else
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 18,
+                      color: scheme.outline,
+                    ),
                 ],
               ),
               const SizedBox(height: 6),
@@ -2581,6 +2655,13 @@ class _SatelliteSlotCard extends StatelessWidget {
                   if (versionOutdated)
                     _PlatformTag(
                       text: '版本落后',
+                      color: AppColors.warning(scheme),
+                      background: AppColors.warning(scheme)
+                          .withValues(alpha: 0.1),
+                    ),
+                  if (missingDeskflow)
+                    _PlatformTag(
+                      text: '未装 Deskflow',
                       color: AppColors.warning(scheme),
                       background: AppColors.warning(scheme)
                           .withValues(alpha: 0.1),
@@ -2632,8 +2713,6 @@ class _SatelliteSlotDialog extends StatelessWidget {
     required this.onReissue,
     required this.onRegisterExtra,
     required this.onRustdeskConnect,
-    required this.onDeskflowServer,
-    required this.onDeskflowClient,
     required this.onDispatch,
   });
 
@@ -2658,8 +2737,6 @@ class _SatelliteSlotDialog extends StatelessWidget {
   final VoidCallback onReissue;
   final VoidCallback onRegisterExtra;
   final VoidCallback onRustdeskConnect;
-  final VoidCallback onDeskflowServer;
-  final void Function(ChatDeviceStatus device)? onDeskflowClient;
   final void Function(ChatDeviceStatus device)? onDispatch;
 
   @override
@@ -2952,8 +3029,6 @@ class _SatelliteSlotDialog extends StatelessWidget {
                       onReissue: onReissue,
                       onRegisterExtra: onRegisterExtra,
                       onRustdeskConnect: onRustdeskConnect,
-                      onDeskflowServer: onDeskflowServer,
-                      onDeskflowClient: onDeskflowClient,
                       onDispatch: onDispatch,
                     ),
                   ],
@@ -3139,8 +3214,6 @@ class _InstanceTile extends StatelessWidget {
     required this.onReissue,
     required this.onRegisterExtra,
     required this.onRustdeskConnect,
-    required this.onDeskflowServer,
-    required this.onDeskflowClient,
     required this.onDispatch,
   });
 
@@ -3178,11 +3251,6 @@ class _InstanceTile extends StatelessWidget {
   final VoidCallback onRegisterExtra;
   final VoidCallback onRustdeskConnect;
 
-  /// 在本机以主控端启动 Deskflow；Deskflow 不走画面传输，只共享键鼠。
-  final VoidCallback onDeskflowServer;
-
-  /// 把 Deskflow 被控（client）派给这台分身；设备离线时按钮不出现。
-  final void Function(ChatDeviceStatus device)? onDeskflowClient;
   final void Function(ChatDeviceStatus device)? onDispatch;
 
   @override
@@ -3354,8 +3422,6 @@ class _InstanceTile extends StatelessWidget {
               onReissue: onReissue,
               onRegisterExtra: onRegisterExtra,
               onRustdeskConnect: onRustdeskConnect,
-              onDeskflowServer: onDeskflowServer,
-              onDeskflowClient: onDeskflowClient,
               onDispatch: onDispatch,
             ),
           ],
@@ -3464,8 +3530,6 @@ class _SlotActions extends StatelessWidget {
     required this.onReissue,
     required this.onRegisterExtra,
     required this.onRustdeskConnect,
-    required this.onDeskflowServer,
-    required this.onDeskflowClient,
     required this.onDispatch,
   });
 
@@ -3485,8 +3549,6 @@ class _SlotActions extends StatelessWidget {
   final VoidCallback onReissue;
   final VoidCallback onRegisterExtra;
   final VoidCallback onRustdeskConnect;
-  final VoidCallback onDeskflowServer;
-  final void Function(ChatDeviceStatus device)? onDeskflowClient;
   final void Function(ChatDeviceStatus device)? onDispatch;
 
   /// 已登记 RustDesk 设备号时才给连接按钮；离线也能发起（对方不在线会失败，
@@ -3579,12 +3641,6 @@ class _SlotActions extends StatelessWidget {
             onRegisterExtra();
           case 'rustdesk':
             onRustdeskConnect();
-          case 'deskflowServer':
-            onDeskflowServer();
-          case 'deskflowClient':
-            if (device != null) {
-              onDeskflowClient?.call(device!);
-            }
           case 'edit':
             onEdit();
           case 'reissue':
@@ -3642,10 +3698,6 @@ class _SlotActions extends StatelessWidget {
           add('registerExtra', Icons.tune_rounded, '注册信息');
           if (_canRustdesk) {
             add('rustdesk', Icons.desktop_windows_outlined, 'RustDesk 连接');
-          }
-          add('deskflowServer', Icons.keyboard_alt_outlined, 'Deskflow 主控');
-          if (onDeskflowClient != null && device != null && device!.online) {
-            add('deskflowClient', Icons.keyboard_alt, 'Deskflow 被控');
           }
         }
 

@@ -1,10 +1,29 @@
 # 局域网键鼠共享（Deskflow）落地设计
 
-> 状态：P1 主端面板/本地启停 + P2 主端下发被控 + P2.5 分身侧开关已实施；
-> P3 待做（2026-12-23）｜适用范围：桌面主终端 + macOS/Linux 分身 UI + Windows 无头分身
+> 状态：**2026-12-24 简化收敛版已实施**；下方 P1–P3 为历史设计与实施记录，
+> 凡与「当前最终形态」冲突的内容均已作废。
+> 适用范围：桌面主终端 + 所有分身形态（macOS / Linux / Windows 无头分身）
 > 相关：[lan-direct-connect.md](./lan-direct-connect.md)（同局域网假设与防火墙口径）、
 > [agent-host-api.md](./agent-host-api.md)（worker 宿主动作）、
 > [terminal-management.md](./terminal-management.md)（终端/分身模型）
+
+## 0. 当前最终形态（2026-12-24）
+
+**唯一入口：主终端「分身 → 分身网格」中每张分身卡片上的「被控」复选框。勾选即生效，取消即停止。**
+
+- 勾选时按勾选顺序自动分配屏幕方位（右 / 上 / 左 / 下，最多 4 台），写
+  `<数据目录>/deskflow/server.conf`、`server-links.conf`，拉起本机 `deskflow-core server`，
+  并把 `remoteHost / slotId / enabled` 派给该分身拉起/停止 `deskflow-core client`。
+- 勾选状态按 slotId 持久化在 `<数据目录>/deskflow/controlled.json`；主端重启、名额变化或云端重连后
+  自动与本机 server、分身 client 对齐，失效勾选（离线、停用、未装 Deskflow、无局域网 IP）会自动清除。
+- **前置条件（勾选当场拦截并报错，不允许开启）**：主端本机已安装 `deskflow-core`；
+  该分身的应用快照明确上报 `deskflow` 已安装；分身在线且上报局域网 IP。
+- 已彻底下线的旧入口与概念：页头「键鼠共享」按钮与独立弹窗
+  （`terminal_deskflow_panel.dart`）、操作菜单「Deskflow 主控 / Deskflow 被控」、
+  「注册信息」里的 `deskflow.host`、分身 daemon 控制台「允许主端键鼠接管本机」开关
+  与 `deskflowAllow` 配置、`deskflow.client` 能力门控、`deskflow.server` / `deskflow.status`
+  调用契约。授权由主终端的复选框单点决定，分身不再需要二次确认。
+- 网络、配置与 TCP 24800 端口口径沿用下文 §3、§7、§8、§14；`tlsEnabled=false` 原因不变。
 
 ## 1. 一句话
 

@@ -259,14 +259,6 @@ class AgentDaemonBridge {
     return _data(<String, dynamic>{'cmd': 'settings.get'});
   }
 
-  /// 开关「允许主端键鼠接管本机」。
-  Future<Map<String, dynamic>> setDeskflowAllow(bool value) {
-    return _data(<String, dynamic>{
-      'cmd': 'settings.set',
-      'patch': <String, dynamic>{'deskflowAllow': value},
-    });
-  }
-
   /// 把配对串转交给 daemon 认领终端，避免 UI 自己造出第二条身份。
   ///
   /// 返回的凭据摘要里 `restartRequired` 为 true：daemon 的运行中连接是在构造时

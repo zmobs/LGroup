@@ -66,32 +66,13 @@ const List<AppRuntimeContract> kAppRuntimeContracts = <AppRuntimeContract>[
     id: 'deskflow',
     invokes: <AppInvokeSpec>[
       AppInvokeSpec(
-        id: 'deskflow.server',
-        label: '启动 Deskflow 主控',
-        description:
-            '以主控端（server）启动 Deskflow，把本机的键盘鼠标共享给已配好的被控设备。'
-            '只负责启动、不等待退出：是否真正连上以 Deskflow 自身界面为准，'
-            '屏幕布局与监听地址取自 Deskflow 配置文件（首次需在界面里配置一次）。'
-            '未安装时直接返回未安装。',
-        parameters: <String, dynamic>{
-          'type': 'object',
-          'properties': <String, dynamic>{},
-          'required': <String>[],
-          'additionalProperties': false,
-        },
-        argvTemplate: <String>['server'],
-        waitForExit: false,
-        captureOutput: false,
-        maxOutputBytes: 2048,
-        timeout: Duration(seconds: 30),
-      ),
-      AppInvokeSpec(
         id: 'deskflow.client',
         label: '启动 Deskflow 被控',
         description:
-            '以被控端（client）启动 Deskflow，让主控设备的键盘鼠标可以进入这台机器。'
-            '分身宿主会用 remoteHost / slotId 代写隔离配置（不读用户 GUI 设置）后启动；'
-            'enabled=false 时停止被控。未安装时直接返回未安装。',
+            '以被控端（client）启动 Deskflow，让主端的键盘鼠标可以进入这台分身。'
+            '由主端分身网格的「被控」复选框自动下发 remoteHost / slotId，'
+            '宿主代写隔离配置后启动；enabled=false 时停止被控。'
+            '未安装 Deskflow 时直接返回未安装。',
         parameters: <String, dynamic>{
           'type': 'object',
           'properties': <String, dynamic>{
@@ -118,21 +99,6 @@ const List<AppRuntimeContract> kAppRuntimeContracts = <AppRuntimeContract>[
         captureOutput: false,
         maxOutputBytes: 2048,
         timeout: Duration(seconds: 30),
-      ),
-      AppInvokeSpec(
-        id: 'deskflow.status',
-        label: '查询 Deskflow 版本',
-        description:
-            '运行 deskflow-core --version 确认本机 Deskflow 可用与版本；只读查询，未安装时返回未安装。',
-        parameters: <String, dynamic>{
-          'type': 'object',
-          'properties': <String, dynamic>{},
-          'required': <String>[],
-          'additionalProperties': false,
-        },
-        argvTemplate: <String>['--version'],
-        timeout: Duration(seconds: 30),
-        maxOutputBytes: 2048,
       ),
     ],
   ),
