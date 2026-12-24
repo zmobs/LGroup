@@ -53,6 +53,9 @@ class AppsPage extends StatefulWidget {
 class _AppsPageState extends State<AppsPage> {
   static const String _logTag = 'Apps';
 
+  /// 安装检测一次并行探测的应用数；太多会同时拉起过多子进程。
+  static const int _detectConcurrency = 6;
+
   late final AppManagerService _service = widget.service;
   late final InventoryService _inventory = InventoryService(
     dataDirectory: _service.dataDirectory,
@@ -63,9 +66,22 @@ class _AppsPageState extends State<AppsPage> {
 
   List<AppEntryState> _entries = const <AppEntryState>[];
   AppLaunchService? _launchService;
+
+  /// 只有首次加载（网格还是空的时候）才显示骨架屏；后续刷新保留现有网格，
+  /// 避免订阅 / 安装后整页闪一下骨架。
   bool _loading = true;
+  bool _refreshing = false;
   bool _busy = false;
   String? _error;
+
+  /// 详情弹窗打开期间不刷新网格：订阅 / 安装的中间态等关窗后统一刷新一次。
+  bool _detailOpen = false;
+
+  /// 刷新代际：并发刷新只让最后一次结果落地。
+  int _reloadGeneration = 0;
+
+  /// 多个事件源（目录通知、弹窗回调、关窗）短时间连续触发时合并成一次刷新。
+  Timer? _reloadDebounce;
 
   /// 管理台改完本机配置（安装包 / 运行选项）后刷新网格与状态。
   LocalManageWatch? _configWatch;
@@ -80,7 +96,7 @@ class _AppsPageState extends State<AppsPage> {
       dataDirectory: _service.dataDirectory,
       onAppsConfigChanged: () {
         if (mounted) {
-          unawaited(_reload());
+          _scheduleReload();
         }
       },
     )..start();
@@ -105,6 +121,7 @@ class _AppsPageState extends State<AppsPage> {
 
   @override
   void dispose() {
+    _reloadDebounce?.cancel();
     _configWatch?.stop();
     widget.account?.removeListener(_handleAccountChanged);
     widget.appCatalog?.removeListener(_handleCatalogChanged);
@@ -122,52 +139,48 @@ class _AppsPageState extends State<AppsPage> {
 
   void _handleAccountChanged() {
     if (mounted) {
-      unawaited(_reload());
+      _scheduleReload();
     }
   }
 
   void _handleCatalogChanged() {
     if (mounted) {
-      unawaited(_reload());
+      _scheduleReload();
     }
+  }
+
+  /// 合并短时间内的多次刷新请求：订阅时页面会同时收到目录通知、弹窗回调和
+  /// 关窗回调，串起来只刷新一次，界面不再连续 loading。
+  void _scheduleReload() {
+    if (_detailOpen) {
+      return;
+    }
+    _reloadDebounce?.cancel();
+    _reloadDebounce = Timer(const Duration(milliseconds: 180), () {
+      _reloadDebounce = null;
+      if (mounted) {
+        unawaited(_reload());
+      }
+    });
   }
 
   Future<void> _reload() async {
     final store = widget.appCatalog;
-    setState(() => _loading = true);
+    final generation = ++_reloadGeneration;
+    final showSkeleton = _entries.isEmpty;
+    setState(() {
+      if (showSkeleton) {
+        _loading = true;
+      } else {
+        _refreshing = true;
+      }
+    });
     try {
       final inventory = await _inventory.load(refresh: true);
       final definitions = store?.libraryLatest ?? const <AppDefinition>[];
-      final entries = <AppEntryState>[];
-      for (final definition in definitions) {
-        var status = const AppInstallStatus(installed: false);
-        try {
-          final options = await _service.loadRuntimeOptions(definition.id);
-          status = await _service.detect(
-            managedAppView(definition),
-            configuredPath: options.executablePath,
-          );
-        } on Object catch (error, stackTrace) {
-          // 单个应用探测失败按未安装处理，不拖累整张网格。
-          AppLogger.instance.warn(
-            _logTag,
-            '检测 ${definition.id} 安装状态失败',
-            error: error,
-            stackTrace: stackTrace,
-          );
-        }
-        entries.add(
-          AppEntryState.resolve(
-            definition: definition,
-            subscribed: store?.isSubscribed(definition.id) ?? false,
-            portableInstalled: store?.isPortableInstalled(definition) ?? false,
-            portableSupported: store?.hostArtifactOf(definition) != null,
-            legacyStatus: status,
-          ),
-        );
-      }
+      final entries = await _resolveEntries(definitions, store);
       entries.sort(_compareEntries);
-      if (!mounted) {
+      if (!mounted || generation != _reloadGeneration) {
         return;
       }
       setState(() {
@@ -175,6 +188,7 @@ class _AppsPageState extends State<AppsPage> {
         _cloudEnabledAppIds = inventory?.enabledAppIds ?? const <String>{};
         _error = null;
         _loading = false;
+        _refreshing = false;
       });
     } on Object catch (error, stackTrace) {
       AppLogger.instance.warn(
@@ -183,13 +197,65 @@ class _AppsPageState extends State<AppsPage> {
         error: error,
         stackTrace: stackTrace,
       );
-      if (mounted) {
+      if (mounted && generation == _reloadGeneration) {
         setState(() {
           _loading = false;
+          _refreshing = false;
           _error = '$error';
         });
       }
     }
+  }
+
+  /// 分批并行探测安装状态：刷新不会再被逐个应用的探测拖成长时间 loading。
+  Future<List<AppEntryState>> _resolveEntries(
+    List<AppDefinition> definitions,
+    AppCatalogStore? store,
+  ) async {
+    final entries = <AppEntryState>[];
+    for (
+      var start = 0;
+      start < definitions.length;
+      start += _detectConcurrency
+    ) {
+      final next = start + _detectConcurrency;
+      final end = next < definitions.length ? next : definitions.length;
+      final batch = await Future.wait(<Future<AppEntryState>>[
+        for (final definition in definitions.sublist(start, end))
+          _resolveEntry(definition, store),
+      ]);
+      entries.addAll(batch);
+    }
+    return entries;
+  }
+
+  Future<AppEntryState> _resolveEntry(
+    AppDefinition definition,
+    AppCatalogStore? store,
+  ) async {
+    var status = const AppInstallStatus(installed: false);
+    try {
+      final options = await _service.loadRuntimeOptions(definition.id);
+      status = await _service.detect(
+        managedAppView(definition),
+        configuredPath: options.executablePath,
+      );
+    } on Object catch (error, stackTrace) {
+      // 单个应用探测失败按未安装处理，不拖累整张网格。
+      AppLogger.instance.warn(
+        _logTag,
+        '检测 ${definition.id} 安装状态失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+    return AppEntryState.resolve(
+      definition: definition,
+      subscribed: store?.isSubscribed(definition.id) ?? false,
+      portableInstalled: store?.isPortableInstalled(definition) ?? false,
+      portableSupported: store?.hostArtifactOf(definition) != null,
+      legacyStatus: status,
+    );
   }
 
   int _rank(AppEntryState entry) => switch (entry.availability) {
@@ -212,6 +278,9 @@ class _AppsPageState extends State<AppsPage> {
   }
 
   Future<void> _openDetail(AppEntryState entry) async {
+    _detailOpen = true;
+    _reloadDebounce?.cancel();
+    _reloadDebounce = null;
     await showDialog<void>(
       context: context,
       builder: (_) => AppDetailDialog(
@@ -220,13 +289,18 @@ class _AppsPageState extends State<AppsPage> {
         catalog: widget.appCatalog,
         launchService: _launchService,
         cloudEnabled: _cloudEnabledAppIds.contains(entry.definition.id),
-        onChanged: _reload,
+        onChanged: _handleDetailChanged,
       ),
     );
+    _detailOpen = false;
     if (mounted) {
-      await _reload();
+      _scheduleReload();
     }
   }
+
+  /// 弹窗内订阅 / 安装等动作已完成：弹窗自己会刷新状态，网格等关窗后统一刷新，
+  /// 避免弹窗开着时背后来回 loading。
+  Future<void> _handleDetailChanged() async {}
 
   Future<void> _rebuildEnvironment() async {
     final store = widget.appCatalog;
@@ -304,11 +378,13 @@ class _AppsPageState extends State<AppsPage> {
                   )
                 : _buildGroupedCatalog(),
           ),
-          if (_busy)
-            const Padding(
-              padding: EdgeInsets.only(top: AppSpacing.sm),
-              child: LinearProgressIndicator(),
-            ),
+          const SizedBox(height: AppSpacing.sm),
+          SizedBox(
+            height: 4,
+            child: _busy || _refreshing
+                ? const LinearProgressIndicator(minHeight: 4)
+                : null,
+          ),
         ],
       ),
     );
