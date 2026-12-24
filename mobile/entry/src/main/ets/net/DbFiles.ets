@@ -47,6 +47,18 @@ function dbAuthHeaders(terminalId: string, token: string): Record<string, string
   return headers;
 }
 
+function dbImageExtension(name: string): string {
+  const dot = name.lastIndexOf('.');
+  if (dot >= 0 && dot < name.length - 1) {
+    const ext = name.substring(dot + 1).toLowerCase();
+    if (ext === 'jpg' || ext === 'jpeg' || ext === 'png' || ext === 'gif' ||
+      ext === 'webp' || ext === 'bmp' || ext === 'heic' || ext === 'heif') {
+      return ext;
+    }
+  }
+  return 'jpg';
+}
+
 export class DbFileService {
   private static thumbCache: Map<string, image.PixelMap> = new Map<string, image.PixelMap>();
 
@@ -497,6 +509,130 @@ export class DbFileService {
       }
     }
     return outcome;
+  }
+
+  /// 保存聊天图片到系统相册。
+  ///
+  /// 必须在安全控件 SaveButton 的点击回调中调用：先借临时授权创建媒体资源并拿到文件句柄，
+  /// 再下载原图写入，避免长时间下载导致授权过期。
+  static async saveImageToGallery(
+    context: common.Context,
+    serverUrl: string,
+    terminalId: string,
+    token: string,
+    file: DbFileRef
+  ): Promise<string> {
+    const url = file.url ?? '';
+    if (url.length === 0) {
+      return '文件地址缺失';
+    }
+    const extension = dbImageExtension(file.name ?? 'image');
+    let target: fileIo.File | undefined = undefined;
+    try {
+      const helper = photoAccessHelper.getPhotoAccessHelper(context);
+      const assetUri = await helper.createAsset(photoAccessHelper.PhotoType.IMAGE, extension);
+      target = fileIo.openSync(assetUri, fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE);
+    } catch (err) {
+      const error = err as BusinessError;
+      return '无法写入相册：' + error.message;
+    }
+    try {
+      const localPath = await DbFileService.downloadToCache(
+        context,
+        serverUrl,
+        terminalId,
+        token,
+        file,
+        'chat_save_'
+      );
+      if (localPath.length === 0) {
+        return '下载失败';
+      }
+      let source: fileIo.File | undefined = undefined;
+      try {
+        source = fileIo.openSync(localPath, fileIo.OpenMode.READ_ONLY);
+        fileIo.copyFileSync(source.fd, target.fd);
+      } catch (err) {
+        const error = err as BusinessError;
+        return '写入相册失败：' + error.message;
+      } finally {
+        if (source !== undefined) {
+          fileIo.closeSync(source);
+        }
+        try {
+          fileIo.unlinkSync(localPath);
+        } catch (err) {
+          // 缓存清理失败不影响保存结果。
+        }
+      }
+      return '';
+    } finally {
+      if (target !== undefined) {
+        fileIo.closeSync(target);
+      }
+    }
+  }
+
+  /// 下载聊天文件，并弹出系统保存框让用户选择保存位置。
+  static async saveToUserPick(
+    context: common.Context,
+    serverUrl: string,
+    terminalId: string,
+    token: string,
+    file: DbFileRef
+  ): Promise<string> {
+    const url = file.url ?? '';
+    if (url.length === 0) {
+      return '文件地址缺失';
+    }
+    const fileName = dbSafeFileName(file.name ?? 'file', 'file');
+    const localPath = await DbFileService.downloadToCache(
+      context,
+      serverUrl,
+      terminalId,
+      token,
+      file,
+      'chat_save_'
+    );
+    if (localPath.length === 0) {
+      return '下载失败';
+    }
+    try {
+      const options = new picker.DocumentSaveOptions();
+      options.newFileNames = [fileName];
+      const documentPicker = new picker.DocumentViewPicker(context);
+      const uris = await documentPicker.save(options);
+      if (uris.length === 0) {
+        return '';
+      }
+      let source: fileIo.File | undefined = undefined;
+      let target: fileIo.File | undefined = undefined;
+      try {
+        source = fileIo.openSync(localPath, fileIo.OpenMode.READ_ONLY);
+        target = fileIo.openSync(uris[0], fileIo.OpenMode.READ_WRITE);
+        fileIo.copyFileSync(source.fd, target.fd);
+      } catch (err) {
+        const error = err as BusinessError;
+        return '保存失败：' + error.message;
+      } finally {
+        if (source !== undefined) {
+          fileIo.closeSync(source);
+        }
+        if (target !== undefined) {
+          fileIo.closeSync(target);
+        }
+      }
+      return '';
+    } catch (err) {
+      const error = err as BusinessError;
+      return '保存失败：' + error.message;
+    } finally {
+      try {
+        fileIo.unlinkSync(localPath);
+      } catch (err) {
+        // 缓存清理失败不影响保存结果。
+      }
+    }
   }
 
   /// 下载视频到缓存并返回可直接给 Video 组件播放的 URI。

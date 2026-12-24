@@ -138,6 +138,7 @@ struct Index {
   @State imageViewerScale: number = 1;
   @State imageViewerOffsetX: number = 0;
   @State imageViewerOffsetY: number = 0;
+  @State imageViewerSaving: boolean = false;
 
   private store: DbStore = new DbStore();
   private chatLink: DbLink = new DbLink();
@@ -152,6 +153,7 @@ struct Index {
   private viewerPinchBaseScale: number = 1;
   private viewerPanBaseX: number = 0;
   private viewerPanBaseY: number = 0;
+  private viewerFile: DbFileRef | undefined = undefined;
 
   aboutToAppear(): void {
     this.agent.onNotice = (text: string) => {
@@ -795,6 +797,7 @@ struct Index {
       url: line.fileUrl,
       contentType: line.fileType
     };
+    this.viewerFile = file;
     DbFileService.loadThumbnail(
       context,
       DB_DEFAULT_SERVER,
@@ -839,9 +842,102 @@ struct Index {
     this.imageViewerVisible = false;
     this.imageViewerTitle = '';
     this.imageViewerThumb = undefined;
+    this.viewerFile = undefined;
     this.releaseViewerFull();
     this.imageViewerLoading = false;
+    this.imageViewerSaving = false;
     this.resetViewerTransform();
+  }
+
+  private showToast(message: string): void {
+    this.getUIContext().getPromptAction().showToast({ message: message });
+  }
+
+  private async saveViewerImageToGallery(): Promise<void> {
+    const file = this.viewerFile;
+    if (file === undefined || this.imageViewerSaving) {
+      return;
+    }
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      this.errorText = '无法获取应用上下文';
+      return;
+    }
+    this.imageViewerSaving = true;
+    const error = await DbFileService.saveImageToGallery(
+      context,
+      DB_DEFAULT_SERVER,
+      this.terminalId,
+      this.terminalToken,
+      file
+    );
+    this.imageViewerSaving = false;
+    if (error.length > 0) {
+      this.errorText = error;
+      this.showToast(error);
+      return;
+    }
+    this.noticeText = '图片已保存到相册';
+    this.showToast('已保存到相册');
+  }
+
+  private async downloadViewerImage(): Promise<void> {
+    const file = this.viewerFile;
+    if (file === undefined || this.imageViewerSaving) {
+      return;
+    }
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      this.errorText = '无法获取应用上下文';
+      return;
+    }
+    this.imageViewerSaving = true;
+    const error = await DbFileService.saveToUserPick(
+      context,
+      DB_DEFAULT_SERVER,
+      this.terminalId,
+      this.terminalToken,
+      file
+    );
+    this.imageViewerSaving = false;
+    if (error.length > 0) {
+      this.errorText = error;
+      this.showToast(error);
+      return;
+    }
+    this.noticeText = '图片已下载到所选位置';
+    this.showToast('已保存到所选位置');
+  }
+
+  private async saveAttachment(line: DbChatLine): Promise<void> {
+    if (line.fileUrl.length === 0) {
+      return;
+    }
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      this.errorText = '无法获取应用上下文';
+      return;
+    }
+    const file: DbFileRef = {
+      name: line.fileName,
+      url: line.fileUrl,
+      contentType: line.fileType
+    };
+    this.noticeText = '正在保存 ' + line.fileName + '…';
+    const error = await DbFileService.saveToUserPick(
+      context,
+      DB_DEFAULT_SERVER,
+      this.terminalId,
+      this.terminalToken,
+      file
+    );
+    this.noticeText = '';
+    if (error.length > 0) {
+      this.errorText = error;
+      this.showToast(error);
+      return;
+    }
+    this.showToast('已保存到所选位置');
   }
 
   private releaseViewerFull(): void {
@@ -1241,6 +1337,12 @@ struct Index {
       terminalToken: this.terminalToken,
       onOpen: () => {
         this.openFile(line);
+      },
+      onSaveFile: () => {
+        this.saveAttachment(line).catch((err: Error) => {
+          this.noticeText = '';
+          this.errorText = err.message;
+        });
       }
     })
   }
@@ -1928,8 +2030,41 @@ struct Index {
         Text('正在加载原图…')
           .fontSize(DB_TEXT_SMALL)
           .fontColor('#DDDDDD')
-          .padding({ top: DB_SPACE_SM, bottom: DB_SPACE_LG })
+          .padding({ top: DB_SPACE_SM, bottom: DB_SPACE_SM })
       }
+      Row({ space: DB_SPACE_MD }) {
+        Button(this.imageViewerSaving ? '保存中…' : '下载')
+          .height(40)
+          .fontSize(DB_TEXT_BODY)
+          .backgroundColor('#33FFFFFF')
+          .fontColor('#FFFFFF')
+          .borderRadius(DB_RADIUS_PILL)
+          .onClick(() => {
+            this.downloadViewerImage().catch((err: Error) => {
+              this.imageViewerSaving = false;
+              this.errorText = err.message;
+            });
+          })
+        SaveButton({
+          icon: SaveIconStyle.FULL_FILLED,
+          text: SaveDescription.SAVE_IMAGE,
+          buttonType: ButtonType.Capsule
+        })
+          .height(40)
+          .onClick((event: ClickEvent, result: SaveButtonOnClickResult) => {
+            if (result === SaveButtonOnClickResult.SUCCESS) {
+              this.saveViewerImageToGallery().catch((err: Error) => {
+                this.imageViewerSaving = false;
+                this.errorText = err.message;
+              });
+            } else {
+              this.showToast('未获得相册保存授权');
+            }
+          })
+      }
+      .width('100%')
+      .justifyContent(FlexAlign.Center)
+      .padding({ top: DB_SPACE_SM, bottom: DB_SPACE_LG })
     }
     .width('100%')
     .height('100%')

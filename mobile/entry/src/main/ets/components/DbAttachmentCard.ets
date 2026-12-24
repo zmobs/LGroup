@@ -42,6 +42,8 @@ export struct DbAttachmentCard {
   terminalToken: string = '';
   onOpen: () => void = () => {
   };
+  onSaveFile: () => void = () => {
+  };
 
   @State thumb: image.PixelMap | undefined = undefined;
   @State thumbFailed: boolean = false;
@@ -170,6 +172,20 @@ export struct DbAttachmentCard {
     .clip(true)
   }
 
+  @Builder
+  CardMenu(): void {
+    Menu() {
+      MenuItem({ content: '打开' })
+        .onClick(() => {
+          this.onOpen();
+        })
+      MenuItem({ content: '保存到本地' })
+        .onClick(() => {
+          this.onSaveFile();
+        })
+    }
+  }
+
   build() {
     Column({ space: DB_SPACE_XS }) {
       if (this.isMedia()) {
@@ -200,6 +216,9 @@ export struct DbAttachmentCard {
         Text(this.openHint())
           .fontSize(DB_TEXT_CAPTION)
           .fontColor(this.secondaryTextColor())
+        Text('长按保存')
+          .fontSize(DB_TEXT_CAPTION)
+          .fontColor(this.secondaryTextColor())
       }
       .alignItems(VerticalAlign.Center)
     }
@@ -212,5 +231,6 @@ export struct DbAttachmentCard {
     .onClick(() => {
       this.onOpen();
     })
+    .bindContextMenu(this.CardMenu(), ResponseType.LongPress)
   }
 }
