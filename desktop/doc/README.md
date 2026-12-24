@@ -14,6 +14,7 @@
 | [vision-observation-plan.md](./vision-observation-plan.md) | 千里眼观测层方案：观测点/指标/规则模型、日历周期与法定工作日、常驻调度、账号结果缓存、桌面主终端唯一执行、日历内核与共享月网格 | P0–P2 已实施（2026-12-21）；P3/P4 未实施 |
 | [engineering-module.md](./engineering-module.md) | 工程模块：工程记录、能力清单、Git 状态与全流程边界 | 现行 |
 | [engineering-module-review.md](./engineering-module-review.md) | 工程模块审查：对照全流程定位的现状、缺口与路线 | 现行 |
+| [project-memory-plan.md](./project-memory-plan.md) | 工程记忆：本地分工程存储、账号级 R2 同步（D1 索引）、条目级 LWW、无 LLM 规则提炼与分阶段 | P0–P2 已实施（2026-12-24）；聊天注入与 P3 未做 |
 | [ui-consistency-todo.md](./ui-consistency-todo.md) | UI / 文案 / 交互一致性审查与分级待办清单 | 现行（C0–C3 与门禁已落地，剩 P2 六项，见其 §6 续作指引） |
 | [optimization-backlog.md](./optimization-backlog.md) | 优化待办（Backlog）：按 P0–P3 记录可选优化 | 现行 |
 | [automation-task-api.md](./automation-task-api.md) | 自动化任务：能力层与权限模型（宿主 API、SSRF 策略、错误码） | 现行 |

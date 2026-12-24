@@ -14,6 +14,7 @@ import 'package:lgroup_app_kit/core/project_grouping.dart';
 import 'package:lgroup_app_kit/core/web_link.dart';
 import 'package:lgroup_app_kit/data/app_config.dart';
 import 'package:lgroup_app_kit/data/project_groups_store.dart';
+import 'package:lgroup_app_kit/data/project_memory_store.dart';
 import 'package:lgroup_app_kit/data/project_repository.dart';
 import 'package:lgroup_app_kit/models/chat_models.dart'
     show normalizeGitRemoteUrl;
@@ -31,6 +32,7 @@ import 'package:lgroup_app_kit/services/chat/inventory_service.dart'
 import 'package:lgroup_app_kit/services/project_capability_service.dart';
 import 'package:lgroup_app_kit/services/project_presence_service.dart';
 import 'package:lgroup_app_kit/services/projects/project_extension_sync.dart';
+import 'package:lgroup_app_kit/services/projects/project_memory_sync.dart';
 import 'package:lgroup_app_kit/services/quick_tools_service.dart';
 import 'package:lgroup_app_kit/services/remote_artifact_service.dart';
 import 'package:lgroup_app_kit/services/remote_version_service.dart';
@@ -134,6 +136,13 @@ class _ProjectsPageState extends State<ProjectsPage> {
   late final ProjectExtensionSync _extensionSync = ProjectExtensionSync(
     widget.repository,
     _gitStatus,
+  );
+  late final ProjectMemoryStore _memoryStore = ProjectMemoryStore(
+    rootDirectory: widget.repository.dataDirectory,
+  );
+  late final ProjectMemorySync _memorySync = ProjectMemorySync(
+    _memoryStore,
+    widget.repository.dataDirectory,
   );
   final Map<String, GitStatus?> _gitStatuses = {};
   List<ProjectRecord> _records = [];
@@ -879,6 +888,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
       _capabilityService.dispose();
     }
     _extensionSync.close();
+    _memorySync.close();
     for (final timer in _artifactPollTimers.values) {
       timer.cancel();
     }
@@ -2345,6 +2355,21 @@ class _ProjectsPageState extends State<ProjectsPage> {
     );
   }
 
+  /// 本机工程对应的云端工程 id；没有远程地址或未同步到账号时为空。
+  String? _cloudProjectIdFor(ProjectRecord record) {
+    final remote = _remoteByPath[record.path] ?? '';
+    if (remote.isEmpty) {
+      return null;
+    }
+    for (final project in _cloudProjects) {
+      if (normalizeGitRemoteUrl(project.remoteUrl) == remote &&
+          project.id.isNotEmpty) {
+        return project.id;
+      }
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final current = _current;
@@ -2360,6 +2385,10 @@ class _ProjectsPageState extends State<ProjectsPage> {
         capabilityService: _capabilityService,
         capabilities: _capabilities[current.path] ?? ProjectCapabilities.empty,
         onProjectUpdated: _handleProjectUpdated,
+        memoryStore: _memoryStore,
+        memorySync: _memorySync,
+        cloudProjectId: _cloudProjectIdFor(current),
+        localMemoryId: ProjectMemoryStore.localIdFor(current.path),
         onBack: _closeProject,
       );
     }

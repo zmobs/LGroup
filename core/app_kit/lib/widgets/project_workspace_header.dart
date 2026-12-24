@@ -18,6 +18,9 @@ class ProjectWorkspaceHeader extends StatelessWidget {
     this.onToggleCapabilities,
     this.showingCapabilities = false,
     this.hasCapabilities = false,
+    this.onToggleMemory,
+    this.showingMemory = false,
+    this.memoryCount = 0,
   });
 
   final String projectName;
@@ -35,6 +38,13 @@ class ProjectWorkspaceHeader extends StatelessWidget {
 
   /// 工程是否已在 `.dobuilder/capabilities.json` 注册了能力。
   final bool hasCapabilities;
+
+  /// 工程记忆面板入口；未注入记忆服务时不显示。
+  final VoidCallback? onToggleMemory;
+  final bool showingMemory;
+
+  /// 已记住的条数，用于入口的高亮提示。
+  final int memoryCount;
 
   @override
   Widget build(BuildContext context) {
@@ -131,6 +141,22 @@ class ProjectWorkspaceHeader extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 6),
+        ],
+        if (onToggleMemory != null) ...[
+          TextButton.icon(
+            onPressed: onToggleMemory,
+            icon: Icon(
+              showingMemory
+                  ? Icons.edit_note_rounded
+                  : Icons.psychology_alt_outlined,
+              size: 18,
+            ),
+            label: Text(showingMemory ? '编辑文件' : '记忆'),
+            style: TextButton.styleFrom(
+              foregroundColor: memoryCount > 0 ? scheme.primary : null,
+            ),
+          ),
+          const AppGap.xs(),
         ],
         TextButton.icon(
           onPressed: refreshing ? null : onRefresh,

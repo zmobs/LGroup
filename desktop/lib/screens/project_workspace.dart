@@ -14,15 +14,19 @@ import 'package:lgroup_app_kit/models/git_commit.dart';
 import 'package:lgroup_app_kit/models/git_status.dart';
 import 'package:lgroup_app_kit/models/project_capability.dart';
 import 'package:lgroup_app_kit/models/project_record.dart';
+import 'package:lgroup_app_kit/data/project_memory_store.dart';
 import 'package:lgroup_app_kit/services/git_status_service.dart';
+import 'package:lgroup_app_kit/services/memory/project_memory_deriver.dart';
 import 'package:lgroup_app_kit/services/project_capability_service.dart';
 import 'package:lgroup_app_kit/services/project_file_service.dart';
+import 'package:lgroup_app_kit/services/projects/project_memory_sync.dart';
 import 'package:lgroup_app_kit/services/shell_service.dart';
 import 'package:lgroup_app_kit/widgets/project_changes_list.dart';
 import 'package:lgroup_app_kit/widgets/project_editor_panel.dart';
 import 'package:lgroup_app_kit/widgets/project_file_tree.dart';
 import 'package:lgroup_app_kit/widgets/project_history_list.dart';
 import 'package:lgroup_app_kit/widgets/project_capability_panel.dart';
+import 'package:lgroup_app_kit/widgets/project_memory_panel.dart';
 import 'package:lgroup_app_kit/widgets/project_workspace_dialogs.dart';
 import 'package:lgroup_app_kit/widgets/project_workspace_header.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
@@ -48,6 +52,10 @@ class ProjectWorkspace extends StatefulWidget {
     this.capabilityService,
     this.capabilities = ProjectCapabilities.empty,
     this.onProjectUpdated,
+    this.memoryStore,
+    this.memorySync,
+    this.cloudProjectId,
+    this.localMemoryId,
   });
 
   final String projectPath;
@@ -61,6 +69,14 @@ class ProjectWorkspace extends StatefulWidget {
   final ProjectCapabilityService? capabilityService;
   final ProjectCapabilities capabilities;
   final ValueChanged<ProjectRecord>? onProjectUpdated;
+
+  /// 工程记忆：本地存储 + 账号同步。未注入时不显示记忆入口。
+  final ProjectMemoryStore? memoryStore;
+  final ProjectMemorySync? memorySync;
+
+  /// 云端工程 id（`pj_xxx`）；为空时退回 [localMemoryId] 只存本机。
+  final String? cloudProjectId;
+  final String? localMemoryId;
 
   /// 工作区是否处于可见的 Tab，重新可见时会刷新一次 Git 状态。
   final bool isActive;
@@ -96,6 +112,8 @@ class _ProjectWorkspaceState extends State<ProjectWorkspace> {
   int _gitToken = 0;
   _SidebarTab _sidebarTab = _SidebarTab.files;
   bool _showingCapabilities = false;
+  bool _showingMemory = false;
+  int _memoryCount = 0;
   List<GitCommit>? _commits;
   bool _historyLoading = false;
   String? _historyError;
@@ -107,6 +125,46 @@ class _ProjectWorkspaceState extends State<ProjectWorkspace> {
     _unregisterFlush = UnsavedChangesGuard.register(_save);
     unawaited(_loadDirectory(widget.projectPath, isRoot: true));
     unawaited(_loadGitStatus());
+    unawaited(_refreshMemory());
+  }
+
+  /// 规则派生工程记忆并同步一次；失败只记录日志，不影响工作区。
+  Future<void> _refreshMemory() async {
+    final store = widget.memoryStore;
+    final projectId = widget.cloudProjectId ?? widget.localMemoryId;
+    if (store == null || projectId == null) {
+      return;
+    }
+    try {
+      final derived = const ProjectMemoryDeriver().derive(
+        capabilities: widget.capabilities,
+        record: widget.project,
+        platform: ProjectMemoryDeriver.currentPlatform(),
+      );
+      if (derived.isNotEmpty) {
+        final deviceId = await store.deviceId();
+        await store.replaceDerived(projectId, derived, deviceId: deviceId);
+      }
+      final localId = widget.localMemoryId;
+      if (localId != null && localId != projectId) {
+        await store.migrateLocal(localId, projectId);
+      }
+      final sync = widget.memorySync;
+      if (sync != null && !projectId.startsWith('local_')) {
+        await sync.sync(projectId);
+      }
+      final doc = await store.load(projectId);
+      if (mounted) {
+        setState(() => _memoryCount = doc.visible.length);
+      }
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'ProjectMemory',
+        '刷新工程记忆失败：$projectId',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
   }
 
   @override
@@ -115,6 +173,11 @@ class _ProjectWorkspaceState extends State<ProjectWorkspace> {
     // 从其他 Tab 切回来时刷新一次状态，文件树保持不动。
     if (widget.isActive && !oldWidget.isActive) {
       unawaited(_loadGitStatus(force: true));
+    }
+    if (oldWidget.capabilities != widget.capabilities ||
+        oldWidget.project?.path != widget.project?.path ||
+        oldWidget.cloudProjectId != widget.cloudProjectId) {
+      unawaited(_refreshMemory());
     }
   }
 
@@ -653,19 +716,43 @@ class _ProjectWorkspaceState extends State<ProjectWorkspace> {
                       onRefresh: () => unawaited(_reloadTree()),
                       onToggleCapabilities: widget.capabilityService == null
                           ? null
-                          : () => setState(
-                              () =>
-                                  _showingCapabilities = !_showingCapabilities,
-                            ),
+                          : () => setState(() {
+                              _showingCapabilities = !_showingCapabilities;
+                              _showingMemory = false;
+                            }),
                       showingCapabilities: _showingCapabilities,
                       hasCapabilities: widget.capabilities.isNotEmpty,
+                      onToggleMemory: widget.memoryStore == null
+                          ? null
+                          : () => setState(() {
+                              _showingMemory = !_showingMemory;
+                              _showingCapabilities = false;
+                            }),
+                      showingMemory: _showingMemory,
+                      memoryCount: _memoryCount,
                     ),
                     const SizedBox(height: 20),
                     Expanded(
                       child:
-                          _showingCapabilities &&
-                              widget.project != null &&
-                              widget.capabilityService != null
+                          _showingMemory &&
+                              widget.memoryStore != null &&
+                              (widget.cloudProjectId ?? widget.localMemoryId) !=
+                                  null
+                          ? ProjectMemoryPanel(
+                              key: ValueKey(
+                                'memory-${widget.cloudProjectId ?? widget.localMemoryId}',
+                              ),
+                              projectId:
+                                  widget.cloudProjectId ??
+                                  widget.localMemoryId!,
+                              localId: widget.localMemoryId,
+                              store: widget.memoryStore!,
+                              sync: widget.memorySync,
+                              onChanged: () => unawaited(_refreshMemory()),
+                            )
+                          : _showingCapabilities &&
+                                widget.project != null &&
+                                widget.capabilityService != null
                           ? ProjectCapabilityPanel(
                               key: ValueKey(widget.project!.path),
                               project: widget.project!,
