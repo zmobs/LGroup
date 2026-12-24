@@ -480,6 +480,29 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
           // 卡片内容超出槽位时裁掉，不让文字溢到相邻卡片上。
           return ClipRect(child: content);
         }
+        if (background.a < 1) {
+          // 半透明底色叠在宿主卡片表面上时，用一层同色渐变做出轻微的光泽，
+          // 避免大片纯色平涂显得又薄又假；不透明底色仍走原来的平涂。
+          final strongAlpha = background.a * 1.35 > 1
+              ? 1.0
+              : background.a * 1.35;
+          final weakAlpha = background.a * 0.7;
+          return ClipRect(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: <Color>[
+                    background.withValues(alpha: strongAlpha),
+                    background.withValues(alpha: weakAlpha),
+                  ],
+                ),
+              ),
+              child: content,
+            ),
+          );
+        }
         return ClipRect(
           child: ColoredBox(color: background, child: content),
         );
