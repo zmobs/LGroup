@@ -104,10 +104,30 @@ class DashboardMetricCard extends StatelessWidget {
                   )
                 else
                   Expanded(
-                    child: _MetricBody(
-                      metrics: metrics,
-                      panel: panel,
-                      compact: compact,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: _MetricBody(
+                            metrics: metrics,
+                            panel: panel,
+                            compact: compact,
+                          ),
+                        ),
+                        if (_firstExpiry(metrics) case final expiresAt?)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Text(
+                              '到期 ${formatDashboardExpiry(expiresAt)}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: AppTextSizes.caption,
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
               ],
@@ -277,6 +297,16 @@ class _MetricBody extends StatelessWidget {
     }
     return (value / 100).clamp(0, 1).toDouble();
   }
+}
+
+DateTime? _firstExpiry(List<DashboardMetric> metrics) {
+  for (final metric in metrics) {
+    final expiresAt = metric.expiresAt;
+    if (expiresAt != null) {
+      return expiresAt;
+    }
+  }
+  return null;
 }
 
 DashboardMetricStatus _worstStatus(List<DashboardMetric> metrics) {

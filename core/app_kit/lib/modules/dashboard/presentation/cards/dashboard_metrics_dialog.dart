@@ -56,6 +56,16 @@ Future<void> showDashboardMetricsDialog(
                             color: scheme.onSurfaceVariant,
                           ),
                         ),
+                        if (metric.expiresAt case final expiresAt?) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            '到期 ${formatDashboardExpiry(expiresAt)}',
+                            style: TextStyle(
+                              fontSize: AppTextSizes.caption,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),

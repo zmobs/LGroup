@@ -13,6 +13,7 @@ class DashboardMetric {
     this.ratio,
     this.text = '',
     this.status = DashboardMetricStatus.normal,
+    this.expiresAt,
     required this.updatedAt,
   });
 
@@ -27,6 +28,9 @@ class DashboardMetric {
   final DashboardMetricStatus status;
   final DateTime updatedAt;
 
+  /// 该指标对应的到期/重置时间；null 表示不适用（如实时占用率）。
+  final DateTime? expiresAt;
+
   bool get hasValue => value != null;
 
   Map<String, Object?> toJson() => <String, Object?>{
@@ -37,6 +41,7 @@ class DashboardMetric {
     'ratio': ratio,
     'text': text,
     'status': status.name,
+    'expiresAt': expiresAt?.toIso8601String(),
     'updatedAt': updatedAt.toIso8601String(),
   };
 
@@ -63,6 +68,7 @@ class DashboardMetric {
         (item) => item.name == raw['status'],
         orElse: () => DashboardMetricStatus.normal,
       ),
+      expiresAt: DateTime.tryParse('${raw['expiresAt'] ?? ''}'),
       updatedAt: updatedAt ?? DateTime.now(),
     );
   }

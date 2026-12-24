@@ -138,6 +138,7 @@ class _OpencodeQuotaSource implements DashboardDataSource {
           : window.isWarning
           ? DashboardMetricStatus.warning
           : DashboardMetricStatus.normal,
+      expiresAt: window.resetsAt,
       updatedAt: now,
     );
   }

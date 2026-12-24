@@ -136,7 +136,11 @@ void main() {
     );
     await _pump(tester, doc, <String, Object?>{
       'panel': <String, Object?>{'title': '5 小时额度'},
-      'metric': {'ratio': 0.42, 'status': 'normal'},
+      'metric': {
+        'ratio': 0.42,
+        'status': 'normal',
+        'expiresAtLabel': '12-24 18:00',
+      },
     }, 108);
     expect(tester.takeException(), isNull);
   });
@@ -155,6 +159,7 @@ void main() {
               'label': '5 小时额度',
               'ratio': 0.42,
               'status': 'normal',
+              'expiresAtLabel': '12-24 18:00',
             },
           },
           'weekly': {
@@ -162,14 +167,27 @@ void main() {
               'label': '本周额度',
               'ratio': 0.75,
               'status': 'warning',
+              'expiresAtLabel': '12-27 09:00',
             },
           },
           'monthly': {
-            'usedPercent': {'label': '本月额度', 'ratio': 0.9, 'status': 'error'},
+            'usedPercent': {
+              'label': '本月额度',
+              'ratio': 0.9,
+              'status': 'error',
+              'expiresAtLabel': '01-01 00:00',
+            },
           },
         },
       },
     }, 108);
     expect(tester.takeException(), isNull);
+    // 汇总面板必须同时展示三个指标与各自到期时间。
+    expect(find.text('5 小时额度'), findsOneWidget);
+    expect(find.text('本周额度'), findsOneWidget);
+    expect(find.text('本月额度'), findsOneWidget);
+    expect(find.text('12-24 18:00'), findsOneWidget);
+    expect(find.text('12-27 09:00'), findsOneWidget);
+    expect(find.text('01-01 00:00'), findsOneWidget);
   });
 }

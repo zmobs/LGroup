@@ -259,6 +259,7 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
   /// 单块指标的通用字段；`state.metric` 取面板的第一个可用指标，供
   /// 单指标卡片用同一份 `ui.json` 复用在多个面板上。
   static Map<String, Object?> _metricPayload(DashboardMetric metric) {
+    final expiresAt = metric.expiresAt;
     return <String, Object?>{
       'id': metric.id,
       'label': metric.label,
@@ -267,6 +268,12 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
       'unit': metric.unit,
       'ratio': metric.ratio,
       'status': metric.status.name,
+      // 到期时间同时给两种形态：毫秒时间戳可配 `format: countdown/datetime`，
+      // 短文案直接绑定，卡片不用自己算时区与格式。
+      'expiresAt': expiresAt?.millisecondsSinceEpoch,
+      'expiresAtLabel': expiresAt == null
+          ? ''
+          : formatDashboardExpiry(expiresAt),
       'updatedAt': metric.updatedAt.toIso8601String(),
     };
   }
