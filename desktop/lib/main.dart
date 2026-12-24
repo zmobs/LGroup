@@ -52,6 +52,7 @@ import 'package:lgroup_app_kit/services/chat/bot_capabilities.dart';
 import 'package:lgroup_app_kit/services/chat/bot_write_policy.dart';
 import 'package:lgroup_app_kit/services/chat/launch_targets.dart';
 import 'package:lgroup_app_kit/services/chat/chat_credentials_store.dart';
+import 'package:lgroup_app_kit/services/chat/chat_message_attention.dart';
 import 'package:lgroup_app_kit/services/chat/device_identity.dart';
 import 'package:lgroup_app_kit/services/chat/pairing_service.dart';
 import 'package:lgroup_app_kit/services/chat/remote_bot_agent.dart';
@@ -177,6 +178,9 @@ Future<void> _bootstrap(List<String> args) async {
   if (!AppLogger.instance.isReady) {
     await AppLogger.instance.init(paths.dataDirectory);
   }
+  // 聊天消息提醒：常驻连接到达的新消息在它这里合并成「提示音 + 托盘闪烁」。
+  // 必须在建 `RemoteBotAgent` 之前绑定：合并连接一建好就可能收到消息。
+  await ChatMessageAttention.instance.bind(paths.dataDirectory);
   // 大模型配置：把旧的单份配置一次性复制到两个内置 agent。锁箱也能迁移
   // （复制的是密文），失败只记日志，不阻塞启动。
   try {
@@ -378,6 +382,8 @@ Future<void> _bootstrap(List<String> args) async {
       // 拿到的就是这个 ChatService，不再各自建连接。
       mergeChatConnection: true,
       onPrimaryStateChanged: (state) => desktopPrimaryState.value = state,
+      // 消息提醒挂在 App 级常驻连接上：页面没打开也能收到。
+      onIncomingMessage: ChatMessageAttention.instance.handleIncoming,
     );
   }
 
@@ -439,6 +445,7 @@ Future<void> _bootstrap(List<String> args) async {
       await BotCapabilitySettings.instance.init(newPaths.dataDirectory);
       await BotWritePolicy.instance.init(newPaths.dataDirectory);
       await LaunchTargetStore.instance.init(newPaths.dataDirectory);
+      await ChatMessageAttention.instance.setDirectory(newPaths.dataDirectory);
 
       final manager = AppManagerService(newPaths.dataDirectory);
       final invocation = AppInvocationService(

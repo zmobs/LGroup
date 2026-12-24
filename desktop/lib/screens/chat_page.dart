@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
 
 import 'package:lgroup_app_kit/core/app_confirm.dart';
 import 'package:lgroup_app_kit/core/app_feedback.dart';
@@ -27,6 +28,7 @@ import 'package:lgroup_app_kit/services/chat/chat_config_notifier.dart';
 import 'package:lgroup_app_kit/services/chat/chat_credentials_store.dart';
 import 'package:lgroup_app_kit/services/chat/cloud_credential_gate.dart';
 import 'package:lgroup_app_kit/services/chat/chat_controller.dart';
+import 'package:lgroup_app_kit/services/chat/chat_message_attention.dart';
 import 'package:lgroup_app_kit/services/chat/chat_service.dart';
 import 'package:lgroup_app_kit/services/chat/chat_settings_service.dart';
 import 'package:lgroup_app_kit/services/chat/command_reviewer.dart';
@@ -244,12 +246,27 @@ class _ChatPageState extends State<ChatPage> {
   /// 上一次看到的历史前插计数，用来区分「顶部翻页」与「底部新消息」。
   int _lastPrependRevision = 0;
 
+  /// 消息提醒里的可见性登记：两个聊天页（智能 / 分身）各占一个 key。
+  static int _attentionKeySeq = 0;
+  late final String _attentionKey = 'chat_page_${_attentionKeySeq++}';
+
+  /// 把「本页在前台看哪个会话」告诉消息提醒服务：同一会话的新消息不再提醒。
+  void _syncAttentionVisibility() {
+    final service = _service;
+    ChatMessageAttention.instance.registerVisible(
+      key: _attentionKey,
+      active: widget.isActive && service != null,
+      topicId: service?.activeGroupId ?? '',
+    );
+  }
+
   @override
   void initState() {
     super.initState();
     chatConfigRevision.addListener(_handleConfigChanged);
     _scrollController.addListener(_handleScroll);
     widget.accountController?.addListener(_handleAccountChanged);
+    _syncAttentionVisibility();
     _skills = AppSkillService(dataDirectory: widget.dataDirectory);
     unawaited(_skills.load());
     _agentMemoryStore = AgentMemoryStore.shared(
@@ -321,6 +338,9 @@ class _ChatPageState extends State<ChatPage> {
     if (widget.isActive && !oldWidget.isActive) {
       _maybeAutoConnect();
     }
+    if (widget.isActive != oldWidget.isActive) {
+      _syncAttentionVisibility();
+    }
   }
 
   /// 历史配置变更后重新读取地址（设置页已不再提供修改入口，仅兼容旧配置）。
@@ -337,6 +357,7 @@ class _ChatPageState extends State<ChatPage> {
   @override
   void dispose() {
     chatConfigRevision.removeListener(_handleConfigChanged);
+    ChatMessageAttention.instance.unregisterVisible(_attentionKey);
     _scrollController.removeListener(_handleScroll);
     widget.accountController?.removeListener(_handleAccountChanged);
     // 共享实例只摘监听、保留连接（灯与后续进入本页都靠它）；自建实例才销毁。
@@ -760,6 +781,7 @@ class _ChatPageState extends State<ChatPage> {
     if (!mounted) {
       return;
     }
+    _syncAttentionVisibility();
     final service = _service;
     if (service == null) {
       return;
@@ -2441,6 +2463,168 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
+  /// 消息提醒设置：提示音 + 托盘闪烁。
+  ///
+  /// 只提醒别人发来的消息；设置与「提醒」页的投递偏好分开存，互不影响。
+  Future<void> _showChatNotifyDialog() async {
+    final attention = ChatMessageAttention.instance;
+    var draft = attention.preferences;
+    final saved = await showDialog<ChatNotifyPreferences>(
+      context: context,
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, setLocalState) {
+            Future<void> pickSound() async {
+              final result = await FilePicker.platform.pickFiles(
+                type: FileType.audio,
+                allowMultiple: false,
+                dialogTitle: '选择聊天提示音',
+              );
+              final path = result?.files.single.path;
+              if (path == null || path.trim().isEmpty) {
+                return;
+              }
+              setLocalState(() => draft = draft.copyWith(soundPath: path));
+            }
+
+            final soundLabel = draft.soundPath == null
+                ? '内置提示音'
+                : p.basename(draft.soundPath!);
+            final enabled = draft.enabled;
+            return AlertDialog(
+              title: const Text('消息提醒'),
+              content: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 420),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('新消息提醒'),
+                        subtitle: const Text('别人发来的消息到达时提醒；自己发送的不提醒。'),
+                        value: enabled,
+                        onChanged: (value) => setLocalState(
+                          () => draft = draft.copyWith(enabled: value),
+                        ),
+                      ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('提示音'),
+                        value: draft.soundEnabled,
+                        onChanged: enabled
+                            ? (value) => setLocalState(
+                                () =>
+                                    draft = draft.copyWith(soundEnabled: value),
+                              )
+                            : null,
+                      ),
+                      if (attention.traySupported)
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('托盘闪烁'),
+                          subtitle: const Text('窗口不在前台时托盘图标交替闪烁，拉回窗口后停止。'),
+                          value: draft.trayFlash,
+                          onChanged: enabled
+                              ? (value) => setLocalState(
+                                  () =>
+                                      draft = draft.copyWith(trayFlash: value),
+                                )
+                              : null,
+                        ),
+                      const SizedBox(height: AppSpacing.sm),
+                      Text(
+                        '提示音：$soundLabel',
+                        style: AppTextStyles.small(
+                          Theme.of(context).colorScheme,
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.xs),
+                      Wrap(
+                        spacing: AppSpacing.xs,
+                        children: [
+                          TextButton(
+                            onPressed: enabled ? pickSound : null,
+                            child: const Text('选择文件'),
+                          ),
+                          TextButton(
+                            onPressed: enabled
+                                ? () => unawaited(
+                                    attention.previewSound(
+                                      path: draft.soundPath,
+                                      volume: draft.soundVolume,
+                                    ),
+                                  )
+                                : null,
+                            child: const Text('试听'),
+                          ),
+                          if (draft.soundPath != null)
+                            TextButton(
+                              onPressed: () => setLocalState(
+                                () => draft = draft.copyWith(soundPath: null),
+                              ),
+                              child: const Text('恢复内置'),
+                            ),
+                        ],
+                      ),
+                      Row(
+                        children: [
+                          Text(
+                            '音量',
+                            style: AppTextStyles.small(
+                              Theme.of(context).colorScheme,
+                            ),
+                          ),
+                          Expanded(
+                            child: Slider(
+                              value: draft.soundVolume,
+                              onChanged: enabled
+                                  ? (value) => setLocalState(
+                                      () => draft = draft.copyWith(
+                                        soundVolume: value,
+                                      ),
+                                    )
+                                  : null,
+                            ),
+                          ),
+                          Text(
+                            '${(draft.soundVolume * 100).round()}%',
+                            style: AppTextStyles.small(
+                              Theme.of(context).colorScheme,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('取消'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.of(context).pop(draft),
+                  child: const Text('保存'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    if (saved == null) {
+      return;
+    }
+    await attention.savePreferences(saved);
+    if (!mounted) {
+      return;
+    }
+    context.showAppMessage('消息提醒设置已保存');
+  }
+
   /// 头部右上角的「更多」菜单。
   ///
   /// 重连、断开连接等低频操作收在这里；右上角只留「在线终端」这一个成员入口，
@@ -2461,6 +2645,8 @@ class _ChatPageState extends State<ChatPage> {
           _toggleReadReceipts(service);
         } else if (value == 'toggle-bot-context') {
           _toggleBotContext(service);
+        } else if (value == 'chat-notify') {
+          unawaited(_showChatNotifyDialog());
         } else if (value == 'device-bot' && deviceBot != null) {
           unawaited(_editDevicePermissions(deviceBot));
         } else if (value == 'disconnect') {
@@ -2510,6 +2696,13 @@ class _ChatPageState extends State<ChatPage> {
               label: '助手读取上下文',
             ),
           ),
+        const PopupMenuItem(
+          value: 'chat-notify',
+          child: _MenuAction(
+            icon: Icons.notifications_active_outlined,
+            label: '消息提醒',
+          ),
+        ),
         const PopupMenuItem(
           value: 'disconnect',
           child: _MenuAction(icon: Icons.logout_rounded, label: '断开连接'),

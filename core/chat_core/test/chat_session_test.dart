@@ -108,6 +108,79 @@ void main() {
     expect(sent.single['text'], '你好');
   });
 
+  test('新消息回调只触发别人发来的广播，不含自己的回显', () async {
+    final bridge = ChatSocketBridge();
+    final sent = <Map<String, dynamic>>[];
+    final session = ChatSession(
+      transport: bridge,
+      credentials: const ChatCredentials(
+        serverUrl: 'wss://example.invalid/ws',
+        terminalId: 't1',
+        token: 'tok',
+        displayName: '阿豆',
+      ),
+    );
+    addTearDown(() async {
+      session.dispose();
+      await bridge.close();
+    });
+    final received = <ChatMessage>[];
+    session.onIncomingMessage = received.add;
+    await session.connect();
+    bridge.bindSender(sent.add);
+    bridge.markOpen();
+    bridge.addFrame(<String, dynamic>{
+      'type': 'ready',
+      'self': <String, dynamic>{'id': 't1', 'name': '阿豆', 'avatar': ''},
+      'members': <dynamic>[],
+      'history': <dynamic>[],
+      'bots': <dynamic>[],
+      'devices': <dynamic>[],
+      'topics': <dynamic>[],
+      'readCursors': <dynamic>[],
+    });
+    await _until(() => session.isConnected);
+
+    // 自己发一条：服务端回显同一个 id 时只是确认乐观消息，不算「到达」。
+    session.sendText('我先说');
+    final selfEchoId = sent.last['id'] as String;
+    bridge.addFrame(<String, dynamic>{
+      'type': 'message',
+      'message': <String, dynamic>{
+        'id': selfEchoId,
+        'room': 'lobby',
+        'from': <String, dynamic>{'id': 't1', 'name': '阿豆', 'avatar': ''},
+        'kind': 'text',
+        'text': '我先说',
+        'createdAt': DateTime.now().millisecondsSinceEpoch,
+        'seq': 1,
+      },
+    });
+    await _until(
+      () => session.messages.any(
+        (message) => message.id == selfEchoId && !message.pending,
+      ),
+    );
+    expect(received, isEmpty, reason: '自己的回显不该触发提醒');
+
+    // 别人发来的广播才触发一次。
+    bridge.addFrame(<String, dynamic>{
+      'type': 'message',
+      'message': <String, dynamic>{
+        'id': 'm_other',
+        'room': 'lobby',
+        'from': <String, dynamic>{'id': 't2', 'name': '小B', 'avatar': ''},
+        'kind': 'text',
+        'text': '在吗',
+        'createdAt': DateTime.now().millisecondsSinceEpoch,
+        'seq': 2,
+      },
+    });
+    await _until(() => received.isNotEmpty);
+    expect(received.single.text, '在吗');
+    expect(received.single.from.id, 't2');
+  });
+
   test('连上假服务端：收消息、发消息、已读回执都走通', () async {
     final server = await FakeChatServer.start()
       ..echoMessages = true;

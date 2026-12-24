@@ -200,6 +200,8 @@ diary/YYYY-MM-DD/
 
 打开外部文件（文本/图片）是全局能力，不属于任何分区、也不再是插件页卡片：入口为顶部快捷入口、`Ctrl+O` 与全窗口拖拽，统一落到日记分区的工作区标签（`widgets/file_viewer_panel.dart` + `core/workspace_layout.dart`）；打开成功后主壳会切到日记分区并提示，避免标签开在后台。这条全局入口保持不变；需要先浏览目录再打开时走「文件」分区（见上一节）。资料库只负责「导入」与打开自己持有的条目（文本进编辑器、PDF 走系统打开）。
 
+**双屏**：快捷入口内置「双屏」（`QuickToolKind.dualScreen`，`services/quick_tool_providers.dart`）开启左右分栏。`core/app_kit/lib/widgets/dual_pane_frame.dart` 只负责分栏与可拖分隔条，且**始终**在 `HomeShell` 主内容树里（单屏时 `right == null`），保证开关双屏不重建左栏 `IndexedStack`。左栏照旧按 `_selectedIndex` 渲染；右栏固定 `_pinnedSection`，被固定的分区在左栏换成 `SizedBox.shrink()` 占位，保证同一分区只挂载一份。固定/取消固定/退出双屏、访问门禁（`_ensureSectionAccess`）与插件键盘运行时收尾（`_stopHiddenPluginRuntime`）都在 `screens/home_shell.dart`；侧栏通过 `AppSidebar.pinnedId` 置灰固定项、`draggableSections` 暴露拖拽源。双屏状态与固定分区不持久化。
+
 ## 工程能力
 
 「工程」与「应用」是两个独立分区：工程分区管本地源码目录（Git 只读查看 + 工程声明的能力），应用分区管第三方应用的检测与安装（见「应用管理」）。工程默认不具备任何能力，能力清单由工程自己维护在 `<工程根>/.dobuilder/capabilities.json`：`models/project_capability.dart` 定义 `CapabilityKind`（build / run / serve / open / publish）、`CapabilityScript`、`ProjectCapability` 与 `ProjectCapabilities`；`data/project_capabilities_manifest.dart` 负责读取并丢弃无效 / 重复项。
@@ -412,11 +414,12 @@ OpenCode Go 额度与清理已合并为声明式随包插件 `com.dobuilder.open
 
 ### 提醒到达链路（唯一允许主动打扰的功能）
 
-「提醒」是产品里唯一允许主动打扰用户的模块，其余模块的提示只在自己页面里出现。落到代码上分三层：
+「提醒」与「聊天消息到达」是产品里仅有的两个允许主动打扰的来源，其余模块的提示只在自己页面里出现。提醒落到代码上分三层：
 
 1. **到点 / 触发**：`ReminderService` 按每条提醒向任务调度器注册一次性任务；启动与恢复时调 `checkDue(aggregate: true)` 补跑，一次命中多条只出一条汇总横幅（`DiaryReminderNotice.summaryCount`），避免开一夜后逐条补弹。
 2. **投递**：应用内横幅（`reminder_banner.dart`）只是第一层；`DiaryReminderService.onNotify` 在主力端接 `AttentionDelivery.deliverReminder`——前台只补提示音，后台/最小化时按偏好写托盘提示（`TrayService.notifyAttention`）、发系统通知（`services/desktop_notification_service.dart`：Windows PowerShell toast + 登记 AUMID、macOS `osascript`、Linux `notify-send`），任何一步失败都降级到下一层。全局默认方式选「静默」就是提醒总开关：只留应用内列表，不打扰。
 3. **确认**：到点只写 `notifiedAt`（`isNotified`，语义是「已提醒」），用户点「完成」/「稍后」/「顺延」后才进 `done`。侧栏「提醒中心」角标、托盘角标与 `DeviceRuntimeStatus.reminders.unconfirmedCount` 统计的是「待确认」= 到点未确认的定时提醒 + 待确认通知（侧栏/托盘再加上条件提醒的待确认数），横幅自动收起不会让提醒无声消失。
+4. **聊天消息到达（第二个受控主动打扰源）**：`ChatSession.onIncomingMessage`（App 级常驻连接，聊天页没打开也能收到）→ `ChatMessageAttention`。只提醒别人发来的文本/文件/助手结果，自己发送的回显与系统消息不提醒；窗口前台且正停在同一条会话时不打扰。规则：提示音默认播（内置音在 `<数据目录>/sounds/chat_message.wav`，可换成自定义文件），托盘图标闪烁只在窗口不在前台时做，**窗口回到前台（`TrayService.onWindowFocus` / `showWindow`）立即停止**。偏好存 `chat_notify_preferences.json`，与提醒投递偏好分开——改提醒音不会连带改聊天音。多条消息按 900ms 合并成一次提醒。入口在智能对话页头「更多 → 消息提醒」。
 
 DeepSeek 时段插件已迁为官方随包分发的插件包 `../lg-plugin/com.dobuilder.deepseek_peak/`（`manifest.json` + `ui.json` + `card.json` + `main.js`，默认不安装）：时段判断、法定节假日数据、配色读写与在线补齐都在包内 QuickJS 脚本，面板由 `composition/plugin_dashboard_bridge.dart` 按 manifest 的 `dashboard.panels` 动态注册，安装/卸载后无需重启即可出现或消失。判定仍按官方计费口径（`https://api-docs.deepseek.com/zh-cn/quick_start/pricing/`）：北京时间周一至周五（不含中国法定节假日）9:00–12:00、14:00–18:00 为高峰，其余时段（含周末与法定节假日全天）为空闲，空闲时段价格为高峰的一半；法定节假日内置 2024–2027 年，缺少年份时由脚本按需在线拉取并缓存，失败继续使用内置数据。面板每 30 秒由宿主 tick 调脚本 `status`，倒计时由宿主按 `format: countdown` 每秒本地重绘，配色存 `PluginStorage` 的 `colors`；该面板不注册数据源。原先的 Dart 实现（`models/deepseek_peak_*`、`models/china_holidays.dart`、`deepseek_holiday_service.dart`、`deepseek_peak_card.dart`、`deepseek_peak_config_dialog.dart` 等）已删除，验证与迁移记录见 `doc/plugin-standardization-plan.md` §7。
 

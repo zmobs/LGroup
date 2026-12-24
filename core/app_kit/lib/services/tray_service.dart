@@ -19,6 +19,8 @@ class TrayService with WindowListener {
 
   static const String _windowsIconAsset = 'assets/tray_icon.ico';
   static const String _macosIconAsset = 'assets/tray_icon_macos.png';
+  static const String _windowsAlertIconAsset = 'assets/tray_icon_alert.ico';
+  static const String _macosAlertIconAsset = 'assets/tray_icon_alert_macos.png';
 
   TrayIcon? _trayIcon;
   MenuItem? _attentionItem;
@@ -26,6 +28,14 @@ class TrayService with WindowListener {
 
   /// 最近一条后台提醒的提示文字；托盘 tooltip 的第二行显示它。
   String? _alert;
+
+  /// 聊天消息到达的提示文字与未读数；与提醒分开，互不覆盖。
+  String? _chatAlert;
+  int _chatUnread = 0;
+
+  /// 聊天提醒的图标闪烁：QQ 那样交替两个图标，直到用户把窗口拉回来。
+  Timer? _flashTimer;
+  bool _flashOn = false;
 
   /// 点击托盘「待确认提醒」时回到应用并打开提醒中心。
   void Function()? onOpenAttention;
@@ -50,11 +60,21 @@ class TrayService with WindowListener {
   bool _windowHidden = false;
   bool _windowShown = false;
 
+  /// 主窗口当前是否获得焦点；没收到过焦点事件时按「有焦点」处理，避免启动瞬间
+  /// 把用户看得见的窗口当成后台。
+  bool _windowFocused = true;
+
+  /// 窗口有焦点（用户正在用它）。托盘闪烁只在没有焦点时做。
+  bool get isWindowFocused => _windowFocused;
+
   /// Windows 与 macOS 支持驻留；图标资源格式不同（.ico / .png）。
   bool get isSupported => Platform.isWindows || Platform.isMacOS;
 
   String get _iconAsset =>
       Platform.isMacOS ? _macosIconAsset : _windowsIconAsset;
+
+  String get _alertIconAsset =>
+      Platform.isMacOS ? _macosAlertIconAsset : _windowsAlertIconAsset;
 
   Future<void> initialize({
     bool startHidden = false,
@@ -201,6 +221,18 @@ class TrayService with WindowListener {
     unawaited(_hideToTray());
   }
 
+  @override
+  void onWindowFocus() {
+    _windowFocused = true;
+    // 窗口回到前台（含从托盘恢复）就不再闪：与 QQ 的“点开即停”一致。
+    stopChatAttention();
+  }
+
+  @override
+  void onWindowBlur() {
+    _windowFocused = false;
+  }
+
   Future<void> _hideToTray() async {
     try {
       await windowManager.hide();
@@ -241,6 +273,72 @@ class TrayService with WindowListener {
     _refreshAttentionBadge();
   }
 
+  /// 聊天消息到达：tooltip 写摘要，托盘图标按 QQ 的方式闪烁。
+  ///
+  /// 不并入 [setAttentionCount]：聊天未读不是「待确认提醒」，混进菜单角标
+  /// 会让用户以为要处理提醒。闪烁一直持续到窗口被拉回前台（[showWindow] /
+  /// 焦点回归），中途再来消息只更新文案与条数，不重启动画。
+  void flashChatAttention(int count, String preview) {
+    if (!_ready || _trayIcon == null) {
+      return;
+    }
+    final unread = count <= 0 ? 1 : count;
+    _chatUnread = unread;
+    final text = preview.trim();
+    final brief = text.length > 60 ? '${text.substring(0, 60)}…' : text;
+    _chatAlert = brief.isEmpty
+        ? '智能对话：$unread 条新消息'
+        : '智能对话：$unread 条新消息 · $brief';
+    _refreshAttentionBadge();
+    _ensureFlashTimer();
+    if (!_flashOn) {
+      _flashOn = true;
+      final alert = ImageAsset.fromAsset(_alertIconAsset);
+      if (alert != null) {
+        _trayIcon!.icon = alert;
+      }
+    }
+  }
+
+  /// 停止聊天闪烁并清掉聊天提示（窗口回到前台时调用）。
+  void stopChatAttention() {
+    final hadState = _flashTimer != null || _chatAlert != null;
+    _flashTimer?.cancel();
+    _flashTimer = null;
+    _chatAlert = null;
+    _chatUnread = 0;
+    if (_flashOn) {
+      _flashOn = false;
+      final normal = ImageAsset.fromAsset(_iconAsset);
+      if (normal != null && _trayIcon != null) {
+        _trayIcon!.icon = normal;
+      }
+    }
+    if (hadState) {
+      _refreshAttentionBadge();
+    }
+  }
+
+  void _ensureFlashTimer() {
+    final existing = _flashTimer;
+    if (existing != null && existing.isActive) {
+      return;
+    }
+    _flashTimer = Timer.periodic(const Duration(milliseconds: 600), (_) {
+      final icon = _trayIcon;
+      if (icon == null) {
+        return;
+      }
+      _flashOn = !_flashOn;
+      final next = ImageAsset.fromAsset(
+        _flashOn ? _alertIconAsset : _iconAsset,
+      );
+      if (next != null) {
+        icon.icon = next;
+      }
+    });
+  }
+
   void _refreshAttentionBadge() {
     if (!_ready || _trayIcon == null) {
       return;
@@ -248,11 +346,22 @@ class TrayService with WindowListener {
     _attentionItem?.label = _attentionCount > 0
         ? '待确认提醒（$_attentionCount）'
         : '待确认提醒';
-    final summary = _attentionCount > 0
+    var summary = _attentionCount > 0
         ? 'LGroup · $_attentionCount 条待确认提醒'
         : 'LGroup';
+    if (_chatUnread > 0) {
+      summary = '$summary · $_chatUnread 条新消息';
+    }
+    final lines = <String>[summary];
     final alert = _alert;
-    _trayIcon!.setTooltip(alert == null ? summary : '$summary\n$alert');
+    if (alert != null) {
+      lines.add(alert);
+    }
+    final chatAlert = _chatAlert;
+    if (chatAlert != null) {
+      lines.add(chatAlert);
+    }
+    _trayIcon!.setTooltip(lines.join('\n'));
   }
 
   Future<void> showWindow() async {
@@ -262,6 +371,8 @@ class TrayService with WindowListener {
         await windowManager.ensureInitialized();
       }
       AppLogger.instance.info('Tray', '显示主窗口');
+      _windowFocused = true;
+      stopChatAttention();
       await windowManager.show();
       await windowManager.focus();
       _windowHidden = false;
@@ -283,6 +394,11 @@ class TrayService with WindowListener {
     _quitting = true;
     try {
       _ready = false;
+      _flashTimer?.cancel();
+      _flashTimer = null;
+      _flashOn = false;
+      _chatAlert = null;
+      _chatUnread = 0;
       try {
         await windowManager.setPreventClose(false);
       } catch (_) {}

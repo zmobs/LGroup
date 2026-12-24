@@ -530,6 +530,12 @@ class ChatSession {
   void Function(String confirmId, bool approved, String responderName)?
   onBotConfirmResult;
 
+  /// 服务端广播来的一条新消息（不是本机发的回显，也不是历史分页）。
+  ///
+  /// App 级常驻服务（消息提醒）挂这里：ChatPage 只在打开该分区时存在，
+  /// 页面级监听会漏掉后台消息。回调里不要做重活，也不要回写会话状态。
+  void Function(ChatMessage message)? onIncomingMessage;
+
   /// 本机在聊天中的显示名。
   ///
   /// 优先用服务端返回的名字（改名后由服务端广播回来），没连上时用本地保存的值。
@@ -2624,6 +2630,8 @@ class ChatSession {
       _topicMessages.add(message);
     }
     _captureBotResult(message);
+    // 只有「服务端广播的新消息」走提醒；本机 pending 回显在上面的分支就返回了。
+    onIncomingMessage?.call(message);
     notifyListeners();
   }
 

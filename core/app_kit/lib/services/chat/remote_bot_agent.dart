@@ -86,6 +86,12 @@ class RemoteBotAgent {
     this.totalBudget = const Duration(minutes: 15),
     this.agentRunBudget = const Duration(minutes: 65),
     this.onPrimaryStateChanged,
+
+    /// 合并连接上的「新消息到达」回调（消息提醒用）。
+    ///
+    /// 只在真正建连接时挂到 [ChatService] 上：`stop()` 会销毁并重建服务，
+    /// 把回调存成字段才能保证重连后的新实例也带着它。
+    this.onIncomingMessage,
   }) : _dataDirectory = dataDirectory,
        _projectRepository =
            projectRepository ?? ProjectRepository(dataDirectory),
@@ -170,6 +176,9 @@ class RemoteBotAgent {
 
   /// 主终端模式变化回调（服务端 `primary.state`）：桌面端据此弹确认框/切分身控制台。
   final void Function(ChatPrimaryState state)? onPrimaryStateChanged;
+
+  /// 合并连接上的新消息回调；服务重建时重新挂载。
+  final void Function(ChatMessage message, String selfId)? onIncomingMessage;
 
   /// 最近一次服务端下发的主终端状态。
   ChatPrimaryState _primaryState = ChatPrimaryState.none;
@@ -925,6 +934,9 @@ class RemoteBotAgent {
     service.onBotConfirmResult = _handleConfirmResult;
     service.onBotParse = _handleBotParse;
     service.onPrimaryStateChanged = _handlePrimaryStateChanged;
+    service.onIncomingMessage = (message) {
+      onIncomingMessage?.call(message, service.self?.id ?? '');
+    };
     _service = service;
     // 直连协调器挂到这条会话：只加速结果回程。它内部 start 幂等，
     // 重复 _ensureService 不会重复起 beacon。
@@ -2078,9 +2090,7 @@ class _DeviceAgentRun {
           '${project.cloneable ? '可克隆' : '无远程地址，不可克隆'}',
         );
       }
-      buffer.writeln(
-        '- 主题绑定了分身尚未下载的工程时解析会被拒；克隆请在大厅或未绑定工程的主题里发起。',
-      );
+      buffer.writeln('- 主题绑定了分身尚未下载的工程时解析会被拒；克隆请在大厅或未绑定工程的主题里发起。');
     }
     if (request.runtimePolicy.isNotEmpty) {
       buffer
