@@ -1692,30 +1692,51 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
 
     final selfTerminalId = _credentials?.terminalId;
     final peers = <DeskflowPeer>[];
+    final skipped = <String>[];
     for (final slot in _slots) {
-      if (!slot.claimed || slot.isRevoked) {
+      if (slot.isRevoked) {
+        skipped.add('${slot.deviceName}：已停用');
+        continue;
+      }
+      if (!slot.claimed) {
+        skipped.add('${slot.deviceName}：尚未接入（还没有设备绑定这个名额）');
         continue;
       }
       if (slot.boundToTerminal(selfTerminalId)) {
+        skipped.add('${slot.deviceName}：就是本机，不能控制自己');
         continue;
       }
       final device = _deviceFor(slot);
       final online = device?.online ?? slot.isOnline;
       if (!online) {
+        skipped.add('${slot.deviceName}：离线');
+        continue;
+      }
+      if (device == null) {
+        skipped.add('${slot.deviceName}：没有收到设备能力上报（分身可能没在运行新版 worker）');
         continue;
       }
       // 只有上报了 deskflow.client 能力的分身才表示「允许主端键鼠接管」。
-      if (device?.capabilities.contains('deskflow.client') != true) {
+      if (!device.capabilities.contains('deskflow.client')) {
+        skipped.add(
+          '${slot.deviceName}：分身没有打开「允许主端键鼠接管本机」'
+          '（或 worker 版本过旧，没有这项能力）',
+        );
         continue;
       }
       // 明确上报「未安装」的跳过；旧设备没有应用快照时放行，交给派发结果提示。
-      final apps = device?.apps ?? const <ChatAppStatus>[];
+      final apps = device.apps;
       if (apps.isNotEmpty &&
           !apps.any((app) => app.appId == 'deskflow' && app.installed)) {
+        skipped.add('${slot.deviceName}：分身没有安装 Deskflow');
         continue;
       }
       final ip = slot.ip.trim();
       if (ip.isEmpty) {
+        skipped.add(
+          '${slot.deviceName}：分身没有上报局域网 IP'
+          '（详情里显示「IP 未知」或只有公网地址时不能键鼠共享）',
+        );
         continue;
       }
       peers.add(
@@ -1723,15 +1744,17 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
           slotId: slot.id,
           label: slot.deviceName,
           ip: ip,
-          botId: device?.botId ?? '',
+          botId: device.botId,
         ),
       );
     }
+    AppLogger.instance.info(
+      'TerminalPlatform',
+      '键鼠共享：可接入 ${peers.length} 台'
+      '${skipped.isEmpty ? '' : '；跳过 ${skipped.join('；')}'}',
+    );
     if (peers.isEmpty) {
-      context.showAppMessage(
-        '没有可接入的在线分身：需要分身已绑定、在线、上报了局域网 IP，'
-        '并在设置里打开「允许主端键鼠接管」。',
-      );
+      await _showDeskflowUnavailable(skipped);
       return;
     }
     if (!mounted) {
@@ -1742,6 +1765,68 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
       service: service,
       peers: peers,
       onDispatch: _dispatchDeskflowClient,
+    );
+  }
+
+  /// 没有可接入分身时，把每个名额被跳过的具体原因列出来，避免只给一句空提示。
+  Future<void> _showDeskflowUnavailable(List<String> reasons) async {
+    if (!mounted) {
+      return;
+    }
+    final scheme = Theme.of(context).colorScheme;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('没有可以接入的分身'),
+        content: SizedBox(
+          width: 470,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '键鼠共享要求分身：已接入、在线、已安装 Deskflow、'
+                  '打开了「允许主端键鼠接管本机」，并且和主端在同一局域网。',
+                  style: AppTextStyles.small(scheme).copyWith(height: 1.5),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                if (reasons.isEmpty)
+                  Text(
+                    _slots.isEmpty
+                        ? '当前没有读到分身列表，可能是服务端请求超时。'
+                        : '没有符合条件的分身。',
+                    style: AppTextStyles.small(scheme).copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  )
+                else
+                  for (final reason in reasons)
+                    Padding(
+                      padding: const EdgeInsets.only(top: AppSpacing.xxs),
+                      child: SelectableText(
+                        '· $reason',
+                        style: AppTextStyles.small(scheme).copyWith(height: 1.5),
+                      ),
+                    ),
+              ],
+            ),
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () {
+              Navigator.of(dialogContext).pop();
+              unawaited(_load());
+            },
+            child: const Text('刷新分身列表'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('知道了'),
+          ),
+        ],
+      ),
     );
   }
 
