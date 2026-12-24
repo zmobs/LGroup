@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import '../core/app_feedback.dart';
 import '../core/app_logger.dart';
 import '../core/design_tokens.dart';
 import '../models/llm_agent.dart';
@@ -123,6 +125,27 @@ class _LlmSourceDialogState extends State<LlmSourceDialog> {
     });
   }
 
+  Future<void> _copyField(String value, String label) async {
+    final text = value.trim();
+    if (text.isEmpty) {
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) {
+      return;
+    }
+    context.showAppMessage('$label 已复制');
+  }
+
+  Widget _copyButton(String Function() valueBuilder, String label) {
+    return IconButton(
+      tooltip: '复制$label',
+      visualDensity: VisualDensity.compact,
+      icon: const Icon(Icons.content_copy_rounded, size: 18),
+      onPressed: () => unawaited(_copyField(valueBuilder(), label)),
+    );
+  }
+
   LlmSource? _validatedSource() {
     final provider = _provider;
     final baseUrl = provider.custom
@@ -241,32 +264,40 @@ class _LlmSourceDialogState extends State<LlmSourceDialog> {
               const SizedBox(height: 18),
               TextField(
                 controller: _nameController,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: '名称',
                   hintText: '例如：主力源 / 审核专用（不填按「源 N」展示）',
-                  prefixIcon: Icon(Icons.bookmark_border_rounded, size: 18),
+                  prefixIcon: const Icon(Icons.bookmark_border_rounded, size: 18),
+                  suffixIcon: _copyButton(() => _nameController.text, '名称'),
                 ),
               ),
               const SizedBox(height: 14),
               _FieldLabel(label: '供应商'),
               const SizedBox(height: 6),
-              DropdownButtonFormField<String>(
-                initialValue: _providerId,
-                decoration: const InputDecoration(
-                  prefixIcon: Icon(Icons.cloud_outlined, size: 18),
-                ),
-                items: [
-                  for (final provider in kLlmProviders)
-                    DropdownMenuItem(
-                      value: provider.id,
-                      child: Text(provider.label),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _providerId,
+                      decoration: const InputDecoration(
+                        prefixIcon: Icon(Icons.cloud_outlined, size: 18),
+                      ),
+                      items: [
+                        for (final provider in kLlmProviders)
+                          DropdownMenuItem(
+                            value: provider.id,
+                            child: Text(provider.label),
+                          ),
+                      ],
+                      onChanged: (value) {
+                        if (value != null) {
+                          _applyProvider(value);
+                        }
+                      },
                     ),
+                  ),
+                  _copyButton(() => _provider.label, '供应商'),
                 ],
-                onChanged: (value) {
-                  if (value != null) {
-                    _applyProvider(value);
-                  }
-                },
               ),
               const SizedBox(height: 14),
               TextField(
@@ -276,6 +307,10 @@ class _LlmSourceDialogState extends State<LlmSourceDialog> {
                   labelText: 'API 地址',
                   hintText: 'https://api.example.com/v1',
                   prefixIcon: const Icon(Icons.link_rounded, size: 18),
+                  suffixIcon: _copyButton(
+                    () => _baseUrlController.text,
+                    'API 地址',
+                  ),
                   helperText: _provider.custom
                       ? '程序会自动在末尾拼接 /chat/completions'
                       : '由供应商预设，不可编辑',
@@ -288,47 +323,69 @@ class _LlmSourceDialogState extends State<LlmSourceDialog> {
                 decoration: InputDecoration(
                   labelText: 'API Key',
                   prefixIcon: const Icon(Icons.key_rounded, size: 18),
-                  suffixIcon: IconButton(
-                    icon: Icon(
-                      _obscureKey
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
-                      size: 18,
-                    ),
-                    onPressed: () => setState(() => _obscureKey = !_obscureKey),
+                  suffixIcon: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _copyButton(() => _apiKeyController.text, 'API Key'),
+                      IconButton(
+                        tooltip: _obscureKey ? '显示明文' : '隐藏明文',
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(
+                          _obscureKey
+                              ? Icons.visibility_outlined
+                              : Icons.visibility_off_outlined,
+                          size: 18,
+                        ),
+                        onPressed: () =>
+                            setState(() => _obscureKey = !_obscureKey),
+                      ),
+                    ],
                   ),
                   helperText: '保存时由保险箱加密；本地模型可留空',
                 ),
               ),
               const SizedBox(height: 14),
-              _FieldLabel(label: '模型'),
-              const SizedBox(height: 6),
               if (!_customModel)
-                DropdownButtonFormField<String>(
-                  initialValue: _modelController.text,
-                  decoration: const InputDecoration(
-                    prefixIcon: Icon(Icons.memory_rounded, size: 18),
-                  ),
-                  items: [
-                    for (final item in _provider.models)
-                      DropdownMenuItem(value: item.id, child: Text(item.label)),
-                    const DropdownMenuItem(
-                      value: _kCustomModelValue,
-                      child: Text('自定义…'),
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        initialValue: _modelController.text,
+                        decoration: const InputDecoration(
+                          labelText: '模型',
+                          prefixIcon: Icon(Icons.memory_rounded, size: 18),
+                        ),
+                        items: [
+                          for (final item in _provider.models)
+                            DropdownMenuItem(
+                              value: item.id,
+                              child: Text(item.label),
+                            ),
+                          const DropdownMenuItem(
+                            value: _kCustomModelValue,
+                            child: Text('自定义…'),
+                          ),
+                        ],
+                        onChanged: (value) {
+                          if (value != null) {
+                            _applyModel(value);
+                          }
+                        },
+                      ),
                     ),
+                    _copyButton(() => _modelController.text, '模型名称'),
                   ],
-                  onChanged: (value) {
-                    if (value != null) {
-                      _applyModel(value);
-                    }
-                  },
                 )
               else
                 TextField(
                   controller: _modelController,
-                  decoration: const InputDecoration(
-                    labelText: '模型名称',
-                    prefixIcon: Icon(Icons.memory_rounded, size: 18),
+                  decoration: InputDecoration(
+                    labelText: '模型',
+                    prefixIcon: const Icon(Icons.memory_rounded, size: 18),
+                    suffixIcon: _copyButton(
+                      () => _modelController.text,
+                      '模型名称',
+                    ),
                   ),
                 ),
               if (!_customModel) ...[
