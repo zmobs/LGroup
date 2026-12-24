@@ -5,6 +5,7 @@ import 'package:lgroup_app_kit/data/project_memory_store.dart';
 import 'package:lgroup_app_kit/models/project_capability.dart';
 import 'package:lgroup_app_kit/models/project_memory.dart';
 import 'package:lgroup_app_kit/models/project_record.dart';
+import 'package:lgroup_app_kit/services/memory/project_memory_compiler.dart';
 import 'package:lgroup_app_kit/services/memory/project_memory_deriver.dart';
 
 ProjectMemoryEntry _entry({
@@ -130,6 +131,37 @@ void main() {
     final visibleIds = doc.visible.map((entry) => entry.id).toSet();
     expect(visibleIds, contains('d_a'));
     expect(doc.byId('d_b')?.deleted, isTrue);
+  });
+
+  test('编译器：按平台过滤、预算裁剪、无记忆不注入', () async {
+    final root = await Directory.systemTemp.createTemp(
+      'project_memory_compile',
+    );
+    addTearDown(() => root.delete(recursive: true));
+    final store = ProjectMemoryStore(rootDirectory: root);
+    await store.remember(
+      'pj_3',
+      text: 'Windows 上先 build 再 run',
+      platform: 'windows',
+    );
+    await store.remember('pj_3', text: 'macOS 上用 make', platform: 'macos');
+
+    final windows = await ProjectMemoryCompiler(
+      store,
+      platform: 'windows',
+    ).compile(projectId: 'pj_3');
+    expect(windows, contains('Windows 上先 build 再 run'));
+    expect(windows, isNot(contains('macOS 上用 make')));
+
+    expect(
+      await ProjectMemoryCompiler(store).compile(projectId: 'pj_missing'),
+      isEmpty,
+    );
+    expect(
+      await ProjectMemoryCompiler(store)
+          .compile(projectId: 'pj_3', tokenBudget: 1),
+      isEmpty,
+    );
   });
 
   test('Store：服务端文档合并保留本地更新与 revision', () async {

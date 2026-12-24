@@ -31,6 +31,7 @@ import 'package:lgroup_app_kit/data/editor_preferences.dart';
 import 'package:lgroup_app_kit/data/reminder_repository.dart';
 import 'package:lgroup_app_kit/widgets/project_drop_overlay.dart';
 import 'package:lgroup_app_kit/data/agent_memory_store.dart';
+import 'package:lgroup_app_kit/data/project_memory_store.dart';
 import 'package:lgroup_app_kit/data/app_config.dart';
 import 'package:lgroup_app_kit/data/app_paths.dart';
 import 'package:lgroup_app_kit/data/diary_repository.dart';
@@ -378,6 +379,10 @@ Future<void> _bootstrap(List<String> args) async {
       // 主终端大脑侧长期记忆：与聊天页共用同一实例（按路径缓存），
       // 按 bot id 隔离 scope；分身端不装配。
       memoryStore: AgentMemoryStore.shared(config: AppConfig.instance),
+      // 工程记忆：远程任务带 projectId 时按工程注入偏好 / 步骤。
+      projectMemoryStore: ProjectMemoryStore(
+        rootDirectory: targetPaths.dataDirectory,
+      ),
       // 主终端：聊天与执行共用一条 socket（roles=agent+chat），首页 / 聊天页
       // 拿到的就是这个 ChatService，不再各自建连接。
       mergeChatConnection: true,

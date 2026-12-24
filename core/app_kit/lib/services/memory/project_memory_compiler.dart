@@ -44,7 +44,7 @@ class ProjectMemoryCompiler {
     final selected = <String>[];
     var used = LlmUsage.estimateTokens(<String>[_heading]);
     for (final entry in visible) {
-      final line = '- ${_tag(entry)}$entry.text';
+      final line = '- ${_tag(entry)}${entry.text}';
       final cost = LlmUsage.estimateTokens(<String>[line]);
       if (used + cost > tokenBudget) {
         continue;

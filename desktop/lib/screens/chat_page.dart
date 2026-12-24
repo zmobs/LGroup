@@ -14,6 +14,7 @@ import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/core/formatters.dart';
 import 'package:lgroup_app_kit/data/agent_memory_store.dart';
 import 'package:lgroup_app_kit/data/app_config.dart';
+import 'package:lgroup_app_kit/data/project_memory_store.dart';
 import 'package:lgroup_app_kit/data/project_repository.dart';
 import 'package:lgroup_app_kit/models/chat_models.dart';
 import 'package:lgroup_app_kit/models/llm_agent.dart';
@@ -36,6 +37,8 @@ import 'package:lgroup_app_kit/services/chat/inventory_service.dart';
 import 'package:lgroup_app_kit/services/chat/local_terminal.dart';
 import 'package:lgroup_app_kit/services/chat/account_controller.dart';
 import 'package:lgroup_app_kit/services/chat/terminal_provision_service.dart';
+import 'package:lgroup_app_kit/services/memory/project_memory_compiler.dart';
+import 'package:lgroup_app_kit/services/projects/project_memory_sync.dart';
 import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
 import 'package:lgroup_app_kit/widgets/bot_capability_dialog.dart';
 import 'package:lgroup_app_kit/widgets/bot_write_policy_dialog.dart';
@@ -184,6 +187,9 @@ class _ChatPageState extends State<ChatPage> {
   late final AgentMemoryStore _agentMemoryStore;
   late final AgentMemoryCompiler _agentMemoryCompiler;
   late final AgentMemoryDistiller _agentMemoryDistiller;
+  late final ProjectMemoryStore _projectMemoryStore;
+  late final ProjectMemoryCompiler _projectMemoryCompiler;
+  late final ProjectMemorySync _projectMemorySync;
 
   /// 本轮派发之前的本地 bot 触发，任务完成后用它做一次自动汇报。
   BotMention? _lastLocalMention;
@@ -278,6 +284,14 @@ class _ChatPageState extends State<ChatPage> {
       configLoader: () => (widget.config ?? AppConfig.instance)
           .readLlmAgentConfig(LlmAgentId.chat),
     );
+    _projectMemoryStore = ProjectMemoryStore(
+      rootDirectory: widget.dataDirectory,
+    );
+    _projectMemoryCompiler = ProjectMemoryCompiler(_projectMemoryStore);
+    _projectMemorySync = ProjectMemorySync(
+      _projectMemoryStore,
+      widget.dataDirectory,
+    );
     unawaited(_bootstrap());
   }
 
@@ -364,6 +378,7 @@ class _ChatPageState extends State<ChatPage> {
     _releaseCurrentService();
     _inventory.close();
     _agentMemoryDistiller.close();
+    _projectMemorySync.close();
     _messageController.dispose();
     _messageFocusNode.dispose();
     _scrollController.dispose();
@@ -1116,6 +1131,21 @@ class _ChatPageState extends State<ChatPage> {
       if (!await _ensureBotConsent(service) || !mounted) {
         return;
       }
+      // 当前话题绑定的云端工程：先把云端记忆拉到本地，注入时才拿得到。
+      // 最多等 2 秒，网络慢就按本地已有内容继续，不阻塞回复。
+      final projectId = service.activeGroup?.projectId ?? '';
+      if (projectId.isNotEmpty) {
+        try {
+          await _projectMemorySync
+              .sync(projectId)
+              .timeout(const Duration(seconds: 2));
+        } catch (error) {
+          AppLogger.instance.debug(
+            'ProjectMemory',
+            '聊天前同步工程记忆失败：$projectId（$error）',
+          );
+        }
+      }
       await ChatBotRunner(
         service: local,
         // 与设置页同源：测试里注入的 config 也能读到 LLM 配置。
@@ -1132,6 +1162,8 @@ class _ChatPageState extends State<ChatPage> {
         ],
         memoryCompiler: _agentMemoryCompiler,
         memoryDistiller: _agentMemoryDistiller,
+        projectMemoryCompiler: _projectMemoryCompiler,
+        projectMemoryId: projectId,
       ).run(
         bot: mention.bot,
         instruction: followUpInstruction ?? mention.instruction,

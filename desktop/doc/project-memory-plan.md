@@ -254,11 +254,11 @@ memory/v1/<userId>/<projectId>/<deviceId>.json
 
 - **服务端**：`migrations/0038_project_memory.sql`、`src/project_memory.ts`（GET / PUT / DELETE、条目级 LWW、30 天墓碑、R2 条件写 + 重试、账号 / 工程级限额、路径与密钥校验）、`inventory.ts` 路由与工程删除级联、`secrets.ts` 增加 `MEMORY_SECRET` 派生、`wrangler.toml` 独立桶 `PROJECT_MEMORY=dobuilder-project-memory`；单测 `test/project_memory.test.ts`。
 - **客户端**：`models/project_memory.dart`、`data/project_memory_store.dart`（分工程文件、去重、墓碑、派生替换、本地→云端迁移）、`services/memory/project_memory_deriver.dart`（无 LLM 规则派生）、`services/memory/project_memory_compiler.dart`（prompt 片段）、`services/projects/project_memory_sync.dart`（拉取 / 推送 / 409 收敛）、`widgets/project_memory_panel.dart` + 工作区「记忆」入口。
+- **聊天注入**：`ChatBotRunner` 在 `_withMemory` 中按 `projectMemoryId` 追加工程记忆（与 bot 记忆互不影响）；聊天页用当前话题的 `activeGroup.projectId` 注入，并在回复前最多等 2 秒把云端记忆拉到本地；`RemoteBotAgent` 按任务 `projectId` 注入（主终端装配 `ProjectMemoryStore`，分身不装配）。
 - **门禁**：`lg-server` typecheck / 单测通过；`core/app_kit` analyze + 全量测试通过；`desktop` `flutter analyze` 与架构门禁通过。
 
 未做（按 P3 / 后续）：
 
-- 聊天 / 任务真正关联工程时把 `ProjectMemoryCompiler` 注入 system prompt（目前聊天没有「当前工程」上下文，记忆面板与同步已可用）。
 - 同一条目被覆盖时的「冲突副本」UI。
 - 端到端加密（B 口径）与跨设备口令。
 - 部署侧动作：建 R2 桶、`wrangler secret put MEMORY_SECRET`、`db:migrate:remote`。

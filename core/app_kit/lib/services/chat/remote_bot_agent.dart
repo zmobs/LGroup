@@ -13,6 +13,7 @@ import '../../core/app_logger.dart';
 import '../../core/chat_logger_adapter.dart';
 import '../../data/agent_memory_store.dart';
 import '../../data/app_config.dart';
+import '../../data/project_memory_store.dart';
 import '../../data/project_repository.dart';
 import '../../models/chat_models.dart';
 import '../../models/agent_task_record.dart';
@@ -26,6 +27,7 @@ import '../apps/rustdesk_id_service.dart';
 import '../data_query/data_query_executor.dart';
 import '../git_status_service.dart';
 import '../llm/llm_service.dart';
+import '../memory/project_memory_compiler.dart';
 import '../../modules/task/records/task_center_service.dart';
 import 'agent_memory.dart';
 import 'agent_memory_distiller.dart';
@@ -78,6 +80,7 @@ class RemoteBotAgent {
     /// 主终端大脑侧长期记忆。分身端（[structuredOnly]）不传；主终端传共享实例，
     /// 按 bot id 隔离 scope，让每个 bot 名额有独立记忆。为 null 时不接记忆。
     AgentMemoryStore? memoryStore,
+    ProjectMemoryStore? projectMemoryStore,
     this.taskCenter,
     this.dataQueryRegistry,
     this.mergeChatConnection = false,
@@ -138,6 +141,10 @@ class RemoteBotAgent {
     _memoryDistiller = store == null
         ? null
         : AgentMemoryDistiller(store: store, configLoader: _configLoader);
+    // 工程记忆：主终端才有；任务带 projectId 时注入对应工程。
+    _projectMemoryCompiler = projectMemoryStore == null
+        ? null
+        : ProjectMemoryCompiler(projectMemoryStore);
   }
 
   final Directory _dataDirectory;
@@ -172,6 +179,9 @@ class RemoteBotAgent {
   /// 主终端大脑侧长期记忆；分身端为 null，不编译也不提炼。
   /// 用 late final 在构造 body 里一次性赋值（distiller 依赖已初始化的 _configLoader）。
   late final AgentMemoryCompiler? _memoryCompiler;
+
+  /// 工程记忆编译器；分身端 / 未装配存储时为 null。
+  late final ProjectMemoryCompiler? _projectMemoryCompiler;
   late final AgentMemoryDistiller? _memoryDistiller;
 
   /// 主终端模式变化回调（服务端 `primary.state`）：桌面端据此弹确认框/切分身控制台。
@@ -1485,6 +1495,9 @@ class RemoteBotAgent {
         // 主终端才接记忆：按 bot id 隔离 scope，每个分身名额有独立记忆。
         memoryCompiler: _memoryCompiler,
         memoryScope: bot.id,
+        // 任务带了云端工程 id 时，把该工程的偏好 / 步骤一并注入。
+        projectMemoryCompiler: _projectMemoryCompiler,
+        projectMemoryId: task.projectId,
         // 设备助手默认两组能力都开：聊天工具 + 本机能力工具。
         tools: toolsForRemoteBot(
           bot,

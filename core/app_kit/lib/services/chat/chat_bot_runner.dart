@@ -9,6 +9,7 @@ import '../../models/llm_agent.dart';
 import '../../models/llm_config.dart';
 import '../apps/app_skill_service.dart';
 import '../llm/llm_service.dart';
+import '../memory/project_memory_compiler.dart';
 import 'agent_memory.dart';
 import 'agent_memory_distiller.dart';
 import 'chat_service.dart';
@@ -794,6 +795,8 @@ class ChatBotRunner {
     this.memoryCompiler,
     this.memoryScope = '',
     this.memoryDistiller,
+    this.projectMemoryCompiler,
+    this.projectMemoryId = '',
   }) : _llm = llm ?? LlmService(),
        _ownsLlm = llm == null,
        _configLoader =
@@ -827,6 +830,12 @@ class ChatBotRunner {
 
   /// 会话结束后的自动提炼器。为空或预筛不命中时不触发，不影响对话。
   final AgentMemoryDistiller? memoryDistiller;
+
+  /// 工程记忆编译器。为空或 [projectMemoryId] 为空时不注入。
+  final ProjectMemoryCompiler? projectMemoryCompiler;
+
+  /// 本次对话 / 任务关联的云端工程 id（`pj_xxx`）；空表示没有工程上下文。
+  final String projectMemoryId;
 
   /// 处理一次触发。所有失败路径都会清掉占位并通过 [onError] 提示，不往群里发错误。
   Future<void> run({
@@ -1017,26 +1026,45 @@ class ChatBotRunner {
   }
 
   /// 把长期记忆附加到 system prompt；读取失败时静默降级，不影响对话。
+  ///
+  /// 两层记忆互不影响：bot 记忆按 `memoryScope` 取，工程记忆按
+  /// `projectMemoryId` 取；任何一层失败都只丢那一层。
   Future<String> _withMemory(String prompt) async {
+    var resolved = prompt;
     final compiler = memoryCompiler;
-    if (compiler == null) {
-      return prompt;
-    }
-    try {
-      final section = await compiler.compile(scope: memoryScope);
-      if (section.isEmpty) {
-        return prompt;
+    if (compiler != null) {
+      try {
+        final section = await compiler.compile(scope: memoryScope);
+        if (section.isNotEmpty) {
+          resolved = '$resolved\n\n$section';
+        }
+      } catch (error, stackTrace) {
+        AppLogger.instance.warn(
+          'AgentMemory',
+          '注入长期记忆失败，按原 prompt 继续',
+          error: error,
+          stackTrace: stackTrace,
+        );
       }
-      return '$prompt\n\n$section';
-    } catch (error, stackTrace) {
-      AppLogger.instance.warn(
-        'AgentMemory',
-        '注入长期记忆失败，按原 prompt 继续',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      return prompt;
     }
+    final projectCompiler = projectMemoryCompiler;
+    final projectId = projectMemoryId.trim();
+    if (projectCompiler != null && projectId.isNotEmpty) {
+      try {
+        final section = await projectCompiler.compile(projectId: projectId);
+        if (section.isNotEmpty) {
+          resolved = '$resolved\n\n$section';
+        }
+      } catch (error, stackTrace) {
+        AppLogger.instance.warn(
+          'ProjectMemory',
+          '注入工程记忆失败，按原 prompt 继续：$projectId',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }
+    return resolved;
   }
 
   Future<String> _generateWithPrompt({
