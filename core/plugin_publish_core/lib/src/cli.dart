@@ -15,6 +15,7 @@ import 'plugin_package.dart';
 import 'plugin_push.dart';
 import 'plugin_repo_registry.dart';
 import 'plugin_scaffold.dart';
+import 'publish_broker_endpoint.dart';
 import 'publisher.dart';
 import 'sdk_assets_writer.dart';
 
@@ -334,10 +335,14 @@ Future<int> runPluginPublishCli(
           apiBase: resolved.githubApiBase,
           timeout: resolved.requestTimeout,
         ));
-    // 市场发布默认走本机 owner 登录态（pluginctl login / 管理台），
-    // 部署级 ADMIN_TOKEN 只保留给服务端显式开启的应急通道。
+    // 市场发布优先级：管理台本机代理（有登录态、无长期凭据）→ 本机 owner
+    // 会话（pluginctl login，受限 scope）→ 服务端应急 ADMIN_TOKEN。
+    final explicitServer = (parsed.options['server'] ?? '').trim().isNotEmpty;
+    final broker = market == null && !explicitServer
+        ? await PublishBrokerEndpoint.discover(resolved.dataDirectory)
+        : null;
     final home = resolved.homeDirectory;
-    final signedIn = home != null && market == null
+    final signedIn = home != null && market == null && broker == null
         ? await (createdSession = MarketSessionManager(
             store: MarketSessionStore(homeDirectory: home),
             timeout: resolved.requestTimeout,
@@ -346,9 +351,13 @@ Future<int> runPluginPublishCli(
     final mk =
         market ??
         (createdMarket = MarketClient(
-          serverUrl: resolved.marketServerUrl,
-          adminToken: signedIn ? '' : (resolved.marketAdminToken ?? ''),
-          tokenProvider: signedIn ? createdSession!.accessToken : null,
+          serverUrl: broker?.proxyUrl ?? resolved.marketServerUrl,
+          adminToken:
+              broker?.keypass ??
+              (signedIn ? '' : (resolved.marketAdminToken ?? '')),
+          tokenProvider: broker == null && signedIn
+              ? createdSession!.accessToken
+              : null,
           timeout: resolved.requestTimeout,
         ));
     final registry = PluginRepoRegistry(resolved.registryFile);
@@ -677,8 +686,19 @@ Future<int> runPluginPublishCli(
 
       case 'doctor':
         final report = await publisher.doctor();
-        emitOk(report.toJson());
-        return report.ok ? exitOk : exitUnexpected;
+        final checks = <DoctorCheck>[
+          DoctorCheck(
+            name: 'publish_broker',
+            ok: broker != null,
+            detail: broker != null
+                ? '管理台本机代理可用（127.0.0.1:${broker.port}，短期发布口令）'
+                : '未检测到管理台代理：可在管理台生成发布口令，或用 pluginctl login 回退',
+          ),
+          ...report.checks,
+        ];
+        final merged = DoctorReport(checks);
+        emitOk(merged.toJson());
+        return merged.ok ? exitOk : exitUnexpected;
 
       default:
         throw PluginPublishException(

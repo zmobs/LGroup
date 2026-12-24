@@ -493,8 +493,9 @@ final class MarketClient implements MarketApi {
       return token;
     }
     throw const MarketException(
-      '未登录插件市场：先运行 pluginctl login（owner 账号 + 验证器），'
-      '或在管理台登录后发布；ADMIN_TOKEN 仅在服务端显式开启应急开关时可用',
+      '未登录插件市场：在管理台登录 owner 并生成「CLI 发布口令」，'
+      '或运行 pluginctl login（受限发布权限）；'
+      'ADMIN_TOKEN 仅在服务端显式开启应急开关时可用',
       code: 'auth',
     );
   }

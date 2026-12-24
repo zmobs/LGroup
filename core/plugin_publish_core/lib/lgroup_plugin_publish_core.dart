@@ -51,6 +51,7 @@ export 'src/plugin_push.dart'
 export 'src/plugin_repo_registry.dart'
     show PluginRepoRecord, PluginRepoRegistry;
 export 'src/plugin_scaffold.dart' show ScaffoldResult, initPluginDirectory;
+export 'src/publish_broker_endpoint.dart' show PublishBrokerEndpoint;
 export 'src/script_ui_check.dart' show checkScriptUiRender;
 export 'src/publisher.dart'
     show

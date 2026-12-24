@@ -187,6 +187,8 @@ final class MarketSessionManager {
     final response = await _post('$serverUrl/api/auth/login', <String, Object?>{
       'email': email.trim(),
       'code': code.trim(),
+      // 只申请受限发布权限：泄露也接不了账号重置 / 终端认领。
+      'scope': 'plugin_publish',
       'device': <String, Object?>{
         'id': 'pluginctl-${Platform.localHostname}',
         'name': deviceName,
