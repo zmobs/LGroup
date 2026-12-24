@@ -270,7 +270,11 @@ class AppManagerService {
       return true;
     }
     final directory = runtime['workingDirectory'];
-    return directory is String && directory.trim().isNotEmpty;
+    if (directory is String && directory.trim().isNotEmpty) {
+      return true;
+    }
+    final executable = runtime['executablePath'];
+    return executable is String && executable.trim().isNotEmpty;
   }
 
   Future<Map<String, dynamic>> _loadAll() async {
@@ -297,7 +301,8 @@ class AppManagerService {
     }
   }
 
-  Future<AppInstallStatus> detect(ManagedApp app) => AppCatalog.detect(app);
+  Future<AppInstallStatus> detect(ManagedApp app, {String? configuredPath}) =>
+      AppCatalog.detect(app, configuredPath: configuredPath);
 
   Future<String?> resolveExecutable(ManagedApp app, {String? configuredPath}) =>
       AppCatalog.resolveExecutable(app, configuredPath: configuredPath);

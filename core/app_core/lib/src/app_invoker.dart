@@ -219,9 +219,16 @@ class AppInvoker {
     }
 
     // 4. 解析可执行文件：规范失败点，未安装直接返回，不安装、不抛异常。
+    //    本机「手动指定的已安装位置」优先于定义路径与 PATH。
+    final runtime = await _loadRuntimeOptions(app.id);
+    final resolvedPath = (configuredPath ?? '').trim().isNotEmpty
+        ? configuredPath
+        : (runtime.executablePath.trim().isNotEmpty
+              ? runtime.executablePath
+              : null);
     String executable;
     try {
-      executable = (await _resolver(app, configuredPath: configuredPath)) ?? '';
+      executable = (await _resolver(app, configuredPath: resolvedPath)) ?? '';
     } catch (error, stackTrace) {
       _log('warn', '定位 ${app.name} 失败', error: error, stackTrace: stackTrace);
       return fail(AppInvokeOutcome.notInstalled, '本机未找到 ${app.name}');
@@ -239,7 +246,6 @@ class AppInvoker {
       ...spec.renderArgv(stringArgs),
       ...spec.renderOptionalArgv(stringArgs),
     ];
-    final runtime = await _loadRuntimeOptions(app.id);
     if (spec.supportsOwnerSkipPermissions && runtime.skipPermissions) {
       argv.add('-y');
     }

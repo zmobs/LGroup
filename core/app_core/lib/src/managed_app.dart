@@ -267,7 +267,14 @@ class AppRuntimeOptions {
     this.resumeSession = false,
     this.sessionId = '',
     this.workingDirectory = '',
+    this.executablePath = '',
   });
+
+  /// 本机手动指定的已安装位置（可执行文件或 `.app` 目录）。
+  ///
+  /// 用于「早就装过、但不在定义里的常见路径、也不在 PATH 里」的应用：
+  /// 检测与调用都优先用它。空串表示不指定，按定义路径 → PATH 自动探测。
+  final String executablePath;
 
   /// 调用 CLI 时追加 `-y`，允许 WorkBuddy 自行修改文件。
   final bool skipPermissions;
@@ -289,12 +296,14 @@ class AppRuntimeOptions {
     bool? resumeSession,
     String? sessionId,
     String? workingDirectory,
+    String? executablePath,
   }) {
     return AppRuntimeOptions(
       skipPermissions: skipPermissions ?? this.skipPermissions,
       resumeSession: resumeSession ?? this.resumeSession,
       sessionId: sessionId ?? this.sessionId,
       workingDirectory: workingDirectory ?? this.workingDirectory,
+      executablePath: executablePath ?? this.executablePath,
     );
   }
 
@@ -303,6 +312,7 @@ class AppRuntimeOptions {
     'resumeSession': resumeSession,
     'sessionId': sessionId,
     'workingDirectory': workingDirectory,
+    'executablePath': executablePath,
   };
 
   static AppRuntimeOptions tryParse(Object? raw) {
@@ -312,11 +322,13 @@ class AppRuntimeOptions {
     final map = Map<String, dynamic>.from(raw);
     final session = map['sessionId'];
     final directory = map['workingDirectory'];
+    final executable = map['executablePath'];
     return AppRuntimeOptions(
       skipPermissions: map['skipPermissions'] == true,
       resumeSession: map['resumeSession'] == true,
       sessionId: session is String ? session.trim() : '',
       workingDirectory: directory is String ? directory.trim() : '',
+      executablePath: executable is String ? executable.trim() : '',
     );
   }
 }

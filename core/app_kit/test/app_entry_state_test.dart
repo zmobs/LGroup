@@ -72,12 +72,26 @@ void main() {
     expect(state.statusLabel, '本机不兼容');
   });
 
-  test('未订阅优先于安装态：装了也灰显', () {
+  test('未订阅但本机已装：如实显示「已安装 · 未订阅」，仍灰显', () {
     final state = AppEntryState.resolve(
       definition: _definition(),
       subscribed: false,
       portableInstalled: true,
       portableSupported: true,
+    );
+
+    expect(state.availability, AppEntryAvailability.installedUnsubscribed);
+    expect(state.dimmed, isTrue);
+    expect(state.statusLabel, '已安装 · 未订阅');
+  });
+
+  test('未订阅且本机没装时是未订阅', () {
+    final state = AppEntryState.resolve(
+      definition: _definition(),
+      subscribed: false,
+      portableInstalled: false,
+      portableSupported: true,
+      legacyStatus: const AppInstallStatus(installed: false),
     );
 
     expect(state.availability, AppEntryAvailability.unsubscribed);

@@ -90,6 +90,35 @@ void main() {
     expect(AppCatalog.supportedPlatforms(const <ManagedApp>[]), isEmpty);
   });
 
+  test('detect 认可本机手动指定的安装位置', () async {
+    final directory = await Directory.systemTemp.createTemp('app_core_detect_');
+    addTearDown(() async {
+      if (await directory.exists()) {
+        await directory.delete(recursive: true);
+      }
+    });
+    final binary = File(p.join(directory.path, 'demo-tool'))
+      ..writeAsStringSync('');
+    final app = ManagedApp(
+      id: 'demo',
+      name: 'Demo',
+      description: 'demo',
+      platforms: const <String, AppPlatformSpec>{
+        AppPlatforms.mac64: AppPlatformSpec(detectPaths: <String>[]),
+      },
+    );
+    final missing = await AppCatalog.detect(app, platform: AppPlatforms.mac64);
+    expect(missing.installed, isFalse);
+
+    final found = await AppCatalog.detect(
+      app,
+      platform: AppPlatforms.mac64,
+      configuredPath: binary.path,
+    );
+    expect(found.installed, isTrue);
+    expect(found.location, binary.path);
+  });
+
   test('app.open 只启动 launchable 应用，macOS 走 open -a', () async {
     final directory = await Directory.systemTemp.createTemp('app_core_open_');
     addTearDown(() async {

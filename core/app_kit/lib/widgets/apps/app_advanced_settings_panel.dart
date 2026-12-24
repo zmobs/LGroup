@@ -9,6 +9,8 @@ import 'package:lgroup_app_kit/core/formatters.dart';
 import 'package:lgroup_app_kit/services/apps/app_entry_state.dart';
 import 'package:lgroup_app_kit/services/apps/app_manager_service.dart';
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform;
 import 'package:path/path.dart' as p;
 import 'package:flutter/material.dart';
 
@@ -466,6 +468,63 @@ class _AppAdvancedSettingsPanelState extends State<AppAdvancedSettingsPanel> {
     );
   }
 
+  /// 手动指定「本机已安装位置」：只在检测不到常见路径时用。
+  Future<void> _pickExecutablePath() async {
+    if (_busy) {
+      return;
+    }
+    final result = await FilePicker.platform.pickFiles(
+      dialogTitle: '选择 ${_definition.name} 的可执行文件',
+      allowMultiple: false,
+    );
+    final picked = result?.files ?? const <PlatformFile>[];
+    final path = picked.isEmpty ? null : picked.single.path;
+    if (path == null || path.isEmpty || !mounted) {
+      return;
+    }
+    await _saveRuntimeOptions(
+      (_runtimeOptions[_definition.id] ?? const AppRuntimeOptions()).copyWith(
+        executablePath: path,
+      ),
+    );
+  }
+
+  /// macOS 上应用常是 `.app` 目录，不能只挑文件。
+  Future<void> _pickExecutableDirectory() async {
+    if (_busy) {
+      return;
+    }
+    final directory = await FilePicker.platform.getDirectoryPath(
+      dialogTitle: '选择 ${_definition.name} 的 .app / 安装目录',
+    );
+    if (directory == null || directory.isEmpty || !mounted) {
+      return;
+    }
+    await _saveRuntimeOptions(
+      (_runtimeOptions[_definition.id] ?? const AppRuntimeOptions()).copyWith(
+        executablePath: directory,
+      ),
+    );
+  }
+
+  Future<void> _clearExecutablePath() async {
+    final confirmed = await showAppConfirm(
+      context,
+      title: '清空本机安装位置？',
+      message: '清空后恢复按内置常见路径与 PATH 自动检测；已经能检测到的位置不受影响。',
+      actionLabel: '清空',
+      destructive: true,
+    );
+    if (!confirmed) {
+      return;
+    }
+    await _saveRuntimeOptions(
+      (_runtimeOptions[_definition.id] ?? const AppRuntimeOptions()).copyWith(
+        executablePath: '',
+      ),
+    );
+  }
+
   Future<void> _clearWorkingDirectory() async {
     final confirmed = await showAppConfirm(
       context,
@@ -859,6 +918,41 @@ class _AppAdvancedSettingsPanelState extends State<AppAdvancedSettingsPanel> {
           ),
         ),
         children: <Widget>[
+          ListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            title: const Text('本机安装位置'),
+            subtitle: Text(
+              options.executablePath.isEmpty
+                  ? '未指定；按内置常见路径与 PATH 自动检测。本机装在别处（nvm / 自定义目录）时在这里指定。'
+                  : options.executablePath,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: AppTextSizes.small,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                TextButton(
+                  onPressed: _pickExecutablePath,
+                  child: const Text('选择文件'),
+                ),
+                if (defaultTargetPlatform == TargetPlatform.macOS)
+                  TextButton(
+                    onPressed: _pickExecutableDirectory,
+                    child: const Text('选择 .app'),
+                  ),
+                if (options.executablePath.isNotEmpty)
+                  TextButton(
+                    onPressed: _clearExecutablePath,
+                    child: const Text('清空'),
+                  ),
+              ],
+            ),
+          ),
           if (supportsSkip)
             SwitchListTile(
               dense: true,

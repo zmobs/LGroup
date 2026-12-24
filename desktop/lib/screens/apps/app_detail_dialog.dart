@@ -100,7 +100,11 @@ class _AppDetailDialogState extends State<AppDetailDialog> {
 
   Future<void> _refreshStatus() async {
     try {
-      final status = await widget.service.detect(widget.entry.app);
+      final options = await widget.service.loadRuntimeOptions(_definition.id);
+      final status = await widget.service.detect(
+        widget.entry.app,
+        configuredPath: options.executablePath,
+      );
       final portable =
           widget.catalog?.isPortableInstalled(_definition) ?? false;
       if (!mounted) {
@@ -715,6 +719,31 @@ class _AppDetailDialogState extends State<AppDetailDialog> {
   List<Widget> _buildActionButtons() {
     final state = _state;
     final busy = _busy;
+    if (state.availability == AppEntryAvailability.installedUnsubscribed) {
+      // 本机已经装好（系统安装 / PATH / 手动指定路径）：只差账号订阅，
+      // 不要再用「订阅并安装」把用户推去走一遍安装流程。
+      final canSubscribe = widget.catalog?.canSubscribe ?? false;
+      return <Widget>[
+        FilledButton(
+          onPressed: busy
+              ? null
+              : canSubscribe
+              ? _subscribeOnly
+              : () => context.showAppMessage('请先登录账号，再订阅应用'),
+          child: Text(canSubscribe ? '订阅并使用' : '登录后订阅'),
+        ),
+        if (state.definition.launchable)
+          OutlinedButton.icon(
+            onPressed: busy ? null : _openApp,
+            icon: const Icon(Icons.open_in_new_rounded, size: 18),
+            label: const Text('打开'),
+          ),
+        OutlinedButton(
+          onPressed: busy ? null : _refreshStatus,
+          child: const Text('重新检测'),
+        ),
+      ];
+    }
     if (state.installed) {
       return <Widget>[
         if (_definition.launchable)
@@ -809,11 +838,14 @@ class _AppDetailDialogState extends State<AppDetailDialog> {
     final availability = _state.availability;
     final state = switch (availability) {
       AppEntryAvailability.installed => '已安装',
+      AppEntryAvailability.installedUnsubscribed => '已安装 · 未订阅',
       AppEntryAvailability.notInstalled => '未安装',
       AppEntryAvailability.unsupported => '本机不兼容',
       AppEntryAvailability.unsubscribed => '未订阅',
     };
-    final color = availability == AppEntryAvailability.installed
+    final color =
+        availability == AppEntryAvailability.installed ||
+            availability == AppEntryAvailability.installedUnsubscribed
         ? scheme.primary
         : scheme.onSurfaceVariant;
     return Container(

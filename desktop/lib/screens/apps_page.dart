@@ -142,7 +142,11 @@ class _AppsPageState extends State<AppsPage> {
       for (final definition in definitions) {
         var status = const AppInstallStatus(installed: false);
         try {
-          status = await _service.detect(managedAppView(definition));
+          final options = await _service.loadRuntimeOptions(definition.id);
+          status = await _service.detect(
+            managedAppView(definition),
+            configuredPath: options.executablePath,
+          );
         } on Object catch (error, stackTrace) {
           // 单个应用探测失败按未安装处理，不拖累整张网格。
           AppLogger.instance.warn(
@@ -190,9 +194,10 @@ class _AppsPageState extends State<AppsPage> {
 
   int _rank(AppEntryState entry) => switch (entry.availability) {
     AppEntryAvailability.installed => 0,
-    AppEntryAvailability.notInstalled => 1,
-    AppEntryAvailability.unsupported => 2,
-    AppEntryAvailability.unsubscribed => 3,
+    AppEntryAvailability.installedUnsubscribed => 1,
+    AppEntryAvailability.notInstalled => 2,
+    AppEntryAvailability.unsupported => 3,
+    AppEntryAvailability.unsubscribed => 4,
   };
 
   int _compareEntries(AppEntryState a, AppEntryState b) {
@@ -344,23 +349,19 @@ class _AppsPageState extends State<AppsPage> {
           SliverPadding(
             padding: const EdgeInsets.only(bottom: AppSpacing.lg),
             sliver: SliverGrid(
-              gridDelegate:
-                  const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 140,
-                    mainAxisSpacing: AppSpacing.lg,
-                    crossAxisSpacing: AppSpacing.lg,
-                    childAspectRatio: 0.82,
-                  ),
-              delegate: SliverChildBuilderDelegate(
-                (context, index) {
-                  final entry = group.entries[index];
-                  return AppGridTile(
-                    entry: entry,
-                    onTap: () => unawaited(_openDetail(entry)),
-                  );
-                },
-                childCount: group.entries.length,
+              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: 140,
+                mainAxisSpacing: AppSpacing.lg,
+                crossAxisSpacing: AppSpacing.lg,
+                childAspectRatio: 0.82,
               ),
+              delegate: SliverChildBuilderDelegate((context, index) {
+                final entry = group.entries[index];
+                return AppGridTile(
+                  entry: entry,
+                  onTap: () => unawaited(_openDetail(entry)),
+                );
+              }, childCount: group.entries.length),
             ),
           ),
         ],

@@ -5,10 +5,21 @@ import 'package:lgroup_app_core/app_core.dart';
 /// 安装态判定顺序（唯一真源，页面与详情弹窗都用这里，不许各自再算一遍）：
 /// 1. 便携包已安装 → 已安装；
 /// 2. 当前主机有便携产物 → 未安装（可以下载安装）；
-/// 3. 旧检测说已安装 → 已安装（系统安装的应用，如微信）；
-/// 4. 旧检测说本机不兼容 → 本机不兼容；
+/// 3. 检测说已安装（系统安装 / PATH 命中 / 手动指定路径）→ 已安装；
+/// 4. 检测说本机不兼容 → 本机不兼容；
 /// 5. 其它 → 未安装（可能靠安装包归档或系统包渠道）。
-enum AppEntryAvailability { installed, notInstalled, unsupported, unsubscribed }
+///
+/// 订阅是账号级、安装是本机级，两者独立：本机已经装好的应用即使还没订阅，
+/// 也要把「已安装」如实告诉用户，界面给「订阅并使用」而不是「订阅并安装」。
+enum AppEntryAvailability {
+  installed,
+
+  /// 本机已安装，但账号清单里还没订阅。
+  installedUnsubscribed,
+  notInstalled,
+  unsupported,
+  unsubscribed,
+}
 
 class AppEntryState {
   const AppEntryState({
@@ -61,11 +72,13 @@ class AppEntryState {
   }
 
   AppEntryAvailability get availability {
+    if (installed) {
+      return subscribed
+          ? AppEntryAvailability.installed
+          : AppEntryAvailability.installedUnsubscribed;
+    }
     if (!subscribed) {
       return AppEntryAvailability.unsubscribed;
-    }
-    if (installed) {
-      return AppEntryAvailability.installed;
     }
     if (hostSupported) {
       return AppEntryAvailability.notInstalled;
@@ -78,6 +91,7 @@ class AppEntryState {
 
   String get statusLabel => switch (availability) {
     AppEntryAvailability.installed => '已安装',
+    AppEntryAvailability.installedUnsubscribed => '已安装 · 未订阅',
     AppEntryAvailability.notInstalled => '未安装',
     AppEntryAvailability.unsupported => '本机不兼容',
     AppEntryAvailability.unsubscribed => '未订阅',

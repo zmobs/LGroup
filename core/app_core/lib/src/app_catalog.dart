@@ -86,15 +86,28 @@ abstract final class AppCatalog {
     ];
   }
 
-  /// 按定义里的路径顺序探测是否已安装；未适配当前平台时返回 unsupported。
+  /// 按「手动指定路径 → 定义里的路径 → PATH」探测是否已安装。
+  ///
+  /// 口径必须与 [resolveExecutable] 一致：调用能跑起来的应用，检测就得算已安装。
+  /// 否则 npm/nvm、非默认 Homebrew 前缀这类只出现在 PATH 里的安装会被误报未安装。
+  /// 未适配当前平台时返回 unsupported。
   static Future<AppInstallStatus> detect(
     ManagedApp app, {
     String? platform,
+    String? configuredPath,
   }) async {
     final key = platform ?? platformKey;
     final spec = key == null ? null : app.specFor(key);
     if (spec == null) {
       return const AppInstallStatus(installed: false, unsupported: true);
+    }
+    final explicit = (configuredPath ?? '').trim();
+    if (explicit.isNotEmpty) {
+      final path = _expandPath(explicit);
+      if (path.isNotEmpty &&
+          (File(path).existsSync() || Directory(path).existsSync())) {
+        return AppInstallStatus(installed: true, location: path);
+      }
     }
     for (final raw in spec.detectPaths) {
       final path = _expandPath(raw);
@@ -103,6 +116,12 @@ abstract final class AppCatalog {
       }
       if (File(path).existsSync() || Directory(path).existsSync()) {
         return AppInstallStatus(installed: true, location: path);
+      }
+    }
+    if (app.pathCommand.isNotEmpty) {
+      final found = await _fromPath(app.pathCommand);
+      if (found != null && found.isNotEmpty) {
+        return AppInstallStatus(installed: true, location: found);
       }
     }
     return const AppInstallStatus(installed: false);
