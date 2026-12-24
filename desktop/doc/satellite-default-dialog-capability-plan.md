@@ -1,6 +1,6 @@
 # 分身「默认可对话能力」与能力面统一方案
 
-- **状态**：方案（待评审，2026-12-24；未动代码）
+- **状态**：P0 / P1 已实施（2026-12-24）；P2 / P3 待办。服务端执行清单见 [satellite-default-dialog-server-changes.md](./satellite-default-dialog-server-changes.md)。
 - **范围**：`LGroup`（主终端判定、`BotCapabilities`、`app_core`）、`lg-agent-worker`（daemon 能力装配与上报）、`lg-server`（能力清洗与账号清单）
 - **关联**：[satellite-runtime-architecture.md](./satellite-runtime-architecture.md)、[capability-module-plan.md](./capability-module-plan.md)、[capability-unification-plan.md](./capability-unification-plan.md)、[apps-capability-plan.md](./apps-capability-plan.md)、[complex-task.md](./complex-task.md)
 
@@ -206,12 +206,12 @@ cat ~/.dobuilder-agent/account/inventory.json | jq '.apps'
 - **P0** 只改服务端清洗与上报排序，风险低；截断策略变化会让主终端看到更多子动作，需要确认解析提示词长度预算（`capabilitySpecsFor` 的 240 字截断仍按条生效）。
 - **P1** 新增默认对话能力会改变「哪些能力可被远程派发」，必须套用 `CapabilityHost.exposureBlockReason` 的 `remote` 白名单，写操作仍进 `BotWritePolicy.alwaysConfirmActionIds`，不允许默认放行外部进程执行。
 - **P2** 协议 v2 需要两端同时升级；旧分身按旧表上报时主终端保留兼容读取（能力 id 别名表），否则会出现「升级主终端后旧分身不可派发」。
-- 回滚：P1 用一个开关（`dialog.defaultEngine.enabled`）控制默认对话能力是否上报；关闭即回到当前行为。
+- 回滚：P1 用一个开关（`dialog.defaultEngine.enabled`）控制默认对话能力是否上报；关闭即回到当前行为。已实现：daemon `AgentConfig.dialogDefaultEngineEnabled`（`config.json` + 控制面 `settings.set`）、Flutter 分身回退 `BotCapabilitySettings.dialogDefaultEngineKey`（`chat/bot_capabilities.json`，`forceAll` 亦尊重显式关闭）。
 
 ---
 
 ## 10. 未决问题
 
-1. 默认对话能力的 id 用 `builtin.dialog.dispatch`（新能力）还是给 `app.invoke` 加默认子动作（改动更小，但语义更含糊）？
+1. 默认对话能力的 id 用 `builtin.dialog.dispatch`（新能力）还是给 `app.invoke` 加默认子动作（改动更小，但语义更含糊）？**已决（2026-12-24）：采用 B 形态（`app.invoke` 默认子动作 `dialog.dispatch`）**——A 需要改 `chat_core` 协议模型与服务端派发映射且 `topics_page.dart` 候选链路强依赖 `appId:actionId` 两层级，属 P2 范畴；B 完全复用现有协议与 UI，服务端只需 P0 两处清洗修复。
 2. 新账号是否默认启用智能应用？如果默认启用，`user_apps` 需要服务端 seed + 审计记录。
 3. P1 是否要求「没有智能应用时也能对话」（例如让 worker 用本机 shell 执行只读指令），还是只做「明确提示 + 一键启用」？前者涉及安全边界，建议另行立项。

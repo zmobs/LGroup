@@ -110,4 +110,8 @@
 - 两端无条件追加 `dialog.dispatch` 默认子动作（`app: 'dialog'`，`instruction` 必填，带 `remoteSession` / `sessionResume` / `projectDirectory`），执行时从已订阅/已启用智能应用中择优；无引擎返回结构化 `noDialogEngine` + 可选引擎清单。`app.invoke` 的 `app` / `action` 枚举与 daemon cube 描述符同步加入 `dialog` / `dialog.dispatch`。
 - `LGroup/core/app_kit/lib/services/chat/complex_task_readiness.dart`：`ComplexTaskReadinessInfo` 增加 `reportedActionCount` / `dialogueActionCount` / `withoutInstructionCount`，「无可对话动作」展开为「已上报 N 个动作，其中 X 个带文本输入、Y 个无文本输入」；`dialog.dispatch` 天然满足就绪判定。
 - `LGroup/desktop/lib/screens/topics_page.dart`：`dialog` / `dialog.dispatch` 显示中文名「默认对话」「默认对话（自动择优引擎）」。
-- 单测：`lg-agent-worker/agent/test/app_invoke_service_test.dart`、`LGroup/desktop/test/bot_capabilities_test.dart`、`LGroup/desktop/test/complex_task_readiness_test.dart`；daemon `dart test` 418 passed / 29 skipped，主终端相关 71 passed。
+- **P1 收口：回滚开关 `dialog.defaultEngine.enabled`**（方案 §9）：默认开，关闭后 `dialog.dispatch` 不上报、不执行，回到「可对话完全由账号 `user_apps` 决定」的旧行为。
+  - daemon：`AgentConfig.dialogDefaultEngineEnabled`（`config.json` 顶层或 `dialog.defaultEngine.enabled` 嵌套写法，兼容 `runtimeEnabled` 风格），控制面 `settings.set` 支持 `dialogDefaultEngineEnabled`，`AppInvokeService` 门控上报与执行。
+  - Flutter 分身回退：`BotCapabilitySettings.dialogDefaultEngineKey` 显式覆盖，`forceAll` 模式也尊重显式关闭；`BotCapabilities` 上报、参数 enum、校验与执行统一门控。
+- **P1 收口：未启用对话引擎 + 一键启用**（方案 §7 验收 2）：`complexTaskReadinessOf` 增加 `hasDialogEngine` 维度与 `hasDialogEngineOf(apps)`，「未启用对话引擎」标签与「一键启用对话引擎」建议不改变 `isReady`；`topics_page.dart` 复杂任务表单显示提示条与「一键启用对话引擎」按钮（复用 `AppCatalogStore.subscribeAndSave`）；`terminal_platforms_page.dart` 用同一口径展示。
+- 单测：`lg-agent-worker/agent/test/app_invoke_service_test.dart`、`config_test.dart`、`LGroup/desktop/test/bot_capabilities_test.dart`、`complex_task_readiness_test.dart`；daemon `dart test` 419 passed / 29 skipped，主终端相关 54 passed。

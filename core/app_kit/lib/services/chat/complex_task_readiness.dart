@@ -1,3 +1,5 @@
+import 'package:lgroup_app_core/app_core.dart';
+
 import '../../models/chat_models.dart';
 
 /// 一台设备能不能承接「远程应用会话」。
@@ -41,9 +43,16 @@ class ComplexTaskReadinessInfo {
     this.readiness, {
     this.reportedActionCount = 0,
     this.dialogueActionCount = 0,
+    this.hasDialogEngine = true,
   });
 
   final ComplexTaskReadiness readiness;
+
+  /// 当前账号是否启用了至少一个支持文本输入的智能应用。
+  ///
+  /// 与 [isReady] 解耦：默认对话子动作总在，所以会话绑定仍然可用；
+  /// 只是没有引擎时界面要说「未启用对话引擎 + 一键启用」，而不是把能力藏起来。
+  final bool hasDialogEngine;
 
   /// `app.invoke` 上报的子动作总数；0 表示未上报或未知。
   final int reportedActionCount;
@@ -60,7 +69,10 @@ class ComplexTaskReadinessInfo {
   bool get isReady => readiness == ComplexTaskReadiness.ready;
 
   /// 实例行上的短标签；只有就绪时才说「可执行远程应用会话」。
-  String get label => switch (readiness) {
+  String get label =>
+      readiness == ComplexTaskReadiness.ready && !hasDialogEngine
+          ? '未启用对话引擎'
+          : switch (readiness) {
     ComplexTaskReadiness.ready => '可执行远程应用会话',
     ComplexTaskReadiness.offline => '离线',
     ComplexTaskReadiness.noAgent => '执行代理未接入',
@@ -72,8 +84,12 @@ class ComplexTaskReadinessInfo {
     ComplexTaskReadiness.projectDirectoryMissing => '动作不支持工程目录',
   };
 
-  /// 为什么不能执行、怎么办；就绪时为空串。
-  String get advice => switch (readiness) {
+  /// 为什么不能执行、怎么办；就绪且已启用引擎时为空串。
+  String get advice =>
+      readiness == ComplexTaskReadiness.ready && !hasDialogEngine
+          ? '当前账号尚未启用支持文本输入的智能应用；'
+              '在「应用」页订阅一个对话引擎，或点「一键启用对话引擎」后即可对话。'
+          : switch (readiness) {
     ComplexTaskReadiness.ready => '',
     ComplexTaskReadiness.offline => '等这台设备连回来后再创建远程应用会话。',
     ComplexTaskReadiness.noAgent =>
@@ -107,6 +123,19 @@ class ComplexTaskReadinessInfo {
   );
 }
 
+/// 账号已启用的应用里是否有支持文本输入的智能应用（对话引擎）。
+///
+/// 与设备能力解耦：默认对话子动作总在，这里只影响界面是否提示
+/// 「未启用对话引擎 + 一键启用」，不改变就绪判定结果。
+bool hasDialogEngineOf(Iterable<ManagedApp> apps) => apps.any(
+  (app) =>
+      app.kind.supportsSatelliteDialog &&
+      app.invokes.any((spec) {
+        final required = spec.parameters['required'];
+        return required is List && required.contains('instruction');
+      }),
+);
+
 /// 动作是否满足「远程应用会话」的全部资格。
 ///
 /// 资格只认执行端上报的动作标志：`instruction`（文本进）、显式
@@ -136,6 +165,7 @@ List<ChatCapabilityAction> remoteAppSessionActionsOf(ChatDeviceStatus device) {
 ComplexTaskReadinessInfo complexTaskReadinessOf(
   ChatDeviceStatus? device, {
   bool requireOnline = true,
+  bool hasDialogEngine = true,
 }) {
   if (device == null) {
     return const ComplexTaskReadinessInfo(ComplexTaskReadiness.noAgent);
@@ -162,6 +192,7 @@ ComplexTaskReadinessInfo complexTaskReadinessOf(
         readiness,
         reportedActionCount: spec.actions.length,
         dialogueActionCount: instructionActions.length,
+        hasDialogEngine: hasDialogEngine,
       );
 
   if (spec.actions.isEmpty) {

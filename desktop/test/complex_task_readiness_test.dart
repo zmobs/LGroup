@@ -1,3 +1,4 @@
+import 'package:lgroup_app_core/app_core.dart';
 import 'package:lgroup_app_kit/models/chat_models.dart';
 import 'package:lgroup_app_kit/services/chat/complex_task_readiness.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -167,5 +168,66 @@ void main() {
     expect(remoteAppSessionActionsOf(device(defaultDialog)), <ChatCapabilityAction>[
       defaultDialog,
     ]);
+  });
+
+  test('未启用对话引擎时仍保留默认会话能力，但展示未启用提示与一键启用', () {
+    final info = complexTaskReadinessOf(device(action()), hasDialogEngine: false);
+    expect(info.isReady, isTrue);
+    expect(info.label, '未启用对话引擎');
+    expect(info.advice, contains('一键启用对话引擎'));
+    expect(
+      complexTaskReadinessOf(device(action())).label,
+      '可执行远程应用会话',
+    );
+  });
+
+  test('hasDialogEngineOf 只认已启用且带文本输入的智能应用', () {
+    final smartWithInstruction = ManagedApp(
+      id: 'opencode',
+      name: 'OpenCode',
+      description: '智能应用',
+      platforms: const <String, AppPlatformSpec>{},
+      kind: AppKind.smart,
+      invokes: <AppInvokeSpec>[
+        AppInvokeSpec(
+          id: 'opencode.run',
+          label: '执行任务',
+          description: '执行自然语言任务',
+          parameters: <String, dynamic>{
+            'type': 'object',
+            'required': <String>['instruction'],
+          },
+          argvTemplate: const <String>['run', '{instruction}'],
+        ),
+      ],
+    );
+    final ordinaryWithInstruction = ManagedApp(
+      id: 'ordinary',
+      name: '普通应用',
+      description: '普通应用',
+      platforms: const <String, AppPlatformSpec>{},
+      invokes: smartWithInstruction.invokes,
+    );
+    final smartWithoutInstruction = ManagedApp(
+      id: 'workbuddy',
+      name: 'WorkBuddy',
+      description: '智能应用',
+      platforms: const <String, AppPlatformSpec>{},
+      kind: AppKind.smart,
+      invokes: <AppInvokeSpec>[
+        AppInvokeSpec(
+          id: 'workbuddy.status',
+          label: '状态',
+          description: '查看状态',
+          parameters: <String, dynamic>{'type': 'object'},
+          argvTemplate: const <String>['status'],
+        ),
+      ],
+    );
+
+    expect(hasDialogEngineOf(const <ManagedApp>[]), isFalse);
+    expect(hasDialogEngineOf(<ManagedApp>[ordinaryWithInstruction]), isFalse);
+    expect(hasDialogEngineOf(<ManagedApp>[smartWithoutInstruction]), isFalse);
+    expect(hasDialogEngineOf(<ManagedApp>[smartWithInstruction]), isTrue);
   });
 }

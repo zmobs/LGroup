@@ -63,6 +63,12 @@ int slotOrderRank(TerminalSlot slot) {
   return 4;
 }
 
+/// 当前账号是否启用了对话引擎；用于终端页与主题页展示同一份就绪口径。
+bool _dialogEngineEnabled(BuildContext context) => hasDialogEngineOf(
+  AppScope.maybeOf(context)?.appCatalog?.subscribedApps ??
+      const <ManagedApp>[],
+);
+
 /// 应用目录 id → 展示名；未订阅时回落到目录定义，仍然找不到就原样显示 id。
 String _deviceAppName(BuildContext context, String appId) {
   final store = AppScope.maybeOf(context)?.appCatalog;
@@ -2532,7 +2538,7 @@ class _SatelliteSlotCard extends StatelessWidget {
     final hint = isSelf
         ? (live ? '' : '本机这一行的心跳来自服务端：云端没连接时这里也会显示离线。')
         : slotNextStepHint(slot);
-    final readiness = complexTaskReadinessOf(device);
+    final readiness = complexTaskReadinessOf(device, hasDialogEngine: _dialogEngineEnabled(context));
     final showReadiness = !isSelf && live;
     final missingDeskflow = showReadiness &&
         device != null &&
@@ -2751,7 +2757,7 @@ class _SatelliteSlotDialog extends StatelessWidget {
     final hint = isSelf
         ? (live ? '' : '本机这一行的心跳来自服务端：云端没连接时这里也会显示离线。')
         : slotNextStepHint(slot);
-    final readiness = complexTaskReadinessOf(device);
+    final readiness = complexTaskReadinessOf(device, hasDialogEngine: _dialogEngineEnabled(context));
     final showReadiness = !isSelf && live;
     final expected = ExpectedArtifact.fromExtra(slot.extra);
     final planButtonLabel = slot.isUnclaimed ? '生成一键安装命令' : '生成新配对码';
@@ -3267,7 +3273,7 @@ class _InstanceTile extends StatelessWidget {
         : slotNextStepHint(slot);
     // 「在线」与「能执行远程应用会话」分开显示：在线只说明有连接，无头 Agent
     // 同样在线但不能 app.invoke。两处都读同一份判定，避免各说各话。
-    final readiness = complexTaskReadinessOf(device);
+    final readiness = complexTaskReadinessOf(device, hasDialogEngine: _dialogEngineEnabled(context));
     final showReadiness = !isSelf && !slot.isPrimary && live;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxs),
@@ -3830,7 +3836,7 @@ class _DeviceInfoDialog extends StatelessWidget {
     final hint = slotNextStepHint(slot);
     // 「在线」与「能执行远程应用会话」是两个维度：详情里也按同一份判定说明，
     // 避免用户看到在线却不知道为什么建不了远程应用会话。
-    final readiness = device == null ? null : complexTaskReadinessOf(device);
+    final readiness = device == null ? null : complexTaskReadinessOf(device, hasDialogEngine: _dialogEngineEnabled(context));
     final rows = <(String, String)>[
       ('状态', slotStateLabel(slot)),
       ('别名', slot.deviceName),

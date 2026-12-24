@@ -1482,6 +1482,47 @@ void main() {
     expect(noEngine['engines'], <String>[]);
   });
 
+  test('dialog.defaultEngine.enabled=false 时不上报也不执行默认对话，forceAll 也尊重', () async {
+    final settings = BotCapabilitySettings(forceAll: true);
+    await settings.setEnabled('app.invoke', true);
+    await settings.setEnabled(
+      BotCapabilitySettings.dialogDefaultEngineKey,
+      false,
+    );
+    expect(settings.dialogDefaultEngineEnabled, isFalse);
+
+    final capabilities = build(
+      settings: settings,
+      appInvocation: invocationService(),
+      appCatalogProvider: () => const <ManagedApp>[],
+    );
+    final appInvoke = capabilities.specs.firstWhere(
+      (item) => item['id'] == 'app.invoke',
+    );
+    final actions = ((appInvoke['actions'] as List?) ?? const <dynamic>[])
+        .cast<Map>();
+    expect(actions.map((item) => item['id']), isNot(contains('dialog.dispatch')));
+    final properties = (appInvoke['parameters'] as Map)['properties'] as Map;
+    expect((properties['app'] as Map)['enum'], isNot(contains('dialog')));
+    expect(
+      (properties['action'] as Map)['enum'],
+      isNot(contains('dialog.dispatch')),
+    );
+
+    final tool = capabilities
+        .toolsFor(appInvokeBot(), requesterId: 'term_win')
+        .single;
+    final result = jsonDecode(
+      await tool.execute(<String, dynamic>{
+        'app': 'dialog',
+        'action': 'dialog.dispatch',
+        'args': <String, dynamic>{'instruction': '总结当前工程'},
+      }, service),
+    ) as Map;
+    expect(result['ok'], isFalse);
+    expect(result['reason'], 'disabled');
+  });
+
   test('app.invoke 与 plugin.invoke 上报子动作清单，参数仍以 Schema 为准', () async {
     final settings = BotCapabilitySettings();
     await settings.setEnabled('app.invoke', true);

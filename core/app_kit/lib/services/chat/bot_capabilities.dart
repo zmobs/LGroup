@@ -798,6 +798,10 @@ class BotCapabilities {
     final appId = '${args['app'] ?? ''}'.trim();
     final actionId = '${args['action'] ?? ''}'.trim();
     if (appId == dialogAppId && actionId == dialogDispatchActionId) {
+      if (!dialogDefaultEngineEnabled) {
+        return '默认对话能力已关闭（dialog.defaultEngine.enabled=false）；'
+            '请在能力设置中重新开启。';
+      }
       final instruction = '${_normalizeArgs(args['args'])['instruction'] ?? ''}'
           .trim();
       if (instruction.isEmpty) {
@@ -1005,9 +1009,13 @@ class BotCapabilities {
     'projectDirectory': true,
   };
 
+  /// 默认对话回滚开关（方案 §9）：关闭时不上报、不执行 `dialog.dispatch`。
+  bool get dialogDefaultEngineEnabled =>
+      _capabilitySettings.dialogDefaultEngineEnabled;
+
   List<Map<String, dynamic>> _appInvokeActions() {
     return _prioritizeDialogueActions(<Map<String, dynamic>>[
-      _dialogDispatchAction(),
+      if (dialogDefaultEngineEnabled) _dialogDispatchAction(),
       for (final app in _invokeAppsForCurrentPlatform())
         for (final spec in app.invokes)
           <String, dynamic>{
@@ -1085,7 +1093,7 @@ class BotCapabilities {
         'app': <String, dynamic>{
           'type': 'string',
           'enum': <String>[
-            dialogAppId,
+            if (dialogDefaultEngineEnabled) dialogAppId,
             for (final app in _invokeAppsForCurrentPlatform()) app.id,
           ],
           'description': '要调用的应用 id，见工具说明中的可用动作',
@@ -1093,7 +1101,7 @@ class BotCapabilities {
         'action': <String, dynamic>{
           'type': 'string',
           'enum': <String>[
-            dialogDispatchActionId,
+            if (dialogDefaultEngineEnabled) dialogDispatchActionId,
             for (final app in _invokeAppsForCurrentPlatform())
               for (final spec in app.invokes) spec.id,
           ],
@@ -1489,6 +1497,13 @@ class BotCapabilities {
     final appId = (args['app'] as String? ?? '').trim();
     final actionId = (args['action'] as String? ?? '').trim();
     if (appId == dialogAppId && actionId == dialogDispatchActionId) {
+      if (!dialogDefaultEngineEnabled) {
+        return jsonEncode(<String, dynamic>{
+          'ok': false,
+          'reason': 'disabled',
+          'message': '默认对话能力已关闭（dialog.defaultEngine.enabled=false）',
+        });
+      }
       return _invokeDialogDispatch(args, context);
     }
     final rawArgs = args['args'];

@@ -25,6 +25,16 @@ class BotCapabilitySettings extends ChangeNotifier {
   static const String _fileName = 'bot_capabilities.json';
   static const int _version = 1;
 
+  /// 默认对话能力回滚开关（方案 §9）：默认开，显式写 false 即回到「可对话
+  /// 完全由账号订阅应用决定」的旧行为。
+  ///
+  /// 不在能力目录里，也不受 [forceAll] 影响：分身端没有开关界面，但显式
+  /// 关闭该键后仍必须尊重，否则回滚开关在分身端会失效。
+  static const String dialogDefaultEngineKey = 'dialog.defaultEngine.enabled';
+
+  bool get dialogDefaultEngineEnabled =>
+      _overrides[dialogDefaultEngineKey] ?? true;
+
   /// 用户显式改过的开关；值 `true` 表示打开，`false` 表示关闭。
   final Map<String, bool> _overrides = <String, bool>{};
 

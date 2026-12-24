@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'package:lgroup_app_core/app_core.dart';
 import 'package:lgroup_app_kit/composition/app_scope.dart';
 import 'package:lgroup_app_kit/core/app_confirm.dart';
 import 'package:lgroup_app_kit/core/app_feedback.dart';
@@ -2015,7 +2016,8 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
           '等它们连上聊天室后再试。';
     }
     final entries = <(ChatDeviceStatus, ComplexTaskReadinessInfo)>[
-      for (final device in online) (device, complexTaskReadinessOf(device)),
+      for (final device in online)
+        (device, complexTaskReadinessOf(device, hasDialogEngine: _hasDialogEngine)),
     ];
     final blocked = <(ChatDeviceStatus, ComplexTaskReadinessInfo)>[
       for (final entry in entries)
@@ -2503,6 +2505,38 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
           maxLength: 24,
           decoration: const InputDecoration(labelText: '群名称'),
         ),
+      if (_isCreate && !_hasDialogEngine)
+        Padding(
+          padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+          child: Container(
+            padding: const EdgeInsets.all(AppSpacing.sm),
+            decoration: BoxDecoration(
+              color: scheme.primaryContainer.withValues(alpha: 0.35),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: scheme.outlineVariant.withValues(alpha: 0.4),
+              ),
+            ),
+            child: Row(
+              children: <Widget>[
+                const Icon(Icons.info_outline, size: 18),
+                const SizedBox(width: AppSpacing.sm),
+                const Expanded(
+                  child: Text(
+                    '未启用对话引擎：当前账号还没有启用支持文本输入的智能应用，'
+                    '分身会返回「未启用对话引擎」提示。',
+                  ),
+                ),
+                TextButton(
+                  onPressed: _dialogEngineDefinitions.isEmpty
+                      ? null
+                      : _enableDefaultDialogEngine,
+                  child: const Text('一键启用对话引擎'),
+                ),
+              ],
+            ),
+          ),
+        ),
       DropdownButtonFormField<String>(
         initialValue: apps.any((app) => app.id == _appId) ? _appId : null,
         decoration: const InputDecoration(labelText: '应用（可选）'),
@@ -2552,6 +2586,39 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
       }
     }
     return false;
+  }
+
+  bool get _hasDialogEngine => hasDialogEngineOf(_subscribedApps);
+
+  /// 公共库中可作为默认对话引擎的智能应用定义。
+  List<AppDefinition> get _dialogEngineDefinitions {
+    final store = AppScope.maybeOf(context)?.appCatalog;
+    if (store == null) {
+      return const <AppDefinition>[];
+    }
+    return <AppDefinition>[
+      for (final definition in store.libraryLatest)
+        if (definition.kind.supportsSatelliteDialog &&
+            hasDialogEngineOf(<ManagedApp>[managedAppView(definition)]))
+          definition,
+    ];
+  }
+
+  Future<void> _enableDefaultDialogEngine() async {
+    final store = AppScope.maybeOf(context)?.appCatalog;
+    final definition = _dialogEngineDefinitions.firstOrNull;
+    if (store == null || definition == null) {
+      showGlobalAppMessage('当前没有可启用的对话引擎，请先在应用中心安装一个智能应用');
+      return;
+    }
+    try {
+      final ok = await store.subscribeAndSave(definition);
+      if (ok && mounted) {
+        showGlobalAppMessage('已启用对话引擎：${definition.name}');
+      }
+    } catch (error) {
+      showGlobalAppMessage('启用对话引擎失败：$error');
+    }
   }
 
   /// 应用显示名：已订阅应用里有就用中文名，没有就回落到 id。
