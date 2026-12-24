@@ -13,6 +13,7 @@ class WorkdayCalendarDataSource implements DashboardDataSource {
   WorkdayCalendarDataSource(this.service);
 
   static const String pointId = WorkdayCalendarService.sourceId;
+  static const String nextWorkdayMetricId = '$pointId.nextWorkday';
   static const String todayMetricId = '$pointId.today.isWorkday';
   static const String coverageMetricId = '$pointId.coverageEnd';
   static const String versionMetricId = '$pointId.dataVersion';
@@ -53,10 +54,18 @@ class WorkdayCalendarDataSource implements DashboardDataSource {
     return DashboardRefreshResult.success(
       message: workday ? '今天是工作日' : '今天是休息日',
       metrics: <String, DashboardMetric>{
+        nextWorkdayMetricId: DashboardMetric(
+          id: nextWorkdayMetricId,
+          label: '最近工作日',
+          text: _nextWorkdayText(),
+          status: DashboardMetricStatus.normal,
+          updatedAt: now,
+        ),
         todayMetricId: DashboardMetric(
           id: todayMetricId,
           label: '今天',
-          value: workday ? 1 : 0,
+          // 只给文案、不给数值：这是展示型指标，带 `value: 1` 会让通用卡片和
+          // 千里眼把它当数字渲染成一个孤零零的「1」。
           text: workday ? '工作日' : '休息日',
           status: DashboardMetricStatus.normal,
           updatedAt: now,
@@ -86,5 +95,24 @@ class WorkdayCalendarDataSource implements DashboardDataSource {
         ),
       },
     );
+  }
+
+  /// 面板主文案：距离当前最近的工作日（含今天）。
+  String _nextWorkdayText() {
+    final today = service.todayBeijing;
+    final next = service.nextWorkdayOnOrAfter(today);
+    if (next == null) {
+      return '暂无数据';
+    }
+    final weekday = workdayWeekdayLabel(next);
+    final days = next.difference(today).inDays;
+    if (days == 0) {
+      return '今天 · $weekday';
+    }
+    if (days == 1) {
+      return '明天 · $weekday';
+    }
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${two(next.month)}-${two(next.day)} $weekday · $days 天后';
   }
 }

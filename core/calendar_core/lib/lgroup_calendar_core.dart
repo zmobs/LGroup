@@ -17,6 +17,7 @@ export 'src/holiday_calendar.dart'
         HolidayDataSet,
         WeekdayWorkdayCalendar,
         WorkdayCalendar,
-        beijingDateKey;
+        beijingDateKey,
+        beijingOffset;
 export 'src/month_grid.dart'
     show CalendarMonth, CalendarMonthCell, buildCalendarMonth;

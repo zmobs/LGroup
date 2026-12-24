@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/design_tokens.dart';
+import '../../../../services/calendar/workday_calendar_service.dart';
 import '../../application/dashboard_service.dart';
 import '../../domain/dashboard_metric.dart';
 import '../../domain/dashboard_panel.dart';
+import '../workday_calendar_view.dart';
 import 'dashboard_metrics_dialog.dart';
 
 /// 插件贡献面板的统一卡片。
@@ -32,9 +34,12 @@ class DashboardMetricCard extends StatelessWidget {
         final worst = _worstStatus(metrics);
         final accent = _colorForStatus(worst, panel, scheme);
         final icon = panel.style.icon ?? panel.icon;
+        final openCalendar = panel.id == WorkdayCalendarService.sourceId;
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: metrics.length > 1
+          onTap: openCalendar
+              ? () => showWorkdayCalendarDialog(context)
+              : metrics.length > 1
               ? () => showDashboardMetricsDialog(
                   context,
                   panel: panel,
@@ -69,7 +74,7 @@ class DashboardMetricCard extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (metrics.length > 1)
+                    if (metrics.length > 1 && !openCalendar)
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 5,

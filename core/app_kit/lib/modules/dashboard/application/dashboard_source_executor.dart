@@ -35,13 +35,16 @@ class DashboardSourceExecutor implements ObservationExecutor {
   @override
   Future<ObservationSnapshot> fetch(ObservationPoint point) async {
     final result = await source.refresh();
+    final descriptors = <String, MetricDescriptor>{
+      for (final descriptor in point.metrics) descriptor.id: descriptor,
+    };
     final metrics = <String, MetricSample>{};
     DateTime? latest;
     for (final entry in result.metrics.entries) {
       final localId = entry.key.startsWith('${point.id}.')
           ? entry.key.substring(point.id.length + 1)
           : entry.key;
-      metrics[localId] = _sampleOf(entry.value);
+      metrics[localId] = _sampleOf(entry.value, descriptors[localId]);
       final updatedAt = entry.value.updatedAt;
       if (latest == null || updatedAt.isAfter(latest)) {
         latest = updatedAt;
@@ -57,12 +60,19 @@ class DashboardSourceExecutor implements ObservationExecutor {
     );
   }
 
-  static MetricSample _sampleOf(DashboardMetric metric) {
+  static MetricSample _sampleOf(
+    DashboardMetric metric,
+    MetricDescriptor? descriptor,
+  ) {
+    final text = metric.text;
     final value = metric.value;
+    // 文本型指标以文案为准：否则「工作日/休息日」会被同时携带的 1/0 盖成数字。
+    if (descriptor?.kind == MetricKind.text && text.isNotEmpty) {
+      return MetricSample.ofText(text);
+    }
     if (value != null) {
       return MetricSample.ofNumber(value);
     }
-    final text = metric.text;
     if (text.isNotEmpty) {
       return MetricSample.ofText(text);
     }

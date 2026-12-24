@@ -264,6 +264,50 @@ class WorkdayCalendarService extends ChangeNotifier {
 
   bool isWorkday(DateTime instant) => _data.isWorkday(instant);
 
+  /// 北京时间今天（本地零点的日期对象，字段即北京日期）。
+  DateTime get todayBeijing {
+    final wall = _clock().toUtc().add(beijingOffset);
+    return DateTime(wall.year, wall.month, wall.day);
+  }
+
+  /// 从 [from] 当天起找最近的工作日（含当天），最多向后找 400 天。
+  DateTime? nextWorkdayOnOrAfter(DateTime from) {
+    final base = DateTime.utc(from.year, from.month, from.day);
+    for (var offset = 0; offset <= 400; offset++) {
+      final day = base.add(Duration(days: offset));
+      if (_data.isWorkdayDate(day.year, day.month, day.day)) {
+        return DateTime(day.year, day.month, day.day);
+      }
+    }
+    return null;
+  }
+
+  /// 最近的工作日（含今天）；数据异常时返回 null。
+  DateTime? get nextWorkday => nextWorkdayOnOrAfter(todayBeijing);
+
+  /// 某个日期在数据包里的性质；超出覆盖范围时返回 null。
+  WorkdayDayKind? kindOnDate(DateTime date) {
+    if (!_data.coversDate(date.year, date.month, date.day)) {
+      return null;
+    }
+    final key = _dateKeyOf(date);
+    if (_data.workdays.contains(key)) {
+      return WorkdayDayKind.makeupWorkday;
+    }
+    if (_data.holidays.contains(key)) {
+      return WorkdayDayKind.holiday;
+    }
+    return _data.isWorkdayDate(date.year, date.month, date.day)
+        ? WorkdayDayKind.workday
+        : WorkdayDayKind.restDay;
+  }
+
+  static String _dateKeyOf(DateTime date) {
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${date.year.toString().padLeft(4, '0')}-${two(date.month)}-'
+        '${two(date.day)}';
+  }
+
   String get todayKey => beijingDateKey(DateTime.now());
 
   /// 下一个放假日；数据包没有放假日时返回 null。
@@ -343,6 +387,27 @@ class WorkdayCalendarService extends ChangeNotifier {
     }
     await temp.rename(target.path);
   }
+}
+
+/// 周一至周日的短标签。
+String workdayWeekdayLabel(DateTime date) {
+  const labels = <String>['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+  return labels[(date.weekday - DateTime.monday).clamp(0, 6)];
+}
+
+/// 日历视图里单日期的性质。
+enum WorkdayDayKind {
+  /// 正常工作（周一至周五，或数据包没有特殊标记）。
+  workday,
+
+  /// 周末休息。
+  restDay,
+
+  /// 法定节假日。
+  holiday,
+
+  /// 调休上班（法定休息日但需要上班）。
+  makeupWorkday,
 }
 
 class _SyncMeta {

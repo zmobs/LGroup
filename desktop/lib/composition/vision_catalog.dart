@@ -223,8 +223,14 @@ const Map<String, _MetricMeta> _metricMeta = <String, _MetricMeta>{
     bands: _quotaBands,
   ),
   // 内置法定工作日（workday_calendar_source.dart）
+  'builtin.workday.calendar.nextWorkday': _MetricMeta(
+    '最近工作日',
+    kind: MetricKind.text,
+    role: MetricRole.display,
+  ),
   'builtin.workday.calendar.today.isWorkday': _MetricMeta(
     '今天',
+    kind: MetricKind.text,
     role: MetricRole.display,
   ),
   'builtin.workday.calendar.coverageEnd': _MetricMeta(

@@ -4,8 +4,10 @@ import 'package:lgroup_vision_core/lgroup_vision_core.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../core/design_tokens.dart';
+import '../../../../services/calendar/workday_calendar_service.dart';
 import '../../../../services/plugins/plugin_catalog_service.dart';
 import '../application/vision_service.dart';
+import 'workday_calendar_view.dart';
 
 /// 观测点网格：数据大盘作为千里眼的 UI 层，按注册观测点逐格展示。
 ///
@@ -159,6 +161,12 @@ class _VisionPointCell extends StatelessWidget {
   }
 
   void _showMetricsDialog(BuildContext context) {
+    // 法定工作日的「指标」就是一张日历：点开按月查看工作日/节假日/调休，
+    // 比罗列几个字符串指标直观得多。
+    if (point.id == WorkdayCalendarService.sourceId) {
+      unawaited(showWorkdayCalendarDialog(context));
+      return;
+    }
     final scheme = Theme.of(context).colorScheme;
     final snapshot = vision.snapshotFor(point.id);
     final samples = snapshot?.metrics ?? const <String, MetricSample>{};

@@ -56,6 +56,11 @@ void main() {
     expect(service.version, '2026.1');
     expect(service.nextHoliday, holiday);
     expect(service.coverageEnd, coverageEnd);
+    expect(service.kindOnDate(DateTime.parse(holiday)), WorkdayDayKind.holiday);
+    expect(
+      service.kindOnDate(DateTime.parse(workday)),
+      WorkdayDayKind.makeupWorkday,
+    );
   });
 
   test('工作日观测点输出结果集', () async {
@@ -71,6 +76,20 @@ void main() {
       result.metrics[WorkdayCalendarDataSource.todayMetricId]?.text,
       anyOf('工作日', '休息日'),
     );
+    // 展示型指标不能同时带数值：否则通用卡片/千里眼会把它渲染成一个裸「1」。
+    expect(
+      result.metrics[WorkdayCalendarDataSource.todayMetricId]?.value,
+      isNull,
+    );
+    // 面板主指标是「最近的下一个工作日」，不是今天的布尔状态。
+    final next = result.metrics[WorkdayCalendarDataSource.nextWorkdayMetricId];
+    expect(next, isNotNull);
+    expect(next!.value, isNull);
+    expect(
+      next.text,
+      anyOf(contains('今天 · 周'), contains('天后'), contains('明天')),
+    );
+    expect(service.nextWorkdayOnOrAfter(service.todayBeijing), isNotNull);
     expect(
       result.metrics[WorkdayCalendarDataSource.versionMetricId]?.status.name,
       'warning',

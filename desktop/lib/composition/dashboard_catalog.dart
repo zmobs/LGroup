@@ -51,6 +51,7 @@ class DashboardCatalog {
       priority: -100,
       display: DashboardDisplayKind.text,
       metricIds: <String>[
+        WorkdayCalendarDataSource.nextWorkdayMetricId,
         WorkdayCalendarDataSource.todayMetricId,
         WorkdayCalendarDataSource.coverageMetricId,
         WorkdayCalendarDataSource.versionMetricId,
