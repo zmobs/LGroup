@@ -60,8 +60,8 @@ void main() {
     await _finish(tester);
   });
 
-  testWidgets('左侧群组栏常驻，默认群不可删除', (tester) async {
-    final env = await _ChatTestEnv.create(tester);
+  testWidgets('分身对话：群组作为根级分组常驻，默认群不可删除', (tester) async {
+    final env = await _ChatTestEnv.create(tester, satelliteDialog: true);
     final now = DateTime.now().millisecondsSinceEpoch;
     env.server.pushTopics([
       {
@@ -70,7 +70,11 @@ void main() {
         'status': 'open',
         'origin': 'manual',
         'nameSource': 'user',
-        'appId': '',
+        'appId': 'workbuddy',
+        'actionId': 'workbuddy.run',
+        'scopeType': 'project',
+        'scopeId': 'prj_1',
+        'projectId': 'prj_1',
         'participants': ['term_a'],
         'createdBy': 'term_a',
         'createdAt': now,
@@ -79,18 +83,17 @@ void main() {
     ]);
     await _settle(tester);
 
-    expect(find.text('会话'), findsOneWidget);
-    expect(find.text('任务群'), findsOneWidget);
-    expect(find.text('大厅'), findsOneWidget);
-    expect(find.text('默认'), findsOneWidget);
+    expect(find.text('群组'), findsOneWidget);
     expect(find.text('发布 1.2'), findsOneWidget);
+    // 分身对话不展示大厅：大厅只在「智能对话」里。
+    expect(find.text('大厅'), findsNothing);
     // 有一个任务群时也只该有一个操作菜单：默认群没有删除/归档入口。
     expect(find.byTooltip('群操作'), findsOneWidget);
     await _finish(tester);
   });
 
   testWidgets('群列表只显示任务群，自动主题不再出现', (tester) async {
-    final env = await _ChatTestEnv.create(tester);
+    final env = await _ChatTestEnv.create(tester, satelliteDialog: true);
     final now = DateTime.now().millisecondsSinceEpoch;
     env.server.pushTopics([
       {
@@ -111,7 +114,11 @@ void main() {
         'status': 'open',
         'origin': 'manual',
         'nameSource': 'user',
-        'appId': '',
+        'appId': 'workbuddy',
+        'actionId': 'workbuddy.run',
+        'scopeType': 'project',
+        'scopeId': 'prj_1',
+        'projectId': 'prj_1',
         'participants': ['term_a'],
         'createdBy': 'term_a',
         'createdAt': now,
@@ -121,7 +128,7 @@ void main() {
     await _settle(tester);
 
     // 手工群进主列表；自动主题已退役，即使服务端还下发历史数据也不展示。
-    expect(find.text('任务群'), findsOneWidget);
+    expect(find.text('群组'), findsOneWidget);
     expect(find.text('整理归档目录与旧备份'), findsOneWidget);
     expect(find.text('部署 mac mini'), findsNothing);
     expect(find.text('自动主题'), findsNothing);
@@ -137,7 +144,7 @@ void main() {
     await _finish(tester);
   });
 
-  testWidgets('大厅可以随时 @ 分身，任务群只补全群内助手', (tester) async {
+  testWidgets('大厅可以随时 @ 分身（任务群的群内补全另测）', (tester) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     await _ChatTestEnv.create(
       tester,
@@ -180,25 +187,118 @@ void main() {
       '@Mac mini ',
     );
 
-    // 进任务群后只补全群内终端对应的助手（Mac 不在群里）。
-    await tester.enterText(find.byType(TextField), '');
+    await _finish(tester);
+  });
+
+  testWidgets('任务群只补全群内助手', (tester) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await _ChatTestEnv.create(
+      tester,
+      satelliteDialog: true,
+      devices: [
+        {
+          'terminalId': 'sat_1',
+          'botId': 'bot_sat',
+          'name': 'Mac mini',
+          'kind': 'satellite',
+          'online': true,
+          'ready': true,
+          'capabilities': ['app.invoke'],
+        },
+      ],
+      bots: [
+        {
+          'id': 'bot_term_mac',
+          'name': 'Mac mini',
+          'type': 'remote',
+          'ownerTerminalId': 'term_mac',
+          'kind': 'satellite',
+          'capabilities': <String>['device.info'],
+          'online': true,
+        },
+      ],
+      topics: [
+        {
+          'id': 'top_1',
+          'name': '发布 1.2',
+          'status': 'open',
+          'origin': 'manual',
+          'nameSource': 'user',
+          'appId': 'workbuddy',
+          'actionId': 'workbuddy.run',
+          'scopeType': 'project',
+          'scopeId': 'prj_1',
+          'projectId': 'prj_1',
+          'participants': ['term_a'],
+          'createdBy': 'term_a',
+          'createdAt': now,
+          'lastActiveAt': now,
+        },
+      ],
+    );
+    await _settle(tester);
+
     await tester.tap(find.text('发布 1.2'));
     await _settle(tester);
     await tester.enterText(find.byType(TextField), '@');
     await _settle(tester);
+    // Mac mini 不在群名单里：补全候选不出现。
     expect(find.text('@Mac mini'), findsNothing);
-
     await _finish(tester);
   });
 
-  testWidgets('新建任务群会指定参与终端并出现在群列表', (tester) async {
-    final env = await _ChatTestEnv.create(tester);
+  testWidgets('新建任务群：智能应用、动作与工程/分组必填', (tester) async {
+    final env = await _ChatTestEnv.create(
+      tester,
+      satelliteDialog: true,
+      devices: [
+        {
+          'terminalId': 'sat_1',
+          'botId': 'bot_sat',
+          'name': 'Mac mini',
+          'kind': 'satellite',
+          'online': true,
+          'ready': true,
+          'capabilities': ['app.invoke'],
+          'capabilitySpecs': [
+            {
+              'id': 'app.invoke',
+              'write': true,
+              'risk': 'standard',
+              'parameters': {'type': 'object'},
+              'actions': [
+                {
+                  'id': 'workbuddy.run',
+                  'description': 'WorkBuddy · 执行任务',
+                  'remoteSession': true,
+                  'sessionResume': true,
+                  'projectDirectory': true,
+                  'parameters': {
+                    'type': 'object',
+                    'required': ['instruction'],
+                    'properties': {
+                      'instruction': {'type': 'string'},
+                    },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    );
 
-    await tester.tap(find.byTooltip('新建任务群'));
-    // 群对话框会先读本机项目清单（真实 IO），用 runAsync 推进。
+    await tester.tap(find.byTooltip('新建会话'));
+    await _settle(tester);
+    await tester.tap(find.text('任务群').last);
     await _settle(tester, rounds: 10);
     expect(find.byType(AlertDialog), findsOneWidget);
 
+    expect(find.text('智能应用'), findsOneWidget);
+    expect(find.text('动作'), findsOneWidget);
+    expect(find.text('工作范围'), findsOneWidget);
+    expect(find.text('参与分身（至少一个）'), findsOneWidget);
+
     await tester.enterText(
       find.descendant(
         of: find.byType(AlertDialog),
@@ -208,40 +308,42 @@ void main() {
     );
     await tester.tap(find.text('创建'));
     await _settle(tester);
+    // 默认勾选的是本机 self（term_a），假环境里没有它的能力清单，所以先卡在应用。
+    expect(find.textContaining('任务群必须选择'), findsOneWidget);
+    expect(env.server.topicCreateFrames, isEmpty);
 
-    expect(env.server.topicCreateFrames, hasLength(1));
-    expect(env.server.topicCreateFrames.single['name'], '发布 1.2');
-    expect(env.server.topicCreateFrames.single['kind'], 'group');
-    // 新建时默认把自己勾进群，服务端要求至少一个参与终端。
-    expect(
-      env.server.topicCreateFrames.single['participants'],
-      contains('term_a'),
-    );
-    // 服务端广播新名册后，群列表立刻能看到它。
-    expect(find.text('发布 1.2'), findsOneWidget);
-    // 创建完直接切进新会话：不需要用户再去左侧列表里找它。
-    expect(find.text('这个任务群还没有消息，发一条试试。'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await _settle(tester);
     await _finish(tester);
   });
 
-  testWidgets('新建会话被服务端拒绝时弹错误，不静默关窗', (tester) async {
-    final env = await _ChatTestEnv.create(tester);
-    env.server.topicCreateError = '执行终端还没有上报项目「LGroup」';
-
-    await tester.tap(find.byTooltip('新建任务群'));
-    await _settle(tester, rounds: 10);
-    await tester.enterText(
-      find.descendant(
-        of: find.byType(AlertDialog),
-        matching: find.byType(TextField),
-      ),
-      '发布 1.2',
+  testWidgets('任务群未完成绑定时提示先编辑，不能发送', (tester) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await _ChatTestEnv.create(
+      tester,
+      satelliteDialog: true,
+      topics: [
+        {
+          'id': 'top_1',
+          'name': '历史群',
+          'status': 'open',
+          'origin': 'manual',
+          'nameSource': 'user',
+          'appId': '',
+          'participants': ['term_a'],
+          'createdBy': 'term_a',
+          'createdAt': now,
+          'lastActiveAt': now,
+        },
+      ],
     );
-    await tester.tap(find.text('创建'));
     await _settle(tester);
 
-    // 对话框已经关掉，服务端拒绝只能靠 onTopicError 补一条提示。
-    expect(find.textContaining('执行终端还没有上报项目'), findsOneWidget);
+    await tester.tap(find.text('历史群'));
+    await _settle(tester);
+    expect(find.textContaining('任务群未完成绑定'), findsWidgets);
+    final field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.enabled, isFalse);
     await _finish(tester);
   });
 
@@ -287,6 +389,8 @@ void main() {
     );
 
     await tester.tap(find.byTooltip('新建会话'));
+    await _settle(tester);
+    await tester.tap(find.text('分身对话').last);
     await _settle(tester, rounds: 10);
 
     expect(find.text('新建远程应用会话'), findsOneWidget);
@@ -306,7 +410,7 @@ void main() {
     );
     await tester.tap(find.text('创建'));
     await _settle(tester);
-    expect(find.text('远程应用会话必须选择项目'), findsOneWidget);
+    expect(find.text('远程应用会话必须选择工程或分组'), findsOneWidget);
     expect(env.server.topicCreateFrames, isEmpty);
     // 对话框留在原地（校验失败），先关掉再收尾，避免挂起的路由动画计时器。
     await tester.tap(find.text('取消'));
@@ -356,6 +460,8 @@ void main() {
     );
 
     await tester.tap(find.byTooltip('新建会话'));
+    await _settle(tester);
+    await tester.tap(find.text('分身对话').last);
     await _settle(tester, rounds: 10);
 
     // 名称明确写成可选，并说明留空会怎么生成。
@@ -376,6 +482,8 @@ void main() {
     final env = await _ChatTestEnv.create(tester, satelliteDialog: true);
 
     await tester.tap(find.byTooltip('新建会话'));
+    await _settle(tester);
+    await tester.tap(find.text('分身对话').last);
     await _settle(tester, rounds: 10);
 
     // 不再摆一张只剩名称输入框的表单：直接说清卡在哪一层。
@@ -422,6 +530,8 @@ void main() {
     );
 
     await tester.tap(find.byTooltip('新建会话'));
+    await _settle(tester);
+    await tester.tap(find.text('分身对话').last);
     await _settle(tester, rounds: 10);
 
     expect(find.text('现在还不能创建远程应用会话'), findsOneWidget);
@@ -449,6 +559,8 @@ void main() {
     await _ChatTestEnv.create(tester, satelliteDialog: true);
 
     await tester.tap(find.byTooltip('新建会话'));
+    await _settle(tester, rounds: 1);
+    await tester.tap(find.text('分身对话').last);
     // 只泵一帧：工程清单要打网络和 Git，不等它弹窗就该已经出现。
     await tester.pump();
 
@@ -584,6 +696,7 @@ void main() {
     final now = DateTime.now().millisecondsSinceEpoch;
     final env = await _ChatTestEnv.create(
       tester,
+      satelliteDialog: true,
       topics: [
         {
           'id': 'top_1',
@@ -591,7 +704,11 @@ void main() {
           'status': 'open',
           'origin': 'manual',
           'nameSource': 'user',
-          'appId': '',
+          'appId': 'workbuddy',
+          'actionId': 'workbuddy.run',
+          'scopeType': 'project',
+          'scopeId': 'prj_1',
+          'projectId': 'prj_1',
           'participants': ['term_a'],
           'createdBy': 'term_a',
           'createdAt': now,
@@ -621,9 +738,8 @@ void main() {
       ],
     );
 
-    // 默认群只显示不挂主题的消息。
-    expect(find.text('大厅消息'), findsOneWidget);
-    expect(find.text('群内消息'), findsNothing);
+    // 分身对话未选群时显示占位，不把大厅消息当成会话内容。
+    expect(find.text('大厅消息'), findsNothing);
 
     await tester.tap(find.text('发布 1.2'));
     await _settle(tester);

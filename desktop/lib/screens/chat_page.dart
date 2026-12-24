@@ -1530,16 +1530,32 @@ class _ChatPageState extends State<ChatPage> {
 
   /// 分身对话里输入区被禁用的原因；null 表示可以正常发送。
   ///
-  /// 只对分身对话生效；智能对话的大厅 / 任务群不受影响。没有选中会话、
-  /// 或所属实例（本机 / 分身）离线时都禁用——宁可只读，也不要让消息发进
-  /// 没人执行的会话。
+  /// 只对分身对话生效；智能对话的大厅不受影响。没有选中会话、任务群未完成
+  /// 绑定、或所属执行目标全部离线时禁用——宁可只读，也不要让消息发进没人
+  /// 执行的会话。
   String? _composerBlockReason(ChatController service) {
     if (!widget.satelliteDialog) {
       return null;
     }
     final topic = service.activeGroup;
-    if (topic == null || !topic.isComplex) {
+    if (topic == null) {
       return '从左侧选择一个会话';
+    }
+    if (!topic.isComplex) {
+      if (topic.appId.isEmpty ||
+          topic.actionId.isEmpty ||
+          (topic.scopeType != 'project' && topic.scopeType != 'group')) {
+        return '任务群未完成绑定：请先在群菜单里编辑应用、动作与工程/分组';
+      }
+      final participants = topic.participants.toSet();
+      final selfId = service.self?.id ?? '';
+      final online =
+          (selfId.isNotEmpty && participants.contains(selfId)) ||
+          service.devices.any(
+            (device) =>
+                device.online && participants.contains(device.terminalId),
+          );
+      return online ? null : '群内分身均离线，仅可查看历史';
     }
     if (topic.instanceId.isEmpty) {
       return null;
@@ -2794,8 +2810,8 @@ class _ChatPageState extends State<ChatPage> {
       final hint = group == null
           ? '还没有消息，发一条试试。'
           : group.isComplex
-          ? '这个远程应用会话还没有消息；说一句，它会直接发给绑定的应用。'
-          : '这个任务群还没有消息，发一条试试。';
+          ? '这个分身对话还没有消息；说一句，它会直接发给绑定的应用。'
+          : '这个任务群还没有消息；发一句，会同时发给群内分身，@某分身可只发给它。';
       return Center(child: Text(hint, style: AppTextStyles.bodyMuted(scheme)));
     }
     final selfId = service.self?.id ?? service.credentials.terminalId;

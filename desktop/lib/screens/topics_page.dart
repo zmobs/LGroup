@@ -86,6 +86,9 @@ class _TopicsPageState extends State<TopicsPage> {
   /// 分身对话：已展开的「分身 × 应用」节点，key 为 `slotId::appId`。
   final Set<String> _expandedApps = <String>{};
 
+  /// 账号工程分组（含空分组）：群列表与表单显示分组名用。
+  List<TopicGroupOption> _groupOptions = const <TopicGroupOption>[];
+
   static const List<(String, String)> _filters = <(String, String)>[
     ('all', '全部'),
     ('open', '进行中'),
@@ -100,6 +103,7 @@ class _TopicsPageState extends State<TopicsPage> {
     if (widget.isActive && widget.service.isConnected) {
       widget.service.requestTopics();
     }
+    unawaited(_refreshGroupOptions());
   }
 
   @override
@@ -111,6 +115,24 @@ class _TopicsPageState extends State<TopicsPage> {
     }
     if (widget.isActive && !oldWidget.isActive && widget.service.isConnected) {
       widget.service.requestTopics();
+      unawaited(_refreshGroupOptions());
+    }
+  }
+
+  /// 读账号工程分组，只用于列表里显示分组名；失败不打扰用户。
+  Future<void> _refreshGroupOptions() async {
+    final loader = widget.loadGroupOptions;
+    if (loader == null) {
+      return;
+    }
+    try {
+      final groups = await loader();
+      if (!mounted) {
+        return;
+      }
+      setState(() => _groupOptions = groups);
+    } catch (_) {
+      // 清单读失败时列表回落到「分组已移除」，不打断当前会话。
     }
   }
 
@@ -176,16 +198,13 @@ class _TopicsPageState extends State<TopicsPage> {
 
   /// 导航形态：智能对话左侧的列表（satellite-dialog-design §2 v2）。
   ///
-  /// 只保留大厅与任务群；分身会话在独立模块「分身对话」里，按
-  /// 「分身 → 智能应用 → 会话」三级展示（见 [_buildSatelliteNavigation]）。
+  /// 只保留大厅；任务群与分身会话都在独立模块「分身对话」里：群组是根级
+  /// 分组，分身会话按「分身 → 智能应用 → 会话」三级展示。
   Widget _buildNavigation(BuildContext context) {
     if (widget.satelliteDialog) {
       return _buildSatelliteNavigation(context);
     }
     final scheme = Theme.of(context).colorScheme;
-    final groups = widget.service.topics
-        .where((topic) => !topic.isAuto && !topic.isComplex)
-        .toList(growable: false);
     final selected = widget.selectedTopicId;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -202,31 +221,16 @@ class _TopicsPageState extends State<TopicsPage> {
               Icon(Icons.forum_outlined, size: 16, color: scheme.primary),
               const SizedBox(width: AppSpacing.xs),
               Expanded(
-                child: Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        '会话',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: AppTextSizes.title,
-                          fontWeight: FontWeight.w700,
-                          color: scheme.onSurface,
-                        ),
-                      ),
-                    ),
-                    if (groups.isNotEmpty) ...[
-                      const SizedBox(width: AppSpacing.xs),
-                      _CountBadge(count: groups.length),
-                    ],
-                  ],
+                child: Text(
+                  '会话',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: AppTextSizes.title,
+                    fontWeight: FontWeight.w700,
+                    color: scheme.onSurface,
+                  ),
                 ),
-              ),
-              _CompactIconButton(
-                icon: Icons.add_rounded,
-                tooltip: '新建任务群',
-                onPressed: () => _showCreateDialog(ChatTopicKind.group),
               ),
               if (widget.onClose != null)
                 _CompactIconButton(
@@ -255,12 +259,7 @@ class _TopicsPageState extends State<TopicsPage> {
                 onTap: () => widget.onSelect?.call(null),
               ),
               const SizedBox(height: AppSpacing.md),
-              _SectionLabel(label: '任务群', count: groups.length),
-              if (groups.isEmpty)
-                const _GroupHint(text: '还没有任务群：点右上角 + 新建，指定参与终端。')
-              else
-                for (final topic in groups)
-                  _buildGroupTile(context, topic, selected),
+              const _GroupHint(text: '任务群与分身会话已移到「分身对话」：群组在顶部，分身会话按分身展开。'),
             ],
           ),
         ),
@@ -293,6 +292,9 @@ class _TopicsPageState extends State<TopicsPage> {
         if (!device.online) device,
     ]..sort((a, b) => a.name.compareTo(b.name));
     final smartApps = _smartApps(context);
+    final groups = widget.service.topics
+        .where((topic) => !topic.isAuto && !topic.isComplex)
+        .toList(growable: false);
     final byInstanceApp = <String, Map<String, List<ChatTopic>>>{};
     for (final topic in widget.service.topics) {
       if (!topic.isComplex || topic.instanceId.isEmpty) {
@@ -344,11 +346,7 @@ class _TopicsPageState extends State<TopicsPage> {
                   ],
                 ),
               ),
-              _CompactIconButton(
-                icon: Icons.add_rounded,
-                tooltip: '新建会话',
-                onPressed: () => _showTopicDialog(kind: ChatTopicKind.complex),
-              ),
+              _CreateTopicButton(onCreate: _showCreateDialog),
               if (widget.onClose != null)
                 _CompactIconButton(
                   icon: Icons.close_rounded,
@@ -367,6 +365,13 @@ class _TopicsPageState extends State<TopicsPage> {
               AppSpacing.sm,
             ),
             children: [
+              _SectionLabel(label: '群组', count: groups.length),
+              if (groups.isEmpty)
+                const _GroupHint(text: '还没有任务群：点右上角 + 新建，选择智能应用与参与分身。')
+              else
+                for (final topic in groups)
+                  _buildGroupTile(context, topic, selected),
+              const SizedBox(height: AppSpacing.md),
               if (local != null) ...[
                 const _SectionLabel(label: '本机'),
                 _buildSatelliteDevice(
@@ -749,9 +754,11 @@ class _TopicsPageState extends State<TopicsPage> {
       name: topic.name,
       subtitle: topic.isComplex
           ? '${_appLabel(topic.appId)} · '
-                '${_projectLabel(topic.projectId)} · '
+                '${_scopeLabel(topic)} · '
                 '最近活动 ${formatDateTime(topic.lastActive)}'
-          : '${topic.participants.length} 个终端 · 最近活动 '
+          : '${_appLabel(topic.appId)} · '
+                '${_scopeLabel(topic)} · '
+                '${topic.participants.length} 个分身 · 最近活动 '
                 '${formatDateTime(topic.lastActive)}',
       badge: runBadge.isNotEmpty ? runBadge : null,
       badgeActive: runActive,
@@ -772,12 +779,37 @@ class _TopicsPageState extends State<TopicsPage> {
         itemBuilder: (context) => <PopupMenuEntry<String>>[
           PopupMenuItem<String>(
             value: 'edit',
-            child: Text(topic.isComplex ? '编辑（终端 / 应用 / 项目）' : '编辑群（成员 / 项目）'),
+            child: Text(
+              topic.isComplex ? '编辑（终端 / 应用 / 范围）' : '编辑群（应用 / 动作 / 范围 / 成员）',
+            ),
           ),
           const PopupMenuItem<String>(value: 'archive', child: Text('归档（只读）')),
         ],
       ),
     );
+  }
+
+  /// 工作范围显示名：工程 / 分组 / 未绑定。
+  String _scopeLabel(ChatTopic topic) {
+    if (topic.scopeType == 'group') {
+      return '分组 ${_groupLabel(topic.scopeId)}';
+    }
+    if (topic.scopeType == 'project' || topic.projectId.isNotEmpty) {
+      return _projectLabel(topic.projectId);
+    }
+    return '未绑定工作范围';
+  }
+
+  String _groupLabel(String groupId) {
+    if (groupId.isEmpty) {
+      return '未绑定分组';
+    }
+    for (final group in _groupOptions) {
+      if (group.id == groupId) {
+        return group.name;
+      }
+    }
+    return '分组已移除';
   }
 
   /// 应用显示名：已订阅应用里有就用中文名，没有就回落到 id。
@@ -1444,7 +1476,7 @@ class _CreateTopicButton extends StatelessWidget {
             child: const ListTile(
               leading: Icon(Icons.groups_2_outlined),
               title: Text('任务群'),
-              subtitle: Text('多终端协作，@ 助手才派发'),
+              subtitle: Text('多台分身 + 一个智能应用 + 工程/分组，全员并行对话'),
             ),
           ),
           SimpleDialogOption(
@@ -1452,8 +1484,8 @@ class _CreateTopicButton extends StatelessWidget {
             onPressed: () => Navigator.pop(context, ChatTopicKind.complex),
             child: const ListTile(
               leading: Icon(Icons.task_alt_outlined),
-              title: Text('远程应用会话'),
-              subtitle: Text('一台分身 + 一个应用 + 一个项目，消息直达应用'),
+              title: Text('分身对话'),
+              subtitle: Text('一台分身 + 一个智能应用 + 工程/分组，消息直达应用'),
             ),
           ),
         ],
@@ -1467,7 +1499,7 @@ class _CreateTopicButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return IconButton(
-      tooltip: '新建',
+      tooltip: '新建会话',
       onPressed: () => _pick(context),
       icon: const Icon(Icons.add_comment_outlined, size: 18),
       padding: EdgeInsets.zero,
@@ -1795,11 +1827,11 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
   late String _appId = widget.existing?.appId ?? widget.initialAppId ?? '';
   late String _actionId = widget.existing?.actionId ?? '';
   late String _projectId = widget.existing?.projectId ?? '';
-  late String _scopeType = widget.existing?.scopeType.isNotEmpty == true
+  late String _scopeType =
+      widget.existing?.scopeType == 'group' ||
+          widget.existing?.scopeType == 'project'
       ? widget.existing!.scopeType
-      : widget.existing == null && widget.kind == ChatTopicKind.complex
-      ? 'project'
-      : (widget.existing?.projectId.isNotEmpty == true ? 'project' : '');
+      : 'project';
   late String _scopeId = widget.existing?.scopeId.isNotEmpty == true
       ? widget.existing!.scopeId
       : (widget.existing?.projectId ?? '');
@@ -1904,6 +1936,7 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
       setState(() {
         _options = options;
         _loadingOptions = false;
+        _normalizeGroup();
       });
     } catch (error, stackTrace) {
       AppLogger.instance.error(
@@ -1928,7 +1961,10 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
     try {
       final groups = await loader();
       if (mounted) {
-        setState(() => _groups = groups);
+        setState(() {
+          _groups = groups;
+          _normalizeGroup();
+        });
       }
     } catch (error, stackTrace) {
       AppLogger.instance.error(
@@ -2108,23 +2144,46 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
         '——${names.join('；')}。${advice.join(' ')}';
   }
 
-  /// 当前执行终端上可选的工程。
+  /// 当前可选的工程。
   ///
-  /// 远程应用会话：账号目录里有 presence 信息时只认「这台分身已下载」；
-  /// 旧服务端（没有清单）退回旧行为，避免升级期间无法创建。
+  /// 分身对话看唯一执行终端；任务群看全部参与分身：账号目录里有 presence
+  /// 信息时，只列每台都已下载的工程。旧服务端（没有清单）退回旧行为。
   List<TopicProjectOption> get _projectOptionsForTerminal {
     final selectable = _options.where((option) => option.selectable);
-    if (!_isComplex) {
+    if (_isComplex) {
+      return selectable
+          .where(
+            (option) => !option.fromCloud || option.isPresentOn(_terminalId),
+          )
+          .toList(growable: false);
+    }
+    if (_participants.isEmpty) {
       return selectable.toList(growable: false);
     }
     return selectable
-        .where((option) => !option.fromCloud || option.isPresentOn(_terminalId))
+        .where(
+          (option) =>
+              !option.fromCloud ||
+              _participants.every(
+                (terminalId) => option.isPresentOn(terminalId),
+              ),
+        )
         .toList(growable: false);
   }
 
-  /// 账号里有、但这台执行分身没下载的工程。
+  /// 账号里有、但执行目标没下载齐的工程。
   List<TopicProjectOption> get _missingProjectOptions {
-    if (!_isComplex) {
+    if (_isComplex) {
+      return _options
+          .where(
+            (option) =>
+                option.selectable &&
+                option.fromCloud &&
+                !option.isPresentOn(_terminalId),
+          )
+          .toList(growable: false);
+    }
+    if (_participants.isEmpty) {
       return const <TopicProjectOption>[];
     }
     return _options
@@ -2132,7 +2191,9 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
           (option) =>
               option.selectable &&
               option.fromCloud &&
-              !option.isPresentOn(_terminalId),
+              !_participants.every(
+                (terminalId) => option.isPresentOn(terminalId),
+              ),
         )
         .toList(growable: false);
   }
@@ -2543,10 +2604,132 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
     }
   }
 
+  /// 群成员在「当前已选参与分身」上可用的远程会话动作。
+  ///
+  /// 与分身对话同一套资格判定（`complexTaskReadinessOf` + `remoteAppSessionActionsOf`），
+  /// 但这里是并集；真正可选的应只保留每个成员都有的交集。
+  List<_ComplexActionOption> get _groupActionOptions {
+    if (_participants.isEmpty) {
+      return const <_ComplexActionOption>[];
+    }
+    final result = <_ComplexActionOption>[];
+    for (final device in widget.service.devices) {
+      if (!_participants.contains(device.terminalId)) {
+        continue;
+      }
+      if (!device.isSatellite && !widget.service.isLocalPrimaryDevice(device)) {
+        continue;
+      }
+      if (!complexTaskReadinessOf(device, requireOnline: false).isReady) {
+        continue;
+      }
+      for (final action in remoteAppSessionActionsOf(device)) {
+        final appId = action.id.split('.').first;
+        if (appId.isEmpty) {
+          continue;
+        }
+        result.add(
+          _ComplexActionOption(
+            terminalId: device.terminalId,
+            terminalName: device.name,
+            appId: appId,
+            actionId: action.id,
+            action: action,
+          ),
+        );
+      }
+    }
+    return result;
+  }
+
+  /// 所有已选参与分身都装了同一个应用时，这个应用才可绑定。
+  Set<String> get _groupCommonApps {
+    if (_participants.isEmpty) {
+      return const <String>{};
+    }
+    final options = _groupActionOptions;
+    Set<String>? common;
+    for (final terminalId in _participants) {
+      final apps = <String>{
+        for (final option in options)
+          if (option.terminalId == terminalId) option.appId,
+      };
+      common = common == null ? apps : common.intersection(apps);
+    }
+    return common ?? const <String>{};
+  }
+
+  /// 当前应用在每台参与分身上都存在的动作 id。
+  Set<String> get _groupCommonActionIds {
+    if (_participants.isEmpty || _appId.isEmpty) {
+      return const <String>{};
+    }
+    final options = _groupActionOptions;
+    Set<String>? common;
+    for (final terminalId in _participants) {
+      final actions = <String>{
+        for (final option in options)
+          if (option.terminalId == terminalId && option.appId == _appId)
+            option.actionId,
+      };
+      common = common == null ? actions : common.intersection(actions);
+    }
+    return common ?? const <String>{};
+  }
+
+  /// 没有可绑定动作的参与分身名称：表单里要点名提示。
+  List<String> get _groupMissingActionNames {
+    final options = _groupActionOptions;
+    final names = <String>[];
+    for (final terminalId in _participants) {
+      final ready = options.any((option) => option.terminalId == terminalId);
+      if (ready) {
+        continue;
+      }
+      final device = widget.service.devices
+          .where((item) => item.terminalId == terminalId)
+          .firstOrNull;
+      names.add(device?.name.isNotEmpty == true ? device!.name : terminalId);
+    }
+    return names;
+  }
+
+  /// 让群的「成员 → 应用 → 动作 → 工作范围」落在有效值上。
+  ///
+  /// 编辑时如果候选为空（分身离线导致能力清单暂缺），保留原值不动，
+  /// 避免一打开编辑就把绑定清掉。
+  void _normalizeGroup() {
+    final options = _groupActionOptions;
+    if (!_isCreate && options.isEmpty) {
+      return;
+    }
+    final apps = _groupCommonApps.toList()..sort();
+    if (!apps.contains(_appId)) {
+      _appId = apps.isEmpty ? '' : apps.first;
+    }
+    final actions = _groupCommonActionIds.toList()..sort();
+    if (!actions.contains(_actionId)) {
+      _actionId = actions.isEmpty ? '' : actions.first;
+    }
+    if (_isCreate) {
+      if (_scopeType == 'project') {
+        final projects = _projectOptionsForTerminal;
+        if (!projects.any((option) => option.projectId == _projectId)) {
+          _projectId = projects.isEmpty ? '' : projects.first.projectId;
+        }
+        _scopeId = _projectId;
+      } else if (_scopeType == 'group') {
+        final groups = _groups.where((group) => group.selectable).toList();
+        if (!groups.any((group) => group.id == _groupId)) {
+          _groupId = groups.isEmpty ? '' : groups.first.id;
+        }
+        _scopeId = _groupId;
+      }
+    }
+  }
+
   List<Widget> _buildGroupFields(BuildContext context) {
-    final apps = _subscribedApps
-        .where((app) => app.invokes.isNotEmpty)
-        .toList(growable: false);
+    _normalizeGroup();
     // 可选成员：本机接口里的设备 + 房间里的聊天成员 + 自己，按终端 id 去重。
     final terminals = <String, String>{};
     for (final device in widget.service.devices) {
@@ -2561,6 +2744,20 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
     if (self != null) {
       terminals.putIfAbsent(self.id, () => self.name);
     }
+    final commonApps = _groupCommonApps.toList()..sort();
+    final appIds = <String>{
+      ...commonApps,
+      if (_appId.isNotEmpty && !commonApps.contains(_appId) && !_isCreate)
+        _appId,
+    }.toList(growable: false);
+    final actionIds = <String>{
+      ..._groupCommonActionIds,
+      if (_actionId.isNotEmpty &&
+          !_groupCommonActionIds.contains(_actionId) &&
+          !_isCreate)
+        _actionId,
+    }.toList(growable: false);
+    final missingNames = _groupMissingActionNames;
     final scheme = Theme.of(context).colorScheme;
     return <Widget>[
       if (_isCreate)
@@ -2602,20 +2799,7 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
             ),
           ),
         ),
-      DropdownButtonFormField<String>(
-        initialValue: apps.any((app) => app.id == _appId) ? _appId : null,
-        decoration: const InputDecoration(labelText: '应用（可选）'),
-        items: <DropdownMenuItem<String>>[
-          const DropdownMenuItem<String>(value: '', child: Text('不绑定应用')),
-          for (final app in apps)
-            DropdownMenuItem<String>(value: app.id, child: Text(app.name)),
-        ],
-        onChanged: (value) => setState(() => _appId = value ?? ''),
-      ),
-      const SizedBox(height: AppSpacing.sm),
-      _buildProjectField(context),
-      const SizedBox(height: AppSpacing.md),
-      Text('参与终端（至少一个）', style: AppTextStyles.caption(scheme)),
+      Text('参与分身（至少一个）', style: AppTextStyles.caption(scheme)),
       const SizedBox(height: AppSpacing.xs),
       if (terminals.isEmpty)
         Text('还没有可用终端：请先让设备上的常驻代理连上', style: AppTextStyles.captionFaint(scheme))
@@ -2635,11 +2819,59 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
                     } else {
                       _participants.remove(entry.key);
                     }
+                    _normalizeGroup();
                   });
                 },
               ),
           ],
         ),
+      if (missingNames.isNotEmpty) ...[
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          '${missingNames.join('、')} 还没有可用的智能应用：先在该分身装好并开启对应应用，'
+          '或把它从群里移除。',
+          style: AppTextStyles.caption(scheme),
+        ),
+      ],
+      const SizedBox(height: AppSpacing.md),
+      DropdownButtonFormField<String>(
+        initialValue: appIds.contains(_appId) ? _appId : null,
+        isExpanded: true,
+        decoration: const InputDecoration(labelText: '智能应用'),
+        items: <DropdownMenuItem<String>>[
+          for (final appId in appIds)
+            DropdownMenuItem<String>(
+              value: appId,
+              child: Text(_appName(appId)),
+            ),
+        ],
+        onChanged: (value) => setState(() {
+          _appId = value ?? '';
+          _normalizeGroup();
+        }),
+      ),
+      const SizedBox(height: AppSpacing.sm),
+      DropdownButtonFormField<String>(
+        initialValue: actionIds.contains(_actionId) ? _actionId : null,
+        isExpanded: true,
+        decoration: const InputDecoration(labelText: '动作'),
+        items: <DropdownMenuItem<String>>[
+          for (final actionId in actionIds)
+            DropdownMenuItem<String>(
+              value: actionId,
+              child: Text(_actionLabel(actionId)),
+            ),
+        ],
+        onChanged: (value) => setState(() => _actionId = value ?? ''),
+      ),
+      const SizedBox(height: AppSpacing.sm),
+      _buildProjectField(context),
+      const SizedBox(height: AppSpacing.xs),
+      Text(
+        '每条消息都会作为指令，同时发给群内每台分身的这个动作；'
+        '@某分身 可以只发给它。',
+        style: AppTextStyles.caption(scheme),
+      ),
     ];
   }
 
@@ -2729,8 +2961,6 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
   Widget _buildProjectField(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final scopeEntries = <DropdownMenuItem<String>>[
-      if (!_isComplex)
-        const DropdownMenuItem<String>(value: '', child: Text('不绑定')),
       const DropdownMenuItem<String>(value: 'project', child: Text('绑定工程')),
       if (_groups.any((group) => group.selectable) || _scopeType == 'group')
         const DropdownMenuItem<String>(value: 'group', child: Text('绑定分组')),
@@ -2760,6 +2990,7 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
                 _groupId = '';
                 _scopeId = '';
               }
+              _normalizeGroup();
             });
           },
         ),
@@ -2805,10 +3036,7 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
   Widget _buildProjectPicker(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final available = _projectOptionsForTerminal;
-    final entries = <DropdownMenuItem<String>>[
-      if (!_isComplex)
-        const DropdownMenuItem<String>(value: '', child: Text('不绑定工程')),
-    ];
+    final entries = <DropdownMenuItem<String>>[];
     final seen = <String>{};
     for (final option in available) {
       if (!seen.add(option.projectId)) {
@@ -2826,9 +3054,9 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         DropdownButtonFormField<String>(
-          initialValue: hasValue ? _projectId : (_isComplex ? null : ''),
+          initialValue: hasValue ? _projectId : null,
           isExpanded: true,
-          decoration: InputDecoration(labelText: _isComplex ? '工程' : '工程（可选）'),
+          decoration: const InputDecoration(labelText: '工程'),
           items: entries,
           onChanged: (value) {
             if (value == null) {
@@ -2877,10 +3105,33 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
       return '以下工程该分身未下载：${missingNames.join('、')}'
           '（先在分身上克隆或添加）';
     }
-    if (_options.isEmpty) {
-      return '没有可绑定的项目：可以先不绑定，之后在本机项目里设置远程仓库再来加';
+    if (_scopeType == 'group') {
+      final group = _groups.where((item) => item.id == _groupId).firstOrNull;
+      if (group == null) {
+        return _groups.isEmpty ? '正在读取工程分组…' : '请选择一个工程分组：智能应用按整组查询或下载';
+      }
+      return '绑定分组「${group.name}」：应用可查询或下载整组；单工程操作仍需指定目标工程';
     }
-    return '任务群可以不绑定项目；绑定后任务会按远程地址在本机反查目录';
+    if (_options.isEmpty) {
+      return '没有可绑定的工程：任务群必须绑定一个账号里的工程';
+    }
+    final available = _projectOptionsForTerminal;
+    if (available.isEmpty) {
+      return _participants.isEmpty
+          ? '先选择参与分身，再挑选每台都已下载的工程'
+          : '参与分身还没有下载任何工程：先在分身上克隆或添加，再回来创建';
+    }
+    final missingNames = <String>[];
+    final missingIds = <String>{};
+    for (final option in _missingProjectOptions) {
+      if (missingIds.add(option.projectId)) {
+        missingNames.add(option.name);
+      }
+    }
+    if (missingNames.isEmpty) {
+      return '任务群必须绑定工程：每台参与分身都会按远程地址在本机反查目录';
+    }
+    return '以下工程有参与分身未下载：${missingNames.join('、')}（先在分身上克隆或添加）';
   }
 
   void _submit() {
@@ -2915,7 +3166,24 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
     } else if (!_isComplex && _isCreate && typedName.isEmpty) {
       reason = '请填写群名称';
     } else if (!_isComplex && _participants.isEmpty) {
-      reason = '请至少选择一个参与终端';
+      reason = '请至少选择一个参与分身';
+    } else if (!_isComplex && _appId.isEmpty) {
+      reason = '任务群必须选择智能应用';
+    } else if (!_isComplex && _actionId.isEmpty) {
+      reason = '任务群必须选择动作';
+    } else if (!_isComplex && _scopeType == 'project' && _loadingOptions) {
+      reason = '正在读取工程，请稍候再试';
+    } else if (!_isComplex && _scopeType == 'project' && _projectId.isEmpty) {
+      reason = '任务群必须选择工程';
+    } else if (!_isComplex && _scopeType == 'group' && _groupId.isEmpty) {
+      reason = '任务群必须选择工程分组';
+    } else if (!_isComplex &&
+        _scopeType == 'project' &&
+        _projectId.isNotEmpty &&
+        !_projectOptionsForTerminal.any(
+          (option) => option.projectId == _projectId,
+        )) {
+      reason = '有参与分身还没有下载该工程：先在分身上克隆或添加';
     } else {
       reason = '';
     }
@@ -2933,7 +3201,7 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
         name: name,
         kind: widget.kind,
         appId: _appId,
-        actionId: _isComplex ? _actionId : '',
+        actionId: _actionId,
         projectId: _scopeType == 'project' ? _projectId : '',
         scopeType: _scopeType,
         scopeId: _scopeType == 'group'
