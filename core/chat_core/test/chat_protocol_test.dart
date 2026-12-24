@@ -741,6 +741,21 @@ void main() {
       expect(frame['participants'], <String>['t2']);
     });
 
+    test('远程会话可绑定工程分组并上报稳定范围 id', () {
+      final frame = ChatProtocol.topicCreate(
+        name: '生态维护',
+        kind: ChatTopicKind.complex,
+        appId: 'opencode',
+        actionId: 'opencode.run',
+        scopeType: 'group',
+        scopeId: 'pg_1',
+        participants: <String>['t2'],
+      );
+      expect(frame['projectId'], '');
+      expect(frame['scopeType'], 'group');
+      expect(frame['scopeId'], 'pg_1');
+    });
+
     test('修改会话：只带需要改的字段', () {
       expect(
         ChatProtocol.topicUpdate(topicId: 'g1', actionId: 'workbuddy.run'),
@@ -796,6 +811,24 @@ void main() {
         'name': '旧会话',
       });
       expect(legacy!.invokeArgs, isEmpty);
+    });
+
+    test('主题解析保留分组范围，旧项目范围自动兼容', () {
+      final grouped = ChatTopic.tryParse(<String, dynamic>{
+        'id': 'tp_group',
+        'name': '分组会话',
+        'scopeType': 'group',
+        'scopeId': 'pg_1',
+      });
+      expect(grouped!.scopeType, 'group');
+      expect(grouped.scopeId, 'pg_1');
+
+      final legacy = ChatTopic.tryParse(<String, dynamic>{
+        'id': 'tp_project',
+        'name': '旧工程会话',
+        'projectId': 'pj_1',
+      });
+      expect(legacy!.projectId, 'pj_1');
     });
 
     test('复杂任务判定与执行终端', () {

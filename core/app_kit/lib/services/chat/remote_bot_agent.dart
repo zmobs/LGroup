@@ -2105,6 +2105,21 @@ class _DeviceAgentRun {
       }
       buffer.writeln('- 主题绑定了分身尚未下载的工程时解析会被拒；克隆请在大厅或未绑定工程的主题里发起。');
     }
+    if (request.accountProjectGroups.isNotEmpty) {
+      buffer
+        ..writeln()
+        ..writeln(
+          '账号里的工程分组（整组下载用 device_action 调 project.group.clone，传 groupId）：',
+        );
+      for (final group in request.accountProjectGroups) {
+        buffer.writeln(
+          '- ${group.name}（groupId: ${group.id}，${group.projectIds.length} 个工程）',
+        );
+      }
+      buffer.writeln(
+        '- 用户要求下载整个分组时优先用 project.group.clone，不要逐个调用 project.clone。',
+      );
+    }
     if (request.runtimePolicy.isNotEmpty) {
       buffer
         ..writeln()

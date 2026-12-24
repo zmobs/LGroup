@@ -14,6 +14,8 @@ const Map<String, String> kCanonicalCapabilityIds = <String, String>{
   'library.get': 'data.library.get',
   'project.list': 'runtime.project.list',
   'project.clone': 'runtime.project.clone',
+  'project.group.list': 'runtime.project.group.list',
+  'project.group.clone': 'runtime.project.group.clone',
   'git.status': 'runtime.git.status',
   // runtime 能力必须进 canonical 目录，否则远程派发会以「找不到描述符」被拒绝，
   // 等于把最敏感的能力留在目录之外（历史上的 fail-open 缺口）。

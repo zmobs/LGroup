@@ -6,6 +6,8 @@ RemoteBotParseRequest _request({
   List<ChatCapabilitySpec> capabilities = const <ChatCapabilitySpec>[],
   List<String> context = const <String>[],
   List<RemoteAccountProject> accountProjects = const <RemoteAccountProject>[],
+  List<RemoteAccountProjectGroup> accountProjectGroups =
+      const <RemoteAccountProjectGroup>[],
   String targetPlatform = '',
 }) {
   return RemoteBotParseRequest(
@@ -16,6 +18,7 @@ RemoteBotParseRequest _request({
     context: context,
     capabilities: capabilities,
     accountProjects: accountProjects,
+    accountProjectGroups: accountProjectGroups,
     targetPlatform: targetPlatform,
   );
 }
@@ -80,6 +83,30 @@ void main() {
       expect(messages.system, contains('LGroup（id: prj_1，别名：主力工程，分组：默认）：可克隆'));
       expect(messages.system, contains('notes（id: prj_2）：无远程地址，不可克隆'));
       expect(messages.system, contains('不要自己拼 git clone'));
+    });
+
+    test('账号分组目录提示整组下载动作与 groupId', () {
+      final messages = BotParsePrompts.build(
+        _request(
+          capabilities: const <ChatCapabilitySpec>[
+            ChatCapabilitySpec(
+              id: 'project.group.clone',
+              description: '下载整个工程分组',
+              write: true,
+            ),
+          ],
+          accountProjectGroups: const <RemoteAccountProjectGroup>[
+            RemoteAccountProjectGroup(
+              id: 'pg_1',
+              name: '生态',
+              projectIds: <String>['prj_1', 'prj_2'],
+            ),
+          ],
+        ),
+      );
+      expect(messages.system, contains('账号里的工程分组'));
+      expect(messages.system, contains('生态（groupId: pg_1，2 个工程）'));
+      expect(messages.system, contains('project.group.clone'));
     });
 
     test('元动作的子动作按条打印，各自带参数 Schema', () {

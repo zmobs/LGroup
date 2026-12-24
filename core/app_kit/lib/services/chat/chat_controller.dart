@@ -179,6 +179,8 @@ abstract interface class ChatController implements Listenable {
     String appId = '',
     String actionId = '',
     String projectId = '',
+    String scopeType = '',
+    String scopeId = '',
     List<String> participants = const <String>[],
     Map<String, dynamic> invokeArgs = const <String, dynamic>{},
   });
@@ -188,6 +190,8 @@ abstract interface class ChatController implements Listenable {
     String? appId,
     String? actionId,
     String? projectId,
+    String? scopeType,
+    String? scopeId,
     List<String>? participants,
     Map<String, dynamic>? invokeArgs,
   });

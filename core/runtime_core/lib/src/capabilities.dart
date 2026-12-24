@@ -28,6 +28,10 @@ class AgentCapabilityContext {
   const AgentCapabilityContext({
     this.topicId = '',
     this.projectId = '',
+    this.scopeType = '',
+    this.scopeId = '',
+    this.projectIds = const <String>[],
+    this.inventoryRev = 0,
     this.sessionId = '',
     this.approval = '',
     this.requesterId = '',
@@ -42,6 +46,10 @@ class AgentCapabilityContext {
 
   final String topicId;
   final String projectId;
+  final String scopeType;
+  final String scopeId;
+  final List<String> projectIds;
+  final int inventoryRev;
   final String sessionId;
   final String approval;
 

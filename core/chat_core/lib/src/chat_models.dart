@@ -1076,6 +1076,43 @@ class RemoteAccountProject {
   }
 }
 
+class RemoteAccountProjectGroup {
+  const RemoteAccountProjectGroup({
+    required this.id,
+    required this.name,
+    this.projectIds = const <String>[],
+  });
+
+  final String id;
+  final String name;
+  final List<String> projectIds;
+
+  static RemoteAccountProjectGroup? tryParse(Object? value) {
+    if (value is! Map) {
+      return null;
+    }
+    final id = value['id'];
+    final name = value['name'];
+    if (id is! String ||
+        id.trim().isEmpty ||
+        name is! String ||
+        name.trim().isEmpty) {
+      return null;
+    }
+    final rawIds = value['projectIds'];
+    return RemoteAccountProjectGroup(
+      id: id.trim(),
+      name: name.trim(),
+      projectIds: rawIds is List
+          ? <String>[
+              for (final item in rawIds)
+                if (item is String && item.trim().isNotEmpty) item.trim(),
+            ]
+          : const <String>[],
+    );
+  }
+}
+
 class RemoteBotParseRequest {
   const RemoteBotParseRequest({
     required this.parseId,
@@ -1085,6 +1122,7 @@ class RemoteBotParseRequest {
     this.context = const <String>[],
     this.capabilities = const <ChatCapabilitySpec>[],
     this.accountProjects = const <RemoteAccountProject>[],
+    this.accountProjectGroups = const <RemoteAccountProjectGroup>[],
     this.approvalMode = 'confirm',
     this.allowWriteAuto = false,
     this.allowMediumAuto = false,
@@ -1101,6 +1139,7 @@ class RemoteBotParseRequest {
 
   /// 主终端所属账号里的工程目录（只含 id / 名称 / 别名 / 分组 / 可克隆）。
   final List<RemoteAccountProject> accountProjects;
+  final List<RemoteAccountProjectGroup> accountProjectGroups;
 
   /// 目标设备所在平台；旧服务端不下发时为空串。
   final String targetPlatform;
@@ -1163,6 +1202,19 @@ class RemoteBotParseRequest {
         }
       }
     }
+    final accountProjectGroups = <RemoteAccountProjectGroup>[];
+    final rawGroups = map['accountProjectGroups'];
+    if (rawGroups is List) {
+      for (final item in rawGroups) {
+        final group = RemoteAccountProjectGroup.tryParse(item);
+        if (group != null) {
+          accountProjectGroups.add(group);
+        }
+        if (accountProjectGroups.length >= 50) {
+          break;
+        }
+      }
+    }
     return RemoteBotParseRequest(
       parseId: parseId,
       targetBotId: targetBotId,
@@ -1173,6 +1225,7 @@ class RemoteBotParseRequest {
       context: _stringList(map['context']),
       capabilities: specs,
       accountProjects: accountProjects,
+      accountProjectGroups: accountProjectGroups,
       approvalMode: map['approvalMode'] is String
           ? map['approvalMode'] as String
           : 'confirm',
@@ -2251,6 +2304,8 @@ class ChatTopic {
     this.run,
     this.actionId = '',
     this.projectId = '',
+    this.scopeType = '',
+    this.scopeId = '',
     this.participants = const <String>[],
     this.appSessionId = '',
     this.invokeArgs = const <String, dynamic>{},
@@ -2284,6 +2339,12 @@ class ChatTopic {
 
   /// 主题绑定的项目注册表 id；任务群可空，复杂任务必填。
   final String projectId;
+
+  /// 工作范围：'' / project / group。
+  final String scopeType;
+
+  /// 工作范围稳定 id；group 范围指向账号工程分组。
+  final String scopeId;
 
   /// 参与本主题的终端 id；非参与终端不能在该主题里 @ 机器人。
   ///
@@ -2348,6 +2409,8 @@ class ChatTopic {
       appId: _optionalString(map['appId']) ?? '',
       actionId: _optionalString(map['actionId']) ?? '',
       projectId: _optionalString(map['projectId']) ?? '',
+      scopeType: _optionalString(map['scopeType']) ?? '',
+      scopeId: _optionalString(map['scopeId']) ?? '',
       participants: _stringList(map['participants']),
       appSessionId: _optionalString(map['appSessionId']) ?? '',
       invokeArgs: Map<String, dynamic>.from(_jsonObject(map['invokeArgs'])),

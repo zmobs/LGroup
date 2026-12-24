@@ -530,6 +530,8 @@ abstract final class ChatProtocol {
     String appId = '',
     String actionId = '',
     String projectId = '',
+    String scopeType = '',
+    String scopeId = '',
     List<String> participants = const <String>[],
     Map<String, dynamic> invokeArgs = const <String, dynamic>{},
   }) {
@@ -540,6 +542,8 @@ abstract final class ChatProtocol {
       'appId': appId.trim(),
       'actionId': actionId.trim(),
       'projectId': projectId.trim(),
+      if (scopeType.isNotEmpty) 'scopeType': scopeType.trim(),
+      if (scopeId.isNotEmpty) 'scopeId': scopeId.trim(),
       'participants': participants,
       if (invokeArgs.isNotEmpty) 'invokeArgs': invokeArgs,
     };
@@ -551,6 +555,8 @@ abstract final class ChatProtocol {
     String? appId,
     String? actionId,
     String? projectId,
+    String? scopeType,
+    String? scopeId,
     List<String>? participants,
     Map<String, dynamic>? invokeArgs,
   }) {
@@ -560,6 +566,8 @@ abstract final class ChatProtocol {
       if (appId != null) 'appId': appId.trim(),
       if (actionId != null) 'actionId': actionId.trim(),
       if (projectId != null) 'projectId': projectId.trim(),
+      if (scopeType != null) 'scopeType': scopeType.trim(),
+      if (scopeId != null) 'scopeId': scopeId.trim(),
       'participants': ?participants,
       if (invokeArgs != null) 'invokeArgs': invokeArgs,
     };

@@ -2308,8 +2308,30 @@ class _ChatPageState extends State<ChatPage> {
         selectedTopicId: service.activeGroupId,
         onSelect: _switchGroup,
         loadProjectOptions: () => _loadTopicProjectOptions(service),
+        loadGroupOptions: () => _loadTopicGroupOptions(service),
       ),
     );
+  }
+
+  Future<List<TopicGroupOption>> _loadTopicGroupOptions(
+    ChatController service,
+  ) async {
+    final credentials = await _store.read();
+    final inventory = await _inventory.load(
+      refresh: true,
+      credentials: credentials,
+      maxAge: const Duration(seconds: 30),
+    );
+    return <TopicGroupOption>[
+      for (final group
+          in inventory?.projectGroups ?? const <CloudProjectGroup>[])
+        if (group.id.isNotEmpty)
+          TopicGroupOption(
+            id: group.id,
+            name: group.name,
+            projectIds: group.projectIds,
+          ),
+    ];
   }
 
   /// 主题创建/编辑时的项目选项：账号目录（含未下载的）+ 本机项目 + presence。

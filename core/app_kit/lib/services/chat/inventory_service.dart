@@ -21,6 +21,7 @@ class CloudProject {
     this.remoteUrl = '',
     this.alias = '',
     this.group = '',
+    this.groupId = '',
     this.cloneable = false,
     this.presentTerminals = const <String>{},
     this.sort = 0,
@@ -32,6 +33,7 @@ class CloudProject {
   final String remoteUrl;
   final String alias;
   final String group;
+  final String groupId;
   final int sort;
   final DateTime? updatedAt;
 
@@ -75,6 +77,7 @@ class CloudProject {
       remoteUrl: map['remoteUrl'] is String ? map['remoteUrl'] as String : '',
       alias: map['alias'] is String ? map['alias'] as String : '',
       group: map['grp'] is String ? map['grp'] as String : '',
+      groupId: map['groupId'] is String ? map['groupId'] as String : '',
       cloneable: map['cloneable'] == true,
       presentTerminals: presence,
       sort: map['sort'] is num ? (map['sort'] as num).toInt() : 0,
@@ -87,10 +90,17 @@ class CloudProject {
 
 /// 账号里的一个工程分组（名字 + 顺序，允许空分组）。
 class CloudProjectGroup {
-  const CloudProjectGroup({required this.name, this.sort = 0});
+  const CloudProjectGroup({
+    required this.name,
+    this.id = '',
+    this.sort = 0,
+    this.projectIds = const <String>[],
+  });
 
   final String name;
+  final String id;
   final int sort;
+  final List<String> projectIds;
 
   static CloudProjectGroup? tryParse(Object? value) {
     if (value is! Map) {
@@ -101,15 +111,29 @@ class CloudProjectGroup {
       return null;
     }
     final rawSort = value['sort'];
+    final projectIds = <String>[];
+    final rawProjects = value['projects'];
+    if (rawProjects is List) {
+      for (final item in rawProjects) {
+        final id = item is Map ? item['id'] : null;
+        if (id is String && id.isNotEmpty && !projectIds.contains(id)) {
+          projectIds.add(id);
+        }
+      }
+    }
     return CloudProjectGroup(
       name: rawName.trim(),
+      id: value['id'] is String ? value['id'] as String : '',
       sort: rawSort is num ? rawSort.toInt() : 0,
+      projectIds: projectIds,
     );
   }
 
   Map<String, Object?> toJson() => <String, Object?>{
+    if (id.isNotEmpty) 'id': id,
     'name': name,
     'sort': sort,
+    if (projectIds.isNotEmpty) 'projectIds': projectIds,
   };
 }
 
@@ -252,6 +276,25 @@ class CloudInventory {
         }
       }
     }
+    for (var index = 0; index < groups.length; index++) {
+      final group = groups[index];
+      if (group.projectIds.isNotEmpty) {
+        continue;
+      }
+      final members = <String>[
+        for (final project in projects)
+          if (project.groupId.isNotEmpty
+              ? project.groupId == group.id
+              : project.group == group.name)
+            project.id,
+      ];
+      groups[index] = CloudProjectGroup(
+        id: group.id,
+        name: group.name,
+        sort: group.sort,
+        projectIds: members,
+      );
+    }
     final apps = <CloudApp>[];
     final rawApps = map['apps'];
     if (rawApps is List) {
@@ -297,6 +340,7 @@ class CloudInventory {
           'remoteUrl': project.remoteUrl,
           'alias': project.alias,
           'grp': project.group,
+          if (project.groupId.isNotEmpty) 'groupId': project.groupId,
           'sort': project.sort,
           'cloneable': project.cloneable,
           if (project.updatedAt != null)

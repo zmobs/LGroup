@@ -128,6 +128,10 @@ class AgentTask {
     this.script = '',
     this.topicId = '',
     this.projectId = '',
+    this.scopeType = '',
+    this.scopeId = '',
+    this.projectIds = const <String>[],
+    this.inventoryRev = 0,
     this.appId = '',
     this.sessionId = '',
     this.approval = '',
@@ -157,6 +161,10 @@ class AgentTask {
 
   /// 主题绑定的工程 id；执行端按账号清单解析成本机目录。
   final String projectId;
+  final String scopeType;
+  final String scopeId;
+  final List<String> projectIds;
+  final int inventoryRev;
 
   /// 任务应用 id（远程应用会话）；普通结构化任务为空串。
   final String appId;
@@ -188,6 +196,7 @@ class AgentTask {
     String text(String key) =>
         map[key] is String ? (map[key] as String).trim() : '';
     final rawContext = map['context'];
+    final rawProjectIds = map['projectIds'];
     return AgentTask(
       taskId: taskId,
       stepId: rawStepId is String ? rawStepId.trim() : '',
@@ -200,6 +209,17 @@ class AgentTask {
       triggerMessageId: text('triggerMessageId'),
       topicId: text('topicId'),
       projectId: text('projectId'),
+      scopeType: text('scopeType'),
+      scopeId: text('scopeId'),
+      projectIds: rawProjectIds is List
+          ? <String>[
+              for (final item in rawProjectIds)
+                if (item is String && item.trim().isNotEmpty) item.trim(),
+            ]
+          : const <String>[],
+      inventoryRev: map['inventoryRev'] is num
+          ? (map['inventoryRev'] as num).toInt()
+          : 0,
       appId: text('appId'),
       sessionId: text('sessionId'),
       approval: text('approval'),

@@ -36,6 +36,7 @@ class TopicsPage extends StatefulWidget {
     this.compact = false,
     this.onClose,
     this.loadProjectOptions,
+    this.loadGroupOptions,
     this.navigation = false,
     this.satelliteDialog = false,
     this.selectedTopicId,
@@ -53,6 +54,9 @@ class TopicsPage extends StatefulWidget {
   ///
   /// 为空时项目下拉不可用。
   final Future<List<TopicProjectOption>> Function()? loadProjectOptions;
+
+  /// 账号工程分组选项来源。
+  final Future<List<TopicGroupOption>> Function()? loadGroupOptions;
 
   /// 导航形态：聊天室左侧的群组列表，点击只切换当前群，不显示时间线。
   final bool navigation;
@@ -1301,6 +1305,7 @@ class _TopicsPageState extends State<TopicsPage> {
         service: widget.service,
         options: const <TopicProjectOption>[],
         optionsLoader: widget.loadProjectOptions,
+        groupsLoader: widget.loadGroupOptions,
         kind: formKind,
         existing: topic,
         initialTerminalId: initialTerminalId,
@@ -1317,6 +1322,8 @@ class _TopicsPageState extends State<TopicsPage> {
         appId: result.appId,
         actionId: result.actionId,
         projectId: result.projectId,
+        scopeType: result.scopeType,
+        scopeId: result.scopeId,
         participants: result.participants,
         invokeArgs: result.invokeArgs,
       );
@@ -1326,6 +1333,8 @@ class _TopicsPageState extends State<TopicsPage> {
         appId: result.appId,
         actionId: result.actionId,
         projectId: result.projectId,
+        scopeType: result.scopeType,
+        scopeId: result.scopeId,
         participants: result.participants,
         invokeArgs: result.kind == ChatTopicKind.complex
             ? result.invokeArgs
@@ -1704,6 +1713,21 @@ class TopicProjectOption {
       terminalId.isNotEmpty && presentTerminals.contains(terminalId);
 }
 
+/// 账号工程分组选项；旧服务端没有稳定 id 时不可选。
+class TopicGroupOption {
+  const TopicGroupOption({
+    required this.id,
+    required this.name,
+    this.projectIds = const <String>[],
+  });
+
+  final String id;
+  final String name;
+  final List<String> projectIds;
+
+  bool get selectable => id.isNotEmpty;
+}
+
 class _TopicFormResult {
   const _TopicFormResult({
     required this.name,
@@ -1711,6 +1735,8 @@ class _TopicFormResult {
     required this.appId,
     required this.actionId,
     required this.projectId,
+    required this.scopeType,
+    required this.scopeId,
     required this.participants,
     this.invokeArgs = const <String, dynamic>{},
   });
@@ -1720,6 +1746,8 @@ class _TopicFormResult {
   final String appId;
   final String actionId;
   final String projectId;
+  final String scopeType;
+  final String scopeId;
   final List<String> participants;
   final Map<String, dynamic> invokeArgs;
 }
@@ -1736,6 +1764,7 @@ class _TopicFormDialog extends StatefulWidget {
     required this.kind,
     this.existing,
     this.optionsLoader,
+    this.groupsLoader,
     this.initialTerminalId,
     this.initialAppId,
   });
@@ -1753,6 +1782,7 @@ class _TopicFormDialog extends StatefulWidget {
 
   /// 工程选项的异步来源：给了就在弹窗打开后后台读，不阻塞弹窗出现。
   final Future<List<TopicProjectOption>> Function()? optionsLoader;
+  final Future<List<TopicGroupOption>> Function()? groupsLoader;
 
   @override
   State<_TopicFormDialog> createState() => _TopicFormDialogState();
@@ -1765,6 +1795,15 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
   late String _appId = widget.existing?.appId ?? widget.initialAppId ?? '';
   late String _actionId = widget.existing?.actionId ?? '';
   late String _projectId = widget.existing?.projectId ?? '';
+  late String _scopeType = widget.existing?.scopeType.isNotEmpty == true
+      ? widget.existing!.scopeType
+      : widget.existing == null && widget.kind == ChatTopicKind.complex
+      ? 'project'
+      : (widget.existing?.projectId.isNotEmpty == true ? 'project' : '');
+  late String _scopeId = widget.existing?.scopeId.isNotEmpty == true
+      ? widget.existing!.scopeId
+      : (widget.existing?.projectId ?? '');
+  late String _groupId = _scopeType == 'group' ? _scopeId : '';
   late final Map<String, dynamic> _invokeArgs = <String, dynamic>{
     ...?widget.existing?.invokeArgs,
   };
@@ -1783,6 +1822,7 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
 
   /// 工程选项：先空着，后台读回来再填。
   late List<TopicProjectOption> _options = widget.options;
+  late List<TopicGroupOption> _groups = const <TopicGroupOption>[];
 
   /// 工程选项还在读（要打网络和 Git）。
   bool _loadingOptions = false;
@@ -1807,6 +1847,10 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
     if (loader != null) {
       _loadingOptions = true;
       unawaited(_loadOptions(loader));
+    }
+    final groupsLoader = widget.groupsLoader;
+    if (groupsLoader != null) {
+      unawaited(_loadGroups(groupsLoader));
     }
   }
 
@@ -1875,6 +1919,24 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
         _loadingOptions = false;
         _optionsFailed = true;
       });
+    }
+  }
+
+  Future<void> _loadGroups(
+    Future<List<TopicGroupOption>> Function() loader,
+  ) async {
+    try {
+      final groups = await loader();
+      if (mounted) {
+        setState(() => _groups = groups);
+      }
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'Chat',
+        '读取工程分组选项失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
     }
   }
 
@@ -2017,7 +2079,10 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
     }
     final entries = <(ChatDeviceStatus, ComplexTaskReadinessInfo)>[
       for (final device in online)
-        (device, complexTaskReadinessOf(device, hasDialogEngine: _hasDialogEngine)),
+        (
+          device,
+          complexTaskReadinessOf(device, hasDialogEngine: _hasDialogEngine),
+        ),
     ];
     final blocked = <(ChatDeviceStatus, ComplexTaskReadinessInfo)>[
       for (final entry in entries)
@@ -2663,10 +2728,86 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
 
   Widget _buildProjectField(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final scopeEntries = <DropdownMenuItem<String>>[
+      if (!_isComplex)
+        const DropdownMenuItem<String>(value: '', child: Text('不绑定')),
+      const DropdownMenuItem<String>(value: 'project', child: Text('绑定工程')),
+      if (_groups.any((group) => group.selectable) || _scopeType == 'group')
+        const DropdownMenuItem<String>(value: 'group', child: Text('绑定分组')),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        DropdownButtonFormField<String>(
+          initialValue: _scopeType,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: '工作范围'),
+          items: scopeEntries,
+          onChanged: (value) {
+            if (value == null) {
+              return;
+            }
+            setState(() {
+              _scopeType = value;
+              if (value == 'group') {
+                _projectId = '';
+                _scopeId = _groupId;
+              } else if (value == 'project') {
+                _groupId = '';
+                _scopeId = _projectId;
+              } else {
+                _projectId = '';
+                _groupId = '';
+                _scopeId = '';
+              }
+            });
+          },
+        ),
+        if (_scopeType == 'group') ...<Widget>[
+          const SizedBox(height: AppSpacing.sm),
+          DropdownButtonFormField<String>(
+            initialValue: _groups.any((group) => group.id == _groupId)
+                ? _groupId
+                : null,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: '工程分组'),
+            items: <DropdownMenuItem<String>>[
+              for (final group in _groups)
+                if (group.selectable)
+                  DropdownMenuItem<String>(
+                    value: group.id,
+                    child: Text('${group.name}（${group.projectIds.length}）'),
+                  ),
+            ],
+            onChanged: (value) {
+              if (value == null) {
+                return;
+              }
+              setState(() {
+                _groupId = value;
+                _scopeId = value;
+              });
+            },
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            _groups.isEmpty ? '正在读取工程分组…' : '绑定后，智能应用可查询或下载整个分组；单工程操作仍需指定目标工程。',
+            style: AppTextStyles.caption(scheme),
+          ),
+        ] else if (_scopeType == 'project') ...<Widget>[
+          const SizedBox(height: AppSpacing.sm),
+          _buildProjectPicker(context),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildProjectPicker(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final available = _projectOptionsForTerminal;
     final entries = <DropdownMenuItem<String>>[
       if (!_isComplex)
-        const DropdownMenuItem<String>(value: '', child: Text('不绑定项目')),
+        const DropdownMenuItem<String>(value: '', child: Text('不绑定工程')),
     ];
     final seen = <String>{};
     for (final option in available) {
@@ -2687,13 +2828,16 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
         DropdownButtonFormField<String>(
           initialValue: hasValue ? _projectId : (_isComplex ? null : ''),
           isExpanded: true,
-          decoration: InputDecoration(labelText: _isComplex ? '项目' : '项目（可选）'),
+          decoration: InputDecoration(labelText: _isComplex ? '工程' : '工程（可选）'),
           items: entries,
           onChanged: (value) {
             if (value == null) {
               return;
             }
-            setState(() => _projectId = value);
+            setState(() {
+              _projectId = value;
+              _scopeId = value;
+            });
           },
         ),
         const SizedBox(height: AppSpacing.xs),
@@ -2744,20 +2888,24 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
         ? _name.text.trim()
         : (widget.existing?.name ?? '');
     final String reason;
-    if (_isComplex && _loadingOptions) {
+    if (_isComplex && _scopeType == 'project' && _loadingOptions) {
       // 远程应用会话必须绑工程：工程还在读就先别让用户点「创建」撞一个
       // 莫名其妙的「必须选择项目」。任务群的项目是可选的，不受影响。
       reason = '正在读取工程，请稍候再试';
     } else if (_complexMissingBinding) {
       if (_terminalId.isEmpty || _appId.isEmpty || _actionId.isEmpty) {
         reason = '远程应用会话必须选择执行终端、应用和动作';
-      } else if (_projectOptionsForTerminal.isEmpty &&
+      } else if (_scopeType == 'project' &&
+          _projectOptionsForTerminal.isEmpty &&
           _options.any((option) => option.selectable && option.fromCloud)) {
         reason = '执行分身还没有下载账号里的任何工程：先在分身上克隆或添加';
+      } else if (_scopeType == 'group' && _groupId.isEmpty) {
+        reason = '远程应用会话必须选择一个工程分组';
       } else {
-        reason = '远程应用会话必须选择项目';
+        reason = '远程应用会话必须选择工程或分组';
       }
     } else if (_isComplex &&
+        _scopeType == 'project' &&
         _projectId.isNotEmpty &&
         !_projectOptionsForTerminal.any(
           (option) => option.projectId == _projectId,
@@ -2786,7 +2934,13 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
         kind: widget.kind,
         appId: _appId,
         actionId: _isComplex ? _actionId : '',
-        projectId: _projectId,
+        projectId: _scopeType == 'project' ? _projectId : '',
+        scopeType: _scopeType,
+        scopeId: _scopeType == 'group'
+            ? _groupId
+            : _scopeType == 'project'
+            ? _projectId
+            : '',
         participants: _isComplex
             ? <String>[_terminalId]
             : _participants.toList(growable: false),
@@ -2803,7 +2957,9 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
       (_terminalId.isEmpty ||
           _appId.isEmpty ||
           _actionId.isEmpty ||
-          _projectId.isEmpty);
+          (_scopeType == 'project' && _projectId.isEmpty) ||
+          (_scopeType == 'group' && _groupId.isEmpty) ||
+          (_scopeType.isEmpty));
 
   /// 远程应用会话留空时的默认名称：`应用 · 项目`，撞名加序号。
   ///
@@ -2811,7 +2967,9 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
   /// 客户端生成：列表里直接显示「WorkBuddy · LGroup」比「新主题」有用得多。
   String _autoComplexName() => buildComplexTaskName(
     appName: _appName(_appId),
-    projectName: _projectName(_projectId),
+    projectName: _scopeType == 'group'
+        ? _groupName(_groupId)
+        : _projectName(_projectId),
     existingNames: <String>{
       for (final topic in widget.service.allTopics) topic.name,
     },
@@ -2830,6 +2988,15 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
     for (final project in widget.service.projects) {
       if (project.id == projectId) {
         return project.name;
+      }
+    }
+    return '';
+  }
+
+  String _groupName(String groupId) {
+    for (final group in _groups) {
+      if (group.id == groupId) {
+        return group.name;
       }
     }
     return '';
