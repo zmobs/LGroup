@@ -37,9 +37,25 @@ enum ComplexTaskReadiness {
 
 /// 判定结果：状态 + 界面短标签 + 可执行的下一步说明。
 class ComplexTaskReadinessInfo {
-  const ComplexTaskReadinessInfo(this.readiness);
+  const ComplexTaskReadinessInfo(
+    this.readiness, {
+    this.reportedActionCount = 0,
+    this.dialogueActionCount = 0,
+  });
 
   final ComplexTaskReadiness readiness;
+
+  /// `app.invoke` 上报的子动作总数；0 表示未上报或未知。
+  final int reportedActionCount;
+
+  /// 其中 `parameters.required` 包含 `instruction` 的动作数。
+  final int dialogueActionCount;
+
+  /// 没有文本输入参数的动作数。
+  int get withoutInstructionCount =>
+      reportedActionCount > dialogueActionCount
+          ? reportedActionCount - dialogueActionCount
+          : 0;
 
   bool get isReady => readiness == ComplexTaskReadiness.ready;
 
@@ -69,9 +85,12 @@ class ComplexTaskReadinessInfo {
     ComplexTaskReadiness.actionSpecsMissing =>
       '分身端或服务端版本过旧，没有转发动作清单；'
           '请把分身端与服务端都升级到支持远程应用会话的版本。',
-    ComplexTaskReadiness.instructionMissing =>
-      '这台设备上报的动作里没有可对话的动作；'
-          '需要在本机装好并对齐一个支持文本输入输出的 CLI 应用。',
+    ComplexTaskReadiness.instructionMissing => reportedActionCount > 0
+        ? '这台设备已上报 $reportedActionCount 个动作，其中 $dialogueActionCount 个带'
+            '文本输入（instruction），$withoutInstructionCount 个无文本输入；'
+            '需要在本机装好并对齐一个支持文本输入输出的 CLI 应用。'
+        : '这台设备上报的动作里没有可对话的动作；'
+            '需要在本机装好并对齐一个支持文本输入输出的 CLI 应用。',
     ComplexTaskReadiness.remoteSessionMissing =>
       '这台设备上报的动作没有声明适配远程应用会话；'
           '请升级分身端，确认 OpenCode / WorkBuddy 的动作带 remoteSession 标志。',
@@ -132,44 +151,43 @@ ComplexTaskReadinessInfo complexTaskReadinessOf(
           : ComplexTaskReadiness.appInvokeOff,
     );
   }
-  if (spec.actions.isEmpty) {
-    return const ComplexTaskReadinessInfo(
-      ComplexTaskReadiness.actionSpecsMissing,
-    );
-  }
   final instructionActions = <ChatCapabilityAction>[
     for (final action in spec.actions)
       if (action.required.contains('instruction')) action,
   ];
+
+  /// 诊断计数随每个判定结果一起返回，供界面展开「无可对话动作」等原因。
+  ComplexTaskReadinessInfo info(ComplexTaskReadiness readiness) =>
+      ComplexTaskReadinessInfo(
+        readiness,
+        reportedActionCount: spec.actions.length,
+        dialogueActionCount: instructionActions.length,
+      );
+
+  if (spec.actions.isEmpty) {
+    return info(ComplexTaskReadiness.actionSpecsMissing);
+  }
   if (instructionActions.isEmpty) {
-    return const ComplexTaskReadinessInfo(
-      ComplexTaskReadiness.instructionMissing,
-    );
+    return info(ComplexTaskReadiness.instructionMissing);
   }
   final remoteActions = <ChatCapabilityAction>[
     for (final action in instructionActions)
       if (action.remoteSession) action,
   ];
   if (remoteActions.isEmpty) {
-    return const ComplexTaskReadinessInfo(
-      ComplexTaskReadiness.remoteSessionMissing,
-    );
+    return info(ComplexTaskReadiness.remoteSessionMissing);
   }
   final resumeActions = <ChatCapabilityAction>[
     for (final action in remoteActions)
       if (action.sessionResume) action,
   ];
   if (resumeActions.isEmpty) {
-    return const ComplexTaskReadinessInfo(
-      ComplexTaskReadiness.sessionResumeMissing,
-    );
+    return info(ComplexTaskReadiness.sessionResumeMissing);
   }
   for (final action in resumeActions) {
     if (action.projectDirectory) {
-      return ComplexTaskReadinessInfo.ready;
+      return info(ComplexTaskReadiness.ready);
     }
   }
-  return const ComplexTaskReadinessInfo(
-    ComplexTaskReadiness.projectDirectoryMissing,
-  );
+  return info(ComplexTaskReadiness.projectDirectoryMissing);
 }

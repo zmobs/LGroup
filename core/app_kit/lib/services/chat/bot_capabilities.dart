@@ -797,6 +797,14 @@ class BotCapabilities {
     }
     final appId = '${args['app'] ?? ''}'.trim();
     final actionId = '${args['action'] ?? ''}'.trim();
+    if (appId == dialogAppId && actionId == dialogDispatchActionId) {
+      final instruction = '${_normalizeArgs(args['args'])['instruction'] ?? ''}'
+          .trim();
+      if (instruction.isEmpty) {
+        return '默认对话缺少必填参数：instruction。请把要它做的事说清楚再发一次。';
+      }
+      return null;
+    }
     final app = _botApps.findApp(appId);
     final spec = app?.invokeSpec(actionId);
     if (app == null || spec == null) {
@@ -941,7 +949,8 @@ class BotCapabilities {
 
   String _buildAppInvokeDescription() {
     final lines = <String>[
-      '调用已注册应用动作，各子动作必填参数：${_compactActionIndex(_appInvokeActions())}',
+      // 索引与上报的 actions 同序（可对话优先），压缩前缀与空括号以适配 240 字预算。
+      '应用动作必填参数：${_compactActionIndex(_appInvokeActions())}',
       '在本机调用一个已注册的外部应用动作。只能传 app + action + args，'
           '不能传路径或任意命令行；每次执行前必须由本机用户确认。'
           '应用未安装时返回 notInstalled，不会自动安装。',
@@ -968,8 +977,37 @@ class BotCapabilities {
   /// 准入先看应用类型：普通应用即使动作定义里误写了远程与会话标志，也不上报，
   /// 保证「远程分身对话只搭配智能应用」在执行端就收口。`kind` 来自签名的应用
   /// 定义，客户端不提供修改入口。
+  /// 默认对话子动作：不受应用订阅清单过滤，订阅清单只决定能选哪些引擎。
+  static const String dialogAppId = 'dialog';
+  static const String dialogDispatchActionId = 'dialog.dispatch';
+
+  static Map<String, dynamic> _dialogDispatchAction() => <String, dynamic>{
+    'id': dialogDispatchActionId,
+    'description':
+        '默认对话：按账号已启用的智能应用择优执行自然语言指令；'
+        '未启用对话引擎时返回 noDialogEngine 与可选引擎清单。',
+    'parameters': <String, dynamic>{
+      'type': 'object',
+      'properties': <String, dynamic>{
+        'instruction': <String, dynamic>{
+          'type': 'string',
+          'description': '要执行的自然语言指令',
+        },
+        'engine': <String, dynamic>{
+          'type': 'string',
+          'description': '可选：指定智能应用 id',
+        },
+      },
+      'required': <String>['instruction'],
+    },
+    'remoteSession': true,
+    'sessionResume': true,
+    'projectDirectory': true,
+  };
+
   List<Map<String, dynamic>> _appInvokeActions() {
-    return <Map<String, dynamic>>[
+    return _prioritizeDialogueActions(<Map<String, dynamic>>[
+      _dialogDispatchAction(),
       for (final app in _invokeAppsForCurrentPlatform())
         for (final spec in app.invokes)
           <String, dynamic>{
@@ -984,15 +1022,45 @@ class BotCapabilities {
                 app.kind.supportsSatelliteDialog &&
                 spec.supportsProjectDirectory,
           },
-    ];
+    ]);
   }
 
-  /// 「动作(必填参数)」索引：确保必填项在描述被截断之前就出现。
+  /// 服务端按上报顺序截断子动作（上限 12 条）：可对话动作优先，
+  /// 其次声明了 `remoteSession` 的动作，同优先级保持目录原顺序。
+  static List<Map<String, dynamic>> _prioritizeDialogueActions(
+    List<Map<String, dynamic>> actions,
+  ) {
+    int priorityOf(Map<String, dynamic> action) {
+      final parameters = action['parameters'];
+      final required = parameters is Map ? parameters['required'] : null;
+      if (required is List && required.contains('instruction')) return 0;
+      if (action['remoteSession'] == true) return 1;
+      return 2;
+    }
+
+    final order = <int>[for (var i = 0; i < actions.length; i++) i];
+    order.sort((a, b) {
+      final pa = priorityOf(actions[a]);
+      final pb = priorityOf(actions[b]);
+      return pa != pb ? pa.compareTo(pb) : a.compareTo(b);
+    });
+    return <Map<String, dynamic>>[for (final index in order) actions[index]];
+  }
+
+  /// 「必填参数 → 动作」紧凑索引：同必填项的动作合并声明，无必填项直接列名。
+  /// 确保必填项与动作 id 都落在服务端 240 字描述预算内（新增默认对话动作后更紧）。
   static String _compactActionIndex(List<Map<String, dynamic>> actions) {
+    final groups = <String, List<String>>{};
+    for (final action in actions) {
+      final required = _requiredKeysOf(action['parameters']);
+      groups.putIfAbsent(required, () => <String>[]).add('${action['id']}');
+    }
     return <String>[
-      for (final action in actions)
-        '${action['id']}(${_requiredKeysOf(action['parameters'])})',
-    ].join(' ');
+      for (final entry in groups.entries)
+        entry.key.isEmpty
+            ? entry.value.join(' ')
+            : '${entry.key}→${entry.value.join(' ')}',
+    ].join('；');
   }
 
   /// 从参数 Schema 里取必填键，按 `a,b` 拼接；没有必填项返回空串。
@@ -1017,6 +1085,7 @@ class BotCapabilities {
         'app': <String, dynamic>{
           'type': 'string',
           'enum': <String>[
+            dialogAppId,
             for (final app in _invokeAppsForCurrentPlatform()) app.id,
           ],
           'description': '要调用的应用 id，见工具说明中的可用动作',
@@ -1024,6 +1093,7 @@ class BotCapabilities {
         'action': <String, dynamic>{
           'type': 'string',
           'enum': <String>[
+            dialogDispatchActionId,
             for (final app in _invokeAppsForCurrentPlatform())
               for (final spec in app.invokes) spec.id,
           ],
@@ -1418,6 +1488,9 @@ class BotCapabilities {
 
     final appId = (args['app'] as String? ?? '').trim();
     final actionId = (args['action'] as String? ?? '').trim();
+    if (appId == dialogAppId && actionId == dialogDispatchActionId) {
+      return _invokeDialogDispatch(args, context);
+    }
     final rawArgs = args['args'];
     if (appId.isEmpty || actionId.isEmpty) {
       return jsonEncode(<String, dynamic>{
@@ -1521,6 +1594,71 @@ class BotCapabilities {
       // 面向会话的回复文本（按动作声明的输出格式提取）；提取不到不回传。
       if (result.reply.isNotEmpty) 'reply': result.reply,
     });
+  }
+
+  /// 默认对话执行：从已订阅的智能应用里择优，未订阅时返回结构化原因。
+  ///
+  /// 与 daemon 侧 `AppInvokeService._invokeDialogDispatch` 同源：订阅清单只决定
+  /// 「能选哪些引擎」，不决定「有没有对话能力」；确认卡片仍走 `app.invoke` 红线。
+  Future<String> _invokeDialogDispatch(
+    Map<String, dynamic> args,
+    _BotActionContext context,
+  ) async {
+    final inner = _normalizeArgs(args['args']);
+    final instruction = '${inner['instruction'] ?? ''}'.trim();
+    if (instruction.isEmpty) {
+      return jsonEncode(<String, dynamic>{
+        'ok': false,
+        'reason': 'invalidArguments',
+        'message': '请提供 instruction',
+      });
+    }
+    final requestedEngine = '${inner['engine'] ?? ''}'.trim();
+    final engines = <ManagedApp>[
+      for (final app in _invokeAppsForCurrentPlatform())
+        if (app.kind.supportsSatelliteDialog && app.invokes.isNotEmpty) app,
+    ];
+    final availableEngines = <String>[for (final app in engines) app.id];
+    ManagedApp? chosen;
+    if (requestedEngine.isNotEmpty) {
+      for (final app in engines) {
+        if (app.id == requestedEngine) {
+          chosen = app;
+          break;
+        }
+      }
+      if (chosen == null) {
+        return jsonEncode(<String, dynamic>{
+          'ok': false,
+          'reason': 'noDialogEngine',
+          'message': '账号未启用对话引擎 $requestedEngine；请在「应用」页启用后再试',
+          'engines': availableEngines,
+        });
+      }
+    } else if (engines.isNotEmpty) {
+      chosen = engines.first;
+    }
+    if (chosen == null) {
+      return jsonEncode(<String, dynamic>{
+        'ok': false,
+        'reason': 'noDialogEngine',
+        'message': '本机未启用任何对话引擎；请在「应用」页启用一个智能应用'
+            '（${availableEngines.join(' / ')}）后再试',
+        'engines': availableEngines,
+      });
+    }
+    final spec = chosen.invokes.firstWhere(
+      (item) {
+        final required = item.parameters['required'];
+        return required is List && required.contains('instruction');
+      },
+      orElse: () => chosen!.invokes.first,
+    );
+    return _invokeApp(<String, dynamic>{
+      'app': chosen.id,
+      'action': spec.id,
+      'args': <String, dynamic>{'instruction': instruction},
+    }, context);
   }
 
   /// 插件动作说明由注册表生成：新增动作只改一处，不会出现「说明里有、实现里没有」。

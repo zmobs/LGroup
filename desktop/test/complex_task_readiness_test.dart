@@ -103,4 +103,69 @@ void main() {
       isEmpty,
     );
   });
+
+  test('无可对话动作时给出已上报动作数与文本输入诊断', () {
+    final withoutInstruction = action(instruction: false);
+    final twoActions = ChatDeviceStatus(
+      terminalId: 'sat_1',
+      botId: 'bot_1',
+      name: 'Mac mini',
+      kind: ChatDeviceKind.satellite,
+      online: true,
+      capabilities: <String>['app.invoke'],
+      capabilitySpecs: <ChatCapabilitySpec>[
+        ChatCapabilitySpec(
+          id: 'app.invoke',
+          write: true,
+          parameters: <String, dynamic>{'type': 'object'},
+          actions: <ChatCapabilityAction>[
+            withoutInstruction,
+            ChatCapabilityAction(
+              id: 'rustdesk.connect',
+              parameters: <String, dynamic>{
+                'type': 'object',
+                'required': <String>['peerId'],
+              },
+            ),
+          ],
+        ),
+      ],
+    );
+    final info = complexTaskReadinessOf(twoActions);
+    expect(info.readiness, ComplexTaskReadiness.instructionMissing);
+    expect(info.reportedActionCount, 2);
+    expect(info.dialogueActionCount, 0);
+    expect(info.withoutInstructionCount, 2);
+    expect(info.advice, contains('已上报 2 个动作'));
+    expect(info.advice, contains('0 个带文本输入'));
+    expect(info.advice, contains('2 个无文本输入'));
+
+    final ready = complexTaskReadinessOf(device(action()));
+    expect(ready.reportedActionCount, 1);
+    expect(ready.dialogueActionCount, 1);
+    expect(ready.withoutInstructionCount, 0);
+  });
+
+  test('默认对话动作 dialog.dispatch 单独即可满足就绪判定', () {
+    final defaultDialog = ChatCapabilityAction(
+      id: 'dialog.dispatch',
+      parameters: <String, dynamic>{
+        'type': 'object',
+        'properties': <String, dynamic>{
+          'instruction': <String, dynamic>{'type': 'string'},
+        },
+        'required': <String>['instruction'],
+      },
+      remoteSession: true,
+      sessionResume: true,
+      projectDirectory: true,
+    );
+    final info = complexTaskReadinessOf(device(defaultDialog));
+    expect(info.isReady, isTrue);
+    expect(info.reportedActionCount, 1);
+    expect(info.dialogueActionCount, 1);
+    expect(remoteAppSessionActionsOf(device(defaultDialog)), <ChatCapabilityAction>[
+      defaultDialog,
+    ]);
+  });
 }

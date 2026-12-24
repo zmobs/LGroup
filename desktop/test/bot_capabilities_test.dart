@@ -80,6 +80,7 @@ void main() {
     LaunchTargetStore? launchTargets,
     SystemUrlOpener? urlOpener,
     AppLaunchRunner? appLauncher,
+    Iterable<ManagedApp> Function()? appCatalogProvider,
   }) => BotCapabilities(
     dataDirectory: dataDirectory,
     backupServiceProvider: backup,
@@ -90,7 +91,7 @@ void main() {
     taskRegistry: registry ?? DeviceTaskRegistry(taskCenter: taskCenter),
     appInvocation: appInvocation,
     appRegistry: appRegistry,
-    appCatalogProvider: () => testCatalog(),
+    appCatalogProvider: appCatalogProvider ?? (() => testCatalog()),
     githubRepos: githubRepos,
     powerController: powerController,
     launchTargets: launchTargets,
@@ -1388,6 +1389,97 @@ void main() {
         }
       }
     }
+  });
+
+  test('app.invoke 子动作按可对话优先排序，服务端 12 条截断不挤掉智能应用', () async {
+    final capabilities = build(settings: await appInvokeEnabled());
+    final appInvoke = capabilities.specs.firstWhere(
+      (item) => item['id'] == 'app.invoke',
+    );
+    final actions = (appInvoke['actions'] as List).cast<Map>();
+    bool hasInstruction(Map action) {
+      final parameters = action['parameters'];
+      final required = parameters is Map ? parameters['required'] : null;
+      return required is List && required.contains('instruction');
+    }
+
+    final dialogueIds = <String>[
+      for (final action in actions)
+        if (hasInstruction(action)) '${action['id']}',
+    ];
+    expect(dialogueIds, isNotEmpty);
+    expect(
+      actions.take(dialogueIds.length).map((item) => item['id']).toList(),
+      dialogueIds,
+    );
+    expect(
+      actions.take(12).map((item) => item['id']).toList(),
+      containsAll(dialogueIds),
+    );
+  });
+
+  test('默认对话子动作始终上报且排在最前，不受订阅清单过滤', () async {
+    final capabilities = build(
+      settings: await appInvokeEnabled(),
+      appCatalogProvider: () => const <ManagedApp>[],
+    );
+    final appInvoke = capabilities.specs.firstWhere(
+      (item) => item['id'] == 'app.invoke',
+    );
+    final actions = (appInvoke['actions'] as List).cast<Map>();
+    expect(actions.first['id'], 'dialog.dispatch');
+    final dialog = actions.first;
+    expect(dialog['remoteSession'], isTrue);
+    expect(dialog['sessionResume'], isTrue);
+    expect(dialog['projectDirectory'], isTrue);
+    expect((dialog['parameters'] as Map)['required'], <String>['instruction']);
+  });
+
+  test('默认对话按已订阅智能应用择优执行，无引擎时返回 noDialogEngine', () async {
+    final tool = build(
+      settings: await appInvokeEnabled(),
+      appInvocation: invocationService(),
+      writeConfirmer: (_) async => true,
+    ).toolsFor(appInvokeBot(), requesterId: 'term_win').single;
+
+    final invalid = jsonDecode(
+      await tool.execute(<String, dynamic>{
+        'app': 'dialog',
+        'action': 'dialog.dispatch',
+        'args': <String, dynamic>{},
+      }, service),
+    ) as Map;
+    expect(invalid['reason'], 'invalidArguments');
+
+    final decoded = jsonDecode(
+      await tool.execute(<String, dynamic>{
+        'app': 'dialog',
+        'action': 'dialog.dispatch',
+        'args': <String, dynamic>{'instruction': '总结当前工程'},
+      }, service),
+    ) as Map;
+    expect(decoded['ok'], isTrue);
+    expect(
+      <String>['opencode', 'workbuddy', 'qodercn', 'traecli'],
+      contains(decoded['app']),
+    );
+
+    final emptyCatalogTool = build(
+      settings: await appInvokeEnabled(),
+      appInvocation: invocationService(),
+      appCatalogProvider: () => const <ManagedApp>[],
+      writeConfirmer: (_) async => true,
+    ).toolsFor(appInvokeBot()).single;
+    final noEngine = jsonDecode(
+      await emptyCatalogTool.execute(<String, dynamic>{
+        'app': 'dialog',
+        'action': 'dialog.dispatch',
+        'args': <String, dynamic>{'instruction': '总结当前工程'},
+      }, service),
+    ) as Map;
+    expect(noEngine['ok'], isFalse);
+    expect(noEngine['reason'], 'noDialogEngine');
+    expect(noEngine['engines'], <String>[]);
   });
 
   test('app.invoke 与 plugin.invoke 上报子动作清单，参数仍以 Schema 为准', () async {

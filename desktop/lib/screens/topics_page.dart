@@ -2556,6 +2556,9 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
 
   /// 应用显示名：已订阅应用里有就用中文名，没有就回落到 id。
   String _appName(String appId) {
+    if (appId == 'dialog') {
+      return '默认对话';
+    }
     for (final app in _subscribedApps) {
       if (app.id == appId) {
         return app.name;
@@ -2578,6 +2581,9 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
   ///
   /// 直接把 `workbuddy.run` 摆在列表里，用户看不出这个动作要干什么。
   String _actionLabel(String actionId) {
+    if (actionId == 'dialog.dispatch') {
+      return '默认对话（自动择优引擎）';
+    }
     for (final app in _subscribedApps) {
       for (final spec in app.invokes) {
         if (spec.id == actionId) {
