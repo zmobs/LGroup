@@ -124,6 +124,10 @@ abstract final class AppCatalog {
         return AppInstallStatus(installed: true, location: found);
       }
     }
+    final registered = await _fromWindowsRegistry(app, spec);
+    if (registered != null) {
+      return AppInstallStatus(installed: true, location: registered);
+    }
     return const AppInstallStatus(installed: false);
   }
 
@@ -156,9 +160,12 @@ abstract final class AppCatalog {
       }
     }
     if (app.pathCommand.isNotEmpty) {
-      return _fromPath(app.pathCommand);
+      final found = await _fromPath(app.pathCommand);
+      if (found != null) {
+        return found;
+      }
     }
-    return null;
+    return spec == null ? null : _fromWindowsRegistry(app, spec);
   }
 
   /// 启动一个已声明 `launchable` 的应用；只接受应用 id，不接受路径或命令。
@@ -215,9 +222,61 @@ abstract final class AppCatalog {
       }
     }
     if (app.pathCommand.isNotEmpty) {
-      return _fromPath(app.pathCommand);
+      final found = await _fromPath(app.pathCommand);
+      if (found != null) {
+        return found;
+      }
     }
-    return null;
+    return _fromWindowsRegistry(app, spec);
+  }
+
+  /// Windows 兜底：从卸载登记（DisplayIcon / InstallLocation）与 App Paths 里
+  /// 找可执行文件。
+  ///
+  /// 安装器允许用户改安装目录（例如 WorkBuddy 装到 `D:\...\Programs\WorkBuddy`），
+  /// 这类安装既不在定义里的 `%LOCALAPPDATA%` 路径下、也没进 PATH，只靠固定路径
+  /// 会误报「未安装」。登记表只用于「其它方式都找不到」时兜底，不会覆盖 PATH。
+  static Future<String?> _fromWindowsRegistry(
+    ManagedApp app,
+    AppPlatformSpec spec,
+  ) async {
+    if (!Platform.isWindows) {
+      return null;
+    }
+    final names = _expectedWindowsExeNames(app, spec);
+    if (names.isEmpty) {
+      return null;
+    }
+    return _WindowsInstallIndex.find(names);
+  }
+
+  /// 应用可能落地的可执行文件名（小写）：来自定义路径、PATH 命令与进程名。
+  static Set<String> _expectedWindowsExeNames(
+    ManagedApp app,
+    AppPlatformSpec spec,
+  ) {
+    final names = <String>{};
+    void addName(String raw) {
+      final value = raw.trim();
+      if (value.isEmpty) {
+        return;
+      }
+      final base = p.basename(value).toLowerCase();
+      if (base.isEmpty) {
+        return;
+      }
+      names.add(base);
+      if (!base.contains('.')) {
+        names.add('$base.exe');
+      }
+    }
+
+    for (final raw in spec.detectPaths) {
+      addName(raw);
+    }
+    addName(app.pathCommand);
+    addName(app.processName);
+    return names;
   }
 
   static Future<void> _defaultLauncher(
@@ -289,6 +348,8 @@ abstract final class AppCatalog {
   }
 
   /// 展开 `%VAR%` 与 `~`；扩展不了的变量保留原样（随后探测自然失败）。
+  static String expandPath(String raw) => _expandPath(raw);
+
   static String _expandPath(String raw) {
     var value = raw.trim();
     if (value.isEmpty) {
@@ -318,5 +379,250 @@ abstract final class AppCatalog {
       }
     }
     return null;
+  }
+}
+
+/// Windows 卸载登记里一条记录的定位信息。
+class _WindowsInstallEntry {
+  const _WindowsInstallEntry({this.displayIcon, this.installLocation});
+
+  final String? displayIcon;
+  final String? installLocation;
+}
+
+/// Windows 安装登记表索引：把「可执行文件名 → 绝对路径」缓存一小段时间，
+/// 避免每次刷新都重新扫注册表。并发调用共享同一次扫描。
+abstract final class _WindowsInstallIndex {
+  static const Duration _ttl = Duration(seconds: 30);
+
+  static const List<String> _uninstallRoots = <String>[
+    r'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall',
+    r'HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall',
+    r'HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall',
+  ];
+
+  static const List<String> _appPathRoots = <String>[
+    r'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths',
+    r'HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\App Paths',
+    r'HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths',
+  ];
+
+  static DateTime? _expiresAt;
+  static Future<void>? _inflight;
+  static List<_WindowsInstallEntry> _entries = const <_WindowsInstallEntry>[];
+  static Map<String, String> _appPaths = const <String, String>{};
+
+  static Future<String?> find(Set<String> exeNames) async {
+    await _ensureFresh();
+    for (final name in exeNames) {
+      final hit = _appPaths[name];
+      if (hit != null && File(hit).existsSync()) {
+        return hit;
+      }
+    }
+    for (final entry in _entries) {
+      final icon = entry.displayIcon;
+      if (icon == null) {
+        continue;
+      }
+      if (!exeNames.contains(p.basename(icon).toLowerCase())) {
+        continue;
+      }
+      if (File(icon).existsSync()) {
+        return icon;
+      }
+    }
+    for (final entry in _entries) {
+      final location = entry.installLocation;
+      if (location == null || location.isEmpty) {
+        continue;
+      }
+      if (!Directory(location).existsSync()) {
+        continue;
+      }
+      for (final name in exeNames) {
+        final candidate = p.join(location, name);
+        if (File(candidate).existsSync()) {
+          return candidate;
+        }
+      }
+    }
+    return null;
+  }
+
+  static Future<void> _ensureFresh() {
+    final inflight = _inflight;
+    if (inflight != null) {
+      return inflight;
+    }
+    final expires = _expiresAt;
+    if (expires != null && DateTime.now().isBefore(expires)) {
+      return Future<void>.value();
+    }
+    final future = _rebuild();
+    _inflight = future;
+    return future.whenComplete(() => _inflight = null);
+  }
+
+  static Future<void> _rebuild() async {
+    final entries = <_WindowsInstallEntry>[];
+    for (final root in _uninstallRoots) {
+      final icons = await _query(root, const <String>[
+        '/s',
+        '/v',
+        'DisplayIcon',
+      ]);
+      if (icons != null) {
+        entries.addAll(_parseUninstall(icons, 'DisplayIcon'));
+      }
+      final locations = await _query(root, const <String>[
+        '/s',
+        '/v',
+        'InstallLocation',
+      ]);
+      if (locations != null) {
+        entries.addAll(_parseUninstall(locations, 'InstallLocation'));
+      }
+      // 不少安装器只写卸载命令、不写 InstallLocation（Qoder 就是这种）。
+      final uninstall = await _query(root, const <String>[
+        '/s',
+        '/v',
+        'UninstallString',
+      ]);
+      if (uninstall != null) {
+        entries.addAll(_parseUninstall(uninstall, 'UninstallString'));
+      }
+    }
+    final appPaths = <String, String>{};
+    for (final root in _appPathRoots) {
+      final output = await _query(root, const <String>['/s']);
+      if (output != null) {
+        _mergeAppPaths(output, appPaths);
+      }
+    }
+    _entries = entries;
+    _appPaths = appPaths;
+    _expiresAt = DateTime.now().add(_ttl);
+  }
+
+  static Future<String?> _query(String key, List<String> args) async {
+    try {
+      final result = await Process.run('reg', <String>[
+        'query',
+        key,
+        ...args,
+      ]).timeout(const Duration(seconds: 5));
+      if (result.exitCode != 0) {
+        return null;
+      }
+      return '${result.stdout}';
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 按注册表键分块解析，每块只取一个目标值。
+  static List<_WindowsInstallEntry> _parseUninstall(
+    String output,
+    String valueName,
+  ) {
+    final entries = <_WindowsInstallEntry>[];
+    final pattern = RegExp(
+      '^\\s+${RegExp.escape(valueName)}\\s+REG_[A-Z_]+\\s+(.*)\$',
+    );
+    String? icon;
+    String? location;
+    void flush() {
+      if (icon != null || location != null) {
+        entries.add(
+          _WindowsInstallEntry(displayIcon: icon, installLocation: location),
+        );
+      }
+      icon = null;
+      location = null;
+    }
+
+    for (final line in const LineSplitter().convert(output)) {
+      if (line.startsWith('HKEY_')) {
+        flush();
+        continue;
+      }
+      final match = pattern.firstMatch(line);
+      if (match == null) {
+        continue;
+      }
+      final value = _cleanRegistryValue(match.group(1) ?? '');
+      if (value.isEmpty) {
+        continue;
+      }
+      if (valueName == 'DisplayIcon') {
+        icon = value;
+      } else if (valueName == 'UninstallString') {
+        final installDir = _installDirFromUninstall(value);
+        if (installDir.isNotEmpty) {
+          location = installDir;
+        }
+      } else {
+        location = value;
+      }
+    }
+    flush();
+    return entries;
+  }
+
+  /// 从 `"D:\App\Uninstall App.exe" /currentuser` 这类命令里取安装目录。
+  static String _installDirFromUninstall(String raw) {
+    var value = raw.trim();
+    if (value.startsWith('"')) {
+      final end = value.indexOf('"', 1);
+      if (end > 1) {
+        value = value.substring(1, end);
+      }
+    } else {
+      final space = value.indexOf(' ');
+      if (space > 0) {
+        value = value.substring(0, space);
+      }
+    }
+    final lower = value.toLowerCase();
+    if (!lower.endsWith('.exe') && !lower.endsWith('.msi')) {
+      return '';
+    }
+    return p.dirname(value.trim());
+  }
+
+  static void _mergeAppPaths(String output, Map<String, String> into) {
+    final pattern = RegExp(r'^\s+\(Default\)\s+REG_[A-Z_]+\s+(.*)$');
+    String? exeName;
+    for (final line in const LineSplitter().convert(output)) {
+      if (line.startsWith('HKEY_')) {
+        exeName = p.basename(line.trim()).toLowerCase();
+        continue;
+      }
+      final match = pattern.firstMatch(line);
+      if (match == null || exeName == null) {
+        continue;
+      }
+      final value = _cleanRegistryValue(match.group(1) ?? '');
+      if (value.isNotEmpty) {
+        into.putIfAbsent(exeName, () => value);
+      }
+    }
+  }
+
+  /// 去掉引号与 DisplayIcon 的 `,0` 图标索引后缀。
+  static String _cleanRegistryValue(String raw) {
+    var value = raw.trim();
+    if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
+      value = value.substring(1, value.length - 1).trim();
+    }
+    final comma = value.lastIndexOf(',');
+    if (comma > 1) {
+      final tail = value.substring(comma + 1).trim();
+      if (tail.isNotEmpty && int.tryParse(tail) != null) {
+        value = value.substring(0, comma).trim();
+      }
+    }
+    return value;
   }
 }

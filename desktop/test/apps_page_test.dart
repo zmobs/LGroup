@@ -34,15 +34,21 @@ void main() {
     addTearDown(host.dispose);
     final definitions = loadTestDefinitions();
     expect(definitions, isNotEmpty);
+    // 只有 CLI 的智能应用归到「智能体」，不再进应用网格。
+    final gridDefinitions = definitions
+        .where((definition) => !definition.isAgentOnly)
+        .toList();
+    expect(gridDefinitions, isNotEmpty);
 
     await host.pump(tester);
 
-    for (final definition in definitions) {
+    for (final definition in gridDefinitions) {
       expect(find.text(definition.name), findsOneWidget);
     }
-    expect(find.text('未订阅'), findsNWidgets(definitions.length));
+    expect(find.text('智能体'), findsOneWidget);
+    expect(find.text('未订阅'), findsWidgets);
 
-    final first = definitions.first;
+    final first = gridDefinitions.first;
     await tester.tap(find.text(first.name));
     await _settle(tester);
 
@@ -91,6 +97,28 @@ void main() {
     await _settle(tester);
 
     expect(host.launcher.opened, contains('jadx'));
+  });
+
+  testWidgets('只有 CLI 的智能应用归到智能体部分', (tester) async {
+    final agentApp = AppDefinition(
+      id: 'demo-agent',
+      version: '1.0.0',
+      name: '演示智能体',
+      description: '',
+      source: AppSource.builtin,
+      kind: AppKind.smart,
+      capabilityPack: 'demo',
+    );
+    final host = _AppTestHost.create(
+      definitions: <AppDefinition>[agentApp],
+    );
+    addTearDown(host.dispose);
+
+    await host.pump(tester);
+
+    expect(find.text('智能体'), findsOneWidget);
+    expect(find.text('演示智能体 智能体'), findsOneWidget);
+    expect(find.text('未安装'), findsWidgets);
   });
 
   testWidgets('高级设置面板（管理台）保留安装包与在线安装区块', (tester) async {

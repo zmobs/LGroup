@@ -69,6 +69,137 @@ enum AppKind {
       : AppKind.ordinary;
 }
 
+/// 应用对外暴露的能力面。
+///
+/// 同一个产品可以同时有桌面端（gui）和命令行智能体（cli）：
+/// - 同源产品只注册一条应用，用 `surfaces` + `agents` 声明两个面；
+/// - 分离产品注册两条应用，用 `familyId` 关联成同一产品族。
+enum AppSurface {
+  gui,
+  cli;
+
+  String get wireName => switch (this) {
+    AppSurface.gui => 'gui',
+    AppSurface.cli => 'cli',
+  };
+
+  static AppSurface? tryParse(Object? raw) {
+    if (raw is! String) {
+      return null;
+    }
+    for (final value in AppSurface.values) {
+      if (value.wireName == raw.trim().toLowerCase()) {
+        return value;
+      }
+    }
+    return null;
+  }
+}
+
+/// 智能体入口的安装来源。
+enum AppAgentInstall {
+  /// 跟随桌面端内置，桌面端升级后入口自动更新。
+  bundled,
+
+  /// 独立安装包 / 官方脚本 / npm。
+  external;
+
+  String get wireName => switch (this) {
+    AppAgentInstall.bundled => 'bundled',
+    AppAgentInstall.external => 'external',
+  };
+
+  static AppAgentInstall tryParse(Object? raw) =>
+      raw is String && raw.trim().toLowerCase() == 'bundled'
+      ? AppAgentInstall.bundled
+      : AppAgentInstall.external;
+}
+
+/// 一条应用定义上的智能体绑定。
+///
+/// 智能体不是第三种应用类型，而是应用的一个能力入口：一个应用可以没有智能体，
+/// 也可以绑定多个（例如桌面端自带 CLI + 另外安装的 CLI）。
+class AppAgentBinding {
+  const AppAgentBinding({
+    required this.id,
+    this.name = '',
+    this.capabilityPack = '',
+    this.install = AppAgentInstall.external,
+    this.bundledPaths = const <String>[],
+    this.fallbackExternal = false,
+    this.login = 'separate',
+    this.dialogModes = const <String>['cli'],
+  });
+
+  /// 应用内唯一的智能体 id，例如 `workbuddy.codebuddy`。
+  final String id;
+
+  /// 展示名；空串时由应用名派生。
+  final String name;
+
+  /// 运行时执行契约 id；空串表示沿用应用级 `capabilityPack`。
+  final String capabilityPack;
+
+  final AppAgentInstall install;
+
+  /// 内置入口的候选路径，支持 `%VAR%` 与 `*` 目录段通配。
+  final List<String> bundledPaths;
+
+  /// 内置入口找不到时，是否回退到应用定义的常规检测（PATH / 独立安装）。
+  final bool fallbackExternal;
+
+  /// 登录态来源：`inherit`（继承桌面端）/ `separate`（CLI 自己登录）/ `none`。
+  final String login;
+
+  /// 支持的智能对话通道；当前只定义 `cli`，GUI computer-use 后续再加。
+  final List<String> dialogModes;
+
+  String get displayName => name.trim().isEmpty ? '' : name.trim();
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'id': id,
+    'name': name,
+    'capabilityPack': capabilityPack,
+    'install': install.wireName,
+    'bundledPaths': bundledPaths.toList(),
+    'fallbackExternal': fallbackExternal,
+    'login': login,
+    'dialogModes': dialogModes.toList(),
+  };
+
+  static AppAgentBinding? tryParse(Object? raw) {
+    if (raw is! Map) {
+      return null;
+    }
+    final map = Map<String, dynamic>.from(raw);
+    final id = map['id'];
+    if (id is! String || id.trim().isEmpty) {
+      return null;
+    }
+    final name = map['name'];
+    final capabilityPack = map['capabilityPack'];
+    final paths = map['bundledPaths'];
+    final login = map['login'];
+    final modes = map['dialogModes'];
+    return AppAgentBinding(
+      id: id.trim(),
+      name: name is String ? name.trim() : '',
+      capabilityPack: capabilityPack is String ? capabilityPack.trim() : '',
+      install: AppAgentInstall.tryParse(map['install']),
+      bundledPaths: paths is List
+          ? paths.whereType<String>().toList(growable: false)
+          : const <String>[],
+      fallbackExternal: map['fallbackExternal'] == true,
+      login: login is String && login.trim().isNotEmpty
+          ? login.trim()
+          : 'separate',
+      dialogModes: modes is List
+          ? modes.whereType<String>().toList(growable: false)
+          : const <String>['cli'],
+    );
+  }
+}
+
 /// 分发包的托管方式。
 enum ArtifactSource {
   /// 外部链接（官方发布页 / 镜像），二进制不进 LGroup 的存储。
@@ -480,6 +611,9 @@ class AppDefinition {
     this.runtimeDefaults = const <String, dynamic>{},
     this.license = '',
     this.licenseUrl = '',
+    this.surfaces = const <AppSurface>[],
+    this.agents = const <AppAgentBinding>[],
+    this.familyId = '',
   });
 
   /// 大版本进 id：`jdk21` / `jadx`，两个独立应用。
@@ -525,7 +659,64 @@ class AppDefinition {
   final String license;
   final String licenseUrl;
 
+  /// 显式声明的能力面；空列表时按旧字段推导。
+  final List<AppSurface> surfaces;
+
+  /// 应用绑定的智能体入口；空列表时按旧 `capabilityPack` 合成一个独立入口。
+  final List<AppAgentBinding> agents;
+
+  /// 产品族 id：分离型产品（IDE + CLI）用同一个 familyId 关联。
+  final String familyId;
+
   String get key => '$id@$version';
+
+  String get effectiveFamilyId =>
+      familyId.trim().isEmpty ? id : familyId.trim();
+
+  /// 兼容旧定义：没有显式 agents 时，把应用级 capabilityPack 视为独立 CLI。
+  List<AppAgentBinding> get effectiveAgents {
+    if (agents.isNotEmpty) {
+      return agents;
+    }
+    if (capabilityPack.trim().isEmpty) {
+      return const <AppAgentBinding>[];
+    }
+    return <AppAgentBinding>[
+      AppAgentBinding(id: '$id.cli', capabilityPack: capabilityPack),
+    ];
+  }
+
+  /// 兼容旧定义：没有显式 surfaces 时按 launchable / capabilityPack 推导。
+  List<AppSurface> get effectiveSurfaces {
+    if (surfaces.isNotEmpty) {
+      return surfaces;
+    }
+    final derived = <AppSurface>{
+      if (launchable || launch.executable.trim().isNotEmpty) AppSurface.gui,
+      if (capabilityPack.trim().isNotEmpty || agents.isNotEmpty) AppSurface.cli,
+    };
+    return derived.isEmpty
+        ? const <AppSurface>[AppSurface.cli]
+        : derived.toList();
+  }
+
+  bool get hasGuiSurface => effectiveSurfaces.contains(AppSurface.gui);
+
+  bool get hasCliSurface => effectiveSurfaces.contains(AppSurface.cli);
+
+  /// 只有 CLI、没有 GUI 的智能应用：应用页把它归到「智能体」。
+  bool get isAgentOnly =>
+      kind == AppKind.smart && effectiveAgents.isNotEmpty && !hasGuiSurface;
+
+  /// 实际用于构造运行时视图的契约 id。
+  String get primaryCapabilityPack {
+    for (final agent in effectiveAgents) {
+      if (agent.capabilityPack.trim().isNotEmpty) {
+        return agent.capabilityPack.trim();
+      }
+    }
+    return capabilityPack.trim();
+  }
 
   /// 按平台 + 架构挑第一个可用产物；空串表示没适配。
   AppArtifact? artifactFor(String platform, String arch) {
@@ -563,6 +754,11 @@ class AppDefinition {
     'runtimeDefaults': runtimeDefaults,
     'license': license,
     'licenseUrl': licenseUrl,
+    'surfaces': <String>[for (final surface in surfaces) surface.wireName],
+    'agents': <Map<String, dynamic>>[
+      for (final agent in agents) agent.toJson(),
+    ],
+    'familyId': familyId,
   };
 
   static AppDefinition? tryParse(Object? raw) {
@@ -595,6 +791,9 @@ class AppDefinition {
     final launchable = map['launchable'];
     final managedInstall = map['managedInstall'];
     final capabilityPack = map['capabilityPack'];
+    final surfaces = map['surfaces'];
+    final agents = map['agents'];
+    final familyId = map['familyId'];
     return AppDefinition(
       id: id.trim(),
       version: version.trim(),
@@ -641,6 +840,19 @@ class AppDefinition {
           : const <String, dynamic>{},
       license: license is String ? license : '',
       licenseUrl: licenseUrl is String ? licenseUrl : '',
+      surfaces: surfaces is List
+          ? <AppSurface>[
+              for (final item in surfaces)
+                if (AppSurface.tryParse(item) case final surface?) surface,
+            ]
+          : const <AppSurface>[],
+      agents: agents is List
+          ? <AppAgentBinding>[
+              for (final item in agents)
+                if (AppAgentBinding.tryParse(item) case final agent?) agent,
+            ]
+          : const <AppAgentBinding>[],
+      familyId: familyId is String ? familyId.trim() : '',
     );
   }
 }

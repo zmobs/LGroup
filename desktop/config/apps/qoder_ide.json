@@ -1,0 +1,42 @@
+{
+  "id": "qoder_ide",
+  "version": "1.0.0",
+  "name": "Qoder（IDE）",
+  "description": "Qoder 桌面 IDE；LGroup 只负责检测与打开，不参与其内置 Agent 的调用。",
+  "instructions": "## 安装\n\n- 从 Qoder 官网安装桌面端；LGroup 只检测与启动，不代管安装。\n\n## 使用\n\n- 「打开」走受控 `app.open`；IDE 内置 Agent 与 `qodercn` CLI 是两条入口，不能混用。\n- 需要非交互任务时，请另装 Qoder CN CLI（qodercn）。",
+  "source": "builtin",
+  "kind": "ordinary",
+  "license": "Proprietary",
+  "licenseUrl": "",
+  "upstream": "",
+  "dependencies": [],
+  "artifacts": [],
+  "detect": {
+    "windows": {
+      "paths": [
+        "%LOCALAPPDATA%\\Programs\\Qoder\\Qoder.exe",
+        "%ProgramFiles%\\Qoder\\Qoder.exe",
+        "%ProgramFiles(x86)%\\Qoder\\Qoder.exe"
+      ],
+      "pathCommand": "qoder",
+      "processName": "Qoder"
+    },
+    "macos": {
+      "paths": [
+        "/Applications/Qoder.app",
+        "~/Applications/Qoder.app"
+      ],
+      "pathCommand": "qoder"
+    }
+  },
+  "installChannels": [],
+  "launchable": true,
+  "managedInstall": false,
+  "capabilityPack": "",
+  "launch": {},
+  "runtimeDefaults": {},
+  "familyId": "qoder",
+  "surfaces": [
+    "gui"
+  ]
+}

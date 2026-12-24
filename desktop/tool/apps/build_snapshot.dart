@@ -57,6 +57,15 @@ void main(List<String> args) {
       );
       failed = true;
     }
+    for (final agent in definition.effectiveAgents) {
+      final pack = agent.capabilityPack.trim();
+      if (pack.isNotEmpty && runtimeContractFor(pack) == null) {
+        stderr.writeln(
+          '${p.basename(file.path)}: 智能体 ${agent.id} 的 capabilityPack $pack 未注册执行契约',
+        );
+        failed = true;
+      }
+    }
     definitions.add(definition);
   }
   if (failed) {

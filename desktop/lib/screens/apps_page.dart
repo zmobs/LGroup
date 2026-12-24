@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:lgroup_app_kit/core/app_colors.dart';
 import 'package:lgroup_app_kit/core/app_feedback.dart';
 import 'package:lgroup_app_kit/core/app_logger.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_kit/services/apps/app_agent_state.dart';
 import 'package:lgroup_app_kit/services/apps/app_catalog_store.dart';
 import 'package:lgroup_app_kit/services/apps/app_entry_state.dart';
 import 'package:lgroup_app_kit/services/apps/app_launch_service.dart';
@@ -18,6 +20,7 @@ import 'package:flutter/material.dart';
 
 import 'apps/app_detail_dialog.dart';
 import 'apps/app_grid_tile.dart';
+import 'apps/app_icon_tile.dart';
 import 'apps/app_rebuild_sheet.dart';
 
 /// 「应用」页：公共库全部应用的桌面式图标网格。
@@ -65,6 +68,7 @@ class _AppsPageState extends State<AppsPage> {
   Set<String> _cloudEnabledAppIds = const <String>{};
 
   List<AppEntryState> _entries = const <AppEntryState>[];
+  List<AppAgentState> _agents = const <AppAgentState>[];
   AppLaunchService? _launchService;
 
   /// 只有首次加载（网格还是空的时候）才显示骨架屏；后续刷新保留现有网格，
@@ -179,12 +183,14 @@ class _AppsPageState extends State<AppsPage> {
       final inventory = await _inventory.load(refresh: true);
       final definitions = store?.libraryLatest ?? const <AppDefinition>[];
       final entries = await _resolveEntries(definitions, store);
+      final agents = await _resolveAgents(definitions, entries, store);
       entries.sort(_compareEntries);
       if (!mounted || generation != _reloadGeneration) {
         return;
       }
       setState(() {
         _entries = List<AppEntryState>.unmodifiable(entries);
+        _agents = List<AppAgentState>.unmodifiable(agents);
         _cloudEnabledAppIds = inventory?.enabledAppIds ?? const <String>{};
         _error = null;
         _loading = false;
@@ -205,6 +211,104 @@ class _AppsPageState extends State<AppsPage> {
         });
       }
     }
+  }
+
+  /// 解析每条应用定义绑定的智能体入口。
+  ///
+  /// 内置入口优先读桌面端目录（版本号通配）；找不到时，按绑定声明的
+  /// `fallbackExternal` 再走常规检测（PATH / 独立安装）。
+  Future<List<AppAgentState>> _resolveAgents(
+    List<AppDefinition> definitions,
+    List<AppEntryState> entries,
+    AppCatalogStore? store,
+  ) async {
+    final agents = <AppAgentState>[];
+    for (final definition in definitions) {
+      // 普通应用的 invoke 动作不是智能体；只有智能应用才进「智能体」部分。
+      if (definition.kind != AppKind.smart) {
+        continue;
+      }
+      final app = managedAppView(definition);
+      final appExecutable = _appExecutableOf(entries, definition.key);
+      for (final binding in definition.effectiveAgents) {
+        try {
+          AppAgentExecutable? bundled;
+          if (binding.install == AppAgentInstall.bundled) {
+            bundled = resolveBundledAgent(
+              binding,
+              appExecutable: appExecutable,
+            );
+          }
+          var installed = bundled != null;
+          var path = bundled?.path ?? '';
+          var runnable = bundled?.runnable ?? false;
+          final detectExternal =
+              binding.install == AppAgentInstall.external ||
+              binding.fallbackExternal;
+          if (!installed && detectExternal) {
+            final options = await _service.loadRuntimeOptions(definition.id);
+            final status = await _service.detect(
+              app,
+              configuredPath: options.executablePath,
+            );
+            if (status.installed && (status.location ?? '').isNotEmpty) {
+              installed = true;
+              path = status.location!;
+              runnable = _isRunnableAgentPath(path);
+            }
+          }
+          agents.add(
+            AppAgentState(
+              definition: definition,
+              binding: binding,
+              subscribed: store?.isSubscribed(definition.id) ?? false,
+              installed: installed,
+              bundled: bundled != null,
+              runnable: runnable,
+              executablePath: path,
+            ),
+          );
+        } on Object catch (error, stackTrace) {
+          AppLogger.instance.warn(
+            _logTag,
+            '检测智能体 ${binding.id} 失败',
+            error: error,
+            stackTrace: stackTrace,
+          );
+          agents.add(
+            AppAgentState(
+              definition: definition,
+              binding: binding,
+              subscribed: store?.isSubscribed(definition.id) ?? false,
+              installed: false,
+              bundled: false,
+              runnable: false,
+              error: '$error',
+            ),
+          );
+        }
+      }
+    }
+    return agents;
+  }
+
+  String _appExecutableOf(List<AppEntryState> entries, String key) {
+    for (final entry in entries) {
+      if (entry.definition.key == key) {
+        return entry.legacyStatus?.location ?? '';
+      }
+    }
+    return '';
+  }
+
+  bool _isRunnableAgentPath(String path) {
+    if (!Platform.isWindows) {
+      return true;
+    }
+    final lower = path.toLowerCase();
+    return lower.endsWith('.exe') ||
+        lower.endsWith('.cmd') ||
+        lower.endsWith('.bat');
   }
 
   /// 分批并行探测安装状态：刷新不会再被逐个应用的探测拖成长时间 loading。
@@ -277,6 +381,15 @@ class _AppsPageState extends State<AppsPage> {
     return byName != 0 ? byName : a.definition.id.compareTo(b.definition.id);
   }
 
+  AppEntryState? _entryForKey(String key) {
+    for (final entry in _entries) {
+      if (entry.definition.key == key) {
+        return entry;
+      }
+    }
+    return null;
+  }
+
   Future<void> _openDetail(AppEntryState entry) async {
     _detailOpen = true;
     _reloadDebounce?.cancel();
@@ -336,9 +449,9 @@ class _AppsPageState extends State<AppsPage> {
           PageHeader(
             title: '应用',
             subtitle:
-                '公共库的应用都在这里，图标灰显表示未订阅或未安装；'
-                '点开可查看详情、订阅与安装。安装与运行选项只在本机生效，'
-                '机器人只调用已订阅应用。',
+                '公共库按「普通应用 / 智能应用 / 智能体」三部分展示：'
+                '应用负责安装与界面，智能体是它的 CLI 入口；'
+                '同源产品随桌面端内置，分离产品需要单独安装并登录。',
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
@@ -366,7 +479,7 @@ class _AppsPageState extends State<AppsPage> {
           Expanded(
             child: _loading
                 ? const AppSkeletonGrid(count: 6, itemHeight: 112)
-                : _entries.isEmpty
+                : _entries.isEmpty && _agents.isEmpty
                 ? EmptyState(
                     icon: Icons.apps_outlined,
                     title: '公共应用库为空',
@@ -390,29 +503,35 @@ class _AppsPageState extends State<AppsPage> {
     );
   }
 
-  /// 按应用类型分组展示：智能应用（自带 LLM 能力，可搭配远程分身对话）在前，
-  /// 普通应用在后；类型来自签名定义，客户端不能改。
+  /// 三部分展示：智能应用（有 GUI）、普通应用、智能体（CLI 入口）。
+  ///
+  /// 只有 CLI 的智能应用不再重复出现在「智能应用」网格里，而是归到「智能体」；
+  /// 同源产品（桌面端内置 CLI）会同时有应用卡片和智能体卡片。
   Widget _buildGroupedCatalog() {
-    final smart = <AppEntryState>[
+    final visible = <AppEntryState>[
       for (final entry in _entries)
+        if (!entry.definition.isAgentOnly) entry,
+    ];
+    final smart = <AppEntryState>[
+      for (final entry in visible)
         if (entry.definition.kind == AppKind.smart) entry,
     ];
     final ordinary = <AppEntryState>[
-      for (final entry in _entries)
+      for (final entry in visible)
         if (entry.definition.kind != AppKind.smart) entry,
     ];
     final groups = <_AppGroup>[
       if (smart.isNotEmpty)
         _AppGroup(
           title: '智能应用',
-          subtitle: '内置 LLM 能力，可搭配远程分身对话',
+          subtitle: '有桌面界面、可搭配智能体；同源产品只注册一条',
           icon: Icons.auto_awesome_outlined,
           entries: smart,
         ),
       if (ordinary.isNotEmpty)
         _AppGroup(
           title: '普通应用',
-          subtitle: '本地工具与应用，不参与远程分身对话',
+          subtitle: '本地工具与桌面应用，不直接进入远程对话',
           icon: Icons.widgets_outlined,
           entries: ordinary,
         ),
@@ -441,6 +560,77 @@ class _AppsPageState extends State<AppsPage> {
             ),
           ),
         ],
+        if (_agents.isNotEmpty)
+          SliverToBoxAdapter(child: _buildAgentSection(scheme)),
+      ],
+    );
+  }
+
+  Widget _buildAgentSection(ColorScheme scheme) {
+    final muted = scheme.onSurfaceVariant;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.only(
+            bottom: AppSpacing.sm,
+            top: AppSpacing.xs,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  Icon(Icons.terminal_rounded, size: 18, color: scheme.primary),
+                  const SizedBox(width: AppSpacing.xs),
+                  Text(
+                    '智能体',
+                    style: TextStyle(
+                      fontSize: AppTextSizes.title,
+                      fontWeight: FontWeight.w600,
+                      color: scheme.onSurface,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Text(
+                    '${_agents.length}',
+                    style: TextStyle(
+                      fontSize: AppTextSizes.small,
+                      color: muted,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                'CLI 入口：同源产品随桌面端内置，分离产品需要单独安装；'
+                '订阅仍按所属应用计算。',
+                style: TextStyle(fontSize: AppTextSizes.small, color: muted),
+              ),
+            ],
+          ),
+        ),
+        Wrap(
+          spacing: AppSpacing.md,
+          runSpacing: AppSpacing.md,
+          children: <Widget>[
+            for (final agent in _agents)
+              SizedBox(
+                width: 300,
+                height: 132,
+                child: _AgentCard(
+                  agent: agent,
+                  onTap: () {
+                    final entry = _entryForKey(agent.definition.key);
+                    if (entry != null) {
+                      unawaited(_openDetail(entry));
+                    }
+                  },
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.lg),
       ],
     );
   }
@@ -509,6 +699,139 @@ class _AppsPageState extends State<AppsPage> {
       child: Text(
         messages.join(' '),
         style: TextStyle(fontSize: AppTextSizes.small, color: warning),
+      ),
+    );
+  }
+}
+
+/// 一张智能体入口卡片。
+class _AgentCard extends StatelessWidget {
+  const _AgentCard({required this.agent, required this.onTap});
+
+  final AppAgentState agent;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final muted = TextStyle(
+      fontSize: AppTextSizes.caption,
+      color: scheme.onSurfaceVariant,
+    );
+    final statusColor = agent.usable ? scheme.primary : scheme.onSurfaceVariant;
+    return Container(
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        borderRadius: BorderRadius.circular(AppRadii.lg),
+        border: Border.all(
+          color: agent.usable
+              ? scheme.primary.withValues(alpha: 0.45)
+              : scheme.outlineVariant,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.md),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    AppIconTile(
+                      appId: agent.definition.id,
+                      name: agent.definition.name,
+                      dimmed: !agent.usable,
+                      size: 32,
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            agent.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: AppTextSizes.title,
+                              fontWeight: FontWeight.w600,
+                              color: scheme.onSurface,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${agent.definition.name} · ${agent.installLabel}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: muted,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.xs),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: statusColor.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(AppRadii.pill),
+                      ),
+                      child: Text(
+                        agent.statusLabel,
+                        style: TextStyle(
+                          fontSize: AppTextSizes.caption,
+                          fontWeight: FontWeight.w600,
+                          color: statusColor,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                Expanded(
+                  child: Text(
+                    agent.executablePath.isEmpty
+                        ? agent.loginLabel
+                        : '${agent.executablePath}\n${agent.loginLabel}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: muted,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Row(
+                  children: <Widget>[
+                    Icon(
+                      Icons.sell_outlined,
+                      size: 12,
+                      color: scheme.onSurfaceVariant.withValues(alpha: 0.8),
+                    ),
+                    const SizedBox(width: AppSpacing.xs),
+                    Expanded(
+                      child: Text(
+                        agent.subscribed ? '已订阅' : '未订阅',
+                        style: muted,
+                      ),
+                    ),
+                    Text(
+                      '查看应用',
+                      style: TextStyle(
+                        fontSize: AppTextSizes.caption,
+                        color: scheme.primary,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

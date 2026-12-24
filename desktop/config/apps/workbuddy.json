@@ -38,5 +38,26 @@
   "managedInstall": false,
   "capabilityPack": "workbuddy",
   "launch": {},
-  "runtimeDefaults": {}
+  "runtimeDefaults": {},
+  "familyId": "workbuddy",
+  "surfaces": [
+    "gui",
+    "cli"
+  ],
+  "agents": [
+    {
+      "id": "workbuddy.codebuddy",
+      "name": "CodeBuddy CLI",
+      "capabilityPack": "workbuddy",
+      "install": "bundled",
+      "bundledPaths": [
+        "{appDir}\\versions\\*\\resources\\app.asar.unpacked\\cli\\bin\\codebuddy",
+        "%LOCALAPPDATA%\\Programs\\WorkBuddy\\versions\\*\\resources\\app.asar.unpacked\\cli\\bin\\codebuddy"
+      ],
+      "login": "inherit",
+      "dialogModes": [
+        "cli"
+      ]
+    }
+  ]
 }

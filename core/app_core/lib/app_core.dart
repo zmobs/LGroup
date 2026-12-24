@@ -4,6 +4,7 @@
 /// 具体安装包归档、UI 与运行选项仍留在 Flutter 宿主。
 library;
 
+export 'src/app_agent_resolver.dart';
 export 'src/app_catalog.dart';
 export 'src/app_catalog_client.dart';
 export 'src/app_catalog_view.dart';

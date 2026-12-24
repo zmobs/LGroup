@@ -15,7 +15,8 @@
     "windows": {
       "paths": [
         "%LOCALAPPDATA%\\Programs\\opencode\\opencode.exe",
-        "%USERPROFILE%\\.opencode\\bin\\opencode.exe"
+        "%USERPROFILE%\\.opencode\\bin\\opencode.exe",
+        "%LOCALAPPDATA%\\Programs\\ai.opencode.desktop\\OpenCode.exe"
       ],
       "pathCommand": "opencode",
       "processName": "opencode"
@@ -23,7 +24,8 @@
     "macos": {
       "paths": [
         "~/.opencode/bin/opencode",
-        "/usr/local/bin/opencode"
+        "/usr/local/bin/opencode",
+        "/Applications/OpenCode.app"
       ],
       "pathCommand": "opencode",
       "processName": "opencode"
@@ -53,5 +55,26 @@
   "managedInstall": true,
   "capabilityPack": "opencode",
   "launch": {},
-  "runtimeDefaults": {}
+  "runtimeDefaults": {},
+  "familyId": "opencode",
+  "surfaces": [
+    "gui",
+    "cli"
+  ],
+  "agents": [
+    {
+      "id": "opencode.cli",
+      "name": "OpenCode CLI",
+      "capabilityPack": "opencode",
+      "install": "bundled",
+      "bundledPaths": [
+        "%LOCALAPPDATA%\\Programs\\ai.opencode.desktop\\resources\\opencode-cli.exe"
+      ],
+      "fallbackExternal": true,
+      "login": "none",
+      "dialogModes": [
+        "cli"
+      ]
+    }
+  ]
 }

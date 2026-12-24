@@ -1,0 +1,42 @@
+{
+  "id": "trae_ide",
+  "version": "1.0.0",
+  "name": "Trae CN（IDE）",
+  "description": "字节 Trae CN 桌面 IDE；LGroup 只负责检测与打开，不参与其内置 Agent 的调用。",
+  "instructions": "## 安装\n\n- 从 Trae 官网安装桌面端；LGroup 只检测与启动，不代管安装。\n\n## 使用\n\n- 「打开」走受控 `app.open`；IDE 内置的 Agent 与 `traecli` 是两条产品线，不能当作同一个智能体。\n- 需要非交互任务时，请另装 TRAE CLI（traecli）。",
+  "source": "builtin",
+  "kind": "ordinary",
+  "license": "Proprietary",
+  "licenseUrl": "",
+  "upstream": "",
+  "dependencies": [],
+  "artifacts": [],
+  "detect": {
+    "windows": {
+      "paths": [
+        "%LOCALAPPDATA%\\Programs\\Trae CN\\Trae CN.exe",
+        "%ProgramFiles%\\Trae CN\\Trae CN.exe",
+        "%LOCALAPPDATA%\\Programs\\Trae CN\\bin\\trae.cmd"
+      ],
+      "pathCommand": "trae",
+      "processName": "Trae CN"
+    },
+    "macos": {
+      "paths": [
+        "/Applications/Trae CN.app",
+        "~/Applications/Trae CN.app"
+      ],
+      "pathCommand": "trae"
+    }
+  },
+  "installChannels": [],
+  "launchable": true,
+  "managedInstall": false,
+  "capabilityPack": "",
+  "launch": {},
+  "runtimeDefaults": {},
+  "familyId": "trae",
+  "surfaces": [
+    "gui"
+  ]
+}

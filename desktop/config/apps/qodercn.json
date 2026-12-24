@@ -34,5 +34,9 @@
   "managedInstall": true,
   "capabilityPack": "qodercn",
   "launch": {},
-  "runtimeDefaults": {}
+  "runtimeDefaults": {},
+  "familyId": "qoder",
+  "surfaces": [
+    "cli"
+  ]
 }

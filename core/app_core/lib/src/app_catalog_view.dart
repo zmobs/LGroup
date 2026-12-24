@@ -9,11 +9,8 @@ import 'managed_app.dart';
 /// 安装渠道来自 [AppRuntimeContract]。这样安装检测/受控调用服务不用关心
 /// 数据来源，目录本身也不再手写第二份。
 ManagedApp managedAppView(AppDefinition definition) {
-  final contract = runtimeContractFor(
-    definition.capabilityPack.isEmpty
-        ? definition.id
-        : definition.capabilityPack,
-  );
+  final pack = definition.primaryCapabilityPack;
+  final contract = runtimeContractFor(pack.isEmpty ? definition.id : pack);
   final platforms = <String, AppPlatformSpec>{};
   for (final entry in definition.detect.entries) {
     final legacy = AppPlatforms.keyForWire(entry.key);

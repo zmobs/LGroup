@@ -34,5 +34,9 @@
   "managedInstall": false,
   "capabilityPack": "traecli",
   "launch": {},
-  "runtimeDefaults": {}
+  "runtimeDefaults": {},
+  "familyId": "trae",
+  "surfaces": [
+    "cli"
+  ]
 }
