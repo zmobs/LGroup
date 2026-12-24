@@ -13,7 +13,8 @@ import 'capability_types.dart';
 ///   `project.list` / `git.status` / `tasks.list` / `reminder.create`。
 /// - **只有 daemon 接**：`system.clipboard.read` / `system.clipboard.write` /
 ///   `system.input`（主力端没有对应的本机执行器，别在这张表里给它们加
-///   Flutter 侧实现以外的参数）。
+///   Flutter 侧实现以外的参数）；`project.clone`（账号工程克隆落在 daemon
+///   自己的工程根目录与账号清单上，主力端下载仍走工程页）、`network.public_ip`。
 /// - **语义分叉，故意不共用**：`notify`（daemon 是系统通知、Flutter 是应用内通知）。
 class SharedCapabilitySpec {
   const SharedCapabilitySpec({
@@ -86,6 +87,16 @@ const Map<String, SharedCapabilitySpec> kSharedCapabilitySpecs =
               'description': '返回末尾多少行，1~500，默认 80',
             },
           },
+        },
+        platforms: <String>{'windows', 'macos', 'linux'},
+      ),
+      'network.public_ip': SharedCapabilitySpec(
+        id: 'network.public_ip',
+        description:
+            '查询这台设备的公网出口 IP、地区与运营商；需要联网。只读。',
+        parameters: <String, dynamic>{
+          'type': 'object',
+          'properties': <String, dynamic>{},
         },
         platforms: <String>{'windows', 'macos', 'linux'},
       ),
@@ -220,6 +231,42 @@ const Map<String, SharedCapabilitySpec> kSharedCapabilitySpecs =
           'type': 'object',
           'properties': <String, dynamic>{},
         },
+        platforms: <String>{'windows', 'macos', 'linux'},
+      ),
+      'project.clone': SharedCapabilitySpec(
+        id: 'project.clone',
+        description:
+            '把账号里的工程克隆到这台设备（默认落在 ~/DoBuilder/projects/<工程名>，'
+            '可用本机策略 projectClone.root 覆盖）。传 projectId 或工程名从本机账号清单'
+            '解析仓库地址，也可直接用 remoteUrl 指定 https / ssh / git@ 地址。'
+            '写操作，由服务端审批后执行；已下载的同一仓库不会重复克隆，'
+            '不覆盖已存在的目录，不初始化子模块。',
+        parameters: <String, dynamic>{
+          'type': 'object',
+          'properties': <String, dynamic>{
+            'projectId': <String, dynamic>{
+              'type': 'string',
+              'description': '账号工程 id（来自账号工程清单）；与 project / remoteUrl 三选一',
+            },
+            'project': <String, dynamic>{
+              'type': 'string',
+              'description': '账号工程名称（精确匹配）；与 projectId / remoteUrl 三选一',
+            },
+            'remoteUrl': <String, dynamic>{
+              'type': 'string',
+              'description': '可选：直接指定 Git 远程地址，仅支持 https://、ssh://、git@host:path',
+            },
+            'alias': <String, dynamic>{
+              'type': 'string',
+              'description': '可选：注册到本机的显示别名；不改变目录名',
+            },
+            'depth': <String, dynamic>{
+              'type': 'integer',
+              'description': '可选：浅克隆深度（1 及以上）；默认完整克隆',
+            },
+          },
+        },
+        write: true,
         platforms: <String>{'windows', 'macos', 'linux'},
       ),
       'git.status': SharedCapabilitySpec(
