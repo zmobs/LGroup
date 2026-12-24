@@ -1,0 +1,7 @@
+name: lgroup_log_cli
+description: "LGroup 本机日志查询 CLI（logctl）：复用管理台登录态读取集中日志。"
+publish_to: 'none'
+version: 0.1.0
+
+environment:
+  sdk: ^3.13.4
