@@ -126,7 +126,6 @@ const List<BotCapabilityInfo> kBotCapabilityCatalog = <BotCapabilityInfo>[
         '在本机调用一个已注册的外部应用动作（例如远程协助、WorkBuddy）；'
         '每次执行前都会在本机弹窗确认。应用未安装时会明确返回「未安装」，不会自动安装。',
     risk: BotCapabilityRisk.write,
-    defaultEnabled: false,
   ),
   BotCapabilityInfo(
     id: 'app.open',

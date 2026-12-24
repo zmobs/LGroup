@@ -350,7 +350,6 @@ void main() {
       'system.processes',
       'network.info',
       'system.software',
-      'app.invoke',
       'app.open',
       'github.repo.create',
       'system.power',
@@ -469,6 +468,7 @@ void main() {
       'builtin.reminder.cancel',
       'automation.run',
       'project.push',
+      'app.invoke',
     ]);
   });
 
@@ -493,6 +493,7 @@ void main() {
       'builtin.reminder.cancel',
       'automation.run',
       'project.push',
+      'app.invoke',
     ]);
 
     final tools = capabilities.toolsFor(
@@ -834,20 +835,16 @@ void main() {
     expect(unknown['reason'], 'unknown_app');
   });
 
-  test('app.invoke 默认关闭，开启后作为写能力上报且工具说明来自 spec', () async {
+  test('app.invoke 默认开启并作为写能力上报，工具说明来自 spec', () async {
     final capabilities = build();
     final info = botCapabilityInfo('app.invoke')!;
     expect(info.risk, BotCapabilityRisk.write);
-    expect(info.enabledByDefault, isFalse);
-    expect(capabilities.actionIds, isNot(contains('app.invoke')));
-    expect(capabilities.writeActionIds, isNot(contains('app.invoke')));
+    expect(info.enabledByDefault, isTrue);
+    expect(capabilities.actionIds, contains('app.invoke'));
+    expect(capabilities.writeActionIds, contains('app.invoke'));
     expect(BotWritePolicy.alwaysConfirmActionIds, contains('app.invoke'));
 
-    final enabled = build(settings: await appInvokeEnabled());
-    expect(enabled.actionIds, contains('app.invoke'));
-    expect(enabled.writeActionIds, contains('app.invoke'));
-
-    final tool = enabled.toolsFor(appInvokeBot()).single;
+    final tool = capabilities.toolsFor(appInvokeBot()).single;
     expect(tool.name, 'app_invoke');
     expect(
       (tool.parameters['properties'] as Map).keys,
@@ -855,7 +852,7 @@ void main() {
     );
     expect(tool.description, contains('rustdesk.connect'));
     expect(tool.description, contains('workbuddy.run'));
-    expect(enabled.scriptableActionIds(<String>{'app.invoke'}), isEmpty);
+    expect(capabilities.scriptableActionIds(<String>{'app.invoke'}), isEmpty);
   });
 
   test('app.open 默认关闭，开启后只接受目录内 launchable 应用', () async {

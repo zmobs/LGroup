@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:lgroup_app_core/app_core.dart';
 import 'package:lgroup_app_kit/composition/app_scope.dart';
@@ -1997,7 +1998,7 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
               if (!_isComplex) ..._buildGroupFields(context),
               if (_error.isNotEmpty) ...[
                 const SizedBox(height: AppSpacing.sm),
-                Text(
+                SelectableText(
                   _error,
                   style: TextStyle(
                     fontSize: AppTextSizes.caption,
@@ -2144,6 +2145,21 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
         '——${names.join('；')}。${advice.join(' ')}';
   }
 
+  /// 一键复制空态里的失败原因。
+  ///
+  /// 空态点名了设备、版本与卡在哪一层，用户常要把这段话贴出去求助；
+  /// 弹窗里的普通文本选不中，所以给一个显式复制入口，免去手抄长句。
+  Future<void> _copyComplexEmptyHint() async {
+    final title = _isCreate ? '现在还不能创建远程应用会话' : '暂时改不了这个远程应用会话';
+    await Clipboard.setData(
+      ClipboardData(text: '$title\n${_complexEmptyHint()}'),
+    );
+    if (!mounted) {
+      return;
+    }
+    context.showAppMessage('已复制失败原因');
+  }
+
   /// 当前可选的工程。
   ///
   /// 分身对话看唯一执行终端；任务群看全部参与分身：账号目录里有 presence
@@ -2245,6 +2261,11 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
           title: _isCreate ? '现在还不能创建远程应用会话' : '暂时改不了这个远程应用会话',
           message: _complexEmptyHint(),
           compact: true,
+          action: TextButton.icon(
+            onPressed: _copyComplexEmptyHint,
+            icon: const Icon(Icons.copy_all_outlined, size: 16),
+            label: const Text('复制原因'),
+          ),
         ),
       ];
     }
