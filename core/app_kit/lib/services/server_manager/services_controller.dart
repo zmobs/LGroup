@@ -133,6 +133,13 @@ class ServicesController extends ChangeNotifier {
     return List<ServiceApp>.unmodifiable(apps);
   }
 
+  /// 部署或升级：`apps deploy <id> [--version x] --json`。
+  Future<Map<String, dynamic>> deploy(
+    ServiceServer server,
+    String appId, {
+    String version = '',
+  }) => _client(server).deploy(appId, version: version);
+
   Future<Map<String, dynamic>> start(ServiceServer server, String appId) =>
       _client(server).start(appId);
 

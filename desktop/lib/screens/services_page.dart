@@ -50,6 +50,9 @@ class _ServicesPageState extends State<ServicesPage> {
   bool _testing = false;
   String? _testMessage;
   String? _busyAppId;
+  bool _deploying = false;
+  Map<String, Object?> _env = const <String, Object?>{};
+  bool _envLoading = false;
 
   @override
   void initState() {
@@ -90,9 +93,35 @@ class _ServicesPageState extends State<ServicesPage> {
     if (_controller.servers.isNotEmpty) {
       final id = _selectedId ?? _controller.servers.first.id;
       _selectedId = _controller.serverById(id)?.id;
-      await _reloadApps();
+      await Future.wait(<Future<void>>[_reloadEnv(), _reloadApps()]);
     } else {
       setState(() {});
+    }
+  }
+
+  Future<void> _reloadEnv() async {
+    final server = _selectedServer;
+    if (server == null) {
+      return;
+    }
+    setState(() => _envLoading = true);
+    try {
+      final env = await _controller.env(server);
+      if (!mounted || _selectedId != server.id) {
+        return;
+      }
+      setState(() {
+        _env = env;
+        _envLoading = false;
+      });
+    } catch (_) {
+      if (!mounted || _selectedId != server.id) {
+        return;
+      }
+      setState(() {
+        _env = const <String, Object?>{};
+        _envLoading = false;
+      });
     }
   }
 
@@ -147,8 +176,9 @@ class _ServicesPageState extends State<ServicesPage> {
       _apps = const <ServiceApp>[];
       _appsError = null;
       _testMessage = null;
+      _env = const <String, Object?>{};
     });
-    await _reloadApps();
+    await Future.wait(<Future<void>>[_reloadEnv(), _reloadApps()]);
   }
 
   Future<void> _testConnection(ServiceServer server) async {
@@ -257,6 +287,46 @@ class _ServicesPageState extends State<ServicesPage> {
     } finally {
       if (mounted) {
         setState(() => _busyAppId = null);
+      }
+    }
+  }
+
+  Future<void> _showDeployDialog({String initialId = ''}) async {
+    final server = _selectedServer;
+    if (server == null || _deploying) {
+      return;
+    }
+    final request = await showDialog<_DeployRequest>(
+      context: context,
+      builder: (_) => _DeployDialog(initialId: initialId),
+    );
+    if (request == null || !mounted) {
+      return;
+    }
+    setState(() => _deploying = true);
+    try {
+      final result = await _controller.deploy(
+        server,
+        request.id,
+        version: request.version,
+      );
+      if (!mounted) {
+        return;
+      }
+      final message = '${result['message'] ?? ''}'.trim();
+      context.showAppMessage(message.isEmpty ? '已部署 ${request.id}' : message);
+      await Future.wait(<Future<void>>[_reloadEnv(), _reloadApps()]);
+    } on ServerManagerException catch (error) {
+      if (mounted) {
+        context.showAppMessage(error.message);
+      }
+    } catch (error) {
+      if (mounted) {
+        context.showAppMessage('部署失败：$error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _deploying = false);
       }
     }
   }
@@ -442,9 +512,21 @@ class _ServicesPageState extends State<ServicesPage> {
             ),
             const SizedBox(width: AppSpacing.sm),
             OutlinedButton.icon(
-              onPressed: _appsLoading ? null : () => unawaited(_reloadApps()),
+              onPressed: (_appsLoading || _envLoading)
+                  ? null
+                  : () => unawaited(
+                      Future.wait(<Future<void>>[_reloadEnv(), _reloadApps()]),
+                    ),
               icon: const Icon(Icons.refresh, size: 18),
-              label: const Text('刷新应用'),
+              label: const Text('刷新'),
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            FilledButton.tonalIcon(
+              onPressed: _deploying
+                  ? null
+                  : () => unawaited(_showDeployDialog()),
+              icon: const Icon(Icons.rocket_launch_outlined, size: 18),
+              label: Text(_deploying ? '部署中…' : '部署 / 升级'),
             ),
           ],
         ),
@@ -461,9 +543,59 @@ class _ServicesPageState extends State<ServicesPage> {
           ),
         ],
         const SizedBox(height: AppSpacing.md),
+        _buildEnvBar(scheme),
+        const SizedBox(height: AppSpacing.md),
         Expanded(child: _buildApps(scheme)),
       ],
     );
+  }
+
+  Widget _buildEnvBar(ColorScheme scheme) {
+    if (_envLoading && _env.isEmpty) {
+      return Text(
+        '读取环境信息…',
+        style: TextStyle(
+          fontSize: AppTextSizes.small,
+          color: scheme.onSurfaceVariant,
+        ),
+      );
+    }
+    if (_env.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final items = <Widget>[
+      _EnvItem(label: '主机', value: _text(_env['hostname'])),
+      _EnvItem(label: '系统', value: _text(_env['os'])),
+      _EnvItem(label: 'CPU', value: _text(_env['cpus'])),
+      _EnvItem(label: '内存', value: _formatBytes(_env['memoryBytes'])),
+      _EnvItem(label: '磁盘可用', value: _formatBytes(_env['diskFreeBytes'])),
+      _EnvItem(label: '部署数', value: _text(_env['apps'])),
+    ];
+    return Wrap(
+      spacing: AppSpacing.sm,
+      runSpacing: AppSpacing.sm,
+      children: items,
+    );
+  }
+
+  String _text(Object? value) {
+    final text = '${value ?? ''}'.trim();
+    return text.isEmpty ? '—' : text;
+  }
+
+  String _formatBytes(Object? value) {
+    final bytes = value is num ? value : num.tryParse('${value ?? ''}');
+    if (bytes == null) {
+      return _text(value);
+    }
+    const units = <String>['B', 'KB', 'MB', 'GB', 'TB'];
+    var size = bytes.toDouble();
+    var index = 0;
+    while (size >= 1024 && index < units.length - 1) {
+      size /= 1024;
+      index++;
+    }
+    return '${size.toStringAsFixed(index == 0 ? 0 : 1)} ${units[index]}';
   }
 
   Widget _buildApps(ColorScheme scheme) {
@@ -495,6 +627,8 @@ class _ServicesPageState extends State<ServicesPage> {
         app: _apps[index],
         busy: _busyAppId == _apps[index].id,
         onAction: (action) => unawaited(_runLifecycle(action, _apps[index])),
+        onUpgrade: () =>
+            unawaited(_showDeployDialog(initialId: _apps[index].id)),
         onLogs: () => unawaited(_showLogs(_apps[index])),
       ),
     );
@@ -614,12 +748,14 @@ class _AppRow extends StatelessWidget {
     required this.app,
     required this.busy,
     required this.onAction,
+    required this.onUpgrade,
     required this.onLogs,
   });
 
   final ServiceApp app;
   final bool busy;
   final ValueChanged<String> onAction;
+  final VoidCallback onUpgrade;
   final VoidCallback onLogs;
 
   @override
@@ -679,6 +815,10 @@ class _AppRow extends StatelessWidget {
             _action('回滚', 'rollback', busy),
             _action('健康', 'health', busy),
             TextButton(
+              onPressed: busy ? null : onUpgrade,
+              child: const Text('升级'),
+            ),
+            TextButton(
               onPressed: busy ? null : onLogs,
               child: const Text('日志'),
             ),
@@ -692,6 +832,149 @@ class _AppRow extends StatelessWidget {
     return TextButton(
       onPressed: busy ? null : () => onAction(action),
       child: Text(label),
+    );
+  }
+}
+
+class _EnvItem extends StatelessWidget {
+  const _EnvItem({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(AppRadii.sm),
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.sm,
+          vertical: AppSpacing.xs,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: AppTextSizes.small,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(width: AppSpacing.xs),
+            Text(
+              value,
+              style: TextStyle(
+                fontSize: AppTextSizes.small,
+                fontWeight: FontWeight.w600,
+                color: scheme.onSurface,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DeployRequest {
+  const _DeployRequest({required this.id, required this.version});
+
+  final String id;
+  final String version;
+}
+
+class _DeployDialog extends StatefulWidget {
+  const _DeployDialog({this.initialId = ''});
+
+  final String initialId;
+
+  @override
+  State<_DeployDialog> createState() => _DeployDialogState();
+}
+
+class _DeployDialogState extends State<_DeployDialog> {
+  late final TextEditingController _id = TextEditingController(
+    text: widget.initialId,
+  );
+  final TextEditingController _version = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _id.dispose();
+    _version.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final id = _id.text.trim();
+    if (!RegExp(r'^[a-z][a-z0-9_-]{1,40}$').hasMatch(id)) {
+      setState(() => _error = '部署 id 需以小写字母开头，只含字母、数字、_ 或 -（2-41 位）');
+      return;
+    }
+    Navigator.of(context)
+        .pop(_DeployRequest(id: id, version: _version.text.trim()));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('部署 / 升级'),
+      content: SizedBox(
+        width: 420,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _id,
+              decoration: const InputDecoration(
+                labelText: '部署 id',
+                hintText: 'billing',
+              ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            TextField(
+              controller: _version,
+              decoration: const InputDecoration(
+                labelText: '目标版本（可留空）',
+                hintText: '1.2.0',
+              ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              '将按指定版本部署并重启服务，失败会回滚。部署 id 已存在时为升级。',
+              style: TextStyle(
+                fontSize: AppTextSizes.small,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: AppSpacing.sm),
+              Text(
+                _error!,
+                style: TextStyle(
+                  fontSize: AppTextSizes.small,
+                  color: Theme.of(context).colorScheme.error,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('部署')),
+      ],
     );
   }
 }

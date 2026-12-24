@@ -26,7 +26,9 @@
 ## 支持的操作
 
 - 连接：测试 SSH 与远端 CLI（`version --json`）
+- 环境信息：`env --json`（主机名、系统、CPU、内存、磁盘可用、部署数）
 - 应用列表：`apps list --json`
+- 部署 / 升级：`apps deploy <id> [--version x] --json`（id 已存在即升级，失败回滚）
 - 生命周期：`apps start|stop|restart|rollback|health --json`
 - 日志：`apps logs <id> --lines 200 --json`（弹窗展示）
 

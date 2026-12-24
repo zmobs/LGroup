@@ -13,11 +13,19 @@ void main() {
   ProcessResult fakeSsh(String executable, List<String> arguments) {
     calls.add(arguments);
     final joined = arguments.join(' ');
-    if (joined.contains('version')) {
+    if (joined.contains("'version'")) {
       return ProcessResult(
         1,
         0,
         jsonEncode(<String, Object?>{'ok': true, 'version': '1.2.3'}),
+        '',
+      );
+    }
+    if (joined.contains("'deploy'")) {
+      return ProcessResult(
+        1,
+        0,
+        jsonEncode(<String, Object?>{'ok': true, 'message': '部署完成'}),
         '',
       );
     }
@@ -103,6 +111,19 @@ void main() {
     expect(apps.first.id, 'billing');
     expect(apps.first.name, 'Billing');
     expect(apps.first.currentVersion, '1.2.0');
+  });
+
+  test('deploy 传 id/version 给远端', () async {
+    await controller.load();
+    final server = ServiceServer.create(host: '10.0.0.10', user: 'deploy');
+    await controller.addServer(server);
+
+    final result = await controller.deploy(server, 'billing', version: '1.2.0');
+    expect(result['message'], '部署完成');
+    final joined = calls.single.join(' ');
+    expect(joined, contains("'deploy'"));
+    expect(joined, contains("'billing'"));
+    expect(joined, contains('1.2.0'));
   });
 
   test('移除服务器后回到未启用', () async {
