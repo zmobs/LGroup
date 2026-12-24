@@ -9,6 +9,7 @@ import 'errors.dart';
 import 'git_repository.dart';
 import 'github_client.dart';
 import 'market_client.dart';
+import 'market_session.dart';
 import 'plugin_pack.dart';
 import 'plugin_package.dart';
 import 'plugin_push.dart';
@@ -58,6 +59,7 @@ Future<int> runPluginPublishCli(
   MarketApi? market,
   GitApi Function(Directory directory)? gitFactory,
   Future<void> Function(Duration duration)? sleeper,
+  Future<String> Function(String message)? prompt,
 }) async {
   final stdoutSink = out ?? stdout;
   final stderrSink = err ?? stderr;
@@ -300,6 +302,7 @@ Future<int> runPluginPublishCli(
 
   GitHubClient? createdGitHub;
   MarketClient? createdMarket;
+  MarketSessionManager? createdSession;
   try {
     final localShip = command == 'ship' && !parsed.flags.contains('github');
     var resolved =
@@ -331,11 +334,21 @@ Future<int> runPluginPublishCli(
           apiBase: resolved.githubApiBase,
           timeout: resolved.requestTimeout,
         ));
+    // 市场发布默认走本机 owner 登录态（pluginctl login / 管理台），
+    // 部署级 ADMIN_TOKEN 只保留给服务端显式开启的应急通道。
+    final home = resolved.homeDirectory;
+    final signedIn = home != null && market == null
+        ? await (createdSession = MarketSessionManager(
+            store: MarketSessionStore(homeDirectory: home),
+            timeout: resolved.requestTimeout,
+          )).load()
+        : false;
     final mk =
         market ??
         (createdMarket = MarketClient(
           serverUrl: resolved.marketServerUrl,
-          adminToken: resolved.marketAdminToken ?? '',
+          adminToken: signedIn ? '' : (resolved.marketAdminToken ?? ''),
+          tokenProvider: signedIn ? createdSession!.accessToken : null,
           timeout: resolved.requestTimeout,
         ));
     final registry = PluginRepoRegistry(resolved.registryFile);
@@ -590,6 +603,67 @@ Future<int> runPluginPublishCli(
         });
         return exitOk;
 
+      case 'login':
+        final manager = createdSession;
+        if (manager == null) {
+          throw const PluginPublishException(
+            '无法保存登录态：当前配置没有用户目录（~/.config/dobuilder）',
+            code: 'usage',
+            exitCode: 2,
+          );
+        }
+        final emailOption = (parsed.options['email'] ?? '').trim();
+        final email = emailOption.isNotEmpty
+            ? emailOption
+            : (await _readPrompt(prompt, 'owner 账号邮箱：')).trim();
+        if (!email.contains('@')) {
+          throw const PluginPublishException(
+            '邮箱无效：pluginctl login --email you@example.com',
+            code: 'usage',
+            exitCode: 2,
+          );
+        }
+        var code = (parsed.options['code'] ?? '').trim();
+        if (code.isEmpty) {
+          code = (await _readPrompt(prompt, '认证器验证码：')).trim();
+        }
+        if (code.isEmpty) {
+          throw const PluginPublishException(
+            '缺少认证器验证码：交互输入，或用 --code 传入 6 位验证码',
+            code: 'usage',
+            exitCode: 2,
+          );
+        }
+        final session = await manager.login(
+          serverUrl: resolved.marketServerUrl,
+          email: email,
+          code: code,
+        );
+        emitOk(<String, Object?>{
+          'email': session.email,
+          'server': session.serverUrl,
+          'refreshExpiresAt': session.refreshExpiresAt.toIso8601String(),
+          'savedTo': manager.store.file.path,
+        });
+        return exitOk;
+
+      case 'logout':
+        final manager = createdSession;
+        if (manager == null) {
+          throw const PluginPublishException(
+            '无法读取登录态：当前配置没有用户目录（~/.config/dobuilder）',
+            code: 'usage',
+            exitCode: 2,
+          );
+        }
+        final wasSignedIn = await manager.load();
+        await manager.logout();
+        emitOk(<String, Object?>{
+          'loggedOut': true,
+          'wasSignedIn': wasSignedIn,
+        });
+        return exitOk;
+
       case 'status':
         final id = _positionalOr(parsed, 0, parsed.options['id']);
         final statuses = await publisher.status(
@@ -616,9 +690,21 @@ Future<int> runPluginPublishCli(
   } on Object catch (error) {
     return emitError(error);
   } finally {
+    createdSession?.close();
     createdGitHub?.close();
     createdMarket?.close();
   }
+}
+
+Future<String> _readPrompt(
+  Future<String> Function(String message)? prompt,
+  String message,
+) {
+  if (prompt != null) {
+    return prompt(message);
+  }
+  stdout.write(message);
+  return Future<String>.value((stdin.readLineSync() ?? '').trim());
 }
 
 String _positionalOr(_ParsedArgs parsed, int index, String? fallback) {
@@ -870,7 +956,6 @@ const Set<String> _booleanFlags = <String>{
   'github',
   'force',
 };
-
 const Set<String> _valueOptions = <String>{
   'data-dir',
   'server',
@@ -895,6 +980,8 @@ const Set<String> _valueOptions = <String>{
   'out',
   'format',
   'group',
+  'email',
+  'code',
 };
 
 class _ParsedArgs {
@@ -969,6 +1056,8 @@ const String _usage = '''
   docs [分组|动作]                查看 Host API 目录（默认 Markdown）
   sdk [--out <目录>]              生成 manifest/ui JSON Schema、plugin.d.ts 与 Host API 文档
   init <id> --dir <目录>          复制 plugin-template 并改写 manifest
+  login --email <邮箱>            owner 账号 + 认证器验证码登录市场（本机记住 refresh）
+  logout                          退出登录并吊销本机会话
   ship <目录> --version 1.0.0     本地打包 → 市场登记/上传/上架（默认，日常用这一条）
   ship <目录> --version 1.0.0 --github
                                   GitHub Release 路径：release + publish（原生构建插件）
@@ -1007,13 +1096,17 @@ const String _usage = '''
   --json                  机器可读：{"ok":true,"data":…} / {"ok":false,"code":…}
   --data-dir <目录>       覆盖数据目录（台账 plugin_repos.json 所在处）
   --server <url>          市场 Worker 地址（默认读 config.json / chat.laizutuan.com）
+  --email <邮箱>          login 的 owner 账号（不给则交互输入）
+  --code <6位验证码>      login 的认证器验证码（一次性；不给则交互输入）
 
 凭据（不接受命令行参数）：
   GitHub（仅 release / publish 的 GitHub 路径 / ship --github 需要）：
           DOBUILDER_GITHUB_TOKEN → GH_TOKEN → ~/.config/dobuilder/github_token
           → git credential fill（系统 Git 凭据，GIT_TERMINAL_PROMPT=0）
-  市场（pack 不需要；ship / publish 需要）：
-          DOBUILDER_MARKET_ADMIN_TOKEN → ~/.config/dobuilder/market_token
+  市场（pack 不需要；ship / publish / revoke 需要）：
+          默认用 pluginctl login 保存的本机 owner 会话（~/.config/dobuilder/market_session.json）；
+          应急才用 DOBUILDER_MARKET_ADMIN_TOKEN → ~/.config/dobuilder/market_token，
+          且服务端必须显式设置 MARKET_ALLOW_ADMIN_TOKEN=1
 
 退出码：0 成功、2 参数、3 凭据、4 网络、5 构建/git、6 Release 不合格、
         7 市场冲突、8 插件包不合格、9 找不到、1 其它。

@@ -775,7 +775,11 @@ final class PluginPublisher {
     try {
       await market.adminState();
       checks.add(
-        const DoctorCheck(name: 'market_admin', ok: true, detail: '管理员口令可用'),
+        const DoctorCheck(
+          name: 'market_admin',
+          ok: true,
+          detail: '市场发布凭据可用（owner 会话，或服务端开启的应急口令）',
+        ),
       );
     } on Object catch (error) {
       checks.add(

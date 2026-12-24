@@ -320,7 +320,7 @@ v1 只开放这些（脚本桥统一走 `PluginScriptConfig`，权限判定集�
 
 服务端已落在 `server/src/market.ts` + `server/migrations/0016_plugin_market.sql`，与聊天服务共用同一 Worker、同一 D1，新增独立 R2 桶 `PLUGINS`。设计要点：
 
-- 官方插件专用：写接口统一用 `ADMIN_TOKEN`，不做作者注册与审核后台。
+- 官方插件专用：写接口默认只认 owner 账号会话（管理台登录 / `pluginctl login`）；部署级 `ADMIN_TOKEN` 只在服务端设置 `MARKET_ALLOW_ADMIN_TOKEN=1` 时作为应急通道，不做作者注册与审核后台。
 - GitHub 是唯一来源：`POST .../sync` 按 tag 拉 Release，校验 manifest 的 `id/version` 与登记项一致，再流式写 R2；摘要由 CI 生成的 `.sha256` 旁路提供。
 - 一个插件同时只有一个 `published` 版本；发布新版本会把旧版本转 `archived`。撤销写独立表，已安装客户端靠 `/revocations` 获知。
 - 客户端按 `platform + arch + hostApiVersion + uiSchemaVersion` 解析；宁可报「无兼容版本」，也不给一个装不上的包。
@@ -334,12 +334,15 @@ v1 只开放这些（脚本桥统一走 `PluginScriptConfig`，权限判定集�
 | GET | `/api/market/plugins/:id/resolve?platform=&arch=&appApi=&uiSchema=` | 公开 | 按平台与 ABI 挑唯一可用版本 |
 | GET | `/api/market/download?plugin=&version=&platform=&arch=` | 公开 | 流式下载，带 `x-plugin-sha256` |
 | GET | `/api/market/revocations?since=` | 公开 | 增量撤销列表 |
-| POST | `/api/market/plugins` | ADMIN_TOKEN | 登记 `{id,name,description,repo}` |
-| POST | `/api/market/plugins/:id/sync` | ADMIN_TOKEN | `{tag,runId?}`：拉 Release → R2 → 草稿版本 |
-| POST | `/api/market/plugins/:id/versions/:version/publish` | ADMIN_TOKEN | 上架（旧版本自动归档） |
-| POST | `/api/market/plugins/:id/versions/:version/unpublish` | ADMIN_TOKEN | 退回草稿 |
-| POST | `/api/market/plugins/:id/versions/:version/revoke` | ADMIN_TOKEN | 撤销，可带 `{reason}` |
-| GET | `/api/market/admin/state` | ADMIN_TOKEN | 管理视图：全部表 |
+| POST | `/api/market/plugins` | owner 会话¹ | 登记 `{id,name,description,repo}` |
+| POST | `/api/market/plugins/:id/sync` | owner 会话¹ | `{tag,runId?}`：拉 Release → R2 → 草稿版本 |
+| POST | `/api/market/plugins/:id/versions/:version/publish` | owner 会话¹ | 上架（旧版本自动归档） |
+| POST | `/api/market/plugins/:id/versions/:version/unpublish` | owner 会话¹ | 退回草稿 |
+| POST | `/api/market/plugins/:id/versions/:version/revoke` | owner 会话¹ | 撤销，可带 `{reason}` |
+| GET | `/api/market/admin/state` | owner 会话¹ | 管理视图：全部表 |
+
+> ¹ 写接口默认只认 owner 账号会话。`ADMIN_TOKEN` 仅在服务端设置
+> `MARKET_ALLOW_ADMIN_TOKEN=1` 时作为应急通道放行。
 
 上线步骤：
 1. `npx wrangler r2 bucket create dobuilder-plugins`（`wrangler.toml` 已加 `PLUGINS` 绑定）。

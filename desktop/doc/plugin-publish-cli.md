@@ -47,11 +47,13 @@ dart compile exe packages/plugin_publish_core/bin/pluginctl.dart -o dist/pluginc
 | 项 | 来源 | 说明 |
 | --- | --- | --- |
 | 数据目录 | `--data-dir` → `config.json` 的 `dataDirectory` → `<root>/data` | 台账 `plugin_repos.json` 在这里 |
-| 市场地址 | `--server` → `DOBUILDER_SERVER_URL` → `config.json` 的 `plugins.cloudflare_chat.serverUrl` → `https://chat.laizutuan.com` | 本地 `ship` / `publish` 需要 |
+| 市场地址 | `--server` → `DOBUILDER_SERVER_URL` → `config.json` 的 `plugins.cloudflare_chat.serverUrl` → `https://chat.laizutuan.com` | 本地 `ship` / `publish` / `login` 需要 |
+| 市场登录态 | `pluginctl login` 写入 `~/.config/dobuilder/market_session.json` | owner 账号 + 认证器登录；只存 refresh（访问 token 只在内存，自动轮换）。**日常发布的唯一方式** |
+| 应急管理员口令 | `DOBUILDER_MARKET_ADMIN_TOKEN` → `~/.config/dobuilder/market_token` | 与服务端 `ADMIN_TOKEN` 相同；服务端必须显式设置 `MARKET_ALLOW_ADMIN_TOKEN=1` 才接受，平时不要配置 |
 | GitHub 令牌 | `DOBUILDER_GITHUB_TOKEN` → `GH_TOKEN` → `~/.config/dobuilder/github_token` → `git credential fill` | **仅** `release` / `publish` 的 GitHub 分支 / `ship --github` 需要；纯声明式 / QuickJS 插件可完全不配置 |
-| 市场管理员口令 | `DOBUILDER_MARKET_ADMIN_TOKEN` → `~/.config/dobuilder/market_token` | 与服务端 `ADMIN_TOKEN` 相同；`ship` / `publish` 必需 |
 
 **令牌不要放命令行参数**：会进进程列表和 shell 历史。文件权限按本机用户保护即可。
+`--code` 只用于自动化传入一次性验证码，交互登录时直接按提示输入即可。
 
 ### GitHub 令牌最小权限
 
@@ -115,13 +117,21 @@ pluginctl pack ./plugins/com.dobuilder.opencode --version 1.0.0 --out dist/plugi
 
 ### 3.2 日常：`ship`（默认本地直传）
 
+先登录一次，后续发布复用本机登录态：
+
 ```bash
+pluginctl login --email you@example.com     # 按提示输入认证器验证码
 pluginctl ship ./plugins/com.dobuilder.opencode --version 1.0.0
+pluginctl logout                            # 需要时退出并吊销本机会话
 ```
 
-等价于 `pack` + 市场 `register → PUT 版本信息 → PUT 产物 → publish`。需要的只有
-市场管理员口令与市场地址；GitHub token、git 仓库和 `v*` tag 都不需要。`--repo`
-只作为可选台账信息保留，不传时台账里该字段为空。
+等价于 `pack` + 市场 `register → PUT 版本信息 → PUT 产物 → publish`。要求是
+**owner 账号登录态**（access 1 小时、自动刷新；退出登录或服务端吊销后立即失效），
+不需要 GitHub token、git 仓库和 `v*` tag。`--repo` 只作为可选台账信息保留，
+不传时台账里该字段为空。
+
+部署级 `ADMIN_TOKEN` 只作为服务端显式开启的应急通道（`MARKET_ALLOW_ADMIN_TOKEN=1`），
+不用于日常发布：它能重置账号认证器、认领终端，泄露等于接管整台服务器。
 
 原生构建插件仍可显式走 GitHub 路径：
 
@@ -248,7 +258,8 @@ pluginctl revoke com.dobuilder.motto --version 1.0.0 --reason "崩溃，请升�
 | `必须是纯 64 位十六进制` | `.sha256` 里带了文件名或换行之外的文本 |
 | `市场同步成功但没有任何产物` | Release 的 zip 名不符合 `<id>-<version>-<target>` |
 | `市场返回 502（GitHub API 返回 403）` | Worker 没配 `MARKET_GITHUB_TOKEN`，匿名请求被 GitHub 限流；或 token 失效/无仓库权限。用 `npx wrangler secret put MARKET_GITHUB_TOKEN` 配一个只读 token（公开仓库也建议配，5,000 次/小时） |
-| `市场返回 401` | `market_token` 与服务端 `ADMIN_TOKEN` 不一致 |
+| `市场返回 401` | 未登录或登录已失效：重新 `pluginctl login`（owner 账号 + 验证器） |
+| `市场返回 403` | 用了 `ADMIN_TOKEN` 但服务端没开 `MARKET_ALLOW_ADMIN_TOKEN=1`；改用注册登录态 |
 | `无法确定插件仓库` | 没配 origin，也没传 `--repo`，台账里也没有 |
 
 ---
@@ -256,6 +267,8 @@ pluginctl revoke com.dobuilder.motto --version 1.0.0 --reason "崩溃，请升�
 ## 6. 安全边界
 
 - 令牌只在 HTTP Header 里出现，错误消息统一脱敏（`ghp_*` / `github_pat_*`）；
+- 市场发布凭据是 **owner 账号会话**（短期 access + 轮换 refresh，可撤销、可审计到
+  `owner:<id>`），不再接受命令行参数；`ADMIN_TOKEN` 只作为服务端显式开启的应急通道；
 - 不把令牌拼进 git remote URL，推送沿用系统 git 凭据/SSH；
 - 市场管理员口令与 GitHub 令牌分开，不写进插件仓库的 Secrets；
 - `release` 失败不会自动删 tag、不会自动改版本；已发布版本只能靠 `revoke` 撤销；

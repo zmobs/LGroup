@@ -36,17 +36,16 @@ else {
     Remove-Item Env:\DOBUILDER_SKIP_SCRIPT_UI_RENDER -ErrorAction SilentlyContinue
 }
 
-$token = $env:DOBUILDER_MARKET_ADMIN_TOKEN
-if ($null -eq $token) { $token = '' }
-$token = $token.Trim()
-if (-not $PackOnly -and [string]::IsNullOrWhiteSpace($token)) {
-    $tokenFile = Join-Path $env:USERPROFILE '.config\dobuilder\market_token'
-    if (Test-Path -LiteralPath $tokenFile) {
-        $token = (Get-Content -LiteralPath $tokenFile -Raw).Trim()
-    }
+# 日常发布用本机 owner 登录态：先跑一次
+#   pluginctl login --email <owner 邮箱>
+# 部署级 ADMIN_TOKEN 只作为服务端显式开启的应急通道（MARKET_ALLOW_ADMIN_TOKEN=1）。
+$sessionFile = Join-Path $env:USERPROFILE '.config\dobuilder\market_session.json'
+$hasEmergencyToken = -not [string]::IsNullOrWhiteSpace($env:DOBUILDER_MARKET_ADMIN_TOKEN)
+if (-not $PackOnly -and -not (Test-Path -LiteralPath $sessionFile) -and -not $hasEmergencyToken) {
+    throw "未登录插件市场：先运行 pluginctl login --email <owner 邮箱>（owner 账号 + 认证器验证码）"
 }
-if (-not $PackOnly -and [string]::IsNullOrWhiteSpace($token)) {
-    throw "Missing market admin token: set DOBUILDER_MARKET_ADMIN_TOKEN or write $env:USERPROFILE\.config\dobuilder\market_token"
+if (-not $PackOnly -and $hasEmergencyToken) {
+    Write-Warning '正在使用应急 ADMIN_TOKEN：服务端必须设置 MARKET_ALLOW_ADMIN_TOKEN=1 才会接受'
 }
 
 if ($Plugin.Count -eq 0) {
@@ -77,7 +76,6 @@ foreach ($id in $Plugin) {
         continue
     }
 
-    $env:DOBUILDER_MARKET_ADMIN_TOKEN = $token
     $cliArgs = @('ship', $directory, '--version', $version, '--json')
     if (-not [string]::IsNullOrWhiteSpace($Server)) {
         $cliArgs += @('--server', $Server)

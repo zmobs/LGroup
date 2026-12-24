@@ -64,14 +64,19 @@ abstract interface class MarketApi {
   Future<void> adminState();
 }
 
+/// 市场访问凭据的提供者：`force` 表示绕过本地缓存强制刷新。
+typedef MarketTokenProvider = Future<String> Function({bool force});
+
 /// 插件市场 Worker 的管理客户端。
 ///
-/// 读接口公开；写接口必须 `Authorization: Bearer <ADMIN_TOKEN>`。管理员口令
-/// 只从环境变量/`~/.config/dobuilder/market_token` 来，不接受命令行参数。
+/// 读接口公开；写接口必须带 owner 账号会话（管理台登录 / `pluginctl login`）
+/// 或应急的部署级 `ADMIN_TOKEN`（服务端需显式打开 `MARKET_ALLOW_ADMIN_TOKEN`）。
+/// 凭据只放内存，不接受命令行参数。
 final class MarketClient implements MarketApi {
   MarketClient({
     required this.serverUrl,
-    required this.adminToken,
+    this.adminToken = '',
+    this.tokenProvider,
     http.Client? client,
     this.timeout = const Duration(seconds: 30),
   }) : _client = client ?? http.Client(),
@@ -79,6 +84,7 @@ final class MarketClient implements MarketApi {
 
   final String serverUrl;
   final String adminToken;
+  final MarketTokenProvider? tokenProvider;
   final Duration timeout;
   final http.Client _client;
   final bool _ownsClient;
@@ -332,24 +338,21 @@ final class MarketClient implements MarketApi {
     required String sha256,
     required List<int> bytes,
   }) async {
-    final request =
-        http.Request(
-            'PUT',
-            Uri.parse(
-              '$serverUrl/api/market/plugins/${Uri.encodeComponent(id)}'
-              '/versions/${Uri.encodeComponent(version)}'
-              '/artifacts/${Uri.encodeComponent(target)}',
-            ),
-          )
-          ..headers.addAll(<String, String>{
-            'accept': 'application/json',
-            'user-agent': 'LGroup-PluginPublish/1.0',
-            'content-type': 'application/zip',
-            'x-plugin-sha256': sha256,
-            'authorization': 'Bearer ${_requireAdminToken()}',
-          })
-          ..bodyBytes = bytes;
-    final response = await _sendRaw(request);
+    final uri = Uri.parse(
+      '$serverUrl/api/market/plugins/${Uri.encodeComponent(id)}'
+      '/versions/${Uri.encodeComponent(version)}'
+      '/artifacts/${Uri.encodeComponent(target)}',
+    );
+    final response = await _sendAuthenticated(
+      () => http.Request('PUT', uri)
+        ..headers.addAll(<String, String>{
+          'accept': 'application/json',
+          'user-agent': 'LGroup-PluginPublish/1.0',
+          'content-type': 'application/zip',
+          'x-plugin-sha256': sha256,
+        })
+        ..bodyBytes = bytes,
+    );
     _ensureSuccess(response, action: '上传插件产物');
     final map = _decodeMap(response);
     final defaultPlatform = target == 'universal'
@@ -396,7 +399,7 @@ final class MarketClient implements MarketApi {
       Uri.parse('$serverUrl/api/market/admin/state'),
       auth: true,
     );
-    _ensureSuccess(response, action: '校验市场管理员口令');
+    _ensureSuccess(response, action: '校验市场发布凭据');
   }
 
   Future<void> _versionAction(
@@ -424,17 +427,44 @@ final class MarketClient implements MarketApi {
     Map<String, Object?>? body,
     bool auth = false,
   }) async {
-    final request = http.Request(method, uri)
-      ..headers.addAll(<String, String>{
-        'accept': 'application/json',
-        'user-agent': 'LGroup-PluginPublish/1.0',
-        if (body != null) 'content-type': 'application/json',
-        if (auth) 'authorization': 'Bearer ${_requireAdminToken()}',
-      });
-    if (body != null) {
-      request.body = jsonEncode(body);
+    http.BaseRequest build() {
+      final request = http.Request(method, uri)
+        ..headers.addAll(<String, String>{
+          'accept': 'application/json',
+          'user-agent': 'LGroup-PluginPublish/1.0',
+          if (body != null) 'content-type': 'application/json',
+        });
+      if (body != null) {
+        request.body = jsonEncode(body);
+      }
+      return request;
     }
-    return _sendRaw(request);
+
+    if (!auth) {
+      return _sendRaw(build());
+    }
+    return _sendAuthenticated(build);
+  }
+
+  /// 带凭据发送；owner 会话 token 快过期/已失效时强制刷新并重试一次。
+  Future<http.Response> _sendAuthenticated(
+    http.BaseRequest Function() build,
+  ) async {
+    var force = false;
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final request = build();
+      request.headers['authorization'] =
+          'Bearer ${await _requireToken(force: force)}';
+      final response = await _sendRaw(request);
+      final retryable =
+          response.statusCode == 401 || response.statusCode == 403;
+      if (attempt == 0 && retryable && tokenProvider != null) {
+        force = true;
+        continue;
+      }
+      return response;
+    }
+    throw const MarketException('插件市场请求失败：凭据不可用', code: 'auth');
   }
 
   Future<http.Response> _sendRaw(http.BaseRequest request) async {
@@ -450,16 +480,23 @@ final class MarketClient implements MarketApi {
     }
   }
 
-  String _requireAdminToken() {
-    final token = adminToken.trim();
-    if (token.isEmpty) {
-      throw const MarketException(
-        '未配置市场管理员口令：设置 DOBUILDER_MARKET_ADMIN_TOKEN 或'
-        ' ~/.config/dobuilder/market_token（与服务端 ADMIN_TOKEN 相同）',
-        code: 'auth',
-      );
+  Future<String> _requireToken({bool force = false}) async {
+    final provider = tokenProvider;
+    if (provider != null) {
+      final token = (await provider(force: force)).trim();
+      if (token.isNotEmpty) {
+        return token;
+      }
     }
-    return token;
+    final token = adminToken.trim();
+    if (token.isNotEmpty) {
+      return token;
+    }
+    throw const MarketException(
+      '未登录插件市场：先运行 pluginctl login（owner 账号 + 验证器），'
+      '或在管理台登录后发布；ADMIN_TOKEN 仅在服务端显式开启应急开关时可用',
+      code: 'auth',
+    );
   }
 
   void _ensureSuccess(http.Response response, {required String action}) {
@@ -475,8 +512,8 @@ final class MarketClient implements MarketApi {
       _ => 'http_error',
     };
     final hint = switch (response.statusCode) {
-      401 => '管理员口令不正确',
-      403 => '管理员口令权限不足',
+      401 => '未登录或登录已失效',
+      403 => '登录账号无权发布（需要 owner 会话）',
       404 => '资源不存在',
       409 => '状态冲突',
       413 => '请求或产物过大',

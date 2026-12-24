@@ -29,6 +29,8 @@ export 'src/errors.dart'
 export 'src/git_repository.dart' show GitApi, GitRepository;
 export 'src/github_client.dart' show GitHubApi, GitHubClient;
 export 'src/market_client.dart' show MarketApi, MarketClient;
+export 'src/market_session.dart'
+    show MarketSession, MarketSessionManager, MarketSessionStore;
 export 'src/models.dart'
     show
         GitHubReleaseInfo,

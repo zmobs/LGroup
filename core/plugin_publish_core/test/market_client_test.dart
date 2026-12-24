@@ -158,10 +158,9 @@ void main() {
     ]);
   });
 
-  test('未配置管理员口令时写接口直接报 auth', () async {
+  test('未配置任何凭据时写接口直接报 auth', () async {
     final client = MarketClient(
       serverUrl: 'https://market.test',
-      adminToken: '',
       client: MockClient((request) async => _json(<String, Object?>{}, 200)),
     );
     await expectLater(
@@ -170,6 +169,31 @@ void main() {
         isA<MarketException>().having((error) => error.code, 'code', 'auth'),
       ),
     );
+  });
+
+  test('tokenProvider：401 后强制刷新并重试一次', () async {
+    final forces = <bool>[];
+    var calls = 0;
+    final client = MarketClient(
+      serverUrl: 'https://market.test',
+      tokenProvider: ({bool force = false}) async {
+        forces.add(force);
+        return force ? 'fresh' : 'stale';
+      },
+      client: MockClient((request) async {
+        calls++;
+        expect(
+          request.headers['authorization'],
+          calls == 1 ? 'Bearer stale' : 'Bearer fresh',
+        );
+        return calls == 1
+            ? _json(<String, Object?>{'error': '登录已失效'}, 401)
+            : _json(<String, Object?>{'ok': true}, 200);
+      }),
+    );
+    await client.publish(id: 'com.example.demo', version: '1.0.0');
+    expect(forces, <bool>[false, true]);
+    expect(calls, 2);
   });
 }
 

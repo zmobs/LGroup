@@ -17,12 +17,16 @@
 | GET | `/api/market/plugins/:id/resolve?platform=&arch=&appApi=&uiSchema=` | 公开 | 选当前平台唯一可用版本；无精确产物时回退 `universal` |
 | GET | `/api/market/download?plugin=&version=&platform=&arch=` | 公开 | 下载 zip；带 `x-plugin-sha256` |
 | GET | `/api/market/revocations?since=` | 公开 | 撤销列表（客户端暂未接） |
-| POST | `/api/market/plugins` | ADMIN_TOKEN | 登记插件；`repo` 可选（纯声明式/QuickJS 插件可留空） |
-| PUT | `/api/market/plugins/:id/versions/:version` | ADMIN_TOKEN | 本地直传：写入草稿版本 `{manifest, ui}` |
-| PUT | `/api/market/plugins/:id/versions/:version/artifacts/:target` | ADMIN_TOKEN | 本地直传：流式上传 zip（`x-plugin-sha256` 头，`target=universal` 或平台目标） |
-| POST | `/api/market/plugins/:id/sync` | ADMIN_TOKEN | 按 tag 从 GitHub Release 拉版本（原生插件可选路径） |
-| POST | `/api/market/plugins/:id/versions/:v/publish` | ADMIN_TOKEN | 上架 |
-| POST | `/api/market/plugins/:id/versions/:v/revoke` | ADMIN_TOKEN | 撤销 |
+| POST | `/api/market/plugins` | owner 会话¹ | 登记插件；`repo` 可选（纯声明式/QuickJS 插件可留空） |
+| PUT | `/api/market/plugins/:id/versions/:version` | owner 会话¹ | 本地直传：写入草稿版本 `{manifest, ui}` |
+| PUT | `/api/market/plugins/:id/versions/:version/artifacts/:target` | owner 会话¹ | 本地直传：流式上传 zip（`x-plugin-sha256` 头，`target=universal` 或平台目标） |
+| POST | `/api/market/plugins/:id/sync` | owner 会话¹ | 按 tag 从 GitHub Release 拉版本（原生插件可选路径） |
+| POST | `/api/market/plugins/:id/versions/:v/publish` | owner 会话¹ | 上架 |
+| POST | `/api/market/plugins/:id/versions/:v/revoke` | owner 会话¹ | 撤销 |
+
+> ¹ 写接口默认只认 owner 账号会话（管理台登录 / `pluginctl login`）。部署级
+> `ADMIN_TOKEN` 仅在服务端设置 `MARKET_ALLOW_ADMIN_TOKEN=1` 时作为应急通道放行；
+> 它同时能重置账号认证器、认领终端，不应该作为日常发布凭据。
 
 纯声明式 / QuickJS 插件走本地直传，不需要 GitHub 仓库：`pluginctl ship <目录> --version X`
 会本地打 `universal` zip，再依次调用版本写入、产物上传、上架接口。已发布版本不可覆盖，
@@ -120,10 +124,14 @@ list/resolve
 1. `npx wrangler r2 bucket create dobuilder-plugins`（`wrangler.toml` 已加 `PLUGINS`）。
 2. `npm run db:migrate:remote`（执行 `0016_plugin_market.sql`）。
 3. `npx wrangler secret put MARKET_GITHUB_TOKEN`（私有仓库必需；公开仓库可跳过）。
-4. `POST /api/market/plugins` 登记 `{id,name,description,repo}`。
+4. 用 owner 账号登录管理台（或用 `pluginctl login` 拿本机登录态）后：
+   `POST /api/market/plugins` 登记 `{id,name,description,repo}`。
 5. `POST /api/market/plugins/:id/sync` 拉某个 tag（Release 必须带 `.sha256` 旁路）。
 6. `POST /api/market/plugins/:id/versions/:v/publish` 上架。
 7. 客户端：插件页 →「插件市场」→ 安装。
+
+> 写接口 4–6 默认只认 owner 账号会话。仅应急时在服务端显式设置
+> `MARKET_ALLOW_ADMIN_TOKEN=1`，才额外接受部署级 `ADMIN_TOKEN`。
 
 ---
 
