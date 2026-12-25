@@ -48,6 +48,7 @@ import 'package:lgroup_app_kit/widgets/chat_avatar_picker.dart';
 import 'package:lgroup_app_kit/widgets/chat_emoji_panel.dart';
 import 'package:lgroup_app_kit/widgets/chat_member_sheet.dart';
 import 'package:lgroup_app_kit/widgets/chat_name_avatar.dart';
+import 'package:lgroup_app_kit/widgets/image_viewer_dialog.dart';
 import 'package:lgroup_app_kit/widgets/page_header.dart';
 
 import 'topics_page.dart';
@@ -1718,6 +1719,42 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  /// 下载聊天图片到临时目录后用内置查看器打开，支持缩放、拖动与查看大图。
+  Future<void> _openChatImage(ChatController service, ChatFile file) async {
+    Directory? tempDir;
+    try {
+      tempDir = await Directory.systemTemp.createTemp('lgroup_chat_image_');
+      final target = p.join(tempDir.path, _chatImageFileName(file));
+      await service.downloadFile(file, target);
+      if (!mounted) {
+        return;
+      }
+      await ImageViewerDialog.show(
+        context,
+        path: target,
+        title: file.name.isEmpty ? '图片' : file.name,
+      );
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'Chat',
+        '打开聊天图片失败：${file.name}',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) {
+        context.showAppError('打开图片失败：$error');
+      }
+    } finally {
+      if (tempDir != null) {
+        try {
+          await tempDir.delete(recursive: true);
+        } catch (_) {
+          // 临时文件删不掉不影响主流程，系统会自行回收。
+        }
+      }
+    }
+  }
+
   Future<void> _download(ChatFile file) async {
     final service = _service;
     if (service == null) {
@@ -2830,7 +2867,13 @@ class _ChatPageState extends State<ChatPage> {
           : '这个任务群还没有消息；发一句，会同时发给群内分身，@某分身可只发给它。';
       return Center(child: Text(hint, style: AppTextStyles.bodyMuted(scheme)));
     }
-    final selfId = service.self?.id ?? service.credentials.terminalId;
+    final credentials = service.credentials;
+    final selfId = service.self?.id ?? credentials.terminalId;
+    final imageHeaders = <String, String>{
+      'x-terminal-id': credentials.terminalId,
+      'x-terminal-token': credentials.token,
+    };
+    final imageBaseUrl = credentials.httpBase;
     final items = <_ChatListItem>[
       if (service.hasMoreGroupOlder || service.loadingGroupOlder)
         _ChatLoadOlderItem(
@@ -2899,6 +2942,10 @@ class _ChatPageState extends State<ChatPage> {
                     isSelf: isSelf,
                     showHeader: showHeader,
                     maxBubbleWidth: maxBubbleWidth,
+                    imageBaseUrl: imageBaseUrl,
+                    imageHeaders: imageHeaders,
+                    onOpenImage: (file) =>
+                        unawaited(_openChatImage(service, file)),
                     readCount: isSelf && message.seq != null
                         ? service.readCountFor(message.seq!)
                         : 0,
@@ -3979,6 +4026,9 @@ class _MessageBubble extends StatefulWidget {
     required this.isSelf,
     required this.showHeader,
     required this.maxBubbleWidth,
+    required this.imageBaseUrl,
+    required this.imageHeaders,
+    required this.onOpenImage,
     required this.onDownload,
     required this.onRecall,
     this.isRecalling = false,
@@ -3995,6 +4045,15 @@ class _MessageBubble extends StatefulWidget {
 
   /// 气泡最大宽度，由消息列的实际宽度换算而来。
   final double maxBubbleWidth;
+
+  /// 聊天服务的 HTTP 根地址，用于把 `file.url` 补成可请求的绝对地址。
+  final String imageBaseUrl;
+
+  /// 下载聊天文件所需的终端凭据请求头。
+  final Map<String, String> imageHeaders;
+
+  /// 点开图片时用内置查看器看大图。
+  final ValueChanged<ChatFile> onOpenImage;
 
   final ValueChanged<ChatFile> onDownload;
 
@@ -4115,10 +4174,21 @@ class _MessageBubbleState extends State<_MessageBubble> {
                       ),
                       child:
                           message.kind == ChatMessageKind.file && file != null
-                          ? _FileContent(
-                              file: file,
-                              onDownload: widget.onDownload,
-                            )
+                          ? _isChatImageFile(file)
+                                ? _ChatImageContent(
+                                    file: file,
+                                    imageUrl: _chatFileUrl(
+                                      widget.imageBaseUrl,
+                                      file,
+                                    ),
+                                    headers: widget.imageHeaders,
+                                    onOpen: widget.onOpenImage,
+                                    onDownload: widget.onDownload,
+                                  )
+                                : _FileContent(
+                                    file: file,
+                                    onDownload: widget.onDownload,
+                                  )
                           : SelectableText(
                               message.text,
                               style: TextStyle(
@@ -4314,6 +4384,170 @@ class _ReadGroup extends StatelessWidget {
               ),
             ),
       ],
+    );
+  }
+}
+
+/// 把聊天文件服务端返回的相对 `url` 补成可请求的绝对地址。
+String _chatFileUrl(String baseUrl, ChatFile file) {
+  final raw = file.url.trim();
+  if (raw.isEmpty) {
+    return '';
+  }
+  if (raw.startsWith('http://') || raw.startsWith('https://')) {
+    return raw;
+  }
+  final base = baseUrl.trim().replaceFirst(RegExp(r'/+$'), '');
+  if (base.isEmpty) {
+    return raw;
+  }
+  return raw.startsWith('/') ? '$base$raw' : '$base/$raw';
+}
+
+/// 聊天图片判定：优先信任 `contentType`，缺失或为通用类型时回退到扩展名。
+bool _isChatImageFile(ChatFile file) {
+  final contentType = file.contentType.toLowerCase().trim();
+  if (contentType.startsWith('image/')) {
+    return true;
+  }
+  if (contentType.isNotEmpty && contentType != 'application/octet-stream') {
+    return false;
+  }
+  final extension = p.extension(file.name).toLowerCase();
+  return const <String>{
+    '.png',
+    '.jpg',
+    '.jpeg',
+    '.gif',
+    '.webp',
+    '.bmp',
+    '.heif',
+    '.heic',
+  }.contains(extension);
+}
+
+/// 给临时下载的图片补一个像样的文件名，让查看器能按扩展名解码。
+String _chatImageFileName(ChatFile file) {
+  final name = p.basename(file.name.trim());
+  if (name.isNotEmpty && p.extension(name).isNotEmpty) {
+    return name;
+  }
+  final extension = switch (file.contentType.toLowerCase().trim()) {
+    'image/png' => '.png',
+    'image/gif' => '.gif',
+    'image/webp' => '.webp',
+    'image/bmp' => '.bmp',
+    'image/heif' || 'image/heic' => '.heic',
+    _ => '.jpg',
+  };
+  return name.isEmpty ? 'image$extension' : '$name$extension';
+}
+
+/// 图片消息：先展示带终端凭据的缩略图，点一下打开内置大图查看器。
+class _ChatImageContent extends StatelessWidget {
+  const _ChatImageContent({
+    required this.file,
+    required this.imageUrl,
+    required this.headers,
+    required this.onOpen,
+    required this.onDownload,
+  });
+
+  final ChatFile file;
+  final String imageUrl;
+  final Map<String, String> headers;
+  final ValueChanged<ChatFile> onOpen;
+  final ValueChanged<ChatFile> onDownload;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Tooltip(
+          message: '点击查看大图',
+          child: InkWell(
+            onTap: imageUrl.isEmpty ? null : () => onOpen(file),
+            borderRadius: BorderRadius.circular(AppRadii.md),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(AppRadii.md),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  minWidth: 120,
+                  minHeight: 90,
+                  maxWidth: 280,
+                  maxHeight: 280,
+                ),
+                child: imageUrl.isEmpty
+                    ? _placeholder(context)
+                    : Image.network(
+                        imageUrl,
+                        headers: headers,
+                        fit: BoxFit.cover,
+                        cacheWidth: 560,
+                        loadingBuilder: (context, child, progress) {
+                          if (progress == null) {
+                            return child;
+                          }
+                          return Container(
+                            width: 160,
+                            height: 120,
+                            alignment: Alignment.center,
+                            child: SizedBox.square(
+                              dimension: AppSpacing.xl,
+                              child: const CircularProgressIndicator(
+                                strokeWidth: 2,
+                              ),
+                            ),
+                          );
+                        },
+                        errorBuilder: (context, error, stackTrace) =>
+                            _placeholder(context, failed: true),
+                      ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Flexible(
+              child: Text(
+                file.name.isEmpty ? '图片' : file.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTextStyles.caption(scheme),
+              ),
+            ),
+            const SizedBox(width: AppSpacing.xs),
+            Text(formatBytes(file.size), style: AppTextStyles.caption(scheme)),
+            IconButton(
+              tooltip: '下载',
+              visualDensity: VisualDensity.compact,
+              onPressed: () => onDownload(file),
+              icon: const Icon(Icons.download_rounded, size: 18),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _placeholder(BuildContext context, {bool failed = false}) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      width: 200,
+      height: 140,
+      alignment: Alignment.center,
+      color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
+      child: Icon(
+        failed ? Icons.broken_image_outlined : Icons.image_outlined,
+        size: 32,
+        color: scheme.outline,
+      ),
     );
   }
 }
