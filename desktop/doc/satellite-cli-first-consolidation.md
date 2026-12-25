@@ -334,7 +334,7 @@ launchd / systemd
 
 | 方法 | 路径 | 鉴权 | 说明 |
 | --- | --- | --- | --- |
-| `PUT` | `/api/artifacts/upload?platform=&arch=&kind=&sha=&file=` | `ARTIFACT_TOKEN`（回退 `ADMIN_TOKEN`） | CI 用 `curl -T` 直传；Worker 流式写 R2 并覆盖该组合的 `latest.json`。可选头 `x-artifact-sha256` / `x-artifact-built-at` / `x-artifact-runner` |
+| `PUT` | `/api/artifacts/upload?platform=&arch=&kind=&sha=&file=` | `ARTIFACT_TOKEN`（回退 `ADMIN_TOKEN`） | CI 用 `curl -T` 直传；Worker 流式写 R2 并覆盖该组合的 `latest.json`。可选头 `x-artifact-sha256` / `x-artifact-built-at` / `x-artifact-runner` / `x-artifact-version`（构建标签 `0.1.0+<sha7>.<yyyyMMdd>`，与二进制内 `AgentBuildInfo.label` 同源，由包旁 `BUILD_INFO.json` 提供） |
 | `GET` | `/api/artifacts/latest[?platform=&arch=&kind=]` | 终端凭据 | 已配对设备查「当前最新是什么」（返回 `{artifacts:[…]}`） |
 | `POST` | `/api/artifacts/ticket` | 配对码，或已配对设备的终端凭据 | 请求体 `{code, platform, arch?, kind?}`；配对码**只校验、不消耗**，发 30 分钟票据。已配对设备（`x-terminal-id` / `x-terminal-token`）可省 `code`，供 `dobuilder-agent upgrade` 使用 |
 | `GET` | `/api/artifacts/download?t=` | 票据 | 流式下载，响应带 `x-artifact-sha256` 与 `content-disposition` |

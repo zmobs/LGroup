@@ -115,7 +115,17 @@ jobs:
           # 桶里的文件名与 Release asset 一致：LGroup-Agent-macos-<sha>.zip。
           app_zip="$RUNNER_TEMP/LGroup-Agent-macos-$GITHUB_SHA.zip"
           cp "$RUNNER_TEMP/LGroup-Agent-macos-${{ matrix.arch }}.zip" "$app_zip"
-          bash scripts/upload_artifact.sh "$app_zip" macos "${{ matrix.arch }}" app
+          # 构建标识旁路文件（不放进包内，避免破坏 .app 签名）：语义版本取
+          # desktop/pubspec.yaml，提交号取本仓 GITHUB_SHA。
+          app_version="$(sed -n 's/^version:[[:space:]]*//p' pubspec.yaml | head -n 1 | tr -d '\r"')"
+          app_version="${app_version%%+*}"
+          app_version="${app_version:-0.0.0}"
+          label="${app_version}+${GITHUB_SHA:0:7}.$(date -u +%Y%m%d)"
+          info="$app_zip.build.json"
+          printf '{"version": "%s", "label": "%s", "sha": "%s"}\n' \
+            "$app_version" "$label" "$GITHUB_SHA" > "$info"
+          ARTIFACT_BUILD_INFO="$info" \
+            bash scripts/upload_artifact.sh "$app_zip" macos "${{ matrix.arch }}" app
 
   # Ubuntu 分身 UI：构建机是 22.04，glibc 基线 2.35，产物可跑 22.04+（含 24）。
   linux-app:
@@ -173,4 +183,13 @@ jobs:
           tarball="$RUNNER_TEMP/dobuilder-out/release/LGroup-Agent-linux-app-x64.tar.gz"
           named="$RUNNER_TEMP/LGroup-Agent-linux-app-$GITHUB_SHA.tar.gz"
           cp "$tarball" "$named"
-          bash scripts/upload_artifact.sh "$named" linux x64 app
+          # 构建标识旁路文件：语义版本取 desktop/pubspec.yaml，提交号取 GITHUB_SHA。
+          app_version="$(sed -n 's/^version:[[:space:]]*//p' pubspec.yaml | head -n 1 | tr -d '\r"')"
+          app_version="${app_version%%+*}"
+          app_version="${app_version:-0.0.0}"
+          label="${app_version}+${GITHUB_SHA:0:7}.$(date -u +%Y%m%d)"
+          info="$named.build.json"
+          printf '{"version": "%s", "label": "%s", "sha": "%s"}\n' \
+            "$app_version" "$label" "$GITHUB_SHA" > "$info"
+          ARTIFACT_BUILD_INFO="$info" \
+            bash scripts/upload_artifact.sh "$named" linux x64 app

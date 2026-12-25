@@ -201,6 +201,16 @@ jobs:
               ;;
           esac
           worker_sha="$(git rev-parse HEAD)"
+          # 构建标识旁路文件：内容与二进制里编进去的 `AgentBuildInfo.label`
+          # 同源（构建脚本写 dist/<平台>/BUILD_INFO.json），上传时装进
+          # `x-artifact-version`，管理台据此显示“产物版本”。
+          info="$file.build.json"
+          if [[ -f "${{ matrix.out }}/BUILD_INFO.json" ]]; then
+            cp "${{ matrix.out }}/BUILD_INFO.json" "$info"
+          else
+            echo "警告：缺少 ${{ matrix.out }}/BUILD_INFO.json，本次不带构建标识" >&2
+          fi
           # 产物 sha 用 worker 源码提交号（binary 里编的 BUILD_SHA 也是它），
           # 不用公开仓的 GITHUB_SHA，避免主终端按 SHA 比对版本时对不上。
-          GITHUB_SHA="$worker_sha" bash tool/upload_artifact.sh "$file" "$plat" "$arch" agent
+          ARTIFACT_BUILD_INFO="$info" GITHUB_SHA="$worker_sha" \
+            bash tool/upload_artifact.sh "$file" "$plat" "$arch" agent

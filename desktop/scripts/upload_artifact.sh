@@ -55,16 +55,38 @@ fi
 # builtAt 用毫秒：服务端与客户端都按 Date.now() 的量级解释（见 artifacts.ts）。
 built_at_millis="$(( $(date -u +%s) * 1000 ))"
 
+# 构建标识：优先用构建脚本旁路产出的 BUILD_INFO.json（`ARTIFACT_BUILD_INFO`），
+# 它和二进制里编进去的 `AgentBuildInfo.label` 是同一份数据；没有就退回
+# `ARTIFACT_VERSION`，再没有就不送——不在这里用 CI 时间现拼，避免与管理台或
+# `dobuilder-agent status` 显示的值差一天。
+build_version="${ARTIFACT_VERSION:-}"
+build_info="${ARTIFACT_BUILD_INFO:-}"
+if [[ -z "$build_version" && -n "$build_info" ]]; then
+  if [[ ! -f "$build_info" ]]; then
+    fail "找不到构建信息文件：${build_info}"
+  fi
+  build_version="$(sed -n 's/.*"label"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$build_info" | head -n 1)"
+fi
+version_headers=()
+if [[ -n "$build_version" ]]; then
+  if [[ ! "$build_version" =~ ^[0-9A-Za-z.+-]{1,64}$ ]]; then
+    fail "构建标识不合法：'${build_version}'"
+  fi
+  version_headers=(-H "x-artifact-version: ${build_version}")
+fi
+
 # 文件名只含字母数字与 ._-（服务端 NAME_RE 会校验），这里不再做 URL 编码。
 url="${server%/}/api/artifacts/upload?platform=${platform}&arch=${arch}&kind=${kind}&sha=${sha}&file=${name}"
 
 echo "==> 上传产物：${name}（${platform}/${arch}/${kind}，sha256 ${digest:0:12}…）"
+# `${arr[@]+...}` 是给 macOS 自带 bash 3.2 用的：空数组直接展开在 set -u 下会报错。
 curl -fsS --max-time 300 -X PUT \
   -H "Authorization: Bearer ${token}" \
   -H "Content-Type: application/octet-stream" \
   -H "x-artifact-sha256: ${digest}" \
   -H "x-artifact-built-at: ${built_at_millis}" \
   -H "x-artifact-runner: ${ARTIFACT_RUNNER:-unknown}" \
+  ${version_headers[@]+"${version_headers[@]}"} \
   --data-binary "@$src" "$url"
 echo
 echo "==> 上传完成：${platform}/${arch}/${kind} @ ${sha:0:7}"
