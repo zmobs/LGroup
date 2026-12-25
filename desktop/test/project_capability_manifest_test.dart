@@ -121,7 +121,8 @@ void main() {
     );
     const misreferenced = ProjectCapability(
       id: 'serve',
-      kind: CapabilityKind.serve,
+      kind: CapabilityKind.run,
+      mode: RunMode.server,
       buildId: 'serve',
       script: CapabilityScript(path: '.dobuilder/serve.dart'),
     );
@@ -195,6 +196,8 @@ void main() {
     final capabilities = await ProjectCapabilitiesManifest.read(root.path);
     expect(capabilities.items, hasLength(1));
     final serve = capabilities.items.single;
+    expect(serve.kind, CapabilityKind.run);
+    expect(serve.mode, RunMode.static);
     expect(serve.staticRoot, 'build/web');
     expect(serve.usesBuiltInServer, isTrue);
     expect(serve.isValid, isTrue);

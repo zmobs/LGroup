@@ -270,8 +270,9 @@ class _ProjectCapabilityPanelState extends State<ProjectCapabilityPanel> {
         capability.isRemoteBuild
             ? '${capability.title}$prefix已触发，等待 GitHub Actions 完成后自动取回产物'
             : '${capability.title}$prefix已开始，可在“任务”查看进度',
-      CapabilityKind.serve => '${capability.title}已启动',
       CapabilityKind.publish => '${capability.title}已开始，可在“任务”查看进度',
+      CapabilityKind.run when capability.isLongRunning =>
+        '${capability.title}已启动',
       CapabilityKind.run || CapabilityKind.open =>
         capability.stale == RunStalePolicy.build
             ? '${capability.title}：先构建，完成后自动打开'
@@ -377,9 +378,17 @@ class _ProjectCapabilityPanelState extends State<ProjectCapabilityPanel> {
         final buildCards = _capabilities.items
             .where((item) => item.kind == CapabilityKind.build)
             .toList();
-        // 额外能力：运行 / 本地调试 / 打开 / 手动发布。
-        final extraCards = _capabilities.items
-            .where((item) => item.kind != CapabilityKind.build)
+        // 运行：打开产物 / 开发服务器 / 静态托管，都归同一个业务阶段。
+        final runCards = _capabilities.items
+            .where((item) => item.kind == CapabilityKind.run)
+            .toList();
+        // 其他能力：打开 / 手动发布。
+        final otherCards = _capabilities.items
+            .where(
+              (item) =>
+                  item.kind == CapabilityKind.open ||
+                  item.kind == CapabilityKind.publish,
+            )
             .toList();
         final hasLifecycle =
             buildCards.isNotEmpty || _capabilities.remoteVersion != null;
@@ -409,10 +418,18 @@ class _ProjectCapabilityPanelState extends State<ProjectCapabilityPanel> {
                   const SizedBox(height: AppSpacing.sm),
                   _buildDeployBlock(scheme),
                 ],
-                if (extraCards.isNotEmpty) ...[
+                if (runCards.isNotEmpty) ...[
                   const SizedBox(height: AppSpacing.lg),
-                  _buildSectionTitle(scheme, '额外能力'),
-                  for (final capability in extraCards) ...[
+                  _buildSectionTitle(scheme, '运行'),
+                  for (final capability in runCards) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    _buildCapabilityCard(scheme, capability),
+                  ],
+                ],
+                if (otherCards.isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.lg),
+                  _buildSectionTitle(scheme, '其他能力'),
+                  for (final capability in otherCards) ...[
                     const SizedBox(height: AppSpacing.sm),
                     _buildCapabilityCard(scheme, capability),
                   ],
@@ -475,7 +492,7 @@ class _ProjectCapabilityPanelState extends State<ProjectCapabilityPanel> {
       children: [
         Expanded(
           child: Text(
-            '构建与部署验证属于工程生命周期，运行 / 发布等为额外能力，均声明于 .dobuilder/capabilities.json。',
+            '构建与部署验证属于工程生命周期；运行（打开产物 / 开发服务器 / 静态托管）与发布按需声明，均位于 .dobuilder/capabilities.json。',
             style: TextStyle(
               fontSize: AppTextSizes.small,
               color: scheme.onSurfaceVariant,
@@ -613,7 +630,11 @@ class _ProjectCapabilityPanelState extends State<ProjectCapabilityPanel> {
         children: [
           Row(
             children: [
-              Icon(_iconFor(capability.kind), size: 18, color: scheme.primary),
+              Icon(
+                _iconForCapability(capability),
+                size: 18,
+                color: scheme.primary,
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -665,11 +686,11 @@ class _ProjectCapabilityPanelState extends State<ProjectCapabilityPanel> {
     OpenEntry? runEntry,
   }) {
     if (running != null) {
-      if (capability.kind == CapabilityKind.serve) {
+      if (capability.isLongRunning) {
         return OutlinedButton.icon(
           onPressed: () => unawaited(widget.service.cancel(running)),
           icon: const Icon(Icons.stop_rounded, size: 17),
-          label: const Text('停止本地调试'),
+          label: const Text('停止运行'),
         );
       }
       return OutlinedButton.icon(
@@ -687,11 +708,6 @@ class _ProjectCapabilityPanelState extends State<ProjectCapabilityPanel> {
       CapabilityKind.build => _buildAction(capability, upToDate: upToDate),
       CapabilityKind.run ||
       CapabilityKind.open => _runAction(capability, runEntry),
-      CapabilityKind.serve => FilledButton.icon(
-        onPressed: () => unawaited(_execute(capability)),
-        icon: const Icon(Icons.terminal_rounded, size: 17),
-        label: Text(capability.title),
-      ),
       CapabilityKind.publish => FilledButton.icon(
         onPressed: () => unawaited(_execute(capability)),
         icon: const Icon(Icons.cloud_upload_outlined, size: 17),
@@ -756,6 +772,8 @@ class _ProjectCapabilityPanelState extends State<ProjectCapabilityPanel> {
   Widget _runAction(ProjectCapability capability, OpenEntry? entry) {
     final icon = capability.kind == CapabilityKind.open
         ? Icons.open_in_new_rounded
+        : capability.isLongRunning
+        ? Icons.terminal_rounded
         : Icons.play_arrow_rounded;
     final button = FilledButton.icon(
       onPressed: entry?.canRun == false
@@ -807,25 +825,32 @@ class _ProjectCapabilityPanelState extends State<ProjectCapabilityPanel> {
             : completedAt == null
             ? '尚未构建'
             : '上次构建 ${formatDateTime(DateTime.fromMillisecondsSinceEpoch(completedAt))}',
-      CapabilityKind.serve =>
-        '按需启动本地服务'
-            '${capability.url.trim().isEmpty ? '' : ' · ${capability.url.trim()}'}',
       CapabilityKind.publish =>
         completedAt == null
             ? '尚未发布'
             : '上次发布 ${formatDateTime(DateTime.fromMillisecondsSinceEpoch(completedAt))}',
+      CapabilityKind.run when capability.isLongRunning =>
+        capability.mode == RunMode.static
+            ? '静态托管'
+                  '${capability.url.trim().isEmpty ? '' : ' · ${capability.url.trim()}'}'
+            : '按需启动本地服务'
+                  '${capability.url.trim().isEmpty ? '' : ' · ${capability.url.trim()}'}',
       CapabilityKind.run || CapabilityKind.open =>
         runEntry == null ? '目标尚未生成' : _runStatusText(runEntry),
     };
   }
 
-  static IconData _iconFor(CapabilityKind kind) => switch (kind) {
-    CapabilityKind.build => Icons.build_rounded,
-    CapabilityKind.run => Icons.play_arrow_rounded,
-    CapabilityKind.serve => Icons.terminal_rounded,
-    CapabilityKind.open => Icons.open_in_new_rounded,
-    CapabilityKind.publish => Icons.cloud_upload_outlined,
-  };
+  static IconData _iconForCapability(ProjectCapability capability) {
+    if (capability.isLongRunning) {
+      return Icons.terminal_rounded;
+    }
+    return switch (capability.kind) {
+      CapabilityKind.build => Icons.build_rounded,
+      CapabilityKind.run => Icons.play_arrow_rounded,
+      CapabilityKind.open => Icons.open_in_new_rounded,
+      CapabilityKind.publish => Icons.cloud_upload_outlined,
+    };
+  }
 
   Widget _buildVersionBlock(ColorScheme scheme) {
     final source = _capabilities.remoteVersion;

@@ -242,8 +242,11 @@ class ProjectCapabilityService extends ChangeNotifier {
             availableBuilds.add(capability.id);
           }
         case CapabilityKind.run:
-          if (await resolveArtifact(project, capabilities, capability) !=
-              null) {
+          // 长驻运行入口（开发服务器 / 静态托管）只要有启动方式就能起，
+          // 不需要预先存在的产物；打开产物的入口才取决于产物是否存在。
+          if (!capability.opensArtifact ||
+              await resolveArtifact(project, capabilities, capability) !=
+                  null) {
             available.add(capability.id);
           }
         case CapabilityKind.open:
@@ -252,7 +255,6 @@ class ProjectCapabilityService extends ChangeNotifier {
                   null) {
             available.add(capability.id);
           }
-        case CapabilityKind.serve:
         case CapabilityKind.publish:
           break;
       }
@@ -347,7 +349,7 @@ class ProjectCapabilityService extends ChangeNotifier {
     ProjectCapabilities capabilities,
     ProjectCapability capability,
   ) async {
-    if (capability.kind == CapabilityKind.run && capability.artifacts.isEmpty) {
+    if (capability.opensArtifact && capability.artifacts.isEmpty) {
       final build = capabilities.buildFor(capability);
       if (build != null) {
         final record = await _history.latest(
@@ -426,9 +428,13 @@ class ProjectCapabilityService extends ChangeNotifier {
         capability,
         force: force,
       ),
-      CapabilityKind.run => _run(project, capabilities, capability),
+      // 运行按执行形态分派：长驻入口（开发服务器 / 静态托管）走启动服务，
+      // 打开产物的入口走「解析产物 + 打开」。
+      CapabilityKind.run =>
+        capability.isLongRunning
+            ? _serve(project, capabilities, capability)
+            : _run(project, capabilities, capability),
       CapabilityKind.open => _openTarget(project, capabilities, capability),
-      CapabilityKind.serve => _serve(project, capabilities, capability),
       CapabilityKind.publish => _publish(project, capabilities, capability),
     };
   }

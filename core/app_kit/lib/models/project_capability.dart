@@ -8,10 +8,12 @@ import 'serve_runner.dart';
 ///
 /// 工程默认不具备任何能力；在工程根 `.dobuilder/capabilities.json` 中声明后
 /// 才会出现对应入口。构建、运行、发布拆成独立能力，便于不同工程自由组合。
+///
+/// 「本地调试」不是独立种类：它是 [run] 的一种执行形态（[RunMode.server] /
+/// [RunMode.static]），清单里旧的 `kind: "serve"` 仍会解析成 `run` + 对应形态。
 enum CapabilityKind {
   build(label: '构建', iconKey: 'build'),
   run(label: '运行', iconKey: 'play'),
-  serve(label: '本地调试', iconKey: 'terminal'),
   open(label: '打开', iconKey: 'open'),
   publish(label: '发布', iconKey: 'cloud');
 
@@ -31,6 +33,39 @@ enum CapabilityKind {
       }
     }
     return null;
+  }
+}
+
+/// 运行入口的执行形态。
+///
+/// 「运行」是业务阶段，形态只决定怎么把它跑起来：
+/// - [artifact]：打开已构建的产物（可执行文件 / 安装包 / 依赖构建环境的程序），
+///   受源码新鲜度（`stale`）约束，是缺省形态；
+/// - [server]：从源码起一个常驻的开发服务器（`flutter run -d web-server`、
+///   `go run .` 或工程自带脚本），占端口、可停止，不等构建、不判过期；
+/// - [static]：用内置静态服务器托管构建产物目录（`staticRoot`）。
+enum RunMode {
+  artifact(label: '打开产物', jsonValue: null),
+  server(label: '开发服务器', jsonValue: 'server'),
+  static(label: '静态托管', jsonValue: 'static');
+
+  const RunMode({required this.label, required this.jsonValue});
+
+  final String label;
+
+  /// 写回清单的取值；缺省 [artifact] 不落盘，保持清单精简。
+  final String? jsonValue;
+
+  static RunMode? parse(Object? value) {
+    if (value is! String) {
+      return null;
+    }
+    return switch (value.trim().toLowerCase()) {
+      'server' || 'serve' || 'dev-server' => RunMode.server,
+      'static' => RunMode.static,
+      'artifact' || 'open' => RunMode.artifact,
+      _ => null,
+    };
   }
 }
 
@@ -222,6 +257,7 @@ class ProjectCapability {
     this.buildId = '',
     this.environment = '',
     this.staticRoot = '',
+    this.mode = RunMode.artifact,
     this.cache = true,
     this.stale = RunStalePolicy.warn,
     this.vars = const {},
@@ -242,7 +278,8 @@ class ProjectCapability {
   /// 产物通配符（文件）；支持 `*` `/` `?` `/` `**`，可相对工程根。
   final List<String> artifacts;
 
-  /// open 能力要打开的网址；serve 能力则在端口就绪后自动打开它。
+  /// open 能力要打开的网址；长驻运行入口（[RunMode.server] / [RunMode.static]）
+  /// 则在端口就绪后自动打开它。
   final String url;
 
   /// publish / run 依赖的构建能力 id；执行前会先按缓存门禁构建。
@@ -252,8 +289,12 @@ class ProjectCapability {
   /// 时按 `build.<environment>` 解析到生命周期里的对应环境构建。
   final String environment;
 
-  /// serve 能力托管的静态目录（相对工程根或绝对）；配置后由 LGroup 内置服务器提供，无需外部脚本。
+  /// [RunMode.static] 托管的静态目录（相对工程根或绝对）；配置后由 LGroup
+  /// 内置服务器提供，无需外部脚本。
   final String staticRoot;
+
+  /// 运行入口的执行形态；仅对 [CapabilityKind.run] 有意义，缺省 [RunMode.artifact]。
+  final RunMode mode;
 
   /// 是否按源码指纹跳过重复执行；构建类默认开启。
   final bool cache;
@@ -293,7 +334,7 @@ class ProjectCapability {
   bool get isRemoteBuild =>
       kind == CapabilityKind.build && runner == BuildRunner.github;
 
-  /// serve / run 的内置运行器 id（清单里的 `runner` 字段，如 `flutter-web`）。
+  /// run 的内置运行器 id（清单里的 `runner` 字段，如 `flutter-web`）。
   ///
   /// 与 [script] 互斥：配了运行器就由 LGroup 负责检测工具链、构造命令和
   /// 等待就绪，不需要工程自带脚本。可用类型见 `models/serve_runner.dart`。
@@ -309,18 +350,32 @@ class ProjectCapability {
   /// 为空时只探 TCP 端口通断。
   final String healthUrl;
 
-  /// serve 配了 staticRoot 时走内置服务器，不需要脚本。
+  /// [RunMode.static] 配了 staticRoot 时走内置服务器，不需要脚本。
   bool get usesBuiltInServer =>
-      kind == CapabilityKind.serve && staticRoot.trim().isNotEmpty;
+      kind == CapabilityKind.run &&
+      mode == RunMode.static &&
+      staticRoot.trim().isNotEmpty;
 
-  /// serve / run 配了内置运行器：由 LGroup 起进程，不需要脚本。
+  /// run 配了内置运行器：由 LGroup 起进程，不需要脚本。
   bool get usesRunner =>
-      (kind == CapabilityKind.serve || kind == CapabilityKind.run) &&
+      kind == CapabilityKind.run &&
+      mode != RunMode.static &&
       runnerId.trim().isNotEmpty;
+
+  /// 长驻运行入口：开发服务器 / 静态托管，需要「启动 / 停止」而不是打开产物。
+  bool get isLongRunning =>
+      kind == CapabilityKind.run && mode != RunMode.artifact;
+
+  /// 打开已构建产物的运行入口：受源码新鲜度约束、可回退到依赖的构建能力。
+  bool get opensArtifact =>
+      kind == CapabilityKind.run && mode == RunMode.artifact;
 
   bool get requiresScript =>
       (kind == CapabilityKind.build && runner == BuildRunner.local) ||
-      (kind == CapabilityKind.serve && !usesBuiltInServer && !usesRunner) ||
+      (kind == CapabilityKind.run &&
+          !opensArtifact &&
+          !usesBuiltInServer &&
+          !usesRunner) ||
       kind == CapabilityKind.publish;
 
   /// 清单里的端口：整数、数字字符串，或 `auto` / 空（自动分配）。
@@ -345,37 +400,41 @@ class ProjectCapability {
     if (isRemoteBuild) {
       return github?.isValid ?? false;
     }
-    if (usesRunner) {
-      if (!ServeRunnerSpec.isKnown(runnerId)) {
-        return false;
-      }
-      // run 型运行器要有产物或依赖的构建环境，否则点了也没东西可起。
-      if (kind == CapabilityKind.run) {
-        return primaryArtifact.isNotEmpty || buildId.trim().isNotEmpty;
-      }
-      return true;
-    }
-    if (requiresScript) {
-      return script?.isConfigured ?? false;
-    }
-    if (usesBuiltInServer) {
-      return true;
-    }
     switch (kind) {
-      case CapabilityKind.run:
-        return primaryArtifact.isNotEmpty || buildId.trim().isNotEmpty;
+      case CapabilityKind.build:
+      case CapabilityKind.publish:
+        return script?.isConfigured ?? false;
       case CapabilityKind.open:
         return url.trim().isNotEmpty || primaryArtifact.isNotEmpty;
-      case CapabilityKind.build ||
-          CapabilityKind.serve ||
-          CapabilityKind.publish:
+      case CapabilityKind.run:
+        return _runIsValid;
+    }
+  }
+
+  bool get _runIsValid {
+    switch (mode) {
+      case RunMode.static:
+        return staticRoot.trim().isNotEmpty;
+      case RunMode.server:
+        // 开发服务器从源码起：有内置运行器或脚本即可，不需要预先构建产物。
+        if (usesRunner) {
+          return ServeRunnerSpec.isKnown(runnerId);
+        }
         return script?.isConfigured ?? false;
+      case RunMode.artifact:
+        if (usesRunner && !ServeRunnerSpec.isKnown(runnerId)) {
+          return false;
+        }
+        // 打开产物的运行入口要有产物或依赖的构建环境，否则点了也没东西可起。
+        return primaryArtifact.isNotEmpty || buildId.trim().isNotEmpty;
     }
   }
 
   Map<String, Object?> toJson() => {
     'id': id,
     'kind': kind.name,
+    if (kind == CapabilityKind.run && mode.jsonValue != null)
+      'mode': mode.jsonValue,
     'label': label,
     if (script != null) 'script': script!.toJson(),
     'artifacts': artifacts,
@@ -401,11 +460,17 @@ class ProjectCapability {
       return null;
     }
     final json = Map<String, dynamic>.from(raw);
-    final kind = CapabilityKind.parse(json['kind']);
+    String text(Object? value) => value is String ? value.trim() : '';
+    final rawKind = text(json['kind']).toLowerCase();
+    // `serve` 是历史别名：语义上就是「运行」，执行形态按字段推断为开发服务器 /
+    // 静态托管，不再单独占一个顶层种类。
+    final kind = switch (rawKind) {
+      'serve' => CapabilityKind.run,
+      _ => CapabilityKind.parse(rawKind),
+    };
     if (kind == null) {
       return null;
     }
-    String text(Object? value) => value is String ? value.trim() : '';
     final rawId = text(json['id']);
     final artifacts = <String>[];
     final rawArtifacts = json['artifacts'];
@@ -452,6 +517,12 @@ class ProjectCapability {
     if (runner == BuildRunner.github && json['github'] is Map) {
       github = GitHubBuildConfig.fromJson(json['github']);
     }
+    final staticRoot = text(json['staticRoot']);
+    final runnerId = kind == CapabilityKind.run ? text(json['runner']) : '';
+    final mode = kind == CapabilityKind.run
+        ? (RunMode.parse(json['mode']) ??
+              _inferRunMode(rawKind, staticRoot, runnerId))
+        : RunMode.artifact;
     final capability = ProjectCapability(
       id: rawId.isEmpty ? '${kind.name}_$index' : rawId,
       kind: kind,
@@ -461,12 +532,11 @@ class ProjectCapability {
       url: text(json['url']),
       buildId: buildId,
       environment: environment,
-      staticRoot: text(json['staticRoot']),
+      staticRoot: staticRoot,
+      mode: mode,
       cache: json['cache'] is bool ? json['cache'] as bool : true,
       stale: RunStalePolicy.parse(json['stale']),
-      runnerId: kind == CapabilityKind.serve || kind == CapabilityKind.run
-          ? text(json['runner'])
-          : '',
+      runnerId: runnerId,
       workingDirectory: text(json['workingDirectory']),
       port: parseRunnerPort(json['port']),
       healthUrl: text(json['healthUrl']),
@@ -475,6 +545,27 @@ class ProjectCapability {
       github: github,
     );
     return capability.isValid ? capability : null;
+  }
+
+  /// 未显式写 `mode` 时按字段推断执行形态：
+  /// `staticRoot` → 静态托管；需要端口的运行器（flutter-web / go / java）或
+  /// 历史 `kind: serve` → 开发服务器；其余 → 打开产物。
+  static RunMode _inferRunMode(
+    String rawKind,
+    String staticRoot,
+    String runnerId,
+  ) {
+    if (staticRoot.isNotEmpty) {
+      return RunMode.static;
+    }
+    final spec = ServeRunnerSpec.find(runnerId);
+    if (spec != null && spec.requiresPort) {
+      return RunMode.server;
+    }
+    if (rawKind == 'serve') {
+      return RunMode.server;
+    }
+    return RunMode.artifact;
   }
 }
 

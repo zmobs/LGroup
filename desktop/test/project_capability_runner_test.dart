@@ -53,7 +53,9 @@ void main() {
     );
     final capabilities = await ProjectCapabilitiesManifest.read(root.path);
     final item = capabilities.items.single;
-    expect(item.kind, CapabilityKind.serve);
+    expect(item.kind, CapabilityKind.run);
+    expect(item.mode, RunMode.server);
+    expect(item.isLongRunning, isTrue);
     expect(item.runnerId, 'flutter-web');
     expect(item.workingDirectory, 'ui/admin');
     expect(item.port, 8123);
@@ -150,9 +152,37 @@ void main() {
     ]);
     final capabilities = await ProjectCapabilitiesManifest.read(root.path);
     final item = capabilities.items.single;
+    expect(item.kind, CapabilityKind.run);
+    expect(item.mode, RunMode.server);
     expect(item.usesRunner, isFalse);
     expect(item.requiresScript, isTrue);
     expect(item.isValid, isTrue);
+  });
+
+  test('run + mode=server 从源码起开发服务器，无需产物', () async {
+    await _writeManifest(
+      root,
+      _v3([
+        {
+          'id': 'dev_web',
+          'kind': 'run',
+          'mode': 'server',
+          'label': '运行调试版 (Web)',
+          'runner': 'flutter-web',
+          'port': 'auto',
+        },
+      ]),
+    );
+    final item = (await ProjectCapabilitiesManifest.read(root.path)).items.single;
+    expect(item.kind, CapabilityKind.run);
+    expect(item.mode, RunMode.server);
+    expect(item.isLongRunning, isTrue);
+    expect(item.opensArtifact, isFalse);
+    expect(item.isValid, isTrue);
+    // 写回清单仍是 run + mode，不再出现 serve。
+    final json = item.toJson();
+    expect(json['kind'], 'run');
+    expect(json['mode'], 'server');
   });
 
   test('端口取值解析：整数、数字串、auto、空、负数', () {

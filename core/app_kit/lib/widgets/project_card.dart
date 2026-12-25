@@ -386,7 +386,7 @@ class ProjectCard extends StatelessWidget {
         addSectionTitle('生命周期 · 构建');
         wroteLifecycleTitle = true;
       } else if (!isBuild && !wroteExtrasTitle) {
-        addSectionTitle('额外能力');
+        addSectionTitle('其他能力');
         wroteExtrasTitle = true;
       }
       switch (capability.kind) {
@@ -424,18 +424,8 @@ class ProjectCard extends StatelessWidget {
                   ),
           );
         case CapabilityKind.run:
-          // 运行已独立成右侧的运行按钮，菜单里不再重复。
+          // 运行（含开发服务器 / 静态托管）已独立成右侧的运行按钮，菜单里不重复。
           break;
-        case CapabilityKind.serve:
-          items.add(
-            PopupMenuItem(
-              value: CapabilityAction(capability),
-              child: _ProjectMenuItem(
-                icon: Icons.terminal_rounded,
-                label: capability.title,
-              ),
-            ),
-          );
         case CapabilityKind.open:
           items.add(
             PopupMenuItem(
@@ -553,20 +543,20 @@ class ProjectCard extends StatelessWidget {
         height: 13,
         child: CircularProgressIndicator(strokeWidth: 2),
       );
-      // 常驻能力（本地调试）运行时保留停止入口：否则卡片上只剩进度圈，
-      // 只能绕到工作区能力面板才能停掉本地服务。
-      final runningServes = _menuCapabilities
+      // 长驻运行入口（开发服务器 / 静态托管）运行时保留停止入口：否则卡片上
+      // 只剩进度圈，只能绕到工作区能力面板才能停掉本地服务。
+      final runningLongRunning = _menuCapabilities
           .where(
             (capability) =>
-                capability.kind == CapabilityKind.serve &&
+                capability.isLongRunning &&
                 runningCapabilities.contains(capability.id),
           )
           .toList(growable: false);
-      if (runningServes.isEmpty || onStopCapability == null) {
+      if (runningLongRunning.isEmpty || onStopCapability == null) {
         return spinner;
       }
       return PopupMenuButton<CapabilityAction>(
-        tooltip: '执行中，可停止本地调试',
+        tooltip: '执行中，可停止运行',
         padding: EdgeInsets.zero,
         style: IconButton.styleFrom(
           padding: EdgeInsets.zero,
@@ -575,7 +565,7 @@ class ProjectCard extends StatelessWidget {
         ),
         onSelected: (choice) => onStopCapability!(choice.capability),
         itemBuilder: (context) => [
-          for (final capability in runningServes)
+          for (final capability in runningLongRunning)
             PopupMenuItem(
               value: CapabilityAction(capability),
               child: _ProjectMenuItem(
@@ -636,7 +626,10 @@ class ProjectCard extends StatelessWidget {
     final color = enabled
         ? scheme.onSurfaceVariant
         : scheme.onSurface.withValues(alpha: 0.22);
-    final icon = Icon(Icons.play_arrow_rounded, size: 17, color: color);
+    final iconData = entries.every((entry) => entry.longRunning)
+        ? Icons.terminal_rounded
+        : Icons.play_arrow_rounded;
+    final icon = Icon(iconData, size: 17, color: color);
 
     if (entries.length == 1) {
       final entry = entries.single;
@@ -670,7 +663,9 @@ class ProjectCard extends StatelessWidget {
             child: Row(
               children: [
                 Icon(
-                  Icons.play_arrow_rounded,
+                  entry.longRunning
+                      ? Icons.terminal_rounded
+                      : Icons.play_arrow_rounded,
                   size: 18,
                   color: entry.canRun
                       ? scheme.onSurfaceVariant

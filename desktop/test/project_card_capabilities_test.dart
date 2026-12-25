@@ -228,7 +228,8 @@ void main() {
         _pack,
         ProjectCapability(
           id: 'serve_web',
-          kind: CapabilityKind.serve,
+          kind: CapabilityKind.run,
+          mode: RunMode.server,
           label: '本地调试',
           script: CapabilityScript(path: '.dobuilder/serve.dart'),
           url: 'http://127.0.0.1:8081',
