@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:lgroup_satellite_core/lgroup_satellite_core.dart';
+
 /// 管理台本机 CLI（adminctl）。
 ///
 /// 不保存任何凭据：端口从 `<数据目录>/plugin_publish/broker.json` 读，一次性口令
@@ -156,7 +158,7 @@ Future<void> _dispatch(_BrokerEndpoint broker, _Options options) async {
           await _satelliteBackfill(broker, options);
           return;
         case 'check':
-          await _satelliteCheck(options);
+          await _satelliteCheck(broker, options);
           return;
         case 'build':
           await _satelliteBuild(broker, options);
@@ -480,7 +482,10 @@ Future<void> _satelliteBackfill(
   );
 }
 
-Future<void> _satelliteCheck(_Options options) async {
+Future<void> _satelliteCheck(
+  _BrokerEndpoint broker,
+  _Options options,
+) async {
   final repo = _normalizeGitHubRepo(options.repo?.trim().isNotEmpty == true
       ? options.repo!.trim()
       : 'zmobs/LGroup');
@@ -488,10 +493,42 @@ Future<void> _satelliteCheck(_Options options) async {
       ? options.ref!.trim()
       : 'main';
   final state = await _inspectSatelliteRepo(repo: repo, ref: ref);
+
+  final source = await _loadArtifacts(broker, options);
+  final freshness = _artifactFreshness(source.items, state);
+  final behind = freshness.where((item) => item.behind).length;
+  final unknown = freshness.where((item) => item.unknown).length;
+  final noArtifacts = source.error.isEmpty && freshness.isEmpty;
+  final deviceCheck = options.devices
+      ? await _loadDevices(options, state)
+      : null;
+  final drifted =
+      behind > 0 || noArtifacts || (deviceCheck?.drifted ?? false);
+
   if (options.json) {
-    stdout.writeln(const JsonEncoder.withIndent('  ').convert(state.toJson()));
+    stdout.writeln(
+      const JsonEncoder.withIndent('  ').convert(<String, Object?>{
+        ...state.toJson(),
+        'artifactsSource': source.label,
+        'artifacts': <Object?>[
+          for (final item in freshness) item.toJson(),
+        ],
+        'freshness': <String, Object?>{
+          'total': freshness.length,
+          'behind': behind,
+          'unknown': unknown,
+          'drifted': drifted,
+        },
+        if (source.error.isNotEmpty) 'artifactsError': source.error,
+        if (deviceCheck != null) 'devices': deviceCheck.toJson(),
+      }),
+    );
+    if (options.strict && drifted) {
+      exitCode = 1;
+    }
     return;
   }
+
   stdout.writeln('仓库：$repo @ $ref');
   stdout.writeln('提交：${state.shortSha}  ${state.commitMessage}');
   if (state.commitUrl.isNotEmpty) {
@@ -510,6 +547,64 @@ Future<void> _satelliteCheck(_Options options) async {
         ],
     ],
   );
+  stdout.writeln('');
+  if (source.error.isNotEmpty) {
+    stderr.writeln('读不到服务端产物索引：${source.error}');
+  } else if (freshness.isEmpty) {
+    stdout.writeln('服务端还没有分身产物。');
+  } else {
+    stdout.writeln(
+      '服务端当前分发的分身构建（来源：${source.label}）：',
+    );
+    _printTable(
+      <String>['平台', '架构', '类型', '构建提交', '状态', '说明'],
+      <List<String>>[
+        for (final item in freshness)
+          <String>[
+            item.platform,
+            item.arch,
+            item.kind,
+            item.shortSha,
+            item.label,
+            item.hint.isEmpty ? '-' : item.hint,
+          ],
+      ],
+    );
+    stdout.writeln('');
+    stdout.writeln(
+      behind == 0
+          ? '结论：${freshness.length} 组产物与 ${state.shortSha} 对齐'
+              '${unknown > 0 ? '（$unknown 组待核对）' : ''}'
+          : '结论：$behind 组产物不是 ${state.shortSha} 的最新构建'
+              '${unknown > 0 ? '（另有 $unknown 组待核对）' : ''}',
+    );
+  }
+  if (deviceCheck != null) {
+    stdout.writeln('');
+    if (deviceCheck.error.isNotEmpty) {
+      stderr.writeln('读不到分身版本：${deviceCheck.error}');
+    } else if (deviceCheck.items.isEmpty) {
+      stdout.writeln('没有已认领的分身。');
+    } else {
+      stdout.writeln('分身实际运行的构建（来源：${deviceCheck.source}）：');
+      _printTable(
+        <String>['分身', '平台', '运行提交', '最新产物', '结论'],
+        <List<String>>[
+          for (final item in deviceCheck.items)
+            <String>[
+              item.device.displayName,
+              item.device.platform,
+              item.shortRunning.isEmpty ? '-' : item.shortRunning,
+              item.shortLatest.isEmpty ? '-' : item.shortLatest,
+              item.message,
+            ],
+        ],
+      );
+    }
+  }
+  if (options.strict && drifted) {
+    exitCode = 1;
+  }
 }
 
 Future<void> _satelliteBuild(
@@ -682,11 +777,13 @@ class _SatelliteRunInfo {
     required this.status,
     required this.conclusion,
     required this.runUrl,
+    this.createdAt,
   });
 
   final String status;
   final String conclusion;
   final String runUrl;
+  final DateTime? createdAt;
 
   bool get running => status != 'completed';
 
@@ -696,6 +793,7 @@ class _SatelliteRunInfo {
     'status': status,
     'conclusion': conclusion,
     'runUrl': runUrl,
+    if (createdAt != null) 'createdAt': createdAt!.toIso8601String(),
   };
 }
 
@@ -737,6 +835,251 @@ class _ArtifactSummary {
 
   final String kind;
   final String sha;
+}
+
+/// 一条当前分发产物的新鲜度，判定口径与管理台「分身构建」页一致：
+/// - 分身界面（app）：产物 sha 直接来自公开仓提交，和 HEAD 精确比对；
+/// - 分身本体（agent）：产物 sha 是私有仓 worker 的提交，不可比；以
+///   「HEAD 上 build-satellite.yml 已成功，且产物构建时间不早于那次运行」为最新。
+class _ArtifactFreshness {
+  const _ArtifactFreshness({
+    required this.platform,
+    required this.arch,
+    required this.kind,
+    required this.sha,
+    required this.label,
+    this.builtAt,
+    this.hint = '',
+  });
+
+  final String platform;
+  final String arch;
+  final String kind;
+  final String sha;
+  final String label;
+  final DateTime? builtAt;
+  final String hint;
+
+  String get shortSha => sha.length <= 7 ? sha : sha.substring(0, 7);
+
+  bool get behind => label == '落后';
+
+  bool get unknown => label == '待核对';
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'platform': platform,
+    'arch': arch,
+    'kind': kind,
+    'sha': sha,
+    'shortSha': shortSha,
+    'builtAt': builtAt?.millisecondsSinceEpoch ?? 0,
+    'stateLabel': label,
+    'hint': hint,
+  };
+}
+
+List<_ArtifactFreshness> _artifactFreshness(
+  List<Map<String, Object?>> items,
+  _SatelliteRepoState state,
+) {
+  final entries = <_ArtifactFreshness>[];
+  for (final map in items) {
+    final platform = _text(map['platform']);
+    final arch = _text(map['arch']);
+    final kind = _text(map['kind']);
+    final sha = _text(map['sha']);
+    if (platform.isEmpty || sha.isEmpty) {
+      continue;
+    }
+    final builtAtMs = map['builtAt'] is num
+        ? (map['builtAt']! as num).toInt()
+        : 0;
+    final builtAt = builtAtMs > 0
+        ? DateTime.fromMillisecondsSinceEpoch(builtAtMs)
+        : null;
+    var label = '待核对';
+    var hint = '';
+    if (state.headSha.isEmpty) {
+      hint = '没有仓库提交';
+    } else if (kind == 'app') {
+      if (_sameCommitShort(sha, state.headSha)) {
+        label = '最新';
+      } else {
+        label = '落后';
+        hint = '仓库 ${state.shortSha}';
+      }
+    } else {
+      final run = state.runs['agent'];
+      if (run == null) {
+        hint = '仓库提交上还没有分身本体构建';
+      } else if (run.running) {
+        hint = '构建中';
+      } else if (!run.succeeded) {
+        label = '落后';
+        hint = 'HEAD 构建失败';
+      } else if (builtAt != null &&
+          run.createdAt != null &&
+          builtAt.isBefore(run.createdAt!)) {
+        label = '落后';
+        hint = 'HEAD 构建已成功，但索引里还是更早的产物';
+      } else {
+        label = '最新';
+      }
+    }
+    entries.add(
+      _ArtifactFreshness(
+        platform: platform,
+        arch: arch,
+        kind: kind,
+        sha: sha,
+        label: label,
+        builtAt: builtAt,
+        hint: hint,
+      ),
+    );
+  }
+  return entries;
+}
+
+/// 只比较前 7 位：索引里可能给完整 sha，仓库也可能给短 sha。
+bool _sameCommitShort(String a, String b) {
+  if (a.isEmpty || b.isEmpty) {
+    return false;
+  }
+  final left = a.length <= 7 ? a : a.substring(0, 7);
+  final right = b.length <= 7 ? b : b.substring(0, 7);
+  return left.toLowerCase() == right.toLowerCase();
+}
+
+/// 服务端当前分发产物的一次读取结果。
+class _ArtifactSource {
+  const _ArtifactSource({required this.label, required this.items})
+    : error = '';
+
+  const _ArtifactSource.failed(this.error)
+    : label = '',
+      items = const <Map<String, Object?>>[];
+
+  final String label;
+  final List<Map<String, Object?>> items;
+  final String error;
+}
+
+/// 优先走管理台代理（字段最全）；管理台没开或口令失效时退回主终端凭据
+/// 直接读 `/api/artifacts/latest`，保证 `satellite check` 不依赖管理台常驻。
+Future<_ArtifactSource> _loadArtifacts(
+  _BrokerEndpoint broker,
+  _Options options,
+) async {
+  try {
+    final response = await broker.get(
+      '/v1/proxy/api/artifacts/builds?limit=100',
+    );
+    final body = _decodeObject(response.body);
+    final raw = body['artifacts'];
+    return _ArtifactSource(
+      label: '管理台代理',
+      items: <Map<String, Object?>>[
+        if (raw is List)
+          for (final item in raw)
+            if (item is Map) item.cast<String, Object?>(),
+      ],
+    );
+  } on Object catch (error) {
+    final brokerMessage = error is _BrokerError ? error.message : '$error';
+    try {
+      final items = await _artifactsViaIndex(options);
+      return _ArtifactSource(label: '产物索引（主终端凭据）', items: items);
+    } on SatelliteCredentialException catch (credentialError) {
+      return _ArtifactSource.failed(
+        '管理台未连接（$brokerMessage）；产物索引不可用：'
+        '${credentialError.message}',
+      );
+    } on Object catch (indexError) {
+      return _ArtifactSource.failed(
+        '管理台未连接（$brokerMessage）；产物索引读取失败：$indexError',
+      );
+    }
+  }
+}
+
+Future<List<Map<String, Object?>>> _artifactsViaIndex(
+  _Options options,
+) async {
+  final dataDirectory = _resolveDataDirectory(options.dataDirectory);
+  final resolved = await resolveSatelliteCredentials(
+    dataDirectory: dataDirectory.path,
+  );
+  final service = ArtifactIndexService();
+  try {
+    final artifacts = await service.fetchLatest(
+      credentials: resolved.credentials,
+    );
+    return <Map<String, Object?>>[
+      for (final artifact in artifacts)
+        <String, Object?>{
+          'platform': artifact.platform,
+          'arch': artifact.arch,
+          'kind': artifact.kind,
+          'sha': artifact.sha,
+          'builtAt': artifact.builtAt,
+        },
+    ];
+  } finally {
+    service.close();
+  }
+}
+
+/// 分身实际运行版本的一次巡检结果。
+class _DeviceCheckResult {
+  const _DeviceCheckResult({required this.source, required this.items})
+    : error = '';
+
+  const _DeviceCheckResult.failed(this.error)
+    : source = '',
+      items = const <DeviceVersionCheck>[];
+
+  final String source;
+  final List<DeviceVersionCheck> items;
+  final String error;
+
+  bool get drifted => items.any(
+    (item) =>
+        item.state == SatelliteVersionState.mismatch ||
+        item.state == SatelliteVersionState.ambiguous,
+  );
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'source': source,
+    'items': <Object?>[for (final item in items) item.toJson()],
+    if (error.isNotEmpty) 'error': error,
+  };
+}
+
+Future<_DeviceCheckResult> _loadDevices(
+  _Options options,
+  _SatelliteRepoState state,
+) async {
+  final dataDirectory = _resolveDataDirectory(options.dataDirectory);
+  try {
+    final resolved = await resolveSatelliteCredentials(
+      dataDirectory: dataDirectory.path,
+    );
+    final service = SatelliteVersionService();
+    final report = await service.check(
+      credentials: resolved.credentials,
+      fallbackSha: state.headSha.isEmpty ? null : state.headSha,
+      fallbackLabel: '仓库 HEAD',
+    );
+    return _DeviceCheckResult(
+      source: '主终端凭据',
+      items: report.devices,
+    );
+  } on SatelliteCredentialException catch (error) {
+    return _DeviceCheckResult.failed(error.message);
+  } on Object catch (error) {
+    return _DeviceCheckResult.failed('$error');
+  }
 }
 
 String? _githubTokenCache;
@@ -933,6 +1276,7 @@ Future<_SatelliteRunInfo?> _findSatelliteRun({
       status: _text(run['status']),
       conclusion: _text(run['conclusion']),
       runUrl: _text(run['html_url']),
+      createdAt: DateTime.tryParse(_text(run['created_at'])),
     );
   }
   return null;
@@ -1086,6 +1430,8 @@ class _Options {
     required this.positional,
     required this.json,
     required this.yes,
+    required this.strict,
+    required this.devices,
     required this.help,
     required this.dataDirectory,
     required this.file,
@@ -1101,6 +1447,8 @@ class _Options {
   final List<String> positional;
   final bool json;
   final bool yes;
+  final bool strict;
+  final bool devices;
   final bool help;
   final String? dataDirectory;
   final String? file;
@@ -1115,6 +1463,8 @@ class _Options {
     final positional = <String>[];
     var json = false;
     var yes = false;
+    var strict = false;
+    var devices = false;
     var help = false;
     String? dataDirectory;
     String? file;
@@ -1138,6 +1488,10 @@ class _Options {
         json = true;
       } else if (arg == '--yes' || arg == '-y') {
         yes = true;
+      } else if (arg == '--strict') {
+        strict = true;
+      } else if (arg == '--devices') {
+        devices = true;
       } else if (arg == '--data-dir') {
         dataDirectory = value('--data-dir');
       } else if (arg == '--file') {
@@ -1173,6 +1527,8 @@ class _Options {
       positional: positional,
       json: json,
       yes: yes,
+      strict: strict,
+      devices: devices,
       help: help,
       dataDirectory: dataDirectory,
       file: file,
@@ -1301,6 +1657,9 @@ class _BrokerError implements Exception {
 
   final int code;
   final String message;
+
+  @override
+  String toString() => message;
 }
 
 class _CommandException implements Exception {
@@ -1611,8 +1970,11 @@ adminctl - LGroup 管理台本机 CLI（需要管理台已登录并生成 CLI �
   adminctl satellite backfill              补写当前最新产物为构建记录
 
 GitHub Actions（使用本机 GitHub 凭据，不经过管理台代理）：
-  adminctl satellite check [--repo owner/repo] [--ref main] [--json]
-                                           查看仓库提交与两个 workflow 状态
+  adminctl satellite check [--repo owner/repo] [--ref main] [--json] [--strict]
+                                           [--devices]
+                                           查看仓库提交、workflow 状态、
+                                           服务端产物是否 HEAD 最新；
+                                           --devices 一并比对分身实际运行的版本
   adminctl satellite build [--repo owner/repo] [--ref main] --yes
                                            触发未构建/未成功的分身产物 workflow
 
@@ -1627,12 +1989,14 @@ GitHub Actions（使用本机 GitHub 凭据，不经过管理台代理）：
   --repo owner/repo   satellite 仓库（默认 zmobs/LGroup）
   --ref <分支>        satellite 分支（默认 main）
   --limit <N>         satellite list 返回条数（默认 100）
+  --strict            satellite check 发现产物落后时用退出码 1
+  --devices           satellite check 一并比对各分身实际运行的版本
   --reason <文本>     撤销原因（默认「命令行发起」）
   --yes, -y           不可撤销 / 会改线上状态的操作必须显式确认
   -h, --help          显示帮助
 
-退出码：0 成功、1 请求失败、2 找不到本机代理、3 未登录或口令失效、
-        4 被拒绝 / 缺少确认、64 用法错误。
+退出码：0 成功、1 请求失败（--strict 时含产物落后）、2 找不到本机代理、
+        3 未登录或口令失效、4 被拒绝 / 缺少确认、64 用法错误。
 
 说明：
   端口读自 <数据目录>/plugin_publish/broker.json，一次性口令读自同目录

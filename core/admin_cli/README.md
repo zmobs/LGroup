@@ -65,13 +65,19 @@ CLI 读取两个文件，都不落任何长期凭据：
 
 | 命令 | 说明 |
 | --- | --- |
-| `adminctl satellite check [--repo owner/repo] [--ref main]` | 查看仓库提交与两个 workflow 状态 |
+| `adminctl satellite check [--repo owner/repo] [--ref main] [--json] [--strict] [--devices]` | 查看仓库提交、两个 workflow 状态、服务端当前分发的产物是否 HEAD 最新；`--devices` 一并比对分身实际运行的版本 |
 | `adminctl satellite build [--repo owner/repo] [--ref main] --yes` | 触发未构建 / 未成功的产物 workflow |
 
 用途均为 `apps` / `plugin` / `calendar`；仓库默认 `zmobs/LGroup`，分支默认 `main`。
 `satellite check/build` 的 GitHub 凭据依次读 `DOBUILDER_GITHUB_TOKEN`、
 `~/.config/dobuilder/github_token` 与系统 Git 凭据；令牌只存在保险箱 GitHub App
 时，请先导出为环境变量或本机令牌文件。
+
+`satellite check` 读产物优先走管理台代理；管理台没开或口令失效时自动退回
+主终端数据目录里的凭据直接读 `/api/artifacts/latest`，`--devices` 同样复用这份凭据
+读 `/api/terminals/slots`，所以不常驻管理台也能巡检。判定口径与管理台「分身构建」页
+一致：分身界面按产物 sha 与仓库 HEAD 精确比对；分身本体按「HEAD 上
+`build-satellite.yml` 已成功且产物构建时间不早于该次运行」判定。
 
 `storage set/test --file` 的 JSON 字段：
 
@@ -86,8 +92,8 @@ CLI 读取两个文件，都不落任何长期凭据：
 }
 ```
 
-退出码：`0` 成功、`1` 请求失败、`2` 找不到本机代理、`3` 未登录或口令失效、
-`4` 被拒绝 / 缺少确认、`64` 用法错误。
+退出码：`0` 成功、`1` 请求失败（`satellite check --strict` 时含产物落后）、
+`2` 找不到本机代理、`3` 未登录或口令失效、`4` 被拒绝 / 缺少确认、`64` 用法错误。
 
 ## 安全边界
 

@@ -5,3 +5,8 @@ version: 0.1.0
 
 environment:
   sdk: ^3.13.4
+
+dependencies:
+  # 管理台没开时 satellite check 用主终端凭据读产物索引。
+  lgroup_satellite_core:
+    path: ../satellite_core
