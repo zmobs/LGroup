@@ -139,6 +139,9 @@ hooks:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  # 站点身份本机应用通道内核：只在测试里直接用（生产代码经 app_kit 转发）。
+  lgroup_site_identity_core:
+    path: ../core/site_identity_core
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is

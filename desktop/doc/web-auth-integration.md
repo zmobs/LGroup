@@ -183,3 +183,5 @@ def verify_challenge(public_key_b64: str, challenge: str, signature_b64: str) ->
 - 端口固定：被别的程序占用时 LGroup 会明确报错，不会静默换端口。
 - LGroup 没在运行或保险箱锁着时，网页登录直接失败，需要回退到网站自己的登录方案。
 - 站点来源必须与浏览器发出的 Origin 完全一致；换了域名或端口要重新登记。
+- 桌面软件（本机应用）**不要走这条通道**：改走「本机应用通道」，端口与令牌由端点文件
+  自动发现，用户无需填写地址或端口，见 [site-identity-app-integration.md](./site-identity-app-integration.md)。

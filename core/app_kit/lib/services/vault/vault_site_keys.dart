@@ -17,6 +17,7 @@ class VaultSiteKey {
     required this.publicKey,
     required this.requireConfirm,
     required this.createdAt,
+    this.kind = VaultSiteKeyRepository.kindWeb,
   });
 
   final String id;
@@ -25,8 +26,11 @@ class VaultSiteKey {
   final String name;
 
   /// 站点前端来源，必须与浏览器发出的 `Origin` 完全一致，例如
-  /// `https://book.laizutuan.com`。空串表示没配对完整，签名请求一律拒绝。
+  /// `https://book.laizutuan.com`。空串表示没配对完整，网页通道签名请求一律拒绝。
   final String origin;
+
+  /// `web`：浏览器通道，校验 `Origin`；`app`：本机应用通道，令牌鉴权、不需要来源。
+  final String kind;
 
   /// Ed25519 公钥（base64，32 字节原始值）。
   final String publicKey;
@@ -35,6 +39,8 @@ class VaultSiteKey {
   final bool requireConfirm;
 
   final DateTime createdAt;
+
+  bool get isApp => kind == VaultSiteKeyRepository.kindApp;
 }
 
 /// 站点密钥的存储与签名。
@@ -46,6 +52,12 @@ class VaultSiteKeyRepository {
   final Database _db;
 
   static final Ed25519 _ed25519 = Ed25519();
+
+  /// 浏览器通道：必须登记 `origin` 并逐次校验。
+  static const String kindWeb = 'web';
+
+  /// 本机应用通道：令牌鉴权，允许 `origin` 为空。
+  static const String kindApp = 'app';
 
   Future<List<VaultSiteKey>> list() async {
     final rows = await _db.query('vault_site_keys', orderBy: 'created_at ASC');
@@ -67,14 +79,17 @@ class VaultSiteKeyRepository {
     required String name,
     required String origin,
     bool requireConfirm = true,
+    String kind = kindWeb,
   }) async {
     final keyPair = await _ed25519.newKeyPair();
     final seed = await keyPair.extractPrivateKeyBytes();
     final publicKey = await keyPair.extractPublicKey();
+    final normalizedKind = kind == kindApp ? kindApp : kindWeb;
     final record = VaultSiteKey(
       id: _newId(),
       name: name.trim(),
-      origin: normalizeOrigin(origin),
+      origin: normalizedKind == kindApp ? '' : normalizeOrigin(origin),
+      kind: normalizedKind,
       publicKey: base64.encode(publicKey.bytes),
       requireConfirm: requireConfirm,
       createdAt: DateTime.now(),
@@ -83,6 +98,7 @@ class VaultSiteKeyRepository {
       'id': record.id,
       'name': record.name,
       'origin': record.origin,
+      'kind': record.kind,
       'public_key': record.publicKey,
       'private_key': base64.encode(seed),
       'require_confirm': record.requireConfirm ? 1 : 0,
@@ -153,10 +169,12 @@ class VaultSiteKeyRepository {
   }
 
   static VaultSiteKey _fromRow(Map<String, Object?> row) {
+    final kind = row['kind'] as String? ?? kindWeb;
     return VaultSiteKey(
       id: row['id'] as String? ?? '',
       name: row['name'] as String? ?? '',
       origin: row['origin'] as String? ?? '',
+      kind: kind == kindApp ? kindApp : kindWeb,
       publicKey: row['public_key'] as String? ?? '',
       requireConfirm: (row['require_confirm'] as int? ?? 1) != 0,
       createdAt: DateTime.fromMillisecondsSinceEpoch(

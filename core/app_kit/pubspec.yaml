@@ -45,6 +45,9 @@ dependencies:
     path: ../builtin_core
   lgroup_vault_access_core:
     path: ../vault_access_core
+  # 站点身份本机应用通道内核（纯 Dart）：端点文件 / 令牌 / 客户端，桌面应用共用。
+  lgroup_site_identity_core:
+    path: ../site_identity_core
   # 分身执行内核（纯 Dart）：能力契约、任务帧与连接，worker 与桌面分身模式共用。
   lgroup_runtime_core:
     path: ../runtime_core

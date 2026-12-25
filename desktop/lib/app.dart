@@ -523,6 +523,7 @@ class _LGroupAppState extends State<LGroupApp> {
         database: session.database,
         dataDirectory: _paths.dataDirectory,
         confirmer: _confirmSiteSign,
+        registerConfirmer: _confirmSiteRegister,
       );
       if (error != null) {
         AppLogger.instance.warn('SiteIdentity', error);
@@ -549,12 +550,27 @@ class _LGroupAppState extends State<LGroupApp> {
 
   /// 站点登录签名时的本机确认；界面没就绪时一律按拒绝处理。
   Future<bool> _confirmSiteSign(SiteSignRequest request) {
+    final message = request.isApp
+        ? '「${request.siteName}」请求用本机站点密钥签名登录。\n'
+              '确认是本人操作再点「签名」：应用只会拿到签名，拿不到私钥或密码。'
+        : '「${request.siteName}」请求用本机站点密钥签名登录。\n'
+              '确认是本人操作再点「签名」：网站只会拿到签名，拿不到私钥或密码。';
     return showGlobalAppConfirm(
-      title: '站点登录请求',
-      message:
-          '「${request.siteName}」请求用本机站点密钥签名登录。\n'
-          '确认是本人操作再点「签名」：网站只会拿到签名，拿不到私钥或密码。',
+      title: request.isApp ? '本机应用登录请求' : '站点登录请求',
+      message: message,
       actionLabel: '签名',
+    );
+  }
+
+  /// 本机应用首次接入站点身份：确认后才生成站点密钥并返回站点 ID + 公钥。
+  Future<bool> _confirmSiteRegister(SiteRegisterRequest request) {
+    return showGlobalAppConfirm(
+      title: '本机应用请求接入站点身份',
+      message:
+          '「${request.clientLabel}」请求接入站点身份，名称「${request.name}」。\n'
+          '允许后会生成一把只在本机的密钥，应用只拿到站点 ID 和公钥；'
+          '私钥始终留在保险箱里。',
+      actionLabel: '允许接入',
     );
   }
 

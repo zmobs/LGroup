@@ -82,6 +82,7 @@ jobs:
           - capability_core
           - runtime_core
           - vault_access_core
+          - site_identity_core
           - builtin_core
           - reminder_core
           - satellite_core

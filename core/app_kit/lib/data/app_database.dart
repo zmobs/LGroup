@@ -286,6 +286,7 @@ class AppDatabase {
     await _ensureCredentialColumns(db);
     await _migrateLegacyContacts(db);
     await _createSiteKeysTable(db);
+    await _ensureSiteKeyColumns(db);
     await _createGroupsTable(db);
   }
 
@@ -307,19 +308,41 @@ class AppDatabase {
   ///
   /// 每个站点一对 Ed25519 密钥：私钥（32 字节种子，base64）只存在这个
   /// SQLCipher 库里，公钥给用户粘贴到网站后台。`origin` 是站点前端来源，
-  /// 签名请求必须带着完全相同的 `Origin` 才放行（见 `credential_broker.dart`）。
+  /// 签名请求必须带着完全相同的 `Origin` 才放行（见 `site_identity.dart`）。
+  ///
+  /// `kind` 区分通道：`web` 走浏览器 Origin 白名单，`app` 走本机应用令牌通道、
+  /// 不需要 `origin`。旧库补列后一律按 `web` 处理。
   static Future<void> _createSiteKeysTable(Database db) async {
     await db.execute('''
       CREATE TABLE IF NOT EXISTS vault_site_keys (
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL DEFAULT '',
         origin TEXT NOT NULL DEFAULT '',
+        kind TEXT NOT NULL DEFAULT 'web',
         public_key TEXT NOT NULL DEFAULT '',
         private_key TEXT NOT NULL DEFAULT '',
         require_confirm INTEGER NOT NULL DEFAULT 1,
         created_at INTEGER NOT NULL
       )
     ''');
+  }
+
+  /// 给旧库的 `vault_site_keys` 补 `kind` 列。
+  ///
+  /// `CREATE TABLE IF NOT EXISTS` 不会改已存在的表，因此老库要显式补列；
+  /// 默认 `web` 与旧行为一致，重复执行安全。
+  static Future<void> _ensureSiteKeyColumns(Database db) async {
+    final columns = await db.rawQuery('PRAGMA table_info(vault_site_keys)');
+    if (columns.isEmpty) {
+      return;
+    }
+    final existing = columns.map((row) => row['name'] as String).toSet();
+    if (!existing.contains('kind')) {
+      await db.execute(
+        "ALTER TABLE vault_site_keys "
+        "ADD COLUMN kind TEXT NOT NULL DEFAULT 'web'",
+      );
+    }
   }
 
   /// 删除历史遗留的 `auth_json` 列。

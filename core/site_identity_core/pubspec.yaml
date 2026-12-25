@@ -1,0 +1,15 @@
+name: lgroup_site_identity_core
+description: "站点身份本机应用通道内核（纯 Dart）：端点文件、令牌协议与本机客户端。"
+publish_to: none
+version: 0.1.0
+
+# 纯 Dart：不 import Flutter、不读主力端数据层。
+# 主终端用它写端点文件与校验令牌，桌面应用（如 lg-admin）用它的客户端接入。
+environment:
+  sdk: ^3.13.4
+
+dependencies:
+  path: ^1.9.1
+
+dev_dependencies:
+  test: ^1.31.0

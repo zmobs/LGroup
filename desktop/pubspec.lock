@@ -490,6 +490,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  lgroup_site_identity_core:
+    dependency: "direct dev"
+    description:
+      path: "../core/site_identity_core"
+      relative: true
+    source: path
+    version: "0.1.0"
   lgroup_task_core:
     dependency: "direct main"
     description:

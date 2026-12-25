@@ -3,8 +3,10 @@ import 'dart:io';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:lgroup_app_kit/data/app_database.dart';
+import 'package:lgroup_app_kit/services/vault/site_app_auth.dart';
 import 'package:lgroup_app_kit/services/vault/site_identity.dart';
 import 'package:lgroup_app_kit/services/vault/vault_site_keys.dart';
+import 'package:lgroup_site_identity_core/site_identity_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -221,5 +223,222 @@ void main() {
       VaultSiteKeyRepository.normalizeOrigin('HTTPS://Book.LaiZuTuan.com/'),
       'https://book.laizutuan.com',
     );
+  });
+
+  group('本机应用通道', () {
+    late String appToken;
+    late SiteAppAuthServer appServer;
+    var registerResult = true;
+    var registerCalls = 0;
+
+    setUp(() async {
+      appToken = generateSiteIdentityAppToken();
+      registerResult = true;
+      registerCalls = 0;
+      appServer = SiteAppAuthServer(
+        dataDirectory: dataDirectory,
+        sitesProvider: () => unlocked ? sites : null,
+        confirmer: (request) async {
+          confirmCalls++;
+          return confirmResult;
+        },
+        registerConfirmer: (request) async {
+          registerCalls++;
+          return registerResult;
+        },
+        token: appToken,
+      );
+      await appServer.start();
+    });
+
+    tearDown(() async {
+      await appServer.stop();
+    });
+
+    Future<(int, Map<String, Object?>)> postApp(
+      String path,
+      Map<String, Object?> body, {
+      String? bearer,
+    }) async {
+      final request = await client.post(
+        '127.0.0.1',
+        appServer.boundPort!,
+        path,
+      );
+      request.headers.set(
+        siteIdentityAppProtocolHeader,
+        '$siteIdentityAppProtocolVersion',
+      );
+      if (bearer != null) {
+        request.headers.set(
+          siteIdentityAppAuthorizationHeader,
+          'Bearer $bearer',
+        );
+      }
+      request.headers.contentType = ContentType.json;
+      request.write(jsonEncode(body));
+      final response = await request.close();
+      final text = await response.transform(utf8.decoder).join();
+      final json = text.trim().isEmpty
+          ? <String, Object?>{}
+          : jsonDecode(text) as Map<String, Object?>;
+      return (response.statusCode, json);
+    }
+
+    Map<String, Object?> dataOf(Map<String, Object?> body) =>
+        (body['data'] as Map).cast<String, Object?>();
+
+    test('启动写端点文件，停止删除', () async {
+      final file = siteIdentityAppEndpointFileForDataDirectory(dataDirectory);
+      expect(await file.exists(), isTrue);
+      final endpoint = await SiteIdentityAppEndpoint.read(file);
+      expect(endpoint.port, appServer.boundPort);
+      expect(endpoint.token, appToken);
+
+      await appServer.stop();
+      expect(await file.exists(), isFalse);
+    });
+
+    test('健康检查不需要令牌', () async {
+      final request = await client.get(
+        '127.0.0.1',
+        appServer.boundPort!,
+        '/v1/health',
+      );
+      final response = await request.close();
+      final text = await response.transform(utf8.decoder).join();
+      expect(response.statusCode, HttpStatus.ok);
+      expect(jsonDecode(text), isA<Map>());
+    });
+
+    test('缺少或错误令牌返回 401', () async {
+      final (missingStatus, missingBody) = await postApp('/v1/sign', {
+        'site': 'x',
+        'challenge': 'c',
+      });
+      expect(missingStatus, HttpStatus.unauthorized);
+      expect(
+        (missingBody['error'] as Map<String, Object?>)['code'],
+        'token_missing',
+      );
+
+      final (invalidStatus, invalidBody) = await postApp('/v1/sign', {
+        'site': 'x',
+        'challenge': 'c',
+      }, bearer: generateSiteIdentityAppToken());
+      expect(invalidStatus, HttpStatus.unauthorized);
+      expect(
+        (invalidBody['error'] as Map<String, Object?>)['code'],
+        'token_invalid',
+      );
+    });
+
+    test('注册经确认后生成 app 站点并返回站点 ID 与公钥', () async {
+      final (status, body) = await postApp('/v1/sites/register', {
+        'name': '管理台',
+        'clientLabel': 'lg-admin 1.0',
+      }, bearer: appToken);
+      expect(status, HttpStatus.ok);
+      expect(registerCalls, 1);
+      final data = dataOf(body);
+      final siteId = data['site'] as String;
+      final site = await sites.find(siteId);
+      expect(site, isNotNull);
+      expect(site!.kind, VaultSiteKeyRepository.kindApp);
+      expect(site.origin, '');
+      expect(site.publicKey, data['publicKey']);
+      expect(data['fingerprint'], isNotEmpty);
+    });
+
+    test('拒绝注册时返回 403 且不建站点', () async {
+      final before = (await sites.list()).length;
+      registerResult = false;
+      final (status, _) = await postApp('/v1/sites/register', {
+        'name': '管理台',
+      }, bearer: appToken);
+      expect(status, HttpStatus.forbidden);
+      expect((await sites.list()).length, before);
+    });
+
+    test('app 站点可以签名，签名可用公钥验证', () async {
+      final site = await sites.create(
+        name: '管理台',
+        origin: '',
+        kind: VaultSiteKeyRepository.kindApp,
+      );
+      final (status, body) = await postApp('/v1/sign', {
+        'site': site.id,
+        'challenge': 'challenge-app',
+      }, bearer: appToken);
+      expect(status, HttpStatus.ok);
+      final data = dataOf(body);
+      final publicKey = SimplePublicKey(
+        base64.decode(data['publicKey'] as String),
+        type: KeyPairType.ed25519,
+      );
+      final verified = await Ed25519().verify(
+        utf8.encode('challenge-app'),
+        signature: Signature(
+          base64.decode(data['signature'] as String),
+          publicKey: publicKey,
+        ),
+      );
+      expect(verified, isTrue);
+    });
+
+    test('网页站点不能走本机应用通道', () async {
+      final site = await sites.create(
+        name: '书单',
+        origin: 'https://book.laizutuan.com',
+      );
+      final (status, body) = await postApp('/v1/sign', {
+        'site': site.id,
+        'challenge': 'challenge-1',
+      }, bearer: appToken);
+      expect(status, HttpStatus.forbidden);
+      expect(
+        (body['error'] as Map<String, Object?>)['code'],
+        'web_site_requires_origin',
+      );
+    });
+
+    test('本机应用站点不能走浏览器通道', () async {
+      final site = await sites.create(
+        name: '管理台',
+        origin: '',
+        kind: VaultSiteKeyRepository.kindApp,
+      );
+      final (status, _, _) = await postSign({
+        'site': site.id,
+        'challenge': 'challenge-1',
+      }, origin: 'https://book.laizutuan.com');
+      expect(status, HttpStatus.forbidden);
+    });
+
+    test('保险箱未解锁时签名返回 423、健康检查报告未解锁', () async {
+      unlocked = false;
+      final site = await sites.create(
+        name: '管理台',
+        origin: '',
+        kind: VaultSiteKeyRepository.kindApp,
+      );
+      final (status, _) = await postApp('/v1/sign', {
+        'site': site.id,
+        'challenge': 'challenge-1',
+      }, bearer: appToken);
+      expect(status, HttpStatus.locked);
+
+      final request = await client.get(
+        '127.0.0.1',
+        appServer.boundPort!,
+        '/v1/health',
+      );
+      final response = await request.close();
+      final text = await response.transform(utf8.decoder).join();
+      expect(response.statusCode, HttpStatus.ok);
+      final decoded = (jsonDecode(text) as Map).cast<String, Object?>();
+      final data = (decoded['data'] as Map).cast<String, Object?>();
+      expect(data['unlocked'], isFalse);
+    });
   });
 }

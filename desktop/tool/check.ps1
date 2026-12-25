@@ -60,6 +60,9 @@ Invoke-PackageGates '../core/runtime_core'
 # 保险箱本机 CLI 访问内核（keypass / loopback 协议 / vault CLI）。
 Invoke-PackageGates '../core/vault_access_core'
 
+# 站点身份本机应用通道内核（端点文件 / 令牌协议 / 本机客户端，桌面应用共用）。
+Invoke-PackageGates '../core/site_identity_core'
+
 Invoke-PackageGates '../core/builtin_core'
 
 # 提醒中心内核（模型 / 存储 / 用例 / remind CLI，Flutter 只做客户端）。

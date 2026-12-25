@@ -5,23 +5,12 @@ import 'dart:io';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../../core/app_logger.dart';
+import 'site_app_auth.dart';
 import 'site_identity_store.dart';
+import 'site_sign_request.dart';
 import 'vault_site_keys.dart';
 
-/// 一次站点登录签名请求的上下文，交给本地确认框展示。
-class SiteSignRequest {
-  const SiteSignRequest({
-    required this.siteId,
-    required this.siteName,
-    required this.origin,
-    required this.challenge,
-  });
-
-  final String siteId;
-  final String siteName;
-  final String origin;
-  final String challenge;
-}
+export 'site_sign_request.dart';
 
 /// 回环地址上的站点身份签名服务。
 ///
@@ -236,6 +225,12 @@ class SiteIdentityServer {
       _writeJson(response, <String, Object?>{'error': '站点未配对'});
       return;
     }
+    if (site.isApp) {
+      _audit('签名被拒：本机应用站点 ${site.name} 不能走浏览器通道');
+      response.statusCode = HttpStatus.forbidden;
+      _writeJson(response, <String, Object?>{'error': '该站点只能通过本机应用通道签名'});
+      return;
+    }
     if (site.origin.isEmpty || site.origin != normalized) {
       _audit('签名被拒：Origin 不匹配 ${site.name}（$origin）');
       response.statusCode = HttpStatus.forbidden;
@@ -314,8 +309,11 @@ class SiteIdentityServer {
 
 /// 站点身份服务的进程级生命周期：解锁后启动，锁箱后停止。
 ///
-/// 界面（设置页「站点身份」）改完端口或开关后调 [applySettings] 让它立刻生效，
-/// 不需要重新解锁。
+/// 同时编排两条通道：
+/// - [SiteIdentityServer]：浏览器通道，固定端口 + `Origin` 白名单；
+/// - [SiteAppAuthServer]：本机应用通道，临时端口 + 端点文件令牌。
+///
+/// 任一通道启动失败只影响它自己，另一条照常工作；错误合并进 [lastError]。
 class SiteIdentityService {
   SiteIdentityService._();
 
@@ -324,13 +322,23 @@ class SiteIdentityService {
   SiteIdentityStore get store => SiteIdentityStore.instance;
 
   Database? _database;
+  Directory? _dataDirectory;
   SiteIdentityServer? _server;
+  SiteAppAuthServer? _appServer;
   Future<bool> Function(SiteSignRequest request)? _confirmer;
+  Future<bool> Function(SiteRegisterRequest request)? _registerConfirmer;
   String? _lastError;
 
   bool get isRunning => _server?.isRunning ?? false;
 
   int? get boundPort => _server?.boundPort;
+
+  bool get appRunning => _appServer?.isRunning ?? false;
+
+  int? get appBoundPort => _appServer?.boundPort;
+
+  /// 本机应用通道端点文件路径；服务未启动时为 null。
+  String? get appEndpointPath => _appServer?.endpointFile.path;
 
   /// 最近一次启动失败的原因（例如端口被占用），供界面提示。
   String? get lastError => _lastError;
@@ -341,15 +349,25 @@ class SiteIdentityService {
     return database == null ? null : VaultSiteKeyRepository(database);
   }
 
+  VaultSiteKeyRepository? _sites() {
+    final database = _database;
+    return database == null ? null : VaultSiteKeyRepository(database);
+  }
+
   /// 解锁成功后调用：读取配置并按需启动监听。
   Future<String?> attach({
     required Database database,
     required Directory dataDirectory,
     Future<bool> Function(SiteSignRequest request)? confirmer,
+    Future<bool> Function(SiteRegisterRequest request)? registerConfirmer,
   }) async {
     _database = database;
+    _dataDirectory = dataDirectory;
     if (confirmer != null) {
       _confirmer = confirmer;
+    }
+    if (registerConfirmer != null) {
+      _registerConfirmer = registerConfirmer;
     }
     await store.init(dataDirectory);
     return applySettings();
@@ -362,42 +380,76 @@ class SiteIdentityService {
     if (!store.enabled) {
       return null;
     }
-    final database = _database;
-    if (database == null) {
+    if (_database == null) {
       return null;
     }
+    final dataDirectory = _dataDirectory;
+    if (dataDirectory == null) {
+      return null;
+    }
+
+    final errors = <String>[];
+
     final server = SiteIdentityServer(
       port: store.port,
-      sitesProvider: () =>
-          _database == null ? null : VaultSiteKeyRepository(_database!),
+      sitesProvider: _sites,
       confirmer: _confirmer,
     );
     try {
       await server.start();
       _server = server;
-      return null;
     } on SocketException catch (error, stackTrace) {
-      _lastError = '端口 ${store.port} 无法监听，可能已被其他程序占用';
+      errors.add('网页通道端口 ${store.port} 无法监听，可能已被其他程序占用');
       AppLogger.instance.error(
         'SiteIdentity',
-        _lastError!,
+        errors.last,
         error: error,
         stackTrace: stackTrace,
       );
-      return _lastError;
     }
+
+    final appServer = SiteAppAuthServer(
+      dataDirectory: dataDirectory,
+      sitesProvider: _sites,
+      confirmer: _confirmer,
+      registerConfirmer: _registerConfirmer,
+    );
+    try {
+      await appServer.start();
+      _appServer = appServer;
+    } on Object catch (error, stackTrace) {
+      errors.add('本机应用通道启动失败：$error');
+      AppLogger.instance.error(
+        'SiteIdentity',
+        errors.last,
+        error: error,
+        stackTrace: stackTrace,
+      );
+      await appServer.stop();
+    }
+
+    if (errors.isEmpty) {
+      return null;
+    }
+    _lastError = errors.join('；');
+    return _lastError;
   }
 
   /// 锁箱 / 退出时调用：先停监听，再断开仓库引用。
   Future<void> detach() async {
     await _stop();
     _database = null;
+    _dataDirectory = null;
     _confirmer = null;
+    _registerConfirmer = null;
   }
 
   Future<void> _stop() async {
     final server = _server;
     _server = null;
     await server?.stop();
+    final appServer = _appServer;
+    _appServer = null;
+    await appServer?.stop();
   }
 }

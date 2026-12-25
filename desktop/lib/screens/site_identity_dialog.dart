@@ -87,17 +87,22 @@ class _SiteIdentityDialogState extends State<SiteIdentityDialog> {
   }
 
   String get _statusText {
+    final parts = <String>[];
     if (_service.isRunning) {
-      return '正在监听 127.0.0.1:${_service.boundPort}';
+      parts.add('网页通道 127.0.0.1:${_service.boundPort}');
+    }
+    if (_service.appRunning) {
+      parts.add('本机应用通道已开启');
     }
     final error = _service.lastError;
     if (error != null) {
-      return error;
+      parts.add(error);
+    } else if (!_store.enabled) {
+      parts.add('站点身份服务未开启');
+    } else if (parts.isEmpty) {
+      parts.add('保险箱未解锁，暂时不会监听');
     }
-    if (!_store.enabled) {
-      return '站点身份服务未开启';
-    }
-    return '保险箱未解锁，暂时不会监听';
+    return parts.join(' · ');
   }
 
   Future<void> _setEnabled(bool enabled) async {
@@ -152,8 +157,11 @@ class _SiteIdentityDialogState extends State<SiteIdentityDialog> {
     try {
       final site = await repository.create(
         name: draft.name,
-        origin: draft.origin,
+        origin: draft.kind == VaultSiteKeyRepository.kindApp
+            ? ''
+            : draft.origin,
         requireConfirm: draft.requireConfirm,
+        kind: draft.kind,
       );
       await _loadSites();
       if (!mounted) {
@@ -183,8 +191,8 @@ class _SiteIdentityDialogState extends State<SiteIdentityDialog> {
       context,
       title: '删除站点',
       message:
-          '删除后「${site.name.isEmpty ? site.origin : site.name}」在本机不再被信任，'
-          '网站需要用新的公钥重新配对。',
+          '删除后「${site.name.isEmpty ? (site.isApp ? '本机应用' : site.origin) : site.name}」'
+          '在本机不再被信任，网站或应用需要用新的公钥重新配对。',
       actionLabel: '删除',
       destructive: true,
     );
@@ -226,10 +234,13 @@ class _SiteIdentityDialogState extends State<SiteIdentityDialog> {
                   children: [
                     _buildSwitchSection(scheme),
                     const SizedBox(height: AppSpacing.xl),
+                    _buildAppChannelSection(scheme),
+                    const SizedBox(height: AppSpacing.xl),
                     _buildSiteSection(scheme),
                     const SizedBox(height: AppSpacing.lg),
                     Text(
-                      '网站不会拿到私钥或密码。页面来源需与站点登记完全一致；'
+                      '网站不会拿到私钥或密码。网页站点需与登记来源完全一致；'
+                      '本机应用由应用读取端点文件自动接入，首次调用时在本机确认；'
                       '每次签名可按站点要求在本机确认。',
                       style: TextStyle(
                         fontSize: AppTextSizes.small,
@@ -303,7 +314,7 @@ class _SiteIdentityDialogState extends State<SiteIdentityDialog> {
             _statusText,
             style: TextStyle(
               fontSize: AppTextSizes.small,
-              color: _service.isRunning
+              color: (_service.isRunning || _service.appRunning)
                   ? scheme.primary
                   : scheme.onSurfaceVariant,
             ),
@@ -337,6 +348,86 @@ class _SiteIdentityDialogState extends State<SiteIdentityDialog> {
     );
   }
 
+  Widget _buildAppChannelSection(ColorScheme scheme) {
+    final endpointPath = _service.appEndpointPath;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Icon(
+              Icons.desktop_windows_outlined,
+              size: 18,
+              color: scheme.primary,
+            ),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '本机应用接入',
+                    style: TextStyle(
+                      fontSize: AppTextSizes.bodyLarge,
+                      fontWeight: FontWeight.w600,
+                      color: scheme.onSurface,
+                    ),
+                  ),
+                  Text(
+                    '桌面软件读取端点文件自动发现端口与令牌，无需填写地址或端口。',
+                    style: TextStyle(
+                      fontSize: AppTextSizes.small,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            TextButton.icon(
+              onPressed: endpointPath == null
+                  ? null
+                  : () => unawaited(_copyText(endpointPath, '端点文件路径已复制')),
+              icon: const Icon(Icons.copy_rounded, size: 18),
+              label: const Text('复制接入信息'),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Container(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(AppRadii.md),
+            border: Border.all(
+              color: scheme.outlineVariant.withValues(alpha: 0.4),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SelectableText(
+                endpointPath ?? '未开启（解锁保险箱并打开上方开关后生成）',
+                style: TextStyle(
+                  fontSize: AppTextSizes.small,
+                  fontFamily: 'monospace',
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.xxs),
+              Text(
+                '应用首次调用注册接口时会在这里弹确认，允许后自动生成站点密钥。',
+                style: TextStyle(
+                  fontSize: AppTextSizes.small,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildSiteSection(ColorScheme scheme) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -345,7 +436,7 @@ class _SiteIdentityDialogState extends State<SiteIdentityDialog> {
           scheme: scheme,
           icon: Icons.public_rounded,
           title: '登录站点',
-          subtitle: '把站点 ID 和公钥填到网站服务端配置；私钥只保留在本机。',
+          subtitle: '网页站点填来源；本机应用由应用自动登记，无需来源。',
           actionLabel: '添加站点',
           onAction: () => unawaited(_addSite()),
         ),
@@ -373,11 +464,13 @@ class _SiteDraft {
     required this.name,
     required this.origin,
     required this.requireConfirm,
+    this.kind = VaultSiteKeyRepository.kindWeb,
   });
 
   final String name;
   final String origin;
   final bool requireConfirm;
+  final String kind;
 }
 
 class _SiteDraftDialog extends StatefulWidget {
@@ -391,6 +484,7 @@ class _SiteDraftDialogState extends State<_SiteDraftDialog> {
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _originController = TextEditingController();
   bool _requireConfirm = true;
+  String _kind = VaultSiteKeyRepository.kindWeb;
   String? _error;
 
   @override
@@ -402,25 +496,42 @@ class _SiteDraftDialogState extends State<_SiteDraftDialog> {
 
   void _submit() {
     final name = _nameController.text.trim();
-    final origin = VaultSiteKeyRepository.normalizeOrigin(
-      _originController.text,
-    );
     if (name.isEmpty) {
       setState(() => _error = '站点名称不能为空');
       return;
     }
+    if (_kind == VaultSiteKeyRepository.kindApp) {
+      Navigator.of(context).pop(
+        _SiteDraft(
+          name: name,
+          origin: '',
+          requireConfirm: _requireConfirm,
+          kind: _kind,
+        ),
+      );
+      return;
+    }
+    final origin = VaultSiteKeyRepository.normalizeOrigin(
+      _originController.text,
+    );
     if (!origin.startsWith('http://') && !origin.startsWith('https://')) {
       setState(() => _error = '来源要写成 https://你的域名');
       return;
     }
     Navigator.of(context).pop(
-      _SiteDraft(name: name, origin: origin, requireConfirm: _requireConfirm),
+      _SiteDraft(
+        name: name,
+        origin: origin,
+        requireConfirm: _requireConfirm,
+        kind: _kind,
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final isApp = _kind == VaultSiteKeyRepository.kindApp;
     return AlertDialog(
       title: const Text('添加站点'),
       content: SizedBox(
@@ -429,27 +540,61 @@ class _SiteDraftDialogState extends State<_SiteDraftDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment<String>(
+                  value: VaultSiteKeyRepository.kindWeb,
+                  label: Text('网页站点'),
+                  icon: Icon(Icons.public_rounded, size: 18),
+                ),
+                ButtonSegment<String>(
+                  value: VaultSiteKeyRepository.kindApp,
+                  label: Text('本机应用'),
+                  icon: Icon(Icons.desktop_windows_outlined, size: 18),
+                ),
+              ],
+              selected: <String>{_kind},
+              onSelectionChanged: (selection) {
+                setState(() {
+                  _kind = selection.first;
+                  _error = null;
+                });
+              },
+            ),
+            const SizedBox(height: AppSpacing.md),
             TextField(
               controller: _nameController,
               autofocus: true,
               decoration: const InputDecoration(
                 labelText: '站点名称',
-                hintText: '给这个网站起个名字',
+                hintText: '给这个网站或应用起个名字',
                 isDense: true,
                 border: OutlineInputBorder(),
               ),
             ),
-            const SizedBox(height: AppSpacing.md),
-            TextField(
-              controller: _originController,
-              decoration: const InputDecoration(
-                labelText: '站点来源',
-                hintText: 'https://book.laizutuan.com',
-                helperText: '浏览器地址栏里的 Origin，不要带路径或结尾斜杠',
-                isDense: true,
-                border: OutlineInputBorder(),
+            if (!isApp) ...[
+              const SizedBox(height: AppSpacing.md),
+              TextField(
+                controller: _originController,
+                decoration: const InputDecoration(
+                  labelText: '站点来源',
+                  hintText: 'https://book.laizutuan.com',
+                  helperText: '浏览器地址栏里的 Origin，不要带路径或结尾斜杠',
+                  isDense: true,
+                  border: OutlineInputBorder(),
+                ),
               ),
-            ),
+            ] else ...[
+              const SizedBox(height: AppSpacing.md),
+              Text(
+                '应用首次调用注册接口时会在本机弹确认，允许后自动生成密钥；'
+                '也可以先在应用里发起接入，这里无需填写来源。',
+                style: TextStyle(
+                  fontSize: AppTextSizes.small,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
             const SizedBox(height: AppSpacing.md),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
@@ -580,6 +725,7 @@ class _SiteTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final sourceLabel = site.isApp ? '本机应用（无需来源）' : site.origin;
     return Container(
       margin: const EdgeInsets.only(bottom: AppSpacing.sm),
       decoration: BoxDecoration(
@@ -593,14 +739,14 @@ class _SiteTile extends StatelessWidget {
           vertical: AppSpacing.xs,
         ),
         title: Text(
-          site.name.isEmpty ? site.origin : site.name,
+          site.name.isEmpty ? sourceLabel : site.name,
           style: TextStyle(
             fontSize: AppTextSizes.bodyLarge,
             color: scheme.onSurface,
           ),
         ),
         subtitle: Text(
-          '${site.origin}\n站点 ID ${site.id} · 指纹 '
+          '$sourceLabel\n站点 ID ${site.id} · 指纹 '
           '${VaultSiteKeyRepository.fingerprint(site.publicKey)}'
           '${site.requireConfirm ? '' : ' · 静默签名'}',
           style: TextStyle(
