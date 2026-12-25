@@ -38,6 +38,9 @@ class TrayService with WindowListener {
   String? _chatAlert;
   int _chatUnread = 0;
 
+  /// 本机命令行请求权限确认时的提示文字；与聊天提醒分开，互不覆盖。
+  String? _confirmAlert;
+
   /// 聊天提醒的图标闪烁：QQ 那样交替两个图标，直到用户把窗口拉回来。
   Timer? _flashTimer;
   bool _flashOn = false;
@@ -311,6 +314,55 @@ class TrayService with WindowListener {
         ? '智能对话：$unread 条新消息'
         : '智能对话：$unread 条新消息 · $brief';
     _refreshAttentionBadge();
+    _startFlashIcon();
+  }
+
+  /// 本机 CLI 请求权限确认：tooltip 写摘要并让托盘图标闪烁。
+  ///
+  /// 与聊天闪烁分开管理：窗口重新获得焦点只停聊天（[onWindowFocus]），
+  /// 这个闪烁要持续到确认框关闭，由调用方显式 [stopConfirmAttention]。
+  void flashConfirmAttention(String title, String message) {
+    if (!_ready || _trayIcon == null) {
+      return;
+    }
+    final brief = message.length > 60
+        ? '${message.substring(0, 60)}…'
+        : message;
+    _confirmAlert = brief.isEmpty ? title : '$title：$brief';
+    _refreshAttentionBadge();
+    _startFlashIcon();
+  }
+
+  /// 停止 CLI 权限确认的闪烁与提示（确认框关闭时调用）。
+  void stopConfirmAttention() {
+    if (_confirmAlert == null) {
+      return;
+    }
+    _confirmAlert = null;
+    if (_chatAlert == null) {
+      _stopFlashIcon();
+    }
+    _refreshAttentionBadge();
+  }
+
+  /// 停止聊天闪烁并清掉聊天提示（窗口回到前台时调用）。
+  void stopChatAttention() {
+    final hadState = _flashTimer != null || _chatAlert != null;
+    _chatAlert = null;
+    _chatUnread = 0;
+    // 还有 CLI 确认在等用户处理时，托盘要继续闪。
+    if (_confirmAlert == null) {
+      _stopFlashIcon();
+    }
+    if (hadState) {
+      _refreshAttentionBadge();
+    }
+  }
+
+  void _startFlashIcon() {
+    if (!_ready || _trayIcon == null) {
+      return;
+    }
     _ensureFlashTimer();
     if (!_flashOn) {
       _flashOn = true;
@@ -321,22 +373,15 @@ class TrayService with WindowListener {
     }
   }
 
-  /// 停止聊天闪烁并清掉聊天提示（窗口回到前台时调用）。
-  void stopChatAttention() {
-    final hadState = _flashTimer != null || _chatAlert != null;
+  void _stopFlashIcon() {
     _flashTimer?.cancel();
     _flashTimer = null;
-    _chatAlert = null;
-    _chatUnread = 0;
     if (_flashOn) {
       _flashOn = false;
       final normal = ImageAsset.fromAsset(_iconAsset);
       if (normal != null && _trayIcon != null) {
         _trayIcon!.icon = normal;
       }
-    }
-    if (hadState) {
-      _refreshAttentionBadge();
     }
   }
 
@@ -382,6 +427,10 @@ class TrayService with WindowListener {
     if (chatAlert != null) {
       lines.add(chatAlert);
     }
+    final confirmAlert = _confirmAlert;
+    if (confirmAlert != null) {
+      lines.add(confirmAlert);
+    }
     _trayIcon!.setTooltip(lines.join('\n'));
   }
 
@@ -420,6 +469,7 @@ class TrayService with WindowListener {
       _flashOn = false;
       _chatAlert = null;
       _chatUnread = 0;
+      _confirmAlert = null;
       try {
         await windowManager.setPreventClose(false);
       } catch (_) {}
