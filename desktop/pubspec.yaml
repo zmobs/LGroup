@@ -163,6 +163,8 @@ flutter:
   assets:
     - assets/tray_icon.ico
     - assets/tray_icon_macos.png
+    # 分身端菜单栏图标（macOS），与主终端视觉区分。
+    - assets/tray_icon_satellite_macos.png
     # 聊天消息到达时的提醒图标（常规图标 + 右下角红点）与内置提示音。
     - assets/tray_icon_alert.ico
     - assets/tray_icon_alert_macos.png

@@ -125,11 +125,35 @@ fi
 ditto "$SRC" "$DST"
 
 PLIST="$DST/Contents/Info.plist"
+# 分身独立图标：源图在 tool/agent_icon/，构建时生成 .icns 覆盖 Runner 自带的 AppIcon，
+# 主终端产物不受影响（同一份 Assets.xcassets 只服务主力端）。必须放在签名之前。
+AGENT_ICON_SRC="$ROOT/tool/agent_icon/app_icon_1024.png"
+if [[ -f "$AGENT_ICON_SRC" ]]; then
+  log "替换分身应用图标"
+  ICON_TMP="$(mktemp -d "${TMPDIR:-/tmp}/dobuilder-icon.XXXXXX")"
+  ICONSET="$ICON_TMP/AppIcon.iconset"
+  mkdir -p "$ICONSET"
+  for spec in \
+    "16 icon_16x16" "32 icon_16x16@2x" \
+    "32 icon_32x32" "64 icon_32x32@2x" \
+    "128 icon_128x128" "256 icon_128x128@2x" \
+    "256 icon_256x256" "512 icon_256x256@2x" \
+    "512 icon_512x512" "1024 icon_512x512@2x"; do
+    set -- $spec
+    sips -z "$1" "$1" "$AGENT_ICON_SRC" --out "$ICONSET/$2.png" >/dev/null
+  done
+  iconutil -c icns "$ICONSET" -o "$DST/Contents/Resources/AppIcon.icns"
+  rm -rf "$ICON_TMP"
+else
+  echo "警告：缺少分身图标源图 $AGENT_ICON_SRC，沿用主力端图标。" >&2
+fi
+
 # 独立 bundle id 是同机运行的前提：原生单实例激活按 bundle id 找进程，
 # 共用一个 id 会和主力端互相激活错窗口。钥匙串 service 是硬编码的，改 bundle id 不丢凭据。
 plutil -replace CFBundleIdentifier -string "$BUNDLE_ID" "$PLIST"
 plutil -replace CFBundleName -string "$APP_NAME" "$PLIST"
 plutil -replace CFBundleDisplayName -string "$APP_NAME" "$PLIST"
+plutil -replace CFBundleIconFile -string "AppIcon" "$PLIST"
 # 分身常驻后台，不需要 Dock 图标；点菜单栏图标即可唤出窗口。
 plutil -replace LSUIElement -bool YES "$PLIST"
 # 改过 Info.plist 后顶层签名失效，重新做 ad-hoc 签名。

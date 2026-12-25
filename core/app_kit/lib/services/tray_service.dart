@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../core/app_artifact.dart';
 import '../core/app_logger.dart';
 import '../core/pending_save_registry.dart';
 
@@ -19,6 +20,10 @@ class TrayService with WindowListener {
 
   static const String _windowsIconAsset = 'assets/tray_icon.ico';
   static const String _macosIconAsset = 'assets/tray_icon_macos.png';
+
+  /// 分身端在 macOS 菜单栏用独立图标，跟主终端区分开。
+  static const String _macosSatelliteIconAsset =
+      'assets/tray_icon_satellite_macos.png';
   static const String _windowsAlertIconAsset = 'assets/tray_icon_alert.ico';
   static const String _macosAlertIconAsset = 'assets/tray_icon_alert_macos.png';
 
@@ -73,8 +78,9 @@ class TrayService with WindowListener {
   /// Windows 与 macOS 支持驻留；图标资源格式不同（.ico / .png）。
   bool get isSupported => Platform.isWindows || Platform.isMacOS;
 
-  String get _iconAsset =>
-      Platform.isMacOS ? _macosIconAsset : _windowsIconAsset;
+  String get _iconAsset => Platform.isMacOS
+      ? (isSatelliteArtifact ? _macosSatelliteIconAsset : _macosIconAsset)
+      : _windowsIconAsset;
 
   String get _alertIconAsset =>
       Platform.isMacOS ? _macosAlertIconAsset : _windowsAlertIconAsset;
