@@ -381,24 +381,27 @@ class _DashboardCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Material(
-      color: scheme.surface,
-      borderRadius: BorderRadius.circular(10),
-      clipBehavior: Clip.antiAlias,
-      child: Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: focused
-                ? scheme.primary
-                : scheme.outlineVariant.withValues(alpha: 0.5),
-            width: focused ? 2 : 1,
+    return DashboardCardRegistry.wrapWithTooltip(
+      panel: panel,
+      child: Material(
+        color: scheme.surface,
+        borderRadius: BorderRadius.circular(10),
+        clipBehavior: Clip.antiAlias,
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: focused
+                  ? scheme.primary
+                  : scheme.outlineVariant.withValues(alpha: 0.5),
+              width: focused ? 2 : 1,
+            ),
           ),
-        ),
-        child: DashboardCardRegistry.buildPanel(
-          context,
-          panel: panel,
-          service: service,
+          child: DashboardCardRegistry.buildPanel(
+            context,
+            panel: panel,
+            service: service,
+          ),
         ),
       ),
     );

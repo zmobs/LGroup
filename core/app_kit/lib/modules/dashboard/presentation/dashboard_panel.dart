@@ -157,24 +157,27 @@ class _DashboardSlot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Material(
-      color: scheme.surface,
-      borderRadius: BorderRadius.circular(8),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onOpen,
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: scheme.outlineVariant.withValues(alpha: 0.5),
+    return DashboardCardRegistry.wrapWithTooltip(
+      panel: panel,
+      child: Material(
+        color: scheme.surface,
+        borderRadius: BorderRadius.circular(8),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onOpen,
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: scheme.outlineVariant.withValues(alpha: 0.5),
+              ),
             ),
-          ),
-          child: DashboardCardRegistry.buildPanel(
-            context,
-            panel: panel,
-            service: service,
-            compact: true,
+            child: DashboardCardRegistry.buildPanel(
+              context,
+              panel: panel,
+              service: service,
+              compact: true,
+            ),
           ),
         ),
       ),

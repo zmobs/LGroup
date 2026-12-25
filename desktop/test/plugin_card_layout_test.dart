@@ -73,6 +73,7 @@ void main() {
   testWidgets('deepseek card compact fits', (tester) async {
     final doc = _doc('$pluginSourceRoot/com.dobuilder.deepseek_peak/card.json');
     final state = <String, Object?>{
+      'panel': <String, Object?>{'title': 'DeepSeek 时段'},
       'headline': '当前高峰时段',
       'tone': 'warning',
       'icon': 'warning',
@@ -88,6 +89,9 @@ void main() {
     };
     await _pump(tester, doc, state, 108);
     expect(tester.takeException(), isNull);
+    // 顶部实时面板也要能看到面板标题与时段详细描述。
+    expect(find.text('DeepSeek 时段'), findsOneWidget);
+    expect(find.text('较高负载，建议避开高峰时段使用'), findsOneWidget);
     final progress = tester.widget<LinearProgressIndicator>(
       find.byType(LinearProgressIndicator),
     );

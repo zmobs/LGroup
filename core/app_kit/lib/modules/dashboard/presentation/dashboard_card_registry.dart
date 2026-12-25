@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 
 import '../application/dashboard_service.dart';
 import '../domain/dashboard_panel.dart';
@@ -74,6 +74,25 @@ class DashboardCardRegistry {
       service: service,
       panel: panel,
       compact: compact,
+    );
+  }
+
+  /// 卡片外层的鼠标悬停提示：标题 + 描述。
+  ///
+  /// 顶部实时面板只有 108px，卡片正文可能被截断；悬停时用 Tooltip 补全
+  /// 面板标题与说明，桌面端（Windows / macOS / Linux）鼠标移入即触发。
+  static Widget wrapWithTooltip({
+    required DashboardPanel panel,
+    required Widget child,
+  }) {
+    final description = panel.description.trim();
+    final message = description.isEmpty
+        ? panel.title
+        : '${panel.title}\n$description';
+    return Tooltip(
+      message: message,
+      waitDuration: const Duration(milliseconds: 350),
+      child: child,
     );
   }
 }
