@@ -493,7 +493,7 @@ final class MarketClient implements MarketApi {
       return token;
     }
     throw const MarketException(
-      '未登录插件市场：在管理台登录 owner 并生成「CLI 发布口令」，'
+      '未登录插件市场：在管理台登录 owner 并在「CLI」分区生成本机 CLI 口令，'
       '或运行 pluginctl login（受限发布权限）；'
       'ADMIN_TOKEN 仅在服务端显式开启应急开关时可用',
       code: 'auth',

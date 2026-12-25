@@ -5,14 +5,17 @@ import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
-/// 管理台「本机发布代理」的发现信息。
+/// 管理台本机代理的发现信息（插件发布与管理命令共用）。
 ///
-/// 管理台（lg-admin）登录 owner 后会在本机 loopback 上起一个只做插件发布的
-/// 代理，端点文件只写端口/pid，不含凭据；CLI 需要先在管理台里生成一个短期
-/// 发布口令（默认 15 分钟，写进 `keypass.txt`，0600）。这样：
+/// 管理台（lg-admin）登录 owner 后会在本机 loopback 上起一个管理代理，
+/// 端点文件只写端口/pid，不含凭据；CLI 需要先在管理台的「CLI」分区生成一个
+/// 短期口令（默认 15 分钟，写进 `keypass.txt`，0600）。这样：
 /// - 磁盘上没有可长期复用的 refresh token；
-/// - 发布时管理台必须登录着，等于要求有人在场的完整登录；
-/// - 代理只放行市场发布相关路径，不转发账号重置、终端认领等管理动作。
+/// - 执行命令时管理台必须登录着，等于要求有人在场的完整登录；
+/// - 代理只放行登记过的路径，敏感写入还要管理台人工确认；GitHub Actions
+///   构建由 CLI 直连 GitHub，不经过本代理。
+///
+/// 端点目录沿用 `plugin_publish` 历史名称，避免既有 `pluginctl` 失效。
 final class PublishBrokerEndpoint {
   const PublishBrokerEndpoint({
     required this.port,

@@ -691,8 +691,8 @@ Future<int> runPluginPublishCli(
             name: 'publish_broker',
             ok: broker != null,
             detail: broker != null
-                ? '管理台本机代理可用（127.0.0.1:${broker.port}，短期发布口令）'
-                : '未检测到管理台代理：可在管理台生成发布口令，或用 pluginctl login 回退',
+                ? '管理台本机代理可用（127.0.0.1:${broker.port}，短期 CLI 口令）'
+                : '未检测到管理台代理：可在管理台「CLI」分区生成口令，或用 pluginctl login 回退',
           ),
           ...report.checks,
         ];

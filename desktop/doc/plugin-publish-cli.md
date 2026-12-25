@@ -48,7 +48,7 @@ dart compile exe packages/plugin_publish_core/bin/pluginctl.dart -o dist/pluginc
 | --- | --- | --- |
 | 数据目录 | `--data-dir` → `config.json` 的 `dataDirectory` → `<root>/data` | 台账 `plugin_repos.json` 在这里 |
 | 市场地址 | `--server` → `DOBUILDER_SERVER_URL` → `config.json` 的 `plugins.cloudflare_chat.serverUrl` → `https://chat.laizutuan.com` | 本地 `ship` / `publish` / `login` 需要 |
-| 本机发布代理（推荐） | 管理台登录 owner 后自动监听 127.0.0.1；`<数据目录>/plugin_publish/{broker.json,keypass.txt}` | CLI 自动发现并复用管理台登录态；口令在管理台「插件 → 发布插件」里生成，默认 15 分钟、最长 60 分钟，退出登录即失效 |
+| 本机发布代理（推荐） | 管理台登录 owner 后自动监听 127.0.0.1；`<数据目录>/plugin_publish/{broker.json,keypass.txt}` | CLI 自动发现并复用管理台登录态；口令在管理台「CLI」分区里生成，默认 15 分钟、最长 60 分钟，退出登录即失效 |
 | 市场登录态（回退） | `pluginctl login` 写入 `~/.config/dobuilder/market_session.json` | 没有管理台时用；只申请 `plugin_publish` 受限权限（不能重置账号/认领终端），只存轮换 refresh |
 | 应急管理员口令 | `DOBUILDER_MARKET_ADMIN_TOKEN` → `~/.config/dobuilder/market_token` | 与服务端 `ADMIN_TOKEN` 相同；服务端必须显式设置 `MARKET_ALLOW_ADMIN_TOKEN=1` 才接受，平时不要配置 |
 | GitHub 令牌 | `DOBUILDER_GITHUB_TOKEN` → `GH_TOKEN` → `~/.config/dobuilder/github_token` → `git credential fill` | **仅** `release` / `publish` 的 GitHub 分支 / `ship --github` 需要；纯声明式 / QuickJS 插件可完全不配置 |
@@ -121,9 +121,9 @@ pluginctl pack ./plugins/com.dobuilder.opencode --version 1.0.0 --out dist/plugi
 发布凭据按以下顺序自动选择，不用每次手动指定：
 
 1. **管理台本机代理**（推荐）：管理台登录 owner 后自动挂载 loopback 代理；在
-   「插件 → 发布插件」里生成短期 CLI 口令后，`pluginctl ship` 直接复用该登录态。
+   「CLI」分区里生成短期 CLI 口令后，`pluginctl ship` 直接复用该登录态。
    口令默认 15 分钟、最长 60 分钟；退出登录、撤销口令或管理台关闭即失效。
-   代理只放行市场发布路径，不转发账号重置、终端认领等管理动作。
+   代理放行管理台登记过的路径，敏感写入需要管理台人工确认。
 2. **本机受限登录**（无管理台时）：
    ```bash
    pluginctl login --email you@example.com     # 按提示输入认证器验证码
@@ -264,7 +264,7 @@ pluginctl revoke com.dobuilder.motto --version 1.0.0 --reason "崩溃，请升�
 | `市场返回 502（GitHub API 返回 403）` | Worker 没配 `MARKET_GITHUB_TOKEN`，匿名请求被 GitHub 限流；或 token 失效/无仓库权限。用 `npx wrangler secret put MARKET_GITHUB_TOKEN` 配一个只读 token（公开仓库也建议配，5,000 次/小时） |
 | `市场返回 401` | 未登录或登录已失效：在管理台重新生成 CLI 口令，或重新 `pluginctl login` |
 | `市场返回 403` | 用了 `ADMIN_TOKEN` 但服务端没开 `MARKET_ALLOW_ADMIN_TOKEN=1`；改用管理台代理或受限登录 |
-| `发布口令缺失、无效或已过期` | 在管理台「插件 → 发布插件」重新生成 CLI 口令（默认 15 分钟） |
+| `发布口令缺失、无效或已过期` | 在管理台「CLI」分区重新生成 CLI 口令（默认 15 分钟） |
 | `当前登录态只能发布插件` | 用了 `pluginctl login` 的受限会话去调管理接口；管理操作请在管理台完成 |
 | `无法确定插件仓库` | 没配 origin，也没传 `--repo`，台账里也没有 |
 
