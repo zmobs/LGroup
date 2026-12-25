@@ -4,6 +4,52 @@ import 'dart:io';
 
 import 'chat_logger.dart';
 
+/// 连接失败的错误类别，供宿主区分「DNS 解析坏了」与「网络/服务端不通」。
+///
+/// 睡眠唤醒后路由器 DNS 只返回 IPv6 或缺 A 记录时，Dart 的 `getaddrinfo`
+/// 会抛 `Failed host lookup`（errno 8 / EAI_AGAIN），此时单纯重试 WebSocket
+/// 永远撞同一堵墙；只有把它单独识别出来，才能做 DNS 探活与针对性提示。
+enum ChatConnectionErrorKind { dns, network, auth, server, unknown }
+
+/// 把底层建连异常归类。
+///
+/// 只做字符串 / 类型特征匹配，不依赖具体平台：macOS 报
+/// `Failed host lookup ... errno = 8`，Linux / Android 报
+/// `Name or service not known` 或 `EAI_AGAIN`，都能命中 `dns`。
+ChatConnectionErrorKind classifyChatConnectionError(Object error) {
+  final text = '$error'.toLowerCase();
+  if (text.contains('failed host lookup') ||
+      text.contains('name or service not known') ||
+      text.contains('nodename nor servname') ||
+      text.contains('eai_again') ||
+      text.contains('eai_noname') ||
+      text.contains('errno = 8') ||
+      text.contains('getaddrinfo')) {
+    return ChatConnectionErrorKind.dns;
+  }
+  if (error is SocketException ||
+      text.contains('connection refused') ||
+      text.contains('network is unreachable') ||
+      text.contains('connection reset') ||
+      text.contains('connection timed out') ||
+      text.contains('handshakeexception') ||
+      text.contains('certificate') ||
+      text.contains('tls') ||
+      text.contains('websocket')) {
+    return ChatConnectionErrorKind.network;
+  }
+  return ChatConnectionErrorKind.unknown;
+}
+
+/// 面向用户的错误分类提示，供 UI 在 `lastError` 之上给出可操作建议。
+String chatConnectionErrorHint(ChatConnectionErrorKind kind) => switch (kind) {
+  ChatConnectionErrorKind.dns => 'DNS 解析失败：请检查网络或系统 DNS（睡眠唤醒后路由器 DNS 可能未恢复）',
+  ChatConnectionErrorKind.network => '网络不可达：请检查网络、代理或防火墙',
+  ChatConnectionErrorKind.auth => '凭据或认证失败：请重新配对',
+  ChatConnectionErrorKind.server => '服务端暂时不可用，请稍后重试',
+  ChatConnectionErrorKind.unknown => '连接异常，请检查网络后重试',
+};
+
 /// 云端连接策略：心跳、半死判定与重连退避的唯一参数来源。
 ///
 /// 主终端 `ChatSession` 与无头 daemon `AgentWsClient` 共用这一份。以前两处各自
@@ -15,6 +61,7 @@ class ChatConnectionPolicy {
     this.pongSilenceTimeout = const Duration(seconds: 75),
     this.reconnectBase = const Duration(seconds: 1),
     this.reconnectMax = const Duration(seconds: 30),
+    this.dnsProbeInterval = const Duration(seconds: 5),
   });
 
   /// 默认策略：25s 心跳、75s pong 静默、1s 起指数退避、上限 30s。
@@ -32,6 +79,9 @@ class ChatConnectionPolicy {
 
   /// 重连退避上限。
   final Duration reconnectMax;
+
+  /// 退避期间 DNS 探活间隔：一旦解析恢复就立刻重连，不必等满退避。
+  final Duration dnsProbeInterval;
 
   /// 第 [attempt] 次重连（从 0 起）前的等待：base、2×base、4×base… 不超过 max。
   Duration delayForAttempt(int attempt) {
@@ -92,11 +142,15 @@ class ChatConnection {
     this.onPongSilenceTimeout,
     this.onClosed,
     this.onNoEndpoint,
+    this.onErrorClassified,
+    this.onDnsFailure,
     this.logger = const NoopChatLogger(),
     this.logTag = 'Conn',
     this.policy = ChatConnectionPolicy.standard,
     ChatSocketOpener? openSocket,
-  }) : _openSocket = openSocket ?? WebSocket.connect;
+    Future<bool> Function(String host)? dnsProbe,
+  }) : _openSocket = openSocket ?? WebSocket.connect,
+       _dnsProbe = dnsProbe ?? _defaultDnsProbe;
 
   /// 每次尝试前解析目标地址（允许每次重连重新读凭据 / 配置）。
   ///
@@ -141,6 +195,14 @@ class ChatConnection {
   /// 没有可用端点，循环结束且不再重试。
   final void Function()? onNoEndpoint;
 
+  /// 每次建连失败后回调错误类别，供宿主把真实原因（如 DNS 故障）上报到状态/UI。
+  final void Function(ChatConnectionErrorKind kind, Object error)?
+  onErrorClassified;
+
+  /// 连续 DNS 解析失败时回调，宿主可据此尝试刷新本机 DNS 缓存（如 macOS 的
+  /// `dscacheutil -flushcache`），无需等系统缓存自然过期。
+  final void Function(Object error)? onDnsFailure;
+
   final ChatLogger logger;
 
   /// 日志 tag（主终端 `Chat`，daemon `WS`）。
@@ -149,6 +211,13 @@ class ChatConnection {
   final ChatConnectionPolicy policy;
 
   final ChatSocketOpener _openSocket;
+  final Future<bool> Function(String host) _dnsProbe;
+
+  ChatConnectionErrorKind? _lastFailureKind;
+  String? _lastUrl;
+  int _dnsFailures = 0;
+  Timer? _dnsProbeTimer;
+  bool _dnsProbing = false;
 
   bool _disposed = false;
   bool _stopped = true;
@@ -258,6 +327,7 @@ class ChatConnection {
   Future<void> stop() async {
     _stopped = true;
     _reconnectImmediately = false;
+    _cancelDnsProbe();
     final wake = _backoffWake;
     _backoffWake = null;
     if (wake != null && !wake.isCompleted) {
@@ -296,9 +366,129 @@ class ChatConnection {
     }
   }
 
-  /// 收到服务端 `ready`：清零重连退避计数。
+  /// 收到服务端 `ready`：清零重连退避计数与 DNS 故障记录。
   void markReady() {
     _attempt = 0;
+    _lastFailureKind = null;
+    _dnsFailures = 0;
+    _cancelDnsProbe();
+  }
+
+  /// 系统网络变更 / 睡眠唤醒时由宿主调用：打断退避等待，立刻重探一次。
+  ///
+  /// 已连着 socket 时不主动断开（连接可能仍然可用，交给心跳判定半死），
+  /// 除非 [forceReconnect] 为 true。这样唤醒后即使退避已到 30s，也能在
+  /// DNS 恢复的第一时间重新建连，而不是干等下一次退避到期。
+  void notifyNetworkChanged({bool forceReconnect = false}) {
+    if (_disposed || _stopped) {
+      return;
+    }
+    logger.info(logTag, '网络/唤醒事件，提前检查连接');
+    if (_socket == null) {
+      _reconnectImmediately = true;
+      final wake = _backoffWake;
+      _backoffWake = null;
+      if (wake != null && !wake.isCompleted) {
+        wake.complete();
+      }
+    } else if (forceReconnect) {
+      reconnectNow();
+    }
+  }
+
+  /// 记录一次失败并回调分类；DNS 失败额外触发宿主的自愈钩子。
+  void _recordFailure(Object error) {
+    final kind = classifyChatConnectionError(error);
+    _lastFailureKind = kind;
+    if (kind == ChatConnectionErrorKind.dns) {
+      _dnsFailures++;
+      logger.warn(logTag, 'DNS 解析失败（连续 $_dnsFailures 次）：$error');
+      onDnsFailure?.call(error);
+    } else {
+      _dnsFailures = 0;
+    }
+    onErrorClassified?.call(kind, error);
+  }
+
+  /// 退避期间按固定节奏探一次 IPv4 A 记录；一旦恢复立刻唤醒重连。
+  void _startDnsProbe(String? url) {
+    final host = _hostOf(url);
+    if (host == null) {
+      return;
+    }
+    _cancelDnsProbe();
+    final interval = policy.dnsProbeInterval;
+    if (interval <= Duration.zero) {
+      return;
+    }
+    _dnsProbeTimer = Timer.periodic(
+      interval,
+      (_) => unawaited(_probeDns(host)),
+    );
+  }
+
+  void _cancelDnsProbe() {
+    _dnsProbeTimer?.cancel();
+    _dnsProbeTimer = null;
+  }
+
+  Future<void> _probeDns(String host) async {
+    if (_dnsProbing || _stopped || _disposed) {
+      return;
+    }
+    if (_lastFailureKind != ChatConnectionErrorKind.dns) {
+      _cancelDnsProbe();
+      return;
+    }
+    _dnsProbing = true;
+    try {
+      final ok = await _dnsProbe(host)
+          .timeout(const Duration(seconds: 2), onTimeout: () => false);
+      if (!ok || _stopped || _disposed) {
+        return;
+      }
+      if (_lastFailureKind != ChatConnectionErrorKind.dns) {
+        return;
+      }
+      logger.info(logTag, 'DNS 解析已恢复（$host），提前重连');
+      _cancelDnsProbe();
+      _reconnectImmediately = true;
+      final wake = _backoffWake;
+      _backoffWake = null;
+      if (wake != null && !wake.isCompleted) {
+        wake.complete();
+      }
+    } catch (_) {
+      // 探活失败保持退避，下一个周期继续。
+    } finally {
+      _dnsProbing = false;
+    }
+  }
+
+  /// 默认按 IPv4 A 记录探活：睡眠唤醒后路由器常只留下 IPv6 记录，此时
+  /// WebSocket 仍连不上，不能把「有 IPv6」误判成 DNS 已恢复。
+  static Future<bool> _defaultDnsProbe(String host) async {
+    if (InternetAddress.tryParse(host) != null) {
+      return true;
+    }
+    try {
+      final addresses = await InternetAddress.lookup(
+        host,
+        type: InternetAddressType.IPv4,
+      );
+      return addresses.isNotEmpty;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static String? _hostOf(String? url) {
+    if (url == null || url.isEmpty) {
+      return null;
+    }
+    final uri = Uri.tryParse(url);
+    final host = uri?.host;
+    return host == null || host.isEmpty ? null : host;
   }
 
   /// 发送一帧；未连接时静默丢弃。
@@ -325,6 +515,7 @@ class ChatConnection {
         if (_stopped || _disposed) {
           break;
         }
+        _recordFailure(error);
         onConnectFailed?.call(error);
         _settleFirstAttempt();
         await _waitBeforeRetry();
@@ -339,6 +530,7 @@ class ChatConnection {
         _settleFirstAttempt();
         break;
       }
+      _lastUrl = url;
       onConnecting?.call();
       WebSocket socket;
       try {
@@ -353,6 +545,7 @@ class ChatConnection {
         if (_stopped || _disposed) {
           break;
         }
+        _recordFailure(error);
         onConnectFailed?.call(error);
         _settleFirstAttempt();
         await _waitBeforeRetry();
@@ -362,6 +555,10 @@ class ChatConnection {
         await _closeQuietly(socket);
         break;
       }
+      // 建连成功即清 DNS 故障标记：后续若再断，按新错误重新分类。
+      _lastFailureKind = null;
+      _dnsFailures = 0;
+      _cancelDnsProbe();
       _socket = socket;
       final closed = Completer<ChatConnectionClosed>();
       _closed = closed;
@@ -391,7 +588,9 @@ class ChatConnection {
       }
       if (auth == null) {
         await _teardownSocket();
-        onConnectFailed?.call(StateError('握手帧准备失败'));
+        final authError = StateError('握手帧准备失败');
+        _recordFailure(authError);
+        onConnectFailed?.call(authError);
         _settleFirstAttempt();
         await _waitBeforeRetry();
         continue;
@@ -419,6 +618,7 @@ class ChatConnection {
       await _waitBeforeRetry();
     }
     _settleFirstAttempt();
+    _cancelDnsProbe();
     _heartbeat?.cancel();
     _heartbeat = null;
     _subscription = null;
@@ -453,12 +653,22 @@ class ChatConnection {
     if (_stopped || _disposed) {
       return;
     }
+    _cancelDnsProbe();
+    // DNS 故障时在退避期间持续探活：解析一恢复就打断等待，不必等满 30s。
+    if (_lastFailureKind == ChatConnectionErrorKind.dns) {
+      _startDnsProbe(_lastUrl);
+      final host = _hostOf(_lastUrl);
+      if (host != null) {
+        unawaited(_probeDns(host));
+      }
+    }
     final delay = _reconnectImmediately
         ? Duration.zero
         : policy.delayForAttempt(_attempt++);
     _reconnectImmediately = false;
     logger.warn(logTag, '连接断开，${delay.inSeconds}s 后重连');
     if (delay <= Duration.zero) {
+      _cancelDnsProbe();
       return;
     }
     final wake = Completer<void>();
@@ -470,6 +680,7 @@ class ChatConnection {
     if (identical(_backoffWake, wake)) {
       _backoffWake = null;
     }
+    _cancelDnsProbe();
   }
 
   void _handleRaw(Object? raw) {

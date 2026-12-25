@@ -296,6 +296,115 @@ void main() {
     await connection.stop();
     await running.timeout(const Duration(seconds: 3));
   });
+
+  test('DNS 失败按跨平台错误文本分类，普通网络错误不误判', () {
+    expect(
+      classifyChatConnectionError(
+        SocketException(
+          "Failed host lookup: 'chat.laizutuan.com' "
+          '(OS Error: nodename nor servname provided, or not known, errno = 8)',
+        ),
+      ),
+      ChatConnectionErrorKind.dns,
+    );
+    expect(
+      classifyChatConnectionError(
+        const SocketException('Name or service not known (EAI_AGAIN)'),
+      ),
+      ChatConnectionErrorKind.dns,
+    );
+    expect(
+      classifyChatConnectionError(
+        const SocketException('Connection refused, errno = 61'),
+      ),
+      ChatConnectionErrorKind.network,
+    );
+    expect(
+      classifyChatConnectionError(StateError('握手帧准备失败')),
+      ChatConnectionErrorKind.unknown,
+    );
+  });
+
+  test('DNS 故障在退避期探活恢复后提前重连，不必等满退避', () async {
+    final server = await _TestWsServer.start();
+    addTearDown(server.close);
+    var dnsHealthy = false;
+    var probeCalls = 0;
+    var attempts = 0;
+    final connection = ChatConnection(
+      policy: const ChatConnectionPolicy(
+        pingInterval: Duration(seconds: 30),
+        pongSilenceTimeout: Duration(seconds: 90),
+        reconnectBase: Duration(seconds: 10),
+        reconnectMax: Duration(seconds: 30),
+        dnsProbeInterval: Duration(milliseconds: 20),
+      ),
+      resolveUrl: () async => server.url,
+      buildAuth: () async => <String, dynamic>{'type': 'auth'},
+      onFrame: (_) {},
+      openSocket: (url) async {
+        attempts++;
+        if (attempts == 1) {
+          throw SocketException(
+            "Failed host lookup: 'chat.example.com' "
+            '(OS Error: nodename nor servname provided, or not known, errno = 8)',
+          );
+        }
+        return WebSocket.connect(url);
+      },
+      dnsProbe: (host) async {
+        probeCalls++;
+        return dnsHealthy;
+      },
+    );
+    addTearDown(connection.stop);
+
+    final running = connection.run();
+    await _until(() => probeCalls >= 1);
+    dnsHealthy = true;
+    await _until(
+      () => server.authFrames.length == 1,
+      timeout: const Duration(seconds: 3),
+    );
+    expect(attempts, greaterThanOrEqualTo(2));
+    await connection.stop();
+    await running.timeout(const Duration(seconds: 3));
+  });
+
+  test('网络/唤醒事件打断退避立即重连', () async {
+    final server = await _TestWsServer.start();
+    addTearDown(server.close);
+    var attempts = 0;
+    final connection = ChatConnection(
+      policy: const ChatConnectionPolicy(
+        pingInterval: Duration(seconds: 30),
+        pongSilenceTimeout: Duration(seconds: 90),
+        reconnectBase: Duration(seconds: 10),
+        reconnectMax: Duration(seconds: 30),
+      ),
+      resolveUrl: () async => server.url,
+      buildAuth: () async => <String, dynamic>{'type': 'auth'},
+      onFrame: (_) {},
+      openSocket: (url) async {
+        attempts++;
+        if (attempts == 1) {
+          throw const SocketException('Connection refused, errno = 61');
+        }
+        return WebSocket.connect(url);
+      },
+    );
+    addTearDown(connection.stop);
+
+    final running = connection.run();
+    await _until(() => attempts == 1);
+    connection.notifyNetworkChanged();
+    await _until(
+      () => server.authFrames.length == 1,
+      timeout: const Duration(seconds: 3),
+    );
+    await connection.stop();
+    await running.timeout(const Duration(seconds: 3));
+  });
 }
 
 const ChatConnectionPolicy _fastPolicy = ChatConnectionPolicy(

@@ -6,9 +6,12 @@ import 'package:lgroup_chat_core/lgroup_chat_core.dart'
     show
         ChatConnection,
         ChatConnectionClosed,
+        ChatConnectionErrorKind,
         ChatConnectionPolicy,
         ChatLogger,
-        ChatSocketBridge;
+        ChatSocketBridge,
+        chatConnectionErrorHint,
+        classifyChatConnectionError;
 
 import 'bot_registry.dart';
 import 'capabilities.dart';
@@ -41,6 +44,7 @@ class AgentWsClient {
     this.onQueryResult,
     this.onDirectTicket,
     this.onDisconnected,
+    this.onErrorKind,
     this.authDisplayName,
     this.runtimePolicy,
     this.appStatuses,
@@ -133,6 +137,9 @@ class AgentWsClient {
   /// 连接断开时通知（用于清空在途查询的等待者）。
   final void Function()? onDisconnected;
 
+  /// 错误分类变化：DNS 故障时宿主可记入 status 并尝试刷新本机 DNS 缓存。
+  final void Function(ChatConnectionErrorKind kind)? onErrorKind;
+
   final Duration pingInterval;
   final Duration reconnectBase;
   final Duration reconnectMax;
@@ -162,8 +169,13 @@ class AgentWsClient {
       // 放在 ChatConnection 层做镜像而不是在 _onData 里手写，避免新增帧类型时
       // 只处理了 agent 分支、忘记喂给聊天（表现是「显示已连接但收发都没有」）。
       onFrameMirror: (frame) => chatBridge?.addFrame(frame),
+      onErrorClassified: (kind, _) => onErrorKind?.call(kind),
       onConnectFailed: (error) {
-        onState(false, '连接失败：$error');
+        final kind = classifyChatConnectionError(error);
+        final hint = kind == ChatConnectionErrorKind.dns
+            ? '${chatConnectionErrorHint(kind)}；'
+            : '';
+        onState(false, '连接失败：${hint}$error');
       },
       onSocketError: (error) {
         onState(false, '连接异常：$error');
@@ -191,6 +203,11 @@ class AgentWsClient {
   /// 心跳不会带新清单，界面会出现「配置改了、候选还是旧动作」。
   void refreshRegistration() {
     _connection?.reconnectNow();
+  }
+
+  /// 睡眠唤醒 / 网络切换时由宿主调用：打断退避、尽快重探云端。
+  void notifyNetworkChanged() {
+    _connection?.notifyNetworkChanged();
   }
 
   /// 主终端续签委托票据后更新内存凭据并重连；不写任何本地凭据文件。
