@@ -40,6 +40,9 @@ const Map<String, String> kCanonicalCapabilityIds = <String, String>{
   'notify': 'os.notify',
   'device.info': 'os.info',
   'script.run': 'builtin.script.run',
+  'reminder.create': 'builtin.reminder.create',
+  'logs.tail': 'builtin.logs.tail',
+  'network.public_ip': 'builtin.network.public_ip',
 };
 
 /// 把任意聊天侧能力 id 归一为 canonical id；已是 canonical id 时原样返回。

@@ -11,6 +11,24 @@ void main() {
       canonicalCapabilityId(canonicalCapabilityId('project.clone')),
       'runtime.project.clone',
     );
+    expect(canonicalCapabilityId('reminder.create'), 'builtin.reminder.create');
+    expect(canonicalCapabilityId('logs.tail'), 'builtin.logs.tail');
+    expect(
+      canonicalCapabilityId('network.public_ip'),
+      'builtin.network.public_ip',
+    );
+  });
+
+  test('shared 旧能力 id 归一后前缀必须匹配合法命名空间', () {
+    for (final id in kSharedCapabilitySpecs.keys) {
+      final canonical = canonicalCapabilityId(id);
+      final prefix = canonical.split('.').first;
+      expect(
+        CapabilityNamespace.tryParse(prefix),
+        isNotNull,
+        reason: '$id → $canonical 的前缀 $prefix 不是合法命名空间',
+      );
+    }
   });
 
   test('cube 目录投影 auth 帧：单一真源、保留 actions 与动态描述', () {
