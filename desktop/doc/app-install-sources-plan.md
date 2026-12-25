@@ -72,14 +72,22 @@
 - `core/app_core/lib/src/app_catalog_view.dart`：`managedAppView` 改为遍历
   `resolvedInstallSources` 的包管理器来源，契约脚本渠道的合并判重同源；
 - `core/app_core/lib/src/portable_app_installer.dart`：dmg / pkg 明确拒绝；
-- 测试：`core/app_core/test/app_install_sources_test.dart`（投影顺序、平台/架构过滤、
-  script 丢弃、动作声明、往返序列化、白名单同源）。
+- `lg-server/src/apps.ts`：`FORMATS` 放行 `dmg` / `pkg`，产物归一化抽成
+  `normalizeArtifact` 供 `artifacts` 与 `installSources[].artifact` 共用；
+  新增 `installSources` 校验（`kind` 只收 package-manager / archive，
+  `script` 一律拒绝；`manager` 走 winget/brew/npm 白名单；`platforms` 不收
+  `universal`，`archs` 不收 `any`；托管产物只允许 zip / tar.gz）；
+  「至少一个来源」的校验把 `installSources` 也算进来；
+- 测试：`core/app_core/test/app_install_sources_test.dart` 与
+  `lg-server/test/apps.test.ts`（dmg 产物、script 拒绝、托管 dmg 拒绝、
+  来源单独存在即可满足校验）。
 
 验收：
 
 ```bash
 cd core/app_core && dart format --output=none --set-exit-if-changed . \
   && dart analyze && dart test test/app_install_sources_test.dart
+cd lg-server && npm run typecheck && node --import ./test/ts_register.mjs --test test/apps.test.ts
 ```
 
 （全量 `dart test` 里 `app_runtime_contract_test.dart` 的 `server_manager` 缺定义
@@ -87,19 +95,15 @@ cd core/app_core && dart format --output=none --set-exit-if-changed . \
 
 ## 待做（按优先级）
 
-1. **服务端**：`lg-server/src/apps.ts` 的 `FORMATS` 仍只有 `zip/tar.gz`
-   （`apps.ts:28`、`apps.ts:467-470`），`normalizeDefinition` 也不认识
-   `installSources`；需要放行 dmg / pkg 并透传新字段，同时把
-   「artifacts / installChannels / managedInstall=false 至少一个」的校验改成
-   把 `installSources` 也算进来（`apps.ts:443-447`）。
-2. **管理台**：`lg-admin/lib/src/pages/app_definition_editor.dart` 现在只编辑
-   `installChannels`；加「下载来源」编辑器（平台 + 架构 + format + url + sha256），
-   保存时写 `installSources`。
-3. **远程派发**：`app.install` 目前只认 `{app, channel}` 与 winget/brew/npm
+1. **管理台**：`lg-admin/lib/src/pages/app_definition_editor.dart` 现在只编辑
+   `installChannels`；加「下载来源」编辑器（平台 + 架构 + format + url + sha256，
+   dmg / pkg 只允许 external），保存时写 `installSources`。
+2. **远程派发**：`app.install` 目前只认 `{app, channel}` 与 winget/brew/npm
    （`lg-agent-worker/agent/lib/src/app_manage_capability.dart`）；要支持「分身装 dmg」
    必须新增 `kind=archive` 的路径，并且强制 sha256 复核 + 域名白名单 +
    `InstallerRegistry.resolve` 固定 handler，保持「模型不能传 URL / 命令」这条红线。
-4. **定义落地**：给 Deskflow 补 macos x64 / arm64 两条 dmg 来源，即可覆盖
+3. **定义落地**：给 Deskflow 补 macos x64 / arm64 两条 dmg 来源，即可覆盖
    Intel 与 Apple Silicon（当前只有 brew，且 brew 的 cask/formula 名称仍需核对）。
-5. **UI 收口**：应用详情页的「渠道按钮 / 便携安装 / 本机归档包」三处按
+   需要先拿到两个 dmg 的 sha256 与 size，不能凭 URL 猜。
+4. **UI 收口**：应用详情页的「渠道按钮 / 便携安装 / 本机归档包」三处按
    `installSourcesFor(...)` + `actions` 合并渲染，删除按渠道名的特判。
