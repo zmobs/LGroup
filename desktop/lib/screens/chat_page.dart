@@ -32,6 +32,7 @@ import 'package:lgroup_app_kit/services/chat/chat_controller.dart';
 import 'package:lgroup_app_kit/services/chat/chat_message_attention.dart';
 import 'package:lgroup_app_kit/services/chat/chat_service.dart';
 import 'package:lgroup_app_kit/services/chat/chat_settings_service.dart';
+import 'package:lgroup_app_kit/services/chat/daemon_chat_controller.dart';
 import 'package:lgroup_app_kit/services/chat/command_reviewer.dart';
 import 'package:lgroup_app_kit/services/chat/inventory_service.dart';
 import 'package:lgroup_app_kit/services/chat/local_terminal.dart';
@@ -2251,6 +2252,21 @@ class _ChatPageState extends State<ChatPage> {
                 ),
               ),
             ),
+            if (service is DaemonChatController &&
+                service.lastErrorKind == 'dns') ...[
+              const SizedBox(height: 4),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'daemon 会自动探测 DNS 并在恢复后立即重连；若持续失败，'
+                  '请检查网络或把 Wi-Fi DNS 设为 223.5.5.5 / 119.29.29.29。',
+                  style: TextStyle(
+                    fontSize: AppTextSizes.caption,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ],
           ],
           const SizedBox(height: AppSpacing.sm),
           Expanded(

@@ -87,6 +87,7 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
   String _room = kChatDefaultRoom;
   bool _hasCredentials = false;
   String? _lastError;
+  String? _lastErrorKind;
   ChatConnectionState _state = ChatConnectionState.disconnected;
   String? _activeGroupId;
   String _serverOwnerId = '';
@@ -172,6 +173,10 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
 
   @override
   String? get lastError => _lastError;
+
+  /// 错误类别（`dns` / `network` / ...），来自 daemon 控制面。
+  /// UI 据此展示可操作引导，而不是笼统提示「无法连接云端」。
+  String? get lastErrorKind => _lastErrorKind;
 
   /// daemon 托管的会话暂不暴露控制权交接；UI 按「无人持权」展示。
   @override
@@ -743,11 +748,31 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
         _handleTransfer(frame['data']);
         return;
       }
+      if (event == 'connection') {
+        _applyConnectionEvent(frame['data']);
+        return;
+      }
       if (event != 'chat') {
         return;
       }
       _scheduleRefresh();
     });
+  }
+
+  /// 控制面 `connection` 事件：把 daemon 的真实断线原因实时带到 UI。
+  ///
+  /// 以前只有 `chat` 事件会触发刷新，DNS 故障期间 daemon 每 30s 重连一次
+  /// 却不改聊天快照，界面就一直停在笼统的「无法连接云端」。
+  void _applyConnectionEvent(Object? data) {
+    if (data is! Map) {
+      return;
+    }
+    final connected = data['connected'] == true;
+    final error = data['lastError'];
+    _lastError = connected || error is! String || error.isEmpty ? null : error;
+    final kind = data['errorKind'];
+    _lastErrorKind = connected || kind is! String || kind.isEmpty ? null : kind;
+    notifyListeners();
   }
 
   /// 把 `chat.transfer` 进度转给对应的上传回调；`done` 时清掉挂起项。
@@ -811,6 +836,8 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
     _serverOwnerId = '${_status['serverOwnerId'] ?? ''}';
     final error = _status['lastError'];
     _lastError = error is String && error.isNotEmpty ? error : null;
+    final kind = _status['lastErrorKind'];
+    _lastErrorKind = kind is String && kind.isNotEmpty ? kind : null;
     final state = _status['state'];
     if (state is String) {
       _state = ChatConnectionState.values.firstWhere(
@@ -869,6 +896,14 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
     final room = _nullIfEmpty(data['room']);
     if (room != null) {
       _room = room;
+    }
+    final error = data['lastError'];
+    if (error is String) {
+      _lastError = error.isEmpty ? null : error;
+    }
+    final kind = data['lastErrorKind'];
+    if (kind is String) {
+      _lastErrorKind = kind.isEmpty ? null : kind;
     }
     // snapshot 带 daemon 会话的真实连接态：daemon 收到 ready 后事件会触发刷新，
     // 这里同步回 UI，避免控制面已连、聊天却一直是 connecting 的假在线。
