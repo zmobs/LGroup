@@ -7,6 +7,7 @@ import 'package:lgroup_app_kit/core/app_feedback.dart';
 import 'package:lgroup_app_kit/core/app_text_styles.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/models/chat_models.dart';
+import 'package:lgroup_app_kit/services/apps/app_catalog_store.dart';
 
 /// 分身弹窗「应用」标签页：查看这台分身的应用状态，并派发安装 / 更新 / 卸载。
 ///
@@ -19,12 +20,16 @@ class SatelliteAppsTab extends StatefulWidget {
     required this.device,
     required this.platform,
     required this.onDispatch,
+    this.catalog,
   });
 
   final ChatDeviceStatus device;
 
   /// 分身后报的平台 id（windows / macos / linux）。
   final String platform;
+
+  /// 应用目录；由页面注入。弹窗路由不在 AppScope 之下，自己查不到定义。
+  final AppCatalogStore? catalog;
 
   /// 派发一条应用管理任务；返回 null 表示已下发，否则是失败原因。
   final Future<String?> Function(String actionId, Map<String, dynamic> args)
@@ -117,7 +122,7 @@ class _SatelliteAppsTabState extends State<SatelliteAppsTab> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final store = AppScope.maybeOf(context)?.appCatalog;
+    final store = widget.catalog ?? AppScope.maybeOf(context)?.appCatalog;
     final apps = List<ChatAppStatus>.of(widget.device.apps)
       ..sort((a, b) {
         final left = store?.definitionOf(a.appId)?.name ?? a.appId;

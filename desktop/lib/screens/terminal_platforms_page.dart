@@ -18,6 +18,7 @@ import 'package:lgroup_app_kit/core/satellite_implementations.dart';
 import 'package:lgroup_app_kit/core/terminal_platforms.dart';
 import 'package:lgroup_app_kit/models/chat_models.dart';
 import 'package:lgroup_app_kit/models/terminal_slot.dart';
+import 'package:lgroup_app_kit/services/apps/app_catalog_store.dart';
 import 'package:lgroup_app_kit/services/apps/app_invocation_service.dart';
 import 'package:lgroup_app_kit/services/apps/app_manager_service.dart';
 import 'package:lgroup_app_kit/services/capability/device_capability_catalog.dart';
@@ -1779,6 +1780,8 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
 
   Future<void> _showSlotActions(TerminalSlot initial) {
     final slotId = initial.id;
+    // 弹窗路由不在 AppScope 之下，目录要在这里（页面节点）取好再传进去。
+    final catalog = AppScope.maybeOf(context)?.appCatalog;
     return showDialog<void>(
       context: context,
       builder: (dialogContext) {
@@ -1830,6 +1833,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
 
             return _SatelliteSlotDialog(
               slot: slot,
+              catalog: catalog,
               serverUrl: normalizeChatServerUrl(_credentials?.serverUrl ?? ''),
               code: _codeFor(slot),
               invite: _inviteFor(slot),
@@ -2778,6 +2782,7 @@ class _SatelliteSlotDialog extends StatelessWidget {
     required this.onRustdeskConnect,
     required this.onDispatch,
     this.onAppAction,
+    this.catalog,
   });
 
   final TerminalSlot slot;
@@ -2806,6 +2811,9 @@ class _SatelliteSlotDialog extends StatelessWidget {
   /// 派发应用安装 / 更新 / 卸载；null 表示当前不提供应用管理。
   final Future<String?> Function(String actionId, Map<String, dynamic> args)?
   onAppAction;
+
+  /// 应用目录；弹窗不在 AppScope 之下，由调用方注入。
+  final AppCatalogStore? catalog;
 
   @override
   Widget build(BuildContext context) {
@@ -3067,6 +3075,7 @@ class _SatelliteSlotDialog extends StatelessWidget {
     return SatelliteAppsTab(
       device: target,
       platform: platform,
+      catalog: catalog,
       onDispatch: dispatch,
     );
   }
