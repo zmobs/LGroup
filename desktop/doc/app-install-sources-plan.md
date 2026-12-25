@@ -86,7 +86,15 @@
   - 旧的 `artifacts` 原样透传，不会被改写成 external URL（托管产物没有外部 URL）；
   - 校验 https、64 位 sha256、非负 size、相对路径、target 不重复（含已有产物占用的
     target）；
-  - 没有产物时删掉 `installSources`，纯渠道定义仍走旧字段。
+  - 没有产物时删掉 `installSources`，纯渠道定义仍走旧字段；
+- `desktop/lib/screens/terminal_satellite_apps_tab.dart`：分身「应用」页不再直接读
+  `installChannels`，改用 `definition.installSourcesFor(platform)` 里的包管理器来源；
+  只有下载产物、没有包管理器来源时提示改为「需在本机安装（暂无远程在线渠道）」
+  「本机安装的应用，无法远程更新或卸载」，不再误报「没有在线渠道，需要安装包」。
+- 应用详情页 / 高级设置读取的是 `ManagedApp.installChannels`，而
+  `managedAppView` 已改为从 `resolvedInstallSources` 投影，因此这两处无需改动即
+  自动兼容新旧两种定义（`desktop/.../app_detail_dialog.dart`、
+  `core/app_kit/.../app_advanced_settings_panel.dart`）。
 - 测试：`core/app_core/test/app_install_sources_test.dart` 与
   `lg-server/test/apps.test.ts`（dmg 产物、script 拒绝、托管 dmg 拒绝、
   来源单独存在即可满足校验）。
@@ -111,7 +119,7 @@ cd lg-server && npm run typecheck && node --import ./test/ts_register.mjs --test
 2. **定义落地**：给 Deskflow 补 macos x64 / arm64 两条 dmg 来源，即可覆盖
    Intel 与 Apple Silicon（当前只有 brew，且 brew 的 cask/formula 名称仍需核对）。
    需要先拿到两个 dmg 的 sha256 与 size，不能凭 URL 猜。
-3. **UI 收口**：应用详情页的「渠道按钮 / 便携安装 / 本机归档包」三处与分身「应用」
-   页的 `_AppRow._channels`（`desktop/lib/screens/terminal_satellite_apps_tab.dart`）
-   都还直接读 `installChannels`；含 `installSources` 的定义应统一按
-   `installSourcesFor(...)` + `actions` 渲染，删除按渠道名的特判。
+3. **本机下载安装 dmg / pkg**：现在 dmg 只能在「高级设置」归档本机文件；要支持
+   「点一下从 URL 下载并交给系统安装器」，需要一条 `download → sha256 → InstallerRegistry`
+   的本机路径（复用 `MacDmgInstaller.run`），仍然只走定义里的 URL、不接受模型传参。
+   做完之后应用详情页就能给 `archive` 来源直接出「下载安装」按钮。

@@ -45,24 +45,24 @@ class _SatelliteAppsTabState extends State<SatelliteAppsTab> {
   Future<void> _run(
     ChatAppStatus app,
     AppDefinition definition,
-    AppPackageRef channel,
+    AppInstallSource source,
     _AppAction action,
   ) async {
     final name = definition.name.isEmpty ? app.appId : definition.name;
     final argv = switch (action) {
       _AppAction.install => AppPackageCommands.install(
-        channel.channel,
-        channel.packageId,
+        source.manager,
+        source.packageId,
         widget.platform,
       ),
       _AppAction.update => AppPackageCommands.upgrade(
-        channel.channel,
-        channel.packageId,
+        source.manager,
+        source.packageId,
         widget.platform,
       ),
       _AppAction.uninstall => AppPackageCommands.uninstall(
-        channel.channel,
-        channel.packageId,
+        source.manager,
+        source.packageId,
         widget.platform,
       ),
     };
@@ -89,7 +89,7 @@ class _SatelliteAppsTabState extends State<SatelliteAppsTab> {
     });
     final failure = await widget.onDispatch(action.id, <String, dynamic>{
       'app': app.appId,
-      'channel': channel.channel,
+      'channel': source.manager,
     });
     if (!mounted) {
       return;
@@ -223,21 +223,37 @@ class _AppRow extends StatelessWidget {
   final Future<void> Function(
     ChatAppStatus,
     AppDefinition,
-    AppPackageRef,
+    AppInstallSource,
     _AppAction,
   )
   onRun;
 
-  List<AppPackageRef> get _channels {
+  /// 可远程派发的来源：只认包管理器类（winget / brew / npm）。
+  ///
+  /// 定义里的「下载产物」（dmg / pkg / 便携包）当前还不能由分身远程安装，
+  /// 所以它们只影响提示文案，不产生按钮。
+  List<AppInstallSource> get _channels {
     final definition = this.definition;
     if (definition == null) {
-      return const <AppPackageRef>[];
+      return const <AppInstallSource>[];
     }
-    return <AppPackageRef>[
-      for (final ref in definition.installChannels)
-        if (ref.supports(platform) &&
-            AppPackageCommands.channels.contains(ref.channel))
-          ref,
+    return <AppInstallSource>[
+      for (final source in definition.installSourcesFor(platform))
+        if (source.kind == AppInstallSourceKind.packageManager &&
+            kPackageManagers.contains(source.manager))
+          source,
+    ];
+  }
+
+  /// 本机安装/下载类来源：用来区分「没有渠道」与「只能本机装」。
+  List<AppInstallSource> get _localSources {
+    final definition = this.definition;
+    if (definition == null) {
+      return const <AppInstallSource>[];
+    }
+    return <AppInstallSource>[
+      for (final source in definition.installSourcesFor(platform))
+        if (source.kind == AppInstallSourceKind.archive) source,
     ];
   }
 
@@ -249,11 +265,13 @@ class _AppRow extends StatelessWidget {
     final supported = !app.unsupported;
     final channelLabel = channels.isEmpty
         ? ''
-        : channels.map((ref) => ref.channel).join(' / ');
+        : channels.map((source) => source.manager).join(' / ');
+    final onlyLocal = channels.isEmpty && _localSources.isNotEmpty;
     final hint = switch ((supported, installed, channels.isEmpty)) {
       (false, _, _) => '当前系统不支持',
-      (true, false, true) => '没有在线渠道，需要安装包',
-      (true, true, true) => '没有在线渠道，无法远程更新或卸载',
+      (true, false, true) => onlyLocal ? '需在本机安装（暂无远程在线渠道）' : '没有在线渠道，需要安装包',
+      (true, true, true) =>
+        onlyLocal ? '本机安装的应用，无法远程更新或卸载' : '没有在线渠道，无法远程更新或卸载',
       _ => channelLabel,
     };
     return Container(
