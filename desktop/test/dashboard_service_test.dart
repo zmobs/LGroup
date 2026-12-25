@@ -403,6 +403,41 @@ void main() {
     expect(find.text('管理展示'), findsNothing);
   });
 
+  testWidgets('grows with text scale so compact cards do not overflow', (
+    tester,
+  ) async {
+    DashboardCardRegistry.registerDsl(
+      'a',
+      DashboardCardUiBinding(pluginId: 'test', card: testTextCard('a')),
+    );
+    final service = createService(
+      config: _MemoryConfig(),
+      panels: [_panel('a')],
+      panelStore: _MemoryPanelStore(),
+    );
+    await service.setHomePanelIds(['a']);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(Brightness.light),
+        builder: (context, child) => MediaQuery.withClampedTextScaling(
+          minScaleFactor: 1.5,
+          maxScaleFactor: 1.5,
+          child: child!,
+        ),
+        home: Scaffold(body: DashboardHomePanel(service: service)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 108px × 1.5 = 162px；固定高度会让放大字号后的卡片纵向溢出。
+    expect(
+      tester.getSize(find.byType(DashboardHomePanel)).height,
+      closeTo(162, 0.1),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   test('catalog registered after construction is still visible', () {
     // 组合根里远程机器人会先构造 BotCapabilities，提前触发 DashboardService
     // 单例；此时面板目录尚未注册。服务必须延迟解析目录，否则面板永远为空。

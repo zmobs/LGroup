@@ -57,8 +57,14 @@ class _DashboardHomePanelState extends State<DashboardHomePanel> {
       listenable: _service,
       builder: (context, _) {
         final panels = _service.homePanels;
+        // 固定 108px 在系统放大字体后会挤爆卡片；按文字缩放比整体加高，
+        // 上限 1.5 倍，既保留紧凑观感又避免无障碍字号下溢出。
+        final textScale = MediaQuery.textScalerOf(context)
+            .scale(1.0)
+            .clamp(1.0, 1.5)
+            .toDouble();
         return Container(
-          height: 108,
+          height: 108 * textScale,
           padding: const EdgeInsets.fromLTRB(
             AppSpacing.md,
             AppSpacing.sm,
