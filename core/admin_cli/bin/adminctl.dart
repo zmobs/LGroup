@@ -8,9 +8,9 @@ import 'dart:io';
 /// 请求只发往 `127.0.0.1`，由管理台进程用 owner 登录态代转；退出登录后端点文件
 /// 与口令都会被删掉，CLI 会提示先登录。
 ///
-/// 当前能力边界：只做只读查看（密钥状态 / 应用目录 / 插件目录 / 存储 / 工作日）
-/// 和「重签存量数据」。管理台没有登记的动作一律不转发，避免把 owner 权限暴露给
-/// 本机任意进程。
+/// 只读命令直接返回结果；写命令（生成/轮换密钥、重签、发布定义、发布工作日包、
+/// 删除应用）会在管理台窗口弹出确认框，点「确认执行」才真正提交，60 秒不确认
+/// 自动拒绝。管理台没有登记的路径一律不转发。
 Future<void> main(List<String> args) async {
   final _Options options;
   try {
@@ -23,11 +23,6 @@ Future<void> main(List<String> args) async {
   }
   if (options.help || options.command.isEmpty) {
     _printUsage();
-    return;
-  }
-  if (options.command == 'resign' && options.positional.isEmpty) {
-    stderr.writeln('用法：adminctl resign <apps|plugin|calendar> [--yes]');
-    exitCode = 64;
     return;
   }
   if (!_knownCommands.contains(options.command)) {
@@ -50,92 +45,282 @@ Future<void> main(List<String> args) async {
   }
 
   try {
-    switch (options.command) {
-      case 'status':
-        final response = await broker.get('/v1/health');
-        _printKeyValues(_decodeObject(response.body));
-        return;
-      case 'keys':
-        final response = await broker.get('/v1/proxy/api/admin/signing-keys');
-        final body = _decodeObject(response.body);
-        if (options.json) {
-          _printJson(response.body);
-          return;
-        }
-        _printKeys(body);
-        return;
-      case 'apps':
-        final response = await broker.get('/v1/proxy/api/apps/catalog');
-        final body = _decodeObject(response.body);
-        if (options.json) {
-          _printJson(response.body);
-          return;
-        }
-        _printApps(body);
-        return;
-      case 'plugins':
-        final response = await broker.get('/v1/proxy/api/market/plugins');
-        final body = _decodeObject(response.body);
-        if (options.json) {
-          _printJson(response.body);
-          return;
-        }
-        _printPlugins(body);
-        return;
-      case 'storage':
-        final response = await broker.get('/v1/proxy/api/artifacts/storage');
-        final body = _decodeObject(response.body);
-        if (options.json) {
-          _printJson(response.body);
-          return;
-        }
-        _printKeyValues(body);
-        return;
-      case 'calendar':
-        final response = await broker.get('/v1/proxy/api/calendar/cn-workdays');
-        final body = _decodeObject(response.body);
-        if (options.json) {
-          _printJson(response.body);
-          return;
-        }
-        _printCalendar(body);
-        return;
-      case 'resign':
-        final purpose = options.positional.first;
-        if (!_resignPurposes.contains(purpose)) {
-          stderr.writeln('未知用途：$purpose（可选 apps / plugin / calendar）');
-          exitCode = 64;
-          return;
-        }
-        if (!options.yes) {
-          stderr.writeln(
-            '这会用当前私钥重签全部「$purpose」存量数据。确认后加 --yes 再执行：\n'
-            '  adminctl resign $purpose --yes',
-          );
-          exitCode = 4;
-          return;
-        }
-        final response = await broker.post(
-          '/v1/proxy/api/admin/signing-keys/$purpose/resign',
-        );
-        final body = _decodeObject(response.body);
-        if (options.json) {
-          _printJson(response.body);
-          return;
-        }
-        _printKeyValues(body);
-        return;
-      default:
-        _printUsage();
-        exitCode = 64;
-    }
+    await _dispatch(broker, options);
   } on _BrokerError catch (error) {
     stderr.writeln(error.message);
-    exitCode = error.code == 401 ? 3 : 1;
+    exitCode = error.code == 401 ? 3 : (error.code == 403 ? 4 : 1);
+  } on FormatException catch (error) {
+    stderr.writeln(error.message);
+    exitCode = 64;
   } on Object catch (error) {
     stderr.writeln('请求本机发布代理失败：$error');
     exitCode = 1;
   }
+}
+
+Future<void> _dispatch(_BrokerEndpoint broker, _Options options) async {
+  final sub = options.positional.isEmpty ? '' : options.positional.first;
+  switch (options.command) {
+    case 'status':
+      final response = await broker.get('/v1/health');
+      _printKeyValues(_decodeObject(response.body));
+      return;
+    case 'keys':
+      if (sub == 'generate') {
+        await _keysGenerate(broker, options);
+        return;
+      }
+      if (sub.isNotEmpty && sub != 'list') {
+        throw FormatException('keys 的子命令只有 list（默认）与 generate');
+      }
+      final response = await broker.get('/v1/proxy/api/admin/signing-keys');
+      if (options.json) {
+        _printJson(response.body);
+        return;
+      }
+      _printKeys(_decodeObject(response.body));
+      return;
+    case 'apps':
+      switch (sub) {
+        case 'publish':
+          await _appsPublish(broker, options);
+          return;
+        case 'delete':
+          await _appsDelete(broker, options);
+          return;
+        case 'revoke':
+          await _appsRevoke(broker, options);
+          return;
+        case '':
+        case 'list':
+          final response = await broker.get('/v1/proxy/api/apps/catalog');
+          if (options.json) {
+            _printJson(response.body);
+            return;
+          }
+          _printApps(_decodeObject(response.body));
+          return;
+        default:
+          throw FormatException(
+            'apps 的子命令只有 list（默认）、publish、delete、revoke',
+          );
+      }
+    case 'plugins':
+      final response = await broker.get('/v1/proxy/api/market/plugins');
+      if (options.json) {
+        _printJson(response.body);
+        return;
+      }
+      _printPlugins(_decodeObject(response.body));
+      return;
+    case 'storage':
+      final response = await broker.get('/v1/proxy/api/artifacts/storage');
+      if (options.json) {
+        _printJson(response.body);
+        return;
+      }
+      _printKeyValues(_decodeObject(response.body));
+      return;
+    case 'calendar':
+      if (sub == 'publish') {
+        await _calendarPublish(broker, options);
+        return;
+      }
+      if (sub.isNotEmpty && sub != 'show') {
+        throw FormatException('calendar 的子命令只有 show（默认）与 publish');
+      }
+      final response = await broker.get('/v1/proxy/api/calendar/cn-workdays');
+      if (options.json) {
+        _printJson(response.body);
+        return;
+      }
+      _printCalendar(_decodeObject(response.body));
+      return;
+    case 'resign':
+      await _resign(broker, options);
+      return;
+    default:
+      _printUsage();
+      exitCode = 64;
+  }
+}
+
+Future<void> _keysGenerate(_BrokerEndpoint broker, _Options options) async {
+  final purpose = _purposeAt(options, 1, 'apps|plugin|calendar');
+  _noteConfirm('生成 / 轮换「${_purposeLabel(purpose)}」签名密钥');
+  final response = await broker.post(
+    '/v1/proxy/api/admin/signing-keys/$purpose',
+  );
+  if (options.json) {
+    _printJson(response.body);
+    return;
+  }
+  _printKeyValues(_decodeObject(response.body));
+}
+
+Future<void> _resign(_BrokerEndpoint broker, _Options options) async {
+  final purpose = _purposeAt(options, 0, 'apps|plugin|calendar');
+  if (!options.yes) {
+    stderr.writeln(
+      '这会用当前私钥重签全部「$purpose」存量数据。确认后加 --yes 再执行：\n'
+      '  adminctl resign $purpose --yes',
+    );
+    exitCode = 4;
+    return;
+  }
+  _noteConfirm('用当前密钥重签「${_purposeLabel(purpose)}」存量数据');
+  final response = await broker.post(
+    '/v1/proxy/api/admin/signing-keys/$purpose/resign',
+  );
+  if (options.json) {
+    _printJson(response.body);
+    return;
+  }
+  _printKeyValues(_decodeObject(response.body));
+}
+
+Future<void> _appsPublish(_BrokerEndpoint broker, _Options options) async {
+  final body = _readJsonFile(options, '应用定义');
+  _noteConfirm('发布 / 覆盖一份应用中心定义');
+  final response = await broker.post(
+    '/v1/proxy/api/apps/admin/definitions',
+    body: utf8.encode(jsonEncode(body)),
+  );
+  if (options.json) {
+    _printJson(response.body);
+    return;
+  }
+  _printKeyValues(_decodeObject(response.body));
+}
+
+Future<void> _appsDelete(_BrokerEndpoint broker, _Options options) async {
+  final id = _positionalAt(options, 1, '用法：adminctl apps delete <应用ID> [版本] --yes');
+  final version = options.positional.length > 2 ? options.positional[2] : '';
+  if (!options.yes) {
+    stderr.writeln(
+      '删除${version.isEmpty ? '应用「$id」（含全部版本）' : '版本「$id@$version」'}'
+      '不可撤销。确认后加 --yes 再执行。',
+    );
+    exitCode = 4;
+    return;
+  }
+  _noteConfirm(version.isEmpty ? '删除应用「$id」' : '删除版本「$id@$version」');
+  final path = version.isEmpty
+      ? '/v1/proxy/api/apps/admin/apps/${Uri.encodeComponent(id)}'
+      : '/v1/proxy/api/apps/admin/definitions/'
+            '${Uri.encodeComponent(id)}/${Uri.encodeComponent(version)}';
+  final response = await broker.delete(path);
+  if (options.json) {
+    _printJson(response.body);
+    return;
+  }
+  _printKeyValues(_decodeObject(response.body));
+}
+
+Future<void> _appsRevoke(_BrokerEndpoint broker, _Options options) async {
+  final id = _positionalAt(
+    options,
+    1,
+    '用法：adminctl apps revoke <应用ID> <版本> [--reason 原因]',
+  );
+  final version = _positionalAt(
+    options,
+    2,
+    '用法：adminctl apps revoke <应用ID> <版本> [--reason 原因]',
+  );
+  _noteConfirm('撤销版本「$id@$version」');
+  // 服务端路由是 /versions/<版本>/revoke，应用 ID 放在请求体里。
+  final response = await broker.post(
+    '/v1/proxy/api/apps/admin/versions/${Uri.encodeComponent(version)}/revoke',
+    body: utf8.encode(
+      jsonEncode(<String, Object?>{
+        'appId': id,
+        'reason': options.reason,
+      }),
+    ),
+  );
+  if (options.json) {
+    _printJson(response.body);
+    return;
+  }
+  _printKeyValues(_decodeObject(response.body));
+}
+
+Future<void> _calendarPublish(
+  _BrokerEndpoint broker,
+  _Options options,
+) async {
+  final body = _readJsonFile(options, '法定工作日数据包');
+  _noteConfirm('发布法定工作日数据包');
+  final response = await broker.put(
+    '/v1/proxy/api/calendar/cn-workdays',
+    body: utf8.encode(jsonEncode(body)),
+  );
+  if (options.json) {
+    _printJson(response.body);
+    return;
+  }
+  _printCalendar(_decodeObject(response.body));
+}
+
+void _noteConfirm(String what) {
+  stderr.writeln('已请求管理台确认：$what（60 秒内点「确认执行」）…');
+}
+
+String _purposeAt(_Options options, int index, String hint) {
+  final purpose = _positionalAt(
+    options,
+    index,
+    '用法：adminctl ${options.command} <$hint>',
+  );
+  if (!_resignPurposes.contains(purpose)) {
+    throw FormatException('未知用途：$purpose（可选 apps / plugin / calendar）');
+  }
+  return purpose;
+}
+
+String _purposeLabel(String purpose) {
+  switch (purpose) {
+    case 'apps':
+      return '应用中心';
+    case 'plugin':
+      return '插件市场';
+    default:
+      return '法定工作日';
+  }
+}
+
+String _positionalAt(_Options options, int index, String usage) {
+  if (options.positional.length <= index) {
+    throw FormatException(usage);
+  }
+  final value = options.positional[index];
+  if (value.trim().isEmpty) {
+    throw FormatException(usage);
+  }
+  return value;
+}
+
+Object? _readJsonFile(_Options options, String label) {
+  final path = options.file;
+  if (path == null || path.isEmpty) {
+    throw FormatException('缺少 --file <JSON 文件>（$label）');
+  }
+  final file = File(_expandHome(path));
+  if (!file.existsSync()) {
+    throw FormatException('找不到文件：${file.path}');
+  }
+  final text = file.readAsStringSync();
+  Object? decoded;
+  try {
+    decoded = jsonDecode(text);
+  } on FormatException {
+    throw FormatException('${file.path} 不是合法 JSON');
+  }
+  if (decoded is! Map) {
+    throw FormatException('${file.path} 顶层必须是 JSON 对象');
+  }
+  return decoded;
 }
 
 const Set<String> _knownCommands = <String>{
@@ -158,6 +343,8 @@ class _Options {
     required this.yes,
     required this.help,
     required this.dataDirectory,
+    required this.file,
+    required this.reason,
   });
 
   final String command;
@@ -166,6 +353,8 @@ class _Options {
   final bool yes;
   final bool help;
   final String? dataDirectory;
+  final String? file;
+  final String reason;
 
   static _Options parse(List<String> args) {
     final positional = <String>[];
@@ -173,18 +362,28 @@ class _Options {
     var yes = false;
     var help = false;
     String? dataDirectory;
+    String? file;
+    var reason = '命令行发起';
     for (var index = 0; index < args.length; index++) {
       final arg = args[index];
+      String value(String flag) {
+        if (index + 1 >= args.length) {
+          throw FormatException('缺少参数值：$flag');
+        }
+        index++;
+        return args[index];
+      }
+
       if (arg == '--json') {
         json = true;
       } else if (arg == '--yes' || arg == '-y') {
         yes = true;
       } else if (arg == '--data-dir') {
-        if (index + 1 >= args.length) {
-          throw const FormatException('缺少参数值：--data-dir');
-        }
-        index++;
-        dataDirectory = args[index];
+        dataDirectory = value('--data-dir');
+      } else if (arg == '--file') {
+        file = value('--file');
+      } else if (arg == '--reason') {
+        reason = value('--reason');
       } else if (arg == '-h' || arg == '--help') {
         help = true;
       } else if (arg.startsWith('-')) {
@@ -201,6 +400,8 @@ class _Options {
       yes: yes,
       help: help,
       dataDirectory: dataDirectory,
+      file: file,
+      reason: reason,
     );
   }
 }
@@ -243,9 +444,19 @@ class _BrokerEndpoint {
 
   Future<_BrokerResponse> get(String path) => _send('GET', path);
 
-  Future<_BrokerResponse> post(String path) => _send('POST', path);
+  Future<_BrokerResponse> post(String path, {List<int>? body}) =>
+      _send('POST', path, body: body);
 
-  Future<_BrokerResponse> _send(String method, String path) async {
+  Future<_BrokerResponse> put(String path, {List<int>? body}) =>
+      _send('PUT', path, body: body);
+
+  Future<_BrokerResponse> delete(String path) => _send('DELETE', path);
+
+  Future<_BrokerResponse> _send(
+    String method,
+    String path, {
+    List<int>? body,
+  }) async {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 5);
     try {
@@ -257,11 +468,19 @@ class _BrokerEndpoint {
       );
       final request = await client.openUrl(method, uri);
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
-      request.headers.contentLength = 0;
+      final payload = body ?? const <int>[];
+      if (payload.isEmpty) {
+        request.headers.contentLength = 0;
+      } else {
+        request.headers.contentType = ContentType.json;
+        request.headers.contentLength = payload.length;
+        request.add(payload);
+      }
+      // 敏感动作要等人点确认，留足 60 秒确认 + 转发余量。
       final response = await request.close().timeout(
         const Duration(minutes: 5),
       );
-      final body = await response.transform(utf8.decoder).join();
+      final text = await response.transform(utf8.decoder).join();
       if (response.statusCode == 401) {
         throw const _BrokerError(
           401,
@@ -269,13 +488,19 @@ class _BrokerEndpoint {
           '并在「插件 → 发布」重新生成 CLI 口令。',
         );
       }
+      if (response.statusCode == 403) {
+        throw _BrokerError(
+          403,
+          '管理台拒绝了该操作：${_errorText(text)}',
+        );
+      }
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw _BrokerError(
           response.statusCode,
-          '管理台返回 HTTP ${response.statusCode}：${_errorText(body)}',
+          '管理台返回 HTTP ${response.statusCode}：${_errorText(text)}',
         );
       }
-      return _BrokerResponse(statusCode: response.statusCode, body: body);
+      return _BrokerResponse(statusCode: response.statusCode, body: text);
     } on SocketException {
       throw const _BrokerError(1, '连不上本机发布代理：管理台可能已关闭。');
     } finally {
@@ -428,7 +653,8 @@ void _printTable(List<String> headers, List<List<String>> rows) {
     for (var i = 0; i < headers.length; i++)
       rows.fold<int>(
         headers[i].length,
-        (max, row) => row.length > i && row[i].length > max ? row[i].length : max,
+        (max, row) =>
+            row.length > i && row[i].length > max ? row[i].length : max,
       ),
   ];
   String line(List<String> cells) {
@@ -568,21 +794,35 @@ void _printUsage() {
   stdout.writeln('''
 adminctl - LGroup 管理台本机 CLI（需要管理台已登录并生成 CLI 口令）
 
-用法：
+只读：
   adminctl status                     本机代理与登录状态
-  adminctl keys [--json]              签名密钥状态（应用中心 / 插件市场 / 工作日）
-  adminctl apps [--json]              应用中心目录
+  adminctl keys [list] [--json]       签名密钥状态（应用中心 / 插件市场 / 工作日）
+  adminctl apps [list] [--json]       应用中心目录
   adminctl plugins [--json]           插件市场目录
   adminctl storage [--json]           产物存储配置（COS 开关，密钥脱敏）
-  adminctl calendar [--json]          当前法定工作日数据包
-  adminctl resign <用途> --yes        用当前密钥重签存量数据
-                                      （用途：apps / plugin / calendar）
+  adminctl calendar [show] [--json]   当前法定工作日数据包
+
+写入（管理台会弹窗确认，60 秒不确认自动拒绝）：
+  adminctl keys generate <用途>             生成 / 轮换密钥
+  adminctl resign <用途> --yes              用当前密钥重签存量数据
+  adminctl apps publish --file <定义.json>   发布 / 覆盖应用中心定义
+  adminctl apps revoke <应用ID> <版本> [--reason 原因]
+  adminctl apps delete <应用ID> [版本] --yes 删除应用或单个版本
+  adminctl calendar publish --file <数据包.json>
+                                           发布法定工作日数据包
+
+  用途：apps / plugin / calendar
 
 选项：
   --data-dir <路径>   指定 LGroup 数据目录（默认读 config.json / 系统默认）
   --json              输出原始 JSON
-  --yes, -y           写操作确认（resign 必填）
+  --file <路径>       写命令的 JSON 请求体
+  --reason <文本>     撤销原因（默认「命令行发起」）
+  --yes, -y           不可撤销操作必须显式确认
   -h, --help          显示帮助
+
+退出码：0 成功、1 请求失败、2 找不到本机代理、3 未登录或口令失效、
+        4 被拒绝 / 缺少确认、64 用法错误。
 
 说明：
   端口读自 <数据目录>/plugin_publish/broker.json，一次性口令读自同目录

@@ -29,15 +29,29 @@ CLI 读取两个文件，都不落任何长期凭据：
 
 ## 命令
 
+只读：
+
 | 命令 | 说明 |
 | --- | --- |
 | `adminctl status` | 本机代理与登录状态 |
-| `adminctl keys [--json]` | 签名密钥状态（应用中心 / 插件市场 / 工作日） |
-| `adminctl apps [--json]` | 应用中心目录 |
+| `adminctl keys [list] [--json]` | 签名密钥状态（应用中心 / 插件市场 / 工作日） |
+| `adminctl apps [list] [--json]` | 应用中心目录 |
 | `adminctl plugins [--json]` | 插件市场目录 |
 | `adminctl storage [--json]` | 产物存储配置（COS 开关，密钥脱敏） |
-| `adminctl calendar [--json]` | 当前法定工作日数据包 |
-| `adminctl resign <用途> --yes` | 用当前密钥重签存量数据（用途：apps / plugin / calendar） |
+| `adminctl calendar [show] [--json]` | 当前法定工作日数据包 |
+
+写入（管理台弹窗确认，60 秒不确认自动拒绝）：
+
+| 命令 | 说明 |
+| --- | --- |
+| `adminctl keys generate <用途>` | 生成 / 轮换签名密钥 |
+| `adminctl resign <用途> --yes` | 用当前密钥重签存量数据 |
+| `adminctl apps publish --file <定义.json>` | 发布 / 覆盖应用中心定义 |
+| `adminctl apps revoke <应用ID> <版本> [--reason 原因]` | 撤销一个应用版本 |
+| `adminctl apps delete <应用ID> [版本] --yes` | 删除应用或单个版本 |
+| `adminctl calendar publish --file <数据包.json>` | 发布法定工作日数据包 |
+
+用途均为 `apps` / `plugin` / `calendar`。
 
 退出码：`0` 成功、`1` 请求失败、`2` 找不到本机代理、`3` 未登录或口令失效、
 `4` 被拒绝 / 缺少确认、`64` 用法错误。
@@ -46,12 +60,15 @@ CLI 读取两个文件，都不落任何长期凭据：
 
 - 只访问 `127.0.0.1`，Host 必须是回环地址；
 - 只转发管理台登记过的路径：插件市场发布、只读管理视图（密钥 / 应用目录 /
-  存储 / 工作日）、重签存量数据；账号重置、COS 配置修改、终端认领等动作一律
-  拒绝，避免本机任意进程借口令提权；
-- 写操作必须显式 `--yes`，并且管理台退出登录后立即失效。
+  存储 / 工作日）、应用中心与签名密钥的写入；账号重置、COS 配置修改、终端
+  认领等动作一律拒绝，避免本机任意进程借口令提权；
+- **敏感写入必须人工确认**：代理向界面发事件，管理台弹窗列出动作、路径、来源
+  （`127.0.0.1:<端口>`）与请求体大小，点「确认执行」才转发；窗口最小化到托盘时
+  会先自动唤起；无界面 / 超时一律拒绝；
+- 不可撤销的操作（删除、重签、发布）还要求 CLI 显式加 `--yes`；
+- 管理台退出登录后端点文件与口令立即失效。
 
-## 后续
+## 说明
 
-弹窗确认（敏感操作在管理台界面二次确认）、更多写动作与审计字段见
-`../lg-admin/README.md`「本机 CLI（adminctl）」；新增动作时同时登记
-`lg-admin/lib/src/session/publish_broker_service.dart` 的路径白名单与这里的能力表。
+新增动作时要同时改三处：`lg-admin` 的 `publish_broker_service.dart`（路径白名单
+与 `_requiresConfirm` 敏感表）、本 CLI、以及本条能力表。
