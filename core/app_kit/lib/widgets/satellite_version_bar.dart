@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:lgroup_satellite_core/lgroup_satellite_core.dart';
 
 import '../core/app_colors.dart';
@@ -76,6 +77,21 @@ class SatelliteVersionBar extends StatelessWidget {
               ),
               const Spacer(),
               _VersionChip(text: chip.$1, color: chip.$2),
+              if (rollups.isNotEmpty) ...<Widget>[
+                const SizedBox(width: AppSpacing.xs),
+                TextButton(
+                  onPressed: () => _showGuidance(context),
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.sm,
+                    ),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  child: const Text('升级指引'),
+                ),
+              ],
             ],
           ),
           if (!artifactsAvailable)
@@ -101,10 +117,7 @@ class SatelliteVersionBar extends StatelessWidget {
 
   Widget _row(BuildContext context, PlatformVersionRollup item) {
     final scheme = Theme.of(context).colorScheme;
-    final label =
-        platformLabelOf?.call(item.platform) ??
-        terminalPlatformById(item.platform)?.label ??
-        item.platform;
+    final label = _platformLabel(item.platform);
     final latest = item.latest;
     final latestText = latest == null
         ? (artifactsAvailable ? '暂无产物' : '未知')
@@ -156,6 +169,118 @@ class SatelliteVersionBar extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+
+  String _platformLabel(String platform) =>
+      platformLabelOf?.call(platform) ??
+      terminalPlatformById(platform)?.label ??
+      platform;
+
+  /// 升级只能在分身本机执行：这里给可复制的命令，不做远程派发
+  /// （替换二进制需要本机权限，Linux 还要 sudo）。
+  Future<void> _showGuidance(BuildContext context) async {
+    final latestLines = <String>[
+      for (final item in rollups)
+        if (item.latest != null)
+          '${_platformLabel(item.platform)}：${item.latest!.shortSha} · '
+              '${item.latest!.arch} · 构建 '
+              '${PlatformArtifacts.stamp(item.latest!)}',
+    ];
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        final scheme = Theme.of(dialogContext).colorScheme;
+        final caption = TextStyle(
+          fontSize: AppTextSizes.caption,
+          height: 1.5,
+          color: scheme.onSurfaceVariant,
+        );
+        Widget command(String text) {
+          return Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.sm,
+              vertical: 6,
+            ),
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(AppRadii.sm),
+            ),
+            child: SelectableText(
+              text,
+              style: const TextStyle(fontFamily: 'Consolas', fontSize: 12),
+            ),
+          );
+        }
+
+        return AlertDialog(
+          title: const Text('分身升级指引'),
+          content: SizedBox(
+            width: 520,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Text('在分身设备上执行（命名实例加 --instance <名称>）：', style: caption),
+                  const SizedBox(height: AppSpacing.xs),
+                  command('dobuilder-agent upgrade --check'),
+                  const SizedBox(height: AppSpacing.xs),
+                  Text('只比对提交号：有更新时退出码 1，不下载。', style: caption),
+                  const SizedBox(height: AppSpacing.sm),
+                  command('dobuilder-agent upgrade'),
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    '下载到 <实例目录>/updates/<sha7>/ 并校验 SHA256，解压后打印该平台的'
+                    '安装命令；替换二进制并重启服务后新版本才生效。',
+                    style: caption,
+                  ),
+                  if (latestLines.isNotEmpty) ...<Widget>[
+                    const SizedBox(height: AppSpacing.md),
+                    Text(
+                      '当前最新产物',
+                      style: TextStyle(
+                        fontSize: AppTextSizes.small,
+                        fontWeight: FontWeight.w600,
+                        color: scheme.onSurface,
+                      ),
+                    ),
+                    for (final line in latestLines) Text(line, style: caption),
+                  ],
+                  const SizedBox(height: AppSpacing.md),
+                  Text(
+                    '主终端不远程替换二进制：Linux 需要 sudo，Windows 运行中的 exe 不能被覆盖，'
+                    '所以最后一步始终留在设备本机。',
+                    style: caption,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () async {
+                await Clipboard.setData(
+                  const ClipboardData(
+                    text:
+                        'dobuilder-agent upgrade --check\n'
+                        'dobuilder-agent upgrade',
+                  ),
+                );
+                if (dialogContext.mounted) {
+                  Navigator.of(dialogContext).pop();
+                }
+              },
+              child: const Text('复制命令'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('关闭'),
+            ),
+          ],
+        );
+      },
     );
   }
 }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lgroup_app_kit/widgets/satellite_version_bar.dart';
 import 'package:lgroup_satellite_core/lgroup_satellite_core.dart';
@@ -72,5 +73,58 @@ void main() {
     expect(find.textContaining('读不到产物索引'), findsOneWidget);
     expect(find.textContaining('台待升级'), findsNothing);
     expect(find.textContaining('最新 未知'), findsOneWidget);
+  });
+
+  testWidgets('升级指引给出设备端命令并可复制', (tester) async {
+    final clipboard = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        clipboard.add(call);
+        return null;
+      },
+    );
+    addTearDown(() {
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      );
+    });
+
+    final rollups = rollupPlatformVersions(
+      artifacts: <SatelliteArtifact>[
+        _artifact(
+          sha: 'abc1234deadbeef',
+          builtAt: DateTime(2026, 12, 13, 8, 30).millisecondsSinceEpoch,
+        ),
+      ],
+      devices: const <SatelliteVersionEntry>[
+        (platform: 'linux', versionLabel: '0.1.0+def5678.20261101'),
+      ],
+    );
+    await tester.pumpWidget(
+      _wrap(SatelliteVersionBar(rollups: rollups, artifactsAvailable: true)),
+    );
+
+    await tester.tap(find.text('升级指引'));
+    await tester.pumpAndSettle();
+    expect(find.text('分身升级指引'), findsOneWidget);
+    expect(find.text('dobuilder-agent upgrade --check'), findsOneWidget);
+    expect(find.text('dobuilder-agent upgrade'), findsOneWidget);
+    expect(find.textContaining('当前最新产物'), findsOneWidget);
+    expect(find.textContaining('abc1234'), findsWidgets);
+
+    await tester.tap(find.text('复制命令'));
+    await tester.pumpAndSettle();
+    expect(find.text('分身升级指引'), findsNothing);
+    final setData = clipboard.where(
+      (call) => call.method == 'Clipboard.setData',
+    );
+    expect(setData, hasLength(1));
+    final args = setData.single.arguments as Map<Object?, Object?>;
+    expect(
+      args['text'],
+      'dobuilder-agent upgrade --check\ndobuilder-agent upgrade',
+    );
   });
 }
