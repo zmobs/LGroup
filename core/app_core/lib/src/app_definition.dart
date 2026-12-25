@@ -529,6 +529,17 @@ class AppPlatformDetect {
   }
 }
 
+/// 归一化平台 id：统一成 `windows` / `macos` / `linux` 小写，
+/// 兼容 `macOS`、`darwin`、`Win32` 等写法；未知值保留 trim + 小写。
+String normalizeAppPlatform(String raw) {
+  final value = raw.trim().toLowerCase();
+  return switch (value) {
+    'darwin' || 'mac' => 'macos',
+    'win' || 'win32' => 'windows',
+    _ => value,
+  };
+}
+
 /// 一个系统包安装渠道的声明。
 ///
 /// 只允许 winget / brew / npm 这类有固定命令模板的渠道；命令由客户端按
@@ -550,8 +561,10 @@ class AppPackageRef {
   final String label;
   final String description;
 
-  bool supports(String platform) =>
-      platforms.isEmpty || platforms.contains(platform);
+  bool supports(String platform) {
+    final target = normalizeAppPlatform(platform);
+    return platforms.isEmpty || platforms.contains(target);
+  }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
     'channel': channel,
@@ -581,7 +594,11 @@ class AppPackageRef {
       channel: channel,
       packageId: packageId.trim(),
       platforms: platforms is List
-          ? platforms.whereType<String>().toList(growable: false)
+          ? [
+              for (final item in platforms)
+                if (item is String && item.trim().isNotEmpty)
+                  normalizeAppPlatform(item),
+            ]
           : const <String>[],
       label: label is String ? label : '',
       description: description is String ? description : '',

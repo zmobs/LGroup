@@ -92,4 +92,40 @@ void main() {
       'brew upgrade git',
     );
   });
+
+  test('渠道与命令的平台判定归一化，兼容 macOS/darwin/Win32', () {
+    final brew = AppPackageRef.tryParse(<String, dynamic>{
+      'channel': 'brew',
+      'packageId': 'deskflow',
+      'platforms': <dynamic>[' macOS '],
+    });
+    expect(brew, isNotNull);
+    expect(brew!.platforms, <String>['macos']);
+    expect(brew.supports('macos'), isTrue);
+    expect(brew.supports('macOS'), isTrue);
+    expect(brew.supports('darwin'), isTrue);
+    expect(brew.supports('windows'), isFalse);
+
+    final npm = AppPackageRef.tryParse(<String, dynamic>{
+      'channel': 'npm',
+      'packageId': 'wrangler',
+      'platforms': <dynamic>['darwin', 'Win32'],
+    });
+    expect(npm!.platforms, <String>['macos', 'windows']);
+    expect(npm.supports('mac'), isTrue);
+    expect(npm.supports('win'), isTrue);
+
+    expect(
+      AppPackageCommands.install('npm', 'wrangler', 'Win32'),
+      contains('npm.cmd'),
+    );
+    expect(
+      AppPackageCommands.upgrade('npm', 'wrangler', 'darwin'),
+      contains('npm'),
+    );
+    expect(
+      AppPackageCommands.uninstall('npm', 'wrangler', ' macOS '),
+      contains('npm'),
+    );
+  });
 }

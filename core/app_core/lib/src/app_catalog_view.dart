@@ -156,7 +156,7 @@ abstract final class AppPackageCommands {
         return <String>['brew', 'install', id];
       case 'npm':
         return <String>[
-          platform == 'windows' ? 'npm.cmd' : 'npm',
+          normalizeAppPlatform(platform) == 'windows' ? 'npm.cmd' : 'npm',
           'install',
           '-g',
           id,
@@ -193,7 +193,7 @@ abstract final class AppPackageCommands {
         return <String>['brew', 'upgrade', id];
       case 'npm':
         return <String>[
-          platform == 'windows' ? 'npm.cmd' : 'npm',
+          normalizeAppPlatform(platform) == 'windows' ? 'npm.cmd' : 'npm',
           'install',
           '-g',
           '$id@latest',
@@ -229,7 +229,7 @@ abstract final class AppPackageCommands {
         return <String>['brew', 'uninstall', id];
       case 'npm':
         return <String>[
-          platform == 'windows' ? 'npm.cmd' : 'npm',
+          normalizeAppPlatform(platform) == 'windows' ? 'npm.cmd' : 'npm',
           'uninstall',
           '-g',
           id,

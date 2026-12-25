@@ -536,6 +536,20 @@ class ChatBotDef {
   }
 }
 
+/// 归一化平台 id：与分身 `agent_platform.dart` 的宽松解析口径一致。
+///
+/// 统一成 `windows` / `macos` / `linux` 小写，兼容服务或旧分身可能给出的
+/// `macOS`、`darwin`、`Win32` 等写法；未知值保留 trim + 小写，不丢弃，
+/// 以免把新平台名误判成空串。
+String normalizeChatPlatform(String raw) {
+  final value = raw.trim().toLowerCase();
+  return switch (value) {
+    'darwin' || 'mac' => 'macos',
+    'win' || 'win32' => 'windows',
+    _ => value,
+  };
+}
+
 List<String> _stringList(Object? raw) {
   if (raw is! List) {
     return const <String>[];
@@ -751,7 +765,7 @@ class ChatCapabilitySpec {
 
   /// 空列表表示不限制平台；否则只在这些终端平台 id（windows / macos / linux）上可用。
   bool supportsPlatform(String platform) {
-    final target = platform.trim().toLowerCase();
+    final target = normalizeChatPlatform(platform);
     return platforms.isEmpty || target.isEmpty || platforms.contains(target);
   }
 
@@ -837,7 +851,7 @@ class ChatCapabilitySpec {
       platforms: <String>[
         for (final raw
             in rawPlatforms is List ? rawPlatforms : const <Object?>[])
-          if (raw is String && raw.trim().isNotEmpty) raw.trim().toLowerCase(),
+          if (raw is String && raw.trim().isNotEmpty) normalizeChatPlatform(raw),
       ],
     );
   }
@@ -874,7 +888,9 @@ class ChatSlotInfo {
       id: id,
       botId: map['botId'] is String ? map['botId'] as String : '',
       label: map['label'] is String ? map['label'] as String : '',
-      platform: map['platform'] is String ? map['platform'] as String : '',
+      platform: map['platform'] is String
+          ? normalizeChatPlatform(map['platform'] as String)
+          : '',
       chatEnabled: map['chatEnabled'] != false,
       approvalMode: map['approvalMode'] is String
           ? map['approvalMode'] as String
@@ -1233,7 +1249,7 @@ class RemoteBotParseRequest {
       allowMediumAuto: map['allowMediumAuto'] == true,
       runtimePolicy: _jsonObject(map['runtimePolicy']),
       targetPlatform: map['targetPlatform'] is String
-          ? (map['targetPlatform'] as String).trim().toLowerCase()
+          ? normalizeChatPlatform(map['targetPlatform'] as String)
           : '',
     );
   }
@@ -1462,7 +1478,7 @@ class ChatDeviceStatus {
       botId: botId is String ? botId : '',
       name: name is String && name.isNotEmpty ? name : terminalId,
       kind: _parseDeviceKind(map['kind']),
-      platform: platform is String ? platform : '',
+      platform: platform is String ? normalizeChatPlatform(platform) : '',
       version: version is String ? version : '',
       online: map['online'] == true,
       ready: map['ready'] == true,

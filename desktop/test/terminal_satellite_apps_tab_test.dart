@@ -25,7 +25,7 @@ void main() {
   });
   tearDownAll(() => catalog.dispose());
 
-  Widget wrap(ChatDeviceStatus device) {
+  Widget wrap(ChatDeviceStatus device, {String platform = 'windows'}) {
     return MaterialApp(
       theme: buildAppTheme(Brightness.light),
       home: Scaffold(
@@ -33,7 +33,7 @@ void main() {
           Builder(
             builder: (context) => SatelliteAppsTab(
               device: device,
-              platform: 'windows',
+              platform: platform,
               onDispatch: (actionId, args) async => null,
             ),
           ),
@@ -79,5 +79,33 @@ void main() {
 
     expect(find.textContaining('分身当前离线'), findsOneWidget);
     expect(find.text('安装'), findsNothing);
+  });
+
+  testWidgets('macOS 平台大小写/别名仍能命中 Deskflow 的 brew 在线渠道',
+      (tester) async {
+    for (final rawPlatform in <String>['macOS', 'darwin']) {
+      final device = ChatDeviceStatus.tryParse(<String, dynamic>{
+        'terminalId': 'term_mac',
+        'botId': 'bot_mac',
+        'name': 'Mac mini',
+        'platform': rawPlatform,
+        'online': true,
+        'capabilities': <String>['app.install'],
+        'apps': <dynamic>[
+          <String, dynamic>{'id': 'deskflow', 'installed': false},
+        ],
+      });
+      expect(device, isNotNull);
+      await tester.pumpWidget(wrap(device!, platform: device.platform));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Deskflow'), findsOneWidget);
+      expect(find.text('没有在线渠道，需要安装包'), findsNothing);
+      expect(find.textContaining('未安装 · brew'), findsOneWidget);
+      expect(find.text('安装'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+    }
   });
 }

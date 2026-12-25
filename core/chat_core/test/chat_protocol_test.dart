@@ -625,6 +625,43 @@ void main() {
       expect(legacy.supportsPlatform('linux'), isTrue);
     });
 
+    test('设备与名额的平台统一归一化，兼容 macOS/darwin/Win32 写法', () {
+      ChatDeviceStatus? device(Object? platform) => ChatDeviceStatus.tryParse(
+        <String, dynamic>{'terminalId': 'term_mac', 'platform': platform},
+      );
+      expect(device(' macOS ')!.platform, 'macos');
+      expect(device('darwin')!.platform, 'macos');
+      expect(device('Mac')!.platform, 'macos');
+      expect(device('Win32')!.platform, 'windows');
+      expect(device(' WINDOWS ')!.platform, 'windows');
+      expect(device('Linux')!.platform, 'linux');
+      expect(device('freebsd')!.platform, 'freebsd');
+      expect(device(42)!.platform, '');
+      expect(device(null)!.platform, '');
+
+      final slot = ChatSlotInfo.tryParse(<String, dynamic>{
+        'id': 'slot_1',
+        'platform': 'Darwin',
+      });
+      expect(slot!.platform, 'macos');
+
+      final spec = ChatCapabilitySpec.tryParse(<String, dynamic>{
+        'id': 'app.status',
+        'platforms': <dynamic>['macOS', 'darwin', 'Win32'],
+      });
+      expect(spec!.platforms, <String>['macos', 'macos', 'windows']);
+      expect(spec.supportsPlatform('darwin'), isTrue);
+      expect(spec.supportsPlatform('WINDOWS'), isTrue);
+
+      final request = RemoteBotParseRequest.tryParse(<String, dynamic>{
+        'parseId': 'prs_3',
+        'targetBotId': 'bot_mac',
+        'instruction': '查状态',
+        'targetPlatform': ' Darwin ',
+      });
+      expect(request!.targetPlatform, 'macos');
+    });
+
     test('解析请求携带目标平台，旧服务端缺省为空串', () {
       final request = RemoteBotParseRequest.tryParse(<String, dynamic>{
         'parseId': 'prs_1',
