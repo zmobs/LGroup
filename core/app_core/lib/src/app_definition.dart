@@ -245,28 +245,42 @@ enum UpdatePolicy {
       : UpdatePolicy.pinned;
 }
 
-/// 归档包格式。JDK 的 Windows 包是 zip，macOS / Linux 是 tar.gz。
+/// 归档包格式。
+///
+/// zip / tar.gz 是「解包即用」的便携产物；dmg / pkg 是系统安装包，
+/// 下载后交给 [InstallerRegistry] 里对应的安装器，不进入便携目录。
 enum ArtifactFormat {
   zip,
-  tarGz;
+  tarGz,
+  dmg,
+  pkg;
 
   String get wireName => switch (this) {
     ArtifactFormat.zip => 'zip',
     ArtifactFormat.tarGz => 'tar.gz',
+    ArtifactFormat.dmg => 'dmg',
+    ArtifactFormat.pkg => 'pkg',
   };
+
+  /// 是否解包即用；false 表示必须走系统安装器。
+  bool get isPortable =>
+      this == ArtifactFormat.zip || this == ArtifactFormat.tarGz;
 
   static ArtifactFormat? tryParse(Object? raw) {
     if (raw is! String) {
       return null;
     }
     for (final value in ArtifactFormat.values) {
-      if (value.wireName == raw) {
+      if (value.wireName == raw.trim().toLowerCase()) {
         return value;
       }
     }
     return null;
   }
 }
+
+/// 系统包管理器的渠道 id：只有这三种能由客户端拼装固定命令模板。
+const Set<String> kPackageManagers = <String>{'winget', 'brew', 'npm'};
 
 /// 平台 / 架构的稳定标识。
 ///
@@ -382,6 +396,9 @@ class AppArtifact {
 
   /// 全部候选下载源，主源在前。
   List<String> get urls => <String>[if (url.isNotEmpty) url, ...mirrors];
+
+  /// 是否是「解包即用」的便携产物；dmg / pkg 必须走系统安装器。
+  bool get isPortable => format.isPortable;
 
   bool matches(String targetPlatform, String targetArch) {
     final platformOk =
@@ -582,7 +599,7 @@ class AppPackageRef {
     final channel = map['channel'];
     final packageId = map['packageId'];
     if (channel is! String ||
-        !const <String>{'winget', 'brew', 'npm'}.contains(channel) ||
+        !kPackageManagers.contains(channel.trim().toLowerCase()) ||
         packageId is! String ||
         packageId.trim().isEmpty) {
       return null;
@@ -591,7 +608,7 @@ class AppPackageRef {
     final label = map['label'];
     final description = map['description'];
     return AppPackageRef(
-      channel: channel,
+      channel: channel.trim().toLowerCase(),
       packageId: packageId.trim(),
       platforms: platforms is List
           ? [
@@ -605,6 +622,297 @@ class AppPackageRef {
     );
   }
 }
+
+/// 安装来源类型。
+///
+/// 统一的安装入口只有三类来源，「能不能装 / 升 / 卸」由类型决定，
+/// 平台与架构只做适用性过滤：
+///
+/// - [packageManager]：winget / brew / npm，定义里只写包 id，命令由客户端拼装；
+/// - [archive]：一个带 sha256 的下载地址。zip / tar.gz 是「解包即用」的便携产物，
+///   dmg / pkg 交给系统安装器，两者语义不同，靠 [AppArtifact.isPortable] 区分；
+/// - [script]：官方安装脚本，命令字面量只能来自代码侧的 `AppRuntimeContract`，
+///   应用定义不能声明（[AppInstallSource.tryParse] 直接丢弃）。
+enum AppInstallSourceKind {
+  packageManager,
+  archive,
+  script;
+
+  String get wireName => switch (this) {
+    AppInstallSourceKind.packageManager => 'package-manager',
+    AppInstallSourceKind.archive => 'archive',
+    AppInstallSourceKind.script => 'script',
+  };
+
+  static AppInstallSourceKind? tryParse(Object? raw) {
+    if (raw is! String) {
+      return null;
+    }
+    for (final value in AppInstallSourceKind.values) {
+      if (value.wireName == raw.trim().toLowerCase()) {
+        return value;
+      }
+    }
+    return null;
+  }
+}
+
+/// 一条安装来源支持的动作。
+///
+/// 界面按它渲染按钮、远程派发按它校验，不要再按渠道名写 `if (channel == ...)`。
+enum AppInstallAction { install, update, uninstall }
+
+/// 一条安装来源：统一表达包管理器包、下载产物与官方脚本。
+///
+/// 这是「安装入口」的唯一口径；旧的 [AppDefinition.installChannels] /
+/// [AppDefinition.artifacts] 只是它的两种投影，读取请走
+/// [AppDefinition.resolvedInstallSources]。
+class AppInstallSource {
+  const AppInstallSource({
+    required this.kind,
+    this.platforms = const <String>[],
+    this.archs = const <String>[],
+    this.manager = '',
+    this.packageId = '',
+    this.artifact,
+    this.channelId = '',
+    this.label = '',
+    this.description = '',
+  });
+
+  /// 由旧的包管理器渠道投影而来。
+  factory AppInstallSource.package(AppPackageRef ref) => AppInstallSource(
+    kind: AppInstallSourceKind.packageManager,
+    platforms: ref.platforms,
+    manager: ref.channel,
+    packageId: ref.packageId,
+    label: ref.label,
+    description: ref.description,
+  );
+
+  /// 由旧的产物投影而来；平台 / 架构取自产物本身。
+  factory AppInstallSource.archive(
+    AppArtifact artifact, {
+    String label = '',
+    String description = '',
+  }) => AppInstallSource(
+    kind: AppInstallSourceKind.archive,
+    artifact: artifact,
+    label: label,
+    description: description,
+  );
+
+  final AppInstallSourceKind kind;
+
+  /// 适用平台（`windows` / `macos` / `linux`）；空表示不限。
+  ///
+  /// [AppInstallSourceKind.archive] 用产物自己的 platform / arch，不读这两个字段。
+  final List<String> platforms;
+
+  /// 适用架构（`x64` / `arm64`）；空表示不限。包管理器渠道目前没有架构维度。
+  final List<String> archs;
+
+  /// 包管理器渠道 id（[kPackageManagers]），仅 [AppInstallSourceKind.packageManager]。
+  final String manager;
+
+  /// 包管理器里的包 id，如 `Deskflow.Deskflow` / `deskflow`。
+  final String packageId;
+
+  /// 下载产物，仅 [AppInstallSourceKind.archive]。
+  final AppArtifact? artifact;
+
+  /// 代码契约里的渠道 id，仅 [AppInstallSourceKind.script]；定义不能声明。
+  final String channelId;
+
+  final String label;
+  final String description;
+
+  /// 实际适用平台：产物来源以产物为准（`any` 表示不限）。
+  List<String> get effectivePlatforms {
+    final artifact = this.artifact;
+    if (kind == AppInstallSourceKind.archive && artifact != null) {
+      return artifact.platform == AppArtifactTargets.any
+          ? const <String>[]
+          : <String>[artifact.platform];
+    }
+    return platforms;
+  }
+
+  /// 实际适用架构：产物来源以产物为准（`any` 表示不限）。
+  List<String> get effectiveArchs {
+    final artifact = this.artifact;
+    if (kind == AppInstallSourceKind.archive && artifact != null) {
+      return artifact.arch == AppArtifactTargets.any
+          ? const <String>[]
+          : <String>[artifact.arch];
+    }
+    return archs;
+  }
+
+  /// 这条来源在这一平台 / 架构上能不能用。
+  ///
+  /// 架构未知（空串）时不排除，避免旧调用点拿不到架构就误判「不可用」。
+  bool supports(String platform, {String arch = ''}) {
+    final target = platform.trim().toLowerCase();
+    final allowed = effectivePlatforms;
+    if (allowed.isNotEmpty && !allowed.contains(target)) {
+      return false;
+    }
+    final archs = effectiveArchs;
+    if (archs.isEmpty) {
+      return true;
+    }
+    final targetArch = arch.trim().toLowerCase();
+    if (targetArch.isEmpty) {
+      return true;
+    }
+    return archs.contains(targetArch);
+  }
+
+  /// 这条来源支持的动作；界面与派发都读它，不再按渠道名判断。
+  Set<AppInstallAction> get actions => switch (kind) {
+    AppInstallSourceKind.packageManager => const <AppInstallAction>{
+      AppInstallAction.install,
+      AppInstallAction.update,
+      AppInstallAction.uninstall,
+    },
+    AppInstallSourceKind.archive =>
+      artifact?.isPortable == true
+          ? const <AppInstallAction>{
+              AppInstallAction.install,
+              AppInstallAction.update,
+              AppInstallAction.uninstall,
+            }
+          : const <AppInstallAction>{
+              AppInstallAction.install,
+              AppInstallAction.update,
+            },
+    AppInstallSourceKind.script => const <AppInstallAction>{
+      AppInstallAction.install,
+    },
+  };
+
+  bool supportsAction(AppInstallAction action) => actions.contains(action);
+
+  /// 展示文案；包管理器默认「<渠道> 安装」，产物默认「下载安装」。
+  String get displayLabel {
+    if (label.trim().isNotEmpty) {
+      return label.trim();
+    }
+    return switch (kind) {
+      AppInstallSourceKind.packageManager => '$manager 安装',
+      AppInstallSourceKind.archive => '下载安装',
+      AppInstallSourceKind.script => '官方脚本安装',
+    };
+  }
+
+  /// 稳定标识：同一应用下按「类型 + 载荷」去重。
+  String get key => switch (kind) {
+    AppInstallSourceKind.packageManager =>
+      'package-manager|$manager|$packageId',
+    AppInstallSourceKind.archive => 'archive|${artifact?.url ?? ''}',
+    AppInstallSourceKind.script => 'script|$channelId',
+  };
+
+  Map<String, dynamic> toJson() {
+    final map = <String, dynamic>{'kind': kind.wireName};
+    switch (kind) {
+      case AppInstallSourceKind.packageManager:
+        map['manager'] = manager;
+        map['packageId'] = packageId;
+        map['platforms'] = platforms.toList();
+        map['archs'] = archs.toList();
+      case AppInstallSourceKind.archive:
+        final artifact = this.artifact;
+        map['artifact'] = artifact == null
+            ? const <String, dynamic>{}
+            : artifact.toJson();
+      case AppInstallSourceKind.script:
+        map['channel'] = channelId;
+    }
+    if (label.trim().isNotEmpty) {
+      map['label'] = label;
+    }
+    if (description.trim().isNotEmpty) {
+      map['description'] = description;
+    }
+    return map;
+  }
+
+  /// 解析定义里的一个来源。
+  ///
+  /// 只接受 `package-manager` 与 `archive`：`script` 的命令必须来自代码契约，
+  /// 定义里写了也直接丢弃，避免签名定义变成「任意 argv」的入口。
+  static AppInstallSource? tryParse(Object? raw) {
+    if (raw is! Map) {
+      return null;
+    }
+    final map = Map<String, dynamic>.from(raw);
+    final kind = AppInstallSourceKind.tryParse(map['kind']);
+    if (kind == null) {
+      return null;
+    }
+    final label = map['label'];
+    final description = map['description'];
+    final textLabel = label is String ? label : '';
+    final textDescription = description is String ? description : '';
+    switch (kind) {
+      case AppInstallSourceKind.script:
+        return null;
+      case AppInstallSourceKind.packageManager:
+        final manager = map['manager'];
+        final packageId = map['packageId'];
+        if (manager is! String ||
+            !kPackageManagers.contains(manager.trim().toLowerCase()) ||
+            packageId is! String ||
+            packageId.trim().isEmpty) {
+          return null;
+        }
+        final platforms = map['platforms'];
+        final archs = map['archs'];
+        return AppInstallSource(
+          kind: AppInstallSourceKind.packageManager,
+          manager: manager.trim().toLowerCase(),
+          packageId: packageId.trim(),
+          platforms: _platformList(platforms),
+          archs: _archList(archs),
+          label: textLabel,
+          description: textDescription,
+        );
+      case AppInstallSourceKind.archive:
+        final artifact = AppArtifact.tryParse(map['artifact']);
+        if (artifact == null) {
+          return null;
+        }
+        return AppInstallSource(
+          kind: AppInstallSourceKind.archive,
+          artifact: artifact,
+          label: textLabel,
+          description: textDescription,
+        );
+    }
+  }
+}
+
+List<String> _platformList(Object? raw) => raw is List
+    ? <String>[
+        for (final item in raw)
+          if (item is String &&
+              AppArtifactTargets.platforms.contains(item.trim().toLowerCase()))
+            item.trim().toLowerCase(),
+      ]
+    : const <String>[];
+
+List<String> _archList(Object? raw) => raw is List
+    ? <String>[
+        for (final item in raw)
+          if (item is String &&
+              AppArtifactTargets.architectures.contains(
+                item.trim().toLowerCase(),
+              ))
+            item.trim().toLowerCase(),
+      ]
+    : const <String>[];
 
 /// 一份“某个应用某个版本”的完整定义。
 class AppDefinition {
@@ -621,6 +929,7 @@ class AppDefinition {
     this.artifacts = const <AppArtifact>[],
     this.detect = const <String, AppPlatformDetect>{},
     this.installChannels = const <AppPackageRef>[],
+    this.installSources = const <AppInstallSource>[],
     this.launchable = false,
     this.managedInstall = true,
     this.capabilityPack = '',
@@ -659,7 +968,16 @@ class AppDefinition {
   final Map<String, AppPlatformDetect> detect;
 
   /// 系统包安装渠道；只提供包 id，命令由客户端拼装。
+  ///
+  /// 迁移期保留的旧字段：新定义请写 [installSources]，读取统一走
+  /// [resolvedInstallSources]。
   final List<AppPackageRef> installChannels;
+
+  /// 统一安装来源（包管理器 / 下载产物）。
+  ///
+  /// 空列表表示使用旧的 [installChannels] + [artifacts] 推导（见
+  /// [resolvedInstallSources]）；非空时它就是唯一口径。
+  final List<AppInstallSource> installSources;
 
   /// 是否允许 `app.open` 启动这个应用。
   final bool launchable;
@@ -735,10 +1053,43 @@ class AppDefinition {
     return capabilityPack.trim();
   }
 
-  /// 按平台 + 架构挑第一个可用产物；空串表示没适配。
+  /// 统一的安装来源：显式声明优先，否则把旧的 [installChannels]（包管理器）
+  /// 与 [artifacts]（便携产物）按声明顺序投影过来。
+  ///
+  /// 这是界面、远程派发与安装器唯一该读的口径；不要再各自遍历两个旧字段。
+  List<AppInstallSource> get resolvedInstallSources {
+    if (installSources.isNotEmpty) {
+      return installSources;
+    }
+    return <AppInstallSource>[
+      for (final channel in installChannels) AppInstallSource.package(channel),
+      for (final artifact in artifacts) AppInstallSource.archive(artifact),
+    ];
+  }
+
+  /// 当前平台（+ 可选架构）可用的来源，保持声明顺序：靠前的就是默认入口。
+  List<AppInstallSource> installSourcesFor(
+    String platform, {
+    String arch = '',
+  }) {
+    return <AppInstallSource>[
+      for (final source in resolvedInstallSources)
+        if (source.supports(platform, arch: arch)) source,
+    ];
+  }
+
+  bool hasInstallSourceFor(String platform, {String arch = ''}) =>
+      installSourcesFor(platform, arch: arch).isNotEmpty;
+
+  /// 按平台 + 架构挑第一个可用的**便携**产物；空表示没适配。
+  ///
+  /// dmg / pkg 不是便携包，不从这里返回（它们走系统安装器）。
   AppArtifact? artifactFor(String platform, String arch) {
-    for (final artifact in artifacts) {
-      if (artifact.matches(platform, arch)) {
+    for (final source in resolvedInstallSources) {
+      final artifact = source.artifact;
+      if (artifact != null &&
+          artifact.isPortable &&
+          artifact.matches(platform, arch)) {
         return artifact;
       }
     }
@@ -764,6 +1115,8 @@ class AppDefinition {
     'installChannels': [
       for (final channel in installChannels) channel.toJson(),
     ],
+    if (installSources.isNotEmpty)
+      'installSources': [for (final source in installSources) source.toJson()],
     'launchable': launchable,
     'managedInstall': managedInstall,
     'capabilityPack': capabilityPack,
@@ -805,6 +1158,7 @@ class AppDefinition {
     final defaults = map['runtimeDefaults'];
     final detect = map['detect'];
     final installChannels = map['installChannels'];
+    final installSources = map['installSources'];
     final launchable = map['launchable'];
     final managedInstall = map['managedInstall'];
     final capabilityPack = map['capabilityPack'];
@@ -848,6 +1202,12 @@ class AppDefinition {
                 if (AppPackageRef.tryParse(item) case final channel?) channel,
             ]
           : const <AppPackageRef>[],
+      installSources: installSources is List
+          ? [
+              for (final item in installSources)
+                if (AppInstallSource.tryParse(item) case final source?) source,
+            ]
+          : const <AppInstallSource>[],
       launchable: launchable == true,
       managedInstall: managedInstall is bool ? managedInstall : true,
       capabilityPack: capabilityPack is String ? capabilityPack.trim() : '',

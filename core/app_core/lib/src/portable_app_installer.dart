@@ -220,6 +220,11 @@ class PortableAppInstaller {
         archive = ZipDecoder().decodeBytes(bytes);
       case ArtifactFormat.tarGz:
         archive = TarDecoder().decodeBytes(GZipDecoder().decodeBytes(bytes));
+      case ArtifactFormat.dmg:
+      case ArtifactFormat.pkg:
+        throw PortableAppInstallException(
+          '${format.wireName} 是系统安装包，需要走系统安装器，不是便携包',
+        );
     }
 
     // 归档内路径一律按 posix 解释，避免 Windows 上 p.normalize 把 `/` 翻成 `\`。

@@ -31,27 +31,34 @@ ManagedApp managedAppView(AppDefinition definition) {
       .firstWhere((value) => value.isNotEmpty, orElse: () => '');
   final channels = <AppInstallChannel>[];
   final merged = <String, _ChannelBuilder>{};
-  for (final ref in definition.installChannels) {
-    final key = '${ref.channel}|${ref.packageId}';
+  for (final source in definition.resolvedInstallSources) {
+    if (source.kind != AppInstallSourceKind.packageManager) {
+      continue;
+    }
+    final manager = source.manager;
+    if (!kPackageManagers.contains(manager) || source.packageId.isEmpty) {
+      continue;
+    }
+    final key = '$manager|${source.packageId}';
     final builder = merged.putIfAbsent(
       key,
       () => _ChannelBuilder(
-        id: ref.channel,
-        label: ref.label,
-        description: ref.description,
+        id: manager,
+        label: source.label,
+        description: source.description,
       ),
     );
-    final platforms = ref.platforms.isEmpty
+    final platforms = source.platforms.isEmpty
         ? const <String>['windows', 'macos', 'linux']
-        : ref.platforms;
+        : source.platforms;
     for (final platform in platforms) {
       final legacy = AppPlatforms.keyForWire(platform);
       if (legacy == null) {
         continue;
       }
       builder.commands[legacy] = _commandFor(
-        ref.channel,
-        ref.packageId,
+        manager,
+        source.packageId,
         platform,
       );
     }
@@ -71,7 +78,11 @@ ManagedApp managedAppView(AppDefinition definition) {
   }
   for (final channel
       in contract?.installChannels ?? const <AppInstallChannel>[])
-    if (!definition.installChannels.any((ref) => ref.channel == channel.id)) {
+    if (!definition.resolvedInstallSources.any(
+      (source) =>
+          source.kind == AppInstallSourceKind.packageManager &&
+          source.manager == channel.id,
+    )) {
       channels.add(channel);
     }
   return ManagedApp(
@@ -127,7 +138,7 @@ abstract final class AppPackageCommands {
   const AppPackageCommands._();
 
   /// 支持的渠道 id。
-  static const Set<String> channels = <String>{'winget', 'brew', 'npm'};
+  static const Set<String> channels = kPackageManagers;
 
   static List<String> install(
     String channel,

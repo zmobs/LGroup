@@ -1,0 +1,105 @@
+# 应用安装来源模型（installSources）与迁移
+
+## 为什么改
+
+安装入口原先有两套并存、键还不一样：
+
+- `AppDefinition.installChannels`：`AppPackageRef{channel, packageId, platforms}` ——
+  只有平台，**没有架构**，只表达 winget / brew / npm；
+- `AppDefinition.artifacts`：`AppArtifact{platform, arch, sha256, format, url…}` ——
+  有平台 + 架构，但 `ArtifactFormat` 只有 `zip` / `tar.gz`，**吃不了 dmg / pkg**。
+
+结果是同一件事在 UI 上出现三个入口（渠道按钮、便携下载、本机归档包），
+而且「macOS 官方只发 dmg」这类应用哪条路都表达不了——Deskflow 在 Intel Mac 上
+显示「没有在线渠道，需要安装包」就是这个结构缺口（详见
+[deskflow-macos-channel-diagnosis.md](./deskflow-macos-channel-diagnosis.md)）。
+
+## 新模型
+
+一条安装来源 = **(平台, 架构) × 类型 × 载荷**，能力由类型声明，平台只做过滤。
+
+| kind | 载荷 | 支持的动作 |
+| --- | --- | --- |
+| `package-manager` | `manager`(winget/brew/npm) + `packageId`（+ 可选 `platforms` / `archs`） | 安装 / 更新 / 卸载 |
+| `archive` | `artifact`（`AppArtifact`，自带 platform / arch / sha256 / format / url） | 安装 / 更新；便携包（zip / tar.gz）额外支持卸载 |
+| `script` | 代码契约里的 `channelId` | 仅安装（**定义不能声明**，`tryParse` 直接丢弃） |
+
+```jsonc
+"installSources": [
+  { "kind": "package-manager", "manager": "winget", "packageId": "Deskflow.Deskflow",
+    "platforms": ["windows"] },
+  { "kind": "package-manager", "manager": "brew", "packageId": "deskflow",
+    "platforms": ["macos"] },
+  { "kind": "archive", "artifact": {
+      "platform": "macos", "arch": "x64", "format": "dmg",
+      "sha256": "…", "size": 0, "unpackRoot": "", "executable": "Deskflow.app",
+      "source": "external",
+      "url": "https://github.com/deskflow/deskflow/releases/download/v1.27.0/deskflow-1.27.0-macos-x86_64.dmg"
+  } },
+  { "kind": "archive", "artifact": { "platform": "macos", "arch": "arm64", "format": "dmg", "…": "…" } }
+]
+```
+
+读取口径只有两个（`core/app_core/lib/src/app_definition.dart`）：
+
+- `AppDefinition.resolvedInstallSources`：显式 `installSources` 优先，否则按声明顺序
+  把旧 `installChannels`（包管理器）与 `artifacts`（便携产物）投影过来；
+- `AppDefinition.installSourcesFor(platform, arch:)` / `hasInstallSourceFor(...)`：
+  当前平台可用的来源，**保持声明顺序，靠前的就是默认入口**。
+
+`AppInstallSource.actions` 是「能装 / 能升 / 能卸」的唯一声明；界面渲染按钮、
+远程派发校验都读它，不要再按渠道名写 `if (channel == 'brew')`。
+
+## 迁移规则
+
+1. 旧定义不动：缺少 `installSources` 时按旧字段推导，行为与之前逐字一致
+   （`installChannels` → package-manager，`artifacts` → archive）。
+2. 新定义只写 `installSources`；`toJson` 仅在显式声明时输出该键，旧定义序列化
+   结果不变。
+3. `ArtifactFormat` 新增 `dmg` / `pkg`；`AppArtifact.isPortable` 区分
+   「解包即用」（zip / tar.gz）与「系统安装包」（dmg / pkg）。
+4. `AppDefinition.artifactFor` 现在**只返回便携产物**：dmg / pkg 不再让应用被
+   误判为「可便携安装」，便携安装器对它们明确报错
+   （`portable_app_installer.dart` 的 `_extract`）。
+5. `kPackageManagers` 是渠道白名单的唯一常量，`AppPackageRef.tryParse` 与
+   `AppPackageCommands.channels` 都引用它。
+
+## 已实现（本次）
+
+- `core/app_core/lib/src/app_definition.dart`：`AppInstallSourceKind` /
+  `AppInstallAction` / `AppInstallSource` / `kPackageManagers`、`ArtifactFormat`
+  增加 dmg / pkg、`installSources` 字段与三个读取 getter、`artifactFor` 只认便携产物；
+- `core/app_core/lib/src/app_catalog_view.dart`：`managedAppView` 改为遍历
+  `resolvedInstallSources` 的包管理器来源，契约脚本渠道的合并判重同源；
+- `core/app_core/lib/src/portable_app_installer.dart`：dmg / pkg 明确拒绝；
+- 测试：`core/app_core/test/app_install_sources_test.dart`（投影顺序、平台/架构过滤、
+  script 丢弃、动作声明、往返序列化、白名单同源）。
+
+验收：
+
+```bash
+cd core/app_core && dart format --output=none --set-exit-if-changed . \
+  && dart analyze && dart test test/app_install_sources_test.dart
+```
+
+（全量 `dart test` 里 `app_runtime_contract_test.dart` 的 `server_manager` 缺定义
+是本次改动之前就存在的存量失败，与 installSources 无关。）
+
+## 待做（按优先级）
+
+1. **服务端**：`lg-server/src/apps.ts` 的 `FORMATS` 仍只有 `zip/tar.gz`
+   （`apps.ts:28`、`apps.ts:467-470`），`normalizeDefinition` 也不认识
+   `installSources`；需要放行 dmg / pkg 并透传新字段，同时把
+   「artifacts / installChannels / managedInstall=false 至少一个」的校验改成
+   把 `installSources` 也算进来（`apps.ts:443-447`）。
+2. **管理台**：`lg-admin/lib/src/pages/app_definition_editor.dart` 现在只编辑
+   `installChannels`；加「下载来源」编辑器（平台 + 架构 + format + url + sha256），
+   保存时写 `installSources`。
+3. **远程派发**：`app.install` 目前只认 `{app, channel}` 与 winget/brew/npm
+   （`lg-agent-worker/agent/lib/src/app_manage_capability.dart`）；要支持「分身装 dmg」
+   必须新增 `kind=archive` 的路径，并且强制 sha256 复核 + 域名白名单 +
+   `InstallerRegistry.resolve` 固定 handler，保持「模型不能传 URL / 命令」这条红线。
+4. **定义落地**：给 Deskflow 补 macos x64 / arm64 两条 dmg 来源，即可覆盖
+   Intel 与 Apple Silicon（当前只有 brew，且 brew 的 cask/formula 名称仍需核对）。
+5. **UI 收口**：应用详情页的「渠道按钮 / 便携安装 / 本机归档包」三处按
+   `installSourcesFor(...)` + `actions` 合并渲染，删除按渠道名的特判。
