@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:just_audio/just_audio.dart';
+import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 import 'package:path/path.dart' as p;
 
 import 'package:lgroup_app_kit/core/app_confirm.dart';
@@ -40,6 +42,7 @@ import 'package:lgroup_app_kit/services/chat/account_controller.dart';
 import 'package:lgroup_app_kit/services/chat/terminal_provision_service.dart';
 import 'package:lgroup_app_kit/services/memory/project_memory_compiler.dart';
 import 'package:lgroup_app_kit/services/projects/project_memory_sync.dart';
+import 'package:lgroup_app_kit/services/shell_service.dart';
 import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
 import 'package:lgroup_app_kit/widgets/bot_capability_dialog.dart';
 import 'package:lgroup_app_kit/widgets/bot_write_policy_dialog.dart';
@@ -1755,6 +1758,77 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  /// 音频在气泡里直接播放：只下载到临时文件，关闭消息后由播放器组件清理。
+  Future<String> _prepareChatAudio(ChatController service, ChatFile file) {
+    return _downloadChatMediaToTemp(
+      service,
+      file,
+      'audio',
+      _chatAudioFileName(file),
+    );
+  }
+
+  /// 视频交给系统默认播放器：临时文件保留一段时间，避免播放器还没打开就被删。
+  Future<void> _openChatVideo(ChatController service, ChatFile file) async {
+    String? path;
+    try {
+      path = await _downloadChatMediaToTemp(
+        service,
+        file,
+        'video',
+        _chatVideoFileName(file),
+      );
+      await const ShellService().openPath(path);
+      final target = path;
+      path = null;
+      Timer(const Duration(minutes: 30), () {
+        try {
+          final media = File(target);
+          if (media.existsSync()) {
+            media.deleteSync();
+          }
+        } catch (_) {
+          // 播放器可能仍占用文件，删不掉就留给系统回收。
+        }
+      });
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'Chat',
+        '打开聊天视频失败：${file.name}',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) {
+        context.showAppError('打开视频失败：$error');
+      }
+    } finally {
+      if (path != null) {
+        try {
+          final media = File(path);
+          if (await media.exists()) {
+            await media.delete();
+          }
+        } catch (_) {
+          // 临时文件删不掉不影响主流程。
+        }
+      }
+    }
+  }
+
+  Future<String> _downloadChatMediaToTemp(
+    ChatController service,
+    ChatFile file,
+    String kind,
+    String fileName,
+  ) async {
+    final target = p.join(
+      Directory.systemTemp.path,
+      'lgroup_chat_${kind}_${file.id}_$fileName',
+    );
+    await service.downloadFile(file, target);
+    return target;
+  }
+
   Future<void> _download(ChatFile file) async {
     final service = _service;
     if (service == null) {
@@ -2946,6 +3020,9 @@ class _ChatPageState extends State<ChatPage> {
                     imageHeaders: imageHeaders,
                     onOpenImage: (file) =>
                         unawaited(_openChatImage(service, file)),
+                    onPrepareAudio: (file) => _prepareChatAudio(service, file),
+                    onOpenVideo: (file) =>
+                        unawaited(_openChatVideo(service, file)),
                     readCount: isSelf && message.seq != null
                         ? service.readCountFor(message.seq!)
                         : 0,
@@ -4029,6 +4106,8 @@ class _MessageBubble extends StatefulWidget {
     required this.imageBaseUrl,
     required this.imageHeaders,
     required this.onOpenImage,
+    required this.onPrepareAudio,
+    required this.onOpenVideo,
     required this.onDownload,
     required this.onRecall,
     this.isRecalling = false,
@@ -4054,6 +4133,12 @@ class _MessageBubble extends StatefulWidget {
 
   /// 点开图片时用内置查看器看大图。
   final ValueChanged<ChatFile> onOpenImage;
+
+  /// 音频播放前把文件下载到本地临时目录，返回可播放路径。
+  final Future<String> Function(ChatFile file) onPrepareAudio;
+
+  /// 视频消息交给系统默认播放器打开。
+  final ValueChanged<ChatFile> onOpenVideo;
 
   final ValueChanged<ChatFile> onDownload;
 
@@ -4090,6 +4175,34 @@ class _MessageBubbleState extends State<_MessageBubble> {
     }
     final age = DateTime.now().difference(widget.message.createdAt);
     return age >= Duration.zero && age < _recallWindow;
+  }
+
+  /// 文件消息按媒体类型分流：图片看大图、音频内嵌播放、视频交给系统播放器。
+  Widget _buildFileContent(ChatFile file) {
+    if (_isChatImageFile(file)) {
+      return _ChatImageContent(
+        file: file,
+        imageUrl: _chatFileUrl(widget.imageBaseUrl, file),
+        headers: widget.imageHeaders,
+        onOpen: widget.onOpenImage,
+        onDownload: widget.onDownload,
+      );
+    }
+    if (_isChatVideoFile(file)) {
+      return _ChatVideoContent(
+        file: file,
+        onOpen: widget.onOpenVideo,
+        onDownload: widget.onDownload,
+      );
+    }
+    if (_isChatAudioFile(file)) {
+      return _ChatAudioContent(
+        file: file,
+        onPrepare: widget.onPrepareAudio,
+        onDownload: widget.onDownload,
+      );
+    }
+    return _FileContent(file: file, onDownload: widget.onDownload);
   }
 
   @override
@@ -4174,21 +4287,7 @@ class _MessageBubbleState extends State<_MessageBubble> {
                       ),
                       child:
                           message.kind == ChatMessageKind.file && file != null
-                          ? _isChatImageFile(file)
-                                ? _ChatImageContent(
-                                    file: file,
-                                    imageUrl: _chatFileUrl(
-                                      widget.imageBaseUrl,
-                                      file,
-                                    ),
-                                    headers: widget.imageHeaders,
-                                    onOpen: widget.onOpenImage,
-                                    onDownload: widget.onDownload,
-                                  )
-                                : _FileContent(
-                                    file: file,
-                                    onDownload: widget.onDownload,
-                                  )
+                          ? _buildFileContent(file)
                           : SelectableText(
                               message.text,
                               style: TextStyle(
@@ -4404,6 +4503,16 @@ String _chatFileUrl(String baseUrl, ChatFile file) {
   return raw.startsWith('/') ? '$base$raw' : '$base/$raw';
 }
 
+/// 临时媒体文件名清洗：去掉路径片段与 Windows 非法字符。
+String _sanitizeChatFileName(String raw, String fallback) {
+  var name = p.basename(raw.trim());
+  name = name.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), '_');
+  if (name.isEmpty || name == '.' || name == '..') {
+    return fallback;
+  }
+  return name;
+}
+
 /// 聊天图片判定：优先信任 `contentType`，缺失或为通用类型时回退到扩展名。
 bool _isChatImageFile(ChatFile file) {
   final contentType = file.contentType.toLowerCase().trim();
@@ -4426,9 +4535,52 @@ bool _isChatImageFile(ChatFile file) {
   }.contains(extension);
 }
 
+/// 聊天视频判定：与移动端的 `dbIsVideoFile` 保持同一套 MIME / 扩展名口径。
+bool _isChatVideoFile(ChatFile file) {
+  final contentType = file.contentType.toLowerCase().trim();
+  if (contentType.startsWith('video/')) {
+    return true;
+  }
+  if (contentType.isNotEmpty && contentType != 'application/octet-stream') {
+    return false;
+  }
+  final extension = p.extension(file.name).toLowerCase();
+  return const <String>{
+    '.mp4',
+    '.mov',
+    '.m4v',
+    '.webm',
+    '.mkv',
+    '.avi',
+    '.3gp',
+  }.contains(extension);
+}
+
+/// 聊天音频判定：优先信任 MIME，缺失时按常见音频扩展名兜底。
+bool _isChatAudioFile(ChatFile file) {
+  final contentType = file.contentType.toLowerCase().trim();
+  if (contentType.startsWith('audio/')) {
+    return true;
+  }
+  if (contentType.isNotEmpty && contentType != 'application/octet-stream') {
+    return false;
+  }
+  final extension = p.extension(file.name).toLowerCase();
+  return const <String>{
+    '.mp3',
+    '.wav',
+    '.m4a',
+    '.aac',
+    '.flac',
+    '.ogg',
+    '.opus',
+    '.wma',
+  }.contains(extension);
+}
+
 /// 给临时下载的图片补一个像样的文件名，让查看器能按扩展名解码。
 String _chatImageFileName(ChatFile file) {
-  final name = p.basename(file.name.trim());
+  final name = _sanitizeChatFileName(file.name, '');
   if (name.isNotEmpty && p.extension(name).isNotEmpty) {
     return name;
   }
@@ -4441,6 +4593,43 @@ String _chatImageFileName(ChatFile file) {
     _ => '.jpg',
   };
   return name.isEmpty ? 'image$extension' : '$name$extension';
+}
+
+/// 音频临时文件名：没有扩展名时按 MIME 补一个，避免播放器识别失败。
+String _chatAudioFileName(ChatFile file) {
+  final name = _sanitizeChatFileName(file.name, '');
+  if (name.isNotEmpty && p.extension(name).isNotEmpty) {
+    return name;
+  }
+  final extension = switch (file.contentType.toLowerCase().trim()) {
+    'audio/mpeg' || 'audio/mp3' => '.mp3',
+    'audio/wav' || 'audio/x-wav' => '.wav',
+    'audio/mp4' || 'audio/x-m4a' => '.m4a',
+    'audio/aac' => '.aac',
+    'audio/flac' || 'audio/x-flac' => '.flac',
+    'audio/ogg' => '.ogg',
+    'audio/opus' => '.opus',
+    _ => '.mp3',
+  };
+  return name.isEmpty ? 'audio$extension' : '$name$extension';
+}
+
+/// 视频临时文件名：没有扩展名时按 MIME 补一个，交给系统播放器识别。
+String _chatVideoFileName(ChatFile file) {
+  final name = _sanitizeChatFileName(file.name, '');
+  if (name.isNotEmpty && p.extension(name).isNotEmpty) {
+    return name;
+  }
+  final extension = switch (file.contentType.toLowerCase().trim()) {
+    'video/mp4' || 'video/x-m4v' => '.mp4',
+    'video/quicktime' => '.mov',
+    'video/webm' => '.webm',
+    'video/x-matroska' => '.mkv',
+    'video/x-msvideo' => '.avi',
+    'video/3gpp' => '.3gp',
+    _ => '.mp4',
+  };
+  return name.isEmpty ? 'video$extension' : '$name$extension';
 }
 
 /// 图片消息：先展示带终端凭据的缩略图，点一下打开内置大图查看器。
@@ -4547,6 +4736,395 @@ class _ChatImageContent extends StatelessWidget {
         failed ? Icons.broken_image_outlined : Icons.image_outlined,
         size: 32,
         color: scheme.outline,
+      ),
+    );
+  }
+}
+
+/// 音频后端在 Windows/Linux 由 media_kit 提供，创建播放器前注册一次即可。
+bool _chatAudioBackendReady = false;
+
+/// 音频 / 视频消息气泡的固定内容宽度，避免不同文件名把气泡撑得忽大忽小。
+const double _chatMediaBubbleWidth = 260;
+
+void _ensureChatAudioBackend() {
+  if (_chatAudioBackendReady) {
+    return;
+  }
+  try {
+    JustAudioMediaKit.ensureInitialized();
+    _chatAudioBackendReady = true;
+  } catch (error, stackTrace) {
+    AppLogger.instance.error(
+      'Chat',
+      '初始化聊天音频后端失败',
+      error: error,
+      stackTrace: stackTrace,
+    );
+  }
+}
+
+String _chatAudioTime(Duration value) {
+  final totalSeconds = value.inSeconds;
+  final minutes = totalSeconds ~/ 60;
+  final seconds = totalSeconds % 60;
+  return '$minutes:${seconds.toString().padLeft(2, '0')}';
+}
+
+Future<void> _deleteChatTempFile(String? path) async {
+  if (path == null || path.isEmpty) {
+    return;
+  }
+  try {
+    final file = File(path);
+    if (await file.exists()) {
+      await file.delete();
+    }
+  } catch (_) {
+    // 临时文件删不掉不影响主流程。
+  }
+}
+
+/// 音频消息：下载到临时文件后在内嵌播放器里播放，支持播放 / 暂停与进度。
+class _ChatAudioContent extends StatefulWidget {
+  const _ChatAudioContent({
+    required this.file,
+    required this.onPrepare,
+    required this.onDownload,
+  });
+
+  final ChatFile file;
+  final Future<String> Function(ChatFile file) onPrepare;
+  final ValueChanged<ChatFile> onDownload;
+
+  @override
+  State<_ChatAudioContent> createState() => _ChatAudioContentState();
+}
+
+class _ChatAudioContentState extends State<_ChatAudioContent> {
+  /// 同一时间只让一条聊天音频出声；播放新的会暂停上一条。
+  static AudioPlayer? _activePlayer;
+
+  AudioPlayer? _player;
+  String? _path;
+  StreamSubscription<Duration>? _positionSub;
+  StreamSubscription<Duration?>? _durationSub;
+  StreamSubscription<PlayerState>? _stateSub;
+  bool _preparing = false;
+  bool _playing = false;
+  bool _failed = false;
+  bool _completed = false;
+  Duration _position = Duration.zero;
+  Duration _duration = Duration.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    _ensureChatAudioBackend();
+  }
+
+  @override
+  void dispose() {
+    unawaited(_release());
+    super.dispose();
+  }
+
+  Future<void> _release() async {
+    await _positionSub?.cancel();
+    await _durationSub?.cancel();
+    await _stateSub?.cancel();
+    _positionSub = null;
+    _durationSub = null;
+    _stateSub = null;
+    final player = _player;
+    _player = null;
+    if (identical(_activePlayer, player)) {
+      _activePlayer = null;
+    }
+    if (player != null) {
+      await player.dispose();
+    }
+    final path = _path;
+    _path = null;
+    await _deleteChatTempFile(path);
+  }
+
+  Future<void> _toggle() async {
+    if (_preparing) {
+      return;
+    }
+    final player = _player;
+    if (player == null) {
+      await _loadAndPlay();
+      return;
+    }
+    if (player.playing) {
+      await player.pause();
+      return;
+    }
+    if (_completed) {
+      await player.seek(Duration.zero);
+      _completed = false;
+    }
+    final active = _activePlayer;
+    if (active != null && !identical(active, player)) {
+      await active.pause();
+    }
+    _activePlayer = player;
+    await player.play();
+  }
+
+  Future<void> _loadAndPlay() async {
+    setState(() {
+      _preparing = true;
+      _failed = false;
+    });
+    String? path;
+    AudioPlayer? created;
+    try {
+      path = await widget.onPrepare(widget.file);
+      if (!mounted) {
+        await _deleteChatTempFile(path);
+        return;
+      }
+      _ensureChatAudioBackend();
+      created = AudioPlayer();
+      await created.setFilePath(path);
+      if (!mounted) {
+        await created.dispose();
+        await _deleteChatTempFile(path);
+        return;
+      }
+      final player = created;
+      created = null;
+      _path = path;
+      _player = player;
+      _positionSub = player.positionStream.listen((position) {
+        if (mounted) {
+          setState(() => _position = position);
+        }
+      });
+      _durationSub = player.durationStream.listen((duration) {
+        if (mounted && duration != null) {
+          setState(() => _duration = duration);
+        }
+      });
+      _stateSub = player.playerStateStream.listen((state) {
+        if (!mounted) {
+          return;
+        }
+        final completed = state.processingState == ProcessingState.completed;
+        setState(() {
+          _playing = state.playing;
+          _completed = completed;
+          if (completed && _duration > Duration.zero) {
+            _position = _duration;
+          }
+        });
+      });
+      final active = _activePlayer;
+      if (active != null && !identical(active, player)) {
+        await active.pause();
+      }
+      _activePlayer = player;
+      await player.play();
+    } catch (error, stackTrace) {
+      if (created != null) {
+        await created.dispose();
+      }
+      await _deleteChatTempFile(path);
+      AppLogger.instance.error(
+        'Chat',
+        '播放聊天音频失败：${widget.file.name}',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) {
+        setState(() => _failed = true);
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _preparing = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final progress = _duration.inMilliseconds <= 0
+        ? null
+        : (_position.inMilliseconds / _duration.inMilliseconds).clamp(0.0, 1.0);
+    return SizedBox(
+      width: _chatMediaBubbleWidth,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              _buildPlayButton(scheme),
+              const AppGap.md(),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      widget.file.name.isEmpty ? '音频' : widget.file.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.bodyStrong(scheme),
+                    ),
+                    const AppGap.xxs(),
+                    Row(
+                      children: [
+                        Text(
+                          '${_chatAudioTime(_position)} / '
+                          '${_chatAudioTime(_duration)}',
+                          style: AppTextStyles.caption(scheme),
+                        ),
+                        const Spacer(),
+                        Text(
+                          formatBytes(widget.file.size),
+                          style: AppTextStyles.caption(scheme),
+                        ),
+                        IconButton(
+                          tooltip: '下载',
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => widget.onDownload(widget.file),
+                          icon: const Icon(Icons.download_rounded, size: 18),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const AppGap.sm(),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(AppRadii.xs),
+            child: LinearProgressIndicator(
+              value: _failed ? 0 : progress,
+              minHeight: 3,
+              backgroundColor: scheme.surfaceContainerHighest,
+              color: scheme.primary,
+            ),
+          ),
+          if (_failed)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.xs),
+              child: Text(
+                '音频播放失败，点播放重试',
+                style: AppTextStyles.caption(scheme)
+                    .copyWith(color: scheme.error),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPlayButton(ColorScheme scheme) {
+    return Material(
+      color: scheme.primary.withValues(alpha: 0.12),
+      shape: const CircleBorder(),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: _preparing ? null : _toggle,
+        child: SizedBox.square(
+          dimension: 40,
+          child: Center(
+            child: _preparing
+                ? SizedBox.square(
+                    dimension: AppSpacing.xl,
+                    child: const CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Icon(
+                    _failed
+                        ? Icons.refresh_rounded
+                        : _playing
+                        ? Icons.pause_rounded
+                        : Icons.play_arrow_rounded,
+                    color: scheme.primary,
+                    size: 24,
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 视频消息：桌面端不内嵌解码，点击下载后交给系统默认播放器。
+class _ChatVideoContent extends StatelessWidget {
+  const _ChatVideoContent({
+    required this.file,
+    required this.onOpen,
+    required this.onDownload,
+  });
+
+  final ChatFile file;
+  final ValueChanged<ChatFile> onOpen;
+  final ValueChanged<ChatFile> onDownload;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return SizedBox(
+      width: _chatMediaBubbleWidth,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Tooltip(
+            message: '用系统播放器打开',
+            child: InkWell(
+              onTap: () => onOpen(file),
+              borderRadius: BorderRadius.circular(AppRadii.md),
+              child: Container(
+                height: 140,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                  borderRadius: BorderRadius.circular(AppRadii.md),
+                ),
+                child: Icon(
+                  Icons.play_circle_fill_rounded,
+                  size: 56,
+                  color: scheme.primary,
+                ),
+              ),
+            ),
+          ),
+          const AppGap.xs(),
+          Row(
+            children: [
+              Icon(Icons.movie_outlined, size: 18, color: scheme.primary),
+              const AppGap.xs(),
+              Expanded(
+                child: Text(
+                  file.name.isEmpty ? '视频' : file.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.caption(scheme),
+                ),
+              ),
+              Text(
+                formatBytes(file.size),
+                style: AppTextStyles.caption(scheme),
+              ),
+              IconButton(
+                tooltip: '下载',
+                visualDensity: VisualDensity.compact,
+                onPressed: () => onDownload(file),
+                icon: const Icon(Icons.download_rounded, size: 18),
+              ),
+            ],
+          ),
+          Text('点击用系统播放器打开视频', style: AppTextStyles.caption(scheme)),
+        ],
       ),
     );
   }
