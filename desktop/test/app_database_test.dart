@@ -263,4 +263,57 @@ void main() {
     expect(rows[2]['email'], '');
     expect(rows[2]['phone'], '');
   });
+
+  test('adds the missing kind column to an old vault_site_keys table', () async {
+    final directory = await _tempDirectory();
+    final paths = AppPaths(dataDirectory: directory, migrateLegacy: false);
+    final databaseFile = paths.databaseFile;
+    await databaseFile.parent.create(recursive: true);
+
+    // 造一个 v8 旧库：vault_site_keys 还没有 kind 列（站点身份应用通道上线前）。
+    final plaintext = await databaseFactory.openDatabase(databaseFile.path);
+    await plaintext.execute('''
+      CREATE TABLE IF NOT EXISTS vault_site_keys (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL DEFAULT '',
+        origin TEXT NOT NULL DEFAULT '',
+        public_key TEXT NOT NULL DEFAULT '',
+        private_key TEXT NOT NULL DEFAULT '',
+        require_confirm INTEGER NOT NULL DEFAULT 1,
+        created_at INTEGER NOT NULL
+      )
+    ''');
+    await plaintext.insert('vault_site_keys', {
+      'id': 'legacy-site',
+      'name': 'Legacy',
+      'origin': 'http://127.0.0.1:8080',
+      'public_key': 'pk',
+      'private_key': 'sk',
+      'require_confirm': 1,
+      'created_at': 1,
+    });
+    await plaintext.execute('PRAGMA user_version = 8');
+    await plaintext.close();
+
+    final db = await AppDatabase.open(
+      paths,
+      password: _password,
+      migratePlaintext: true,
+    );
+    addTearDown(() async {
+      await db.close();
+      await _deleteDirectory(directory);
+    });
+
+    final columns = await db.rawQuery('PRAGMA table_info(vault_site_keys)');
+    expect(
+      columns.any((row) => row['name'] == 'kind'),
+      isTrue,
+      reason: '旧库升级后必须补出 kind 列，否则新增站点会失败',
+    );
+
+    final rows = await db.query('vault_site_keys');
+    expect(rows, hasLength(1));
+    expect(rows.first['kind'], 'web', reason: '历史站点一律按网页通道处理');
+  });
 }

@@ -44,7 +44,7 @@ class AppDatabase {
   static const String _plaintextHeader = 'SQLite format 3\u0000';
 
   /// 当前主库 schema 版本。新增迁移步骤时同时递增它。
-  static const int schemaVersion = 8;
+  static const int schemaVersion = 9;
 
   static Future<DatabaseFileState> inspectFile(AppPaths paths) async {
     if (paths.migrateLegacy) {
@@ -245,6 +245,9 @@ class AppDatabase {
         break;
       case 8:
         await _createGroupsTable(db);
+        break;
+      case 9:
+        await _ensureSiteKeyColumns(db);
         break;
       default:
         // 未知版本不做破坏性动作，交给上面的 createSchema 对账。
