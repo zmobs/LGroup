@@ -1178,6 +1178,8 @@ class RemoteBotAgent {
       'capabilitySpecs': runtime.specs,
       // 写操作能力单独上报：owner 离线时服务端直接回绝，不放进离线队列。
       'writeCapabilities': runtime.writeActionIds,
+      // 默认对话子动作是否开启：关闭时主终端提示「默认对话已关闭」。
+      'dialogDefaultEngineEnabled': _capabilities.dialogDefaultEngineEnabled,
       // 远程协助用：同一账号的其他终端据此直接连过来，不必手填 ID。
       'rustdeskId': _rustdeskId,
       // 分身启动时采集的应用状态；旧服务端会忽略未知字段。

@@ -36,6 +36,7 @@ class AgentWsClient {
     this.capabilities,
     this.capabilityProjectionProvider,
     this.inventoryStaleProvider,
+    this.dialogDefaultEngineProvider,
     required this.endpoint,
     required this.onTokenRotated,
     required this.onTask,
@@ -73,6 +74,9 @@ class AgentWsClient {
 
   /// 账号清单陈旧状态（P3）：随 auth 帧上报，供主终端提示「清单未同步」。
   final bool Function()? inventoryStaleProvider;
+
+  /// 默认对话子动作开关状态：显式关闭时主终端提示「默认对话已关闭」。
+  final bool Function()? dialogDefaultEngineProvider;
 
   /// 端身份：auth 帧里的 platform / artifact / version / purpose。
   final RuntimeEndpointInfo endpoint;
@@ -283,6 +287,7 @@ class AgentWsClient {
       writeCapabilities:
           projection?.writeCapabilities ?? legacy!.writeActionIds,
       inventoryStale: inventoryStaleProvider?.call(),
+      dialogDefaultEngineEnabled: dialogDefaultEngineProvider?.call(),
       runtimePolicy: runtimePolicy,
       apps: apps,
       projects: projects,

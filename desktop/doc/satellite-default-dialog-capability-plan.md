@@ -224,3 +224,11 @@ cat ~/.dobuilder-agent/account/inventory.json | jq '.apps'
 - **cube 投影 auth 帧**：新增 `CapabilityHost` 的 `projectCapabilitiesForRemote()`（`core/capability_core/lib/src/remote_projection.dart`）；worker 的 `buildSystemCapabilityHost(agentCapabilities: ...)` 把旧表执行器以 canonical id 注册进同一份 cube 目录，`agent/lib/src/cli.dart` 每次握手现算投影（含 `app.invoke` 动态子动作与紧凑索引），`AgentWsClient` 由 `capabilityProjectionProvider` 生成 auth 帧。删除 `legacy_capability_bridge.dart` 与桌面端 `BotCapabilities.specs` 的第二份 spec 组装。
 - **P3 清单陈旧与默认引擎**：`AccountInventoryClient` 增加 `isStale` / `shouldFailOpen`（拉取失败、401/404 或缓存超 24h）；auth 帧上报 `inventoryStale`，服务端 `device_bots.inventory_stale` 落库并在 `device_status` 的 `reasons` 里输出「账号清单未同步」；`createUser` 为新账号 seed `opencode` / `qodercn` / `traecli` / `workbuddy` 并记审计日志。
 - **兼容边界**：协议 v2 要求主终端与执行分身同步升级；未升级的旧分身仍按旧 id 上报，升级后的服务端不再做旧 id 别名映射，旧分身需先升级 worker 才能继续派发。
+
+## 12. 就绪判定收口与「默认对话已关闭」（2026-12-25）
+
+- **承载面单一常量**：`core/app_kit/lib/services/chat/complex_task_readiness.dart` 新增 `kDialogueCarrierCapabilityIds` 与 `dialogueCarrierSpecsOf()`，就绪判定与 `remoteAppSessionActionsOf()` 不再各自硬编码 `app.invoke`。新增承载能力时只改这一处，且必须同时补派发路径（服务端远程应用会话只接受 `app.invoke` 的子动作）。
+- **专属就绪态**：新增 `ComplexTaskReadiness.dialogDisabled`（标签「默认对话已关闭」）。触发条件是上报了对话承载能力但没有任何带 `instruction` 的动作，且分身显式关闭了默认对话子动作；旧分身/旧服务端不上报该字段时按开启处理，仍显示原来的「无可对话动作」。
+- **wire / 落库**：auth 帧新增 `device.dialogDefaultEngineEnabled`（`runtime_core/protocol.dart`、`ws_client.dart`），worker 由 `AgentConfig.dialogDefaultEngineEnabled` 提供，Flutter 分身随 `device_profile` 上报；`lg-server` 新增 `device_bots.dialog_default_engine`（`ensureColumn`，默认 1；老客户端不带字段时保留上次值）并在 `device_status` 下发 `dialogDefaultEngineEnabled`；`chat_core` 的 `ChatDeviceStatus` 增加同名字段（缺省 true）。
+- **提示词跟随回滚开关**：worker `agent/lib/src/app_capability.dart` 的 `_invokeParameters` 在开关关闭时不再把 `dialog` 列进 `app` 枚举，避免模型选中一个必然被拒的动作（Flutter 侧原本就已跟随开关）。
+- **测试**：`desktop/test/complex_task_readiness_test.dart` 增加「关闭默认对话」两例；`runtime_core/test/protocol_test.dart` 断言新字段；worker `agent/test/app_capability_test.dart` 断言枚举跟随开关。

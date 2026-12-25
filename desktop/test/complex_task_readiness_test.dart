@@ -31,6 +31,7 @@ void main() {
     bool online = true,
     bool includeSpec = true,
     bool appInvoke = true,
+    bool dialogDefaultEngineEnabled = true,
   }) {
     return ChatDeviceStatus(
       terminalId: 'sat_1',
@@ -38,6 +39,7 @@ void main() {
       name: 'Mac mini',
       kind: ChatDeviceKind.satellite,
       online: online,
+      dialogDefaultEngineEnabled: dialogDefaultEngineEnabled,
       capabilities: <String>[if (appInvoke) 'app.invoke'],
       capabilitySpecs: <ChatCapabilitySpec>[
         if (includeSpec)
@@ -147,6 +149,25 @@ void main() {
     expect(ready.withoutInstructionCount, 0);
   });
 
+  test('关闭默认对话子动作且没有其它可对话动作时给出专属原因', () {
+    final info = complexTaskReadinessOf(
+      device(action(instruction: false), dialogDefaultEngineEnabled: false),
+    );
+    expect(info.readiness, ComplexTaskReadiness.dialogDisabled);
+    expect(info.label, '默认对话已关闭');
+    expect(info.advice, contains('dialog.defaultEngine.enabled'));
+    // 旧分身/旧服务端不上报该字段时仍按「无可对话动作」处理，不会误报。
+    final legacy = complexTaskReadinessOf(device(action(instruction: false)));
+    expect(legacy.readiness, ComplexTaskReadiness.instructionMissing);
+  });
+
+  test('关闭默认对话但有其它可对话引擎时仍就绪', () {
+    final info = complexTaskReadinessOf(
+      device(action(), dialogDefaultEngineEnabled: false),
+    );
+    expect(info.isReady, isTrue);
+  });
+
   test('默认对话动作 dialog.dispatch 单独即可满足就绪判定', () {
     final defaultDialog = ChatCapabilityAction(
       id: 'dialog.dispatch',
@@ -165,20 +186,21 @@ void main() {
     expect(info.isReady, isTrue);
     expect(info.reportedActionCount, 1);
     expect(info.dialogueActionCount, 1);
-    expect(remoteAppSessionActionsOf(device(defaultDialog)), <ChatCapabilityAction>[
-      defaultDialog,
-    ]);
+    expect(
+      remoteAppSessionActionsOf(device(defaultDialog)),
+      <ChatCapabilityAction>[defaultDialog],
+    );
   });
 
   test('未启用对话引擎时仍保留默认会话能力，但展示未启用提示与一键启用', () {
-    final info = complexTaskReadinessOf(device(action()), hasDialogEngine: false);
+    final info = complexTaskReadinessOf(
+      device(action()),
+      hasDialogEngine: false,
+    );
     expect(info.isReady, isTrue);
     expect(info.label, '未启用对话引擎');
     expect(info.advice, contains('一键启用对话引擎'));
-    expect(
-      complexTaskReadinessOf(device(action())).label,
-      '可执行远程应用会话',
-    );
+    expect(complexTaskReadinessOf(device(action())).label, '可执行远程应用会话');
   });
 
   test('hasDialogEngineOf 只认已启用且带文本输入的智能应用', () {

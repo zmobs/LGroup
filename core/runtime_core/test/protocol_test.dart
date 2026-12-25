@@ -121,6 +121,7 @@ void main() {
         'roots': <String>['/srv/app'],
         'commands': <String>['git'],
       },
+      dialogDefaultEngineEnabled: false,
     );
     expect(frame['type'], 'auth');
     expect(frame['role'], 'agent');
@@ -130,6 +131,8 @@ void main() {
     expect(device['version'], endpoint.version);
     expect(device['capabilities'], <String>['tasks.list']);
     expect(device['writeCapabilities'], isEmpty);
+    // 默认对话回滚开关随帧上报：主终端据此区分「已关闭」与「无可对话动作」。
+    expect(device['dialogDefaultEngineEnabled'], isFalse);
     // 运行时策略快照只给复核器当事实。
     expect((device['runtimePolicy'] as Map)['roots'], <String>['/srv/app']);
     // 主机名 / IP 只用于主终端展示设备信息；缺省是空串 / 空列表。

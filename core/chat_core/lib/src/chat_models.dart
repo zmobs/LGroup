@@ -1373,6 +1373,7 @@ class ChatDeviceStatus {
     this.allowMediumAuto = false,
     this.runtimePolicy = const <String, Object?>{},
     this.apps = const <ChatAppStatus>[],
+    this.dialogDefaultEngineEnabled = true,
   });
 
   final String terminalId;
@@ -1397,6 +1398,12 @@ class ChatDeviceStatus {
 
   /// 分身启动时采集的本机应用状态快照；旧服务端/旧客户端为空。
   final List<ChatAppStatus> apps;
+
+  /// 分身是否开启了默认对话子动作 `dialog.dispatch`。
+  ///
+  /// 显式关闭时主终端提示「默认对话已关闭」而不是「无可对话动作」；
+  /// 旧服务端/旧分身不上报该字段，按开启处理。
+  final bool dialogDefaultEngineEnabled;
 
   final String name;
   final ChatDeviceKind kind;
@@ -1496,6 +1503,7 @@ class ChatDeviceStatus {
       allowMediumAuto: map['allowMediumAuto'] == true,
       runtimePolicy: _jsonObject(map['runtimePolicy']),
       apps: apps,
+      dialogDefaultEngineEnabled: map['dialogDefaultEngineEnabled'] != false,
     );
   }
 }

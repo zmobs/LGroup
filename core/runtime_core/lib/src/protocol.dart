@@ -311,6 +311,10 @@ Map<String, dynamic> buildAuthFrame({
   /// 账号清单是否陈旧（拉取失败/401/404 或缓存超期）；主终端据此提示
   /// 「清单未同步」而不是「无可对话动作」。
   bool? inventoryStale,
+
+  /// 默认对话子动作（`dialog.dispatch`）是否开启；显式关闭时主终端要提示
+  /// 「默认对话已关闭」而不是「无可对话动作」。老客户端不带该字段，按开启处理。
+  bool? dialogDefaultEngineEnabled,
 }) {
   return <String, dynamic>{
     'type': 'auth',
@@ -343,6 +347,8 @@ Map<String, dynamic> buildAuthFrame({
       if (apps != null && apps.isNotEmpty) 'apps': apps,
       if (projects != null) 'projects': projects,
       if (inventoryStale != null) 'inventoryStale': inventoryStale,
+      if (dialogDefaultEngineEnabled != null)
+        'dialogDefaultEngineEnabled': dialogDefaultEngineEnabled,
       'rustdeskId': '',
     },
   };
