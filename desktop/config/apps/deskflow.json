@@ -1,9 +1,9 @@
 {
   "id": "deskflow",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Deskflow",
   "description": "开源键鼠共享（软件 KVM）：一套键盘鼠标控制多台电脑，不走画面传输。在主终端「分身」页勾选某个分身的「被控」即可用本机键鼠控制它，屏幕布局与启停由 LGroup 自动完成。",
-  "instructions": "## 安装\n\n- 主终端与分身都要安装 Deskflow；Windows 用 `winget install Deskflow.Deskflow`，macOS 用 `brew install deskflow`。\n- LGroup 实际调用的是 `deskflow-core`，必须安装带命令行核心的版本；任意一端未安装时不允许开启被控。\n\n## 在 LGroup 里使用\n\n- 主终端「分身 → 分身网格」里勾选目标分身的「被控」，即自动写配置、启动主控与分身被控；取消勾选即停止。最多同时被控 4 台，需在同一局域网。\n- Windows 防火墙需放行 TCP 24800；macOS 需给 Deskflow 授予辅助功能与输入监控权限。",
+  "instructions": "## 安装\n\n- 主终端与分身都要安装 Deskflow。LGroup 提供三种方式：Windows 用 `winget install Deskflow.Deskflow`；macOS 用 `brew install deskflow`；或在「应用」页直接点「下载安装」，从官方 Release 下载 dmg（Intel 与 Apple 芯片分别对应 x86_64 / arm64），复核 sha256 后交给系统安装器。\n- LGroup 实际调用的是 `deskflow-core`，必须安装带命令行核心的版本；任意一端未安装时不允许开启被控。\n\n## 在 LGroup 里使用\n\n- 主终端「分身 → 分身网格」里勾选目标分身的「被控」，即自动写配置、启动主控与分身被控；取消勾选即停止。最多同时被控 4 台，需在同一局域网。\n- Windows 防火墙需放行 TCP 24800；macOS 需给 Deskflow 授予辅助功能与输入监控权限。",
   "source": "builtin",
   "license": "GPL-2.0",
   "licenseUrl": "https://github.com/deskflow/deskflow/blob/master/LICENSE",
@@ -49,6 +49,66 @@
       ],
       "label": "Homebrew 安装",
       "description": "用 Homebrew 安装 Deskflow，需要本机已装 Homebrew。"
+    }
+  ],
+  "installSources": [
+    {
+      "kind": "package-manager",
+      "manager": "winget",
+      "packageId": "Deskflow.Deskflow",
+      "platforms": [
+        "windows"
+      ],
+      "archs": [],
+      "label": "winget 安装",
+      "description": "调用 Windows 包管理器安装 Deskflow，需要本机已装 App Installer（winget）。"
+    },
+    {
+      "kind": "package-manager",
+      "manager": "brew",
+      "packageId": "deskflow",
+      "platforms": [
+        "macos"
+      ],
+      "archs": [],
+      "label": "Homebrew 安装",
+      "description": "用 Homebrew 安装 Deskflow，需要本机已装 Homebrew。"
+    },
+    {
+      "kind": "archive",
+      "artifact": {
+        "platform": "macos",
+        "arch": "x64",
+        "source": "external",
+        "sha256": "8aca3c77a1b16b9a3d6b8a380e5e38a0e6abf6d241bb32dcf3cf8b67abbff5d8",
+        "size": 27967013,
+        "format": "dmg",
+        "unpackRoot": "",
+        "executable": "Deskflow.app",
+        "url": "https://github.com/deskflow/deskflow/releases/download/v1.27.0/deskflow-1.27.0-macos-x86_64.dmg",
+        "mirrors": [],
+        "r2Key": ""
+      },
+      "label": "下载安装（Intel）",
+      "description": "官方 v1.27.0 dmg，适用于 Intel（x86_64）Mac。"
+    },
+    {
+      "kind": "archive",
+      "artifact": {
+        "platform": "macos",
+        "arch": "arm64",
+        "source": "external",
+        "sha256": "dd21e79e566314394214906d3338c505d337af536fc580c022ee3fadffad0c97",
+        "size": 29145871,
+        "format": "dmg",
+        "unpackRoot": "",
+        "executable": "Deskflow.app",
+        "url": "https://github.com/deskflow/deskflow/releases/download/v1.27.0/deskflow-1.27.0-macos-arm64.dmg",
+        "mirrors": [],
+        "r2Key": ""
+      },
+      "label": "下载安装（Apple 芯片）",
+      "description": "官方 v1.27.0 dmg，适用于 Apple 芯片（arm64）Mac。"
     }
   ],
   "launchable": true,

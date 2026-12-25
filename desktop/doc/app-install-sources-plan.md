@@ -103,6 +103,18 @@
   展示完整 URL 与 sha256，成功后重新检测状态。
 - 测试：`core/app_core/test/system_app_installer_test.dart`（下载→校验→交给 handler、
   sha256 不符拒绝且不调用安装器、便携产物与缺失 handler 拒绝、来源按平台/架构过滤）。
+- **定义落地**：`desktop/config/apps/deskflow.json` 升到 `1.1.0`，同时声明两条 mac
+  dmg 来源（Intel / Apple 芯片），Windows 保持 winget、mac 保留 brew。
+  - `macos/x64`：`deskflow-1.27.0-macos-x86_64.dmg`，27,967,013 字节，
+    sha256 `8aca3c77a1b16b9a3d6b8a380e5e38a0e6abf6d241bb32dcf3cf8b67abbff5d8`；
+  - `macos/arm64`：`deskflow-1.27.0-macos-arm64.dmg`，29,145,871 字节，
+    sha256 `dd21e79e566314394214906d3338c505d337af536fc580c022ee3fadffad0c97`；
+  - 两个值都来自该 Release 的官方 `sums.txt`，并在本地下载后复算 `SHA256` 一致
+    （数学上只能代表「文件与官方登记一致」，不含公证校验）。
+  - 快照已按 `config/apps` 重新生成（`dart run tool/apps/build_snapshot.dart`），
+    `core/app_core/test/app_install_sources_test.dart` 增加了「快照里 Deskflow 在 mac
+    上同时有 brew + 两条 dmg，且 dmg 不进便携路径、能被下载安装列出」的回归断言。
+  - 云端生效还需要发布：`APPS_SERVER_URL=… ADMIN_TOKEN=… node scripts/publish_apps.mjs --only deskflow`。
 - 测试：`core/app_core/test/app_install_sources_test.dart` 与
   `lg-server/test/apps.test.ts`（dmg 产物、script 拒绝、托管 dmg 拒绝、
   来源单独存在即可满足校验）。
@@ -124,7 +136,6 @@ cd lg-server && npm run typecheck && node --import ./test/ts_register.mjs --test
    （`lg-agent-worker/agent/lib/src/app_manage_capability.dart`）；要支持「分身装 dmg」
    必须新增 `kind=archive` 的路径，并且强制 sha256 复核 + 域名白名单 +
    `InstallerRegistry.resolve` 固定 handler，保持「模型不能传 URL / 命令」这条红线。
-2. **定义落地**：给 Deskflow 补 macos x64 / arm64 两条 dmg 来源，即可覆盖
-   Intel 与 Apple Silicon（当前只有 brew，且 brew 的 cask/formula 名称仍需核对）。
-   需要先拿到两个 dmg 的 sha256 与 size，不能凭 URL 猜；拿到后可以直接在管理台
-   「下载来源」里填，或写进 `desktop/config/apps/deskflow.json` 的 `installSources`。
+2. **worker 快照同步**：`lg-agent-worker/agent/lib/src/builtin_app_snapshot.g.dart`
+   仍是从旧快照生成的，需要在 worker 仓跑一次 `tool/sync_apps.ps1` / `.sh`，
+   否则分身侧的应用目录（检测与 `app.open`）看不到 Deskflow 1.1.0。

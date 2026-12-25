@@ -1,6 +1,8 @@
 import 'package:lgroup_app_core/app_core.dart';
 import 'package:test/test.dart';
 
+import 'support/catalog_fixture.dart';
+
 AppDefinition _definition({
   List<AppPackageRef> installChannels = const <AppPackageRef>[],
   List<AppArtifact> artifacts = const <AppArtifact>[],
@@ -180,6 +182,53 @@ void main() {
         'packageId': 'deskflow',
       }),
       isNull,
+    );
+  });
+
+  test('内置快照：Deskflow 在 mac 上同时有 brew 与两条官方 dmg（Intel / Apple 芯片）', () {
+    final definitions = loadSnapshotDefinitions();
+    final deskflow = definitions
+        .where((AppDefinition definition) => definition.id == 'deskflow')
+        .toList();
+    expect(deskflow, isNotEmpty, reason: '快照里必须有 deskflow 定义');
+    final definition = deskflow.single;
+
+    final intel = definition.installSourcesFor('macos', arch: 'x64');
+    expect(
+      intel.map((AppInstallSource s) => s.kind),
+      contains(AppInstallSourceKind.packageManager),
+    );
+    final intelDmg = intel.where(
+      (AppInstallSource s) => s.artifact?.isPortable == false,
+    );
+    expect(intelDmg, hasLength(1));
+    expect(intelDmg.single.artifact?.arch, AppArtifactTargets.x64);
+    expect(intelDmg.single.artifact?.format, ArtifactFormat.dmg);
+    expect(intelDmg.single.artifact?.sha256, hasLength(64));
+    expect(intelDmg.single.artifact?.url, endsWith('macos-x86_64.dmg'));
+
+    final appleSilicon = definition
+        .installSourcesFor('macos', arch: AppArtifactTargets.arm64)
+        .where((AppInstallSource s) => s.artifact?.isPortable == false)
+        .toList();
+    expect(appleSilicon, hasLength(1));
+    expect(appleSilicon.single.artifact?.url, endsWith('macos-arm64.dmg'));
+
+    // dmg 不进便携路径，但要能被「下载安装」列出来。
+    expect(definition.artifactFor('macos', 'x64'), isNull);
+    final downloadable = SystemAppInstaller().downloadableSources(
+      definition,
+      platform: 'macos',
+      arch: 'x64',
+    );
+    expect(downloadable, hasLength(1));
+
+    // Windows 仍然只有 winget，没有 dmg。
+    expect(
+      definition
+          .installSourcesFor('windows', arch: 'x64')
+          .where((AppInstallSource s) => s.artifact?.isPortable == false),
+      isEmpty,
     );
   });
 }
