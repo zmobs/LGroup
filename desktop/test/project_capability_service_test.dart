@@ -302,6 +302,19 @@ void main() {
     expect(service.effectiveArtifacts(_capabilities, own), ['dist/other.exe']);
   });
 
+  test('长驻运行入口不需要产物即视为可启动', () async {
+    const dev = ProjectCapability(
+      id: 'dev_web',
+      kind: CapabilityKind.run,
+      mode: RunMode.server,
+      runnerId: 'flutter-web',
+    );
+    const capabilities = ProjectCapabilities([_pack, dev]);
+    final readiness = await service.readiness(project, capabilities);
+    expect(readiness.availableTargets.contains('dev_web'), isTrue);
+    expect(await service.resolveArtifact(project, capabilities, dev), isNull);
+  });
+
   test('toolId 在同一工程的不同能力下唯一', () {
     final first = ProjectCapabilityService.toolIdFor(project.path, 'pack');
     final second = ProjectCapabilityService.toolIdFor(project.path, 'run');

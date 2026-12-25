@@ -24,7 +24,7 @@ import '../services/shell_service.dart';
 import '../services/source_fingerprint_service.dart';
 import 'artifact_history_dialog.dart';
 
-/// 工程工作区里的能力面板：构建 / 运行 / 本地调试 / 打开 / 发布。
+/// 工程工作区里的能力面板：构建 / 运行（打开产物 · 开发服务器 · 静态托管）/ 打开 / 发布。
 class ProjectCapabilityPanel extends StatefulWidget {
   const ProjectCapabilityPanel({
     super.key,
@@ -535,7 +535,7 @@ class _ProjectCapabilityPanelState extends State<ProjectCapabilityPanel> {
           ),
           const SizedBox(height: 8),
           Text(
-            '在工程根创建 .dobuilder/capabilities.json，声明 build / run / serve / open / publish '
+            '在工程根创建 .dobuilder/capabilities.json，声明 build / run / open / publish '
             '能力，LGroup 就会在这里显示对应入口。',
             style: TextStyle(
               fontSize: AppTextSizes.small,

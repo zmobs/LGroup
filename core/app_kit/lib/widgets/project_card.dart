@@ -73,7 +73,7 @@ class ProjectCard extends StatelessWidget {
   /// 直接打开能力的产物文件，不执行构建。
   final void Function(ProjectCapability capability)? onOpenArtifact;
 
-  /// 停止正在运行的能力（目前只有「本地调试」这类常驻能力）；为空时不出停止入口。
+  /// 停止正在运行的能力（目前只有开发服务器 / 静态托管这类长驻运行入口）；为空时不出停止入口。
   final void Function(ProjectCapability capability)? onStopCapability;
 
   /// 把工程移动到其它分组；为空时菜单不显示入口。
@@ -545,7 +545,7 @@ class ProjectCard extends StatelessWidget {
       );
       // 长驻运行入口（开发服务器 / 静态托管）运行时保留停止入口：否则卡片上
       // 只剩进度圈，只能绕到工作区能力面板才能停掉本地服务。
-      final runningLongRunning = _menuCapabilities
+      final runningLongRunning = capabilities.items
           .where(
             (capability) =>
                 capability.isLongRunning &&

@@ -173,7 +173,9 @@ void main() {
         },
       ]),
     );
-    final item = (await ProjectCapabilitiesManifest.read(root.path)).items.single;
+    final item = (await ProjectCapabilitiesManifest.read(root.path))
+        .items
+        .single;
     expect(item.kind, CapabilityKind.run);
     expect(item.mode, RunMode.server);
     expect(item.isLongRunning, isTrue);
