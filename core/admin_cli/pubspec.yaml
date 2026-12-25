@@ -1,0 +1,7 @@
+name: lgroup_admin_cli
+description: "LGroup 管理台本机 CLI（adminctl）：在管理台登录态下查看与操作管理资源。"
+publish_to: 'none'
+version: 0.1.0
+
+environment:
+  sdk: ^3.13.4

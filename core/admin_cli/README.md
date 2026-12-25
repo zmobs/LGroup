@@ -1,0 +1,57 @@
+# adminctl（LGroup 管理台本机 CLI）
+
+在管理台登录态下查看管理资源、执行已登记的管理动作，不需要把 `ADMIN_TOKEN`
+交给命令行。
+
+## 构建
+
+```powershell
+# Windows（产物默认 LGroup/desktop/dist/adminctl/adminctl.exe）
+powershell -NoProfile -File ../desktop/scripts/build_admin_cli.ps1
+
+# macOS / Linux
+dart pub get
+dart compile exe bin/adminctl.dart -o adminctl
+```
+
+## 前置条件
+
+1. 打开 LGroup 管理台并登录 owner 账号（管理台没开 / 已退出时 CLI 直接提示）；
+2. 在「插件 → 发布」里生成一次性 CLI 口令（默认 15 分钟，最长 60 分钟）。
+
+CLI 读取两个文件，都不落任何长期凭据：
+
+- `<数据目录>/plugin_publish/broker.json`：本机回环端口；
+- `<数据目录>/plugin_publish/keypass.txt`：一次性口令。
+
+数据目录解析顺序：`--data-dir` → `DOBUILDER_DATA_DIR` → `config.json` 的
+`dataDirectory` → 系统默认目录下的 `data/`。
+
+## 命令
+
+| 命令 | 说明 |
+| --- | --- |
+| `adminctl status` | 本机代理与登录状态 |
+| `adminctl keys [--json]` | 签名密钥状态（应用中心 / 插件市场 / 工作日） |
+| `adminctl apps [--json]` | 应用中心目录 |
+| `adminctl plugins [--json]` | 插件市场目录 |
+| `adminctl storage [--json]` | 产物存储配置（COS 开关，密钥脱敏） |
+| `adminctl calendar [--json]` | 当前法定工作日数据包 |
+| `adminctl resign <用途> --yes` | 用当前密钥重签存量数据（用途：apps / plugin / calendar） |
+
+退出码：`0` 成功、`1` 请求失败、`2` 找不到本机代理、`3` 未登录或口令失效、
+`4` 被拒绝 / 缺少确认、`64` 用法错误。
+
+## 安全边界
+
+- 只访问 `127.0.0.1`，Host 必须是回环地址；
+- 只转发管理台登记过的路径：插件市场发布、只读管理视图（密钥 / 应用目录 /
+  存储 / 工作日）、重签存量数据；账号重置、COS 配置修改、终端认领等动作一律
+  拒绝，避免本机任意进程借口令提权；
+- 写操作必须显式 `--yes`，并且管理台退出登录后立即失效。
+
+## 后续
+
+弹窗确认（敏感操作在管理台界面二次确认）、更多写动作与审计字段见
+`../lg-admin/README.md`「本机 CLI（adminctl）」；新增动作时同时登记
+`lg-admin/lib/src/session/publish_broker_service.dart` 的路径白名单与这里的能力表。
