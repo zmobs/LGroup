@@ -69,7 +69,7 @@ LGroup 现有的 `SourceFingerprintService` 算的是 `SHA-256(HEAD^{tree} + git
 
 ## 4. capabilities.json 扩展：新增 manifest 级 `remoteVersion` 段
 
-不把「版本差异」做成 `CapabilityKind`。原因：`build/run/serve/open/publish` 都是「起进程 + 看退出码 + 找产物/开网址」的执行型能力（见 `project_capability.dart` 的 `isValid` / `requiresScript`），而版本差异是「HTTP 取数 + 本地 git 比对 + 展示」的查询型能力，语义不同，且天然只读。硬塞进 `CapabilityKind` 会破坏现有「执行编排」的统一入口 `ProjectCapabilityService.execute()`。
+不把「版本差异」做成 `CapabilityKind`。原因：`build/run/open/publish`（含 `run` 的 server / static 形态）都是「起进程 + 看退出码 + 找产物/开网址」的执行型能力（见 `project_capability.dart` 的 `isValid` / `requiresScript`），而版本差异是「HTTP 取数 + 本地 git 比对 + 展示」的查询型能力，语义不同，且天然只读。硬塞进 `CapabilityKind` 会破坏现有「执行编排」的统一入口 `ProjectCapabilityService.execute()`。
 
 改为在清单根节点加一段**工程级配置**（与 `capabilities` 平级）：
 

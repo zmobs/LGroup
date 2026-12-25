@@ -37,7 +37,7 @@
 
 | 已有 | 位置 | 说明 |
 | --- | --- | --- |
-| 能力五分类 build/run/serve/open/publish | `packages/app_kit/lib/models/project_capability.dart:9-13` | `serve` 现名「本地调试」 |
+| 能力四分类 build/run/open/publish + `RunMode` | `packages/app_kit/lib/models/project_capability.dart` | 原 `serve`（本地调试）已并入 run 的 `mode: server / static` |
 | 能力清单 `.dobuilder/capabilities.json` | `packages/app_kit/lib/data/project_capabilities_manifest.dart:18` | 工程自带、可提交、LGroup 只读不代写 |
 | `ProjectCapability.script / url / staticRoot` | `models/project_capability.dart:211-291` | `staticRoot` 配置后走内置静态服务器（`usesBuiltInServer`） |
 | serve 编排：起脚本 → 等端口 → 开浏览器 | `packages/app_kit/lib/services/project_capability_service.dart:784`（`_serve`） | 端口就绪轮询已有 |
@@ -84,7 +84,8 @@ class ServeRunnerSpec {
   "capabilities": [
     {
       "id": "dev_web",
-      "kind": "serve",
+      "kind": "run",
+      "mode": "server",
       "runner": "flutter-web",
       "workingDirectory": "ui/admin",   // 相对工程根，缺省为工程根
       "port": 8123,                     // 缺省 auto；auto 时启动后回显实际端口

@@ -23,7 +23,7 @@
 工程能力分两层，声明源是工程根的 `.dobuilder/capabilities.json`：
 
 - **生命周期（每工程标配维度）**：`lifecycle.build`（多环境构建）、`lifecycle.deploy`（当前是部署验证）、`lifecycle.open`（打开入口开关）；仓库由 Git 自动探测，不在清单里声明。
-- **额外能力（按需声明）**：`capabilities[]` 里的 `run`（运行产物）、`serve`（本地调试）、`open`（打开网址/产物）、`publish`（手动发布）。
+- **额外能力（按需声明）**：`capabilities[]` 里的 `run`（运行：`mode` 决定打开产物 / 开发服务器 / 静态托管）、`open`（打开网址/产物）、`publish`（手动发布）。
 
 工程默认没有任何能力入口；不声明构建环境时构建图标为灰，不声明 deploy 时部署维度恒绿、不画图标。
 

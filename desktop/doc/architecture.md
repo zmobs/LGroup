@@ -204,11 +204,11 @@ diary/YYYY-MM-DD/
 
 ## 工程能力
 
-「工程」与「应用」是两个独立分区：工程分区管本地源码目录（Git 只读查看 + 工程声明的能力），应用分区管第三方应用的检测与安装（见「应用管理」）。工程默认不具备任何能力，能力清单由工程自己维护在 `<工程根>/.dobuilder/capabilities.json`：`models/project_capability.dart` 定义 `CapabilityKind`（build / run / serve / open / publish）、`CapabilityScript`、`ProjectCapability` 与 `ProjectCapabilities`；`data/project_capabilities_manifest.dart` 负责读取并丢弃无效 / 重复项。
+「工程」与「应用」是两个独立分区：工程分区管本地源码目录（Git 只读查看 + 工程声明的能力），应用分区管第三方应用的检测与安装（见「应用管理」）。工程默认不具备任何能力，能力清单由工程自己维护在 `<工程根>/.dobuilder/capabilities.json`：`models/project_capability.dart` 定义 `CapabilityKind`（build / run / open / publish）、`RunMode`（artifact / server / static，运行入口的执行形态）、`CapabilityScript`、`ProjectCapability` 与 `ProjectCapabilities`；`data/project_capabilities_manifest.dart` 负责读取并丢弃无效 / 重复项。
 
-`services/project_capability_service.dart` 是编排核心：读取清单与 Git 指纹（`SourceFingerprintService`），计算哪些构建可复用（指纹与上次成功记录一致且产物仍能匹配）、哪些运行目标可用，再按种类执行——构建走 `QuickToolsService`（任务来源 `appBuild`），运行 / 打开解析最新产物或打开网址（`ShellService.openUrl`），本地调试起常驻脚本并按 URL 的 host/port 轮询就绪后打开浏览器（最多 120s），发布直接跑自带构建与上传的脚本。只有源码指纹、指纹算法版本、构建配置签名与执行时间属于本机状态，存在 `recent_projects.json` 的 `capabilityStates` 里，不写回工程清单。
+`services/project_capability_service.dart` 是编排核心：读取清单与 Git 指纹（`SourceFingerprintService`），计算哪些构建可复用（指纹与上次成功记录一致且产物仍能匹配）、哪些运行目标可用，再按种类与运行形态执行——构建走 `QuickToolsService`（任务来源 `appBuild`）；运行的开产物形态 / 打开解析最新产物或打开网址（`ShellService.openUrl`），运行的开发服务器 / 静态托管形态起常驻进程并按 URL 的 host/port 轮询就绪后打开浏览器（最多 120s）；发布直接跑自带构建与上传的脚本。只有源码指纹、指纹算法版本、构建配置签名与执行时间属于本机状态，存在 `recent_projects.json` 的 `capabilityStates` 里，不写回工程清单。
 
-界面入口：工作区顶部「能力」进入 `widgets/project_capability_panel.dart`，工程列表卡片（`widgets/project_card.dart`）的能力菜单按就绪状态显示「构建 / 打开产物 + 重新构建 / 运行 / 本地调试 / 发布」。工程列表按分组渲染，分组模型是纯函数 `core/project_grouping.dart`，分组顺序持久化在数据目录的 `project_groups.json`（`data/project_groups_store.dart`），工程自身的分组名记在 `recent_projects.json` 记录上；分组默认折叠，展开状态存在 `screens/projects_page.dart` 的 `_expandedGroups`（仅当前会话，不落盘）。脚本路径与产物通配符既可以是绝对路径，也可以相对工程根（`core/build_paths.dart`）；`ScriptRunner` 启动脚本时注入 `DOBUILDER_PROJECT_ROOT`。
+界面入口：工作区顶部「能力」进入 `widgets/project_capability_panel.dart`，工程列表卡片（`widgets/project_card.dart`）的能力菜单按就绪状态显示「构建 / 打开产物 + 重新构建 / 运行（打开产物或开发服务器）/ 打开 / 发布」。工程列表按分组渲染，分组模型是纯函数 `core/project_grouping.dart`，分组顺序持久化在数据目录的 `project_groups.json`（`data/project_groups_store.dart`），工程自身的分组名记在 `recent_projects.json` 记录上；分组默认折叠，展开状态存在 `screens/projects_page.dart` 的 `_expandedGroups`（仅当前会话，不落盘）。脚本路径与产物通配符既可以是绝对路径，也可以相对工程根（`core/build_paths.dart`）；`ScriptRunner` 启动脚本时注入 `DOBUILDER_PROJECT_ROOT`。
 
 工程清单同时有账号级投影：`services/projects/project_extension_sync.dart` 在别名 / 分组变化时把 `alias`、`grp` 写回 `/api/me/projects`，身份按规范化 Git remote 匹配；绝对路径、构建状态与能力指纹仍只在本机。工程页从 `/api/me/inventory` 读取账号目录，把本机没有 remote 对应记录的工程列成「未下载」，用户可克隆到本地。presence 上报仍由 `role=agent` 握手负责，两处不重复写同一字段。
 

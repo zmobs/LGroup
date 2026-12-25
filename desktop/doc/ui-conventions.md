@@ -96,7 +96,7 @@
 | 主题下变量的声明 | **主题变量** | 内部 `TopicVariable` / `topic_variables`，只在主题编辑里增删改 |
 | 碎片对变量的数值记录 | **变量记录** | 内部 `deltas` / `topic_variable_changes`；碎片里只填数，变更流水只读展示 |
 | 工程生命周期 | **生命周期** | 能力面板／卡片菜单的分区标题；内部 `lifecycle`，含构建、远端产物与部署验证，每个工程标配 |
-| 工程额外动作 | **额外能力** | 分区标题；内部 `capabilities[]`，运行／本地调试／打开／手动发布，均按需声明 |
+| 工程额外动作 | **运行** / **其他能力** | 分区标题；运行含打开产物／开发服务器／静态托管（`capabilities[]` 的 `run` + `mode`），其他能力为打开／手动发布 |
 | 构建环境 | 直接用环境名 **debug**／**release** | 内部 `BuildEnvironment`；合成的构建能力 id 与本机状态 key 统一为 `build.<env>` |
 | 远程构建 | **远程构建**／**GitHub Actions 构建** | 构建环境 `runner: github`：触发仓库 workflow、轮询、下载产物回本地；凭据只走本机，不在清单或日志出现 |
 | GitHub 产物 | 卡片叫 **GitHub 产物**，文档统称 **远端产物** | 清单 `lifecycle.artifacts`：按本地 HEAD 只读查询 GitHub Actions 最新运行与多平台 artifact 齐全度，不触发构建、不下载；与本地构建图标分开判定。不要和构建环境里的 `artifacts` 通配符混用 |
