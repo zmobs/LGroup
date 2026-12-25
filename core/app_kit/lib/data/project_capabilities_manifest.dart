@@ -165,7 +165,7 @@ class ProjectCapabilitiesManifest {
   ///
   /// 为在重构期保持执行编排与 UI 不变，这里把每个构建环境合成一个
   /// [CapabilityKind.build] 能力注入 [ProjectCapabilities.items]（id 约定为
-  /// `build.<env>`）；run / serve / publish 通过 `environment` 或 `buildId`
+  /// `build.<env>`）；run / publish 通过 `environment` 或 `buildId`
   /// 指向它。
   static ProjectCapabilities _parseV2(
     Map<dynamic, dynamic> decoded,
@@ -201,7 +201,7 @@ class ProjectCapabilitiesManifest {
 
   /// v3：`lifecycle.deploy` 是容器（`verify` + `manualUrl`），构建环境可声明
   /// `runner: github`。其余与 v2 一致：构建环境合成 `build.<env>` 能力，
-  /// run / serve / publish 仍通过 `environment` / `buildId` 指向它。
+  /// run / publish 仍通过 `environment` / `buildId` 指向它。
   static ProjectCapabilities _parseV3(
     Map<dynamic, dynamic> decoded,
     String projectPath,

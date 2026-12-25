@@ -4,7 +4,7 @@
 /// 只描述命令形状，不持有进程；进程生命周期仍由
 /// `ProjectCapabilityService` 负责（与内置静态服务器同一模式）。
 ///
-/// 声明方式：capabilities.json 里 `serve` / `run` 能力的 `runner` 字段，
+/// 声明方式：capabilities.json 里 `run` 能力的 `runner` 字段，
 /// 与 `script` 互斥（同时出现时运行器优先，清单校验会记一条警告）。
 library;
 

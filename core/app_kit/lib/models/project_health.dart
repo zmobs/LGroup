@@ -521,6 +521,7 @@ class OpenEntry {
     required this.label,
     this.kind = CapabilityKind.run,
     this.environment = '',
+    this.longRunning = false,
     this.available = false,
     this.fresh = false,
     this.builtAt,
@@ -531,6 +532,9 @@ class OpenEntry {
   final String label;
   final CapabilityKind kind;
   final String environment;
+
+  /// 长驻运行入口（开发服务器 / 静态托管）：点击是「启动服务」而不是「打开产物」。
+  final bool longRunning;
 
   /// 产物已存在或配置了网址。
   final bool available;
@@ -576,6 +580,7 @@ class OpenEntry {
       label: capability.title,
       kind: capability.kind,
       environment: capability.environment,
+      longRunning: capability.isLongRunning,
       available: available,
       fresh: hasBuildDependency
           ? readiness.upToDateBuilds.contains(buildId)

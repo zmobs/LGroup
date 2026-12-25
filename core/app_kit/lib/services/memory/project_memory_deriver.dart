@@ -88,18 +88,22 @@ class ProjectMemoryDeriver {
       final name = item.title;
       switch (item.kind) {
         case CapabilityKind.run:
-          add(
-            id: 'd_run_${_slug(item.id)}_$platform',
-            kind: ProjectMemoryKind.step,
-            text: '运行入口：$name',
-          );
-        case CapabilityKind.serve:
           final url = item.url.trim();
-          add(
-            id: 'd_serve_${_slug(item.id)}_$platform',
-            kind: ProjectMemoryKind.step,
-            text: url.isEmpty ? '本地调试：$name' : '本地调试：$name（打开 $url）',
-          );
+          if (item.isLongRunning) {
+            add(
+              id: 'd_run_${_slug(item.id)}_$platform',
+              kind: ProjectMemoryKind.step,
+              text: url.isEmpty
+                  ? '运行（${item.mode.label}）：$name'
+                  : '运行（${item.mode.label}）：$name（打开 $url）',
+            );
+          } else {
+            add(
+              id: 'd_run_${_slug(item.id)}_$platform',
+              kind: ProjectMemoryKind.step,
+              text: '运行入口：$name',
+            );
+          }
         case CapabilityKind.open:
           final url = item.url.trim();
           add(

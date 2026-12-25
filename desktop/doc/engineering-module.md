@@ -2,7 +2,7 @@
 
 ## 定位
 
-工程 Tab 是本地源码目录的统一工作台，目标覆盖「源码版本管理 → 构建 → 发布 → 部署」的全流程辅助：查看 Git 状态、工作区改动、差异和提交历史，编辑文件，执行工程声明的构建 / 运行 / 发布能力，并验证线上部署版本。当前实现仍以只读 Git 查看 + 推送 / 获取两个写例外为主，提交、拉取、分支等写操作尚未提供；现状缺口与路线见 [engineering-module-review.md](./engineering-module-review.md)。自清单 v2 起能力拆成两层——**生命周期**（仓库 / 构建 / 部署验证，每个工程标配）与**额外能力**（运行 / 本地调试 / 打开 / 手动发布，按需声明）。工程默认不具备任何额外能力，只有在工程根 `.dobuilder/capabilities.json` 中显式声明后才会出现入口；构建环境（如 debug / release）与部署验证在 `lifecycle` 段配置，未配置部署验证的工程默认视为已部署成功。
+工程 Tab 是本地源码目录的统一工作台，目标覆盖「源码版本管理 → 构建 → 发布 → 部署」的全流程辅助：查看 Git 状态、工作区改动、差异和提交历史，编辑文件，执行工程声明的构建 / 运行 / 发布能力，并验证线上部署版本。当前实现仍以只读 Git 查看 + 推送 / 获取两个写例外为主，提交、拉取、分支等写操作尚未提供；现状缺口与路线见 [engineering-module-review.md](./engineering-module-review.md)。自清单 v2 起能力拆成两层——**生命周期**（仓库 / 构建 / 部署验证，每个工程标配）与**按需能力**（运行 / 打开 / 手动发布；「本地调试」是运行的一种执行形态，`mode: "server"` / `"static"`）。工程默认不具备任何按需能力，只有在工程根 `.dobuilder/capabilities.json` 中显式声明后才会出现入口；构建环境（如 debug / release）与部署验证在 `lifecycle` 段配置，未配置部署验证的工程默认视为已部署成功。
 
 Git 部分在本阶段保持**只读查看器**定位，除下面两个显式例外外，不提供任何 Git 写操作，包括但不限于：
 
@@ -183,7 +183,7 @@ Git 部分在本阶段保持**只读查看器**定位，除下面两个显式例
 
 ### 工程能力
 
-工程默认不具备任何额外能力。在工程根创建 `.dobuilder/capabilities.json`，声明生命周期与额外能力后，工作区「能力」面板与工程卡片的能力菜单才会出现对应入口。清单 v2 把「构建 / 部署验证」归入 `lifecycle`（每工程标配），`capabilities[]` 只留额外动作：
+工程默认不具备任何额外能力。在工程根创建 `.dobuilder/capabilities.json`，声明生命周期与运行 / 发布能力后，工作区「能力」面板与工程卡片的能力菜单才会出现对应入口。清单 v2 把「构建 / 部署验证」归入 `lifecycle`（每工程标配），`capabilities[]` 只留运行 / 打开 / 发布动作：
 
 ```jsonc
 {
@@ -218,9 +218,13 @@ Git 部分在本阶段保持**只读查看器**定位，除下面两个显式例
       "manualUrl": "https://github.com/zmobs/InputStoryServer/actions" // 可选：手动部署入口网页
     }
   },
-  // 仅「额外能力」：运行 / 本地调试 / 打开 / 手动发布
+  // 运行 / 打开 / 手动发布（按需声明）
   "capabilities": [
     { "id": "run_debug", "kind": "run", "label": "打开调试客户端", "environment": "debug" },
+    // 运行·开发服务器：从源码起常驻服务，不等构建、不判过期。
+    { "id": "dev_web", "kind": "run", "mode": "server", "label": "运行调试版 (Web)", "runner": "flutter-web", "port": "auto" },
+    // 运行·静态托管：用内置服务器托管已构建的目录。
+    { "id": "serve_release", "kind": "run", "mode": "static", "label": "运行 Release 网页", "staticRoot": "build/web", "url": "http://127.0.0.1:8080" },
     // 严格入口：源码变了但没重新构建就不许运行。
     { "id": "verify_release", "kind": "run", "label": "验证发布包", "environment": "release", "stale": "block" },
     // 先构建再运行：源码过期时自动构建，成功后才打开产物。
@@ -231,9 +235,9 @@ Git 部分在本阶段保持**只读查看器**定位，除下面两个显式例
 ```
 
 - **两层划分**：`lifecycle` 是每工程标配的生命周期（仓库 = Git 自动探测；构建 = 多环境；部署验证 = 可选，缺省即默认成功），`capabilities[]` 只承载按需的额外动作。旧 v1 写法（`version: 1`，`capabilities[]` 内含 `kind: build`，远端对比用根节点 `remoteVersion`）仍被双读兼容，写盘统一产出 v2。
-- **种类**：额外能力含 `run`（运行产物）、`serve`（本地调试，起常驻脚本并等端口就绪后打开 `url`）、`open`（打开网址或产物）、`publish`（手动发布，脚本自带构建 + 上传）；`build` 自 v2 起归生命周期，由 `lifecycle.build.environments` 按环境合成，不再是可自由堆叠的额外能力。
-- **构建环境**：每个环境 `{}` 支持 `label` / `script` / `artifacts` / `cache` / `vars`；`vars` 在构建 / 本地调试 / 发布脚本启动时注入进程环境（同名覆盖），运行 / 打开不启动脚本。运行 / 发布可用 `environment: "debug"` 简写指向对应环境构建（等价 `buildId: "build.debug"`）。
-- **有效性**：`serve` / `publish` 必须配置脚本（`serve` 配了 `staticRoot` 走内置服务器除外）；`run` 要有产物通配符或 `environment` / `buildId`；`open` 要有 `url` 或产物。无效项与重复 `id` 会被忽略并写日志。
+- **种类**：`capabilities[]` 只放运行 / 打开 / 手动发布——`run` 的运行形态由 `mode` 决定：缺省 `artifact`（打开已构建产物，受源码新鲜度约束）、`server`（从源码起常驻开发服务器，占端口、可停止、不等构建）、`static`（内置静态服务器托管 `staticRoot`）；`open` 打开网址或产物；`publish` 手动发布，脚本自带构建 + 上传。`build` 自 v2 起归生命周期，由 `lifecycle.build.environments` 按环境合成，不再是可自由堆叠的能力。清单里历史写法 `kind: "serve"` 仍兼容解析为 `run` + `server` / `static`，写回统一产出 `kind: "run"` + `mode`。
+- **构建环境**：每个环境 `{}` 支持 `label` / `script` / `artifacts` / `cache` / `vars`；`vars` 在构建 / 开发服务器 / 发布脚本启动时注入进程环境（同名覆盖），打开产物 / 打开网址不启动脚本。运行 / 发布可用 `environment: "debug"` 简写指向对应环境构建（等价 `buildId: "build.debug"`）。
+- **有效性**：`publish` 必须配置脚本；`run` 的 `artifact` 形态要有产物通配符或 `environment` / `buildId`，`server` 形态要有 `runner` 或脚本，`static` 形态要有 `staticRoot`；`open` 要有 `url` 或产物。无效项与重复 `id` 会被忽略并写日志。
 - **缓存门禁**：`cache: true` 的构建会比对源码指纹与上次成功执行的记录。指纹 = `HEAD^{tree}`（内容树，不是 commit hash）+ `git status` + `git diff HEAD` + 未跟踪文件摘要（路径 / 大小 / 内容哈希；单文件超过 256 KB 或超出总预算时退化为大小 + mtime，构建产物目录按产物通配符排除）。另有两道失效条件：构建配置签名（脚本 / 参数 / 工作目录 / 变量 / 产物通配符）变化、指纹算法版本（当前 `2`）与记录不一致。三项都通过且产物仍能匹配到时才跳过执行，界面提示「源码未变化」并提供强制构建；升级到新指纹算法后，旧基线会自动失效一次并需要重新构建。`cache: false` 只表示「不跳过构建」，产物新鲜度照常判定（运行入口与构建图标不会因此永远显示过期）。
 - **运行旧产物**：能不能运行只看「产物在不在」；「产物是不是当前源码构建的」只负责提示，不再单独决定运行许可。源码已改但未重新构建时按运行能力的 `stale` 决策：`warn`（缺省）仍可运行上次构建，按钮提示「构建于 …，当前源码有改动」；`block` 直接置灰，留给「验证发布包」这类不能含糊的入口；`build` 先构建依赖环境（命中缓存则跳过），成功后再打开产物，构建失败就不启动。
 - **状态存储**：能力清单属于工程（可提交、团队共享），源码指纹、算法版本、构建配置签名与执行时间属于本机，存在 `recent_projects.json` 的 `capabilityStates` 字段，不写回工程清单。构建状态 key 规范为 `build.<env>`，读取时兼容重构前按能力 id 存的旧指纹，迁移前记录继续生效。
@@ -245,23 +249,24 @@ Git 部分在本阶段保持**只读查看器**定位，除下面两个显式例
   - **边界**：应用不自动 push（只读取本地 HEAD 作为依据），触发前弹确认列出仓库 / 工作流 / 分支 / 输入；用户须自行确保 commit 已推送。取消远程 run 走 GitHub API，不是 `taskkill`。
   - **兼容**：v1/v2 清单双读、行为不变；v3 的 `lifecycle.deploy` 升级为容器（`verify` + `manualUrl`），`manualUrl` 也兼容写在 `verify` 内。完整设计见 `engineering-capability-evolution.md`。
 - **运行产物**：产物通配符支持 `*` / `?` / `**`（见 `core/artifact_resolver.dart`），面板可查看全部历史产物。
-- **本地调试**：`serve` 有三种启动方式，按清单字段决定——① `runner` 内置运行器（`flutter-web` / `go` / `java`，见下）；② `staticRoot` 由内置静态服务器托管；③ 工程自带 `script`。启动后按 `url` 的 host/port 轮询 TCP（配了 `healthUrl` 则改按 HTTP 健康检查），最多等 120s，就绪再用系统浏览器打开；面板上可「停止本地调试」（结束进程树）。
+- **运行·长驻入口**：`mode: "server"` / `"static"` 有三种启动方式，按清单字段决定——① `runner` 内置运行器（`flutter-web` / `go` / `java`，见下）；② `staticRoot` 由内置静态服务器托管；③ 工程自带 `script`。启动后按 `url` 的 host/port 轮询 TCP（配了 `healthUrl` 则改按 HTTP 健康检查），最多等 120s，就绪再用系统浏览器打开；面板上可「停止运行」（结束进程树）。
 
 #### 内置运行器（`runner`）
 
-`serve` / `run` 能力可以不自带脚本，直接声明运行器类型，由 LGroup 负责检测工具链、构造命令、预检端口与等待就绪（注册表见 `packages/app_kit/lib/models/serve_runner.dart`）：
+`run` 能力可以不自带脚本，直接声明运行器类型，由 LGroup 负责检测工具链、构造命令、预检端口与等待就绪（注册表见 `packages/app_kit/lib/models/serve_runner.dart`）：
 
 | `runner` | 适用 | 启动命令 | 端口 |
 | --- | --- | --- | --- |
-| `flutter-web` | serve | `flutter run -d web-server --web-hostname 127.0.0.1 --web-port <port>` | 必需 |
-| `go` | serve | `go run .` | 必需（写进 `PORT` / `SERVER_PORT` 环境变量） |
-| `java` | serve | `java -jar <artifact>` | 必需（同上，产物取自 `artifacts`） |
-| `flutter-windows` | run | 直接启动产物 exe | 不需要 |
+| `flutter-web` | 运行 · server | `flutter run -d web-server --web-hostname 127.0.0.1 --web-port <port>` | 必需 |
+| `go` | 运行 · server | `go run .` | 必需（写进 `PORT` / `SERVER_PORT` 环境变量） |
+| `java` | 运行 · server | `java -jar <artifact>` | 必需（同上，产物取自 `artifacts`） |
+| `flutter-windows` | 运行 · artifact | 直接启动产物 exe | 不需要 |
 
 ```jsonc
 {
   "id": "dev_web",
-  "kind": "serve",
+  "kind": "run",
+  "mode": "server",
   "runner": "flutter-web",
   "workingDirectory": "ui/admin", // 相对工程根；缺省工程根
   "port": 8123,                    // 缺省或 "auto" 为自动分配
