@@ -77,7 +77,7 @@ Future<void> _bootstrap(List<String> args) async {
   var isPrimary = await singleInstance.tryStartPrimary();
   if (!isPrimary) {
     try {
-      await SingleInstanceService.activateRunningWindow();
+      await singleInstance.activatePrimaryWindow();
     } catch (_) {
       // macOS 侧没有窗口激活通道，忽略即可。
     }
@@ -136,6 +136,10 @@ Future<void> _bootstrap(List<String> args) async {
     appLabel: 'LGroup 分身',
     exitLabel: '退出 LGroup 分身',
   );
+  // 已有实例运行时再次启动，把托盘里藏着的主窗口叫回来。
+  singleInstance.setActivationHandler(() {
+    unawaited(TrayService.instance.showWindow());
+  });
   if (!startHidden) {
     await TrayService.instance.showWindow();
   }

@@ -19,8 +19,12 @@ import '../data/app_config.dart';
 /// 「用 LGroup 打开」带进来的文件路径），新实例会把文件路径转发给正在
 /// 运行的实例，激活它的窗口后自己退出。
 class SingleInstanceService {
-  SingleInstanceService([Directory? stateDirectory, this._port = 47811])
-    : _stateDirectory = stateDirectory ?? AppConfig.instance.rootDirectory;
+  SingleInstanceService([
+    Directory? stateDirectory,
+    this._port = 47811,
+    String windowTitle = 'LGroup',
+  ]) : _stateDirectory = stateDirectory ?? AppConfig.instance.rootDirectory,
+       _windowTitle = windowTitle;
 
   static final SingleInstanceService instance = SingleInstanceService();
 
@@ -30,7 +34,10 @@ class SingleInstanceService {
 
   /// 窗口类名与标题，用来把已经运行的窗口调到前台。
   static const String _windowClassName = 'FLUTTER_RUNNER_WIN32_WINDOW';
-  static const String _windowTitle = 'LGroup';
+
+  /// 主窗口标题，必须与原生 runner 里 `Create(L"...")` 的标题一致。
+  /// 主终端、管理台、分身各自登记自己的标题，避免把别的应用的窗口拉到前台。
+  final String _windowTitle;
 
   static const String _lockFileName = 'single-instance.lock';
   static const String _stateFileName = 'single-instance.json';
@@ -61,6 +68,10 @@ class SingleInstanceService {
 
   /// 当前进程是不是主实例。
   bool get isPrimary => _lockHandle != null || _posixLock != null;
+
+  /// 把本应用已经在运行的窗口拉到前台；用构造时登记的窗口标题。
+  Future<bool> activatePrimaryWindow() =>
+      activateRunningWindow(windowTitle: _windowTitle);
 
   /// 登记「打开文件」的回调；主实例启动后由界面设置。
   void setOpenFilesHandler(void Function(List<String> paths)? handler) {
@@ -237,7 +248,11 @@ class SingleInstanceService {
   /// 立刻 exit，用户看到的就是「一闪而过」，而托盘里的主窗口始终没被显示。
   ///
   /// 返回 false 表示没有找到别的进程的窗口，调用方可以按残留锁处理。
-  static Future<bool> activateRunningWindow() async {
+  ///
+  /// [windowTitle] 必须和原生 runner 建窗时的标题一致；默认是主终端的 `LGroup`。
+  static Future<bool> activateRunningWindow({
+    String windowTitle = 'LGroup',
+  }) async {
     if (Platform.isMacOS) {
       try {
         return await _instanceChannel.invokeMethod<bool>(
@@ -258,7 +273,7 @@ class SingleInstanceService {
       return false;
     }
     final className = _windowClassName.toNativeUtf16();
-    final title = _windowTitle.toNativeUtf16();
+    final title = windowTitle.toNativeUtf16();
     final processId = malloc<Uint32>();
     try {
       final selfPid = GetCurrentProcessId();
