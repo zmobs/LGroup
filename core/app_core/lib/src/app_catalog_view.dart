@@ -115,31 +115,130 @@ class _ChannelBuilder {
   final Map<String, List<String>> commands = <String, List<String>>{};
 }
 
-List<String> _commandFor(String channel, String packageId, String platform) {
-  switch (channel) {
-    case 'winget':
-      return <String>[
-        'winget',
-        'install',
-        '--id',
-        packageId,
-        '-e',
-        '--source',
-        'winget',
-        '--accept-source-agreements',
-        '--accept-package-agreements',
-        '--silent',
-      ];
-    case 'brew':
-      return <String>['brew', 'install', packageId];
-    case 'npm':
-      return <String>[
-        platform == 'windows' ? 'npm.cmd' : 'npm',
-        'install',
-        '-g',
-        packageId,
-      ];
-    default:
+List<String> _commandFor(String channel, String packageId, String platform) =>
+    AppPackageCommands.install(channel, packageId, platform);
+
+/// 系统包安装渠道的命令拼装。
+///
+/// 只接受定义里声明的 winget / brew / npm 渠道，命令完全由代码拼装，
+/// 不接受外部传入任意 argv。主终端展示确认命令与分身执行共用这一份，
+/// 避免两端各写一套导致「看到的命令」和「实际执行的命令」不一致。
+abstract final class AppPackageCommands {
+  const AppPackageCommands._();
+
+  /// 支持的渠道 id。
+  static const Set<String> channels = <String>{'winget', 'brew', 'npm'};
+
+  static List<String> install(
+    String channel,
+    String packageId,
+    String platform,
+  ) {
+    final id = packageId.trim();
+    if (id.isEmpty) {
       return const <String>[];
+    }
+    switch (channel) {
+      case 'winget':
+        return <String>[
+          'winget',
+          'install',
+          '--id',
+          id,
+          '-e',
+          '--source',
+          'winget',
+          '--accept-source-agreements',
+          '--accept-package-agreements',
+          '--silent',
+        ];
+      case 'brew':
+        return <String>['brew', 'install', id];
+      case 'npm':
+        return <String>[
+          platform == 'windows' ? 'npm.cmd' : 'npm',
+          'install',
+          '-g',
+          id,
+        ];
+      default:
+        return const <String>[];
+    }
   }
+
+  static List<String> upgrade(
+    String channel,
+    String packageId,
+    String platform,
+  ) {
+    final id = packageId.trim();
+    if (id.isEmpty) {
+      return const <String>[];
+    }
+    switch (channel) {
+      case 'winget':
+        return <String>[
+          'winget',
+          'upgrade',
+          '--id',
+          id,
+          '-e',
+          '--source',
+          'winget',
+          '--accept-source-agreements',
+          '--accept-package-agreements',
+          '--silent',
+        ];
+      case 'brew':
+        return <String>['brew', 'upgrade', id];
+      case 'npm':
+        return <String>[
+          platform == 'windows' ? 'npm.cmd' : 'npm',
+          'install',
+          '-g',
+          '$id@latest',
+        ];
+      default:
+        return const <String>[];
+    }
+  }
+
+  static List<String> uninstall(
+    String channel,
+    String packageId,
+    String platform,
+  ) {
+    final id = packageId.trim();
+    if (id.isEmpty) {
+      return const <String>[];
+    }
+    switch (channel) {
+      case 'winget':
+        return <String>[
+          'winget',
+          'uninstall',
+          '--id',
+          id,
+          '-e',
+          '--source',
+          'winget',
+          '--accept-source-agreements',
+          '--silent',
+        ];
+      case 'brew':
+        return <String>['brew', 'uninstall', id];
+      case 'npm':
+        return <String>[
+          platform == 'windows' ? 'npm.cmd' : 'npm',
+          'uninstall',
+          '-g',
+          id,
+        ];
+      default:
+        return const <String>[];
+    }
+  }
+
+  /// 确认弹窗展示用的完整命令文本。
+  static String text(List<String> argv) => argv.join(' ');
 }

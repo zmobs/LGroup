@@ -336,12 +336,20 @@ launchd / systemd
 | --- | --- | --- | --- |
 | `PUT` | `/api/artifacts/upload?platform=&arch=&kind=&sha=&file=` | `ARTIFACT_TOKEN`（回退 `ADMIN_TOKEN`） | CI 用 `curl -T` 直传；Worker 流式写 R2 并覆盖该组合的 `latest.json`。可选头 `x-artifact-sha256` / `x-artifact-built-at` / `x-artifact-runner` |
 | `GET` | `/api/artifacts/latest[?platform=&arch=&kind=]` | 终端凭据 | 已配对设备查「当前最新是什么」（返回 `{artifacts:[…]}`） |
-| `POST` | `/api/artifacts/ticket` | 配对码 | 请求体 `{code, platform, arch?, kind?}`；**只校验码有效、不消耗**，发 10 分钟票据 |
+| `POST` | `/api/artifacts/ticket` | 配对码，或已配对设备的终端凭据 | 请求体 `{code, platform, arch?, kind?}`；配对码**只校验、不消耗**，发 30 分钟票据。已配对设备（`x-terminal-id` / `x-terminal-token`）可省 `code`，供 `dobuilder-agent upgrade` 使用 |
 | `GET` | `/api/artifacts/download?t=` | 票据 | 流式下载，响应带 `x-artifact-sha256` 与 `content-disposition` |
 | `GET` | `/api/artifacts/install.sh` | 无（公开引导脚本） | Linux / macOS 一键安装引导脚本，`cache-control: no-store`；参数 `--server --code --platform [--arch]` |
 | `GET` | `/api/artifacts/install.ps1` | 无（公开引导脚本） | Windows PowerShell 一键安装引导脚本，参数 `-Server -Code -Platform -Arch` |
+| `GET` | `/api/artifacts/builds[?platform=&arch=&kind=&limit=]` | 管理员（owner 会话 / `ADMIN_TOKEN`） | 构建记录 + 当前最新产物，供管理台「分身产物」分区只读展示；`limit` 默认 100、上限 500 |
+| `POST` | `/api/artifacts/builds/backfill[?platform=&arch=&kind=]` | 管理员（同上） | 把当前最新产物补写成构建记录（`storage=index`），幂等 upsert |
 
 其中配对码有效期 30 分钟（`PAIR_CODE_TTL_MS = 30 * 60 * 1000`），安装票据有效期 10 分钟。
+
+构建记录（迁移 `0043_satellite_builds.sql`）：上传成功后在写 `latest.json` 的同时插一行
+`satellite_builds`（`platform, arch, kind, sha, short_sha, file, size, sha256, built_at,
+runner, storage, uploaded_at, uploaded_by`），同组合同 sha 重传是 upsert。**它只做审计**：
+分发仍只服务每个组合的最新一版，历史不提供下载入口；管理台展示历史，设备版本对比仍在
+主终端「终端平台」页。表缺失或写入失败不影响上传本身（只告警）。
 
 一键安装流程（`install.sh` / `install.ps1`）：校验参数与平台 → 用配对码 `POST /api/artifacts/ticket`
 换票据（不消耗码）→ `GET /api/artifacts/download?t=` 下载最新产物 → 校验 `x-artifact-sha256` /

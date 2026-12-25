@@ -78,7 +78,7 @@ dist\version\dobuilder-version.exe check --include-primary
 
 ### 输出与退出码
 
-- 人读：设备 / 平台 / 在线 / 运行版本 / 参考 / 结论，最后一行汇总；
+- 人读：设备 / 平台 / 在线 / 运行版本 / 构建日期 / 参考 / 结论，最后一行汇总；
   参考来源是 git 时会额外打印「参考版本：主终端代码 xxx」。
 - `--json`：`{"ok":true,"data":{...}}`；错误为
   `{"ok":false,"code":"...","error":"..."}`，与 `remind` CLI 同构。
@@ -97,6 +97,12 @@ dist\version\dobuilder-version.exe check --include-primary
 
 - **最新产物**：该平台最新 agent 产物的短 SHA 与构建时间；
 - **版本对齐**：与 CLI 完全相同的结论文案。
+
+设备「详情」另有「构建日期」行（版本标签里的 `yyyyMMdd`，UTC），旧构建显示
+「未上报（旧构建）」。分身网格上方还有一条「分身版本」概览：每个平台一行
+「最新 `<sha7> · <arch> · 构建 MM-dd HH:mm`」+「N 台：一致 / 待升级 / 未上报｜运行版本分布」，
+只做展示，不触发升级。汇总口径在 `core/satellite_core` 的 `rollupPlatformVersions`，
+界面与脚本共用同一份判定。设备本机可直接 `dobuilder-agent version [--json]` 查自己的构建。
 
 有 `mismatch` / `ambiguous` 时分身区块顶部会提示数量，并指引运行
 `dobuilder-version check`。产物索引按凭据隔离缓存 5 分钟，20 秒的名额轮询不会重复打接口。

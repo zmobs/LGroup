@@ -166,6 +166,41 @@ String runningCommitOf(String versionLabel) {
   return sha;
 }
 
+/// 从设备上报的版本标签里取出构建日期：`0.1.0+abc1234.20261213` → 2026-12-13。
+///
+/// 日期段由构建脚本按 UTC 注入（`-DDOBUILDER_BUILD_TIME`）。没有日期段的旧构建
+/// （只报 `0.1.0`）返回 null——界面显示「未上报」，不要拿今天兜底。
+DateTime? buildDateOf(String versionLabel) {
+  final plus = versionLabel.indexOf('+');
+  if (plus < 0 || plus + 1 >= versionLabel.length) {
+    return null;
+  }
+  final rest = versionLabel.substring(plus + 1);
+  final dot = rest.indexOf('.');
+  if (dot < 0 || dot + 1 >= rest.length) {
+    return null;
+  }
+  var date = rest.substring(dot + 1).trim();
+  final dash = date.indexOf('-');
+  if (dash >= 0) {
+    date = date.substring(0, dash);
+  }
+  if (date.length < 8) {
+    return null;
+  }
+  final digits = date.substring(0, 8);
+  if (!RegExp(r'^\d{8}$').hasMatch(digits)) {
+    return null;
+  }
+  final year = int.parse(digits.substring(0, 4));
+  final month = int.parse(digits.substring(4, 6));
+  final day = int.parse(digits.substring(6, 8));
+  if (year < 2000 || month < 1 || month > 12 || day < 1 || day > 31) {
+    return null;
+  }
+  return DateTime(year, month, day);
+}
+
 /// 设备行上的「和本平台最新产物不一致」提示；一致、不可比或没有产物时返回空串。
 ///
 /// 只比前 7 位：服务端索引里存的是完整 SHA，设备上报的是 `AgentBuildInfo.shortSha`。

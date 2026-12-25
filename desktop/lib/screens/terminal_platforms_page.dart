@@ -35,8 +35,11 @@ import 'package:lgroup_app_kit/widgets/enroll_install_panel.dart';
 import 'package:lgroup_app_kit/widgets/install_command_panel.dart';
 import 'package:lgroup_app_kit/widgets/page_header.dart';
 import 'package:lgroup_app_kit/widgets/pairing_code_panel.dart';
+import 'package:lgroup_app_kit/widgets/satellite_version_bar.dart';
 import 'package:lgroup_app_kit/widgets/terminal_extra_dialog.dart';
 import 'package:lgroup_app_kit/widgets/terminal_slot_editor_dialog.dart';
+
+import 'terminal_satellite_apps_tab.dart';
 
 import 'capability_docs_page.dart';
 
@@ -65,8 +68,7 @@ int slotOrderRank(TerminalSlot slot) {
 
 /// 当前账号是否启用了对话引擎；用于终端页与主题页展示同一份就绪口径。
 bool _dialogEngineEnabled(BuildContext context) => hasDialogEngineOf(
-  AppScope.maybeOf(context)?.appCatalog?.subscribedApps ??
-      const <ManagedApp>[],
+  AppScope.maybeOf(context)?.appCatalog?.subscribedApps ?? const <ManagedApp>[],
 );
 
 /// 应用目录 id → 展示名；未订阅时回落到目录定义，仍然找不到就原样显示 id。
@@ -292,6 +294,9 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
   List<SatelliteArtifact> _artifacts = const <SatelliteArtifact>[];
   String _artifactsCacheKey = '';
   DateTime? _artifactsFetchedAt;
+
+  /// 产物索引是否读到过。失败时只提示「无法判断是否落后」，不把设备标成旧版。
+  bool _artifactsAvailable = true;
   late final ArtifactIndexService _artifactsService =
       widget.artifactsService ?? ArtifactIndexService();
 
@@ -494,6 +499,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
           _artifacts = const <SatelliteArtifact>[];
           _artifactsCacheKey = '';
           _artifactsFetchedAt = null;
+          _artifactsAvailable = true;
           _codes.clear();
           _invites.clear();
           _hasCredentials = false;
@@ -573,10 +579,12 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
       );
       _artifactsCacheKey = key;
       _artifactsFetchedAt = DateTime.now();
+      _artifactsAvailable = true;
       return latest;
     } on Object catch (error) {
       // 产物索引是可选数据：读不到就不显示版本对齐，不打断名额列表，也不刷告警。
       AppLogger.instance.debug('TerminalPlatform', '读取产物索引失败：$error');
+      _artifactsAvailable = false;
       return _artifacts;
     }
   }
@@ -1464,18 +1472,13 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
         flush: true,
       );
     } on Object catch (error) {
-      AppLogger.instance.warn(
-        'TerminalPlatform',
-        '保存键鼠共享勾选失败',
-        error: error,
-      );
+      AppLogger.instance.warn('TerminalPlatform', '保存键鼠共享勾选失败', error: error);
     }
   }
 
   /// 分身应用快照是否明确上报已安装 Deskflow。
-  static bool _hasDeskflowInstalled(ChatDeviceStatus device) => device.apps.any(
-    (app) => app.appId == 'deskflow' && app.installed,
-  );
+  static bool _hasDeskflowInstalled(ChatDeviceStatus device) =>
+      device.apps.any((app) => app.appId == 'deskflow' && app.installed);
 
   /// 勾选「被控」时检查前置条件；返回非空字符串表示不允许开启的原因。
   Future<String?> _deskflowEnableBlockReason(
@@ -1566,7 +1569,10 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     final invocation = widget.appInvocation;
     final chat = _chat;
     final app = invocation?.findApp('deskflow');
-    if (invocation == null || app == null || chat == null || !chat.isConnected) {
+    if (invocation == null ||
+        app == null ||
+        chat == null ||
+        !chat.isConnected) {
       return;
     }
     final executable = await invocation.resolveExecutable(app);
@@ -1636,7 +1642,8 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
 
     final nextIds = <String>{for (final peer in peers) peer.slotId};
     final previousIds = <String>{for (final peer in previous) peer.slotId};
-    final needRestart = !service.isServerRunning ||
+    final needRestart =
+        !service.isServerRunning ||
         !_samePeerOrder(previous, peers) ||
         previousIds.length != nextIds.length ||
         !previousIds.containsAll(nextIds);
@@ -1666,9 +1673,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
       }
       _deskflowRemoteHost = remoteHost;
       if (mounted && failures.isNotEmpty) {
-        context.showAppError(
-          '键鼠共享已更新，但部分分身未下发：${failures.join('；')}',
-        );
+        context.showAppError('键鼠共享已更新，但部分分身未下发：${failures.join('；')}');
       }
     } on DeskflowLanException catch (err) {
       await _rollbackDeskflow(err.message);
@@ -1788,6 +1793,41 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
               }
             }
 
+            Future<String?> dispatchAppAction(
+              String actionId,
+              Map<String, dynamic> args,
+            ) async {
+              final chat = _chat;
+              if (chat == null) {
+                return '云端连接不可用';
+              }
+              if (!chat.isConnected) {
+                return '云端连接已断开';
+              }
+              final target = _deviceFor(slot);
+              if (target == null || !target.online) {
+                return '${slot.deviceName} 当前离线';
+              }
+              ChatBotDef? bot;
+              for (final item in chat.bots) {
+                if (item.id == target.botId) {
+                  bot = item;
+                  break;
+                }
+              }
+              if (bot != null && !chat.canDispatchTo(bot)) {
+                return chat.serverOwnerId.isEmpty
+                    ? '服务器尚未认领主终端'
+                    : '只有主终端能给分身派发任务';
+              }
+              final taskId = chat.dispatchBotTask(
+                botId: target.botId,
+                actionId: actionId,
+                args: args,
+              );
+              return taskId == null ? '派发失败：云端连接已断开' : null;
+            }
+
             return _SatelliteSlotDialog(
               slot: slot,
               serverUrl: normalizeChatServerUrl(_credentials?.serverUrl ?? ''),
@@ -1809,6 +1849,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
                       Navigator.of(dialogContext).pop();
                       widget.onOpenComplexTask!(id);
                     },
+              onAppAction: dispatchAppAction,
               onEdit: () => run(() => _editSlot(slot)),
               onPair: () => run(() => _generateInstall(slot)),
               onRegenerate: () => run(() => _generateInstall(slot)),
@@ -2187,6 +2228,18 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
                       '主端与该分身都需安装 Deskflow，且在同一局域网。'
                       '点空席位的「添加分身」新建实例，生成安装命令后由分身设备接入，负责执行任务。',
                 ),
+                if (_hasCredentials &&
+                    (satelliteActiveSlots.isNotEmpty || _artifacts.isNotEmpty))
+                  SatelliteVersionBar(
+                    rollups: rollupPlatformVersions(
+                      artifacts: _artifacts,
+                      devices: <SatelliteVersionEntry>[
+                        for (final slot in satelliteActiveSlots)
+                          (platform: slot.platform, versionLabel: slot.version),
+                      ],
+                    ),
+                    artifactsAvailable: _artifactsAvailable,
+                  ),
                 _SlotGrid(children: satelliteCells),
                 const SizedBox(height: AppSpacing.sm),
                 _InfoBanner(
@@ -2538,9 +2591,13 @@ class _SatelliteSlotCard extends StatelessWidget {
     final hint = isSelf
         ? (live ? '' : '本机这一行的心跳来自服务端：云端没连接时这里也会显示离线。')
         : slotNextStepHint(slot);
-    final readiness = complexTaskReadinessOf(device, hasDialogEngine: _dialogEngineEnabled(context));
+    final readiness = complexTaskReadinessOf(
+      device,
+      hasDialogEngine: _dialogEngineEnabled(context),
+    );
     final showReadiness = !isSelf && live;
-    final missingDeskflow = showReadiness &&
+    final missingDeskflow =
+        showReadiness &&
         device != null &&
         device!.apps.isNotEmpty &&
         !_TerminalPlatformsPageState._hasDeskflowInstalled(device!);
@@ -2720,6 +2777,7 @@ class _SatelliteSlotDialog extends StatelessWidget {
     required this.onRegisterExtra,
     required this.onRustdeskConnect,
     required this.onDispatch,
+    this.onAppAction,
   });
 
   final TerminalSlot slot;
@@ -2745,6 +2803,10 @@ class _SatelliteSlotDialog extends StatelessWidget {
   final VoidCallback onRustdeskConnect;
   final void Function(ChatDeviceStatus device)? onDispatch;
 
+  /// 派发应用安装 / 更新 / 卸载；null 表示当前不提供应用管理。
+  final Future<String?> Function(String actionId, Map<String, dynamic> args)?
+  onAppAction;
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -2757,15 +2819,300 @@ class _SatelliteSlotDialog extends StatelessWidget {
     final hint = isSelf
         ? (live ? '' : '本机这一行的心跳来自服务端：云端没连接时这里也会显示离线。')
         : slotNextStepHint(slot);
-    final readiness = complexTaskReadinessOf(device, hasDialogEngine: _dialogEngineEnabled(context));
+    final readiness = complexTaskReadinessOf(
+      device,
+      hasDialogEngine: _dialogEngineEnabled(context),
+    );
     final showReadiness = !isSelf && live;
     final expected = ExpectedArtifact.fromExtra(slot.extra);
     final planButtonLabel = slot.isUnclaimed ? '生成一键安装命令' : '生成新配对码';
     final shortLinkInstall =
         slot.platform == 'macos' || slot.platform == 'linux';
+    return _SlotDialogShell(
+      title: slot.deviceName,
+      accent: accent,
+      appsTab: _appsTab(),
+      startOnApps:
+          (device?.online ?? false) &&
+          (device?.capabilities.contains('app.install') ?? false),
+      overview: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Wrap(
+            spacing: AppSpacing.xs,
+            runSpacing: AppSpacing.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: <Widget>[
+              if (slot.platformLabel.isNotEmpty)
+                _PlatformTag(
+                  text: slot.platformLabel,
+                  color: scheme.onSurfaceVariant,
+                  background: scheme.onSurfaceVariant.withValues(alpha: 0.08),
+                ),
+              _PlatformTag(
+                text: isSelf ? (live ? '在线' : '云端未连接') : slotStateLabel(slot),
+                color: accent,
+                background: accent.withValues(alpha: 0.1),
+              ),
+              if (isSelf)
+                _PlatformTag(
+                  text: '本机',
+                  color: scheme.primary,
+                  background: scheme.primary.withValues(alpha: 0.1),
+                ),
+              if (showReadiness && !readiness.isReady)
+                _PlatformTag(
+                  text: readiness.label,
+                  color: AppColors.warning(scheme),
+                  background: AppColors.warning(scheme).withValues(alpha: 0.1),
+                ),
+            ],
+          ),
+          if (hint.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              hint,
+              style: TextStyle(
+                fontSize: AppTextSizes.small,
+                height: 1.5,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+          if (showReadiness && !readiness.isReady) ...[
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              readiness.advice,
+              style: TextStyle(
+                fontSize: AppTextSizes.small,
+                height: 1.5,
+                color: AppColors.warning(scheme),
+              ),
+            ),
+          ],
+          if (versionCheck.state == SatelliteVersionState.mismatch) ...[
+            const SizedBox(height: AppSpacing.sm),
+            Container(
+              padding: const EdgeInsets.all(AppSpacing.sm),
+              decoration: BoxDecoration(
+                color: AppColors.warning(scheme).withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(AppRadii.sm),
+                border: Border.all(
+                  color: AppColors.warning(scheme).withValues(alpha: 0.3),
+                ),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Icon(
+                    Icons.system_update_alt_rounded,
+                    size: 16,
+                    color: AppColors.warning(scheme),
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Expanded(
+                    child: Text(
+                      versionCheck.message,
+                      style: TextStyle(
+                        fontSize: AppTextSizes.small,
+                        height: 1.45,
+                        color: scheme.onSurface,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+          if (complexTasks.isNotEmpty) ...[
+            const SizedBox(height: AppSpacing.md),
+            _ComplexTasksSection(
+              tasks: complexTasks,
+              onOpen: onOpenComplexTask,
+            ),
+          ],
+          const SizedBox(height: AppSpacing.md),
+          if (invite != null)
+            EnrollInstallPanel(
+              invite: invite!,
+              slotLabel: slot.deviceName,
+              serverUrl: serverUrl,
+              busy: busy,
+              onRegenerate: onRegenerate,
+            )
+          else if (code != null)
+            InstallCommandPanel(
+              code: code!,
+              slotLabel: slot.deviceName,
+              serverUrl: serverUrl,
+              platform: slot.platform,
+              arch: expected?.arch ?? '',
+              busy: busy,
+              onRegenerate: onRegenerate,
+            )
+          else if (slot.canPair)
+            Container(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerHighest.withValues(alpha: 0.45),
+                borderRadius: BorderRadius.circular(AppRadii.md),
+                border: Border.all(
+                  color: scheme.outlineVariant.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      Icon(
+                        Icons.terminal_rounded,
+                        size: 16,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: AppSpacing.xs),
+                      Expanded(
+                        child: Text(
+                          '一键安装',
+                          style: TextStyle(
+                            fontSize: AppTextSizes.small,
+                            fontWeight: FontWeight.w600,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                  Text(
+                    slot.platformReady
+                        ? (shortLinkInstall
+                              ? '生成一条一次性短链安装命令；在目标机器手敲或复制执行，即可自动上报机器信息、下载、安装并配对。'
+                              : '生成配对码后会把配对码内嵌进安装命令；在目标机器执行即可自动下载、安装并配对。')
+                        : (slot.platformReason.isEmpty
+                              ? '该平台暂不支持一键安装命令，可以生成配对码后手动配对。'
+                              : slot.platformReason),
+                    style: TextStyle(
+                      fontSize: AppTextSizes.small,
+                      height: 1.5,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Tooltip(
+                      message: slot.platformReady
+                          ? ''
+                          : (slot.platformReason.isEmpty
+                                ? '该平台暂无无头 Agent'
+                                : slot.platformReason),
+                      child: FilledButton.tonalIcon(
+                        onPressed: busy || !slot.platformReady ? null : onPair,
+                        icon: const Icon(Icons.qr_code_2_rounded, size: 16),
+                        label: Text(
+                          slot.platformReady ? planButtonLabel : '平台未实现',
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            )
+          else
+            Text(
+              '需要重新安装这台设备时，先点下方「重新配对」生成新的安装命令。',
+              style: TextStyle(
+                fontSize: AppTextSizes.small,
+                height: 1.5,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          const SizedBox(height: AppSpacing.sm),
+          _SlotActions(
+            slot: slot,
+            busy: busy,
+            isSelf: isSelf,
+            device: device,
+            hasCode: code != null,
+            onDetails: onDetails,
+            onEdit: onEdit,
+            onPair: onPair,
+            onRegenerate: onRegenerate,
+            onPairAgain: onPairAgain,
+            onUnbind: onUnbind,
+            onRevive: onRevive,
+            onDelete: onDelete,
+            onReissue: onReissue,
+            onRegisterExtra: onRegisterExtra,
+            onRustdeskConnect: onRustdeskConnect,
+            onDispatch: onDispatch,
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 「应用」标签页；本机、没有设备或不能派发时不出现。
+  Widget? _appsTab() {
+    final target = device;
+    final dispatch = onAppAction;
+    if (isSelf || target == null || dispatch == null) {
+      return null;
+    }
+    final platform = target.platform.isNotEmpty
+        ? target.platform
+        : slot.platform;
+    return SatelliteAppsTab(
+      device: target,
+      platform: platform,
+      onDispatch: dispatch,
+    );
+  }
+}
+
+/// 分身弹窗外壳：标题 + 标签栏（应用 / 概况）+ 内容 + 关闭。
+///
+/// 没有可管理的应用页时退回单页概况，不显示空标签栏。
+class _SlotDialogShell extends StatefulWidget {
+  const _SlotDialogShell({
+    required this.title,
+    required this.accent,
+    required this.overview,
+    required this.appsTab,
+    required this.startOnApps,
+  });
+
+  final String title;
+  final Color accent;
+  final Widget overview;
+  final Widget? appsTab;
+
+  /// 分身已开放应用管理时默认停在「应用」，否则先看概况。
+  final bool startOnApps;
+
+  @override
+  State<_SlotDialogShell> createState() => _SlotDialogShellState();
+}
+
+class _SlotDialogShellState extends State<_SlotDialogShell> {
+  int _tab = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    // 「应用」是第一个标签；没有应用页或分身未开放能力时先停在概况。
+    _tab = widget.appsTab == null || !widget.startOnApps ? 1 : 0;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final hasApps = widget.appsTab != null;
     return Dialog(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
+        constraints: const BoxConstraints(maxWidth: 600, maxHeight: 680),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2783,14 +3130,14 @@ class _SatelliteSlotDialog extends StatelessWidget {
                     width: 8,
                     height: 8,
                     decoration: BoxDecoration(
-                      color: accent,
+                      color: widget.accent,
                       shape: BoxShape.circle,
                     ),
                   ),
                   const SizedBox(width: AppSpacing.sm),
                   Expanded(
                     child: Text(
-                      slot.deviceName,
+                      widget.title,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: AppTextSizes.title,
@@ -2801,245 +3148,32 @@ class _SatelliteSlotDialog extends StatelessWidget {
                 ],
               ),
             ),
-            Flexible(
-              child: SingleChildScrollView(
+            if (hasApps) ...<Widget>[
+              Padding(
                 padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxl),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    Wrap(
-                      spacing: AppSpacing.xs,
-                      runSpacing: AppSpacing.xs,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: <Widget>[
-                        if (slot.platformLabel.isNotEmpty)
-                          _PlatformTag(
-                            text: slot.platformLabel,
-                            color: scheme.onSurfaceVariant,
-                            background: scheme.onSurfaceVariant.withValues(
-                              alpha: 0.08,
-                            ),
-                          ),
-                        _PlatformTag(
-                          text: isSelf
-                              ? (live ? '在线' : '云端未连接')
-                              : slotStateLabel(slot),
-                          color: accent,
-                          background: accent.withValues(alpha: 0.1),
-                        ),
-                        if (isSelf)
-                          _PlatformTag(
-                            text: '本机',
-                            color: scheme.primary,
-                            background: scheme.primary.withValues(alpha: 0.1),
-                          ),
-                        if (showReadiness && !readiness.isReady)
-                          _PlatformTag(
-                            text: readiness.label,
-                            color: AppColors.warning(scheme),
-                            background: AppColors.warning(scheme)
-                                .withValues(alpha: 0.1),
-                          ),
-                      ],
-                    ),
-                    if (hint.isNotEmpty) ...[
-                      const SizedBox(height: AppSpacing.sm),
-                      Text(
-                        hint,
-                        style: TextStyle(
-                          fontSize: AppTextSizes.small,
-                          height: 1.5,
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                    if (showReadiness && !readiness.isReady) ...[
-                      const SizedBox(height: AppSpacing.xs),
-                      Text(
-                        readiness.advice,
-                        style: TextStyle(
-                          fontSize: AppTextSizes.small,
-                          height: 1.5,
-                          color: AppColors.warning(scheme),
-                        ),
-                      ),
-                    ],
-                    if (versionCheck.state ==
-                        SatelliteVersionState.mismatch) ...[
-                      const SizedBox(height: AppSpacing.sm),
-                      Container(
-                        padding: const EdgeInsets.all(AppSpacing.sm),
-                        decoration: BoxDecoration(
-                          color: AppColors.warning(scheme)
-                              .withValues(alpha: 0.08),
-                          borderRadius: BorderRadius.circular(AppRadii.sm),
-                          border: Border.all(
-                            color: AppColors.warning(scheme)
-                                .withValues(alpha: 0.3),
-                          ),
-                        ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            Icon(
-                              Icons.system_update_alt_rounded,
-                              size: 16,
-                              color: AppColors.warning(scheme),
-                            ),
-                            const SizedBox(width: AppSpacing.xs),
-                            Expanded(
-                              child: Text(
-                                versionCheck.message,
-                                style: TextStyle(
-                                  fontSize: AppTextSizes.small,
-                                  height: 1.45,
-                                  color: scheme.onSurface,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                    if (complexTasks.isNotEmpty) ...[
-                      const SizedBox(height: AppSpacing.md),
-                      _ComplexTasksSection(
-                        tasks: complexTasks,
-                        onOpen: onOpenComplexTask,
-                      ),
-                    ],
-                    const SizedBox(height: AppSpacing.md),
-                    if (invite != null)
-                      EnrollInstallPanel(
-                        invite: invite!,
-                        slotLabel: slot.deviceName,
-                        serverUrl: serverUrl,
-                        busy: busy,
-                        onRegenerate: onRegenerate,
-                      )
-                    else if (code != null)
-                      InstallCommandPanel(
-                        code: code!,
-                        slotLabel: slot.deviceName,
-                        serverUrl: serverUrl,
-                        platform: slot.platform,
-                        arch: expected?.arch ?? '',
-                        busy: busy,
-                        onRegenerate: onRegenerate,
-                      )
-                    else if (slot.canPair)
-                      Container(
-                        padding: const EdgeInsets.all(AppSpacing.md),
-                        decoration: BoxDecoration(
-                          color: scheme.surfaceContainerHighest.withValues(
-                            alpha: 0.45,
-                          ),
-                          borderRadius: BorderRadius.circular(AppRadii.md),
-                          border: Border.all(
-                            color: scheme.outlineVariant.withValues(
-                              alpha: 0.35,
-                            ),
-                          ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: <Widget>[
-                            Row(
-                              children: <Widget>[
-                                Icon(
-                                  Icons.terminal_rounded,
-                                  size: 16,
-                                  color: scheme.onSurfaceVariant,
-                                ),
-                                const SizedBox(width: AppSpacing.xs),
-                                Expanded(
-                                  child: Text(
-                                    '一键安装',
-                                    style: TextStyle(
-                                      fontSize: AppTextSizes.small,
-                                      fontWeight: FontWeight.w600,
-                                      color: scheme.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: AppSpacing.xs),
-                            Text(
-                              slot.platformReady
-                                  ? (shortLinkInstall
-                                        ? '生成一条一次性短链安装命令；在目标机器手敲或复制执行，即可自动上报机器信息、下载、安装并配对。'
-                                        : '生成配对码后会把配对码内嵌进安装命令；在目标机器执行即可自动下载、安装并配对。')
-                                  : (slot.platformReason.isEmpty
-                                        ? '该平台暂不支持一键安装命令，可以生成配对码后手动配对。'
-                                        : slot.platformReason),
-                              style: TextStyle(
-                                fontSize: AppTextSizes.small,
-                                height: 1.5,
-                                color: scheme.onSurfaceVariant,
-                              ),
-                            ),
-                            const SizedBox(height: AppSpacing.sm),
-                            Align(
-                              alignment: Alignment.centerLeft,
-                              child: Tooltip(
-                                message: slot.platformReady
-                                    ? ''
-                                    : (slot.platformReason.isEmpty
-                                          ? '该平台暂无无头 Agent'
-                                          : slot.platformReason),
-                                child: FilledButton.tonalIcon(
-                                  onPressed: busy || !slot.platformReady
-                                      ? null
-                                      : onPair,
-                                  icon: const Icon(
-                                    Icons.qr_code_2_rounded,
-                                    size: 16,
-                                  ),
-                                  label: Text(
-                                    slot.platformReady
-                                        ? planButtonLabel
-                                        : '平台未实现',
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      )
-                    else
-                      Text(
-                        '需要重新安装这台设备时，先点下方「重新配对」生成新的安装命令。',
-                        style: TextStyle(
-                          fontSize: AppTextSizes.small,
-                          height: 1.5,
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                    const SizedBox(height: AppSpacing.sm),
-                    _SlotActions(
-                      slot: slot,
-                      busy: busy,
-                      isSelf: isSelf,
-                      device: device,
-                      hasCode: code != null,
-                      onDetails: onDetails,
-                      onEdit: onEdit,
-                      onPair: onPair,
-                      onRegenerate: onRegenerate,
-                      onPairAgain: onPairAgain,
-                      onUnbind: onUnbind,
-                      onRevive: onRevive,
-                      onDelete: onDelete,
-                      onReissue: onReissue,
-                      onRegisterExtra: onRegisterExtra,
-                      onRustdeskConnect: onRustdeskConnect,
-                      onDispatch: onDispatch,
-                    ),
+                child: SegmentedButton<int>(
+                  showSelectedIcon: false,
+                  segments: const <ButtonSegment<int>>[
+                    ButtonSegment<int>(value: 0, label: Text('应用')),
+                    ButtonSegment<int>(value: 1, label: Text('概况')),
                   ],
+                  selected: <int>{_tab},
+                  onSelectionChanged: (selection) {
+                    setState(() => _tab = selection.first);
+                  },
                 ),
               ),
+              const SizedBox(height: AppSpacing.sm),
+            ],
+            Flexible(
+              child: _tab == 0 && hasApps
+                  ? widget.appsTab!
+                  : SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.xxl,
+                      ),
+                      child: widget.overview,
+                    ),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(
@@ -3273,7 +3407,10 @@ class _InstanceTile extends StatelessWidget {
         : slotNextStepHint(slot);
     // 「在线」与「能执行远程应用会话」分开显示：在线只说明有连接，无头 Agent
     // 同样在线但不能 app.invoke。两处都读同一份判定，避免各说各话。
-    final readiness = complexTaskReadinessOf(device, hasDialogEngine: _dialogEngineEnabled(context));
+    final readiness = complexTaskReadinessOf(
+      device,
+      hasDialogEngine: _dialogEngineEnabled(context),
+    );
     final showReadiness = !isSelf && !slot.isPrimary && live;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxs),
@@ -3836,7 +3973,12 @@ class _DeviceInfoDialog extends StatelessWidget {
     final hint = slotNextStepHint(slot);
     // 「在线」与「能执行远程应用会话」是两个维度：详情里也按同一份判定说明，
     // 避免用户看到在线却不知道为什么建不了远程应用会话。
-    final readiness = device == null ? null : complexTaskReadinessOf(device, hasDialogEngine: _dialogEngineEnabled(context));
+    final readiness = device == null
+        ? null
+        : complexTaskReadinessOf(
+            device,
+            hasDialogEngine: _dialogEngineEnabled(context),
+          );
     final rows = <(String, String)>[
       ('状态', slotStateLabel(slot)),
       ('别名', slot.deviceName),
@@ -3846,6 +3988,7 @@ class _DeviceInfoDialog extends StatelessWidget {
       if (!slot.isPrimary) ('分身实现', satelliteImplementationLabel(slot.implId)),
       if (!slot.isPrimary) ('架构', satelliteArchLabel(slot.arch)),
       ('版本', slot.version.trim().isEmpty ? '未知' : 'v${slot.version.trim()}'),
+      if (!slot.isPrimary) ('构建日期', _buildDateLabel(slot.version)),
       if (!slot.isPrimary && latest != null)
         ('最新产物', '${latest!.shortSha} · ${PlatformArtifacts.stamp(latest!)}'),
       if (!slot.isPrimary && latest != null)
@@ -4118,4 +4261,16 @@ class _InfoBanner extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 设备详情里的构建日期：版本标签自带日期段（`0.1.0+sha.20261213`）。
+/// 旧构建只报语义版本，明确显示「未上报」，不拿今天兜底。
+String _buildDateLabel(String versionLabel) {
+  final trimmed = versionLabel.trim();
+  final date = buildDateOf(trimmed);
+  if (date == null) {
+    return trimmed.isEmpty ? '未知' : '未上报（旧构建）';
+  }
+  String two(int value) => value.toString().padLeft(2, '0');
+  return '${date.year}-${two(date.month)}-${two(date.day)}';
 }

@@ -1,0 +1,391 @@
+import 'package:flutter/material.dart';
+import 'package:lgroup_app_core/app_core.dart';
+import 'package:lgroup_app_kit/composition/app_scope.dart';
+import 'package:lgroup_app_kit/core/app_colors.dart';
+import 'package:lgroup_app_kit/core/app_confirm.dart';
+import 'package:lgroup_app_kit/core/app_feedback.dart';
+import 'package:lgroup_app_kit/core/app_text_styles.dart';
+import 'package:lgroup_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_kit/models/chat_models.dart';
+
+/// 分身弹窗「应用」标签页：查看这台分身的应用状态，并派发安装 / 更新 / 卸载。
+///
+/// 只使用应用定义里声明的 winget / brew / npm 渠道；命令在确认弹窗里完整展示，
+/// 实际执行由分身 worker 完成。状态先按分身启动时上报的快照展示，本次操作成功
+/// 后做本地乐观更新；分身重连后会重新上报最新快照。
+class SatelliteAppsTab extends StatefulWidget {
+  const SatelliteAppsTab({
+    super.key,
+    required this.device,
+    required this.platform,
+    required this.onDispatch,
+  });
+
+  final ChatDeviceStatus device;
+
+  /// 分身后报的平台 id（windows / macos / linux）。
+  final String platform;
+
+  /// 派发一条应用管理任务；返回 null 表示已下发，否则是失败原因。
+  final Future<String?> Function(String actionId, Map<String, dynamic> args)
+  onDispatch;
+
+  @override
+  State<SatelliteAppsTab> createState() => _SatelliteAppsTabState();
+}
+
+class _SatelliteAppsTabState extends State<SatelliteAppsTab> {
+  final Map<String, bool> _installedOverride = <String, bool>{};
+  final Set<String> _pending = <String>{};
+  final Map<String, String> _messages = <String, String>{};
+
+  bool get _online => widget.device.online;
+  bool get _canManage => widget.device.capabilities.contains('app.install');
+
+  Future<void> _run(
+    ChatAppStatus app,
+    AppDefinition definition,
+    AppPackageRef channel,
+    _AppAction action,
+  ) async {
+    final name = definition.name.isEmpty ? app.appId : definition.name;
+    final argv = switch (action) {
+      _AppAction.install => AppPackageCommands.install(
+        channel.channel,
+        channel.packageId,
+        widget.platform,
+      ),
+      _AppAction.update => AppPackageCommands.upgrade(
+        channel.channel,
+        channel.packageId,
+        widget.platform,
+      ),
+      _AppAction.uninstall => AppPackageCommands.uninstall(
+        channel.channel,
+        channel.packageId,
+        widget.platform,
+      ),
+    };
+    if (argv.isEmpty) {
+      context.showAppError('无法为 $name 生成${action.label}命令');
+      return;
+    }
+    final confirmed = await showAppConfirm(
+      context,
+      title: '${action.label} $name？',
+      message:
+          '将派发到「${widget.device.name}」，由分身调用本机包管理器执行：\n\n'
+          '${AppPackageCommands.text(argv)}\n\n'
+          '${action.riskHint}执行结果会出现在任务中心；安装/卸载完成后以分身重新上报的状态为准。',
+      actionLabel: action.label,
+      destructive: action == _AppAction.uninstall,
+    );
+    if (!confirmed || !mounted) {
+      return;
+    }
+    setState(() {
+      _pending.add(app.appId);
+      _messages.remove(app.appId);
+    });
+    final failure = await widget.onDispatch(action.id, <String, dynamic>{
+      'app': app.appId,
+      'channel': channel.channel,
+    });
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _pending.remove(app.appId);
+      if (failure != null) {
+        _messages[app.appId] = failure;
+      } else {
+        _messages[app.appId] = '已派发到分身，执行中…';
+        if (action == _AppAction.install) {
+          _installedOverride[app.appId] = true;
+        } else if (action == _AppAction.uninstall) {
+          _installedOverride[app.appId] = false;
+        }
+      }
+    });
+    if (failure != null) {
+      context.showAppError(failure);
+    } else {
+      context.showAppMessage('已派发给${widget.device.name}：${action.label}$name');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final store = AppScope.maybeOf(context)?.appCatalog;
+    final apps = List<ChatAppStatus>.of(widget.device.apps)
+      ..sort((a, b) {
+        final left = store?.definitionOf(a.appId)?.name ?? a.appId;
+        final right = store?.definitionOf(b.appId)?.name ?? b.appId;
+        return left.compareTo(right);
+      });
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.xxl,
+        AppSpacing.sm,
+        AppSpacing.xxl,
+        AppSpacing.md,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Text(
+            '通过分身本机的包管理器（winget / brew / npm）管理应用；'
+            '命令由应用目录生成，不能传入任意路径。',
+            style: TextStyle(
+              fontSize: AppTextSizes.small,
+              height: 1.5,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          if (!_online) ...<Widget>[
+            const SizedBox(height: AppSpacing.md),
+            _Notice(
+              icon: Icons.cloud_off_rounded,
+              text: '分身当前离线：应用状态与操作需要设备在线。',
+              color: AppColors.warning(scheme),
+            ),
+          ] else if (!_canManage) ...<Widget>[
+            const SizedBox(height: AppSpacing.md),
+            _Notice(
+              icon: Icons.system_update_alt_rounded,
+              text: '这台分身版本较旧，还没有开放应用管理能力；先升级分身再看这里。',
+              color: AppColors.warning(scheme),
+            ),
+          ],
+          if (apps.isEmpty) ...<Widget>[
+            const SizedBox(height: AppSpacing.lg),
+            Text(
+              _online ? '分身还没有上报应用状态；等它重新连接后会显示。' : '设备上线后会显示应用状态。',
+              style: AppTextStyles.body(scheme),
+            ),
+          ] else ...[
+            const SizedBox(height: AppSpacing.md),
+            for (final app in apps)
+              _AppRow(
+                key: ValueKey<String>(app.appId),
+                app: app,
+                definition: store?.definitionOf(app.appId),
+                name: store?.definitionOf(app.appId)?.name ?? app.appId,
+                platform: widget.platform,
+                installed: _installedOverride[app.appId] ?? app.installed,
+                pending: _pending.contains(app.appId),
+                message: _messages[app.appId] ?? '',
+                enabled: _online && _canManage,
+                onRun: _run,
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+enum _AppAction {
+  install('app.install', '安装', '安装会下载并写入系统目录，可能需要管理员权限。'),
+  update('app.update', '更新', '更新会下载最新版本并覆盖现有安装。'),
+  uninstall('app.uninstall', '卸载', '卸载会移除分身上的程序，相关配置可能一并删除。');
+
+  const _AppAction(this.id, this.label, this.riskHint);
+
+  final String id;
+  final String label;
+  final String riskHint;
+}
+
+class _AppRow extends StatelessWidget {
+  const _AppRow({
+    super.key,
+    required this.app,
+    required this.definition,
+    required this.name,
+    required this.platform,
+    required this.installed,
+    required this.pending,
+    required this.message,
+    required this.enabled,
+    required this.onRun,
+  });
+
+  final ChatAppStatus app;
+  final AppDefinition? definition;
+  final String name;
+  final String platform;
+  final bool installed;
+  final bool pending;
+  final String message;
+  final bool enabled;
+  final Future<void> Function(
+    ChatAppStatus,
+    AppDefinition,
+    AppPackageRef,
+    _AppAction,
+  )
+  onRun;
+
+  List<AppPackageRef> get _channels {
+    final definition = this.definition;
+    if (definition == null) {
+      return const <AppPackageRef>[];
+    }
+    return <AppPackageRef>[
+      for (final ref in definition.installChannels)
+        if (ref.supports(platform) &&
+            AppPackageCommands.channels.contains(ref.channel))
+          ref,
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final channels = _channels;
+    final definition = this.definition;
+    final supported = !app.unsupported;
+    final channelLabel = channels.isEmpty
+        ? ''
+        : channels.map((ref) => ref.channel).join(' / ');
+    final hint = switch ((supported, installed, channels.isEmpty)) {
+      (false, _, _) => '当前系统不支持',
+      (true, false, true) => '没有在线渠道，需要安装包',
+      (true, true, true) => '没有在线渠道，无法远程更新或卸载',
+      _ => channelLabel,
+    };
+    return Container(
+      margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest.withValues(alpha: 0.4),
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: 0.35),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      name,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyles.bodyStrong(scheme),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      installed ? '已安装 · $hint' : '未安装 · $hint',
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: AppTextSizes.small,
+                        color: installed
+                            ? scheme.primary
+                            : scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (pending)
+                const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              else if (!installed &&
+                  enabled &&
+                  supported &&
+                  definition != null &&
+                  channels.isNotEmpty)
+                FilledButton.tonal(
+                  onPressed: () => onRun(
+                    app,
+                    definition,
+                    channels.first,
+                    _AppAction.install,
+                  ),
+                  child: const Text('安装'),
+                )
+              else if (installed &&
+                  enabled &&
+                  supported &&
+                  definition != null &&
+                  channels.isNotEmpty) ...<Widget>[
+                TextButton(
+                  onPressed: () =>
+                      onRun(app, definition, channels.first, _AppAction.update),
+                  child: const Text('更新'),
+                ),
+                const SizedBox(width: AppSpacing.xs),
+                TextButton(
+                  onPressed: () => onRun(
+                    app,
+                    definition,
+                    channels.first,
+                    _AppAction.uninstall,
+                  ),
+                  child: const Text('移除'),
+                ),
+              ],
+            ],
+          ),
+          if (message.isNotEmpty) ...<Widget>[
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              message,
+              style: TextStyle(
+                fontSize: AppTextSizes.small,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _Notice extends StatelessWidget {
+  const _Notice({required this.icon, required this.text, required this.color});
+
+  final IconData icon;
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.sm),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(AppRadii.sm),
+        border: Border.all(color: color.withValues(alpha: 0.3)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Icon(icon, size: 16, color: color),
+          const SizedBox(width: AppSpacing.xs),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                fontSize: AppTextSizes.small,
+                height: 1.45,
+                color: Theme.of(context).colorScheme.onSurface,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -146,6 +146,33 @@ const List<BotCapabilityInfo> kBotCapabilityCatalog = <BotCapabilityInfo>[
     defaultEnabled: false,
   ),
   BotCapabilityInfo(
+    id: 'app.install',
+    label: '安装应用',
+    description:
+        '在分身设备上通过 winget / brew / npm 安装应用目录里的应用；'
+        '只能传应用 id 与渠道 id，不能传路径或命令，执行前会派发审批。',
+    risk: BotCapabilityRisk.write,
+    defaultEnabled: false,
+  ),
+  BotCapabilityInfo(
+    id: 'app.update',
+    label: '更新应用',
+    description:
+        '把分身设备上已安装的应用通过系统包渠道升级到最新版本；'
+        '不能传路径或命令，已是最新版本时返回成功提示。',
+    risk: BotCapabilityRisk.write,
+    defaultEnabled: false,
+  ),
+  BotCapabilityInfo(
+    id: 'app.uninstall',
+    label: '卸载应用',
+    description:
+        '通过系统包渠道卸载分身设备上的应用；只能卸载应用目录里声明的应用，'
+        '不能传路径或命令。',
+    risk: BotCapabilityRisk.write,
+    defaultEnabled: false,
+  ),
+  BotCapabilityInfo(
     id: 'system.power',
     label: '电源与会话',
     description:

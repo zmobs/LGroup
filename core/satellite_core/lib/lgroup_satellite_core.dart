@@ -11,7 +11,12 @@
 library;
 
 export 'src/artifact.dart'
-    show PlatformArtifacts, SatelliteArtifact, buildDriftHint, runningCommitOf;
+    show
+        PlatformArtifacts,
+        SatelliteArtifact,
+        buildDateOf,
+        buildDriftHint,
+        runningCommitOf;
 export 'src/artifact_index_client.dart'
     show ArtifactIndexException, ArtifactIndexService;
 export 'src/git_reference.dart' show resolveGitHead;
@@ -51,10 +56,13 @@ export 'src/version_report.dart'
     show
         ArtifactCandidate,
         DeviceVersionCheck,
+        PlatformVersionRollup,
+        SatelliteVersionEntry,
         SatelliteVersionReport,
         SatelliteVersionState,
         latestArtifactForPlatform,
         resolveDeviceDrift,
-        resolvePlatformDrift;
+        resolvePlatformDrift,
+        rollupPlatformVersions;
 export 'src/version_service.dart'
     show SatelliteRequestException, SatelliteVersionService;

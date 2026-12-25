@@ -71,6 +71,16 @@ class DeviceVersionCheck {
   String get shortLatest =>
       latestSha.length <= 7 ? latestSha : latestSha.substring(0, 7);
 
+  /// 设备构建日期（版本标签里的日期段，UTC）；旧构建没有日期段时为 `-`。
+  String get builtAtLabel {
+    final date = buildDateOf(device.version);
+    if (date == null) {
+      return '-';
+    }
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${date.year}-${two(date.month)}-${two(date.day)}';
+  }
+
   /// 一行结论，CLI 与界面共用，避免两边各写一套文案。
   String get message => switch (state) {
     SatelliteVersionState.consistent => '与$referenceLabel一致（$shortLatest）',
@@ -90,6 +100,7 @@ class DeviceVersionCheck {
     'status': device.status,
     'isPrimary': device.isPrimary,
     'version': device.version,
+    'builtAt': builtAtLabel,
     'runningCommit': runningCommit,
     'state': state.name,
     'stateLabel': state.label,
@@ -152,6 +163,124 @@ class SatelliteVersionReport {
       'noArtifact': noArtifact,
     },
   };
+}
+
+/// 一台在场分身的最小输入：平台 + 版本标签。
+///
+/// 主终端只有 `TerminalSlot`、CLI 只有 `SatelliteDevice`，两边都先投影成这个
+/// 记录再汇总，避免为了复用把 UI 模型搬进核心包。
+typedef SatelliteVersionEntry = ({String platform, String versionLabel});
+
+/// 一个平台上「在场分身 vs 最新产物」的汇总，供分身网格上方的版本条展示。
+class PlatformVersionRollup {
+  const PlatformVersionRollup({
+    required this.platform,
+    required this.slotCount,
+    required this.consistent,
+    required this.outdated,
+    required this.unknown,
+    required this.runningCounts,
+    required this.latest,
+  });
+
+  final String platform;
+  final int slotCount;
+
+  /// 与本平台最新产物一致的台数。
+  final int consistent;
+
+  /// 明确落后（[SatelliteVersionState.mismatch]）的台数。
+  final int outdated;
+
+  /// 未上报 / 不可比 / 无产物的台数。
+  final int unknown;
+
+  /// 运行版本（短 SHA，或 `未上报`）→ 台数，按首次出现顺序。
+  final Map<String, int> runningCounts;
+
+  /// 该平台最新 agent 产物；读不到索引时为 null。
+  final SatelliteArtifact? latest;
+
+  bool get hasDrift => outdated > 0;
+
+  /// `abc1234 · arm64`；没有产物时为空串。
+  String get latestLabel =>
+      latest == null ? '' : '${latest!.shortSha} · ${latest!.arch}';
+
+  /// 运行版本分布：`2×abc1234 / 1×def5678`。
+  String get runningLabel => <String>[
+    for (final entry in runningCounts.entries) '${entry.value}×${entry.key}',
+  ].join(' / ');
+}
+
+/// 按平台汇总分身版本。
+///
+/// 平台顺序：先按产物顺序（服务端 COMBOS 的稳定顺序），再补只出现在设备里
+/// 的平台；调用方可以再按自己的展示顺序排序。
+List<PlatformVersionRollup> rollupPlatformVersions({
+  required List<SatelliteArtifact> artifacts,
+  required List<SatelliteVersionEntry> devices,
+}) {
+  final platforms = <String>[];
+  for (final artifact in artifacts) {
+    if (artifact.isAgent && !platforms.contains(artifact.platform)) {
+      platforms.add(artifact.platform);
+    }
+  }
+  for (final device in devices) {
+    if (device.platform.isNotEmpty && !platforms.contains(device.platform)) {
+      platforms.add(device.platform);
+    }
+  }
+
+  return <PlatformVersionRollup>[
+    for (final platform in platforms)
+      _rollupPlatform(platform, artifacts, devices),
+  ];
+}
+
+PlatformVersionRollup _rollupPlatform(
+  String platform,
+  List<SatelliteArtifact> artifacts,
+  List<SatelliteVersionEntry> devices,
+) {
+  final platformDevices = <SatelliteVersionEntry>[
+    for (final device in devices)
+      if (device.platform == platform) device,
+  ];
+  var consistent = 0;
+  var outdated = 0;
+  var unknown = 0;
+  final running = <String, int>{};
+  for (final device in platformDevices) {
+    final state = resolvePlatformDrift(
+      label: '',
+      platform: platform,
+      versionLabel: device.versionLabel,
+      artifacts: artifacts,
+    ).state;
+    if (state == SatelliteVersionState.consistent) {
+      consistent += 1;
+    } else if (state == SatelliteVersionState.mismatch) {
+      outdated += 1;
+    } else {
+      unknown += 1;
+    }
+    final commit = runningCommitOf(device.versionLabel);
+    final key = commit.isEmpty
+        ? '未上报'
+        : (commit.length <= 7 ? commit : commit.substring(0, 7));
+    running[key] = (running[key] ?? 0) + 1;
+  }
+  return PlatformVersionRollup(
+    platform: platform,
+    slotCount: platformDevices.length,
+    consistent: consistent,
+    outdated: outdated,
+    unknown: unknown,
+    runningCounts: running,
+    latest: latestArtifactForPlatform(artifacts, platform),
+  );
 }
 
 /// 该平台最新的一条 agent 产物（按构建时间取最新，缺失时取先出现的一条）。

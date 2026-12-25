@@ -200,7 +200,7 @@ void _renderHuman(
   }
 
   final rows = <List<String>>[
-    <String>['设备', '平台', '在线', '运行版本', '参考', '结论'],
+    <String>['设备', '平台', '在线', '运行版本', '构建日期', '参考', '结论'],
     for (final device in report.devices)
       <String>[
         device.device.displayName,
@@ -209,6 +209,7 @@ void _renderHuman(
         device.device.version.trim().isEmpty
             ? '-'
             : device.device.version.trim(),
+        device.builtAtLabel,
         device.shortLatest.isEmpty ? '-' : device.shortLatest,
         device.message,
       ],

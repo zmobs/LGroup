@@ -373,6 +373,56 @@ void main() {
     expect(find.text('term_linux_a'), findsOneWidget);
   });
 
+  testWidgets('分身网格上方展示最新产物与版本分布（含构建日期）', (tester) async {
+    useLargeSurface(tester);
+    final builtAt = DateTime(2026, 12, 13, 8, 30).millisecondsSinceEpoch;
+    await tester.pumpWidget(
+      buildPage(
+        slotsService(<Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'slot_linux_a',
+            'label': '云服务器',
+            'platform': 'linux',
+            'terminalId': 'term_linux_a',
+            'status': 'online',
+            'version': '0.1.0+abc1234.20261213',
+          },
+          <String, dynamic>{
+            'id': 'slot_linux_b',
+            'label': '旧分身',
+            'platform': 'linux',
+            'terminalId': 'term_linux_b',
+            'status': 'online',
+            'version': '0.1.0+def5678.20261101',
+          },
+        ]),
+        artifactsService: artifactsService(<Map<String, dynamic>>[
+          <String, dynamic>{
+            'platform': 'linux',
+            'arch': 'x64',
+            'kind': 'agent',
+            'sha': 'abc1234deadbeef',
+            'file': 'agent.tar.gz',
+            'size': 1024,
+            'sha256': 'a' * 64,
+            'builtAt': builtAt,
+            'runner': 'ubuntu-22.04',
+          },
+        ]),
+      ),
+    );
+    await pumpPage(tester);
+
+    expect(find.text('分身版本'), findsOneWidget);
+    // 最新产物带构建日期（MM-dd HH:mm，本地时区）。
+    expect(find.textContaining('最新 abc1234'), findsOneWidget);
+    expect(find.textContaining('构建 12-13'), findsOneWidget);
+    // 一台一致、一台待升级：版本条与顶部徽标都会出现这句。
+    expect(find.textContaining('1 台一致'), findsOneWidget);
+    expect(find.textContaining('1 台待升级'), findsWidgets);
+    expect(find.textContaining('运行 1×abc1234 / 1×def5678'), findsOneWidget);
+  });
+
   testWidgets('分身卡片只显示摘要，点开弹窗看操作，关闭后回到网格', (tester) async {
     useLargeSurface(tester);
     await tester.pumpWidget(
@@ -619,9 +669,7 @@ void main() {
     await pumpPage(tester);
 
     expect(bodies, hasLength(1));
-    expect(bodies.first['extra'], <String, String>{
-      'rustdesk.id': '987654321',
-    });
+    expect(bodies.first['extra'], <String, String>{'rustdesk.id': '987654321'});
 
     await tester.pumpWidget(const SizedBox());
   });

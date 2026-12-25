@@ -283,8 +283,9 @@ manual     只在手动刷新或规则首次启用时采集
 整理为带版本的数据包 → 客户端拉镜像」的链路，不让每台设备直连官网：
 
 ```text
-官方公告
-  → LGroup 侧整理：version / coverageStart / coverageEnd / checksum / signature
+官方公告（国务院办公厅）
+  → holiday-cn 开源数据集（年度 JSON）
+  → LGroup 服务端自动入库：抓取 → 转换 → 校验 → 签名 → 发布（每日 cron）
   → 客户端每周检查（ETag / If-None-Match，未变化不下载）
   → 校验通过后原子替换；旧数据保留到新数据可用
   → 离线时使用内置兜底表
@@ -292,7 +293,11 @@ manual     只在手动刷新或规则首次启用时采集
 
 约定：
 
-- 覆盖范围至少「今年 + 明年」；明年安排通常 11–12 月公布；
+- **服务端镜像自动入库**，不再人工上传：统一流水线见 `lg-server/doc/observation-dataset-ingest.md`
+  （`src/observation_ingest.ts` 通用框架 + `src/calendar_ingest.ts` 数据集描述符）；
+  上游 `NateScarlet/holiday-cn` 只是数据源，客户端仍只连本项目服务端。
+- 覆盖范围至少「今年 + 明年」；明年安排通常 11–12 月公布，次年文件出现后自动纳入；
+- 签名密钥统一在管理台「密钥」页生成（服务端 D1 `signing_keys`），客户端固定公钥验签；
 - 数据更新后发出 `calendar.data.updated`，所有日历规则重算下一次触发；
 - `WorkdayCalendarService` 是宿主内置纯 Dart 服务，规则引擎直接消费 `HolidayDataSet`；
 - 同时注册内置观测点 `builtin.workday.calendar`：

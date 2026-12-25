@@ -60,6 +60,9 @@ ls dobuilder-agent/   # dobuilder-agent / dobuilder-runtime / libdobuilder_qjs.s
   `agent/lib/src/build_info.dart` 里先自己收口，避免被截成半截。
 - 主终端「终端平台」页展开设备卡片、`dobuilder-agent status`、
   `device.runtime.status` 都会带这个标签；排查先看它，再决定要不要重新构建设备。
+- 只想看版本时用 `dobuilder-agent version [--json]`：不读配置、不连云端，永远退出 0；
+  `--json` 字段与握手帧 `device.version` 同源（`version` / `semanticVersion` / `commit` /
+  `builtAt` / `dirty` / `platform` / `dart`），适合巡检脚本。
 - 主终端本机可运行 `dobuilder-version check` 一次巡检所有分身与最新产物的对齐，
   见 [satellite-version-check.md](satellite-version-check.md)。
 
@@ -453,9 +456,16 @@ macOS 的 `system.metrics` 用 `sysctl` / `vm_stat` 采样，CPU 使用率按 1 
 
 ## 8. 升级、吊销与重签
 
-- **升级**：替换二进制后重启服务。
+- **在线升级（推荐入口）**：`dobuilder-agent upgrade` 用本实例的终端凭据查最新产物
+  （`/api/artifacts/latest`）、换下载票据（`/api/artifacts/ticket`，已配对设备免配对码）、
+  下载到 `<实例目录>/updates/<sha7>/` 并校验 SHA256，然后尝试解压；成功后再由包内安装脚本
+  替换并重启。`--check` 只比对提交号（有更新退出 1，脚本可直接用）；`--json` 给自动化。
+  它**不会自我覆盖运行中的二进制**：Windows 上 exe 被占用、Linux 上替换需要 sudo，
+  所以最后一步始终打印该平台的确切命令；摘要缺失或校验失败直接拒绝落盘（fail-closed）。
+- **手工升级**：替换二进制后重启服务。
   - Linux：`systemctl restart dobuilder-agent`
   - macOS：`bash tool/manage_agent_service.sh restart`
+  - Windows：重跑 `install.ps1 ... -Start`（会停任务、替换、重启）
 - **吊销**：主终端「终端名额 → 解绑/停用」，worker 下一次认证失败后停止接新任务。
 - **重新签发**：主终端生成新 Token（只显示一次）后，在 Flutter 分身里重新配对或更新
   凭据文件；macOS worker 复用分身凭据，更新后重启 worker。没有推送通道。
