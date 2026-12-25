@@ -104,6 +104,11 @@ dist\version\dobuilder-version.exe check --include-primary
 只做展示，不触发升级。汇总口径在 `core/satellite_core` 的 `rollupPlatformVersions`，
 界面与脚本共用同一份判定。设备本机可直接 `dobuilder-agent version [--json]` 查自己的构建。
 
+版本条右侧的「升级指引」给出设备端命令并可一键复制：
+`dobuilder-agent upgrade --check`（只比对，有更新退出 1）与 `dobuilder-agent upgrade`
+（下载 + SHA256 校验 + 解压，随后按提示用包内安装脚本替换并重启）。**主终端不远程替换
+二进制**：Linux 需要 sudo、Windows 运行中的 exe 不可覆盖，最后一步必须留在设备本机。
+
 有 `mismatch` / `ambiguous` 时分身区块顶部会提示数量，并指引运行
 `dobuilder-version check`。产物索引按凭据隔离缓存 5 分钟，20 秒的名额轮询不会重复打接口。
 
