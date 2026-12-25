@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, TargetPlatform;
 import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:flutter/material.dart';
 
@@ -129,6 +131,9 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
 
   /// 控制器代数；旧 tick 的异步结果不得回写或复位新控制器的在途标记。
   int _generation = 0;
+
+  /// 已到点并补跑过 tick 的倒计时目标；目标更新前不重复触发。
+  String? _countdownBoundaryKey;
 
   @override
   void initState() {
@@ -307,15 +312,18 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
     }
     _actionTimer?.cancel();
     _repaintTimer?.cancel();
+    _countdownBoundaryKey = null;
     _actionTimer = Timer.periodic(
       Duration(seconds: tick.intervalSeconds),
       (_) => unawaited(_runTick(tick)),
     );
     if (widget.binding.hasCountdown) {
       _repaintTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (!_paused && !_disposed) {
-          _controller.notifyStateChanged();
+        if (_paused || _disposed) {
+          return;
         }
+        _controller.notifyStateChanged();
+        _kickDueCountdown();
       });
     }
     // 卡片初值只来自插件动作（card.json 通常没有 onLoad），周期定时器要到
@@ -355,13 +363,74 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
     }
   }
 
+  /// 倒计时到点后立即补跑一次 tick，不把时段/状态切换拖到下一个周期。
+  ///
+  /// 倒计时文本由 Dart 每秒本地重算；但 `state.headline` 等字段仍来自插件
+  /// 动作结果，只在周期性 tick 时才更新。目标时刻一过就补跑，同一个已到点
+  /// 目标只触发一次，避免动作失败时每秒重试；目标刷新后自动重置。
+  void _kickDueCountdown() {
+    final tick = widget.binding.tick;
+    if (tick == null || _tickInFlight) {
+      return;
+    }
+    final due = _dueCountdownTargets(DateTime.now().millisecondsSinceEpoch);
+    if (due.isEmpty) {
+      _countdownBoundaryKey = null;
+      return;
+    }
+    due.sort();
+    final key = due.join(',');
+    if (key == _countdownBoundaryKey) {
+      return;
+    }
+    _countdownBoundaryKey = key;
+    unawaited(_runTick(tick));
+  }
+
+  /// 卡片里 `format: countdown` 绑定已到点的目标时刻（毫秒时间戳）。
+  List<int> _dueCountdownTargets(int nowMs) {
+    final document = widget.binding.card;
+    if (document == null) {
+      return const <int>[];
+    }
+    final due = <int>[];
+    void visit(PluginUiNode node) {
+      for (final value in node.props.values) {
+        if (value is! Map || value['format'] != 'countdown') {
+          continue;
+        }
+        final target = _controller.resolveBoundValue(value);
+        if (target is num && nowMs >= target.toInt()) {
+          due.add(target.toInt());
+        }
+      }
+      for (final child in node.children) {
+        visit(child);
+      }
+    }
+
+    visit(document.root);
+    return due;
+  }
+
+  /// 桌面端窗口失焦（inactive）时卡片仍可见，不能按移动端后台处理。
+  static bool get _desktopShell =>
+      defaultTargetPlatform == TargetPlatform.windows ||
+      defaultTargetPlatform == TargetPlatform.macOS ||
+      defaultTargetPlatform == TargetPlatform.linux;
+
+  static bool _lifecyclePauses(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive) {
+      return !_desktopShell;
+    }
+    return state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached;
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final paused =
-        state == AppLifecycleState.paused ||
-        state == AppLifecycleState.inactive ||
-        state == AppLifecycleState.detached ||
-        state == AppLifecycleState.hidden;
+    final paused = _lifecyclePauses(state);
     if (_paused == paused) {
       return;
     }
@@ -391,6 +460,7 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
     _repaintTimer?.cancel();
     _actionTimer = null;
     _repaintTimer = null;
+    _countdownBoundaryKey = null;
     _carryOverState = Map<String, Object?>.from(_controller.state);
     _controller.dispose();
     _generation++;

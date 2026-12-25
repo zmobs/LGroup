@@ -11,9 +11,12 @@ import 'package:lgroup_app_kit/modules/dashboard/presentation/dashboard_card_ui.
 import 'package:lgroup_app_kit/modules/dashboard/presentation/dashboard_manager_dialog.dart';
 import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
 import 'package:lgroup_app_kit/modules/task/scheduler/task_scheduler.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
 import 'package:lgroup_module_core/lgroup_module_core.dart'
     show DashboardPanelPrefs, DashboardPanelStore;
 import 'package:lgroup_plugin_core/plugin_core.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -110,6 +113,27 @@ class _FakeSource implements DashboardDataSource {
           updatedAt: DateTime.now(),
         ),
       },
+    );
+  }
+}
+
+/// 倒计时卡片用的假定时动作执行器：每次调用返回当前 [headline] 与 [switchAt]。
+class _TickDispatcher implements PluginActionDispatcher {
+  _TickDispatcher({required this.switchAt});
+
+  int calls = 0;
+  String headline = '高峰时段';
+  int Function() switchAt;
+
+  @override
+  Future<PluginActionResult> dispatch(
+    String action,
+    Map<String, Object?> params, {
+    PluginActionReporter? reporter,
+  }) async {
+    calls++;
+    return PluginActionResult(
+      state: <String, Object?>{'headline': headline, 'switchAt': switchAt()},
     );
   }
 }
@@ -420,5 +444,169 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(readyChecks, greaterThan(before));
+  });
+
+  testWidgets('倒计时到点后立即补跑 tick，不等下一个周期', (tester) async {
+    final panel = _panel('dsl_tick_boundary');
+    final service = _service(panel, scheduler);
+    await service.load();
+
+    final dispatcher = _TickDispatcher(
+      switchAt: () => DateTime.now().millisecondsSinceEpoch - 1000,
+    );
+    final card = _document(<String, Object?>{
+      'type': 'column',
+      'children': <Object?>[
+        <String, Object?>{
+          'type': 'status',
+          'text': <String, Object?>{'bind': 'state.headline'},
+          'transition': 'fade',
+        },
+        <String, Object?>{
+          'type': 'text',
+          'text': <String, Object?>{
+            'bind': 'state.switchAt',
+            'format': 'countdown',
+          },
+        },
+      ],
+    });
+    DashboardCardRegistry.registerDsl(
+      panel.id,
+      DashboardCardUiBinding(
+        pluginId: 'fake',
+        card: card,
+        dispatcher: dispatcher,
+        tick: const PluginDashboardTick(action: 'status', intervalSeconds: 30),
+      ),
+    );
+
+    await _pumpCard(tester, panel: panel, service: service, compact: true);
+    await tester.pump();
+    expect(dispatcher.calls, 1);
+    expect(find.text('高峰时段'), findsOneWidget);
+
+    // 目标时刻已过：下一秒的重绘应补跑 tick 拿到新时段，而不是等 30 秒周期。
+    dispatcher.headline = '空闲时段';
+    dispatcher.switchAt = () =>
+        DateTime.now().add(const Duration(hours: 1)).millisecondsSinceEpoch;
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(dispatcher.calls, 2);
+    expect(find.text('空闲时段'), findsOneWidget);
+    expect(find.text('高峰时段'), findsNothing);
+  });
+
+  testWidgets('桌面窗口失焦（inactive）时定时动作继续运行', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    try {
+      final panel = _panel('dsl_tick_desktop_inactive');
+      final service = _service(panel, scheduler);
+      await service.load();
+
+      final dispatcher = _TickDispatcher(
+        switchAt: () =>
+            DateTime.now().add(const Duration(hours: 1)).millisecondsSinceEpoch,
+      );
+      final card = _document(<String, Object?>{
+        'type': 'column',
+        'children': <Object?>[
+          <String, Object?>{
+            'type': 'status',
+            'text': <String, Object?>{'bind': 'state.headline'},
+            'transition': 'fade',
+          },
+        ],
+      });
+      DashboardCardRegistry.registerDsl(
+        panel.id,
+        DashboardCardUiBinding(
+          pluginId: 'fake',
+          card: card,
+          dispatcher: dispatcher,
+          tick: const PluginDashboardTick(
+            action: 'status',
+            intervalSeconds: 30,
+          ),
+        ),
+      );
+
+      await _pumpCard(tester, panel: panel, service: service, compact: true);
+      await tester.pump();
+      expect(dispatcher.calls, 1);
+
+      // Windows 上可见但未聚焦的窗口即 inactive，卡片仍可见，不能停表。
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      dispatcher.headline = '空闲时段';
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(dispatcher.calls, 2);
+      expect(find.text('空闲时段'), findsOneWidget);
+      expect(find.text('高峰时段'), findsNothing);
+    } finally {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets('移动端切到 inactive 时暂停定时动作，恢复后补跑', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    try {
+      final panel = _panel('dsl_tick_mobile_inactive');
+      final service = _service(panel, scheduler);
+      await service.load();
+
+      final dispatcher = _TickDispatcher(
+        switchAt: () =>
+            DateTime.now().add(const Duration(hours: 1)).millisecondsSinceEpoch,
+      );
+      final card = _document(<String, Object?>{
+        'type': 'column',
+        'children': <Object?>[
+          <String, Object?>{
+            'type': 'status',
+            'text': <String, Object?>{'bind': 'state.headline'},
+          },
+        ],
+      });
+      DashboardCardRegistry.registerDsl(
+        panel.id,
+        DashboardCardUiBinding(
+          pluginId: 'fake',
+          card: card,
+          dispatcher: dispatcher,
+          tick: const PluginDashboardTick(
+            action: 'status',
+            intervalSeconds: 30,
+          ),
+        ),
+      );
+
+      await _pumpCard(tester, panel: panel, service: service, compact: true);
+      await tester.pump();
+      expect(dispatcher.calls, 1);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      dispatcher.headline = '空闲时段';
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pump();
+      expect(dispatcher.calls, 1);
+      expect(find.text('高峰时段'), findsOneWidget);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(dispatcher.calls, 2);
+      expect(find.text('空闲时段'), findsOneWidget);
+    } finally {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 }
