@@ -55,6 +55,9 @@ class _AppDetailDialogState extends State<AppDetailDialog> {
   bool _busy = false;
   AppInstallerConfig _config = const AppInstallerConfig();
 
+  /// 下载 dmg / pkg 后交给系统安装器；URL 与参数都来自应用定义。
+  final SystemAppInstaller _systemInstaller = SystemAppInstaller();
+
   AppDefinition get _definition => widget.entry.definition;
 
   AppEntryState get _state => AppEntryState.resolve(
@@ -74,6 +77,19 @@ class _AppDetailDialogState extends State<AppDetailDialog> {
     return key == null
         ? const <AppInstallChannel>[]
         : widget.entry.app.installChannelsFor(key);
+  }
+
+  /// 可「下载后交给系统安装器」的来源（dmg / pkg）；zip / tar.gz 走便携安装。
+  List<AppInstallSource> get _downloadable {
+    final catalog = widget.catalog;
+    if (catalog == null) {
+      return const <AppInstallSource>[];
+    }
+    return _systemInstaller.downloadableSources(
+      _definition,
+      platform: catalog.hostPlatform,
+      arch: catalog.hostArch,
+    );
   }
 
   @override
@@ -227,12 +243,81 @@ class _AppDetailDialogState extends State<AppDetailDialog> {
       await _installViaChannel(channels.first);
       return;
     }
+    final downloadable = _downloadable;
+    if (downloadable.isNotEmpty) {
+      await _installDownloaded(downloadable.first);
+      return;
+    }
     if (_config.installerPath.isNotEmpty) {
       await _installArchived();
       return;
     }
     if (mounted) {
       context.showAppMessage('这个应用需要手动安装，请查看使用说明');
+    }
+  }
+
+  /// 下载定义里声明的系统安装包（dmg / pkg），复核 sha256 后交给系统安装器。
+  Future<void> _installDownloaded(AppInstallSource source) async {
+    if (_busy) {
+      return;
+    }
+    final platformKey = _hostKey;
+    final artifact = source.artifact;
+    if (platformKey == null ||
+        artifact == null ||
+        artifact.url.isEmpty && artifact.mirrors.isEmpty) {
+      context.showAppError('当前系统没有可用的下载来源');
+      return;
+    }
+    final confirmed = await showAppConfirm(
+      context,
+      title: '下载安装 ${_definition.name}？',
+      message:
+          '将从官方地址下载并复核 sha256：\n\n'
+          '${artifact.urls.first}\n\n'
+          'sha256：${artifact.sha256}\n\n'
+          '下载完成后交给系统安装器执行，可能需要管理员授权；'
+          '安装结果以重新检测到的状态为准。',
+      actionLabel: '下载安装',
+    );
+    if (!confirmed || !mounted) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final result = await _systemInstaller.install(
+        _definition,
+        source,
+        platformKey: platformKey,
+      );
+      if (!mounted) {
+        return;
+      }
+      if (result.ok) {
+        context.showAppMessage('已安装 ${_definition.name}');
+        await _afterChanged();
+      } else {
+        context.showAppError('安装失败：${result.message}');
+      }
+    } on SystemInstallException catch (error) {
+      if (mounted) {
+        context.showAppError('安装失败：${error.message}');
+      }
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        _logTag,
+        '下载安装 ${_definition.id} 失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) {
+        context.showAppError('安装失败：$error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
     }
   }
 
@@ -801,12 +886,18 @@ class _AppDetailDialogState extends State<AppDetailDialog> {
       ];
     }
     final channels = _channels;
-    if (channels.isNotEmpty) {
+    final downloadable = _downloadable;
+    if (channels.isNotEmpty || downloadable.isNotEmpty) {
       return <Widget>[
         for (final channel in channels)
           OutlinedButton(
             onPressed: busy ? null : () => _installViaChannel(channel),
             child: Text(channel.label),
+          ),
+        for (final source in downloadable)
+          OutlinedButton(
+            onPressed: busy ? null : () => _installDownloaded(source),
+            child: Text(source.displayLabel, overflow: TextOverflow.ellipsis),
           ),
         OutlinedButton(
           onPressed: busy ? null : _refreshStatus,

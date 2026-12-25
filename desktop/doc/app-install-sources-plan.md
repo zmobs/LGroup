@@ -95,6 +95,14 @@
   `managedAppView` 已改为从 `resolvedInstallSources` 投影，因此这两处无需改动即
   自动兼容新旧两种定义（`desktop/.../app_detail_dialog.dart`、
   `core/app_kit/.../app_advanced_settings_panel.dart`）。
+- **本机下载安装**：新增 `core/app_core/lib/src/system_app_installer.dart`
+  （`SystemAppInstaller`）——按定义里的 `archive` 来源下载（镜像依次回退、30s 超时）
+  → 复核 sha256 → 写入临时文件（扩展名取自 `format`）→ `InstallerRegistry`
+  里对应平台的 handler 执行；只接受非便携产物（dmg / pkg），URL 与参数都来自定义，
+  没有「跳过校验」开关。应用详情页在包管理器渠道之后追加「下载安装」按钮，确认弹窗
+  展示完整 URL 与 sha256，成功后重新检测状态。
+- 测试：`core/app_core/test/system_app_installer_test.dart`（下载→校验→交给 handler、
+  sha256 不符拒绝且不调用安装器、便携产物与缺失 handler 拒绝、来源按平台/架构过滤）。
 - 测试：`core/app_core/test/app_install_sources_test.dart` 与
   `lg-server/test/apps.test.ts`（dmg 产物、script 拒绝、托管 dmg 拒绝、
   来源单独存在即可满足校验）。
@@ -118,8 +126,5 @@ cd lg-server && npm run typecheck && node --import ./test/ts_register.mjs --test
    `InstallerRegistry.resolve` 固定 handler，保持「模型不能传 URL / 命令」这条红线。
 2. **定义落地**：给 Deskflow 补 macos x64 / arm64 两条 dmg 来源，即可覆盖
    Intel 与 Apple Silicon（当前只有 brew，且 brew 的 cask/formula 名称仍需核对）。
-   需要先拿到两个 dmg 的 sha256 与 size，不能凭 URL 猜。
-3. **本机下载安装 dmg / pkg**：现在 dmg 只能在「高级设置」归档本机文件；要支持
-   「点一下从 URL 下载并交给系统安装器」，需要一条 `download → sha256 → InstallerRegistry`
-   的本机路径（复用 `MacDmgInstaller.run`），仍然只走定义里的 URL、不接受模型传参。
-   做完之后应用详情页就能给 `archive` 来源直接出「下载安装」按钮。
+   需要先拿到两个 dmg 的 sha256 与 size，不能凭 URL 猜；拿到后可以直接在管理台
+   「下载来源」里填，或写进 `desktop/config/apps/deskflow.json` 的 `installSources`。

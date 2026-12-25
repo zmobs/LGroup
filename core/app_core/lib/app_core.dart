@@ -29,6 +29,7 @@ export 'src/launch_targets.dart';
 export 'src/managed_app.dart';
 export 'src/portable_app_executor.dart';
 export 'src/portable_app_installer.dart';
+export 'src/system_app_installer.dart';
 export 'src/system_power.dart';
 export 'src/system_power_permission.dart';
 export 'src/user_manifest.dart';
