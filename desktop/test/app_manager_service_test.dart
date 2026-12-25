@@ -129,6 +129,35 @@ void main() {
       app.platforms.keys,
       containsAll(<String>[AppPlatforms.win64, AppPlatforms.mac64]),
     );
+    final npm = app.installChannels
+        .where((channel) => channel.id == 'npm')
+        .toList();
+    expect(npm, hasLength(1));
+    expect(npm.single.commandFor(AppPlatforms.win64), <String>[
+      'npm.cmd',
+      'install',
+      '-g',
+      '@tencent-ai/codebuddy-code',
+    ]);
+    expect(npm.single.commandFor(AppPlatforms.mac64), <String>[
+      'npm',
+      'install',
+      '-g',
+      '@tencent-ai/codebuddy-code',
+    ]);
+  });
+
+  test('桌面应用 Windows 声明 winget 在线渠道', () {
+    final catalog = testCatalog();
+    for (final id in <String>['wechat', 'trae_ide']) {
+      final app = catalog.firstWhere((item) => item.id == id);
+      expect(app.managedInstall, isTrue, reason: '$id 应可在线安装');
+      expect(
+        app.installChannelsFor(AppPlatforms.win64).map((channel) => channel.id),
+        <String>['winget'],
+        reason: '$id 的 Windows 渠道',
+      );
+    }
   });
 
   test('应用目录包含 Cloudflare Wrangler，并声明 npm 在线渠道', () {
@@ -221,7 +250,7 @@ void main() {
     );
   });
 
-  test('应用目录包含 Qoder CN，声明智能应用、官方脚本渠道与远程会话动作', () {
+  test('应用目录包含 Qoder CN，声明智能应用、winget/官方脚本渠道与远程会话动作', () {
     final app = testCatalog().firstWhere((item) => item.id == 'qodercn');
     expect(app.name, 'Qoder CN');
     expect(app.kind, AppKind.smart);
@@ -239,7 +268,7 @@ void main() {
     expect(script, hasLength(1));
     expect(
       app.installChannelsFor(AppPlatforms.win64).map((channel) => channel.id),
-      <String>['script'],
+      <String>['winget', 'script'],
     );
     expect(
       app.installChannelsFor(AppPlatforms.mac64).map((channel) => channel.id),

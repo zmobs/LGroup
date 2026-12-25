@@ -2,8 +2,8 @@
   "id": "wechat",
   "version": "1.0.0",
   "name": "微信",
-  "description": "腾讯微信桌面版；LGroup 只负责检测与启动，不读取聊天内容，也不代管安装。打开动作通过 app.open 暴露，模型只能选应用 id。",
-  "instructions": "## 安装\n\n- 从微信官网安装桌面版；LGroup 不代管安装包，只做检测与启动。\n\n## 使用\n\n- 「打开微信」走受控的 `app.open`，模型只能选应用 id，不能传路径或命令。\n- LGroup 不读取聊天内容，也不注入或自动化微信操作。",
+  "description": "腾讯微信桌面版；LGroup 负责检测、Windows 在线安装与启动，不读取聊天内容。打开动作通过 app.open 暴露，模型只能选应用 id。",
+  "instructions": "## 安装\n\n- Windows 可用 `winget install --id Tencent.WeChat -e` 在线安装；其它情况从微信官网安装桌面版。\n\n## 使用\n\n- 「打开微信」走受控的 `app.open`，模型只能选应用 id，不能传路径或命令。\n- LGroup 不读取聊天内容，也不注入或自动化微信操作。",
   "source": "builtin",
   "license": "Proprietary",
   "licenseUrl": "",
@@ -27,9 +27,19 @@
       "processName": "WeChat"
     }
   },
-  "installChannels": [],
+  "installChannels": [
+    {
+      "channel": "winget",
+      "packageId": "Tencent.WeChat",
+      "platforms": [
+        "windows"
+      ],
+      "label": "winget 安装",
+      "description": "调用 Windows 包管理器安装微信，需要本机已装 App Installer（winget）；写入系统目录，可能需要管理员权限。"
+    }
+  ],
   "launchable": true,
-  "managedInstall": false,
+  "managedInstall": true,
   "capabilityPack": "",
   "launch": {},
   "runtimeDefaults": {}

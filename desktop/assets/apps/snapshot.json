@@ -513,7 +513,7 @@
       "description": "Qoder 中国的命令行编码智能体（qodercn / qoderclicn）；支持 -p 非交互模式与 JSON 输出，这里负责检测、安装与受控调用。",
       "source": "builtin",
       "kind": "smart",
-      "instructions": "## 安装\n\n- 使用 Qoder CN 官方安装脚本：Windows `irm https://static.qoder.com.cn/qoder-cli-cn/install.ps1 | iex`，macOS `curl -fsSL https://static.qoder.com.cn/qoder-cli-cn/install.sh | bash`。\n- 首次运行 `qodercn` 按提示完成登录；也可用环境变量 `QODERCN_PERSONAL_ACCESS_TOKEN` 或 `QODERCN_SERVICE_ACCOUNT_KEY` 认证。\n\n## 使用\n\n- `qodercn.run` 以 `-p --output-format json --permission-mode dont_ask` 执行受控任务，只接受任务指令、只读工具集与可选模型；不能传路径或任意开关。\n- 需要续接会话时，在「应用」页打开运行选项；工作目录只能由本机 owner 或协作工程设置，模型不能传路径。",
+      "instructions": "## 安装\n\n- Windows 可用 `winget install --id Alibaba.QoderCLI.CN -e`，或用官方脚本：Windows `irm https://static.qoder.com.cn/qoder-cli-cn/install.ps1 | iex`，macOS `curl -fsSL https://static.qoder.com.cn/qoder-cli-cn/install.sh | bash`。\n- 首次运行 `qodercn` 按提示完成登录；也可用环境变量 `QODERCN_PERSONAL_ACCESS_TOKEN` 或 `QODERCN_SERVICE_ACCOUNT_KEY` 认证。\n\n## 使用\n\n- `qodercn.run` 以 `-p --output-format json --permission-mode dont_ask` 执行受控任务，只接受任务指令、只读工具集与可选模型；不能传路径或任意开关。\n- 需要续接会话时，在「应用」页打开运行选项；工作目录只能由本机 owner 或协作工程设置，模型不能传路径。",
       "upstream": "",
       "dependencies": [],
       "artifacts": [],
@@ -535,7 +535,17 @@
           "processName": "qoderclicn"
         }
       },
-      "installChannels": [],
+      "installChannels": [
+        {
+          "channel": "winget",
+          "packageId": "Alibaba.QoderCLI.CN",
+          "platforms": [
+            "windows"
+          ],
+          "label": "winget 安装",
+          "description": "调用 Windows 包管理器安装 Qoder CN CLI（portable zip），需要本机已装 App Installer（winget）。"
+        }
+      ],
       "launchable": false,
       "managedInstall": true,
       "capabilityPack": "qodercn",
@@ -613,10 +623,10 @@
       "id": "trae_ide",
       "version": "1.0.0",
       "name": "Trae CN（IDE）",
-      "description": "字节 Trae CN 桌面 IDE；LGroup 只负责检测与打开，不参与其内置 Agent 的调用。",
+      "description": "字节 Trae CN 桌面 IDE；LGroup 负责检测、在线安装与打开，不参与其内置 Agent 的调用。",
       "source": "builtin",
       "kind": "ordinary",
-      "instructions": "## 安装\n\n- 从 Trae 官网安装桌面端；LGroup 只检测与启动，不代管安装。\n\n## 使用\n\n- 「打开」走受控 `app.open`；IDE 内置的 Agent 与 `traecli` 是两条产品线，不能当作同一个智能体。\n- 需要非交互任务时，请另装 TRAE CLI（traecli）。",
+      "instructions": "## 安装\n\n- Windows 可用 `winget install --id ByteDance.Trae.CN -e` 在线安装；其它情况从 Trae 官网安装桌面端。\n\n## 使用\n\n- 「打开」走受控 `app.open`；IDE 内置的 Agent 与 `traecli` 是两条产品线，不能当作同一个智能体。\n- 需要非交互任务时，请另装 TRAE CLI（traecli）。",
       "upstream": "",
       "dependencies": [],
       "artifacts": [],
@@ -639,9 +649,19 @@
           "processName": ""
         }
       },
-      "installChannels": [],
+      "installChannels": [
+        {
+          "channel": "winget",
+          "packageId": "ByteDance.Trae.CN",
+          "platforms": [
+            "windows"
+          ],
+          "label": "winget 安装",
+          "description": "调用 Windows 包管理器安装 Trae CN，需要本机已装 App Installer（winget）。"
+        }
+      ],
       "launchable": true,
-      "managedInstall": false,
+      "managedInstall": true,
       "capabilityPack": "",
       "launch": {
         "executable": "",
@@ -710,10 +730,10 @@
       "id": "wechat",
       "version": "1.0.0",
       "name": "微信",
-      "description": "腾讯微信桌面版；LGroup 只负责检测与启动，不读取聊天内容，也不代管安装。打开动作通过 app.open 暴露，模型只能选应用 id。",
+      "description": "腾讯微信桌面版；LGroup 负责检测、Windows 在线安装与启动，不读取聊天内容。打开动作通过 app.open 暴露，模型只能选应用 id。",
       "source": "builtin",
       "kind": "ordinary",
-      "instructions": "## 安装\n\n- 从微信官网安装桌面版；LGroup 不代管安装包，只做检测与启动。\n\n## 使用\n\n- 「打开微信」走受控的 `app.open`，模型只能选应用 id，不能传路径或命令。\n- LGroup 不读取聊天内容，也不注入或自动化微信操作。",
+      "instructions": "## 安装\n\n- Windows 可用 `winget install --id Tencent.WeChat -e` 在线安装；其它情况从微信官网安装桌面版。\n\n## 使用\n\n- 「打开微信」走受控的 `app.open`，模型只能选应用 id，不能传路径或命令。\n- LGroup 不读取聊天内容，也不注入或自动化微信操作。",
       "upstream": "",
       "dependencies": [],
       "artifacts": [],
@@ -736,9 +756,19 @@
           "processName": "WeChat"
         }
       },
-      "installChannels": [],
+      "installChannels": [
+        {
+          "channel": "winget",
+          "packageId": "Tencent.WeChat",
+          "platforms": [
+            "windows"
+          ],
+          "label": "winget 安装",
+          "description": "调用 Windows 包管理器安装微信，需要本机已装 App Installer（winget）；写入系统目录，可能需要管理员权限。"
+        }
+      ],
       "launchable": true,
-      "managedInstall": false,
+      "managedInstall": true,
       "capabilityPack": "",
       "launch": {
         "executable": "",
@@ -759,7 +789,7 @@
       "description": "AI 工作台，命令行入口 codebuddy / cbc；这里管安装与运行选项。「打开 WorkBuddy」走受控的 app.open，下任务走受控的 app.invoke。",
       "source": "builtin",
       "kind": "smart",
-      "instructions": "## 安装\n\n- 从 WorkBuddy 官方渠道安装桌面端；LGroup 只检测本机安装位置，不代管安装包。\n- 命令行入口为 `codebuddy` / `cbc`，首次使用先完成账号登录。\n\n## 使用\n\n- 「打开 WorkBuddy」走受控的 `app.open`，只接受应用 id。\n- 下发任务走 `workbuddy.run`，默认只读工具集；`-y` 与 `--resume` 只能由本机 owner 在「应用」页运行选项里打开。\n- 工作目录可在「应用」页设置，模型不能传路径。",
+      "instructions": "## 安装\n\n- 需要 WorkBuddy 桌面端时，从官方渠道安装桌面端；LGroup 只检测本机安装位置，不代管桌面端安装包。\n- 只需要命令行（`workbuddy.run` 用的就是它）时，可在线安装官方 npm 包：`npm install -g @tencent-ai/codebuddy-code`（需本机已装 Node.js）。\n- 命令行入口为 `codebuddy` / `cbc`，首次使用先完成账号登录。\n\n## 使用\n\n- 「打开 WorkBuddy」走受控的 `app.open`，只接受应用 id。\n- 下发任务走 `workbuddy.run`，默认只读工具集；`-y` 与 `--resume` 只能由本机 owner 在「应用」页运行选项里打开。\n- 工作目录可在「应用」页设置，模型不能传路径。",
       "upstream": "",
       "dependencies": [],
       "artifacts": [],
@@ -785,9 +815,28 @@
           "processName": "WorkBuddy"
         }
       },
-      "installChannels": [],
+      "installChannels": [
+        {
+          "channel": "npm",
+          "packageId": "@tencent-ai/codebuddy-code",
+          "platforms": [
+            "windows"
+          ],
+          "label": "npm 安装（CLI）",
+          "description": "npm 全局安装 CodeBuddy CLI（codebuddy / cbc），需要本机已装 Node.js；只装命令行，不包含 WorkBuddy 桌面端。"
+        },
+        {
+          "channel": "npm",
+          "packageId": "@tencent-ai/codebuddy-code",
+          "platforms": [
+            "macos"
+          ],
+          "label": "npm 安装（CLI）",
+          "description": "npm 全局安装 CodeBuddy CLI（codebuddy / cbc），需要本机已装 Node.js；只装命令行，不包含 WorkBuddy 桌面端。"
+        }
+      ],
       "launchable": true,
-      "managedInstall": false,
+      "managedInstall": true,
       "capabilityPack": "workbuddy",
       "launch": {
         "executable": "",

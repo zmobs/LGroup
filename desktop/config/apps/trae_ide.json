@@ -2,8 +2,8 @@
   "id": "trae_ide",
   "version": "1.0.0",
   "name": "Trae CN（IDE）",
-  "description": "字节 Trae CN 桌面 IDE；LGroup 只负责检测与打开，不参与其内置 Agent 的调用。",
-  "instructions": "## 安装\n\n- 从 Trae 官网安装桌面端；LGroup 只检测与启动，不代管安装。\n\n## 使用\n\n- 「打开」走受控 `app.open`；IDE 内置的 Agent 与 `traecli` 是两条产品线，不能当作同一个智能体。\n- 需要非交互任务时，请另装 TRAE CLI（traecli）。",
+  "description": "字节 Trae CN 桌面 IDE；LGroup 负责检测、在线安装与打开，不参与其内置 Agent 的调用。",
+  "instructions": "## 安装\n\n- Windows 可用 `winget install --id ByteDance.Trae.CN -e` 在线安装；其它情况从 Trae 官网安装桌面端。\n\n## 使用\n\n- 「打开」走受控 `app.open`；IDE 内置的 Agent 与 `traecli` 是两条产品线，不能当作同一个智能体。\n- 需要非交互任务时，请另装 TRAE CLI（traecli）。",
   "source": "builtin",
   "kind": "ordinary",
   "license": "Proprietary",
@@ -29,9 +29,19 @@
       "pathCommand": "trae"
     }
   },
-  "installChannels": [],
+  "installChannels": [
+    {
+      "channel": "winget",
+      "packageId": "ByteDance.Trae.CN",
+      "platforms": [
+        "windows"
+      ],
+      "label": "winget 安装",
+      "description": "调用 Windows 包管理器安装 Trae CN，需要本机已装 App Installer（winget）。"
+    }
+  ],
   "launchable": true,
-  "managedInstall": false,
+  "managedInstall": true,
   "capabilityPack": "",
   "launch": {},
   "runtimeDefaults": {},

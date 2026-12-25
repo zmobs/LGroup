@@ -9,18 +9,32 @@ import 'support/catalog_fixture.dart';
 void main() {
   final apps = catalogFixture();
 
-  test('应用目录 id 唯一，微信与 WorkBuddy 可启动但不代管安装', () {
+  test('应用目录 id 唯一，微信可启动并声明 winget 渠道、WorkBuddy 声明 npm 渠道', () {
     final ids = apps.map((app) => app.id).toList();
     expect(ids.toSet(), hasLength(ids.length));
     final wechat = AppCatalog.findApp(apps, 'wechat');
     expect(wechat, isNotNull);
     expect(wechat!.launchable, isTrue);
-    expect(wechat.managedInstall, isFalse);
+    expect(wechat.managedInstall, isTrue);
+    expect(wechat.installChannels.map((channel) => channel.id), <String>[
+      'winget',
+    ]);
     // WorkBuddy 的「打开」是聊天室里最常见的意图之一，必须能落到 app.open；
     // 否则模型只能硬凑 app.invoke → workbuddy.run，然后因为缺 instruction 失败。
     final workbuddy = AppCatalog.findApp(apps, 'workbuddy');
     expect(workbuddy, isNotNull);
     expect(workbuddy!.launchable, isTrue);
+    // 官方 CLI 以 npm 包分发，在线安装即可让 workbuddy.run 可用。
+    expect(workbuddy.managedInstall, isTrue);
+    expect(workbuddy.installChannels.map((channel) => channel.id), <String>[
+      'npm',
+    ]);
+    expect(
+      workbuddy
+          .installChannelsFor(AppPlatforms.win64)
+          .map((channel) => channel.id),
+      <String>['npm'],
+    );
   });
 
   test('只有显式适配远程应用会话的动作才能进入', () {
@@ -86,7 +100,9 @@ void main() {
     final wechat = AppCatalog.findApp(apps, 'wechat')!;
     expect(wechat.supportedPlatforms, <String>{'windows', 'macos'});
     final all = AppCatalog.supportedPlatforms(apps);
-    expect(all, containsAll(<String>['windows', 'macos', 'linux']));
+    // 目录只剩桌面应用：linux 只在无头执行端按动作平台判断，不进应用定义的 detect。
+    expect(all, containsAll(<String>['windows', 'macos']));
+    expect(all, isNot(contains('linux')));
     expect(AppCatalog.supportedPlatforms(const <ManagedApp>[]), isEmpty);
   });
 
