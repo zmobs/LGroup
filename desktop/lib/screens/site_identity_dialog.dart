@@ -483,6 +483,7 @@ class _SiteDraftDialog extends StatefulWidget {
 class _SiteDraftDialogState extends State<_SiteDraftDialog> {
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _originController = TextEditingController();
+  final FocusNode _originFocus = FocusNode();
   bool _requireConfirm = true;
   String _kind = VaultSiteKeyRepository.kindWeb;
   String? _error;
@@ -491,11 +492,45 @@ class _SiteDraftDialogState extends State<_SiteDraftDialog> {
   void dispose() {
     _nameController.dispose();
     _originController.dispose();
+    _originFocus.dispose();
     super.dispose();
   }
 
+  static bool _looksLikeUrl(String value) {
+    final lower = value.toLowerCase();
+    return lower.startsWith('http://') || lower.startsWith('https://');
+  }
+
+  /// 补全协议并归一成 Origin；不是 http(s) 地址时返回 null。
+  ///
+  /// 用户常直接写 `127.0.0.1:8080`：本机地址补 `http://`，其余补 `https://`。
+  static String? _normalizeOriginInput(String raw) {
+    var value = raw.trim();
+    if (value.isEmpty) {
+      return null;
+    }
+    if (!value.contains('://')) {
+      final lower = value.toLowerCase();
+      final isLoopback =
+          lower.startsWith('127.') ||
+          lower.startsWith('localhost') ||
+          lower.startsWith('[::1]') ||
+          lower.startsWith('::1');
+      value = '${isLoopback ? 'http' : 'https'}://$value';
+    }
+    final origin = VaultSiteKeyRepository.normalizeOrigin(value);
+    final uri = Uri.tryParse(origin);
+    if (uri == null || uri.host.isEmpty) {
+      return null;
+    }
+    if (uri.scheme != 'http' && uri.scheme != 'https') {
+      return null;
+    }
+    return origin;
+  }
+
   void _submit() {
-    final name = _nameController.text.trim();
+    var name = _nameController.text.trim();
     if (name.isEmpty) {
       setState(() => _error = '站点名称不能为空');
       return;
@@ -511,11 +546,24 @@ class _SiteDraftDialogState extends State<_SiteDraftDialog> {
       );
       return;
     }
-    final origin = VaultSiteKeyRepository.normalizeOrigin(
-      _originController.text,
-    );
-    if (!origin.startsWith('http://') && !origin.startsWith('https://')) {
-      setState(() => _error = '来源要写成 https://你的域名');
+    var rawOrigin = _originController.text.trim();
+    if (rawOrigin.isEmpty && _looksLikeUrl(name)) {
+      rawOrigin = name;
+      final host = VaultSiteKeyRepository.normalizeOrigin(name)
+          .replaceFirst(RegExp(r'^https?://'), '');
+      if (host.isNotEmpty) {
+        name = host;
+      }
+    }
+    if (rawOrigin.isEmpty) {
+      setState(() => _error = '请填写「站点来源」，例如 http://127.0.0.1:8080');
+      _originFocus.requestFocus();
+      return;
+    }
+    final origin = _normalizeOriginInput(rawOrigin);
+    if (origin == null) {
+      setState(() => _error = '来源要写成 http(s)://地址，例如 http://127.0.0.1:8080');
+      _originFocus.requestFocus();
       return;
     }
     Navigator.of(context).pop(
@@ -576,10 +624,11 @@ class _SiteDraftDialogState extends State<_SiteDraftDialog> {
               const SizedBox(height: AppSpacing.md),
               TextField(
                 controller: _originController,
+                focusNode: _originFocus,
                 decoration: const InputDecoration(
                   labelText: '站点来源',
                   hintText: 'https://book.laizutuan.com',
-                  helperText: '浏览器地址栏里的 Origin，不要带路径或结尾斜杠',
+                  helperText: '浏览器地址栏里的来源；本机调试可填 http://127.0.0.1:8080，不要带路径',
                   isDense: true,
                   border: OutlineInputBorder(),
                 ),
