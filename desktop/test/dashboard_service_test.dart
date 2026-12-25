@@ -399,8 +399,13 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('暂无实时信息面板，可在设置中管理展示'), findsOneWidget);
+    expect(find.text('暂无实时信息面板，点击选择要展示的面板'), findsOneWidget);
     expect(find.text('管理展示'), findsNothing);
+
+    // 空面板本身可点，直接打开顶部面板选择弹窗。
+    await tester.tap(find.text('暂无实时信息面板，点击选择要展示的面板'));
+    await tester.pumpAndSettle();
+    expect(find.text('选择顶部实时面板'), findsOneWidget);
   });
 
   testWidgets('grows with text scale so compact cards do not overflow', (
@@ -430,10 +435,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 108px × 1.5 = 162px；固定高度会让放大字号后的卡片纵向溢出。
+    // 116px × 1.5 = 174px；固定高度会让放大字号后的卡片纵向溢出。
     expect(
       tester.getSize(find.byType(DashboardHomePanel)).height,
-      closeTo(162, 0.1),
+      closeTo(174, 0.1),
     );
     expect(tester.takeException(), isNull);
   });

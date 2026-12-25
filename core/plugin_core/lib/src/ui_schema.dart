@@ -203,6 +203,7 @@ const Map<String, PluginComponentSpec> kPluginComponents =
 /// - `transition`：内容变化时的过渡（none/fade/slide，或对象形式）
 /// - `onTap` / `onLongPress`：所有节点可点击；`button` 用自己的 `onTap`
 /// - `disabledIf`：条件成立时点击不生效
+/// - `tooltip`：任意节点都可声明悬停提示，支持绑定动态 state
 const Set<String> kLayoutProps = <String>{
   'flex',
   'width',
@@ -212,6 +213,7 @@ const Set<String> kLayoutProps = <String>{
   'onTap',
   'onLongPress',
   'disabledIf',
+  'tooltip',
 };
 
 /// 会写入 `form.*` 的输入组件。

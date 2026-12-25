@@ -483,6 +483,17 @@ final class _UiParser {
       }
     }
     _checkTransition(map['transition'], childPath(path, 'transition'));
+    // 通用悬停提示：任意节点都可声明（卡片根节点常用来展示动态详情），
+    // button 自己的 tooltip 由组件规则单独校验。
+    if (!owned.contains('tooltip')) {
+      _checkStringOrBinding(
+        map,
+        'tooltip',
+        path,
+        maxRunes: 200,
+        itemTemplate: itemTemplate,
+      );
+    }
     if (owned.contains('padding')) {
       return;
     }

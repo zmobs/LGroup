@@ -79,7 +79,7 @@ class DashboardCardRegistry {
 
   /// 卡片外层的鼠标悬停提示：标题 + 描述。
   ///
-  /// 顶部实时面板只有 108px，卡片正文可能被截断；悬停时用 Tooltip 补全
+  /// 顶部实时面板只有 116px，卡片正文可能被截断；悬停时用 Tooltip 补全
   /// 面板标题与说明，桌面端（Windows / macOS / Linux）鼠标移入即触发。
   static Widget wrapWithTooltip({
     required DashboardPanel panel,

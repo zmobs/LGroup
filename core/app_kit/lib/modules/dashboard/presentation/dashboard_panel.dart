@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../../../core/design_tokens.dart';
 import '../domain/dashboard_panel.dart';
 import 'dashboard_card_registry.dart';
+import 'dashboard_manager_dialog.dart';
 import '../application/dashboard_service.dart';
 
 /// 快捷入口上方的主界面实时信息面板。
@@ -57,14 +60,14 @@ class _DashboardHomePanelState extends State<DashboardHomePanel> {
       listenable: _service,
       builder: (context, _) {
         final panels = _service.homePanels;
-        // 固定 108px 在系统放大字体后会挤爆卡片；按文字缩放比整体加高，
-        // 上限 1.5 倍，既保留紧凑观感又避免无障碍字号下溢出。
+        // 116px 是「标题行 + 紧凑正文」的最小高度预算；系统放大字体时再按
+        // 文字缩放比整体加高（上限 1.5 倍），避免无障碍字号下溢出。
         final textScale = MediaQuery.textScalerOf(context)
             .scale(1.0)
             .clamp(1.0, 1.5)
             .toDouble();
         return Container(
-          height: 108 * textScale,
+          height: 116 * textScale,
           padding: const EdgeInsets.fromLTRB(
             AppSpacing.md,
             AppSpacing.sm,
@@ -80,7 +83,10 @@ class _DashboardHomePanelState extends State<DashboardHomePanel> {
             ),
           ),
           child: panels.isEmpty
-              ? const _EmptyDashboard()
+              ? _EmptyDashboard(
+                  onManage: () =>
+                      unawaited(showDashboardManagerDialog(context, _service)),
+                )
               : Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -100,7 +106,11 @@ class _DashboardHomePanelState extends State<DashboardHomePanel> {
                                     : () =>
                                           widget.onOpenPanel!(panels[index].id),
                               )
-                            : const _EmptySlot(),
+                            : _EmptySlot(
+                                onManage: () => unawaited(
+                                  showDashboardManagerDialog(context, _service),
+                                ),
+                              ),
                       ),
                     ],
                   ],
@@ -112,37 +122,46 @@ class _DashboardHomePanelState extends State<DashboardHomePanel> {
 }
 
 class _EmptyDashboard extends StatelessWidget {
-  const _EmptyDashboard();
+  const _EmptyDashboard({required this.onManage});
+
+  final VoidCallback onManage;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Container(
-      decoration: BoxDecoration(
-        color: scheme.surface,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: scheme.outlineVariant.withValues(alpha: 0.35),
-        ),
-      ),
-      child: Center(
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.add_chart_outlined,
-              size: 15,
-              color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
+    return Material(
+      color: scheme.surface,
+      borderRadius: BorderRadius.circular(8),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onManage,
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: scheme.outlineVariant.withValues(alpha: 0.35),
             ),
-            const SizedBox(width: 6),
-            Text(
-              '暂无实时信息面板，可在设置中管理展示',
-              style: TextStyle(
-                fontSize: AppTextSizes.small,
-                color: scheme.onSurfaceVariant.withValues(alpha: 0.8),
-              ),
+          ),
+          child: Center(
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.add_chart_outlined,
+                  size: 15,
+                  color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  '暂无实时信息面板，点击选择要展示的面板',
+                  style: TextStyle(
+                    fontSize: AppTextSizes.small,
+                    color: scheme.onSurfaceVariant.withValues(alpha: 0.8),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -192,22 +211,37 @@ class _DashboardSlot extends StatelessWidget {
 }
 
 class _EmptySlot extends StatelessWidget {
-  const _EmptySlot();
+  const _EmptySlot({required this.onManage});
+
+  final VoidCallback onManage;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Container(
-      decoration: BoxDecoration(
-        color: scheme.surface.withValues(alpha: 0.45),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.3)),
-      ),
-      child: Center(
-        child: Icon(
-          Icons.add_chart_outlined,
-          size: 15,
-          color: scheme.onSurfaceVariant.withValues(alpha: 0.45),
+    return Material(
+      color: scheme.surface.withValues(alpha: 0.45),
+      borderRadius: BorderRadius.circular(8),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onManage,
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: scheme.outlineVariant.withValues(alpha: 0.3),
+            ),
+          ),
+          child: Center(
+            child: Tooltip(
+              message: '选择实时面板',
+              waitDuration: const Duration(milliseconds: 350),
+              child: Icon(
+                Icons.add_chart_outlined,
+                size: 15,
+                color: scheme.onSurfaceVariant.withValues(alpha: 0.45),
+              ),
+            ),
+          ),
         ),
       ),
     );

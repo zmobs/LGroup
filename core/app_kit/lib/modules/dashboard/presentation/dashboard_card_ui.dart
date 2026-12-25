@@ -124,6 +124,7 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
 
   Timer? _actionTimer;
   Timer? _repaintTimer;
+  Timer? _retryTimer;
   bool _tickInFlight = false;
   int _tickFailures = 0;
   bool _paused = false;
@@ -312,6 +313,7 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
     }
     _actionTimer?.cancel();
     _repaintTimer?.cancel();
+    _retryTimer?.cancel();
     _countdownBoundaryKey = null;
     _actionTimer = Timer.periodic(
       Duration(seconds: tick.intervalSeconds),
@@ -344,6 +346,11 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
       }
       if (result.ok) {
         _tickFailures = 0;
+        // 之前因连续失败退避时可能已经停掉周期定时器；恢复成功后重新挂上，
+        // 不能等用户重开页面才恢复自动刷新。
+        if (_actionTimer == null) {
+          _startTicks();
+        }
         return;
       }
       _tickFailures++;
@@ -353,14 +360,35 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
             '（连续 $_tickFailures 次）：${result.message ?? result.code ?? ''}',
       );
       if (_tickFailures >= 3) {
+        // 连续失败不永久停表：按 2×/4×… 退避重试（上限 5 分钟），
+        // 网络或服务恢复后自动回到正常周期。
         _actionTimer?.cancel();
         _actionTimer = null;
+        _scheduleRetry(tick);
       }
     } finally {
       if (generation == _generation) {
         _tickInFlight = false;
       }
     }
+  }
+
+  /// 连续失败后的退避重试：间隔从 2 倍周期开始翻倍，最长 5 分钟。
+  ///
+  /// 到点后重新走 [_startTicks]，成功一次即清零失败计数并恢复正常周期。
+  void _scheduleRetry(PluginDashboardTick tick) {
+    _retryTimer?.cancel();
+    var seconds = tick.intervalSeconds * 2;
+    for (var i = 3; i < _tickFailures && seconds < 300; i++) {
+      seconds *= 2;
+    }
+    seconds = seconds.clamp(1, 300);
+    _retryTimer = Timer(Duration(seconds: seconds), () {
+      if (_disposed) {
+        return;
+      }
+      _startTicks();
+    });
   }
 
   /// 倒计时到点后立即补跑一次 tick，不把时段/状态切换拖到下一个周期。
@@ -458,8 +486,10 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
     oldWidget.service.removeListener(_onServiceChanged);
     _actionTimer?.cancel();
     _repaintTimer?.cancel();
+    _retryTimer?.cancel();
     _actionTimer = null;
     _repaintTimer = null;
+    _retryTimer = null;
     _countdownBoundaryKey = null;
     _carryOverState = Map<String, Object?>.from(_controller.state);
     _controller.dispose();
@@ -486,6 +516,7 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
     WidgetsBinding.instance.removeObserver(this);
     _actionTimer?.cancel();
     _repaintTimer?.cancel();
+    _retryTimer?.cancel();
     widget.service.removeListener(_onServiceChanged);
     _controller.dispose();
     _disposeDispatcher();
@@ -519,43 +550,71 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
           ),
         );
         final error = _controller.error;
-        if (error != null && error.trim().isNotEmpty) {
+        final hasError = error != null && error.trim().isNotEmpty;
+        if (hasError) {
           final errorColor = Theme.of(context).colorScheme.error;
-          content = Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              content,
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                child: Row(
-                  children: [
-                    Icon(
+          if (widget.compact) {
+            // 紧凑槽位只有约 92px，追加整行错误会把卡片顶出可视区并被裁掉。
+            // 改成右上角小徽标 + Tooltip，既不占布局又能看到失败原因。
+            content = Stack(
+              children: [
+                content,
+                Positioned(
+                  top: 2,
+                  right: 2,
+                  child: Tooltip(
+                    message: error,
+                    waitDuration: const Duration(milliseconds: 200),
+                    child: Icon(
                       Icons.error_outline_rounded,
                       size: 14,
                       color: errorColor,
                     ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        error,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: AppTextSizes.small,
-                          color: errorColor,
+                  ),
+                ),
+              ],
+            );
+          } else {
+            content = Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                content,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.error_outline_rounded,
+                        size: 14,
+                        color: errorColor,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          error,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: AppTextSizes.small,
+                            color: errorColor,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-            ],
-          );
+              ],
+            );
+          }
         }
         if (background == null) {
           // 卡片内容超出槽位时裁掉，不让文字溢到相邻卡片上。
-          return ClipRect(child: content);
+          return Tooltip(
+            message: _tooltipMessage(document),
+            waitDuration: const Duration(milliseconds: 350),
+            child: ClipRect(child: content),
+          );
         }
         if (background.a < 1) {
           // 半透明底色叠在宿主卡片表面上时，用一层同色渐变做出轻微的光泽，
@@ -564,27 +623,53 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
               ? 1.0
               : background.a * 1.35;
           final weakAlpha = background.a * 0.7;
-          return ClipRect(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: <Color>[
-                    background.withValues(alpha: strongAlpha),
-                    background.withValues(alpha: weakAlpha),
-                  ],
+          return Tooltip(
+            message: _tooltipMessage(document),
+            waitDuration: const Duration(milliseconds: 350),
+            child: ClipRect(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: <Color>[
+                      background.withValues(alpha: strongAlpha),
+                      background.withValues(alpha: weakAlpha),
+                    ],
+                  ),
                 ),
+                child: content,
               ),
-              child: content,
             ),
           );
         }
-        return ClipRect(
-          child: ColoredBox(color: background, child: content),
+        return Tooltip(
+          message: _tooltipMessage(document),
+          waitDuration: const Duration(milliseconds: 350),
+          child: ClipRect(
+            child: ColoredBox(color: background, child: content),
+          ),
         );
       },
     );
+  }
+
+  /// 卡片悬停提示：优先用卡片根节点声明的 `tooltip`（可绑定动态 state，
+  /// 例如当前时段与切换时间），没声明时回落到面板标题 + 描述。
+  String _tooltipMessage(PluginUiDocument document) {
+    final resolved =
+        _controller
+            .resolveNodeValue(document.root.props['tooltip'])
+            ?.toString()
+            .trim() ??
+        '';
+    if (resolved.isNotEmpty) {
+      return resolved;
+    }
+    final description = widget.panel.description.trim();
+    return description.isEmpty
+        ? widget.panel.title
+        : '${widget.panel.title}\n$description';
   }
 }
 

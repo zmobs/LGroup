@@ -234,7 +234,7 @@ _mottoFallbackCard = _parseBuiltinCard('motto-fallback', <String, Object?>{
           },
         ],
       },
-      // 顶部紧凑槽位（108px）：标题行放不下，正文与编辑按钮并排，
+      // 顶部紧凑槽位（116px，旧版按 108px 设计）：标题行放不下，正文与编辑按钮并排，
       // 整块在槽位里居中。
       <String, Object?>{
         'type': 'column',

@@ -138,6 +138,37 @@ class _TickDispatcher implements PluginActionDispatcher {
   }
 }
 
+class _FlakyDispatcher implements PluginActionDispatcher {
+  int calls = 0;
+  bool failing = true;
+
+  @override
+  Future<PluginActionResult> dispatch(
+    String action,
+    Map<String, Object?> params, {
+    PluginActionReporter? reporter,
+  }) async {
+    calls++;
+    if (failing) {
+      return PluginActionResult.failure('离线');
+    }
+    return const PluginActionResult(
+      state: <String, Object?>{'headline': '已恢复'},
+    );
+  }
+}
+
+class _DetailDispatcher implements PluginActionDispatcher {
+  @override
+  Future<PluginActionResult> dispatch(
+    String action,
+    Map<String, Object?> params, {
+    PluginActionReporter? reporter,
+  }) async {
+    return const PluginActionResult(state: <String, Object?>{'detail': '动态详情'});
+  }
+}
+
 PluginUiDocument _document(
   Map<String, Object?> root, {
   Map<String, Object?>? onLoad,
@@ -608,5 +639,89 @@ void main() {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       debugDefaultTargetPlatformOverride = null;
     }
+  });
+
+  testWidgets('紧凑卡片失败用小徽标提示，连续失败后按退避自动恢复', (tester) async {
+    final panel = _panel('dsl_tick_backoff');
+    final service = _service(panel, scheduler);
+    await service.load();
+
+    final dispatcher = _FlakyDispatcher();
+    final card = _document(<String, Object?>{
+      'type': 'column',
+      'children': <Object?>[
+        <String, Object?>{
+          'type': 'text',
+          'text': <String, Object?>{'bind': 'state.headline'},
+        },
+      ],
+    });
+    DashboardCardRegistry.registerDsl(
+      panel.id,
+      DashboardCardUiBinding(
+        pluginId: 'fake',
+        card: card,
+        dispatcher: dispatcher,
+        tick: const PluginDashboardTick(action: 'status', intervalSeconds: 30),
+      ),
+    );
+
+    await _pumpCard(tester, panel: panel, service: service, compact: true);
+    await tester.pump();
+    expect(dispatcher.calls, 1);
+    // 紧凑态不再追加整行错误（会撑破槽位），而是右上角小徽标。
+    expect(find.byIcon(Icons.error_outline_rounded), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pump();
+    expect(dispatcher.calls, 2);
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pump();
+    expect(dispatcher.calls, 3);
+
+    // 第三次失败后进入 60 秒退避；恢复后应自动回到正常周期。
+    dispatcher.failing = false;
+    await tester.pump(const Duration(seconds: 60));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(dispatcher.calls, 4);
+    expect(find.byIcon(Icons.error_outline_rounded), findsNothing);
+    expect(find.text('已恢复'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pump();
+    expect(dispatcher.calls, 5);
+  });
+
+  testWidgets('卡片根节点 tooltip 支持绑定动态状态', (tester) async {
+    final panel = _panel('dsl_tooltip');
+    final service = _service(panel, scheduler);
+    await service.load();
+
+    final card = _document(<String, Object?>{
+      'type': 'column',
+      'tooltip': <String, Object?>{'bind': 'state.detail'},
+      'children': <Object?>[
+        <String, Object?>{'type': 'text', 'text': '正文'},
+      ],
+    });
+    DashboardCardRegistry.registerDsl(
+      panel.id,
+      DashboardCardUiBinding(
+        pluginId: 'fake',
+        card: card,
+        dispatcher: _DetailDispatcher(),
+        tick: const PluginDashboardTick(action: 'status', intervalSeconds: 60),
+      ),
+    );
+
+    await _pumpCard(tester, panel: panel, service: service, compact: true);
+    await tester.pump();
+
+    final messages = tester
+        .widgetList<Tooltip>(find.byType(Tooltip))
+        .map((tooltip) => tooltip.message)
+        .toList();
+    expect(messages, contains('动态详情'));
   });
 }

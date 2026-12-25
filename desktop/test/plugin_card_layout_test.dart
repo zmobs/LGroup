@@ -71,7 +71,10 @@ void main() {
     return;
   }
   testWidgets('deepseek card compact fits', (tester) async {
-    final doc = _doc('$pluginSourceRoot/com.dobuilder.deepseek_peak/card.json');
+    final doc = _doc(
+      '$pluginSourceRoot/com.dobuilder.deepseek_peak/card.json',
+      allowed: kDashboardHostActions,
+    );
     final state = <String, Object?>{
       'panel': <String, Object?>{'title': 'DeepSeek 时段'},
       'headline': '当前高峰时段',
@@ -87,7 +90,7 @@ void main() {
           .millisecondsSinceEpoch,
       'switchText': '下次切换：今天 14:30',
     };
-    await _pump(tester, doc, state, 108);
+    await _pump(tester, doc, state, 116);
     expect(tester.takeException(), isNull);
     // 顶部实时面板也要能看到面板标题与时段详细描述。
     expect(find.text('DeepSeek 时段'), findsOneWidget);
@@ -129,8 +132,9 @@ void main() {
           'memory': {'ratio': 0.9, 'status': 'error'},
         },
       },
-    }, 108);
+    }, 116);
     expect(tester.takeException(), isNull);
+    expect(find.text('系统信息'), findsOneWidget);
   });
 
   testWidgets('opencode window compact fits', (tester) async {
@@ -145,8 +149,9 @@ void main() {
         'status': 'normal',
         'expiresAtLabel': '12-24 18:00',
       },
-    }, 108);
+    }, 116);
     expect(tester.takeException(), isNull);
+    expect(find.text('5 小时额度'), findsOneWidget);
   });
 
   testWidgets('motto card compact fits and switches with a vertical slide', (
@@ -166,8 +171,9 @@ void main() {
         'intervalSeconds': 15,
       },
     };
-    await _pump(tester, doc, state, 108);
+    await _pump(tester, doc, state, 116);
     expect(tester.takeException(), isNull);
+    expect(find.text('座右铭'), findsOneWidget);
     final text = tester.widget<Text>(find.text('把复杂留给自己，把简单留给用户。'));
     expect(text.style?.fontFamily, 'KaiTi');
     expect(find.byIcon(Icons.edit_outlined), findsOneWidget);
@@ -216,14 +222,28 @@ void main() {
           },
         },
       },
-    }, 108);
+    }, 116);
     expect(tester.takeException(), isNull);
-    // 汇总面板必须同时展示三个指标与各自到期时间。
+    // 汇总面板必须同时展示标题、三个指标与各自到期时间。
+    expect(find.text('额度汇总'), findsOneWidget);
     expect(find.text('5 小时额度'), findsOneWidget);
     expect(find.text('本周额度'), findsOneWidget);
     expect(find.text('本月额度'), findsOneWidget);
     expect(find.text('12-24 18:00'), findsOneWidget);
     expect(find.text('12-27 09:00'), findsOneWidget);
     expect(find.text('01-01 00:00'), findsOneWidget);
+  });
+
+  test('官方卡片的紧凑态都要能取到面板标题', () {
+    for (final name in <String>[
+      'com.dobuilder.deepseek_peak/card.json',
+      'com.dobuilder.motto/card.json',
+      'com.dobuilder.opencode/card_summary.json',
+      'com.dobuilder.opencode/card_window.json',
+      'com.dobuilder.system_info/card.json',
+    ]) {
+      final raw = File('$pluginSourceRoot/$name').readAsStringSync();
+      expect(raw, contains('state.panel.title'), reason: name);
+    }
   });
 }

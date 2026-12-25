@@ -48,7 +48,7 @@
 包含：
 
 - 插件通过 `ui.json` 提供卡片组件与配置界面，宿主只用 `PluginUiRenderer` / `PluginPageHost` 渲染。
-- 宿主仍控制外壳尺寸（页面 168px / 顶部 108px）、三态、栅格与槽位。
+- 宿主仍控制外壳尺寸（页面 168px / 顶部 116px）、三态、栅格与槽位。
 - 卡片通过既有绑定根（`state` / `env`）拿指标与 `compact` 标记，通过动作（`dashboard.refresh` / `dashboard.open_settings`）与宿主交互。
 - 无 `cardUi` 的插件继续走 `DashboardMetricCard` 通用卡；复杂卡片保留 `customBuiltin` Dart 专用卡作为补充。
 
@@ -98,7 +98,7 @@ class DashboardContribution {
 
 - 根节点只允许 `column` / `row` / `section`；
 - 可用组件：`text` / `status` / `progress` / `keyValue` / `divider` / `spacer`；
-- 紧凑槽位（`env.compact == true`）下禁用 `repeater` / `list` / `image`，避免撑破 108px；
+- 紧凑槽位（`env.compact == true`）下禁用 `repeater` / `list` / `image`，避免撑破 116px；
 - 不允许原始 `width` / `height` / `color` / `fontSize`（沿用 token 规则）；
 - 三态：无指标显示空态文本，刷新失败显示 `tone: error` 的 `status`。
 
@@ -206,7 +206,7 @@ settings ui.json 用现有 `PluginPageHost` 渲染，宿主在 `DashboardManager
 
 - **DSL 表现力上限**：图表、倒计时动画、虚拟键盘这类复杂卡片仍要 `customBuiltin` Dart 专用卡——这正是 `plugin-ui-runtime.md` 划的边界，不强行让 DSL 覆盖。
 - **组件库要发版**：DSL 是「动态布局、静态组件库」，插件要新交互仍需宿主发版。这是复用既有 DSL 的既定代价，比自建第二套协议划算。
-- **尺寸约束**：卡片槽位固定 168/108px，card profile 必须校验根节点与组件白名单，防止撑破。
+- **尺寸约束**：卡片槽位固定 168/116px，card profile 必须校验根节点与组件白名单，防止撑破。
 - **异常隔离**：坏 ui.json / 未知组件 / 动作失败要回退通用卡 + `AppLogger` 记录，不能崩整页。
 - **工作量**：P1 ≈ 0.5 天，P2 ≈ 1 天，P3 ≈ 0.5 天，P4 ≈ 0.5 天；复用 `PluginUiRenderer` 比自建 Widget builder API 省掉一整套渲染层。
 - **需团队确认**：本文反转 `data-dashboard-plan.md` 两条"已确认决策"，并选用 DSL 而非 Dart 组件 API，落地前先确认产品与架构意图。

@@ -47,7 +47,7 @@ class MottoCardStatus {
       'empty': empty,
       'text': text,
       'fontFamily': style.fontFamily,
-      // 卡片槽位是定高的（顶部 108px / 页面 168px），字号必须按槽位封顶，
+      // 卡片槽位是定高的（顶部 116px / 页面 168px），字号必须按槽位封顶，
       // 否则用户选 32px 时正文会整块溢出到卡片外面。
       'fontSize': cardFontSize(style.fontSize, compact: compact),
       'intervalSeconds': service.intervalSeconds,

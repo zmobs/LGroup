@@ -1,4 +1,4 @@
-﻿# 插件声明式 UI 契约（v1）
+# 插件声明式 UI 契约（v1）
 
 > **宿主边界**：本文所有 UI 只在桌面主终端承载；`roles` 仅 `primary` 有效、`satellite` 废弃，`platforms` 只接受桌面平台（空集合表示在宿主允许平台上不限）。唯一判定见 [plugin-host-boundary.md](./plugin-host-boundary.md)。
 
@@ -147,6 +147,7 @@
 - `testKey`：可选，渲染为 `Key('plugin:<pluginId>:<testKey>')`，供测试使用。
 - `onTap` / `onLongPress`：**所有节点**都可挂点击/长按动作（列表行、图片、卡片都能点）；`button` 用自己的 `onTap`，规则一致。
 - `disabledIf`：条件成立时点击/长按不生效，语法同 `visibleIf`。
+- `tooltip`：**所有节点**都可声明悬停提示（最长 200 字），支持字面量或绑定 `state.*` / `env.*`；卡片根节点常用它展示比紧凑正文更完整的动态说明。
 - `transition`：内容变化时的过渡，见 §3.3。
 - `padding`：token / 0–96 数值，也可以绑定 `state.*`。
 
@@ -185,7 +186,7 @@
 这一节是 DSL 布局的**契约**，改引擎行为前先读它。
 
 - **间距**：没写 `gap` 时按 `md`（12px）排布——官方插件包与第三方包都依赖这个
-  默认值。紧凑卡片（108px）里每一处间距都要算进高度预算，卡片应显式写更小
+  默认值。紧凑卡片（116px）里每一处间距都要算进高度预算，卡片应显式写更小
   的 `gap`（例如 `xs`）。
 - **行内分配**：
   - 写了 `flex` 的子节点按权重瓜分剩余空间（`flex: 1` = 占满剩余部分）。
@@ -393,12 +394,12 @@
 数据看点复用同一份 `ui.json` 渲染 widget 卡片（见 [`dashboard-widget-host-plan.md`](./dashboard-widget-host-plan.md)），额外约束：
 
 - 根节点只允许 `column` / `row` / `section`；可用展示组件为 `text` / `status` / `progress` / `keyValue` / `divider` / `spacer`；需要操作时可用 `button`（图标按钮用 `compact`）。
-- 顶部紧凑槽位（`env.compact == true`）禁用 `repeater` / `list` / `image`；宿主槽位固定尺寸（页面 168px / 顶部 108px），DSL 不改外壳尺寸与字号，但卡片宿主会统一加标准内边距（页面 12/10，紧凑 10/8）。
+- 顶部紧凑槽位（`env.compact == true`）禁用 `repeater` / `list` / `image`；宿主槽位固定尺寸（页面 168px / 顶部 116px），DSL 不改外壳尺寸与字号，但卡片宿主会统一加标准内边距（页面 12/10，紧凑 10/8）。
 - 指标绑定根为 `state.metrics.<指标 id 按 . 分段>.<字段>`，字段含 `value` / `text` / `unit` / `ratio` / `status` / `label` / `updatedAt`；单指标卡片可用 `state.metric`（面板第一个可用指标），刷新结果在 `state.result.{ok,message}`，面板信息在 `state.panel.{id,title,description}`。
 - 宿主动作：`dashboard.refresh`（刷新指标）、`dashboard.open_settings`（打开配置界面）；这两个动作不需要写进 `manifest.uses`，其余动作走插件自己的执行器。
 - `onLoad` 在卡片挂载时执行一次；快照变化时宿主只覆盖 `state.panel` / `state.metrics` / `state.metric` / `state.result`，动作写回的 `state` 字段保留。
 - 宿主不再为单个面板写 Dart 卡片；需要复杂外观时用通用组件组合，或在 `ui.json` 之外声明 `tick` 动作推送状态。
-- **高度预算**：槽位是定高的（顶部 108px / 页面 168px），卡片内容必须放得下。
+- **高度预算**：槽位是定高的（顶部 116px / 页面 168px），卡片内容必须放得下。
   宿主会裁剪越界内容，但被裁掉的正文等于没显示，因此卡片里不要绑定自由字号
   （座右铭的卡片字号由宿主按槽位封顶：紧凑 16px / 页面 22px）。
 - **配色**：卡片根节点可以声明 `background`，宿主会把它铺满整张卡（含宿主内边距）。

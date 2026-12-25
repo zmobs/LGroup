@@ -210,7 +210,7 @@
         "properties": {
           "compact": {
             "type": "boolean",
-            "description": "是否紧凑槽位（顶部 108px）"
+            "description": "是否紧凑槽位（顶部 116px）"
           }
         },
         "additionalProperties": true

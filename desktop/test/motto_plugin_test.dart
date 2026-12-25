@@ -296,7 +296,7 @@ void main() {
         home: Scaffold(
           body: SizedBox(
             width: 320,
-            height: 108,
+            height: 116,
             child: PluginUiRenderer(
               pluginId: MottoService.pluginId,
               controller: controller,
