@@ -78,6 +78,15 @@
   `script` 一律拒绝；`manager` 走 winget/brew/npm 白名单；`platforms` 不收
   `universal`，`archs` 不收 `any`；托管产物只允许 zip / tar.gz）；
   「至少一个来源」的校验把 `installSources` 也算进来；
+- `lg-admin/lib/src/pages/app_definition_editor.dart`：新增「下载来源」编辑器
+  （平台 / 架构 / 格式 zip·tar.gz·dmg·pkg / https URL / sha256 / size /
+  unpackRoot / executable / 按钮文案）。保存规则：
+  - 渠道仍写 `installChannels`（旧读法），同时在有产物时写
+    `installSources`（包管理器 + 产物，两者同源，避免客户端偏读新字段后渠道丢失）；
+  - 旧的 `artifacts` 原样透传，不会被改写成 external URL（托管产物没有外部 URL）；
+  - 校验 https、64 位 sha256、非负 size、相对路径、target 不重复（含已有产物占用的
+    target）；
+  - 没有产物时删掉 `installSources`，纯渠道定义仍走旧字段。
 - 测试：`core/app_core/test/app_install_sources_test.dart` 与
   `lg-server/test/apps.test.ts`（dmg 产物、script 拒绝、托管 dmg 拒绝、
   来源单独存在即可满足校验）。
@@ -95,15 +104,14 @@ cd lg-server && npm run typecheck && node --import ./test/ts_register.mjs --test
 
 ## 待做（按优先级）
 
-1. **管理台**：`lg-admin/lib/src/pages/app_definition_editor.dart` 现在只编辑
-   `installChannels`；加「下载来源」编辑器（平台 + 架构 + format + url + sha256，
-   dmg / pkg 只允许 external），保存时写 `installSources`。
-2. **远程派发**：`app.install` 目前只认 `{app, channel}` 与 winget/brew/npm
+1. **远程派发**：`app.install` 目前只认 `{app, channel}` 与 winget/brew/npm
    （`lg-agent-worker/agent/lib/src/app_manage_capability.dart`）；要支持「分身装 dmg」
    必须新增 `kind=archive` 的路径，并且强制 sha256 复核 + 域名白名单 +
    `InstallerRegistry.resolve` 固定 handler，保持「模型不能传 URL / 命令」这条红线。
-3. **定义落地**：给 Deskflow 补 macos x64 / arm64 两条 dmg 来源，即可覆盖
+2. **定义落地**：给 Deskflow 补 macos x64 / arm64 两条 dmg 来源，即可覆盖
    Intel 与 Apple Silicon（当前只有 brew，且 brew 的 cask/formula 名称仍需核对）。
    需要先拿到两个 dmg 的 sha256 与 size，不能凭 URL 猜。
-4. **UI 收口**：应用详情页的「渠道按钮 / 便携安装 / 本机归档包」三处按
-   `installSourcesFor(...)` + `actions` 合并渲染，删除按渠道名的特判。
+3. **UI 收口**：应用详情页的「渠道按钮 / 便携安装 / 本机归档包」三处与分身「应用」
+   页的 `_AppRow._channels`（`desktop/lib/screens/terminal_satellite_apps_tab.dart`）
+   都还直接读 `installChannels`；含 `installSources` 的定义应统一按
+   `installSourcesFor(...)` + `actions` 渲染，删除按渠道名的特判。
