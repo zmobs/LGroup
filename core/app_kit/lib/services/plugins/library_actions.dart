@@ -33,6 +33,7 @@ List<PluginActionHandler> libraryActionHandlers() =>
       LibraryFoldersListHandler(),
       LibraryItemMetadataHandler(),
       LibraryMusicMigrateHandler(),
+      LibraryMusicArchiveHandler(),
     ];
 
 /// 插件导入的资料库条目来源标记；用于按插件隔离读写范围。
@@ -506,6 +507,67 @@ final class _PreparedImportPaths {
 
   final List<String> paths;
   final List<Directory> tempDirectories;
+}
+
+/// 旧曲库全部迁入资料库后，把 `music_data/` 改名归档，避免双份占用且保留回退可能。
+final class LibraryMusicArchiveHandler extends _LibraryActionHandler
+    implements PluginActionTimeoutAware {
+  const LibraryMusicArchiveHandler();
+
+  @override
+  String get id => 'library.music.archive_legacy';
+
+  @override
+  Duration get timeout => const Duration(seconds: 60);
+
+  @override
+  Future<PluginActionResult> run(
+    PluginInvocationContext context,
+    Map<String, Object?> params,
+    String pluginId,
+  ) async {
+    final library = libraryServiceForContext(context);
+    final legacyDirectory = Directory(
+      p.join(context.dataDirectory.path, 'music_data'),
+    );
+    if (!await legacyDirectory.exists()) {
+      return const PluginActionResult(
+        state: <String, Object?>{'archived': false, 'reason': 'missing'},
+      );
+    }
+    final legacy = MusicLibraryService.sharedFor(context.dataDirectory);
+    final tracks = await legacy.loadLibrary();
+    if (tracks.isNotEmpty) {
+      var missing = 0;
+      for (final track in tracks) {
+        if (await library.itemForSourcePath(track.filePath) == null) {
+          missing++;
+        }
+      }
+      if (missing > 0) {
+        throw _LibraryActionException(
+          'legacy_not_migrated',
+          '还有 $missing 首旧曲库曲目未迁入资料库，请先执行迁移',
+        );
+      }
+    }
+    await MusicLibraryService.closeShared();
+    final archiveName =
+        'music_data.archived-${DateTime.now().millisecondsSinceEpoch}';
+    final target = Directory(p.join(context.dataDirectory.path, archiveName));
+    try {
+      await legacyDirectory.rename(target.path);
+    } catch (error) {
+      throw LibraryException('归档旧曲库失败：$error');
+    }
+    return PluginActionResult(
+      state: <String, Object?>{
+        'archived': true,
+        'archivedName': archiveName,
+        'trackCount': tracks.length,
+      },
+    );
+  }
 }
 
 final class LibraryItemUpdateHandler extends _LibraryActionHandler {

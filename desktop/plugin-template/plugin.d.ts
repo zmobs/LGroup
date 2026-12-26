@@ -145,6 +145,7 @@ export type PluginHostActionId =
   | "library.folders.list"
   | "library.item.metadata"
   | "library.music.migrate"
+  | "library.music.archive_legacy"
   | "audio.playback.play"
   | "audio.playback.status"
   | "audio.playback.toggle"
@@ -567,6 +568,7 @@ export interface PluginHostActionParams {
     uri?: string;
   };
   "library.music.migrate": Record<string, unknown>;
+  "library.music.archive_legacy": Record<string, unknown>;
   "audio.playback.play": {
     items: string[];
     startIndex?: number;

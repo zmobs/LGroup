@@ -353,6 +353,64 @@ void main() {
     expect(other.code, 'not_found');
   });
 
+  test('旧曲库归档：未迁移时拒绝，迁移后改名归档且资料库曲目保留', () async {
+    final legacy = MusicLibraryService.sharedFor(dataDir);
+    final file = await writeSourceFile('archive.mp3', 'archive-audio');
+    await legacy.importPaths(<String>[file.path], copyIntoLibrary: true);
+
+    final plugin = dispatcher('com.dobuilder.music');
+    final tooEarly = await plugin.dispatch(
+      'library.music.archive_legacy',
+      const <String, Object?>{},
+    );
+    expect(tooEarly.ok, isFalse);
+    expect(tooEarly.code, 'legacy_not_migrated');
+
+    final migrated = await plugin.dispatch(
+      'library.music.migrate',
+      const <String, Object?>{},
+    );
+    expect(migrated.ok, isTrue, reason: migrated.message);
+
+    final archived = await plugin.dispatch(
+      'library.music.archive_legacy',
+      const <String, Object?>{},
+    );
+    expect(archived.ok, isTrue, reason: archived.message);
+    expect(archived.state['archived'], isTrue);
+    expect(archived.state['trackCount'], 1);
+    expect(
+      '${archived.state['archivedName']}',
+      startsWith('music_data.archived-'),
+    );
+    expect(
+      await Directory(p.join(dataDir.path, 'music_data')).exists(),
+      isFalse,
+    );
+    final archivedEntries = await dataDir
+        .list()
+        .where(
+          (entity) =>
+              entity is Directory &&
+              p.basename(entity.path).startsWith('music_data.archived-'),
+        )
+        .toList();
+    expect(archivedEntries, hasLength(1));
+
+    final listed = await plugin.dispatch(
+      'library.items.list',
+      const <String, Object?>{'mediaKind': 'audio'},
+    );
+    expect(listed.state['total'], 1);
+
+    final again = await plugin.dispatch(
+      'library.music.archive_legacy',
+      const <String, Object?>{},
+    );
+    expect(again.ok, isTrue, reason: again.message);
+    expect(again.state['archived'], isFalse);
+  });
+
   test('旧曲库迁移：音频入库并换算歌单引用，仅音乐插件可调用', () async {
     final legacy = MusicLibraryService.sharedFor(dataDir);
     final first = await writeSourceFile('legacy1.mp3', 'legacy-one');

@@ -1796,6 +1796,27 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     timeoutSeconds: 600,
   ),
 
+  _spec(
+    'library.music.archive_legacy',
+    group: 'library',
+    summary:
+        '旧曲库曲目全部迁入资料库后，把 music_data 目录改名为 music_data.archived-<时间戳> 归档；'
+        '仍有曲目未迁移时拒绝执行。仅音乐插件可调用。',
+    returns: <String, String>{
+      'state.archived': '是否完成归档；旧曲库目录不存在或从未有曲目时为 false',
+      'state.archivedName': '归档后的目录名（不含绝对路径）',
+      'state.trackCount': '归档前旧曲库曲目数',
+      'state.reason': '未归档原因：missing',
+    },
+    permissions: const <String>{'library'},
+    access: const PluginActionAccess(
+      pluginIds: <String>{'com.dobuilder.music'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+    timeoutSeconds: 60,
+  ),
+
   // -------------------------------------------------------- audio.playback
   _spec(
     'audio.playback.play',
