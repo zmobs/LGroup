@@ -10,14 +10,18 @@ class LockedSectionPanel extends StatelessWidget {
     required this.title,
     required this.message,
     this.onUnlock,
+    this.actionLabel = '解锁',
   });
 
   final IconData icon;
   final String title;
   final String message;
 
-  /// 为空时不显示解锁按钮。
+  /// 为空时不显示操作按钮。
   final VoidCallback? onUnlock;
+
+  /// 操作按钮文案：保险箱是「解锁」，账号门禁是「登录账号」。
+  final String actionLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -63,7 +67,7 @@ class LockedSectionPanel extends StatelessWidget {
               FilledButton.icon(
                 onPressed: onUnlock,
                 icon: const Icon(Icons.lock_open_rounded, size: 18),
-                label: const Text('解锁'),
+                label: Text(actionLabel),
               ),
             ],
           ),

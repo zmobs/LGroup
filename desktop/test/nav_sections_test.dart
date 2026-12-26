@@ -61,6 +61,7 @@ void main() {
       NavSectionId.satelliteDialog,
       NavSectionId.cloudRooms,
       NavSectionId.groupPosts,
+      NavSectionId.terminalPlatforms,
     });
   });
 

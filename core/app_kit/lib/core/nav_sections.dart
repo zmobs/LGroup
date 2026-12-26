@@ -234,6 +234,7 @@ const List<NavSection> kNavSections = <NavSection>[
     title: '分身',
     outlinedIcon: Icons.devices_other_outlined,
     filledIcon: Icons.devices_other_rounded,
+    requiresAccount: true,
     group: NavSectionGroup.capability,
   ),
   NavSection(

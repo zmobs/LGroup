@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:lgroup_satellite_core/lgroup_satellite_core.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/atomic_file.dart';
@@ -10,8 +11,10 @@ import '../../core/app_logger.dart';
 import '../../models/chat_models.dart';
 import '../../models/terminal_slot.dart';
 import 'account_service.dart';
+import 'chat_controller.dart';
 import 'chat_credentials_store.dart';
 import 'inventory_service.dart';
+import 'pairing_service.dart';
 
 /// 账号级数据的本地优先缓存（房间目录 / 设备列表 / 应用清单）。
 ///
@@ -26,24 +29,47 @@ class AccountDataStore extends ChangeNotifier {
     required this.dataDirectory,
     required AccountService account,
     InventoryService? inventoryService,
+    PairingService? pairingService,
+    ArtifactIndexService? artifactService,
+    Future<ChatCredentials?> Function()? credentialsLoader,
     this.roomsMaxAge = const Duration(seconds: 60),
     this.devicesMaxAge = const Duration(seconds: 60),
     this.inventoryMaxAge = const Duration(seconds: 30),
-  }) :
-       // ignore: prefer_initializing_formals
+    this.slotsMaxAge = const Duration(seconds: 15),
+    this.artifactsMaxAge = const Duration(minutes: 5),
+    this.creditsMaxAge = const Duration(seconds: 30),
+    this.groupPostsMaxAge = const Duration(seconds: 30),
+  }) : // ignore: prefer_initializing_formals
        _account = account,
        _inventory =
-           inventoryService ??
-           InventoryService(dataDirectory: dataDirectory) {
+           inventoryService ?? InventoryService(dataDirectory: dataDirectory),
+       _pairing = pairingService,
+       _artifacts = artifactService,
+       _credentialsLoader =
+           credentialsLoader ??
+           (() => ChatCredentialsStore(dataDirectory).read()) {
     _account.addListener(_handleAccountChanged);
   }
 
   final Directory dataDirectory;
   final AccountService _account;
   final InventoryService _inventory;
+  final PairingService? _pairing;
+  final ArtifactIndexService? _artifacts;
+  final Future<ChatCredentials?> Function() _credentialsLoader;
   final Duration roomsMaxAge;
   final Duration devicesMaxAge;
   final Duration inventoryMaxAge;
+  final Duration slotsMaxAge;
+  final Duration artifactsMaxAge;
+  final Duration creditsMaxAge;
+  final Duration groupPostsMaxAge;
+
+  ChatController? _chat;
+  bool _chatConnected = false;
+  List<ChatDeviceStatus> _chatDevices = const <ChatDeviceStatus>[];
+  List<ChatTopic> _chatTopics = const <ChatTopic>[];
+  ChatControlLease _chatControl = ChatControlLease.none;
 
   static const String _tag = 'AccountData';
 
@@ -76,6 +102,32 @@ class AccountDataStore extends ChangeNotifier {
   String _inventoryError = '';
   Future<CloudInventory?>? _inventoryInFlight;
 
+  List<TerminalSlot> _slots = const <TerminalSlot>[];
+  TerminalSlotLimits? _slotsLimits;
+  DateTime? _slotsFetchedAt;
+  bool _slotsLoading = false;
+  String _slotsError = '';
+  Future<List<TerminalSlot>>? _slotsInFlight;
+
+  List<SatelliteArtifact> _artifactsData = const <SatelliteArtifact>[];
+  DateTime? _artifactsFetchedAt;
+  bool _artifactsLoading = false;
+  String _artifactsError = '';
+  bool _artifactsAvailable = true;
+  Future<List<SatelliteArtifact>>? _artifactsInFlight;
+
+  CreditSummary _credits = const CreditSummary();
+  DateTime? _creditsFetchedAt;
+  bool _creditsLoading = false;
+  String _creditsError = '';
+  Future<CreditSummary>? _creditsInFlight;
+
+  List<GroupPost> _groupPosts = const <GroupPost>[];
+  DateTime? _groupPostsFetchedAt;
+  bool _groupPostsLoading = false;
+  String _groupPostsError = '';
+  Future<List<GroupPost>>? _groupPostsInFlight;
+
   List<SharedRoomInfo> get rooms => _rooms;
   DateTime? get roomsFetchedAt => _roomsFetchedAt;
   bool get roomsLoading => _roomsLoading;
@@ -92,6 +144,37 @@ class AccountDataStore extends ChangeNotifier {
   DateTime? get inventoryFetchedAt => _inventoryFetchedAt;
   bool get inventoryLoading => _inventoryLoading;
   String get inventoryError => _inventoryError;
+
+  List<TerminalSlot> get slots => _slots;
+  TerminalSlotLimits? get slotsLimits => _slotsLimits;
+  DateTime? get slotsFetchedAt => _slotsFetchedAt;
+  bool get slotsLoaded => _slotsFetchedAt != null;
+  bool get slotsLoading => _slotsLoading;
+  String get slotsError => _slotsError;
+
+  List<SatelliteArtifact> get artifacts => _artifactsData;
+  DateTime? get artifactsFetchedAt => _artifactsFetchedAt;
+  bool get artifactsLoaded => _artifactsFetchedAt != null;
+  bool get artifactsLoading => _artifactsLoading;
+  String get artifactsError => _artifactsError;
+  bool get artifactsAvailable => _artifactsAvailable;
+
+  CreditSummary get credits => _credits;
+  DateTime? get creditsFetchedAt => _creditsFetchedAt;
+  bool get creditsLoaded => _creditsFetchedAt != null;
+  bool get creditsLoading => _creditsLoading;
+  String get creditsError => _creditsError;
+
+  List<GroupPost> get groupPosts => _groupPosts;
+  DateTime? get groupPostsFetchedAt => _groupPostsFetchedAt;
+  bool get groupPostsLoaded => _groupPostsFetchedAt != null;
+  bool get groupPostsLoading => _groupPostsLoading;
+  String get groupPostsError => _groupPostsError;
+
+  bool get chatConnected => _chatConnected;
+  List<ChatDeviceStatus> get chatDevices => _chatDevices;
+  List<ChatTopic> get chatTopics => _chatTopics;
+  ChatControlLease get chatControl => _chatControl;
 
   bool get cacheLoaded => _cacheLoaded;
 
@@ -193,6 +276,9 @@ class AccountDataStore extends ChangeNotifier {
     ChatCredentials? credentials,
   }) async {
     await ensureLoaded();
+    if (!_account.signedIn) {
+      return _inventoryData;
+    }
     if (!refresh ||
         (!force && _isFresh(_inventoryFetchedAt, inventoryMaxAge))) {
       return _inventoryData;
@@ -215,6 +301,155 @@ class AccountDataStore extends ChangeNotifier {
   /// 强制刷新应用清单。
   Future<CloudInventory?> refreshInventory({ChatCredentials? credentials}) =>
       loadInventory(refresh: true, force: true, credentials: credentials);
+
+  /// 读终端名额 + 配额；只看账号会话，未登录不发起请求。
+  Future<List<TerminalSlot>> loadSlots({
+    bool refresh = false,
+    bool force = false,
+  }) async {
+    await ensureLoaded();
+    if (!_account.signedIn) {
+      return _slots;
+    }
+    if (!refresh || (!force && _isFresh(_slotsFetchedAt, slotsMaxAge))) {
+      return _slots;
+    }
+    final existing = _slotsInFlight;
+    if (existing != null) {
+      return existing;
+    }
+    final future = _fetchSlots();
+    _slotsInFlight = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_slotsInFlight, future)) {
+        _slotsInFlight = null;
+      }
+    }
+  }
+
+  Future<List<TerminalSlot>> refreshSlots() =>
+      loadSlots(refresh: true, force: true);
+
+  /// 读产物索引；按账号域缓存，未登录不发起请求。
+  Future<List<SatelliteArtifact>> loadArtifacts({
+    bool refresh = false,
+    bool force = false,
+  }) async {
+    await ensureLoaded();
+    if (!_account.signedIn) {
+      return _artifactsData;
+    }
+    if (!refresh ||
+        (!force && _isFresh(_artifactsFetchedAt, artifactsMaxAge))) {
+      return _artifactsData;
+    }
+    final existing = _artifactsInFlight;
+    if (existing != null) {
+      return existing;
+    }
+    final future = _fetchArtifacts();
+    _artifactsInFlight = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_artifactsInFlight, future)) {
+        _artifactsInFlight = null;
+      }
+    }
+  }
+
+  Future<List<SatelliteArtifact>> refreshArtifacts() =>
+      loadArtifacts(refresh: true, force: true);
+
+  /// 读积分概况；未登录不发起请求。
+  Future<CreditSummary> loadCredits({
+    bool refresh = false,
+    bool force = false,
+  }) async {
+    await ensureLoaded();
+    if (!_account.signedIn) {
+      return _credits;
+    }
+    if (!refresh || (!force && _isFresh(_creditsFetchedAt, creditsMaxAge))) {
+      return _credits;
+    }
+    final existing = _creditsInFlight;
+    if (existing != null) {
+      return existing;
+    }
+    final future = _fetchCredits();
+    _creditsInFlight = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_creditsInFlight, future)) {
+        _creditsInFlight = null;
+      }
+    }
+  }
+
+  Future<CreditSummary> refreshCredits() =>
+      loadCredits(refresh: true, force: true);
+
+  /// 读组团信息；未登录不发起请求。
+  Future<List<GroupPost>> loadGroupPosts({
+    bool refresh = false,
+    bool force = false,
+  }) async {
+    await ensureLoaded();
+    if (!_account.signedIn) {
+      return _groupPosts;
+    }
+    if (!refresh ||
+        (!force && _isFresh(_groupPostsFetchedAt, groupPostsMaxAge))) {
+      return _groupPosts;
+    }
+    final existing = _groupPostsInFlight;
+    if (existing != null) {
+      return existing;
+    }
+    final future = _fetchGroupPosts();
+    _groupPostsInFlight = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_groupPostsInFlight, future)) {
+        _groupPostsInFlight = null;
+      }
+    }
+  }
+
+  Future<List<GroupPost>> refreshGroupPosts() =>
+      loadGroupPosts(refresh: true, force: true);
+
+  /// 挂接聊天连接：把它下发的设备能力快照写入统一读模型。
+  void attachChat(ChatController? chat) {
+    if (identical(_chat, chat)) {
+      return;
+    }
+    _chat?.removeListener(_handleChatChanged);
+    _chat = chat;
+    _chat?.addListener(_handleChatChanged);
+    _handleChatChanged();
+  }
+
+  void _handleChatChanged() {
+    if (_disposed) {
+      return;
+    }
+    final chat = _chat;
+    _chatConnected = chat?.isConnected ?? false;
+    _chatDevices = chat == null
+        ? const <ChatDeviceStatus>[]
+        : List<ChatDeviceStatus>.unmodifiable(chat.devices);
+    _chatTopics = chat == null
+        ? const <ChatTopic>[]
+        : List<ChatTopic>.unmodifiable(chat.topics);
+    _chatControl = chat?.control ?? ChatControlLease.none;
+    _notify();
+  }
 
   /// 清空内存快照与磁盘缓存（退出登录 / 手动清理）。
   Future<void> clear() async {
@@ -299,6 +534,32 @@ class AccountDataStore extends ChangeNotifier {
     _inventoryLoading = false;
     _inventoryError = '';
     _inventoryInFlight = null;
+    _slots = const <TerminalSlot>[];
+    _slotsLimits = null;
+    _slotsFetchedAt = null;
+    _slotsLoading = false;
+    _slotsError = '';
+    _slotsInFlight = null;
+    _artifactsData = const <SatelliteArtifact>[];
+    _artifactsFetchedAt = null;
+    _artifactsLoading = false;
+    _artifactsError = '';
+    _artifactsAvailable = true;
+    _artifactsInFlight = null;
+    _credits = const CreditSummary();
+    _creditsFetchedAt = null;
+    _creditsLoading = false;
+    _creditsError = '';
+    _creditsInFlight = null;
+    _groupPosts = const <GroupPost>[];
+    _groupPostsFetchedAt = null;
+    _groupPostsLoading = false;
+    _groupPostsError = '';
+    _groupPostsInFlight = null;
+    _chatConnected = false;
+    _chatDevices = const <ChatDeviceStatus>[];
+    _chatTopics = const <ChatTopic>[];
+    _chatControl = ChatControlLease.none;
   }
 
   Future<void> _loadCache(String key) async {
@@ -377,7 +638,79 @@ class AccountDataStore extends ChangeNotifier {
         _inventoryData = inventory;
       }
     }
+    final slotsSection = map['slots'];
+    if (slotsSection is Map) {
+      final slotsMap = Map<String, dynamic>.from(slotsSection);
+      _slotsFetchedAt = _timeOrNull(slotsMap['fetchedAt']);
+      final items = slotsMap['items'];
+      if (items is List) {
+        final parsed = <TerminalSlot>[];
+        for (final item in items) {
+          final slot = TerminalSlot.tryParse(item);
+          if (slot != null) {
+            parsed.add(slot);
+          }
+        }
+        _slots = List<TerminalSlot>.unmodifiable(parsed);
+      }
+      _slotsLimits = TerminalSlotLimits.tryParse(slotsMap['limits']);
+    }
+    final artifactsSection = map['artifacts'];
+    if (artifactsSection is Map) {
+      final artifactsMap = Map<String, dynamic>.from(artifactsSection);
+      _artifactsFetchedAt = _timeOrNull(artifactsMap['fetchedAt']);
+      _artifactsAvailable = artifactsMap['available'] != false;
+      final items = artifactsMap['items'];
+      if (items is List) {
+        final parsed = <SatelliteArtifact>[];
+        for (final item in items) {
+          final artifact = _artifactFromJson(item);
+          if (artifact != null) {
+            parsed.add(artifact);
+          }
+        }
+        _artifactsData = List<SatelliteArtifact>.unmodifiable(parsed);
+      }
+    }
+    final creditsSection = map['credits'];
+    if (creditsSection is Map) {
+      final creditsMap = Map<String, dynamic>.from(creditsSection);
+      _creditsFetchedAt = _timeOrNull(creditsMap['fetchedAt']);
+      _credits = CreditSummary.tryParse(creditsMap['data']);
+    }
+    final groupPostsSection = map['groupPosts'];
+    if (groupPostsSection is Map) {
+      final postsMap = Map<String, dynamic>.from(groupPostsSection);
+      _groupPostsFetchedAt = _timeOrNull(postsMap['fetchedAt']);
+      final items = postsMap['items'];
+      if (items is List) {
+        final parsed = <GroupPost>[];
+        for (final item in items) {
+          final post = GroupPost.tryParse(item);
+          if (post != null) {
+            parsed.add(post);
+          }
+        }
+        _groupPosts = List<GroupPost>.unmodifiable(parsed);
+      }
+    }
   }
+
+  static Map<String, Object?> _artifactToJson(SatelliteArtifact artifact) =>
+      <String, Object?>{
+        'platform': artifact.platform,
+        'arch': artifact.arch,
+        'kind': artifact.kind,
+        'sha': artifact.sha,
+        'file': artifact.file,
+        'size': artifact.size,
+        'sha256': artifact.sha256,
+        'builtAt': artifact.builtAt,
+        'runner': artifact.runner,
+      };
+
+  static SatelliteArtifact? _artifactFromJson(Object? raw) =>
+      SatelliteArtifact.tryParse(raw);
 
   Future<List<SharedRoomInfo>> _fetchRooms() async {
     final key = _accountKey;
@@ -464,16 +797,13 @@ class AccountDataStore extends ChangeNotifier {
     }
   }
 
-  Future<CloudInventory?> _fetchInventory(
-    ChatCredentials? credentials,
-  ) async {
+  Future<CloudInventory?> _fetchInventory(ChatCredentials? credentials) async {
     final key = _accountKey;
     _inventoryLoading = true;
     _inventoryError = '';
     _notify();
     try {
-      final creds =
-          credentials ?? await ChatCredentialsStore(dataDirectory).read();
+      final creds = credentials ?? await _credentialsLoader();
       if (creds == null || key != _accountKey) {
         return _inventoryData;
       }
@@ -521,6 +851,205 @@ class AccountDataStore extends ChangeNotifier {
     }
   }
 
+  PairingService? _managedPairing;
+  ArtifactIndexService? _managedArtifacts;
+
+  PairingService get _pairingClient {
+    final injected = _pairing;
+    if (injected != null) {
+      return injected;
+    }
+    return _managedPairing ??= PairingService();
+  }
+
+  ArtifactIndexService get _artifactClient {
+    final injected = _artifacts;
+    if (injected != null) {
+      return injected;
+    }
+    return _managedArtifacts ??= ArtifactIndexService();
+  }
+
+  Future<List<TerminalSlot>> _fetchSlots() async {
+    final key = _accountKey;
+    _slotsLoading = true;
+    _slotsError = '';
+    _notify();
+    try {
+      final credentials = await _credentialsLoader();
+      if (credentials == null || key != _accountKey) {
+        if (key == _accountKey) {
+          _slotsError = '本机终端凭据未就绪';
+        }
+        return _slots;
+      }
+      final page = await _pairingClient.readSlotsPage(
+        credentials: credentials,
+        room: credentials.room,
+      );
+      if (key != _accountKey) {
+        return _slots;
+      }
+      _slots = List<TerminalSlot>.unmodifiable(page.slots);
+      _slotsLimits = page.limits;
+      _slotsFetchedAt = DateTime.now();
+      _slotsError = '';
+      await _persist();
+      return _slots;
+    } on PairingException catch (error) {
+      if (key == _accountKey) {
+        _slotsError = error.message;
+        AppLogger.instance.warn(_tag, '刷新终端名额失败：${error.message}');
+      }
+      return _slots;
+    } catch (error, stackTrace) {
+      if (key == _accountKey) {
+        _slotsError = '刷新终端名额失败';
+        AppLogger.instance.warn(
+          _tag,
+          '刷新终端名额失败',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+      return _slots;
+    } finally {
+      if (key == _accountKey) {
+        _slotsLoading = false;
+        _notify();
+      }
+    }
+  }
+
+  Future<List<SatelliteArtifact>> _fetchArtifacts() async {
+    final key = _accountKey;
+    _artifactsLoading = true;
+    _artifactsError = '';
+    _notify();
+    try {
+      final credentials = await _credentialsLoader();
+      if (credentials == null || key != _accountKey) {
+        return _artifactsData;
+      }
+      final artifacts = await _artifactClient.fetchLatest(
+        credentials: credentials,
+      );
+      if (key != _accountKey) {
+        return _artifactsData;
+      }
+      _artifactsData = List<SatelliteArtifact>.unmodifiable(artifacts);
+      _artifactsAvailable = true;
+      _artifactsFetchedAt = DateTime.now();
+      _artifactsError = '';
+      await _persist();
+      return _artifactsData;
+    } on ArtifactIndexException catch (error) {
+      if (key == _accountKey) {
+        _artifactsAvailable = false;
+        _artifactsError = error.message;
+        AppLogger.instance.warn(_tag, '刷新产物索引失败：${error.message}');
+      }
+      return _artifactsData;
+    } catch (error, stackTrace) {
+      if (key == _accountKey) {
+        _artifactsAvailable = false;
+        _artifactsError = '刷新产物索引失败';
+        AppLogger.instance.warn(
+          _tag,
+          '刷新产物索引失败',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+      return _artifactsData;
+    } finally {
+      if (key == _accountKey) {
+        _artifactsLoading = false;
+        _notify();
+      }
+    }
+  }
+
+  Future<CreditSummary> _fetchCredits() async {
+    final key = _accountKey;
+    _creditsLoading = true;
+    _creditsError = '';
+    _notify();
+    try {
+      final credits = await _account.creditSummary();
+      if (key != _accountKey) {
+        return _credits;
+      }
+      _credits = credits;
+      _creditsFetchedAt = DateTime.now();
+      _creditsError = '';
+      await _persist();
+      return _credits;
+    } on AccountException catch (error) {
+      if (key == _accountKey) {
+        _creditsError = error.message;
+        AppLogger.instance.warn(_tag, '刷新积分概况失败：${error.message}');
+      }
+      return _credits;
+    } catch (error, stackTrace) {
+      if (key == _accountKey) {
+        _creditsError = '刷新积分概况失败';
+        AppLogger.instance.warn(
+          _tag,
+          '刷新积分概况失败',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+      return _credits;
+    } finally {
+      if (key == _accountKey) {
+        _creditsLoading = false;
+        _notify();
+      }
+    }
+  }
+
+  Future<List<GroupPost>> _fetchGroupPosts() async {
+    final key = _accountKey;
+    _groupPostsLoading = true;
+    _groupPostsError = '';
+    _notify();
+    try {
+      final posts = await _account.groupPosts();
+      if (key != _accountKey) {
+        return _groupPosts;
+      }
+      _groupPosts = List<GroupPost>.unmodifiable(posts);
+      _groupPostsFetchedAt = DateTime.now();
+      _groupPostsError = '';
+      await _persist();
+      return _groupPosts;
+    } on AccountException catch (error) {
+      if (key == _accountKey) {
+        _groupPostsError = error.message;
+        AppLogger.instance.warn(_tag, '刷新组团信息失败：${error.message}');
+      }
+      return _groupPosts;
+    } catch (error, stackTrace) {
+      if (key == _accountKey) {
+        _groupPostsError = '刷新组团信息失败';
+        AppLogger.instance.warn(
+          _tag,
+          '刷新组团信息失败',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+      return _groupPosts;
+    } finally {
+      if (key == _accountKey) {
+        _groupPostsLoading = false;
+        _notify();
+      }
+    }
+  }
+
   Future<void> _persist() {
     final key = _accountKey;
     if (key.isEmpty) {
@@ -528,7 +1057,7 @@ class AccountDataStore extends ChangeNotifier {
     }
     final inventory = _inventoryData;
     final snapshot = <String, Object?>{
-      'version': 1,
+      'version': 2,
       'accountKey': key,
       'rooms': <String, Object?>{
         'fetchedAt': _roomsFetchedAt?.millisecondsSinceEpoch,
@@ -548,6 +1077,30 @@ class AccountDataStore extends ChangeNotifier {
           'fetchedAt': _inventoryFetchedAt?.millisecondsSinceEpoch,
           'data': inventory.toJson(),
         },
+      'slots': <String, Object?>{
+        'fetchedAt': _slotsFetchedAt?.millisecondsSinceEpoch,
+        'items': <Map<String, Object?>>[
+          for (final slot in _slots) slot.toJson(),
+        ],
+        'limits': _slotsLimits?.toJson(),
+      },
+      'artifacts': <String, Object?>{
+        'fetchedAt': _artifactsFetchedAt?.millisecondsSinceEpoch,
+        'available': _artifactsAvailable,
+        'items': <Map<String, Object?>>[
+          for (final artifact in _artifactsData) _artifactToJson(artifact),
+        ],
+      },
+      'credits': <String, Object?>{
+        'fetchedAt': _creditsFetchedAt?.millisecondsSinceEpoch,
+        'data': _credits.toJson(),
+      },
+      'groupPosts': <String, Object?>{
+        'fetchedAt': _groupPostsFetchedAt?.millisecondsSinceEpoch,
+        'items': <Map<String, Object?>>[
+          for (final post in _groupPosts) post.toJson(),
+        ],
+      },
     };
     final text = jsonEncode(snapshot);
     _writeChain = _writeChain.then((_) async {
@@ -600,8 +1153,12 @@ class AccountDataStore extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _chat?.removeListener(_handleChatChanged);
+    _chat = null;
     _account.removeListener(_handleAccountChanged);
     _inventory.close();
+    _managedPairing?.close();
+    _managedArtifacts?.close();
     super.dispose();
   }
 }

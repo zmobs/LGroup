@@ -199,6 +199,12 @@ class CreditSummary {
       today: value['today'] is String ? value['today'] as String : '',
     );
   }
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'balance': balance,
+    'checkedInToday': checkedInToday,
+    'today': today,
+  };
 }
 
 /// 一条组团信息（`GET /api/groups`）。
@@ -275,6 +281,23 @@ class GroupPost {
       isAuthor: value['isAuthor'] == true,
     );
   }
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'id': id,
+    'title': title,
+    'description': description,
+    'authorId': authorId,
+    'targetCount': targetCount,
+    'durationDays': durationDays,
+    'status': status,
+    'roomId': roomId,
+    'createdAt': createdAt,
+    'expiresAt': expiresAt,
+    'signups': signups,
+    'slotsLeft': slotsLeft,
+    'joined': joined,
+    'isAuthor': isAuthor,
+  };
 }
 
 class SharedRoomMember {

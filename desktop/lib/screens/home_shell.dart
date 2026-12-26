@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -246,7 +246,32 @@ class _HomeShellState extends State<HomeShell> {
     unawaited(_resolveAccountServerUrl());
   }
 
-  void _handleAccountConnectionChanged() => _syncAccountChatConnection();
+  void _handleAccountConnectionChanged() {
+    _syncAccountChatConnection();
+    if (!mounted || _signedIn) {
+      return;
+    }
+    // 退出登录后不能再停在需要账号的分区（分身/云端等），回到本地分区。
+    final current = kNavSections[_selectedIndex];
+    final pinned = _pinnedSection;
+    final pinnedLocked =
+        pinned != null && kNavSections[_sectionIndex(pinned)].requiresAccount;
+    if (pinnedLocked) {
+      setState(() => _pinnedSection = null);
+    }
+    if (current.requiresAccount) {
+      final fallback = _sectionIndex(NavSectionId.dashboard);
+      if (fallback >= 0) {
+        setState(() {
+          _previousSectionIndex = _selectedIndex;
+          _selectedIndex = fallback;
+          _visitedSections.add(NavSectionId.dashboard);
+        });
+      }
+    } else if (pinnedLocked && mounted) {
+      setState(() {});
+    }
+  }
 
   /// 登录成功且本机终端就绪后，自动建立共享云端长连接。
   ///
@@ -260,10 +285,13 @@ class _HomeShellState extends State<HomeShell> {
       return;
     }
     if (!account.signedIn) {
+      final hadAutoConnected = _autoConnectedKey.isNotEmpty;
       _autoConnectedKey = '';
-      // 启动期账号状态还在读盘：当前共享连接可能已由 RemoteBotAgent 用本机
-      // 凭据连上，别因为「暂时还没读到会话」把它断掉；读完后会再判断一次。
-      if (!account.loading && chat.state != ChatConnectionState.disconnected) {
+      // 未登录时，共享连接可能是 RemoteBotAgent 用本机终端凭据建立的；
+      // 只有本页曾因账号登录自动连接过，才在登出后断开，避免把本机连接误杀。
+      if (hadAutoConnected &&
+          !account.loading &&
+          chat.state != ChatConnectionState.disconnected) {
         unawaited(chat.disconnect());
       }
       return;
@@ -501,10 +529,13 @@ class _HomeShellState extends State<HomeShell> {
     final account = dependencies.accountController;
     if (!identical(_accountListener, account)) {
       _accountListener?.removeListener(_handleAccountConnectionChanged);
+      _accountListener?.attachChat(null);
       _accountListener = account;
       account?.addListener(_handleAccountConnectionChanged);
     }
     _syncAccountChatConnection();
+    // 聊天连接下发的设备能力/群列表快照统一写进账号数据读模型。
+    account?.attachChat(_chatService);
     // 账号对话框要展示 Worker 地址：依赖在这里才可用，所以延后到本回调里读一次。
     if (!_accountServerUrlResolved) {
       _accountServerUrlResolved = true;
@@ -556,6 +587,7 @@ class _HomeShellState extends State<HomeShell> {
     _dockHeight.dispose();
     _jsConsole.dispose();
     _accountListener?.removeListener(_handleAccountConnectionChanged);
+    _accountListener?.attachChat(null);
     _accountListener = null;
     if (_ownsChatService) {
       _chatService?.dispose();
@@ -801,6 +833,13 @@ class _HomeShellState extends State<HomeShell> {
               : kNavSectionGroups
                     .where((group) => group.requiresUnlock)
                     .toSet(),
+          accountLockedSections: _signedIn
+              ? const <NavSectionId>{}
+              : <NavSectionId>{
+                  for (final section in kNavSections)
+                    if (section.requiresAccount) section.id,
+                },
+          onAccountLockedSelected: (id) => unawaited(_promptSignIn(id)),
           onGroupUnlock: (group) => unawaited(_unlockFromSidebar(group)),
           pendingBackup: service?.pendingCount ?? 0,
           trashCount: service?.trashCount ?? 0,
@@ -836,6 +875,16 @@ class _HomeShellState extends State<HomeShell> {
       onUnlock: _deps.onRequestUnlock == null
           ? null
           : () => unawaited(_requestUnlock()),
+    );
+  }
+
+  Widget _buildAccountLockedPanel(NavSection section) {
+    return LockedSectionPanel(
+      icon: section.outlinedIcon,
+      title: '${section.title}需要登录',
+      message: '「${section.title}」的数据来自账号与云端，未登录时不展示任何在线状态或名额信息。登录后即可查看和管理。',
+      actionLabel: '登录账号',
+      onUnlock: _account == null ? null : () => unawaited(_openAccountDialog()),
     );
   }
 
@@ -1107,6 +1156,9 @@ class _HomeShellState extends State<HomeShell> {
         title: '${section.title}未解锁',
         message: '个人数据只储存在这台终端本地，备份位置由你自己设置。备份写出前已加密、不保存主密码；即使备份到百度网盘，也是写进你自己的账号，本软件不会读取，也不会上传到本软件的服务器。输入主密码即可解锁，本次运行内都可查看。',
       );
+    }
+    if (section.requiresAccount && !_signedIn) {
+      return _buildAccountLockedPanel(section);
     }
     final passwordRepository = _deps.passwordRepository;
     final backupService = _deps.backupService;

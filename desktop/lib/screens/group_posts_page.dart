@@ -31,16 +31,20 @@ class GroupPostsPage extends StatefulWidget {
 }
 
 class _GroupPostsPageState extends State<GroupPostsPage> {
-  AccountService get _account => widget.controller.service;
+  /// 只读账号数据读模型：积分与组团信息由 AccountDataStore 统一缓存与刷新。
+  List<GroupPost> get _posts => widget.controller.data.groupPosts;
+  CreditSummary get _credits => widget.controller.data.credits;
+  String get _error => widget.controller.data.groupPostsError;
+  bool get _loading =>
+      !widget.controller.data.groupPostsLoaded &&
+      widget.controller.data.groupPostsLoading;
 
-  bool _loading = true;
-  String _error = '';
-  CreditSummary _credits = const CreditSummary();
-  List<GroupPost> _posts = const <GroupPost>[];
+  bool _wasSignedIn = false;
 
   @override
   void initState() {
     super.initState();
+    _wasSignedIn = widget.controller.signedIn;
     widget.controller.addListener(_handleChanged);
     unawaited(_refresh());
   }
@@ -58,54 +62,42 @@ class _GroupPostsPageState extends State<GroupPostsPage> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (widget.isActive && widget.controller.signedIn) {
+      unawaited(_refresh());
+    }
+  }
+
+  @override
   void dispose() {
     widget.controller.removeListener(_handleChanged);
     super.dispose();
   }
 
   void _handleChanged() {
-    if (widget.controller.signedIn && mounted) {
-      unawaited(_refresh());
-    }
-  }
-
-  Future<void> _refresh() async {
-    if (!widget.controller.signedIn) {
-      if (mounted) {
-        setState(() {
-          _loading = false;
-          _posts = const <GroupPost>[];
-        });
-      }
+    if (!mounted) {
       return;
     }
-    setState(() {
-      _loading = true;
-      _error = '';
-    });
-    try {
-      final credits = await _account.creditSummary();
-      final posts = await _account.groupPosts();
-      if (mounted) {
-        setState(() {
-          _credits = credits;
-          _posts = posts;
-          _loading = false;
-        });
-      }
-    } on AccountException catch (error) {
-      if (mounted) {
-        setState(() {
-          _error = error.message;
-          _loading = false;
-        });
-      }
+    final signedIn = widget.controller.signedIn;
+    if (signedIn && !_wasSignedIn) {
+      unawaited(_refresh());
     }
+    _wasSignedIn = signedIn;
+    setState(() {});
+  }
+
+  Future<void> _refresh({bool force = false}) async {
+    if (!widget.controller.signedIn) {
+      return;
+    }
+    await widget.controller.data.loadCredits(refresh: true, force: force);
+    await widget.controller.data.loadGroupPosts(refresh: true, force: force);
   }
 
   Future<void> _checkIn() async {
     try {
-      final result = await _account.checkIn();
+      final result = await widget.controller.checkIn();
       if (!mounted) return;
       context.showAppMessage(result.already ? '今天已经签到过了' : '签到成功，+1 分');
       await _refresh();
@@ -129,7 +121,7 @@ class _GroupPostsPageState extends State<GroupPostsPage> {
     );
     if (!confirmed || !mounted) return;
     try {
-      await _account.publishGroupPost(
+      await widget.controller.publishGroupPost(
         title: form.title,
         description: form.description,
         targetCount: form.targetCount,
@@ -153,7 +145,7 @@ class _GroupPostsPageState extends State<GroupPostsPage> {
     );
     if (!confirmed || !mounted) return;
     try {
-      final result = await _account.joinGroupPost(post.id);
+      final result = await widget.controller.joinGroupPost(post.id);
       if (!mounted) return;
       if (result.full) {
         context.showAppMessage('报名成功，人数已满，群聊已创建（见用户聊天室）');
@@ -243,7 +235,7 @@ class _GroupPostsPageState extends State<GroupPostsPage> {
             Text(_error, textAlign: TextAlign.center),
             const SizedBox(height: 12),
             FilledButton(
-              onPressed: () => unawaited(_refresh()),
+              onPressed: () => unawaited(_refresh(force: true)),
               child: const Text('重试'),
             ),
           ],

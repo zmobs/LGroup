@@ -425,7 +425,7 @@ class _AccountPageState extends State<AccountPage> {
       return;
     }
     try {
-      final code = await widget.controller.service.createInvite(email);
+      final code = await widget.controller.createInvite(email);
       if (!mounted) {
         return;
       }

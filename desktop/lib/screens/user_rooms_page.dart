@@ -117,8 +117,7 @@ class _UserRoomsPageState extends State<UserRoomsPage> {
 
   Future<void> _join(SharedRoomInfo room) async {
     try {
-      await _account.joinRoom(room.id);
-      await _refreshRooms(force: true);
+      await widget.controller.joinRoom(room.id);
     } on AccountException catch (error) {
       if (mounted) {
         context.showAppError(error.message);
@@ -137,8 +136,7 @@ class _UserRoomsPageState extends State<UserRoomsPage> {
       return;
     }
     try {
-      await _account.deleteRoom(room.id);
-      await _refreshRooms(force: true);
+      await widget.controller.deleteRoom(room.id);
     } on AccountException catch (error) {
       if (mounted) {
         context.showAppError(error.message);
@@ -159,8 +157,7 @@ class _UserRoomsPageState extends State<UserRoomsPage> {
       return;
     }
     try {
-      await _account.createRoom(name);
-      await _refreshRooms(force: true);
+      await widget.controller.createRoom(name);
     } on AccountException catch (error) {
       if (mounted) {
         context.showAppError(error.message);

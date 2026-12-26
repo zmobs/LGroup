@@ -325,12 +325,145 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
   bool _loading = true;
   bool _refreshing = false;
   bool _busy = false;
+  bool _wasSignedIn = false;
   bool _credentialUnreadable = false;
   bool _hasCredentials = false;
   String _error = '';
 
   PairingService get _pairing =>
       widget.service ?? (_service ??= PairingService());
+
+  Future<TerminalSlot?> _createSlotAction({
+    required String label,
+    required String platform,
+    bool chatEnabled = true,
+    String approvalMode = 'confirm',
+    bool allowWriteAuto = false,
+    bool allowMediumAuto = false,
+    Map<String, String>? extra,
+  }) {
+    final account = widget.account;
+    if (account != null) {
+      return account.createSlot(
+        label: label,
+        platform: platform,
+        chatEnabled: chatEnabled,
+        approvalMode: approvalMode,
+        allowWriteAuto: allowWriteAuto,
+        allowMediumAuto: allowMediumAuto,
+        extra: extra,
+      );
+    }
+    return _pairing.createSlot(
+      credentials: _credentials!,
+      label: label,
+      platform: platform,
+      chatEnabled: chatEnabled,
+      approvalMode: approvalMode,
+      allowWriteAuto: allowWriteAuto,
+      allowMediumAuto: allowMediumAuto,
+      extra: extra,
+    );
+  }
+
+  Future<void> _updateSlotAction({
+    required String slotId,
+    required String label,
+    required String platform,
+    bool? chatEnabled,
+    String? approvalMode,
+    bool? allowWriteAuto,
+    bool? allowMediumAuto,
+    Map<String, String>? extra,
+    String? room,
+  }) {
+    final account = widget.account;
+    if (account != null) {
+      return account.updateSlot(
+        slotId: slotId,
+        label: label,
+        platform: platform,
+        chatEnabled: chatEnabled,
+        approvalMode: approvalMode,
+        allowWriteAuto: allowWriteAuto,
+        allowMediumAuto: allowMediumAuto,
+        extra: extra,
+        room: room,
+      );
+    }
+    return _pairing.updateSlot(
+      credentials: _credentials!,
+      slotId: slotId,
+      label: label,
+      platform: platform,
+      chatEnabled: chatEnabled,
+      approvalMode: approvalMode,
+      allowWriteAuto: allowWriteAuto,
+      allowMediumAuto: allowMediumAuto,
+      extra: extra,
+      room: room,
+    );
+  }
+
+  Future<void> _unbindSlotAction(String slotId, {String? room}) {
+    final account = widget.account;
+    if (account != null) {
+      return account.unbindSlot(slotId, room: room);
+    }
+    return _pairing.unbindSlot(
+      credentials: _credentials!,
+      slotId: slotId,
+      room: room,
+    );
+  }
+
+  Future<void> _restoreSlotAction(String slotId, {String? room}) {
+    final account = widget.account;
+    if (account != null) {
+      return account.restoreSlot(slotId, room: room);
+    }
+    return _pairing.restoreSlot(
+      credentials: _credentials!,
+      slotId: slotId,
+      room: room,
+    );
+  }
+
+  Future<void> _deleteSlotAction(String slotId, {String? room}) {
+    final account = widget.account;
+    if (account != null) {
+      return account.deleteSlot(slotId, room: room);
+    }
+    return _pairing.deleteSlot(
+      credentials: _credentials!,
+      slotId: slotId,
+      room: room,
+    );
+  }
+
+  Future<String> _rotateSlotAction(String slotId, {String? room}) {
+    final account = widget.account;
+    if (account != null) {
+      return account.rotateSlot(slotId, room: room);
+    }
+    return _pairing.rotateSlot(
+      credentials: _credentials!,
+      slotId: slotId,
+      room: room,
+    );
+  }
+
+  Future<PairingCode> _createPairingCodeAction(String slotId, {String? room}) {
+    final account = widget.account;
+    if (account != null) {
+      return account.createPairingCode(slotId, room: room);
+    }
+    return _pairing.createCode(
+      credentials: _credentials!,
+      slotId: slotId,
+      room: room,
+    );
+  }
 
   ChatController? get _chat => widget.chatService;
 
@@ -341,6 +474,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     super.initState();
     widget.chatService?.addListener(_handleChatChanged);
     widget.account?.addListener(_handleAccountChanged);
+    _wasSignedIn = widget.account?.signedIn ?? false;
     _chatWasConnected = widget.chatService?.isConnected ?? false;
     _deviceSignature = _currentDeviceSignature();
     if (widget.isActive) {
@@ -376,8 +510,15 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
   }
 
   void _handleAccountChanged() {
-    if (mounted) {
-      setState(() {});
+    if (!mounted) {
+      return;
+    }
+    final signedIn = widget.account?.signedIn ?? false;
+    final changed = signedIn != _wasSignedIn;
+    _wasSignedIn = signedIn;
+    setState(() {});
+    if (changed && widget.isActive) {
+      unawaited(_load(quiet: true));
     }
   }
 
@@ -406,12 +547,12 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
   ///
   /// 只用来判断「是不是发生了上下线」，不当作在线状态展示。
   String _currentDeviceSignature() {
-    final chat = _chat;
-    if (chat == null) {
+    final devices = widget.account?.data.chatDevices ?? _chat?.devices;
+    if (devices == null) {
       return '';
     }
     final parts = <String>[
-      for (final device in chat.devices)
+      for (final device in devices)
         '${device.slotId}|${device.terminalId}|${device.online ? 1 : 0}',
     ]..sort();
     return parts.join(';');
@@ -484,6 +625,72 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
         _loading = true;
         _error = '';
       });
+    }
+    final account = widget.account;
+    if (account != null) {
+      try {
+        if (!account.signedIn) {
+          if (!mounted) {
+            return;
+          }
+          setState(() {
+            _loading = false;
+            _slots = const <TerminalSlot>[];
+            _limits = null;
+            _credentials = null;
+            _artifacts = const <SatelliteArtifact>[];
+            _artifactsAvailable = true;
+            _codes.clear();
+            _invites.clear();
+            _hasCredentials = false;
+            _credentialUnreadable = false;
+            _error = '';
+          });
+          return;
+        }
+        final store = account.data;
+        await store.loadSlots(refresh: true, force: true);
+        await store.loadArtifacts(refresh: true, force: true);
+        if (!mounted) {
+          return;
+        }
+        final slots = store.slots;
+        final credentials = account.terminal;
+        setState(() {
+          _slots = slots;
+          _limits = store.slotsLimits;
+          _credentials = credentials;
+          _artifacts = store.artifacts;
+          _artifactsAvailable = store.artifactsAvailable;
+          _loading = false;
+          _hasCredentials = credentials != null;
+          _credentialUnreadable = false;
+          _error = slots.isEmpty ? store.slotsError : '';
+          _pruneCodes(slots);
+          _pruneInvites(slots);
+          final ids = <String>{for (final slot in slots) slot.id};
+          _expandedPrimary.removeWhere((slotId, _) => !ids.contains(slotId));
+        });
+        _enqueueDeskflowSync();
+      } catch (error, stackTrace) {
+        AppLogger.instance.warn(
+          'TerminalPlatform',
+          '读取终端实例失败',
+          error: error,
+          stackTrace: stackTrace,
+        );
+        if (mounted) {
+          setState(() {
+            _loading = false;
+            if (!quiet) {
+              _error = '$error';
+            }
+          });
+        }
+      } finally {
+        _refreshing = false;
+      }
+      return;
     }
     try {
       final read = await (widget.credentialsLoader ?? _readCredentials)();
@@ -734,11 +941,12 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
   }
 
   ChatDeviceStatus? _deviceFor(TerminalSlot slot) {
-    final chat = _chat;
-    if (chat == null) {
+    // 优先读统一数据源里的聊天快照；没有账号控制器（测试/独立宿主）时退回连接。
+    final devices = widget.account?.data.chatDevices ?? _chat?.devices;
+    if (devices == null) {
       return null;
     }
-    for (final device in chat.devices) {
+    for (final device in devices) {
       if (slot.id.isNotEmpty && device.slotId == slot.id) {
         return device;
       }
@@ -747,7 +955,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     if (terminalId == null || terminalId.isEmpty) {
       return null;
     }
-    for (final device in chat.devices) {
+    for (final device in devices) {
       if (device.terminalId == terminalId) {
         return device;
       }
@@ -823,8 +1031,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     setState(() => _busy = true);
     TerminalSlot? created;
     try {
-      created = await _pairing.createSlot(
-        credentials: credentials,
+      created = await _createSlotAction(
         label: values.label,
         platform: values.platform,
         chatEnabled: values.chatEnabled,
@@ -888,11 +1095,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     setState(() => _busy = true);
     try {
       for (final preset in targets) {
-        await _pairing.createSlot(
-          credentials: credentials,
-          label: preset.$1,
-          platform: preset.$2,
-        );
+        await _createSlotAction(label: preset.$1, platform: preset.$2);
       }
       if (!mounted) {
         return;
@@ -933,8 +1136,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     }
     setState(() => _busy = true);
     try {
-      await _pairing.updateSlot(
-        credentials: credentials,
+      await _updateSlotAction(
         slotId: slot.id,
         label: values.label,
         platform: values.platform,
@@ -1002,6 +1204,15 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     TerminalSlot slot,
   ) async {
     final key = await SshMaintenanceKeyStore.loadOrCreate(widget.dataDirectory);
+    final account = widget.account;
+    if (account != null) {
+      return account.createEnrollInvite(
+        autoApprove: true,
+        sshEnabled: true,
+        sshPublicKey: key.publicKeyOpenSsh,
+        slotId: slot.id,
+      );
+    }
     final injected = widget.enrollService;
     final service = injected ?? EnrollService();
     try {
@@ -1066,11 +1277,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     }
     setState(() => _busy = true);
     try {
-      final code = await _pairing.createCode(
-        credentials: credentials,
-        slotId: slot.id,
-        room: slot.room,
-      );
+      final code = await _createPairingCodeAction(slot.id, room: slot.room);
       if (!mounted) {
         return null;
       }
@@ -1117,11 +1324,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     }
     setState(() => _busy = true);
     try {
-      await _pairing.unbindSlot(
-        credentials: credentials,
-        slotId: slot.id,
-        room: slot.room,
-      );
+      await _unbindSlotAction(slot.id, room: slot.room);
       if (_usesShortLinkInstall(slot)) {
         final invite = await _requestSlotInvite(credentials, slot);
         if (!mounted) {
@@ -1138,11 +1341,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
         await _load(quiet: true);
         return;
       }
-      final code = await _pairing.createCode(
-        credentials: credentials,
-        slotId: slot.id,
-        room: slot.room,
-      );
+      final code = await _createPairingCodeAction(slot.id, room: slot.room);
       if (!mounted) {
         return;
       }
@@ -1181,11 +1380,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     }
     setState(() => _busy = true);
     try {
-      await _pairing.unbindSlot(
-        credentials: credentials,
-        slotId: slot.id,
-        room: slot.room,
-      );
+      await _unbindSlotAction(slot.id, room: slot.room);
       if (!mounted) {
         return;
       }
@@ -1219,11 +1414,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     }
     setState(() => _busy = true);
     try {
-      await _pairing.restoreSlot(
-        credentials: credentials,
-        slotId: slot.id,
-        room: slot.room,
-      );
+      await _restoreSlotAction(slot.id, room: slot.room);
       if (!mounted) {
         return;
       }
@@ -1257,11 +1448,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     }
     setState(() => _busy = true);
     try {
-      await _pairing.deleteSlot(
-        credentials: credentials,
-        slotId: slot.id,
-        room: slot.room,
-      );
+      await _deleteSlotAction(slot.id, room: slot.room);
       if (!mounted) {
         return false;
       }
@@ -1299,11 +1486,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     }
     setState(() => _busy = true);
     try {
-      final token = await _pairing.rotateSlot(
-        credentials: credentials,
-        slotId: slot.id,
-        room: slot.room,
-      );
+      final token = await _rotateSlotAction(slot.id, room: slot.room);
       if (!mounted) {
         return;
       }
@@ -1379,8 +1562,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     }
     setState(() => _busy = true);
     try {
-      await _pairing.updateSlot(
-        credentials: credentials,
+      await _updateSlotAction(
         slotId: slot.id,
         label: slot.label,
         platform: slot.platform,
@@ -1723,6 +1905,10 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
       return;
     }
     if (!chat.isConnected) {
+      AppLogger.instance.warn(
+        'TerminalPlatform',
+        '派发结构化任务失败：云端连接未就绪（state=${chat.state.name}，lastError=${chat.lastError ?? ''}）',
+      );
       context.showAppError('派发失败：云端连接已断开');
       return;
     }
@@ -1805,6 +1991,10 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
                 return '云端连接不可用';
               }
               if (!chat.isConnected) {
+                AppLogger.instance.warn(
+                  'TerminalPlatform',
+                  '派发应用任务失败：云端连接未就绪（state=${chat.state.name}，lastError=${chat.lastError ?? ''}）',
+                );
                 return '云端连接已断开';
               }
               final target = _deviceFor(slot);
@@ -1829,6 +2019,17 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
                 args: args,
                 userConfirmed: true,
               );
+              if (taskId == null) {
+                AppLogger.instance.warn(
+                  'TerminalPlatform',
+                  '派发应用任务失败：dispatchBotTask 返回空（state=${chat.state.name}，lastError=${chat.lastError ?? ''}）',
+                );
+              } else {
+                AppLogger.instance.info(
+                  'TerminalPlatform',
+                  '派发应用任务：$taskId（${target.name} / $actionId / args=$args）',
+                );
+              }
               return taskId == null ? '派发失败：云端连接已断开' : null;
             }
 
@@ -1932,9 +2133,14 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
   ) async {
     final chat = _chat;
     if (chat == null) {
+      AppLogger.instance.warn('TerminalPlatform', '派发 Deskflow 被控失败：云端连接不可用');
       return '云端连接不可用';
     }
     if (!chat.isConnected) {
+      AppLogger.instance.warn(
+        'TerminalPlatform',
+        '派发 Deskflow 被控失败：云端连接未就绪（state=${chat.state.name}，lastError=${chat.lastError ?? ''}）',
+      );
       return '云端连接已断开';
     }
     if (peer.botId.isEmpty) {
@@ -1974,6 +2180,17 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
       },
       appId: 'deskflow',
     );
+    if (taskId == null) {
+      AppLogger.instance.warn(
+        'TerminalPlatform',
+        '派发 Deskflow 被控失败：dispatchBotTask 返回空（state=${chat.state.name}，lastError=${chat.lastError ?? ''}）',
+      );
+    } else {
+      AppLogger.instance.info(
+        'TerminalPlatform',
+        '派发 Deskflow 被控：$taskId（${peer.label} / enabled=$enabled / remoteHost=$remoteHost）',
+      );
+    }
     return taskId == null ? '云端连接已断开' : null;
   }
 

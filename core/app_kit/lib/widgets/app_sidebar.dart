@@ -64,6 +64,8 @@ class AppSidebar extends StatefulWidget {
     this.accountSignedIn = false,
     this.onOpenAccount,
     this.lockedGroups = const <NavSectionGroup>{},
+    this.accountLockedSections = const <NavSectionId>{},
+    this.onAccountLockedSelected,
     this.onGroupUnlock,
     this.pinnedId,
     this.draggableSections = false,
@@ -108,6 +110,13 @@ class AppSidebar extends StatefulWidget {
   ///
   /// 默认空集，分身端与测试宿主不传就保持「分组只做视觉分隔」的原行为。
   final Set<NavSectionGroup> lockedGroups;
+
+  /// 需要登录账号才能进入的分区：保留入口行，显示锁图标与弱化样式，点击走
+  /// [onAccountLockedSelected]，由主壳弹登录框。
+  final Set<NavSectionId> accountLockedSections;
+
+  /// 点击账号锁定分区时的回调；为 null 时仍交给 [onSelected]。
+  final ValueChanged<NavSectionId>? onAccountLockedSelected;
 
   /// 已固定在右侧双屏的分区：该项置灰、不可点，并显示固定图标。
   ///
@@ -251,6 +260,7 @@ class _AppSidebarState extends State<AppSidebar> {
 
   Widget _buildRow(NavSection section, double height) {
     final pinned = section.id == widget.pinnedId;
+    final accountLocked = widget.accountLockedSections.contains(section.id);
     return _NavRow(
       section: section,
       height: height,
@@ -258,8 +268,13 @@ class _AppSidebarState extends State<AppSidebar> {
       badge: _badgeFor(section),
       showRecoveryDot: _hasRecoveryDot(section),
       pinned: pinned,
+      accountLocked: accountLocked,
       draggable: widget.draggableSections && !pinned,
-      onTap: pinned ? null : () => widget.onSelected(section.id),
+      onTap: pinned
+          ? null
+          : accountLocked && widget.onAccountLockedSelected != null
+          ? () => widget.onAccountLockedSelected!(section.id)
+          : () => widget.onSelected(section.id),
     );
   }
 
@@ -426,6 +441,7 @@ class _NavRow extends StatelessWidget {
     this.badge = 0,
     this.showRecoveryDot = false,
     this.pinned = false,
+    this.accountLocked = false,
     this.draggable = false,
   });
 
@@ -440,6 +456,9 @@ class _NavRow extends StatelessWidget {
   /// 该分区已固定在右侧双屏：置灰、不可点、显示固定图标。
   final bool pinned;
 
+  /// 需要登录账号：保留入口，显示锁图标与弱化样式。
+  final bool accountLocked;
+
   /// 允许拖到右屏固定（仅双屏开启时）。
   final bool draggable;
 
@@ -448,7 +467,7 @@ class _NavRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final color = pinned
+    final color = pinned || accountLocked
         ? scheme.outline
         : (selected ? scheme.primary : scheme.onSurfaceVariant);
 
@@ -484,6 +503,16 @@ class _NavRow extends StatelessWidget {
                         right: -3,
                         bottom: -3,
                         child: _RecoveryDot(),
+                      ),
+                    if (accountLocked)
+                      Positioned(
+                        right: -4,
+                        bottom: -3,
+                        child: Icon(
+                          Icons.lock_outlined,
+                          size: 10,
+                          color: scheme.outline,
+                        ),
                       ),
                   ],
                 ),

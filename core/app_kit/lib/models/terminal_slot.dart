@@ -434,6 +434,38 @@ class TerminalSlot {
     return Map<String, String>.unmodifiable(result);
   }
 
+  Map<String, Object?> toJson() => <String, Object?>{
+    'id': id,
+    'label': label,
+    'platform': platform,
+    'isPrimary': isPrimary,
+    'terminalId': terminalId,
+    'primaryKind': primaryKind,
+    'online': online,
+    'status': status.name,
+    'room': room,
+    'displayName': displayName,
+    'lastSeenAt': lastSeenAt?.millisecondsSinceEpoch,
+    'codeExpiresAt': codeExpiresAt?.millisecondsSinceEpoch,
+    'revokedAt': revokedAt?.millisecondsSinceEpoch,
+    'chatEnabled': chatEnabled,
+    'approvalMode': approvalMode,
+    'allowWriteAuto': allowWriteAuto,
+    'allowMediumAuto': allowMediumAuto,
+    'botId': botId,
+    'platformSupport': platformSupport,
+    'platformReason': platformReason,
+    'platformInstallHint': platformInstallHint,
+    'hostname': hostname,
+    'ip': ip,
+    'remoteIp': remoteIp,
+    'version': version,
+    'pairingCode': pairingCode,
+    'inviteCode': inviteCode,
+    'inviteExpiresAt': inviteExpiresAt?.millisecondsSinceEpoch,
+    'extra': extra,
+  };
+
   static TerminalSlot? tryParse(Object? value) {
     if (value is! Map) {
       return null;

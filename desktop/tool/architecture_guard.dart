@@ -34,7 +34,42 @@ const Map<String, String> architectureRules = {
   'module-purity': 'modules/task 只做调度与执行记录，不得 import 界面层或其他业务模块',
   'layer-pure-dart': 'models/ 与 data/ 不引入 Flutter，为无头端复用保留可能',
   'package-boundary': '共享 Flutter 层（app_kit）不得反向依赖主应用（package:lgroup）',
+  'screens-account-source':
+      '页面只读 AccountController / AccountDataStore，不得直接调用账号/终端/清单/产物传输服务',
 };
+
+/// 页面（`lib/screens/**`）不得直接 import 的账号/云端传输服务。
+///
+/// 存量例外：
+/// - `terminal_platforms_page.dart` 保留账号控制器为空时的测试/独立宿主注入回退；
+/// - `apps_page.dart` / `chat_page.dart` 在未登录时回退终端凭据直读清单。
+const Map<String, List<String>> screensDirectServiceAllowList = {
+  'lib/screens/terminal_platforms_page.dart': <String>[
+    'services/chat/pairing_service.dart',
+    'services/chat/enroll_service.dart',
+  ],
+  'lib/screens/apps_page.dart': <String>[
+    'services/chat/inventory_service.dart',
+  ],
+  'lib/screens/chat_page.dart': <String>[
+    'services/chat/inventory_service.dart',
+  ],
+  // 存量：工程页的账号目录条目尚未切到 store；分身端配对向导没有账号控制器。
+  'lib/screens/projects_page.dart': <String>[
+    'services/chat/inventory_service.dart',
+  ],
+  'lib/screens/agent/agent_pairing_view.dart': <String>[
+    'services/chat/pairing_service.dart',
+  ],
+};
+
+/// 禁止页面直接 import 的传输服务路径片段。
+const List<String> screensForbiddenServiceImports = <String>[
+  'services/chat/pairing_service.dart',
+  'services/chat/enroll_service.dart',
+  'services/chat/inventory_service.dart',
+  'satellite_core/src/artifact_index_client.dart',
+];
 
 /// 目录 → 层号，数字越小越底层。
 ///
@@ -194,6 +229,30 @@ List<ArchitectureViolation> scanArchitecture(
             ),
           );
         }
+      }
+    }
+
+    // 3.5 页面不得直接依赖账号/云端传输服务（统一走 AccountController / AccountDataStore）。
+    if (libPath.startsWith('screens/')) {
+      final allowedByFile =
+          screensDirectServiceAllowList[reported] ?? const <String>[];
+      for (final match in _directive.allMatches(source)) {
+        final uri = match.group(2)!;
+        if (!screensForbiddenServiceImports.any(uri.contains)) {
+          continue;
+        }
+        if (allowedByFile.any(uri.contains)) {
+          continue;
+        }
+        violations.add(
+          ArchitectureViolation(
+            file: reported,
+            line: _lineOf(source, match.start),
+            rule: 'screens-account-source',
+            detail:
+                '页面不得直接 import 传输服务，请改读 AccountController / AccountDataStore（$uri）',
+          ),
+        );
       }
     }
 

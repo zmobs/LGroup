@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:lgroup_satellite_core/lgroup_satellite_core.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/app_logger.dart';
@@ -9,8 +10,11 @@ import '../../models/chat_models.dart';
 import '../../models/terminal_slot.dart';
 import 'account_data_store.dart';
 import 'account_service.dart';
+import 'chat_controller.dart';
 import 'chat_credentials_store.dart';
 import 'device_identity.dart';
+import 'enroll_service.dart';
+import 'pairing_service.dart';
 import 'terminal_provision_service.dart';
 
 /// 本机终端凭据的准备状态。
@@ -46,13 +50,23 @@ class AccountController extends ChangeNotifier {
     TerminalProvisionService? provisionService,
     ChatCredentialsStore? credentialsStore,
     DeviceIdentityService? deviceIdentity,
+    PairingService? pairingService,
+    ArtifactIndexService? artifactService,
+    EnrollService? enrollService,
   }) : _account =
            accountService ?? AccountService(dataDirectory: dataDirectory),
        _provision = provisionService ?? TerminalProvisionService(),
        _credentials = credentialsStore ?? ChatCredentialsStore(dataDirectory),
-       _deviceIdentity =
-           deviceIdentity ?? DeviceIdentityService(dataDirectory) {
-    _data = AccountDataStore(dataDirectory: dataDirectory, account: _account);
+       _deviceIdentity = deviceIdentity ?? DeviceIdentityService(dataDirectory),
+       _pairing = pairingService,
+       _enroll = enrollService {
+    _data = AccountDataStore(
+      dataDirectory: dataDirectory,
+      account: _account,
+      pairingService: pairingService,
+      artifactService: artifactService,
+      credentialsLoader: () async => _terminal,
+    );
     _data.addListener(_handleDataChanged);
     _account.addListener(_handleAccountChanged);
   }
@@ -62,6 +76,10 @@ class AccountController extends ChangeNotifier {
   final TerminalProvisionService _provision;
   final ChatCredentialsStore _credentials;
   final DeviceIdentityService _deviceIdentity;
+  final PairingService? _pairing;
+  final EnrollService? _enroll;
+  PairingService? _managedPairing;
+  EnrollService? _managedEnroll;
   late final AccountDataStore _data;
 
   /// 账号级本地数据缓存（房间 / 设备 / 应用清单），页面优先读它。
@@ -314,6 +332,197 @@ class AccountController extends ChangeNotifier {
     }
   }
 
+  // ---- 账号/云端写动作：页面一律经这里，成功后刷新对应 store 域 ----
+
+  /// 挂接聊天连接，把设备能力/群列表快照写进统一读模型。
+  void attachChat(ChatController? chat) => _data.attachChat(chat);
+
+  PairingService get _pairingClient =>
+      _pairing ?? (_managedPairing ??= PairingService());
+
+  EnrollService get _enrollClient =>
+      _enroll ?? (_managedEnroll ??= EnrollService());
+
+  ChatCredentials _requireTerminal() {
+    final current = _terminal;
+    if (current == null) {
+      throw const PairingException('本机终端凭据未就绪');
+    }
+    return current;
+  }
+
+  Future<TerminalSlot?> createSlot({
+    required String label,
+    required String platform,
+    bool chatEnabled = true,
+    String approvalMode = 'confirm',
+    bool allowWriteAuto = false,
+    bool allowMediumAuto = false,
+    Map<String, String>? extra,
+  }) async {
+    final created = await _pairingClient.createSlot(
+      credentials: _requireTerminal(),
+      label: label,
+      platform: platform,
+      chatEnabled: chatEnabled,
+      approvalMode: approvalMode,
+      allowWriteAuto: allowWriteAuto,
+      allowMediumAuto: allowMediumAuto,
+      extra: extra,
+    );
+    await _data.refreshSlots();
+    return created;
+  }
+
+  Future<void> updateSlot({
+    required String slotId,
+    required String label,
+    required String platform,
+    bool? chatEnabled,
+    String? approvalMode,
+    bool? allowWriteAuto,
+    bool? allowMediumAuto,
+    Map<String, String>? extra,
+    String? room,
+  }) async {
+    await _pairingClient.updateSlot(
+      credentials: _requireTerminal(),
+      slotId: slotId,
+      label: label,
+      platform: platform,
+      chatEnabled: chatEnabled,
+      approvalMode: approvalMode,
+      allowWriteAuto: allowWriteAuto,
+      allowMediumAuto: allowMediumAuto,
+      extra: extra,
+      room: room,
+    );
+    await _data.refreshSlots();
+  }
+
+  Future<void> unbindSlot(String slotId, {String? room}) async {
+    await _pairingClient.unbindSlot(
+      credentials: _requireTerminal(),
+      slotId: slotId,
+      room: room,
+    );
+    await _data.refreshSlots();
+  }
+
+  Future<void> restoreSlot(String slotId, {String? room}) async {
+    await _pairingClient.restoreSlot(
+      credentials: _requireTerminal(),
+      slotId: slotId,
+      room: room,
+    );
+    await _data.refreshSlots();
+  }
+
+  Future<void> deleteSlot(String slotId, {String? room}) async {
+    await _pairingClient.deleteSlot(
+      credentials: _requireTerminal(),
+      slotId: slotId,
+      room: room,
+    );
+    await _data.refreshSlots();
+  }
+
+  Future<String> rotateSlot(String slotId, {String? room}) async {
+    final token = await _pairingClient.rotateSlot(
+      credentials: _requireTerminal(),
+      slotId: slotId,
+      room: room,
+    );
+    await _data.refreshSlots();
+    return token;
+  }
+
+  Future<PairingCode> createPairingCode(String slotId, {String? room}) async {
+    final code = await _pairingClient.createCode(
+      credentials: _requireTerminal(),
+      slotId: slotId,
+      room: room,
+    );
+    await _data.refreshSlots();
+    return code;
+  }
+
+  Future<EnrollInvite> createEnrollInvite({
+    bool autoApprove = true,
+    bool sshEnabled = true,
+    String sshPublicKey = '',
+    String slotId = '',
+  }) async {
+    final invite = await _enrollClient.createInvite(
+      credentials: _requireTerminal(),
+      autoApprove: autoApprove,
+      sshEnabled: sshEnabled,
+      sshPublicKey: sshPublicKey,
+      slotId: slotId,
+    );
+    await _data.refreshSlots();
+    return invite;
+  }
+
+  Future<({bool already, int balance})> checkIn() async {
+    final result = await _account.checkIn();
+    await _data.refreshCredits();
+    return result;
+  }
+
+  Future<GroupPost> publishGroupPost({
+    required String title,
+    required String description,
+    required int targetCount,
+    required int durationDays,
+  }) async {
+    final post = await _account.publishGroupPost(
+      title: title,
+      description: description,
+      targetCount: targetCount,
+      durationDays: durationDays,
+    );
+    await _data.refreshGroupPosts();
+    await _data.refreshCredits();
+    return post;
+  }
+
+  Future<({bool full, String roomId, int balance})> joinGroupPost(
+    String postId,
+  ) async {
+    final result = await _account.joinGroupPost(postId);
+    await _data.refreshGroupPosts();
+    await _data.refreshCredits();
+    await _data.refreshRooms();
+    return result;
+  }
+
+  Future<String> createInvite(String email) async {
+    final code = await _account.createInvite(email);
+    return code;
+  }
+
+  Future<SharedRoomInfo> createRoom(String name) async {
+    final room = await _account.createRoom(name);
+    await _data.refreshRooms();
+    return room;
+  }
+
+  Future<void> deleteRoom(String roomId) async {
+    await _account.deleteRoom(roomId);
+    await _data.refreshRooms();
+  }
+
+  Future<void> joinRoom(String roomId) async {
+    await _account.joinRoom(roomId);
+    await _data.refreshRooms();
+  }
+
+  Future<void> leaveRoom(String roomId) async {
+    await _account.leaveRoom(roomId);
+    await _data.refreshRooms();
+  }
+
   /// 本地凭据与服务端设备列表对账：远端已撤销 / 已不存在时，不能继续显示「已就绪」。
   void _reconcileLocalTerminal() {
     final terminal = _terminal;
@@ -396,6 +605,8 @@ class AccountController extends ChangeNotifier {
     _account.removeListener(_handleAccountChanged);
     _account.dispose();
     _provision.close();
+    _managedPairing?.close();
+    _managedEnroll?.close();
     super.dispose();
   }
 }
