@@ -49,6 +49,7 @@ import 'package:lgroup_app_kit/modules/dashboard/presentation/reminders/reminder
 import 'package:lgroup_app_kit/modules/dashboard/presentation/reminders/reminder_panel_dialog.dart';
 import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
 import 'package:lgroup_app_kit/services/plugins/keyboard_music_service.dart';
+import 'package:lgroup_app_kit/services/plugins/library_actions.dart';
 import 'package:lgroup_app_kit/services/plugins/native_plugin_supervisor.dart';
 import 'package:lgroup_app_kit/services/plugins/opencode_quota_service.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_catalog_service.dart';
@@ -91,7 +92,7 @@ import 'data_security_dialog.dart';
 import 'diary_page.dart';
 import 'files_page.dart';
 import 'library_page.dart';
-import 'music_player_page.dart';
+import 'music_section_host.dart';
 import 'projects_page.dart';
 import 'settings_page.dart';
 import 'terminal_platforms_page.dart';
@@ -1406,7 +1407,7 @@ class _HomeShellState extends State<HomeShell> {
         vaultFolderService: _deps.vaultFolderService,
         onChanged: _markBackupDirty,
       ),
-      NavSectionId.music => MusicPlayerPage(
+      NavSectionId.music => MusicSectionHost(
         dataDirectory: _deps.dataDirectory,
         isActive: active,
       ),
@@ -1731,8 +1732,18 @@ class _HomeShellState extends State<HomeShell> {
     _showMessage('已打开：${p.basename(path)}');
   }
 
-  /// 「文件」分区里的音频：链接进曲库（不复制原文件）后交给音乐播放。
+  bool get _musicPluginActive =>
+      PluginCatalogService.instance
+          .entryFor(MusicSectionHost.pluginId)
+          ?.usable ==
+      true;
+
+  /// 「文件」分区里的音频：装了音乐插件就导入资料库归插件管理；否则沿用旧曲库播放。
   Future<void> _openAudioInMusic(String path) async {
+    if (_musicPluginActive) {
+      await _importAudioForMusicPlugin(<String>[path]);
+      return;
+    }
     final library = MusicLibraryService.sharedFor(_deps.dataDirectory);
     try {
       await library.importPaths([path], copyIntoLibrary: false);
@@ -2167,10 +2178,55 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
+  /// 装了音乐插件时，把音频导入资料库（归属插件），并切到音乐分区。
+  Future<void> _importAudioForMusicPlugin(List<String> paths) async {
+    final supported = <String>[
+      for (final path in paths)
+        if (MusicLibraryService.isSupportedFile(path)) path,
+    ];
+    if (supported.isEmpty) {
+      _showMessage('这些音频需要先解密（如 NCM）后再导入');
+      return;
+    }
+    try {
+      final library = LibraryService.sharedFor(_deps.dataDirectory);
+      final result = await library.importPaths(
+        supported,
+        sourceKind: libraryPluginSourceKind(MusicSectionHost.pluginId),
+      );
+      await _selectSection(NavSectionId.music);
+      if (!mounted) {
+        return;
+      }
+      final duplicateNote = result.duplicates > 0
+          ? '，跳过重复 ${result.duplicates} 首'
+          : '';
+      _showMessage(
+        result.added > 0
+            ? '已加入音乐资料库 ${result.added} 首$duplicateNote'
+            : '这些歌曲已经在音乐资料库里了',
+      );
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'MusicPlugin',
+        '导入音频到资料库失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) {
+        _showError('加入音乐资料库失败：$error');
+      }
+    }
+  }
+
   /// 把拖进来的音频文件加入曲库。
   ///
   /// 曲库服务与播放器页面共享同一个实例，页面会自动刷新列表。
   Future<void> _importAudioDrops(List<String> paths) async {
+    if (_musicPluginActive) {
+      await _importAudioForMusicPlugin(paths);
+      return;
+    }
     try {
       final result = await MusicLibraryService.sharedFor(_deps.dataDirectory)
           .importPaths(paths, copyIntoLibrary: false);

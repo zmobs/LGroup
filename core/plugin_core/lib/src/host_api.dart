@@ -1607,4 +1607,325 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
       exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
     ),
   ),
+
+  // -------------------------------------------------------------- library
+  _spec(
+    'library.status',
+    group: 'library',
+    summary: '查看资料库中当前插件导入的条目数量与分类分布（不需解锁保险箱）。',
+    returns: <String, String>{
+      'state.itemCount': '当前插件导入的条目数',
+      'state.totalItemCount': '资料库全部条目数',
+      'state.buckets': '当前插件条目按分类桶计数：photo/video/document/attachment',
+    },
+    permissions: const <String>{'library'},
+    access: const PluginActionAccess(
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
+    'library.items.list',
+    group: 'library',
+    summary:
+        '分页列出资料库条目；默认只返回当前插件导入的条目（scope=own），'
+        'scope=shared 可读用户与其他来源的共享条目，scope=all 合并两者；'
+        '返回不透明 library://item/<id> 地址，不含本地文件路径。',
+    properties: <String, Object?>{
+      'bucket': _str('分类桶：photo / video / document / attachment'),
+      'mediaKind': _str(
+        '媒体类型：image / video / audio / document / archive / other',
+      ),
+      'extension': _str('文件后缀，如 mp3、pdf'),
+      'query': _str('按文件名或备注模糊搜索'),
+      'favorite': _bool('只返回收藏 / 未收藏条目'),
+      'scope': _str('own（默认，仅本插件）/ shared（共享只读）/ all（本插件 + 共享）'),
+      'limit': _int('每页条数 1~200，默认 100'),
+      'offset': _int('偏移量，默认 0'),
+    },
+    returns: <String, String>{
+      'state.items': '条目数组：id / uri / bucket / extension / mediaKind / fileName / mime / sizeBytes / width / height / durationMs / takenAt / importedAt / note / favorite / folderId / owned',
+      'state.total': '过滤后的总条数',
+      'state.count': '当前页条数',
+      'state.offset': '当前偏移量',
+      'state.hasMore': '是否还有下一页',
+    },
+    permissions: const <String>{'library'},
+    access: const PluginActionAccess(
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+    timeoutSeconds: 60,
+  ),
+  _spec(
+    'library.item.get',
+    group: 'library',
+    summary: '按条目 id 或 library://item/<id> 读取单条元数据；其他插件独占的条目不可见。',
+    properties: <String, Object?>{
+      'id': _str('条目 id'),
+      'uri': _str('library://item/<id> 地址；与 id 二选一'),
+    },
+    returns: <String, String>{'state.item': '条目详情，字段同 library.items.list 的元素'},
+    permissions: const <String>{'library'},
+    access: const PluginActionAccess(
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
+    'library.item.import',
+    group: 'library',
+    summary:
+        '把用户选中（ui.pick_file）的文件或目录导入资料库并归当前插件所有；'
+        '.ncm 会先解密成 mp3/flac 再入库；同内容条目命中现有条目时复用，不复制第二份，'
+        '也不会把已有条目改归插件；条目归属按插件隔离，后续只能更新或删除本插件导入的条目。',
+    properties: <String, Object?>{
+      'paths': _array('本地文件或目录绝对路径数组，单次最多 100 个', items: _str()),
+    },
+    required: <String>['paths'],
+    returns: <String, String>{
+      'state.added': '新增条数',
+      'state.duplicates': '命中已有条目数',
+      'state.skipped': '跳过数',
+      'state.failed': '失败数',
+      'state.hasChanges': '是否发生变化',
+      'state.summary': '导入结果摘要',
+      'state.items': '涉及条目数组（字段同 library.items.list，owned 表示是否归当前插件）',
+      'state.errors': '逐项失败原因',
+    },
+    permissions: const <String>{'library', 'files'},
+    access: const PluginActionAccess(
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+    timeoutSeconds: 600,
+  ),
+  _spec(
+    'library.item.update',
+    group: 'library',
+    summary: '修改当前插件导入的资料库条目元数据（文件名 / 备注 / 收藏）；共享条目只读。',
+    properties: <String, Object?>{
+      'id': _str('条目 id'),
+      'uri': _str('library://item/<id> 地址；与 id 二选一'),
+      'fileName': _str('新文件名，1~200 个字符且不含路径分隔符'),
+      'note': _str('备注，最长 2000 个字符'),
+      'favorite': _bool('是否收藏'),
+    },
+    returns: <String, String>{'state.item': '更新后的条目详情'},
+    permissions: const <String>{'library'},
+    access: const PluginActionAccess(
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
+    'library.item.delete',
+    group: 'library',
+    summary:
+        '删除当前插件导入的一条资料库条目并移除对象文件；'
+        '必须显式传 confirm: true，且被日记引用的条目会被拒绝删除。',
+    properties: <String, Object?>{
+      'id': _str('条目 id'),
+      'uri': _str('library://item/<id> 地址；与 id 二选一'),
+      'confirm': _bool('二次确认标记，必须为 true'),
+    },
+    returns: <String, String>{
+      'state.deleted': '是否已删除',
+      'state.id': '被删除的条目 id',
+    },
+    permissions: const <String>{'library'},
+    access: const PluginActionAccess(
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+      requiresConfirmation: true,
+    ),
+  ),
+  _spec(
+    'library.folders.list',
+    group: 'library',
+    summary: '只读列出资料库文件夹树（插件不能新建、改名或删除文件夹）。',
+    returns: <String, String>{
+      'state.folders': '文件夹数组：id / name / note / coverItemId / sortOrder / parentId / createdAt / updatedAt',
+      'state.count': '文件夹数量',
+    },
+    permissions: const <String>{'library'},
+    access: const PluginActionAccess(
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
+    'library.item.metadata',
+    group: 'library',
+    summary:
+        '读取资料库音频条目的标签（标题/歌手/专辑/时长/码率）与歌词；'
+        '歌词优先取音频内嵌内容，其次读取原文件同目录同名 .lrc。',
+    properties: <String, Object?>{
+      'id': _str('条目 id'),
+      'uri': _str('library://item/<id> 地址；与 id 二选一'),
+    },
+    returns: <String, String>{
+      'state.metadata': '标签对象：title / artist / album / albumArtist / durationMs / bitrate / sampleRate',
+      'state.lyrics': '歌词行数组：timeMs / text；无歌词为空数组',
+      'state.lyricSource': '歌词来源：embedded / sidecar / 空字符串',
+      'state.coverUri':
+          '内嵌封面的不透明短地址 library-cover://item/<id>；无封面为空字符串，直接交给 image 组件 src',
+    },
+    permissions: const <String>{'library'},
+    access: const PluginActionAccess(
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+    timeoutSeconds: 30,
+  ),
+  _spec(
+    'library.music.migrate',
+    group: 'library',
+    summary:
+        '把旧内置曲库（music_data 音频与 music.db 歌单）迁入资料库并换算成条目引用；'
+        '仅音乐插件可调用。重复调用按内容去重，不会复制第二份。',
+    returns: <String, String>{
+      'state.legacyTrackCount': '旧曲库曲目数',
+      'state.legacyPlaylistCount': '旧曲库歌单数',
+      'state.added': '新增资料库条目数',
+      'state.duplicates': '命中已有条目数',
+      'state.skipped': '跳过数',
+      'state.failed': '失败数',
+      'state.summary': '导入摘要',
+      'state.errors': '逐项失败原因',
+      'state.playlists': '换算后的歌单数组：id / name / uris（library://item/<id> 列表）',
+    },
+    permissions: const <String>{'library'},
+    access: const PluginActionAccess(
+      pluginIds: <String>{'com.dobuilder.music'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+    timeoutSeconds: 600,
+  ),
+
+  // -------------------------------------------------------- audio.playback
+  _spec(
+    'audio.playback.play',
+    group: 'audio',
+    summary:
+        '把资料库里的音频条目装载为播放队列并开始播放；条目必须对当前插件可见且为音频。'
+        '播放状态变化和进度通过事件源 audio.playback 推送（channel 为当前插件 id）。',
+    properties: <String, Object?>{
+      'items': _array(
+        '资料库条目 id 或 library://item/<id> 地址数组，最多 200 首',
+        items: _str(),
+      ),
+      'startIndex': _int('从队列第几首开始，默认 0'),
+      'positionMs': _int('从第几毫秒开始播放，默认 0'),
+    },
+    required: <String>['items'],
+    returns: <String, String>{
+      'state.initialized': '播放器是否已初始化',
+      'state.playing': '是否正在播放',
+      'state.volume': '音量 0~1',
+      'state.positionMs': '当前播放位置（毫秒）',
+      'state.durationMs': '当前曲目总时长（毫秒）',
+      'state.currentItemId': '当前曲目的资料库条目 id',
+      'state.currentUri': '当前曲目的 library://item/<id> 地址',
+      'state.playMode': '播放模式：sequence / loopAll / loopOne / shuffle',
+      'state.queueUris': '当前播放队列的条目地址数组',
+      'state.queueLength': '队列长度',
+    },
+    permissions: const <String>{'audio.output'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+    timeoutSeconds: 30,
+  ),
+  _spec(
+    'audio.playback.status',
+    group: 'audio',
+    summary: '读取当前音频播放状态（曲目、进度、音量、队列）；未初始化时 playing=false。',
+    returns: <String, String>{
+      'state.initialized': '播放器是否已初始化',
+      'state.playing': '是否正在播放',
+      'state.volume': '音量 0~1',
+      'state.positionMs': '当前播放位置（毫秒）',
+      'state.durationMs': '当前曲目总时长（毫秒）',
+      'state.currentItemId': '当前曲目的资料库条目 id',
+      'state.currentUri': '当前曲目的 library://item/<id> 地址',
+      'state.playMode': '播放模式：sequence / loopAll / loopOne / shuffle',
+      'state.queueUris': '当前播放队列的条目地址数组',
+      'state.queueLength': '队列长度',
+    },
+    permissions: const <String>{'audio.output'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  for (final action in const <String>['toggle', 'stop', 'next', 'previous'])
+    _spec(
+      'audio.playback.$action',
+      group: 'audio',
+      summary: switch (action) {
+        'toggle' => '切换播放 / 暂停。',
+        'stop' => '暂停并把播放位置归零。',
+        'next' => '切到下一首。',
+        _ => '切到上一首。',
+      },
+      returns: <String, String>{
+        'state.initialized': '播放器是否已初始化',
+        'state.playing': '是否正在播放',
+        'state.positionMs': '当前播放位置（毫秒）',
+        'state.currentItemId': '当前曲目的资料库条目 id',
+        'state.playMode': '播放模式：sequence / loopAll / loopOne / shuffle',
+      },
+      permissions: const <String>{'audio.output'},
+      access: const PluginActionAccess(
+        publishers: <String>{'com.dobuilder'},
+        minTrust: PluginTrust.market,
+        exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+      ),
+    ),
+  _spec(
+    'audio.playback.cycle_play_mode',
+    group: 'audio',
+    summary: '按「顺序 → 列表循环 → 单曲循环 → 随机」切换播放模式。',
+    returns: <String, String>{
+      'state.playMode': '切换后的播放模式：sequence / loopAll / loopOne / shuffle',
+      'state.playing': '是否正在播放',
+    },
+    permissions: const <String>{'audio.output'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
+    'audio.playback.seek',
+    group: 'audio',
+    summary: '把播放位置跳到指定毫秒。',
+    properties: <String, Object?>{'positionMs': _int('目标位置（毫秒，非负）')},
+    required: <String>['positionMs'],
+    returns: <String, String>{
+      'state.playing': '是否正在播放',
+      'state.positionMs': '跳转后的播放位置（毫秒）',
+      'state.currentItemId': '当前曲目的资料库条目 id',
+    },
+    permissions: const <String>{'audio.output'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
+    'audio.playback.set_volume',
+    group: 'audio',
+    summary: '设置播放音量（0~1）。',
+    properties: <String, Object?>{
+      'volume': <String, Object?>{'type': 'number', 'description': '音量，0~1'},
+    },
+    required: <String>['volume'],
+    returns: <String, String>{'state.volume': '设置后的音量'},
+    permissions: const <String>{'audio.output'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
 ]);

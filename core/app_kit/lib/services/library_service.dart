@@ -611,6 +611,14 @@ class LibraryService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 更新条目元数据（名称 / 备注 / 收藏）；文件本体与归属桶不变。
+  Future<LibraryItem> updateItem(LibraryItem item) async {
+    await ensureReady();
+    await _database.updateItem(item);
+    notifyListeners();
+    return item;
+  }
+
   Future<void> moveItemsToFolder(
     String? folderId,
     Iterable<String> itemIds,

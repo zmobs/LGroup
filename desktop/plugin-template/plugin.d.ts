@@ -3,7 +3,7 @@
 
 export {};
 
-export type PluginPermission = "audio.output" | "clipboard" | "component.browser" | "component.media" | "files" | "input.keyboard" | "native" | "network" | "notifications" | "process" | "storage" | "vault";
+export type PluginPermission = "audio.output" | "clipboard" | "component.browser" | "component.media" | "files" | "input.keyboard" | "library" | "native" | "network" | "notifications" | "process" | "storage" | "vault";
 
 export interface PluginActionResult {
   ok?: boolean;
@@ -136,6 +136,24 @@ export type PluginHostActionId =
   | "vault.entry.get"
   | "vault.entry.save"
   | "vault.entry.delete"
+  | "library.status"
+  | "library.items.list"
+  | "library.item.get"
+  | "library.item.import"
+  | "library.item.update"
+  | "library.item.delete"
+  | "library.folders.list"
+  | "library.item.metadata"
+  | "library.music.migrate"
+  | "audio.playback.play"
+  | "audio.playback.status"
+  | "audio.playback.toggle"
+  | "audio.playback.stop"
+  | "audio.playback.next"
+  | "audio.playback.previous"
+  | "audio.playback.cycle_play_mode"
+  | "audio.playback.seek"
+  | "audio.playback.set_volume"
 ;
 
 export interface PluginHostActionParams {
@@ -512,6 +530,59 @@ export interface PluginHostActionParams {
   };
   "vault.entry.delete": {
     id: number;
+  };
+  "library.status": Record<string, unknown>;
+  "library.items.list": {
+    bucket?: string;
+    mediaKind?: string;
+    extension?: string;
+    query?: string;
+    favorite?: boolean;
+    scope?: string;
+    limit?: number;
+    offset?: number;
+  };
+  "library.item.get": {
+    id?: string;
+    uri?: string;
+  };
+  "library.item.import": {
+    paths: string[];
+  };
+  "library.item.update": {
+    id?: string;
+    uri?: string;
+    fileName?: string;
+    note?: string;
+    favorite?: boolean;
+  };
+  "library.item.delete": {
+    id?: string;
+    uri?: string;
+    confirm?: boolean;
+  };
+  "library.folders.list": Record<string, unknown>;
+  "library.item.metadata": {
+    id?: string;
+    uri?: string;
+  };
+  "library.music.migrate": Record<string, unknown>;
+  "audio.playback.play": {
+    items: string[];
+    startIndex?: number;
+    positionMs?: number;
+  };
+  "audio.playback.status": Record<string, unknown>;
+  "audio.playback.toggle": Record<string, unknown>;
+  "audio.playback.stop": Record<string, unknown>;
+  "audio.playback.next": Record<string, unknown>;
+  "audio.playback.previous": Record<string, unknown>;
+  "audio.playback.cycle_play_mode": Record<string, unknown>;
+  "audio.playback.seek": {
+    positionMs: number;
+  };
+  "audio.playback.set_volume": {
+    volume: number;
   };
 }
 

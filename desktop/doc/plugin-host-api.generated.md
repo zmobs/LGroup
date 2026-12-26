@@ -213,3 +213,31 @@
 | `vault.entry.get` | 读取当前插件名下的一条保险箱条目；密钥项默认打码，需显式 includeSecrets 才返回明文。 | `id`<br>`includeSecrets` | `state.entry`：条目详情（options 里密钥项在未包含明文时 value 为空、hidden 为 true） | vault | — |
 | `vault.entry.save` | 新建或更新当前插件名下的保险箱条目；新条目自动归属调用插件。 | `id`<br>`title`<br>`username`<br>`website`<br>`group`<br>`notes`<br>`options` | `state.entry`：保存后的条目详情 | vault | — |
 | `vault.entry.delete` | 删除当前插件名下的一条保险箱条目。 | `id` | `state.deleted`：是否已删除 | vault | — |
+
+## library
+
+| 动作 | 说明 | 参数 | 返回 | 权限 | 限制 |
+| --- | --- | --- | --- | --- | --- |
+| `library.status` | 查看资料库中当前插件导入的条目数量与分类分布（不需解锁保险箱）。 | — | `state.itemCount`：当前插件导入的条目数<br>`state.totalItemCount`：资料库全部条目数<br>`state.buckets`：当前插件条目按分类桶计数：photo/video/document/attachment | library | — |
+| `library.items.list` | 分页列出资料库条目；默认只返回当前插件导入的条目（scope=own），scope=shared 可读用户与其他来源的共享条目，scope=all 合并两者；返回不透明 library://item/<id> 地址，不含本地文件路径。 | `bucket`<br>`mediaKind`<br>`extension`<br>`query`<br>`favorite`<br>`scope`<br>`limit`<br>`offset` | `state.items`：条目数组：id / uri / bucket / extension / mediaKind / fileName / mime / sizeBytes / width / height / durationMs / takenAt / importedAt / note / favorite / folderId / owned<br>`state.total`：过滤后的总条数<br>`state.count`：当前页条数<br>`state.offset`：当前偏移量<br>`state.hasMore`：是否还有下一页 | library | 超时 60s |
+| `library.item.get` | 按条目 id 或 library://item/<id> 读取单条元数据；其他插件独占的条目不可见。 | `id`<br>`uri` | `state.item`：条目详情，字段同 library.items.list 的元素 | library | — |
+| `library.item.import` | 把用户选中（ui.pick_file）的文件或目录导入资料库并归当前插件所有；.ncm 会先解密成 mp3/flac 再入库；同内容条目命中现有条目时复用，不复制第二份，也不会把已有条目改归插件；条目归属按插件隔离，后续只能更新或删除本插件导入的条目。 | `paths` | `state.added`：新增条数<br>`state.duplicates`：命中已有条目数<br>`state.skipped`：跳过数<br>`state.failed`：失败数<br>`state.hasChanges`：是否发生变化<br>`state.summary`：导入结果摘要<br>`state.items`：涉及条目数组（字段同 library.items.list，owned 表示是否归当前插件）<br>`state.errors`：逐项失败原因 | files、library | 超时 600s |
+| `library.item.update` | 修改当前插件导入的资料库条目元数据（文件名 / 备注 / 收藏）；共享条目只读。 | `id`<br>`uri`<br>`fileName`<br>`note`<br>`favorite` | `state.item`：更新后的条目详情 | library | — |
+| `library.item.delete` | 删除当前插件导入的一条资料库条目并移除对象文件；必须显式传 confirm: true，且被日记引用的条目会被拒绝删除。 | `id`<br>`uri`<br>`confirm` | `state.deleted`：是否已删除<br>`state.id`：被删除的条目 id | library | 需二次确认 |
+| `library.folders.list` | 只读列出资料库文件夹树（插件不能新建、改名或删除文件夹）。 | — | `state.folders`：文件夹数组：id / name / note / coverItemId / sortOrder / parentId / createdAt / updatedAt<br>`state.count`：文件夹数量 | library | — |
+| `library.item.metadata` | 读取资料库音频条目的标签（标题/歌手/专辑/时长/码率）与歌词；歌词优先取音频内嵌内容，其次读取原文件同目录同名 .lrc。 | `id`<br>`uri` | `state.metadata`：标签对象：title / artist / album / albumArtist / durationMs / bitrate / sampleRate<br>`state.lyrics`：歌词行数组：timeMs / text；无歌词为空数组<br>`state.lyricSource`：歌词来源：embedded / sidecar / 空字符串<br>`state.coverUri`：内嵌封面的不透明短地址 library-cover://item/<id>；无封面为空字符串，直接交给 image 组件 src | library | 超时 30s |
+| `library.music.migrate` | 把旧内置曲库（music_data 音频与 music.db 歌单）迁入资料库并换算成条目引用；仅音乐插件可调用。重复调用按内容去重，不会复制第二份。 | — | `state.legacyTrackCount`：旧曲库曲目数<br>`state.legacyPlaylistCount`：旧曲库歌单数<br>`state.added`：新增资料库条目数<br>`state.duplicates`：命中已有条目数<br>`state.skipped`：跳过数<br>`state.failed`：失败数<br>`state.summary`：导入摘要<br>`state.errors`：逐项失败原因<br>`state.playlists`：换算后的歌单数组：id / name / uris（library://item/<id> 列表） | library | 仅 com.dobuilder.music；需 market 及以上安装来源；超时 600s |
+
+## audio
+
+| 动作 | 说明 | 参数 | 返回 | 权限 | 限制 |
+| --- | --- | --- | --- | --- | --- |
+| `audio.playback.play` | 把资料库里的音频条目装载为播放队列并开始播放；条目必须对当前插件可见且为音频。播放状态变化和进度通过事件源 audio.playback 推送（channel 为当前插件 id）。 | `items`<br>`startIndex`<br>`positionMs` | `state.initialized`：播放器是否已初始化<br>`state.playing`：是否正在播放<br>`state.volume`：音量 0~1<br>`state.positionMs`：当前播放位置（毫秒）<br>`state.durationMs`：当前曲目总时长（毫秒）<br>`state.currentItemId`：当前曲目的资料库条目 id<br>`state.currentUri`：当前曲目的 library://item/<id> 地址<br>`state.playMode`：播放模式：sequence / loopAll / loopOne / shuffle<br>`state.queueUris`：当前播放队列的条目地址数组<br>`state.queueLength`：队列长度 | audio.output | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 30s |
+| `audio.playback.status` | 读取当前音频播放状态（曲目、进度、音量、队列）；未初始化时 playing=false。 | — | `state.initialized`：播放器是否已初始化<br>`state.playing`：是否正在播放<br>`state.volume`：音量 0~1<br>`state.positionMs`：当前播放位置（毫秒）<br>`state.durationMs`：当前曲目总时长（毫秒）<br>`state.currentItemId`：当前曲目的资料库条目 id<br>`state.currentUri`：当前曲目的 library://item/<id> 地址<br>`state.playMode`：播放模式：sequence / loopAll / loopOne / shuffle<br>`state.queueUris`：当前播放队列的条目地址数组<br>`state.queueLength`：队列长度 | audio.output | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `audio.playback.toggle` | 切换播放 / 暂停。 | — | `state.initialized`：播放器是否已初始化<br>`state.playing`：是否正在播放<br>`state.positionMs`：当前播放位置（毫秒）<br>`state.currentItemId`：当前曲目的资料库条目 id<br>`state.playMode`：播放模式：sequence / loopAll / loopOne / shuffle | audio.output | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `audio.playback.stop` | 暂停并把播放位置归零。 | — | `state.initialized`：播放器是否已初始化<br>`state.playing`：是否正在播放<br>`state.positionMs`：当前播放位置（毫秒）<br>`state.currentItemId`：当前曲目的资料库条目 id<br>`state.playMode`：播放模式：sequence / loopAll / loopOne / shuffle | audio.output | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `audio.playback.next` | 切到下一首。 | — | `state.initialized`：播放器是否已初始化<br>`state.playing`：是否正在播放<br>`state.positionMs`：当前播放位置（毫秒）<br>`state.currentItemId`：当前曲目的资料库条目 id<br>`state.playMode`：播放模式：sequence / loopAll / loopOne / shuffle | audio.output | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `audio.playback.previous` | 切到上一首。 | — | `state.initialized`：播放器是否已初始化<br>`state.playing`：是否正在播放<br>`state.positionMs`：当前播放位置（毫秒）<br>`state.currentItemId`：当前曲目的资料库条目 id<br>`state.playMode`：播放模式：sequence / loopAll / loopOne / shuffle | audio.output | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `audio.playback.cycle_play_mode` | 按「顺序 → 列表循环 → 单曲循环 → 随机」切换播放模式。 | — | `state.playMode`：切换后的播放模式：sequence / loopAll / loopOne / shuffle<br>`state.playing`：是否正在播放 | audio.output | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `audio.playback.seek` | 把播放位置跳到指定毫秒。 | `positionMs` | `state.playing`：是否正在播放<br>`state.positionMs`：跳转后的播放位置（毫秒）<br>`state.currentItemId`：当前曲目的资料库条目 id | audio.output | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `audio.playback.set_volume` | 设置播放音量（0~1）。 | `volume` | `state.volume`：设置后的音量 | audio.output | 仅发布者 com.dobuilder；需 market 及以上安装来源 |

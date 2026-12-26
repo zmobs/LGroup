@@ -188,7 +188,7 @@ diary/YYYY-MM-DD/
 
 ## 文件分区
 
-「文件」是通用文件浏览器（`screens/files_page.dart`）：选择任意文件夹作为根，左侧 `widgets/project_file_tree.dart` 懒加载目录树，右侧用 `widgets/file_viewer_panel.dart` 页内预览/编辑；文本可编辑保存，图片可缩放预览。文件「怎么打开」由 `services/file_open_registry.dart` 单一判定：文本/图片走页内，音频链接进曲库后交给「音乐」播放，视频 / PDF / Office / 压缩包 / 数据库 / 其他二进制交给系统默认程序。新增格式只改注册表 + 页面一个分支，不要在页面里另写扩展名表。
+「文件」是通用文件浏览器（`screens/files_page.dart`）：选择任意文件夹作为根，左侧 `widgets/project_file_tree.dart` 懒加载目录树，右侧用 `widgets/file_viewer_panel.dart` 页内预览/编辑；文本可编辑保存，图片可缩放预览。文件「怎么打开」由 `services/file_open_registry.dart` 单一判定：文本/图片走页内，音频在安装官方音乐插件时导入资料库并切到「音乐」分区，未安装时沿用旧曲库播放，视频 / PDF / Office / 压缩包 / 数据库 / 其他二进制交给系统默认程序。新增格式只改注册表 + 页面一个分支，不要在页面里另写扩展名表。
 
 数据目录（`<数据目录>` 子树）在选根、列目录、打开三处都被挡住，不允许借通用浏览器绕过保险箱门禁；门禁判定同时比较规范化路径与 `resolveSymbolicLinksSync` 的真实路径。「文件」不参与分身端侧栏（`kSatelliteNavSections`），只属于主力端。
 
@@ -303,7 +303,7 @@ C 盘清理已迁出为声明式插件包 `../lg-plugin/com.dobuilder.cleaner/`�
 
 备份会同时上传日记正文、附件与 `diary_annotations.db`（加密为 `diary/diary_annotations.db.dbb`），恢复时一并写回；恢复前后由 `DiaryReminderService.suspend()` / `resume()` 释放并重开元数据库连接。
 
-音乐曲库独立存放在 `music_data/`：受支持的音频文件与 `music.db`（曲目、歌单、播放状态）也纳入备份，统一以固定日期键 `music` 加密为 `music_data/*.dbb`，`music.db` 先用 `VACUUM INTO` 做一致性快照。扫描在 `services/backup/backup_scanner.dart`，所有文件沿用同一套按 `size + mtime` 判断的文件级增量逻辑，未变化的文件不会重复上传。
+音乐曲库独立存放在 `music_data/`：受支持的音频文件与 `music.db`（曲目、歌单、播放状态）也纳入备份，统一以固定日期键 `music` 加密为 `music_data/*.dbb`，`music.db` 先用 `VACUUM INTO` 做一致性快照。扫描在 `services/backup/backup_scanner.dart`，所有文件沿用同一套按 `size + mtime` 判断的文件级增量逻辑，未变化的文件不会重复上传。安装官方音乐插件后，新曲目改由资料库 `library/` 托管（`library.*` 插件 API），`music_data/` 与 `music.db` 保留为内置回退页与旧曲库迁移来源（插件页「迁移旧曲库」调用 `library.music.migrate` 导入资料库并换算歌单引用）。
 
 `services/backup/backup_service.dart` 是备份域的编排入口。配置/状态、加密、传输、回收站和快照已分别拆到 `backup_config_store.dart`、`backup_cipher.dart`、`backup_transport.dart`、`backup_trash.dart` 和 `backup_snapshot.dart`；`BackupService` 仍负责位置管理、待同步扫描、同步编排、容量查询和回收站 UI 状态。同步过程会往任务中心写一条带实时进度的记录，任务页能看到每个备份位置的完成数和错误原因。百度网盘容量通过 `BaiduDriveClient.fetchQuota()` 调用官方 `GET /api/quota`（复用现有 token 自动刷新，无需新凭据），由 `BackupService.refreshQuota()` 缓存并通知界面；备份页的百度卡片展示总容量/已用/剩余、占比条与到期提醒，失败可点刷新重试。容量查询与上传、回收站共用同一个 HTTP client，并发调用共享同一次请求。进一步拆分、大文件流式备份等优化项见 [optimization-backlog.md](./optimization-backlog.md)。
 
@@ -488,7 +488,7 @@ DeepSeek 时段插件已迁为官方随包分发的插件包 `../lg-plugin/com.d
 | 动作面（输入输出契约，可后台跑） | `PluginActionDeclaration`，执行体在 `services/plugins/plugin_actions.dart` 按 `插件id.动作id` 绑定 | 分身 `screens/agent/agent_catalog_views.dart`、机器人能力 |
 | 大盘贡献面 | `dashboardContributionId` | `composition/dashboard_catalog.dart` |
 
-约束：插件页只负责画界面面；应用自身元信息（版本、关于）与纯诊断界面不是能力，不进 `PluginCatalog`。运行日志是宿主只读能力 `logs.tail`：主终端与 worker 各自读自己的日志文件，接口在 `packages/app_kit/lib/core/app_log_tail.dart`，不再挂在插件目录下；查看入口在设置「关于」。音乐播放器是主终端内置分区（`NavSectionId.music`）与内置大盘面板，同样不在插件目录里。动作注册表从目录与宿主声明生成；官方插件已全部移出内置目录（`PluginCatalog.all` / `PluginRegistry.all` 为空），一致性由 `test/plugin_registry_test.dart` 守住。
+约束：插件页只负责画界面面；应用自身元信息（版本、关于）与纯诊断界面不是能力，不进 `PluginCatalog`。运行日志是宿主只读能力 `logs.tail`：主终端与 worker 各自读自己的日志文件，接口在 `packages/app_kit/lib/core/app_log_tail.dart`，不再挂在插件目录下；查看入口在设置「关于」。音乐分区（`NavSectionId.music`）由 `screens/music_section_host.dart` 承载：已安装并启用官方脚本 UI 插件 `com.dobuilder.music` 时渲染插件页（曲目走资料库 `library.*`，播放走 `audio.playback.*`，歌单只存条目引用），未安装时回落内置 `MusicPlayerPage`；内置大盘面板仍保留。动作注册表从目录与宿主声明生成；官方插件已全部移出内置目录（`PluginCatalog.all` / `PluginRegistry.all` 为空），一致性由 `test/plugin_registry_test.dart` 守住。
 
 ## 其他内置工具
 

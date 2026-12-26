@@ -20,6 +20,7 @@ final class PluginPermissionPolicy {
   static const Set<String> declaredOnlyPermissions = <String>{
     'files',
     'vault',
+    'library',
     'process',
     'native',
     'clipboard',

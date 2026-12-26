@@ -261,7 +261,7 @@ v1 只开放这些（脚本桥统一走 `PluginScriptConfig`，权限判定集�
 | traces_opencode | builtin | 扫描、删除、执行重装命令、多级确认 |
 | sqlite_editor | builtin | 表格、查询编辑器、大结果集 |
 | qr_code | declarative | 一个表单 + 一张二维码图 |
-| music_player | **已移出插件体系** | 主终端内置分区 + 内置大盘面板；不进插件目录/市场对照 |
+| music_player | **已迁 script UI（官方包）** | `../lg-plugin/com.dobuilder.music/`：曲目走资料库 `library.*`，播放走 `audio.playback.*`，歌单只存条目引用；未安装时回落内置音乐分区 |
 | web_bookmarks | **已迁 declarative** | 列表 + 新增/编辑表单；抓图标仍走宿主 |
 | keyboard_music | **已迁 script UI** | 包内 `main.js` + `keyGrid`；全局钩子与音频仍是宿主通用能力 `input.keyboard.*` / `audio.synth.*` |
 | opencode_quota / motto / deepseek_peak / system_info | declarative | 配置表单 + 大盘面板，天然适合 |

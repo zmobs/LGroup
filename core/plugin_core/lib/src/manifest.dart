@@ -63,6 +63,7 @@ enum PluginUiRender {
 const Set<String> kPluginPermissions = <String>{
   'storage',
   'vault',
+  'library',
   'network',
   'clipboard',
   'process',

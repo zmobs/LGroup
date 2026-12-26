@@ -109,6 +109,7 @@ final class PluginEventBus {
     // 内置事件源先声明：插件页在事件真正发生前就能订阅上。
     declare(genericSourceId);
     declare(reminderDueSourceId);
+    declare(audioPlaybackSourceId);
   }
 
   /// 应用内单例：宿主各模块推事件，插件页订阅。
@@ -119,6 +120,9 @@ final class PluginEventBus {
 
   /// 日记提醒到点：提醒触发时宿主推给订阅页面。
   static const String reminderDueSourceId = 'reminder.due';
+
+  /// 音频播放状态：播放 / 暂停 / 进度变化时由播放动作推给订阅页面。
+  static const String audioPlaybackSourceId = 'audio.playback';
 
   final Map<String, StreamController<PluginEvent>> _controllers =
       <String, StreamController<PluginEvent>>{};
