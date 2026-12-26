@@ -109,9 +109,7 @@ void main() {
       kind: AppKind.smart,
       capabilityPack: 'demo',
     );
-    final host = _AppTestHost.create(
-      definitions: <AppDefinition>[agentApp],
-    );
+    final host = _AppTestHost.create(definitions: <AppDefinition>[agentApp]);
     addTearDown(host.dispose);
 
     await host.pump(tester);
@@ -145,6 +143,41 @@ void main() {
     expect(find.text('${git.name} · 高级设置'), findsOneWidget);
     expect(find.text('静默参数'), findsOneWidget);
     expect(find.text('winget 安装'), findsWidgets);
+  });
+
+  testWidgets('可选组件不进应用网格，单独列出安装入口', (tester) async {
+    final ffmpeg = AppDefinition(
+      id: 'ffmpeg',
+      version: '7.1.0',
+      name: 'FFmpeg',
+      description: '',
+      source: AppSource.adminPublic,
+      launchable: false,
+      surfaces: const <AppSurface>[AppSurface.component],
+      artifacts: const <AppArtifact>[
+        AppArtifact(
+          platform: AppArtifactTargets.windows,
+          arch: AppArtifactTargets.x64,
+          source: ArtifactSource.external,
+          url: 'https://example.test/ffmpeg.zip',
+          sha256: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+          size: 2048,
+          format: ArtifactFormat.zip,
+          unpackRoot: '',
+          executable: 'bin/ffmpeg.exe',
+        ),
+      ],
+    );
+    final host = _AppTestHost.create(definitions: <AppDefinition>[ffmpeg]);
+    addTearDown(host.dispose);
+
+    await host.pump(tester);
+
+    // 组件段出现，且没有落到「普通应用」网格里。
+    expect(find.text('可选组件'), findsOneWidget);
+    expect(find.text('FFmpeg'), findsOneWidget);
+    expect(find.text('普通应用'), findsNothing);
+    expect(find.text('安装 · 2 KB'), findsOneWidget);
   });
 }
 

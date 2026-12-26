@@ -12,6 +12,7 @@ import 'package:lgroup_app_kit/services/apps/app_launch_service.dart';
 import 'package:lgroup_app_kit/services/apps/app_manager_service.dart';
 import 'package:lgroup_app_kit/services/chat/account_controller.dart';
 import 'package:lgroup_app_kit/services/chat/inventory_service.dart';
+import 'package:lgroup_app_kit/services/components/host_component_service.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_install_watch.dart';
 import 'package:lgroup_app_kit/widgets/app_skeleton.dart';
 import 'package:lgroup_app_kit/widgets/empty_state.dart';
@@ -73,6 +74,9 @@ class _AppsPageState extends State<AppsPage> {
 
   List<AppEntryState> _entries = const <AppEntryState>[];
   List<AppAgentState> _agents = const <AppAgentState>[];
+
+  /// 可选系统组件（`surfaces: [component]`）：不进应用网格，单独一段展示。
+  List<HostComponentStatus> _components = const <HostComponentStatus>[];
   AppLaunchService? _launchService;
 
   /// 只有首次加载（网格还是空的时候）才显示骨架屏；后续刷新保留现有网格，
@@ -205,8 +209,14 @@ class _AppsPageState extends State<AppsPage> {
       final definitions = (store?.libraryLatest ?? const <AppDefinition>[])
           .where((definition) => !_hiddenAppIds.contains(definition.id))
           .toList(growable: false);
-      final entries = await _resolveEntries(definitions, store);
-      final agents = await _resolveAgents(definitions, entries, store);
+      // 组件与普通应用共用一份签名目录，但只有应用进网格。
+      final appDefinitions = <AppDefinition>[
+        for (final definition in definitions)
+          if (!definition.isComponent) definition,
+      ];
+      final entries = await _resolveEntries(appDefinitions, store);
+      final agents = await _resolveAgents(appDefinitions, entries, store);
+      final components = _resolveComponents(definitions, store);
       entries.sort(_compareEntries);
       if (!mounted || generation != _reloadGeneration) {
         return;
@@ -214,6 +224,7 @@ class _AppsPageState extends State<AppsPage> {
       setState(() {
         _entries = List<AppEntryState>.unmodifiable(entries);
         _agents = List<AppAgentState>.unmodifiable(agents);
+        _components = List<HostComponentStatus>.unmodifiable(components);
         _cloudEnabledAppIds = inventory?.enabledAppIds ?? const <String>{};
         _error = null;
         _loading = false;
@@ -335,6 +346,76 @@ class _AppsPageState extends State<AppsPage> {
   }
 
   /// 分批并行探测安装状态：刷新不会再被逐个应用的探测拖成长时间 loading。
+  /// 组件状态：只读安装标记与入口文件，不做安装检测（组件没有系统安装渠道）。
+  List<HostComponentStatus> _resolveComponents(
+    List<AppDefinition> definitions,
+    AppCatalogStore? store,
+  ) {
+    if (store == null) {
+      return const <HostComponentStatus>[];
+    }
+    return _componentService(store).statuses(definitions);
+  }
+
+  HostComponentService _componentService(AppCatalogStore store) {
+    return HostComponentService(
+      installer: store.portableInstaller,
+      platform: store.hostPlatform,
+      arch: store.hostArch,
+    );
+  }
+
+  Future<void> _installComponent(HostComponentStatus component) async {
+    final store = widget.appCatalog;
+    if (_busy || store == null) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await _componentService(store).install(component.definition);
+      context.showAppMessage('已安装「${component.name}」');
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        _logTag,
+        '安装组件 ${component.id} 失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      context.showAppMessage('安装失败：$error');
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+        _scheduleReload();
+      }
+    }
+  }
+
+  Future<void> _uninstallComponent(HostComponentStatus component) async {
+    final store = widget.appCatalog;
+    if (_busy || store == null) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await _componentService(store)
+          .uninstall(component.definition, registry: store.registry);
+      context.showAppMessage('已卸载「${component.name}」');
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        _logTag,
+        '卸载组件 ${component.id} 失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      context.showAppMessage('卸载失败：$error');
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+        _scheduleReload();
+      }
+    }
+  }
+
   Future<List<AppEntryState>> _resolveEntries(
     List<AppDefinition> definitions,
     AppCatalogStore? store,
@@ -502,7 +583,7 @@ class _AppsPageState extends State<AppsPage> {
           Expanded(
             child: _loading
                 ? const AppSkeletonGrid(count: 6, itemHeight: 112)
-                : _entries.isEmpty && _agents.isEmpty
+                : _entries.isEmpty && _agents.isEmpty && _components.isEmpty
                 ? EmptyState(
                     icon: Icons.apps_outlined,
                     title: '公共应用库为空',
@@ -585,6 +666,74 @@ class _AppsPageState extends State<AppsPage> {
         ],
         if (_agents.isNotEmpty)
           SliverToBoxAdapter(child: _buildAgentSection(scheme)),
+        if (_components.isNotEmpty)
+          SliverToBoxAdapter(child: _buildComponentSection(scheme)),
+      ],
+    );
+  }
+
+  /// 可选系统组件：不进应用网格，按需安装/卸载。
+  ///
+  /// 组件没有启动入口，页面只负责「装没装、占多大、能不能装」，能力由宿主动作
+  /// 在插件里使用（例如 ffmpeg）。
+  Widget _buildComponentSection(ColorScheme scheme) {
+    final muted = scheme.onSurfaceVariant;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.only(
+            bottom: AppSpacing.sm,
+            top: AppSpacing.xs,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  Icon(
+                    Icons.extension_outlined,
+                    size: 18,
+                    color: scheme.primary,
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Text(
+                    '可选组件',
+                    style: TextStyle(
+                      fontSize: AppTextSizes.title,
+                      fontWeight: FontWeight.w600,
+                      color: scheme.onSurface,
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Text(
+                    '${_components.length}',
+                    style: TextStyle(
+                      fontSize: AppTextSizes.small,
+                      color: muted,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                '插件按需调用、不启动的宿主组件；下载后按 sha256 校验，可随时卸载。',
+                style: TextStyle(fontSize: AppTextSizes.small, color: muted),
+              ),
+            ],
+          ),
+        ),
+        for (final component in _components)
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+            child: _ComponentTile(
+              component: component,
+              busy: _busy,
+              onInstall: () => unawaited(_installComponent(component)),
+              onUninstall: () => unawaited(_uninstallComponent(component)),
+            ),
+          ),
+        const SizedBox(height: AppSpacing.lg),
       ],
     );
   }
@@ -873,4 +1022,86 @@ class _AppGroup {
   final String subtitle;
   final IconData icon;
   final List<AppEntryState> entries;
+}
+
+/// 一行可选组件：名称、版本/状态、安装或卸载。
+class _ComponentTile extends StatelessWidget {
+  const _ComponentTile({
+    required this.component,
+    required this.busy,
+    required this.onInstall,
+    required this.onUninstall,
+  });
+
+  final HostComponentStatus component;
+  final bool busy;
+  final VoidCallback onInstall;
+  final VoidCallback onUninstall;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final muted = scheme.onSurfaceVariant;
+    final sizeText = component.sizeBytes > 0
+        ? ' · ${_formatBytes(component.sizeBytes)}'
+        : '';
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm,
+      ),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(AppRadii.md),
+      ),
+      child: Row(
+        children: <Widget>[
+          Icon(Icons.memory_outlined, size: 20, color: muted),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  component.definition.name,
+                  style: TextStyle(
+                    fontSize: AppTextSizes.body,
+                    fontWeight: FontWeight.w600,
+                    color: scheme.onSurface,
+                  ),
+                ),
+                Text(
+                  '${component.statusLabel}$sizeText',
+                  style: TextStyle(fontSize: AppTextSizes.small, color: muted),
+                ),
+              ],
+            ),
+          ),
+          if (component.installed)
+            TextButton(
+              onPressed: busy ? null : onUninstall,
+              child: const Text('卸载'),
+            )
+          else if (component.supported)
+            FilledButton.tonal(
+              onPressed: busy ? null : onInstall,
+              child: Text(sizeText.isEmpty ? '安装' : '安装$sizeText'),
+            ),
+        ],
+      ),
+    );
+  }
+
+  static String _formatBytes(int bytes) {
+    if (bytes >= 1024 * 1024 * 1024) {
+      return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB';
+    }
+    if (bytes >= 1024 * 1024) {
+      return '${(bytes / (1024 * 1024)).round()} MB';
+    }
+    if (bytes >= 1024) {
+      return '${(bytes / 1024).round()} KB';
+    }
+    return '$bytes B';
+  }
 }

@@ -74,13 +74,18 @@ enum AppKind {
 /// 同一个产品可以同时有桌面端（gui）和命令行智能体（cli）：
 /// - 同源产品只注册一条应用，用 `surfaces` + `agents` 声明两个面；
 /// - 分离产品注册两条应用，用 `familyId` 关联成同一产品族。
+///
+/// [component] 是「可选系统组件」：没有用户入口、不可启动，由宿主或插件按需
+/// 调用（如 ffmpeg）。它的安装链路与便携应用完全相同，只是不出现在应用网格里。
 enum AppSurface {
   gui,
-  cli;
+  cli,
+  component;
 
   String get wireName => switch (this) {
     AppSurface.gui => 'gui',
     AppSurface.cli => 'cli',
+    AppSurface.component => 'component',
   };
 
   static AppSurface? tryParse(Object? raw) {
@@ -1038,6 +1043,9 @@ class AppDefinition {
   bool get hasGuiSurface => effectiveSurfaces.contains(AppSurface.gui);
 
   bool get hasCliSurface => effectiveSurfaces.contains(AppSurface.cli);
+
+  /// 可选系统组件：不进应用网格，不提供启动入口，由宿主/插件按需调用。
+  bool get isComponent => effectiveSurfaces.contains(AppSurface.component);
 
   /// 只有 CLI、没有 GUI 的智能应用：应用页把它归到「智能体」。
   bool get isAgentOnly =>

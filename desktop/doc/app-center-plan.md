@@ -440,3 +440,25 @@ apps/<appId>/<version>/<platform>-<arch>.zip.sha256
 - 发布：`server/scripts/publish_apps.mjs` 读取 `config/apps/*.json` 并调用 `/api/apps/admin/definitions`；`normalizeDefinition` 强制公共应用 `instructions` 非空，并允许「无 artifacts 但有 installChannels 或 managedInstall=false」的系统安装定义。
 - 分身：`lg-agent-worker` 仍使用其自带的 `packages/app_core` 副本；同步该包时需要把 `agent/lib/src/app_capability.dart` 一并迁移到「订阅 + 契约」模型。
 - `tool/check.ps1` 或等价门禁通过；本机受 MSVC 缺 Windows SDK 阻断时，至少 `dart format` / `dart analyze` / `npm run typecheck` 通过，并在 CI 复跑完整门禁。
+
+## 10. 可选系统组件（component，2026-12-26）
+
+有些能力不属于任何插件，也不该编进主程序：ffmpeg / 7z 这类**命令行工具**体积大、更新频繁，
+但必须被多个插件共享。它们按「可选系统组件」接入，复用应用中心已有的全部安装设施。
+
+- 分类：`AppSurface` 增加 `component`。组件定义必须显式写 `surfaces: ["component"]`、
+  `launchable: false`，因此不会出现在应用网格，也不进 `app.invoke` 的启动清单。
+- 数据：仍是 `AppDefinition` + `AppArtifact`（`platform` / `arch` / `sha256` 必填 /
+  `size` / `format` / `unpackRoot` / `executable` / `url` / `mirrors`），走同一份服务端签名
+  目录与离线快照；`license` / `licenseUrl` 必填，供安装同意页展示。
+- 安装：`HostComponentService`（`core/app_kit/lib/services/components/`）只做组件语义，
+  下载 / sha256 复核 / 解包 / 按 sha256 去重 / 原子落盘全部交给 `PortableAppInstaller`。
+  产物目前只支持 `source: external`（主源 + 镜像），托管 R2 票据留到后续阶段。
+- 卸载：默认按 `dependencies` 做反向依赖检查，仍有定义依赖时拒绝；`force` 才放行。
+- 界面：「应用」页在智能体区块下方列出「可选组件」，显示版本、磁盘占用与安装/卸载；
+  组件没有启动入口。
+- 契约：组件只声明「有哪些二进制、入口在哪」，**能力本身**（`media.*` 等宿主动作）在后续
+  阶段接入；届时插件通过 `manifest.uses` + `permissions` 使用，不允许传 argv。
+- 许可证口径：默认出 LGPL 构建，**不打包** `libx264` / `libx265`；软件编码走
+  `libopenh264` / `libkvazaar`，其余走硬件编码器。
+

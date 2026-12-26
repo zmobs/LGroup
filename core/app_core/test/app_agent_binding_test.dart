@@ -16,6 +16,19 @@ AppDefinition _definition(Map<String, dynamic> extra) {
 }
 
 void main() {
+  test('surfaces: [component] 标记为可选系统组件', () {
+    final definition = _definition(<String, dynamic>{
+      'launchable': false,
+      'surfaces': <String>['component'],
+    });
+    expect(definition.isComponent, isTrue);
+    expect(definition.hasGuiSurface, isFalse);
+    expect(definition.hasCliSurface, isFalse);
+
+    final app = _definition(<String, dynamic>{'launchable': true});
+    expect(app.isComponent, isFalse);
+    expect(app.hasGuiSurface, isTrue);
+  });
   test('旧定义按 capabilityPack 派生独立智能体与 cli 能力面', () {
     final definition = _definition(<String, dynamic>{
       'capabilityPack': 'workbuddy',
