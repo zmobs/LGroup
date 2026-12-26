@@ -47,7 +47,7 @@ void main() {
           reason: '${manifestFile.path}: ${summarizeIssues(parsed.issues)}',
         );
         final manifest = parsed.value!;
-        if (manifest.uiKind != PluginUiKind.script) {
+        if (!manifest.isScriptUi) {
           continue;
         }
         final entry = manifest.runtimePath;

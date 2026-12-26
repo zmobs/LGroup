@@ -27,16 +27,20 @@ Dart，也不需要把原生库打进插件；插件是 `manifest.json + ui.json
 **apiVersion** 是 Host API / manifest 的兼容版本，目前为 `1`。新增动作只做向后兼容；
 删除或改参数必须提升 `apiVersion` 并提供迁移说明。
 
-### 1.1 脚本 UI（`uiKind=script`）
+### 1.1 脚本 UI（`render=script`）
 
 复杂页面可以让 QuickJS 在运行时返回组件树：
 
 ```json
 {
+  "kind": "ui",
+  "render": "script",
   "uiKind": "script",
   "runtime": { "entry": "main.js" }
 }
 ```
+
+> `uiKind` 是旧宿主的兼容别名，等价于 `render`；过渡期与 `kind` / `render` 同时写出。
 
 ```js
 globalThis.pluginUi = {

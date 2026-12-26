@@ -17,6 +17,8 @@ main.js         可选；用 QuickJS 编排宿主动作，不能读写文件/起
   "id": "com.example.demo",
   "name": "示例插件",
   "version": "1.0.0",
+  "kind": "ui",
+  "render": "declarative",
   "uiKind": "declarative",
   "compatibility": { "roles": [], "platforms": [] },
   "ui": "ui.json",
@@ -64,18 +66,23 @@ main.js         可选；用 QuickJS 编排宿主动作，不能读写文件/起
 - 组件与字段全集见 `schema/ui.schema.json`；复杂列表用 `list` / `repeater` /
   `dataGrid` / `dynamicForm`。
 
-## 2.1 脚本 UI（`uiKind=script`，可选）
+## 2.1 脚本 UI（`render=script`，可选）
 
 页面结构需要运行时计算时，可以不用 `ui.json`，让 QuickJS 返回组件树：
 
 ```json
 {
+  "kind": "ui",
+  "render": "script",
   "uiKind": "script",
   "runtime": { "entry": "main.js" },
   "uses": ["system_info.load", "ui.close"],
   "minAppVersion": "1.1.1"
 }
 ```
+
+> `uiKind` 是旧宿主的兼容别名，等价于 `render`；过渡期请和 `kind` / `render`
+> 一起写，等宿主最低版本上调后再删。
 
 ```js
 globalThis.pluginUi = {

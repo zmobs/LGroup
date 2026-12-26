@@ -10,15 +10,16 @@ import 'plugin_host_policy.dart';
 import 'plugin_package_assets.dart';
 import 'plugin_revocations.dart';
 import 'plugin_ui_action_registry.dart';
-import 'plugin_descriptor.dart';
 
 /// 插件来自内置包还是数据目录里的已安装包。
+///
+/// 内置页面通道已删除，[builtin] 只为读取历史数据结构保留，当前没有生产路径产出它。
 enum PluginEntrySource { builtin, installed }
 
 /// 一个可展示的插件：manifest + 已解析的 UI 文档 + 可用性。
 ///
-/// `uiKind=builtin` 的条目来自主终端 [PluginCatalog]，没有 UI 文档，
-/// 页面由 `PluginRegistry` 按 [builtinId] 绑定；其余条目渲染包内 `ui.json`。
+/// 声明式条目渲染包内 `ui.json`；脚本条目由包内 QuickJS 返回组件树；
+/// 能力插件没有页面，只提供动作。
 final class PluginHostEntry {
   const PluginHostEntry({
     required this.manifest,
@@ -59,15 +60,13 @@ final class PluginHostEntry {
   /// 当前平台/架构选中的原生产物；没有 native 声明时为 null。
   final PluginNativeArtifact? nativeArtifact;
 
-  PluginUiKind get uiKind => manifest.uiKind;
-
-  /// 内置 Dart 页面插件的宿主 id（如 `motto`）；其余形态为 null。
-  String? get builtinId => manifest.builtinId;
-
-  bool get isBuiltinUi => uiKind == PluginUiKind.builtin;
+  PluginKind get kind => manifest.kind;
 
   /// 页面由包内 QuickJS 返回组件树（`pluginUi.render`）。
-  bool get isScriptUi => uiKind == PluginUiKind.script;
+  bool get isScriptUi => manifest.isScriptUi;
+
+  /// 无界面、只提供动作的能力插件。
+  bool get isCapability => manifest.isCapability;
 
   /// 该插件是否带包内脚本（动作由 `main.js` 实现）。
   bool get hasScript =>
@@ -81,7 +80,7 @@ final class PluginHostEntry {
 
   bool get usable =>
       enabled &&
-      (isBuiltinUi || document != null || (isScriptUi && hasRuntime));
+      (isCapability || document != null || (isScriptUi && hasRuntime));
 }
 
 /// 一个已安装插件加载失败的原因。
@@ -148,97 +147,10 @@ final class PluginHost {
       }
     }
 
-    // 声明式/已安装包接管了某个内置页面时，不再保留同 id 的内置条目。
-    final shadowedBuiltinIds = <String>{
-      for (final entry in entries.values)
-        if (entry.manifest.builtinId != null) entry.manifest.builtinId!,
-    };
-    for (final descriptor in PluginCatalog.all) {
-      final manifestId = _builtinManifestId(descriptor.id);
-      if (shadowedBuiltinIds.contains(descriptor.id)) {
-        continue;
-      }
-      final existing = entries[manifestId];
-      if (existing != null) {
-        // 纯合成条目把应用版本当作内置版本，市场包要覆盖它就不能低于应用版本。
-        final installedIsOlder =
-            existing.source == PluginEntrySource.installed &&
-            version != null &&
-            existing.manifest.version < version;
-        if (!installedIsOlder) {
-          continue;
-        }
-      }
-      entries[manifestId] = _builtinEntry(
-        descriptor,
-        role: resolvedRole,
-        platformId: resolvedPlatform,
-        appVersion: version,
-      );
-    }
-
+    // 内置页面插件通道已删除：目录只来自数据目录里的已安装包。
     final result = entries.values.toList(growable: false)
       ..sort((a, b) => a.manifest.name.compareTo(b.manifest.name));
     return result;
-  }
-
-  /// 内置页面插件在市场里的稳定 id（`com.dobuilder.<builtinId>`）。
-  static String _builtinManifestId(String builtinId) =>
-      'com.dobuilder.$builtinId';
-
-  /// 把 `PluginCatalog` 的内置页面插件包装成目录条目。
-  ///
-  /// 这是「一份目录」的兜底：内置页面插件仍然出现在插件页、插件管理与市场对照里，
-  /// 只是页面走 [PluginRegistry] 的 Dart 实现。当前 `PluginCatalog.all` 为空，
-  /// 该通道只为旧版内置插件保留。
-  ///
-  /// 合成条目没有独立包版本，这里用应用版本充当内置版本：市场包要覆盖它，
-  /// 版本号不能低于应用版本。
-  static PluginHostEntry _builtinEntry(
-    PluginDescriptor descriptor, {
-    required PluginRole? role,
-    required String? platformId,
-    required PluginVersion? appVersion,
-  }) {
-    final supported = _builtinSupports(
-      descriptor.compatibility,
-      role: role,
-      platformId: platformId,
-    );
-    final roles = <PluginRole>{
-      for (final item in descriptor.compatibility.roles)
-        switch (item) {
-          TerminalRole.primary => PluginRole.primary,
-          TerminalRole.satellite => PluginRole.satellite,
-        },
-    };
-    final manifestId = _builtinManifestId(descriptor.id);
-    return PluginHostEntry(
-      assets: PluginPackageAssets.asset('assets/plugins/$manifestId'),
-      manifest: PluginManifest(
-        schemaVersion: PluginManifest.supportedSchemaVersion,
-        apiVersion: PluginManifest.supportedApiVersion,
-        id: manifestId,
-        name: descriptor.title,
-        version: appVersion ?? const PluginVersion(0, 0, 0),
-        uses: const <String>[],
-        uiKind: PluginUiKind.builtin,
-        builtinId: descriptor.id,
-        description: descriptor.description,
-        compatibility: PluginCompatibility(
-          roles: roles,
-          platforms: descriptor.compatibility.platforms,
-        ),
-      ),
-      source: PluginEntrySource.builtin,
-      principal: PluginPrincipal(
-        pluginId: manifestId,
-        trust: PluginTrust.builtin,
-        publisherId: pluginPublisherIdOf(manifestId),
-      ),
-      enabled: supported,
-      disabledReason: supported ? '' : '不支持当前终端或平台',
-    );
   }
 
   static PluginRole? _currentRole() {
@@ -458,62 +370,48 @@ final class PluginHost {
       }
     }
 
-    switch (manifest.uiKind) {
-      case PluginUiKind.builtin:
-        if (manifest.builtinId == null) {
-          enabled = false;
-          reason = '缺少 builtinId';
-        }
-      case PluginUiKind.declarative:
-        {
-          final uiPath = manifest.uiPath;
-          final uiRaw = uiPath == null ? null : await readFile(uiPath);
-          if (uiRaw == null) {
-            enabled = false;
-            reason = '缺少 UI 文档 ${uiPath ?? ''}';
-            break;
-          }
-          final uiResult = parsePluginUiDocument(
-            _decode(uiRaw),
-            allowedActions: <String>{
-              ...manifest.uses,
-              ...manifest.scriptActions,
-            },
-          );
-          document = uiResult.value;
-          issues.addAll(uiResult.issues);
-          if (document == null) {
-            enabled = false;
-            reason = 'UI 文档无效';
-            break;
-          }
-          final runtimePath = manifest.runtimePath;
-          if (runtimePath == null) {
-            break;
-          }
-          scriptSource = await readFile(runtimePath);
-          if (scriptSource == null) {
-            enabled = false;
-            reason = '缺少脚本入口 $runtimePath';
-          }
-        }
-      case PluginUiKind.script:
-        {
-          final runtimePath = manifest.runtimePath;
-          if (runtimePath == null) {
-            enabled = false;
-            reason = '缺少脚本入口';
-            break;
-          }
-          scriptSource = await readFile(runtimePath);
-          if (scriptSource == null) {
-            enabled = false;
-            reason = '缺少脚本入口 $runtimePath';
-          }
-        }
-      case PluginUiKind.web:
+    if (manifest.isCapability) {
+      // 能力插件没有页面：只加载 manifest 与动作声明，不读 ui.json / 脚本。
+      // 当前宿主尚未开放这类插件的安装，这里保留加载路径以便后续接入。
+    } else if (manifest.isDeclarativeUi) {
+      final uiPath = manifest.uiPath;
+      final uiRaw = uiPath == null ? null : await readFile(uiPath);
+      if (uiRaw == null) {
         enabled = false;
-        reason = 'Web 插件尚未支持（等原生/脚本运行时 S6）';
+        reason = '缺少 UI 文档 ${uiPath ?? ''}';
+      } else {
+        final uiResult = parsePluginUiDocument(
+          _decode(uiRaw),
+          allowedActions: <String>{...manifest.uses, ...manifest.scriptActions},
+        );
+        document = uiResult.value;
+        issues.addAll(uiResult.issues);
+        if (document == null) {
+          enabled = false;
+          reason = 'UI 文档无效';
+        } else {
+          final runtimePath = manifest.runtimePath;
+          if (runtimePath != null) {
+            scriptSource = await readFile(runtimePath);
+            if (scriptSource == null) {
+              enabled = false;
+              reason = '缺少脚本入口 $runtimePath';
+            }
+          }
+        }
+      }
+    } else {
+      final runtimePath = manifest.runtimePath;
+      if (runtimePath == null) {
+        enabled = false;
+        reason = '缺少脚本入口';
+      } else {
+        scriptSource = await readFile(runtimePath);
+        if (scriptSource == null) {
+          enabled = false;
+          reason = '缺少脚本入口 $runtimePath';
+        }
+      }
     }
     if (enabled &&
         !manifest.compatibility.supports(role: role, platformId: platformId)) {
@@ -591,31 +489,6 @@ final class PluginHost {
       issues: issues,
       nativeArtifact: nativeArtifact,
     );
-  }
-
-  /// 内置页面的兼容性与 [TerminalCompatibility.supports] 保持同一口径。
-  static bool _builtinSupports(
-    TerminalCompatibility compatibility, {
-    required PluginRole? role,
-    required String? platformId,
-  }) {
-    if (compatibility.roles.isNotEmpty) {
-      final mapped = switch (role) {
-        PluginRole.primary => TerminalRole.primary,
-        PluginRole.satellite => TerminalRole.satellite,
-        null => null,
-      };
-      if (mapped == null || !compatibility.roles.contains(mapped)) {
-        return false;
-      }
-    }
-    if (compatibility.platforms.isNotEmpty) {
-      final id = platformId?.trim() ?? '';
-      if (id.isEmpty || !compatibility.platforms.contains(id)) {
-        return false;
-      }
-    }
-    return true;
   }
 
   static Object? _decode(String raw) {

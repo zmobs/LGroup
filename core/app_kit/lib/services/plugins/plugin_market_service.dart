@@ -319,11 +319,14 @@ final class PluginMarketService {
       throw const PluginMarketException('市场解析结果格式不正确');
     }
     final manifestJson = _map(map['manifest']);
-    // 脚本 / 内置插件没有声明式 UI 文档，市场侧会回 `ui: {}` 或干脆不带；
-    // 只有 declarative / web 才要求 market 返回可解析的 ui 对象。
-    final rawUiKind = _string(manifestJson?['uiKind']);
+    // 脚本 / 能力插件没有声明式 UI 文档，市场侧会回 `ui: {}` 或干脆不带；
+    // 只有声明式界面才要求 market 返回可解析的 ui 对象。
+    final rawKind = _string(manifestJson?['kind']);
+    final rawRender =
+        _string(manifestJson?['render']) ?? _string(manifestJson?['uiKind']);
     final needsUiDocument =
-        rawUiKind == null || rawUiKind == 'declarative' || rawUiKind == 'web';
+        rawKind != 'capability' &&
+        (rawRender == null || rawRender == 'declarative');
     final uiJson =
         _map(map['ui']) ?? (needsUiDocument ? null : const <String, Object?>{});
     if (manifestJson == null || uiJson == null) {
@@ -351,6 +354,8 @@ final class PluginMarketService {
       if (needsUiDocument) 'ui': 'ui.json',
       if (manifestJson['cleanup'] != null) 'cleanup': manifestJson['cleanup'],
       'uses': uses,
+      if (rawKind != null) 'kind': rawKind,
+      if (rawRender != null) 'render': rawRender,
       if (manifestJson['uiKind'] != null) 'uiKind': manifestJson['uiKind'],
       if (manifestJson['icon'] != null) 'icon': manifestJson['icon'],
       if (manifestJson['permissions'] != null)
@@ -390,7 +395,7 @@ final class PluginMarketService {
       }
     }
     PluginUiDocument? ui;
-    if (manifest.uiKind == PluginUiKind.declarative) {
+    if (manifest.isDeclarativeUi) {
       final uiResult = parsePluginUiDocument(
         uiJson,
         allowedActions: <String>{...uses, ...scriptActions},
@@ -441,7 +446,7 @@ final class PluginMarketService {
       await _extract(zipFile, unpacked);
       await File(p.join(unpacked.path, 'manifest.json'))
           .writeAsString(jsonEncode(_canonicalManifestJson(resolved)));
-      if (resolved.manifest.uiKind == PluginUiKind.declarative) {
+      if (resolved.manifest.isDeclarativeUi) {
         await File(p.join(unpacked.path, 'ui.json'))
             .writeAsString(jsonEncode(resolved.uiJson));
       }
@@ -476,7 +481,7 @@ final class PluginMarketService {
   /// networkHosts / icon）在市场安装链路上悄悄丢失。
   Map<String, Object?> _canonicalManifestJson(MarketResolvedPlugin resolved) {
     final json = resolved.manifest.toJson();
-    if (resolved.manifest.uiKind == PluginUiKind.declarative) {
+    if (resolved.manifest.isDeclarativeUi) {
       json['ui'] = 'ui.json';
     } else {
       json.remove('ui');

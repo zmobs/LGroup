@@ -8,6 +8,8 @@
   "version": "1.0.0",
   "description": "复制这个模板后改成自己的插件。",
   "minAppVersion": "1.0.0",
+  "kind": "ui",
+  "render": "declarative",
   "uiKind": "declarative",
   "compatibility": {
     "roles": [],

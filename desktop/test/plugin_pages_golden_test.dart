@@ -197,7 +197,7 @@ void main() {
     testWidgets('插件主页面 golden：${manifest.id}', (tester) async {
       final fixture = fixtures[manifest.id] ?? const PluginPageFixture();
       final _PluginPage page;
-      if (manifest.uiKind == PluginUiKind.script) {
+      if (manifest.isScriptUi) {
         // testWidgets 运行在 FakeAsync 里，真实进程 I/O 必须走 runAsync，
         // 否则 stdin/exitCode 的 Future 永远等不到完成。
         final probed = await tester.runAsync(

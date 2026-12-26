@@ -64,7 +64,10 @@ void main() {
       entries.where((entry) => entry.manifest.id == 'com.dobuilder.motto'),
       isEmpty,
     );
-    expect(entries.where((entry) => entry.builtinId == 'motto'), isEmpty);
+    expect(
+      entries.where((entry) => entry.manifest.id == 'com.dobuilder.motto'),
+      isEmpty,
+    );
   });
 
   test('所有插件都已迁为随包分发，未安装时目录为空', () async {
@@ -120,7 +123,7 @@ void main() {
       expect(entry, isNotNull, reason: '缺少内置插件包 $id');
       expect(entry!.manifest.name, descriptor.title, reason: id);
       expect(entry.manifest.description, descriptor.description, reason: id);
-      if (entry.manifest.uiKind == PluginUiKind.declarative) {
+      if (entry.manifest.isDeclarativeUi) {
         expect(entry.document, isNotNull, reason: '$id 的 ui.json 解析失败');
         expect(
           entry.enabled,

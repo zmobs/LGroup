@@ -122,13 +122,17 @@ Map<String, Object?> buildManifestSchema() {
         description: '包内 .png 相对路径',
       ),
       'minAppVersion': _stringSchema(pattern: r'^\d+\.\d+\.\d+$'),
-      'uiKind': _stringSchema(
-        values: <String>['builtin', 'declarative', 'script', 'web'],
+      'kind': _stringSchema(
+        values: <String>['ui', 'capability'],
+        description: '插件类型：ui 有界面，capability 无界面只提供动作；缺省 ui',
       ),
-      'builtinId': _stringSchema(
-        pattern: r'^[a-z][a-z0-9_]*$',
-        maxLength: 64,
-        description: 'uiKind=builtin 时指向宿主内置页',
+      'render': _stringSchema(
+        values: <String>['declarative', 'script'],
+        description: 'kind=ui 时的渲染后端；缺省 declarative',
+      ),
+      'uiKind': _stringSchema(
+        values: <String>['declarative', 'script'],
+        description: '已废弃：等价于 render，过渡期与 kind/render 同时写出',
       ),
       'compatibility': _objectSchema(
         description:
@@ -150,8 +154,9 @@ Map<String, Object?> buildManifestSchema() {
         },
       ),
       'ui': _stringSchema(
-        pattern: r'^(?!.*\.\.)[^\\:]+\.(json|html)$',
+        pattern: r'^(?!.*\.\.)[^\\:]+\.json$',
         maxLength: 160,
+        description: '声明式界面的包内 ui.json；kind=capability 或 render=script 时不能声明',
       ),
       'cleanup': _stringSchema(
         pattern: r'^(?!.*\.\.)[^\\:]+\.json$',

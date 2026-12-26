@@ -71,7 +71,7 @@ void main() {
         allowReservedIds: true,
       );
       expect(manifest.id, 'com.dobuilder.keyboard_music');
-      expect(manifest.uiKind.name, 'script');
+      expect(manifest.render.name, 'script');
       final entry = catalog.entryFor('com.dobuilder.keyboard_music');
       expect(entry, isNotNull);
       expect(entry!.source, PluginEntrySource.installed);

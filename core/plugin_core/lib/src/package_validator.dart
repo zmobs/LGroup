@@ -23,13 +23,13 @@ final class PluginPackageValidation {
   bool get ok =>
       manifest != null &&
       !hasErrors &&
-      (manifest!.uiKind == PluginUiKind.builtin || document != null);
+      (manifest!.isCapability || manifest!.isScriptUi || document != null);
 }
 
 /// 校验插件仓库根目录里的 `manifest.json`、`ui.json` 与可选的 `cleanup.json`。
 ///
 /// `ui.json` 的 `allowedActions` 取自 manifest 的 `uses + actions`；两边都合法
-/// 才算通过。`uiKind=builtin` 的包没有 ui.json，只校验 manifest。
+/// 才算通过。能力插件与脚本界面没有 `ui.json`，只校验 manifest。
 PluginPackageValidation validatePluginPackage({
   required Object? manifestJson,
   required Object? uiJson,
@@ -50,7 +50,8 @@ PluginPackageValidation validatePluginPackage({
     }
   }
 
-  if (manifest != null && manifest.uiKind == PluginUiKind.builtin) {
+  if (manifest != null &&
+      (manifest.isCapability || !manifest.isDeclarativeUi)) {
     return PluginPackageValidation(
       manifest: manifest,
       cleanup: cleanup,

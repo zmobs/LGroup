@@ -350,7 +350,7 @@ void main() {
     );
   });
 
-  test('uiKind=builtin 的包不能作为安装包', () async {
+  test('已移除的 uiKind=builtin 不能作为安装包', () async {
     final data = _temp('builtin_kind_data');
     final source = Directory(p.join(_temp('builtin_kind_source').path, 'b'));
     await source.create(recursive: true);
@@ -378,6 +378,38 @@ void main() {
     expect(
       await File(p.join(data.path, 'plugins', 'installed.json')).exists(),
       isFalse,
+    );
+  });
+
+  test('kind=capability 的能力插件暂不开放安装', () async {
+    final data = _temp('capability_kind_data');
+    final source = Directory(p.join(_temp('capability_kind_source').path, 'c'));
+    await source.create(recursive: true);
+    await File(p.join(source.path, 'manifest.json')).writeAsString(
+      jsonEncode(<String, Object?>{
+        'schemaVersion': 1,
+        'apiVersion': 1,
+        'id': 'com.example.capability',
+        'name': '能力插件',
+        'version': '1.0.0',
+        'kind': 'capability',
+        'uses': <Object?>['ui.close'],
+      }),
+    );
+    final service = PluginInstallService(data);
+    await expectLater(
+      service.installFromDirectory(
+        source.path,
+        role: PluginRole.primary,
+        platformId: 'windows',
+      ),
+      throwsA(
+        isA<PluginInstallException>().having(
+          (error) => error.toString(),
+          'message',
+          contains('能力插件'),
+        ),
+      ),
     );
   });
 

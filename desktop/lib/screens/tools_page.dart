@@ -181,9 +181,7 @@ class _ToolsPageState extends State<ToolsPage> {
     for (final entry in _hostEntries) {
       // 调用方仍可能拿内置短 id（如 qr_code）来打开；声明式包已经迁到
       // com.dobuilder.<短 id>，这里统一按别名找到同一个条目。
-      if (entry.manifest.id == id ||
-          entry.builtinId == id ||
-          entry.manifest.id == 'com.dobuilder.$id') {
+      if (entry.manifest.id == id || entry.manifest.id == 'com.dobuilder.$id') {
         return entry;
       }
     }
@@ -248,14 +246,6 @@ class _ToolsPageState extends State<ToolsPage> {
     }
     final host = _hostById(id);
     if (host != null) {
-      final builtinId = host.builtinId;
-      if (builtinId != null) {
-        final plugin = PluginRegistry.byId(builtinId);
-        if (plugin != null) {
-          _openBuiltin(plugin);
-          return;
-        }
-      }
       _openHost(host);
       return;
     }
@@ -272,22 +262,6 @@ class _ToolsPageState extends State<ToolsPage> {
       setState(() {
         _activeHostId = null;
         _activePluginId = id;
-      });
-      return;
-    }
-    unawaited(_openPlugin(plugin));
-  }
-
-  /// 打开宿主内置 Dart 页面插件；调用方已经通过目录拿到 [AppPlugin]。
-  void _openBuiltin(AppPlugin plugin) {
-    if (!_ensureAvailable(plugin)) {
-      return;
-    }
-    if (plugin.buildPage != null) {
-      _disposeActiveDispatcher();
-      setState(() {
-        _activeHostId = null;
-        _activePluginId = plugin.id;
       });
       return;
     }
@@ -337,41 +311,12 @@ class _ToolsPageState extends State<ToolsPage> {
     await plugin.activate?.call(context);
   }
 
-  /// 插件页的统一列表：声明式/已安装包与内置 Dart 页面插件共享同一份目录。
+  /// 插件页的统一列表：只列数据目录里的已安装插件包。
   ///
-  /// 宿主目录要读资产包（真实异步），首帧还没回来时先用 [PluginCatalog] 的
-  /// 内置条目占位，避免插件页闪一下空白；读到目录后立即换成合并结果。
-  /// 目录读失败时也保留这份占位，插件页不至于整页空白。
+  /// 宿主目录是异步读取的；还没读回来时先显示空列表，避免闪出已删除的内置条目。
   List<Widget> _catalogCards() {
-    if (_hostEntries.isEmpty) {
-      return <Widget>[
-        for (final descriptor in PluginCatalog.all) ?_builtinCard(descriptor),
-      ];
-    }
     final cards = <Widget>[];
     for (final entry in _hostEntries) {
-      if (entry.isBuiltinUi) {
-        final plugin = PluginRegistry.byId(entry.builtinId ?? '');
-        if (plugin == null || plugin.hiddenFromToolsPage) {
-          continue;
-        }
-        final available = entry.usable && _isAvailable(plugin);
-        cards.add(
-          _ToolCard(
-            icon: plugin.icon,
-            title: plugin.title,
-            description: plugin.description,
-            actionLabel: available
-                ? plugin.actionLabel
-                : entry.disabledReason.isNotEmpty
-                ? entry.disabledReason
-                : '当前终端不可用',
-            compatibilityLabels: _hostCompatibilityLabels(entry),
-            onTap: available ? () => _openBuiltin(plugin) : null,
-          ),
-        );
-        continue;
-      }
       cards.add(
         _ToolCard(
           icon: Icons.extension_outlined,
@@ -388,44 +333,6 @@ class _ToolsPageState extends State<ToolsPage> {
       );
     }
     return cards;
-  }
-
-  /// 宿主目录加载完成前的内置条目卡片；隐藏项返回 null。
-  Widget? _builtinCard(PluginDescriptor descriptor) {
-    final plugin = PluginRegistry.byId(descriptor.id);
-    if (plugin == null || plugin.hiddenFromToolsPage) {
-      return null;
-    }
-    final available = plugin.canActivate && _isAvailable(plugin);
-    return _ToolCard(
-      icon: plugin.icon,
-      title: plugin.title,
-      description: plugin.description,
-      actionLabel: available
-          ? plugin.actionLabel
-          : plugin.canActivate
-          ? '当前终端不可用'
-          : plugin.actionLabel,
-      compatibilityLabels: _compatibilityLabels(plugin),
-      onTap: available ? () => _openBuiltin(plugin) : null,
-    );
-  }
-
-  /// 插件声明的兼容标签：角色按固定顺序，平台按 [kTerminalPlatforms] 顺序。
-  List<String> _compatibilityLabels(AppPlugin plugin) {
-    final compatibility = plugin.compatibility;
-    final labels = <String>[];
-    for (final role in TerminalRole.values) {
-      if (compatibility.roles.contains(role)) {
-        labels.add(role.label);
-      }
-    }
-    for (final platform in kTerminalPlatforms) {
-      if (compatibility.platforms.contains(platform.id)) {
-        labels.add(platform.label);
-      }
-    }
-    return labels;
   }
 
   List<String> _hostCompatibilityLabels(PluginHostEntry entry) {

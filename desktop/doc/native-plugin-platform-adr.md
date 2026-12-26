@@ -57,7 +57,8 @@
 - `artifacts` 最多 4 条，`platform+arch` 不得重复；`entry` 必须是包内相对路径。
 - `sha256` 在源码仓库可省略，发布/打包时必须注入；市场安装与启动时必须校验。
 - `capabilities` 必须是 `manifest.permissions` 的子集，用于安装同意与审计展示。
-- native 与 `uiKind` 正交；`uiKind=builtin` 不允许声明 native。
+- native 与界面形态正交：`kind=capability` 的插件可以只声明 native 与动作；
+  `kind=ui` 的插件仍需声明 `render`。
 
 ## 4. 宿主动作
 

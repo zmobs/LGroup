@@ -67,9 +67,9 @@ Future<PluginPackageInfo> loadPluginPackage(
     );
   }
   final uiPath = manifest.uiPath;
-  if (manifest.uiKind == PluginUiKind.builtin) {
+  if (manifest.isCapability) {
     throw PluginPublishException(
-      '内置页面插件（uiKind=builtin）不能发布到市场：请改成声明式 ui.json',
+      '能力插件（kind=capability）暂不开放发布：等宿主组件与跨插件调用落地后再启用',
       code: 'plugin_invalid',
       exitCode: 8,
     );
@@ -77,11 +77,11 @@ Future<PluginPackageInfo> loadPluginPackage(
   PluginUiDocument? ui;
   Map<String, Object?> uiJson = const <String, Object?>{};
   var renderChecked = false;
-  if (manifest.uiKind == PluginUiKind.script) {
+  if (manifest.isScriptUi) {
     final runtimePath = manifest.runtimePath;
     if (runtimePath == null) {
       throw PluginPublishException(
-        'uiKind=script 缺少 runtime.entry',
+        'render=script 缺少 runtime.entry',
         code: 'plugin_invalid',
         exitCode: 8,
       );

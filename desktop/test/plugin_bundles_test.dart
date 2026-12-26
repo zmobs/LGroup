@@ -209,7 +209,7 @@ void main() {
       expect(entry, isNotNull);
       expect(entry!.source, PluginEntrySource.installed);
       expect(entry.usable, isTrue, reason: entry.disabledReason);
-      expect(entry.isBuiltinUi, isFalse);
+      expect(entry.isCapability, isFalse);
       expect(entry.document, isNotNull);
       for (final action in entry.manifest.uses) {
         expect(
@@ -247,7 +247,7 @@ void main() {
       expect(entry, isNotNull);
       expect(entry!.source, PluginEntrySource.installed);
       expect(entry.usable, isTrue, reason: entry.disabledReason);
-      expect(entry.isBuiltinUi, isFalse);
+      expect(entry.isCapability, isFalse);
       expect(entry.document, isNotNull);
       for (final action in entry.manifest.uses) {
         expect(
@@ -285,7 +285,7 @@ void main() {
       expect(entry, isNotNull);
       expect(entry!.source, PluginEntrySource.installed);
       expect(entry.usable, isTrue, reason: entry.disabledReason);
-      expect(entry.isBuiltinUi, isFalse);
+      expect(entry.isCapability, isFalse);
       expect(entry.isScriptUi, isTrue);
       expect(entry.document, isNull);
       expect(entry.scriptSource, isNotNull);
@@ -377,7 +377,7 @@ void main() {
         ...kDashboardHostActions,
       };
 
-      if (manifest.uiKind == PluginUiKind.declarative) {
+      if (manifest.isDeclarativeUi) {
         final uiResult = parsePluginUiDocument(
           jsonDecode(File('$dirPath/${manifest.uiPath}').readAsStringSync()),
           allowedActions: allowedActions,
@@ -387,7 +387,7 @@ void main() {
           isEmpty,
           reason: '$dirPath/${manifest.uiPath} 校验失败',
         );
-      } else if (manifest.uiKind == PluginUiKind.script) {
+      } else if (manifest.isScriptUi) {
         final runtimePath = manifest.runtimePath;
         expect(runtimePath, isNotNull, reason: '$dirPath 缺少 runtime.entry');
         expect(

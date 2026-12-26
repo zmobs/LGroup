@@ -453,23 +453,17 @@ final class PluginInstallService {
     if (!manifest.compatibility.supports(role: role, platformId: platformId)) {
       throw const PluginInstallException('插件不支持当前终端或平台');
     }
-    switch (manifest.uiKind) {
-      case PluginUiKind.builtin:
-        throw const PluginInstallException(
-          '这是 uiKind=builtin 的宿主内置插件声明，不能作为安装包',
-        );
-      case PluginUiKind.web:
-        throw const PluginInstallException('Web 插件尚未支持');
-      case PluginUiKind.declarative:
-      case PluginUiKind.script:
-        break;
+    if (manifest.isCapability) {
+      throw const PluginInstallException(
+        '能力插件（kind=capability）暂不开放安装：等宿主组件与跨插件调用落地后再启用',
+      );
     }
     for (final action in manifest.uses) {
       if (!registry.supports(action)) {
         throw PluginInstallException('插件声明了未注册的动作：$action');
       }
     }
-    if (manifest.uiKind == PluginUiKind.declarative) {
+    if (manifest.isDeclarativeUi) {
       final uiPath = manifest.uiPath;
       if (uiPath == null) {
         throw const PluginInstallException('manifest 没有声明 ui.json');
@@ -489,8 +483,8 @@ final class PluginInstallService {
       }
     }
     final runtimePath = manifest.runtimePath;
-    if (manifest.uiKind == PluginUiKind.script && runtimePath == null) {
-      throw const PluginInstallException('uiKind=script 缺少 runtime.entry');
+    if (manifest.isScriptUi && runtimePath == null) {
+      throw const PluginInstallException('render=script 缺少 runtime.entry');
     }
     if (runtimePath != null) {
       final scriptFile = File(p.join(source.path, runtimePath));

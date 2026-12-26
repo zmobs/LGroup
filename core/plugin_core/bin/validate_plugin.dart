@@ -43,10 +43,12 @@ void main(List<String> args) {
   }
 
   final manifestMap = manifestJson is Map ? manifestJson : null;
-  final uiKind = manifestMap?['uiKind'];
-  final isBuiltin = uiKind == PluginUiKind.builtin.wire;
+  // 能力插件与脚本界面没有 ui.json；只有声明式界面要求 UI 文档。
+  final manifestPreview = parsePluginManifest(manifestJson).value;
+  final needsUiDocument =
+      manifestPreview == null || manifestPreview.isDeclarativeUi;
   Object? uiJson;
-  if (!isBuiltin) {
+  if (needsUiDocument) {
     final rawUiPath = manifestMap == null ? null : manifestMap['ui'];
     final uiPath = rawUiPath is String && rawUiPath.trim().isNotEmpty
         ? rawUiPath.trim()

@@ -74,9 +74,12 @@ class PluginHostActionDeclaration {
 /// 内置插件目录：主终端插件页、分身动作清单与大盘贡献都从这里取。
 ///
 /// 只放「能力」；应用自身元信息（版本、关于）与纯诊断界面不属于插件。
+///
+/// [all] 已清空：内置页面插件通道已删除，插件页面一律来自数据目录里的插件包。
 class PluginCatalog {
   PluginCatalog._();
 
+  /// 已无内置页面插件；保留空列表以兼容仍按它枚举的调用方与测试。
   static const List<PluginDescriptor> all = <PluginDescriptor>[];
 
   static const List<PluginHostActionDeclaration> hostActions =

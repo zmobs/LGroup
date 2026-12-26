@@ -47,7 +47,7 @@ void main() {
     );
     expect(manifestResult.ok, isTrue, reason: manifestResult.issues.join('\n'));
     final manifest = manifestResult.value!;
-    expect(manifest.uiKind, PluginUiKind.script);
+    expect(manifest.render, PluginUiRender.script);
 
     final runtimePath = manifest.runtimePath!;
     final source = File('${directory.path}/$runtimePath').readAsStringSync();

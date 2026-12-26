@@ -75,6 +75,8 @@
   "description": "在首页卡片轮播多条座右铭。",
   "icon": "icon.png",
   "minAppVersion": "1.2.0",
+  "kind": "ui",
+  "render": "declarative",
   "uiKind": "declarative",
   "compatibility": { "roles": ["primary"], "platforms": [] },
   "ui": "ui.json",
@@ -95,12 +97,13 @@
 | `description` | 否 | ≤200 字符 |
 | `icon` | 否 | 包内相对路径，png，≤256KB |
 | `minAppVersion` | 否 | semver；当前 App 版本低于它时禁用 |
-| `uiKind` | 否 | `builtin` / `declarative` / `web`，缺省 `declarative`；`web` 当前一律禁用 |
-| `builtinId` | 条件 | `uiKind=builtin` 时必填，指向 `PluginCatalog` 的内置 id（如 `motto`） |
+| `kind` | 否 | `ui` / `capability`，缺省 `ui`；`capability` 是无界面的能力插件，不得声明 `ui` / `render` / `runtime` |
+| `render` | 否 | `declarative` / `script`，缺省 `declarative`；只在 `kind=ui` 时有意义 |
+| `uiKind` | 否 | 已废弃：等价于 `render`，过渡期与 `kind` / `render` 同时写出 |
 | `permissions` | 否 | 权限 id 数组，只接受 `storage / network / clipboard / process / notifications / files / native`；v1 只声明不授权 |
 | `compatibility.roles` | 否 | 仅 `primary` 有效；`satellite` 已废弃、新发布拒绝（旧清单兼容读取）；空数组 = 在宿主允许的平台上不额外限制 |
 | `compatibility.platforms` | 否 | 仅 `windows` / `macos` / `linux`，移动平台新发布拒绝；空数组 = 在宿主允许的平台上不额外限制 |
-| `ui` | 条件 | 包内相对路径；`declarative` 必须指向 `.json`，`web` 必须指向 `.html`，`builtin` 不需要 |
+| `ui` | 条件 | 包内相对路径；`kind=ui` 且 `render=declarative` 时必填，指向 `.json`；能力插件与脚本界面不能声明 |
 | `cleanup` | 否 | 包内清理规则 `.json` 相对路径；宿主加载/安装时解析校验，契约见 [plugin-cleanup-spec.md](./plugin-cleanup-spec.md) |
 | `uses` | 是 | 动作 id 列表，必须全部已注册；否则插件禁用并给出原因 |
 | `dashboard.contributionId` | 否 | 关联已有大盘贡献；v1 只做校验，不动态注册面板 |
@@ -394,13 +397,15 @@
 数据看点复用同一份 `ui.json` 渲染 widget 卡片（见 [`dashboard-widget-host-plan.md`](./dashboard-widget-host-plan.md)），额外约束：
 
 - 根节点只允许 `column` / `row` / `section`；可用展示组件为 `text` / `status` / `progress` / `keyValue` / `divider` / `spacer`；需要操作时可用 `button`（图标按钮用 `compact`）。
-- 顶部紧凑槽位（`env.compact == true`）禁用 `repeater` / `list` / `image`；宿主槽位固定尺寸（页面 168px / 顶部 116px），DSL 不改外壳尺寸与字号，但卡片宿主会统一加标准内边距（页面 12/10，紧凑 10/8）。
+- 顶部紧凑槽位（`env.compact == true`）禁用 `repeater` / `list` / `image`；宿主槽位基准尺寸为页面 168px / 顶部 116px，并随系统字号缩放（1.0–1.5 倍）。窗口变窄时顶部槽位低于最小宽度（170px）会自动减少列数换行，页面卡片按可用宽度减少列数。
+- 卡片宿主把真实槽位尺寸注入 `env`：`env.width` / `env.height`（逻辑像素，含宿主内边距的卡片外壳尺寸）与 `env.textScale`（系统字号缩放比）；卡片 tick 动作的参数里也会带上这三个值。插件可用条件比较（如 `{"path":"env.width","gte":240}`）按宽度隐藏次要信息，或按 `env.height` 调整展示行数。
 - 指标绑定根为 `state.metrics.<指标 id 按 . 分段>.<字段>`，字段含 `value` / `text` / `unit` / `ratio` / `status` / `label` / `updatedAt`；单指标卡片可用 `state.metric`（面板第一个可用指标），刷新结果在 `state.result.{ok,message}`，面板信息在 `state.panel.{id,title,description}`。
 - 宿主动作：`dashboard.refresh`（刷新指标）、`dashboard.open_settings`（打开配置界面）；这两个动作不需要写进 `manifest.uses`，其余动作走插件自己的执行器。
 - `onLoad` 在卡片挂载时执行一次；快照变化时宿主只覆盖 `state.panel` / `state.metrics` / `state.metric` / `state.result`，动作写回的 `state` 字段保留。
 - 宿主不再为单个面板写 Dart 卡片；需要复杂外观时用通用组件组合，或在 `ui.json` 之外声明 `tick` 动作推送状态。
-- **高度预算**：槽位是定高的（顶部 116px / 页面 168px），卡片内容必须放得下。
-  宿主会裁剪越界内容，但被裁掉的正文等于没显示，因此卡片里不要绑定自由字号
+- **高度预算**：槽位是定高的（顶部 116px / 页面 168px，随字号缩放），卡片内容应优先放进基准高度。
+  宿主会裁剪越界内容并改为纵向滚动兜底，但需要滚动才能看到的正文不算好的卡片设计，
+  应配合 `env.width` / `env.height` 精简内容或把详情放进 `tooltip`；卡片里不要绑定自由字号
   （座右铭的卡片字号由宿主按槽位封顶：紧凑 16px / 页面 22px）。
 - **配色**：卡片根节点可以声明 `background`，宿主会把它铺满整张卡（含宿主内边距）。
   底色请用 `env.surface` 派生：动作参数里宿主会带上 `surface` / `brightness`，
@@ -614,6 +619,8 @@ abstract class PluginConfigStore {
   "description": "在首页卡片轮播多条座右铭。",
   "icon": "icon.png",
   "minAppVersion": "1.2.0",
+  "kind": "ui",
+  "render": "declarative",
   "uiKind": "declarative",
   "compatibility": { "roles": ["primary"], "platforms": [] },
   "ui": "ui.json",
@@ -795,9 +802,9 @@ abstract class PluginConfigStore {
 ## 15. 后续能力路线（v2+ 规划）
 
 > 状态：Phase A（UI 原语 + 文件选择宿主动作 + 流式进度/取消）与 Phase B（`codeEditor` / `dataGrid` / `dynamicForm`）已落地；Phase C 的会话句柄、常驻 job 与事件订阅已落地；启动项管理已完成端到端迁移验证｜2026-12-19
-> 背景：存量 5 个系统工具页面插件（清理 / Hosts / 启动项 / SQLite 编辑 / 音乐键盘）仍保留
-> `uiKind=builtin` 页面；逐页对齐现有 DSL 后，把缺口拆成「通用 UI 原语」「宿主能力与运行时」
-> 「长期保持 builtin」三层，按优先级逐步补齐，而不是把 DSL 扩成通用 Flutter 框架。
+> 背景：存量 5 个系统工具页面插件（清理 / Hosts / 启动项 / SQLite 编辑 / 音乐键盘）已全部
+> 迁到随包分发的插件包（声明式 / 脚本）；内置页面通道已在 manifest 模型重构中删除，
+> 「长期保持 builtin」这一层不再存在。
 
 ### 15.1 分层原则
 

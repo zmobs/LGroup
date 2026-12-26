@@ -39,7 +39,7 @@ void main() {
       allowReservedIds: true,
     );
     expect(manifest.id, 'com.dobuilder.qr_code');
-    expect(manifest.uiKind, PluginUiKind.declarative);
+    expect(manifest.kind, PluginKind.ui);
     expect(
       QuickToolsService.instance.tools.any(
         (tool) => tool.id == QuickToolsService.qrCodeToolId,

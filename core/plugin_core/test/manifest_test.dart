@@ -120,35 +120,38 @@ void main() {
       expect(json['uses'], <String>['motto.load', 'motto.save', 'ui.close']);
     });
 
-    test('缺省 uiKind 是 declarative，ui 必需', () {
+    test('缺省 kind=ui、render=declarative，ui 必需', () {
       final result = parsePluginManifest(mottoManifest());
-      expect(result.value!.uiKind, PluginUiKind.declarative);
+      expect(result.value!.kind, PluginKind.ui);
+      expect(result.value!.render, PluginUiRender.declarative);
+      expect(result.value!.isDeclarativeUi, isTrue);
       expect(result.value!.uiPath, 'ui.json');
-      expect(result.value!.builtinId, isNull);
       expect(result.value!.permissions, isEmpty);
     });
 
-    test('uiKind=builtin 只需 builtinId，不再要求 ui.json', () {
-      final json = mottoManifest()
-        ..['uiKind'] = 'builtin'
-        ..['builtinId'] = 'motto'
-        ..remove('ui');
-      final result = parsePluginManifest(json);
-      expect(result.ok, isTrue, reason: result.issues.join('\n'));
-      expect(result.value!.uiKind, PluginUiKind.builtin);
-      expect(result.value!.builtinId, 'motto');
-      expect(result.value!.uiPath, isNull);
+    test('旧 uiKind=declarative / script 按兼容别名读取', () {
+      final declarative = parsePluginManifest(mottoManifest()).value!;
+      expect(declarative.kind, PluginKind.ui);
+      expect(declarative.render, PluginUiRender.declarative);
+
+      final script = mottoManifest()
+        ..['uiKind'] = 'script'
+        ..remove('ui')
+        ..['runtime'] = <String, Object?>{'entry': 'main.js'};
+      final scriptResult = parsePluginManifest(script);
+      expect(scriptResult.ok, isTrue, reason: scriptResult.issues.join('\n'));
+      expect(scriptResult.value!.render, PluginUiRender.script);
+      expect(scriptResult.value!.isScriptUi, isTrue);
     });
 
-    test('uiKind=builtin 缺 builtinId 或 id 非法时报错', () {
-      final missing = mottoManifest()..['uiKind'] = 'builtin';
-      expect(parsePluginManifest(missing).value, isNull);
-
-      final badId = mottoManifest()
-        ..['uiKind'] = 'builtin'
-        ..['builtinId'] = 'Motto-1'
-        ..remove('ui');
-      expect(parsePluginManifest(badId).value, isNull);
+    test('uiKind=builtin / web 已移除，直接报错', () {
+      for (final removed in <String>['builtin', 'web']) {
+        final result = parsePluginManifest(
+          mottoManifest()..['uiKind'] = removed,
+        );
+        expect(result.value, isNull, reason: removed);
+        expect(result.hasErrors, isTrue, reason: removed);
+      }
     });
 
     test('未知 uiKind 直接拒绝', () {
@@ -158,22 +161,52 @@ void main() {
       expect(result.hasErrors, isTrue);
     });
 
-    test('builtinId 只对 builtin 生效，其余只记警告', () {
+    test('builtinId 已移除，只记未知字段警告', () {
       final json = mottoManifest()..['builtinId'] = 'motto';
       final result = parsePluginManifest(json);
       expect(result.ok, isTrue);
-      expect(result.value!.builtinId, 'motto');
       expect(result.hasWarnings, isTrue);
+      expect(result.warnings.single.path, 'manifest.builtinId');
     });
 
-    test('builtinId 必须与 com.dobuilder 命名空间一致', () {
-      final json = mottoManifest()
-        ..['uiKind'] = 'builtin'
-        ..['builtinId'] = 'hosts'
-        ..remove('ui');
-      final result = parsePluginManifest(json);
-      expect(result.value, isNull);
-      expect(result.hasErrors, isTrue);
+    test('kind=capability 不要求 ui，且不能声明 ui / runtime / render', () {
+      final base = mottoManifest()
+        ..['kind'] = 'capability'
+        ..remove('ui')
+        ..remove('uiKind')
+        ..['uses'] = <Object?>['ui.close'];
+      final ok = parsePluginManifest(base);
+      expect(ok.ok, isTrue, reason: ok.issues.join('\n'));
+      expect(ok.value!.kind, PluginKind.capability);
+      expect(ok.value!.isCapability, isTrue);
+      expect(ok.value!.uiPath, isNull);
+
+      expect(
+        parsePluginManifest(
+          mottoManifest()
+            ..['kind'] = 'capability'
+            ..remove('uiKind'),
+        ).hasErrors,
+        isTrue,
+        reason: 'capability 声明了 ui',
+      );
+      expect(
+        parsePluginManifest(base..['render'] = 'script').hasErrors,
+        isTrue,
+        reason: 'capability 声明了 render',
+      );
+    });
+
+    test('render 与 uiKind 冲突时报错，只写 render 时警告', () {
+      final conflict = mottoManifest()..['render'] = 'script';
+      expect(parsePluginManifest(conflict).hasErrors, isTrue);
+
+      final renderOnly = mottoManifest()
+        ..remove('uiKind')
+        ..['render'] = 'declarative';
+      final result = parsePluginManifest(renderOnly);
+      expect(result.ok, isTrue, reason: result.issues.join('\n'));
+      expect(result.hasWarnings, isTrue);
     });
 
     test('permissions 只收已知权限，未知项记警告', () {
@@ -189,24 +222,14 @@ void main() {
       expect(parsePluginManifest(notList).value, isNull);
     });
 
-    test('web 插件要求 .html 入口', () {
-      final json = mottoManifest()..['uiKind'] = 'web';
-      expect(parsePluginManifest(json).value, isNull);
-
-      final html = mottoManifest()
-        ..['uiKind'] = 'web'
-        ..['ui'] = 'index.html';
-      expect(parsePluginManifest(html).ok, isTrue);
-    });
-
-    test('script 插件不需要 ui.json，但必须声明 runtime.entry', () {
+    test('script 界面不需要 ui.json，但必须声明 runtime.entry', () {
       final json = mottoManifest()
         ..['uiKind'] = 'script'
         ..remove('ui')
         ..['runtime'] = <String, Object?>{'entry': 'main.js'};
       final result = parsePluginManifest(json);
       expect(result.ok, isTrue, reason: result.issues.join('\n'));
-      expect(result.value!.uiKind, PluginUiKind.script);
+      expect(result.value!.render, PluginUiRender.script);
       expect(result.value!.uiPath, isNull);
       expect(result.value!.runtimePath, 'main.js');
 

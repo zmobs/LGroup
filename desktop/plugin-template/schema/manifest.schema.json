@@ -64,20 +64,29 @@
       "type": "string",
       "pattern": "^\\d+\\.\\d+\\.\\d+$"
     },
+    "kind": {
+      "type": "string",
+      "enum": [
+        "ui",
+        "capability"
+      ],
+      "description": "插件类型：ui 有界面，capability 无界面只提供动作；缺省 ui"
+    },
+    "render": {
+      "type": "string",
+      "enum": [
+        "declarative",
+        "script"
+      ],
+      "description": "kind=ui 时的渲染后端；缺省 declarative"
+    },
     "uiKind": {
       "type": "string",
       "enum": [
-        "builtin",
         "declarative",
-        "script",
-        "web"
-      ]
-    },
-    "builtinId": {
-      "type": "string",
-      "pattern": "^[a-z][a-z0-9_]*$",
-      "maxLength": 64,
-      "description": "uiKind=builtin 时指向宿主内置页"
+        "script"
+      ],
+      "description": "已废弃：等价于 render，过渡期与 kind/render 同时写出"
     },
     "compatibility": {
       "type": "object",
@@ -110,8 +119,9 @@
     },
     "ui": {
       "type": "string",
-      "pattern": "^(?!.*\\.\\.)[^\\\\:]+\\.(json|html)$",
-      "maxLength": 160
+      "pattern": "^(?!.*\\.\\.)[^\\\\:]+\\.json$",
+      "maxLength": 160,
+      "description": "声明式界面的包内 ui.json；kind=capability 或 render=script 时不能声明"
     },
     "cleanup": {
       "type": "string",

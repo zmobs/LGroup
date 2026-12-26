@@ -93,7 +93,7 @@ void main() {
         expect(entry!.source, PluginEntrySource.installed);
         expect(entry.usable, isTrue, reason: entry.disabledReason);
         expect(entry.document, isNotNull);
-        expect(entry.isBuiltinUi, isFalse);
+        expect(entry.isCapability, isFalse);
         for (final action in entry.manifest.uses) {
           expect(
             PluginUiActionRegistry.instance.supports(action),

@@ -81,7 +81,7 @@ pluginctl validate ./plugins/com.example.demo
 pluginctl ship ./plugins/com.example.demo --version 1.0.0
 ```
 
-> `uiKind: "script"` 的 `validate / pack / ship` 会真实执行 `onLoad` + `render`
+> `render: "script"` 的 `validate / pack / ship` 会真实执行 `onLoad` + `render`
 > 并过协议校验，需要本机 Node（`NODE_EXE` 可覆盖）。缺 Node 会直接失败；应急跳过
 > 用 `DOBUILDER_SKIP_SCRIPT_UI_RENDER=1`（官方发布脚本为 `-SkipUiRenderCheck`）。
 

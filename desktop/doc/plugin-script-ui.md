@@ -5,12 +5,14 @@
 
 ## 1. 与声明式 UI 的关系
 
-| 形态 | `uiKind` | UI 来源 | 适用 |
+| 形态 | `kind` / `render` | UI 来源 | 适用 |
 | --- | --- | --- | --- |
-| 声明式 | `declarative` | 包内 `ui.json` | 配置页、详情页、简单列表 |
-| 脚本 | `script` | `main.js` 的 `pluginUi.render(ctx)` | 需要计算布局/条件的复杂页 |
-| 内置 | `builtin` | 宿主 Dart 页面 | 无法插件化的系统能力 |
-| Web | `web` | 预留，宿主拒绝 | 暂不可用 |
+| 声明式 | `ui` / `declarative` | 包内 `ui.json` | 配置页、详情页、简单列表 |
+| 脚本 | `ui` / `script` | `main.js` 的 `pluginUi.render(ctx)` | 需要计算布局/条件的复杂页 |
+| 能力 | `capability` | 无界面，只提供动作 | 供宿主或远程 `plugin.invoke` 调用 |
+
+> `builtin`（宿主 Dart 页面）与 `web` 两种形态已移除：前者随内置页面通道一起删除，
+> 后者从未开放。
 
 脚本 UI 仍然：
 
@@ -28,6 +30,8 @@
   "id": "com.example.script_ui",
   "name": "脚本页面示例",
   "version": "1.0.0",
+  "kind": "ui",
+  "render": "script",
   "uiKind": "script",
   "minAppVersion": "1.1.1",
   "runtime": { "entry": "main.js" },
@@ -38,7 +42,8 @@
 - 不需要 `ui.json`
 - `runtime.entry` 必填
 - `actions` 仍表示 `main.js` 实现的动作；只有 `render` 的页面可以省略
-- 旧宿主不认识 `uiKind=script`，必须用 `minAppVersion` 门槛
+- 旧宿主不认识 `render=script`（它只读 `uiKind`），必须用 `minAppVersion` 门槛，
+  并在过渡期同时保留 `uiKind` 别名
 
 ## 3. `main.js` 契约
 
@@ -210,7 +215,7 @@ ui.button({ label: '返回', onTap: ui.action('ui.back') });
 - 每次渲染宿主会记 DEBUG 日志（节点数与耗时，tag `PluginScriptUi`）
 - `plugin.reload` 对脚本 UI 会先重建 QuickJS 上下文（丢弃 main.js 全局状态）
   再重跑 onLoad + render；源码内容仍是安装时的 main.js，改了文件要重装
-- `pluginctl validate / pack / ship` 对 `uiKind=script` 会真实执行 `onLoad` + `render`，
+- `pluginctl validate / pack / ship` 对 `render=script` 会真实执行 `onLoad` + `render`，
   再用客户端同一套协议校验组件树；校验通过才输出“manifest / ui / render 校验通过”
 - 执行器是本机 Node（`NODE_EXE` 可覆盖，默认 `node`）：发布机必须安装 Node；
   确需应急跳过时设置 `DOBUILDER_SKIP_SCRIPT_UI_RENDER=1`，官方发布脚本对应
@@ -218,4 +223,4 @@ ui.button({ label: '返回', onTap: ui.action('ui.back') });
 - CI 另跑 `flutter test test/plugin_script_ui_render_test.dart`，与发布门禁同源
 - 视觉回归另由 `plugin_pages_golden_test.dart` 承担（Windows、固定尺寸与主题、
   Ahem 字体；只覆盖布局/颜色，不覆盖字形）
-- 回退：manifest 改回 `uiKind: "declarative"` 并保留 `ui.json`
+- 回退：manifest 改回 `render: "declarative"`（同步 `uiKind`）并保留 `ui.json`

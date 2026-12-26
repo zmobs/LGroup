@@ -5,29 +5,50 @@ import 'semver.dart';
 import 'validation.dart';
 import 'vision_points.dart';
 
-/// 插件的 UI 实现形态。
+/// 插件类型：有没有界面。
 ///
-/// - [builtin]：页面仍在宿主里，`builtinId` 指向主终端 `PluginCatalog` 的内置 id；
-///   插件包只贡献元数据、版本与兼容性。迁移期用它把存量插件放进同一份目录。
+/// - [ui]：有界面，具体渲染后端由 [PluginUiRender] 决定；
+/// - [capability]：没有界面，只提供动作（宿主动作或包内 sidecar），
+///   manifest 里不得出现 `ui` / `runtime` / `render`。
+///
+/// 早期用一维的 `uiKind` 同时表达「有没有界面」和「界面怎么渲染」，导致
+/// 「无界面」只能挤进 `builtin` 这种内置页面形态里。现在拆成两个正交维度。
+enum PluginKind {
+  ui('ui'),
+  capability('capability');
+
+  const PluginKind(this.wire);
+
+  final String wire;
+
+  static PluginKind? tryParse(String value) {
+    for (final kind in values) {
+      if (kind.wire == value) {
+        return kind;
+      }
+    }
+    return null;
+  }
+}
+
+/// 有界面插件的渲染后端。只在 `kind=ui` 时有效。
+///
 /// - [declarative]：渲染包内 `ui.json`，动作由宿主注册表或包内 QuickJS
 ///   脚本（`runtime.entry` + `actions`）提供。
 /// - [script]：包内 QuickJS 通过 `pluginUi.render` 返回组件树，宿主原生渲染；
 ///   不需要 `ui.json`，仍使用 `runtime.entry` 与 `uses` 白名单。
-/// - [web]：预留的 Web 资源形态，宿主当前一律判为不可用，等原生/脚本运行时补齐。
-enum PluginUiKind {
-  builtin('builtin'),
+enum PluginUiRender {
   declarative('declarative'),
-  script('script'),
-  web('web');
+  script('script');
 
-  const PluginUiKind(this.wire);
+  const PluginUiRender(this.wire);
 
   final String wire;
 
-  static PluginUiKind? tryParse(String value) {
-    for (final kind in values) {
-      if (kind.wire == value) {
-        return kind;
+  static PluginUiRender? tryParse(String value) {
+    for (final render in values) {
+      if (render.wire == value) {
+        return render;
       }
     }
     return null;
@@ -132,10 +153,10 @@ final class PluginManifest {
     required this.name,
     required this.version,
     required this.uses,
-    this.uiKind = PluginUiKind.declarative,
+    this.kind = PluginKind.ui,
+    this.render = PluginUiRender.declarative,
     this.uiPath,
     this.cleanupPath,
-    this.builtinId,
     this.permissions = const <String>[],
     this.networkHosts = const <String>[],
     this.runtimePath,
@@ -171,17 +192,33 @@ final class PluginManifest {
   final String name;
   final PluginVersion version;
 
-  /// UI 形态；缺省按 `declarative` 处理，兼容旧 manifest。
-  final PluginUiKind uiKind;
+  /// 插件类型：有界面（[PluginKind.ui]）还是纯能力（[PluginKind.capability]）。
+  ///
+  /// 缺省为 [PluginKind.ui]，兼容只有 `uiKind` 的旧 manifest。
+  final PluginKind kind;
 
-  /// 包内 UI 文档的相对路径；[PluginUiKind.builtin] 时为空。
+  /// 有界面插件的渲染后端；[PluginKind.capability] 时无意义，固定按 declarative 存。
+  final PluginUiRender render;
+
+  /// 有界面插件是否有 UI 文档/脚本；能力插件恒为 false。
+  bool get hasUi => kind == PluginKind.ui;
+
+  /// 渲染包内 `ui.json` 的声明式界面。
+  bool get isDeclarativeUi =>
+      kind == PluginKind.ui && render == PluginUiRender.declarative;
+
+  /// 由包内 QuickJS 返回组件树的脚本界面。
+  bool get isScriptUi =>
+      kind == PluginKind.ui && render == PluginUiRender.script;
+
+  /// 无界面、只提供动作的能力插件。
+  bool get isCapability => kind == PluginKind.capability;
+
+  /// 包内 UI 文档的相对路径；能力插件与脚本界面为空。
   final String? uiPath;
 
   /// 包内清理规则 `cleanup.json` 的相对路径；为空表示插件不声明清理规则。
   final String? cleanupPath;
-
-  /// [PluginUiKind.builtin] 时指向宿主内置插件 id（如 `motto`）。
-  final String? builtinId;
 
   /// 插件声明的权限 id；只接受 [kPluginPermissions] 里的值。
   final List<String> permissions;
@@ -232,8 +269,10 @@ final class PluginManifest {
       'icon': iconPath,
       'minAppVersion': minAppVersion?.toString(),
       'compatibility': compatibility.toJson(),
-      'uiKind': uiKind.wire,
-      if (builtinId != null) 'builtinId': builtinId,
+      'kind': kind.wire,
+      if (kind == PluginKind.ui) 'render': render.wire,
+      // 兼容别名：旧宿主只认 uiKind，过渡期与 kind/render 同时写出。
+      if (kind == PluginKind.ui) 'uiKind': render.wire,
       if (permissions.isNotEmpty) 'permissions': permissions,
       if (networkHosts.isNotEmpty) 'networkHosts': networkHosts,
       if (runtimePath != null)
@@ -375,59 +414,35 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
     );
   }
 
-  final rawUiKind = readString(map, 'uiKind', path: root, issues: issues);
-  final parsedUiKind = rawUiKind == null
-      ? PluginUiKind.declarative
-      : PluginUiKind.tryParse(rawUiKind);
-  if (rawUiKind != null && parsedUiKind == null) {
+  final parsedKind = _parsePluginKind(map, issues);
+  final parsedRender = _parsePluginUiRender(map, issues);
+  final kind = parsedKind ?? PluginKind.ui;
+  final compatRender = _legacyUiKindRender(map, issues);
+  final render = parsedRender ?? compatRender ?? PluginUiRender.declarative;
+  if (parsedRender != null &&
+      compatRender != null &&
+      parsedRender != compatRender) {
     issues.add(
-      PluginIssue(
+      const PluginIssue(
         'manifest.uiKind',
-        '未知 uiKind「$rawUiKind」，只允许 builtin / declarative / script / web',
+        'render 与 uiKind 不一致：过渡期两个字段必须表达同一个渲染后端',
       ),
     );
   }
-  final uiKind = parsedUiKind ?? PluginUiKind.declarative;
-
-  final builtinId = readString(
-    map,
-    'builtinId',
-    path: root,
-    issues: issues,
-    maxRunes: 64,
-  );
-  if (builtinId != null && !isValidBuiltinId(builtinId)) {
+  if (parsedRender != null && compatRender == null) {
     issues.add(
       const PluginIssue(
-        'manifest.builtinId',
-        'builtinId 必须是小写字母开头的标识符（如 motto / keyboard_music）',
-      ),
-    );
-  }
-  if (uiKind == PluginUiKind.builtin && builtinId == null) {
-    issues.add(
-      const PluginIssue(
-        'manifest.builtinId',
-        'uiKind 为 builtin 时必须声明 builtinId',
-      ),
-    );
-  }
-  if (uiKind != PluginUiKind.builtin && builtinId != null) {
-    issues.add(
-      const PluginIssue(
-        'manifest.builtinId',
-        '只有 uiKind=builtin 的插件才需要 builtinId',
+        'manifest.uiKind',
+        '缺少兼容字段 uiKind：旧宿主会按 declarative 处理，过渡期请同时保留',
         severity: PluginIssueSeverity.warning,
       ),
     );
   }
-  // 允许市场包接管内置页面的前提是 id 与内置命名空间一一对应，
-  // 否则任意 id 都能声明 builtinId 顶替 hosts / startup 等页面。
-  if (builtinId != null && id != null && id != 'com.dobuilder.$builtinId') {
+  if (kind == PluginKind.capability && parsedRender != null) {
     issues.add(
-      PluginIssue(
-        'manifest.builtinId',
-        '声明 builtinId「$builtinId」时插件 id 必须是 com.dobuilder.$builtinId',
+      const PluginIssue(
+        'manifest.render',
+        'kind=capability 的插件不渲染界面，不能声明 render',
       ),
     );
   }
@@ -437,20 +452,16 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
     'ui',
     path: root,
     issues: issues,
-    required: uiKind == PluginUiKind.declarative || uiKind == PluginUiKind.web,
+    required: kind == PluginKind.ui && render == PluginUiRender.declarative,
   );
   if (uiPath != null) {
-    final validUiPath = uiKind == PluginUiKind.web
-        ? isValidRelativePath(uiPath, extension: '.html')
-        : isValidRelativePath(uiPath, extension: '.json');
-    if (!validUiPath) {
+    if (kind == PluginKind.capability) {
       issues.add(
-        PluginIssue(
-          'manifest.ui',
-          uiKind == PluginUiKind.web
-              ? 'web 插件的 ui 必须是包内 .html 相对路径，且不能包含 ..'
-              : 'ui 必须是包内 .json 相对路径，且不能包含 ..',
-        ),
+        const PluginIssue('manifest.ui', 'kind=capability 的插件没有界面，不能声明 ui'),
+      );
+    } else if (!isValidRelativePath(uiPath, extension: '.json')) {
+      issues.add(
+        const PluginIssue('manifest.ui', 'ui 必须是包内 .json 相对路径，且不能包含 ..'),
       );
     }
   }
@@ -477,26 +488,48 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
 
   final uses = _parseUses(map, issues);
 
-  final native = _parseNative(map, issues, uiKind, permissions);
+  final native = _parseNative(map, issues, permissions);
 
-  final runtimePath = _parseRuntime(map, issues, uiKind);
+  final runtimePath = _parseRuntime(map, issues);
   final scriptActions = _parseScriptActions(map, issues, runtimePath);
-  if (uiKind == PluginUiKind.script && runtimePath == null) {
+  if (kind == PluginKind.capability && runtimePath != null) {
     issues.add(
       const PluginIssue(
-        'manifest.runtime.entry',
-        'uiKind=script 时必须声明 runtime.entry（QuickJS 入口）',
+        'manifest.runtime',
+        'kind=capability 的插件没有界面脚本，不能声明 runtime',
       ),
     );
   }
-  if (runtimePath != null &&
-      scriptActions.isEmpty &&
-      uiKind != PluginUiKind.script) {
+  if (kind == PluginKind.ui &&
+      render == PluginUiRender.script &&
+      runtimePath == null) {
+    issues.add(
+      const PluginIssue(
+        'manifest.runtime.entry',
+        'render=script 时必须声明 runtime.entry（QuickJS 入口）',
+      ),
+    );
+  }
+  if (kind == PluginKind.ui &&
+      render == PluginUiRender.declarative &&
+      runtimePath != null &&
+      scriptActions.isEmpty) {
     issues.add(
       const PluginIssue(
         'manifest.actions',
         '声明了 runtime.entry 但没有 actions，脚本不会被调用',
         severity: PluginIssueSeverity.warning,
+      ),
+    );
+  }
+  if (kind == PluginKind.capability &&
+      uses.isEmpty &&
+      scriptActions.isEmpty &&
+      native == null) {
+    issues.add(
+      const PluginIssue(
+        'manifest.kind',
+        'kind=capability 的插件至少要声明 uses / actions / native 之一',
       ),
     );
   }
@@ -537,13 +570,14 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
       'hostApiVersion',
       'uiSchemaVersion',
       'compatibility',
+      'kind',
+      'render',
       'ui',
       'cleanup',
       'uses',
       'dashboard',
       'vision',
       'uiKind',
-      'builtinId',
       'permissions',
       'networkHosts',
       'runtime',
@@ -574,8 +608,8 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
       uiPath: uiPath,
       cleanupPath: cleanupPath,
       uses: uses,
-      uiKind: uiKind,
-      builtinId: builtinId,
+      kind: kind,
+      render: render,
       permissions: permissions,
       networkHosts: networkHosts,
       runtimePath: runtimePath,
@@ -591,6 +625,86 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
     ),
     issues: issues,
   );
+}
+
+PluginKind? _parsePluginKind(
+  Map<String, Object?> map,
+  List<PluginIssue> issues,
+) {
+  final raw = readString(map, 'kind', path: 'manifest', issues: issues);
+  if (raw == null) {
+    return null;
+  }
+  final parsed = PluginKind.tryParse(raw);
+  if (parsed == null) {
+    issues.add(
+      PluginIssue('manifest.kind', '未知 kind「$raw」，只允许 ui / capability'),
+    );
+  }
+  return parsed;
+}
+
+PluginUiRender? _parsePluginUiRender(
+  Map<String, Object?> map,
+  List<PluginIssue> issues,
+) {
+  final raw = readString(map, 'render', path: 'manifest', issues: issues);
+  if (raw == null) {
+    return null;
+  }
+  final parsed = PluginUiRender.tryParse(raw);
+  if (parsed == null) {
+    issues.add(
+      PluginIssue(
+        'manifest.render',
+        '未知 render「$raw」，只允许 declarative / script',
+      ),
+    );
+  }
+  return parsed;
+}
+
+/// 旧 `uiKind` 的兼容映射。
+///
+/// 已移除的两个形态直接报 error：`builtin` 的内置页面通道已删除，`web` 从未开放。
+PluginUiRender? _legacyUiKindRender(
+  Map<String, Object?> map,
+  List<PluginIssue> issues,
+) {
+  final raw = readString(map, 'uiKind', path: 'manifest', issues: issues);
+  if (raw == null) {
+    return null;
+  }
+  switch (raw) {
+    case 'declarative':
+      return PluginUiRender.declarative;
+    case 'script':
+      return PluginUiRender.script;
+    case 'builtin':
+      issues.add(
+        const PluginIssue(
+          'manifest.uiKind',
+          '内置页面形态（uiKind=builtin）已移除，请改用 declarative 或 script',
+        ),
+      );
+      return null;
+    case 'web':
+      issues.add(
+        const PluginIssue(
+          'manifest.uiKind',
+          'web 形态（uiKind=web）已移除，请改用 declarative 或 script',
+        ),
+      );
+      return null;
+    default:
+      issues.add(
+        PluginIssue(
+          'manifest.uiKind',
+          '未知 uiKind「$raw」，只允许 declarative / script',
+        ),
+      );
+      return null;
+  }
 }
 
 List<String> _parseUses(Map<String, Object?> map, List<PluginIssue> issues) {
@@ -645,7 +759,6 @@ List<String> _parseUses(Map<String, Object?> map, List<PluginIssue> issues) {
 PluginNativeSpec? _parseNative(
   Map<String, Object?> map,
   List<PluginIssue> issues,
-  PluginUiKind uiKind,
   List<String> permissions,
 ) {
   final raw = map['native'];
@@ -689,11 +802,6 @@ PluginNativeSpec? _parseNative(
         '$root.abiVersion',
         'native ABI $abiVersion 不受支持，只接受 $kSupportedNativeAbiVersion',
       ),
-    );
-  }
-  if (uiKind == PluginUiKind.builtin) {
-    issues.add(
-      const PluginIssue(root, 'uiKind=builtin 的插件不能声明 native sidecar'),
     );
   }
 
@@ -984,11 +1092,7 @@ List<String> _parseNetworkHosts(
   return result;
 }
 
-String? _parseRuntime(
-  Map<String, Object?> map,
-  List<PluginIssue> issues,
-  PluginUiKind uiKind,
-) {
+String? _parseRuntime(Map<String, Object?> map, List<PluginIssue> issues) {
   final raw = map['runtime'];
   if (raw == null) {
     return null;
@@ -1018,15 +1122,6 @@ String? _parseRuntime(
       'manifest.runtime',
       issues,
     );
-  }
-  if (uiKind != PluginUiKind.declarative && uiKind != PluginUiKind.script) {
-    issues.add(
-      const PluginIssue(
-        'manifest.runtime',
-        '只有 uiKind=declarative / script 的插件才能声明 runtime',
-      ),
-    );
-    return null;
   }
   if (entry == null) {
     return null;

@@ -191,7 +191,7 @@ void main() {
       baseUrl: 'https://market.test',
     );
     final resolved = await service.resolve('com.example.demo');
-    expect(resolved.manifest.uiKind, PluginUiKind.script);
+    expect(resolved.manifest.render, PluginUiRender.script);
     expect(resolved.ui, isNull);
     await service.close();
   });
