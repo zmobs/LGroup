@@ -568,7 +568,13 @@ class ChatConnection {
           logger.warn(logTag, '连接异常：$error', error: error);
           onSocketError?.call(error);
         },
-        onDone: () => _completeClosed(socket),
+        onDone: () {
+          logger.info(
+            logTag,
+            '连接已关闭 code=${socket.closeCode} reason=${socket.closeReason}',
+          );
+          _completeClosed(socket);
+        },
         cancelOnError: false,
       );
       Map<String, dynamic>? auth;
@@ -599,6 +605,10 @@ class ChatConnection {
       _heartbeat?.cancel();
       _heartbeat = Timer.periodic(policy.pingInterval, (_) => _heartbeatTick());
       _sendOn(socket, auth);
+      logger.info(
+        logTag,
+        '已发送 auth 握手帧：terminalId=${auth['terminalId']} room=${auth['room']} role=${auth['role']} roles=${auth['roles']} hasDevice=${auth['device'] != null} projects=${(auth['projects'] as List<dynamic>?)?.length ?? 0}',
+      );
       logger.info(logTag, '已连接 $url，等待 ready');
       _settleFirstAttempt();
       final info = await closed.future;
@@ -691,14 +701,19 @@ class ChatConnection {
     try {
       decoded = jsonDecode(raw);
     } catch (_) {
+      logger.warn(logTag, '收到无法解析的文本帧（${raw.length} 字符）');
       return;
     }
     if (decoded is! Map) {
+      logger.warn(logTag, '收到非对象帧（${raw.length} 字符）');
       return;
     }
     final frame = Map<String, dynamic>.from(decoded);
-    if (frame['type'] == 'pong') {
+    final type = frame['type'];
+    if (type == 'pong') {
       _lastPongAt = DateTime.now();
+    } else {
+      logger.debug(logTag, '收到帧 type=$type');
     }
     // 先镜像再交给宿主：保证合并聊天的会话不会因为宿主分支漏转发而收不到帧。
     onFrameMirror?.call(frame);

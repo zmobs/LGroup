@@ -2596,6 +2596,7 @@ class ChatSession {
     _resetTopicTimeline();
     _recalling.clear();
     // 收到 ready 说明连接可用：清零重连退避（socket 由 ChatConnection 持有）。
+    logger.info('Chat', '收到 ready，连接就绪');
     _connection?.markReady();
     // 重连后允许再次声明本机读游标（服务端持久，只前进才广播）；不清 _readCursors，
     // 以免已收到的成员已读缓存被整页重放抹掉。
@@ -2843,6 +2844,7 @@ class ChatSession {
     final raw = map['message'];
     final text = raw is String && raw.isNotEmpty ? raw : '服务器返回错误';
     final code = map['code'];
+    logger.warn('Chat', '收到服务端错误帧 code=${code ?? ''} message=$text');
     if (code == 'auth') {
       _lastError = text;
       _setState(ChatConnectionState.error, error: text);
@@ -2930,6 +2932,12 @@ class ChatSession {
     // 已释放的连接不再广播：断线重连的回包可能晚于 dispose 到达。
     if (_disposed) {
       return;
+    }
+    if (_state != state || (error != null && error != _lastError)) {
+      logger.info(
+        'Chat',
+        '连接状态 ${_state.name} -> ${state.name}${error == null ? '' : '：$error'}',
+      );
     }
     _state = state;
     if (state == ChatConnectionState.connected) {
