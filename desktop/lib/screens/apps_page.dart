@@ -77,6 +77,10 @@ class _AppsPageState extends State<AppsPage> {
 
   /// 可选系统组件（`surfaces: [component]`）：不进应用网格，单独一段展示。
   List<HostComponentStatus> _components = const <HostComponentStatus>[];
+
+  /// 组件安装进度：id → 当前阶段与百分比（-1 表示总大小未知）。
+  final Map<String, _ComponentProgress> _componentProgress =
+      <String, _ComponentProgress>{};
   AppLaunchService? _launchService;
 
   /// 只有首次加载（网格还是空的时候）才显示骨架屏；后续刷新保留现有网格，
@@ -370,10 +374,31 @@ class _AppsPageState extends State<AppsPage> {
     if (_busy || store == null) {
       return;
     }
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _componentProgress[component.id] = const _ComponentProgress(
+        phase: 'download',
+        percent: -1,
+      );
+    });
     try {
-      await _componentService(store).install(component.definition);
-      context.showAppMessage('已安装「${component.name}」');
+      await _componentService(store).install(
+        component.definition,
+        onProgress: (phase, done, total) {
+          if (!mounted) {
+            return;
+          }
+          setState(() {
+            _componentProgress[component.id] = _ComponentProgress(
+              phase: phase,
+              percent: total <= 0 ? -1 : (done * 100 / total).round(),
+            );
+          });
+        },
+      );
+      if (mounted) {
+        context.showAppMessage('已安装「${component.name}」');
+      }
     } on Object catch (error, stackTrace) {
       AppLogger.instance.warn(
         _logTag,
@@ -381,10 +406,15 @@ class _AppsPageState extends State<AppsPage> {
         error: error,
         stackTrace: stackTrace,
       );
-      context.showAppMessage('安装失败：$error');
+      if (mounted) {
+        context.showAppMessage('安装失败：$error');
+      }
     } finally {
       if (mounted) {
-        setState(() => _busy = false);
+        setState(() {
+          _busy = false;
+          _componentProgress.remove(component.id);
+        });
         _scheduleReload();
       }
     }
@@ -729,6 +759,7 @@ class _AppsPageState extends State<AppsPage> {
             child: _ComponentTile(
               component: component,
               busy: _busy,
+              progress: _componentProgress[component.id],
               onInstall: () => unawaited(_installComponent(component)),
               onUninstall: () => unawaited(_uninstallComponent(component)),
             ),
@@ -1025,19 +1056,23 @@ class _AppGroup {
   final List<AppEntryState> entries;
 }
 
-/// 一行可选组件：名称、版本/状态、安装或卸载。
+/// 一行可选组件：名称、版本/状态、安装或卸载；安装中显示进度。
 class _ComponentTile extends StatelessWidget {
   const _ComponentTile({
     required this.component,
     required this.busy,
     required this.onInstall,
     required this.onUninstall,
+    this.progress,
   });
 
   final HostComponentStatus component;
   final bool busy;
   final VoidCallback onInstall;
   final VoidCallback onUninstall;
+
+  /// 安装进度；为空表示没有在安装。
+  final _ComponentProgress? progress;
 
   @override
   Widget build(BuildContext context) {
@@ -1046,6 +1081,10 @@ class _ComponentTile extends StatelessWidget {
     final sizeText = component.sizeBytes > 0
         ? ' · ${_formatBytes(component.sizeBytes)}'
         : '';
+    final installProgress = progress;
+    final statusText = installProgress == null
+        ? '${component.statusLabel}$sizeText'
+        : installProgress.label;
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.md,
@@ -1072,13 +1111,33 @@ class _ComponentTile extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  '${component.statusLabel}$sizeText',
+                  statusText,
                   style: TextStyle(fontSize: AppTextSizes.small, color: muted),
                 ),
+                if (installProgress != null) ...<Widget>[
+                  const SizedBox(height: AppSpacing.xxs),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(AppRadii.xs),
+                    child: LinearProgressIndicator(
+                      minHeight: 4,
+                      value: installProgress.percent < 0
+                          ? null
+                          : installProgress.percent / 100,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
-          if (component.installed)
+          if (installProgress != null)
+            const Padding(
+              padding: EdgeInsets.only(left: AppSpacing.sm),
+              child: SizedBox.square(
+                dimension: AppSpacing.lg,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            )
+          else if (component.installed)
             TextButton(
               onPressed: busy ? null : onUninstall,
               child: const Text('卸载'),
@@ -1104,5 +1163,25 @@ class _ComponentTile extends StatelessWidget {
       return '${(bytes / 1024).round()} KB';
     }
     return '$bytes B';
+  }
+}
+
+/// 一次组件安装的进度：阶段名与百分比（-1 表示总大小未知）。
+final class _ComponentProgress {
+  const _ComponentProgress({required this.phase, required this.percent});
+
+  final String phase;
+  final int percent;
+
+  String get label {
+    final phaseText = switch (phase) {
+      'verify' => '校验中',
+      'download' => '下载中',
+      _ => '安装中',
+    };
+    if (percent < 0) {
+      return phaseText;
+    }
+    return '$phaseText $percent%';
   }
 }

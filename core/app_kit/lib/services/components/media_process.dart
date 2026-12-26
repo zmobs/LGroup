@@ -10,10 +10,15 @@ typedef MediaProcessStarter = Future<Process> Function(
 );
 
 Future<Process> startMediaProcess(String executable, List<String> arguments) {
+  // Windows 的 CreateProcess 不能直接执行 .bat/.cmd，需要走 shell；
+  // 真正的 ffmpeg 是 exe，这条分支只服务于测试替身。
+  final isBatch =
+      Platform.isWindows &&
+      RegExp(r'\.(bat|cmd)$', caseSensitive: false).hasMatch(executable);
   return Process.start(
     executable,
     arguments,
-    runInShell: false,
+    runInShell: isBatch,
     workingDirectory: p.dirname(executable),
   );
 }
