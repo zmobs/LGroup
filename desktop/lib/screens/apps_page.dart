@@ -57,7 +57,7 @@ class AppsPage extends StatefulWidget {
 class _AppsPageState extends State<AppsPage> {
   static const String _logTag = 'Apps';
 
-  /// 已迁出应用页的条目：`server_manager` 现在是扩展能力里的「服务」分区，
+  /// 已迁出应用页的条目：`server_manager` 现在是普通插件（服务），
   /// 不再作为可安装/启动的应用出现（能力本身仍保留给 app.invoke）。
   static const Set<String> _hiddenAppIds = <String>{'server_manager'};
 

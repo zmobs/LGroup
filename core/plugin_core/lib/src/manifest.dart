@@ -62,6 +62,7 @@ enum PluginUiRender {
 /// `doc/plugin-marketplace-plan.md#4.3` 与能力文档。
 const Set<String> kPluginPermissions = <String>{
   'storage',
+  'vault',
   'network',
   'clipboard',
   'process',

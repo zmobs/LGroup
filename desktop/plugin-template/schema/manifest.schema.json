@@ -183,7 +183,8 @@
           "network",
           "notifications",
           "process",
-          "storage"
+          "storage",
+          "vault"
         ]
       }
     },
@@ -358,7 +359,8 @@
               "network",
               "notifications",
               "process",
-              "storage"
+              "storage",
+              "vault"
             ]
           }
         }

@@ -289,6 +289,7 @@ class _AssetDetailViewState extends State<AssetDetailView> {
       website: _websiteController.text.trim(),
       group: _groupController.text.trim(),
       options: _draftOptions(),
+      ownerPlugin: widget.entry?.ownerPlugin ?? '',
       createdAt: _createdAt,
       updatedAt: now,
     );

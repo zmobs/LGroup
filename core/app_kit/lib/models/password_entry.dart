@@ -119,6 +119,7 @@ class PasswordEntry {
     this.website = '',
     this.group = '',
     this.options = const [],
+    this.ownerPlugin = '',
     required this.createdAt,
     required this.updatedAt,
   });
@@ -153,6 +154,9 @@ class PasswordEntry {
   /// 自定义 key-value 选项；密码是内置字段，不在其中。
   final List<PasswordOption> options;
 
+  /// 创建并归属该条目的插件 id；空串表示用户手动创建。
+  final String ownerPlugin;
+
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -168,6 +172,7 @@ class PasswordEntry {
       website: map['website'] as String? ?? '',
       group: map['group_name'] as String? ?? '',
       options: parsePasswordOptions(map['options'] as String? ?? ''),
+      ownerPlugin: map['owner_plugin'] as String? ?? '',
       createdAt: DateTime.fromMillisecondsSinceEpoch(map['created_at'] as int),
       updatedAt: DateTime.fromMillisecondsSinceEpoch(map['updated_at'] as int),
     );
@@ -184,6 +189,7 @@ class PasswordEntry {
       'website': website,
       'group_name': group,
       'options': jsonEncode([for (final option in options) option.toJson()]),
+      'owner_plugin': ownerPlugin,
       'created_at': createdAt.millisecondsSinceEpoch,
       'updated_at': updatedAt.millisecondsSinceEpoch,
     };
@@ -200,6 +206,7 @@ class PasswordEntry {
     String? website,
     String? group,
     List<PasswordOption>? options,
+    String? ownerPlugin,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -214,6 +221,7 @@ class PasswordEntry {
       website: website ?? this.website,
       group: group ?? this.group,
       options: options ?? this.options,
+      ownerPlugin: ownerPlugin ?? this.ownerPlugin,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );

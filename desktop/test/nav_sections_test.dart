@@ -34,7 +34,6 @@ void main() {
     expect(byId[NavSectionId.library]!.title, '资料库');
     expect(byId[NavSectionId.plugins]!.title, '插件');
     expect(byId[NavSectionId.apps]!.title, '应用');
-    expect(byId[NavSectionId.services]!.title, '服务');
     expect(byId[NavSectionId.tasks]!.title, '任务中心');
     expect(byId[NavSectionId.backup]!.title, '备份');
     expect(byId[NavSectionId.dashboard]!.title, '千里眼');
@@ -94,7 +93,6 @@ void main() {
       NavSectionId.projects,
       NavSectionId.plugins,
       NavSectionId.apps,
-      NavSectionId.services,
       NavSectionId.terminalPlatforms,
       NavSectionId.dashboard,
     ]) {

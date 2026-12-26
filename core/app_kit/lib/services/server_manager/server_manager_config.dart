@@ -1,15 +1,7 @@
-import 'dart:convert';
-import 'dart:io';
-
-import 'package:path/path.dart' as p;
-
-import '../../core/app_logger.dart';
-import '../../core/atomic_file.dart';
-
-/// LGroup 侧保存的 server-manager 连接配置。
+/// LGroup 侧的 server-manager 连接配置（运行期视图）。
 ///
-/// 这里只存非敏感信息：SSH 私钥只存路径，不存密钥内容；制品库 token 在
-/// Debian 服务器上，不进入 LGroup。
+/// 持久化已迁到个人数据（保险箱）的插件归属条目，见 `server_manager_actions.dart`；
+/// 这里只作为 [ServerManagerClient] 的入参模型。
 class ServerManagerConfig {
   const ServerManagerConfig({
     this.host = '',
@@ -77,55 +69,5 @@ class ServerManagerConfig {
       return value;
     }
     return int.tryParse('${value ?? ''}') ?? fallback;
-  }
-}
-
-/// 配置读写：`<数据目录>/server_manager/config.json`。
-class ServerManagerConfigStore {
-  ServerManagerConfigStore(this.dataDirectory);
-
-  final Directory dataDirectory;
-
-  File get file =>
-      File(p.join(dataDirectory.path, 'server_manager', 'config.json'));
-
-  Future<ServerManagerConfig> load() async {
-    try {
-      if (!await file.exists()) {
-        return const ServerManagerConfig();
-      }
-      final raw = await file.readAsString();
-      if (raw.trim().isEmpty) {
-        return const ServerManagerConfig();
-      }
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map) {
-        return const ServerManagerConfig();
-      }
-      return ServerManagerConfig.fromJson(<String, dynamic>{
-        for (final entry in decoded.entries) '${entry.key}': entry.value,
-      });
-    } catch (error, stackTrace) {
-      AppLogger.instance.warn(
-        'ServerManager',
-        '读取 server-manager 配置失败，按未配置处理',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      return const ServerManagerConfig();
-    }
-  }
-
-  Future<void> save(ServerManagerConfig config) async {
-    final target = file;
-    await target.parent.create(recursive: true);
-    await writeStringAtomically(
-      target,
-      const JsonEncoder.withIndent('  ').convert(config.toJson()),
-    );
-    AppLogger.instance.info(
-      'ServerManager',
-      '已保存连接配置：${config.user}@${config.host}:${config.port}',
-    );
   }
 }

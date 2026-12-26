@@ -1,8 +1,8 @@
 # server-manager（Debian Go + SQLite 部署管理）
 
-`server-manager` 是运行在 Debian 上的独立 Go 服务/CLI，用来管理同一台机器上的多个 Go + SQLite 应用部署。LGroup 侧的人机入口是「扩展能力 → 服务」一级分区（`ServicesPage` + `ServicesController`）：桌面主终端通过 SSH 调用远端 CLI，支持多台服务器与每台上的多个受管应用。
+`server-manager` 是运行在 Debian 上的独立 Go 服务/CLI，用来管理同一台机器上的多个 Go + SQLite 应用部署。LGroup 侧的人机入口是普通插件 `com.dqq.server_manager`（`lg-plugin/com.dqq.server_manager`，脚本 UI）：桌面主终端通过 SSH 调用远端 CLI，支持多台服务器与每台上的多个受管应用。服务器连接配置与 PEM 私钥保存在个人数据（保险箱）里、归属该插件；插件声明 `vault` / `files` 权限，通过宿主 `vault.*` 与 `server_manager.*` 动作读写，执行 SSH 时由宿主把 PEM 临时落盘（0600）用完即删。
 
-> 2026-12：旧的 `com.dqq.server_manager` 插件与 `server_manager` 应用页条目已移除；服务器管理不再是「应用」，也不再出现在插件页。移动端不接 SSH，只读视图属于后续阶段。`core/app_core` 的 `server_manager.*` 运行时契约保留，继续供 `app.invoke`（机器人/自动化）使用。
+> 2026-12：一级「服务」分区与 `server_manager` 应用页条目已移除；服务器管理回到插件入口。移动端不接 SSH，只读视图属于后续阶段。`core/app_core` 的 `server_manager.*` 运行时契约保留，继续供 `app.invoke`（机器人/自动化）使用。
 
 二进制不经过 LGroup 上传；服务器自己从 GitHub Releases 拉取并校验 SHA256。
 
@@ -127,19 +127,20 @@ server-manager self-update --json
 
 ## LGroup 插件
 
-插件包：`plugins/com.dqq.server_manager/`
+插件包：`lg-plugin/com.dqq.server_manager/`（`uiKind=script`，`main.js` 只组织界面与调用宿主动作）
 
-- 安装：LGroup「插件管理 → 从文件夹安装」选择该目录；
-- 页面内配置 SSH host / port / user / 私钥路径 / known_hosts；
+- 安装：LGroup「插件管理 → 从文件夹安装」选择该目录，入口在「插件」页；
+- 页面内配置 SSH host / port / user / 私钥文件（PEM 存入保险箱）/ known_hosts；
 - 环境、部署列表、部署、启停、重启、日志、健康、回滚；
-- 不需要 `network` 权限，也没有 `main.js`；全部走宿主 action。
+- 不需要 `network` 权限；私钥与连接配置保存在保险箱中归属本插件的条目。
 
 宿主 action 注册在：
 
 - `packages/app_kit/lib/services/plugins/server_manager_actions.dart`
+- `packages/app_kit/lib/services/plugins/vault_actions.dart`
 - `packages/app_kit/lib/services/plugins/plugin_ui_action_registry.dart`
 
-动作只允许 `com.dqq.server_manager` 插件调用；SSH 使用 `BatchMode=yes` + `StrictHostKeyChecking=yes`。
+动作只允许 `com.dqq.server_manager` 插件调用；需要 `vault` 权限（导入私钥另需 `files`）；SSH 使用 `BatchMode=yes` + `StrictHostKeyChecking=yes`。
 
 ## app.invoke
 

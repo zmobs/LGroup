@@ -44,7 +44,7 @@ class AppDatabase {
   static const String _plaintextHeader = 'SQLite format 3\u0000';
 
   /// 当前主库 schema 版本。新增迁移步骤时同时递增它。
-  static const int schemaVersion = 9;
+  static const int schemaVersion = 10;
 
   static Future<DatabaseFileState> inspectFile(AppPaths paths) async {
     if (paths.migrateLegacy) {
@@ -249,6 +249,9 @@ class AppDatabase {
       case 9:
         await _ensureSiteKeyColumns(db);
         break;
+      case 10:
+        await _ensureOwnerPluginColumn(db);
+        break;
       default:
         // 未知版本不做破坏性动作，交给上面的 createSchema 对账。
         break;
@@ -280,6 +283,7 @@ class AppDatabase {
         website TEXT NOT NULL DEFAULT '',
         group_name TEXT NOT NULL DEFAULT '',
         options TEXT NOT NULL DEFAULT '[]',
+        owner_plugin TEXT NOT NULL DEFAULT '',
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
       )
@@ -287,6 +291,7 @@ class AppDatabase {
     await _dropAuthJsonColumn(db);
     await _ensureContactColumns(db);
     await _ensureCredentialColumns(db);
+    await _ensureOwnerPluginColumn(db);
     await _migrateLegacyContacts(db);
     await _createSiteKeysTable(db);
     await _ensureSiteKeyColumns(db);
@@ -404,6 +409,20 @@ class AppDatabase {
       await db.execute(
         "ALTER TABLE password_entries "
         "ADD COLUMN options TEXT NOT NULL DEFAULT '[]'",
+      );
+    }
+  }
+
+  static Future<void> _ensureOwnerPluginColumn(Database db) async {
+    final columns = await db.rawQuery('PRAGMA table_info(password_entries)');
+    if (columns.isEmpty) {
+      return;
+    }
+    final existing = columns.map((row) => row['name'] as String).toSet();
+    if (!existing.contains('owner_plugin')) {
+      await db.execute(
+        "ALTER TABLE password_entries "
+        "ADD COLUMN owner_plugin TEXT NOT NULL DEFAULT ''",
       );
     }
   }

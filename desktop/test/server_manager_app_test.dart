@@ -12,8 +12,8 @@ void main() {
   });
 
   test('server_manager 已迁出应用页：不再作为可安装/启动的应用注册', () {
-    // 服务器管理现在是一级「服务」分区（ServicesPage + ServicesController），
-    // 通过 SSH 在桌面主终端操作，不再出现在应用页。
+    // 服务器管理现在是普通插件（com.dqq.server_manager），通过 SSH 在桌面主终端操作，
+    // 不再出现在应用页。
     final app = AppCatalog.findApp(testCatalog(), 'server_manager');
     expect(app, isNull);
   });

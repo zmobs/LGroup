@@ -3,7 +3,7 @@
 
 export {};
 
-export type PluginPermission = "audio.output" | "clipboard" | "component.browser" | "component.media" | "files" | "input.keyboard" | "native" | "network" | "notifications" | "process" | "storage";
+export type PluginPermission = "audio.output" | "clipboard" | "component.browser" | "component.media" | "files" | "input.keyboard" | "native" | "network" | "notifications" | "process" | "storage" | "vault";
 
 export interface PluginActionResult {
   ok?: boolean;
@@ -106,6 +106,7 @@ export type PluginHostActionId =
   | "sqlite.exec"
   | "server_manager.config.get"
   | "server_manager.config.set"
+  | "server_manager.identity.import"
   | "server_manager.ping"
   | "server_manager.env"
   | "server_manager.apps.list"
@@ -130,6 +131,11 @@ export type PluginHostActionId =
   | "gsm.apps.restart"
   | "gsm.apps.rotate"
   | "gsm.apps.logs"
+  | "vault.status"
+  | "vault.entries.list"
+  | "vault.entry.get"
+  | "vault.entry.save"
+  | "vault.entry.delete"
 ;
 
 export interface PluginHostActionParams {
@@ -388,40 +394,60 @@ export interface PluginHostActionParams {
   };
   "server_manager.config.get": Record<string, unknown>;
   "server_manager.config.set": {
+    entryId?: number;
+    title?: string;
     host?: string;
     user?: string;
     port?: number;
     identityFile?: string;
+    privateKey?: string;
     knownHostsFile?: string;
     remoteBinary?: string;
   };
-  "server_manager.ping": Record<string, unknown>;
-  "server_manager.env": Record<string, unknown>;
-  "server_manager.apps.list": Record<string, unknown>;
+  "server_manager.identity.import": {
+    path: string;
+  };
+  "server_manager.ping": {
+    entryId?: number;
+  };
+  "server_manager.env": {
+    entryId?: number;
+  };
+  "server_manager.apps.list": {
+    entryId?: number;
+  };
   "server_manager.apps.show": {
+    entryId?: number;
     id?: string;
   };
   "server_manager.apps.deploy": {
+    entryId?: number;
     id?: string;
     version?: string;
   };
   "server_manager.apps.start": {
+    entryId?: number;
     id?: string;
   };
   "server_manager.apps.stop": {
+    entryId?: number;
     id?: string;
   };
   "server_manager.apps.restart": {
+    entryId?: number;
     id?: string;
   };
   "server_manager.apps.rollback": {
+    entryId?: number;
     id?: string;
   };
   "server_manager.apps.logs": {
+    entryId?: number;
     id?: string;
     lines?: number;
   };
   "server_manager.apps.health": {
+    entryId?: number;
     id?: string;
   };
   "gsm.config.get": Record<string, unknown>;
@@ -464,6 +490,28 @@ export interface PluginHostActionParams {
   "gsm.apps.logs": {
     id?: string;
     lines?: number;
+  };
+  "vault.status": Record<string, unknown>;
+  "vault.entries.list": Record<string, unknown>;
+  "vault.entry.get": {
+    id: number;
+    includeSecrets?: boolean;
+  };
+  "vault.entry.save": {
+    id?: number;
+    title?: string;
+    username?: string;
+    website?: string;
+    group?: string;
+    notes?: string;
+    options?: {
+    key?: string;
+    value?: string;
+    secret?: boolean;
+  }[];
+  };
+  "vault.entry.delete": {
+    id: number;
   };
 }
 

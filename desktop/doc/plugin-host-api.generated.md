@@ -171,19 +171,20 @@
 
 | 动作 | 说明 | 参数 | 返回 | 权限 | 限制 |
 | --- | --- | --- | --- | --- | --- |
-| `server_manager.config.get` | 读取 server-manager SSH 连接配置。 | — | `form.host`：主机<br>`form.user`：用户<br>`form.port`：端口<br>`form.identityFile`：私钥路径<br>`form.knownHostsFile`：known_hosts 路径<br>`form.remoteBinary`：远端 CLI 路径 | — | 仅 com.dqq.server_manager；超时 60s |
-| `server_manager.config.set` | 保存 server-manager SSH 连接配置。 | `host`<br>`user`<br>`port`<br>`identityFile`<br>`knownHostsFile`<br>`remoteBinary` | — | — | 仅 com.dqq.server_manager；超时 60s |
-| `server_manager.ping` | 探测远端 CLI 是否可用。 | — | — | — | 仅 com.dqq.server_manager；超时 60s |
-| `server_manager.env` | 读取远端环境信息。 | — | — | — | 仅 com.dqq.server_manager；超时 60s |
-| `server_manager.apps.list` | 列出远端受管应用。 | — | — | — | 仅 com.dqq.server_manager；超时 60s |
-| `server_manager.apps.show` | 查看单个应用详情。 | `id` | — | — | 仅 com.dqq.server_manager；超时 60s |
-| `server_manager.apps.deploy` | 部署指定版本。 | `id`<br>`version` | — | — | 仅 com.dqq.server_manager；超时 600s |
-| `server_manager.apps.start` | 应用生命周期：start。 | `id` | — | — | 仅 com.dqq.server_manager；超时 300s |
-| `server_manager.apps.stop` | 应用生命周期：stop。 | `id` | — | — | 仅 com.dqq.server_manager；超时 300s |
-| `server_manager.apps.restart` | 应用生命周期：restart。 | `id` | — | — | 仅 com.dqq.server_manager；超时 300s |
-| `server_manager.apps.rollback` | 应用生命周期：rollback。 | `id` | — | — | 仅 com.dqq.server_manager；超时 600s |
-| `server_manager.apps.logs` | 读取应用日志。 | `id`<br>`lines` | — | — | 仅 com.dqq.server_manager；超时 120s |
-| `server_manager.apps.health` | Read managed app health. | `id` | — | — | 仅 com.dqq.server_manager；超时 120s |
+| `server_manager.config.get` | 读取保险箱里当前插件名下第一条服务器连接配置（不含私钥明文）。 | — | `form.entryId`：保险箱条目 id<br>`form.host`：主机<br>`form.user`：用户<br>`form.port`：端口<br>`form.identityFile`：私钥路径<br>`form.knownHostsFile`：known_hosts 路径<br>`form.remoteBinary`：远端 CLI 路径<br>`form.hasPrivateKey`：是否保存了 PEM 私钥内容 | vault | 仅 com.dqq.server_manager；超时 60s |
+| `server_manager.config.set` | 把 SSH 连接配置写入保险箱（当前插件名下条目）。 | `entryId`<br>`title`<br>`host`<br>`user`<br>`port`<br>`identityFile`<br>`privateKey`<br>`knownHostsFile`<br>`remoteBinary` | — | vault | 仅 com.dqq.server_manager；超时 60s |
+| `server_manager.identity.import` | 读取用户选中的私钥文件内容（校验 PEM 完整性），供写入保险箱。 | `path` | `state.privateKey`：PEM 私钥内容 | files、vault | 仅 com.dqq.server_manager；超时 30s |
+| `server_manager.ping` | 探测远端 CLI 是否可用。 | `entryId` | — | vault | 仅 com.dqq.server_manager；超时 60s |
+| `server_manager.env` | 读取远端环境信息。 | `entryId` | — | vault | 仅 com.dqq.server_manager；超时 60s |
+| `server_manager.apps.list` | 列出远端受管应用。 | `entryId` | — | vault | 仅 com.dqq.server_manager；超时 60s |
+| `server_manager.apps.show` | 查看单个应用详情。 | `entryId`<br>`id` | — | vault | 仅 com.dqq.server_manager；超时 60s |
+| `server_manager.apps.deploy` | 部署指定版本。 | `entryId`<br>`id`<br>`version` | — | vault | 仅 com.dqq.server_manager；超时 600s |
+| `server_manager.apps.start` | 应用生命周期：start。 | `entryId`<br>`id` | — | vault | 仅 com.dqq.server_manager；超时 300s |
+| `server_manager.apps.stop` | 应用生命周期：stop。 | `entryId`<br>`id` | — | vault | 仅 com.dqq.server_manager；超时 300s |
+| `server_manager.apps.restart` | 应用生命周期：restart。 | `entryId`<br>`id` | — | vault | 仅 com.dqq.server_manager；超时 300s |
+| `server_manager.apps.rollback` | 应用生命周期：rollback。 | `entryId`<br>`id` | — | vault | 仅 com.dqq.server_manager；超时 600s |
+| `server_manager.apps.logs` | 读取应用日志。 | `entryId`<br>`id`<br>`lines` | — | vault | 仅 com.dqq.server_manager；超时 120s |
+| `server_manager.apps.health` | Read managed app health. | `entryId`<br>`id` | — | vault | 仅 com.dqq.server_manager；超时 120s |
 
 ## gsm
 
@@ -202,3 +203,13 @@
 | `gsm.apps.restart` | Managed app lifecycle: restart. | `id` | — | network | 仅 com.dobuilder.server_manager；超时 300s |
 | `gsm.apps.rotate` | Rotate the app encryption key. | `id`<br>`revokePrevious` | — | network | 仅 com.dobuilder.server_manager；超时 300s |
 | `gsm.apps.logs` | Read managed app logs. | `id`<br>`lines` | — | network | 仅 com.dobuilder.server_manager；超时 120s |
+
+## vault
+
+| 动作 | 说明 | 参数 | 返回 | 权限 | 限制 |
+| --- | --- | --- | --- | --- | --- |
+| `vault.status` | 查看保险箱解锁状态与当前插件名下的条目数量（不需解锁也能调用）。 | — | `state.unlocked`：保险箱是否已解锁<br>`state.entryCount`：当前插件创建的条目数量；未解锁时为 0 | vault | — |
+| `vault.entries.list` | 列出当前插件名下的保险箱条目摘要（不含密钥项明文）。 | — | `state.entries`：条目摘要数组：id / title / username / website / group / notes / optionKeys / options（非密钥项）/ updatedAt<br>`state.unlocked`：保险箱是否已解锁 | vault | — |
+| `vault.entry.get` | 读取当前插件名下的一条保险箱条目；密钥项默认打码，需显式 includeSecrets 才返回明文。 | `id`<br>`includeSecrets` | `state.entry`：条目详情（options 里密钥项在未包含明文时 value 为空、hidden 为 true） | vault | — |
+| `vault.entry.save` | 新建或更新当前插件名下的保险箱条目；新条目自动归属调用插件。 | `id`<br>`title`<br>`username`<br>`website`<br>`group`<br>`notes`<br>`options` | `state.entry`：保存后的条目详情 | vault | — |
+| `vault.entry.delete` | 删除当前插件名下的一条保险箱条目。 | `id` | `state.deleted`：是否已删除 | vault | — |

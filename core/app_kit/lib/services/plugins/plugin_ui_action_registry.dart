@@ -16,12 +16,14 @@ import '../network_info_service.dart';
 import '../components/browser_action_handlers.dart';
 import '../components/media_action_handlers.dart';
 import 'app_trace_actions.dart';
+import 'audio_playback_actions.dart';
 import 'audio_sequence_actions.dart';
 import 'bookmark_service.dart';
 import 'cleaner_actions.dart';
 import 'gsm_actions.dart';
 import 'hosts_actions.dart';
 import 'input_audio_actions.dart';
+import 'library_actions.dart';
 import 'motto_card_status.dart';
 import 'motto_service.dart';
 import 'native_plugin_actions.dart';
@@ -35,6 +37,7 @@ import 'server_manager_actions.dart';
 import 'sqlite_actions.dart';
 import 'startup_actions.dart';
 import 'system_info_service.dart';
+import 'vault_actions.dart';
 
 export 'plugin_action.dart' show PluginActionHandler, PluginInvocationContext;
 
@@ -122,6 +125,9 @@ final class PluginUiActionRegistry {
         SqliteExecHandler(),
         ...serverManagerActionHandlers(),
         ...gsmActionHandlers(),
+        ...vaultActionHandlers(),
+        ...libraryActionHandlers(),
+        ...audioPlaybackActionHandlers(),
         BrowserStatusHandler(),
         BrowserOpenHandler(),
         BrowserCloseHandler(),

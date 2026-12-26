@@ -16,7 +16,6 @@ enum NavSectionId {
   library,
   plugins,
   apps,
-  services,
   tasks,
   backup,
   dashboard,
@@ -34,8 +33,8 @@ enum NavSectionId {
 /// 在主力端与分身端都归 [capability]，不会因产物不同而漂移。
 ///
 /// [NavSectionGroup.capability]（界面叫「扩展能力」）收拢随账号走的内容：工程由账号
-/// 目录同步、插件与应用由账号/服务端供数、终端是账号下的席位与连接、服务是本机
-/// 持有 SSH 凭据的远端部署管理、千里眼（内部仍叫 dashboard）的面板与采集规则随
+/// 目录同步、插件与应用由账号/服务端供数、终端是账号下的席位与连接、服务是
+/// 需要本机保险箱凭据的远端部署管理插件、千里眼（内部仍叫 dashboard）的面板与采集规则随
 /// 账号同步（具体指标仍由各端本机插件采集）。
 /// [NavSectionGroup.data]（界面叫「个人数据」）是本机私有数据，与账号 / 网络无关，
 /// 整组受保险箱门禁保护：日记、保险箱、音乐、资料库、备份与文件阅读；文件阅读虽
@@ -235,16 +234,7 @@ const List<NavSection> kNavSections = <NavSection>[
     filledIcon: Icons.inventory_2_rounded,
     group: NavSectionGroup.capability,
   ),
-  // 服务：桌面主终端通过 SSH 管理远端 Debian 上受 server-manager 托管的
-  // Go + SQLite 应用。默认不启用；没有配置任何服务器时，页面只显示启用向导。
-  // 与「应用」区分：应用是本机可安装/启动的东西，服务是账号可操作的远端部署。
-  NavSection(
-    id: NavSectionId.services,
-    title: '服务',
-    outlinedIcon: Icons.dns_outlined,
-    filledIcon: Icons.dns_rounded,
-    group: NavSectionGroup.capability,
-  ),
+
   NavSection(
     id: NavSectionId.terminalPlatforms,
     title: '分身',

@@ -19,6 +19,7 @@ final class PluginPermissionPolicy {
   /// 声明了但脚本层没有开放执行 API 的权限。
   static const Set<String> declaredOnlyPermissions = <String>{
     'files',
+    'vault',
     'process',
     'native',
     'clipboard',

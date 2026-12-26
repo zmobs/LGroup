@@ -1216,15 +1216,18 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
   _spec(
     'server_manager.config.get',
     group: 'server_manager',
-    summary: '读取 server-manager SSH 连接配置。',
+    summary: '读取保险箱里当前插件名下第一条服务器连接配置（不含私钥明文）。',
     returns: <String, String>{
+      'form.entryId': '保险箱条目 id',
       'form.host': '主机',
       'form.user': '用户',
       'form.port': '端口',
       'form.identityFile': '私钥路径',
       'form.knownHostsFile': 'known_hosts 路径',
       'form.remoteBinary': '远端 CLI 路径',
+      'form.hasPrivateKey': '是否保存了 PEM 私钥内容',
     },
+    permissions: const <String>{'vault'},
     access: const PluginActionAccess(
       pluginIds: <String>{'com.dqq.server_manager'},
     ),
@@ -1233,24 +1236,43 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
   _spec(
     'server_manager.config.set',
     group: 'server_manager',
-    summary: '保存 server-manager SSH 连接配置。',
+    summary: '把 SSH 连接配置写入保险箱（当前插件名下条目）。',
     properties: <String, Object?>{
+      'entryId': _int('要更新的保险箱条目 id；留空则更新第一条或新建'),
+      'title': _str('服务器显示名'),
       'host': _str('主机'),
       'user': _str('用户'),
       'port': _int('端口'),
       'identityFile': _str('私钥路径'),
+      'privateKey': _str('PEM 私钥内容（保存在密钥项）'),
       'knownHostsFile': _str('known_hosts 路径'),
       'remoteBinary': _str('远端 CLI 路径'),
     },
+    permissions: const <String>{'vault'},
     access: const PluginActionAccess(
       pluginIds: <String>{'com.dqq.server_manager'},
     ),
     timeoutSeconds: 60,
   ),
   _spec(
+    'server_manager.identity.import',
+    group: 'server_manager',
+    summary: '读取用户选中的私钥文件内容（校验 PEM 完整性），供写入保险箱。',
+    properties: <String, Object?>{'path': _str('私钥文件路径')},
+    required: <String>['path'],
+    returns: <String, String>{'state.privateKey': 'PEM 私钥内容'},
+    permissions: const <String>{'vault', 'files'},
+    access: const PluginActionAccess(
+      pluginIds: <String>{'com.dqq.server_manager'},
+    ),
+    timeoutSeconds: 30,
+  ),
+  _spec(
     'server_manager.ping',
     group: 'server_manager',
     summary: '探测远端 CLI 是否可用。',
+    properties: <String, Object?>{'entryId': _int('保险箱条目 id，缺省用第一条')},
+    permissions: const <String>{'vault'},
     access: const PluginActionAccess(
       pluginIds: <String>{'com.dqq.server_manager'},
     ),
@@ -1260,6 +1282,8 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     'server_manager.env',
     group: 'server_manager',
     summary: '读取远端环境信息。',
+    properties: <String, Object?>{'entryId': _int('保险箱条目 id，缺省用第一条')},
+    permissions: const <String>{'vault'},
     access: const PluginActionAccess(
       pluginIds: <String>{'com.dqq.server_manager'},
     ),
@@ -1269,6 +1293,8 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     'server_manager.apps.list',
     group: 'server_manager',
     summary: '列出远端受管应用。',
+    properties: <String, Object?>{'entryId': _int('保险箱条目 id，缺省用第一条')},
+    permissions: const <String>{'vault'},
     access: const PluginActionAccess(
       pluginIds: <String>{'com.dqq.server_manager'},
     ),
@@ -1278,7 +1304,11 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     'server_manager.apps.show',
     group: 'server_manager',
     summary: '查看单个应用详情。',
-    properties: <String, Object?>{'id': _str('应用 id')},
+    properties: <String, Object?>{
+      'entryId': _int('保险箱条目 id，缺省用第一条'),
+      'id': _str('应用 id'),
+    },
+    permissions: const <String>{'vault'},
     access: const PluginActionAccess(
       pluginIds: <String>{'com.dqq.server_manager'},
     ),
@@ -1288,7 +1318,12 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     'server_manager.apps.deploy',
     group: 'server_manager',
     summary: '部署指定版本。',
-    properties: <String, Object?>{'id': _str('应用 id'), 'version': _str('版本号')},
+    properties: <String, Object?>{
+      'entryId': _int('保险箱条目 id，缺省用第一条'),
+      'id': _str('应用 id'),
+      'version': _str('版本号'),
+    },
+    permissions: const <String>{'vault'},
     access: const PluginActionAccess(
       pluginIds: <String>{'com.dqq.server_manager'},
     ),
@@ -1299,7 +1334,11 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
       'server_manager.apps.$action',
       group: 'server_manager',
       summary: '应用生命周期：$action。',
-      properties: <String, Object?>{'id': _str('应用 id')},
+      properties: <String, Object?>{
+        'entryId': _int('保险箱条目 id，缺省用第一条'),
+        'id': _str('应用 id'),
+      },
+      permissions: const <String>{'vault'},
       access: const PluginActionAccess(
         pluginIds: <String>{'com.dqq.server_manager'},
       ),
@@ -1309,7 +1348,12 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     'server_manager.apps.logs',
     group: 'server_manager',
     summary: '读取应用日志。',
-    properties: <String, Object?>{'id': _str('应用 id'), 'lines': _int('行数')},
+    properties: <String, Object?>{
+      'entryId': _int('保险箱条目 id，缺省用第一条'),
+      'id': _str('应用 id'),
+      'lines': _int('行数'),
+    },
+    permissions: const <String>{'vault'},
     access: const PluginActionAccess(
       pluginIds: <String>{'com.dqq.server_manager'},
     ),
@@ -1319,7 +1363,11 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     'server_manager.apps.health',
     group: 'server_manager',
     summary: 'Read managed app health.',
-    properties: <String, Object?>{'id': _str('搴旂敤 id')},
+    properties: <String, Object?>{
+      'entryId': _int('保险箱条目 id，缺省用第一条'),
+      'id': _str('应用 id'),
+    },
+    permissions: const <String>{'vault'},
     access: const PluginActionAccess(
       pluginIds: <String>{'com.dqq.server_manager'},
     ),
@@ -1473,5 +1521,90 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
       pluginIds: <String>{'com.dobuilder.server_manager'},
     ),
     timeoutSeconds: 120,
+  ),
+  // ---------------------------------------------------------------- vault
+  _spec(
+    'vault.status',
+    group: 'vault',
+    summary: '查看保险箱解锁状态与当前插件名下的条目数量（不需解锁也能调用）。',
+    returns: <String, String>{
+      'state.unlocked': '保险箱是否已解锁',
+      'state.entryCount': '当前插件创建的条目数量；未解锁时为 0',
+    },
+    permissions: const <String>{'vault'},
+    access: const PluginActionAccess(
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
+    'vault.entries.list',
+    group: 'vault',
+    summary: '列出当前插件名下的保险箱条目摘要（不含密钥项明文）。',
+    returns: <String, String>{
+      'state.entries': '条目摘要数组：id / title / username / website / group / notes / optionKeys / options（非密钥项）/ updatedAt',
+      'state.unlocked': '保险箱是否已解锁',
+    },
+    permissions: const <String>{'vault'},
+    access: const PluginActionAccess(
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
+    'vault.entry.get',
+    group: 'vault',
+    summary: '读取当前插件名下的一条保险箱条目；密钥项默认打码，需显式 includeSecrets 才返回明文。',
+    properties: <String, Object?>{
+      'id': _int('条目 id'),
+      'includeSecrets': _bool('是否返回密钥项明文，默认 false'),
+    },
+    required: <String>['id'],
+    returns: <String, String>{
+      'state.entry': '条目详情（options 里密钥项在未包含明文时 value 为空、hidden 为 true）',
+    },
+    permissions: const <String>{'vault'},
+    access: const PluginActionAccess(
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
+    'vault.entry.save',
+    group: 'vault',
+    summary: '新建或更新当前插件名下的保险箱条目；新条目自动归属调用插件。',
+    properties: <String, Object?>{
+      'id': _int('更新时的条目 id；留空表示新建'),
+      'title': _str('服务名称'),
+      'username': _str('账号'),
+      'website': _str('网站/主机'),
+      'group': _str('分组名'),
+      'notes': _str('备注'),
+      'options': _array(
+        '自定义选项数组',
+        items: <String, Object?>{
+          'type': 'object',
+          'properties': <String, Object?>{
+            'key': _str('选项名'),
+            'value': _str('选项值'),
+            'secret': _bool('是否密钥项（多行长文本）'),
+          },
+        },
+      ),
+    },
+    returns: <String, String>{'state.entry': '保存后的条目详情'},
+    permissions: const <String>{'vault'},
+    access: const PluginActionAccess(
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
+    'vault.entry.delete',
+    group: 'vault',
+    summary: '删除当前插件名下的一条保险箱条目。',
+    properties: <String, Object?>{'id': _int('条目 id')},
+    required: <String>['id'],
+    returns: <String, String>{'state.deleted': '是否已删除'},
+    permissions: const <String>{'vault'},
+    access: const PluginActionAccess(
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
   ),
 ]);

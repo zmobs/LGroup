@@ -93,7 +93,6 @@ import 'files_page.dart';
 import 'library_page.dart';
 import 'music_player_page.dart';
 import 'projects_page.dart';
-import 'services_page.dart';
 import 'settings_page.dart';
 import 'terminal_platforms_page.dart';
 import 'vault_cli_access_dialog.dart';
@@ -1425,10 +1424,6 @@ class _HomeShellState extends State<HomeShell> {
         service: _deps.appManager ?? AppManagerService(_deps.dataDirectory),
         account: _account,
         appCatalog: _deps.appCatalog,
-      ),
-      NavSectionId.services => ServicesPage(
-        dataDirectory: _deps.dataDirectory,
-        isActive: active,
       ),
       NavSectionId.tasks => const TasksPage(),
       NavSectionId.backup => BackupPage(

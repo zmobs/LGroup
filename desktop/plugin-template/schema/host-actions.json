@@ -2368,20 +2368,25 @@
     {
       "id": "server_manager.config.get",
       "group": "server_manager",
-      "summary": "读取 server-manager SSH 连接配置。",
+      "summary": "读取保险箱里当前插件名下第一条服务器连接配置（不含私钥明文）。",
       "params": {
         "type": "object",
         "properties": {},
         "additionalProperties": true
       },
       "returns": {
+        "form.entryId": "保险箱条目 id",
         "form.host": "主机",
         "form.user": "用户",
         "form.port": "端口",
         "form.identityFile": "私钥路径",
         "form.knownHostsFile": "known_hosts 路径",
-        "form.remoteBinary": "远端 CLI 路径"
+        "form.remoteBinary": "远端 CLI 路径",
+        "form.hasPrivateKey": "是否保存了 PEM 私钥内容"
       },
+      "permissions": [
+        "vault"
+      ],
       "access": {
         "pluginIds": [
           "com.dqq.server_manager"
@@ -2393,10 +2398,18 @@
     {
       "id": "server_manager.config.set",
       "group": "server_manager",
-      "summary": "保存 server-manager SSH 连接配置。",
+      "summary": "把 SSH 连接配置写入保险箱（当前插件名下条目）。",
       "params": {
         "type": "object",
         "properties": {
+          "entryId": {
+            "type": "integer",
+            "description": "要更新的保险箱条目 id；留空则更新第一条或新建"
+          },
+          "title": {
+            "type": "string",
+            "description": "服务器显示名"
+          },
           "host": {
             "type": "string",
             "description": "主机"
@@ -2413,6 +2426,10 @@
             "type": "string",
             "description": "私钥路径"
           },
+          "privateKey": {
+            "type": "string",
+            "description": "PEM 私钥内容（保存在密钥项）"
+          },
           "knownHostsFile": {
             "type": "string",
             "description": "known_hosts 路径"
@@ -2425,6 +2442,9 @@
         "additionalProperties": true
       },
       "returns": {},
+      "permissions": [
+        "vault"
+      ],
       "access": {
         "pluginIds": [
           "com.dqq.server_manager"
@@ -2434,15 +2454,55 @@
       "apiVersion": 1
     },
     {
+      "id": "server_manager.identity.import",
+      "group": "server_manager",
+      "summary": "读取用户选中的私钥文件内容（校验 PEM 完整性），供写入保险箱。",
+      "params": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "私钥文件路径"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.privateKey": "PEM 私钥内容"
+      },
+      "permissions": [
+        "files",
+        "vault"
+      ],
+      "access": {
+        "pluginIds": [
+          "com.dqq.server_manager"
+        ]
+      },
+      "timeoutSeconds": 30,
+      "apiVersion": 1
+    },
+    {
       "id": "server_manager.ping",
       "group": "server_manager",
       "summary": "探测远端 CLI 是否可用。",
       "params": {
         "type": "object",
-        "properties": {},
+        "properties": {
+          "entryId": {
+            "type": "integer",
+            "description": "保险箱条目 id，缺省用第一条"
+          }
+        },
         "additionalProperties": true
       },
       "returns": {},
+      "permissions": [
+        "vault"
+      ],
       "access": {
         "pluginIds": [
           "com.dqq.server_manager"
@@ -2457,10 +2517,18 @@
       "summary": "读取远端环境信息。",
       "params": {
         "type": "object",
-        "properties": {},
+        "properties": {
+          "entryId": {
+            "type": "integer",
+            "description": "保险箱条目 id，缺省用第一条"
+          }
+        },
         "additionalProperties": true
       },
       "returns": {},
+      "permissions": [
+        "vault"
+      ],
       "access": {
         "pluginIds": [
           "com.dqq.server_manager"
@@ -2475,10 +2543,18 @@
       "summary": "列出远端受管应用。",
       "params": {
         "type": "object",
-        "properties": {},
+        "properties": {
+          "entryId": {
+            "type": "integer",
+            "description": "保险箱条目 id，缺省用第一条"
+          }
+        },
         "additionalProperties": true
       },
       "returns": {},
+      "permissions": [
+        "vault"
+      ],
       "access": {
         "pluginIds": [
           "com.dqq.server_manager"
@@ -2494,6 +2570,10 @@
       "params": {
         "type": "object",
         "properties": {
+          "entryId": {
+            "type": "integer",
+            "description": "保险箱条目 id，缺省用第一条"
+          },
           "id": {
             "type": "string",
             "description": "应用 id"
@@ -2502,6 +2582,9 @@
         "additionalProperties": true
       },
       "returns": {},
+      "permissions": [
+        "vault"
+      ],
       "access": {
         "pluginIds": [
           "com.dqq.server_manager"
@@ -2517,6 +2600,10 @@
       "params": {
         "type": "object",
         "properties": {
+          "entryId": {
+            "type": "integer",
+            "description": "保险箱条目 id，缺省用第一条"
+          },
           "id": {
             "type": "string",
             "description": "应用 id"
@@ -2529,6 +2616,9 @@
         "additionalProperties": true
       },
       "returns": {},
+      "permissions": [
+        "vault"
+      ],
       "access": {
         "pluginIds": [
           "com.dqq.server_manager"
@@ -2544,6 +2634,10 @@
       "params": {
         "type": "object",
         "properties": {
+          "entryId": {
+            "type": "integer",
+            "description": "保险箱条目 id，缺省用第一条"
+          },
           "id": {
             "type": "string",
             "description": "应用 id"
@@ -2552,6 +2646,9 @@
         "additionalProperties": true
       },
       "returns": {},
+      "permissions": [
+        "vault"
+      ],
       "access": {
         "pluginIds": [
           "com.dqq.server_manager"
@@ -2567,6 +2664,10 @@
       "params": {
         "type": "object",
         "properties": {
+          "entryId": {
+            "type": "integer",
+            "description": "保险箱条目 id，缺省用第一条"
+          },
           "id": {
             "type": "string",
             "description": "应用 id"
@@ -2575,6 +2676,9 @@
         "additionalProperties": true
       },
       "returns": {},
+      "permissions": [
+        "vault"
+      ],
       "access": {
         "pluginIds": [
           "com.dqq.server_manager"
@@ -2590,6 +2694,10 @@
       "params": {
         "type": "object",
         "properties": {
+          "entryId": {
+            "type": "integer",
+            "description": "保险箱条目 id，缺省用第一条"
+          },
           "id": {
             "type": "string",
             "description": "应用 id"
@@ -2598,6 +2706,9 @@
         "additionalProperties": true
       },
       "returns": {},
+      "permissions": [
+        "vault"
+      ],
       "access": {
         "pluginIds": [
           "com.dqq.server_manager"
@@ -2613,6 +2724,10 @@
       "params": {
         "type": "object",
         "properties": {
+          "entryId": {
+            "type": "integer",
+            "description": "保险箱条目 id，缺省用第一条"
+          },
           "id": {
             "type": "string",
             "description": "应用 id"
@@ -2621,6 +2736,9 @@
         "additionalProperties": true
       },
       "returns": {},
+      "permissions": [
+        "vault"
+      ],
       "access": {
         "pluginIds": [
           "com.dqq.server_manager"
@@ -2636,6 +2754,10 @@
       "params": {
         "type": "object",
         "properties": {
+          "entryId": {
+            "type": "integer",
+            "description": "保险箱条目 id，缺省用第一条"
+          },
           "id": {
             "type": "string",
             "description": "应用 id"
@@ -2648,6 +2770,9 @@
         "additionalProperties": true
       },
       "returns": {},
+      "permissions": [
+        "vault"
+      ],
       "access": {
         "pluginIds": [
           "com.dqq.server_manager"
@@ -2663,14 +2788,21 @@
       "params": {
         "type": "object",
         "properties": {
+          "entryId": {
+            "type": "integer",
+            "description": "保险箱条目 id，缺省用第一条"
+          },
           "id": {
             "type": "string",
-            "description": "搴旂敤 id"
+            "description": "应用 id"
           }
         },
         "additionalProperties": true
       },
       "returns": {},
+      "permissions": [
+        "vault"
+      ],
       "access": {
         "pluginIds": [
           "com.dqq.server_manager"
@@ -3045,6 +3177,189 @@
         ]
       },
       "timeoutSeconds": 120,
+      "apiVersion": 1
+    },
+    {
+      "id": "vault.status",
+      "group": "vault",
+      "summary": "查看保险箱解锁状态与当前插件名下的条目数量（不需解锁也能调用）。",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.unlocked": "保险箱是否已解锁",
+        "state.entryCount": "当前插件创建的条目数量；未解锁时为 0"
+      },
+      "permissions": [
+        "vault"
+      ],
+      "access": {
+        "exposures": [
+          "ui",
+          "script"
+        ]
+      },
+      "apiVersion": 1
+    },
+    {
+      "id": "vault.entries.list",
+      "group": "vault",
+      "summary": "列出当前插件名下的保险箱条目摘要（不含密钥项明文）。",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.entries": "条目摘要数组：id / title / username / website / group / notes / optionKeys / options（非密钥项）/ updatedAt",
+        "state.unlocked": "保险箱是否已解锁"
+      },
+      "permissions": [
+        "vault"
+      ],
+      "access": {
+        "exposures": [
+          "ui",
+          "script"
+        ]
+      },
+      "apiVersion": 1
+    },
+    {
+      "id": "vault.entry.get",
+      "group": "vault",
+      "summary": "读取当前插件名下的一条保险箱条目；密钥项默认打码，需显式 includeSecrets 才返回明文。",
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "条目 id"
+          },
+          "includeSecrets": {
+            "type": "boolean",
+            "description": "是否返回密钥项明文，默认 false"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.entry": "条目详情（options 里密钥项在未包含明文时 value 为空、hidden 为 true）"
+      },
+      "permissions": [
+        "vault"
+      ],
+      "access": {
+        "exposures": [
+          "ui",
+          "script"
+        ]
+      },
+      "apiVersion": 1
+    },
+    {
+      "id": "vault.entry.save",
+      "group": "vault",
+      "summary": "新建或更新当前插件名下的保险箱条目；新条目自动归属调用插件。",
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "更新时的条目 id；留空表示新建"
+          },
+          "title": {
+            "type": "string",
+            "description": "服务名称"
+          },
+          "username": {
+            "type": "string",
+            "description": "账号"
+          },
+          "website": {
+            "type": "string",
+            "description": "网站/主机"
+          },
+          "group": {
+            "type": "string",
+            "description": "分组名"
+          },
+          "notes": {
+            "type": "string",
+            "description": "备注"
+          },
+          "options": {
+            "type": "array",
+            "description": "自定义选项数组",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "description": "选项名"
+                },
+                "value": {
+                  "type": "string",
+                  "description": "选项值"
+                },
+                "secret": {
+                  "type": "boolean",
+                  "description": "是否密钥项（多行长文本）"
+                }
+              }
+            }
+          }
+        },
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.entry": "保存后的条目详情"
+      },
+      "permissions": [
+        "vault"
+      ],
+      "access": {
+        "exposures": [
+          "ui",
+          "script"
+        ]
+      },
+      "apiVersion": 1
+    },
+    {
+      "id": "vault.entry.delete",
+      "group": "vault",
+      "summary": "删除当前插件名下的一条保险箱条目。",
+      "params": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "条目 id"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.deleted": "是否已删除"
+      },
+      "permissions": [
+        "vault"
+      ],
+      "access": {
+        "exposures": [
+          "ui",
+          "script"
+        ]
+      },
       "apiVersion": 1
     }
   ]
