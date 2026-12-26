@@ -175,6 +175,7 @@
         "enum": [
           "audio.output",
           "clipboard",
+          "component.media",
           "files",
           "input.keyboard",
           "native",
@@ -348,6 +349,7 @@
             "enum": [
               "audio.output",
               "clipboard",
+              "component.media",
               "files",
               "input.keyboard",
               "native",

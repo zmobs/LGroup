@@ -70,6 +70,7 @@ const Set<String> kPluginPermissions = <String>{
   'native',
   'input.keyboard',
   'audio.output',
+  'component.media',
 };
 
 /// 原生插件当前支持的 sidecar ABI 版本。

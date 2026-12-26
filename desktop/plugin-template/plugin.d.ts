@@ -3,7 +3,7 @@
 
 export {};
 
-export type PluginPermission = "audio.output" | "clipboard" | "files" | "input.keyboard" | "native" | "network" | "notifications" | "process" | "storage";
+export type PluginPermission = "audio.output" | "clipboard" | "component.media" | "files" | "input.keyboard" | "native" | "network" | "notifications" | "process" | "storage";
 
 export interface PluginActionResult {
   ok?: boolean;
@@ -80,6 +80,12 @@ export type PluginHostActionId =
   | "audio.sequence.play"
   | "audio.sequence.stop"
   | "audio.sequence.status"
+  | "media.ffmpeg.status"
+  | "media.ffmpeg.install"
+  | "media.probe"
+  | "media.transcode.start"
+  | "media.transcode.status"
+  | "media.transcode.cancel"
   | "native.start"
   | "native.call"
   | "native.stop"
@@ -284,6 +290,29 @@ export interface PluginHostActionParams {
     runId?: string;
   };
   "audio.sequence.status": Record<string, unknown>;
+  "media.ffmpeg.status": Record<string, unknown>;
+  "media.ffmpeg.install": Record<string, unknown>;
+  "media.probe": {
+    input: string;
+  };
+  "media.transcode.start": {
+    input: string;
+    output: string;
+    copy?: boolean;
+    startSec?: number;
+    durationSec?: number;
+    videoCodec?: string;
+    audioCodec?: string;
+    crf?: number;
+    preset?: string;
+    scale?: string;
+  };
+  "media.transcode.status": {
+    jobId: string;
+  };
+  "media.transcode.cancel": {
+    jobId: string;
+  };
   "native.start": Record<string, unknown>;
   "native.call": {
     command?: string;

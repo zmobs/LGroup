@@ -13,6 +13,7 @@ import '../../data/network_ip_repository.dart';
 import '../../models/motto_style.dart';
 import '../../models/web_bookmark.dart';
 import '../network_info_service.dart';
+import '../components/media_action_handlers.dart';
 import 'app_trace_actions.dart';
 import 'audio_sequence_actions.dart';
 import 'bookmark_service.dart';
@@ -120,6 +121,12 @@ final class PluginUiActionRegistry {
         SqliteExecHandler(),
         ...serverManagerActionHandlers(),
         ...gsmActionHandlers(),
+        MediaFfmpegStatusHandler(),
+        MediaFfmpegInstallHandler(),
+        MediaProbeHandler(),
+        MediaTranscodeStartHandler(),
+        MediaTranscodeStatusHandler(),
+        MediaTranscodeCancelHandler(),
         UiPickFileHandler(),
         UiSaveFileHandler(),
       ],

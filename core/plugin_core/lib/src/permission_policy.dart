@@ -24,6 +24,7 @@ final class PluginPermissionPolicy {
     'clipboard',
     'input.keyboard',
     'audio.output',
+    'component.media',
   };
 
   final Set<String> permissions;

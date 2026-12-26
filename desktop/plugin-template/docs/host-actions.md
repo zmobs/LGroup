@@ -123,6 +123,17 @@
 | `audio.sequence.stop` | 停止当前插件或指定 runId 的音频序列。 | `runId` | `state.stoppedCount`：停止数量 | audio.output | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
 | `audio.sequence.status` | 查询当前插件的音频序列进度。 | — | `state.runs`：正在播放的序列列表<br>`state.count`：数量 | audio.output | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
 
+## media
+
+| 动作 | 说明 | 参数 | 返回 | 权限 | 限制 |
+| --- | --- | --- | --- | --- | --- |
+| `media.ffmpeg.status` | 查询可选系统组件 ffmpeg 是否已安装、版本与磁盘占用；未安装时页面据此渲染安装引导。 | — | `state.componentId`：组件 id（ffmpeg）<br>`state.componentVersion`：已安装或待安装的版本<br>`state.installed`：是否已安装且入口可用<br>`state.supported`：当前平台是否有可用产物<br>`state.sizeBytes`：产物大小（字节）；0 表示定义里没写<br>`state.executable`：入口文件名（不含安装目录） | component.media | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `media.ffmpeg.install` | 下载并安装 ffmpeg 组件：sha256 校验后解包，已装同一版本时直接返回。 | — | `state.installed`：安装完成后恒为 true<br>`state.componentVersion`：安装到的版本<br>`state.installDir`：安装目录 | component.media | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 600s |
+| `media.probe` | 用 ffprobe 读取媒体文件的容器、流与时长，返回结构化 JSON；只读。 | `input` | `state.format`：容器信息（format_name / duration / size）<br>`state.streams`：视频/音频/字幕流列表<br>`state.durationSec`：总时长（秒） | component.media、files | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 60s |
+| `media.transcode.start` | 启动一次转码/重封装任务并立即返回 job id；进度通过 job.report 推送，取消用 ui.cancel。参数结构化白名单，宿主拼 argv，不接受任意命令行参数。 | `input`<br>`output`<br>`copy`<br>`startSec`<br>`durationSec`<br>`videoCodec`<br>`audioCodec`<br>`crf`<br>`preset`<br>`scale` | `state.transcodeJobId`：本次任务的 job id<br>`state.transcodeProgress`：进度百分比（0~100，未知时为 -1） | component.media、files | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 30s |
+| `media.transcode.status` | 查询转码任务进度：百分比、已处理时长、倍速与是否结束。 | `jobId` | `state.found`：宿主是否还持有该任务<br>`state.progress`：百分比（0~100，未知时为 -1）<br>`state.outTimeMs`：已处理时长（毫秒）<br>`state.speed`：编码倍速，如 1.42x<br>`state.done`：是否已结束 | component.media | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `media.transcode.cancel` | 取消转码任务并结束子进程；已写出的半成品输出需要调用方自行清理。 | `jobId` | `state.cancelled`：是否发出了取消信号 | component.media | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+
 ## native
 
 | 动作 | 说明 | 参数 | 返回 | 权限 | 限制 |

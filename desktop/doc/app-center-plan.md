@@ -462,3 +462,29 @@ apps/<appId>/<version>/<platform>-<arch>.zip.sha256
 - 许可证口径：默认出 LGPL 构建，**不打包** `libx264` / `libx265`；软件编码走
   `libopenh264` / `libkvazaar`，其余走硬件编码器。
 
+### 10.1 媒体动作（P1）
+
+插件侧只认这些宿主动作（`media` 分组，权限 `component.media` + `files`，仅
+`com.dobuilder.*` 且 `minTrust: market`，只对 `ui` / `script` 入口开放）：
+
+| 动作 | 说明 |
+| --- | --- |
+| `media.ffmpeg.status` | 组件是否可用、版本、体积、入口文件名；未装时页面据此渲染安装引导 |
+| `media.ffmpeg.install` | 下载并安装组件（超时 600s），进度通过 `context.report` 推 `installProgress` |
+| `media.probe` | ffprobe 读取容器/流/时长，返回结构化 JSON（超时 60s） |
+| `media.transcode.start` | 起一个页面级 job 并立即返回 `transcodeJobId`（超时 30s） |
+| `media.transcode.status` | 按 job id 查进度（`progress` / `outTimeMs` / `speed` / `done`） |
+| `media.transcode.cancel` | 结束子进程；`ui.cancel` 会按 job 名取消同一插件的任务 |
+
+实现约束：
+
+- 参数是**结构化白名单**（`input` / `output` / `copy` / `startSec` / `durationSec` /
+  `videoCodec` / `audioCodec` / `crf` / `preset` / `scale`），argv 全部由宿主拼装；
+  调用方自带的 `args` 一律忽略（`MediaTranscodeRequest.fromParams`）。
+- 输入输出必须是绝对路径、输入必须存在、输出父目录必须存在、两者不能相同。
+- 进度用 `-progress pipe:1` 的 `key=value` 流解析（`out_time_us` 按微秒处理）；
+  总时长未知时 `progress` 返回 -1，页面显示不确定进度。
+- 任务表是进程内单例（`MediaTranscodeJobsRegistry`），页面关闭时按插件取消；
+  未安装组件时所有动作返回 `component_missing`，绝不静默失败。
+
+

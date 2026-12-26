@@ -1494,6 +1494,256 @@
       "apiVersion": 1
     },
     {
+      "id": "media.ffmpeg.status",
+      "group": "media",
+      "summary": "查询可选系统组件 ffmpeg 是否已安装、版本与磁盘占用；未安装时页面据此渲染安装引导。",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.componentId": "组件 id（ffmpeg）",
+        "state.componentVersion": "已安装或待安装的版本",
+        "state.installed": "是否已安装且入口可用",
+        "state.supported": "当前平台是否有可用产物",
+        "state.sizeBytes": "产物大小（字节）；0 表示定义里没写",
+        "state.executable": "入口文件名（不含安装目录）"
+      },
+      "permissions": [
+        "component.media"
+      ],
+      "access": {
+        "publishers": [
+          "com.dobuilder"
+        ],
+        "minTrust": "market",
+        "exposures": [
+          "ui",
+          "script"
+        ]
+      },
+      "apiVersion": 1
+    },
+    {
+      "id": "media.ffmpeg.install",
+      "group": "media",
+      "summary": "下载并安装 ffmpeg 组件：sha256 校验后解包，已装同一版本时直接返回。",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.installed": "安装完成后恒为 true",
+        "state.componentVersion": "安装到的版本",
+        "state.installDir": "安装目录"
+      },
+      "permissions": [
+        "component.media"
+      ],
+      "access": {
+        "publishers": [
+          "com.dobuilder"
+        ],
+        "minTrust": "market",
+        "exposures": [
+          "ui",
+          "script"
+        ]
+      },
+      "timeoutSeconds": 600,
+      "apiVersion": 1
+    },
+    {
+      "id": "media.probe",
+      "group": "media",
+      "summary": "用 ffprobe 读取媒体文件的容器、流与时长，返回结构化 JSON；只读。",
+      "params": {
+        "type": "object",
+        "properties": {
+          "input": {
+            "type": "string",
+            "description": "输入文件的绝对路径"
+          }
+        },
+        "required": [
+          "input"
+        ],
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.format": "容器信息（format_name / duration / size）",
+        "state.streams": "视频/音频/字幕流列表",
+        "state.durationSec": "总时长（秒）"
+      },
+      "permissions": [
+        "component.media",
+        "files"
+      ],
+      "access": {
+        "publishers": [
+          "com.dobuilder"
+        ],
+        "minTrust": "market",
+        "exposures": [
+          "ui",
+          "script"
+        ]
+      },
+      "timeoutSeconds": 60,
+      "apiVersion": 1
+    },
+    {
+      "id": "media.transcode.start",
+      "group": "media",
+      "summary": "启动一次转码/重封装任务并立即返回 job id；进度通过 job.report 推送，取消用 ui.cancel。参数结构化白名单，宿主拼 argv，不接受任意命令行参数。",
+      "params": {
+        "type": "object",
+        "properties": {
+          "input": {
+            "type": "string",
+            "description": "输入文件绝对路径"
+          },
+          "output": {
+            "type": "string",
+            "description": "输出文件绝对路径（父目录必须已存在）"
+          },
+          "copy": {
+            "type": "boolean",
+            "description": "只重封装不重编码（-c copy）"
+          },
+          "startSec": {
+            "type": "integer",
+            "description": "从第几秒开始"
+          },
+          "durationSec": {
+            "type": "integer",
+            "description": "处理多长（秒）"
+          },
+          "videoCodec": {
+            "type": "string",
+            "description": "视频编码：h264 / hevc / vp9 / av1 / copy"
+          },
+          "audioCodec": {
+            "type": "string",
+            "description": "音频编码：aac / opus / mp3 / copy / none"
+          },
+          "crf": {
+            "type": "integer",
+            "description": "恒定质量 0~51（仅软件编码生效）"
+          },
+          "preset": {
+            "type": "string",
+            "description": "编码速度：ultrafast / veryfast / medium / slow"
+          },
+          "scale": {
+            "type": "string",
+            "description": "缩放表达式，如 1280:-2"
+          }
+        },
+        "required": [
+          "input",
+          "output"
+        ],
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.transcodeJobId": "本次任务的 job id",
+        "state.transcodeProgress": "进度百分比（0~100，未知时为 -1）"
+      },
+      "permissions": [
+        "component.media",
+        "files"
+      ],
+      "access": {
+        "publishers": [
+          "com.dobuilder"
+        ],
+        "minTrust": "market",
+        "exposures": [
+          "ui",
+          "script"
+        ]
+      },
+      "timeoutSeconds": 30,
+      "apiVersion": 1
+    },
+    {
+      "id": "media.transcode.status",
+      "group": "media",
+      "summary": "查询转码任务进度：百分比、已处理时长、倍速与是否结束。",
+      "params": {
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "description": "media.transcode.start 返回的 job id"
+          }
+        },
+        "required": [
+          "jobId"
+        ],
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.found": "宿主是否还持有该任务",
+        "state.progress": "百分比（0~100，未知时为 -1）",
+        "state.outTimeMs": "已处理时长（毫秒）",
+        "state.speed": "编码倍速，如 1.42x",
+        "state.done": "是否已结束"
+      },
+      "permissions": [
+        "component.media"
+      ],
+      "access": {
+        "publishers": [
+          "com.dobuilder"
+        ],
+        "minTrust": "market",
+        "exposures": [
+          "ui",
+          "script"
+        ]
+      },
+      "apiVersion": 1
+    },
+    {
+      "id": "media.transcode.cancel",
+      "group": "media",
+      "summary": "取消转码任务并结束子进程；已写出的半成品输出需要调用方自行清理。",
+      "params": {
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "description": "media.transcode.start 返回的 job id"
+          }
+        },
+        "required": [
+          "jobId"
+        ],
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.cancelled": "是否发出了取消信号"
+      },
+      "permissions": [
+        "component.media"
+      ],
+      "access": {
+        "publishers": [
+          "com.dobuilder"
+        ],
+        "minTrust": "market",
+        "exposures": [
+          "ui",
+          "script"
+        ]
+      },
+      "apiVersion": 1
+    },
+    {
       "id": "native.start",
       "group": "native",
       "summary": "启动或复用一个插件自带的 sidecar 进程，并打开宿主会话。",

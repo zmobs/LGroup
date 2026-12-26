@@ -812,6 +812,138 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     ),
   ),
 
+  // ---------------------------------------------------------------- media
+  _spec(
+    'media.ffmpeg.status',
+    group: 'media',
+    summary: '查询可选系统组件 ffmpeg 是否已安装、版本与磁盘占用；未安装时页面据此渲染安装引导。',
+    returns: <String, String>{
+      'state.componentId': '组件 id（ffmpeg）',
+      'state.componentVersion': '已安装或待安装的版本',
+      'state.installed': '是否已安装且入口可用',
+      'state.supported': '当前平台是否有可用产物',
+      'state.sizeBytes': '产物大小（字节）；0 表示定义里没写',
+      'state.executable': '入口文件名（不含安装目录）',
+    },
+    permissions: const <String>{'component.media'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
+    'media.ffmpeg.install',
+    group: 'media',
+    summary: '下载并安装 ffmpeg 组件：sha256 校验后解包，已装同一版本时直接返回。',
+    returns: <String, String>{
+      'state.installed': '安装完成后恒为 true',
+      'state.componentVersion': '安装到的版本',
+      'state.installDir': '安装目录',
+    },
+    permissions: const <String>{'component.media'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+    timeoutSeconds: 600,
+  ),
+  _spec(
+    'media.probe',
+    group: 'media',
+    summary: '用 ffprobe 读取媒体文件的容器、流与时长，返回结构化 JSON；只读。',
+    properties: <String, Object?>{'input': _str('输入文件的绝对路径')},
+    required: <String>['input'],
+    returns: <String, String>{
+      'state.format': '容器信息（format_name / duration / size）',
+      'state.streams': '视频/音频/字幕流列表',
+      'state.durationSec': '总时长（秒）',
+    },
+    permissions: const <String>{'component.media', 'files'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+    timeoutSeconds: 60,
+  ),
+  _spec(
+    'media.transcode.start',
+    group: 'media',
+    summary:
+        '启动一次转码/重封装任务并立即返回 job id；进度通过 job.report 推送，取消用 ui.cancel。'
+        '参数结构化白名单，宿主拼 argv，不接受任意命令行参数。',
+    properties: <String, Object?>{
+      'input': _str('输入文件绝对路径'),
+      'output': _str('输出文件绝对路径（父目录必须已存在）'),
+      'copy': _bool('只重封装不重编码（-c copy）'),
+      'startSec': _int('从第几秒开始'),
+      'durationSec': _int('处理多长（秒）'),
+      'videoCodec': _str('视频编码：h264 / hevc / vp9 / av1 / copy'),
+      'audioCodec': _str('音频编码：aac / opus / mp3 / copy / none'),
+      'crf': _int('恒定质量 0~51（仅软件编码生效）'),
+      'preset': _str('编码速度：ultrafast / veryfast / medium / slow'),
+      'scale': _str('缩放表达式，如 1280:-2'),
+    },
+    required: <String>['input', 'output'],
+    returns: <String, String>{
+      'state.transcodeJobId': '本次任务的 job id',
+      'state.transcodeProgress': '进度百分比（0~100，未知时为 -1）',
+    },
+    permissions: const <String>{'component.media', 'files'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+    timeoutSeconds: 30,
+  ),
+  _spec(
+    'media.transcode.status',
+    group: 'media',
+    summary: '查询转码任务进度：百分比、已处理时长、倍速与是否结束。',
+    properties: <String, Object?>{
+      'jobId': _str('media.transcode.start 返回的 job id'),
+    },
+    required: <String>['jobId'],
+    returns: <String, String>{
+      'state.found': '宿主是否还持有该任务',
+      'state.progress': '百分比（0~100，未知时为 -1）',
+      'state.outTimeMs': '已处理时长（毫秒）',
+      'state.speed': '编码倍速，如 1.42x',
+      'state.done': '是否已结束',
+    },
+    permissions: const <String>{'component.media'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: const <PluginExposure>{
+        PluginExposure.ui,
+        PluginExposure.script,
+      },
+    ),
+  ),
+  _spec(
+    'media.transcode.cancel',
+    group: 'media',
+    summary: '取消转码任务并结束子进程；已写出的半成品输出需要调用方自行清理。',
+    properties: <String, Object?>{
+      'jobId': _str('media.transcode.start 返回的 job id'),
+    },
+    required: <String>['jobId'],
+    returns: <String, String>{'state.cancelled': '是否发出了取消信号'},
+    permissions: const <String>{'component.media'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: const <PluginExposure>{
+        PluginExposure.ui,
+        PluginExposure.script,
+      },
+    ),
+  ),
+
   // --------------------------------------------------------------- native
   _spec(
     'native.start',

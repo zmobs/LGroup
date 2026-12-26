@@ -14,7 +14,6 @@ import 'package:lgroup_app_kit/services/plugins/app_plugin.dart';
 import 'package:lgroup_app_kit/services/plugins/audio_sequence_service.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_catalog_service.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_descriptor.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_dispatchers.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_host.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_host_bindings.dart';
