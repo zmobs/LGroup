@@ -461,6 +461,11 @@ apps/<appId>/<version>/<platform>-<arch>.zip.sha256
   阶段接入；届时插件通过 `manifest.uses` + `permissions` 使用，不允许传 argv。
 - 许可证口径：默认出 LGPL 构建，**不打包** `libx264` / `libx265`；软件编码走
   `libopenh264` / `libkvazaar`，其余走硬件编码器。
+- 定义与登记：`config/apps/ffmpeg.json` 已是 `surfaces: ["component"]` 的定义（`artifacts`
+  先为空，页面显示「本机无可用产物」）。制品出来后用
+  `dart run tool/apps/register_component.dart --id ffmpeg --version <v> --platform windows
+  --arch x64 --zip <zip> --url <下载地址>` 写入 `sha256` / `size`，再跑
+  `dart run tool/apps/build_snapshot.dart` 并发布。
 
 ### 10.1 媒体动作（P1）
 

@@ -55,6 +55,7 @@
 | [plugin-market-integration.md](./plugin-market-integration.md) | 市场服务端 ↔ 客户端整合：接口映射、manifest 字段适配、下载/解压/安装流程与待补安全项 | 现行（2026-12-13） |
 | [native-plugin-feasibility.md](./native-plugin-feasibility.md) | 原生插件可行性：以音乐键盘为例，DLL/sidecar、远端编译、平台签名与 ABI | 已落地 sidecar（见 native-plugin-platform-adr.md） |
 | [native-plugin-platform-adr.md](./native-plugin-platform-adr.md) | 原生插件平台 ADR：per-plugin sidecar、manifest native、签名、生命周期与回退 | 已接受（2026-12-22） |
+| [host-component-adr.md](./host-component-adr.md) | 可选系统组件 ADR：component 分类、复用便携安装器、`media.*` 宿主动作、LGPL 许可证与分发 | 已接受（P0/P1 已实施） |
 | [plugin-remoteization-matrix.md](./plugin-remoteization-matrix.md) | 15 个插件远端化矩阵：T1/T2/T3 能力分层、逐插件结论与分批估时 | 分析稿（2026-12-13） |
 | [plugin-ui-runtime.md](./plugin-ui-runtime.md) | 插件 UI 运行时选型：HTML/WebView vs DSL/QuickJS，Weex 式渲染层与 JS 层分离 | 分析稿（DSL 路线已采用） |
 | [terminal-management.md](./terminal-management.md) | 终端管理：终端平台是唯一入口、一台设备 = 一个名额 = 一个实例、席位账本 / 原子配额、状态到动作的对应表与配对码面板规则 | 现行（2026-12-14） |

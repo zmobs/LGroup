@@ -34,9 +34,11 @@ void main() {
     addTearDown(host.dispose);
     final definitions = loadTestDefinitions();
     expect(definitions, isNotEmpty);
-    // 只有 CLI 的智能应用归到「智能体」，不再进应用网格。
+    // 只有 CLI 的智能应用归到「智能体」、可选组件归到「可选组件」，都不进应用网格。
     final gridDefinitions = definitions
-        .where((definition) => !definition.isAgentOnly)
+        .where(
+          (definition) => !definition.isAgentOnly && !definition.isComponent,
+        )
         .toList();
     expect(gridDefinitions, isNotEmpty);
 
