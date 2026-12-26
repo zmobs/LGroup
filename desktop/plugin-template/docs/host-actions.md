@@ -123,6 +123,14 @@
 | `audio.sequence.stop` | 停止当前插件或指定 runId 的音频序列。 | `runId` | `state.stoppedCount`：停止数量 | audio.output | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
 | `audio.sequence.status` | 查询当前插件的音频序列进度。 | — | `state.runs`：正在播放的序列列表<br>`state.count`：数量 | audio.output | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
 
+## browser
+
+| 动作 | 说明 | 参数 | 返回 | 权限 | 限制 |
+| --- | --- | --- | --- | --- | --- |
+| `browser.status` | 查询宿主内置浏览器是否可用及其渲染引擎（Windows WebView2 / macOS WKWebView）。 | — | `state.supported`：当前平台是否有可用的系统 WebView 运行时<br>`state.platform`：宿主平台 id（windows / macos / linux）<br>`state.engine`：渲染引擎名（WebView2 / WKWebView）；不可用时为空<br>`state.version`：引擎版本；未知时为空<br>`state.message`：面向用户的状态说明 | component.browser | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `browser.open` | 在内置浏览器窗口打开一个 http/https 地址；同一插件重复调用会替换旧窗口，资料目录按插件隔离。 | `url`<br>`title` | `state.opened`：是否已打开<br>`state.url`：规范化后的地址<br>`state.title`：窗口标题<br>`state.engine`：实际使用的渲染引擎 | component.browser | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 30s |
+| `browser.close` | 关闭当前插件打开的内置浏览器窗口；未打开时返回 false。 | — | `state.closed`：是否真的关闭了一个窗口 | component.browser | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+
 ## media
 
 | 动作 | 说明 | 参数 | 返回 | 权限 | 限制 |

@@ -13,6 +13,7 @@ import '../../data/network_ip_repository.dart';
 import '../../models/motto_style.dart';
 import '../../models/web_bookmark.dart';
 import '../network_info_service.dart';
+import '../components/browser_action_handlers.dart';
 import '../components/media_action_handlers.dart';
 import 'app_trace_actions.dart';
 import 'audio_sequence_actions.dart';
@@ -121,6 +122,9 @@ final class PluginUiActionRegistry {
         SqliteExecHandler(),
         ...serverManagerActionHandlers(),
         ...gsmActionHandlers(),
+        BrowserStatusHandler(),
+        BrowserOpenHandler(),
+        BrowserCloseHandler(),
         MediaFfmpegStatusHandler(),
         MediaFfmpegInstallHandler(),
         MediaProbeHandler(),

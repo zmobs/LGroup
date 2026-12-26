@@ -59,6 +59,8 @@ import 'package:lgroup_app_kit/services/chat/pairing_service.dart';
 import 'package:lgroup_app_kit/services/chat/remote_bot_agent.dart';
 import 'package:lgroup_app_kit/services/cloudflare/owner_bootstrap_service.dart';
 import 'package:lgroup_app_kit/services/apps/app_catalog_store.dart';
+import 'package:lgroup_app_kit/services/components/browser_window_service.dart';
+import 'package:lgroup_app_kit/widgets/browser/browser_window.dart';
 import 'package:lgroup_app_kit/services/apps/app_config_sync_service.dart';
 import 'package:lgroup_app_kit/services/apps/app_invocation_service.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_extension_sync.dart';
@@ -115,6 +117,7 @@ Future<void> main(List<String> args) async {
 Future<void> _bootstrap(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   AppLifecycleTracker.instance.attach();
+  BrowserWindowLaunch.launcher = InAppBrowserWindowLauncher();
   // macOS 的密钥需要先拿到钥匙串主密钥，之后读配置才能解密。
   await SecretProtector.initialize();
   _registerMacChannels();

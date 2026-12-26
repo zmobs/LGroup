@@ -812,6 +812,61 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     ),
   ),
 
+  // -------------------------------------------------------------- browser
+  _spec(
+    'browser.status',
+    group: 'browser',
+    summary: '查询宿主内置浏览器是否可用及其渲染引擎（Windows WebView2 / macOS WKWebView）。',
+    returns: <String, String>{
+      'state.supported': '当前平台是否有可用的系统 WebView 运行时',
+      'state.platform': '宿主平台 id（windows / macos / linux）',
+      'state.engine': '渲染引擎名（WebView2 / WKWebView）；不可用时为空',
+      'state.version': '引擎版本；未知时为空',
+      'state.message': '面向用户的状态说明',
+    },
+    permissions: const <String>{'component.browser'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
+    'browser.open',
+    group: 'browser',
+    summary: '在内置浏览器窗口打开一个 http/https 地址；同一插件重复调用会替换旧窗口，资料目录按插件隔离。',
+    properties: <String, Object?>{
+      'url': _str('要打开的 http/https 地址'),
+      'title': _str('窗口标题；省略时使用页面标题'),
+    },
+    required: <String>['url'],
+    returns: <String, String>{
+      'state.opened': '是否已打开',
+      'state.url': '规范化后的地址',
+      'state.title': '窗口标题',
+      'state.engine': '实际使用的渲染引擎',
+    },
+    permissions: const <String>{'component.browser'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+    timeoutSeconds: 30,
+  ),
+  _spec(
+    'browser.close',
+    group: 'browser',
+    summary: '关闭当前插件打开的内置浏览器窗口；未打开时返回 false。',
+    returns: <String, String>{'state.closed': '是否真的关闭了一个窗口'},
+    permissions: const <String>{'component.browser'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+
   // ---------------------------------------------------------------- media
   _spec(
     'media.ffmpeg.status',

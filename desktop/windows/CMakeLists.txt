@@ -72,6 +72,16 @@ if(MSVC)
   endforeach()
 endif()
 
+# flutter_inappwebview_windows 的 WebView2 封装仍使用 <experimental/coroutine>；
+# 新版 MSVC（VS 18）默认把该头文件当编译错误。插件源码在 pub cache 里不能改，
+# 只能在项目层注入官方提供的抑制宏。
+if(MSVC)
+  if(TARGET flutter_inappwebview_windows_plugin)
+    target_compile_definitions(flutter_inappwebview_windows_plugin PRIVATE
+      _SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
+  endif()
+endif()
+
 
 # === Installation ===
 # Support files are copied into place next to the executable, so that it can

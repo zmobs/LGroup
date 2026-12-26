@@ -140,3 +140,18 @@ ffmpeg 是批处理 CLI，不需要常驻进程：
 | 编进主程序 | 主程序体积与 GPL 义务、发版节奏都不允许 |
 | 通用插件宿主 + 插件 DLL | 第三方原生代码的威胁模型不同，且 ADR 已明确本期不做 |
 | 用「应用中心」里的普通可启动应用 | 应用语义是「用户启动的程序」，没有 uses 授权链与共享会话 |
+
+## 6. 后续：内置浏览器（系统 WebView）
+
+浏览器首版不做成可下载组件，而是作为**宿主能力**复用系统 WebView：
+
+- 实现选型 `flutter_inappwebview` 6.1.5：Windows 走 `flutter_inappwebview_windows`（WebView2），
+  macOS 走 `flutter_inappwebview_macos`（WKWebView）；Linux 暂不支持。
+- 宿主动作 `browser.status` / `browser.open` / `browser.close`，权限 `component.browser`，
+  仅 `com.dobuilder` 发布者、market 及以上、`ui` + `script` 入口可用。
+- 地址策略只允许 `http/https`，导航拦截只放行 `http/https` 与 `about:blank`，禁止弹窗与设备权限；
+  Windows 用 `WebViewEnvironment(userDataFolder)` 按插件隔离资料目录，macOS 用非持久化
+  `WKWebsiteDataStore`（不落盘、单窗口隔离）。
+- 构建注意：Windows 需要 PATH 里有 `nuget.exe`（插件 CMake 下载 WebView2 包），
+  `windows/CMakeLists.txt` 给插件注入了 `_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS`
+  以兼容新版 MSVC；macOS 首次构建需要 `pod install` 更新 `Podfile.lock`。

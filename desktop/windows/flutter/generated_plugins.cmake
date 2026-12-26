@@ -4,6 +4,7 @@
 
 list(APPEND FLUTTER_PLUGIN_LIST
   desktop_drop
+  flutter_inappwebview_windows
   flutter_qjs_next
   media_kit_libs_windows_audio
   screen_retriever_windows

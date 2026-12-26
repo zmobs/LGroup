@@ -25,6 +25,7 @@ final class PluginPermissionPolicy {
     'input.keyboard',
     'audio.output',
     'component.media',
+    'component.browser',
   };
 
   final Set<String> permissions;

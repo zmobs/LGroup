@@ -3,7 +3,7 @@
 
 export {};
 
-export type PluginPermission = "audio.output" | "clipboard" | "component.media" | "files" | "input.keyboard" | "native" | "network" | "notifications" | "process" | "storage";
+export type PluginPermission = "audio.output" | "clipboard" | "component.browser" | "component.media" | "files" | "input.keyboard" | "native" | "network" | "notifications" | "process" | "storage";
 
 export interface PluginActionResult {
   ok?: boolean;
@@ -80,6 +80,9 @@ export type PluginHostActionId =
   | "audio.sequence.play"
   | "audio.sequence.stop"
   | "audio.sequence.status"
+  | "browser.status"
+  | "browser.open"
+  | "browser.close"
   | "media.ffmpeg.status"
   | "media.ffmpeg.install"
   | "media.probe"
@@ -290,6 +293,12 @@ export interface PluginHostActionParams {
     runId?: string;
   };
   "audio.sequence.status": Record<string, unknown>;
+  "browser.status": Record<string, unknown>;
+  "browser.open": {
+    url: string;
+    title?: string;
+  };
+  "browser.close": Record<string, unknown>;
   "media.ffmpeg.status": Record<string, unknown>;
   "media.ffmpeg.install": Record<string, unknown>;
   "media.probe": {
