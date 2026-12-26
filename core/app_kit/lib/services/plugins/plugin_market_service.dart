@@ -37,6 +37,7 @@ final class MarketPluginSummary {
     required this.version,
     required this.hostApiVersion,
     required this.uiSchemaVersion,
+    this.platforms = const <String>{},
     this.publishedAt,
   });
 
@@ -47,6 +48,10 @@ final class MarketPluginSummary {
   final String version;
   final int hostApiVersion;
   final int uiSchemaVersion;
+
+  /// 插件 manifest 声明的桌面主终端平台（`windows` / `macos` / `linux`）；
+  /// 空集表示不额外限制。
+  final Set<String> platforms;
   final int? publishedAt;
 
   static MarketPluginSummary? tryParse(Object? value) {
@@ -70,6 +75,7 @@ final class MarketPluginSummary {
           _int(map['host_api_version'] ?? map['hostApiVersion']) ?? 1,
       uiSchemaVersion:
           _int(map['ui_schema_version'] ?? map['uiSchemaVersion']) ?? 1,
+      platforms: _platformSet(map['platforms']),
       publishedAt: _int(map['published_at'] ?? map['publishedAt']),
     );
   }
@@ -719,6 +725,22 @@ Map<String, Object?>? _map(Object? value) {
     final key = entry.key;
     if (key is String) {
       result[key] = entry.value;
+    }
+  }
+  return result;
+}
+
+Set<String> _platformSet(Object? value) {
+  if (value is! List) {
+    return const <String>{};
+  }
+  final result = <String>{};
+  for (final item in value) {
+    if (item is String) {
+      final id = item.trim().toLowerCase();
+      if (id.isNotEmpty) {
+        result.add(id);
+      }
     }
   }
   return result;

@@ -12,7 +12,6 @@ import '../core/design_tokens.dart';
 import '../services/plugins/plugin_catalog_service.dart';
 import '../services/plugins/plugin_extension_sync.dart';
 import '../services/plugins/plugin_host_policy.dart';
-import '../services/plugins/plugin_install_service.dart';
 import '../services/plugins/plugin_market_service.dart';
 import '../services/plugins/plugin_revocations.dart';
 import 'app_skeleton.dart';
@@ -74,14 +73,11 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
   Timer? _debounce;
   List<MarketPluginSummary> _plugins = const <MarketPluginSummary>[];
   final Map<String, String> _installed = <String, String>{};
-
-  /// 可回退插件 → 磁盘上保留的比当前低的最高版本；空则无可回退入口。
-  final Map<String, String> _rollbackTargets = <String, String>{};
   final Map<String, PluginRevocation> _revoked = <String, PluginRevocation>{};
   bool _installedReady = false;
   bool _loading = true;
+  String? _resolvingId;
   String? _installingId;
-  String? _rollingBackId;
   String? _error;
   _MarketFilter _filter = _MarketFilter.all;
 
@@ -123,10 +119,6 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
       if (!mounted) {
         return;
       }
-      final rollbackTargets = await _scanRollbackTargets(catalog);
-      if (!mounted) {
-        return;
-      }
       setState(() {
         _installed
           ..clear()
@@ -135,9 +127,6 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
               (record) => MapEntry(record.id, record.version),
             ),
           );
-        _rollbackTargets
-          ..clear()
-          ..addEntries(rollbackTargets.entries);
         _installedReady = true;
       });
     } catch (error, stackTrace) {
@@ -152,37 +141,6 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
       }
       setState(() => _installedReady = true);
     }
-  }
-
-  /// 逐个读取插件的历史版本目录；单个失败不影响整表刷新。
-  /// installedVersions 返回降序；首个严格低于当前版本的就是回退目标。
-  Future<Map<String, String>> _scanRollbackTargets(
-    PluginCatalogService catalog,
-  ) async {
-    final result = <String, String>{};
-    for (final record in catalog.installed.values) {
-      final current = PluginVersion.tryParse(record.version);
-      if (current == null) {
-        continue;
-      }
-      try {
-        for (final raw in await _service.installer.installedVersions(
-          record.id,
-        )) {
-          final candidate = PluginVersion.tryParse(raw);
-          if (candidate != null && candidate < current) {
-            result[record.id] = raw;
-            break;
-          }
-        }
-      } catch (error) {
-        AppLogger.instance.debug(
-          'PluginMarket',
-          '读取插件 ${record.id} 版本目录失败：$error',
-        );
-      }
-    }
-    return result;
   }
 
   Future<void> _loadRevocations() async {
@@ -347,14 +305,15 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
   }
 
   Future<void> _install(MarketPluginSummary plugin) async {
-    if (!_canInstall || _installingId != null || _rollingBackId != null) {
+    if (!_canInstall || _resolvingId != null || _installingId != null) {
       return;
     }
     setState(() {
       _error = null;
+      _resolvingId = plugin.id;
     });
     final wasInstalled = _installed.containsKey(plugin.id);
-    final MarketResolvedPlugin resolved;
+    MarketResolvedPlugin? resolved;
     try {
       resolved = await _service.resolve(plugin.id);
     } on PluginMarketException catch (error) {
@@ -377,16 +336,21 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
         setState(() => _error = '读取插件信息失败：$error');
       }
       return;
+    } finally {
+      if (mounted) {
+        setState(() => _resolvingId = null);
+      }
     }
+    final resolvedPlugin = resolved;
     if (!mounted) {
       return;
     }
     final confirmed = await showAppConfirm(
       context,
       title: wasInstalled
-          ? '更新「${resolved.manifest.name}」'
-          : '安装「${resolved.manifest.name}」',
-      message: _installSummary(resolved),
+          ? '更新「${resolvedPlugin.manifest.name}」'
+          : '安装「${resolvedPlugin.manifest.name}」',
+      message: _installSummary(resolvedPlugin),
       actionLabel: wasInstalled ? '更新' : '安装',
     );
     if (!confirmed || !mounted) {
@@ -396,7 +360,7 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
       _installingId = plugin.id;
     });
     try {
-      final manifest = await _service.installResolved(resolved);
+      final manifest = await _service.installResolved(resolvedPlugin);
       await PluginCatalogService.instance.reload();
       if (!mounted) {
         return;
@@ -429,63 +393,6 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
     } finally {
       if (mounted) {
         setState(() => _installingId = null);
-      }
-    }
-  }
-
-  /// 回退到比当前版本低的最高已保留版本；没有更早版本时入口不显示。
-  Future<void> _rollback(MarketPluginSummary plugin) async {
-    if (!_canInstall || _installingId != null || _rollingBackId != null) {
-      return;
-    }
-    final currentVersion = _installed[plugin.id];
-    if (currentVersion == null) {
-      return;
-    }
-    final confirmed = await showAppConfirm(
-      context,
-      title: '回退「${plugin.name}」',
-      message:
-          '将把已安装的 v$currentVersion 切换到更早的保留版本。'
-          '\n回退后插件页与数据大盘会立即切回旧版本，无需重启。',
-      actionLabel: '回退',
-    );
-    if (!confirmed || !mounted) {
-      return;
-    }
-    setState(() {
-      _rollingBackId = plugin.id;
-      _error = null;
-    });
-    try {
-      final version = await _service.installer.rollback(plugin.id);
-      await PluginCatalogService.instance.reload();
-      if (!mounted) {
-        return;
-      }
-      showGlobalAppMessage('已回退「${plugin.name}」到 v$version');
-      await _loadInstalled();
-    } on PluginInstallException catch (error) {
-      AppLogger.instance.warn(
-        'PluginMarket',
-        '回退插件 ${plugin.id} 失败：${error.message}',
-      );
-      if (mounted) {
-        setState(() => _error = error.message);
-      }
-    } catch (error, stackTrace) {
-      AppLogger.instance.error(
-        'PluginMarket',
-        '回退插件 ${plugin.id} 异常',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      if (mounted) {
-        setState(() => _error = '回退失败：$error');
-      }
-    } finally {
-      if (mounted) {
-        setState(() => _rollingBackId = null);
       }
     }
   }
@@ -1023,14 +930,10 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
                     revocation: _revocationFor(plugin),
                     hasUpdate: _hasUpdate(plugin),
                     installedReady: _installedReady,
-                    busy: _installingId != null || _rollingBackId != null,
+                    busy: _resolvingId != null || _installingId != null,
+                    resolving: _resolvingId == plugin.id,
                     installing: _installingId == plugin.id,
-                    rollingBack: _rollingBackId == plugin.id,
                     onInstall: () => unawaited(_install(plugin)),
-                    rollbackVersion: _canInstall
-                        ? _rollbackTargets[plugin.id]
-                        : null,
-                    onRollback: () => unawaited(_rollback(plugin)),
                   ),
                 ),
             ],
@@ -1121,11 +1024,9 @@ class _MarketPluginCard extends StatelessWidget {
     required this.hasUpdate,
     required this.installedReady,
     required this.busy,
+    required this.resolving,
     required this.installing,
-    required this.rollingBack,
-    required this.rollbackVersion,
     required this.onInstall,
-    required this.onRollback,
   });
 
   final MarketPluginSummary plugin;
@@ -1135,16 +1036,19 @@ class _MarketPluginCard extends StatelessWidget {
   final bool hasUpdate;
   final bool installedReady;
   final bool busy;
+  final bool resolving;
   final bool installing;
-  final bool rollingBack;
-  final String? rollbackVersion;
   final VoidCallback onInstall;
-  final VoidCallback onRollback;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final status = _buildStatus(context);
+    final currentPlatform = currentPluginPlatformId();
+    final platformSupported =
+        plugin.platforms.isEmpty ||
+        currentPlatform == null ||
+        plugin.platforms.contains(currentPlatform);
+    final status = _buildStatus(context, platformSupported);
     return Container(
       padding: const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
@@ -1234,6 +1138,8 @@ class _MarketPluginCard extends StatelessWidget {
               color: scheme.onSurfaceVariant,
             ),
           ),
+          const SizedBox(height: AppSpacing.xs),
+          _buildCompatibility(context, platformSupported),
           const Spacer(),
           Row(
             children: <Widget>[
@@ -1260,7 +1166,37 @@ class _MarketPluginCard extends StatelessWidget {
     );
   }
 
-  _CardStatus _buildStatus(BuildContext context) {
+  Widget _buildCompatibility(BuildContext context, bool platformSupported) {
+    final scheme = Theme.of(context).colorScheme;
+    final color = platformSupported ? scheme.onSurfaceVariant : scheme.error;
+    final label = _compatibilityLabel(plugin.platforms, platformSupported);
+    return Row(
+      children: <Widget>[
+        Icon(
+          platformSupported
+              ? Icons.devices_rounded
+              : Icons.desktop_access_disabled_rounded,
+          size: 14,
+          color: color,
+        ),
+        const SizedBox(width: AppSpacing.xs),
+        Expanded(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: AppTextSizes.caption,
+              fontWeight: FontWeight.w500,
+              color: color,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  _CardStatus _buildStatus(BuildContext context, bool platformSupported) {
     final scheme = Theme.of(context).colorScheme;
     if (!allowInstall) {
       return _CardStatus(
@@ -1269,11 +1205,11 @@ class _MarketPluginCard extends StatelessWidget {
         label: plugin.repo.isEmpty ? '官方市场插件' : plugin.repo,
       );
     }
-    if (rollingBack) {
+    if (resolving) {
       return _CardStatus(
-        icon: Icons.history_rounded,
+        icon: Icons.sync_rounded,
         color: scheme.primary,
-        label: '正在回退…',
+        label: '正在获取插件信息…',
         highlight: true,
         action: const SizedBox(
           width: 18,
@@ -1304,10 +1240,14 @@ class _MarketPluginCard extends StatelessWidget {
     }
     if (installedVersion == null) {
       return _CardStatus(
-        icon: Icons.cloud_download_outlined,
-        color: scheme.primary,
-        label: '尚未安装',
-        action: _button(label: '安装', onPressed: busy ? null : onInstall),
+        icon: platformSupported
+            ? Icons.cloud_download_outlined
+            : Icons.desktop_access_disabled_rounded,
+        color: platformSupported ? scheme.primary : scheme.error,
+        label: platformSupported ? '尚未安装' : '当前平台不支持',
+        action: platformSupported
+            ? _button(label: '安装', onPressed: busy ? null : onInstall)
+            : _button(label: '不支持当前平台', onPressed: null, outlined: true),
       );
     }
     if (revocation != null) {
@@ -1330,22 +1270,12 @@ class _MarketPluginCard extends StatelessWidget {
         color: AppColors.warning(scheme),
         label: '发现新版本',
         highlight: true,
-        action: _button(
-          label: '更新到 v${plugin.version}',
-          onPressed: busy ? null : onInstall,
-        ),
-      );
-    }
-    if (rollbackVersion != null) {
-      return _CardStatus(
-        icon: Icons.check_circle_rounded,
-        color: AppColors.success(scheme),
-        label: '已安装 v$installedVersion',
-        action: _button(
-          label: '回退到 v$rollbackVersion',
-          onPressed: busy ? null : onRollback,
-          outlined: true,
-        ),
+        action: platformSupported
+            ? _button(
+                label: '更新到 v${plugin.version}',
+                onPressed: busy ? null : onInstall,
+              )
+            : _button(label: '不支持当前平台', onPressed: null, outlined: true),
       );
     }
     return _CardStatus(
@@ -1436,6 +1366,40 @@ class _VersionPill extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+String _compatibilityLabel(Set<String> platforms, bool supported) {
+  if (platforms.isEmpty) {
+    return '支持平台：Windows / macOS / Linux';
+  }
+  final names = _platformNames(platforms);
+  return supported ? '支持平台：$names' : '当前平台不支持（仅支持 $names）';
+}
+
+String _platformNames(Set<String> platforms) {
+  const order = <String>['windows', 'macos', 'linux'];
+  final names = <String>[
+    for (final id in order)
+      if (platforms.contains(id)) _platformLabel(id),
+    for (final id in platforms)
+      if (!order.contains(id)) _platformLabel(id),
+  ];
+  return names.join(' / ');
+}
+
+String _platformLabel(String id) {
+  switch (id) {
+    case 'windows':
+      return 'Windows';
+    case 'macos':
+      return 'macOS';
+    case 'linux':
+      return 'Linux';
+    case 'universal':
+      return '全平台';
+    default:
+      return id;
   }
 }
 

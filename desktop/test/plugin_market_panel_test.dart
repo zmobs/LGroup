@@ -70,7 +70,7 @@ Map<String, Object?> _resolveJson(String sha, int size) {
   };
 }
 
-http.Response _listResponse() {
+http.Response _listResponse({List<String> platforms = const <String>[]}) {
   return http.Response(
     jsonEncode(<String, Object?>{
       'plugins': <Object?>[
@@ -82,6 +82,7 @@ http.Response _listResponse() {
           'version': '1.0.0',
           'host_api_version': 1,
           'ui_schema_version': 1,
+          'platforms': platforms,
         },
       ],
       'limit': 50,
@@ -153,7 +154,7 @@ void main() {
     final client = MockClient((request) async {
       final path = request.url.path;
       if (path == '/api/market/plugins') {
-        return _listResponse();
+        return _listResponse(platforms: const <String>['windows']);
       }
       if (path == '/api/market/revocations') {
         return _emptyRevocations();
@@ -191,6 +192,7 @@ void main() {
     expect(find.text('官方插件市场'), findsOneWidget);
     expect(find.text('共 1 个插件'), findsOneWidget);
     expect(find.text('v1.0.0'), findsOneWidget);
+    expect(find.text('支持平台：Windows'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, '安装'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(FilledButton, '安装'));
@@ -230,116 +232,6 @@ void main() {
           .existsSync(),
       isTrue,
     );
-    // 安装完成后的云端偏好同步是未 await 的后台任务，给它一点真实时间收尾。
-    await tester.runAsync(() async {
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    });
-  });
-
-  testWidgets('已安装插件可回退到升级前保留的旧版本', (tester) async {
-    tester.view.physicalSize = const Size(1280, 1000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    final data = Directory.systemTemp.createTempSync(
-      'dobuilder_market_rollback_',
-    );
-    addTearDown(() => deleteTempDirectory(data));
-    final client = MockClient((request) async {
-      if (request.url.path == '/api/market/plugins') {
-        return _listResponse();
-      }
-      if (request.url.path == '/api/market/revocations') {
-        return _emptyRevocations();
-      }
-      return http.Response('not found', 404);
-    });
-    final service = PluginMarketService(
-      dataDirectory: data,
-      client: client,
-      baseUrl: 'https://market.test',
-    );
-    addTearDown(service.close);
-
-    // 预置：安装态指向 1.0.0，磁盘上同时保留一份 0.9.0 旧版目录。
-    final pluginsDir = Directory(
-      p.join(data.path, 'plugins', 'com.example.demo'),
-    );
-    for (final version in <String>['1.0.0', '0.9.0']) {
-      final versionDir = Directory(p.join(pluginsDir.path, version))
-        ..createSync(recursive: true);
-      // 与市场安装链路落盘的 manifest 同构，避免 PluginHost 校验告警。
-      File(p.join(versionDir.path, 'manifest.json')).writeAsStringSync(
-        jsonEncode(<String, Object?>{
-          ..._manifestJson(version: version),
-          'schemaVersion': 1,
-          'apiVersion': 1,
-          'uses': <String>[],
-          'ui': 'ui.json',
-        }),
-      );
-      File(p.join(versionDir.path, 'ui.json'))
-          .writeAsStringSync(jsonEncode(_uiJson()));
-    }
-    File(p.join(data.path, 'plugins', 'installed.json'))
-      ..parent.createSync(recursive: true)
-      ..writeAsStringSync(
-        jsonEncode(<String, Object?>{
-          'schemaVersion': 1,
-          'plugins': <String, Object?>{
-            'com.example.demo': <String, Object?>{
-              'version': '1.0.0',
-              'enabled': true,
-              'source': 'market',
-              'installedAt': 1700000000000,
-              'sha256': _artifactZip().sha256,
-            },
-          },
-        }),
-      );
-
-    await tester.runAsync(() async {
-      await PluginCatalogService.instance.load(dataDirectory: data);
-    });
-    await tester.pumpWidget(_hostPanel(data, service));
-    await _pumpUntil(
-      tester,
-      () => find
-          .widgetWithText(OutlinedButton, '回退到 v0.9.0')
-          .evaluate()
-          .isNotEmpty,
-    );
-    expect(find.text('已安装 v1.0.0'), findsOneWidget);
-
-    await tester.tap(find.widgetWithText(OutlinedButton, '回退到 v0.9.0'));
-    await _pumpUntil(tester, () => find.text('回退「演示插件」').evaluate().isNotEmpty);
-    expect(find.textContaining('回退到 v0.9.0'), findsWidgets);
-
-    await tester.tap(
-      find.descendant(
-        of: find.byType(AlertDialog),
-        matching: find.widgetWithText(FilledButton, '回退'),
-      ),
-    );
-    await _pumpUntil(
-      tester,
-      () =>
-          find.widgetWithText(FilledButton, '更新到 v1.0.0').evaluate().isNotEmpty,
-    );
-
-    final installedIndex = jsonDecode(
-      File(p.join(data.path, 'plugins', 'installed.json')).readAsStringSync(),
-    ) as Map<String, Object?>;
-    final installedPlugin =
-        (installedIndex['plugins']!
-                as Map<Object?, Object?>)['com.example.demo']!
-            as Map<Object?, Object?>;
-    expect(installedPlugin['version'], '0.9.0');
-    expect(installedPlugin['source'], 'market');
-    // 回退后没有更低版本，回退入口消失，市场提示可更新。
-    expect(find.widgetWithText(OutlinedButton, '回退到 v0.9.0'), findsNothing);
-    expect(find.widgetWithText(FilledButton, '更新到 v1.0.0'), findsOneWidget);
     // 安装完成后的云端偏好同步是未 await 的后台任务，给它一点真实时间收尾。
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 100));
