@@ -313,8 +313,8 @@ class QuickToolsManagerDialog extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  '内置入口可以打开或关闭，脚本入口可以调整脚本路径、参数、工作目录、'
-                  '运行方式和完成后可打开的产物。',
+                  '固定入口（如「双屏」）始终显示且不可编辑；其它内置入口可以打开或关闭，'
+                  '脚本入口可以调整脚本路径、参数、工作目录、运行方式和完成后可打开的产物。',
                   style: TextStyle(
                     fontSize: AppTextSizes.body,
                     height: 1.5,
@@ -333,8 +333,9 @@ class QuickToolsManagerDialog extends StatelessWidget {
                             onEdit: tool.builtIn
                                 ? null
                                 : () => unawaited(_editTool(context, tool)),
-                            onDelete: () =>
-                                unawaited(_deleteTool(context, tool)),
+                            onDelete: tool.pinned
+                                ? null
+                                : () => unawaited(_deleteTool(context, tool)),
                           ),
                         ),
                       if (candidates.isNotEmpty) ...[
@@ -405,6 +406,9 @@ class QuickToolsManagerDialog extends StatelessWidget {
   }
 
   Future<void> _deleteTool(BuildContext context, QuickTool tool) async {
+    if (tool.pinned) {
+      return;
+    }
     final message = tool.builtIn
         ? '会把「${tool.label}」从顶部快捷栏移除，之后可以在「可添加的内置入口」里重新加回来。'
         : '会删除「${tool.label}」这条脚本入口，脚本文件本身不会被删除。';
@@ -453,7 +457,11 @@ class _QuickToolTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final subtitle = tool.builtIn ? '内置入口，可关闭' : tool.scriptPath;
+    final subtitle = tool.pinned
+        ? '固定入口，不可编辑或移除'
+        : tool.builtIn
+        ? '内置入口，可关闭'
+        : tool.scriptPath;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       decoration: BoxDecoration(
@@ -495,17 +503,18 @@ class _QuickToolTile extends StatelessWidget {
               onPressed: onEdit,
               icon: const Icon(Icons.edit_outlined, size: 18),
             ),
-          IconButton(
-            tooltip: tool.builtIn ? '移除' : '删除',
-            onPressed: onDelete,
-            icon: Icon(
-              tool.builtIn
-                  ? Icons.remove_circle_outline_rounded
-                  : Icons.delete_outline_rounded,
-              size: 18,
-              color: scheme.error,
+          if (!tool.pinned)
+            IconButton(
+              tooltip: tool.builtIn ? '移除' : '删除',
+              onPressed: onDelete,
+              icon: Icon(
+                tool.builtIn
+                    ? Icons.remove_circle_outline_rounded
+                    : Icons.delete_outline_rounded,
+                size: 18,
+                color: scheme.error,
+              ),
             ),
-          ),
         ],
       ),
     );

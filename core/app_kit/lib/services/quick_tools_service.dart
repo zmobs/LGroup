@@ -74,27 +74,52 @@ class QuickToolsService extends ChangeNotifier {
 
   bool get loaded => _loaded;
 
-  List<QuickTool> get tools => [
-    for (final provider in QuickToolRegistry.instance.providers)
-      if (provider.available && isBuiltInEnabled(provider.tool.id))
-        provider.tool,
-    ..._customTools,
-  ];
+  /// 固定入口（[QuickTool.pinned]）恒排在最前，其后是其它已启用的内置入口与脚本。
+  List<QuickTool> get tools {
+    final pinned = <QuickTool>[];
+    final regular = <QuickTool>[];
+    for (final provider in QuickToolRegistry.instance.providers) {
+      if (!provider.available) {
+        continue;
+      }
+      final tool = provider.tool;
+      if (tool.pinned) {
+        pinned.add(tool);
+        continue;
+      }
+      if (isBuiltInEnabled(tool.id)) {
+        regular.add(tool);
+      }
+    }
+    return [...pinned, ...regular, ..._customTools];
+  }
 
   /// 已启用、但当前不可用（如二维码插件未安装）的 provider 也返回 false。
+  ///
+  /// 固定入口不看用户配置，恒为启用（旧配置里禁用过也强制恢复显示）。
   bool isBuiltInEnabled(String id) {
     final provider = QuickToolRegistry.instance.byId(id);
     if (provider == null) {
       return false;
     }
+    if (provider.tool.pinned) {
+      return true;
+    }
     final enabled = _enabledIds;
     return enabled == null ? provider.defaultEnabled : enabled.contains(id);
   }
 
-  /// 还没加入顶部、但可以添加的内置入口。
+  /// 入口是否固定（不可禁用/编辑/移除）。
+  bool isPinnedTool(String id) =>
+      QuickToolRegistry.instance.byId(id)?.tool.pinned ?? false;
+
+  /// 还没加入顶部、但可以添加的内置入口；固定入口不进候选列表。
   List<QuickToolProvider> get availableProviders => [
     for (final provider in QuickToolRegistry.instance.providers)
-      if (provider.available && !isBuiltInEnabled(provider.tool.id)) provider,
+      if (provider.available &&
+          !provider.tool.pinned &&
+          !isBuiltInEnabled(provider.tool.id))
+        provider,
   ];
 
   List<ScriptRun> get runs => List.unmodifiable(_runs);
@@ -149,9 +174,11 @@ class QuickToolsService extends ChangeNotifier {
   }
 
   /// 打开/关闭一个已注册的内置入口；脚本入口不经过这里。
+  ///
+  /// 固定入口恒为启用，禁用请求直接忽略。
   Future<void> setBuiltInEnabled(String id, bool enabled) async {
     final provider = QuickToolRegistry.instance.byId(id);
-    if (provider == null) {
+    if (provider == null || provider.tool.pinned) {
       return;
     }
     final current = <String>{
@@ -180,7 +207,11 @@ class QuickToolsService extends ChangeNotifier {
   }
 
   Future<void> removeTool(String id) async {
-    if (QuickToolRegistry.instance.byId(id) != null) {
+    final provider = QuickToolRegistry.instance.byId(id);
+    if (provider != null) {
+      if (provider.tool.pinned) {
+        return;
+      }
       await setBuiltInEnabled(id, false);
       return;
     }

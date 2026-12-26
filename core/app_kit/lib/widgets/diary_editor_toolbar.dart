@@ -23,8 +23,8 @@ class DiaryEditorToolbar extends StatelessWidget {
     required this.defaultFontSize,
     required this.onFontSizeChanged,
     required this.onResetFontSize,
-    required this.sidePanelVisible,
-    required this.onToggleSidePanel,
+    this.sidePanelVisible = true,
+    this.onToggleSidePanel,
     this.onInsertJson,
     this.sectionHeader,
   });
@@ -40,7 +40,9 @@ class DiaryEditorToolbar extends StatelessWidget {
   final ValueChanged<int> onFontSizeChanged;
   final VoidCallback onResetFontSize;
   final bool sidePanelVisible;
-  final VoidCallback onToggleSidePanel;
+
+  /// 为 null 时不显示侧栏显隐按钮（例如日历已托管到双屏右栏）。
+  final VoidCallback? onToggleSidePanel;
   final VoidCallback? onInsertJson;
 
   /// 排在工具栏最左侧的分区标题，由日记页注入「碎片」按钮；为 null 时不显示。
@@ -217,24 +219,26 @@ class DiaryEditorToolbar extends StatelessWidget {
                           ),
                         ),
                       ),
-                      _divider(scheme),
-                      IconButton(
-                        onPressed: onToggleSidePanel,
-                        tooltip: sidePanelVisible ? '隐藏功能面板' : '展开功能面板',
-                        icon: Icon(
-                          sidePanelVisible
-                              ? Icons.view_sidebar_rounded
-                              : Icons.view_sidebar_outlined,
-                          size: 18,
+                      if (onToggleSidePanel != null) ...[
+                        _divider(scheme),
+                        IconButton(
+                          onPressed: onToggleSidePanel,
+                          tooltip: sidePanelVisible ? '隐藏功能面板' : '展开功能面板',
+                          icon: Icon(
+                            sidePanelVisible
+                                ? Icons.view_sidebar_rounded
+                                : Icons.view_sidebar_outlined,
+                            size: 18,
+                          ),
+                          color: scheme.onSurfaceVariant,
+                          visualDensity: VisualDensity.compact,
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                            minWidth: 32,
+                            minHeight: 32,
+                          ),
                         ),
-                        color: scheme.onSurfaceVariant,
-                        visualDensity: VisualDensity.compact,
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(
-                          minWidth: 32,
-                          minHeight: 32,
-                        ),
-                      ),
+                      ],
                     ],
                   ),
                 ),

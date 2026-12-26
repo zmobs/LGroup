@@ -23,6 +23,7 @@ class QuickTool {
     required this.label,
     required this.kind,
     this.builtIn = false,
+    this.pinned = false,
     this.scriptPath = '',
     this.arguments = const [],
     this.workingDirectory,
@@ -38,6 +39,11 @@ class QuickTool {
   final String label;
   final QuickToolKind kind;
   final bool builtIn;
+
+  /// 固定入口：恒排快捷栏第一个独立分组，不可禁用、编辑或移除。
+  ///
+  /// 与 [builtIn] 区分：其它内置入口仍可由用户在管理弹窗里关闭。
+  final bool pinned;
   final String scriptPath;
   final List<String> arguments;
   final String? workingDirectory;
@@ -67,6 +73,7 @@ class QuickTool {
     String? label,
     QuickToolKind? kind,
     bool? builtIn,
+    bool? pinned,
     String? scriptPath,
     List<String>? arguments,
     String? workingDirectory,
@@ -82,6 +89,7 @@ class QuickTool {
       label: label ?? this.label,
       kind: kind ?? this.kind,
       builtIn: builtIn ?? this.builtIn,
+      pinned: pinned ?? this.pinned,
       scriptPath: scriptPath ?? this.scriptPath,
       arguments: arguments ?? this.arguments,
       workingDirectory: workingDirectory ?? this.workingDirectory,

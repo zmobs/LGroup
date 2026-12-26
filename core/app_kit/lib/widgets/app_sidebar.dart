@@ -39,7 +39,7 @@ const double _groupTopGap = 4;
 /// 左侧一级导航侧栏。
 ///
 /// 结构：品牌区固定在顶部，设置入口固定在底部，中间是一级导航，
-/// 按 [kNavSectionGroups] 分组（数据 → 能力 → 内置 → 网络），组与组之间用一条
+/// 按 [kNavSectionGroups] 分组（个人数据 → 扩展能力 → 网络），组与组之间用一条
 /// 轻量文字标签隔开。默认所有入口平铺可见；若某组列入 [lockedGroups]，
 /// 该组折叠成可点击的「已锁定」组头、入口行不渲染，点击走 [onGroupUnlock]。
 /// 分身端不传这两个参数，行为与平铺时完全一致。
@@ -53,8 +53,6 @@ class AppSidebar extends StatefulWidget {
     required this.onSelected,
     this.pendingBackup = 0,
     this.trashCount = 0,
-    this.runningTasks = 0,
-    this.pendingNotices = 0,
     this.onOpenSettings,
     this.sections = kNavSections,
     this.brandLabel = 'LGroup',
@@ -68,6 +66,7 @@ class AppSidebar extends StatefulWidget {
     this.onAccountLockedSelected,
     this.onGroupUnlock,
     this.pinnedId,
+    this.rightPaneSectionId,
     this.draggableSections = false,
   });
 
@@ -76,13 +75,6 @@ class AppSidebar extends StatefulWidget {
   final ValueChanged<NavSectionId> onSelected;
   final int pendingBackup;
   final int trashCount;
-
-  /// 正在后台运行的任务数量，用于「任务」入口的徽标。
-  final int runningTasks;
-
-  /// 待确认提醒数量（外部通知 + 到点未确认的日记提醒 + 条件提醒），
-  /// 用于「提醒」入口的徽标。
-  final int pendingNotices;
   final VoidCallback? onOpenSettings;
 
   /// 导航分区，默认取全局数据源；测试可注入自定义数量。
@@ -123,6 +115,9 @@ class AppSidebar extends StatefulWidget {
   /// null 表示当前没有固定分区（单屏或右栏为空）。
   final NavSectionId? pinnedId;
 
+  /// 当前显示在右栏的分区：侧栏同步高亮，标明内容正在右屏。
+  final NavSectionId? rightPaneSectionId;
+
   /// 是否允许从侧栏拖拽分区到右屏。
   ///
   /// 只有双屏开启时主壳传 true；其它宿主（分身端、设置页）保持默认 false，
@@ -139,9 +134,10 @@ class AppSidebar extends StatefulWidget {
 class _AppSidebarState extends State<AppSidebar> {
   int _badgeFor(NavSection section) {
     return switch (section.badge) {
-      NavBadgeKind.runningTasks => widget.runningTasks,
+      // 提醒与任务中心常驻顶部栏，不走侧栏徽标；若被测试注入到侧栏也返回 0。
+      NavBadgeKind.runningTasks => 0,
       NavBadgeKind.pendingBackup => widget.pendingBackup,
-      NavBadgeKind.pendingNotices => widget.pendingNotices,
+      NavBadgeKind.pendingNotices => 0,
       NavBadgeKind.none => 0,
     };
   }
@@ -261,10 +257,13 @@ class _AppSidebarState extends State<AppSidebar> {
   Widget _buildRow(NavSection section, double height) {
     final pinned = section.id == widget.pinnedId;
     final accountLocked = widget.accountLockedSections.contains(section.id);
+    final rightActive =
+        section.id == widget.rightPaneSectionId &&
+        section.id != widget.selectedId;
     return _NavRow(
       section: section,
       height: height,
-      selected: section.id == widget.selectedId,
+      selected: section.id == widget.selectedId || rightActive,
       badge: _badgeFor(section),
       showRecoveryDot: _hasRecoveryDot(section),
       pinned: pinned,
@@ -467,7 +466,9 @@ class _NavRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final color = pinned || accountLocked
+    final color = pinned
+        ? scheme.outline
+        : accountLocked
         ? scheme.outline
         : (selected ? scheme.primary : scheme.onSurfaceVariant);
 

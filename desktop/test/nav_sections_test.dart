@@ -7,15 +7,24 @@ import 'package:flutter_test/flutter_test.dart';
 /// 没有遗漏，也没有被应用到错误的分区上——历史上顺序调整时角标错位过一次。
 void main() {
   test('每个分区 id 唯一且覆盖全部 NavSectionId', () {
-    final ids = kNavSections.map((section) => section.id).toList();
+    final ids = kAllNavSections.map((section) => section.id).toList();
 
     expect(ids.toSet(), hasLength(ids.length), reason: '分区 id 不能重复');
     expect(ids.toSet(), NavSectionId.values.toSet(), reason: '每个 id 都要有对应分区');
-    expect(kNavSections, hasLength(NavSectionId.values.length));
+    expect(kAllNavSections, hasLength(NavSectionId.values.length));
+    // 顶部栏常驻分区不进侧栏，避免同一个入口出现两次。
+    final sidebarIds = kNavSections.map((section) => section.id).toSet();
+    for (final section in kTopBarSections) {
+      expect(
+        sidebarIds.contains(section.id),
+        isFalse,
+        reason: '${section.id} 不应在侧栏',
+      );
+    }
   });
 
   test('分区 id、标题与解锁规则保持对应', () {
-    final byId = {for (final section in kNavSections) section.id: section};
+    final byId = {for (final section in kAllNavSections) section.id: section};
 
     expect(byId[NavSectionId.diary]!.title, '日记');
     expect(byId[NavSectionId.projects]!.title, '工程');
@@ -28,7 +37,7 @@ void main() {
     expect(byId[NavSectionId.services]!.title, '服务');
     expect(byId[NavSectionId.tasks]!.title, '任务中心');
     expect(byId[NavSectionId.backup]!.title, '备份');
-    expect(byId[NavSectionId.dashboard]!.title, '数据大盘');
+    expect(byId[NavSectionId.dashboard]!.title, '千里眼');
     expect(byId[NavSectionId.reminders]!.title, '提醒');
     expect(byId[NavSectionId.terminalPlatforms]!.title, '分身');
     expect(byId[NavSectionId.cloud]!.title, '智能对话');
@@ -48,6 +57,7 @@ void main() {
       NavSectionId.music,
       NavSectionId.library,
       NavSectionId.backup,
+      NavSectionId.files,
     });
 
     // 网络模块改成「先登录账号」：登录入口是左下角账号按钮弹出的对话框，
@@ -65,36 +75,30 @@ void main() {
     });
   });
 
-  test('分区按数据、扩展能力、内置、网络四组归类', () {
+  test('分区按个人数据、扩展能力、网络三组归类', () {
     final byId = {for (final section in kNavSections) section.id: section};
 
+    // 个人数据 = 本机私有内容（整组受保险箱门禁）：文件阅读随数据组统一解锁。
     for (final id in <NavSectionId>[
       NavSectionId.diary,
       NavSectionId.vault,
       NavSectionId.music,
       NavSectionId.library,
       NavSectionId.backup,
+      NavSectionId.files,
     ]) {
       expect(byId[id]!.group, NavSectionGroup.data, reason: '$id 应归数据');
     }
-    // 扩展能力 = 随账号走的内容：工程、插件、应用 + 提醒 + 终端。
+    // 扩展能力 = 随账号走的内容：工程、插件、应用、服务、终端与千里眼。
     for (final id in <NavSectionId>[
       NavSectionId.projects,
       NavSectionId.plugins,
       NavSectionId.apps,
       NavSectionId.services,
-      NavSectionId.reminders,
       NavSectionId.terminalPlatforms,
+      NavSectionId.dashboard,
     ]) {
       expect(byId[id]!.group, NavSectionGroup.capability, reason: '$id 应归能力');
-    }
-    // 内置模块 = 随程序自带、不随账号走：任务中心、数据大盘、文件。
-    for (final id in <NavSectionId>[
-      NavSectionId.tasks,
-      NavSectionId.dashboard,
-      NavSectionId.files,
-    ]) {
-      expect(byId[id]!.group, NavSectionGroup.builtin, reason: '$id 应归内置');
     }
     for (final id in <NavSectionId>[
       NavSectionId.cloud,
@@ -108,12 +112,10 @@ void main() {
     expect(kNavSectionGroups, <NavSectionGroup>[
       NavSectionGroup.data,
       NavSectionGroup.capability,
-      NavSectionGroup.builtin,
       NavSectionGroup.terminal,
     ]);
     expect(NavSectionGroup.data.label, '个人数据');
     expect(NavSectionGroup.capability.label, '扩展能力');
-    expect(NavSectionGroup.builtin.label, '内置模块');
     expect(NavSectionGroup.terminal.label, '网络');
   });
 
@@ -123,7 +125,6 @@ void main() {
     expect(NavSectionGroup.data.requiresUnlock, isTrue);
     for (final group in <NavSectionGroup>[
       NavSectionGroup.capability,
-      NavSectionGroup.builtin,
       NavSectionGroup.terminal,
     ]) {
       expect(group.requiresUnlock, isFalse, reason: '${group.label} 不应需要解锁');
@@ -154,7 +155,6 @@ void main() {
     expect(NavSectionGroup.data.landing, NavSectionGroupLanding.unlock);
     for (final group in <NavSectionGroup>[
       NavSectionGroup.capability,
-      NavSectionGroup.builtin,
       NavSectionGroup.terminal,
     ]) {
       expect(
@@ -178,6 +178,38 @@ void main() {
     expect(kNavSections.map((section) => section.title), isNot(contains('账号')));
   });
 
+  test('智能对话默认落右屏可移左屏，其余分区默认左屏', () {
+    final byId = {for (final section in kAllNavSections) section.id: section};
+
+    for (final id in <NavSectionId>[
+      NavSectionId.cloud,
+      NavSectionId.satelliteDialog,
+    ]) {
+      expect(
+        byId[id]!.placement,
+        PanePlacement.right,
+        reason: '${byId[id]!.title} 默认落右屏',
+      );
+      expect(
+        byId[id]!.movableBetweenPanes,
+        isTrue,
+        reason: '${byId[id]!.title} 允许移到左屏',
+      );
+    }
+    for (final section in kAllNavSections) {
+      if (section.id == NavSectionId.cloud ||
+          section.id == NavSectionId.satelliteDialog) {
+        continue;
+      }
+      expect(
+        section.placement,
+        PanePlacement.left,
+        reason: '${section.title} 默认单屏落左栏',
+      );
+      expect(section.movableBetweenPanes, isFalse);
+    }
+  });
+
   test('协作主题不再是导航分区', () {
     expect(
       kNavSections.map((section) => section.title),
@@ -188,7 +220,7 @@ void main() {
 
   test('角标只挂在对应分区上', () {
     final badges = {
-      for (final section in kNavSections) section.id: section.badge,
+      for (final section in kAllNavSections) section.id: section.badge,
     };
 
     expect(badges[NavSectionId.tasks], NavBadgeKind.runningTasks);
@@ -223,12 +255,38 @@ void main() {
     }
   });
 
-  test('提醒归扩展能力组，数据大盘归内置组', () {
-    final byId = {for (final section in kNavSections) section.id: section};
-    expect(byId[NavSectionId.reminders]?.title, '提醒');
-    expect(byId[NavSectionId.reminders]?.group, NavSectionGroup.capability);
-    expect(byId[NavSectionId.dashboard]?.title, '数据大盘');
-    expect(byId[NavSectionId.dashboard]?.group, NavSectionGroup.builtin);
+  test('提醒与任务中心常驻顶部栏，千里眼归扩展能力组', () {
+    final sidebarById = {
+      for (final section in kNavSections) section.id: section,
+    };
+    final topBarById = {
+      for (final section in kTopBarSections) section.id: section,
+    };
+    expect(topBarById.keys, <NavSectionId>[
+      NavSectionId.reminders,
+      NavSectionId.tasks,
+    ]);
+    expect(topBarById[NavSectionId.reminders]!.title, '提醒');
+    expect(topBarById[NavSectionId.tasks]!.title, '任务中心');
+    expect(topBarById[NavSectionId.reminders]!.group, isNull);
+    expect(topBarById[NavSectionId.tasks]!.group, isNull);
+    expect(sidebarById.containsKey(NavSectionId.reminders), isFalse);
+    expect(sidebarById.containsKey(NavSectionId.tasks), isFalse);
+    expect(sidebarById[NavSectionId.dashboard]!.title, '千里眼');
+    expect(
+      sidebarById[NavSectionId.dashboard]!.group,
+      NavSectionGroup.capability,
+    );
+    // 顶部栏入口与侧栏共用同一份 NavSection 对象。
+    for (final section in kTopBarSections) {
+      expect(
+        identical(
+          section,
+          kAllNavSections.firstWhere((s) => s.id == section.id),
+        ),
+        isTrue,
+      );
+    }
     expect(
       kSatelliteNavSections.map((section) => section.id),
       isNot(contains(NavSectionId.reminders)),
@@ -236,6 +294,10 @@ void main() {
     expect(
       kSatelliteNavSections.map((section) => section.id),
       isNot(contains(NavSectionId.dashboard)),
+    );
+    expect(
+      kSatelliteNavSections.map((section) => section.id),
+      isNot(contains(NavSectionId.tasks)),
     );
   });
 }

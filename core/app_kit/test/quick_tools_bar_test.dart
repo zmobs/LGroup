@@ -1,0 +1,132 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lgroup_app_kit/core/status_light.dart';
+import 'package:lgroup_app_kit/models/quick_tool.dart';
+import 'package:lgroup_app_kit/widgets/quick_tools_bar.dart';
+
+Color _green(ColorScheme scheme) => scheme.primary;
+
+void main() {
+  testWidgets('顶部栏右侧把内置功能入口与状态灯分两组渲染', (tester) async {
+    var reminderClicks = 0;
+    var taskClicks = 0;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: QuickToolsBar(
+            tools: const [],
+            runningCount: 0,
+            onToolTap: (_) {},
+            onOpenRuns: () {},
+            moduleEntries: [
+              TopBarModuleEntry(
+                key: const ValueKey('top-bar-reminders'),
+                icon: Icons.notifications_none_rounded,
+                label: '提醒',
+                count: 2,
+                highlight: true,
+                tooltip: '2 条提醒待确认，点击查看',
+                onClick: () => reminderClicks++,
+              ),
+              TopBarModuleEntry(
+                key: const ValueKey('top-bar-tasks'),
+                icon: Icons.task_alt_outlined,
+                label: '任务中心',
+                count: 1,
+                busy: true,
+                tooltip: '1 个任务运行中，点击查看',
+                onClick: () => taskClicks++,
+              ),
+            ],
+            statusLights: const <Widget>[
+              StatusLight(label: 'LLM', dotColor: _green),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(find.text('提醒'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
+    expect(find.text('任务中心'), findsOneWidget);
+    expect(find.text('1'), findsOneWidget);
+    expect(find.text('LLM'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('top-bar-reminders')));
+    await tester.tap(find.byKey(const ValueKey('top-bar-tasks')));
+    await tester.pump();
+    expect(reminderClicks, 1);
+    expect(taskClicks, 1);
+  });
+
+  testWidgets('固定入口单独成组排在最前，与普通入口用分隔线隔开', (tester) async {
+    const pinned = QuickTool(
+      id: 'builtin_dual_screen',
+      iconKey: 'split',
+      label: '双屏',
+      kind: QuickToolKind.dualScreen,
+      builtIn: true,
+      pinned: true,
+    );
+    const regular = QuickTool(
+      id: 'builtin_open_file',
+      iconKey: 'file',
+      label: '打开文件',
+      kind: QuickToolKind.openFile,
+      builtIn: true,
+    );
+
+    // 即使列表顺序把普通项放前面，渲染时固定项也必须排最前。
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: QuickToolsBar(
+            tools: const <QuickTool>[regular, pinned],
+            runningCount: 0,
+            onToolTap: (_) {},
+            onOpenRuns: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(
+      find.byKey(const ValueKey('quick-tools-pinned-divider')),
+      findsOneWidget,
+    );
+    expect(
+      tester.getTopLeft(find.byTooltip('双屏')).dx,
+      lessThan(tester.getTopLeft(find.byTooltip('打开文件')).dx),
+    );
+  });
+
+  testWidgets('只有普通入口时不画固定分组分隔线', (tester) async {
+    const regular = QuickTool(
+      id: 'builtin_open_file',
+      iconKey: 'file',
+      label: '打开文件',
+      kind: QuickToolKind.openFile,
+      builtIn: true,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: QuickToolsBar(
+            tools: const <QuickTool>[regular],
+            runningCount: 0,
+            onToolTap: (_) {},
+            onOpenRuns: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('quick-tools-pinned-divider')),
+      findsNothing,
+    );
+  });
+}

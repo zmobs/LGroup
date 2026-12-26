@@ -22,6 +22,7 @@ import 'package:lgroup_app_kit/data/app_config.dart';
 import 'package:lgroup_app_kit/data/diary_meta_database.dart';
 import 'package:lgroup_app_kit/models/diary_reminder.dart';
 import 'package:lgroup_app_kit/models/music_track.dart';
+import 'package:lgroup_app_kit/models/pane_item.dart';
 import 'package:lgroup_app_kit/models/quick_tool.dart';
 import 'package:lgroup_app_kit/services/library_service.dart';
 import 'package:lgroup_app_kit/services/apps/app_manager_service.dart';
@@ -63,15 +64,17 @@ import 'package:lgroup_app_kit/services/single_instance_service.dart';
 import 'package:lgroup_app_kit/services/tray_service.dart';
 import 'package:lgroup_app_kit/widgets/app_sidebar.dart';
 import 'package:lgroup_app_kit/widgets/compact_main_header.dart';
+import 'package:lgroup_app_kit/widgets/diary_calendar_controller.dart';
+import 'package:lgroup_app_kit/widgets/diary_side_panel.dart';
 import 'package:lgroup_app_kit/widgets/dual_pane_frame.dart';
 import 'package:lgroup_app_kit/widgets/file_viewer_panel.dart';
 import 'package:lgroup_app_kit/widgets/home_status_lights.dart';
+import 'package:lgroup_app_kit/widgets/js_console_panel.dart';
 import 'package:lgroup_app_kit/widgets/locked_section_panel.dart';
 import 'package:lgroup_app_kit/widgets/project_drop_overlay.dart';
 import 'package:lgroup_app_kit/widgets/quick_tool_log_dialog.dart';
 import 'package:lgroup_app_kit/widgets/quick_tools_bar.dart';
 import 'package:lgroup_app_kit/widgets/quick_tools_dialogs.dart';
-import 'package:lgroup_app_kit/widgets/terminal_dock.dart';
 import 'package:lgroup_app_kit/widgets/vault_share_banner.dart';
 import 'package:lgroup_app_kit/widgets/workspace_scope.dart';
 import 'package:lgroup_app_kit/widgets/workspace_view.dart';
@@ -111,27 +114,32 @@ class HomeShell extends StatefulWidget {
 }
 
 class _HomeShellState extends State<HomeShell> {
-  static const double _mainMinHeight = 44;
   static const double _mainCompactThreshold = 120;
   static const double _mainMinLayoutHeight = 320;
-  static const double _dockMinHeight = 160;
 
   int _selectedIndex = 0;
   bool _dragging = false;
-  bool _consoleOpen = false;
 
-  /// 应用级双屏：左栏继续切换分区，右栏固定一个分区。
-  bool _dualMode = false;
-  NavSectionId? _pinnedSection;
+  /// 应用级双屏默认开启：左栏切换分区，右栏是单槽（后开覆盖）。
+  bool _dualMode = true;
+
+  /// 右栏槽位当前内容；null 表示右栏空态。默认落到日记日历（首页默认是日记，
+  /// 未解锁时整页被解锁落地页替换，右栏不会提前露出）。
+  PaneItem? _rightItem = const DiaryCalendarPaneItem();
+
+  /// 本次会话中被用户主动移到左屏的分区（覆盖默认落右屏）。
+  final Set<NavSectionId> _leftDockedSections = <NavSectionId>{};
+
+  /// 双屏右栏日历的数据桥：日记页写入、右栏渲染。
+  final DiaryCalendarController _diaryCalendar = DiaryCalendarController();
 
   /// 固定「当前分区」时左栏回退到上一次选中的分区。
   int _previousSectionIndex = 0;
 
-  /// 主区宽度低于此值时右栏暂时隐藏（双屏状态保留，拉宽自动恢复）。
+  /// 主区宽度低于此值时右栏暂时隐藏（双屏状态与右栏内容保留，拉宽自动恢复）。
   /// 开启双屏与右栏可见性共用窗口宽度阈值，保证侧栏置灰与渲染两端一致。
   static const double _dualMinWindowWidth = 1100;
 
-  final ValueNotifier<double> _dockHeight = ValueNotifier<double>(320);
   final WorkspaceController _workspace = WorkspaceController();
 
   /// 已经访问过的分区。未访问的分区在 IndexedStack 里只放占位，避免启动时
@@ -209,7 +217,7 @@ class _HomeShellState extends State<HomeShell> {
     if (_unlocked) {
       return null;
     }
-    final group = kNavSections[_selectedIndex].group;
+    final group = kAllNavSections[_selectedIndex].group;
     if (group != null && group.landing == NavSectionGroupLanding.unlock) {
       return group;
     }
@@ -252,12 +260,13 @@ class _HomeShellState extends State<HomeShell> {
       return;
     }
     // 退出登录后不能再停在需要账号的分区（分身/云端等），回到本地分区。
-    final current = kNavSections[_selectedIndex];
-    final pinned = _pinnedSection;
-    final pinnedLocked =
-        pinned != null && kNavSections[_sectionIndex(pinned)].requiresAccount;
-    if (pinnedLocked) {
-      setState(() => _pinnedSection = null);
+    final current = kAllNavSections[_selectedIndex];
+    final rightSection = _rightPaneSectionId;
+    final rightLocked =
+        rightSection != null &&
+        kAllNavSections[_sectionIndex(rightSection)].requiresAccount;
+    if (rightLocked) {
+      setState(() => _rightItem = null);
     }
     if (current.requiresAccount) {
       final fallback = _sectionIndex(NavSectionId.dashboard);
@@ -268,7 +277,7 @@ class _HomeShellState extends State<HomeShell> {
           _visitedSections.add(NavSectionId.dashboard);
         });
       }
-    } else if (pinnedLocked && mounted) {
+    } else if (rightLocked && mounted) {
       setState(() {});
     }
   }
@@ -340,7 +349,7 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void initState() {
     super.initState();
-    _visitedSections.add(kNavSections[_selectedIndex].id);
+    _visitedSections.add(kAllNavSections[_selectedIndex].id);
     _unregisterFlush = UnsavedChangesGuard.register(_flushUnsavedEditors);
     _quickTools.onRunFinalized = _handleRunFinalized;
     _workspace.addListener(_handleWorkspaceChanged);
@@ -415,7 +424,7 @@ class _HomeShellState extends State<HomeShell> {
       return;
     }
     // 日记已经固定在右栏时不再把左栏切走，否则同一分区会在两栏重复挂载。
-    if (_dualPaneShown && _pinnedSection == NavSectionId.diary) {
+    if (_dualPaneShown && _rightPaneSectionId == NavSectionId.diary) {
       return;
     }
     _previousSectionIndex = _selectedIndex;
@@ -584,7 +593,7 @@ class _HomeShellState extends State<HomeShell> {
     if (_ownsDiaryMetaDatabase) {
       unawaited(_diaryMetaDatabase.close());
     }
-    _dockHeight.dispose();
+    _diaryCalendar.dispose();
     _jsConsole.dispose();
     _accountListener?.removeListener(_handleAccountConnectionChanged);
     _accountListener?.attachChat(null);
@@ -600,10 +609,10 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   /// 当前分区。跨模块跳转一律用 id，不再写死数字下标。
-  NavSectionId get _selectedSection => kNavSections[_selectedIndex].id;
+  NavSectionId get _selectedSection => kAllNavSections[_selectedIndex].id;
 
   int _sectionIndex(NavSectionId id) =>
-      kNavSections.indexWhere((section) => section.id == id);
+      kAllNavSections.indexWhere((section) => section.id == id);
 
   static const List<LogicalKeyboardKey> _sectionShortcutDigits =
       <LogicalKeyboardKey>[
@@ -652,33 +661,68 @@ class _HomeShellState extends State<HomeShell> {
       return;
     }
     _visitedSections.add(NavSectionId.diary);
-    if (_dualPaneShown && _pinnedSection == NavSectionId.diary) {
+    if (_dualPaneShown && _rightPaneSectionId == NavSectionId.diary) {
       return;
     }
     _previousSectionIndex = _selectedIndex;
-    setState(() => _selectedIndex = _sectionIndex(NavSectionId.diary));
+    setState(() {
+      _selectedIndex = _sectionIndex(NavSectionId.diary);
+      if (_dualMode) {
+        _rightItem = const DiaryCalendarPaneItem();
+      }
+    });
   }
 
-  /// 切换分区。侧栏、快捷键、快捷工具都只传 [NavSectionId]，下标只在
-  /// 这里从 [kNavSections] 现算一次。
+  /// 切换分区。侧栏、顶部栏、快捷键、快捷工具都只传 [NavSectionId]，下标只在
+  /// 这里从 [kAllNavSections] 现算一次。
   Future<void> _selectSection(NavSectionId id) async {
     final index = _sectionIndex(id);
     if (index < 0) {
       return;
     }
-    if (_dualPaneShown && _pinnedSection == id) {
-      _showMessage('「${kNavSections[index].title}」已固定在右侧，先取消固定再切换');
+    final section = kAllNavSections[index];
+    if (_dualPaneShown && _rightPaneSectionId == id) {
+      // 手动固定到右栏的分区保持旧提示；默认落右屏的分区再点视为已打开。
+      if (section.placement == PanePlacement.left) {
+        _showMessage('「${section.title}」已固定在右侧，先取消固定再切换');
+      }
       return;
     }
-    if (_selectedIndex == index) {
+    final opensInRight =
+        section.placement == PanePlacement.right &&
+        _dualPaneShown &&
+        !_leftDockedSections.contains(id);
+    if (!opensInRight && _selectedIndex == index) {
+      // 已在左栏时再次点日记：把右栏内容换回日记日历（后开覆盖）。
+      if (id == NavSectionId.diary && _dualMode) {
+        setState(() => _rightItem = const DiaryCalendarPaneItem());
+      }
       return;
     }
     if (!await _ensureSectionAccess(id) || !mounted) {
       return;
     }
+    if (opensInRight) {
+      _visitedSections.add(id);
+      setState(() {
+        _rightItem = SectionPaneItem(id);
+        _leftDockedSections.remove(id);
+      });
+      _stopHiddenPluginRuntime();
+      return;
+    }
+    final previousSection = _selectedSection;
     _previousSectionIndex = _selectedIndex;
     _visitedSections.add(id);
-    setState(() => _selectedIndex = index);
+    setState(() {
+      _selectedIndex = index;
+      if (id == NavSectionId.diary && _dualMode) {
+        _rightItem = const DiaryCalendarPaneItem();
+      } else if (previousSection == NavSectionId.diary &&
+          _rightItem is DiaryCalendarPaneItem) {
+        _rightItem = null;
+      }
+    });
     _stopHiddenPluginRuntime();
   }
 
@@ -688,7 +732,7 @@ class _HomeShellState extends State<HomeShell> {
     if (index < 0) {
       return false;
     }
-    final section = kNavSections[index];
+    final section = kAllNavSections[index];
     if (section.requiresUnlock && !_unlocked) {
       final unlocked = await _requestUnlock();
       if (!unlocked || !mounted) {
@@ -712,7 +756,7 @@ class _HomeShellState extends State<HomeShell> {
   void _stopHiddenPluginRuntime() {
     final pluginVisible =
         _selectedSection == NavSectionId.plugins ||
-        _pinnedSection == NavSectionId.plugins;
+        _rightPaneSectionId == NavSectionId.plugins;
     if (pluginVisible) {
       return;
     }
@@ -810,19 +854,10 @@ class _HomeShellState extends State<HomeShell> {
 
   Widget _buildSidebar() {
     final service = _deps.backupService;
-    final tasks = TaskCenterService.instance;
-    final reminders = _deps.diaryReminders;
-    final attention = _deps.attentionDelivery;
     void onSelected(NavSectionId id) => unawaited(_selectSection(id));
 
     return ListenableBuilder(
-      listenable: Listenable.merge(<Listenable?>[
-        service,
-        tasks,
-        reminders,
-        attention,
-        _account,
-      ]),
+      listenable: Listenable.merge(<Listenable?>[service, _account]),
       builder: (context, _) {
         return AppSidebar(
           selectedId: _selectedSection,
@@ -843,17 +878,13 @@ class _HomeShellState extends State<HomeShell> {
           onGroupUnlock: (group) => unawaited(_unlockFromSidebar(group)),
           pendingBackup: service?.pendingCount ?? 0,
           trashCount: service?.trashCount ?? 0,
-          runningTasks: tasks.runningCount,
-          // 与托盘角标同一口径：待确认通知 + 到点未确认 + 条件提醒待确认。
-          pendingNotices:
-              (reminders?.unconfirmedCount ?? 0) +
-              (attention?.pendingCount ?? 0),
           onOpenSettings: _openSettings,
           accountLabel: _account?.user?.email ?? '',
           accountName: _account?.user?.displayName ?? '',
           accountAvatar: _account?.user?.avatar ?? '',
           accountSignedIn: _signedIn,
-          pinnedId: _dualPaneShown ? _pinnedSection : null,
+          pinnedId: _dualPaneShown ? _rightPaneSectionId : null,
+          rightPaneSectionId: _dualPaneShown ? _rightPaneSectionId : null,
           draggableSections: _dualPaneShown,
           onOpenAccount: _account == null
               ? null
@@ -917,12 +948,12 @@ class _HomeShellState extends State<HomeShell> {
     if (landingGroup != null) {
       return _buildCompactLandingHeader(landingGroup);
     }
-    final index = _selectedIndex >= 0 && _selectedIndex < kNavSections.length
+    final index = _selectedIndex >= 0 && _selectedIndex < kAllNavSections.length
         ? _selectedIndex
         : 0;
     return CompactMainHeader(
       workspace: _workspace,
-      section: kNavSections[index],
+      section: kAllNavSections[index],
       isDiary: _selectedSection == NavSectionId.diary && _unlocked,
     );
   }
@@ -963,21 +994,23 @@ class _HomeShellState extends State<HomeShell> {
       return _buildGroupLandingPage(landingGroup);
     }
     // 双屏是否实际可见只看窗口宽度，与侧栏置灰、切分区守卫保持同一口径；
-    // 窗口太窄时右栏隐藏、被固定的分区回到左栏正常渲染。
+    // 窗口太窄时右栏隐藏，右栏内容保留，主区顶部用常驻提示条告知。
     final showRight = _dualPaneShown;
-    final pinned = showRight ? _pinnedSection : null;
-    // IndexedStack 的子项数量保持不变：被固定的分区换成占位，只在右栏挂载
-    // 一份，避免同一页面两套状态、重复跑连接与扫描。
+    final rightSectionId = showRight && _rightItem is SectionPaneItem
+        ? (_rightItem as SectionPaneItem).sectionId
+        : null;
+    // IndexedStack 的子项数量保持不变：右栏正在显示的分区换成占位，只在右栏
+    // 挂载一份，避免同一页面两套状态、重复跑连接与扫描。
     final left = IndexedStack(
       index: _selectedIndex,
       children: [
-        for (var index = 0; index < kNavSections.length; index++)
-          if (!_visitedSections.contains(kNavSections[index].id) ||
-              kNavSections[index].id == pinned)
+        for (var index = 0; index < kAllNavSections.length; index++)
+          if (!_visitedSections.contains(kAllNavSections[index].id) ||
+              kAllNavSections[index].id == rightSectionId)
             const SizedBox.shrink()
           else
             _buildSectionPage(
-              kNavSections[index],
+              kAllNavSections[index],
               active: index == _selectedIndex,
             ),
       ],
@@ -989,14 +1022,38 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
+  /// 右栏正在显示的分区 id；右栏不是分区页时为 null。
+  NavSectionId? get _rightPaneSectionId {
+    final item = _rightItem;
+    return item is SectionPaneItem ? item.sectionId : null;
+  }
+
+  /// 右栏日历是否由当前日记页托管（双屏可见且右栏是日记日历）。
+  bool get _calendarHostedExternally =>
+      _dualPaneShown && _rightItem is DiaryCalendarPaneItem;
+
   /// 双屏右栏当前是否可见：窗口够宽且已开启双屏。
   bool get _dualPaneShown =>
       _dualMode && MediaQuery.sizeOf(context).width >= _dualMinWindowWidth;
 
-  /// 右栏：可拖入分区的固定屏。空态给拖拽提示与「固定当前分区」兜底。
+  /// 双屏开启、窗口太窄导致右栏被折叠、且折叠内容不是日记日历（日记日历会
+  /// 回到页内面板，不需要提示条）。
+  bool get _rightPaneCollapsed =>
+      _dualMode &&
+      !_dualPaneShown &&
+      _rightItem != null &&
+      _rightItem is! DiaryCalendarPaneItem;
+
+  String _rightItemTitle(PaneItem item) => switch (item) {
+    SectionPaneItem(:final sectionId) => navSectionFor(sectionId).title,
+    DiaryCalendarPaneItem() => '日记日历',
+    JsConsolePaneItem() => 'JS 控制台',
+  };
+
+  /// 右栏：单槽内容区，可拖入分区覆盖当前内容。空态给拖拽提示与兜底按钮。
   Widget _buildDualRightPane() {
     final scheme = Theme.of(context).colorScheme;
-    final pinned = _pinnedSection;
+    final item = _rightItem;
     return DragTarget<NavSectionId>(
       onWillAcceptWithDetails: (_) => true,
       onAcceptWithDetails: (details) => unawaited(_pinSection(details.data)),
@@ -1009,11 +1066,81 @@ class _HomeShellState extends State<HomeShell> {
                 ? Border.all(color: scheme.primary, width: 1.5)
                 : null,
           ),
-          child: pinned == null
+          child: item == null
               ? _buildDualEmptyState()
-              : _buildDualPinnedPane(pinned),
+              : _buildRightPaneItem(item),
         );
       },
+    );
+  }
+
+  Widget _buildRightPaneItem(PaneItem item) {
+    return switch (item) {
+      SectionPaneItem(:final sectionId) => _buildDualPinnedPane(sectionId),
+      DiaryCalendarPaneItem() => _buildDiaryCalendarPane(),
+      JsConsolePaneItem() => _buildJsConsolePane(),
+    };
+  }
+
+  /// 右栏统一外壳：标题栏（图标 + 标题 + 追加动作 + 关闭 + 退出双屏）与内容区。
+  Widget _buildRightPaneShell({
+    required IconData icon,
+    required String title,
+    required String closeTooltip,
+    required Widget child,
+    List<Widget> actions = const <Widget>[],
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      children: [
+        Container(
+          height: 40,
+          padding: const EdgeInsets.only(left: 12, right: 4),
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerLow,
+            border: Border(
+              bottom: BorderSide(
+                color: scheme.outlineVariant.withValues(alpha: 0.45),
+              ),
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(icon, size: 16, color: scheme.primary),
+              const AppGap.sm(),
+              Expanded(
+                child: Text(
+                  title,
+                  key: const ValueKey('dual-pane-title'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: AppTextSizes.small,
+                    fontWeight: FontWeight.w700,
+                    color: scheme.onSurface,
+                  ),
+                ),
+              ),
+              for (final action in actions) action,
+              IconButton(
+                tooltip: closeTooltip,
+                iconSize: 17,
+                visualDensity: VisualDensity.compact,
+                onPressed: _closeRightPane,
+                icon: const Icon(Icons.close_rounded),
+              ),
+              IconButton(
+                tooltip: '退出双屏',
+                iconSize: 17,
+                visualDensity: VisualDensity.compact,
+                onPressed: _exitDualScreen,
+                icon: const Icon(Icons.close_fullscreen_rounded),
+              ),
+            ],
+          ),
+        ),
+        Expanded(child: child),
+      ],
     );
   }
 
@@ -1053,61 +1180,134 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   Widget _buildDualPinnedPane(NavSectionId pinned) {
-    final scheme = Theme.of(context).colorScheme;
     final index = _sectionIndex(pinned);
     if (index < 0) {
       return const SizedBox.shrink();
     }
-    final section = kNavSections[index];
-    return Column(
-      children: [
-        Container(
-          height: 40,
-          padding: const EdgeInsets.only(left: 12, right: 4),
-          decoration: BoxDecoration(
-            color: scheme.surfaceContainerLow,
-            border: Border(
-              bottom: BorderSide(
-                color: scheme.outlineVariant.withValues(alpha: 0.45),
+    final section = kAllNavSections[index];
+    return _buildRightPaneShell(
+      icon: section.filledIcon,
+      title: section.title,
+      closeTooltip: section.placement == PanePlacement.left ? '取消固定' : '关闭',
+      actions: <Widget>[
+        if (section.movableBetweenPanes)
+          IconButton(
+            key: const ValueKey('dual-pane-move-left'),
+            tooltip: '移到左屏',
+            iconSize: 17,
+            visualDensity: VisualDensity.compact,
+            onPressed: () => _moveSectionToLeft(pinned),
+            icon: const Icon(Icons.keyboard_tab_rounded),
+          ),
+      ],
+      child: _buildSectionPage(section, active: true),
+    );
+  }
+
+  /// 右栏日历：数据来自日记页同步的 [DiaryCalendarController]。
+  Widget _buildDiaryCalendarPane() {
+    return _buildRightPaneShell(
+      icon: Icons.calendar_month_rounded,
+      title: '日历',
+      closeTooltip: '关闭',
+      child: ListenableBuilder(
+        listenable: _diaryCalendar,
+        builder: (context, _) {
+          final state = _diaryCalendar.state;
+          if (state == null) {
+            return Center(
+              key: const ValueKey('diary-calendar-empty'),
+              child: Text(
+                '日历加载中…',
+                style: TextStyle(
+                  fontSize: AppTextSizes.small,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            );
+          }
+          return Padding(
+            key: const ValueKey('diary-calendar-pane'),
+            padding: const EdgeInsets.all(AppSpacing.md),
+            child: DiarySidePanel(
+              month: state.month,
+              selectedDate: state.selectedDate,
+              today: state.today,
+              entryDates: state.entryDates,
+              reminderDates: state.reminderDates,
+              busy: state.busy,
+              loading: state.loading,
+              onGoToday: state.onGoToday,
+              onSelectDate: state.onSelectDate,
+              onPreviousMonth: state.onPreviousMonth,
+              onNextMonth: state.onNextMonth,
+              onAddFiles: state.onAddFiles,
+              libraryReferences: state.libraryReferences,
+              onOpenLibraryReference: state.onOpenLibraryReference,
+              onRemoveLibraryReference: state.onRemoveLibraryReference,
+              onPickFromLibrary: state.onPickFromLibrary,
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  /// 右栏 JS 控制台：接管原底部 dock 的能力，关闭即清空右栏内容。
+  Widget _buildJsConsolePane() {
+    return _buildRightPaneShell(
+      icon: Icons.terminal_rounded,
+      title: 'JS 控制台',
+      closeTooltip: '关闭',
+      child: JsConsolePanel(
+        service: _jsConsole,
+        onClose: _closeRightPane,
+        showHeader: false,
+      ),
+    );
+  }
+
+  /// 被动折叠提示条：窗口太窄收起了右栏，但内容仍保留，拉宽自动恢复。
+  Widget _buildRightCollapsedBanner() {
+    final scheme = Theme.of(context).colorScheme;
+    final item = _rightItem;
+    if (item == null) {
+      return const SizedBox.shrink();
+    }
+    final title = _rightItemTitle(item);
+    return Container(
+      key: const ValueKey('dual-pane-collapsed-banner'),
+      padding: const EdgeInsets.only(left: 12, right: 6),
+      decoration: BoxDecoration(
+        color: scheme.secondaryContainer.withValues(alpha: 0.55),
+        border: Border(
+          bottom: BorderSide(
+            color: scheme.outlineVariant.withValues(alpha: 0.4),
+          ),
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.view_sidebar_outlined, size: 15, color: scheme.primary),
+          const AppGap.sm(),
+          Expanded(
+            child: Text(
+              '「$title」在右栏，拉宽窗口自动恢复',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: AppTextSizes.small,
+                color: scheme.onSurfaceVariant,
               ),
             ),
           ),
-          child: Row(
-            children: [
-              Icon(section.filledIcon, size: 16, color: scheme.primary),
-              const AppGap.sm(),
-              Expanded(
-                child: Text(
-                  section.title,
-                  key: const ValueKey('dual-pane-title'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: AppTextSizes.small,
-                    fontWeight: FontWeight.w700,
-                    color: scheme.onSurface,
-                  ),
-                ),
-              ),
-              IconButton(
-                tooltip: '取消固定',
-                iconSize: 17,
-                visualDensity: VisualDensity.compact,
-                onPressed: _unpinSection,
-                icon: const Icon(Icons.push_pin_outlined),
-              ),
-              IconButton(
-                tooltip: '退出双屏',
-                iconSize: 17,
-                visualDensity: VisualDensity.compact,
-                onPressed: _exitDualScreen,
-                icon: const Icon(Icons.close_fullscreen_rounded),
-              ),
-            ],
+          TextButton(
+            key: const ValueKey('dual-pane-collapsed-close'),
+            onPressed: _closeRightPane,
+            child: const Text('关闭'),
           ),
-        ),
-        Expanded(child: _buildSectionPage(section, active: true)),
-      ],
+        ],
+      ),
     );
   }
 
@@ -1144,7 +1344,7 @@ class _HomeShellState extends State<HomeShell> {
 
   /// 分区 id → 页面。
   ///
-  /// 顺序完全由 [kNavSections] 决定，这里只按 id 配对，不按下标；新增
+  /// 顺序完全由 [kAllNavSections] 决定，这里只按 id 配对，不按下标；新增
   /// [NavSectionId] 时这个 switch 少一个分支会直接编译报错。
   Widget _buildSectionPage(NavSection section, {required bool active}) {
     // 数据组统一门禁，放在渲染层而不是只在 _selectSection 切换时拦截。
@@ -1186,7 +1386,6 @@ class _HomeShellState extends State<HomeShell> {
         ),
       ),
       NavSectionId.files => FilesPage(
-        dataDirectory: _deps.dataDirectory,
         isActive: active,
         onPlayAudio: _openAudioInMusic,
       ),
@@ -1322,6 +1521,9 @@ class _HomeShellState extends State<HomeShell> {
         onDirtyChanged: (dirty) => _workspace.setDirty(tab.id, dirty),
         sharedMetaDatabase: _diaryMetaDatabase,
         dataDirectory: _deps.dataDirectory,
+        calendarController: _diaryCalendar,
+        calendarHostedExternally: _calendarHostedExternally,
+        isActive: _workspace.activeGroup?.activeTab?.id == tab.id,
       );
     }
 
@@ -1595,7 +1797,7 @@ class _HomeShellState extends State<HomeShell> {
       case QuickToolKind.openFile:
         await _openExternalFile();
       case QuickToolKind.console:
-        _toggleConsole();
+        _openConsoleInRightPane();
       case QuickToolKind.script:
         await _runScriptTool(tool);
       case QuickToolKind.opencodeCleaner:
@@ -1620,14 +1822,19 @@ class _HomeShellState extends State<HomeShell> {
     await _selectSection(section);
   }
 
-  void _toggleConsole() {
-    setState(() => _consoleOpen = !_consoleOpen);
-    if (_consoleOpen) {
-      unawaited(_jsConsole.loadHistory());
+  /// 打开 JS 控制台：写入右栏单槽（后开覆盖），复用常驻的 [_jsConsole]。
+  void _openConsoleInRightPane() {
+    if (_rightItem is JsConsolePaneItem && _dualPaneShown) {
+      return;
     }
+    setState(() {
+      _dualMode = true;
+      _rightItem = const JsConsolePaneItem();
+    });
+    unawaited(_jsConsole.loadHistory());
   }
 
-  /// 快捷入口「双屏」：开启后右栏为空态，等待拖入或点「固定当前分区」。
+  /// 快捷入口「双屏」：默认开启，点击切换退出/重新开启。
   void _toggleDualScreen() {
     if (_dualMode) {
       _exitDualScreen();
@@ -1639,21 +1846,34 @@ class _HomeShellState extends State<HomeShell> {
     }
     setState(() {
       _dualMode = true;
-      _pinnedSection = null;
+      _rightItem = _selectedSection == NavSectionId.diary
+          ? const DiaryCalendarPaneItem()
+          : null;
     });
     _showMessage('双屏已开启：拖动左侧分区到右屏固定');
   }
 
+  /// 退出双屏：右栏整体隐藏，右栏内容随之关闭（主动关闭语义）。
   void _exitDualScreen() {
     setState(() {
       _dualMode = false;
-      _pinnedSection = null;
+      _rightItem = null;
+      _leftDockedSections.clear();
     });
     _stopHiddenPluginRuntime();
     _showMessage('已退出双屏');
   }
 
-  /// 把分区固定到右栏；固定的是当前分区时，左栏回退到上一个分区。
+  /// 主动关闭右栏当前内容：回到空态，双屏保持开启。
+  void _closeRightPane() {
+    if (_rightItem == null) {
+      return;
+    }
+    setState(() => _rightItem = null);
+    _stopHiddenPluginRuntime();
+  }
+
+  /// 把分区固定到右栏（拖拽/「固定当前分区」）；固定的是当前分区时左栏回退。
   Future<void> _pinSection(NavSectionId id) async {
     if (!await _ensureSectionAccess(id) || !mounted) {
       return;
@@ -1668,11 +1888,12 @@ class _HomeShellState extends State<HomeShell> {
     }
     _visitedSections.add(id);
     if (leftIndex >= 0) {
-      _visitedSections.add(kNavSections[leftIndex].id);
+      _visitedSections.add(kAllNavSections[leftIndex].id);
     }
     setState(() {
       _dualMode = true;
-      _pinnedSection = id;
+      _rightItem = SectionPaneItem(id);
+      _leftDockedSections.remove(id);
       if (leftIndex >= 0) {
         _selectedIndex = leftIndex;
       }
@@ -1680,11 +1901,27 @@ class _HomeShellState extends State<HomeShell> {
     _stopHiddenPluginRuntime();
   }
 
-  void _unpinSection() {
-    if (_pinnedSection == null) {
+  /// 把右栏里的可移动分区（如智能对话）移到左屏：左右内容交换。
+  void _moveSectionToLeft(NavSectionId id) {
+    final index = _sectionIndex(id);
+    if (index < 0) {
       return;
     }
-    setState(() => _pinnedSection = null);
+    final previousLeft = _selectedSection;
+    _leftDockedSections.add(id);
+    _visitedSections.add(id);
+    _previousSectionIndex = _selectedIndex;
+    setState(() {
+      _selectedIndex = index;
+      if (previousLeft == NavSectionId.diary) {
+        _rightItem = const DiaryCalendarPaneItem();
+      } else if (previousLeft != id) {
+        _leftDockedSections.remove(previousLeft);
+        _rightItem = SectionPaneItem(previousLeft);
+      } else {
+        _rightItem = null;
+      }
+    });
     _stopHiddenPluginRuntime();
   }
 
@@ -1692,11 +1929,11 @@ class _HomeShellState extends State<HomeShell> {
   int _fallbackSectionIndexExcluding(int pinnedIndex) {
     final previous = _previousSectionIndex;
     if (previous >= 0 &&
-        previous < kNavSections.length &&
+        previous < kAllNavSections.length &&
         previous != pinnedIndex) {
       return previous;
     }
-    for (var index = 0; index < kNavSections.length; index++) {
+    for (var index = 0; index < kAllNavSections.length; index++) {
       if (index != pinnedIndex) {
         return index;
       }
@@ -2006,6 +2243,16 @@ class _HomeShellState extends State<HomeShell> {
                                     onToolTap: (tool) =>
                                         unawaited(_dispatchQuickTool(tool)),
                                     onOpenRuns: _openQuickToolRuns,
+                                    moduleEntries: buildHomeModuleEntries(
+                                      reminders: _deps.diaryReminders,
+                                      attention: _deps.attentionDelivery,
+                                      onOpenReminders: () => unawaited(
+                                        _selectSection(NavSectionId.reminders),
+                                      ),
+                                      onOpenTasks: () => unawaited(
+                                        _selectSection(NavSectionId.tasks),
+                                      ),
+                                    ),
                                     statusLights: buildHomeStatusLights(
                                       chat: _chatService,
                                       account: _account,
@@ -2026,61 +2273,9 @@ class _HomeShellState extends State<HomeShell> {
                                 service: _dashboard,
                                 onOpenPanel: _openDashboardPanel,
                               ),
-                              Expanded(
-                                child: LayoutBuilder(
-                                  builder: (context, constraints) {
-                                    final splitHeight = constraints.maxHeight;
-                                    final maxDockHeight = math.max(
-                                      0.0,
-                                      splitHeight - _mainMinHeight,
-                                    );
-                                    final minDockHeight = math.min(
-                                      _dockMinHeight,
-                                      maxDockHeight,
-                                    );
-                                    return Column(
-                                      children: [
-                                        Expanded(
-                                          child: _buildMainArea(context),
-                                        ),
-                                        if (_consoleOpen)
-                                          ValueListenableBuilder<double>(
-                                            valueListenable: _dockHeight,
-                                            builder: (context, height, _) {
-                                              final dockHeight = height
-                                                  .clamp(
-                                                    minDockHeight,
-                                                    maxDockHeight,
-                                                  )
-                                                  .toDouble();
-                                              return SizedBox(
-                                                height: dockHeight,
-                                                child: TerminalDock(
-                                                  consoleOpen: _consoleOpen,
-                                                  consoleService: _jsConsole,
-                                                  onCloseConsole: () =>
-                                                      setState(
-                                                        () => _consoleOpen =
-                                                            false,
-                                                      ),
-                                                  onResize: (delta) {
-                                                    _dockHeight.value =
-                                                        (dockHeight + delta)
-                                                            .clamp(
-                                                              minDockHeight,
-                                                              maxDockHeight,
-                                                            )
-                                                            .toDouble();
-                                                  },
-                                                ),
-                                              );
-                                            },
-                                          ),
-                                      ],
-                                    );
-                                  },
-                                ),
-                              ),
+                              if (_rightPaneCollapsed)
+                                _buildRightCollapsedBanner(),
+                              Expanded(child: _buildMainArea(context)),
                             ],
                           ),
                         ),

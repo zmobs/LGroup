@@ -45,12 +45,14 @@ const QuickTool opencodeCleanerQuickTool = QuickTool(
   builtIn: true,
 );
 
+/// 翻倍入口固定在快捷栏第一个独立分组，不可编辑/移除。
 const QuickTool dualScreenQuickTool = QuickTool(
   id: dualScreenQuickToolId,
   iconKey: 'split',
   label: '双屏',
   kind: QuickToolKind.dualScreen,
   builtIn: true,
+  pinned: true,
 );
 
 const QuickTool qrCodeQuickTool = QuickTool(

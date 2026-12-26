@@ -46,6 +46,7 @@ import 'package:lgroup_app_kit/widgets/diary_editor_toolbar.dart';
 import 'package:lgroup_app_kit/widgets/diary_page_tabs.dart';
 import 'package:lgroup_app_kit/widgets/diary_tag_editor.dart';
 import 'package:lgroup_app_kit/widgets/diary_preview.dart';
+import 'package:lgroup_app_kit/widgets/diary_calendar_controller.dart';
 import 'package:lgroup_app_kit/widgets/diary_side_panel.dart';
 import 'package:lgroup_app_kit/widgets/diary_toolbar_action_button.dart';
 import 'package:lgroup_app_kit/widgets/diary_segment_edit_dialog.dart';
@@ -74,6 +75,9 @@ class DiaryPage extends StatefulWidget {
     this.sharedMetaDatabase,
     this.dataDirectory,
     this.migrateLocalAttachments = true,
+    this.calendarController,
+    this.calendarHostedExternally = false,
+    this.isActive = true,
   });
 
   final DiaryRepository repository;
@@ -95,6 +99,16 @@ class DiaryPage extends StatefulWidget {
   ///
   /// 迁移要读真实目录和资料库数据库；widget 测试只关心界面，可以关掉。
   final bool migrateLocalAttachments;
+
+  /// 双屏右栏日历的数据桥：非 null 且 [calendarHostedExternally] 为 true 时，
+  /// 本页不再渲染页内面板，而是把状态同步给主壳、由右栏渲染日历。
+  final DiaryCalendarController? calendarController;
+
+  /// 当前是否由双屏右栏托管日历（左栏为日记且右栏正在显示日历）。
+  final bool calendarHostedExternally;
+
+  /// 当前是否处于激活的日记标签；只有激活页才驱动右栏日历。
+  final bool isActive;
 
   @override
   State<DiaryPage> createState() => DiaryPageState();
@@ -1995,6 +2009,46 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
     );
   }
 
+  /// 日历是否由右栏托管。
+  bool get _calendarExternal =>
+      widget.calendarHostedExternally && widget.calendarController != null;
+
+  /// 把当前日历状态同步给右栏控制器。
+  ///
+  /// 在 post-frame 回调里写，避免页面 build 期间触发右栏重建；控制器按值去重，
+  /// 重复同步不会造成循环刷新。
+  void _syncCalendarController(DateTime today) {
+    final controller = widget.calendarController;
+    if (controller == null || !widget.isActive || !mounted) {
+      return;
+    }
+    controller.update(
+      DiaryCalendarState(
+        owner: this,
+        month: _visibleMonth,
+        selectedDate: _selectedDate,
+        today: today,
+        entryDates: Set<String>.unmodifiable(_entryDates),
+        reminderDates: Set<String>.unmodifiable(
+          widget.reminders?.reminderDates ?? const <String>{},
+        ),
+        loading: _loading,
+        busy: _fileBusy,
+        libraryReferences: _libraryReferences,
+        onSelectDate: (date) => unawaited(_selectDate(date)),
+        onPreviousMonth: () => _changeMonth(-1),
+        onNextMonth: () => _changeMonth(1),
+        onAddFiles: () => unawaited(_addFiles()),
+        onGoToday: _goToday,
+        onOpenLibraryReference: (reference) =>
+            unawaited(_openMarkdownLink(reference.target)),
+        onRemoveLibraryReference: (reference) =>
+            unawaited(_removeLibraryReference(reference)),
+        onPickFromLibrary: () => unawaited(_pickLibraryReferences()),
+      ),
+    );
+  }
+
   /// 注入到编辑器右键菜单的页面级操作。
   ///
   /// 目前只有全局注册表（如「打开文件」）：每项自带 visibility，由编辑器按
@@ -2013,6 +2067,12 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final today = dateOnly(DateTime.now());
+
+    if (_calendarExternal) {
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _syncCalendarController(today),
+      );
+    }
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(
@@ -2034,7 +2094,7 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
                   curve: Curves.easeInOut,
                   alignment: Alignment.centerRight,
                   clipBehavior: Clip.antiAlias,
-                  child: _showSidePanel
+                  child: !_calendarExternal && _showSidePanel
                       ? Row(
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2131,7 +2191,7 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
             ? null
             : () => _editorController.insertJsonBlock(),
         sidePanelVisible: _showSidePanel,
-        onToggleSidePanel: _toggleSidePanel,
+        onToggleSidePanel: _calendarExternal ? null : _toggleSidePanel,
       ),
     );
   }

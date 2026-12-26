@@ -5,19 +5,24 @@ import 'package:flutter/material.dart';
 /// 外层必须**一直**挂在主内容树里（单屏时 [right] 传 null），这样开关双屏
 /// 时左栏子树的父级结构不变，已访问分区的状态不会被整体重建。
 /// 中间分隔条可左右拖动，比例限制在 [minRatio] 与 [maxRatio] 之间。
+/// 默认左宽右窄（左 62% / 右 38%）。
 class DualPaneFrame extends StatefulWidget {
   const DualPaneFrame({
     super.key,
     required this.left,
     this.right,
-    this.minRatio = 0.3,
-    this.maxRatio = 0.7,
+    this.initialRatio = 0.62,
+    this.minRatio = 0.45,
+    this.maxRatio = 0.78,
   });
 
   final Widget left;
 
   /// 右栏；null 表示单屏，只渲染 [left]。
   final Widget? right;
+
+  /// 初始左栏占比；默认左大右小。
+  final double initialRatio;
 
   final double minRatio;
   final double maxRatio;
@@ -30,7 +35,10 @@ class _DualPaneFrameState extends State<DualPaneFrame> {
   static const int _flexBase = 1000;
   static const double _dividerWidth = 6;
 
-  double _ratio = 0.5;
+  late double _ratio = widget.initialRatio.clamp(
+    widget.minRatio,
+    widget.maxRatio,
+  );
 
   void _onDrag(double delta, double maxWidth) {
     if (maxWidth <= 0) {

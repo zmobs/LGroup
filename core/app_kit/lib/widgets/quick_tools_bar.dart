@@ -4,7 +4,7 @@ import '../core/design_tokens.dart';
 import '../core/quick_tool_icons.dart';
 import '../models/quick_tool.dart';
 
-/// 顶部快捷入口条：左侧快捷工具，右侧「运行中」与状态灯。
+/// 顶部快捷入口条：左侧快捷工具，右侧「运行中」、内置功能入口与状态灯。
 ///
 /// 只负责渲染，动作全部由 [HomeShell] 注入，便于单独测试与复用。
 class QuickToolsBar extends StatelessWidget {
@@ -14,6 +14,7 @@ class QuickToolsBar extends StatelessWidget {
     required this.runningCount,
     required this.onToolTap,
     required this.onOpenRuns,
+    this.moduleEntries = const [],
     this.statusLights = const [],
   });
 
@@ -22,8 +23,27 @@ class QuickToolsBar extends StatelessWidget {
   final ValueChanged<QuickTool> onToolTap;
   final VoidCallback onOpenRuns;
 
-  /// 顶部栏右侧的状态灯（与左侧快捷入口对应），在「运行中」之后渲染到最右。
+  /// 顶部栏右侧第一组：提醒、任务中心这类内置功能入口（可进入模块页面）。
+  final List<Widget> moduleEntries;
+
+  /// 顶部栏右侧第二组：只展示状态的状态灯（LLM / 保险箱 / 云端）。
+  ///
+  /// 与 [moduleEntries] 之间用一条竖线分隔，保持在最右。
   final List<Widget> statusLights;
+
+  /// 固定入口与普通入口是否同时存在：只有两组都有时才画分隔线。
+  static bool _hasBothGroups(List<QuickTool> tools) {
+    var hasPinned = false;
+    var hasRegular = false;
+    for (final tool in tools) {
+      if (tool.pinned) {
+        hasPinned = true;
+      } else {
+        hasRegular = true;
+      }
+    }
+    return hasPinned && hasRegular;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -47,7 +67,25 @@ class QuickToolsBar extends StatelessWidget {
               child: Row(
                 children: [
                   for (final tool in tools)
-                    _QuickToolButton(tool: tool, onTap: () => onToolTap(tool)),
+                    if (tool.pinned)
+                      _QuickToolButton(
+                        tool: tool,
+                        onTap: () => onToolTap(tool),
+                      ),
+                  if (_hasBothGroups(tools))
+                    Container(
+                      key: const ValueKey('quick-tools-pinned-divider'),
+                      width: 1,
+                      height: 20,
+                      margin: const EdgeInsets.symmetric(horizontal: 6),
+                      color: scheme.outlineVariant.withValues(alpha: 0.6),
+                    ),
+                  for (final tool in tools)
+                    if (!tool.pinned)
+                      _QuickToolButton(
+                        tool: tool,
+                        onTap: () => onToolTap(tool),
+                      ),
                 ],
               ),
             ),
@@ -63,6 +101,16 @@ class QuickToolsBar extends StatelessWidget {
                 child: CircularProgressIndicator(strokeWidth: 2),
               ),
             ),
+          if (moduleEntries.isNotEmpty) ...[
+            for (final entry in moduleEntries) entry,
+            if (statusLights.isNotEmpty)
+              Container(
+                width: 1,
+                height: 18,
+                margin: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+                color: scheme.outlineVariant.withValues(alpha: 0.6),
+              ),
+          ],
           for (final light in statusLights) light,
         ],
       ),

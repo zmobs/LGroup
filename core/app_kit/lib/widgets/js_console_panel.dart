@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 import '../services/js_console/js_console_service.dart';
 import '../core/design_tokens.dart';
 
-/// 底部可折叠的 JS 命令行面板。
+/// JS 命令行面板（双屏右栏内置小工具）。
 ///
 /// 交互按 Node REPL 的习惯来：Enter 执行，括号/引号没闭合时自动续行，
 /// ↑/↓ 翻历史，Ctrl+L 清屏。
@@ -16,6 +16,7 @@ class JsConsolePanel extends StatefulWidget {
     required this.service,
     required this.onClose,
     this.onResize,
+    this.showHeader = true,
   });
 
   final JsConsoleService service;
@@ -23,6 +24,9 @@ class JsConsolePanel extends StatefulWidget {
 
   /// 拖动标题栏上沿调整高度，参数是本次拖动的纵向增量。
   final ValueChanged<double>? onResize;
+
+  /// 是否显示面板自带标题栏；嵌入右栏时由右栏外壳提供标题与关闭按钮。
+  final bool showHeader;
 
   @override
   State<JsConsolePanel> createState() => _JsConsolePanelState();
@@ -212,7 +216,7 @@ class _JsConsolePanelState extends State<JsConsolePanel> {
       ),
       child: Column(
         children: [
-          _buildHeader(context),
+          if (widget.showHeader) _buildHeader(context),
           Expanded(
             child: service.lines.isEmpty
                 ? _buildInputHint(context)

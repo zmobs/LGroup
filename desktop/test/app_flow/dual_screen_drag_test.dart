@@ -20,19 +20,19 @@ void main() {
     addTearDown(database.close);
     await pumpApp(tester, database, diaryRepository);
 
-    await tester.tap(find.byTooltip('双屏'));
+    // 默认即双屏，无需再点「双屏」开启。
     await pumpFrames(tester);
     final rightPane = find.byKey(const ValueKey('dual-pane-right'));
     expect(rightPane, findsOneWidget);
 
-    final sidebarTasks = find.descendant(
+    final sidebarServices = find.descendant(
       of: find.byType(AppSidebar),
-      matching: find.text('任务中心'),
+      matching: find.text('服务'),
     );
-    expect(sidebarTasks, findsOneWidget);
+    expect(sidebarServices, findsOneWidget);
 
     final gesture = await tester.startGesture(
-      tester.getCenter(sidebarTasks),
+      tester.getCenter(sidebarServices),
       kind: PointerDeviceKind.mouse,
     );
     await tester.pump();
@@ -45,11 +45,11 @@ void main() {
 
     final title = find.byKey(const ValueKey('dual-pane-title'));
     expect(title, findsOneWidget);
-    expect(tester.widget<Text>(title).data, '任务中心');
-    expect(find.byKey(const ValueKey('nav-pinned-tasks')), findsOneWidget);
+    expect(tester.widget<Text>(title).data, '服务');
+    expect(find.byKey(const ValueKey('nav-pinned-services')), findsOneWidget);
     expect(
       tester.widget<AppSidebar>(find.byType(AppSidebar)).pinnedId,
-      NavSectionId.tasks,
+      NavSectionId.services,
     );
   });
 }

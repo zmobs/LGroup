@@ -407,8 +407,13 @@ class _AssetsPageState extends State<AssetsPage> {
   }
 
   /// 顶部工具栏：搜索框、类型筛选器与新建入口。
+  ///
+  /// 默认双屏下左栏较窄，用 Wrap 让按钮在宽度不够时自动换行，避免横向溢出。
   Widget _buildToolbar(ColorScheme scheme) {
-    return Row(
+    return Wrap(
+      spacing: 12,
+      runSpacing: 8,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         SizedBox(
           width: 250,
@@ -430,17 +435,13 @@ class _AssetsPageState extends State<AssetsPage> {
             ),
           ),
         ),
-        const SizedBox(width: 12),
         _buildFilterChips(scheme),
-        const Spacer(),
-        if (_filter != VaultListFilter.folder) ...[
+        if (_filter != VaultListFilter.folder)
           OutlinedButton.icon(
             onPressed: () => unawaited(_createGroup()),
             icon: const Icon(Icons.create_new_folder_outlined, size: 18),
             label: const Text('新建分组'),
           ),
-          const SizedBox(width: 12),
-        ],
         _buildNewButton(scheme),
       ],
     );

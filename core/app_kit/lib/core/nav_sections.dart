@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 ///
 /// 页面映射、角标、跳转都按 id 关联，不再依赖 List 下标：调整分区顺序时
 /// 不会把某个页面或角标连到别的分区。新增分区时必须同时补上
-/// [kNavSections] 里的配置和主壳 `_buildSectionPage` 的 switch 分支，
-/// 漏一处编译会直接报错。
+/// [kNavSections]（或顶部栏常驻的 [kTopBarSections]）里的配置和主壳
+/// `_buildSectionPage` 的 switch 分支，漏一处编译会直接报错。
 enum NavSectionId {
   diary,
   reminders,
@@ -34,31 +34,33 @@ enum NavSectionId {
 /// 在主力端与分身端都归 [capability]，不会因产物不同而漂移。
 ///
 /// [NavSectionGroup.capability]（界面叫「扩展能力」）收拢随账号走的内容：工程由账号
-/// 目录同步、插件与应用由账号/服务端供数、提醒的定义与状态随账号同步、终端是账号下的
-/// 席位与连接、服务是本机持有 SSH 凭据的远端部署管理。
-/// [NavSectionGroup.builtin] 是随程序发布的内置模块（任务中心、数据大盘、文件阅读），界面
-/// 标签叫「内置模块」：来源由程序自带，不随账号走，也不是用户装/配的。任务中心与
-/// 数据大盘的能力在 cube 里声明、以 CLI 为第一入口，文件阅读则是本机目录的页内浏览，
-/// 三者共性是「随程序自带」，分组按来源划分，不按执行形态划分。
-///
+/// 目录同步、插件与应用由账号/服务端供数、终端是账号下的席位与连接、服务是本机
+/// 持有 SSH 凭据的远端部署管理、千里眼（内部仍叫 dashboard）的面板与采集规则随
+/// 账号同步（具体指标仍由各端本机插件采集）。
+/// [NavSectionGroup.data]（界面叫「个人数据」）是本机私有数据，与账号 / 网络无关，
+/// 整组受保险箱门禁保护：日记、保险箱、音乐、资料库、备份与文件阅读；文件阅读虽
+/// 只是本机目录查看器，但只读浏览本机任意目录同样属于本机私有内容，因此随数据组
+/// 统一解锁，不再单独屏蔽数据目录。
 /// [NavSectionGroup.terminal] 收拢端与端之间的网络协作入口（智能对话、用户聊天室、
 /// 组团信息、智能代理），界面标签叫「网络」；内部名保留 `terminal`，避免和
-/// [NavSectionId.cloud] 混淆。能力手册不是一级分区：入口在分身页头按钮（分身端在设置页
-/// 「本机能力」）。
+/// [NavSectionId.cloud] 混淆。
+///
+/// 提醒与任务中心不再是侧栏分区：它们常驻顶部栏右侧的「内置功能」组（见
+/// [kTopBarSections]），与只展示状态的灯组（LLM / 保险箱 / 云端）分开。两者都不
+/// 属于侧栏分组，也不占 Ctrl+1~0 快捷键。注意两者数据归属不同：提醒定义与状态随
+/// 账号同步，任务记录只在本机 tasks.db，不随账号走。
+///
+/// 能力手册不是一级分区：入口在分身页头按钮（分身端在设置页「本机能力」）。
 ///
 /// [NavSection.group] 为 null 的分区不属于任何分组，是常驻独立入口；目前没有
 /// 这样的分区，保留该能力给真正需要脱离分组的入口。
-///
-/// 界面叫「个人数据」、内部名保留 `data`：这一组是本机私有数据，与账号 / 网络
-/// 无关，界面名点明性质，内部名不改（沿用术语表「界面叫法与内部名分离」）。
-enum NavSectionGroup { terminal, data, capability, builtin }
+enum NavSectionGroup { terminal, data, capability }
 
 extension NavSectionGroupLabel on NavSectionGroup {
   String get label => switch (this) {
     NavSectionGroup.terminal => '网络',
     NavSectionGroup.data => '个人数据',
     NavSectionGroup.capability => '扩展能力',
-    NavSectionGroup.builtin => '内置模块',
   };
 }
 
@@ -88,7 +90,6 @@ extension NavSectionGroupLandingFor on NavSectionGroup {
 const List<NavSectionGroup> kNavSectionGroups = <NavSectionGroup>[
   NavSectionGroup.data,
   NavSectionGroup.capability,
-  NavSectionGroup.builtin,
   NavSectionGroup.terminal,
 ];
 
@@ -96,7 +97,15 @@ const List<NavSectionGroup> kNavSectionGroups = <NavSectionGroup>[
 ///
 /// 徽标不能按导航索引硬编码：分区顺序会变，索引会跟着漂移，曾经出现过
 /// 「回收站角标显示的是待备份数量」这种错位。这里让分区自己声明要什么。
+/// runningTasks / pendingNotices 由顶部栏的内置功能入口消费，不再出现在侧栏。
 enum NavBadgeKind { none, runningTasks, pendingBackup, pendingNotices }
+
+/// 分区默认落在哪一屏（桌面双屏布局）。
+///
+/// 默认 [left]：单击侧栏切到左栏。配成 [right] 的分区在双屏可见时默认落进
+/// 右栏槽位（后开覆盖），配合 [NavSection.movableBetweenPanes] 可再移到左屏。
+/// 页面自带的右屏（如日记日历）不靠这里声明，由主壳按页面状态推送内容项。
+enum PanePlacement { left, right }
 
 /// 一级导航分区的单一数据源。
 ///
@@ -112,6 +121,8 @@ class NavSection {
     this.requiresAccount = false,
     this.badge = NavBadgeKind.none,
     this.group,
+    this.placement = PanePlacement.left,
+    this.movableBetweenPanes = false,
   });
 
   /// 稳定标识；页面与角标都按它关联，不看下标。
@@ -129,8 +140,8 @@ class NavSection {
   /// 是否需要先解锁保险箱才能查看。
   ///
   /// 由所属分组派生，不逐项配置：数据组整体受保险箱保护，进入其中任何
-  /// 分区（含日记、音乐、资料库）前都要先验证主密码。分身端不持有数据组，
-  /// 也不受此门禁影响。
+  /// 分区（含日记、音乐、资料库、文件阅读）前都要先验证主密码。分身端
+  /// 不持有数据组，也不受此门禁影响。
   bool get requiresUnlock => group?.requiresUnlock ?? false;
 
   /// 是否需要先登录账号才能查看（云端模块）。
@@ -144,14 +155,19 @@ class NavSection {
 
   /// 这一项属于哪个分组；null 表示不参与分组的常驻独立入口。
   final NavSectionGroup? group;
+
+  /// 双屏下的默认落屏；默认放左栏。
+  final PanePlacement placement;
+
+  /// 是否允许用户在左右屏之间切换位置（右屏标题栏提供「移到左屏」）。
+  final bool movableBetweenPanes;
 }
 
 /// 侧边栏分区，顺序即显示顺序，与 Ctrl+1~9 一一对应。
 ///
-/// 顺序按「数据 → 扩展能力 → 内置（任务中心、数据大盘、文件阅读）→ 网络」排，和
-/// [kNavSectionGroups] 一致；Ctrl+1 打开的就是侧栏第一项，不会再出现快捷键和
-/// 视觉顺序错位。文件阅读排在内置组末尾（第 13 位）后落在 Ctrl+1~0 之外，无快捷键，
-/// 调整顺序时注意这种位移。
+/// 顺序按「个人数据 → 扩展能力 → 网络」排，和 [kNavSectionGroups] 一致；
+/// Ctrl+1 打开的就是侧栏第一项，不会再出现快捷键和视觉顺序错位。
+/// 提醒与任务中心常驻顶部栏，不在侧栏也不占快捷键（见 [kTopBarSections]）。
 const List<NavSection> kNavSections = <NavSection>[
   NavSection(
     id: NavSectionId.diary,
@@ -189,6 +205,15 @@ const List<NavSection> kNavSections = <NavSection>[
     badge: NavBadgeKind.pendingBackup,
     group: NavSectionGroup.data,
   ),
+  // 文件阅读：本机目录的只读浏览器，无账号依赖也无同步；归个人数据组，
+  // 随整组统一受保险箱门禁保护（不再单独屏蔽数据目录）。
+  NavSection(
+    id: NavSectionId.files,
+    title: '文件阅读',
+    outlinedIcon: Icons.insert_drive_file_outlined,
+    filledIcon: Icons.insert_drive_file_rounded,
+    group: NavSectionGroup.data,
+  ),
   NavSection(
     id: NavSectionId.projects,
     title: '工程',
@@ -221,15 +246,6 @@ const List<NavSection> kNavSections = <NavSection>[
     group: NavSectionGroup.capability,
   ),
   NavSection(
-    id: NavSectionId.reminders,
-    title: '提醒',
-    outlinedIcon: Icons.notifications_none_outlined,
-    filledIcon: Icons.notifications_none_rounded,
-    group: NavSectionGroup.capability,
-    // 待确认提醒（到点未确认 + 待确认通知 + 条件提醒）：侧栏显示数量，避免"有提醒但看不见"。
-    badge: NavBadgeKind.pendingNotices,
-  ),
-  NavSection(
     id: NavSectionId.terminalPlatforms,
     title: '分身',
     outlinedIcon: Icons.devices_other_outlined,
@@ -237,31 +253,16 @@ const List<NavSection> kNavSections = <NavSection>[
     requiresAccount: true,
     group: NavSectionGroup.capability,
   ),
-  NavSection(
-    id: NavSectionId.tasks,
-    title: '任务中心',
-    outlinedIcon: Icons.task_alt_outlined,
-    filledIcon: Icons.task_alt_rounded,
-    badge: NavBadgeKind.runningTasks,
-    group: NavSectionGroup.builtin,
-  ),
+  // 千里眼：内部 id 与能力名仍叫 dashboard，界面统一叫「千里眼」。面板配置随
+  // 账号同步，因此归扩展能力；具体观测指标仍由各端本机插件采集。
   NavSection(
     id: NavSectionId.dashboard,
-    title: '数据大盘',
+    title: '千里眼',
     outlinedIcon: Icons.space_dashboard_outlined,
     filledIcon: Icons.space_dashboard_rounded,
-    group: NavSectionGroup.builtin,
+    group: NavSectionGroup.capability,
   ),
-  // 文件阅读：本机目录的只读浏览器，无账号依赖也无同步；随程序自带，归内置模块
-  // 而不是扩展能力（扩展能力收拢「随账号走的内容」）。排在内置组末尾，
-  // 在 Ctrl+1~0 之外，不占用快捷键。
-  NavSection(
-    id: NavSectionId.files,
-    title: '文件阅读',
-    outlinedIcon: Icons.insert_drive_file_outlined,
-    filledIcon: Icons.insert_drive_file_rounded,
-    group: NavSectionGroup.builtin,
-  ),
+  // 智能对话：对话类内容默认落右屏（小屏），也允许移到左屏。
   NavSection(
     id: NavSectionId.cloud,
     title: '智能对话',
@@ -269,6 +270,8 @@ const List<NavSection> kNavSections = <NavSection>[
     filledIcon: Icons.cloud_rounded,
     requiresAccount: true,
     group: NavSectionGroup.terminal,
+    placement: PanePlacement.right,
+    movableBetweenPanes: true,
   ),
   // 分身对话：独立模块（satellite-dialog-design §2 v2）。智能对话只保留大厅与
   // 任务群；这里按「分身 → 智能应用 → 会话」三级展示，内部 id 固定不改。
@@ -279,6 +282,8 @@ const List<NavSection> kNavSections = <NavSection>[
     filledIcon: Icons.devices_other_rounded,
     requiresAccount: true,
     group: NavSectionGroup.terminal,
+    placement: PanePlacement.right,
+    movableBetweenPanes: true,
   ),
   NavSection(
     id: NavSectionId.cloudRooms,
@@ -307,6 +312,39 @@ const List<NavSection> kNavSections = <NavSection>[
   ),
 ];
 
+/// 常驻顶部栏右侧「内置功能」组的分区入口。
+///
+/// 提醒与任务中心都不常被手动触发，属于「状态一眼可见、点了才展开」的入口，
+/// 因此不占侧栏分区（也不占 Ctrl+1~0），而是和只展示状态的状态灯组（LLM /
+/// 保险箱 / 云端）一起放在顶部栏右侧。顺序即显示顺序：提醒、任务中心。
+const List<NavSection> kTopBarSections = <NavSection>[
+  NavSection(
+    id: NavSectionId.reminders,
+    title: '提醒',
+    outlinedIcon: Icons.notifications_none_outlined,
+    filledIcon: Icons.notifications_none_rounded,
+    // 待确认提醒（到点未确认 + 待确认通知 + 条件提醒）：入口显示数量，避免
+    // 「有提醒但看不见」。
+    badge: NavBadgeKind.pendingNotices,
+  ),
+  NavSection(
+    id: NavSectionId.tasks,
+    title: '任务中心',
+    outlinedIcon: Icons.task_alt_outlined,
+    filledIcon: Icons.task_alt_rounded,
+    badge: NavBadgeKind.runningTasks,
+  ),
+];
+
+/// 主壳页面托管用的全量分区：侧栏分区在前，顶部栏常驻分区在后。
+///
+/// 主壳的页面栈与索引按这张表；侧栏只渲染 [kNavSections]。两者共用同一份
+/// [NavSection] 对象，标题、图标与徽标不会漂移。
+const List<NavSection> kAllNavSections = <NavSection>[
+  ...kNavSections,
+  ...kTopBarSections,
+];
+
 /// 分身端侧栏只保留「智能对话」：配对、收任务、回结果都靠它。
 ///
 /// 分身是执行节点，不是第二套个人工作台；工程 / 插件 / 应用 / 任务中心这类
@@ -330,6 +368,12 @@ final List<NavSection> kSatelliteNavSections = List<NavSection>.unmodifiable(
         orElse: () => throw StateError('分身端分区 $id 不在 kNavSections 里'),
       ),
   ],
+);
+
+/// 按稳定 id 取分区配置（侧栏分区与顶部栏常驻分区共用一份）。
+NavSection navSectionFor(NavSectionId id) => kAllNavSections.firstWhere(
+  (section) => section.id == id,
+  orElse: () => throw StateError('分区 $id 不在 kAllNavSections 里'),
 );
 
 /// 按稳定名取分区 id（快捷入口等配置里存的是 `NavSectionId.name`）。

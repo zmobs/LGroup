@@ -133,6 +133,24 @@ void main() {
     expect(service.tools.any((tool) => tool.id == openFileId), isTrue);
   });
 
+  testWidgets('双屏入口固定为第一项，不可禁用/移除且不在候选列表', (tester) async {
+    final dualId = QuickToolsService.dualScreenToolId;
+    // 即使旧配置里禁用了它，也必须恒显示并排在最前。
+    await service.setBuiltInEnabled(dualId, false);
+    expect(service.tools.first.id, dualId);
+    expect(service.isBuiltInEnabled(dualId), isTrue);
+    expect(
+      service.availableProviders.any((item) => item.tool.id == dualId),
+      isFalse,
+    );
+
+    await service.removeTool(dualId);
+    expect(service.tools.any((tool) => tool.id == dualId), isTrue);
+
+    await pumpManagerDialog(tester);
+    expect(find.text('固定入口，不可编辑或移除'), findsOneWidget);
+  });
+
   testWidgets('确认后快捷入口才被删除', (tester) async {
     await pumpManagerDialog(tester);
 
