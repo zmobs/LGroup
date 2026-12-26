@@ -165,6 +165,16 @@ class SharedRoomInfo {
           : 0,
     );
   }
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'id': id,
+    'name': name,
+    'joinPolicy': joinPolicy,
+    'members': members,
+    'joined': joined,
+    'canDelete': canDelete,
+    'createdAt': createdAt,
+  };
 }
 
 /// 积分概况（`GET /api/credits/me`）。
@@ -381,6 +391,25 @@ class AccountDevice {
           : null,
     );
   }
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'id': id,
+    'name': name,
+    'deviceId': deviceId,
+    'displayName': displayName,
+    'platform': platform,
+    'artifact': artifact,
+    'slotId': slotId,
+    'room': room,
+    'isPrimary': isPrimary,
+    'active': active,
+    'online': online,
+    'revoked': revoked,
+    'hostname': hostname,
+    'version': version,
+    'createdAt': createdAt,
+    if (lastSeenAt != null) 'lastSeenAt': lastSeenAt,
+  };
 }
 
 /// 账号设备列表 + 服务端席位配额。

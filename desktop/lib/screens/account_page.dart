@@ -138,10 +138,8 @@ class _AccountPageState extends State<AccountPage> {
     if (!widget.controller.signedIn) {
       return;
     }
-    if (!force && widget.controller.devices.isNotEmpty) {
-      return;
-    }
-    await widget.controller.refreshDevices();
+    // 先展示本地缓存，再按 TTL 在后台刷新；[force] 跳过 TTL。
+    await widget.controller.data.loadDevices(refresh: true, force: force);
   }
 
   Future<void> _login() async {

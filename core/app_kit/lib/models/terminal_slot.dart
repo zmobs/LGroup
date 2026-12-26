@@ -117,6 +117,15 @@ class TerminalSlotLimits {
       primaryRemaining: primaryRemaining,
     );
   }
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'satellites': satellites,
+    'used': used,
+    'remaining': remaining,
+    'primaries': primaries,
+    'primaryUsed': primaryUsed,
+    'primaryRemaining': primaryRemaining,
+  };
 }
 
 /// 一次席位列表读取：席位 + 服务端配额。

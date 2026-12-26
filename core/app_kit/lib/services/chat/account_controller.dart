@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import '../../core/app_logger.dart';
 import '../../models/chat_models.dart';
 import '../../models/terminal_slot.dart';
+import 'account_data_store.dart';
 import 'account_service.dart';
 import 'chat_credentials_store.dart';
 import 'device_identity.dart';
@@ -51,6 +52,8 @@ class AccountController extends ChangeNotifier {
        _credentials = credentialsStore ?? ChatCredentialsStore(dataDirectory),
        _deviceIdentity =
            deviceIdentity ?? DeviceIdentityService(dataDirectory) {
+    _data = AccountDataStore(dataDirectory: dataDirectory, account: _account);
+    _data.addListener(_handleDataChanged);
     _account.addListener(_handleAccountChanged);
   }
 
@@ -59,6 +62,10 @@ class AccountController extends ChangeNotifier {
   final TerminalProvisionService _provision;
   final ChatCredentialsStore _credentials;
   final DeviceIdentityService _deviceIdentity;
+  late final AccountDataStore _data;
+
+  /// 账号级本地数据缓存（房间 / 设备 / 应用清单），页面优先读它。
+  AccountDataStore get data => _data;
 
   static const String _tag = 'AccountController';
 
@@ -68,10 +75,6 @@ class AccountController extends ChangeNotifier {
   ChatCredentials? _terminal;
   String _terminalError = '';
   DeviceIdentity? _device;
-  List<AccountDevice> _devices = const <AccountDevice>[];
-  TerminalSlotLimits? _terminalLimits;
-  bool _devicesLoading = false;
-  String _devicesError = '';
 
   /// 是否还在读取本地会话（启动期）。
   bool get loading => _loading;
@@ -90,10 +93,10 @@ class AccountController extends ChangeNotifier {
       _terminalPhase == AccountTerminalPhase.ready && _terminal != null;
 
   DeviceIdentity? get device => _device;
-  List<AccountDevice> get devices => _devices;
-  TerminalSlotLimits? get terminalLimits => _terminalLimits;
-  bool get devicesLoading => _devicesLoading;
-  String get devicesError => _devicesError;
+  List<AccountDevice> get devices => _data.devices;
+  TerminalSlotLimits? get terminalLimits => _data.terminalLimits;
+  bool get devicesLoading => _data.devicesLoading;
+  String get devicesError => _data.devicesError;
 
   /// 启动时读本地状态：设备标识 → 会话 → 终端凭据。
   ///
@@ -111,6 +114,7 @@ class AccountController extends ChangeNotifier {
             ? AccountTerminalPhase.idle
             : AccountTerminalPhase.ready;
       } else {
+        await _data.ensureLoaded();
         await ensureTerminal();
       }
     } catch (error, stackTrace) {
@@ -161,9 +165,6 @@ class AccountController extends ChangeNotifier {
     if (previousUserId.isNotEmpty && previousUserId != currentUserId) {
       await _clearAccountCaches(previousUserId);
     }
-    _devicesError = '';
-    _devices = const <AccountDevice>[];
-    _terminalLimits = null;
     _notify();
     await ensureTerminal();
     unawaited(refreshDevices());
@@ -271,12 +272,10 @@ class AccountController extends ChangeNotifier {
       await _account.logout(all: all);
     } finally {
       await _clearAccountCaches(userId);
+      await _data.clear();
       _terminal = null;
       _terminalPhase = AccountTerminalPhase.idle;
       _terminalError = '';
-      _devices = const <AccountDevice>[];
-      _terminalLimits = null;
-      _devicesError = '';
       _notify();
     }
   }
@@ -289,12 +288,10 @@ class AccountController extends ChangeNotifier {
     final userId = _account.user?.id ?? '';
     await _account.deleteAccount(code: code);
     await _clearAccountCaches(userId);
+    await _data.clear();
     _terminal = null;
     _terminalPhase = AccountTerminalPhase.idle;
     _terminalError = '';
-    _devices = const <AccountDevice>[];
-    _terminalLimits = null;
-    _devicesError = '';
     _notify();
   }
 
@@ -311,23 +308,9 @@ class AccountController extends ChangeNotifier {
     if (!signedIn) {
       return;
     }
-    _devicesLoading = true;
-    _devicesError = '';
-    _notify();
-    try {
-      final page = await _account.devicesPage();
-      _devices = page.devices;
-      _terminalLimits =
-          page.limits ??
-          TerminalSlotLimits.fallback(
-            _devices.where((device) => device.isSatellite).length,
-          );
+    await _data.refreshDevices();
+    if (_data.devicesLoaded) {
       _reconcileLocalTerminal();
-    } on AccountException catch (error) {
-      _devicesError = error.message;
-    } finally {
-      _devicesLoading = false;
-      _notify();
     }
   }
 
@@ -338,7 +321,7 @@ class AccountController extends ChangeNotifier {
       return;
     }
     AccountDevice? current;
-    for (final device in _devices) {
+    for (final device in _data.devices) {
       if (device.id == terminal.terminalId) {
         current = device;
         break;
@@ -385,9 +368,17 @@ class AccountController extends ChangeNotifier {
         stackTrace: stackTrace,
       );
     }
+    await _data.clear();
   }
 
   void _handleAccountChanged() {
+    _notify();
+  }
+
+  void _handleDataChanged() {
+    if (_data.devicesLoaded && !_data.devicesLoading) {
+      _reconcileLocalTerminal();
+    }
     _notify();
   }
 
@@ -400,6 +391,8 @@ class AccountController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _data.removeListener(_handleDataChanged);
+    _data.dispose();
     _account.removeListener(_handleAccountChanged);
     _account.dispose();
     _provision.close();

@@ -2456,15 +2456,25 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
+  /// 读账号应用清单：已登录走账号级缓存（先缓存后刷新），否则退回终端凭据直读。
+  Future<CloudInventory?> _loadPageInventory() {
+    final account = widget.accountController;
+    if (account != null && account.signedIn) {
+      return account.data.loadInventory(refresh: true);
+    }
+    return _store.read().then(
+      (credentials) => _inventory.load(
+        refresh: true,
+        credentials: credentials,
+        maxAge: const Duration(seconds: 30),
+      ),
+    );
+  }
+
   Future<List<TopicGroupOption>> _loadTopicGroupOptions(
     ChatController service,
   ) async {
-    final credentials = await _store.read();
-    final inventory = await _inventory.load(
-      refresh: true,
-      credentials: credentials,
-      maxAge: const Duration(seconds: 30),
-    );
+    final inventory = await _loadPageInventory();
     return <TopicGroupOption>[
       for (final group
           in inventory?.projectGroups ?? const <CloudProjectGroup>[])
@@ -2492,14 +2502,9 @@ class _ChatPageState extends State<ChatPage> {
     ChatController service,
   ) async {
     final records = await _projectRepository.load();
-    final credentials = await _store.read();
     // 先把网络请求发出去，再做本机的 Git 查询：两段耗时重叠。
-    final inventoryFuture = _inventory.load(
-      refresh: true,
-      credentials: credentials,
-      // 30 秒内重复打开对话框不重复拉清单（presence 不会变得那么快）。
-      maxAge: const Duration(seconds: 30),
-    );
+    // 30 秒内重复打开对话框不重复拉清单（presence 不会变得那么快）。
+    final inventoryFuture = _loadPageInventory();
     final remotes = await Future.wait(
       records.map((record) => _gitStatus.readRemoteUrl(record.path)),
     );

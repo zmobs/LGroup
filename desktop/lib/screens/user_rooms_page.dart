@@ -50,13 +50,16 @@ class _UserRoomsPageState extends State<UserRoomsPage> {
   AccountService get _account => widget.controller.service;
 
   bool _loading = true;
-  String _error = '';
-  List<SharedRoomInfo> _rooms = const <SharedRoomInfo>[];
+  bool _wasSignedIn = false;
   SharedRoomInfo? _openRoom;
+
+  List<SharedRoomInfo> get _rooms => widget.controller.data.rooms;
+  String get _error => widget.controller.data.roomsError;
 
   @override
   void initState() {
     super.initState();
+    _wasSignedIn = widget.controller.signedIn;
     widget.controller.addListener(_handleControllerChanged);
     unawaited(_init());
   }
@@ -73,6 +76,22 @@ class _UserRoomsPageState extends State<UserRoomsPage> {
     }
   }
 
+  Future<void> _init() async {
+    if (widget.controller.signedIn) {
+      await _refreshRooms();
+    }
+    if (mounted) {
+      setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _refreshRooms({bool force = false}) async {
+    if (!widget.controller.signedIn) {
+      return;
+    }
+    await widget.controller.data.loadRooms(refresh: true, force: force);
+  }
+
   @override
   void dispose() {
     widget.controller.removeListener(_handleControllerChanged);
@@ -83,55 +102,23 @@ class _UserRoomsPageState extends State<UserRoomsPage> {
     if (!mounted) {
       return;
     }
-    if (!widget.controller.signedIn) {
-      // 退出登录 / 换账号：房间目录属于上一个账号，必须清掉，避免串数据。
-      if (_rooms.isNotEmpty || _openRoom != null || _error.isNotEmpty) {
-        setState(() {
-          _rooms = const <SharedRoomInfo>[];
-          _openRoom = null;
-          _error = '';
-        });
+    final signedIn = widget.controller.signedIn;
+    if (signedIn != _wasSignedIn) {
+      _wasSignedIn = signedIn;
+      if (!signedIn) {
+        // 退出登录 / 换账号：缓存由 AccountDataStore 统一清空，这里只关掉已打开的房间。
+        setState(() => _openRoom = null);
+        return;
       }
-      return;
-    }
-    setState(() {});
-    if (_rooms.isEmpty && !_loading) {
       unawaited(_refreshRooms());
     }
-  }
-
-  Future<void> _init() async {
-    if (widget.controller.signedIn) {
-      await _refreshRooms();
-    }
-    if (mounted) {
-      setState(() => _loading = false);
-    }
-  }
-
-  Future<void> _refreshRooms() async {
-    if (!widget.controller.signedIn) {
-      return;
-    }
-    try {
-      final rooms = await _account.rooms();
-      if (mounted) {
-        setState(() {
-          _rooms = rooms;
-          _error = '';
-        });
-      }
-    } on AccountException catch (error) {
-      if (mounted) {
-        setState(() => _error = error.message);
-      }
-    }
+    setState(() {});
   }
 
   Future<void> _join(SharedRoomInfo room) async {
     try {
       await _account.joinRoom(room.id);
-      await _refreshRooms();
+      await _refreshRooms(force: true);
     } on AccountException catch (error) {
       if (mounted) {
         context.showAppError(error.message);
@@ -151,7 +138,7 @@ class _UserRoomsPageState extends State<UserRoomsPage> {
     }
     try {
       await _account.deleteRoom(room.id);
-      await _refreshRooms();
+      await _refreshRooms(force: true);
     } on AccountException catch (error) {
       if (mounted) {
         context.showAppError(error.message);
@@ -173,7 +160,7 @@ class _UserRoomsPageState extends State<UserRoomsPage> {
     }
     try {
       await _account.createRoom(name);
-      await _refreshRooms();
+      await _refreshRooms(force: true);
     } on AccountException catch (error) {
       if (mounted) {
         context.showAppError(error.message);
@@ -308,7 +295,7 @@ class _UserRoomsPageState extends State<UserRoomsPage> {
               ),
             IconButton(
               tooltip: '刷新',
-              onPressed: _refreshRooms,
+              onPressed: () => unawaited(_refreshRooms(force: true)),
               icon: const Icon(Icons.refresh_rounded, size: 18),
             ),
           ],

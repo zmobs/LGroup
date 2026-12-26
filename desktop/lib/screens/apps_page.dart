@@ -94,6 +94,9 @@ class _AppsPageState extends State<AppsPage> {
   /// 管理台改完本机配置（安装包 / 运行选项）后刷新网格与状态。
   LocalManageWatch? _configWatch;
 
+  /// 下一次合并刷新是否绕过缓存 TTL（用户手动刷新 / 弹窗写操作之后）。
+  bool _pendingForceReload = false;
+
   @override
   void initState() {
     super.initState();
@@ -159,20 +162,34 @@ class _AppsPageState extends State<AppsPage> {
 
   /// 合并短时间内的多次刷新请求：订阅时页面会同时收到目录通知、弹窗回调和
   /// 关窗回调，串起来只刷新一次，界面不再连续 loading。
-  void _scheduleReload() {
+  void _scheduleReload({bool force = false}) {
     if (_detailOpen) {
       return;
+    }
+    if (force) {
+      _pendingForceReload = true;
     }
     _reloadDebounce?.cancel();
     _reloadDebounce = Timer(const Duration(milliseconds: 180), () {
       _reloadDebounce = null;
       if (mounted) {
-        unawaited(_reload());
+        final forceReload = _pendingForceReload;
+        _pendingForceReload = false;
+        unawaited(_reload(force: forceReload));
       }
     });
   }
 
-  Future<void> _reload() async {
+  /// 账号已登录时走账号级本地缓存（先缓存后刷新）；未登录退回终端凭据直读。
+  Future<CloudInventory?> _loadInventory({required bool force}) {
+    final account = widget.account;
+    if (account != null && account.signedIn) {
+      return account.data.loadInventory(refresh: true, force: force);
+    }
+    return _inventory.load(refresh: true);
+  }
+
+  Future<void> _reload({bool force = false}) async {
     final store = widget.appCatalog;
     final generation = ++_reloadGeneration;
     final showSkeleton = _entries.isEmpty;
@@ -184,7 +201,7 @@ class _AppsPageState extends State<AppsPage> {
       }
     });
     try {
-      final inventory = await _inventory.load(refresh: true);
+      final inventory = await _loadInventory(force: force);
       final definitions = (store?.libraryLatest ?? const <AppDefinition>[])
           .where((definition) => !_hiddenAppIds.contains(definition.id))
           .toList(growable: false);
@@ -413,7 +430,7 @@ class _AppsPageState extends State<AppsPage> {
     );
     _detailOpen = false;
     if (mounted) {
-      _scheduleReload();
+      _scheduleReload(force: true);
     }
   }
 
@@ -434,7 +451,7 @@ class _AppsPageState extends State<AppsPage> {
     try {
       final changed = await showAppRebuildSheet(context, store: store);
       if (changed && mounted) {
-        await _reload();
+        await _reload(force: true);
       }
     } finally {
       if (mounted) {
@@ -464,7 +481,7 @@ class _AppsPageState extends State<AppsPage> {
                 IconButton(
                   onPressed: _loading || _busy
                       ? null
-                      : () => unawaited(_reload()),
+                      : () => unawaited(_reload(force: true)),
                   icon: const Icon(Icons.refresh_rounded, size: 20),
                   tooltip: '重新检测',
                 ),
@@ -491,7 +508,7 @@ class _AppsPageState extends State<AppsPage> {
                     title: '公共应用库为空',
                     message: '还没有可展示的应用定义。登录账号并联网后会拉取公共应用库。',
                     action: FilledButton.tonal(
-                      onPressed: () => unawaited(_reload()),
+                      onPressed: () => unawaited(_reload(force: true)),
                       child: const Text('重新加载'),
                     ),
                   )
