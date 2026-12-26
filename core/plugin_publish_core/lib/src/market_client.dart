@@ -441,7 +441,13 @@ final class MarketClient implements MarketApi {
     }
 
     if (!auth) {
-      return _sendRaw(build());
+      // 走管理台本机代理时，代理要求所有请求都带 CLI 口令；公开读接口
+      // 本身不校验 Authorization，带上即可同时兼容直连与代理两条链路。
+      final hasCredential =
+          adminToken.trim().isNotEmpty || tokenProvider != null;
+      if (!hasCredential) {
+        return _sendRaw(build());
+      }
     }
     return _sendAuthenticated(build);
   }

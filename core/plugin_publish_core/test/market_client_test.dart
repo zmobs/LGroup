@@ -195,6 +195,18 @@ void main() {
     expect(forces, <bool>[false, true]);
     expect(calls, 2);
   });
+
+  test('配置了凭据时公开读也带 Authorization（兼容管理台本机代理）', () async {
+    final client = MarketClient(
+      serverUrl: 'https://market.test',
+      adminToken: 'cli-keypass',
+      client: MockClient((request) async {
+        expect(request.headers['authorization'], 'Bearer cli-keypass');
+        return _json(<String, Object?>{'plugins': <Object?>[]}, 200);
+      }),
+    );
+    expect(await client.list(), isEmpty);
+  });
 }
 
 http.Response _json(Object? body, int status) {
