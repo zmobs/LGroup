@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -54,16 +55,6 @@ final class MediaTranscodeRequest {
   final String preset;
   final String scale;
 
-  /// 允许的软件编码器别名。默认构建是 LGPL（不含 x264/x265）。
-  static const Map<String, String> _videoEncoders = <String, String>{
-    'h264': 'libopenh264',
-    'hevc': 'libkvazaar',
-    'vp9': 'libvpx-vp9',
-    'av1': 'libsvtav1',
-  };
-
-  static const Set<String> _audioEncoders = <String>{'aac', 'opus', 'mp3'};
-
   static const Set<String> _presets = <String>{
     'ultrafast',
     'superfast',
@@ -102,10 +93,10 @@ final class MediaTranscodeRequest {
     if (videoCodec.isNotEmpty &&
         videoCodec != 'copy' &&
         videoCodec != 'none' &&
-        !_videoEncoders.containsKey(videoCodec)) {
+        !videoEncoderChains.containsKey(videoCodec)) {
       throw MediaArgumentException(
         'invalid_video_codec',
-        'videoCodec 只支持 ${<String>[..._videoEncoders.keys, 'copy', 'none'].join(' / ')}',
+        'videoCodec 只支持 ${<String>[...videoEncoderChains.keys, 'copy', 'none'].join(' / ')}',
       );
     }
 
@@ -113,10 +104,10 @@ final class MediaTranscodeRequest {
     if (audioCodec.isNotEmpty &&
         audioCodec != 'copy' &&
         audioCodec != 'none' &&
-        !_audioEncoders.contains(audioCodec)) {
+        !audioEncoderChains.containsKey(audioCodec)) {
       throw MediaArgumentException(
         'invalid_audio_codec',
-        'audioCodec 只支持 ${<String>[..._audioEncoders, 'copy', 'none'].join(' / ')}',
+        'audioCodec 只支持 ${<String>[...audioEncoderChains.keys, 'copy', 'none'].join(' / ')}',
       );
     }
 
@@ -159,8 +150,47 @@ final class MediaTranscodeRequest {
     );
   }
 
+  /// 每个视频别名按「首选到兜底」排列：先 LGPL 软件编码，再平台硬件编码。
+  ///
+  /// 顺序固定，便于日志与页面解释；实际可用的那个由 `ffmpeg -encoders` 探测决定。
+  static const Map<String, List<String>> videoEncoderChains =
+      <String, List<String>>{
+        'h264': <String>[
+          'libopenh264',
+          'h264_videotoolbox',
+          'h264_nvenc',
+          'h264_qsv',
+          'h264_amf',
+        ],
+        'hevc': <String>[
+          'libkvazaar',
+          'hevc_videotoolbox',
+          'hevc_nvenc',
+          'hevc_qsv',
+          'hevc_amf',
+        ],
+        'vp9': <String>['libvpx-vp9'],
+        'av1': <String>['libsvtav1', 'libaom-av1'],
+      };
+
+  static const Map<String, List<String>> audioEncoderChains =
+      <String, List<String>>{
+        'aac': <String>['aac'],
+        'opus': <String>['libopus', 'opus'],
+        'mp3': <String>['libmp3lame', 'libshine'],
+      };
+
+  /// 当前请求使用的视频别名（`h264` / `hevc` / `vp9` / `av1` / `copy` / `none`）。
+  String get resolvedVideoAlias => videoCodec.isEmpty ? 'h264' : videoCodec;
+
+  /// 当前请求使用的音频别名（`aac` / `opus` / `mp3` / `copy` / `none`）。
+  String get resolvedAudioAlias => audioCodec.isEmpty ? 'aac' : audioCodec;
+
   /// 拼装 argv：固定前缀 + 白名单参数，绝不接受调用方自带参数。
-  List<String> buildArguments() {
+  ///
+  /// [videoEncoder] / [audioEncoder] 是探测后实际选中的编码器名；不传时用链条首选，
+  /// 便于没有探测能力的调用方保持旧行为。
+  List<String> buildArguments({String? videoEncoder, String? audioEncoder}) {
     final args = <String>[
       '-hide_banner',
       '-nostdin',
@@ -180,33 +210,79 @@ final class MediaTranscodeRequest {
     if (copy) {
       args.addAll(<String>['-c', 'copy']);
     } else {
-      final video = videoCodec.isEmpty ? 'h264' : videoCodec;
+      final video = resolvedVideoAlias;
       if (video == 'none') {
         args.add('-vn');
-      } else if (video != 'copy') {
-        args.addAll(<String>['-c:v', _videoEncoders[video]!]);
+      } else if (video == 'copy') {
+        args.addAll(<String>['-c:v', 'copy']);
+      } else {
+        final encoder = videoEncoder ?? videoEncoderChains[video]!.first;
+        args.addAll(_videoEncoderArgs(encoder));
+        if (scale.isNotEmpty) {
+          args.addAll(<String>['-vf', 'scale=$scale']);
+        }
+      }
+
+      final audio = resolvedAudioAlias;
+      if (audio == 'none') {
+        args.add('-an');
+      } else if (audio == 'copy') {
+        args.addAll(<String>['-c:a', 'copy']);
+      } else {
+        args.addAll(<String>[
+          '-c:a',
+          audioEncoder ?? audioEncoderChains[audio]!.first,
+        ]);
+      }
+    }
+
+    args.add(output);
+    return args;
+  }
+
+  /// 各编码器的质量参数：只对确认支持的编码器下参数，其余走默认值。
+  ///
+  /// 不猜：libopenh264 不认 `-crf`、`-preset`；硬件编码器的质量参数各不相同，
+  /// 统一不传，避免「参数不合法」把任务直接失败。
+  List<String> _videoEncoderArgs(String encoder) {
+    final args = <String>['-c:v', encoder];
+    final isSoft = encoder.startsWith('lib');
+    if (!isSoft) {
+      return args;
+    }
+    switch (encoder) {
+      case 'libvpx-vp9':
+        args.addAll(<String>['-b:v', '0']);
+        if (crf != null) {
+          args.addAll(<String>['-crf', '$crf']);
+        }
+      case 'libsvtav1':
+        if (crf != null) {
+          args.addAll(<String>['-crf', '$crf']);
+        }
+      case 'libkvazaar':
         if (crf != null) {
           args.addAll(<String>['-crf', '$crf']);
         }
         if (preset.isNotEmpty) {
           args.addAll(<String>['-preset', preset]);
         }
-        if (scale.isNotEmpty) {
-          args.addAll(<String>['-vf', 'scale=$scale']);
+      case 'libx264':
+      case 'libx265':
+        // 仅 GPL 变体才有；行为与 x264/x265 一致。
+        if (crf != null) {
+          args.addAll(<String>['-crf', '$crf']);
         }
-      } else {
-        args.addAll(<String>['-c:v', 'copy']);
-      }
-
-      final audio = audioCodec.isEmpty ? 'aac' : audioCodec;
-      if (audio == 'none') {
-        args.add('-an');
-      } else {
-        args.addAll(<String>['-c:a', audio]);
-      }
+        if (preset.isNotEmpty) {
+          args.addAll(<String>['-preset', preset]);
+        }
+      case 'libopenh264':
+        break;
+      default:
+        if (crf != null) {
+          args.addAll(<String>['-crf', '$crf']);
+        }
     }
-
-    args.add(output);
     return args;
   }
 
@@ -305,4 +381,60 @@ final class MediaProgress {
       'done': done || this.done,
     };
   }
+}
+
+/// `ffmpeg -encoders` 的解析结果：只关心「这个构建里到底有哪些编码器」。
+final class FfmpegEncoders {
+  const FfmpegEncoders(this.names);
+
+  final Set<String> names;
+
+  /// 形如 ` V....D libx264              H.264 / AVC ...`；只取前两列。
+  static final RegExp _linePattern = RegExp(r'^\s*[VAS][A-Z.]{0,6}\s+(\S+)');
+
+  factory FfmpegEncoders.parse(String output) {
+    final names = <String>{};
+    for (final line in const LineSplitter().convert(output)) {
+      final match = _linePattern.firstMatch(line);
+      if (match != null) {
+        names.add(match.group(1)!);
+      }
+    }
+    return FfmpegEncoders(names);
+  }
+
+  bool has(String name) => names.contains(name);
+
+  /// 按链条顺序取第一个可用的编码器；都不可用返回 null。
+  String? pick(Iterable<String> chain) {
+    for (final name in chain) {
+      if (names.contains(name)) {
+        return name;
+      }
+    }
+    return null;
+  }
+}
+
+/// 编码器探测缓存：同一份二进制只跑一次 `-encoders`。
+abstract final class MediaEncoderCache {
+  static final Map<String, FfmpegEncoders> _byKey = <String, FfmpegEncoders>{};
+
+  /// 缓存键带文件大小与修改时间，组件更新后自动失效。
+  static String keyFor(String path) {
+    try {
+      final stat = File(path).statSync();
+      return '$path|${stat.size}|${stat.modified.millisecondsSinceEpoch}';
+    } on Object {
+      return path;
+    }
+  }
+
+  static FfmpegEncoders? get(String path) => _byKey[keyFor(path)];
+
+  static void put(String path, FfmpegEncoders encoders) {
+    _byKey[keyFor(path)] = encoders;
+  }
+
+  static void clear() => _byKey.clear();
 }

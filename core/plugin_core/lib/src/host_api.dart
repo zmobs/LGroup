@@ -890,6 +890,9 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     returns: <String, String>{
       'state.transcodeJobId': '本次任务的 job id',
       'state.transcodeProgress': '进度百分比（0~100，未知时为 -1）',
+      'state.transcodeTotalMs': '输入总时长（毫秒）；0 表示未知',
+      'state.videoEncoder': '探测后实际选中的视频编码器（只重封装时为空）',
+      'state.audioEncoder': '探测后实际选中的音频编码器（只重封装时为空）',
     },
     permissions: const <String>{'component.media', 'files'},
     access: const PluginActionAccess(

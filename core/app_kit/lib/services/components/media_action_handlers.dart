@@ -23,6 +23,8 @@ final class MediaTranscodeJob {
     required this.input,
     required this.output,
     required this.totalDurationMs,
+    this.videoEncoder = '',
+    this.audioEncoder = '',
   });
 
   final String id;
@@ -30,6 +32,10 @@ final class MediaTranscodeJob {
   final String input;
   final String output;
   final int totalDurationMs;
+
+  /// 探测后实际选中的编码器名；只重封装时为空。
+  final String videoEncoder;
+  final String audioEncoder;
 
   final MediaProgress progress = MediaProgress();
   Process? process;
@@ -44,6 +50,8 @@ final class MediaTranscodeJob {
       'input': input,
       'output': output,
       'cancelled': cancelled,
+      if (videoEncoder.isNotEmpty) 'videoEncoder': videoEncoder,
+      if (audioEncoder.isNotEmpty) 'audioEncoder': audioEncoder,
       if (error != null) 'error': error,
       ...progress.toState(totalDurationMs: totalDurationMs, done: done),
     };
@@ -429,6 +437,37 @@ final class MediaTranscodeStartHandler
       return _componentMissing();
     }
 
+    // 先探测这个构建里实际有哪些编码器，再决定用哪个；探测失败时按链条首选尽力尝试。
+    final encoders = request.copy ? null : await _encoders(ffmpeg);
+    String videoEncoder = '';
+    String audioEncoder = '';
+    if (!request.copy) {
+      final videoAlias = request.resolvedVideoAlias;
+      if (videoAlias != 'none' && videoAlias != 'copy') {
+        final chain = MediaTranscodeRequest.videoEncoderChains[videoAlias]!;
+        final picked = encoders?.pick(chain);
+        if (picked == null && encoders != null) {
+          return PluginActionResult.failure(
+            '当前 ffmpeg 构建不含可用的 $videoAlias 编码器',
+            code: 'encoder_unavailable',
+          );
+        }
+        videoEncoder = picked ?? chain.first;
+      }
+      final audioAlias = request.resolvedAudioAlias;
+      if (audioAlias != 'none' && audioAlias != 'copy') {
+        final chain = MediaTranscodeRequest.audioEncoderChains[audioAlias]!;
+        final picked = encoders?.pick(chain);
+        if (picked == null && encoders != null) {
+          return PluginActionResult.failure(
+            '当前 ffmpeg 构建不含可用的 $audioAlias 音频编码器',
+            code: 'encoder_unavailable',
+          );
+        }
+        audioEncoder = picked ?? chain.first;
+      }
+    }
+
     final job = context.startJob(
       'transcode',
       onCancel: () => _jobs.cancelForPlugin(context.pluginId),
@@ -449,6 +488,8 @@ final class MediaTranscodeStartHandler
         input: request.input,
         output: request.output,
         totalDurationMs: totalDurationMs,
+        videoEncoder: videoEncoder,
+        audioEncoder: audioEncoder,
       ),
     );
     if (record.cancelled) {
@@ -459,7 +500,13 @@ final class MediaTranscodeStartHandler
     }
 
     try {
-      final process = await starter(ffmpeg.path, request.buildArguments());
+      final process = await starter(
+        ffmpeg.path,
+        request.buildArguments(
+          videoEncoder: videoEncoder.isEmpty ? null : videoEncoder,
+          audioEncoder: audioEncoder.isEmpty ? null : audioEncoder,
+        ),
+      );
       record.process = process;
       unawaited(_pump(job, record, process));
     } on Object catch (error) {
@@ -477,8 +524,37 @@ final class MediaTranscodeStartHandler
         'transcodeJobId': job.id,
         'transcodeProgress': 0,
         'transcodeTotalMs': totalDurationMs,
+        if (videoEncoder.isNotEmpty) 'videoEncoder': videoEncoder,
+        if (audioEncoder.isNotEmpty) 'audioEncoder': audioEncoder,
       },
     );
+  }
+
+  /// `ffmpeg -encoders`；同一份二进制只跑一次，组件更新后缓存自动失效。
+  Future<FfmpegEncoders?> _encoders(File ffmpeg) async {
+    final cached = MediaEncoderCache.get(ffmpeg.path);
+    if (cached != null) {
+      return cached;
+    }
+    try {
+      final process = await starter(ffmpeg.path, <String>[
+        '-hide_banner',
+        '-encoders',
+      ]);
+      final stdout = await process.stdout
+          .transform(utf8.decoder)
+          .join()
+          .timeout(const Duration(seconds: 20));
+      await process.stderr.drain<void>();
+      await process.exitCode;
+      final encoders = FfmpegEncoders.parse(stdout);
+      if (encoders.names.isNotEmpty) {
+        MediaEncoderCache.put(ffmpeg.path, encoders);
+      }
+      return encoders;
+    } on Object {
+      return null;
+    }
   }
 
   /// 用 ffprobe 读总时长；读不到就按未知处理（进度返回 -1）。

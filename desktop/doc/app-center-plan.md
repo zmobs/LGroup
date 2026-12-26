@@ -489,6 +489,11 @@ apps/<appId>/<version>/<platform>-<arch>.zip.sha256
 - 输入输出必须是绝对路径、输入必须存在、输出父目录必须存在、两者不能相同。
 - 进度用 `-progress pipe:1` 的 `key=value` 流解析（`out_time_us` 按微秒处理）；
   总时长未知时 `progress` 返回 -1，页面显示不确定进度。
+- 编码器先探测再选：`ffmpeg -encoders` 结果按「软件优先、硬件兜底」的固定链条挑第一个可用的
+  （h264: `libopenh264` → videotoolbox/nvenc/qsv/amf；hevc: `libkvazaar` → 硬件；
+  vp9: `libvpx-vp9`；av1: `libsvtav1` → `libaom-av1`），结果写入 `state.videoEncoder` /
+  `state.audioEncoder`；构建里完全没有该编码器时返回 `encoder_unavailable`。质量参数按编码器
+  能力下发（`libopenh264` 不传 `-crf`/`-preset`，硬件编码器不传软件专有参数）。
 - 任务表是进程内单例（`MediaTranscodeJobsRegistry`），页面关闭时按插件取消；
   未安装组件时所有动作返回 `component_missing`，绝不静默失败。
 

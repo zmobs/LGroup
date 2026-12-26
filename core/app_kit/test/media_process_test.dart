@@ -19,7 +19,7 @@ void main() {
       expect(args, isNot(contains('-vf')));
     });
 
-    test('默认编码走 LGPL 软件编码器，并带上 crf / preset / scale', () {
+    test('默认编码走 LGPL 软件编码器；libopenh264 不下 crf/preset', () {
       final request = MediaTranscodeRequest.fromParams(<String, Object?>{
         'input': '/tmp/in.mov',
         'output': '/tmp/out.mp4',
@@ -35,10 +35,50 @@ void main() {
       expect(args, containsAllInOrder(<String>['-ss', '5']));
       expect(args, containsAllInOrder(<String>['-t', '10']));
       expect(args, containsAllInOrder(<String>['-c:v', 'libopenh264']));
-      expect(args, containsAllInOrder(<String>['-crf', '23']));
-      expect(args, containsAllInOrder(<String>['-preset', 'veryfast']));
       expect(args, containsAllInOrder(<String>['-vf', 'scale=1280:-2']));
       expect(args, containsAllInOrder(<String>['-c:a', 'aac']));
+      // libopenh264 不认识 -crf / -preset，不能盲传。
+      expect(args, isNot(contains('-crf')));
+      expect(args, isNot(contains('-preset')));
+    });
+
+    test('探测到硬件编码器时用它，且不传只在软件编码器上有效的参数', () {
+      final request = MediaTranscodeRequest.fromParams(<String, Object?>{
+        'input': '/tmp/in.mov',
+        'output': '/tmp/out.mp4',
+        'videoCodec': 'h264',
+        'crf': 20,
+        'preset': 'medium',
+      });
+      final args = request.buildArguments(videoEncoder: 'h264_nvenc');
+      expect(args, containsAllInOrder(<String>['-c:v', 'h264_nvenc']));
+      expect(args, isNot(contains('-crf')));
+      expect(args, isNot(contains('-preset')));
+    });
+
+    test('libkvazaar / libvpx-vp9 带上各自支持的质量参数', () {
+      final hevc = MediaTranscodeRequest.fromParams(<String, Object?>{
+        'input': '/tmp/in.mov',
+        'output': '/tmp/out.mp4',
+        'videoCodec': 'hevc',
+        'crf': 28,
+        'preset': 'medium',
+      }).buildArguments();
+      expect(hevc, containsAllInOrder(<String>['-c:v', 'libkvazaar']));
+      expect(hevc, containsAllInOrder(<String>['-crf', '28']));
+      expect(hevc, containsAllInOrder(<String>['-preset', 'medium']));
+
+      final vp9 = MediaTranscodeRequest.fromParams(<String, Object?>{
+        'input': '/tmp/in.webm',
+        'output': '/tmp/out.webm',
+        'videoCodec': 'vp9',
+        'crf': 32,
+        'audioCodec': 'opus',
+      }).buildArguments();
+      expect(vp9, containsAllInOrder(<String>['-c:v', 'libvpx-vp9']));
+      expect(vp9, containsAllInOrder(<String>['-b:v', '0']));
+      expect(vp9, containsAllInOrder(<String>['-crf', '32']));
+      expect(vp9, containsAllInOrder(<String>['-c:a', 'libopus']));
     });
 
     test('audio none 输出 -an，video none 输出 -vn', () {
@@ -158,6 +198,50 @@ void main() {
       progress.applyLine('out_time_ms=9000000');
       expect(progress.percentOf(0), -1);
       expect(progress.percentOf(4000), 100);
+    });
+  });
+
+  group('FfmpegEncoders', () {
+    const sample = '''
+Encoders:
+ V..... = Video
+ A..... = Audio
+ ------
+ V....D libx264              H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10 (codec h264)
+ V....D libopenh264          OpenH264 H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10 (codec h264)
+ V....D h264_nvenc           NVIDIA NVENC H.264 encoder (codec h264)
+ V....D libvpx-vp9           libvpx VP9 (codec vp9)
+ A....D aac                  AAC (Advanced Audio Coding)
+ A....D libopus              libopus Opus (codec opus)
+''';
+
+    test('解析 -encoders 输出，只取编码器名', () {
+      final encoders = FfmpegEncoders.parse(sample);
+      expect(encoders.has('libopenh264'), isTrue);
+      expect(encoders.has('h264_nvenc'), isTrue);
+      expect(encoders.has('aac'), isTrue);
+      expect(encoders.has('Encoders:'), isFalse);
+      expect(encoders.names, isNot(contains('Video')));
+    });
+
+    test('按链条顺序挑选：软件优先，缺失时退到硬件', () {
+      final encoders = FfmpegEncoders.parse(sample);
+      expect(
+        encoders.pick(MediaTranscodeRequest.videoEncoderChains['h264']!),
+        'libopenh264',
+      );
+      expect(
+        encoders.pick(MediaTranscodeRequest.videoEncoderChains['vp9']!),
+        'libvpx-vp9',
+      );
+      expect(
+        encoders.pick(MediaTranscodeRequest.videoEncoderChains['av1']!),
+        isNull,
+      );
+      expect(
+        encoders.pick(MediaTranscodeRequest.audioEncoderChains['opus']!),
+        'libopus',
+      );
     });
   });
 }
