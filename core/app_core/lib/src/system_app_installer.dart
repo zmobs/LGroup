@@ -35,6 +35,20 @@ class SystemInstallException implements Exception {
   String toString() => message;
 }
 
+/// 任务被主动取消。与 [SystemInstallException] 区分：下载器不会把它当作
+/// 可切换镜像重试的源错误，而是直接向上抛给能力层转成「已取消」终态。
+class SystemInstallCanceledException implements Exception {
+  const SystemInstallCanceledException();
+
+  @override
+  String toString() => '安装已取消';
+}
+
+/// 静默安装失败时的引导兜底：拿到已下载、已通过 sha256 复核的安装器路径，
+/// 由调用方在分身上打开安装器 GUI（挂载 dmg / 启动 pkg 安装器）并等待用户
+/// 完成；返回 true 表示引导安装完成（是否真的装好由调用方检测确认）。
+typedef GuidedInstaller = Future<bool> Function(String installerPath);
+
 /// 分身远程安装允许的定义下载域名白名单（代码侧固定，不接受模型或任务参数传入）。
 ///
 /// GitHub Release 下载会 302 到 objects.githubusercontent.com，重定向同样要过白名单。
@@ -108,6 +122,8 @@ class SystemAppInstaller {
     required String platformKey,
     List<String>? args,
     void Function(String stage, int received, int total)? onProgress,
+    bool Function()? isCanceled,
+    GuidedInstaller? guidedFallback,
   }) async {
     final artifact = source.artifact;
     if (artifact == null || artifact.isPortable) {
@@ -125,7 +141,14 @@ class SystemAppInstaller {
     }
     _validateUrls(artifact.urls);
 
-    final bytes = await _download(artifact, onProgress: onProgress);
+    final bytes = await _download(
+      artifact,
+      onProgress: onProgress,
+      isCanceled: isCanceled,
+    );
+    if (isCanceled?.call() == true) {
+      throw const SystemInstallCanceledException();
+    }
     final actual = sha256.convert(bytes).toString();
     if (actual != artifact.sha256.toLowerCase()) {
       throw SystemInstallException(
@@ -149,10 +172,29 @@ class SystemAppInstaller {
       if (result.ok) {
         return const SystemInstallResult(ok: true);
       }
-      final detail = result.message.isNotEmpty
+      var detail = result.message.isNotEmpty
           ? result.message
           : '安装器退出码 ${result.exitCode}'
                 '${result.stderr.isEmpty ? '' : '：${result.stderr}'}';
+      if (guidedFallback != null) {
+        // 静默失败常见于安装器需要 GUI 交互（dmg 内嵌 SLA、授权弹窗等）：
+        // 转引导模式，在分身上打开安装器由用户手动完成。
+        onProgress?.call('guided', 1, 1);
+        try {
+          final guided = await guidedFallback(file.path);
+          if (guided) {
+            return SystemInstallResult(
+              ok: true,
+              message: '静默安装失败，已引导用户在分身上完成安装',
+            );
+          }
+          detail = '$detail；已转引导安装但未确认完成';
+        } on SystemInstallCanceledException {
+          rethrow;
+        } catch (error) {
+          detail = '$detail；引导安装兜底失败：$error';
+        }
+      }
       return SystemInstallResult(
         ok: false,
         exitCode: result.exitCode,
@@ -210,9 +252,13 @@ class SystemAppInstaller {
   Future<Uint8List> _download(
     AppArtifact artifact, {
     void Function(String stage, int received, int total)? onProgress,
+    bool Function()? isCanceled,
   }) async {
     final errors = <String>[];
     for (final url in artifact.urls) {
+      if (isCanceled?.call() == true) {
+        throw const SystemInstallCanceledException();
+      }
       try {
         final response = await _open(Uri.parse(url));
         if (response.statusCode != 200) {
@@ -224,10 +270,17 @@ class SystemAppInstaller {
         final bytes = BytesBuilder(copy: false);
         onProgress?.call('download', 0, total);
         await for (final chunk in response.stream) {
+          // await for 抛异常时会 cancel 订阅，及时断开在途下载；
+          // 不能让下面的 catch 把取消当成可重试的源错误。
+          if (isCanceled?.call() == true) {
+            throw const SystemInstallCanceledException();
+          }
           bytes.add(chunk);
           onProgress?.call('download', bytes.length, total);
         }
         return bytes.takeBytes();
+      } on SystemInstallCanceledException {
+        rethrow;
       } on TimeoutException {
         errors.add('$url → 超时');
       } catch (error) {

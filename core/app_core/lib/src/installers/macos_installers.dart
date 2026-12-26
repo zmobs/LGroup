@@ -30,18 +30,26 @@ class MacDmgInstaller extends InstallerHandler {
   @override
   Future<InstallerRunResult> run(InstallerRunRequest request) async {
     final mountDir = await Directory.systemTemp.createTemp('dobuilder_dmg_');
+    final attachCommand = 'yes | hdiutil attach'
+        ' -nobrowse -readonly'
+        ' -mountpoint ${shQuote(mountDir.path)}'
+        ' ${shQuote(request.installerPath)}';
     try {
-      final attach = await Process.run('hdiutil', <String>[
-        'attach',
-        '-nobrowse',
-        '-readonly',
-        '-mountpoint',
-        mountDir.path,
-        request.installerPath,
-      ]).timeout(const Duration(minutes: 1));
+      // 部分官方 dmg 内嵌许可协议（SLA）：无 GUI 会话时无法弹出「Agree」，
+      // hdiutil 会直接报 `attach canceled`。用 yes 持续向 stdin 喂 Y 自动应答；
+      // hdiutil 退出后 yes 收到 SIGPIPE 结束，管线退出码即 hdiutil 的退出码。
+      final attach = await Process.run(
+        '/bin/sh',
+        <String>['-c', attachCommand],
+      ).timeout(const Duration(minutes: 1));
       if (attach.exitCode != 0) {
-        final error = '${attach.stderr}'.trim();
-        return InstallerRunResult.failure('挂载 dmg 失败：$error');
+        final stderr = '${attach.stderr}'.trim();
+        final error = stderr.isNotEmpty
+            ? stderr
+            : '${attach.stdout}'.trim(); // hdiutil 有时只往 stdout 写原因
+        return InstallerRunResult.failure(
+          '挂载 dmg 失败（退出码 ${attach.exitCode}）：$error',
+        );
       }
       final appDir = Directory(mountDir.path)
           .listSync()

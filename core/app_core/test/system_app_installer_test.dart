@@ -30,6 +30,19 @@ class _FakeHandler extends InstallerHandler {
   }
 }
 
+class _FailingHandler extends _FakeHandler {
+  @override
+  Future<InstallerRunResult> run(InstallerRunRequest request) async {
+    lastRequest = request;
+    lastBytes = await File(request.installerPath).readAsBytes();
+    return const InstallerRunResult(
+      ok: false,
+      exitCode: 1,
+      message: '挂载 dmg 失败（退出码 1）：attach canceled',
+    );
+  }
+}
+
 class _FakeClient extends http.BaseClient {
   _FakeClient(this.bytes, {this.redirectTo});
 
@@ -57,9 +70,27 @@ class _FakeClient extends http.BaseClient {
   }
 }
 
+class _StreamingClient extends http.BaseClient {
+  _StreamingClient(this.chunks);
+
+  final List<List<int>> chunks;
+  int requests = 0;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    requests += 1;
+    return http.StreamedResponse(
+      Stream<List<int>>.fromIterable(chunks),
+      200,
+      contentLength: chunks.fold<int>(0, (sum, chunk) => sum + chunk.length),
+    );
+  }
+}
+
 AppArtifact _dmg({
   required String sha256,
   String url = 'https://example.com/a.dmg',
+  List<String> mirrors = const <String>[],
 }) {
   return AppArtifact(
     platform: 'macos',
@@ -70,6 +101,7 @@ AppArtifact _dmg({
     unpackRoot: '',
     executable: 'Deskflow.app',
     url: url,
+    mirrors: mirrors,
   );
 }
 
@@ -371,5 +403,108 @@ void main() {
     expect(result.ok, isTrue);
     expect(client.requestedUrls, hasLength(2));
     expect(handler.lastBytes, payload);
+  });
+
+  test('下载中途取消：立即抛取消异常，不切换镜像重试也不调用安装器', () async {
+    final handler = _FakeHandler();
+    final client = _StreamingClient(<List<int>>[
+      utf8.encode('part-1'),
+      utf8.encode('part-2'),
+      utf8.encode('part-3'),
+    ]);
+    final installer = SystemAppInstaller(
+      httpClient: client,
+      handlers: <InstallerHandler>[handler],
+    );
+    final definition = _definition(
+      _dmg(
+        sha256: sha,
+        mirrors: <String>['https://example.com/mirror.dmg'],
+      ),
+    );
+    var chunks = 0;
+    await expectLater(
+      installer.install(
+        definition,
+        definition.resolvedInstallSources.single,
+        platformKey: AppPlatforms.mac64,
+        isCanceled: () => ++chunks >= 2,
+      ),
+      throwsA(isA<SystemInstallCanceledException>()),
+    );
+    expect(chunks, 2);
+    expect(client.requests, 1);
+    expect(handler.lastRequest, isNull);
+  });
+
+  test('静默安装失败转引导安装：引导成功则整体成功，临时文件已清理', () async {
+    final handler = _FailingHandler();
+    final installer = SystemAppInstaller(
+      httpClient: _FakeClient(payload),
+      downloadRoot: await Directory.systemTemp.createTemp('lgroup_test_'),
+      handlers: <InstallerHandler>[handler],
+    );
+    final definition = _definition(_dmg(sha256: sha));
+    final guidedPaths = <String>[];
+    final stages = <String>[];
+    final result = await installer.install(
+      definition,
+      definition.resolvedInstallSources.single,
+      platformKey: AppPlatforms.mac64,
+      onProgress: (stage, received, total) => stages.add(stage),
+      guidedFallback: (path) async {
+        guidedPaths.add(path);
+        expect(await File(path).readAsBytes(), payload);
+        return true;
+      },
+    );
+
+    expect(result.ok, isTrue);
+    expect(result.message, contains('引导'));
+    expect(guidedPaths, hasLength(1));
+    expect(guidedPaths.single, endsWith('.dmg'));
+    expect(stages, contains('guided'));
+    // 引导结束后临时目录会被清理。
+    expect(File(guidedPaths.single).existsSync(), isFalse);
+  });
+
+  test('引导安装返回 false 时保留原始失败信息', () async {
+    final installer = SystemAppInstaller(
+      httpClient: _FakeClient(payload),
+      downloadRoot: await Directory.systemTemp.createTemp('lgroup_test_'),
+      handlers: <InstallerHandler>[_FailingHandler()],
+    );
+    final definition = _definition(_dmg(sha256: sha));
+
+    final result = await installer.install(
+      definition,
+      definition.resolvedInstallSources.single,
+      platformKey: AppPlatforms.mac64,
+      guidedFallback: (path) async => false,
+    );
+
+    expect(result.ok, isFalse);
+    expect(result.message, contains('attach canceled'));
+    expect(result.message, contains('未确认完成'));
+  });
+
+  test('引导安装过程中取消：抛取消异常而不是失败', () async {
+    final installer = SystemAppInstaller(
+      httpClient: _FakeClient(payload),
+      downloadRoot: await Directory.systemTemp.createTemp('lgroup_test_'),
+      handlers: <InstallerHandler>[_FailingHandler()],
+    );
+    final definition = _definition(_dmg(sha256: sha));
+
+    await expectLater(
+      installer.install(
+        definition,
+        definition.resolvedInstallSources.single,
+        platformKey: AppPlatforms.mac64,
+        guidedFallback: (path) async =>
+            throw const SystemInstallCanceledException(),
+      ),
+      throwsA(isA<SystemInstallCanceledException>()),
+    );
   });
 }
