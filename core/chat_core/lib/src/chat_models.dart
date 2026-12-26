@@ -1515,6 +1515,8 @@ class RemoteBotTaskProgress {
     required this.taskId,
     required this.botId,
     this.actionId = '',
+    this.appId = '',
+    this.channel = '',
     this.status = '',
     this.note = '',
     this.phase = '',
@@ -1525,6 +1527,10 @@ class RemoteBotTaskProgress {
   final String taskId;
   final String botId;
   final String actionId;
+
+  /// 应用管理任务的 `args.app` / `args.channel`；其它任务为空串。
+  final String appId;
+  final String channel;
 
   /// `accepted` / `running` / `progress` / `success` / `failed` / `timeout` / `canceled`。
   final String status;
@@ -1556,6 +1562,8 @@ class RemoteBotTaskProgress {
     }
     final botId = map['botId'];
     final actionId = map['actionId'];
+    final app = map['app'];
+    final channel = map['channel'];
     final status = map['status'];
     final note = map['note'];
     final phase = map['phase'];
@@ -1565,6 +1573,8 @@ class RemoteBotTaskProgress {
       taskId: taskId,
       botId: botId is String ? botId : '',
       actionId: actionId is String ? actionId : '',
+      appId: app is String ? app : '',
+      channel: channel is String ? channel : '',
       status: status is String ? status : '',
       note: note is String ? note : '',
       phase: phase is String ? phase : '',
@@ -1909,6 +1919,7 @@ sealed class ChatMessageBody {
       runId: read('runId'),
       taskId: read('taskId'),
       actionId: read('actionId'),
+      appId: read('app'),
       label: label,
       status: status.isEmpty ? 'running' : status,
       note: read('note'),
@@ -2020,6 +2031,7 @@ final class ChatProgressBody extends ChatMessageBody {
     this.runId = '',
     this.taskId = '',
     this.actionId = '',
+    this.appId = '',
     required this.label,
     this.status = 'running',
     this.note = '',
@@ -2030,6 +2042,9 @@ final class ChatProgressBody extends ChatMessageBody {
   final String runId;
   final String taskId;
   final String actionId;
+
+  /// 应用管理任务的目标应用 id（来自 args.app）；其它任务为空串。
+  final String appId;
   final String label;
   final String status;
   final String note;
@@ -2039,7 +2054,12 @@ final class ChatProgressBody extends ChatMessageBody {
   final String phase;
 
   bool get isTerminal =>
-      status == 'success' || status == 'failed' || status == 'canceled';
+      status == 'success' ||
+      status == 'failed' ||
+      status == 'timeout' ||
+      status == 'expired' ||
+      status == 'canceled' ||
+      status == 'rejected';
 
   /// 在途状态：提供取消入口（主终端可取消本会话在途轮次）。
   bool get isCancelable => !isTerminal && taskId.isNotEmpty;

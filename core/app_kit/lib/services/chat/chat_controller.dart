@@ -180,6 +180,15 @@ abstract interface class ChatController implements Listenable {
     DateTime? since,
   });
 
+  /// 某台设备某个应用最近一次应用管理任务进度（在途优先，其次近期终态）。
+  ChatProgressBody? appTaskProgress({
+    required String botId,
+    required String appId,
+  });
+
+  /// 从服务端拉取某台设备最近的应用管理任务，回填 [appTaskProgress] 缓存。
+  Future<void> refreshAppManageTasks({required String botId});
+
   // ---- 会话（任务群 / 远程应用会话） ----
   void createTopic({
     required String name,

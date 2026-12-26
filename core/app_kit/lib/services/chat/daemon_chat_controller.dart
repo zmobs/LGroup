@@ -64,6 +64,13 @@ class _SocketControlEvents implements ChatControlEvents {
 /// 保证 UI 看到的是 daemon 的真实状态而不是本地猜测。
 ///
 /// 见 doc/chat-core-ipc-plan.md §3.3 / §4 S3。
+const List<String> _kAppManageActionIds = <String>[
+  'app.install',
+  'app.update',
+  'app.uninstall',
+];
+const int _kAppTaskResultWindowMs = 10 * 60 * 1000;
+
 class DaemonChatController extends ChangeNotifier implements ChatController {
   DaemonChatController({required this.transport});
 
@@ -102,6 +109,12 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
   /// 进行中的文件传输进度回调：transferId → onProgress。
   final Map<String, void Function(int sent, int total)> _transferSinks =
       <String, void Function(int sent, int total)>{};
+
+  /// 分身应用管理任务进度缓存（taskId → 进度正文 / 所属 bot / 更新时间）。
+  final Map<String, ChatProgressBody> _appTaskBodies =
+      <String, ChatProgressBody>{};
+  final Map<String, String> _appTaskBotIds = <String, String>{};
+  final Map<String, int> _appTaskAt = <String, int>{};
 
   ChatControlEvents? _events;
   StreamSubscription<Map<String, dynamic>>? _eventSubscription;
@@ -610,6 +623,104 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
       }
     }
     return body;
+  }
+
+  @override
+  ChatProgressBody? appTaskProgress({
+    required String botId,
+    required String appId,
+  }) {
+    final targetBot = botId.trim();
+    final targetApp = appId.trim();
+    if (targetBot.isEmpty || targetApp.isEmpty) {
+      return null;
+    }
+    final now = DateTime.now().millisecondsSinceEpoch;
+    ChatProgressBody? active;
+    var activeAt = -1;
+    ChatProgressBody? finished;
+    var finishedAt = -1;
+    for (final entry in _appTaskBodies.entries) {
+      final body = entry.value;
+      if (_appTaskBotIds[entry.key] != targetBot ||
+          body.appId != targetApp ||
+          !_kAppManageActionIds.contains(body.actionId)) {
+        continue;
+      }
+      final at = _appTaskAt[entry.key] ?? 0;
+      if (!body.isTerminal) {
+        if (at >= activeAt) {
+          active = body;
+          activeAt = at;
+        }
+      } else if (at > 0 && now - at <= _kAppTaskResultWindowMs) {
+        if (at >= finishedAt) {
+          finished = body;
+          finishedAt = at;
+        }
+      }
+    }
+    return active ?? finished;
+  }
+
+  @override
+  Future<void> refreshAppManageTasks({required String botId}) async {
+    final targetBot = botId.trim();
+    if (targetBot.isEmpty) {
+      return;
+    }
+    try {
+      final data = await _send(<String, dynamic>{
+        'cmd': 'chat.task.list',
+        'botId': targetBot,
+      });
+      final raw = data['tasks'];
+      if (raw is! List) {
+        return;
+      }
+      for (final item in raw) {
+        final progress = RemoteBotTaskProgress.tryParse(item);
+        if (progress == null) {
+          continue;
+        }
+        var botName = progress.botId;
+        for (final bot in _bots) {
+          if (bot.id == progress.botId) {
+            botName = bot.name;
+            break;
+          }
+        }
+        final action = progress.actionId.trim();
+        final label = action.isEmpty
+            ? '${botName.isEmpty ? '分身' : botName} · 任务'
+            : '${botName.isEmpty ? '分身' : botName} · $action';
+        final body = ChatProgressBody(
+          taskId: progress.taskId,
+          actionId: progress.actionId,
+          appId: progress.appId,
+          label: label,
+          status: progress.status.isEmpty ? 'running' : progress.status,
+          note: progress.note,
+          phase: progress.phase,
+        );
+        final existing = _appTaskBodies[progress.taskId];
+        if (existing != null && existing.isTerminal && !body.isTerminal) {
+          continue;
+        }
+        _appTaskBodies[progress.taskId] = body;
+        _appTaskBotIds[progress.taskId] = progress.botId.isEmpty
+            ? targetBot
+            : progress.botId;
+        _appTaskAt[progress.taskId] = progress.at > 0
+            ? progress.at
+            : DateTime.now().millisecondsSinceEpoch;
+      }
+      if (!_disposed) {
+        notifyListeners();
+      }
+    } catch (_) {
+      // 查询失败保留已有缓存；下次重开弹窗会再查。
+    }
   }
 
   @override

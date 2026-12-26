@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:lgroup_app_core/app_core.dart';
 import 'package:lgroup_app_kit/composition/app_scope.dart';
@@ -77,9 +79,9 @@ bool isRemoteInstallableArchive(AppInstallSource source) {
 ///
 /// 只使用应用定义里声明且分身能力规格允许的安装来源：包管理器（winget / brew /
 /// npm）或系统安装包（dmg / pkg，下载后复核 sha256 并交给固定系统安装器）。
-/// 命令与下载地址在确认弹窗里完整展示，实际执行由分身 worker 完成。状态先按
-/// 分身启动时上报的快照展示，本次操作成功后做本地乐观更新；分身重连后会重新
-/// 上报最新快照。
+/// 命令与下载地址在确认弹窗里完整展示，实际执行由分身 worker 完成。状态一律以
+/// 分身上报、经 `device_status` 推送的最新应用快照为准：安装/卸载任务终态时
+/// 分身会主动重采并上报，页面无需重开弹窗或重启分身。
 class SatelliteAppsTab extends StatefulWidget {
   const SatelliteAppsTab({
     super.key,
@@ -110,16 +112,17 @@ class SatelliteAppsTab extends StatefulWidget {
 }
 
 class _SatelliteAppsTabState extends State<SatelliteAppsTab> {
-  final Map<String, bool> _installedOverride = <String, bool>{};
+  /// 本次派发请求尚未返回的应用（请求结束且拉到进度后移除）。
   final Set<String> _pending = <String>{};
+
+  /// 本次派发的本地失败原因；成功后的进度一律从 ChatController 的权威缓存读。
   final Map<String, String> _messages = <String, String>{};
-  final Map<String, DateTime> _dispatchedAt = <String, DateTime>{};
-  final Map<String, _AppAction> _lastAction = <String, _AppAction>{};
 
   @override
   void initState() {
     super.initState();
     widget.chat?.addListener(_onChatChanged);
+    _refreshTasks();
   }
 
   @override
@@ -129,6 +132,18 @@ class _SatelliteAppsTabState extends State<SatelliteAppsTab> {
       oldWidget.chat?.removeListener(_onChatChanged);
       widget.chat?.addListener(_onChatChanged);
     }
+    if (oldWidget.chat != widget.chat ||
+        oldWidget.device.botId != widget.device.botId) {
+      _refreshTasks();
+    }
+  }
+
+  void _refreshTasks() {
+    final chat = widget.chat;
+    if (chat == null || widget.device.botId.isEmpty) {
+      return;
+    }
+    unawaited(chat.refreshAppManageTasks(botId: widget.device.botId));
   }
 
   @override
@@ -143,23 +158,21 @@ class _SatelliteAppsTabState extends State<SatelliteAppsTab> {
     }
   }
 
-  /// 本行状态文案：本地失败原因优先，其次取本次派发后最新的任务进度卡。
-  String _messageFor(String appId) {
+  /// 本行当前的应用管理任务进度（在途优先，其次近期终态）。
+  ChatProgressBody? _progressFor(String appId) {
+    final chat = widget.chat;
+    if (chat == null) {
+      return null;
+    }
+    return chat.appTaskProgress(botId: widget.device.botId, appId: appId);
+  }
+
+  /// 本行状态文案：本地失败原因优先，其次取服务端/实时帧维护的最近任务进度。
+  String _messageFor(String appId, ChatProgressBody? progress) {
     final local = _messages[appId] ?? '';
     if (local.isNotEmpty) {
       return local;
     }
-    final action = _lastAction[appId];
-    final since = _dispatchedAt[appId];
-    final chat = widget.chat;
-    if (action == null || since == null || chat == null) {
-      return '';
-    }
-    final progress = chat.latestTaskProgress(
-      botId: widget.device.botId,
-      actionId: action.id,
-      since: since.subtract(const Duration(seconds: 3)),
-    );
     if (progress == null) {
       return '';
     }
@@ -186,8 +199,23 @@ class _SatelliteAppsTabState extends State<SatelliteAppsTab> {
     }
   }
 
-  bool get _online => widget.device.online;
-  bool get _canManage => widget.device.capabilities.contains('app.install');
+  bool get _online => _liveDevice().online;
+  bool get _canManage => _liveDevice().capabilities.contains('app.install');
+
+  /// 取这台设备的最新状态：弹窗打开后 `widget.device` 是入场时的快照，
+  /// 而分身主动上报会经 `device_status` 刷新 ChatController.devices；
+  /// 这里按 botId 取实时值，保证应用状态与「被控」能力即时生效。
+  ChatDeviceStatus _liveDevice() {
+    final chat = widget.chat;
+    if (chat != null) {
+      for (final device in chat.devices) {
+        if (device.botId == widget.device.botId) {
+          return device;
+        }
+      }
+    }
+    return widget.device;
+  }
 
   Future<void> _run(
     ChatAppStatus app,
@@ -253,25 +281,32 @@ class _SatelliteAppsTabState extends State<SatelliteAppsTab> {
     if (!mounted) {
       return;
     }
+    final chat = widget.chat;
+    if (failure == null && chat != null) {
+      // 派发成功后立刻向服务端拉一次任务列表，把应用行绑定到真实 taskId；
+      // 服务端会按同应用在途去重，重复点击不会新建第二个下载任务。
+      await chat.refreshAppManageTasks(botId: widget.device.botId);
+      if (!mounted) {
+        return;
+      }
+    }
     setState(() {
       _pending.remove(app.appId);
       if (failure != null) {
         _messages[app.appId] = failure;
       } else {
         _messages.remove(app.appId);
-        _dispatchedAt[app.appId] = DateTime.now();
-        _lastAction[app.appId] = action;
-        if (action == _AppAction.install) {
-          _installedOverride[app.appId] = true;
-        } else if (action == _AppAction.uninstall) {
-          _installedOverride[app.appId] = false;
+        if (chat == null) {
+          _messages[app.appId] = '已派发到分身，执行中…';
         }
       }
     });
     if (failure != null) {
       context.showAppError(failure);
     } else {
-      context.showAppMessage('已派发给${widget.device.name}：${action.label}$name');
+      context.showAppMessage(
+        '已派发到「${widget.device.name}」：${action.label}$name，执行中…',
+      );
     }
   }
 
@@ -279,7 +314,8 @@ class _SatelliteAppsTabState extends State<SatelliteAppsTab> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final store = widget.catalog ?? AppScope.maybeOf(context)?.appCatalog;
-    final apps = List<ChatAppStatus>.of(widget.device.apps)
+    final device = _liveDevice();
+    final apps = List<ChatAppStatus>.of(device.apps)
       ..sort((a, b) {
         final left = store?.definitionOf(a.appId)?.name ?? a.appId;
         final right = store?.definitionOf(b.appId)?.name ?? b.appId;
@@ -322,24 +358,34 @@ class _SatelliteAppsTabState extends State<SatelliteAppsTab> {
           if (apps.isEmpty) ...<Widget>[
             const SizedBox(height: AppSpacing.lg),
             Text(
-              _online ? '分身还没有上报应用状态；等它重新连接后会显示。' : '设备上线后会显示应用状态。',
+              _online ? '分身还没有上报应用状态；安装/卸载或定时刷新成功后会自动显示。' : '设备上线后会显示应用状态。',
               style: AppTextStyles.body(scheme),
             ),
           ] else ...[
             const SizedBox(height: AppSpacing.md),
             for (final app in apps)
-              _AppRow(
-                key: ValueKey<String>(app.appId),
-                app: app,
-                device: widget.device,
-                definition: store?.definitionOf(app.appId),
-                name: store?.definitionOf(app.appId)?.name ?? app.appId,
-                platform: widget.platform,
-                installed: _installedOverride[app.appId] ?? app.installed,
-                pending: _pending.contains(app.appId),
-                message: _messageFor(app.appId),
-                enabled: _online && _canManage,
-                onRun: _run,
+              Builder(
+                builder: (context) {
+                  final progress = _progressFor(app.appId);
+                  final running =
+                      _pending.contains(app.appId) ||
+                      (progress != null && !progress.isTerminal);
+                  return _AppRow(
+                    key: ValueKey<String>(app.appId),
+                    app: app,
+                    device: device,
+                    definition: store?.definitionOf(app.appId),
+                    name: store?.definitionOf(app.appId)?.name ?? app.appId,
+                    platform: widget.platform,
+                    installed: app.installed,
+                    pending: running,
+                    message: _messageFor(app.appId, progress),
+                    enabled:
+                        device.online &&
+                        device.capabilities.contains('app.install'),
+                    onRun: _run,
+                  );
+                },
               ),
           ],
         ],

@@ -96,6 +96,12 @@ class FakeChatServer {
   /// 收到的 bot_task_cancel 帧。
   final List<Map<String, dynamic>> botTaskCancelFrames = [];
 
+  /// 收到的 bot_task_query 帧。
+  final List<Map<String, dynamic>> botTaskQueryFrames = [];
+
+  /// bot_task_query 应答里的任务列表（测试按需赋值）。
+  List<Map<String, dynamic>> botTaskListTasks = <Map<String, dynamic>>[];
+
   /// 收到的 bot_preflight 帧。
   final List<Map<String, dynamic>> botPreflightFrames = [];
 
@@ -320,6 +326,7 @@ class FakeChatServer {
     String status = 'running',
     String note = '',
     String actionId = '',
+    String app = '',
     String phase = '',
     int seq = 0,
   }) {
@@ -328,6 +335,7 @@ class FakeChatServer {
       'taskId': taskId,
       'botId': botId,
       'actionId': actionId,
+      if (app.isNotEmpty) 'app': app,
       'status': status,
       'note': note,
       ...(phase.isEmpty
@@ -739,6 +747,15 @@ class FakeChatServer {
     }
     if (type == 'bot_task_cancel') {
       botTaskCancelFrames.add(frame);
+      return;
+    }
+    if (type == 'bot_task_query') {
+      botTaskQueryFrames.add(frame);
+      _send(<String, dynamic>{
+        'type': 'bot_task_list',
+        'botId': frame['botId'] ?? '',
+        'tasks': botTaskListTasks,
+      });
       return;
     }
     if (type == 'bot_parse_result') {

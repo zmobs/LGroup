@@ -1176,6 +1176,87 @@ void main() {
     await _until(() => session.isConnected);
     expect(server.authFrames, hasLength(2));
   });
+
+  test('分身应用任务进度按 bot+app 绑定，可由服务端查询恢复且终态不被迟到帧打回', () async {
+    final server = await FakeChatServer.start();
+    addTearDown(server.close);
+    final credentials = ChatCredentials(
+      serverUrl: server.url,
+      terminalId: 't1',
+      token: 'tok',
+      displayName: '阿璇',
+    );
+    final session = ChatSession(
+      auth: _MemoryAuth(credentials),
+      credentials: credentials,
+      role: 'chat',
+    );
+    addTearDown(session.dispose);
+    await session.connect();
+    await _until(() => session.isConnected);
+
+    final now = DateTime.now().millisecondsSinceEpoch;
+    server.botTaskListTasks = <Map<String, dynamic>>[
+      <String, dynamic>{
+        'taskId': 'tsk_app_1',
+        'botId': 'bot1',
+        'actionId': 'app.install',
+        'app': 'git',
+        'status': 'running',
+        'note': '下载 5/10 MB (50%)',
+        'at': now,
+      },
+      <String, dynamic>{
+        'taskId': 'tsk_other',
+        'botId': 'bot1',
+        'actionId': 'app.install',
+        'app': 'deskflow',
+        'status': 'failed',
+        'note': '下载失败',
+        'at': now - 1000,
+      },
+    ];
+
+    await session.refreshAppManageTasks(botId: 'bot1');
+    expect(server.botTaskQueryFrames.single['botId'], 'bot1');
+    final git = session.appTaskProgress(botId: 'bot1', appId: 'git');
+    expect(git, isNotNull);
+    expect(git!.note, '下载 5/10 MB (50%)');
+    expect(git.isTerminal, isFalse);
+    expect(
+      session.appTaskProgress(botId: 'bot1', appId: 'deskflow')?.note,
+      '下载失败',
+    );
+    expect(session.appTaskProgress(botId: 'bot1', appId: 'vscode'), isNull);
+
+    server.pushBotTaskProgress(
+      taskId: 'tsk_app_1',
+      botId: 'bot1',
+      actionId: 'app.install',
+      app: 'git',
+      status: 'success',
+      note: '安装完成',
+    );
+    await _until(
+      () =>
+          session.appTaskProgress(botId: 'bot1', appId: 'git')?.isTerminal ==
+          true,
+    );
+    expect(session.appTaskProgress(botId: 'bot1', appId: 'git')?.note, '安装完成');
+
+    server.pushBotTaskProgress(
+      taskId: 'tsk_app_1',
+      botId: 'bot1',
+      actionId: 'app.install',
+      app: 'git',
+      status: 'running',
+      note: '迟到的过程帧',
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    final settled = session.appTaskProgress(botId: 'bot1', appId: 'git');
+    expect(settled?.status, 'success');
+    expect(settled?.note, '安装完成');
+  });
 }
 
 class _MemoryAuth implements ChatAuthProvider {

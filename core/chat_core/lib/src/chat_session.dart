@@ -17,6 +17,16 @@ import 'local_addresses.dart';
 
 const int kChatMaxUploadBytes = 90 * 1024 * 1024;
 
+/// 分身应用管理三类动作：远程安装/更新/卸载。
+const List<String> kAppManageActionIds = <String>[
+  'app.install',
+  'app.update',
+  'app.uninstall',
+];
+
+/// 终态进度在分身应用页保留展示的窗口，与服务端查询窗口一致。
+const int _appTaskResultWindowMs = 10 * 60 * 1000;
+
 enum ChatConnectionState { disconnected, connecting, connected, error }
 
 class ChatException implements Exception {
@@ -171,6 +181,19 @@ class ChatSession {
   /// 分段读取任务输出的等待者；同一任务同一时刻只允许一个请求。
   final Map<String, Completer<String>> _taskOutputWaiters =
       <String, Completer<String>>{};
+
+  /// 按 taskId 缓存的任务进度（实时进度帧 + 服务端查询结果），不随会话窗口
+  /// 截断；分身应用页据此在弹窗/切群/重连后恢复进度。
+  final Map<String, ChatProgressBody> _taskProgress =
+      <String, ChatProgressBody>{};
+
+  /// taskId → 最近更新时间（服务端毫秒）与所属 bot，用于挑最新任务与过滤陈旧终态。
+  final Map<String, int> _taskProgressAt = <String, int>{};
+  final Map<String, String> _taskBotId = <String, String>{};
+
+  /// 任务列表查询等待者（按 botId 合并同一时刻的重复查询）。
+  final Map<String, Completer<void>> _taskListWaiters =
+      <String, Completer<void>>{};
 
   /// 主终端 Agent 循环中「等一步结果」的等待者，按 stepId 归位。
   ///
@@ -897,7 +920,7 @@ class ChatSession {
       ),
     );
     // 服务端会在 bot_task_accepted 里回传真正生效的主题（自动主题这时才建）。
-    _recordDispatch(id, botId, actionId, trimmed);
+    _recordDispatch(id, botId, actionId, trimmed, appId: appId);
     return id;
   }
 
@@ -1273,8 +1296,9 @@ class ChatSession {
     String clientTaskId,
     String botId,
     String actionId,
-    String instruction,
-  ) {
+    String instruction, {
+    String? appId,
+  }) {
     final center = taskSink;
     if (center == null || !hasChatRole) {
       return;
@@ -1297,7 +1321,7 @@ class ChatSession {
       initiatorName: self?.name ?? _displayName,
       targetTerminalId: targetTerminalId,
       targetName: botName,
-      appId: actionId,
+      appId: (appId ?? '').trim().isEmpty ? actionId : appId!.trim(),
     );
     if (record != null) {
       _dispatchByClientTask[clientTaskId] = record;
@@ -1402,6 +1426,160 @@ class ChatSession {
       }
     }
     return body;
+  }
+
+  /// 某台设备某个应用最近一次应用管理任务进度（在途优先，其次 10 分钟内终态）。
+  ///
+  /// 数据来自实时进度帧与 [refreshAppManageTasks] 的服务端查询结果，不依赖
+  /// 当前聊天窗口的消息列表，因此弹窗关闭/切 tab/重连后都能恢复。
+  ChatProgressBody? appTaskProgress({
+    required String botId,
+    required String appId,
+  }) {
+    final targetBot = botId.trim();
+    final targetApp = appId.trim();
+    if (targetBot.isEmpty || targetApp.isEmpty) {
+      return null;
+    }
+    final now = DateTime.now().millisecondsSinceEpoch;
+    ChatProgressBody? active;
+    var activeAt = -1;
+    ChatProgressBody? finished;
+    var finishedAt = -1;
+    for (final entry in _taskProgress.entries) {
+      final body = entry.value;
+      if (_taskBotId[entry.key] != targetBot ||
+          body.appId != targetApp ||
+          !kAppManageActionIds.contains(body.actionId)) {
+        continue;
+      }
+      final at = _taskProgressAt[entry.key] ?? 0;
+      if (!body.isTerminal) {
+        if (at >= activeAt) {
+          active = body;
+          activeAt = at;
+        }
+      } else if (at > 0 && now - at <= _appTaskResultWindowMs) {
+        if (at >= finishedAt) {
+          finished = body;
+          finishedAt = at;
+        }
+      }
+    }
+    return active ?? finished;
+  }
+
+  /// 向服务端拉取某台设备最近的机器人任务，回填 [appTaskProgress] 的缓存。
+  ///
+  /// 服务端按 taskId 返回当前在途与最近终态任务，是进度的权威来源；超时或
+  /// 离线时保留已有缓存，不抛错。
+  Future<void> refreshAppManageTasks({
+    required String botId,
+    Duration timeout = const Duration(seconds: 5),
+  }) async {
+    final targetBot = botId.trim();
+    if (!isConnected || targetBot.isEmpty) {
+      return;
+    }
+    final pending = _taskListWaiters[targetBot];
+    if (pending != null && !pending.isCompleted) {
+      return pending.future.timeout(timeout, onTimeout: () {});
+    }
+    final waiter = Completer<void>();
+    _taskListWaiters[targetBot] = waiter;
+    _sendRaw(ChatProtocol.botTaskQuery(botId: targetBot));
+    void cleanup() {
+      if (identical(_taskListWaiters[targetBot], waiter)) {
+        _taskListWaiters.remove(targetBot);
+      }
+    }
+
+    return waiter.future
+        .timeout(timeout, onTimeout: () {})
+        .whenComplete(cleanup);
+  }
+
+  /// 某台设备缓存中的应用管理任务（进度帧形状，供 daemon 控制面转发）。
+  List<Map<String, Object?>> appManageTaskFrames({required String botId}) {
+    final targetBot = botId.trim();
+    if (targetBot.isEmpty) {
+      return const <Map<String, Object?>>[];
+    }
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final entries = <MapEntry<String, ChatProgressBody>>[];
+    for (final entry in _taskProgress.entries) {
+      final body = entry.value;
+      if (_taskBotId[entry.key] != targetBot ||
+          body.appId.isEmpty ||
+          !kAppManageActionIds.contains(body.actionId)) {
+        continue;
+      }
+      final at = _taskProgressAt[entry.key] ?? 0;
+      if (body.isTerminal && (at <= 0 || now - at > _appTaskResultWindowMs)) {
+        continue;
+      }
+      entries.add(entry);
+    }
+    entries.sort(
+      (a, b) =>
+          (_taskProgressAt[b.key] ?? 0).compareTo(_taskProgressAt[a.key] ?? 0),
+    );
+    return <Map<String, Object?>>[
+      for (final entry in entries)
+        <String, Object?>{
+          'taskId': entry.value.taskId,
+          'botId': _taskBotId[entry.key] ?? targetBot,
+          'actionId': entry.value.actionId,
+          'app': entry.value.appId,
+          'status': entry.value.status,
+          'note': entry.value.note,
+          'phase': entry.value.phase,
+          'at': _taskProgressAt[entry.key] ?? 0,
+          'label': entry.value.label,
+        },
+    ];
+  }
+
+  void _handleBotTaskList(Map<String, dynamic> map) {
+    final botId = map['botId'];
+    final rawTasks = map['tasks'];
+    if (rawTasks is List) {
+      for (final item in rawTasks) {
+        final progress = RemoteBotTaskProgress.tryParse(item);
+        if (progress != null) {
+          _rememberTaskProgress(progress);
+        }
+      }
+    }
+    final waiter = botId is String ? _taskListWaiters.remove(botId) : null;
+    if (waiter != null && !waiter.isCompleted) {
+      waiter.complete();
+    }
+    notifyListeners();
+  }
+
+  void _rememberTaskProgress(RemoteBotTaskProgress progress) {
+    final body = _progressBodyOf(progress);
+    final existing = _taskProgress[progress.taskId];
+    if (existing != null && existing.isTerminal && !body.isTerminal) {
+      return;
+    }
+    final at = progress.at > 0
+        ? progress.at
+        : DateTime.now().millisecondsSinceEpoch;
+    _taskProgress[progress.taskId] = body;
+    _taskProgressAt[progress.taskId] = at;
+    if (progress.botId.isNotEmpty) {
+      _taskBotId[progress.taskId] = progress.botId;
+    }
+    if (_taskProgress.length > 200) {
+      final oldest = _taskProgressAt.entries
+          .reduce((a, b) => a.value <= b.value ? a : b)
+          .key;
+      _taskProgress.remove(oldest);
+      _taskProgressAt.remove(oldest);
+      _taskBotId.remove(oldest);
+    }
   }
 
   /// 取消一条自己派发、尚未结束的任务。
@@ -2203,6 +2381,8 @@ class ChatSession {
         _handleBotTaskCancel(map);
       case ChatFrame.botTaskProgress:
         _handleBotTaskProgress(map);
+      case ChatFrame.botTaskList:
+        _handleBotTaskList(map);
       case ChatFrame.botTaskResult:
         _handleBotTaskResult(map);
       case ChatFrame.taskOutput:
@@ -2374,6 +2554,34 @@ class ChatSession {
   ///
   /// 进度可能一秒内多次，插新消息会刷屏；这里用稳定 id `prog_<taskId>` 做
   /// upsert，列表位置与首次出现的时间都保持不变。
+  ChatProgressBody _progressBodyOf(
+    RemoteBotTaskProgress progress, {
+    ChatBotDef? target,
+  }) {
+    ChatBotDef? resolved = target;
+    if (resolved == null) {
+      for (final bot in _bots) {
+        if (bot.id == progress.botId) {
+          resolved = bot;
+          break;
+        }
+      }
+    }
+    final action = progress.actionId.trim();
+    final label = resolved == null
+        ? (action.isEmpty ? '任务执行中' : action)
+        : '${resolved.name} · ${action.isEmpty ? '任务' : action}';
+    return ChatProgressBody(
+      taskId: progress.taskId,
+      actionId: progress.actionId,
+      appId: progress.appId,
+      label: label,
+      status: progress.status.isEmpty ? 'running' : progress.status,
+      note: progress.note,
+      phase: progress.phase,
+    );
+  }
+
   void _upsertProgressMessage(
     RemoteBotTaskProgress progress,
     Map<String, dynamic> map,
@@ -2386,18 +2594,7 @@ class ChatSession {
         break;
       }
     }
-    final action = progress.actionId.trim();
-    final label = target == null
-        ? (action.isEmpty ? '任务执行中' : action)
-        : '${target.name} · ${action.isEmpty ? '任务' : action}';
-    final body = ChatProgressBody(
-      taskId: progress.taskId,
-      actionId: progress.actionId,
-      label: label,
-      status: progress.status.isEmpty ? 'running' : progress.status,
-      note: progress.note,
-      phase: progress.phase,
-    );
+    final body = _progressBodyOf(progress, target: target);
     final createdAt = progress.at > 0
         ? DateTime.fromMillisecondsSinceEpoch(progress.at)
         : DateTime.now();
@@ -2462,6 +2659,7 @@ class ChatSession {
       }
       _taskPhaseSeq[progress.taskId] = progress.seq;
     }
+    _rememberTaskProgress(progress);
     _upsertProgressMessage(progress, map);
     onBotTaskProgress?.call(progress);
     final center = taskSink;

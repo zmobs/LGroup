@@ -141,8 +141,16 @@ class SystemAppInstaller {
     }
     _validateUrls(artifact.urls);
 
+    // 断点续传缓存：按产物 sha256 固定 `.part` 文件名，任务中断/重试后
+    // 下次用 Range 从已有字节续下；校验通过或摘要不符时清掉。
+    final cacheRoot = _downloadRoot ?? Directory.systemTemp;
+    final cacheDir = Directory(p.join(cacheRoot.path, 'lgroup_install_cache'));
+    final partFile = File(
+      p.join(cacheDir.path, '${artifact.sha256.toLowerCase()}.$extension.part'),
+    );
     final bytes = await _download(
       artifact,
+      partFile: partFile,
       onProgress: onProgress,
       isCanceled: isCanceled,
     );
@@ -151,10 +159,12 @@ class SystemAppInstaller {
     }
     final actual = sha256.convert(bytes).toString();
     if (actual != artifact.sha256.toLowerCase()) {
+      await _deleteQuietly(partFile);
       throw SystemInstallException(
         'sha256 不符：期望 ${artifact.sha256}，实际 $actual；已拒绝安装',
       );
     }
+    await _deleteQuietly(partFile);
 
     final root = _downloadRoot ?? Directory.systemTemp;
     await root.create(recursive: true);
@@ -227,11 +237,19 @@ class SystemAppInstaller {
   }
 
   /// 手动跟随重定向（最多 5 跳），每一跳都重新过 https / 白名单检查。
-  Future<http.StreamedResponse> _open(Uri initial) async {
+  ///
+  /// [headers] 会原样带到每一跳（断点续传的 Range 不能因 302 丢失）。
+  Future<http.StreamedResponse> _open(
+    Uri initial, {
+    Map<String, String>? headers,
+  }) async {
     var current = initial;
     for (var hop = 0; hop <= 5; hop++) {
       _validateUrls(<String>[current.toString()]);
       final request = http.Request('GET', current)..followRedirects = false;
+      if (headers != null) {
+        request.headers.addAll(headers);
+      }
       final response = await _client
           .send(request)
           .timeout(const Duration(seconds: 30));
@@ -251,34 +269,68 @@ class SystemAppInstaller {
 
   Future<Uint8List> _download(
     AppArtifact artifact, {
+    required File partFile,
     void Function(String stage, int received, int total)? onProgress,
     bool Function()? isCanceled,
   }) async {
     final errors = <String>[];
+    await partFile.parent.create(recursive: true);
     for (final url in artifact.urls) {
       if (isCanceled?.call() == true) {
         throw const SystemInstallCanceledException();
       }
       try {
-        final response = await _open(Uri.parse(url));
-        if (response.statusCode != 200) {
+        var existing = await partFile.exists() ? await partFile.length() : 0;
+        if (existing > 0 && artifact.size > 0 && existing >= artifact.size) {
+          // 上次已经下完但没来得及安装：直接复用，交给 sha256 复核。
+          onProgress?.call('download', existing, artifact.size);
+          return await partFile.readAsBytes();
+        }
+        final response = await _open(
+          Uri.parse(url),
+          headers: existing > 0
+              ? <String, String>{'Range': 'bytes=$existing-'}
+              : null,
+        );
+        if (response.statusCode == 206) {
+          if (existing <= 0) {
+            errors.add('$url → 意外的分段响应');
+            await response.stream.drain<void>();
+            continue;
+          }
+        } else if (response.statusCode == 200) {
+          // 服务端忽略了 Range：从头写，不能把整包追加到旧片段后面。
+          existing = 0;
+        } else {
           errors.add('$url → HTTP ${response.statusCode}');
           await response.stream.drain<void>();
           continue;
         }
-        final total = response.contentLength ?? artifact.size;
-        final bytes = BytesBuilder(copy: false);
-        onProgress?.call('download', 0, total);
-        await for (final chunk in response.stream) {
-          // await for 抛异常时会 cancel 订阅，及时断开在途下载；
-          // 不能让下面的 catch 把取消当成可重试的源错误。
-          if (isCanceled?.call() == true) {
-            throw const SystemInstallCanceledException();
+        final remaining = response.contentLength ?? 0;
+        final total = remaining > 0
+            ? existing + remaining
+            : (artifact.size > existing ? artifact.size : existing + remaining);
+        var received = existing;
+        onProgress?.call('download', received, total);
+        final sink = partFile.openWrite(
+          mode: existing > 0 ? FileMode.append : FileMode.write,
+        );
+        try {
+          await for (final chunk in response.stream) {
+            // await for 抛异常时会 cancel 订阅，及时断开在途下载；
+            // 不能让下面的 catch 把取消当成可重试的源错误。
+            if (isCanceled?.call() == true) {
+              throw const SystemInstallCanceledException();
+            }
+            sink.add(chunk);
+            received += chunk.length;
+            onProgress?.call('download', received, total);
           }
-          bytes.add(chunk);
-          onProgress?.call('download', bytes.length, total);
+          await sink.flush();
+        } finally {
+          await sink.close();
         }
-        return bytes.takeBytes();
+        return await partFile.readAsBytes();
       } on SystemInstallCanceledException {
         rethrow;
       } on TimeoutException {
@@ -288,5 +340,15 @@ class SystemAppInstaller {
       }
     }
     throw SystemInstallException('全部下载源失败：${errors.join('；')}');
+  }
+
+  Future<void> _deleteQuietly(File file) async {
+    try {
+      if (await file.exists()) {
+        await file.delete();
+      }
+    } catch (_) {
+      // 缓存清理失败不影响安装结果。
+    }
   }
 }

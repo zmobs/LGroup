@@ -986,9 +986,9 @@ void main() {
     expect(ChatHandoff.tryParse(<String, dynamic>{'topicId': 'x'}), isNull);
   });
 
-  test('入站帧清单 37 项且不重复，查询应答单列 3 项', () {
-    expect(ChatFrame.inbound, hasLength(37));
-    expect(ChatFrame.inbound.toSet(), hasLength(37));
+  test('入站帧清单 38 项且不重复，查询应答单列 3 项', () {
+    expect(ChatFrame.inbound, hasLength(38));
+    expect(ChatFrame.inbound.toSet(), hasLength(38));
     expect(ChatFrame.inbound, contains('primary.state'));
     expect(ChatFrame.inbound, isNot(contains('vault.query')));
     expect(ChatFrame.inbound, contains('control.available'));

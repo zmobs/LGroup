@@ -70,6 +70,42 @@ class _FakeClient extends http.BaseClient {
   }
 }
 
+class _ResumableClient extends http.BaseClient {
+  _ResumableClient(this.bytes);
+
+  final List<int> bytes;
+  final List<String?> ranges = <String?>[];
+  bool _failFirst = true;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final range = request.headers['range'] ?? request.headers['Range'];
+    ranges.add(range);
+    if (_failFirst) {
+      _failFirst = false;
+      final first = bytes.sublist(0, 5);
+      return http.StreamedResponse(
+        Stream<List<int>>.fromIterable(<List<int>>[first])
+            .asyncExpand((chunk) async* {
+              yield chunk;
+              throw http.ClientException('connection reset');
+            }),
+        200,
+        contentLength: bytes.length,
+      );
+    }
+    final start = range == null
+        ? 0
+        : int.parse(range.replaceAll(RegExp(r'[^0-9]'), ''));
+    final rest = bytes.sublist(start);
+    return http.StreamedResponse(
+      Stream<List<int>>.value(rest),
+      range == null ? 200 : 206,
+      contentLength: rest.length,
+    );
+  }
+}
+
 class _StreamingClient extends http.BaseClient {
   _StreamingClient(this.chunks);
 
@@ -149,6 +185,34 @@ void main() {
     expect(handler.lastBytes, payload);
     // 没显式传 args 时用 handler 的默认静默参数。
     expect(handler.lastRequest!.args, handler.defaultArgs);
+  });
+
+  test('下载中断后重试按 Range 续传，不从头下载', () async {
+    final handler = _FakeHandler();
+    final client = _ResumableClient(payload);
+    final root = await Directory.systemTemp.createTemp('lgroup_test_');
+    final installer = SystemAppInstaller(
+      httpClient: client,
+      downloadRoot: root,
+      handlers: <InstallerHandler>[handler],
+    );
+    final definition = _definition(_dmg(sha256: sha));
+    final source = definition.resolvedInstallSources.single;
+
+    await expectLater(
+      installer.install(definition, source, platformKey: AppPlatforms.mac64),
+      throwsA(isA<SystemInstallException>()),
+    );
+    expect(client.ranges, <String?>[null]);
+
+    final result = await installer.install(
+      definition,
+      source,
+      platformKey: AppPlatforms.mac64,
+    );
+    expect(result.ok, isTrue);
+    expect(client.ranges, <String?>[null, 'bytes=5-']);
+    expect(handler.lastBytes, payload);
   });
 
   test('sha256 不符直接拒绝，不调用安装器', () async {
@@ -417,10 +481,7 @@ void main() {
       handlers: <InstallerHandler>[handler],
     );
     final definition = _definition(
-      _dmg(
-        sha256: sha,
-        mirrors: <String>['https://example.com/mirror.dmg'],
-      ),
+      _dmg(sha256: sha, mirrors: <String>['https://example.com/mirror.dmg']),
     );
     var chunks = 0;
     await expectLater(

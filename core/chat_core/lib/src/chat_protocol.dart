@@ -30,6 +30,7 @@ abstract final class ChatFrame {
   static const String botTaskStatus = 'bot_task_status';
   static const String botTaskDispatch = 'bot_task_dispatch';
   static const String botTaskCancel = 'bot_task_cancel';
+  static const String botTaskQuery = 'bot_task_query';
   static const String botParseResult = 'bot_parse_result';
   static const String botAgentStep = 'bot_agent_step';
   static const String botAgentStepReport = 'bot_agent_step_report';
@@ -62,6 +63,7 @@ abstract final class ChatFrame {
   static const String botTask = 'bot_task';
   static const String botTaskAccepted = 'bot_task_accepted';
   static const String botTaskProgress = 'bot_task_progress';
+  static const String botTaskList = 'bot_task_list';
   static const String botTaskResult = 'bot_task_result';
   static const String botConfirmResult = 'bot_confirm_result';
   static const String botParse = 'bot_parse';
@@ -76,7 +78,7 @@ abstract final class ChatFrame {
   static const String controlState = 'control.state';
   static const String primaryState = 'primary.state';
 
-  /// `ChatService._handleFrame` 的 switch 必须与之对齐（37 项）。
+  /// `ChatService._handleFrame` 的 switch 必须与之对齐（38 项）。
   static const List<String> inbound = <String>[
     botParse,
     botPreflightResult,
@@ -94,6 +96,7 @@ abstract final class ChatFrame {
     botTaskAccepted,
     botTaskCancel,
     botTaskProgress,
+    botTaskList,
     botTaskResult,
     taskOutput,
     botConfirmResult,
@@ -661,6 +664,17 @@ abstract final class ChatProtocol {
       'taskId': taskId,
       'offset': offset < 0 ? 0 : offset,
       'limit': limit.clamp(1, 32 * 1024),
+    };
+  }
+
+  /// 查询某台设备最近的任务进度（主终端用于恢复分身应用页的安装进度）。
+  static Map<String, dynamic> botTaskQuery({String? botId, String? taskId}) {
+    final bot = botId?.trim() ?? '';
+    final task = taskId?.trim() ?? '';
+    return <String, dynamic>{
+      'type': ChatFrame.botTaskQuery,
+      if (bot.isNotEmpty) 'botId': bot,
+      if (task.isNotEmpty) 'taskId': task,
     };
   }
 

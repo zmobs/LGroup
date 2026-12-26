@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lgroup/screens/terminal_satellite_apps_tab.dart';
 import 'package:lgroup_app_kit/core/theme.dart';
 import 'package:lgroup_app_kit/models/chat_models.dart';
+import 'package:lgroup_app_kit/services/chat/chat_controller.dart';
+import 'package:lgroup_app_kit/services/chat/daemon_chat_controller.dart';
 
 import 'support/app_catalog_host.dart';
 
@@ -30,6 +32,7 @@ void main() {
     String platform = 'windows',
     Future<String?> Function(String actionId, Map<String, dynamic> args)?
     onDispatch,
+    ChatController? chat,
   }) {
     return MaterialApp(
       theme: buildAppTheme(Brightness.light),
@@ -39,6 +42,7 @@ void main() {
             builder: (context) => SatelliteAppsTab(
               device: device,
               platform: platform,
+              chat: chat,
               onDispatch: onDispatch ?? (actionId, args) async => null,
             ),
           ),
@@ -221,6 +225,42 @@ void main() {
     expect(find.text('安装'), findsOneWidget);
   });
 
+  testWidgets('重新打开/重建应用页时从聊天任务缓存恢复进度并禁用重复安装', (tester) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final transport = _TaskListTransport(<Map<String, dynamic>>[
+      <String, dynamic>{
+        'taskId': 'tsk_git_1',
+        'botId': 'bot_mac',
+        'actionId': 'app.install',
+        'app': 'git',
+        'status': 'running',
+        'note': 'Git 安装：下载 5/10 MB (50%)',
+        'at': now,
+      },
+    ]);
+    final chat = DaemonChatController(transport: transport);
+    addTearDown(chat.dispose);
+    await chat.connect();
+    expect(chat.isConnected, isTrue);
+
+    await tester.pumpWidget(wrap(_device, chat: chat));
+    await tester.pump();
+    expect(find.textContaining('下载 5/10 MB'), findsOneWidget);
+    expect(find.text('安装'), findsNothing);
+
+    // 模拟弹窗关闭后重新打开：整棵应用页重建，状态从 ChatController 恢复。
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(wrap(_device, chat: chat));
+    await tester.pump();
+    expect(find.textContaining('下载 5/10 MB'), findsOneWidget);
+    expect(find.text('安装'), findsNothing);
+    expect(
+      transport.requests.where((r) => r['cmd'] == 'chat.task.list'),
+      isNotEmpty,
+    );
+  });
+
   testWidgets('旧分身没有声明 dmg 来源时不误派发', (tester) async {
     final device = ChatDeviceStatus.tryParse(<String, dynamic>{
       'terminalId': 'term_mac',
@@ -240,4 +280,48 @@ void main() {
     expect(find.textContaining('需在本机安装（暂无远程在线渠道）'), findsOneWidget);
     expect(find.text('安装'), findsNothing);
   });
+}
+
+class _TaskListTransport implements ChatControlTransport {
+  _TaskListTransport(this.tasks);
+
+  final List<Map<String, dynamic>> tasks;
+  final List<Map<String, dynamic>> requests = <Map<String, dynamic>>[];
+
+  @override
+  Future<Map<String, dynamic>> send(Map<String, dynamic> request) async {
+    requests.add(request);
+    switch (request['cmd']) {
+      case 'chat.status':
+        return <String, dynamic>{
+          'ok': true,
+          'data': <String, dynamic>{
+            'terminalId': 't1',
+            'hasCredentials': true,
+            'displayName': '主终端',
+            'room': 'lobby',
+            'state': 'connected',
+          },
+        };
+      case 'chat.task.list':
+        return <String, dynamic>{
+          'ok': true,
+          'data': <String, dynamic>{'tasks': tasks},
+        };
+      default:
+        return <String, dynamic>{'ok': true, 'data': <String, dynamic>{}};
+    }
+  }
+
+  @override
+  Future<ChatControlEvents> subscribe() async => _EmptyEvents();
+}
+
+class _EmptyEvents implements ChatControlEvents {
+  @override
+  Stream<Map<String, dynamic>> get events =>
+      const Stream<Map<String, dynamic>>.empty();
+
+  @override
+  Future<void> close() async {}
 }

@@ -1970,6 +1970,9 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     final catalog = AppScope.maybeOf(context)?.appCatalog;
     return showDialog<void>(
       context: context,
+      // 弹窗里有安装/更新等长任务进度：点到遮罩就关会让用户误以为任务丢了，
+      // 只允许显式点「关闭」退出。
+      barrierDismissible: false,
       builder: (dialogContext) {
         return StatefulBuilder(
           builder: (dialogContext, setDialogState) {
@@ -2013,10 +2016,12 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
                     ? '服务器尚未认领主终端'
                     : '只有主终端能给分身派发任务';
               }
+              final rawApp = args['app'];
               final taskId = chat.dispatchBotTask(
                 botId: target.botId,
                 actionId: actionId,
                 args: args,
+                appId: rawApp is String && rawApp.isNotEmpty ? rawApp : null,
                 userConfirmed: true,
               );
               if (taskId == null) {
