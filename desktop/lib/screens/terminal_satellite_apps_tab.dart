@@ -10,11 +10,76 @@ import 'package:lgroup_app_kit/models/chat_models.dart';
 import 'package:lgroup_app_kit/services/apps/app_catalog_store.dart';
 import 'package:lgroup_app_kit/services/chat/chat_controller.dart';
 
+/// 与分身 worker 一致的安装来源标识：包管理器用渠道名，
+/// 系统安装包用「archive|平台|架构|格式」（刻意不含 URL）。
+String satelliteInstallSourceKey(
+  AppInstallSource source,
+) => switch (source.kind) {
+  AppInstallSourceKind.packageManager => source.manager,
+  AppInstallSourceKind.archive =>
+    'archive|${source.artifact!.platform}|${source.artifact!.arch}|${source.artifact!.format.wireName}',
+  AppInstallSourceKind.script => '',
+};
+
+/// 从分身上报的能力规格里读取某个动作允许的安装来源标识。
+///
+/// 旧分身没有上报 channel enum 时返回空集合，界面退回只展示包管理器渠道。
+Set<String> satelliteCapabilityChannels(
+  ChatDeviceStatus device,
+  String actionId,
+) {
+  for (final spec in device.capabilitySpecs) {
+    if (spec.id != actionId) {
+      continue;
+    }
+    final properties = spec.parameters['properties'];
+    if (properties is! Map) {
+      continue;
+    }
+    final channel = properties['channel'];
+    if (channel is! Map) {
+      continue;
+    }
+    final enumValues = channel['enum'];
+    if (enumValues is List) {
+      return enumValues.whereType<String>().toSet();
+    }
+  }
+  return const <String>{};
+}
+
+/// 一条下载来源能否由分身远程安装：系统安装包 + 非空 sha256 + 固定域名白名单。
+bool isRemoteInstallableArchive(AppInstallSource source) {
+  final artifact = source.artifact;
+  if (source.kind != AppInstallSourceKind.archive ||
+      artifact == null ||
+      artifact.isPortable ||
+      artifact.sha256.isEmpty ||
+      artifact.source != ArtifactSource.external) {
+    return false;
+  }
+  final urls = artifact.urls;
+  if (urls.isEmpty) {
+    return false;
+  }
+  for (final url in urls) {
+    final uri = Uri.tryParse(url);
+    if (uri == null ||
+        uri.scheme != 'https' ||
+        !kRemoteInstallAllowedHosts.contains(uri.host.toLowerCase())) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /// 分身弹窗「应用」标签页：查看这台分身的应用状态，并派发安装 / 更新 / 卸载。
 ///
-/// 只使用应用定义里声明的 winget / brew / npm 渠道；命令在确认弹窗里完整展示，
-/// 实际执行由分身 worker 完成。状态先按分身启动时上报的快照展示，本次操作成功
-/// 后做本地乐观更新；分身重连后会重新上报最新快照。
+/// 只使用应用定义里声明且分身能力规格允许的安装来源：包管理器（winget / brew /
+/// npm）或系统安装包（dmg / pkg，下载后复核 sha256 并交给固定系统安装器）。
+/// 命令与下载地址在确认弹窗里完整展示，实际执行由分身 worker 完成。状态先按
+/// 分身启动时上报的快照展示，本次操作成功后做本地乐观更新；分身重连后会重新
+/// 上报最新快照。
 class SatelliteAppsTab extends StatefulWidget {
   const SatelliteAppsTab({
     super.key,
@@ -131,34 +196,46 @@ class _SatelliteAppsTabState extends State<SatelliteAppsTab> {
     _AppAction action,
   ) async {
     final name = definition.name.isEmpty ? app.appId : definition.name;
-    final argv = switch (action) {
-      _AppAction.install => AppPackageCommands.install(
-        source.manager,
-        source.packageId,
-        widget.platform,
-      ),
-      _AppAction.update => AppPackageCommands.upgrade(
-        source.manager,
-        source.packageId,
-        widget.platform,
-      ),
-      _AppAction.uninstall => AppPackageCommands.uninstall(
-        source.manager,
-        source.packageId,
-        widget.platform,
-      ),
-    };
-    if (argv.isEmpty) {
+    final archive = source.kind == AppInstallSourceKind.archive
+        ? source.artifact
+        : null;
+    final argv = archive != null
+        ? const <String>[]
+        : switch (action) {
+            _AppAction.install => AppPackageCommands.install(
+              source.manager,
+              source.packageId,
+              widget.platform,
+            ),
+            _AppAction.update => AppPackageCommands.upgrade(
+              source.manager,
+              source.packageId,
+              widget.platform,
+            ),
+            _AppAction.uninstall => AppPackageCommands.uninstall(
+              source.manager,
+              source.packageId,
+              widget.platform,
+            ),
+          };
+    if (archive == null && argv.isEmpty) {
       context.showAppError('无法为 $name 生成${action.label}命令');
       return;
     }
+    final message = archive != null
+        ? '将派发到「${widget.device.name}」，由分身从官方下载地址获取安装包：\n\n'
+              '${source.displayLabel}（${archive.format.wireName.toUpperCase()}）\n'
+              'URL：${archive.url}\n'
+              'sha256：${archive.sha256}\n\n'
+              '下载后强制复核 sha256，再交给固定系统安装器；不接受任意 URL 或命令。\n\n'
+              '${action.riskHint}执行结果会出现在任务中心；完成后以分身重新上报的状态为准。'
+        : '将派发到「${widget.device.name}」，由分身调用本机包管理器执行：\n\n'
+              '${AppPackageCommands.text(argv)}\n\n'
+              '${action.riskHint}执行结果会出现在任务中心；安装/卸载完成后以分身重新上报的状态为准。';
     final confirmed = await showAppConfirm(
       context,
       title: '${action.label} $name？',
-      message:
-          '将派发到「${widget.device.name}」，由分身调用本机包管理器执行：\n\n'
-          '${AppPackageCommands.text(argv)}\n\n'
-          '${action.riskHint}执行结果会出现在任务中心；安装/卸载完成后以分身重新上报的状态为准。',
+      message: message,
       actionLabel: action.label,
       destructive: action == _AppAction.uninstall,
     );
@@ -171,7 +248,7 @@ class _SatelliteAppsTabState extends State<SatelliteAppsTab> {
     });
     final failure = await widget.onDispatch(action.id, <String, dynamic>{
       'app': app.appId,
-      'channel': source.manager,
+      'channel': satelliteInstallSourceKey(source),
     });
     if (!mounted) {
       return;
@@ -219,8 +296,8 @@ class _SatelliteAppsTabState extends State<SatelliteAppsTab> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           Text(
-            '通过分身本机的包管理器（winget / brew / npm）管理应用；'
-            '命令由应用目录生成，不能传入任意路径。',
+            '通过分身本机的包管理器（winget / brew / npm）或官方系统安装包（dmg / pkg）管理应用；'
+            '命令与下载地址由应用目录生成，不能传入任意路径或 URL。',
             style: TextStyle(
               fontSize: AppTextSizes.small,
               height: 1.5,
@@ -254,6 +331,7 @@ class _SatelliteAppsTabState extends State<SatelliteAppsTab> {
               _AppRow(
                 key: ValueKey<String>(app.appId),
                 app: app,
+                device: widget.device,
                 definition: store?.definitionOf(app.appId),
                 name: store?.definitionOf(app.appId)?.name ?? app.appId,
                 platform: widget.platform,
@@ -286,6 +364,7 @@ class _AppRow extends StatelessWidget {
   const _AppRow({
     super.key,
     required this.app,
+    required this.device,
     required this.definition,
     required this.name,
     required this.platform,
@@ -297,6 +376,7 @@ class _AppRow extends StatelessWidget {
   });
 
   final ChatAppStatus app;
+  final ChatDeviceStatus device;
   final AppDefinition? definition;
   final String name;
   final String platform;
@@ -312,21 +392,41 @@ class _AppRow extends StatelessWidget {
   )
   onRun;
 
-  /// 可远程派发的来源：只认包管理器类（winget / brew / npm）。
+  /// 某个动作可远程派发的来源：必须由分身能力规格声明，且满足来源动作与域名白名单。
   ///
-  /// 定义里的「下载产物」（dmg / pkg / 便携包）当前还不能由分身远程安装，
-  /// 所以它们只影响提示文案，不产生按钮。
-  List<AppInstallSource> get _channels {
+  /// 旧分身没有上报 channel enum 时，退回只展示包管理器渠道，避免派发它不认识的参数。
+  List<AppInstallSource> _sourcesFor(_AppAction action) {
     final definition = this.definition;
     if (definition == null) {
       return const <AppInstallSource>[];
     }
-    return <AppInstallSource>[
-      for (final source in definition.installSourcesFor(platform))
-        if (source.kind == AppInstallSourceKind.packageManager &&
-            kPackageManagers.contains(source.manager))
-          source,
-    ];
+    final requiredAction = switch (action) {
+      _AppAction.install => AppInstallAction.install,
+      _AppAction.update => AppInstallAction.update,
+      _AppAction.uninstall => AppInstallAction.uninstall,
+    };
+    final allowed = satelliteCapabilityChannels(device, action.id);
+    final sources = <AppInstallSource>[];
+    for (final source in definition.installSourcesFor(platform)) {
+      if (!source.supportsAction(requiredAction)) {
+        continue;
+      }
+      final key = satelliteInstallSourceKey(source);
+      if (allowed.isEmpty) {
+        if (source.kind != AppInstallSourceKind.packageManager ||
+            !kPackageManagers.contains(source.manager)) {
+          continue;
+        }
+      } else if (!allowed.contains(key)) {
+        continue;
+      }
+      if (source.kind == AppInstallSourceKind.archive &&
+          !isRemoteInstallableArchive(source)) {
+        continue;
+      }
+      sources.add(source);
+    }
+    return sources;
   }
 
   /// 本机安装/下载类来源：用来区分「没有渠道」与「只能本机装」。
@@ -344,14 +444,22 @@ class _AppRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final channels = _channels;
+    final installSources = _sourcesFor(_AppAction.install);
+    final updateSources = _sourcesFor(_AppAction.update);
+    final uninstallSources = _sourcesFor(_AppAction.uninstall);
     final definition = this.definition;
     final supported = !app.unsupported;
-    final channelLabel = channels.isEmpty
+    final channelLabel = installSources.isEmpty
         ? ''
-        : channels.map((source) => source.manager).join(' / ');
-    final onlyLocal = channels.isEmpty && _localSources.isNotEmpty;
-    final hint = switch ((supported, installed, channels.isEmpty)) {
+        : installSources
+              .map(
+                (source) => source.kind == AppInstallSourceKind.packageManager
+                    ? source.manager
+                    : source.displayLabel,
+              )
+              .join(' / ');
+    final onlyLocal = installSources.isEmpty && _localSources.isNotEmpty;
+    final hint = switch ((supported, installed, installSources.isEmpty)) {
       (false, _, _) => '当前系统不支持',
       (true, false, true) => onlyLocal ? '需在本机安装（暂无远程在线渠道）' : '没有在线渠道，需要安装包',
       (true, true, true) =>
@@ -406,12 +514,12 @@ class _AppRow extends StatelessWidget {
                   enabled &&
                   supported &&
                   definition != null &&
-                  channels.isNotEmpty)
+                  installSources.isNotEmpty)
                 FilledButton.tonal(
                   onPressed: () => onRun(
                     app,
                     definition,
-                    channels.first,
+                    installSources.first,
                     _AppAction.install,
                   ),
                   child: const Text('安装'),
@@ -419,23 +527,29 @@ class _AppRow extends StatelessWidget {
               else if (installed &&
                   enabled &&
                   supported &&
-                  definition != null &&
-                  channels.isNotEmpty) ...<Widget>[
-                TextButton(
-                  onPressed: () =>
-                      onRun(app, definition, channels.first, _AppAction.update),
-                  child: const Text('更新'),
-                ),
-                const SizedBox(width: AppSpacing.xs),
-                TextButton(
-                  onPressed: () => onRun(
-                    app,
-                    definition,
-                    channels.first,
-                    _AppAction.uninstall,
+                  definition != null) ...<Widget>[
+                if (updateSources.isNotEmpty)
+                  TextButton(
+                    onPressed: () => onRun(
+                      app,
+                      definition,
+                      updateSources.first,
+                      _AppAction.update,
+                    ),
+                    child: const Text('更新'),
                   ),
-                  child: const Text('移除'),
-                ),
+                if (uninstallSources.isNotEmpty) ...<Widget>[
+                  const SizedBox(width: AppSpacing.xs),
+                  TextButton(
+                    onPressed: () => onRun(
+                      app,
+                      definition,
+                      uninstallSources.first,
+                      _AppAction.uninstall,
+                    ),
+                    child: const Text('移除'),
+                  ),
+                ],
               ],
             ],
           ),

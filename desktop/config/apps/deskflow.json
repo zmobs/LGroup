@@ -3,7 +3,7 @@
   "version": "1.1.0",
   "name": "Deskflow",
   "description": "开源键鼠共享（软件 KVM）：一套键盘鼠标控制多台电脑，不走画面传输。在主终端「分身」页勾选某个分身的「被控」即可用本机键鼠控制它，屏幕布局与启停由 LGroup 自动完成。",
-  "instructions": "## 安装\n\n- 主终端与分身都要安装 Deskflow。LGroup 提供三种方式：Windows 用 `winget install Deskflow.Deskflow`；macOS 用 `brew install deskflow`；或在「应用」页直接点「下载安装」，从官方 Release 下载 dmg（Intel 与 Apple 芯片分别对应 x86_64 / arm64），复核 sha256 后交给系统安装器。\n- LGroup 实际调用的是 `deskflow-core`，必须安装带命令行核心的版本；任意一端未安装时不允许开启被控。\n\n## 在 LGroup 里使用\n\n- 主终端「分身 → 分身网格」里勾选目标分身的「被控」，即自动写配置、启动主控与分身被控；取消勾选即停止。最多同时被控 4 台，需在同一局域网。\n- Windows 防火墙需放行 TCP 24800；macOS 需给 Deskflow 授予辅助功能与输入监控权限。",
+  "instructions": "## 安装\n\n- 主终端与分身都要安装 Deskflow。Windows 用 `winget install Deskflow.Deskflow`；macOS 从官方 Release 下载 dmg（Intel 与 Apple 芯片分别对应 x86_64 / arm64），复核 sha256 后交给系统安装器；也可以在「应用」页直接点「下载安装」或远程派发安装。\n- Homebrew 官方仓库没有 deskflow formula/cask，不再提供 brew 渠道。\n- LGroup 实际调用的是 `deskflow-core`，必须安装带命令行核心的版本；任意一端未安装时不允许开启被控。\n\n## 在 LGroup 里使用\n\n- 主终端「分身 → 分身网格」里勾选目标分身的「被控」，即自动写配置、启动主控与分身被控；取消勾选即停止。最多同时被控 4 台，需在同一局域网。\n- Windows 防火墙需放行 TCP 24800；macOS 需给 Deskflow 授予辅助功能与输入监控权限。",
   "source": "builtin",
   "license": "GPL-2.0",
   "licenseUrl": "https://github.com/deskflow/deskflow/blob/master/LICENSE",
@@ -40,15 +40,6 @@
       ],
       "label": "winget 安装",
       "description": "调用 Windows 包管理器安装 Deskflow，需要本机已装 App Installer（winget）。"
-    },
-    {
-      "channel": "brew",
-      "packageId": "deskflow",
-      "platforms": [
-        "macos"
-      ],
-      "label": "Homebrew 安装",
-      "description": "用 Homebrew 安装 Deskflow，需要本机已装 Homebrew。"
     }
   ],
   "installSources": [
@@ -62,17 +53,6 @@
       "archs": [],
       "label": "winget 安装",
       "description": "调用 Windows 包管理器安装 Deskflow，需要本机已装 App Installer（winget）。"
-    },
-    {
-      "kind": "package-manager",
-      "manager": "brew",
-      "packageId": "deskflow",
-      "platforms": [
-        "macos"
-      ],
-      "archs": [],
-      "label": "Homebrew 安装",
-      "description": "用 Homebrew 安装 Deskflow，需要本机已装 Homebrew。"
     },
     {
       "kind": "archive",

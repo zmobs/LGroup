@@ -130,12 +130,27 @@ cd lg-server && npm run typecheck && node --import ./test/ts_register.mjs --test
 （全量 `dart test` 里 `app_runtime_contract_test.dart` 的 `server_manager` 缺定义
 是本次改动之前就存在的存量失败，与 installSources 无关。）
 
+## 远程派发（已完成，2026-12-26）
+
+- `lg-agent-worker/agent/lib/src/app_manage_capability.dart` 改读
+  `resolvedInstallSources`：`app.install` / `app.update` 支持包管理器与
+  `kind=archive` 系统安装包（dmg / pkg）；`app.uninstall` 仍只走包管理器。
+- archive 路径复用 `SystemAppInstaller(allowedHosts: kRemoteInstallAllowedHosts)`：
+  主源 / 镜像 / 重定向都是 https + 固定域名白名单，强制 sha256 复核，
+  由 `InstallerRegistry` 固定 handler 执行；架构按 `uname -m` /
+  `PROCESSOR_ARCHITECTURE` 精确匹配。
+- 任务参数 `channel` 只传来源标识（包管理器名或 `archive|平台|架构|格式`），
+  不含 URL，且必须与内置定义严格相等，保持「模型不能传 URL / 命令」红线。
+- `desktop/lib/screens/terminal_satellite_apps_tab.dart` 按设备上报的
+  `capabilitySpecs` 过滤来源，展示可远程安装的 dmg 并派发来源标识。
+- worker 快照 `builtin_app_snapshot.g.dart` 已同步；Deskflow 移除失效的 brew
+  渠道（Homebrew 官方 formula/cask 均 404），macOS 仅保留 Intel / Apple 芯片 dmg。
+- 详见 [HANDOFF-2026-12-26-deskflow.md](./HANDOFF-2026-12-26-deskflow.md) 第八节。
+
 ## 待做（按优先级）
 
-1. **远程派发**：`app.install` 目前只认 `{app, channel}` 与 winget/brew/npm
-   （`lg-agent-worker/agent/lib/src/app_manage_capability.dart`）；要支持「分身装 dmg」
-   必须新增 `kind=archive` 的路径，并且强制 sha256 复核 + 域名白名单 +
-   `InstallerRegistry.resolve` 固定 handler，保持「模型不能传 URL / 命令」这条红线。
-2. **worker 快照同步**：`lg-agent-worker/agent/lib/src/builtin_app_snapshot.g.dart`
-   仍是从旧快照生成的，需要在 worker 仓跑一次 `tool/sync_apps.ps1` / `.sh`，
-   否则分身侧的应用目录（检测与 `app.open`）看不到 Deskflow 1.1.0。
+1. **渠道可用性巡检**：管理台与服务端目前只做结构校验，不探测 brew formula/cask、
+   winget / npm 包或 archive URL / size / sha256 是否真实可用；建议增加定期探测、
+   渠道状态（可用 / 失效 / 未验证）与运营提示。
+2. **派发反馈**：客户端在 `dispatchBotTask` 写入 WebSocket 后就提示成功，
+   建议改为等待 `bot_task_accepted` 后再提示，避免「假成功」。

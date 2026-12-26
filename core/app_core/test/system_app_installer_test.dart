@@ -31,14 +31,24 @@ class _FakeHandler extends InstallerHandler {
 }
 
 class _FakeClient extends http.BaseClient {
-  _FakeClient(this.bytes);
+  _FakeClient(this.bytes, {this.redirectTo});
 
   final List<int> bytes;
+  final String? redirectTo;
   int requests = 0;
+  final List<String> requestedUrls = <String>[];
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     requests += 1;
+    requestedUrls.add(request.url.toString());
+    if (redirectTo != null && requests == 1) {
+      return http.StreamedResponse(
+        Stream<List<int>>.empty(),
+        302,
+        headers: <String, String>{'location': redirectTo!},
+      );
+    }
     return http.StreamedResponse(
       Stream<List<int>>.value(bytes),
       200,
@@ -243,5 +253,123 @@ void main() {
       ),
       isEmpty,
     );
+  });
+
+  test('白名单拒绝非名单域名（含镜像）与跨域名重定向', () async {
+    final handler = _FakeHandler();
+    final client = _FakeClient(payload);
+    final installer = SystemAppInstaller(
+      httpClient: client,
+      handlers: <InstallerHandler>[handler],
+      allowedHosts: const <String>{'github.com'},
+    );
+    final definition = _definition(
+      _dmg(sha256: sha, url: 'https://evil.example.com/a.dmg'),
+    );
+    await expectLater(
+      installer.install(
+        definition,
+        definition.resolvedInstallSources.single,
+        platformKey: AppPlatforms.mac64,
+      ),
+      throwsA(
+        isA<SystemInstallException>().having(
+          (error) => error.message,
+          'message',
+          contains('不在白名单内'),
+        ),
+      ),
+    );
+    expect(client.requests, 0);
+    expect(handler.lastRequest, isNull);
+
+    final mirrored = AppDefinition(
+      id: 'deskflow',
+      version: '1.0.0',
+      name: 'Deskflow',
+      description: '',
+      source: AppSource.builtin,
+      instructions: '## 安装',
+      installSources: <AppInstallSource>[
+        AppInstallSource.archive(
+          AppArtifact(
+            platform: 'macos',
+            arch: 'x64',
+            sha256: sha,
+            size: 0,
+            format: ArtifactFormat.dmg,
+            unpackRoot: '',
+            executable: 'Deskflow.app',
+            url: 'https://github.com/deskflow/deskflow/a.dmg',
+            mirrors: const <String>['https://evil.example.com/a.dmg'],
+          ),
+        ),
+      ],
+    );
+    await expectLater(
+      installer.install(
+        mirrored,
+        mirrored.resolvedInstallSources.single,
+        platformKey: AppPlatforms.mac64,
+      ),
+      throwsA(
+        isA<SystemInstallException>().having(
+          (error) => error.message,
+          'message',
+          contains('不在白名单内'),
+        ),
+      ),
+    );
+    expect(client.requests, 0);
+
+    final redirectClient = _FakeClient(
+      payload,
+      redirectTo: 'https://evil.example.com/a.dmg',
+    );
+    final redirectInstaller = SystemAppInstaller(
+      httpClient: redirectClient,
+      handlers: <InstallerHandler>[handler],
+      allowedHosts: const <String>{'github.com'},
+    );
+    final allowed = _definition(
+      _dmg(sha256: sha, url: 'https://github.com/deskflow/deskflow/a.dmg'),
+    );
+    await expectLater(
+      redirectInstaller.install(
+        allowed,
+        allowed.resolvedInstallSources.single,
+        platformKey: AppPlatforms.mac64,
+      ),
+      throwsA(isA<SystemInstallException>()),
+    );
+    expect(redirectClient.requestedUrls, hasLength(1));
+    expect(handler.lastRequest, isNull);
+  });
+
+  test('白名单内重定向可以正常完成下载安装', () async {
+    final handler = _FakeHandler();
+    final client = _FakeClient(
+      payload,
+      redirectTo: 'https://objects.githubusercontent.com/a.dmg',
+    );
+    final installer = SystemAppInstaller(
+      httpClient: client,
+      handlers: <InstallerHandler>[handler],
+      allowedHosts: const <String>{
+        'github.com',
+        'objects.githubusercontent.com',
+      },
+    );
+    final definition = _definition(
+      _dmg(sha256: sha, url: 'https://github.com/deskflow/deskflow/a.dmg'),
+    );
+    final result = await installer.install(
+      definition,
+      definition.resolvedInstallSources.single,
+      platformKey: AppPlatforms.mac64,
+    );
+    expect(result.ok, isTrue);
+    expect(client.requestedUrls, hasLength(2));
+    expect(handler.lastBytes, payload);
   });
 }

@@ -185,7 +185,7 @@ void main() {
     );
   });
 
-  test('内置快照：Deskflow 在 mac 上同时有 brew 与两条官方 dmg（Intel / Apple 芯片）', () {
+  test('内置快照：Deskflow 在 mac 上只有两条官方 dmg（Intel / Apple 芯片），无失效 brew', () {
     final definitions = loadSnapshotDefinitions();
     final deskflow = definitions
         .where((AppDefinition definition) => definition.id == 'deskflow')
@@ -196,7 +196,7 @@ void main() {
     final intel = definition.installSourcesFor('macos', arch: 'x64');
     expect(
       intel.map((AppInstallSource s) => s.kind),
-      contains(AppInstallSourceKind.packageManager),
+      isNot(contains(AppInstallSourceKind.packageManager)),
     );
     final intelDmg = intel.where(
       (AppInstallSource s) => s.artifact?.isPortable == false,

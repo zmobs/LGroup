@@ -35,6 +35,16 @@ class SystemInstallException implements Exception {
   String toString() => message;
 }
 
+/// 分身远程安装允许的定义下载域名白名单（代码侧固定，不接受模型或任务参数传入）。
+///
+/// GitHub Release 下载会 302 到 objects.githubusercontent.com，重定向同样要过白名单。
+const Set<String> kRemoteInstallAllowedHosts = <String>{
+  'github.com',
+  'objects.githubusercontent.com',
+  'release-assets.githubusercontent.com',
+  'mirrors.tuna.tsinghua.edu.cn',
+};
+
 /// 从应用定义里的下载产物（dmg / pkg）安装：下载 → sha256 校验 → 系统安装器。
 ///
 /// 设计边界（与 [PortableAppInstaller] 一致）：
@@ -48,13 +58,23 @@ class SystemAppInstaller {
     http.Client? httpClient,
     Directory? downloadRoot,
     List<InstallerHandler>? handlers,
+    Set<String> allowedHosts = const <String>{},
   }) : _client = httpClient ?? http.Client(),
        _downloadRoot = downloadRoot,
-       _handlers = handlers ?? InstallerRegistry.handlers;
+       _handlers = handlers ?? InstallerRegistry.handlers,
+       _allowedHosts = <String>{
+         for (final host in allowedHosts) host.trim().toLowerCase(),
+       };
 
   final http.Client _client;
   final Directory? _downloadRoot;
   final List<InstallerHandler> _handlers;
+
+  /// 代码侧固定的下载域名白名单；非空时主源、镜像与重定向都必须在名单内。
+  ///
+  /// 分身远程安装必须传白名单，避免签名/下发定义被替换后下载任意地址；
+  /// 桌面本机安装由用户在确认弹窗里看到完整 URL，保持可空。
+  final Set<String> _allowedHosts;
 
   /// 当前平台 / 架构下可以「下载后交给系统安装器」的来源。
   List<AppInstallSource> downloadableSources(
@@ -103,6 +123,7 @@ class SystemAppInstaller {
     if (artifact.sha256.isEmpty) {
       throw SystemInstallException('${definition.key} 的产物缺少 sha256');
     }
+    _validateUrls(artifact.urls);
 
     final bytes = await _download(artifact, onProgress: onProgress);
     final actual = sha256.convert(bytes).toString();
@@ -146,6 +167,46 @@ class SystemAppInstaller {
     }
   }
 
+  /// 校验主源与镜像都在 https + 白名单内；白名单为空时只要求 https。
+  void _validateUrls(List<String> urls) {
+    if (urls.isEmpty) {
+      throw const SystemInstallException('产物缺少下载地址');
+    }
+    for (final url in urls) {
+      final uri = Uri.tryParse(url);
+      if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
+        throw SystemInstallException('下载地址必须是 https URL：$url');
+      }
+      if (_allowedHosts.isNotEmpty &&
+          !_allowedHosts.contains(uri.host.toLowerCase())) {
+        throw SystemInstallException('下载域名不在白名单内：$url');
+      }
+    }
+  }
+
+  /// 手动跟随重定向（最多 5 跳），每一跳都重新过 https / 白名单检查。
+  Future<http.StreamedResponse> _open(Uri initial) async {
+    var current = initial;
+    for (var hop = 0; hop <= 5; hop++) {
+      _validateUrls(<String>[current.toString()]);
+      final request = http.Request('GET', current)..followRedirects = false;
+      final response = await _client
+          .send(request)
+          .timeout(const Duration(seconds: 30));
+      final location = response.headers['location'];
+      if (response.statusCode >= 300 &&
+          response.statusCode < 400 &&
+          location != null &&
+          location.isNotEmpty) {
+        await response.stream.drain<void>();
+        current = current.resolve(location);
+        continue;
+      }
+      return response;
+    }
+    throw SystemInstallException('下载重定向次数过多：$initial');
+  }
+
   Future<Uint8List> _download(
     AppArtifact artifact, {
     void Function(String stage, int received, int total)? onProgress,
@@ -153,9 +214,7 @@ class SystemAppInstaller {
     final errors = <String>[];
     for (final url in artifact.urls) {
       try {
-        final response = await _client
-            .send(http.Request('GET', Uri.parse(url)))
-            .timeout(const Duration(seconds: 30));
+        final response = await _open(Uri.parse(url));
         if (response.statusCode != 200) {
           errors.add('$url → HTTP ${response.statusCode}');
           await response.stream.drain<void>();

@@ -191,3 +191,43 @@
 | 服务端应用定义校验 | `lg-server/src/apps.ts` |
 | 安装来源设计/待办文档 | `LGroup/desktop/doc/app-install-sources-plan.md` |
 | 客户端日志 | Windows：`D:\DQQ\DoBuilderData\logs\dobuilder.log` |
+
+---
+
+## 八、Mac 端续办结果（2026-12-26）
+
+拉取最新代码后（LGroup `eb0be8f`、lg-agent-worker `7e5c7c3`、LGroup_plugins `7fa788b`），按第六节「补齐远程 dmg 安装」完成正式修复，并移除失效的 brew 渠道。
+
+### 已落地
+
+1. **移除 Deskflow 失效 brew 渠道**
+   - 实测 `https://formulae.brew.sh/api/formula/deskflow.json` 与 `cask/deskflow.json` 均为 404。
+   - `desktop/config/apps/deskflow.json` 删除 macOS `brew`（`installChannels` 与 `installSources` 同步），`instructions` 改为「Windows winget / macOS 官方 dmg」；版本保持 `1.1.0`。
+   - 重生成 `desktop/assets/apps/snapshot.json`，并同步 `lg-agent-worker/agent/lib/src/builtin_app_snapshot.g.dart`。
+   - 因此 Mac mini 不再默认尝试 `brew install deskflow`。
+
+2. **下载安全边界（主仓共享包 `app_core`）**
+   - `core/app_core/lib/src/system_app_installer.dart` 新增 `allowedHosts` 与固定常量 `kRemoteInstallAllowedHosts`（github.com、objects.githubusercontent.com、release-assets.githubusercontent.com、mirrors.tuna.tsinghua.edu.cn）：主源、镜像与重定向（最多 5 跳，手动跟随）都必须是 https 且在白名单内；sha256 仍无条件复核。
+   - 已同步到 `lg-agent-worker/packages/app_core`，`check_packages_sync.sh` 10 包一致。
+
+3. **分身远程支持 dmg/archive（`lg-agent-worker/agent/lib/src/app_manage_capability.dart`）**
+   - 来源统一从 `AppDefinition.resolvedInstallSources` 读取；`app.install` / `app.update` 支持包管理器与系统安装包（dmg / pkg），`app.uninstall` 仍只走包管理器且没有可卸载来源时不注册该能力。
+   - archive 路径复用 `SystemAppInstaller(allowedHosts: kRemoteInstallAllowedHosts)`：下载 → sha256 → `InstallerRegistry` 固定 handler，架构按 `uname -m` / `PROCESSOR_ARCHITECTURE` 精确匹配（识别不出则拒绝指定架构的产物）。
+   - 任务参数只传来源标识 `channel`（包管理器名，或 `archive|平台|架构|格式`，不含 URL），且必须与内置定义中的来源严格相等；模型/任务无法传任意 URL 或命令。
+
+4. **分身应用页（`LGroup/desktop/lib/screens/terminal_satellite_apps_tab.dart`）**
+   - 从设备上报的 `capabilitySpecs` 读取 `app.install` / `app.update` / `app.uninstall` 的 `channel` enum，只展示分身确实支持的来源；旧分身无 enum 时退回包管理器渠道，避免误派发。
+   - 安装/更新确认弹窗展示官方 dmg 的完整 URL 与 sha256，派发只带来源标识；无 dmg 能力的旧分身显示「需在本机安装（暂无远程在线渠道）」。
+
+### 验证
+
+- `app_core`：安装器/安装来源测试全过（含白名单、镜像、跨域名重定向、白名单内重定向）。
+- `lg-agent-worker/agent`：`dart analyze` 无问题，`app_capability_test.dart` 全过（架构筛选、非白名单拒绝、任意 URL 作为来源被拒）。
+- `desktop`：`flutter test test/terminal_satellite_apps_tab_test.dart` 6 项全过，`flutter analyze` 无问题。
+- `check_packages_sync.sh`：10 个共享包与主仓一致。
+
+### 仍需在 Windows 侧 / 线上处理
+
+1. 发布新的 Deskflow 定义到服务端：`APPS_SERVER_URL=… ADMIN_TOKEN=… node scripts/publish_apps.mjs --only deskflow`（否则分身内置快照仍是旧的 brew 定义）。
+2. 重新构建并安装 Mac mini（macOS x64）的 worker 与桌面客户端，使新能力规格生效；之后在分身应用页点「安装」即可远程下载官方 Intel dmg 安装。
+3. 渠道可用性巡检与客户端「等待 `bot_task_accepted` 再提示成功」尚未实现（`lg-server` / `lg-admin` 不在此工作区）：建议增加 brew formula/cask 存在性、winget/npm 包、archive URL/size/sha256 的定期探测与管理台状态标记，从源头避免再次配置失效渠道。
