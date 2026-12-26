@@ -73,6 +73,31 @@ class PluginUiController extends ChangeNotifier {
     }
   }
 
+  /// 卡片宿主在 LayoutBuilder 里拿到真实槽位尺寸后调用：只更新环境值，
+  /// 不触发通知（宿主正在 build，随后会直接用新 env 渲染子树）。
+  ///
+  /// 返回是否有值变化，宿主据此决定是否重跑一次卡片 tick。
+  bool updateEnvSilently(Map<String, Object?> values) {
+    if (values.isEmpty) {
+      return false;
+    }
+    var changed = false;
+    for (final entry in values.entries) {
+      if (_env[entry.key] != entry.value) {
+        changed = true;
+        break;
+      }
+    }
+    if (!changed) {
+      return false;
+    }
+    _env = Map<String, Object?>.unmodifiable(<String, Object?>{
+      ..._env,
+      ...values,
+    });
+    return true;
+  }
+
   final void Function(String message)? onToast;
 
   /// 动作完成并合并 state/form 后触发；脚本 UI 用它重渲染。

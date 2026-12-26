@@ -443,6 +443,41 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('narrow window wraps top slots instead of squeezing them', (
+    tester,
+  ) async {
+    DashboardCardRegistry.registerDsl(
+      'a',
+      DashboardCardUiBinding(pluginId: 'test', card: testTextCard('a')),
+    );
+    final service = createService(
+      config: _MemoryConfig(),
+      panels: [_panel('a')],
+      panelStore: _MemoryPanelStore(),
+    );
+    await service.setHomePanelIds(['a']);
+
+    tester.view.physicalSize = const Size(600, 600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(Brightness.light),
+        home: Scaffold(body: DashboardHomePanel(service: service)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 600 宽：可用 576px，按最小槽宽 170px 排 3 列 → 4 个槽位换 2 行：
+    // 2 × (116 - 16) + 10 + 16 = 226。
+    expect(
+      tester.getSize(find.byType(DashboardHomePanel)).height,
+      closeTo(226, 0.1),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   test('catalog registered after construction is still visible', () {
     // 组合根里远程机器人会先构造 BotCapabilities，提前触发 DashboardService
     // 单例；此时面板目录尚未注册。服务必须延迟解析目录，否则面板永远为空。

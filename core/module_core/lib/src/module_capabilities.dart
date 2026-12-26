@@ -250,7 +250,7 @@ Future<CapabilityResult> _dashboardSnapshot(ModuleBackends backends) async {
   if (document == null) {
     return const CapabilityResult.failure(
       CapabilityErrorCodes.notInstalled,
-      message: '还没有数据大盘快照：先在数据大盘页刷新一次，再重试',
+      message: '还没有千里眼快照：先在千里眼页刷新一次，再重试',
     );
   }
   final now = DateTime.now();

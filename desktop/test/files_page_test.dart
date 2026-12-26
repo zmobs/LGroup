@@ -9,14 +9,11 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   late Directory sandbox;
   late Directory root;
-  late Directory dataDirectory;
   late AppConfig config;
 
   setUp(() async {
     sandbox = await Directory.systemTemp.createTemp('files_page_test_');
     root = Directory('${sandbox.path}${Platform.pathSeparator}root')
-      ..createSync();
-    dataDirectory = Directory('${sandbox.path}${Platform.pathSeparator}appdata')
       ..createSync();
     config = AppConfig(
       rootDirectory: Directory('${sandbox.path}${Platform.pathSeparator}config')
@@ -47,9 +44,7 @@ void main() {
   Future<void> pumpPage(WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: FilesPage(dataDirectory: dataDirectory, config: config),
-        ),
+        home: Scaffold(body: FilesPage(config: config)),
       ),
     );
     await settleIo(tester);
@@ -84,7 +79,7 @@ void main() {
     expect(file.readAsStringSync(), 'hello world');
   });
 
-  testWidgets('数据目录子树不出现在树里', (tester) async {
+  testWidgets('解锁后可浏览数据目录（门禁由个人数据组统一承担）', (tester) async {
     final guarded = Directory('${root.path}${Platform.pathSeparator}vault_data')
       ..createSync();
     File('${guarded.path}${Platform.pathSeparator}secret.txt')
@@ -93,17 +88,10 @@ void main() {
         .writeAsStringSync('ok');
     await rememberRoot(tester, root.path);
 
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: FilesPage(dataDirectory: guarded, config: config),
-        ),
-      ),
-    );
-    await settleIo(tester);
+    await pumpPage(tester);
 
     expect(find.text('public.txt'), findsOneWidget);
-    expect(find.text('vault_data'), findsNothing);
+    expect(find.text('vault_data'), findsOneWidget);
   });
 
   testWidgets('目录树懒加载子目录并展开文件', (tester) async {

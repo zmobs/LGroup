@@ -3702,6 +3702,35 @@
       "apiVersion": 1
     },
     {
+      "id": "library.music.status",
+      "group": "library",
+      "summary": "查看旧内置曲库（music_data / music.db）剩余曲目与歌单数量，以及已有归档目录数；仅音乐插件可调用。",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.legacyTrackCount": "旧曲库曲目数；目录不存在时为 0",
+        "state.legacyPlaylistCount": "旧曲库歌单数；目录不存在时为 0",
+        "state.archivedCount": "已存在的 music_data.archived-* 归档目录数"
+      },
+      "permissions": [
+        "library"
+      ],
+      "access": {
+        "pluginIds": [
+          "com.dobuilder.music"
+        ],
+        "minTrust": "market",
+        "exposures": [
+          "ui",
+          "script"
+        ]
+      },
+      "apiVersion": 1
+    },
+    {
       "id": "library.music.archive_legacy",
       "group": "library",
       "summary": "旧曲库曲目全部迁入资料库后，把 music_data 目录改名为 music_data.archived-<时间戳> 归档；仍有曲目未迁移时拒绝执行。仅音乐插件可调用。",

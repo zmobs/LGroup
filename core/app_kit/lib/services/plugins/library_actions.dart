@@ -32,6 +32,7 @@ List<PluginActionHandler> libraryActionHandlers() =>
       LibraryItemDeleteHandler(),
       LibraryFoldersListHandler(),
       LibraryItemMetadataHandler(),
+      LibraryMusicStatusHandler(),
       LibraryMusicMigrateHandler(),
       LibraryMusicArchiveHandler(),
     ];
@@ -845,6 +846,50 @@ final class LibraryItemMetadataHandler extends _LibraryActionHandler
         'lyrics': lyricLines,
         'lyricSource': lyricSource,
         'coverUri': coverUri,
+      },
+    );
+  }
+}
+
+/// 查看旧内置曲库是否还有曲目/歌单待迁移，以及是否已有归档目录。
+final class LibraryMusicStatusHandler extends _LibraryActionHandler {
+  const LibraryMusicStatusHandler();
+
+  @override
+  String get id => 'library.music.status';
+
+  @override
+  Future<PluginActionResult> run(
+    PluginInvocationContext context,
+    Map<String, Object?> params,
+    String pluginId,
+  ) async {
+    final data = context.dataDirectory;
+    final legacyDirectory = Directory(p.join(data.path, 'music_data'));
+    var archivedCount = 0;
+    await for (final entity in data.list(followLinks: false)) {
+      if (entity is Directory &&
+          p.basename(entity.path).startsWith('music_data.archived-')) {
+        archivedCount++;
+      }
+    }
+    if (!await legacyDirectory.exists()) {
+      return PluginActionResult(
+        state: <String, Object?>{
+          'legacyTrackCount': 0,
+          'legacyPlaylistCount': 0,
+          'archivedCount': archivedCount,
+        },
+      );
+    }
+    final legacy = MusicLibraryService.sharedFor(data);
+    final tracks = await legacy.loadLibrary();
+    final playlists = await legacy.loadPlaylists();
+    return PluginActionResult(
+      state: <String, Object?>{
+        'legacyTrackCount': tracks.length,
+        'legacyPlaylistCount': playlists.length,
+        'archivedCount': archivedCount,
       },
     );
   }

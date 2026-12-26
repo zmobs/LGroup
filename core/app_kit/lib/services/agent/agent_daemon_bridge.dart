@@ -254,6 +254,12 @@ class AgentDaemonBridge {
     return <String>[for (final line in raw) '$line'];
   }
 
+  /// 检查本机构建是否与产物服务上的最新 agent 产物一致。
+  ///
+  /// 凭据由 daemon 自己持有；旧 daemon 不支持时返回 `{ok:false, code:...}`。
+  Future<Map<String, dynamic>> upgradeCheck() =>
+      _data(<String, dynamic>{'cmd': 'upgrade.check'});
+
   /// 本机设置（显示名等）。
   Future<Map<String, dynamic>> settings() async {
     return _data(<String, dynamic>{'cmd': 'settings.get'});

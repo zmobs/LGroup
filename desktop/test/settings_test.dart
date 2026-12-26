@@ -139,9 +139,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('数据大盘'));
+    await tester.tap(find.text('千里眼'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('管理数据大盘面板'));
+    await tester.tap(find.text('管理千里眼面板'));
     await tester.pumpAndSettle();
 
     expect(opened, isTrue);

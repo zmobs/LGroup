@@ -1797,6 +1797,22 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
   ),
 
   _spec(
+    'library.music.status',
+    group: 'library',
+    summary: '查看旧内置曲库（music_data / music.db）剩余曲目与歌单数量，以及已有归档目录数；仅音乐插件可调用。',
+    returns: <String, String>{
+      'state.legacyTrackCount': '旧曲库曲目数；目录不存在时为 0',
+      'state.legacyPlaylistCount': '旧曲库歌单数；目录不存在时为 0',
+      'state.archivedCount': '已存在的 music_data.archived-* 归档目录数',
+    },
+    permissions: const <String>{'library'},
+    access: const PluginActionAccess(
+      pluginIds: <String>{'com.dobuilder.music'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
     'library.music.archive_legacy',
     group: 'library',
     summary:

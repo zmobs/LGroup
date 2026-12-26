@@ -83,10 +83,23 @@ class DashboardCardUiBinding {
   }
 }
 
+/// 卡片基准高度随系统字号缩放（1.0–1.5 倍）。
+///
+/// 顶部紧凑槽位（基准 116）与数据大盘页面卡（基准 168）共用同一套缩放，
+/// 避免放大字号后卡片高度不够、内容被裁掉。
+double dashboardCardHeight(BuildContext context, {required double base}) {
+  final scale = MediaQuery.textScalerOf(context)
+      .scale(1.0)
+      .clamp(1.0, 1.5)
+      .toDouble();
+  return base * scale;
+}
+
 /// 用 ui.json 组件树渲染一块面板。
 ///
 /// 宿主把快照里的指标注入控制器的 `state.metrics`，把顶部/页面区分注入
-/// `env.compact`；插件不需要知道 `DashboardService` 的存在。
+/// `env.compact`，并把槽位真实尺寸注入 `env.width` / `env.height` /
+/// `env.textScale`；插件不需要知道 `DashboardService` 的存在。
 class DashboardCardUiHost extends StatefulWidget {
   const DashboardCardUiHost({
     super.key,
@@ -127,6 +140,7 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
   Timer? _retryTimer;
   bool _tickInFlight = false;
   int _tickFailures = 0;
+  bool _sizeTickScheduled = false;
   bool _paused = false;
   bool _disposed = false;
 
@@ -171,6 +185,9 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
   Map<String, Object?> get _actionEnv => <String, Object?>{
     'brightness': _currentBrightness,
     'compact': widget.compact,
+    'width': _controller.env['width'],
+    'height': _controller.env['height'],
+    'textScale': _controller.env['textScale'],
     'surface': _themeEnv['surface'],
     'surfaceContainerLow': _themeEnv['surfaceContainerLow'],
     'surfaceContainer': _themeEnv['surfaceContainer'],
@@ -525,6 +542,70 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
 
   @override
   Widget build(BuildContext context) {
+    // 槽位尺寸随窗口变化：在 LayoutBuilder 里把真实宽高与字号缩放写进 env，
+    // 插件可用 `env.width` / `env.height` / `env.textScale` 做进一步适配。
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : 0.0;
+        final height = constraints.maxHeight.isFinite
+            ? constraints.maxHeight
+            : 0.0;
+        final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+        final changed = _controller.updateEnvSilently(<String, Object?>{
+          'width': width,
+          'height': height,
+          'textScale': textScale,
+        });
+        if (changed) {
+          _scheduleSizeTick();
+        }
+        return _buildCard(context);
+      },
+    );
+  }
+
+  /// 槽位尺寸/字号变化后补跑一次 tick，让插件按新的 env 重算文案。
+  void _scheduleSizeTick() {
+    final tick = widget.binding.tick;
+    if (tick == null || _paused || _disposed || _sizeTickScheduled) {
+      return;
+    }
+    _sizeTickScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _sizeTickScheduled = false;
+      if (_disposed || _paused) {
+        return;
+      }
+      unawaited(_runTick(tick));
+    });
+  }
+
+  /// 内容超出槽位高度时允许纵向滚动兜底，不再把底部文字直接裁掉；
+  /// 内容不足时用 minHeight 撑满，保持原有的垂直居中与背景铺满。
+  Widget _scrollableContent(Widget child) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (!constraints.hasBoundedHeight) {
+          return child;
+        }
+        return ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+          child: SingleChildScrollView(
+            primary: false,
+            physics: const ClampingScrollPhysics(),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: constraints.maxHeight),
+              child: child,
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildCard(BuildContext context) {
     return ListenableBuilder(
       listenable: _controller,
       builder: (context, _) {
@@ -609,11 +690,11 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
           }
         }
         if (background == null) {
-          // 卡片内容超出槽位时裁掉，不让文字溢到相邻卡片上。
+          // 卡片内容超出槽位时不再直接裁掉：滚动兜底，避免底部文字被遮挡。
           return Tooltip(
             message: _tooltipMessage(document),
             waitDuration: const Duration(milliseconds: 350),
-            child: ClipRect(child: content),
+            child: ClipRect(child: _scrollableContent(content)),
           );
         }
         if (background.a < 1) {
@@ -638,7 +719,7 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
                     ],
                   ),
                 ),
-                child: content,
+                child: _scrollableContent(content),
               ),
             ),
           );
@@ -647,7 +728,10 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
           message: _tooltipMessage(document),
           waitDuration: const Duration(milliseconds: 350),
           child: ClipRect(
-            child: ColoredBox(color: background, child: content),
+            child: ColoredBox(
+              color: background,
+              child: _scrollableContent(content),
+            ),
           ),
         );
       },

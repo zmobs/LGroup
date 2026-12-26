@@ -724,4 +724,112 @@ void main() {
         .toList();
     expect(messages, contains('动态详情'));
   });
+
+  testWidgets('卡片宿主把真实槽位尺寸注入 env，并在尺寸变化时重新判定', (tester) async {
+    final panel = _panel('dsl_size_env');
+    final service = _service(panel, scheduler);
+    await service.load();
+
+    final card = _document(<String, Object?>{
+      'type': 'column',
+      'children': <Object?>[
+        <String, Object?>{
+          'type': 'text',
+          'text': '宽槽位内容',
+          'visibleIf': <String, Object?>{'path': 'env.width', 'gte': 260},
+        },
+        <String, Object?>{
+          'type': 'text',
+          'text': '高槽位内容',
+          'visibleIf': <String, Object?>{'path': 'env.height', 'gte': 140},
+        },
+      ],
+    });
+    DashboardCardRegistry.registerDsl(
+      panel.id,
+      DashboardCardUiBinding(pluginId: 'fake', card: card),
+    );
+
+    Widget host(double width, double height) => MaterialApp(
+      home: Scaffold(
+        body: SizedBox(
+          width: width,
+          height: height,
+          child: _CardHost(panel: panel, service: service, compact: false),
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(host(320, 160));
+    await tester.pumpAndSettle();
+    expect(find.text('宽槽位内容'), findsOneWidget);
+    expect(find.text('高槽位内容'), findsOneWidget);
+
+    await tester.pumpWidget(host(200, 100));
+    await tester.pumpAndSettle();
+    expect(find.text('宽槽位内容'), findsNothing);
+    expect(find.text('高槽位内容'), findsNothing);
+  });
+
+  testWidgets('卡片内容超出槽位高度时纵向滚动兜底而不是直接裁掉', (tester) async {
+    final panel = _panel('dsl_overflow');
+    final service = _service(panel, scheduler);
+    await service.load();
+
+    final card = _document(<String, Object?>{
+      'type': 'column',
+      'children': <Object?>[
+        for (var index = 0; index < 8; index++)
+          <String, Object?>{
+            'type': 'text',
+            'text': '第 $index 行内容',
+            'height': 28,
+          },
+      ],
+    });
+    DashboardCardRegistry.registerDsl(
+      panel.id,
+      DashboardCardUiBinding(pluginId: 'fake', card: card),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 220,
+            height: 80,
+            child: _CardHost(panel: panel, service: service, compact: true),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byType(SingleChildScrollView), findsOneWidget);
+    expect(find.text('第 0 行内容'), findsOneWidget);
+  });
+
+  testWidgets('卡片基准高度随系统字号缩放（1.0–1.5 倍）', (tester) async {
+    Future<double> heightAt(double scale) async {
+      late double height;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+            child: Builder(
+              builder: (context) {
+                height = dashboardCardHeight(context, base: 168);
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        ),
+      );
+      return height;
+    }
+
+    expect(await heightAt(1.0), closeTo(168, 0.01));
+    expect(await heightAt(1.5), closeTo(252, 0.01));
+    expect(await heightAt(2.0), closeTo(252, 0.01));
+  });
 }

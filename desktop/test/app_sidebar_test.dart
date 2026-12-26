@@ -80,7 +80,6 @@ void main() {
             sections: kNavSections,
             selectedId: NavSectionId.diary,
             onSelected: (_) {},
-            runningTasks: 3,
             pendingBackup: 15,
             trashCount: 2,
           ),
@@ -89,15 +88,13 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 角标落在声明它的分区上：备份 15（待备份）、任务 3（运行中任务）。
+    // 角标落在声明它的分区上：备份 15（待备份）；任务与提醒入口已移到顶部栏。
     expect(
       find.descendant(of: navTile('备份'), matching: find.text('15')),
       findsOneWidget,
     );
-    expect(
-      find.descendant(of: navTile('任务中心'), matching: find.text('3')),
-      findsOneWidget,
-    );
+    expect(find.text('任务中心'), findsNothing);
+    expect(find.text('提醒'), findsNothing);
 
     // 「待恢复」小圆点和数字角标都在「备份」项上。
     expect(
@@ -136,11 +133,11 @@ void main() {
     expect(tester.takeException(), isNull);
     // 网络组在最后，组标签仍可见。
     expect(find.text('网络'), findsOneWidget);
-    // 组标签只是分隔，不折叠任何内容。
+    // 组标签只是分隔，不折叠任何内容；内置模块组已撤销。
     expect(find.text('个人数据'), findsOneWidget);
     expect(find.text('扩展能力'), findsOneWidget);
-    expect(find.text('内置模块'), findsOneWidget);
-    // 标题直接从导航定义取：改文案（例如「数据看点」→「数据大盘」）不该让测试变砖。
+    expect(find.text('内置模块'), findsNothing);
+    // 标题直接从导航定义取：改文案（例如「数据大盘」→「千里眼」）不该让测试变砖。
     for (final section in kNavSections) {
       expect(find.text(section.title), findsOneWidget, reason: section.title);
     }
@@ -170,8 +167,8 @@ void main() {
       onGroupUnlock: (group) => unlocked = group,
     );
 
-    // 数据组折叠：五个入口都不渲染，组头显示为「个人数据 已锁定」。
-    for (final title in <String>['日记', '保险箱', '音乐', '资料库', '备份']) {
+    // 数据组折叠：六个入口都不渲染，组头显示为「个人数据 已锁定」。
+    for (final title in <String>['日记', '保险箱', '音乐', '资料库', '备份', '文件阅读']) {
       expect(find.text(title), findsNothing, reason: '$title 应随组折叠隐藏');
     }
     final lockedHeader = find.byKey(const ValueKey('locked-group-个人数据'));
@@ -326,12 +323,12 @@ void main() {
     expect(pinMark, findsOneWidget);
 
     // 固定项不可点：其它分区照常响应。
-    await tester.tap(find.text('数据大盘'));
+    await tester.tap(find.text('千里眼'));
     await tester.pumpAndSettle();
     expect(selected, isNull);
-    await tester.tap(find.text('任务中心'));
+    await tester.tap(find.text('备份'));
     await tester.pumpAndSettle();
-    expect(selected, NavSectionId.tasks);
+    expect(selected, NavSectionId.backup);
 
     // 未固定的分区可拖出，固定项没有拖拽源。
     expect(find.byType(Draggable<NavSectionId>), findsWidgets);

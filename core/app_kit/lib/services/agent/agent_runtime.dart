@@ -49,6 +49,7 @@ class AgentStatus {
     required this.connected,
     required this.reminderCount,
     required this.capabilities,
+    this.version = '',
   });
 
   final String serverUrl;
@@ -58,7 +59,66 @@ class AgentStatus {
   final int reminderCount;
   final List<String> capabilities;
 
+  /// daemon 上报的构建标签（`0.1.0+<sha7>.<yyyyMMdd>`）；旧 daemon 未上报时为空。
+  final String version;
+
   bool get hasCredentials => terminalId.isNotEmpty;
+}
+
+/// 分身构建与产物服务最新 agent 产物的比对结论。
+///
+/// 状态取值与 `upgrade --check --json` 的 `state` 一致：
+/// `upToDate` / `updateAvailable` / `unknownRunning` / `noRelease`；
+/// 另外 UI 侧补充 `unavailable`（没有 daemon 或检查失败）。
+class AgentUpgradeStatus {
+  const AgentUpgradeStatus({
+    required this.state,
+    required this.message,
+    this.runningVersion = '',
+    this.latestShortSha = '',
+    this.latestBuiltAt,
+  });
+
+  final String state;
+  final String message;
+  final String runningVersion;
+  final String latestShortSha;
+  final DateTime? latestBuiltAt;
+
+  bool get isUpToDate => state == 'upToDate';
+  bool get isUpdateAvailable => state == 'updateAvailable';
+
+  factory AgentUpgradeStatus.unavailable(String message) {
+    return AgentUpgradeStatus(state: 'unavailable', message: message);
+  }
+
+  factory AgentUpgradeStatus.fromControlPlane(Map<String, dynamic> data) {
+    if (data['ok'] == false) {
+      final error = '${data['error'] ?? ''}'.trim();
+      return AgentUpgradeStatus.unavailable(
+        data['code'] == 'unsupported'
+            ? '本机 daemon 版本过旧，不支持检查最新构建'
+            : (error.isEmpty ? '检查最新构建失败' : error),
+      );
+    }
+    final latest = data['latest'];
+    var latestShortSha = '';
+    DateTime? latestBuiltAt;
+    if (latest is Map) {
+      latestShortSha = '${latest['shortSha'] ?? ''}';
+      final builtAt = latest['builtAt'];
+      if (builtAt is num && builtAt > 0) {
+        latestBuiltAt = DateTime.fromMillisecondsSinceEpoch(builtAt.toInt());
+      }
+    }
+    return AgentUpgradeStatus(
+      state: '${data['state'] ?? ''}',
+      message: '${data['message'] ?? ''}',
+      runningVersion: '${data['runningVersion'] ?? ''}',
+      latestShortSha: latestShortSha,
+      latestBuiltAt: latestBuiltAt,
+    );
+  }
 }
 
 /// daemon 通过控制面 `pair.claim` 完成配对后的结果摘要。
@@ -783,6 +843,7 @@ class AgentRuntime {
         capabilities: capabilities is List
             ? <String>[for (final item in capabilities) '$item']
             : const <String>[],
+        version: '${_daemonStatus['version'] ?? ''}',
       );
     }
     final credentials = _started ? await _provisioner.read() : null;
@@ -800,6 +861,24 @@ class AgentRuntime {
           ? const <String>[]
           : (_capabilities?.actionIds ?? const <String>[]),
     );
+  }
+
+  /// 控制台模式：让 daemon 用自身凭据查询最新产物并比对提交号。
+  ///
+  /// 只读检查，不下载也不替换二进制；没有 daemon 或请求失败时返回可展示的
+  /// 降级结论，不抛异常打断设置页。
+  Future<AgentUpgradeStatus> checkUpgrade() async {
+    final daemon = _daemon;
+    if (daemon == null) {
+      return AgentUpgradeStatus.unavailable('本机未运行 daemon，无法检查最新构建');
+    }
+    try {
+      final data = await daemon.upgradeCheck();
+      return AgentUpgradeStatus.fromControlPlane(data);
+    } on Object catch (error) {
+      AppLogger.instance.warn('Agent', '检查最新构建失败：$error');
+      return AgentUpgradeStatus.unavailable('检查最新构建失败：$error');
+    }
   }
 
   Future<void> dispose() async {

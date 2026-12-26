@@ -35,12 +35,20 @@ Future<void> _pump(
   Map<String, Object?> state,
   double height, {
   bool compact = true,
+  double width = 220,
+  Map<String, Object?>? env,
 }) async {
   final controller = PluginUiController(
     pluginId: 'test',
     document: doc,
     dispatcher: const _Noop(),
-    env: <String, Object?>{'compact': compact},
+    env: <String, Object?>{
+      'compact': compact,
+      // 与真实卡片宿主一致：槽位尺寸去掉卡片边框与宿主内边距。
+      'width': width - 2,
+      'height': height - 18,
+      ...?env,
+    },
     initialState: state,
   );
   addTearDown(controller.dispose);
@@ -48,7 +56,7 @@ Future<void> _pump(
     MaterialApp(
       home: Scaffold(
         body: SizedBox(
-          width: 220,
+          width: width,
           height: height,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
@@ -92,9 +100,9 @@ void main() {
     };
     await _pump(tester, doc, state, 116);
     expect(tester.takeException(), isNull);
-    // 顶部实时面板也要能看到面板标题与时段详细描述。
+    // 顶部实时面板（窄槽位）：标题与倒计时可见，次要说明行让位给 tooltip。
     expect(find.text('DeepSeek 时段'), findsOneWidget);
-    expect(find.text('较高负载，建议避开高峰时段使用'), findsOneWidget);
+    expect(find.text('较高负载，建议避开高峰时段使用'), findsNothing);
     final progress = tester.widget<LinearProgressIndicator>(
       find.byType(LinearProgressIndicator),
     );
@@ -111,11 +119,32 @@ void main() {
       findsOneWidget,
     );
 
+    // 旧版宿主不注入 env.width / env.height 时保持原行为：说明行仍可见。
+    await _pump(
+      tester,
+      doc,
+      state,
+      116,
+      env: <String, Object?>{'width': null, 'height': null},
+    );
+    expect(tester.takeException(), isNull);
+    expect(find.text('较高负载，建议避开高峰时段使用'), findsOneWidget);
+
+    // 顶部槽位变宽且有余量时（300px 宽、130px 高），说明行恢复显示。
+    await _pump(tester, doc, state, 130, width: 300);
+    expect(tester.takeException(), isNull);
+    expect(find.text('较高负载，建议避开高峰时段使用'), findsOneWidget);
+
     // 同卡片在数据大盘页按完整尺寸渲染，长文案也不能溢出。
     await _pump(tester, doc, state, 168, compact: false);
     expect(tester.takeException(), isNull);
     expect(find.text('距离空闲还有'), findsOneWidget);
     expect(find.text('下次切换：今天 14:30'), findsOneWidget);
+    // 页面卡片窄列（220px）同样隐藏次要说明；宽列（300px）恢复。
+    expect(find.text('较高负载，建议避开高峰时段使用'), findsNothing);
+    await _pump(tester, doc, state, 168, compact: false, width: 300);
+    expect(tester.takeException(), isNull);
+    expect(find.text('较高负载，建议避开高峰时段使用'), findsOneWidget);
   });
 
   testWidgets('system info compact fits', (tester) async {

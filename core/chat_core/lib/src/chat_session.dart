@@ -1203,6 +1203,11 @@ class ChatSession {
     final status = '${map['status'] ?? ''}';
     final preview = '${map['preview'] ?? ''}';
     final error = '${map['error'] ?? ''}';
+    logger.info(
+      'Task',
+      '任务结果 taskId=$taskId status=$status'
+          '${error.isEmpty ? '' : ' error=$error'}',
+    );
     final record = _dispatchByServerTask[taskId];
     final center = taskSink;
     if (record != null && center != null) {
@@ -1375,6 +1380,12 @@ class ChatSession {
       return;
     }
     final clientTaskId = map['clientTaskId'];
+    logger.info(
+      'Task',
+      '任务已受理 taskId=$serverTaskId clientTaskId=${clientTaskId ?? ''} '
+          'action=${map['actionId'] ?? ''} '
+          'pendingApproval=${map['pendingApproval'] == true}',
+    );
     final record = clientTaskId is String
         ? _dispatchByClientTask.remove(clientTaskId)
         : null;
@@ -2650,6 +2661,19 @@ class ChatSession {
     final progress = RemoteBotTaskProgress.tryParse(map);
     if (progress == null) {
       return;
+    }
+    if (progress.status == 'pending_approval') {
+      logger.warn(
+        'Task',
+        '任务等待主终端审批 taskId=${progress.taskId} '
+            'action=${progress.actionId} note=${progress.note}',
+      );
+    } else if (progress.isTerminal) {
+      logger.info(
+        'Task',
+        '任务终态 taskId=${progress.taskId} status=${progress.status} '
+            'note=${progress.note}',
+      );
     }
     // §6.2：客户端按 taskId 丢弃乱序旧帧（与服务端同规则）；无 seq 的旧帧放行。
     if (progress.seq > 0) {

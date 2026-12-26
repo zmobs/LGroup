@@ -24,18 +24,15 @@ enum _UnsavedAction { save, discard, cancel }
 
 /// 通用文件浏览器：打开任意文件夹，按 [FileOpenRegistry] 把文件交给对应查看器。
 ///
-/// 只读浏览，不做新建/重命名/删除；个人数据目录在选根、列目录、打开三处都被
-/// 挡住，避免绕过保险箱门禁（内置模块组本身没有解锁门禁）。
+/// 只读浏览，不做新建/重命名/删除。页面归属个人数据组，随整组统一受保险箱门禁
+/// 保护（进入前主壳已校验），因此不再单独屏蔽数据目录，解锁后可以直接浏览。
 class FilesPage extends StatefulWidget {
   const FilesPage({
     super.key,
-    required this.dataDirectory,
     this.isActive = true,
     this.config,
     this.onPlayAudio,
   });
-
-  final Directory dataDirectory;
 
   /// 页面是否处于前台；未激活前不做磁盘 IO。`IndexedStack` 会同时挂载所有页面。
   final bool isActive;
@@ -69,11 +66,6 @@ class _FilesPageState extends State<FilesPage> {
   VoidCallback? _unregisterGuard;
 
   AppConfig get _config => widget.config ?? AppConfig.instance;
-
-  String get _normalizedDataDirectory =>
-      p.normalize(p.absolute(widget.dataDirectory.path));
-
-  String? _resolvedDataDirectory;
 
   @override
   void initState() {
@@ -126,7 +118,7 @@ class _FilesPageState extends State<FilesPage> {
     if (!mounted || saved == null || saved.trim().isEmpty) {
       return;
     }
-    if (!Directory(saved).existsSync() || _isBlocked(saved)) {
+    if (!Directory(saved).existsSync()) {
       return;
     }
     await _openRoot(saved, persist: false);
@@ -137,10 +129,6 @@ class _FilesPageState extends State<FilesPage> {
 
   Future<void> _openRoot(String path, {bool persist = true}) async {
     final normalized = p.normalize(p.absolute(path));
-    if (_isBlocked(normalized)) {
-      _showError('个人数据请从日记、保险柜、资料库等分区打开');
-      return;
-    }
     if (!await _confirmUnsaved()) {
       return;
     }
@@ -201,10 +189,7 @@ class _FilesPageState extends State<FilesPage> {
         return;
       }
       setState(() {
-        // 数据目录整棵子树不进入浏览范围：即使根目录包含它，树里也不出现。
-        _children[path] = items
-            .where((item) => !_isBlocked(item.path))
-            .toList(growable: false);
+        _children[path] = items.toList(growable: false);
         _loadingDirectories.remove(path);
         if (isRoot) {
           _treeLoading = false;
@@ -329,10 +314,6 @@ class _FilesPageState extends State<FilesPage> {
 
   Future<void> _openPath(String path) async {
     final normalized = p.normalize(p.absolute(path));
-    if (_isBlocked(normalized)) {
-      _showError('个人数据请从日记、保险柜、资料库等分区打开');
-      return;
-    }
     if (!File(normalized).existsSync()) {
       _showError('文件不存在或已被移动：$normalized');
       return;
@@ -508,56 +489,6 @@ class _FilesPageState extends State<FilesPage> {
   }
 
   // ---------------------------------------------------------------------------
-  // 数据目录门禁
-
-  bool _isBlocked(String path) {
-    final candidates = <String>{
-      _normalizeForComparison(path),
-      _normalizeForComparison(_resolveRealPath(path)),
-    };
-    final roots = <String>{
-      _normalizeForComparison(_normalizedDataDirectory),
-      _normalizeForComparison(_resolvedDataDirectoryPath),
-    };
-    for (final candidate in candidates) {
-      for (final root in roots) {
-        if (candidate == root || p.isWithin(root, candidate)) {
-          return true;
-        }
-      }
-    }
-    return false;
-  }
-
-  String get _resolvedDataDirectoryPath {
-    final cached = _resolvedDataDirectory;
-    if (cached != null) {
-      return cached;
-    }
-    final resolved = _resolveRealPath(_normalizedDataDirectory);
-    _resolvedDataDirectory = resolved;
-    return resolved;
-  }
-
-  static String _normalizeForComparison(String path) {
-    final normalized = p.normalize(p.absolute(path));
-    return Platform.isWindows ? normalized.toLowerCase() : normalized;
-  }
-
-  static String _resolveRealPath(String path) {
-    try {
-      return Directory(path).resolveSymbolicLinksSync();
-    } on FileSystemException {
-      // 不是目录或不存在，继续按文件尝试。
-    }
-    try {
-      return File(path).resolveSymbolicLinksSync();
-    } on FileSystemException {
-      return path;
-    }
-  }
-
-  // ---------------------------------------------------------------------------
   // 右键菜单
 
   Future<void> _showItemMenu(
@@ -714,8 +645,7 @@ class _FilesPageState extends State<FilesPage> {
             title: '文件阅读',
             subtitle:
                 '浏览本机文件夹：文本可直接编辑保存，图片可预览；'
-                '音频交给音乐播放，其他格式交给系统默认程序。'
-                '个人数据请从日记、保险柜、资料库等分区打开。',
+                '音频交给音乐播放，其他格式交给系统默认程序。',
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [

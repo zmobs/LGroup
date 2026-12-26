@@ -287,8 +287,8 @@ const List<BotCapabilityInfo> kBotCapabilityCatalog = <BotCapabilityInfo>[
   ),
   BotCapabilityInfo(
     id: 'builtin.dashboard.snapshot',
-    label: '数据大盘快照',
-    description: '读取数据大盘最近一次刷新快照；不触发实时采集。只读。',
+    label: '千里眼快照',
+    description: '读取千里眼最近一次刷新快照；不触发实时采集。只读。',
     risk: BotCapabilityRisk.standard,
   ),
 ];

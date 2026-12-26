@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import '../../core/app_logger.dart';
+import '../../core/pending_save_registry.dart';
 import '../../core/process_tree.dart';
 
 /// 一台可以接入键鼠共享的分身。
@@ -50,6 +51,7 @@ class DeskflowLanService {
   static const int _logTailLimit = 12;
 
   static const String _tag = 'DeskflowLan';
+  static const String _shutdownId = 'deskflow.server';
 
   /// 主端自身在配置里的屏幕名。
   static const String selfScreenName = 'lgroup-main';
@@ -272,9 +274,16 @@ class DeskflowLanService {
     // 端口可能刚被上一个实例释放；等一小会儿再判断是否被别的程序占用。
     await Future<void>.delayed(const Duration(milliseconds: 350));
     if (await isPortListening()) {
-      throw const DeskflowLanException(
-        'TCP 24800 已被占用：可能已有 Deskflow 或其他程序在监听，先关闭它再试',
-      );
+      // 上次应用异常退出 / 被强制结束可能留下我们自己启动的 deskflow-core server；
+      // 只清理命令行里带本应用 server.conf 的遗留进程，其它程序占用仍按失败处理。
+      if (await _reclaimStaleServer()) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+      if (await isPortListening()) {
+        throw const DeskflowLanException(
+          'TCP 24800 已被占用：可能已有 Deskflow 或其他程序在监听，先关闭它再试',
+        );
+      }
     }
 
     final executable = await resolveExecutable();
@@ -348,11 +357,15 @@ class DeskflowLanService {
     _activePeers
       ..clear()
       ..addAll(peers);
+    // 正常情况下托盘「退出」会先 flushAll；这里挂上停止主控，避免直接退出进程
+    // 时把 deskflow-core 留在后台占着 24800。
+    PendingSaveRegistry.register(_shutdownId, () => stopServer());
     AppLogger.instance.info(_tag, 'Deskflow 主控已启动：${peers.length} 台分身');
   }
 
   /// 停止主端 server；没有运行时是空操作。
   Future<void> stopServer() async {
+    PendingSaveRegistry.unregister(_shutdownId);
     final process = _server;
     _server = null;
     _activePeers.clear();
@@ -361,6 +374,130 @@ class DeskflowLanService {
     }
     await killProcessTree(process);
     AppLogger.instance.info(_tag, 'Deskflow 主控已停止');
+  }
+
+  /// 清理上次运行遗留、仍占着 24800 的本应用主控进程。
+  ///
+  /// 只处理命令行同时包含 deskflow 与本应用 `server.conf` 路径的监听进程，
+  /// 用户自己开的 Deskflow 或其它程序不会被误杀。
+  Future<bool> _reclaimStaleServer() async {
+    final pids = await _listeningPids();
+    if (pids.isEmpty) {
+      return false;
+    }
+    final normalizedConfig = _serverConfigFile.path
+        .replaceAll('\\', '/')
+        .toLowerCase();
+    var killed = false;
+    for (final pid in pids) {
+      final commandLine = await _commandLineOf(pid);
+      final normalizedCmd = commandLine.replaceAll('\\', '/').toLowerCase();
+      if (!normalizedCmd.contains('deskflow') ||
+          !normalizedCmd.contains(normalizedConfig)) {
+        AppLogger.instance.warn(
+          _tag,
+          'TCP 24800 被其它进程占用：pid=$pid cmd=$commandLine',
+        );
+        continue;
+      }
+      final ok = await _killPidTree(pid);
+      AppLogger.instance.info(
+        _tag,
+        ok
+            ? '已清理上次遗留的 Deskflow 主控进程 pid=$pid'
+            : '清理遗留 Deskflow 主控进程失败 pid=$pid',
+      );
+      killed = killed || ok;
+    }
+    return killed;
+  }
+
+  Future<List<int>> _listeningPids() async {
+    final pids = <int>[];
+    try {
+      if (Platform.isWindows) {
+        final result = await Process.run('netstat', <String>[
+          '-ano',
+          '-p',
+          'tcp',
+        ]);
+        if (result.exitCode != 0) {
+          return pids;
+        }
+        for (final line in '${result.stdout}'.split('\n')) {
+          final parts = line.trim().split(RegExp(r'\s+'));
+          if (parts.length < 5) {
+            continue;
+          }
+          if (parts[1].endsWith(':24800') &&
+              parts[3].toUpperCase() == 'LISTENING') {
+            final pid = int.tryParse(parts.last);
+            if (pid != null && !pids.contains(pid)) {
+              pids.add(pid);
+            }
+          }
+        }
+        return pids;
+      }
+      final result = await Process.run('lsof', <String>[
+        '-nP',
+        '-iTCP:24800',
+        '-sTCP:LISTEN',
+        '-t',
+      ]);
+      if (result.exitCode != 0) {
+        return pids;
+      }
+      for (final line in '${result.stdout}'.split('\n')) {
+        final pid = int.tryParse(line.trim());
+        if (pid != null && !pids.contains(pid)) {
+          pids.add(pid);
+        }
+      }
+    } catch (_) {
+      // 查询工具不可用时按未找到处理，后续仍走「端口被占用」报错。
+    }
+    return pids;
+  }
+
+  Future<String> _commandLineOf(int pid) async {
+    try {
+      if (Platform.isWindows) {
+        final result = await Process.run('powershell', <String>[
+          '-NoProfile',
+          '-Command',
+          "(Get-CimInstance Win32_Process -Filter 'ProcessId=$pid').CommandLine",
+        ]);
+        return result.exitCode == 0 ? '${result.stdout}'.trim() : '';
+      }
+      final result = await Process.run('ps', <String>[
+        '-p',
+        '$pid',
+        '-o',
+        'command=',
+      ]);
+      return result.exitCode == 0 ? '${result.stdout}'.trim() : '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  Future<bool> _killPidTree(int pid) async {
+    try {
+      if (Platform.isWindows) {
+        final result = await Process.run('taskkill', <String>[
+          '/PID',
+          '$pid',
+          '/T',
+          '/F',
+        ]);
+        return result.exitCode == 0;
+      }
+      final result = await Process.run('kill', <String>['-9', '$pid']);
+      return result.exitCode == 0;
+    } catch (_) {
+      return false;
+    }
   }
 
   void _appendLog(String line) {

@@ -132,7 +132,7 @@ void main() {
     for (var index = 0; index < 6; index++) {
       expect(find.text('panel-$index'), findsOneWidget);
     }
-    expect(find.text('数据大盘'), findsOneWidget);
+    expect(find.text('千里眼'), findsOneWidget);
     expect(find.textContaining('全部 6 块'), findsOneWidget);
     expect(find.text('新建提醒'), findsNothing);
     expect(find.text('条件提醒'), findsNothing);
@@ -160,7 +160,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('数据大盘还没有可用面板'), findsOneWidget);
+    expect(find.text('千里眼还没有可用面板'), findsOneWidget);
     expect(find.text('管理面板'), findsWidgets);
   });
 

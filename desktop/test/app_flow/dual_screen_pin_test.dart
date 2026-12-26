@@ -22,25 +22,25 @@ void main() {
     await pumpFrames(tester);
 
     // 先到一个无门禁分区：离开日记后右栏日历清空（后开覆盖，离开失效）。
-    await tapSidebarSection(tester, NavSectionId.services);
+    await tapSidebarSection(tester, NavSectionId.apps);
     await pumpFrames(tester);
     expect(find.byKey(const ValueKey('dual-pane-empty')), findsOneWidget);
     expect(find.byKey(const ValueKey('dual-pane-frame')), findsOneWidget);
 
-    // 固定当前分区（服务）→ 右栏显示该分区，左栏回退到上一个分区。
+    // 固定当前分区（应用）→ 右栏显示该分区，左栏回退到上一个分区。
     await tester.tap(find.text('固定当前分区'));
     await pumpFrames(tester);
     final title = find.byKey(const ValueKey('dual-pane-title'));
     expect(title, findsOneWidget);
-    expect(tester.widget<Text>(title).data, '服务');
+    expect(tester.widget<Text>(title).data, '应用');
 
     // 侧栏对应项显示固定图标且不可点。
-    expect(find.byKey(const ValueKey('nav-pinned-services')), findsOneWidget);
+    expect(find.byKey(const ValueKey('nav-pinned-apps')), findsOneWidget);
     final sidebar = tester.widget<AppSidebar>(find.byType(AppSidebar));
-    expect(sidebar.pinnedId, NavSectionId.services);
+    expect(sidebar.pinnedId, NavSectionId.apps);
     final pinnedInk = find
         .ancestor(
-          of: find.byKey(const ValueKey('nav-pinned-services')),
+          of: find.byKey(const ValueKey('nav-pinned-apps')),
           matching: find.byType(InkWell),
         )
         .first;
@@ -50,7 +50,7 @@ void main() {
     await tester.tap(find.byTooltip('取消固定'));
     await pumpFrames(tester);
     expect(find.byKey(const ValueKey('dual-pane-empty')), findsOneWidget);
-    expect(find.byKey(const ValueKey('nav-pinned-services')), findsNothing);
+    expect(find.byKey(const ValueKey('nav-pinned-apps')), findsNothing);
     expect(tester.widget<AppSidebar>(find.byType(AppSidebar)).pinnedId, isNull);
 
     // 退出双屏：右栏整体消失。

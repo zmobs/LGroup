@@ -2035,6 +2035,12 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
         }
       }
       _deskflowRemoteHost = remoteHost;
+      if (failures.isNotEmpty) {
+        AppLogger.instance.warn(
+          'TerminalPlatform',
+          '键鼠共享部分分身下发失败：${failures.join('；')}',
+        );
+      }
       if (mounted && failures.isNotEmpty) {
         context.showAppError('键鼠共享已更新，但部分分身未下发：${failures.join('；')}');
       }
@@ -2045,6 +2051,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
 
   /// 同步失败时回到「无勾选」并给出原因，保证复选框与真实共享状态一致。
   Future<void> _rollbackDeskflow(String message) async {
+    AppLogger.instance.warn('TerminalPlatform', '键鼠共享回滚：$message');
     await _stopDeskflow(_deskflow);
     _deskflowControlled.clear();
     await _saveDeskflowSelection();
@@ -2298,6 +2305,8 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
         },
       },
       appId: 'deskflow',
+      // 勾选 / 取消「被控」本身就是主终端的显式确认，服务端不再弹二次审批卡。
+      userConfirmed: true,
     );
     if (taskId == null) {
       AppLogger.instance.warn(

@@ -25,14 +25,14 @@ void main() {
     final rightPane = find.byKey(const ValueKey('dual-pane-right'));
     expect(rightPane, findsOneWidget);
 
-    final sidebarServices = find.descendant(
+    final sidebarApps = find.descendant(
       of: find.byType(AppSidebar),
-      matching: find.text('服务'),
+      matching: find.text('应用'),
     );
-    expect(sidebarServices, findsOneWidget);
+    expect(sidebarApps, findsOneWidget);
 
     final gesture = await tester.startGesture(
-      tester.getCenter(sidebarServices),
+      tester.getCenter(sidebarApps),
       kind: PointerDeviceKind.mouse,
     );
     await tester.pump();
@@ -45,11 +45,11 @@ void main() {
 
     final title = find.byKey(const ValueKey('dual-pane-title'));
     expect(title, findsOneWidget);
-    expect(tester.widget<Text>(title).data, '服务');
-    expect(find.byKey(const ValueKey('nav-pinned-services')), findsOneWidget);
+    expect(tester.widget<Text>(title).data, '应用');
+    expect(find.byKey(const ValueKey('nav-pinned-apps')), findsOneWidget);
     expect(
       tester.widget<AppSidebar>(find.byType(AppSidebar)).pinnedId,
-      NavSectionId.services,
+      NavSectionId.apps,
     );
   });
 }

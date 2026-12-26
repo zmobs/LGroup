@@ -8,6 +8,7 @@ import '../../../../widgets/page_header.dart';
 import '../application/dashboard_service.dart';
 import '../domain/dashboard_panel.dart';
 import 'dashboard_card_registry.dart';
+import 'dashboard_card_ui.dart';
 import 'vision_point_grid.dart';
 
 /// 数据大盘页：只负责数据面板的整理与展示。
@@ -128,7 +129,7 @@ class _DashboardPageState extends State<DashboardPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               PageHeader(
-                title: '数据大盘',
+                title: '千里眼',
                 subtitle:
                     '把值得关注的信息集中到这里：全部面板固定展示，'
                     '默认优先展示前 ${DashboardService.maxDashboardWidgets} 个；'
@@ -230,7 +231,7 @@ class _DashboardPageState extends State<DashboardPage> {
     if (panels.isEmpty) {
       return const EmptyState(
         icon: Icons.space_dashboard_outlined,
-        title: '数据大盘还没有可用面板',
+        title: '千里眼还没有可用面板',
         message: '插件或内置能力注册面板后会出现在这里。',
       );
     }
@@ -260,7 +261,7 @@ class _DashboardPageState extends State<DashboardPage> {
                 for (final panel in visible)
                   SizedBox(
                     width: cardWidth,
-                    height: 168,
+                    height: dashboardCardHeight(context, base: 168),
                     child: _DashboardCard(
                       key: _cardKeys.putIfAbsent(
                         panel.id,

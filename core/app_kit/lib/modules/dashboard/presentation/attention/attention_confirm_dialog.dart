@@ -42,7 +42,7 @@ class AttentionConfirmDialog extends StatelessWidget {
           children: [
             Icon(Icons.notification_important_rounded, color: scheme.tertiary),
             const SizedBox(width: AppSpacing.sm),
-            const Expanded(child: Text('数据大盘提醒')),
+            const Expanded(child: Text('千里眼提醒')),
           ],
         ),
         content: Column(

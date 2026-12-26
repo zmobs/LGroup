@@ -3,14 +3,70 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../core/app_colors.dart';
+import '../core/nav_sections.dart';
 import '../core/status_light.dart';
 import '../core/vault_state.dart';
 import '../data/app_config.dart';
 import '../models/llm_agent.dart';
 import '../models/llm_config.dart';
+import '../modules/dashboard/application/attention_delivery.dart';
+import '../modules/dashboard/application/reminder_service.dart';
+import '../modules/task/records/task_center_service.dart';
 import '../services/chat/account_controller.dart';
 import '../services/chat/chat_controller.dart';
 import '../services/chat/chat_service.dart';
+
+/// 顶部栏右侧「内置功能」组：提醒、任务中心两个常驻模块入口。
+///
+/// 与 [buildHomeStatusLights] 的只读状态灯分成两组，渲染时由顶部栏用竖线隔开。
+/// 提醒带待确认数量并用告警色强调（守住「有提醒但看不见」的底线），任务中心
+/// 在运行中任务大于 0 时显示加载圈与数量；两者点击都切换到对应分区页面。
+List<Widget> buildHomeModuleEntries({
+  required DiaryReminderService? reminders,
+  required AttentionDelivery? attention,
+  required VoidCallback onOpenReminders,
+  required VoidCallback onOpenTasks,
+}) {
+  final reminderSection = navSectionFor(NavSectionId.reminders);
+  final taskSection = navSectionFor(NavSectionId.tasks);
+  final tasks = TaskCenterService.instance;
+  return [
+    ListenableBuilder(
+      listenable: Listenable.merge(<Listenable?>[reminders, attention]),
+      builder: (context, _) {
+        // 与托盘角标、原侧栏角标同一口径：待确认通知 + 到点未确认 + 条件提醒待确认。
+        final pending =
+            (reminders?.unconfirmedCount ?? 0) + (attention?.pendingCount ?? 0);
+        return TopBarModuleEntry(
+          key: const ValueKey('top-bar-reminders'),
+          icon: pending > 0
+              ? reminderSection.filledIcon
+              : reminderSection.outlinedIcon,
+          label: reminderSection.title,
+          count: pending,
+          highlight: pending > 0,
+          tooltip: pending > 0 ? '$pending 条提醒待确认，点击查看' : '提醒，点击查看',
+          onClick: onOpenReminders,
+        );
+      },
+    ),
+    ListenableBuilder(
+      listenable: tasks,
+      builder: (context, _) {
+        final running = tasks.runningCount;
+        return TopBarModuleEntry(
+          key: const ValueKey('top-bar-tasks'),
+          icon: taskSection.outlinedIcon,
+          label: taskSection.title,
+          count: running,
+          busy: running > 0,
+          tooltip: running > 0 ? '$running 个任务运行中，点击查看' : '任务中心，点击查看',
+          onClick: onOpenTasks,
+        );
+      },
+    ),
+  ];
+}
 
 /// 顶部栏右侧的状态灯组：大模型、保险箱、云端。
 ///

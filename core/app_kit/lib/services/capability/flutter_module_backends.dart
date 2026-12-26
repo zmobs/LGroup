@@ -104,7 +104,7 @@ class FlutterModuleBackends implements ModuleBackends {
       if (item.isCondition) {
         throw ModuleBackendException(
           CapabilityErrorCodes.invalidArguments,
-          '条件提醒请在数据大盘的条件规则里删除',
+          '条件提醒请在千里眼的条件规则里删除',
         );
       }
       await service.removeReminder(id);

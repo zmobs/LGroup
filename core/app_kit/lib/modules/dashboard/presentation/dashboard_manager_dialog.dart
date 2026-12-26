@@ -160,7 +160,7 @@ class _DashboardManagerDialogState extends State<DashboardManagerDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              '从全部数据大盘面板中选择最多 '
+              '从全部千里眼面板中选择最多 '
               '${DashboardService.maxWidgets} 个放到主界面顶部；'
               '页面本身固定展示全部面板，不受这里影响。',
               style: TextStyle(

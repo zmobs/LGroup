@@ -405,10 +405,10 @@ final List<CapabilitySpec> kModuleCapabilitySpecs = <CapabilitySpec>[
     id: 'builtin.dashboard.snapshot',
     namespace: CapabilityNamespace.builtin,
     trust: CapabilityTrust.firstParty,
-    title: '数据大盘快照',
-    summary: '读取数据大盘最近一次刷新快照（面板、指标、刷新结果与时间戳）。只读。',
+    title: '千里眼快照',
+    summary: '读取千里眼最近一次刷新快照（面板、指标、刷新结果与时间戳）。只读。',
     description:
-        '读取主力端数据大盘最近一次刷新后导出的只读快照。包含面板元数据、'
+        '读取主力端千里眼最近一次刷新后导出的只读快照。包含面板元数据、'
         '指标、各数据源结果、lastRefresh 与 generatedAt，并附带 staleSeconds。'
         '实时采集仍由主力端 Flutter 插件服务执行，本能力不触发刷新、不联网。只读。',
     parameters: <String, dynamic>{

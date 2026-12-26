@@ -94,7 +94,7 @@ class AttentionDelivery extends ChangeNotifier {
           _trayFallback(event.message);
         }
       case AttentionDeliveryKind.tray:
-        unawaited(onTray?.call('数据大盘提醒', event.message));
+        unawaited(onTray?.call('千里眼提醒', event.message));
       case AttentionDeliveryKind.sound:
         if (foreground) {
           final preferences = _preferences;
@@ -120,10 +120,10 @@ class AttentionDelivery extends ChangeNotifier {
 
   void _trayFallback(String message) {
     if (_preferences.trayWhenBackground) {
-      unawaited(onTray?.call('数据大盘提醒', message));
+      unawaited(onTray?.call('千里眼提醒', message));
     }
     if (_preferences.systemNotificationWhenBackground) {
-      unawaited(onSystemNotify?.call('数据大盘提醒', message));
+      unawaited(onSystemNotify?.call('千里眼提醒', message));
     }
   }
 

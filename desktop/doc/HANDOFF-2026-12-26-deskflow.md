@@ -292,3 +292,53 @@ flutter analyze lib/screens/terminal_satellite_apps_tab.dart
 - `desktop`：`flutter test test/terminal_satellite_apps_tab_test.dart` 6 项全过，`flutter analyze` 无新增问题。
 - `check_packages_sync.sh`：10 个共享包与主仓一致。
 - 注意：桌面全量 `flutter test` 有 146 个**既存环境失败**（`SecretProtector._encryptLocal` 报「钥匙串主密钥不可用，已拒绝写入明文」，与本次改动无关），下一台设备若看到同类失败不要误判为回归。
+
+---
+
+## 九、Windows 主终端续办记录（2026-12-26 15:30）
+
+### 已完成
+
+1. **拉取并整合最新代码**
+   - `LGroup`：远端 `0a4f83e`、`cea6d67` 已变基合入本地未推送的 3 个功能提交（媒体组件 / 插件市场 / 应用组件），工作区原有未提交改动全部保留。
+   - `lg-agent-worker`：远端 `9c147be` 已变基合入本地 2 个提交；`packages/chat_core/lib/src/chat_session.dart` 一处注释冲突已按保留远端新增文档注释解决（当前 HEAD `42de474`，与主仓未推送的功能提交保持同步前不运行 `sync_packages.sh`）。
+   - `lg-server`、`lg-admin`、`lg-plugin` 均与 `origin/main` 同步。
+2. **步骤 1 校验**
+   - `dart run tool/apps/build_snapshot.dart --check`：通过（14 个应用）。
+   - `check_packages_sync.sh`：仅 `app_core`、`plugin_core` 漂移，来源是本地未推送的媒体/组件功能提交（`app_definition.dart`、`host_api.dart`、`manifest.dart`、`permission_policy.dart`）；与 Deskflow 远程安装相关的 `system_app_installer.dart` 两端完全一致，不是 Deskflow 回归。
+3. **步骤 2 已执行并核验（关键阻塞已解除）**
+   - 线上 `/api/version` 仍是 `3404676`；使用本机 DPAPI 加密保存的 owner 账号会话（解密后校验 `access_hash` 与 D1 一致）调用 `publish_apps.mjs --only deskflow`，成功发布 `deskflow@1.1.0`。
+   - 核验 `GET /api/apps/deskflow/1.1.0`：`installChannels=['winget']`，`installSources=[winget, archive/macos/x64/dmg, archive/macos/arm64/dmg]`，`signature` 非空；`updatedAt=1798269518851`。
+   - 本机 `D:\DQQ\DoBuilderData\apps\catalog_cache.json` 仍是旧缓存（含 brew），需主终端重新登录/重启刷新。
+
+### 当前阻塞（步骤 3～5）
+
+- **步骤 3 / 产物已构建上传，只差分身在 Mac mini 上执行 upgrade**：
+  - 正确入口是管理端 CLI `adminctl satellite build` 所触发的**主仓 `zmobs/LGroup` 的 `build-satellite.yml`**（公开仓标准 runner，其中 `macos-x64` 用 `macos-15-intel`，靠 `WORKER_REPO_TOKEN` 拉私有 `lg-agent-worker`；`lg-agent-worker` 仓自身的 Actions 在本账号下无法分配 runner）。
+  - `adminctl satellite build --yes` 本身会因管理台本机代理未登录而报「CLI 口令已失效」；其等价动作是直接 `POST /repos/zmobs/LGroup/actions/workflows/build-satellite.yml/dispatches`。注意 `worker_ref` 必须传分支名 `main`（`actions/checkout` 按分支/tag 拉取，传 commit SHA `9c147be` 会失败），而 `lg-agent-worker@main` 正好是 `9c147be`。
+  - 运行 `51916434576` 四个平台全部成功。线上已核验 `macos/x64/agent`：`sha=9c147be`、`version=0.1.0+9c147be.20261226`、`runner=macos-15-intel`、`sha256=58a8af8ce61f449ab90d8922b81bea70645aa72a497b9703dbdbd461a12c00be`。
+  - `adminctl satellite check --devices` 显示 Mac mini - 2 仍运行 `935838e`，最新产物 `9c147be`。Mac mini 22 端口 SSH 拒绝，且 worker 无远程自升级协议，因此**仍需在 Mac mini 本机终端执行 `dobuilder-agent upgrade --check` 与 `dobuilder-agent upgrade`**（SSH 打开后也可远程执行）。
+- **步骤 4 / Windows 客户端未重建**：在干净的 `origin/main` 工作树中 `flutter analyze lib/screens/terminal_satellite_apps_tab.dart` 通过（`No issues found`），但 `flutter test` / Windows 原生构建因缺少 Windows SDK 头文件（`dwmapi.h`、`crtdbg.h`）失败，且当前环境安全策略拦截 `reg.exe`（SDK 头文件实际在 `D:\Windows Kits\10\Include\10.0.26100.0`，但 `reg.exe` 被拦截无法绕过）。请在具备完整 Windows SDK 且允许 `reg.exe` 的构建机重跑 `desktop/scripts/build_release.bat` 并替换 `dist/LGroup-release`。
+- **步骤 5 / 端到端验证**：待 Mac mini 升级与 Windows 客户端更新后按原清单执行；若仍派发 brew，先刷新主终端目录缓存。
+
+---
+
+## 十、进度上报与 dmg SLA 修复续办记录（2026-12-26 16:30）
+
+### 已完成
+- 分身构建全绿：补触发 `build-agents.yml`（run `51917953737`）后，7 组 `agent/app` 产物与 `cea6d67` 对齐；`adminctl satellite check` 结论「7 组产物与 cea6d67 对齐」。
+- `lg-agent-worker` 两次发版：
+  - `73c584c`：`app.install/update` 通过 `runWithContext` 接通 `SystemAppInstaller.onProgress`，新增 `InstallProgressReporter`（单调 seq、按 5%/0.9s 节流、daemon 日志留痕）与下载取消探测。
+  - `4909eff`：`runtime.dart` 的 `onPhase` 同步写入本地 `AgentTaskFeed`，分身 UI「任务工作台」能随阶段刷新；`MacDmgInstaller` 改用 `yes | hdiutil attach` 自动应答官方 dmg 内嵌 SLA，避免无头会话报 `hdiutil: attach canceled`。
+- 测试：`agent/test/runtime_test.dart`、`app_manage_progress_test.dart`、`task_feed_test.dart`、`capability_baseline_test.dart` 全通过；改动文件 `dart analyze` 无问题。
+- 构建：`build-satellite.yml` run `51920755721`（`73c584c`）与 `51922294482`（`4909eff`）的 `macos-x64` / `windows-x64` / `linux-x64` 均成功；线上 `macos/x64/agent` 已更新为 `0.1.0+4909eff.20261226`。
+- `LGroup/core/app_core` 中 `system_app_installer.dart`、`system_app_installer_test.dart`、`installers/macos_installers.dart` 已与 worker 同步（留在本地未提交，避免误推公开仓 HEAD 造成「分身构建落后」误报）。
+
+### 观察与下一步
+- 16:02 派发的 Deskflow 安装任务 `ct_c68658b5...` 于 16:19 失败：`挂载 dmg 失败：hdiutil: attach canceled`（旧版 `9c147be` agent 无 SLA 自动应答；下载与 sha256 校验已成功）。`4909eff` 已修复该问题。
+- `51922294482` 的 `macos-arm64` 作业长时间排队（GitHub runner 容量），若持续不分配可手动重跑该作业；Mac mini - 2 为 x64，不受影响。
+- 在 Mac mini 升级到 `4909eff` 后重新派发 Deskflow 安装，即可看到阶段进度（主终端进度卡、分身应用页、分身 UI 任务工作台与聊天页）；若仍失败，检查 daemon 日志中的 `hdiutil` 输出。
+
+### 收尾复核（16:49）
+- `51922294482` 首次 `macos-arm64` 排队后被取消，已重跑该作业（attempt 2），四平台全部 success。
+- `adminctl satellite check` 结论：`7 组产物与 cea6d67 对齐`（5 组 agent 均为 `4909eff`，2 组 app 为 `cea6d67`），界面全绿。

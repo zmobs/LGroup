@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/design_tokens.dart';
 import '../domain/dashboard_panel.dart';
 import 'dashboard_card_registry.dart';
+import 'dashboard_card_ui.dart';
 import 'dashboard_manager_dialog.dart';
 import '../application/dashboard_service.dart';
 
@@ -53,6 +54,10 @@ class _DashboardHomePanelState extends State<DashboardHomePanel> {
     super.dispose();
   }
 
+  /// 顶部槽位最小宽度：窗口再窄时不再硬挤成 4 列，而是减少列数换行。
+  static const double _minSlotWidth = 170;
+  static const double _slotGap = 10;
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -62,59 +67,84 @@ class _DashboardHomePanelState extends State<DashboardHomePanel> {
         final panels = _service.homePanels;
         // 116px 是「标题行 + 紧凑正文」的最小高度预算；系统放大字体时再按
         // 文字缩放比整体加高（上限 1.5 倍），避免无障碍字号下溢出。
-        final textScale = MediaQuery.textScalerOf(context)
-            .scale(1.0)
-            .clamp(1.0, 1.5)
-            .toDouble();
-        return Container(
-          height: 116 * textScale,
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.md,
-            AppSpacing.sm,
-            AppSpacing.md,
-            AppSpacing.sm,
-          ),
-          decoration: BoxDecoration(
-            color: scheme.surfaceContainerLow,
-            border: Border(
-              bottom: BorderSide(
-                color: scheme.outlineVariant.withValues(alpha: 0.4),
+        final cardHeight = dashboardCardHeight(context, base: 116);
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final maxWidth = constraints.maxWidth.isFinite
+                ? constraints.maxWidth
+                : 0.0;
+            final available = (maxWidth - AppSpacing.md * 2).clamp(
+              0.0,
+              double.infinity,
+            );
+            final columns = available <= 0
+                ? 1
+                : ((available + _slotGap) / (_minSlotWidth + _slotGap))
+                      .floor()
+                      .clamp(1, DashboardService.maxWidgets);
+            final rows = (DashboardService.maxWidgets / columns).ceil();
+            final slotWidth = ((available - _slotGap * (columns - 1)) / columns)
+                .floorToDouble();
+            final slotHeight = cardHeight - AppSpacing.sm * 2;
+            final panelHeight =
+                slotHeight * rows + _slotGap * (rows - 1) + AppSpacing.sm * 2;
+            return Container(
+              height: panelHeight,
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                AppSpacing.sm,
+                AppSpacing.md,
+                AppSpacing.sm,
               ),
-            ),
-          ),
-          child: panels.isEmpty
-              ? _EmptyDashboard(
-                  onManage: () =>
-                      unawaited(showDashboardManagerDialog(context, _service)),
-                )
-              : Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (
-                      var index = 0;
-                      index < DashboardService.maxWidgets;
-                      index++
-                    ) ...[
-                      if (index > 0) const SizedBox(width: 10),
-                      Expanded(
-                        child: index < panels.length
-                            ? _DashboardSlot(
-                                panel: panels[index],
-                                service: _service,
-                                onOpen: widget.onOpenPanel == null
-                                    ? null
-                                    : () =>
-                                          widget.onOpenPanel!(panels[index].id),
-                              )
-                            : _EmptySlot(
-                                onManage: () => unawaited(
-                                  showDashboardManagerDialog(context, _service),
-                                ),
-                              ),
-                      ),
-                    ],
-                  ],
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerLow,
+                border: Border(
+                  bottom: BorderSide(
+                    color: scheme.outlineVariant.withValues(alpha: 0.4),
+                  ),
                 ),
+              ),
+              child: panels.isEmpty
+                  ? _EmptyDashboard(
+                      onManage: () => unawaited(
+                        showDashboardManagerDialog(context, _service),
+                      ),
+                    )
+                  : Wrap(
+                      spacing: _slotGap,
+                      runSpacing: _slotGap,
+                      children: [
+                        for (
+                          var index = 0;
+                          index < DashboardService.maxWidgets;
+                          index++
+                        )
+                          SizedBox(
+                            width: slotWidth,
+                            height: slotHeight,
+                            child: index < panels.length
+                                ? _DashboardSlot(
+                                    panel: panels[index],
+                                    service: _service,
+                                    onOpen: widget.onOpenPanel == null
+                                        ? null
+                                        : () => widget.onOpenPanel!(
+                                            panels[index].id,
+                                          ),
+                                  )
+                                : _EmptySlot(
+                                    onManage: () => unawaited(
+                                      showDashboardManagerDialog(
+                                        context,
+                                        _service,
+                                      ),
+                                    ),
+                                  ),
+                          ),
+                      ],
+                    ),
+            );
+          },
         );
       },
     );
