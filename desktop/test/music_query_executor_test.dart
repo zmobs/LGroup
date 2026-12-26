@@ -3,7 +3,9 @@ import 'dart:io';
 import 'package:lgroup_app_kit/data/music_database.dart';
 import 'package:lgroup_app_kit/models/music_track.dart';
 import 'package:lgroup_app_kit/services/data_query/music_query_executor.dart';
+import 'package:lgroup_app_kit/services/library_service.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 Future<Directory> _tempDirectory() =>
@@ -160,5 +162,68 @@ void main() {
       args: <String, dynamic>{'kind': 'secret'},
     );
     expect(badKind['code'], 'invalid_op');
+  });
+
+  test('接入资料库后 list / get 同时覆盖资料库音频与旧曲库且不暴露路径', () async {
+    final libraryDir = await _tempDirectory();
+    final sourceDir = await _tempDirectory();
+    final library = LibraryService(dataDirectory: libraryDir);
+    try {
+      final sourceFile = File(p.join(sourceDir.path, 'library_song.mp3'));
+      await sourceFile.writeAsString('audio-bytes');
+      final imported = await library.importPaths(<String>[
+        sourceFile.path,
+      ], sourceKind: 'plugin:com.dobuilder.music');
+      final libraryItem = imported.items.single;
+      final legacyId = 'b' * 40;
+      await database.upsertTracks([
+        _track(legacyId, path: '/private/legacy.mp3'),
+      ]);
+
+      final combined = MusicQueryExecutor(
+        database: database,
+        library: library,
+        authorize: (requester) async => requester == 'trusted',
+        maxEntries: 10,
+      );
+      final listed = await combined.query(
+        op: 'list',
+        requesterTerminalId: 'trusted',
+      );
+      expect(listed['ok'], true);
+      expect(listed['count'], 2);
+      final entries = (listed['entries'] as List<Object?>).cast<Map>();
+      final titles = entries.map((entry) => entry['title']).toSet();
+      expect(titles, containsAll(<String>['library_song', 'Title-$legacyId']));
+      for (final entry in entries) {
+        expect(entry.containsKey('file_path'), isFalse);
+        expect(entry.containsKey('relative_path'), isFalse);
+      }
+
+      final fromLibrary = await combined.query(
+        op: 'get',
+        requesterTerminalId: 'trusted',
+        args: <String, dynamic>{'id': libraryItem.id},
+      );
+      expect(fromLibrary['ok'], true);
+      expect(fromLibrary['kind'], 'track');
+      expect(fromLibrary['title'], 'library_song');
+
+      final fromLegacy = await combined.query(
+        op: 'get',
+        requesterTerminalId: 'trusted',
+        args: <String, dynamic>{'id': legacyId},
+      );
+      expect(fromLegacy['ok'], true);
+      expect(fromLegacy['title'], 'Title-$legacyId');
+    } finally {
+      await library.close();
+      if (await libraryDir.exists()) {
+        await libraryDir.delete(recursive: true);
+      }
+      if (await sourceDir.exists()) {
+        await sourceDir.delete(recursive: true);
+      }
+    }
   });
 }

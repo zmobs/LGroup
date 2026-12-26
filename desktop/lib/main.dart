@@ -54,6 +54,7 @@ import 'package:lgroup_app_kit/services/chat/bot_write_policy.dart';
 import 'package:lgroup_app_kit/services/chat/launch_targets.dart';
 import 'package:lgroup_app_kit/services/chat/chat_credentials_store.dart';
 import 'package:lgroup_app_kit/services/chat/chat_message_attention.dart';
+import 'package:lgroup_app_kit/services/library_service.dart';
 import 'package:lgroup_app_kit/services/chat/device_identity.dart';
 import 'package:lgroup_app_kit/services/chat/pairing_service.dart';
 import 'package:lgroup_app_kit/services/chat/remote_bot_agent.dart';
@@ -347,6 +348,7 @@ Future<void> _bootstrap(List<String> args) async {
       ..register(
         MusicQueryExecutor(
           database: musicDatabase,
+          library: LibraryService.sharedFor(targetPaths.dataDirectory),
           authorize: authorizer.allows,
         ),
       );
