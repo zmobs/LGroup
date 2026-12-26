@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -190,6 +191,147 @@ void main() {
     await service.rooms();
     expect(refreshed, isTrue);
     expect(sawNewToken, isTrue);
+    service.dispose();
+  });
+
+  test('并发刷新只发一次 /api/auth/refresh，共用同一个结果', () async {
+    var refreshCalls = 0;
+    final gate = Completer<void>();
+    final client = MockClient((request) async {
+      if (request.url.path == '/api/auth/login') {
+        return http.Response(
+          jsonEncode(_authPayload(access: 'old-access', accessInMs: 60 * 1000)),
+          200,
+          headers: _jsonHeaders,
+        );
+      }
+      if (request.url.path == '/api/auth/refresh') {
+        refreshCalls++;
+        await gate.future;
+        return http.Response(
+          jsonEncode(_authPayload(access: 'new-access', refresh: 'refresh-2')),
+          200,
+          headers: _jsonHeaders,
+        );
+      }
+      return http.Response('{}', 404, headers: _jsonHeaders);
+    });
+    final service = AccountService(
+      dataDirectory: dataDirectory,
+      client: client,
+    );
+    await service.login(
+      serverUrl: 'https://chat.example.com',
+      email: 'owner@example.com',
+      code: '123456',
+    );
+
+    final futures = <Future<String?>>[
+      service.ensureAccess(),
+      service.ensureAccess(),
+      service.ensureAccess(),
+    ];
+    gate.complete();
+    final tokens = await Future.wait(futures);
+
+    expect(refreshCalls, 1);
+    expect(tokens, <String?>['new-access', 'new-access', 'new-access']);
+    expect(service.signedIn, isTrue);
+    service.dispose();
+  });
+
+  test('刷新遇到网络错误时保留本地会话，不清空登录态', () async {
+    var refreshCalls = 0;
+    final client = MockClient((request) async {
+      if (request.url.path == '/api/auth/login') {
+        return http.Response(
+          jsonEncode(_authPayload(access: 'old-access', accessInMs: 60 * 1000)),
+          200,
+          headers: _jsonHeaders,
+        );
+      }
+      if (request.url.path == '/api/auth/refresh') {
+        refreshCalls++;
+        if (refreshCalls == 1) {
+          throw http.ClientException('connection closed');
+        }
+        return http.Response(
+          jsonEncode(_authPayload(access: 'new-access', refresh: 'refresh-2')),
+          200,
+          headers: _jsonHeaders,
+        );
+      }
+      return http.Response('{}', 404, headers: _jsonHeaders);
+    });
+    final service = AccountService(
+      dataDirectory: dataDirectory,
+      client: client,
+    );
+    await service.login(
+      serverUrl: 'https://chat.example.com',
+      email: 'owner@example.com',
+      code: '123456',
+    );
+
+    await expectLater(
+      service.ensureAccess(),
+      throwsA(isA<AccountException>()),
+    );
+    expect(service.signedIn, isTrue);
+    expect(
+      await File(p.join(dataDirectory.path, 'account', 'session.json')).exists(),
+      isTrue,
+    );
+
+    // 网络恢复后仍能用原 refresh 续期。
+    expect(await service.ensureAccess(), 'new-access');
+    expect(refreshCalls, 2);
+    service.dispose();
+  });
+
+  test('刷新被服务端判定认证失败（401）时清空本地会话', () async {
+    final client = MockClient((request) async {
+      if (request.url.path == '/api/auth/login') {
+        return http.Response(
+          jsonEncode(_authPayload(access: 'old-access', accessInMs: 60 * 1000)),
+          200,
+          headers: _jsonHeaders,
+        );
+      }
+      if (request.url.path == '/api/auth/refresh') {
+        return http.Response(
+          '{"error":"会话已失效，请重新登录"}',
+          401,
+          headers: _jsonHeaders,
+        );
+      }
+      return http.Response('{}', 404, headers: _jsonHeaders);
+    });
+    final service = AccountService(
+      dataDirectory: dataDirectory,
+      client: client,
+    );
+    await service.login(
+      serverUrl: 'https://chat.example.com',
+      email: 'owner@example.com',
+      code: '123456',
+    );
+
+    await expectLater(
+      service.ensureAccess(),
+      throwsA(
+        isA<AccountException>().having(
+          (error) => error.message,
+          'message',
+          '会话已失效，请重新登录',
+        ),
+      ),
+    );
+    expect(service.signedIn, isFalse);
+    expect(
+      await File(p.join(dataDirectory.path, 'account', 'session.json')).exists(),
+      isFalse,
+    );
     service.dispose();
   });
 

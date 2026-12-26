@@ -470,6 +470,10 @@ class AccountService extends ChangeNotifier {
 
   AccountSession? _session;
 
+  /// 正在进行的 refresh；并发调用共用同一个 Future，避免同一个 refresh token
+  /// 被发送两次触发服务端复用检测而吊销整条会话。
+  Future<String?>? _refreshInFlight;
+
   AccountSession? get session => _session;
   AccountUser? get user => _session?.user;
   String get serverUrl => _session?.serverUrl ?? '';
@@ -583,6 +587,10 @@ class AccountService extends ChangeNotifier {
   }
 
   /// 保证 access 可用：快过期时用 refresh 换新；失败则抛 [AccountException]。
+  ///
+  /// 同一时刻只允许一个 refresh 请求在飞：refresh 每次轮换，服务端会把旧 token
+  /// 的复用当作会话泄露直接吊销整条会话。只有 refresh 过期或被服务端判定为
+  /// 认证失败（401/403）时才清本地会话；网络抖动/超时保留会话，下次再续。
   Future<String?> ensureAccess() async {
     final current = _session;
     if (current == null) {
@@ -590,11 +598,27 @@ class AccountService extends ChangeNotifier {
     }
     if (current.refreshExpiresAt.isBefore(DateTime.now())) {
       await clear();
-      throw const AccountException('登录已过期，请重新登录');
+      throw const AccountException('登录已过期，请重新登录', code: 'auth');
     }
     if (!current.accessSoonExpired) {
       return current.access;
     }
+    final inFlight = _refreshInFlight;
+    if (inFlight != null) {
+      return inFlight;
+    }
+    final future = _refresh(current);
+    _refreshInFlight = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_refreshInFlight, future)) {
+        _refreshInFlight = null;
+      }
+    }
+  }
+
+  Future<String?> _refresh(AccountSession current) async {
     try {
       final json = await _post(
         current.serverUrl,
@@ -614,8 +638,10 @@ class AccountService extends ChangeNotifier {
       );
       await _save(next);
       return next.access;
-    } on AccountException {
-      await clear();
+    } on AccountException catch (error) {
+      if (error.code == 'auth') {
+        await clear();
+      }
       rethrow;
     }
   }
@@ -1121,10 +1147,13 @@ class AccountService extends ChangeNotifier {
       return json;
     }
     final message = json['error'];
+    final unauthorized =
+        response.statusCode == 401 || response.statusCode == 403;
     throw AccountException(
       message is String && message.isNotEmpty
           ? message
           : '服务器返回 HTTP ${response.statusCode}',
+      code: unauthorized ? 'auth' : '',
     );
   }
 
