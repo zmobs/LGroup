@@ -1827,6 +1827,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
                 botId: target.botId,
                 actionId: actionId,
                 args: args,
+                userConfirmed: true,
               );
               return taskId == null ? '派发失败：云端连接已断开' : null;
             }
@@ -1834,6 +1835,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
             return _SatelliteSlotDialog(
               slot: slot,
               catalog: catalog,
+              chat: _chat,
               serverUrl: normalizeChatServerUrl(_credentials?.serverUrl ?? ''),
               code: _codeFor(slot),
               invite: _inviteFor(slot),
@@ -2783,6 +2785,7 @@ class _SatelliteSlotDialog extends StatelessWidget {
     required this.onDispatch,
     this.onAppAction,
     this.catalog,
+    this.chat,
   });
 
   final TerminalSlot slot;
@@ -2814,6 +2817,9 @@ class _SatelliteSlotDialog extends StatelessWidget {
 
   /// 应用目录；弹窗不在 AppScope 之下，由调用方注入。
   final AppCatalogStore? catalog;
+
+  /// 聊天控制器：应用页用它订阅任务进度，显示安装结果。
+  final ChatController? chat;
 
   @override
   Widget build(BuildContext context) {
@@ -3076,6 +3082,7 @@ class _SatelliteSlotDialog extends StatelessWidget {
       device: target,
       platform: platform,
       catalog: catalog,
+      chat: chat,
       onDispatch: dispatch,
     );
   }

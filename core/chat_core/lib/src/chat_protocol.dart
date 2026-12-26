@@ -232,6 +232,7 @@ abstract final class ChatProtocol {
     String? risk,
     String? grade,
     String? reviewReason,
+    bool userConfirmed = false,
   }) {
     final trimmedInstruction = instruction?.trim() ?? '';
     final trimmedScript = script?.trim() ?? '';
@@ -254,6 +255,7 @@ abstract final class ChatProtocol {
       if (trimmedRisk.isNotEmpty) 'risk': trimmedRisk,
       if (trimmedGrade.isNotEmpty) 'grade': trimmedGrade,
       if (trimmedReason.isNotEmpty) 'reason': trimmedReason,
+      if (userConfirmed) 'userConfirmed': true,
     };
   }
 

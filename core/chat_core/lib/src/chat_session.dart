@@ -865,6 +865,7 @@ class ChatSession {
     String? risk,
     String? grade,
     String? reviewReason,
+    bool userConfirmed = false,
   }) {
     if (!isConnected || botId.isEmpty || actionId.isEmpty) {
       return null;
@@ -887,6 +888,7 @@ class ChatSession {
         risk: risk,
         grade: grade,
         reviewReason: reviewReason,
+        userConfirmed: userConfirmed,
       ),
     );
     // 服务端会在 bot_task_accepted 里回传真正生效的主题（自动主题这时才建）。
@@ -1324,6 +1326,36 @@ class ChatSession {
       taskSink?.attachTopic(record, topicId, name);
       _topicByServerTask[serverTaskId] = topicId;
     }
+  }
+
+  /// 某台设备某个动作最近一条进度卡（含终态）；`since` 非空时只看该时间之后的。
+  ///
+  /// 进度卡消息 id 为 `prog_<serverTaskId>`，同一任务就地更新；这里按消息的
+  /// 创建时间取最新一条，供「分身应用」弹窗展示安装结果。
+  ChatProgressBody? latestTaskProgress({
+    required String botId,
+    required String actionId,
+    DateTime? since,
+  }) {
+    ChatMessage? latest;
+    ChatProgressBody? body;
+    for (final message in _messages) {
+      if (message.from.id != botId) {
+        continue;
+      }
+      final candidate = message.body;
+      if (candidate is! ChatProgressBody || candidate.actionId != actionId) {
+        continue;
+      }
+      if (since != null && message.createdAt.isBefore(since)) {
+        continue;
+      }
+      if (latest == null || message.createdAt.isAfter(latest.createdAt)) {
+        latest = message;
+        body = candidate;
+      }
+    }
+    return body;
   }
 
   /// 取消一条自己派发、尚未结束的任务。

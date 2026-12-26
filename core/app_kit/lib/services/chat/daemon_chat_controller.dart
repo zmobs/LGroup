@@ -537,6 +537,7 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
     String? taskId,
     String? topicId,
     String? appId,
+    bool userConfirmed = false,
   }) {
     if (!isConnected || botId.isEmpty || actionId.isEmpty) {
       return null;
@@ -555,9 +556,37 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
         'taskId': id,
         'topicId': ?topicId,
         'appId': ?appId,
+        if (userConfirmed) 'userConfirmed': true,
       }),
     );
     return id;
+  }
+
+  @override
+  ChatProgressBody? latestTaskProgress({
+    required String botId,
+    required String actionId,
+    DateTime? since,
+  }) {
+    ChatMessage? latest;
+    ChatProgressBody? body;
+    for (final message in _messages) {
+      if (message.from.id != botId) {
+        continue;
+      }
+      final candidate = message.body;
+      if (candidate is! ChatProgressBody || candidate.actionId != actionId) {
+        continue;
+      }
+      if (since != null && message.createdAt.isBefore(since)) {
+        continue;
+      }
+      if (latest == null || message.createdAt.isAfter(latest.createdAt)) {
+        latest = message;
+        body = candidate;
+      }
+    }
+    return body;
   }
 
   @override

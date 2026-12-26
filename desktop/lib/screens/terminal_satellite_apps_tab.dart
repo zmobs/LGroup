@@ -8,6 +8,7 @@ import 'package:lgroup_app_kit/core/app_text_styles.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/models/chat_models.dart';
 import 'package:lgroup_app_kit/services/apps/app_catalog_store.dart';
+import 'package:lgroup_app_kit/services/chat/chat_controller.dart';
 
 /// 分身弹窗「应用」标签页：查看这台分身的应用状态，并派发安装 / 更新 / 卸载。
 ///
@@ -21,6 +22,7 @@ class SatelliteAppsTab extends StatefulWidget {
     required this.platform,
     required this.onDispatch,
     this.catalog,
+    this.chat,
   });
 
   final ChatDeviceStatus device;
@@ -30,6 +32,9 @@ class SatelliteAppsTab extends StatefulWidget {
 
   /// 应用目录；由页面注入。弹窗路由不在 AppScope 之下，自己查不到定义。
   final AppCatalogStore? catalog;
+
+  /// 聊天控制器：订阅任务进度，把安装结果回填到对应应用行。
+  final ChatController? chat;
 
   /// 派发一条应用管理任务；返回 null 表示已下发，否则是失败原因。
   final Future<String?> Function(String actionId, Map<String, dynamic> args)
@@ -43,6 +48,78 @@ class _SatelliteAppsTabState extends State<SatelliteAppsTab> {
   final Map<String, bool> _installedOverride = <String, bool>{};
   final Set<String> _pending = <String>{};
   final Map<String, String> _messages = <String, String>{};
+  final Map<String, DateTime> _dispatchedAt = <String, DateTime>{};
+  final Map<String, _AppAction> _lastAction = <String, _AppAction>{};
+
+  @override
+  void initState() {
+    super.initState();
+    widget.chat?.addListener(_onChatChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant SatelliteAppsTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.chat != widget.chat) {
+      oldWidget.chat?.removeListener(_onChatChanged);
+      widget.chat?.addListener(_onChatChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.chat?.removeListener(_onChatChanged);
+    super.dispose();
+  }
+
+  void _onChatChanged() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  /// 本行状态文案：本地失败原因优先，其次取本次派发后最新的任务进度卡。
+  String _messageFor(String appId) {
+    final local = _messages[appId] ?? '';
+    if (local.isNotEmpty) {
+      return local;
+    }
+    final action = _lastAction[appId];
+    final since = _dispatchedAt[appId];
+    final chat = widget.chat;
+    if (action == null || since == null || chat == null) {
+      return '';
+    }
+    final progress = chat.latestTaskProgress(
+      botId: widget.device.botId,
+      actionId: action.id,
+      since: since.subtract(const Duration(seconds: 3)),
+    );
+    if (progress == null) {
+      return '';
+    }
+    return _progressText(progress);
+  }
+
+  String _progressText(ChatProgressBody progress) {
+    final note = progress.note.trim();
+    final clipped = note.length > 160 ? '${note.substring(0, 160)}…' : note;
+    switch (progress.status) {
+      case 'success':
+        return clipped.isEmpty ? '已完成' : '已完成：$clipped';
+      case 'failed':
+      case 'timeout':
+      case 'expired':
+        return clipped.isEmpty ? '执行失败' : '失败：$clipped';
+      case 'canceled':
+      case 'rejected':
+        return '已取消';
+      case 'pending_approval':
+        return '等待主终端确认';
+      default:
+        return clipped.isEmpty ? '已派发到分身，执行中…' : '执行中：$clipped';
+    }
+  }
 
   bool get _online => widget.device.online;
   bool get _canManage => widget.device.capabilities.contains('app.install');
@@ -104,7 +181,9 @@ class _SatelliteAppsTabState extends State<SatelliteAppsTab> {
       if (failure != null) {
         _messages[app.appId] = failure;
       } else {
-        _messages[app.appId] = '已派发到分身，执行中…';
+        _messages.remove(app.appId);
+        _dispatchedAt[app.appId] = DateTime.now();
+        _lastAction[app.appId] = action;
         if (action == _AppAction.install) {
           _installedOverride[app.appId] = true;
         } else if (action == _AppAction.uninstall) {
@@ -180,7 +259,7 @@ class _SatelliteAppsTabState extends State<SatelliteAppsTab> {
                 platform: widget.platform,
                 installed: _installedOverride[app.appId] ?? app.installed,
                 pending: _pending.contains(app.appId),
-                message: _messages[app.appId] ?? '',
+                message: _messageFor(app.appId),
                 enabled: _online && _canManage,
                 onRun: _run,
               ),

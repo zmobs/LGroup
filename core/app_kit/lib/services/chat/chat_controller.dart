@@ -170,6 +170,14 @@ abstract interface class ChatController implements Listenable {
     String? taskId,
     String? topicId,
     String? appId,
+    bool userConfirmed = false,
+  });
+
+  /// 某台设备某个动作最近一条进度卡（含终态）；没有返回 null。
+  ChatProgressBody? latestTaskProgress({
+    required String botId,
+    required String actionId,
+    DateTime? since,
   });
 
   // ---- 会话（任务群 / 远程应用会话） ----
