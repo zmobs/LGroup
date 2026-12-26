@@ -2806,11 +2806,10 @@ class _SatelliteSlotCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final live = slot.isOnline;
-    final accent = live || isSelf
-        ? scheme.primary
-        : slot.isPairing || slot.isUnclaimed
-        ? AppColors.warning(scheme)
-        : scheme.outline;
+    // 在线绿底、离线红底：一眼区分，不再只靠一个小圆点。
+    final accent = live ? AppColors.success(scheme) : AppColors.danger(scheme);
+    final cardBackground = accent.withValues(alpha: 0.09);
+    final cardBorder = accent.withValues(alpha: 0.42);
     final hint = isSelf
         ? (live ? '' : '本机这一行的心跳来自服务端：云端没连接时这里也会显示离线。')
         : slotNextStepHint(slot);
@@ -2830,11 +2829,11 @@ class _SatelliteSlotCard extends StatelessWidget {
               ? readiness.advice
               : '点击查看安装、配对与详情。');
     return Material(
-      color: scheme.surfaceContainerLow,
+      color: cardBackground,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadii.lg),
-        side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.4)),
+        side: BorderSide(color: cardBorder),
       ),
       child: InkWell(
         onTap: onTap,
@@ -3629,12 +3628,8 @@ class _InstanceTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final live = slot.isOnline;
-    // 状态点：在线/本机用主色，等待接入用警告色，其余（离线 / 已停用）用灰。
-    final accent = live || isSelf
-        ? scheme.primary
-        : slot.isPairing || slot.isUnclaimed
-        ? AppColors.warning(scheme)
-        : scheme.outline;
+    // 状态点与行底色：在线绿、离线红，和分身卡片保持同一套红绿语义。
+    final accent = live ? AppColors.success(scheme) : AppColors.danger(scheme);
     final hint = isSelf
         ? (live ? '' : '本机这一行的心跳来自服务端：云端没连接时这里也会显示离线。')
         : slotNextStepHint(slot);
@@ -3645,8 +3640,14 @@ class _InstanceTile extends StatelessWidget {
       hasDialogEngine: _dialogEngineEnabled(context),
     );
     final showReadiness = !isSelf && !slot.isPrimary && live;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxs),
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: AppSpacing.xxs),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(AppRadii.sm),
+        border: Border.all(color: accent.withValues(alpha: 0.35)),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[

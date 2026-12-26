@@ -334,6 +334,88 @@ class SharedRoomMember {
   }
 }
 
+/// 一条邀请记录（`GET /api/invites`）。
+///
+/// `status`：pending / accepted / revoked / expired；已兑换的邀请会带上被邀请
+/// 人的展示名与头像（老服务端没有这两个字段时回落为空串）。
+class AccountInvite {
+  const AccountInvite({
+    required this.id,
+    required this.email,
+    this.status = 'pending',
+    this.displayName = '',
+    this.avatar = '',
+    this.createdAt = 0,
+    this.usedAt,
+  });
+
+  final String id;
+  final String email;
+  final String status;
+  final String displayName;
+  final String avatar;
+  final int createdAt;
+  final int? usedAt;
+
+  bool get accepted => status == 'accepted';
+
+  /// 槽位展示名：优先昵称，没有昵称时用邮箱前缀。
+  String get label {
+    if (displayName.isNotEmpty) {
+      return displayName;
+    }
+    final at = email.indexOf('@');
+    return at > 0 ? email.substring(0, at) : email;
+  }
+
+  static AccountInvite? tryParse(Object? value) {
+    if (value is! Map) {
+      return null;
+    }
+    final id = value['id'];
+    final email = value['email'];
+    if (id is! String || id.isEmpty || email is! String) {
+      return null;
+    }
+    final created = value['createdAt'];
+    final used = value['usedAt'];
+    return AccountInvite(
+      id: id,
+      email: email,
+      status: value['status'] is String ? value['status'] as String : 'pending',
+      displayName: value['displayName'] is String
+          ? value['displayName'] as String
+          : '',
+      avatar: value['avatar'] is String ? value['avatar'] as String : '',
+      createdAt: created is num ? created.toInt() : 0,
+      usedAt: used is num ? used.toInt() : null,
+    );
+  }
+}
+
+/// 邀请概况：名额、已用数量与邀请记录。
+class InviteOverview {
+  const InviteOverview({
+    this.quota,
+    this.used = 0,
+    this.canInvite = false,
+    this.invites = const <AccountInvite>[],
+  });
+
+  /// member 的邀请名额（当前为 3）；owner 为 null，表示不限。
+  final int? quota;
+  final int used;
+  final bool canInvite;
+  final List<AccountInvite> invites;
+
+  /// 已成功加入的成员，按兑换时间从早到晚排。
+  List<AccountInvite> get acceptedMembers {
+    final accepted = invites.where((invite) => invite.accepted).toList();
+    accepted.sort((a, b) => (a.usedAt ?? 0).compareTo(b.usedAt ?? 0));
+    return accepted;
+  }
+}
+
 /// 账号下的一台设备（终端）：`GET /api/me/terminals`。
 ///
 /// 登录即终端之后，「我的设备」= 账号下的终端列表：一台主终端（主力端登录
@@ -894,6 +976,30 @@ class AccountService extends ChangeNotifier {
       throw const AccountException('生成邀请失败');
     }
     return code;
+  }
+
+  /// 读取邀请名额与邀请记录；已兑换条目带被邀请人的昵称与头像。
+  Future<InviteOverview> fetchInvites() async {
+    final current = await _requireAccess();
+    final json = await _get(current.serverUrl, '/api/invites', current.access);
+    final raw = json['invites'];
+    final invites = <AccountInvite>[];
+    if (raw is List) {
+      for (final item in raw) {
+        final invite = AccountInvite.tryParse(item);
+        if (invite != null) {
+          invites.add(invite);
+        }
+      }
+    }
+    final quota = json['quota'];
+    final used = json['used'];
+    return InviteOverview(
+      quota: quota is num ? quota.toInt() : null,
+      used: used is num ? used.toInt() : 0,
+      canInvite: json['canInvite'] == true,
+      invites: invites,
+    );
   }
 
   Future<void> deleteRoom(String roomId) async {

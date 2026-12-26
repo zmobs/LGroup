@@ -93,6 +93,9 @@ class AccountController extends ChangeNotifier {
   ChatCredentials? _terminal;
   String _terminalError = '';
   DeviceIdentity? _device;
+  InviteOverview _invites = const InviteOverview();
+  bool _invitesLoading = false;
+  String _invitesError = '';
 
   /// 是否还在读取本地会话（启动期）。
   bool get loading => _loading;
@@ -116,6 +119,11 @@ class AccountController extends ChangeNotifier {
   bool get devicesLoading => _data.devicesLoading;
   String get devicesError => _data.devicesError;
 
+  /// 邀请名额与邀请记录；账号页固定槽位按它填充。
+  InviteOverview get invites => _invites;
+  bool get invitesLoading => _invitesLoading;
+  String get invitesError => _invitesError;
+
   /// 启动时读本地状态：设备标识 → 会话 → 终端凭据。
   ///
   /// 已有会话时静默调用一次 `ensureTerminal()`（内部只在需要时联网），
@@ -134,6 +142,7 @@ class AccountController extends ChangeNotifier {
       } else {
         await _data.ensureLoaded();
         await ensureTerminal();
+        unawaited(loadInvites());
       }
     } catch (error, stackTrace) {
       AppLogger.instance.warn(
@@ -186,6 +195,37 @@ class AccountController extends ChangeNotifier {
     _notify();
     await ensureTerminal();
     unawaited(refreshDevices());
+    unawaited(loadInvites());
+  }
+
+  /// 读取邀请名额与记录；未登录时清空，不展示任何名额信息。
+  Future<void> loadInvites() async {
+    if (!signedIn) {
+      _invites = const InviteOverview();
+      _invitesLoading = false;
+      _invitesError = '';
+      _notify();
+      return;
+    }
+    _invitesLoading = true;
+    _invitesError = '';
+    _notify();
+    try {
+      _invites = await _account.fetchInvites();
+    } on AccountException catch (error) {
+      _invitesError = error.message;
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        _tag,
+        '读取邀请信息失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      _invitesError = '读取邀请信息失败';
+    } finally {
+      _invitesLoading = false;
+      _notify();
+    }
   }
 
   /// 领取 / 复用本机终端凭据。
@@ -294,6 +334,9 @@ class AccountController extends ChangeNotifier {
       _terminal = null;
       _terminalPhase = AccountTerminalPhase.idle;
       _terminalError = '';
+      _invites = const InviteOverview();
+      _invitesLoading = false;
+      _invitesError = '';
       _notify();
     }
   }
@@ -499,6 +542,7 @@ class AccountController extends ChangeNotifier {
 
   Future<String> createInvite(String email) async {
     final code = await _account.createInvite(email);
+    await loadInvites();
     return code;
   }
 

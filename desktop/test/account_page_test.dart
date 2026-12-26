@@ -206,6 +206,28 @@ void main() {
           headers: _jsonHeaders,
         );
       }
+      if (path == '/api/invites' && request.method == 'GET') {
+        return http.Response(
+          jsonEncode(<String, Object?>{
+            'quota': role == 'owner' ? null : 3,
+            'used': 1,
+            'canInvite': true,
+            'invites': <Object?>[
+              <String, Object?>{
+                'id': 'inv_1',
+                'email': 'xiaoming@example.com',
+                'displayName': '小明',
+                'avatar': '',
+                'status': 'accepted',
+                'createdAt': 1,
+                'usedAt': 2,
+              },
+            ],
+          }),
+          200,
+          headers: _jsonHeaders,
+        );
+      }
       if (path == '/api/me/terminals' && request.method == 'GET') {
         return http.Response(
           jsonEncode(_devicesPayload()),
@@ -253,7 +275,7 @@ void main() {
     expect(find.textContaining('服务器：https://chat.example.com'), findsOneWidget);
   });
 
-  testWidgets('登录成功后展示终端就绪与我的设备', (tester) async {
+  testWidgets('登录成功后展示终端就绪且不再展示设备列表', (tester) async {
     final controller = buildController(buildClient());
     addTearDown(controller.dispose);
     await tester.runAsync(() => controller.load());
@@ -281,14 +303,20 @@ void main() {
     expect(find.text('本机终端'), findsOneWidget);
     expect(find.text('已就绪'), findsOneWidget);
 
-    // 设备列表默认展开：本机主终端与一台分身都在正文里。
+    // 设备列表已移到「分身」页：账号页不再展示设备条目。
     await waitFor(tester, () => controller.devices.isNotEmpty);
     await settle(tester);
-    expect(find.text('办公机'), findsOneWidget);
-    expect(find.textContaining('Mac 分身'), findsOneWidget);
-    expect(find.textContaining('旧 Mac 分身'), findsNothing);
+    expect(find.text('我的设备'), findsNothing);
+    expect(find.text('办公机'), findsNothing);
+    expect(find.textContaining('Mac 分身'), findsNothing);
 
-    // 设备区只读：撤销 / 恢复 / 配对标路到「终端」，这里不再内联撤销按钮。
+    // 邀请槽位：已加入成员占位并带昵称，主账号注明不限额。
+    await waitFor(tester, () => controller.invites.invites.isNotEmpty);
+    expect(find.text('可邀请成员'), findsOneWidget);
+    expect(find.text('小明'), findsOneWidget);
+    expect(find.textContaining('主账号不限人数'), findsOneWidget);
+
+    // 设备管理只留指路入口：账号页不内联撤销 / 配对按钮。
     expect(find.text('去终端管理'), findsOneWidget);
     expect(find.widgetWithText(TextButton, '撤销'), findsNothing);
     await tapText(tester, '去终端管理');

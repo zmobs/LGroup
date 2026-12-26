@@ -15,10 +15,10 @@ import 'package:lgroup_app_kit/widgets/chat_avatar_picker.dart';
 import 'package:lgroup_app_kit/widgets/chat_name_avatar.dart';
 import 'package:lgroup_app_kit/widgets/text_prompt_dialog.dart';
 
-/// 账号对话框：登录 / 邀请兑换 / 我的设备 / 退出登录。
+/// 账号对话框：登录 / 邀请兑换 / 账号信息 / 退出登录。
 ///
 /// 账号不是一级导航分区：入口固定在侧栏左下角的账号按钮，点开这个模态框。
-/// 未登录时它就是登录框，已登录时是账号信息与设备管理。云端分区未登录时也
+/// 设备列表与设备管理统一在「分身」页展示，这里只负责账号本身。云端分区未登录时也
 /// 弹这个框，登录成功后继续切到用户原本要去的分区。
 class AccountPage extends StatefulWidget {
   const AccountPage({
@@ -106,7 +106,9 @@ class _AccountPageState extends State<AccountPage> {
     super.initState();
     _email.text = widget.initialLoginEmail;
     widget.controller.addListener(_handleControllerChanged);
-    unawaited(_loadDevicesIfNeeded());
+    if (widget.controller.signedIn) {
+      unawaited(widget.controller.loadInvites());
+    }
   }
 
   @override
@@ -134,14 +136,6 @@ class _AccountPageState extends State<AccountPage> {
     setState(() {});
   }
 
-  Future<void> _loadDevicesIfNeeded({bool force = false}) async {
-    if (!widget.controller.signedIn) {
-      return;
-    }
-    // 先展示本地缓存，再按 TTL 在后台刷新；[force] 跳过 TTL。
-    await widget.controller.data.loadDevices(refresh: true, force: force);
-  }
-
   Future<void> _login() async {
     final email = _email.text.trim();
     final code = _code.text.trim();
@@ -157,7 +151,6 @@ class _AccountPageState extends State<AccountPage> {
         code: code,
       );
       _code.clear();
-      await _loadDevicesIfNeeded(force: true);
       if (!mounted) {
         return;
       }
@@ -195,7 +188,6 @@ class _AccountPageState extends State<AccountPage> {
         email: email,
       );
       _invite.clear();
-      await _loadDevicesIfNeeded(force: true);
       if (!mounted) {
         return;
       }
@@ -904,7 +896,6 @@ class _AccountPageState extends State<AccountPage> {
   // ---- 已登录 -------------------------------------------------------------
 
   Widget _buildSignedIn(BuildContext context) {
-    final controller = widget.controller;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -926,6 +917,13 @@ class _AccountPageState extends State<AccountPage> {
               icon: const Icon(Icons.groups_outlined, size: 16),
               label: const Text('去用户聊天室'),
             ),
+            if (widget.onOpenTerminalPlatforms != null)
+              OutlinedButton.icon(
+                onPressed: () =>
+                    _openAfterClose(widget.onOpenTerminalPlatforms),
+                icon: const Icon(Icons.devices_other_outlined, size: 16),
+                label: const Text('去终端管理'),
+              ),
             TextButton.icon(
               onPressed: _inviteUser,
               icon: const Icon(Icons.person_add_alt_1, size: 16),
@@ -934,40 +932,159 @@ class _AccountPageState extends State<AccountPage> {
           ],
         ),
         const SizedBox(height: AppSpacing.md),
-        Row(
-          children: <Widget>[
-            _SectionTitle(title: '我的设备'),
-            const Spacer(),
-            if (widget.onOpenTerminalPlatforms != null)
-              TextButton.icon(
-                onPressed: () =>
-                    _openAfterClose(widget.onOpenTerminalPlatforms),
-                icon: const Icon(Icons.devices_other_outlined, size: 16),
-                label: const Text('去终端管理'),
-              ),
-            IconButton(
-              tooltip: '刷新设备列表',
-              onPressed: controller.devicesLoading
-                  ? null
-                  : () => unawaited(controller.refreshDevices()),
-              icon: const Icon(Icons.refresh_rounded, size: 18),
-            ),
-          ],
-        ),
-        Padding(
-          padding: const EdgeInsets.only(bottom: AppSpacing.xs),
-          child: Text(
-            '这里只显示当前有效的设备；分身的新增、配对、恢复与删除都在「终端」页。',
-            style: TextStyle(
-              fontSize: AppTextSizes.caption,
-              color: Theme.of(context).colorScheme.outline,
-            ),
-          ),
-        ),
-        _buildDevices(context),
+        _buildInviteSlots(context),
         const SizedBox(height: AppSpacing.md),
         _buildDetails(context),
       ],
+    );
+  }
+
+  /// 固定邀请槽位：普通成员按名额铺满（当前 3 个），已成功加入的人占位并显示
+  /// 头像；主账号不限额，展示已加入成员后再留一个「待邀请」入口。
+  Widget _buildInviteSlots(BuildContext context) {
+    final controller = widget.controller;
+    final scheme = Theme.of(context).colorScheme;
+    final overview = controller.invites;
+    final accepted = overview.acceptedMembers;
+    final quota = overview.quota;
+    final slotCount = quota == null
+        ? (accepted.length + 1 < 3 ? 3 : accepted.length + 1)
+        : (quota > accepted.length ? quota : accepted.length);
+    final canInvite = quota == null || overview.canInvite;
+    final summary = quota == null
+        ? '已加入 ${accepted.length} 人 · 主账号不限人数'
+        : '已加入 ${accepted.length}/$quota 人';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Icon(
+              Icons.group_add_outlined,
+              size: 16,
+              color: scheme.onSurfaceVariant,
+            ),
+            const SizedBox(width: AppSpacing.xs),
+            Text(
+              '可邀请成员',
+              style: TextStyle(
+                fontSize: AppTextSizes.body,
+                fontWeight: FontWeight.w600,
+                color: scheme.onSurface,
+              ),
+            ),
+            const Spacer(),
+            Text(summary, style: AppTextStyles.captionFaint(scheme)),
+            IconButton(
+              tooltip: '刷新邀请信息',
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(),
+              iconSize: 16,
+              onPressed: controller.invitesLoading
+                  ? null
+                  : () => unawaited(controller.loadInvites()),
+              icon: const Icon(Icons.refresh_rounded),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        if (controller.invitesError.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+            child: Text(
+              controller.invitesError,
+              style: TextStyle(
+                fontSize: AppTextSizes.caption,
+                color: scheme.error,
+              ),
+            ),
+          ),
+        Wrap(
+          spacing: AppSpacing.md,
+          runSpacing: AppSpacing.sm,
+          children: <Widget>[
+            for (var index = 0; index < slotCount; index += 1)
+              _buildInviteSlot(
+                context,
+                index < accepted.length ? accepted[index] : null,
+                canInvite: canInvite,
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildInviteSlot(
+    BuildContext context,
+    AccountInvite? member, {
+    required bool canInvite,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    if (member != null) {
+      return Tooltip(
+        message: member.email,
+        child: SizedBox(
+          width: 68,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              NameAvatar(name: member.label, avatar: member.avatar, radius: 20),
+              const SizedBox(height: 4),
+              Text(
+                member.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: AppTextSizes.caption,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return InkWell(
+      onTap: canInvite ? _inviteUser : null,
+      borderRadius: BorderRadius.circular(AppRadii.md),
+      child: SizedBox(
+        width: 68,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: scheme.surfaceContainerLow,
+                border: Border.all(
+                  color: scheme.outlineVariant.withValues(alpha: 0.7),
+                ),
+              ),
+              child: Icon(
+                canInvite ? Icons.add_rounded : Icons.person_outline_rounded,
+                size: 20,
+                color: canInvite ? scheme.primary : scheme.outline,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              canInvite ? '待邀请' : '名额已用完',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: AppTextSizes.caption,
+                color: canInvite ? scheme.primary : scheme.outline,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -1212,104 +1329,6 @@ class _AccountPageState extends State<AccountPage> {
       ),
     );
   }
-
-  Widget _buildDevices(BuildContext context) {
-    final controller = widget.controller;
-    final scheme = Theme.of(context).colorScheme;
-    if (controller.devicesLoading && controller.devices.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: AppSpacing.md),
-        child: Center(child: CircularProgressIndicator()),
-      );
-    }
-    if (controller.devicesError.isNotEmpty) {
-      return Text(
-        controller.devicesError,
-        style: TextStyle(fontSize: AppTextSizes.caption, color: scheme.error),
-      );
-    }
-    if (controller.devices.isEmpty) {
-      return Text(
-        '还没有设备记录。',
-        style: TextStyle(fontSize: AppTextSizes.caption, color: scheme.outline),
-      );
-    }
-    final currentId = controller.device?.deviceId ?? '';
-    return Column(
-      children: <Widget>[
-        for (final device in controller.devices)
-          Padding(
-            padding: const EdgeInsets.only(bottom: AppSpacing.xs),
-            child: _DeviceTile(
-              device: device,
-              current:
-                  device.deviceId.isNotEmpty && device.deviceId == currentId,
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-class _DeviceTile extends StatelessWidget {
-  const _DeviceTile({required this.device, required this.current});
-
-  final AccountDevice device;
-  final bool current;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final kind = device.isPrimary
-        ? (device.active ? '主终端 · 激活中' : '主终端 · 待机')
-        : device.isSatellite
-        ? '分身'
-        : '旧版终端';
-    final status = device.online ? '在线' : '离线';
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.md,
-        vertical: AppSpacing.sm,
-      ),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(AppRadii.md),
-        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
-      ),
-      child: Row(
-        children: <Widget>[
-          Icon(
-            device.isPrimary ? Icons.computer_rounded : Icons.dns_outlined,
-            size: 20,
-            color: scheme.primary,
-          ),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  '${device.name}${current ? ' · 本机' : ''}',
-                  style: TextStyle(
-                    fontSize: AppTextSizes.body,
-                    fontWeight: FontWeight.w600,
-                    color: scheme.onSurface,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '$kind · $status'
-                  '${device.platform.isEmpty ? '' : ' · ${device.platform}'}'
-                  '${device.hostname.isEmpty ? '' : ' · ${device.hostname}'}',
-                  style: AppTextStyles.captionFaint(scheme),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 /// 已登录状态下头像右侧的更多操作；退出与删号都要二次确认。
@@ -1363,25 +1382,6 @@ class _TerminalBar extends StatelessWidget {
             trailing!,
           ],
         ],
-      ),
-    );
-  }
-}
-
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle({required this.title});
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Text(
-      title,
-      style: TextStyle(
-        fontSize: AppTextSizes.title,
-        fontWeight: FontWeight.w700,
-        color: scheme.onSurface,
       ),
     );
   }
