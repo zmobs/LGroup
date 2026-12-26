@@ -3,15 +3,18 @@ import 'dart:convert';
 /// 从 `app.invoke` 能力返回的 JSON 包装里取出的会话信息。
 ///
 /// 包装形状由 Flutter `BotCapabilities._invokeApp` 与 daemon
-/// `AppInvokeService.invoke` 统一产出：顶层 `sessionId` / `reply`。
+/// `AppInvokeService.invoke` 统一产出：顶层 `sessionId` / `reply` / `handoff`。
 class AppInvokeReply {
-  const AppInvokeReply({this.sessionId = '', this.reply = ''});
+  const AppInvokeReply({this.sessionId = '', this.reply = '', this.handoff});
 
   /// 应用产生/续接的会话 id；空串表示没有。
   final String sessionId;
 
   /// 面向会话的可读回复；空串表示没有提取到。
   final String reply;
+
+  /// 结构化任务交接块（`{summary, to, artifacts?}`）；没有则为 null。
+  final Map<String, dynamic>? handoff;
 
   bool get hasReply => reply.isNotEmpty;
 }
@@ -27,11 +30,56 @@ AppInvokeReply parseAppInvokeReply(String text) {
     }
     final session = decoded['sessionId'];
     final reply = decoded['reply'];
+    final rawHandoff = decoded['handoff'];
     return AppInvokeReply(
       sessionId: session is String ? session.trim() : '',
       reply: reply is String ? reply.trim() : '',
+      handoff: rawHandoff is Map
+          ? <String, dynamic>{
+              for (final entry in rawHandoff.entries)
+                '${entry.key}': entry.value,
+            }
+          : null,
     );
   } catch (_) {
     return const AppInvokeReply();
   }
+}
+
+final RegExp _handoffFence = RegExp(
+  r'```handoff[ \t]*\r?\n([\s\S]*?)```',
+  caseSensitive: false,
+);
+
+/// 从智能应用的回复正文里提取 ```handoff JSON``` 代码块。
+///
+/// 只接受对象形态；解析失败返回 null，不猜测内容。
+Map<String, dynamic>? extractInlineHandoff(String reply) {
+  final match = _handoffFence.firstMatch(reply);
+  if (match == null) {
+    return null;
+  }
+  final body = (match.group(1) ?? '').trim();
+  if (body.isEmpty) {
+    return null;
+  }
+  try {
+    final decoded = jsonDecode(body);
+    if (decoded is! Map) {
+      return null;
+    }
+    return <String, dynamic>{
+      for (final entry in decoded.entries) '${entry.key}': entry.value,
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
+/// 去掉回复正文里的交接代码块，避免聊天室展示原始 JSON。
+String stripInlineHandoff(String reply) {
+  if (!_handoffFence.hasMatch(reply)) {
+    return reply;
+  }
+  return reply.replaceAll(_handoffFence, '').trim();
 }

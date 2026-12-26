@@ -314,6 +314,11 @@ class ChatSession {
   bool _topicHistoryHasMore = false;
   bool _topicLoadingOlder = false;
 
+  /// 各任务群的交接记录（topicId → 按创建时间升序），来自
+  /// `topic_handoff_list` 与 `topic_handoff_created/updated`。
+  final Map<String, List<ChatHandoff>> _handoffsByTopic =
+      <String, List<ChatHandoff>>{};
+
   /// 各成员（terminalId → 读游标 lastSeq）的已读高水位，来自服务端 `read` 广播。
   final Map<String, int> _readCursors = <String, int>{};
 
@@ -945,6 +950,7 @@ class ChatSession {
       return;
     }
     loadTopicMessages(next);
+    requestTopicHandoffs(next);
     // 未连接时 loadTopicMessages 会提前返回，这里补一次通知让群列表立刻切换高亮。
     notifyListeners();
   }
@@ -1052,6 +1058,46 @@ class ChatSession {
       return;
     }
     _sendRaw(ChatProtocol.topicList(includeArchived: includeArchived));
+  }
+
+  /// 当前群的交接记录（按创建时间升序）；未加载时为空列表。
+  List<ChatHandoff> handoffsForTopic(String topicId) {
+    if (topicId.isEmpty) {
+      return const <ChatHandoff>[];
+    }
+    return List<ChatHandoff>.unmodifiable(
+      _handoffsByTopic[topicId] ?? const <ChatHandoff>[],
+    );
+  }
+
+  /// 请求某个任务群的交接记录。
+  void requestTopicHandoffs(String topicId) {
+    if (!isConnected || topicId.isEmpty) {
+      return;
+    }
+    _sendRaw(ChatProtocol.topicHandoffList(topicId: topicId));
+  }
+
+  /// 把群内上一条任务结果交给另一个参与分身继续执行。
+  void createTopicHandoff({
+    required String topicId,
+    required String toTerminalId,
+    String? summary,
+    String? fromTaskId,
+    List<String>? artifacts,
+  }) {
+    if (!isConnected || topicId.isEmpty || toTerminalId.trim().isEmpty) {
+      return;
+    }
+    _sendRaw(
+      ChatProtocol.topicHandoffCreate(
+        topicId: topicId,
+        toTerminalId: toTerminalId,
+        summary: summary,
+        fromTaskId: fromTaskId,
+        artifacts: artifacts,
+      ),
+    );
   }
 
   /// 打开主题详情：清空旧时间线并向服务端请求第一页。
@@ -2048,6 +2094,50 @@ class ChatSession {
     'x-terminal-token': credentials.token,
   };
 
+  /// `topic_handoff_list` 应答：整表替换该群的交接记录。
+  void _replaceTopicHandoffs(Map<String, dynamic> map) {
+    final topicId = map['topicId'] is String
+        ? (map['topicId'] as String).trim()
+        : '';
+    final raw = map['handoffs'];
+    if (topicId.isEmpty || raw is! List) {
+      return;
+    }
+    final list = <ChatHandoff>[];
+    for (final item in raw) {
+      final handoff = ChatHandoff.tryParse(item);
+      if (handoff != null) {
+        list.add(handoff);
+      }
+    }
+    list.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    _handoffsByTopic[topicId] = list;
+    notifyListeners();
+  }
+
+  /// `topic_handoff_created` / `topic_handoff_updated`：按 id upsert。
+  void _applyHandoffEvent(Map<String, dynamic> map) {
+    final handoff = ChatHandoff.tryParse(map['handoff']);
+    if (handoff == null) {
+      return;
+    }
+    final mapTopicId = map['topicId'] is String
+        ? (map['topicId'] as String).trim()
+        : '';
+    final topicId = handoff.topicId.isNotEmpty ? handoff.topicId : mapTopicId;
+    if (topicId.isEmpty) {
+      return;
+    }
+    final list = _handoffsByTopic.putIfAbsent(topicId, () => <ChatHandoff>[]);
+    final index = list.indexWhere((item) => item.id == handoff.id);
+    if (index >= 0) {
+      list[index] = handoff;
+    } else {
+      list.add(handoff);
+    }
+    notifyListeners();
+  }
+
   /// 外部传输（[ChatSocketBridge]）喂进来的是原始帧文本或已解码的帧对象，
   /// 这里统一走 [_handleFrame]。自有连接由 [ChatConnection] 解码后直接调
   /// [_handleFrame]；合并连接经 [ChatConnection.onFrameMirror] 传的是已解码 Map。
@@ -2133,6 +2223,11 @@ class ChatSession {
         _replaceTopics(map['topics']);
       case ChatFrame.topicMessages:
         _handleTopicMessages(map);
+      case ChatFrame.topicHandoffList:
+        _replaceTopicHandoffs(map);
+      case ChatFrame.topicHandoffCreated:
+      case ChatFrame.topicHandoffUpdated:
+        _applyHandoffEvent(map);
       case ChatFrame.botsUpdated:
         _handleBotsUpdated(map);
       case ChatFrame.deviceStatus:

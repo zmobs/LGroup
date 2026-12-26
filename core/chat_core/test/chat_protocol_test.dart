@@ -923,9 +923,72 @@ void main() {
     );
   });
 
-  test('入站帧清单 34 项且不重复，查询应答单列 3 项', () {
-    expect(ChatFrame.inbound, hasLength(34));
-    expect(ChatFrame.inbound.toSet(), hasLength(34));
+  test('topic_handoff_list 只带 topicId；topic_handoff_create 省略空字段', () {
+    expect(ChatProtocol.topicHandoffList(topicId: 'topic_1'), <String, dynamic>{
+      'type': 'topic_handoff_list',
+      'topicId': 'topic_1',
+    });
+    expect(
+      ChatProtocol.topicHandoffCreate(
+        topicId: 'topic_1',
+        toTerminalId: 'term_studio',
+        summary: '交接说明',
+        fromTaskId: 'tsk_1',
+        artifacts: <String>['handoff.md'],
+      ),
+      <String, dynamic>{
+        'type': 'topic_handoff_create',
+        'topicId': 'topic_1',
+        'toTerminalId': 'term_studio',
+        'summary': '交接说明',
+        'fromTaskId': 'tsk_1',
+        'artifacts': <String>['handoff.md'],
+      },
+    );
+    expect(
+      ChatProtocol.topicHandoffCreate(
+        topicId: 'topic_1',
+        toTerminalId: 'term_studio',
+        summary: '   ',
+      ),
+      <String, dynamic>{
+        'type': 'topic_handoff_create',
+        'topicId': 'topic_1',
+        'toTerminalId': 'term_studio',
+      },
+    );
+  });
+
+  test('ChatHandoff 解析交接记录与产物，缺 id 返回 null', () {
+    final parsed = ChatHandoff.tryParse(<String, dynamic>{
+      'id': 'hof_1',
+      'topicId': 'topic_1',
+      'fromTaskId': 'tsk_1',
+      'fromBotName': 'Mac mini',
+      'toTerminalId': 'term_studio',
+      'toBotName': 'Studio',
+      'summary': '交接说明',
+      'status': 'accepted',
+      'hops': 2,
+      'dispatchTaskId': 'tsk_2',
+      'artifacts': [
+        {'kind': 'file', 'ref': 'f_1', 'label': '交接文档', 'url': '/files/f_1'},
+      ],
+      'createdAt': 1700000000000,
+      'updatedAt': 1700000001000,
+    });
+    expect(parsed, isNotNull);
+    expect(parsed!.fromBotName, 'Mac mini');
+    expect(parsed.toBotName, 'Studio');
+    expect(parsed.statusLabel, '已被接管');
+    expect(parsed.hops, 2);
+    expect(parsed.artifacts.single.ref, 'f_1');
+    expect(ChatHandoff.tryParse(<String, dynamic>{'topicId': 'x'}), isNull);
+  });
+
+  test('入站帧清单 37 项且不重复，查询应答单列 3 项', () {
+    expect(ChatFrame.inbound, hasLength(37));
+    expect(ChatFrame.inbound.toSet(), hasLength(37));
     expect(ChatFrame.inbound, contains('primary.state'));
     expect(ChatFrame.inbound, isNot(contains('vault.query')));
     expect(ChatFrame.inbound, contains('control.available'));

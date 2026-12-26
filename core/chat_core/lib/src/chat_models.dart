@@ -851,7 +851,8 @@ class ChatCapabilitySpec {
       platforms: <String>[
         for (final raw
             in rawPlatforms is List ? rawPlatforms : const <Object?>[])
-          if (raw is String && raw.trim().isNotEmpty) normalizeChatPlatform(raw),
+          if (raw is String && raw.trim().isNotEmpty)
+            normalizeChatPlatform(raw),
       ],
     );
   }
@@ -2486,6 +2487,147 @@ bool startsNewChatGroup(List<ChatMessage> messages, int index) {
   }
   return current.createdAt.difference(previous.createdAt).inMinutes.abs() >=
       kChatGroupGapMinutes;
+}
+
+/// 任务交接产物：文件、来源任务或一段交接引用。
+class ChatHandoffArtifact {
+  const ChatHandoffArtifact({
+    this.kind = 'text',
+    required this.ref,
+    this.label = '',
+    this.url = '',
+  });
+
+  final String kind;
+  final String ref;
+  final String label;
+  final String url;
+
+  static ChatHandoffArtifact? tryParse(Object? value) {
+    if (value is! Map) {
+      return null;
+    }
+    final ref = value['ref'];
+    if (ref is! String || ref.trim().isEmpty) {
+      return null;
+    }
+    final kind = value['kind'];
+    final label = value['label'];
+    final url = value['url'];
+    return ChatHandoffArtifact(
+      kind: kind is String && kind.trim().isNotEmpty ? kind.trim() : 'text',
+      ref: ref.trim(),
+      label: label is String ? label.trim() : '',
+      url: url is String ? url.trim() : '',
+    );
+  }
+}
+
+/// 任务交接记录：从一条分身任务结果交给群内另一个分身继续。
+class ChatHandoff {
+  const ChatHandoff({
+    required this.id,
+    required this.topicId,
+    this.fromTaskId = '',
+    this.fromTerminalId = '',
+    this.fromBotName = '',
+    this.toTerminalId = '',
+    this.toBotName = '',
+    this.summary = '',
+    this.artifacts = const <ChatHandoffArtifact>[],
+    this.status = 'pending',
+    this.hops = 1,
+    this.error = '',
+    this.dispatchTaskId = '',
+    this.createdAt = 0,
+    this.updatedAt = 0,
+  });
+  // 时间戳统一存毫秒，与线协议一致，避免 const 构造依赖 DateTime。
+
+  final String id;
+  final String topicId;
+  final String fromTaskId;
+  final String fromTerminalId;
+  final String fromBotName;
+  final String toTerminalId;
+  final String toBotName;
+  final String summary;
+  final List<ChatHandoffArtifact> artifacts;
+  final String status;
+  final int hops;
+  final String error;
+  final String dispatchTaskId;
+  final int createdAt;
+  final int updatedAt;
+
+  /// 交接终态：不再回退。
+  bool get isTerminal =>
+      status == 'done' ||
+      status == 'failed' ||
+      status == 'canceled' ||
+      status == 'expired';
+
+  /// 交接状态的中文标签，供界面展示。
+  String get statusLabel => switch (status) {
+    'pending' => '待接管',
+    'accepted' => '已被接管',
+    'running' => '接管执行中',
+    'done' => '已完成',
+    'failed' => '失败',
+    'canceled' => '已取消',
+    'expired' => '已过期',
+    _ => status,
+  };
+
+  static ChatHandoff? tryParse(Object? value) {
+    if (value is! Map) {
+      return null;
+    }
+    final id = value['id'];
+    final topicId = value['topicId'];
+    if (id is! String || id.trim().isEmpty) {
+      return null;
+    }
+    String read(String key) =>
+        value[key] is String ? (value[key] as String).trim() : '';
+    final artifacts = <ChatHandoffArtifact>[];
+    final rawArtifacts = value['artifacts'];
+    if (rawArtifacts is List) {
+      for (final item in rawArtifacts) {
+        final parsed = ChatHandoffArtifact.tryParse(item);
+        if (parsed != null) {
+          artifacts.add(parsed);
+        }
+      }
+    }
+    int timeOf(String key) {
+      final raw = value[key];
+      return raw is num ? raw.toInt() : 0;
+    }
+
+    int hopsOf() {
+      final raw = value['hops'];
+      return raw is num && raw.toInt() > 0 ? raw.toInt() : 1;
+    }
+
+    return ChatHandoff(
+      id: id.trim(),
+      topicId: topicId is String ? topicId.trim() : '',
+      fromTaskId: read('fromTaskId'),
+      fromTerminalId: read('fromTerminalId'),
+      fromBotName: read('fromBotName'),
+      toTerminalId: read('toTerminalId'),
+      toBotName: read('toBotName'),
+      summary: read('summary'),
+      artifacts: artifacts,
+      status: read('status').isEmpty ? 'pending' : read('status'),
+      hops: hopsOf(),
+      error: read('error'),
+      dispatchTaskId: read('dispatchTaskId'),
+      createdAt: timeOf('createdAt'),
+      updatedAt: timeOf('updatedAt'),
+    );
+  }
 }
 
 /// 两个时间是否同一天（按本地时区）。

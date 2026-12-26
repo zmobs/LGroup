@@ -395,6 +395,7 @@ Map<String, dynamic> buildBotResponseFrame({
   required String replyToId,
   required String text,
   String sessionId = '',
+  Map<String, dynamic>? handoff,
 }) {
   final value = text.trim();
   if (value.isEmpty) {
@@ -410,6 +411,7 @@ Map<String, dynamic> buildBotResponseFrame({
     'preview': value.length > 2000 ? value.substring(0, 2000) : value,
     if (value.length <= 64 * 1024) 'fullText': value,
     if (session.isNotEmpty) 'sessionId': session,
+    if (handoff != null && handoff.isNotEmpty) 'handoff': handoff,
   };
 }
 

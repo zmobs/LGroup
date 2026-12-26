@@ -2913,6 +2913,77 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
+  /// 把机器人结果交给群内另一个参与分身继续执行。
+  Future<void> _showHandoffDialog(
+    ChatController service,
+    ChatMessage message,
+  ) async {
+    final group = service.activeGroup;
+    if (group == null || group.isComplex) {
+      return;
+    }
+    final participants = group.participants
+        .where((terminalId) => terminalId.trim().isNotEmpty)
+        .toList();
+    if (participants.isEmpty) {
+      return;
+    }
+    final summary = _handoffSummaryOf(message);
+    String botName(String terminalId) {
+      for (final bot in service.bots) {
+        if (bot.ownerTerminalId == terminalId && bot.name.trim().isNotEmpty) {
+          return bot.name;
+        }
+      }
+      return terminalId.length > 8 ? terminalId.substring(0, 8) : terminalId;
+    }
+
+    final target = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        title: const Text('交给群内分身继续'),
+        children: [
+          for (final terminalId in participants)
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(dialogContext).pop(terminalId),
+              child: Text(botName(terminalId)),
+            ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('取消'),
+          ),
+        ],
+      ),
+    );
+    if (target == null || target.isEmpty) {
+      return;
+    }
+    service.createTopicHandoff(
+      topicId: group.id,
+      toTerminalId: target,
+      summary: summary,
+    );
+  }
+
+  String _handoffSummaryOf(ChatMessage message) {
+    final text = message.text.trim();
+    if (text.isNotEmpty) {
+      return text;
+    }
+    final card = message.card;
+    if (card == null) {
+      return '';
+    }
+    final lines = <String>[];
+    for (final field in card.fields) {
+      final value = field.value.trim();
+      if (value.isNotEmpty) {
+        lines.add('${field.label}：$value');
+      }
+    }
+    return lines.join('\n');
+  }
+
   Widget _buildMessageList(BuildContext context, ChatController service) {
     final scheme = Theme.of(context).colorScheme;
     // 分身对话不读大厅消息：没选会话时给占位，避免把大厅内容显示成会话。
@@ -2946,6 +3017,12 @@ class _ChatPageState extends State<ChatPage> {
           : '这个任务群还没有消息；发一句，会同时发给群内分身，@某分身可只发给它。';
       return Center(child: Text(hint, style: AppTextStyles.bodyMuted(scheme)));
     }
+    final activeGroup = service.activeGroup;
+    final canHandoff =
+        activeGroup != null &&
+        !activeGroup.isComplex &&
+        service.isServerOwner &&
+        activeGroup.participants.isNotEmpty;
     final credentials = service.credentials;
     final selfId = service.self?.id ?? credentials.terminalId;
     final imageHeaders = <String, String>{
@@ -3006,6 +3083,12 @@ class _ChatPageState extends State<ChatPage> {
                     message: message,
                     showHeader: showHeader,
                     maxBubbleWidth: maxBubbleWidth,
+                    onHandoff:
+                        canHandoff &&
+                            message.from.isBot &&
+                            message.card?.type != 'handoff'
+                        ? () => _showHandoffDialog(service, message)
+                        : null,
                   ),
                   ChatProgressBody() => _ProgressCard(
                     message: message,
@@ -3828,11 +3911,13 @@ class _BotResultCard extends StatefulWidget {
     required this.message,
     required this.showHeader,
     required this.maxBubbleWidth,
+    this.onHandoff,
   });
 
   final ChatMessage message;
   final bool showHeader;
   final double maxBubbleWidth;
+  final VoidCallback? onHandoff;
 
   @override
   State<_BotResultCard> createState() => _BotResultCardState();
@@ -3943,6 +4028,20 @@ class _BotResultCardState extends State<_BotResultCard> {
                           ],
                         ),
                       ),
+                  ],
+                  if (widget.onHandoff != null) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton.icon(
+                        onPressed: widget.onHandoff,
+                        icon: const Icon(
+                          Icons.forward_to_inbox_rounded,
+                          size: 16,
+                        ),
+                        label: const Text('交给群内分身'),
+                      ),
+                    ),
                   ],
                 ],
               ),

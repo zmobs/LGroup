@@ -34,6 +34,7 @@ class AgentCapabilityContext {
     this.inventoryRev = 0,
     this.sessionId = '',
     this.approval = '',
+    this.context = const <String>[],
     this.requesterId = '',
     this.requesterName = '',
     this.taskId = '',
@@ -52,6 +53,9 @@ class AgentCapabilityContext {
   final int inventoryRev;
   final String sessionId;
   final String approval;
+
+  /// 方案/交接随任务下发的最近消息上下文；app.invoke 会把它拼在指令前。
+  final List<String> context;
 
   /// 触发者终端 id 与展示名：写操作的确认框要显示「谁让你做的」。
   final String requesterId;

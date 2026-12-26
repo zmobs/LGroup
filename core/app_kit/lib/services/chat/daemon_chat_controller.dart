@@ -434,6 +434,29 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
   }
 
   @override
+  void createTopicHandoff({
+    required String topicId,
+    required String toTerminalId,
+    String? summary,
+    String? fromTaskId,
+  }) {
+    if (!isConnected || topicId.isEmpty || toTerminalId.trim().isEmpty) {
+      return;
+    }
+    final note = summary?.trim() ?? '';
+    final task = fromTaskId?.trim() ?? '';
+    unawaited(
+      _command(<String, dynamic>{
+        'cmd': 'chat.topic.handoff',
+        'topicId': topicId,
+        'toTerminalId': toTerminalId,
+        if (note.isNotEmpty) 'summary': note,
+        if (task.isNotEmpty) 'fromTaskId': task,
+      }).then((_) => _refresh()),
+    );
+  }
+
+  @override
   void recallMessage(String id) {
     if (!isConnected || id.isEmpty) {
       return;

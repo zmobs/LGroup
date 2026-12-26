@@ -212,6 +212,14 @@ abstract interface class ChatController implements Listenable {
 
   void loadTopicMessages(String topicId, {bool older = false});
 
+  /// 把群内上一条任务结果交给另一个参与分身继续执行。
+  void createTopicHandoff({
+    required String topicId,
+    required String toTerminalId,
+    String? summary,
+    String? fromTaskId,
+  });
+
   // ---- 一次性回调 ----
   void Function(String message)? get onRecallError;
   set onRecallError(void Function(String message)? value);

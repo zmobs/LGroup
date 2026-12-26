@@ -23,6 +23,8 @@ abstract final class ChatFrame {
   static const String topicRename = 'topic_rename';
   static const String topicList = 'topic_list';
   static const String topicMessages = 'topic_messages';
+  static const String topicHandoffList = 'topic_handoff_list';
+  static const String topicHandoffCreate = 'topic_handoff_create';
   static const String taskOutput = 'task_output';
   static const String botResponse = 'bot_response';
   static const String botTaskStatus = 'bot_task_status';
@@ -53,6 +55,8 @@ abstract final class ChatFrame {
   static const String projectsUpdated = 'projects_updated';
   static const String topicCreated = 'topic_created';
   static const String topicRenamed = 'topic_renamed';
+  static const String topicHandoffCreated = 'topic_handoff_created';
+  static const String topicHandoffUpdated = 'topic_handoff_updated';
   static const String botsUpdated = 'bots_updated';
   static const String deviceStatus = 'device_status';
   static const String botTask = 'bot_task';
@@ -72,7 +76,7 @@ abstract final class ChatFrame {
   static const String controlState = 'control.state';
   static const String primaryState = 'primary.state';
 
-  /// `ChatService._handleFrame` 的 switch 必须与之对齐（34 项）。
+  /// `ChatService._handleFrame` 的 switch 必须与之对齐（37 项）。
   static const List<String> inbound = <String>[
     botParse,
     botPreflightResult,
@@ -100,6 +104,9 @@ abstract final class ChatFrame {
     topicRenamed,
     topicList,
     topicMessages,
+    topicHandoffList,
+    topicHandoffCreated,
+    topicHandoffUpdated,
     botsUpdated,
     deviceStatus,
     serverError,
@@ -611,6 +618,35 @@ abstract final class ChatProtocol {
       'type': ChatFrame.topicMessages,
       'topicId': topicId,
       if (before != null) 'before': before,
+    };
+  }
+
+  /// 查询某个群的交接记录。
+  static Map<String, dynamic> topicHandoffList({required String topicId}) {
+    return <String, dynamic>{
+      'type': ChatFrame.topicHandoffList,
+      'topicId': topicId,
+    };
+  }
+
+  /// 把群内上一条任务结果交给另一个参与分身继续执行。
+  static Map<String, dynamic> topicHandoffCreate({
+    required String topicId,
+    required String toTerminalId,
+    String? summary,
+    String? fromTaskId,
+    List<String>? artifacts,
+  }) {
+    final target = toTerminalId.trim();
+    final note = summary?.trim() ?? '';
+    final task = fromTaskId?.trim() ?? '';
+    return <String, dynamic>{
+      'type': ChatFrame.topicHandoffCreate,
+      'topicId': topicId,
+      'toTerminalId': target,
+      if (note.isNotEmpty) 'summary': note,
+      if (task.isNotEmpty) 'fromTaskId': task,
+      if (artifacts != null && artifacts.isNotEmpty) 'artifacts': artifacts,
     };
   }
 
