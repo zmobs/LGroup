@@ -171,6 +171,11 @@ class TerminalSlot {
     this.remoteIp = '',
     this.version = '',
     this.pairingCode = '',
+    this.sshStatus = '',
+    this.sshUser = '',
+    this.sshPort = 22,
+    this.sshFingerprint = '',
+    this.sshNote = '',
     this.extra = const <String, String>{},
   });
 
@@ -253,6 +258,23 @@ class TerminalSlot {
   /// 设备上报的客户端 / Agent 版本。
   final String version;
 
+  /// SSH 维护通道状态（来自接入登记的回报，非实时探活）：
+  /// `ready`（已开启）/ `unavailable`（已请求但未就绪）/ `disabled`（未启用）/
+  /// 空串（旧服务端或没有登记记录，按未知处理）。
+  final String sshStatus;
+
+  /// SSH 维护登录用户（安装脚本回报）；未回报时为空串。
+  final String sshUser;
+
+  /// SSH 维护端口（安装脚本回报）；缺省 22。
+  final int sshPort;
+
+  /// SSH 主机密钥指纹（安装脚本回报，供人工核对）；未回报时为空串。
+  final String sshFingerprint;
+
+  /// SSH 维护开启失败原因等说明；没有时为空串。
+  final String sshNote;
+
   /// 主终端为这个实例登记的自定义信息；key 形如 `<应用id>.<字段>`。
   ///
   /// 老服务端 / 老库没有 extra 字段时为空 map；连接与展示以这里的值优先，
@@ -303,6 +325,25 @@ class TerminalSlot {
 
   /// 是不是桌面主终端席位（Windows 电脑等）。
   bool get isDesktopPrimary => isPrimary && primaryKindResolved == 'desktop';
+
+  /// SSH 维护通道在登记时有回报记录（否则为未知）。
+  bool get sshKnown => sshStatus.isNotEmpty;
+
+  /// 安装时已开启 SSH 维护通道（仅表示登记回报的快照）。
+  bool get sshReady => sshStatus == 'ready';
+
+  /// SSH 维护通道已请求开启但安装时未就绪。
+  bool get sshUnavailable => sshStatus == 'unavailable';
+
+  /// SSH 维护通道在邀请时已被明确关闭。
+  bool get sshDisabled => sshStatus == 'disabled';
+
+  /// SSH 目标串：用户@内网地址:端口；缺项给可读占位。
+  String get sshTarget {
+    final user = sshUser.trim().isEmpty ? '用户未记录' : sshUser.trim();
+    final host = ip.trim().isEmpty ? '地址未知' : ip.trim();
+    return '$user@$host:$sshPort';
+  }
 
   /// 已绑定终端，但服务端从没见过它上线。
   ///
@@ -461,6 +502,13 @@ class TerminalSlot {
     'remoteIp': remoteIp,
     'version': version,
     'pairingCode': pairingCode,
+    'ssh': <String, Object>{
+      'status': sshStatus,
+      'user': sshUser,
+      'port': sshPort,
+      'fingerprint': sshFingerprint,
+      'note': sshNote,
+    },
     'inviteCode': inviteCode,
     'inviteExpiresAt': inviteExpiresAt?.millisecondsSinceEpoch,
     'extra': extra,
@@ -486,6 +534,17 @@ class TerminalSlot {
     final platformSupport = value['platformSupport'];
     final approvalMode = value['approvalMode'];
     final primaryKind = value['primaryKind'];
+    final sshRaw = value['ssh'];
+    final ssh = sshRaw is Map ? sshRaw : const <Object?, Object?>{};
+    final sshStatusRaw = ssh['status'];
+    final sshStatus = sshStatusRaw is String ? sshStatusRaw.trim() : '';
+    final sshUserRaw = ssh['user'];
+    final sshPortRaw = ssh['port'];
+    final sshFingerprintRaw = ssh['fingerprint'];
+    final sshNoteRaw = ssh['note'];
+    final sshPort = sshPortRaw is num && sshPortRaw >= 1 && sshPortRaw <= 65535
+        ? sshPortRaw.toInt()
+        : 22;
     final revokedAt = revoked is num
         ? DateTime.fromMillisecondsSinceEpoch(revoked.toInt())
         : null;
@@ -542,6 +601,11 @@ class TerminalSlot {
       pairingCode: value['pairingCode'] is String
           ? value['pairingCode'] as String
           : '',
+      sshStatus: sshStatus,
+      sshUser: sshUserRaw is String ? sshUserRaw : '',
+      sshPort: sshPort,
+      sshFingerprint: sshFingerprintRaw is String ? sshFingerprintRaw : '',
+      sshNote: sshNoteRaw is String ? sshNoteRaw : '',
       inviteCode: value['inviteCode'] is String
           ? value['inviteCode'] as String
           : '',

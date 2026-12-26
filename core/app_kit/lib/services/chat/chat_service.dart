@@ -9,6 +9,7 @@ import 'chat_controller.dart';
 import 'chat_credentials_store.dart';
 import 'chat_settings_service.dart';
 import 'chat_usage_service.dart';
+import 'lan_direct_status.dart';
 
 /// 聊天连接的状态机与异常已随会话进 core；这里 re-export 让既有 import 不变。
 export 'package:lgroup_chat_core/lgroup_chat_core.dart'
@@ -46,6 +47,21 @@ class ChatService extends ChatSession implements Listenable, ChatController {
   /// 本机没有任何 daemon 托管，连接由本进程自己维护。
   @override
   bool get isDaemonBacked => false;
+
+  LanDirectSnapshot _lanDirect = LanDirectSnapshot.none;
+
+  /// 局域网直连的最近一次快照；由 [LanDirectCoordinator] 更新。
+  @override
+  LanDirectSnapshot get lanDirect => _lanDirect;
+
+  /// 更新直连快照并通知监听者；内容不变时不触发重建。
+  void updateLanDirect(LanDirectSnapshot snapshot) {
+    if (_lanDirect.sameAs(snapshot)) {
+      return;
+    }
+    _lanDirect = snapshot;
+    notifyListeners();
+  }
 
   /// 机器人回复消息的确定性 id；静态成员不会随继承带过来，这里转发一次。
   static String botMessageId(String botId, String replyToId) =>

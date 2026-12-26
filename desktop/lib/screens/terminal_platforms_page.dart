@@ -27,6 +27,7 @@ import 'package:lgroup_app_kit/services/chat/chat_credentials_store.dart';
 import 'package:lgroup_app_kit/services/chat/chat_controller.dart';
 import 'package:lgroup_app_kit/services/chat/complex_task_readiness.dart';
 import 'package:lgroup_app_kit/services/chat/enroll_service.dart';
+import 'package:lgroup_app_kit/services/chat/lan_direct_status.dart';
 import 'package:lgroup_app_kit/services/chat/pairing_service.dart';
 import 'package:lgroup_app_kit/services/chat/ssh_maintenance_key.dart';
 import 'package:lgroup_app_kit/services/deskflow/deskflow_lan_service.dart';
@@ -69,6 +70,184 @@ int slotOrderRank(TerminalSlot slot) {
 bool _dialogEngineEnabled(BuildContext context) => hasDialogEngineOf(
   AppScope.maybeOf(context)?.appCatalog?.subscribedApps ?? const <ManagedApp>[],
 );
+
+enum _ChannelTone { ok, warning, muted }
+
+class _ChannelStatus {
+  const _ChannelStatus({
+    required this.label,
+    required this.tone,
+    this.tooltip = '',
+  });
+
+  final String label;
+  final _ChannelTone tone;
+  final String tooltip;
+}
+
+/// 云端 WebSocket 主通道状态：直接取服务端下发的名额状态，不从其它来源推导。
+_ChannelStatus _cloudChannelStatus(TerminalSlot slot) => switch (slot.status) {
+  TerminalSlotStatus.online => const _ChannelStatus(
+    label: '云端 在线',
+    tone: _ChannelTone.ok,
+    tooltip: '云端 WebSocket 主通道在线：派发、审批与任务簿记都走它。',
+  ),
+  TerminalSlotStatus.offline => const _ChannelStatus(
+    label: '云端 离线',
+    tone: _ChannelTone.warning,
+    tooltip: '云端心跳已断开：设备当前无法接任务，等它自己连回来。',
+  ),
+  TerminalSlotStatus.pairing => const _ChannelStatus(
+    label: '云端 待配对',
+    tone: _ChannelTone.muted,
+    tooltip: '名额已生成配对码，等待设备接入。',
+  ),
+  TerminalSlotStatus.unclaimed => const _ChannelStatus(
+    label: '云端 未接入',
+    tone: _ChannelTone.muted,
+    tooltip: '还没有设备认领这个名额。',
+  ),
+  TerminalSlotStatus.revoked => const _ChannelStatus(
+    label: '云端 已停用',
+    tone: _ChannelTone.muted,
+    tooltip: '名额已停用。',
+  ),
+};
+
+/// 局域网直连增强通道状态：取协调器的发现 / 建连快照，不参与在线判定。
+_ChannelStatus _lanChannelStatus(TerminalSlot slot, LanDirectSnapshot lan) {
+  final terminalId = slot.terminalId;
+  if (terminalId == null || terminalId.isEmpty) {
+    return const _ChannelStatus(
+      label: '直连 未接入',
+      tone: _ChannelTone.muted,
+      tooltip: '设备尚未接入，无法发现局域网直连对端。',
+    );
+  }
+  if (lan.isConnectedTo(terminalId)) {
+    return const _ChannelStatus(
+      label: '直连 已直连',
+      tone: _ChannelTone.ok,
+      tooltip: '局域网直连已建立：只加速任务结果回程，派发与审批仍走云端。',
+    );
+  }
+  if (lan.isDiscovered(terminalId)) {
+    return const _ChannelStatus(
+      label: '直连 已发现',
+      tone: _ChannelTone.ok,
+      tooltip: '已发现同网段分身，可尝试建立局域网直连（仅加速结果回程）。',
+    );
+  }
+  if (!slot.isOnline) {
+    return const _ChannelStatus(
+      label: '直连 不可用',
+      tone: _ChannelTone.muted,
+      tooltip: '云端不在线，无法为直连申请票据。',
+    );
+  }
+  return const _ChannelStatus(
+    label: '直连 未发现',
+    tone: _ChannelTone.muted,
+    tooltip: '未收到同网段分身广播：可能不在同一局域网，或被防火墙 / AP 隔离拦截。',
+  );
+}
+
+/// SSH 维护通道状态：来自接入登记的回报快照，不代表实时连通性。
+_ChannelStatus _sshChannelStatus(TerminalSlot slot) {
+  if (slot.sshReady) {
+    return const _ChannelStatus(
+      label: 'SSH 已开启',
+      tone: _ChannelTone.ok,
+      tooltip: '安装时已开启 SSH 维护通道（仅内网、仅密钥登录）；状态来自登记回报，不代表实时探活。',
+    );
+  }
+  if (slot.sshUnavailable) {
+    return const _ChannelStatus(
+      label: 'SSH 未就绪',
+      tone: _ChannelTone.warning,
+      tooltip: '安装脚本尝试开启 SSH 维护通道未成功；不影响分身执行。',
+    );
+  }
+  if (slot.sshDisabled) {
+    return const _ChannelStatus(
+      label: 'SSH 未启用',
+      tone: _ChannelTone.muted,
+      tooltip: '本次接入未启用 SSH 维护通道。',
+    );
+  }
+  return const _ChannelStatus(
+    label: 'SSH 未知',
+    tone: _ChannelTone.muted,
+    tooltip: '没有接入登记的 SSH 维护回报（旧设备或旧服务端）。',
+  );
+}
+
+class _ChannelStatusPill extends StatelessWidget {
+  const _ChannelStatusPill({required this.scheme, required this.status});
+
+  final ColorScheme scheme;
+  final _ChannelStatus status;
+
+  Color get _color => switch (status.tone) {
+    _ChannelTone.ok => AppColors.success(scheme),
+    _ChannelTone.warning => AppColors.warning(scheme),
+    _ChannelTone.muted => scheme.onSurfaceVariant,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final color = _color;
+    return Tooltip(
+      message: status.tooltip.isEmpty ? status.label : status.tooltip,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(AppRadii.pill),
+          border: Border.all(color: color.withValues(alpha: 0.22)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Container(
+              width: 5,
+              height: 5,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            ),
+            const SizedBox(width: 3),
+            Text(
+              status.label,
+              style: TextStyle(
+                fontSize: AppTextSizes.caption,
+                fontWeight: FontWeight.w600,
+                color: color,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ChannelStatusRow extends StatelessWidget {
+  const _ChannelStatusRow({required this.scheme, required this.channels});
+
+  final ColorScheme scheme;
+  final List<_ChannelStatus> channels;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: 4,
+      runSpacing: 4,
+      children: <Widget>[
+        for (final channel in channels)
+          _ChannelStatusPill(scheme: scheme, status: channel),
+      ],
+    );
+  }
+}
 
 /// 应用目录 id → 展示名；未订阅时回落到目录定义，仍然找不到就原样显示 id。
 String _deviceAppName(BuildContext context, String appId) {
@@ -466,6 +645,9 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
   ChatController? get _chat => widget.chatService;
 
   bool get _cloudConnected => _chat?.isConnected ?? false;
+
+  LanDirectSnapshot get _lanDirect =>
+      _chat?.lanDirect ?? LanDirectSnapshot.none;
 
   @override
   void initState() {
@@ -2028,6 +2210,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
       builder: (_) => _DeviceInfoDialog(
         slot: slot,
         device: _deviceFor(slot),
+        lanDirect: _lanDirect,
         latest: latestArtifactForPlatform(_artifacts, slot.platform),
         versionCheck: resolvePlatformDrift(
           label: slot.deviceName,
@@ -2216,6 +2399,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
           isSelf: slot.boundToTerminal(selfTerminalId),
           device: _deviceFor(slot),
           versionOutdated: _versionOutdated(slot),
+          lanDirect: _lanDirect,
           controlled: _deskflowControlled.contains(slot.id),
           onControlledChanged: slot.boundToTerminal(selfTerminalId)
               ? null
@@ -2235,6 +2419,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
           isSelf: slot.boundToTerminal(selfTerminalId),
           device: _deviceFor(slot),
           versionOutdated: _versionOutdated(slot),
+          lanDirect: _lanDirect,
           onTap: () => unawaited(_showSlotActions(slot)),
         ),
     ];
@@ -2690,7 +2875,7 @@ class _SlotGrid extends StatelessWidget {
 
   final List<Widget> children;
 
-  static const double cardHeight = 156;
+  static const double cardHeight = 190;
 
   @override
   Widget build(BuildContext context) {
@@ -2724,6 +2909,7 @@ class _SatelliteSlotCard extends StatelessWidget {
     required this.isSelf,
     required this.device,
     required this.versionOutdated,
+    this.lanDirect = LanDirectSnapshot.none,
     this.controlled = false,
     this.onControlledChanged,
     required this.onTap,
@@ -2733,6 +2919,7 @@ class _SatelliteSlotCard extends StatelessWidget {
   final bool isSelf;
   final ChatDeviceStatus? device;
   final bool versionOutdated;
+  final LanDirectSnapshot lanDirect;
   final bool controlled;
   final ValueChanged<bool>? onControlledChanged;
   final VoidCallback onTap;
@@ -2763,6 +2950,11 @@ class _SatelliteSlotCard extends StatelessWidget {
         : (showReadiness && !readiness.isReady
               ? readiness.advice
               : '点击查看安装、配对与详情。');
+    final channels = <_ChannelStatus>[
+      _cloudChannelStatus(slot),
+      _lanChannelStatus(slot, lanDirect),
+      _sshChannelStatus(slot),
+    ];
     return Material(
       color: cardBackground,
       clipBehavior: Clip.antiAlias,
@@ -2888,6 +3080,8 @@ class _SatelliteSlotCard extends StatelessWidget {
                     ),
                 ],
               ),
+              const SizedBox(height: 6),
+              _ChannelStatusRow(scheme: scheme, channels: channels),
               const SizedBox(height: 6),
               Expanded(
                 child: Text(
@@ -4092,6 +4286,7 @@ class _DeviceInfoDialog extends StatelessWidget {
     required this.slot,
     required this.platform,
     this.device,
+    this.lanDirect = LanDirectSnapshot.none,
     this.latest,
     this.versionCheck,
   });
@@ -4101,6 +4296,9 @@ class _DeviceInfoDialog extends StatelessWidget {
 
   /// 房间推送里的设备快照：只用于补充远程应用会话就绪状态。
   final ChatDeviceStatus? device;
+
+  /// 局域网直连通道快照：只用于展示增强通道状态。
+  final LanDirectSnapshot lanDirect;
 
   /// 该平台最新 agent 产物；读不到时为 null。
   final SatelliteArtifact? latest;
@@ -4122,6 +4320,20 @@ class _DeviceInfoDialog extends StatelessWidget {
           );
     final rows = <(String, String)>[
       ('状态', slotStateLabel(slot)),
+      if (!slot.isPrimary)
+        ('云端通道', _cloudChannelStatus(slot).label.replaceFirst('云端 ', '')),
+      if (!slot.isPrimary)
+        (
+          '局域网直连',
+          _lanChannelStatus(slot, lanDirect).label.replaceFirst('直连 ', ''),
+        ),
+      if (!slot.isPrimary)
+        ('SSH 维护', _sshChannelStatus(slot).label.replaceFirst('SSH ', '')),
+      if (!slot.isPrimary && slot.sshReady) ('SSH 目标', slot.sshTarget),
+      if (!slot.isPrimary && slot.sshFingerprint.trim().isNotEmpty)
+        ('SSH 指纹', slot.sshFingerprint.trim()),
+      if (!slot.isPrimary && slot.sshNote.trim().isNotEmpty)
+        ('SSH 说明', slot.sshNote.trim()),
       ('别名', slot.deviceName),
       ('主机名', slot.hostnameLabel),
       ('IP', slot.addressDetail),

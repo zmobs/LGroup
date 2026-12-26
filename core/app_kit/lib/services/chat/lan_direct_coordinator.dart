@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:lgroup_chat_core/lgroup_chat_core.dart';
 
 import 'chat_service.dart';
+import 'lan_direct_status.dart';
 
 /// 主终端局域网直连协调器。
 ///
@@ -33,6 +34,12 @@ class LanDirectCoordinator {
   /// 最近一台匹配到目标 bot 的 daemon beacon（beacon 每 2s 刷新）。
   LanBeaconInfo? _agentHost;
 
+  /// 同网段已发现的 daemon：终端 id → 最近一次 beacon 时间。
+  final Map<String, DateTime> _seenBeacons = <String, DateTime>{};
+
+  /// 当前已建立直连的 daemon 终端 id；空串表示未建连。
+  String _connectedTerminalId = '';
+
   /// 当前持有有效票据的 botId；票据到手后为对应 bot 建通道。
   String? _ticketBotId;
   String? _ticket;
@@ -53,6 +60,9 @@ class LanDirectCoordinator {
     service.onBotAgentStepResult = _onStepResult;
     service.onDirectTicket = _onDirectTicket;
 
+    _seenBeacons.clear();
+    _connectedTerminalId = '';
+    _publishLanStatus();
     _beacon = LanBeaconListener(logger: logger, onBeacon: _onBeacon);
     unawaited(_beacon!.start());
     logger.info('Lan', '直连协调器已启动（仅加速结果回程，派发仍走云端）');
@@ -65,6 +75,9 @@ class LanDirectCoordinator {
     await _channel?.close();
     _channel = null;
     _agentHost = null;
+    _seenBeacons.clear();
+    _connectedTerminalId = '';
+    _publishLanStatus();
     _ticket = null;
     _ticketBotId = null;
     _settledSteps.clear();
@@ -84,6 +97,8 @@ class LanDirectCoordinator {
       return;
     }
     _agentHost = beacon;
+    _seenBeacons[beacon.terminalId] = DateTime.now();
+    _publishLanStatus();
     final ticketBotId = _ticketBotId;
     if (_ticket == null || ticketBotId == null) {
       return;
@@ -134,6 +149,10 @@ class LanDirectCoordinator {
       terminalId: service.credentials.terminalId,
       onFrame: _onFrame,
       onClosed: (reason) {
+        if (_connectedTerminalId == host.terminalId) {
+          _connectedTerminalId = '';
+          _publishLanStatus();
+        }
         logger.info('Lan', '直连断开（$reason），回落到云端结果路径');
       },
     );
@@ -143,8 +162,24 @@ class LanDirectCoordinator {
         _channel = null;
       }
     } else {
+      _connectedTerminalId = host.terminalId;
+      _publishLanStatus();
       logger.info('Lan', '已直连 ${host.address}:${host.port}（仅加速结果回程）');
     }
+  }
+
+  /// 把发现 / 建连状态同步给共享会话，供分身网格展示增强通道。
+  void _publishLanStatus() {
+    final now = DateTime.now();
+    _seenBeacons.removeWhere(
+      (_, seenAt) => now.difference(seenAt) > beaconTimeout,
+    );
+    service.updateLanDirect(
+      LanDirectSnapshot(
+        discoveredTerminalIds: Set<String>.unmodifiable(_seenBeacons.keys),
+        connectedTerminalId: _connectedTerminalId,
+      ),
+    );
   }
 
   void _onFrame(Map<String, dynamic> frame) {

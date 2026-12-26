@@ -8,6 +8,7 @@ import 'package:lgroup/screens/terminal_platforms_page.dart';
 import 'package:lgroup_app_kit/services/chat/chat_credentials_store.dart';
 import 'package:lgroup_app_kit/services/chat/chat_service.dart';
 import 'package:lgroup_app_kit/services/chat/enroll_service.dart';
+import 'package:lgroup_app_kit/services/chat/lan_direct_status.dart';
 import 'package:lgroup_app_kit/services/chat/pairing_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -467,6 +468,66 @@ void main() {
     expect(find.textContaining('debian-box'), findsNothing);
     expect(find.text('详情'), findsNothing);
     expect(find.byIcon(Icons.chevron_right_rounded), findsOneWidget);
+  });
+
+  testWidgets('分身网格展示云端 / 局域网直连 / SSH 三条通道状态', (tester) async {
+    useLargeSurface(tester);
+    final service = slotsService(<Map<String, dynamic>>[
+      <String, dynamic>{
+        'id': 'slot_mac',
+        'label': 'Mac mini',
+        'platform': 'macos',
+        'terminalId': 'term_mac',
+        'status': 'online',
+        'online': true,
+        'ip': '192.168.1.9',
+        'ssh': <String, dynamic>{
+          'status': 'ready',
+          'user': 'mac',
+          'port': 22,
+          'fingerprint': 'SHA256:abc',
+          'note': '',
+        },
+      },
+      <String, dynamic>{
+        'id': 'slot_linux',
+        'label': '云服务器',
+        'platform': 'linux',
+        'terminalId': 'term_linux',
+        'status': 'offline',
+        'ssh': <String, dynamic>{'status': 'unavailable', 'port': 22},
+      },
+    ]);
+    final chat = _FakeChatService(
+      const <ChatDeviceStatus>[],
+      lanDirect: const LanDirectSnapshot(
+        discoveredTerminalIds: <String>{'term_mac'},
+      ),
+    );
+    await tester.pumpWidget(buildPage(service, chatService: chat));
+    await pumpPage(tester);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pump();
+
+    expect(find.text('云端 在线'), findsOneWidget);
+    expect(find.text('直连 已发现'), findsOneWidget);
+    expect(find.text('SSH 已开启'), findsOneWidget);
+    expect(find.text('云端 离线'), findsOneWidget);
+    expect(find.text('直连 不可用'), findsOneWidget);
+    expect(find.text('SSH 未就绪'), findsOneWidget);
+
+    // 直连建链后卡片同步更新为「已直连」，不改写云端在线判定。
+    chat.setLanDirect(
+      const LanDirectSnapshot(
+        discoveredTerminalIds: <String>{'term_mac'},
+        connectedTerminalId: 'term_mac',
+      ),
+    );
+    await tester.pump();
+    expect(find.text('直连 已直连'), findsOneWidget);
+    expect(find.text('云端 在线'), findsOneWidget);
   });
 
   testWidgets('详情弹窗不再重复展示分身上报的应用状态快照', (tester) async {
@@ -1335,6 +1396,7 @@ class _FakeChatService extends ChatService {
     this._self,
     this._control = ChatControlLease.none,
     this._holdsControl = false,
+    this._lanDirect = LanDirectSnapshot.none,
   });
 
   List<ChatDeviceStatus> _devices;
@@ -1342,6 +1404,15 @@ class _FakeChatService extends ChatService {
   final ChatMember? _self;
   final ChatControlLease _control;
   final bool _holdsControl;
+  LanDirectSnapshot _lanDirect;
+
+  @override
+  LanDirectSnapshot get lanDirect => _lanDirect;
+
+  void setLanDirect(LanDirectSnapshot snapshot) {
+    _lanDirect = snapshot;
+    notifyListeners();
+  }
 
   @override
   List<ChatDeviceStatus> get devices => _devices;

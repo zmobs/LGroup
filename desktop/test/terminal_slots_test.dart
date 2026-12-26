@@ -96,6 +96,36 @@ void main() {
       expect(dirty!.extra, isEmpty);
     });
 
+    test('解析 SSH 维护通道快照，旧服务端缺省为未知', () {
+      final ready = TerminalSlot.tryParse(<String, dynamic>{
+        'id': 'slot_ssh',
+        'ip': '192.168.1.9',
+        'ssh': <String, dynamic>{
+          'status': 'ready',
+          'user': 'mac',
+          'port': 2222,
+          'fingerprint': 'SHA256:abc',
+          'note': '仅内网',
+        },
+      });
+      expect(ready!.sshKnown, isTrue);
+      expect(ready.sshReady, isTrue);
+      expect(ready.sshUser, 'mac');
+      expect(ready.sshPort, 2222);
+      expect(ready.sshTarget, 'mac@192.168.1.9:2222');
+      expect(ready.sshFingerprint, 'SHA256:abc');
+      expect(ready.sshNote, '仅内网');
+
+      final legacy = TerminalSlot.tryParse(<String, dynamic>{
+        'id': 'slot_legacy',
+        'ip': '192.168.1.10',
+      });
+      expect(legacy!.sshKnown, isFalse);
+      expect(legacy.sshReady, isFalse);
+      expect(legacy.sshPort, 22);
+      expect(legacy.sshTarget, '用户未记录@192.168.1.10:22');
+    });
+
     test('有效期内回读配对码，过期或已绑定时不认', () {
       final live = TerminalSlot.tryParse(<String, dynamic>{
         'id': 'slot_mac',

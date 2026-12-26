@@ -109,6 +109,9 @@ class AccountDataStore extends ChangeNotifier {
   String _slotsError = '';
   Future<List<TerminalSlot>>? _slotsInFlight;
 
+  /// 上一次已写入日志的 SSH 维护状态签名，避免轮询重复刷屏。
+  String _sshLogSignature = '';
+
   List<SatelliteArtifact> _artifactsData = const <SatelliteArtifact>[];
   DateTime? _artifactsFetchedAt;
   bool _artifactsLoading = false;
@@ -540,6 +543,7 @@ class AccountDataStore extends ChangeNotifier {
     _slotsLoading = false;
     _slotsError = '';
     _slotsInFlight = null;
+    _sshLogSignature = '';
     _artifactsData = const <SatelliteArtifact>[];
     _artifactsFetchedAt = null;
     _artifactsLoading = false;
@@ -894,6 +898,7 @@ class AccountDataStore extends ChangeNotifier {
       _slotsLimits = page.limits;
       _slotsFetchedAt = DateTime.now();
       _slotsError = '';
+      _logSshStatus();
       await _persist();
       return _slots;
     } on PairingException catch (error) {
@@ -967,6 +972,28 @@ class AccountDataStore extends ChangeNotifier {
         _artifactsLoading = false;
         _notify();
       }
+    }
+  }
+
+  /// 名额刷新后记录分身的 SSH 维护通道状态（仅变化时写一条），便于排查开启失败。
+  void _logSshStatus() {
+    final signature = <String>[
+      for (final slot in _slots)
+        if (!slot.isPrimary) '${slot.id}|${slot.sshStatus}|${slot.sshNote}',
+    ]..sort();
+    final joined = signature.join(';');
+    if (joined == _sshLogSignature) {
+      return;
+    }
+    _sshLogSignature = joined;
+    for (final slot in _slots) {
+      if (slot.isPrimary) {
+        continue;
+      }
+      AppLogger.instance.info(
+        'SSH',
+        '${slot.deviceName}(${slot.id}) ssh=${slot.sshStatus.isEmpty ? 'unknown' : slot.sshStatus} user=${slot.sshUser} port=${slot.sshPort} note=${slot.sshNote}',
+      );
     }
   }
 

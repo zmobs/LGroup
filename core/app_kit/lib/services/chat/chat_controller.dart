@@ -1,6 +1,8 @@
 import 'package:lgroup_chat_core/lgroup_chat_core.dart';
 import 'package:flutter/foundation.dart' show Listenable;
 
+import 'lan_direct_status.dart';
+
 /// UI 面对的聊天能力面。
 ///
 /// 两个实现：
@@ -16,6 +18,9 @@ abstract interface class ChatController implements Listenable {
   ChatConnectionState get state;
 
   bool get isConnected;
+
+  /// 局域网直连通道快照（仅本进程直连实现提供；daemon 托管/未接入为空快照）。
+  LanDirectSnapshot get lanDirect;
 
   bool get hasCredentials;
 

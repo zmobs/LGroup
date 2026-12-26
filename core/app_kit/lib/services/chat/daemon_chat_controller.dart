@@ -6,6 +6,7 @@ import 'package:lgroup_chat_core/lgroup_chat_core.dart';
 import 'package:flutter/foundation.dart';
 
 import 'chat_controller.dart';
+import 'lan_direct_status.dart';
 
 /// 控制面传输：默认实现走本机 Unix socket；测试注入内存实现。
 ///
@@ -146,6 +147,9 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
 
   @override
   bool get isConnected => _state == ChatConnectionState.connected;
+
+  @override
+  LanDirectSnapshot get lanDirect => LanDirectSnapshot.none;
 
   @override
   bool get hasCredentials => _hasCredentials;
