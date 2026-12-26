@@ -17,24 +17,79 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      force:
+        description: '强制重建全部组合（忽略“已是最新”跳过）'
+        required: false
+        default: 'false'
 
 permissions:
   # 需要写权限：构建成功后把产物作为 Release asset 上传，供本机按 SHA 复用。
   contents: write
 
 jobs:
+  # 先查产物索引，只把还没对应到当前提交的组合排进构建矩阵。
+  plan:
+    name: plan
+    runs-on: ubuntu-22.04
+    outputs:
+      macos_matrix: ${{ steps.plan.outputs.macos_matrix }}
+      linux_app: ${{ steps.plan.outputs.linux_app }}
+    env:
+      ARTIFACT_SERVER: ${{ vars.DOBUILDER_SERVER_URL }}
+      ARTIFACT_TOKEN: ${{ secrets.ARTIFACT_TOKEN }}
+      FORCE: ${{ github.event.inputs.force }}
+    steps:
+      - name: Decide which app combos need build
+        id: plan
+        shell: bash
+        run: |
+          set -euo pipefail
+          same_commit() {
+            local a="$1" b="$2"
+            [[ -n "$a" && -n "$b" && ( "$a" == "$b" || "$a" == "$b"* || "$b" == "$a"* ) ]]
+          }
+          need() {
+            local platform="$1" arch="$2"
+            if [[ "${FORCE:-}" == "true" || -z "${ARTIFACT_SERVER:-}" || -z "${ARTIFACT_TOKEN:-}" ]]; then
+              return 0
+            fi
+            local latest
+            latest="$(curl -fsS --max-time 20 \
+              -H "Authorization: Bearer ${ARTIFACT_TOKEN}" \
+              "${ARTIFACT_SERVER%/}/api/artifacts/latest?platform=${platform}&arch=${arch}&kind=app" \
+              | jq -r '.artifacts[0].sha // empty')"
+            if same_commit "$latest" "$GITHUB_SHA"; then
+              echo "跳过 ${platform}/${arch}/app：已是最新 ${latest:0:7}" >&2
+              return 1
+            fi
+            echo "需要构建 ${platform}/${arch}/app（索引 ${latest:0:7}，HEAD ${GITHUB_SHA:0:7}）" >&2
+            return 0
+          }
+          macos_matrix='[]'
+          if need macos arm64; then
+            macos_matrix="$(jq -c '. + [{"runner":"macos-15","arch":"arm64"}]' <<<"$macos_matrix")"
+          fi
+          if need macos x64; then
+            macos_matrix="$(jq -c '. + [{"runner":"macos-15-intel","arch":"x64"}]' <<<"$macos_matrix")"
+          fi
+          if need linux x64; then
+            echo "linux_app=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "linux_app=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "macos_matrix=${macos_matrix}" >> "$GITHUB_OUTPUT"
+
   macos:
+    needs: plan
+    if: needs.plan.outputs.macos_matrix != '[]'
     name: macos-${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - runner: macos-15
-            arch: arm64
-          - runner: macos-15-intel
-            arch: x64
+        include: ${{ fromJSON(needs.plan.outputs.macos_matrix) }}
     defaults:
       run:
         working-directory: desktop
@@ -103,11 +158,10 @@ jobs:
             --output "$RUNNER_TEMP/dobuilder-out" \
             --app "$RUNNER_TEMP/dobuilder-out/release/LGroup Agent.app"
 
-      # 产物服务器上传（可选）：`kind=app`。continue-on-error：GitHub Release 已经是
-      # 可用通道，服务端抖动不该让构建变红；失败会在日志里留 curl 的报错。
+      # 产物服务器上传（可选）：`kind=app`。管理台按索引判断是否最新，上传失败
+      # 必须让作业失败，避免「运行成功但索引没更新」被误判成已最新。
       - name: Publish to artifact server
         if: env.ARTIFACT_TOKEN != '' && env.ARTIFACT_SERVER != ''
-        continue-on-error: true
         env:
           ARTIFACT_RUNNER: ${{ matrix.runner }}
         run: |
@@ -129,6 +183,8 @@ jobs:
 
   # Ubuntu 分身 UI：构建机是 22.04，glibc 基线 2.35，产物可跑 22.04+（含 24）。
   linux-app:
+    needs: plan
+    if: needs.plan.outputs.linux_app == 'true'
     runs-on: ubuntu-22.04
     defaults:
       run:
@@ -172,10 +228,9 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
-      # 产物服务器上传（可选）：kind=app。continue-on-error：失败只留日志。
+      # 产物服务器上传（可选）：kind=app。上传失败让作业失败，与 macos 同口径。
       - name: Publish to artifact server
         if: env.ARTIFACT_TOKEN != '' && env.ARTIFACT_SERVER != ''
-        continue-on-error: true
         env:
           ARTIFACT_RUNNER: ubuntu-22.04
         run: |

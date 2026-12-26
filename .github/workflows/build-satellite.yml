@@ -23,6 +23,10 @@ on:
         description: 'lg-agent-worker 的 commit / 分支 / tag'
         required: true
         default: 'main'
+      force:
+        description: '强制重建全部组合（忽略“已是最新”跳过）'
+        required: false
+        default: 'false'
   push:
     tags: ['worker-v*']
 
@@ -38,7 +42,81 @@ env:
   WORKER_REF: ${{ inputs.worker_ref || github.ref_name }}
 
 jobs:
+  # 先解析 worker 提交并查产物索引，只把索引里不是这个提交的组合排进构建矩阵。
+  plan:
+    name: plan
+    runs-on: ubuntu-22.04
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    env:
+      ARTIFACT_SERVER: ${{ vars.DOBUILDER_SERVER_URL }}
+      ARTIFACT_TOKEN: ${{ secrets.ARTIFACT_TOKEN }}
+      FORCE: ${{ github.event.inputs.force }}
+    steps:
+      - name: Checkout worker (private)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.WORKER_REPO }}
+          ref: ${{ env.WORKER_REF }}
+          token: ${{ secrets.WORKER_REPO_TOKEN }}
+          persist-credentials: false
+          path: worker
+
+      - name: Resolve worker commit
+        id: worker
+        working-directory: worker
+        shell: bash
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Decide which agent combos need build
+        id: plan
+        shell: bash
+        env:
+          WORKER_SHA: ${{ steps.worker.outputs.sha }}
+        run: |
+          set -euo pipefail
+          same_commit() {
+            local a="$1" b="$2"
+            [[ -n "$a" && -n "$b" && ( "$a" == "$b" || "$a" == "$b"* || "$b" == "$a"* ) ]]
+          }
+          need() {
+            local platform="$1" arch="$2"
+            if [[ "${FORCE:-}" == "true" || -z "${ARTIFACT_SERVER:-}" || -z "${ARTIFACT_TOKEN:-}" ]]; then
+              return 0
+            fi
+            local latest
+            latest="$(curl -fsS --max-time 20 \
+              -H "Authorization: Bearer ${ARTIFACT_TOKEN}" \
+              "${ARTIFACT_SERVER%/}/api/artifacts/latest?platform=${platform}&arch=${arch}&kind=agent" \
+              | jq -r '.artifacts[0].sha // empty')"
+            if same_commit "$latest" "$WORKER_SHA"; then
+              echo "跳过 ${platform}/${arch}/agent：已是最新 ${latest:0:7}" >&2
+              return 1
+            fi
+            echo "需要构建 ${platform}/${arch}/agent（索引 ${latest:0:7}，worker ${WORKER_SHA:0:7}）" >&2
+            return 0
+          }
+          add() {
+            matrix="$(jq -c --argjson item "$1" '. + [$item]' <<<"$matrix")"
+          }
+          matrix='[]'
+          if need linux x64; then
+            add '{"platform":"linux-x64","runner":"ubuntu-22.04","script":"tool/build_agent_linux.sh","shell":"bash","out":"dist/linux"}'
+          fi
+          if need windows x64; then
+            add '{"platform":"windows-x64","runner":"windows-latest","script":"tool/build_agent_windows.ps1","shell":"pwsh","out":"dist/windows"}'
+          fi
+          if need macos arm64; then
+            add '{"platform":"macos-arm64","runner":"macos-15","script":"tool/build_agent_macos.sh","shell":"bash","out":"dist/macos"}'
+          fi
+          if need macos x64; then
+            add '{"platform":"macos-x64","runner":"macos-15-intel","script":"tool/build_agent_macos.sh","shell":"bash","out":"dist/macos"}'
+          fi
+          echo "matrix=${matrix}" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: plan
+    if: needs.plan.outputs.matrix != '[]'
     name: ${{ matrix.platform }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
@@ -48,27 +126,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: linux-x64
-            runner: ubuntu-22.04
-            script: tool/build_agent_linux.sh
-            shell: bash
-            out: dist/linux
-          - platform: windows-x64
-            runner: windows-latest
-            script: tool/build_agent_windows.ps1
-            shell: pwsh
-            out: dist/windows
-          - platform: macos-arm64
-            runner: macos-15
-            script: tool/build_agent_macos.sh
-            shell: bash
-            out: dist/macos
-          - platform: macos-x64
-            runner: macos-15-intel
-            script: tool/build_agent_macos.sh
-            shell: bash
-            out: dist/macos
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
     defaults:
       run:
         shell: ${{ matrix.shell }}
@@ -161,9 +219,9 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # 管理台按索引判断是否最新，上传失败必须让作业失败，避免误判为已最新。
       - name: Publish to artifact server
         if: env.ARTIFACT_TOKEN != '' && env.ARTIFACT_SERVER != ''
-        continue-on-error: true
         shell: bash
         env:
           ARTIFACT_RUNNER: ${{ matrix.runner }}
