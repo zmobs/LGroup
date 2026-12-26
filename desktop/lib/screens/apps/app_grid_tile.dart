@@ -1,8 +1,7 @@
 import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/services/apps/app_entry_state.dart';
+import 'package:lgroup_app_kit/widgets/apps/app_icon_tile.dart';
 import 'package:flutter/material.dart';
-
-import 'app_icon_tile.dart';
 
 /// 桌面式网格里的一个应用快捷项：图标 + 名称 + 状态。
 class AppGridTile extends StatelessWidget {
@@ -33,6 +32,7 @@ class AppGridTile extends StatelessWidget {
               AppIconTile(
                 appId: entry.definition.id,
                 name: entry.definition.name,
+                iconUrl: entry.definition.icon,
                 dimmed: entry.dimmed,
               ),
               const SizedBox(height: AppSpacing.sm),

@@ -2,6 +2,7 @@
   "id": "jadx",
   "version": "1.5.7",
   "name": "jadx",
+  "icon": "https://github.com/skylot.png?size=128",
   "description": "开源的 Android DEX 反编译器（CLI + GUI 脚本，自带 jar），解压即用；运行时需要 Java，精确依赖 jdk21@21.0.13.1。",
   "instructions": "## 安装\n\n- 在应用页订阅并点「安装」，LGroup 会先按依赖安装 jdk21，再解压 jadx 到应用数据目录。\n- 不需要系统级安装。\n\n## 使用\n\n- CLI 入口是 `bin/jadx.bat`（Windows）或 `bin/jadx`（macOS / Linux）。\n- 运行时由 LGroup 自动注入依赖的 `JAVA_HOME`；不要手工改依赖版本，应用定义里锁定了 `jdk21@21.0.13.1`。\n- 只处理本机文件，模型不能传任意路径或命令。",
   "source": "builtin",

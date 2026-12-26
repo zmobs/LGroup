@@ -2,6 +2,7 @@
   "id": "git",
   "version": "1.0.0",
   "name": "Git",
+  "icon": "https://github.com/git.png?size=128",
   "description": "分布式版本控制；工程页的提交、拉取与推送都依赖系统 Git，这里负责检测与安装。",
   "instructions": "## 安装\n\n- Windows 用 `winget install Git.Git`，macOS 用 `brew install git`，或从官网下载安装包。\n- 安装后在终端执行 `git --version` 验证 PATH 可用。\n\n## 使用\n\n- 工程页的提交、拉取、推送依赖本机 Git；LGroup 只检测与调用，不改 Git 配置。\n- 远程 `git.status` 需要在「应用」页设置仓库工作目录；模型不能传路径。\n- 首次推送前请自行配置用户身份与凭据（SSH key 或 credential helper）。",
   "source": "builtin",

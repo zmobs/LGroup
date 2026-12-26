@@ -15,7 +15,7 @@ import 'package:lgroup_app_kit/widgets/app_instructions_view.dart';
 
 import 'package:flutter/material.dart';
 
-import 'app_icon_tile.dart';
+import 'package:lgroup_app_kit/widgets/apps/app_icon_tile.dart';
 import 'app_manifest_conflict_dialog.dart';
 
 /// 应用详情弹窗：状态、说明、主行动作（订阅 / 安装 / 打开）与高级设置入口。
@@ -633,6 +633,7 @@ class _AppDetailDialogState extends State<AppDetailDialog> {
           AppIconTile(
             appId: _definition.id,
             name: _definition.name,
+            iconUrl: _definition.icon,
             dimmed: state.dimmed,
             size: 48,
           ),

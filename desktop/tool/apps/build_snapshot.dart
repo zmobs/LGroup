@@ -46,6 +46,13 @@ void main(List<String> args) {
       stderr.writeln('${p.basename(file.path)}: 使用说明不能为空');
       failed = true;
     }
+    if (definition.icon.isEmpty) {
+      stderr.writeln('${p.basename(file.path)}: 图标 icon 不能为空');
+      failed = true;
+    } else if (!definition.icon.startsWith('https://')) {
+      stderr.writeln('${p.basename(file.path)}: 图标 icon 必须是 https 地址');
+      failed = true;
+    }
     if (!keys.add(definition.key)) {
       stderr.writeln('${p.basename(file.path)}: 重复定义 ${definition.key}');
       failed = true;

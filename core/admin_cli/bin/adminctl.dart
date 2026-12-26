@@ -252,6 +252,20 @@ Future<void> _resign(_BrokerEndpoint broker, _Options options) async {
 
 Future<void> _appsPublish(_BrokerEndpoint broker, _Options options) async {
   final body = _readJsonFile(options, '应用定义');
+  if (body is! Map) {
+    throw FormatException('应用定义顶层必须是 JSON 对象');
+  }
+  final icon = body['icon'];
+  final iconUrl = icon is String ? icon.trim() : '';
+  if (iconUrl.isEmpty) {
+    throw FormatException('应用定义缺少图标 icon（上游官方图标的 https 地址）');
+  }
+  final parsed = Uri.tryParse(iconUrl);
+  if (!iconUrl.startsWith('https://') ||
+      parsed == null ||
+      parsed.host.isEmpty) {
+    throw FormatException('应用定义图标 icon 必须是合法的 https 地址');
+  }
   _noteConfirm('发布 / 覆盖一份应用中心定义');
   final response = await broker.post(
     '/v1/proxy/api/apps/admin/definitions',

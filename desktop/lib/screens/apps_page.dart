@@ -15,13 +15,13 @@ import 'package:lgroup_app_kit/services/chat/inventory_service.dart';
 import 'package:lgroup_app_kit/services/components/host_component_service.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_install_watch.dart';
 import 'package:lgroup_app_kit/widgets/app_skeleton.dart';
+import 'package:lgroup_app_kit/widgets/apps/app_icon_tile.dart';
 import 'package:lgroup_app_kit/widgets/empty_state.dart';
 import 'package:lgroup_app_kit/widgets/page_header.dart';
 import 'package:flutter/material.dart';
 
 import 'apps/app_detail_dialog.dart';
 import 'apps/app_grid_tile.dart';
-import 'apps/app_icon_tile.dart';
 import 'apps/app_rebuild_sheet.dart';
 
 /// 「应用」页：公共库全部应用的桌面式图标网格。
@@ -916,6 +916,7 @@ class _AgentCard extends StatelessWidget {
                     AppIconTile(
                       appId: agent.definition.id,
                       name: agent.definition.name,
+                      iconUrl: agent.definition.icon,
                       dimmed: !agent.usable,
                       size: 32,
                     ),

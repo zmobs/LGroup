@@ -2,6 +2,7 @@
   "id": "trae_ide",
   "version": "1.0.0",
   "name": "Trae CN（IDE）",
+  "icon": "https://lf-cdn.trae.com.cn/obj/trae-com-cn/trae_website_prod_cn/favicon.png",
   "description": "字节 Trae CN 桌面 IDE；LGroup 负责检测、在线安装与打开，不参与其内置 Agent 的调用。",
   "instructions": "## 安装\n\n- Windows 可用 `winget install --id ByteDance.Trae.CN -e` 在线安装；其它情况从 Trae 官网安装桌面端。\n\n## 使用\n\n- 「打开」走受控 `app.open`；IDE 内置的 Agent 与 `traecli` 是两条产品线，不能当作同一个智能体。\n- 需要非交互任务时，请另装 TRAE CLI（traecli）。",
   "source": "builtin",

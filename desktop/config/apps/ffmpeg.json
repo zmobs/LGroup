@@ -2,6 +2,7 @@
   "id": "ffmpeg",
   "version": "7.1.0",
   "name": "FFmpeg",
+  "icon": "https://github.com/ffmpeg.png?size=128",
   "description": "可选系统组件：为插件提供音视频探测与转码能力。LGPL 构建，不含 x264/x265。",
   "instructions": "## 这是什么\n\nFFmpeg 是宿主级可选组件，不是可启动的应用。安装后，声明了 `component.media` 权限的插件才能使用 `media.probe` 与 `media.transcode.*`。\n\n## 安装\n\n在「应用 → 可选组件」点安装。下载完成后会按 sha256 校验再解包，全机共享一份；同一份制品不会重复占磁盘。\n\n## 卸载\n\n仍有插件或应用声明依赖它时会被拒绝，确认后可在同一位置强制卸载。插件调用时若组件缺失，会返回 `component_missing` 并提示安装，不会静默失败。\n\n## 许可\n\nLGPL-2.1-or-later 构建，不打包 libx264 / libx265（GPL）。软件编码使用 libopenh264（H.264）与 libkvazaar（HEVC），VP9 / AV1 使用 libvpx / libsvtav1；其余场景走硬件编码器。",
   "source": "builtin",

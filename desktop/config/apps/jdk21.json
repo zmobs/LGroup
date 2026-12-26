@@ -2,6 +2,7 @@
   "id": "jdk21",
   "version": "21.0.13.1",
   "name": "JDK 21",
+  "icon": "https://github.com/adoptium.png?size=128",
   "description": "Eclipse Temurin OpenJDK 21（LTS），解压即用的便携包；jadx 等 Java 应用依赖它。这里只负责下载校验、解压与环境注入，不调用系统安装器。",
   "instructions": "## 安装\n\n- 在应用页订阅并点「安装」（或页头「重建环境」），LGroup 会按 sha256 下载 Temurin 21 并解压到应用数据目录的 store 下。\n- 不需要系统级安装，也不会修改全局 PATH。\n\n## 使用\n\n- 依赖它的应用（如 jadx）会自动注入 `JAVA_HOME`，无需手工配置。\n- 只有声明了 `jdk21` 精确版本依赖的应用才能引用这个目录；模型不能传路径或环境变量。",
   "source": "builtin",

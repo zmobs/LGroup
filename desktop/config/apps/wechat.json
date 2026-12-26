@@ -2,6 +2,7 @@
   "id": "wechat",
   "version": "1.0.0",
   "name": "微信",
+  "icon": "https://newres.wechat.com/t/fed_upload/08b92997-2415-408f-b706-442ed4ede518/OTE0YTAw.png",
   "description": "腾讯微信桌面版；LGroup 负责检测、Windows 在线安装与启动，不读取聊天内容。打开动作通过 app.open 暴露，模型只能选应用 id。",
   "instructions": "## 安装\n\n- Windows 可用 `winget install --id Tencent.WeChat -e` 在线安装；其它情况从微信官网安装桌面版。\n\n## 使用\n\n- 「打开微信」走受控的 `app.open`，模型只能选应用 id，不能传路径或命令。\n- LGroup 不读取聊天内容，也不注入或自动化微信操作。",
   "source": "builtin",

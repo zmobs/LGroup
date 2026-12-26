@@ -2,6 +2,7 @@
   "id": "opencode",
   "version": "1.0.0",
   "name": "OpenCode",
+  "icon": "https://github.com/sst.png?size=128",
   "description": "命令行编码助手；npm 或官方脚本都能装，聊天室调用走受控的 app.invoke。",
   "instructions": "## 安装\n\n- 已装 Node.js：`npm install -g opencode-ai`。\n- 不想装 Node.js：用官方脚本 `irm https://opencode.ai/install | iex`（Windows）或 `curl -fsSL https://opencode.ai/install | bash`（macOS）。\n\n## 使用\n\n- 首次运行 `opencode` 按提示完成模型 provider 登录或配置。\n- LGroup 通过 `opencode.run` 调用 `opencode run --format json`，只能传任务指令、model、agent、variant；不能传路径或任意开关。\n- 需要续接会话时，在「应用」页打开运行选项；工作目录由绑定的工程提供。",
   "source": "builtin",

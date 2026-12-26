@@ -2,6 +2,7 @@
   "id": "rustdesk",
   "version": "1.0.0",
   "name": "RustDesk",
+  "icon": "https://github.com/rustdesk.png?size=128",
   "description": "开源远程协助。装好后「远程协助」页可以在自己的终端之间直接连接。",
   "instructions": "## 安装\n\n- Windows 用 `winget install RustDesk.RustDesk`，macOS 用 `brew install --cask rustdesk`，也可以从官网下载安装包后在「应用」页导入。\n- 首次启动按提示授予屏幕录制、辅助功能与输入监控权限。\n\n## 使用\n\n- 打开 RustDesk 后记下本机设备号；在「终端平台」页的注册信息里填写设备号，主终端就能直接发起连接。\n- 设备号只用于连接，不参与准入与派发；连接仍由 RustDesk 自身的密码 / 授权确认控制。",
   "source": "builtin",

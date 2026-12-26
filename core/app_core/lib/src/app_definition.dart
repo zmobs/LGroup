@@ -928,6 +928,7 @@ class AppDefinition {
     required this.description,
     required this.source,
     this.kind = AppKind.ordinary,
+    this.icon = '',
     this.instructions = '',
     this.upstream = '',
     this.dependencies = const <AppDependency>[],
@@ -957,6 +958,10 @@ class AppDefinition {
   /// 应用类型：智能应用 / 普通应用。进签名定义，由管理员设置；
   /// 缺省普通应用。只有智能应用能进入远程分身对话。
   final AppKind kind;
+
+  /// 上游应用官方提供的图标 https 地址；空串表示旧定义没有图标，
+  /// 客户端回退到按 appId 生成的色块缩写图标。
+  final String icon;
 
   /// Markdown 使用说明：安装前提、首次配置、权限与常见问题。
   ///
@@ -1109,6 +1114,7 @@ class AppDefinition {
     'version': version,
     'name': name,
     'description': description,
+    'icon': icon,
     'source': source.wireName,
     'kind': kind.wireName,
     'instructions': instructions,
@@ -1157,6 +1163,7 @@ class AppDefinition {
       return null;
     }
     final description = map['description'];
+    final icon = map['icon'];
     final instructions = map['instructions'];
     final upstream = map['upstream'];
     final license = map['license'];
@@ -1180,6 +1187,7 @@ class AppDefinition {
       description: description is String ? description : '',
       source: source,
       kind: AppKind.parse(map['kind']),
+      icon: icon is String ? icon.trim() : '',
       instructions: instructions is String ? instructions : '',
       upstream: upstream is String ? upstream : '',
       dependencies: deps is List

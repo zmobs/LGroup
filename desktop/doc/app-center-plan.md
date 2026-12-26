@@ -73,6 +73,7 @@ class AppDefinition {
   final String id;              // jdk17 / jdex
   final String version;         // 17.0.9
   final AppSource source;
+  final String icon;            // 上游官方图标 https 地址；公共应用必填
   final String? upstream;       // fork 来源，形如 jdk17@17.0.9
   final List<AppDependency> dependencies;
   final List<AppArtifact> artifacts;
@@ -437,7 +438,7 @@ apps/<appId>/<version>/<platform>-<arch>.zip.sha256
 - 运行时视图：`ManagedApp` 不再作为数据源，只由 `managedAppView()` 从 `AppDefinition` + `AppRuntimeContract` 合成；`BotCapabilities` 没有注入目录时不再退回手写契约目录，页面也不再引用 `kAppRuntimeContracts` 当目录。
 - 运行时：`packages/app_kit/lib/services/apps/app_catalog_store.dart` 合并「离线快照 + 服务端验签定义 + 账号清单」，页面、机器人和分身 UI 统一从这一份目录取应用；机器人能力面仍只认 `subscribedApps`。
 - 界面（2026-12-20 调整）：「应用」页改为桌面式图标网格，展示 `libraryLatest`（公共库全部应用，按 appId 取最新版），`AppEntryState` 判定已安装 / 未安装 / 未订阅 / 本机不兼容；点击图标打开 `AppDetailDialog`，主弹窗负责订阅 / 安装 / 打开，「高级设置」二级弹窗承接安装包归档、静默参数、在线安装、运行选项与调用说明。「重建环境」在应用页页头，`AppCenterPage`（公共应用库 / 我的清单）已删除，清单冲突处理随订阅动作迁入弹窗。
-- 发布：`server/scripts/publish_apps.mjs` 读取 `config/apps/*.json` 并调用 `/api/apps/admin/definitions`；`normalizeDefinition` 强制公共应用 `instructions` 非空，并允许「无 artifacts 但有 installChannels 或 managedInstall=false」的系统安装定义。
+- 发布：`server/scripts/publish_apps.mjs` 读取 `config/apps/*.json` 并调用 `/api/apps/admin/definitions`；`normalizeDefinition` 强制公共应用 `instructions` 非空、`icon` 为上游官方图标的 https 地址，并允许「无 artifacts 但有 installChannels 或 managedInstall=false」的系统安装定义。
 - 分身：`lg-agent-worker` 仍使用其自带的 `packages/app_core` 副本；同步该包时需要把 `agent/lib/src/app_capability.dart` 一并迁移到「订阅 + 契约」模型。
 - `tool/check.ps1` 或等价门禁通过；本机受 MSVC 缺 Windows SDK 阻断时，至少 `dart format` / `dart analyze` / `npm run typecheck` 通过，并在 CI 复跑完整门禁。
 
