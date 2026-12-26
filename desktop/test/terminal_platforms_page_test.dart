@@ -457,6 +457,7 @@ void main() {
     // 点卡片弹窗：操作都在弹窗里；主机名等身份信息仍在详情弹窗里。
     expect(find.textContaining('debian-box'), findsNothing);
     expect(find.text('详情'), findsOneWidget);
+    expect(find.text('派发'), findsNothing);
     expect(find.text('关闭'), findsOneWidget);
 
     await tester.tap(find.text('关闭'));
@@ -468,7 +469,7 @@ void main() {
     expect(find.byIcon(Icons.chevron_right_rounded), findsOneWidget);
   });
 
-  testWidgets('详情弹窗显示分身启动上报的应用状态快照', (tester) async {
+  testWidgets('详情弹窗不再重复展示分身上报的应用状态快照', (tester) async {
     useLargeSurface(tester);
     final service = slotsService(<Map<String, dynamic>>[
       <String, dynamic>{
@@ -524,11 +525,9 @@ void main() {
     await tester.tap(find.text('详情'));
     await pumpPage(tester);
 
-    expect(find.text('本机应用'), findsOneWidget);
-    expect(find.text('WorkBuddy · 已安装'), findsOneWidget);
-    expect(find.text('OpenCode · 未安装'), findsOneWidget);
-    // 快照只是展示，不提供启动入口。
-    expect(find.text('打开'), findsNothing);
+    expect(find.text('本机应用'), findsNothing);
+    expect(find.text('WorkBuddy · 已安装'), findsNothing);
+    expect(find.text('OpenCode · 未安装'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 

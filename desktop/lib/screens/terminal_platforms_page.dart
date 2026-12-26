@@ -23,7 +23,6 @@ import 'package:lgroup_app_kit/services/apps/app_invocation_service.dart';
 import 'package:lgroup_app_kit/services/apps/app_manager_service.dart';
 import 'package:lgroup_app_kit/services/capability/device_capability_catalog.dart';
 import 'package:lgroup_app_kit/services/chat/account_controller.dart';
-import 'package:lgroup_app_kit/services/chat/bot_capability_catalog.dart';
 import 'package:lgroup_app_kit/services/chat/chat_credentials_store.dart';
 import 'package:lgroup_app_kit/services/chat/chat_controller.dart';
 import 'package:lgroup_app_kit/services/chat/complex_task_readiness.dart';
@@ -31,7 +30,6 @@ import 'package:lgroup_app_kit/services/chat/enroll_service.dart';
 import 'package:lgroup_app_kit/services/chat/pairing_service.dart';
 import 'package:lgroup_app_kit/services/chat/ssh_maintenance_key.dart';
 import 'package:lgroup_app_kit/services/deskflow/deskflow_lan_service.dart';
-import 'package:lgroup_app_kit/widgets/chat_device_dispatch_dialog.dart';
 import 'package:lgroup_app_kit/widgets/enroll_install_panel.dart';
 import 'package:lgroup_app_kit/widgets/install_command_panel.dart';
 import 'package:lgroup_app_kit/widgets/page_header.dart';
@@ -1896,72 +1894,6 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     return true;
   }
 
-  // ---------------------------------------------------------------- 派发
-  /// 选动作、填参数，然后把结构化任务派给这台设备。  ///
-  /// 分身端没有大模型，只接受带 `actionId` 的任务；主力端负责选动作与参数。
-  Future<void> _dispatch(TerminalSlot slot, ChatDeviceStatus device) async {
-    final chat = _chat;
-    if (chat == null) {
-      return;
-    }
-    if (!chat.isConnected) {
-      AppLogger.instance.warn(
-        'TerminalPlatform',
-        '派发结构化任务失败：云端连接未就绪（state=${chat.state.name}，lastError=${chat.lastError ?? ''}）',
-      );
-      context.showAppError('派发失败：云端连接已断开');
-      return;
-    }
-    if (!device.online) {
-      context.showAppError('${device.name} 当前离线：等它的无头 Agent 连上后再派发');
-      return;
-    }
-    ChatBotDef? bot;
-    for (final item in chat.bots) {
-      if (item.id == device.botId) {
-        bot = item;
-        break;
-      }
-    }
-    if (bot != null && !chat.canDispatchTo(bot)) {
-      context.showAppError(
-        chat.serverOwnerId.isEmpty ? '派发失败：服务器尚未认领主终端' : '派发失败：只有主终端能给分身派发任务',
-      );
-      return;
-    }
-    var botName = device.name;
-    for (final item in chat.bots) {
-      if (item.id == device.botId) {
-        botName = item.name;
-        break;
-      }
-    }
-    final request = await showDialog<DeviceDispatchRequest>(
-      context: context,
-      builder: (dialogContext) =>
-          ChatDeviceDispatchDialog(device: device, botName: botName),
-    );
-    if (request == null || !mounted) {
-      return;
-    }
-    final taskId = chat.dispatchBotTask(
-      botId: device.botId,
-      actionId: request.actionId,
-      args: request.args,
-    );
-    if (taskId == null) {
-      context.showAppError('派发失败：云端连接已断开');
-      return;
-    }
-    AppLogger.instance.info(
-      'TerminalPlatform',
-      '派发结构化任务：$taskId（${device.botId} / ${request.actionId}）',
-    );
-    context.showAppMessage(
-      '已派发给${device.name}：${botCapabilityLabel(request.actionId)}',
-    );
-  }
-
   // ---------------------------------------------------------------- 界面
 
   Future<void> _showSlotActions(TerminalSlot initial) {
@@ -2082,7 +2014,6 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
               onReissue: () => run(() => _reissue(slot)),
               onRegisterExtra: () => run(() => _registerExtra(slot)),
               onRustdeskConnect: () => run(() => _connectRustdesk(slot)),
-              onDispatch: (device) => run(() => _dispatch(slot, device)),
               onDetails: () => unawaited(_showDeviceInfo(slot)),
             );
           },
@@ -2240,7 +2171,6 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
       onReissue: () => unawaited(_reissue(slot)),
       onRegisterExtra: () => unawaited(_registerExtra(slot)),
       onRustdeskConnect: () => unawaited(_connectRustdesk(slot)),
-      onDispatch: (device) => unawaited(_dispatch(slot, device)),
     );
   }
 
@@ -3003,7 +2933,6 @@ class _SatelliteSlotDialog extends StatelessWidget {
     required this.onReissue,
     required this.onRegisterExtra,
     required this.onRustdeskConnect,
-    required this.onDispatch,
     this.onAppAction,
     this.catalog,
     this.chat,
@@ -3030,7 +2959,6 @@ class _SatelliteSlotDialog extends StatelessWidget {
   final VoidCallback onReissue;
   final VoidCallback onRegisterExtra;
   final VoidCallback onRustdeskConnect;
-  final void Function(ChatDeviceStatus device)? onDispatch;
 
   /// 派发应用安装 / 更新 / 卸载；null 表示当前不提供应用管理。
   final Future<String?> Function(String actionId, Map<String, dynamic> args)?
@@ -3269,7 +3197,6 @@ class _SatelliteSlotDialog extends StatelessWidget {
             slot: slot,
             busy: busy,
             isSelf: isSelf,
-            device: device,
             hasCode: code != null,
             onDetails: onDetails,
             onEdit: onEdit,
@@ -3282,7 +3209,6 @@ class _SatelliteSlotDialog extends StatelessWidget {
             onReissue: onReissue,
             onRegisterExtra: onRegisterExtra,
             onRustdeskConnect: onRustdeskConnect,
-            onDispatch: onDispatch,
           ),
         ],
       ),
@@ -3591,7 +3517,6 @@ class _InstanceTile extends StatelessWidget {
     required this.onReissue,
     required this.onRegisterExtra,
     required this.onRustdeskConnect,
-    required this.onDispatch,
   });
 
   final ColorScheme scheme;
@@ -3627,8 +3552,6 @@ class _InstanceTile extends StatelessWidget {
   final VoidCallback onReissue;
   final VoidCallback onRegisterExtra;
   final VoidCallback onRustdeskConnect;
-
-  final void Function(ChatDeviceStatus device)? onDispatch;
 
   @override
   Widget build(BuildContext context) {
@@ -3791,7 +3714,6 @@ class _InstanceTile extends StatelessWidget {
               slot: slot,
               busy: busy,
               isSelf: isSelf,
-              device: device,
               hasCode: code != null,
               onDetails: onDetails,
               onEdit: onEdit,
@@ -3804,7 +3726,6 @@ class _InstanceTile extends StatelessWidget {
               onReissue: onReissue,
               onRegisterExtra: onRegisterExtra,
               onRustdeskConnect: onRustdeskConnect,
-              onDispatch: onDispatch,
             ),
           ],
         ],
@@ -3899,7 +3820,6 @@ class _SlotActions extends StatelessWidget {
     required this.slot,
     required this.busy,
     required this.isSelf,
-    required this.device,
     required this.hasCode,
     required this.onDetails,
     required this.onEdit,
@@ -3912,13 +3832,11 @@ class _SlotActions extends StatelessWidget {
     required this.onReissue,
     required this.onRegisterExtra,
     required this.onRustdeskConnect,
-    required this.onDispatch,
   });
 
   final TerminalSlot slot;
   final bool busy;
   final bool isSelf;
-  final ChatDeviceStatus? device;
   final bool hasCode;
   final VoidCallback onDetails;
   final VoidCallback onEdit;
@@ -3931,23 +3849,15 @@ class _SlotActions extends StatelessWidget {
   final VoidCallback onReissue;
   final VoidCallback onRegisterExtra;
   final VoidCallback onRustdeskConnect;
-  final void Function(ChatDeviceStatus device)? onDispatch;
 
   /// 已登记 RustDesk 设备号时才给连接按钮；离线也能发起（对方不在线会失败，
   /// 但那是 RustDesk 自己的提示，比按钮直接灰掉更容易理解）。
   bool get _canRustdesk =>
       slot.extraValue(TerminalExtraDialog.rustdeskKey).isNotEmpty;
 
-  bool get _canDispatch =>
-      onDispatch != null &&
-      device != null &&
-      device!.ready &&
-      device!.capabilities.isNotEmpty;
-
   @override
   Widget build(BuildContext context) {
     final actions = <Widget>[];
-    // 只把「这一步最该做的事」留在外面：停用实例恢复、可派发实例派发。
     // 配对、注册信息、远程连接与实例维护统一收进「更多」，避免一排按钮。
     if (!isSelf && slot.isRevoked) {
       actions.add(
@@ -3955,14 +3865,6 @@ class _SlotActions extends StatelessWidget {
           icon: Icons.restore_rounded,
           label: '恢复',
           onPressed: busy ? null : onRevive,
-        ),
-      );
-    } else if (_canDispatch) {
-      actions.add(
-        _primaryButton(
-          icon: Icons.send_rounded,
-          label: '派发',
-          onPressed: busy ? null : () => onDispatch!(device!),
         ),
       );
     }
@@ -4197,7 +4099,7 @@ class _DeviceInfoDialog extends StatelessWidget {
   final TerminalSlot slot;
   final TerminalPlatform platform;
 
-  /// 房间推送里的设备快照：只用于补充「本机应用」这类运行期信息。
+  /// 房间推送里的设备快照：只用于补充远程应用会话就绪状态。
   final ChatDeviceStatus? device;
 
   /// 该平台最新 agent 产物；读不到时为 null。
@@ -4290,18 +4192,6 @@ class _DeviceInfoDialog extends StatelessWidget {
                   value: rows[index].$2,
                 ),
               ],
-              if (device != null && device!.apps.isNotEmpty) ...[
-                const SizedBox(height: AppSpacing.md),
-                Text('本机应用', style: AppTextStyles.small(scheme)),
-                const SizedBox(height: AppSpacing.xs),
-                Wrap(
-                  spacing: AppSpacing.xs,
-                  runSpacing: AppSpacing.xs,
-                  children: <Widget>[
-                    for (final app in device!.apps) _AppStatusTag(app: app),
-                  ],
-                ),
-              ],
             ],
           ),
         ),
@@ -4382,46 +4272,6 @@ class _ErrorBanner extends StatelessWidget {
           ),
           TextButton(onPressed: onRetry, child: const Text('重试')),
         ],
-      ),
-    );
-  }
-}
-
-/// 一台设备上报的应用状态小标签：已安装 / 未安装 / 平台不支持。
-///
-/// 只是展示：不提供启动按钮，也不改变 `app.open` 白名单。
-class _AppStatusTag extends StatelessWidget {
-  const _AppStatusTag({required this.app});
-
-  final ChatAppStatus app;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final name = _deviceAppName(context, app.appId);
-    final label = app.unsupported
-        ? '平台不支持'
-        : app.installed
-        ? '已安装'
-        : '未安装';
-    final color = app.installed ? scheme.primary : scheme.onSurfaceVariant;
-    return Tooltip(
-      message: '${app.appId} · $label',
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1.5),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.08),
-          borderRadius: BorderRadius.circular(AppRadii.pill),
-          border: Border.all(color: color.withValues(alpha: 0.22)),
-        ),
-        child: Text(
-          '$name · $label',
-          style: TextStyle(
-            fontSize: AppTextSizes.caption,
-            fontWeight: app.installed ? FontWeight.w600 : null,
-            color: color,
-          ),
-        ),
       ),
     );
   }
