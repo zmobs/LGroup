@@ -661,6 +661,8 @@ Future<void> _bootstrap(List<String> args) async {
         onExit: () => remoteBotAgent.respondPrimaryFollow(accepted: false),
       ),
       onRuntimeDataDirectoryChanged: rebindRuntime,
+      onAppCatalogChanged: () =>
+          unawaited(remoteBotAgent.refreshRegistration()),
     ),
   );
 }

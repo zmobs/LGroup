@@ -87,6 +87,9 @@ class _TopicsPageState extends State<TopicsPage> {
   /// 分身对话：已展开的「分身 × 应用」节点，key 为 `slotId::appId`。
   final Set<String> _expandedApps = <String>{};
 
+  /// 分身对话排障：每台设备最近一次记录的名册签名，避免重建时重复刷日志。
+  final Map<String, String> _rosterDiagLogged = <String, String>{};
+
   /// 账号工程分组（含空分组）：群列表与表单显示分组名用。
   List<TopicGroupOption> _groupOptions = const <TopicGroupOption>[];
 
@@ -524,7 +527,8 @@ class _TopicsPageState extends State<TopicsPage> {
     // Deskflow 等）虽然也随设备名册上报了安装态，但不属于这里的第二级。
     final installed = <String>{
       for (final app in device.apps)
-        if (app.appId.isNotEmpty &&
+        if (app.installed &&
+            app.appId.isNotEmpty &&
             (catalog.containsKey(app.appId) || sessionApps.contains(app.appId)))
           app.appId,
       ...sessionApps,
@@ -544,6 +548,14 @@ class _TopicsPageState extends State<TopicsPage> {
     final installedSmartCount = appIds
         .where((id) => installed.contains(id) && catalog.containsKey(id))
         .length;
+    _logSatDialogRoster(
+      device,
+      catalog: catalog,
+      sessionApps: sessionApps,
+      installed: installed,
+      appIds: appIds,
+      isLocal: isLocal,
+    );
     return Container(
       margin: const EdgeInsets.only(bottom: AppSpacing.xs),
       decoration: BoxDecoration(
@@ -779,6 +791,71 @@ class _TopicsPageState extends State<TopicsPage> {
               ),
         ],
       ],
+    );
+  }
+
+  /// 记录分身对话对某台设备的资格判定依据（同一签名只记一次）。
+  ///
+  /// 用于定位「尚未上报可执行的远程会话动作」：把设备名册里该实例上报的
+  /// `app.invoke` 子动作及其会话标志、安装态快照与界面据此推出的候选集合
+  /// 一并写进运行日志，对照即可判断是上报端没带动作还是界面解析漏掉。
+  void _logSatDialogRoster(
+    ChatDeviceStatus device, {
+    required Map<String, ManagedApp> catalog,
+    required Set<String> sessionApps,
+    required Set<String> installed,
+    required List<String> appIds,
+    required bool isLocal,
+  }) {
+    final actionParts = <String>[];
+    for (final spec in dialogueCarrierSpecsOf(device)) {
+      for (final action in spec.actions) {
+        actionParts.add(
+          '${action.id}'
+          '[instruction=${action.required.contains('instruction')}'
+          ',remoteSession=${action.remoteSession}'
+          ',sessionResume=${action.sessionResume}'
+          ',projectDirectory=${action.projectDirectory}]',
+        );
+      }
+    }
+    final appParts = <String>[
+      for (final app in device.apps)
+        '${app.appId}(installed=${app.installed}'
+            ',unsupported=${app.unsupported})',
+    ];
+    final signature = <String>[
+      device.slotId,
+      device.terminalId,
+      device.kind.name,
+      device.online ? 'online' : 'offline',
+      isLocal ? 'local' : 'remote',
+      device.platform,
+      'dialogDefault=${device.dialogDefaultEngineEnabled}',
+      'caps=${device.capabilities.join(',')}',
+      'actions=${actionParts.join(';')}',
+      'sessionApps=${sessionApps.join(',')}',
+      'installed=${installed.join(',')}',
+      'apps=${appParts.join(';')}',
+      'candidates=${appIds.join(',')}',
+    ].join('|');
+    if (_rosterDiagLogged[device.slotId] == signature) {
+      return;
+    }
+    _rosterDiagLogged[device.slotId] = signature;
+    AppLogger.instance.info(
+      'SatDialog',
+      '设备名册资格${isLocal ? '（本机）' : ''} '
+          'name=${device.name} slot=${device.slotId} terminal=${device.terminalId} '
+          'kind=${device.kind.name} online=${device.online} '
+          'platform=${device.platform} '
+          'dialogDefaultEngine=${device.dialogDefaultEngineEnabled} '
+          'capabilities=${device.capabilities} '
+          'appInvokeActions=[${actionParts.join('; ')}] '
+          'apps=[${appParts.join('; ')}] '
+          '→ sessionApps=${sessionApps.toList()} '
+          'installed=${installed.toList()} '
+          'candidates=${appIds.where((id) => catalog.containsKey(id)).toList()}',
     );
   }
 

@@ -93,6 +93,7 @@ class LGroupApp extends StatefulWidget {
     this.onRespondPrimaryFollow,
     this.satelliteConsoleBuilder,
     this.onRuntimeDataDirectoryChanged,
+    this.onAppCatalogChanged,
   });
 
   final AppPaths paths;
@@ -135,6 +136,10 @@ class LGroupApp extends StatefulWidget {
   /// 不注入时保持旧行为（只切换界面层），测试与分身宿主可以省略。
   final Future<void> Function(AppPaths paths)? onRuntimeDataDirectoryChanged;
 
+  /// 应用目录 / 账号订阅清单变化后回调，供组合根重新上报设备档案里的
+  /// `app.invoke` 子动作（主终端启动时目录还没加载完，不刷新就会一直缺应用）。
+  final VoidCallback? onAppCatalogChanged;
+
   @override
   State<LGroupApp> createState() => _LGroupAppState();
 }
@@ -166,6 +171,9 @@ class _LGroupAppState extends State<LGroupApp> {
 
   /// 账号级模块配置同步（提醒 / 条件规则 / 大盘面板配置）；按当前数据目录与账号懒创建。
   ModuleSyncService? _moduleSync;
+
+  /// 应用目录变化后的重新上报防抖：一次加载会连续通知多次，合并成一次重连。
+  Timer? _appCatalogRefreshDebounce;
 
   /// 本地改动后的防抖：规则评估 / 提醒刷新会频繁通知，等安静下来再推。
   Timer? _moduleSyncDebounce;
@@ -221,6 +229,7 @@ class _LGroupAppState extends State<LGroupApp> {
     DashboardService.instance.onHomePanelsChanged = _onModuleDataChanged;
     _moduleSyncService.start();
     AppCatalogRegistry.current = _appCatalog;
+    _appCatalog.addListener(_handleAppCatalogChanged);
     unawaited(_account.load());
     unawaited(_appCatalog.load());
   }
@@ -250,6 +259,8 @@ class _LGroupAppState extends State<LGroupApp> {
     }
     _account.removeListener(_handleAccountChanged);
     _account.dispose();
+    _appCatalogRefreshDebounce?.cancel();
+    _appCatalog.removeListener(_handleAppCatalogChanged);
     _appCatalog.dispose();
     final session = _session;
     if (session != null) {
@@ -384,6 +395,8 @@ class _LGroupAppState extends State<LGroupApp> {
     _moduleSync = null;
     _account.removeListener(_handleAccountChanged);
     _account.dispose();
+    _appCatalogRefreshDebounce?.cancel();
+    _appCatalog.removeListener(_handleAppCatalogChanged);
     _appCatalog.dispose();
     _account = AccountController(dataDirectory: _paths.dataDirectory);
     _appCatalog = AppCatalogStore(
@@ -391,6 +404,7 @@ class _LGroupAppState extends State<LGroupApp> {
       account: _account,
     );
     AppCatalogRegistry.current = _appCatalog;
+    _appCatalog.addListener(_handleAppCatalogChanged);
     _appInvocation = AppInvocationService(
       _appManager,
       catalogProvider: () => _appCatalog.subscribedApps,
@@ -399,6 +413,14 @@ class _LGroupAppState extends State<LGroupApp> {
     _account.addListener(_handleAccountChanged);
     unawaited(_account.load());
     unawaited(_appCatalog.load());
+  }
+
+  /// 应用目录 / 订阅清单变化：防抖后通知组合根重新上报设备档案。
+  void _handleAppCatalogChanged() {
+    _appCatalogRefreshDebounce?.cancel();
+    _appCatalogRefreshDebounce = Timer(const Duration(milliseconds: 600), () {
+      widget.onAppCatalogChanged?.call();
+    });
   }
 
   /// 账号变了：提醒与条件规则按账号目录重新打开，切账号不串数据。

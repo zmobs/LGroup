@@ -587,7 +587,7 @@ void main() {
           'online': false,
           'ready': false,
           'apps': [
-            {'id': 'workbuddy'},
+            {'id': 'workbuddy', 'installed': true},
           ],
         },
       ],
@@ -648,7 +648,7 @@ void main() {
           'ready': true,
           'capabilities': ['app.invoke'],
           'apps': [
-            {'id': 'workbuddy'},
+            {'id': 'workbuddy', 'installed': true},
           ],
           'capabilitySpecs': [
             {
@@ -721,7 +721,7 @@ void main() {
           'online': true,
           'ready': true,
           'apps': [
-            {'id': 'workbuddy'},
+            {'id': 'workbuddy', 'installed': true},
           ],
           'capabilities': ['app.invoke'],
           'capabilitySpecs': [
@@ -777,7 +777,7 @@ void main() {
           'online': true,
           'ready': true,
           'apps': [
-            {'id': 'workbuddy'},
+            {'id': 'workbuddy', 'installed': true},
           ],
           'capabilities': ['app.invoke'],
           'capabilitySpecs': [

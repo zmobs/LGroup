@@ -1180,6 +1180,7 @@ class RemoteBotAgent {
 
   Map<String, dynamic> _buildDeviceProfile() {
     final runtime = _runtimeCapabilities();
+    _logDeviceProfile(runtime.actionIds, runtime.specs);
     return <String, dynamic>{
       'name': _deviceName(),
       'platform': Platform.operatingSystem,
@@ -1200,6 +1201,64 @@ class RemoteBotAgent {
       // 分身启动时采集的应用状态；旧服务端会忽略未知字段。
       if (_appStatuses.isNotEmpty) 'apps': _appStatuses,
     };
+  }
+
+  /// 记录本次要上报的设备档案里与「分身对话」资格相关的关键信息。
+  ///
+  /// 排查「尚未上报可执行的远程会话动作」时，对照这行日志即可确认：动作
+  /// 上报端是否带了目标应用的 `app.invoke` 子动作及三个会话标志、动作源头
+  /// 的订阅应用清单里是否包含它、以及应用安装态快照是否把它当作已安装。
+  void _logDeviceProfile(
+    List<String> actionIds,
+    List<Map<String, dynamic>> specs,
+  ) {
+    final sourceApps = <String>[];
+    try {
+      for (final app in _appCatalogProvider()) {
+        sourceApps.add(app.id);
+      }
+    } catch (error) {
+      sourceApps.add('读取失败:$error');
+    }
+    final actionParts = <String>[];
+    for (final spec in specs) {
+      if ('${spec['id'] ?? ''}' != 'app.invoke') {
+        continue;
+      }
+      final rawActions = spec['actions'];
+      if (rawActions is! List) {
+        continue;
+      }
+      for (final item in rawActions) {
+        if (item is! Map) {
+          continue;
+        }
+        final parameters = item['parameters'];
+        final required = parameters is Map ? parameters['required'] : null;
+        actionParts.add(
+          '${item['id']}'
+          '[instruction=${required is List && required.contains('instruction')}'
+          ',remoteSession=${item['remoteSession'] == true}'
+          ',sessionResume=${item['sessionResume'] == true}'
+          ',projectDirectory=${item['projectDirectory'] == true}]',
+        );
+      }
+    }
+    final appParts = <String>[
+      for (final app in _appStatuses)
+        '${app['id']}(installed=${app['installed'] == true}'
+            ',unsupported=${app['unsupported'] == true})',
+    ];
+    AppLogger.instance.info(
+      'SatDialog',
+      '上报设备档案 artifact=${kAppArtifact.id} '
+          'platform=${Platform.operatingSystem} '
+          'dialogDefaultEngine=${_capabilities.dialogDefaultEngineEnabled} '
+          'capabilities=$actionIds '
+          '订阅应用=$sourceApps '
+          'appInvokeActions=[${actionParts.join('; ')}] '
+          'apps=[${appParts.join('; ')}]',
+    );
   }
 
   /// 逐个探测目录里声明了当前平台的应用；只报 id 与两个布尔值。
