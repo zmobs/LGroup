@@ -898,6 +898,7 @@ class _DashboardCardSettingsDialogState
           document: widget.document,
           dispatcher: _dispatcher,
           env: <String, Object?>{'compact': false, ...pluginThemeEnv(context)},
+          useBackArrow: false,
           initialState: <String, Object?>{
             'panel': <String, Object?>{
               'id': widget.panel.id,

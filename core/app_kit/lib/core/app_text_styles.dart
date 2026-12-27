@@ -122,4 +122,11 @@ abstract final class AppTextStyles {
     fontFeatures: const [FontFeature.tabularFigures()],
     color: scheme.onSurface,
   );
+
+  /// 插件主界面标题：沿用旧的 headline + w600 视觉基线。
+  static TextStyle pluginPageTitle(ColorScheme scheme) => TextStyle(
+    fontSize: AppTextSizes.headline,
+    fontWeight: FontWeight.w600,
+    color: scheme.onSurface,
+  );
 }
