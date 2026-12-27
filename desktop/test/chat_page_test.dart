@@ -692,6 +692,129 @@ void main() {
     await _finish(tester);
   });
 
+  testWidgets('分身对话：点应用「+」新建会话时预选该应用而非默认对话', (tester) async {
+    Map<String, dynamic> action(String id) => <String, dynamic>{
+      'id': id,
+      'description': id,
+      'remoteSession': true,
+      'sessionResume': true,
+      'projectDirectory': true,
+      'parameters': {
+        'type': 'object',
+        'required': ['instruction'],
+        'properties': {
+          'instruction': {'type': 'string'},
+        },
+      },
+    };
+    await _ChatTestEnv.create(
+      tester,
+      satelliteDialog: true,
+      devices: [
+        {
+          'terminalId': 'sat_1',
+          'botId': 'bot_slot_a',
+          'slotId': 'slot_a',
+          'name': 'Mac mini',
+          'kind': 'satellite',
+          'online': true,
+          'ready': true,
+          'apps': [
+            {'id': 'workbuddy'},
+          ],
+          'capabilities': ['app.invoke'],
+          'capabilitySpecs': [
+            {
+              'id': 'app.invoke',
+              'write': true,
+              'risk': 'standard',
+              'parameters': {'type': 'object'},
+              'actions': [action('dialog.dispatch'), action('workbuddy.run')],
+            },
+          ],
+        },
+      ],
+    );
+    await _settle(tester);
+
+    await tester.tap(find.byTooltip('新建「WorkBuddy」会话'));
+    await _settle(tester, rounds: 10);
+
+    final dialog = find.byType(AlertDialog);
+    expect(
+      find.descendant(of: dialog, matching: find.text('新建远程应用会话')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: dialog, matching: find.text('WorkBuddy')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: dialog, matching: find.text('执行 WorkBuddy 任务')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: dialog, matching: find.text('默认对话')),
+      findsNothing,
+    );
+    await tester.tap(find.text('取消'));
+    await _settle(tester);
+    await _finish(tester);
+  });
+
+  testWidgets('分身对话：没有可执行动作的应用不落到默认对话', (tester) async {
+    await _ChatTestEnv.create(
+      tester,
+      satelliteDialog: true,
+      devices: [
+        {
+          'terminalId': 'sat_1',
+          'botId': 'bot_slot_a',
+          'slotId': 'slot_a',
+          'name': 'Mac mini',
+          'kind': 'satellite',
+          'online': true,
+          'ready': true,
+          'apps': [
+            {'id': 'workbuddy'},
+          ],
+          'capabilities': ['app.invoke'],
+          'capabilitySpecs': [
+            {
+              'id': 'app.invoke',
+              'write': true,
+              'risk': 'standard',
+              'parameters': {'type': 'object'},
+              'actions': [
+                {
+                  'id': 'dialog.dispatch',
+                  'description': '默认对话',
+                  'remoteSession': true,
+                  'sessionResume': true,
+                  'projectDirectory': true,
+                  'parameters': {
+                    'type': 'object',
+                    'required': ['instruction'],
+                    'properties': {
+                      'instruction': {'type': 'string'},
+                    },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    );
+    await _settle(tester);
+
+    // 默认对话仍可显式新建；WorkBuddy 未上报可对话动作时「+」置灰并说明原因。
+    expect(find.byTooltip('新建「默认对话」会话'), findsOneWidget);
+    expect(find.byTooltip('新建「WorkBuddy」会话'), findsNothing);
+    expect(find.byTooltip('「WorkBuddy」尚未上报可执行的远程会话动作，暂不能新建会话'), findsOneWidget);
+    await _finish(tester);
+  });
+
   testWidgets('任务群只显示群内消息，发送时带上当前群', (tester) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     final env = await _ChatTestEnv.create(

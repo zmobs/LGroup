@@ -643,6 +643,7 @@ class _TopicsPageState extends State<TopicsPage> {
                 appId,
                 catalog[appId],
                 installed.contains(appId),
+                sessionApps.contains(appId),
                 appTopics[appId] ?? const <ChatTopic>[],
                 selected,
               ),
@@ -665,12 +666,13 @@ class _TopicsPageState extends State<TopicsPage> {
     String appId,
     ManagedApp? app,
     bool installed,
+    bool canCreateSession,
     List<ChatTopic> topics,
     String? selected,
   ) {
     final scheme = Theme.of(context).colorScheme;
     final expanded = installed && _appExpanded(device, appId);
-    final name = app?.name ?? appId;
+    final name = app?.name ?? _appLabel(appId);
     final dimmed = !installed;
     final isLocal = widget.service.isLocalPrimaryDevice(device);
     return Column(
@@ -719,11 +721,20 @@ class _TopicsPageState extends State<TopicsPage> {
                     padding: const EdgeInsets.only(right: 2),
                     child: _CountBadge(count: topics.length),
                   ),
-                if (installed && device.online)
+                if (installed && device.online && canCreateSession)
                   _CompactIconButton(
                     icon: Icons.add_rounded,
                     tooltip: '新建「$name」会话',
                     onPressed: () => _createSatelliteTopic(device, appId),
+                  )
+                else if (installed && device.online)
+                  Tooltip(
+                    message: '「$name」尚未上报可执行的远程会话动作，暂不能新建会话',
+                    child: Icon(
+                      Icons.add_rounded,
+                      size: 16,
+                      color: scheme.onSurfaceVariant.withValues(alpha: 0.4),
+                    ),
                   ),
                 if (installed)
                   Icon(
@@ -866,6 +877,9 @@ class _TopicsPageState extends State<TopicsPage> {
   String _appLabel(String appId) {
     if (appId.isEmpty) {
       return '未绑定应用';
+    }
+    if (appId == 'dialog') {
+      return '默认对话';
     }
     for (final app in _subscribedApps) {
       if (app.id == appId) {
@@ -1902,6 +1916,15 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
   };
   String _error = '';
 
+  /// 从具体应用节点点「+」进入时的预选值：在能力清单到位前 / 暂时不可用时
+  /// 必须守住，绝不能被 _normalizeComplex 悄悄改写成默认对话（dialog）。
+  late String? _pinnedTerminalId = widget.existing == null
+      ? widget.initialTerminalId
+      : null;
+  late String? _pinnedAppId = widget.existing == null
+      ? widget.initialAppId
+      : null;
+
   /// 工程选项：先空着，后台读回来再填。
   late List<TopicProjectOption> _options = widget.options;
   late List<TopicGroupOption> _groups = const <TopicGroupOption>[];
@@ -2263,21 +2286,48 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
         .toList(growable: false);
   }
 
+  /// 应用顺序：真实智能应用在前，默认对话兜底在后。
+  ///
+  /// `dialog.dispatch` 由执行端无条件排在最前，如果直接按上报顺序取第一项，
+  /// 新建会话会默认落到「默认对话」而不是用户装好的智能应用。
+  List<String> _orderedAppIds(Iterable<String> ids) {
+    final ordered = <String>[];
+    var hasDialog = false;
+    for (final id in ids) {
+      if (id == 'dialog') {
+        hasDialog = true;
+      } else {
+        ordered.add(id);
+      }
+    }
+    if (hasDialog) {
+      ordered.add('dialog');
+    }
+    return ordered;
+  }
+
   /// 让「终端 → 应用 → 动作 → 工程」始终落在有效值上。
+  ///
+  /// 预选的终端 / 应用尚未出现在当前候选清单里时保持原值（等能力清单到位），
+  /// 不回落到第一项，更不回落到默认对话。
   void _normalizeComplex() {
     final options = _complexOptions;
     final terminals = <String, String>{
       for (final option in options) option.terminalId: option.terminalName,
     };
     if (!terminals.containsKey(_terminalId)) {
-      _terminalId = terminals.keys.isEmpty ? '' : terminals.keys.first;
+      _terminalId = _pinnedTerminalId != null && _pinnedTerminalId!.isNotEmpty
+          ? _pinnedTerminalId!
+          : (terminals.keys.isEmpty ? '' : terminals.keys.first);
     }
-    final apps = <String>{
+    final apps = _orderedAppIds(<String>{
       for (final option in options)
         if (option.terminalId == _terminalId) option.appId,
-    };
+    });
     if (!apps.contains(_appId)) {
-      _appId = apps.isEmpty ? '' : apps.first;
+      _appId = _pinnedAppId != null && _pinnedAppId!.isNotEmpty
+          ? _pinnedAppId!
+          : (apps.isEmpty ? '' : apps.first);
     }
     final actions = <String>[
       for (final option in options)
@@ -2329,10 +2379,15 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
     final terminals = <String, String>{
       for (final option in options) option.terminalId: terminalLabel(option),
     };
-    final apps = <String>{
+    final apps = _orderedAppIds(<String>{
       for (final option in options)
         if (option.terminalId == _terminalId) option.appId,
-    };
+    });
+    final pinnedAppUnavailable =
+        _pinnedAppId != null &&
+        _pinnedAppId!.isNotEmpty &&
+        _appId == _pinnedAppId &&
+        !apps.contains(_appId);
     final actions = <_ComplexActionOption>[
       for (final option in options)
         if (option.terminalId == _terminalId && option.appId == _appId) option,
@@ -2351,15 +2406,26 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
         ],
         onChanged: (value) => setState(() {
           _terminalId = value ?? '';
+          _pinnedTerminalId = value;
+          // 换了执行终端，应用预选随之失效，按新终端的能力重新选。
+          _pinnedAppId = null;
           _normalizeComplex();
         }),
       ),
       const SizedBox(height: AppSpacing.sm),
       DropdownButtonFormField<String>(
-        initialValue: apps.contains(_appId) ? _appId : null,
+        initialValue: apps.contains(_appId) || pinnedAppUnavailable
+            ? _appId
+            : null,
         isExpanded: true,
         decoration: const InputDecoration(labelText: '应用'),
         items: <DropdownMenuItem<String>>[
+          if (pinnedAppUnavailable)
+            DropdownMenuItem<String>(
+              value: _appId,
+              enabled: false,
+              child: Text('${_appName(_appId)}（暂不可用）'),
+            ),
           for (final appId in apps)
             DropdownMenuItem<String>(
               value: appId,
@@ -2368,9 +2434,18 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
         ],
         onChanged: (value) => setState(() {
           _appId = value ?? '';
+          _pinnedAppId = value;
           _normalizeComplex();
         }),
       ),
+      if (pinnedAppUnavailable) ...[
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          '「${_appName(_appId)}」在这台执行终端上还没有可用的远程应用会话动作，'
+          '可等分身能力清单刷新后再试，或改选其它应用。',
+          style: AppTextStyles.caption(scheme),
+        ),
+      ],
       const SizedBox(height: AppSpacing.sm),
       DropdownButtonFormField<String>(
         initialValue: actions.any((option) => option.actionId == _actionId)
@@ -3215,7 +3290,16 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
       reason = '正在读取工程，请稍候再试';
     } else if (_complexMissingBinding) {
       if (_terminalId.isEmpty || _appId.isEmpty || _actionId.isEmpty) {
-        reason = '远程应用会话必须选择执行终端、应用和动作';
+        final pinnedUnavailable =
+            _pinnedAppId != null &&
+            _appId == _pinnedAppId &&
+            !_complexOptions.any(
+              (option) =>
+                  option.terminalId == _terminalId && option.appId == _appId,
+            );
+        reason = pinnedUnavailable
+            ? '「${_appName(_appId)}」在这台执行终端上还没有可用的远程应用会话动作'
+            : '远程应用会话必须选择执行终端、应用和动作';
       } else if (_scopeType == 'project' &&
           _projectOptionsForTerminal.isEmpty &&
           _options.any((option) => option.selectable && option.fromCloud)) {
