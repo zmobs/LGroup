@@ -202,6 +202,8 @@ diary/YYYY-MM-DD/
 
 **双屏**：快捷入口内置「双屏」（`QuickToolKind.dualScreen`，`services/quick_tool_providers.dart`）开启左右分栏。`core/app_kit/lib/widgets/dual_pane_frame.dart` 只负责分栏与可拖分隔条，且**始终**在 `HomeShell` 主内容树里（单屏时 `right == null`），保证开关双屏不重建左栏 `IndexedStack`。左栏照旧按 `_selectedIndex` 渲染；右栏固定 `_pinnedSection`，被固定的分区在左栏换成 `SizedBox.shrink()` 占位，保证同一分区只挂载一份。固定/取消固定/退出双屏、访问门禁（`_ensureSectionAccess`）与插件键盘运行时收尾（`_stopHiddenPluginRuntime`）都在 `screens/home_shell.dart`；侧栏通过 `AppSidebar.pinnedId` 置灰固定项、`draggableSections` 暴露拖拽源。双屏状态与固定分区不持久化。
 
+**右栏宽度**：右栏是固定基准窄栏（默认 420，可拖 360–460，窗口缩放时宽度不变），始终落在 `compact` / `viewportClass == xs`；比 1100px 窄时右栏被动隐藏并保留内容。右栏内置面板（日历、JS 控制台）保留右栏标题栏；固定分区页不套右栏标题栏，由页面自身页头承载，宿主经 `PaneShellScope`（`core/app_kit/lib/widgets/pane_chrome.dart`）注入「移到左屏 / 取消固定 / 退出双屏」，避免双页头。分栏角色（`main` / `side` / `single`）由 `PaneViewport.paneRole` 下发并写入插件 `env.pane`。
+
 ## 工程能力
 
 「工程」与「应用」是两个独立分区：工程分区管本地源码目录（Git 只读查看 + 工程声明的能力），应用分区管第三方应用的检测与安装（见「应用管理」）。工程默认不具备任何能力，能力清单由工程自己维护在 `<工程根>/.dobuilder/capabilities.json`：`models/project_capability.dart` 定义 `CapabilityKind`（build / run / open / publish）、`RunMode`（artifact / server / static，运行入口的执行形态）、`CapabilityScript`、`ProjectCapability` 与 `ProjectCapabilities`；`data/project_capabilities_manifest.dart` 负责读取并丢弃无效 / 重复项。
@@ -505,7 +507,7 @@ DeepSeek 时段插件已迁为官方随包分发的插件包 `../lg-plugin/com.d
 
 - `DualPaneFrame` 负责左右分栏与可拖动比例；每个分栏外各包一层 `PaneViewport`（见 `home_shell.dart`），由局部约束计算 `PaneLayoutClass`（`compact < 480`、`medium < 760`、`expanded >= 760`，30px 迟滞）。
 - 模块通过 `PaneViewport.metricsOf(context)` 读档位并声明自己的布局规格；禁止用 `MediaQuery` 宽度判断分栏布局（门禁 `pane-layout-mediaquery`）。已落地模块：智能对话（`chat_page.dart`，窄栏隐藏左侧会话列表改为弹层）、千里眼（`dashboard_page.dart`，窄栏头部图标化、面板单列、元信息可省略）、日记（`diary_page.dart`，窄栏隐藏右侧日历/引用面板，改由顶栏按钮打开底部弹层）、智能代理（`brain_page.dart`，窄栏收紧边距并单列槽位）、资料库（`library_page.dart`，窄栏隐藏文件夹树改为弹层、工具栏收进更多菜单、类型页签可横滚）。
-- 插件页宿主（`PluginPageHost` / `PluginScriptPageHost`）把分栏的 `env.layoutClass` / `env.compact` / `env.width` / `env.height` 注入 `PluginUiController.env`，脚本 UI 在分栏尺寸变化后重渲染；仪表盘卡片宿主额外注入 `env.layoutClass`。插件规范见 `doc/ui-conventions.md` §1.4、`doc/plugin-ui-spec.md` §4.8。
+- 插件页宿主（`PluginPageHost` / `PluginScriptPageHost`）把有效视窗的 `env.viewportClass` / `env.pane` / `env.width` / `env.height` / `env.textScale` / `env.minWidth` / `env.minHeight` 注入 `PluginUiController.env`（`layoutClass` / `compact` 仅兼容保留），脚本 UI 在尺寸或分栏变化后重渲染；仪表盘卡片宿主注入 `env.sizeClass` / `env.pane` / 槽位尺寸与 `env.layoutClass`（取祖先分栏档位，兼容保留）。插件规范见 `doc/ui-conventions.md` §1.4、`doc/plugin-ui-spec.md` §4.8、`doc/plugin-page-shell-spec.md` 与 `doc/dashboard-card-size-contract.md`。
 
 ## 质量门禁
 

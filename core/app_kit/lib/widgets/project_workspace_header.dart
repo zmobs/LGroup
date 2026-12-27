@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/git_status.dart';
 import 'git_sync_badge.dart';
 import '../core/design_tokens.dart';
+import 'pane_chrome.dart';
 
 class ProjectWorkspaceHeader extends StatelessWidget {
   const ProjectWorkspaceHeader({
@@ -163,6 +164,7 @@ class ProjectWorkspaceHeader extends StatelessWidget {
           icon: const Icon(Icons.refresh_rounded, size: 18),
           label: const Text('刷新文件'),
         ),
+        const PaneHostActionButtons(),
       ],
     );
   }

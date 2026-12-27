@@ -682,10 +682,27 @@ export interface PluginUiNode {
   [prop: string]: unknown;
 }
 
+export interface PluginUiEnv {
+  pane: 'main' | 'side' | 'single';
+  viewportClass?: 'xs' | 'sm' | 'md' | 'lg';
+  sizeClass?: 'xs' | 'sm' | 'md' | 'lg';
+  width?: number;
+  height?: number;
+  textScale?: number;
+  minWidth?: number;
+  minHeight?: number;
+  /** 槽位类型（顶部紧凑槽 / 页面大卡）；不是宽度档位 */
+  compact?: boolean;
+  /** @deprecated 请改用 viewportClass（页面）或 sizeClass（卡片） */
+  layoutClass?: 'compact' | 'medium' | 'expanded';
+  brightness?: string;
+  [key: string]: unknown;
+}
+
 export interface PluginUiRenderContext {
   state: Record<string, unknown>;
   form: Record<string, unknown>;
-  env: Record<string, unknown>;
+  env: PluginUiEnv;
   meta: { pluginId: string; [key: string]: unknown };
 }
 

@@ -13,6 +13,7 @@ import 'package:lgroup_app_kit/models/llm_agent.dart';
 import 'package:lgroup_app_kit/models/llm_config.dart';
 import 'package:lgroup_app_kit/models/llm_source.dart';
 import 'package:lgroup_app_kit/widgets/llm_source_dialog.dart';
+import 'package:lgroup_app_kit/widgets/pane_chrome.dart';
 import 'package:lgroup_app_kit/widgets/pane_viewport.dart';
 
 import 'llm_trace_page.dart';
@@ -275,6 +276,8 @@ class _BrainPageState extends State<BrainPage> {
                     ],
                   ),
                 ),
+                const PaneHostActionButtons(),
+                const SizedBox(width: AppSpacing.xs),
                 FilledButton.icon(
                   onPressed: _busy ? null : () => unawaited(_addSource()),
                   icon: const Icon(Icons.add_rounded, size: 16),

@@ -67,6 +67,8 @@ void main() {
     expect(readMetrics!.isCompact, isTrue);
     expect(readMetrics!.width, 380);
     expect(readMetrics!.pageHorizontalInset, lessThan(30));
+    expect(readMetrics!.paneRole, PaneRole.single);
+    expect(readMetrics!.toPluginEnv()['pane'], 'single');
 
     await tester.pumpWidget(build(600));
     expect(readMetrics!.isMedium, isTrue);
@@ -94,6 +96,33 @@ void main() {
     expect(readMetrics!.isMedium, isTrue);
     expect(readMetrics!.layoutClassName, 'medium');
     expect(readMetrics!.toPluginEnv()['layoutClass'], 'medium');
+  });
+
+  testWidgets('PaneViewport 透传 paneRole 到 env.pane', (tester) async {
+    PaneMetrics? readMetrics;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 420,
+            height: 300,
+            child: PaneViewport(
+              paneRole: PaneRole.side,
+              child: Builder(
+                builder: (context) {
+                  readMetrics = PaneViewport.maybeOf(context);
+                  return const SizedBox.expand();
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(readMetrics!.paneRole, PaneRole.side);
+    expect(readMetrics!.layoutClassName, 'compact');
+    expect(readMetrics!.toPluginEnv()['pane'], 'side');
+    expect(readMetrics!.toPluginEnv()['compact'], isTrue);
   });
 
   testWidgets('无 PaneViewport 时 maybeOf 返回 null', (tester) async {

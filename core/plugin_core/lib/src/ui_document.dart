@@ -1895,6 +1895,8 @@ final class _UiParser {
     );
     if (bindingPath != null && !isValidBindingPath(bindingPath)) {
       issues.add(PluginIssue(childPath(path, 'path'), '条件路径「$bindingPath」不合法'));
+    } else if (bindingPath != null) {
+      _checkEnvBindingPath(bindingPath, childPath(path, 'path'), issues);
     }
     const opKeys = <String>[
       'equals',
@@ -2327,6 +2329,38 @@ final class _UiParser {
 
   void _checkBool(Map<String, Object?> map, String key, String path) {
     readBool(map, key, path: path, issues: issues);
+  }
+}
+
+/// 校验 `env.*` 条件路径：未知字段与已降级字段都给出警告（不阻塞旧包加载）。
+void _checkEnvBindingPath(
+  String bindingPath,
+  String path,
+  List<PluginIssue> issues,
+) {
+  final segments = bindingPath.split('.');
+  if (segments.length < 2 || segments.first != 'env') {
+    return;
+  }
+  final field = segments[1];
+  if (kPluginDeprecatedEnvFields.contains(field)) {
+    issues.add(
+      PluginIssue(
+        path,
+        'env.$field 已降级为兼容字段，新插件请改用 env.viewportClass（页面）或 env.sizeClass（卡片）',
+        severity: PluginIssueSeverity.warning,
+      ),
+    );
+    return;
+  }
+  if (!kPluginUiEnvFields.contains(field)) {
+    issues.add(
+      PluginIssue(
+        path,
+        '未知的 env 字段「$field」；可用字段见 ui.schema.json 与插件模板文档',
+        severity: PluginIssueSeverity.warning,
+      ),
+    );
   }
 }
 

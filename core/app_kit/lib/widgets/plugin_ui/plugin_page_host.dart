@@ -231,6 +231,7 @@ class _PluginPageHostState extends State<PluginPageHost>
           height: height,
           textScale: textScale,
           previous: _layoutClass,
+          paneRole: PaneViewport.maybeOf(context)?.paneRole ?? PaneRole.single,
         );
         _layoutClass = viewport.layoutClass;
         _controller.updateEnvSilently(viewport.toPluginEnv());

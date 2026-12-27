@@ -6,6 +6,7 @@ import '../core/design_tokens.dart';
 import '../core/file_icons.dart';
 import '../core/formatters.dart';
 import '../core/workspace_layout.dart';
+import 'pane_chrome.dart';
 
 /// 拖拽标签时携带的数据。
 class WorkspaceTabDragData {
@@ -240,6 +241,7 @@ class _WorkspaceViewState extends State<WorkspaceView> {
                   ),
                 ),
               ),
+              const PaneHostActionButtons(),
             ],
           ),
         );

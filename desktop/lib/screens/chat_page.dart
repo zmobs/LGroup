@@ -54,6 +54,7 @@ import 'package:lgroup_app_kit/widgets/chat_member_sheet.dart';
 import 'package:lgroup_app_kit/widgets/chat_name_avatar.dart';
 import 'package:lgroup_app_kit/widgets/image_viewer_dialog.dart';
 import 'package:lgroup_app_kit/widgets/page_header.dart';
+import 'package:lgroup_app_kit/widgets/pane_chrome.dart';
 import 'package:lgroup_app_kit/widgets/pane_viewport.dart';
 
 import 'topics_page.dart';
@@ -3062,6 +3063,7 @@ class _ChatPageState extends State<ChatPage> {
             onPressed: () => unawaited(_openMemberSheet()),
             icon: const Icon(Icons.people_alt_outlined),
           ),
+          const PaneHostActionButtons(),
           _buildHeaderMenu(service),
         ],
       ),

@@ -31,7 +31,7 @@
 | 清理规则 | `cleanup` 指向包内 `cleanup.json` | `cleanup` 字段 | 规则校验可用；执行动作多在官方动作组 | 文件必须存在且校验通过，否则加载/安装被拒；目标只能来自规则 | [`plugin-cleanup-spec.md`](./plugin-cleanup-spec.md) |
 | 文件打开方式 | `fileOpeners` | 无 | 可用（按平台支持） | 由宿主文件打开入口调用，参数按 manifest schema | `plugin-template/schema/manifest.schema.json` |
 | 原生 sidecar | `native` + `native.start/call/stop/status` | `native` | **仅官方** `com.dobuilder.*` + 官方市场签名 | 包内 `native/<platform>/<arch>/<entry>`；须 SHA256/架构匹配；第三方不可用 | [`native-plugin-platform-adr.md`](./native-plugin-platform-adr.md) |
-| 主题与响应式环境 | `env.*`（`brightness` / `surface*` / `width` / `height` / `textScale` / `layoutClass` / `viewportClass` / `sizeClass` / `minWidth` / `minHeight`） | 无 | 可用 | 不得自行读取窗口尺寸；按 `env` 条件切换布局 | `plugin-ui-spec.md` §4.8、page shell / card 契约 |
+| 主题与响应式环境 | `env.*`（`brightness` / `surface*` / `width` / `height` / `textScale` / `viewportClass` / `pane` / `sizeClass` / `minWidth` / `minHeight`；`layoutClass` / 页面 `compact` 仅兼容保留） | 无 | 可用 | 不得自行读取窗口尺寸；页面按 `env.viewportClass`、卡片按 `env.sizeClass` 切布局，`env.pane` 只做有意的副屏差异 | `plugin-ui-spec.md` §4.8、page shell / card 契约 |
 | 打包与发布 | `pluginctl validate / pack / ship`、市场 | 无 | 可用（官方走官方市场发布） | 脚本 UI 校验会真实执行 `onLoad + render`；同版本重复安装会被拒绝 | [`plugin-publish-cli.md`](./plugin-publish-cli.md) |
 
 ## 2. 权限 id 与实际能做什么

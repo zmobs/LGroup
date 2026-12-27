@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:lgroup_app_kit/modules/dashboard/domain/dashboard_card_size.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
 import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_ui_controller.dart';
 import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_ui_renderer.dart';
@@ -46,6 +47,10 @@ Future<void> _pump(
     dispatcher: const _Noop(),
     env: <String, Object?>{
       'compact': compact,
+      'sizeClass': DashboardCardSizeContract.resolveSizeClass(
+        width,
+        height,
+      ).wire,
       // 与真实卡片宿主一致：统一内边距左右 12、上下 10。
       'width': width - 24,
       'height': height - 20,

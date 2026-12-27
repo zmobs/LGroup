@@ -13,6 +13,7 @@ import 'package:lgroup_app_kit/core/app_shortcuts.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/composition/app_scope.dart';
 import 'package:lgroup_app_kit/widgets/file_editor_session.dart';
+import 'package:lgroup_app_kit/widgets/pane_chrome.dart';
 import 'package:lgroup_app_kit/widgets/pane_viewport.dart';
 import 'package:lgroup_app_kit/core/formatters.dart';
 import 'package:lgroup_app_kit/core/nav_sections.dart';
@@ -1015,9 +1016,15 @@ class _HomeShellState extends State<HomeShell> {
     );
     // 单屏时 DualPaneFrame 仍在树里（right 为 null），开关双屏不会重建左栏。
     // 每个分栏各自包 PaneViewport：模块按分栏自身宽度切布局档位，不看整窗宽度。
+    // 分栏角色（main / side / single）随 PaneViewport 注入插件 env.pane。
     return DualPaneFrame(
-      left: PaneViewport(child: left),
-      right: showRight ? PaneViewport(child: _buildDualRightPane()) : null,
+      left: PaneViewport(
+        paneRole: showRight ? PaneRole.main : PaneRole.single,
+        child: left,
+      ),
+      right: showRight
+          ? PaneViewport(paneRole: PaneRole.side, child: _buildDualRightPane())
+          : null,
     );
   }
 
@@ -1178,27 +1185,24 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
+  /// 右栏固定分区页：不再套右栏标题栏，由页面自身页头（PageHeader /
+  /// PluginPageShell / 自定义页头）承载，宿主经 [PaneShellScope] 注入
+  /// 「移到左屏 / 取消固定 / 退出双屏」，避免副屏双页头。
   Widget _buildDualPinnedPane(NavSectionId pinned) {
     final index = _sectionIndex(pinned);
     if (index < 0) {
       return const SizedBox.shrink();
     }
     final section = kAllNavSections[index];
-    return _buildRightPaneShell(
-      icon: section.filledIcon,
-      title: section.title,
-      closeTooltip: section.placement == PanePlacement.left ? '取消固定' : '关闭',
-      actions: <Widget>[
-        if (section.movableBetweenPanes)
-          IconButton(
-            key: const ValueKey('dual-pane-move-left'),
-            tooltip: '移到左屏',
-            iconSize: 17,
-            visualDensity: VisualDensity.compact,
-            onPressed: () => _moveSectionToLeft(pinned),
-            icon: const Icon(Icons.keyboard_tab_rounded),
-          ),
-      ],
+    return PaneShellScope(
+      actions: PaneHostActions(
+        unpinTooltip: section.placement == PanePlacement.left ? '取消固定' : '关闭',
+        onUnpin: _closeRightPane,
+        onExitDual: _exitDualScreen,
+        onMoveLeft: section.movableBetweenPanes
+            ? () => _moveSectionToLeft(pinned)
+            : null,
+      ),
       child: _buildSectionPage(section, active: true),
     );
   }

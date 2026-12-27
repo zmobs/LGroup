@@ -70,6 +70,7 @@ class PluginPageViewport {
     required this.layoutClass,
     required this.viewportClass,
     required this.needsHorizontalScroll,
+    this.paneRole = PaneRole.single,
   });
 
   /// 注入 `env.width` / `env.height` 的有效尺寸（不低于最小保证）。
@@ -85,13 +86,18 @@ class PluginPageViewport {
   final PluginPageViewportClass viewportClass;
   final bool needsHorizontalScroll;
 
+  /// 分栏角色（主屏 / 副屏 / 单屏）；注入 `env.pane`。
+  final PaneRole paneRole;
+
   Map<String, Object?> toPluginEnv() => <String, Object?>{
     ...PaneMetrics(
       width: width,
       height: height,
       layoutClass: layoutClass,
+      paneRole: paneRole,
     ).toPluginEnv(),
     'viewportClass': viewportClass.wire,
+    'textScale': textScale,
     'minWidth': PluginPageSizeContract.minWidth,
     'minHeight': PluginPageSizeContract.effectiveMinHeight(textScale),
   };
@@ -106,6 +112,7 @@ PluginPageViewport resolvePluginPageViewport({
   required double height,
   required double textScale,
   PaneLayoutClass? previous,
+  PaneRole paneRole = PaneRole.single,
 }) {
   final normalizedScale = textScale.clamp(
     PluginPageSizeContract.minTextScale,
@@ -135,5 +142,6 @@ PluginPageViewport resolvePluginPageViewport({
     ),
     needsHorizontalScroll:
         safeWidth > 0 && safeWidth < PluginPageSizeContract.minWidth,
+    paneRole: paneRole,
   );
 }

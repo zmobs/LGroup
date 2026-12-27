@@ -349,7 +349,15 @@ Map<String, Object?> buildUiSchema() {
             required: <String>['path'],
             additionalProperties: false,
             properties: <String, Object?>{
-              'path': _stringSchema(maxLength: 200),
+              'path': _stringSchema(
+                maxLength: 200,
+                description:
+                    '绑定路径（state.* / form.* / env.* 等）。env 可用字段：'
+                    '${kPluginUiEnvFields.join(' / ')}；'
+                    '页面主用 env.viewportClass，卡片主用 env.sizeClass，'
+                    'env.pane 为主屏 main / 副屏 side / 单屏 single，'
+                    'env.layoutClass 仅兼容保留',
+              ),
               'equals': <String, Object?>{'description': '等于'},
               'notEquals': <String, Object?>{'description': '不等于'},
               'in': _arraySchema(<String, Object?>{'description': '枚举值'}),
@@ -910,10 +918,27 @@ String buildPluginDts() {
     ..writeln('  [prop: string]: unknown;')
     ..writeln('}')
     ..writeln()
+    ..writeln('export interface PluginUiEnv {')
+    ..writeln("  pane: 'main' | 'side' | 'single';")
+    ..writeln("  viewportClass?: 'xs' | 'sm' | 'md' | 'lg';")
+    ..writeln("  sizeClass?: 'xs' | 'sm' | 'md' | 'lg';")
+    ..writeln('  width?: number;')
+    ..writeln('  height?: number;')
+    ..writeln('  textScale?: number;')
+    ..writeln('  minWidth?: number;')
+    ..writeln('  minHeight?: number;')
+    ..writeln('  /** 槽位类型（顶部紧凑槽 / 页面大卡）；不是宽度档位 */')
+    ..writeln('  compact?: boolean;')
+    ..writeln('  /** @deprecated 请改用 viewportClass（页面）或 sizeClass（卡片） */')
+    ..writeln("  layoutClass?: 'compact' | 'medium' | 'expanded';")
+    ..writeln('  brightness?: string;')
+    ..writeln('  [key: string]: unknown;')
+    ..writeln('}')
+    ..writeln()
     ..writeln('export interface PluginUiRenderContext {')
     ..writeln('  state: Record<string, unknown>;')
     ..writeln('  form: Record<string, unknown>;')
-    ..writeln('  env: Record<string, unknown>;')
+    ..writeln('  env: PluginUiEnv;')
     ..writeln('  meta: { pluginId: string; [key: string]: unknown };')
     ..writeln('}')
     ..writeln()

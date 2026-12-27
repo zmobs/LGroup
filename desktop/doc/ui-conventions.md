@@ -54,19 +54,24 @@
 ### 1.4 分栏响应式布局（强制）
 
 双屏 / 窄栏下每个分栏的可用宽度不同，**布局档位按分栏自身宽度算，不看整窗宽度**。
-唯一抽象在 `core/app_kit/lib/widgets/pane_viewport.dart`（`PaneViewport` / `PaneMetrics`）：
+唯一抽象在 `core/app_kit/lib/widgets/pane_viewport.dart`（`PaneViewport` / `PaneMetrics` / `PaneRole`）：
 
-| 档位 | 宽度 | 典型场景 |
+| 分栏档位 | 宽度 | 典型场景 |
 | --- | --- | --- |
-| `compact` | `< 480` | 副屏右栏、窄窗口 |
+| `compact` | `< 480` | 副屏右栏（固定 360–460）、窄窗口 |
 | `medium` | `480–759` | 主屏常规 |
 | `expanded` | `>= 760` | 最大化 / 宽屏 |
 
+- **副屏为固定基准窄栏**：右栏默认 420px，可在 360–460px 之间拖动，窗口变宽/变窄时宽度不变；因此右栏始终落在 `compact` 档（`viewportClass == xs`），插件只需针对一个确定的副屏形态做适配。宽内容请用页头的「移到左屏」切回主屏。
+- 分栏角色由 `PaneViewport.paneRole` 下发：`main`（双屏左栏）/ `side`（双屏右栏）/ `single`（单屏、独立弹窗、测试），插件页与卡片都写入 `env.pane`。**默认按档位适配，`env.pane` 只用于确实需要主/副屏不同形态的场景**（如副屏只读摘要）。
 - 断点与迟滞（30px）只在 `pane_viewport.dart` 维护，页面不得自写断点常量。
 - 页面读档位用 `PaneViewport.metricsOf(context)`（在分栏内取局部分栏宽度，独立入口/测试降级按窗口尺寸）；**禁止用 `MediaQuery.sizeOf(...).width` / `MediaQuery.of(...).size.width` 切布局**（门禁规则 `pane-layout-mediaquery`，存量按文件只许下降）。
 - 页面集中声明一个 `XxxLayoutSpec`（或等价映射），按档位决定区域组合：`compact` 下二级列表改为弹层/抽屉、工具栏折叠、减少页边距；业务状态（控制器、滚动位置、草稿）不随档位重建。
 - 新增 / 改动页面必须能通过宽度矩阵测试：`kPaneTestWidths = [320, 380, 460, 560, 720, 960]`，各宽度下无 overflow；桌面端可复用 `test/support/pane_layout_matrix.dart`。参考实现：`screens/chat_page.dart`（窄栏会话弹层）、`modules/dashboard/presentation/dashboard_page.dart`（窄栏单列 + 头部图标化）、`screens/diary_page.dart`（窄栏日历/引用面板改底部弹层）、`screens/brain_page.dart`（窄栏收紧边距、槽位单列）、`screens/library_page.dart`（窄栏隐藏左侧文件夹树改弹层、工具栏收进更多菜单）。
-- 插件侧由宿主注入 `env.layoutClass`（`compact` / `medium` / `expanded`）、`env.compact`、`env.width`、`env.height`；插件用 `visibleIf` 按档位 `env.layoutClass` 切换节点或列数，不得自行读取窗口尺寸。仪表盘卡片保留槽位自身的 `env.compact` 口径，同时提供 `env.layoutClass`、槽位空间档位 `env.sizeClass` 与宿主保证的 `env.minWidth` / `env.minHeight`（统一最小槽位 **240 × 140**）供条件判断。插件主页面另有 **360 × 480** 最小视窗与 `env.viewportClass` / `env.minWidth` / `env.minHeight`，见 `doc/plugin-page-shell-spec.md`。
+- 插件侧口径（唯一推荐入口）：
+  - **插件主页面**按 `env.viewportClass`（`xs/sm/md/lg`）适配，`env` 另含 `pane`、`width/height`、`textScale`、`minWidth/minHeight`；见 `doc/plugin-page-shell-spec.md`。
+  - **仪表盘卡片**按槽位档位 `env.sizeClass`（`xs/sm/md/lg`）适配，`env.compact` 只表示槽位类型（顶部紧凑槽 / 页面大卡），另含 `env.pane`、`env.textScale`、`width/height`、`minWidth/minHeight`；见 `doc/dashboard-card-size-contract.md`。
+  - `env.layoutClass` / 插件页的 `env.compact` 仅为兼容旧插件保留输出，**新代码不得再作为适配主依据**，也不再出现在模板与示例里。
 
 ---
 

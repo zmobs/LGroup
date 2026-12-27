@@ -16,13 +16,16 @@
 
 | 字段 | 取值 | 用途 |
 | --- | --- | --- |
+| `env.viewportClass` | `xs` / `sm` / `md` / `lg` | **推荐主依据**：视窗空间档位（按宽高共同判定） |
+| `env.pane` | `main` / `side` / `single` | 分栏角色；仅用于确实需要主/副屏不同形态的场景 |
 | `env.width` / `env.height` | 有效视窗（不低于最小保证），逻辑像素 | 细粒度阈值 |
 | `env.minWidth` | 360 | 宿主保证的最小宽度 |
 | `env.minHeight` | 480 × 当前字号缩放 | 宿主保证的最小高度 |
-| `env.viewportClass` | `xs` / `sm` / `md` / `lg` | 视窗空间档位（按宽高共同判定） |
-| `env.layoutClass` | `compact` / `medium` / `expanded` | 分栏档位（兼容旧用法） |
 | `env.textScale` | 1.0–1.5 | 系统字号缩放比 |
+| `env.layoutClass` / `env.compact` | `compact` / `medium` / `expanded`；`compact == true` | **仅兼容旧插件保留输出**，新代码不要再用 |
 | `env.brightness` / `env.surface*` | 主题语义色 | 配色 |
+
+副屏（`env.pane == "side"`）是固定 360–460px 的窄栏，始终为 `viewportClass == xs`；主屏按常规档位响应。
 
 ### `viewportClass` 判定
 
@@ -51,6 +54,7 @@
 - 返回/关闭：未保存表单的确认由插件在动作里处理；宿主不静默丢弃已提交表单。
 - 按钮语义沿用 `doc/ui-conventions.md`：主操作 primary、次操作 outlined/text、危险操作 error + 二次确认；提示统一走宿主 `showAppConfirm` / `showGlobalAppMessage`。
 - 最小视窗内核心操作与表单必须可用、无横向滚动；窄视窗下用 `env.viewportClass == xs` 收成单列。
+- 插件页固定在副屏时不再叠右栏标题栏，右栏操作（移到左屏 / 取消固定 / 退出双屏）由宿主注入到 `PluginPageShell` 页头菜单；插件不要自绘这类宿主操作。
 - 长列表只允许一个纵向滚动容器；正文不要嵌套无限高度滚动区。
 - 头部不要去渲染插件自己的标题栏/关闭按钮，否则会出现双页头。
 
@@ -99,7 +103,8 @@
 3. 需要返回历史的脚本页：返回箭头能逐级退栈，栈空后才触发退出。
 4. 未保存表单、危险操作有确认或明确文案。
 5. 窗口尺寸变化后页面按最新 `env.viewportClass` / `env.width` / `env.height` 重渲染。
-6. 提交前跑 `pluginctl validate .` 与相关测试。
+6. 新代码只用 `env.viewportClass` / `env.sizeClass` 适配，不再用 `env.layoutClass` 做布局分支。
+7. 提交前跑 `pluginctl validate .` 与相关测试。
 
 ## 6. 相关代码与测试
 

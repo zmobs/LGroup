@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/design_tokens.dart';
 import 'help_tip.dart';
+import 'pane_chrome.dart';
 
 class PageHeader extends StatelessWidget {
   const PageHeader({
@@ -64,6 +65,7 @@ class PageHeader extends StatelessWidget {
           HelpTip(tooltip: helpTooltip!, onTap: onHelp!),
         ],
         if (trailing != null) ...[const SizedBox(width: 20), trailing!],
+        const PaneHostActionButtons(),
       ],
     );
   }

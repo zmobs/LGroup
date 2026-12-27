@@ -192,6 +192,7 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
     'brightness': _currentBrightness,
     'compact': widget.compact,
     'layoutClass': _controller.env['layoutClass'],
+    'pane': _controller.env['pane'],
     'width': _controller.env['width'],
     'height': _controller.env['height'],
     'textScale': _controller.env['textScale'],
@@ -569,15 +570,18 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
             ? constraints.maxHeight
             : 0.0;
         final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+        final paneMetrics = PaneViewport.maybeOf(context);
         final changed = _controller.updateEnvSilently(<String, Object?>{
           'width': width,
           'height': height,
           'textScale': textScale,
-          'layoutClass': resolvePaneLayoutClass(width).name,
+          'layoutClass':
+              (paneMetrics?.layoutClass ?? resolvePaneLayoutClass(width)).name,
           'sizeClass': DashboardCardSizeContract.resolveSizeClass(
             width,
             height,
           ).wire,
+          'pane': (paneMetrics?.paneRole ?? PaneRole.single).wire,
           'minWidth': DashboardCardSizeContract.minWidth,
           'minHeight': DashboardCardSizeContract.effectiveMinHeight(textScale),
         });

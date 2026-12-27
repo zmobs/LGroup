@@ -4,6 +4,52 @@
 /// 插件核心包保持纯 Dart，渲染器按 `type` 分派。
 library;
 
+/// 插件页面 `env` 的字段目录（契约唯一表，宿主注入与文档/校验共用）。
+///
+/// `viewportClass` / `pane` 是新代码的推荐入口；`layoutClass` / `compact`
+/// 仅为兼容旧插件保留。`sizeClass` 只出现在卡片宿主。
+const List<String> kPluginPageEnvFields = <String>[
+  'viewportClass',
+  'pane',
+  'width',
+  'height',
+  'textScale',
+  'minWidth',
+  'minHeight',
+  'compact',
+  'layoutClass',
+];
+
+/// 仪表盘卡片 `env` 的字段目录。
+const List<String> kPluginCardEnvFields = <String>[
+  'sizeClass',
+  'compact',
+  'pane',
+  'layoutClass',
+  'width',
+  'height',
+  'textScale',
+  'minWidth',
+  'minHeight',
+];
+
+/// 宿主已知的全部 `env.*` 字段（页面与卡片并集）。
+const List<String> kPluginUiEnvFields = <String>[
+  'viewportClass',
+  'sizeClass',
+  'pane',
+  'width',
+  'height',
+  'textScale',
+  'minWidth',
+  'minHeight',
+  'compact',
+  'layoutClass',
+];
+
+/// 已降级为兼容保留的 `env` 字段：新插件不应继续用于布局分支。
+const List<String> kPluginDeprecatedEnvFields = <String>['layoutClass'];
+
 /// 一个组件的声明：允许的属性、是否接受 children、必填属性。
 final class PluginComponentSpec {
   const PluginComponentSpec({

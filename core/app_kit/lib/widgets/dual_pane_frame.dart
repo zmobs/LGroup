@@ -1,19 +1,25 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 /// 应用级左右双屏的容器：左栏始终存在，右栏为空时退化成单屏。
 ///
 /// 外层必须**一直**挂在主内容树里（单屏时 [right] 传 null），这样开关双屏
 /// 时左栏子树的父级结构不变，已访问分区的状态不会被整体重建。
-/// 中间分隔条可左右拖动，比例限制在 [minRatio] 与 [maxRatio] 之间。
-/// 默认左宽右窄（左 62% / 右 38%）。
+/// 中间分隔条可左右拖动。
+///
+/// 右栏是**固定基准宽的辅助窄栏**：默认 [rightWidth]（420），可在
+/// `[minRightWidth]`（360，对齐插件页最小视窗）与 `[maxRightWidth]`（460，
+/// 保证右栏始终落在 `viewportClass == xs`）之间拖动；窗口变宽/变窄时右栏
+/// 宽度不变，由左栏吸收，插件因此只需针对一个确定的副屏形态适配。
 class DualPaneFrame extends StatefulWidget {
   const DualPaneFrame({
     super.key,
     required this.left,
     this.right,
-    this.initialRatio = 0.62,
-    this.minRatio = 0.45,
-    this.maxRatio = 0.78,
+    this.rightWidth = 420,
+    this.minRightWidth = 360,
+    this.maxRightWidth = 460,
   });
 
   final Widget left;
@@ -21,37 +27,55 @@ class DualPaneFrame extends StatefulWidget {
   /// 右栏；null 表示单屏，只渲染 [left]。
   final Widget? right;
 
-  /// 初始左栏占比；默认左大右小。
-  final double initialRatio;
+  /// 右栏默认宽度；默认 420，落在紧凑档（< 480）。
+  final double rightWidth;
 
-  final double minRatio;
-  final double maxRatio;
+  /// 右栏最小宽度；默认 360，位于插件最小视窗，不触发横向滚动兜底。
+  final double minRightWidth;
+
+  /// 右栏最大宽度；默认 460，保证右栏始终是 `compact / xs` 档。
+  final double maxRightWidth;
 
   @override
   State<DualPaneFrame> createState() => _DualPaneFrameState();
 }
 
 class _DualPaneFrameState extends State<DualPaneFrame> {
-  static const int _flexBase = 1000;
   static const double _dividerWidth = 6;
+  static const double _minLeftWidth = 320;
 
-  late double _ratio = widget.initialRatio.clamp(
-    widget.minRatio,
-    widget.maxRatio,
+  late double _rightWidth = widget.rightWidth.clamp(
+    widget.minRightWidth,
+    widget.maxRightWidth,
   );
+
+  double _effectiveRightWidth(double maxWidth) {
+    final availableMax = math.min(
+      widget.maxRightWidth,
+      maxWidth - _dividerWidth - _minLeftWidth,
+    );
+    final upper = math.max(widget.minRightWidth, availableMax);
+    return _rightWidth
+        .clamp(widget.minRightWidth, upper)
+        .clamp(0.0, maxWidth)
+        .toDouble();
+  }
 
   void _onDrag(double delta, double maxWidth) {
     if (maxWidth <= 0) {
       return;
     }
-    final next = (_ratio + delta / maxWidth).clamp(
-      widget.minRatio,
-      widget.maxRatio,
+    final availableMax = math.min(
+      widget.maxRightWidth,
+      maxWidth - _dividerWidth - _minLeftWidth,
     );
-    if (next == _ratio) {
+    final upper = math.max(widget.minRightWidth, availableMax);
+    // 分隔条向右拖（delta > 0）压缩右栏，向左拖放大右栏。
+    final next = (_rightWidth - delta).clamp(widget.minRightWidth, upper);
+    if (next == _rightWidth) {
       return;
     }
-    setState(() => _ratio = next);
+    setState(() => _rightWidth = next);
   }
 
   @override
@@ -61,18 +85,18 @@ class _DualPaneFrameState extends State<DualPaneFrame> {
       return widget.left;
     }
     final scheme = Theme.of(context).colorScheme;
-    final ratio = _ratio.clamp(widget.minRatio, widget.maxRatio);
-    final leftFlex = (ratio * _flexBase).round();
-    final rightFlex = _flexBase - leftFlex;
-
     return LayoutBuilder(
       builder: (context, constraints) {
+        final maxWidth = constraints.hasBoundedWidth
+            ? constraints.maxWidth
+            : widget.rightWidth + _minLeftWidth + _dividerWidth;
+        final rightWidth = _effectiveRightWidth(maxWidth);
         return Row(
           key: const ValueKey('dual-pane-frame'),
           children: [
-            Expanded(flex: leftFlex, child: widget.left),
+            Expanded(child: widget.left),
             Tooltip(
-              message: '拖动调整左右宽度',
+              message: '拖动调整右栏宽度',
               waitDuration: const Duration(milliseconds: 400),
               child: MouseRegion(
                 cursor: SystemMouseCursors.resizeLeftRight,
@@ -80,7 +104,7 @@ class _DualPaneFrameState extends State<DualPaneFrame> {
                   key: const ValueKey('dual-pane-divider'),
                   behavior: HitTestBehavior.opaque,
                   onHorizontalDragUpdate: (details) =>
-                      _onDrag(details.delta.dx, constraints.maxWidth),
+                      _onDrag(details.delta.dx, maxWidth),
                   child: SizedBox(
                     width: _dividerWidth,
                     child: Center(
@@ -93,7 +117,11 @@ class _DualPaneFrameState extends State<DualPaneFrame> {
                 ),
               ),
             ),
-            Expanded(flex: rightFlex, child: right),
+            SizedBox(
+              key: const ValueKey('dual-pane-right-slot'),
+              width: rightWidth,
+              child: right,
+            ),
           ],
         );
       },

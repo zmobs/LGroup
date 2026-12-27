@@ -69,7 +69,22 @@ main.js         可选；用 QuickJS 编排宿主动作，不能读写文件/起
 - 组件与字段全集见 `schema/ui.schema.json`；复杂列表用 `list` / `repeater` /
   `dataGrid` / `dynamicForm`。
 
-## 2.0 数据看点卡片（`dashboard.panels` + `card.json`）
+## 2.0 响应式环境速查（主屏 / 副屏）
+
+宿主用分栏自身可用视窗注入 `env`，插件不得自行读取窗口尺寸：
+
+| 场景 | 推荐主依据 | 取值 | 说明 |
+| --- | --- | --- | --- |
+| 插件主页面 | `env.viewportClass` | `xs` / `sm` / `md` / `lg` | 按有效视窗宽高判定；最小 360 × 480 为 `xs` |
+| 仪表盘卡片 | `env.sizeClass` | `xs` / `sm` / `md` / `lg` | 按槽位宽高判定；最小 240 × 140 为 `xs` |
+| 主/副屏差异 | `env.pane` | `main` / `side` / `single` | 仅用于有意区分（如副屏只读摘要），常规适配用档位即可 |
+| 尺寸细节 | `env.width` / `env.height` / `env.textScale` / `env.minWidth` / `env.minHeight` | 逻辑像素 / 1.0–1.5 | 细粒度阈值与高度估算 |
+
+- **副屏是固定窄栏**：默认 420px，可拖 360–460px，始终是 `viewportClass == xs`；主屏按常规档位响应。
+- `env.compact` 在卡片里只表示槽位类型（顶部紧凑槽 / 页面大卡）；`env.layoutClass` 仅为兼容旧插件保留，
+  **新代码不要再用**。
+
+## 2.0.1 数据看点卡片（`dashboard.panels` + `card.json`）
 
 要在千里眼 / 顶部实时信息面板展示卡片，在 `manifest.json` 里声明 `dashboard.panels`，
 并用 `card.json` 描述卡片 DSL。顶部与页面共用同一最小槽位 **240 × 140**
@@ -83,9 +98,10 @@ main.js         可选；用 QuickJS 编排宿主动作，不能读写文件/起
 
 插件主界面由宿主统一提供页头（返回/关闭、标题、重新加载、`Esc` 返回）和滚动正文，
 插件不要在正文里自绘标题栏或关闭按钮。宿主保证至少 **360 × 480** 的逻辑视窗，
-并通过 `env.width/height/minWidth/minHeight/viewportClass/layoutClass` 下发；
-窄视窗按 `env.viewportClass == "xs"` 收成单列。完整规则、交互约束与
-`ui.json` 模板见 LGroup 主仓 `doc/plugin-page-shell-spec.md`。
+并通过 `env.viewportClass`（主依据）、`env.pane`、`env.width/height`、`env.textScale`、
+`env.minWidth/minHeight` 下发；窄视窗按 `env.viewportClass == "xs"` 收成单列。
+插件页固定在副屏时，右栏操作（移到左屏 / 取消固定 / 退出双屏）由宿主注入页头菜单，
+插件不要自绘。完整规则、交互约束与 `ui.json` 模板见 LGroup 主仓 `doc/plugin-page-shell-spec.md`。
 
 ## 2.1 脚本 UI（`render=script`，可选）
 

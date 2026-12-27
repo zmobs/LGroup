@@ -17,24 +17,45 @@ enum PaneLayoutClass {
   expanded,
 }
 
+/// 分栏在当前屏幕布局中的角色，注入插件 `env.pane`。
+///
+/// - [main]：双屏可见时的主屏（左栏）；
+/// - [side]：双屏可见时的副屏（右栏，固定窄栏）；
+/// - [single]：单屏 / 独立弹窗 / 未包在 `PaneViewport` 下的页面与卡片。
+enum PaneRole {
+  main,
+  side,
+  single;
+
+  String get wire => name;
+}
+
 /// 分栏视口尺寸与档位快照。
 class PaneMetrics {
   const PaneMetrics({
     required this.width,
     required this.height,
     required this.layoutClass,
+    this.paneRole = PaneRole.single,
   });
 
-  factory PaneMetrics.fromSize(Size size, {PaneLayoutClass? previous}) =>
-      PaneMetrics(
-        width: size.width,
-        height: size.height,
-        layoutClass: resolvePaneLayoutClass(size.width, previous: previous),
-      );
+  factory PaneMetrics.fromSize(
+    Size size, {
+    PaneLayoutClass? previous,
+    PaneRole paneRole = PaneRole.single,
+  }) => PaneMetrics(
+    width: size.width,
+    height: size.height,
+    layoutClass: resolvePaneLayoutClass(size.width, previous: previous),
+    paneRole: paneRole,
+  );
 
   final double width;
   final double height;
   final PaneLayoutClass layoutClass;
+
+  /// 分栏角色；独立入口/测试默认 [PaneRole.single]。
+  final PaneRole paneRole;
 
   bool get isCompact => layoutClass == PaneLayoutClass.compact;
   bool get isMedium => layoutClass == PaneLayoutClass.medium;
@@ -47,9 +68,13 @@ class PaneMetrics {
   double get pageHorizontalInset => isCompact ? AppSpacing.md : AppSpacing.page;
 
   /// 注入插件 `env` 的响应式字段。
+  ///
+  /// `compact` / `layoutClass` 为兼容旧插件保留；新代码优先用
+  /// `viewportClass`（页面）或 `sizeClass`（卡片）。
   Map<String, Object?> toPluginEnv() => <String, Object?>{
     'compact': isCompact,
     'layoutClass': layoutClassName,
+    'pane': paneRole.wire,
     'width': width,
     'height': height,
   };
@@ -113,9 +138,16 @@ PaneLayoutClass resolvePaneLayoutClass(
 /// 宿主要在每个独立分栏外各包一层（见 `DualPaneFrame` 左右栏的装配处）。
 /// 模块内部用 [PaneViewport.maybeOf] 读取档位，不要再用 `MediaQuery.sizeOf`。
 class PaneViewport extends StatefulWidget {
-  const PaneViewport({super.key, required this.child});
+  const PaneViewport({
+    super.key,
+    required this.child,
+    this.paneRole = PaneRole.single,
+  });
 
   final Widget child;
+
+  /// 当前分栏角色；由 `HomeShell` 在左右栏装配处传入。
+  final PaneRole paneRole;
 
   /// 读取当前视口指标；不在 [PaneViewport] 下时返回 null。
   static PaneMetrics? maybeOf(BuildContext context) =>
@@ -166,6 +198,7 @@ class _PaneViewportState extends State<PaneViewport> {
             width: width,
             height: height,
             layoutClass: layoutClass,
+            paneRole: widget.paneRole,
           ),
           child: widget.child,
         );
@@ -183,5 +216,6 @@ class _PaneViewportScope extends InheritedWidget {
   bool updateShouldNotify(_PaneViewportScope oldWidget) =>
       metrics.width != oldWidget.metrics.width ||
       metrics.height != oldWidget.metrics.height ||
-      metrics.layoutClass != oldWidget.metrics.layoutClass;
+      metrics.layoutClass != oldWidget.metrics.layoutClass ||
+      metrics.paneRole != oldWidget.metrics.paneRole;
 }

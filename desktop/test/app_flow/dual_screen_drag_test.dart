@@ -43,9 +43,10 @@ void main() {
     await gesture.up();
     await pumpFrames(tester);
 
-    final title = find.byKey(const ValueKey('dual-pane-title'));
-    expect(title, findsOneWidget);
-    expect(tester.widget<Text>(title).data, '应用');
+    // 固定分区页由页面自身页头承载，不再叠右栏标题栏，避免双页头。
+    expect(find.byKey(const ValueKey('dual-pane-title')), findsNothing);
+    expect(find.byKey(const ValueKey('pane-host-actions')), findsOneWidget);
+    expect(find.text('应用'), findsWidgets);
     expect(find.byKey(const ValueKey('nav-pinned-apps')), findsOneWidget);
     expect(
       tester.widget<AppSidebar>(find.byType(AppSidebar)).pinnedId,

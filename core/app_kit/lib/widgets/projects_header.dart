@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/design_tokens.dart';
+import 'pane_chrome.dart';
 
 /// 工程页顶部：标题概览 + 操作区。
 ///
@@ -129,6 +130,7 @@ class ProjectsHeader extends StatelessWidget {
                     )
                   : const Icon(Icons.refresh_rounded, size: 20),
             ),
+            const PaneHostActionButtons(),
           ],
         ),
         if (leading != null) ...[

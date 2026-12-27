@@ -322,6 +322,7 @@ class _PluginScriptPageHostState extends State<PluginScriptPageHost> {
   double? _lastHeight;
   PaneLayoutClass? _lastLayoutClass;
   PluginPageViewportClass? _lastViewportClass;
+  PaneRole? _lastPaneRole;
 
   static const PluginUiDocument _placeholder = PluginUiDocument(
     schemaVersion: 1,
@@ -345,21 +346,26 @@ class _PluginScriptPageHostState extends State<PluginScriptPageHost> {
         final height = constraints.hasBoundedHeight
             ? constraints.maxHeight
             : media.height;
+        final paneRole =
+            PaneViewport.maybeOf(context)?.paneRole ?? PaneRole.single;
         final viewport = resolvePluginPageViewport(
           width: width,
           height: height,
           textScale: MediaQuery.textScalerOf(context).scale(1.0),
           previous: _lastLayoutClass,
+          paneRole: paneRole,
         );
         final changed =
             _lastWidth != viewport.width ||
             _lastHeight != viewport.height ||
             _lastLayoutClass != viewport.layoutClass ||
-            _lastViewportClass != viewport.viewportClass;
+            _lastViewportClass != viewport.viewportClass ||
+            _lastPaneRole != viewport.paneRole;
         _lastWidth = viewport.width;
         _lastHeight = viewport.height;
         _lastLayoutClass = viewport.layoutClass;
         _lastViewportClass = viewport.viewportClass;
+        _lastPaneRole = viewport.paneRole;
         if (changed) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) {

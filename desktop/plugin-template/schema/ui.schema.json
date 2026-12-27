@@ -2427,7 +2427,8 @@
           "properties": {
             "path": {
               "type": "string",
-              "maxLength": 200
+              "maxLength": 200,
+              "description": "绑定路径（state.* / form.* / env.* 等）。env 可用字段：viewportClass / sizeClass / pane / width / height / textScale / minWidth / minHeight / compact / layoutClass；页面主用 env.viewportClass，卡片主用 env.sizeClass，env.pane 为主屏 main / 副屏 side / 单屏 single，env.layoutClass 仅兼容保留"
             },
             "equals": {
               "description": "等于"

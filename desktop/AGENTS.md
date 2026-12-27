@@ -147,8 +147,10 @@ YYYY-MM-DD HH:MM:SS.mmm [级别] [模块Tag] 消息
   `dashboard_service_test.dart`。
 - **插件主界面规范**：新增/修改插件主页面（`PluginPageHost` / `PluginScriptPageHost`）先读
   `doc/plugin-page-shell-spec.md`：宿主保证最小视窗 **360 × 480**（高度随字号缩放 1.0–1.5 倍），
-  低于下限时横向/纵向滚动兜底；`env` 提供 `minWidth/minHeight/viewportClass`
-  （`xs/sm/md/lg`，最小视窗为 `xs`）。页头固定由宿主 `PluginPageShell` 提供：
+  低于下限时横向/纵向滚动兜底；`env` 提供 `viewportClass`（`xs/sm/md/lg`，主依据）、`pane`
+  （`main/side/single`）、`textScale`、`minWidth/minHeight`；`layoutClass` 仅兼容保留。
+  副屏是固定 360–460px 窄栏（默认 420），始终 `viewportClass == xs`；固定分区页不叠右栏标题栏，
+  右栏操作经 `PaneShellScope` 注入页头。页头固定由宿主 `PluginPageShell` 提供：
   主页面左侧返回箭头（脚本页先退页面栈再退出）、右侧重新加载、`Esc` 等价返回；
   对话框/弹层宿主传 `useBackArrow: false` 保留关闭 `×`。插件不得自绘页头按钮。
   契约真源 `core/app_kit/lib/widgets/plugin_ui/plugin_page_size.dart` /

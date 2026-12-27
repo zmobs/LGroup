@@ -30,9 +30,10 @@ void main() {
     // 固定当前分区（应用）→ 右栏显示该分区，左栏回退到上一个分区。
     await tester.tap(find.text('固定当前分区'));
     await pumpFrames(tester);
-    final title = find.byKey(const ValueKey('dual-pane-title'));
-    expect(title, findsOneWidget);
-    expect(tester.widget<Text>(title).data, '应用');
+    // 固定分区页由页面自身页头承载（无双页头），右栏操作收进页头菜单。
+    expect(find.byKey(const ValueKey('dual-pane-title')), findsNothing);
+    expect(find.byKey(const ValueKey('pane-host-actions')), findsOneWidget);
+    expect(find.text('应用'), findsWidgets);
 
     // 侧栏对应项显示固定图标且不可点。
     expect(find.byKey(const ValueKey('nav-pinned-apps')), findsOneWidget);
@@ -46,8 +47,11 @@ void main() {
         .first;
     expect(tester.widget<InkWell>(pinnedInk).onTap, isNull);
 
-    // 取消固定：右栏回到空态，侧栏恢复可点，双屏保持开启。
-    await tester.tap(find.byTooltip('取消固定'));
+    // 取消固定：从页头「右栏操作」菜单点「取消固定」→ 右栏回到空态，双屏保持开启。
+    await tester.tap(find.byKey(const ValueKey('pane-host-actions')));
+    await tester.pump();
+    await pumpFrames(tester);
+    await tester.tap(find.text('取消固定'));
     await pumpFrames(tester);
     expect(find.byKey(const ValueKey('dual-pane-empty')), findsOneWidget);
     expect(find.byKey(const ValueKey('nav-pinned-apps')), findsNothing);

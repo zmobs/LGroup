@@ -414,20 +414,23 @@
 
 ### 4.8 页面响应式环境
 
-插件页面运行在主分栏内，宿主按分栏自身可用宽度注入响应式 `env`，规则见 `doc/ui-conventions.md` §1.4：
+插件页面运行在宿主分栏内，宿主按分栏自身可用视窗注入响应式 `env`，规则见 `doc/ui-conventions.md` §1.4 与 [`plugin-page-shell-spec.md`](./plugin-page-shell-spec.md)：
 
 | 字段 | 取值 | 用法 |
 | --- | --- | --- |
-| `env.layoutClass` | `compact` / `medium` / `expanded` | 档位切换节点：`{"visibleIf": {"path": "env.layoutClass", "equals": "compact"}}` |
-| `env.compact` | `layoutClass == compact`（仪表盘卡片保留槽位紧凑口径） | 兼容旧条件；新用法优先 `env.layoutClass` |
-| `env.width` / `env.height` / `env.sizeClass` | 分栏或槽位的逻辑像素尺寸 / 槽位空间档位 `xs`–`lg` | 细粒度阈值（如 `gte: 240`）；卡片以 `env.sizeClass` 为主 |
+| `env.viewportClass` | `xs` / `sm` / `md` / `lg` | **页面推荐主依据**：`{"visibleIf": {"path": "env.viewportClass", "equals": "xs"}}` |
+| `env.pane` | `main` / `side` / `single` | 仅做有意的副屏差异（如副屏只读摘要）；常规适配不要依赖它 |
+| `env.width` / `env.height` | 有效视窗逻辑像素（不低于最小保证） | 细粒度阈值 |
+| `env.textScale` | 1.0–1.5 | 配合最小高度估算文字占用 |
+| `env.minWidth` / `env.minHeight` | 360 × 480（高度随字号缩放） | 宿主保证的最小视窗 |
+| `env.layoutClass` / `env.compact` | `compact` / `medium` / `expanded`；`compact == true` | **仅兼容旧插件保留输出**，新代码不要再用 |
 
-插件主页面另有最小视窗契约与统一页头（返回、重新加载、`Esc`、360 × 480 保证与
-`env.viewportClass/minWidth/minHeight`），见 [`plugin-page-shell-spec.md`](./plugin-page-shell-spec.md)。
+仪表盘卡片另用 `env.sizeClass` 与槽位类型 `env.compact`，见 §4.7 与 [`dashboard-card-size-contract.md`](./dashboard-card-size-contract.md)。
 
+- 副屏（`env.pane == "side"`）是固定 360–460px 的窄栏，始终为 `viewportClass == xs`；主屏按常规档位响应。
 - 分栏尺寸变化时宿主会刷新 `env` 并重渲染插件树，**不要缓存旧宽度**或假设窗口尺寸不变。
-- 窄栏（`compact`）下不要把关键内容藏在并排第二栏：改为单列、折叠次要信息进 `tooltip`，或直接用 `visibleIf` 切换紧凑节点。
-- 窄栏内不要写死过宽的固定宽度或横向并排的长文本；插件没有任意 CSS/布局能力，只能通过白名单组件与 `env.layoutClass` 组合适配。
+- 窄栏（`xs`）下不要把关键内容藏在并排第二栏：改为单列、折叠次要信息进 `tooltip`，或用 `visibleIf` 切换紧凑节点。
+- 窄栏内不要写死过宽的固定宽度或横向并排的长文本；插件没有任意 CSS/布局能力，只能通过白名单组件与 `env.viewportClass` / `env.sizeClass` 组合适配。
 
 ---
 

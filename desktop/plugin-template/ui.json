@@ -12,6 +12,30 @@
       },
       {
         "type": "row",
+        "gap": "sm",
+        "children": [
+          {
+            "type": "text",
+            "text": "窄视窗（副屏 / xs）提示：内容收成单列",
+            "tone": "secondary",
+            "visibleIf": { "path": "env.viewportClass", "equals": "xs" }
+          },
+          {
+            "type": "text",
+            "text": "宽视窗提示：可并排展示更多内容",
+            "tone": "secondary",
+            "visibleIf": {
+              "any": [
+                { "path": "env.viewportClass", "equals": "sm" },
+                { "path": "env.viewportClass", "equals": "md" },
+                { "path": "env.viewportClass", "equals": "lg" }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "type": "row",
         "justify": "end",
         "children": [
           {

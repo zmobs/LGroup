@@ -40,9 +40,10 @@
 | `env.textScale` | 系统字号缩放比（1.0–1.5） | 和宿主一致地估算文字高度 |
 | `env.minWidth` | 240 | 宿主保证的最小宽度 |
 | `env.minHeight` | 140 × 当前字号缩放 | 宿主保证的最小高度 |
-| `env.sizeClass` | `xs` / `sm` / `md` / `lg` | 推荐优先使用的空间档位 |
-| `env.compact` | 顶部槽/紧凑壳为 `true`，页面为 `false` | 兼容旧卡片分支，不建议作为新适配主依据 |
-| `env.layoutClass` | `compact` / `medium` / `expanded` | 分栏档位（整栏宽度），不是槽位档位 |
+| `env.sizeClass` | `xs` / `sm` / `md` / `lg` | **推荐主依据**：槽位空间档位 |
+| `env.compact` | 顶部槽/紧凑壳为 `true`，页面为 `false` | 仅表示槽位类型；旧卡片分支兼容保留，不建议作为新适配主依据 |
+| `env.pane` | `main` / `side` / `single` | 分栏角色；仅用于确实需要主/副屏不同形态的场景 |
+| `env.layoutClass` | `compact` / `medium` / `expanded` | **兼容旧字段**：取祖先分栏档位（整栏宽度），不是槽位档位；新卡片不要用 |
 | `env.brightness` / `env.surface*` / `env.onSurface*` | 主题语义色 | 配色 |
 
 ### `sizeClass` 判定
@@ -90,7 +91,7 @@
 - 内容超出槽位高度时：
   - Release：显示可见滚动条，不再静默裁切；
   - Debug：额外显示右下角溢出角标（`unfold_more`）并写 `AppLogger.warn('Dashboard', ...)`。
-- 卡片动作参数里同样会带 `width/height/textScale/sizeClass/minWidth/minHeight`。
+- 卡片动作参数里同样会带 `width/height/textScale/sizeClass/pane/minWidth/minHeight`。
 - 宿主动作：`dashboard.refresh`、`dashboard.open_settings` 无需写进 `manifest.uses`。
 
 ## 6. 相关代码与测试
