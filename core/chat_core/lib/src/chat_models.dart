@@ -676,6 +676,7 @@ ChatDeviceKind _parseDeviceKind(Object? value) {
 class ChatCapabilityAction {
   const ChatCapabilityAction({
     required this.id,
+    this.label = '',
     this.description = '',
     this.parameters = const <String, dynamic>{},
     this.remoteSession = false,
@@ -684,6 +685,7 @@ class ChatCapabilityAction {
   });
 
   final String id;
+  final String label;
   final String description;
 
   /// 与执行端子动作一致的 JSON Schema（`type: object`）。
@@ -720,6 +722,13 @@ class ChatCapabilityAction {
 
   bool get hasParameters => properties.isNotEmpty;
 
+  /// 动作是否满足「远程应用会话」的全部资格。
+  bool get isSessionEligible =>
+      remoteSession &&
+      sessionResume &&
+      projectDirectory &&
+      required.contains('instruction');
+
   static ChatCapabilityAction? tryParse(Object? value) {
     if (value is! Map) {
       return null;
@@ -733,6 +742,7 @@ class ChatCapabilityAction {
     final parameters = map['parameters'];
     return ChatCapabilityAction(
       id: id,
+      label: map['label'] is String ? map['label'] as String : '',
       description: description is String ? description : '',
       parameters: parameters is Map
           ? Map<String, dynamic>.from(parameters)
@@ -740,6 +750,129 @@ class ChatCapabilityAction {
       remoteSession: map['remoteSession'] == true,
       sessionResume: map['sessionResume'] == true,
       projectDirectory: map['projectDirectory'] == true,
+    );
+  }
+}
+
+/// 设备上报的单个应用投影：状态 + 原因 + 动作清单（`app.invoke.apps[]`）。
+class ChatCapabilityApp {
+  const ChatCapabilityApp({
+    required this.appId,
+    this.name = '',
+    this.kind = 'ordinary',
+    this.status = 'notInstalled',
+    this.detail = '',
+    this.installedPath = '',
+    this.actions = const <ChatCapabilityAction>[],
+  });
+
+  final String appId;
+  final String name;
+  final String kind;
+
+  /// `ready / disabledByAccount / notInstalled / unsupportedPlatform / notSmart / noSessionAction`。
+  final String status;
+  final String detail;
+  final String installedPath;
+  final List<ChatCapabilityAction> actions;
+
+  bool get isSmart => kind == 'smart';
+  bool get isReady => status == 'ready';
+
+  /// 可进入「新建远程应用会话」的动作：仅就绪应用里的合格动作。
+  List<ChatCapabilityAction> get sessionActions => <ChatCapabilityAction>[
+    if (isReady)
+      for (final action in actions)
+        if (action.isSessionEligible) action,
+  ];
+
+  static ChatCapabilityApp? tryParse(Object? value) {
+    if (value is! Map) {
+      return null;
+    }
+    final map = Map<String, dynamic>.from(value);
+    final appId = map['appId'];
+    if (appId is! String || appId.trim().isEmpty) {
+      return null;
+    }
+    final actions = <ChatCapabilityAction>[];
+    final rawActions = map['actions'];
+    if (rawActions is List) {
+      for (final item in rawActions) {
+        final action = ChatCapabilityAction.tryParse(item);
+        if (action != null) {
+          actions.add(action);
+        }
+      }
+    }
+    return ChatCapabilityApp(
+      appId: appId.trim(),
+      name: map['name'] is String ? map['name'] as String : '',
+      kind: map['kind'] is String ? map['kind'] as String : 'ordinary',
+      status: map['status'] is String
+          ? map['status'] as String
+          : 'notInstalled',
+      detail: map['detail'] is String ? map['detail'] as String : '',
+      installedPath: map['installedPath'] is String
+          ? map['installedPath'] as String
+          : '',
+      actions: actions,
+    );
+  }
+}
+
+/// 默认对话兜底引擎：不属于 `apps` 里的智能应用，独立展示与选择。
+class ChatCapabilityFallbackEngine {
+  const ChatCapabilityFallbackEngine({
+    this.appId = 'dialog',
+    this.actionId = 'dialog.dispatch',
+    this.label = '默认对话',
+    this.description = '',
+    this.parameters = const <String, dynamic>{},
+    this.enabled = true,
+  });
+
+  final String appId;
+  final String actionId;
+  final String label;
+  final String description;
+  final Map<String, dynamic> parameters;
+  final bool enabled;
+
+  ChatCapabilityAction get action => ChatCapabilityAction(
+    id: actionId,
+    label: label,
+    description: description,
+    parameters: parameters,
+    remoteSession: true,
+    sessionResume: true,
+    projectDirectory: true,
+  );
+
+  static ChatCapabilityFallbackEngine? tryParse(Object? value) {
+    if (value is! Map) {
+      return null;
+    }
+    final map = Map<String, dynamic>.from(value);
+    final appId = map['appId'] is String ? (map['appId'] as String).trim() : '';
+    final actionId = map['actionId'] is String
+        ? (map['actionId'] as String).trim()
+        : '';
+    if (appId.isEmpty || actionId.isEmpty) {
+      return null;
+    }
+    final parameters = map['parameters'];
+    return ChatCapabilityFallbackEngine(
+      appId: appId,
+      actionId: actionId,
+      label: map['label'] is String ? map['label'] as String : '默认对话',
+      description: map['description'] is String
+          ? map['description'] as String
+          : '',
+      parameters: parameters is Map
+          ? Map<String, dynamic>.from(parameters)
+          : const <String, dynamic>{},
+      enabled: map['enabled'] == true,
     );
   }
 }
@@ -755,6 +888,10 @@ class ChatCapabilitySpec {
     this.risk = 'standard',
     this.parameters = const <String, dynamic>{},
     this.actions = const <ChatCapabilityAction>[],
+    this.apps = const <ChatCapabilityApp>[],
+    this.fallbackEngine,
+    this.reportVersion = 0,
+    this.reportedAt = 0,
     this.platforms = const <String>[],
   });
 
@@ -772,7 +909,41 @@ class ChatCapabilitySpec {
   /// 元动作下面的子动作清单；普通动作没有子动作，为空。
   final List<ChatCapabilityAction> actions;
 
+  /// `app.invoke` 的层级应用投影（reportVersion >= 2）。
+  final List<ChatCapabilityApp> apps;
+
+  /// 默认对话兜底引擎；仅设备开启时非空。
+  final ChatCapabilityFallbackEngine? fallbackEngine;
+
+  /// 投影协议版本；0 表示未上报投影。
+  final int reportVersion;
+
+  /// 设备生成投影的时间戳（毫秒）。
+  final int reportedAt;
+
   bool get hasActions => actions.isNotEmpty;
+
+  /// 是否携带了 v2 应用投影。
+  bool get hasAppProjection => reportVersion >= 2 || apps.isNotEmpty;
+
+  ChatCapabilityApp? appById(String appId) {
+    final id = appId.trim();
+    for (final app in apps) {
+      if (app.appId == id) {
+        return app;
+      }
+    }
+    return null;
+  }
+
+  /// 可作为远程应用会话的目标应用：智能、就绪且有合格动作。
+  List<ChatCapabilityApp> get readySessionApps => <ChatCapabilityApp>[
+    for (final app in apps)
+      if (app.isSmart && app.sessionActions.isNotEmpty) app,
+  ];
+
+  bool get hasReadySessionEngine =>
+      readySessionApps.isNotEmpty || (fallbackEngine?.enabled ?? false);
 
   /// 按子动作 id 取元数据；不是元动作或没上报时返回 null。
   ChatCapabilityAction? actionFor(String id) {
@@ -839,6 +1010,26 @@ class ChatCapabilitySpec {
         }
       }
     }
+    final apps = <ChatCapabilityApp>[];
+    final rawApps = map['apps'];
+    if (rawApps is List) {
+      for (final item in rawApps) {
+        final app = ChatCapabilityApp.tryParse(item);
+        if (app != null) {
+          apps.add(app);
+        }
+      }
+    }
+    final rawReportVersion = map['reportVersion'];
+    final reportVersion = rawReportVersion is num
+        ? rawReportVersion.toInt()
+        : (rawReportVersion is String
+              ? int.tryParse(rawReportVersion) ?? 0
+              : 0);
+    final rawReportedAt = map['reportedAt'];
+    final reportedAt = rawReportedAt is num
+        ? rawReportedAt.toInt()
+        : (rawReportedAt is String ? int.tryParse(rawReportedAt) ?? 0 : 0);
     return ChatCapabilitySpec(
       id: id,
       description: description is String ? description : '',
@@ -848,6 +1039,12 @@ class ChatCapabilitySpec {
           ? Map<String, dynamic>.from(parameters)
           : const <String, dynamic>{},
       actions: actions,
+      apps: apps,
+      fallbackEngine: ChatCapabilityFallbackEngine.tryParse(
+        map['fallbackEngine'],
+      ),
+      reportVersion: reportVersion,
+      reportedAt: reportedAt,
       platforms: <String>[
         for (final raw
             in rawPlatforms is List ? rawPlatforms : const <Object?>[])
@@ -2071,6 +2268,13 @@ final class ChatProgressBody extends ChatMessageBody {
   String get groupKey => 'progress';
 }
 
+/// 自己发出的消息的送达状态。
+///
+/// - [sending]：已乐观插入、等待服务端确认（旧字段 `pending` 的语义）。
+/// - [failed]：本次发送被拒绝 / 超时 / 断线未确认，可点「重试」复用同一 id 重发。
+/// - [sent]：已被服务端广播或 `message_ack` 确认（历史与别人的消息都是此状态）。
+enum ChatMessageSendState { sending, failed, sent }
+
 /// 消息信封：只保留所有类型共有的字段，正文由 [body] 单一承载。
 class ChatMessage {
   factory ChatMessage({
@@ -2085,6 +2289,8 @@ class ChatMessage {
     int? seq,
     bool recalled = false,
     bool pending = false,
+    ChatMessageSendState? sendState,
+    String? sendError,
     ChatBotConfirm? confirm,
     ChatMessageCard? card,
   }) {
@@ -2096,7 +2302,10 @@ class ChatMessage {
       topicId: topicId,
       seq: seq,
       recalled: recalled,
-      pending: pending,
+      sendState:
+          sendState ??
+          (pending ? ChatMessageSendState.sending : ChatMessageSendState.sent),
+      sendError: sendError,
       body: ChatMessageBody.fromWire(
         kind: kind,
         text: text,
@@ -2118,6 +2327,8 @@ class ChatMessage {
     int? seq,
     bool recalled = false,
     bool pending = false,
+    ChatMessageSendState? sendState,
+    String? sendError,
   }) {
     return ChatMessage._(
       id: id,
@@ -2127,7 +2338,10 @@ class ChatMessage {
       topicId: topicId,
       seq: seq,
       recalled: recalled,
-      pending: pending,
+      sendState:
+          sendState ??
+          (pending ? ChatMessageSendState.sending : ChatMessageSendState.sent),
+      sendError: sendError,
       body: body,
     );
   }
@@ -2141,7 +2355,8 @@ class ChatMessage {
     this.topicId,
     this.seq,
     this.recalled = false,
-    this.pending = false,
+    this.sendState = ChatMessageSendState.sent,
+    this.sendError,
   });
 
   /// 换正文不换信封；进度卡更新时保留首次出现的位置与时间。
@@ -2153,8 +2368,28 @@ class ChatMessage {
     topicId: topicId,
     seq: seq,
     recalled: recalled,
-    pending: pending,
+    sendState: sendState,
+    sendError: sendError,
     body: next,
+  );
+
+  /// 只改发送状态（以及服务端确认后补上的 seq / topicId），保留位置与时间。
+  ChatMessage withSendState(
+    ChatMessageSendState state, {
+    String? sendError,
+    int? seq,
+    String? topicId,
+  }) => ChatMessage._(
+    id: id,
+    room: room,
+    from: from,
+    createdAt: createdAt,
+    topicId: topicId ?? this.topicId,
+    seq: seq ?? this.seq,
+    recalled: recalled,
+    sendState: state,
+    sendError: state == ChatMessageSendState.failed ? sendError : null,
+    body: body,
   );
 
   final String id;
@@ -2175,8 +2410,22 @@ class ChatMessage {
   /// 界面渲染成「xxx 撤回了一条消息」。缺省（旧记录）视为未撤回。
   final bool recalled;
 
+  /// 自己发出消息的送达状态；历史消息、别人的消息恒为 [ChatMessageSendState.sent]。
+  final ChatMessageSendState sendState;
+
+  /// 发送失败的原因（仅 [sendState] 为 failed 时非空）。
+  final String? sendError;
+
   /// 乐观插入：消息已发到本地但尚未收到服务端确认广播。为 true 时气泡半透明显示。
-  final bool pending;
+  ///
+  /// 兼容旧字段：等价于 `sendState == ChatMessageSendState.sending`。
+  bool get pending => sendState == ChatMessageSendState.sending;
+
+  /// 发送失败：保留气泡并允许复用同一 id 重试。
+  bool get failed => sendState == ChatMessageSendState.failed;
+
+  /// 是否还没被服务端确认（发送中或发送失败）。
+  bool get isUnconfirmed => sendState != ChatMessageSendState.sent;
 
   /// 线协议语义；展示逻辑不要读这个字段，改读 [body]。
   ChatMessageKind get kind => body.wireKind;
@@ -2214,6 +2463,17 @@ class ChatMessage {
     final room = map['room'];
     final createdAt = map['createdAt'];
     final seq = map['seq'];
+    final rawState = map['sendState'];
+    final sendState = switch (rawState) {
+      'sending' => ChatMessageSendState.sending,
+      'failed' => ChatMessageSendState.failed,
+      'sent' => ChatMessageSendState.sent,
+      _ =>
+        map['pending'] == true
+            ? ChatMessageSendState.sending
+            : ChatMessageSendState.sent,
+    };
+    final rawError = map['sendError'];
     return ChatMessage._(
       id: id,
       room: room is String ? room : '',
@@ -2224,7 +2484,8 @@ class ChatMessage {
       topicId: _optionalString(map['topicId']),
       seq: seq is num ? seq.toInt() : null,
       recalled: map['recalled'] == true,
-      pending: map['pending'] == true,
+      sendState: sendState,
+      sendError: rawError is String && rawError.isNotEmpty ? rawError : null,
       body: ChatMessageBody.tryParse(map),
     );
   }

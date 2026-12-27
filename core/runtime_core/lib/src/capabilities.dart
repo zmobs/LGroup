@@ -92,6 +92,7 @@ class AgentCapability {
     this.risk = 'standard',
     this.parameters = const <String, dynamic>{},
     this.actions = const <Map<String, dynamic>>[],
+    this.specExtras = const <String, dynamic>{},
     this.platforms = const <String>{},
   });
 
@@ -128,6 +129,10 @@ class AgentCapability {
   /// 元动作（如 `app.invoke`）下面的子动作清单，随 auth 帧上报。
   final List<Map<String, dynamic>> actions;
 
+  /// 额外随 spec 上报的协议字段（例如 `app.invoke` 的应用投影：`apps` /
+  /// `fallbackEngine` / `reportVersion` / `reportedAt`）。
+  final Map<String, dynamic> specExtras;
+
   /// 与主力端 `BotCapabilities.specs` 同构：id / description / write / risk / parameters。
   Map<String, dynamic> get spec => <String, dynamic>{
     'id': canonicalCapabilityId(id),
@@ -137,6 +142,7 @@ class AgentCapability {
     'parameters': parameters,
     if (platforms.isNotEmpty) 'platforms': platforms.toList()..sort(),
     if (actions.isNotEmpty) 'actions': actions,
+    ...specExtras,
   };
 }
 

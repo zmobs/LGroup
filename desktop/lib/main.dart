@@ -301,6 +301,32 @@ Future<void> _bootstrap(List<String> args) async {
   final appManager = AppManagerService(paths.dataDirectory);
   Iterable<ManagedApp> catalogProvider() =>
       AppCatalogRegistry.current?.subscribedApps ?? const <ManagedApp>[];
+
+  /// 上报投影用的完整应用目录（含未订阅应用，输出 disabledByAccount 状态）。
+  Iterable<ManagedApp> reportCatalogProvider() {
+    final store = AppCatalogRegistry.current;
+    if (store == null) {
+      return const <ManagedApp>[];
+    }
+    return <ManagedApp>[
+      for (final definition in store.libraryLatest) managedAppView(definition),
+    ];
+  }
+
+  /// 账号显式停用的应用：完整目录里未被订阅的应用。
+  Set<String>? disabledAppsProvider() {
+    final store = AppCatalogRegistry.current;
+    if (store == null) {
+      return null;
+    }
+    final subscribed = <String>{for (final app in store.subscribedApps) app.id};
+    return <String>{
+      for (final definition in store.libraryLatest)
+        if (!subscribed.contains(definition.id)) definition.id,
+    };
+  }
+
+  final appInstallStatuses = <String, AppInstallStatus>{};
   final appInvocation = AppInvocationService(
     appManager,
     catalogProvider: catalogProvider,
@@ -367,6 +393,7 @@ Future<void> _bootstrap(List<String> args) async {
       appManager: manager,
       appInvocation: invocation,
       appCatalogProvider: catalogProvider,
+      installStatusCache: appInstallStatuses,
       capabilities: BotCapabilities(
         dataDirectory: targetPaths.dataDirectory,
         capabilitySettings: BotCapabilitySettings.instance,
@@ -375,6 +402,9 @@ Future<void> _bootstrap(List<String> args) async {
         backupServiceProvider: () => autoBackup.backupService,
         appInvocation: invocation,
         appCatalogProvider: catalogProvider,
+        appReportCatalogProvider: reportCatalogProvider,
+        disabledAppsProvider: disabledAppsProvider,
+        installStatusesProvider: () => appInstallStatuses,
       ),
       writePolicy: BotWritePolicy.instance,
       dataQueryRegistry: registry,

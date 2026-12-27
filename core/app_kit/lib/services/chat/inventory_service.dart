@@ -236,10 +236,16 @@ class CloudInventory {
   final List<CloudPlugin> plugins;
   final DateTime? fetchedAt;
 
-  /// 已启用的应用 id；执行端按它收口远程调用白名单。
+  /// 已启用的应用 id。
   Set<String> get enabledAppIds => <String>{
     for (final app in apps)
       if (app.enabled) app.id,
+  };
+
+  /// 显式停用的应用 id；缺省（清单里没有该行）= 启用。
+  Set<String> get disabledAppIds => <String>{
+    for (final app in apps)
+      if (!app.enabled) app.id,
   };
 
   CloudApp? appById(String id) {

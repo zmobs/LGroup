@@ -1388,34 +1388,35 @@ void main() {
     }
   });
 
-  test('app.invoke 子动作按可对话优先排序，服务端 12 条截断不挤掉智能应用', () async {
+  test('app.invoke 上报 v2 应用投影：每个应用带 status 与动作清单', () async {
     final capabilities = build(settings: await appInvokeEnabled());
     final appInvoke = capabilities.specs.firstWhere(
       (item) => item['id'] == 'app.invoke',
     );
-    final actions = (appInvoke['actions'] as List).cast<Map>();
-    bool hasInstruction(Map action) {
-      final parameters = action['parameters'];
-      final required = parameters is Map ? parameters['required'] : null;
-      return required is List && required.contains('instruction');
-    }
-
-    final dialogueIds = <String>[
-      for (final action in actions)
-        if (hasInstruction(action)) '${action['id']}',
-    ];
-    expect(dialogueIds, isNotEmpty);
-    expect(
-      actions.take(dialogueIds.length).map((item) => item['id']).toList(),
-      dialogueIds,
-    );
-    expect(
-      actions.take(12).map((item) => item['id']).toList(),
-      containsAll(dialogueIds),
-    );
+    expect(appInvoke['reportVersion'], 2);
+    final apps = (appInvoke['apps'] as List).cast<Map>();
+    final appIds = <String>[for (final app in apps) '${app['appId']}'];
+    expect(appIds, contains('workbuddy'));
+    expect(appIds, contains('opencode'));
+    final workbuddy = apps.firstWhere((app) => app['appId'] == 'workbuddy');
+    expect(workbuddy['kind'], 'smart');
+    expect(<String>[
+      'ready',
+      'disabledByAccount',
+      'notInstalled',
+      'unsupportedPlatform',
+      'notSmart',
+      'noSessionAction',
+    ], contains(workbuddy['status']));
+    final actions = (workbuddy['actions'] as List).cast<Map>();
+    expect(actions.map((item) => item['id']), contains('workbuddy.run'));
+    // 描述索引仍包含全部可对话动作的必填项。
+    final description = '${appInvoke['description']}';
+    expect(description, contains('workbuddy.run'));
+    expect(description, contains('instruction'));
   });
 
-  test('默认对话子动作始终上报且排在最前，不受订阅清单过滤', () async {
+  test('默认对话作为 fallbackEngine 上报，不混进 apps 列表', () async {
     final capabilities = build(
       settings: await appInvokeEnabled(),
       appCatalogProvider: () => const <ManagedApp>[],
@@ -1423,13 +1424,15 @@ void main() {
     final appInvoke = capabilities.specs.firstWhere(
       (item) => item['id'] == 'app.invoke',
     );
-    final actions = (appInvoke['actions'] as List).cast<Map>();
-    expect(actions.first['id'], 'dialog.dispatch');
-    final dialog = actions.first;
-    expect(dialog['remoteSession'], isTrue);
-    expect(dialog['sessionResume'], isTrue);
-    expect(dialog['projectDirectory'], isTrue);
-    expect((dialog['parameters'] as Map)['required'], <String>['instruction']);
+    final fallback = appInvoke['fallbackEngine'] as Map;
+    expect(fallback['appId'], 'dialog');
+    expect(fallback['actionId'], 'dialog.dispatch');
+    expect(fallback['enabled'], isTrue);
+    expect((fallback['parameters'] as Map)['required'], <String>[
+      'instruction',
+    ]);
+    final apps = (appInvoke['apps'] as List?)?.cast<Map>() ?? const <Map>[];
+    expect(apps.map((app) => app['appId']), isNot(contains('dialog')));
   });
 
   test('默认对话按已订阅智能应用择优执行，无引擎时返回 noDialogEngine', () async {
@@ -1456,10 +1459,12 @@ void main() {
       }, service),
     ) as Map;
     expect(decoded['ok'], isTrue);
-    expect(
-      <String>['opencode', 'workbuddy', 'qodercn', 'traecli'],
-      contains(decoded['app']),
-    );
+    expect(<String>[
+      'opencode',
+      'workbuddy',
+      'qodercn',
+      'traecli',
+    ], contains(decoded['app']));
 
     final emptyCatalogTool = build(
       settings: await appInvokeEnabled(),
@@ -1479,46 +1484,47 @@ void main() {
     expect(noEngine['engines'], <String>[]);
   });
 
-  test('dialog.defaultEngine.enabled=false 时不上报也不执行默认对话，forceAll 也尊重', () async {
-    final settings = BotCapabilitySettings(forceAll: true);
-    await settings.setEnabled('app.invoke', true);
-    await settings.setEnabled(
-      BotCapabilitySettings.dialogDefaultEngineKey,
-      false,
-    );
-    expect(settings.dialogDefaultEngineEnabled, isFalse);
+  test(
+    'dialog.defaultEngine.enabled=false 时不上报也不执行默认对话，forceAll 也尊重',
+    () async {
+      final settings = BotCapabilitySettings(forceAll: true);
+      await settings.setEnabled('app.invoke', true);
+      await settings.setEnabled(
+        BotCapabilitySettings.dialogDefaultEngineKey,
+        false,
+      );
+      expect(settings.dialogDefaultEngineEnabled, isFalse);
 
-    final capabilities = build(
-      settings: settings,
-      appInvocation: invocationService(),
-      appCatalogProvider: () => const <ManagedApp>[],
-    );
-    final appInvoke = capabilities.specs.firstWhere(
-      (item) => item['id'] == 'app.invoke',
-    );
-    final actions = ((appInvoke['actions'] as List?) ?? const <dynamic>[])
-        .cast<Map>();
-    expect(actions.map((item) => item['id']), isNot(contains('dialog.dispatch')));
-    final properties = (appInvoke['parameters'] as Map)['properties'] as Map;
-    expect((properties['app'] as Map)['enum'], isNot(contains('dialog')));
-    expect(
-      (properties['action'] as Map)['enum'],
-      isNot(contains('dialog.dispatch')),
-    );
+      final capabilities = build(
+        settings: settings,
+        appInvocation: invocationService(),
+        appCatalogProvider: () => const <ManagedApp>[],
+      );
+      final appInvoke = capabilities.specs.firstWhere(
+        (item) => item['id'] == 'app.invoke',
+      );
+      expect(appInvoke['fallbackEngine'], isNull);
+      final properties = (appInvoke['parameters'] as Map)['properties'] as Map;
+      expect((properties['app'] as Map)['enum'], isNot(contains('dialog')));
+      expect(
+        (properties['action'] as Map)['enum'],
+        isNot(contains('dialog.dispatch')),
+      );
 
-    final tool = capabilities
-        .toolsFor(appInvokeBot(), requesterId: 'term_win')
-        .single;
-    final result = jsonDecode(
-      await tool.execute(<String, dynamic>{
-        'app': 'dialog',
-        'action': 'dialog.dispatch',
-        'args': <String, dynamic>{'instruction': '总结当前工程'},
-      }, service),
-    ) as Map;
-    expect(result['ok'], isFalse);
-    expect(result['reason'], 'disabled');
-  });
+      final tool = capabilities
+          .toolsFor(appInvokeBot(), requesterId: 'term_win')
+          .single;
+      final result = jsonDecode(
+        await tool.execute(<String, dynamic>{
+          'app': 'dialog',
+          'action': 'dialog.dispatch',
+          'args': <String, dynamic>{'instruction': '总结当前工程'},
+        }, service),
+      ) as Map;
+      expect(result['ok'], isFalse);
+      expect(result['reason'], 'disabled');
+    },
+  );
 
   test('app.invoke 与 plugin.invoke 上报子动作清单，参数仍以 Schema 为准', () async {
     final settings = BotCapabilitySettings();
@@ -1529,20 +1535,25 @@ void main() {
     final appInvoke = capabilities.specs.firstWhere(
       (item) => item['id'] == 'app.invoke',
     );
-    final actions = (appInvoke['actions'] as List).cast<Map>();
-    expect(actions.map((item) => item['id']), contains('workbuddy.run'));
-    final workbuddy = actions.firstWhere(
+    final apps = (appInvoke['apps'] as List).cast<Map>();
+    final workbuddyApp = apps.firstWhere((app) => app['appId'] == 'workbuddy');
+    final workbuddyActions = (workbuddyApp['actions'] as List).cast<Map>();
+    final workbuddy = workbuddyActions.firstWhere(
       (item) => item['id'] == 'workbuddy.run',
     );
     expect((workbuddy['parameters'] as Map)['required'], <String>[
       'instruction',
     ]);
 
-    // 子动作要能原样穿过协议模型，解析提示词才看得到必填项。
+    // 投影要能原样穿过协议模型，解析提示词才看得到必填项。
     final parsed = ChatCapabilitySpec.tryParse(appInvoke);
-    expect(parsed?.actionFor('workbuddy.run')?.required, <String>[
-      'instruction',
-    ]);
+    final parsedApp = parsed?.appById('workbuddy');
+    expect(parsed?.hasAppProjection, isTrue);
+    final parsedAction = parsedApp?.actions.firstWhere(
+      (item) => item.id == 'workbuddy.run',
+    );
+    expect(parsedAction?.required, <String>['instruction']);
+    expect(parsedAction?.isSessionEligible, isTrue);
 
     final pluginInvoke = capabilities.specs.firstWhere(
       (item) => item['id'] == 'plugin.invoke',
@@ -1586,8 +1597,12 @@ void main() {
       (item) => item['id'] == 'app.invoke',
     );
     final description = '${spec['description']}';
-    final actions = (spec['actions'] as List).cast<Map>();
-    final actionIds = actions.map((item) => item['id']).toList();
+    final apps = (spec['apps'] as List).cast<Map>();
+    final actionIds = <String>[
+      for (final app in apps)
+        for (final action in (app['actions'] as List? ?? const <dynamic>[]))
+          '${(action as Map)['id']}',
+    ];
     expect(actionIds, isNot(contains('workbuddy.run')));
     expect(actionIds, contains('opencode.run'));
     expect(description, isNot(contains('workbuddy.run')));

@@ -178,13 +178,49 @@ List<ChatCapabilitySpec> dialogueCarrierSpecsOf(ChatDeviceStatus device) {
   return specs;
 }
 
-/// 列出某个设备上报的、可进入远程应用会话的动作。
-List<ChatCapabilityAction> remoteAppSessionActionsOf(ChatDeviceStatus device) {
-  return <ChatCapabilityAction>[
+/// 设备上报的应用投影（`app.invoke.apps[]`）；没有投影时为空。
+List<ChatCapabilityApp> projectedAppsOf(ChatDeviceStatus device) {
+  return <ChatCapabilityApp>[
     for (final spec in dialogueCarrierSpecsOf(device))
-      for (final action in spec.actions)
-        if (isRemoteAppSessionAction(action)) action,
+      if (spec.hasAppProjection) ...spec.apps,
   ];
+}
+
+/// 设备是否携带 v2 应用投影。
+bool hasAppProjectionOf(ChatDeviceStatus device) =>
+    dialogueCarrierSpecsOf(device).any((spec) => spec.hasAppProjection);
+
+/// 就绪的远程应用会话目标应用（智能、ready、且有合格动作）。
+List<ChatCapabilityApp> readySessionAppsOf(ChatDeviceStatus device) {
+  return <ChatCapabilityApp>[
+    for (final app in projectedAppsOf(device))
+      if (app.isSmart && app.sessionActions.isNotEmpty) app,
+  ];
+}
+
+/// 列出某个设备上报的、可进入远程应用会话的动作。
+///
+/// v2 投影只认 `status == ready` 的应用里的合格动作；无投影的老形状（测试夹具）
+/// 仍按扁平 `actions` 判定，便于单测不重写夹具。
+List<ChatCapabilityAction> remoteAppSessionActionsOf(ChatDeviceStatus device) {
+  final actions = <ChatCapabilityAction>[];
+  for (final spec in dialogueCarrierSpecsOf(device)) {
+    if (spec.hasAppProjection) {
+      for (final app in spec.apps) {
+        if (!app.isSmart || !app.isReady) {
+          continue;
+        }
+        actions.addAll(app.sessionActions);
+      }
+      continue;
+    }
+    for (final action in spec.actions) {
+      if (isRemoteAppSessionAction(action)) {
+        actions.add(action);
+      }
+    }
+  }
+  return actions;
 }
 
 /// 判定一台设备能否承接远程应用会话；[device] 为空表示房间里没有它的能力快照。
@@ -213,8 +249,18 @@ ComplexTaskReadinessInfo complexTaskReadinessOf(
           : ComplexTaskReadiness.appInvokeOff,
     );
   }
+  final hasProjection = carrierSpecs.any((spec) => spec.hasAppProjection);
   final actions = <ChatCapabilityAction>[
-    for (final spec in carrierSpecs) ...spec.actions,
+    if (hasProjection)
+      for (final spec in carrierSpecs)
+        if (spec.hasAppProjection) ...<ChatCapabilityAction>[
+          for (final app in spec.apps) ...app.actions,
+          if (spec.fallbackEngine != null && spec.fallbackEngine!.enabled)
+            spec.fallbackEngine!.action,
+        ] else
+          ...spec.actions
+    else
+      for (final spec in carrierSpecs) ...spec.actions,
   ];
   final instructionActions = <ChatCapabilityAction>[
     for (final action in actions)
@@ -222,20 +268,28 @@ ComplexTaskReadinessInfo complexTaskReadinessOf(
   ];
 
   /// 诊断计数随每个判定结果一起返回，供界面展开「无可对话动作」等原因。
-  ComplexTaskReadinessInfo info(ComplexTaskReadiness readiness) =>
+  ComplexTaskReadinessInfo buildReadinessInfo(ComplexTaskReadiness readiness) =>
       ComplexTaskReadinessInfo(
         readiness,
         reportedActionCount: actions.length,
         dialogueActionCount: instructionActions.length,
         hasDialogEngine: hasDialogEngine,
       );
+  if (hasProjection) {
+    final fallbackEnabled = carrierSpecs.any(
+      (spec) => spec.fallbackEngine?.enabled == true,
+    );
+    if (readySessionAppsOf(device).isNotEmpty || fallbackEnabled) {
+      return buildReadinessInfo(ComplexTaskReadiness.ready);
+    }
+  }
 
   if (actions.isEmpty) {
-    return info(ComplexTaskReadiness.actionSpecsMissing);
+    return buildReadinessInfo(ComplexTaskReadiness.actionSpecsMissing);
   }
   if (instructionActions.isEmpty) {
     // 显式关闭默认对话子动作时给出专属原因，不要退回笼统的「无可对话动作」。
-    return info(
+    return buildReadinessInfo(
       device.dialogDefaultEngineEnabled
           ? ComplexTaskReadiness.instructionMissing
           : ComplexTaskReadiness.dialogDisabled,
@@ -246,19 +300,19 @@ ComplexTaskReadinessInfo complexTaskReadinessOf(
       if (action.remoteSession) action,
   ];
   if (remoteActions.isEmpty) {
-    return info(ComplexTaskReadiness.remoteSessionMissing);
+    return buildReadinessInfo(ComplexTaskReadiness.remoteSessionMissing);
   }
   final resumeActions = <ChatCapabilityAction>[
     for (final action in remoteActions)
       if (action.sessionResume) action,
   ];
   if (resumeActions.isEmpty) {
-    return info(ComplexTaskReadiness.sessionResumeMissing);
+    return buildReadinessInfo(ComplexTaskReadiness.sessionResumeMissing);
   }
   for (final action in resumeActions) {
     if (action.projectDirectory) {
-      return info(ComplexTaskReadiness.ready);
+      return buildReadinessInfo(ComplexTaskReadiness.ready);
     }
   }
-  return info(ComplexTaskReadiness.projectDirectoryMissing);
+  return buildReadinessInfo(ComplexTaskReadiness.projectDirectoryMissing);
 }

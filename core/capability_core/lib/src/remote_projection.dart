@@ -30,6 +30,8 @@ RemoteCapabilityProjection projectCapabilitiesForRemote(
   Map<String, List<Map<String, dynamic>>> actionsByCapability =
       const <String, List<Map<String, dynamic>>>{},
   Map<String, String> descriptionsByCapability = const <String, String>{},
+  Map<String, Map<String, dynamic>> extrasByCapability =
+      const <String, Map<String, dynamic>>{},
 }) {
   final capabilities = <String>[];
   final writeCapabilities = <String>[];
@@ -52,6 +54,7 @@ RemoteCapabilityProjection projectCapabilitiesForRemote(
       'parameters': spec.parameters,
       'platforms': spec.platforms.toList()..sort(),
       if (subActions != null && subActions.isNotEmpty) 'actions': subActions,
+      ...?extrasByCapability[id],
     });
   }
   return RemoteCapabilityProjection(

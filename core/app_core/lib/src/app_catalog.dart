@@ -110,12 +110,10 @@ abstract final class AppCatalog {
       }
     }
     for (final raw in spec.detectPaths) {
-      final path = _expandPath(raw);
-      if (path.isEmpty) {
-        continue;
-      }
-      if (File(path).existsSync() || Directory(path).existsSync()) {
-        return AppInstallStatus(installed: true, location: path);
+      for (final path in _expandDetectCandidates(raw)) {
+        if (File(path).existsSync() || Directory(path).existsSync()) {
+          return AppInstallStatus(installed: true, location: path);
+        }
       }
     }
     if (app.pathCommand.isNotEmpty) {
@@ -150,13 +148,11 @@ abstract final class AppCatalog {
     final key = platform ?? platformKey;
     final spec = key == null ? null : app.specFor(key);
     for (final raw in spec?.detectPaths ?? const <String>[]) {
-      final path = _expandPath(raw);
-      if (path.isEmpty) {
-        continue;
-      }
-      final resolved = await _executableAt(path, app.name);
-      if (resolved != null) {
-        return resolved;
+      for (final path in _expandDetectCandidates(raw)) {
+        final resolved = await _executableAt(path, app.name);
+        if (resolved != null) {
+          return resolved;
+        }
       }
     }
     if (app.pathCommand.isNotEmpty) {
@@ -213,12 +209,10 @@ abstract final class AppCatalog {
     AppPlatformSpec spec,
   ) async {
     for (final raw in spec.detectPaths) {
-      final path = _expandPath(raw);
-      if (path.isEmpty) {
-        continue;
-      }
-      if (File(path).existsSync() || Directory(path).existsSync()) {
-        return path;
+      for (final path in _expandDetectCandidates(raw)) {
+        if (File(path).existsSync() || Directory(path).existsSync()) {
+          return path;
+        }
       }
     }
     if (app.pathCommand.isNotEmpty) {
@@ -349,6 +343,70 @@ abstract final class AppCatalog {
 
   /// 展开 `%VAR%` 与 `~`；扩展不了的变量保留原样（随后探测自然失败）。
   static String expandPath(String raw) => _expandPath(raw);
+
+  /// 把一条探测路径展开成候选绝对路径：支持 `versions\*\WorkBuddy-app.exe`
+  /// 这类版本子目录通配（WorkBuddy 实际安装位置会带版本号子目录）。
+  static List<String> _expandDetectCandidates(String raw) {
+    final expanded = _expandPath(raw);
+    if (expanded.isEmpty) {
+      return const <String>[];
+    }
+    if (!expanded.contains('*')) {
+      return <String>[expanded];
+    }
+    final segments = p.split(expanded);
+    final wildcardIndex = segments.indexWhere((part) => part.contains('*'));
+    if (wildcardIndex < 0) {
+      return <String>[expanded];
+    }
+    String root;
+    if (wildcardIndex == 0) {
+      root = Directory.current.path;
+    } else {
+      root = p.joinAll(segments.take(wildcardIndex));
+      if (Platform.isWindows && root.endsWith(r'\') && root.length == 3) {
+        // 盘符根（D:\）直接作为可列举目录。
+      } else if (Platform.isWindows && RegExp(r'^[A-Za-z]:$').hasMatch(root)) {
+        root = '$root\\';
+      }
+    }
+    var candidates = <String>[root];
+    for (var index = wildcardIndex; index < segments.length; index++) {
+      final segment = segments[index];
+      final next = <String>[];
+      for (final base in candidates) {
+        final dir = Directory(base);
+        if (!dir.existsSync()) {
+          continue;
+        }
+        if (!segment.contains('*')) {
+          final joined = p.join(base, segment);
+          if (File(joined).existsSync() || Directory(joined).existsSync()) {
+            next.add(joined);
+          }
+          continue;
+        }
+        final regex = RegExp(
+          '^${RegExp.escape(segment).replaceAll(r'\*', '.*')}\$',
+          caseSensitive: false,
+        );
+        try {
+          for (final entity in dir.listSync(followLinks: false)) {
+            if (regex.hasMatch(p.basename(entity.path))) {
+              next.add(entity.path);
+            }
+          }
+        } catch (_) {
+          // 无权限/瞬态错误按未命中处理。
+        }
+      }
+      candidates = next;
+      if (candidates.isEmpty) {
+        break;
+      }
+    }
+    return candidates;
+  }
 
   static String _expandPath(String raw) {
     var value = raw.trim();

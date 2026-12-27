@@ -108,6 +108,9 @@ class BotCapabilities {
     this._appInvocation,
     AppRegistry? appRegistry,
     Iterable<ManagedApp> Function()? appCatalogProvider,
+    Iterable<ManagedApp> Function()? appReportCatalogProvider,
+    Set<String>? Function()? disabledAppsProvider,
+    Map<String, AppInstallStatus> Function()? installStatusesProvider,
     GitHubRepoService? githubRepos,
     PluginActionRegistry? pluginActions,
     PluginHostEligibility? pluginHostEligibility,
@@ -137,6 +140,14 @@ class BotCapabilities {
        // 目录只有一份数据源：调用方注入应用中心已订阅的应用视图。
        // 没有注入时视为「本机没有可用应用」，不再退回手写契约目录。
        _appCatalogProvider = appCatalogProvider ?? (() => const <ManagedApp>[]),
+       _appReportCatalogProvider =
+           appReportCatalogProvider ??
+           appCatalogProvider ??
+           (() => const <ManagedApp>[]),
+       _disabledAppsProvider = disabledAppsProvider ?? (() => null),
+       _installStatusesProvider =
+           installStatusesProvider ??
+           (() => const <String, AppInstallStatus>{}),
        _appRegistry = appRegistry ?? AppRegistry(),
        _notifier =
            notifier ??
@@ -379,10 +390,12 @@ class BotCapabilities {
         toolName: 'app_invoke',
         write: true,
         scriptable: false,
-        platforms: _sortedPlatforms(_botApps.supportedPlatforms),
-        description: _buildAppInvokeDescription(),
-        parameters: _appInvokeParameters(),
-        subActions: () => _appInvokeActions(),
+        platforms: _sortedPlatforms(_reportApps.supportedPlatforms),
+        description: '',
+        parameters: const <String, dynamic>{},
+        descriptionBuilder: _buildAppInvokeDescription,
+        parametersBuilder: _appInvokeParameters,
+        specExtrasBuilder: () => _buildAppReport().toSpecExtras(),
         execute: _invokeApp,
       ),
       'app.open': _BotAction(
@@ -531,11 +544,24 @@ class BotCapabilities {
 
   /// 机器人可见的应用白名单：由应用中心已订阅列表 + [AppRegistry] 过滤。
   final Iterable<ManagedApp> Function() _appCatalogProvider;
+
+  /// 上报投影用的完整应用目录（含未订阅应用，用于输出 `disabledByAccount`）。
+  final Iterable<ManagedApp> Function() _appReportCatalogProvider;
+
+  /// 账号显式停用的应用 id；缺省 = 全部启用。
+  final Set<String>? Function() _disabledAppsProvider;
+
+  /// 本机安装探测缓存（id → 结果）；为空时按已安装处理。
+  final Map<String, AppInstallStatus> Function() _installStatusesProvider;
   final AppRegistry _appRegistry;
 
   /// 每次调用按当前订阅重新构建，订阅/取消后无需重建能力注册表。
   BotAppCatalog get _botApps =>
       BotAppCatalog(apps: _appCatalogProvider(), registry: _appRegistry);
+
+  /// 上报投影的应用目录：完整目录（含未订阅应用），个人定义遮挡仍排除。
+  BotAppCatalog get _reportApps =>
+      BotAppCatalog(apps: _appReportCatalogProvider(), registry: _appRegistry);
 
   /// `app.open` 的可启动应用同样受订阅与个人定义遮蔽约束。
   List<ManagedApp> get _launchableApps =>
@@ -632,6 +658,8 @@ class BotCapabilities {
             platforms: action.platforms.toSet(),
             actions:
                 action.subActions?.call() ?? const <Map<String, dynamic>>[],
+            specExtras:
+                action.specExtrasBuilder?.call() ?? const <String, dynamic>{},
             // 分发时内核优先用 runWithContext；这里只是缺少上下文时的兜底。
             run: (_) async => throw const CapabilityException('这条能力需要任务上下文'),
             runWithContext: (args, context) => executeAction(
@@ -921,36 +949,20 @@ class BotCapabilities {
   /// app.invoke 上报的是「本机可执行」的子动作；Windows 主终端不应把
   /// Linux 专属的 server-manager 混进模型提示词，Linux 分身也不该上报
   /// Windows/macOS 应用。平台键由 [AppCatalog.platformKey] 提供。
-  List<ManagedApp> _invokeAppsForCurrentPlatform() {
-    final platformId = currentTerminalPlatform()?.id;
-    return <ManagedApp>[
-      for (final app in _botApps.apps)
-        if (platformId == null ||
-            app.supportedPlatforms.isEmpty ||
-            app.supportedPlatforms.contains(platformId))
-          app,
-    ];
+  /// 当前设备应用投影：状态判定与动作清单一律来自共享生成器。
+  AppCapabilityReport _buildAppReport() {
+    final platformId = currentTerminalPlatform()?.id ?? '';
+    return buildAppCapabilityReportFromStatuses(
+      catalog: _reportApps.apps,
+      platform: platformId,
+      disabledAppIds: _disabledAppsProvider(),
+      dialogEnabled: dialogDefaultEngineEnabled,
+      installStatuses: _installStatusesProvider(),
+    );
   }
 
-  String _buildAppInvokeDescription() {
-    final lines = <String>[
-      // 索引与上报的 actions 同序（可对话优先），压缩前缀与空括号以适配 240 字预算。
-      '应用动作必填参数：${_compactActionIndex(_appInvokeActions())}',
-      '在本机调用一个已注册的外部应用动作。只能传 app + action + args，'
-          '不能传路径或任意命令行；每次执行前必须由本机用户确认。'
-          '应用未安装时返回 notInstalled，不会自动安装。',
-      '可用动作（action 参数必须属于对应的 app）：',
-    ];
-    for (final app in _invokeAppsForCurrentPlatform()) {
-      for (final spec in app.invokes) {
-        lines.add(
-          '- ${spec.id}（${app.name}）：${spec.description} '
-          '参数：${jsonEncode(spec.parameters)}',
-        );
-      }
-    }
-    return lines.join('\n');
-  }
+  String _buildAppInvokeDescription() =>
+      buildAppInvokeDescription(_buildAppReport());
 
   /// `app.invoke` 的子动作清单：由动态注册表过滤后的应用目录生成，随能力上报。
   ///
@@ -966,75 +978,9 @@ class BotCapabilities {
   static const String dialogAppId = 'dialog';
   static const String dialogDispatchActionId = 'dialog.dispatch';
 
-  static Map<String, dynamic> _dialogDispatchAction() => <String, dynamic>{
-    'id': dialogDispatchActionId,
-    'description':
-        '默认对话：按账号已启用的智能应用择优执行自然语言指令；'
-        '未启用对话引擎时返回 noDialogEngine 与可选引擎清单。',
-    'parameters': <String, dynamic>{
-      'type': 'object',
-      'properties': <String, dynamic>{
-        'instruction': <String, dynamic>{
-          'type': 'string',
-          'description': '要执行的自然语言指令',
-        },
-        'engine': <String, dynamic>{
-          'type': 'string',
-          'description': '可选：指定智能应用 id',
-        },
-      },
-      'required': <String>['instruction'],
-    },
-    'remoteSession': true,
-    'sessionResume': true,
-    'projectDirectory': true,
-  };
-
   /// 默认对话回滚开关（方案 §9）：关闭时不上报、不执行 `dialog.dispatch`。
   bool get dialogDefaultEngineEnabled =>
       _capabilitySettings.dialogDefaultEngineEnabled;
-
-  List<Map<String, dynamic>> _appInvokeActions() {
-    return _prioritizeDialogueActions(<Map<String, dynamic>>[
-      if (dialogDefaultEngineEnabled) _dialogDispatchAction(),
-      for (final app in _invokeAppsForCurrentPlatform())
-        for (final spec in app.invokes)
-          <String, dynamic>{
-            'id': spec.id,
-            'description': '${app.name} · ${spec.label}：${spec.description}',
-            'parameters': spec.parameters,
-            'remoteSession':
-                app.kind.supportsSatelliteDialog && spec.remoteSession,
-            'sessionResume':
-                app.kind.supportsSatelliteDialog && spec.supportsSessionResume,
-            'projectDirectory':
-                app.kind.supportsSatelliteDialog &&
-                spec.supportsProjectDirectory,
-          },
-    ]);
-  }
-
-  /// 服务端按上报顺序截断子动作（上限 12 条）：可对话动作优先，
-  /// 其次声明了 `remoteSession` 的动作，同优先级保持目录原顺序。
-  static List<Map<String, dynamic>> _prioritizeDialogueActions(
-    List<Map<String, dynamic>> actions,
-  ) {
-    int priorityOf(Map<String, dynamic> action) {
-      final parameters = action['parameters'];
-      final required = parameters is Map ? parameters['required'] : null;
-      if (required is List && required.contains('instruction')) return 0;
-      if (action['remoteSession'] == true) return 1;
-      return 2;
-    }
-
-    final order = <int>[for (var i = 0; i < actions.length; i++) i];
-    order.sort((a, b) {
-      final pa = priorityOf(actions[a]);
-      final pb = priorityOf(actions[b]);
-      return pa != pb ? pa.compareTo(pb) : a.compareTo(b);
-    });
-    return <Map<String, dynamic>>[for (final index in order) actions[index]];
-  }
 
   /// 「必填参数 → 动作」紧凑索引：同必填项的动作合并声明，无必填项直接列名。
   /// 确保必填项与动作 id 都落在服务端 240 字描述预算内（新增默认对话动作后更紧）。
@@ -1067,35 +1013,8 @@ class BotCapabilities {
     ].join(',');
   }
 
-  Map<String, dynamic> _appInvokeParameters() {
-    return <String, dynamic>{
-      'type': 'object',
-      'properties': <String, dynamic>{
-        'app': <String, dynamic>{
-          'type': 'string',
-          'enum': <String>[
-            if (dialogDefaultEngineEnabled) dialogAppId,
-            for (final app in _invokeAppsForCurrentPlatform()) app.id,
-          ],
-          'description': '要调用的应用 id，见工具说明中的可用动作',
-        },
-        'action': <String, dynamic>{
-          'type': 'string',
-          'enum': <String>[
-            if (dialogDefaultEngineEnabled) dialogDispatchActionId,
-            for (final app in _invokeAppsForCurrentPlatform())
-              for (final spec in app.invokes) spec.id,
-          ],
-          'description': '动作 id，必须属于上面选的 app',
-        },
-        'args': <String, dynamic>{
-          'type': 'object',
-          'description': '按工具说明中该动作的参数定义填写；无参数时省略',
-        },
-      },
-      'required': <String>['app', 'action'],
-    };
-  }
+  Map<String, dynamic> _appInvokeParameters() =>
+      buildAppInvokeParameters(_buildAppReport());
 
   /// `app.open` 的说明由应用目录里 launchable 的条目生成。
   String _buildAppOpenDescription() {
@@ -1610,9 +1529,13 @@ class BotCapabilities {
       });
     }
     final requestedEngine = '${inner['engine'] ?? ''}'.trim();
+    final report = _buildAppReport();
     final engines = <ManagedApp>[
-      for (final app in _invokeAppsForCurrentPlatform())
-        if (app.kind.supportsSatelliteDialog && app.invokes.isNotEmpty) app,
+      for (final app in _reportApps.apps)
+        if (app.kind.supportsSatelliteDialog &&
+            app.invokes.isNotEmpty &&
+            report.appById(app.id)?.status != AppReportStatus.disabledByAccount)
+          app,
     ];
     final availableEngines = <String>[for (final app in engines) app.id];
     ManagedApp? chosen;
@@ -3532,6 +3455,7 @@ class _BotAction {
     this.write = false,
     this.scriptable = true,
     this.subActions,
+    this.specExtrasBuilder,
     this.platforms = _desktopPlatforms,
   });
 
@@ -3553,6 +3477,9 @@ class _BotAction {
   /// 元动作下面的子动作清单（id / 说明 / 参数 Schema），惰性求值：插件动作
   /// 依赖当前终端角色与平台，必须取上报那一刻的可用集合。
   final List<Map<String, dynamic>> Function()? subActions;
+
+  /// 额外随 spec 上报的协议字段（例如 `app.invoke` 的应用投影 extras）。
+  final Map<String, dynamic> Function()? specExtrasBuilder;
 
   /// 支持的终端平台 id；空列表表示不限制平台。
   final List<String> platforms;

@@ -58,10 +58,10 @@ class AppConfigSyncService {
     unawaited(_syncOne(appId));
   }
 
-  /// 全量对齐：目录里声明了调用动作的应用全部按当前配置上传一次。
+  /// 全量对齐：只为「本机已配置」的应用上传 enabled=true。
   ///
-  /// 应用数量很少（当前 3 个），不必维护差异表；这样也能把旧配置补传上去，
-  /// 并让清空配置的应用自动变成 disabled。
+  /// 账号启用语义是「缺省 = 启用」：未配置的应用不再上传 enabled=false，
+  /// 否则会把旧版遗留的粘滞停用态重新写回账号（WorkBuddy 曾因此被静默禁用）。
   Future<void> syncAll() async {
     if (_disposed) {
       return;
@@ -74,10 +74,10 @@ class AppConfigSyncService {
       _appCatalogProvider(),
     );
     for (final app in _appCatalogProvider()) {
-      if (app.invokes.isEmpty) {
+      if (app.invokes.isEmpty || !configured.contains(app.id)) {
         continue;
       }
-      await _put(credentials, app.id, configured.contains(app.id));
+      await _put(credentials, app.id, true);
     }
   }
 
@@ -93,7 +93,10 @@ class AppConfigSyncService {
     final configured = await _manager.configuredInvokableAppIds(
       _appCatalogProvider(),
     );
-    await _put(credentials, app.id, configured.contains(app.id));
+    if (!configured.contains(app.id)) {
+      return;
+    }
+    await _put(credentials, app.id, true);
   }
 
   Future<ChatCredentials?> _credentials() async {

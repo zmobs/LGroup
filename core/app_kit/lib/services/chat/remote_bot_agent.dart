@@ -89,6 +89,9 @@ class RemoteBotAgent {
     AppManagerService? appManager,
     AppInvocationService? appInvocation,
     Iterable<ManagedApp> Function()? appCatalogProvider,
+
+    /// 安装探测缓存（id → 结果）：与 BotCapabilities 的投影生成器共用。
+    Map<String, AppInstallStatus>? installStatusCache,
     LlmService? llm,
     Future<LlmConfig?> Function()? configLoader,
 
@@ -117,6 +120,7 @@ class RemoteBotAgent {
        skills = AppSkillService(dataDirectory: dataDirectory),
        _store = ChatCredentialsStore(dataDirectory),
        _appCatalogProvider = appCatalogProvider ?? (() => const <ManagedApp>[]),
+       _installStatuses = installStatusCache ?? <String, AppInstallStatus>{},
        _rustdeskIdService = RustdeskIdService(
          dataDirectory,
          apps: appManager,
@@ -181,6 +185,9 @@ class RemoteBotAgent {
   /// 本机 RustDesk ID 探测器；上报值本身存在 [_rustdeskId]。
   final RustdeskIdService _rustdeskIdService;
   final Iterable<ManagedApp> Function() _appCatalogProvider;
+
+  /// 本机安装态缓存：`_refreshAppStatuses` 填充，能力投影直接消费。
+  final Map<String, AppInstallStatus> _installStatuses;
   late final BotCapabilities _capabilities;
   final BotWritePolicy _writePolicy;
   final LlmService? _llm;
@@ -1220,28 +1227,29 @@ class RemoteBotAgent {
     } catch (error) {
       sourceApps.add('读取失败:$error');
     }
-    final actionParts = <String>[];
+    final projectionParts = <String>[];
     for (final spec in specs) {
       if ('${spec['id'] ?? ''}' != 'app.invoke') {
         continue;
       }
-      final rawActions = spec['actions'];
-      if (rawActions is! List) {
+      final rawApps = spec['apps'];
+      if (rawApps is! List) {
         continue;
       }
-      for (final item in rawActions) {
+      for (final item in rawApps) {
         if (item is! Map) {
           continue;
         }
-        final parameters = item['parameters'];
-        final required = parameters is Map ? parameters['required'] : null;
-        actionParts.add(
-          '${item['id']}'
-          '[instruction=${required is List && required.contains('instruction')}'
-          ',remoteSession=${item['remoteSession'] == true}'
-          ',sessionResume=${item['sessionResume'] == true}'
-          ',projectDirectory=${item['projectDirectory'] == true}]',
+        final detail = '${item['detail'] ?? ''}';
+        projectionParts.add(
+          '${item['appId'] ?? item['id'] ?? '?'}'
+          '(${item['status'] ?? '?'}'
+          '${detail.isEmpty ? '' : ':$detail'})',
         );
+      }
+      final fallback = spec['fallbackEngine'];
+      if (fallback is Map) {
+        projectionParts.add('dialog(fallback:${fallback['enabled'] == true})');
       }
     }
     final appParts = <String>[
@@ -1256,7 +1264,7 @@ class RemoteBotAgent {
           'dialogDefaultEngine=${_capabilities.dialogDefaultEngineEnabled} '
           'capabilities=$actionIds '
           '订阅应用=$sourceApps '
-          'appInvokeActions=[${actionParts.join('; ')}] '
+          '投影=[${projectionParts.join('; ')}] '
           'apps=[${appParts.join('; ')}]',
     );
   }
@@ -1266,6 +1274,7 @@ class RemoteBotAgent {
     final platform = AppCatalog.platformKey;
     if (platform == null) {
       _appStatuses = const <Map<String, Object?>>[];
+      _installStatuses.clear();
       return;
     }
     final snapshot = <Map<String, Object?>>[];
@@ -1274,6 +1283,7 @@ class RemoteBotAgent {
         continue;
       }
       final status = await AppCatalog.detect(app, platform: platform);
+      _installStatuses[app.id] = status;
       snapshot.add(<String, Object?>{
         'id': app.id,
         'installed': status.installed,
@@ -1343,10 +1353,7 @@ class RemoteBotAgent {
     }
     final project = service.projectById(projectId);
     if (project == null) {
-      AppLogger.instance.warn(
-        'RemoteBot',
-        '自动下载工程失败：账号清单里没有 $projectId',
-      );
+      AppLogger.instance.warn('RemoteBot', '自动下载工程失败：账号清单里没有 $projectId');
       return '';
     }
     final remote = normalizeGitRemoteUrl(project.remoteUrl);
@@ -1380,11 +1387,12 @@ class RemoteBotAgent {
         }
       } else {
         await root.create(recursive: true);
-        final result = await Process.run(
-          'git',
-          <String>['clone', '--', project.remoteUrl, target],
-          runInShell: Platform.isWindows,
-        ).timeout(const Duration(minutes: 10));
+        final result = await Process.run('git', <String>[
+          'clone',
+          '--',
+          project.remoteUrl,
+          target,
+        ], runInShell: Platform.isWindows).timeout(const Duration(minutes: 10));
         if (result.exitCode != 0) {
           AppLogger.instance.warn(
             'RemoteBot',

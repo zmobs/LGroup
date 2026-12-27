@@ -1093,6 +1093,11 @@ class _ChatPageState extends State<ChatPage> {
     }
     // 发送目标就是当前所在的群；默认群不带主题。
     final sentId = service.sendText(text);
+    if (sentId == null) {
+      // 没连上 / 被本地拦截：保留输入框内容并明确提示，不能静默清空让人以为发出去了。
+      context.showAppError('消息没有发出：当前未连接到云端，请稍后重试');
+      return;
+    }
     _messageController.clear();
     if (_topicQuery != null) {
       setState(() => _topicQuery = null);
@@ -1105,12 +1110,10 @@ class _ChatPageState extends State<ChatPage> {
     }
     // 多行输入框里回车还可能被平台当成换行塞回来，下一次变化时把这条空行吃掉。
     _ignoreNextBlankInput = true;
-    if (sentId != null) {
-      // 自己发消息时无论当时在看哪段历史，都回到最新一条：
-      // 否则刚发出去的内容可能停在可视区外，看起来像“没发出去”。
-      _jumpToLatest();
-      _maybeTriggerBots(service, text, sentId);
-    }
+    // 自己发消息时无论当时在看哪段历史，都回到最新一条：
+    // 否则刚发出去的内容可能停在可视区外，看起来像“没发出去”。
+    _jumpToLatest();
+    _maybeTriggerBots(service, text, sentId);
   }
 
   /// 自己发出的消息命中 `@机器人名` 时，在本机异步跑一次机器人流程。
@@ -3575,6 +3578,9 @@ class _ChatPageState extends State<ChatPage> {
                         : null,
                     onDownload: (file) => unawaited(_download(file)),
                     onRecall: service.recallMessage,
+                    onRetry: isSelf && message.failed
+                        ? () => service.retryMessage(message.id)
+                        : null,
                     isRecalling: service.isRecalling(message.id),
                     onRollback: runId == null
                         ? null
@@ -4709,6 +4715,7 @@ class _MessageBubble extends StatefulWidget {
     required this.onOpenVideo,
     required this.onDownload,
     required this.onRecall,
+    this.onRetry,
     this.isRecalling = false,
     this.readCount = 0,
     this.onTapRead,
@@ -4744,6 +4751,9 @@ class _MessageBubble extends StatefulWidget {
   /// 撤回入口回调，收到目标消息 id。是否真的允许撤回由服务端判定。
   final ValueChanged<String> onRecall;
 
+  /// 发送失败消息的「重试」入口；为 null 时不显示重试按钮。
+  final VoidCallback? onRetry;
+
   /// 该消息正在等待服务端确认撤回。
   final bool isRecalling;
 
@@ -4767,9 +4777,11 @@ class _MessageBubbleState extends State<_MessageBubble> {
 
   bool _hovering = false;
 
-  /// 只有自己的、未撤回、非 pending、且仍在窗口内的消息才显示撤回入口。
+  /// 只有自己的、未撤回、已确认送达、且仍在窗口内的消息才显示撤回入口。
   bool get _canRecall {
-    if (!widget.isSelf || widget.message.recalled || widget.message.pending) {
+    if (!widget.isSelf ||
+        widget.message.recalled ||
+        widget.message.isUnconfirmed) {
       return false;
     }
     final age = DateTime.now().difference(widget.message.createdAt);
@@ -4818,7 +4830,11 @@ class _MessageBubbleState extends State<_MessageBubble> {
         : scheme.surfaceContainerHigh.withValues(alpha: 0.6);
     final file = message.file;
     final showRecall = _canRecall && _hovering && !widget.isRecalling;
-    final bubbleOpacity = message.pending ? 0.6 : 1.0;
+    final bubbleOpacity = message.pending
+        ? 0.6
+        : message.failed
+        ? 0.78
+        : 1.0;
 
     return Padding(
       padding: EdgeInsets.symmetric(vertical: showHeader ? 4 : 1),
@@ -4901,6 +4917,52 @@ class _MessageBubbleState extends State<_MessageBubble> {
               ],
             ),
           ),
+          if (isSelf && message.pending)
+            Padding(
+              padding: const EdgeInsets.only(right: AppSpacing.xs, top: 2),
+              child: Text(
+                '发送中…',
+                style: AppTextStyles.caption(scheme),
+              ),
+            ),
+          if (isSelf && message.failed)
+            Padding(
+              padding: const EdgeInsets.only(right: AppSpacing.xs, top: 2),
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: AppSpacing.xs,
+                children: [
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: widget.maxBubbleWidth,
+                    ),
+                    child: Text(
+                      '发送失败：${message.sendError ?? '未知原因'}',
+                      style: TextStyle(
+                        fontSize: AppTextSizes.caption,
+                        color: scheme.error,
+                      ),
+                    ),
+                  ),
+                  if (widget.onRetry != null)
+                    TextButton(
+                      onPressed: widget.onRetry,
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        minimumSize: const Size(0, 24),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.xs,
+                        ),
+                        textStyle: const TextStyle(
+                          fontSize: AppTextSizes.caption,
+                        ),
+                      ),
+                      child: const Text('重试'),
+                    ),
+                ],
+              ),
+            ),
           if (widget.onRollback != null)
             Padding(
               padding: const EdgeInsets.only(left: AppSpacing.xs, top: 2),

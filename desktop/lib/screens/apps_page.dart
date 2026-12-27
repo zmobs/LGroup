@@ -69,8 +69,9 @@ class _AppsPageState extends State<AppsPage> {
     dataDirectory: _service.dataDirectory,
   );
 
-  /// 账号层启用清单：跨设备同步「允许调用哪些应用」。
-  Set<String> _cloudEnabledAppIds = const <String>{};
+  /// 账号层启用清单：缺省 = 启用，只有显式停用的应用在集合里。
+  Set<String> _cloudDisabledAppIds = const <String>{};
+  bool _cloudInventoryLoaded = false;
 
   List<AppEntryState> _entries = const <AppEntryState>[];
   List<AppAgentState> _agents = const <AppAgentState>[];
@@ -229,7 +230,8 @@ class _AppsPageState extends State<AppsPage> {
         _entries = List<AppEntryState>.unmodifiable(entries);
         _agents = List<AppAgentState>.unmodifiable(agents);
         _components = List<HostComponentStatus>.unmodifiable(components);
-        _cloudEnabledAppIds = inventory?.enabledAppIds ?? const <String>{};
+        _cloudDisabledAppIds = inventory?.disabledAppIds ?? const <String>{};
+        _cloudInventoryLoaded = inventory != null;
         _error = null;
         _loading = false;
         _refreshing = false;
@@ -535,7 +537,9 @@ class _AppsPageState extends State<AppsPage> {
         service: _service,
         catalog: widget.appCatalog,
         launchService: _launchService,
-        cloudEnabled: _cloudEnabledAppIds.contains(entry.definition.id),
+        cloudEnabled:
+            _cloudInventoryLoaded &&
+            !_cloudDisabledAppIds.contains(entry.definition.id),
         onChanged: _handleDetailChanged,
       ),
     );

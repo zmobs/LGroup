@@ -1453,6 +1453,7 @@ class _HomeShellState extends State<HomeShell> {
         onOpenAccount: () => unawaited(_openAccountDialog()),
         onOpenTerminalPlatforms: () =>
             unawaited(_selectSection(NavSectionId.terminalPlatforms)),
+        onOpenApps: () => unawaited(_selectSection(NavSectionId.apps)),
       ),
       NavSectionId.satelliteDialog => ChatPage(
         dataDirectory: _deps.dataDirectory,
@@ -1462,6 +1463,7 @@ class _HomeShellState extends State<HomeShell> {
         onOpenAccount: () => unawaited(_openAccountDialog()),
         onOpenTerminalPlatforms: () =>
             unawaited(_selectSection(NavSectionId.terminalPlatforms)),
+        onOpenApps: () => unawaited(_selectSection(NavSectionId.apps)),
         satelliteDialog: true,
       ),
       NavSectionId.cloudRooms =>

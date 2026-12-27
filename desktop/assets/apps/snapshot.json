@@ -836,6 +836,7 @@
         "windows": {
           "paths": [
             "%LOCALAPPDATA%\\Programs\\WorkBuddy\\WorkBuddy.exe",
+            "%LOCALAPPDATA%\\Programs\\WorkBuddy\\versions\\*\\WorkBuddy-app.exe",
             "%ProgramFiles%\\WorkBuddy\\WorkBuddy.exe",
             "%USERPROFILE%\\.workbuddy\\bin\\codebuddy.cmd",
             "%LOCALAPPDATA%\\Programs\\WorkBuddy\\bin\\codebuddy.cmd"
