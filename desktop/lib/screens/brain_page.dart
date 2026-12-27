@@ -13,6 +13,7 @@ import 'package:lgroup_app_kit/models/llm_agent.dart';
 import 'package:lgroup_app_kit/models/llm_config.dart';
 import 'package:lgroup_app_kit/models/llm_source.dart';
 import 'package:lgroup_app_kit/widgets/llm_source_dialog.dart';
+import 'package:lgroup_app_kit/widgets/pane_viewport.dart';
 
 import 'llm_trace_page.dart';
 
@@ -238,12 +239,14 @@ class _BrainPageState extends State<BrainPage> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final metrics = PaneViewport.metricsOf(context);
+    final compact = metrics.isCompact;
     return Scaffold(
       backgroundColor: scheme.surface,
       body: RefreshIndicator(
         onRefresh: _load,
         child: ListView(
-          padding: const EdgeInsets.all(AppSpacing.xl),
+          padding: EdgeInsets.all(compact ? AppSpacing.md : AppSpacing.xl),
           children: [
             Row(
               children: [
@@ -323,7 +326,8 @@ class _BrainPageState extends State<BrainPage> {
               LayoutBuilder(
                 builder: (context, constraints) {
                   const gap = AppSpacing.md;
-                  var columns = (constraints.maxWidth / 380).floor();
+                  final targetWidth = compact ? 240.0 : 380.0;
+                  var columns = (constraints.maxWidth / targetWidth).floor();
                   if (columns < 1) columns = 1;
                   if (columns > LlmAgentId.values.length) {
                     columns = LlmAgentId.values.length;

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:lgroup/screens/brain_page.dart';
 import 'package:lgroup_app_kit/data/app_config.dart';
 import 'package:lgroup_app_kit/models/llm_source.dart';
+import 'package:lgroup_app_kit/widgets/pane_viewport.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -40,7 +41,11 @@ void main() {
   Future<void> pumpBrainPage(WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: BrainPage(onRequestUnlock: () async => true)),
+        home: Scaffold(
+          body: PaneViewport(
+            child: BrainPage(onRequestUnlock: () async => true),
+          ),
+        ),
       ),
     );
     for (var i = 0; i < 30; i++) {
@@ -107,5 +112,28 @@ void main() {
     expect(find.textContaining('还没有代理源'), findsNothing);
     // 未绑定任何槽位时不显示绑定计数。
     expect(find.textContaining('已绑'), findsNothing);
+  });
+
+  testWidgets('智能代理在窄栏宽度下不溢出', (tester) async {
+    tester.view.physicalSize = const Size(380, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.runAsync(() async {
+      await AppConfig.instance.writeLlmSource(
+        const LlmSource(
+          id: 'src-narrow-1',
+          name: '窄栏代理源',
+          baseUrl: 'https://api.example.com/v1',
+          model: 'glm-5.3',
+        ),
+      );
+    });
+    await pumpBrainPage(tester);
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('智能代理'), findsOneWidget);
+    expect(find.text('窄栏代理源'), findsOneWidget);
+    expect(find.text('聊天理解'), findsOneWidget);
   });
 }
