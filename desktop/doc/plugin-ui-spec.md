@@ -189,7 +189,7 @@
 这一节是 DSL 布局的**契约**，改引擎行为前先读它。
 
 - **间距**：没写 `gap` 时按 `md`（12px）排布——官方插件包与第三方包都依赖这个
-  默认值。紧凑卡片（116px）里每一处间距都要算进高度预算，卡片应显式写更小
+  默认值。卡片槽位最小高度 140px 里每一处间距都要算进高度预算，卡片应显式写更小
   的 `gap`（例如 `xs`）。
 - **行内分配**：
   - 写了 `flex` 的子节点按权重瓜分剩余空间（`flex: 1` = 占满剩余部分）。
@@ -397,16 +397,16 @@
 数据看点复用同一份 `ui.json` 渲染 widget 卡片（见 [`dashboard-widget-host-plan.md`](./dashboard-widget-host-plan.md)），额外约束：
 
 - 根节点只允许 `column` / `row` / `section`；可用展示组件为 `text` / `status` / `progress` / `keyValue` / `divider` / `spacer`；需要操作时可用 `button`（图标按钮用 `compact`）。
-- 顶部紧凑槽位（`env.compact == true`）禁用 `repeater` / `list` / `image`；宿主槽位基准尺寸为页面 168px / 顶部 116px，并随系统字号缩放（1.0–1.5 倍）。窗口变窄时顶部槽位低于最小宽度（170px）会自动减少列数换行，页面卡片按可用宽度减少列数。
-- 卡片宿主把真实槽位尺寸注入 `env`：`env.width` / `env.height`（逻辑像素，含宿主内边距的卡片外壳尺寸）与 `env.textScale`（系统字号缩放比）；卡片 tick 动作的参数里也会带上这三个值。插件可用条件比较（如 `{"path":"env.width","gte":240}`）按宽度隐藏次要信息，或按 `env.height` 调整展示行数。
+- 顶部紧凑槽位（`env.compact == true`）禁用 `repeater` / `list` / `image`；宿主统一保证卡片最小槽位尺寸为 **240 × 140**（顶部实时面板与千里眼页面一致，高度随系统字号缩放 1.0–1.5 倍），卡片内边距统一为左右 12、上下 10（最小内容区约 216 × 120）。窗口变窄时顶部按 240 计算单行可放列数，放不下的按已选顺序尾部收起为 `+N` 提示格，不再压缩槽位；页面卡片按 240 基准减少列数。
+- 卡片宿主把真实槽位尺寸注入 `env`：`env.width` / `env.height`（逻辑像素，含宿主内边距的卡片外壳尺寸）、`env.textScale`（系统字号缩放比）、`env.sizeClass`（槽位空间档位：`xs` / `sm` / `md` / `lg`）、`env.minWidth` / `env.minHeight`（宿主保证的最小尺寸，`minHeight` 随字号缩放）；卡片 tick 动作的参数里也会带上这些值。插件可用条件比较（如 `{"path":"env.width","gte":300}`、`{"path":"env.sizeClass","equals":"xs"}`）在最小尺寸内降级隐藏次要信息，或按 `env.height` 调整展示行数；默认最小尺寸下必须能完整展示核心信息。
 - 指标绑定根为 `state.metrics.<指标 id 按 . 分段>.<字段>`，字段含 `value` / `text` / `unit` / `ratio` / `status` / `label` / `updatedAt`；单指标卡片可用 `state.metric`（面板第一个可用指标），刷新结果在 `state.result.{ok,message}`，面板信息在 `state.panel.{id,title,description}`。
 - 宿主动作：`dashboard.refresh`（刷新指标）、`dashboard.open_settings`（打开配置界面）；这两个动作不需要写进 `manifest.uses`，其余动作走插件自己的执行器。
 - `onLoad` 在卡片挂载时执行一次；快照变化时宿主只覆盖 `state.panel` / `state.metrics` / `state.metric` / `state.result`，动作写回的 `state` 字段保留。
 - 宿主不再为单个面板写 Dart 卡片；需要复杂外观时用通用组件组合，或在 `ui.json` 之外声明 `tick` 动作推送状态。
-- **高度预算**：槽位是定高的（顶部 116px / 页面 168px，随字号缩放），卡片内容应优先放进基准高度。
-  宿主会裁剪越界内容并改为纵向滚动兜底，但需要滚动才能看到的正文不算好的卡片设计，
-  应配合 `env.width` / `env.height` 精简内容或把详情放进 `tooltip`；卡片里不要绑定自由字号
-  （座右铭的卡片字号由宿主按槽位封顶：紧凑 16px / 页面 22px）。
+- **高度预算**：槽位统一为定高 140px（随字号缩放 1.0–1.5 倍），卡片内容应优先放进基准高度。
+  超出槽位时宿主会显示滚动条改为纵向滚动兜底（Debug 下另记日志并显示溢出角标），但需要滚动才能
+  看到的正文不算好的卡片设计，应配合 `env.width` / `env.height` / `env.sizeClass` 精简内容或把详情
+  放进 `tooltip`；卡片里不要绑定自由字号（座右铭的卡片字号由宿主按槽位封顶：紧凑 16px / 页面 22px）。
 - **配色**：卡片根节点可以声明 `background`，宿主会把它铺满整张卡（含宿主内边距）。
   底色请用 `env.surface` 派生：动作参数里宿主会带上 `surface` / `brightness`，
   主题切换时宿主会立刻重跑一次 tick 重新配色。
@@ -420,7 +420,7 @@
 | --- | --- | --- |
 | `env.layoutClass` | `compact` / `medium` / `expanded` | 档位切换节点：`{"visibleIf": {"path": "env.layoutClass", "equals": "compact"}}` |
 | `env.compact` | `layoutClass == compact`（仪表盘卡片保留槽位紧凑口径） | 兼容旧条件；新用法优先 `env.layoutClass` |
-| `env.width` / `env.height` | 分栏或槽位的逻辑像素尺寸 | 细粒度阈值（如 `gte: 240`） |
+| `env.width` / `env.height` / `env.sizeClass` | 分栏或槽位的逻辑像素尺寸 / 槽位空间档位 `xs`–`lg` | 细粒度阈值（如 `gte: 240`）；卡片以 `env.sizeClass` 为主 |
 
 - 分栏尺寸变化时宿主会刷新 `env` 并重渲染插件树，**不要缓存旧宽度**或假设窗口尺寸不变。
 - 窄栏（`compact`）下不要把关键内容藏在并排第二栏：改为单列、折叠次要信息进 `tooltip`，或直接用 `visibleIf` 切换紧凑节点。

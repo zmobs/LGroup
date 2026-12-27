@@ -181,11 +181,11 @@ void main() {
       const <String, Object?>{'compact': true},
     );
     final mottoState = (result.state['motto']! as Map).cast<String, Object?>();
-    // 紧凑槽位只有 108px：字号按槽位封顶，避免正文整块溢出卡片。
+    // 统一最小槽位 240x140：字号按槽位封顶，避免正文整块溢出卡片。
     expect(mottoState['fontSize'], 16);
 
     final document = builtinFallbackCard(MottoService.pluginId)!;
-    // 顶部紧凑槽位：240x108，宿主内边距 10/8。
+    // 顶部紧凑槽位：240x140，宿主统一内边距 12/10。
     final box = await _pump(
       tester,
       document: document,
@@ -195,8 +195,8 @@ void main() {
       },
       env: const <String, Object?>{'compact': true},
       width: 240,
-      height: 108,
-      hostPadding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+      height: 140,
+      hostPadding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
     );
 
     // 顶部槽位是定高的：内容再长也不能撑破卡片。
@@ -205,9 +205,9 @@ void main() {
     expect(motto.bottom, lessThanOrEqualTo(box.bottom));
 
     final button = tester.getRect(find.byType(IconButton));
-    // 编辑按钮贴在内容区右缘（宿主内边距 10 + 根节点内边距 8），
+    // 编辑按钮贴在内容区右缘（宿主内边距 12 + 根节点内边距 8），
     // 而不是卡片正中。
-    expect(button.right, closeTo(box.right - 18, 1.5));
+    expect(button.right, closeTo(box.right - 20, 1.5));
     expect(button.left, greaterThan(box.left + 240 / 2));
   });
 
@@ -232,7 +232,7 @@ void main() {
       },
       env: const <String, Object?>{'compact': false},
       width: 320,
-      height: 168,
+      height: 140,
       hostPadding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
     );
 
@@ -263,7 +263,7 @@ void main() {
       },
       env: const <String, Object?>{'compact': false},
       width: 320,
-      height: 168,
+      height: 140,
       hostPadding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
     );
 
@@ -310,8 +310,8 @@ void main() {
       },
       env: const <String, Object?>{'compact': true},
       width: 240,
-      height: 108,
-      hostPadding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+      height: 140,
+      hostPadding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
     );
 
     expect(tester.takeException(), isNull);

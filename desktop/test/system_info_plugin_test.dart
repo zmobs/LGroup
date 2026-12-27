@@ -162,7 +162,7 @@ void main() {
         home: Scaffold(
           body: SizedBox(
             width: 400,
-            height: 168,
+            height: 140,
             child: PluginUiRenderer(
               pluginId: 'com.dobuilder.system_info',
               controller: controller,
@@ -205,7 +205,7 @@ void main() {
         home: Scaffold(
           body: SizedBox(
             width: 400,
-            height: 108,
+            height: 140,
             child: PluginUiRenderer(
               pluginId: 'com.dobuilder.system_info',
               controller: controller,

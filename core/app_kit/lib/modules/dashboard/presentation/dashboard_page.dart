@@ -7,6 +7,7 @@ import '../../../../widgets/empty_state.dart';
 import '../../../../widgets/page_header.dart';
 import '../../../../widgets/pane_viewport.dart';
 import '../application/dashboard_service.dart';
+import '../domain/dashboard_card_size.dart';
 import '../domain/dashboard_panel.dart';
 import 'dashboard_card_registry.dart';
 import 'dashboard_card_ui.dart';
@@ -265,19 +266,19 @@ class _DashboardPageState extends State<DashboardPage> {
       children: [
         LayoutBuilder(
           builder: (context, constraints) {
-            // 窄栏固定单列，中等档位两列起步，宽屏按 290 基准排 3~4 列。
-            final targetWidth = metrics.isCompact
-                ? 240.0
-                : (metrics.isMedium ? 250.0 : 290.0);
-            var columns = (constraints.maxWidth / targetWidth).floor();
+            // 与顶部实时面板共用统一最小槽宽 240：窄栏固定单列，其余按
+            // 240 基准求最大可容纳列数（上限 4）。
+            final maxColumns = metrics.isCompact ? 1 : 4;
+            final gap = metrics.isCompact ? 8.0 : 10.0;
+            final targetWidth = DashboardCardSizeContract.minWidth;
+            var columns = ((constraints.maxWidth + gap) / (targetWidth + gap))
+                .floor();
             if (columns < 1) {
               columns = 1;
             }
-            final maxColumns = metrics.isCompact ? 1 : 4;
             if (columns > maxColumns) {
               columns = maxColumns;
             }
-            final gap = metrics.isCompact ? 8.0 : 10.0;
             final cardWidth =
                 (constraints.maxWidth - gap * (columns - 1)) / columns;
             return Wrap(
@@ -287,7 +288,10 @@ class _DashboardPageState extends State<DashboardPage> {
                 for (final panel in visible)
                   SizedBox(
                     width: cardWidth,
-                    height: dashboardCardHeight(context, base: 168),
+                    height: dashboardCardHeight(
+                      context,
+                      base: DashboardCardSizeContract.minHeight,
+                    ),
                     child: _DashboardCard(
                       key: _cardKeys.putIfAbsent(
                         panel.id,

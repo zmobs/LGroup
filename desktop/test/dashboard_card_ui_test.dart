@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:lgroup_app_kit/data/app_config.dart';
 import 'package:lgroup_app_kit/modules/dashboard/application/dashboard_service.dart';
+import 'package:lgroup_app_kit/modules/dashboard/domain/dashboard_card_size.dart';
 import 'package:lgroup_app_kit/modules/dashboard/domain/dashboard_data_source.dart';
 import 'package:lgroup_app_kit/modules/dashboard/domain/dashboard_metric.dart';
 import 'package:lgroup_app_kit/modules/dashboard/domain/dashboard_panel.dart';
@@ -743,6 +744,24 @@ void main() {
           'text': '高槽位内容',
           'visibleIf': <String, Object?>{'path': 'env.height', 'gte': 140},
         },
+        <String, Object?>{
+          'type': 'text',
+          'text': '最小宽度承诺',
+          'visibleIf': <String, Object?>{'path': 'env.minWidth', 'gte': 240},
+        },
+        <String, Object?>{
+          'type': 'text',
+          'text': '最小高度承诺',
+          'visibleIf': <String, Object?>{'path': 'env.minHeight', 'gte': 140},
+        },
+        <String, Object?>{
+          'type': 'text',
+          'text': 'xs 档位',
+          'visibleIf': <String, Object?>{
+            'path': 'env.sizeClass',
+            'equals': 'xs',
+          },
+        },
       ],
     });
     DashboardCardRegistry.registerDsl(
@@ -764,11 +783,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('宽槽位内容'), findsOneWidget);
     expect(find.text('高槽位内容'), findsOneWidget);
+    expect(find.text('最小宽度承诺'), findsOneWidget);
+    expect(find.text('最小高度承诺'), findsOneWidget);
+    expect(find.text('xs 档位'), findsNothing);
 
     await tester.pumpWidget(host(200, 100));
     await tester.pumpAndSettle();
     expect(find.text('宽槽位内容'), findsNothing);
     expect(find.text('高槽位内容'), findsNothing);
+    expect(find.text('最小宽度承诺'), findsOneWidget);
+    expect(find.text('最小高度承诺'), findsOneWidget);
+    expect(find.text('xs 档位'), findsOneWidget);
   });
 
   testWidgets('卡片内容超出槽位高度时纵向滚动兜底而不是直接裁掉', (tester) async {
@@ -807,6 +832,9 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.byType(SingleChildScrollView), findsOneWidget);
     expect(find.text('第 0 行内容'), findsOneWidget);
+    // 溢出兜底不再静默：滚动条可见，Debug 下还有溢出角标。
+    expect(find.byType(Scrollbar), findsOneWidget);
+    expect(find.byIcon(Icons.unfold_more_rounded), findsOneWidget);
   });
 
   testWidgets('卡片基准高度随系统字号缩放（1.0–1.5 倍）', (tester) async {
@@ -831,5 +859,10 @@ void main() {
     expect(await heightAt(1.0), closeTo(168, 0.01));
     expect(await heightAt(1.5), closeTo(252, 0.01));
     expect(await heightAt(2.0), closeTo(252, 0.01));
+
+    // 统一最小高度契约：140 × 字号缩放（1.0–1.5 封顶）。
+    expect(DashboardCardSizeContract.effectiveMinHeight(1.0), 140);
+    expect(DashboardCardSizeContract.effectiveMinHeight(1.5), 210);
+    expect(DashboardCardSizeContract.effectiveMinHeight(3.0), 210);
   });
 }

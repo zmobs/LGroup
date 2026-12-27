@@ -29,13 +29,15 @@ PluginUiDocument _doc(String path, {Set<String>? allowed}) {
   return result.value!;
 }
 
+const Key _cardBoxKey = Key('plugin-card-box');
+
 Future<void> _pump(
   WidgetTester tester,
   PluginUiDocument doc,
   Map<String, Object?> state,
   double height, {
   bool compact = true,
-  double width = 220,
+  double width = 240,
   Map<String, Object?>? env,
 }) async {
   final controller = PluginUiController(
@@ -44,9 +46,9 @@ Future<void> _pump(
     dispatcher: const _Noop(),
     env: <String, Object?>{
       'compact': compact,
-      // 与真实卡片宿主一致：槽位尺寸去掉卡片边框与宿主内边距。
-      'width': width - 2,
-      'height': height - 18,
+      // 与真实卡片宿主一致：统一内边距左右 12、上下 10。
+      'width': width - 24,
+      'height': height - 20,
       ...?env,
     },
     initialState: state,
@@ -56,10 +58,11 @@ Future<void> _pump(
     MaterialApp(
       home: Scaffold(
         body: SizedBox(
+          key: _cardBoxKey,
           width: width,
           height: height,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
             child: PluginUiRenderer(
               pluginId: 'test',
               controller: controller,
@@ -98,7 +101,7 @@ void main() {
           .millisecondsSinceEpoch,
       'switchText': '下次切换：今天 14:30',
     };
-    await _pump(tester, doc, state, 116);
+    await _pump(tester, doc, state, 140);
     expect(tester.takeException(), isNull);
     // 顶部实时面板（窄槽位）：标题与倒计时可见，次要说明行让位给 tooltip。
     expect(find.text('DeepSeek 时段'), findsOneWidget);
@@ -124,23 +127,27 @@ void main() {
       tester,
       doc,
       state,
-      116,
+      140,
       env: <String, Object?>{'width': null, 'height': null},
     );
     expect(tester.takeException(), isNull);
     expect(find.text('较高负载，建议避开高峰时段使用'), findsOneWidget);
 
-    // 顶部槽位变宽且有余量时（300px 宽、130px 高），说明行恢复显示。
-    await _pump(tester, doc, state, 130, width: 300);
+    // 顶部槽位变宽且有余量时（300px 宽、140px 高），说明行恢复显示。
+    await _pump(tester, doc, state, 140, width: 300);
     expect(tester.takeException(), isNull);
     expect(find.text('较高负载，建议避开高峰时段使用'), findsOneWidget);
 
-    // 同卡片在数据大盘页按完整尺寸渲染，长文案也不能溢出。
-    await _pump(tester, doc, state, 168, compact: false);
+    // 同卡片在千里眼页面按同一最小尺寸渲染，长文案也不能溢出。
+    await _pump(tester, doc, state, 140, compact: false);
     expect(tester.takeException(), isNull);
     expect(find.text('距离空闲还有'), findsOneWidget);
     expect(find.text('下次切换：今天 14:30'), findsOneWidget);
-    // 页面卡片窄列（220px）同样隐藏次要说明；宽列（300px）恢复。
+    // 页面卡片窄列（240px）同样隐藏次要说明；宽列（300px）恢复。
+    expect(find.text('较高负载，建议避开高峰时段使用'), findsNothing);
+    await _pump(tester, doc, state, 140, compact: false, width: 300);
+    expect(tester.takeException(), isNull);
+    // 最小高度下即使变宽也不挤入次要说明，避免底部溢出。
     expect(find.text('较高负载，建议避开高峰时段使用'), findsNothing);
     await _pump(tester, doc, state, 168, compact: false, width: 300);
     expect(tester.takeException(), isNull);
@@ -161,7 +168,7 @@ void main() {
           'memory': {'ratio': 0.9, 'status': 'error'},
         },
       },
-    }, 116);
+    }, 140);
     expect(tester.takeException(), isNull);
     expect(find.text('系统信息'), findsOneWidget);
   });
@@ -178,7 +185,7 @@ void main() {
         'status': 'normal',
         'expiresAtLabel': '12-24 18:00',
       },
-    }, 116);
+    }, 140);
     expect(tester.takeException(), isNull);
     expect(find.text('5 小时额度'), findsOneWidget);
   });
@@ -200,7 +207,7 @@ void main() {
         'intervalSeconds': 15,
       },
     };
-    await _pump(tester, doc, state, 116);
+    await _pump(tester, doc, state, 140);
     expect(tester.takeException(), isNull);
     expect(find.text('座右铭'), findsOneWidget);
     final text = tester.widget<Text>(find.text('把复杂留给自己，把简单留给用户。'));
@@ -209,7 +216,7 @@ void main() {
     // 轮播切换走上下方向的 slide（不是整块淡入淡出）。
     expect(find.byType(SlideTransition), findsWidgets);
 
-    await _pump(tester, doc, state, 168, compact: false);
+    await _pump(tester, doc, state, 140, compact: false);
     expect(tester.takeException(), isNull);
     expect(find.text('座右铭'), findsOneWidget);
     expect(find.text('把复杂留给自己，把简单留给用户。'), findsOneWidget);
@@ -251,9 +258,10 @@ void main() {
           },
         },
       },
-    }, 116);
+    }, 140);
     expect(tester.takeException(), isNull);
-    // 汇总面板必须同时展示标题、三个指标与各自到期时间。
+    // 汇总面板必须同时展示标题、三个指标与各自到期时间，且底部的
+    // 本月额度/到期时间必须落在卡片可视区域内（不被裁掉或滚出视野）。
     expect(find.text('额度汇总'), findsOneWidget);
     expect(find.text('5 小时额度'), findsOneWidget);
     expect(find.text('本周额度'), findsOneWidget);
@@ -261,6 +269,12 @@ void main() {
     expect(find.text('12-24 18:00'), findsOneWidget);
     expect(find.text('12-27 09:00'), findsOneWidget);
     expect(find.text('01-01 00:00'), findsOneWidget);
+    final box = tester.getRect(find.byKey(_cardBoxKey));
+    for (final label in <String>['本月额度', '01-01 00:00', '90%']) {
+      final rect = tester.getRect(find.text(label));
+      expect(rect.bottom, lessThanOrEqualTo(box.bottom), reason: label);
+      expect(rect.top, greaterThanOrEqualTo(box.top), reason: label);
+    }
   });
 
   test('官方卡片的紧凑态都要能取到面板标题', () {

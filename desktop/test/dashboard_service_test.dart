@@ -435,15 +435,15 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 116px × 1.5 = 174px；固定高度会让放大字号后的卡片纵向溢出。
+    // 统一最小槽高 140px × 1.5 = 210px，加上面板上下内边距 16px。
     expect(
       tester.getSize(find.byType(DashboardHomePanel)).height,
-      closeTo(174, 0.1),
+      closeTo(226, 0.1),
     );
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('narrow window wraps top slots instead of squeezing them', (
+  testWidgets('narrow window shrinks top slots instead of squeezing them', (
     tester,
   ) async {
     DashboardCardRegistry.registerDsl(
@@ -469,13 +469,49 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // 600 宽：可用 576px，按最小槽宽 170px 排 3 列 → 4 个槽位换 2 行：
-    // 2 × (116 - 16) + 10 + 16 = 226。
+    // 600 宽：可用 576px，按统一最小槽宽 240px 排 2 列，保持单行：
+    // 槽高 140 + 上下内边距 16 = 156。
     expect(
       tester.getSize(find.byType(DashboardHomePanel)).height,
-      closeTo(226, 0.1),
+      closeTo(156, 0.1),
     );
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('narrow window collapses extra top panels instead of shrinking', (
+    tester,
+  ) async {
+    for (final id in <String>['a', 'b', 'c', 'd']) {
+      DashboardCardRegistry.registerDsl(
+        id,
+        DashboardCardUiBinding(pluginId: 'test', card: testTextCard(id)),
+      );
+    }
+    final service = createService(
+      config: _MemoryConfig(),
+      panels: [_panel('a'), _panel('b'), _panel('c'), _panel('d')],
+      panelStore: _MemoryPanelStore(),
+    );
+    await service.setHomePanelIds(<String>['a', 'b', 'c', 'd']);
+
+    tester.view.physicalSize = const Size(600, 600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(Brightness.light),
+        home: Scaffold(body: DashboardHomePanel(service: service)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 600 宽只能放 2 列，但还要留一格给收起提示：保留第 1 个面板 + 「+3」。
+    expect(find.text('a'), findsOneWidget);
+    expect(find.text('b'), findsNothing);
+    expect(find.text('c'), findsNothing);
+    expect(find.text('d'), findsNothing);
+    expect(find.text('+3'), findsOneWidget);
   });
 
   test('catalog registered after construction is still visible', () {

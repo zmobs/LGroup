@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../../../core/app_text_styles.dart';
 import '../../../../core/design_tokens.dart';
+import '../domain/dashboard_card_size.dart';
 import '../domain/dashboard_panel.dart';
 import 'dashboard_card_registry.dart';
 import 'dashboard_card_ui.dart';
@@ -54,9 +56,9 @@ class _DashboardHomePanelState extends State<DashboardHomePanel> {
     super.dispose();
   }
 
-  /// 顶部槽位最小宽度：窗口再窄时不再硬挤成 4 列，而是减少列数换行。
-  static const double _minSlotWidth = 170;
-  static const double _slotGap = 10;
+  /// 顶部槽位最小宽度：与千里眼页面共用统一尺寸契约（240×140）。
+  static const double _minSlotWidth = DashboardCardSizeContract.minWidth;
+  static const double _slotGap = DashboardCardSizeContract.slotGap;
 
   @override
   Widget build(BuildContext context) {
@@ -65,9 +67,11 @@ class _DashboardHomePanelState extends State<DashboardHomePanel> {
       listenable: _service,
       builder: (context, _) {
         final panels = _service.homePanels;
-        // 116px 是「标题行 + 紧凑正文」的最小高度预算；系统放大字体时再按
-        // 文字缩放比整体加高（上限 1.5 倍），避免无障碍字号下溢出。
-        final cardHeight = dashboardCardHeight(context, base: 116);
+        // 与千里眼页面卡同一份最小高度预算；系统放大字体时按同一比例加高。
+        final slotHeight = dashboardCardHeight(
+          context,
+          base: DashboardCardSizeContract.minHeight,
+        );
         return LayoutBuilder(
           builder: (context, constraints) {
             final maxWidth = constraints.maxWidth.isFinite
@@ -82,12 +86,77 @@ class _DashboardHomePanelState extends State<DashboardHomePanel> {
                 : ((available + _slotGap) / (_minSlotWidth + _slotGap))
                       .floor()
                       .clamp(1, DashboardService.maxWidgets);
-            final rows = (DashboardService.maxWidgets / columns).ceil();
             final slotWidth = ((available - _slotGap * (columns - 1)) / columns)
                 .floorToDouble();
-            final slotHeight = cardHeight - AppSpacing.sm * 2;
-            final panelHeight =
-                slotHeight * rows + _slotGap * (rows - 1) + AppSpacing.sm * 2;
+            final panelHeight = slotHeight + AppSpacing.sm * 2;
+            final collapseCount = panels.length > columns;
+            // 放不下时按用户已选顺序保留前 N 个，尾部收起成 +N 提示格；
+            // 只有 1 列时保留 1 个面板，收起数量用角标提示，避免整行只剩提示格。
+            final visibleCount = collapseCount
+                ? (columns > 1 ? columns - 1 : 1)
+                : panels.length;
+            final hiddenCount = panels.length - visibleCount;
+            final hiddenTarget = hiddenCount > 0
+                ? panels[visibleCount].id
+                : null;
+            final tiles = <Widget>[];
+            for (var index = 0; index < visibleCount; index++) {
+              final slot = _DashboardSlot(
+                panel: panels[index],
+                service: _service,
+                onOpen: widget.onOpenPanel == null
+                    ? null
+                    : () => widget.onOpenPanel!(panels[index].id),
+              );
+              tiles.add(
+                SizedBox(
+                  width: slotWidth,
+                  height: slotHeight,
+                  child: hiddenCount > 0 && columns == 1
+                      ? Stack(
+                          children: <Widget>[
+                            Positioned.fill(child: slot),
+                            Positioned(
+                              top: 6,
+                              right: 6,
+                              child: _CollapsedSlotsBadge(
+                                count: hiddenCount,
+                                onTap: () => _openHidden(context, hiddenTarget),
+                              ),
+                            ),
+                          ],
+                        )
+                      : slot,
+                ),
+              );
+            }
+            if (hiddenCount > 0 && columns > 1) {
+              tiles.add(
+                SizedBox(
+                  width: slotWidth,
+                  height: slotHeight,
+                  child: _CollapsedSlotsTile(
+                    count: hiddenCount,
+                    onTap: () => _openHidden(context, hiddenTarget),
+                  ),
+                ),
+              );
+            }
+            if (hiddenCount == 0) {
+              for (var index = panels.length; index < columns; index++) {
+                tiles.add(
+                  SizedBox(
+                    width: slotWidth,
+                    height: slotHeight,
+                    child: _EmptySlot(
+                      onManage: () => unawaited(
+                        showDashboardManagerDialog(context, _service),
+                      ),
+                    ),
+                  ),
+                );
+              }
+            }
             return Container(
               height: panelHeight,
               padding: const EdgeInsets.fromLTRB(
@@ -113,40 +182,93 @@ class _DashboardHomePanelState extends State<DashboardHomePanel> {
                   : Wrap(
                       spacing: _slotGap,
                       runSpacing: _slotGap,
-                      children: [
-                        for (
-                          var index = 0;
-                          index < DashboardService.maxWidgets;
-                          index++
-                        )
-                          SizedBox(
-                            width: slotWidth,
-                            height: slotHeight,
-                            child: index < panels.length
-                                ? _DashboardSlot(
-                                    panel: panels[index],
-                                    service: _service,
-                                    onOpen: widget.onOpenPanel == null
-                                        ? null
-                                        : () => widget.onOpenPanel!(
-                                            panels[index].id,
-                                          ),
-                                  )
-                                : _EmptySlot(
-                                    onManage: () => unawaited(
-                                      showDashboardManagerDialog(
-                                        context,
-                                        _service,
-                                      ),
-                                    ),
-                                  ),
-                          ),
-                      ],
+                      children: tiles,
                     ),
             );
           },
         );
       },
+    );
+  }
+
+  void _openHidden(BuildContext context, String? targetId) {
+    if (targetId != null && widget.onOpenPanel != null) {
+      widget.onOpenPanel!(targetId);
+      return;
+    }
+    unawaited(showDashboardManagerDialog(context, _service));
+  }
+}
+
+/// 放不下的实时面板：保留提示格，点击定位到第一块被收起的面板。
+class _CollapsedSlotsTile extends StatelessWidget {
+  const _CollapsedSlotsTile({required this.count, required this.onTap});
+
+  final int count;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Tooltip(
+      message: '还有 $count 个实时面板，点击查看',
+      waitDuration: const Duration(milliseconds: 350),
+      child: Material(
+        color: scheme.surface.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(8),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: scheme.outlineVariant.withValues(alpha: 0.4),
+              ),
+            ),
+            child: Center(
+              child: Text(
+                '+$count',
+                style: AppTextStyles.small(scheme)
+                    .copyWith(fontWeight: FontWeight.w600),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 只有 1 列时叠在面板右上角的收起角标。
+class _CollapsedSlotsBadge extends StatelessWidget {
+  const _CollapsedSlotsBadge({required this.count, required this.onTap});
+
+  final int count;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Tooltip(
+      message: '还有 $count 个实时面板，点击查看',
+      waitDuration: const Duration(milliseconds: 350),
+      child: Material(
+        color: scheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(999),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            child: Text(
+              '+$count',
+              style: AppTextStyles.caption(scheme)
+                  .copyWith(fontWeight: FontWeight.w600),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

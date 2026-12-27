@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, TargetPlatform;
+    show defaultTargetPlatform, kDebugMode, TargetPlatform;
 import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:flutter/material.dart';
 
@@ -15,6 +15,7 @@ import '../../../widgets/plugin_ui/plugin_ui_controller.dart';
 import '../../../widgets/plugin_ui/plugin_ui_renderer.dart';
 import '../../../widgets/plugin_ui/plugin_ui_tokens.dart';
 import '../application/dashboard_service.dart';
+import '../domain/dashboard_card_size.dart';
 import '../domain/dashboard_metric.dart';
 import '../domain/dashboard_panel.dart';
 
@@ -86,12 +87,15 @@ class DashboardCardUiBinding {
 
 /// 卡片基准高度随系统字号缩放（1.0–1.5 倍）。
 ///
-/// 顶部紧凑槽位（基准 116）与数据大盘页面卡（基准 168）共用同一套缩放，
-/// 避免放大字号后卡片高度不够、内容被裁掉。
+/// 顶部实时面板与千里眼页面卡共用同一套最小高度（[DashboardCardSizeContract.minHeight]）与
+/// 缩放，避免放大字号后卡片高度不够、内容被裁掉。
 double dashboardCardHeight(BuildContext context, {required double base}) {
   final scale = MediaQuery.textScalerOf(context)
       .scale(1.0)
-      .clamp(1.0, 1.5)
+      .clamp(
+        DashboardCardSizeContract.minTextScale,
+        DashboardCardSizeContract.maxTextScale,
+      )
       .toDouble();
   return base * scale;
 }
@@ -100,7 +104,8 @@ double dashboardCardHeight(BuildContext context, {required double base}) {
 ///
 /// 宿主把快照里的指标注入控制器的 `state.metrics`，把顶部/页面区分注入
 /// `env.compact`，并把槽位真实尺寸注入 `env.width` / `env.height` /
-/// `env.textScale`；插件不需要知道 `DashboardService` 的存在。
+/// `env.textScale`、`env.sizeClass` 与宿主保证的最小尺寸 `env.minWidth` /
+/// `env.minHeight`；插件不需要知道 `DashboardService` 的存在。
 class DashboardCardUiHost extends StatefulWidget {
   const DashboardCardUiHost({
     super.key,
@@ -190,6 +195,9 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
     'width': _controller.env['width'],
     'height': _controller.env['height'],
     'textScale': _controller.env['textScale'],
+    'sizeClass': _controller.env['sizeClass'],
+    'minWidth': _controller.env['minWidth'],
+    'minHeight': _controller.env['minHeight'],
     'surface': _themeEnv['surface'],
     'surfaceContainerLow': _themeEnv['surfaceContainerLow'],
     'surfaceContainer': _themeEnv['surfaceContainer'],
@@ -228,7 +236,13 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
         delegate: dispatcher,
         onOpenSettings: () => _settingsCallback.callback?.call(),
       ),
-      env: <String, Object?>{'compact': widget.compact, ..._themeEnv},
+      env: <String, Object?>{
+        'compact': widget.compact,
+        'minWidth': DashboardCardSizeContract.minWidth,
+        // 首帧 LayoutBuilder 会用当前字号缩放后的实际保证值覆盖。
+        'minHeight': DashboardCardSizeContract.minHeight,
+        ..._themeEnv,
+      },
       initialState: _state(carryOver: _carryOverState),
       onToast: (message) => showGlobalAppMessage(message),
     );
@@ -560,6 +574,12 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
           'height': height,
           'textScale': textScale,
           'layoutClass': resolvePaneLayoutClass(width).name,
+          'sizeClass': DashboardCardSizeContract.resolveSizeClass(
+            width,
+            height,
+          ).wire,
+          'minWidth': DashboardCardSizeContract.minWidth,
+          'minHeight': DashboardCardSizeContract.effectiveMinHeight(textScale),
         });
         if (changed) {
           _scheduleSizeTick();
@@ -587,25 +607,10 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
 
   /// 内容超出槽位高度时允许纵向滚动兜底，不再把底部文字直接裁掉；
   /// 内容不足时用 minHeight 撑满，保持原有的垂直居中与背景铺满。
+  ///
+  /// 滚动兜底不再是“静默”的：溢出时显示滚动条，Debug 下额外显示角标并记日志。
   Widget _scrollableContent(Widget child) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        if (!constraints.hasBoundedHeight) {
-          return child;
-        }
-        return ScrollConfiguration(
-          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
-          child: SingleChildScrollView(
-            primary: false,
-            physics: const ClampingScrollPhysics(),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(minHeight: constraints.maxHeight),
-              child: child,
-            ),
-          ),
-        );
-      },
-    );
+    return _CardScrollContent(panelId: widget.panel.id, child: child);
   }
 
   Widget _buildCard(BuildContext context) {
@@ -619,11 +624,11 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
           _controller.resolveBoundValue(document.root.props['background']),
         );
         Widget content = Padding(
-          padding: EdgeInsets.fromLTRB(
-            widget.compact ? 10 : 12,
-            widget.compact ? 8 : 10,
-            widget.compact ? 10 : 12,
-            widget.compact ? 8 : 10,
+          padding: const EdgeInsets.fromLTRB(
+            DashboardCardSizeContract.horizontalPadding,
+            DashboardCardSizeContract.verticalPadding,
+            DashboardCardSizeContract.horizontalPadding,
+            DashboardCardSizeContract.verticalPadding,
           ),
           child: PluginUiRenderer(
             pluginId: widget.binding.pluginId,
@@ -903,6 +908,117 @@ class _DashboardCardSettingsDialogState
           onClose: () => Navigator.of(context).pop(),
         ),
       ),
+    );
+  }
+}
+
+/// 卡片纵向滚动兜底：溢出时显示滚动条，Debug 下显示溢出角标并记录日志。
+///
+/// 之前溢出时关闭了滚动条并直接 ClipRect，用户看不到“还能滚动”，
+/// 底部内容视觉上就像被遮挡。这里让溢出状态可发现、可诊断。
+class _CardScrollContent extends StatefulWidget {
+  const _CardScrollContent({required this.panelId, required this.child});
+
+  final String panelId;
+  final Widget child;
+
+  @override
+  State<_CardScrollContent> createState() => _CardScrollContentState();
+}
+
+class _CardScrollContentState extends State<_CardScrollContent> {
+  final ScrollController _controller = ScrollController();
+  bool _overflowing = false;
+  bool _logged = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _syncOverflow(double maxScrollExtent) {
+    final next = maxScrollExtent > 0.01;
+    if (next == _overflowing) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || next == _overflowing) {
+        return;
+      }
+      setState(() {
+        _overflowing = next;
+        if (!next) {
+          _logged = false;
+        }
+      });
+      if (next && !_logged) {
+        _logged = true;
+        if (kDebugMode) {
+          AppLogger.instance.warn(
+            'Dashboard',
+            '面板 ${widget.panelId} 内容超出槽位高度，已启用纵向滚动兜底',
+          );
+        }
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (!constraints.hasBoundedHeight) {
+          return widget.child;
+        }
+        // 首帧布局后补查一次，避免仅依赖滚动通知而漏掉初始溢出。
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _controller.hasClients) {
+            _syncOverflow(_controller.position.maxScrollExtent);
+          }
+        });
+        return NotificationListener<ScrollMetricsNotification>(
+          onNotification: (notification) {
+            _syncOverflow(notification.metrics.maxScrollExtent);
+            return false;
+          },
+          child: Stack(
+            children: <Widget>[
+              Positioned.fill(
+                child: Scrollbar(
+                  controller: _controller,
+                  interactive: true,
+                  thumbVisibility: _overflowing,
+                  child: SingleChildScrollView(
+                    controller: _controller,
+                    primary: false,
+                    physics: const ClampingScrollPhysics(),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: constraints.maxHeight,
+                      ),
+                      child: widget.child,
+                    ),
+                  ),
+                ),
+              ),
+              if (kDebugMode && _overflowing)
+                Positioned(
+                  right: 2,
+                  bottom: 2,
+                  child: Tooltip(
+                    message: '卡片内容超出槽位高度，可滚动查看',
+                    child: Icon(
+                      Icons.unfold_more_rounded,
+                      size: 14,
+                      color: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
