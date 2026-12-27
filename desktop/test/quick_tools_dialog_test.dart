@@ -148,7 +148,25 @@ void main() {
     expect(service.tools.any((tool) => tool.id == dualId), isTrue);
 
     await pumpManagerDialog(tester);
-    expect(find.text('固定入口，不可编辑或移除'), findsOneWidget);
+    // 双屏与文件浏览都是固定入口，两个都不可编辑或移除。
+    expect(find.text('固定入口，不可编辑或移除'), findsNWidgets(2));
+  });
+
+  testWidgets('文件浏览入口固定显示且不可关闭/移除', (tester) async {
+    final filesId = QuickToolsService.filesToolId;
+    await service.setBuiltInEnabled(filesId, false);
+    expect(service.isBuiltInEnabled(filesId), isTrue);
+    final tool = service.tools.firstWhere((item) => item.id == filesId);
+    expect(tool.label, '文件浏览');
+    expect(tool.kind, QuickToolKind.section);
+    expect(tool.sectionId, 'files');
+    expect(
+      service.availableProviders.any((item) => item.tool.id == filesId),
+      isFalse,
+    );
+
+    await service.removeTool(filesId);
+    expect(service.tools.any((item) => item.id == filesId), isTrue);
   });
 
   testWidgets('确认后快捷入口才被删除', (tester) async {

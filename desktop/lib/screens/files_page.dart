@@ -740,7 +740,7 @@ class _FilesPageState extends State<FilesPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           PageHeader(
-            title: '文件阅读',
+            title: '文件浏览',
             subtitle:
                 '浏览本机文件夹：文本可直接编辑保存，图片可预览；'
                 '其他格式交给已安装插件的打开方式，或交给系统默认程序。',
@@ -829,7 +829,7 @@ class _FilesPageState extends State<FilesPage> {
     );
   }
 
-  /// 「文件阅读」支持类型表：每行一个内置阅读器，后缀可直接增删。
+  /// 「文件浏览」支持类型表：每行一个内置阅读器，后缀可直接增删。
   ///
   /// 表格全部派生自 [FileOpenRegistry.readCapabilities]，不在页面里另维护一份
   /// 后缀表；交给系统默认程序打开的格式不进入这张表。

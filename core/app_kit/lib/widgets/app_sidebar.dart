@@ -205,13 +205,18 @@ class _AppSidebarState extends State<AppSidebar> {
   }
 
   Widget _buildNavList(BuildContext context) {
+    // 不在侧栏展示的分区（sidebarVisible == false）直接跳过；它们仍留在
+    // kNavSections 里占位，快捷键和页面映射不受影响。
+    final visibleSections = widget.sections
+        .where((section) => section.sidebarVisible)
+        .toList(growable: false);
     // 常驻入口（group == null）置顶，其余按分组顺序平铺。
-    final constant = widget.sections
+    final constant = visibleSections
         .where((section) => section.group == null)
         .toList(growable: false);
     final groups = <NavSectionGroup>[
       for (final group in kNavSectionGroups)
-        if (widget.sections.any((section) => section.group == group)) group,
+        if (visibleSections.any((section) => section.group == group)) group,
     ];
 
     // 只有一个分组时不画组标签：测试注入的自定义分区保持旧行为。
@@ -244,7 +249,7 @@ class _AppSidebarState extends State<AppSidebar> {
       if (locked) {
         continue;
       }
-      for (final section in widget.sections) {
+      for (final section in visibleSections) {
         if (section.group == group) {
           items.add(_buildRow(section, rowHeight));
         }

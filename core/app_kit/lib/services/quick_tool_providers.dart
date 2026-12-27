@@ -11,6 +11,7 @@ const String musicPlayerQuickToolId = 'builtin_music_player';
 const String keyboardMusicQuickToolId = 'builtin_keyboard_music';
 const String bookmarksQuickToolId = 'builtin_web_bookmarks';
 const String dualScreenQuickToolId = 'builtin_dual_screen';
+const String filesQuickToolId = 'builtin_files_browser';
 
 /// 二维码已迁为随包分发的插件包；入口随安装态出现/消失。
 const String qrCodeQuickToolPluginId = 'com.dobuilder.qr_code';
@@ -58,6 +59,19 @@ const QuickTool dualScreenQuickTool = QuickTool(
   pinned: true,
 );
 
+/// 文件浏览已从侧栏移到顶部快捷入口：固定在快捷栏第一个独立分组，
+/// 不可关闭/移除，保证移除侧栏入口后仍然始终可达；点击跳转到 files 分区，
+/// 保险箱门禁由分区自身（个人数据组）继续把关。
+const QuickTool filesQuickTool = QuickTool(
+  id: filesQuickToolId,
+  iconKey: 'folder',
+  label: '文件浏览',
+  kind: QuickToolKind.section,
+  sectionId: 'files',
+  builtIn: true,
+  pinned: true,
+);
+
 const QuickTool qrCodeQuickTool = QuickTool(
   id: qrCodeQuickToolId,
   iconKey: 'qr',
@@ -99,6 +113,7 @@ final List<QuickToolProvider> kBuiltInQuickToolProviders = <QuickToolProvider>[
   const QuickToolProvider(tool: openFileQuickTool),
   const QuickToolProvider(tool: consoleQuickTool),
   const QuickToolProvider(tool: dualScreenQuickTool),
+  const QuickToolProvider(tool: filesQuickTool),
   const QuickToolProvider(tool: opencodeCleanerQuickTool),
   QuickToolProvider(tool: qrCodeQuickTool, isAvailable: _isQrCodeAvailable),
   QuickToolProvider(

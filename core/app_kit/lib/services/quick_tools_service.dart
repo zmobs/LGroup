@@ -36,6 +36,7 @@ class QuickToolsService extends ChangeNotifier {
   static const String openFileToolId = openFileQuickToolId;
   static const String consoleToolId = consoleQuickToolId;
   static const String dualScreenToolId = dualScreenQuickToolId;
+  static const String filesToolId = filesQuickToolId;
   static const String opencodeCleanerToolId = opencodeCleanerQuickToolId;
   static const String qrCodeToolId = qrCodeQuickToolId;
   static const String qrCodePluginId = qrCodeQuickToolPluginId;

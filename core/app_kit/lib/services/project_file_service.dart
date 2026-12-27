@@ -46,13 +46,13 @@ class ProjectFileService {
   /// 用户选择"默认以文本打开此类文件"时记住的扩展名。
   static final Set<String> _customTextExtensions = <String>{};
 
-  /// 用户在「文件阅读」里禁用掉的内置文本后缀。
+  /// 用户在「文件浏览」里禁用掉的内置文本后缀。
   static final Set<String> _removedTextExtensions = <String>{};
 
-  /// 用户在「文件阅读」里给图片阅读器追加的后缀。
+  /// 用户在「文件浏览」里给图片阅读器追加的后缀。
   static final Set<String> _customImageExtensions = <String>{};
 
-  /// 用户在「文件阅读」里禁用掉的内置图片后缀。
+  /// 用户在「文件浏览」里禁用掉的内置图片后缀。
   static final Set<String> _removedImageExtensions = <String>{};
 
   /// 用户对单个文件点了「以文本打开」但没勾选默认时，本次运行内按文本处理的
@@ -204,7 +204,7 @@ class ProjectFileService {
       ..removeAll(_removedTextExtensions);
   }
 
-  /// 用户是否已自定义文本后缀（「文件阅读」面板据此提示）。
+  /// 用户是否已自定义文本后缀（「文件浏览」面板据此提示）。
   static bool get hasCustomTextExtensions => _customTextExtensions.isNotEmpty;
 
   static Set<String> get supportedImageExtensions {

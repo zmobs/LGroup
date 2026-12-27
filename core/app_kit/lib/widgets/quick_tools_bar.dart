@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/design_tokens.dart';
+import '../core/nav_sections.dart';
 import '../core/quick_tool_icons.dart';
 import '../models/quick_tool.dart';
 
@@ -16,12 +17,16 @@ class QuickToolsBar extends StatelessWidget {
     required this.onOpenRuns,
     this.moduleEntries = const [],
     this.statusLights = const [],
+    this.activeSectionId,
   });
 
   final List<QuickTool> tools;
   final int runningCount;
   final ValueChanged<QuickTool> onToolTap;
   final VoidCallback onOpenRuns;
+
+  /// 当前主区显示的分区 id：指向该分区的快捷入口高亮为选中态。
+  final NavSectionId? activeSectionId;
 
   /// 顶部栏右侧第一组：提醒、任务中心这类内置功能入口（可进入模块页面）。
   final List<Widget> moduleEntries;
@@ -48,6 +53,10 @@ class QuickToolsBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    bool isActive(QuickTool tool) =>
+        activeSectionId != null &&
+        tool.kind == QuickToolKind.section &&
+        tool.sectionId == activeSectionId!.name;
     return Container(
       height: 52,
       padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -70,6 +79,7 @@ class QuickToolsBar extends StatelessWidget {
                     if (tool.pinned)
                       _QuickToolButton(
                         tool: tool,
+                        selected: isActive(tool),
                         onTap: () => onToolTap(tool),
                       ),
                   if (_hasBothGroups(tools))
@@ -84,6 +94,7 @@ class QuickToolsBar extends StatelessWidget {
                     if (!tool.pinned)
                       _QuickToolButton(
                         tool: tool,
+                        selected: isActive(tool),
                         onTap: () => onToolTap(tool),
                       ),
                 ],
@@ -119,9 +130,14 @@ class QuickToolsBar extends StatelessWidget {
 }
 
 class _QuickToolButton extends StatelessWidget {
-  const _QuickToolButton({required this.tool, required this.onTap});
+  const _QuickToolButton({
+    required this.tool,
+    required this.selected,
+    required this.onTap,
+  });
 
   final QuickTool tool;
+  final bool selected;
   final VoidCallback onTap;
 
   @override
@@ -130,25 +146,33 @@ class _QuickToolButton extends StatelessWidget {
     return Tooltip(
       message: tool.label,
       waitDuration: const Duration(milliseconds: 300),
-      child: Container(
-        width: 40,
-        height: 40,
-        margin: const EdgeInsets.all(2),
-        decoration: BoxDecoration(
-          border: Border.all(
-            color: scheme.outlineVariant.withValues(alpha: 0.55),
+      child: Semantics(
+        key: ValueKey('quick-tool-semantics-${tool.id}'),
+        selected: selected,
+        child: Container(
+          width: 40,
+          height: 40,
+          margin: const EdgeInsets.all(2),
+          decoration: BoxDecoration(
+            border: Border.all(
+              color: selected
+                  ? scheme.primary.withValues(alpha: 0.55)
+                  : scheme.outlineVariant.withValues(alpha: 0.55),
+            ),
+            borderRadius: BorderRadius.circular(8),
+            color: selected
+                ? scheme.primary.withValues(alpha: 0.14)
+                : scheme.surfaceContainerLow,
           ),
-          borderRadius: BorderRadius.circular(8),
-          color: scheme.surfaceContainerLow,
-        ),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(8),
-          child: Center(
-            child: Icon(
-              quickToolIconFor(tool.iconKey),
-              size: 20,
-              color: scheme.primary,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(8),
+            child: Center(
+              child: Icon(
+                quickToolIconFor(tool.iconKey),
+                size: 20,
+                color: scheme.primary,
+              ),
             ),
           ),
         ),

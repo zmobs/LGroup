@@ -32,7 +32,7 @@ enum FileOpenAction {
 
 /// 应用内置的阅读能力。
 ///
-/// 「文件阅读」的支持类型表按它分组：一行就是一个内置阅读器，
+/// 「文件浏览」的支持类型表按它分组：一行就是一个内置阅读器，
 /// 交给系统默认程序或插件打开方式处理的格式不再进入这张表。
 enum FileReadCapability { text, image }
 
@@ -61,7 +61,7 @@ extension FileReadCapabilityMeta on FileReadCapability {
   };
 }
 
-/// 「文件阅读」支持类型表的一行。
+/// 「文件浏览」支持类型表的一行。
 class FileReadCapabilitySupport {
   const FileReadCapabilitySupport({
     required this.capability,
@@ -175,7 +175,7 @@ class FileOpenRegistry {
     ];
   }
 
-  /// 「文件阅读」支持类型表：每行一个内置阅读器，只列应用自己打开的能力。
+  /// 「文件浏览」支持类型表：每行一个内置阅读器，只列应用自己打开的能力。
   static List<FileReadCapabilitySupport> readCapabilities() {
     List<String> withoutDot(Set<String> raw) {
       return raw

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lgroup_app_kit/core/nav_sections.dart';
 import 'package:lgroup_app_kit/core/status_light.dart';
 import 'package:lgroup_app_kit/models/quick_tool.dart';
 import 'package:lgroup_app_kit/widgets/quick_tools_bar.dart';
@@ -127,6 +128,44 @@ void main() {
     expect(
       find.byKey(const ValueKey('quick-tools-pinned-divider')),
       findsNothing,
+    );
+  });
+
+  testWidgets('指向当前分区的快捷入口高亮为选中态', (tester) async {
+    const sectionTool = QuickTool(
+      id: 'builtin_files_browser',
+      iconKey: 'folder',
+      label: '文件浏览',
+      kind: QuickToolKind.section,
+      sectionId: 'files',
+      builtIn: true,
+      pinned: true,
+    );
+    const semanticsKey = ValueKey('quick-tool-semantics-builtin_files_browser');
+    Widget build(NavSectionId? active) => MaterialApp(
+      home: Scaffold(
+        body: QuickToolsBar(
+          tools: const <QuickTool>[sectionTool],
+          runningCount: 0,
+          onToolTap: (_) {},
+          onOpenRuns: () {},
+          activeSectionId: active,
+        ),
+      ),
+    );
+
+    await tester.pumpWidget(build(NavSectionId.files));
+    await tester.pump();
+    expect(
+      tester.widget<Semantics>(find.byKey(semanticsKey)).properties.selected,
+      isTrue,
+    );
+
+    await tester.pumpWidget(build(NavSectionId.diary));
+    await tester.pump();
+    expect(
+      tester.widget<Semantics>(find.byKey(semanticsKey)).properties.selected,
+      isFalse,
     );
   });
 }

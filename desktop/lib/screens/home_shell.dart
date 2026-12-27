@@ -2196,6 +2196,7 @@ class _HomeShellState extends State<HomeShell> {
                                   return QuickToolsBar(
                                     tools: _quickTools.tools,
                                     runningCount: _quickTools.runningCount,
+                                    activeSectionId: _selectedSection,
                                     onToolTap: (tool) =>
                                         unawaited(_dispatchQuickTool(tool)),
                                     onOpenRuns: _openQuickToolRuns,

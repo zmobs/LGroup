@@ -28,7 +28,7 @@ void main() {
 
     expect(byId[NavSectionId.diary]!.title, '日记');
     expect(byId[NavSectionId.projects]!.title, '工程');
-    expect(byId[NavSectionId.files]!.title, '文件阅读');
+    expect(byId[NavSectionId.files]!.title, '文件浏览');
     expect(byId[NavSectionId.vault]!.title, '保险箱');
     expect(byId[NavSectionId.library]!.title, '资料库');
     expect(byId[NavSectionId.plugins]!.title, '插件');
@@ -73,7 +73,7 @@ void main() {
   test('分区按个人数据、扩展能力、网络三组归类', () {
     final byId = {for (final section in kNavSections) section.id: section};
 
-    // 个人数据 = 本机私有内容（整组受保险箱门禁）：文件阅读随数据组统一解锁。
+    // 个人数据 = 本机私有内容（整组受保险箱门禁）：文件浏览随数据组统一解锁。
     for (final id in <NavSectionId>[
       NavSectionId.diary,
       NavSectionId.vault,
@@ -109,6 +109,19 @@ void main() {
     expect(NavSectionGroup.data.label, '个人数据');
     expect(NavSectionGroup.capability.label, '扩展能力');
     expect(NavSectionGroup.terminal.label, '网络');
+  });
+
+  test('文件浏览不在侧栏渲染，但保留在导航列表中的位置', () {
+    final byId = {for (final section in kNavSections) section.id: section};
+
+    expect(byId[NavSectionId.files]!.sidebarVisible, isFalse);
+    expect(kNavSections.indexWhere((s) => s.id == NavSectionId.files), 4);
+    for (final section in kNavSections) {
+      if (section.id == NavSectionId.files) {
+        continue;
+      }
+      expect(section.sidebarVisible, isTrue, reason: '${section.title} 应在侧栏显示');
+    }
   });
 
   test('解锁门禁从分组派生，数据组整体受保护', () {

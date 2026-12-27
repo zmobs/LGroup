@@ -138,8 +138,17 @@ void main() {
     expect(find.text('扩展能力'), findsOneWidget);
     expect(find.text('内置模块'), findsNothing);
     // 标题直接从导航定义取：改文案（例如「数据大盘」→「千里眼」）不该让测试变砖。
+    // sidebarVisible == false 的分区（如文件浏览）不在侧栏渲染。
     for (final section in kNavSections) {
-      expect(find.text(section.title), findsOneWidget, reason: section.title);
+      if (section.sidebarVisible) {
+        expect(find.text(section.title), findsOneWidget, reason: section.title);
+      } else {
+        expect(
+          find.text(section.title),
+          findsNothing,
+          reason: '${section.title} 不在侧栏渲染',
+        );
+      }
     }
   });
 
@@ -167,8 +176,8 @@ void main() {
       onGroupUnlock: (group) => unlocked = group,
     );
 
-    // 数据组折叠：五个入口都不渲染，组头显示为「个人数据 已锁定」。
-    for (final title in <String>['日记', '保险箱', '资料库', '备份', '文件阅读']) {
+    // 数据组折叠：四个侧栏入口都不渲染，组头显示为「个人数据 已锁定」。
+    for (final title in <String>['日记', '保险箱', '资料库', '备份']) {
       expect(find.text(title), findsNothing, reason: '$title 应随组折叠隐藏');
     }
     final lockedHeader = find.byKey(const ValueKey('locked-group-个人数据'));
@@ -221,7 +230,7 @@ void main() {
   });
 
   testWidgets('product sections fit at 620px and 760px', (tester) async {
-    // 合并来组团后共 15 个入口，620px 与 760px 高度都能一屏平铺，不用滚动。
+    // 文件浏览已移到顶部快捷入口，侧栏共 13 个入口；620px 与 760px 高度都能一屏平铺，不用滚动。
     for (final height in const <double>[620, 760]) {
       await _pumpSidebar(
         tester,
@@ -234,13 +243,14 @@ void main() {
         find.byType(Scrollable).first,
       );
       expect(scrollable.position.maxScrollExtent, 0, reason: 'height $height');
-      for (final section in kNavSections) {
+      for (final section in kNavSections.where((s) => s.sidebarVisible)) {
         expect(
           find.text(section.title),
           findsOneWidget,
           reason: '${section.title} @ $height',
         );
       }
+      expect(find.text('文件浏览'), findsNothing, reason: '文件浏览不在侧栏 @ $height');
     }
   });
 

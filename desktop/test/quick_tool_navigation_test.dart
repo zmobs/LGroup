@@ -120,6 +120,10 @@ void main() {
     expect(find.byTooltip('二维码'), findsNothing);
     expect(find.byTooltip('网址收藏'), findsNothing);
 
+    // 文件浏览已从侧栏移到顶部快捷入口：快捷栏有固定入口，侧栏不再有该项。
+    expect(find.byTooltip('文件浏览'), findsOneWidget);
+    expect(_navFontWeight(tester, '文件浏览'), isNull);
+
     await tester.runAsync(
       () => PluginCatalogService.instance.installFromDirectory(
         '$pluginSourceRoot/${QuickToolsService.qrCodePluginId}',

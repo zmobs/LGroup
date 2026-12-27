@@ -35,9 +35,10 @@ enum NavSectionId {
 /// 需要本机保险箱凭据的远端部署管理插件、千里眼（内部仍叫 dashboard）的面板与采集规则随
 /// 账号同步（具体指标仍由各端本机插件采集）。
 /// [NavSectionGroup.data]（界面叫「个人数据」）是本机私有数据，与账号 / 网络无关，
-/// 整组受保险箱门禁保护：日记、保险箱、资料库、备份与文件阅读；文件阅读虽
-/// 只是本机目录查看器，但只读浏览本机任意目录同样属于本机私有内容，因此随数据组
-/// 统一解锁，不再单独屏蔽数据目录。
+/// 整组受保险箱门禁保护：日记、保险箱、资料库、备份与文件浏览；文件浏览虽
+/// 只是本机目录查看器（文本可编辑保存），但浏览本机任意目录同样属于本机私有内容，
+/// 因此随数据组统一解锁，不再单独屏蔽数据目录。文件浏览不在侧栏渲染
+/// （[NavSection.sidebarVisible] 为 false），入口固定在顶部快捷入口。
 /// [NavSectionGroup.terminal] 收拢端与端之间的网络协作入口（智能对话、用户聊天室、
 /// 组团信息、智能代理），界面标签叫「网络」；内部名保留 `terminal`，避免和
 /// [NavSectionId.cloud] 混淆。
@@ -120,6 +121,7 @@ class NavSection {
     this.group,
     this.placement = PanePlacement.left,
     this.movableBetweenPanes = false,
+    this.sidebarVisible = true,
   });
 
   /// 稳定标识；页面与角标都按它关联，不看下标。
@@ -137,7 +139,7 @@ class NavSection {
   /// 是否需要先解锁保险箱才能查看。
   ///
   /// 由所属分组派生，不逐项配置：数据组整体受保险箱保护，进入其中任何
-  /// 分区（含日记、资料库、文件阅读）前都要先验证主密码。分身端
+  /// 分区（含日记、资料库、文件浏览）前都要先验证主密码。分身端
   /// 不持有数据组，也不受此门禁影响。
   bool get requiresUnlock => group?.requiresUnlock ?? false;
 
@@ -149,6 +151,12 @@ class NavSection {
 
   /// 这一项在侧栏上显示哪种计数徽标。
   final NavBadgeKind badge;
+
+  /// 是否在左侧栏渲染入口。
+  ///
+  /// 默认 true；为 false 的分区仍保留在 [kNavSections] 中（顺序与 Ctrl+快捷键
+  /// 不变），只是不在侧栏显示，由顶部快捷入口等其它位置进入。
+  final bool sidebarVisible;
 
   /// 这一项属于哪个分组；null 表示不参与分组的常驻独立入口。
   final NavSectionGroup? group;
@@ -165,6 +173,8 @@ class NavSection {
 /// 顺序按「个人数据 → 扩展能力 → 网络」排，和 [kNavSectionGroups] 一致；
 /// Ctrl+1 打开的就是侧栏第一项，不会再出现快捷键和视觉顺序错位。
 /// 提醒与任务中心常驻顶部栏，不在侧栏也不占快捷键（见 [kTopBarSections]）。
+/// [NavSection.sidebarVisible] 为 false 的分区（如文件浏览）不渲染在侧栏，
+/// 但仍保留在列表中的位置与 Ctrl+快捷键，入口放在顶部快捷入口。
 const List<NavSection> kNavSections = <NavSection>[
   NavSection(
     id: NavSectionId.diary,
@@ -195,14 +205,16 @@ const List<NavSection> kNavSections = <NavSection>[
     badge: NavBadgeKind.pendingBackup,
     group: NavSectionGroup.data,
   ),
-  // 文件阅读：本机目录的只读浏览器，无账号依赖也无同步；归个人数据组，
-  // 随整组统一受保险箱门禁保护（不再单独屏蔽数据目录）。
+  // 文件浏览：本机目录的浏览器（文本可编辑保存），无账号依赖也无同步；
+  // 归个人数据组，随整组统一受保险箱门禁保护（不再单独屏蔽数据目录）。
+  // 不在侧栏渲染，入口固定在顶部快捷入口（builtin_files_browser）。
   NavSection(
     id: NavSectionId.files,
-    title: '文件阅读',
+    title: '文件浏览',
     outlinedIcon: Icons.insert_drive_file_outlined,
     filledIcon: Icons.insert_drive_file_rounded,
     group: NavSectionGroup.data,
+    sidebarVisible: false,
   ),
   NavSection(
     id: NavSectionId.projects,
