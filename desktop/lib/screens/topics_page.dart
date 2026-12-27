@@ -520,7 +520,7 @@ class _TopicsPageState extends State<TopicsPage> {
       for (final action in remoteAppSessionActionsOf(device))
         if (action.id.split('.').first.isNotEmpty) action.id.split('.').first,
     };
-    // 只展示能承接分身对话的智能应用（智能体）；普通应用（Git、FFmpeg、微信、
+    // 只展示能承接分身对话的智能应用；普通应用（Git、FFmpeg、微信、
     // Deskflow 等）虽然也随设备名册上报了安装态，但不属于这里的第二级。
     final installed = <String>{
       for (final app in device.apps)
