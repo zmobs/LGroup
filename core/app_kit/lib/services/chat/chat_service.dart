@@ -5,6 +5,7 @@ import '../../core/chat_logger_adapter.dart';
 import '../../models/task_record.dart';
 import '../../modules/task/records/task_center_service.dart';
 import '../data_query/data_query_executor.dart';
+import '../satellite/satellite_data_write_relay.dart';
 import 'chat_controller.dart';
 import 'chat_credentials_store.dart';
 import 'chat_settings_service.dart';
@@ -33,6 +34,7 @@ class ChatService extends ChatSession implements Listenable, ChatController {
     super.roles,
     TaskCenterService? taskCenter,
     DataQueryRegistry? dataQueryRegistry,
+    SatelliteDataWriteRelay? dataWriteRelay,
     super.deviceProfile,
     super.credentials,
   }) : super(
@@ -40,6 +42,7 @@ class ChatService extends ChatSession implements Listenable, ChatController {
          settingsSink: settings == null ? null : _SettingsSink(settings),
          taskSink: taskCenter == null ? null : _TaskSink(taskCenter),
          dataQueryHandler: _dataQueryHandler(dataQueryRegistry),
+         dataWriteHandler: dataWriteRelay?.handleFrame,
          onConnected: usageService?.refresh,
          logger: appChatLogger,
        );

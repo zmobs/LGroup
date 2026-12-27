@@ -28,8 +28,11 @@ import '../device_task_registry.dart';
 import '../../modules/dashboard/application/reminder_service.dart';
 import '../git_status_service.dart';
 import '../github_repo_service.dart';
+import '../library_service.dart';
 import '../plugins/plugin_actions.dart';
 import '../plugins/plugin_host_policy.dart';
+import '../satellite/satellite_data_write_service.dart';
+import '../vault/vault_credential_scope.dart';
 import '../../modules/task/records/task_center_service.dart';
 import 'bot_capability_catalog.dart';
 import 'bot_capability_settings.dart';
@@ -516,6 +519,16 @@ class BotCapabilities {
         },
         execute: _runShell,
       ),
+      'vault.entry.create': _sharedAction(
+        'vault.entry.create',
+        execute: _createVaultEntry,
+        scriptable: false,
+      ),
+      'library.import': _sharedAction(
+        'library.import',
+        execute: _importLibrary,
+        scriptable: false,
+      ),
     };
     // 分身端用白名单裁剪：不在表里的动作根本不存在，也就不会上报给服务端、
     // 不会出现在工具列表里，比运行期再判断更难漏。
@@ -584,6 +597,9 @@ class BotCapabilities {
 
   /// 能力开关：关闭的能力既不上报给服务端，也不会出现在给模型的工具里。
   bool _isEnabled(String id) => _capabilitySettings.isEnabled(id);
+
+  /// 供同进程的远程代理/中继复用同一套能力开关判断。
+  bool isEnabled(String id) => _isEnabled(id);
 
   /// 用 module_core 的 canonical spec 构造动作；写确认仍由外层统一处理。
   _BotAction _moduleAction(String id) {
@@ -3300,6 +3316,64 @@ class BotCapabilities {
     }
     _notifier(message);
     return jsonEncode(<String, dynamic>{'ok': true, 'message': message});
+  }
+
+  Future<String> _createVaultEntry(
+    Map<String, dynamic> args,
+    _BotActionContext context,
+  ) async {
+    final result = await _satelliteWriterFor(context).execute(
+      capabilityId: kVaultEntryCreateCapability,
+      args: args,
+      requesterTerminalId: context.requesterId,
+      requesterName: context.requesterName,
+      transport: 'delegated',
+    );
+    return result.toJsonText();
+  }
+
+  Future<String> _importLibrary(
+    Map<String, dynamic> args,
+    _BotActionContext context,
+  ) async {
+    final result = await _satelliteWriterFor(context).execute(
+      capabilityId: kLibraryImportCapability,
+      args: args,
+      requesterTerminalId: context.requesterId,
+      requesterName: context.requesterName,
+      transport: 'delegated',
+    );
+    return result.toJsonText();
+  }
+
+  /// 每次调用构造一个带当前确认上下文的作用域实例；依赖仍复用既有仓库。
+  SatelliteDataWriteService _satelliteWriterFor(_BotActionContext context) {
+    return SatelliteDataWriteService(
+      dataDirectory: dataDirectory,
+      vaultRepositoryProvider: () => VaultCredentialScope.instance.repository,
+      libraryServiceProvider: () => LibraryService.sharedFor(dataDirectory),
+      enabledCheck: _isEnabled,
+      confirmer: (confirmation) async {
+        final confirmer = context.confirmer ?? _writeConfirmer;
+        if (confirmer == null) {
+          return false;
+        }
+        return confirmer(
+          BotWriteConfirmation(
+            actionLabel: confirmation.actionLabel,
+            actionId: confirmation.capabilityId,
+            target: confirmation.target,
+            requesterId: confirmation.requesterTerminalId,
+            requesterName: confirmation.requesterName.isEmpty
+                ? confirmation.requesterTerminalId
+                : confirmation.requesterName,
+            taskId: context.taskId,
+            botId: context.botId,
+            topicId: context.topicId,
+          ),
+        );
+      },
+    );
   }
 }
 

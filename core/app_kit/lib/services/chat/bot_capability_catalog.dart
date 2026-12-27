@@ -256,6 +256,22 @@ const List<BotCapabilityInfo> kBotCapabilityCatalog = <BotCapabilityInfo>[
     risk: BotCapabilityRisk.sensitive,
   ),
   BotCapabilityInfo(
+    id: 'vault.entry.create',
+    label: '添加保险箱凭据',
+    description:
+        '允许分身向这台设备的保险箱新增一条密码凭据；每次写入前都会在本机确认。'
+        '不开放 cliReadable、不修改或删除已有凭据，也不涉及文件夹凭据。',
+    risk: BotCapabilityRisk.sensitive,
+    defaultEnabled: false,
+  ),
+  BotCapabilityInfo(
+    id: 'library.import',
+    label: '导入到资料库',
+    description: '允许分身把文件导入这台设备的资料库；每次导入前都会在本机确认，按现有后缀规则落桶并按内容去重。',
+    risk: BotCapabilityRisk.write,
+    defaultEnabled: false,
+  ),
+  BotCapabilityInfo(
     id: 'builtin.tasks.records',
     label: '任务中心记录',
     description: '按范围读取任务中心的执行记录与计划定义；只读。',

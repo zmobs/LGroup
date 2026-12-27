@@ -14,6 +14,7 @@ const Set<String> kDelegatedHostCapabilityIds = <String>{
 const List<String> kDelegatedHostCapabilityPrefixes = <String>[
   'diary.',
   'library.',
+  'vault.',
   'reminder.',
   'automation.',
   'backup.',

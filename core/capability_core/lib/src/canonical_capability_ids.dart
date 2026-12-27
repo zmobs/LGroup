@@ -12,6 +12,8 @@ const Map<String, String> kCanonicalCapabilityIds = <String, String>{
   'music.get': 'data.music.get',
   'library.list': 'data.library.list',
   'library.get': 'data.library.get',
+  'vault.entry.create': 'data.vault.entry.create',
+  'library.import': 'data.library.import',
   'project.list': 'runtime.project.list',
   'project.clone': 'runtime.project.clone',
   'project.group.list': 'runtime.project.group.list',

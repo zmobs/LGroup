@@ -42,8 +42,14 @@ import 'chat_usage_service.dart';
 import 'command_reviewer.dart';
 import 'runtime_task_feed_adapter.dart';
 import '../agent/agent_daemon_bridge.dart';
+import '../../core/app_confirm.dart';
 import '../agent/delegated_capability_roles.dart';
 import '../agent/delegated_executor_supervisor.dart';
+import '../library_service.dart';
+import '../satellite/satellite_data_write_relay.dart';
+import '../satellite/satellite_data_write_service.dart';
+import '../satellite/terminal_write_key_store.dart';
+import '../vault/vault_credential_scope.dart';
 
 // 任务记录模型已搬到 models/（控制台也要用）；这里保留导出，避免旧调用方改动。
 export '../../models/agent_task_record.dart';
@@ -313,6 +319,9 @@ class RemoteBotAgent {
 
   /// 分身模式的委托执行监督器；为空表示仍在进程内执行。
   DelegatedExecutorSupervisor? _delegatedSupervisor;
+  SatelliteDataWriteRelay? _dataWriteRelay;
+  TerminalWriteKeyStore? _writeKeyStore;
+  String _terminalWritePublicKey = '';
 
   final ValueNotifier<DelegatedExecutorState> _delegatedStateFallback =
       ValueNotifier<DelegatedExecutorState>(DelegatedExecutorState.disabled);
@@ -404,6 +413,7 @@ class RemoteBotAgent {
     await _loadFinishedTaskReplies();
     unawaited(skills.load());
     await _refreshAppStatuses();
+    await _loadTerminalWriteKey();
     _ensureService();
     // 首次 tick 会读凭据并建立 WebSocket。启动流程在 runApp 之前 await 这里，
     // 网络黑洞时不能让窗口一直等：超时后转入后台定时重试。
@@ -511,6 +521,12 @@ class RemoteBotAgent {
       return;
     }
     await _refreshAppStatuses();
+    if (_stopped) {
+      return;
+    }
+    if (_terminalWritePublicKey.isEmpty) {
+      await _loadTerminalWriteKey();
+    }
     if (_stopped) {
       return;
     }
@@ -991,6 +1007,7 @@ class RemoteBotAgent {
           : null,
       taskCenter: merged ? TaskCenterService.instance : null,
       dataQueryRegistry: dataQueryRegistry,
+      dataWriteRelay: _dataWriteRelayFor(),
       // 设备档案随 auth 帧上报，服务端据此自动注册这台设备的机器人。
       deviceProfile: _buildDeviceProfile(),
     );
@@ -1134,7 +1151,55 @@ class RemoteBotAgent {
     }
   }
 
-  /// 组装宿主能力清单与工程映射；数据查询等由主终端本机执行。
+  /// 载入（必要时生成）本终端用于解密分身写入信封的 X25519 密钥对。
+  /// 公钥随设备档案上报，独立分身据此加密载荷。
+  Future<void> _loadTerminalWriteKey() async {
+    try {
+      final keyStore = _writeKeyStore ??= TerminalWriteKeyStore(_dataDirectory);
+      final pair = await keyStore.loadOrCreate();
+      _terminalWritePublicKey = pair.publicKey;
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'RemoteBot',
+        '初始化终端写入密钥失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  /// 云端写中继：独立分身发来的 E2E 信封在这里解密、确认并落库。
+  SatelliteDataWriteRelay _dataWriteRelayFor() {
+    final existing = _dataWriteRelay;
+    if (existing != null) {
+      return existing;
+    }
+    final keyStore = _writeKeyStore ??= TerminalWriteKeyStore(_dataDirectory);
+    final service = SatelliteDataWriteService(
+      dataDirectory: _dataDirectory,
+      vaultRepositoryProvider: () => VaultCredentialScope.instance.repository,
+      libraryServiceProvider: () => LibraryService.sharedFor(_dataDirectory),
+      enabledCheck: _capabilities.isEnabled,
+      confirmer: (confirmation) {
+        final requester = confirmation.requesterName.trim().isEmpty
+            ? confirmation.requesterTerminalId
+            : confirmation.requesterName;
+        return showGlobalAppConfirm(
+          title: '分身请求${confirmation.actionLabel}',
+          message:
+              '${requester.isEmpty ? '另一台终端' : requester} 请求对这台设备执行「${confirmation.actionLabel}」。\n'
+              '${confirmation.target}',
+          actionLabel: confirmation.actionLabel,
+        );
+      },
+    );
+    return _dataWriteRelay = SatelliteDataWriteRelay(
+      dataDirectory: _dataDirectory,
+      service: service,
+      keyStore: keyStore,
+    );
+  }
+
   Future<Map<String, Object?>> _delegatedHostRegistration() async {
     final hostSpecs = <Map<String, dynamic>>[
       for (final spec in _capabilities.specs)
@@ -1239,6 +1304,9 @@ class RemoteBotAgent {
       'writeCapabilities': runtime.writeActionIds,
       // 默认对话子动作是否开启：关闭时主终端提示「默认对话已关闭」。
       'dialogDefaultEngineEnabled': _capabilities.dialogDefaultEngineEnabled,
+      // 主终端写入公钥：独立分身经云端中继写保险箱/资料库时用它加密载荷。
+      if (_terminalWritePublicKey.isNotEmpty)
+        'terminalWritePublicKey': _terminalWritePublicKey,
       // 远程协助用：同一账号的其他终端据此直接连过来，不必手填 ID。
       'rustdeskId': _rustdeskId,
       // 分身启动时采集的应用状态；旧服务端会忽略未知字段。

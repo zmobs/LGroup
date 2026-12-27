@@ -10,8 +10,10 @@ import 'package:lgroup_chat_core/lgroup_chat_core.dart'
         ChatConnectionPolicy,
         ChatLogger,
         ChatSocketBridge,
+        DataWriteFrame,
         chatConnectionErrorHint,
-        classifyChatConnectionError;
+        classifyChatConnectionError,
+        dataWriteResponseType;
 
 import 'bot_registry.dart';
 import 'capabilities.dart';
@@ -43,6 +45,7 @@ class AgentWsClient {
     required this.onState,
     this.onPreflight,
     this.onQueryResult,
+    this.onDataWriteResult,
     this.onDirectTicket,
     this.onDisconnected,
     this.onErrorKind,
@@ -131,6 +134,10 @@ class AgentWsClient {
   ///
   /// 只有 [kDataQueryDomains] 内领域的帧会回调，其它结果帧按未知帧忽略。
   final void Function(Map<String, dynamic> frame)? onQueryResult;
+
+  /// 收到主终端写入公钥/写入或上传回帧（`terminal.key.result` /
+  /// `data.write.result` / `data.upload.ack` / `data.upload.result`）。
+  final void Function(Map<String, dynamic> frame)? onDataWriteResult;
 
   /// 收到云端下发的局域网直连票据（`direct_ticket` 帧）。
   ///
@@ -325,6 +332,11 @@ class AgentWsClient {
     final type = frame['type'];
     if (type is String && dataQueryDomainFromFrameType(type).isNotEmpty) {
       onQueryResult?.call(frame);
+      return;
+    }
+    if (type == DataWriteFrame.terminalKeyResult ||
+        (type is String && dataWriteResponseType(type).isNotEmpty)) {
+      onDataWriteResult?.call(frame);
       return;
     }
     switch (type) {

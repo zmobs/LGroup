@@ -91,13 +91,20 @@ class BotWritePolicy extends ChangeNotifier {
     'app.launch',
     'system.power',
     'system.open_url',
+    'vault.entry.create',
+    'library.import',
   };
 
-  /// 不可撤销的动作：连远程应用会话的「本任务 10 分钟免确认」窗口也不放行。
+  /// 不可撤销或涉及主终端私有数据的动作：连远程应用会话的「本任务 10 分钟
+  /// 免确认」窗口也不放行。
   ///
-  /// 关机/重启一旦执行，聊天室、应用和网络会一起断开，事后没有补救手段，
-  /// 所以每次都必须在确认卡片上重新点一次。
-  static const Set<String> everyTimeConfirmActionIds = <String>{'system.power'};
+  /// 关机/重启一旦执行，聊天室、应用和网络会一起断开，事后没有补救手段；
+  /// 分身写保险箱/资料库则会在主终端落库，每次都必须重新确认一次。
+  static const Set<String> everyTimeConfirmActionIds = <String>{
+    'system.power',
+    'vault.entry.create',
+    'library.import',
+  };
 
   /// 界面上允许勾选免确认的写动作。
   static const Set<String> supportedApprovableActionIds = <String>{

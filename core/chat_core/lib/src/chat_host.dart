@@ -66,3 +66,11 @@ typedef ChatDataQueryHandler = Future<Map<String, Object?>> Function(
   Map<String, dynamic> frame,
   String domain,
 );
+
+/// 主终端侧数据写入/上传请求处理器。
+///
+/// 入参是原始 `data.write` / `data.upload.*` 帧，返回回帧 payload（含 `ok` / `code`）。
+/// 解密、确认与落库都在宿主完成，core 只负责分发与按协议回帧。
+typedef ChatDataWriteHandler = Future<Map<String, Object?>> Function(
+  Map<String, dynamic> frame,
+);

@@ -10,6 +10,7 @@ library;
 export 'src/chat_client_info.dart';
 export 'src/chat_connection.dart';
 export 'src/chat_data_query.dart';
+export 'src/chat_data_write.dart';
 export 'src/chat_host.dart';
 export 'src/chat_logger.dart';
 export 'src/chat_models.dart';

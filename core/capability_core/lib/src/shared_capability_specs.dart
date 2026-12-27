@@ -357,6 +357,61 @@ kSharedCapabilitySpecs = <String, SharedCapabilitySpec>{
     },
     platforms: <String>{'windows', 'macos', 'linux'},
   ),
+  'vault.entry.create': SharedCapabilitySpec(
+    id: 'vault.entry.create',
+    description:
+        '向这台设备的保险箱新增一条密码凭据（只新增，不修改、不删除）；'
+        '写操作，需保险箱已解锁并经本机确认；不返回密码或密钥值。',
+    parameters: <String, dynamic>{
+      'type': 'object',
+      'properties': <String, dynamic>{
+        'title': <String, dynamic>{'type': 'string', 'description': '凭据标题（必填）'},
+        'username': <String, dynamic>{'type': 'string'},
+        'password': <String, dynamic>{'type': 'string'},
+        'website': <String, dynamic>{'type': 'string'},
+        'notes': <String, dynamic>{'type': 'string'},
+        'group': <String, dynamic>{'type': 'string'},
+        'options': <String, dynamic>{
+          'type': 'array',
+          'items': <String, dynamic>{
+            'type': 'object',
+            'properties': <String, dynamic>{
+              'key': <String, dynamic>{'type': 'string'},
+              'value': <String, dynamic>{'type': 'string'},
+              'secret': <String, dynamic>{'type': 'boolean'},
+            },
+            'required': <String>['key', 'value'],
+          },
+        },
+      },
+      'required': <String>['title'],
+    },
+    write: true,
+    risk: CapabilityRisk.sensitive,
+    platforms: <String>{'windows', 'macos', 'linux'},
+  ),
+  'library.import': SharedCapabilitySpec(
+    id: 'library.import',
+    description:
+        '把文件导入这台设备的资料库（按后缀规则落桶、按内容去重）；'
+        '写操作，需经本机确认；不返回本地路径。'
+        '同机委托模式直接传本机路径，独立分身模式按 256 KB 分片加密上传，'
+        '主终端只收到文件名与密文。',
+    parameters: <String, dynamic>{
+      'type': 'object',
+      'properties': <String, dynamic>{
+        'paths': <String, dynamic>{
+          'type': 'array',
+          'items': <String, dynamic>{'type': 'string'},
+          'description': '待导入的绝对路径列表',
+        },
+      },
+      'required': <String>['paths'],
+    },
+    write: true,
+    risk: CapabilityRisk.standard,
+    platforms: <String>{'windows', 'macos', 'linux'},
+  ),
   'reminder.create': SharedCapabilitySpec(
     id: 'reminder.create',
     description:

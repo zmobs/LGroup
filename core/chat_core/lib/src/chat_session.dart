@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 import 'chat_client_info.dart';
 import 'chat_connection.dart';
 import 'chat_data_query.dart';
+import 'chat_data_write.dart';
 import 'chat_host.dart';
 import 'chat_logger.dart';
 import 'chat_models.dart';
@@ -52,6 +53,7 @@ class ChatSession {
     this.settingsSink,
     this.taskSink,
     this.dataQueryHandler,
+    this.dataWriteHandler,
     this.logger = const NoopChatLogger(),
     this.onConnected,
     this.role = 'chat',
@@ -82,6 +84,9 @@ class ChatSession {
 
   /// 主终端侧只读查询执行器；未注入时回 `unavailable`。
   final ChatDataQueryHandler? dataQueryHandler;
+
+  /// 主终端侧数据写入/上传处理器；未注入时回 `unavailable`。
+  final ChatDataWriteHandler? dataWriteHandler;
 
   /// 日志出口；core 不认任何具体日志库。
   final ChatLogger logger;
@@ -2544,6 +2549,10 @@ class ChatSession {
     // 只读查询帧按领域路由；登记在 kPrimaryDataQueryDomains 的领域统一走执行器。
     final rawType = map['type'];
     if (rawType is String && isServerOwner) {
+      if (isPrimaryDataWriteRequestType(rawType)) {
+        unawaited(_handleDataWrite(map, rawType));
+        return;
+      }
       final domain = primaryDataQueryDomain(rawType);
       if (domain.isNotEmpty) {
         unawaited(_handleDataQuery(map, domain));
@@ -2721,6 +2730,34 @@ class ChatSession {
         payload: payload,
       ),
     );
+  }
+
+  /// 主终端侧响应分身的写入/上传请求：交给宿主处理器，按协议回结果帧。
+  Future<void> _handleDataWrite(
+    Map<String, dynamic> map,
+    String requestType,
+  ) async {
+    final responseType = dataWriteResponseType(requestType);
+    final requestId = map['requestId'] is String
+        ? map['requestId'] as String
+        : '';
+    final handler = dataWriteHandler;
+    Map<String, Object?> payload;
+    if (handler == null || !isServerOwner) {
+      payload = const <String, Object?>{'ok': false, 'code': 'unavailable'};
+    } else {
+      try {
+        payload = await handler(map);
+      } catch (_) {
+        payload = const <String, Object?>{'ok': false, 'code': 'failed'};
+      }
+    }
+    _sendRaw(<String, dynamic>{
+      ...payload,
+      // 权威字段最后写，避免处理器回写 type / requestId 覆盖路由。
+      'type': responseType,
+      if (requestId.isNotEmpty) 'requestId': requestId,
+    });
   }
 
   void _handleBotParse(Map<String, dynamic> map) {
