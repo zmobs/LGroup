@@ -36,6 +36,7 @@ import 'package:lgroup_app_kit/widgets/library_group_dialog.dart';
 import 'package:lgroup_app_kit/widgets/library_selection_bar.dart';
 import 'package:lgroup_app_kit/widgets/library_type_rules_dialog.dart';
 import 'package:lgroup_app_kit/widgets/page_header.dart';
+import 'package:lgroup_app_kit/widgets/pane_viewport.dart';
 import 'package:lgroup_app_kit/widgets/screenshot_overlay.dart';
 
 /// 资料库：类型轴（混合 + 四个互斥桶）× 范围轴（三个派生视图 + 文件夹树）。
@@ -948,10 +949,8 @@ class _LibraryPageState extends State<LibraryPage> {
   // 界面
   // ---------------------------------------------------------------------------
 
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final nodes = LibraryNodeTree.build(
+  List<LibraryNode> _currentNodes() {
+    return LibraryNodeTree.build(
       folders: _folders,
       bucketAllCount: _bucketAllCount,
       diaryCount: _diaryCount,
@@ -959,16 +958,86 @@ class _LibraryPageState extends State<LibraryPage> {
       folderCounts: _folderCounts,
       typeLabel: _typeLabel,
     );
+  }
+
+  Future<void> _openFolderSheet(ColorScheme scheme) async {
+    final nodes = _currentNodes();
+    await showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        final height = MediaQuery.sizeOf(sheetContext).height * 0.72;
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.md,
+            0,
+            AppSpacing.md,
+            AppSpacing.md,
+          ),
+          child: SizedBox(
+            height: height,
+            child: LayoutBuilder(
+              builder: (context, constraints) => LibraryFolderRail(
+                width: constraints.maxWidth,
+                nodes: nodes,
+                selectedNodeId: _selectedNodeId,
+                onSelect: (node) {
+                  Navigator.of(sheetContext).pop();
+                  _selectNode(node);
+                },
+                onCreate: () {
+                  Navigator.of(sheetContext).pop();
+                  unawaited(_createFolder(_selectedFolder));
+                },
+                onEdit: (folder) {
+                  Navigator.of(sheetContext).pop();
+                  unawaited(_editFolder(folder));
+                },
+                onDelete: (folder) {
+                  Navigator.of(sheetContext).pop();
+                  unawaited(_deleteFolder(folder));
+                },
+                onDropItems: (folderId, ids) =>
+                    unawaited(_dropItemsToFolder(folderId, ids)),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final metrics = PaneViewport.metricsOf(context);
+    final compact = metrics.isCompact;
+    final horizontal = metrics.pageHorizontalInset;
     return Padding(
-      padding: AppSpacing.pagePadding,
+      padding: EdgeInsets.fromLTRB(
+        horizontal,
+        compact ? AppSpacing.lg : AppSpacing.xxl,
+        horizontal,
+        compact ? AppSpacing.md : AppSpacing.xxl,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           PageHeader(
             title: '资料库',
-            subtitle: '按类型混合或分库查看；左侧三个视图聚合，文件夹单归属；日记引用跟随当前类型。',
-            trailing: _buildToolbar(scheme),
+            subtitle: compact
+                ? '按类型与文件夹查看；窄栏下文件夹与更多操作收进按钮。'
+                : '按类型混合或分库查看；左栏三个视图聚合，文件夹单归属；日记引用跟随当前类型。',
+            trailing: compact
+                ? _buildCompactToolbar(scheme)
+                : _buildToolbar(scheme),
           ),
+          if (compact) ...[
+            const SizedBox(height: AppSpacing.sm),
+            _buildSearchField(scheme, width: null),
+          ],
           const SizedBox(height: AppSpacing.md),
           LibraryBucketTabs(
             selected: _bucket,
@@ -977,31 +1046,105 @@ class _LibraryPageState extends State<LibraryPage> {
           ),
           const SizedBox(height: AppSpacing.md),
           Expanded(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                LibraryFolderRail(
-                  nodes: nodes,
-                  selectedNodeId: _selectedNodeId,
-                  onSelect: _selectNode,
-                  onCreate: () => unawaited(_createFolder(_selectedFolder)),
-                  onEdit: (folder) => unawaited(_editFolder(folder)),
-                  onDelete: (folder) => unawaited(_deleteFolder(folder)),
-                  onDropItems: (folderId, ids) =>
-                      unawaited(_dropItemsToFolder(folderId, ids)),
-                ),
-                const SizedBox(width: AppSpacing.lg),
-                VerticalDivider(
-                  width: 1,
-                  color: scheme.outlineVariant.withValues(alpha: 0.4),
-                ),
-                const SizedBox(width: AppSpacing.lg),
-                Expanded(child: _buildBody(scheme)),
-              ],
-            ),
+            child: compact
+                ? _buildBody(scheme)
+                : Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      LibraryFolderRail(
+                        nodes: _currentNodes(),
+                        selectedNodeId: _selectedNodeId,
+                        onSelect: _selectNode,
+                        onCreate: () =>
+                            unawaited(_createFolder(_selectedFolder)),
+                        onEdit: (folder) => unawaited(_editFolder(folder)),
+                        onDelete: (folder) => unawaited(_deleteFolder(folder)),
+                        onDropItems: (folderId, ids) =>
+                            unawaited(_dropItemsToFolder(folderId, ids)),
+                      ),
+                      const SizedBox(width: AppSpacing.lg),
+                      VerticalDivider(
+                        width: 1,
+                        color: scheme.outlineVariant.withValues(alpha: 0.4),
+                      ),
+                      const SizedBox(width: AppSpacing.lg),
+                      Expanded(child: _buildBody(scheme)),
+                    ],
+                  ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildSearchField(ColorScheme scheme, {required double? width}) {
+    return SizedBox(
+      width: width,
+      height: 34,
+      child: TextField(
+        controller: _searchController,
+        onChanged: (value) => setState(() => _query = value),
+        style: const TextStyle(fontSize: AppTextSizes.body),
+        decoration: InputDecoration(
+          hintText: '搜索文件名或备注',
+          hintStyle: TextStyle(
+            fontSize: AppTextSizes.body,
+            color: scheme.onSurfaceVariant.withValues(alpha: 0.6),
+          ),
+          prefixIcon: const Icon(Icons.search_rounded, size: 17),
+          isDense: true,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.sm,
+            vertical: AppSpacing.sm,
+          ),
+          border: const OutlineInputBorder(),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCompactToolbar(ColorScheme scheme) {
+    final actionsDisabled = _importing || _diaryView;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        PopupMenuButton<String>(
+          tooltip: '更多操作',
+          icon: const Icon(Icons.more_horiz_rounded),
+          onSelected: (value) {
+            switch (value) {
+              case 'rules':
+                unawaited(
+                  showLibraryTypeRulesDialog(context, service: _service),
+                );
+              case 'screenshot':
+                unawaited(_takeScreenshot());
+              case 'importFolder':
+                unawaited(_importFolder());
+              case 'importFiles':
+                unawaited(_importFiles());
+            }
+          },
+          itemBuilder: (context) => <PopupMenuEntry<String>>[
+            const PopupMenuItem<String>(value: 'rules', child: Text('文件类型规则')),
+            PopupMenuItem<String>(
+              value: 'screenshot',
+              enabled: !(_capturing || _importing || _diaryView),
+              child: const Text('截图'),
+            ),
+            PopupMenuItem<String>(
+              value: 'importFolder',
+              enabled: !actionsDisabled,
+              child: const Text('导入文件夹'),
+            ),
+            PopupMenuItem<String>(
+              value: 'importFiles',
+              enabled: !actionsDisabled,
+              child: const Text('导入文件'),
+            ),
+          ],
+        ),
+      ],
     );
   }
 
@@ -1009,29 +1152,7 @@ class _LibraryPageState extends State<LibraryPage> {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        SizedBox(
-          width: 190,
-          height: 34,
-          child: TextField(
-            controller: _searchController,
-            onChanged: (value) => setState(() => _query = value),
-            style: const TextStyle(fontSize: AppTextSizes.body),
-            decoration: InputDecoration(
-              hintText: '搜索文件名或备注',
-              hintStyle: TextStyle(
-                fontSize: AppTextSizes.body,
-                color: scheme.onSurfaceVariant.withValues(alpha: 0.6),
-              ),
-              prefixIcon: const Icon(Icons.search_rounded, size: 17),
-              isDense: true,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.sm,
-                vertical: AppSpacing.sm,
-              ),
-              border: const OutlineInputBorder(),
-            ),
-          ),
-        ),
+        _buildSearchField(scheme, width: 190),
         const SizedBox(width: AppSpacing.sm),
         IconButton(
           tooltip: '文件类型规则',
@@ -1129,8 +1250,18 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   Widget _buildFolderBar(ColorScheme scheme) {
+    final compact = PaneViewport.metricsOf(context).isCompact;
     return Row(
       children: [
+        if (compact) ...[
+          IconButton(
+            tooltip: '选择文件夹',
+            visualDensity: VisualDensity.compact,
+            onPressed: () => unawaited(_openFolderSheet(scheme)),
+            icon: const Icon(Icons.folder_outlined, size: 20),
+          ),
+          const SizedBox(width: AppSpacing.xs),
+        ],
         Expanded(
           child: Text(
             _viewLabel,
@@ -1144,13 +1275,31 @@ class _LibraryPageState extends State<LibraryPage> {
           ),
         ),
         if (_selectionMode)
-          TextButton.icon(
-            onPressed: () => setState(() {
-              _selectionMode = false;
-              _selectedIds = <String>{};
-            }),
-            icon: const Icon(Icons.close_rounded, size: 16),
-            label: const Text('取消选择'),
+          if (compact)
+            IconButton(
+              tooltip: '取消选择',
+              visualDensity: VisualDensity.compact,
+              onPressed: () => setState(() {
+                _selectionMode = false;
+                _selectedIds = <String>{};
+              }),
+              icon: const Icon(Icons.close_rounded, size: 18),
+            )
+          else
+            TextButton.icon(
+              onPressed: () => setState(() {
+                _selectionMode = false;
+                _selectedIds = <String>{};
+              }),
+              icon: const Icon(Icons.close_rounded, size: 16),
+              label: const Text('取消选择'),
+            )
+        else if (compact)
+          IconButton(
+            tooltip: '批量选择',
+            visualDensity: VisualDensity.compact,
+            onPressed: () => setState(() => _selectionMode = true),
+            icon: const Icon(Icons.checklist_rounded, size: 18),
           )
         else
           TextButton.icon(
@@ -1181,14 +1330,16 @@ class _LibraryPageState extends State<LibraryPage> {
           onSelectionChanged: (selection) =>
               unawaited(_setViewMode(selection.first)),
         ),
-        const SizedBox(width: AppSpacing.sm),
-        Text(
-          '共 ${_visibleItems.length} 个',
-          style: TextStyle(
-            fontSize: AppTextSizes.small,
-            color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
+        if (!compact) ...[
+          const SizedBox(width: AppSpacing.sm),
+          Text(
+            '共 ${_visibleItems.length} 个',
+            style: TextStyle(
+              fontSize: AppTextSizes.small,
+              color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
+            ),
           ),
-        ),
+        ],
       ],
     );
   }

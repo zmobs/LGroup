@@ -8,6 +8,7 @@ import 'package:lgroup_app_kit/services/library_service.dart';
 import 'package:lgroup_app_kit/widgets/library_file_list.dart';
 import 'package:lgroup_app_kit/widgets/library_folder_rail.dart';
 import 'package:lgroup_app_kit/widgets/library_grid.dart';
+import 'package:lgroup_app_kit/widgets/pane_viewport.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -47,8 +48,9 @@ void main() {
     ValueChanged<String>? onOpenTextFile,
     Future<String> Function()? readViewMode,
     Future<void> Function(String mode)? writeViewMode,
+    double width = 1500,
   }) async {
-    tester.view.physicalSize = const Size(1500, 950);
+    tester.view.physicalSize = Size(width, 950);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -56,11 +58,13 @@ void main() {
       MaterialApp(
         theme: buildAppTheme(Brightness.light),
         home: Scaffold(
-          body: LibraryPage(
-            dataDirectory: dataDir,
-            onOpenTextFile: onOpenTextFile,
-            readLibraryViewMode: readViewMode,
-            writeLibraryViewMode: writeViewMode,
+          body: PaneViewport(
+            child: LibraryPage(
+              dataDirectory: dataDir,
+              onOpenTextFile: onOpenTextFile,
+              readLibraryViewMode: readViewMode,
+              writeLibraryViewMode: writeViewMode,
+            ),
           ),
         ),
       ),
@@ -356,6 +360,27 @@ void main() {
     expect(find.byType(LibraryFileList), findsOneWidget);
     expect(find.byType(LibraryGrid), findsNothing);
     expect(writes, <String>['list']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('窄栏（副屏）隐藏左侧文件夹树，改由按钮打开弹层', (tester) async {
+    await tester.runAsync(() async {
+      final doc = File(p.join(dataDir.path, 'readme.md'));
+      await doc.writeAsString('hello');
+      final service = LibraryService.sharedFor(dataDir);
+      await service.importPaths([doc.path]);
+    });
+
+    await pumpPage(tester, width: 380);
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(LibraryFolderRail), findsNothing);
+    expect(find.byTooltip('选择文件夹'), findsOneWidget);
+    expect(find.text('readme.md'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('选择文件夹'));
+    await tester.pumpAndSettle();
+    expect(find.byType(LibraryFolderRail), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

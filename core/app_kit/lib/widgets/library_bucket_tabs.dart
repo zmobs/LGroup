@@ -25,8 +25,8 @@ class LibraryBucketTabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final total = counts.values.fold<int>(0, (sum, count) => sum + count);
-    return Align(
-      alignment: Alignment.centerLeft,
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
       child: SegmentedButton<LibraryBucket?>(
         segments: [
           ButtonSegment<LibraryBucket?>(value: null, label: Text('混合 $total')),
