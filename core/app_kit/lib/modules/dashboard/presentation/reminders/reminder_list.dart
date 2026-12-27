@@ -5,8 +5,8 @@ import '../../../../models/diary_reminder.dart';
 import '../../domain/attention_event.dart';
 import '../../domain/attention_rule.dart';
 
-/// 列表状态筛选。
-enum ReminderStatusFilter { all, awaiting, upcoming, done }
+/// 列表状态筛选；默认落在未来提醒。
+enum ReminderStatusFilter { awaiting, upcoming, done }
 
 /// 一条提醒在收件箱里的生命周期状态。
 enum ReminderItemState {
@@ -80,43 +80,7 @@ class ReminderListItem {
   bool get needsAction => state == ReminderItemState.awaiting;
 }
 
-/// 列表表头：列宽与 [ReminderRow] 保持一致。
-class ReminderTableHeader extends StatelessWidget {
-  const ReminderTableHeader({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final style = TextStyle(
-      fontSize: AppTextSizes.caption,
-      fontWeight: FontWeight.w600,
-      color: scheme.onSurfaceVariant,
-    );
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.sm,
-        AppSpacing.xs,
-        AppSpacing.sm,
-        AppSpacing.xs,
-      ),
-      child: Row(
-        children: [
-          const SizedBox(width: 22),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(flex: 4, child: Text('内容', style: style)),
-          SizedBox(width: 88, child: Text('来源', style: style)),
-          SizedBox(width: 68, child: Text('范围', style: style)),
-          Expanded(flex: 2, child: Text('触发条件', style: style)),
-          SizedBox(width: 84, child: Text('方式', style: style)),
-          SizedBox(width: 96, child: Text('发起/触发', style: style)),
-          const SizedBox(width: 64),
-        ],
-      ),
-    );
-  }
-}
-
-/// 单行：状态点 + 内容 + 来源/范围/触发条件/方式/时间 + 行内动作。
+/// 单行：邮件式的状态圆标 + 标题/摘要 + 时间与行内动作。
 class ReminderRow extends StatelessWidget {
   const ReminderRow({
     super.key,
@@ -134,18 +98,18 @@ class ReminderRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final mutedStyle = TextStyle(
-      fontSize: AppTextSizes.small,
-      color: scheme.onSurfaceVariant,
-    );
+    final accent = item.stale
+        ? scheme.tertiary
+        : _statusColor(item.state, scheme);
+    final snippet = item.detail.isNotEmpty ? item.detail : item.triggerLabel;
     return Material(
       color: Colors.transparent,
       child: InkWell(
         onTap: onTap,
         child: Container(
           padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.sm,
-            vertical: AppSpacing.sm,
+            horizontal: AppSpacing.md,
+            vertical: 12,
           ),
           decoration: BoxDecoration(
             border: Border(
@@ -160,19 +124,25 @@ class ReminderRow extends StatelessWidget {
                 message: item.stale
                     ? '${_statusLabel(item.state)} · 观察中断'
                     : _statusLabel(item.state),
-                child: Icon(
-                  item.stale && item.state == ReminderItemState.persistent
-                      ? Icons.visibility_off_outlined
-                      : _statusIcon(item.state),
-                  size: 18,
-                  color: item.stale
-                      ? scheme.tertiary
-                      : _statusColor(item.state, scheme),
+                child: Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: 0.12),
+                    shape: BoxShape.circle,
+                  ),
+                  alignment: Alignment.center,
+                  child: Icon(
+                    item.stale && item.state == ReminderItemState.persistent
+                        ? Icons.visibility_off_outlined
+                        : _statusIcon(item.state),
+                    size: 18,
+                    color: accent,
+                  ),
                 ),
               ),
-              const SizedBox(width: AppSpacing.sm),
+              const SizedBox(width: AppSpacing.md),
               Expanded(
-                flex: 4,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -181,86 +151,58 @@ class ReminderRow extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: AppTextSizes.small,
-                        fontWeight: FontWeight.w600,
+                        fontSize: AppTextSizes.body,
+                        fontWeight: item.state == ReminderItemState.awaiting
+                            ? FontWeight.w700
+                            : FontWeight.w600,
                         color: scheme.onSurface,
                       ),
                     ),
-                    if (item.detail.isNotEmpty)
+                    if (snippet.isNotEmpty) ...[
+                      const SizedBox(height: 2),
                       Text(
-                        item.detail,
+                        snippet,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: AppTextSizes.caption,
+                          fontSize: AppTextSizes.small,
                           color: scheme.onSurfaceVariant,
                         ),
                       ),
+                    ],
                   ],
                 ),
               ),
-              SizedBox(
-                width: 88,
-                child: Text(
-                  item.sourceLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: mutedStyle,
-                ),
-              ),
-              SizedBox(
-                width: 68,
-                child: Text(
-                  item.scopeLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: mutedStyle,
-                ),
-              ),
-              Expanded(
-                flex: 2,
-                child: Text(
-                  item.triggerLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: mutedStyle,
-                ),
-              ),
-              SizedBox(
-                width: 84,
-                child: Text(
-                  item.deliveryLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: mutedStyle,
-                ),
-              ),
-              SizedBox(
-                width: 96,
-                child: Text(
-                  item.momentLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: mutedStyle,
-                ),
-              ),
-              SizedBox(
-                width: 64,
-                child: primaryLabel != null && onPrimaryAction != null
-                    ? TextButton(
-                        onPressed: onPrimaryAction,
-                        style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          minimumSize: const Size(0, 30),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        child: Text(primaryLabel!),
-                      )
-                    : Icon(
-                        Icons.chevron_right_rounded,
-                        size: 18,
-                        color: scheme.onSurfaceVariant,
+              const SizedBox(width: AppSpacing.md),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    item.momentLabel,
+                    style: TextStyle(
+                      fontSize: AppTextSizes.caption,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  if (primaryLabel != null && onPrimaryAction != null)
+                    TextButton(
+                      onPressed: onPrimaryAction,
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        minimumSize: const Size(0, 28),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
+                      child: Text(primaryLabel!),
+                    )
+                  else
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 18,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                ],
               ),
             ],
           ),

@@ -24,11 +24,11 @@ import 'reminder_dialog.dart';
 import 'reminder_format.dart';
 import 'reminder_list.dart';
 
-/// 提醒中心：以收件箱式列表集中管理到点提醒、事件通知与条件提醒。
+/// 提醒中心：以邮件收件箱式列表集中管理到点提醒、事件通知与条件提醒。
 ///
-/// 列表按「待确认置顶 → 未来按时间分组 → 持续生效 → 已完成折叠」组织；
-/// 条件规则作为「条件触发」的行出现，不再单独占一个区块。顶部只保留筛选、
-/// 搜索与「默认方式」入口，编辑仍复用原有的提醒/规则编辑器。
+/// 顶部只保留「待确认 / 未来 / 已完成」三个状态页签与搜索；默认落在「未来」
+/// 并按时间分组，已完成只在「已完成」页签里出现。条件规则与普通提醒混排，
+/// 编辑仍复用原有的提醒/规则编辑器。
 class ReminderCenterPage extends StatefulWidget {
   const ReminderCenterPage({
     super.key,
@@ -42,7 +42,7 @@ class ReminderCenterPage extends StatefulWidget {
   final AttentionRuleService? rules;
   final AttentionDelivery? delivery;
 
-  /// 0 = 日记提醒所在的全部条目，1 = 只看条件触发。托盘/横幅入口用这个值定位。
+  /// 0 = 未来提醒（默认），1 = 待确认。托盘/横幅入口用这个值定位。
   final int initialTab;
 
   @override
@@ -51,16 +51,12 @@ class ReminderCenterPage extends StatefulWidget {
 
 class _ReminderCenterPageState extends State<ReminderCenterPage> {
   final TextEditingController _search = TextEditingController();
-  ReminderStatusFilter _statusFilter = ReminderStatusFilter.all;
-  late String _sourceFilter;
-  bool _historyExpanded = false;
+  ReminderStatusFilter _statusFilter = ReminderStatusFilter.upcoming;
 
   @override
   void initState() {
     super.initState();
-    _sourceFilter = widget.initialTab == 1
-        ? ReminderSourceCatalog.condition
-        : '';
+    _statusFilter = _filterForTab(widget.initialTab);
   }
 
   @override
@@ -68,12 +64,15 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.initialTab != widget.initialTab) {
       setState(() {
-        _statusFilter = ReminderStatusFilter.all;
-        _sourceFilter = widget.initialTab == 1
-            ? ReminderSourceCatalog.condition
-            : '';
+        _statusFilter = _filterForTab(widget.initialTab);
       });
     }
+  }
+
+  static ReminderStatusFilter _filterForTab(int tab) {
+    return tab == 1
+        ? ReminderStatusFilter.awaiting
+        : ReminderStatusFilter.upcoming;
   }
 
   @override
@@ -188,7 +187,7 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
         children: [
           PageHeader(
             title: '提醒',
-            subtitle: '按触发条件管理全部提醒：到点、外部通知与指标条件；待确认置顶，未来按时间分组。',
+            subtitle: '像收件箱一样管理提醒：默认看未来安排，到点的留在待确认，处理完进入已完成。',
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -224,57 +223,27 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
   Widget _buildBody(BuildContext context) {
     final now = DateTime.now();
     final items = _buildItems(now);
-    final sources = _sourceOptions(items);
-    final visible = items
-        .where(_matchesStatus)
-        .where((item) => _matchesSource(item))
-        .where((item) => _matchesSearch(item))
-        .toList();
+    final visible = items.where(_matchesStatus).where(_matchesSearch).toList();
 
-    return Row(
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SizedBox(
-          width: 196,
-          child: _SourceRail(
-            sources: sources,
-            selected: _sourceFilter,
-            totalCount: items.length,
-            countFor: (id) => id.isEmpty
-                ? items.length
-                : items.where((item) => item.sourceRaw == id).length,
-            onSelect: (value) => setState(() => _sourceFilter = value),
-          ),
+        _FilterBar(
+          statusFilter: _statusFilter,
+          counts: _counts(items),
+          search: _search,
+          onStatusChanged: (value) => setState(() => _statusFilter = value),
+          onSearchChanged: (_) => setState(() {}),
         ),
-        const SizedBox(width: AppSpacing.lg),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _FilterBar(
-                statusFilter: _statusFilter,
-                counts: _counts(items),
-                search: _search,
-                onStatusChanged: (value) =>
-                    setState(() => _statusFilter = value),
-                onSearchChanged: (_) => setState(() {}),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              Expanded(child: _buildList(visible, now)),
-            ],
-          ),
-        ),
+        const SizedBox(height: AppSpacing.sm),
+        Expanded(child: _buildList(visible, now)),
       ],
     );
   }
 
   Widget _buildList(List<ReminderListItem> visible, DateTime now) {
     if (visible.isEmpty) {
-      return const EmptyState(
-        icon: Icons.inbox_outlined,
-        title: '没有符合条件的提醒',
-        message: '换个筛选条件，或点右上角「新建提醒」添加一条。',
-      );
+      return _emptyState();
     }
 
     final awaiting = visible
@@ -295,57 +264,62 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
     persistent.sort(_descBySortAt);
     done.sort(_descBySortAt);
 
-    final children = <Widget>[const ReminderTableHeader()];
-    if (awaiting.isNotEmpty) {
-      children.add(
-        ReminderSectionHeader(
-          title: '待确认',
-          count: awaiting.length,
-          expanded: true,
-        ),
-      );
-      children.addAll(awaiting.map(_buildRow));
-    }
-    if (upcoming.isNotEmpty) {
-      for (final group in _groupUpcoming(upcoming, now)) {
-        children.add(
-          ReminderSectionHeader(
-            title: group.$1,
-            count: group.$2.length,
-            expanded: true,
-          ),
-        );
-        children.addAll(group.$2.map(_buildRow));
-      }
-    }
-    if (persistent.isNotEmpty) {
-      children.add(
-        ReminderSectionHeader(
-          title: '持续生效',
-          count: persistent.length,
-          expanded: true,
-        ),
-      );
-      children.addAll(persistent.map(_buildRow));
-    }
-    if (done.isNotEmpty) {
-      final expanded =
-          _historyExpanded || _statusFilter == ReminderStatusFilter.done;
-      children.add(
-        ReminderSectionHeader(
-          title: '已完成',
-          count: done.length,
-          expanded: expanded,
-          onTap: _statusFilter == ReminderStatusFilter.done
-              ? null
-              : () => setState(() => _historyExpanded = !_historyExpanded),
-        ),
-      );
-      if (expanded) {
+    final children = <Widget>[];
+    switch (_statusFilter) {
+      case ReminderStatusFilter.awaiting:
+        children.addAll(awaiting.map(_buildRow));
+      case ReminderStatusFilter.upcoming:
+        for (final group in _groupUpcoming(upcoming, now)) {
+          children.add(
+            ReminderSectionHeader(
+              title: group.$1,
+              count: group.$2.length,
+              expanded: true,
+            ),
+          );
+          children.addAll(group.$2.map(_buildRow));
+        }
+        if (persistent.isNotEmpty) {
+          children.add(
+            ReminderSectionHeader(
+              title: '持续生效',
+              count: persistent.length,
+              expanded: true,
+            ),
+          );
+          children.addAll(persistent.map(_buildRow));
+        }
+      case ReminderStatusFilter.done:
         children.addAll(done.map(_buildRow));
-      }
     }
     return ListView(children: children);
+  }
+
+  Widget _emptyState() {
+    if (_search.text.trim().isNotEmpty) {
+      return const EmptyState(
+        icon: Icons.search_off_rounded,
+        title: '没有找到匹配的提醒',
+        message: '换个关键词试试，或清空搜索框。',
+      );
+    }
+    return switch (_statusFilter) {
+      ReminderStatusFilter.awaiting => const EmptyState(
+        icon: Icons.notifications_none_rounded,
+        title: '没有待确认的提醒',
+        message: '到点或触发的提醒会先出现在这里。',
+      ),
+      ReminderStatusFilter.upcoming => const EmptyState(
+        icon: Icons.event_available_outlined,
+        title: '暂无未来提醒',
+        message: '点右上角「新建提醒」安排一条。',
+      ),
+      ReminderStatusFilter.done => const EmptyState(
+        icon: Icons.history_rounded,
+        title: '还没有已完成提醒',
+        message: '处理完的提醒会归档到这里。',
+      ),
+    };
   }
 
   Widget _buildRow(ReminderListItem item) {
@@ -488,26 +462,7 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
     return latest;
   }
 
-  List<ReminderSourceInfo> _sourceOptions(List<ReminderListItem> items) {
-    final ids = <String>{};
-    for (final item in items) {
-      ids.add(item.sourceRaw);
-    }
-    // 当前筛选的来源可能因为没有条目而不再出现；保留它，避免下拉框的
-    // value 不在 items 里触发断言。
-    if (_sourceFilter.isNotEmpty) {
-      ids.add(_sourceFilter);
-    }
-    final sources =
-        ids
-            .where((value) => value.isNotEmpty)
-            .map(ReminderSourceCatalog.resolve)
-            .toList()
-          ..sort(ReminderSourceCatalog.compare);
-    return sources;
-  }
-
-  ({int all, int awaiting, int upcoming, int done}) _counts(
+  ({int awaiting, int upcoming, int done}) _counts(
     List<ReminderListItem> items,
   ) {
     var awaiting = 0;
@@ -524,27 +479,17 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
           done++;
       }
     }
-    return (
-      all: items.length,
-      awaiting: awaiting,
-      upcoming: upcoming,
-      done: done,
-    );
+    return (awaiting: awaiting, upcoming: upcoming, done: done);
   }
 
   bool _matchesStatus(ReminderListItem item) {
     return switch (_statusFilter) {
-      ReminderStatusFilter.all => true,
       ReminderStatusFilter.awaiting => item.state == ReminderItemState.awaiting,
       ReminderStatusFilter.upcoming =>
         item.state == ReminderItemState.upcoming ||
             item.state == ReminderItemState.persistent,
       ReminderStatusFilter.done => item.state == ReminderItemState.done,
     };
-  }
-
-  bool _matchesSource(ReminderListItem item) {
-    return _sourceFilter.isEmpty || item.sourceRaw == _sourceFilter;
   }
 
   bool _matchesSearch(ReminderListItem item) {
@@ -663,7 +608,7 @@ class _FilterBar extends StatelessWidget {
   });
 
   final ReminderStatusFilter statusFilter;
-  final ({int all, int awaiting, int upcoming, int done}) counts;
+  final ({int awaiting, int upcoming, int done}) counts;
   final TextEditingController search;
   final ValueChanged<ReminderStatusFilter> onStatusChanged;
   final ValueChanged<String> onSearchChanged;
@@ -677,10 +622,6 @@ class _FilterBar extends StatelessWidget {
           scrollDirection: Axis.horizontal,
           child: SegmentedButton<ReminderStatusFilter>(
             segments: <ButtonSegment<ReminderStatusFilter>>[
-              ButtonSegment<ReminderStatusFilter>(
-                value: ReminderStatusFilter.all,
-                label: Text('全部 ${counts.all}'),
-              ),
               ButtonSegment<ReminderStatusFilter>(
                 value: ReminderStatusFilter.awaiting,
                 label: Text('待确认 ${counts.awaiting}'),
@@ -713,152 +654,6 @@ class _FilterBar extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-/// 左侧来源栏：按「我 → 内置模块 → 本机工具 → 外部应用」分组，带条数。
-class _SourceRail extends StatelessWidget {
-  const _SourceRail({
-    required this.sources,
-    required this.selected,
-    required this.totalCount,
-    required this.countFor,
-    required this.onSelect,
-  });
-
-  final List<ReminderSourceInfo> sources;
-  final String selected;
-  final int totalCount;
-  final int Function(String) countFor;
-  final ValueChanged<String> onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final children = <Widget>[
-      Padding(
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.sm,
-          AppSpacing.xs,
-          AppSpacing.sm,
-          AppSpacing.sm,
-        ),
-        child: Text(
-          '来源',
-          style: TextStyle(
-            fontSize: AppTextSizes.caption,
-            fontWeight: FontWeight.w600,
-            color: scheme.onSurfaceVariant,
-          ),
-        ),
-      ),
-      _railTile(
-        context,
-        id: '',
-        label: '全部来源',
-        icon: Icons.inbox_outlined,
-        count: totalCount,
-      ),
-    ];
-    ReminderSourceGroup? current;
-    for (final info in sources) {
-      if (current != info.group) {
-        current = info.group;
-        children.add(
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.sm,
-              AppSpacing.md,
-              AppSpacing.sm,
-              AppSpacing.xs,
-            ),
-            child: Text(
-              info.group.label,
-              style: TextStyle(
-                fontSize: AppTextSizes.caption,
-                fontWeight: FontWeight.w600,
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-        );
-      }
-      children.add(
-        _railTile(
-          context,
-          id: info.id,
-          label: info.displayLabel,
-          icon: info.icon,
-          count: countFor(info.id),
-        ),
-      );
-    }
-    return Card(
-      margin: EdgeInsets.zero,
-      child: ListView(
-        padding: const EdgeInsets.all(AppSpacing.sm),
-        children: children,
-      ),
-    );
-  }
-
-  Widget _railTile(
-    BuildContext context, {
-    required String id,
-    required String label,
-    required IconData icon,
-    required int count,
-  }) {
-    final scheme = Theme.of(context).colorScheme;
-    final active = selected == id;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 2),
-      child: Material(
-        color: active
-            ? scheme.primary.withValues(alpha: 0.1)
-            : Colors.transparent,
-        borderRadius: BorderRadius.circular(AppRadii.sm),
-        child: InkWell(
-          onTap: () => onSelect(id),
-          borderRadius: BorderRadius.circular(AppRadii.sm),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.sm,
-              vertical: AppSpacing.sm,
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  icon,
-                  size: 16,
-                  color: active ? scheme.primary : scheme.onSurfaceVariant,
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: AppTextSizes.small,
-                      fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-                      color: active ? scheme.primary : scheme.onSurface,
-                    ),
-                  ),
-                ),
-                Text(
-                  '$count',
-                  style: TextStyle(
-                    fontSize: AppTextSizes.caption,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
     );
   }
 }
