@@ -141,6 +141,31 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
   void Function(String taskId, String status, String preview, String error)?
   onBotTaskResult;
 
+  final List<void Function(String, String, String, String, String, String)>
+  _botTaskResultListeners =
+      <void Function(String, String, String, String, String, String)>[];
+  final Set<String> _notifiedTerminalTasks = <String>{};
+
+  /// daemon 托管下派发过的任务：clientTaskId → (botId, actionId, 派发时间)。
+  final Map<String, (String botId, String actionId, int at)> _dispatchMeta =
+      <String, (String, String, int)>{};
+
+  @override
+  void Function() addBotTaskResultListener(
+    void Function(
+      String clientTaskId,
+      String serverTaskId,
+      String botId,
+      String status,
+      String preview,
+      String error,
+    )
+    listener,
+  ) {
+    _botTaskResultListeners.add(listener);
+    return () => _botTaskResultListeners.remove(listener);
+  }
+
   // ---- 连接状态 ----
   @override
   ChatConnectionState get state => _state;
@@ -585,6 +610,14 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
     final id = taskId?.trim().isNotEmpty == true
         ? taskId!.trim()
         : 'ui_ct_${DateTime.now().microsecondsSinceEpoch}';
+    _dispatchMeta[id] = (
+      botId,
+      actionId,
+      DateTime.now().millisecondsSinceEpoch,
+    );
+    if (_dispatchMeta.length > 200) {
+      _dispatchMeta.remove(_dispatchMeta.keys.first);
+    }
     unawaited(
       _command(<String, dynamic>{
         'cmd': 'chat.dispatch',
@@ -1080,6 +1113,55 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
         (value) => value.name == state,
         orElse: () => _state,
       );
+    }
+    if (_botTaskResultListeners.isNotEmpty) {
+      for (final message in parsed) {
+        final body = message.body;
+        if (body is! ChatProgressBody ||
+            !body.isTerminal ||
+            body.taskId.isEmpty ||
+            !_notifiedTerminalTasks.add(body.taskId)) {
+          continue;
+        }
+        final botId = message.from.id;
+        // daemon 控制面只推终态进度卡、不推 bot_task_result；用派发时的
+        // (botId, actionId, 时间) 把终态卡还原回派发方的 clientTaskId。
+        var clientTaskId = '';
+        String? matchedAt;
+        for (final entry in _dispatchMeta.entries) {
+          final meta = entry.value;
+          if (meta.$1 != botId || meta.$2 != body.actionId) {
+            continue;
+          }
+          final messageAt = message.createdAt.millisecondsSinceEpoch;
+          if (messageAt < meta.$3 - 2000) {
+            continue;
+          }
+          if (matchedAt == null || meta.$3.compareTo(matchedAt) > 0) {
+            matchedAt = meta.$3;
+            clientTaskId = entry.key;
+          }
+        }
+        if (clientTaskId.isNotEmpty) {
+          _dispatchMeta.remove(clientTaskId);
+        }
+        for (final listener
+            in List<
+              void Function(String, String, String, String, String, String)
+            >.of(_botTaskResultListeners)) {
+          listener(
+            clientTaskId,
+            body.taskId,
+            botId,
+            body.status,
+            '',
+            body.note,
+          );
+        }
+      }
+      if (_notifiedTerminalTasks.length > 200) {
+        _notifiedTerminalTasks.clear();
+      }
     }
     notifyListeners();
   }

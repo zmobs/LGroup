@@ -175,6 +175,32 @@ class ChatSession {
   /// 服务端 taskId → 宿主持有的不透明句柄；结果/进度帧按它回填。
   final Map<String, Object> _dispatchByServerTask = <String, Object>{};
 
+  /// 服务端 taskId → 派发时的客户端幂等 id，结果多播时按它精确认领派发。
+  final Map<String, String> _clientTaskIdByServerTask = <String, String>{};
+
+  /// 任务终态多播监听；与一次性的 [onBotTaskResult] 并存，不互相覆盖。
+  ///
+  /// 回调参数依次为 clientTaskId、serverTaskId、botId、status、preview、error。
+  final List<void Function(String, String, String, String, String, String)>
+  _botTaskResultListeners =
+      <void Function(String, String, String, String, String, String)>[];
+
+  /// 注册任务终态监听，返回取消订阅闭包。
+  void Function() addBotTaskResultListener(
+    void Function(
+      String clientTaskId,
+      String serverTaskId,
+      String botId,
+      String status,
+      String preview,
+      String error,
+    )
+    listener,
+  ) {
+    _botTaskResultListeners.add(listener);
+    return () => _botTaskResultListeners.remove(listener);
+  }
+
   /// 服务端 taskId → 主题 id，回复消息据此归入正确时间线。
   final Map<String, String> _topicByServerTask = <String, String>{};
 
@@ -1222,8 +1248,18 @@ class ChatSession {
         center.completeFailed(record, error.isEmpty ? '执行失败' : error);
       }
     }
+    final clientTaskId = _clientTaskIdByServerTask.remove(taskId) ?? '';
     _dispatchByServerTask.remove(taskId);
     onBotTaskResult?.call(taskId, status, preview, error);
+    if (_botTaskResultListeners.isNotEmpty) {
+      final botId = '${map['botId'] ?? ''}';
+      for (final listener
+          in List<
+            void Function(String, String, String, String, String, String)
+          >.of(_botTaskResultListeners)) {
+        listener(clientTaskId, taskId, botId, status, preview, error);
+      }
+    }
   }
 
   /// `topic_created` / `topic_renamed` 的落账。
@@ -1380,6 +1416,12 @@ class ChatSession {
       return;
     }
     final clientTaskId = map['clientTaskId'];
+    if (clientTaskId is String && clientTaskId.isNotEmpty) {
+      _clientTaskIdByServerTask[serverTaskId] = clientTaskId;
+      if (_clientTaskIdByServerTask.length > 200) {
+        _clientTaskIdByServerTask.remove(_clientTaskIdByServerTask.keys.first);
+      }
+    }
     logger.info(
       'Task',
       '任务已受理 taskId=$serverTaskId clientTaskId=${clientTaskId ?? ''} '

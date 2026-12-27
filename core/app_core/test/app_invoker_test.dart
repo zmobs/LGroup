@@ -59,6 +59,50 @@ void main() {
     );
   }
 
+  test('boolean 参数通过校验，非布尔值被拒绝且不启动进程', () async {
+    final value = AppInvokeSpec(
+      id: 'deskflow.client',
+      label: 'Deskflow 被控',
+      description: '测试布尔参数',
+      parameters: <String, dynamic>{
+        'type': 'object',
+        'properties': <String, dynamic>{
+          'remoteHost': <String, dynamic>{'type': 'string'},
+          'enabled': <String, dynamic>{'type': 'boolean'},
+        },
+        'required': <String>['enabled'],
+      },
+      argvTemplate: const <String>['client'],
+    );
+    final demo = appFor(value);
+    var calls = 0;
+    final testInvoker = invoker(
+      runner:
+          (
+            exe,
+            args, {
+            Duration timeout = const Duration(seconds: 120),
+            String? workingDirectory,
+          }) async {
+            calls++;
+            return result(0, '', '');
+          },
+    );
+
+    final invalid = await testInvoker.invoke(demo, value, <String, dynamic>{
+      'enabled': 'true',
+    });
+    expect(invalid.outcome, AppInvokeOutcome.invalidArguments);
+    expect(invalid.message, contains('enabled 必须是布尔值'));
+    expect(calls, 0);
+
+    final ok = await testInvoker.invoke(demo, value, <String, dynamic>{
+      'enabled': true,
+    });
+    expect(ok.outcome, AppInvokeOutcome.launched);
+    expect(calls, 1);
+  });
+
   test('缺少必填参数时拒绝，不启动进程', () async {
     var calls = 0;
     final value = spec();

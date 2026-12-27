@@ -370,6 +370,85 @@ void main() {
     expect(sink.begun.single['detail'], '打开编辑器');
   });
 
+  test('任务终态多播监听按 clientTaskId 回传失败结果，且不覆盖一次性回调', () async {
+    final server = await FakeChatServer.start(
+      bots: <Map<String, dynamic>>[
+        <String, dynamic>{
+          'id': 'bot_t1',
+          'name': 'mac 的机器人',
+          'ownerTerminalId': 't1',
+        },
+      ],
+    );
+    addTearDown(server.close);
+
+    final credentials = ChatCredentials(
+      serverUrl: server.url,
+      terminalId: 't1',
+      token: 'tok',
+    );
+    final session = ChatSession(
+      auth: _MemoryAuth(credentials),
+      credentials: credentials,
+    );
+    addTearDown(session.dispose);
+    await session.connect();
+    await _until(() => session.isConnected);
+
+    final results = <List<String>>[];
+    final remove = session.addBotTaskResultListener(
+      (clientTaskId, serverTaskId, botId, status, preview, error) {
+        results.add(<String>[
+          clientTaskId,
+          serverTaskId,
+          botId,
+          status,
+          preview,
+          error,
+        ]);
+      },
+    );
+    final legacy = <String>[];
+    session.onBotTaskResult = (taskId, status, preview, error) {
+      legacy.add('$taskId:$status');
+    };
+
+    final clientTaskId = session.dispatchBotTask(
+      botId: 'bot_t1',
+      actionId: 'app.invoke',
+    );
+    expect(clientTaskId, isNotNull);
+    await _until(() => server.botTaskDispatchFrames.isNotEmpty);
+    server.pushFrame(<String, dynamic>{
+      'type': 'bot_task_accepted',
+      'taskId': 'srv_1',
+      'clientTaskId': clientTaskId,
+      'botId': 'bot_t1',
+      'actionId': 'app.invoke',
+    });
+    server.pushFrame(<String, dynamic>{
+      'type': 'bot_task_result',
+      'taskId': 'srv_1',
+      'botId': 'bot_t1',
+      'actionId': 'app.invoke',
+      'status': 'failed',
+      'preview': '',
+      'error': '暂不支持的参数类型：boolean',
+    });
+    await _until(() => results.isNotEmpty);
+    expect(results.single, <String>[
+      clientTaskId!,
+      'srv_1',
+      'bot_t1',
+      'failed',
+      '',
+      '暂不支持的参数类型：boolean',
+    ]);
+    expect(legacy, <String>['srv_1:failed']);
+
+    remove();
+  });
+
   test('宿主指定 clientId 时消息 id 与它一致（控制面重试去重）', () async {
     final server = await FakeChatServer.start();
     addTearDown(server.close);

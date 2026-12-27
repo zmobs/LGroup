@@ -85,6 +85,23 @@ class _ChannelStatus {
   final String tooltip;
 }
 
+/// 一次 Deskflow 被控启停派发的上下文；结果失败时据此回滚对应名额的勾选。
+class _DeskflowDispatch {
+  const _DeskflowDispatch({
+    required this.slotId,
+    required this.label,
+    required this.botId,
+    required this.enabled,
+    required this.completer,
+  });
+
+  final String slotId;
+  final String label;
+  final String botId;
+  final bool enabled;
+  final Completer<String?> completer;
+}
+
 /// 云端 WebSocket 主通道状态：直接取服务端下发的名额状态，不从其它来源推导。
 _ChannelStatus _cloudChannelStatus(TerminalSlot slot) => switch (slot.status) {
   TerminalSlotStatus.online => const _ChannelStatus(
@@ -439,8 +456,13 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
   /// 主端键鼠共享（Deskflow server）的本地进程；首次勾选分身被控时创建。
   DeskflowLanService? _deskflow;
 
-  /// 分身网格里勾选「被控」的名额 id；勾选状态即真实共享状态。
+  /// 分身网格里勾选「被控」的名额 id；与真实共享状态保持一致。
   final Set<String> _deskflowControlled = <String>{};
+
+  /// 在途 Deskflow 派发：clientTaskId → 派发上下文；结果回来后按它认领并回滚。
+  final Map<String, _DeskflowDispatch> _deskflowPending =
+      <String, _DeskflowDispatch>{};
+  void Function()? _removeDeskflowResultListener;
 
   /// 串行化键鼠共享的启停，避免连续勾选时 server 重建与任务派发交叉。
   Future<void> _deskflowQueue = Future<void>.value();
@@ -653,6 +675,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
   void initState() {
     super.initState();
     widget.chatService?.addListener(_handleChatChanged);
+    _attachDeskflowResultListener();
     widget.account?.addListener(_handleAccountChanged);
     _wasSignedIn = widget.account?.signedIn ?? false;
     _chatWasConnected = widget.chatService?.isConnected ?? false;
@@ -669,6 +692,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     if (widget.chatService != oldWidget.chatService) {
       oldWidget.chatService?.removeListener(_handleChatChanged);
       widget.chatService?.addListener(_handleChatChanged);
+      _attachDeskflowResultListener();
       _deviceSignature = _currentDeviceSignature();
     }
     if (widget.account != oldWidget.account) {
@@ -777,6 +801,14 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
   void dispose() {
     _refreshTimer?.cancel();
     _pushRefreshTimer?.cancel();
+    _removeDeskflowResultListener?.call();
+    _removeDeskflowResultListener = null;
+    for (final pending in _deskflowPending.values) {
+      if (!pending.completer.isCompleted) {
+        pending.completer.complete('页面已关闭');
+      }
+    }
+    _deskflowPending.clear();
     widget.chatService?.removeListener(_handleChatChanged);
     widget.account?.removeListener(_handleAccountChanged);
     _service?.close();
@@ -1959,6 +1991,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
       if (slot == null ||
           slot.isRevoked ||
           !slot.claimed ||
+          slot.boundToTerminal(_credentials?.terminalId) ||
           device == null ||
           !device.online ||
           device.botId.isEmpty ||
@@ -2036,13 +2069,12 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
       }
       _deskflowRemoteHost = remoteHost;
       if (failures.isNotEmpty) {
+        // 具体失败原因已由 _handleDeskflowTaskResult 回滚并提示，这里只留日志，
+        // 避免同一个分身失败弹两次错误条。
         AppLogger.instance.warn(
           'TerminalPlatform',
           '键鼠共享部分分身下发失败：${failures.join('；')}',
         );
-      }
-      if (mounted && failures.isNotEmpty) {
-        context.showAppError('键鼠共享已更新，但部分分身未下发：${failures.join('；')}');
       }
     } on DeskflowLanException catch (err) {
       await _rollbackDeskflow(err.message);
@@ -2251,7 +2283,73 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     );
   }
 
-  /// 把 Deskflow 被控启动/停止派发给分身；返回 null 表示已下发。
+  /// 把本页挂到共享聊天的任务终态广播上；不占用聊天页的一次性回调。
+  void _attachDeskflowResultListener() {
+    _removeDeskflowResultListener?.call();
+    _removeDeskflowResultListener = null;
+    final chat = widget.chatService;
+    if (chat == null) {
+      return;
+    }
+    _removeDeskflowResultListener = chat.addBotTaskResultListener(
+      _handleDeskflowTaskResult,
+    );
+  }
+
+  /// 消费分身回传的 `bot_task_result`：失败时回滚复选框并重建本机 server，
+  /// 保证「被控」勾选状态始终等于真实共享状态。
+  void _handleDeskflowTaskResult(
+    String clientTaskId,
+    String serverTaskId,
+    String botId,
+    String status,
+    String preview,
+    String error,
+  ) {
+    var dispatch = _deskflowPending.remove(clientTaskId);
+    if (dispatch == null && clientTaskId.isEmpty && botId.isNotEmpty) {
+      // daemon 托管下拿不到 clientTaskId 映射，按目标分身认领在途派发。
+      for (final entry in _deskflowPending.entries) {
+        if (entry.value.botId == botId) {
+          dispatch = entry.value;
+          _deskflowPending.remove(entry.key);
+          break;
+        }
+      }
+    }
+    if (dispatch == null) {
+      return;
+    }
+    String? failure;
+    if (status != 'success') {
+      final detail = error.isNotEmpty
+          ? error
+          : (preview.isNotEmpty ? preview : status);
+      failure =
+          '${dispatch.label}：${dispatch.enabled ? '开启' : '停止'}被控失败（$detail）';
+      AppLogger.instance.warn('TerminalPlatform', 'Deskflow 任务失败：$failure');
+    }
+    if (!dispatch.completer.isCompleted) {
+      dispatch.completer.complete(failure);
+    }
+    if (failure == null || !mounted) {
+      return;
+    }
+    var changed = false;
+    if (dispatch.enabled) {
+      changed = _deskflowControlled.remove(dispatch.slotId);
+      if (changed) {
+        unawaited(_saveDeskflowSelection());
+        setState(() {});
+      }
+    }
+    context.showAppError(failure);
+    if (changed) {
+      _enqueueDeskflowSync();
+    }
+  }
+
+  /// 把 Deskflow 被控启动/停止派发给分身；返回 null 表示分身已成功执行。
   Future<String?> _dispatchDeskflowClient(
     DeskflowPeer peer,
     String remoteHost,
@@ -2292,9 +2390,21 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     if (bot != null && !chat.canDispatchTo(bot)) {
       return chat.serverOwnerId.isEmpty ? '服务器尚未认领主终端' : '只有主终端能给分身派发任务';
     }
+    final clientTaskId =
+        'deskflow_${peer.slotId}_${enabled ? 'on' : 'off'}_'
+        '${DateTime.now().microsecondsSinceEpoch}';
+    final completer = Completer<String?>();
+    _deskflowPending[clientTaskId] = _DeskflowDispatch(
+      slotId: peer.slotId,
+      label: peer.label,
+      botId: peer.botId,
+      enabled: enabled,
+      completer: completer,
+    );
     final taskId = chat.dispatchBotTask(
       botId: peer.botId,
       actionId: 'app.invoke',
+      taskId: clientTaskId,
       args: <String, dynamic>{
         'app': 'deskflow',
         'action': 'deskflow.client',
@@ -2309,17 +2419,30 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
       userConfirmed: true,
     );
     if (taskId == null) {
+      _deskflowPending.remove(clientTaskId);
       AppLogger.instance.warn(
         'TerminalPlatform',
         '派发 Deskflow 被控失败：dispatchBotTask 返回空（state=${chat.state.name}，lastError=${chat.lastError ?? ''}）',
       );
-    } else {
-      AppLogger.instance.info(
-        'TerminalPlatform',
-        '派发 Deskflow 被控：$taskId（${peer.label} / enabled=$enabled / remoteHost=$remoteHost）',
-      );
+      return '云端连接已断开';
     }
-    return taskId == null ? '云端连接已断开' : null;
+    AppLogger.instance.info(
+      'TerminalPlatform',
+      '派发 Deskflow 被控：$taskId（${peer.label} / enabled=$enabled / remoteHost=$remoteHost）',
+    );
+    // 页面已销毁（如退出时顺手停 server）就不再等回执，避免悬挂等待。
+    if (!mounted) {
+      _deskflowPending.remove(clientTaskId);
+      return null;
+    }
+    try {
+      return await completer.future.timeout(
+        const Duration(seconds: 20),
+        onTimeout: () => '等待分身回执超时（$taskId）',
+      );
+    } finally {
+      _deskflowPending.remove(clientTaskId);
+    }
   }
 
   /// 构造一条实例行；主终端与分身共用同一套操作入口。

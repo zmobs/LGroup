@@ -257,4 +257,21 @@ abstract interface class ChatController implements Listenable {
     void Function(String taskId, String status, String preview, String error)?
     value,
   );
+
+  /// 注册任务终态多播监听；返回取消订阅闭包。
+  ///
+  /// 与一次性的 [onBotTaskResult] 并存、不互相覆盖。回调首参是派发时传入
+  /// [dispatchBotTask] 的 clientTaskId，第三参是目标 botId，便于调用方精确
+  /// 认领自己的派发结果；daemon 托管下若拿不到映射则 clientTaskId 为空串。
+  void Function() addBotTaskResultListener(
+    void Function(
+      String clientTaskId,
+      String serverTaskId,
+      String botId,
+      String status,
+      String preview,
+      String error,
+    )
+    listener,
+  );
 }

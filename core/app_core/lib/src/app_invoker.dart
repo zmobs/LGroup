@@ -694,6 +694,12 @@ class AppInvoker {
         }
         return null;
 
+      case 'boolean':
+        if (value is! bool) {
+          return '$key 必须是布尔值';
+        }
+        return null;
+
       default:
         return '暂不支持的参数类型：$type';
     }
@@ -712,6 +718,8 @@ class AppInvoker {
       if (value is String) {
         values[entry.key] = value;
       } else if (value is num) {
+        values[entry.key] = value.toString();
+      } else if (value is bool) {
         values[entry.key] = value.toString();
       } else if (value is List) {
         values[entry.key] = value.join(',');
