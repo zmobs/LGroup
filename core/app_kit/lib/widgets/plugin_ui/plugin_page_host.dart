@@ -4,6 +4,7 @@ import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/app_feedback.dart';
+import '../../core/design_tokens.dart';
 import '../../services/plugins/plugin_action.dart';
 import '../../services/plugins/plugin_event_bus.dart';
 import '../pane_viewport.dart';
@@ -278,9 +279,9 @@ class _PluginPageHostState extends State<PluginPageHost>
           onRetry: () => unawaited(_reload()),
           scrollKey: PageStorageKey<String>('plugin-scroll-${widget.pluginId}'),
           child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 180),
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeInCubic,
+            duration: AppMotion.normal,
+            switchInCurve: AppMotion.standardCurve,
+            switchOutCurve: AppMotion.exitCurve,
             child: KeyedSubtree(
               key: ValueKey<Object>(_controller.document.root),
               child: PluginUiRenderer(

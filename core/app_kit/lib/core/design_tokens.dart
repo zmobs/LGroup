@@ -68,6 +68,31 @@ class AppGap extends StatelessWidget {
   Widget build(BuildContext context) => SizedBox(width: size, height: size);
 }
 
+/// 统一的动效与 Loading 时序 token：宿主与插件共用，避免各处写死毫秒数。
+///
+/// - [loadingDelay]：异步操作超过该时长才显示转圈/进度条，避免快操作闪烁；
+/// - [minVisible]：进度指示一旦出现至少停留该时长，避免一闪而过；
+/// - [skeletonPulse]：骨架屏呼吸周期。
+class AppMotion {
+  const AppMotion._();
+
+  static const Duration fast = Duration(milliseconds: 120);
+  static const Duration normal = Duration(milliseconds: 200);
+  static const Duration slow = Duration(milliseconds: 300);
+
+  /// 异步操作延迟多久后才显示 Loading 指示。
+  static const Duration loadingDelay = Duration(milliseconds: 150);
+
+  /// Loading 指示出现后的最短展示时长。
+  static const Duration minVisible = Duration(milliseconds: 400);
+
+  /// 骨架屏呼吸动画周期。
+  static const Duration skeletonPulse = Duration(milliseconds: 900);
+
+  static const Curve standardCurve = Curves.easeOutCubic;
+  static const Curve exitCurve = Curves.easeInCubic;
+}
+
 /// 全应用统一使用的字体族。
 class AppFonts {
   const AppFonts._();

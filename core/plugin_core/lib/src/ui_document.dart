@@ -754,6 +754,11 @@ final class _UiParser {
         );
         _checkString(map, 'keyField', path, maxRunes: 40);
         _checkString(map, 'itemsKey', path, maxRunes: 40);
+        _checkBinding(
+          map['loadingBind'],
+          childPath(path, 'loadingBind'),
+          roots: const <String>{'state', 'form', 'ui', 'env'},
+        );
         _checkInt(map, 'pageSize', path, min: 1, max: 200);
         final source = map['source'];
         if (source != null) {
@@ -1111,6 +1116,13 @@ final class _UiParser {
         _checkStringOrBinding(
           map,
           'tooltip',
+          path,
+          maxRunes: 40,
+          itemTemplate: itemTemplate,
+        );
+        _checkStringOrBinding(
+          map,
+          'busyLabel',
           path,
           maxRunes: 40,
           itemTemplate: itemTemplate,

@@ -1,4 +1,4 @@
-﻿import 'package:lgroup_plugin_core/plugin_core.dart';
+import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:test/test.dart';
 
 import 'fixtures.dart';
@@ -785,6 +785,44 @@ void main() {
         }),
       );
       expect(result.hasErrors, isTrue);
+    });
+
+    test('Loading 语义：button.busyLabel、list.loadingBind、progress 不确定进度', () {
+      final ok = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'column',
+          'children': <Object?>[
+            <String, Object?>{'type': 'progress', 'label': '扫描中'},
+            <String, Object?>{
+              'type': 'list',
+              'items': <String, Object?>{'bind': 'state.rows'},
+              'loadingBind': <String, Object?>{'bind': 'state.loading'},
+              'item': <String, Object?>{'type': 'text', 'text': 'x'},
+            },
+            <String, Object?>{
+              'type': 'button',
+              'label': '保存',
+              'busyLabel': '保存中…',
+              'onTap': <String, Object?>{'action': 'test.save'},
+            },
+          ],
+        }),
+      );
+      expect(ok.ok, isTrue, reason: ok.issues.join('\n'));
+      final list = ok.value!.root.children[1];
+      expect(list.props['loadingBind'], isA<Map<String, Object?>>());
+      final button = ok.value!.root.children[2];
+      expect(button.props['busyLabel'], '保存中…');
+
+      final bad = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'list',
+          'items': <String, Object?>{'bind': 'state.rows'},
+          'loadingBind': <String, Object?>{'bind': 'bogus.loading'},
+          'item': <String, Object?>{'type': 'text', 'text': 'x'},
+        }),
+      );
+      expect(bad.hasErrors, isTrue);
     });
   });
 }

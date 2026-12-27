@@ -40,6 +40,9 @@ const Map<String, String> uiConventionRules = {
   'pane-layout-mediaquery':
       '分栏响应式布局统一用 PaneViewport.metricsOf(context)，'
       '不要用 MediaQuery 宽度判断分栏布局',
+  'raw-loading-indicator':
+      'Loading 指示器统一用 widgets/app_loading.dart 的 AppLoadingIndicator / '
+      'AppLinearProgress / AppBusyButton，不要直接用原生进度指示器',
 };
 
 /// 存量 `MediaQuery` 宽度布局基线：只许下降，不许新增。
@@ -75,6 +78,18 @@ const Set<String> styleLiteralAllowList = {
   'lib/core/app_text_styles.dart',
   'lib/core/theme.dart',
 };
+
+/// 原生 Loading 指示器的存量预算：只许下降，不许上涨。
+///
+/// 新代码统一走 `lib/widgets/app_loading.dart`；该文件自身是唯一豁免处。
+/// 存量迁移掉一批就把这里的数字调小，目标降到 0。
+const Map<String, int> uiLoadingBudget = {'raw-loading-indicator': 116};
+
+const Set<String> loadingIndicatorAllowList = {'lib/widgets/app_loading.dart'};
+
+final RegExp _rawLoadingIndicator = RegExp(
+  r'\b(?:CircularProgressIndicator|LinearProgressIndicator)\s*\(',
+);
 
 final RegExp _textStyleLiteral = RegExp(r'\bTextStyle\s*\(');
 final RegExp _sizedBoxLiteral = RegExp(
@@ -318,6 +333,38 @@ Map<String, int> countStyleLiterals(Directory dir) {
         counts['sizedbox-literal']! + _sizedBoxLiteral.allMatches(code).length;
   }
   return counts;
+}
+
+/// 统计单份源码里原生 Loading 指示器的出现次数（注释、字符串内不算）。
+int countRawLoadingIndicatorsInSource(String relativePath, String source) {
+  if (loadingIndicatorAllowList.contains(relativePath)) {
+    return 0;
+  }
+  return _rawLoadingIndicator.allMatches(_parse(source).code).length;
+}
+
+/// 统计一个目录下原生 Loading 指示器的出现次数。
+int countRawLoadingIndicators(Directory dir) {
+  var total = 0;
+  for (final file in dir.listSync(recursive: true)) {
+    if (file is! File || !file.path.endsWith('.dart')) {
+      continue;
+    }
+    total += countRawLoadingIndicatorsInSource(
+      _relativePath(file.path),
+      file.readAsStringSync(),
+    );
+  }
+  return total;
+}
+
+/// 合并多个目录的原生 Loading 指示器统计。
+int sumRawLoadingIndicators(Iterable<Directory> dirs) {
+  var total = 0;
+  for (final dir in dirs) {
+    total += countRawLoadingIndicators(dir);
+  }
+  return total;
 }
 
 /// 合并多个目录的样式字面量统计。

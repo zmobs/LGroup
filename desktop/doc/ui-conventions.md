@@ -1,6 +1,6 @@
 # UI / 文案 / 交互规范
 
-> 状态：现行 ｜ 最后更新：2026-12-21 ｜ 适用范围：LGroup 客户端（`lib/`）
+> 状态：现行 ｜ 最后更新：2026-12-27 ｜ 适用范围：LGroup 客户端（`lib/`）
 > 配套：[ui-consistency-todo.md](./ui-consistency-todo.md)（审查结论与逐条销账）
 
 这份规范约束「界面长什么样、文字怎么写、操作怎么反馈」。改 UI 前先读 §1–§4；
@@ -21,6 +21,7 @@
 | `AppColors` | `lib/core/app_colors.dart` | 基础色取 `ColorScheme`；语义色（成功／警告／危险／Git 同步状态／标签色板）集中在这里 |
 | `AppTextStyles` | `lib/core/app_text_styles.dart` | 语义文本样式：`pageTitle`／`sectionTitle`／`cardTitle`／`body`／`bodyStrong`／`bodyMuted`／`small`／`caption`／`label`／`code`／`numeric`，字号＋字重＋行高＋颜色一次给全；颜色取 `onSurface`／`onSurfaceVariant`，不再叠 `withValues(alpha:)` |
 | `AppGap` | `lib/core/design_tokens.dart:44` | 间隙组件（`.xxs`–`.xxl`），替代 `SizedBox(width\|height: 数字)` |
+| `AppMotion` | `lib/core/design_tokens.dart` | 动效与 Loading 时序：`loadingDelay` 150ms／`minVisible` 400ms／`skeletonPulse` 900ms／`fast` 120ms／`normal` 200ms／`slow` 300ms 及标准曲线 |
 | `buildAppTheme` | `lib/core/theme.dart:6` | 主题唯一入口，`TextTheme` 13 个档位全部映射到 `AppTextSizes` |
 
 ### 1.2 硬性规则
@@ -220,12 +221,58 @@
 | 空 | 有空状态组件（`lib/widgets/empty_state.dart`）或明确的空态文案 |
 | 错误 | 有错误提示 + 能重试；**不能用空状态冒充失败** |
 
+#### 4.3.1 Loading 反馈分级（强制）
+
+先判断「该不该出现 Loading」，再选形态。统一原语在 `lib/widgets/app_loading.dart`，时序 token 在 `AppMotion`：
+
+| 场景 | 判定 | 呈现 | 使用 |
+| --- | --- | --- | --- |
+| 快操作 | 预期 < 150ms | 不显示进度指示 | `AppDelayedLoading` 自动兜住 |
+| 动作级 | 保存／删除／安装／刷新单条等用户触发动作 | 按钮内联转圈 + 禁用防重；文案可换「保存中…」 | `AppBusyButton`；插件 `button` 由宿主自动处理 |
+| 局部刷新 | 列表／面板重新取数，已有旧内容 | 保留旧内容 + 顶部细进度条或骨架屏，禁止整页清空闪白 | `AppLinearProgress`／`AppSkeletonList` |
+| 首次整屏加载 | 页面／列表首帧无数据 | 骨架屏占位 | `AppSkeleton*` |
+| 长任务／可取消 | 超过数秒或已知进度 | 进度 + 取消，落到任务中心，不用阻塞遮罩 | `AppLinearProgress` + job/cancel |
+| 全局阻塞 | 仅解锁／登录等不可中断流程 | 居中转圈遮罩，保留底色 | `AppLoadingOverlay` |
+| 后台静默 | 用户未等待的后台同步 | 不阻塞，只在状态灯／任务中心体现 | — |
+
+硬性规则：
+
+1. 任何触发异步动作的按钮都必须有忙碌态（禁用防重 + 标准转圈）；禁止只把按钮变灰而没有任何加载反馈。
+2. 新代码禁止直接写 `CircularProgressIndicator` / `LinearProgressIndicator`，统一用 `AppLoadingIndicator` / `AppLinearProgress`（门禁 `raw-loading-indicator` 按预算只许下降）。
+3. 延迟出现与最短展示统一用 `AppMotion.loadingDelay`（150ms）／`AppMotion.minVisible`（400ms），不手写毫秒数。
+4. Loading 指示必须带「加载中」语义（统一组件已内置），不把裸图形留给读屏。
+5. 失败必须结束 Loading 并给出错误提示 + 可重试，不能停在加载态。
+6. 插件侧同样按本分级：声明式 `button` 动作自动转圈并支持 `busyLabel`，`list.loadingBind` 显示骨架屏，`progress` 缺 `value` 时为不确定进度（见 `plugin-ui-spec.md`）。
+
+#### 4.3.2 异步三态闭环（强制）
+
+三态不是三个静态画面，而是同一个异步流程的闭环：`loading → 成功内容 / 空态 / 失败可重试`。
+
+- 数据区块统一用 `lib/widgets/app_async_view.dart` 的 `AppAsyncView`（`loading` / `error` / `isEmpty` / `child`），或至少保持同等行为：
+  - 首次加载：`AppSkeleton*` 或 `AppLoadingIndicator`；
+  - 空：`EmptyState`（模块内措辞统一，见 §4.5）；
+  - 失败：`AppErrorBanner`／`AppAsyncView` 错误态 + 「重试」，**不能用空态冒充失败**；
+  - 重试：重新进入 loading 并再次调用同一取数动作，成功后清掉错误。
+- 错误分层：字段校验错误贴输入框；局部操作失败用 `showAppError` 或区块内错误条；整块取数失败才用整页/整块错误态。所有失败分支都必须结束 loading 并按 §4.7 落日志。
+- 已有内容刷新失败：保留旧内容 + 顶部/行内错误条，不要清空成错误页。
+- 不得吞掉异常后停在加载态；也没有「既不成功、也不失败」的中间态。
+
+#### 4.3.3 防重复提交与未保存修改（强制）
+
+- 按钮类提交入口统一用 `AppBusyButton`（或在既有 `*_busy` 状态上叠加同样的禁用 + `AppDelayedLoading`/`AppLoadingIndicator`）；按钮忙碌期间禁用，不靠文案提示。
+- 非按钮入口（快捷键、托盘/菜单、页面级 handler）需要防重时用 `lib/core/pending_guard.dart` 的 `PendingGuard`：并发触发返回 `null`，`finally` 释放，异常不能把入口永久锁死。
+- 丢弃未保存草稿统一调用 `lib/core/app_confirm.dart` 的 `confirmDiscardChanges`（标题「放弃未保存的修改？」、确认键「放弃修改」、错误色）；页面/弹窗/编辑器不要自拼同类文案。
+- 退出/重建/切换数据目录前需要先保存的编辑者，仍通过 `UnsavedChangesGuard.flushAll()` 统一 flush；返回 `false` 必须中止后续破坏性操作。
+- 表单提交成功后若有未保存标记，要立即清除，避免下一次离开误弹确认。
+
 ### 4.4 表单校验
 
 - 对话框内表单：`TextFormField` + `validator`，错误提示贴着输入框（`errorText`），不把空串抛给调用方。
 - 页面级表单：`InputDecoration.errorText`；用户重新输入时清掉错误。
 - **操作级失败**（保存、删除、打开失败等）不要塞进表单：用 `showAppError`，或在弹窗内用独立的错误行。
 - 校验失败**不要**用 SnackBar 承载；SnackBar 只放动作级结果。
+- 必填字段统一用 `*` 标记；失焦时做单字段校验、提交时做全量校验；首次打开不预先标红。
+- 弹窗底部动作顺序固定为「取消（次要，左）→ 主动作（右，动词=动作本身）」；`Enter` 提交、`Esc` 取消（有未保存修改时走 `confirmDiscardChanges`）。
 
 ### 4.5 空状态
 
@@ -269,6 +316,9 @@
 - ❌ 静默删除（不确认、不提示）
 - ❌ 自己拼 `showDialog<bool>` 做二次确认（新代码）
 - ❌ 失败提示走 `showAppMessage`（应走 `showAppError`）
+- ❌ 用空态冒充失败 / 失败后停在 Loading 态
+- ❌ 异步提交入口没有忙碌禁用（按钮或 `PendingGuard`）
+- ❌ 自拼「放弃未保存修改」类确认文案
 
 ---
 
@@ -302,6 +352,7 @@ flutter test test/<受影响文件>.dart
 | `print-statement` | `print(...)` | 无 |
 | `text-style-literal` | 全仓 `TextStyle(` 总数超过预算（`uiStyleBudget`） | 预算 996 处，只许下降 |
 | `sizedbox-literal` | 全仓 `SizedBox(width\|height: 数字)` 总数超过预算 | 预算 877 处，只许下降 |
+| `raw-loading-indicator` | 直接使用 `CircularProgressIndicator` / `LinearProgressIndicator`（`lib/widgets/app_loading.dart` 除外） | 预算 116 处，只许下降 |
 
 - 只想快速查一个目录：`dart run tool/check_ui_conventions.dart lib`
   （独立跑 dart 脚本会触发 native assets 的构建钩子，跑完可能需要 `flutter pub get` 复位依赖状态）。
@@ -317,6 +368,10 @@ flutter test test/<受影响文件>.dart
 | `lib/core/design_tokens.dart` | 间距／圆角／字号／字体 token + `AppGap` |
 | `lib/core/app_text_styles.dart` | 语义文本样式唯一入口 |
 | `lib/widgets/app_skeleton.dart` | 骨架屏（`AppSkeleton`／`AppSkeletonPulse`／`AppSkeletonList`／`AppSkeletonCard`） |
+| `lib/widgets/app_loading.dart` | 统一 Loading 原语：`AppLoadingIndicator`／`AppLinearProgress`／`AppDelayedLoading`／`AppBusyButton`／`AppLoadingOverlay` |
+| `lib/widgets/app_async_view.dart` | 异步四态容器 `AppAsyncView` 与行内错误条 `AppErrorBanner` |
+| `lib/core/pending_guard.dart` | 非按钮/页面级入口的防重复提交守卫 `PendingGuard` |
+| `lib/core/app_confirm.dart` | 含 `showAppConfirm` 与未保存草稿确认 `confirmDiscardChanges` |
 | `lib/core/theme.dart` | 主题唯一入口 |
 | `lib/core/app_colors.dart` | 颜色唯一入口 |
 | `lib/core/app_feedback.dart` | SnackBar 统一入口 |

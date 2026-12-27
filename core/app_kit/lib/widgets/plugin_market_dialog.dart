@@ -14,6 +14,7 @@ import '../services/plugins/plugin_extension_sync.dart';
 import '../services/plugins/plugin_host_policy.dart';
 import '../services/plugins/plugin_market_service.dart';
 import '../services/plugins/plugin_revocations.dart';
+import 'app_async_view.dart';
 import 'app_skeleton.dart';
 import 'empty_state.dart';
 
@@ -766,7 +767,10 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
   }
 
   Widget _buildErrorBanner(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final error = _error?.trim() ?? '';
+    if (error.isEmpty) {
+      return const SizedBox.shrink();
+    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.xl,
@@ -774,38 +778,9 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
         AppSpacing.xl,
         0,
       ),
-      child: Container(
-        padding: const EdgeInsets.all(AppSpacing.md),
-        decoration: BoxDecoration(
-          color: scheme.errorContainer.withValues(alpha: 0.65),
-          borderRadius: BorderRadius.circular(AppRadii.md),
-          border: Border.all(color: scheme.error.withValues(alpha: 0.22)),
-        ),
-        child: Row(
-          children: <Widget>[
-            Icon(
-              Icons.error_outline_rounded,
-              size: 18,
-              color: scheme.onErrorContainer,
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            Expanded(
-              child: Text(
-                _error!,
-                style: TextStyle(
-                  fontSize: AppTextSizes.small,
-                  height: 1.45,
-                  color: scheme.onErrorContainer,
-                ),
-              ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            TextButton(
-              onPressed: _loading ? null : _submitSearch,
-              child: const Text('重试'),
-            ),
-          ],
-        ),
+      child: AppErrorBanner(
+        message: error,
+        onRetry: _loading ? null : _submitSearch,
       ),
     );
   }

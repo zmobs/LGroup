@@ -56,6 +56,25 @@ Future<bool> showAppConfirm(
   return confirmed == true;
 }
 
+/// 未保存修改离开确认：统一标题、说明与确认键动词。
+///
+/// 页面/弹窗/编辑器在丢弃草稿前统一调用它，不要自己拼「确定要离开吗」这类文案。
+/// 完整约定见 `doc/ui-conventions.md` §4.3.3。
+Future<bool> confirmDiscardChanges(
+  BuildContext context, {
+  String title = '放弃未保存的修改？',
+  String message = '当前修改还没有保存，离开后会丢失。',
+  String actionLabel = '放弃修改',
+}) {
+  return showAppConfirm(
+    context,
+    title: title,
+    message: message,
+    actionLabel: actionLabel,
+    destructive: true,
+  );
+}
+
 /// 后台服务用的全局二次确认。
 ///
 /// 界面还没建好（如启动阶段）时返回 false 并写日志，避免写操作在无人确认的

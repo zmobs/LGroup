@@ -62,7 +62,7 @@
 - [ ] **P1-5 `textField` 交互补齐**：`onChange`（带去抖）、焦点/`autofocus`、错误态、`multiline` 行高控制、`secret` 的显示切换。
 - [ ] **P1-6 文本能力**：可选复制（`selectable`）、链接（`href` + 宿主打开）、`overflow`（`ellipsis` / `clip` / `fade`）、行高与字距 token。
 - [ ] **P1-7 `image` 增强**：`placeholder` / `errorText`、圆角 token、`aspectRatio`、`width` 档位（配合 `xs` 图标）。
-- [ ] **P1-8 `progress` 支持 indeterminate**：`value` 缺失时显示不确定进度（当前按 0 处理）。
+- [x] **P1-8 `progress` 支持 indeterminate**：`value` 缺失时显示不确定进度（已落地：`value` 缺省或绑定为空走 `AppLinearProgress(value: null)`，渲染不确定进度动画）。
 
 ## 2. 布局与样式表达
 

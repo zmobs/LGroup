@@ -95,6 +95,35 @@ const c = TextStyle(fontSize: 14);
     expect(violations, hasLength(1));
   });
 
+  test('原生 Loading 指示器不超过预算，统一走 app_loading（只许下降）', () {
+    final actual = sumRawLoadingIndicators([
+      Directory('lib'),
+      Directory('../core/app_kit/lib'),
+    ]);
+    final budget = uiLoadingBudget['raw-loading-indicator'] ?? 0;
+    expect(
+      actual,
+      lessThanOrEqualTo(budget),
+      reason:
+          '实际 $actual 处，预算 $budget 处；'
+          '新代码请用 AppLoadingIndicator / AppLinearProgress / AppBusyButton',
+    );
+    expect(
+      countRawLoadingIndicatorsInSource(
+        'lib/widgets/app_loading.dart',
+        'const LinearProgressIndicator();',
+      ),
+      0,
+    );
+    expect(
+      countRawLoadingIndicatorsInSource(
+        'lib/screens/other_page.dart',
+        'const LinearProgressIndicator();',
+      ),
+      1,
+    );
+  });
+
   test('内联样式字面量不超过预算（只许下降）', () {
     final actual = sumStyleLiterals([
       Directory('lib'),

@@ -95,4 +95,43 @@ void main() {
     );
     expect(button.style?.backgroundColor, isNull);
   });
+
+  testWidgets('未保存草稿确认使用统一文案与破坏性确认键', (tester) async {
+    bool? result;
+    scheme = buildAppTheme(Brightness.light).colorScheme;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(Brightness.light),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: TextButton(
+                onPressed: () async {
+                  result = await confirmDiscardChanges(context);
+                },
+                child: const Text('离开'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('离开'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('放弃未保存的修改？'), findsOneWidget);
+    expect(find.text('当前修改还没有保存，离开后会丢失。'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, '取消'), findsOneWidget);
+    final confirm = find.widgetWithText(FilledButton, '放弃修改');
+    expect(confirm, findsOneWidget);
+    final button = tester.widget<FilledButton>(confirm);
+    expect(
+      button.style?.backgroundColor?.resolve(<WidgetState>{}),
+      scheme.error,
+    );
+
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(result, isTrue);
+  });
 }

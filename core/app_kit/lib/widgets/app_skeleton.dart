@@ -50,7 +50,7 @@ class _AppSkeletonPulseState extends State<AppSkeletonPulse>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 900),
+    duration: AppMotion.skeletonPulse,
   );
   bool _reduceMotion = false;
 

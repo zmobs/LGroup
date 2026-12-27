@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 
 import '../../core/app_text_styles.dart';
 import '../../core/design_tokens.dart';
+import '../app_async_view.dart';
+import '../app_loading.dart';
 import '../pane_chrome.dart';
 
 /// 插件主界面的统一外壳：返回/关闭、标题、重载、busy/error 与滚动正文。
@@ -104,7 +106,10 @@ class PluginPageShell extends StatelessWidget {
         if (busy)
           const Padding(
             padding: EdgeInsets.only(top: AppSpacing.sm),
-            child: LinearProgressIndicator(minHeight: 2),
+            child: AppDelayedLoading(
+              loading: true,
+              child: AppLinearProgress(minHeight: 2),
+            ),
           ),
         if (trimmedError.isNotEmpty)
           Padding(
@@ -114,34 +119,9 @@ class PluginPageShell extends StatelessWidget {
               AppSpacing.page,
               0,
             ),
-            child: Container(
-              padding: const EdgeInsets.all(AppSpacing.sm),
-              decoration: BoxDecoration(
-                color: scheme.errorContainer,
-                borderRadius: BorderRadius.circular(AppRadii.sm),
-              ),
-              child: Row(
-                children: <Widget>[
-                  Icon(
-                    Icons.error_outline_rounded,
-                    size: 16,
-                    color: scheme.onErrorContainer,
-                  ),
-                  const SizedBox(width: AppSpacing.xs),
-                  Expanded(
-                    child: Text(
-                      trimmedError,
-                      style: AppTextStyles.small(scheme)
-                          .copyWith(color: scheme.onErrorContainer),
-                    ),
-                  ),
-                  if (onRetry != null)
-                    TextButton(
-                      onPressed: busy ? null : onRetry,
-                      child: const Text('重试'),
-                    ),
-                ],
-              ),
+            child: AppErrorBanner(
+              message: trimmedError,
+              onRetry: busy ? null : onRetry,
             ),
           ),
         Expanded(

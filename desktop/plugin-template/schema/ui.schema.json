@@ -122,6 +122,9 @@
               "type": "string",
               "maxLength": 64
             },
+            "busyLabel": {
+              "description": "字符串或绑定对象"
+            },
             "compact": {},
             "confirm": {
               "$ref": "#/$defs/confirm"
@@ -1180,6 +1183,10 @@
             },
             "itemsKey": {},
             "keyField": {},
+            "loadingBind": {
+              "type": "object",
+              "description": "state/form/ui/env 布尔绑定（为真时列表显示骨架屏）"
+            },
             "pageSize": {
               "type": "integer"
             },

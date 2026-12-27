@@ -331,10 +331,10 @@
 | --- | --- |
 | `text` | `text`（字符串或 `{bind,format}`）、`tone` `size` `weight` `align` `maxLines`（都可绑定）；可选 `fontFamily` / `fontSize`（仅绑定，见 §4.5） |
 | `status` | `text` `tone` `icon`（`info` `success` `warning` `error`） |
-| `progress` | `value`（绑定 0~1）、`label`（支持绑定）、`tone`（支持 `state/form` 绑定）、`color`（`#RRGGBB` 或绑定）、`thickness`（1~24dp，默认 6，支持绑定） |
+| `progress` | `value`（绑定 0~1；缺省或绑定为空时显示不确定进度）、`label`（支持绑定）、`tone`（支持 `state/form` 绑定）、`color`（`#RRGGBB` 或绑定）、`thickness`（1~24dp，默认 6，支持绑定） |
 | `keyValue` | `items: [{label, value}]`，`value` 支持绑定 |
 | `image` | `src`（包内相对路径，或 `data:image/...;base64,...`）、`height`（token：`xs` 20px 行内小图标 / `sm` 80 / `lg` 180，缺省 120）、`fit` |
-| `list` | `items`（绑定数组）、`item`（模板节点）、`emptyText`（支持绑定）；行增删带淡入/收起过渡 |
+| `list` | `items`（绑定数组）、`item`（模板节点）、`emptyText`（支持绑定）、`loadingBind`（`{bind: "state.loading"}`，为真时显示宿主骨架屏）；行增删带淡入/收起过渡 |
 | `dataGrid` | `rows`（绑定数组）、`columns: [{key,label,align?,format?}]` 或 `columnsBind`（绑定 `state.*` / `env.*` 的动态列）、`emptyText`、`selectBind`（`form.*` 行勾选）、`rowActions: [{label,variant?,onTap,confirm?,disabledIf?}]`；行内 `item.*` 可用于参数绑定 |
 | `keyGrid` | `keys: [{id,label?,x,y,w,h,kind?}]`（相对坐标，`kind` 为 `white`/`black`）、`columns` `rows` `emptyText`、`active: {session?,bind?,field?}`（session 走宿主状态通道，bind 走 `state.*`）、`onPress: {action,params?}`（鼠标点击预览，低频） |
 | `dynamicForm` | `fields`（绑定数组，schema 来自 `state`/`env`/`form`）、`bind`（必须是 `form.*`，字段值写到 `bind.<key>`）、`emptyText` `gap`；字段描述 `{key,label?,type?,placeholder?,description?,enabled?,options?,min?,max?,suffix?,maxLength?,minLines?,maxLines?,onChange?}`，`type` 支持 `text`（默认）/ `multiline` / `secret` / `number` / `select` / `switch` / `checkbox` / `code` |
@@ -360,12 +360,14 @@
 
 | 组件 | 字段 |
 | --- | --- |
-| `button` | `label`（可为空，但非空或提供 icon 之一）`variant` `onTap: {action, params}` `confirm: {title,message,actionLabel}` `disabledIf`；可选 `icon`（语义 token，支持绑定）、`tooltip` `compact`（图标按钮或紧凑文字按钮）、`size`（`xs`/`sm`/`md`，控件尺寸档位） |
+| `button` | `label`（可为空，但非空或提供 icon 之一）`variant` `onTap: {action, params}` `confirm: {title,message,actionLabel}` `disabledIf`；可选 `icon`（语义 token，支持绑定）、`tooltip` `compact`（图标按钮或紧凑文字按钮）、`size`（`xs`/`sm`/`md`，控件尺寸档位）、`busyLabel`（动作执行期间替换显示文案，如「保存中…」） |
 
 `disabledIf` 与 `visibleIf` 用同一套条件语法（叶子 `{path, equals/notEquals/in/exists/empty/gt/gte/lt/lte/contains}`，组合 `{all:[…]}` / `{any:[…]}` / `{not:{…}}`，见 §5.3），
 语义是**条件成立即禁用**；没有 `disabledIf` 的按钮永远可用。`dataGrid.rowActions`
 里的 `disabledIf` 同样按行内 `item.*` 取值（例如
 `{"path": "item.enabled", "equals": true}` 表示「该项已启用时禁用该操作」）。
+
+**Loading 与忙碌态（统一规范）**：动作执行期间按钮自动进入忙碌态——立即禁用防重复提交，超过 150ms 在按钮内显示宿主统一转圈（可用 `busyLabel` 替换文案）；页面顶部由宿主显示细进度条，150ms 内完成的快操作不闪一下；`progress.value` 缺省／绑定为空显示不确定进度；`list.loadingBind` 为真时用宿主骨架屏占位，不显示空态。动画与时长由宿主统一实现（`widgets/app_loading.dart` + `AppMotion`），插件只声明状态，不自定义转圈动画。
 
 ### 4.5 生命周期动作
 
@@ -518,7 +520,7 @@ manifest 的 `uses` 列出动作 id；宿主注册表里必须存在同名实现
 | `close` | `true` 时关闭插件页 |
 | `code` / `message` | 失败时的稳定错误码与可读文案 |
 
-宿主行为：有动作执行期间 `ui.busy = true`；不同动作可并发执行，仅相同 `action + 解析后 params` 的 `button` 会去重禁用；输入组件不再因其他动作执行而整页锁定。失败显示错误条，不抛异常、不白屏。
+宿主行为：有动作执行期间 `ui.busy = true`；不同动作可并发执行，仅相同 `action + 解析后 params` 的 `button` 会去重禁用并显示统一忙碌态（转圈 + 可选 `busyLabel`），页面顶部显示延迟出现的细进度条；输入组件不再因其他动作执行而整页锁定。失败显示错误条并结束忙碌态，不抛异常、不白屏。
 
 **进度与取消**：一次动作调用期间，宿主动作用 `context.report(state: …, form: …, toast: …)`、脚本用 `plugin.report({state, form, toast})` 上报增量（`state` / `form` 浅合并，`toast` 弹轻提示）；`context.isCancelled` / `plugin.cancelled()` 感知页面取消。页面发 `ui.cancel`，参数 `{action}` 取消该动作的全部在途调用，再加 `{params}` 只取消参数完全相同的那次，不传则取消全部；取消只是信号，耗时动作应自行尽快返回。页面销毁时也会取消全部在途动作。见 §6.5。
 

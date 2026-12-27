@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_confirm.dart';
 import '../../core/design_tokens.dart';
+import '../app_loading.dart';
+import '../app_skeleton.dart';
 import '../code_editor.dart';
 import 'plugin_key_grid.dart';
 import 'plugin_ui_controller.dart';
@@ -434,7 +436,7 @@ class PluginUiRenderer extends StatelessWidget {
 
   Widget _buildProgress(BuildContext context) {
     final value = controller.resolveBoundValue(_props['value']);
-    final normalized = value is num ? value.clamp(0, 1).toDouble() : 0.0;
+    final normalized = value is num ? value.clamp(0, 1).toDouble() : null;
     final label = _propString('label');
     final rawTone = _propValue('tone');
     final tone = rawTone is String && rawTone.isNotEmpty ? rawTone : 'primary';
@@ -456,13 +458,10 @@ class PluginUiRenderer extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.xxs),
         ],
-        ClipRRect(
-          borderRadius: BorderRadius.circular(AppRadii.pill),
-          child: LinearProgressIndicator(
-            value: normalized,
-            minHeight: thickness.clamp(1, 24).toDouble(),
-            color: custom ?? pluginToneColor(context, tone),
-          ),
+        AppLinearProgress(
+          value: normalized,
+          minHeight: thickness.clamp(1, 24).toDouble(),
+          color: custom ?? pluginToneColor(context, tone),
         ),
       ],
     );
@@ -587,6 +586,9 @@ class PluginUiRenderer extends StatelessWidget {
     final template = _node(_props['item']);
     if (template == null) {
       return const SizedBox.shrink();
+    }
+    if (controller.resolveBoundValue(_props['loadingBind']) == true) {
+      return const AppSkeletonList(rows: 3, padding: EdgeInsets.zero);
     }
     final listEmptyText = _propString('emptyText') ?? '暂无内容';
     final listKeyField = _string(_props['keyField']) ?? 'id';
@@ -1194,6 +1196,7 @@ class PluginUiRenderer extends StatelessWidget {
 
   Widget _buildButton(BuildContext context) {
     final label = _propString('label') ?? '';
+    final busyLabel = _propString('busyLabel')?.trim() ?? '';
     final variant = _propString('variant') ?? 'secondary';
     final rawIcon = controller.resolveBoundValue(_props['icon']);
     final icon = rawIcon is String ? pluginActionIcon(rawIcon) : null;
@@ -1242,7 +1245,15 @@ class PluginUiRenderer extends StatelessWidget {
       };
       final button = IconButton(
         onPressed: onPressed,
-        icon: Icon(icon),
+        icon: running
+            ? AppDelayedLoading(
+                loading: true,
+                child: AppLoadingIndicator(
+                  size: size == 'md' ? AppLoadingSize.sm : AppLoadingSize.xs,
+                  color: color ?? scheme.primary,
+                ),
+              )
+            : Icon(icon),
         tooltip: tooltip,
         color: color,
         visualDensity: VisualDensity.compact,
@@ -1263,16 +1274,42 @@ class PluginUiRenderer extends StatelessWidget {
       }
       return SizedBox.square(dimension: box, child: button);
     }
-    final child = icon == null
-        ? Text(label)
-        : Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Icon(icon, size: size == 'xs' ? 12 : (compact ? 14 : 16)),
-              const SizedBox(width: AppSpacing.xxs),
-              Text(label),
-            ],
-          );
+    final displayLabel = running && busyLabel.isNotEmpty ? busyLabel : label;
+    final Widget child;
+    if (running) {
+      final spinnerColor = switch (variant) {
+        'primary' => scheme.onPrimary,
+        'danger' => scheme.onError,
+        _ => scheme.primary,
+      };
+      child = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          AppDelayedLoading(
+            loading: true,
+            child: Padding(
+              padding: const EdgeInsets.only(right: AppSpacing.xs),
+              child: AppLoadingIndicator(
+                size: size == 'xs' ? AppLoadingSize.xs : AppLoadingSize.sm,
+                color: spinnerColor,
+              ),
+            ),
+          ),
+          Text(displayLabel),
+        ],
+      );
+    } else if (icon == null) {
+      child = Text(displayLabel);
+    } else {
+      child = Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(icon, size: size == 'xs' ? 12 : (compact ? 14 : 16)),
+          const SizedBox(width: AppSpacing.xxs),
+          Text(displayLabel),
+        ],
+      );
+    }
     // 主题给 FilledButton / TextButton / OutlinedButton 的 padding 与字号不同，
     // 同一行混排时高度和文字基线会错开；DSL 按钮统一收口到同一套几何度量。
     final height = switch (size) {
@@ -2579,6 +2616,9 @@ class _PluginPagedListState extends State<_PluginPagedList> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    if (_items.isEmpty && _loading) {
+      return const AppSkeletonList(rows: 3, padding: EdgeInsets.zero);
+    }
     if (_items.isEmpty && !_loading && _error == null) {
       return Text(
         widget.emptyText,
@@ -2607,7 +2647,7 @@ class _PluginPagedListState extends State<_PluginPagedList> {
         Padding(
           padding: const EdgeInsets.only(top: AppSpacing.sm),
           child: _loading
-              ? const LinearProgressIndicator(minHeight: 2)
+              ? const AppLinearProgress(minHeight: 2)
               : _hasMore
               ? Align(
                   alignment: Alignment.center,

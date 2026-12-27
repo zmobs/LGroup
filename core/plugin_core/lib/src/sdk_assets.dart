@@ -536,6 +536,11 @@ Map<String, Object?> _uiPropSchema(String prop, String type) {
         'type': 'object',
         'description': 'state/env 绑定（列定义数组）',
       };
+    case 'loadingBind':
+      return <String, Object?>{
+        'type': 'object',
+        'description': 'state/form/ui/env 布尔绑定（为真时列表显示骨架屏）',
+      };
     case 'rows':
       // dataGrid 行数据只接受绑定；keyGrid 的 rows 是行数。
       if (type == 'dataGrid') {
@@ -650,6 +655,7 @@ Map<String, Object?> _uiPropSchema(String prop, String type) {
     case 'bind':
     case 'text':
     case 'label':
+    case 'busyLabel':
     case 'emptyText':
     case 'placeholder':
     case 'title':
