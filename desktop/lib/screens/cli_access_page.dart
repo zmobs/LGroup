@@ -420,8 +420,9 @@ class _CliAccessPageState extends State<CliAccessPage> {
                 SelectableText(
                   'lgctl vault folders list --grant-file "<令牌文件>"\n'
                   'lgctl vault folders create --name 资料 --yes --grant-file "<令牌文件>"\n'
-                  'lgctl vault folders put-file <folderId> <本机文件> --yes --grant-file "<令牌文件>"\n'
-                  'lgctl vault folders get-file <folderId> <相对路径> --out <导出文件> --grant-file "<令牌文件>"\n'
+                  'lgctl vault folders putFile <folderId> <本机文件> --yes --grant-file "<令牌文件>"\n'
+                  'lgctl vault folders listFiles <folderId> --grant-file "<令牌文件>"\n'
+                  'lgctl vault folders getFile <folderId> <相对路径> --out <导出文件> --grant-file "<令牌文件>"\n'
                   'lgctl vault items list --grant-file "<令牌文件>"\n'
                   '写入/删除命令需要「读写」授权并加 --yes（删除还需 --force）。',
                   style: theme.textTheme.bodySmall?.copyWith(

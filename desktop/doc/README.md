@@ -81,6 +81,7 @@
 | [deskflow-lan-kvm-plan.md](./deskflow-lan-kvm-plan.md) | 局域网键鼠共享（Deskflow）：分身网格「被控」复选框单点控制、配置模板、契约与历史实施记录 | 2026-12-24 简化收敛已实施（旧面板/分身侧开关/主控被控菜单均已下线）；headless 无法预置 TLS 指纹，生成配置默认 `tlsEnabled=false` |
 
 | [cli-first.md](./cli-first.md) | 主终端 CLI 优先：审查结论、本机控制端点与命令注册表、`lgctl` 协议/安全/退出码、日志与自检调试命令、域覆盖矩阵与补齐流程 | 现行（P0+P1 首版已实施，P2/P3 待接入） |
+| [vault-cli-usage.md](./vault-cli-usage.md) | 保险箱 CLI 使用指南：登录+解锁+授权管理页签发令牌、`lgctl vault` 文件夹/密码凭据命令速查、错误码与安全注意 | 现行（2026-12-27） |
 
 ## 约定
 

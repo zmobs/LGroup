@@ -79,6 +79,8 @@ LGroup 主终端（primary）进程
 
 ### 5.1 保险箱敏感 CLI 授权（个人数据 → 授权管理）
 
+> 面向使用者的完整步骤、命令参数与排障见 [vault-cli-usage.md](./vault-cli-usage.md)。
+
 - `vault.*` 命令在描述符上同时声明 `requiresUnlock`、`requiresAccount` 与 `requiresVaultGrant`：必须保险箱已解锁、账号已登录，并携带用户在界面手动签发的授权令牌；CLI 不能自签发。
 - 授权管理页：`lib/screens/cli_access_page.dart`（导航分区 `NavSectionId.cliAccess`，归「个人数据」组，随组受解锁门禁）。可在此：生成「只读 / 读写」授权（有效期 15 分钟～7 天，未登录时按钮禁用）、查看状态/到期时间/令牌文件、复制示例命令、撤销；同时集中管理旧 `vault` CLI 的字段级只读开关与 keypass 撤销。
 - 存储：`core/app_kit/lib/services/vault/vault_ctl_grant_store.dart`。授权元数据在 `<数据目录>/vault/ctl_grants.json`（只存 SHA-256、权限范围、过期/撤销时间）；明文令牌写入 `<数据目录>/vault/ctl_grants/<id>.token`（非 Windows chmod 600），撤销即删除文件；退出登录/锁箱后命令直接失败（`account_required` / `vault_locked`）。
