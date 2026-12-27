@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:lgroup_app_kit/services/update/app_update_installer.dart';
 import 'package:lgroup_app_kit/services/update/app_update_service.dart';
 
 void main() {
@@ -144,5 +145,24 @@ void main() {
       throwsA(isA<AppUpdateException>()),
     );
     service.close();
+  });
+
+  test('安装器按平台识别可自动应用的包格式', () {
+    const installer = AppUpdateInstaller();
+    expect(installer.supportsAutoApply('unknown'), isFalse);
+    if (Platform.isWindows) {
+      expect(installer.supportsAutoApply('zip'), isTrue);
+      expect(installer.supportsAutoApply('exe'), isTrue);
+      expect(installer.supportsAutoApply('msi'), isTrue);
+      expect(installer.isRestartingFormat('zip'), isTrue);
+      expect(installer.isRestartingFormat('exe'), isFalse);
+    } else if (Platform.isMacOS) {
+      expect(installer.supportsAutoApply('zip'), isTrue);
+      expect(installer.supportsAutoApply('dmg'), isTrue);
+      expect(installer.isRestartingFormat('zip'), isTrue);
+    } else if (Platform.isLinux) {
+      expect(installer.supportsAutoApply('tar.gz'), isTrue);
+      expect(installer.isRestartingFormat('tgz'), isTrue);
+    }
   });
 }

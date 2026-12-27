@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
+import 'package:lgroup_app_kit/core/app_confirm.dart';
 import 'package:lgroup_app_kit/core/app_feedback.dart';
 import 'package:lgroup_app_kit/core/app_info.dart';
 import 'package:lgroup_app_kit/core/app_shortcuts.dart';
@@ -15,6 +16,7 @@ import 'package:lgroup_app_kit/data/app_config.dart';
 import 'package:lgroup_app_kit/services/file_association_service.dart';
 import 'package:lgroup_app_kit/services/backup/auto_backup_scheduler.dart';
 import 'package:lgroup_app_kit/services/startup_service.dart';
+import 'package:lgroup_app_kit/services/update/app_update_installer.dart';
 import 'package:lgroup_app_kit/services/update/app_update_service.dart';
 import 'package:lgroup_app_kit/widgets/help_tip.dart';
 
@@ -108,6 +110,7 @@ class _SettingsPageState extends State<SettingsPage> {
   AppUpdateCheckResult? _updateResult;
   String? _updateError;
   bool _updateDownloadBusy = false;
+  bool _updateInstallBusy = false;
   int _updateDownloaded = 0;
   int? _updateDownloadTotal;
   String? _downloadedUpdatePath;
@@ -929,16 +932,20 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
               _ActionTile(
                 scheme: scheme,
-                icon: _downloadedUpdatePath != null
-                    ? Icons.open_in_new_rounded
-                    : Icons.download_rounded,
+                icon: _downloadedUpdatePath == null
+                    ? Icons.download_rounded
+                    : _canAutoApplyUpdate
+                    ? Icons.restart_alt_rounded
+                    : Icons.open_in_new_rounded,
                 title: _downloadUpdateTitle,
                 subtitle: _downloadUpdateSubtitle,
-                onTap: _updateDownloadBusy
+                onTap: _updateDownloadBusy || _updateInstallBusy
                     ? () {}
-                    : _downloadedUpdatePath != null
-                    ? () => unawaited(_openDownloadedUpdate())
-                    : () => unawaited(_downloadUpdate()),
+                    : _downloadedUpdatePath == null
+                    ? () => unawaited(_downloadUpdate())
+                    : _canAutoApplyUpdate
+                    ? () => unawaited(_installDownloadedUpdate())
+                    : () => unawaited(_openDownloadedUpdate()),
               ),
             ],
           ],
@@ -996,11 +1003,26 @@ class _SettingsPageState extends State<SettingsPage> {
     return '已是最新版本 v${result.currentVersion}$server';
   }
 
+  bool get _canAutoApplyUpdate {
+    final format = _updateResult?.release?.format ?? '';
+    return format.isNotEmpty &&
+        const AppUpdateInstaller().supportsAutoApply(format);
+  }
+
   String get _downloadUpdateTitle {
     if (_updateDownloadBusy) {
       return '正在下载更新…';
     }
+    if (_updateInstallBusy) {
+      return '正在准备安装…';
+    }
     if (_downloadedUpdatePath != null) {
+      if (_canAutoApplyUpdate) {
+        final format = _updateResult?.release?.format ?? '';
+        return const AppUpdateInstaller().isRestartingFormat(format)
+            ? '安装更新并重启'
+            : '运行安装程序';
+      }
       return '打开更新包';
     }
     final release = _updateResult?.release;
@@ -1108,6 +1130,60 @@ class _SettingsPageState extends State<SettingsPage> {
           : '下载失败：$error';
       setState(() {
         _updateDownloadBusy = false;
+        _updateError = message;
+      });
+      context.showAppError(message);
+    }
+  }
+
+  Future<void> _installDownloadedUpdate() async {
+    final path = _downloadedUpdatePath;
+    final release = _updateResult?.release;
+    if (_updateInstallBusy || path == null || release == null) {
+      return;
+    }
+    final restarting = const AppUpdateInstaller().isRestartingFormat(
+      release.format,
+    );
+    final confirmed = await showAppConfirm(
+      context,
+      title: '安装更新 v${release.version}',
+      message: restarting
+          ? '将用已下载并校验通过的更新包覆盖当前安装目录，并重启 LGroup。正在编辑的内容请先保存。'
+          : '将打开系统安装程序，完成安装后请重启 LGroup。',
+      actionLabel: restarting ? '安装并重启' : '运行安装程序',
+    );
+    if (!confirmed || !mounted) {
+      return;
+    }
+    setState(() {
+      _updateInstallBusy = true;
+      _updateError = null;
+    });
+    try {
+      final result = await const AppUpdateInstaller().apply(
+        file: File(path),
+        format: release.format,
+      );
+      if (!mounted) {
+        return;
+      }
+      if (result == AppUpdateApplyResult.restarting) {
+        context.showAppMessage('正在安装更新并重启…');
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        exit(0);
+      }
+      setState(() => _updateInstallBusy = false);
+      context.showAppMessage('已打开安装程序，完成安装后请重启 LGroup');
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      final message = error is AppUpdateException
+          ? error.message
+          : '安装更新失败：$error';
+      setState(() {
+        _updateInstallBusy = false;
         _updateError = message;
       });
       context.showAppError(message);
