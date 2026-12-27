@@ -978,6 +978,8 @@ class RemoteBotAgent {
       dataDirectory: _dataDirectory,
     );
     _lanCoordinator!.start();
+    service.lanDirectRefresher = () =>
+        _lanCoordinator?.refresh() ?? Future<void>.value();
     return service;
   }
 

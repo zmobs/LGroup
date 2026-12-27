@@ -50,6 +50,18 @@ class ChatService extends ChatSession implements Listenable, ChatController {
 
   LanDirectSnapshot _lanDirect = LanDirectSnapshot.none;
 
+  /// 主动刷新局域网直连探测的回调；由 [RemoteBotAgent] 在挂载协调器时注入。
+  Future<void> Function()? lanDirectRefresher;
+
+  /// 重新绑定多播监听并清空旧发现状态（供界面「重新探测」与网络恢复事件使用）。
+  Future<void> refreshLanDirect() async {
+    final refresher = lanDirectRefresher;
+    if (refresher == null) {
+      return;
+    }
+    await refresher();
+  }
+
   /// 局域网直连的最近一次快照；由 [LanDirectCoordinator] 更新。
   @override
   LanDirectSnapshot get lanDirect => _lanDirect;

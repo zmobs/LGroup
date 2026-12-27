@@ -94,4 +94,24 @@ void main() {
     expect(ticket['present'], isTrue);
     expect(ticket['expired'], isFalse);
   });
+
+  test('refresh 重建服务端与 beacon 并保留有效票据', () async {
+    final host = LanDirectHost(
+      terminalId: 'tm-daemon',
+      port: 0,
+      logger: const NoopChatLogger(),
+      onPeerFrame: (_) {},
+    );
+    await host.start();
+    addTearDown(host.stop);
+    host.acceptDirectTicketFrame(<String, dynamic>{'ticket': 'ldt_ok'});
+    await host.refresh();
+    expect(host.isServing, isTrue);
+    expect(host.status()['serving'], isTrue);
+    expect(
+      (host.status()['beacon']! as Map<String, Object?>)['active'],
+      isTrue,
+    );
+    expect(host.validateTicket('ldt_ok', 'tm-primary'), isTrue);
+  });
 }

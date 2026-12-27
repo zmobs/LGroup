@@ -210,8 +210,11 @@ class AgentWsClient {
   }
 
   /// 睡眠唤醒 / 网络切换时由宿主调用：打断退避、尽快重探云端。
-  void notifyNetworkChanged() {
-    _connection?.notifyNetworkChanged();
+  ///
+  /// [forceReconnect] 为 true 时即使 socket 仍开着也主动断开重建：
+  /// 网络切换后旧连接可能已是半开，单纯等心跳要等满 75s 半死判定。
+  void notifyNetworkChanged({bool forceReconnect = false}) {
+    _connection?.notifyNetworkChanged(forceReconnect: forceReconnect);
   }
 
   /// 主终端续签委托票据后更新内存凭据并重连；不写任何本地凭据文件。

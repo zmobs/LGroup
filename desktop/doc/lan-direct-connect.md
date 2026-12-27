@@ -128,8 +128,11 @@ Windows 防火墙首次可能拦截入站 UDP/48986、48987，需要放行私网
 - **分身侧（Mac / Linux / Windows worker）**：
   ```bash
   dobuilder-agent ctl lan.status
-  dobuilder-agent ctl status   # 其中 lan 字段与上面同构
+  dobuilder-agent ctl status        # 其中 lan 字段与上面同构
+  dobuilder-agent ctl network.refresh   # 或 ctl reconnect：强制重连云端 + 重建直连宿主
   ```
+  主动刷新触发时机：macOS 的 SystemConfiguration 网络变更/唤醒监听、非 macOS 每 30s
+  的本机 IPv4 地址签名轮询（地址变化才触发）、以及控制面 `network.refresh` / `reconnect`。
   返回 `serving`（48986 是否监听）、`wsPort`、`startError`（绑定失败原因）、
   `beacon.active / sentCount / lastSentAt / lastError`、`ticket.present / expiresAt / expired`、
   `hasPeer`、`localAddresses`。日志 `Lan` 标签会打首帧发送、发送失败、监听绑定失败。
@@ -144,6 +147,9 @@ Windows 防火墙首次可能拦截入站 UDP/48986、48987，需要放行私网
   `beacons[]`（含 `matched=false` 的未匹配 beacon）、`botOwners`、`connectedTerminalId`、
   `ticket`。协调器日志会打：发现新分身、收到但名册无归属 bot 的 beacon（限频 30s）、
   beacon 超时移除、直连失败回落云端。
+- **主终端侧主动刷新**：分身页页头「重新探测」按钮、应用恢复前台（resumed）、
+  云端连接从断开恢复为已连接时，会调用 `LanDirectCoordinator.refresh()` 重建多播监听
+  并立即补拉名额在线状态；对应 `dobuilder-version lan` 状态文件会重新从空发现开始刷新。
 - 排查口径：分身侧 `beacon.sentCount` 递增但主终端 `packetsReceived=0` → 多播链路
   （跨网段 / AP 隔离 / 防火墙 / 多网卡）；主终端 `packetsReceived>0` 但 beacon
   `matched=false` → 两边 terminalId 不一致（重配对 / 多实例 / bot 归属）；任一端

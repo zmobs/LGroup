@@ -42,6 +42,7 @@ class LanDirectHost {
   LanBeaconAnnouncer? _beacon;
   String _startError = '';
   List<String> _localAddresses = const <String>[];
+  bool _refreshing = false;
 
   /// 当前有效票据；null 表示云端还没下发，任何直连都被拒。
   _DirectTicket? _ticket;
@@ -111,6 +112,26 @@ class LanDirectHost {
       '直连宿主已启动：ws=:$port beacon=${beacon.isActive ? '开' : '关'} '
           '本机地址=${_localAddresses.join('、')}',
     );
+  }
+
+  /// 网络切换 / 睡眠唤醒后主动重启：重建 48986 ws 服务端与 beacon 发送口，
+  /// 让多播从新的默认网卡重新发出。保留当前票据（有效期内仍可放行）。
+  Future<void> refresh() async {
+    if (_refreshing) {
+      return;
+    }
+    _refreshing = true;
+    try {
+      logger.info('Lan', '主动刷新直连宿主：重建 ws 服务端与 beacon');
+      await _beacon?.stop();
+      _beacon = null;
+      await _server?.stop();
+      _server = null;
+      _startError = '';
+      await start();
+    } finally {
+      _refreshing = false;
+    }
   }
 
   Future<void> stop() async {

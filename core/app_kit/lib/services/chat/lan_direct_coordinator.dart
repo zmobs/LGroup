@@ -162,6 +162,23 @@ class LanDirectCoordinator {
     service.onDirectTicket = null;
   }
 
+  /// 主动刷新局域网直连探测：停掉旧多播监听与通道后重新绑定。
+  ///
+  /// 网络切换 / 睡眠唤醒后旧 socket 可能仍绑在失效网卡上，靠 beacon 自己
+  /// 恢复不了；由界面按钮、CLI 或网络恢复事件显式触发。
+  Future<void> refresh() async {
+    if (_beacon == null && _stopped) {
+      // 协调器从未启动或已彻底停止：按正常启动流程重建。
+      logger.info('Lan', '主动刷新直连探测：启动协调器');
+      start();
+      return;
+    }
+    logger.info('Lan', '主动刷新直连探测：重建 beacon 监听与通道');
+    await stop();
+    start();
+    logger.info('Lan', '直连探测已刷新（已重新绑定多播监听）');
+  }
+
   void _onBeacon(LanBeaconInfo beacon) {
     final now = DateTime.now();
     // 只对「名册里存在、且归属这台 daemon」的 bot 感兴趣。

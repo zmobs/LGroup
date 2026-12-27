@@ -25,6 +25,7 @@ import 'package:lgroup_app_kit/services/capability/device_capability_catalog.dar
 import 'package:lgroup_app_kit/services/chat/account_controller.dart';
 import 'package:lgroup_app_kit/services/chat/chat_credentials_store.dart';
 import 'package:lgroup_app_kit/services/chat/chat_controller.dart';
+import 'package:lgroup_app_kit/services/chat/chat_service.dart';
 import 'package:lgroup_app_kit/services/chat/complex_task_readiness.dart';
 import 'package:lgroup_app_kit/services/chat/enroll_service.dart';
 import 'package:lgroup_app_kit/services/chat/lan_direct_status.dart';
@@ -410,7 +411,8 @@ class TerminalPlatformsPage extends StatefulWidget {
   State<TerminalPlatformsPage> createState() => _TerminalPlatformsPageState();
 }
 
-class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
+class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
+    with WidgetsBindingObserver {
   /// 预置实例的展示名：平台 id → 常用叫法。
   static const Map<String, String> _presetLabels = <String, String>{
     'macos': 'Mac mini',
@@ -680,9 +682,18 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     _wasSignedIn = widget.account?.signedIn ?? false;
     _chatWasConnected = widget.chatService?.isConnected ?? false;
     _deviceSignature = _currentDeviceSignature();
+    WidgetsBinding.instance.addObserver(this);
     if (widget.isActive) {
       unawaited(_load());
       _startTimer();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // 睡眠唤醒 / 切回前台：主动重探直连并补拉在线状态，不等下一次 20s 轮询。
+    if (state == AppLifecycleState.resumed && widget.isActive) {
+      unawaited(_refreshNetwork(announce: false));
     }
   }
 
@@ -744,6 +755,27 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     }
     if (connectionChanged && connected) {
       _enqueueDeskflowSync();
+      // 云端重连成功通常意味着网络已恢复：同步重建直连多播监听。
+      unawaited(_refreshLanDirectOnly());
+    }
+  }
+
+  /// 主动刷新网络与直连状态：重建局域网多播监听并补拉名额在线状态。
+  Future<void> _refreshNetwork({bool announce = true}) async {
+    await _refreshLanDirectOnly();
+    if (!mounted) {
+      return;
+    }
+    await _load(quiet: true);
+    if (announce && mounted) {
+      context.showAppMessage('已重新探测网络与直连状态。');
+    }
+  }
+
+  Future<void> _refreshLanDirectOnly() async {
+    final chat = widget.chatService;
+    if (chat is ChatService) {
+      await chat.refreshLanDirect();
     }
   }
 
@@ -799,6 +831,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _refreshTimer?.cancel();
     _pushRefreshTimer?.cancel();
     _removeDeskflowResultListener?.call();
@@ -2578,6 +2611,12 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
                   ),
                 if (noSlots) const SizedBox(width: AppSpacing.sm),
                 TextButton.icon(
+                  onPressed: () => unawaited(_refreshNetwork()),
+                  icon: const Icon(Icons.refresh_rounded, size: 16),
+                  label: const Text('重新探测'),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                TextButton.icon(
                   onPressed: () => unawaited(_openCapabilityDocs()),
                   icon: const Icon(Icons.menu_book_outlined, size: 16),
                   label: const Text('能力手册'),
@@ -3274,8 +3313,7 @@ class _TakeoverRow extends StatelessWidget {
                       value: controlled,
                       visualDensity: VisualDensity.compact,
                       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      onChanged: (value) =>
-                          onControlledChanged(value ?? false),
+                      onChanged: (value) => onControlledChanged(value ?? false),
                     ),
                   ),
                   const SizedBox(width: 2),
