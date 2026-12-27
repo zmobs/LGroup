@@ -2536,6 +2536,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
           onControlledChanged: slot.boundToTerminal(selfTerminalId)
               ? null
               : (value) => unawaited(_toggleDeskflow(slot, value)),
+          onRustdeskConnect: () => unawaited(_connectRustdesk(slot)),
           onTap: () => unawaited(_showSlotActions(slot)),
         ),
       if (_hasCredentials)
@@ -2699,8 +2700,9 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
                   icon: Icons.devices_other_rounded,
                   text: '分身网格',
                   description:
-                      '勾选分身卡片上的「被控」即用主端键鼠控制该分身；'
-                      '主端与该分身都需安装 Deskflow，且在同一局域网。'
+                      '勾选分身卡片上的「键鼠被控」即用主端键鼠控制该分身（Deskflow，需同一局域网，'
+                      '主端键鼠仍正常控制本机，移到屏幕边缘才切入分身）；'
+                      '「远程桌面」按需用 RustDesk 连接已登记设备号的分身（画面 + 键鼠）。'
                       '点空席位的「添加分身」新建实例，生成安装命令后由分身设备接入，负责执行任务。',
                 ),
                 if (_hasCredentials &&
@@ -3044,6 +3046,7 @@ class _SatelliteSlotCard extends StatelessWidget {
     this.lanDirect = LanDirectSnapshot.none,
     this.controlled = false,
     this.onControlledChanged,
+    this.onRustdeskConnect,
     required this.onTap,
   });
 
@@ -3054,6 +3057,7 @@ class _SatelliteSlotCard extends StatelessWidget {
   final LanDirectSnapshot lanDirect;
   final bool controlled;
   final ValueChanged<bool>? onControlledChanged;
+  final VoidCallback? onRustdeskConnect;
   final VoidCallback onTap;
 
   @override
@@ -3126,40 +3130,11 @@ class _SatelliteSlotCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (onControlledChanged != null)
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        Text(
-                          '被控',
-                          style: TextStyle(
-                            fontSize: AppTextSizes.small,
-                            color: controlled
-                                ? scheme.primary
-                                : scheme.onSurfaceVariant,
-                          ),
-                        ),
-                        const SizedBox(width: 2),
-                        SizedBox(
-                          width: 28,
-                          height: 28,
-                          child: Checkbox(
-                            value: controlled,
-                            visualDensity: VisualDensity.compact,
-                            materialTapTargetSize:
-                                MaterialTapTargetSize.shrinkWrap,
-                            onChanged: (value) =>
-                                onControlledChanged?.call(value ?? false),
-                          ),
-                        ),
-                      ],
-                    )
-                  else
-                    Icon(
-                      Icons.chevron_right_rounded,
-                      size: 18,
-                      color: scheme.outline,
-                    ),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 18,
+                    color: scheme.outline,
+                  ),
                 ],
               ),
               const SizedBox(height: 6),
@@ -3210,10 +3185,29 @@ class _SatelliteSlotCard extends StatelessWidget {
                       background: AppColors.warning(scheme)
                           .withValues(alpha: 0.1),
                     ),
+                  if (controlled)
+                    _PlatformTag(
+                      text: '键鼠被控中',
+                      color: scheme.primary,
+                      background: scheme.primary.withValues(alpha: 0.1),
+                    ),
                 ],
               ),
               const SizedBox(height: 6),
               _ChannelStatusRow(scheme: scheme, channels: channels),
+              if (onControlledChanged != null) ...<Widget>[
+                const SizedBox(height: 6),
+                _TakeoverRow(
+                  scheme: scheme,
+                  controlled: controlled,
+                  onControlledChanged: (value) =>
+                      onControlledChanged?.call(value),
+                  rustdeskPeerId: slot
+                      .extraValue(TerminalExtraDialog.rustdeskKey)
+                      .trim(),
+                  onRustdeskConnect: onRustdeskConnect,
+                ),
+              ],
               const SizedBox(height: 6),
               Expanded(
                 child: Text(
@@ -3231,6 +3225,100 @@ class _SatelliteSlotCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// 卡片上的「接管方式」：键鼠被控（Deskflow 常驻开关）与远程桌面（RustDesk 按需连接）。
+class _TakeoverRow extends StatelessWidget {
+  const _TakeoverRow({
+    required this.scheme,
+    required this.controlled,
+    required this.onControlledChanged,
+    required this.rustdeskPeerId,
+    this.onRustdeskConnect,
+  });
+
+  final ColorScheme scheme;
+  final bool controlled;
+  final ValueChanged<bool> onControlledChanged;
+  final String rustdeskPeerId;
+  final VoidCallback? onRustdeskConnect;
+
+  @override
+  Widget build(BuildContext context) {
+    final hasRustdesk = rustdeskPeerId.isNotEmpty;
+    return Row(
+      children: <Widget>[
+        Expanded(
+          child: Tooltip(
+            message: controlled
+                ? '已开启键鼠被控：主端键盘鼠标可移入这台分身操作'
+                : '勾选后主端键盘鼠标可移入这台分身操作（Deskflow，同一局域网）；'
+                      '主端键鼠仍正常控制本机',
+            child: InkWell(
+              onTap: () => onControlledChanged(!controlled),
+              borderRadius: BorderRadius.circular(AppRadii.sm),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  SizedBox(
+                    width: 24,
+                    height: 24,
+                    child: Checkbox(
+                      value: controlled,
+                      visualDensity: VisualDensity.compact,
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      onChanged: (value) =>
+                          onControlledChanged(value ?? false),
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  Flexible(
+                    child: Text(
+                      '键鼠被控',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: AppTextSizes.small,
+                        fontWeight: FontWeight.w500,
+                        color: controlled
+                            ? scheme.primary
+                            : scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 4),
+        Flexible(
+          child: Tooltip(
+            message: hasRustdesk
+                ? '用 RustDesk 连接这台分身（画面 + 键鼠，按需发起；'
+                      '分身侧需运行 RustDesk 并允许连接）'
+                : '未登记 RustDesk 设备号：点开卡片，在「更多 → 注册信息」填写',
+            child: TextButton.icon(
+              onPressed: hasRustdesk ? onRustdeskConnect : null,
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                minimumSize: const Size(0, 28),
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                textStyle: TextStyle(fontSize: AppTextSizes.small),
+              ),
+              icon: const Icon(Icons.desktop_windows_outlined, size: 14),
+              label: Text(
+                hasRustdesk ? '远程桌面' : '未登记设备号',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
