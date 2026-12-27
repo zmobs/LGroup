@@ -4920,10 +4920,7 @@ class _MessageBubbleState extends State<_MessageBubble> {
           if (isSelf && message.pending)
             Padding(
               padding: const EdgeInsets.only(right: AppSpacing.xs, top: 2),
-              child: Text(
-                '发送中…',
-                style: AppTextStyles.caption(scheme),
-              ),
+              child: Text('发送中…', style: AppTextStyles.caption(scheme)),
             ),
           if (isSelf && message.failed)
             Padding(

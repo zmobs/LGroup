@@ -170,7 +170,7 @@ void main() {
     expect(controller.state, ChatConnectionState.connecting);
   });
 
-  test('daemon 拒收消息时报错，且不留下已发送气泡', () async {
+  test('daemon 拒收消息时标失败并保留气泡，错误不被空快照清掉，可重试', () async {
     final transport = _FakeTransport(failSend: true);
     final controller = DaemonChatController(transport: transport);
     addTearDown(controller.dispose);
@@ -180,8 +180,46 @@ void main() {
     expect(id, isNotNull);
 
     await _until(() => controller.lastError?.contains('发送失败') == true);
-    expect(controller.groupMessages.any((m) => m.id == id), isFalse);
+    final failed = controller.groupMessages.firstWhere((m) => m.id == id);
+    expect(failed.failed, isTrue);
+    expect(failed.pending, isFalse);
+    expect(failed.sendError, contains('chat_unavailable'));
     expect(controller.lastError, contains('chat_unavailable'));
+
+    // 发送失败后的快照刷新（lastError 为空）不能把本机失败提示抹掉。
+    final before = transport.requests
+        .where((r) => r['cmd'] == 'chat.snapshot')
+        .length;
+    transport.pushEvent(<String, dynamic>{
+      'event': 'chat',
+      'data': <String, dynamic>{'revision': 3},
+    });
+    await _until(
+      () =>
+          transport.requests.where((r) => r['cmd'] == 'chat.snapshot').length >
+          before,
+      timeout: const Duration(seconds: 3),
+    );
+    expect(controller.lastError, contains('chat_unavailable'));
+    expect(
+      controller.groupMessages.firstWhere((m) => m.id == id).failed,
+      isTrue,
+    );
+
+    // daemon 恢复后重试：复用同一个 clientId 重发，气泡回到发送中。
+    transport.failSend = false;
+    expect(controller.retryMessage(id!), isTrue);
+    await _until(
+      () =>
+          transport.requests
+              .where((r) => r['cmd'] == 'chat.send' && r['clientId'] == id)
+              .length ==
+          2,
+    );
+    await _until(
+      () => controller.groupMessages.firstWhere((m) => m.id == id).pending,
+    );
+    expect(controller.lastError, isNull);
   });
 
   test('ChatPage 只用接口：控制器可赋给 ChatController', () async {
@@ -212,7 +250,7 @@ class _FakeTransport implements ChatControlTransport {
   _FakeTransport({this.state = 'connected', this.failSend = false});
 
   final String state;
-  final bool failSend;
+  bool failSend;
 
   /// daemon 已接住、但还没被服务端确认的消息；快照用它回填 pending。
   String lastSendId = '';

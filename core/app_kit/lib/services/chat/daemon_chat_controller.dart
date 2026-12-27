@@ -95,6 +95,15 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
   String _room = kChatDefaultRoom;
   bool _hasCredentials = false;
   String? _lastError;
+
+  /// 本机控制面命令失败（例如 `chat.send` 被拒 / daemon 不在）留下的错误。
+  ///
+  /// 与 daemon 快照里的连接 lastError 分开：快照里的 lastError 为空时不能把它
+  /// 覆盖掉，否则 UI 刚写进去的「发送失败」立刻被下一次刷新抹平。
+  String? _localSendError;
+
+  /// 已处理到 daemon `actionErrorSeq` 的位置，避免同一错误重复弹提示。
+  int _lastActionErrorSeq = 0;
   String? _lastErrorKind;
   ChatConnectionState _state = ChatConnectionState.disconnected;
   String? _activeGroupId;
@@ -214,7 +223,7 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
       _serverOwnerId == _terminalId;
 
   @override
-  String? get lastError => _lastError;
+  String? get lastError => _lastError ?? _localSendError;
 
   /// 错误类别（`dns` / `network` / ...），来自 daemon 控制面。
   /// UI 据此展示可操作引导，而不是笼统提示「无法连接云端」。
@@ -405,23 +414,129 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
     }
     final id = 'ui_${DateTime.now().microsecondsSinceEpoch}_${_localSeq++}';
     final groupId = (topicId ?? _activeGroupId)?.trim() ?? '';
-    // 不在 UI 本地造占位：daemon 的 ChatSession 才是唯一聊天所有者，它会把
-    // pending 消息放进快照（带 pending=true），确认后再替换成服务端版本。
-    // 这样「显示已发送」永远等于「daemon 真的接住了」。
-    unawaited(
-      _send(<String, dynamic>{
+    // 不在 UI 本地预造 pending 占位：daemon 的 ChatSession 是唯一聊天所有者，
+    // 它会把 pending / failed 消息放进快照，确认后再替换成服务端版本。
+    // 只有控制面调用本身失败时，才补一条本地失败占位并保留输入供重试。
+    unawaited(_dispatchSend(id: id, text: value, groupId: groupId));
+    return id;
+  }
+
+  @override
+  bool retryMessage(String id) {
+    if (!isConnected) {
+      return false;
+    }
+    ChatMessage? target;
+    for (final message in _messages) {
+      if (message.id == id) {
+        target = message;
+        break;
+      }
+    }
+    if (target == null || !target.failed) {
+      return false;
+    }
+    final groupId = (target.topicId ?? '').trim();
+    _replaceLocalMessage(target.withSendState(ChatMessageSendState.sending));
+    _localSendError = null;
+    notifyListeners();
+    // 优先让 daemon 原地重发同一条失败消息（chat.retry）；旧版 daemon 没有
+    // 这个命令、或 daemon 侧没有这条消息时，退回 chat.send 复用同一 clientId。
+    unawaited(_dispatchRetry(id: id, text: target.text, groupId: groupId));
+    return true;
+  }
+
+  Future<void> _dispatchRetry({
+    required String id,
+    required String text,
+    required String groupId,
+  }) async {
+    try {
+      final data = await _send(<String, dynamic>{
+        'cmd': 'chat.retry',
+        'id': id,
+      });
+      if (data['retried'] == true) {
+        _localSendError = null;
+        await _refresh();
+        return;
+      }
+    } catch (_) {
+      // Daemon 不认识 chat.retry（旧版本）：下面按 chat.send 幂等重发。
+    }
+    await _dispatchSend(id: id, text: text, groupId: groupId);
+  }
+
+  Future<void> _dispatchSend({
+    required String id,
+    required String text,
+    required String groupId,
+  }) async {
+    try {
+      await _send(<String, dynamic>{
         'cmd': 'chat.send',
-        'text': value,
+        'text': text,
         'topicId': groupId,
         'clientId': id,
-      }).then((_) => _refresh()).catchError((Object error) {
-        final reason = error is StateError ? error.message : '$error';
-        _lastError = '发送失败：$reason';
-        notifyListeners();
-        return _refresh();
-      }),
-    );
-    return id;
+      });
+      _localSendError = null;
+      await _refresh();
+    } catch (error) {
+      final reason = error is StateError ? error.message : '$error';
+      _localSendError = '发送失败：$reason';
+      _markLocalSendFailed(id, text, groupId, reason);
+      notifyListeners();
+      unawaited(_refresh());
+    }
+  }
+
+  void _markLocalSendFailed(
+    String id,
+    String text,
+    String groupId,
+    String reason,
+  ) {
+    ChatMessage? existing;
+    for (final message in _messages) {
+      if (message.id == id) {
+        existing = message;
+        break;
+      }
+    }
+    if (existing != null) {
+      _replaceLocalMessage(
+        existing.withSendState(ChatMessageSendState.failed, sendError: reason),
+      );
+      return;
+    }
+    final self =
+        _self ??
+        ChatMember(
+          id: _terminalId,
+          name: _displayName.isEmpty ? _terminalId : _displayName,
+          avatar: _avatar,
+        );
+    _messages = <ChatMessage>[
+      ..._messages,
+      ChatMessage(
+        id: id,
+        room: _room,
+        from: self,
+        kind: ChatMessageKind.text,
+        topicId: groupId.isEmpty ? null : groupId,
+        text: text,
+        createdAt: DateTime.now(),
+        sendState: ChatMessageSendState.failed,
+        sendError: reason,
+      ),
+    ];
+  }
+
+  void _replaceLocalMessage(ChatMessage next) {
+    _messages = <ChatMessage>[
+      for (final message in _messages)
+        if (message.id == next.id) next else message,
+    ];
   }
 
   @override
@@ -1059,11 +1174,11 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
         }
       }
     }
-    // 本地还没被 daemon 确认的乐观消息保留在末尾，避免闪烁。
+    // 本地还没被 daemon 确认的乐观 / 失败消息保留在末尾，避免闪烁或被抹掉。
     final known = <String>{for (final message in parsed) message.id};
     final pendingLocal = <ChatMessage>[
       for (final message in _messages)
-        if (message.pending && !known.contains(message.id)) message,
+        if (message.isUnconfirmed && !known.contains(message.id)) message,
     ];
     // 前插检测：新的第一条换了、且旧的第一条仍在列表里 = 往上翻了一页。
     if (previousFirst != null &&
@@ -1104,6 +1219,25 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
     final kind = data['lastErrorKind'];
     if (kind is String) {
       _lastErrorKind = kind.isEmpty ? null : kind;
+    }
+    // daemon 侧的一次性动作错误（主题拒绝 / 机器人错误 / 撤回失败）：按序号
+    // 去重后转成页面已有的 toast 回调，不再在跨进程边界上被静默吞掉。
+    final actionSeq = data['actionErrorSeq'];
+    if (actionSeq is num && actionSeq.toInt() > _lastActionErrorSeq) {
+      _lastActionErrorSeq = actionSeq.toInt();
+      final actionError = data['actionError'];
+      if (actionError is String && actionError.isNotEmpty) {
+        final scope = data['actionErrorScope'];
+        if (scope == 'topic' && onTopicError != null) {
+          onTopicError!(actionError);
+        } else if (scope == 'recall' && onRecallError != null) {
+          onRecallError!(actionError);
+        } else if (onBotError != null) {
+          onBotError!(actionError);
+        } else if (scope != 'topic' && scope != 'recall') {
+          _lastError = actionError;
+        }
+      }
     }
     // snapshot 带 daemon 会话的真实连接态：daemon 收到 ready 后事件会触发刷新，
     // 这里同步回 UI，避免控制面已连、聊天却一直是 connecting 的假在线。

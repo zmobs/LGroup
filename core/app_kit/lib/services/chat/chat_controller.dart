@@ -124,6 +124,11 @@ abstract interface class ChatController implements Listenable {
   // ---- 动作 ----
   String? sendText(String text, {String? topicId});
 
+  /// 重发一条发送失败的消息（复用同一条消息 id，服务端按 id 幂等去重）。
+  ///
+  /// 未连接、找不到消息、不是自己发的、或消息已确认 / 正在发送中时返回 false。
+  bool retryMessage(String id);
+
   void markRead(int lastSeq);
 
   void loadOlderGroup();
