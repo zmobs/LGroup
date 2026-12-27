@@ -1835,7 +1835,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
   }
 
   // ------------------------------------------------------------ 键鼠共享
-  /// 勾选「被控」的名额 id 落盘位置；重启主端后仍能恢复共享状态。
+  /// 当前「键鼠被控」的名额 id 落盘位置；重启主端后仍能恢复共享状态。
   File get _deskflowSelectionFile => File(
     '${widget.dataDirectory.path}${Platform.pathSeparator}deskflow'
     '${Platform.pathSeparator}controlled.json',
@@ -1849,7 +1849,8 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
         _deskflowControlled
           ..clear()
           ..addAll(<String>[
-            for (final item in raw.take(DeskflowLanService.maxPeers))
+            // 单选：旧版本可能留下多个 id，只保留第一个。
+            for (final item in raw.take(1))
               if (item is String && item.isNotEmpty) item,
           ]);
       }
@@ -1909,13 +1910,13 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     if (slot.ip.trim().isEmpty) {
       return '${slot.deviceName} 没有上报局域网 IP，无法键鼠共享';
     }
-    if (_deskflowControlled.length >= DeskflowLanService.maxPeers) {
-      return '最多同时被控 ${DeskflowLanService.maxPeers} 台分身';
-    }
     return null;
   }
 
-  /// 分身网格里「被控」复选框的唯一入口；勾选即生效。
+  /// 分身网格里「键鼠被控」的唯一入口；单选，勾选即生效。
+  ///
+  /// 主端键鼠同一时刻只接管一台分身：勾选另一台会替换掉当前被控的分身，
+  /// 旧分身的 client 在同一轮同步里停掉。
   Future<void> _toggleDeskflow(TerminalSlot slot, bool value) async {
     if (!value) {
       _deskflowControlled.remove(slot.id);
@@ -1933,7 +1934,9 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
       }
       return;
     }
-    _deskflowControlled.add(slot.id);
+    _deskflowControlled
+      ..clear()
+      ..add(slot.id);
     await _saveDeskflowSelection();
     if (mounted) {
       setState(() {});
@@ -1954,9 +1957,9 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
     });
   }
 
-  /// 让本机 server 与勾选集合一致，并把启停派发给对应分身。
+  /// 让本机 server 与当前被控分身一致，并把启停派发给对应分身。
   ///
-  /// 勾选顺序决定屏幕方位（右/上/左/下），顺序变化时重建 server 配置。
+  /// 单选：切换目标时重建 server 配置，并停掉旧分身的 client。
   Future<void> _applyDeskflowSelection() async {
     if (!mounted) {
       return;
@@ -2701,7 +2704,8 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage> {
                   text: '分身网格',
                   description:
                       '勾选分身卡片上的「键鼠被控」即用主端键鼠控制该分身（Deskflow，需同一局域网，'
-                      '主端键鼠仍正常控制本机，移到屏幕边缘才切入分身）；'
+                      '主端键鼠仍正常控制本机，移到屏幕边缘才切入分身）；同一时刻只接管一台，'
+                      '勾选其他分身会自动切换目标；'
                       '「远程桌面」按需用 RustDesk 连接已登记设备号的分身（画面 + 键鼠）。'
                       '点空席位的「添加分身」新建实例，生成安装命令后由分身设备接入，负责执行任务。',
                 ),
@@ -3253,9 +3257,10 @@ class _TakeoverRow extends StatelessWidget {
         Expanded(
           child: Tooltip(
             message: controlled
-                ? '已开启键鼠被控：主端键盘鼠标可移入这台分身操作'
+                ? '已开启键鼠被控：主端键盘鼠标可移入这台分身操作；'
+                      '同一时刻只接管一台，勾选其他分身会自动切换'
                 : '勾选后主端键盘鼠标可移入这台分身操作（Deskflow，同一局域网）；'
-                      '主端键鼠仍正常控制本机',
+                      '同一时刻只接管一台；主端键鼠仍正常控制本机',
             child: InkWell(
               onTap: () => onControlledChanged(!controlled),
               borderRadius: BorderRadius.circular(AppRadii.sm),
