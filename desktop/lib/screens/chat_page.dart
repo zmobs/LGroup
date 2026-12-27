@@ -2604,6 +2604,7 @@ class _ChatPageState extends State<ChatPage> {
       options.add(
         TopicProjectOption(
           name: name,
+          groupId: cloud?.groupId ?? '',
           remoteUrl: normalized,
           projectId: projectId,
           presentTerminals: cloud?.presentTerminals ?? const <String>{},
@@ -2621,6 +2622,7 @@ class _ChatPageState extends State<ChatPage> {
       options.add(
         TopicProjectOption(
           name: project.displayName,
+          groupId: project.groupId,
           remoteUrl: project.remoteUrl,
           projectId: project.id,
           presentTerminals: project.presentTerminals,

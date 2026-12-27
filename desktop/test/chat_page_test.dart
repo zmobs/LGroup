@@ -296,7 +296,8 @@ void main() {
 
     expect(find.text('智能应用'), findsOneWidget);
     expect(find.text('动作'), findsOneWidget);
-    expect(find.text('工作范围'), findsOneWidget);
+    expect(find.text('工程分组'), findsOneWidget);
+    expect(find.text('工程'), findsOneWidget);
     expect(find.text('参与分身（至少一个）'), findsOneWidget);
 
     await tester.enterText(

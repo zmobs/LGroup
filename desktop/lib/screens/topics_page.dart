@@ -1784,6 +1784,7 @@ class TopicProjectOption {
     required this.name,
     this.remoteUrl = '',
     this.projectId = '',
+    this.groupId = '',
     this.disabledReason = '',
     this.presentTerminals = const <String>{},
     this.fromCloud = false,
@@ -1794,6 +1795,9 @@ class TopicProjectOption {
 
   /// 匹配到的服务端注册表 id；空串表示还没上报到云端。
   final String projectId;
+
+  /// 所属账号工程分组 id；空串表示未分组或旧服务端没有分组。
+  final String groupId;
 
   final String disabledReason;
 
@@ -1900,6 +1904,9 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
       ? widget.existing!.scopeId
       : (widget.existing?.projectId ?? '');
   late String _groupId = _scopeType == 'group' ? _scopeId : '';
+  static const String _ungroupedKey = '__ungrouped__';
+  String _groupKey = _ungroupedKey;
+  bool _groupChosenByUser = false;
   late final Map<String, dynamic> _invokeArgs = <String, dynamic>{
     ...?widget.existing?.invokeArgs,
   };
@@ -1945,6 +1952,7 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
   @override
   void initState() {
     super.initState();
+    _groupKey = _selectedGroupKey;
     // 设备名册会后到：分身上线后候选动作才出现，不监听就一直停在空态。
     widget.service.addListener(_handleServiceChanged);
     _serviceSignature = _currentServiceSignature();
@@ -2010,6 +2018,7 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
         _options = options;
         _loadingOptions = false;
         _normalizeGroup();
+        _syncGroupKeyFromSelection();
       });
     } catch (error, stackTrace) {
       AppLogger.instance.error(
@@ -2037,6 +2046,7 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
         setState(() {
           _groups = groups;
           _normalizeGroup();
+          _syncGroupKeyFromSelection();
         });
       }
     } catch (error, stackTrace) {
@@ -2346,6 +2356,7 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
       }
     }
     _pruneInvokeArgs();
+    _syncGroupKeyFromSelection();
   }
 
   List<Widget> _buildComplexFields(BuildContext context) {
@@ -2863,6 +2874,15 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
           _projectId = projects.isEmpty ? '' : projects.first.projectId;
         }
         _scopeId = _projectId;
+        // 没有可选工程但有分组时，默认绑定第一个整组，避免新建任务群只能卡住。
+        if (_projectId.isEmpty) {
+          final groups = _groups.where((group) => group.selectable).toList();
+          if (groups.isNotEmpty) {
+            _scopeType = 'group';
+            _groupId = groups.first.id;
+            _scopeId = _groupId;
+          }
+        }
       } else if (_scopeType == 'group') {
         final groups = _groups.where((group) => group.selectable).toList();
         if (!groups.any((group) => group.id == _groupId)) {
@@ -2871,6 +2891,92 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
         _scopeId = _groupId;
       }
     }
+    _syncGroupKeyFromSelection();
+  }
+
+  /// 工程所属的账号分组 id；未分组或未知返回空串。
+  String _groupOfProject(String projectId) {
+    if (projectId.isEmpty) {
+      return '';
+    }
+    for (final option in _options) {
+      if (option.projectId == projectId && option.groupId.isNotEmpty) {
+        return option.groupId;
+      }
+    }
+    for (final group in _groups) {
+      if (group.selectable && group.projectIds.contains(projectId)) {
+        return group.id;
+      }
+    }
+    return '';
+  }
+
+  /// 当前提交绑定对应的二级分组。
+  String get _selectedGroupKey {
+    if (_scopeType == 'group' && _groupId.isNotEmpty) {
+      return _groupId;
+    }
+    final group = _groupOfProject(_projectId);
+    return group.isEmpty ? _ungroupedKey : group;
+  }
+
+  void _syncGroupKeyFromSelection() {
+    if (_groupChosenByUser) {
+      return;
+    }
+    _groupKey = _selectedGroupKey;
+  }
+
+  /// 一级下拉可选分组：账号分组 + 编辑中的已移除分组。
+  List<TopicGroupOption> _groupChoices() {
+    final choices = <TopicGroupOption>[];
+    final seen = <String>{};
+    for (final group in _groups) {
+      if (!group.selectable || !seen.add(group.id)) {
+        continue;
+      }
+      choices.add(group);
+    }
+    if (_scopeType == 'group' && _groupId.isNotEmpty && seen.add(_groupId)) {
+      final name = _groupName(_groupId);
+      choices.add(
+        TopicGroupOption(id: _groupId, name: name.isEmpty ? '原分组（已移除）' : name),
+      );
+    }
+    return choices;
+  }
+
+  /// 指定分组下、当前可选（参与分身都已下载）的工程。
+  List<TopicProjectOption> _projectsInGroup(String groupKey) {
+    final result = <TopicProjectOption>[];
+    final seen = <String>{};
+    for (final option in _projectOptionsForTerminal) {
+      if (!seen.add(option.projectId)) {
+        continue;
+      }
+      final group = _groupOfProject(option.projectId);
+      final key = group.isEmpty ? _ungroupedKey : group;
+      if (key == groupKey) {
+        result.add(option);
+      }
+    }
+    if (_scopeType == 'project' &&
+        _projectId.isNotEmpty &&
+        seen.add(_projectId)) {
+      final group = _groupOfProject(_projectId);
+      final key = group.isEmpty ? _ungroupedKey : group;
+      if (key == groupKey) {
+        final name = _projectName(_projectId);
+        result.add(
+          TopicProjectOption(
+            name: name.isEmpty ? _projectId : name,
+            projectId: _projectId,
+          ),
+        );
+      }
+    }
+    return result;
   }
 
   List<Widget> _buildGroupFields(BuildContext context) {
@@ -3105,111 +3211,109 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
 
   Widget _buildProjectField(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final groupChoices = _groupChoices();
+    final effectiveGroupKey =
+        _groupKey != _ungroupedKey &&
+            groupChoices.any((group) => group.id == _groupKey)
+        ? _groupKey
+        : _ungroupedKey;
+    final selectedGroup = groupChoices
+        .where((group) => group.id == effectiveGroupKey)
+        .firstOrNull;
+    final projects = _projectsInGroup(effectiveGroupKey);
     final scopeEntries = <DropdownMenuItem<String>>[
-      const DropdownMenuItem<String>(value: 'project', child: Text('绑定工程')),
-      if (_groups.any((group) => group.selectable) || _scopeType == 'group')
-        const DropdownMenuItem<String>(value: 'group', child: Text('绑定分组')),
+      if (selectedGroup != null)
+        DropdownMenuItem<String>(
+          value: 'g:${selectedGroup.id}',
+          child: Text('整个分组（${selectedGroup.projectIds.length} 个工程）'),
+        ),
+      for (final option in projects)
+        DropdownMenuItem<String>(
+          value: 'p:${option.projectId}',
+          child: Text(option.name),
+        ),
     ];
+    final selectedValue =
+        _scopeType == 'group' &&
+            _groupId.isNotEmpty &&
+            _groupId == effectiveGroupKey
+        ? 'g:$_groupId'
+        : _scopeType == 'project' &&
+              _projectId.isNotEmpty &&
+              projects.any((option) => option.projectId == _projectId)
+        ? 'p:$_projectId'
+        : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         DropdownButtonFormField<String>(
-          initialValue: _scopeType,
+          key: ValueKey<String>('topic-scope-group-$effectiveGroupKey'),
+          initialValue: effectiveGroupKey,
           isExpanded: true,
-          decoration: const InputDecoration(labelText: '工作范围'),
+          decoration: const InputDecoration(labelText: '工程分组'),
+          items: <DropdownMenuItem<String>>[
+            for (final group in groupChoices)
+              DropdownMenuItem<String>(
+                value: group.id,
+                child: Text('${group.name}（${group.projectIds.length}）'),
+              ),
+            const DropdownMenuItem<String>(
+              value: _ungroupedKey,
+              child: Text('未分组'),
+            ),
+          ],
+          onChanged: (value) {
+            if (value == null || value == effectiveGroupKey) {
+              return;
+            }
+            setState(() {
+              _groupChosenByUser = true;
+              _groupKey = value;
+              final group = groupChoices
+                  .where((item) => item.id == value)
+                  .firstOrNull;
+              if (group != null) {
+                _scopeType = 'group';
+                _groupId = group.id;
+                _projectId = '';
+                _scopeId = group.id;
+              } else {
+                final first = _projectsInGroup(_ungroupedKey).firstOrNull;
+                _scopeType = 'project';
+                _groupId = '';
+                _projectId = first?.projectId ?? '';
+                _scopeId = _projectId;
+              }
+            });
+          },
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        DropdownButtonFormField<String>(
+          key: ValueKey<String>(
+            'topic-scope-project-$effectiveGroupKey-$_scopeType-$_scopeId',
+          ),
+          initialValue: selectedValue,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: '工程'),
           items: scopeEntries,
           onChanged: (value) {
             if (value == null) {
               return;
             }
             setState(() {
-              _scopeType = value;
-              if (value == 'group') {
+              if (value.startsWith('g:')) {
+                final groupId = value.substring(2);
+                _scopeType = 'group';
+                _groupId = groupId;
                 _projectId = '';
-                _scopeId = _groupId;
-              } else if (value == 'project') {
+                _scopeId = groupId;
+              } else if (value.startsWith('p:')) {
+                final projectId = value.substring(2);
+                _scopeType = 'project';
                 _groupId = '';
-                _scopeId = _projectId;
-              } else {
-                _projectId = '';
-                _groupId = '';
-                _scopeId = '';
+                _projectId = projectId;
+                _scopeId = projectId;
               }
-              _normalizeGroup();
-            });
-          },
-        ),
-        if (_scopeType == 'group') ...<Widget>[
-          const SizedBox(height: AppSpacing.sm),
-          DropdownButtonFormField<String>(
-            initialValue: _groups.any((group) => group.id == _groupId)
-                ? _groupId
-                : null,
-            isExpanded: true,
-            decoration: const InputDecoration(labelText: '工程分组'),
-            items: <DropdownMenuItem<String>>[
-              for (final group in _groups)
-                if (group.selectable)
-                  DropdownMenuItem<String>(
-                    value: group.id,
-                    child: Text('${group.name}（${group.projectIds.length}）'),
-                  ),
-            ],
-            onChanged: (value) {
-              if (value == null) {
-                return;
-              }
-              setState(() {
-                _groupId = value;
-                _scopeId = value;
-              });
-            },
-          ),
-          const SizedBox(height: AppSpacing.xs),
-          Text(
-            _groups.isEmpty ? '正在读取工程分组…' : '绑定后，智能应用可查询或下载整个分组；单工程操作仍需指定目标工程。',
-            style: AppTextStyles.caption(scheme),
-          ),
-        ] else if (_scopeType == 'project') ...<Widget>[
-          const SizedBox(height: AppSpacing.sm),
-          _buildProjectPicker(context),
-        ],
-      ],
-    );
-  }
-
-  Widget _buildProjectPicker(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final available = _projectOptionsForTerminal;
-    final entries = <DropdownMenuItem<String>>[];
-    final seen = <String>{};
-    for (final option in available) {
-      if (!seen.add(option.projectId)) {
-        continue;
-      }
-      entries.add(
-        DropdownMenuItem<String>(
-          value: option.projectId,
-          child: Text(option.name),
-        ),
-      );
-    }
-    final hasValue = available.any((option) => option.projectId == _projectId);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        DropdownButtonFormField<String>(
-          initialValue: hasValue ? _projectId : null,
-          isExpanded: true,
-          decoration: const InputDecoration(labelText: '工程'),
-          items: entries,
-          onChanged: (value) {
-            if (value == null) {
-              return;
-            }
-            setState(() {
-              _projectId = value;
-              _scopeId = value;
             });
           },
         ),
