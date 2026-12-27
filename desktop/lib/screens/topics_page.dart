@@ -2244,16 +2244,14 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
 
   /// 当前可选的工程。
   ///
-  /// 分身对话看唯一执行终端；任务群看全部参与分身：账号目录里有 presence
-  /// 信息时，只列每台都已下载的工程。旧服务端（没有清单）退回旧行为。
+  /// 远程应用会话列出账号里全部可选工程：分身还没下载的也显示，首次执行时由
+  /// 执行端自动克隆并准备好工作环境，不再因为未下载把工程藏起来。
+  /// 任务群看全部参与分身：账号目录里有 presence 信息时，只列每台都已下载的
+  /// 工程。旧服务端（没有清单）退回旧行为。
   List<TopicProjectOption> get _projectOptionsForTerminal {
     final selectable = _options.where((option) => option.selectable);
     if (_isComplex) {
-      return selectable
-          .where(
-            (option) => !option.fromCloud || option.isPresentOn(_terminalId),
-          )
-          .toList(growable: false);
+      return selectable.toList(growable: false);
     }
     if (_participants.isEmpty) {
       return selectable.toList(growable: false);
@@ -2347,8 +2345,8 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
     if (!actions.contains(_actionId)) {
       _actionId = actions.isEmpty ? '' : actions.first;
     }
-    // 新建时自动落到该分身已下载的工程；编辑时保留原值，交给提交时校验，
-    // 避免「打开编辑就悄悄换了工程」。
+    // 新建时自动落到第一个可选工程（未下载的也可以，执行时自动克隆）；
+    // 编辑时保留原值，交给提交时校验，避免「打开编辑就悄悄换了工程」。
     if (_isCreate) {
       final projects = _projectOptionsForTerminal;
       if (!projects.any((option) => option.projectId == _projectId)) {
@@ -2947,7 +2945,7 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
     return choices;
   }
 
-  /// 指定分组下、当前可选（参与分身都已下载）的工程。
+  /// 指定分组下、当前可选的工程；远程应用会话包含执行分身未下载的工程。
   List<TopicProjectOption> _projectsInGroup(String groupKey) {
     final result = <TopicProjectOption>[];
     final seen = <String>{};
@@ -3230,7 +3228,13 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
       for (final option in projects)
         DropdownMenuItem<String>(
           value: 'p:${option.projectId}',
-          child: Text(option.name),
+          child: Text(
+            _isComplex &&
+                    option.fromCloud &&
+                    !option.isPresentOn(_terminalId)
+                ? '${option.name}（未下载 · 自动下载）'
+                : option.name,
+          ),
         ),
     ];
     final selectedValue =
@@ -3339,7 +3343,7 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
       }
       final available = _projectOptionsForTerminal;
       if (available.isEmpty) {
-        return '执行分身还没有下载任何工程：先在分身上克隆或添加，再回来创建';
+        return '账号里没有可用的工程：请先同步工程或为工程配置 Git 远程地址';
       }
       final missingNames = <String>[];
       final missingIds = <String>{};
@@ -3348,11 +3352,18 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
           missingNames.add(option.name);
         }
       }
-      if (missingNames.isEmpty) {
-        return '远程应用会话必须绑定工程：执行分身会按远程地址在本机反查目录';
+      if (_projectId.isNotEmpty &&
+          missingIds.contains(_projectId)) {
+        final name = _projectName(_projectId);
+        return '「${name.isEmpty ? _projectId : name}」在这台执行终端上还没下载：'
+            '发送首条消息时会自动下载并准备好工作环境';
       }
-      return '以下工程该分身未下载：${missingNames.join('、')}'
-          '（先在分身上克隆或添加）';
+      if (missingNames.isNotEmpty) {
+        return '以下工程该分身未下载：${missingNames.join('、')}'
+            '（选中后发送消息时会自动下载并准备好工作环境）';
+      }
+      return '远程应用会话必须绑定工程：执行分身会按远程地址在本机反查目录，'
+          '未下载时自动下载';
     }
     if (_scopeType == 'group') {
       final group = _groups.where((item) => item.id == _groupId).firstOrNull;
@@ -3405,9 +3416,9 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
             ? '「${_appName(_appId)}」在这台执行终端上还没有可用的远程应用会话动作'
             : '远程应用会话必须选择执行终端、应用和动作';
       } else if (_scopeType == 'project' &&
-          _projectOptionsForTerminal.isEmpty &&
-          _options.any((option) => option.selectable && option.fromCloud)) {
-        reason = '执行分身还没有下载账号里的任何工程：先在分身上克隆或添加';
+          _options.isNotEmpty &&
+          _projectOptionsForTerminal.isEmpty) {
+        reason = '账号里没有可用的工程：请先同步工程或为工程配置 Git 远程地址';
       } else if (_scopeType == 'group' && _groupId.isEmpty) {
         reason = '远程应用会话必须选择一个工程分组';
       } else {
@@ -3419,8 +3430,8 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
         !_projectOptionsForTerminal.any(
           (option) => option.projectId == _projectId,
         )) {
-      // 编辑旧任务时保留了原工程，但执行分身没下载：提交前先给准确原因。
-      reason = '执行分身还没有下载该工程：先在分身上克隆或添加';
+      // 编辑旧任务时保留了原工程，但账号里已经没有这个工程：提交前给准确原因。
+      reason = '所选工程不在你的账号里（可能已被移除），请重新选择工程';
     } else if (!_isComplex && _isCreate && typedName.isEmpty) {
       reason = '请填写群名称';
     } else if (!_isComplex && _participants.isEmpty) {

@@ -48,6 +48,21 @@ import '../agent/delegated_executor_supervisor.dart';
 // 任务记录模型已搬到 models/（控制台也要用）；这里保留导出，避免旧调用方改动。
 export '../../models/agent_task_record.dart';
 
+/// 自动克隆工程的目录名：与 worker `safeCloneFolderName` 同规则。
+String _safeCloneFolderName(String raw) {
+  var cleaned = raw
+      .replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1f]'), '_')
+      .replaceAll(RegExp(r'[. ]+$'), '')
+      .trim();
+  if (cleaned == '.' || cleaned == '..') {
+    cleaned = '';
+  }
+  if (cleaned.length > 80) {
+    cleaned = cleaned.substring(0, 80).trim();
+  }
+  return cleaned.isEmpty ? 'project' : cleaned;
+}
+
 /// 常驻的设备助手执行代理。
 ///
 /// 生命周期跟 App 走，不依赖聊天页是否打开：用本机凭据独立开一条 `role=agent`
@@ -1254,9 +1269,93 @@ class RemoteBotAgent {
     service.updateAgentProjects(payload);
   }
 
+  /// 确保任务绑定的工程在本机可用：已登记直接返回目录，未下载则按账号里
+  /// 记录的远程地址自动克隆到工作目录、登记并补报 presence。
+  Future<String> _ensureProjectPath(
+    ChatService service,
+    String projectId,
+  ) async {
+    if (projectId.isEmpty) {
+      return '';
+    }
+    final path = await _resolveProjectPath(projectId);
+    if (path.isNotEmpty) {
+      return path;
+    }
+    final project = service.projectById(projectId);
+    if (project == null) {
+      AppLogger.instance.warn(
+        'RemoteBot',
+        '自动下载工程失败：账号清单里没有 $projectId',
+      );
+      return '';
+    }
+    final remote = normalizeGitRemoteUrl(project.remoteUrl);
+    if (remote.isEmpty) {
+      AppLogger.instance.warn(
+        'RemoteBot',
+        '自动下载工程失败：工程 ${project.name} 没有远程地址',
+      );
+      return '';
+    }
+    final configured = await AppConfig.instance.readWorkspaceDirectory();
+    final root = configured != null && configured.trim().isNotEmpty
+        ? Directory(configured.trim())
+        : AppConfig.instance.defaultWorkspaceDirectory;
+    final folder = _safeCloneFolderName(
+      project.name.trim().isNotEmpty ? project.name : p.basename(remote),
+    );
+    final target = p.normalize(p.join(root.path, folder));
+    final targetDir = Directory(target);
+    try {
+      if (await targetDir.exists()) {
+        final existing = normalizeGitRemoteUrl(
+          (await _gitStatusService.readRemoteUrl(target)) ?? '',
+        );
+        if (existing != remote) {
+          AppLogger.instance.warn(
+            'RemoteBot',
+            '自动下载工程失败：目标目录已存在且不是同一仓库 $target',
+          );
+          return '';
+        }
+      } else {
+        await root.create(recursive: true);
+        final result = await Process.run(
+          'git',
+          <String>['clone', '--', project.remoteUrl, target],
+          runInShell: Platform.isWindows,
+        ).timeout(const Duration(minutes: 10));
+        if (result.exitCode != 0) {
+          AppLogger.instance.warn(
+            'RemoteBot',
+            '自动下载工程失败：git exit ${result.exitCode} ${'${result.stderr}'.trim()}',
+          );
+          return '';
+        }
+      }
+      await _projectRepository.bind(
+        path: target,
+        name: project.name.trim().isEmpty ? folder : project.name,
+      );
+      await _syncProjects(service);
+      AppLogger.instance.info('RemoteBot', '已自动下载工程 ${project.name} 到 $target');
+      return target;
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'RemoteBot',
+        '自动下载工程失败：${project.name}',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return '';
+    }
+  }
+
   /// 把任务上的 projectId 解析成本机项目目录；找不到返回空串。
   ///
-  /// 只按「本机上报过的远程地址」匹配，不扫描磁盘、不自动克隆。
+  /// 只按「本机上报过的远程地址」匹配，不扫描磁盘；自动下载走
+  /// [_ensureProjectPath]。
   Future<String> _resolveProjectPath(String projectId) async {
     final remote = _service?.projectById(projectId)?.remoteUrl ?? '';
     final normalized = normalizeGitRemoteUrl(remote);
@@ -1694,14 +1793,15 @@ class RemoteBotAgent {
       note: '正在执行 $actionId',
       retryable: retryable,
     );
-    // 主题绑定了项目：先解析本机目录，缺项目就直接失败，不自动克隆、不扫描。
-    final projectPath = await _resolveProjectPath(task.projectId);
+    // 主题绑定了项目：先解析本机目录；本机还没下载时自动克隆并登记，
+    // 为远程应用会话准备好工作环境。
+    final projectPath = await _ensureProjectPath(service, task.projectId);
     if (task.projectId.isNotEmpty && projectPath.isEmpty) {
       _reportStatus(
         service,
         task,
         status: 'failed',
-        note: '本机找不到主题绑定的项目：请先在本机打开该项目并配置远程仓库',
+        note: '本机无法准备主题绑定的项目：自动下载失败，请检查项目远程地址或 Git 凭证',
       );
       return;
     }
