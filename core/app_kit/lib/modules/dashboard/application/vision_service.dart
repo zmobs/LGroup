@@ -46,6 +46,9 @@ class VisionService extends ChangeNotifier {
   final Map<String, Set<String>> _metricIndex = <String, Set<String>>{};
   final Set<String> _visiblePoints = <String>{};
   final Set<String> _ruleMetricIds = <String>{};
+  final Set<String> _dependencyPoints = <String>{};
+  final Map<String, Map<String, Object?> Function()> _dataProviders =
+      <String, Map<String, Object?> Function()>{};
   final Set<String> _inFlight = <String>{};
 
   bool _started = false;
@@ -73,6 +76,80 @@ class VisionService extends ChangeNotifier {
   ObservationPoint? pointFor(String pointId) => _points[pointId]?.point;
 
   DateTime? nextDueAtFor(String pointId) => _points[pointId]?.nextDueAt;
+
+  /// 注册观测点的结构化附加数据导出器（指标之外的原始数据，例如工作日
+  /// 数据包的 holidays/workdays）；插件通过 `plugin.vision.get` 读取时一并返回。
+  void registerPointData(
+    String pointId,
+    Map<String, Object?> Function() provider,
+  ) {
+    _dataProviders[pointId] = provider;
+  }
+
+  /// 插件 `vision.dependsOn` 声明的依赖点集合：依赖方存在就保持这些点有需求。
+  void setDependencyPoints(Iterable<String> pointIds) {
+    final next = <String>{for (final id in pointIds) id};
+    if (_setEquals(_dependencyPoints, next)) {
+      return;
+    }
+    _dependencyPoints
+      ..clear()
+      ..addAll(next);
+    final now = _clock();
+    for (final entry in _points.values) {
+      if (entry.nextDueAt == null && _hasDemand(entry)) {
+        _scheduleNext(entry, now, initial: true);
+      }
+    }
+    unawaited(runDue());
+  }
+
+  /// 给插件脚本的只读观测点查询结果；插件按声明依赖调用。
+  ///
+  /// [refresh] 为 true 时先触发一次采集（仍受并发与超时保护），再返回最新结果。
+  /// 观测点不存在或尚无结果时返回 null，调用方据此给出「依赖未就绪」。
+  Future<Map<String, Object?>?> snapshotPayload(
+    String pointId, {
+    bool refresh = false,
+  }) async {
+    if (refresh && _points.containsKey(pointId)) {
+      await refreshPoint(pointId);
+    }
+    final entry = _points[pointId];
+    final snapshot = entry?.snapshot;
+    if (entry == null || snapshot == null) {
+      return null;
+    }
+    final now = _clock();
+    final stale = snapshot.isStaleAt(now, entry.point.stalenessTtl);
+    final descriptors = <String, MetricDescriptor>{
+      for (final metric in entry.point.metrics) metric.id: metric,
+    };
+    final metrics = <String, Object?>{
+      for (final item in snapshot.metrics.entries)
+        item.key: <String, Object?>{
+          'value': item.value.value,
+          'display': item.value.display,
+          if (descriptors[item.key] != null) ...<String, Object?>{
+            'label': descriptors[item.key]!.label,
+            'kind': descriptors[item.key]!.kind.wire,
+            'unit': descriptors[item.key]!.unit,
+          },
+          ...item.value.toJson(),
+        },
+    };
+    final data = _dataProviders[pointId]?.call();
+    return <String, Object?>{
+      'pointId': pointId,
+      'title': entry.point.title,
+      'observedAt': snapshot.observedAt.toIso8601String(),
+      'freshness': stale ? Freshness.stale.wire : snapshot.freshness.wire,
+      'stale': stale,
+      'error': snapshot.error,
+      'metrics': metrics,
+      'data': ?data,
+    };
+  }
 
   /// 所有观测点里最近的一次到点时间。
   DateTime? get nextDueAt {
@@ -454,6 +531,9 @@ class VisionService extends ChangeNotifier {
       return true;
     }
     if (_visiblePoints.contains(entry.point.id)) {
+      return true;
+    }
+    if (_dependencyPoints.contains(entry.point.id)) {
       return true;
     }
     for (final metricId in _ruleMetricIds) {

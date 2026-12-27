@@ -14,16 +14,17 @@ import 'plugin_script_runtime.dart';
 /// 测试可以 [reset] 清除。
 final class PluginHostBindings {
   PluginHostBindings._();
-
   static PluginHttpFetcher? httpFetcher;
   static PluginHttpPostFetcher? httpPostFetcher;
   static PluginNotifyHandler? notifier;
+  static PluginVisionReader? visionReader;
 
   /// 统一注册默认出口；任意参数为 null 时保留当前值（便于只覆盖其一）。
   static void configure({
     PluginHttpFetcher? httpFetcher,
     PluginHttpPostFetcher? httpPostFetcher,
     PluginNotifyHandler? notifier,
+    PluginVisionReader? visionReader,
   }) {
     if (httpFetcher != null) {
       PluginHostBindings.httpFetcher = httpFetcher;
@@ -34,6 +35,9 @@ final class PluginHostBindings {
     if (notifier != null) {
       PluginHostBindings.notifier = notifier;
     }
+    if (visionReader != null) {
+      PluginHostBindings.visionReader = visionReader;
+    }
   }
 
   /// 清除全部默认出口；只用于测试，避免用例之间互相污染。
@@ -41,18 +45,22 @@ final class PluginHostBindings {
     httpFetcher = null;
     httpPostFetcher = null;
     notifier = null;
+    visionReader = null;
   }
 
-  /// 解析一次装配所需的三个出口：显式注入优先，其次进程级默认值。
+  /// 解析一次装配所需的出口：显式注入优先，其次进程级默认值。
   static PluginScriptBindings resolve({
     PluginHttpFetcher? httpFetcher,
     PluginHttpPostFetcher? httpPostFetcher,
     PluginNotifyHandler? notifier,
+    PluginVisionReader? visionReader,
   }) {
     return PluginScriptBindings(
       httpFetcher: httpFetcher ?? PluginHostBindings.httpFetcher,
-      httpPostFetcher: httpPostFetcher ?? PluginHostBindings.httpPostFetcher,
+      httpPostFetcher:
+          httpPostFetcher ?? PluginHostBindings.httpPostFetcher,
       notifier: notifier ?? PluginHostBindings.notifier,
+      visionReader: visionReader ?? PluginHostBindings.visionReader,
     );
   }
 }
@@ -63,11 +71,13 @@ final class PluginScriptBindings {
     this.httpFetcher,
     this.httpPostFetcher,
     this.notifier,
+    this.visionReader,
   });
 
   final PluginHttpFetcher? httpFetcher;
   final PluginHttpPostFetcher? httpPostFetcher;
   final PluginNotifyHandler? notifier;
+  final PluginVisionReader? visionReader;
 }
 
 /// 宿主默认通知实现：先记日志，再走系统通知。

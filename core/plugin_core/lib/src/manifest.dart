@@ -172,6 +172,7 @@ final class PluginManifest {
     this.dashboardContributionId,
     this.dashboardPanels = const <PluginDashboardPanel>[],
     this.visionPoints = const <PluginVisionPoint>[],
+    this.visionDependsOn = const <String>[],
     this.native,
   });
 
@@ -259,6 +260,10 @@ final class PluginManifest {
   /// 插件声明的千里眼观测点（`vision.points`）；千里眼宿主统一调度采集。
   final List<PluginVisionPoint> visionPoints;
 
+  /// 插件运行前依赖的千里眼观测点 id（`vision.dependsOn`）；宿主保证这些点
+  /// 被调度采集，并通过 `plugin.vision.get` 只读开放给该插件。
+  final List<String> visionDependsOn;
+
   /// 插件自带的原生 sidecar；没有声明时为 null。
   final PluginNativeSpec? native;
 
@@ -294,9 +299,13 @@ final class PluginManifest {
               for (final panel in dashboardPanels) panel.toJson(),
             ],
         },
-      if (visionPoints.isNotEmpty)
+      if (visionPoints.isNotEmpty || visionDependsOn.isNotEmpty)
         'vision': <String, Object?>{
-          'points': <Object?>[for (final point in visionPoints) point.toJson()],
+          if (visionDependsOn.isNotEmpty) 'dependsOn': visionDependsOn,
+          if (visionPoints.isNotEmpty)
+            'points': <Object?>[
+              for (final point in visionPoints) point.toJson(),
+            ],
         },
       if (native != null) 'native': native!.toJson(),
     };
@@ -597,6 +606,7 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
     issues,
     declaredActions: <String>{...uses, ...scriptActions},
   );
+  final visionDependsOn = parsePluginVisionDependsOn(map, issues);
 
   if (issues.any((issue) => issue.isError)) {
     return PluginDeserializeResult<PluginManifest>(issues: issues);
@@ -625,6 +635,7 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
       dashboardContributionId: dashboard.contributionId,
       dashboardPanels: dashboard.panels,
       visionPoints: visionPoints,
+      visionDependsOn: visionDependsOn,
       native: native,
     ),
     issues: issues,

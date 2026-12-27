@@ -20,6 +20,33 @@ void main() {
       };
     }
 
+    test('vision.dependsOn 解析为插件依赖观测点列表', () {
+      final result = parse(
+        baseManifest(<String, Object?>{
+          'vision': <String, Object?>{
+            'dependsOn': <Object?>['builtin.workday.calendar'],
+          },
+        }),
+      );
+      expect(result.value, isNotNull);
+      expect(result.value!.visionDependsOn, <String>[
+        'builtin.workday.calendar',
+      ]);
+      expect(result.issues.where((issue) => issue.isError), isEmpty);
+    });
+
+    test('非法或重复的 vision.dependsOn 报错', () {
+      final result = parse(
+        baseManifest(<String, Object?>{
+          'vision': <String, Object?>{
+            'dependsOn': <Object?>['Bad Id', 'a.b', 'a.b'],
+          },
+        }),
+      );
+      expect(result.value, isNull);
+      expect(result.issues.where((issue) => issue.isError), hasLength(2));
+    });
+
     test('合法声明解析出观测点、指标与周期', () {
       final result = parse(
         baseManifest(<String, Object?>{

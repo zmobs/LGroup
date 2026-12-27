@@ -135,6 +135,7 @@ PluginActionDispatcher pluginDispatcherForEntry({
   PluginHttpFetcher? httpFetcher,
   PluginHttpPostFetcher? httpPostFetcher,
   PluginNotifyHandler? notifier,
+  PluginVisionReader? visionReader,
   PluginSessionStore? sessions,
   PluginEventBus? events,
 }) {
@@ -181,6 +182,7 @@ PluginActionDispatcher pluginDispatcherForEntry({
     httpFetcher: httpFetcher,
     httpPostFetcher: httpPostFetcher,
     notifier: notifier,
+    visionReader: visionReader,
   );
   final config = PluginScriptConfig(
     pluginId: entry.manifest.id,
@@ -189,11 +191,13 @@ PluginActionDispatcher pluginDispatcherForEntry({
     scriptActions: entry.manifest.scriptActions.toSet(),
     permissions: permissions,
     networkHosts: entry.manifest.networkHosts,
+    visionDependsOn: entry.manifest.visionDependsOn.toSet(),
     dataDirectory: dataDirectory,
     hostDispatcher: scriptHost,
     httpFetcher: bindings.httpFetcher,
     httpPostFetcher: bindings.httpPostFetcher,
     notifier: bindings.notifier,
+    visionReader: bindings.visionReader,
   );
   final engine = (engineFactory ?? QuickJsPluginScriptEngine.new)(config);
   return PluginScriptActionDispatcher(

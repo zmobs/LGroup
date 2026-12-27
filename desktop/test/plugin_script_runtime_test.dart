@@ -159,6 +159,75 @@ globalThis.pluginActions = {
     }
   });
 
+  test('QuickJS 脚本按 manifest.vision.dependsOn 读取千里眼观测点', () async {
+    final data = Directory.systemTemp.createTempSync('dobuilder_script_vision');
+    addTearDown(() {
+      if (data.existsSync()) {
+        data.deleteSync(recursive: true);
+      }
+    });
+    final requests = <String>[];
+    final engine = QuickJsPluginScriptEngine(
+      PluginScriptConfig(
+        pluginId: 'com.example.script_vision',
+        source: r'''
+globalThis.pluginActions = {
+  async read(params) {
+    const payload = await plugin.vision.get('builtin.workday.calendar', {
+      refresh: params.refresh === true
+    });
+    return { state: { title: payload.title, version: payload.data.version } };
+  },
+  async readUndeclared() {
+    try {
+      await plugin.vision.get('builtin.other');
+      return { state: { blocked: false } };
+    } catch (error) {
+      return { state: { blocked: true } };
+    }
+  }
+};
+''',
+        hostActions: const <String>{},
+        permissions: const <String>{},
+        visionDependsOn: const <String>{'builtin.workday.calendar'},
+        visionReader: (pointId, refresh) async {
+          requests.add('$pointId:$refresh');
+          return <String, Object?>{
+            'pointId': pointId,
+            'title': '法定工作日',
+            'data': <String, Object?>{'version': '2026-2027'},
+          };
+        },
+        dataDirectory: data,
+        hostDispatcher: _FakeHostDispatcher(),
+      ),
+    );
+    if (!engine.isAvailable) {
+      engine.dispose();
+      return;
+    }
+    try {
+      final result = await engine.invoke('read', <String, Object?>{
+        'refresh': true,
+      });
+      expect(result.ok, isTrue, reason: result.message);
+      expect(result.state['title'], '法定工作日');
+      expect(result.state['version'], '2026-2027');
+      expect(requests, <String>['builtin.workday.calendar:true']);
+
+      final blocked = await engine.invoke(
+        'readUndeclared',
+        const <String, Object?>{},
+      );
+      expect(blocked.ok, isTrue, reason: blocked.message);
+      expect(blocked.state['blocked'], isTrue);
+      expect(requests, hasLength(1));
+    } finally {
+      engine.dispose();
+    }
+  });
+
   test('QuickJS 脚本 UI 返回组件树，非法树会被拒绝', () async {
     final data = Directory.systemTemp.createTempSync('dobuilder_script_ui');
     addTearDown(() {

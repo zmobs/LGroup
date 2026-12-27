@@ -48,6 +48,10 @@ class WorkdayCalendarDataSource implements DashboardDataSource {
 
   @override
   Future<DashboardRefreshResult> refresh() async {
+    // 本机观测点采集：先按需抓取上游（或服务端兜底），再读本机数据包。
+    if (service.canSync) {
+      await service.sync(force: true);
+    }
     await service.reload();
     final now = DateTime.now();
     final workday = service.isWorkday(now);

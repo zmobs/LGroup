@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../../core/app_logger.dart';
+import 'workday_local_collector.dart';
 import 'workday_package_client.dart';
 
 /// 法定工作日数据的本机容器与分发同步。
@@ -15,7 +16,9 @@ import 'workday_package_client.dart';
 /// 「周一至周五」并标记 `weekday-fallback`，不阻断日历规则运行，但界面会
 /// 显示数据版本与覆盖截止日。
 ///
-/// 分发链路（方案 §2.2）：
+/// 采集与分发链路（方案 §2.2）：
+/// - 配置了 [WorkdayLocalCollector] 时由**本机直接采集**上游 holiday-cn 年度文件
+///   （当年与次年），服务端分发地址仅在采集失败/离线时作兜底镜像；
 /// - 启动后按 [checkInterval]（默认一周）检查一次 [packageUrl]，带 ETag；
 /// - 数据包必须通过 schema、checksum（配置公钥时含签名）与覆盖期校验；
 /// - 校验通过后用临时文件原子替换本机数据，并 `notifyListeners()`，
@@ -46,6 +49,7 @@ class WorkdayCalendarService extends ChangeNotifier {
   String? _loadError;
 
   WorkdayPackageClient? _packageClient;
+  WorkdayLocalCollector? _localCollector;
   Duration _checkInterval = defaultCheckInterval;
   Duration _failureRetry = defaultFailureRetry;
   _SyncMeta? _meta;
@@ -62,6 +66,9 @@ class WorkdayCalendarService extends ChangeNotifier {
 
   /// 已配置的数据包地址；为空表示只读本机数据，不联网。
   Uri? get packageUrl => _packageClient?.endpoint;
+
+  /// 是否配置了本机采集或服务端兜底通道。
+  bool get canSync => _localCollector != null || _packageClient != null;
 
   /// 最近一次同步的错误；成功后清空。
   String? get lastSyncError => _lastSyncError;
@@ -83,6 +90,7 @@ class WorkdayCalendarService extends ChangeNotifier {
     Uri? packageUrl,
     http.Client? packageHttpClient,
     String? packagePublicKey,
+    WorkdayLocalCollector? localCollector,
     Duration checkInterval = defaultCheckInterval,
     Duration failureRetry = defaultFailureRetry,
     bool autoSync = true,
@@ -92,6 +100,9 @@ class WorkdayCalendarService extends ChangeNotifier {
     _dataDirectory = directory;
     if (directoryChanged) {
       _meta = null;
+    }
+    if (localCollector != null) {
+      _localCollector = localCollector;
     }
     if (packageUrl != null) {
       _packageClient = WorkdayPackageClient(
@@ -104,7 +115,7 @@ class WorkdayCalendarService extends ChangeNotifier {
     _checkInterval = checkInterval;
     _failureRetry = failureRetry;
     await reload();
-    if (autoSync && _packageClient != null) {
+    if (autoSync && (_packageClient != null || _localCollector != null)) {
       unawaited(syncIfDue());
     }
   }
@@ -161,14 +172,15 @@ class WorkdayCalendarService extends ChangeNotifier {
     await sync(force: force);
   }
 
-  /// 拉取并应用数据包；失败时保留本机数据，不抛出网络/校验异常。
+  /// 采集/拉取并应用数据包；失败时保留本机数据，不抛出网络/校验异常。
   Future<WorkdayFetchResult> sync({bool force = false}) async {
     final client = _packageClient;
+    final localCollector = _localCollector;
     final directory = _dataDirectory;
-    if (client == null) {
+    if (client == null && localCollector == null) {
       return const WorkdayFetchResult(
         status: WorkdayPackageStatus.unavailable,
-        message: '未配置数据包分发地址',
+        message: '未配置数据包采集或分发地址',
       );
     }
     if (directory == null) {
@@ -186,8 +198,37 @@ class WorkdayCalendarService extends ChangeNotifier {
     _syncing = true;
     try {
       final meta = await _loadMeta(directory);
-      final result = await client.fetch(etag: meta.etag);
+      var result = localCollector != null
+          ? await localCollector.collect()
+          : const WorkdayFetchResult(
+              status: WorkdayPackageStatus.unavailable,
+              message: '未配置数据包采集地址',
+            );
+      if (result.status == WorkdayPackageStatus.unavailable && client != null) {
+        final localMessage = result.message;
+        result = await client.fetch(etag: meta.etag);
+        if (result.status == WorkdayPackageStatus.unavailable &&
+            localMessage != null &&
+            localMessage.isNotEmpty) {
+          result = WorkdayFetchResult(
+            status: result.status,
+            etag: result.etag,
+            message: '$localMessage；兜底分发也失败：${result.message ?? ''}',
+          );
+        }
+      }
       final now = _clock();
+      if (result.status == WorkdayPackageStatus.updated &&
+          !usingFallback &&
+          result.package != null &&
+          meta.checksum != null &&
+          result.package!.checksum == meta.checksum) {
+        result = WorkdayFetchResult(
+          status: WorkdayPackageStatus.notModified,
+          etag: result.etag,
+          message: '数据包未更新',
+        );
+      }
       switch (result.status) {
         case WorkdayPackageStatus.updated:
           final package = result.package!;
@@ -215,7 +256,7 @@ class WorkdayCalendarService extends ChangeNotifier {
           _loadError = null;
           _lastSyncError = null;
           meta
-            ..etag = result.etag
+            ..etag = result.etag ?? meta.etag
             ..checksum = package.checksum
             ..version = package.data.version
             ..lastCheckedAtMs = now.millisecondsSinceEpoch

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:lgroup_app_kit/services/calendar/workday_calendar_service.dart';
+import 'package:lgroup_app_kit/services/calendar/workday_local_collector.dart';
 import 'package:lgroup_app_kit/services/calendar/workday_package_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -139,6 +140,79 @@ void main() {
       final result = await invalid.fetch();
       expect(result.status, WorkdayPackageStatus.unavailable);
       expect(result.message, contains('签名'));
+    });
+  });
+
+  group('WorkdayLocalCollector 本机采集', () {
+    test('直接抓取 holiday-cn 年度文件并合并成数据包', () async {
+      final client = MockClient((request) async {
+        final year = request.url.pathSegments.last.replaceAll('.json', '');
+        return http.Response.bytes(
+          utf8.encode(
+            jsonEncode(<String, Object?>{
+              'year': int.parse(year),
+              'days': <Object?>[
+                <String, Object?>{
+                  'name': '元旦',
+                  'date': '$year-01-01',
+                  'isOffDay': true,
+                },
+                <String, Object?>{
+                  'name': '调休',
+                  'date': '$year-02-06',
+                  'isOffDay': false,
+                },
+              ],
+            }),
+          ),
+          200,
+          headers: <String, String>{
+            'content-type': 'application/json; charset=utf-8',
+          },
+        );
+      });
+      final collector = WorkdayLocalCollector(
+        httpClient: client,
+        clock: () => _now,
+      );
+      final result = await collector.collect();
+      expect(
+        result.status,
+        WorkdayPackageStatus.updated,
+        reason: result.message,
+      );
+      final data = result.package!.data;
+      expect(data.version, '2026-2027');
+      expect(data.coverageStart, '2026-01-01');
+      expect(data.coverageEnd, '2027-12-31');
+      expect(data.holidays, containsAll(<String>['2026-01-01', '2027-01-01']));
+      expect(data.workdays, containsAll(<String>['2026-02-06', '2027-02-06']));
+    });
+
+    test('镜像全部失败时返回 unavailable 并可回落服务端兜底', () async {
+      final client = MockClient((request) async {
+        if (request.url.path.contains('cn-workdays')) {
+          return _ok(_body(_payload()), etag: '"v1"');
+        }
+        return http.Response('not found', 404);
+      });
+      final collector = WorkdayLocalCollector(
+        httpClient: client,
+        clock: () => _now,
+      );
+      final directory = Directory.systemTemp.createTempSync('workday_local_');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final service = WorkdayCalendarService(clock: () => _now);
+      await service.configure(
+        directory,
+        packageUrl: Uri.parse(_endpoint),
+        packageHttpClient: client,
+        localCollector: collector,
+        autoSync: false,
+      );
+      final result = await service.sync(force: true);
+      expect(result.status, WorkdayPackageStatus.updated);
+      expect(service.version, '2027.1');
     });
   });
 

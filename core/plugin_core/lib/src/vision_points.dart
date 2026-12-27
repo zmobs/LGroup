@@ -244,7 +244,7 @@ List<PluginVisionPoint> parsePluginVisionPoints(
     issues.add(const PluginIssue(root, 'vision 必须是对象'));
     return const <PluginVisionPoint>[];
   }
-  warnUnknownKeys(vision, const <String>{'points'}, root, issues);
+  warnUnknownKeys(vision, const <String>{'points', 'dependsOn'}, root, issues);
 
   final rawPoints = vision['points'];
   final list = asJsonList(rawPoints);
@@ -280,7 +280,62 @@ List<PluginVisionPoint> parsePluginVisionPoints(
   return List<PluginVisionPoint>.unmodifiable(points);
 }
 
+/// 解析 manifest 顶层 `vision.dependsOn`：插件运行前依赖的观测点 id 列表。
+///
+/// 依赖是插件级的声明，宿主据此调度依赖点并把可读取范围限制在这些 id 内，
+/// 插件脚本通过 `plugin.vision.get(pointId)` 读取。缺省为空列表。
+List<String> parsePluginVisionDependsOn(
+  Map<String, Object?> map,
+  List<PluginIssue> issues,
+) {
+  const root = 'manifest.vision.dependsOn';
+  final raw = map['vision'];
+  if (raw == null) {
+    return const <String>[];
+  }
+  final vision = asJsonMap(raw);
+  if (vision == null) {
+    // `parsePluginVisionPoints` 已经报过 vision 不是对象的问题。
+    return const <String>[];
+  }
+  final rawDeps = vision['dependsOn'];
+  if (rawDeps == null) {
+    return const <String>[];
+  }
+  final list = asJsonList(rawDeps);
+  if (list == null) {
+    issues.add(const PluginIssue(root, 'dependsOn 必须是数组'));
+    return const <String>[];
+  }
+  if (list.length > _maxVisionPoints) {
+    issues.add(const PluginIssue(root, '一个插件最多依赖 $_maxVisionPoints 个观测点'));
+    return const <String>[];
+  }
+  final deps = <String>[];
+  for (var index = 0; index < list.length; index++) {
+    final item = list[index];
+    if (item is! String || item.trim().isEmpty) {
+      issues.add(PluginIssue('$root[$index]', '观测点 id 必须是非空字符串'));
+      continue;
+    }
+    final id = item.trim();
+    if (!_visionPointDependencyPattern.hasMatch(id)) {
+      issues.add(PluginIssue('$root[$index]', '观测点 id「$id」不合法'));
+      continue;
+    }
+    if (deps.contains(id)) {
+      issues.add(PluginIssue('$root[$index]', '观测点 id「$id」重复声明'));
+      continue;
+    }
+    deps.add(id);
+  }
+  return List<String>.unmodifiable(deps);
+}
+
 const int _maxVisionPoints = 8;
+final RegExp _visionPointDependencyPattern = RegExp(
+  r'^[a-z][a-z0-9_.-]{0,127}$',
+);
 const int _maxVisionMetrics = 12;
 const int _minVisionIntervalSeconds = 30;
 

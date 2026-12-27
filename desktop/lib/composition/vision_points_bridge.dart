@@ -55,16 +55,19 @@ class PluginVisionPointBridge {
   }) {
     final desired = <String, PluginVisionPoint>{};
     final owners = <String, PluginHostEntry>{};
+    final dependencyPoints = <String>{};
     for (final entry in entries) {
-      if (!entry.enabled || entry.manifest.visionPoints.isEmpty) {
+      if (!entry.enabled) {
         continue;
       }
+      dependencyPoints.addAll(entry.manifest.visionDependsOn);
       for (final declared in entry.manifest.visionPoints) {
         final id = _globalPointId(entry.manifest.id, declared.id);
         desired[id] = declared;
         owners[id] = entry;
       }
     }
+    vision.setDependencyPoints(dependencyPoints);
 
     // 卸载/禁用后清理不再声明的观测点；只清理本桥接登记过的条目，避免误删
     // vision_catalog 从旧大盘数据源迁移的观测点（owner 同为插件 id）。
@@ -105,6 +108,15 @@ class PluginVisionPointBridge {
         }
         vision.unregisterPoint(entry.key);
         _registeredIds.remove(entry.key);
+      }
+      final missingDeps = hostEntry.manifest.visionDependsOn
+          .where((id) => vision.pointFor(id) == null)
+          .toList(growable: false);
+      if (missingDeps.isNotEmpty) {
+        AppLogger.instance.warn(
+          'Vision',
+          '插件 ${hostEntry.manifest.id} 的依赖观测点尚未注册：${missingDeps.join('、')}',
+        );
       }
       vision.registerPoint(
         point,

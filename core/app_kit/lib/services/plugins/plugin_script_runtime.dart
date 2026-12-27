@@ -45,6 +45,12 @@ typedef PluginNotifyHandler = Future<void> Function(
   String body,
 );
 
+/// 千里眼观测点只读查询出口；脚本调用 `plugin.vision.get` 时触发。
+///
+/// 返回 null 表示观测点不存在或尚无结果；`refresh` 为 true 时先触发一次采集。
+typedef PluginVisionReader =
+    Future<Map<String, Object?>?> Function(String pointId, bool refresh);
+
 /// 单次 HTTP 请求的超时上限：必须小于脚本动作整体超时（默认 10s），
 /// 否则 QuickJS Promise 先被打断，HTTP 层永远等不到自己的超时。
 const Duration kPluginScriptHttpTimeoutMax = Duration(seconds: 8);
@@ -60,9 +66,11 @@ final class PluginScriptConfig {
     required this.hostDispatcher,
     this.scriptActions = const <String>{},
     this.networkHosts = const <String>[],
+    this.visionDependsOn = const <String>{},
     this.httpFetcher,
     this.httpPostFetcher,
     this.notifier,
+    this.visionReader,
     this.timeout = const Duration(seconds: 10),
     this.httpTimeout = kPluginScriptHttpTimeoutMax,
     this.memoryLimit = 32 * 1024 * 1024,
@@ -87,9 +95,13 @@ final class PluginScriptConfig {
   /// manifest.networkHosts：`network` 权限可访问的主机白名单。
   final List<String> networkHosts;
 
+  /// manifest.vision.dependsOn：脚本允许读取的千里眼观测点 id。
+  final Set<String> visionDependsOn;
+
   final PluginHttpFetcher? httpFetcher;
   final PluginHttpPostFetcher? httpPostFetcher;
   final PluginNotifyHandler? notifier;
+  final PluginVisionReader? visionReader;
   final Directory dataDirectory;
   final PluginActionDispatcher hostDispatcher;
   final Duration timeout;
@@ -619,6 +631,8 @@ final class QuickJsPluginScriptEngine
         return _networkPost(arguments);
       case 'notify':
         return _notify(arguments);
+      case 'vision.get':
+        return _visionGet(arguments);
       case 'storage.get':
         _requirePermission('storage');
         final key = _requireString(arguments['key'], 'key');
@@ -671,6 +685,27 @@ final class QuickJsPluginScriptEngine
       form: form,
       toast: rawToast is String && rawToast.isNotEmpty ? rawToast : null,
     );
+  }
+
+  Future<Object?> _visionGet(Map<String, Object?> arguments) async {
+    final pointId = _requireString(arguments['pointId'], 'pointId');
+    if (!config.visionDependsOn.contains(pointId)) {
+      throw StateError('观测点「$pointId」没有在 manifest.vision.dependsOn 中声明');
+    }
+    final reader = config.visionReader;
+    if (reader == null) {
+      throw StateError('宿主没有提供千里眼查询能力');
+    }
+    _hostCalls += 1;
+    if (_hostCalls > config.maxHostCalls) {
+      throw StateError('宿主调用次数超过上限 ${config.maxHostCalls}');
+    }
+    final refresh = arguments['refresh'] == true;
+    final payload = await reader(pointId, refresh).timeout(config.timeout);
+    if (payload == null) {
+      throw StateError('观测点「$pointId」不存在或尚无可用结果');
+    }
+    return payload;
   }
 
   Future<Object?> _callHost(Map<String, Object?> arguments) async {
@@ -1000,12 +1035,21 @@ const String _prelude = r'''
       });
     }
   });
+  var vision = Object.freeze({
+    get: function (pointId, options) {
+      return call('vision.get', {
+        pointId: String(pointId),
+        refresh: !!(options && options.refresh)
+      });
+    }
+  });
   globalThis.plugin = Object.freeze({
     call: function (action, params) {
       return call('call', { action: action, params: params || {} });
     },
     storage: storage,
     network: network,
+    vision: vision,
     notify: function (title, body) {
       return call('notify', { title: String(title), body: String(body) });
     },

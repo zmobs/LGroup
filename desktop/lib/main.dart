@@ -47,6 +47,7 @@ import 'package:lgroup_app_kit/modules/task/scheduler/task_scheduler.dart';
 import 'package:lgroup_app_kit/services/automation/task_scheduler.dart';
 import 'package:lgroup_app_kit/services/backup/auto_backup_scheduler.dart';
 import 'package:lgroup_app_kit/services/calendar/workday_calendar_service.dart';
+import 'package:lgroup_app_kit/services/calendar/workday_local_collector.dart';
 import 'package:lgroup_app_kit/services/chat/chat_server_url.dart';
 import 'package:lgroup_app_kit/services/chat/bot_capability_settings.dart';
 import 'package:lgroup_app_kit/services/chat/bot_capabilities.dart';
@@ -523,6 +524,8 @@ Future<void> _bootstrap(List<String> args) async {
   await workday.configure(
     paths.dataDirectory,
     packageUrl: await _workdayPackageEndpoint(paths.dataDirectory),
+    // 本机优先直接采集 holiday-cn；服务端分发只作失败/离线时的兜底镜像。
+    localCollector: WorkdayLocalCollector(),
     // 公钥在构建时固定（--dart-define=CALENDAR_PUBKEY=...），不从分发端动态取，
     // 这样签名才能防住镜像/中间人篡改；未注入时只做 checksum 校验。
     packagePublicKey: const String.fromEnvironment('CALENDAR_PUBKEY'),
@@ -543,6 +546,14 @@ Future<void> _bootstrap(List<String> args) async {
     producerTerminalId: deviceIdentity.deviceId,
     workdayCalendar: workday.data,
     allowExecution: canExecuteVision,
+  );
+  vision.registerPointData(
+    WorkdayCalendarService.sourceId,
+    () => workday.data.toJson(),
+  );
+  PluginHostBindings.configure(
+    visionReader: (pointId, refresh) =>
+        vision.snapshotPayload(pointId, refresh: refresh),
   );
   DashboardService.instance.attachVision(vision);
   await vision.start();
