@@ -3,7 +3,7 @@
 
 export {};
 
-export type PluginPermission = "audio.output" | "clipboard" | "component.browser" | "component.media" | "files" | "input.keyboard" | "library" | "native" | "network" | "notifications" | "process" | "storage" | "vault";
+export type PluginPermission = "audio.output" | "clipboard" | "component.browser" | "component.media" | "files" | "input.keyboard" | "library" | "library.shared" | "native" | "network" | "notifications" | "process" | "storage" | "vault";
 
 export interface PluginActionResult {
   ok?: boolean;

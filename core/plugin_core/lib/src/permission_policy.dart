@@ -21,6 +21,7 @@ final class PluginPermissionPolicy {
     'files',
     'vault',
     'library',
+    'library.shared',
     'process',
     'native',
     'clipboard',
@@ -176,3 +177,138 @@ bool isValidNetworkHostPattern(String value) {
   const label = r'[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?';
   return RegExp('^${label}(\\.${label})+\$').hasMatch(host);
 }
+
+/// 权限对用户展示时的风险分级。
+enum PluginPermissionTier { standard, sensitive }
+
+/// 权限的展示元数据：安装/更新确认框、市场详情与诊断共用。
+final class PluginPermissionInfo {
+  const PluginPermissionInfo({
+    required this.id,
+    required this.label,
+    required this.description,
+    this.tier = PluginPermissionTier.standard,
+  });
+
+  final String id;
+  final String label;
+  final String description;
+  final PluginPermissionTier tier;
+
+  bool get sensitive => tier == PluginPermissionTier.sensitive;
+}
+
+/// 每个声明权限的中文说明；新增权限时同步维护。
+const Map<String, PluginPermissionInfo> kPluginPermissionCatalog =
+    <String, PluginPermissionInfo>{
+      'storage': PluginPermissionInfo(
+        id: 'storage',
+        label: '插件数据存储',
+        description: '在本机保存插件自己的数据，按插件隔离，不读取其他插件或宿主数据。',
+      ),
+      'vault': PluginPermissionInfo(
+        id: 'vault',
+        label: '保险箱条目',
+        description: '读写当前插件名下的保险箱条目；读取密钥项需要用户先解锁保险箱。',
+        tier: PluginPermissionTier.sensitive,
+      ),
+      'library': PluginPermissionInfo(
+        id: 'library',
+        label: '本插件导入的资料库',
+        description: '读取、整理当前插件自己导入资料库的条目。',
+      ),
+      'library.shared': PluginPermissionInfo(
+        id: 'library.shared',
+        label: '用户共享的资料库',
+        description: '读取用户和其他来源放入资料库的全部共享条目与文件夹；其他插件独占的条目仍不可见。',
+        tier: PluginPermissionTier.sensitive,
+      ),
+      'network': PluginPermissionInfo(
+        id: 'network',
+        label: '网络访问',
+        description: '发起网络请求；脚本请求只允许 manifest.networkHosts 白名单域名，且拦截本机与内网地址。',
+        tier: PluginPermissionTier.sensitive,
+      ),
+      'clipboard': PluginPermissionInfo(
+        id: 'clipboard',
+        label: '剪贴板',
+        description: '读取或写入系统剪贴板。',
+        tier: PluginPermissionTier.sensitive,
+      ),
+      'process': PluginPermissionInfo(
+        id: 'process',
+        label: '进程管理',
+        description: '查询或结束本机进程。',
+        tier: PluginPermissionTier.sensitive,
+      ),
+      'notifications': PluginPermissionInfo(
+        id: 'notifications',
+        label: '系统通知',
+        description: '通过宿主发送系统通知。',
+      ),
+      'files': PluginPermissionInfo(
+        id: 'files',
+        label: '本地文件',
+        description: '仅访问用户在文件选择器中明确指定的路径，不授予任意磁盘读写。',
+        tier: PluginPermissionTier.sensitive,
+      ),
+      'native': PluginPermissionInfo(
+        id: 'native',
+        label: '原生组件',
+        description: '运行插件包内的原生 sidecar 进程。',
+        tier: PluginPermissionTier.sensitive,
+      ),
+      'input.keyboard': PluginPermissionInfo(
+        id: 'input.keyboard',
+        label: '全局键盘输入',
+        description: '在插件页打开时读取你在所有程序中输入的按键（包括密码）。',
+        tier: PluginPermissionTier.sensitive,
+      ),
+      'audio.output': PluginPermissionInfo(
+        id: 'audio.output',
+        label: '音频输出',
+        description: '占用本机音频播放输出并播放资料库中的音频条目。',
+      ),
+      'component.media': PluginPermissionInfo(
+        id: 'component.media',
+        label: '媒体组件',
+        description: '在插件页面中播放音视频或展示媒体。',
+      ),
+      'component.browser': PluginPermissionInfo(
+        id: 'component.browser',
+        label: '内置浏览器',
+        description: '在插件页面中嵌入内置浏览器访问网页。',
+        tier: PluginPermissionTier.sensitive,
+      ),
+    };
+
+/// 取权限展示信息；未知权限回退为原始 id，避免界面空白。
+PluginPermissionInfo pluginPermissionInfo(String id) {
+  final known = kPluginPermissionCatalog[id];
+  if (known != null) {
+    return known;
+  }
+  return PluginPermissionInfo(id: id, label: id, description: '未登记的权限声明');
+}
+
+/// 脚本桥（不经过宿主动作）直接使用、且只在有 runtime 时生效的权限。
+const Set<String> kPluginScriptBridgePermissions = <String>{
+  'storage',
+  'network',
+  'notifications',
+};
+
+/// 按调用参数动态触发的权限：仅在 uses 里出现这些动作时，声明才算被使用。
+const Map<String, Set<String>> kPluginDynamicPermissionActions =
+    <String, Set<String>>{
+      'library.shared': <String>{
+        'library.status',
+        'library.items.list',
+        'library.item.get',
+        'library.item.import',
+        'library.item.resolve',
+        'library.folders.list',
+        'library.item.metadata',
+        'audio.playback.play',
+      },
+    };

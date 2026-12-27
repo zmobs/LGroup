@@ -100,7 +100,7 @@
 | `kind` | 否 | `ui` / `capability`，缺省 `ui`；`capability` 是无界面的能力插件，不得声明 `ui` / `render` / `runtime` |
 | `render` | 否 | `declarative` / `script`，缺省 `declarative`；只在 `kind=ui` 时有意义 |
 | `uiKind` | 否 | 已废弃：等价于 `render`，过渡期与 `kind` / `render` 同时写出 |
-| `permissions` | 否 | 权限 id 数组，只接受 `storage / network / clipboard / process / notifications / files / native`；v1 只声明不授权 |
+| `permissions` | 否 | 权限 id 数组，只接受 `kPluginPermissions`（含 `storage / vault / library / library.shared / network / clipboard / process / notifications / files / native / input.keyboard / audio.output / component.media / component.browser`）；声明即授权，安装/更新时须用户确认，`library.shared` 必须搭配 `library` |
 | `compatibility.roles` | 否 | 仅 `primary` 有效；`satellite` 已废弃、新发布拒绝（旧清单兼容读取）；空数组 = 在宿主允许的平台上不额外限制 |
 | `compatibility.platforms` | 否 | 仅 `windows` / `macos` / `linux`，移动平台新发布拒绝；空数组 = 在宿主允许的平台上不额外限制 |
 | `ui` | 条件 | 包内相对路径；`kind=ui` 且 `render=declarative` 时必填，指向 `.json`；能力插件与脚本界面不能声明 |

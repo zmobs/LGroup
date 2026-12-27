@@ -385,6 +385,13 @@ final class AudioPlaybackPlayHandler extends _AudioPlaybackHandler
       if (item == null || _ownedByOtherPlugin(item, pluginId)) {
         throw const _AudioPlaybackException('not_found', '条目不存在');
       }
+      if (item.sourceKind != libraryPluginSourceKind(pluginId) &&
+          !context.hasPermission(kLibrarySharedPermission)) {
+        throw const _AudioPlaybackException(
+          'permission_missing',
+          '播放共享资料库条目需要声明 library.shared 权限',
+        );
+      }
       if (item.mediaKind != LibraryMediaKind.audio) {
         throw _AudioPlaybackException('bad_params', '条目「${item.fileName}」不是音频');
       }

@@ -265,12 +265,7 @@ void main() {
 
     await tester.tap(find.byTooltip('更新到 v1.1.0'));
     await _pumpUntil(tester, () => find.text('更新「更新示例」').evaluate().isNotEmpty);
-    await tester.tap(
-      find.descendant(
-        of: find.byType(AlertDialog),
-        matching: find.widgetWithText(FilledButton, '更新'),
-      ),
-    );
+    await tester.tap(find.widgetWithText(FilledButton, '同意并更新'));
     await _pumpUntil(
       tester,
       () =>

@@ -5,18 +5,19 @@ import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:flutter/material.dart';
 
 import '../core/app_colors.dart';
-import '../core/app_confirm.dart';
 import '../core/app_feedback.dart';
 import '../core/app_logger.dart';
 import '../core/design_tokens.dart';
 import '../services/plugins/plugin_catalog_service.dart';
 import '../services/plugins/plugin_extension_sync.dart';
+import '../services/plugins/plugin_host.dart';
 import '../services/plugins/plugin_host_policy.dart';
 import '../services/plugins/plugin_market_service.dart';
 import '../services/plugins/plugin_revocations.dart';
 import 'app_async_view.dart';
 import 'app_skeleton.dart';
 import 'empty_state.dart';
+import 'plugin_install_consent_dialog.dart';
 
 Future<void> showPluginMarketDialog(
   BuildContext context, {
@@ -74,6 +75,8 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
   Timer? _debounce;
   List<MarketPluginSummary> _plugins = const <MarketPluginSummary>[];
   final Map<String, String> _installed = <String, String>{};
+  final Map<String, PluginManifest> _installedManifests =
+      <String, PluginManifest>{};
   final Map<String, PluginRevocation> _revoked = <String, PluginRevocation>{};
   bool _installedReady = false;
   bool _loading = true;
@@ -128,6 +131,12 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
               (record) => MapEntry(record.id, record.version),
             ),
           );
+        _installedManifests.clear();
+        for (final entry in catalog.entries) {
+          if (entry.source == PluginEntrySource.installed) {
+            _installedManifests[entry.manifest.id] = entry.manifest;
+          }
+        }
         _installedReady = true;
       });
     } catch (error, stackTrace) {
@@ -281,30 +290,6 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
     unawaited(_searchPlugins());
   }
 
-  String _installSummary(MarketResolvedPlugin resolved) {
-    final manifest = resolved.manifest;
-    final buffer = StringBuffer('版本 ${manifest.version}');
-    buffer.write(
-      '\n权限：${manifest.permissions.isEmpty ? '无' : manifest.permissions.join('、')}',
-    );
-    if (manifest.networkHosts.isNotEmpty) {
-      buffer.write('\n可访问域名：${manifest.networkHosts.join('、')}');
-    }
-    final native = manifest.native;
-    if (native != null) {
-      final capabilities = native.capabilities.isEmpty
-          ? '未声明具体能力'
-          : native.capabilities.join('、');
-      buffer.write('\n\n原生能力：$capabilities');
-      if (native.capabilities.contains('input.keyboard')) {
-        buffer.write('\n注意：该插件会读取你在所有程序中输入的按键（包括密码），只在插件页打开时生效。');
-      }
-      buffer.write('\n原生进程在页面关闭、切换分区或卸载插件时会被停止。');
-    }
-    buffer.write('\n\n安装后插件只能调用宿主已注册的动作，不会读取保险箱、终端凭据或日记正文。');
-    return buffer.toString();
-  }
-
   Future<void> _install(MarketPluginSummary plugin) async {
     if (!_canInstall || _resolvingId != null || _installingId != null) {
       return;
@@ -346,13 +331,13 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
     if (!mounted) {
       return;
     }
-    final confirmed = await showAppConfirm(
+    final confirmed = await showPluginInstallConsentDialog(
       context,
-      title: wasInstalled
-          ? '更新「${resolvedPlugin.manifest.name}」'
-          : '安装「${resolvedPlugin.manifest.name}」',
-      message: _installSummary(resolvedPlugin),
-      actionLabel: wasInstalled ? '更新' : '安装',
+      manifest: resolvedPlugin.manifest,
+      previousManifest: wasInstalled
+          ? _installedManifests[plugin.id]
+          : null,
+      isUpdate: wasInstalled,
     );
     if (!confirmed || !mounted) {
       return;

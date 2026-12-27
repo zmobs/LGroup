@@ -17,6 +17,7 @@ import '../ncm_decoder.dart';
 import 'plugin_action.dart';
 
 const String kLibraryPermission = 'library';
+const String kLibrarySharedPermission = 'library.shared';
 const String kLibraryUriPrefix = 'library://item/';
 
 /// 资料库分组全部宿主动作。
@@ -92,6 +93,32 @@ bool _ownedBy(LibraryItem item, String pluginId) =>
 
 bool _ownedByOtherPlugin(LibraryItem item, String pluginId) =>
     _isPluginSource(item.sourceKind) && !_ownedBy(item, pluginId);
+
+/// 读取用户共享条目（含文件夹树、按路径解析）必须显式声明 library.shared；
+/// 只声明 library 时仅能访问当前插件自己导入的条目。
+void _requireSharedLibrary(PluginInvocationContext context) {
+  if (!context.hasPermission(kLibrarySharedPermission)) {
+    throw const _LibraryActionException(
+      'permission_missing',
+      '读取用户共享资料库需要声明 library.shared 权限',
+    );
+  }
+}
+
+/// 校验单条条目对调用插件可见：其他插件独占条目一律视为不存在；
+/// 共享条目需要 library.shared。
+void _requireItemVisible(
+  PluginInvocationContext context,
+  LibraryItem? item,
+  String pluginId,
+) {
+  if (item == null || _ownedByOtherPlugin(item, pluginId)) {
+    throw const _LibraryActionException('not_found', '条目不存在');
+  }
+  if (!_ownedBy(item, pluginId)) {
+    _requireSharedLibrary(context);
+  }
+}
 
 String? _itemIdFromParams(Map<String, Object?> params) {
   final rawId = params['id'];
@@ -261,7 +288,9 @@ final class LibraryStatusHandler extends _LibraryActionHandler {
     return PluginActionResult(
       state: <String, Object?>{
         'itemCount': ownCount,
-        'totalItemCount': items.length,
+        'totalItemCount': context.hasPermission(kLibrarySharedPermission)
+            ? items.length
+            : ownCount,
         'buckets': buckets,
       },
     );
@@ -324,6 +353,9 @@ final class LibraryItemsListHandler extends _LibraryActionHandler
       favorite = params['favorite'] as bool;
     }
     final scope = _parseScope(params);
+    if (scope != 'own') {
+      _requireSharedLibrary(context);
+    }
     final limit = _intParam(params, 'limit', fallback: 100, min: 1, max: 200);
     final offset = _intParam(params, 'offset', fallback: 0, min: 0);
 
@@ -383,12 +415,14 @@ final class LibraryItemGetHandler extends _LibraryActionHandler {
     final id = _requireItemId(params);
     final service = libraryServiceForContext(context);
     final item = await service.itemById(id);
-    if (item == null || _ownedByOtherPlugin(item, pluginId)) {
-      throw const _LibraryActionException('not_found', '条目不存在');
-    }
+    _requireItemVisible(context, item, pluginId);
+    final visibleItem = item!;
     return PluginActionResult(
       state: <String, Object?>{
-        'item': libraryItemToJson(item, owned: _ownedBy(item, pluginId)),
+        'item': libraryItemToJson(
+          visibleItem,
+          owned: _ownedBy(visibleItem, pluginId),
+        ),
       },
     );
   }
@@ -424,6 +458,7 @@ final class LibraryItemImportHandler extends _LibraryActionHandler
         prepared.paths,
         sourceKind: libraryPluginSourceKind(pluginId),
       );
+      final canReadShared = context.hasPermission(kLibrarySharedPermission);
       return PluginActionResult(
         state: <String, Object?>{
           'added': result.added,
@@ -434,7 +469,8 @@ final class LibraryItemImportHandler extends _LibraryActionHandler
           'summary': result.summaryText,
           'items': <Object?>[
             for (final item in result.items)
-              libraryItemToJson(item, owned: _ownedBy(item, pluginId)),
+              if (canReadShared || _ownedBy(item, pluginId))
+                libraryItemToJson(item, owned: _ownedBy(item, pluginId)),
           ],
           'errors': <Object?>[...result.errors],
         },
@@ -544,6 +580,11 @@ final class LibraryItemResolveHandler extends _LibraryActionHandler
       }
       final path = entry.trim();
       final item = await service.itemForSourcePath(path);
+      if (item != null &&
+          !_ownedByOtherPlugin(item, pluginId) &&
+          !_ownedBy(item, pluginId)) {
+        _requireSharedLibrary(context);
+      }
       final visible = item != null && !_ownedByOtherPlugin(item, pluginId)
           ? item
           : null;
@@ -681,6 +722,7 @@ final class LibraryFoldersListHandler extends _LibraryActionHandler {
     Map<String, Object?> params,
     String pluginId,
   ) async {
+    _requireSharedLibrary(context);
     final service = libraryServiceForContext(context);
     final folders = await service.folders();
     return PluginActionResult(
@@ -737,13 +779,15 @@ final class LibraryItemMetadataHandler extends _LibraryActionHandler
     final id = _requireItemId(params);
     final service = libraryServiceForContext(context);
     final item = await service.itemById(id);
-    if (item == null || _ownedByOtherPlugin(item, pluginId)) {
-      throw const _LibraryActionException('not_found', '条目不存在');
+    _requireItemVisible(context, item, pluginId);
+    final visibleItem = item!;
+    if (visibleItem.mediaKind != LibraryMediaKind.audio) {
+      throw _LibraryActionException(
+        'bad_params',
+        '条目「${visibleItem.fileName}」不是音频',
+      );
     }
-    if (item.mediaKind != LibraryMediaKind.audio) {
-      throw _LibraryActionException('bad_params', '条目「${item.fileName}」不是音频');
-    }
-    final objectPath = service.absolutePathOf(item);
+    final objectPath = service.absolutePathOf(visibleItem);
     if (!await File(objectPath).exists()) {
       throw const _LibraryActionException('file_missing', '音频文件已不在资料库');
     }
@@ -772,10 +816,10 @@ final class LibraryItemMetadataHandler extends _LibraryActionHandler
           bytes.length <= LibraryCoverCache.maxBytes &&
           LibraryCoverCache.instance.put(
             context.dataDirectory,
-            item.id,
+            visibleItem.id,
             bytes,
           )) {
-        coverUri = LibraryCoverCache.instance.uriFor(item.id);
+        coverUri = LibraryCoverCache.instance.uriFor(visibleItem.id);
       }
     }
 
@@ -789,7 +833,7 @@ final class LibraryItemMetadataHandler extends _LibraryActionHandler
       }
     }
     if (lyricLines.isEmpty) {
-      final sourceFile = item.sourcePath.trim();
+      final sourceFile = visibleItem.sourcePath.trim();
       if (sourceFile.isNotEmpty && await File(sourceFile).exists()) {
         final sidecar = await loadLyricsForPath(sourceFile);
         if (sidecar != null && sidecar.isNotEmpty) {
@@ -812,12 +856,13 @@ final class LibraryItemMetadataHandler extends _LibraryActionHandler
       state: <String, Object?>{
         'metadata': <String, Object?>{
           'title': title.isEmpty
-              ? p.basenameWithoutExtension(item.fileName)
+              ? p.basenameWithoutExtension(visibleItem.fileName)
               : title,
           'artist': artist,
           'album': album,
           'albumArtist': (metadata?.albumArtist ?? '').trim(),
-          'durationMs': metadata?.duration?.inMilliseconds ?? item.durationMs,
+          'durationMs':
+              metadata?.duration?.inMilliseconds ?? visibleItem.durationMs,
           'bitrate': metadata?.bitrate ?? 0,
           'sampleRate': metadata?.sampleRate ?? 0,
         },

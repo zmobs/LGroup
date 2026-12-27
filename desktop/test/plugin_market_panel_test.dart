@@ -200,13 +200,9 @@ void main() {
     expect(find.text('安装「演示插件」'), findsOneWidget);
     expect(find.textContaining('版本 1.0.0'), findsOneWidget);
     expect(find.textContaining('权限：无'), findsOneWidget);
+    expect(find.text('同意并安装'), findsOneWidget);
 
-    await tester.tap(
-      find.descendant(
-        of: find.byType(AlertDialog),
-        matching: find.widgetWithText(FilledButton, '安装'),
-      ),
-    );
+    await tester.tap(find.widgetWithText(FilledButton, '同意并安装'));
     await _pumpUntil(
       tester,
       () =>

@@ -197,6 +197,26 @@ final class PluginInstallService {
     return result;
   }
 
+  /// 只校验源目录并解析 manifest，不落盘；供安装前展示权限确认框。
+  Future<PluginManifest> inspectDirectory(
+    String sourcePath, {
+    PluginRole? role,
+    String? platformId,
+  }) {
+    _ensureHost();
+    return _serialized(() async {
+      final sourceDir = Directory(sourcePath);
+      if (!await sourceDir.exists()) {
+        throw const PluginInstallException('插件文件夹不存在');
+      }
+      return _validateSource(
+        sourceDir,
+        role: role ?? _currentRole(),
+        platformId: platformId ?? currentTerminalPlatform()?.id,
+      );
+    });
+  }
+
   /// 从文件夹安装。成功返回解析后的 manifest；失败抛 [PluginInstallException]。
   ///
   /// [allowReservedIds] 只给官方市场安装通道用；本地文件夹安装默认拒绝

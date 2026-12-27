@@ -74,5 +74,18 @@ void main() {
       expect(isValidNetworkHostPattern('example.com:443'), isFalse);
       expect(isValidNetworkHostPattern('.example.com'), isFalse);
     });
+
+    test('权限展示目录覆盖全部已知权限，个人数据权限标为敏感', () {
+      for (final permission in kPluginPermissions) {
+        final info = pluginPermissionInfo(permission);
+        expect(info.id, permission);
+        expect(info.label, isNotEmpty, reason: permission);
+        expect(info.description, isNotEmpty, reason: permission);
+      }
+      expect(pluginPermissionInfo('library.shared').sensitive, isTrue);
+      expect(pluginPermissionInfo('library').sensitive, isFalse);
+      expect(pluginPermissionInfo('vault').sensitive, isTrue);
+      expect(pluginPermissionInfo('unknown.permission').label, 'unknown.permission');
+    });
   });
 }

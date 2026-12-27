@@ -270,10 +270,53 @@ void main() {
       final result = parsePluginManifest(json);
       expect(result.ok, isTrue);
       expect(result.value!.permissions, <String>['storage', 'network']);
-      expect(result.warnings.single.path, 'manifest.permissions[2]');
+      expect(
+        result.warnings.map((issue) => issue.path),
+        contains('manifest.permissions[2]'),
+      );
+      expect(
+        result.warnings.any(
+          (issue) => issue.message.contains('没有被任何 uses 动作'),
+        ),
+        isTrue,
+      );
 
       final notList = mottoManifest()..['permissions'] = 'storage';
       expect(parsePluginManifest(notList).value, isNull);
+    });
+
+    test('library.shared 必须搭配 library，未消费的权限记警告', () {
+      final missingBase = mottoManifest()
+        ..['permissions'] = <Object?>['library.shared'];
+      final missingBaseResult = parsePluginManifest(missingBase);
+      expect(missingBaseResult.value, isNull);
+      expect(
+        missingBaseResult.errors.map((issue) => issue.message),
+        contains('声明 library.shared 时必须同时声明 permissions 里的 library'),
+      );
+
+      final unused = mottoManifest()
+        ..['permissions'] = <Object?>['library', 'library.shared'];
+      final unusedResult = parsePluginManifest(unused);
+      expect(unusedResult.ok, isTrue);
+      expect(
+        unusedResult.warnings.any(
+          (issue) => issue.message.contains('权限「library」没有被任何 uses 动作'),
+        ),
+        isTrue,
+      );
+
+      final used = mottoManifest()
+        ..['permissions'] = <Object?>['library', 'library.shared']
+        ..['uses'] = <Object?>['library.items.list', 'ui.close'];
+      final usedResult = parsePluginManifest(used);
+      expect(usedResult.ok, isTrue, reason: usedResult.issues.join('\n'));
+      expect(
+        usedResult.warnings.where(
+          (issue) => issue.message.contains('没有被任何 uses 动作'),
+        ),
+        isEmpty,
+      );
     });
 
     test('script 界面不需要 ui.json，但必须声明 runtime.entry', () {

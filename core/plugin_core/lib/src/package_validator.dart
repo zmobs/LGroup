@@ -92,7 +92,13 @@ PluginPackageValidation validatePluginPackageForPublish({
   if (compatibility == null) {
     return result;
   }
-  final issues = <PluginIssue>[...result.issues];
+  final issues = <PluginIssue>[
+    for (final issue in result.issues)
+      if (!issue.isError && issue.path.startsWith('manifest.permissions'))
+        PluginIssue(issue.path, issue.message, severity: PluginIssueSeverity.error)
+      else
+        issue,
+  ];
   if (compatibility.roles.any((role) => role.isDeprecated)) {
     issues.add(
       const PluginIssue(

@@ -1,0 +1,105 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lgroup_app_kit/core/theme.dart';
+import 'package:lgroup_app_kit/widgets/plugin_install_consent_dialog.dart';
+import 'package:lgroup_plugin_core/plugin_core.dart';
+
+PluginManifest _manifest({
+  List<String> permissions = const <String>[],
+  List<String> networkHosts = const <String>[],
+}) {
+  return PluginManifest(
+    schemaVersion: 1,
+    apiVersion: 1,
+    id: 'com.example.demo',
+    name: '演示插件',
+    version: PluginVersion.parse('1.0.1'),
+    uses: const <String>['ui.close'],
+    permissions: permissions,
+    networkHosts: networkHosts,
+  );
+}
+
+Future<void> _openDialog(
+  WidgetTester tester, {
+  required PluginManifest manifest,
+  PluginManifest? previous,
+  required bool isUpdate,
+  required void Function(bool? result) onResult,
+}) async {
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: buildAppTheme(Brightness.light),
+      home: Scaffold(
+        body: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async {
+              final result = await showPluginInstallConsentDialog(
+                context,
+                manifest: manifest,
+                previousManifest: previous,
+                isUpdate: isUpdate,
+              );
+              onResult(result);
+            },
+            child: const Text('打开'),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.tap(find.text('打开'));
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  testWidgets('安装确认框逐项列出权限说明并要求明确同意', (tester) async {
+    bool? result;
+    await _openDialog(
+      tester,
+      manifest: _manifest(
+        permissions: const <String>['library', 'network'],
+        networkHosts: const <String>['api.example.com'],
+      ),
+      isUpdate: false,
+      onResult: (value) => result = value,
+    );
+
+    expect(find.text('安装「演示插件」'), findsOneWidget);
+    expect(find.text('本插件导入的资料库'), findsOneWidget);
+    expect(find.text('网络访问'), findsOneWidget);
+    expect(find.textContaining('白名单'), findsOneWidget);
+    expect(find.textContaining('api.example.com'), findsOneWidget);
+    expect(find.text('同意并安装'), findsOneWidget);
+    expect(result, isNull);
+
+    await tester.tap(find.text('同意并安装'));
+    await tester.pumpAndSettle();
+    expect(result, isTrue);
+  });
+
+  testWidgets('更新新增权限时高亮新增项并需重新确认', (tester) async {
+    bool? result;
+    await _openDialog(
+      tester,
+      manifest: _manifest(
+        permissions: const <String>['library', 'library.shared'],
+        networkHosts: const <String>['api.example.com'],
+      ),
+      previous: _manifest(permissions: const <String>['library']),
+      isUpdate: true,
+      onResult: (value) => result = value,
+    );
+
+    expect(find.text('更新「演示插件」'), findsOneWidget);
+    expect(find.textContaining('本次更新将扩大授权范围'), findsOneWidget);
+    expect(find.textContaining('新增权限：用户共享的资料库'), findsOneWidget);
+    expect(find.textContaining('新增可访问域名：api.example.com'), findsOneWidget);
+    expect(find.text('新增'), findsOneWidget);
+    expect(find.text('同意并更新'), findsOneWidget);
+
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(result, isFalse);
+  });
+}

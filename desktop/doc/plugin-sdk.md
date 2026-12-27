@@ -174,6 +174,11 @@ sqlite.close(id)       → 释放连接
   统一校验，缺权限直接返回 `permission_missing`；脚本桥的 `storage` / `network` /
   `notifications` 也按同一份声明放行。`native` / `process` / `files` 在脚本层没有
   通用 API，只能走宿主窄动作（文件选择器、清理、启动项等）。
+- 安装与更新前会弹出权限确认框：按 `kPluginPermissionCatalog` 逐项展示中文说明与
+  敏感标记；升级新增权限/域名/原生能力时高亮提示并重新确认。
+- 个人数据按域拆分：`library` 只覆盖本插件导入条目；读取用户共享资料库条目、文件夹树
+  或播放共享音频还需额外声明 `library.shared`。未被任何 `uses` 动作、脚本桥或原生能力
+  消费的声明会在校验中告警，新发布直接拒绝。
 - SQLite 只操作用户在文件选择器里选中的库；宿主校验 SQLite 文件头，避免把任意文件
   当数据库打开。
 - 写操作经过结构化参数校验；原始 SQL 必须在 UI 里二次确认。

@@ -154,7 +154,10 @@ void main() {
 
   test('插件之间按来源隔离，共享条目只读', () async {
     final pluginA = dispatcher('com.example.alpha');
-    final pluginB = dispatcher('com.example.beta');
+    final pluginB = dispatcher(
+      'com.example.beta',
+      permissions: const <String>{'library', 'library.shared', 'files'},
+    );
     final fileA = await writeSourceFile('a.mp3', 'alpha');
     final fileShared = await writeSourceFile('shared.mp3', 'shared');
 
@@ -266,8 +269,65 @@ void main() {
     expect(blocked.code, 'item_referenced');
   });
 
+  test('未声明 library.shared 时不能读取共享条目、文件夹与音频', () async {
+    final pluginA = dispatcher('com.example.alpha');
+    final pluginB = dispatcher('com.example.beta');
+    final fileA = await writeSourceFile('owned.mp3', 'alpha');
+    final imported = await pluginA.dispatch(
+      'library.item.import',
+      <String, Object?>{
+        'paths': <Object?>[fileA.path],
+      },
+    );
+    expect(imported.ok, isTrue, reason: imported.message);
+    final service = LibraryService.sharedFor(dataDir);
+    final sharedFile = await writeSourceFile('shared-only.mp3', 'shared');
+    final sharedResult = await service.importPaths(<String>[
+      sharedFile.path,
+    ], sourceKind: 'file');
+    final sharedId = sharedResult.items.single.id;
+    await service.createGroup(name: '私密收藏');
+
+    final sharedList = await pluginB.dispatch(
+      'library.items.list',
+      <String, Object?>{'scope': 'shared'},
+    );
+    expect(sharedList.ok, isFalse);
+    expect(sharedList.code, 'permission_missing');
+
+    final allList = await pluginB.dispatch('library.items.list', <String, Object?>{
+      'scope': 'all',
+    });
+    expect(allList.ok, isFalse);
+    expect(allList.code, 'permission_missing');
+
+    final getShared = await pluginB.dispatch(
+      'library.item.get',
+      <String, Object?>{'id': sharedId},
+    );
+    expect(getShared.ok, isFalse);
+    expect(getShared.code, 'permission_missing');
+
+    final folders = await pluginB.dispatch(
+      'library.folders.list',
+      const <String, Object?>{},
+    );
+    expect(folders.ok, isFalse);
+    expect(folders.code, 'permission_missing');
+
+    final status = await pluginB.dispatch(
+      'library.status',
+      const <String, Object?>{},
+    );
+    expect(status.ok, isTrue);
+    expect(status.state['totalItemCount'], 0);
+  });
+
   test('文件夹只读列表与参数校验', () async {
-    final plugin = dispatcher('com.example.music');
+    final plugin = dispatcher(
+      'com.example.music',
+      permissions: const <String>{'library', 'library.shared', 'files'},
+    );
     final service = LibraryService.sharedFor(dataDir);
     await service.createGroup(name: '音乐收藏');
 

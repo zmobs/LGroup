@@ -65,6 +65,7 @@ const Set<String> kPluginPermissions = <String>{
   'storage',
   'vault',
   'library',
+  'library.shared',
   'network',
   'clipboard',
   'process',
@@ -519,6 +520,13 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
   final native = _parseNative(map, issues, permissions);
 
   final runtimePath = _parseRuntime(map, issues);
+  _validatePermissionUsage(
+    permissions: permissions,
+    uses: uses,
+    native: native,
+    hasRuntime: runtimePath != null,
+    issues: issues,
+  );
   final scriptActions = _parseScriptActions(map, issues, runtimePath);
   final provides = _parseProvides(
     map,
@@ -1063,6 +1071,62 @@ PluginNativeSpec? _parseNative(
     artifacts: List<PluginNativeArtifact>.unmodifiable(artifacts),
     capabilities: List<String>.unmodifiable(capabilities),
   );
+}
+
+/// 校验权限声明与实际使用面一致：
+/// - `library.shared` 是 `library` 的扩展，必须同时声明 `library`；
+/// - 未被任何 `uses` 动作、脚本桥或原生能力消费的权限只给 warning（旧包仍可读，
+///   但提示作者收紧声明；发布校验可据此拒绝新包）。
+void _validatePermissionUsage({
+  required List<String> permissions,
+  required List<String> uses,
+  required PluginNativeSpec? native,
+  required bool hasRuntime,
+  required List<PluginIssue> issues,
+}) {
+  if (permissions.contains('library.shared') &&
+      !permissions.contains('library')) {
+    issues.add(
+      const PluginIssue(
+        'manifest.permissions',
+        '声明 library.shared 时必须同时声明 permissions 里的 library',
+      ),
+    );
+  }
+  if (permissions.isEmpty) {
+    return;
+  }
+  final effective = <String>{};
+  for (final action in uses) {
+    final spec = pluginHostActionById(action);
+    if (spec != null) {
+      effective.addAll(spec.permissions);
+    }
+  }
+  if (native != null) {
+    effective.addAll(native.capabilities);
+  }
+  if (hasRuntime) {
+    effective.addAll(kPluginScriptBridgePermissions);
+  }
+  for (final entry in kPluginDynamicPermissionActions.entries) {
+    if (uses.any(entry.value.contains)) {
+      effective.add(entry.key);
+    }
+  }
+  for (final permission in permissions) {
+    if (effective.contains(permission)) {
+      continue;
+    }
+    issues.add(
+      PluginIssue(
+        'manifest.permissions',
+        '权限「$permission」没有被任何 uses 动作、脚本桥或原生能力使用，'
+            '可从 manifest.permissions 移除',
+        severity: PluginIssueSeverity.warning,
+      ),
+    );
+  }
 }
 
 List<String> _parsePermissions(

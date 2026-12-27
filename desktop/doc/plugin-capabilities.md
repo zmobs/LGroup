@@ -36,8 +36,9 @@
 
 ## 2. 权限 id 与实际能做什么
 
-`manifest.permissions` 只接受：`storage` / `network` / `clipboard` / `process` / `notifications` / `files` / `native`。
-v1 是**声明 + 宿主动作/脚本桥校验**语义，不等于授权任意系统调用：
+`manifest.permissions` 只接受 `kPluginPermissions` 里的已知 id：`storage` / `vault` / `library` / `library.shared` / `network` / `clipboard` / `process` / `notifications` / `files` / `native` / `input.keyboard` / `audio.output` / `component.media` / `component.browser`。
+v1 是**声明 + 安装确认 + 宿主动作/脚本桥校验**语义，不等于授权任意系统调用：
+安装/更新前会弹出权限确认框，逐项展示中文说明与敏感标记；更新新增权限必须重新确认。
 
 | 权限 | 对应能力 | 说明 |
 | --- | --- | --- |
@@ -45,8 +46,13 @@ v1 是**声明 + 宿主动作/脚本桥校验**语义，不等于授权任意系
 | `network` | 脚本 `plugin.network.*` / 网络类宿主动作 | 脚本出口还需 `networkHosts` 白名单；私网/回环/CGNAT 拒绝 |
 | `notifications` | 脚本 `plugin.notify` / 通知动作 | 受用户通知偏好约束 |
 | `files` | `ui.pick_file` / `ui.save_file`、文件类宿主动作 | 文件选择只给路径；内容读写走窄动作且目录越界拒绝 |
+| `vault` | 保险箱类宿主动作 | 仅当前插件名下条目；读取密钥需解锁 |
+| `library` | 资料库类宿主动作（本插件导入条目） | 默认 `scope=own`；读写按来源隔离 |
+| `library.shared` | 资料库共享读取（`scope=shared/all`、文件夹树、共享条目元数据/播放） | 必须与 `library` 同时声明；不声明时共享条目返回 `permission_missing` |
 | `process` | 进程/应用痕迹类宿主动作 | 没有通用 `process.run`；仅声明 + 宿主动作审批语义 |
-| `clipboard` / `native` | 剪贴板 / sidecar 动作 | `native` 当前仅官方开放 |
+| `clipboard` / `native` / `input.keyboard` / `audio.output` / `component.media` / `component.browser` | 剪贴板 / sidecar / 输入音频 / 媒体与浏览器组件 | `native` 当前仅官方开放；键盘输入仅在插件页打开时生效 |
+
+声明了但没有被任何 `uses` 动作、脚本桥或原生能力消费的权限，校验会告警，发布校验直接拒绝。
 
 ## 3. 第三方插件 vs 官方插件
 

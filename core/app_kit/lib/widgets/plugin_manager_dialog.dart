@@ -16,6 +16,7 @@ import '../services/plugins/plugin_host_policy.dart';
 import '../services/plugins/plugin_install_service.dart';
 import '../services/plugins/plugin_market_service.dart';
 import '../services/chat/inventory_service.dart' show CloudPlugin;
+import 'plugin_install_consent_dialog.dart';
 
 /// 插件管理：安装本地插件包、启用/停用、卸载。
 Future<void> showPluginManagerDialog(
@@ -163,6 +164,20 @@ class _PluginManagerPanelState extends State<PluginManagerPanel> {
       _error = null;
     });
     try {
+      final preview = await _service.inspectDirectory(path);
+      if (!mounted) {
+        return;
+      }
+      final previous = _installedManifest(preview.id);
+      final confirmed = await showPluginInstallConsentDialog(
+        context,
+        manifest: preview,
+        previousManifest: previous,
+        isUpdate: previous != null && previous.version != preview.version,
+      );
+      if (!confirmed || !mounted) {
+        return;
+      }
       final manifest = await _installPath(path);
       if (manifest == null || !mounted) {
         return;
@@ -183,6 +198,15 @@ class _PluginManagerPanelState extends State<PluginManagerPanel> {
         setState(() => _busy = false);
       }
     }
+  }
+
+  PluginManifest? _installedManifest(String id) {
+    for (final plugin in _plugins) {
+      if (plugin.record.id == id) {
+        return plugin.entry?.manifest;
+      }
+    }
+    return null;
   }
 
   /// 安装本地包；同版本已存在时询问是否覆盖，方便开发期反复安装。
@@ -296,15 +320,6 @@ class _PluginManagerPanelState extends State<PluginManagerPanel> {
     if (target == null) {
       return;
     }
-    final confirmed = await showAppConfirm(
-      context,
-      title: '更新「${plugin.name}」',
-      message: '从插件市场更新到 v$target。升级后旧版本会保留，可用「回退」切回。',
-      actionLabel: '更新',
-    );
-    if (!confirmed || !mounted) {
-      return;
-    }
     setState(() {
       _busy = true;
       _error = null;
@@ -312,7 +327,20 @@ class _PluginManagerPanelState extends State<PluginManagerPanel> {
     final market = _marketService();
     final owned = widget.marketService == null;
     try {
-      final manifest = await market.install(plugin.record.id);
+      final resolved = await market.resolve(plugin.record.id);
+      if (!mounted) {
+        return;
+      }
+      final confirmed = await showPluginInstallConsentDialog(
+        context,
+        manifest: resolved.manifest,
+        previousManifest: plugin.entry?.manifest,
+        isUpdate: true,
+      );
+      if (!confirmed || !mounted) {
+        return;
+      }
+      final manifest = await market.installResolved(resolved);
       await PluginCatalogService.instance.reload();
       unawaited(_sync.syncOne(plugin.record.id));
       showGlobalAppMessage('已更新「${manifest.name}」到 ${manifest.version}');

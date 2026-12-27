@@ -1697,7 +1697,7 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     summary: '查看资料库中当前插件导入的条目数量与分类分布（不需解锁保险箱）。',
     returns: <String, String>{
       'state.itemCount': '当前插件导入的条目数',
-      'state.totalItemCount': '资料库全部条目数',
+      'state.totalItemCount': '资料库全部条目数（未声明 library.shared 时等于 itemCount）',
       'state.buckets': '当前插件条目按分类桶计数：photo/video/document/attachment',
     },
     permissions: const <String>{'library'},
@@ -1711,6 +1711,7 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     summary:
         '分页列出资料库条目；默认只返回当前插件导入的条目（scope=own），'
         'scope=shared 可读用户与其他来源的共享条目，scope=all 合并两者；'
+        'scope 非 own 时必须额外声明 library.shared 权限；'
         '返回不透明 library://item/<id> 地址，不含本地文件路径。',
     properties: <String, Object?>{
       'bucket': _str('分类桶：photo / video / document / attachment'),
@@ -1720,7 +1721,9 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
       'extension': _str('文件后缀，如 mp3、pdf'),
       'query': _str('按文件名或备注模糊搜索'),
       'favorite': _bool('只返回收藏 / 未收藏条目'),
-      'scope': _str('own（默认，仅本插件）/ shared（共享只读）/ all（本插件 + 共享）'),
+      'scope': _str(
+        'own（默认，仅本插件）/ shared（共享只读，需 library.shared）/ all（本插件 + 共享，需 library.shared）',
+      ),
       'limit': _int('每页条数 1~200，默认 100'),
       'offset': _int('偏移量，默认 0'),
     },
@@ -1740,7 +1743,9 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
   _spec(
     'library.item.get',
     group: 'library',
-    summary: '按条目 id 或 library://item/<id> 读取单条元数据；其他插件独占的条目不可见。',
+    summary:
+        '按条目 id 或 library://item/<id> 读取单条元数据；其他插件独占的条目不可见，'
+        '读取用户共享条目需额外声明 library.shared。',
     properties: <String, Object?>{
       'id': _str('条目 id'),
       'uri': _str('library://item/<id> 地址；与 id 二选一'),
@@ -1819,7 +1824,9 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
   _spec(
     'library.folders.list',
     group: 'library',
-    summary: '只读列出资料库文件夹树（插件不能新建、改名或删除文件夹）。',
+    summary:
+        '只读列出用户资料库文件夹树（插件不能新建、改名或删除文件夹）；'
+        '需要额外声明 library.shared 权限。',
     returns: <String, String>{
       'state.folders': '文件夹数组：id / name / note / coverItemId / sortOrder / parentId / createdAt / updatedAt',
       'state.count': '文件夹数量',
@@ -1834,7 +1841,8 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     group: 'library',
     summary:
         '读取资料库音频条目的标签（标题/歌手/专辑/时长/码率）与歌词；'
-        '歌词优先取音频内嵌内容，其次读取原文件同目录同名 .lrc。',
+        '歌词优先取音频内嵌内容，其次读取原文件同目录同名 .lrc；'
+        '读取用户共享条目需额外声明 library.shared。',
     properties: <String, Object?>{
       'id': _str('条目 id'),
       'uri': _str('library://item/<id> 地址；与 id 二选一'),
@@ -1857,7 +1865,8 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     group: 'library',
     summary:
         '按本地文件路径批量查找已导入的资料库条目（用于把旧数据里的文件路径换算成 '
-        'library://item/<id> 引用）；返回不暴露本地路径，其他插件独占的条目视为不存在。',
+        'library://item/<id> 引用）；返回不暴露本地路径，其他插件独占的条目视为不存在；'
+        '命中用户共享条目需额外声明 library.shared。',
     properties: <String, Object?>{
       'paths': _array('本地文件绝对路径数组，单次最多 500 个', items: _str()),
     },
@@ -1878,7 +1887,8 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     'audio.playback.play',
     group: 'audio',
     summary:
-        '把资料库里的音频条目装载为播放队列并开始播放；条目必须对当前插件可见且为音频。'
+        '把资料库里的音频条目装载为播放队列并开始播放；条目必须对当前插件可见且为音频，'
+        '播放用户共享条目需额外声明 library.shared。'
         '播放状态变化和进度通过事件源 audio.playback 推送（channel 为当前插件 id）。',
     properties: <String, Object?>{
       'items': _array(
