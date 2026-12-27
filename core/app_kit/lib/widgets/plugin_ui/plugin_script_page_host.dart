@@ -11,6 +11,7 @@ import '../../services/plugins/plugin_script_runtime.dart';
 import '../../services/plugins/plugin_state_channel.dart';
 import '../pane_viewport.dart';
 import 'plugin_page_host.dart';
+import 'plugin_page_size.dart';
 import 'plugin_ui_controller.dart';
 import 'plugin_ui_renderer.dart';
 
@@ -320,6 +321,7 @@ class _PluginScriptPageHostState extends State<PluginScriptPageHost> {
   double? _lastWidth;
   double? _lastHeight;
   PaneLayoutClass? _lastLayoutClass;
+  PluginPageViewportClass? _lastViewportClass;
 
   static const PluginUiDocument _placeholder = PluginUiDocument(
     schemaVersion: 1,
@@ -343,17 +345,21 @@ class _PluginScriptPageHostState extends State<PluginScriptPageHost> {
         final height = constraints.hasBoundedHeight
             ? constraints.maxHeight
             : media.height;
-        final layoutClass = resolvePaneLayoutClass(
-          width,
+        final viewport = resolvePluginPageViewport(
+          width: width,
+          height: height,
+          textScale: MediaQuery.textScalerOf(context).scale(1.0),
           previous: _lastLayoutClass,
         );
         final changed =
-            _lastWidth != width ||
-            _lastHeight != height ||
-            _lastLayoutClass != layoutClass;
-        _lastWidth = width;
-        _lastHeight = height;
-        _lastLayoutClass = layoutClass;
+            _lastWidth != viewport.width ||
+            _lastHeight != viewport.height ||
+            _lastLayoutClass != viewport.layoutClass ||
+            _lastViewportClass != viewport.viewportClass;
+        _lastWidth = viewport.width;
+        _lastHeight = viewport.height;
+        _lastLayoutClass = viewport.layoutClass;
+        _lastViewportClass = viewport.viewportClass;
         if (changed) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) {
@@ -370,6 +376,13 @@ class _PluginScriptPageHostState extends State<PluginScriptPageHost> {
           events: widget.events,
           autoLoad: false,
           onClose: widget.onClose,
+          onBack: () {
+            if (_session.canGoBack) {
+              unawaited(_session.back());
+              return;
+            }
+            widget.onClose?.call();
+          },
           onControllerReady: (controller) async {
             _session.attach(controller);
             await _session.load();

@@ -66,6 +66,24 @@ main.js         可选；用 QuickJS 编排宿主动作，不能读写文件/起
 - 组件与字段全集见 `schema/ui.schema.json`；复杂列表用 `list` / `repeater` /
   `dataGrid` / `dynamicForm`。
 
+## 2.0 数据看点卡片（`dashboard.panels` + `card.json`）
+
+要在千里眼 / 顶部实时信息面板展示卡片，在 `manifest.json` 里声明 `dashboard.panels`，
+并用 `card.json` 描述卡片 DSL。顶部与页面共用同一最小槽位 **240 × 140**
+（内容区约 216 × 120，随系统字号缩放 1.0–1.5 倍），卡片应默认按最小尺寸 `xs` 排版，
+用 `env.sizeClass` / `env.height` 渐进增强；窗口不足时顶部会保留前 N 个并把其余收起为 `+N`。
+
+完整契约、可复制的 `visibleIf` 模板与最小尺寸自检清单见 LGroup 主仓
+`doc/dashboard-card-size-contract.md`。
+
+## 2.05 插件主界面的最小视窗与页头
+
+插件主界面由宿主统一提供页头（返回/关闭、标题、重新加载、`Esc` 返回）和滚动正文，
+插件不要在正文里自绘标题栏或关闭按钮。宿主保证至少 **360 × 480** 的逻辑视窗，
+并通过 `env.width/height/minWidth/minHeight/viewportClass/layoutClass` 下发；
+窄视窗按 `env.viewportClass == "xs"` 收成单列。完整规则、交互约束与
+`ui.json` 模板见 LGroup 主仓 `doc/plugin-page-shell-spec.md`。
+
 ## 2.1 脚本 UI（`render=script`，可选）
 
 页面结构需要运行时计算时，可以不用 `ui.json`，让 QuickJS 返回组件树：

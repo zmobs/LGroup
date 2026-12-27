@@ -136,6 +136,24 @@ YYYY-MM-DD HH:MM:SS.mmm [级别] [模块Tag] 消息
   禁用清单）。二次确认统一用 `lib/core/app_confirm.dart` 的 `showAppConfirm`，
   轻提示统一用 `lib/core/app_feedback.dart`，日志统一用
   `lib/core/app_logger.dart`，不要各写各的。
+- **数据看点卡片尺寸契约**：给 `dashboard.panels` 写 `ui.json` 卡片（`card.json`）前先读
+  `doc/dashboard-card-size-contract.md`：顶部实时面板与千里眼共用最小槽位 **240 × 140**
+  （内边距 12/10，内容区约 216 × 120，高度随字号缩放 1.0–1.5 倍），卡片默认按
+  `env.sizeClass == xs` 排版；`env` 额外提供 `minWidth/minHeight/sizeClass`，尺寸变化同帧生效。
+  顶部按 240 列宽单行排布，放不下的按已选顺序尾部收起为 `+N`，不得压缩槽位；
+  内容溢出时宿主显示滚动条（Debug 另有角标与日志），不要依赖滚动展示核心信息。
+  契约真源 `core/app_kit/lib/modules/dashboard/domain/dashboard_card_size.dart`，
+  回归测试见 `test/plugin_card_layout_test.dart` / `dashboard_card_ui_test.dart` /
+  `dashboard_service_test.dart`。
+- **插件主界面规范**：新增/修改插件主页面（`PluginPageHost` / `PluginScriptPageHost`）先读
+  `doc/plugin-page-shell-spec.md`：宿主保证最小视窗 **360 × 480**（高度随字号缩放 1.0–1.5 倍），
+  低于下限时横向/纵向滚动兜底；`env` 提供 `minWidth/minHeight/viewportClass`
+  （`xs/sm/md/lg`，最小视窗为 `xs`）。页头固定由宿主 `PluginPageShell` 提供：
+  主页面左侧返回箭头（脚本页先退页面栈再退出）、右侧重新加载、`Esc` 等价返回；
+  对话框/弹层宿主传 `useBackArrow: false` 保留关闭 `×`。插件不得自绘页头按钮。
+  契约真源 `core/app_kit/lib/widgets/plugin_ui/plugin_page_size.dart` /
+  `plugin_page_shell.dart`，测试见 `core/app_kit/test/plugin_page_responsive_test.dart`、
+  `desktop/test/plugin_script_page_test.dart`、`desktop/test/plugin_pages_golden_test.dart`。
 - **插件 SDK 资产同源生成**：`plugin-template/schema/*`、`plugin-template/plugin.d.ts`、
   `plugin-template/docs/host-actions.md` 与 `doc/plugin-host-api.generated.md` 由
   `core/plugin_core` 的 manifest 规则 / UI 组件表 / Host API 目录生成，禁止手改。

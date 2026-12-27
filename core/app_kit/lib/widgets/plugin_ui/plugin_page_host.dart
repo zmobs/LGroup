@@ -4,16 +4,20 @@ import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/app_feedback.dart';
-import '../../core/design_tokens.dart';
 import '../../services/plugins/plugin_action.dart';
 import '../../services/plugins/plugin_event_bus.dart';
 import '../pane_viewport.dart';
+import 'plugin_page_shell.dart';
+import 'plugin_page_size.dart';
 import 'plugin_ui_controller.dart';
 import 'plugin_ui_renderer.dart';
 
-/// 插件页宿主：负责 `onLoad`、busy/error 状态、标题与关闭。
+/// 插件页宿主：负责 `onLoad`、busy/error 状态、最小视窗与外层交互。
 ///
-/// 渲染细节全在 [PluginUiRenderer]；这里不认任何具体组件。
+/// 渲染细节全在 [PluginUiRenderer]；头部动作固定由宿主经 [PluginPageShell]
+/// 提供（返回/关闭 + 重新加载），插件不在头部声明按钮。
+/// 宿主保证插件页至少按 360×480 的逻辑视窗排版，并把 `env.minWidth` /
+/// `env.minHeight` / `env.viewportClass` 注入环境。
 class PluginPageHost extends StatefulWidget {
   const PluginPageHost({
     super.key,
@@ -24,6 +28,9 @@ class PluginPageHost extends StatefulWidget {
     this.initialState = const <String, Object?>{},
     this.initialForm = const <String, Object?>{},
     this.onClose,
+    this.onBack,
+    this.useBackArrow = true,
+    this.subtitle,
     this.imageResolver,
     this.events,
     this.autoLoad = true,
@@ -38,6 +45,17 @@ class PluginPageHost extends StatefulWidget {
   final Map<String, Object?> initialState;
   final Map<String, Object?> initialForm;
   final VoidCallback? onClose;
+
+  /// 返回动作；为空时回落到 [onClose]。脚本页用它先弹页面栈再退出。
+  final VoidCallback? onBack;
+
+  /// true：头部显示返回箭头（插件主页面，退出回插件列表）；
+  /// false：显示关闭 `×`（对话框/弹层宿主）。
+  final bool useBackArrow;
+
+  /// 可选副标题（例如插件版本或来源说明）。
+  final String? subtitle;
+
   final PluginImageResolver? imageResolver;
 
   /// 宿主事件总线；默认用应用内单例，测试可注入独立实例。
@@ -207,19 +225,31 @@ class _PluginPageHostState extends State<PluginPageHost>
         final height = constraints.hasBoundedHeight
             ? constraints.maxHeight
             : media.height;
-        final layoutClass = resolvePaneLayoutClass(
-          width,
+        final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+        final viewport = resolvePluginPageViewport(
+          width: width,
+          height: height,
+          textScale: textScale,
           previous: _layoutClass,
         );
-        _layoutClass = layoutClass;
-        _controller.updateEnvSilently(
-          PaneMetrics(
-            width: width,
-            height: height,
-            layoutClass: layoutClass,
-          ).toPluginEnv(),
+        _layoutClass = viewport.layoutClass;
+        _controller.updateEnvSilently(viewport.toPluginEnv());
+        final body = _buildHostBody(context);
+        if (!viewport.needsHorizontalScroll) {
+          return body;
+        }
+        // 窗口比最小视窗还窄时横向滚动兜底，不再把内容压到 360 以下。
+        final actualHeight = viewport.actualHeight > 0
+            ? viewport.actualHeight
+            : media.height;
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: SizedBox(
+            width: PluginPageSizeContract.minWidth,
+            height: actualHeight,
+            child: body,
+          ),
         );
-        return _buildHostBody(context);
       },
     );
   }
@@ -228,107 +258,38 @@ class _PluginPageHostState extends State<PluginPageHost>
     return AnimatedBuilder(
       animation: _controller,
       builder: (context, _) {
-        final scheme = Theme.of(context).colorScheme;
         final title =
             _controller.document.title ?? widget.document.title ?? '插件';
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.page,
-                AppSpacing.xxl,
-                AppSpacing.page,
-                0,
-              ),
-              child: Row(
-                children: <Widget>[
-                  Expanded(
-                    child: Text(
-                      title,
-                      style: TextStyle(
-                        fontSize: AppTextSizes.headline,
-                        fontWeight: FontWeight.w600,
-                        color: scheme.onSurface,
-                      ),
-                    ),
-                  ),
-                  if (widget.onClose != null)
-                    IconButton(
-                      tooltip: '关闭',
-                      onPressed: widget.onClose,
-                      icon: const Icon(Icons.close_rounded),
-                    ),
-                ],
+        final dismiss = widget.onBack ?? widget.onClose;
+        // 已有 onLoad/onReload 的页面显示重新加载；纯占位宿主（例如 golden
+        // 里的静态渲染）不显示，避免无意义按钮。
+        final reload = widget.onReload != null || widget.autoLoad
+            ? () => unawaited(_reload())
+            : null;
+        return PluginPageShell(
+          title: title,
+          subtitle: widget.subtitle,
+          onBack: dismiss,
+          dismissIsClose: !widget.useBackArrow,
+          onReload: reload,
+          busy: _controller.busy,
+          error: _controller.error,
+          onRetry: () => unawaited(_reload()),
+          scrollKey: PageStorageKey<String>('plugin-scroll-${widget.pluginId}'),
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 180),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            child: KeyedSubtree(
+              key: ValueKey<Object>(_controller.document.root),
+              child: PluginUiRenderer(
+                pluginId: widget.pluginId,
+                controller: _controller,
+                node: _controller.document.root,
+                imageResolver: widget.imageResolver,
               ),
             ),
-            if (_controller.busy)
-              const Padding(
-                padding: EdgeInsets.only(top: AppSpacing.sm),
-                child: LinearProgressIndicator(minHeight: 2),
-              ),
-            if (_controller.error != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.page,
-                  AppSpacing.sm,
-                  AppSpacing.page,
-                  0,
-                ),
-                child: Container(
-                  padding: const EdgeInsets.all(AppSpacing.sm),
-                  decoration: BoxDecoration(
-                    color: scheme.errorContainer,
-                    borderRadius: BorderRadius.circular(AppRadii.sm),
-                  ),
-                  child: Row(
-                    children: <Widget>[
-                      Icon(
-                        Icons.error_outline_rounded,
-                        size: 16,
-                        color: scheme.onErrorContainer,
-                      ),
-                      const SizedBox(width: AppSpacing.xs),
-                      Expanded(
-                        child: Text(
-                          _controller.error!,
-                          style: TextStyle(
-                            fontSize: AppTextSizes.small,
-                            color: scheme.onErrorContainer,
-                          ),
-                        ),
-                      ),
-                      TextButton(
-                        onPressed: _controller.busy
-                            ? null
-                            : () => unawaited(_reload()),
-                        child: const Text('重试'),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            Expanded(
-              child: SingleChildScrollView(
-                key: PageStorageKey<String>('plugin-scroll-${widget.pluginId}'),
-                padding: AppSpacing.pagePadding,
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 180),
-                  switchInCurve: Curves.easeOutCubic,
-                  switchOutCurve: Curves.easeInCubic,
-                  child: KeyedSubtree(
-                    key: ValueKey<Object>(_controller.document.root),
-                    child: PluginUiRenderer(
-                      pluginId: widget.pluginId,
-                      controller: _controller,
-                      node: _controller.document.root,
-                      imageResolver: widget.imageResolver,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
+          ),
         );
       },
     );

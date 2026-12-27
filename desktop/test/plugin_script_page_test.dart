@@ -303,6 +303,44 @@ void main() {
     expect(engine.metas.last['page'], 'detail');
   });
 
+  testWidgets('脚本页返回箭头先退页面栈，栈空后再退出插件页', (tester) async {
+    final engine = _PagedUiEngine();
+    var closeCalls = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PluginScriptPageHost(
+            pluginId: 'com.example.paged',
+            fallbackTitle: '插件',
+            engine: engine,
+            dispatcher: _FakeDispatcher(),
+            onClose: () => closeCalls += 1,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(find.text('首页'), findsOneWidget);
+    expect(find.byTooltip('返回'), findsOneWidget);
+    expect(find.byTooltip('重新加载'), findsOneWidget);
+
+    await tester.tap(find.text('去详情'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(find.text('页面:detail'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(find.text('首页'), findsOneWidget);
+    expect(closeCalls, 0);
+
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pump();
+    expect(closeCalls, 1);
+  });
+
   testWidgets('脚本 UI 页面宿主会渲染首屏树', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

@@ -394,7 +394,7 @@
 
 ### 4.7 数据看点卡片 profile
 
-数据看点复用同一份 `ui.json` 渲染 widget 卡片（见 [`dashboard-widget-host-plan.md`](./dashboard-widget-host-plan.md)），额外约束：
+数据看点复用同一份 `ui.json` 渲染 widget 卡片（见 [`dashboard-widget-host-plan.md`](./dashboard-widget-host-plan.md)；尺寸契约、`env` 字段与最小尺寸适配模板见 [`dashboard-card-size-contract.md`](./dashboard-card-size-contract.md)），额外约束：
 
 - 根节点只允许 `column` / `row` / `section`；可用展示组件为 `text` / `status` / `progress` / `keyValue` / `divider` / `spacer`；需要操作时可用 `button`（图标按钮用 `compact`）。
 - 顶部紧凑槽位（`env.compact == true`）禁用 `repeater` / `list` / `image`；宿主统一保证卡片最小槽位尺寸为 **240 × 140**（顶部实时面板与千里眼页面一致，高度随系统字号缩放 1.0–1.5 倍），卡片内边距统一为左右 12、上下 10（最小内容区约 216 × 120）。窗口变窄时顶部按 240 计算单行可放列数，放不下的按已选顺序尾部收起为 `+N` 提示格，不再压缩槽位；页面卡片按 240 基准减少列数。
@@ -421,6 +421,9 @@
 | `env.layoutClass` | `compact` / `medium` / `expanded` | 档位切换节点：`{"visibleIf": {"path": "env.layoutClass", "equals": "compact"}}` |
 | `env.compact` | `layoutClass == compact`（仪表盘卡片保留槽位紧凑口径） | 兼容旧条件；新用法优先 `env.layoutClass` |
 | `env.width` / `env.height` / `env.sizeClass` | 分栏或槽位的逻辑像素尺寸 / 槽位空间档位 `xs`–`lg` | 细粒度阈值（如 `gte: 240`）；卡片以 `env.sizeClass` 为主 |
+
+插件主页面另有最小视窗契约与统一页头（返回、重新加载、`Esc`、360 × 480 保证与
+`env.viewportClass/minWidth/minHeight`），见 [`plugin-page-shell-spec.md`](./plugin-page-shell-spec.md)。
 
 - 分栏尺寸变化时宿主会刷新 `env` 并重渲染插件树，**不要缓存旧宽度**或假设窗口尺寸不变。
 - 窄栏（`compact`）下不要把关键内容藏在并排第二栏：改为单列、折叠次要信息进 `tooltip`，或直接用 `visibleIf` 切换紧凑节点。

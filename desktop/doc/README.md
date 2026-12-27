@@ -47,6 +47,8 @@
 | [manage-console-plan.md](./manage-console-plan.md) | 统一管理台：owner 登录、应用高级设置与插件市场/管理从主界面外迁、双进程共享本机状态（文件锁 + 热加载）、服务端 owner 会话鉴权 | 已实施 P0–P6（2026-12-21），P7 下线 admin_console 待验证 |
 | [plugin-repo-convention.md](./plugin-repo-convention.md) | 插件仓库规则：GitHub 唯一源码/构建来源、tag 与 Release 资产、zip/.sha256 命名、平台矩阵与上线步骤 | 现行约定（2026-12-13） |
 | [plugin-ui-spec.md](./plugin-ui-spec.md) | 插件声明式 UI 契约：manifest / ui.json / 组件白名单 / 绑定 / 动作 / 加载与兼容 | 现行（S1–S5 已实施） |
+| [dashboard-card-size-contract.md](./dashboard-card-size-contract.md) | 数据看点卡片尺寸契约（240×140）：统一最小槽位、`env.sizeClass/minWidth/minHeight`、顶部 `+N` 收起、最小尺寸适配模板与自检清单 | 现行（2026-12-27） |
+| [plugin-page-shell-spec.md](./plugin-page-shell-spec.md) | 插件主界面规范：最小视窗 360×480、`env.viewportClass/minWidth/minHeight`、统一页头（返回 + 重载 + Esc）、脚本页返回栈与自检清单 | 现行（2026-12-27） |
 | [plugin-sdk.md](./plugin-sdk.md) | 插件 SDK：包契约 + Host API + 工具链；开发者心智模型、权限边界、SDK 资产与发布 | 现行（2026-12-19） |
 | [plugin-capability-review-plan.md](./plugin-capability-review-plan.md) | 插件网络与定时能力审查修复计划：出口注入统一、超时自洽、观测点引擎释放、header 校验、文档限额表 | 已实施（2026-12-24） |
 | [plugin-script-ui.md](./plugin-script-ui.md) | 插件脚本 UI（Weex-lite）：`render=script`、`pluginUi.render`、节点格式、限额与 SQLite 试点 | 试点（2026-12-19） |
