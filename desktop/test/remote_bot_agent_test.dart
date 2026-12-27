@@ -583,6 +583,40 @@ void main() {
     expect(updated['capabilities'], contains('device.info'));
   });
 
+  test('并发刷新设备档案合并串行，断开后仍能重连', () async {
+    server = await FakeChatServer.start();
+    await store.write(
+      ChatCredentials(
+        serverUrl: server.url,
+        terminalId: 'term_agent',
+        token: 'tk',
+        room: 'lobby',
+        botConsentAccepted: true,
+      ),
+    );
+    agent = RemoteBotAgent(
+      dataDirectory: dataDirectory,
+      capabilities: BotCapabilities(dataDirectory: dataDirectory),
+      configLoader: () async =>
+          const LlmConfig(baseUrl: 'http://llm.local', model: 'fake'),
+      checkInterval: const Duration(milliseconds: 50),
+    );
+
+    await agent.start();
+    await _waitUntil(() => server.role == 'agent');
+    final before = server.authFrames.length;
+    // 应用目录 / 启动目标 / 能力开关同时触发刷新，模拟实际启动期的连发事件。
+    await Future.wait(<Future<void>>[
+      agent.refreshRegistration(),
+      agent.refreshRegistration(),
+      agent.refreshRegistration(),
+    ]);
+    await _waitUntil(
+      () => server.authFrames.length > before && agent.chatService.isConnected,
+    );
+    expect(agent.chatService.isConnected, isTrue);
+  });
+
   test('没有「允许远程助手」开关：任务直接执行并回报结果', () async {
     server = await FakeChatServer.start(
       bots: [

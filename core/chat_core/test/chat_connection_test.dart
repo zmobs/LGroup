@@ -405,6 +405,86 @@ void main() {
     await connection.stop();
     await running.timeout(const Duration(seconds: 3));
   });
+
+  test('建连握手超时后不卡死在 connecting，按失败处理并自动重试', () async {
+    final server = await _TestWsServer.start();
+    addTearDown(server.close);
+    var attempts = 0;
+    final failures = <Object>[];
+    final connection = ChatConnection(
+      policy: const ChatConnectionPolicy(
+        pingInterval: Duration(seconds: 30),
+        pongSilenceTimeout: Duration(seconds: 90),
+        reconnectBase: Duration(milliseconds: 20),
+        reconnectMax: Duration(milliseconds: 40),
+        connectTimeout: Duration(milliseconds: 80),
+      ),
+      resolveUrl: () async => server.url,
+      buildAuth: () async => <String, dynamic>{'type': 'auth'},
+      onFrame: (_) {},
+      onConnectFailed: failures.add,
+      openSocket: (url) async {
+        attempts++;
+        if (attempts == 1) {
+          return Completer<WebSocket>().future;
+        }
+        return WebSocket.connect(url);
+      },
+    );
+    addTearDown(connection.stop);
+
+    final running = connection.run();
+    await _until(
+      () => server.authFrames.length == 1,
+      timeout: const Duration(seconds: 3),
+    );
+    expect(attempts, greaterThanOrEqualTo(2));
+    expect(failures.whereType<TimeoutException>(), isNotEmpty);
+    expect(
+      classifyChatConnectionError(
+        failures.firstWhere((error) => error is TimeoutException),
+      ),
+      ChatConnectionErrorKind.network,
+    );
+    await connection.stop();
+    await running.timeout(const Duration(seconds: 3));
+  });
+
+  test('默认实现：服务端接受 TCP 但不完成升级时主动超时并中止连接', () async {
+    final raw = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final accepted = <Socket>[];
+    raw.listen(accepted.add);
+    addTearDown(() async {
+      for (final socket in accepted) {
+        socket.destroy();
+      }
+      await raw.close();
+    });
+    final failures = <Object>[];
+    final connection = ChatConnection(
+      policy: const ChatConnectionPolicy(
+        pingInterval: Duration(seconds: 30),
+        pongSilenceTimeout: Duration(seconds: 90),
+        reconnectBase: Duration(milliseconds: 20),
+        reconnectMax: Duration(milliseconds: 40),
+        connectTimeout: Duration(milliseconds: 120),
+      ),
+      resolveUrl: () async => 'ws://127.0.0.1:${raw.port}/ws',
+      buildAuth: () async => <String, dynamic>{'type': 'auth'},
+      onFrame: (_) {},
+      onConnectFailed: failures.add,
+    );
+    addTearDown(connection.stop);
+
+    final running = connection.run();
+    await _until(
+      () => failures.isNotEmpty,
+      timeout: const Duration(seconds: 3),
+    );
+    expect(failures.first, isA<TimeoutException>());
+    await connection.stop();
+    await running.timeout(const Duration(seconds: 3));
+  });
 }
 
 const ChatConnectionPolicy _fastPolicy = ChatConnectionPolicy(

@@ -27,11 +27,13 @@ ChatConnectionErrorKind classifyChatConnectionError(Object error) {
       text.contains('getaddrinfo')) {
     return ChatConnectionErrorKind.dns;
   }
-  if (error is SocketException ||
+  if (error is TimeoutException ||
+      error is SocketException ||
       text.contains('connection refused') ||
       text.contains('network is unreachable') ||
       text.contains('connection reset') ||
       text.contains('connection timed out') ||
+      text.contains('timeout') ||
       text.contains('handshakeexception') ||
       text.contains('certificate') ||
       text.contains('tls') ||
@@ -62,9 +64,10 @@ class ChatConnectionPolicy {
     this.reconnectBase = const Duration(seconds: 1),
     this.reconnectMax = const Duration(seconds: 30),
     this.dnsProbeInterval = const Duration(seconds: 5),
+    this.connectTimeout = const Duration(seconds: 15),
   });
 
-  /// 默认策略：25s 心跳、75s pong 静默、1s 起指数退避、上限 30s。
+  /// 默认策略：25s 心跳、75s pong 静默、1s 起指数退避、上限 30s、15s 建连超时。
   static const ChatConnectionPolicy standard = ChatConnectionPolicy();
 
   /// 心跳发送间隔；也是 `ping` 帧的唯一节奏。
@@ -82,6 +85,12 @@ class ChatConnectionPolicy {
 
   /// 退避期间 DNS 探活间隔：一旦解析恢复就立刻重连，不必等满退避。
   final Duration dnsProbeInterval;
+
+  /// 单次建连 + TLS/WebSocket 升级的总时限。
+  ///
+  /// TCP 已建立但握手被网络中途丢弃时，`WebSocket.connect` 不会自己返回；
+  /// 没有这道超时，重连循环会永久停在 connecting，既不报错也不再重试。
+  final Duration connectTimeout;
 
   /// 第 [attempt] 次重连（从 0 起）前的等待：base、2×base、4×base… 不超过 max。
   Duration delayForAttempt(int attempt) {
@@ -149,7 +158,7 @@ class ChatConnection {
     this.policy = ChatConnectionPolicy.standard,
     ChatSocketOpener? openSocket,
     Future<bool> Function(String host)? dnsProbe,
-  }) : _openSocket = openSocket ?? WebSocket.connect,
+  }) : _openSocket = openSocket,
        _dnsProbe = dnsProbe ?? _defaultDnsProbe;
 
   /// 每次尝试前解析目标地址（允许每次重连重新读凭据 / 配置）。
@@ -210,7 +219,8 @@ class ChatConnection {
 
   final ChatConnectionPolicy policy;
 
-  final ChatSocketOpener _openSocket;
+  /// 测试注入的建连实现；为空时走带超时与可强制中止的默认实现。
+  final ChatSocketOpener? _openSocket;
   final Future<bool> Function(String host) _dnsProbe;
 
   ChatConnectionErrorKind? _lastFailureKind;
@@ -534,7 +544,7 @@ class ChatConnection {
       onConnecting?.call();
       WebSocket socket;
       try {
-        socket = await _openSocket(url);
+        socket = await _openSocketWithTimeout(url);
       } catch (error, stackTrace) {
         logger.warn(
           logTag,
@@ -634,6 +644,37 @@ class ChatConnection {
     _subscription = null;
     _socket = null;
     _completeClosed();
+  }
+
+  /// 在 [ChatConnectionPolicy.connectTimeout] 内完成 TCP / TLS / WS 升级。
+  ///
+  /// 默认实现带一个独立 [HttpClient]：超时或异常时 `close(force: true)`
+  /// 强制中止半开连接，避免只完成 TCP、握手卡死的 socket 永远占着连接槽。
+  Future<WebSocket> _openSocketWithTimeout(String url) async {
+    final timeout = policy.connectTimeout;
+    final opener = _openSocket;
+    if (opener != null) {
+      return opener(url).timeout(
+        timeout,
+        onTimeout: () =>
+            throw TimeoutException('WebSocket 建连/握手超时：$url', timeout),
+      );
+    }
+    final client = HttpClient()..connectionTimeout = timeout;
+    try {
+      final socket = await WebSocket.connect(url, customClient: client).timeout(
+        timeout,
+        onTimeout: () {
+          client.close(force: true);
+          return throw TimeoutException('WebSocket 建连/握手超时：$url', timeout);
+        },
+      );
+      client.close();
+      return socket;
+    } catch (_) {
+      client.close(force: true);
+      rethrow;
+    }
   }
 
   void _settleFirstAttempt() {

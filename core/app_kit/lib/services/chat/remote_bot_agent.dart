@@ -232,8 +232,8 @@ class RemoteBotAgent {
   /// 用户在手机上把卡片点开就已经过期，服务端静默丢弃、这里按拒绝收尾。
   static const Duration _confirmTimeout = Duration(minutes: 9);
 
-  /// 等待一次握手落定的上限，避免刷新设备档案时无限期挂住。
-  static const Duration _settleTimeout = Duration(seconds: 10);
+  /// 等待一次握手落定的上限：比建连超时（15s）留出余量，确保超时失败也落定后再刷新。
+  static const Duration _settleTimeout = Duration(seconds: 20);
 
   ChatService? _service;
 
@@ -250,6 +250,9 @@ class RemoteBotAgent {
   bool _started = false;
   bool _stopped = false;
   bool _ticking = false;
+  Completer<void>? _tickDone;
+  bool _registrationRefreshing = false;
+  bool _registrationRefreshPending = false;
 
   /// 正在等待终端确认的写操作：确认消息 id → 结果。
   final Map<String, Completer<bool>> _pendingConfirms =
@@ -475,20 +478,50 @@ class RemoteBotAgent {
   /// 服务端只在 auth 时 upsert 设备名册，不断开的话名册里还是旧能力，
   /// 终端聊天室那边会继续把已关闭的能力派过来（执行端仍会拒绝，但体验不对）。
   Future<void> refreshRegistration() async {
+    if (_stopped) {
+      return;
+    }
+    // 设备档案一次刷新会连发多条事件（应用目录 / 启动目标 / 能力开关），
+    // 合并成串行刷新：在途时只记一次待办，避免并发 disconnect/connect 互相打断。
+    if (_registrationRefreshing) {
+      _registrationRefreshPending = true;
+      return;
+    }
+    _registrationRefreshing = true;
+    try {
+      do {
+        _registrationRefreshPending = false;
+        await _refreshRegistrationOnce();
+      } while (_registrationRefreshPending && !_stopped);
+    } finally {
+      _registrationRefreshing = false;
+    }
+  }
+
+  Future<void> _refreshRegistrationOnce() async {
     final service = _service;
-    if (service == null) {
+    if (service == null || _stopped) {
       return;
     }
     AppLogger.instance.info('RemoteBot', '设备档案变化，重新注册设备助手');
     // 正在握手时 isConnected 还是 false，直接改档案会让这次变更漏掉：
     // 先等连接落定，再断开重连，服务端才会收到新的能力清单。
     await _awaitConnectionSettled(service);
+    if (_stopped) {
+      return;
+    }
     await _refreshAppStatuses();
+    if (_stopped) {
+      return;
+    }
     service.updateDeviceProfile(_buildDeviceProfile());
     if (service.isConnected) {
       await service.disconnect();
     }
-    await _tick();
+    if (_stopped) {
+      return;
+    }
+    await _tick(waitIfBusy: true);
   }
 
   /// 等待一次进行中的握手结束（成功或失败都算），最多等 [_settleTimeout]。
@@ -1463,11 +1496,30 @@ class RemoteBotAgent {
 
   /// 凭据可能在运行期变化（首次申领、改 Worker 地址），
   /// 因此定时回读一次，必要时换掉旧连接。
-  Future<void> _tick() async {
-    if (_stopped || _ticking) {
+  Future<void> _tick({bool waitIfBusy = false}) async {
+    if (_stopped) {
       return;
     }
+    if (_ticking) {
+      if (!waitIfBusy) {
+        return;
+      }
+      // 设备档案刷新刚 disconnect 完时，可能有一次定时 tick 还在途；
+      // 等它收尾后再补跑，避免这次断开没人重连。
+      while (_ticking && !_stopped) {
+        final done = _tickDone;
+        if (done == null) {
+          break;
+        }
+        await done.future;
+      }
+      if (_stopped || _ticking) {
+        return;
+      }
+    }
     _ticking = true;
+    final done = Completer<void>();
+    _tickDone = done;
     try {
       final service = _ensureService();
       final creds = await _store.read();
@@ -1507,6 +1559,12 @@ class RemoteBotAgent {
       );
     } finally {
       _ticking = false;
+      if (identical(_tickDone, done)) {
+        _tickDone = null;
+      }
+      if (!done.isCompleted) {
+        done.complete();
+      }
     }
   }
 
