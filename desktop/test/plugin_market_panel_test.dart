@@ -8,6 +8,7 @@ import 'package:lgroup_app_kit/core/theme.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_catalog_service.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_host_policy.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_market_service.dart';
+import 'package:lgroup_app_kit/widgets/app_skeleton.dart';
 import 'package:lgroup_app_kit/widgets/plugin_market_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -275,6 +276,76 @@ void main() {
     expect(find.textContaining('已安装'), findsNothing);
     expect(requests, isNot(contains('/api/market/download')));
     expect(requests.where((path) => path.endsWith('/resolve')), isEmpty);
+  });
+
+  testWidgets('加载骨架按市场两列网格铺满，与真实卡片布局一致', (tester) async {
+    tester.view.physicalSize = const Size(1280, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final data = Directory.systemTemp.createTempSync(
+      'dobuilder_market_skeleton_',
+    );
+    addTearDown(() => deleteTempDirectory(data));
+    final client = MockClient((request) async {
+      if (request.url.path == '/api/market/plugins') {
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+        return _listResponse(platforms: const <String>['windows']);
+      }
+      if (request.url.path == '/api/market/revocations') {
+        return _emptyRevocations();
+      }
+      return http.Response('not found', 404);
+    });
+    final service = PluginMarketService(
+      dataDirectory: data,
+      client: client,
+      baseUrl: 'https://market.test',
+    );
+    addTearDown(service.close);
+
+    await tester.runAsync(() async {
+      await PluginCatalogService.instance.load(dataDirectory: data);
+    });
+    await tester.pumpWidget(_hostPanel(data, service));
+    await tester.pump();
+
+    expect(find.byType(AppSkeletonGrid), findsOneWidget);
+    final skeletonDelegate =
+        tester
+                .widget<AppSkeletonGrid>(find.byType(AppSkeletonGrid))
+                .gridDelegate
+            as SliverGridDelegateWithFixedCrossAxisCount;
+    final skeletonCards = find.byType(AppSkeletonCard);
+    expect(skeletonCards, findsNWidgets(4));
+    final first = tester.getRect(skeletonCards.at(0));
+    final second = tester.getRect(skeletonCards.at(1));
+    final contentWidth = tester.getSize(find.byType(GridView)).width;
+    expect(second.top, closeTo(first.top, 1));
+    expect(
+      first.width,
+      closeTo((contentWidth - skeletonDelegate.crossAxisSpacing) / 2, 1),
+    );
+    expect(second.right, closeTo(first.left + contentWidth, 1));
+
+    await _pumpUntil(tester, () => find.text('演示插件').evaluate().isNotEmpty);
+    final listDelegate =
+        tester
+                .widget<GridView>(
+                  find.ancestor(
+                    of: find.text('演示插件'),
+                    matching: find.byType(GridView),
+                  ),
+                )
+                .gridDelegate
+            as SliverGridDelegateWithFixedCrossAxisCount;
+    expect(listDelegate.crossAxisCount, skeletonDelegate.crossAxisCount);
+    expect(listDelegate.mainAxisExtent, skeletonDelegate.mainAxisExtent);
+    expect(listDelegate.mainAxisSpacing, skeletonDelegate.mainAxisSpacing);
+    expect(listDelegate.crossAxisSpacing, skeletonDelegate.crossAxisSpacing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('非宿主只读浏览市场，显示统一文案且不显示安装入口', (tester) async {

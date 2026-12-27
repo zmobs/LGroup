@@ -151,19 +151,25 @@ class AppSkeletonList extends StatelessWidget {
   }
 }
 
-/// 卡片网格骨架：给应用页、插件市场这类卡片流用，自动换行。
+/// 卡片网格骨架：给应用页、插件市场这类卡片流用。
+///
+/// 布局交给调用方传入与真实卡片网格相同的 [gridDelegate]，骨架与真实内容的
+/// 列数、宽度、间距保持一致，不写死固定宽度，也就不会在宽容器里靠左。
 class AppSkeletonGrid extends StatelessWidget {
   const AppSkeletonGrid({
     super.key,
     this.count = 6,
-    this.itemWidth = 220,
-    this.itemHeight = 96,
-    this.padding = AppSpacing.pagePadding,
+    this.gridDelegate = const SliverGridDelegateWithMaxCrossAxisExtent(
+      maxCrossAxisExtent: 220,
+      mainAxisSpacing: AppSpacing.lg,
+      crossAxisSpacing: AppSpacing.lg,
+      childAspectRatio: 1.4,
+    ),
+    this.padding = EdgeInsets.zero,
   });
 
   final int count;
-  final double itemWidth;
-  final double itemHeight;
+  final SliverGridDelegate gridDelegate;
   final EdgeInsets padding;
 
   @override
@@ -171,20 +177,13 @@ class AppSkeletonGrid extends StatelessWidget {
     return Semantics(
       label: '加载中',
       child: ExcludeSemantics(
-        child: SingleChildScrollView(
+        child: GridView.builder(
           padding: padding,
+          shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
-          child: Wrap(
-            spacing: AppSpacing.lg,
-            runSpacing: AppSpacing.lg,
-            children: [
-              for (var index = 0; index < count; index++)
-                SizedBox(
-                  width: itemWidth,
-                  child: AppSkeletonCard(height: itemHeight),
-                ),
-            ],
-          ),
+          gridDelegate: gridDelegate,
+          itemCount: count,
+          itemBuilder: (context, index) => const AppSkeletonCard(),
         ),
       ),
     );

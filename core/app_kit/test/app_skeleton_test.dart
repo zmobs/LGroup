@@ -51,4 +51,40 @@ void main() {
     await tester.pump(const Duration(milliseconds: 900));
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets('卡片网格骨架按传入 gridDelegate 铺满宽容器，不靠左堆叠', (tester) async {
+    const delegate = SliverGridDelegateWithFixedCrossAxisCount(
+      crossAxisCount: 2,
+      mainAxisSpacing: 12,
+      crossAxisSpacing: 12,
+      mainAxisExtent: 186,
+    );
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 800,
+            height: 600,
+            child: AppSkeletonGrid(count: 4, gridDelegate: delegate),
+          ),
+        ),
+      ),
+    );
+
+    final grid = tester.widget<GridView>(find.byType(GridView));
+    expect(grid.gridDelegate, delegate);
+    final cards = find.byType(AppSkeletonCard);
+    expect(cards, findsNWidgets(4));
+
+    final first = tester.getRect(cards.at(0));
+    final second = tester.getRect(cards.at(1));
+    expect(first.left, closeTo(0, 1));
+    expect(second.right, closeTo(800, 1));
+    expect(first.width, closeTo((800 - 12) / 2, 1));
+    expect(second.top, closeTo(first.top, 1));
+    expect(first.height, closeTo(186, 1));
+
+    await tester.pump(const Duration(milliseconds: 900));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 }

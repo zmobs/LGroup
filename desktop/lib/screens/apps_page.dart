@@ -616,7 +616,15 @@ class _AppsPageState extends State<AppsPage> {
           ],
           Expanded(
             child: _loading
-                ? const AppSkeletonGrid(count: 6, itemHeight: 112)
+                ? const AppSkeletonGrid(
+                    count: 6,
+                    gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+                      maxCrossAxisExtent: 140,
+                      mainAxisSpacing: AppSpacing.lg,
+                      crossAxisSpacing: AppSpacing.lg,
+                      childAspectRatio: 0.82,
+                    ),
+                  )
                 : _entries.isEmpty && _agents.isEmpty && _components.isEmpty
                 ? EmptyState(
                     icon: Icons.apps_outlined,

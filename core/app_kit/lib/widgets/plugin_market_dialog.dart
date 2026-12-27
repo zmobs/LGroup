@@ -31,6 +31,20 @@ Future<void> showPluginMarketDialog(
 
 enum _MarketFilter { all, installed, updatable }
 
+const double _marketGridGap = AppSpacing.md;
+const double _marketCardHeight = 186;
+const double _marketTwoColumnMinWidth = 620;
+
+/// 插件卡片网格的统一布局：真实列表与骨架屏共用，保证列数、宽度、间距一致。
+SliverGridDelegate _marketGridDelegate(double maxWidth) {
+  return SliverGridDelegateWithFixedCrossAxisCount(
+    crossAxisCount: maxWidth >= _marketTwoColumnMinWidth ? 2 : 1,
+    mainAxisSpacing: _marketGridGap,
+    crossAxisSpacing: _marketGridGap,
+    mainAxisExtent: _marketCardHeight,
+  );
+}
+
 /// 插件市场面板：浏览、下载安装/更新、撤销提示。
 ///
 /// [embedded] 为 true 时不自己包 `AlertDialog`，供管理台放进页面分区。
@@ -334,9 +348,7 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
     final confirmed = await showPluginInstallConsentDialog(
       context,
       manifest: resolvedPlugin.manifest,
-      previousManifest: wasInstalled
-          ? _installedManifests[plugin.id]
-          : null,
+      previousManifest: wasInstalled ? _installedManifests[plugin.id] : null,
       isUpdate: wasInstalled,
     );
     if (!confirmed || !mounted) {
@@ -870,33 +882,26 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xl),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final gap = AppSpacing.md;
-          final twoColumns = constraints.maxWidth >= 620;
-          final cardWidth = twoColumns
-              ? (constraints.maxWidth - gap) / 2
-              : constraints.maxWidth;
-          return Wrap(
-            spacing: gap,
-            runSpacing: gap,
-            children: <Widget>[
-              for (final plugin in visible)
-                SizedBox(
-                  width: cardWidth,
-                  height: 186,
-                  child: _MarketPluginCard(
-                    plugin: plugin,
-                    allowInstall: _canInstall,
-                    installedVersion: _installed[plugin.id],
-                    revocation: _revocationFor(plugin),
-                    hasUpdate: _hasUpdate(plugin),
-                    installedReady: _installedReady,
-                    busy: _resolvingId != null || _installingId != null,
-                    resolving: _resolvingId == plugin.id,
-                    installing: _installingId == plugin.id,
-                    onInstall: () => unawaited(_install(plugin)),
-                  ),
-                ),
-            ],
+          return GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: _marketGridDelegate(constraints.maxWidth),
+            itemCount: visible.length,
+            itemBuilder: (context, index) {
+              final plugin = visible[index];
+              return _MarketPluginCard(
+                plugin: plugin,
+                allowInstall: _canInstall,
+                installedVersion: _installed[plugin.id],
+                revocation: _revocationFor(plugin),
+                hasUpdate: _hasUpdate(plugin),
+                installedReady: _installedReady,
+                busy: _resolvingId != null || _installingId != null,
+                resolving: _resolvingId == plugin.id,
+                installing: _installingId == plugin.id,
+                onInstall: () => unawaited(_install(plugin)),
+              );
+            },
           );
         },
       ),
@@ -904,13 +909,18 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
   }
 
   Widget _buildLoading() {
-    return const Padding(
-      padding: EdgeInsets.symmetric(vertical: AppSpacing.xxl),
-      child: AppSkeletonGrid(
-        count: 4,
-        itemWidth: 320,
-        itemHeight: 186,
-        padding: EdgeInsets.zero,
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.xl,
+        vertical: AppSpacing.xxl,
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          return AppSkeletonGrid(
+            count: 4,
+            gridDelegate: _marketGridDelegate(constraints.maxWidth),
+          );
+        },
       ),
     );
   }
