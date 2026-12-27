@@ -284,4 +284,88 @@ void main() {
     expect(result.out, contains('汇总：1 台'));
     expect(result.out, contains('一致 1'));
   });
+
+  group('lan 状态查询', () {
+    test('状态文件不存在：退出 5 并提示路径', () async {
+      final result = await run(
+        <String>['lan', '--json'],
+        client: clientWith(
+          slots: const <Map<String, Object?>>[],
+          artifacts: const <Map<String, Object?>>[],
+        ),
+      );
+      expect(result.code, exitStatusUnavailable);
+      final payload = decode(result);
+      expect(payload['ok'], isFalse);
+      expect(payload['code'], 'lan_status_missing');
+      expect('${payload['error']}', contains('status.json'));
+    });
+
+    test('读取落盘状态：--json 带新鲜度与未匹配 beacon', () async {
+      final statusFile = File(
+        p.join(directory.path, 'lan_direct', 'status.json'),
+      );
+      await statusFile.parent.create(recursive: true);
+      final now = DateTime.now().toUtc();
+      await statusFile.writeAsString(
+        jsonEncode(<String, Object?>{
+          'version': 1,
+          'alive': true,
+          'updatedAt': now.toIso8601String(),
+          'listener': <String, Object?>{
+            'active': true,
+            'error': '',
+            'localAddresses': <String>['WLAN:192.168.0.106'],
+            'packetsReceived': 3,
+            'lastPacketAt': now.toIso8601String(),
+            'lastPacketFrom': '192.168.0.111',
+            'lastPacketTerminalId': 'term_mac',
+          },
+          'beacons': <Object?>[
+            <String, Object?>{
+              'terminalId': 'term_mac',
+              'name': 'Mac mini',
+              'address': '192.168.0.111',
+              'port': 48986,
+              'matched': false,
+              'lastSeenAt': now.toIso8601String(),
+            },
+          ],
+          'botOwners': <String>['term_windows'],
+          'connectedTerminalId': '',
+          'ticket': <String, Object?>{'present': false, 'botId': ''},
+          'beaconTimeoutSeconds': 8,
+        }),
+      );
+      final result = await run(
+        <String>['lan', '--json'],
+        client: clientWith(
+          slots: const <Map<String, Object?>>[],
+          artifacts: const <Map<String, Object?>>[],
+        ),
+      );
+      expect(result.code, exitOk);
+      final payload = decode(result);
+      expect(payload['ok'], isTrue);
+      final data = payload['data'] as Map<String, Object?>;
+      expect(data['fresh'], isTrue);
+      expect(data['alive'], isTrue);
+      final beacons = data['beacons'] as List<Object?>;
+      expect(beacons, hasLength(1));
+      expect((beacons.first! as Map<String, Object?>)['matched'], isFalse);
+
+      final human = await run(
+        <String>['lan'],
+        client: clientWith(
+          slots: const <Map<String, Object?>>[],
+          artifacts: const <Map<String, Object?>>[],
+        ),
+      );
+      expect(human.code, exitOk);
+      expect(human.out, contains('局域网直连状态（主终端）'));
+      expect(human.out, contains('device=term_mac'));
+      expect(human.out, contains('匹配=否'));
+      expect(human.out, contains('名册 bot 归属：term_windows'));
+    });
+  });
 }

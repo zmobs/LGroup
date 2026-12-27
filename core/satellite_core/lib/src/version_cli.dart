@@ -21,11 +21,15 @@ const int exitCredentials = 3;
 /// 网络失败或服务端拒绝（401 / 403 / 5xx）。
 const int exitRemote = 4;
 
+/// 本机状态文件不存在 / 不可读（`lan` 子命令）。
+const int exitStatusUnavailable = 5;
+
 const String _usage = '''
-dobuilder-version：分身版本巡检（主终端本机运行）
+dobuilder-version：分身版本巡检 + 本机直连状态查询（主终端本机运行）
 
 用法：
   dobuilder-version check [选项]
+  dobuilder-version lan [--json] [--data-dir DIR]
 
 选项：
   --json                 输出 JSON 信封（{"ok":true,"data":...}）
@@ -40,11 +44,14 @@ dobuilder-version：分身版本巡检（主终端本机运行）
   --no-git               不读本地 git HEAD（产物索引为空时报告「无产物」）
   -h, --help             显示本帮助
 
+lan：读取主终端落盘的局域网直连诊断（<数据目录>/lan_direct/status.json），
+     查看监听是否可用、收到哪些 beacon（含未匹配 bot 名册的）、是否已建连。
+
 凭据优先级：显式参数 → 环境变量（DOBUILDER_SERVER_URL / DOBUILDER_TERMINAL_ID /
 DOBUILDER_TERMINAL_TOKEN）→ <数据目录>/chat/credentials.json。
 
-退出码：0 无不一致；1 有分身与最新产物不一致；2 参数错误；
-        3 本机凭据不可用；4 网络失败或服务端拒绝。
+退出码：0 正常；1 有分身与最新产物不一致；2 参数错误；
+        3 本机凭据不可用；4 网络失败或服务端拒绝；5 状态文件不存在。
 ''';
 
 /// `dobuilder-version` 入口。
@@ -72,13 +79,13 @@ Future<int> runVersionCli(
     out.writeln(_usage);
     return exitUsage;
   }
-  if (parsed.command != 'check') {
+  if (parsed.command != 'check' && parsed.command != 'lan') {
     return _emitError(
       json: json,
       out: out,
       err: err,
       code: 'unknown_command',
-      message: '未知命令：${parsed.command}（可用 check / help）',
+      message: '未知命令：${parsed.command}（可用 check / lan / help）',
       exitCode: exitUsage,
     );
   }
@@ -92,11 +99,21 @@ Future<int> runVersionCli(
       exitCode: exitUsage,
     );
   }
+  if (parsed.command == 'lan') {
+    return _runLanCli(
+      json: json,
+      out: out,
+      err: err,
+      environment: environment,
+      dataDirectory: dataDirectory ?? parsed.options['data-dir'],
+      clock: clock,
+    );
+  }
 
   final ResolvedSatelliteCredentials resolved;
   try {
     resolved = await resolveSatelliteCredentials(
-      dataDirectory: dataDirectory,
+      dataDirectory: dataDirectory ?? parsed.options['data-dir'],
       serverUrl: parsed.options['server-url'],
       terminalId: parsed.options['terminal-id'],
       token: parsed.options['token'],
@@ -178,6 +195,177 @@ int _emitError({
     err.writeln('错误：$message');
   }
   return exitCode;
+}
+
+Future<int> _runLanCli({
+  required bool json,
+  required StringSink out,
+  required StringSink err,
+  Map<String, String>? environment,
+  String? dataDirectory,
+  DateTime Function()? clock,
+}) async {
+  final resolvedDir = await resolveDataDirectory(
+    explicit: dataDirectory,
+    environment: environment,
+  );
+  final file = File(
+    '$resolvedDir${Platform.pathSeparator}lan_direct${Platform.pathSeparator}status.json',
+  );
+  if (!await file.exists()) {
+    return _emitError(
+      json: json,
+      out: out,
+      err: err,
+      code: 'lan_status_missing',
+      message:
+          '找不到局域网直连状态文件：${file.path}'
+          '（LGroup 主终端是否在运行？打开「分身」页后会自动刷新）',
+      exitCode: exitStatusUnavailable,
+    );
+  }
+  Map<String, dynamic>? payload;
+  try {
+    final decoded = jsonDecode(await file.readAsString());
+    if (decoded is Map) {
+      payload = Map<String, dynamic>.from(decoded);
+    }
+  } on Object catch (error) {
+    return _emitError(
+      json: json,
+      out: out,
+      err: err,
+      code: 'lan_status_corrupt',
+      message: '局域网直连状态文件无法解析（${file.path}）：$error',
+      exitCode: exitStatusUnavailable,
+    );
+  }
+  if (payload == null) {
+    return _emitError(
+      json: json,
+      out: out,
+      err: err,
+      code: 'lan_status_corrupt',
+      message: '局域网直连状态文件不是 JSON 对象：${file.path}',
+      exitCode: exitStatusUnavailable,
+    );
+  }
+  final now = clock?.call() ?? DateTime.now();
+  final updatedAtRaw = payload['updatedAt'];
+  DateTime? updatedAt;
+  if (updatedAtRaw is String && updatedAtRaw.isNotEmpty) {
+    updatedAt = DateTime.tryParse(updatedAtRaw);
+  }
+  final ageSeconds = updatedAt == null
+      ? null
+      : now.difference(updatedAt.toLocal()).inMilliseconds ~/ 1000;
+  final fresh = ageSeconds != null && ageSeconds >= -5 && ageSeconds <= 30;
+  final alive = payload['alive'] == true;
+  if (json) {
+    out.writeln(
+      jsonEncode(<String, Object?>{
+        'ok': true,
+        'data': <String, Object?>{
+          ...payload,
+          'file': file.path,
+          'fresh': fresh,
+          'ageSeconds': ageSeconds,
+        },
+      }),
+    );
+  } else {
+    _renderLanHuman(
+      payload,
+      out,
+      filePath: file.path,
+      fresh: fresh,
+      alive: alive,
+      ageSeconds: ageSeconds,
+    );
+  }
+  return exitOk;
+}
+
+void _renderLanHuman(
+  Map<String, dynamic> payload,
+  StringSink out, {
+  required String filePath,
+  required bool fresh,
+  required bool alive,
+  required int? ageSeconds,
+}) {
+  out.writeln('局域网直连状态（主终端）');
+  out.writeln('状态文件：$filePath');
+  final updatedAtRaw = payload['updatedAt'];
+  out.writeln(
+    '更新时间：${updatedAtRaw is String && updatedAtRaw.isNotEmpty ? updatedAtRaw : '-'}'
+    '${ageSeconds == null ? '' : '（${ageSeconds}s 前）'}'
+    '${fresh ? '' : '  [已过期：主终端可能已退出，或协调器未运行]'}',
+  );
+  out.writeln('进程存活：${alive ? '是' : '否（协调器已停止）'}');
+  final listenerRaw = payload['listener'];
+  final listener = listenerRaw is Map
+      ? Map<String, dynamic>.from(listenerRaw)
+      : <String, dynamic>{};
+  final active = listener['active'] == true;
+  final error = listener['error'];
+  final localAddressesRaw = listener['localAddresses'];
+  final localAddresses = localAddressesRaw is List
+      ? localAddressesRaw.whereType<Object>().map((value) => '$value').toList()
+      : const <String>[];
+  out.writeln(
+    'beacon 监听：${active ? '正常' : '不可用'}'
+    '${error is String && error.isNotEmpty ? '（$error）' : ''}',
+  );
+  out.writeln(
+    '本机地址：${localAddresses.isEmpty ? '-' : localAddresses.join('、')}',
+  );
+  out.writeln(
+    '收包：${listener['packetsReceived'] ?? 0} 个；'
+    '最后收包：${listener['lastPacketAt'] ?? '-'} '
+    '来源=${listener['lastPacketFrom'] ?? '-'} '
+    'device=${listener['lastPacketTerminalId'] ?? '-'}',
+  );
+  final ownersRaw = payload['botOwners'];
+  final owners = ownersRaw is List
+      ? ownersRaw.whereType<Object>().map((value) => '$value').toList()
+      : const <String>[];
+  out.writeln('名册 bot 归属：${owners.isEmpty ? '(空)' : owners.join('、')}');
+  final beaconsRaw = payload['beacons'];
+  final beacons = beaconsRaw is List
+      ? beaconsRaw
+            .whereType<Map>()
+            .map((raw) => Map<String, dynamic>.from(raw))
+            .toList()
+      : const <Map<String, dynamic>>[];
+  if (beacons.isEmpty) {
+    out.writeln('已收 beacon：无（同网段没有任何 daemon 广播，或本机未收到多播）');
+  } else {
+    out.writeln('已收 beacon（${beacons.length} 台）：');
+    for (final beacon in beacons) {
+      out.writeln(
+        '  device=${beacon['terminalId'] ?? '-'} name=${beacon['name'] ?? '-'} '
+        '来源=${beacon['address'] ?? '-'}:${beacon['port'] ?? '-'} '
+        '匹配=${beacon['matched'] == true ? '是' : '否'} '
+        '最后收到=${beacon['lastSeenAt'] ?? '-'}',
+      );
+    }
+  }
+  final connected = payload['connectedTerminalId'];
+  out.writeln(
+    '已建连：${connected is String && connected.isNotEmpty ? connected : '无'}',
+  );
+  final ticketRaw = payload['ticket'];
+  final ticket = ticketRaw is Map
+      ? Map<String, dynamic>.from(ticketRaw)
+      : <String, dynamic>{};
+  out.writeln(
+    '直连票据：${ticket['present'] == true ? '已持有（botId=${ticket['botId'] ?? '-'}）' : '无'}',
+  );
+  out.writeln(
+    'beacon 超时：${payload['beaconTimeoutSeconds'] ?? '-'}s；'
+    '状态文件 30s 内刷新视为实时。',
+  );
 }
 
 void _renderHuman(

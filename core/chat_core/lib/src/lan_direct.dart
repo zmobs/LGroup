@@ -109,8 +109,43 @@ class LanBeaconAnnouncer {
 
   RawDatagramSocket? _socket;
   Timer? _timer;
+  DateTime? _lastSentAt;
+  String _lastError = '';
+  int _sentCount = 0;
+  LanBeaconInfo? _lastInfo;
+  bool _loggedFirstSend = false;
+  DateTime _lastErrorLogAt = DateTime.fromMillisecondsSinceEpoch(0);
+
+  void _recordError(String message, {Object? error}) {
+    _lastError = message;
+    final now = DateTime.now();
+    if (now.difference(_lastErrorLogAt) < const Duration(seconds: 60)) {
+      return;
+    }
+    _lastErrorLogAt = now;
+    logger.warn(logTag, message, error: error);
+  }
 
   bool get isActive => _timer != null;
+  DateTime? get lastSentAt => _lastSentAt;
+  String get lastError => _lastError;
+  int get sentCount => _sentCount;
+
+  /// 现场自检用的状态快照（`dobuilder-agent ctl lan.status` 直接消费）。
+  Map<String, Object?> statusJson() => <String, Object?>{
+    'active': isActive && _socket != null,
+    'group': kLanBeaconGroup,
+    'port': kLanBeaconPort,
+    'intervalSeconds': interval.inSeconds,
+    'sentCount': _sentCount,
+    'lastSentAt': _lastSentAt?.toIso8601String(),
+    'lastError': _lastError,
+    if (_lastInfo != null) ...<String, Object?>{
+      'device': _lastInfo!.terminalId,
+      'name': _lastInfo!.name,
+      'advertisedPort': _lastInfo!.port,
+    },
+  };
 
   Future<void> start() async {
     if (_timer != null) {
@@ -124,7 +159,9 @@ class LanBeaconAnnouncer {
       );
       _socket?.multicastLoopback = false;
       _socket?.multicastHops = 1;
+      _lastError = '';
     } catch (error, stackTrace) {
+      _lastError = 'beacon 发送口绑定失败：$error';
       logger.warn(
         logTag,
         'beacon 发送口绑定失败，直连发现不可用：$error',
@@ -135,7 +172,10 @@ class LanBeaconAnnouncer {
     }
     _timer = Timer.periodic(interval, (_) => _announce());
     _announce();
-    logger.info(logTag, 'beacon 广播已启动（每 ${interval.inSeconds}s）');
+    logger.info(
+      logTag,
+      'beacon 广播已启动（$kLanBeaconGroup:$kLanBeaconPort，每 ${interval.inSeconds}s）',
+    );
   }
 
   void _announce() {
@@ -145,16 +185,33 @@ class LanBeaconAnnouncer {
     }
     final info = infoBuilder();
     if (info == null) {
+      _lastError = 'beacon 载荷未就绪（infoBuilder 返回 null）';
       return;
     }
     try {
-      socket.send(
+      final bytes = socket.send(
         utf8.encode(jsonEncode(info.toPayload())),
         InternetAddress(kLanBeaconGroup),
         kLanBeaconPort,
       );
+      if (bytes <= 0) {
+        _recordError('beacon 发送返回 $bytes 字节（$kLanBeaconGroup:$kLanBeaconPort）');
+        return;
+      }
+      _sentCount++;
+      _lastSentAt = DateTime.now();
+      _lastInfo = info;
+      _lastError = '';
+      if (!_loggedFirstSend) {
+        _loggedFirstSend = true;
+        logger.info(
+          logTag,
+          'beacon 首帧已发送：device=${info.terminalId} name=${info.name} '
+          '直连端口=${info.port} 目标=$kLanBeaconGroup:$kLanBeaconPort',
+        );
+      }
     } catch (error) {
-      logger.debug(logTag, 'beacon 发送失败：$error');
+      _recordError('beacon 发送失败：$error', error: error);
     }
   }
 
@@ -181,16 +238,43 @@ class LanBeaconListener {
 
   RawDatagramSocket? _socket;
   StreamSubscription<RawSocketEvent>? _subscription;
+  List<String> _localAddresses = const <String>[];
+  String _lastError = '';
+  int _packetsReceived = 0;
+  DateTime? _lastPacketAt;
+  String _lastPacketFrom = '';
+  String _lastPacketTerminalId = '';
+  final Map<String, DateTime> _loggedTerminals = <String, DateTime>{};
 
   /// 发现 / 刷新一台同网段分身时回调。
   final void Function(LanBeaconInfo beacon)? onBeacon;
 
   bool get isActive => _socket != null;
+  String get lastError => _lastError;
+  List<String> get localAddresses => _localAddresses;
+  int get packetsReceived => _packetsReceived;
+  DateTime? get lastPacketAt => _lastPacketAt;
+  String get lastPacketFrom => _lastPacketFrom;
+  String get lastPacketTerminalId => _lastPacketTerminalId;
+
+  /// 现场自检用的状态快照（主终端状态文件与 CLI 直接消费）。
+  Map<String, Object?> statusJson() => <String, Object?>{
+    'active': isActive,
+    'group': kLanBeaconGroup,
+    'port': kLanBeaconPort,
+    'localAddresses': _localAddresses,
+    'packetsReceived': _packetsReceived,
+    'lastPacketAt': _lastPacketAt?.toIso8601String(),
+    'lastPacketFrom': _lastPacketFrom,
+    'lastPacketTerminalId': _lastPacketTerminalId,
+    'lastError': _lastError,
+  };
 
   Future<void> start() async {
     if (_socket != null) {
       return;
     }
+    _localAddresses = await _localIPv4Addresses();
     final RawDatagramSocket socket;
     try {
       socket = await RawDatagramSocket.bind(
@@ -199,40 +283,94 @@ class LanBeaconListener {
         reuseAddress: true,
       );
       socket.joinMulticast(InternetAddress(kLanBeaconGroup));
+      _lastError = '';
     } catch (error, stackTrace) {
+      _lastError = 'beacon 监听绑定失败：$error';
       logger.warn(
         logTag,
-        'beacon 监听绑定失败，直连发现不可用：$error',
+        'beacon 监听绑定失败（$kLanBeaconGroup:$kLanBeaconPort），直连发现不可用：$error',
         error: error,
         stackTrace: stackTrace,
       );
       return;
     }
     _socket = socket;
-    _subscription = socket.listen((event) {
-      if (event != RawSocketEvent.read) {
-        return;
-      }
-      final packet = socket.receive();
-      if (packet == null) {
-        return;
-      }
-      Map<String, dynamic>? decoded;
-      try {
-        final value = jsonDecode(utf8.decode(packet.data));
-        decoded = value is Map ? Map<String, dynamic>.from(value) : null;
-      } catch (_) {
-        return;
-      }
-      if (decoded == null) {
-        return;
-      }
-      final beacon = LanBeaconInfo.tryParse(decoded, packet.address.address);
-      if (beacon != null) {
+    _subscription = socket.listen(
+      (event) {
+        if (event == RawSocketEvent.closed) {
+          logger.warn(logTag, 'beacon 监听 socket 已关闭');
+          return;
+        }
+        if (event != RawSocketEvent.read) {
+          return;
+        }
+        final packet = socket.receive();
+        if (packet == null) {
+          return;
+        }
+        _packetsReceived++;
+        _lastPacketAt = DateTime.now();
+        _lastPacketFrom = packet.address.address;
+        Map<String, dynamic>? decoded;
+        try {
+          final value = jsonDecode(utf8.decode(packet.data));
+          decoded = value is Map ? Map<String, dynamic>.from(value) : null;
+        } catch (error) {
+          logger.debug(
+            logTag,
+            '收到无法解析的 beacon（来自 ${packet.address.address}）：$error',
+          );
+          return;
+        }
+        if (decoded == null) {
+          logger.debug(logTag, '忽略非对象 beacon（来自 ${packet.address.address}）');
+          return;
+        }
+        final beacon = LanBeaconInfo.tryParse(decoded, packet.address.address);
+        if (beacon == null) {
+          logger.info(
+            logTag,
+            '忽略不兼容 beacon：来自=${packet.address.address} '
+            'v=${decoded['v']} device=${decoded['device']} port=${decoded['port']}',
+          );
+          return;
+        }
+        _lastPacketTerminalId = beacon.terminalId;
+        final now = DateTime.now();
+        final lastLogged = _loggedTerminals[beacon.terminalId];
+        final firstSeen =
+            lastLogged == null ||
+            now.difference(lastLogged) > const Duration(seconds: 60);
+        if (firstSeen) {
+          _loggedTerminals[beacon.terminalId] = now;
+          logger.info(
+            logTag,
+            '收到 beacon：device=${beacon.terminalId} name=${beacon.name} '
+            '来源=${beacon.address} 直连端口=${beacon.port}',
+          );
+        } else {
+          logger.debug(
+            logTag,
+            'beacon 刷新：device=${beacon.terminalId} 来源=${beacon.address}',
+          );
+        }
         onBeacon?.call(beacon);
-      }
-    });
-    logger.info(logTag, 'beacon 监听已启动');
+      },
+      onError: (Object error) {
+        _lastError = 'beacon 监听异常：$error';
+        logger.warn(logTag, _lastError, error: error);
+      },
+      onDone: () {
+        _socket = null;
+        logger.warn(logTag, 'beacon 监听已结束');
+      },
+      cancelOnError: false,
+    );
+    logger.info(
+      logTag,
+      'beacon 监听已启动（$kLanBeaconGroup:$kLanBeaconPort，'
+      '本机地址=${_localAddresses.join('、')}）',
+    );
   }
 
   Future<void> stop() async {
@@ -241,6 +379,22 @@ class LanBeaconListener {
     final socket = _socket;
     _socket = null;
     socket?.close();
+  }
+}
+
+Future<List<String>> _localIPv4Addresses() async {
+  try {
+    final interfaces = await NetworkInterface.list(
+      type: InternetAddressType.IPv4,
+      includeLoopback: false,
+    );
+    return <String>[
+      for (final interface in interfaces)
+        for (final address in interface.addresses)
+          '${interface.name}:${address.address}',
+    ];
+  } on Object {
+    return const <String>[];
   }
 }
 

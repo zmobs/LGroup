@@ -64,4 +64,34 @@ void main() {
     expect(host.hasPeer, isFalse);
     expect(host.isServing, isFalse);
   });
+
+  test('status 快照反映监听、票据与 beacon 状态', () async {
+    final host = LanDirectHost(
+      terminalId: 'tm-daemon',
+      deviceName: 'Mac mini',
+      port: 0,
+      logger: const NoopChatLogger(),
+      onPeerFrame: (_) {},
+    );
+    final before = host.status();
+    expect(before['serving'], isFalse);
+    expect(before['terminalId'], 'tm-daemon');
+    expect((before['ticket']! as Map<String, Object?>)['present'], isFalse);
+
+    await host.start();
+    addTearDown(host.stop);
+    final after = host.status();
+    expect(after['serving'], isTrue);
+    expect(after['wsPort'], isA<int>());
+    expect(after['startError'], '');
+    final beacon = after['beacon']! as Map<String, Object?>;
+    expect(beacon['active'], isTrue);
+    expect(beacon['group'], '239.99.99.99');
+    expect(beacon['port'], 48987);
+
+    host.acceptDirectTicketFrame(<String, dynamic>{'ticket': 'ldt_ok'});
+    final ticket = host.status()['ticket']! as Map<String, Object?>;
+    expect(ticket['present'], isTrue);
+    expect(ticket['expired'], isFalse);
+  });
 }

@@ -55,6 +55,8 @@ bash scripts/build_version_cli.sh                              # dist/version/do
 dist\version\dobuilder-version.exe check
 dist\version\dobuilder-version.exe check --json
 dist\version\dobuilder-version.exe check --include-primary
+dist\version\dobuilder-version.exe lan
+dist\version\dobuilder-version.exe lan --json
 ```
 
 常用选项：`--json`、`--data-dir DIR`、`--include-primary`、`--ref-sha SHA`、

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:lgroup_chat_core/lgroup_chat_core.dart';
 
@@ -39,6 +40,8 @@ class LanDirectHost {
 
   LanDirectServer? _server;
   LanBeaconAnnouncer? _beacon;
+  String _startError = '';
+  List<String> _localAddresses = const <String>[];
 
   /// 当前有效票据；null 表示云端还没下发，任何直连都被拒。
   _DirectTicket? _ticket;
@@ -48,12 +51,32 @@ class LanDirectHost {
   /// 服务端是否已监听（绑定失败时为 false，直连不可用但 daemon 正常运行）。
   bool get isServing => _server != null;
 
+  /// 现场自检用的状态快照（`dobuilder-agent ctl lan.status` 直接消费）。
+  Map<String, Object?> status() => <String, Object?>{
+    'terminalId': terminalId,
+    'deviceName': deviceName ?? '',
+    'serving': isServing,
+    'wsPort': _server?.boundPort ?? port,
+    'hasPeer': hasPeer,
+    'localAddresses': _localAddresses,
+    'startError': _startError,
+    'ticket': _ticket == null
+        ? const <String, Object?>{'present': false}
+        : <String, Object?>{
+            'present': true,
+            'expiresAt': _ticket!.expiresAt.toIso8601String(),
+            'expired': DateTime.now().isAfter(_ticket!.expiresAt),
+          },
+    'beacon': _beacon?.statusJson(),
+  };
+
   /// 启动 beacon 与直连 ws 服务端。失败只记日志，不抛出——直连是增强
   /// 通道，云端路径必须完全不受影响。
   Future<void> start() async {
     if (_server != null) {
       return;
     }
+    _localAddresses = await _localIPv4Addresses();
     final server = LanDirectServer(
       port: port,
       validateTicket: validateTicket,
@@ -64,9 +87,12 @@ class LanDirectHost {
     await server.start();
     if (!server.isServing) {
       // 绑定失败：LanDirectServer.start 内部已记日志，不再起 beacon。
+      _startError = '直连端口 $port 绑定失败，beacon 未启动（直连不可用）';
+      logger.warn('Lan', _startError);
       return;
     }
     _server = server;
+    _startError = '';
     final beacon = LanBeaconAnnouncer(
       infoBuilder: () => LanBeaconInfo(
         terminalId: terminalId,
@@ -80,6 +106,11 @@ class LanDirectHost {
     );
     await beacon.start();
     _beacon = beacon;
+    logger.info(
+      'Lan',
+      '直连宿主已启动：ws=:$port beacon=${beacon.isActive ? '开' : '关'} '
+          '本机地址=${_localAddresses.join('、')}',
+    );
   }
 
   Future<void> stop() async {
@@ -133,4 +164,20 @@ class _DirectTicket {
 
   final String token;
   final DateTime expiresAt;
+}
+
+Future<List<String>> _localIPv4Addresses() async {
+  try {
+    final interfaces = await NetworkInterface.list(
+      type: InternetAddressType.IPv4,
+      includeLoopback: false,
+    );
+    return <String>[
+      for (final interface in interfaces)
+        for (final address in interface.addresses)
+          '${interface.name}:${address.address}',
+    ];
+  } on Object {
+    return const <String>[];
+  }
 }

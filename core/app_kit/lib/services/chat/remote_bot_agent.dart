@@ -975,6 +975,7 @@ class RemoteBotAgent {
     _lanCoordinator ??= LanDirectCoordinator(
       service: service,
       logger: const AppLoggerChatLogger(),
+      dataDirectory: _dataDirectory,
     );
     _lanCoordinator!.start();
     return service;

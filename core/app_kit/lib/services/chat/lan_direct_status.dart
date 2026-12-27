@@ -42,3 +42,89 @@ class LanDirectSnapshot {
     return true;
   }
 }
+
+/// 收到过的一台同网段 beacon（含未匹配到 bot 名册的），用于现场排查。
+class LanBeaconObservation {
+  const LanBeaconObservation({
+    required this.terminalId,
+    required this.name,
+    required this.address,
+    required this.port,
+    required this.matched,
+    required this.lastSeenAt,
+  });
+
+  final String terminalId;
+  final String name;
+  final String address;
+  final int port;
+
+  /// 是否匹配到当前名册里某个 bot 的 ownerTerminalId。
+  final bool matched;
+  final DateTime lastSeenAt;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'terminalId': terminalId,
+    'name': name,
+    'address': address,
+    'port': port,
+    'matched': matched,
+    'lastSeenAt': lastSeenAt.toIso8601String(),
+  };
+}
+
+/// 局域网直连协调器的诊断快照：写入 `<数据目录>/lan_direct/status.json`，
+/// 供 `dobuilder-version lan` 实时查询（CLI 是现场排查第一入口）。
+class LanDirectDiagnostics {
+  const LanDirectDiagnostics({
+    required this.updatedAt,
+    required this.listenerActive,
+    required this.listenerError,
+    required this.localAddresses,
+    required this.packetsReceived,
+    required this.lastPacketAt,
+    required this.lastPacketFrom,
+    required this.lastPacketTerminalId,
+    required this.beacons,
+    required this.botOwners,
+    required this.connectedTerminalId,
+    required this.ticketPresent,
+    required this.ticketBotId,
+    required this.beaconTimeoutSeconds,
+  });
+
+  final DateTime updatedAt;
+  final bool listenerActive;
+  final String listenerError;
+  final List<String> localAddresses;
+  final int packetsReceived;
+  final DateTime? lastPacketAt;
+  final String lastPacketFrom;
+  final String lastPacketTerminalId;
+  final List<LanBeaconObservation> beacons;
+
+  /// 当前名册里所有 bot 的 ownerTerminalId（去重）。
+  final List<String> botOwners;
+  final String connectedTerminalId;
+  final bool ticketPresent;
+  final String ticketBotId;
+  final int beaconTimeoutSeconds;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'updatedAt': updatedAt.toIso8601String(),
+    'listener': <String, Object?>{
+      'active': listenerActive,
+      'error': listenerError,
+      'localAddresses': localAddresses,
+      'packetsReceived': packetsReceived,
+      'lastPacketAt': lastPacketAt?.toIso8601String(),
+      'lastPacketFrom': lastPacketFrom,
+      'lastPacketTerminalId': lastPacketTerminalId,
+    },
+    'beacons': <Object?>[for (final beacon in beacons) beacon.toJson()],
+    'botOwners': botOwners,
+    'connectedTerminalId': connectedTerminalId,
+    'ticket': <String, Object?>{'present': ticketPresent, 'botId': ticketBotId},
+    'beaconTimeoutSeconds': beaconTimeoutSeconds,
+  };
+}

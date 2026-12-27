@@ -120,3 +120,31 @@ Windows 防火墙首次可能拦截入站 UDP/48986、48987，需要放行私网
 
 **部署顺序**：先 `cd server && wrangler deploy`（`stepId` 字段与票据帧先在），
 再发 worker 新包与主终端客户端；旧客户端连新服务端无感（忽略未知字段）。
+
+## 现场排查（CLI 优先）
+
+两端都提供实时状态查询，不需要猜：
+
+- **分身侧（Mac / Linux / Windows worker）**：
+  ```bash
+  dobuilder-agent ctl lan.status
+  dobuilder-agent ctl status   # 其中 lan 字段与上面同构
+  ```
+  返回 `serving`（48986 是否监听）、`wsPort`、`startError`（绑定失败原因）、
+  `beacon.active / sentCount / lastSentAt / lastError`、`ticket.present / expiresAt / expired`、
+  `hasPeer`、`localAddresses`。日志 `Lan` 标签会打首帧发送、发送失败、监听绑定失败。
+- **主终端侧**：
+  ```bash
+  dobuilder-version lan            # 人类可读
+  dobuilder-version lan --json     # 脚本用
+  ```
+  读取 `<数据目录>/lan_direct/status.json`（协调器每 2s 清理过期 beacon，
+  状态变化或每 5s 落盘一次，30s 内视为实时）。字段包含 `listener.active / error /
+  localAddresses / packetsReceived / lastPacketFrom / lastPacketTerminalId`、
+  `beacons[]`（含 `matched=false` 的未匹配 beacon）、`botOwners`、`connectedTerminalId`、
+  `ticket`。协调器日志会打：发现新分身、收到但名册无归属 bot 的 beacon（限频 30s）、
+  beacon 超时移除、直连失败回落云端。
+- 排查口径：分身侧 `beacon.sentCount` 递增但主终端 `packetsReceived=0` → 多播链路
+  （跨网段 / AP 隔离 / 防火墙 / 多网卡）；主终端 `packetsReceived>0` 但 beacon
+  `matched=false` → 两边 terminalId 不一致（重配对 / 多实例 / bot 归属）；任一端
+  `startError` / `listener.active=false` → 端口占用或防火墙拒绑。

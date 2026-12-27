@@ -50,6 +50,7 @@ export 'src/version_cli.dart'
         exitDrift,
         exitOk,
         exitRemote,
+        exitStatusUnavailable,
         exitUsage,
         runVersionCli;
 export 'src/version_report.dart'
