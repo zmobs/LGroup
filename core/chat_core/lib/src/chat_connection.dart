@@ -491,13 +491,13 @@ class ChatConnection {
     return host == null || host.isEmpty ? null : host;
   }
 
-  /// 发送一帧；未连接时静默丢弃。
-  void send(Map<String, dynamic> frame) {
+  /// 发送一帧；返回是否已交给 socket（未连接时返回 false，由调用方标记失败）。
+  bool send(Map<String, dynamic> frame) {
     final socket = _socket;
     if (socket == null) {
-      return;
+      return false;
     }
-    _sendOn(socket, frame);
+    return _sendOn(socket, frame);
   }
 
   Future<void> _loop() async {
@@ -720,13 +720,15 @@ class ChatConnection {
     onFrame(frame);
   }
 
-  void _sendOn(WebSocket socket, Map<String, dynamic> frame) {
+  bool _sendOn(WebSocket socket, Map<String, dynamic> frame) {
     try {
       // 必须显式 jsonEncode：dart:io WebSocket.add 对 Map 不会按 JSON 文本帧
       // 发送，服务端收到无效帧会直接断开（1006）。
       socket.add(jsonEncode(frame));
+      return true;
     } catch (error, stackTrace) {
       logger.warn(logTag, '发送帧失败：$error', error: error, stackTrace: stackTrace);
+      return false;
     }
   }
 

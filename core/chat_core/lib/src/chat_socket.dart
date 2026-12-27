@@ -11,7 +11,8 @@ abstract interface class ChatSocketTransport {
   /// socket 是否处于可发送状态。
   bool get isOpen;
 
-  void send(Map<String, dynamic> frame);
+  /// 发送一帧；返回是否真的交给了传输层（连接不可用时返回 false）。
+  bool send(Map<String, dynamic> frame);
 
   Future<void> close();
 }
@@ -62,11 +63,13 @@ class ChatSocketBridge implements ChatSocketTransport {
   }
 
   @override
-  void send(Map<String, dynamic> frame) {
-    if (!_open) {
-      return;
+  bool send(Map<String, dynamic> frame) {
+    final sender = _send;
+    if (!_open || sender == null) {
+      return false;
     }
-    _send?.call(frame);
+    sender(frame);
+    return true;
   }
 
   @override

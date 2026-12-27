@@ -478,6 +478,114 @@ void main() {
     expect(session.groupMessages.single.id, 'cli_abc_1');
   });
 
+  test('服务端拒绝帧带 clientId 标失败，重试复用同一 id，ack 确认送达', () async {
+    final server = await FakeChatServer.start();
+    addTearDown(server.close);
+    final credentials = ChatCredentials(
+      serverUrl: server.url,
+      terminalId: 't1',
+      token: 'tok',
+    );
+    final session = ChatSession(
+      auth: _MemoryAuth(credentials),
+      credentials: credentials,
+      pendingMessageTimeout: const Duration(seconds: 30),
+    );
+    addTearDown(session.dispose);
+    await session.connect();
+    await _until(() => session.isConnected);
+
+    final id = session.sendText('第一版')!;
+    await _until(() => server.messageFrames.isNotEmpty);
+    expect(session.groupMessages.single.pending, isTrue);
+
+    server.pushError(code: 'topic', message: '当前轮次进行中，等待完成或取消', clientId: id);
+    await _until(() => session.groupMessages.single.failed);
+    expect(session.groupMessages.single.sendError, contains('当前轮次进行中'));
+
+    // 重试不新增气泡、复用同一个 id 再发一帧。
+    expect(session.retryMessage(id), isTrue);
+    await _until(() => server.messageFrames.length == 2);
+    expect(server.messageFrames.last['id'], id);
+    expect(server.messageFrames.last['text'], '第一版');
+    expect(session.groupMessages, hasLength(1));
+    expect(session.groupMessages.single.pending, isTrue);
+
+    // 服务端只回 ack（不广播回显）也能确认并补上 seq。
+    server.pushMessageAck(id: id, seq: 7);
+    await _until(
+      () => session.groupMessages.single.sendState == ChatMessageSendState.sent,
+    );
+    expect(session.groupMessages.single.pending, isFalse);
+    expect(session.groupMessages.single.seq, 7);
+    expect(session.groupMessages.single.sendError, isNull);
+  });
+
+  test('超时未确认标失败；断线重连保留失败消息并可重试', () async {
+    final bridge = ChatSocketBridge();
+    final sent = <Map<String, dynamic>>[];
+    bridge.bindSender(sent.add);
+    bridge.markOpen();
+    final session = ChatSession(
+      transport: bridge,
+      credentials: const ChatCredentials(
+        serverUrl: 'wss://example.invalid/ws',
+        terminalId: 't1',
+        token: 'tok',
+      ),
+      pendingMessageTimeout: const Duration(milliseconds: 40),
+    );
+    addTearDown(session.dispose);
+
+    Map<String, dynamic> readyFrame() => <String, dynamic>{
+      'type': 'ready',
+      'self': <String, dynamic>{'id': 't1', 'name': '阿豆', 'avatar': ''},
+      'history': <dynamic>[],
+      'members': <dynamic>[],
+      'topics': <dynamic>[],
+    };
+
+    await session.connect();
+    bridge.addFrame(readyFrame());
+    await _until(() => session.isConnected);
+
+    // 40ms 内没有 ack / 广播：自动标成超时失败。
+    final timedOut = session.sendText('超时消息')!;
+    await _until(
+      () => session.messages.any((m) => m.id == timedOut && m.failed),
+    );
+    expect(
+      session.messages.firstWhere((m) => m.id == timedOut).sendError,
+      contains('超时'),
+    );
+
+    // 重试后再次进入发送中，然后断线：失败消息必须保留而不是消失。
+    expect(session.retryMessage(timedOut), isTrue);
+    await _until(
+      () => session.messages.firstWhere((m) => m.id == timedOut).pending,
+    );
+    session.handleTransportClosed();
+    await _until(
+      () => session.messages.firstWhere((m) => m.id == timedOut).failed,
+    );
+    expect(
+      session.messages.firstWhere((m) => m.id == timedOut).sendError,
+      contains('连接已断开'),
+    );
+
+    // 重连 ready（history 为空）不能把失败气泡冲掉；可复用同 id 重试。
+    bridge.addFrame(readyFrame());
+    await _until(() => session.isConnected);
+    final kept = session.messages.firstWhere((m) => m.id == timedOut);
+    expect(kept.failed, isTrue);
+    expect(kept.text, '超时消息');
+
+    expect(session.retryMessage(timedOut), isTrue);
+    await _until(() => sent.length == 3);
+    expect(sent.last['id'], timedOut);
+    expect(sent.last['text'], '超时消息');
+  });
+
   test('上传与下载走 HTTP：元数据回来、字节一致、进度有回调', () async {
     final server = await FakeChatServer.start();
     addTearDown(server.close);

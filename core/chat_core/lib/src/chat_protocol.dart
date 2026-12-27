@@ -13,6 +13,7 @@ abstract final class ChatFrame {
   static const String auth = 'auth';
   static const String ping = 'ping';
   static const String message = 'message';
+  static const String messageAck = 'message_ack';
   static const String history = 'history';
   static const String recall = 'recall';
   static const String read = 'read';
@@ -80,7 +81,7 @@ abstract final class ChatFrame {
   static const String controlState = 'control.state';
   static const String primaryState = 'primary.state';
 
-  /// `ChatService._handleFrame` 的 switch 必须与之对齐（38 项）。
+  /// `ChatService._handleFrame` 的 switch 必须与之对齐（39 项）。
   static const List<String> inbound = <String>[
     botParse,
     botPreflightResult,
@@ -89,6 +90,7 @@ abstract final class ChatFrame {
     primaryState,
     ready,
     message,
+    messageAck,
     history,
     recalled,
     read,

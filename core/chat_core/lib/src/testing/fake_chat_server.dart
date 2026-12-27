@@ -307,8 +307,29 @@ class FakeChatServer {
   }
 
   /// 主动回一条 `error` 帧，模拟服务端拒绝（如撤回失败）。
-  void pushError({required String code, required String message}) {
-    _send({'type': 'error', 'code': code, 'message': message});
+  ///
+  /// 带 [clientId] 时等价于服务端拒绝某条出站消息（如主题不可见 / 当前轮次进行中）。
+  void pushError({
+    required String code,
+    required String message,
+    String clientId = '',
+  }) {
+    _send({
+      'type': 'error',
+      'code': code,
+      'message': message,
+      if (clientId.isNotEmpty) 'clientId': clientId,
+    });
+  }
+
+  /// 主动回一条 `message_ack` 帧，模拟服务端确认某条出站消息已落库。
+  void pushMessageAck({required String id, int? seq, String topicId = ''}) {
+    _send({
+      'type': 'message_ack',
+      'id': id,
+      if (seq != null) 'seq': seq,
+      if (topicId.isNotEmpty) 'topicId': topicId,
+    });
   }
 
   /// 主动推送一份设备就绪快照，模拟设备上线/下线或任务变化后的 `device_status`。

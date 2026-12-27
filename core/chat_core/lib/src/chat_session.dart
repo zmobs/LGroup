@@ -59,6 +59,7 @@ class ChatSession {
     this.transport,
     Map<String, dynamic>? deviceProfile,
     ChatCredentials? credentials,
+    this.pendingMessageTimeout = const Duration(seconds: 15),
   }) : _roles = _resolveRoles(role, roles),
        _displayName = credentials?.displayName ?? '',
        _avatar = credentials?.avatar ?? '',
@@ -84,6 +85,14 @@ class ChatSession {
 
   /// 日志出口；core 不认任何具体日志库。
   final ChatLogger logger;
+
+  /// 自己发出的消息多久没收到服务端确认（广播或 `message_ack`）就标为失败。
+  ///
+  /// 测试可注入较短值；`Duration.zero` 表示不启用超时。
+  final Duration pendingMessageTimeout;
+
+  /// 各条「发送中」消息的超时计时器（消息 id → timer）。
+  final Map<String, Timer> _sendTimers = <String, Timer>{};
 
   /// 连接成功后的宿主回调（例如刷新一次远端用量）。
   final Future<void> Function()? onConnected;
@@ -720,6 +729,7 @@ class ChatSession {
         if (_disposed) {
           return;
         }
+        _failInFlightOnDisconnect();
         _setState(ChatConnectionState.disconnected, error: _lastError);
       },
       onNoEndpoint: () {
@@ -732,6 +742,7 @@ class ChatSession {
 
   Future<void> disconnect() async {
     _setState(ChatConnectionState.disconnected);
+    _failInFlightOnDisconnect();
     final connection = _connection;
     if (connection != null) {
       await connection.stop();
@@ -751,6 +762,7 @@ class ChatSession {
     }
     _loadingOlder = false;
     _settleWaitersOnDisconnect();
+    _failInFlightOnDisconnect();
     _setState(ChatConnectionState.disconnected, error: error);
   }
 
@@ -767,6 +779,12 @@ class ChatSession {
     final groupId = (topicId ?? _activeTopicId)?.trim() ?? '';
     final provided = clientId?.trim() ?? '';
     final id = provided.isEmpty ? _newMessageId() : provided;
+    // 同一个 clientId 重发（控制面重试 / 重试同一条失败消息）：不重复插入占位。
+    final existing = _findMessage(id);
+    if (existing != null) {
+      retryMessage(id);
+      return id;
+    }
     final self =
         _self ??
         ChatMember(
@@ -774,7 +792,7 @@ class ChatSession {
           name: displayName,
           avatar: _avatar,
         );
-    // 乐观插入：本地先显示一条 pending 消息，服务端广播回来后确认。
+    // 乐观插入：本地先显示一条发送中消息，服务端广播 / ack 回来后确认。
     final message = ChatMessage(
       id: id,
       room: credentials.room,
@@ -783,7 +801,7 @@ class ChatSession {
       topicId: groupId.isEmpty ? null : groupId,
       text: value,
       createdAt: DateTime.now(),
-      pending: true,
+      sendState: ChatMessageSendState.sending,
     );
     _messages.add(message);
     // 正停在同一个任务群里：占位也要进该群时间线，否则发出去要等广播才出现。
@@ -791,8 +809,121 @@ class ChatSession {
       _topicMessages.add(message);
     }
     notifyListeners();
-    _sendRaw(ChatProtocol.message(text: value, id: id, topicId: groupId));
+    final sent = _sendRaw(
+      ChatProtocol.message(text: value, id: id, topicId: groupId),
+    );
+    if (!sent) {
+      // 连接态还没切走但底层 socket 已经不可写：当场标失败，别让气泡永远转。
+      _markSendFailed(id, '连接不可用，消息没有发出');
+      return id;
+    }
+    _startSendTimer(id);
     return id;
+  }
+
+  /// 重发一条发送失败的消息：复用同一个消息 id，服务端按 id 幂等去重。
+  ///
+  /// 未连接、找不到消息、不是自己发的、或消息已确认 / 仍在发送中时返回 false。
+  bool retryMessage(String id) {
+    final message = _findMessage(id);
+    if (message == null || !isConnected) {
+      return false;
+    }
+    final selfId = _self?.id ?? _credentials?.terminalId ?? '';
+    if (selfId.isEmpty || message.from.id != selfId) {
+      return false;
+    }
+    if (message.sendState != ChatMessageSendState.failed) {
+      return false;
+    }
+    _replaceMessage(message.withSendState(ChatMessageSendState.sending));
+    notifyListeners();
+    final sent = _sendRaw(
+      ChatProtocol.message(
+        text: message.text,
+        id: message.id,
+        topicId: message.topicId ?? '',
+      ),
+    );
+    if (!sent) {
+      _markSendFailed(id, '连接不可用，消息没有发出');
+      return false;
+    }
+    _startSendTimer(id);
+    return true;
+  }
+
+  ChatMessage? _findMessage(String id) {
+    for (final message in _messages) {
+      if (message.id == id) {
+        return message;
+      }
+    }
+    for (final message in _topicMessages) {
+      if (message.id == id) {
+        return message;
+      }
+    }
+    return null;
+  }
+
+  void _replaceMessage(ChatMessage next) {
+    final index = _messages.indexWhere((item) => item.id == next.id);
+    if (index >= 0) {
+      _messages[index] = next;
+    }
+    final topicIndex = _topicMessages.indexWhere((item) => item.id == next.id);
+    if (topicIndex >= 0) {
+      _topicMessages[topicIndex] = next;
+    }
+  }
+
+  void _startSendTimer(String id) {
+    _sendTimers.remove(id)?.cancel();
+    if (pendingMessageTimeout <= Duration.zero) {
+      return;
+    }
+    _sendTimers[id] = Timer(pendingMessageTimeout, () {
+      _sendTimers.remove(id);
+      final current = _findMessage(id);
+      if (current == null ||
+          current.sendState != ChatMessageSendState.sending) {
+        return;
+      }
+      _markSendFailed(id, '发送超时，服务器没有确认');
+    });
+  }
+
+  void _markSendFailed(String id, String reason, {bool notify = true}) {
+    _sendTimers.remove(id)?.cancel();
+    final current = _findMessage(id);
+    if (current == null || current.sendState == ChatMessageSendState.sent) {
+      return;
+    }
+    _replaceMessage(
+      current.withSendState(ChatMessageSendState.failed, sendError: reason),
+    );
+    if (notify) {
+      notifyListeners();
+    }
+  }
+
+  /// 断线 / 主动断开时把所有还在「发送中」的消息落成失败并保留，重连后可重试。
+  void _failInFlightOnDisconnect() {
+    var changed = false;
+    for (final message in List<ChatMessage>.of(_messages)) {
+      if (message.sendState == ChatMessageSendState.sending &&
+          message.from.id == (_self?.id ?? _credentials?.terminalId ?? '')) {
+        _markSendFailed(message.id, '连接已断开，消息是否送达未知，请重试', notify: false);
+        changed = true;
+      }
+    }
+    for (final id in _sendTimers.keys.toList()) {
+      _sendTimers.remove(id)?.cancel();
+    }
+    if (changed && !_disposed) {
+      notifyListeners();
+    }
   }
 
   /// 服务端最终广播的机器人消息 id：由 (botId, 触发消息 id) 确定性生成。
@@ -1395,9 +1526,25 @@ class ChatSession {
         _historyPrependRevision++;
       }
     } else {
+      // 服务端时间线是权威列表；本机还没确认（发送中 / 失败）的消息保留在末尾，
+      // 否则刚发出去就切群 / 重拉会把失败气泡抹掉、用户没法重试。
+      final known = parsed.map((message) => message.id).toSet();
+      final selfId = _self?.id ?? _credentials?.terminalId ?? '';
+      final carried = <ChatMessage>[];
+      for (final message in <ChatMessage>[..._topicMessages, ..._messages]) {
+        if (message.from.id != selfId ||
+            message.sendState == ChatMessageSendState.sent ||
+            known.contains(message.id) ||
+            carried.any((item) => item.id == message.id) ||
+            (message.topicId ?? '') != topicId) {
+          continue;
+        }
+        carried.add(message);
+      }
       _topicMessages
         ..clear()
-        ..addAll(parsed);
+        ..addAll(parsed)
+        ..addAll(carried);
     }
     for (final message in _topicMessages) {
       if (message.seq != null) {
@@ -2418,6 +2565,8 @@ class ChatSession {
         _handleReady(map);
       case ChatFrame.message:
         _handleMessage(map);
+      case ChatFrame.messageAck:
+        _handleMessageAck(map);
       case ChatFrame.history:
         _handleHistory(map);
       case ChatFrame.recalled:
@@ -2948,9 +3097,34 @@ class ChatSession {
         }
       }
     }
+    // 重连 / 刷新 ready 时服务端 history 是权威列表，但本机还没被确认的
+    // 消息（发送中 / 失败）不能静默消失：保留在末尾供用户重试（同 id 幂等）。
+    final confirmedIds = history.map((message) => message.id).toSet();
+    final selfId = _self?.id ?? _credentials?.terminalId ?? '';
+    final carried = <ChatMessage>[];
+    for (final message in <ChatMessage>[..._messages, ..._topicMessages]) {
+      if (message.from.id != selfId ||
+          message.sendState == ChatMessageSendState.sent ||
+          confirmedIds.contains(message.id) ||
+          carried.any((item) => item.id == message.id)) {
+        continue;
+      }
+      carried.add(
+        message.sendState == ChatMessageSendState.sending
+            ? message.withSendState(
+                ChatMessageSendState.failed,
+                sendError: '连接中断，消息是否送达未知，请重试',
+              )
+            : message,
+      );
+    }
+    for (final id in _sendTimers.keys.toList()) {
+      _sendTimers.remove(id)?.cancel();
+    }
     _messages
       ..clear()
-      ..addAll(history);
+      ..addAll(history)
+      ..addAll(carried);
     _hasMoreOlder = map['historyHasMore'] == true;
     _loadingOlder = false;
     // 重连后任务群时间线要重新拉：旧列表可能停在断线前的位置。
@@ -3009,15 +3183,19 @@ class ChatSession {
     }
     final index = _messages.indexWhere((item) => item.id == message.id);
     if (index >= 0) {
-      // 服务端广播回来：如果本地是 pending（乐观插入），替换为确认版本。
-      if (_messages[index].pending) {
-        _messages[index] = message;
+      // 服务端广播回来：本地是乐观占位或失败重试中的消息，替换为确认版本。
+      if (_messages[index].isUnconfirmed) {
+        _sendTimers.remove(message.id)?.cancel();
+        final confirmed = message.sendState == ChatMessageSendState.sent
+            ? message
+            : message.withSendState(ChatMessageSendState.sent);
+        _messages[index] = confirmed;
         // 群时间线里也有同一条占位：一起换成确认版本，否则一直显示半透明。
         final topicIndex = _topicMessages.indexWhere(
           (item) => item.id == message.id,
         );
         if (topicIndex >= 0) {
-          _topicMessages[topicIndex] = message;
+          _topicMessages[topicIndex] = confirmed;
         }
         notifyListeners();
       }
@@ -3034,6 +3212,45 @@ class ChatSession {
     _captureBotResult(message);
     // 只有「服务端广播的新消息」走提醒；本机 pending 回显在上面的分支就返回了。
     onIncomingMessage?.call(message);
+    notifyListeners();
+  }
+
+  /// 服务端对 `message` 帧的送达确认（先于 / 独立于房间广播出站）。
+  ///
+  /// 兼容携带完整 `message` 的新版本服务端；否则只用 id 把本地消息标为已送达，
+  /// 并补上服务端分配的 seq / topicId（重试幂等命中旧消息时也走这里）。
+  void _handleMessageAck(Map<String, dynamic> map) {
+    final raw = map['message'];
+    if (raw is Map) {
+      _handleMessage(<String, dynamic>{
+        'message': Map<String, dynamic>.from(raw),
+      });
+      return;
+    }
+    final rawId = map['id'] ?? map['messageId'];
+    final id = rawId is String ? rawId.trim() : '';
+    if (id.isEmpty) {
+      return;
+    }
+    final local = _findMessage(id);
+    if (local == null) {
+      return;
+    }
+    _sendTimers.remove(id)?.cancel();
+    if (local.sendState == ChatMessageSendState.sent) {
+      return;
+    }
+    final seq = map['seq'];
+    final topicId = map['topicId'];
+    _replaceMessage(
+      local.withSendState(
+        ChatMessageSendState.sent,
+        seq: seq is num ? seq.toInt() : null,
+        topicId: topicId is String && topicId.trim().isNotEmpty
+            ? topicId.trim()
+            : null,
+      ),
+    );
     notifyListeners();
   }
 
@@ -3206,6 +3423,16 @@ class ChatSession {
     final text = raw is String && raw.isNotEmpty ? raw : '服务器返回错误';
     final code = map['code'];
     logger.warn('Chat', '收到服务端错误帧 code=${code ?? ''} message=$text');
+    // 针对某条出站消息的拒绝帧带 clientId：把对应气泡标成失败并显示原因，
+    // 不再只吞成一条全局 lastError。
+    final rawClientId = map['clientId'];
+    final clientId = rawClientId is String ? rawClientId.trim() : '';
+    if (clientId.isNotEmpty) {
+      final target = _findMessage(clientId);
+      if (target != null && target.isUnconfirmed) {
+        _markSendFailed(clientId, text);
+      }
+    }
     if (code == 'auth') {
       _lastError = text;
       _setState(ChatConnectionState.error, error: text);
@@ -3275,13 +3502,13 @@ class ChatSession {
     notifyListeners();
   }
 
-  void _sendRaw(Map<String, dynamic> data) {
+  /// 发一帧原始数据；返回是否交给了打开的传输层。未连接时返回 false。
+  bool _sendRaw(Map<String, dynamic> data) {
     final shared = transport;
     if (shared != null) {
-      shared.send(data);
-      return;
+      return shared.send(data);
     }
-    _connection?.send(data);
+    return _connection?.send(data) ?? false;
   }
 
   /// 认证失败 / 聊天通道被关闭：停掉自有连接，手动 `connect()` 前不再自动重连。
@@ -3350,6 +3577,10 @@ class ChatSession {
   /// 与 `ChangeNotifier.dispose` 同语义：调用后再 `connect()` 也不会建连接。
   void dispose() {
     _disposed = true;
+    for (final timer in _sendTimers.values) {
+      timer.cancel();
+    }
+    _sendTimers.clear();
     _connection?.dispose();
     unawaited(_subscription?.cancel());
     _subscription = null;
