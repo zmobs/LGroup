@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' show PlatformDispatcher;
 
+import 'package:lgroup_chat_core/lgroup_chat_core.dart' show ChatClientInfo;
 import 'package:lgroup_module_core/lgroup_module_core.dart'
     show ReminderRuleRepository;
 import 'package:lgroup_reminder_core/lgroup_reminder_core.dart' as core;
@@ -118,6 +119,10 @@ Future<void> main(List<String> args) async {
 
 Future<void> _bootstrap(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  ChatClientInfo.configureForCurrentHost(
+    name: 'lgroup-desktop',
+    version: AppInfo.clientVersion,
+  );
   AppLifecycleTracker.instance.attach();
   BrowserWindowLaunch.launcher = InAppBrowserWindowLauncher();
   BrowserProviderChoice.chooser = InAppBrowserProviderChooser();

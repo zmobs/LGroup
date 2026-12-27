@@ -5,6 +5,8 @@
 /// 服务端实现见 `server/src/room.ts`。
 library;
 
+import 'chat_client_info.dart';
+
 /// 帧类型名（线上字符串）。改名等于改协议，必须同时改服务端与金样本。
 abstract final class ChatFrame {
   // ---- 出站 ----
@@ -151,6 +153,8 @@ abstract final class ChatProtocol {
       'displayName': displayName,
       'avatar': avatar,
       'role': role,
+      if (ChatClientInfo.current.version.isNotEmpty)
+        'clientVersion': ChatClientInfo.current.version,
       if (roles != null && roles.isNotEmpty) 'roles': roles,
       'device': ?device,
       if (projects != null) 'projects': projects,

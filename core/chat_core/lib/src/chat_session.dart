@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
+import 'chat_client_info.dart';
 import 'chat_connection.dart';
 import 'chat_data_query.dart';
 import 'chat_host.dart';
@@ -2323,6 +2324,7 @@ class ChatSession {
   Map<String, String> get _authHeaders => <String, String>{
     'x-terminal-id': credentials.terminalId,
     'x-terminal-token': credentials.token,
+    ...ChatClientInfo.current.headers,
   };
 
   /// `topic_handoff_list` 应答：整表替换该群的交接记录。

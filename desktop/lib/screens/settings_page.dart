@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
+import 'package:lgroup_app_kit/core/app_feedback.dart';
 import 'package:lgroup_app_kit/core/app_info.dart';
 import 'package:lgroup_app_kit/core/app_shortcuts.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
@@ -14,6 +15,7 @@ import 'package:lgroup_app_kit/data/app_config.dart';
 import 'package:lgroup_app_kit/services/file_association_service.dart';
 import 'package:lgroup_app_kit/services/backup/auto_backup_scheduler.dart';
 import 'package:lgroup_app_kit/services/startup_service.dart';
+import 'package:lgroup_app_kit/services/update/app_update_service.dart';
 import 'package:lgroup_app_kit/widgets/help_tip.dart';
 
 import 'site_identity_dialog.dart';
@@ -101,6 +103,15 @@ class _SettingsPageState extends State<SettingsPage> {
   String? _workspaceDirectory;
   bool _workspaceBusy = false;
 
+  final AppUpdateService _updateService = AppUpdateService();
+  bool _updateBusy = false;
+  AppUpdateCheckResult? _updateResult;
+  String? _updateError;
+  bool _updateDownloadBusy = false;
+  int _updateDownloaded = 0;
+  int? _updateDownloadTotal;
+  String? _downloadedUpdatePath;
+
   @override
   void initState() {
     super.initState();
@@ -112,6 +123,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   void dispose() {
+    _updateService.close();
     super.dispose();
   }
 
@@ -903,6 +915,40 @@ class _SettingsPageState extends State<SettingsPage> {
           children: [
             _ActionTile(
               scheme: scheme,
+              icon: Icons.system_update_alt_rounded,
+              title: '检查更新',
+              subtitle: _updateSubtitle,
+              onTap: _updateBusy ? () {} : () => unawaited(_checkUpdate()),
+            ),
+            if (_updateResult?.release != null) ...[
+              Divider(
+                height: 1,
+                indent: 18,
+                endIndent: 18,
+                color: scheme.outlineVariant.withValues(alpha: 0.35),
+              ),
+              _ActionTile(
+                scheme: scheme,
+                icon: _downloadedUpdatePath != null
+                    ? Icons.open_in_new_rounded
+                    : Icons.download_rounded,
+                title: _downloadUpdateTitle,
+                subtitle: _downloadUpdateSubtitle,
+                onTap: _updateDownloadBusy
+                    ? () {}
+                    : _downloadedUpdatePath != null
+                    ? () => unawaited(_openDownloadedUpdate())
+                    : () => unawaited(_downloadUpdate()),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 16),
+        _SettingsCard(
+          scheme: scheme,
+          children: [
+            _ActionTile(
+              scheme: scheme,
               icon: Icons.receipt_long_outlined,
               title: '运行日志',
               subtitle: '查看最近的运行日志，或打开日志目录',
@@ -927,6 +973,175 @@ class _SettingsPageState extends State<SettingsPage> {
             LogPage(onBack: () => Navigator.of(routeContext).pop()),
       ),
     );
+  }
+
+  String get _updateSubtitle {
+    if (_updateBusy) {
+      return '正在检查服务端版本…';
+    }
+    if (_updateError != null) {
+      return _updateError!;
+    }
+    final result = _updateResult;
+    if (result == null) {
+      return '检查服务端发布清单，获取最新版本';
+    }
+    if (result.updateAvailable && result.release != null) {
+      final mandatory = result.mandatory ? '（必须升级）' : '';
+      return '发现新版本 v${result.release!.version}$mandatory';
+    }
+    final server = result.serverVersion.isEmpty
+        ? ''
+        : '，服务端 v${result.serverVersion}';
+    return '已是最新版本 v${result.currentVersion}$server';
+  }
+
+  String get _downloadUpdateTitle {
+    if (_updateDownloadBusy) {
+      return '正在下载更新…';
+    }
+    if (_downloadedUpdatePath != null) {
+      return '打开更新包';
+    }
+    final release = _updateResult?.release;
+    return release == null ? '下载更新' : '下载更新 v${release.version}';
+  }
+
+  String get _downloadUpdateSubtitle {
+    if (_updateDownloadBusy) {
+      final total = _updateDownloadTotal;
+      if (total != null && total > 0) {
+        final percent = (_updateDownloaded * 100 / total).clamp(0, 100).round();
+        return '已下载 $percent%';
+      }
+      return '已下载 ${(_updateDownloaded / 1024 / 1024).toStringAsFixed(1)} MB';
+    }
+    if (_downloadedUpdatePath != null) {
+      return p.basename(_downloadedUpdatePath!);
+    }
+    final notes = _updateResult?.release?.notes.trim() ?? '';
+    if (notes.isNotEmpty) {
+      return notes;
+    }
+    final release = _updateResult?.release;
+    if (release != null && release.size > 0) {
+      final mb = (release.size / 1024 / 1024).toStringAsFixed(1);
+      return '约 $mb MB，下载后自动校验 SHA-256';
+    }
+    return '下载后自动校验 SHA-256';
+  }
+
+  Future<void> _checkUpdate() async {
+    if (_updateBusy) {
+      return;
+    }
+    setState(() {
+      _updateBusy = true;
+      _updateError = null;
+      _updateResult = null;
+      _downloadedUpdatePath = null;
+    });
+    try {
+      final result = await _updateService.check(
+        dataDirectory: widget.dataDirectory,
+      );
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _updateBusy = false;
+        _updateResult = result;
+      });
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _updateBusy = false;
+        _updateError = error is AppUpdateException
+            ? error.message
+            : '检查更新失败：$error';
+      });
+    }
+  }
+
+  Future<void> _downloadUpdate() async {
+    final result = _updateResult;
+    if (_updateDownloadBusy || result == null || result.release == null) {
+      return;
+    }
+    setState(() {
+      _updateDownloadBusy = true;
+      _updateDownloaded = 0;
+      _updateDownloadTotal = result.release!.size > 0
+          ? result.release!.size
+          : null;
+    });
+    try {
+      final file = await _updateService.download(
+        update: result,
+        dataDirectory: widget.dataDirectory,
+        onProgress: (received, total) {
+          if (!mounted) {
+            return;
+          }
+          setState(() {
+            _updateDownloaded = received;
+            _updateDownloadTotal = total;
+          });
+        },
+      );
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _updateDownloadBusy = false;
+        _downloadedUpdatePath = file.path;
+      });
+      context.showAppMessage('更新包已下载并校验通过');
+    } catch (error) {
+      if (!mounted) {
+        return;
+      }
+      final message = error is AppUpdateException
+          ? error.message
+          : '下载失败：$error';
+      setState(() {
+        _updateDownloadBusy = false;
+        _updateError = message;
+      });
+      context.showAppError(message);
+    }
+  }
+
+  Future<void> _openDownloadedUpdate() async {
+    final path = _downloadedUpdatePath;
+    if (path == null || path.isEmpty) {
+      return;
+    }
+    try {
+      final lower = path.toLowerCase();
+      final archive = lower.endsWith('.zip') || lower.endsWith('.tar.gz');
+      if (archive) {
+        if (Platform.isWindows) {
+          await Process.start('explorer.exe', <String>['/select,', path]);
+        } else if (Platform.isMacOS) {
+          await Process.start('open', <String>['-R', path]);
+        } else {
+          await Process.start('xdg-open', <String>[p.dirname(path)]);
+        }
+      } else if (Platform.isMacOS) {
+        await Process.start('open', <String>[path]);
+      } else if (Platform.isWindows) {
+        await Process.start(path, const <String>[]);
+      } else {
+        await Process.start('xdg-open', <String>[path]);
+      }
+    } catch (error) {
+      if (mounted) {
+        context.showAppError('打开更新包失败：$error');
+      }
+    }
   }
 }
 

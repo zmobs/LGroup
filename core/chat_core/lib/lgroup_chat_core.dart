@@ -7,6 +7,7 @@
 /// 边界与实施计划见 `doc/chat-core-ipc-plan.md` §3.1。
 library;
 
+export 'src/chat_client_info.dart';
 export 'src/chat_connection.dart';
 export 'src/chat_data_query.dart';
 export 'src/chat_host.dart';

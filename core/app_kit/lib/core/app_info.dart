@@ -25,6 +25,10 @@ class AppInfo {
   static String get versionLabel =>
       buildNumber.isEmpty ? 'v$version' : 'v$version (构建 $buildNumber)';
 
+  /// 上报给服务端的 SemVer 版本（含构建号，如 `1.2.0+4`）。
+  static String get clientVersion =>
+      buildNumber.isEmpty ? version : '$version+$buildNumber';
+
   static String get _executableBuildDate {
     try {
       final modified = File(Platform.resolvedExecutable).statSync().modified;
