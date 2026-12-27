@@ -40,7 +40,7 @@ class AccountPage extends StatefulWidget {
   /// 客户端解析出的 Worker 地址（默认内置域名）；未登录时展示，登录时直接用。
   final String serverUrl;
 
-  /// 登录后跳去用户聊天室（关闭对话框后切分区）。
+  /// 登录后跳去来组团（关闭对话框后切分区）。
   final VoidCallback? onOpenUserRooms;
 
   /// 登录且终端就绪后跳去终端聊天室。
@@ -100,14 +100,17 @@ class _AccountPageState extends State<AccountPage> {
 
   bool _submitting = false;
   bool _showInvite = false;
+  bool _wasSignedIn = false;
 
   @override
   void initState() {
     super.initState();
     _email.text = widget.initialLoginEmail;
+    _wasSignedIn = widget.controller.signedIn;
     widget.controller.addListener(_handleControllerChanged);
     if (widget.controller.signedIn) {
       unawaited(widget.controller.loadInvites());
+      unawaited(widget.controller.data.loadCredits(refresh: true));
     }
   }
 
@@ -133,7 +136,26 @@ class _AccountPageState extends State<AccountPage> {
     if (!mounted) {
       return;
     }
+    final signedIn = widget.controller.signedIn;
+    if (signedIn && !_wasSignedIn) {
+      unawaited(widget.controller.data.loadCredits(refresh: true));
+    }
+    _wasSignedIn = signedIn;
     setState(() {});
+  }
+
+  Future<void> _checkIn() async {
+    try {
+      final result = await widget.controller.checkIn();
+      if (!mounted) {
+        return;
+      }
+      context.showAppMessage(result.already ? '今天已经签到过了' : '签到成功，+1 分');
+    } on AccountException catch (error) {
+      if (mounted) {
+        context.showAppError(error.message);
+      }
+    }
   }
 
   Future<void> _login() async {
@@ -901,6 +923,8 @@ class _AccountPageState extends State<AccountPage> {
       children: <Widget>[
         _buildProfileCard(context),
         const SizedBox(height: AppSpacing.sm),
+        _buildCreditsBar(context),
+        const SizedBox(height: AppSpacing.sm),
         _buildTerminalSummary(context),
         const SizedBox(height: AppSpacing.md),
         Wrap(
@@ -915,7 +939,7 @@ class _AccountPageState extends State<AccountPage> {
             OutlinedButton.icon(
               onPressed: () => _openAfterClose(widget.onOpenUserRooms),
               icon: const Icon(Icons.groups_outlined, size: 16),
-              label: const Text('去用户聊天室'),
+              label: const Text('去来组团'),
             ),
             if (widget.onOpenTerminalPlatforms != null)
               OutlinedButton.icon(
@@ -933,9 +957,25 @@ class _AccountPageState extends State<AccountPage> {
         ),
         const SizedBox(height: AppSpacing.md),
         _buildInviteSlots(context),
-        const SizedBox(height: AppSpacing.md),
-        _buildDetails(context),
       ],
+    );
+  }
+
+  /// 积分与签到：积分属于账号，每天可签到 +1 分，用于发布 / 报名组团信息。
+  Widget _buildCreditsBar(BuildContext context) {
+    final controller = widget.controller;
+    final scheme = Theme.of(context).colorScheme;
+    final credits = controller.data.credits;
+    return _TerminalBar(
+      icon: Icon(Icons.stars_outlined, size: 16, color: scheme.primary),
+      title: '我的积分：${credits.balance}',
+      trailing: OutlinedButton.icon(
+        onPressed: credits.checkedInToday || controller.data.creditsLoading
+            ? null
+            : _checkIn,
+        icon: const Icon(Icons.event_available_outlined, size: 16),
+        label: Text(credits.checkedInToday ? '今日已签到' : '签到 +1'),
+      ),
     );
   }
 
@@ -1284,51 +1324,6 @@ class _AccountPageState extends State<AccountPage> {
     }
     return _TerminalBar(icon: icon, title: '本机终端', trailing: status);
   }
-
-  /// 诊断信息折叠区：普通用户平时不看，排查时再展开。
-  Widget _buildDetails(BuildContext context) {
-    final controller = widget.controller;
-    final scheme = Theme.of(context).colorScheme;
-    final device = controller.device;
-    final terminal = controller.terminal;
-    return Container(
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(AppRadii.md),
-        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.4)),
-      ),
-      child: Material(
-        color: scheme.surfaceContainerLow,
-        child: Theme(
-          data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-          child: ExpansionTile(
-            tilePadding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
-            childrenPadding: const EdgeInsets.fromLTRB(
-              AppSpacing.md,
-              0,
-              AppSpacing.md,
-              AppSpacing.sm,
-            ),
-            leading: Icon(
-              Icons.info_outline_rounded,
-              size: 16,
-              color: scheme.outline,
-            ),
-            title: Text('详细信息', style: AppTextStyles.small(scheme)),
-            children: <Widget>[
-              _KeyValue(label: '服务器', value: controller.serverUrl),
-              if (device != null)
-                _KeyValue(label: '设备标识', value: device.deviceId),
-              if (terminal != null) ...<Widget>[
-                _KeyValue(label: '终端 ID', value: terminal.terminalId),
-                _KeyValue(label: '房间', value: terminal.room),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 /// 已登录状态下头像右侧的更多操作；退出与删号都要二次确认。
@@ -1420,33 +1415,6 @@ class _BindStep extends StatelessWidget {
                 Text(detail, style: AppTextStyles.smallFaint(scheme)),
               ],
             ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _KeyValue extends StatelessWidget {
-  const _KeyValue({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 2),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          SizedBox(
-            width: 96,
-            child: Text(label, style: AppTextStyles.captionFaint(scheme)),
-          ),
-          Expanded(
-            child: SelectableText(value, style: AppTextStyles.caption(scheme)),
           ),
         ],
       ),

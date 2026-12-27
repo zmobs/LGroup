@@ -86,8 +86,7 @@ import 'assets_page.dart';
 import 'backup_page.dart';
 import 'brain_page.dart';
 import 'chat_page.dart';
-import 'group_posts_page.dart';
-import 'user_rooms_page.dart';
+import 'group_hub_page.dart';
 import 'data_security_dialog.dart';
 import 'diary_page.dart';
 import 'files_page.dart';
@@ -1468,26 +1467,14 @@ class _HomeShellState extends State<HomeShell> {
       NavSectionId.cloudRooms =>
         _account == null
             ? _buildLockedPanel(
-                icon: Icons.forum_outlined,
+                icon: Icons.groups_outlined,
                 title: '账号未接入',
-                message: '当前宿主没有注入账号服务，用户聊天室不可用。',
+                message: '当前宿主没有注入账号服务，来组团不可用。',
               )
-            : UserRoomsPage(
+            : GroupHubPage(
                 controller: _account!,
                 isActive: active,
                 serverUrl: _accountServerUrl,
-                onGoToAccount: () => unawaited(_openAccountDialog()),
-              ),
-      NavSectionId.groupPosts =>
-        _account == null
-            ? _buildLockedPanel(
-                icon: Icons.groups_outlined,
-                title: '账号未接入',
-                message: '当前宿主没有注入账号服务，组团信息不可用。',
-              )
-            : GroupPostsPage(
-                controller: _account!,
-                isActive: active,
                 onGoToAccount: () => unawaited(_openAccountDialog()),
               ),
       NavSectionId.brain => BrainPage(onRequestUnlock: () => _requestUnlock()),

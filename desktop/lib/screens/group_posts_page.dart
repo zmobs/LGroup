@@ -20,11 +20,15 @@ class GroupPostsPage extends StatefulWidget {
     required this.controller,
     this.isActive = true,
     this.onGoToAccount,
+    this.embedded = false,
   });
 
   final AccountController controller;
   final bool isActive;
   final VoidCallback? onGoToAccount;
+
+  /// 嵌入「来组团」页签时隐藏自带页头，发布按钮挪到积分条右侧。
+  final bool embedded;
 
   @override
   State<GroupPostsPage> createState() => _GroupPostsPageState();
@@ -95,17 +99,6 @@ class _GroupPostsPageState extends State<GroupPostsPage> {
     await widget.controller.data.loadGroupPosts(refresh: true, force: force);
   }
 
-  Future<void> _checkIn() async {
-    try {
-      final result = await widget.controller.checkIn();
-      if (!mounted) return;
-      context.showAppMessage(result.already ? '今天已经签到过了' : '签到成功，+1 分');
-      await _refresh();
-    } on AccountException catch (error) {
-      if (mounted) context.showAppError(error.message);
-    }
-  }
-
   Future<void> _publish() async {
     final form = await showDialog<_PublishForm>(
       context: context,
@@ -148,7 +141,7 @@ class _GroupPostsPageState extends State<GroupPostsPage> {
       final result = await widget.controller.joinGroupPost(post.id);
       if (!mounted) return;
       if (result.full) {
-        context.showAppMessage('报名成功，人数已满，群聊已创建（见用户聊天室）');
+        context.showAppMessage('报名成功，人数已满，群聊已创建（见来组团聊天室）');
       } else {
         context.showAppMessage('报名成功，等待凑齐人数');
       }
@@ -164,17 +157,18 @@ class _GroupPostsPageState extends State<GroupPostsPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        PageHeader(
-          title: '组团信息',
-          subtitle: '发布组队 / 拼团信息，凑齐人数后自动建群',
-          trailing: widget.controller.signedIn
-              ? FilledButton.icon(
-                  onPressed: _publish,
-                  icon: const Icon(Icons.add, size: 18),
-                  label: const Text('发布'),
-                )
-              : null,
-        ),
+        if (!widget.embedded)
+          PageHeader(
+            title: '组团信息',
+            subtitle: '发布组队 / 拼团信息，凑齐人数后自动建群',
+            trailing: widget.controller.signedIn
+                ? FilledButton.icon(
+                    onPressed: _publish,
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text('发布'),
+                  )
+                : null,
+          ),
         if (widget.controller.signedIn) _buildCreditsBar(scheme),
         Expanded(child: _buildBody()),
       ],
@@ -196,11 +190,20 @@ class _GroupPostsPageState extends State<GroupPostsPage> {
             ),
           ),
           const Spacer(),
-          OutlinedButton.icon(
-            onPressed: _credits.checkedInToday ? null : _checkIn,
-            icon: const Icon(Icons.event_available_outlined, size: 16),
-            label: Text(_credits.checkedInToday ? '今日已签到' : '签到 +1'),
-          ),
+          if (!_credits.checkedInToday && widget.onGoToAccount != null)
+            TextButton.icon(
+              onPressed: widget.onGoToAccount,
+              icon: const Icon(Icons.event_available_outlined, size: 16),
+              label: const Text('去签到'),
+            ),
+          if (widget.embedded) ...<Widget>[
+            const SizedBox(width: AppSpacing.xs),
+            FilledButton.icon(
+              onPressed: _publish,
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('发布'),
+            ),
+          ],
         ],
       ),
     );

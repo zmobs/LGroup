@@ -22,7 +22,6 @@ enum NavSectionId {
   cloud,
   satelliteDialog,
   cloudRooms,
-  groupPosts,
   brain,
 }
 
@@ -267,19 +266,11 @@ const List<NavSection> kNavSections = <NavSection>[
     placement: PanePlacement.right,
     movableBetweenPanes: true,
   ),
+  // 来组团：用户聊天室与组团信息合并后的统一入口，页内分「聊天室 / 组团信息」
+  // 两个页签；组团规则见 doc/credits-and-group-posts-adr.md。
   NavSection(
     id: NavSectionId.cloudRooms,
-    title: '用户聊天室',
-    outlinedIcon: Icons.forum_outlined,
-    filledIcon: Icons.forum_rounded,
-    requiresAccount: true,
-    group: NavSectionGroup.terminal,
-  ),
-  // 组团信息：跨用户的组队/拼团公告，发布与报名都消耗积分，见
-  // doc/credits-and-group-posts-adr.md。成团后自动建群，入口回落到用户聊天室。
-  NavSection(
-    id: NavSectionId.groupPosts,
-    title: '组团信息',
+    title: '来组团',
     outlinedIcon: Icons.groups_outlined,
     filledIcon: Icons.groups_rounded,
     requiresAccount: true,

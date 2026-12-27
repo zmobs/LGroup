@@ -28,6 +28,7 @@ class UserRoomsPage extends StatefulWidget {
     this.isActive = true,
     this.serverUrl = '',
     this.onGoToAccount,
+    this.embedded = false,
   });
 
   /// 全局账号状态（组合根创建，账号对话框 / 本页 / 终端聊天室共用）。
@@ -41,6 +42,9 @@ class UserRoomsPage extends StatefulWidget {
 
   /// 未登录时的引导：打开账号对话框（不 push 新窗口）。
   final VoidCallback? onGoToAccount;
+
+  /// 嵌入「来组团」页签时隐藏自带页头，由外层统一展示标题与页签。
+  final bool embedded;
 
   @override
   State<UserRoomsPage> createState() => _UserRoomsPageState();
@@ -177,11 +181,10 @@ class _UserRoomsPageState extends State<UserRoomsPage> {
       );
     }
     final signedIn = widget.controller.signedIn;
-    return Padding(
-      padding: AppSpacing.pagePadding,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        if (!widget.embedded) ...<Widget>[
           PageHeader(
             title: '用户聊天室',
             subtitle: signedIn
@@ -201,16 +204,17 @@ class _UserRoomsPageState extends State<UserRoomsPage> {
                 : null,
           ),
           const SizedBox(height: AppSpacing.md),
-          Expanded(
-            child: _loading
-                ? const Center(child: CircularProgressIndicator())
-                : signedIn
-                ? _buildRoomList(context)
-                : _buildNeedLogin(context),
-          ),
         ],
-      ),
+        Expanded(
+          child: _loading
+              ? const Center(child: CircularProgressIndicator())
+              : signedIn
+              ? _buildRoomList(context)
+              : _buildNeedLogin(context),
+        ),
+      ],
     );
+    return Padding(padding: AppSpacing.pagePadding, child: body);
   }
 
   Widget _buildNeedLogin(BuildContext context) {

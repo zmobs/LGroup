@@ -220,35 +220,27 @@ void main() {
     expect(find.byIcon(Icons.settings_outlined), findsOneWidget);
   });
 
-  testWidgets('product sections stay reachable at 620px and fit at 760px', (
-    tester,
-  ) async {
-    // 含组团信息在内共 16 个入口，行高压缩到 28 后 760px 仍是一屏；
-    // 620px 高的窗口已放不下：侧栏不折叠入口，但列表要能滚到底；设置入口始终固定可见。
-    await _pumpSidebar(
-      tester,
-      sections: kNavSections,
-      size: const Size(220, 620),
-    );
-    expect(tester.takeException(), isNull);
-    expect(find.byIcon(Icons.settings_outlined), findsOneWidget);
-    final scrollable = tester.state<ScrollableState>(
-      find.byType(Scrollable).first,
-    );
-    expect(scrollable.position.maxScrollExtent, greaterThan(0));
-    await tester.drag(find.byType(ListView), const Offset(0, -400));
-    await tester.pumpAndSettle();
-    expect(find.text(kNavSections.last.title), findsOneWidget);
-
-    // 默认窗口高度 760px 下仍然一屏平铺，不用滚动。
-    await _pumpSidebar(
-      tester,
-      sections: kNavSections,
-      size: const Size(220, 760),
-    );
-    expect(tester.takeException(), isNull);
-    for (final section in kNavSections) {
-      expect(find.text(section.title), findsOneWidget, reason: section.title);
+  testWidgets('product sections fit at 620px and 760px', (tester) async {
+    // 合并来组团后共 15 个入口，620px 与 760px 高度都能一屏平铺，不用滚动。
+    for (final height in const <double>[620, 760]) {
+      await _pumpSidebar(
+        tester,
+        sections: kNavSections,
+        size: Size(220, height),
+      );
+      expect(tester.takeException(), isNull, reason: 'height $height');
+      expect(find.byIcon(Icons.settings_outlined), findsOneWidget);
+      final scrollable = tester.state<ScrollableState>(
+        find.byType(Scrollable).first,
+      );
+      expect(scrollable.position.maxScrollExtent, 0, reason: 'height $height');
+      for (final section in kNavSections) {
+        expect(
+          find.text(section.title),
+          findsOneWidget,
+          reason: '${section.title} @ $height',
+        );
+      }
     }
   });
 

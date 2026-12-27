@@ -40,8 +40,7 @@ void main() {
     expect(byId[NavSectionId.terminalPlatforms]!.title, '分身');
     expect(byId[NavSectionId.cloud]!.title, '智能对话');
     expect(byId[NavSectionId.satelliteDialog]!.title, '分身对话');
-    expect(byId[NavSectionId.cloudRooms]!.title, '用户聊天室');
-    expect(byId[NavSectionId.groupPosts]!.title, '组团信息');
+    expect(byId[NavSectionId.cloudRooms]!.title, '来组团');
     expect(byId[NavSectionId.brain]!.title, '智能代理');
 
     // 数据组作为一个整体受保险箱保护：进入其中任何分区前都要先解锁。
@@ -58,7 +57,7 @@ void main() {
     });
 
     // 网络模块改成「先登录账号」：登录入口是左下角账号按钮弹出的对话框，
-    // 不是一级导航分区。终端聊天室 / 用户聊天室 / 组团信息都要账号。
+    // 不是一级导航分区。终端聊天室 / 来组团都要账号。
     final accountGated = {
       for (final section in kNavSections)
         if (section.requiresAccount) section.id,
@@ -67,7 +66,6 @@ void main() {
       NavSectionId.cloud,
       NavSectionId.satelliteDialog,
       NavSectionId.cloudRooms,
-      NavSectionId.groupPosts,
       NavSectionId.terminalPlatforms,
     });
   });
@@ -99,7 +97,6 @@ void main() {
       NavSectionId.cloud,
       NavSectionId.satelliteDialog,
       NavSectionId.cloudRooms,
-      NavSectionId.groupPosts,
       NavSectionId.brain,
     ]) {
       expect(byId[id]!.group, NavSectionGroup.terminal, reason: '$id 应归网络组');
