@@ -26,13 +26,31 @@ List<AppDefinition> loadSnapshotDefinitions() {
       'snapshot.json',
     ),
     p.join(Directory.current.path, 'assets', 'apps', 'snapshot.json'),
+    // worker 仓没有 desktop/assets，内置应用快照由 tool/sync_apps.sh 从同一份
+    // snapshot.json 生成在 agent/lib/src/builtin_app_snapshot.g.dart。
+    p.join(
+      Directory.current.path,
+      '..',
+      '..',
+      'agent',
+      'lib',
+      'src',
+      'builtin_app_snapshot.g.dart',
+    ),
   ];
   for (final path in candidates) {
     final file = File(p.normalize(path));
     if (!file.existsSync()) {
       continue;
     }
-    final decoded = jsonDecode(file.readAsStringSync());
+    final raw = file.readAsStringSync();
+    final snapshotText = path.endsWith('.g.dart')
+        ? RegExp(r"r'''([\s\S]*?)'''").firstMatch(raw)?.group(1)
+        : raw;
+    if (snapshotText == null) {
+      continue;
+    }
+    final decoded = jsonDecode(snapshotText);
     final apps = decoded is Map ? decoded['apps'] : decoded;
     if (apps is! List) {
       return const <AppDefinition>[];

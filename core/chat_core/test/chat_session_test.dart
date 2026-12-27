@@ -396,18 +396,23 @@ void main() {
     await _until(() => session.isConnected);
 
     final results = <List<String>>[];
-    final remove = session.addBotTaskResultListener(
-      (clientTaskId, serverTaskId, botId, status, preview, error) {
-        results.add(<String>[
-          clientTaskId,
-          serverTaskId,
-          botId,
-          status,
-          preview,
-          error,
-        ]);
-      },
-    );
+    final remove = session.addBotTaskResultListener((
+      clientTaskId,
+      serverTaskId,
+      botId,
+      status,
+      preview,
+      error,
+    ) {
+      results.add(<String>[
+        clientTaskId,
+        serverTaskId,
+        botId,
+        status,
+        preview,
+        error,
+      ]);
+    });
     final legacy = <String>[];
     session.onBotTaskResult = (taskId, status, preview, error) {
       legacy.add('$taskId:$status');

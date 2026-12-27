@@ -18,4 +18,24 @@ void main() {
     expect(parseAppInvokeReply('[1,2]').sessionId, '');
     expect(parseAppInvokeReply('{broken').sessionId, '');
   });
+
+  test('解析包装顶层的结构化交接块', () {
+    final parsed = parseAppInvokeReply(
+      '{"ok":true,"reply":"做完了","handoff":{"summary":"排查结果","to":"Studio"}}',
+    );
+    expect(parsed.reply, '做完了');
+    expect(parsed.handoff?['summary'], '排查结果');
+    expect(parsed.handoff?['to'], 'Studio');
+  });
+
+  test('从回复正文提取 / 剥离 ```handoff 代码块', () {
+    const reply = '已定位问题。\n```handoff\n{"summary":"已定位","to":"Studio"}\n```';
+    final handoff = extractInlineHandoff(reply);
+    expect(handoff?['summary'], '已定位');
+    expect(handoff?['to'], 'Studio');
+    expect(stripInlineHandoff(reply), '已定位问题。');
+    expect(extractInlineHandoff('没有代码块'), isNull);
+    expect(extractInlineHandoff('```handoff\nnot-json\n```'), isNull);
+    expect(extractInlineHandoff('```handoff\n[1,2]\n```'), isNull);
+  });
 }

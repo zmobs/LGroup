@@ -44,9 +44,10 @@ void main() {
       logger: const NoopChatLogger(),
       onPeerFrame: (_) {},
     );
-    host.acceptDirectTicketFrame(
-      <String, dynamic>{'ticket': 'ldt_short', 'ttlMs': 5},
-    );
+    host.acceptDirectTicketFrame(<String, dynamic>{
+      'ticket': 'ldt_short',
+      'ttlMs': 5,
+    });
     // 票据有效期内放行。
     expect(host.validateTicket('ldt_short', 'tm-primary'), isTrue);
   });

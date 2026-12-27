@@ -404,7 +404,6 @@ void main() {
     final phases = <String>[];
     final seqs = <int>[];
     final notes = <String>[];
-    String? sessionId;
 
     final testInvoker = AppInvoker(
       resolver: (app, {configuredPath}) async => '/fake/opencode',
@@ -522,11 +521,10 @@ class _FakeProcess implements Process {
     required this.exitCode,
     Stream<List<int>>? stderrStream,
     this.onKill,
-    this.pid = 999999,
   }) : stderr = stderrStream ?? const Stream<List<int>>.empty();
 
   @override
-  final int pid;
+  int get pid => 999999;
 
   @override
   final Stream<List<int>> stdout;
