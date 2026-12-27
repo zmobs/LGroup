@@ -504,7 +504,7 @@ DeepSeek 时段插件已迁为官方随包分发的插件包 `../lg-plugin/com.d
 ## 分栏响应式布局
 
 - `DualPaneFrame` 负责左右分栏与可拖动比例；每个分栏外各包一层 `PaneViewport`（见 `home_shell.dart`），由局部约束计算 `PaneLayoutClass`（`compact < 480`、`medium < 760`、`expanded >= 760`，30px 迟滞）。
-- 模块通过 `PaneViewport.metricsOf(context)` 读档位并声明自己的布局规格；禁止用 `MediaQuery` 宽度判断分栏布局（门禁 `pane-layout-mediaquery`）。首个落地模块是智能对话（`chat_page.dart`），窄栏隐藏左侧会话列表改为弹层。
+- 模块通过 `PaneViewport.metricsOf(context)` 读档位并声明自己的布局规格；禁止用 `MediaQuery` 宽度判断分栏布局（门禁 `pane-layout-mediaquery`）。已落地模块：智能对话（`chat_page.dart`，窄栏隐藏左侧会话列表改为弹层）与千里眼（`dashboard_page.dart`，窄栏头部图标化、面板单列、元信息可省略）。
 - 插件页宿主（`PluginPageHost` / `PluginScriptPageHost`）把分栏的 `env.layoutClass` / `env.compact` / `env.width` / `env.height` 注入 `PluginUiController.env`，脚本 UI 在分栏尺寸变化后重渲染；仪表盘卡片宿主额外注入 `env.layoutClass`。插件规范见 `doc/ui-conventions.md` §1.4、`doc/plugin-ui-spec.md` §4.8。
 
 ## 质量门禁

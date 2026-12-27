@@ -8,10 +8,12 @@ import 'package:lgroup_app_kit/modules/dashboard/presentation/dashboard_card_reg
 import 'package:lgroup_app_kit/modules/dashboard/presentation/dashboard_card_ui.dart';
 import 'package:lgroup_app_kit/modules/dashboard/presentation/dashboard_page.dart';
 import 'package:lgroup_app_kit/modules/task/scheduler/task_scheduler.dart';
+import 'package:lgroup_app_kit/widgets/pane_viewport.dart';
 import 'package:lgroup_module_core/lgroup_module_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/pane_layout_matrix.dart';
 import 'support/plugin_panel_fixtures.dart';
 
 class _MemoryConfig extends AppConfig {
@@ -208,5 +210,28 @@ void main() {
     await tester.tap(expandLabel);
     await tester.pumpAndSettle();
     expect(find.text('panel-13'), findsOneWidget);
+  });
+
+  testWidgets('千里眼在分栏宽度矩阵下不溢出', (tester) async {
+    final panels = [for (var index = 0; index < 3; index++) _panel('m-$index')];
+    for (final panel in panels) {
+      DashboardCardRegistry.registerDsl(
+        panel.id,
+        DashboardCardUiBinding(pluginId: 'test', card: testTextCard(panel.id)),
+      );
+    }
+    final service = _service(panels);
+    await service.setHomePanelIds(panels.map((panel) => panel.id).toList());
+
+    await expectPaneLayoutMatrix(tester, (width) {
+      return PaneViewport(
+        child: DashboardPage(
+          key: ValueKey<String>('dashboard-$width'),
+          service: service,
+          isActive: false,
+          onOpenManager: () {},
+        ),
+      );
+    }, settle: true);
   });
 }

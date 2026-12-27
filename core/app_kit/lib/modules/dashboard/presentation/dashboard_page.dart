@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../../../core/design_tokens.dart';
 import '../../../../widgets/empty_state.dart';
 import '../../../../widgets/page_header.dart';
+import '../../../../widgets/pane_viewport.dart';
 import '../application/dashboard_service.dart';
 import '../domain/dashboard_panel.dart';
 import 'dashboard_card_registry.dart';
@@ -118,34 +119,53 @@ class _DashboardPageState extends State<DashboardPage> {
       listenable: widget.service,
       builder: (context, _) {
         final panels = widget.service.pagePanels;
+        final metrics = PaneViewport.metricsOf(context);
+        final compact = metrics.isCompact;
+        final horizontal = metrics.pageHorizontalInset;
         return Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.page,
-            AppSpacing.xl,
-            AppSpacing.page,
-            AppSpacing.page,
+          padding: EdgeInsets.fromLTRB(
+            horizontal,
+            compact ? AppSpacing.lg : AppSpacing.xl,
+            horizontal,
+            compact ? AppSpacing.md : AppSpacing.page,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               PageHeader(
                 title: '千里眼',
-                subtitle:
-                    '把值得关注的信息集中到这里：全部面板固定展示，'
-                    '默认优先展示前 ${DashboardService.maxDashboardWidgets} 个；'
-                    '顶部实时面板独立选择最多 ${DashboardService.maxWidgets} 个。',
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    OutlinedButton.icon(
-                      onPressed: widget.onOpenManager,
-                      icon: const Icon(Icons.tune_rounded, size: 18),
-                      label: const Text('管理面板'),
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    _RefreshButton(service: widget.service),
-                  ],
-                ),
+                subtitle: compact
+                    ? '全部面板与观测点集中展示；窄栏自动切换为单列。'
+                    : '把值得关注的信息集中到这里：全部面板固定展示，'
+                          '默认优先展示前 ${DashboardService.maxDashboardWidgets} 个；'
+                          '顶部实时面板独立选择最多 ${DashboardService.maxWidgets} 个。',
+                trailing: compact
+                    ? Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: '管理面板',
+                            onPressed: widget.onOpenManager,
+                            icon: const Icon(Icons.tune_rounded),
+                          ),
+                          _RefreshButton(
+                            service: widget.service,
+                            compact: true,
+                          ),
+                        ],
+                      )
+                    : Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: widget.onOpenManager,
+                            icon: const Icon(Icons.tune_rounded, size: 18),
+                            label: const Text('管理面板'),
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          _RefreshButton(service: widget.service),
+                        ],
+                      ),
               ),
               const SizedBox(height: AppSpacing.md),
               _DashboardMeta(service: widget.service, count: panels.length),
@@ -239,19 +259,25 @@ class _DashboardPageState extends State<DashboardPage> {
     final visible = _showAll
         ? panels
         : panels.take(DashboardService.maxDashboardWidgets).toList();
+    final metrics = PaneViewport.metricsOf(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         LayoutBuilder(
           builder: (context, constraints) {
-            var columns = (constraints.maxWidth / 290).floor();
+            // 窄栏固定单列，中等档位两列起步，宽屏按 290 基准排 3~4 列。
+            final targetWidth = metrics.isCompact
+                ? 240.0
+                : (metrics.isMedium ? 250.0 : 290.0);
+            var columns = (constraints.maxWidth / targetWidth).floor();
             if (columns < 1) {
               columns = 1;
             }
-            if (columns > 4) {
-              columns = 4;
+            final maxColumns = metrics.isCompact ? 1 : 4;
+            if (columns > maxColumns) {
+              columns = maxColumns;
             }
-            const gap = 10.0;
+            final gap = metrics.isCompact ? 8.0 : 10.0;
             final cardWidth =
                 (constraints.maxWidth - gap * (columns - 1)) / columns;
             return Wrap(
@@ -319,15 +345,20 @@ class _DashboardMeta extends StatelessWidget {
               : '每 ${service.refreshMinutes} 分钟自动刷新 · 下次 ${_clockText(next)}')
         : '自动刷新已关闭';
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Icon(Icons.dashboard_outlined, size: 16, color: scheme.primary),
         const SizedBox(width: 6),
-        Text(
-          '全部 $count 块 · 顶部 ${service.homePanelIds.length}/'
-          '${DashboardService.maxWidgets} · $refreshed · $auto',
-          style: TextStyle(
-            fontSize: AppTextSizes.small,
-            color: scheme.onSurfaceVariant,
+        Expanded(
+          child: Text(
+            '全部 $count 块 · 顶部 ${service.homePanelIds.length}/'
+            '${DashboardService.maxWidgets} · $refreshed · $auto',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: AppTextSizes.small,
+              color: scheme.onSurfaceVariant,
+            ),
           ),
         ),
       ],
@@ -341,9 +372,10 @@ class _DashboardMeta extends StatelessWidget {
 }
 
 class _RefreshButton extends StatelessWidget {
-  const _RefreshButton({required this.service});
+  const _RefreshButton({required this.service, this.compact = false});
 
   final DashboardService service;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -351,15 +383,25 @@ class _RefreshButton extends StatelessWidget {
       listenable: service,
       builder: (context, _) {
         final refreshing = service.refreshing;
+        final icon = refreshing
+            ? const SizedBox(
+                width: 15,
+                height: 15,
+                child: CircularProgressIndicator(strokeWidth: 1.8),
+              )
+            : const Icon(Icons.refresh_rounded, size: 18);
+        if (compact) {
+          return IconButton(
+            tooltip: refreshing ? '刷新中' : '立即刷新',
+            onPressed: refreshing
+                ? null
+                : () => unawaited(service.refreshNow()),
+            icon: icon,
+          );
+        }
         return OutlinedButton.icon(
           onPressed: refreshing ? null : () => unawaited(service.refreshNow()),
-          icon: refreshing
-              ? const SizedBox(
-                  width: 15,
-                  height: 15,
-                  child: CircularProgressIndicator(strokeWidth: 1.8),
-                )
-              : const Icon(Icons.refresh_rounded, size: 18),
+          icon: icon,
           label: Text(refreshing ? '刷新中' : '立即刷新'),
         );
       },

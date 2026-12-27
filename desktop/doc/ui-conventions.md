@@ -65,7 +65,7 @@
 - 断点与迟滞（30px）只在 `pane_viewport.dart` 维护，页面不得自写断点常量。
 - 页面读档位用 `PaneViewport.metricsOf(context)`（在分栏内取局部分栏宽度，独立入口/测试降级按窗口尺寸）；**禁止用 `MediaQuery.sizeOf(...).width` / `MediaQuery.of(...).size.width` 切布局**（门禁规则 `pane-layout-mediaquery`，存量按文件只许下降）。
 - 页面集中声明一个 `XxxLayoutSpec`（或等价映射），按档位决定区域组合：`compact` 下二级列表改为弹层/抽屉、工具栏折叠、减少页边距；业务状态（控制器、滚动位置、草稿）不随档位重建。
-- 新增 / 改动页面必须能通过宽度矩阵测试：`kPaneTestWidths = [320, 380, 460, 560, 720, 960]`，各宽度下无 overflow；桌面端可复用 `test/support/pane_layout_matrix.dart`。参考实现：`screens/chat_page.dart`。
+- 新增 / 改动页面必须能通过宽度矩阵测试：`kPaneTestWidths = [320, 380, 460, 560, 720, 960]`，各宽度下无 overflow；桌面端可复用 `test/support/pane_layout_matrix.dart`。参考实现：`screens/chat_page.dart`（窄栏会话弹层）、`modules/dashboard/presentation/dashboard_page.dart`（窄栏单列 + 头部图标化）。
 - 插件侧由宿主注入 `env.layoutClass`（`compact` / `medium` / `expanded`）、`env.compact`、`env.width`、`env.height`；插件用 `visibleIf` 按档位 `env.layoutClass` 切换节点或列数，不得自行读取窗口尺寸。仪表盘卡片保留槽位自身的 `env.compact` 口径，同时提供 `env.layoutClass` 供条件判断。
 
 ---
