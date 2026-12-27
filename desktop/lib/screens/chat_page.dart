@@ -247,6 +247,12 @@ class _ChatPageState extends State<ChatPage> {
   /// 上一次收到通知时的连接状态，用来识别「重连后重放历史消息」这种整批替换。
   ChatConnectionState _lastConnectionState = ChatConnectionState.disconnected;
 
+  /// 上一次渲染的当前会话 id。
+  ///
+  /// 新建会话成功时控制器会自己切到新会话（不经 [_switchGroup]）；这里检测
+  /// 变化并补上计数清零与滚底，避免停在旧会话的滚动位置和未读数上。
+  String? _lastActiveGroupId;
+
   /// 回车发送后，平台可能还会把回车当成换行塞回输入框；下一次输入是空白就吃掉。
   bool _ignoreNextBlankInput = false;
 
@@ -521,6 +527,7 @@ class _ChatPageState extends State<ChatPage> {
       _saved = null;
       _phase = _CloudPhase.ready;
       _lastConnectionState = controller.state;
+      _lastActiveGroupId = controller.activeGroupId;
       _lastMessageCount = controller.groupMessages.length;
       _unreadCount = 0;
     });
@@ -770,6 +777,7 @@ class _ChatPageState extends State<ChatPage> {
       _phase = _CloudPhase.ready;
       _provisionError = null;
       _lastMessageCount = 0;
+      _lastActiveGroupId = service.activeGroupId;
       _unreadCount = 0;
       _lastConnectionState = ChatConnectionState.disconnected;
     });
@@ -804,6 +812,19 @@ class _ChatPageState extends State<ChatPage> {
     _syncAttentionVisibility();
     final service = _service;
     if (service == null) {
+      return;
+    }
+    final activeGroupId = service.activeGroupId;
+    if (activeGroupId != _lastActiveGroupId) {
+      _lastActiveGroupId = activeGroupId;
+      _lastMessageCount = 0;
+      _unreadCount = 0;
+      _restorePixels = null;
+      _restoreMaxExtent = null;
+      _lastPrependRevision = service.historyPrependRevision;
+      setState(() {});
+      _scrollToBottom();
+      _maybeMarkRead(service);
       return;
     }
     final count = service.groupMessages.length;

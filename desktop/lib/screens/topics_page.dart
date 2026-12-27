@@ -97,10 +97,17 @@ class _TopicsPageState extends State<TopicsPage> {
     ('archived', '已归档'),
   ];
 
+  /// 已经自动展开过其所在节点的选中会话 id。
+  ///
+  /// 只在选中/新建会话变化（或名册里首次出现该会话）时展开一次；之后用户
+  /// 仍可手动折叠对应节点，不会被后续刷新强行弹开。
+  String? _revealedTopicId;
+
   @override
   void initState() {
     super.initState();
     widget.service.addListener(_onChanged);
+    _revealSelectedTopic();
     if (widget.isActive && widget.service.isConnected) {
       widget.service.requestTopics();
     }
@@ -113,11 +120,45 @@ class _TopicsPageState extends State<TopicsPage> {
     if (oldWidget.service != widget.service) {
       oldWidget.service.removeListener(_onChanged);
       widget.service.addListener(_onChanged);
+      _revealedTopicId = null;
     }
+    _revealSelectedTopic();
     if (widget.isActive && !oldWidget.isActive && widget.service.isConnected) {
       widget.service.requestTopics();
       unawaited(_refreshGroupOptions());
     }
+  }
+
+  /// 自动展开当前选中会话所在的「分身 × 应用」节点。
+  ///
+  /// 「分身对话」左栏把远程应用会话挂在三级树里，应用节点默认折叠；新建会话
+  /// 后控制器会把当前会话切到新会话，节点不展开则左栏看不到任何变化，用户
+  /// 只会觉得「点了创建没反应」。因此选中项变化或会话首次进入名册时展开它。
+  void _revealSelectedTopic() {
+    final id = widget.selectedTopicId ?? '';
+    if (id.isEmpty) {
+      _revealedTopicId = null;
+      return;
+    }
+    if (id == _revealedTopicId) {
+      return;
+    }
+    ChatTopic? topic;
+    for (final item in widget.service.allTopics) {
+      if (item.id == id) {
+        topic = item;
+        break;
+      }
+    }
+    if (topic == null) {
+      return;
+    }
+    _revealedTopicId = id;
+    if (!topic.isComplex || topic.instanceId.isEmpty) {
+      return;
+    }
+    _instanceToggle['i:${topic.instanceId}'] = true;
+    _expandedApps.add('${topic.instanceId}::${topic.appId}');
   }
 
   /// 读账号工程分组，只用于列表里显示分组名；失败不打扰用户。
@@ -144,9 +185,10 @@ class _TopicsPageState extends State<TopicsPage> {
   }
 
   void _onChanged() {
-    if (mounted) {
-      setState(() {});
+    if (!mounted) {
+      return;
     }
+    setState(_revealSelectedTopic);
   }
 
   List<ChatTopic> get _visible {
