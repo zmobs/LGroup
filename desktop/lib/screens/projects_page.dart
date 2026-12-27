@@ -190,8 +190,15 @@ class _ProjectsPageState extends State<ProjectsPage> {
   bool _refreshingAll = false;
   bool? _gitAvailable;
   int _gitToken = 0;
+
+  /// 正在推送的工程路径（单个推送或批量推送中的工程都记在这里）。
   final Set<String> _pushing = {};
-  bool _batchPushing = false;
+
+  /// 正在批量推送的批次标识（`all` 或分组 key）；不同分组的批次可并行。
+  final Set<String> _batchPushingKeys = {};
+
+  /// 「所有工程」批次的标识。
+  static const String _allPushKey = 'all';
 
   /// 正在「获取远端更新」的工程路径，防止同一工程重复发起 fetch。
   final Set<String> _fetching = {};
@@ -1854,7 +1861,8 @@ class _ProjectsPageState extends State<ProjectsPage> {
   }
 
   Future<void> _push(ProjectRecord record) async {
-    if (_batchPushing || _pushing.contains(record.path)) {
+    if (_pushing.contains(record.path)) {
+      _showMessage('正在推送「${record.name}」，请稍候。');
       return;
     }
     final status = _gitStatuses[record.path];
@@ -2056,11 +2064,13 @@ class _ProjectsPageState extends State<ProjectsPage> {
   }
 
   Future<void> _pushAll() async {
-    await _pushRecords(_pushableRecords, scope: '所有工程');
+    await _pushRecords(_pushableRecords, scope: '所有工程', batchKey: _allPushKey);
   }
 
   Future<void> _pushGroup(String name, String displayName) async {
-    if (_batchPushing || _pushing.isNotEmpty) {
+    final key = _groupKey(name);
+    if (_batchPushingKeys.contains(key)) {
+      _showMessage('分组「$displayName」正在推送中，请稍候。');
       return;
     }
     final pushable = _pushableRecords
@@ -2070,162 +2080,180 @@ class _ProjectsPageState extends State<ProjectsPage> {
       _showMessage('分组「$displayName」没有需要推送的工程。');
       return;
     }
-    await _pushRecords(pushable, scope: '分组「$displayName」');
+    await _pushRecords(pushable, scope: '分组「$displayName」', batchKey: key);
   }
 
   Future<void> _pushRecords(
     List<ProjectRecord> pushable, {
     required String scope,
+    required String batchKey,
   }) async {
-    if (_batchPushing || _pushing.isNotEmpty) {
+    if (_batchPushingKeys.contains(batchKey)) {
       return;
     }
-    if (pushable.isEmpty) {
+    final pending = pushable
+        .where((record) => !_pushing.contains(record.path))
+        .toList(growable: false);
+    if (pending.isEmpty) {
       _showMessage('没有需要推送的工程。');
       return;
     }
 
-    final dirtyProjects = pushable
-        .where((record) => _gitStatuses[record.path]?.isDirty ?? false)
-        .toList(growable: false);
-    if (dirtyProjects.isNotEmpty) {
-      final proceed = await showAppConfirm(
-        context,
-        title: '部分工程有未提交的更改',
-        message:
-            '${dirtyProjects.map((record) => record.name).join('、')} '
-            '还有未提交的更改，这些更改不会被推送。'
-            '确定继续推送$scope已提交的内容吗？',
-        actionLabel: '继续推送',
-      );
-      if (proceed != true || !mounted) {
-        return;
-      }
-    }
-
+    // 先占住批次标识，覆盖等待确认与读取远程地址的阶段，避免重复点击。
+    _batchPushingKeys.add(batchKey);
     final ready = <ProjectRecord>[];
     final missingRemote = <String>[];
-    for (final record in pushable) {
-      final remote = await _gitStatus.readRemoteUrl(record.path);
-      if (!mounted) {
-        return;
-      }
-      if (remote == null) {
-        missingRemote.add(record.name);
-      } else {
-        ready.add(record);
-      }
-    }
-    if (ready.isEmpty) {
-      _showMessage('待推送的工程都没有设置远程仓库地址，请先设置。');
-      return;
-    }
-
-    setState(() => _batchPushing = true);
-
-    final task = _taskCenter.begin(
-      source: TaskRecordSource.push,
-      label: '一键推送 · $scope',
-      detail: '共 ${ready.length} 个工程',
-    );
-
-    final progress = ValueNotifier<GitBatchPushProgress>(
-      GitBatchPushProgress(
-        currentIndex: 0,
-        totalProjects: ready.length,
-        projectName: ready.first.name,
-        progress: const GitPushProgress(stage: '正在连接远程仓库…'),
-      ),
-    );
-    var dialogOpen = true;
-    unawaited(
-      showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => GitBatchPushProgressDialog(progress: progress),
-      ).whenComplete(() => dialogOpen = false),
-    );
-
     final failures = <String>[];
     final pushed = <ProjectRecord>[];
     try {
-      for (var index = 0; index < ready.length; index++) {
-        final record = ready[index];
-        progress.value = GitBatchPushProgress(
-          currentIndex: index,
-          totalProjects: ready.length,
-          projectName: record.name,
-          progress: const GitPushProgress(stage: '正在连接远程仓库…'),
+      final dirtyProjects = pending
+          .where((record) => _gitStatuses[record.path]?.isDirty ?? false)
+          .toList(growable: false);
+      if (dirtyProjects.isNotEmpty) {
+        final proceed = await showAppConfirm(
+          context,
+          title: '部分工程有未提交的更改',
+          message:
+              '${dirtyProjects.map((record) => record.name).join('、')} '
+              '还有未提交的更改，这些更改不会被推送。'
+              '确定继续推送$scope已提交的内容吗？',
+          actionLabel: '继续推送',
         );
-        _taskCenter.updateProgress(
-          task,
-          completed: index,
-          total: ready.length,
-          detail: '正在推送 ${record.name}…',
-        );
-        try {
-          final result = await _gitStatus.push(
-            record.path,
-            onProgress: (value) {
-              progress.value = GitBatchPushProgress(
-                currentIndex: index,
-                totalProjects: ready.length,
-                projectName: record.name,
-                progress: value,
-              );
-            },
-          );
-          if (!result.succeeded) {
-            failures.add('${record.name}：${result.message}');
-          } else {
-            pushed.add(record);
-          }
-        } catch (error, stackTrace) {
-          AppLogger.instance.error(
-            'Projects',
-            '批量推送失败：${record.name}',
-            error: error,
-            stackTrace: stackTrace,
-          );
-          failures.add('${record.name}：$error');
+        if (proceed != true || !mounted) {
+          return;
         }
+      }
 
-        final fresh = await _gitStatus.read(record.path, force: true);
+      for (final record in pending) {
+        final remote = await _gitStatus.readRemoteUrl(record.path);
         if (!mounted) {
           return;
         }
-        setState(() => _gitStatuses[record.path] = fresh);
-        _taskCenter.updateProgress(
-          task,
-          completed: index + 1,
-          total: ready.length,
-          detail: '已完成 ${record.name}',
-        );
+        if (remote == null) {
+          missingRemote.add(record.name);
+        } else {
+          ready.add(record);
+        }
+      }
+      if (ready.isEmpty) {
+        _showMessage('待推送的工程都没有设置远程仓库地址，请先设置。');
+        return;
+      }
+
+      setState(() {
+        _pushing.addAll(ready.map((record) => record.path));
+      });
+
+      final task = _taskCenter.begin(
+        source: TaskRecordSource.push,
+        label: '一键推送 · $scope',
+        detail: '共 ${ready.length} 个工程',
+      );
+
+      final progress = ValueNotifier<GitBatchPushProgress>(
+        GitBatchPushProgress(
+          currentIndex: 0,
+          totalProjects: ready.length,
+          projectName: ready.first.name,
+          progress: const GitPushProgress(stage: '正在连接远程仓库…'),
+        ),
+      );
+      var dialogOpen = true;
+      unawaited(
+        showDialog<void>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => GitBatchPushProgressDialog(progress: progress),
+        ).whenComplete(() => dialogOpen = false),
+      );
+
+      try {
+        for (var index = 0; index < ready.length; index++) {
+          final record = ready[index];
+          progress.value = GitBatchPushProgress(
+            currentIndex: index,
+            totalProjects: ready.length,
+            projectName: record.name,
+            progress: const GitPushProgress(stage: '正在连接远程仓库…'),
+          );
+          _taskCenter.updateProgress(
+            task,
+            completed: index,
+            total: ready.length,
+            detail: '正在推送 ${record.name}…',
+          );
+          try {
+            final result = await _gitStatus.push(
+              record.path,
+              onProgress: (value) {
+                progress.value = GitBatchPushProgress(
+                  currentIndex: index,
+                  totalProjects: ready.length,
+                  projectName: record.name,
+                  progress: value,
+                );
+              },
+            );
+            if (!result.succeeded) {
+              failures.add('${record.name}：${result.message}');
+            } else {
+              pushed.add(record);
+            }
+          } catch (error, stackTrace) {
+            AppLogger.instance.error(
+              'Projects',
+              '批量推送失败：${record.name}',
+              error: error,
+              stackTrace: stackTrace,
+            );
+            failures.add('${record.name}：$error');
+          }
+
+          final fresh = await _gitStatus.read(record.path, force: true);
+          if (!mounted) {
+            return;
+          }
+          setState(() => _gitStatuses[record.path] = fresh);
+          _taskCenter.updateProgress(
+            task,
+            completed: index + 1,
+            total: ready.length,
+            detail: '已完成 ${record.name}',
+          );
+        }
+      } finally {
+        final succeededCount = pushed.length;
+        final skippedCount = missingRemote.isEmpty
+            ? ''
+            : '，${missingRemote.length} 个未设置远程仓库已跳过';
+        if (failures.isEmpty && succeededCount == ready.length) {
+          _taskCenter.completeSuccess(
+            task,
+            detail: '已推送 $succeededCount 个工程$skippedCount',
+          );
+        } else {
+          final reason = failures.isEmpty ? '推送中断' : failures.first;
+          _taskCenter.completeFailed(
+            task,
+            detail:
+                '$succeededCount 个成功，${ready.length - succeededCount} 个失败$skippedCount。$reason',
+          );
+        }
+        if (mounted && dialogOpen) {
+          Navigator.of(context, rootNavigator: true).pop();
+        }
+        progress.dispose();
+        final pushedPaths = ready.map((record) => record.path).toSet();
+        if (mounted) {
+          setState(() => _pushing.removeAll(pushedPaths));
+        } else {
+          _pushing.removeAll(pushedPaths);
+        }
       }
     } finally {
-      final succeededCount = pushed.length;
-      final skippedCount = missingRemote.isEmpty
-          ? ''
-          : '，${missingRemote.length} 个未设置远程仓库已跳过';
-      if (failures.isEmpty && succeededCount == ready.length) {
-        _taskCenter.completeSuccess(
-          task,
-          detail: '已推送 $succeededCount 个工程$skippedCount',
-        );
-      } else {
-        final reason = failures.isEmpty ? '推送中断' : failures.first;
-        _taskCenter.completeFailed(
-          task,
-          detail:
-              '$succeededCount 个成功，${ready.length - succeededCount} 个失败$skippedCount。$reason',
-        );
-      }
-      if (mounted && dialogOpen) {
-        Navigator.of(context, rootNavigator: true).pop();
-      }
-      progress.dispose();
+      _batchPushingKeys.remove(batchKey);
       if (mounted) {
-        setState(() => _batchPushing = false);
+        setState(() {});
       }
     }
 
@@ -2424,7 +2452,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
             leading: pushableCount > 0
                 ? ProjectPushAllBanner(
                     count: pushableCount,
-                    busy: _batchPushing || _pushing.isNotEmpty,
+                    busy: _batchPushingKeys.isNotEmpty || _pushing.isNotEmpty,
                     onPushAll: () => unawaited(_pushAll()),
                   )
                 : null,
@@ -2761,7 +2789,9 @@ class _ProjectsPageState extends State<ProjectsPage> {
                 ),
                 if (groupPushableCount > 0)
                   IconButton(
-                    onPressed: _batchPushing || _pushing.isNotEmpty
+                    onPressed:
+                        _batchPushingKeys.contains(_allPushKey) ||
+                            _batchPushingKeys.contains(_groupKey(group.name))
                         ? null
                         : () => unawaited(
                             _pushGroup(group.name, group.displayName),
@@ -2896,7 +2926,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
       record: record,
       health: _healthFor(record),
       pushing: _pushing.contains(record.path),
-      pushDisabled: _batchPushing,
+      pushDisabled: false,
       onTap: () => unawaited(_openRecord(record)),
       onRemove: () => unawaited(_removeRecord(record)),
       onOpenTerminal: () => unawaited(_openTerminal(record)),
