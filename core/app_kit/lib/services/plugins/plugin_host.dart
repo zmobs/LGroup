@@ -371,8 +371,16 @@ final class PluginHost {
     }
 
     if (manifest.isCapability) {
-      // 能力插件没有页面：只加载 manifest 与动作声明，不读 ui.json / 脚本。
-      // 当前宿主尚未开放这类插件的安装，这里保留加载路径以便后续接入。
+      // 能力插件没有页面：不读 ui.json；若声明了 runtime.entry，则加载脚本
+      // 以便以动作提供者身份被宿主调用（例如提供 browser.open）。
+      final runtimePath = manifest.runtimePath;
+      if (runtimePath != null) {
+        scriptSource = await readFile(runtimePath);
+        if (scriptSource == null) {
+          enabled = false;
+          reason = '缺少脚本入口 $runtimePath';
+        }
+      }
     } else if (manifest.isDeclarativeUi) {
       final uiPath = manifest.uiPath;
       final uiRaw = uiPath == null ? null : await readFile(uiPath);

@@ -169,7 +169,7 @@ void main() {
       expect(result.warnings.single.path, 'manifest.builtinId');
     });
 
-    test('kind=capability 不要求 ui，且不能声明 ui / runtime / render', () {
+    test('kind=capability 不要求 ui，且不能声明 ui / render', () {
       final base = mottoManifest()
         ..['kind'] = 'capability'
         ..remove('ui')
@@ -195,6 +195,60 @@ void main() {
         isTrue,
         reason: 'capability 声明了 render',
       );
+    });
+
+    test('kind=capability 可用 runtime+actions 实现并提供宿主动作', () {
+      final result = parsePluginManifest(<String, Object?>{
+        'schemaVersion': 1,
+        'apiVersion': 1,
+        'id': 'com.example.browserprovider',
+        'name': '浏览器提供者',
+        'version': '1.0.0',
+        'uses': <String>[],
+        'kind': 'capability',
+        'runtime': <String, Object?>{'entry': 'main.js'},
+        'actions': <String>['browser.open'],
+        'provides': <String>['browser.open'],
+      });
+      expect(result.ok, isTrue, reason: result.issues.join('\n'));
+      expect(result.value!.isCapability, isTrue);
+      expect(result.value!.provides, <String>['browser.open']);
+      expect(result.value!.scriptActions, <String>['browser.open']);
+      expect(result.value!.runtimePath, 'main.js');
+    });
+
+    test('provides 校验：必须是可提供动作且有同名 actions 实现', () {
+      final base = <String, Object?>{
+        'schemaVersion': 1,
+        'apiVersion': 1,
+        'id': 'com.example.browserprovider',
+        'name': '浏览器提供者',
+        'version': '1.0.0',
+        'uses': <String>[],
+        'kind': 'capability',
+        'runtime': <String, Object?>{'entry': 'main.js'},
+      };
+      final missingAction = parsePluginManifest(<String, Object?>{
+        ...base,
+        'actions': <String>['other.action'],
+        'provides': <String>['browser.open'],
+      });
+      expect(missingAction.hasErrors, isTrue);
+
+      final unknown = parsePluginManifest(<String, Object?>{
+        ...base,
+        'actions': <String>['motto.load'],
+        'provides': <String>['motto.load'],
+      });
+      expect(unknown.hasErrors, isTrue);
+
+      final alsoUses = parsePluginManifest(<String, Object?>{
+        ...base,
+        'uses': <String>['browser.open'],
+        'actions': <String>['browser.open'],
+        'provides': <String>['browser.open'],
+      });
+      expect(alsoUses.hasErrors, isTrue);
     });
 
     test('render 与 uiKind 冲突时报错，只写 render 时警告', () {

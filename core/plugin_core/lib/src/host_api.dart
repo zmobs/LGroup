@@ -127,6 +127,21 @@ Map<String, Object?> _object(String description) => <String, Object?>{
   'description': description,
 };
 
+/// 允许由插件作为能力提供者实现的宿主动作 id。
+///
+/// 插件在 `manifest.provides` 里声明这些动作，并在自己的 `manifest.actions` /
+/// 脚本里实现同名动作；调用方仍按原动作 id 调用，由宿主解析并路由到选中的
+/// 提供者（多个提供者时让用户选择，没有插件提供者时回落到宿主内置实现）。
+const Set<String> kPluginProvidedActions = <String>{
+  'browser.open',
+  'media.ffmpeg.status',
+  'media.ffmpeg.install',
+  'media.probe',
+  'media.transcode.start',
+  'media.transcode.status',
+  'media.transcode.cancel',
+};
+
 PluginHostActionSpec? pluginHostActionById(String id) {
   for (final spec in kPluginHostActions) {
     if (spec.id == id) {
@@ -834,7 +849,10 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
   _spec(
     'browser.open',
     group: 'browser',
-    summary: '在内置浏览器窗口打开一个 http/https 地址；同一插件重复调用会替换旧窗口，资料目录按插件隔离。',
+    summary:
+        '打开一个 http/https 地址：优先路由到已安装的 browser.open 能力提供者'
+        '（多个时由用户选择），没有插件提供者时使用内置浏览器窗口；'
+        '内置浏览器同一插件重复调用会替换旧窗口，资料目录按插件隔离。',
     properties: <String, Object?>{
       'url': _str('要打开的 http/https 地址'),
       'title': _str('窗口标题；省略时使用页面标题'),
@@ -871,7 +889,9 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
   _spec(
     'media.ffmpeg.status',
     group: 'media',
-    summary: '查询可选系统组件 ffmpeg 是否已安装、版本与磁盘占用；未安装时页面据此渲染安装引导。',
+    summary:
+        '查询当前媒体提供者（有插件提供者时由用户选择，默认内置 ffmpeg 组件）'
+        '是否已安装、版本与磁盘占用；未安装时页面据此渲染安装引导。',
     returns: <String, String>{
       'state.componentId': '组件 id（ffmpeg）',
       'state.componentVersion': '已安装或待安装的版本',
@@ -890,7 +910,9 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
   _spec(
     'media.ffmpeg.install',
     group: 'media',
-    summary: '下载并安装 ffmpeg 组件：sha256 校验后解包，已装同一版本时直接返回。',
+    summary:
+        '通过当前媒体提供者安装 ffmpeg 组件（默认内置组件：sha256 校验后解包，'
+        '已装同一版本时直接返回）。',
     returns: <String, String>{
       'state.installed': '安装完成后恒为 true',
       'state.componentVersion': '安装到的版本',
@@ -907,7 +929,9 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
   _spec(
     'media.probe',
     group: 'media',
-    summary: '用 ffprobe 读取媒体文件的容器、流与时长，返回结构化 JSON；只读。',
+    summary:
+        '通过当前媒体提供者（有插件提供者时由用户选择，默认内置 ffprobe）'
+        '读取媒体文件的容器、流与时长，返回结构化 JSON；只读。',
     properties: <String, Object?>{'input': _str('输入文件的绝对路径')},
     required: <String>['input'],
     returns: <String, String>{
@@ -927,7 +951,9 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     'media.transcode.start',
     group: 'media',
     summary:
-        '启动一次转码/重封装任务并立即返回 job id；进度通过 job.report 推送，取消用 ui.cancel。'
+        '通过当前媒体提供者启动一次转码/重封装任务并立即返回 job id；'
+        '有插件提供者时由用户选择，后续 status/cancel 回到启动它的提供者。'
+        '进度通过 job.report 推送，取消用 ui.cancel。'
         '参数结构化白名单，宿主拼 argv，不接受任意命令行参数。',
     properties: <String, Object?>{
       'input': _str('输入文件绝对路径'),
@@ -960,7 +986,7 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
   _spec(
     'media.transcode.status',
     group: 'media',
-    summary: '查询转码任务进度：百分比、已处理时长、倍速与是否结束。',
+    summary: '查询转码任务进度（由启动该任务的提供者执行）：百分比、已处理时长、倍速与是否结束。',
     properties: <String, Object?>{
       'jobId': _str('media.transcode.start 返回的 job id'),
     },
@@ -985,7 +1011,9 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
   _spec(
     'media.transcode.cancel',
     group: 'media',
-    summary: '取消转码任务并结束子进程；已写出的半成品输出需要调用方自行清理。',
+    summary:
+        '取消转码任务（由启动该任务的提供者执行）；'
+        '已写出的半成品输出需要调用方自行清理。',
     properties: <String, Object?>{
       'jobId': _str('media.transcode.start 返回的 job id'),
     },

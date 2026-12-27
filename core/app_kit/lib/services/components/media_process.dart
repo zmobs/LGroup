@@ -155,6 +155,22 @@ final class MediaTranscodeRequest {
     );
   }
 
+  /// 归一化后的结构化参数；传给插件提供者时只带白名单字段。
+  Map<String, Object?> toParams() {
+    return <String, Object?>{
+      'input': input,
+      'output': output,
+      'copy': copy,
+      'startSec': startSec,
+      'durationSec': durationSec,
+      'videoCodec': videoCodec,
+      'audioCodec': audioCodec,
+      if (crf != null) 'crf': crf,
+      'preset': preset,
+      'scale': scale,
+    };
+  }
+
   /// 每个视频别名按「首选到兜底」排列：先 LGPL 软件编码，再平台硬件编码。
   ///
   /// 顺序固定，便于日志与页面解释；实际可用的那个由 `ffmpeg -encoders` 探测决定。

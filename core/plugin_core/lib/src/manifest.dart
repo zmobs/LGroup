@@ -1,5 +1,6 @@
 import 'compatibility.dart';
 import 'dashboard.dart';
+import 'host_api.dart';
 import 'permission_policy.dart';
 import 'semver.dart';
 import 'validation.dart';
@@ -157,6 +158,7 @@ final class PluginManifest {
     required this.name,
     required this.version,
     required this.uses,
+    this.provides = const <String>[],
     this.kind = PluginKind.ui,
     this.render = PluginUiRender.declarative,
     this.uiPath,
@@ -246,6 +248,10 @@ final class PluginManifest {
   /// 插件声明会调用的动作 id；宿主加载时逐个校验是否已注册。
   final List<String> uses;
 
+  /// 插件作为能力提供者实现的宿主动作 id；每个 id 必须在 [scriptActions] 里
+  /// 有同名实现，且不能同时出现在 [uses]。
+  final List<String> provides;
+
   final String description;
   final String? iconPath;
   final PluginVersion? minAppVersion;
@@ -287,6 +293,7 @@ final class PluginManifest {
       if (runtimePath != null)
         'runtime': <String, Object?>{'entry': runtimePath},
       if (scriptActions.isNotEmpty) 'actions': scriptActions,
+      if (provides.isNotEmpty) 'provides': provides,
       'ui': uiPath,
       if (cleanupPath != null) 'cleanup': cleanupPath,
       'uses': uses,
@@ -505,14 +512,12 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
 
   final runtimePath = _parseRuntime(map, issues);
   final scriptActions = _parseScriptActions(map, issues, runtimePath);
-  if (kind == PluginKind.capability && runtimePath != null) {
-    issues.add(
-      const PluginIssue(
-        'manifest.runtime',
-        'kind=capability 的插件没有界面脚本，不能声明 runtime',
-      ),
-    );
-  }
+  final provides = _parseProvides(
+    map,
+    issues,
+    scriptActions: scriptActions,
+    uses: uses,
+  );
   if (kind == PluginKind.ui &&
       render == PluginUiRender.script &&
       runtimePath == null) {
@@ -523,10 +528,7 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
       ),
     );
   }
-  if (kind == PluginKind.ui &&
-      render == PluginUiRender.declarative &&
-      runtimePath != null &&
-      scriptActions.isEmpty) {
+  if (runtimePath != null && scriptActions.isEmpty) {
     issues.add(
       const PluginIssue(
         'manifest.actions',
@@ -538,11 +540,12 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
   if (kind == PluginKind.capability &&
       uses.isEmpty &&
       scriptActions.isEmpty &&
+      provides.isEmpty &&
       native == null) {
     issues.add(
       const PluginIssue(
         'manifest.kind',
-        'kind=capability 的插件至少要声明 uses / actions / native 之一',
+        'kind=capability 的插件至少要声明 uses / actions / provides / native 之一',
       ),
     );
   }
@@ -588,6 +591,7 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
       'ui',
       'cleanup',
       'uses',
+      'provides',
       'dashboard',
       'vision',
       'uiKind',
@@ -622,6 +626,7 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
       uiPath: uiPath,
       cleanupPath: cleanupPath,
       uses: uses,
+      provides: provides,
       kind: kind,
       render: render,
       permissions: permissions,
@@ -769,6 +774,65 @@ List<String> _parseUses(Map<String, Object?> map, List<PluginIssue> issues) {
     result.add(id);
   }
   return result;
+}
+
+List<String> _parseProvides(
+  Map<String, Object?> map,
+  List<PluginIssue> issues, {
+  required List<String> scriptActions,
+  required List<String> uses,
+}) {
+  final raw = map['provides'];
+  if (raw == null) {
+    return const <String>[];
+  }
+  const root = 'manifest.provides';
+  final list = asJsonList(raw);
+  if (list == null) {
+    issues.add(const PluginIssue(root, 'provides 必须是数组'));
+    return const <String>[];
+  }
+  final result = <String>[];
+  for (var index = 0; index < list.length; index++) {
+    final value = list[index];
+    final path = indexPath(root, index);
+    if (value is! String) {
+      issues.add(PluginIssue(path, '提供的动作 id 必须是字符串'));
+      continue;
+    }
+    final id = value.trim();
+    if (!kPluginProvidedActions.contains(id)) {
+      issues.add(
+        PluginIssue(
+          path,
+          '动作「$id」暂不支持由插件提供（可用：${kPluginProvidedActions.join('、')}）',
+        ),
+      );
+      continue;
+    }
+    if (result.contains(id)) {
+      issues.add(
+        PluginIssue(
+          path,
+          '提供的动作「$id」重复声明',
+          severity: PluginIssueSeverity.warning,
+        ),
+      );
+      continue;
+    }
+    if (uses.contains(id)) {
+      issues.add(
+        PluginIssue(path, '动作「$id」不能同时出现在 provides 与 uses 里（提供者应实现自己的动作）'),
+      );
+      continue;
+    }
+    if (!scriptActions.contains(id)) {
+      issues.add(PluginIssue(path, '提供的动作「$id」必须在 manifest.actions 里有同名实现'));
+      continue;
+    }
+    result.add(id);
+  }
+  return List<String>.unmodifiable(result);
 }
 
 PluginNativeSpec? _parseNative(

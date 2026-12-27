@@ -70,7 +70,7 @@
         "ui",
         "capability"
       ],
-      "description": "插件类型：ui 有界面，capability 无界面只提供动作；缺省 ui"
+      "description": "插件类型：ui 有界面，capability 无界面只提供动作（可用 runtime+actions 实现动作或 provides 提供能力）；缺省 ui"
     },
     "render": {
       "type": "string",
@@ -167,6 +167,23 @@
         "maxLength": 64
       },
       "description": "宿主动作白名单；必须全部已注册"
+    },
+    "provides": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "browser.open",
+          "media.ffmpeg.install",
+          "media.ffmpeg.status",
+          "media.probe",
+          "media.transcode.cancel",
+          "media.transcode.start",
+          "media.transcode.status"
+        ],
+        "maxLength": 64
+      },
+      "description": "本插件作为能力提供者实现的宿主动作；同名动作必须在 actions 里实现，不能同时出现在 uses"
     },
     "permissions": {
       "type": "array",

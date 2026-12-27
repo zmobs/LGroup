@@ -105,6 +105,9 @@ ffmpeg 是批处理 CLI，不需要常驻进程：
   签名定义）；
 - 转码任务是**页面级 job**（页面关闭/`ui.cancel` 即取消），后台常驻转码需要后续阶段另做；
 - 组件按 id 硬编码在动作里（当前只有 `ffmpeg`），多组件并存需要把它们做成参数或新增动作组；
+  `media.*` 已接入能力提供者机制：内置 ffmpeg 组件是默认提供者，插件可在 `manifest.provides`
+  声明提供 `media.*` 脚本动作；有插件提供者时与内置组件一起由用户选择，转码 job 后续
+  `status`/`cancel` 按启动提供者路由。组件安装/卸载仍复用 `HostComponentService`；
 - 平台覆盖取决于制品：首个里程碑只出 Windows x64。
 
 ## 4. 实施状态
@@ -149,6 +152,10 @@ ffmpeg 是批处理 CLI，不需要常驻进程：
   macOS 走 `flutter_inappwebview_macos`（WKWebView）；Linux 暂不支持。
 - 宿主动作 `browser.status` / `browser.open` / `browser.close`，权限 `component.browser`，
   仅 `com.dobuilder` 发布者、market 及以上、`ui` + `script` 入口可用。
+- `browser.open` 支持能力提供者插件：`kind=capability` 的插件可用 `runtime` + `actions`
+  实现同名 `browser.open`，并在 `provides` 里声明；调用方调用时宿主检测可用提供者，
+  多于一个（含宿主内置浏览器）时由用户选择，取消则不开任何浏览器；没有插件提供者时
+  回落内置浏览器。提供者插件暂只提供 `browser.open`，不开放插件内嵌 WebView。
 - 地址策略只允许 `http/https`，导航拦截只放行 `http/https` 与 `about:blank`，禁止弹窗与设备权限；
   Windows 用 `WebViewEnvironment(userDataFolder)` 按插件隔离资料目录，macOS 用非持久化
   `WKWebsiteDataStore`（不落盘、单窗口隔离）。

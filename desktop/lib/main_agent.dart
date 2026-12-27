@@ -14,6 +14,9 @@ import 'screens/agent/agent_app.dart';
 
 import 'package:lgroup_app_kit/services/agent/agent_runtime.dart';
 import 'package:lgroup_app_kit/services/components/browser_window_service.dart';
+import 'package:lgroup_app_kit/services/components/media_provider_service.dart';
+import 'package:lgroup_app_kit/widgets/browser/browser_provider_chooser.dart';
+import 'package:lgroup_app_kit/widgets/media_provider_chooser.dart';
 import 'package:lgroup_app_kit/widgets/browser/browser_window.dart';
 import 'package:lgroup_app_kit/services/agent/agent_settings.dart';
 import 'package:lgroup_app_kit/services/agent/satellite_paths.dart';
@@ -45,6 +48,8 @@ Future<void> _bootstrap(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
   AppLifecycleTracker.instance.attach();
   BrowserWindowLaunch.launcher = InAppBrowserWindowLauncher();
+  BrowserProviderChoice.chooser = InAppBrowserProviderChooser();
+  MediaProviderChoice.chooser = InAppMediaProviderChooser();
 
   // 日志先于一切初始化：读钥匙串、抢单实例锁都可能长时间卡住，
   // 一旦卡在这些步骤里，没有日志就等于没有任何排查线索。

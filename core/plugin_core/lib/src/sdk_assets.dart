@@ -124,7 +124,7 @@ Map<String, Object?> buildManifestSchema() {
       'minAppVersion': _stringSchema(pattern: r'^\d+\.\d+\.\d+$'),
       'kind': _stringSchema(
         values: <String>['ui', 'capability'],
-        description: '插件类型：ui 有界面，capability 无界面只提供动作；缺省 ui',
+        description: '插件类型：ui 有界面，capability 无界面只提供动作（可用 runtime+actions 实现动作或 provides 提供能力）；缺省 ui',
       ),
       'render': _stringSchema(
         values: <String>['declarative', 'script'],
@@ -190,6 +190,13 @@ Map<String, Object?> buildManifestSchema() {
         ),
         description: '宿主动作白名单；必须全部已注册',
       ),
+      'provides': _arraySchema(
+        _stringSchema(
+          values: kPluginProvidedActions.toList()..sort(),
+          maxLength: 64,
+        ),
+        description: '本插件作为能力提供者实现的宿主动作；同名动作必须在 actions 里实现，不能同时出现在 uses',
+      ),
       'permissions': _arraySchema(
         _stringSchema(values: kPluginPermissions.toList()..sort()),
       ),
@@ -205,6 +212,7 @@ Map<String, Object?> buildManifestSchema() {
           'panels': _arraySchema(_dashboardPanelSchema(), maxItems: 12),
         },
       ),
+      'fileOpeners': _arraySchema(_fileOpenerSchema(), maxItems: 12),
       'native': _objectSchema(
         required: <String>['kind', 'abiVersion', 'artifacts'],
         properties: <String, Object?>{
@@ -237,6 +245,24 @@ Map<String, Object?> buildManifestSchema() {
       ),
     },
   };
+}
+
+Map<String, Object?> _fileOpenerSchema() {
+  return _objectSchema(
+    required: <String>['id', 'label', 'extensions', 'action'],
+    properties: <String, Object?>{
+      'id': _stringSchema(pattern: r'^[a-z][a-z0-9_.]{0,63}$', maxLength: 64),
+      'label': _stringSchema(maxLength: 40),
+      'extensions': _arraySchema(
+        _stringSchema(
+          pattern: r'^[a-z0-9][a-z0-9+_-]{0,15}$',
+          description: '小写、不带点的文件后缀',
+        ),
+        maxItems: 64,
+      ),
+      'action': _stringSchema(maxLength: 64),
+    },
+  );
 }
 
 Map<String, Object?> _dashboardPanelSchema() {

@@ -67,17 +67,22 @@ Future<PluginPackageInfo> loadPluginPackage(
     );
   }
   final uiPath = manifest.uiPath;
-  if (manifest.isCapability) {
-    throw PluginPublishException(
-      '能力插件（kind=capability）暂不开放发布：等宿主组件与跨插件调用落地后再启用',
-      code: 'plugin_invalid',
-      exitCode: 8,
-    );
-  }
   PluginUiDocument? ui;
   Map<String, Object?> uiJson = const <String, Object?>{};
   var renderChecked = false;
-  if (manifest.isScriptUi) {
+  if (manifest.isCapability) {
+    final runtimePath = manifest.runtimePath;
+    if (runtimePath != null) {
+      final scriptFile = File(p.join(directory.path, runtimePath));
+      if (!await scriptFile.exists()) {
+        throw PluginPublishException(
+          '缺少脚本入口 $runtimePath',
+          code: 'plugin_invalid',
+          exitCode: 8,
+        );
+      }
+    }
+  } else if (manifest.isScriptUi) {
     final runtimePath = manifest.runtimePath;
     if (runtimePath == null) {
       throw PluginPublishException(

@@ -381,7 +381,7 @@ void main() {
     );
   });
 
-  test('kind=capability 的能力插件暂不开放安装', () async {
+  test('kind=capability 的能力插件可安装（含 browser.open 提供者）', () async {
     final data = _temp('capability_kind_data');
     final source = Directory(p.join(_temp('capability_kind_source').path, 'c'));
     await source.create(recursive: true);
@@ -393,24 +393,23 @@ void main() {
         'name': '能力插件',
         'version': '1.0.0',
         'kind': 'capability',
-        'uses': <Object?>['ui.close'],
+        'uses': <Object?>[],
+        'runtime': <String, Object?>{'entry': 'main.js'},
+        'actions': <String>['browser.open'],
+        'provides': <String>['browser.open'],
       }),
     );
-    final service = PluginInstallService(data);
-    await expectLater(
-      service.installFromDirectory(
-        source.path,
-        role: PluginRole.primary,
-        platformId: 'windows',
-      ),
-      throwsA(
-        isA<PluginInstallException>().having(
-          (error) => error.toString(),
-          'message',
-          contains('能力插件'),
-        ),
-      ),
+    await File(p.join(source.path, 'main.js')).writeAsString(
+      'globalThis.pluginActions = { "browser.open": async (p) => ({ state: { opened: true } }) };',
     );
+    final service = PluginInstallService(data);
+    final manifest = await service.installFromDirectory(
+      source.path,
+      role: PluginRole.primary,
+      platformId: 'windows',
+    );
+    expect(manifest.id, 'com.example.capability');
+    expect(manifest.provides, <String>['browser.open']);
   });
 
   test('原生 sidecar 校验通过并可安装', () async {

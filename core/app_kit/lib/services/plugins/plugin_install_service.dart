@@ -453,11 +453,6 @@ final class PluginInstallService {
     if (!manifest.compatibility.supports(role: role, platformId: platformId)) {
       throw const PluginInstallException('插件不支持当前终端或平台');
     }
-    if (manifest.isCapability) {
-      throw const PluginInstallException(
-        '能力插件（kind=capability）暂不开放安装：等宿主组件与跨插件调用落地后再启用',
-      );
-    }
     for (final action in manifest.uses) {
       if (!registry.supports(action)) {
         throw PluginInstallException('插件声明了未注册的动作：$action');

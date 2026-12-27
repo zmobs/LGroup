@@ -5,6 +5,10 @@ import 'package:lgroup_app_kit/services/components/browser_runtime_service.dart'
 import 'package:lgroup_app_kit/services/components/browser_url_policy.dart';
 import 'package:lgroup_app_kit/services/components/browser_window_service.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_capability_providers.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_host.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_package_assets.dart';
+import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:test/test.dart';
 
 final class _FakeLauncher implements BrowserWindowLauncher {
@@ -20,6 +24,24 @@ final class _FakeLauncher implements BrowserWindowLauncher {
   Future<bool> close(String pluginId) async {
     closedPluginId = pluginId;
     return true;
+  }
+}
+
+final class _FakeChooser implements BrowserProviderChooser {
+  _FakeChooser(this.selectedId);
+
+  final String? selectedId;
+  String? callerPluginId;
+  List<BrowserProviderOption> options = const <BrowserProviderOption>[];
+
+  @override
+  Future<String?> choose({
+    required String callerPluginId,
+    required List<BrowserProviderOption> providers,
+  }) async {
+    this.callerPluginId = callerPluginId;
+    options = providers;
+    return selectedId;
   }
 }
 
@@ -51,6 +73,45 @@ void main() {
     return BrowserRuntimeService(
       platform: 'windows',
       windowsVersionProbe: () async => '125.0.0',
+    );
+  }
+
+  BrowserRuntimeService unavailableRuntime() {
+    return BrowserRuntimeService(
+      platform: 'windows',
+      windowsVersionProbe: () async => '',
+    );
+  }
+
+  PluginCapabilityProvider providerOf(
+    String id,
+    String name, {
+    bool enabled = true,
+  }) {
+    final manifest = parsePluginManifest(<String, Object?>{
+      'schemaVersion': 1,
+      'apiVersion': 1,
+      'id': id,
+      'name': name,
+      'version': '1.0.0',
+      'uses': <Object?>[],
+      'kind': 'capability',
+      'runtime': <String, Object?>{'entry': 'main.js'},
+      'actions': <String>['browser.open'],
+      'provides': <String>['browser.open'],
+    }).value!;
+    final entry = PluginHostEntry(
+      manifest: manifest,
+      source: PluginEntrySource.installed,
+      assets: PluginPackageAssets.directory(temp),
+      scriptSource: 'globalThis.pluginActions = {};',
+      enabled: enabled,
+    );
+    return PluginCapabilityProvider(
+      pluginId: id,
+      name: name,
+      actionId: 'browser.open',
+      entry: entry,
     );
   }
 
@@ -240,4 +301,198 @@ void main() {
       expect(launcher.closedPluginId, 'com.dobuilder.demo');
     });
   });
+
+  group('浏览器能力提供者', () {
+    test('提供者注册表只挑已启用且实现了同名动作的插件', () {
+      final active = providerOf('com.example.browser_a', '浏览器 A');
+      final disabled = providerOf(
+        'com.example.browser_b',
+        '浏览器 B',
+        enabled: false,
+      );
+      final notImplementing = parserProvider('com.example.browser_c', '浏览器 C');
+      final registry = PluginCapabilityProviderRegistry(
+        entries: () => <PluginHostEntry>[
+          active.entry,
+          disabled.entry,
+          notImplementing.entry,
+        ],
+      );
+      final providers = registry.providersFor(
+        'browser.open',
+        excludePluginId: 'com.dobuilder.demo',
+      );
+      expect(providers.map((p) => p.pluginId), <String>[
+        'com.example.browser_a',
+      ]);
+      expect(
+        registry.providersFor(
+          'browser.open',
+          excludePluginId: 'com.example.browser_a',
+        ),
+        isEmpty,
+      );
+    });
+
+    test('只有插件提供者可用时自动路由，不打开内置浏览器', () async {
+      final provider = providerOf('com.example.browser_a', '浏览器 A');
+      final launcher = _FakeLauncher();
+      final calls = <Map<String, Object?>>[];
+      String? capturedCaller;
+      final handler = BrowserOpenHandler(
+        runtime: unavailableRuntime(),
+        launcher: launcher,
+        providerSource: (actionId, callerId) {
+          capturedCaller = callerId;
+          return actionId == 'browser.open'
+              ? <PluginCapabilityProvider>[provider]
+              : const <PluginCapabilityProvider>[];
+        },
+        providerInvoker: (selected, params) async {
+          calls.add(params);
+          return const PluginActionResult(
+            state: <String, Object?>{'engine': 'External'},
+          );
+        },
+      );
+      final result = await handler.invoke(
+        contextWith(const <String>{'component.browser'}),
+        <String, Object?>{'url': 'https://example.com/page', 'title': '示例'},
+      );
+      expect(capturedCaller, 'com.dobuilder.demo');
+      expect(result.ok, isTrue);
+      expect(result.state['opened'], isTrue);
+      expect(result.state['engine'], 'External');
+      expect(result.state['provider'], 'com.example.browser_a');
+      expect(result.state['url'], 'https://example.com/page');
+      expect(result.state['title'], '示例');
+      expect(calls.single, <String, Object?>{
+        'url': 'https://example.com/page',
+        'title': '示例',
+      });
+      expect(launcher.opened, isEmpty);
+    });
+
+    test('多个提供者时让用户选择，取消则不开任何浏览器', () async {
+      final a = providerOf('com.example.browser_a', '浏览器 A');
+      final b = providerOf('com.example.browser_b', '浏览器 B');
+      final launcher = _FakeLauncher();
+      final chooser = _FakeChooser('plugin:com.example.browser_b');
+      String? invokedProvider;
+      final handler = BrowserOpenHandler(
+        runtime: windowsRuntime(),
+        launcher: launcher,
+        chooser: chooser,
+        providerSource: (actionId, callerId) => <PluginCapabilityProvider>[
+          a,
+          b,
+        ],
+        providerInvoker: (selected, params) async {
+          invokedProvider = selected.pluginId;
+          return const PluginActionResult(state: <String, Object?>{});
+        },
+      );
+      final result = await handler.invoke(
+        contextWith(const <String>{'component.browser'}),
+        <String, Object?>{'url': 'https://example.com'},
+      );
+      expect(result.ok, isTrue);
+      expect(invokedProvider, 'com.example.browser_b');
+      expect(result.state['engine'], '浏览器 B');
+      expect(chooser.callerPluginId, 'com.dobuilder.demo');
+      expect(chooser.options.map((o) => o.id), <String>[
+        'plugin:com.example.browser_a',
+        'plugin:com.example.browser_b',
+        'builtin',
+      ]);
+      expect(launcher.opened, isEmpty);
+
+      final cancelHandler = BrowserOpenHandler(
+        runtime: windowsRuntime(),
+        launcher: launcher,
+        chooser: _FakeChooser(null),
+        providerSource: (actionId, callerId) => <PluginCapabilityProvider>[
+          a,
+          b,
+        ],
+        providerInvoker: (selected, params) async => fail('取消选择后不应调用提供者'),
+      );
+      final cancelled = await cancelHandler.invoke(
+        contextWith(const <String>{'component.browser'}),
+        <String, Object?>{'url': 'https://example.com'},
+      );
+      expect(cancelled.ok, isTrue);
+      expect(cancelled.state['opened'], isFalse);
+      expect(cancelled.state['cancelled'], isTrue);
+      expect(launcher.opened, isEmpty);
+    });
+
+    test('多提供者时选择内置浏览器走内置窗口', () async {
+      final provider = providerOf('com.example.browser_a', '浏览器 A');
+      final launcher = _FakeLauncher();
+      final handler = BrowserOpenHandler(
+        runtime: windowsRuntime(),
+        launcher: launcher,
+        chooser: _FakeChooser('builtin'),
+        providerSource: (actionId, callerId) => <PluginCapabilityProvider>[
+          provider,
+        ],
+        providerInvoker: (selected, params) async => fail('选择内置浏览器后不应调用提供者'),
+      );
+      final result = await handler.invoke(
+        contextWith(const <String>{'component.browser'}),
+        <String, Object?>{'url': 'https://example.com'},
+      );
+      expect(result.ok, isTrue);
+      expect(result.state['engine'], 'WebView2');
+      expect(launcher.opened, hasLength(1));
+    });
+
+    test('提供者失败时把失败结果原样返回', () async {
+      final provider = providerOf('com.example.browser_a', '浏览器 A');
+      final handler = BrowserOpenHandler(
+        runtime: unavailableRuntime(),
+        launcher: _FakeLauncher(),
+        providerSource: (actionId, callerId) => <PluginCapabilityProvider>[
+          provider,
+        ],
+        providerInvoker: (selected, params) async =>
+            const PluginActionResult.failure('打不开', code: 'provider_error'),
+      );
+      final result = await handler.invoke(
+        contextWith(const <String>{'component.browser'}),
+        <String, Object?>{'url': 'https://example.com'},
+      );
+      expect(result.ok, isFalse);
+      expect(result.code, 'provider_error');
+      expect(result.message, '打不开');
+    });
+  });
+}
+
+PluginCapabilityProvider parserProvider(String id, String name) {
+  final manifest = parsePluginManifest(<String, Object?>{
+    'schemaVersion': 1,
+    'apiVersion': 1,
+    'id': id,
+    'name': name,
+    'version': '1.0.0',
+    'uses': <Object?>[],
+    'kind': 'capability',
+    'runtime': <String, Object?>{'entry': 'main.js'},
+    'actions': <String>['other.action'],
+    'provides': <String>[],
+  }).value!;
+  final entry = PluginHostEntry(
+    manifest: manifest,
+    source: PluginEntrySource.installed,
+    assets: PluginPackageAssets.directory(Directory.systemTemp),
+    scriptSource: 'globalThis.pluginActions = {};',
+  );
+  return PluginCapabilityProvider(
+    pluginId: id,
+    name: name,
+    actionId: 'browser.open',
+    entry: entry,
+  );
 }

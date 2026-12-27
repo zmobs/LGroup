@@ -6,8 +6,10 @@ import 'package:lgroup_app_core/app_core.dart';
 
 import '../apps/app_catalog_store.dart';
 import '../plugins/plugin_action.dart';
+import '../plugins/plugin_capability_providers.dart';
 import 'host_component_service.dart';
 import 'media_process.dart';
+import 'media_provider_service.dart';
 
 /// ffmpeg 组件的稳定 id（与应用目录里的定义 id 一致）。
 const String kFfmpegComponentId = 'ffmpeg';
@@ -173,6 +175,62 @@ final class MediaComponentLocator {
   }
 }
 
+typedef MediaProviderInvoker = Future<PluginActionResult> Function(
+  PluginCapabilityProvider provider,
+  String actionId,
+  Map<String, Object?> params,
+);
+
+/// 选中的不是内置组件提供者时执行插件提供者；返回 null 表示继续走内置实现。
+Future<PluginActionResult?> _routeToPluginProvider({
+  required String actionId,
+  required PluginInvocationContext context,
+  required Map<String, Object?> params,
+  required MediaProviderChooser? chooser,
+  required List<PluginCapabilityProvider> Function(String, String)?
+  providerSource,
+  required MediaProviderInvoker? providerInvoker,
+}) async {
+  final pick = await pickMediaProvider(
+    actionId: actionId,
+    context: context,
+    chooser: chooser,
+    providerSource: providerSource,
+  );
+  final failure = pick.failure;
+  if (failure != null) {
+    return failure;
+  }
+  if (pick.cancelled) {
+    return const PluginActionResult(
+      state: <String, Object?>{'cancelled': true, 'done': true},
+    );
+  }
+  final provider = pick.provider;
+  if (provider == null) {
+    return null;
+  }
+  return invokeMediaProvider(
+    provider: provider,
+    actionId: actionId,
+    params: params,
+    context: context,
+    invoker: providerInvoker,
+  );
+}
+
+List<PluginCapabilityProvider> _mediaProviders(
+  String actionId,
+  String callerPluginId,
+  List<PluginCapabilityProvider> Function(String, String)? providerSource,
+) {
+  return providerSource?.call(actionId, callerPluginId) ??
+      kMediaProviderRegistry.providersFor(
+        actionId,
+        excludePluginId: callerPluginId,
+      );
+}
+
 PluginActionResult _componentMissing() {
   return const PluginActionResult.failure(
     'ffmpeg 组件尚未安装：请先在「应用 → 可选组件」安装',
@@ -189,9 +247,17 @@ PluginActionResult _permissionDenied() {
 
 /// `media.ffmpeg.status`
 final class MediaFfmpegStatusHandler implements PluginActionHandler {
-  MediaFfmpegStatusHandler([this.locator = const MediaComponentLocator()]);
+  MediaFfmpegStatusHandler({
+    this.locator = const MediaComponentLocator(),
+    this.chooser,
+    this.providerSource,
+    this.providerInvoker,
+  });
 
   final MediaComponentLocator locator;
+  final MediaProviderChooser? chooser;
+  final List<PluginCapabilityProvider> Function(String, String)? providerSource;
+  final MediaProviderInvoker? providerInvoker;
 
   @override
   String get id => 'media.ffmpeg.status';
@@ -203,6 +269,17 @@ final class MediaFfmpegStatusHandler implements PluginActionHandler {
   ) async {
     if (!context.hasPermission(_mediaPermission)) {
       return _permissionDenied();
+    }
+    final routed = await _routeToPluginProvider(
+      actionId: id,
+      context: context,
+      params: params,
+      chooser: chooser,
+      providerSource: providerSource,
+      providerInvoker: providerInvoker,
+    );
+    if (routed != null) {
+      return routed;
     }
     final status = locator.status();
     if (status == null) {
@@ -228,9 +305,17 @@ final class MediaFfmpegStatusHandler implements PluginActionHandler {
 /// `media.ffmpeg.install`
 final class MediaFfmpegInstallHandler
     implements PluginActionHandler, PluginActionTimeoutAware {
-  MediaFfmpegInstallHandler([this.locator = const MediaComponentLocator()]);
+  MediaFfmpegInstallHandler({
+    this.locator = const MediaComponentLocator(),
+    this.chooser,
+    this.providerSource,
+    this.providerInvoker,
+  });
 
   final MediaComponentLocator locator;
+  final MediaProviderChooser? chooser;
+  final List<PluginCapabilityProvider> Function(String, String)? providerSource;
+  final MediaProviderInvoker? providerInvoker;
 
   @override
   String get id => 'media.ffmpeg.install';
@@ -245,6 +330,17 @@ final class MediaFfmpegInstallHandler
   ) async {
     if (!context.hasPermission(_mediaPermission)) {
       return _permissionDenied();
+    }
+    final routed = await _routeToPluginProvider(
+      actionId: id,
+      context: context,
+      params: params,
+      chooser: chooser,
+      providerSource: providerSource,
+      providerInvoker: providerInvoker,
+    );
+    if (routed != null) {
+      return routed;
     }
     final definition = locator.definition();
     final service = locator.service();
@@ -290,10 +386,16 @@ final class MediaProbeHandler
   MediaProbeHandler({
     this.locator = const MediaComponentLocator(),
     this.starter = startMediaProcess,
+    this.chooser,
+    this.providerSource,
+    this.providerInvoker,
   });
 
   final MediaComponentLocator locator;
   final MediaProcessStarter starter;
+  final MediaProviderChooser? chooser;
+  final List<PluginCapabilityProvider> Function(String, String)? providerSource;
+  final MediaProviderInvoker? providerInvoker;
 
   @override
   String get id => 'media.probe';
@@ -323,6 +425,17 @@ final class MediaProbeHandler
         '输入文件不存在或不是绝对路径',
         code: 'invalid_input',
       );
+    }
+    final routed = await _routeToPluginProvider(
+      actionId: id,
+      context: context,
+      params: <String, Object?>{'input': input.path},
+      chooser: chooser,
+      providerSource: providerSource,
+      providerInvoker: providerInvoker,
+    );
+    if (routed != null) {
+      return routed;
     }
     final probe = locator.ffprobe();
     if (probe == null) {
@@ -390,11 +503,17 @@ final class MediaTranscodeStartHandler
     this.locator = const MediaComponentLocator(),
     this.jobs,
     this.starter = startMediaProcess,
+    this.chooser,
+    this.providerSource,
+    this.providerInvoker,
   });
 
   final MediaComponentLocator locator;
   final MediaTranscodeJobs? jobs;
   final MediaProcessStarter starter;
+  final MediaProviderChooser? chooser;
+  final List<PluginCapabilityProvider> Function(String, String)? providerSource;
+  final MediaProviderInvoker? providerInvoker;
 
   MediaTranscodeJobs get _jobs => jobs ?? MediaTranscodeJobsRegistry.instance;
 
@@ -430,6 +549,43 @@ final class MediaTranscodeStartHandler
         '输出目录不存在',
         code: 'invalid_output',
       );
+    }
+
+    final pick = await pickMediaProvider(
+      actionId: id,
+      context: context,
+      chooser: chooser,
+      providerSource: providerSource,
+    );
+    final pickFailure = pick.failure;
+    if (pickFailure != null) {
+      return pickFailure;
+    }
+    if (pick.cancelled) {
+      return const PluginActionResult(
+        state: <String, Object?>{'cancelled': true, 'done': true},
+      );
+    }
+    final selectedProvider = pick.provider;
+    if (selectedProvider != null) {
+      final result = await invokeMediaProvider(
+        provider: selectedProvider,
+        actionId: id,
+        params: request.toParams(),
+        context: context,
+        invoker: providerInvoker,
+      );
+      if (result.ok) {
+        final rawJobId = result.state['transcodeJobId'];
+        if (rawJobId is String && rawJobId.trim().isNotEmpty) {
+          // 提供者自己持有 job；记下它，后续 status/cancel 回到同一提供者。
+          MediaTranscodeProviderBindings.bind(
+            rawJobId.trim(),
+            selectedProvider.pluginId,
+          );
+        }
+      }
+      return result;
     }
 
     final ffmpeg = locator.ffmpeg();
@@ -651,11 +807,43 @@ final class MediaTranscodeStartHandler
   }
 }
 
+PluginCapabilityProvider? _boundProviderFor({
+  required String actionId,
+  required String jobId,
+  required PluginInvocationContext context,
+  List<PluginCapabilityProvider> Function(String, String)? providerSource,
+}) {
+  final boundPluginId = MediaTranscodeProviderBindings.providerPluginIdOf(
+    jobId,
+  );
+  if (boundPluginId == null) {
+    return null;
+  }
+  for (final action in <String>[actionId, 'media.transcode.start']) {
+    for (final provider in _mediaProviders(
+      action,
+      context.pluginId,
+      providerSource,
+    )) {
+      if (provider.pluginId == boundPluginId) {
+        return provider;
+      }
+    }
+  }
+  return null;
+}
+
 /// `media.transcode.status`
 final class MediaTranscodeStatusHandler implements PluginActionHandler {
-  MediaTranscodeStatusHandler({this.jobs});
+  MediaTranscodeStatusHandler({
+    this.jobs,
+    this.providerSource,
+    this.providerInvoker,
+  });
 
   final MediaTranscodeJobs? jobs;
+  final List<PluginCapabilityProvider> Function(String, String)? providerSource;
+  final MediaProviderInvoker? providerInvoker;
 
   MediaTranscodeJobs get _jobs => jobs ?? MediaTranscodeJobsRegistry.instance;
 
@@ -671,6 +859,32 @@ final class MediaTranscodeStatusHandler implements PluginActionHandler {
       return _permissionDenied();
     }
     final jobId = params['jobId'];
+    if (jobId is String) {
+      final boundPluginId = MediaTranscodeProviderBindings.providerPluginIdOf(
+        jobId,
+      );
+      if (boundPluginId != null) {
+        final provider = _boundProviderFor(
+          actionId: id,
+          jobId: jobId,
+          context: context,
+          providerSource: providerSource,
+        );
+        if (provider == null) {
+          return const PluginActionResult.failure(
+            '启动该任务的媒体提供者已不可用',
+            code: 'provider_unavailable',
+          );
+        }
+        return invokeMediaProvider(
+          provider: provider,
+          actionId: id,
+          params: <String, Object?>{'jobId': jobId},
+          context: context,
+          invoker: providerInvoker,
+        );
+      }
+    }
     final job = jobId is String ? _jobs.find(jobId) : null;
     if (job == null) {
       return const PluginActionResult(
@@ -683,9 +897,15 @@ final class MediaTranscodeStatusHandler implements PluginActionHandler {
 
 /// `media.transcode.cancel`
 final class MediaTranscodeCancelHandler implements PluginActionHandler {
-  MediaTranscodeCancelHandler({this.jobs});
+  MediaTranscodeCancelHandler({
+    this.jobs,
+    this.providerSource,
+    this.providerInvoker,
+  });
 
   final MediaTranscodeJobs? jobs;
+  final List<PluginCapabilityProvider> Function(String, String)? providerSource;
+  final MediaProviderInvoker? providerInvoker;
 
   MediaTranscodeJobs get _jobs => jobs ?? MediaTranscodeJobsRegistry.instance;
 
@@ -701,6 +921,32 @@ final class MediaTranscodeCancelHandler implements PluginActionHandler {
       return _permissionDenied();
     }
     final jobId = params['jobId'];
+    if (jobId is String) {
+      final boundPluginId = MediaTranscodeProviderBindings.providerPluginIdOf(
+        jobId,
+      );
+      if (boundPluginId != null) {
+        final provider = _boundProviderFor(
+          actionId: id,
+          jobId: jobId,
+          context: context,
+          providerSource: providerSource,
+        );
+        if (provider == null) {
+          return const PluginActionResult.failure(
+            '启动该任务的媒体提供者已不可用',
+            code: 'provider_unavailable',
+          );
+        }
+        return invokeMediaProvider(
+          provider: provider,
+          actionId: id,
+          params: <String, Object?>{'jobId': jobId},
+          context: context,
+          invoker: providerInvoker,
+        );
+      }
+    }
     final cancelled = jobId is String && _jobs.cancel(jobId);
     return PluginActionResult(state: <String, Object?>{'cancelled': cancelled});
   }
