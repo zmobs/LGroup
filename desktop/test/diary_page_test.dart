@@ -24,6 +24,7 @@ import 'package:lgroup_app_kit/widgets/diary_attachment_image.dart';
 import 'package:lgroup_app_kit/widgets/diary_side_panel.dart';
 import 'package:lgroup_app_kit/widgets/diary_special_footer.dart';
 import 'package:lgroup_app_kit/widgets/month_calendar.dart';
+import 'package:lgroup_app_kit/widgets/pane_viewport.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -153,8 +154,9 @@ Future<void> _pumpDiary(
   WidgetTester tester,
   DiaryRepository repository, {
   DiaryReminderService? reminders,
+  double width = 1440,
 }) async {
-  tester.view.physicalSize = const Size(1440, 1000);
+  tester.view.physicalSize = Size(width, 1000);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
@@ -169,7 +171,7 @@ Future<void> _pumpDiary(
   await tester.pumpWidget(
     MaterialApp(
       theme: buildAppTheme(Brightness.light),
-      home: Scaffold(body: page),
+      home: Scaffold(body: PaneViewport(child: page)),
     ),
   );
   await _settleAsync(tester);
@@ -267,6 +269,20 @@ void main() {
     await _pumpDiary(tester, repository);
 
     expect(find.text('# 今天\n\n已经写好的内容'), findsOneWidget);
+  });
+
+  testWidgets('窄栏（副屏）隐藏右侧面板，改由顶栏按钮打开弹层', (tester) async {
+    final dateKey = formatDateKey(DateTime.now());
+    repository.entries[dateKey] = '# 窄栏';
+
+    await _pumpDiary(tester, repository, width: 380);
+
+    expect(find.byType(MonthCalendar), findsNothing);
+    expect(find.byTooltip('展开功能面板'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('展开功能面板'));
+    await tester.pumpAndSettle();
+    expect(find.byType(MonthCalendar), findsOneWidget);
   });
 
   testWidgets('keeps unsaved text and the current date when saving fails', (

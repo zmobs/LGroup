@@ -49,6 +49,7 @@ import 'package:lgroup_app_kit/widgets/diary_preview.dart';
 import 'package:lgroup_app_kit/widgets/diary_calendar_controller.dart';
 import 'package:lgroup_app_kit/widgets/diary_side_panel.dart';
 import 'package:lgroup_app_kit/widgets/diary_toolbar_action_button.dart';
+import 'package:lgroup_app_kit/widgets/pane_viewport.dart';
 import 'package:lgroup_app_kit/widgets/diary_segment_edit_dialog.dart';
 import 'package:lgroup_app_kit/widgets/diary_topic_edit_dialog.dart';
 import 'package:lgroup_app_kit/widgets/diary_special_footer.dart';
@@ -2001,11 +2002,63 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
   }
 
   void _toggleSidePanel() {
+    if (!mounted) {
+      return;
+    }
+    if (PaneViewport.metricsOf(context).isCompact) {
+      unawaited(_openSidePanelSheet(dateOnly(DateTime.now())));
+      return;
+    }
     setState(() => _showSidePanel = !_showSidePanel);
     unawaited(
       _metaDatabase
           .writeMeta(_sidePanelVisibleKey, _showSidePanel ? '1' : '0')
           .catchError((Object _) {}),
+    );
+  }
+
+  /// 窄栏（副屏）下日历/引用面板改为底部弹层，不再与编辑器并排挤占宽度。
+  Future<void> _openSidePanelSheet(DateTime today) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        final height = MediaQuery.sizeOf(sheetContext).height * 0.78;
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.md,
+            0,
+            AppSpacing.md,
+            AppSpacing.md,
+          ),
+          child: SizedBox(height: height, child: _buildSidePanel(today)),
+        );
+      },
+    );
+  }
+
+  Widget _buildSidePanel(DateTime today) {
+    return DiarySidePanel(
+      month: _visibleMonth,
+      selectedDate: _selectedDate,
+      today: today,
+      entryDates: _entryDates,
+      reminderDates: widget.reminders?.reminderDates ?? const {},
+      busy: _fileBusy,
+      loading: _loading,
+      onGoToday: _goToday,
+      onSelectDate: (date) => unawaited(_selectDate(date)),
+      onPreviousMonth: () => _changeMonth(-1),
+      onNextMonth: () => _changeMonth(1),
+      onAddFiles: () => unawaited(_addFiles()),
+      libraryReferences: _libraryReferences,
+      onOpenLibraryReference: (reference) =>
+          unawaited(_openMarkdownLink(reference.target)),
+      onRemoveLibraryReference: (reference) =>
+          unawaited(_removeLibraryReference(reference)),
+      onPickFromLibrary: () => unawaited(_pickLibraryReferences()),
     );
   }
 
@@ -2073,13 +2126,16 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
         (_) => _syncCalendarController(today),
       );
     }
+    final metrics = PaneViewport.metricsOf(context);
+    final compact = metrics.isCompact;
+    final horizontal = metrics.pageHorizontalInset;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.page,
-        AppSpacing.md,
-        AppSpacing.page,
-        AppSpacing.xxl,
+      padding: EdgeInsets.fromLTRB(
+        horizontal,
+        compact ? AppSpacing.sm : AppSpacing.md,
+        horizontal,
+        compact ? AppSpacing.lg : AppSpacing.xxl,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2094,42 +2150,13 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
                   curve: Curves.easeInOut,
                   alignment: Alignment.centerRight,
                   clipBehavior: Clip.antiAlias,
-                  child: !_calendarExternal && _showSidePanel
+                  child: !_calendarExternal && _showSidePanel && !compact
                       ? Row(
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             const SizedBox(width: AppSpacing.md),
-                            SizedBox(
-                              width: 360,
-                              child: DiarySidePanel(
-                                month: _visibleMonth,
-                                selectedDate: _selectedDate,
-                                today: today,
-                                entryDates: _entryDates,
-                                reminderDates:
-                                    widget.reminders?.reminderDates ?? const {},
-                                busy: _fileBusy,
-                                loading: _loading,
-                                onGoToday: _goToday,
-                                onSelectDate: (date) =>
-                                    unawaited(_selectDate(date)),
-                                onPreviousMonth: () => _changeMonth(-1),
-                                onNextMonth: () => _changeMonth(1),
-                                onAddFiles: () => unawaited(_addFiles()),
-                                libraryReferences: _libraryReferences,
-                                onOpenLibraryReference: (reference) =>
-                                    unawaited(
-                                      _openMarkdownLink(reference.target),
-                                    ),
-                                onRemoveLibraryReference: (reference) =>
-                                    unawaited(
-                                      _removeLibraryReference(reference),
-                                    ),
-                                onPickFromLibrary: () =>
-                                    unawaited(_pickLibraryReferences()),
-                              ),
-                            ),
+                            SizedBox(width: 360, child: _buildSidePanel(today)),
                           ],
                         )
                       : const SizedBox.shrink(),
@@ -2143,6 +2170,7 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
   }
 
   Widget _buildEditorTopBar() {
+    final compact = PaneViewport.metricsOf(context).isCompact;
     return SizedBox(
       width: double.infinity,
       child: DiaryEditorToolbar(
@@ -2190,7 +2218,7 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
         onInsertJson: _mode == DiaryEditorMode.preview
             ? null
             : () => _editorController.insertJsonBlock(),
-        sidePanelVisible: _showSidePanel,
+        sidePanelVisible: compact ? false : _showSidePanel,
         onToggleSidePanel: _calendarExternal ? null : _toggleSidePanel,
       ),
     );
