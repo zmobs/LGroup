@@ -530,3 +530,11 @@ Flutter 的「提醒」（内核仍叫提醒中心）只是它的一个客户端
   - 构建：`flutter build windows --release`。根包 `analysis_options.yaml` 已排除
     `manage_console/**`。
   - 旧 `admin_console/` 暂留，确认管理台账号分区可用后删除（P7，见方案文档）。
+
+## CLI 优先（主终端 lgctl）
+
+- 主终端定位 CLI 优先：统一入口 `lgctl`（纯 Dart 包 `core/ctl_core`，构建脚本 `scripts/build_ctl_cli.ps1`→`dist/lgctl/lgctl.exe`），通过主程序内本机回环控制端点（`<数据目录>/ctl/endpoint.json`，`127.0.0.1` + 每会话 Bearer 令牌）访问运行中的 primary 进程；`main_agent.dart` 不启动控制端点。
+- 控制端点与命令注册表在 `core/app_kit/lib/services/ctl/`：`PrimaryCtlService`（生命周期 / rebind）、`PrimaryCtlServer`（`/v1/health` `/v1/catalog` `/v1/invoke`）、`CtlCommandRegistry`（参数 schema 校验、`read/write/destructive` 确认、`--yes/--force`、解锁/登录前置、审计写入 `<数据目录>/ctl/audit.log` 且 secret 参数脱敏）、`debug_ctl_commands.dart`、`data_ctl_commands.dart`（P1 数据域）。装配在 `lib/main.dart`（长生命周期服务）与 `lib/app.dart`（日记/解锁前置提供者）。
+- 命令通过提供者闭包取当前服务实例，禁止直接读写 SQLite/JSON 绕过运行中主程序；切换数据目录时 `PrimaryCtlService.instance.rebind(paths)`。新增 UI 功能要同步补 CLI 命令，并按 `doc/cli-first.md` §7 流程更新 `core/app_kit/test/ctl_coverage_test.dart` 的分区→域映射与文档表。
+- 调试能力：`lgctl status` / `lgctl doctor` / `lgctl logs`（离线读 `dobuilder.log` 与轮转历史，支持级别/tag/时间/关键字/follow/JSON）/ `lgctl audit` / `lgctl catalog`；退出码 0/1/2/3/4/5/64；错误码与协议真源在 `core/ctl_core`。完整约定见 `doc/cli-first.md`。
+- 门禁：`cd core/ctl_core && dart pub get && dart format --output=none --set-exit-if-changed . && dart analyze && dart test`（CI 包矩阵已含 `ctl_core`，`tool/check.ps1` 同步）；app_kit 的 `test/ctl_server_test.dart` / `ctl_coverage_test.dart` / `ctl_data_commands_test.dart`。

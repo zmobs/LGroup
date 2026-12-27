@@ -3,6 +3,8 @@ import 'dart:io';
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:lgroup_chat_core/lgroup_chat_core.dart' show ChatClientInfo;
+import 'package:lgroup_app_kit/services/ctl/ctl_command_registry.dart'
+    show CtlCommand;
 import 'package:lgroup_module_core/lgroup_module_core.dart'
     show ReminderRuleRepository;
 import 'package:lgroup_reminder_core/lgroup_reminder_core.dart' as core;
@@ -43,6 +45,7 @@ import 'package:lgroup_app_kit/modules/dashboard/application/reminder_service.da
 import 'package:lgroup_app_kit/modules/dashboard/domain/reminder_delivery_mapping.dart';
 import 'package:lgroup_app_kit/modules/dashboard/data/attention_rule_store.dart';
 import 'package:lgroup_app_kit/modules/dashboard/data/reminder_preferences_store.dart';
+import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
 import 'package:lgroup_app_kit/modules/task/scheduler/task_scheduler.dart';
 import 'package:lgroup_app_kit/services/automation/task_scheduler.dart';
 import 'package:lgroup_app_kit/services/backup/auto_backup_scheduler.dart';
@@ -83,6 +86,9 @@ import 'package:lgroup_app_kit/services/file_open_registry.dart';
 import 'package:lgroup_app_kit/services/reminder_core_migration.dart';
 import 'package:lgroup_app_kit/services/reminder_inbox.dart';
 import 'package:lgroup_app_kit/services/reminder_sound_service.dart';
+import 'package:lgroup_app_kit/services/ctl/data_ctl_commands.dart';
+import 'package:lgroup_app_kit/services/ctl/debug_ctl_commands.dart';
+import 'package:lgroup_app_kit/services/ctl/primary_ctl_service.dart';
 import 'package:lgroup_app_kit/services/single_instance_service.dart';
 import 'package:lgroup_app_kit/services/startup_service.dart';
 import 'package:lgroup_app_kit/services/tray_service.dart';
@@ -478,6 +484,7 @@ Future<void> _bootstrap(List<String> args) async {
     try {
       await remoteBotAgent.stop();
       await AppLogger.instance.init(newPaths.dataDirectory);
+      await PrimaryCtlService.instance.rebind(newPaths.dataDirectory);
       await LlmTraceStore.instance.init(newPaths.dataDirectory);
       await BotCapabilitySettings.instance.init(newPaths.dataDirectory);
       await BotWritePolicy.instance.init(newPaths.dataDirectory);
@@ -668,6 +675,42 @@ Future<void> _bootstrap(List<String> args) async {
   attentionDelivery.addListener(syncTrayAttention);
   reminders.addListener(syncTrayAttention);
   syncTrayAttention();
+
+  final ctl = PrimaryCtlService.instance;
+  try {
+    ctl.registry.registerAll(
+      buildDebugCtlCommands(
+        DebugCtlSources(
+          appVersion: AppInfo.versionLabel,
+          statusExtra: () => <String, Object?>{
+            'pid': pid,
+            'ctlPort': ctl.port,
+            'reminders': <String, Object?>{
+              'unconfirmedCount': reminders.unconfirmedCount,
+            },
+            'dataQueryDomains': dataQueryRegistry.domains().toList(),
+          },
+        ),
+      ),
+    );
+    ctl.registry.registerAll(<CtlCommand>[
+      ...buildReminderCtlCommands(() => reminders),
+      ...buildTaskCtlCommands(() => TaskCenterService.instance),
+      ...buildBackupCtlCommands(() => autoBackup.backupService),
+      ...buildSettingsCtlCommands(),
+    ]);
+    await ctl.start(
+      dataDirectory: paths.dataDirectory,
+      appVersion: AppInfo.versionLabel,
+    );
+  } on Object catch (error, stackTrace) {
+    AppLogger.instance.warn(
+      'Ctl',
+      '启动本机 CLI 控制端点失败，在线命令不可用',
+      error: error,
+      stackTrace: stackTrace,
+    );
+  }
 
   runApp(
     LGroupApp(

@@ -1,0 +1,15 @@
+name: lgroup_ctl_core
+description: "LGroup 主终端统一 CLI 内核（纯 Dart）：本机控制端点协议、客户端、日志读取与 lgctl。"
+publish_to: none
+version: 0.1.0
+
+# 纯 Dart：不 import Flutter、不读主力端数据层。
+# 主终端用它提供本机控制端点，`lgctl` CLI 也直接复用它。
+environment:
+  sdk: ^3.13.4
+
+dependencies:
+  path: ^1.9.1
+
+dev_dependencies:
+  test: ^1.31.0

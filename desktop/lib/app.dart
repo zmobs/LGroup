@@ -41,6 +41,8 @@ import 'screens/primary_standby_banner.dart';
 import 'screens/vault_unlock_dialog.dart';
 
 import 'package:lgroup_app_kit/services/chat/account_controller.dart';
+import 'package:lgroup_app_kit/services/ctl/data_ctl_commands.dart';
+import 'package:lgroup_app_kit/services/ctl/primary_ctl_service.dart';
 import 'package:lgroup_app_kit/services/chat/chat_service.dart';
 import 'package:lgroup_app_kit/services/audio_playback_service.dart';
 import 'package:lgroup_app_kit/services/library_service.dart';
@@ -232,6 +234,37 @@ class _LGroupAppState extends State<LGroupApp> {
     _appCatalog.addListener(_handleAppCatalogChanged);
     unawaited(_account.load());
     unawaited(_appCatalog.load());
+    final ctl = PrimaryCtlService.instance;
+    ctl.setPreconditions(
+      vaultUnlocked: () => _isUnlocked,
+      accountLoggedIn: () => _account.signedIn,
+    );
+    if (!ctl.registry.contains('diary.list')) {
+      try {
+        ctl.registry.registerAll(
+          buildDiaryCtlCommands(() => _diaryRepository, _ctlDiaryMeta),
+        );
+      } on Object catch (error, stackTrace) {
+        AppLogger.instance.warn(
+          'Ctl',
+          '注册日记 CLI 命令失败',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }
+  }
+
+  DiaryMetaDatabase? _ctlDiaryMetaCache;
+  String? _ctlDiaryMetaPath;
+
+  DiaryMetaDatabase _ctlDiaryMeta() {
+    final directory = _paths.diaryDirectory;
+    if (_ctlDiaryMetaCache == null || _ctlDiaryMetaPath != directory.path) {
+      _ctlDiaryMetaCache = DiaryMetaDatabase(directory);
+      _ctlDiaryMetaPath = directory.path;
+    }
+    return _ctlDiaryMetaCache!;
   }
 
   @override

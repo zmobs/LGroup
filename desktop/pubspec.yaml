@@ -35,6 +35,8 @@ dependencies:
   # 主终端界面与分身 UI 共用；lib/ 只保留入口、screens 与组合根。
   lgroup_app_kit:
     path: ../core/app_kit
+  lgroup_ctl_core:
+    path: ../core/ctl_core
 
   # 控制面契约（纯 Dart）：实例目录约定、控制面客户端与 Windows toast 脚本。
   # 执行侧在独立仓库 lg-agent-worker，这里只保留线协议客户端。

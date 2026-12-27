@@ -80,6 +80,8 @@
 | [stand-in-design.md](./stand-in-design.md) | 替身（主终端临时控制面）：限时控制权租约、一次性码、`role=proxy` 连接、自带模型解析、Web 优先与安全边界 | 历史设计：已被 [multi-primary-terminal-plan.md](./multi-primary-terminal-plan.md) 的多主终端方案替代，替身入口与网页已下线 |
 | [deskflow-lan-kvm-plan.md](./deskflow-lan-kvm-plan.md) | 局域网键鼠共享（Deskflow）：分身网格「被控」复选框单点控制、配置模板、契约与历史实施记录 | 2026-12-24 简化收敛已实施（旧面板/分身侧开关/主控被控菜单均已下线）；headless 无法预置 TLS 指纹，生成配置默认 `tlsEnabled=false` |
 
+| [cli-first.md](./cli-first.md) | 主终端 CLI 优先：审查结论、本机控制端点与命令注册表、`lgctl` 协议/安全/退出码、日志与自检调试命令、域覆盖矩阵与补齐流程 | 现行（P0+P1 首版已实施，P2/P3 待接入） |
+
 ## 约定
 
 - 文档只记录**结论与约束**，实现细节以代码为准；行号引用过期时以代码为准重新核对。

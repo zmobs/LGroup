@@ -51,6 +51,8 @@ dependencies:
   # 分身执行内核（纯 Dart）：能力契约、任务帧与连接，worker 与桌面分身模式共用。
   lgroup_runtime_core:
     path: ../runtime_core
+  lgroup_ctl_core:
+    path: ../ctl_core
 
   sqflite_common_ffi: ^2.4.5
   path_provider: ^2.1.6
