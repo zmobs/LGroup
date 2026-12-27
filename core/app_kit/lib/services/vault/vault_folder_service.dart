@@ -37,6 +37,15 @@ class VaultFolderService extends ChangeNotifier {
 
   List<VaultFolder> get folders => List<VaultFolder>.unmodifiable(_folders);
 
+  VaultFolder? folderById(String id) {
+    for (final folder in _folders) {
+      if (folder.id == id) {
+        return folder;
+      }
+    }
+    return null;
+  }
+
   bool get isMounted => _mounted.isNotEmpty;
 
   int fileCountFor(String id) => _mounted[id]?.files.length ?? 0;
@@ -186,6 +195,172 @@ class VaultFolderService extends ChangeNotifier {
       await _deleteDirectoryQuietly(folderDirectory);
       rethrow;
     }
+  }
+
+  /// 新建空文件夹凭据（不依赖临时源目录）。
+  Future<VaultFolder> createFolder(String name) async {
+    final displayName = name.trim();
+    if (displayName.isEmpty) {
+      throw ArgumentError.value(name, 'name', '文件夹凭据名称不能为空');
+    }
+    final slug = _allocateSlug(displayName);
+    final folder = VaultFolder(
+      id: VaultFolder.newId(),
+      salt: VaultFolder.newSalt(),
+      createdAt: DateTime.now(),
+      name: displayName,
+      slug: slug,
+    );
+    final workspace = _workspaceDirectory(folder.id);
+    final folderDirectory = _folderDirectory(folder.id);
+    try {
+      await workspace.create(recursive: true);
+      final sync = await _createSync(folder);
+      await sync.mount();
+      await sync.setIdentity(name: displayName, slug: slug);
+      await _publishWorkspace(folder.id, displayName, slug);
+      await AgentDoc.writeTo(
+        workspace,
+        displayName,
+        aliasPath: _aliases[folder.id],
+      );
+      await sync.syncNow(force: true);
+      sync.start();
+      _mounted[folder.id] = sync;
+      _folders.add(folder);
+      await _repository.save(_folders);
+      AppLogger.instance.info(
+        'VaultFolder',
+        '已新建文件夹凭据 $displayName（${folder.id}）',
+      );
+      notifyListeners();
+      return folder;
+    } catch (error) {
+      final sync = _mounted.remove(folder.id);
+      sync?.dispose();
+      await _removeAlias(folder.id);
+      await _deleteDirectoryQuietly(workspace);
+      await _deleteDirectoryQuietly(folderDirectory);
+      rethrow;
+    }
+  }
+
+  List<String> _safeRelativeSegments(String relativePath) {
+    final raw = relativePath.trim().replaceAll('\\', '/');
+    if (raw.isEmpty ||
+        raw.startsWith('/') ||
+        RegExp(r'^[A-Za-z]:').hasMatch(raw)) {
+      throw ArgumentError.value(relativePath, 'relativePath', '必须是相对文件夹路径');
+    }
+    final segments = raw
+        .split('/')
+        .where((segment) => segment.isNotEmpty)
+        .toList();
+    if (segments.isEmpty) {
+      throw ArgumentError.value(relativePath, 'relativePath', '路径不能为空');
+    }
+    for (final segment in segments) {
+      if (segment == '.' || segment == '..') {
+        throw ArgumentError.value(
+          relativePath,
+          'relativePath',
+          '路径不能包含 . 或 ..',
+        );
+      }
+    }
+    if (segments.length == 1 &&
+        VaultFolderSync.appManagedFiles.contains(segments.first)) {
+      throw ArgumentError.value(relativePath, 'relativePath', '不能覆盖应用管理的说明文件');
+    }
+    return segments;
+  }
+
+  /// 往文件夹凭据写入单个文件：复制进工作目录后立即同步密文。
+  Future<void> putFile(
+    String folderId,
+    String sourcePath, {
+    String? relativePath,
+    bool overwrite = false,
+  }) async {
+    final sync = _mounted[folderId];
+    if (sync == null) {
+      throw StateError('文件夹凭据未挂载：$folderId');
+    }
+    final source = File(p.normalize(p.absolute(sourcePath)));
+    if (!await source.exists()) {
+      throw const FileSystemException('源文件不存在');
+    }
+    final targetRelative = relativePath?.trim().isNotEmpty == true
+        ? relativePath!.trim()
+        : p.basename(source.path);
+    final segments = _safeRelativeSegments(targetRelative);
+    final posixRelative = segments.join('/');
+    final target = File(
+      p.joinAll(<String>[workspacePathFor(folderId), ...segments]),
+    );
+    if (await target.exists() && !overwrite) {
+      throw FileSystemException('目标文件已存在（加 --overwrite 覆盖）', target.path);
+    }
+    await target.parent.create(recursive: true);
+    await source.copy(target.path);
+    var synced = false;
+    for (var attempt = 0; attempt < 8; attempt++) {
+      await sync.syncNow(force: true);
+      if (sync.files.any((file) => file.path == posixRelative)) {
+        synced = true;
+        break;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+    }
+    if (!synced) {
+      throw StateError('文件写入后同步密文失败：$posixRelative');
+    }
+    notifyListeners();
+  }
+
+  /// 列出文件夹凭据中的文件（来自密文 manifest，不依赖界面扫描）。
+  List<Map<String, Object?>> listFiles(String folderId) {
+    final sync = _mounted[folderId];
+    if (sync == null) {
+      return const <Map<String, Object?>>[];
+    }
+    return <Map<String, Object?>>[
+      for (final file in sync.files)
+        <String, Object?>{
+          'path': file.path,
+          'size': file.size,
+          'hasPrevious': file.previousObject != null,
+        },
+    ];
+  }
+
+  /// 读取文件夹凭据内的单个文件字节（解锁挂载期间的明文工作目录）。
+  Future<List<int>> readFileBytes(String folderId, String relativePath) async {
+    final sync = _mounted[folderId];
+    if (sync == null) {
+      throw StateError('文件夹凭据未挂载：$folderId');
+    }
+    final segments = _safeRelativeSegments(relativePath);
+    final target = File(
+      p.joinAll(<String>[workspacePathFor(folderId), ...segments]),
+    );
+    if (!await target.exists()) {
+      throw FileSystemException('文件夹内不存在该文件', relativePath);
+    }
+    return target.readAsBytes();
+  }
+
+  /// 从文件夹凭据导出文件到本机路径（写前先确保工作目录与 manifest 一致）。
+  Future<int> exportFile(
+    String folderId,
+    String relativePath,
+    String outputPath,
+  ) async {
+    final bytes = await readFileBytes(folderId, relativePath);
+    final out = File(p.normalize(p.absolute(outputPath)));
+    await out.parent.create(recursive: true);
+    await out.writeAsBytes(bytes, flush: true);
+    return bytes.length;
   }
 
   Future<void> removeFolder(String id) async {

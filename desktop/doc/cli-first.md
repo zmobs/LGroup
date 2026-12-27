@@ -71,8 +71,27 @@ LGroup 主终端（primary）进程
 | backup | `backup.run` | 写入；需解锁；支持 dry-run | `BackupService.syncNow` |
 | settings | `settings.get` | 只读 | `AppConfig`（安全项：themeMode / dataDirectory / workspaceDirectory / filesDirectory / editorFontSize / showLineNumbers / fileAssociationEnabled / textFileExtensions） |
 | settings | `settings.set` | 写入；支持 dry-run；不含 dataDirectory 切换与敏感项 | `AppConfig` |
+| vault | `vault.folders.list`、`vault.folders.listFiles`、`vault.folders.getFile`、`vault.items.list`、`vault.items.show` | 只读；需解锁 + 已登录 + 用户授权令牌；`show --reveal` 还需 `--yes` | `VaultFolderService`、`PasswordRepository` |
+| vault | `vault.folders.create`、`vault.folders.import`、`vault.folders.putFile`、`vault.folders.rename`、`vault.items.add`、`vault.items.update` | 写入（`--yes`）；需解锁 + 已登录 + 读写授权令牌 | 同上 |
+| vault | `vault.folders.remove`、`vault.items.delete` | 高危（`--yes --force`）；支持 dry-run；需读写授权 | 同上 |
 
 说明：`remind` 独立 CLI 继续保留（离线读写提醒 JSON）；`vault` CLI 继续保留只读 keypass 模型；`adminctl` / `logctl` / `pluginctl` 属于 lg-admin，不在本次范围。
+
+### 5.1 保险箱敏感 CLI 授权（个人数据 → 授权管理）
+
+- `vault.*` 命令在描述符上同时声明 `requiresUnlock`、`requiresAccount` 与 `requiresVaultGrant`：必须保险箱已解锁、账号已登录，并携带用户在界面手动签发的授权令牌；CLI 不能自签发。
+- 授权管理页：`lib/screens/cli_access_page.dart`（导航分区 `NavSectionId.cliAccess`，归「个人数据」组，随组受解锁门禁）。可在此：生成「只读 / 读写」授权（有效期 15 分钟～7 天，未登录时按钮禁用）、查看状态/到期时间/令牌文件、复制示例命令、撤销；同时集中管理旧 `vault` CLI 的字段级只读开关与 keypass 撤销。
+- 存储：`core/app_kit/lib/services/vault/vault_ctl_grant_store.dart`。授权元数据在 `<数据目录>/vault/ctl_grants.json`（只存 SHA-256、权限范围、过期/撤销时间）；明文令牌写入 `<数据目录>/vault/ctl_grants/<id>.token`（非 Windows chmod 600），撤销即删除文件；退出登录/锁箱后命令直接失败（`account_required` / `vault_locked`）。
+- CLI 令牌来源优先级：`--grant <token>` → `--grant-file <path>` → 环境变量 `LGROUP_VAULT_GRANT` / `DOBUILDER_VAULT_GRANT` → `<数据目录>/vault/ctl_grants/` 最新 `.token`。错误码 `grant_required` / `grant_invalid` / `grant_expired` / `grant_revoked` / `grant_scope_denied` 统一映射退出码 3；允许通过 `lgctl vault folders list` 这类多段动作写法（CLI 按 catalog 最长前缀解析）。
+- 文件夹凭据 API 补齐（`VaultFolderService`）：`createFolder`（不依赖临时目录）、`putFile`（写入工作目录后强制同步密文并校验 manifest）、`listFiles`、`readFileBytes` / `exportFile`；路径校验拒绝绝对路径、`..` 与覆盖应用管理文件。
+- 示例：
+  ```powershell
+  lgctl vault folders create --name 资料 --yes --grant-file <token文件>
+  lgctl vault folders putFile <folderId> <本机文件> --relativePath docs/a.txt --yes --grant-file <token文件>
+  lgctl vault folders listFiles <folderId> --grant-file <token文件>
+  lgctl vault folders getFile <folderId> docs/a.txt --out <导出路径> --grant-file <token文件>
+  lgctl vault items add --title 示例 --username u --password p --yes --grant-file <token文件>
+  ```
 
 ## 6. 覆盖矩阵与后续阶段
 
@@ -95,7 +114,8 @@ LGroup 主终端（primary）进程
 | satelliteDialog（分身任务） | chat | ⏳ P3 |
 | cloudRooms（来组团） | rooms | ⏳ P3 |
 | brain（智能代理） | brain | ⏳ P3 |
-| vault | vault | ⏳ P3（管理/写；只读 keypass 仍走 `vault` CLI） |
+| vault | vault | ✅ 首版（文件夹/密码凭据读写，需登录 + 授权管理页签发令牌；旧 keypass 只读模型保留） |
+| cliAccess（授权管理） | vault | ✅ 授权管理页（生成/查看/撤销敏感 CLI 授权 + 旧 keypass 集中管理） |
 
 P2/P3 待补项还包括：`settings` 敏感项（LLM 密钥用 `--value-stdin`、账号登出、切数据目录）、`debug.llmTraces`、`doctor` 的 SQLite/插件锁/任务心跳等深度检查、`reminders` 通知 dismiss/update/投递偏好/条件规则、`tasks` cancel/retry/automation、`backup` verify/restore。
 

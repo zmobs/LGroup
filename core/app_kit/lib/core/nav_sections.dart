@@ -17,6 +17,7 @@ enum NavSectionId {
   apps,
   tasks,
   backup,
+  cliAccess,
   dashboard,
   terminalPlatforms,
   cloud,
@@ -203,6 +204,15 @@ const List<NavSection> kNavSections = <NavSection>[
     outlinedIcon: Icons.backup_outlined,
     filledIcon: Icons.backup_rounded,
     badge: NavBadgeKind.pendingBackup,
+    group: NavSectionGroup.data,
+  ),
+  // 授权管理：集中管理敏感本机 CLI 授权（保险箱读写授权 / 旧 keypass），
+  // 归个人数据组，随整组受保险箱门禁保护；签发授权还要求账号处于登录状态。
+  NavSection(
+    id: NavSectionId.cliAccess,
+    title: '授权管理',
+    outlinedIcon: Icons.verified_user_outlined,
+    filledIcon: Icons.verified_user_rounded,
     group: NavSectionGroup.data,
   ),
   // 文件浏览：本机目录的浏览器（文本可编辑保存），无账号依赖也无同步；

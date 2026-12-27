@@ -84,4 +84,23 @@ void main() {
     final data = (jsonDecode(r.out) as Map)['data'] as Map;
     expect((data['commands'] as List).length, 2);
   });
+
+  test('vault command resolves nested action and sends grant', () async {
+    server.onInvoke = (command, body) async => <String, Object?>{
+      'command': command,
+      'grant': body['grant'],
+    };
+    final r = await run(<String>[
+      'vault',
+      'folders',
+      'list',
+      '--grant',
+      'lgvg_testtoken',
+      '--json',
+    ]);
+    expect(r.code, ctlExitOk);
+    final data = (jsonDecode(r.out) as Map)['data'] as Map;
+    expect(data['command'], 'vault.folders.list');
+    expect(data['grant'], 'lgvg_testtoken');
+  });
 }

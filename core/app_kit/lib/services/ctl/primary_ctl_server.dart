@@ -211,6 +211,7 @@ class PrimaryCtlServer {
     var confirmed = false;
     var force = false;
     var dryRun = false;
+    String? grantToken;
     try {
       final bytes = <int>[];
       await for (final chunk in request) {
@@ -234,6 +235,7 @@ class PrimaryCtlServer {
       confirmed = map['confirmed'] == true;
       force = map['force'] == true;
       dryRun = map['dryRun'] == true;
+      grantToken = map['grant'] is String ? map['grant']! as String : null;
       final data = await registry.execute(
         name: commandName,
         args: args,
@@ -243,6 +245,7 @@ class PrimaryCtlServer {
         dataDirectory: dataDirectory,
         vaultUnlocked: isVaultUnlocked(),
         accountLoggedIn: isAccountLoggedIn(),
+        grantToken: grantToken,
       );
       await _audit(
         descriptor: descriptor,

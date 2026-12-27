@@ -35,6 +35,7 @@ void main() {
     expect(byId[NavSectionId.apps]!.title, '应用');
     expect(byId[NavSectionId.tasks]!.title, '任务中心');
     expect(byId[NavSectionId.backup]!.title, '备份');
+    expect(byId[NavSectionId.cliAccess]!.title, '授权管理');
     expect(byId[NavSectionId.dashboard]!.title, '千里眼');
     expect(byId[NavSectionId.reminders]!.title, '提醒');
     expect(byId[NavSectionId.terminalPlatforms]!.title, '分身');
@@ -53,6 +54,7 @@ void main() {
       NavSectionId.vault,
       NavSectionId.library,
       NavSectionId.backup,
+      NavSectionId.cliAccess,
       NavSectionId.files,
     });
 
@@ -79,6 +81,7 @@ void main() {
       NavSectionId.vault,
       NavSectionId.library,
       NavSectionId.backup,
+      NavSectionId.cliAccess,
       NavSectionId.files,
     ]) {
       expect(byId[id]!.group, NavSectionGroup.data, reason: '$id 应归数据');
@@ -115,7 +118,7 @@ void main() {
     final byId = {for (final section in kNavSections) section.id: section};
 
     expect(byId[NavSectionId.files]!.sidebarVisible, isFalse);
-    expect(kNavSections.indexWhere((s) => s.id == NavSectionId.files), 4);
+    expect(kNavSections.indexWhere((s) => s.id == NavSectionId.files), 5);
     for (final section in kNavSections) {
       if (section.id == NavSectionId.files) {
         continue;

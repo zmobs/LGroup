@@ -3,6 +3,7 @@ import 'package:lgroup_app_kit/core/nav_sections.dart';
 import 'package:lgroup_app_kit/services/ctl/ctl_command_registry.dart';
 import 'package:lgroup_app_kit/services/ctl/data_ctl_commands.dart';
 import 'package:lgroup_app_kit/services/ctl/debug_ctl_commands.dart';
+import 'package:lgroup_app_kit/services/ctl/vault_ctl_commands.dart';
 import 'package:lgroup_ctl_core/lgroup_ctl_core.dart';
 
 /// 每个一级导航分区必须映射到一个 CLI 功能域（files 由 ui 域承接）。
@@ -17,6 +18,7 @@ const Map<NavSectionId, String> kNavToCtlDomain = <NavSectionId, String>{
   NavSectionId.apps: 'apps',
   NavSectionId.tasks: 'tasks',
   NavSectionId.backup: 'backup',
+  NavSectionId.cliAccess: 'vault',
   NavSectionId.dashboard: 'vision',
   NavSectionId.terminalPlatforms: 'terminals',
   NavSectionId.cloud: 'chat',
@@ -33,6 +35,7 @@ const Set<String> kImplementedCtlDomains = <String>{
   'tasks',
   'backup',
   'settings',
+  'vault',
 };
 
 void main() {
@@ -63,6 +66,9 @@ void main() {
       ...buildTaskCtlCommands(() => null),
       ...buildBackupCtlCommands(() => null),
       ...buildSettingsCtlCommands(),
+      ...buildVaultCtlCommands(
+        VaultCtlSources(passwords: () => null, folders: () => null),
+      ),
     ]);
     final domains = registry.descriptors().map((d) => d.domain).toSet();
     expect(domains, containsAll(kImplementedCtlDomains));

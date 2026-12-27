@@ -8,6 +8,11 @@ typedef CtlHandler = Future<Map<String, Object?>> Function(
   CtlInvokeContext context,
 );
 
+typedef CtlVaultGrantValidator = Future<void> Function(
+  String? token, {
+  required bool requireWrite,
+});
+
 class CtlCommand {
   const CtlCommand({required this.descriptor, required this.handler});
 
@@ -55,9 +60,15 @@ class CtlInvokeContext {
 class CtlCommandRegistry {
   final Map<String, CtlCommand> _commands = <String, CtlCommand>{};
 
+  CtlVaultGrantValidator? _vaultGrantValidator;
+
+  void setVaultGrantValidator(CtlVaultGrantValidator? validator) {
+    _vaultGrantValidator = validator;
+  }
+
   void register(CtlCommand command) {
     final d = command.descriptor;
-    final pattern = RegExp(r'^[a-z][a-z0-9]*\.[a-z][a-z0-9.]*$');
+    final pattern = RegExp(r'^[a-z][a-zA-Z0-9]*\.[a-z][a-zA-Z0-9.]*$');
     if (!pattern.hasMatch(d.name)) {
       throw StateError('Ctl 命令名不合法：${d.name}');
     }
@@ -100,6 +111,7 @@ class CtlCommandRegistry {
     required Directory dataDirectory,
     required bool vaultUnlocked,
     required bool accountLoggedIn,
+    String? grantToken,
   }) async {
     final command = _commands[name];
     if (command == null) {
@@ -118,7 +130,17 @@ class CtlCommandRegistry {
       );
     }
     if (d.requiresAccount && !accountLoggedIn) {
-      throw const CtlException(CtlErrorCodes.accountRequired, '尚未登录账号');
+      throw const CtlException(
+        CtlErrorCodes.accountRequired,
+        '尚未登录账号：敏感 CLI 需要登录状态下由用户授权',
+      );
+    }
+    if (d.requiresVaultGrant) {
+      final validator = _vaultGrantValidator;
+      if (validator == null) {
+        throw const CtlException(CtlErrorCodes.notReady, '敏感 CLI 授权校验尚未就绪');
+      }
+      await validator(grantToken, requireWrite: d.risk != CtlRisk.read);
     }
     if (d.risk != CtlRisk.read) {
       if (!(dryRun && d.supportsDryRun)) {

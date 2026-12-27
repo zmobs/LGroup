@@ -87,6 +87,8 @@ void main() {
     expect(ctlExitCodeForError(CtlErrorCodes.appNotRunning), ctlExitNotRunning);
     expect(ctlExitCodeForError(CtlErrorCodes.invalidArgs), ctlExitUsage);
     expect(ctlExitCodeForError(CtlErrorCodes.notFound), ctlExitFailure);
+    expect(ctlExitCodeForError(CtlErrorCodes.grantRequired), ctlExitAuth);
+    expect(ctlExitCodeForError(CtlErrorCodes.grantScopeDenied), ctlExitAuth);
   });
 
   test('命令描述符往返', () {

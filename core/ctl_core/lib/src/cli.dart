@@ -32,6 +32,8 @@ lgctl — LGroup 主终端统一 CLI（命令行优先入口 + 调试工具）
   --dry-run             预览高危命令计划（命令支持时可用，不需要 --yes）
   --data-dir DIR        数据目录（--data-dir > DOBUILDER_DATA_DIR > config.json > 默认）
   --endpoint-file FILE  覆盖控制端点文件路径（默认 <数据目录>/ctl/endpoint.json）
+  --grant TOKEN         保险箱敏感 CLI 授权令牌（vault.* 命令需要）
+  --grant-file FILE     从文件读取保险箱授权令牌（默认自动取 <数据目录>/vault/ctl_grants/ 最新 .token）
   -h, --help            显示帮助
   -V, --version         显示版本
 
@@ -78,6 +80,8 @@ class _GlobalOptions {
     required this.version,
     required this.dataDir,
     required this.endpointFile,
+    required this.grant,
+    required this.grantFile,
     required this.rest,
   });
 
@@ -89,6 +93,8 @@ class _GlobalOptions {
   final bool version;
   final String? dataDir;
   final String? endpointFile;
+  final String? grant;
+  final String? grantFile;
   final List<String> rest;
 }
 
@@ -148,41 +154,9 @@ Future<int> runLgctlCli(
     return ctlExitOk;
   }
 
-  String command;
-  List<String> commandTokens;
-  if (alias != null) {
-    command = alias;
-    commandTokens = tokens;
-  } else if (first.contains('.')) {
-    command = first;
-    commandTokens = tokens;
-  } else {
-    // <domain> <action> ...
-    String? action;
-    final remaining = <String>[];
-    for (var index = 0; index < tokens.length; index++) {
-      final token = tokens[index];
-      if (action == null && !token.startsWith('-')) {
-        action = token;
-        continue;
-      }
-      remaining.add(token);
-    }
-    if (action == null) {
-      return _emitError(
-        stdoutSink,
-        stderrSink,
-        options.json,
-        CtlException(
-          CtlErrorCodes.usage,
-          '缺少动作：用法 lgctl <domain> <action>',
-          hint: '运行 lgctl catalog 查看可用命令',
-        ),
-      );
-    }
-    command = '$first.$action';
-    commandTokens = remaining;
-  }
+  // 非点号形式（`lgctl vault folders list`）在在线阶段按 catalog 做最长前缀匹配。
+  final String command = alias ?? first;
+  final List<String> commandTokens = tokens;
 
   final dataDirectory = resolveCtlDataDirectory(
     explicit: options.dataDir,
@@ -214,6 +188,8 @@ Future<int> runLgctlCli(
           command: command,
           tokens: commandTokens,
           options: options,
+          dataDirectory: dataDirectory,
+          environment: env,
         );
         if (options.json) {
           _writeJson(stdoutSink, ctlOkEnvelope(data));
@@ -241,6 +217,8 @@ Future<int> runLgctlCli(
       command: command,
       tokens: commandTokens,
       options: options,
+      dataDirectory: dataDirectory,
+      environment: env,
     );
     if (options.json) {
       _writeJson(stdoutSink, ctlOkEnvelope(data));
@@ -269,6 +247,8 @@ _GlobalOptions _parseGlobalOptions(List<String> argv) {
   var version = false;
   String? dataDir;
   String? endpointFile;
+  String? grant;
+  String? grantFile;
   final rest = <String>[];
   for (var index = 0; index < argv.length; index++) {
     final arg = argv[index];
@@ -323,6 +303,28 @@ _GlobalOptions _parseGlobalOptions(List<String> argv) {
       }
       continue;
     }
+    if (arg == '--grant' || arg.startsWith('--grant=')) {
+      if (arg.startsWith('--grant=')) {
+        grant = arg.substring('--grant='.length);
+      } else {
+        if (index + 1 >= argv.length) {
+          throw const CtlException(CtlErrorCodes.usage, '--grant 缺少参数值');
+        }
+        grant = argv[++index];
+      }
+      continue;
+    }
+    if (arg == '--grant-file' || arg.startsWith('--grant-file=')) {
+      if (arg.startsWith('--grant-file=')) {
+        grantFile = arg.substring('--grant-file='.length);
+      } else {
+        if (index + 1 >= argv.length) {
+          throw const CtlException(CtlErrorCodes.usage, '--grant-file 缺少参数值');
+        }
+        grantFile = argv[++index];
+      }
+      continue;
+    }
     rest.add(arg);
   }
   return _GlobalOptions(
@@ -334,6 +336,8 @@ _GlobalOptions _parseGlobalOptions(List<String> argv) {
     version: version,
     dataDir: dataDir,
     endpointFile: endpointFile,
+    grant: grant,
+    grantFile: grantFile,
     rest: rest,
   );
 }
@@ -359,43 +363,145 @@ Future<Map<String, Object?>> _invokeOnline(
   required String command,
   required List<String> tokens,
   required _GlobalOptions options,
+  required Directory dataDirectory,
+  required Map<String, String> environment,
 }) async {
   final catalog = await client.catalog();
   final commandsRaw = catalog['commands'];
-  CtlCommandDescriptor? descriptor;
+  final descriptors = <String, CtlCommandDescriptor>{};
   if (commandsRaw is List) {
     for (final item in commandsRaw) {
       if (item is! Map) {
         continue;
       }
-      final map = item.cast<String, Object?>();
-      if (map['name'] == command) {
-        descriptor = CtlCommandDescriptor.fromJson(map);
+      final descriptor = CtlCommandDescriptor.fromJson(
+        item.cast<String, Object?>(),
+      );
+      descriptors[descriptor.name] = descriptor;
+    }
+  }
+  String resolvedCommand = command;
+  var effectiveTokens = tokens;
+  CtlCommandDescriptor? descriptor;
+  if (command.contains('.')) {
+    descriptor = descriptors[command];
+  } else {
+    final leading = <String>[];
+    for (final token in tokens) {
+      if (token.startsWith('-')) {
+        break;
+      }
+      leading.add(token);
+    }
+    for (var count = leading.length; count >= 1; count--) {
+      final candidate = '$command.${leading.take(count).join('.')}';
+      final found = descriptors[candidate];
+      if (found != null) {
+        descriptor = found;
+        resolvedCommand = candidate;
+        effectiveTokens = tokens.sublist(count);
         break;
       }
     }
   }
   if (descriptor == null) {
+    final actionTokens = tokens
+        .where((token) => !token.startsWith('-'))
+        .take(2)
+        .toList();
+    final label = command.contains('.')
+        ? command
+        : '$command ${actionTokens.join(' ')}'.trim();
     throw CtlException(
       CtlErrorCodes.unknownCommand,
-      '未知命令：$command',
+      '未知命令：$label',
       hint:
           '运行 lgctl catalog ${command.contains('.') ? command.split('.').first : command} 查看可用命令',
     );
   }
   final args = _parseCommandArgs(
-    tokens,
+    effectiveTokens,
     schema: descriptor.params,
-    command: command,
+    command: resolvedCommand,
   );
+  String? grantToken;
+  if (descriptor.requiresVaultGrant) {
+    grantToken = await _resolveVaultGrantToken(
+      options: options,
+      dataDirectory: dataDirectory,
+      environment: environment,
+    );
+  }
   final data = await client.invoke(
-    command: command,
+    command: resolvedCommand,
     args: args,
     confirmed: options.yes,
     force: options.force,
     dryRun: options.dryRun,
+    grantToken: grantToken,
   );
   return data;
+}
+
+/// 保险箱 CLI 授权令牌来源：`--grant` → `--grant-file` → 环境变量 → 授权目录最新 .token。
+Future<String?> _resolveVaultGrantToken({
+  required _GlobalOptions options,
+  required Directory dataDirectory,
+  required Map<String, String> environment,
+}) async {
+  final direct = options.grant?.trim() ?? '';
+  if (direct.isNotEmpty) {
+    return direct;
+  }
+  final fromFile = options.grantFile?.trim() ?? '';
+  if (fromFile.isNotEmpty) {
+    final file = File(fromFile);
+    if (!await file.exists()) {
+      throw CtlException(
+        CtlErrorCodes.grantInvalid,
+        '授权文件不存在：$fromFile',
+        hint: '在 LGroup「个人数据 → 授权管理」生成授权后再重试',
+      );
+    }
+    final value = (await file.readAsString()).trim();
+    if (value.isEmpty) {
+      throw CtlException(CtlErrorCodes.grantInvalid, '授权文件为空：$fromFile');
+    }
+    return value;
+  }
+  for (final key in const <String>[
+    'LGROUP_VAULT_GRANT',
+    'DOBUILDER_VAULT_GRANT',
+  ]) {
+    final value = environment[key]?.trim() ?? '';
+    if (value.isNotEmpty) {
+      return value;
+    }
+  }
+  final grantDirectory = Directory(
+    '${dataDirectory.path}${Platform.pathSeparator}vault'
+    '${Platform.pathSeparator}ctl_grants',
+  );
+  if (!await grantDirectory.exists()) {
+    return null;
+  }
+  File? latest;
+  DateTime? latestModified;
+  await for (final entity in grantDirectory.list(followLinks: false)) {
+    if (entity is! File || !entity.path.endsWith('.token')) {
+      continue;
+    }
+    final stat = await entity.stat();
+    if (latestModified == null || stat.modified.isAfter(latestModified)) {
+      latest = entity;
+      latestModified = stat.modified;
+    }
+  }
+  if (latest == null) {
+    return null;
+  }
+  final value = (await latest.readAsString()).trim();
+  return value.isEmpty ? null : value;
 }
 
 Map<String, Object?> _parseCommandArgs(

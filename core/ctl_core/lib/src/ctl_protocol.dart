@@ -82,6 +82,11 @@ abstract final class CtlErrorCodes {
   static const String internal = 'internal';
   static const String appNotRunning = 'app_not_running';
   static const String usage = 'usage';
+  static const String grantRequired = 'grant_required';
+  static const String grantInvalid = 'grant_invalid';
+  static const String grantExpired = 'grant_expired';
+  static const String grantRevoked = 'grant_revoked';
+  static const String grantScopeDenied = 'grant_scope_denied';
 }
 
 enum CtlRisk { read, write, destructive }
@@ -192,7 +197,12 @@ int ctlExitCodeForError(String code) {
     CtlErrorCodes.badRequest => ctlExitUsage,
     CtlErrorCodes.authRequired ||
     CtlErrorCodes.authInvalid ||
-    CtlErrorCodes.protocolMismatch => ctlExitAuth,
+    CtlErrorCodes.protocolMismatch ||
+    CtlErrorCodes.grantRequired ||
+    CtlErrorCodes.grantInvalid ||
+    CtlErrorCodes.grantExpired ||
+    CtlErrorCodes.grantRevoked ||
+    CtlErrorCodes.grantScopeDenied => ctlExitAuth,
     CtlErrorCodes.appNotRunning ||
     CtlErrorCodes.badResponse => ctlExitNotRunning,
     CtlErrorCodes.confirmationRequired => ctlExitConfirmation,
@@ -213,6 +223,7 @@ class CtlCommandDescriptor {
     required this.risk,
     this.requiresUnlock = false,
     this.requiresAccount = false,
+    this.requiresVaultGrant = false,
     this.supportsDryRun = false,
     this.since,
   });
@@ -225,6 +236,7 @@ class CtlCommandDescriptor {
   final CtlRisk risk;
   final bool requiresUnlock;
   final bool requiresAccount;
+  final bool requiresVaultGrant;
   final bool supportsDryRun;
   final String? since;
 
@@ -238,6 +250,7 @@ class CtlCommandDescriptor {
       'risk': risk.wireName,
       'requiresUnlock': requiresUnlock,
       'requiresAccount': requiresAccount,
+      'requiresVaultGrant': requiresVaultGrant,
       'supportsDryRun': supportsDryRun,
       if (since != null) 'since': since,
     };
@@ -266,6 +279,7 @@ class CtlCommandDescriptor {
       risk: CtlRiskLabel.parse(risk),
       requiresUnlock: json['requiresUnlock'] == true,
       requiresAccount: json['requiresAccount'] == true,
+      requiresVaultGrant: json['requiresVaultGrant'] == true,
       supportsDryRun: json['supportsDryRun'] == true,
       since: json['since'] is String ? json['since']! as String : null,
     );

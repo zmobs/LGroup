@@ -85,6 +85,7 @@ import 'account_page.dart';
 import 'apps_page.dart';
 import 'assets_page.dart';
 import 'backup_page.dart';
+import 'cli_access_page.dart';
 import 'brain_page.dart';
 import 'chat_page.dart';
 import 'group_hub_page.dart';
@@ -1429,6 +1430,10 @@ class _HomeShellState extends State<HomeShell> {
       NavSectionId.backup => BackupPage(
         service: backupService!,
         isActive: active,
+      ),
+      NavSectionId.cliAccess => CliAccessPage(
+        dataDirectory: _deps.dataDirectory,
+        account: _deps.accountController,
       ),
       NavSectionId.dashboard => _buildDashboardPage(active),
       NavSectionId.terminalPlatforms => TerminalPlatformsPage(

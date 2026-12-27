@@ -41,8 +41,12 @@ import 'screens/primary_standby_banner.dart';
 import 'screens/vault_unlock_dialog.dart';
 
 import 'package:lgroup_app_kit/services/chat/account_controller.dart';
+import 'package:lgroup_ctl_core/lgroup_ctl_core.dart'
+    show CtlErrorCodes, CtlException;
 import 'package:lgroup_app_kit/services/ctl/data_ctl_commands.dart';
 import 'package:lgroup_app_kit/services/ctl/primary_ctl_service.dart';
+import 'package:lgroup_app_kit/services/ctl/vault_ctl_commands.dart';
+import 'package:lgroup_app_kit/services/vault/vault_ctl_grant_store.dart';
 import 'package:lgroup_app_kit/services/chat/chat_service.dart';
 import 'package:lgroup_app_kit/services/audio_playback_service.dart';
 import 'package:lgroup_app_kit/services/library_service.dart';
@@ -248,6 +252,39 @@ class _LGroupAppState extends State<LGroupApp> {
         AppLogger.instance.warn(
           'Ctl',
           '注册日记 CLI 命令失败',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }
+    ctl.registry.setVaultGrantValidator((token, {required requireWrite}) async {
+      if (!_account.signedIn) {
+        throw const CtlException(
+          CtlErrorCodes.accountRequired,
+          '尚未登录账号：敏感 CLI 需要登录后由用户在「授权管理」授权',
+        );
+      }
+      if (!_isUnlocked) {
+        throw const CtlException(CtlErrorCodes.vaultLocked, '保险箱尚未解锁');
+      }
+      final store = VaultCtlGrantStore.instance;
+      await store.ensure(_paths.dataDirectory);
+      store.validateToken(token, requireWrite: requireWrite);
+    });
+    if (!ctl.registry.contains('vault.folders.list')) {
+      try {
+        ctl.registry.registerAll(
+          buildVaultCtlCommands(
+            VaultCtlSources(
+              passwords: () => _session?.passwordRepository,
+              folders: () => _session?.vaultFolderService,
+            ),
+          ),
+        );
+      } on Object catch (error, stackTrace) {
+        AppLogger.instance.warn(
+          'Ctl',
+          '注册保险箱 CLI 命令失败',
           error: error,
           stackTrace: stackTrace,
         );

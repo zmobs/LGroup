@@ -38,6 +38,7 @@ class CtlClient {
     bool confirmed = false,
     bool force = false,
     bool dryRun = false,
+    String? grantToken,
     Duration? timeoutOverride,
   }) async {
     return _request(
@@ -50,6 +51,8 @@ class CtlClient {
         'confirmed': confirmed,
         'force': force,
         'dryRun': dryRun,
+        if (grantToken != null && grantToken.trim().isNotEmpty)
+          'grant': grantToken.trim(),
       },
       timeout: timeoutOverride ?? timeout,
     );

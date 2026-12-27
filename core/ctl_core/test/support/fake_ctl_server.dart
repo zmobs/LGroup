@@ -64,6 +64,21 @@ class FakeCtlServer {
       risk: CtlRisk.read,
       requiresUnlock: true,
     ),
+    const CtlCommandDescriptor(
+      name: 'vault.folders.list',
+      domain: 'vault',
+      action: 'folders.list',
+      summary: '列出文件夹凭据',
+      params: <String, Object?>{
+        'type': 'object',
+        'properties': <String, Object?>{},
+        'additionalProperties': false,
+      },
+      risk: CtlRisk.read,
+      requiresUnlock: true,
+      requiresAccount: true,
+      requiresVaultGrant: true,
+    ),
   ];
 
   int invokeCount = 0;
