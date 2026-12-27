@@ -50,6 +50,8 @@
 | [dashboard-card-size-contract.md](./dashboard-card-size-contract.md) | 数据看点卡片尺寸契约（240×140）：统一最小槽位、`env.sizeClass/minWidth/minHeight`、顶部 `+N` 收起、最小尺寸适配模板与自检清单 | 现行（2026-12-27） |
 | [plugin-page-shell-spec.md](./plugin-page-shell-spec.md) | 插件主界面规范：最小视窗 360×480、`env.viewportClass/minWidth/minHeight`、统一页头（返回 + 重载 + Esc）、脚本页返回栈与自检清单 | 现行（2026-12-27） |
 | [plugin-sdk.md](./plugin-sdk.md) | 插件 SDK：包契约 + Host API + 工具链；开发者心智模型、权限边界、SDK 资产与发布 | 现行（2026-12-19） |
+| [plugin-capabilities.md](./plugin-capabilities.md) | 插件能力总览（能力地图）：能力域 → 插件入口/权限/第三方可用性/限制，权限语义、官方专属边界、不能做的事、定时/事件选型 | 现行（2026-12-27） |
+| [plugin-agent-playbook.md](./plugin-agent-playbook.md) | 插件 Agent 开发手册：形态选择、任务配方（设置/定时/联网/文件/卡片/脚本多页）、开发闭环、发布前自检与排障速查 | 现行（2026-12-27） |
 | [plugin-capability-review-plan.md](./plugin-capability-review-plan.md) | 插件网络与定时能力审查修复计划：出口注入统一、超时自洽、观测点引擎释放、header 校验、文档限额表 | 已实施（2026-12-24） |
 | [plugin-script-ui.md](./plugin-script-ui.md) | 插件脚本 UI（Weex-lite）：`render=script`、`pluginUi.render`、节点格式、限额与 SQLite 试点 | 试点（2026-12-19） |
 | [plugin-ui-optimization-todo.md](./plugin-ui-optimization-todo.md) | DSL 引擎待优化清单：交互原语 / 布局样式 / 动效 / 数据逻辑 / 动作运行时 / 无障碍，含证据、方案与分批计划 | 待办清单（2026-12-23 审查，未开始） |

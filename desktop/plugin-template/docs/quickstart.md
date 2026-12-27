@@ -1,5 +1,8 @@
 # 插件开发快速上手
 
+> 开始前先查能力边界与任务配方：LGroup 主仓 `doc/plugin-capabilities.md`（插件能做什么/不能做什么）、
+> `doc/plugin-agent-playbook.md`（选形态、设置/定时/联网/文件/卡片等配方与发布前自检）。
+
 插件是 `manifest.json + ui.json + 可选 main.js` 的数据包，不是 Dart/JS 工程：
 
 ```text

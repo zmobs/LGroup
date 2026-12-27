@@ -4,6 +4,9 @@
 
 > 状态：2026-12-19 初版。定义插件开发者看到的稳定契约；不是一个新的 Dart 包。
 
+> 能力清单速查见 [`plugin-capabilities.md`](./plugin-capabilities.md)；
+> 按任务落地的开发配方与自检清单见 [`plugin-agent-playbook.md`](./plugin-agent-playbook.md)。
+
 LGroup 插件 SDK = **包契约 + 宿主 Host API + 发布工具链**。插件开发者不需要 import
 Dart，也不需要把原生库打进插件；插件是 `manifest.json + ui.json + 可选 main.js` 的包，
 能力通过 `manifest.uses` 调宿主已实现的动作。

@@ -154,6 +154,11 @@ YYYY-MM-DD HH:MM:SS.mmm [级别] [模块Tag] 消息
   契约真源 `core/app_kit/lib/widgets/plugin_ui/plugin_page_size.dart` /
   `plugin_page_shell.dart`，测试见 `core/app_kit/test/plugin_page_responsive_test.dart`、
   `desktop/test/plugin_script_page_test.dart`、`desktop/test/plugin_pages_golden_test.dart`。
+- **插件开发能力与 agent 手册**：开发/修改插件前先读 `doc/plugin-capabilities.md`
+  （能力地图：能力域 → 入口/权限/第三方可用性/限制 + 不能做的事）与
+  `doc/plugin-agent-playbook.md`（形态选择、任务配方、开发闭环、发布前自检与排障）。
+  细节按需跳 `plugin-host-api.generated.md` / `plugin-sdk.md` / `plugin-ui-spec.md` /
+  `plugin-script-ui.md` / 卡片与插件主界面契约，不要在这些索引文档里重复抄参数表。
 - **插件 SDK 资产同源生成**：`plugin-template/schema/*`、`plugin-template/plugin.d.ts`、
   `plugin-template/docs/host-actions.md` 与 `doc/plugin-host-api.generated.md` 由
   `core/plugin_core` 的 manifest 规则 / UI 组件表 / Host API 目录生成，禁止手改。
