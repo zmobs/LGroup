@@ -51,15 +51,27 @@ ls -l ~/.dobuilder-agent/deskflow/ 2>/dev/null || true
 4. Mac 上 `dobuilder-agent upgrade --check` → `dobuilder-agent upgrade`（或直接部署新产物并 `manage_agent_service.sh restart`），确认上报版本含新 sha。
 5. 主终端侧：Windows 客户端也需重新构建，使 `db35c78` 的两处改动（主端 `AppInvoker` 的 boolean 支持 + 派发失败回滚提示）生效，否则仍可能显示假成功/无法提示失败。
 
-## 二、如果 client 已经正常启动，再查 macOS 权限与网络
+## 二、macOS 权限与网络（已实测确认，2026-12-27 更新）
 
-Deskflow 是被 worker 直接启动的 `/Applications/Deskflow.app/Contents/MacOS/deskflow-core client -s ...`（不是从 Deskflow GUI 启动），macOS TCC 按进程授权：
+**授权对象是 `dobuilder-agent` 守护进程，不是 `deskflow-core` 或 `Deskflow.app`。**
+`deskflow-core` 是裸二进制，由 LaunchAgent 的 daemon 派生时继承其「责任进程（responsible process）」归属；TCC 按责任进程判定，实测 `responsibility_get_pid_responsible_for_pid` 指向 `~/.dobuilder-agent/bin/dobuilder-agent`。给 `Deskflow.app` / `deskflow-core` 单独开辅助功能无效，报 `failed to create quartz event tap` → `FATAL: process is not trusted anymore, quitting`。
 
-1. 系统设置 → 隐私与安全性 → **辅助功能** 与 **输入监控**：把 `deskflow-core` 二进制本身从 `/Applications/Deskflow.app/Contents/MacOS/` 拖入并打开开关（只勾 Deskflow.app 对直接启动的 CLI 不一定生效）。
-2. 授权后取消勾选再重新勾选主端「被控」（或 dispatch `enabled:false` → `true`）重启 client 进程，让新权限生效。
-3. macOS 15+ 的 **本地网络** 权限：确认允许 LGroup Agent / Deskflow 访问本地网络。
-4. 网络：两端必须同一 /24 网段（主端会校验并报「不在主端同一网段」）；Mac 到主端 TCP 24800 可达（主端放行入站 24800）；主端日志搜 `DeskflowLan` 确认 server 已监听。
-5. 若 worker 被以 root/sudo 装成 LaunchDaemon：输入注入进不了登录用户会话。`manage_agent_service.sh` 已强制 `~/Library/LaunchAgents`（登录用户 LaunchAgent），复核 `launchctl print gui/$(id -u) | grep -i dobuilder`。
+现行流程（`lg-agent-worker` `a48e1bb` / `e5e02cb` 已实现）：
+
+1. 主终端勾选「被控」时，daemon 主动调 `AXIsProcessTrustedWithOptions(prompt: true)` 与 `CGRequestListenEventAccess()` 弹系统授权框，授权对象必然正确；权限不足时返回 `permission_missing` 并弹错误提示，不再假成功。
+2. macOS 15 对 ad-hoc 二进制的弹窗只有「拒绝 / 系统设置」两项：点**「系统设置」**→ 跳到「辅助功能」→ 把 `dobuilder-agent` 开关**关闭再打开**并输开机密码（列表显示已开但绑定旧二进制哈希时，必须关掉再开才刷新）。
+3. daemon 后台轮询到新授权后自动 `launchctl kickstart -k` 重启自身刷新 TCC 的进程级缓存（已运行进程会缓存旧判定，不重启不生效）；随后回主终端重新勾选「被控」即可。
+4. **每次 daemon 升级都会使授权失效**：ad-hoc 签名的 designated requirement 是 `cdhash H"..."`，固定 `--identifier` 无效。新版 daemon 启动时若发现此前授权过（`deskflow/mac_permission_granted` 标记存在）会主动弹授权引导。
+5. 网络：两端同一 /24 网段；Mac 到主端 TCP 24800 可达；daemon 必须装在登录用户 `~/Library/LaunchAgents`（`gui/$(id -u)`），不能是 root LaunchDaemon。
+
+排查命令：
+
+```bash
+~/.dobuilder-agent/bin/dobuilder-agent cap list --socket ~/.dobuilder-agent/worker.sock --json \
+  | grep -A2 'native.accessibility'
+pgrep -fl deskflow-core
+tail -30 ~/.dobuilder-agent/logs/agent.log
+```
 
 ## 三、关键代码位置速查
 
@@ -85,3 +97,10 @@ Deskflow 是被 worker 直接启动的 `/Applications/Deskflow.app/Contents/MacO
   $env:GIT_SSH_COMMAND = "ssh -o StrictHostKeyChecking=no -p 443 -o HostName=ssh.github.com"
   git -C <repo> pull --rebase origin main
   ```
+
+## 五、2026-12-27 实测闭环（已可用）
+
+- 关键提交：`lg-agent-worker` `a48e1bb`（主动弹窗授权 + 3s 稳定等待 + `permission_missing` 回报），`e5e02cb`（授权后自动重启 daemon 刷新 TCC + 精准分步提示 + `install.sh` bootstrap 兜底）。
+- 双仓 tag：`worker-v0.1.0-20261227-perm` / `worker-v0.1.0-20261227-perm2` 触发 `build-satellite.yml`，macOS x64 产物成功。
+- 13:40 实测确认主终端键盘控制分身成功，daemon 侧 `native.accessibility.*` 全部 `available: True`、`deskflow-core` 常驻。
+- 主端假成功根因：`deskflow_client.dart` 原只等 1.2s 就回报 `ok:true`，而 TCC 崩溃发生在约 1.8s；已改 3s 并识别 `quartz event tap` / `not trusted` 关键字，主端 `db35c78` 的失败回滚得以生效。
