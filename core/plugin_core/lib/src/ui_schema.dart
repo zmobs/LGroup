@@ -91,6 +91,7 @@ const Map<String, PluginComponentSpec> kPluginComponents =
           'maxLines',
           'fontFamily',
           'fontSize',
+          'autoFit',
           'color',
         },
         requiredProps: <String>{'text'},

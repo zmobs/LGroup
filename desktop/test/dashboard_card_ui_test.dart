@@ -837,6 +837,57 @@ void main() {
     expect(find.byIcon(Icons.unfold_more_rounded), findsOneWidget);
   });
 
+  testWidgets('卡片内容未溢出时纵向 flex 仍生效，正文在槽位里居中', (tester) async {
+    final panel = _panel('dsl_center');
+    final service = _service(panel, scheduler);
+    await service.load();
+
+    final card = _document(<String, Object?>{
+      'type': 'column',
+      'align': 'stretch',
+      'children': <Object?>[
+        <String, Object?>{
+          'type': 'column',
+          'flex': 1,
+          'justify': 'center',
+          'align': 'stretch',
+          'children': <Object?>[
+            <String, Object?>{
+              'type': 'text',
+              'text': '居中正文',
+              'align': 'center',
+            },
+          ],
+        },
+      ],
+    });
+    DashboardCardRegistry.registerDsl(
+      panel.id,
+      DashboardCardUiBinding(pluginId: 'fake', card: card),
+    );
+
+    final key = GlobalKey();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              key: key,
+              width: 240,
+              height: 140,
+              child: _CardHost(panel: panel, service: service, compact: true),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final box = tester.getRect(find.byKey(key));
+    final rect = tester.getRect(find.text('居中正文'));
+    expect((rect.center.dy - box.center.dy).abs(), lessThan(1.5));
+  });
+
   testWidgets('卡片基准高度随系统字号缩放（1.0–1.5 倍）', (tester) async {
     Future<double> heightAt(double scale) async {
       late double height;

@@ -181,8 +181,8 @@ void main() {
       const <String, Object?>{'compact': true},
     );
     final mottoState = (result.state['motto']! as Map).cast<String, Object?>();
-    // 统一最小槽位 240x140：字号按槽位封顶，避免正文整块溢出卡片。
-    expect(mottoState['fontSize'], 16);
+    // 用户设置的字号必须原样生效；溢出交给卡片文本的 autoFit 处理。
+    expect(mottoState['fontSize'], 32);
 
     final document = builtinFallbackCard(MottoService.pluginId)!;
     // 顶部紧凑槽位：240x140，宿主统一内边距 12/10。
@@ -201,7 +201,10 @@ void main() {
 
     // 顶部槽位是定高的：内容再长也不能撑破卡片。
     expect(tester.takeException(), isNull);
+    final text = tester.widget<Text>(find.text('把复杂留给自己，把简单留给用户。'));
+    expect(text.style?.fontSize, 32);
     final motto = tester.getRect(find.text('把复杂留给自己，把简单留给用户。'));
+    expect(motto.top, greaterThanOrEqualTo(box.top));
     expect(motto.bottom, lessThanOrEqualTo(box.bottom));
 
     final button = tester.getRect(find.byType(IconButton));
@@ -318,6 +321,39 @@ void main() {
     final button = tester.getRect(find.byType(IconButton));
     expect(button.width, closeTo(20, 0.5));
     expect(button.height, closeTo(20, 0.5));
+  });
+
+  testWidgets('text：autoFit 保留用户字号并在窄容器里等比缩小', (tester) async {
+    const content = '长长长长长长长长长长长长长长长长长长';
+    final document = _document(<String, Object?>{
+      'type': 'column',
+      'align': 'stretch',
+      'padding': 'sm',
+      'children': <Object?>[
+        <String, Object?>{
+          'type': 'text',
+          'text': content,
+          'fontSize': 32,
+          'autoFit': true,
+          'maxLines': 1,
+        },
+      ],
+    });
+    final box = await _pump(
+      tester,
+      document: document,
+      width: 160,
+      height: 120,
+    );
+
+    expect(tester.takeException(), isNull);
+    final text = tester.widget<Text>(find.text(content));
+    expect(text.style?.fontSize, 32);
+    final rect = tester.getRect(find.text(content));
+    expect(rect.left, greaterThanOrEqualTo(box.left));
+    expect(rect.right, lessThanOrEqualTo(box.right));
+    // 32px 原文远超窄容器，缩小后应落在容器内而不是被裁掉。
+    expect(rect.width, lessThan(box.width - 16));
   });
 
   testWidgets('button：size 档位决定图标按钮的命中区', (tester) async {

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, kDebugMode, TargetPlatform;
 import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import '../../../core/app_feedback.dart';
 import '../../../core/app_logger.dart';
@@ -998,10 +999,9 @@ class _CardScrollContentState extends State<_CardScrollContent> {
                     controller: _controller,
                     primary: false,
                     physics: const ClampingScrollPhysics(),
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        minHeight: constraints.maxHeight,
-                      ),
+                    child: _CardViewportBox(
+                      viewportWidth: constraints.maxWidth,
+                      viewportHeight: constraints.maxHeight,
                       child: widget.child,
                     ),
                   ),
@@ -1026,4 +1026,107 @@ class _CardScrollContentState extends State<_CardScrollContent> {
       },
     );
   }
+}
+
+/// 给滚动容器里的卡片内容一个「先按自然高度测量、再按
+/// max(槽位高度, 自然高度) 定高布局」的约束。
+///
+/// `SingleChildScrollView` 会让子树拿到无界 maxHeight，渲染器的 column
+/// 因此判定高度无界并关闭纵向 flex，`flex: 1 + justify: center` 的正文
+/// 就无法在槽位里垂直居中。这里做两遍布局：第一遍量出内容自然高度
+/// （此时纵向 flex 关闭）；第二遍给出确定高度，内容未溢出时等于槽位高度
+/// （flex 生效、垂直居中），溢出时等于自然高度（由外层滚动兜底）。
+class _CardViewportBox extends SingleChildRenderObjectWidget {
+  const _CardViewportBox({
+    required this.viewportWidth,
+    required this.viewportHeight,
+    super.child,
+  });
+
+  final double viewportWidth;
+  final double viewportHeight;
+
+  @override
+  _RenderCardViewportBox createRenderObject(BuildContext context) {
+    return _RenderCardViewportBox(
+      viewportWidth: viewportWidth,
+      viewportHeight: viewportHeight,
+    );
+  }
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderCardViewportBox renderObject,
+  ) {
+    renderObject
+      ..viewportWidth = viewportWidth
+      ..viewportHeight = viewportHeight;
+  }
+}
+
+class _RenderCardViewportBox extends RenderBox
+    with RenderObjectWithChildMixin<RenderBox> {
+  _RenderCardViewportBox({
+    required double viewportWidth,
+    required double viewportHeight,
+  }) : _viewportWidth = viewportWidth,
+       _viewportHeight = viewportHeight;
+
+  double _viewportWidth;
+  double _viewportHeight;
+
+  set viewportWidth(double value) {
+    if (value == _viewportWidth) {
+      return;
+    }
+    _viewportWidth = value;
+    markNeedsLayout();
+  }
+
+  set viewportHeight(double value) {
+    if (value == _viewportHeight) {
+      return;
+    }
+    _viewportHeight = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void performLayout() {
+    final child = this.child;
+    final width = _viewportWidth;
+    if (child == null) {
+      size = constraints.constrain(Size(width, _viewportHeight));
+      return;
+    }
+    // 第一遍：无界高度下量出内容自然高度（渲染器会按无界模式关闭纵向 flex）。
+    child.layout(
+      BoxConstraints(
+        minWidth: width,
+        maxWidth: width,
+        minHeight: 0,
+        maxHeight: double.infinity,
+      ),
+      parentUsesSize: true,
+    );
+    final naturalHeight = child.size.height;
+    final targetHeight = naturalHeight > _viewportHeight
+        ? naturalHeight
+        : _viewportHeight;
+    // 第二遍：给出确定高度，让 flex 子节点在未溢出时撑满槽位并垂直居中。
+    child.layout(
+      BoxConstraints.tightFor(width: width, height: targetHeight),
+      parentUsesSize: true,
+    );
+    size = constraints.constrain(Size(width, targetHeight));
+  }
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) {
+    return constraints.constrain(Size(_viewportWidth, _viewportHeight));
+  }
+
+  @override
+  bool hitTestSelf(Offset position) => false;
 }

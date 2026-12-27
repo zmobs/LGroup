@@ -396,12 +396,7 @@ final class MottoStatusHandler implements PluginActionHandler {
     PluginInvocationContext context,
     Map<String, Object?> params,
   ) async {
-    return PluginActionResult(
-      state: await _status.capture(
-        _service,
-        compact: params['compact'] == true,
-      ),
-    );
+    return PluginActionResult(state: await _status.capture(_service));
   }
 }
 

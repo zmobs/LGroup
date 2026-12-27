@@ -217,6 +217,7 @@ void main() {
     expect(find.text('座右铭'), findsOneWidget);
     final text = tester.widget<Text>(find.text('把复杂留给自己，把简单留给用户。'));
     expect(text.style?.fontFamily, 'KaiTi');
+    expect(text.style?.fontSize, 16.0);
     expect(find.byIcon(Icons.edit_outlined), findsOneWidget);
     // 轮播切换走上下方向的 slide（不是整块淡入淡出）。
     expect(find.byType(SlideTransition), findsWidgets);
@@ -226,6 +227,46 @@ void main() {
     expect(find.text('座右铭'), findsOneWidget);
     expect(find.text('把复杂留给自己，把简单留给用户。'), findsOneWidget);
     expect(find.byIcon(Icons.edit_outlined), findsOneWidget);
+  });
+
+  testWidgets('motto card 大字号原样生效且自适应不溢出', (tester) async {
+    final doc = _doc(
+      '$pluginSourceRoot/com.dobuilder.motto/card.json',
+      allowed: kDashboardHostActions,
+    );
+    const content = '把复杂留给自己，把简单留给用户。';
+    final state = <String, Object?>{
+      'panel': <String, Object?>{'title': '座右铭'},
+      'motto': <String, Object?>{
+        'empty': false,
+        'text': content,
+        'fontFamily': 'KaiTi',
+        'fontSize': 32.0,
+        'intervalSeconds': 15,
+      },
+    };
+    for (final scenario in <({bool compact, double width})>[
+      (compact: true, width: 240),
+      (compact: false, width: 320),
+    ]) {
+      await _pump(
+        tester,
+        doc,
+        state,
+        140,
+        compact: scenario.compact,
+        width: scenario.width,
+      );
+      final reason = 'compact=${scenario.compact}, width=${scenario.width}';
+      expect(tester.takeException(), isNull, reason: reason);
+      final text = tester.widget<Text>(find.text(content));
+      expect(text.style?.fontSize, 32.0, reason: reason);
+      final box = tester.getRect(find.byKey(_cardBoxKey));
+      final rect = tester.getRect(find.text(content));
+      expect(rect.top, greaterThanOrEqualTo(box.top), reason: reason);
+      expect(rect.bottom, lessThanOrEqualTo(box.bottom), reason: reason);
+      expect(rect.right, lessThanOrEqualTo(box.right), reason: reason);
+    }
   });
 
   testWidgets('opencode summary compact fits', (tester) async {

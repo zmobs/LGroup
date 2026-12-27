@@ -369,25 +369,42 @@ class PluginUiRenderer extends StatelessWidget {
     final size = _propValue('fontSize');
     final custom = pluginHexColor(_propValue('color'));
     final maxLines = _propInt('maxLines');
-    return Text(
-      text,
-      maxLines: maxLines,
-      overflow: maxLines == null ? null : TextOverflow.ellipsis,
-      textAlign: _textAlign(_propString('align')),
-      style: TextStyle(
-        fontSize: size is num
-            ? size.toDouble()
-            : pluginTextSize(_propString('size')),
-        fontWeight: pluginWeight(_propString('weight')),
-        color:
-            custom ??
-            (tone is! String
-                ? scheme.onSurface
-                : pluginToneColor(context, tone)),
-        fontFamily: family is String && family.trim().isNotEmpty
-            ? family
-            : null,
-      ),
+    final style = TextStyle(
+      fontSize: size is num
+          ? size.toDouble()
+          : pluginTextSize(_propString('size')),
+      fontWeight: pluginWeight(_propString('weight')),
+      color:
+          custom ??
+          (tone is! String ? scheme.onSurface : pluginToneColor(context, tone)),
+      fontFamily: family is String && family.trim().isNotEmpty ? family : null,
+    );
+    Widget buildText() {
+      return Text(
+        text,
+        maxLines: maxLines,
+        overflow: maxLines == null ? null : TextOverflow.ellipsis,
+        textAlign: _textAlign(_propString('align')),
+        style: style,
+      );
+    }
+
+    if (!_propBool('autoFit')) {
+      return buildText();
+    }
+    // 自适应字号：按可用宽度换行排版，空间不够时只缩小字号，不溢出。
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        if (!width.isFinite || width <= 0) {
+          return buildText();
+        }
+        return FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.center,
+          child: SizedBox(width: width, child: buildText()),
+        );
+      },
     );
   }
 

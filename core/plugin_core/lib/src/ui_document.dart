@@ -642,6 +642,7 @@ final class _UiParser {
           childPath(path, 'fontSize'),
           roots: _propBindRoots(itemTemplate),
         );
+        _checkBoolOrBinding(map, 'autoFit', path, itemTemplate: itemTemplate);
       case 'status':
         _checkValue(map['text'], childPath(path, 'text'), allowLiteral: true);
         _checkEnumOrBinding(

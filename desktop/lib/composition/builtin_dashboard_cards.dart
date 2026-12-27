@@ -79,6 +79,8 @@ _mottoFallbackCard = _parseBuiltinCard('motto-fallback', <String, Object?>{
             'transition': 'fade',
             'fontFamily': <String, Object?>{'bind': 'state.motto.fontFamily'},
             'fontSize': <String, Object?>{'bind': 'state.motto.fontSize'},
+            // 用户字号原样生效；槽位不足时由渲染器按可用空间等比缩小，不溢出。
+            'autoFit': true,
             'visibleIf': <String, Object?>{
               'path': 'state.motto.empty',
               'equals': false,
@@ -129,6 +131,7 @@ _mottoFallbackCard = _parseBuiltinCard('motto-fallback', <String, Object?>{
                   'bind': 'state.motto.fontFamily',
                 },
                 'fontSize': <String, Object?>{'bind': 'state.motto.fontSize'},
+                'autoFit': true,
                 'flex': 1,
               },
               <String, Object?>{
@@ -186,7 +189,7 @@ builtinFallbackDispatcherWrapper(String panelId) {
 
 /// 座右铭旧版卡片的宿主动作：推进轮播并把当前文案/样式写回 `state.motto`。
 ///
-/// 轮播与字号上限由 `MottoCardStatus` 提供，和插件自带 `card.json` 走同一份
+/// 轮播与样式由 `MottoCardStatus` 提供，和插件自带 `card.json` 走同一份
 /// 计算；这里只负责把非 `motto.status` 的动作转给插件自己的调度器。
 class MottoCardDispatcher implements PluginActionDispatcher {
   MottoCardDispatcher({
@@ -216,11 +219,6 @@ class MottoCardDispatcher implements PluginActionDispatcher {
       }
       return delegate.dispatch(action, params, reporter: reporter);
     }
-    return PluginActionResult(
-      state: await _status.capture(
-        _service,
-        compact: params['compact'] == true,
-      ),
-    );
+    return PluginActionResult(state: await _status.capture(_service));
   }
 }

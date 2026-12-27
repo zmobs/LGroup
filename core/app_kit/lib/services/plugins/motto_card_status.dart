@@ -1,10 +1,10 @@
 import 'motto_service.dart';
 
-/// 座右铭卡片的 `motto.status` 状态：按间隔轮播当前文案，并把字号封顶到
-/// 卡片槽位允许的范围。
+/// 座右铭卡片的 `motto.status` 状态：按间隔轮播当前文案，并原样透出用户设置的字号。
 ///
-/// 插件包内 `card.json` 与旧版市场包的兜底卡都走这一份计算：轮播进度、样式
-/// 绑定和字号上限只有一处实现，避免两张卡各算一套。
+/// 插件包内 `card.json` 与旧版市场包的兜底卡都走这一份计算：轮播进度与样式
+/// 绑定只有一处实现，避免两张卡各算一套。字号不在这里封顶，由卡片文本节点
+/// 的 `autoFit` 在空间不足时自适应缩放，保证用户设置的字号始终生效。
 class MottoCardStatus {
   MottoCardStatus({DateTime Function()? now}) : _now = now ?? DateTime.now;
 
@@ -14,15 +14,12 @@ class MottoCardStatus {
   DateTime? _since;
 
   /// 读取配置并把结果包成可以直接合并进卡片状态的 `state.motto`。
-  Future<Map<String, Object?>> capture(
-    MottoService service, {
-    required bool compact,
-  }) async {
+  Future<Map<String, Object?>> capture(MottoService service) async {
     await service.load();
-    return <String, Object?>{'motto': status(service, compact: compact)};
+    return <String, Object?>{'motto': status(service)};
   }
 
-  Map<String, Object?> status(MottoService service, {required bool compact}) {
+  Map<String, Object?> status(MottoService service) {
     final mottos = service.mottos;
     final style = service.style;
     final empty = mottos.isEmpty;
@@ -47,20 +44,9 @@ class MottoCardStatus {
       'empty': empty,
       'text': text,
       'fontFamily': style.fontFamily,
-      // 卡片槽位是定高的（顶部 116px / 页面 168px），字号必须按槽位封顶，
-      // 否则用户选 32px 时正文会整块溢出到卡片外面。
-      'fontSize': cardFontSize(style.fontSize, compact: compact),
+      // 用户设置的字号必须原样生效；溢出交给 card.json 的 autoFit 处理。
+      'fontSize': style.fontSize,
       'intervalSeconds': service.intervalSeconds,
     };
-  }
-
-  /// 卡片里可用的字号上限：紧凑槽位 16px，页面槽位 22px。
-  static double cardFontSize(double? size, {required bool compact}) {
-    final limit = compact ? 16.0 : 22.0;
-    final value = size ?? limit;
-    if (value < 10) {
-      return 10;
-    }
-    return value > limit ? limit : value;
   }
 }

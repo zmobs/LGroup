@@ -329,7 +329,7 @@
 
 | 组件 | 字段 |
 | --- | --- |
-| `text` | `text`（字符串或 `{bind,format}`）、`tone` `size` `weight` `align` `maxLines`（都可绑定）；可选 `fontFamily` / `fontSize`（仅绑定，见 §4.5） |
+| `text` | `text`（字符串或 `{bind,format}`）、`tone` `size` `weight` `align` `maxLines`（都可绑定）；可选 `fontFamily` / `fontSize`（仅绑定，见 §4.5）、`autoFit`（布尔或绑定，为真时按可用空间等比缩小，保留声明字号字体样式） |
 | `status` | `text` `tone` `icon`（`info` `success` `warning` `error`） |
 | `progress` | `value`（绑定 0~1；缺省或绑定为空时显示不确定进度）、`label`（支持绑定）、`tone`（支持 `state/form` 绑定）、`color`（`#RRGGBB` 或绑定）、`thickness`（1~24dp，默认 6，支持绑定） |
 | `keyValue` | `items: [{label, value}]`，`value` 支持绑定 |
@@ -741,6 +741,7 @@ abstract class PluginConfigStore {
             "text": { "bind": "form.mottos", "format": "firstNonEmpty" },
             "fontFamily": { "bind": "form.fontFamily" },
             "fontSize": { "bind": "form.fontSize" },
+            "autoFit": true,
             "align": "center",
             "maxLines": 2
           }

@@ -259,13 +259,13 @@ void main() {
     var motto = (result.state['motto']! as Map).cast<String, Object?>();
     expect(motto['text'], '第一条');
     expect(motto['fontFamily'], 'KaiTi');
-    expect(motto['fontSize'], 16);
+    expect(motto['fontSize'], 32);
 
     now = now.add(const Duration(seconds: 2));
     result = await handler.invoke(context, const <String, Object?>{});
     motto = (result.state['motto']! as Map).cast<String, Object?>();
     expect(motto['text'], '第二条');
-    expect(motto['fontSize'], 22);
+    expect(motto['fontSize'], 32);
   });
 
   testWidgets('通用兜底卡按绑定样式渲染座右铭并带编辑按钮', (tester) async {

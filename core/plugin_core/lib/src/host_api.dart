@@ -305,12 +305,14 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     'motto.status',
     group: 'motto',
     summary: '读取座右铭卡片当前轮播到的文案与样式（供卡片 tick 使用）。',
-    properties: <String, Object?>{'compact': _bool('是否紧凑槽位（顶部 116px）')},
+    properties: <String, Object?>{
+      'compact': _bool('是否紧凑槽位（顶部 116px；兼容保留，字号不再按槽位封顶）'),
+    },
     returns: <String, String>{
       'state.motto.empty': '是否还没有座右铭',
       'state.motto.text': '当前轮播到的文案',
       'state.motto.fontFamily': '字体',
-      'state.motto.fontSize': '按卡片槽位封顶后的字号',
+      'state.motto.fontSize': '用户设置的字号（卡片空间不足时自动缩放）',
       'state.motto.intervalSeconds': '切换间隔（秒）',
     },
   ),

@@ -776,6 +776,29 @@ void main() {
       expect(result.value!.root.children.single.props['transition'], 'fade');
     });
 
+    test('text.autoFit 支持布尔值与绑定，非法值报错', () {
+      final ok = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'column',
+          'children': <Object?>[
+            <String, Object?>{'type': 'text', 'text': '你好', 'autoFit': true},
+            <String, Object?>{
+              'type': 'text',
+              'text': '你好',
+              'autoFit': <String, Object?>{'bind': 'state.autoFit'},
+            },
+          ],
+        }),
+      );
+      expect(ok.ok, isTrue, reason: ok.issues.join('\n'));
+      expect(ok.value!.root.children.first.props['autoFit'], isTrue);
+
+      final bad = parsePluginUiDocument(
+        _doc(<String, Object?>{'type': 'text', 'text': '你好', 'autoFit': 'yes'}),
+      );
+      expect(bad.hasErrors, isTrue);
+    });
+
     test('非法的 transition 值报错', () {
       final result = parsePluginUiDocument(
         _doc(<String, Object?>{
