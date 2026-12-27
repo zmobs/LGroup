@@ -156,11 +156,19 @@ plutil -replace CFBundleDisplayName -string "$APP_NAME" "$PLIST"
 plutil -replace CFBundleIconFile -string "AppIcon" "$PLIST"
 # 分身常驻后台，不需要 Dock 图标；点菜单栏图标即可唤出窗口。
 plutil -replace LSUIElement -bool YES "$PLIST"
-# 改过 Info.plist 后顶层签名失效，重新做 ad-hoc 签名。
+# 改过 Info.plist 后顶层签名失效，重新签名。
+# 固定证书（含本机自签）让 TCC / 钥匙串授权跨升级保留；身份不存在时回退 ad-hoc。
 # 必须显式带上 entitlements：file_picker 在 macOS 上会校验 user-selected 文件权限，
 # 直接 --sign - 会把 Flutter 构建时嵌入的 entitlements 全部丢掉，导致文件选择器报 ENTITLEMENT_NOT_FOUND。
-log "ad-hoc 签名（带 entitlements）"
-codesign --force --deep --sign - --entitlements "$ENTITLEMENTS" "$DST" >/dev/null
+sign_identity="${DOBUILDER_SIGN_IDENTITY-DoBuilder Local Signing}"
+if [[ -n "$sign_identity" && "$sign_identity" != "none" ]] && \
+  security find-identity -v -p codesigning 2>/dev/null | grep -qF "\"$sign_identity\""; then
+  log "固定证书签名（$sign_identity，带 entitlements）"
+  codesign --force --deep --sign "$sign_identity" --entitlements "$ENTITLEMENTS" "$DST" >/dev/null
+else
+  log "ad-hoc 签名（带 entitlements）"
+  codesign --force --deep --sign - --entitlements "$ENTITLEMENTS" "$DST" >/dev/null
+fi
 if ! codesign -v "$DST" >/dev/null 2>&1; then
   echo "错误：${APP_NAME} 签名校验未通过，已停止。" >&2
   if [[ -n "$OLD_STAGE" ]]; then

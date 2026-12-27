@@ -98,6 +98,8 @@ jobs:
     env:
       ARTIFACT_SERVER: ${{ vars.DOBUILDER_SERVER_URL }}
       ARTIFACT_TOKEN: ${{ secrets.ARTIFACT_TOKEN }}
+      DOBUILDER_SIGN_P12: ${{ secrets.DOBUILDER_SIGN_P12 }}
+      DOBUILDER_SIGN_PASSWORD: ${{ secrets.DOBUILDER_SIGN_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
 
@@ -113,6 +115,24 @@ jobs:
       # GitHub runner 直连官方 releases 更快更稳；去掉该行即回退到 package:sqlite3 的默认下载地址。
       - name: Use direct SQLCipher download
         run: sed -i '' '/url_pattern:/d' pubspec.yaml
+
+      # 可选：配置 DOBUILDER_SIGN_P12（base64）/ DOBUILDER_SIGN_PASSWORD 后，
+      # 用同一固定证书签名，TCC / 钥匙串授权跨升级保留；未配置时回退 ad-hoc。
+      - name: Import local code signing cert (optional)
+        if: env.DOBUILDER_SIGN_P12 != ''
+        run: |
+          set -euo pipefail
+          p12="$RUNNER_TEMP/dobuilder-sign.p12"
+          keychain="$RUNNER_TEMP/dobuilder-sign.keychain-db"
+          echo "$DOBUILDER_SIGN_P12" | base64 --decode > "$p12"
+          security create-keychain -p "dobuilder-ci" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "dobuilder-ci" "$keychain"
+          security import "$p12" -k "$keychain" -P "$DOBUILDER_SIGN_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "dobuilder-ci" "$keychain"
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          echo "DOBUILDER_SIGN_IDENTITY=DoBuilder Local Signing" >> "$GITHUB_ENV"
+          rm -f "$p12"
 
       # 复用本机构建脚本的同一段纯出包逻辑，参数不会漂移。
       # 产物目录用 runner 临时目录，避免污染 workspace 与 upload-artifact 的扫描范围。
