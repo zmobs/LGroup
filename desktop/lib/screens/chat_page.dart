@@ -53,6 +53,7 @@ import 'package:lgroup_app_kit/widgets/chat_member_sheet.dart';
 import 'package:lgroup_app_kit/widgets/chat_name_avatar.dart';
 import 'package:lgroup_app_kit/widgets/image_viewer_dialog.dart';
 import 'package:lgroup_app_kit/widgets/page_header.dart';
+import 'package:lgroup_app_kit/widgets/pane_viewport.dart';
 
 import 'topics_page.dart';
 
@@ -2360,12 +2361,17 @@ class _ChatPageState extends State<ChatPage> {
 
   Widget _buildChat(BuildContext context, ChatController service) {
     final scheme = Theme.of(context).colorScheme;
+    final metrics =
+        PaneViewport.maybeOf(context) ??
+        PaneMetrics.fromSize(MediaQuery.sizeOf(context));
+    final compact = metrics.isCompact;
+    final horizontal = metrics.pageHorizontalInset;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.page,
-        AppSpacing.lg,
-        AppSpacing.page,
-        AppSpacing.md,
+      padding: EdgeInsets.fromLTRB(
+        horizontal,
+        compact ? AppSpacing.sm : AppSpacing.lg,
+        horizontal,
+        compact ? AppSpacing.sm : AppSpacing.md,
       ),
       child: Column(
         // 横向撑满：头部卡片与输入区都贴着内容区左右边缘。
@@ -2402,48 +2408,86 @@ class _ChatPageState extends State<ChatPage> {
           ],
           const SizedBox(height: AppSpacing.sm),
           Expanded(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                // 群列表固定在左侧，宽度夹在 180–240：窄窗口也不会把会话区压到不可读。
-                final railWidth = (constraints.maxWidth * 0.24).clamp(
-                  180.0,
-                  240.0,
-                );
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SizedBox(
-                      width: railWidth,
-                      child: _buildGroupRail(context, service, scheme),
-                    ),
-                    const SizedBox(width: AppSpacing.sm),
-                    Expanded(
-                      child: Stack(
+            child: compact
+                ? _buildMessageStack(context, service)
+                : LayoutBuilder(
+                    builder: (context, constraints) {
+                      // 群列表固定在左侧，宽度夹在 180–240：常规/宽屏才并排显示；
+                      // 窄栏（副屏）改由头部「会话列表」按钮打开弹层。
+                      final railWidth = (constraints.maxWidth * 0.24).clamp(
+                        180.0,
+                        240.0,
+                      );
+                      return Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Positioned.fill(
-                            child: _buildMessageList(context, service),
+                          SizedBox(
+                            width: railWidth,
+                            child: _buildGroupRail(context, service, scheme),
                           ),
-                          if (_unreadCount > 0)
-                            Positioned(
-                              right: AppSpacing.md,
-                              bottom: AppSpacing.md,
-                              child: _JumpToLatestButton(
-                                count: _unreadCount,
-                                onTap: _jumpToLatest,
-                              ),
-                            ),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(child: _buildMessageStack(context, service)),
                         ],
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
+                      );
+                    },
+                  ),
           ),
           const SizedBox(height: AppSpacing.sm),
           _buildComposer(context, service),
         ],
       ),
+    );
+  }
+
+  /// 消息区 + 未读跳转按钮：并排布局与窄栏单列布局共用同一份子树。
+  Widget _buildMessageStack(BuildContext context, ChatController service) {
+    return Stack(
+      children: [
+        Positioned.fill(child: _buildMessageList(context, service)),
+        if (_unreadCount > 0)
+          Positioned(
+            right: AppSpacing.md,
+            bottom: AppSpacing.md,
+            child: _JumpToLatestButton(
+              count: _unreadCount,
+              onTap: _jumpToLatest,
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// 窄栏（副屏）下点「会话列表」打开弹层，选中后关闭并切换群。
+  Future<void> _openCompactTopics(ChatController service) async {
+    final scheme = Theme.of(context).colorScheme;
+    await showModalBottomSheet<void>(
+      context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (sheetContext) {
+        final height = MediaQuery.sizeOf(sheetContext).height * 0.72;
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.md,
+            0,
+            AppSpacing.md,
+            AppSpacing.md,
+          ),
+          child: SizedBox(
+            height: height,
+            child: _buildGroupRail(
+              sheetContext,
+              service,
+              scheme,
+              onSelect: (topicId) {
+                Navigator.of(sheetContext).pop();
+                _switchGroup(topicId);
+              },
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -2453,8 +2497,9 @@ class _ChatPageState extends State<ChatPage> {
   Widget _buildGroupRail(
     BuildContext context,
     ChatController service,
-    ColorScheme scheme,
-  ) {
+    ColorScheme scheme, {
+    ValueChanged<String?>? onSelect,
+  }) {
     return Container(
       decoration: BoxDecoration(
         color: scheme.surfaceContainerLow,
@@ -2470,7 +2515,7 @@ class _ChatPageState extends State<ChatPage> {
         satelliteDialog: widget.satelliteDialog,
         isActive: widget.isActive,
         selectedTopicId: service.activeGroupId,
-        onSelect: _switchGroup,
+        onSelect: onSelect ?? _switchGroup,
         loadProjectOptions: () => _loadTopicProjectOptions(service),
         loadGroupOptions: () => _loadTopicGroupOptions(service),
       ),
@@ -2589,6 +2634,10 @@ class _ChatPageState extends State<ChatPage> {
 
   Widget _buildChatHeader(BuildContext context, ChatController service) {
     final scheme = Theme.of(context).colorScheme;
+    final compact =
+        (PaneViewport.maybeOf(context) ??
+                PaneMetrics.fromSize(MediaQuery.sizeOf(context)))
+            .isCompact;
     final statusColor = switch (service.state) {
       ChatConnectionState.connected => scheme.primary,
       ChatConnectionState.error => scheme.error,
@@ -2612,14 +2661,30 @@ class _ChatPageState extends State<ChatPage> {
       ),
       child: Row(
         children: [
-          Icon(
-            widget.satelliteDialog
-                ? Icons.devices_other_rounded
-                : Icons.forum_rounded,
-            size: 20,
-            color: scheme.primary,
-          ),
-          const SizedBox(width: AppSpacing.sm),
+          if (compact)
+            IconButton(
+              key: const ValueKey('chat-topics-button'),
+              tooltip: '会话列表',
+              iconSize: 20,
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              onPressed: () => unawaited(_openCompactTopics(service)),
+              icon: Icon(
+                widget.satelliteDialog
+                    ? Icons.devices_other_rounded
+                    : Icons.forum_outlined,
+              ),
+            )
+          else ...[
+            Icon(
+              widget.satelliteDialog
+                  ? Icons.devices_other_rounded
+                  : Icons.forum_rounded,
+              size: 20,
+              color: scheme.primary,
+            ),
+            const SizedBox(width: AppSpacing.sm),
+          ],
           // 标题区占满剩余空间，右侧的按钮一定被推到最右边。
           Expanded(
             child: Column(
@@ -2656,10 +2721,14 @@ class _ChatPageState extends State<ChatPage> {
                       ),
                     ),
                     const SizedBox(width: AppSpacing.sm),
-                    Text(
-                      '${service.activeGroup?.name ?? (widget.satelliteDialog ? '未选择会话' : '大厅')} · '
-                      '${service.members.length} 个终端',
-                      style: AppTextStyles.caption(scheme),
+                    Flexible(
+                      child: Text(
+                        '${service.activeGroup?.name ?? (widget.satelliteDialog ? '未选择会话' : '大厅')} · '
+                        '${service.members.length} 个终端',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.caption(scheme),
+                      ),
                     ),
                   ],
                 ),
@@ -2667,14 +2736,24 @@ class _ChatPageState extends State<ChatPage> {
             ),
           ),
           if (canReconnect)
-            Padding(
-              padding: const EdgeInsets.only(right: AppSpacing.xs),
-              child: TextButton.icon(
+            if (compact)
+              IconButton(
+                tooltip: '重连',
+                iconSize: 18,
+                visualDensity: VisualDensity.compact,
+                padding: EdgeInsets.zero,
                 onPressed: () => unawaited(service.connect()),
-                icon: const Icon(Icons.refresh_rounded, size: 16),
-                label: const Text('重连'),
+                icon: const Icon(Icons.refresh_rounded),
+              )
+            else
+              Padding(
+                padding: const EdgeInsets.only(right: AppSpacing.xs),
+                child: TextButton.icon(
+                  onPressed: () => unawaited(service.connect()),
+                  icon: const Icon(Icons.refresh_rounded, size: 16),
+                  label: const Text('重连'),
+                ),
               ),
-            ),
           IconButton(
             tooltip: '在线终端',
             onPressed: () => unawaited(_openMemberSheet()),
@@ -3059,10 +3138,19 @@ class _ChatPageState extends State<ChatPage> {
         ),
       ..._buildListItems(messages),
     ];
+    final metrics =
+        PaneViewport.maybeOf(context) ??
+        PaneMetrics.fromSize(MediaQuery.sizeOf(context));
     return LayoutBuilder(
       builder: (context, constraints) {
-        // 气泡宽度按消息列的实际宽度算，不用屏幕宽度：宽窗口下才不会把气泡拉得过宽。
-        final maxBubbleWidth = constraints.maxWidth * 0.72;
+        // 气泡宽度按消息列的实际宽度算，不用屏幕宽度：宽窗口下才不会把气泡拉得过宽；
+        // 窄栏（副屏）放宽占比、收紧上限，宽屏则放宽上限。
+        final ratio = metrics.isCompact ? 0.88 : 0.72;
+        final cap = metrics.isCompact
+            ? 420.0
+            : (metrics.isExpanded ? 680.0 : 560.0);
+        final scaled = constraints.maxWidth * ratio;
+        final maxBubbleWidth = scaled > cap ? cap : scaled;
         return ListView.builder(
           key: const ValueKey<String>('chatMessageList'),
           controller: _scrollController,
@@ -3274,6 +3362,10 @@ class _ChatPageState extends State<ChatPage> {
 
   Widget _buildComposer(BuildContext context, ChatController service) {
     final scheme = Theme.of(context).colorScheme;
+    final compact =
+        (PaneViewport.maybeOf(context) ??
+                PaneMetrics.fromSize(MediaQuery.sizeOf(context)))
+            .isCompact;
     final connected = service.isConnected;
     final blockReason = _composerBlockReason(service);
     final readOnly = blockReason != null;
@@ -3392,20 +3484,43 @@ class _ChatPageState extends State<ChatPage> {
                 ),
               ),
               const SizedBox(width: AppSpacing.xs),
-              IconButton(
-                tooltip: '表情',
-                iconSize: 20,
-                style: _composerIconStyle,
-                onPressed: canWrite ? () => unawaited(_showEmojiPanel()) : null,
-                icon: const Icon(Icons.emoji_emotions_outlined),
-              ),
-              IconButton(
-                tooltip: '上传文件',
-                iconSize: 20,
-                style: _composerIconStyle,
-                onPressed: canWrite ? () => unawaited(_pickAndUpload()) : null,
-                icon: const Icon(Icons.attach_file_rounded),
-              ),
+              if (compact)
+                PopupMenuButton<String>(
+                  tooltip: '更多',
+                  enabled: canWrite,
+                  iconSize: 20,
+                  onSelected: (value) {
+                    if (value == 'emoji') {
+                      unawaited(_showEmojiPanel());
+                    } else if (value == 'file') {
+                      unawaited(_pickAndUpload());
+                    }
+                  },
+                  itemBuilder: (context) => const <PopupMenuEntry<String>>[
+                    PopupMenuItem<String>(value: 'emoji', child: Text('表情')),
+                    PopupMenuItem<String>(value: 'file', child: Text('上传文件')),
+                  ],
+                )
+              else ...[
+                IconButton(
+                  tooltip: '表情',
+                  iconSize: 20,
+                  style: _composerIconStyle,
+                  onPressed: canWrite
+                      ? () => unawaited(_showEmojiPanel())
+                      : null,
+                  icon: const Icon(Icons.emoji_emotions_outlined),
+                ),
+                IconButton(
+                  tooltip: '上传文件',
+                  iconSize: 20,
+                  style: _composerIconStyle,
+                  onPressed: canWrite
+                      ? () => unawaited(_pickAndUpload())
+                      : null,
+                  icon: const Icon(Icons.attach_file_rounded),
+                ),
+              ],
               const SizedBox(width: AppSpacing.xs),
               FilledButton(
                 onPressed: canWrite ? _send : null,

@@ -13,6 +13,7 @@ import 'package:lgroup_app_kit/core/app_shortcuts.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/composition/app_scope.dart';
 import 'package:lgroup_app_kit/widgets/file_editor_session.dart';
+import 'package:lgroup_app_kit/widgets/pane_viewport.dart';
 import 'package:lgroup_app_kit/core/formatters.dart';
 import 'package:lgroup_app_kit/core/nav_sections.dart';
 import 'package:lgroup_app_kit/core/terminal_platforms.dart';
@@ -1014,9 +1015,10 @@ class _HomeShellState extends State<HomeShell> {
       ],
     );
     // 单屏时 DualPaneFrame 仍在树里（right 为 null），开关双屏不会重建左栏。
+    // 每个分栏各自包 PaneViewport：模块按分栏自身宽度切布局档位，不看整窗宽度。
     return DualPaneFrame(
-      left: left,
-      right: showRight ? _buildDualRightPane() : null,
+      left: PaneViewport(child: left),
+      right: showRight ? PaneViewport(child: _buildDualRightPane()) : null,
     );
   }
 

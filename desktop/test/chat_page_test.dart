@@ -1361,6 +1361,49 @@ void main() {
     expect(stillExists, isFalse);
     await _finish(tester);
   });
+
+  testWidgets('窄栏（副屏）隐藏左侧群列表，改由会话列表弹层切换', (tester) async {
+    tester.view.physicalSize = const Size(380, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await _ChatTestEnv.create(
+      tester,
+      satelliteDialog: true,
+      topics: [
+        {
+          'id': 'top_1',
+          'name': '整理归档目录与旧备份',
+          'status': 'open',
+          'origin': 'manual',
+          'nameSource': 'user',
+          'appId': 'workbuddy',
+          'actionId': 'workbuddy.run',
+          'scopeType': 'project',
+          'scopeId': 'prj_1',
+          'projectId': 'prj_1',
+          'participants': ['term_a'],
+          'createdBy': 'term_a',
+          'createdAt': now,
+          'lastActiveAt': now,
+        },
+      ],
+    );
+    expect(find.byKey(const ValueKey('chat-topics-button')), findsOneWidget);
+    expect(find.text('整理归档目录与旧备份'), findsNothing);
+    expect(find.byTooltip('表情'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('chat-topics-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('整理归档目录与旧备份'), findsOneWidget);
+
+    await tester.tap(find.text('整理归档目录与旧备份'));
+    await tester.pumpAndSettle();
+    expect(find.text('整理归档目录与旧备份'), findsNothing);
+
+    await _finish(tester);
+  });
 }
 
 /// 一次测试要用的环境：假 Worker + 临时数据目录 + 已落盘的终端凭据。

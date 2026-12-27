@@ -1127,7 +1127,7 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
         // daemon 控制面只推终态进度卡、不推 bot_task_result；用派发时的
         // (botId, actionId, 时间) 把终态卡还原回派发方的 clientTaskId。
         var clientTaskId = '';
-        String? matchedAt;
+        int? matchedAt;
         for (final entry in _dispatchMeta.entries) {
           final meta = entry.value;
           if (meta.$1 != botId || meta.$2 != body.actionId) {
