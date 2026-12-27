@@ -2361,9 +2361,7 @@ class _ChatPageState extends State<ChatPage> {
 
   Widget _buildChat(BuildContext context, ChatController service) {
     final scheme = Theme.of(context).colorScheme;
-    final metrics =
-        PaneViewport.maybeOf(context) ??
-        PaneMetrics.fromSize(MediaQuery.sizeOf(context));
+    final metrics = PaneViewport.metricsOf(context);
     final compact = metrics.isCompact;
     final horizontal = metrics.pageHorizontalInset;
     return Padding(
@@ -2604,9 +2602,9 @@ class _ChatPageState extends State<ChatPage> {
       options.add(
         TopicProjectOption(
           name: name,
-          groupId: cloud?.groupId ?? '',
           remoteUrl: normalized,
           projectId: projectId,
+          groupId: cloud?.groupId ?? '',
           presentTerminals: cloud?.presentTerminals ?? const <String>{},
           fromCloud: cloud != null,
           disabledReason: projectId.isEmpty ? '尚未同步到云端' : '',
@@ -2622,9 +2620,9 @@ class _ChatPageState extends State<ChatPage> {
       options.add(
         TopicProjectOption(
           name: project.displayName,
-          groupId: project.groupId,
           remoteUrl: project.remoteUrl,
           projectId: project.id,
+          groupId: project.groupId,
           presentTerminals: project.presentTerminals,
           fromCloud: true,
           disabledReason: project.cloneable ? '' : '没有远程仓库，无法在其他设备获取',
@@ -2636,10 +2634,7 @@ class _ChatPageState extends State<ChatPage> {
 
   Widget _buildChatHeader(BuildContext context, ChatController service) {
     final scheme = Theme.of(context).colorScheme;
-    final compact =
-        (PaneViewport.maybeOf(context) ??
-                PaneMetrics.fromSize(MediaQuery.sizeOf(context)))
-            .isCompact;
+    final compact = PaneViewport.metricsOf(context).isCompact;
     final statusColor = switch (service.state) {
       ChatConnectionState.connected => scheme.primary,
       ChatConnectionState.error => scheme.error,
@@ -3140,9 +3135,7 @@ class _ChatPageState extends State<ChatPage> {
         ),
       ..._buildListItems(messages),
     ];
-    final metrics =
-        PaneViewport.maybeOf(context) ??
-        PaneMetrics.fromSize(MediaQuery.sizeOf(context));
+    final metrics = PaneViewport.metricsOf(context);
     return LayoutBuilder(
       builder: (context, constraints) {
         // 气泡宽度按消息列的实际宽度算，不用屏幕宽度：宽窗口下才不会把气泡拉得过宽；
@@ -3364,10 +3357,7 @@ class _ChatPageState extends State<ChatPage> {
 
   Widget _buildComposer(BuildContext context, ChatController service) {
     final scheme = Theme.of(context).colorScheme;
-    final compact =
-        (PaneViewport.maybeOf(context) ??
-                PaneMetrics.fromSize(MediaQuery.sizeOf(context)))
-            .isCompact;
+    final compact = PaneViewport.metricsOf(context).isCompact;
     final connected = service.isConnected;
     final blockReason = _composerBlockReason(service);
     final readOnly = blockReason != null;

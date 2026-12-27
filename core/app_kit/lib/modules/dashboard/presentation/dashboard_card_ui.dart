@@ -9,6 +9,7 @@ import '../../../core/app_feedback.dart';
 import '../../../core/app_logger.dart';
 import '../../../core/design_tokens.dart';
 import '../../../services/plugins/plugin_action.dart';
+import '../../../widgets/pane_viewport.dart';
 import '../../../widgets/plugin_ui/plugin_page_host.dart';
 import '../../../widgets/plugin_ui/plugin_ui_controller.dart';
 import '../../../widgets/plugin_ui/plugin_ui_renderer.dart';
@@ -185,6 +186,7 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
   Map<String, Object?> get _actionEnv => <String, Object?>{
     'brightness': _currentBrightness,
     'compact': widget.compact,
+    'layoutClass': _controller.env['layoutClass'],
     'width': _controller.env['width'],
     'height': _controller.env['height'],
     'textScale': _controller.env['textScale'],
@@ -557,6 +559,7 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
           'width': width,
           'height': height,
           'textScale': textScale,
+          'layoutClass': resolvePaneLayoutClass(width).name,
         });
         if (changed) {
           _scheduleSizeTick();

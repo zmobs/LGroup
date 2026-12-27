@@ -412,6 +412,20 @@
   主题切换时宿主会立刻重跑一次 tick 重新配色。
   根节点背景是**满铺**的，一块大面积底色会被放大，注意别用接近纯白的颜色。
 
+### 4.8 页面响应式环境
+
+插件页面运行在主分栏内，宿主按分栏自身可用宽度注入响应式 `env`，规则见 `doc/ui-conventions.md` §1.4：
+
+| 字段 | 取值 | 用法 |
+| --- | --- | --- |
+| `env.layoutClass` | `compact` / `medium` / `expanded` | 档位切换节点：`{"visibleIf": {"path": "env.layoutClass", "equals": "compact"}}` |
+| `env.compact` | `layoutClass == compact`（仪表盘卡片保留槽位紧凑口径） | 兼容旧条件；新用法优先 `env.layoutClass` |
+| `env.width` / `env.height` | 分栏或槽位的逻辑像素尺寸 | 细粒度阈值（如 `gte: 240`） |
+
+- 分栏尺寸变化时宿主会刷新 `env` 并重渲染插件树，**不要缓存旧宽度**或假设窗口尺寸不变。
+- 窄栏（`compact`）下不要把关键内容藏在并排第二栏：改为单列、折叠次要信息进 `tooltip`，或直接用 `visibleIf` 切换紧凑节点。
+- 窄栏内不要写死过宽的固定宽度或横向并排的长文本；插件没有任意 CSS/布局能力，只能通过白名单组件与 `env.layoutClass` 组合适配。
+
 ---
 
 ## 5. 绑定、格式化与条件

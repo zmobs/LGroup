@@ -40,9 +40,23 @@ class PaneMetrics {
   bool get isMedium => layoutClass == PaneLayoutClass.medium;
   bool get isExpanded => layoutClass == PaneLayoutClass.expanded;
 
+  /// 对外/对插件暴露的档位名：`compact` / `medium` / `expanded`。
+  String get layoutClassName => layoutClass.name;
+
   /// 页面左右外边距：窄栏收紧，避免内容区被挤没。
   double get pageHorizontalInset => isCompact ? AppSpacing.md : AppSpacing.page;
+
+  /// 注入插件 `env` 的响应式字段。
+  Map<String, Object?> toPluginEnv() => <String, Object?>{
+    'compact': isCompact,
+    'layoutClass': layoutClassName,
+    'width': width,
+    'height': height,
+  };
 }
+
+/// 模块响应式矩阵测试使用的宽度集合。
+const List<double> kPaneTestWidths = <double>[320, 380, 460, 560, 720, 960];
 
 /// 档位断点与回退迟滞：拖动分隔条时避免在边界反复抖动。
 const double kPaneCompactBreakpoint = 480;
@@ -106,6 +120,11 @@ class PaneViewport extends StatefulWidget {
   /// 读取当前视口指标；不在 [PaneViewport] 下时返回 null。
   static PaneMetrics? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_PaneViewportScope>()?.metrics;
+
+  /// 模块读取视口指标的推荐入口：优先取分栏 [PaneViewport]，
+  /// 不在分栏内（独立测试 / 单页入口）时按当前窗口尺寸降级。
+  static PaneMetrics metricsOf(BuildContext context) =>
+      maybeOf(context) ?? PaneMetrics.fromSize(MediaQuery.sizeOf(context));
 
   /// 读取当前视口指标；不在 [PaneViewport] 下时抛错。
   static PaneMetrics of(BuildContext context) {

@@ -37,6 +37,23 @@ const Map<String, String> uiConventionRules = {
   'print-statement': '禁止 print，日志统一走 core/app_logger.dart',
   'text-style-literal': '文字样式统一用 core/app_text_styles.dart 的语义样式',
   'sizedbox-literal': '间隙统一用 AppGap / AppSpacing，不要写 SizedBox 数字',
+  'pane-layout-mediaquery':
+      '分栏响应式布局统一用 PaneViewport.metricsOf(context)，'
+      '不要用 MediaQuery 宽度判断分栏布局',
+};
+
+/// 存量 `MediaQuery` 宽度布局基线：只许下降，不许新增。
+///
+/// 新模块一律改用 `PaneViewport.metricsOf(context)`；这里仅给历史页面留存量。
+const Map<String, int> paneLayoutMediaQueryBaseline = {
+  'lib/screens/home_shell.dart': 2,
+  'lib/widgets/automation_task_dialog.dart': 1,
+  'lib/widgets/diary_segment_edit_dialog.dart': 1,
+};
+
+/// 分栏响应式实现自身允许读取窗口尺寸做降级。
+const Set<String> paneLayoutMediaQueryAllowList = {
+  'lib/widgets/pane_viewport.dart',
 };
 
 /// 内联样式字面量的存量预算：只许下降，不许上涨。
@@ -127,6 +144,10 @@ final RegExp _pagePaddingLiteral = RegExp(
   r'EdgeInsets\.fromLTRB\(\s*30\s*,\s*24\s*,\s*30\s*,\s*24\s*\)',
 );
 final RegExp _printCall = RegExp(r'(?<![A-Za-z0-9_])print\s*\(');
+final RegExp _paneLayoutMediaQuery = RegExp(
+  r'PaneMetrics\.fromSize\(\s*MediaQuery|'
+  r'MediaQuery\.(?:sizeOf|of)\([^)]*\)(?:\.size)?\.width',
+);
 
 /// 扫描整个 [libDir]，返回全部违规。
 List<UiConventionViolation> scanUiConventions(Directory libDir) {
@@ -254,6 +275,24 @@ List<UiConventionViolation> scanSource(String relativePath, String source) {
         detail: '请改用 AppLogger.instance.info/warn/error',
       ),
     );
+  }
+
+  // 7. 分栏响应式布局：禁止新增用 MediaQuery 宽度切布局。
+  if (!paneLayoutMediaQueryAllowList.contains(relativePath)) {
+    final hits = _paneLayoutMediaQuery.allMatches(code).toList();
+    final baseline = paneLayoutMediaQueryBaseline[relativePath] ?? 0;
+    if (hits.length > baseline) {
+      violations.add(
+        UiConventionViolation(
+          file: relativePath,
+          line: lines(hits[baseline].start),
+          rule: 'pane-layout-mediaquery',
+          detail:
+              '用 MediaQuery 宽度切布局 ${hits.length} 处，超过基线 $baseline 处；'
+              '请改用 PaneViewport.metricsOf(context)',
+        ),
+      );
+    }
   }
 
   return violations;

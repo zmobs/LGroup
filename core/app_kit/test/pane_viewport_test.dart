@@ -75,6 +75,27 @@ void main() {
     expect(readMetrics!.isExpanded, isTrue);
   });
 
+  testWidgets('metricsOf 无 PaneViewport 时按窗口尺寸降级', (tester) async {
+    tester.view.physicalSize = const Size(520, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    PaneMetrics? readMetrics;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) {
+            readMetrics = PaneViewport.metricsOf(context);
+            return const SizedBox.shrink();
+          },
+        ),
+      ),
+    );
+    expect(readMetrics!.isMedium, isTrue);
+    expect(readMetrics!.layoutClassName, 'medium');
+    expect(readMetrics!.toPluginEnv()['layoutClass'], 'medium');
+  });
+
   testWidgets('无 PaneViewport 时 maybeOf 返回 null', (tester) async {
     PaneMetrics? readMetrics;
     await tester.pumpWidget(

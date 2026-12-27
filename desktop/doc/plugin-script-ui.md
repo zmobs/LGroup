@@ -70,6 +70,7 @@ globalThis.pluginUi = {
 ```
 
 - `render` 必须是同步函数；宿主会在页面打开、`onLoad` 后、动作完成后调用
+- `ctx.env` 由宿主注入：除 `role` / `platform` / 主题色外，还带响应式字段 `env.layoutClass`（`compact` / `medium` / `expanded`）、`env.compact`、`env.width`、`env.height`；分栏尺寸变化后宿主会重新调用 `render`，脚本应直接按 `ctx.env` 返回对应树，不要缓存宽度。规则见 `doc/ui-conventions.md` §1.4 与 `doc/plugin-ui-spec.md` §4.8
 - 动作返回 `{ ok, state, form, toast, close, rerender }`；`rerender:false` 可跳过重渲染
 - 事件仍是 `onTap: { action, params }`，不能传 JS 函数
 - 需要点击时读取最新表单值时，用模板字符串：

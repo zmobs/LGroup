@@ -9,6 +9,7 @@ import '../../services/plugins/plugin_action.dart';
 import '../../services/plugins/plugin_event_bus.dart';
 import '../../services/plugins/plugin_script_runtime.dart';
 import '../../services/plugins/plugin_state_channel.dart';
+import '../pane_viewport.dart';
 import 'plugin_page_host.dart';
 import 'plugin_ui_controller.dart';
 import 'plugin_ui_renderer.dart';
@@ -33,6 +34,10 @@ final class PluginScriptUiSession {
   final PluginEventBus? events;
 
   PluginUiController? _controller;
+
+  /// 分栏尺寸/档位变化后由宿主调用：用最新 `controller.env` 重跑一次渲染。
+  Future<void> refreshEnv() => _render();
+
   final List<PluginEventSubscription> _eventSubscriptions =
       <PluginEventSubscription>[];
   bool _subscriptionsAttached = false;
@@ -199,7 +204,7 @@ final class PluginScriptUiSession {
       pluginId: pluginId,
       state: controller.state,
       form: controller.form,
-      env: env,
+      env: <String, Object?>{...env, ...controller.env},
       meta: <String, Object?>{
         if (_page != null) 'page': _page,
         if (_params.isNotEmpty) 'params': _params,
@@ -312,6 +317,10 @@ class _PluginScriptPageHostState extends State<PluginScriptPageHost> {
     initialParams: widget.initialParams,
   );
 
+  double? _lastWidth;
+  double? _lastHeight;
+  PaneLayoutClass? _lastLayoutClass;
+
   static const PluginUiDocument _placeholder = PluginUiDocument(
     schemaVersion: 1,
     root: PluginUiNode(type: 'column'),
@@ -325,20 +334,49 @@ class _PluginScriptPageHostState extends State<PluginScriptPageHost> {
 
   @override
   Widget build(BuildContext context) {
-    return PluginPageHost(
-      pluginId: widget.pluginId,
-      document: _placeholder,
-      dispatcher: _session.dispatcherFor(widget.dispatcher),
-      env: widget.env,
-      imageResolver: widget.imageResolver,
-      events: widget.events,
-      autoLoad: false,
-      onClose: widget.onClose,
-      onControllerReady: (controller) async {
-        _session.attach(controller);
-        await _session.load();
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final media = MediaQuery.sizeOf(context);
+        final width = constraints.hasBoundedWidth
+            ? constraints.maxWidth
+            : media.width;
+        final height = constraints.hasBoundedHeight
+            ? constraints.maxHeight
+            : media.height;
+        final layoutClass = resolvePaneLayoutClass(
+          width,
+          previous: _lastLayoutClass,
+        );
+        final changed =
+            _lastWidth != width ||
+            _lastHeight != height ||
+            _lastLayoutClass != layoutClass;
+        _lastWidth = width;
+        _lastHeight = height;
+        _lastLayoutClass = layoutClass;
+        if (changed) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) {
+              unawaited(_session.refreshEnv());
+            }
+          });
+        }
+        return PluginPageHost(
+          pluginId: widget.pluginId,
+          document: _placeholder,
+          dispatcher: _session.dispatcherFor(widget.dispatcher),
+          env: widget.env,
+          imageResolver: widget.imageResolver,
+          events: widget.events,
+          autoLoad: false,
+          onClose: widget.onClose,
+          onControllerReady: (controller) async {
+            _session.attach(controller);
+            await _session.load();
+          },
+          onReload: (_) => _session.reload(),
+        );
       },
-      onReload: (_) => _session.reload(),
     );
   }
 }

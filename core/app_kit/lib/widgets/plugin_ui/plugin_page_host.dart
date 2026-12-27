@@ -7,6 +7,7 @@ import '../../core/app_feedback.dart';
 import '../../core/design_tokens.dart';
 import '../../services/plugins/plugin_action.dart';
 import '../../services/plugins/plugin_event_bus.dart';
+import '../pane_viewport.dart';
 import 'plugin_ui_controller.dart';
 import 'plugin_ui_renderer.dart';
 
@@ -62,6 +63,7 @@ class _PluginPageHostState extends State<PluginPageHost>
   final List<PluginEventSubscription> _eventSubscriptions =
       <PluginEventSubscription>[];
   bool _closeHandled = false;
+  PaneLayoutClass? _layoutClass;
 
   @override
   void initState() {
@@ -196,6 +198,33 @@ class _PluginPageHostState extends State<PluginPageHost>
 
   @override
   Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final media = MediaQuery.sizeOf(context);
+        final width = constraints.hasBoundedWidth
+            ? constraints.maxWidth
+            : media.width;
+        final height = constraints.hasBoundedHeight
+            ? constraints.maxHeight
+            : media.height;
+        final layoutClass = resolvePaneLayoutClass(
+          width,
+          previous: _layoutClass,
+        );
+        _layoutClass = layoutClass;
+        _controller.updateEnvSilently(
+          PaneMetrics(
+            width: width,
+            height: height,
+            layoutClass: layoutClass,
+          ).toPluginEnv(),
+        );
+        return _buildHostBody(context);
+      },
+    );
+  }
+
+  Widget _buildHostBody(BuildContext context) {
     return AnimatedBuilder(
       animation: _controller,
       builder: (context, _) {

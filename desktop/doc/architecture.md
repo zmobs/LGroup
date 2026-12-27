@@ -501,13 +501,19 @@ DeepSeek 时段插件已迁为官方随包分发的插件包 `../lg-plugin/com.d
 - 关于与运行日志：版本、构建日期与应用说明收在设置页「关于」分区（`screens/settings_page.dart`），运行日志入口也从这里打开 `screens/log_page.dart`。日志采集本身始终在 `core/app_logger.dart`，机器人侧通过只读能力 `logs.tail` 读取（`core/app_log_tail.dart`），都不经过插件注册表；`about` / `logs` / `llm_trace` 都不是插件卡片。
 - 系统信息面板：`services/plugins/system_info_service.dart` / `widgets/system_info_card.dart`；云端用量数据由 `services/chat/chat_usage_service.dart` 提供。
 
+## 分栏响应式布局
+
+- `DualPaneFrame` 负责左右分栏与可拖动比例；每个分栏外各包一层 `PaneViewport`（见 `home_shell.dart`），由局部约束计算 `PaneLayoutClass`（`compact < 480`、`medium < 760`、`expanded >= 760`，30px 迟滞）。
+- 模块通过 `PaneViewport.metricsOf(context)` 读档位并声明自己的布局规格；禁止用 `MediaQuery` 宽度判断分栏布局（门禁 `pane-layout-mediaquery`）。首个落地模块是智能对话（`chat_page.dart`），窄栏隐藏左侧会话列表改为弹层。
+- 插件页宿主（`PluginPageHost` / `PluginScriptPageHost`）把分栏的 `env.layoutClass` / `env.compact` / `env.width` / `env.height` 注入 `PluginUiController.env`，脚本 UI 在分栏尺寸变化后重渲染；仪表盘卡片宿主额外注入 `env.layoutClass`。插件规范见 `doc/ui-conventions.md` §1.4、`doc/plugin-ui-spec.md` §4.8。
+
 ## 质量门禁
 
 - `analysis_options.yaml` 启用 `always_declare_return_types`、`avoid_dynamic_calls`、`prefer_final_locals`、`unawaited_futures`。
 - `.gitattributes` 统一文本文件为 LF，Windows 脚本保留 CRLF。
 - CI 与本地 `tool/check.ps1` 都执行格式检查、静态分析和测试。
 - 两条规范门禁挂在测试里，`check.ps1` 因此自动生效：
-  - UI 规范：`tool/ui_conventions_scanner.dart` 的 6 条规则（`test/ui_conventions_gate_test.dart`）；
+  - UI 规范：`tool/ui_conventions_scanner.dart` 的 7 条规则（`test/ui_conventions_gate_test.dart`，含分栏响应式的 `pane-layout-mediaquery`）；
   - 架构边界：`tool/architecture_guard.dart` 的 4 条规则（`test/architecture_gate_test.dart`），
     本地也可以单独跑 `dart run tool/check_architecture.dart`。
 
