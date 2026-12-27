@@ -309,6 +309,44 @@
       },
       "additionalProperties": false
     },
+    "fileOpeners": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_.]{0,63}$",
+            "maxLength": 64
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "extensions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9+_-]{0,15}$",
+              "description": "小写、不带点的文件后缀"
+            },
+            "maxItems": 64
+          },
+          "action": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "extensions",
+          "action"
+        ],
+        "additionalProperties": false
+      },
+      "maxItems": 12
+    },
     "native": {
       "type": "object",
       "properties": {

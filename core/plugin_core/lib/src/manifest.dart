@@ -173,6 +173,7 @@ final class PluginManifest {
     this.compatibility = const PluginCompatibility(),
     this.dashboardContributionId,
     this.dashboardPanels = const <PluginDashboardPanel>[],
+    this.fileOpeners = const <PluginFileOpener>[],
     this.visionPoints = const <PluginVisionPoint>[],
     this.visionDependsOn = const <String>[],
     this.native,
@@ -263,6 +264,9 @@ final class PluginManifest {
   /// 插件自带的数据大盘面板；宿主在安装/卸载后动态装配。
   final List<PluginDashboardPanel> dashboardPanels;
 
+  /// 插件注册的文件打开方式；宿主在文件菜单里按后缀匹配并调用 [PluginFileOpener.action]。
+  final List<PluginFileOpener> fileOpeners;
+
   /// 插件声明的千里眼观测点（`vision.points`）；千里眼宿主统一调度采集。
   final List<PluginVisionPoint> visionPoints;
 
@@ -306,6 +310,10 @@ final class PluginManifest {
               for (final panel in dashboardPanels) panel.toJson(),
             ],
         },
+      if (fileOpeners.isNotEmpty)
+        'fileOpeners': <Object?>[
+          for (final opener in fileOpeners) opener.toJson(),
+        ],
       if (visionPoints.isNotEmpty || visionDependsOn.isNotEmpty)
         'vision': <String, Object?>{
           if (visionDependsOn.isNotEmpty) 'dependsOn': visionDependsOn,
@@ -571,6 +579,11 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
     issues,
     declaredActions: <String>{...uses, ...scriptActions},
   );
+  final fileOpeners = _parseFileOpeners(
+    map,
+    issues,
+    declaredActions: <String>{...uses, ...scriptActions},
+  );
 
   _warnUnknownKeys(
     map,
@@ -593,6 +606,7 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
       'uses',
       'provides',
       'dashboard',
+      'fileOpeners',
       'vision',
       'uiKind',
       'permissions',
@@ -639,6 +653,7 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
       compatibility: compatibility,
       dashboardContributionId: dashboard.contributionId,
       dashboardPanels: dashboard.panels,
+      fileOpeners: fileOpeners,
       visionPoints: visionPoints,
       visionDependsOn: visionDependsOn,
       native: native,
@@ -1646,4 +1661,166 @@ void _warnUnknownKeys(
       );
     }
   }
+}
+
+/// 插件声明的一种文件打开方式：匹配后缀后调用插件自己的动作。
+final class PluginFileOpener {
+  const PluginFileOpener({
+    required this.id,
+    required this.label,
+    required this.extensions,
+    required this.action,
+  });
+
+  /// 插件内唯一 id。
+  final String id;
+
+  /// 文件菜单里展示的打开方式名称。
+  final String label;
+
+  /// 匹配的文件后缀（小写、不带点）。
+  final List<String> extensions;
+
+  /// 被选中后调用的动作名；必须出现在 manifest.uses 或 actions 中。
+  final String action;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'id': id,
+    'label': label,
+    'extensions': extensions,
+    'action': action,
+  };
+}
+
+const int _maxFileOpeners = 12;
+const int _maxFileOpenerExtensions = 64;
+final RegExp _extensionPattern = RegExp(r'^[a-z0-9][a-z0-9+_-]{0,15}$');
+
+List<PluginFileOpener> _parseFileOpeners(
+  Map<String, Object?> map,
+  List<PluginIssue> issues, {
+  required Set<String> declaredActions,
+}) {
+  const root = 'manifest.fileOpeners';
+  final raw = map['fileOpeners'];
+  if (raw == null) {
+    return const <PluginFileOpener>[];
+  }
+  final list = asJsonList(raw);
+  if (list == null) {
+    issues.add(const PluginIssue(root, 'fileOpeners 必须是数组'));
+    return const <PluginFileOpener>[];
+  }
+  if (list.length > _maxFileOpeners) {
+    issues.add(const PluginIssue(root, '一个插件最多声明 $_maxFileOpeners 个文件打开方式'));
+    return const <PluginFileOpener>[];
+  }
+  final openers = <PluginFileOpener>[];
+  final ids = <String>{};
+  for (var index = 0; index < list.length; index++) {
+    final path = indexPath(root, index);
+    final entry = asJsonMap(list[index]);
+    if (entry == null) {
+      issues.add(PluginIssue(path, 'fileOpeners 的每一项必须是对象'));
+      continue;
+    }
+    final id = readString(
+      entry,
+      'id',
+      path: path,
+      issues: issues,
+      required: true,
+      maxRunes: 64,
+    );
+    if (id != null && !_panelIdPattern.hasMatch(id)) {
+      issues.add(
+        PluginIssue(childPath(path, 'id'), 'id 不合法（小写字母开头，可含数字、下划线与点）'),
+      );
+    }
+    final label = readString(
+      entry,
+      'label',
+      path: path,
+      issues: issues,
+      required: true,
+      maxRunes: 40,
+    );
+    final action = readString(
+      entry,
+      'action',
+      path: path,
+      issues: issues,
+      required: true,
+      maxRunes: 64,
+    );
+    if (action != null && !declaredActions.contains(action)) {
+      issues.add(
+        PluginIssue(
+          childPath(path, 'action'),
+          '动作「$action」没有在 uses 或 actions 里声明',
+        ),
+      );
+    }
+    final extensions = <String>[];
+    final rawExtensions = entry['extensions'];
+    if (rawExtensions == null) {
+      issues.add(PluginIssue(childPath(path, 'extensions'), '缺少 extensions'));
+    } else {
+      final extList = asJsonList(rawExtensions);
+      if (extList == null) {
+        issues.add(
+          PluginIssue(childPath(path, 'extensions'), 'extensions 必须是数组'),
+        );
+      } else if (extList.length > _maxFileOpenerExtensions) {
+        issues.add(
+          PluginIssue(
+            childPath(path, 'extensions'),
+            '单个打开方式最多匹配 $_maxFileOpenerExtensions 个后缀',
+          ),
+        );
+      } else {
+        for (var extIndex = 0; extIndex < extList.length; extIndex++) {
+          final rawExt = extList[extIndex];
+          final extPath = indexPath(childPath(path, 'extensions'), extIndex);
+          if (rawExt is! String) {
+            issues.add(PluginIssue(extPath, '后缀必须是字符串'));
+            continue;
+          }
+          final normalized = rawExt.trim().toLowerCase().replaceFirst(
+            RegExp(r'^\.'),
+            '',
+          );
+          if (!_extensionPattern.hasMatch(normalized)) {
+            issues.add(PluginIssue(extPath, '后缀「$rawExt」不合法'));
+            continue;
+          }
+          if (!extensions.contains(normalized)) {
+            extensions.add(normalized);
+          }
+        }
+      }
+    }
+    _warnUnknownKeys(
+      entry,
+      const <String>{'id', 'label', 'extensions', 'action'},
+      path,
+      issues,
+    );
+    if (id == null || label == null || action == null) {
+      continue;
+    }
+    if (!ids.add(id)) {
+      issues.add(PluginIssue(path, '打开方式 id「$id」重复声明'));
+      continue;
+    }
+    openers.add(
+      PluginFileOpener(
+        id: id,
+        label: label,
+        extensions: List<String>.unmodifiable(extensions),
+        action: action,
+      ),
+    );
+  }
+  return List<PluginFileOpener>.unmodifiable(openers);
 }

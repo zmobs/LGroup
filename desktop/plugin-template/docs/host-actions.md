@@ -15,6 +15,14 @@
 | `ui.pick_file` | 弹出系统文件/目录选择器，返回用户选中的路径。 | `title`<br>`extensions`<br>`multiple`<br>`directory`<br>`initialDirectory` | `state.pickedCancelled`：用户是否取消<br>`state.pickedPath`：第一个选中路径<br>`state.pickedPaths`：全部选中路径<br>`state.pickedName`：第一个路径的文件名<br>`state.pickedCount`：选中数量 | files | 超时 600s |
 | `ui.save_file` | 弹出系统保存对话框，只返回目标路径，不写文件。 | `title`<br>`fileName`<br>`extensions`<br>`initialDirectory` | `state.pickedCancelled`：用户是否取消<br>`state.pickedPath`：目标路径<br>`state.pickedName`：目标文件名 | files | 超时 600s |
 
+## files
+
+| 动作 | 说明 | 参数 | 返回 | 权限 | 限制 |
+| --- | --- | --- | --- | --- | --- |
+| `files.data.resolve` | 把相对应用数据目录的路径解析为绝对路径（路径不能越出数据目录）；仅官方插件可调用，用于访问随应用升级保留的旧数据目录。 | `relativePath` | `state.path`：解析后的绝对路径<br>`state.exists`：路径是否存在<br>`state.isDirectory`：是否为目录（不存在时为 false） | files | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `files.data.list` | 列出应用数据目录内某个目录的子项（路径不能越出数据目录）；仅官方插件可调用。 | `relativePath`<br>`recursive` | `state.entries`：数组：name / relativePath / isDirectory / sizeBytes<br>`state.count`：条目数量 | files | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 60s |
+| `files.data.rename` | 重命名或移动应用数据目录内的文件/目录（两端都不能越出数据目录）；目标已存在时拒绝。仅官方插件可调用。 | `relativePath`<br>`newRelativePath` | `state.renamed`：是否完成重命名<br>`state.fromRelativePath`：源相对路径<br>`state.toRelativePath`：目标相对路径 | files | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 60s |
+
 ## motto
 
 | 动作 | 说明 | 参数 | 返回 | 权限 | 限制 |
@@ -226,9 +234,7 @@
 | `library.item.delete` | 删除当前插件导入的一条资料库条目并移除对象文件；必须显式传 confirm: true，且被日记引用的条目会被拒绝删除。 | `id`<br>`uri`<br>`confirm` | `state.deleted`：是否已删除<br>`state.id`：被删除的条目 id | library | 需二次确认 |
 | `library.folders.list` | 只读列出资料库文件夹树（插件不能新建、改名或删除文件夹）。 | — | `state.folders`：文件夹数组：id / name / note / coverItemId / sortOrder / parentId / createdAt / updatedAt<br>`state.count`：文件夹数量 | library | — |
 | `library.item.metadata` | 读取资料库音频条目的标签（标题/歌手/专辑/时长/码率）与歌词；歌词优先取音频内嵌内容，其次读取原文件同目录同名 .lrc。 | `id`<br>`uri` | `state.metadata`：标签对象：title / artist / album / albumArtist / durationMs / bitrate / sampleRate<br>`state.lyrics`：歌词行数组：timeMs / text；无歌词为空数组<br>`state.lyricSource`：歌词来源：embedded / sidecar / 空字符串<br>`state.coverUri`：内嵌封面的不透明短地址 library-cover://item/<id>；无封面为空字符串，直接交给 image 组件 src | library | 超时 30s |
-| `library.music.migrate` | 把旧内置曲库（music_data 音频与 music.db 歌单）迁入资料库并换算成条目引用；仅音乐插件可调用。重复调用按内容去重，不会复制第二份。 | — | `state.legacyTrackCount`：旧曲库曲目数<br>`state.legacyPlaylistCount`：旧曲库歌单数<br>`state.added`：新增资料库条目数<br>`state.duplicates`：命中已有条目数<br>`state.skipped`：跳过数<br>`state.failed`：失败数<br>`state.summary`：导入摘要<br>`state.errors`：逐项失败原因<br>`state.playlists`：换算后的歌单数组：id / name / uris（library://item/<id> 列表） | library | 仅 com.dobuilder.music；需 market 及以上安装来源；超时 600s |
-| `library.music.status` | 查看旧内置曲库（music_data / music.db）剩余曲目与歌单数量，以及已有归档目录数；仅音乐插件可调用。 | — | `state.legacyTrackCount`：旧曲库曲目数；目录不存在时为 0<br>`state.legacyPlaylistCount`：旧曲库歌单数；目录不存在时为 0<br>`state.archivedCount`：已存在的 music_data.archived-* 归档目录数 | library | 仅 com.dobuilder.music；需 market 及以上安装来源 |
-| `library.music.archive_legacy` | 旧曲库曲目全部迁入资料库后，把 music_data 目录改名为 music_data.archived-<时间戳> 归档；仍有曲目未迁移时拒绝执行。仅音乐插件可调用。 | — | `state.archived`：是否完成归档；旧曲库目录不存在或从未有曲目时为 false<br>`state.archivedName`：归档后的目录名（不含绝对路径）<br>`state.trackCount`：归档前旧曲库曲目数<br>`state.reason`：未归档原因：missing | library | 仅 com.dobuilder.music；需 market 及以上安装来源；超时 60s |
+| `library.item.resolve` | 按本地文件路径批量查找已导入的资料库条目（用于把旧数据里的文件路径换算成 library://item/<id> 引用）；返回不暴露本地路径，其他插件独占的条目视为不存在。 | `paths` | `state.entries`：数组：path（调用方传入的路径）/ item（字段同 library.items.list，找不到为 null） | files、library | 超时 60s |
 
 ## audio
 

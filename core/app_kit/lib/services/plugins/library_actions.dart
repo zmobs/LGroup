@@ -10,11 +10,9 @@ import '../../data/library_type_rules.dart';
 import '../../models/library_bucket.dart';
 import '../../models/library_group.dart';
 import '../../models/library_item.dart';
-import '../../models/music_track.dart';
 import '../library/library_cover_cache.dart';
 import '../lyrics_parser.dart';
 import '../library_service.dart';
-import '../music_library_service.dart';
 import '../ncm_decoder.dart';
 import 'plugin_action.dart';
 
@@ -28,13 +26,11 @@ List<PluginActionHandler> libraryActionHandlers() =>
       LibraryItemsListHandler(),
       LibraryItemGetHandler(),
       LibraryItemImportHandler(),
+      LibraryItemResolveHandler(),
       LibraryItemUpdateHandler(),
       LibraryItemDeleteHandler(),
       LibraryFoldersListHandler(),
       LibraryItemMetadataHandler(),
-      LibraryMusicStatusHandler(),
-      LibraryMusicMigrateHandler(),
-      LibraryMusicArchiveHandler(),
     ];
 
 /// 插件导入的资料库条目来源标记；用于按插件隔离读写范围。
@@ -510,16 +506,22 @@ final class _PreparedImportPaths {
   final List<Directory> tempDirectories;
 }
 
-/// 旧曲库全部迁入资料库后，把 `music_data/` 改名归档，避免双份占用且保留回退可能。
-final class LibraryMusicArchiveHandler extends _LibraryActionHandler
+/// 按本地文件路径批量查找已导入的资料库条目；不暴露本地路径。
+final class LibraryItemResolveHandler extends _LibraryActionHandler
     implements PluginActionTimeoutAware {
-  const LibraryMusicArchiveHandler();
+  const LibraryItemResolveHandler();
 
   @override
-  String get id => 'library.music.archive_legacy';
+  String get id => 'library.item.resolve';
 
   @override
   Duration get timeout => const Duration(seconds: 60);
+
+  @override
+  Set<String> get requiredPermissions => const <String>{
+    kLibraryPermission,
+    'files',
+  };
 
   @override
   Future<PluginActionResult> run(
@@ -527,46 +529,33 @@ final class LibraryMusicArchiveHandler extends _LibraryActionHandler
     Map<String, Object?> params,
     String pluginId,
   ) async {
-    final library = libraryServiceForContext(context);
-    final legacyDirectory = Directory(
-      p.join(context.dataDirectory.path, 'music_data'),
-    );
-    if (!await legacyDirectory.exists()) {
-      return const PluginActionResult(
-        state: <String, Object?>{'archived': false, 'reason': 'missing'},
-      );
+    final raw = params['paths'];
+    if (raw is! List || raw.isEmpty) {
+      throw const _LibraryActionException('bad_params', 'paths 必须是非空路径数组');
     }
-    final legacy = MusicLibraryService.sharedFor(context.dataDirectory);
-    final tracks = await legacy.loadLibrary();
-    if (tracks.isNotEmpty) {
-      var missing = 0;
-      for (final track in tracks) {
-        if (await library.itemForSourcePath(track.filePath) == null) {
-          missing++;
-        }
-      }
-      if (missing > 0) {
-        throw _LibraryActionException(
-          'legacy_not_migrated',
-          '还有 $missing 首旧曲库曲目未迁入资料库，请先执行迁移',
-        );
-      }
+    if (raw.length > 500) {
+      throw const _LibraryActionException('bad_params', '单次最多解析 500 个路径');
     }
-    await MusicLibraryService.closeShared();
-    final archiveName =
-        'music_data.archived-${DateTime.now().millisecondsSinceEpoch}';
-    final target = Directory(p.join(context.dataDirectory.path, archiveName));
-    try {
-      await legacyDirectory.rename(target.path);
-    } catch (error) {
-      throw LibraryException('归档旧曲库失败：$error');
+    final service = libraryServiceForContext(context);
+    final entries = <Map<String, Object?>>[];
+    for (final entry in raw) {
+      if (entry is! String || entry.trim().isEmpty) {
+        throw const _LibraryActionException('bad_params', 'paths 的每一项必须是非空字符串');
+      }
+      final path = entry.trim();
+      final item = await service.itemForSourcePath(path);
+      final visible = item != null && !_ownedByOtherPlugin(item, pluginId)
+          ? item
+          : null;
+      entries.add(<String, Object?>{
+        'path': path,
+        'item': visible == null
+            ? null
+            : libraryItemToJson(visible, owned: _ownedBy(visible, pluginId)),
+      });
     }
     return PluginActionResult(
-      state: <String, Object?>{
-        'archived': true,
-        'archivedName': archiveName,
-        'trackCount': tracks.length,
-      },
+      state: <String, Object?>{'entries': entries, 'count': entries.length},
     );
   }
 }
@@ -802,18 +791,7 @@ final class LibraryItemMetadataHandler extends _LibraryActionHandler
     if (lyricLines.isEmpty) {
       final sourceFile = item.sourcePath.trim();
       if (sourceFile.isNotEmpty && await File(sourceFile).exists()) {
-        final sidecar = await loadLyricsForTrack(
-          MusicTrack(
-            id: item.id,
-            filePath: sourceFile,
-            title: item.fileName,
-            artist: '',
-            album: '',
-            durationMs: item.durationMs,
-            fileSize: item.sizeBytes,
-            addedAt: item.importedAt,
-          ),
-        );
+        final sidecar = await loadLyricsForPath(sourceFile);
         if (sidecar != null && sidecar.isNotEmpty) {
           lyricLines = <Map<String, Object?>>[
             for (final line in sidecar)
@@ -846,127 +824,6 @@ final class LibraryItemMetadataHandler extends _LibraryActionHandler
         'lyrics': lyricLines,
         'lyricSource': lyricSource,
         'coverUri': coverUri,
-      },
-    );
-  }
-}
-
-/// 查看旧内置曲库是否还有曲目/歌单待迁移，以及是否已有归档目录。
-final class LibraryMusicStatusHandler extends _LibraryActionHandler {
-  const LibraryMusicStatusHandler();
-
-  @override
-  String get id => 'library.music.status';
-
-  @override
-  Future<PluginActionResult> run(
-    PluginInvocationContext context,
-    Map<String, Object?> params,
-    String pluginId,
-  ) async {
-    final data = context.dataDirectory;
-    final legacyDirectory = Directory(p.join(data.path, 'music_data'));
-    var archivedCount = 0;
-    await for (final entity in data.list(followLinks: false)) {
-      if (entity is Directory &&
-          p.basename(entity.path).startsWith('music_data.archived-')) {
-        archivedCount++;
-      }
-    }
-    if (!await legacyDirectory.exists()) {
-      return PluginActionResult(
-        state: <String, Object?>{
-          'legacyTrackCount': 0,
-          'legacyPlaylistCount': 0,
-          'archivedCount': archivedCount,
-        },
-      );
-    }
-    final legacy = MusicLibraryService.sharedFor(data);
-    final tracks = await legacy.loadLibrary();
-    final playlists = await legacy.loadPlaylists();
-    return PluginActionResult(
-      state: <String, Object?>{
-        'legacyTrackCount': tracks.length,
-        'legacyPlaylistCount': playlists.length,
-        'archivedCount': archivedCount,
-      },
-    );
-  }
-}
-
-/// 把内置音乐曲库（`music_data` + `music.db`）一次性并入资料库：
-/// 音频文件按资料库导入规则入库并归当前插件所有，歌单曲目换算成 `library://item/<id>` 引用。
-final class LibraryMusicMigrateHandler extends _LibraryActionHandler
-    implements PluginActionTimeoutAware {
-  const LibraryMusicMigrateHandler();
-
-  @override
-  String get id => 'library.music.migrate';
-
-  @override
-  Duration get timeout => const Duration(seconds: 600);
-
-  @override
-  Future<PluginActionResult> run(
-    PluginInvocationContext context,
-    Map<String, Object?> params,
-    String pluginId,
-  ) async {
-    final library = libraryServiceForContext(context);
-    final legacy = MusicLibraryService.sharedFor(context.dataDirectory);
-    final tracks = await legacy.loadLibrary();
-    final playlists = await legacy.loadPlaylists();
-
-    final paths = <String>[];
-    for (final track in tracks) {
-      if (track.filePath.trim().isNotEmpty) {
-        paths.add(track.filePath);
-      }
-    }
-    final result = paths.isEmpty
-        ? const LibraryImportResult()
-        : await library.importPaths(
-            paths,
-            sourceKind: libraryPluginSourceKind(pluginId),
-          );
-
-    final uriByPath = <String, String>{};
-    for (final track in tracks) {
-      final item = await library.itemForSourcePath(track.filePath);
-      if (item != null) {
-        uriByPath[track.filePath] = '$kLibraryUriPrefix${item.id}';
-      }
-    }
-
-    final migratedPlaylists = <Map<String, Object?>>[];
-    for (final playlist in playlists) {
-      final playlistTracks = await legacy.playlistTracks(playlist.id);
-      final uris = <String>[];
-      for (final track in playlistTracks) {
-        final uri = uriByPath[track.filePath];
-        if (uri != null && !uris.contains(uri)) {
-          uris.add(uri);
-        }
-      }
-      migratedPlaylists.add(<String, Object?>{
-        'id': playlist.id,
-        'name': playlist.name,
-        'uris': uris,
-      });
-    }
-
-    return PluginActionResult(
-      state: <String, Object?>{
-        'legacyTrackCount': tracks.length,
-        'legacyPlaylistCount': playlists.length,
-        'added': result.added,
-        'duplicates': result.duplicates,
-        'skipped': result.skipped,
-        'failed': result.failed,
-        'summary': result.summaryText,
-        'errors': <Object?>[...result.errors],
-        'playlists': <Object?>[...migratedPlaylists],
       },
     );
   }

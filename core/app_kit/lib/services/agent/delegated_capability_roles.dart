@@ -13,7 +13,6 @@ const Set<String> kDelegatedHostCapabilityIds = <String>{
 /// 宿主能力命名空间前缀（数据查询、提醒、自动化、备份）。
 const List<String> kDelegatedHostCapabilityPrefixes = <String>[
   'diary.',
-  'music.',
   'library.',
   'reminder.',
   'automation.',

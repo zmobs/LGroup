@@ -120,8 +120,8 @@ void main() {
     expect(find.text('阅读器与支持类型'), findsOneWidget);
     expect(find.text('文本阅读器'), findsOneWidget);
     expect(find.text('图片查看器'), findsOneWidget);
-    expect(find.text('音乐播放器'), findsOneWidget);
-    expect(find.widgetWithText(ActionChip, '添加'), findsNWidgets(3));
+    expect(find.text('音乐播放器'), findsNothing);
+    expect(find.widgetWithText(ActionChip, '添加'), findsNWidgets(2));
 
     expect(find.text('pdf'), findsNothing);
     expect(find.text('mp4'), findsNothing);

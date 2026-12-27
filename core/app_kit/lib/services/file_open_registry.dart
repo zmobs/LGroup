@@ -3,7 +3,7 @@ import 'package:path/path.dart' as p;
 import '../data/app_config.dart';
 import '../data/library_media_types.dart';
 import '../models/library_item.dart';
-import 'music_library_service.dart';
+import 'plugins/plugin_host.dart';
 import 'project_file_service.dart';
 
 /// 文件种类：只描述「这是什么」，不描述「在哪里打开」。
@@ -19,9 +19,6 @@ enum FileOpenKind {
 }
 
 /// 打开动作：页面按它决定把文件交给谁。
-///
-/// 新增格式时优先扩展这里（例如未来的 `previewPdf` / `openPlugin`），
-/// 不要在页面、目录树里各写一套扩展名判断。
 enum FileOpenAction {
   /// 页内文本编辑并保存。
   editText,
@@ -29,45 +26,38 @@ enum FileOpenAction {
   /// 页内图片预览（缩放、平移）。
   previewImage,
 
-  /// 交给「音乐」模块播放（链接入曲库，不复制文件）。
-  playAudio,
-
-  /// 交给系统默认关联程序。
+  /// 交给系统默认关联程序；插件注册的打开方式由 [FileOpenRegistry.openersForPath] 提供。
   openSystem,
 }
 
 /// 应用内置的阅读能力。
 ///
 /// 「文件阅读」的支持类型表按它分组：一行就是一个内置阅读器，
-/// 交给系统默认程序打开的格式不再进入这张表。
-enum FileReadCapability { text, image, audio }
+/// 交给系统默认程序或插件打开方式处理的格式不再进入这张表。
+enum FileReadCapability { text, image }
 
 extension FileReadCapabilityMeta on FileReadCapability {
   /// 这一行对应的文件种类；与 [FileOpenPlan.kind] 同一语义。
   FileOpenKind get kind => switch (this) {
     FileReadCapability.text => FileOpenKind.text,
     FileReadCapability.image => FileOpenKind.image,
-    FileReadCapability.audio => FileOpenKind.audio,
   };
 
   /// 这一行的打开方式；与 [FileOpenPlan.action] 同一语义。
   FileOpenAction get action => switch (this) {
     FileReadCapability.text => FileOpenAction.editText,
     FileReadCapability.image => FileOpenAction.previewImage,
-    FileReadCapability.audio => FileOpenAction.playAudio,
   };
 
   String get label => switch (this) {
     FileReadCapability.text => '文本阅读器',
     FileReadCapability.image => '图片查看器',
-    FileReadCapability.audio => '音乐播放器',
   };
 
   String get description => switch (this) {
     FileReadCapability.text =>
       '页内直接编辑保存；Dockerfile、README、.gitignore 等常见无后缀文件也按文本打开。',
     FileReadCapability.image => '页内预览，支持缩放平移。',
-    FileReadCapability.audio => '交给「音乐」模块播放，ncm 会先解密转换。',
   };
 }
 
@@ -103,16 +93,39 @@ class FileOpenPlan {
   String toString() => 'FileOpenPlan(${kind.name} -> ${action.name})';
 }
 
+/// 插件在 manifest.fileOpeners 里注册的一种文件打开方式。
+class PluginFileOpenOpener {
+  const PluginFileOpenOpener({
+    required this.pluginId,
+    required this.pluginName,
+    required this.id,
+    required this.label,
+    required this.extensions,
+    required this.action,
+  });
+
+  final String pluginId;
+  final String pluginName;
+  final String id;
+  final String label;
+  final List<String> extensions;
+  final String action;
+
+  /// 菜单里展示的名称：插件名与打开方式名相同则只显示一次。
+  String get displayLabel =>
+      pluginName == label ? label : '$pluginName · $label';
+}
+
 /// 文件种类与打开方式的唯一判定入口。
 ///
 /// 判定本身不复制扩展名表：文本/图片复用 [ProjectFileService]（含用户自定义与
-/// 禁用的后缀），音频复用 [MusicLibraryService] 的基础后缀并叠加用户在
-/// 「文件阅读」里的增删。新增一种内置阅读能力时改这里 + 页面的
+/// 禁用的后缀）。音频等交给「加入资料库 / 交给系统默认程序 / 插件注册打开方式」，
+/// 宿主不再内置任何音乐或播放器概念。新增一种内置阅读能力时改这里 + 页面的
 /// `switch (plan.action)` 分支。
 class FileOpenRegistry {
   const FileOpenRegistry._();
 
-  /// 数据库文件先交给系统程序；后续接入 sqlite 插件时只改这里的 action。
+  /// 数据库文件先交给系统程序；后续接入插件打开方式时只改注册表。
   static const Set<String> databaseExtensions = <String>{
     '.db',
     '.sqlite',
@@ -120,26 +133,47 @@ class FileOpenRegistry {
     '.db3',
   };
 
-  static const String _audioExtensionsKey = 'audioFileExtensions';
-  static const String _removedAudioExtensionsKey = 'removedAudioFileExtensions';
+  static List<PluginFileOpenOpener> _pluginOpeners =
+      const <PluginFileOpenOpener>[];
 
-  /// 用户在「文件阅读」里给音乐播放器追加的后缀（不带点）。
-  static final Set<String> _customAudioExtensions = <String>{};
+  /// 当前已安装并启用插件注册的文件打开方式。
+  static List<PluginFileOpenOpener> get pluginOpeners => _pluginOpeners;
 
-  /// 用户在「文件阅读」里从音乐播放器移除的内置后缀（不带点）。
-  static final Set<String> _removedAudioExtensions = <String>{};
+  /// 按插件目录同步注册的打开方式；安装/卸载/启停后由菜单直接读取最新值。
+  static void syncPluginOpeners(Iterable<PluginHostEntry> entries) {
+    final openers = <PluginFileOpenOpener>[];
+    for (final entry in entries) {
+      if (!entry.usable || entry.manifest.fileOpeners.isEmpty) {
+        continue;
+      }
+      for (final opener in entry.manifest.fileOpeners) {
+        openers.add(
+          PluginFileOpenOpener(
+            pluginId: entry.manifest.id,
+            pluginName: entry.manifest.name,
+            id: opener.id,
+            label: opener.label,
+            extensions: opener.extensions,
+            action: opener.action,
+          ),
+        );
+      }
+    }
+    _pluginOpeners = List<PluginFileOpenOpener>.unmodifiable(openers);
+  }
 
-  static final RegExp _extensionPattern = RegExp(r'^[a-z0-9][a-z0-9+_-]*$');
-
-  static Set<String> get _baseAudioExtensions => <String>{
-    ...MusicLibraryService.supportedExtensions.map((e) => e.toLowerCase()),
-    'ncm',
-  };
-
-  /// 音乐播放器当前支持的后缀（不带点）。
-  static Set<String> get supportedAudioExtensions =>
-      <String>{..._baseAudioExtensions, ..._customAudioExtensions}
-        ..removeAll(_removedAudioExtensions);
+  /// 某个文件可用的插件打开方式（后缀大小写不敏感、不带点）。
+  static List<PluginFileOpenOpener> openersForPath(String path) {
+    final extension = p.extension(path).toLowerCase();
+    if (!extension.startsWith('.') || extension.length < 2) {
+      return const <PluginFileOpenOpener>[];
+    }
+    final bare = extension.substring(1);
+    return <PluginFileOpenOpener>[
+      for (final opener in _pluginOpeners)
+        if (opener.extensions.contains(bare)) opener,
+    ];
+  }
 
   /// 「文件阅读」支持类型表：每行一个内置阅读器，只列应用自己打开的能力。
   static List<FileReadCapabilitySupport> readCapabilities() {
@@ -154,16 +188,11 @@ class FileOpenRegistry {
         ..sort();
     }
 
-    // 判定顺序：文本 → 图片 → 音频。同一后缀只归第一个命中的阅读器。
+    // 判定顺序：文本 → 图片。同一后缀只归第一个命中的阅读器。
     final text = withoutDot(ProjectFileService.supportedTextExtensions);
     final image = withoutDot(ProjectFileService.supportedImageExtensions)
         .where((e) => !text.contains(e))
         .toList();
-    final audio =
-        supportedAudioExtensions
-            .where((e) => !text.contains(e) && !image.contains(e))
-            .toList()
-          ..sort();
 
     return [
       FileReadCapabilitySupport(
@@ -174,28 +203,14 @@ class FileOpenRegistry {
         capability: FileReadCapability.image,
         extensions: image,
       ),
-      FileReadCapabilitySupport(
-        capability: FileReadCapability.audio,
-        extensions: audio,
-      ),
     ];
   }
 
-  /// 启动时载入用户对三个内置阅读器的后缀增删。
+  /// 启动时载入用户对内置阅读器的后缀增删。
   static Future<void> loadCapabilityExtensions({AppConfig? config}) async {
     final source = config ?? AppConfig.instance;
     await ProjectFileService.loadCustomTextExtensions(config: source);
     await ProjectFileService.loadCustomImageExtensions(config: source);
-    final added = await source.readStringListSetting(_audioExtensionsKey);
-    final removed = await source.readStringListSetting(
-      _removedAudioExtensionsKey,
-    );
-    _customAudioExtensions
-      ..clear()
-      ..addAll(added.map((e) => _normalize(e)).whereType<String>());
-    _removedAudioExtensions
-      ..clear()
-      ..addAll(removed.map((e) => _normalize(e)).whereType<String>());
   }
 
   /// 给某个内置阅读器添加后缀；成功返回 null，失败返回给用户看的提示。
@@ -250,18 +265,11 @@ class FileOpenRegistry {
           '.$extension',
           config: config,
         );
-        break;
       case FileReadCapability.image:
         await ProjectFileService.addCustomImageExtension(
           '.$extension',
           config: config,
         );
-        break;
-      case FileReadCapability.audio:
-        _removedAudioExtensions.remove(extension);
-        _customAudioExtensions.add(extension);
-        await _persistAudioExtensions(config);
-        break;
     }
   }
 
@@ -281,7 +289,6 @@ class FileOpenRegistry {
           '.$extension',
           config: config,
         );
-        break;
       case FileReadCapability.image:
         if (!ProjectFileService.supportedImageExtensions.contains(
           '.$extension',
@@ -292,29 +299,7 @@ class FileOpenRegistry {
           '.$extension',
           config: config,
         );
-        break;
-      case FileReadCapability.audio:
-        if (!supportedAudioExtensions.contains(extension)) {
-          return;
-        }
-        _customAudioExtensions.remove(extension);
-        if (_baseAudioExtensions.contains(extension)) {
-          _removedAudioExtensions.add(extension);
-        }
-        await _persistAudioExtensions(config);
-        break;
     }
-  }
-
-  static Future<void> _persistAudioExtensions(AppConfig config) async {
-    await config.writeStringListSetting(
-      _audioExtensionsKey,
-      _customAudioExtensions.toList()..sort(),
-    );
-    await config.writeStringListSetting(
-      _removedAudioExtensionsKey,
-      _removedAudioExtensions.toList()..sort(),
-    );
   }
 
   /// 把用户输入归一化成不带点的小写后缀；非法输入返回 null。
@@ -330,6 +315,8 @@ class FileOpenRegistry {
     return extension;
   }
 
+  static final RegExp _extensionPattern = RegExp(r'^[a-z0-9][a-z0-9+_-]*$');
+
   static FileOpenPlan resolve(String path) {
     if (ProjectFileService.isTextFile(path)) {
       return const FileOpenPlan(
@@ -344,23 +331,6 @@ class FileOpenRegistry {
       );
     }
     final extension = p.extension(path).toLowerCase();
-    final audioExtension = extension.startsWith('.')
-        ? extension.substring(1)
-        : extension;
-    if (supportedAudioExtensions.contains(audioExtension)) {
-      return const FileOpenPlan(
-        kind: FileOpenKind.audio,
-        action: FileOpenAction.playAudio,
-      );
-    }
-    // 用户从音乐播放器移除的内置音频后缀：不再交给音乐模块，也不落回
-    // 资料库分类里的 audio 分支，直接交系统程序。
-    if (_removedAudioExtensions.contains(audioExtension)) {
-      return const FileOpenPlan(
-        kind: FileOpenKind.audio,
-        action: FileOpenAction.openSystem,
-      );
-    }
     if (databaseExtensions.contains(extension)) {
       return const FileOpenPlan(
         kind: FileOpenKind.database,
@@ -369,13 +339,13 @@ class FileOpenRegistry {
     }
 
     return switch (LibraryMediaTypes.kindForPath(path)) {
-      LibraryMediaKind.audio => const FileOpenPlan(
-        kind: FileOpenKind.audio,
-        action: FileOpenAction.playAudio,
-      ),
       // heic/heif 等资料库认识但当前无法在页内渲染的图片，先交系统程序。
       LibraryMediaKind.image => const FileOpenPlan(
         kind: FileOpenKind.image,
+        action: FileOpenAction.openSystem,
+      ),
+      LibraryMediaKind.audio => const FileOpenPlan(
+        kind: FileOpenKind.audio,
         action: FileOpenAction.openSystem,
       ),
       LibraryMediaKind.video => const FileOpenPlan(

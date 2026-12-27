@@ -42,8 +42,8 @@ import 'screens/vault_unlock_dialog.dart';
 
 import 'package:lgroup_app_kit/services/chat/account_controller.dart';
 import 'package:lgroup_app_kit/services/chat/chat_service.dart';
+import 'package:lgroup_app_kit/services/audio_playback_service.dart';
 import 'package:lgroup_app_kit/services/library_service.dart';
-import 'package:lgroup_app_kit/services/music_library_service.dart';
 import 'package:lgroup_app_kit/services/apps/app_catalog_store.dart';
 import 'package:lgroup_app_kit/services/apps/app_invocation_service.dart';
 import 'package:lgroup_app_kit/services/apps/app_manager_service.dart';
@@ -871,7 +871,7 @@ class _LGroupAppState extends State<LGroupApp> {
     }
     await _disposeVaultSession();
     await LibraryService.sharedFor(_paths.dataDirectory).close();
-    await MusicLibraryService.closeShared();
+    await AudioPlaybackService.instance.reset();
     await widget.reminders?.suspend();
   }
 

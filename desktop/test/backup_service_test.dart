@@ -96,43 +96,6 @@ void main() {
     databaseFactory = databaseFactoryFfiNoIsolate;
   });
 
-  test('音乐曲库按文件级增量备份，未变化的文件不会重复上传', () async {
-    final directory = await _prepareDataDirectory();
-    addTearDown(() => directory.delete(recursive: true));
-
-    final music = Directory(p.join(directory.path, 'music_data'));
-    await music.create(recursive: true);
-    final audio = File(p.join(music.path, '夜曲.mp3'));
-    await audio.writeAsBytes([1, 2, 3, 4]);
-    await File(p.join(music.path, 'music.db')).writeAsBytes([9, 8, 7]);
-
-    final provider = FakeBackupProvider();
-    final service = await _createService(directory, provider);
-
-    expect(await service.syncNow(), isTrue, reason: service.snapshot.error);
-    expect(
-      provider.files.containsKey('${provider.root}/music_data/夜曲.mp3.dbb'),
-      isTrue,
-    );
-    expect(
-      provider.files.containsKey('${provider.root}/music_data/music.db.dbb'),
-      isTrue,
-    );
-    expect(service.summary.musicCount, 1);
-    expect(service.backedUpEntry('music_data/夜曲.mp3'), isNotNull);
-
-    final firstUploads = provider.uploadCount;
-    expect(await service.syncNow(), isTrue);
-    expect(provider.uploadCount, firstUploads);
-
-    await audio.writeAsBytes([1, 2, 3, 4, 5]);
-    await audio.setLastModified(
-      DateTime.now().add(const Duration(seconds: 10)),
-    );
-    expect(await service.syncNow(), isTrue);
-    expect(provider.uploadCount, firstUploads + 1);
-  });
-
   test('日记元数据快照不会让待备份数一直显示 1', () async {
     final directory = await _prepareDataDirectory();
     addTearDown(() => directory.delete(recursive: true));

@@ -31,7 +31,7 @@ class FilesPage extends StatefulWidget {
     super.key,
     this.isActive = true,
     this.config,
-    this.onPlayAudio,
+    this.onOpenWithPlugin,
   });
 
   /// 页面是否处于前台；未激活前不做磁盘 IO。`IndexedStack` 会同时挂载所有页面。
@@ -40,8 +40,9 @@ class FilesPage extends StatefulWidget {
   /// 配置实例；测试注入临时目录，生产传 null 走 [AppConfig.instance]。
   final AppConfig? config;
 
-  /// 音频交给音乐模块播放；未注入时回退到系统默认程序。
-  final Future<void> Function(String path)? onPlayAudio;
+  /// 交给已安装插件打开；插件打开方式由 manifest.fileOpeners 注册。
+  final Future<void> Function(PluginFileOpenOpener opener, String path)?
+  onOpenWithPlugin;
 
   @override
   State<FilesPage> createState() => _FilesPageState();
@@ -325,30 +326,73 @@ class _FilesPageState extends State<FilesPage> {
       case FileOpenAction.previewImage:
         await _previewInPage(normalized);
         break;
-      case FileOpenAction.playAudio:
-        final handler = widget.onPlayAudio;
-        if (handler == null) {
-          await _openSystem(normalized);
-        } else {
-          try {
-            await handler(normalized);
-          } catch (error, stackTrace) {
-            AppLogger.instance.error(
-              'Files',
-              '交给音乐模块播放失败：$normalized',
-              error: error,
-              stackTrace: stackTrace,
-            );
-            if (mounted) {
-              _showError('无法在音乐中播放：$error');
-            }
-          }
-        }
-        break;
       case FileOpenAction.openSystem:
-        await _openSystem(normalized);
+        await _openWithOptions(normalized);
         break;
     }
+  }
+
+  /// 优先展示已注册的插件打开方式与系统默认程序；只有系统默认时直接打开。
+  Future<void> _openWithOptions(String path) async {
+    final openers = FileOpenRegistry.openersForPath(path);
+    if (openers.isEmpty) {
+      await _openSystem(path);
+      return;
+    }
+    final choice = await showDialog<Object>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        title: const Text('选择打开方式'),
+        children: [
+          for (final opener in openers)
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(dialogContext).pop(opener),
+              child: Row(
+                children: [
+                  const Icon(Icons.extension_outlined, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(opener.displayLabel)),
+                ],
+              ),
+            ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.of(dialogContext).pop('system'),
+            child: const Row(
+              children: [
+                Icon(Icons.launch_outlined, size: 18),
+                SizedBox(width: 8),
+                Expanded(child: Text('交给系统默认程序')),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || choice == null) {
+      return;
+    }
+    if (choice is PluginFileOpenOpener) {
+      final handler = widget.onOpenWithPlugin;
+      if (handler == null) {
+        await _openSystem(path);
+        return;
+      }
+      try {
+        await handler(choice, path);
+      } catch (error, stackTrace) {
+        AppLogger.instance.error(
+          'Files',
+          '交给插件打开失败：$path',
+          error: error,
+          stackTrace: stackTrace,
+        );
+        if (mounted) {
+          _showError('无法用「${choice.displayLabel}」打开：$error');
+        }
+      }
+      return;
+    }
+    await _openSystem(path);
   }
 
   Future<void> _openSystem(String path) async {
@@ -502,6 +546,9 @@ class _FilesPageState extends State<FilesPage> {
     }
     final isDirectory = item.isDirectory;
     final kind = FileOpenRegistry.resolve(item.path).kind;
+    final openers = isDirectory
+        ? const <PluginFileOpenOpener>[]
+        : FileOpenRegistry.openersForPath(item.path);
     final items = <PopupMenuEntry<String>>[
       PopupMenuItem<String>(
         value: 'open',
@@ -514,6 +561,17 @@ class _FilesPageState extends State<FilesPage> {
         ),
       ),
       if (!isDirectory) ...[
+        for (final opener in openers)
+          PopupMenuItem<String>(
+            value: 'opener:${opener.pluginId}:${opener.id}',
+            child: Row(
+              children: [
+                const Icon(Icons.extension_outlined, size: 16),
+                const SizedBox(width: 8),
+                Text(opener.displayLabel),
+              ],
+            ),
+          ),
         const PopupMenuItem<String>(
           value: 'system',
           child: Row(
@@ -570,6 +628,13 @@ class _FilesPageState extends State<FilesPage> {
     if (!mounted || action == null) {
       return;
     }
+    if (action.startsWith('opener:')) {
+      final opener = _openerById(action.substring('opener:'.length));
+      if (opener != null) {
+        await _invokePluginOpener(opener, item.path);
+      }
+      return;
+    }
     switch (action) {
       case 'open':
         if (isDirectory) {
@@ -590,6 +655,39 @@ class _FilesPageState extends State<FilesPage> {
       case 'reveal':
         await _reveal(item.path);
         break;
+    }
+  }
+
+  PluginFileOpenOpener? _openerById(String key) {
+    for (final opener in FileOpenRegistry.pluginOpeners) {
+      if ('${opener.pluginId}:${opener.id}' == key) {
+        return opener;
+      }
+    }
+    return null;
+  }
+
+  Future<void> _invokePluginOpener(
+    PluginFileOpenOpener opener,
+    String path,
+  ) async {
+    final handler = widget.onOpenWithPlugin;
+    if (handler == null) {
+      _showError('当前环境无法调用插件「${opener.pluginName}」');
+      return;
+    }
+    try {
+      await handler(opener, path);
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'Files',
+        '交给插件打开失败：$path',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) {
+        _showError('无法用「${opener.displayLabel}」打开：$error');
+      }
     }
   }
 
@@ -645,7 +743,7 @@ class _FilesPageState extends State<FilesPage> {
             title: '文件阅读',
             subtitle:
                 '浏览本机文件夹：文本可直接编辑保存，图片可预览；'
-                '音频交给音乐播放，其他格式交给系统默认程序。',
+                '其他格式交给已安装插件的打开方式，或交给系统默认程序。',
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -711,7 +809,7 @@ class _FilesPageState extends State<FilesPage> {
       title: '还没有打开文件夹',
       message:
           '选择任意目录即可开始浏览。文本文件可以直接编辑保存，'
-          '图片可以预览；音频交给音乐播放，其他格式交给系统默认程序。',
+          '图片可以预览；其他格式交给已安装插件的打开方式，或交给系统默认程序。',
       action: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -785,7 +883,6 @@ class _FilesPageState extends State<FilesPage> {
   String _supportActionLabel(FileOpenAction action) => switch (action) {
     FileOpenAction.editText => '页内编辑',
     FileOpenAction.previewImage => '页内预览',
-    FileOpenAction.playAudio => '音乐播放',
     FileOpenAction.openSystem => '系统打开',
   };
 

@@ -32,6 +32,9 @@ export type PluginHostActionId =
   | "ui.back"
   | "ui.pick_file"
   | "ui.save_file"
+  | "files.data.resolve"
+  | "files.data.list"
+  | "files.data.rename"
   | "motto.load"
   | "motto.status"
   | "motto.save"
@@ -144,9 +147,7 @@ export type PluginHostActionId =
   | "library.item.delete"
   | "library.folders.list"
   | "library.item.metadata"
-  | "library.music.migrate"
-  | "library.music.status"
-  | "library.music.archive_legacy"
+  | "library.item.resolve"
   | "audio.playback.play"
   | "audio.playback.status"
   | "audio.playback.toggle"
@@ -184,6 +185,17 @@ export interface PluginHostActionParams {
     fileName?: string;
     extensions?: string[];
     initialDirectory?: string;
+  };
+  "files.data.resolve": {
+    relativePath: string;
+  };
+  "files.data.list": {
+    relativePath?: string;
+    recursive?: boolean;
+  };
+  "files.data.rename": {
+    relativePath: string;
+    newRelativePath: string;
   };
   "motto.load": Record<string, unknown>;
   "motto.status": {
@@ -568,9 +580,9 @@ export interface PluginHostActionParams {
     id?: string;
     uri?: string;
   };
-  "library.music.migrate": Record<string, unknown>;
-  "library.music.status": Record<string, unknown>;
-  "library.music.archive_legacy": Record<string, unknown>;
+  "library.item.resolve": {
+    paths: string[];
+  };
   "audio.playback.play": {
     items: string[];
     startIndex?: number;

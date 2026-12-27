@@ -4,6 +4,7 @@ import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../core/app_logger.dart';
+import '../file_open_registry.dart';
 import 'native_plugin_supervisor.dart';
 import 'plugin_host.dart';
 import 'plugin_host_policy.dart';
@@ -93,6 +94,7 @@ final class PluginCatalogService extends ChangeNotifier {
       _entries = const <PluginHostEntry>[];
       _installed = const <String, InstalledPluginRecord>{};
       _failures = const <PluginLoadFailure>[];
+      FileOpenRegistry.syncPluginOpeners(const <PluginHostEntry>[]);
       _loaded = true;
       notifyListeners();
       return;
@@ -121,6 +123,7 @@ final class PluginCatalogService extends ChangeNotifier {
       _entries = const <PluginHostEntry>[];
     }
     _failures = List<PluginLoadFailure>.unmodifiable(failures);
+    FileOpenRegistry.syncPluginOpeners(_entries);
     _loaded = true;
     notifyListeners();
   }

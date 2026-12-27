@@ -167,8 +167,8 @@ void main() {
       onGroupUnlock: (group) => unlocked = group,
     );
 
-    // 数据组折叠：六个入口都不渲染，组头显示为「个人数据 已锁定」。
-    for (final title in <String>['日记', '保险箱', '音乐', '资料库', '备份', '文件阅读']) {
+    // 数据组折叠：五个入口都不渲染，组头显示为「个人数据 已锁定」。
+    for (final title in <String>['日记', '保险箱', '资料库', '备份', '文件阅读']) {
       expect(find.text(title), findsNothing, reason: '$title 应随组折叠隐藏');
     }
     final lockedHeader = find.byKey(const ValueKey('locked-group-个人数据'));

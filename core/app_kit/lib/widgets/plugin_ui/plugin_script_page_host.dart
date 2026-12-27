@@ -21,7 +21,10 @@ final class PluginScriptUiSession {
     required this.env,
     required this.fallbackTitle,
     this.events,
-  });
+    Map<String, Object?> initialParams = const <String, Object?>{},
+  }) : _params = initialParams.isEmpty
+           ? const <String, Object?>{}
+           : Map<String, Object?>.unmodifiable(initialParams);
 
   final String pluginId;
   final PluginUiScriptEngine engine;
@@ -39,7 +42,7 @@ final class PluginScriptUiSession {
   /// 页面栈：进入下一页前的快照（组件树、state、form）。
   final List<_PluginScriptPageFrame> _pageStack = <_PluginScriptPageFrame>[];
   String? _page;
-  Map<String, Object?> _params = const <String, Object?>{};
+  Map<String, Object?> _params;
 
   /// 当前页名；未使用页面栈时为 null。
   String? get currentPage => _page;
@@ -277,6 +280,7 @@ class PluginScriptPageHost extends StatefulWidget {
     required this.engine,
     required this.dispatcher,
     this.env = const <String, Object?>{},
+    this.initialParams = const <String, Object?>{},
     this.imageResolver,
     this.events,
     this.onClose,
@@ -287,6 +291,9 @@ class PluginScriptPageHost extends StatefulWidget {
   final PluginUiScriptEngine engine;
   final PluginActionDispatcher dispatcher;
   final Map<String, Object?> env;
+
+  /// 首次加载时透传给插件 `ctx.meta.params` 的参数（例如打开文件时的 path）。
+  final Map<String, Object?> initialParams;
   final PluginImageResolver? imageResolver;
   final PluginEventBus? events;
   final VoidCallback? onClose;
@@ -302,6 +309,7 @@ class _PluginScriptPageHostState extends State<PluginScriptPageHost> {
     env: widget.env,
     fallbackTitle: widget.fallbackTitle,
     events: widget.events ?? PluginEventBus.instance,
+    initialParams: widget.initialParams,
   );
 
   static const PluginUiDocument _placeholder = PluginUiDocument(

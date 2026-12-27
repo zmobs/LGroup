@@ -126,7 +126,7 @@ String _namespaceOf(String id) {
   final prefix = id.substring(0, dot);
   return switch (prefix) {
     'system' || 'notify' => 'os',
-    'vault' || 'diary' || 'music' || 'library' => 'data',
+    'vault' || 'diary' || 'library' => 'data',
     'project' || 'git' => 'runtime',
     'tasks' => 'device',
     _ => prefix,

@@ -10,7 +10,6 @@ import 'package:lgroup_app_kit/data/project_repository.dart';
 import 'package:lgroup/screens/home_shell.dart';
 import 'package:lgroup_app_kit/services/album_library_service.dart';
 import 'package:lgroup_app_kit/services/library_service.dart';
-import 'package:lgroup_app_kit/services/music_library_service.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_catalog_service.dart';
 import 'package:lgroup_app_kit/services/quick_tools_service.dart';
 import 'package:lgroup_app_kit/widgets/app_sidebar.dart';
@@ -73,8 +72,7 @@ void main() {
       'dobuilder_nav_data_',
     );
     addTearDown(() async {
-      // 音乐页与相册页会打开各自的数据库，Windows 上先关闭才能删除临时目录。
-      await MusicLibraryService.sharedFor(dataDirectory).database.close();
+      // 相册页与资料库会打开各自的数据库，Windows 上先关闭才能删除临时目录。
       await AlbumLibraryService.sharedFor(dataDirectory).close();
       await LibraryService.sharedFor(dataDirectory).close();
       await deleteTempDirectory(dataDirectory);
@@ -139,9 +137,9 @@ void main() {
     }
 
     expect(find.text('二维码生成'), findsOneWidget);
-    // 跳转后侧栏选中插件，其余分区仍可见但未选中。
+    // 跳转后侧栏选中插件，且侧栏已不再有内置音乐分区。
     expect(_navFontWeight(tester, '插件'), FontWeight.w700);
-    expect(_navFontWeight(tester, '音乐'), FontWeight.w500);
+    expect(_navFontWeight(tester, '音乐'), isNull);
 
     // 网址收藏同样随插件安装态显隐，点击后在插件页打开。
     await tester.runAsync(
@@ -161,12 +159,26 @@ void main() {
     expect(find.text('新增网址'), findsOneWidget);
     expect(_navFontWeight(tester, '插件'), FontWeight.w700);
 
+    // 音乐已彻底插件化：默认未安装不显示，安装后快捷入口出现并在插件页打开。
+    expect(find.byTooltip('音乐'), findsNothing);
+    await tester.runAsync(
+      () => PluginCatalogService.instance.installFromDirectory(
+        '$pluginSourceRoot/com.dobuilder.music',
+        allowReservedIds: true,
+      ),
+    );
+    for (var i = 0; i < 10 && find.byTooltip('音乐').evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.byTooltip('音乐'), findsOneWidget);
     await tester.tap(find.byTooltip('音乐'));
-    await tester.pump();
-
-    // 切到音乐（数据组）：插件变为未选中，但依然可见。
-    expect(_navFontWeight(tester, '音乐'), FontWeight.w700);
-    expect(_navFontWeight(tester, '插件'), FontWeight.w500);
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(_navFontWeight(tester, '插件'), FontWeight.w700);
+    await tester.runAsync(
+      () => PluginCatalogService.instance.uninstall('com.dobuilder.music'),
+    );
 
     // Ctrl+N 按侧栏顺序切换分区，不依赖手写的数字映射。
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
@@ -174,7 +186,6 @@ void main() {
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pump();
     expect(_navFontWeight(tester, '日记'), FontWeight.w700);
-    expect(_navFontWeight(tester, '音乐'), FontWeight.w500); // 同组，仍可见
 
     // Ctrl+N 按侧栏顺序切换分区：数字从 kNavSections 推导，不写死，
     // 导航项增删或重排后这里不用手改（资料库当前是第 5 个入口）。

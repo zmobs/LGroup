@@ -3,10 +3,8 @@ import 'dart:io';
 
 import '../../core/app_logger.dart';
 import '../../models/library_item.dart';
-import '../../models/music_track.dart';
+import '../audio_playback_service.dart';
 import '../library_service.dart';
-import '../music_library_service.dart';
-import '../music_player_service.dart';
 import 'library_actions.dart';
 import 'plugin_action.dart';
 import 'plugin_event_bus.dart';
@@ -34,7 +32,7 @@ final class PluginAudioTrackSpec {
   final int durationMs;
 }
 
-/// 音频播放端口：生产实现走 `MusicPlayerService`，测试可注入假实现。
+/// 音频播放端口：生产实现走 `AudioPlaybackService`，测试可注入假实现。
 abstract interface class PluginAudioPlaybackEngine {
   bool get initialized;
 
@@ -77,12 +75,12 @@ abstract interface class PluginAudioPlaybackEngine {
   void removeListener(void Function() listener);
 }
 
-final class _MusicPlayerServiceEngine implements PluginAudioPlaybackEngine {
-  _MusicPlayerServiceEngine(this.dataDirectory);
+final class _AudioPlaybackServiceEngine implements PluginAudioPlaybackEngine {
+  _AudioPlaybackServiceEngine(this.dataDirectory);
 
   final Directory dataDirectory;
 
-  MusicPlayerService get _player => MusicPlayerService.instance;
+  AudioPlaybackService get _player => AudioPlaybackService.instance;
 
   @override
   bool get initialized => _player.initialized;
@@ -117,8 +115,7 @@ final class _MusicPlayerServiceEngine implements PluginAudioPlaybackEngine {
 
   @override
   Future<void> initialize() async {
-    final database = MusicLibraryService.sharedFor(dataDirectory).database;
-    await _player.initialize(database);
+    await _player.initialize(dataDirectory);
   }
 
   @override
@@ -126,17 +123,13 @@ final class _MusicPlayerServiceEngine implements PluginAudioPlaybackEngine {
     List<PluginAudioTrackSpec> tracks, {
     required int startIndex,
   }) async {
-    await _player.playQueue(<MusicTrack>[
+    await _player.playQueue(<AudioPlaybackTrack>[
       for (final track in tracks)
-        MusicTrack(
-          id: MusicTrack.idForPath(track.filePath),
+        AudioPlaybackTrack(
+          itemId: track.itemId,
           filePath: track.filePath,
           title: track.title,
-          artist: '',
-          album: '',
           durationMs: track.durationMs,
-          fileSize: track.fileSize,
-          addedAt: track.addedAt,
         ),
     ], startIndex: startIndex);
   }
@@ -145,13 +138,7 @@ final class _MusicPlayerServiceEngine implements PluginAudioPlaybackEngine {
   Future<void> toggle() => _player.playPause();
 
   @override
-  Future<void> stop() async {
-    if (!_player.initialized) {
-      return;
-    }
-    await _player.player.pause();
-    await _player.player.seek(Duration.zero);
-  }
+  Future<void> stop() => _player.stop();
 
   @override
   Future<void> seek(int positionMs) =>
@@ -301,7 +288,7 @@ abstract class _AudioPlaybackHandler
 
   PluginAudioPlaybackEngine _engine(PluginInvocationContext context) =>
       engineFactory?.call(context) ??
-      _MusicPlayerServiceEngine(context.dataDirectory);
+      _AudioPlaybackServiceEngine(context.dataDirectory);
 
   @override
   Future<PluginActionResult> invoke(

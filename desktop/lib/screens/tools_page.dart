@@ -33,14 +33,19 @@ class ToolsPageController {
 
   /// 插件页还没建好时记下的请求，等挂载后补开。
   String? _pendingId;
+  Map<String, Object?> _pendingParams = const <String, Object?>{};
 
-  void openPlugin(String id) {
+  void openPlugin(
+    String id, {
+    Map<String, Object?> params = const <String, Object?>{},
+  }) {
     final state = _state;
     if (state == null) {
       _pendingId = id;
+      _pendingParams = Map<String, Object?>.unmodifiable(params);
       return;
     }
-    state.openPluginById(id);
+    state.openPluginById(id, params: params);
   }
 
   void _attach(_ToolsPageState state) {
@@ -49,10 +54,12 @@ class ToolsPageController {
     if (pending == null) {
       return;
     }
+    final params = _pendingParams;
     _pendingId = null;
+    _pendingParams = const <String, Object?>{};
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (identical(_state, state) && state.mounted) {
-        state.openPluginById(pending);
+        state.openPluginById(pending, params: params);
       }
     });
   }
@@ -87,6 +94,8 @@ class _ToolsPageState extends State<ToolsPage> {
   String? _activePluginId;
   String? _activeHostId;
   String? _pendingOpenId;
+  Map<String, Object?> _pendingOpenParams = const <String, Object?>{};
+  Map<String, Object?> _activeParams = const <String, Object?>{};
   PluginActionDispatcher? _activeDispatcher;
   List<PluginHostEntry> _hostEntries = const <PluginHostEntry>[];
   bool _hostLoading = true;
@@ -168,10 +177,12 @@ class _ToolsPageState extends State<ToolsPage> {
     if (pending == null) {
       return;
     }
+    final params = _pendingOpenParams;
     _pendingOpenId = null;
+    _pendingOpenParams = const <String, Object?>{};
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        openPluginById(pending);
+        openPluginById(pending, params: params);
       }
     });
   }
@@ -221,6 +232,7 @@ class _ToolsPageState extends State<ToolsPage> {
     setState(() {
       _activePluginId = null;
       _activeHostId = null;
+      _activeParams = const <String, Object?>{};
     });
   }
 
@@ -235,17 +247,21 @@ class _ToolsPageState extends State<ToolsPage> {
     return false;
   }
 
-  void openPluginById(String id) {
+  void openPluginById(
+    String id, {
+    Map<String, Object?> params = const <String, Object?>{},
+  }) {
     if (!mounted) {
       return;
     }
     if (_hostLoading) {
       _pendingOpenId = id;
+      _pendingOpenParams = Map<String, Object?>.unmodifiable(params);
       return;
     }
     final host = _hostById(id);
     if (host != null) {
-      _openHost(host);
+      _openHost(host, params: params);
       return;
     }
     final plugin = PluginRegistry.byId(id);
@@ -267,7 +283,10 @@ class _ToolsPageState extends State<ToolsPage> {
     unawaited(_openPlugin(plugin));
   }
 
-  void _openHost(PluginHostEntry entry) {
+  void _openHost(
+    PluginHostEntry entry, {
+    Map<String, Object?> params = const <String, Object?>{},
+  }) {
     if (!entry.usable) {
       context.showAppMessage(
         entry.disabledReason.isEmpty ? '插件不可用' : entry.disabledReason,
@@ -285,6 +304,7 @@ class _ToolsPageState extends State<ToolsPage> {
     setState(() {
       _activePluginId = null;
       _activeHostId = entry.manifest.id;
+      _activeParams = Map<String, Object?>.unmodifiable(params);
       _activeDispatcher = dispatcher;
     });
   }
@@ -436,13 +456,18 @@ class _ToolsPageState extends State<ToolsPage> {
               : null;
           if (uiEngine != null) {
             return PluginScriptPageHost(
-              key: ValueKey<String>(entry.manifest.id),
+              key: ValueKey<String>(
+                _activeParams.isEmpty
+                    ? entry.manifest.id
+                    : '${entry.manifest.id}:${_activeParams.hashCode}',
+              ),
               pluginId: entry.manifest.id,
               fallbackTitle: entry.manifest.name,
               engine: uiEngine,
               dispatcher: dispatcher,
               imageResolver: entry.assets.imageProvider,
               env: env,
+              initialParams: _activeParams,
               onClose: _closePlugin,
             );
           }

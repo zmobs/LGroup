@@ -28,7 +28,6 @@ import 'package:lgroup_app_kit/services/backup/backup_provider_config.dart';
 import 'package:lgroup_app_kit/services/backup/backup_service.dart';
 import 'package:lgroup_app_kit/services/git_status_service.dart';
 import 'package:lgroup_app_kit/services/library_service.dart';
-import 'package:lgroup_app_kit/services/music_library_service.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_catalog_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -152,9 +151,6 @@ Future<void> pumpApp(
     AppConfig.instance = previousConfig;
   });
   addTearDown(() async {
-    // 音乐页启动时会打开 music_data/music.db；Windows 上文件被占用就删不掉
-    // 临时目录，所以先显式关闭曲库连接。
-    await MusicLibraryService.sharedFor(dataDirectory).database.close();
     await LibraryService.sharedFor(dataDirectory).close();
     await deleteTempDirectory(dataDirectory);
   });

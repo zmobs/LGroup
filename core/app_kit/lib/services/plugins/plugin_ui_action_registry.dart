@@ -20,6 +20,7 @@ import 'audio_playback_actions.dart';
 import 'audio_sequence_actions.dart';
 import 'bookmark_service.dart';
 import 'cleaner_actions.dart';
+import 'files_data_actions.dart';
 import 'gsm_actions.dart';
 import 'hosts_actions.dart';
 import 'input_audio_actions.dart';
@@ -127,6 +128,7 @@ final class PluginUiActionRegistry {
         ...gsmActionHandlers(),
         ...vaultActionHandlers(),
         ...libraryActionHandlers(),
+        ...filesDataActionHandlers(),
         ...audioPlaybackActionHandlers(),
         BrowserStatusHandler(),
         BrowserOpenHandler(),

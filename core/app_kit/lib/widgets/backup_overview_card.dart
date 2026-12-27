@@ -28,7 +28,7 @@ class BackupOverviewCard extends StatelessWidget {
           const BackupSectionTitle(
             icon: Icons.inventory_2_outlined,
             title: '备份内容',
-            subtitle: '日记、附件、音乐曲库、资料库（相册/视频库/文档库/其他附件）、网址收藏、软件安装包和密码库都会纳入备份。',
+            subtitle: '日记、附件、资料库（相册/视频库/文档库/其他附件）、网址收藏、软件安装包和密码库都会纳入备份。',
           ),
           const SizedBox(height: 14),
           Text(
@@ -55,13 +55,6 @@ class BackupOverviewCard extends StatelessWidget {
                   value: '${summary.attachmentCount}',
                   unit: '个',
                   detail: formatBytes(summary.attachmentBytes),
-                ),
-                BackupStatTile(
-                  icon: Icons.audiotrack_outlined,
-                  label: '音乐',
-                  value: '${summary.musicCount}',
-                  unit: '首',
-                  detail: formatBytes(summary.musicBytes),
                 ),
                 BackupStatTile(
                   icon: Icons.photo_library_outlined,

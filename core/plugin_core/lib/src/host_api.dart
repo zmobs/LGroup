@@ -234,6 +234,60 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     permissions: const <String>{'files'},
     timeoutSeconds: 600,
   ),
+  _spec(
+    'files.data.resolve',
+    group: 'files',
+    summary:
+        '把相对应用数据目录的路径解析为绝对路径（路径不能越出数据目录）；'
+        '仅官方插件可调用，用于访问随应用升级保留的旧数据目录。',
+    properties: <String, Object?>{
+      'relativePath': _str('相对应用数据目录的路径，如 music_data/music.db'),
+    },
+    required: <String>['relativePath'],
+    returns: <String, String>{
+      'state.path': '解析后的绝对路径',
+      'state.exists': '路径是否存在',
+      'state.isDirectory': '是否为目录（不存在时为 false）',
+    },
+    permissions: const <String>{'files'},
+    access: kOfficialPluginActionAccess,
+  ),
+  _spec(
+    'files.data.list',
+    group: 'files',
+    summary: '列出应用数据目录内某个目录的子项（路径不能越出数据目录）；仅官方插件可调用。',
+    properties: <String, Object?>{
+      'relativePath': _str('相对应用数据目录的目录路径；省略表示数据目录根'),
+      'recursive': _bool('是否递归列出，默认 false'),
+    },
+    returns: <String, String>{
+      'state.entries': '数组：name / relativePath / isDirectory / sizeBytes',
+      'state.count': '条目数量',
+    },
+    permissions: const <String>{'files'},
+    access: kOfficialPluginActionAccess,
+    timeoutSeconds: 60,
+  ),
+  _spec(
+    'files.data.rename',
+    group: 'files',
+    summary:
+        '重命名或移动应用数据目录内的文件/目录（两端都不能越出数据目录）；'
+        '目标已存在时拒绝。仅官方插件可调用。',
+    properties: <String, Object?>{
+      'relativePath': _str('源路径，相对应用数据目录'),
+      'newRelativePath': _str('目标路径，相对应用数据目录'),
+    },
+    required: <String>['relativePath', 'newRelativePath'],
+    returns: <String, String>{
+      'state.renamed': '是否完成重命名',
+      'state.fromRelativePath': '源相对路径',
+      'state.toRelativePath': '目标相对路径',
+    },
+    permissions: const <String>{'files'},
+    access: kOfficialPluginActionAccess,
+    timeoutSeconds: 60,
+  ),
 
   // -------------------------------------------------------------- motto
   _spec(
@@ -1799,63 +1853,21 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     timeoutSeconds: 30,
   ),
   _spec(
-    'library.music.migrate',
+    'library.item.resolve',
     group: 'library',
     summary:
-        '把旧内置曲库（music_data 音频与 music.db 歌单）迁入资料库并换算成条目引用；'
-        '仅音乐插件可调用。重复调用按内容去重，不会复制第二份。',
-    returns: <String, String>{
-      'state.legacyTrackCount': '旧曲库曲目数',
-      'state.legacyPlaylistCount': '旧曲库歌单数',
-      'state.added': '新增资料库条目数',
-      'state.duplicates': '命中已有条目数',
-      'state.skipped': '跳过数',
-      'state.failed': '失败数',
-      'state.summary': '导入摘要',
-      'state.errors': '逐项失败原因',
-      'state.playlists': '换算后的歌单数组：id / name / uris（library://item/<id> 列表）',
+        '按本地文件路径批量查找已导入的资料库条目（用于把旧数据里的文件路径换算成 '
+        'library://item/<id> 引用）；返回不暴露本地路径，其他插件独占的条目视为不存在。',
+    properties: <String, Object?>{
+      'paths': _array('本地文件绝对路径数组，单次最多 500 个', items: _str()),
     },
-    permissions: const <String>{'library'},
-    access: const PluginActionAccess(
-      pluginIds: <String>{'com.dobuilder.music'},
-      minTrust: PluginTrust.market,
-      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
-    ),
-    timeoutSeconds: 600,
-  ),
-
-  _spec(
-    'library.music.status',
-    group: 'library',
-    summary: '查看旧内置曲库（music_data / music.db）剩余曲目与歌单数量，以及已有归档目录数；仅音乐插件可调用。',
+    required: <String>['paths'],
     returns: <String, String>{
-      'state.legacyTrackCount': '旧曲库曲目数；目录不存在时为 0',
-      'state.legacyPlaylistCount': '旧曲库歌单数；目录不存在时为 0',
-      'state.archivedCount': '已存在的 music_data.archived-* 归档目录数',
+      'state.entries':
+          '数组：path（调用方传入的路径）/ item（字段同 library.items.list，找不到为 null）',
     },
-    permissions: const <String>{'library'},
+    permissions: const <String>{'library', 'files'},
     access: const PluginActionAccess(
-      pluginIds: <String>{'com.dobuilder.music'},
-      minTrust: PluginTrust.market,
-      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
-    ),
-  ),
-  _spec(
-    'library.music.archive_legacy',
-    group: 'library',
-    summary:
-        '旧曲库曲目全部迁入资料库后，把 music_data 目录改名为 music_data.archived-<时间戳> 归档；'
-        '仍有曲目未迁移时拒绝执行。仅音乐插件可调用。',
-    returns: <String, String>{
-      'state.archived': '是否完成归档；旧曲库目录不存在或从未有曲目时为 false',
-      'state.archivedName': '归档后的目录名（不含绝对路径）',
-      'state.trackCount': '归档前旧曲库曲目数',
-      'state.reason': '未归档原因：missing',
-    },
-    permissions: const <String>{'library'},
-    access: const PluginActionAccess(
-      pluginIds: <String>{'com.dobuilder.music'},
-      minTrust: PluginTrust.market,
       exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
     ),
     timeoutSeconds: 60,

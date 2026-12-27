@@ -185,6 +185,112 @@
       "apiVersion": 1
     },
     {
+      "id": "files.data.resolve",
+      "group": "files",
+      "summary": "把相对应用数据目录的路径解析为绝对路径（路径不能越出数据目录）；仅官方插件可调用，用于访问随应用升级保留的旧数据目录。",
+      "params": {
+        "type": "object",
+        "properties": {
+          "relativePath": {
+            "type": "string",
+            "description": "相对应用数据目录的路径，如 music_data/music.db"
+          }
+        },
+        "required": [
+          "relativePath"
+        ],
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.path": "解析后的绝对路径",
+        "state.exists": "路径是否存在",
+        "state.isDirectory": "是否为目录（不存在时为 false）"
+      },
+      "permissions": [
+        "files"
+      ],
+      "access": {
+        "publishers": [
+          "com.dobuilder"
+        ],
+        "minTrust": "market"
+      },
+      "apiVersion": 1
+    },
+    {
+      "id": "files.data.list",
+      "group": "files",
+      "summary": "列出应用数据目录内某个目录的子项（路径不能越出数据目录）；仅官方插件可调用。",
+      "params": {
+        "type": "object",
+        "properties": {
+          "relativePath": {
+            "type": "string",
+            "description": "相对应用数据目录的目录路径；省略表示数据目录根"
+          },
+          "recursive": {
+            "type": "boolean",
+            "description": "是否递归列出，默认 false"
+          }
+        },
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.entries": "数组：name / relativePath / isDirectory / sizeBytes",
+        "state.count": "条目数量"
+      },
+      "permissions": [
+        "files"
+      ],
+      "access": {
+        "publishers": [
+          "com.dobuilder"
+        ],
+        "minTrust": "market"
+      },
+      "timeoutSeconds": 60,
+      "apiVersion": 1
+    },
+    {
+      "id": "files.data.rename",
+      "group": "files",
+      "summary": "重命名或移动应用数据目录内的文件/目录（两端都不能越出数据目录）；目标已存在时拒绝。仅官方插件可调用。",
+      "params": {
+        "type": "object",
+        "properties": {
+          "relativePath": {
+            "type": "string",
+            "description": "源路径，相对应用数据目录"
+          },
+          "newRelativePath": {
+            "type": "string",
+            "description": "目标路径，相对应用数据目录"
+          }
+        },
+        "required": [
+          "relativePath",
+          "newRelativePath"
+        ],
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.renamed": "是否完成重命名",
+        "state.fromRelativePath": "源相对路径",
+        "state.toRelativePath": "目标相对路径"
+      },
+      "permissions": [
+        "files"
+      ],
+      "access": {
+        "publishers": [
+          "com.dobuilder"
+        ],
+        "minTrust": "market"
+      },
+      "timeoutSeconds": 60,
+      "apiVersion": 1
+    },
+    {
       "id": "motto.load",
       "group": "motto",
       "summary": "读取座右铭配置。",
@@ -1815,7 +1921,7 @@
     {
       "id": "media.transcode.cancel",
       "group": "media",
-      "summary": "取消转码任务并结束子进程；已写出的半成品输出需要调用方自行清理。",
+      "summary": "取消转码任务（由启动该任务的提供者执行）；已写出的半成品输出需要调用方自行清理。",
       "params": {
         "type": "object",
         "properties": {
@@ -3666,93 +3772,33 @@
       "apiVersion": 1
     },
     {
-      "id": "library.music.migrate",
+      "id": "library.item.resolve",
       "group": "library",
-      "summary": "把旧内置曲库（music_data 音频与 music.db 歌单）迁入资料库并换算成条目引用；仅音乐插件可调用。重复调用按内容去重，不会复制第二份。",
+      "summary": "按本地文件路径批量查找已导入的资料库条目（用于把旧数据里的文件路径换算成 library://item/<id> 引用）；返回不暴露本地路径，其他插件独占的条目视为不存在。",
       "params": {
         "type": "object",
-        "properties": {},
+        "properties": {
+          "paths": {
+            "type": "array",
+            "description": "本地文件绝对路径数组，单次最多 500 个",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "paths"
+        ],
         "additionalProperties": true
       },
       "returns": {
-        "state.legacyTrackCount": "旧曲库曲目数",
-        "state.legacyPlaylistCount": "旧曲库歌单数",
-        "state.added": "新增资料库条目数",
-        "state.duplicates": "命中已有条目数",
-        "state.skipped": "跳过数",
-        "state.failed": "失败数",
-        "state.summary": "导入摘要",
-        "state.errors": "逐项失败原因",
-        "state.playlists": "换算后的歌单数组：id / name / uris（library://item/<id> 列表）"
+        "state.entries": "数组：path（调用方传入的路径）/ item（字段同 library.items.list，找不到为 null）"
       },
       "permissions": [
+        "files",
         "library"
       ],
       "access": {
-        "pluginIds": [
-          "com.dobuilder.music"
-        ],
-        "minTrust": "market",
-        "exposures": [
-          "ui",
-          "script"
-        ]
-      },
-      "timeoutSeconds": 600,
-      "apiVersion": 1
-    },
-    {
-      "id": "library.music.status",
-      "group": "library",
-      "summary": "查看旧内置曲库（music_data / music.db）剩余曲目与歌单数量，以及已有归档目录数；仅音乐插件可调用。",
-      "params": {
-        "type": "object",
-        "properties": {},
-        "additionalProperties": true
-      },
-      "returns": {
-        "state.legacyTrackCount": "旧曲库曲目数；目录不存在时为 0",
-        "state.legacyPlaylistCount": "旧曲库歌单数；目录不存在时为 0",
-        "state.archivedCount": "已存在的 music_data.archived-* 归档目录数"
-      },
-      "permissions": [
-        "library"
-      ],
-      "access": {
-        "pluginIds": [
-          "com.dobuilder.music"
-        ],
-        "minTrust": "market",
-        "exposures": [
-          "ui",
-          "script"
-        ]
-      },
-      "apiVersion": 1
-    },
-    {
-      "id": "library.music.archive_legacy",
-      "group": "library",
-      "summary": "旧曲库曲目全部迁入资料库后，把 music_data 目录改名为 music_data.archived-<时间戳> 归档；仍有曲目未迁移时拒绝执行。仅音乐插件可调用。",
-      "params": {
-        "type": "object",
-        "properties": {},
-        "additionalProperties": true
-      },
-      "returns": {
-        "state.archived": "是否完成归档；旧曲库目录不存在或从未有曲目时为 false",
-        "state.archivedName": "归档后的目录名（不含绝对路径）",
-        "state.trackCount": "归档前旧曲库曲目数",
-        "state.reason": "未归档原因：missing"
-      },
-      "permissions": [
-        "library"
-      ],
-      "access": {
-        "pluginIds": [
-          "com.dobuilder.music"
-        ],
-        "minTrust": "market",
         "exposures": [
           "ui",
           "script"

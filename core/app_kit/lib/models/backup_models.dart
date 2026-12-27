@@ -265,8 +265,6 @@ enum BackupItemKind {
   attachment,
   database,
   metadata,
-  musicAudio,
-  musicDatabase,
   albumMedia,
   albumDatabase,
   libraryFile,
@@ -311,7 +309,6 @@ class BackupItem {
   /// 需要先用 SQLite 生成一致性快照再上传的内部数据库。
   bool get needsSqliteSnapshot =>
       kind == BackupItemKind.metadata ||
-      kind == BackupItemKind.musicDatabase ||
       kind == BackupItemKind.albumDatabase ||
       kind == BackupItemKind.libraryDatabase;
 
@@ -327,8 +324,6 @@ class BackupSummary {
     this.attachmentBytes = 0,
     this.metadataCount = 0,
     this.metadataBytes = 0,
-    this.musicCount = 0,
-    this.musicBytes = 0,
     this.albumCount = 0,
     this.albumBytes = 0,
     this.libraryCount = 0,
@@ -351,10 +346,6 @@ class BackupSummary {
   /// 日记元数据库（标签/话题/提醒），是内部文件，不在明细里单独展示。
   final int metadataCount;
   final int metadataBytes;
-
-  /// 音乐曲库：只统计音频文件数量，字节数包含曲库数据库 music.db。
-  final int musicCount;
-  final int musicBytes;
 
   /// 相册：只统计媒体文件数量，字节数包含相册元数据库 album.db。
   final int albumCount;
@@ -383,7 +374,6 @@ class BackupSummary {
       diaryCount +
       attachmentCount +
       metadataCount +
-      musicCount +
       albumCount +
       libraryCount +
       (hasWebBookmarks ? 1 : 0) +
@@ -395,7 +385,6 @@ class BackupSummary {
       diaryBytes +
       attachmentBytes +
       metadataBytes +
-      musicBytes +
       albumBytes +
       libraryBytes +
       webBookmarksBytes +

@@ -43,29 +43,17 @@ void main() {
     expect(scan.summary.hasDatabase, isTrue);
   });
 
-  test('音乐曲库的音频与 music.db 纳入扫描，缓存与 WAL 文件跳过', () async {
+  test('旧内置音乐目录不再由宿主单独纳入备份，迁移进资料库后随资料库备份', () async {
     final music = Directory(p.join(dataDirectory.path, 'music_data'));
     await music.create(recursive: true);
     await File(p.join(music.path, '夜曲.mp3')).writeAsBytes([1, 2, 3]);
     await File(p.join(music.path, 'music.db')).writeAsBytes([4, 5, 6]);
-    await File(p.join(music.path, 'music.db-wal')).writeAsBytes([7]);
-    await File(p.join(music.path, 'cover.jpg')).writeAsBytes([8]);
 
     final scan = await scanBackupItems(dataDirectory: dataDirectory);
 
-    final audio = scan.byKey['music_data/夜曲.mp3'];
-    expect(audio, isNotNull);
-    expect(audio!.kind, BackupItemKind.musicAudio);
-    expect(audio.remoteRelative, 'music_data/夜曲.mp3.dbb');
-    expect(audio.dateKey, 'music');
-    expect(
-      scan.byKey['music_data/music.db']!.kind,
-      BackupItemKind.musicDatabase,
-    );
-    expect(scan.byKey['music_data/music.db-wal'], isNull);
-    expect(scan.byKey['music_data/cover.jpg'], isNull);
-    expect(scan.summary.musicCount, 1);
-    expect(scan.summary.musicBytes, 6);
+    expect(scan.byKey['music_data/夜曲.mp3'], isNull);
+    expect(scan.byKey['music_data/music.db'], isNull);
+    expect(scan.items, isEmpty);
   });
 
   test('相册媒体与 album.db 纳入扫描，共用固定加密键', () async {

@@ -6,13 +6,11 @@ import 'package:lgroup_app_kit/modules/dashboard/application/workday_calendar_so
 import 'package:lgroup_app_kit/modules/dashboard/domain/dashboard_contribution.dart';
 import 'package:lgroup_app_kit/modules/dashboard/domain/dashboard_data_source.dart';
 import 'package:lgroup_app_kit/modules/dashboard/domain/dashboard_panel.dart';
-import 'package:lgroup_app_kit/modules/dashboard/presentation/dashboard_card_registry.dart';
 import 'package:lgroup_app_kit/services/plugins/app_plugin.dart';
 import 'package:lgroup_app_kit/services/plugins/opencode_quota_service.dart';
 import 'package:lgroup_app_kit/services/plugins/system_info_service.dart';
 import 'package:lgroup_app_kit/services/calendar/workday_calendar_service.dart';
 
-import 'builtin_dashboard_cards.dart';
 import 'dashboard_contributions.dart';
 import 'plugin_registry.dart';
 
@@ -33,12 +31,8 @@ class DashboardCatalog {
   /// 内置法定工作日观测点：固定第一格，不可删除。
   static const String workdayPanelId = WorkdayCalendarDataSource.pointId;
 
-  /// 「正在播放」面板的稳定 id；历史值带 `music_player.` 前缀，改名会让
-  /// 用户已保存的大盘布局丢面板，所以保持原值不变。
-  static const String musicNowPlayingId = 'music_player.now_playing';
-
-  /// 内置面板：提醒已拆到独立的「提醒中心」；音乐播放器是主终端内置分区，
-  /// 面板也归内置，不再经过插件目录。
+  /// 内置面板：提醒已拆到独立的「提醒中心」；音乐面板归 `com.dobuilder.music`
+  /// 插件自行声明（沿用 `music_player.now_playing` 以兼容已保存布局）。
   static const List<DashboardPanel> builtinPanels = <DashboardPanel>[
     DashboardPanel(
       id: workdayPanelId,
@@ -58,15 +52,6 @@ class DashboardCatalog {
         WorkdayCalendarDataSource.nextHolidayMetricId,
       ],
       dataSourceId: workdayPanelId,
-    ),
-    DashboardPanel(
-      id: musicNowPlayingId,
-      title: '正在播放',
-      description: '当前播放的曲目、进度条与上一首/播放/下一首迷你控制。',
-      icon: Icons.music_note_rounded,
-      group: '音乐',
-      priority: 40,
-      display: DashboardDisplayKind.text,
     ),
   ];
 
@@ -130,10 +115,6 @@ class DashboardCatalog {
   /// 卡片文档。
   static void install() {
     DashboardService.registerCatalog(panels: panels, dataSources: dataSources);
-    DashboardCardRegistry.registerDsl(
-      musicNowPlayingId,
-      musicDashboardCardBinding(),
-    );
   }
 
   /// 宿主侧的就绪判定，按插件 id（manifest id）登记。

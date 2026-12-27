@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lgroup_app_kit/services/library_service.dart';
-import 'package:lgroup_app_kit/services/music_library_service.dart';
 import 'package:lgroup_app_kit/services/plugins/library_actions.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_ui_action_registry.dart';
@@ -25,7 +24,6 @@ void main() {
   });
 
   tearDown(() async {
-    await MusicLibraryService.closeShared();
     await LibraryService.sharedFor(dataDir).close();
     if (await tempDir.exists()) {
       await tempDir.delete(recursive: true);
@@ -353,104 +351,33 @@ void main() {
     expect(other.code, 'not_found');
   });
 
-  test('旧曲库归档：未迁移时拒绝，迁移后改名归档且资料库曲目保留', () async {
-    final legacy = MusicLibraryService.sharedFor(dataDir);
-    final file = await writeSourceFile('archive.mp3', 'archive-audio');
-    await legacy.importPaths(<String>[file.path], copyIntoLibrary: true);
+  test('library.item.resolve 按路径换算条目引用，不暴露路径且隔离其他插件条目', () async {
+    final file = await writeSourceFile('resolve.mp3', 'resolve-audio');
+    final library = LibraryService.sharedFor(dataDir);
+    final result = await library.importPaths(<String>[
+      file.path,
+    ], sourceKind: libraryPluginSourceKind('com.dobuilder.music'));
+    final uri = '$kLibraryUriPrefix${result.items.single.id}';
 
-    final plugin = dispatcher('com.dobuilder.music');
-    final tooEarly = await plugin.dispatch(
-      'library.music.archive_legacy',
-      const <String, Object?>{},
-    );
-    expect(tooEarly.ok, isFalse);
-    expect(tooEarly.code, 'legacy_not_migrated');
+    final resolved = await dispatcher('com.dobuilder.music')
+        .dispatch('library.item.resolve', <String, Object?>{
+          'paths': <String>[file.path, p.join(tempDir.path, 'missing.mp3')],
+        });
+    expect(resolved.ok, isTrue, reason: resolved.message);
+    final entries = (resolved.state['entries']! as List).cast<Map>();
+    expect(entries, hasLength(2));
+    expect(entries[0]['path'], file.path);
+    final item = entries[0]['item'] as Map;
+    expect(item['uri'], uri);
+    expect(item.containsKey('sourcePath'), isFalse);
+    expect(item.containsKey('filePath'), isFalse);
+    expect(entries[1]['item'], isNull);
 
-    final migrated = await plugin.dispatch(
-      'library.music.migrate',
-      const <String, Object?>{},
-    );
-    expect(migrated.ok, isTrue, reason: migrated.message);
-
-    final archived = await plugin.dispatch(
-      'library.music.archive_legacy',
-      const <String, Object?>{},
-    );
-    expect(archived.ok, isTrue, reason: archived.message);
-    expect(archived.state['archived'], isTrue);
-    expect(archived.state['trackCount'], 1);
-    expect(
-      '${archived.state['archivedName']}',
-      startsWith('music_data.archived-'),
-    );
-    expect(
-      await Directory(p.join(dataDir.path, 'music_data')).exists(),
-      isFalse,
-    );
-    final archivedEntries = await dataDir
-        .list()
-        .where(
-          (entity) =>
-              entity is Directory &&
-              p.basename(entity.path).startsWith('music_data.archived-'),
-        )
-        .toList();
-    expect(archivedEntries, hasLength(1));
-
-    final listed = await plugin.dispatch(
-      'library.items.list',
-      const <String, Object?>{'mediaKind': 'audio'},
-    );
-    expect(listed.state['total'], 1);
-
-    final again = await plugin.dispatch(
-      'library.music.archive_legacy',
-      const <String, Object?>{},
-    );
-    expect(again.ok, isTrue, reason: again.message);
-    expect(again.state['archived'], isFalse);
-  });
-
-  test('旧曲库迁移：音频入库并换算歌单引用，仅音乐插件可调用', () async {
-    final legacy = MusicLibraryService.sharedFor(dataDir);
-    final first = await writeSourceFile('legacy1.mp3', 'legacy-one');
-    final second = await writeSourceFile('legacy2.mp3', 'legacy-two');
-    await legacy.importPaths(<String>[
-      first.path,
-      second.path,
-    ], copyIntoLibrary: true);
-    final tracks = await legacy.loadLibrary();
-    final playlist = await legacy.createPlaylist('旧歌单');
-    await legacy.addToPlaylist(playlist.id, <String>[tracks.first.id]);
-
-    final migrated = await dispatcher('com.dobuilder.music')
-        .dispatch('library.music.migrate', const <String, Object?>{});
-    expect(migrated.ok, isTrue, reason: migrated.message);
-    expect(migrated.state['legacyTrackCount'], 2);
-    expect(migrated.state['legacyPlaylistCount'], 1);
-    expect(migrated.state['added'], 2);
-    final playlists = (migrated.state['playlists']! as List).cast<Map>();
-    expect(playlists, hasLength(1));
-    expect(playlists.single['name'], '旧歌单');
-    final uris = (playlists.single['uris']! as List).cast<String>();
-    expect(uris, hasLength(1));
-    expect(uris.single, startsWith(kLibraryUriPrefix));
-
-    final listed = await dispatcher('com.dobuilder.music').dispatch(
-      'library.items.list',
-      const <String, Object?>{'mediaKind': 'audio'},
-    );
-    expect(listed.state['total'], 2);
-
-    final repeat = await dispatcher('com.dobuilder.music')
-        .dispatch('library.music.migrate', const <String, Object?>{});
-    expect(repeat.ok, isTrue, reason: repeat.message);
-    expect(repeat.state['added'], 0);
-    expect(repeat.state['duplicates'], 2);
-
-    final otherPlugin = await dispatcher('com.example.other')
-        .dispatch('library.music.migrate', const <String, Object?>{});
-    expect(otherPlugin.ok, isFalse);
-    expect(otherPlugin.code, 'forbidden');
+    final other = await dispatcher('com.example.other')
+        .dispatch('library.item.resolve', <String, Object?>{
+          'paths': <String>[file.path],
+        });
+    expect(other.ok, isTrue, reason: other.message);
+    expect(((other.state['entries']! as List).single as Map)['item'], isNull);
   });
 }

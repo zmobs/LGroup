@@ -2286,7 +2286,6 @@ class BotCapabilities {
       'fileCount': summary.totalCount,
       'diaryCount': summary.diaryCount,
       'attachmentCount': summary.attachmentCount,
-      'musicCount': summary.musicCount,
     });
   }
 

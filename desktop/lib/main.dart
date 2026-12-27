@@ -35,7 +35,6 @@ import 'package:lgroup_app_kit/data/project_memory_store.dart';
 import 'package:lgroup_app_kit/data/app_config.dart';
 import 'package:lgroup_app_kit/data/app_paths.dart';
 import 'package:lgroup_app_kit/data/diary_repository.dart';
-import 'package:lgroup_app_kit/data/music_database.dart';
 import 'package:lgroup_app_kit/modules/dashboard/application/attention_delivery.dart';
 import 'package:lgroup_app_kit/modules/dashboard/application/dashboard_service.dart';
 import 'package:lgroup_app_kit/modules/dashboard/application/attention_rule_service.dart';
@@ -55,7 +54,6 @@ import 'package:lgroup_app_kit/services/chat/bot_write_policy.dart';
 import 'package:lgroup_app_kit/services/chat/launch_targets.dart';
 import 'package:lgroup_app_kit/services/chat/chat_credentials_store.dart';
 import 'package:lgroup_app_kit/services/chat/chat_message_attention.dart';
-import 'package:lgroup_app_kit/services/library_service.dart';
 import 'package:lgroup_app_kit/services/chat/device_identity.dart';
 import 'package:lgroup_app_kit/services/chat/pairing_service.dart';
 import 'package:lgroup_app_kit/services/chat/remote_bot_agent.dart';
@@ -72,7 +70,6 @@ import 'package:lgroup_app_kit/services/plugins/plugin_extension_sync.dart';
 import 'package:lgroup_app_kit/services/apps/app_manager_service.dart';
 import 'package:lgroup_app_kit/services/data_query/data_query_executor.dart';
 import 'package:lgroup_app_kit/services/data_query/diary_query_executor.dart';
-import 'package:lgroup_app_kit/services/data_query/music_query_executor.dart';
 import 'package:lgroup_app_kit/services/data_query/terminal_set_authorizer.dart';
 import 'package:lgroup_app_kit/services/desktop_notification_service.dart';
 import 'package:lgroup_app_kit/services/device_task_registry.dart';
@@ -339,25 +336,12 @@ Future<void> _bootstrap(List<String> args) async {
       },
     );
     final diaryRepository = DiaryRepository(targetPaths.diaryDirectory);
-    // 与 MusicLibraryService.libraryDirectory 同一路径约定，但只构造纯 Dart 的
-    // MusicDatabase，不引入 ChangeNotifier / 扫描与写操作。
-    final musicDatabase = MusicDatabase(
-      Directory(p.join(targetPaths.dataDirectory.path, 'music_data')),
+    return DataQueryRegistry()..register(
+      DiaryQueryExecutor(
+        repository: diaryRepository,
+        authorize: authorizer.allows,
+      ),
     );
-    return DataQueryRegistry()
-      ..register(
-        DiaryQueryExecutor(
-          repository: diaryRepository,
-          authorize: authorizer.allows,
-        ),
-      )
-      ..register(
-        MusicQueryExecutor(
-          database: musicDatabase,
-          library: LibraryService.sharedFor(targetPaths.dataDirectory),
-          authorize: authorizer.allows,
-        ),
-      );
   }
 
   // 主终端类别与桌面分身模式状态；数据目录切换后由新代理继续写入同一个 notifier。

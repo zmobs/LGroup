@@ -235,7 +235,7 @@ class PluginDashboardBridge {
     return switch (token) {
       'schedule' || 'time' => Icons.schedule_rounded,
       'memory' => Icons.memory_outlined,
-      'music' => Icons.music_note_rounded,
+      'music' || 'music_note' => Icons.music_note_rounded,
       'quote' => Icons.format_quote_outlined,
       'timer' => Icons.timer_outlined,
       'calendar' => Icons.date_range_outlined,

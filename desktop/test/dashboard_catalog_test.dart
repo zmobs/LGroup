@@ -91,15 +91,13 @@ void main() {
     }
   });
 
-  test('内置面板包含法定工作日与音乐，卡片由声明式文档提供', () {
+  test('内置面板只保留法定工作日，音乐面板归音乐插件声明', () {
     final ids = DashboardCatalog.panels
         .map((panel) => panel.id)
         .toList(growable: false);
     expect(ids, contains(DashboardCatalog.workdayPanelId));
-    expect(ids, contains(DashboardCatalog.musicNowPlayingId));
+    expect(ids, isNot(contains('music_player.now_playing')));
     expect(ids.first, DashboardCatalog.workdayPanelId);
-    expect(musicDashboardCardBinding().card, isNotNull);
-    expect(musicDashboardCardBinding().tick?.action, 'music.status');
   });
 
   test('旧版座右铭面板由通用兜底卡片承接', () {

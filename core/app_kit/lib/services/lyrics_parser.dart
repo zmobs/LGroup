@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:fast_gbk/fast_gbk.dart';
 
 import '../core/app_logger.dart';
-import '../models/music_track.dart';
 
 /// 一句歌词：出现时间与文本内容。
 class LyricLine {
@@ -90,9 +89,9 @@ int currentLyricIndex(List<LyricLine> lines, Duration position) {
 /// `song.flac` 对应 `song.lrc`，文件名匹配不区分大小写。中文 Windows 下
 /// 的 lrc 常见 ANSI（GBK）编码：先按 UTF-8 解码，出现替换字符时回退 GBK。
 /// 找不到文件或解析失败时返回 null。
-Future<List<LyricLine>?> loadLyricsForTrack(MusicTrack track) async {
+Future<List<LyricLine>?> loadLyricsForPath(String filePath) async {
   try {
-    final audioFile = File(track.filePath);
+    final audioFile = File(filePath);
     if (!await audioFile.exists()) {
       return null;
     }
@@ -128,8 +127,8 @@ Future<List<LyricLine>?> loadLyricsForTrack(MusicTrack track) async {
     return parsed;
   } catch (error, stackTrace) {
     AppLogger.instance.warn(
-      'Music',
-      '加载歌词失败: ${track.filePath}',
+      'Lyrics',
+      '加载歌词失败: $filePath',
       error: error,
       stackTrace: stackTrace,
     );

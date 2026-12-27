@@ -188,7 +188,7 @@ diary/YYYY-MM-DD/
 
 ## 文件分区
 
-「文件」是通用文件浏览器（`screens/files_page.dart`）：选择任意文件夹作为根，左侧 `widgets/project_file_tree.dart` 懒加载目录树，右侧用 `widgets/file_viewer_panel.dart` 页内预览/编辑；文本可编辑保存，图片可缩放预览。文件「怎么打开」由 `services/file_open_registry.dart` 单一判定：文本/图片走页内，音频在安装官方音乐插件时导入资料库并切到「音乐」分区，未安装时沿用旧曲库播放，视频 / PDF / Office / 压缩包 / 数据库 / 其他二进制交给系统默认程序。新增格式只改注册表 + 页面一个分支，不要在页面里另写扩展名表。
+「文件」是通用文件浏览器（`screens/files_page.dart`）：选择任意文件夹作为根，左侧 `widgets/project_file_tree.dart` 懒加载目录树，右侧用 `widgets/file_viewer_panel.dart` 页内预览/编辑；文本可编辑保存，图片可缩放预览。文件「怎么打开」由 `services/file_open_registry.dart` 单一判定：文本/图片走页内，其他格式交给系统默认程序或插件在 `manifest.fileOpeners` 里注册的打开方式（随安装/启用态注册与注销）；右键菜单保留「加入资料库」「交给系统默认程序」，插件条目由 `ToolsPageController.openPlugin(pluginId, params: {openPath, openAction})` 打开插件页并透传路径。新增格式只改注册表或插件 manifest，不要在页面里另写扩展名表。
 
 数据目录（`<数据目录>` 子树）在选根、列目录、打开三处都被挡住，不允许借通用浏览器绕过保险箱门禁；门禁判定同时比较规范化路径与 `resolveSymbolicLinksSync` 的真实路径。「文件」不参与分身端侧栏（`kSatelliteNavSections`），只属于主力端。
 
@@ -303,7 +303,7 @@ C 盘清理已迁出为声明式插件包 `../lg-plugin/com.dobuilder.cleaner/`�
 
 备份会同时上传日记正文、附件与 `diary_annotations.db`（加密为 `diary/diary_annotations.db.dbb`），恢复时一并写回；恢复前后由 `DiaryReminderService.suspend()` / `resume()` 释放并重开元数据库连接。
 
-音乐曲库独立存放在 `music_data/`：受支持的音频文件与 `music.db`（曲目、歌单、播放状态）也纳入备份，统一以固定日期键 `music` 加密为 `music_data/*.dbb`，`music.db` 先用 `VACUUM INTO` 做一致性快照。扫描在 `services/backup/backup_scanner.dart`，所有文件沿用同一套按 `size + mtime` 判断的文件级增量逻辑，未变化的文件不会重复上传。安装官方音乐插件后，新曲目改由资料库 `library/` 托管（`library.*` 插件 API），`music_data/` 与 `music.db` 保留为内置回退页与旧曲库迁移来源（插件页「迁移旧曲库」调用 `library.music.migrate` 导入资料库并换算歌单引用）。
+宿主不再有任何内置音乐概念：曲目、歌单与音频文件统一由资料库 `library/`（`library.*` 插件 API）托管并随资料库备份，不再单独扫描 `music_data/` 或 `music.db`。历史遗留的 `music_data/` 与 `music.db` 由官方音乐插件 `com.dobuilder.music` 首次打开时通过通用宿主动作 `files.data.resolve / list / rename` 与 `sqlite.open / table / exec / close` 自行读取，再用 `library.item.import` 入库、`library.item.resolve` 换算 `library://item/<id>` 引用迁移歌单；宿主只提供通用数据目录/数据库/资料库能力，不再保留 `library.music.*` 特判。通用播放能力 `audio.playback.*` 落在 `services/audio_playback_service.dart`，只按文件路径播放，不依赖任何曲库模型。
 
 `services/backup/backup_service.dart` 是备份域的编排入口。配置/状态、加密、传输、回收站和快照已分别拆到 `backup_config_store.dart`、`backup_cipher.dart`、`backup_transport.dart`、`backup_trash.dart` 和 `backup_snapshot.dart`；`BackupService` 仍负责位置管理、待同步扫描、同步编排、容量查询和回收站 UI 状态。同步过程会往任务中心写一条带实时进度的记录，任务页能看到每个备份位置的完成数和错误原因。百度网盘容量通过 `BaiduDriveClient.fetchQuota()` 调用官方 `GET /api/quota`（复用现有 token 自动刷新，无需新凭据），由 `BackupService.refreshQuota()` 缓存并通知界面；备份页的百度卡片展示总容量/已用/剩余、占比条与到期提醒，失败可点刷新重试。容量查询与上传、回收站共用同一个 HTTP client，并发调用共享同一次请求。进一步拆分、大文件流式备份等优化项见 [optimization-backlog.md](./optimization-backlog.md)。
 
@@ -356,7 +356,7 @@ C 盘清理已迁出为声明式插件包 `../lg-plugin/com.dobuilder.cleaner/`�
 定位边界（防止再被当成通用 RCE）：
 
 - **不是任意远程执行**：能力由 daemon 注册表声明，服务端只投递声明过的动作。分身默认注册 `runtime.shell`（通用 shell 通道，Linux / macOS / Windows），桌面主终端的 `BotCapabilities` 也注册同名能力（默认关闭，需在设备能力里显式开启），因此边界明确落在「**审批由名额策略决定**（`confirm` 人工确认、`auto` 复核器 approve + `allowWriteAuto`、`trust` 完全信任；执行端只接受 `user` / `llm` / `trusted`）+ **非特权系统用户 + `NoNewPrivileges`（Linux）+ 目录 jail（工程 / 实例目录 / `shell.roots`）+ 平台各自的文件系统隔离**」上，而不是命令白名单；`runtime.run` 的路径 jail、force-push 守卫、写前快照 / 回滚 / replay 继续保留。
-- **不持有主力端数据层**：`diary.*` / `music.*` 只是查询中继，解密与读取都在主终端执行，分身不解密、不落库。
+- **不持有主力端数据层**：`diary.*` 只是查询中继，解密与读取都在主终端执行，分身不解密、不落库；宿主不再提供 `music.*` 只读查询领域（音乐已插件化，音频元数据走资料库）。
 - **能力面仍在收敛**：`reminder.create` / `notify` / `app.status` / `plugin.invoke` / `automation.run` 未迁入 daemon；`project.push` / `app.invoke` 按 B 决策由 runtime 脚本覆盖（明细见 [satellite-cli-first-consolidation.md](./satellite-cli-first-consolidation.md) §1.2 / §4）。
 
 ### 远程动作回执硬规则（禁止假成功）
@@ -488,7 +488,7 @@ DeepSeek 时段插件已迁为官方随包分发的插件包 `../lg-plugin/com.d
 | 动作面（输入输出契约，可后台跑） | `PluginActionDeclaration`，执行体在 `services/plugins/plugin_actions.dart` 按 `插件id.动作id` 绑定 | 分身 `screens/agent/agent_catalog_views.dart`、机器人能力 |
 | 大盘贡献面 | `dashboardContributionId` | `composition/dashboard_catalog.dart` |
 
-约束：插件页只负责画界面面；应用自身元信息（版本、关于）与纯诊断界面不是能力，不进 `PluginCatalog`。运行日志是宿主只读能力 `logs.tail`：主终端与 worker 各自读自己的日志文件，接口在 `packages/app_kit/lib/core/app_log_tail.dart`，不再挂在插件目录下；查看入口在设置「关于」。音乐分区（`NavSectionId.music`）由 `screens/music_section_host.dart` 承载：已安装并启用官方脚本 UI 插件 `com.dobuilder.music` 时渲染插件页（曲目走资料库 `library.*`，播放走 `audio.playback.*`，歌单只存条目引用），未安装时回落内置 `MusicPlayerPage`；内置大盘面板仍保留。动作注册表从目录与宿主声明生成；官方插件已全部移出内置目录（`PluginCatalog.all` / `PluginRegistry.all` 为空），一致性由 `test/plugin_registry_test.dart` 守住。
+约束：插件页只负责画界面面；应用自身元信息（版本、关于）与纯诊断界面不是能力，不进 `PluginCatalog`。运行日志是宿主只读能力 `logs.tail`：主终端与 worker 各自读自己的日志文件，接口在 `packages/app_kit/lib/core/app_log_tail.dart`，不再挂在插件目录下；查看入口在设置「关于」。音乐已彻底插件化：左侧不再有 `NavSectionId.music` 分区，内置 `MusicSectionHost` / `MusicPlayerPage` / `music_data` 曲库与 `MusicTrack` 模型全部移除；官方脚本 UI 插件 `com.dobuilder.music` 在插件页打开（曲目走资料库 `library.*`，播放走 `audio.playback.*`，歌单存 `plugin.storage` 的条目引用），自己声明大盘面板 `music_player.now_playing`（`dashboard.panels` + `card.json`）、`fileOpeners` 音频打开方式与随安装态显隐的快捷入口。动作注册表从目录与宿主声明生成；官方插件已全部移出内置目录（`PluginCatalog.all` / `PluginRegistry.all` 为空），一致性由 `test/plugin_registry_test.dart` 守住。
 
 ## 其他内置工具
 
@@ -513,6 +513,6 @@ DeepSeek 时段插件已迁为官方随包分发的插件包 `../lg-plugin/com.d
 
 ## 后续演进
 
-1. 继续拆 `diary_page.dart`、`project_workspace.dart`、`music_player_page.dart`、`projects_page.dart`、`backup_service.dart` 等大文件；`home_shell.dart` 的快捷入口条、状态灯、锁定占位与紧凑标题已拆到 `widgets/`。
+1. 继续拆 `diary_page.dart`、`project_workspace.dart`、`projects_page.dart`、`backup_service.dart` 等大文件；`home_shell.dart` 的快捷入口条、状态灯、锁定占位与紧凑标题已拆到 `widgets/`。
 2. 备份域二次拆分、大文件流式备份与同步可靠性优化，见 [optimization-backlog.md](./optimization-backlog.md)。
 3. 为解锁、备份恢复、数据目录切换补充端到端集成测试。

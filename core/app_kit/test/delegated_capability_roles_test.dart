@@ -6,7 +6,6 @@ void main() {
     for (final id in <String>[
       'diary.list',
       'diary.read',
-      'music.list',
       'library.search',
       'reminder.create',
       'automation.run',

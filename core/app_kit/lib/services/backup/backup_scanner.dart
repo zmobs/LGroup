@@ -5,11 +5,7 @@ import 'package:path/path.dart' as p;
 import '../../data/app_paths.dart';
 import '../../models/backup_models.dart';
 
-/// 音乐文件没有自然日期，统一用一个固定键派生加密密钥（与元数据的
-/// `metadata` 同理），密文头部自带该键，恢复时不需要额外状态。
-const String musicDateKey = 'music';
-
-/// 网址收藏同样没有自然日期，用固定键派生加密密钥。
+/// 网址收藏没有自然日期，用固定键派生加密密钥。
 const String webBookmarksDateKey = 'web_bookmarks';
 
 /// 相册媒体与元数据库都没有自然日期，统一用固定键派生加密密钥。
@@ -20,21 +16,6 @@ const String libraryDateKey = 'library';
 
 /// 应用安装包与 `apps/config.json` 同样没有自然日期，用固定键派生密钥。
 const String appInstallerDateKey = 'app_installers';
-
-/// 与 MusicLibraryService.supportedExtensions 保持一致；只备份曲库真正
-/// 能播放的音频，跳过 music.db 的 WAL/SHM sidecar 与封面等缓存文件。
-const Set<String> _musicAudioExtensions = {
-  'mp3',
-  'flac',
-  'wav',
-  'ogg',
-  'oga',
-  'm4a',
-  'aac',
-  'opus',
-};
-
-const String _musicDatabaseName = 'music.db';
 
 class BackupScanResult {
   const BackupScanResult({required this.items, required this.summary});
@@ -60,8 +41,6 @@ Future<BackupScanResult> scanBackupItems({
   var attachmentBytes = 0;
   var metadataCount = 0;
   var metadataBytes = 0;
-  var musicCount = 0;
-  var musicBytes = 0;
   var albumCount = 0;
   var albumBytes = 0;
   var libraryCount = 0;
@@ -163,51 +142,6 @@ Future<BackupScanResult> scanBackupItems({
         dateKey: 'metadata',
       ),
     );
-  }
-
-  // 音乐曲库是独立目录：音频文件是用户数据，music.db 存曲目、歌单、
-  // 标签与播放状态。两者都纳入文件级增量扫描（按 size + mtime 判断是否变化），
-  // 因此同一首歌第二次备份不会重复上传。
-  final musicDirectory = Directory(p.join(dataDirectory.path, 'music_data'));
-  if (await musicDirectory.exists()) {
-    await for (final entity in musicDirectory.list(
-      recursive: true,
-      followLinks: false,
-    )) {
-      if (entity is! File) {
-        continue;
-      }
-      final name = p.basename(entity.path).toLowerCase();
-      final extension = p.extension(name);
-      final isMusicDatabase = name == _musicDatabaseName;
-      final isAudio =
-          !isMusicDatabase &&
-          extension.isNotEmpty &&
-          _musicAudioExtensions.contains(extension.substring(1));
-      if (!isMusicDatabase && !isAudio) {
-        continue;
-      }
-
-      final relative = _posixRelative(entity.path, dataDirectory.path);
-      final stat = await entity.stat();
-      items.add(
-        BackupItem(
-          key: relative,
-          localPath: entity.path,
-          remoteRelative: '$relative.dbb',
-          size: stat.size,
-          modifiedAt: stat.modified,
-          kind: isMusicDatabase
-              ? BackupItemKind.musicDatabase
-              : BackupItemKind.musicAudio,
-          dateKey: musicDateKey,
-        ),
-      );
-      if (isAudio) {
-        musicCount++;
-      }
-      musicBytes += stat.size;
-    }
   }
 
   // 资料库：library.db 存在时只扫 library/，旧 album/ 已迁移或不再使用。
@@ -432,8 +366,6 @@ Future<BackupScanResult> scanBackupItems({
       attachmentBytes: attachmentBytes,
       metadataCount: metadataCount,
       metadataBytes: metadataBytes,
-      musicCount: musicCount,
-      musicBytes: musicBytes,
       albumCount: albumCount,
       albumBytes: albumBytes,
       libraryCount: libraryCount,

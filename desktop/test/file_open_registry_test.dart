@@ -2,7 +2,9 @@ import 'dart:io';
 
 import 'package:lgroup_app_kit/data/app_config.dart';
 import 'package:lgroup_app_kit/services/file_open_registry.dart';
-import 'package:lgroup_app_kit/services/music_library_service.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_host.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_package_assets.dart';
+import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -38,12 +40,14 @@ void main() {
     expect(plan.action, FileOpenAction.openSystem);
   });
 
-  test('音频（含 ncm）交给音乐模块', () {
-    for (final path in <String>['song.mp3', 'song.flac', 'song.ncm']) {
+  test('音频等不再由宿主内置打开，统一交给系统默认或已注册插件', () {
+    for (final path in <String>['song.mp3', 'song.flac']) {
       final plan = resolve(path);
       expect(plan.kind, FileOpenKind.audio, reason: path);
-      expect(plan.action, FileOpenAction.playAudio, reason: path);
+      expect(plan.action, FileOpenAction.openSystem, reason: path);
     }
+    expect(resolve('song.ncm').action, FileOpenAction.openSystem);
+    expect(FileOpenRegistry.openersForPath('song.mp3'), isEmpty);
   });
 
   test('视频、文档、压缩包、数据库与未知文件交系统程序', () {
@@ -70,7 +74,7 @@ void main() {
     expect(resolve('A.MP4').kind, FileOpenKind.video);
   });
 
-  test('支持类型表只列内置阅读器，交给系统的格式不进入表格', () {
+  test('支持类型表只列内置阅读器，交给系统或插件的格式不进入表格', () {
     final capabilities = FileOpenRegistry.readCapabilities();
     expect(
       capabilities.map((row) => row.capability).toList(),
@@ -88,19 +92,70 @@ void main() {
       expect(plan.action, row.action, reason: '${row.label} 与 resolve 不一致');
     }
 
-    for (final systemOnly in <String>['mp4', 'pdf', 'zip', 'heic', 'db']) {
+    for (final systemOnly in <String>[
+      'mp3',
+      'mp4',
+      'pdf',
+      'zip',
+      'heic',
+      'db',
+    ]) {
       expect(seen, isNot(contains(systemOnly)), reason: '系统打开的格式不应展示');
     }
   });
 
-  test('音频行覆盖音乐模块后缀与 ncm', () {
-    final audio = FileOpenRegistry.readCapabilities().singleWhere(
-      (row) => row.capability == FileReadCapability.audio,
+  test('插件 manifest 声明的 fileOpeners 随安装态注册与注销', () {
+    final parsed = parsePluginManifest(<String, Object?>{
+      'schemaVersion': 1,
+      'apiVersion': 1,
+      'id': 'com.example.music',
+      'name': '示例音乐',
+      'version': '1.0.0',
+      'kind': 'ui',
+      'render': 'script',
+      'runtime': <String, Object?>{'entry': 'main.js'},
+      'uses': <String>[],
+      'actions': <String>['open_file'],
+      'fileOpeners': <Object?>[
+        <String, Object?>{
+          'id': 'music',
+          'label': '音乐播放器',
+          'extensions': <String>['mp3', 'FLAC'],
+          'action': 'open_file',
+        },
+      ],
+    });
+    expect(parsed.issues.where((issue) => issue.isError), isEmpty);
+    final manifest = parsed.value!;
+    expect(manifest.fileOpeners, hasLength(1));
+    expect(manifest.fileOpeners.single.extensions, <String>['mp3', 'flac']);
+
+    final entry = PluginHostEntry(
+      manifest: manifest,
+      source: PluginEntrySource.installed,
+      assets: PluginPackageAssets.directory(Directory('/tmp/example-music')),
+      scriptSource: '// noop',
     );
-    expect(
-      audio.extensions,
-      containsAll(<String>[...MusicLibraryService.supportedExtensions, 'ncm']),
+    FileOpenRegistry.syncPluginOpeners(<PluginHostEntry>[entry]);
+    final openers = FileOpenRegistry.openersForPath('C:\\music\\song.FLAC');
+    expect(openers, hasLength(1));
+    expect(openers.single.pluginId, 'com.example.music');
+    expect(openers.single.action, 'open_file');
+    expect(openers.single.displayLabel, '示例音乐 · 音乐播放器');
+    expect(FileOpenRegistry.openersForPath('notes.md'), isEmpty);
+
+    final disabled = PluginHostEntry(
+      manifest: manifest,
+      source: PluginEntrySource.installed,
+      assets: PluginPackageAssets.directory(Directory('/tmp/example-music')),
+      scriptSource: '// noop',
+      enabled: false,
     );
+    FileOpenRegistry.syncPluginOpeners(<PluginHostEntry>[disabled]);
+    expect(FileOpenRegistry.openersForPath('song.mp3'), isEmpty);
+
+    FileOpenRegistry.syncPluginOpeners(const <PluginHostEntry>[]);
+    expect(FileOpenRegistry.pluginOpeners, isEmpty);
   });
 
   test('增删后缀会同时更新表格与打开判定', () async {
@@ -111,7 +166,6 @@ void main() {
         final extension = switch (capability) {
           FileReadCapability.text => 'mytxt',
           FileReadCapability.image => 'myimg',
-          FileReadCapability.audio => 'myaud',
         };
         List<String> extensions() => FileOpenRegistry.readCapabilities()
             .singleWhere((row) => row.capability == capability)

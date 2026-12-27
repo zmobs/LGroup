@@ -78,6 +78,9 @@ final class PluginHostEntry {
   /// 插件自带的数据大盘面板。
   List<PluginDashboardPanel> get dashboardPanels => manifest.dashboardPanels;
 
+  /// 插件注册的文件打开方式。
+  List<PluginFileOpener> get fileOpeners => manifest.fileOpeners;
+
   bool get usable =>
       enabled &&
       (isCapability || document != null || (isScriptUi && hasRuntime));

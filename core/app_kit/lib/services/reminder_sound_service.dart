@@ -7,8 +7,8 @@ import '../core/app_logger.dart';
 
 /// 提醒提示音播放器。
 ///
-/// 与 [MusicPlayerService] 分开持有 AudioPlayer，避免提醒打断用户正在听的
-/// 音乐。Windows / Linux 下同样需要先注册 media kit 实现。
+/// 与 AudioPlaybackService 分开持有 AudioPlayer，避免提醒打断用户正在听的
+/// 音频。Windows / Linux 下同样需要先注册 media kit 实现。
 class ReminderSoundService {
   ReminderSoundService._();
 

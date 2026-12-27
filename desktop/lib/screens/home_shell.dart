@@ -21,7 +21,6 @@ import 'package:lgroup_app_kit/core/unsaved_changes_guard.dart';
 import 'package:lgroup_app_kit/data/app_config.dart';
 import 'package:lgroup_app_kit/data/diary_meta_database.dart';
 import 'package:lgroup_app_kit/models/diary_reminder.dart';
-import 'package:lgroup_app_kit/models/music_track.dart';
 import 'package:lgroup_app_kit/models/pane_item.dart';
 import 'package:lgroup_app_kit/models/quick_tool.dart';
 import 'package:lgroup_app_kit/services/library_service.dart';
@@ -35,8 +34,9 @@ import 'package:lgroup_app_kit/services/chat/chat_service.dart';
 import 'package:lgroup_app_kit/services/chat/chat_settings_service.dart';
 import 'package:lgroup_app_kit/services/chat/chat_usage_service.dart';
 import 'package:lgroup_app_kit/services/js_console/js_console_service.dart';
-import 'package:lgroup_app_kit/services/music_library_service.dart';
-import 'package:lgroup_app_kit/services/music_player_service.dart';
+import 'package:lgroup_app_kit/services/file_open_registry.dart';
+import 'package:lgroup_app_kit/data/library_media_types.dart';
+import 'package:lgroup_app_kit/models/library_item.dart';
 import 'package:lgroup_app_kit/modules/dashboard/application/attention_delivery.dart';
 import 'package:lgroup_app_kit/modules/dashboard/application/dashboard_service.dart';
 import 'package:lgroup_app_kit/modules/dashboard/presentation/attention/attention_host.dart';
@@ -49,7 +49,6 @@ import 'package:lgroup_app_kit/modules/dashboard/presentation/reminders/reminder
 import 'package:lgroup_app_kit/modules/dashboard/presentation/reminders/reminder_panel_dialog.dart';
 import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
 import 'package:lgroup_app_kit/services/plugins/keyboard_music_service.dart';
-import 'package:lgroup_app_kit/services/plugins/library_actions.dart';
 import 'package:lgroup_app_kit/services/plugins/native_plugin_supervisor.dart';
 import 'package:lgroup_app_kit/services/plugins/opencode_quota_service.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_catalog_service.dart';
@@ -92,7 +91,6 @@ import 'data_security_dialog.dart';
 import 'diary_page.dart';
 import 'files_page.dart';
 import 'library_page.dart';
-import 'music_section_host.dart';
 import 'projects_page.dart';
 import 'settings_page.dart';
 import 'terminal_platforms_page.dart';
@@ -1387,7 +1385,7 @@ class _HomeShellState extends State<HomeShell> {
       ),
       NavSectionId.files => FilesPage(
         isActive: active,
-        onPlayAudio: _openAudioInMusic,
+        onOpenWithPlugin: _openPathWithPlugin,
       ),
       NavSectionId.projects => ProjectsPage(
         repository: _deps.projectRepository,
@@ -1406,10 +1404,6 @@ class _HomeShellState extends State<HomeShell> {
         repository: passwordRepository!,
         vaultFolderService: _deps.vaultFolderService,
         onChanged: _markBackupDirty,
-      ),
-      NavSectionId.music => MusicSectionHost(
-        dataDirectory: _deps.dataDirectory,
-        isActive: active,
       ),
       NavSectionId.library => LibraryPage(
         dataDirectory: _deps.dataDirectory,
@@ -1732,70 +1726,28 @@ class _HomeShellState extends State<HomeShell> {
     _showMessage('已打开：${p.basename(path)}');
   }
 
-  bool get _musicPluginActive =>
-      PluginCatalogService.instance
-          .entryFor(MusicSectionHost.pluginId)
-          ?.usable ==
-      true;
-
-  /// 「文件」分区里的音频：装了音乐插件就导入资料库归插件管理；否则沿用旧曲库播放。
-  Future<void> _openAudioInMusic(String path) async {
-    if (_musicPluginActive) {
-      await _importAudioForMusicPlugin(<String>[path]);
-      return;
-    }
-    final library = MusicLibraryService.sharedFor(_deps.dataDirectory);
-    try {
-      await library.importPaths([path], copyIntoLibrary: false);
-      final track = await _findImportedTrack(library, path);
-      if (track == null) {
-        await _selectSection(NavSectionId.music);
-        _showMessage('已加入曲库，可在音乐分区查看：${p.basename(path)}');
-        return;
-      }
-      await MusicPlayerService.instance.initialize(library.database);
-      await MusicPlayerService.instance.playQueue([track], startIndex: 0);
-      await _selectSection(NavSectionId.music);
-      _showMessage('正在音乐中播放：${track.title}');
-    } catch (error, stackTrace) {
-      AppLogger.instance.error(
-        'Files',
-        '播放音频失败：$path',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      if (mounted) {
-        _showError('无法播放音频：$error');
-      }
-    }
-  }
-
-  /// 找到刚导入（或曲库里已有）的曲目。
-  ///
-  /// 普通音频按原路径命中；ncm 解密后会以相同文件名拷进曲库，按文件名兜底。
-  Future<MusicTrack?> _findImportedTrack(
-    MusicLibraryService library,
+  /// 用插件注册的打开方式打开文件：切到插件分区并把路径与动作透传给插件页。
+  Future<void> _openPathWithPlugin(
+    PluginFileOpenOpener opener,
     String path,
   ) async {
-    final normalized = p.normalize(p.absolute(path));
-    final exact =
-        await library.database.trackByPath(normalized) ??
-        await library.database.trackById(MusicTrack.idForPath(normalized));
-    if (exact != null) {
-      return exact;
+    final hostEligibility = PluginHostEligibility.current;
+    if (!hostEligibility.allowed) {
+      _showMessage(hostEligibility.message);
+      return;
     }
-    final base = p.basenameWithoutExtension(normalized);
-    final tracks = await library.loadLibrary();
-    MusicTrack? match;
-    for (final track in tracks) {
-      if (p.basenameWithoutExtension(track.filePath) != base) {
-        continue;
-      }
-      if (match == null || track.addedAt > match.addedAt) {
-        match = track;
-      }
+    await _selectSection(NavSectionId.plugins);
+    if (!mounted) {
+      return;
     }
-    return match;
+    _toolsController.openPlugin(
+      opener.pluginId,
+      params: <String, Object?>{
+        'openPath': path,
+        'openAction': opener.action,
+        'openOpenerId': opener.id,
+      },
+    );
   }
 
   Future<void> _dispatchQuickTool(QuickTool tool) async {
@@ -2143,11 +2095,11 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   Future<void> _handleGlobalDrop(DropDoneDetails details) async {
-    // 音频文件不进文件查看器：统一加进音乐曲库（引用原位置）。
+    // 音频文件不进文件查看器：统一加入资料库（不复制原文件位置之外的任何宿主专属概念）。
     final audioPaths = <String>[
       for (final item in details.files)
         if (item.path.isNotEmpty &&
-            MusicLibraryService.isImportableFile(item.path))
+            LibraryMediaTypes.kindForPath(item.path) == LibraryMediaKind.audio)
           item.path,
     ];
     if (audioPaths.isNotEmpty) {
@@ -2178,23 +2130,11 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
-  /// 装了音乐插件时，把音频导入资料库（归属插件），并切到音乐分区。
-  Future<void> _importAudioForMusicPlugin(List<String> paths) async {
-    final supported = <String>[
-      for (final path in paths)
-        if (MusicLibraryService.isSupportedFile(path)) path,
-    ];
-    if (supported.isEmpty) {
-      _showMessage('这些音频需要先解密（如 NCM）后再导入');
-      return;
-    }
+  /// 把拖进来的音频文件加入资料库（通用资料库导入，不区分宿主/插件归属）。
+  Future<void> _importAudioDrops(List<String> paths) async {
     try {
-      final library = LibraryService.sharedFor(_deps.dataDirectory);
-      final result = await library.importPaths(
-        supported,
-        sourceKind: libraryPluginSourceKind(MusicSectionHost.pluginId),
-      );
-      await _selectSection(NavSectionId.music);
+      final result = await LibraryService.sharedFor(_deps.dataDirectory)
+          .importPaths(paths);
       if (!mounted) {
         return;
       }
@@ -2203,49 +2143,19 @@ class _HomeShellState extends State<HomeShell> {
           : '';
       _showMessage(
         result.added > 0
-            ? '已加入音乐资料库 ${result.added} 首$duplicateNote'
-            : '这些歌曲已经在音乐资料库里了',
-      );
-    } catch (error, stackTrace) {
-      AppLogger.instance.error(
-        'MusicPlugin',
-        '导入音频到资料库失败',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      if (mounted) {
-        _showError('加入音乐资料库失败：$error');
-      }
-    }
-  }
-
-  /// 把拖进来的音频文件加入曲库。
-  ///
-  /// 曲库服务与播放器页面共享同一个实例，页面会自动刷新列表。
-  Future<void> _importAudioDrops(List<String> paths) async {
-    if (_musicPluginActive) {
-      await _importAudioForMusicPlugin(paths);
-      return;
-    }
-    try {
-      final result = await MusicLibraryService.sharedFor(_deps.dataDirectory)
-          .importPaths(paths, copyIntoLibrary: false);
-      final duplicateNote = result.duplicates > 0
-          ? '，跳过重复 ${result.duplicates} 首'
-          : '';
-      _showMessage(
-        result.added > 0
-            ? '已加入曲库 ${result.added} 首$duplicateNote'
-            : '这些歌曲已经在曲库里了',
+            ? '已加入资料库 ${result.added} 首$duplicateNote'
+            : '这些音频已经在资料库里了',
       );
     } catch (error, stackTrace) {
       AppLogger.instance.error(
         'Home',
-        '加入曲库失败',
+        '加入资料库失败',
         error: error,
         stackTrace: stackTrace,
       );
-      _showError('加入曲库失败：$error');
+      if (mounted) {
+        _showError('加入资料库失败：$error');
+      }
     }
   }
 

@@ -12,7 +12,6 @@ enum NavSectionId {
   projects,
   files,
   vault,
-  music,
   library,
   plugins,
   apps,
@@ -37,7 +36,7 @@ enum NavSectionId {
 /// 需要本机保险箱凭据的远端部署管理插件、千里眼（内部仍叫 dashboard）的面板与采集规则随
 /// 账号同步（具体指标仍由各端本机插件采集）。
 /// [NavSectionGroup.data]（界面叫「个人数据」）是本机私有数据，与账号 / 网络无关，
-/// 整组受保险箱门禁保护：日记、保险箱、音乐、资料库、备份与文件阅读；文件阅读虽
+/// 整组受保险箱门禁保护：日记、保险箱、资料库、备份与文件阅读；文件阅读虽
 /// 只是本机目录查看器，但只读浏览本机任意目录同样属于本机私有内容，因此随数据组
 /// 统一解锁，不再单独屏蔽数据目录。
 /// [NavSectionGroup.terminal] 收拢端与端之间的网络协作入口（智能对话、用户聊天室、
@@ -139,7 +138,7 @@ class NavSection {
   /// 是否需要先解锁保险箱才能查看。
   ///
   /// 由所属分组派生，不逐项配置：数据组整体受保险箱保护，进入其中任何
-  /// 分区（含日记、音乐、资料库、文件阅读）前都要先验证主密码。分身端
+  /// 分区（含日记、资料库、文件阅读）前都要先验证主密码。分身端
   /// 不持有数据组，也不受此门禁影响。
   bool get requiresUnlock => group?.requiresUnlock ?? false;
 
@@ -180,13 +179,6 @@ const List<NavSection> kNavSections = <NavSection>[
     title: '保险箱',
     outlinedIcon: Icons.key_outlined,
     filledIcon: Icons.key_rounded,
-    group: NavSectionGroup.data,
-  ),
-  NavSection(
-    id: NavSectionId.music,
-    title: '音乐',
-    outlinedIcon: Icons.music_note_outlined,
-    filledIcon: Icons.music_note_rounded,
     group: NavSectionGroup.data,
   ),
   NavSection(
