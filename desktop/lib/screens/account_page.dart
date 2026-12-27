@@ -934,7 +934,7 @@ class _AccountPageState extends State<AccountPage> {
             OutlinedButton.icon(
               onPressed: () => _openAfterClose(widget.onOpenTerminalChat),
               icon: const Icon(Icons.forum_outlined, size: 16),
-              label: const Text('去分身对话'),
+              label: const Text('去分身任务'),
             ),
             OutlinedButton.icon(
               onPressed: () => _openAfterClose(widget.onOpenUserRooms),

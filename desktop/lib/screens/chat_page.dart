@@ -8,6 +8,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 import 'package:path/path.dart' as p;
 
+import 'package:lgroup_app_kit/composition/app_scope.dart';
 import 'package:lgroup_app_kit/core/app_confirm.dart';
 import 'package:lgroup_app_kit/core/app_feedback.dart';
 import 'package:lgroup_app_kit/core/app_logger.dart';
@@ -73,6 +74,7 @@ class ChatPage extends StatefulWidget {
     this.autoProvision = true,
     this.noCredentialsView,
     this.onOpenTerminalPlatforms,
+    this.onOpenApps,
     this.accountController,
     this.onOpenAccount,
     this.satelliteDialog = false,
@@ -116,6 +118,9 @@ class ChatPage extends StatefulWidget {
   ///
   /// 为空时（分身端 / 测试）相关指路只给文案，不做跳转。
   final VoidCallback? onOpenTerminalPlatforms;
+
+  /// 跳到「应用」：分身对话里灰掉的会话入口给出原因后，一键前往启用应用。
+  final VoidCallback? onOpenApps;
 
   /// 全局账号状态。非空时本页的终端凭据由「登录即终端」产出（账号控制器
   /// 已经写进 `ChatCredentialsStore`），本页不再自己去 `/api/terminals` 申领。
@@ -1566,7 +1571,7 @@ class _ChatPageState extends State<ChatPage> {
     }
     final topic = service.activeGroup;
     if (topic == null) {
-      return '从左侧选择一个会话';
+      return '从上方执行目标选择一个任务';
     }
     if (!topic.isComplex) {
       if (topic.appId.isEmpty ||
@@ -2260,8 +2265,10 @@ class _ChatPageState extends State<ChatPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           PageHeader(
-            title: widget.satelliteDialog ? '分身对话' : '智能对话',
-            subtitle: '多台终端互发消息和文件，凭据由本机自动申领并保存。',
+            title: widget.satelliteDialog ? '分身任务' : '智能对话',
+            subtitle: widget.satelliteDialog
+                ? '把任务交给本机或分身上的智能应用，按「目标 → 执行 → 结果」推进。'
+                : '多台终端互发消息和文件，凭据由本机自动申领并保存。',
           ),
           const SizedBox(height: AppSpacing.lg),
           Expanded(
@@ -2364,6 +2371,7 @@ class _ChatPageState extends State<ChatPage> {
     final metrics = PaneViewport.metricsOf(context);
     final compact = metrics.isCompact;
     final horizontal = metrics.pageHorizontalInset;
+    final satelliteWide = widget.satelliteDialog && !compact;
     return Padding(
       padding: EdgeInsets.fromLTRB(
         horizontal,
@@ -2375,7 +2383,14 @@ class _ChatPageState extends State<ChatPage> {
         // 横向撑满：头部卡片与输入区都贴着内容区左右边缘。
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _buildChatHeader(context, service),
+          if (satelliteWide) ...[
+            _buildSatelliteTitle(context, service),
+            const SizedBox(height: AppSpacing.sm),
+            _buildSatelliteTargetPanel(context, service),
+            const SizedBox(height: AppSpacing.sm),
+            _buildSatelliteCommandBand(context, service),
+          ] else
+            _buildChatHeader(context, service),
           if (service.lastError != null) ...[
             const SizedBox(height: AppSpacing.sm),
             Align(
@@ -2408,6 +2423,8 @@ class _ChatPageState extends State<ChatPage> {
           Expanded(
             child: compact
                 ? _buildMessageStack(context, service)
+                : satelliteWide
+                ? _buildSatelliteBoard(context, service)
                 : LayoutBuilder(
                     builder: (context, constraints) {
                       // 群列表固定在左侧，宽度夹在 180–240：常规/宽屏才并排显示；
@@ -2432,6 +2449,291 @@ class _ChatPageState extends State<ChatPage> {
           ),
           const SizedBox(height: AppSpacing.sm),
           _buildComposer(context, service),
+        ],
+      ),
+    );
+  }
+
+  /// 分身任务页头：标题 + 连接状态 + 刷新任务列表。
+  Widget _buildSatelliteTitle(BuildContext context, ChatController service) {
+    final scheme = Theme.of(context).colorScheme;
+    final statusColor = switch (service.state) {
+      ChatConnectionState.connected => scheme.primary,
+      ChatConnectionState.error => scheme.error,
+      _ => scheme.onSurfaceVariant,
+    };
+    return PageHeader(
+      title: '分身任务',
+      subtitle: '把任务交给本机或分身上的智能应用，按「目标 → 执行 → 结果」推进。',
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(
+              color: statusColor,
+              shape: BoxShape.circle,
+            ),
+          ),
+          const SizedBox(width: AppSpacing.xs),
+          Text(
+            _statusLabel(service.state),
+            style: TextStyle(
+              fontSize: AppTextSizes.caption,
+              fontWeight: FontWeight.w600,
+              color: statusColor,
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          OutlinedButton.icon(
+            onPressed: service.requestTopics,
+            icon: const Icon(Icons.refresh_rounded, size: 16),
+            label: const Text('刷新状态'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 分身任务顶部执行目标条：设备 → 智能应用 → 任务。
+  Widget _buildSatelliteTargetPanel(
+    BuildContext context,
+    ChatController service,
+  ) {
+    return TopicsPage(
+      service: service,
+      navigation: true,
+      satelliteDialog: true,
+      satelliteTargetBar: true,
+      isActive: widget.isActive,
+      selectedTopicId: service.activeGroupId,
+      onSelect: _switchGroup,
+      onOpenApps: widget.onOpenApps,
+      loadProjectOptions: () => _loadTopicProjectOptions(service),
+      loadGroupOptions: () => _loadTopicGroupOptions(service),
+    );
+  }
+
+  /// 分身任务指挥台：深色横幅，展示当前任务、阶段状态与绑定目标。
+  Widget _buildSatelliteCommandBand(
+    BuildContext context,
+    ChatController service,
+  ) {
+    final topic = service.activeGroup;
+    final runState = topic?.run?.state ?? '';
+    final runLabel = chatRunStateLabel(runState);
+    final runActive = topic?.run?.isActive ?? false;
+    final taskId = topic?.run?.taskId ?? '';
+    final deviceLabel = topic == null ? '' : _topicDeviceLabel(service, topic);
+    final appLabel = topic == null ? '' : _topicAppLabel(context, topic.appId);
+    final chips = <String>[
+      if (topic == null) '从上方执行目标选择智能应用与任务，或新建任务',
+      if (deviceLabel.isNotEmpty) '目标：$deviceLabel',
+      if (appLabel.isNotEmpty) '应用：$appLabel',
+      if (topic != null && topic.actionId.isNotEmpty) '动作：${topic.actionId}',
+      if (topic != null && topic.projectId.isNotEmpty) '工程：${topic.projectId}',
+    ];
+    return Container(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        AppSpacing.sm,
+        AppSpacing.md,
+        AppSpacing.sm,
+      ),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(AppRadii.lg),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: <Color>[
+            Color(0xFF243E54),
+            Color(0xFF355572),
+            Color(0xFF42698A),
+          ],
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    const Text(
+                      '当前任务 · TASK BOARD',
+                      style: TextStyle(
+                        fontSize: AppTextSizes.caption,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1.2,
+                        color: Color(0xFFA9C8E2),
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      topic == null ? '未选择任务' : topic.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: AppTextSizes.titleLarge,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (topic != null) ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(AppRadii.pill),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.28),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: runActive
+                              ? const Color(0xFF6EE7D8)
+                              : Colors.white70,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        runLabel.isEmpty ? '待命' : runLabel,
+                        style: const TextStyle(
+                          fontSize: AppTextSizes.caption,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (runActive && taskId.isNotEmpty) ...[
+                  const SizedBox(width: AppSpacing.xs),
+                  TextButton(
+                    onPressed: () => service.cancelBotTask(taskId),
+                    style: TextButton.styleFrom(
+                      foregroundColor: const Color(0xFFFFD7BD),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    child: const Text('取消任务'),
+                  ),
+                ],
+              ],
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          Wrap(
+            spacing: AppSpacing.xs,
+            runSpacing: AppSpacing.xs,
+            children: <Widget>[
+              for (final chip in chips)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.16),
+                    ),
+                  ),
+                  child: Text(
+                    chip,
+                    style: const TextStyle(
+                      fontSize: AppTextSizes.caption,
+                      color: Color(0xFFE5EFF8),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 分身任务的消息区：任务看板外框 + 状态工具栏 + 消息时间线。
+  Widget _buildSatelliteBoard(BuildContext context, ChatController service) {
+    final scheme = Theme.of(context).colorScheme;
+    final topic = service.activeGroup;
+    final id = topic?.id ?? '';
+    final shortId = id.length > 10 ? id.substring(0, 10) : id;
+    final createdAt = topic == null
+        ? ''
+        : formatDateTime(DateTime.fromMillisecondsSinceEpoch(topic.createdAt));
+    return Container(
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        borderRadius: BorderRadius.circular(AppRadii.lg),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: 0.45),
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.md,
+              vertical: AppSpacing.sm,
+            ),
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerLow,
+              border: Border(
+                bottom: BorderSide(
+                  color: scheme.outlineVariant.withValues(alpha: 0.35),
+                ),
+              ),
+            ),
+            child: Row(
+              children: <Widget>[
+                Icon(
+                  Icons.task_alt_outlined,
+                  size: 14,
+                  color: scheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: AppSpacing.xs),
+                Text(
+                  topic == null ? '任务看板' : '任务 #$shortId',
+                  style: TextStyle(
+                    fontSize: AppTextSizes.caption,
+                    fontWeight: FontWeight.w600,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                if (createdAt.isNotEmpty) ...[
+                  const SizedBox(width: AppSpacing.xs),
+                  Text(
+                    '· 创建于 $createdAt',
+                    style: AppTextStyles.captionFaint(scheme),
+                  ),
+                ],
+                const Spacer(),
+                Text('状态与结果以任务卡展示', style: AppTextStyles.captionFaint(scheme)),
+              ],
+            ),
+          ),
+          Expanded(child: _buildMessageStack(context, service)),
         ],
       ),
     );
@@ -2514,6 +2816,7 @@ class _ChatPageState extends State<ChatPage> {
         isActive: widget.isActive,
         selectedTopicId: service.activeGroupId,
         onSelect: onSelect ?? _switchGroup,
+        onOpenApps: widget.onOpenApps,
         loadProjectOptions: () => _loadTopicProjectOptions(service),
         loadGroupOptions: () => _loadTopicGroupOptions(service),
       ),
@@ -2643,6 +2946,7 @@ class _ChatPageState extends State<ChatPage> {
     final canReconnect =
         service.state == ChatConnectionState.disconnected ||
         service.state == ChatConnectionState.error;
+    final subtitle = _chatHeaderSubtitle(context, service);
 
     return Container(
       padding: const EdgeInsets.symmetric(
@@ -2689,7 +2993,7 @@ class _ChatPageState extends State<ChatPage> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  widget.satelliteDialog ? '分身对话' : '智能对话',
+                  widget.satelliteDialog ? '分身任务' : '智能对话',
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: AppTextSizes.title,
@@ -2720,8 +3024,7 @@ class _ChatPageState extends State<ChatPage> {
                     const SizedBox(width: AppSpacing.sm),
                     Flexible(
                       child: Text(
-                        '${service.activeGroup?.name ?? (widget.satelliteDialog ? '未选择会话' : '大厅')} · '
-                        '${service.members.length} 个终端',
+                        subtitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: AppTextStyles.caption(scheme),
@@ -2760,6 +3063,55 @@ class _ChatPageState extends State<ChatPage> {
         ],
       ),
     );
+  }
+
+  /// 顶部身份行：分身对话里直接点名「分身 · 智能应用 · 会话名」，
+  /// 不再只显示会话名，避免把「这台分身上的这个应用」读丢。
+  String _chatHeaderSubtitle(BuildContext context, ChatController service) {
+    final topic = service.activeGroup;
+    if (widget.satelliteDialog && topic != null && topic.isComplex) {
+      final parts = <String>[
+        _topicDeviceLabel(service, topic),
+        _topicAppLabel(context, topic.appId),
+        topic.name,
+      ].where((part) => part.isNotEmpty).toList(growable: false);
+      if (parts.isNotEmpty) {
+        return parts.join(' · ');
+      }
+    }
+    return '${topic?.name ?? (widget.satelliteDialog ? '未选择会话' : '大厅')} · '
+        '${service.members.length} 个终端';
+  }
+
+  /// 会话绑定的分身显示名：本机 / 设备名；找不到设备时为空。
+  String _topicDeviceLabel(ChatController service, ChatTopic topic) {
+    final slotId = topic.instanceId;
+    if (slotId.isEmpty) {
+      return '';
+    }
+    for (final device in service.devices) {
+      if (device.slotId != slotId) {
+        continue;
+      }
+      if (service.isLocalPrimaryDevice(device)) {
+        return '本机';
+      }
+      return device.name.trim().isEmpty ? device.slotId : device.name.trim();
+    }
+    return '';
+  }
+
+  /// 会话绑定的应用显示名：优先取应用目录里的名字，缺目录时回落到 id。
+  String _topicAppLabel(BuildContext context, String appId) {
+    if (appId.isEmpty) {
+      return '未绑定应用';
+    }
+    if (appId == 'dialog') {
+      return '默认对话';
+    }
+    final store = AppScope.maybeOf(context)?.appCatalog;
+    final name = store?.definitionOf(appId)?.name.trim() ?? '';
+    return name.isEmpty ? appId : name;
   }
 
   /// 消息提醒设置：提示音 + 托盘闪烁。
@@ -3083,11 +3435,11 @@ class _ChatPageState extends State<ChatPage> {
 
   Widget _buildMessageList(BuildContext context, ChatController service) {
     final scheme = Theme.of(context).colorScheme;
-    // 分身对话不读大厅消息：没选会话时给占位，避免把大厅内容显示成会话。
+    // 分身任务不读大厅消息：没选任务时给占位，避免把大厅内容显示成任务。
     if (widget.satelliteDialog && service.activeGroup == null) {
       return Center(
         child: Text(
-          '从左侧选择一个会话，或点应用旁的 + 新建。',
+          '从上方执行目标选择一个任务，或新建任务开始。',
           style: AppTextStyles.bodyMuted(scheme),
         ),
       );
@@ -3110,7 +3462,7 @@ class _ChatPageState extends State<ChatPage> {
       final hint = group == null
           ? '还没有消息，发一条试试。'
           : group.isComplex
-          ? '这个分身对话还没有消息；说一句，它会直接发给绑定的应用。'
+          ? '这个分身任务还没有消息；说一句，它会直接发给绑定的应用。'
           : '这个任务群还没有消息；发一句，会同时发给群内分身，@某分身可只发给它。';
       return Center(child: Text(hint, style: AppTextStyles.bodyMuted(scheme)));
     }
@@ -3362,6 +3714,16 @@ class _ChatPageState extends State<ChatPage> {
     final blockReason = _composerBlockReason(service);
     final readOnly = blockReason != null;
     final canWrite = connected && !readOnly;
+    final activeTopic = service.activeGroup;
+    final composerHint = !connected
+        ? '云端未连接'
+        : readOnly
+        ? blockReason
+        : (activeTopic?.isComplex == true
+              ? (widget.satelliteDialog
+                    ? '向 ${_topicAppLabel(context, activeTopic?.appId ?? '')} 下达任务…'
+                    : '输入指令，直接发给应用…')
+              : '输入消息…');
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -3439,13 +3801,7 @@ class _ChatPageState extends State<ChatPage> {
                       },
                       style: TextStyle(fontSize: AppTextSizes.bodyLarge),
                       decoration: InputDecoration(
-                        hintText: !connected
-                            ? '云端未连接'
-                            : readOnly
-                            ? blockReason
-                            : (service.activeGroup?.isComplex == true
-                                  ? '输入指令，直接发给应用…'
-                                  : '输入消息…'),
+                        hintText: composerHint,
                         isDense: true,
                         filled: true,
                         fillColor: scheme.surfaceContainerHighest.withValues(
@@ -3494,15 +3850,16 @@ class _ChatPageState extends State<ChatPage> {
                   ],
                 )
               else ...[
-                IconButton(
-                  tooltip: '表情',
-                  iconSize: 20,
-                  style: _composerIconStyle,
-                  onPressed: canWrite
-                      ? () => unawaited(_showEmojiPanel())
-                      : null,
-                  icon: const Icon(Icons.emoji_emotions_outlined),
-                ),
+                if (!widget.satelliteDialog)
+                  IconButton(
+                    tooltip: '表情',
+                    iconSize: 20,
+                    style: _composerIconStyle,
+                    onPressed: canWrite
+                        ? () => unawaited(_showEmojiPanel())
+                        : null,
+                    icon: const Icon(Icons.emoji_emotions_outlined),
+                  ),
                 IconButton(
                   tooltip: '上传文件',
                   iconSize: 20,
@@ -3514,11 +3871,21 @@ class _ChatPageState extends State<ChatPage> {
                 ),
               ],
               const SizedBox(width: AppSpacing.xs),
-              FilledButton(
-                onPressed: canWrite ? _send : null,
-                style: _composerSendStyle,
-                child: const Icon(Icons.send_rounded, size: 18),
-              ),
+              if (widget.satelliteDialog)
+                FilledButton(
+                  onPressed: canWrite ? _send : null,
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 38),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                  ),
+                  child: const Text('派发任务'),
+                )
+              else
+                FilledButton(
+                  onPressed: canWrite ? _send : null,
+                  style: _composerSendStyle,
+                  child: const Icon(Icons.send_rounded, size: 18),
+                ),
             ],
           ),
         ),

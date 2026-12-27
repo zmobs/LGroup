@@ -1,0 +1,994 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>分身任务 · UI 设计稿</title>
+<style>
+  :root {
+    --seed: #3c5a78;
+    --primary: #375a7a;
+    --on-primary: #ffffff;
+    --primary-container: #cfe1f5;
+    --on-primary-container: #0d2a40;
+    --surface: #f7f9fc;
+    --surface-low: #f1f4f8;
+    --surface-container: #e9eef4;
+    --surface-high: #dfe6ee;
+    --outline: #8a96a3;
+    --outline-variant: #c8d0d9;
+    --on-surface: #1a1c1f;
+    --on-surface-variant: #43474e;
+    --muted: #727a83;
+    --success: #2e7d32;
+    --warning: #a65d00;
+    --danger: #b3261e;
+    --purple: #6b4e9b;
+    --teal: #0f766e;
+    --radius-sm: 6px;
+    --radius-md: 10px;
+    --radius-lg: 14px;
+    --font: "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: #dfe4ea;
+    color: var(--on-surface);
+    font-family: var(--font);
+    font-size: 13px;
+    line-height: 1.5;
+    padding: 28px 24px 56px;
+  }
+  .draft-bar {
+    max-width: 1400px;
+    margin: 0 auto 14px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .draft-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: #2d3a46;
+    letter-spacing: .3px;
+  }
+  .draft-badge {
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #fff;
+    color: #52606d;
+    border: 1px solid #c9d1d9;
+  }
+  .view-switch {
+    margin-left: auto;
+    display: inline-flex;
+    background: #fff;
+    border: 1px solid #c9d1d9;
+    border-radius: 999px;
+    padding: 3px;
+    gap: 2px;
+  }
+  .view-switch button {
+    border: 0;
+    background: transparent;
+    font-family: inherit;
+    font-size: 12px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    cursor: pointer;
+    color: #52606d;
+  }
+  .view-switch button.active {
+    background: var(--seed);
+    color: #fff;
+    font-weight: 600;
+  }
+  .app-frame {
+    max-width: 1400px;
+    height: 840px;
+    margin: 0 auto;
+    background: var(--surface);
+    border-radius: 16px;
+    border: 1px solid #c3ccd6;
+    box-shadow: 0 20px 50px rgba(24, 38, 52, .18);
+    display: flex;
+    overflow: hidden;
+  }
+  /* ---------------- Sidebar ---------------- */
+  .sidebar {
+    width: 196px;
+    flex: 0 0 196px;
+    background: #f2f5f9;
+    border-right: 1px solid var(--outline-variant);
+    display: flex;
+    flex-direction: column;
+    padding: 14px 10px 12px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 2px 6px 12px;
+    font-weight: 700;
+    font-size: 14px;
+    color: #24384a;
+  }
+  .brand-logo {
+    width: 22px; height: 22px; border-radius: 6px;
+    background: linear-gradient(135deg, #375a7a, #5d84a8);
+    color: #fff; font-size: 11px; display: flex; align-items: center; justify-content: center;
+  }
+  .nav-group-label {
+    font-size: 10px;
+    color: var(--muted);
+    padding: 8px 8px 4px;
+    letter-spacing: .6px;
+  }
+  .nav-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 30px;
+    padding: 0 8px;
+    border-radius: 7px;
+    color: #3d4954;
+    font-size: 12.5px;
+    margin-bottom: 1px;
+  }
+  .nav-item .dot {
+    width: 14px; height: 14px; border-radius: 4px; background: #c6d2de;
+    flex: 0 0 14px;
+  }
+  .nav-item.active {
+    background: var(--primary-container);
+    color: var(--on-primary-container);
+    font-weight: 600;
+  }
+  .nav-item.active .dot { background: var(--primary); }
+  .nav-spacer { flex: 1; }
+  .account-chip {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px; border-top: 1px solid var(--outline-variant);
+  }
+  .avatar {
+    width: 24px; height: 24px; border-radius: 50%;
+    background: #d9e5f0; color: #2c4a63;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 700;
+  }
+  /* ---------------- Content shell ---------------- */
+  .content {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 16px 18px 14px;
+    gap: 12px;
+  }
+  .page-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 2px 2px 0;
+  }
+  .page-head .kicker {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1.2px;
+    color: var(--primary);
+    margin-bottom: 2px;
+  }
+  .page-head h1 {
+    margin: 0;
+    font-size: 19px;
+    font-weight: 700;
+    letter-spacing: -.2px;
+  }
+  .page-head .sub {
+    margin-top: 3px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .head-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; padding-top: 6px; }
+  .btn {
+    height: 30px; padding: 0 12px; border-radius: 8px;
+    border: 1px solid var(--outline-variant);
+    background: #fff; color: #31404d;
+    font-family: inherit; font-size: 12px; font-weight: 600;
+    display: inline-flex; align-items: center; gap: 6px;
+    white-space: nowrap;
+  }
+  .btn.primary {
+    background: var(--primary); color: #fff; border-color: var(--primary);
+  }
+  .btn.small { height: 26px; padding: 0 9px; font-size: 11px; }
+  .btn.ghost { background: transparent; border-color: transparent; color: var(--primary); }
+  .btn.danger { color: var(--danger); border-color: #e6c3c0; background: #fff; }
+  /* ---------------- Shared: top bar of workspace ---------------- */
+  .workspace {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    gap: 14px;
+  }
+  /* ---------------- 分身任务 specific ---------------- */
+  .target-panel {
+    background: #fff;
+    border: 1px solid var(--outline-variant);
+    border-radius: var(--radius-lg);
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex: 0 0 auto;
+  }
+  .target-head { display: flex; align-items: center; gap: 8px; }
+  .target-head .console-title { font-size: 12.5px; font-weight: 700; color: #263442; }
+  .target-head .filter-chips { margin-top: 0; margin-left: auto; }
+  .device-strip { display: flex; gap: 8px; }
+  .target-device {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 9px;
+    border: 1px solid #e0e7ee;
+    border-radius: var(--radius-md);
+    background: #fff;
+  }
+  .target-device.selected {
+    border-color: #7ea2c0;
+    background: #f5f9fd;
+    box-shadow: inset 0 0 0 1px #7ea2c0;
+  }
+  .target-device.offline { background: #f8f9fb; opacity: .75; }
+  .target-device .device-icon { width: 24px; height: 24px; flex: 0 0 24px; font-size: 10px; }
+  .target-device .device-name { font-size: 11.5px; }
+  .target-device .device-meta { font-size: 10px; }
+  .target-bottom {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding-top: 8px;
+    border-top: 1px dashed #e3e9ef;
+  }
+  .target-bottom-label { font-size: 10.5px; font-weight: 600; color: var(--muted); }
+  .app-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid #dbe3eb;
+    background: #fff;
+    font-size: 11.5px;
+    color: #3b4a58;
+  }
+  .app-chip.selected {
+    background: #e8f1f9;
+    border-color: #9ebbd4;
+    color: #173a56;
+    font-weight: 600;
+  }
+  .app-chip.disabled {
+    color: #9aa4ad;
+    background: #f7f8fa;
+    border-color: #e5e9ee;
+  }
+  .app-chip .task-count {
+    font-size: 10px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: #fff;
+    border: 1px solid #d7e0ea;
+    color: #52606d;
+  }
+  .app-chip.selected .task-count { border-color: #b5cde2; color: #1d4868; }
+  .console {
+    width: 300px;
+    flex: 0 0 300px;
+    display: flex;
+    flex-direction: column;
+    background: #fff;
+    border: 1px solid var(--outline-variant);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+  }
+  .console-head {
+    padding: 10px 12px 8px;
+    border-bottom: 1px solid #e4eaf0;
+    background: #fbfcfe;
+  }
+  .console-head-row { display: flex; align-items: center; gap: 6px; }
+  .console-title { font-size: 12.5px; font-weight: 700; color: #263442; }
+  .filter-chips { display: flex; gap: 6px; margin-top: 8px; }
+  .filter-chip {
+    font-size: 11px; padding: 3px 9px; border-radius: 999px;
+    background: var(--surface-low); color: #59656f; border: 1px solid #e2e8ee;
+  }
+  .filter-chip.active {
+    background: var(--primary-container); color: var(--on-primary-container);
+    border-color: #b4cde5; font-weight: 600;
+  }
+  .console-body { flex: 1; overflow: hidden; padding: 8px 8px 10px; }
+  .section-label {
+    font-size: 10px; font-weight: 700; letter-spacing: 1px;
+    color: var(--muted); padding: 8px 6px 4px;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .section-label .count {
+    font-size: 10px; font-weight: 600; color: #5b6875;
+    background: var(--surface-container); border-radius: 999px;
+    padding: 0 6px; letter-spacing: 0;
+  }
+  .device-card {
+    border: 1px solid #e0e7ee;
+    border-radius: var(--radius-md);
+    background: #fff;
+    margin-bottom: 6px;
+    overflow: hidden;
+  }
+  .device-card.online { border-color: #c7d9e8; box-shadow: 0 1px 0 rgba(55,90,122,.05); }
+  .device-card.offline { background: #f8f9fb; border-color: #e3e8ee; opacity: .8; }
+  .device-card.selected { border-color: #7ea2c0; box-shadow: 0 0 0 2px rgba(55,90,122,.12); }
+  .device-row {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 8px;
+  }
+  .device-icon {
+    width: 26px; height: 26px; border-radius: 7px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 700; flex: 0 0 26px;
+    background: #e6eff7; color: #2f5473;
+  }
+  .device-card.offline .device-icon { background: #eceff2; color: #8a949d; }
+  .device-main { flex: 1; min-width: 0; }
+  .device-name-line { display: flex; align-items: center; gap: 5px; }
+  .device-name { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tag {
+    font-size: 9.5px; padding: 1px 6px; border-radius: 999px;
+    font-weight: 700; white-space: nowrap;
+  }
+  .tag.local { background: #e3eef8; color: #2f5473; }
+  .tag.online { background: #e2f2e4; color: #256b2c; }
+  .tag.offline { background: #e9edf1; color: #78838d; }
+  .tag.phase-working { background: #dff1f0; color: #0b615a; }
+  .tag.phase-thinking { background: #fbefdc; color: #8a4d00; }
+  .tag.phase-wait { background: #ece5f7; color: #5b3f8a; }
+  .tag.phase-done { background: #e2f2e4; color: #256b2c; }
+  .tag.phase-queued { background: #e9edf1; color: #5e6a75; }
+  .device-meta { font-size: 10.5px; color: var(--muted); margin-top: 1px; }
+  .device-caret { color: #8b97a2; font-size: 11px; }
+  .app-list { padding: 0 8px 8px 38px; display: flex; flex-direction: column; gap: 3px; }
+  .app-row {
+    display: flex; align-items: center; gap: 6px;
+    padding: 5px 7px; border-radius: 7px;
+    font-size: 11.5px; color: #3b4a58;
+    background: transparent;
+  }
+  .app-row.selected { background: #e8f1f9; color: #173a56; font-weight: 600; }
+  .app-row.disabled { color: #9aa4ad; }
+  .app-row .app-name { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .app-row .task-count {
+    font-size: 10px; padding: 0 5px; border-radius: 999px;
+    background: #fff; border: 1px solid #d7e0ea; color: #52606d;
+  }
+  .app-row.selected .task-count { background: #fff; border-color: #b5cde2; color: #1d4868; }
+  .status-dot { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 7px; background: #b5bec7; }
+  .status-dot.online { background: #3a9a4a; }
+  .status-dot.offline { background: #b5bec7; }
+
+  /* Right: task cockpit */
+  .cockpit {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .cmd-band {
+    border-radius: var(--radius-lg);
+    background: linear-gradient(120deg, #243e54 0%, #355572 58%, #42698a 100%);
+    color: #eef5fb;
+    padding: 14px 16px 12px;
+    position: relative;
+    overflow: hidden;
+  }
+  .cmd-band::after {
+    content: "";
+    position: absolute;
+    right: -40px; top: -60px;
+    width: 220px; height: 220px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(255,255,255,.13), transparent 65%);
+  }
+  .cmd-top { display: flex; align-items: center; gap: 10px; }
+  .cmd-kicker {
+    font-size: 10px; font-weight: 700; letter-spacing: 1.4px;
+    color: #a9c8e2;
+  }
+  .cmd-title { font-size: 16px; font-weight: 700; margin-top: 2px; letter-spacing: .2px; }
+  .cmd-target {
+    margin-top: 8px;
+    display: flex; flex-wrap: wrap; gap: 6px;
+  }
+  .cmd-chip {
+    font-size: 11px; padding: 3px 8px; border-radius: 6px;
+    background: rgba(255,255,255,.12); color: #e5eff8;
+    border: 1px solid rgba(255,255,255,.16);
+  }
+  .cmd-chip strong { color: #fff; font-weight: 600; }
+  .cmd-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; position: relative; z-index: 1; }
+  .cmd-btn {
+    height: 28px; padding: 0 10px; border-radius: 7px;
+    font-family: inherit; font-size: 11.5px; font-weight: 600;
+    border: 1px solid rgba(255,255,255,.28);
+    background: rgba(255,255,255,.08); color: #eef5fb;
+  }
+  .cmd-btn.warn { border-color: rgba(255,196,160,.55); color: #ffd7bd; }
+  .cmd-status {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: rgba(15,118,110,.28);
+    border: 1px solid rgba(151,232,220,.45);
+    color: #c9f4ee; font-size: 11px; font-weight: 700;
+    padding: 4px 10px; border-radius: 999px;
+  }
+  .cmd-status .pulse {
+    width: 6px; height: 6px; border-radius: 50%; background: #6ee7d8;
+    box-shadow: 0 0 0 3px rgba(110,231,216,.22);
+  }
+
+  .task-board {
+    flex: 1;
+    min-height: 0;
+    background: #fff;
+    border: 1px solid var(--outline-variant);
+    border-radius: var(--radius-lg);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .board-toolbar {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid #e6ebf1;
+    background: #fbfcfd;
+    font-size: 11px; color: var(--muted);
+  }
+  .board-toolbar .sep { color: #c4ccd4; }
+  .board-body {
+    flex: 1; overflow-y: auto;
+    padding: 12px 16px 8px;
+    background:
+      linear-gradient(#f7f9fc 0%, #fff 120px);
+  }
+  .task-work {
+    max-width: 820px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .order-card {
+    border: 1px solid #d6e2ec;
+    border-radius: var(--radius-md);
+    background: #f7fbfe;
+    padding: 10px 12px;
+    display: flex;
+    gap: 10px;
+  }
+  .order-mark {
+    width: 3px; border-radius: 2px; background: var(--primary); flex: 0 0 3px;
+  }
+  .order-label { font-size: 10px; font-weight: 700; letter-spacing: 1px; color: var(--primary); }
+  .order-text { font-size: 12.5px; color: #24323f; margin-top: 3px; }
+  .order-path {
+    margin-top: 6px; font-size: 11px; color: #49626f;
+    background: #edf3f8; border: 1px solid #dbe6ef; border-radius: 6px;
+    padding: 4px 8px; font-family: Consolas, "Microsoft YaHei UI", monospace;
+    width: fit-content;
+  }
+  .stepper {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    padding: 7px 4px 2px;
+  }
+  .step {
+    display: flex; align-items: center; gap: 5px;
+    font-size: 10.5px; color: #8a949d; white-space: nowrap;
+  }
+  .step .node {
+    width: 15px; height: 15px; border-radius: 50%;
+    border: 1.5px solid #c3ccd5; background: #fff;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 9px; color: #8a949d;
+  }
+  .step.done { color: #2b6f34; }
+  .step.done .node { background: #2e7d32; border-color: #2e7d32; color: #fff; }
+  .step.current { color: #0b615a; font-weight: 700; }
+  .step.current .node { border-color: #0f766e; background: #dff1f0; color: #0f766e; }
+  .step-line { flex: 1; height: 1px; background: #d8e0e8; margin: 0 8px; min-width: 18px; }
+  .step-line.done { background: #8bbf93; }
+
+  .task-card {
+    border: 1px solid #e0e7ee;
+    border-radius: var(--radius-md);
+    background: #fff;
+    padding: 10px 12px;
+    box-shadow: 0 1px 2px rgba(30,50,70,.04);
+  }
+  .task-card.warn {
+    border-color: #d9c4ea;
+    background: #fcf9ff;
+  }
+  .task-card.success {
+    border-color: #c8e3cb;
+    background: #f8fcf8;
+  }
+  .card-head { display: flex; align-items: center; gap: 7px; }
+  .card-title { font-size: 12px; font-weight: 700; color: #263442; }
+  .card-time { margin-left: auto; font-size: 10.5px; color: var(--muted); }
+  .card-body { font-size: 12px; color: #42505d; margin-top: 6px; }
+  .progress-bar {
+    margin-top: 8px; height: 5px; border-radius: 999px; background: #e6edf2; overflow: hidden;
+  }
+  .progress-bar > span {
+    display: block; height: 100%; width: 64%;
+    background: linear-gradient(90deg, #3f7f93, #58a8a0); border-radius: 999px;
+  }
+  .log-lines {
+    margin-top: 8px; font-size: 11px; color: #4c5b68;
+    background: #f5f8fa; border: 1px solid #e1e8ee; border-radius: 7px;
+    padding: 7px 9px; font-family: Consolas, "Microsoft YaHei UI", monospace;
+    line-height: 1.65;
+  }
+  .log-lines .ok { color: #2e7d32; }
+  .log-lines .dim { color: #7b8792; }
+  .approval-actions { display: flex; gap: 8px; margin-top: 9px; }
+  .approval-diff {
+    margin-top: 8px; border: 1px solid #e5d6f0; border-radius: 7px; overflow: hidden;
+    font-family: Consolas, "Microsoft YaHei UI", monospace; font-size: 11px;
+  }
+  .approval-diff div { padding: 4px 9px; }
+  .approval-diff .file { background: #f2e9f8; color: #573c7f; font-weight: 600; }
+  .approval-diff .del { background: #fdf1f0; color: #a13a32; }
+  .approval-diff .add { background: #f0f9f1; color: #256b2c; }
+
+  .composer-wrap {
+    padding: 8px 14px 12px;
+    border-top: 1px solid #e6ebf1;
+    background: #fbfcfd;
+  }
+  .composer-tools { display: flex; gap: 6px; margin-bottom: 7px; flex-wrap: wrap; }
+  .tool-chip {
+    font-size: 10.5px; padding: 2px 8px; border-radius: 999px;
+    background: #fff; border: 1px solid #dbe3eb; color: #536270;
+  }
+  .composer-box {
+    display: flex; align-items: flex-end; gap: 8px;
+    border: 1.5px solid #b9cad9; border-radius: 11px;
+    background: #fff; padding: 7px 8px 7px 11px;
+    box-shadow: 0 0 0 3px rgba(55,90,122,.06);
+  }
+  .composer-placeholder { flex: 1; font-size: 12.5px; color: #8a949d; padding: 4px 0; }
+  .composer-hint { font-size: 10px; color: #8a949d; margin-top: 5px; }
+  .composer-send {
+    height: 30px; padding: 0 14px; border-radius: 8px;
+    background: var(--primary); color: #fff; border: 0;
+    font-family: inherit; font-size: 12px; font-weight: 700;
+  }
+
+  /* ---------------- 智能对话 comparison view ---------------- */
+  .compare-view { display: none; flex: 1; min-height: 0; flex-direction: column; gap: 12px; }
+  .compare-view.active { display: flex; }
+  .task-view { display: flex; flex: 1; min-height: 0; gap: 14px; }
+  .task-view.hidden { display: none; }
+
+  .plain-rail {
+    width: 270px; flex: 0 0 270px;
+    background: #fff; border: 1px solid var(--outline-variant);
+    border-radius: var(--radius-lg); padding: 8px; display: flex; flex-direction: column; gap: 4px;
+  }
+  .plain-group {
+    padding: 7px 9px; border-radius: 8px; font-size: 12px; color: #3d4a57;
+    border: 1px solid #e3e9ef; background: #fbfcfd; margin-bottom: 4px;
+  }
+  .plain-group.active { background: #e8f0f8; border-color: #bdd0e1; font-weight: 600; color: #214661; }
+  .plain-sub { font-size: 10.5px; color: var(--muted); font-weight: 400; margin-top: 2px; }
+  .plain-chat {
+    flex: 1; background: #fff; border: 1px solid var(--outline-variant);
+    border-radius: var(--radius-lg); display: flex; flex-direction: column; overflow: hidden;
+  }
+  .plain-head {
+    padding: 10px 14px; border-bottom: 1px solid #e5ebf1;
+    display: flex; align-items: center; gap: 8px; background: var(--surface-low);
+  }
+  .plain-head-title { font-size: 13px; font-weight: 700; }
+  .plain-head-sub { font-size: 10.5px; color: var(--muted); }
+  .bubble-area { flex: 1; padding: 16px; display: flex; flex-direction: column; gap: 12px; overflow: hidden; }
+  .bubble-row { display: flex; gap: 8px; align-items: flex-start; }
+  .bubble-row.me { justify-content: flex-end; }
+  .bubble-avatar {
+    width: 24px; height: 24px; border-radius: 50%; background: #dce8f2; color: #31516d;
+    display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700;
+  }
+  .bubble {
+    max-width: 62%; padding: 8px 11px; border-radius: 12px;
+    background: #f0f4f8; font-size: 12px; color: #2a3642;
+  }
+  .bubble-row.me .bubble { background: #d7e6f4; }
+  .plain-composer {
+    border-top: 1px solid #e5ebf1; padding: 9px 12px; display: flex; gap: 8px; align-items: center;
+  }
+  .plain-input {
+    flex: 1; border: 1px solid #d4dde6; border-radius: 9px; padding: 7px 10px;
+    font-size: 12px; color: #8a949d; background: #fbfcfd;
+  }
+
+  /* ---------------- notes ---------------- */
+  .notes {
+    max-width: 1400px;
+    margin: 22px auto 0;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+  }
+  .note-card {
+    background: #fff; border: 1px solid #cfd8e0; border-radius: 12px;
+    padding: 14px 16px;
+  }
+  .note-card h3 {
+    margin: 0 0 8px; font-size: 12.5px; font-weight: 700; color: #263442;
+    display: flex; align-items: center; gap: 7px;
+  }
+  .note-card h3 .num {
+    width: 18px; height: 18px; border-radius: 50%;
+    background: var(--primary); color: #fff; font-size: 10px;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .note-card ul { margin: 0; padding-left: 16px; color: #4a5967; font-size: 12px; line-height: 1.75; }
+  .note-card li b { color: #24323f; }
+  .swatches { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+  .swatch { font-size: 10.5px; color: #4a5967; display: flex; align-items: center; gap: 5px; }
+  .swatch i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+</style>
+</head>
+<body>
+
+<div class="draft-bar">
+  <span class="draft-title">分身任务 · UI 改版设计稿</span>
+  <span class="draft-badge">静态设计稿 · 未接入代码</span>
+  <div class="view-switch">
+    <button id="btn-task" class="active" onclick="showView('task')">分身任务（新设计）</button>
+    <button id="btn-compare" onclick="showView('compare')">智能对话（现状对照）</button>
+  </div>
+</div>
+
+<div class="app-frame">
+  <!-- Sidebar (same across both views) -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-logo">L</div>
+      <span>LGroup</span>
+    </div>
+    <div class="nav-group-label">个人数据</div>
+    <div class="nav-item"><span class="dot"></span>日记</div>
+    <div class="nav-item"><span class="dot"></span>工程</div>
+    <div class="nav-item"><span class="dot"></span>资料库</div>
+    <div class="nav-item"><span class="dot"></span>备份</div>
+    <div class="nav-group-label">扩展能力</div>
+    <div class="nav-item"><span class="dot"></span>插件</div>
+    <div class="nav-item"><span class="dot"></span>应用</div>
+    <div class="nav-item"><span class="dot"></span>服务</div>
+    <div class="nav-group-label">网络</div>
+    <div class="nav-item" id="nav-cloud"><span class="dot"></span>智能对话</div>
+    <div class="nav-item active" id="nav-satellite"><span class="dot"></span>分身任务</div>
+    <div class="nav-item"><span class="dot"></span>来组团</div>
+    <div class="nav-item"><span class="dot"></span>智能代理</div>
+    <div class="nav-spacer"></div>
+    <div class="account-chip">
+      <div class="avatar">张</div>
+      <div style="font-size:11px;color:#4b5a68;">账号 · 成员</div>
+    </div>
+  </aside>
+
+  <div class="content">
+    <!-- ============ 分身任务 ============ -->
+    <div id="view-task" style="display:flex;flex-direction:column;flex:1;min-height:0;gap:12px;">
+      <div class="page-head" style="width:100%;">
+        <div>
+          <div class="kicker">SATELLITE TASKS</div>
+          <h1>分身任务</h1>
+          <div class="sub">把任务交给本机或分身上的智能应用，按「目标 → 执行 → 结果」推进。</div>
+        </div>
+        <div class="head-actions">
+          <button class="btn">刷新状态</button>
+          <button class="btn primary">＋ 新建任务</button>
+        </div>
+      </div>
+
+    <div class="task-view" id="view-task-body" style="flex:1;min-height:0;flex-direction:column;gap:10px;">
+      <!-- Top: target selector -->
+      <section class="target-panel">
+        <div class="target-head">
+          <span class="console-title">执行目标</span>
+          <span class="tag online">2 在线</span>
+          <span class="tag offline">1 离线</span>
+          <div class="filter-chips">
+            <span class="filter-chip active">全部</span>
+            <span class="filter-chip">在线</span>
+            <span class="filter-chip">离线</span>
+          </div>
+        </div>
+        <div class="device-strip">
+          <div class="target-device selected">
+            <div class="device-icon">PC</div>
+            <div class="device-main">
+              <div class="device-name-line">
+                <span class="device-name">本机 · Windows</span>
+                <span class="tag local">本机</span>
+              </div>
+              <div class="device-meta">Windows · 已装 2 个智能应用</div>
+            </div>
+          </div>
+          <div class="target-device">
+            <div class="device-icon">WK</div>
+            <div class="device-main">
+              <div class="device-name-line">
+                <span class="device-name">mac-mini</span>
+                <span class="tag online">在线</span>
+              </div>
+              <div class="device-meta">macOS · 已装 1 个</div>
+            </div>
+          </div>
+          <div class="target-device">
+            <div class="device-icon">LN</div>
+            <div class="device-main">
+              <div class="device-name-line">
+                <span class="device-name">linux-build-02</span>
+                <span class="tag online">在线</span>
+              </div>
+              <div class="device-meta">Linux · 已装 2 个</div>
+            </div>
+          </div>
+          <div class="target-device offline">
+            <div class="device-icon">LN</div>
+            <div class="device-main">
+              <div class="device-name-line">
+                <span class="device-name">linux-build-01</span>
+                <span class="tag offline">离线</span>
+              </div>
+              <div class="device-meta">仅可查看历史任务</div>
+            </div>
+          </div>
+        </div>
+        <div class="target-bottom">
+          <span class="target-bottom-label">本机已安装的智能应用</span>
+          <span class="app-chip selected"><span class="status-dot online"></span>OpenCode<span class="task-count">3 个任务</span></span>
+          <span class="app-chip"><span class="status-dot online"></span>WorkBuddy<span class="task-count">1</span></span>
+          <span class="app-chip disabled"><span class="status-dot"></span>Qoder CN · 未安装</span>
+        </div>
+      </section>
+
+      <!-- Bottom: task cockpit -->
+      <section class="cockpit" style="flex:1;min-height:0;">
+        <div class="cmd-band">
+          <div class="cmd-top">
+            <div>
+              <div class="cmd-kicker">当前任务 · TASK BOARD</div>
+              <div class="cmd-title">修复工程构建脚本中的路径引用</div>
+            </div>
+            <div class="cmd-actions">
+              <span class="cmd-status"><span class="pulse"></span>执行中 · 2m 14s</span>
+              <button class="cmd-btn warn">取消任务</button>
+              <button class="cmd-btn">更多</button>
+            </div>
+          </div>
+          <div class="cmd-target">
+            <span class="cmd-chip">目标：<strong>本机 · Windows</strong></span>
+            <span class="cmd-chip">应用：<strong>OpenCode</strong></span>
+            <span class="cmd-chip">动作：<strong>opencode.run</strong></span>
+            <span class="cmd-chip">工程：<strong>LGroup / desktop</strong></span>
+          </div>
+        </div>
+
+        <div class="task-board">
+          <div class="board-toolbar">
+            <span>任务 #T-1042</span>
+            <span class="sep">·</span>
+            <span>创建于 15:28</span>
+            <span class="sep">·</span>
+            <span>可直接查看进度与审批，无需持续聊天</span>
+          </div>
+          <div class="board-body">
+            <div class="task-work">
+              <div class="order-card">
+                <div class="order-mark"></div>
+                <div style="flex:1;min-width:0;">
+                  <div class="order-label">任务指令</div>
+                  <div class="order-text">检查 desktop 的 Windows 构建脚本，把 CMake 缓存里的绝对路径改为相对路径，并跑一次 `flutter analyze` 验证。</div>
+                  <div class="order-path">工程：LGroup/desktop  ·  目录约束：仅改 scripts 与说明文档</div>
+                </div>
+              </div>
+
+              <div class="stepper">
+                <div class="step done"><span class="node">✓</span>排队中</div>
+                <div class="step-line done"></div>
+                <div class="step done"><span class="node">✓</span>思考中</div>
+                <div class="step-line done"></div>
+                <div class="step current"><span class="node">●</span>执行中</div>
+                <div class="step-line"></div>
+                <div class="step"><span class="node">!</span>等待审批</div>
+                <div class="step-line"></div>
+                <div class="step"><span class="node">✓</span>已完成</div>
+              </div>
+
+              <div class="task-card">
+                <div class="card-head">
+                  <span class="tag phase-working">执行中</span>
+                  <span class="card-title">正在修改构建脚本</span>
+                  <span class="card-time">15:30:12</span>
+                </div>
+                <div class="card-body">已定位 2 处硬编码路径，正在写入修正并准备静态检查。</div>
+                <div class="progress-bar"><span></span></div>
+                <div class="log-lines">
+                  <div><span class="dim">$</span> flutter analyze lib/screens/chat_page.dart</div>
+                  <div class="ok">✓ No issues found</div>
+                  <div class="dim">下一步：运行构建脚本验证</div>
+                </div>
+              </div>
+
+              <div class="task-card warn">
+                <div class="card-head">
+                  <span class="tag phase-wait">等待审批</span>
+                  <span class="card-title">需要确认后可继续</span>
+                  <span class="card-time">15:31:02</span>
+                </div>
+                <div class="card-body">将执行 1 个写操作，影响 1 个文件：</div>
+                <div class="approval-diff">
+                  <div class="file">desktop/scripts/build_windows.ps1</div>
+                  <div class="del">- $buildDir = "C:\Users\dev\LGroup\desktop\build\windows"</div>
+                  <div class="add">+ $buildDir = Join-Path $PSScriptRoot "..\build\windows"</div>
+                </div>
+                <div class="approval-actions">
+                  <button class="btn primary small">批准并继续</button>
+                  <button class="btn small">拒绝</button>
+                  <button class="btn ghost small">查看完整差异</button>
+                </div>
+              </div>
+
+              <div class="task-card success">
+                <div class="card-head">
+                  <span class="tag phase-done">已完成</span>
+                  <span class="card-title">上文任务摘要（可展开）</span>
+                  <span class="card-time">15:32:40</span>
+                </div>
+                <div class="card-body">已生成变更清单与校验结果，点击展开查看文件改动与失败重试记录。</div>
+              </div>
+            </div>
+          </div>
+          <div class="composer-wrap">
+            <div class="composer-tools">
+              <span class="tool-chip">@ 选择分身</span>
+              <span class="tool-chip">＃ 选择应用</span>
+              <span class="tool-chip">工程：LGroup/desktop</span>
+            </div>
+            <div class="composer-box">
+              <div class="composer-placeholder">向 OpenCode 下达任务…（Ctrl+Enter 派发）</div>
+              <button class="composer-send">派发任务</button>
+            </div>
+            <div class="composer-hint">任务会直接交给绑定的应用执行；离线或未完成绑定的目标不可派发。</div>
+          </div>
+        </div>
+      </section>
+    </div>
+    </div>
+
+    <!-- ============ 智能对话（对照） ============ -->
+    <div class="compare-view" id="view-compare">
+      <div class="page-head">
+        <div>
+          <div class="kicker">CLOUD CHAT</div>
+          <h1>智能对话</h1>
+          <div class="sub">大厅与任务群 · 纯文本 / 文件沟通，不做任务派发。</div>
+        </div>
+        <div class="head-actions">
+          <button class="btn primary">＋ 新建群</button>
+        </div>
+      </div>
+      <div class="task-view" style="padding:0;display:flex;">
+        <div class="plain-rail">
+          <div class="section-label">群组</div>
+          <div class="plain-group active">大厅<div class="plain-sub">多终端消息与文件</div></div>
+          <div class="plain-group">任务群 · 前端联调<div class="plain-sub">3 个终端 · 进行中</div></div>
+          <div class="plain-group">任务群 · 发布检查<div class="plain-sub">2 个终端 · 已休眠</div></div>
+        </div>
+        <div class="plain-chat">
+          <div class="plain-head">
+            <div class="bubble-avatar">群</div>
+            <div>
+              <div class="plain-head-title">大厅</div>
+              <div class="plain-head-sub">● 已连接 · 3 个终端</div>
+            </div>
+          </div>
+          <div class="bubble-area">
+            <div class="bubble-row">
+              <div class="bubble-avatar">T</div>
+              <div class="bubble">这台机器的构建已经跑完，产物在 dist 目录。</div>
+            </div>
+            <div class="bubble-row me">
+              <div class="bubble">收到，我这边把测试结果同步一下。</div>
+              <div class="bubble-avatar">我</div>
+            </div>
+            <div class="bubble-row">
+              <div class="bubble-avatar">T</div>
+              <div class="bubble">好的，晚点我再发一份日志。</div>
+            </div>
+          </div>
+          <div class="plain-composer">
+            <div class="plain-input">输入消息，Enter 发送…</div>
+            <button class="btn primary small">发送</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="notes">
+  <div class="note-card">
+    <h3><span class="num">1</span>和「智能对话」拉开差异</h3>
+    <ul>
+      <li><b>模型不同</b>：智能对话是「群 + 气泡 + 发送」；分身任务改成「执行目标 → 任务 → 阶段 → 审批/结果」。</li>
+      <li><b>结构不同</b>：改为 <b>上下结构</b>：顶部「执行目标」选设备与智能应用，下方是任务指挥台与任务卡时间线。</li>
+      <li><b>顶部目标条</b>：群列表换成设备卡片条（本机 / 在线 / 离线一眼可见）+ 已装智能应用胶囊，在线状态直接可见。</li>
+      <li><b>视觉不同</b>：任务区用深色 <b>任务指挥台</b> 横幅，主区是任务卡与阶段进度条，不用聊天气泡。</li>
+      <li><b>文案不同</b>：发送 → <b>派发任务</b>；新建群 → <b>新建任务</b>；任务头显示目标/应用/动作/工程。</li>
+    </ul>
+  </div>
+  <div class="note-card">
+    <h3><span class="num">2</span>保留现有能力</h3>
+    <ul>
+      <li>依然支持同一分身同一应用下多条会话，只是对外叫「任务」，左栏以数量徽标呈现。</li>
+      <li>离线分身保留入口，只能查看历史任务，不可派发；未安装智能应用保持置灰不可点。</li>
+      <li>审批、进度、取消、失败重试继续沿用现有卡片能力，视觉上归入任务阶段时间线。</li>
+      <li>原名「分身对话」只在内部代码保留，界面文案统一改为「分身任务」。</li>
+    </ul>
+  </div>
+  <div class="note-card">
+    <h3><span class="num">3</span>配色与状态语义</h3>
+    <div class="swatches">
+      <span class="swatch"><i style="background:#375a7a"></i>主色 #375A7A</span>
+      <span class="swatch"><i style="background:#0f766e"></i>执行中 #0F766E</span>
+      <span class="swatch"><i style="background:#a65d00"></i>思考中 #A65D00</span>
+      <span class="swatch"><i style="background:#6b4e9b"></i>等待审批 #6B4E9B</span>
+      <span class="swatch"><i style="background:#2e7d32"></i>已完成 #2E7D32</span>
+      <span class="swatch"><i style="background:#b3261e"></i>失败 #B3261E</span>
+    </div>
+    <ul style="margin-top:8px;">
+      <li>深色指挥台只用于分身任务，延续现有弹出框的半透明分割与圆角。</li>
+      <li>所有颜色均是现有 Material 3 种子色派生的状态色，不改全局主题。</li>
+      <li>窄窗口下顶部执行目标条可折叠成一行「本机 · OpenCode ▾」选择器，任务卡保持单列滚动。</li>
+    </ul>
+  </div>
+</div>
+
+<script>
+  function showView(name) {
+    const isTask = name === 'task';
+    document.getElementById('btn-task').classList.toggle('active', isTask);
+    document.getElementById('btn-compare').classList.toggle('active', !isTask);
+    document.getElementById('view-task').style.display = isTask ? 'flex' : 'none';
+    document.getElementById('view-compare').classList.toggle('active', !isTask);
+    document.getElementById('view-compare').style.display = isTask ? 'none' : 'flex';
+    document.getElementById('nav-satellite').classList.toggle('active', isTask);
+    document.getElementById('nav-cloud').classList.toggle('active', !isTask);
+  }
+</script>
+</body>
+</html>

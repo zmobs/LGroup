@@ -2,7 +2,10 @@
 
 > 状态：v1 **已按设计实施**（P0–P3，2026-12-20 起；实施记录见 §9）。**2026-12-23 起按 §2
 > 重新拆分模块**：大厅 / 任务群留在「智能对话」，「分身对话」成为独立一级模块，三级视图
-> 见 §2.1；旧分身会话按 §7.3 全量清零（测试数据）。来源与历次拍板见
+> 见 §2.1；旧分身会话按 §7.3 全量清零（测试数据）。
+> **2026-12-27 调整**：入口更名为「分身任务」，界面改为上下结构（顶部执行目标条
+> 「设备 → 智能应用 → 任务」，下方任务指挥台与任务时间线），与「智能对话」明显区分；
+> 内部 id `NavSectionId.satelliteDialog` 不变，设计稿见 `satellite-task-ui-draft.html`。来源与历次拍板见
 > [satellite-dialog-naming-review.md](./satellite-dialog-naming-review.md)（v5，无未决问题）。
 > 相关：[remote-app-session-design.md](./remote-app-session-design.md)、[terminal-management.md](./terminal-management.md)、
 > [app-center-plan.md](./app-center-plan.md)、[cross-device-bot-design.md](./cross-device-bot-design.md)、

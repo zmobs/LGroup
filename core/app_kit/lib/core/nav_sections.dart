@@ -254,11 +254,12 @@ const List<NavSection> kNavSections = <NavSection>[
     placement: PanePlacement.right,
     movableBetweenPanes: true,
   ),
-  // 分身对话：独立模块（satellite-dialog-design §2 v2）。智能对话只保留大厅与
-  // 任务群；这里按「分身 → 智能应用 → 会话」三级展示，内部 id 固定不改。
+  // 分身任务（原名分身对话）：独立模块（satellite-dialog-design §2 v2）。
+  // 智能对话只保留大厅与任务群；这里按「执行目标 → 智能应用 → 任务」展示，
+  // 内部 id 固定不改。
   NavSection(
     id: NavSectionId.satelliteDialog,
-    title: '分身对话',
+    title: '分身任务',
     outlinedIcon: Icons.devices_other_outlined,
     filledIcon: Icons.devices_other_rounded,
     requiresAccount: true,

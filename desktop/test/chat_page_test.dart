@@ -83,12 +83,11 @@ void main() {
     ]);
     await _settle(tester);
 
-    expect(find.text('群组'), findsOneWidget);
+    expect(find.text('执行目标'), findsOneWidget);
+    expect(find.text('任务群'), findsOneWidget);
     expect(find.text('发布 1.2'), findsOneWidget);
-    // 分身对话不展示大厅：大厅只在「智能对话」里。
+    // 分身任务不展示大厅：大厅只在「智能对话」里。
     expect(find.text('大厅'), findsNothing);
-    // 有一个任务群时也只该有一个操作菜单：默认群没有删除/归档入口。
-    expect(find.byTooltip('群操作'), findsOneWidget);
     await _finish(tester);
   });
 
@@ -128,18 +127,19 @@ void main() {
     await _settle(tester);
 
     // 手工群进主列表；自动主题已退役，即使服务端还下发历史数据也不展示。
-    expect(find.text('群组'), findsOneWidget);
+    expect(find.text('任务群'), findsOneWidget);
     expect(find.text('整理归档目录与旧备份'), findsOneWidget);
     expect(find.text('部署 mac mini'), findsNothing);
     expect(find.text('自动主题'), findsNothing);
     expect(find.text('展开'), findsNothing);
 
-    // 窄窗口下群栏仍然可用，会话区不被压没。
+    // 窄窗口下顶部目标条收起，仍可从会话列表弹层切到任务群。
     tester.view.physicalSize = const Size(700, 620);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
     expect(find.text('整理归档目录与旧备份'), findsOneWidget);
     await _finish(tester);
   });
@@ -391,7 +391,7 @@ void main() {
 
     await tester.tap(find.byTooltip('新建会话'));
     await _settle(tester);
-    await tester.tap(find.text('分身对话').last);
+    await tester.tap(find.text('分身任务').last);
     await _settle(tester, rounds: 10);
 
     expect(find.text('新建远程应用会话'), findsOneWidget);
@@ -462,7 +462,7 @@ void main() {
 
     await tester.tap(find.byTooltip('新建会话'));
     await _settle(tester);
-    await tester.tap(find.text('分身对话').last);
+    await tester.tap(find.text('分身任务').last);
     await _settle(tester, rounds: 10);
 
     // 名称明确写成可选，并说明留空会怎么生成。
@@ -484,7 +484,7 @@ void main() {
 
     await tester.tap(find.byTooltip('新建会话'));
     await _settle(tester);
-    await tester.tap(find.text('分身对话').last);
+    await tester.tap(find.text('分身任务').last);
     await _settle(tester, rounds: 10);
 
     // 不再摆一张只剩名称输入框的表单：直接说清卡在哪一层。
@@ -532,7 +532,7 @@ void main() {
 
     await tester.tap(find.byTooltip('新建会话'));
     await _settle(tester);
-    await tester.tap(find.text('分身对话').last);
+    await tester.tap(find.text('分身任务').last);
     await _settle(tester, rounds: 10);
 
     expect(find.text('现在还不能创建远程应用会话'), findsOneWidget);
@@ -561,7 +561,7 @@ void main() {
 
     await tester.tap(find.byTooltip('新建会话'));
     await _settle(tester, rounds: 1);
-    await tester.tap(find.text('分身对话').last);
+    await tester.tap(find.text('分身任务').last);
     // 只泵一帧：工程清单要打网络和 Git，不等它弹窗就该已经出现。
     await tester.pump();
 
@@ -611,15 +611,13 @@ void main() {
     );
     await _settle(tester);
 
-    expect(find.text('分身'), findsOneWidget);
-    expect(find.text('离线分身'), findsOneWidget);
-    expect(find.text('离线 · 仅可查看历史'), findsOneWidget);
+    expect(find.text('执行目标'), findsOneWidget);
+    expect(find.text('Mac mini'), findsOneWidget);
+    expect(find.textContaining('离线 · 仅可查看历史任务'), findsOneWidget);
+    expect(find.text('WorkBuddy'), findsOneWidget);
+    expect(find.text('修复登录'), findsOneWidget);
 
-    // 离线分身默认折叠：点开分身与应用，才能看到历史会话。
-    await tester.tap(find.text('Mac mini').first);
-    await _settle(tester);
-    await tester.tap(find.text('WorkBuddy'));
-    await _settle(tester);
+    // 离线分身的任务仍可从顶部任务胶囊进入只读历史。
     await tester.tap(find.text('修复登录'));
     await _settle(tester);
 
@@ -676,13 +674,14 @@ void main() {
     );
     await _settle(tester);
 
-    expect(find.text('本机'), findsWidgets);
-    expect(find.text('在线分身'), findsOneWidget);
+    expect(find.text('执行目标'), findsOneWidget);
+    expect(find.textContaining('本机'), findsWidgets);
+    expect(find.textContaining('在线'), findsWidgets);
 
-    // 本机节点默认展开，能看到已安装的智能应用与新建入口。
+    // 本机默认选中，能看到已安装的智能应用与新建任务入口。
     expect(find.text('WorkBuddy'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('新建「WorkBuddy」会话'));
+    await tester.tap(find.text('新建任务'));
     await _settle(tester, rounds: 10);
 
     expect(find.text('新建远程应用会话'), findsOneWidget);
@@ -738,7 +737,9 @@ void main() {
     );
     await _settle(tester);
 
-    await tester.tap(find.byTooltip('新建「WorkBuddy」会话'));
+    await tester.tap(find.text('WorkBuddy'));
+    await _settle(tester);
+    await tester.tap(find.text('新建任务'));
     await _settle(tester, rounds: 10);
 
     final dialog = find.byType(AlertDialog);
@@ -809,10 +810,14 @@ void main() {
     );
     await _settle(tester);
 
-    // 默认对话仍可显式新建；WorkBuddy 未上报可对话动作时「+」置灰并说明原因。
-    expect(find.byTooltip('新建「默认对话」会话'), findsOneWidget);
-    expect(find.byTooltip('新建「WorkBuddy」会话'), findsNothing);
-    expect(find.byTooltip('「WorkBuddy」尚未上报可执行的远程会话动作，暂不能新建会话'), findsOneWidget);
+    // 默认对话仍可显式新建；WorkBuddy 未上报可对话动作时不可新建并说明原因。
+    await tester.tap(find.text('默认对话'));
+    await _settle(tester);
+    expect(find.text('新建任务'), findsOneWidget);
+    await tester.tap(find.text('WorkBuddy'));
+    await _settle(tester);
+    expect(find.text('暂不能新建任务'), findsOneWidget);
+    expect(find.byTooltip('「WorkBuddy」尚未上报可执行的远程会话动作，暂不能新建任务'), findsOneWidget);
     await _finish(tester);
   });
 
