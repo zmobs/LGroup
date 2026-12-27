@@ -88,7 +88,7 @@
    主终端本身也是 executor，可以承接 `remote_agent` 会话；其它 primary 实例（移动主终端）
    仍不进分身对话，避免把「主终端对话」误读成「本机」。
    在线排序按 `lastSeenAt` 倒序，其次 `name`。
-2. **第二级（智能应用）**：全集 = 应用目录里 `AppKind.smart` 的应用 ∪ 该分身 `apps` 上报的应用。
+2. **第二级（智能应用 / 智能体）**：全集 = 应用目录里 `AppKind.smart` 的应用 ∪ 该分身开放了可对话动作（`remoteAppSessionActionsOf`）的应用。普通应用（`AppKind.ordinary`：Git、FFmpeg、微信、Deskflow 等）即使随设备名册上报了安装态，也不进这一级。
    - **已安装** = 该分身 `ChatDeviceStatus.apps` 里有该 `appId`；彩色、可点击。
    - **未安装** = 目录里是 smart、但该分身没上报；灰色、不可点击，提示「该分身未安装」。
    - 目录项按实例 `platform` 过滤（不展示该平台装不了的应用）；离线分身用最后一次 `apps` 快照，

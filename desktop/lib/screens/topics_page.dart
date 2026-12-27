@@ -511,22 +511,29 @@ class _TopicsPageState extends State<TopicsPage> {
   }) {
     final scheme = Theme.of(context).colorScheme;
     final expanded = _instanceExpanded(device);
-    // 已安装：实例上报的 apps 为准；旧服务端 / 旧 worker 没上报快照时，
-    // 退回该实例已开放的可对话动作（有动作必然已安装且具备执行能力）。
-    final installed = <String>{
-      for (final app in device.apps)
-        if (app.appId.isNotEmpty) app.appId,
+    final catalog = <String, ManagedApp>{
+      for (final app in smartApps) app.id: app,
+    };
+    // 已开放可对话动作的智能应用：旧服务端 / 旧 worker 没上报 apps 快照时，
+    // 它们是「已安装且具备执行能力」的兜底依据。
+    final sessionApps = <String>{
       for (final action in remoteAppSessionActionsOf(device))
         if (action.id.split('.').first.isNotEmpty) action.id.split('.').first,
     };
-    final catalog = <String, ManagedApp>{
-      for (final app in smartApps) app.id: app,
+    // 只展示能承接分身对话的智能应用（智能体）；普通应用（Git、FFmpeg、微信、
+    // Deskflow 等）虽然也随设备名册上报了安装态，但不属于这里的第二级。
+    final installed = <String>{
+      for (final app in device.apps)
+        if (app.appId.isNotEmpty &&
+            (catalog.containsKey(app.appId) || sessionApps.contains(app.appId)))
+          app.appId,
+      ...sessionApps,
     };
     final appIds =
         <String>{
           for (final app in smartApps)
             if (_supportsPlatform(app, device.platform)) app.id,
-          ...installed,
+          ...sessionApps,
         }.toList()..sort((a, b) {
           final an = catalog[a]?.name ?? a;
           final bn = catalog[b]?.name ?? b;
