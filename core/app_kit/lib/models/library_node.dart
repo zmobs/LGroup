@@ -11,7 +11,7 @@ const String libraryDefaultFolderId = '__default_folder__';
 
 /// 左栏节点的种类。
 ///
-/// 前三种是派生视图（全部 / 日记引用 / 默认文件夹），画在顶部视图组；
+/// 前三种是派生视图（默认文件夹 / 日记引用 / 全部），画在顶部视图组；
 /// [folder] 是用户创建的实体文件夹，画在分隔线下方，可以重命名、删除和作为移动目标。
 enum LibraryNodeKind { bucketAll, diaryView, defaultFolder, folder }
 

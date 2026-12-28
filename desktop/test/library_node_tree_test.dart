@@ -106,14 +106,16 @@ void main() {
       typeLabel: '混合',
     );
 
-    expect(nodes.first.kind, LibraryNodeKind.bucketAll);
-    expect(nodes.first.name, '全部');
-    expect(nodes.first.subtitle, contains('混合'));
+    expect(nodes.first.kind, LibraryNodeKind.defaultFolder);
+    expect(nodes.first.name, '默认文件夹');
+    expect(nodes.first.count, 2);
     expect(nodes[1].kind, LibraryNodeKind.diaryView);
     expect(nodes[1].isReadOnly, isTrue);
     expect(nodes[1].subtitle, contains('混合'));
-    expect(nodes[2].kind, LibraryNodeKind.defaultFolder);
-    expect(nodes[2].count, 2);
+    // 「全部」排在视图组末尾，不抢默认焦点。
+    expect(nodes[2].kind, LibraryNodeKind.bucketAll);
+    expect(nodes[2].name, '全部');
+    expect(nodes[2].subtitle, contains('混合'));
     // 前三个都是派生视图；第 4 个起才是实体文件夹。
     expect(nodes.take(3).every((node) => node.isView), isTrue);
     expect(nodes.where((node) => node.isRealFolder), hasLength(4));

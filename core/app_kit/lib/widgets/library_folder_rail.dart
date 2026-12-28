@@ -7,7 +7,7 @@ import '../models/library_node.dart';
 
 /// 资料库左侧栏：一棵统一的节点树。
 ///
-/// 顶部是三个派生视图（全部 / 日记引用 / 默认文件夹），分隔线下方才是用户文件夹。
+/// 顶部是三个派生视图（默认文件夹 / 日记引用 / 全部），分隔线下方才是用户文件夹。
 /// 视图节点只切换范围，不能重命名/删除；实体文件夹才带操作菜单。
 class LibraryFolderRail extends StatelessWidget {
   const LibraryFolderRail({

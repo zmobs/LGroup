@@ -154,8 +154,10 @@ class LibraryNodeTree {
     return {for (final folder in folders) folder.id: countFor(folder.id)};
   }
 
-  /// 拼装左栏节点：三个视图节点（全部 / 日记引用 / 默认文件夹）+ 实体文件夹树。
+  /// 拼装左栏节点：三个视图节点（默认文件夹 / 日记引用 / 全部）+ 实体文件夹树。
   ///
+  /// 「默认文件夹」（未分类）是最常用的入口，放在视图组首位；「全部」只是跨文件夹
+  /// 的全量视图，排在视图组末尾，不抢默认焦点。
   /// [typeLabel] 是当前类型的展示文案（如「混合」「相册」），用于视图副标题。
   static List<LibraryNode> build({
     required List<LibraryGroup> folders,
@@ -167,11 +169,11 @@ class LibraryNodeTree {
   }) {
     return <LibraryNode>[
       LibraryNode(
-        kind: LibraryNodeKind.bucketAll,
-        id: libraryAllViewId,
-        name: '全部',
-        subtitle: '$typeLabel · 跨文件夹',
-        count: bucketAllCount,
+        kind: LibraryNodeKind.defaultFolder,
+        id: libraryDefaultFolderId,
+        name: defaultFolderLabel,
+        subtitle: '未放进文件夹的文件',
+        count: defaultFolderCount,
       ),
       LibraryNode(
         kind: LibraryNodeKind.diaryView,
@@ -181,11 +183,11 @@ class LibraryNodeTree {
         count: diaryCount,
       ),
       LibraryNode(
-        kind: LibraryNodeKind.defaultFolder,
-        id: libraryDefaultFolderId,
-        name: defaultFolderLabel,
-        subtitle: '未放进文件夹的文件',
-        count: defaultFolderCount,
+        kind: LibraryNodeKind.bucketAll,
+        id: libraryAllViewId,
+        name: '全部',
+        subtitle: '$typeLabel · 跨文件夹',
+        count: bucketAllCount,
       ),
       for (final entry in orderedFolders(folders))
         LibraryNode(
