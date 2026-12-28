@@ -160,6 +160,7 @@ class SatelliteDataWriteRelay {
         ? frame['envelope'] as String
         : '';
     if (index is! int || index != upload.nextIndex || envelope.isEmpty) {
+      await _discardUpload(requestId);
       return const <String, Object?>{'ok': false, 'code': 'invalid_arguments'};
     }
     final pair = await keyStore.loadOrCreate();
