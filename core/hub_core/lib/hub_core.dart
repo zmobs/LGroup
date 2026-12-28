@@ -4,16 +4,26 @@
 /// 这里提供本地存储、幂等命令、daemon 骨架与控制端点，以及测试用的 Fake 实现。
 library;
 
+export 'src/chat/hub_chat_runtime.dart';
 export 'src/cli/hub_cli.dart';
 export 'src/commands/command_dedupe.dart';
 export 'src/daemon/control_client.dart';
 export 'src/daemon/control_endpoint.dart';
 export 'src/daemon/control_server.dart';
 export 'src/daemon/hub_daemon.dart';
+export 'src/daemon/hub_event_bus.dart';
 export 'src/daemon/hub_logger.dart';
 export 'src/daemon/single_instance_lock.dart';
 export 'src/hub_paths.dart';
 export 'src/hub_version.dart';
+export 'src/orchestrator/llm_client.dart';
+export 'src/orchestrator/llm_config_store.dart';
+export 'src/orchestrator/llm_orchestrator.dart';
+export 'src/orchestrator/local_capability_bridge.dart';
+export 'src/room/hub_bot_store.dart';
+export 'src/room/hub_memory_store.dart';
+export 'src/room/hub_room.dart';
+export 'src/room/hub_run_store.dart';
 export 'src/storage/hub_database.dart';
 export 'src/storage/schema.dart';
 export 'src/testing/fake_hub.dart' show FakeHub, FakePeer;

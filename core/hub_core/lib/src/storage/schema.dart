@@ -18,7 +18,7 @@ class HubMigration {
 }
 
 /// 目标 schema 版本（= 最后一个迁移的版本号）。
-const int kHubSchemaVersion = 1;
+const int kHubSchemaVersion = 2;
 
 /// 全部迁移，按版本号升序。
 const List<HubMigration> kHubMigrations = <HubMigration>[
@@ -312,6 +312,44 @@ const List<HubMigration> kHubMigrations = <HubMigration>[
       CREATE TABLE backup_state (
         key   TEXT PRIMARY KEY,
         value TEXT NOT NULL
+      )
+      ''',
+    ],
+  ),
+  HubMigration(
+    version: 2,
+    description: 'P1 本机智能对话：长期记忆、已读水位与 Hub 本地机器人名册',
+    statements: <String>[
+      // 长期记忆由 Hub 侧 LLM Orchestrator 读写（remember 工具 / 编译进 system prompt）。
+      '''
+      CREATE TABLE hub_memory (
+        id         TEXT PRIMARY KEY,
+        scope      TEXT NOT NULL DEFAULT '',
+        text       TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      )
+      ''',
+      'CREATE INDEX idx_hub_memory_scope ON hub_memory(scope, created_at)',
+      // 已读水位：principal + 作用域（room:<room> / topic:<topicId>）→ 最大 local_seq。
+      '''
+      CREATE TABLE hub_read_state (
+        principal_id TEXT NOT NULL,
+        scope        TEXT NOT NULL,
+        last_seq     INTEGER NOT NULL DEFAULT 0,
+        updated_at   INTEGER NOT NULL,
+        PRIMARY KEY (principal_id, scope)
+      )
+      ''',
+      // Hub 本地助手名册；为空时使用内置默认助手 bot_assistant / 助手。
+      '''
+      CREATE TABLE hub_bots (
+        bot_id            TEXT PRIMARY KEY,
+        name              TEXT NOT NULL,
+        system_prompt     TEXT NOT NULL DEFAULT '',
+        tools_json        TEXT NOT NULL DEFAULT '[]',
+        owner_terminal_id TEXT NOT NULL DEFAULT '',
+        created_at        INTEGER NOT NULL,
+        updated_at        INTEGER NOT NULL
       )
       ''',
     ],

@@ -41,6 +41,7 @@ import 'package:lgroup_app_kit/services/chat/inventory_service.dart';
 import 'package:lgroup_app_kit/services/chat/local_terminal.dart';
 import 'package:lgroup_app_kit/services/chat/account_controller.dart';
 import 'package:lgroup_app_kit/services/chat/terminal_provision_service.dart';
+import 'package:lgroup_app_kit/services/hub/hub_chat_controller.dart';
 import 'package:lgroup_app_kit/services/memory/project_memory_compiler.dart';
 import 'package:lgroup_app_kit/services/projects/project_memory_sync.dart';
 import 'package:lgroup_app_kit/services/shell_service.dart';
@@ -1083,7 +1084,7 @@ class _ChatPageState extends State<ChatPage> {
     final sentId = service.sendText(text);
     if (sentId == null) {
       // 没连上 / 被本地拦截：保留输入框内容并明确提示，不能静默清空让人以为发出去了。
-      context.showAppError('消息没有发出：当前未连接到云端，请稍后重试');
+      context.showAppError('消息没有发出：当前未连接到主终端服务，请稍后重试');
       return;
     }
     _messageController.clear();
@@ -1112,6 +1113,10 @@ class _ChatPageState extends State<ChatPage> {
     String text,
     String replyToId,
   ) {
+    // Hub 模式由主终端 daemon 统一编排本地助手，客户端只收发消息，不再本地重跑。
+    if (service is HubChatController) {
+      return;
+    }
     // 远程 bot 由服务端路由到 owner 设备；本机再跑一遍会重复执行。
     final localBots = service.localBots;
     if (localBots.isEmpty) {

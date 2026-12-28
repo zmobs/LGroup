@@ -744,6 +744,18 @@ Future<void> _bootstrap(List<String> args) async {
     );
   }
 
+  var hubEnabled = false;
+  try {
+    hubEnabled = await AppConfig.instance.readHubEnabled();
+  } catch (error, stackTrace) {
+    AppLogger.instance.warn(
+      'Hub',
+      '读取 hub.enabled 失败，按关闭处理',
+      error: error,
+      stackTrace: stackTrace,
+    );
+  }
+
   runApp(
     LGroupApp(
       paths: paths,
@@ -758,6 +770,7 @@ Future<void> _bootstrap(List<String> args) async {
       // 闭包读取最新实例，首页重建时自然拿到新连接。
       chatServiceProvider: () => remoteBotAgent.chatService,
       networkSupervisorProvider: () => remoteBotAgent.networkSupervisor,
+      hubEnabled: hubEnabled,
       primaryState: desktopPrimaryState,
       onRespondPrimaryFollow: (accepted) =>
           remoteBotAgent.respondPrimaryFollow(accepted: accepted),

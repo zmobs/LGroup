@@ -23,6 +23,7 @@ class HubPaths {
   static const String portFileName = 'hub.port';
   static const String tokenFileName = 'hub.token';
   static const String logFileName = 'hub.log';
+  static const String llmConfigFileName = 'llm.json';
 
   static String defaultDataDirectory() {
     final env = Platform.environment;
@@ -70,6 +71,9 @@ class HubPaths {
   File get portFile => File(p.join(hubDirectory.path, portFileName));
 
   File get tokenFile => File(p.join(hubDirectory.path, tokenFileName));
+
+  /// 模型服务配置（含 API Key，非 Windows 权限 0600；不进 `hub.db`）。
+  File get llmConfigFile => File(p.join(hubDirectory.path, llmConfigFileName));
 
   /// 内容寻址附件路径：`attachments/<sha256[0:2]>/<sha256>`。
   File attachmentFile(String sha256) {

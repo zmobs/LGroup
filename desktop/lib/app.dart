@@ -98,6 +98,7 @@ class LGroupApp extends StatefulWidget {
     this.attentionDelivery,
     this.chatServiceProvider,
     this.networkSupervisorProvider,
+    this.hubEnabled = false,
     this.primaryState,
     this.onRespondPrimaryFollow,
     this.satelliteConsoleBuilder,
@@ -131,6 +132,9 @@ class LGroupApp extends StatefulWidget {
 
   /// 组合根持有的内置网络通道统一监督器；为空时终端页不显示网络通道卡片。
   final NetworkChannelSupervisor? Function()? networkSupervisorProvider;
+
+  /// 主终端中心化开关（`hub.enabled`）：开启后聊天页接主终端 Hub daemon。
+  final bool hubEnabled;
 
   /// 主终端类别与桌面分身模式状态（来自服务端 `primary.state`）。
   ///
@@ -1056,6 +1060,7 @@ class _LGroupAppState extends State<LGroupApp> {
             accountController: _account,
             chatServiceProvider: widget.chatServiceProvider,
             networkSupervisorProvider: widget.networkSupervisorProvider,
+            hubEnabled: widget.hubEnabled,
             themeMode: _themeMode,
             onThemeModeChanged: (mode) => unawaited(_setThemeMode(mode)),
             onRequestUnlock: _requestUnlock,

@@ -527,6 +527,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  lgroup_hub_core:
+    dependency: transitive
+    description:
+      path: "../core/hub_core"
+      relative: true
+    source: path
+    version: "0.1.0"
   lgroup_module_core:
     dependency: "direct main"
     description:

@@ -49,6 +49,9 @@ void main() {
         'command_dedupe',
         'backup_outbox',
         'backup_state',
+        'hub_memory',
+        'hub_read_state',
+        'hub_bots',
       ]),
     );
     final journal = db.raw.select('PRAGMA journal_mode');
@@ -157,7 +160,10 @@ void main() {
         ),
       ),
     );
-    final db = HubDatabase.open(paths.databaseFile);
+    final db = HubDatabase.open(
+      paths.databaseFile,
+      migrations: <HubMigration>[kHubMigrations.first],
+    );
     addTearDown(db.close);
     expect(db.schemaVersion, 1);
     final rows = db.raw.select(
@@ -165,6 +171,40 @@ void main() {
       "AND name = 'should_rollback'",
     );
     expect(rows, isEmpty);
+  });
+
+  test('v1 数据库升级到 v2 时保留既有数据并新增 P1 表', () {
+    final v1 = HubDatabase.open(
+      paths.databaseFile,
+      migrations: <HubMigration>[kHubMigrations.first],
+    );
+    v1.ensureIdentity(primaryTerminalId: 'term_v1', nowMs: 1000);
+    v1.raw.execute(
+      'INSERT INTO messages (id, room, sender_id, text, created_at, updated_at) '
+      "VALUES ('msg_v1', 'lobby', 'ui', '旧消息', 1, 1)",
+    );
+    v1.close();
+
+    final upgraded = HubDatabase.open(paths.databaseFile);
+    addTearDown(upgraded.close);
+    expect(upgraded.schemaVersion, kHubSchemaVersion);
+    expect(upgraded.schemaVersion, 2);
+    expect(upgraded.readMeta('schema_version'), '2');
+    expect(upgraded.readMeta('primary_terminal_id'), 'term_v1');
+    expect(
+      upgraded.raw.select('SELECT text FROM messages WHERE id = ?', <Object?>[
+        'msg_v1',
+      ]).first['text'],
+      '旧消息',
+    );
+    final tables = upgraded.raw
+        .select("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .map((row) => row['name'] as String)
+        .toSet();
+    expect(
+      tables,
+      containsAll(<String>['hub_memory', 'hub_read_state', 'hub_bots']),
+    );
   });
 
   test('非连续迁移版本被拒绝', () {

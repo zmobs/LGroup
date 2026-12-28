@@ -57,6 +57,9 @@ dependencies:
     path: ../runtime_core
   lgroup_ctl_core:
     path: ../ctl_core
+  # 主终端 Hub 内核（纯 Dart）：本地存储、编排与回环控制端点客户端。
+  lgroup_hub_core:
+    path: ../hub_core
 
   sqflite_common_ffi: ^2.4.5
   path_provider: ^2.1.6

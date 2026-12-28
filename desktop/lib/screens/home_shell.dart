@@ -31,11 +31,13 @@ import 'package:lgroup_app_kit/services/backup/backup_service.dart';
 import 'package:lgroup_app_kit/services/metrics/builtin_metrics.dart';
 import 'package:lgroup_app_kit/services/chat/account_controller.dart';
 import 'package:lgroup_app_kit/services/chat/chat_config_notifier.dart';
+import 'package:lgroup_app_kit/services/chat/chat_controller.dart';
 import 'package:lgroup_app_kit/services/chat/chat_credentials_store.dart';
 import 'package:lgroup_app_kit/services/chat/chat_server_url.dart';
 import 'package:lgroup_app_kit/services/chat/chat_service.dart';
 import 'package:lgroup_app_kit/services/chat/chat_settings_service.dart';
 import 'package:lgroup_app_kit/services/chat/chat_usage_service.dart';
+import 'package:lgroup_app_kit/services/hub/hub_chat_controller.dart';
 import 'package:lgroup_app_kit/services/js_console/js_console_service.dart';
 import 'package:lgroup_app_kit/services/file_open_registry.dart';
 import 'package:lgroup_app_kit/data/library_media_types.dart';
@@ -177,9 +179,9 @@ class _HomeShellState extends State<HomeShell> {
   /// 顶部「云端」灯与聊天页共享的同一条 WS 连接。聊天页进入时才建立连接，
   /// 但实例由本页持有、不随聊天页销毁，连接状态实时驱动状态灯，二者不再各持
   /// 独立实例。数据目录切换时随本页 State 重建。
-  ChatService? _chatService;
+  ChatController? _chatService;
 
-  /// 这条 ChatService 是不是本页自己创建的。
+  /// 这条 ChatController 是不是本页自己创建的。
   ///
   /// 组合根注入了合并连接（聊天 + 执行共用一条 socket）时归组合根 / 执行代理
   /// 所有，本页只借用，不能 dispose；只有退回旧的自建路径才由本页释放。
@@ -267,11 +269,11 @@ class _HomeShellState extends State<HomeShell> {
     final rightSection = _rightPaneSectionId;
     final rightLocked =
         rightSection != null &&
-        kAllNavSections[_sectionIndex(rightSection)].requiresAccount;
+        _sectionRequiresAccount(kAllNavSections[_sectionIndex(rightSection)]);
     if (rightLocked) {
       setState(() => _rightItem = null);
     }
-    if (current.requiresAccount) {
+    if (_sectionRequiresAccount(current)) {
       final fallback = _sectionIndex(NavSectionId.dashboard);
       if (fallback >= 0) {
         setState(() {
@@ -291,6 +293,10 @@ class _HomeShellState extends State<HomeShell> {
   /// 凭据，不会建立 WS，所以这里统一补一次，避免「已登录却处处提示未连接」。
   /// 同一终端身份只自动连一次，掉线交给会话自己的重连退避，避免重复调用。
   void _syncAccountChatConnection() {
+    if (_deps.hubEnabled) {
+      // Hub 模式下的连接由本地主终端服务承担，不跟随云端账号登录态。
+      return;
+    }
     final account = _accountListener;
     final chat = _chatService;
     if (account == null || chat == null) {
@@ -516,25 +522,35 @@ class _HomeShellState extends State<HomeShell> {
     // 组合根注入的合并连接：主终端聊天与执行共用这一条 socket，
     // RemoteBotAgent 也挂同一实例的解析 / 任务回调。
     if (_chatService == null) {
-      final shared = dependencies.chatServiceProvider?.call();
-      if (shared != null) {
-        _chatService = shared;
-      } else {
-        // 没有组合根（测试 / 独立宿主）时退回旧的 chat 连接。
-        // 只建立云端探测实例，连通性交给用户点击状态灯触发：避免首页启动即发起
-        // 未经请求的网络请求，也规避「探测回调」与「页面销毁」之间的竞态。
-        _cloud ??= ChatUsageService(
-          store: ChatCredentialsStore(dependencies.dataDirectory),
+      if (dependencies.hubEnabled) {
+        // 主终端中心化：聊天页接本地 Hub daemon 回环端点，不依赖云端账号/连接。
+        final hub = HubChatController(
+          dataDirectory: dependencies.dataDirectory,
         );
-        // 顶部「云端」灯与聊天页共享同一条 WS：以 _cloud 作为其用量服务实例，
-        // 连通性、用量刷新与聊天连接落在同一份状态上；首页不主动 connect()。
-        _chatService = ChatService(
-          store: ChatCredentialsStore(dependencies.dataDirectory),
-          settings: ChatSettingsService.instance,
-          usageService: _cloud!,
-          taskCenter: TaskCenterService.instance,
-        );
+        _chatService = hub;
         _ownsChatService = true;
+        unawaited(hub.connect());
+      } else {
+        final shared = dependencies.chatServiceProvider?.call();
+        if (shared != null) {
+          _chatService = shared;
+        } else {
+          // 没有组合根（测试 / 独立宿主）时退回旧的 chat 连接。
+          // 只建立云端探测实例，连通性交给用户点击状态灯触发：避免首页启动即发起
+          // 未经请求的网络请求，也规避「探测回调」与「页面锁链」之间的竞争。
+          _cloud ??= ChatUsageService(
+            store: ChatCredentialsStore(dependencies.dataDirectory),
+          );
+          // 顶部「云端」灯与聊天页共享同一条 WS：以 _cloud 作为其用量服务实例，
+          // 连通性、用量刷新与聊天连接落在同一份状态上；首页不主动 connect()。
+          _chatService = ChatService(
+            store: ChatCredentialsStore(dependencies.dataDirectory),
+            settings: ChatSettingsService.instance,
+            usageService: _cloud!,
+            taskCenter: TaskCenterService.instance,
+          );
+          _ownsChatService = true;
+        }
       }
     }
     // 账号登录后自动连共享 WS：登录只申领终端，不会自己建长连接。
@@ -737,6 +753,19 @@ class _HomeShellState extends State<HomeShell> {
     _stopHiddenPluginRuntime();
   }
 
+  /// 该分区是否需要云端账号登录；Hub 模式下聊天相关分区由主终端服务承担。
+  bool _sectionRequiresAccount(NavSection section) {
+    if (!section.requiresAccount) {
+      return false;
+    }
+    if (_deps.hubEnabled &&
+        (section.id == NavSectionId.cloud ||
+            section.id == NavSectionId.satelliteDialog)) {
+      return false;
+    }
+    return true;
+  }
+
   /// 解锁 / 登录校验：切换分区与固定到右屏共用同一套门禁。
   Future<bool> _ensureSectionAccess(NavSectionId id) async {
     final index = _sectionIndex(id);
@@ -752,7 +781,7 @@ class _HomeShellState extends State<HomeShell> {
     }
     // 云端模块必须先登录账号。未登录时不弹保险箱，直接弹登录框；登录成功
     // 后由调用方决定是切换还是继续固定。
-    if (section.requiresAccount && !_signedIn) {
+    if (_sectionRequiresAccount(section) && !_signedIn) {
       if (!mounted) {
         return false;
       }
@@ -876,7 +905,7 @@ class _HomeShellState extends State<HomeShell> {
               ? const <NavSectionId>{}
               : <NavSectionId>{
                   for (final section in kNavSections)
-                    if (section.requiresAccount) section.id,
+                    if (_sectionRequiresAccount(section)) section.id,
                 },
           onAccountLockedSelected: (id) => unawaited(_promptSignIn(id)),
           onGroupUnlock: (group) => unawaited(_unlockFromSidebar(group)),
@@ -1365,7 +1394,7 @@ class _HomeShellState extends State<HomeShell> {
         message: '个人数据只储存在这台终端本地，备份位置由你自己设置。备份写出前已加密、不保存主密码；即使备份到百度网盘，也是写进你自己的账号，本软件不会读取，也不会上传到本软件的服务器。输入主密码即可解锁，本次运行内都可查看。',
       );
     }
-    if (section.requiresAccount && !_signedIn) {
+    if (_sectionRequiresAccount(section) && !_signedIn) {
       return _buildAccountLockedPanel(section);
     }
     final passwordRepository = _deps.passwordRepository;

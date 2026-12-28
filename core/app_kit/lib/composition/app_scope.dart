@@ -41,6 +41,7 @@ class AppDependencies {
     this.accountController,
     this.chatServiceProvider,
     this.networkSupervisorProvider,
+    this.hubEnabled = false,
     this.onRequestUnlock,
     this.onDataDirectoryChanged,
     this.onPrepareDirectorySwitch,
@@ -88,6 +89,10 @@ class AppDependencies {
 
   /// 内置网络通道统一监督器提供者；由组合根注入，页面只读快照与触发刷新。
   final NetworkChannelSupervisor? Function()? networkSupervisorProvider;
+
+  /// 主终端中心化开关（`config.json` 的 `hub.enabled`）：开启后聊天页接主终端
+  /// 本地 Hub daemon，不再依赖云端账号/连接。
+  final bool hubEnabled;
 
   final Future<bool> Function()? onRequestUnlock;
   final Future<bool> Function(AppPaths paths)? onDataDirectoryChanged;

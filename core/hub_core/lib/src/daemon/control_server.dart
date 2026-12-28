@@ -33,6 +33,7 @@ typedef HubControlInvokeHandler = FutureOr<Map<String, dynamic>> Function(
 /// - `GET /healthz` 未鉴权存活探针（只返回服务名/协议，不含敏感信息）
 /// - `GET /v1/health` 鉴权健康信息
 /// - `GET /v1/status` 鉴权运行快照（供 `lgctl hub status` / 桌面 UI）
+/// - `GET /v1/events` 鉴权 SSE 事件流（每条事件 `event: <type>` + JSON `data:`）
 /// - `POST /v1/invoke` 鉴权命令入口 `{command, args, principalId?, reqId?}`
 class HubControlServer {
   HubControlServer({
@@ -40,6 +41,7 @@ class HubControlServer {
     required this.hubId,
     required this.schemaVersion,
     required this.onInvoke,
+    this.events,
     this.onStatus,
     this.onShutdownRequested,
     this.version = kHubCoreVersion,
@@ -52,6 +54,9 @@ class HubControlServer {
   final String hubId;
   final int schemaVersion;
   final HubControlInvokeHandler onInvoke;
+
+  /// 广播事件流（`hub.event` 等）；为 null 时 `/v1/events` 返回 404。
+  final Stream<Map<String, dynamic>>? events;
   final FutureOr<Map<String, dynamic>> Function()? onStatus;
   final FutureOr<void> Function()? onShutdownRequested;
   final String version;
@@ -62,6 +67,7 @@ class HubControlServer {
   HttpServer? _server;
   HubControlEndpoint? _endpoint;
   DateTime? _startedAt;
+  final Set<_SseConnection> _sseConnections = <_SseConnection>{};
 
   bool get isRunning => _server != null;
 
@@ -119,6 +125,11 @@ class HubControlServer {
     _server = null;
     _endpoint = null;
     _startedAt = null;
+    final connections = List<_SseConnection>.of(_sseConnections);
+    _sseConnections.clear();
+    for (final connection in connections) {
+      await connection.close();
+    }
     if (server != null) {
       await server.close(force: true);
     }
@@ -189,6 +200,10 @@ class HubControlServer {
         });
         return;
       }
+      if (request.method == 'GET' && path == '/v1/events') {
+        await _serveEvents(request);
+        return;
+      }
       if (request.method == 'POST' && path == '/v1/invoke') {
         final body = await _readJsonBody(request);
         if (body == null) {
@@ -221,6 +236,64 @@ class HubControlServer {
       log?.call('ERROR', 'Hub', '处理控制请求失败：$error\n$stackTrace');
       await _sendError(request, 500, 'internal_error', '主终端服务内部错误');
     }
+  }
+
+  Future<void> _serveEvents(HttpRequest request) async {
+    final stream = events;
+    if (stream == null) {
+      await _sendError(request, 404, 'events_unavailable', '事件流不可用');
+      return;
+    }
+    final response = request.response;
+    response.statusCode = HttpStatus.ok;
+    response.headers.contentType = ContentType(
+      'text',
+      'event-stream',
+      charset: 'utf-8',
+    );
+    response.headers.set(HttpHeaders.cacheControlHeader, 'no-cache');
+    response.headers.set(HttpHeaders.connectionHeader, 'keep-alive');
+    response.bufferOutput = false;
+    late final _SseConnection connection;
+    connection = _SseConnection(response, () {
+      unawaited(_closeSseConnection(connection));
+    });
+    _sseConnections.add(connection);
+    try {
+      response.write(': connected\n\n');
+      await response.flush();
+    } on Object {
+      _sseConnections.remove(connection);
+      await connection.close();
+      return;
+    }
+    connection.subscription = stream.listen(
+      (Map<String, dynamic> event) {
+        connection.send(event);
+      },
+      onError: (Object _) {
+        unawaited(_closeSseConnection(connection));
+      },
+      onDone: () {
+        unawaited(_closeSseConnection(connection));
+      },
+      cancelOnError: false,
+    );
+    // 订阅挂好之后立即发一条就绪事件：客户端据此确认事件流已建立（并忽略未知事件）。
+    connection.send(<String, dynamic>{'type': 'stream.ready'});
+    unawaited(
+      response.done.then<void>(
+        (_) => _closeSseConnection(connection),
+        onError: (Object _) => _closeSseConnection(connection),
+      ),
+    );
+  }
+
+  Future<void> _closeSseConnection(_SseConnection connection) async {
+    if (!_sseConnections.remove(connection)) {
+      return;
+    }
+    await connection.close();
   }
 
   Map<String, dynamic> _health(HubControlEndpoint endpoint) {
@@ -340,6 +413,63 @@ class HubControlServer {
       await response.close();
     } on Object {
       // 客户端提前断开时忽略。
+    }
+  }
+}
+
+/// 单条 SSE 连接：串行写入，写失败/客户端断开时自动清理。
+class _SseConnection {
+  _SseConnection(this.response, this.onFailed);
+
+  final HttpResponse response;
+  final void Function() onFailed;
+  StreamSubscription<Map<String, dynamic>>? subscription;
+  bool _closed = false;
+  bool _closing = false;
+  Future<void> _writeChain = Future<void>.value();
+
+  void send(Map<String, dynamic> event) {
+    if (_closed || _closing) {
+      return;
+    }
+    final type = '${event['type'] ?? 'message'}'.replaceAll('\n', ' ');
+    final payload = jsonEncode(event);
+    _writeChain = _writeChain
+        .then((_) async {
+          if (_closed || _closing) {
+            return;
+          }
+          try {
+            response.write('event: $type\ndata: $payload\n\n');
+            await response.flush();
+          } on Object {
+            _closed = true;
+            onFailed();
+          }
+        })
+        .catchError((Object _) {
+          _closed = true;
+          onFailed();
+        });
+  }
+
+  Future<void> close() async {
+    if (_closing) {
+      return;
+    }
+    _closing = true;
+    _closed = true;
+    final active = subscription;
+    subscription = null;
+    try {
+      await active?.cancel();
+    } on Object {
+      // 忽略取消订阅失败。
+    }
+    try {
+      await response.close();
+    } on Object {
+      // 客户端已断开时关闭会失败，忽略。
     }
   }
 }

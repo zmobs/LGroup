@@ -3,13 +3,17 @@ import 'dart:io';
 
 import 'package:lgroup_chat_core/lgroup_chat_core.dart';
 
+import '../chat/hub_chat_runtime.dart';
 import '../commands/command_dedupe.dart';
 import '../hub_paths.dart';
 import '../hub_version.dart';
+import '../orchestrator/llm_client.dart';
+import '../orchestrator/local_capability_bridge.dart';
 import '../storage/hub_database.dart';
 import '../storage/schema.dart';
 import 'control_endpoint.dart';
 import 'control_server.dart';
+import 'hub_event_bus.dart';
 import 'hub_logger.dart';
 import 'single_instance_lock.dart';
 
@@ -30,15 +34,14 @@ typedef HubDaemonCommand = Map<String, dynamic> Function(
   HubControlInvoke invoke,
 );
 
-/// 主终端 Hub daemon 骨架（P0）：
+/// 主终端 Hub daemon：
 ///
 /// - 单实例文件锁（`hub.lock`，进程退出自动释放）
 /// - 打开 `hub.db` 并应用 schema 迁移，初始化 Hub 身份
 /// - 启动回环控制端点（`hub.endpoint.json`，0600，每进程 token）
 /// - 日志轮转（`logs/hub.log`，2 MB 一轮）
-/// - 内置命令：`hub.ping` / `hub.status` / `hub.shutdown`，其余由 [commands] 注入
-///
-/// P1+ 在此之上挂载 Room/Storage、Roster、Task Engine、LLM Orchestrator、Link 等模块。
+/// - 内置命令：`hub.ping` / `hub.status` / `hub.shutdown`
+/// - 默认挂载 [HubChatRuntime]：本机 Room/Storage、长期记忆、LLM Orchestrator、本机工具桥与事件流
 class HubDaemon {
   HubDaemon({
     required this.paths,
@@ -46,12 +49,24 @@ class HubDaemon {
     this.logMaxBytes = 2 * 1024 * 1024,
     this.migrations = kHubMigrations,
     this.commands = const <String, HubDaemonCommand>{},
+    this.enableChat = true,
+    this.llmClient,
+    this.capabilityBridge,
+    this.chatContextLimit = 20,
+    this.chatMaxIterations = 6,
+    this.chatTotalBudget = const Duration(seconds: 90),
   }) : _clock = clock ?? DateTime.now;
 
   final HubPaths paths;
   final int logMaxBytes;
   final List<HubMigration> migrations;
   final Map<String, HubDaemonCommand> commands;
+  final bool enableChat;
+  final HubLlmClient? llmClient;
+  final LocalCapabilityBridge? capabilityBridge;
+  final int chatContextLimit;
+  final int chatMaxIterations;
+  final Duration chatTotalBudget;
   final DateTime Function() _clock;
 
   SingleInstanceLock? _lock;
@@ -61,6 +76,8 @@ class HubDaemon {
   HubIdentity? _identity;
   DateTime? _startedAt;
   HubControlEndpoint? _endpoint;
+  HubEventBus? _events;
+  HubChatRuntime? _chatRuntime;
   Completer<void> _done = Completer<void>();
   Future<void>? _stopFuture;
   bool _starting = false;
@@ -74,6 +91,12 @@ class HubDaemon {
   HubIdentity? get identity => _identity;
 
   HubPaths get hubPaths => paths;
+
+  /// 本机智能对话运行时；[enableChat] 为 false 时为 null。
+  HubChatRuntime? get chatRuntime => _chatRuntime;
+
+  /// 运行期事件总线（消息/主题/已读/助手运行事件）；停止后置空。
+  HubEventBus? get eventBus => _events;
 
   /// 运行实例停止后完成；可用于 `serve` 进程等待退出。
   Future<void> get done => _done.future;
@@ -101,6 +124,8 @@ class HubDaemon {
     HubDatabase? db;
     HubControlServer? server;
     HubLogger? logger;
+    HubEventBus? events;
+    HubChatRuntime? chatRuntime;
     try {
       db = HubDatabase.open(paths.databaseFile, migrations: migrations);
       final identity = db.ensureIdentity(
@@ -118,11 +143,27 @@ class HubDaemon {
         '启动 hubId=${identity.hubId} pid=$pid schema=${db.schemaVersion} '
             'dataDir=${paths.dataDirectory.path}',
       );
+      events = HubEventBus();
+      if (enableChat) {
+        chatRuntime = HubChatRuntime(
+          paths: paths,
+          db: db,
+          events: events,
+          llmClient: llmClient,
+          capabilityBridge: capabilityBridge,
+          logger: logger,
+          clock: _clock,
+          contextLimit: chatContextLimit,
+          maxIterations: chatMaxIterations,
+          totalBudget: chatTotalBudget,
+        );
+      }
       server = HubControlServer(
         paths: paths,
         hubId: identity.hubId,
         schemaVersion: db.schemaVersion,
         version: kHubCoreVersion,
+        events: events.stream,
         clock: _clock,
         onInvoke: _handleInvoke,
         onStatus: status,
@@ -146,6 +187,8 @@ class HubDaemon {
       _server = server;
       _logger = logger;
       _identity = identity;
+      _events = events;
+      _chatRuntime = chatRuntime;
       _startedAt = _clock();
       _done = Completer<void>();
       final endpoint = await server.start();
@@ -163,12 +206,24 @@ class HubDaemon {
       _server = null;
       _logger = null;
       _identity = null;
+      _events = null;
+      _chatRuntime = null;
       _startedAt = null;
       _endpoint = null;
       try {
         await server?.stop();
       } on Object {
         // 清理失败优先保留原始异常。
+      }
+      try {
+        await chatRuntime?.dispose();
+      } on Object {
+        // 同上。
+      }
+      try {
+        await events?.close();
+      } on Object {
+        // 同上。
       }
       try {
         db?.close();
@@ -205,6 +260,8 @@ class HubDaemon {
     final db = _db;
     final lock = _lock;
     final logger = _logger;
+    final events = _events;
+    final chatRuntime = _chatRuntime;
     if (server == null && db == null && lock == null) {
       if (!_done.isCompleted) {
         _done.complete();
@@ -214,6 +271,8 @@ class HubDaemon {
     _server = null;
     _endpoint = null;
     _identity = null;
+    _events = null;
+    _chatRuntime = null;
     _startedAt = null;
     try {
       if (server != null) {
@@ -221,6 +280,16 @@ class HubDaemon {
       }
     } on Object catch (error) {
       logger?.warn('Hub', '停止控制端点失败：$error');
+    }
+    try {
+      await chatRuntime?.dispose();
+    } on Object catch (error) {
+      logger?.warn('Hub', '停止本机智能对话运行时失败：$error');
+    }
+    try {
+      await events?.close();
+    } on Object catch (error) {
+      logger?.warn('Hub', '关闭事件总线失败：$error');
     }
     try {
       db?.close();
@@ -238,13 +307,14 @@ class HubDaemon {
     }
   }
 
-  /// 运行快照：与 `doc/primary-hub-design.md` §10 的诊断口径对齐（P0 只有骨架字段）。
+  /// 运行快照：与 `doc/primary-hub-design.md` §10 的诊断口径对齐。
   Map<String, dynamic> status() {
     final now = _clock();
     final startedAt = _startedAt;
     final db = _db;
     final identity = _identity;
     final endpoint = _endpoint;
+    final chat = _chatRuntime;
     return <String, dynamic>{
       'service': kHubControlService,
       'protocol': kHubProtocolMajor,
@@ -262,6 +332,9 @@ class HubDaemon {
           ? 0
           : now.difference(startedAt).inMilliseconds,
       'controlPort': endpoint?.port,
+      'chat': chat == null
+          ? <String, dynamic>{'enabled': false}
+          : <String, dynamic>{'enabled': true, ...chat.status()},
       'peers': <Map<String, dynamic>>[],
       'relay': <String, dynamic>{'connected': false},
       'blobs': <String, dynamic>{
@@ -295,7 +368,8 @@ class HubDaemon {
       case 'hub.shutdown':
         return <String, dynamic>{'stopping': true};
     }
-    final handler = commands[invoke.command];
+    final handler =
+        commands[invoke.command] ?? _chatRuntime?.commands[invoke.command];
     if (handler == null) {
       throw HubControlException(
         'unknown_command',

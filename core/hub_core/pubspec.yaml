@@ -12,6 +12,10 @@ environment:
 dependencies:
   lgroup_chat_core:
     path: ../chat_core
+  # LocalCapabilityBridge 复用主终端回环控制端点客户端（纯 Dart）。
+  lgroup_ctl_core:
+    path: ../ctl_core
+  http: ^1.6.0
   path: ^1.9.1
   sqlite3: ^3.9.0
 

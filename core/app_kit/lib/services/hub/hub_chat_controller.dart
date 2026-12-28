@@ -1,0 +1,1349 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart';
+import 'package:lgroup_chat_core/lgroup_chat_core.dart';
+import 'package:lgroup_hub_core/hub_core.dart';
+
+import '../../core/app_logger.dart';
+import '../../data/app_config.dart';
+import '../../models/llm_agent.dart';
+import '../../models/llm_config.dart';
+import '../chat/chat_controller.dart';
+import '../chat/lan_direct_status.dart';
+
+/// 桌面 UI 的 Hub 客户端控制器（P1）：把聊天界面接到主终端本地 Hub daemon
+/// 的回环控制端点（[HubControlClient]），不再依赖云端 Room 连接。
+///
+/// - 读写都走 Hub 命令（`chat.*`），事件由 `/v1/events` SSE 推送；
+/// - `isDaemonBacked == true`，页面只订阅渲染，不读也不落云端凭据；
+/// - 冷启动连上后把桌面端已解析的大模型配置推给 Hub（`hub.llm.configure`），
+///   模型密钥只落在本地 `hub/llm.json`；桌面 UI 关闭后 daemon 仍可完成多轮对话。
+class HubChatController extends ChangeNotifier implements ChatController {
+  HubChatController({
+    required Directory dataDirectory,
+    HubControlClient? client,
+    AppConfig? config,
+    String displayName = '桌面',
+  }) : _client = client ?? HubControlClient(HubPaths(dataDirectory.path)),
+       _config = config ?? AppConfig.instance,
+       _displayName = displayName.trim().isEmpty ? '桌面' : displayName.trim() {
+    _credentials = ChatCredentials(
+      serverUrl: 'http://127.0.0.1',
+      terminalId: _terminalId,
+      token: 'hub',
+      room: kChatDefaultRoom,
+      displayName: _displayName,
+    );
+  }
+
+  final HubControlClient _client;
+  final AppConfig _config;
+  final Random _random = Random.secure();
+
+  late ChatCredentials _credentials;
+  String _terminalId = 'hub-local';
+  String _serverOwnerId = '';
+  int _epoch = 1;
+  String _displayName;
+  String _avatar = '';
+  final bool _hasCredentials = true;
+
+  ChatConnectionState _state = ChatConnectionState.disconnected;
+  String? _lastError;
+  bool _disposed = false;
+  bool _manualDisconnect = false;
+  StreamSubscription<Map<String, dynamic>>? _eventSubscription;
+  Timer? _reconnectTimer;
+  void Function()? _llmListener;
+
+  List<ChatMessage> _messages = <ChatMessage>[];
+  List<ChatMessage> _topicMessages = <ChatMessage>[];
+  List<ChatTopic> _topics = <ChatTopic>[];
+  List<ChatBotDef> _bots = <ChatBotDef>[];
+  String? _activeGroupId;
+  bool _hasMoreOlder = false;
+  bool _loadingOlder = false;
+  int _prependRevision = 0;
+  bool _topicHasMore = false;
+  bool _topicLoadingOlder = false;
+  int _latestSeqValue = 0;
+  final Set<String> _recalling = <String>{};
+  int _lastSentReadSeq = 0;
+
+  @override
+  void Function(String message)? onRecallError;
+
+  @override
+  void Function()? onRecallSuccess;
+
+  @override
+  void Function(String message)? onBotError;
+
+  @override
+  void Function(String message)? onTopicError;
+
+  @override
+  void Function(String taskId, String status, String preview, String error)?
+  onBotTaskResult;
+
+  final List<
+    void Function(
+      String clientTaskId,
+      String serverTaskId,
+      String botId,
+      String status,
+      String preview,
+      String error,
+    )
+  >
+  _botTaskResultListeners =
+      <
+        void Function(
+          String clientTaskId,
+          String serverTaskId,
+          String botId,
+          String status,
+          String preview,
+          String error,
+        )
+      >[];
+
+  void _notify() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
+
+  static String _errorText(Object error) {
+    if (error is HubControlException) {
+      return error.message;
+    }
+    if (error is HubNotRunningException) {
+      return error.message;
+    }
+    return '$error';
+  }
+
+  Future<Map<String, dynamic>> _invoke(
+    String command, [
+    Map<String, dynamic> args = const <String, dynamic>{},
+    String? reqId,
+  ]) {
+    return _client.invoke(
+      command,
+      args: args,
+      principalId: 'ui:$_terminalId',
+      reqId: reqId,
+    );
+  }
+
+  // ---- 连接状态 ----
+
+  @override
+  ChatConnectionState get state => _state;
+
+  @override
+  bool get isConnected => _state == ChatConnectionState.connected;
+
+  @override
+  LanDirectSnapshot get lanDirect => LanDirectSnapshot.none;
+
+  @override
+  bool get hasCredentials => _hasCredentials;
+
+  @override
+  ChatCredentials get credentials {
+    if (!_hasCredentials) {
+      throw StateError('主终端会话尚未就绪');
+    }
+    return _credentials;
+  }
+
+  @override
+  String get displayName => _displayName;
+
+  @override
+  String get avatar => _avatar;
+
+  @override
+  ChatMember? get self =>
+      ChatMember(id: _terminalId, name: _displayName, avatar: _avatar);
+
+  @override
+  ChatSlotInfo? get selfSlot => null;
+
+  @override
+  bool get isServerOwner => true;
+
+  @override
+  ChatControlLease get control => ChatControlLease(
+    holderTerminalId: _serverOwnerId.isEmpty ? _terminalId : _serverOwnerId,
+    holderOnline: isConnected,
+    epoch: _epoch,
+    deviceLabel: _displayName,
+  );
+
+  @override
+  bool get holdsControl => true;
+
+  @override
+  void handoffControl(String targetTerminalId) {}
+
+  @override
+  void takeoverControl() {}
+
+  @override
+  void releaseControl() {}
+
+  @override
+  void cancelBotTask(String taskId) {}
+
+  @override
+  String? get lastError => _lastError;
+
+  // ---- 数据 ----
+
+  @override
+  List<ChatMessage> get groupMessages {
+    if (_activeGroupId == null) {
+      return List<ChatMessage>.unmodifiable(_messages);
+    }
+    return List<ChatMessage>.unmodifiable(_topicMessages);
+  }
+
+  @override
+  List<ChatMessage> get pendingConfirms => const <ChatMessage>[];
+
+  @override
+  List<ChatMember> get members {
+    final result = <ChatMember>[];
+    final seen = <String>{};
+    void add(ChatMember member) {
+      if (seen.add(member.id)) {
+        result.add(member);
+      }
+    }
+
+    final me = self;
+    if (me != null) {
+      add(me);
+    }
+    for (final bot in _bots) {
+      add(ChatMember(id: bot.id, name: bot.name, isBot: true));
+    }
+    for (final message in <ChatMessage>[..._messages, ..._topicMessages]) {
+      add(message.from);
+    }
+    return List<ChatMember>.unmodifiable(result);
+  }
+
+  @override
+  List<ChatBotDef> get bots => List<ChatBotDef>.unmodifiable(_bots);
+
+  @override
+  List<ChatBotDef> get localBots =>
+      List<ChatBotDef>.unmodifiable(_bots.where((bot) => bot.isLocal));
+
+  @override
+  List<ChatDeviceStatus> get devices => const <ChatDeviceStatus>[];
+
+  @override
+  List<RemoteProject> get projects => const <RemoteProject>[];
+
+  @override
+  ChatTopic? get activeGroup {
+    final id = _activeGroupId;
+    if (id == null) {
+      return null;
+    }
+    for (final topic in _topics) {
+      if (topic.id == id) {
+        return topic;
+      }
+    }
+    return null;
+  }
+
+  @override
+  List<ChatTopic> get topics =>
+      List<ChatTopic>.unmodifiable(_topics.where((topic) => !topic.isArchived));
+
+  @override
+  List<ChatTopic> get allTopics => List<ChatTopic>.unmodifiable(_topics);
+
+  @override
+  List<ChatMessage> get topicMessages => _activeGroupId == null
+      ? const <ChatMessage>[]
+      : List<ChatMessage>.unmodifiable(_topicMessages);
+
+  @override
+  bool get hasMoreTopicMessages => _topicHasMore;
+
+  @override
+  String get serverOwnerId =>
+      _serverOwnerId.isEmpty ? _terminalId : _serverOwnerId;
+
+  @override
+  bool canDispatchTo(ChatBotDef bot) => true;
+
+  @override
+  String? get activeGroupId => _activeGroupId;
+
+  @override
+  bool get hasMoreGroupOlder =>
+      _activeGroupId == null ? _hasMoreOlder : _topicHasMore;
+
+  @override
+  bool get loadingGroupOlder =>
+      _activeGroupId == null ? _loadingOlder : _topicLoadingOlder;
+
+  @override
+  int get historyPrependRevision => _prependRevision;
+
+  @override
+  int get latestSeq {
+    var max = _latestSeqValue;
+    final list = _activeGroupId == null ? _messages : _topicMessages;
+    for (final message in list) {
+      final seq = message.seq;
+      if (seq != null && seq > max) {
+        max = seq;
+      }
+    }
+    return max;
+  }
+
+  @override
+  bool isRecalling(String id) => _recalling.contains(id);
+
+  @override
+  int readCountFor(int seq) => 0;
+
+  // ---- 生命周期 ----
+
+  @override
+  bool get isDaemonBacked => true;
+
+  @override
+  void attachCredentials(ChatCredentials value) {
+    // Hub 模式没有云端凭据；身份与令牌都由主终端服务给出。
+  }
+
+  @override
+  Future<void> connect() async {
+    if (_disposed ||
+        _state == ChatConnectionState.connected ||
+        _state == ChatConnectionState.connecting) {
+      return;
+    }
+    _manualDisconnect = false;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    _state = ChatConnectionState.connecting;
+    _lastError = null;
+    _notify();
+    try {
+      final stream = _client.events();
+      _eventSubscription = stream.listen(
+        _onEvent,
+        onError: _onEventError,
+        onDone: _onEventClosed,
+        cancelOnError: false,
+      );
+    } on Object catch (error) {
+      _state = ChatConnectionState.error;
+      _lastError = '连接主终端服务失败：${_errorText(error)}';
+      _notify();
+      _scheduleReconnect();
+    }
+  }
+
+  @override
+  Future<void> disconnect() async {
+    _manualDisconnect = true;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    final subscription = _eventSubscription;
+    _eventSubscription = null;
+    if (subscription != null) {
+      try {
+        await subscription.cancel();
+      } on Object {
+        // 连接已断开时忽略。
+      }
+    }
+    if (_disposed) {
+      return;
+    }
+    _state = ChatConnectionState.disconnected;
+    _notify();
+  }
+
+  @override
+  void dispose() {
+    if (_disposed) {
+      return;
+    }
+    _disposed = true;
+    _manualDisconnect = true;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+    final listener = _llmListener;
+    if (listener != null) {
+      _config.llmAgentConfigs.removeListener(listener);
+      _llmListener = null;
+    }
+    unawaited(_eventSubscription?.cancel());
+    _eventSubscription = null;
+    _client.close();
+    super.dispose();
+  }
+
+  void _scheduleReconnect() {
+    if (_disposed || _manualDisconnect || _reconnectTimer != null) {
+      return;
+    }
+    _reconnectTimer = Timer(const Duration(seconds: 2), () {
+      _reconnectTimer = null;
+      if (_disposed || _manualDisconnect || isConnected) {
+        return;
+      }
+      unawaited(connect());
+    });
+  }
+
+  void _onEventError(Object error, StackTrace stackTrace) {
+    if (_disposed || _manualDisconnect) {
+      return;
+    }
+    _state = ChatConnectionState.error;
+    _lastError = '主终端服务连接异常：${_errorText(error)}';
+    _notify();
+    _scheduleReconnect();
+  }
+
+  void _onEventClosed() {
+    if (_disposed || _manualDisconnect) {
+      return;
+    }
+    _eventSubscription = null;
+    if (_state != ChatConnectionState.error) {
+      _state = ChatConnectionState.error;
+      _lastError = '与主终端服务的连接已断开';
+    }
+    _notify();
+    _scheduleReconnect();
+  }
+
+  void _onEvent(Map<String, dynamic> event) {
+    if (_disposed) {
+      return;
+    }
+    switch (event['type']) {
+      case 'stream.ready':
+        _handleReady();
+      case 'message.created':
+      case 'message.updated':
+        final raw = event['message'];
+        if (raw is Map) {
+          final message = ChatMessage.tryParse(Map<String, dynamic>.from(raw));
+          if (message != null) {
+            _upsertMessage(message);
+          }
+        }
+      case 'topic.created':
+        _handleTopicEvent(event, created: true);
+      case 'topic.updated':
+        _handleTopicEvent(event);
+      case 'bots.updated':
+        _handleBotsUpdated(event['bots']);
+      default:
+        break;
+    }
+  }
+
+  void _handleReady() {
+    if (_disposed) {
+      return;
+    }
+    _state = ChatConnectionState.connected;
+    _lastError = null;
+    _manualDisconnect = false;
+    _notify();
+    unawaited(_loadInitial());
+  }
+
+  Future<void> _loadInitial() async {
+    try {
+      await _refreshStatus();
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Hub',
+        '读取主终端状态失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+    await Future.wait<void>(<Future<void>>[
+      _refreshHistory(),
+      _refreshTopics(),
+      _refreshBots(),
+    ]);
+    try {
+      final configs = await _config.readLlmAgentConfigs();
+      await _pushLlmConfigs(configs);
+      _startLlmSync();
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Hub',
+        '推送模型配置到主终端失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  Future<void> _refreshStatus() async {
+    final status = await _client.status();
+    final primary = status['primaryTerminalId'];
+    if (primary is String && primary.trim().isNotEmpty) {
+      _serverOwnerId = primary.trim();
+      _terminalId = _serverOwnerId;
+    }
+    final epoch = status['epoch'];
+    if (epoch is num && epoch > 0) {
+      _epoch = epoch.toInt();
+    }
+    _credentials = _credentials.copyWith(
+      terminalId: _terminalId,
+      displayName: _displayName,
+      avatar: _avatar,
+    );
+  }
+
+  Future<void> _refreshHistory() async {
+    try {
+      final page = await _invoke('chat.history.list', <String, dynamic>{
+        'room': kChatDefaultRoom,
+        'limit': 50,
+      });
+      final raw = page['messages'];
+      final parsed = <ChatMessage>[];
+      if (raw is List) {
+        for (final item in raw) {
+          if (item is Map) {
+            final message = ChatMessage.tryParse(
+              Map<String, dynamic>.from(item),
+            );
+            if (message != null) {
+              parsed.add(message);
+            }
+          }
+        }
+      }
+      _messages = parsed;
+      final latest = page['latestSeq'];
+      if (latest is num) {
+        _latestSeqValue = latest.toInt();
+      }
+      _hasMoreOlder = page['hasMore'] == true;
+      _notify();
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Hub',
+        '加载聊天历史失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  Future<void> _refreshTopics() async {
+    try {
+      final result = await _invoke('chat.topics.list', <String, dynamic>{
+        'includeArchived': true,
+      });
+      _replaceTopics(result['topics']);
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Hub',
+        '加载主题列表失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  Future<void> _refreshBots() async {
+    try {
+      final result = await _invoke('chat.bots.list');
+      _handleBotsUpdated(result['bots']);
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Hub',
+        '加载助手名册失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  Future<void> _pushLlmConfigs(Map<LlmAgentId, LlmConfig?> configs) async {
+    Map<String, dynamic> encode(LlmConfig config) => <String, dynamic>{
+      'providerId': config.providerId,
+      'baseUrl': config.baseUrl,
+      'apiKey': config.apiKey,
+      'model': config.model,
+      'keyLocked': config.keyLocked,
+    };
+
+    final agents = <String, dynamic>{};
+    final chat = configs[LlmAgentId.chat];
+    if (chat != null) {
+      agents['assistant'] = encode(chat);
+    }
+    final review = configs[LlmAgentId.review];
+    if (review != null) {
+      agents['review'] = encode(review);
+    }
+    if (agents.isEmpty) {
+      return;
+    }
+    await _invoke('hub.llm.configure', <String, dynamic>{'agents': agents});
+  }
+
+  void _startLlmSync() {
+    if (_llmListener != null) {
+      return;
+    }
+    void listener() {
+      final snapshot = _config.llmAgentConfigs.value;
+      if (snapshot.isEmpty || !isConnected || _disposed) {
+        return;
+      }
+      unawaited(
+        _pushLlmConfigs(snapshot).catchError((Object error, StackTrace st) {
+          AppLogger.instance.debug('Hub', '同步模型配置失败：$error');
+        }),
+      );
+    }
+
+    _llmListener = listener;
+    _config.llmAgentConfigs.addListener(listener);
+  }
+
+  // ---- 事件应用 ----
+
+  void _replaceTopics(Object? raw) {
+    final parsed = <ChatTopic>[];
+    if (raw is List) {
+      for (final item in raw) {
+        if (item is Map) {
+          final topic = ChatTopic.tryParse(Map<String, dynamic>.from(item));
+          if (topic != null) {
+            parsed.add(topic);
+          }
+        }
+      }
+    }
+    _topics = parsed;
+    if (_activeGroupId != null &&
+        !_topics.any(
+          (topic) => topic.id == _activeGroupId && !topic.isArchived,
+        )) {
+      _activeGroupId = null;
+      _topicMessages = <ChatMessage>[];
+      _topicHasMore = false;
+    }
+    _notify();
+  }
+
+  void _upsertTopic(ChatTopic topic) {
+    final index = _topics.indexWhere((item) => item.id == topic.id);
+    if (index >= 0) {
+      _topics[index] = topic;
+    } else {
+      _topics = <ChatTopic>[..._topics, topic];
+    }
+    _topics.sort((a, b) {
+      final byActive = b.lastActiveAt.compareTo(a.lastActiveAt);
+      if (byActive != 0) {
+        return byActive;
+      }
+      final byCreated = b.createdAt.compareTo(a.createdAt);
+      if (byCreated != 0) {
+        return byCreated;
+      }
+      return a.id.compareTo(b.id);
+    });
+  }
+
+  void _handleTopicEvent(Map<String, dynamic> event, {bool created = false}) {
+    final raw = event['topic'];
+    if (raw is! Map) {
+      return;
+    }
+    final topic = ChatTopic.tryParse(Map<String, dynamic>.from(raw));
+    if (topic == null) {
+      return;
+    }
+    _upsertTopic(topic);
+    if (created) {
+      if (!topic.isArchived) {
+        selectGroup(topic.id);
+        return;
+      }
+    } else if (_activeGroupId == topic.id && topic.isArchived) {
+      selectGroup(null);
+      return;
+    }
+    _notify();
+  }
+
+  void _handleBotsUpdated(Object? raw) {
+    if (raw is! List) {
+      return;
+    }
+    final parsed = <ChatBotDef>[];
+    for (final item in raw) {
+      if (item is Map) {
+        final bot = ChatBotDef.tryParse(Map<String, dynamic>.from(item));
+        if (bot != null) {
+          parsed.add(bot);
+        }
+      }
+    }
+    _bots = parsed;
+    _notify();
+  }
+
+  void _upsertMessage(ChatMessage message) {
+    var changed = false;
+    final topicId = message.topicId;
+    if (topicId == null || topicId.isEmpty) {
+      final index = _messages.indexWhere((item) => item.id == message.id);
+      if (index >= 0) {
+        _messages[index] = message;
+      } else {
+        _messages = <ChatMessage>[..._messages, message];
+      }
+      final seq = message.seq;
+      if (seq != null && seq > _latestSeqValue) {
+        _latestSeqValue = seq;
+      }
+      changed = true;
+    } else if (topicId == _activeGroupId) {
+      final index = _topicMessages.indexWhere((item) => item.id == message.id);
+      if (index >= 0) {
+        _topicMessages[index] = message;
+      } else {
+        _topicMessages = <ChatMessage>[..._topicMessages, message];
+      }
+      changed = true;
+    }
+    if (changed) {
+      _notify();
+    }
+  }
+
+  ChatMessage? _findMessage(String id) {
+    for (final message in _messages) {
+      if (message.id == id) {
+        return message;
+      }
+    }
+    for (final message in _topicMessages) {
+      if (message.id == id) {
+        return message;
+      }
+    }
+    return null;
+  }
+
+  void _replaceMessage(ChatMessage next) {
+    final list = (next.topicId == null || next.topicId!.isEmpty)
+        ? _messages
+        : _topicMessages;
+    final index = list.indexWhere((item) => item.id == next.id);
+    if (index >= 0) {
+      list[index] = next;
+    } else {
+      list.add(next);
+    }
+    _notify();
+  }
+
+  String _newMessageId() {
+    final stamp = DateTime.now().millisecondsSinceEpoch.toRadixString(36);
+    final suffix = List<int>.generate(
+      4,
+      (_) => _random.nextInt(256),
+    ).map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
+    return 'msg_${stamp}_$suffix';
+  }
+
+  // ---- 动作 ----
+
+  @override
+  String? sendText(String text, {String? topicId}) {
+    final value = text.trim();
+    if (value.isEmpty || !isConnected) {
+      return null;
+    }
+    final id = _newMessageId();
+    final groupId = (topicId ?? _activeGroupId)?.trim() ?? '';
+    final selfMember =
+        self ??
+        ChatMember(id: _terminalId, name: _displayName, avatar: _avatar);
+    final optimistic = ChatMessage(
+      id: id,
+      room: kChatDefaultRoom,
+      from: selfMember,
+      kind: ChatMessageKind.text,
+      topicId: groupId.isEmpty ? null : groupId,
+      text: value,
+      createdAt: DateTime.now(),
+      sendState: ChatMessageSendState.sending,
+    );
+    if (groupId.isEmpty) {
+      _messages = <ChatMessage>[..._messages, optimistic];
+    } else if (groupId == _activeGroupId) {
+      _topicMessages = <ChatMessage>[..._topicMessages, optimistic];
+    }
+    _notify();
+    unawaited(
+      _dispatchSend(id: id, text: value, groupId: groupId, retry: false),
+    );
+    return id;
+  }
+
+  @override
+  bool retryMessage(String id) {
+    if (!isConnected) {
+      return false;
+    }
+    final target = _findMessage(id);
+    if (target == null || !target.failed) {
+      return false;
+    }
+    final groupId = (target.topicId ?? '').trim();
+    _replaceMessage(
+      target.withSendState(ChatMessageSendState.sending, sendError: null),
+    );
+    unawaited(
+      _dispatchSend(id: id, text: target.text, groupId: groupId, retry: true),
+    );
+    return true;
+  }
+
+  Future<void> _dispatchSend({
+    required String id,
+    required String text,
+    required String groupId,
+    required bool retry,
+  }) async {
+    try {
+      final result = await _invoke('chat.message.send', <String, dynamic>{
+        'id': id,
+        'room': kChatDefaultRoom,
+        'topicId': groupId,
+        'text': text,
+        'senderId': _terminalId,
+        'senderName': _displayName,
+        'senderAvatar': _avatar,
+      }, 'send_$id');
+      final raw = result['message'];
+      if (raw is Map) {
+        final message = ChatMessage.tryParse(Map<String, dynamic>.from(raw));
+        if (message != null) {
+          _replaceMessage(message);
+          return;
+        }
+      }
+    } on Object catch (error) {
+      final existing = _findMessage(id);
+      if (existing != null) {
+        _replaceMessage(
+          existing.withSendState(
+            ChatMessageSendState.failed,
+            sendError: _errorText(error),
+          ),
+        );
+      }
+    }
+  }
+
+  @override
+  void markRead(int lastSeq) {
+    if (!isConnected || lastSeq <= 0 || lastSeq <= _lastSentReadSeq) {
+      return;
+    }
+    _lastSentReadSeq = lastSeq;
+    final topicId = _activeGroupId ?? '';
+    unawaited(
+      _invoke('chat.read.mark', <String, dynamic>{
+        'room': kChatDefaultRoom,
+        'topicId': topicId,
+        'seq': lastSeq,
+      }).catchError((Object error) {
+        AppLogger.instance.debug('Hub', '推进已读水位失败：$error');
+        return <String, dynamic>{};
+      }),
+    );
+  }
+
+  @override
+  void loadOlderGroup() {
+    final topicId = _activeGroupId;
+    if (topicId != null) {
+      loadTopicMessages(topicId, older: true);
+      return;
+    }
+    if (!isConnected || !_hasMoreOlder || _loadingOlder) {
+      return;
+    }
+    final firstSeq = _firstSeq(_messages);
+    if (firstSeq == null) {
+      return;
+    }
+    _loadingOlder = true;
+    _notify();
+    unawaited(() async {
+      try {
+        final page = await _invoke('chat.history.list', <String, dynamic>{
+          'room': kChatDefaultRoom,
+          'beforeSeq': firstSeq,
+          'limit': 50,
+        });
+        final older = _parseMessages(page['messages']);
+        _messages = _mergeOlder(older, _messages);
+        _hasMoreOlder = page['hasMore'] == true;
+        _prependRevision++;
+      } on Object catch (error) {
+        AppLogger.instance.warn('Hub', '加载更早历史失败：${_errorText(error)}');
+      } finally {
+        _loadingOlder = false;
+        _notify();
+      }
+    }());
+  }
+
+  @override
+  void selectGroup(String? topicId) {
+    final value = topicId?.trim() ?? '';
+    if (value.isEmpty) {
+      if (_activeGroupId == null) {
+        return;
+      }
+      _activeGroupId = null;
+      _topicMessages = <ChatMessage>[];
+      _topicHasMore = false;
+      _notify();
+      return;
+    }
+    if (!_topics.any((topic) => topic.id == value && !topic.isArchived)) {
+      return;
+    }
+    _activeGroupId = value;
+    _topicMessages = <ChatMessage>[];
+    _topicHasMore = false;
+    _notify();
+    loadTopicMessages(value);
+  }
+
+  @override
+  void recallMessage(String id) {
+    if (!isConnected || _recalling.contains(id)) {
+      return;
+    }
+    _recalling.add(id);
+    _notify();
+    unawaited(() async {
+      try {
+        final result = await _invoke('chat.message.recall', <String, dynamic>{
+          'id': id,
+          'byId': _terminalId,
+        });
+        final raw = result['message'];
+        if (raw is Map) {
+          final message = ChatMessage.tryParse(Map<String, dynamic>.from(raw));
+          if (message != null) {
+            _replaceMessage(message);
+          }
+        }
+        onRecallSuccess?.call();
+      } on Object catch (error) {
+        onRecallError?.call(_errorText(error));
+      } finally {
+        _recalling.remove(id);
+        _notify();
+      }
+    }());
+  }
+
+  @override
+  void rename(String name) {
+    final value = name.trim();
+    if (value.isEmpty) {
+      return;
+    }
+    _displayName = value;
+    _credentials = _credentials.copyWith(displayName: value);
+    _notify();
+  }
+
+  @override
+  void setAvatar(String avatar) {
+    _avatar = avatar;
+    _credentials = _credentials.copyWith(avatar: avatar);
+    _notify();
+  }
+
+  @override
+  void setReadReceipts(bool enabled) {
+    _credentials = _credentials.copyWith(readReceiptsEnabled: enabled);
+    _notify();
+  }
+
+  @override
+  void setBotConsent(bool enabled) {
+    _credentials = _credentials.copyWith(botConsentAccepted: enabled);
+    _notify();
+  }
+
+  @override
+  void setBotContext(bool enabled) {
+    _credentials = _credentials.copyWith(botContextEnabled: enabled);
+    _notify();
+  }
+
+  @override
+  Future<ChatReadStatus?> requestReadStatus(int seq) async => null;
+
+  @override
+  void respondBotConfirm({required String confirmId, required bool approved}) {}
+
+  @override
+  Future<ChatFile?> uploadFile(
+    String path, {
+    void Function(int sent, int total)? onProgress,
+    String? topicId,
+    String? transferId,
+  }) async {
+    throw const ChatException('主终端附件功能尚未接入（P3）');
+  }
+
+  @override
+  Future<void> downloadFile(
+    ChatFile file,
+    String targetPath, {
+    String? transferId,
+  }) async {
+    throw const ChatException('主终端附件功能尚未接入（P3）');
+  }
+
+  @override
+  bool cancelTransfer(String transferId) => false;
+
+  @override
+  String? dispatchBotTask({
+    required String botId,
+    required String actionId,
+    Map<String, dynamic>? args,
+    String? instruction,
+    String? script,
+    String? taskId,
+    String? topicId,
+    String? appId,
+    bool userConfirmed = false,
+  }) => null;
+
+  @override
+  ChatProgressBody? latestTaskProgress({
+    required String botId,
+    required String actionId,
+    DateTime? since,
+  }) => null;
+
+  @override
+  ChatProgressBody? appTaskProgress({
+    required String botId,
+    required String appId,
+  }) => null;
+
+  @override
+  Future<void> refreshAppManageTasks({required String botId}) async {}
+
+  // ---- 会话（主题） ----
+
+  @override
+  void createTopic({
+    required String name,
+    String kind = ChatTopicKind.group,
+    String appId = '',
+    String actionId = '',
+    String projectId = '',
+    String scopeType = '',
+    String scopeId = '',
+    List<String> participants = const <String>[],
+    Map<String, dynamic> invokeArgs = const <String, dynamic>{},
+  }) {
+    unawaited(() async {
+      try {
+        final result = await _invoke('chat.topic.create', <String, dynamic>{
+          'name': name,
+          'room': kChatDefaultRoom,
+          'kind': kind,
+          'appId': appId,
+          'actionId': actionId,
+          'projectId': projectId,
+          'scopeType': scopeType,
+          'scopeId': scopeId,
+          'participants': participants,
+          'invokeArgs': invokeArgs,
+          'createdBy': _terminalId,
+        });
+        final raw = result['topic'];
+        if (raw is Map) {
+          final topic = ChatTopic.tryParse(Map<String, dynamic>.from(raw));
+          if (topic != null) {
+            _upsertTopic(topic);
+            if (!topic.isArchived && _activeGroupId != topic.id) {
+              selectGroup(topic.id);
+            } else {
+              _notify();
+            }
+          }
+        }
+      } on Object catch (error) {
+        onTopicError?.call(_errorText(error));
+      }
+    }());
+  }
+
+  @override
+  void updateTopic(
+    String topicId, {
+    String? appId,
+    String? actionId,
+    String? projectId,
+    String? scopeType,
+    String? scopeId,
+    List<String>? participants,
+    Map<String, dynamic>? invokeArgs,
+  }) {
+    unawaited(() async {
+      try {
+        final args = <String, dynamic>{'topicId': topicId};
+        if (appId != null) args['appId'] = appId;
+        if (actionId != null) args['actionId'] = actionId;
+        if (projectId != null) args['projectId'] = projectId;
+        if (scopeType != null) args['scopeType'] = scopeType;
+        if (scopeId != null) args['scopeId'] = scopeId;
+        if (participants != null) args['participants'] = participants;
+        if (invokeArgs != null) args['invokeArgs'] = invokeArgs;
+        final result = await _invoke('chat.topic.update', args);
+        final raw = result['topic'];
+        if (raw is Map) {
+          final topic = ChatTopic.tryParse(Map<String, dynamic>.from(raw));
+          if (topic != null) {
+            _upsertTopic(topic);
+            _notify();
+          }
+        }
+      } on Object catch (error) {
+        onTopicError?.call(_errorText(error));
+      }
+    }());
+  }
+
+  @override
+  void archiveTopic(String topicId) {
+    unawaited(() async {
+      try {
+        final result = await _invoke('chat.topic.archive', <String, dynamic>{
+          'topicId': topicId,
+        });
+        final raw = result['topic'];
+        if (raw is Map) {
+          final topic = ChatTopic.tryParse(Map<String, dynamic>.from(raw));
+          if (topic != null) {
+            _upsertTopic(topic);
+            if (_activeGroupId == topic.id && topic.isArchived) {
+              selectGroup(null);
+            } else {
+              _notify();
+            }
+          }
+        }
+      } on Object catch (error) {
+        onTopicError?.call(_errorText(error));
+      }
+    }());
+  }
+
+  @override
+  void renameTopic(String topicId, String name, {bool byUser = false}) {
+    unawaited(() async {
+      try {
+        final result = await _invoke('chat.topic.rename', <String, dynamic>{
+          'topicId': topicId,
+          'name': name,
+          'byId': _terminalId,
+        });
+        final raw = result['topic'];
+        if (raw is Map) {
+          final topic = ChatTopic.tryParse(Map<String, dynamic>.from(raw));
+          if (topic != null) {
+            _upsertTopic(topic);
+            _notify();
+          }
+        }
+      } on Object catch (error) {
+        onTopicError?.call(_errorText(error));
+      }
+    }());
+  }
+
+  @override
+  void requestTopics({bool includeArchived = true}) {
+    unawaited(() async {
+      try {
+        final result = await _invoke('chat.topics.list', <String, dynamic>{
+          'includeArchived': includeArchived,
+        });
+        _replaceTopics(result['topics']);
+      } on Object catch (error) {
+        onTopicError?.call(_errorText(error));
+      }
+    }());
+  }
+
+  @override
+  void loadTopicMessages(String topicId, {bool older = false}) {
+    if (!isConnected) {
+      return;
+    }
+    final active = _activeGroupId;
+    if (older) {
+      if (_topicLoadingOlder || !_topicHasMore) {
+        return;
+      }
+      final firstSeq = _firstSeq(_topicMessages);
+      if (firstSeq == null) {
+        return;
+      }
+      _topicLoadingOlder = true;
+      _notify();
+      unawaited(() async {
+        try {
+          final page = await _invoke('chat.history.list', <String, dynamic>{
+            'topicId': topicId,
+            'beforeSeq': firstSeq,
+            'limit': 50,
+          });
+          if (_activeGroupId != active) {
+            return;
+          }
+          final olderMessages = _parseMessages(page['messages']);
+          _topicMessages = _mergeOlder(olderMessages, _topicMessages);
+          _topicHasMore = page['hasMore'] == true;
+          _prependRevision++;
+        } on Object catch (error) {
+          AppLogger.instance.warn('Hub', '加载更早主题消息失败：${_errorText(error)}');
+        } finally {
+          _topicLoadingOlder = false;
+          _notify();
+        }
+      }());
+      return;
+    }
+    if (_topicLoadingOlder) {
+      return;
+    }
+    _topicLoadingOlder = true;
+    _notify();
+    unawaited(() async {
+      try {
+        final page = await _invoke('chat.history.list', <String, dynamic>{
+          'topicId': topicId,
+          'limit': 50,
+        });
+        if (_activeGroupId != active) {
+          return;
+        }
+        _topicMessages = _parseMessages(page['messages']);
+        _topicHasMore = page['hasMore'] == true;
+      } on Object catch (error) {
+        AppLogger.instance.warn('Hub', '加载主题消息失败：${_errorText(error)}');
+      } finally {
+        _topicLoadingOlder = false;
+        _notify();
+      }
+    }());
+  }
+
+  @override
+  void createTopicHandoff({
+    required String topicId,
+    required String toTerminalId,
+    String? summary,
+    String? fromTaskId,
+  }) {}
+
+  @override
+  void Function() addBotTaskResultListener(
+    void Function(
+      String clientTaskId,
+      String serverTaskId,
+      String botId,
+      String status,
+      String preview,
+      String error,
+    )
+    listener,
+  ) {
+    _botTaskResultListeners.add(listener);
+    return () => _botTaskResultListeners.remove(listener);
+  }
+
+  static List<ChatMessage> _parseMessages(Object? raw) {
+    final parsed = <ChatMessage>[];
+    if (raw is List) {
+      for (final item in raw) {
+        if (item is Map) {
+          final message = ChatMessage.tryParse(Map<String, dynamic>.from(item));
+          if (message != null) {
+            parsed.add(message);
+          }
+        }
+      }
+    }
+    return parsed;
+  }
+
+  static int? _firstSeq(List<ChatMessage> messages) {
+    for (final message in messages) {
+      final seq = message.seq;
+      if (seq != null) {
+        return seq;
+      }
+    }
+    return null;
+  }
+
+  static List<ChatMessage> _mergeOlder(
+    List<ChatMessage> older,
+    List<ChatMessage> existing,
+  ) {
+    final seen = <String>{for (final message in existing) message.id};
+    final merged = <ChatMessage>[
+      for (final message in older)
+        if (seen.add(message.id)) message,
+      ...existing,
+    ];
+    return merged;
+  }
+}
