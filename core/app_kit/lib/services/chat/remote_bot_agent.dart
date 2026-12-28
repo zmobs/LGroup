@@ -606,16 +606,25 @@ class RemoteBotAgent {
       return true;
     }
     if (a is Map && b is Map) {
-      if (a.length != b.length) {
-        return false;
-      }
+      // 能力报告里的 reportedAt 是每次构建都会变的生成时间戳，不代表档案变化。
+      var aLength = 0;
+      var bLength = 0;
       for (final entry in a.entries) {
+        if (entry.key == 'reportedAt') {
+          continue;
+        }
+        aLength++;
         if (!b.containsKey(entry.key) ||
             !_deepEquals(entry.value, b[entry.key])) {
           return false;
         }
       }
-      return true;
+      for (final key in b.keys) {
+        if (key != 'reportedAt') {
+          bLength++;
+        }
+      }
+      return aLength == bLength;
     }
     if (a is List && b is List) {
       if (a.length != b.length) {

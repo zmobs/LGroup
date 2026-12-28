@@ -329,7 +329,24 @@ abstract final class AppCatalog {
     return null;
   }
 
+  static final Map<String, _PathLookupCacheEntry> _pathLookupCache =
+      <String, _PathLookupCacheEntry>{};
+
   static Future<String?> _fromPath(String command) async {
+    final now = DateTime.now();
+    final cached = _pathLookupCache[command];
+    if (cached != null && now.isBefore(cached.expiresAt)) {
+      return cached.path;
+    }
+    final path = await _fromPathUncached(command);
+    _pathLookupCache[command] = _PathLookupCacheEntry(
+      path: path,
+      expiresAt: now.add(const Duration(seconds: 30)),
+    );
+    return path;
+  }
+
+  static Future<String?> _fromPathUncached(String command) async {
     try {
       final locator = Platform.isWindows ? 'where' : 'which';
       // Windows 上 CLI 工具常常只有 .cmd shim（npm 全局包），查 .exe 会漏；
@@ -704,4 +721,11 @@ abstract final class _WindowsInstallIndex {
     }
     return value;
   }
+}
+
+final class _PathLookupCacheEntry {
+  const _PathLookupCacheEntry({required this.path, required this.expiresAt});
+
+  final String? path;
+  final DateTime expiresAt;
 }

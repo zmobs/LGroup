@@ -15,6 +15,8 @@ import 'package:path/path.dart' as p;
 
 import 'support/app_catalog_fixture.dart';
 
+bool _detectionWarmed = false;
+
 /// 弹窗里会读本机安装包配置（真实 IO），用有上限的 pump 代替
 /// `pumpAndSettle`，避免真实异步未完成时一直等待。
 Future<void> _settle(WidgetTester tester) async {
@@ -275,6 +277,17 @@ class _AppTestHost {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.runAsync(store.load);
+    // 应用探测会查 PATH 与 Windows 注册表（真实系统进程）；先在真实异步区
+    // 预热整份目录，避免首帧并发探测落在测试假时钟里等待子进程。
+    await tester.runAsync(() async {
+      if (!_detectionWarmed) {
+        final service = AppManagerService(dataDirectory);
+        for (final app in testCatalog()) {
+          await service.detect(app);
+        }
+        _detectionWarmed = true;
+      }
+    });
     await tester.pumpWidget(
       MaterialApp(
         theme: buildAppTheme(Brightness.light),
@@ -287,7 +300,7 @@ class _AppTestHost {
         ),
       ),
     );
-    for (var i = 0; i < 60; i++) {
+    for (var i = 0; i < 80; i++) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 20)),
       );
