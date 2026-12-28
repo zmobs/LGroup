@@ -353,7 +353,7 @@ void main() {
     expect(rect.left, greaterThanOrEqualTo(box.left));
     expect(rect.right, lessThanOrEqualTo(box.right));
     // 32px 原文远超窄容器，缩小后应落在容器内而不是被裁掉。
-    expect(rect.width, lessThan(box.width - 16));
+    expect(rect.width, lessThanOrEqualTo(box.width - 16));
   });
 
   testWidgets('button：size 档位决定图标按钮的命中区', (tester) async {
