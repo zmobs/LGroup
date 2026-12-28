@@ -19,6 +19,12 @@ final Finder _messageList = find.byKey(
 );
 
 void main() {
+  setUpAll(() {
+    // 聊天页测试连接本机假 Worker（真实 loopback WebSocket），
+    // 不能用 flutter_test 默认的 HttpOverrides 假响应。
+    HttpOverrides.global = null;
+  });
+
   testWidgets('回车发送消息', (tester) async {
     final env = await _ChatTestEnv.create(tester);
 
@@ -987,7 +993,7 @@ void main() {
     await _finish(tester);
   });
 
-  testWidgets('主终端从「更多」菜单跳到终端，顶栏不再有设备入口', (tester) async {
+  testWidgets('「更多」菜单不再提供终端跳转、重新连接与断开连接', (tester) async {
     var opened = 0;
     await _ChatTestEnv.create(
       tester,
@@ -1000,19 +1006,11 @@ void main() {
 
     await tester.tap(find.byIcon(Icons.more_vert_rounded));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('终端（实例与配对码）'));
-    await tester.pumpAndSettle();
-
-    expect(opened, 1);
-    await _finish(tester);
-  });
-
-  testWidgets('分身端没有终端跳转入口', (tester) async {
-    await _ChatTestEnv.create(tester, ownerTerminalId: 'term_owner');
-    expect(find.byTooltip('终端与机器人'), findsNothing);
-    await tester.tap(find.byIcon(Icons.more_vert_rounded));
-    await tester.pumpAndSettle();
     expect(find.text('终端（实例与配对码）'), findsNothing);
+    expect(find.text('重新连接'), findsNothing);
+    expect(find.text('断开连接'), findsNothing);
+    expect(opened, 0);
+
     await tester.tapAt(const Offset(5, 5));
     await tester.pumpAndSettle();
     await _finish(tester);
@@ -1643,20 +1641,11 @@ Future<void> _settle(WidgetTester tester, {int rounds = 6}) async {
 
 /// 测试收尾：把提示条动画与 socket 关闭的强制关闭定时器都跑完。
 ///
-/// 断开连接收在头部右上角的「更多」菜单里，这里从菜单点进去断开。
+/// 页面卸载时会释放自建连接（共享连接归首页所有，不在页面里销毁）。
 /// 不做这一步的话，测试框架会在结尾报「Pending timers」。
 Future<void> _finish(WidgetTester tester) async {
   await tester.pump(const Duration(seconds: 5));
   await tester.pumpAndSettle();
-  final more = find.byIcon(Icons.more_vert_rounded);
-  if (more.evaluate().isNotEmpty) {
-    await tester.tap(more);
-    await tester.pumpAndSettle();
-    final disconnect = find.text('断开连接');
-    if (disconnect.evaluate().isNotEmpty) {
-      await tester.tap(disconnect);
-      await tester.pump();
-    }
-  }
+  await tester.pumpWidget(const SizedBox.shrink());
   await tester.pump(const Duration(seconds: 6));
 }

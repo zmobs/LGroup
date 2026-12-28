@@ -1053,19 +1053,6 @@ class _ChatPageState extends State<ChatPage> {
     });
   }
 
-  void _disconnect() {
-    final service = _service;
-    if (service != null) {
-      service.removeListener(_handleServiceChanged);
-      service.dispose();
-    }
-    setState(() {
-      _service = null;
-      _lastMessageCount = 0;
-      _unreadCount = 0;
-    });
-  }
-
   /// 发送当前输入框里的内容。
   void _send() {
     final text = _messageController.text;
@@ -3288,16 +3275,11 @@ class _ChatPageState extends State<ChatPage> {
   Widget _buildHeaderMenu(ChatController service) {
     final readOn = service.credentials.readReceiptsEnabled;
     final deviceBot = _deviceBot(service);
-    final openTerminals = widget.onOpenTerminalPlatforms;
     return PopupMenuButton<String>(
       tooltip: '更多操作',
       icon: const Icon(Icons.more_vert_rounded),
       onSelected: (value) {
-        if (value == 'terminal-platforms') {
-          openTerminals?.call();
-        } else if (value == 'reconnect') {
-          unawaited(service.connect());
-        } else if (value == 'toggle-read') {
+        if (value == 'toggle-read') {
           _toggleReadReceipts(service);
         } else if (value == 'toggle-bot-context') {
           _toggleBotContext(service);
@@ -3305,23 +3287,9 @@ class _ChatPageState extends State<ChatPage> {
           unawaited(_showChatNotifyDialog());
         } else if (value == 'device-bot' && deviceBot != null) {
           unawaited(_editDevicePermissions(deviceBot));
-        } else if (value == 'disconnect') {
-          _disconnect();
         }
       },
       itemBuilder: (context) => [
-        if (openTerminals != null)
-          const PopupMenuItem(
-            value: 'terminal-platforms',
-            child: _MenuAction(
-              icon: Icons.devices_other_outlined,
-              label: '终端（实例与配对码）',
-            ),
-          ),
-        const PopupMenuItem(
-          value: 'reconnect',
-          child: _MenuAction(icon: Icons.refresh_rounded, label: '重新连接'),
-        ),
         PopupMenuItem(
           value: 'toggle-read',
           child: _MenuAction(
@@ -3358,10 +3326,6 @@ class _ChatPageState extends State<ChatPage> {
             icon: Icons.notifications_active_outlined,
             label: '消息提醒',
           ),
-        ),
-        const PopupMenuItem(
-          value: 'disconnect',
-          child: _MenuAction(icon: Icons.logout_rounded, label: '断开连接'),
         ),
       ],
     );
