@@ -1434,6 +1434,7 @@ class _HomeShellState extends State<HomeShell> {
         // 本机在线判定与派发都读这条共享连接：终端页没连云端时本机也会显灰，
         // 所以要把「云端未连接」的原因直接摆在这一页上，而不是让它冒充离线。
         chatService: _chatService,
+        networkSupervisor: _deps.networkSupervisorProvider?.call(),
         account: _account,
         onOpenAccount: _account == null
             ? null

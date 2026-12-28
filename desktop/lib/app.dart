@@ -49,6 +49,7 @@ import 'package:lgroup_app_kit/services/ctl/primary_ctl_service.dart';
 import 'package:lgroup_app_kit/services/ctl/vault_ctl_commands.dart';
 import 'package:lgroup_app_kit/services/vault/vault_ctl_grant_store.dart';
 import 'package:lgroup_app_kit/services/chat/chat_service.dart';
+import 'package:lgroup_app_kit/services/network/network_channel_supervisor.dart';
 import 'package:lgroup_app_kit/services/audio_playback_service.dart';
 import 'package:lgroup_app_kit/services/library_service.dart';
 import 'package:lgroup_app_kit/services/apps/app_catalog_store.dart';
@@ -96,6 +97,7 @@ class LGroupApp extends StatefulWidget {
     this.attentionRules,
     this.attentionDelivery,
     this.chatServiceProvider,
+    this.networkSupervisorProvider,
     this.primaryState,
     this.onRespondPrimaryFollow,
     this.satelliteConsoleBuilder,
@@ -126,6 +128,9 @@ class LGroupApp extends StatefulWidget {
   ///
   /// 不注入时首页退回自己创建旧的两条连接模式，测试与独立宿主可省略。
   final ChatService? Function()? chatServiceProvider;
+
+  /// 组合根持有的内置网络通道统一监督器；为空时终端页不显示网络通道卡片。
+  final NetworkChannelSupervisor? Function()? networkSupervisorProvider;
 
   /// 主终端类别与桌面分身模式状态（来自服务端 `primary.state`）。
   ///
@@ -1049,6 +1054,7 @@ class _LGroupAppState extends State<LGroupApp> {
             appCatalog: _appCatalog,
             accountController: _account,
             chatServiceProvider: widget.chatServiceProvider,
+            networkSupervisorProvider: widget.networkSupervisorProvider,
             themeMode: _themeMode,
             onThemeModeChanged: (mode) => unawaited(_setThemeMode(mode)),
             onRequestUnlock: _requestUnlock,

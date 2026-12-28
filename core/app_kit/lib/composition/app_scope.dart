@@ -16,6 +16,7 @@ import '../services/backup/backup_service.dart';
 import '../services/chat/account_controller.dart';
 import '../services/chat/chat_service.dart';
 import '../services/git_status_service.dart';
+import '../services/network/network_channel_supervisor.dart';
 import '../services/startup_service.dart';
 import '../services/vault/vault_folder_service.dart';
 
@@ -39,6 +40,7 @@ class AppDependencies {
     this.appCatalog,
     this.accountController,
     this.chatServiceProvider,
+    this.networkSupervisorProvider,
     this.onRequestUnlock,
     this.onDataDirectoryChanged,
     this.onPrepareDirectorySwitch,
@@ -83,6 +85,9 @@ class AppDependencies {
   ///
   /// 由组合根注入；为空时首页退回自建连接，供测试 / 无组合根宿主使用。
   final ChatService? Function()? chatServiceProvider;
+
+  /// 内置网络通道统一监督器提供者；由组合根注入，页面只读快照与触发刷新。
+  final NetworkChannelSupervisor? Function()? networkSupervisorProvider;
 
   final Future<bool> Function()? onRequestUnlock;
   final Future<bool> Function(AppPaths paths)? onDataDirectoryChanged;

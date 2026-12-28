@@ -750,6 +750,7 @@ Future<void> _bootstrap(List<String> args) async {
       // 组合根持有唯一的合并云端连接；数据目录切换后 remoteBotAgent 会被替换，
       // 闭包读取最新实例，首页重建时自然拿到新连接。
       chatServiceProvider: () => remoteBotAgent.chatService,
+      networkSupervisorProvider: () => remoteBotAgent.networkSupervisor,
       primaryState: desktopPrimaryState,
       onRespondPrimaryFollow: (accepted) =>
           remoteBotAgent.respondPrimaryFollow(accepted: accepted),
