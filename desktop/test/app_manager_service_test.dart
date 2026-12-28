@@ -237,7 +237,7 @@ void main() {
 
   test('应用目录包含 TRAE CLI，声明官方脚本渠道与只读执行动作', () {
     final app = testCatalog().firstWhere((item) => item.id == 'traecli');
-    expect(app.name, 'TRAE CLI');
+    expect(app.name, 'TRAE CLI（中国版）');
     expect(app.pathCommand, 'traecli');
     expect(app.invokes.map((spec) => spec.id), <String>['traecli.run']);
     final run = app.invokeSpec('traecli.run')!;
@@ -259,6 +259,32 @@ void main() {
     expect(
       app.platforms[AppPlatforms.win64]!.detectPaths,
       contains(r'%LOCALAPPDATA%\Programs\TraeCLI\bin\traecli.cmd'),
+    );
+  });
+
+  test('TRAE 中国版与国际版条目可同时存在且各有独立动作', () {
+    final catalog = testCatalog();
+    final cnCli = catalog.firstWhere((item) => item.id == 'traecli');
+    final intlCli = catalog.firstWhere((item) => item.id == 'traecli_intl');
+    expect(intlCli.name, 'TRAE CLI（国际版）');
+    expect(intlCli.kind, AppKind.smart);
+    expect(intlCli.invokes.map((spec) => spec.id), <String>[
+      'traecli_intl.run',
+    ]);
+    expect(
+      catalog.map((item) => item.id),
+      containsAll(<String>['traecli', 'traecli_intl']),
+    );
+    expect(cnCli.invokes.map((spec) => spec.id), <String>['traecli.run']);
+
+    final cnIde = catalog.firstWhere((item) => item.id == 'trae_ide');
+    final intlIde = catalog.firstWhere((item) => item.id == 'trae_ide_intl');
+    expect(cnIde.name, 'Trae CN（IDE）');
+    expect(intlIde.name, 'Trae 国际版（IDE）');
+    expect(intlIde.launchable, isTrue);
+    expect(
+      intlIde.platforms[AppPlatforms.mac64]!.detectPaths,
+      contains('/Applications/Trae.app'),
     );
   });
 

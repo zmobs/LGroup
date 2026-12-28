@@ -73,6 +73,39 @@ void main() {
     expect(roundTrip.effectiveSurfaces, hasLength(2));
   });
 
+  test('同族不同区域条目并存：region 解析、序列化不丢且不做互斥', () {
+    final cn = _definition(<String, dynamic>{
+      'id': 'traecli',
+      'familyId': 'trae',
+      'region': 'cn',
+      'capabilityPack': 'traecli',
+    });
+    final intl = _definition(<String, dynamic>{
+      'id': 'traecli_intl',
+      'familyId': 'trae',
+      'region': 'intl',
+      'capabilityPack': 'traecli_intl',
+    });
+    expect(cn.region, AppRegion.cn);
+    expect(cn.region.label, '中国版');
+    expect(intl.region, AppRegion.intl);
+    expect(intl.region.label, '国际版');
+    expect(cn.id, isNot(intl.id));
+    expect(cn.effectiveFamilyId, intl.effectiveFamilyId);
+
+    final cnRoundTrip = AppDefinition.tryParse(cn.toJson())!;
+    final intlRoundTrip = AppDefinition.tryParse(intl.toJson())!;
+    expect(cnRoundTrip.region, AppRegion.cn);
+    expect(intlRoundTrip.region, AppRegion.intl);
+    expect(cn.toJson()['region'], 'cn');
+
+    final neutral = _definition(<String, dynamic>{'id': 'plain'});
+    expect(neutral.region, AppRegion.neutral);
+    expect(neutral.toJson().containsKey('region'), isFalse);
+    expect(AppRegion.parse('global'), AppRegion.intl);
+    expect(AppRegion.parse('unknown'), AppRegion.neutral);
+  });
+
   test('内置智能体按 {appDir} 通配取最新版本', () async {
     final root = await Directory.systemTemp.createTemp('app_agent_');
     addTearDown(() async {

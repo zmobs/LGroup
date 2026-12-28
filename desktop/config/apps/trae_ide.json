@@ -47,6 +47,7 @@
   "launch": {},
   "runtimeDefaults": {},
   "familyId": "trae",
+  "region": "cn",
   "surfaces": [
     "gui"
   ]

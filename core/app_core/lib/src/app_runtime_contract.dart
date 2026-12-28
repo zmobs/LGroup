@@ -466,6 +466,44 @@ const List<AppRuntimeContract> kAppRuntimeContracts = <AppRuntimeContract>[
     ],
   ),
   AppRuntimeContract(
+    id: 'traecli_intl',
+    invokes: <AppInvokeSpec>[
+      AppInvokeSpec(
+        id: 'traecli_intl.run',
+        label: '执行 TRAE CLI（国际版）任务',
+        description:
+            '在本机调用 TRAE CLI 国际版 exec 以只读沙箱执行一条受控任务，输出 JSON 结果；'
+            '目录只能由 owner 或协作项目设置，模型不能传路径，未安装时直接返回未安装。',
+        parameters: <String, dynamic>{
+          'type': 'object',
+          'properties': <String, dynamic>{
+            'instruction': <String, dynamic>{
+              'type': 'string',
+              'description': '要执行的任务指令',
+              'minLength': 1,
+              'maxLength': 4000,
+            },
+          },
+          'required': <String>['instruction'],
+          'additionalProperties': false,
+        },
+        argvTemplate: <String>[
+          'exec',
+          '--json',
+          '--sandbox',
+          'read-only',
+          '--ask-for-approval',
+          'never',
+          '--skip-git-repo-check',
+          '{instruction}',
+        ],
+        supportsProjectDirectory: true,
+        timeout: Duration(seconds: 120),
+        maxOutputBytes: 8192,
+      ),
+    ],
+  ),
+  AppRuntimeContract(
     id: 'server_manager',
     invokes: <AppInvokeSpec>[
       AppInvokeSpec(

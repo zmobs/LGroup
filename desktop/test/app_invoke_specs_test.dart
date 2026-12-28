@@ -181,6 +181,7 @@ void main() {
         'qodercn.run',
         'workbuddy.run',
         'traecli.run',
+        'traecli_intl.run',
       });
       // 目录只能由执行端按主题 projectId 解析，模型参数永远不能带路径。
       for (final spec in allSpecs()) {

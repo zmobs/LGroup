@@ -1,0 +1,36 @@
+{
+  "id": "traecli_intl",
+  "version": "1.0.0",
+  "name": "TRAE CLI（国际版）",
+  "icon": "https://lf16-web-neutral.traecdn.ai/obj/trae-ai-static/trae_website/favicon.png",
+  "description": "字节 TRAE 国际版的命令行编码智能体；支持交互与 exec 非交互模式，作为独立智能应用与 TRAE CLI（中国版）并存。",
+  "instructions": "## 安装\n\n- 国际版命令行目前没有公开的独立安装脚本；请以 TRAE 国际版官网（https://www.trae.ai/download）为准。\n- 安装后如果自动检测没有命中，请在应用详情的运行选项里指定国际版 CLI 的可执行文件路径。\n\n## 使用\n\n- `traecli_intl.run` 以 `exec --json --sandbox read-only` 执行受控任务，只接受任务指令；不能传路径或任意开关。\n- 工作目录只能由本机 owner 或协作工程设置，执行前会做权限确认。",
+  "source": "builtin",
+  "kind": "smart",
+  "license": "Proprietary",
+  "licenseUrl": "",
+  "upstream": "",
+  "dependencies": [],
+  "artifacts": [],
+  "detect": {
+    "windows": {
+      "paths": [],
+      "pathCommand": ""
+    },
+    "macos": {
+      "paths": [],
+      "pathCommand": ""
+    }
+  },
+  "installChannels": [],
+  "launchable": false,
+  "managedInstall": false,
+  "capabilityPack": "traecli_intl",
+  "launch": {},
+  "runtimeDefaults": {},
+  "familyId": "trae",
+  "region": "intl",
+  "surfaces": [
+    "cli"
+  ]
+}

@@ -69,6 +69,37 @@ enum AppKind {
       : AppKind.ordinary;
 }
 
+/// 应用所属区域版本。
+///
+/// 同一产品的不同区域版本是独立应用条目（独立 id、能力包与检测路径），用
+/// [AppDefinition.familyId] 归入同一产品族；区域版本之间不做互斥，允许同时存在。
+enum AppRegion {
+  neutral,
+  cn,
+  intl;
+
+  String get wireName => switch (this) {
+    AppRegion.neutral => '',
+    AppRegion.cn => 'cn',
+    AppRegion.intl => 'intl',
+  };
+
+  /// 界面与文档使用的区域标签；neutral 不带标签。
+  String get label => switch (this) {
+    AppRegion.neutral => '',
+    AppRegion.cn => '中国版',
+    AppRegion.intl => '国际版',
+  };
+
+  static AppRegion parse(Object? raw) {
+    return switch (raw is String ? raw.trim().toLowerCase() : '') {
+      'cn' => AppRegion.cn,
+      'intl' || 'global' => AppRegion.intl,
+      _ => AppRegion.neutral,
+    };
+  }
+}
+
 /// 应用对外暴露的能力面。
 ///
 /// 同一个产品可以同时有桌面端（gui）和命令行智能体（cli）：
@@ -956,6 +987,7 @@ class AppDefinition {
     this.surfaces = const <AppSurface>[],
     this.agents = const <AppAgentBinding>[],
     this.familyId = '',
+    this.region = AppRegion.neutral,
   });
 
   /// 大版本进 id：`jdk21` / `jadx`，两个独立应用。
@@ -1020,8 +1052,12 @@ class AppDefinition {
   /// 应用绑定的智能体入口；空列表时按旧 `capabilityPack` 合成一个独立入口。
   final List<AppAgentBinding> agents;
 
-  /// 产品族 id：分离型产品（IDE + CLI）用同一个 familyId 关联。
+  /// 产品族 id：同一产品的多个条目（IDE + CLI、中国版 / 国际版）归到同一个
+  /// familyId；它只是归属标识，不表示互斥，同族条目可以同时存在。
   final String familyId;
+
+  /// 区域版本：neutral 表示不区分；cn / intl 用于共存的中国版、国际版条目。
+  final AppRegion region;
 
   String get key => '$id@$version';
 
@@ -1153,6 +1189,7 @@ class AppDefinition {
       for (final agent in agents) agent.toJson(),
     ],
     'familyId': familyId,
+    if (region != AppRegion.neutral) 'region': region.wireName,
   };
 
   static AppDefinition? tryParse(Object? raw) {
@@ -1256,6 +1293,7 @@ class AppDefinition {
             ]
           : const <AppAgentBinding>[],
       familyId: familyId is String ? familyId.trim() : '',
+      region: AppRegion.parse(map['region']),
     );
   }
 }

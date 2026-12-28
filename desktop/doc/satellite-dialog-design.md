@@ -342,7 +342,7 @@ CREATE INDEX IF NOT EXISTS idx_worker_proxies_user ON worker_proxies(user_id);
 - 共享层：`packages/chat_core/lib/src/chat_models.dart`（`ChatTopic.dialogMode/instanceId/run`、phase 常量）、`chat_session.dart`（进度卡/取消/topic 级上下文）
 - 应用层：`packages/app_core/lib/src/{app_definition,app_catalog_client,app_catalog_view,managed_app,app_invoke_spec,app_invoker,app_invoke_reply}.dart`（`kind`、`streaming`、`Process.start`）
 - 主终端 UI：`lib/screens/chat_page.dart`（改名、大厅视图、实例树、会话视图）、`lib/screens/user_rooms_page.dart`（仅若共用文案）、`packages/app_kit/lib/core/nav_sections.dart`
-- 配置/生成物：`config/apps/opencode.json`、`config/apps/workbuddy.json`、`config/apps/traecli.json`、`config/apps/qodercn.json`（`kind: "smart"`）、`assets/apps/snapshot.json`、`doc/capabilities.*`、`doc/ui-conventions.md`
+- 配置/生成物：`config/apps/opencode.json`、`config/apps/workbuddy.json`、`config/apps/traecli.json`、`config/apps/traecli_intl.json`、`config/apps/qodercn.json`（`kind: "smart"`）、`assets/apps/snapshot.json`、`doc/capabilities.*`、`doc/ui-conventions.md`。`familyId` 只做产品族归属，不互斥；同一产品的区域版本用 `region`（`cn` / `intl`）+ 独立 id / 能力包 / 检测路径并存（如 `traecli` 与 `traecli_intl`、`trae_ide` 与 `trae_ide_intl`）。
 - 文档：本文、`doc/satellite-dialog-naming-review.md`（已定稿）、`doc/remote-app-session-design.md`（标注补充关系）
 
 ---
