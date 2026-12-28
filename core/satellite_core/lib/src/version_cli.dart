@@ -514,9 +514,16 @@ void _renderNetworkHuman(
               .map((entry) => '${entry.key}=${entry.value}')
               .join(', ')
         : '';
+    final statsRaw = channel['stats'];
+    final stats = statsRaw is Map ? statsRaw : null;
+    final statsText = stats == null
+        ? ''
+        : ' 切换=${stats['stateChanges'] ?? 0}'
+              ' 错误=${stats['errorTransitions'] ?? 0}';
     out.writeln(
       '  $id ($kind) 状态=$state'
       '${error.isEmpty ? '' : ' 错误=$error'}'
+      '$statsText'
       '${activity is String && activity.isNotEmpty ? ' 最后活动=$activity' : ''}'
       '${details.isEmpty ? '' : ' [$details]'}',
     );

@@ -95,6 +95,8 @@ void main() {
       supervisor.snapshotOf('lan-direct')?.state,
       NetworkChannelState.error,
     );
+    expect(supervisor.statsOf('lan-direct').stateChanges, 1);
+    expect(supervisor.statsOf('lan-direct').errorTransitions, 1);
     expect(notifications, greaterThan(0));
 
     final beforeNotify = notifications;

@@ -53,6 +53,36 @@ class NetworkChannelSnapshot {
   };
 }
 
+/// 单条通道自监督器创建以来的状态统计（用于诊断/CLI，不参与连接判定）。
+class NetworkChannelStats {
+  const NetworkChannelStats({
+    this.stateChanges = 0,
+    this.errorTransitions = 0,
+    this.lastTransitionAt,
+    this.lastReadyAt,
+  });
+
+  final int stateChanges;
+  final int errorTransitions;
+  final DateTime? lastTransitionAt;
+  final DateTime? lastReadyAt;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'stateChanges': stateChanges,
+    'errorTransitions': errorTransitions,
+    if (lastTransitionAt != null)
+      'lastTransitionAt': lastTransitionAt!.toIso8601String(),
+    if (lastReadyAt != null) 'lastReadyAt': lastReadyAt!.toIso8601String(),
+  };
+}
+
+class _MutableChannelStats {
+  int stateChanges = 0;
+  int errorTransitions = 0;
+  DateTime? lastTransitionAt;
+  DateTime? lastReadyAt;
+}
+
 /// 统一监督器管理的通道接口：只统一生命周期、刷新与诊断，不统一传输实现。
 abstract class ManagedNetworkChannel {
   String get id;
@@ -229,6 +259,8 @@ class NetworkChannelSupervisor extends ChangeNotifier {
 
   final Map<String, NetworkChannelSnapshot> _snapshots =
       <String, NetworkChannelSnapshot>{};
+  final Map<String, _MutableChannelStats> _stats =
+      <String, _MutableChannelStats>{};
   Future<void> _writeChain = Future<void>.value();
   Timer? _pollTimer;
   Timer? _interfaceTimer;
@@ -254,12 +286,31 @@ class NetworkChannelSupervisor extends ChangeNotifier {
 
   NetworkChannelSnapshot? snapshotOf(String id) => _snapshots[id];
 
+  NetworkChannelStats statsOf(String id) {
+    final stats = _stats[id];
+    if (stats == null) {
+      return const NetworkChannelStats();
+    }
+    return NetworkChannelStats(
+      stateChanges: stats.stateChanges,
+      errorTransitions: stats.errorTransitions,
+      lastTransitionAt: stats.lastTransitionAt,
+      lastReadyAt: stats.lastReadyAt,
+    );
+  }
+
   /// 诊断文件同构载荷：`<数据目录>/network/status.json`。
   Map<String, Object?> toJson() => <String, Object?>{
     'version': 1,
     'alive': _started,
     'updatedAt': DateTime.now().toIso8601String(),
-    'channels': <Object?>[for (final snapshot in snapshots) snapshot.toJson()],
+    'channels': <Object?>[
+      for (final snapshot in snapshots)
+        <String, Object?>{
+          ...snapshot.toJson(),
+          'stats': statsOf(snapshot.id).toJson(),
+        },
+    ],
   };
 
   Future<void> start() async {
@@ -267,6 +318,7 @@ class NetworkChannelSupervisor extends ChangeNotifier {
       return;
     }
     _started = true;
+    _stats.clear();
     AppLogger.instance.info(
       'NetSupervisor',
       '启动网络通道监督：${_channels.map((channel) => channel.id).join('、')}',
@@ -486,6 +538,7 @@ class NetworkChannelSupervisor extends ChangeNotifier {
   }
 
   void _logTransitions(Map<String, NetworkChannelSnapshot> next) {
+    final now = DateTime.now();
     for (final channel in _channels) {
       final current = next[channel.id];
       if (current == null) {
@@ -494,6 +547,21 @@ class NetworkChannelSupervisor extends ChangeNotifier {
       final previous = _snapshots[channel.id];
       final stateChanged = previous?.state != current.state;
       final errorChanged = previous?.lastError != current.lastError;
+      final stats = _stats.putIfAbsent(
+        channel.id,
+        () => _MutableChannelStats(),
+      );
+      if (stateChanged && previous != null) {
+        stats.stateChanges++;
+        stats.lastTransitionAt = now;
+        if (current.state == NetworkChannelState.error) {
+          stats.errorTransitions++;
+        }
+      }
+      if (current.state == NetworkChannelState.ready &&
+          previous?.state != NetworkChannelState.ready) {
+        stats.lastReadyAt = now;
+      }
       if (!stateChanged && !errorChanged) {
         continue;
       }
