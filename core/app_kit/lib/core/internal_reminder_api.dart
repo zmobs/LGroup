@@ -45,6 +45,16 @@ class InternalReminderNotice {
 abstract interface class InternalReminderApi {
   /// 投递一条通知，返回是否新写入（同 id 已存在时返回 false）。
   Future<bool> postNotice(InternalReminderNotice notice);
+
+  /// 同步某一来源的「活跃待确认通知」集合：
+  /// - [active] 里新增的条目静默写入（不弹横幅/提示音），出现在提醒中心待确认；
+  /// - 该来源下已不在 [active] 里的未完成通知自动标记完成。
+  ///
+  /// 适合「随着外部状态变化而出现/消失」的待确认项（例如权限确认卡）。
+  Future<void> syncNotices({
+    required String source,
+    required Map<String, InternalReminderNotice> active,
+  });
 }
 
 /// 内部提醒 API 的进程级入口：组合根在启动时绑定实现，

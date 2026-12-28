@@ -112,6 +112,7 @@ class RemoteBotAgent {
     this.checkInterval = const Duration(seconds: 15),
     this.totalBudget = const Duration(minutes: 15),
     this.agentRunBudget = const Duration(minutes: 65),
+    this.confirmTimeout = const Duration(minutes: 9),
     this.onPrimaryStateChanged,
 
     /// 合并连接上的「新消息到达」回调（消息提醒用）。
@@ -235,8 +236,11 @@ class RemoteBotAgent {
   /// 等待终端点「确认/拒绝」的上限。
   ///
   /// 与服务端写确认卡有效期（10 分钟）对齐并留 1 分钟余量：以前只等 100 秒，
-  /// 用户在手机上把卡片点开就已经过期，服务端静默丢弃、这里按拒绝收尾。
-  static const Duration _confirmTimeout = Duration(minutes: 9);
+  /// 用户在手机上把卡片点开就已经过时，服务端静默丢弃、这里按拒绝收尾。
+  ///
+  /// 结构化任务超过这个时间仍无答复会转「待确认」暂停，等主终端上线确认后
+  /// 再继续执行；其它路径（多步执行 / 自然语言工具）按超时拒绝处理。
+  final Duration confirmTimeout;
 
   /// 等待一次握手落定的上限：比建连超时（15s）留出余量，确保超时失败也落定后再刷新。
   static const Duration _settleTimeout = Duration(seconds: 20);
@@ -255,6 +259,9 @@ class RemoteBotAgent {
   Future<void> _queue = Future<void>.value();
   bool _started = false;
   bool _stopped = false;
+
+  /// 上一次观察到的连接态：用于在断线重连时补发仍在等待的确认请求。
+  bool _serviceConnected = false;
   bool _ticking = false;
   Completer<void>? _tickDone;
   bool _registrationRefreshing = false;
@@ -267,6 +274,20 @@ class RemoteBotAgent {
   /// 同一批写操作的上下文，确认通过后用于记录临时授权。
   final Map<String, BotWriteConfirmation> _pendingConfirmDetails =
       <String, BotWriteConfirmation>{};
+
+  /// 主终端长时间未答复时暂停的结构化任务：confirmId → 现场（落盘可恢复）。
+  final Map<String, _PausedConfirmTask> _pausedConfirmTasks =
+      <String, _PausedConfirmTask>{};
+
+  /// 已通过确认恢复执行时一次性跳过原写确认（key: taskId + '\u0000' + actionId）。
+  final Set<String> _approvedConfirmBypass = <String>{};
+
+  /// 确认结果先于暂停记录到达时暂存，待记录落下后立即恢复/失败。
+  final Map<String, (bool, String)> _earlyConfirmResults =
+      <String, (bool, String)>{};
+
+  /// 暂停任务落盘串行化，避免并发写覆盖。
+  Future<void> _pausedConfirmPersistChain = Future<void>.value();
 
   /// 本机应用状态快照：启动时采集一次，随设备档案上报给主终端展示。
   ///
@@ -411,6 +432,7 @@ class RemoteBotAgent {
     }
     _started = true;
     await _loadFinishedTaskReplies();
+    await _loadPausedConfirmTasks();
     unawaited(skills.load());
     await _refreshAppStatuses();
     await _loadTerminalWriteKey();
@@ -445,6 +467,8 @@ class RemoteBotAgent {
     await stopDelegatedExecution();
     final service = _service;
     _service = null;
+    service?.removeListener(_handleServiceConnectionChanged);
+    _serviceConnected = false;
     for (final completer in _pendingConfirms.values) {
       if (!completer.isCompleted) {
         completer.complete(false);
@@ -456,6 +480,10 @@ class RemoteBotAgent {
     // 先让排队的落盘写完再清内存，否则最后那次写会把文件覆盖成空表。
     await _finishedReplyPersistChain;
     _finishedTaskReplies.clear();
+    await _pausedConfirmPersistChain;
+    _pausedConfirmTasks.clear();
+    _approvedConfirmBypass.clear();
+    _earlyConfirmResults.clear();
     if (service != null) {
       final coordinator = _lanCoordinator;
       _lanCoordinator = null;
@@ -1014,6 +1042,7 @@ class RemoteBotAgent {
     service.onBotTask = _enqueueTask;
     service.onBotTaskCancel = _handleRemoteCancel;
     service.onBotConfirmResult = _handleConfirmResult;
+    service.addListener(_handleServiceConnectionChanged);
     service.onBotParse = _handleBotParse;
     service.onPrimaryStateChanged = _handlePrimaryStateChanged;
     service.onIncomingMessage = (message) {
@@ -1647,6 +1676,14 @@ class RemoteBotAgent {
     if (task != null) {
       _record(task, status: AgentTaskStatus.canceled, note: '已取消');
     }
+    final pausedBefore = _pausedConfirmTasks.length;
+    _pausedConfirmTasks.removeWhere((_, item) => item.task.taskId == taskId);
+    if (_pausedConfirmTasks.length != pausedBefore) {
+      _schedulePersistPausedConfirmTasks();
+    }
+    _approvedConfirmBypass.removeWhere(
+      (key) => key.startsWith('$taskId\u0000'),
+    );
     AppLogger.instance.info('RemoteBot', '任务被触发者取消：$taskId');
   }
 
@@ -2023,7 +2060,8 @@ class RemoteBotAgent {
               approval: task.approval,
             )
             ? (BotWriteConfirmation _) async => true
-            : _requestWriteConfirm,
+            : (confirmation) =>
+                  _requestWriteConfirm(confirmation, deferrable: true),
       );
       final result = await runtime
           .execute(
@@ -2099,6 +2137,23 @@ class RemoteBotAgent {
         '结构化任务完成：${task.taskId}（$actionId），耗时 '
             '${DateTime.now().difference(startedAt).inMilliseconds}ms',
       );
+    } on _WriteConfirmDeferred catch (deferred) {
+      _rememberPausedConfirmTask(
+        task,
+        deferred.confirmId,
+        deferred.confirmation,
+        retryable: retryable,
+      );
+      _reportStatus(
+        service,
+        task,
+        status: 'progress',
+        note: '等待主终端确认：${deferred.confirmation.actionLabel}',
+      );
+      AppLogger.instance.info(
+        'RemoteBot',
+        '结构化任务转待确认：${task.taskId}（${deferred.confirmation.actionLabel}）',
+      );
     } on TimeoutException {
       _reportStatus(
         service,
@@ -2139,7 +2194,23 @@ class RemoteBotAgent {
   /// 写操作确认：在终端聊天室发一张确认卡片，挂起等任意终端点按钮。
   ///
   /// 本机只负责发起和等待；谁点都一样（单人多终端场景），结果由服务端转发回来。
-  Future<bool> _requestWriteConfirm(BotWriteConfirmation confirmation) async {
+  ///
+  /// [deferrable] 为 true（结构化任务）时，等待超时不再直接拒绝，而是抛出
+  /// [_WriteConfirmDeferred] 让任务转「待确认」暂停，等主终端上线确认（含重连/
+  /// 重启补发）后再继续执行。
+  Future<bool> _requestWriteConfirm(
+    BotWriteConfirmation confirmation, {
+    bool deferrable = false,
+  }) async {
+    // 已通过原确认恢复执行：本次动作不再重复弹卡。
+    final bypassKey = '${confirmation.taskId}\u0000${confirmation.actionId}';
+    if (_approvedConfirmBypass.remove(bypassKey)) {
+      AppLogger.instance.info(
+        'RemoteBot',
+        '使用已通过的确认恢复执行：${confirmation.actionId}',
+      );
+      return true;
+    }
     // 远程应用会话首次确认后，本任务 + 本动作在 10 分钟内免确认；关机/重启这类
     // 不可撤销的动作例外，仍然每次都问。
     if (!BotWritePolicy.everyTimeConfirmActionIds.contains(
@@ -2188,8 +2259,13 @@ class RemoteBotAgent {
     );
     try {
       final approved = await completer.future.timeout(
-        _confirmTimeout,
-        onTimeout: () => false,
+        confirmTimeout,
+        onTimeout: () {
+          if (deferrable) {
+            throw _WriteConfirmDeferred(confirmId, confirmation);
+          }
+          return false;
+        },
       );
       AppLogger.instance.info(
         'RemoteBot',
@@ -2202,14 +2278,86 @@ class RemoteBotAgent {
     }
   }
 
+  /// 连接态变化：断线重连后补发仍在等待的写确认请求。
+  ///
+  /// 请求帧可能在 socket 抖动的瞬间丢失，服务端没建起确认卡；用同一个
+  /// `confirmId` 重发，服务端按消息 id 幂等忽略已存在的卡。
+  void _handleServiceConnectionChanged() {
+    final service = _service;
+    if (service == null) {
+      return;
+    }
+    final connected = service.isConnected;
+    final reconnected = connected && !_serviceConnected;
+    _serviceConnected = connected;
+    if (!reconnected ||
+        (_pendingConfirms.isEmpty && _pausedConfirmTasks.isEmpty)) {
+      return;
+    }
+    var resent = 0;
+    for (final entry in _pendingConfirmDetails.entries) {
+      if (!_pendingConfirms.containsKey(entry.key)) {
+        continue;
+      }
+      final confirmation = entry.value;
+      service.sendBotConfirmRequest(
+        confirmId: entry.key,
+        botId: confirmation.botId,
+        taskId: confirmation.taskId,
+        actionLabel: confirmation.actionLabel,
+        target: confirmation.target,
+        requesterId: confirmation.requesterId,
+        requesterName: confirmation.requesterName,
+      );
+      resent++;
+    }
+    // 暂停等待确认的任务：重连/重启后按原 confirmId 补发请求（服务端幂等）。
+    for (final entry in _pausedConfirmTasks.entries) {
+      final confirmation = entry.value.confirmation;
+      service.sendBotConfirmRequest(
+        confirmId: entry.key,
+        botId: confirmation.botId,
+        taskId: confirmation.taskId,
+        actionLabel: confirmation.actionLabel,
+        target: confirmation.target,
+        requesterId: confirmation.requesterId,
+        requesterName: confirmation.requesterName,
+      );
+      resent++;
+    }
+    if (resent > 0) {
+      AppLogger.instance.info('RemoteBot', '重连后补发 $resent 条待确认请求');
+    }
+  }
+
   void _handleConfirmResult(
     String confirmId,
     bool approved,
     String responderName,
   ) {
+    // 暂停等待确认的任务：恢复或明确失败，不再依赖内存里的 completer。
+    final paused = _pausedConfirmTasks.remove(confirmId);
+    if (paused != null) {
+      _schedulePersistPausedConfirmTasks();
+      unawaited(
+        _resumePausedConfirmTask(
+          confirmId,
+          paused,
+          approved: approved,
+          responderName: responderName,
+        ),
+      );
+    }
     final completer = _pendingConfirms.remove(confirmId);
     final details = _pendingConfirmDetails.remove(confirmId);
     if (completer == null || completer.isCompleted) {
+      if (paused == null && completer == null && confirmId.isNotEmpty) {
+        // 可能刚好处于「等待超时 → 暂停记录」之间的竞态窗口，暂存结果。
+        if (_earlyConfirmResults.length >= 50) {
+          _earlyConfirmResults.remove(_earlyConfirmResults.keys.first);
+        }
+        _earlyConfirmResults[confirmId] = (approved, responderName);
+      }
       return;
     }
     if (approved && details != null) {
@@ -2235,6 +2383,206 @@ class RemoteBotAgent {
           'by ${responderName.isEmpty ? 'terminal' : responderName}',
     );
     completer.complete(approved);
+  }
+
+  void _rememberPausedConfirmTask(
+    RemoteBotTask task,
+    String confirmId,
+    BotWriteConfirmation confirmation, {
+    required bool retryable,
+  }) {
+    if (confirmId.isEmpty) {
+      return;
+    }
+    final paused = _PausedConfirmTask(
+      task: task,
+      confirmation: confirmation,
+      retryable: retryable,
+      at: DateTime.now().millisecondsSinceEpoch,
+    );
+    final early = _earlyConfirmResults.remove(confirmId);
+    if (early != null) {
+      // 结果在暂停记录落盘前就到了：直接按终态处理，不再留下暂停记录。
+      unawaited(
+        _resumePausedConfirmTask(
+          confirmId,
+          paused,
+          approved: early.$1,
+          responderName: early.$2,
+        ),
+      );
+      return;
+    }
+    _pausedConfirmTasks[confirmId] = paused;
+    _schedulePersistPausedConfirmTasks();
+  }
+
+  Future<void> _resumePausedConfirmTask(
+    String confirmId,
+    _PausedConfirmTask paused, {
+    required bool approved,
+    required String responderName,
+  }) async {
+    final service = _service;
+    final task = paused.task;
+    if (approved) {
+      if (!BotWritePolicy.everyTimeConfirmActionIds.contains(
+        paused.confirmation.actionId,
+      )) {
+        await _writePolicy.recordApproval(
+          requesterId: paused.confirmation.requesterId,
+          actionId: paused.confirmation.actionId,
+        );
+        if (paused.confirmation.topicId.isNotEmpty) {
+          await _writePolicy.recordComplexGrant(
+            topicId: paused.confirmation.topicId,
+            actionId: paused.confirmation.actionId,
+          );
+        }
+      }
+      _approvedConfirmBypass.add(
+        '${task.taskId}\u0000${paused.confirmation.actionId}',
+      );
+      AppLogger.instance.info(
+        'RemoteBot',
+        '待确认任务已获批准，恢复执行：${task.taskId}'
+            '${responderName.trim().isEmpty ? '' : '（$responderName）'}',
+      );
+      _enqueueTask(task);
+      return;
+    }
+    final note = responderName.trim().isEmpty
+        ? '主终端未批准或确认已过期，操作没有执行'
+        : '$responderName 拒绝了操作，未执行';
+    if (service != null) {
+      _reportStatus(
+        service,
+        task,
+        status: 'failed',
+        note: note,
+        retryable: paused.retryable,
+      );
+    }
+    AppLogger.instance.info('RemoteBot', '待确认任务未通过：${task.taskId}：$note');
+  }
+
+  Future<void> _loadPausedConfirmTasks() async {
+    try {
+      final file = _pausedConfirmsFile;
+      if (!await file.exists()) {
+        return;
+      }
+      final decoded = jsonDecode(await file.readAsString());
+      if (decoded is! Map) {
+        return;
+      }
+      final cutoff = DateTime.now()
+          .subtract(const Duration(hours: 24))
+          .millisecondsSinceEpoch;
+      var loaded = 0;
+      decoded.forEach((key, value) {
+        if (value is! Map) {
+          return;
+        }
+        final at = (value['at'] as num?)?.toInt() ?? 0;
+        if (at < cutoff) {
+          return;
+        }
+        final task = RemoteBotTask.tryParse(value['task']);
+        if (task == null) {
+          return;
+        }
+        final raw = value['confirmation'];
+        final c = raw is Map ? Map<String, dynamic>.from(raw) : null;
+        if (c == null) {
+          return;
+        }
+        _pausedConfirmTasks['$key'] = _PausedConfirmTask(
+          task: task,
+          confirmation: BotWriteConfirmation(
+            actionLabel: '${c['actionLabel'] ?? ''}',
+            actionId: '${c['actionId'] ?? ''}',
+            target: '${c['target'] ?? ''}',
+            requesterId: '${c['requesterId'] ?? ''}',
+            requesterName: '${c['requesterName'] ?? ''}',
+            taskId: '${c['taskId'] ?? ''}',
+            botId: '${c['botId'] ?? ''}',
+            topicId: '${c['topicId'] ?? ''}',
+          ),
+          retryable: value['retryable'] == true,
+          at: at,
+        );
+        loaded += 1;
+      });
+      if (loaded > 0) {
+        AppLogger.instance.info('RemoteBot', '已恢复 $loaded 条待确认任务');
+      }
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'RemoteBot',
+        '读取待确认任务失败，按空缓存继续',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  File get _pausedConfirmsFile =>
+      File(p.join(_dataDirectory.path, 'chat', 'paused_confirm_tasks.json'));
+
+  void _schedulePersistPausedConfirmTasks() {
+    _pausedConfirmPersistChain = _pausedConfirmPersistChain.then(
+      (_) => _persistPausedConfirmTasks(),
+    );
+  }
+
+  Future<void> _persistPausedConfirmTasks() async {
+    try {
+      final file = _pausedConfirmsFile;
+      await file.parent.create(recursive: true);
+      final data = <String, Object?>{};
+      _pausedConfirmTasks.forEach((key, entry) {
+        final c = entry.confirmation;
+        final task = entry.task;
+        data[key] = <String, Object?>{
+          'at': entry.at,
+          'retryable': entry.retryable,
+          'confirmation': <String, Object?>{
+            'actionLabel': c.actionLabel,
+            'actionId': c.actionId,
+            'target': c.target,
+            'requesterId': c.requesterId,
+            'requesterName': c.requesterName,
+            'taskId': c.taskId,
+            'botId': c.botId,
+            'topicId': c.topicId,
+          },
+          'task': <String, Object?>{
+            'taskId': task.taskId,
+            'botId': task.botId,
+            'instruction': task.instruction,
+            'requesterId': task.requesterId,
+            'triggerMessageId': task.triggerMessageId,
+            'topicId': task.topicId,
+            'projectId': task.projectId,
+            'sessionId': task.sessionId,
+            'actionId': task.actionId,
+            'args': task.args,
+            'script': task.script,
+            'context': task.context,
+            'approval': task.approval,
+          },
+        };
+      });
+      await file.writeAsString(jsonEncode(data));
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'RemoteBot',
+        '写入待确认任务失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
   }
 
   ChatBotDef? _findBot(ChatService service, String botId) {
@@ -2757,6 +3105,32 @@ class _DeviceActionTool implements BotTool {
 /// 多步执行因控制权切换中止（不是业务失败，但必须回中止终态收敛进度卡）。
 class _AgentRunAborted implements Exception {
   const _AgentRunAborted();
+}
+
+/// 结构化任务等待写操作确认超时：主终端可能离线，任务转「待确认」暂停。
+class _WriteConfirmDeferred implements Exception {
+  const _WriteConfirmDeferred(this.confirmId, this.confirmation);
+
+  final String confirmId;
+  final BotWriteConfirmation confirmation;
+
+  @override
+  String toString() => '等待主终端确认：${confirmation.actionLabel}';
+}
+
+/// 暂停等待确认的结构化任务现场（落盘可跨重启恢复）。
+class _PausedConfirmTask {
+  const _PausedConfirmTask({
+    required this.task,
+    required this.confirmation,
+    required this.retryable,
+    required this.at,
+  });
+
+  final RemoteBotTask task;
+  final BotWriteConfirmation confirmation;
+  final bool retryable;
+  final int at;
 }
 
 /// 内核快照里没有、控制台要展示的字段。

@@ -450,6 +450,134 @@ class ReminderService extends ChangeNotifier implements InternalReminderApi {
     }
   }
 
+  /// 同步某一来源的活跃待确认通知：新增静默写入，消失的标记完成。
+  @override
+  Future<void> syncNotices({
+    required String source,
+    required Map<String, InternalReminderNotice> active,
+  }) {
+    final normalizedSource = _truncate(
+      source.trim().isEmpty ? 'manual' : source.trim(),
+      ReminderLimits.sourceMaxLength,
+    );
+    final snapshot = Map<String, InternalReminderNotice>.of(active);
+    final task = _refreshQueue.then(
+      (_) => _syncNoticesNow(normalizedSource, snapshot),
+    );
+    _refreshQueue = task.then<void>((_) {}, onError: (Object _) {});
+    return task;
+  }
+
+  Future<void> _syncNoticesNow(
+    String source,
+    Map<String, InternalReminderNotice> active,
+  ) async {
+    final now = _clock();
+    final all = await _repository.loadAll();
+    final result = <DiaryReminder>[...all];
+    final byId = <String, DiaryReminder>{for (final item in all) item.id: item};
+    var changed = false;
+    for (final entry in active.entries) {
+      final rawId = entry.key.trim();
+      if (rawId.isEmpty) {
+        continue;
+      }
+      final id = rawId.length > ReminderLimits.idMaxLength ? _newId() : rawId;
+      final notice = entry.value;
+      final title = _truncate(
+        notice.title.trim(),
+        ReminderLimits.titleMaxLength,
+      );
+      if (title.isEmpty) {
+        continue;
+      }
+      final existing = byId[id];
+      if (existing == null) {
+        final rawUrl = notice.url?.trim() ?? '';
+        final reminder = DiaryReminder(
+          id: id,
+          scheduledAt: now,
+          message: title,
+          createdAt: now,
+          kind: ReminderKind.notice,
+          source: source,
+          body: _truncate(notice.body.trim(), ReminderLimits.bodyMaxLength),
+          url: rawUrl.isEmpty ? null : rawUrl,
+          severity: notice.severity,
+          delivery: notice.delivery,
+        );
+        try {
+          await _repository.insert(reminder);
+          result.add(reminder);
+          byId[id] = reminder;
+          changed = true;
+        } on Object catch (error, stackTrace) {
+          AppLogger.instance.error(
+            'DiaryReminder',
+            '同步内部状态通知失败：$title',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }
+        continue;
+      }
+      if (existing.isDone) {
+        // 状态仍然活跃但用户在提醒中心点了完成：恢复为待确认。
+        final reopened = existing.copyWith(
+          status: DiaryReminder.statusPending,
+          clearCompletedAt: true,
+          clearNotifiedAt: true,
+        );
+        try {
+          await _repository.update(reopened);
+          final index = result.indexWhere((item) => item.id == id);
+          if (index >= 0) {
+            result[index] = reopened;
+          }
+          byId[id] = reopened;
+          changed = true;
+        } on Object catch (error, stackTrace) {
+          AppLogger.instance.error(
+            'DiaryReminder',
+            '恢复内部状态通知失败：$title',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }
+      }
+    }
+    final activeIds = active.keys.map((key) => key.trim()).toSet();
+    for (var index = 0; index < result.length; index++) {
+      final reminder = result[index];
+      if (reminder.source != source ||
+          reminder.kind != ReminderKind.notice ||
+          reminder.isDone ||
+          activeIds.contains(reminder.id)) {
+        continue;
+      }
+      final done = reminder.copyWith(
+        status: DiaryReminder.statusDone,
+        completedAt: now,
+        notifiedAt: reminder.notifiedAt ?? now,
+      );
+      try {
+        await _repository.update(done);
+        result[index] = done;
+        changed = true;
+      } on Object catch (error, stackTrace) {
+        AppLogger.instance.error(
+          'DiaryReminder',
+          '收尾内部状态通知失败：${reminder.message}',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }
+    if (changed) {
+      await _applyReminders(result, announce: false);
+    }
+  }
+
   static String _truncate(String value, int maxLength) {
     if (value.length <= maxLength) {
       return value;
@@ -1054,12 +1182,15 @@ class ReminderService extends ChangeNotifier implements InternalReminderApi {
   Future<void> _applyReminders(
     List<DiaryReminder> reminders, {
     bool syncSchedules = true,
+    bool announce = true,
   }) async {
     await _pruneFiredState(reminders);
     final sorted = <DiaryReminder>[...reminders]
       ..sort((a, b) => a.scheduledAt.compareTo(b.scheduledAt));
     _reminders = List.unmodifiable(sorted);
-    _announceNewNotices();
+    if (announce) {
+      _announceNewNotices();
+    }
     if (syncSchedules) {
       _syncSchedules();
     }

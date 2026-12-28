@@ -73,6 +73,12 @@ abstract final class ReminderSourceCatalog {
           icon: Icons.widgets_outlined,
           group: ReminderSourceGroup.builtin,
         ),
+        'approval': ReminderSourceInfo(
+          id: 'approval',
+          label: '权限确认',
+          icon: Icons.verified_user_outlined,
+          group: ReminderSourceGroup.builtin,
+        ),
         'build-watch': ReminderSourceInfo(
           id: 'build-watch',
           label: '构建守望',

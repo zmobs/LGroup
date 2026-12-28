@@ -267,6 +267,21 @@ class ChatMessageAttention {
     await _playSound(target, level);
   }
 
+  /// 播一次提示音（尊重聊天提醒总开关与提示音开关）。
+  ///
+  /// 用于权限确认等需要用户注意的场景；没有可用声音时静默跳过。
+  Future<void> playAlert() async {
+    final preferences = _preferences;
+    if (!preferences.enabled || !preferences.soundEnabled) {
+      return;
+    }
+    final path = effectiveSoundPath;
+    if (path == null || path.isEmpty) {
+      return;
+    }
+    await _playSound(path, preferences.soundVolume);
+  }
+
   /// 聊天页报告自己当前停在哪个会话；页面销毁时必须 [unregisterVisible]。
   void registerVisible({
     required String key,

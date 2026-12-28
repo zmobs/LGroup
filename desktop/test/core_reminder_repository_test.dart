@@ -219,6 +219,53 @@ void main() {
     expect((await center.get('build:demo:pack:1'))!.title, '「demo · 打包」构建完成');
   });
 
+  test('syncNotices 静默写入活跃待确认通知，消失后自动完成', () async {
+    await reminders.syncNotices(
+      source: 'approval',
+      active: <String, InternalReminderNotice>{
+        'chat-confirm:cf_1': const InternalReminderNotice(
+          title: '待确认权限：桌面主 请求重启服务',
+          body: '对象：设备一',
+          source: 'approval',
+        ),
+      },
+    );
+    expect(reminders.notices, isEmpty);
+    final active = reminders.reminders.singleWhere(
+      (item) => item.id == 'chat-confirm:cf_1',
+    );
+    expect(active.isAwaitingAck, isTrue);
+    expect(active.source, 'approval');
+    expect(reminders.unconfirmedCount, 1);
+
+    // 同一活跃集合重复同步不重复写入。
+    await reminders.syncNotices(
+      source: 'approval',
+      active: <String, InternalReminderNotice>{
+        'chat-confirm:cf_1': const InternalReminderNotice(
+          title: '待确认权限：桌面主 请求重启服务',
+          body: '对象：设备一',
+          source: 'approval',
+        ),
+      },
+    );
+    expect(
+      reminders.reminders.where((item) => item.isNotice).length,
+      1,
+    );
+
+    // 确认卡已被处理：不在活跃集合里的来源通知自动标记完成。
+    await reminders.syncNotices(
+      source: 'approval',
+      active: const <String, InternalReminderNotice>{},
+    );
+    final done = reminders.reminders.singleWhere(
+      (item) => item.id == 'chat-confirm:cf_1',
+    );
+    expect(done.isDone, isTrue);
+    expect(reminders.unconfirmedCount, 0);
+  });
+
   test('切换数据目录后仓储跟着切到新目录的内核存储', () async {
     final secondData = await Directory.systemTemp.createTemp(
       'do_builder_core2_',

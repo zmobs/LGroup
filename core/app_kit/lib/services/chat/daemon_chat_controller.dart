@@ -79,6 +79,9 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
 
   Map<String, dynamic> _status = const <String, dynamic>{};
   List<ChatMessage> _messages = <ChatMessage>[];
+
+  /// daemon 快照里单独补发的待确认权限请求（可能不在当前群消息窗口内）。
+  List<ChatMessage> _snapshotPendingConfirms = <ChatMessage>[];
   List<ChatMember> _members = <ChatMember>[];
   List<ChatTopic> _topics = <ChatTopic>[];
   List<ChatBotDef> _bots = <ChatBotDef>[];
@@ -249,6 +252,32 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
   @override
   List<ChatMessage> get groupMessages =>
       List<ChatMessage>.unmodifiable(_messages);
+
+  @override
+  List<ChatMessage> get pendingConfirms {
+    final result = <ChatMessage>[];
+    final seen = <String>{};
+    bool isPendingConfirm(ChatMessage message) {
+      final confirm = message.confirm;
+      return message.kind == ChatMessageKind.confirm &&
+          !message.recalled &&
+          confirm != null &&
+          confirm.isPending;
+    }
+
+    // 快照单独补发的列表优先：包含离线期间积压、不在当前消息窗口里的卡。
+    for (final message in _snapshotPendingConfirms) {
+      if (isPendingConfirm(message) && seen.add(message.id)) {
+        result.add(message);
+      }
+    }
+    for (final message in _messages) {
+      if (isPendingConfirm(message) && seen.add(message.id)) {
+        result.add(message);
+      }
+    }
+    return result;
+  }
 
   @override
   List<ChatMember> get members => List<ChatMember>.unmodifiable(_members);
@@ -1188,6 +1217,15 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
       _prependRevision++;
     }
     _messages = <ChatMessage>[...parsed, ...pendingLocal];
+    final rawPendingConfirms = data['pendingConfirms'];
+    if (rawPendingConfirms is List) {
+      _snapshotPendingConfirms = _parseList(
+        rawPendingConfirms,
+        ChatMessage.tryParse,
+      );
+    } else {
+      _snapshotPendingConfirms = <ChatMessage>[];
+    }
 
     _members = _parseList(data['members'], ChatMember.tryParse);
     _bots = _parseList(data['bots'], ChatBotDef.tryParse);

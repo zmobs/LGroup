@@ -68,6 +68,12 @@ class _RecordingReminders implements InternalReminderApi {
     notices.add(notice);
     return true;
   }
+
+  @override
+  Future<void> syncNotices({
+    required String source,
+    required Map<String, InternalReminderNotice> active,
+  }) async {}
 }
 
 /// 立即以指定退出码结束的脚本执行，避免测试真的起进程。

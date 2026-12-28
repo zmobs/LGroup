@@ -986,6 +986,155 @@ void main() {
     expect(session.primaryState.wantsFollowPrompt, isFalse);
   });
 
+  test('ready 补发断线期间已出结果的确认，按 confirmId 回调', () async {
+    final bridge = ChatSocketBridge();
+    final session = ChatSession(
+      transport: bridge,
+      credentials: const ChatCredentials(
+        serverUrl: 'wss://example.invalid/ws',
+        terminalId: 'agent_1',
+        token: 'tok',
+        displayName: '分身',
+      ),
+    );
+    addTearDown(() async {
+      session.dispose();
+      await bridge.close();
+    });
+    final results = <(String, bool, String)>[];
+    session.onBotConfirmResult = (id, approved, responder) {
+      results.add((id, approved, responder));
+    };
+    await session.connect();
+    bridge.bindSender((_) {});
+    bridge.markOpen();
+    bridge.addFrame(
+      jsonEncode(<String, dynamic>{
+        'type': 'ready',
+        'self': <String, dynamic>{'id': 'agent_1', 'name': '分身', 'avatar': ''},
+        'members': <dynamic>[],
+        'history': <dynamic>[],
+        'bots': <dynamic>[],
+        'devices': <dynamic>[],
+        'topics': <dynamic>[],
+        'readCursors': <dynamic>[],
+        'pendingConfirmResults': <dynamic>[
+          <String, dynamic>{
+            'confirmId': 'cf_1',
+            'approved': true,
+            'responderName': '桌面主',
+          },
+          <String, dynamic>{
+            'confirmId': 'cf_2',
+            'approved': false,
+            'responderName': '',
+          },
+        ],
+      }),
+    );
+    await _until(() => session.isConnected);
+    expect(results, <(String, bool, String)>[
+      ('cf_1', true, '桌面主'),
+      ('cf_2', false, ''),
+    ]);
+  });
+
+  test('ready 补发待确认权限请求，表态更新后从待确认列表移除', () async {
+    final bridge = ChatSocketBridge();
+    final session = ChatSession(
+      transport: bridge,
+      credentials: const ChatCredentials(
+        serverUrl: 'wss://example.invalid/ws',
+        terminalId: 'win_term',
+        token: 'tok',
+        displayName: '桌面主',
+      ),
+    );
+    addTearDown(() async {
+      session.dispose();
+      await bridge.close();
+    });
+    final pushed = <List<ChatMessage>>[];
+    session.onPendingConfirms = pushed.add;
+    await session.connect();
+    bridge.bindSender((_) {});
+    bridge.markOpen();
+
+    Map<String, dynamic> confirmMessage(
+      String id, {
+      String status = 'pending',
+    }) {
+      return <String, dynamic>{
+        'id': id,
+        'room': 'lobby',
+        'from': <String, dynamic>{
+          'id': 'bot_1',
+          'name': '代理',
+          'avatar': '',
+          'isBot': true,
+        },
+        'kind': 'confirm',
+        'text': '用户 请求重启服务：设备一',
+        'createdAt': DateTime.now().millisecondsSinceEpoch,
+        'seq': 1,
+        'confirm': <String, dynamic>{
+          'status': status,
+          'actionLabel': '重启服务',
+          'target': '设备一',
+          'requesterName': '用户',
+          'botId': 'bot_1',
+          'taskId': 'task_1',
+          'expiresAt': DateTime.now()
+              .add(const Duration(minutes: 10))
+              .millisecondsSinceEpoch,
+          'approval': true,
+        },
+      };
+    }
+
+    bridge.addFrame(
+      jsonEncode(<String, dynamic>{
+        'type': 'ready',
+        'self': <String, dynamic>{
+          'id': 'win_term',
+          'name': '桌面主',
+          'avatar': '',
+        },
+        'members': <dynamic>[],
+        'history': <dynamic>[],
+        'bots': <dynamic>[],
+        'devices': <dynamic>[],
+        'topics': <dynamic>[],
+        'readCursors': <dynamic>[],
+        'pendingConfirms': <dynamic>[confirmMessage('cf_1')],
+      }),
+    );
+    await _until(() => session.isConnected);
+    expect(session.pendingConfirms.map((item) => item.id), ['cf_1']);
+    expect(pushed, hasLength(1));
+    expect(pushed.single.single.confirm?.isApproval, isTrue);
+
+    // 其它终端批准后，服务端广播 message_update：待确认列表清空。
+    bridge.addFrame(
+      jsonEncode(<String, dynamic>{
+        'type': 'message_update',
+        'message': confirmMessage('cf_1', status: 'approved'),
+      }),
+    );
+    await _until(() => session.pendingConfirms.isEmpty);
+
+    // 在线期间新到的确认卡同样进入待确认列表。
+    bridge.addFrame(
+      jsonEncode(<String, dynamic>{
+        'type': 'message',
+        'message': confirmMessage('cf_2'),
+      }),
+    );
+    await _until(
+      () => session.pendingConfirms.any((item) => item.id == 'cf_2'),
+    );
+  });
+
   test('ready 带 primaryState，旧 revision 帧不会把模式切回去', () async {
     final bridge = ChatSocketBridge();
     final states = <ChatPrimaryState>[];

@@ -20,6 +20,7 @@ import 'package:lgroup_app_kit/services/chat/system_power.dart';
 import 'package:lgroup_app_kit/services/tray_service.dart';
 import 'package:lgroup_app_kit/widgets/agent_capability_dialog.dart';
 import 'package:lgroup_app_kit/widgets/app_sidebar.dart';
+import 'package:lgroup_app_kit/widgets/pending_confirm_host.dart';
 
 import '../capability_docs_page.dart';
 import '../chat_page.dart';
@@ -181,66 +182,76 @@ class _AgentShellState extends State<_AgentShell> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final chatController = widget.runtime.chatController;
     return Scaffold(
-      body: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      body: Stack(
         children: <Widget>[
-          AppSidebar(
-            selectedId: _selected,
-            onSelected: _select,
-            sections: kSatelliteNavSections,
-            onOpenSettings: _openSettings,
-            brandLabel: '分身',
-          ),
-          Expanded(
-            child: Container(
-              color: scheme.surface,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  if (widget.startupWarning != null)
-                    ValueListenableBuilder<bool>(
-                      valueListenable: SecretProtector.masterKeyAvailable,
-                      builder: (context, keyReady, _) => keyReady
-                          ? const SizedBox.shrink()
-                          : Padding(
-                              padding: const EdgeInsets.fromLTRB(
-                                AppSpacing.page,
-                                AppSpacing.lg,
-                                AppSpacing.page,
-                                0,
-                              ),
-                              child: _WarningBanner(
-                                message: widget.startupWarning!,
-                              ),
-                            ),
-                    ),
-                  if (widget.runtime.isDaemonConsole)
-                    const Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        AppSpacing.page,
-                        AppSpacing.lg,
-                        AppSpacing.page,
-                        0,
-                      ),
-                      child: _WarningBanner(
-                        message:
-                            '这台机器由 dobuilder-agent 常驻执行任务，本窗口只做前端：'
-                            '任务、状态与聊天都来自 daemon，关掉窗口仍会继续在后台收发消息。',
-                      ),
-                    ),
-                  Expanded(
-                    child: IndexedStack(
-                      index: _order.indexOf(_selected),
-                      children: <Widget>[
-                        for (final id in _order) _buildSectionPage(id),
-                      ],
-                    ),
-                  ),
-                ],
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              AppSidebar(
+                selectedId: _selected,
+                onSelected: _select,
+                sections: kSatelliteNavSections,
+                onOpenSettings: _openSettings,
+                brandLabel: '分身',
               ),
-            ),
+              Expanded(
+                child: Container(
+                  color: scheme.surface,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      if (widget.startupWarning != null)
+                        ValueListenableBuilder<bool>(
+                          valueListenable: SecretProtector.masterKeyAvailable,
+                          builder: (context, keyReady, _) => keyReady
+                              ? const SizedBox.shrink()
+                              : Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    AppSpacing.page,
+                                    AppSpacing.lg,
+                                    AppSpacing.page,
+                                    0,
+                                  ),
+                                  child: _WarningBanner(
+                                    message: widget.startupWarning!,
+                                  ),
+                                ),
+                        ),
+                      if (widget.runtime.isDaemonConsole)
+                        const Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            AppSpacing.page,
+                            AppSpacing.lg,
+                            AppSpacing.page,
+                            0,
+                          ),
+                          child: _WarningBanner(
+                            message:
+                                '这台机器由 dobuilder-agent 常驻执行任务，本窗口只做前端：'
+                                '任务、状态与聊天都来自 daemon，关掉窗口仍会继续在后台收发消息。',
+                          ),
+                        ),
+                      Expanded(
+                        child: IndexedStack(
+                          index: _order.indexOf(_selected),
+                          children: <Widget>[
+                            for (final id in _order) _buildSectionPage(id),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ),
+          if (chatController != null)
+            PendingConfirmHost(
+              controller: chatController,
+              dataDirectory: widget.runtime.dataDirectory,
+            ),
         ],
       ),
     );

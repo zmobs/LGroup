@@ -49,6 +49,7 @@ import 'package:lgroup_app_kit/modules/dashboard/presentation/reminders/reminder
 import 'package:lgroup_app_kit/modules/dashboard/presentation/reminders/reminder_center_page.dart';
 import 'package:lgroup_app_kit/modules/dashboard/presentation/reminders/reminder_dialog.dart';
 import 'package:lgroup_app_kit/modules/dashboard/presentation/reminders/reminder_panel_dialog.dart';
+import 'package:lgroup_app_kit/widgets/pending_confirm_host.dart';
 import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
 import 'package:lgroup_app_kit/services/plugins/keyboard_music_service.dart';
 import 'package:lgroup_app_kit/services/plugins/native_plugin_supervisor.dart';
@@ -2240,6 +2241,11 @@ class _HomeShellState extends State<HomeShell> {
                   ),
                   if (_attentionDelivery != null)
                     AttentionHost(delivery: _attentionDelivery!),
+                  if (_chatService != null)
+                    PendingConfirmHost(
+                      controller: _chatService,
+                      dataDirectory: _deps.dataDirectory,
+                    ),
                   if (_dragging) const ProjectDropOverlay(),
                 ],
               ),

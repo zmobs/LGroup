@@ -1,7 +1,7 @@
 import 'package:lgroup_chat_core/lgroup_chat_core.dart';
-import 'package:flutter/foundation.dart' show Listenable;
 
 import 'lan_direct_status.dart';
+import 'pending_confirm_source.dart';
 
 /// UI 面对的聊天能力面。
 ///
@@ -13,10 +13,11 @@ import 'lan_direct_status.dart';
 /// 只声明 UI 真正用到的成员：新增 UI 依赖时先加到这里，再补实现——漏实现编译不过。
 /// 继承 [Listenable]，`ListenableBuilder` / `AnimatedBuilder` 可以直接监听。
 /// 见 doc/chat-core-ipc-plan.md §3.3。
-abstract interface class ChatController implements Listenable {
+abstract interface class ChatController implements PendingConfirmSource {
   // ---- 连接状态 ----
   ChatConnectionState get state;
 
+  @override
   bool get isConnected;
 
   /// 局域网直连通道快照（仅本进程直连实现提供；daemon 托管/未接入为空快照）。
@@ -35,6 +36,7 @@ abstract interface class ChatController implements Listenable {
 
   ChatSlotInfo? get selfSlot;
 
+  @override
   bool get isServerOwner;
 
   /// 当前房间的控制权归属（哪台主终端持权）。
@@ -149,6 +151,7 @@ abstract interface class ChatController implements Listenable {
 
   Future<ChatReadStatus?> requestReadStatus(int seq);
 
+  @override
   void respondBotConfirm({required String confirmId, required bool approved});
 
   Future<ChatFile?> uploadFile(

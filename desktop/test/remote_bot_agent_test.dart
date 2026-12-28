@@ -10,6 +10,7 @@ import 'package:lgroup_app_kit/services/chat/bot_capability_settings.dart';
 import 'package:lgroup_app_kit/services/chat/bot_capabilities.dart';
 import 'package:lgroup_app_kit/services/chat/chat_credentials_store.dart';
 import 'package:lgroup_app_kit/services/chat/remote_bot_agent.dart';
+import 'package:lgroup_app_kit/services/chat/system_url_open.dart';
 import 'package:lgroup_app_kit/services/git_status_service.dart';
 import 'package:lgroup_app_kit/services/llm/llm_service.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -74,8 +75,8 @@ void main() {
     await agent.start();
     await _waitUntil(() => server.role == 'agent');
     final device = server.authFrames.first['device'] as Map;
-    expect(device['capabilities'], contains('automation.run'));
-    expect(device['writeCapabilities'], contains('automation.run'));
+    expect(device['capabilities'], contains('builtin.automation.run'));
+    expect(device['writeCapabilities'], contains('builtin.automation.run'));
     server.pushBotTask(
       taskId: 'tsk_1',
       botId: 'bot_agent',
@@ -572,15 +573,15 @@ void main() {
     await agent.start();
     await _waitUntil(() => server.role == 'agent');
     final first = server.authFrames.first['device'] as Map;
-    expect(first['capabilities'], contains('system.metrics'));
+    expect(first['capabilities'], contains('device.metrics'));
 
     await settings.setEnabled('system.metrics', false);
     await agent.refreshRegistration();
     await _waitUntil(() => server.authFrames.length >= 2);
 
     final updated = server.authFrames.last['device'] as Map;
-    expect(updated['capabilities'], isNot(contains('system.metrics')));
-    expect(updated['capabilities'], contains('device.info'));
+    expect(updated['capabilities'], isNot(contains('device.metrics')));
+    expect(updated['capabilities'], contains('os.info'));
   });
 
   test('并发刷新设备档案合并串行，断开后仍能重连', () async {
@@ -787,6 +788,156 @@ void main() {
       agentStepWaitBudget('app.invoke', const <String, dynamic>{}),
       const Duration(minutes: 29),
     );
+  });
+
+  test('结构化写任务无人确认时暂停，补发确认通过后恢复执行且不重复弹卡', () async {
+    final opened = <String>[];
+    server = await FakeChatServer.start(
+      bots: [
+        {
+          'id': 'bot_agent',
+          'name': '执行助手',
+          'type': 'remote',
+          'ownerTerminalId': 'term_agent',
+          'tools': <String>[],
+          'capabilities': <String>['system.open_url'],
+        },
+      ],
+    );
+    await store.write(
+      ChatCredentials(
+        serverUrl: server.url,
+        terminalId: 'term_agent',
+        token: 'tk',
+        room: 'lobby',
+      ),
+    );
+    final opener = SystemUrlOpener(
+      platform: 'linux',
+      runner: (executable, arguments) async {
+        opened.add(arguments.isEmpty ? '' : arguments.last);
+        return ProcessResult(0, 0, '', '');
+      },
+    );
+    agent = RemoteBotAgent(
+      dataDirectory: dataDirectory,
+      structuredOnly: true,
+      capabilities: BotCapabilities(
+        dataDirectory: dataDirectory,
+        capabilitySettings: BotCapabilitySettings(forceAll: true),
+        urlOpener: opener,
+      ),
+      checkInterval: const Duration(milliseconds: 10),
+      totalBudget: const Duration(seconds: 5),
+      confirmTimeout: const Duration(milliseconds: 80),
+    );
+    await agent.start();
+    await _waitUntil(() => server.role == 'agent');
+    server.pushBotTask(
+      taskId: 'tsk_pause',
+      botId: 'bot_agent',
+      actionId: 'system.open_url',
+      args: <String, dynamic>{'url': 'https://example.com/pause'},
+    );
+
+    await _waitUntil(() => server.botConfirmRequestFrames.isNotEmpty);
+    final confirmId = server.botConfirmRequestFrames.first['id'] as String;
+    await _waitUntil(
+      () => server.botTaskStatusFrames.any(
+        (frame) =>
+            frame['status'] == 'progress' &&
+            '${frame['note']}'.contains('等待主终端确认'),
+      ),
+    );
+    expect(opened, isEmpty);
+    expect(server.botConfirmRequestFrames, hasLength(1));
+
+    server.pushBotConfirmResult(
+      confirmId: confirmId,
+      approved: true,
+      responderName: '桌面主',
+    );
+    await _waitUntil(() => server.botResponseFrames.isNotEmpty);
+    expect(opened, hasLength(1));
+    expect(opened.single, contains('example.com/pause'));
+    // 恢复执行使用原确认，不会再次弹卡。
+    expect(server.botConfirmRequestFrames, hasLength(1));
+  });
+
+  test('暂停任务被拒绝后按失败收尾且不执行动作', () async {
+    final opened = <String>[];
+    server = await FakeChatServer.start(
+      bots: [
+        {
+          'id': 'bot_agent',
+          'name': '执行助手',
+          'type': 'remote',
+          'ownerTerminalId': 'term_agent',
+          'tools': <String>[],
+          'capabilities': <String>['system.open_url'],
+        },
+      ],
+    );
+    await store.write(
+      ChatCredentials(
+        serverUrl: server.url,
+        terminalId: 'term_agent',
+        token: 'tk',
+        room: 'lobby',
+      ),
+    );
+    final opener = SystemUrlOpener(
+      platform: 'linux',
+      runner: (executable, arguments) async {
+        opened.add(arguments.isEmpty ? '' : arguments.last);
+        return ProcessResult(0, 0, '', '');
+      },
+    );
+    agent = RemoteBotAgent(
+      dataDirectory: dataDirectory,
+      structuredOnly: true,
+      capabilities: BotCapabilities(
+        dataDirectory: dataDirectory,
+        capabilitySettings: BotCapabilitySettings(forceAll: true),
+        urlOpener: opener,
+      ),
+      checkInterval: const Duration(milliseconds: 10),
+      totalBudget: const Duration(seconds: 5),
+      confirmTimeout: const Duration(milliseconds: 80),
+    );
+    await agent.start();
+    await _waitUntil(() => server.role == 'agent');
+    server.pushBotTask(
+      taskId: 'tsk_reject',
+      botId: 'bot_agent',
+      actionId: 'system.open_url',
+      args: <String, dynamic>{'url': 'https://example.com/reject'},
+    );
+
+    await _waitUntil(() => server.botConfirmRequestFrames.isNotEmpty);
+    final confirmId = server.botConfirmRequestFrames.first['id'] as String;
+    await _waitUntil(
+      () => server.botTaskStatusFrames.any(
+        (frame) =>
+            frame['status'] == 'progress' &&
+            '${frame['note']}'.contains('等待主终端确认'),
+      ),
+    );
+    server.pushBotConfirmResult(
+      confirmId: confirmId,
+      approved: false,
+      responderName: '桌面主',
+    );
+    await _waitUntil(
+      () => server.botTaskStatusFrames.any(
+        (frame) => frame['status'] == 'failed',
+      ),
+    );
+    final failed = server.botTaskStatusFrames.lastWhere(
+      (frame) => frame['status'] == 'failed',
+    );
+    expect('${failed['note']}', contains('拒绝'));
+    expect(opened, isEmpty);
   });
 
   test('注入记忆后远程任务只带该 bot scope 的记忆进 prompt', () async {

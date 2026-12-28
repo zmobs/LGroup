@@ -231,6 +231,43 @@ void main() {
     expect(typed.isConnected, isTrue);
     expect(typed.groupMessages, isNotEmpty);
   });
+
+  test('快照补发的待确认权限请求进入 pendingConfirms', () async {
+    final transport = _FakeTransport(
+      pendingConfirms: <Map<String, dynamic>>[
+        <String, dynamic>{
+          'id': 'cf_1',
+          'room': 'lobby',
+          'from': <String, dynamic>{
+            'id': 'bot_1',
+            'name': '代理',
+            'avatar': '',
+            'isBot': true,
+          },
+          'kind': 'confirm',
+          'text': '用户 请求重启服务：设备一',
+          'createdAt': DateTime.now().millisecondsSinceEpoch,
+          'confirm': <String, dynamic>{
+            'status': 'pending',
+            'actionLabel': '重启服务',
+            'target': '设备一',
+            'requesterName': '用户',
+            'botId': 'bot_1',
+            'taskId': 'task_1',
+            'expiresAt': DateTime.now()
+                .add(const Duration(minutes: 10))
+                .millisecondsSinceEpoch,
+            'approval': true,
+          },
+        },
+      ],
+    );
+    final controller = DaemonChatController(transport: transport);
+    addTearDown(controller.dispose);
+    await controller.connect();
+    expect(controller.pendingConfirms.map((item) => item.id), ['cf_1']);
+    expect(controller.pendingConfirms.single.confirm?.isApproval, isTrue);
+  });
 }
 
 Future<void> _until(
@@ -247,10 +284,15 @@ Future<void> _until(
 }
 
 class _FakeTransport implements ChatControlTransport {
-  _FakeTransport({this.state = 'connected', this.failSend = false});
+  _FakeTransport({
+    this.state = 'connected',
+    this.failSend = false,
+    this.pendingConfirms = const <Map<String, dynamic>>[],
+  });
 
   final String state;
   bool failSend;
+  final List<Map<String, dynamic>> pendingConfirms;
 
   /// daemon 已接住、但还没被服务端确认的消息；快照用它回填 pending。
   String lastSendId = '';
@@ -371,6 +413,7 @@ class _FakeTransport implements ChatControlTransport {
           'pending': true,
         },
     ],
+    'pendingConfirms': pendingConfirms,
     'hasMoreOlder': true,
     'loadingOlder': false,
     'members': <Map<String, dynamic>>[

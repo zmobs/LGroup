@@ -373,6 +373,9 @@ class ChatSession {
 
   /// 当前群的任务群时间线；默认群（大厅）直接读房间消息流，不用这份缓存。
   final List<ChatMessage> _topicMessages = <ChatMessage>[];
+
+  /// 仍等待答复的确认卡；来自 `ready.pendingConfirms` 与在线期间的确认消息。
+  List<ChatMessage> _pendingConfirms = const <ChatMessage>[];
   String? _openTopicId;
   int? _topicHistoryCursor;
   bool _topicHistoryHasMore = false;
@@ -471,6 +474,10 @@ class ChatSession {
     }
     return null;
   }
+
+  /// 仍等待本机答复的确认卡（重连补发 + 在线新到），按最新在前。
+  List<ChatMessage> get pendingConfirms =>
+      List<ChatMessage>.unmodifiable(_pendingConfirms);
 
   /// 当前主题详情页的时间线；[loadTopicMessages] 填充。
   List<ChatMessage> get topicMessages =>
@@ -604,6 +611,12 @@ class ChatSession {
   /// App 级常驻服务（消息提醒）挂这里：ChatPage 只在打开该分区时存在，
   /// 页面级监听会漏掉后台消息。回调里不要做重活，也不要回写会话状态。
   void Function(ChatMessage message)? onIncomingMessage;
+
+  /// 服务端在 `ready.pendingConfirms` 里补发的待确认权限请求。
+  ///
+  /// 主终端离线期间积压的确认卡会在重连时随 ready 一起补发，宿主据此补弹
+  /// 阻塞确认框；普通在线期间新到的确认卡通过会话的 [pendingConfirms] 更新。
+  void Function(List<ChatMessage> confirms)? onPendingConfirms;
 
   /// 本机在聊天中的显示名。
   ///
@@ -3119,6 +3132,21 @@ class ChatSession {
         }
       }
     }
+    // 待确认权限请求：服务端在 ready 里补发离线期间积压的确认卡。
+    final hasPendingConfirmsField = map.containsKey('pendingConfirms');
+    final pendingConfirms = <ChatMessage>[];
+    if (hasPendingConfirmsField) {
+      final rawPendingConfirms = map['pendingConfirms'];
+      if (rawPendingConfirms is List) {
+        for (final item in rawPendingConfirms) {
+          final message = ChatMessage.tryParse(item);
+          if (message != null) {
+            pendingConfirms.add(message);
+          }
+        }
+      }
+      _pendingConfirms = List<ChatMessage>.unmodifiable(pendingConfirms);
+    }
     // 主题名册：缺省时清空，避免重连后残留旧主题。
     _replaceTopics(map['topics']);
     // 项目注册表：缺省时清空，等下一次 projects_updated 再补。
@@ -3188,6 +3216,29 @@ class ChatSession {
     for (final task in pendingTasks) {
       onBotTask?.call(task);
     }
+    // 发起端断线期间已出结果的确认：重连补发，按 confirmId 幂等消费。
+    final rawConfirmResults = map['pendingConfirmResults'];
+    if (rawConfirmResults is List) {
+      for (final item in rawConfirmResults) {
+        if (item is! Map) {
+          continue;
+        }
+        final confirmId = item['confirmId'];
+        if (confirmId is! String || confirmId.isEmpty) {
+          continue;
+        }
+        final responderName = item['responderName'];
+        onBotConfirmResult?.call(
+          confirmId,
+          item['approved'] == true,
+          responderName is String ? responderName : '',
+        );
+      }
+    }
+    if (hasPendingConfirmsField) {
+      // 重连 / 启动补弹：宿主据此弹出阻塞确认框（已处理过的不会在这里出现）。
+      onPendingConfirms?.call(_pendingConfirms);
+    }
   }
 
   /// 接收到更早的一页历史：按 id 去重后前插到列表头部。
@@ -3246,6 +3297,7 @@ class ChatSession {
         !_topicMessages.any((item) => item.id == message.id)) {
       _topicMessages.add(message);
     }
+    _trackPendingConfirm(message);
     _captureBotResult(message);
     // 只有「服务端广播的新消息」走提醒；本机 pending 回显在上面的分支就返回了。
     onIncomingMessage?.call(message);
@@ -3335,7 +3387,34 @@ class ChatSession {
         _topicMessages.add(message);
       }
     }
+    _trackPendingConfirm(message);
     notifyListeners();
+  }
+
+  /// 维护等待答复的确认卡列表：新到 / 重发的 pending 卡加入，表态或过期移除。
+  void _trackPendingConfirm(ChatMessage message) {
+    final confirm = message.confirm;
+    final pending =
+        message.kind == ChatMessageKind.confirm &&
+        !message.recalled &&
+        confirm != null &&
+        confirm.isPending;
+    final exists = _pendingConfirms.any((item) => item.id == message.id);
+    if (!pending) {
+      if (!exists) {
+        return;
+      }
+      _pendingConfirms = List<ChatMessage>.unmodifiable([
+        for (final item in _pendingConfirms)
+          if (item.id != message.id) item,
+      ]);
+      return;
+    }
+    _pendingConfirms = List<ChatMessage>.unmodifiable([
+      for (final item in _pendingConfirms)
+        if (item.id != message.id) item,
+      message,
+    ]);
   }
 
   /// 服务端确认撤回后，把本地那条替换成墓碑（清正文与文件、置 recalled）。
