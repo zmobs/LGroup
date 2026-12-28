@@ -119,11 +119,11 @@ final class _FakeSession implements BrowserSessionHandle {
   bool get networkCaptureSupported => networkSupported;
 
   @override
-  List<BrowserNetworkEntry> networkEntries() =>
+  Future<List<BrowserNetworkEntry>> networkEntries() async =>
       List<BrowserNetworkEntry>.unmodifiable(network);
 
   @override
-  void clearNetworkEntries() {
+  Future<void> clearNetworkEntries() async {
     network.clear();
   }
 }

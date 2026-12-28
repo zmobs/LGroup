@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
 
@@ -10,6 +11,118 @@ import '../../core/app_feedback.dart';
 import '../../core/design_tokens.dart';
 import '../../services/components/browser_url_policy.dart';
 import '../../services/components/browser_window_service.dart';
+
+/// 页面内网络钩子：拦截 fetch / XHR 即可拿到请求体、状态码与响应体。
+/// 只用于插件显式调用 `browser.network` 时的抓包展示，不改变请求本身。
+const String _networkCaptureScript = r'''
+(function() {
+  if (window.__lgroupNetworkHooked) return;
+  window.__lgroupNetworkHooked = true;
+  var max = 200;
+  var list = window.__lgroupNetworkLog = window.__lgroupNetworkLog || [];
+  function trim(v, n) {
+    try {
+      if (v == null) return '';
+      var s = typeof v === 'string' ? v : JSON.stringify(v);
+      if (s == null) return '';
+      return s.length > n ? s.slice(0, n) : s;
+    } catch (_) { return ''; }
+  }
+  function push(entry) {
+    try {
+      entry.timestampMs = Date.now();
+      list.push(entry);
+      if (list.length > max) list.shift();
+    } catch (_) {}
+  }
+  var origFetch = window.fetch;
+  if (typeof origFetch === 'function') {
+    window.fetch = function(input, init) {
+      var req = (typeof Request !== 'undefined' && input instanceof Request) ? input : null;
+      var url = req ? req.url : String(input && input.url ? input.url : input);
+      var method = ((init && init.method) || (req && req.method) || 'GET').toUpperCase();
+      var headers = {};
+      try {
+        var h = (init && init.headers) || (req && req.headers);
+        if (h) {
+          if (typeof h.forEach === 'function') h.forEach(function(v, k) { headers[k] = String(v); });
+          else Object.keys(h).forEach(function(k) { headers[k] = String(h[k]); });
+        }
+      } catch (_) {}
+      var entry = {
+        source: 'fetch',
+        url: url,
+        method: method,
+        headers: headers,
+        requestBody: init && init.body ? trim(init.body, 4096) : '',
+        statusCode: 0,
+        responseBody: '',
+        isForMainFrame: false,
+        isRedirect: false
+      };
+      push(entry);
+      var p = origFetch.apply(this, arguments);
+      p.then(function(res) {
+        try { entry.statusCode = res.status; } catch (_) {}
+        try {
+          res.clone().text().then(function(t) {
+            entry.responseBody = trim(t, 65536);
+          }).catch(function() {});
+        } catch (_) {}
+      }).catch(function() {});
+      return p;
+    };
+  }
+  var XHR = window.XMLHttpRequest;
+  if (XHR && XHR.prototype) {
+    var open = XHR.prototype.open;
+    var send = XHR.prototype.send;
+    var setHeader = XHR.prototype.setRequestHeader;
+    XHR.prototype.open = function(method, url) {
+      this.__lgroupReq = {
+        method: String(method || 'GET').toUpperCase(),
+        url: String(url || ''),
+        headers: {}
+      };
+      return open.apply(this, arguments);
+    };
+    XHR.prototype.setRequestHeader = function(name, value) {
+      try {
+        if (this.__lgroupReq) this.__lgroupReq.headers[String(name)] = String(value);
+      } catch (_) {}
+      return setHeader.apply(this, arguments);
+    };
+    XHR.prototype.send = function(body) {
+      var req = this.__lgroupReq || { method: 'GET', url: '', headers: {} };
+      var entry = {
+        source: 'xhr',
+        url: req.url,
+        method: req.method,
+        headers: req.headers,
+        requestBody: body ? trim(body, 4096) : '',
+        statusCode: 0,
+        responseBody: '',
+        isForMainFrame: false,
+        isRedirect: false
+      };
+      push(entry);
+      try {
+        this.addEventListener('load', function() {
+          try { entry.statusCode = this.status; } catch (_) {}
+          try {
+            if (!this.responseType || this.responseType === 'text') {
+              entry.responseBody = trim(this.responseText, 65536);
+            } else if (this.responseType === 'json') {
+              entry.responseBody = trim(this.response, 65536);
+            }
+          } catch (_) {}
+        });
+      } catch (_) {}
+      return send.apply(this, arguments);
+    };
+  }
+})();
+''';
 
 /// 内置浏览器窗口的默认启动器：用根导航器压入一个全屏浏览器页面。
 final class InAppBrowserWindowLauncher implements BrowserWindowLauncher {
@@ -97,21 +210,78 @@ final class _InAppBrowserSession implements BrowserSessionHandle {
         isForMainFrame: request.isForMainFrame == true,
         isRedirect: request.isRedirect == true,
         timestampMs: DateTime.now().millisecondsSinceEpoch,
+        source: 'windowsRequest',
       ),
     );
   }
 
   @override
-  bool get networkCaptureSupported => Platform.isWindows;
+  bool get networkCaptureSupported => Platform.isWindows || Platform.isMacOS;
 
   @override
-  List<BrowserNetworkEntry> networkEntries() {
-    return List<BrowserNetworkEntry>.unmodifiable(_networkEntries);
+  Future<List<BrowserNetworkEntry>> networkEntries() async {
+    final scriptEntries = await _pollScriptNetworkEntries();
+    final merged = <BrowserNetworkEntry>[..._networkEntries, ...scriptEntries]
+      ..sort((a, b) => a.timestampMs.compareTo(b.timestampMs));
+    return List<BrowserNetworkEntry>.unmodifiable(merged);
   }
 
   @override
-  void clearNetworkEntries() {
+  Future<void> clearNetworkEntries() async {
     _networkEntries.clear();
+    try {
+      await evaluateScript('window.__lgroupNetworkLog = [];');
+    } catch (_) {
+      // 页面尚未就绪时只需清空本地记录。
+    }
+  }
+
+  Future<List<BrowserNetworkEntry>> _pollScriptNetworkEntries() async {
+    if (_controller == null) {
+      return const <BrowserNetworkEntry>[];
+    }
+    try {
+      final raw = await evaluateScript(
+        'JSON.stringify(window.__lgroupNetworkLog || [])',
+      );
+      Object? decoded = raw;
+      if (raw is String) {
+        decoded = jsonDecode(raw);
+      }
+      if (decoded is! List) {
+        return const <BrowserNetworkEntry>[];
+      }
+      final entries = <BrowserNetworkEntry>[];
+      for (final item in decoded) {
+        if (item is! Map) {
+          continue;
+        }
+        final headers = <String, String>{};
+        final rawHeaders = item['headers'];
+        if (rawHeaders is Map) {
+          rawHeaders.forEach((key, value) {
+            headers['$key'] = '$value';
+          });
+        }
+        entries.add(
+          BrowserNetworkEntry(
+            url: '${item['url'] ?? ''}',
+            method: '${item['method'] ?? 'GET'}'.toUpperCase(),
+            headers: headers,
+            isForMainFrame: item['isForMainFrame'] == true,
+            isRedirect: item['isRedirect'] == true,
+            timestampMs: _asInt(item['timestampMs']) ?? 0,
+            requestBody: '${item['requestBody'] ?? ''}',
+            statusCode: _asInt(item['statusCode']) ?? 0,
+            responseBody: '${item['responseBody'] ?? ''}',
+            source: '${item['source'] ?? ''}',
+          ),
+        );
+      }
+      return entries;
+    } catch (_) {
+      return const <BrowserNetworkEntry>[];
+    }
   }
 
   @override
@@ -361,6 +531,19 @@ double? _asDouble(Object? value) {
   }
   if (value is String) {
     return double.tryParse(value);
+  }
+  return null;
+}
+
+int? _asInt(Object? value) {
+  if (value is int) {
+    return value;
+  }
+  if (value is num) {
+    return value.toInt();
+  }
+  if (value is String) {
+    return int.tryParse(value);
   }
   return null;
 }
@@ -663,6 +846,13 @@ class _BrowserWindowPageState extends State<BrowserWindowPage> {
     }
     return InAppWebView(
       webViewEnvironment: _environment,
+      initialUserScripts: UnmodifiableListView<UserScript>(<UserScript>[
+        UserScript(
+          source: _networkCaptureScript,
+          injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+          forMainFrameOnly: false,
+        ),
+      ]),
       initialUrlRequest: URLRequest(url: WebUri(widget.spec.url.toString())),
       initialSettings: InAppWebViewSettings(
         javaScriptEnabled: true,

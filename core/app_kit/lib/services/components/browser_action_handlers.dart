@@ -727,28 +727,32 @@ final class BrowserNetworkHandler implements PluginActionHandler {
     final op = _stringParam(params, 'op').isEmpty
         ? 'list'
         : _stringParam(params, 'op');
-    if (op == 'clear') {
-      session.clearNetworkEntries();
+    try {
+      if (op == 'clear') {
+        await session.clearNetworkEntries();
+        return PluginActionResult(
+          state: <String, Object?>{
+            'supported': session.networkCaptureSupported,
+            'cleared': true,
+          },
+        );
+      }
+      if (op != 'list') {
+        return PluginActionResult.failure(
+          '不支持的网络捕获操作：$op',
+          code: 'invalid_params',
+        );
+      }
+      final entries = await session.networkEntries();
       return PluginActionResult(
         state: <String, Object?>{
           'supported': session.networkCaptureSupported,
-          'cleared': true,
+          'count': entries.length,
+          'entries': <Object?>[for (final entry in entries) entry.toState()],
         },
       );
+    } catch (error) {
+      return _operationFailure('读取网络捕获', error);
     }
-    if (op != 'list') {
-      return PluginActionResult.failure(
-        '不支持的网络捕获操作：$op',
-        code: 'invalid_params',
-      );
-    }
-    final entries = session.networkEntries();
-    return PluginActionResult(
-      state: <String, Object?>{
-        'supported': session.networkCaptureSupported,
-        'count': entries.length,
-        'entries': <Object?>[for (final entry in entries) entry.toState()],
-      },
-    );
   }
 }

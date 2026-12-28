@@ -54,6 +54,10 @@ final class BrowserNetworkEntry {
     required this.isForMainFrame,
     required this.isRedirect,
     required this.timestampMs,
+    this.requestBody = '',
+    this.statusCode = 0,
+    this.responseBody = '',
+    this.source = '',
   });
 
   final String url;
@@ -62,6 +66,12 @@ final class BrowserNetworkEntry {
   final bool isForMainFrame;
   final bool isRedirect;
   final int timestampMs;
+  final String requestBody;
+  final int statusCode;
+  final String responseBody;
+
+  /// 捕获来源：windowsRequest（原生请求回调）/ fetch / xhr。
+  final String source;
 
   Map<String, Object?> toState() {
     return <String, Object?>{
@@ -71,6 +81,10 @@ final class BrowserNetworkEntry {
       'isForMainFrame': isForMainFrame,
       'isRedirect': isRedirect,
       'timestampMs': timestampMs,
+      if (source.isNotEmpty) 'source': source,
+      if (requestBody.isNotEmpty) 'requestBody': requestBody,
+      if (statusCode > 0) 'statusCode': statusCode,
+      if (responseBody.isNotEmpty) 'responseBody': responseBody,
     };
   }
 }
@@ -123,14 +137,14 @@ abstract interface class BrowserSessionHandle {
   /// 按 CSS 选择器滚入视口并截取该元素。
   Future<BrowserScreenshot?> captureElement(String selector);
 
-  /// 当前平台是否支持请求捕获（目前仅 Windows WebView2）。
+  /// 当前平台是否支持请求捕获（Windows / macOS）。
   bool get networkCaptureSupported;
 
   /// 已捕获的网络请求记录（按时间先后）。
-  List<BrowserNetworkEntry> networkEntries();
+  Future<List<BrowserNetworkEntry>> networkEntries();
 
   /// 清空已捕获的网络请求记录。
-  void clearNetworkEntries();
+  Future<void> clearNetworkEntries();
 }
 
 /// 一次内置浏览器会话的参数。

@@ -1020,8 +1020,9 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     'browser.network',
     group: 'browser',
     summary:
-        '读取或清空内置浏览器捕获到的网络请求记录（目前仅 Windows WebView2 支持，'
-        '仅包含 URL、方法、请求头与跳转信息，不含响应体）。',
+        '读取或清空内置浏览器捕获到的网络请求记录：Windows/macOS 通过页面内 fetch / XHR '
+        '钩子记录 URL、方法、请求头、请求体、状态码与响应体（截断保存）；'
+        'Windows 另包含原生请求回调的 URL、方法、请求头与跳转信息。',
     properties: <String, Object?>{'op': _str('操作：list（默认）/ clear')},
     returns: <String, String>{
       'state.supported': '当前平台是否支持请求捕获',
