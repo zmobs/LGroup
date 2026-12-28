@@ -69,6 +69,8 @@ class LanDirectCoordinator {
   DateTime _lastStatusWriteAt = DateTime.fromMillisecondsSinceEpoch(0);
   bool _stopped = false;
 
+  bool get isStarted => _beacon != null;
+
   bool get isConnected => _channel?.isOpen ?? false;
 
   /// 最近一次诊断快照（与落盘文件同构）。

@@ -12,8 +12,22 @@ class AppLifecycleTracker with WidgetsBindingObserver {
 
   AppLifecycleState _state = AppLifecycleState.resumed;
   bool _attached = false;
+  final List<void Function()> _listeners = <void Function()>[];
 
   AppLifecycleState get state => _state;
+
+  bool get isResumed => _state == AppLifecycleState.resumed;
+
+  /// 生命周期变化监听：网络通道等宿主用它在回到前台时触发恢复。
+  void addListener(void Function() listener) {
+    if (!_listeners.contains(listener)) {
+      _listeners.add(listener);
+    }
+  }
+
+  void removeListener(void Function() listener) {
+    _listeners.remove(listener);
+  }
 
   void attach() {
     if (_attached) {
@@ -37,6 +51,12 @@ class AppLifecycleTracker with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (_state == state) {
+      return;
+    }
     _state = state;
+    for (final listener in List<void Function()>.of(_listeners)) {
+      listener();
+    }
   }
 }

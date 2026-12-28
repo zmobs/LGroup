@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import 'package:lgroup_platform_core/platform_core.dart';
 
 import '../../core/app_info.dart';
+import '../../core/app_lifecycle_tracker.dart';
 import '../../core/app_logger.dart';
 import '../../core/chat_logger_adapter.dart';
 import '../../data/agent_memory_store.dart';
@@ -47,6 +48,7 @@ import '../../core/app_confirm.dart';
 import '../agent/delegated_capability_roles.dart';
 import '../agent/delegated_executor_supervisor.dart';
 import '../library_service.dart';
+import '../network/network_channel_supervisor.dart';
 import '../satellite/satellite_data_write_relay.dart';
 import '../satellite/satellite_data_write_service.dart';
 import '../satellite/terminal_write_key_store.dart';
@@ -252,6 +254,10 @@ class RemoteBotAgent {
   /// 随 [ChatService] 一起创建与销毁；无 LAN 条件时完全静默降级。
   LanDirectCoordinator? _lanCoordinator;
 
+  /// 内置网络通道统一监督器：纳入云端 WS 与 LAN 直连，统一生命周期、
+  /// 恢复入口与诊断快照。
+  NetworkChannelSupervisor? _networkSupervisor;
+
   /// 合并连接模式下由本对象持有的用量服务（首页状态灯通过 ChatService 刷新）。
   ChatUsageService? _mergedUsageService;
 
@@ -438,6 +444,7 @@ class RemoteBotAgent {
     await _refreshAppStatuses();
     await _loadTerminalWriteKey();
     _ensureService();
+    AppLifecycleTracker.instance.addListener(_handleLifecycleChanged);
     // 首次 tick 会读凭据并建立 WebSocket。启动流程在 runApp 之前 await 这里，
     // 网络黑洞时不能让窗口一直等：超时后转入后台定时重试。
     try {
@@ -461,6 +468,7 @@ class RemoteBotAgent {
 
   Future<void> stop() async {
     _stopped = true;
+    AppLifecycleTracker.instance.removeListener(_handleLifecycleChanged);
     _timer?.cancel();
     _timer = null;
     _rustdeskTimer?.cancel();
@@ -485,11 +493,20 @@ class RemoteBotAgent {
     _pausedConfirmTasks.clear();
     _approvedConfirmBypass.clear();
     _earlyConfirmResults.clear();
-    if (service != null) {
-      final coordinator = _lanCoordinator;
-      _lanCoordinator = null;
+    final supervisor = _networkSupervisor;
+    _networkSupervisor = null;
+    final coordinator = _lanCoordinator;
+    _lanCoordinator = null;
+    if (supervisor != null) {
+      await supervisor.stop();
+      supervisor.dispose();
+    } else {
       await coordinator?.stop();
-      await service.disconnect();
+    }
+    if (service != null) {
+      if (supervisor == null) {
+        await service.disconnect();
+      }
       service.dispose();
     }
     final usage = _mergedUsageService;
@@ -1097,15 +1114,38 @@ class RemoteBotAgent {
     _service = service;
     // 直连协调器挂到这条会话：只加速结果回程。它内部 start 幂等，
     // 重复 _ensureService 不会重复起 beacon。
-    _lanCoordinator ??= LanDirectCoordinator(
+    final coordinator = _lanCoordinator ??= LanDirectCoordinator(
       service: service,
       logger: const AppLoggerChatLogger(),
       dataDirectory: _dataDirectory,
     );
-    _lanCoordinator!.start();
-    service.lanDirectRefresher = () =>
-        _lanCoordinator?.refresh() ?? Future<void>.value();
+    coordinator.start();
+    service.lanDirectRefresher = () => coordinator.refresh();
+    final supervisor = _networkSupervisor ??= NetworkChannelSupervisor(
+      channels: <ManagedNetworkChannel>[
+        CloudWebSocketChannel(service: service),
+        LanDirectChannel(coordinator: coordinator),
+      ],
+      dataDirectory: _dataDirectory,
+    );
+    unawaited(supervisor.start());
     return service;
+  }
+
+  /// 当前内置网络通道的统一监督器（诊断/界面按需读取）。
+  NetworkChannelSupervisor? get networkSupervisor => _networkSupervisor;
+
+  void _handleLifecycleChanged() {
+    if (!AppLifecycleTracker.instance.isResumed) {
+      return;
+    }
+    final supervisor = _networkSupervisor;
+    if (supervisor == null || !supervisor.isStarted) {
+      return;
+    }
+    // 回到前台/睡眠唤醒后统一刷新各通道；不强制重连云端 WS，交给心跳与
+    // 通道自身状态机判断，避免刚连上就被主动断开。
+    unawaited(supervisor.handleNetworkChanged());
   }
 
   void _handlePrimaryStateChanged(ChatPrimaryState state) {
