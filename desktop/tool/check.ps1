@@ -90,6 +90,9 @@ Invoke-PackageGates '../core/vision_core'
 # 无头 worker 本体已迁到 lg-agent-worker，门禁在那里单独跑。
 Invoke-PackageGates '../core/agent_protocol'
 
+# 主终端 Hub 内核（纯 Dart）：hub.db 存储/迁移、幂等命令、daemon 骨架与控制端点。
+Invoke-PackageGates '../core/hub_core'
+
 # 共享 Flutter 层：主终端与分身 UI 共用的 core/models/data/services/widgets/modules。
 # 是 Flutter 包（不是纯 Dart），所以单独一段：同样跑 format / analyze / test，
 # 其中 test 里守着「不得 import package:do_builder」的单向依赖。

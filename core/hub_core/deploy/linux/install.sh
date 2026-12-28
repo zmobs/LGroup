@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# 在 Linux 上安装 LGroup Hub daemon 二进制与 systemd --user 单元（登录自启）。
+#
+# 用法：
+#   bash deploy/linux/install.sh --binary /path/to/dist/hub [选项]
+#     --binary DIR       必填，scripts/build_hub_cli.sh 产出的 bin/lib 目录
+#     --data-dir DIR     数据目录（默认 $HOME/.do_builder/data）
+#     --install-dir DIR  安装目录（默认 $HOME/.local/opt/lgroup-hub）
+#     --no-autostart     只复制二进制，不写/启用 systemd 单元
+#     --no-start         写完单元但暂不启动
+set -euo pipefail
+
+bin_source=""
+data_dir="$HOME/.do_builder/data"
+install_dir="$HOME/.local/opt/lgroup-hub"
+autostart=1
+start_now=1
+service_name="lgroup-hub.service"
+
+usage() {
+  cat <<'EOF'
+用法：bash deploy/linux/install.sh --binary <dist/hub 目录> [选项]
+
+  --binary DIR       必填，包含 bin/lgroup-hub 与 lib/ 的产物目录
+  --data-dir DIR     数据目录（默认 $HOME/.do_builder/data）
+  --install-dir DIR  安装目录（默认 $HOME/.local/opt/lgroup-hub）
+  --no-autostart     不安装 systemd --user 单元
+  --no-start         安装并启用单元但不立即启动
+  -h, --help         显示本帮助
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --binary) bin_source="${2:-}"; shift 2 ;;
+    --data-dir) data_dir="${2:-}"; shift 2 ;;
+    --install-dir) install_dir="${2:-}"; shift 2 ;;
+    --no-autostart) autostart=0; shift ;;
+    --no-start) start_now=0; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "未知参数：$1" >&2; usage >&2; exit 64 ;;
+  esac
+done
+
+if [[ -z "$bin_source" || ! -f "$bin_source/bin/lgroup-hub" ]]; then
+  echo "错误：请用 --binary 指定包含 bin/lgroup-hub 的产物目录（先跑 scripts/build_hub_cli.sh）" >&2
+  exit 64
+fi
+if [[ "$(uname -s)" != "Linux" ]]; then
+  echo "错误：这个脚本只能在 Linux 上运行（macOS 用 deploy/macos/install.sh）" >&2
+  exit 1
+fi
+
+target_bin="$install_dir/bin/lgroup-hub"
+target_exe_dir="$install_dir/bin"
+target_lib_dir="$install_dir/lib"
+mkdir -p "$target_exe_dir" "$target_lib_dir" "$data_dir"
+
+# 停掉旧实例（best effort），再覆盖二进制。
+if [[ -x "$target_bin" ]]; then
+  "$target_bin" shutdown --data-dir "$data_dir" >/dev/null 2>&1 || true
+  sleep 0.8
+fi
+if command -v systemctl >/dev/null 2>&1; then
+  systemctl --user stop "$service_name" >/dev/null 2>&1 || true
+fi
+pkill -f "^$target_bin serve" >/dev/null 2>&1 || true
+
+cp "$bin_source/bin/lgroup-hub" "$target_bin"
+chmod +x "$target_bin"
+if [[ -d "$bin_source/lib" ]]; then
+  cp -R "$bin_source/lib/." "$target_lib_dir/"
+fi
+
+if [[ "$autostart" -eq 1 ]]; then
+  unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+  mkdir -p "$unit_dir"
+  unit_file="$unit_dir/$service_name"
+  cat >"$unit_file" <<EOF
+[Unit]
+Description=LGroup Hub (primary terminal daemon)
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart="$target_bin" serve --data-dir "$data_dir"
+WorkingDirectory=$install_dir
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target
+EOF
+  systemctl --user daemon-reload
+  systemctl --user enable "$service_name"
+  if [[ "$start_now" -eq 1 ]]; then
+    systemctl --user restart "$service_name"
+    sleep 1
+    "$target_bin" status --data-dir "$data_dir" >/dev/null
+  fi
+  echo "已安装并启用 systemd --user 单元：$unit_file"
+  echo "提示：未登录会话也要常驻时可执行 loginctl enable-linger $USER"
+fi
+
+echo "LGroup Hub 已安装到 $install_dir"
+echo "  二进制：$target_bin"
+echo "  数据目录：$data_dir"

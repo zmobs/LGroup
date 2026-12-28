@@ -82,7 +82,7 @@
 
 | [cli-first.md](./cli-first.md) | 主终端 CLI 优先：审查结论、本机控制端点与命令注册表、`lgctl` 协议/安全/退出码、日志与自检调试命令、域覆盖矩阵与补齐流程 | 现行（P0+P1 首版已实施，P2/P3 待接入） |
 | [vault-cli-usage.md](./vault-cli-usage.md) | 保险箱 CLI 使用指南：登录+解锁+授权管理页签发令牌、`lgctl vault` 文件夹/密码凭据命令速查、错误码与安全注意 | 现行（2026-12-27） |
-| [primary-hub-design.md](./primary-hub-design.md) | 主终端中心化（Primary Hub）：桌面主终端为唯一工作站与在线判定，Hub 为独立本地 daemon，承接智能对话/任务/审批/名册；云端降级为中继、临时投递缓存与可选备份；含配对信任、消息/附件存放、数据模型、协议与分期验收 | 设计定稿（2026-12-28，未实施；存储方案 A、DO 中继、Hub daemon 均已拍板） |
+| [primary-hub-design.md](./primary-hub-design.md) | 主终端中心化（Primary Hub）：桌面主终端为唯一工作站与在线判定，Hub 为独立本地 daemon，承接智能对话/任务/审批/名册；云端降级为中继、临时投递缓存与可选备份；含配对信任、消息/附件存放、数据模型、协议与分期验收 | P0 契约与骨架已落地（2026-12-28）；存储方案 A、DO 中继、Hub daemon 已拍板，P1+ 待实施 |
 
 ## 约定
 

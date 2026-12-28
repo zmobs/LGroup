@@ -1,0 +1,330 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import '../daemon/control_client.dart';
+import '../daemon/control_endpoint.dart';
+import '../daemon/hub_daemon.dart';
+import '../hub_paths.dart';
+import '../hub_version.dart';
+
+const String _usage =
+    '''
+LGroup Hub daemon $kHubCoreVersion
+
+用法：
+  lgroup-hub serve [--data-dir DIR] [--verbose] [--primary-terminal-id ID]
+  lgroup-hub status [--data-dir DIR]
+  lgroup-hub invoke <command> [--data-dir DIR] [--args JSON] [--principal ID] [--req-id ID]
+  lgroup-hub shutdown [--data-dir DIR]
+  lgroup-hub version
+
+选项：
+  --data-dir DIR              数据目录（默认 %APPDATA%/DoBuilder/data 等，见 HubPaths）；
+                              也可用环境变量 LGROUP_HUB_DATA_DIR
+  --primary-terminal-id ID    首次启动时写入 hub_meta.primary_terminal_id（已有值不覆盖）
+  --verbose                   日志同时写控制台（serve）
+
+退出码：0 成功；1 一般错误；2 主终端服务未运行；3 主终端服务已在运行；64 用法错误。
+''';
+
+/// `lgroup-hub` CLI 入口逻辑；返回进程退出码，便于单测直接调用。
+Future<int> runHubCli(
+  List<String> args, {
+  required StringSink out,
+  required StringSink err,
+  Map<String, String>? environment,
+}) async {
+  final env = environment ?? Platform.environment;
+  final parsed = _ParsedArgs.parse(args);
+  if (parsed.error != null) {
+    err.writeln('错误：${parsed.error}');
+    err.writeln();
+    err.write(_usage);
+    return 64;
+  }
+  if (parsed.positional.isEmpty || parsed.help) {
+    out.write(_usage);
+    return parsed.positional.isEmpty && !parsed.help ? 64 : 0;
+  }
+  final command = parsed.positional.first;
+  final dataDir =
+      parsed.dataDir ??
+      env['LGROUP_HUB_DATA_DIR'] ??
+      HubPaths.defaultDataDirectory();
+  if (command == 'version') {
+    out.writeln('lgroup-hub $kHubCoreVersion');
+    return 0;
+  }
+  if (command == 'help' || command == '--help' || command == '-h') {
+    out.write(_usage);
+    return 0;
+  }
+  final paths = HubPaths(dataDir);
+  switch (command) {
+    case 'serve':
+      return _serve(paths, parsed, out, err);
+    case 'status':
+      return _status(paths, out, err);
+    case 'invoke':
+      return _invoke(paths, parsed, out, err);
+    case 'shutdown':
+      return _shutdown(paths, out, err);
+    default:
+      err.writeln('错误：未知命令 $command');
+      err.writeln();
+      err.write(_usage);
+      return 64;
+  }
+}
+
+Future<int> _serve(
+  HubPaths paths,
+  _ParsedArgs parsed,
+  StringSink out,
+  StringSink err,
+) async {
+  final daemon = HubDaemon(paths: paths);
+  final subscriptions = <StreamSubscription<ProcessSignal>>[];
+  final HubControlEndpoint endpoint;
+  try {
+    endpoint = await daemon.start(
+      primaryTerminalId: parsed.primaryTerminalId,
+      verbose: parsed.verbose,
+    );
+  } on HubAlreadyRunningException catch (error) {
+    err.writeln(error.message);
+    return 3;
+  } on Object catch (error) {
+    err.writeln('启动主终端服务失败：$error');
+    return 1;
+  }
+  out.writeln('LGroup Hub $kHubCoreVersion 已启动');
+  out.writeln('  dataDir: ${paths.dataDirectory.path}');
+  out.writeln(
+    '  control: http://127.0.0.1:${endpoint.port} (pid ${endpoint.pid})',
+  );
+  void requestStop(ProcessSignal signal) {
+    unawaited(daemon.stop());
+  }
+
+  try {
+    subscriptions.add(ProcessSignal.sigint.watch().listen(requestStop));
+  } on Object {
+    // 某些宿主不支持信号流时忽略，由控制命令/系统管理服务停止。
+  }
+  if (!Platform.isWindows) {
+    try {
+      subscriptions.add(ProcessSignal.sigterm.watch().listen(requestStop));
+    } on Object {
+      // 同上。
+    }
+  }
+  await daemon.done;
+  for (final subscription in subscriptions) {
+    await subscription.cancel();
+  }
+  out.writeln('LGroup Hub 已停止');
+  return 0;
+}
+
+Future<int> _status(HubPaths paths, StringSink out, StringSink err) async {
+  final client = HubControlClient(paths);
+  try {
+    final status = await client.status();
+    out.writeln(const JsonEncoder.withIndent('  ').convert(status));
+    return 0;
+  } on HubNotRunningException catch (error) {
+    err.writeln(error.message);
+    return 2;
+  } on HubControlException catch (error) {
+    err.writeln('查询主终端服务失败：${error.message}');
+    return 1;
+  } finally {
+    client.close();
+  }
+}
+
+Future<int> _invoke(
+  HubPaths paths,
+  _ParsedArgs parsed,
+  StringSink out,
+  StringSink err,
+) async {
+  if (parsed.positional.length < 2) {
+    err.writeln('错误：invoke 需要 command 参数');
+    return 64;
+  }
+  final command = parsed.positional[1];
+  Map<String, dynamic> invokeArgs = const <String, dynamic>{};
+  if (parsed.argsJson != null) {
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(parsed.argsJson!);
+    } on FormatException {
+      err.writeln('错误：--args 不是合法 JSON');
+      return 64;
+    }
+    if (decoded is! Map) {
+      err.writeln('错误：--args 必须是 JSON 对象');
+      return 64;
+    }
+    invokeArgs = Map<String, dynamic>.from(decoded);
+  }
+  final client = HubControlClient(paths);
+  try {
+    final result = await client.invoke(
+      command,
+      args: invokeArgs,
+      principalId: parsed.principalId ?? 'cli',
+      reqId: parsed.reqId,
+    );
+    out.writeln(const JsonEncoder.withIndent('  ').convert(result));
+    return 0;
+  } on HubNotRunningException catch (error) {
+    err.writeln(error.message);
+    return 2;
+  } on HubControlException catch (error) {
+    err.writeln('调用主终端服务失败：${error.message}');
+    return 1;
+  } finally {
+    client.close();
+  }
+}
+
+Future<int> _shutdown(HubPaths paths, StringSink out, StringSink err) async {
+  final client = HubControlClient(paths);
+  try {
+    await client.shutdown();
+    out.writeln('已请求主终端服务停止');
+    return 0;
+  } on HubNotRunningException catch (error) {
+    err.writeln(error.message);
+    return 2;
+  } on HubControlException catch (error) {
+    err.writeln('停止主终端服务失败：${error.message}');
+    return 1;
+  } finally {
+    client.close();
+  }
+}
+
+class _ParsedArgs {
+  _ParsedArgs({
+    required this.positional,
+    this.dataDir,
+    this.primaryTerminalId,
+    this.argsJson,
+    this.principalId,
+    this.reqId,
+    this.verbose = false,
+    this.help = false,
+    this.error,
+  });
+
+  final List<String> positional;
+  final String? dataDir;
+  final String? primaryTerminalId;
+  final String? argsJson;
+  final String? principalId;
+  final String? reqId;
+  final bool verbose;
+  final bool help;
+  final String? error;
+
+  static _ParsedArgs parse(List<String> args) {
+    final positional = <String>[];
+    String? dataDir;
+    String? primaryTerminalId;
+    String? argsJson;
+    String? principalId;
+    String? reqId;
+    var verbose = false;
+    var help = false;
+    String? error;
+    String takeValue(int index, String option) {
+      if (index + 1 >= args.length) {
+        error ??= '$option 缺少参数值';
+        return '';
+      }
+      return args[index + 1];
+    }
+
+    for (var i = 0; i < args.length; i++) {
+      final arg = args[i];
+      if (arg == '--help' || arg == '-h') {
+        help = true;
+        continue;
+      }
+      if (arg == '--verbose') {
+        verbose = true;
+        continue;
+      }
+      String? inlineValue(String option) {
+        final prefix = '$option=';
+        if (arg.startsWith(prefix)) {
+          return arg.substring(prefix.length);
+        }
+        return null;
+      }
+
+      final dataDirInline = inlineValue('--data-dir');
+      if (arg == '--data-dir' || dataDirInline != null) {
+        dataDir = dataDirInline ?? takeValue(i, '--data-dir');
+        if (dataDirInline == null) {
+          i++;
+        }
+        continue;
+      }
+      final primaryInline = inlineValue('--primary-terminal-id');
+      if (arg == '--primary-terminal-id' || primaryInline != null) {
+        primaryTerminalId =
+            primaryInline ?? takeValue(i, '--primary-terminal-id');
+        if (primaryInline == null) {
+          i++;
+        }
+        continue;
+      }
+      final argsInline = inlineValue('--args');
+      if (arg == '--args' || argsInline != null) {
+        argsJson = argsInline ?? takeValue(i, '--args');
+        if (argsInline == null) {
+          i++;
+        }
+        continue;
+      }
+      final principalInline = inlineValue('--principal');
+      if (arg == '--principal' || principalInline != null) {
+        principalId = principalInline ?? takeValue(i, '--principal');
+        if (principalInline == null) {
+          i++;
+        }
+        continue;
+      }
+      final reqIdInline = inlineValue('--req-id');
+      if (arg == '--req-id' || reqIdInline != null) {
+        reqId = reqIdInline ?? takeValue(i, '--req-id');
+        if (reqIdInline == null) {
+          i++;
+        }
+        continue;
+      }
+      if (arg.startsWith('-')) {
+        error ??= '未知选项 $arg';
+        continue;
+      }
+      positional.add(arg);
+    }
+    return _ParsedArgs(
+      positional: positional,
+      dataDir: dataDir,
+      primaryTerminalId: primaryTerminalId,
+      argsJson: argsJson,
+      principalId: principalId,
+      reqId: reqId,
+      verbose: verbose,
+      help: help,
+      error: error,
+    );
+  }
+}

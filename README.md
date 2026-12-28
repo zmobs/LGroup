@@ -1,6 +1,6 @@
 # LGroup
 
-LGroup 主终端仓库（公开）：Flutter 桌面端 + 鸿蒙主终端 + 21 个共享纯 Dart 包；插件执行内核在私有仓 `lg-plugin-engine`（本地并列检出）。
+LGroup 主终端仓库（公开）：Flutter 桌面端 + 鸿蒙主终端 + 22 个共享纯 Dart 包；插件执行内核在私有仓 `lg-plugin-engine`（本地并列检出）。
 
 ```
 LGroup/

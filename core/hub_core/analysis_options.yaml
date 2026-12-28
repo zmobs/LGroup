@@ -1,0 +1,11 @@
+# 纯 Dart 共享包：不继承根 Flutter 工程的 lint 配置（根配置 include flutter_lints）。
+analyzer:
+  language:
+    strict-casts: false
+
+linter:
+  rules:
+    always_declare_return_types: true
+    avoid_dynamic_calls: true
+    prefer_final_locals: true
+    unawaited_futures: true

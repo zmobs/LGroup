@@ -111,8 +111,8 @@
 ### 3.3 Hub daemon 的服务形态（2026-12-28 拍板）
 
 - **独立服务，与本地分身 daemon 同一生命周期**：脚本安装、登录自启、守护重启、日志轮转、卸载/升级脚本全部沿用 `lg-agent-worker/agent/deploy/` 的模式；不随桌面窗口启停。
-- 平台自启方式与分身一致：Windows 当前用户登录计划任务（**不用 Session 0 服务**：需要访问用户数据目录与 DPAPI）、macOS LaunchAgent、Linux `systemd --user`。
-- 数据目录 `<数据目录>/hub/`（`hub.db`、`attachments/`、日志、备份临时文件）；控制端点 `hub.sock`（Unix）或回环 TCP + `hub.port` + 每会话 token（Windows），权限 0600。
+- 平台自启方式与分身一致：Windows 当前用户登录计划任务（**不用 Session 0 服务**：需要访问用户数据目录与 DPAPI；受限机器注册任务被拒时回退到当前用户启动文件夹快捷方式，仍为登录交互会话）、macOS LaunchAgent、Linux `systemd --user`。
+- 数据目录 `<数据目录>/hub/`（`hub.db`、`attachments/`、`logs/hub.log`、备份临时文件）；控制端点首期统一为本机回环 TCP `127.0.0.1:0` + `hub.endpoint.json`（原子写，非 Windows 权限 0600，含每次启动随机 token）+ `hub.port`，只接受回环 Host 与 Bearer token。
 - **桌面 UI 是客户端**：启动时发现 Hub 未运行则提示并拉起（或引导运行安装脚本）；UI 关闭/崩溃不影响 Hub 与在线状态。
 - **不用云端回退**：Hub 不可用时界面提示「主终端服务未运行」，不直连旧 Room。
 - Hub 与桌面端 / worker 的协议主版本必须匹配；升级脚本负责重启服务并做 schema 迁移（启动迁移失败则不接收连接，保留旧库备份）。
@@ -161,7 +161,7 @@ Hub  → Peer : hub_ready  { sessionId, hubId, resume: bool, seq, heartbeatSec, 
 
 ## 5. 本地数据模型（主终端 SQLite）
 
-位置：`<数据目录>/hub/hub.db`（`sqflite_common_ffi`，WAL，定期备份；见 §5.2）。表结构对齐现有 `room_schema.ts` 字段名以减少映射成本，新增 Hub 专有表。
+位置：`<数据目录>/hub/hub.db`（`sqlite3` 包 FFI 直连，单写者同步事务，WAL，定期备份；见 §5.2）。schema 版本同时写 `PRAGMA user_version` 与 `hub_meta.schema_version`，迁移由 `core/hub_core/lib/src/storage/schema.dart` 顺序执行（单事务、失败回滚、拒绝打开更高版本库）。表结构对齐现有 `room_schema.ts` 字段名以减少映射成本，新增 Hub 专有表。
 
 | 表 | 关键字段 | 说明 |
 | --- | --- | --- |
@@ -170,7 +170,7 @@ Hub  → Peer : hub_ready  { sessionId, hubId, resume: bool, seq, heartbeatSec, 
 | `devices` | 对应 `device_bots`：`bot_id PK, slot_id, terminal_id UNIQUE, name UNIQUE, platform, kind, version, capabilities_json, write_capabilities_json, capability_specs_json, apps_json, approval_mode, allow_write_auto, allow_medium_auto, runtime_policy_json, dialog_default_engine, last_seen_at, created_at` | 名册与策略；**不存权威 `online` 列**，在线由 Link 运行态派生 |
 | `topics` | 与 `room_schema.ts` 的 `topics` 同构（id, name, kind, dialog_mode, instance_id, app_id, action_id, project_id, scope_type, scope_id, app_session_id, invoke_args, status, created_at, last_active_at, archived_at…） | 主题/任务群/分身对话 |
 | `topic_terminals` / `topic_app_sessions` / `topic_handoffs` / `topic_name_history` | 同构 | 任务群参与方、应用会话续接、交接 |
-| `messages` | `id PK, local_seq AUTOINCREMENT, room, topic_id, sender_id, sender_name, sender_avatar, kind, text, file_json, meta_json, card_json, progress_json, created_at, updated_at, recalled, recalled_at, rev` | 稳定 `id` 由发送方生成（沿用客户端乐观 ID），Hub 分配 `local_seq`；进度卡等更新走同一行 upsert，`rev` 单调自增 |
+| `messages` | `local_seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, room, topic_id, sender_id, sender_name, sender_avatar, kind, text, file_json, meta_json, card_json, progress_json, created_at, updated_at, recalled, recalled_at, rev` | 稳定 `id` 由发送方生成（沿用客户端乐观 ID），Hub 分配 `local_seq`（SQLite 仅允许自增列作主键，故 `local_seq` 为 PK、`id` 为唯一键）；进度卡等更新走同一行 upsert，`rev` 单调自增 |
 | `runs` | 对应 `agent_runs`：`run_id PK, bot_id, owner_terminal_id, requester_id, topic_id, trigger_message_id, instruction, project_id, card_message_id, status, created_at, updated_at, expires_at` | 多步执行；终态保留而非删除 |
 | `run_steps` | `run_id, step_id, seq, action_id, task_id, status, summary, started_at, updated_at` | 步骤 |
 | `tasks` | 对应 `bot_tasks`：`id PK, bot_id, trigger_message_id, requester_id, owner_terminal_id, instruction, action_id, args_json, script, context_json, status, approval, progress, result_message_id, error, created_at, updated_at, expires_at, transport(lan/relay/none), UNIQUE(bot_id, trigger_message_id)` | 结构化任务；`id` 在 Hub 生成后固定，重发不变 |
@@ -366,7 +366,7 @@ Durable Object「RelayHub(hubId)」 ◀──── 两端都主动拨入 ──
 ### 8.2 切换与不回滚约束（2026-12-28 拍板：不考虑兼容性）
 
 - **不做旧协议 / 旧客户端兼容**：不保留双跑、不写协议翻译层、不维护 Room 兼容权威；`chat_core` / daemon / 客户端的协议主版本必须一致，版本不匹配直接拒绝并提示升级。
-- **单向切换**：主终端配置 `hub.enabled=true` 后即为唯一权威；旧 Room 不再作为回退路径。回滚只支持「恢复到本地 `hub.db` 备份 / 升级修复版本」，不支持切回云端权威。
+- **单向切换**：主终端配置 `hub.enabled=true`（`config.json` 的 `hub.enabled`，经 `AppConfig.readHubEnabled` / `writeHubEnabled` 读写；P0 只落开关）后即为唯一权威；旧 Room 不再作为回退路径。回滚只支持「恢复到本地 `hub.db` 备份 / 升级修复版本」，不支持切回云端权威。
 - **历史数据**：不承诺自动迁移；可选一次性导出工具把旧 Room 的房间历史、名册导出为 JSON/附件目录并导入新建 Hub（在维护窗口执行，导入后记录 `hub_meta.imported_at`）；不需要则全新开始。
 - **升级顺序**：① 主终端安装/升级 Hub daemon（脚本）；② 分身升级到支持 Hub 握手与 LAN 入站任务的版本；③ 桌面端/手机端升级到 Hub 客户端版本；④ 打开开关并关闭旧 Room 写入口。
 - **共享包同步**：`chat_core` / `runtime_core` 改动必须同步 `lg-agent-worker` 副本（`tool/sync_packages.*` + `check_packages_sync`）。
@@ -416,7 +416,7 @@ Durable Object「RelayHub(hubId)」 ◀──── 两端都主动拨入 ──
 
 | 阶段 | 内容 | 主要落点 | 验收（自动化 + 手工） |
 | --- | --- | --- | --- |
-| **P0 契约与骨架** | 本文落定；`hub_core` 纯 Dart 包/模块边界、协议版本与握手帧定稿；本地 schema + migration；Hub daemon 进程骨架 + 平台服务安装/自启脚本（与分身同套模式）、单实例锁、回环控制端点；Fake Hub/Fake Peer 测试夹具 | 新 `core/hub_core` + daemon 入口 + `deploy/` 脚本、`chat_core` 协议常量、`desktop` 开关 | 单测覆盖 schema 迁移、幂等命令、帧序列化；脚本可安装/卸载/自启 daemon，桌面 UI 重启不影响 daemon；现有 gate 全绿 |
+| **P0 契约与骨架**（骨架已落地 2026-12-28） | 本文落定；`hub_core` 纯 Dart 包/模块边界、协议版本与握手帧定稿；本地 schema + migration；Hub daemon 进程骨架 + 平台服务安装/自启脚本（与分身同套模式）、单实例锁、回环控制端点；Fake Hub/Fake Peer 测试夹具 | 新 `core/hub_core` + daemon 入口 + `deploy/` 脚本、`chat_core` 协议常量、`desktop` 开关 | 单测覆盖 schema 迁移、幂等命令、帧序列化；脚本可安装/卸载/自启 daemon，桌面 UI 重启不影响 daemon；现有 gate 全绿 |
 | **P1 Hub daemon + 本机智能对话** | 桌面 UI 改为 Hub 回环客户端；消息/主题/助手对话/记忆/本地工具全程本地落库；`ChatBotRunner` 等编排从 `app_kit` 抽为纯 Dart（LLM Orchestrator）；`LocalCapabilityBridge` 接桌面 `PrimaryCtlService`；去掉云端 `isConnected` 前置 | `hub_core/*`、`app_kit/services/hub/*`、`chat_service.dart`、`network_channel_supervisor.dart` | 断云端且关闭桌面 UI：daemon 仍在线、基础对话多轮、重启后历史完整；打开 UI 解锁后本机数据工具可用；UI 未运行时工具报错清晰；现有 chat 页面测试回归 |
 | **P2 配对信任 + LAN 双向任务** | 基于脚本 + 互联网配对建立设备密钥与 pin；链路握手与统一端到端加密；beacon/LAN 双工；Hub Task Engine + `task_policy` 本地审批；worker `onPeerFrame` 接执行层 + 任务持久账本；`remote_bot_agent` 改走 Hub | `runtime_core/lan_direct_host.dart`、worker `cli.dart`/`runtime.dart`、`hub_core/link`、`task_policy`、旧 `lan_direct_coordinator.dart` 退役 | 断云端：只读能力 + 一个写能力（带本地确认）经 LAN 完成；重复 `bot_task` 仅执行一次；撤销 peer 被拒；无 `direct_ticket` 可建链；未配对设备握手被拒 |
 | **P3 智能对话全量 + 附件本地化** | 任务群多步 run、`remote_agent` 会话续接、`controller`、进度/确认卡本地投影；附件本地内容寻址仓 + LAN 分块收发 + 消息引用替换；设备/名册本地管理；手机客户端同网 LAN 接入 | Hub 各模块、`attachment store`、`chat_page.dart` / 手机端连接层 | 断云端：任务群多步 run、controller、remote_agent 各跑通一条；同网附件上传/下载/预览；历史分页与重连补拉；清空云端后历史与附件仍完整 |

@@ -128,6 +128,31 @@ class AppConfig {
     });
   }
 
+  /// 主终端 Hub 特性开关（`hub.enabled`）：开启后主终端 Hub 是唯一权威，
+  /// 不再回退云端 Room。缺省关闭；P0 只落配置开关，不改变现有聊天链路。
+  Future<bool> readHubEnabled() async {
+    final config = await _readConfigMap();
+    final hub = config['hub'];
+    if (hub is! Map) {
+      return false;
+    }
+    return hub['enabled'] == true;
+  }
+
+  /// 写入 `hub.enabled`，保留 `hub` 下其他字段。
+  Future<void> writeHubEnabled(bool enabled) {
+    return _enqueueWrite(() async {
+      final config = await _readConfigMap(strict: true);
+      final raw = config['hub'];
+      final hub = raw is Map
+          ? Map<String, dynamic>.from(raw)
+          : <String, dynamic>{};
+      hub['enabled'] = enabled;
+      config['hub'] = hub;
+      await _writeConfigMap(config);
+    });
+  }
+
   /// 工程代码根目录；未配置时返回 null，由调用方回退到默认目录。
   Future<String?> readWorkspaceDirectory() async {
     final config = await _readConfigMap();

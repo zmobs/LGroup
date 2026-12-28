@@ -1,0 +1,19 @@
+name: lgroup_hub_core
+description: "LGroup 主终端 Hub 内核（纯 Dart）：协议帧、SQLite 存储与迁移、幂等命令、Hub daemon 骨架与控制端点。"
+publish_to: none
+version: 0.1.0
+
+# 纯 Dart：不 import Flutter、不读主力端数据层。
+# 主终端 Hub daemon、桌面 UI 的 Hub 客户端、分身/手机 Hub 客户端与 CLI 共用这一层；
+# 设计见 desktop/doc/primary-hub-design.md。
+environment:
+  sdk: ^3.13.4
+
+dependencies:
+  lgroup_chat_core:
+    path: ../chat_core
+  path: ^1.9.1
+  sqlite3: ^3.9.0
+
+dev_dependencies:
+  test: ^1.31.0

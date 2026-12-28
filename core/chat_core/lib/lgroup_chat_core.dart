@@ -17,5 +17,6 @@ export 'src/chat_models.dart';
 export 'src/chat_protocol.dart';
 export 'src/chat_session.dart';
 export 'src/chat_socket.dart';
+export 'src/hub_protocol.dart';
 export 'src/lan_direct.dart';
 export 'src/local_addresses.dart';

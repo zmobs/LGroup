@@ -217,6 +217,7 @@ jobs:
         package:
           - agent_protocol
           - chat_core
+          - hub_core
           - platform_core
           - plugin_core
           - plugin_ui_runtime
@@ -313,4 +314,4 @@ jobs:
 
       - name: Check shell scripts
         # --shell=bash：脚本用了 [[ ]]、数组等 bash 特性。
-        run: shellcheck --shell=bash -S style desktop/scripts/*.sh
+        run: shellcheck --shell=bash -S style desktop/scripts/*.sh core/hub_core/deploy/*/*.sh
