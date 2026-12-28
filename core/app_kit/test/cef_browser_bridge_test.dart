@@ -528,6 +528,60 @@ void main() {
     expect(bridge.calls, contains('close:com.dobuilder.demo'));
   });
 
+  test('browser.open 支持 engine=system 与强制 engine=cef', () async {
+    final temp = Directory.systemTemp.createTempSync('cef_engine_test_');
+    addTearDown(() {
+      BrowserCefLaunch.bridge = null;
+      BrowserCefLaunch.launcher = null;
+      if (temp.existsSync()) {
+        temp.deleteSync(recursive: true);
+      }
+    });
+    final bridge = _FakeCefBridge();
+    final cefLauncher = CefBrowserWindowLauncher(bridge: bridge);
+    BrowserCefLaunch.bridge = bridge;
+    BrowserCefLaunch.launcher = cefLauncher;
+    final systemLauncher = _SystemLauncher();
+    final context = PluginInvocationContext(
+      pluginId: 'com.dobuilder.demo',
+      dataDirectory: Directory('${temp.path}${Platform.pathSeparator}data')
+        ..createSync(recursive: true),
+      permissions: const <String>{'component.browser'},
+    );
+    BrowserOpenHandler makeHandler() => BrowserOpenHandler(
+      runtime: BrowserRuntimeService(
+        platform: 'windows',
+        windowsVersionProbe: () async => '125.0.0',
+      ),
+      launcher: systemLauncher,
+      cefBridge: bridge,
+      cefLauncher: cefLauncher,
+      cefLocator: _FakeCefLocator(
+        _installedCefStatus('${temp.path}${Platform.pathSeparator}cef'),
+      ),
+    );
+
+    final forcedSystem = await makeHandler().invoke(context, <String, Object?>{
+      'url': 'https://example.com/system',
+      'engine': 'system',
+    });
+    expect(forcedSystem.ok, isTrue);
+    expect(forcedSystem.state['engine'], 'WebView2');
+    expect(systemLauncher.opened, hasLength(1));
+    expect(bridge.openCalls, isEmpty);
+
+    bridge.probeResult = const CefProbeResult(
+      available: false,
+      message: '原生桥接不可用',
+    );
+    final forcedCef = await makeHandler().invoke(context, <String, Object?>{
+      'url': 'https://example.com/cef',
+      'engine': 'cef',
+    });
+    expect(forcedCef.ok, isFalse);
+    expect(forcedCef.code, 'cef_unavailable');
+  });
+
   test('CEF 探测不可用或组件未安装时回退系统 WebView', () async {
     final temp = Directory.systemTemp.createTempSync('cef_fallback_test_');
     addTearDown(() {

@@ -347,6 +347,7 @@ export interface PluginHostActionParams {
     title?: string;
     userAgent?: string;
     cookies?: Record<string, unknown>[];
+    engine?: string;
   };
   "browser.close": Record<string, unknown>;
   "browser.eval": {

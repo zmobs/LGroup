@@ -157,6 +157,25 @@ final class BrowserOpenHandler
     final rawTitle = params['title'];
     final inputTitle = rawTitle is String ? rawTitle.trim() : '';
     final title = inputTitle.isEmpty ? uri.host : inputTitle;
+    String enginePreference = 'auto';
+    if (params.containsKey('engine')) {
+      final rawEngine = params['engine'];
+      if (rawEngine is! String || rawEngine.trim().isEmpty) {
+        return const PluginActionResult.failure(
+          'engine 必须是 auto / cef / system',
+          code: 'invalid_params',
+        );
+      }
+      enginePreference = rawEngine.trim().toLowerCase();
+      if (enginePreference != 'auto' &&
+          enginePreference != 'cef' &&
+          enginePreference != 'system') {
+        return const PluginActionResult.failure(
+          'engine 必须是 auto / cef / system',
+          code: 'invalid_params',
+        );
+      }
+    }
     String? userAgent;
     if (params.containsKey('userAgent')) {
       final rawUserAgent = params['userAgent'];
@@ -294,6 +313,7 @@ final class BrowserOpenHandler
       userAgent,
       initialCookies,
       builtinStatus,
+      enginePreference,
     );
   }
 
@@ -352,9 +372,18 @@ final class BrowserOpenHandler
     String? userAgent,
     List<BrowserCookie> initialCookies,
     BrowserRuntimeStatus? detectedStatus,
+    String enginePreference,
   ) async {
     final systemLauncher = launcher ?? BrowserWindowLaunch.launcher;
-    final cefSelection = await _resolveCefSelection();
+    final cefSelection = enginePreference == 'system'
+        ? null
+        : await _resolveCefSelection();
+    if (enginePreference == 'cef' && cefSelection == null) {
+      return const PluginActionResult.failure(
+        'CEF 内核不可用：请先安装 CEF 可选组件并确认原生桥接可用',
+        code: 'cef_unavailable',
+      );
+    }
     final systemStatus = detectedStatus ?? await runtime.detect();
     final status = cefSelection == null
         ? systemStatus

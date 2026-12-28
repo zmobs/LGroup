@@ -1660,6 +1660,10 @@
               "type": "object",
               "description": "Cookie 对象"
             }
+          },
+          "engine": {
+            "type": "string",
+            "description": "内核偏好：auto（默认，CEF 可用则优先）/ cef（强制 CEF）/ system（强制系统 WebView）"
           }
         },
         "required": [

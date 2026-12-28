@@ -923,6 +923,9 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
         '首次加载前写入的 Cookie 数组：{name, value, domain?, path?}',
         items: _object('Cookie 对象'),
       ),
+      'engine': _str(
+        '内核偏好：auto（默认，CEF 可用则优先）/ cef（强制 CEF）/ system（强制系统 WebView）',
+      ),
     },
     required: <String>['url'],
     returns: <String, String>{
