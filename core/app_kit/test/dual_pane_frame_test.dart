@@ -24,8 +24,8 @@ void main() {
     final rightWidth = tester
         .getSize(find.byKey(const ValueKey('right')))
         .width;
-    // 扣除 6px 分隔条后右栏固定 420，左栏为 574。
+    // 测试视口宽 800：扣除 6px 分隔条后右栏固定 420，左栏为 374。
     expect(rightWidth, closeTo(420, 0.5));
-    expect(leftWidth, greaterThan(rightWidth));
+    expect(leftWidth, closeTo(374, 0.5));
   });
 }
