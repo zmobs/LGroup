@@ -13,10 +13,13 @@ void main() {
     late Directory dir;
     late File agent;
     late File manifest;
+    final agentName = Platform.isWindows
+        ? 'dobuilder-agent.exe'
+        : 'dobuilder-agent';
 
     setUp(() async {
       dir = await Directory.systemTemp.createTemp('delegated_worker_');
-      agent = File(p.join(dir.path, 'dobuilder-agent.exe'));
+      agent = File(p.join(dir.path, agentName));
       await agent.writeAsBytes(<int>[1, 2, 3]);
       manifest = File(p.join(dir.path, 'manifest.json'));
     });
@@ -34,7 +37,7 @@ void main() {
       await manifest.writeAsString(
         jsonEncode(<String, Object?>{
           'version': '0.1.0+abc1234.20261220',
-          'files': <String, String>{'dobuilder-agent.exe': digest},
+          'files': <String, String>{agentName: digest},
         }),
       );
       final supervisor = DelegatedExecutorSupervisor(
@@ -50,7 +53,7 @@ void main() {
       await manifest.writeAsString(
         jsonEncode(<String, Object?>{
           'files': <String, String>{
-            'dobuilder-agent.exe': List<String>.filled(64, '0').join(),
+            agentName: List<String>.filled(64, '0').join(),
           },
         }),
       );
