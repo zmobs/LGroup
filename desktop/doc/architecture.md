@@ -384,8 +384,8 @@ C 盘清理已迁出为声明式插件包 `../lg-plugin/com.dobuilder.cleaner/`�
 `modules/task/` 提供通用调度与执行记录，供需要「离散到点动作」的模块复用：
 
 - 纯值对象放在 `lib/models/task/`（`task_definition.dart` 的任务定义与 `task_status.dart` 的状态机），因为它们被 `models/task_record.dart`、`models/device_task_snapshot.dart`、自动化任务共用；运行实例 `models/task_run.dart` 带 `ChangeNotifier`，属于运行态，仍留在模块内。这样 `models/` 不会反向依赖 `modules/`。
-- `scheduler/task_scheduler.dart`：内存中的待触发任务表，周期轮询到点分发；同一 id 重复注册只覆盖定义，周期任务间隔未变时保留原来的下次触发时间；上一次还没结束时下一次到期只记跳过，不并发执行；`runNow(id)` 供「立即刷新 / 测试提醒」使用；时钟与 tick 间隔可注入，便于测试。
-- `scheduler/scheduled_job.dart` + `task_schedule.dart`：任务 id（全局唯一、稳定）、归属模块 `owner`、展示名、一次性 / 周期计划、执行回调与可选的执行记录来源。业务模块按 id 重排、取消或立即执行，不用列表下标。
+- `scheduler/task_scheduler.dart`：内存中的待触发任务表，周期轮询到点分发；同一 id 重复注册只覆盖定义，周期任务间隔未变时保留原来的下次触发时间；上一次还没结束时下一次到期只记跳过，不并发执行；`runNow(id)` 供「立即刷新 / 测试提醒」使用；时钟与 tick 间隔可注入，便于测试。到点任务可声明 `TaskPrecondition`（引用指标观察模块的布尔指标）：不满足且 `deferWhenUnmet` 为真时进入内存延迟队列，指标满足后由指标监听补跑一次，超过 `deferDeadline` 按过期跳过并触发 `onDeferredExpired`；`runNow` 手动执行绕过前置条件。延迟队列不落盘。
+- `scheduler/scheduled_job.dart` + `task_schedule.dart` + `task_precondition.dart`：任务 id（全局唯一、稳定）、归属模块 `owner`、展示名、一次性 / 周期计划、执行回调、可选的执行记录来源与前置条件。业务模块按 id 重排、取消或立即执行，不用列表下标。
 - `records/task_center_service.dart`：跨会话执行记录中心（配置目录 `tasks.db`，最多 200 条，高频来源单独限量），任务页 `screens/tasks_page.dart` 按状态筛选展示。`begin` + `completeSuccess/completeFailed/completeSkipped` 用于有「进行中」状态的任务，`recordFinished` 用于一次性触发记录。
 - 业务定义仍由各模块自己持久化，应用启动时重新注册；任务模块只持有内存调度，不保存待办。高频连续数据（音乐进度、系统信息流、倒计时数字）不进入任务调度。
 
@@ -447,11 +447,21 @@ DeepSeek 时段插件已迁为官方随包分发的插件包 `../lg-plugin/com.d
 - 每次运行结束都会把完整输出落到 `logs/quick-tools/<yyyymmdd-HHmmss>-<入口名>.log`（`core/quick_tool_logs.dart`，保留最近 60 份，超出部分截断保留末尾），路径记进任务记录的 `logPath`。这样后台打包脚本“点完就没输出可看”的问题才有解：失败时自动弹出日志窗口，成功时完成提示带“查看日志”，任务页每条记录也常留日志入口。
 - `widgets/quick_tools_dialogs.dart` 负责运行输出、运行记录和入口管理/编辑界面，`screens/home_shell.dart` 只负责渲染入口并分发动作。
 
+## 指标观察模块
+
+`core/metrics/` 提供进程内的指标契约与广播表（只观察、不驱动业务）：
+
+- `metric_value.dart` / `metric_descriptor.dart` / `metric_ids.dart`：`MetricValue`（bool/int/double/string 标量）、`MetricDescriptor`（稳定 id `<owner>.<name>`、归属 owner、展示名、类型、`exposeToPlugins` 预留位）与内置 id 常量（`vault.unlocked`、`task.running`、`llm.*`、`cloud.connection`、`account.signedIn`、`backup.auto.*`）。
+- `metric_registry.dart`：`MetricRegistry` 支持注册/覆盖来源、拉取型 `listenable` 自动重读、推送型 `publish`、快照读取、广播变更流 `watch`/`watchWhere`、`unregisterOwner`；值相等不重复广播，晚订阅先补发当前快照，不落盘。生产用 `MetricRegistry.instance`，测试注入独立实例。
+- `services/metrics/builtin_metrics.dart` 是适配层：主终端常驻指标（保险箱/LLM/任务/备份）在 `main.dart` 启动阶段注册，会话级指标（云端连接/账号登录态）在 `home_shell.dart` 随 `_chatService`/账号控制器建立与替换注册、释放前注销。核心注册层在 `core`，适配层在 `services`，不违反分层方向。
+- 右上角状态灯（`widgets/home_status_lights.dart`）只做只读订阅：统一 `ListenableBuilder(listenable: MetricRegistry.instance)` 读取指标，不再直连 `AppConfig` / `VaultState` / `ChatService` / `AccountController`；指标未注册时按中性默认值展示。
+- 插件宿主 API 出口留到下一期：本期 `exposeToPlugins` 全部为 false，`snapshots(publicOnly: true)` 已按该标记过滤。
+
 ## 任务中心
 
 `modules/task/records/task_center_service.dart` 是跨会话的执行记录中心，记录写到配置目录的 `tasks.db`（SQLite，最多 200 条；旧的 `task_records.json` 首次启动导入后改名），任务页（`screens/tasks_page.dart`）按状态筛选展示。它不保存「待办」，只保存每次执行的结果：`begin` + `completeSuccess/completeFailed/completeCancelled/completeSkipped` 用于有「进行中」状态的后台任务，`recordFinished` 用于一次性的触发记录。加载时残留的「进行中」统一标记为失败并注明「应用关闭，任务中断」；并发 `load()` 共享同一次读取，避免首刷写入被后完成的加载清空。
 
-通用调度器 `modules/task/scheduler/task_scheduler.dart` 在分发任务前会先等待执行记录加载完成，再 `begin` 并在回调结束后按结果收口；提醒与拉取型面板刷新都通过它写记录，业务服务不再直接调用任务中心。
+通用调度器 `modules/task/scheduler/task_scheduler.dart` 在分发任务前会先等待执行记录加载完成，再 `begin` 并在回调结束后按结果收口；提醒与拉取型面板刷新都通过它写记录，业务服务不再直接调用任务中心。定时备份 `services/backup/auto_backup_scheduler.dart` 也已接入通用调度器：默认每天 08:00 一个时点，每个到点时点注册成一次性任务并声明前置条件 `vault.unlocked`；未解锁时保留为延迟任务、不写跳过也不标记时点已处理，当天解锁后补跑一次，次日零点仍未解锁则按过期写「当天未解锁」跳过记录。备份服务在 `app.dart` 解锁流程中先 `attach(backupService)` 再翻转 `VaultState`，避免指标触发补跑时服务尚未就绪。
 
 ### 对外契约（`packages/task_core`）
 

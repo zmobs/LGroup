@@ -77,8 +77,9 @@ void registerBuiltinMetrics({
         description: '写操作审核模型是否已配置',
         kind: MetricKind.boolean,
       ),
-      read: () =>
-          MetricBool(llmConfigs.value[LlmAgentId.review]?.isConfigured ?? false),
+      read: () => MetricBool(
+        llmConfigs.value[LlmAgentId.review]?.isConfigured ?? false,
+      ),
       listenable: llmConfigs,
     ),
   );

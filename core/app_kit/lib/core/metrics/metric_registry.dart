@@ -243,10 +243,7 @@ class MetricRegistry extends ChangeNotifier {
     if (_disposed || _entries[entry.snapshot.descriptor.id] != entry) {
       return;
     }
-    final value = _safeRead(
-      entry.registration,
-      fallback: entry.snapshot.value,
-    );
+    final value = _safeRead(entry.registration, fallback: entry.snapshot.value);
     if (value == entry.snapshot.value) {
       return;
     }

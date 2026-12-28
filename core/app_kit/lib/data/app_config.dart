@@ -878,12 +878,9 @@ class AppConfig {
     });
   }
 
-  /// 定时备份默认时点；配置缺失时使用，用户清空列表则表示不备份。
-  static const List<String> defaultAutoBackupTimes = [
-    '08:00',
-    '16:00',
-    '00:00',
-  ];
+  /// 定时备份默认时点：每天 08:00 一次；配置缺失时使用。
+  /// 候选时点在设置页由 `AutoBackupScheduler.availableTimes` 提供；用户清空列表表示不备份。
+  static const List<String> defaultAutoBackupTimes = ['08:00'];
 
   Future<bool> readAutoBackupEnabled() async {
     final config = await _readConfigMap();

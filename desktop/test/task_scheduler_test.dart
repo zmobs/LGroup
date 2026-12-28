@@ -1,13 +1,18 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:lgroup_app_kit/core/metrics/metric_descriptor.dart';
+import 'package:lgroup_app_kit/core/metrics/metric_registry.dart';
+import 'package:lgroup_app_kit/core/metrics/metric_value.dart';
 import 'package:lgroup_app_kit/models/task_record.dart';
 import 'package:lgroup_app_kit/modules/task/models/task_outcome.dart';
 import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
 import 'package:lgroup_app_kit/modules/task/scheduler/scheduled_job.dart';
+import 'package:lgroup_app_kit/modules/task/scheduler/task_precondition.dart';
 import 'package:lgroup_app_kit/modules/task/scheduler/task_schedule.dart';
 import 'package:lgroup_app_kit/modules/task/scheduler/task_scheduler.dart';
-import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   late Directory tempDirectory;
@@ -35,6 +40,10 @@ void main() {
     Duration timeout = const Duration(minutes: 2),
     bool record = true,
     bool concurrent = false,
+    TaskPrecondition? precondition,
+    bool deferWhenUnmet = false,
+    DateTime? deferDeadline,
+    Future<void> Function()? onDeferredExpired,
   }) {
     return ScheduledJob(
       id: id,
@@ -46,7 +55,30 @@ void main() {
       timeout: timeout,
       record: record,
       concurrent: concurrent,
+      precondition: precondition,
+      deferWhenUnmet: deferWhenUnmet,
+      deferDeadline: deferDeadline,
+      onDeferredExpired: onDeferredExpired,
     );
+  }
+
+  MetricRegistry registryWithGate(ValueNotifier<bool> gate) {
+    final registry = MetricRegistry(clock: () => now);
+    registry.register(
+      MetricRegistration(
+        descriptor: const MetricDescriptor(
+          id: 'vault.unlocked',
+          owner: 'vault',
+          label: '保险箱已解锁',
+          kind: MetricKind.boolean,
+        ),
+        read: () => MetricBool(gate.value),
+        listenable: gate,
+      ),
+    );
+    addTearDown(gate.dispose);
+    addTearDown(registry.dispose);
+    return registry;
   }
 
   test('一次性任务到点只执行一次并写成功记录', () async {
@@ -231,6 +263,157 @@ void main() {
       center.records.firstWhere((record) => record.label == '成功任务').status,
       TaskStatus.succeeded,
     );
+  });
+
+  test('前置条件不满足且不延迟：写跳过记录，不执行', () async {
+    final gate = ValueNotifier<bool>(false);
+    final registry = registryWithGate(gate);
+    final scheduler = TaskScheduler(
+      taskCenter: center,
+      clock: () => now,
+      metrics: registry,
+    );
+    addTearDown(scheduler.dispose);
+    var runs = 0;
+    scheduler.register(
+      job(
+        id: 'gated',
+        schedule: TaskSchedule.oneShot(now),
+        precondition: const TaskPrecondition.metric(
+          'vault.unlocked',
+          description: '个人数据已解锁',
+        ),
+        onRun: () async {
+          runs++;
+          return const TaskOutcome.succeeded();
+        },
+      ),
+    );
+
+    expect(await scheduler.checkDue(), 1);
+    expect(runs, 0);
+    expect(scheduler.isDeferred('gated'), isFalse);
+    final record = center.records.single;
+    expect(record.status, TaskStatus.skipped);
+    expect(record.detail, contains('个人数据已解锁'));
+  });
+
+  test('前置条件延迟：条件满足后补跑一次，过期则跳过并回调', () async {
+    final gate = ValueNotifier<bool>(false);
+    final registry = registryWithGate(gate);
+    final scheduler = TaskScheduler(
+      taskCenter: center,
+      clock: () => now,
+      metrics: registry,
+    );
+    addTearDown(scheduler.dispose);
+    var runs = 0;
+    scheduler.register(
+      job(
+        id: 'daily',
+        schedule: TaskSchedule.oneShot(now),
+        precondition: const TaskPrecondition.metric('vault.unlocked'),
+        deferWhenUnmet: true,
+        deferDeadline: now.add(const Duration(hours: 12)),
+        onRun: () async {
+          runs++;
+          return const TaskOutcome.succeeded();
+        },
+      ),
+    );
+
+    expect(await scheduler.checkDue(), 1);
+    expect(runs, 0);
+    expect(scheduler.isDeferred('daily'), isTrue);
+    expect(center.records, isEmpty);
+
+    gate.value = true;
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await center.idle;
+    expect(runs, 1);
+    expect(scheduler.isDeferred('daily'), isFalse);
+    expect(center.records.single.status, TaskStatus.succeeded);
+
+    // 同一任务不会因再次翻转条件重复执行。
+    gate.value = false;
+    gate.value = true;
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(runs, 1);
+  });
+
+  test('延迟任务过期：写跳过记录并触发 onDeferredExpired', () async {
+    final gate = ValueNotifier<bool>(false);
+    final registry = registryWithGate(gate);
+    final scheduler = TaskScheduler(
+      taskCenter: center,
+      clock: () => now,
+      metrics: registry,
+    );
+    addTearDown(scheduler.dispose);
+    var expired = 0;
+    scheduler.register(
+      job(
+        id: 'expiring',
+        schedule: TaskSchedule.oneShot(now),
+        precondition: const TaskPrecondition.metric('vault.unlocked'),
+        deferWhenUnmet: true,
+        deferDeadline: now.add(const Duration(minutes: 10)),
+        onDeferredExpired: () async {
+          expired++;
+        },
+        onRun: () async => const TaskOutcome.succeeded(),
+      ),
+    );
+
+    expect(await scheduler.checkDue(), 1);
+    expect(scheduler.isDeferred('expiring'), isTrue);
+    expect(center.records, isEmpty);
+
+    now = now.add(const Duration(minutes: 11));
+    expect(await scheduler.checkDue(), 0);
+    expect(expired, 1);
+    expect(scheduler.isDeferred('expiring'), isFalse);
+    expect(center.records.single.status, TaskStatus.skipped);
+    expect(center.records.single.detail, contains('已过期'));
+  });
+
+  test('runNow 手动执行绕过前置条件，取消任务时清理延迟队列', () async {
+    final gate = ValueNotifier<bool>(false);
+    final registry = registryWithGate(gate);
+    final scheduler = TaskScheduler(
+      taskCenter: center,
+      clock: () => now,
+      metrics: registry,
+    );
+    addTearDown(scheduler.dispose);
+    var runs = 0;
+    scheduler.register(
+      job(
+        id: 'manual',
+        schedule: TaskSchedule.interval(const Duration(hours: 1)),
+        precondition: const TaskPrecondition.metric('vault.unlocked'),
+        deferWhenUnmet: true,
+        onRun: () async {
+          runs++;
+          return const TaskOutcome.succeeded();
+        },
+      ),
+    );
+
+    now = now.add(const Duration(hours: 1));
+    expect(await scheduler.checkDue(), 1);
+    expect(scheduler.isDeferred('manual'), isTrue);
+
+    expect(await scheduler.runNow('manual'), isNotNull);
+    expect(runs, 1);
+    expect(scheduler.isDeferred('manual'), isFalse);
+
+    // 再次延迟后按 owner 取消会一并清理延迟项。
+    now = now.add(const Duration(hours: 1));
+    expect(await scheduler.checkDue(), 1);
+    expect(scheduler.isDeferred('manual'), isTrue);
+    scheduler.unregisterOwner('test');
+    expect(scheduler.isDeferred('manual'), isFalse);
   });
 
   test('暂停后不触发，取消后不再触发', () async {

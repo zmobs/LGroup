@@ -160,12 +160,12 @@ class TaskScheduler extends ChangeNotifier {
 
   /// 取消某个模块注册的全部任务，例如数据目录切换或模块停用。
   void unregisterOwner(String owner) {
-    final ids = [
+    final ids = <String>{
       for (final entry in _jobs.entries)
         if (entry.value.owner == owner) entry.key,
       for (final entry in _deferred.entries)
         if (entry.value.job.owner == owner) entry.key,
-    ].toSet();
+    };
     if (ids.isEmpty) {
       return;
     }

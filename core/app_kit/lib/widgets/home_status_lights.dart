@@ -95,9 +95,7 @@ Widget _buildLlmLight(MetricRegistry registry, VoidCallback onOpenSettings) {
       final ready = registry.boolValue(MetricIds.llmChatConfigured);
       final locked = registry.boolValue(MetricIds.llmChatKeyLocked);
       final reviewReady = registry.boolValue(MetricIds.llmReviewConfigured);
-      final reviewText = reviewReady
-          ? '审核已配置'
-          : '审核未配置，写操作全部转人工确认';
+      final reviewText = reviewReady ? '审核已配置' : '审核未配置，写操作全部转人工确认';
       return StatusLight(
         label: 'LLM',
         dotColor: ready ? AppColors.success : AppColors.warning,
@@ -171,18 +169,10 @@ Widget _buildCloudLight(MetricRegistry registry, VoidCallback onOpenChat) {
         bool busy,
         String tooltip,
       ) = switch (connection) {
-        'connected' => (
-          AppColors.success,
-          false,
-          '云端已连接，点击查看聊天室',
-        ),
+        'connected' => (AppColors.success, false, '云端已连接，点击查看聊天室'),
         'connecting' => (AppColors.warning, true, '正在连接云端…'),
         'error' => (AppColors.danger, false, '云端连接异常，点击重试连接'),
-        _ => (
-          (scheme) => scheme.outline,
-          false,
-          '已登录云端，尚未连接，点击打开聊天室连接',
-        ),
+        _ => ((scheme) => scheme.outline, false, '已登录云端，尚未连接，点击打开聊天室连接'),
       };
       return StatusLight(
         label: '云端',

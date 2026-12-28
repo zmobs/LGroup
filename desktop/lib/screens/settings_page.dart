@@ -254,19 +254,11 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  Future<void> _toggleAutoBackupTime(String time, bool selected) async {
+  Future<void> _selectAutoBackupTime(String time) async {
     if (_autoBackupBusy) {
       return;
     }
-    final next = <String>{..._autoBackupTimes};
-    if (selected) {
-      next.add(time);
-    } else {
-      next.remove(time);
-    }
-    final times = AutoBackupScheduler.defaultTimes
-        .where(next.contains)
-        .toList();
+    final times = <String>[time];
     setState(() {
       _autoBackupBusy = true;
       _autoBackupTimes = times;
@@ -604,7 +596,7 @@ class _SettingsPageState extends State<SettingsPage> {
                       color: scheme.primary,
                     ),
               title: const Text('定时备份'),
-              subtitle: const Text('到点尝试自动备份；未解锁时记录一条「已跳过」'),
+              subtitle: const Text('每天一次；到点未解锁时当天解锁后补跑，次日仍未解锁记已跳过'),
             ),
             if (_autoBackupEnabled ?? false)
               Padding(
@@ -612,15 +604,20 @@ class _SettingsPageState extends State<SettingsPage> {
                 child: Wrap(
                   spacing: 8,
                   children: [
-                    for (final time in AutoBackupScheduler.defaultTimes)
-                      FilterChip(
+                    for (final time in AutoBackupScheduler.availableTimes)
+                      ChoiceChip(
                         label: Text(time),
-                        selected: _autoBackupTimes.contains(time),
+                        selected:
+                            _autoBackupTimes.isNotEmpty &&
+                            _autoBackupTimes.first == time,
                         showCheckmark: false,
                         onSelected: _autoBackupBusy
                             ? null
-                            : (value) =>
-                                  unawaited(_toggleAutoBackupTime(time, value)),
+                            : (value) {
+                                if (value) {
+                                  unawaited(_selectAutoBackupTime(time));
+                                }
+                              },
                       ),
                   ],
                 ),
@@ -645,7 +642,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 ),
                 HelpNote(
                   icon: Icons.close_rounded,
-                  text: '关闭窗口（×）或从托盘退出后不会触发，定时备份会在下次启动时补记。',
+                  text: '关闭窗口（×）或从托盘退出后不会触发；定时备份在下次启动当天、解锁后补跑一次，超过当天则记已跳过。',
                 ),
               ],
             ),

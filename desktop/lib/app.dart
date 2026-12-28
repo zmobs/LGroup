@@ -841,11 +841,12 @@ class _LGroupAppState extends State<LGroupApp> {
       }
       setState(() => _session = session);
       VaultKeyGuard.unlock(password);
+      // 先交备份服务再翻解锁指标：指标触发器同步补跑当天备份时服务已就绪。
+      _autoBackup.attach(backupService);
       VaultState.instance.setUnlocked(true);
       // 解锁后才能解密配置里的 LLM Key：立即刷新一次，顶部的 LLM 灯与
       // 智能代理不再停留在「Key 已锁定」的旧快照上。
       await AppConfig.instance.readLlmAgentConfigs();
-      _autoBackup.attach(backupService);
       // 站点身份签名与本机 CLI 访问只在解锁期间可用，失败不阻断解锁。
       await _startSiteIdentity(session);
       await _startVaultCli();

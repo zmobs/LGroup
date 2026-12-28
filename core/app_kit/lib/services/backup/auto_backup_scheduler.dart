@@ -1,25 +1,34 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+
 import '../../core/app_logger.dart';
+import '../../core/metrics/metric_ids.dart';
 import '../../data/app_config.dart';
 import '../../data/auto_backup_state_store.dart';
 import '../../models/task_record.dart';
 import '../../modules/task/models/task_outcome.dart';
 import '../../modules/task/records/task_center_service.dart';
 import '../../modules/task/scheduler/scheduled_job.dart';
+import '../../modules/task/scheduler/task_precondition.dart';
 import '../../modules/task/scheduler/task_schedule.dart';
 import '../../modules/task/scheduler/task_scheduler.dart';
 import 'backup_service.dart';
 
 /// 每天固定时点尝试备份的调度器。
 ///
-/// 只在应用运行时用轮询检查时点；错过的时点在下次启动时补记一次，并按
-/// [catchUpLimit] 限制单次补记数量，避免长时间未开机时刷屏。未解锁时无法
-/// 访问数据库和备份密钥，因此只写一条「已跳过」记录，由用户解锁后手动补做。
+/// 每个到点时点注册成一条一次性调度任务，前置条件是 `vault.unlocked`：
+/// - 到点未解锁：不写「已跳过」、不标记该时点已处理，保留为延迟任务；
+/// - 当天解锁：指标翻转后由 [TaskScheduler] 补跑一次；
+/// - 次日零点仍未解锁：按过期收口，写一条「当天未解锁」跳过记录。
+///
+/// 错过的时点仍按 [catchUpDays] 补记，单次最多处理 [catchUpLimit] 个时点。
+/// 时点是否已处理持久化在配置目录的 `auto_backup_state.json`，未执行不标记，
+/// 因此跨重启也能在当天解锁后补跑。
 typedef AutoBackupSync = Future<bool> Function();
 
-class AutoBackupScheduler {
+class AutoBackupScheduler extends ChangeNotifier {
   AutoBackupScheduler({
     AppConfig? config,
     Directory? stateDirectory,
@@ -37,26 +46,32 @@ class AutoBackupScheduler {
        _taskCenter = taskCenter ?? TaskCenterService.instance,
        _clock = clock ?? DateTime.now,
        _syncOverride = syncNow,
-       _taskScheduler = scheduler;
+       _taskScheduler = scheduler ?? TaskScheduler.instance;
 
-  /// 生产环境由组合根注入通用调度器，复用唯一 tick 源；测试不注入时
-  /// 保持原有的独立 Timer，便于直接调用 checkDue。
+  /// 生产环境由组合根注入通用调度器；测试应注入共享同一 TaskCenterService
+  /// 与时钟的 TaskScheduler，避免落到全局单例。
   static final AutoBackupScheduler instance = AutoBackupScheduler(
     scheduler: TaskScheduler.instance,
   );
 
-  /// 可选的固定备份时点；用户可以在设置里取消其中几个。
-  static const List<String> defaultTimes = ['08:00', '16:00', '00:00'];
+  /// 设置页可选的候选时点；默认配置只选中其中一个（每天一次）。
+  static const List<String> availableTimes = [
+    '08:00',
+    '12:00',
+    '18:00',
+    '00:00',
+  ];
 
   static const String _taskLabel = '定时备份';
   static const Duration _lateThreshold = Duration(minutes: 15);
+  static const String _owner = 'backup.auto';
 
   final AppConfig _config;
   final AutoBackupStateStore _stateStore;
   final TaskCenterService _taskCenter;
   final DateTime Function() _clock;
   final AutoBackupSync? _syncOverride;
-  final TaskScheduler? _taskScheduler;
+  final TaskScheduler _taskScheduler;
 
   static const String _tickJobId = 'auto_backup:tick';
 
@@ -65,16 +80,17 @@ class AutoBackupScheduler {
   /// 向前回溯多少个自然日寻找错过的时点。
   final int catchUpDays;
 
-  /// 单次检查最多补记几个时点，其余只标记已处理。
+  /// 单次检查最多处理几个时点，其余只标记已处理。
   final int catchUpLimit;
 
-  Timer? _timer;
   Future<void> _stateQueue = Future<void>.value();
   bool _initialized = false;
   bool _checking = false;
   bool _enabled = false;
-  List<String> _times = [...defaultTimes];
+  bool _disposed = false;
+  List<String> _times = const <String>[];
   Set<String> _fired = <String>{};
+  final Set<String> _pendingSlots = <String>{};
 
   /// 最近一次检查到点备份的时间；只在内存，不写盘。
   DateTime? lastCheckAt;
@@ -90,17 +106,31 @@ class AutoBackupScheduler {
 
   Set<String> get firedSlots => Set.unmodifiable(_fired);
 
+  /// 已在等待前置条件（解锁）或等待执行的时点 key。
+  Set<String> get pendingSlots => Set.unmodifiable(_pendingSlots);
+
+  bool get hasPendingSlot => _pendingSlots.isNotEmpty;
+
   bool get isChecking => _checking;
 
   /// 解锁期间持有的备份服务；远程机器人查询备份状态时用。
   BackupService? get backupService => _backupService;
 
+  /// 等待持久化写入完成（测试与优雅退出用）。
+  Future<void> get idle => _stateQueue;
+
   void attach(BackupService? service) {
     _backupService = service;
+    _notify();
+    if (!_initialized) {
+      return;
+    }
+    unawaited(checkDue());
   }
 
   void detach() {
     _backupService = null;
+    _notify();
   }
 
   Future<void> initialize() async {
@@ -120,16 +150,13 @@ class AutoBackupScheduler {
       );
       _fired = <String>{};
     }
-    _timer ??= _taskScheduler == null
-        ? Timer.periodic(checkInterval, (_) => unawaited(checkDue()))
-        : null;
-    _taskScheduler?.register(
+    _taskScheduler.register(
       ScheduledJob(
         id: _tickJobId,
-        owner: 'backup.auto',
+        owner: _owner,
         label: _taskLabel,
         schedule: TaskSchedule.interval(checkInterval),
-        // 定时检查本身不写任务中心；真正的备份同步由 BackupService 写。
+        // 定时检查本身不写任务中心；真正的备份同步由时点任务写。
         record: false,
         // 备份同步可能跑很久，不能阻塞提醒等其它任务。
         concurrent: true,
@@ -156,6 +183,7 @@ class AutoBackupScheduler {
       normalized.add('${_twoDigits(parts.$1)}:${_twoDigits(parts.$2)}');
     }
     _times = normalized.toList()..sort();
+    _notify();
   }
 
   /// [now] 当天及之前 [days] 天内所有已到点的备份时点，按时间升序。
@@ -217,7 +245,8 @@ class AutoBackupScheduler {
     return next;
   }
 
-  /// 检查到点备份。返回本次处理的时点数量。
+  /// 检查到点备份，把到点时点登记成带解锁前置条件的调度任务。
+  /// 返回本次处理（注册或过期）的时点数量。
   Future<int> checkDue({DateTime? at}) async {
     lastCheckAt = at ?? _clock();
     if (!_initialized || !_enabled || _times.isEmpty || _checking) {
@@ -242,11 +271,26 @@ class AutoBackupScheduler {
       for (final slot in overflow) {
         await _markFired(slotKey(slot));
       }
+
+      var handled = 0;
       for (final slot in selected) {
-        await _handleSlot(slot, now);
-        await _markFired(slotKey(slot));
+        final key = slotKey(slot);
+        if (_fired.contains(key) || _pendingSlots.contains(key)) {
+          continue;
+        }
+        final deadline = _slotDeadline(slot);
+        if (!now.isBefore(deadline)) {
+          await _expireSlot(slot, key);
+          handled++;
+          continue;
+        }
+        _registerSlot(slot, deadline);
+        handled++;
       }
-      return selected.length;
+      if (handled > 0) {
+        _notify();
+      }
+      return handled;
     } catch (error, stackTrace) {
       AppLogger.instance.error(
         'AutoBackup',
@@ -260,20 +304,42 @@ class AutoBackupScheduler {
     }
   }
 
-  Future<void> _handleSlot(DateTime slot, DateTime now) async {
-    final timeLabel = '${_twoDigits(slot.hour)}:${_twoDigits(slot.minute)}';
-    final late = now.difference(slot) > _lateThreshold;
-    final suffix = late ? '$timeLabel（补记）' : timeLabel;
+  void _registerSlot(DateTime slot, DateTime deadline) {
+    final key = slotKey(slot);
+    _pendingSlots.add(key);
+    _taskScheduler.register(
+      ScheduledJob(
+        id: _slotJobId(key),
+        owner: _owner,
+        label: '$_taskLabel ${_timeLabel(slot)}',
+        schedule: TaskSchedule.oneShot(slot),
+        source: TaskRecordSource.autoBackup,
+        // 真正的成功/失败/跳过记录由本调度器写入。
+        record: false,
+        concurrent: true,
+        timeout: const Duration(hours: 2),
+        precondition: const TaskPrecondition.metric(
+          MetricIds.vaultUnlocked,
+          description: '个人数据已解锁',
+        ),
+        deferWhenUnmet: true,
+        deferDeadline: deadline,
+        onRun: () => _runSlot(slot, key),
+        onDeferredExpired: () => _expireSlot(slot, key),
+      ),
+    );
+  }
+
+  Future<TaskOutcome> _runSlot(DateTime slot, String key) async {
+    final suffix = _slotSuffix(slot, _clock());
     final sync = _syncOverride;
     final service = _backupService;
     if (sync == null && service == null) {
-      _taskCenter.recordFinished(
-        source: TaskRecordSource.autoBackup,
-        label: '$_taskLabel $suffix',
-        status: TaskStatus.skipped,
-        detail: '未解锁，未执行备份；解锁后可在备份页手动同步',
-      );
-      return;
+      // 解锁状态与备份服务 attach 之间存在极短竞态：不标记时点，等下次
+      // checkDue 重新登记；通常同一次 attach 后的 checkDue 就会补上。
+      _pendingSlots.remove(key);
+      _notify();
+      return const TaskOutcome.skipped(detail: '未解锁，未执行备份');
     }
 
     var success = false;
@@ -293,10 +359,25 @@ class AutoBackupScheduler {
       status: success ? TaskStatus.succeeded : TaskStatus.failed,
       detail: success ? '已触发备份同步，详情见备份任务记录' : '备份同步失败，详情见备份任务记录',
     );
+    await _markFired(key);
+    return const TaskOutcome.succeeded();
+  }
+
+  Future<void> _expireSlot(DateTime slot, String key) async {
+    final suffix = _slotSuffix(slot, _clock());
+    _taskCenter.recordFinished(
+      source: TaskRecordSource.autoBackup,
+      label: '$_taskLabel $suffix',
+      status: TaskStatus.skipped,
+      detail: '当天未解锁，未执行备份',
+    );
+    await _markFired(key);
   }
 
   Future<void> _markFired(String key) async {
     _fired.add(key);
+    _pendingSlots.remove(key);
+    _notify();
     final snapshot = Set<String>.of(_fired);
     final pending = _stateQueue.then((_) => _stateStore.save(snapshot));
     _stateQueue = pending.then<void>(
@@ -310,7 +391,22 @@ class AutoBackupScheduler {
         );
       },
     );
-    return pending;
+    await pending;
+  }
+
+  static DateTime _slotDeadline(DateTime slot) {
+    return DateTime(slot.year, slot.month, slot.day + 1);
+  }
+
+  static String _slotJobId(String key) => 'auto_backup:slot:$key';
+
+  static String _timeLabel(DateTime slot) =>
+      '${_twoDigits(slot.hour)}:${_twoDigits(slot.minute)}';
+
+  static String _slotSuffix(DateTime slot, DateTime now) {
+    final label = _timeLabel(slot);
+    final late = now.difference(slot) > _lateThreshold;
+    return late ? '$label（补记）' : label;
   }
 
   static String slotKey(DateTime slot) {
@@ -339,11 +435,22 @@ class AutoBackupScheduler {
 
   static String _twoDigits(int value) => value.toString().padLeft(2, '0');
 
-  Future<void> dispose() async {
-    _timer?.cancel();
-    _timer = null;
-    _taskScheduler?.unregister(_tickJobId);
-    detach();
-    await _stateQueue;
+  @override
+  void dispose() {
+    if (_disposed) {
+      return;
+    }
+    _disposed = true;
+    _taskScheduler.unregister(_tickJobId);
+    _taskScheduler.unregisterOwner(_owner);
+    _backupService = null;
+    _pendingSlots.clear();
+    super.dispose();
+  }
+
+  void _notify() {
+    if (!_disposed) {
+      notifyListeners();
+    }
   }
 }
