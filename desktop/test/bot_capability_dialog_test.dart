@@ -1,4 +1,5 @@
 import 'package:lgroup_app_kit/core/theme.dart';
+import 'package:lgroup_app_kit/services/chat/bot_capability_catalog.dart';
 import 'package:lgroup_app_kit/services/chat/bot_capability_settings.dart';
 import 'package:lgroup_app_kit/widgets/bot_capability_dialog.dart';
 import 'package:flutter/material.dart';
@@ -31,9 +32,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('本机能力范围'), findsOneWidget);
-    expect(find.text('基础能力'), findsOneWidget);
-    expect(find.text('隐私能力'), findsOneWidget);
-    expect(find.text('写操作'), findsOneWidget);
+    for (final domain in BotCapabilityDomain.values) {
+      expect(find.text(domain.label), findsOneWidget);
+    }
+    expect(find.text('隐私'), findsWidgets);
+    expect(find.text('写操作'), findsWidgets);
     expect(settings.isEnabled('system.processes'), isFalse);
 
     final tile = find.widgetWithText(SwitchListTile, '进程列表');

@@ -43,7 +43,8 @@ class _BotCapabilityDialog extends StatelessWidget {
                 children: [
                   Text(
                     '这些能力只在这台设备上生效。关闭后不再上报给服务端，'
-                    '模型也拿不到对应工具；写操作仍会逐次在本机确认。',
+                    '模型也拿不到对应工具；标为「隐私」的默认关闭，'
+                    '标为「写操作」的每次执行都会在本机弹窗确认。',
                     style: TextStyle(
                       fontSize: AppTextSizes.small,
                       height: 1.6,
@@ -51,27 +52,8 @@ class _BotCapabilityDialog extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: AppSpacing.md),
-                  _group(
-                    context,
-                    risk: BotCapabilityRisk.standard,
-                    title: '基础能力',
-                    subtitle: '设备事实与应用只读数据，默认开启。',
-                  ),
-                  _group(
-                    context,
-                    risk: BotCapabilityRisk.sensitive,
-                    title: '隐私能力',
-                    subtitle:
-                        '会读取本机进程、网络或软件清单，默认关闭。'
-                        '开启前请确认你信任能 @ 这台设备的人。',
-                    warning: true,
-                  ),
-                  _group(
-                    context,
-                    risk: BotCapabilityRisk.write,
-                    title: '写操作',
-                    subtitle: '会改动本机状态，每次执行都必须在本机弹窗确认。',
-                  ),
+                  for (final domain in BotCapabilityDomain.values)
+                    _group(context, domain: domain),
                   Text(
                     '修改会立即保存，并在几秒内重新注册到聊天室。',
                     style: TextStyle(
@@ -98,56 +80,48 @@ class _BotCapabilityDialog extends StatelessWidget {
     );
   }
 
-  Widget _group(
-    BuildContext context, {
-    required BotCapabilityRisk risk,
-    required String title,
-    required String subtitle,
-    bool warning = false,
-  }) {
-    final items = botCapabilitiesByRisk(risk);
+  Widget _group(BuildContext context, {required BotCapabilityDomain domain}) {
+    final items = botCapabilitiesByDomain(domain);
     if (items.isEmpty) {
       return const SizedBox.shrink();
     }
     final scheme = Theme.of(context).colorScheme;
-    final accent = warning
-        ? AppColors.warning(scheme)
-        : scheme.onSurfaceVariant;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            if (warning) ...[
-              Icon(Icons.shield_outlined, size: 15, color: accent),
-              const SizedBox(width: AppSpacing.xs),
-            ],
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: AppTextSizes.title,
-                fontWeight: FontWeight.w700,
-                color: scheme.onSurface,
-              ),
-            ),
-          ],
+        Text(
+          domain.label,
+          style: TextStyle(
+            fontSize: AppTextSizes.title,
+            fontWeight: FontWeight.w700,
+            color: scheme.onSurface,
+          ),
         ),
         const SizedBox(height: 2),
         Text(
-          subtitle,
+          domain.description,
           style: TextStyle(
             fontSize: AppTextSizes.small,
             height: 1.5,
-            color: warning ? accent : scheme.onSurfaceVariant,
+            color: scheme.onSurfaceVariant,
           ),
         ),
         for (final info in items)
           SwitchListTile(
             dense: true,
             contentPadding: EdgeInsets.zero,
-            title: Text(
-              info.label,
-              style: TextStyle(fontSize: AppTextSizes.body),
+            title: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Text(
+                    info.label,
+                    style: TextStyle(fontSize: AppTextSizes.body),
+                  ),
+                ),
+                if (info.risk != BotCapabilityRisk.standard)
+                  _riskBadge(context, info.risk),
+              ],
             ),
             subtitle: Text(
               info.description,
@@ -163,6 +137,34 @@ class _BotCapabilityDialog extends StatelessWidget {
           ),
         const Divider(height: AppSpacing.xl),
       ],
+    );
+  }
+
+  Widget _riskBadge(BuildContext context, BotCapabilityRisk risk) {
+    final scheme = Theme.of(context).colorScheme;
+    final sensitive = risk == BotCapabilityRisk.sensitive;
+    final color = sensitive
+        ? AppColors.warning(scheme)
+        : scheme.onSurfaceVariant;
+    return Padding(
+      padding: const EdgeInsets.only(left: AppSpacing.xs),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (sensitive) ...[
+            Icon(Icons.shield_outlined, size: 13, color: color),
+            const SizedBox(width: AppSpacing.xxs),
+          ],
+          Text(
+            sensitive ? '隐私' : '写操作',
+            style: TextStyle(
+              fontSize: AppTextSizes.caption,
+              fontWeight: FontWeight.w600,
+              color: color,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
