@@ -90,6 +90,8 @@ export type PluginHostActionId =
   | "browser.navigate"
   | "browser.ua"
   | "browser.cookies"
+  | "browser.cef.status"
+  | "browser.cef.install"
   | "browser.network"
   | "browser.screenshot"
   | "media.ffmpeg.status"
@@ -360,6 +362,8 @@ export interface PluginHostActionParams {
     domain?: string;
     path?: string;
   };
+  "browser.cef.status": Record<string, unknown>;
+  "browser.cef.install": Record<string, unknown>;
   "browser.network": {
     op?: string;
   };

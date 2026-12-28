@@ -220,6 +220,8 @@ class PortableAppInstaller {
         archive = ZipDecoder().decodeBytes(bytes);
       case ArtifactFormat.tarGz:
         archive = TarDecoder().decodeBytes(GZipDecoder().decodeBytes(bytes));
+      case ArtifactFormat.tarBz2:
+        archive = TarDecoder().decodeBytes(BZip2Decoder().decodeBytes(bytes));
       case ArtifactFormat.dmg:
       case ArtifactFormat.pkg:
         throw PortableAppInstallException(

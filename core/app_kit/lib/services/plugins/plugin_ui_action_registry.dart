@@ -15,6 +15,7 @@ import '../../models/motto_style.dart';
 import '../../models/web_bookmark.dart';
 import '../network_info_service.dart';
 import '../components/browser_action_handlers.dart';
+import '../components/browser_cef_action_handlers.dart';
 import '../components/media_action_handlers.dart';
 import 'app_trace_actions.dart';
 import 'audio_playback_actions.dart';
@@ -173,6 +174,8 @@ final class PluginUiActionRegistry implements PluginHostActionRegistry {
         BrowserCookiesHandler(),
         BrowserScreenshotHandler(),
         BrowserNetworkHandler(),
+        BrowserCefStatusHandler(),
+        BrowserCefInstallHandler(),
         MediaFfmpegStatusHandler(),
         MediaFfmpegInstallHandler(),
         MediaProbeHandler(),

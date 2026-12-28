@@ -1017,6 +1017,48 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     ),
   ),
   _spec(
+    'browser.cef.status',
+    group: 'browser',
+    summary:
+        '查询可选 CEF 浏览器内核组件是否已安装、版本与磁盘占用；'
+        '未安装时页面据此渲染安装引导。',
+    returns: <String, String>{
+      'state.componentId': '组件 id（cef）',
+      'state.componentVersion': '已安装或待安装的版本',
+      'state.installed': '是否已安装且入口可用',
+      'state.supported': '当前平台是否有可用产物',
+      'state.sizeBytes': '产物大小（字节）；0 表示定义里没写',
+      'state.executable': '入口文件名（不含安装目录）',
+      'state.message': '面向用户的状态说明',
+    },
+    permissions: const <String>{'component.browser'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
+    'browser.cef.install',
+    group: 'browser',
+    summary:
+        '安装可选 CEF 浏览器内核组件：sha256 校验后解包，'
+        '已装同一版本时直接返回。',
+    returns: <String, String>{
+      'state.installed': '安装完成后恒为 true',
+      'state.componentVersion': '安装到的版本',
+      'state.installDir': '安装目录',
+      'state.installProgress': '进度百分比',
+    },
+    permissions: const <String>{'component.browser'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+    timeoutSeconds: 600,
+  ),
+  _spec(
     'browser.network',
     group: 'browser',
     summary:

@@ -1864,6 +1864,70 @@
       "apiVersion": 1
     },
     {
+      "id": "browser.cef.status",
+      "group": "browser",
+      "summary": "查询可选 CEF 浏览器内核组件是否已安装、版本与磁盘占用；未安装时页面据此渲染安装引导。",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.componentId": "组件 id（cef）",
+        "state.componentVersion": "已安装或待安装的版本",
+        "state.installed": "是否已安装且入口可用",
+        "state.supported": "当前平台是否有可用产物",
+        "state.sizeBytes": "产物大小（字节）；0 表示定义里没写",
+        "state.executable": "入口文件名（不含安装目录）",
+        "state.message": "面向用户的状态说明"
+      },
+      "permissions": [
+        "component.browser"
+      ],
+      "access": {
+        "publishers": [
+          "com.dobuilder"
+        ],
+        "minTrust": "market",
+        "exposures": [
+          "ui",
+          "script"
+        ]
+      },
+      "apiVersion": 1
+    },
+    {
+      "id": "browser.cef.install",
+      "group": "browser",
+      "summary": "安装可选 CEF 浏览器内核组件：sha256 校验后解包，已装同一版本时直接返回。",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.installed": "安装完成后恒为 true",
+        "state.componentVersion": "安装到的版本",
+        "state.installDir": "安装目录",
+        "state.installProgress": "进度百分比"
+      },
+      "permissions": [
+        "component.browser"
+      ],
+      "access": {
+        "publishers": [
+          "com.dobuilder"
+        ],
+        "minTrust": "market",
+        "exposures": [
+          "ui",
+          "script"
+        ]
+      },
+      "timeoutSeconds": 600,
+      "apiVersion": 1
+    },
+    {
       "id": "browser.network",
       "group": "browser",
       "summary": "读取或清空内置浏览器捕获到的网络请求记录：Windows/macOS 通过页面内 fetch / XHR 钩子记录 URL、方法、请求头、请求体、状态码与响应体（截断保存）；Windows 另包含原生请求回调的 URL、方法、请求头与跳转信息。",

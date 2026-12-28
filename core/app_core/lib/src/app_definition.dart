@@ -283,24 +283,28 @@ enum UpdatePolicy {
 
 /// 归档包格式。
 ///
-/// zip / tar.gz 是「解包即用」的便携产物；dmg / pkg 是系统安装包，
+/// zip / tar.gz / tar.bz2 是「解包即用」的便携产物；dmg / pkg 是系统安装包，
 /// 下载后交给 [InstallerRegistry] 里对应的安装器，不进入便携目录。
 enum ArtifactFormat {
   zip,
   tarGz,
+  tarBz2,
   dmg,
   pkg;
 
   String get wireName => switch (this) {
     ArtifactFormat.zip => 'zip',
     ArtifactFormat.tarGz => 'tar.gz',
+    ArtifactFormat.tarBz2 => 'tar.bz2',
     ArtifactFormat.dmg => 'dmg',
     ArtifactFormat.pkg => 'pkg',
   };
 
   /// 是否解包即用；false 表示必须走系统安装器。
   bool get isPortable =>
-      this == ArtifactFormat.zip || this == ArtifactFormat.tarGz;
+      this == ArtifactFormat.zip ||
+      this == ArtifactFormat.tarGz ||
+      this == ArtifactFormat.tarBz2;
 
   static ArtifactFormat? tryParse(Object? raw) {
     if (raw is! String) {

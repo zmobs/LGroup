@@ -1,7 +1,9 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:lgroup_app_kit/services/apps/app_catalog_store.dart';
 import 'package:lgroup_app_kit/services/components/browser_action_handlers.dart';
+import 'package:lgroup_app_kit/services/components/browser_cef_action_handlers.dart';
 import 'package:lgroup_app_kit/services/components/browser_runtime_service.dart';
 import 'package:lgroup_app_kit/services/components/browser_url_policy.dart';
 import 'package:lgroup_app_kit/services/components/browser_window_service.dart';
@@ -151,9 +153,11 @@ void main() {
 
   setUp(() {
     temp = Directory.systemTemp.createTempSync('dobuilder_browser_actions_');
+    AppCatalogRegistry.current = null;
   });
 
   tearDown(() {
+    AppCatalogRegistry.current = null;
     if (temp.existsSync()) {
       temp.deleteSync(recursive: true);
     }
@@ -516,6 +520,27 @@ void main() {
       });
       expect(byRect.ok, isTrue);
       expect(session.lastRect?.width, 3);
+    });
+
+    test('browser.cef.status/install 校验权限并在目录未就绪时报错', () async {
+      final handlers = <PluginActionHandler>[
+        BrowserCefStatusHandler(),
+        BrowserCefInstallHandler(),
+      ];
+      for (final handler in handlers) {
+        final denied = await handler.invoke(
+          contextWith(const <String>{}),
+          const <String, Object?>{},
+        );
+        expect(denied.ok, isFalse, reason: handler.id);
+        expect(denied.code, 'permission_denied', reason: handler.id);
+        final unavailable = await handler.invoke(
+          contextWith(const <String>{'component.browser'}),
+          const <String, Object?>{},
+        );
+        expect(unavailable.ok, isFalse, reason: handler.id);
+        expect(unavailable.code, 'component_unavailable', reason: handler.id);
+      }
     });
 
     test('browser.network 读取与清空请求记录', () async {

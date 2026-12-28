@@ -15,6 +15,14 @@ List<int> _zipBytes(Map<String, String> files) {
   return ZipEncoder().encode(archive);
 }
 
+List<int> _tarBz2Bytes(Map<String, String> files) {
+  final archive = Archive();
+  for (final entry in files.entries) {
+    archive.addFile(ArchiveFile.string(entry.key, entry.value));
+  }
+  return BZip2Encoder().encode(TarEncoder().encode(archive));
+}
+
 String _sha(List<int> bytes) => sha256.convert(bytes).toString();
 
 AppArtifact _artifact(
@@ -104,6 +112,28 @@ void main() {
         installer: installer,
       );
       expect(executor.resolveExecutable(definition), isNotNull);
+    });
+
+    test('支持 tar.bz2 便携包解包', () async {
+      final bytes = _tarBz2Bytes(<String, String>{
+        'cef/Release/libcef.dll': 'fake-cef',
+        'cef/README.md': 'hello',
+      });
+      final artifact = _artifact(
+        _sha(bytes),
+        format: ArtifactFormat.tarBz2,
+        unpackRoot: 'cef',
+        executable: 'Release/libcef.dll',
+      );
+      final definition = _definition('cef', '1.0.0', artifact);
+      final installer = installerWith((_, {onProgress}) async => bytes);
+      final state = await installer.install(definition);
+      expect(state.version, '1.0.0');
+      expect(
+        File(p.join(store, 'cef', '1.0.0', 'Release', 'libcef.dll'))
+            .readAsStringSync(),
+        'fake-cef',
+      );
     });
 
     test('sha256 不符时拒绝解压，且不留下安装目录', () async {
