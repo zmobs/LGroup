@@ -42,6 +42,8 @@ final class _FakeSession implements BrowserSessionHandle {
   String userAgent = 'Original UA';
   BrowserRect? lastRect;
   String? lastSelector;
+  final List<BrowserNetworkEntry> network = <BrowserNetworkEntry>[];
+  bool networkSupported = true;
   BrowserScreenshot? screenshot = BrowserScreenshot(
     bytes: Uint8List.fromList(<int>[1, 2, 3]),
     mimeType: 'image/png',
@@ -111,6 +113,18 @@ final class _FakeSession implements BrowserSessionHandle {
   Future<BrowserScreenshot?> captureElement(String selector) async {
     lastSelector = selector;
     return screenshot;
+  }
+
+  @override
+  bool get networkCaptureSupported => networkSupported;
+
+  @override
+  List<BrowserNetworkEntry> networkEntries() =>
+      List<BrowserNetworkEntry>.unmodifiable(network);
+
+  @override
+  void clearNetworkEntries() {
+    network.clear();
   }
 }
 
@@ -502,6 +516,36 @@ void main() {
       });
       expect(byRect.ok, isTrue);
       expect(session.lastRect?.width, 3);
+    });
+
+    test('browser.network 读取与清空请求记录', () async {
+      final session = _FakeSession();
+      session.network.add(
+        BrowserNetworkEntry(
+          url: 'https://example.com/api',
+          method: 'POST',
+          headers: const <String, String>{'accept': 'application/json'},
+          isForMainFrame: false,
+          isRedirect: false,
+          timestampMs: 1,
+        ),
+      );
+      final launcher = _FakeLauncher()..session = session;
+      final handler = BrowserNetworkHandler(launcher: launcher);
+      final context = contextWith(const <String>{'component.browser'});
+      final list = await handler.invoke(context, const <String, Object?>{});
+      expect(list.ok, isTrue);
+      expect(list.state['supported'], isTrue);
+      expect(list.state['count'], 1);
+      final entries = list.state['entries']! as List<Object?>;
+      final first = entries.single! as Map<String, Object?>;
+      expect(first['url'], 'https://example.com/api');
+      expect(first['method'], 'POST');
+      final cleared = await handler.invoke(context, <String, Object?>{
+        'op': 'clear',
+      });
+      expect(cleared.ok, isTrue);
+      expect(session.network, isEmpty);
     });
   });
 

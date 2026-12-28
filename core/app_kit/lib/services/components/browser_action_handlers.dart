@@ -702,3 +702,53 @@ final class BrowserScreenshotHandler
     }
   }
 }
+
+/// `browser.network`
+final class BrowserNetworkHandler implements PluginActionHandler {
+  BrowserNetworkHandler({this.launcher});
+
+  final BrowserWindowLauncher? launcher;
+
+  @override
+  String get id => 'browser.network';
+
+  @override
+  Future<PluginActionResult> invoke(
+    PluginInvocationContext context,
+    Map<String, Object?> params,
+  ) async {
+    if (!context.hasPermission(_browserPermission)) {
+      return _permissionDenied();
+    }
+    final session = _sessionOf(launcher, context.pluginId);
+    if (session == null) {
+      return _browserNotOpen;
+    }
+    final op = _stringParam(params, 'op').isEmpty
+        ? 'list'
+        : _stringParam(params, 'op');
+    if (op == 'clear') {
+      session.clearNetworkEntries();
+      return PluginActionResult(
+        state: <String, Object?>{
+          'supported': session.networkCaptureSupported,
+          'cleared': true,
+        },
+      );
+    }
+    if (op != 'list') {
+      return PluginActionResult.failure(
+        '不支持的网络捕获操作：$op',
+        code: 'invalid_params',
+      );
+    }
+    final entries = session.networkEntries();
+    return PluginActionResult(
+      state: <String, Object?>{
+        'supported': session.networkCaptureSupported,
+        'count': entries.length,
+        'entries': <Object?>[for (final entry in entries) entry.toState()],
+      },
+    );
+  }
+}

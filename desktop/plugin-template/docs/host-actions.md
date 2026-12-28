@@ -142,6 +142,7 @@
 | `browser.navigate` | 让当前插件的内置浏览器页面跳转到指定 http/https 地址。 | `url` | `state.navigated`：是否已发起跳转<br>`state.url`：规范化后的地址 | component.browser | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
 | `browser.ua` | 读取或设置当前插件内置浏览器的 User-Agent。 | `userAgent` | `state.userAgent`：当前 User-Agent<br>`state.updated`：本次是否修改过 User-Agent | component.browser | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
 | `browser.cookies` | 读取、设置或删除当前插件内置浏览器在指定地址下的 Cookie。 | `op`<br>`url`<br>`name`<br>`value`<br>`domain`<br>`path` | `state.cookies`：list 时返回的 Cookie 列表<br>`state.changed`：set 时是否写入成功<br>`state.deleted`：delete 时是否删除成功 | component.browser | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `browser.network` | 读取或清空内置浏览器捕获到的网络请求记录（目前仅 Windows WebView2 支持，仅包含 URL、方法、请求头与跳转信息，不含响应体）。 | `op` | `state.supported`：当前平台是否支持请求捕获<br>`state.count`：list 时的记录条数<br>`state.entries`：list 时的请求记录列表<br>`state.cleared`：clear 时是否已清空 | component.browser | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
 | `browser.screenshot` | 截取当前插件内置浏览器页面的部分区域：可传 CSS 选择器截取元素，或传 rect（视口 CSS 像素坐标）截取指定矩形；返回 base64 PNG。 | `selector`<br>`rect` | `state.imageBase64`：PNG 图片的 base64 数据<br>`state.mimeType`：图片 MIME 类型<br>`state.selector`：按选择器截图时回显选择器<br>`state.rect`：按矩形截图时回显矩形 | component.browser | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 30s |
 
 ## media

@@ -90,6 +90,7 @@ export type PluginHostActionId =
   | "browser.navigate"
   | "browser.ua"
   | "browser.cookies"
+  | "browser.network"
   | "browser.screenshot"
   | "media.ffmpeg.status"
   | "media.ffmpeg.install"
@@ -358,6 +359,9 @@ export interface PluginHostActionParams {
     value?: string;
     domain?: string;
     path?: string;
+  };
+  "browser.network": {
+    op?: string;
   };
   "browser.screenshot": {
     selector?: string;

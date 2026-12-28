@@ -45,6 +45,36 @@ final class BrowserCookie {
   }
 }
 
+/// 浏览器捕获到的一条网络请求记录。
+final class BrowserNetworkEntry {
+  const BrowserNetworkEntry({
+    required this.url,
+    required this.method,
+    required this.headers,
+    required this.isForMainFrame,
+    required this.isRedirect,
+    required this.timestampMs,
+  });
+
+  final String url;
+  final String method;
+  final Map<String, String> headers;
+  final bool isForMainFrame;
+  final bool isRedirect;
+  final int timestampMs;
+
+  Map<String, Object?> toState() {
+    return <String, Object?>{
+      'url': url,
+      'method': method,
+      'headers': Map<String, Object?>.from(headers),
+      'isForMainFrame': isForMainFrame,
+      'isRedirect': isRedirect,
+      'timestampMs': timestampMs,
+    };
+  }
+}
+
 /// 一次截图的结果。
 final class BrowserScreenshot {
   const BrowserScreenshot({required this.bytes, required this.mimeType});
@@ -92,6 +122,15 @@ abstract interface class BrowserSessionHandle {
 
   /// 按 CSS 选择器滚入视口并截取该元素。
   Future<BrowserScreenshot?> captureElement(String selector);
+
+  /// 当前平台是否支持请求捕获（目前仅 Windows WebView2）。
+  bool get networkCaptureSupported;
+
+  /// 已捕获的网络请求记录（按时间先后）。
+  List<BrowserNetworkEntry> networkEntries();
+
+  /// 清空已捕获的网络请求记录。
+  void clearNetworkEntries();
 }
 
 /// 一次内置浏览器会话的参数。

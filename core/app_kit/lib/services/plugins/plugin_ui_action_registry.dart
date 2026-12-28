@@ -172,6 +172,7 @@ final class PluginUiActionRegistry implements PluginHostActionRegistry {
         BrowserUserAgentHandler(),
         BrowserCookiesHandler(),
         BrowserScreenshotHandler(),
+        BrowserNetworkHandler(),
         MediaFfmpegStatusHandler(),
         MediaFfmpegInstallHandler(),
         MediaProbeHandler(),

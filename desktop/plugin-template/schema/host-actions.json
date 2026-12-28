@@ -1864,6 +1864,41 @@
       "apiVersion": 1
     },
     {
+      "id": "browser.network",
+      "group": "browser",
+      "summary": "读取或清空内置浏览器捕获到的网络请求记录（目前仅 Windows WebView2 支持，仅包含 URL、方法、请求头与跳转信息，不含响应体）。",
+      "params": {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "description": "操作：list（默认）/ clear"
+          }
+        },
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.supported": "当前平台是否支持请求捕获",
+        "state.count": "list 时的记录条数",
+        "state.entries": "list 时的请求记录列表",
+        "state.cleared": "clear 时是否已清空"
+      },
+      "permissions": [
+        "component.browser"
+      ],
+      "access": {
+        "publishers": [
+          "com.dobuilder"
+        ],
+        "minTrust": "market",
+        "exposures": [
+          "ui",
+          "script"
+        ]
+      },
+      "apiVersion": 1
+    },
+    {
       "id": "browser.screenshot",
       "group": "browser",
       "summary": "截取当前插件内置浏览器页面的部分区域：可传 CSS 选择器截取元素，或传 rect（视口 CSS 像素坐标）截取指定矩形；返回 base64 PNG。",

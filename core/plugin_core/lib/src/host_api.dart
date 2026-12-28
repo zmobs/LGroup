@@ -1017,6 +1017,27 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     ),
   ),
   _spec(
+    'browser.network',
+    group: 'browser',
+    summary:
+        '读取或清空内置浏览器捕获到的网络请求记录（目前仅 Windows WebView2 支持，'
+        '仅包含 URL、方法、请求头与跳转信息，不含响应体）。',
+    properties: <String, Object?>{'op': _str('操作：list（默认）/ clear')},
+    returns: <String, String>{
+      'state.supported': '当前平台是否支持请求捕获',
+      'state.count': 'list 时的记录条数',
+      'state.entries': 'list 时的请求记录列表',
+      'state.cleared': 'clear 时是否已清空',
+    },
+    permissions: const <String>{'component.browser'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+
+  _spec(
     'browser.screenshot',
     group: 'browser',
     summary:

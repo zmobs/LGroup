@@ -35,6 +35,7 @@ final class InAppBrowserWindowLauncher implements BrowserWindowLauncher {
         spec: spec,
         onControllerCreated: session.attach,
         onControllerDisposed: session.detach,
+        onRequestIntercepted: session.recordRequest,
       ),
     );
     final handle = _OpenBrowserWindow(
@@ -74,8 +75,44 @@ final class InAppBrowserWindowLauncher implements BrowserWindowLauncher {
 final class _InAppBrowserSession implements BrowserSessionHandle {
   _InAppBrowserSession({required this.spec});
 
+  static const int _maxNetworkEntries = 200;
+
   final BrowserSessionSpec spec;
   InAppWebViewController? _controller;
+  final List<BrowserNetworkEntry> _networkEntries = <BrowserNetworkEntry>[];
+
+  void recordRequest(WebResourceRequest request) {
+    if (_networkEntries.length >= _maxNetworkEntries) {
+      _networkEntries.removeAt(0);
+    }
+    final headers = <String, String>{};
+    request.headers?.forEach((key, value) {
+      headers[key] = value;
+    });
+    _networkEntries.add(
+      BrowserNetworkEntry(
+        url: request.url.toString(),
+        method: (request.method ?? 'GET').toUpperCase(),
+        headers: headers,
+        isForMainFrame: request.isForMainFrame == true,
+        isRedirect: request.isRedirect == true,
+        timestampMs: DateTime.now().millisecondsSinceEpoch,
+      ),
+    );
+  }
+
+  @override
+  bool get networkCaptureSupported => Platform.isWindows;
+
+  @override
+  List<BrowserNetworkEntry> networkEntries() {
+    return List<BrowserNetworkEntry>.unmodifiable(_networkEntries);
+  }
+
+  @override
+  void clearNetworkEntries() {
+    _networkEntries.clear();
+  }
 
   @override
   String get pluginId => spec.pluginId;
@@ -353,11 +390,13 @@ class BrowserWindowPage extends StatefulWidget {
     required this.spec,
     this.onControllerCreated,
     this.onControllerDisposed,
+    this.onRequestIntercepted,
   });
 
   final BrowserSessionSpec spec;
   final void Function(InAppWebViewController)? onControllerCreated;
   final void Function(InAppWebViewController)? onControllerDisposed;
+  final void Function(WebResourceRequest)? onRequestIntercepted;
 
   @override
   State<BrowserWindowPage> createState() => _BrowserWindowPageState();
@@ -629,6 +668,7 @@ class _BrowserWindowPageState extends State<BrowserWindowPage> {
         javaScriptEnabled: true,
         javaScriptCanOpenWindowsAutomatically: false,
         useShouldOverrideUrlLoading: true,
+        useShouldInterceptRequest: true,
         allowFileAccess: false,
         allowContentAccess: false,
         allowFileAccessFromFileURLs: false,
@@ -637,6 +677,10 @@ class _BrowserWindowPageState extends State<BrowserWindowPage> {
         incognito: _isIncognito,
       ),
       shouldOverrideUrlLoading: _shouldOverrideUrlLoading,
+      shouldInterceptRequest: (controller, request) async {
+        widget.onRequestIntercepted?.call(request);
+        return null;
+      },
       onCreateWindow: _onCreateWindow,
       onPermissionRequest: _onPermissionRequest,
       onWebViewCreated: (controller) {
