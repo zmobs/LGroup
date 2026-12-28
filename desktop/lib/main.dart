@@ -50,6 +50,7 @@ import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
 import 'package:lgroup_app_kit/modules/task/scheduler/task_scheduler.dart';
 import 'package:lgroup_app_kit/services/automation/task_scheduler.dart';
 import 'package:lgroup_app_kit/services/backup/auto_backup_scheduler.dart';
+import 'package:lgroup_app_kit/services/metrics/builtin_metrics.dart';
 import 'package:lgroup_app_kit/services/calendar/workday_calendar_service.dart';
 import 'package:lgroup_app_kit/services/calendar/workday_local_collector.dart';
 import 'package:lgroup_app_kit/services/chat/chat_server_url.dart';
@@ -302,9 +303,15 @@ Future<void> _bootstrap(List<String> args) async {
   );
   reminderInbox.start();
 
-  // 定时备份只依赖配置目录，锁定时也能检查并留下「未解锁」记录。
+  // 定时备份只依赖配置目录，锁定时也能检查，未满足解锁前置条件的时点会延迟到解锁后补跑。
   final autoBackup = AutoBackupScheduler.instance;
   await autoBackup.initialize();
+  // 内置指标单一注册点：状态灯、任务前置条件与后续插件出口统一读这一份。
+  registerBuiltinMetrics(
+    taskCenter: TaskCenterService.instance,
+    autoBackup: autoBackup,
+    config: AppConfig.instance,
+  );
 
   // 第三方应用检测与安装 / 受控调用服务的单一实例，界面与机器人代理共用。
   final appManager = AppManagerService(paths.dataDirectory);

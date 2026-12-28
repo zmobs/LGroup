@@ -122,7 +122,7 @@ jobs:
           retention-days: 14
 
   # 实机截图冒烟：Windows runner 上构建 debug 应用与 lgctl，冷启动到隔离数据目录，
-  # 截取主窗口 left 区域并与 test/visual_baselines/left.png 比对。
+  # 截取主界面固定裁剪区域（避开动态顶部卡片/日期）并与 test/visual_baselines/rect.png 比对。
   # 基线缺失时只采集候选基线并上传 artifact；提交基线后同一 job 变为严格断言。
   visual_smoke:
     runs-on: windows-latest
@@ -173,18 +173,18 @@ jobs:
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build_ctl_cli.ps1
 
       - name: Run visual smoke compare
-        if: ${{ inputs.capture_visual_baseline != true && hashFiles('desktop/test/visual_baselines/left.png') != '' }}
+        if: ${{ inputs.capture_visual_baseline != true && hashFiles('desktop/test/visual_baselines/rect.png') != '' }}
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path build/test_reports -Force | Out-Null
-          powershell -NoProfile -ExecutionPolicy Bypass -File tool/visual_smoke.ps1 -Launch -Region left -Lgctl dist/lgctl/lgctl.exe -BaselineDir test/visual_baselines -JsonPath build/test_reports/visual_smoke.json -ReportDir build/test_reports
+          powershell -NoProfile -ExecutionPolicy Bypass -File tool/visual_smoke.ps1 -Launch -Region all -Rect '140,210,1124,510' -Lgctl dist/lgctl/lgctl.exe -BaselineDir test/visual_baselines -JsonPath build/test_reports/visual_smoke.json -ReportDir build/test_reports
 
       - name: Capture visual smoke baseline candidate
-        if: ${{ inputs.capture_visual_baseline == true || hashFiles('desktop/test/visual_baselines/left.png') == '' }}
+        if: ${{ inputs.capture_visual_baseline == true || hashFiles('desktop/test/visual_baselines/rect.png') == '' }}
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Path build/test_reports/baseline_candidate -Force | Out-Null
-          powershell -NoProfile -ExecutionPolicy Bypass -File tool/visual_smoke.ps1 -Launch -Region left -Lgctl dist/lgctl/lgctl.exe -AllowMissingBaseline -OutDir build/test_reports/baseline_candidate -JsonPath build/test_reports/visual_smoke.json -ReportDir build/test_reports
+          powershell -NoProfile -ExecutionPolicy Bypass -File tool/visual_smoke.ps1 -Launch -Region all -Rect '140,210,1124,510' -Lgctl dist/lgctl/lgctl.exe -AllowMissingBaseline -OutDir build/test_reports/baseline_candidate -JsonPath build/test_reports/visual_smoke.json -ReportDir build/test_reports
 
       - name: Append visual smoke summary
         if: always()

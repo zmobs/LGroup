@@ -3,18 +3,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../core/app_colors.dart';
+import '../core/metrics/metric_ids.dart';
+import '../core/metrics/metric_registry.dart';
 import '../core/nav_sections.dart';
 import '../core/status_light.dart';
-import '../core/vault_state.dart';
-import '../data/app_config.dart';
-import '../models/llm_agent.dart';
-import '../models/llm_config.dart';
 import '../modules/dashboard/application/attention_delivery.dart';
 import '../modules/dashboard/application/reminder_service.dart';
 import '../modules/task/records/task_center_service.dart';
-import '../services/chat/account_controller.dart';
-import '../services/chat/chat_controller.dart';
-import '../services/chat/chat_service.dart';
 
 /// 顶部栏右侧「内置功能」组：提醒、任务中心两个常驻模块入口。
 ///
@@ -70,41 +65,39 @@ List<Widget> buildHomeModuleEntries({
 
 /// 顶部栏右侧的状态灯组：大模型、保险箱、云端。
 ///
-/// 每颗灯自带所需的状态监听（LLM 走 [AppConfig.llmAgentConfigs]、保险箱走
-/// [VaultState]、云端走共享的 [ChatService] + [AccountController]），快捷入口条
-/// 只负责把它们摆到右边，不再由页面透传一次性的布尔快照。
+/// 指示灯只做只读展示：统一订阅 [MetricRegistry]，不再直连各业务服务。
+/// 指标源由组合根/会话宿主注册；未注册时按中性默认值展示。
 ///
 /// 备份状态不再做成顶部指示灯：内容变化时几乎总是「待备份」，常亮黄色反而是
 /// 噪音；备份的入口和状态在侧边栏与备份页里查看。
 List<Widget> buildHomeStatusLights({
-  required ChatController? chat,
-  required AccountController? account,
   required Future<void> Function() onRequestUnlock,
   required VoidCallback onOpenSettings,
   required VoidCallback onOpenVault,
   required VoidCallback onOpenChat,
 }) {
+  final registry = MetricRegistry.instance;
   return [
-    _buildLlmLight(onOpenSettings),
+    _buildLlmLight(registry, onOpenSettings),
     _buildVaultLight(
+      registry,
       onOpenVault: onOpenVault,
       onRequestUnlock: onRequestUnlock,
     ),
-    _buildCloudLight(chat, account, onOpenChat),
+    _buildCloudLight(registry, onOpenChat),
   ];
 }
 
-Widget _buildLlmLight(VoidCallback onOpenSettings) {
-  return ValueListenableBuilder<Map<LlmAgentId, LlmConfig?>>(
-    valueListenable: AppConfig.instance.llmAgentConfigs,
-    builder: (context, configs, _) {
-      final chat = configs[LlmAgentId.chat];
-      final review = configs[LlmAgentId.review];
-      final ready = chat?.isConfigured ?? false;
-      final locked = chat?.keyLocked ?? false;
-      final reviewText = review == null || !review.isConfigured
-          ? '审核未配置，写操作全部转人工确认'
-          : '审核已配置';
+Widget _buildLlmLight(MetricRegistry registry, VoidCallback onOpenSettings) {
+  return ListenableBuilder(
+    listenable: registry,
+    builder: (context, _) {
+      final ready = registry.boolValue(MetricIds.llmChatConfigured);
+      final locked = registry.boolValue(MetricIds.llmChatKeyLocked);
+      final reviewReady = registry.boolValue(MetricIds.llmReviewConfigured);
+      final reviewText = reviewReady
+          ? '审核已配置'
+          : '审核未配置，写操作全部转人工确认';
       return StatusLight(
         label: 'LLM',
         dotColor: ready ? AppColors.success : AppColors.warning,
@@ -119,14 +112,15 @@ Widget _buildLlmLight(VoidCallback onOpenSettings) {
   );
 }
 
-Widget _buildVaultLight({
+Widget _buildVaultLight(
+  MetricRegistry registry, {
   required VoidCallback onOpenVault,
   required Future<void> Function() onRequestUnlock,
 }) {
   return ListenableBuilder(
-    listenable: VaultState.instance,
+    listenable: registry,
     builder: (context, _) {
-      final unlocked = VaultState.instance.unlocked;
+      final unlocked = registry.boolValue(MetricIds.vaultUnlocked);
       return StatusLight(
         label: '保险箱',
         dotColor: unlocked ? AppColors.success : AppColors.warning,
@@ -143,29 +137,23 @@ Widget _buildVaultLight({
   );
 }
 
-/// 云端灯直接复用聊天页的同一条 WS 连接（[ChatService]），不再单独做
-/// `/health` 探测：连通性的唯一真相就是这条实时连接的状态。进入终端聊天室连上后
-/// 灯会立即变绿，无需手动点灯；首页仍不主动发起连接，避免未经请求的网络请求。
+/// 云端灯只读指标：账号登录态（`account.signedIn`）与连接状态
+/// （`cloud.connection`：disconnected / connecting / connected / error）。
 ///
-/// 账号状态（[AccountController]）是另一份全局状态：未登录时即使没有连接也不能
-/// 说成「云端未连接」，否则灯会误导用户去排查网络。因此登录态也参与展示与
-/// 提示，登录后未连接时点灯则打开终端聊天室按需连接。
-Widget _buildCloudLight(
-  ChatController? chat,
-  AccountController? account,
-  VoidCallback onOpenChat,
-) {
-  if (chat == null) {
-    return const SizedBox.shrink();
-  }
-  final listenable = account == null
-      ? chat
-      : Listenable.merge(<Listenable>[chat, account]);
+/// 未登录时即使没有连接也不能说成「云端未连接」，否则灯会误导用户去排查网络。
+Widget _buildCloudLight(MetricRegistry registry, VoidCallback onOpenChat) {
   return ListenableBuilder(
-    listenable: listenable,
+    listenable: registry,
     builder: (context, _) {
-      // 没有账号控制器（测试 / 裁剪过的宿主）时沿用只看连接状态的旧口径。
-      final signedIn = account?.signedIn ?? true;
+      final connectionRegistered =
+          registry.read(MetricIds.cloudConnection) != null;
+      if (!connectionRegistered) {
+        return const SizedBox.shrink();
+      }
+      final signedIn = registry.boolValue(
+        MetricIds.accountSignedIn,
+        fallback: true,
+      );
       if (!signedIn) {
         return StatusLight(
           label: '云端',
@@ -174,35 +162,26 @@ Widget _buildCloudLight(
           onClick: onOpenChat,
         );
       }
+      final connection = registry.stringValue(
+        MetricIds.cloudConnection,
+        fallback: 'disconnected',
+      );
       final (
         AppColorFn dotColor,
         bool busy,
         String tooltip,
-        VoidCallback onClick,
-      ) = switch (chat.state) {
-        ChatConnectionState.connected => (
+      ) = switch (connection) {
+        'connected' => (
           AppColors.success,
           false,
           '云端已连接，点击查看聊天室',
-          onOpenChat,
         ),
-        ChatConnectionState.connecting => (
-          AppColors.warning,
-          true,
-          '正在连接云端…',
-          onOpenChat,
-        ),
-        ChatConnectionState.error => (
-          AppColors.danger,
-          false,
-          '云端连接异常，点击重试连接',
-          () => unawaited(chat.connect()),
-        ),
-        ChatConnectionState.disconnected => (
+        'connecting' => (AppColors.warning, true, '正在连接云端…'),
+        'error' => (AppColors.danger, false, '云端连接异常，点击重试连接'),
+        _ => (
           (scheme) => scheme.outline,
           false,
           '已登录云端，尚未连接，点击打开聊天室连接',
-          onOpenChat,
         ),
       };
       return StatusLight(
@@ -210,7 +189,7 @@ Widget _buildCloudLight(
         dotColor: dotColor,
         busy: busy,
         tooltip: tooltip,
-        onClick: onClick,
+        onClick: onOpenChat,
       );
     },
   );

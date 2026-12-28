@@ -28,6 +28,7 @@ import 'package:lgroup_app_kit/models/quick_tool.dart';
 import 'package:lgroup_app_kit/services/library_service.dart';
 import 'package:lgroup_app_kit/services/apps/app_manager_service.dart';
 import 'package:lgroup_app_kit/services/backup/backup_service.dart';
+import 'package:lgroup_app_kit/services/metrics/builtin_metrics.dart';
 import 'package:lgroup_app_kit/services/chat/account_controller.dart';
 import 'package:lgroup_app_kit/services/chat/chat_config_notifier.dart';
 import 'package:lgroup_app_kit/services/chat/chat_credentials_store.dart';
@@ -186,6 +187,9 @@ class _HomeShellState extends State<HomeShell> {
 
   /// 已挂上账号监听的实例，依赖重建或换账号时先摘掉旧的。
   AccountController? _accountListener;
+
+  /// 会话级指标（云端连接/账号登录态）的注销句柄。
+  VoidCallback? _unregisterSessionMetrics;
 
   /// 已经自动连接过的终端身份；同一身份不重复触发（断线由会话自己重连）。
   String _autoConnectedKey = '';
@@ -544,6 +548,12 @@ class _HomeShellState extends State<HomeShell> {
     _syncAccountChatConnection();
     // 聊天连接下发的设备能力/群列表快照统一写进账号数据读模型。
     account?.attachChat(_chatService);
+    // 顶部状态灯只读指标：会话级来源随聊天/账号控制器重绑。
+    _unregisterSessionMetrics?.call();
+    final chatController = _chatService;
+    _unregisterSessionMetrics = chatController == null
+        ? null
+        : registerSessionMetrics(chat: chatController, account: account);
     // 账号对话框要展示 Worker 地址：依赖在这里才可用，所以延后到本回调里读一次。
     if (!_accountServerUrlResolved) {
       _accountServerUrlResolved = true;
@@ -597,6 +607,8 @@ class _HomeShellState extends State<HomeShell> {
     _accountListener?.removeListener(_handleAccountConnectionChanged);
     _accountListener?.attachChat(null);
     _accountListener = null;
+    _unregisterSessionMetrics?.call();
+    _unregisterSessionMetrics = null;
     if (_ownsChatService) {
       _chatService?.dispose();
     }
@@ -2210,8 +2222,6 @@ class _HomeShellState extends State<HomeShell> {
                                       ),
                                     ),
                                     statusLights: buildHomeStatusLights(
-                                      chat: _chatService,
-                                      account: _account,
                                       onRequestUnlock: _requestUnlock,
                                       onOpenSettings: () =>
                                           unawaited(_openLlmSettings()),

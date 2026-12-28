@@ -6,6 +6,8 @@
   [switch]$UpdateVisualBaseline,
   [ValidateSet('all', 'left', 'right')]
   [string]$VisualRegion = 'all',
+  [string]$VisualRect = '',
+  [string]$VisualBaselineDir = '',
   [string]$AppPath = '',
   [string]$Lgctl = (Join-Path $PSScriptRoot '..\dist\lgctl\lgctl.exe'),
   [switch]$Open,
@@ -56,6 +58,12 @@ try {
       '-ReportDir', $reportDirFull,
       '-Launch'
     )
+    if ($VisualRect) {
+      $smokeArgs += @('-Rect', $VisualRect)
+    }
+    if ($VisualBaselineDir) {
+      $smokeArgs += @('-BaselineDir', (Resolve-FullPath $VisualBaselineDir))
+    }
     if ($AppPath) {
       $smokeArgs += @('-AppPath', (Resolve-FullPath $AppPath))
     }

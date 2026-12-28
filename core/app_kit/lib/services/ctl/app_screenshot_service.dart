@@ -9,7 +9,7 @@ import 'package:flutter/widgets.dart';
 import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
 
-import '../../widgets/dual_pane_keys.dart';
+import '../../core/dual_pane_keys.dart';
 
 class AppScreenshotException implements Exception {
   const AppScreenshotException(this.message);

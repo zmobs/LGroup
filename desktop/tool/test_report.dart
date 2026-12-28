@@ -268,6 +268,7 @@ TestReportData parseTestEvents(String jsonContent) {
   final cases = <ReportCase>[];
   final warnings = <String>[];
   var totalDurationMs = 0;
+  var lastEventTime = 0;
   var doneSeen = false;
   var doneSuccess = false;
 
@@ -289,6 +290,9 @@ TestReportData parseTestEvents(String jsonContent) {
     }
     final type = _asString(event['type']);
     final eventTime = _asInt(event['time']) ?? 0;
+    if (eventTime > lastEventTime) {
+      lastEventTime = eventTime;
+    }
     if (type == 'suite') {
       final suite = _asMap(event['suite']);
       final id = _asInt(suite?['id']);
@@ -377,6 +381,7 @@ TestReportData parseTestEvents(String jsonContent) {
   }
   if (!doneSeen) {
     warnings.add('事件日志中缺少 done 事件，测试可能被中断');
+    totalDurationMs = lastEventTime;
   }
   if (cases.isEmpty) {
     warnings.add('事件日志中没有任何用例结果');

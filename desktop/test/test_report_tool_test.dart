@@ -273,6 +273,7 @@ void main() {
     expect(data.cases.first.status, 'error');
     expect(data.cases.first.message, contains('缺少 testDone'));
     expect(data.warnings.any((w) => w.contains('done')), isTrue);
+    expect(data.totalDurationMs, 5);
     expect(data.success, isFalse);
   });
 

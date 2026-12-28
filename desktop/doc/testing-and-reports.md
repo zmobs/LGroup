@@ -21,11 +21,11 @@ powershell -NoProfile -File tool/run_tests.ps1
 powershell -NoProfile -File tool/run_tests.ps1 -TestPath test/ui_golden_test.dart -Open
 powershell -NoProfile -File tool/run_tests.ps1 -Name "统一页头" -Open
 
-# 追加实机截图冒烟（需先构建 debug 应用）
-powershell -NoProfile -File tool/run_tests.ps1 -VisualSmoke -VisualRegion left -Open
+# 追加实机截图冒烟（需先构建 debug 应用；Rect 为逻辑像素 x,y,w,h）
+powershell -NoProfile -File tool/run_tests.ps1 -VisualSmoke -VisualRect '140,210,1124,510' -Open
 ```
 
-可选参数：`-ReportDir`（默认 `build/test_reports`）、`-SkipClean`（不清理旧报告目录）、`-AppPath`（默认 `build/windows/x64/runner/Debug/lgroup.exe`）、`-Lgctl`（默认 `dist/lgctl/lgctl.exe`）。退出码优先透传 `flutter test`，其次实机冒烟，最后报告生成器。
+可选参数：`-ReportDir`（默认 `build/test_reports`）、`-SkipClean`（不清理旧报告目录）、`-VisualRegion`、`-VisualRect`、`-VisualBaselineDir`、`-AppPath`（默认 `build/windows/x64/runner/Debug/lgroup.exe`）、`-Lgctl`（默认 `dist/lgctl/lgctl.exe`）。退出码优先透传 `flutter test`，其次实机冒烟，最后报告生成器。
 
 报告目录结构（`build/` 已忽略，不入库）：
 
@@ -57,8 +57,10 @@ dart run tool/test_report.dart --input build/test_reports/flutter_test.json --ou
 `tool/visual_smoke.ps1` 默认要求目标界面已在运行中的主程序里显示：
 
 ```powershell
-powershell -NoProfile -File tool/visual_smoke.ps1 -Region left
+powershell -NoProfile -File tool/visual_smoke.ps1 -Region all -Rect '140,210,1124,510'
 ```
+
+`-Rect` 只允许与 `Region=all` 一起用，基线/实际/差异图文件名会记为 `rect*.png`。
 
 使用 `-Launch` 时脚本自行启动 debug 应用：
 
@@ -73,18 +75,18 @@ flutter build windows --debug
 powershell -NoProfile -File scripts/build_ctl_cli.ps1
 
 # 采集/更新基线（应用会冷启动到干净数据目录）
-powershell -NoProfile -File tool/visual_smoke.ps1 -Launch -Region left -UpdateBaseline
+powershell -NoProfile -File tool/visual_smoke.ps1 -Launch -Region all -Rect '140,210,1124,510' -UpdateBaseline
 
 # 与基线比对；不一致时退出码 1 并输出差异图
-powershell -NoProfile -File tool/visual_smoke.ps1 -Launch -Region left
+powershell -NoProfile -File tool/visual_smoke.ps1 -Launch -Region all -Rect '140,210,1124,510'
 ```
 
 结果 JSON（`-JsonPath`）为数组，字段含 `region`、`matched`、`skipped`、`reason`、`diffPixels`、`diffRatio`、`actual`、`baseline`、`diffPath`、`capturedAt`。
 
 ### 基线策略
 
-- 基线目录 `test/visual_baselines/`，文件名 `<region>.png`；CI 只断言 `left` 区域（干净冷启动时避开顶部动态仪表盘和右栏日记日期）。
-- 基线应与运行环境一致：CI 先用 `workflow_dispatch` 勾选 `capture_visual_baseline`（或基线缺失时自动）采集候选基线，从 `visual-smoke` artifact 的 `baseline_candidate/left.png` 下载并提交为 `test/visual_baselines/left.png`；之后 CI 变为严格像素对比。
+- 基线目录 `test/visual_baselines/`，文件名 `<region>.png`（`-Rect` 时为 `rect.png`）；CI 只断言 `rect` 裁剪区域 `rect=140,210,1124,510`（干净冷启动的锁定面板，避开顶部会随日期/配额变化的卡片与右栏日记）。
+- 基线应与运行环境一致：CI 先用 `workflow_dispatch` 勾选 `capture_visual_baseline`（或基线缺失时自动）采集候选基线，从 `visual-smoke` artifact 的 `baseline_candidate/rect.png` 下载并提交为 `test/visual_baselines/rect.png`；之后 CI 变为严格像素对比。
 - 基线缺失且未传 `-AllowMissingBaseline` 时脚本以退出码 3 结束；`-AllowMissingBaseline` 只采集实际图并记录 `skipped=true, reason=baseline-missing`。
 - 本地开发者请用 `-UpdateBaseline` 维护本地基线，不要把本地基线覆盖提交到 CI 基线（DPI/字体可能不同）。
 
@@ -92,7 +94,7 @@ powershell -NoProfile -File tool/visual_smoke.ps1 -Launch -Region left
 
 - `quality` job（Windows）：`flutter test --file-reporter json:...` 后运行 `tool/test_report.dart`，把 `summary.md` 追加到 Job Summary，并上传 `test-report` artifact（报告目录 + golden 失败图），保留 14 天。测试失败时报告仍会生成并上传（`if: always()`）。
 - `visual_smoke` job（Windows）：构建 debug 应用与 `lgctl`，冷启动截图；上传 `visual-smoke` artifact（`visual_smoke.json`、`visual_summary.md`、`screenshots/visual/**`、候选基线 `baseline_candidate/**`）并追加 Job Summary。基线已提交时对比不一致会令 job 失败。
-- 手动触发采集基线：Actions → CI → Run workflow，勾选 `capture_visual_baseline`；下载 `visual-smoke` artifact，将 `baseline_candidate/left.png` 提交到 `test/visual_baselines/left.png`，再跑一次普通 CI 确认对比通过。
+- 手动触发采集基线：Actions → CI → Run workflow，勾选 `capture_visual_baseline`；下载 `visual-smoke` artifact，将 `baseline_candidate/rect.png` 提交到 `test/visual_baselines/rect.png`，再跑一次普通 CI 确认对比通过。
 
 ## 排查
 

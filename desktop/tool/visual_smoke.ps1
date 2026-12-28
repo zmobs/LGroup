@@ -1,6 +1,7 @@
 ﻿param(
   [ValidateSet('all', 'left', 'right')]
   [string]$Region = 'all',
+  [string]$Rect = '',
   [string]$BaselineDir = (Join-Path $PSScriptRoot '..\test\visual_baselines'),
   [string]$OutDir = (Join-Path $PSScriptRoot '..\build\visual_smoke'),
   [double]$Tolerance = 0.002,
@@ -14,7 +15,7 @@
   [string]$ReportDir = '',
   [switch]$AllowMissingBaseline,
   [int]$ReadyTimeoutSeconds = 60,
-  [int]$SettleSeconds = 2
+  [int]$SettleSeconds = 3
 )
 
 $ErrorActionPreference = 'Stop'
@@ -36,27 +37,91 @@ function Write-JsonFile([string]$Path, [object]$Value) {
   [System.IO.File]::WriteAllText($Path, $json, (New-Object System.Text.UTF8Encoding($false)))
 }
 
+function Invoke-LgctlJson([string[]]$Arguments, [int]$Attempts = 3) {
+  $lastText = ''
+  for ($attempt = 1; $attempt -le $Attempts; $attempt++) {
+    $raw = & $Lgctl @Arguments 2>$null
+    $code = $LASTEXITCODE
+    $text = ($raw -join "`n")
+    $lastText = $text
+    if ($code -eq 0) {
+      try {
+        $envelope = $text | ConvertFrom-Json
+        if ($envelope.ok) {
+          return @{ ok = $true; data = $envelope.data; raw = $text }
+        }
+      }
+      catch {
+      }
+    }
+    if ($attempt -lt $Attempts) {
+      Start-Sleep -Seconds 1
+    }
+  }
+  return @{ ok = $false; raw = $lastText }
+}
+
 $Lgctl = Resolve-FullPath $Lgctl
 if (-not (Test-Path -LiteralPath $Lgctl)) {
   Write-Error "lgctl not found: $Lgctl"
   exit 2
 }
+if ($Rect -and $Region -ne 'all') {
+  Write-Error "Rect can only be used with Region=all"
+  exit 64
+}
 $BaselineDir = Resolve-FullPath $BaselineDir
 $OutDir = Resolve-FullPath $OutDir
-if ($JsonPath) { $JsonPath = Resolve-FullPath $JsonPath }
-if ($ReportDir) { $ReportDir = Resolve-FullPath $ReportDir }
+if ($JsonPath) {
+  $JsonPath = Resolve-FullPath $JsonPath
+  if (Test-Path -LiteralPath $JsonPath) {
+    Remove-Item -LiteralPath $JsonPath -Force -ErrorAction SilentlyContinue
+  }
+}
+if ($ReportDir) {
+  $ReportDir = Resolve-FullPath $ReportDir
+  $staleSummary = Join-Path $ReportDir 'visual_summary.md'
+  if (Test-Path -LiteralPath $staleSummary) {
+    Remove-Item -LiteralPath $staleSummary -Force -ErrorAction SilentlyContinue
+  }
+}
 
 New-Item -ItemType Directory -Path $BaselineDir -Force | Out-Null
 New-Item -ItemType Directory -Path $OutDir -Force | Out-Null
 
-$baseline = Join-Path $BaselineDir "$Region.png"
-$actual = Join-Path $OutDir "$Region.png"
-$diff = Join-Path $OutDir "$Region-diff.png"
+$regionTag = if ($Rect) { 'rect' } else { $Region }
+$baseline = Join-Path $BaselineDir "$regionTag.png"
+$actual = Join-Path $OutDir "$regionTag.png"
+$diff = Join-Path $OutDir "$regionTag-diff.png"
+$shotRegionArgs = @('--region', $Region)
+if ($Rect) {
+  $shotRegionArgs = @('--region', 'all', '--rect', $Rect)
+}
+$rectValue = if ($Rect) { $Rect } else { $null }
 $ctlDataDir = ''
 $launchedProcess = $null
+$autoDataDir = $false
 $entries = @()
 $visualSummaryPath = ''
 $exitCode = 0
+
+function Stop-LaunchedApp {
+  param([object]$Process)
+  if ($null -eq $Process) { return }
+  try {
+    $alive = Get-Process -Id $Process.Id -ErrorAction SilentlyContinue
+    if ($alive) {
+      & taskkill /PID $Process.Id /T /F 2>$null | Out-Null
+      Start-Sleep -Milliseconds 500
+      $still = Get-Process -Id $Process.Id -ErrorAction SilentlyContinue
+      if ($still) {
+        Stop-Process -Id $Process.Id -Force -ErrorAction SilentlyContinue
+      }
+    }
+  }
+  catch {
+  }
+}
 
 try {
   if ($Launch) {
@@ -70,6 +135,7 @@ try {
     }
     if (-not $DataDir) {
       $DataDir = Join-Path ([System.IO.Path]::GetTempPath()) ("lgroup_visual_smoke_" + [Guid]::NewGuid().ToString('N'))
+      $autoDataDir = $true
     }
     $dataRoot = Resolve-FullPath $DataDir
     $appDataDir = Join-Path $dataRoot 'appdata'
@@ -92,17 +158,10 @@ try {
     while ((Get-Date) -lt $deadline) {
       if ($launchedProcess.HasExited) { break }
       if (Test-Path -LiteralPath $endpointFile) {
-        $rawStatus = & $Lgctl --data-dir $ctlDataDir status --json 2>$null
-        if ($LASTEXITCODE -eq 0) {
-          try {
-            $statusEnvelope = (($rawStatus -join "`n") | ConvertFrom-Json)
-            if ($statusEnvelope.ok) {
-              $ready = $true
-              break
-            }
-          }
-          catch {
-          }
+        $statusResult = Invoke-LgctlJson -Arguments @('--data-dir', $ctlDataDir, 'status', '--json') -Attempts 1
+        if ($statusResult.ok) {
+          $ready = $true
+          break
         }
       }
       Start-Sleep -Milliseconds 500
@@ -122,13 +181,15 @@ try {
   }
 
   if ($UpdateBaseline) {
-    $raw = & $Lgctl @ctlArgs debug screenshot --region $Region --path $actual --json
-    if ($LASTEXITCODE -ne 0) { Write-Error "screenshot failed: $raw"; exit 1 }
-    $envelope = (($raw -join "`n") | ConvertFrom-Json)
-    if (-not $envelope.ok) { Write-Error "screenshot failed: $($envelope.error.message)"; exit 1 }
+    $result = Invoke-LgctlJson -Arguments ($ctlArgs + @('debug', 'screenshot') + $shotRegionArgs + @('--path', $actual, '--json'))
+    if (-not $result.ok) {
+      Write-Error "screenshot failed: $($result.raw)"
+      exit 1
+    }
     Copy-Item -LiteralPath $actual -Destination $baseline -Force
     $entries += @{
-      region = $Region
+      region = $regionTag
+      rect = $rectValue
       matched = $null
       skipped = $false
       reason = 'baseline-updated'
@@ -143,12 +204,14 @@ try {
   }
   elseif (-not (Test-Path -LiteralPath $baseline)) {
     if ($AllowMissingBaseline) {
-      $raw = & $Lgctl @ctlArgs debug screenshot --region $Region --path $actual --json
-      if ($LASTEXITCODE -ne 0) { Write-Error "screenshot failed: $raw"; exit 1 }
-      $envelope = (($raw -join "`n") | ConvertFrom-Json)
-      if (-not $envelope.ok) { Write-Error "screenshot failed: $($envelope.error.message)"; exit 1 }
+      $result = Invoke-LgctlJson -Arguments ($ctlArgs + @('debug', 'screenshot') + $shotRegionArgs + @('--path', $actual, '--json'))
+      if (-not $result.ok) {
+        Write-Error "screenshot failed: $($result.raw)"
+        exit 1
+      }
       $entries += @{
-        region = $Region
+        region = $regionTag
+        rect = $rectValue
         matched = $null
         skipped = $true
         reason = 'baseline-missing'
@@ -159,7 +222,7 @@ try {
         diffRatio = $null
         capturedAt = (Get-Date).ToUniversalTime().ToString('o')
       }
-      Write-Output "SKIP region=$Region reason=baseline-missing actual=$actual"
+      Write-Output "SKIP region=$regionTag reason=baseline-missing actual=$actual"
     }
     else {
       Write-Error "baseline missing: $baseline (run with -UpdateBaseline first while the target UI is on screen)"
@@ -168,14 +231,12 @@ try {
   }
   else {
     $toleranceText = $Tolerance.ToString([System.Globalization.CultureInfo]::InvariantCulture)
-    $raw = & $Lgctl @ctlArgs debug screenshot --region $Region --path $actual --baseline $baseline --diffPath $diff --tolerance $toleranceText --json
-    if ($LASTEXITCODE -ne 0) { Write-Error "screenshot compare failed: $raw"; exit 1 }
-    $envelope = (($raw -join "`n") | ConvertFrom-Json)
-    if (-not $envelope.ok) {
-      Write-Error "screenshot compare failed: $($envelope.error.message)"
+    $result = Invoke-LgctlJson -Arguments ($ctlArgs + @('debug', 'screenshot') + $shotRegionArgs + @('--path', $actual, '--baseline', $baseline, '--diffPath', $diff, '--tolerance', $toleranceText, '--json'))
+    if (-not $result.ok) {
+      Write-Error "screenshot compare failed: $($result.raw)"
       exit 1
     }
-    $data = $envelope.data
+    $data = $result.data
     $shotActual = $actual
     if ($data.PSObject.Properties.Name -contains 'path' -and $data.path) {
       $shotActual = [string]$data.path
@@ -185,7 +246,8 @@ try {
       $shotDiff = [string]$data.diffPath
     }
     $entries += @{
-      region = $Region
+      region = $regionTag
+      rect = $rectValue
       matched = [bool]$data.matched
       skipped = $false
       reason = [string]$data.reason
@@ -197,21 +259,27 @@ try {
       capturedAt = (Get-Date).ToUniversalTime().ToString('o')
     }
     if ($data.matched) {
-      Write-Output "PASS region=$Region diffPixels=$($data.diffPixels) diffRatio=$($data.diffRatio)"
+      Write-Output "PASS region=$regionTag diffPixels=$($data.diffPixels) diffRatio=$($data.diffRatio)"
     }
     else {
-      Write-Output "FAIL region=$Region reason=$($data.reason) diffPath=$($data.diffPath)"
+      Write-Output "FAIL region=$regionTag reason=$($data.reason) diffPath=$($data.diffPath)"
       $exitCode = 1
     }
   }
 }
 finally {
-  if ($launchedProcess -and -not $KeepRunning -and -not $launchedProcess.HasExited) {
-    try {
-      Stop-Process -Id $launchedProcess.Id -Force -ErrorAction SilentlyContinue
-      Wait-Process -Id $launchedProcess.Id -Timeout 10 -ErrorAction SilentlyContinue
-    }
-    catch {
+  if (-not $KeepRunning) {
+    Stop-LaunchedApp -Process $launchedProcess
+    if ($autoDataDir -and $DataDir -and (Test-Path -LiteralPath $DataDir)) {
+      for ($i = 0; $i -lt 5; $i++) {
+        try {
+          Remove-Item -LiteralPath $DataDir -Recurse -Force -ErrorAction Stop
+          break
+        }
+        catch {
+          Start-Sleep -Milliseconds 500
+        }
+      }
     }
   }
 }
@@ -231,6 +299,8 @@ if ($ReportDir) {
   [void]$md.AppendLine('## 实机截图冒烟')
   [void]$md.AppendLine('')
   foreach ($entry in $entries) {
+    $label = $entry.region
+    if ($entry.rect) { $label = "$label (rect $($entry.rect))" }
     $status = '已采集'
     if ($entry.skipped) {
       $status = "跳过（$($entry.reason)）"
@@ -241,7 +311,7 @@ if ($ReportDir) {
     elseif ($entry.matched -eq $false) {
       $status = '存在差异'
     }
-    $line = "- 区域 ``$($entry.region)``：$status"
+    $line = "- 区域 ``$label``：$status"
     if ($null -ne $entry.diffPixels) { $line += "，差异像素 $($entry.diffPixels)" }
     if ($null -ne $entry.diffRatio) { $line += "，占比 $([math]::Round([double]$entry.diffRatio * 100, 3))%" }
     if ($entry.reason -and -not $entry.skipped) { $line += "（$($entry.reason)）" }

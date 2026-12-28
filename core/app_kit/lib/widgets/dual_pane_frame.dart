@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import 'dual_pane_keys.dart';
+import '../core/dual_pane_keys.dart';
 
 /// 应用级左右双屏的容器：左栏始终存在，右栏为空时退化成单屏。
 ///
