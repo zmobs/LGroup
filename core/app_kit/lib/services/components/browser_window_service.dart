@@ -137,6 +137,9 @@ abstract interface class BrowserSessionHandle {
     String? domain,
   });
 
+  /// 清理指定地址下的 Cookie。
+  Future<bool> clearCookies(Uri url);
+
   /// 按视口坐标矩形截图。
   Future<BrowserScreenshot?> captureRect(BrowserRect rect);
 

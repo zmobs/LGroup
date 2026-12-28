@@ -456,6 +456,39 @@ final class _InAppBrowserSession implements BrowserSessionHandle {
   }
 
   @override
+  Future<bool> clearCookies(Uri url) async {
+    if (_usesScriptCookies) {
+      final raw = await evaluateScript('document.cookie');
+      final text = raw is String ? raw : '';
+      final names = <String>[];
+      for (final part in text.split(';')) {
+        final item = part.trim();
+        final index = item.indexOf('=');
+        if (index > 0) {
+          names.add(item.substring(0, index).trim());
+        }
+      }
+      if (names.isEmpty) {
+        return true;
+      }
+      final script = StringBuffer();
+      for (final name in names) {
+        script.writeln(
+          'try { document.cookie = '
+          '${jsonEncode('$name=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/')}; '
+          '} catch (_) {}',
+        );
+      }
+      await evaluateScript('${script.toString()}\ntrue');
+      return true;
+    }
+    return _cookieManager().deleteCookies(
+      url: WebUri(url.toString()),
+      webViewController: _requireController(),
+    );
+  }
+
+  @override
   Future<BrowserScreenshot?> captureRect(BrowserRect rect) async {
     var x = rect.x;
     var y = rect.y;

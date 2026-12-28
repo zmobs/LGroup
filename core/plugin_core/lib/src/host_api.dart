@@ -1039,7 +1039,7 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     group: 'browser',
     summary: '读取、设置或删除当前插件内置浏览器在指定地址下的 Cookie。',
     properties: <String, Object?>{
-      'op': _str('操作：list（默认）/ set / delete'),
+      'op': _str('操作：list（默认）/ set / delete / clear'),
       'url': _str('目标 http/https 地址'),
       'name': _str('Cookie 名（set/delete 必填）'),
       'value': _str('Cookie 值（set 必填）'),
@@ -1051,6 +1051,7 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
       'state.cookies': 'list 时返回的 Cookie 列表',
       'state.changed': 'set 时是否写入成功',
       'state.deleted': 'delete 时是否删除成功',
+      'state.cleared': 'clear 时是否清理成功',
     },
     permissions: const <String>{'component.browser'},
     access: const PluginActionAccess(

@@ -1898,7 +1898,7 @@
         "properties": {
           "op": {
             "type": "string",
-            "description": "操作：list（默认）/ set / delete"
+            "description": "操作：list（默认）/ set / delete / clear"
           },
           "url": {
             "type": "string",
@@ -1929,7 +1929,8 @@
       "returns": {
         "state.cookies": "list 时返回的 Cookie 列表",
         "state.changed": "set 时是否写入成功",
-        "state.deleted": "delete 时是否删除成功"
+        "state.deleted": "delete 时是否删除成功",
+        "state.cleared": "clear 时是否清理成功"
       },
       "permissions": [
         "component.browser"

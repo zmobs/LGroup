@@ -139,6 +139,12 @@ final class _FakeCefBridge implements CefBrowserBridge {
   }
 
   @override
+  Future<bool> clearCookies(String pluginId, Uri url) async {
+    calls.add('clearCookies:${url.toString()}');
+    return true;
+  }
+
+  @override
   Future<BrowserScreenshot?> captureRect(
     String pluginId,
     BrowserRect rect,

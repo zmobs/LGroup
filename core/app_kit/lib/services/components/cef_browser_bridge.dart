@@ -71,6 +71,8 @@ abstract interface class CefBrowserBridge {
     String? domain,
   });
 
+  Future<bool> clearCookies(String pluginId, Uri url);
+
   Future<BrowserScreenshot?> captureRect(String pluginId, BrowserRect rect);
 
   Future<BrowserScreenshot?> captureElement(String pluginId, String selector);
@@ -281,6 +283,15 @@ final class MethodChannelCefBrowserBridge implements CefBrowserBridge {
         'path': path,
         if (domain != null && domain.isNotEmpty) 'domain': domain,
       },
+    );
+    return result ?? false;
+  }
+
+  @override
+  Future<bool> clearCookies(String pluginId, Uri url) async {
+    final result = await _channel.invokeMethod<bool>(
+      'clearCookies',
+      <String, Object?>{'pluginId': pluginId, 'url': url.toString()},
     );
     return result ?? false;
   }
@@ -509,6 +520,9 @@ final class _CefBrowserSession implements BrowserSessionHandle {
       domain: domain,
     );
   }
+
+  @override
+  Future<bool> clearCookies(Uri url) => bridge.clearCookies(pluginId, url);
 
   @override
   Future<BrowserScreenshot?> captureRect(BrowserRect rect) {

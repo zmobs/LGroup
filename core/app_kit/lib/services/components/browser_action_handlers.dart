@@ -903,6 +903,12 @@ final class BrowserCookiesHandler implements PluginActionHandler {
           },
         );
       }
+      if (op == 'clear') {
+        final cleared = await session.clearCookies(uri);
+        return PluginActionResult(
+          state: <String, Object?>{'url': uri.toString(), 'cleared': cleared},
+        );
+      }
       return PluginActionResult.failure(
         '不支持的 Cookie 操作：$op',
         code: 'invalid_params',

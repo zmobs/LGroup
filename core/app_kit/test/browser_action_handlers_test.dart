@@ -122,6 +122,12 @@ final class _FakeSession implements BrowserSessionHandle {
   }
 
   @override
+  Future<bool> clearCookies(Uri url) async {
+    cookies.clear();
+    return true;
+  }
+
+  @override
   Future<BrowserScreenshot?> captureRect(BrowserRect rect) async {
     lastRect = rect;
     return screenshot;
@@ -553,6 +559,12 @@ void main() {
         'name': 'sid',
       });
       expect(delete.ok, isTrue);
+      final clear = await handler.invoke(context, <String, Object?>{
+        'op': 'clear',
+        'url': 'https://example.com',
+      });
+      expect(clear.ok, isTrue);
+      expect(clear.state['cleared'], isTrue);
     });
 
     test('browser.screenshot 支持元素选择器与矩形', () async {
