@@ -129,7 +129,8 @@ jobs:
 
       - uses: dart-lang/setup-dart@v1
         with:
-          sdk: stable
+          # 与 Flutter 3.47.5 自带 Dart 对齐，避免 formatter / analyzer 漂移。
+          sdk: '3.13.4'
 
       - name: Check ${{ matrix.package }}
         working-directory: core/${{ matrix.package }}

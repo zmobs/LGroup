@@ -367,20 +367,17 @@ final class PluginMarketService {
           _map(manifestJson['compatibility']) ??
           <String, Object?>{'roles': <Object?>[], 'platforms': <Object?>[]},
       if (needsUiDocument) 'ui': 'ui.json',
-      if (manifestJson['cleanup'] != null) 'cleanup': manifestJson['cleanup'],
+      'cleanup': ?manifestJson['cleanup'],
       'uses': uses,
-      if (rawKind != null) 'kind': rawKind,
-      if (rawRender != null) 'render': rawRender,
-      if (manifestJson['uiKind'] != null) 'uiKind': manifestJson['uiKind'],
-      if (manifestJson['icon'] != null) 'icon': manifestJson['icon'],
-      if (manifestJson['permissions'] != null)
-        'permissions': manifestJson['permissions'],
-      if (manifestJson['networkHosts'] != null)
-        'networkHosts': manifestJson['networkHosts'],
-      if (manifestJson['dashboard'] != null)
-        'dashboard': manifestJson['dashboard'],
-      if (manifestJson['native'] != null) 'native': manifestJson['native'],
-      if (manifestJson['runtime'] != null) 'runtime': manifestJson['runtime'],
+      'kind': ?rawKind,
+      'render': ?rawRender,
+      'uiKind': ?manifestJson['uiKind'],
+      'icon': ?manifestJson['icon'],
+      'permissions': ?manifestJson['permissions'],
+      'networkHosts': ?manifestJson['networkHosts'],
+      'dashboard': ?manifestJson['dashboard'],
+      'native': ?manifestJson['native'],
+      'runtime': ?manifestJson['runtime'],
       if (scriptActions.isNotEmpty) 'actions': scriptActions,
     };
 

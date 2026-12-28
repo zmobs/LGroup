@@ -89,6 +89,7 @@ class PluginActionRegistry {
     Map<String, PluginActionExecutor>? executors,
     PluginHostEligibility? eligibility,
   }) : _network = network ?? NetworkInfoService(),
+       // ignore: prefer_initializing_formals
        _eligibility = eligibility {
     _actions = actions ?? _buildFromCatalog(executors ?? _defaultExecutors());
   }

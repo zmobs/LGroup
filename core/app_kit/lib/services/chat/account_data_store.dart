@@ -40,6 +40,7 @@ class AccountDataStore extends ChangeNotifier {
     this.creditsMaxAge = const Duration(seconds: 30),
     this.groupPostsMaxAge = const Duration(seconds: 30),
   }) : // ignore: prefer_initializing_formals
+       // ignore: prefer_initializing_formals
        _account = account,
        _inventory =
            inventoryService ?? InventoryService(dataDirectory: dataDirectory),

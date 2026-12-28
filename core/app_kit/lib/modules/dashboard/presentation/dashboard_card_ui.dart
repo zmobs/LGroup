@@ -1080,7 +1080,10 @@ class _RenderCardViewportBox extends RenderProxyBox {
   _RenderCardViewportBox({
     required double viewportWidth,
     required double viewportHeight,
-  }) : _viewportWidth = viewportWidth,
+  }) : // ignore: prefer_initializing_formals
+       // ignore: prefer_initializing_formals
+       _viewportWidth = viewportWidth,
+       // ignore: prefer_initializing_formals
        _viewportHeight = viewportHeight;
 
   double _viewportWidth;

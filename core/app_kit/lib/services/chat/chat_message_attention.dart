@@ -186,6 +186,7 @@ class ChatMessageAttention {
                TrayService.instance.flashChatAttention(count, preview)),
        _stopTrayFlash = stopTrayFlash ?? TrayService.instance.stopChatAttention,
        _isForeground = isForeground ?? _defaultForeground,
+       // ignore: prefer_initializing_formals
        _store = store,
        _preferences = initialPreferences;
 

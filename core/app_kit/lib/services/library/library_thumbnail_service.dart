@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
@@ -67,13 +68,13 @@ class LibraryThumbnailService {
       _memory[key] = bytes;
       return bytes;
     } finally {
-      _inflight.remove(key);
+      unawaited(_inflight.remove(key));
     }
   }
 
   Future<Uint8List?> _loadOrCreate(String key, String path) async {
     final cacheFile = File(
-      p.join(_cacheDir.path, '${key.substring(0, 2)}', '$key.png'),
+      p.join(_cacheDir.path, key.substring(0, 2), '$key.png'),
     );
     try {
       if (await cacheFile.exists()) {
@@ -271,7 +272,7 @@ int _shellGetImage(Pointer<COMObject> factory, int size, Pointer<IntPtr> hbm) {
             NativeFunction<
               Int32 Function(Pointer, Int64, Int32, Pointer<IntPtr>)
             >
-          >.fromAddress(vtable.elementAt(3).value)
+          >.fromAddress((vtable + 3).value)
           .asFunction<int Function(Pointer, int, int, Pointer<IntPtr>)>();
   final packedSize = (size << 32) | (size & 0xFFFFFFFF);
   return getImage(
@@ -286,7 +287,7 @@ int _shellGetImage(Pointer<COMObject> factory, int size, Pointer<IntPtr> hbm) {
 void _comRelease(Pointer<COMObject> factory) {
   final vtable = Pointer<IntPtr>.fromAddress(factory.ref.lpVtbl.address);
   final release = Pointer<NativeFunction<Uint32 Function(Pointer)>>.fromAddress(
-    vtable.elementAt(2).value,
+    (vtable + 2).value,
   ).asFunction<int Function(Pointer)>();
   release(factory.cast());
 }

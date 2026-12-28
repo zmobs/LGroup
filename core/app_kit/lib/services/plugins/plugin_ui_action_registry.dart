@@ -78,7 +78,9 @@ final class PluginUiActionRegistry implements PluginHostActionRegistry {
   PluginUiActionRegistry({
     Iterable<PluginActionHandler> handlers = const [],
     PluginHostEligibility? eligibility,
-  }) : _eligibility = eligibility {
+  }) : // ignore: prefer_initializing_formals
+       // ignore: prefer_initializing_formals
+       _eligibility = eligibility {
     for (final handler in handlers) {
       register(handler);
     }
