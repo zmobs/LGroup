@@ -940,6 +940,106 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
       exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
     ),
   ),
+  _spec(
+    'browser.eval',
+    group: 'browser',
+    summary: '在当前插件的内置浏览器页面中执行 JavaScript 并返回结果。',
+    properties: <String, Object?>{'script': _str('要执行的 JavaScript 代码')},
+    required: <String>['script'],
+    returns: <String, String>{
+      'state.result': '执行结果；对象/数组会序列化为 JSON 字符串',
+      'state.type': '结果类型名',
+    },
+    permissions: const <String>{'component.browser'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+    timeoutSeconds: 30,
+  ),
+  _spec(
+    'browser.navigate',
+    group: 'browser',
+    summary: '让当前插件的内置浏览器页面跳转到指定 http/https 地址。',
+    properties: <String, Object?>{'url': _str('要打开的 http/https 地址')},
+    required: <String>['url'],
+    returns: <String, String>{
+      'state.navigated': '是否已发起跳转',
+      'state.url': '规范化后的地址',
+    },
+    permissions: const <String>{'component.browser'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
+    'browser.ua',
+    group: 'browser',
+    summary: '读取或设置当前插件内置浏览器的 User-Agent。',
+    properties: <String, Object?>{'userAgent': _str('新的 User-Agent；省略时只读取当前值')},
+    returns: <String, String>{
+      'state.userAgent': '当前 User-Agent',
+      'state.updated': '本次是否修改过 User-Agent',
+    },
+    permissions: const <String>{'component.browser'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
+    'browser.cookies',
+    group: 'browser',
+    summary: '读取、设置或删除当前插件内置浏览器在指定地址下的 Cookie。',
+    properties: <String, Object?>{
+      'op': _str('操作：list（默认）/ set / delete'),
+      'url': _str('目标 http/https 地址'),
+      'name': _str('Cookie 名（set/delete 必填）'),
+      'value': _str('Cookie 值（set 必填）'),
+      'domain': _str('Cookie 域；省略时由地址推导'),
+      'path': _str('Cookie 路径；默认 /'),
+    },
+    required: <String>['url'],
+    returns: <String, String>{
+      'state.cookies': 'list 时返回的 Cookie 列表',
+      'state.changed': 'set 时是否写入成功',
+      'state.deleted': 'delete 时是否删除成功',
+    },
+    permissions: const <String>{'component.browser'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
+    'browser.screenshot',
+    group: 'browser',
+    summary:
+        '截取当前插件内置浏览器页面的部分区域：可传 CSS 选择器截取元素，'
+        '或传 rect（视口 CSS 像素坐标）截取指定矩形；返回 base64 PNG。',
+    properties: <String, Object?>{
+      'selector': _str('CSS 选择器；省略时按 rect 截图'),
+      'rect': _object('视口坐标矩形：{x, y, width, height}（CSS 像素）'),
+    },
+    returns: <String, String>{
+      'state.imageBase64': 'PNG 图片的 base64 数据',
+      'state.mimeType': '图片 MIME 类型',
+      'state.selector': '按选择器截图时回显选择器',
+      'state.rect': '按矩形截图时回显矩形',
+    },
+    permissions: const <String>{'component.browser'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+    timeoutSeconds: 30,
+  ),
 
   // ---------------------------------------------------------------- media
   _spec(

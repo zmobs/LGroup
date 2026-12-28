@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -15,6 +17,8 @@ final class InAppBrowserWindowLauncher implements BrowserWindowLauncher {
 
   final Map<String, _OpenBrowserWindow> _windows =
       <String, _OpenBrowserWindow>{};
+  final Map<String, _InAppBrowserSession> _sessions =
+      <String, _InAppBrowserSession>{};
 
   @override
   Future<void> open(BrowserSessionSpec spec) async {
@@ -24,9 +28,14 @@ final class InAppBrowserWindowLauncher implements BrowserWindowLauncher {
     }
     final previous = _windows.remove(spec.pluginId);
     previous?.close();
+    final session = _InAppBrowserSession(spec: spec);
     final route = MaterialPageRoute<void>(
       settings: RouteSettings(name: 'browser/${spec.pluginId}'),
-      builder: (context) => BrowserWindowPage(spec: spec),
+      builder: (context) => BrowserWindowPage(
+        spec: spec,
+        onControllerCreated: session.attach,
+        onControllerDisposed: session.detach,
+      ),
     );
     final handle = _OpenBrowserWindow(
       pluginId: spec.pluginId,
@@ -34,24 +43,289 @@ final class InAppBrowserWindowLauncher implements BrowserWindowLauncher {
       navigator: navigator,
     );
     _windows[spec.pluginId] = handle;
+    _sessions[spec.pluginId] = session;
     unawaited(
       navigator.push(route).whenComplete(() {
         if (identical(_windows[spec.pluginId], handle)) {
           _windows.remove(spec.pluginId);
+          _sessions.remove(spec.pluginId);
         }
       }),
     );
   }
 
   @override
+  BrowserSessionHandle? sessionOf(String pluginId) {
+    return _sessions[pluginId];
+  }
+
+  @override
   Future<bool> close(String pluginId) async {
     final handle = _windows.remove(pluginId);
+    _sessions.remove(pluginId);
     if (handle == null) {
       return false;
     }
     handle.close();
     return true;
   }
+}
+
+final class _InAppBrowserSession implements BrowserSessionHandle {
+  _InAppBrowserSession({required this.spec});
+
+  final BrowserSessionSpec spec;
+  InAppWebViewController? _controller;
+
+  @override
+  String get pluginId => spec.pluginId;
+
+  @override
+  String get engine => spec.runtime.engine;
+
+  void attach(InAppWebViewController controller) {
+    _controller = controller;
+  }
+
+  void detach(InAppWebViewController controller) {
+    if (identical(_controller, controller)) {
+      _controller = null;
+    }
+  }
+
+  InAppWebViewController _requireController() {
+    final controller = _controller;
+    if (controller == null) {
+      throw StateError('浏览器页面尚未就绪');
+    }
+    return controller;
+  }
+
+  @override
+  Future<Object?> evaluateScript(String source) async {
+    return _requireController().evaluateJavascript(source: source);
+  }
+
+  @override
+  Future<String?> currentUrl() async {
+    final url = await _requireController().getUrl();
+    return url?.toString();
+  }
+
+  @override
+  Future<void> navigate(Uri url) async {
+    await _requireController().loadUrl(
+      urlRequest: URLRequest(url: WebUri(url.toString())),
+    );
+  }
+
+  @override
+  Future<String?> getUserAgent() async {
+    final settings = await _requireController().getSettings();
+    final userAgent = settings?.userAgent;
+    if (userAgent == null || userAgent.trim().isEmpty) {
+      return null;
+    }
+    return userAgent;
+  }
+
+  @override
+  Future<void> setUserAgent(String userAgent) async {
+    final controller = _requireController();
+    final current = await controller.getSettings();
+    final map = current?.toMap() ?? <String, dynamic>{};
+    map['userAgent'] = userAgent;
+    final updated =
+        InAppWebViewSettings.fromMap(map) ??
+        InAppWebViewSettings(userAgent: userAgent);
+    await controller.setSettings(settings: updated);
+  }
+
+  @override
+  Future<List<BrowserCookie>> getCookies(Uri url) async {
+    final cookies = await CookieManager.instance().getCookies(
+      url: WebUri(url.toString()),
+      webViewController: _requireController(),
+    );
+    return <BrowserCookie>[
+      for (final cookie in cookies)
+        BrowserCookie(
+          name: cookie.name,
+          value: '${cookie.value ?? ''}',
+          domain: cookie.domain,
+          path: cookie.path,
+        ),
+    ];
+  }
+
+  @override
+  Future<bool> setCookie({
+    required Uri url,
+    required String name,
+    required String value,
+    String path = '/',
+    String? domain,
+  }) {
+    return CookieManager.instance().setCookie(
+      url: WebUri(url.toString()),
+      name: name,
+      value: value,
+      path: path,
+      domain: domain,
+      webViewController: _requireController(),
+    );
+  }
+
+  @override
+  Future<bool> deleteCookie({
+    required Uri url,
+    required String name,
+    String path = '/',
+    String? domain,
+  }) {
+    return CookieManager.instance().deleteCookie(
+      url: WebUri(url.toString()),
+      name: name,
+      path: path,
+      domain: domain,
+      webViewController: _requireController(),
+    );
+  }
+
+  @override
+  Future<BrowserScreenshot?> captureRect(BrowserRect rect) async {
+    var x = rect.x;
+    var y = rect.y;
+    if (Platform.isWindows) {
+      final offset = await _scrollOffset();
+      x += offset[0];
+      y += offset[1];
+    }
+    return _screenshot(
+      BrowserRect(x: x, y: y, width: rect.width, height: rect.height),
+    );
+  }
+
+  @override
+  Future<BrowserScreenshot?> captureElement(String selector) async {
+    final raw = await evaluateScript('''
+(() => {
+  const el = document.querySelector(${jsonEncode(selector)});
+  if (!el) return JSON.stringify({found: false});
+  el.scrollIntoView({block: 'center', inline: 'center'});
+  const r = el.getBoundingClientRect();
+  return JSON.stringify({
+    found: true,
+    viewX: r.left,
+    viewY: r.top,
+    pageX: r.left + window.scrollX,
+    pageY: r.top + window.scrollY,
+    width: r.width,
+    height: r.height,
+    innerWidth: window.innerWidth,
+    innerHeight: window.innerHeight,
+  });
+})()
+''');
+    final data = _asJsonMap(raw);
+    if (data == null || data['found'] != true) {
+      return null;
+    }
+    final width = _asDouble(data['width']);
+    final height = _asDouble(data['height']);
+    if (width == null || height == null || width <= 0 || height <= 0) {
+      return null;
+    }
+    if (Platform.isWindows) {
+      final pageX = _asDouble(data['pageX']);
+      final pageY = _asDouble(data['pageY']);
+      if (pageX == null || pageY == null) {
+        return null;
+      }
+      return _screenshot(
+        BrowserRect(x: pageX, y: pageY, width: width, height: height),
+      );
+    }
+    final viewX = _asDouble(data['viewX']);
+    final viewY = _asDouble(data['viewY']);
+    if (viewX == null || viewY == null) {
+      return null;
+    }
+    final viewportWidth = _asDouble(data['innerWidth']) ?? (viewX + width);
+    final viewportHeight = _asDouble(data['innerHeight']) ?? (viewY + height);
+    final left = viewX.clamp(0.0, viewportWidth).toDouble();
+    final top = viewY.clamp(0.0, viewportHeight).toDouble();
+    final right = (viewX + width).clamp(0.0, viewportWidth).toDouble();
+    final bottom = (viewY + height).clamp(0.0, viewportHeight).toDouble();
+    if (right <= left || bottom <= top) {
+      return null;
+    }
+    return _screenshot(
+      BrowserRect(x: left, y: top, width: right - left, height: bottom - top),
+    );
+  }
+
+  Future<List<double>> _scrollOffset() async {
+    try {
+      final raw = await evaluateScript(
+        'JSON.stringify({x: window.scrollX, y: window.scrollY})',
+      );
+      final data = _asJsonMap(raw);
+      if (data == null) {
+        return const <double>[0, 0];
+      }
+      return <double>[_asDouble(data['x']) ?? 0, _asDouble(data['y']) ?? 0];
+    } catch (_) {
+      return const <double>[0, 0];
+    }
+  }
+
+  Future<BrowserScreenshot?> _screenshot(BrowserRect rect) async {
+    final bytes = await _requireController().takeScreenshot(
+      screenshotConfiguration: ScreenshotConfiguration(
+        rect: InAppWebViewRect(
+          x: rect.x,
+          y: rect.y,
+          width: rect.width,
+          height: rect.height,
+        ),
+        compressFormat: CompressFormat.PNG,
+      ),
+    );
+    if (bytes == null) {
+      return null;
+    }
+    return BrowserScreenshot(bytes: bytes, mimeType: 'image/png');
+  }
+}
+
+Map<String, Object?>? _asJsonMap(Object? raw) {
+  Object? decoded = raw;
+  if (raw is String) {
+    try {
+      decoded = jsonDecode(raw);
+    } catch (_) {
+      return null;
+    }
+  }
+  if (decoded is! Map) {
+    return null;
+  }
+  final result = <String, Object?>{};
+  decoded.forEach((key, value) {
+    result['$key'] = value;
+  });
+  return result;
+}
+
+double? _asDouble(Object? value) {
+  if (value is num) {
+    return value.toDouble();
+  }
+  if (value is String) {
+    return double.tryParse(value);
+  }
+  return null;
 }
 
 final class _OpenBrowserWindow {
@@ -74,9 +348,16 @@ final class _OpenBrowserWindow {
 
 /// 全屏内置浏览器页面：基于系统 WebView（Windows WebView2 / macOS WKWebView）。
 class BrowserWindowPage extends StatefulWidget {
-  const BrowserWindowPage({super.key, required this.spec});
+  const BrowserWindowPage({
+    super.key,
+    required this.spec,
+    this.onControllerCreated,
+    this.onControllerDisposed,
+  });
 
   final BrowserSessionSpec spec;
+  final void Function(InAppWebViewController)? onControllerCreated;
+  final void Function(InAppWebViewController)? onControllerDisposed;
 
   @override
   State<BrowserWindowPage> createState() => _BrowserWindowPageState();
@@ -147,6 +428,10 @@ class _BrowserWindowPageState extends State<BrowserWindowPage> {
   @override
   void dispose() {
     _addressController.dispose();
+    final controller = _controller;
+    if (controller != null) {
+      widget.onControllerDisposed?.call(controller);
+    }
     final environment = _environment;
     if (environment != null) {
       unawaited(environment.dispose());
@@ -356,6 +641,7 @@ class _BrowserWindowPageState extends State<BrowserWindowPage> {
       onPermissionRequest: _onPermissionRequest,
       onWebViewCreated: (controller) {
         _controller = controller;
+        widget.onControllerCreated?.call(controller);
       },
       onTitleChanged: (controller, title) {
         final next = title?.trim() ?? '';

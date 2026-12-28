@@ -1,4 +1,98 @@
+import 'dart:typed_data';
+
 import 'browser_runtime_service.dart';
+
+/// 截图区域，使用 CSS 像素，坐标相对当前视口左上角。
+final class BrowserRect {
+  const BrowserRect({
+    required this.x,
+    required this.y,
+    required this.width,
+    required this.height,
+  });
+
+  final double x;
+  final double y;
+  final double width;
+  final double height;
+
+  Map<String, Object?> toState() {
+    return <String, Object?>{'x': x, 'y': y, 'width': width, 'height': height};
+  }
+}
+
+/// 浏览器中的一条 Cookie。
+final class BrowserCookie {
+  const BrowserCookie({
+    required this.name,
+    required this.value,
+    this.domain,
+    this.path,
+  });
+
+  final String name;
+  final String value;
+  final String? domain;
+  final String? path;
+
+  Map<String, Object?> toState() {
+    return <String, Object?>{
+      'name': name,
+      'value': value,
+      if (domain != null) 'domain': domain,
+      if (path != null) 'path': path,
+    };
+  }
+}
+
+/// 一次截图的结果。
+final class BrowserScreenshot {
+  const BrowserScreenshot({required this.bytes, required this.mimeType});
+
+  final Uint8List bytes;
+  final String mimeType;
+}
+
+/// 已打开的内置浏览器会话，供宿主动作做 API 级操作。
+abstract interface class BrowserSessionHandle {
+  String get pluginId;
+
+  /// 当前会话使用的渲染引擎名。
+  String get engine;
+
+  Future<Object?> evaluateScript(String source);
+
+  Future<String?> currentUrl();
+
+  Future<void> navigate(Uri url);
+
+  Future<String?> getUserAgent();
+
+  Future<void> setUserAgent(String userAgent);
+
+  Future<List<BrowserCookie>> getCookies(Uri url);
+
+  Future<bool> setCookie({
+    required Uri url,
+    required String name,
+    required String value,
+    String path = '/',
+    String? domain,
+  });
+
+  Future<bool> deleteCookie({
+    required Uri url,
+    required String name,
+    String path = '/',
+    String? domain,
+  });
+
+  /// 按视口坐标矩形截图。
+  Future<BrowserScreenshot?> captureRect(BrowserRect rect);
+
+  /// 按 CSS 选择器滚入视口并截取该元素。
+  Future<BrowserScreenshot?> captureElement(String selector);
+}
 
 /// 一次内置浏览器会话的参数。
 final class BrowserSessionSpec {
@@ -25,6 +119,9 @@ final class BrowserSessionSpec {
 /// 服务层只依赖该接口；具体窗口由界面层注册，避免 services 反向依赖 widgets。
 abstract interface class BrowserWindowLauncher {
   Future<void> open(BrowserSessionSpec spec);
+
+  /// 当前插件已打开的会话；没有窗口时返回 null。
+  BrowserSessionHandle? sessionOf(String pluginId);
 
   /// 关闭指定插件的窗口；没有窗口时返回 false。
   Future<bool> close(String pluginId);

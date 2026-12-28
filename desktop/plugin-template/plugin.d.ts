@@ -86,6 +86,11 @@ export type PluginHostActionId =
   | "browser.status"
   | "browser.open"
   | "browser.close"
+  | "browser.eval"
+  | "browser.navigate"
+  | "browser.ua"
+  | "browser.cookies"
+  | "browser.screenshot"
   | "media.ffmpeg.status"
   | "media.ffmpeg.install"
   | "media.probe"
@@ -337,6 +342,27 @@ export interface PluginHostActionParams {
     title?: string;
   };
   "browser.close": Record<string, unknown>;
+  "browser.eval": {
+    script: string;
+  };
+  "browser.navigate": {
+    url: string;
+  };
+  "browser.ua": {
+    userAgent?: string;
+  };
+  "browser.cookies": {
+    op?: string;
+    url: string;
+    name?: string;
+    value?: string;
+    domain?: string;
+    path?: string;
+  };
+  "browser.screenshot": {
+    selector?: string;
+    rect?: Record<string, unknown>;
+  };
   "media.ffmpeg.status": Record<string, unknown>;
   "media.ffmpeg.install": Record<string, unknown>;
   "media.probe": {

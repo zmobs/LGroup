@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:lgroup_app_kit/services/components/browser_action_handlers.dart';
 import 'package:lgroup_app_kit/services/components/browser_runtime_service.dart';
@@ -11,6 +12,7 @@ import 'package:test/test.dart';
 final class _FakeLauncher implements BrowserWindowLauncher {
   final List<BrowserSessionSpec> opened = <BrowserSessionSpec>[];
   String? closedPluginId;
+  BrowserSessionHandle? session;
 
   @override
   Future<void> open(BrowserSessionSpec spec) async {
@@ -18,9 +20,97 @@ final class _FakeLauncher implements BrowserWindowLauncher {
   }
 
   @override
+  BrowserSessionHandle? sessionOf(String pluginId) => session;
+
+  @override
   Future<bool> close(String pluginId) async {
     closedPluginId = pluginId;
     return true;
+  }
+}
+
+final class _FakeSession implements BrowserSessionHandle {
+  @override
+  String get engine => 'WebView2';
+
+  @override
+  String get pluginId => 'com.dobuilder.demo';
+
+  final List<String> scripts = <String>[];
+  final List<Uri> navigated = <Uri>[];
+  final List<BrowserCookie> cookies = <BrowserCookie>[];
+  String userAgent = 'Original UA';
+  BrowserRect? lastRect;
+  String? lastSelector;
+  BrowserScreenshot? screenshot = BrowserScreenshot(
+    bytes: Uint8List.fromList(<int>[1, 2, 3]),
+    mimeType: 'image/png',
+  );
+
+  @override
+  Future<Object?> evaluateScript(String source) async {
+    scripts.add(source);
+    if (source.contains('querySelector')) {
+      return '{"found":true,"viewX":10,"viewY":20,"pageX":10,"pageY":20,'
+          '"width":30,"height":40,"innerWidth":800,"innerHeight":600}';
+    }
+    return 'ok';
+  }
+
+  @override
+  Future<String?> currentUrl() async => 'https://example.com/';
+
+  @override
+  Future<void> navigate(Uri url) async {
+    navigated.add(url);
+  }
+
+  @override
+  Future<String?> getUserAgent() async => userAgent;
+
+  @override
+  Future<void> setUserAgent(String userAgent) async {
+    this.userAgent = userAgent;
+  }
+
+  @override
+  Future<List<BrowserCookie>> getCookies(Uri url) async =>
+      List<BrowserCookie>.of(cookies);
+
+  @override
+  Future<bool> setCookie({
+    required Uri url,
+    required String name,
+    required String value,
+    String path = '/',
+    String? domain,
+  }) async {
+    cookies.add(
+      BrowserCookie(name: name, value: value, domain: domain, path: path),
+    );
+    return true;
+  }
+
+  @override
+  Future<bool> deleteCookie({
+    required Uri url,
+    required String name,
+    String path = '/',
+    String? domain,
+  }) async {
+    return cookies.remove(BrowserCookie(name: name, value: '', path: path));
+  }
+
+  @override
+  Future<BrowserScreenshot?> captureRect(BrowserRect rect) async {
+    lastRect = rect;
+    return screenshot;
+  }
+
+  @override
+  Future<BrowserScreenshot?> captureElement(String selector) async {
+    lastSelector = selector;
+    return screenshot;
   }
 }
 
@@ -296,6 +386,122 @@ void main() {
       expect(result.ok, isTrue);
       expect(result.state['closed'], isTrue);
       expect(launcher.closedPluginId, 'com.dobuilder.demo');
+    });
+  });
+
+  group('浏览器 API 操作', () {
+    test('未打开窗口时返回 browser_not_open', () async {
+      final context = contextWith(const <String>{'component.browser'});
+      final launcher = _FakeLauncher();
+      final handlers = <PluginActionHandler>[
+        BrowserEvalHandler(launcher: launcher),
+        BrowserNavigateHandler(launcher: launcher),
+        BrowserUserAgentHandler(launcher: launcher),
+        BrowserCookiesHandler(launcher: launcher),
+        BrowserScreenshotHandler(launcher: launcher),
+      ];
+      for (final handler in handlers) {
+        final result = await handler.invoke(context, <String, Object?>{
+          'script': '1 + 1',
+          'url': 'https://example.com',
+          'selector': '#app',
+        });
+        expect(result.ok, isFalse, reason: handler.id);
+        expect(result.code, 'browser_not_open', reason: handler.id);
+      }
+    });
+
+    test('browser.eval 执行脚本并返回结果', () async {
+      final session = _FakeSession();
+      final launcher = _FakeLauncher()..session = session;
+      final result = await BrowserEvalHandler(launcher: launcher).invoke(
+        contextWith(const <String>{'component.browser'}),
+        <String, Object?>{'script': 'document.title'},
+      );
+      expect(result.ok, isTrue);
+      expect(result.state['result'], 'ok');
+      expect(session.scripts.single, 'document.title');
+    });
+
+    test('browser.navigate 校验地址并跳转', () async {
+      final session = _FakeSession();
+      final launcher = _FakeLauncher()..session = session;
+      final handler = BrowserNavigateHandler(launcher: launcher);
+      final context = contextWith(const <String>{'component.browser'});
+      final invalid = await handler.invoke(context, <String, Object?>{
+        'url': 'javascript:alert(1)',
+      });
+      expect(invalid.code, 'invalid_url');
+      final result = await handler.invoke(context, <String, Object?>{
+        'url': 'https://example.com/a',
+      });
+      expect(result.ok, isTrue);
+      expect(session.navigated.single.toString(), 'https://example.com/a');
+    });
+
+    test('browser.ua 读取并设置 User-Agent', () async {
+      final session = _FakeSession();
+      final launcher = _FakeLauncher()..session = session;
+      final handler = BrowserUserAgentHandler(launcher: launcher);
+      final context = contextWith(const <String>{'component.browser'});
+      final read = await handler.invoke(context, const <String, Object?>{});
+      expect(read.state['userAgent'], 'Original UA');
+      expect(read.state['updated'], isFalse);
+      final set = await handler.invoke(context, <String, Object?>{
+        'userAgent': 'Custom/1.0',
+      });
+      expect(set.state['userAgent'], 'Custom/1.0');
+      expect(set.state['updated'], isTrue);
+      expect(session.userAgent, 'Custom/1.0');
+    });
+
+    test('browser.cookies 支持 list/set/delete', () async {
+      final session = _FakeSession();
+      final launcher = _FakeLauncher()..session = session;
+      final handler = BrowserCookiesHandler(launcher: launcher);
+      final context = contextWith(const <String>{'component.browser'});
+      final set = await handler.invoke(context, <String, Object?>{
+        'op': 'set',
+        'url': 'https://example.com',
+        'name': 'sid',
+        'value': 'abc',
+        'path': '/',
+      });
+      expect(set.ok, isTrue);
+      expect(session.cookies.single.name, 'sid');
+      final list = await handler.invoke(context, <String, Object?>{
+        'url': 'https://example.com',
+      });
+      expect(list.ok, isTrue);
+      final listState = list.state['cookies']! as List<Object?>;
+      expect(listState, hasLength(1));
+      final delete = await handler.invoke(context, <String, Object?>{
+        'op': 'delete',
+        'url': 'https://example.com',
+        'name': 'sid',
+      });
+      expect(delete.ok, isTrue);
+    });
+
+    test('browser.screenshot 支持元素选择器与矩形', () async {
+      final session = _FakeSession();
+      final launcher = _FakeLauncher()..session = session;
+      final handler = BrowserScreenshotHandler(launcher: launcher);
+      final context = contextWith(const <String>{'component.browser'});
+      final missing = await handler.invoke(context, const <String, Object?>{});
+      expect(missing.code, 'invalid_params');
+      final bySelector = await handler.invoke(context, <String, Object?>{
+        'selector': '#target',
+      });
+      expect(bySelector.ok, isTrue);
+      expect(bySelector.state['imageBase64'], 'AQID');
+      expect(bySelector.state['mimeType'], 'image/png');
+      expect(session.lastSelector, '#target');
+      final byRect = await handler.invoke(context, <String, Object?>{
+        'rect': <String, Object?>{'x': 1, 'y': 2, 'width': 3, 'height': 4},
+      });
+      expect(byRect.ok, isTrue);
+      expect(session.lastRect?.width, 3);
     });
   });
 

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -328,6 +329,376 @@ final class BrowserCloseHandler implements PluginActionHandler {
         '关闭内置浏览器失败：$error',
         code: 'close_failed',
       );
+    }
+  }
+}
+
+const PluginActionResult _browserNotOpen = PluginActionResult.failure(
+  '浏览器窗口尚未打开，请先调用 browser.open',
+  code: 'browser_not_open',
+);
+
+BrowserSessionHandle? _sessionOf(
+  BrowserWindowLauncher? launcher,
+  String pluginId,
+) {
+  final active = launcher ?? BrowserWindowLaunch.launcher;
+  return active?.sessionOf(pluginId);
+}
+
+PluginActionResult _operationFailure(String action, Object error) {
+  return PluginActionResult.failure(
+    '$action失败：$error',
+    code: 'browser_operation_failed',
+  );
+}
+
+String _stringParam(Map<String, Object?> params, String key) {
+  final raw = params[key];
+  return raw is String ? raw.trim() : '';
+}
+
+Object? _jsonFriendly(Object? value) {
+  if (value == null || value is String || value is num || value is bool) {
+    return value;
+  }
+  try {
+    return jsonEncode(value);
+  } catch (_) {
+    return value.toString();
+  }
+}
+
+BrowserRect? _parseRect(Object? raw) {
+  if (raw is! Map) {
+    return null;
+  }
+  double? read(String key) {
+    final value = raw[key];
+    if (value is num) {
+      return value.toDouble();
+    }
+    if (value is String) {
+      return double.tryParse(value);
+    }
+    return null;
+  }
+
+  final x = read('x');
+  final y = read('y');
+  final width = read('width');
+  final height = read('height');
+  if (x == null || y == null || width == null || height == null) {
+    return null;
+  }
+  if (width <= 0 || height <= 0 || !width.isFinite || !height.isFinite) {
+    return null;
+  }
+  if (!x.isFinite || !y.isFinite) {
+    return null;
+  }
+  return BrowserRect(x: x, y: y, width: width, height: height);
+}
+
+/// `browser.eval`
+final class BrowserEvalHandler
+    implements PluginActionHandler, PluginActionTimeoutAware {
+  BrowserEvalHandler({this.launcher});
+
+  final BrowserWindowLauncher? launcher;
+
+  @override
+  String get id => 'browser.eval';
+
+  @override
+  Duration get timeout => const Duration(seconds: 30);
+
+  @override
+  Future<PluginActionResult> invoke(
+    PluginInvocationContext context,
+    Map<String, Object?> params,
+  ) async {
+    if (!context.hasPermission(_browserPermission)) {
+      return _permissionDenied();
+    }
+    final script = _stringParam(params, 'script');
+    if (script.isEmpty) {
+      return const PluginActionResult.failure(
+        '缺少要执行的脚本内容',
+        code: 'invalid_params',
+      );
+    }
+    final session = _sessionOf(launcher, context.pluginId);
+    if (session == null) {
+      return _browserNotOpen;
+    }
+    try {
+      final result = await session.evaluateScript(script);
+      return PluginActionResult(
+        state: <String, Object?>{
+          'result': _jsonFriendly(result),
+          'type': result == null ? 'null' : result.runtimeType.toString(),
+        },
+      );
+    } catch (error) {
+      return _operationFailure('执行脚本', error);
+    }
+  }
+}
+
+/// `browser.navigate`
+final class BrowserNavigateHandler implements PluginActionHandler {
+  BrowserNavigateHandler({this.launcher});
+
+  final BrowserWindowLauncher? launcher;
+
+  @override
+  String get id => 'browser.navigate';
+
+  @override
+  Future<PluginActionResult> invoke(
+    PluginInvocationContext context,
+    Map<String, Object?> params,
+  ) async {
+    if (!context.hasPermission(_browserPermission)) {
+      return _permissionDenied();
+    }
+    final uri = BrowserUrlPolicy.normalize(_stringParam(params, 'url'));
+    if (uri == null) {
+      return const PluginActionResult.failure(
+        '请输入合法的 http/https 地址',
+        code: 'invalid_url',
+      );
+    }
+    final session = _sessionOf(launcher, context.pluginId);
+    if (session == null) {
+      return _browserNotOpen;
+    }
+    try {
+      await session.navigate(uri);
+      return PluginActionResult(
+        state: <String, Object?>{'navigated': true, 'url': uri.toString()},
+      );
+    } catch (error) {
+      return _operationFailure('导航', error);
+    }
+  }
+}
+
+/// `browser.ua`
+final class BrowserUserAgentHandler implements PluginActionHandler {
+  BrowserUserAgentHandler({this.launcher});
+
+  final BrowserWindowLauncher? launcher;
+
+  @override
+  String get id => 'browser.ua';
+
+  @override
+  Future<PluginActionResult> invoke(
+    PluginInvocationContext context,
+    Map<String, Object?> params,
+  ) async {
+    if (!context.hasPermission(_browserPermission)) {
+      return _permissionDenied();
+    }
+    final session = _sessionOf(launcher, context.pluginId);
+    if (session == null) {
+      return _browserNotOpen;
+    }
+    final hasUserAgent = params.containsKey('userAgent');
+    final rawUserAgent = params['userAgent'];
+    String? nextUserAgent;
+    if (hasUserAgent) {
+      if (rawUserAgent is! String) {
+        return const PluginActionResult.failure(
+          'userAgent 必须是字符串',
+          code: 'invalid_params',
+        );
+      }
+      nextUserAgent = rawUserAgent.trim();
+      if (nextUserAgent.isEmpty) {
+        return const PluginActionResult.failure(
+          'userAgent 不能为空',
+          code: 'invalid_params',
+        );
+      }
+    }
+    try {
+      if (nextUserAgent != null) {
+        await session.setUserAgent(nextUserAgent);
+      }
+      final userAgent = await session.getUserAgent();
+      return PluginActionResult(
+        state: <String, Object?>{
+          'userAgent': userAgent ?? '',
+          'updated': nextUserAgent != null,
+        },
+      );
+    } catch (error) {
+      return _operationFailure('设置 User-Agent', error);
+    }
+  }
+}
+
+/// `browser.cookies`
+final class BrowserCookiesHandler implements PluginActionHandler {
+  BrowserCookiesHandler({this.launcher});
+
+  final BrowserWindowLauncher? launcher;
+
+  @override
+  String get id => 'browser.cookies';
+
+  @override
+  Future<PluginActionResult> invoke(
+    PluginInvocationContext context,
+    Map<String, Object?> params,
+  ) async {
+    if (!context.hasPermission(_browserPermission)) {
+      return _permissionDenied();
+    }
+    final uri = BrowserUrlPolicy.normalize(_stringParam(params, 'url'));
+    if (uri == null) {
+      return const PluginActionResult.failure(
+        '请输入合法的 http/https 地址',
+        code: 'invalid_url',
+      );
+    }
+    final session = _sessionOf(launcher, context.pluginId);
+    if (session == null) {
+      return _browserNotOpen;
+    }
+    final op = _stringParam(params, 'op').isEmpty
+        ? 'list'
+        : _stringParam(params, 'op');
+    final name = _stringParam(params, 'name');
+    final value = _stringParam(params, 'value');
+    final domain = _stringParam(params, 'domain').isEmpty
+        ? null
+        : _stringParam(params, 'domain');
+    final rawPath = _stringParam(params, 'path');
+    final path = rawPath.isEmpty ? '/' : rawPath;
+    try {
+      if (op == 'list') {
+        final cookies = await session.getCookies(uri);
+        return PluginActionResult(
+          state: <String, Object?>{
+            'url': uri.toString(),
+            'cookies': <Object?>[
+              for (final cookie in cookies) cookie.toState(),
+            ],
+          },
+        );
+      }
+      if (op == 'set') {
+        if (name.isEmpty || value.isEmpty) {
+          return const PluginActionResult.failure(
+            '设置 Cookie 需要非空的 name 与 value',
+            code: 'invalid_params',
+          );
+        }
+        final changed = await session.setCookie(
+          url: uri,
+          name: name,
+          value: value,
+          path: path,
+          domain: domain,
+        );
+        return PluginActionResult(
+          state: <String, Object?>{
+            'url': uri.toString(),
+            'name': name,
+            'changed': changed,
+          },
+        );
+      }
+      if (op == 'delete') {
+        if (name.isEmpty) {
+          return const PluginActionResult.failure(
+            '删除 Cookie 需要 name',
+            code: 'invalid_params',
+          );
+        }
+        final deleted = await session.deleteCookie(
+          url: uri,
+          name: name,
+          path: path,
+          domain: domain,
+        );
+        return PluginActionResult(
+          state: <String, Object?>{
+            'url': uri.toString(),
+            'name': name,
+            'deleted': deleted,
+          },
+        );
+      }
+      return PluginActionResult.failure(
+        '不支持的 Cookie 操作：$op',
+        code: 'invalid_params',
+      );
+    } catch (error) {
+      return _operationFailure('操作 Cookie', error);
+    }
+  }
+}
+
+/// `browser.screenshot`
+final class BrowserScreenshotHandler
+    implements PluginActionHandler, PluginActionTimeoutAware {
+  BrowserScreenshotHandler({this.launcher});
+
+  final BrowserWindowLauncher? launcher;
+
+  @override
+  String get id => 'browser.screenshot';
+
+  @override
+  Duration get timeout => const Duration(seconds: 30);
+
+  @override
+  Future<PluginActionResult> invoke(
+    PluginInvocationContext context,
+    Map<String, Object?> params,
+  ) async {
+    if (!context.hasPermission(_browserPermission)) {
+      return _permissionDenied();
+    }
+    final selector = _stringParam(params, 'selector');
+    final rect = _parseRect(params['rect']);
+    if (selector.isEmpty && rect == null) {
+      return const PluginActionResult.failure(
+        '需要 selector 或 rect（x/y/width/height）',
+        code: 'invalid_params',
+      );
+    }
+    final session = _sessionOf(launcher, context.pluginId);
+    if (session == null) {
+      return _browserNotOpen;
+    }
+    try {
+      final shot = selector.isEmpty
+          ? await session.captureRect(rect!)
+          : await session.captureElement(selector);
+      if (shot == null) {
+        return PluginActionResult.failure(
+          selector.isEmpty ? '截图失败' : '未找到元素 $selector 或截图失败',
+          code: selector.isEmpty ? 'capture_failed' : 'element_not_found',
+        );
+      }
+      return PluginActionResult(
+        state: <String, Object?>{
+          'imageBase64': base64Encode(shot.bytes),
+          'mimeType': shot.mimeType,
+          if (selector.isEmpty)
+            'rect': rect!.toState()
+          else
+            'selector': selector,
+        },
+      );
+    } catch (error) {
+      return _operationFailure('截图', error);
     }
   }
 }

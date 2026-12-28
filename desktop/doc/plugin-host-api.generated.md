@@ -138,6 +138,11 @@
 | `browser.status` | 查询宿主内置浏览器是否可用及其渲染引擎（Windows WebView2 / macOS WKWebView）。 | — | `state.supported`：当前平台是否有可用的系统 WebView 运行时<br>`state.platform`：宿主平台 id（windows / macos / linux）<br>`state.engine`：渲染引擎名（WebView2 / WKWebView）；不可用时为空<br>`state.version`：引擎版本；未知时为空<br>`state.message`：面向用户的状态说明 | component.browser | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
 | `browser.open` | 打开一个 http/https 地址：优先路由到已安装的 browser.open 能力提供者（多个时由用户选择），没有插件提供者时使用内置浏览器窗口；内置浏览器同一插件重复调用会替换旧窗口，资料目录按插件隔离。 | `url`<br>`title` | `state.opened`：是否已打开<br>`state.url`：规范化后的地址<br>`state.title`：窗口标题<br>`state.engine`：实际使用的渲染引擎 | component.browser | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 30s |
 | `browser.close` | 关闭当前插件打开的内置浏览器窗口；未打开时返回 false。 | — | `state.closed`：是否真的关闭了一个窗口 | component.browser | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `browser.eval` | 在当前插件的内置浏览器页面中执行 JavaScript 并返回结果。 | `script` | `state.result`：执行结果；对象/数组会序列化为 JSON 字符串<br>`state.type`：结果类型名 | component.browser | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 30s |
+| `browser.navigate` | 让当前插件的内置浏览器页面跳转到指定 http/https 地址。 | `url` | `state.navigated`：是否已发起跳转<br>`state.url`：规范化后的地址 | component.browser | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `browser.ua` | 读取或设置当前插件内置浏览器的 User-Agent。 | `userAgent` | `state.userAgent`：当前 User-Agent<br>`state.updated`：本次是否修改过 User-Agent | component.browser | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `browser.cookies` | 读取、设置或删除当前插件内置浏览器在指定地址下的 Cookie。 | `op`<br>`url`<br>`name`<br>`value`<br>`domain`<br>`path` | `state.cookies`：list 时返回的 Cookie 列表<br>`state.changed`：set 时是否写入成功<br>`state.deleted`：delete 时是否删除成功 | component.browser | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `browser.screenshot` | 截取当前插件内置浏览器页面的部分区域：可传 CSS 选择器截取元素，或传 rect（视口 CSS 像素坐标）截取指定矩形；返回 base64 PNG。 | `selector`<br>`rect` | `state.imageBase64`：PNG 图片的 base64 数据<br>`state.mimeType`：图片 MIME 类型<br>`state.selector`：按选择器截图时回显选择器<br>`state.rect`：按矩形截图时回显矩形 | component.browser | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 30s |
 
 ## media
 
