@@ -460,7 +460,7 @@ Future<String?> _resolveVaultGrantToken({
       throw CtlException(
         CtlErrorCodes.grantInvalid,
         '授权文件不存在：$fromFile',
-        hint: '在 LGroup「个人数据 → 授权管理」生成授权后再重试',
+        hint: '在 LGroup 账号面板 →「授权管理」生成授权后再重试',
       );
     }
     final value = (await file.readAsString()).trim();

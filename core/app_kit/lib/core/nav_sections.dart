@@ -206,14 +206,16 @@ const List<NavSection> kNavSections = <NavSection>[
     badge: NavBadgeKind.pendingBackup,
     group: NavSectionGroup.data,
   ),
-  // 授权管理：集中管理敏感本机 CLI 授权（保险箱读写授权 / 旧 keypass），
-  // 归个人数据组，随整组受保险箱门禁保护；签发授权还要求账号处于登录状态。
+  // 授权管理：集中管理敏感本机 CLI 授权（保险箱读写授权 / 旧 keypass）。
+  // 不在侧栏渲染，入口收进账号面板（登录后可见）；仍归个人数据组，随整组
+  // 受保险箱门禁保护，签发授权还要求账号处于登录状态。
   NavSection(
     id: NavSectionId.cliAccess,
     title: '授权管理',
     outlinedIcon: Icons.verified_user_outlined,
     filledIcon: Icons.verified_user_rounded,
     group: NavSectionGroup.data,
+    sidebarVisible: false,
   ),
   // 文件浏览：本机目录的浏览器（文本可编辑保存），无账号依赖也无同步；
   // 归个人数据组，随整组统一受保险箱门禁保护（不再单独屏蔽数据目录）。

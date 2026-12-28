@@ -787,6 +787,9 @@ class _HomeShellState extends State<HomeShell> {
       onOpenTerminalPlatforms: () {
         unawaited(_selectSection(NavSectionId.terminalPlatforms));
       },
+      onOpenCliAccess: () {
+        unawaited(_selectSection(NavSectionId.cliAccess));
+      },
       closeOnSignIn: true,
     );
   }
@@ -815,7 +818,6 @@ class _HomeShellState extends State<HomeShell> {
           startupService: _deps.startupService,
           onOpenQuickToolsManager: _openQuickToolsManager,
           onOpenQuickToolRuns: _openQuickToolRuns,
-          onOpenDashboardManager: _openDashboardManager,
           onOpenDataSecurity: _canOpenDataSecurity
               ? () => unawaited(_openDataSecurity())
               : null,

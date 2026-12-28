@@ -28,6 +28,7 @@ class AccountPage extends StatefulWidget {
     this.onOpenUserRooms,
     this.onOpenTerminalChat,
     this.onOpenTerminalPlatforms,
+    this.onOpenCliAccess,
     this.initialLoginEmail = '',
     this.totpRecordLoader,
     this.onClose,
@@ -49,6 +50,9 @@ class AccountPage extends StatefulWidget {
   /// 设备管理（撤销 / 恢复 / 配对 / 名额）都在「终端」页：账号页只读，
   /// 这里只负责指路。
   final VoidCallback? onOpenTerminalPlatforms;
+
+  /// 敏感本机 CLI 授权管理（原侧栏分区）：登录后从账号面板进入。
+  final VoidCallback? onOpenCliAccess;
 
   /// 从用户聊天室的「去登录」带过来的邮箱，省一次输入。
   final String initialLoginEmail;
@@ -76,6 +80,7 @@ Future<void> showAccountDialog(
   VoidCallback? onOpenUserRooms,
   VoidCallback? onOpenTerminalChat,
   VoidCallback? onOpenTerminalPlatforms,
+  VoidCallback? onOpenCliAccess,
   bool closeOnSignIn = false,
 }) {
   return showDialog<void>(
@@ -87,6 +92,7 @@ Future<void> showAccountDialog(
       onOpenUserRooms: onOpenUserRooms,
       onOpenTerminalChat: onOpenTerminalChat,
       onOpenTerminalPlatforms: onOpenTerminalPlatforms,
+      onOpenCliAccess: onOpenCliAccess,
       onClose: () => Navigator.of(dialogContext).pop(),
       closeOnSignIn: closeOnSignIn,
     ),
@@ -947,6 +953,12 @@ class _AccountPageState extends State<AccountPage> {
                     _openAfterClose(widget.onOpenTerminalPlatforms),
                 icon: const Icon(Icons.devices_other_outlined, size: 16),
                 label: const Text('去终端管理'),
+              ),
+            if (widget.onOpenCliAccess != null)
+              OutlinedButton.icon(
+                onPressed: () => _openAfterClose(widget.onOpenCliAccess),
+                icon: const Icon(Icons.verified_user_outlined, size: 16),
+                label: const Text('授权管理'),
               ),
             TextButton.icon(
               onPressed: _inviteUser,

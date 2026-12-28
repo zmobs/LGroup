@@ -122,10 +122,7 @@ void main() {
     expect(startup.enabled, isTrue);
   });
 
-  testWidgets('opens dashboard management from the settings page', (
-    tester,
-  ) async {
-    var opened = false;
+  testWidgets('设置导航不再包含千里眼分区', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: buildAppTheme(Brightness.light),
@@ -133,18 +130,14 @@ void main() {
           themeMode: ThemeMode.system,
           dataDirectory: dataDirectory,
           startupService: _FakeStartupService(),
-          onOpenDashboardManager: () => opened = true,
         ),
       ),
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('千里眼'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('管理千里眼面板'));
-    await tester.pumpAndSettle();
-
-    expect(opened, isTrue);
+    // 千里眼已是侧栏一级分区，设置里不再重复提供入口。
+    expect(find.text('千里眼'), findsNothing);
+    expect(find.text('管理千里眼面板'), findsNothing);
   });
 
   testWidgets('opens quick tools management from the settings page', (

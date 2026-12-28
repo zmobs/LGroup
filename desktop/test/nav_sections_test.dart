@@ -114,13 +114,17 @@ void main() {
     expect(NavSectionGroup.terminal.label, '网络');
   });
 
-  test('文件浏览不在侧栏渲染，但保留在导航列表中的位置', () {
+  test('文件浏览与授权管理不在侧栏渲染，但保留在导航列表中的位置', () {
     final byId = {for (final section in kNavSections) section.id: section};
+    const hidden = <NavSectionId>{NavSectionId.files, NavSectionId.cliAccess};
 
-    expect(byId[NavSectionId.files]!.sidebarVisible, isFalse);
+    for (final id in hidden) {
+      expect(byId[id]!.sidebarVisible, isFalse, reason: '$id 不应在侧栏显示');
+    }
     expect(kNavSections.indexWhere((s) => s.id == NavSectionId.files), 5);
+    expect(kNavSections.indexWhere((s) => s.id == NavSectionId.cliAccess), 4);
     for (final section in kNavSections) {
-      if (section.id == NavSectionId.files) {
+      if (hidden.contains(section.id)) {
         continue;
       }
       expect(section.sidebarVisible, isTrue, reason: '${section.title} 应在侧栏显示');

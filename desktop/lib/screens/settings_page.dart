@@ -37,7 +37,6 @@ class SettingsPage extends StatefulWidget {
     this.startupService,
     this.onOpenQuickToolsManager,
     this.onOpenQuickToolRuns,
-    this.onOpenDashboardManager,
     this.onOpenDataSecurity,
     this.onRequestUnlock,
     this.initialSection = SettingsSection.appearance,
@@ -49,7 +48,6 @@ class SettingsPage extends StatefulWidget {
   final StartupService? startupService;
   final VoidCallback? onOpenQuickToolsManager;
   final VoidCallback? onOpenQuickToolRuns;
-  final VoidCallback? onOpenDashboardManager;
   final VoidCallback? onOpenDataSecurity;
 
   /// 请求解锁保险箱。大模型 Key 由主密码加密，锁箱时无法读写。
@@ -71,7 +69,6 @@ enum SettingsSection {
   startup('启动与后台', Icons.power_settings_new_rounded, '开机自启动与提醒运行方式'),
   association('文件关联', Icons.open_with_rounded, '用本程序打开文本文件'),
   quickTools('快捷入口', Icons.bolt_rounded, '首页顶部的快捷入口与运行记录'),
-  dashboard('千里眼', Icons.insights_rounded, '首页与千里眼页展示的信息面板'),
   security('数据与安全', Icons.shield_outlined, '数据目录、备份恢复与保险箱'),
   about('关于', Icons.info_outline_rounded, '版本、构建信息与运行日志');
 
@@ -410,7 +407,6 @@ class _SettingsPageState extends State<SettingsPage> {
           SettingsSection.startup => _buildStartup(scheme),
           SettingsSection.association => _buildAssociation(scheme),
           SettingsSection.quickTools => _buildQuickTools(scheme),
-          SettingsSection.dashboard => _buildDashboard(scheme),
           SettingsSection.security => _buildSecurity(scheme),
           SettingsSection.about => _buildAbout(scheme),
         },
@@ -736,25 +732,6 @@ class _SettingsPageState extends State<SettingsPage> {
       return _EmptySection(scheme: scheme, text: '当前没有可管理的快捷入口。');
     }
     return _SettingsCard(scheme: scheme, children: entries);
-  }
-
-  Widget _buildDashboard(ColorScheme scheme) {
-    final onTap = widget.onOpenDashboardManager;
-    if (onTap == null) {
-      return _EmptySection(scheme: scheme, text: '暂时没有可配置的千里眼面板。');
-    }
-    return _SettingsCard(
-      scheme: scheme,
-      children: [
-        _ActionTile(
-          scheme: scheme,
-          icon: Icons.dashboard_customize_outlined,
-          title: '管理千里眼面板',
-          subtitle: '选择千里眼与首页展示的信息面板和刷新频率',
-          onTap: onTap,
-        ),
-      ],
-    );
   }
 
   String get _workspaceDirectoryLabel {

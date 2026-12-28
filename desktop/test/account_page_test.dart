@@ -280,12 +280,14 @@ void main() {
     addTearDown(controller.dispose);
     await tester.runAsync(() => controller.load());
     var openedPlatforms = 0;
+    var openedCliAccess = 0;
     await tester.pumpWidget(
       wrap(
         AccountPage(
           controller: controller,
           serverUrl: 'https://chat.example.com',
           onOpenTerminalPlatforms: () => openedPlatforms += 1,
+          onOpenCliAccess: () => openedCliAccess += 1,
         ),
       ),
     );
@@ -321,6 +323,11 @@ void main() {
     expect(find.widgetWithText(TextButton, '撤销'), findsNothing);
     await tapText(tester, '去终端管理');
     expect(openedPlatforms, 1);
+
+    // 授权管理已从侧栏收进账号面板，登录后可见。
+    expect(find.text('授权管理'), findsOneWidget);
+    await tapText(tester, '授权管理');
+    expect(openedCliAccess, 1);
 
     // 退出入口收在右上角更多菜单里。
     await tester.tap(find.byTooltip('更多操作'));

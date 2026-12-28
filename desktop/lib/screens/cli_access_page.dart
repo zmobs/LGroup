@@ -9,7 +9,7 @@ import 'package:lgroup_app_kit/services/vault/vault_cli_keypass_store.dart';
 import 'package:lgroup_app_kit/services/vault/vault_cli_service.dart';
 import 'package:lgroup_app_kit/services/vault/vault_ctl_grant_store.dart';
 
-/// 个人数据 → 授权管理：集中管理敏感本机 CLI 授权（lgctl vault）与旧 keypass。
+/// 账号面板 → 授权管理：集中管理敏感本机 CLI 授权（lgctl vault）与旧 keypass。
 ///
 /// 签发新的敏感 CLI 授权必须在「账号已登录 + 保险箱已解锁」状态下由用户手动点击；
 /// CLI 本身不能自签发授权。

@@ -351,7 +351,7 @@ class VaultCtlGrantStore extends ChangeNotifier {
       throw const CtlException(
         CtlErrorCodes.grantRequired,
         '该命令属于敏感保险箱 CLI，需要用户先手动授权',
-        hint: '请在 LGroup「个人数据 → 授权管理」生成授权，再带 --grant-file 调用',
+        hint: '请在 LGroup 账号面板 →「授权管理」生成授权，再带 --grant-file 调用',
       );
     }
     final normalized = token.trim();
