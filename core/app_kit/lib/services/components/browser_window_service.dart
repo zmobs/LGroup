@@ -162,6 +162,7 @@ final class BrowserSessionSpec {
     required this.profileDirectory,
     required this.runtime,
     this.userAgent,
+    this.initialCookies = const <BrowserCookie>[],
   });
 
   final String pluginId;
@@ -170,6 +171,9 @@ final class BrowserSessionSpec {
 
   /// 打开窗口时使用的初始 User-Agent；为空时沿用引擎默认值。
   final String? userAgent;
+
+  /// 首次加载前写入的 Cookie；domain 为空时由 [url] 推导。
+  final List<BrowserCookie> initialCookies;
 
   /// 按插件隔离的 WebView 资料目录（Windows WebView2 的 userDataFolder）。
   final String profileDirectory;

@@ -148,6 +148,7 @@ final class InAppBrowserWindowLauncher implements BrowserWindowLauncher {
         spec: spec,
         onControllerCreated: session.attach,
         onControllerDisposed: session.detach,
+        onEnvironmentCreated: session.attachEnvironment,
         onRequestIntercepted: session.recordRequest,
       ),
     );
@@ -192,7 +193,16 @@ final class _InAppBrowserSession implements BrowserSessionHandle {
 
   final BrowserSessionSpec spec;
   InAppWebViewController? _controller;
+  WebViewEnvironment? _environment;
   final List<BrowserNetworkEntry> _networkEntries = <BrowserNetworkEntry>[];
+
+  void attachEnvironment(WebViewEnvironment? environment) {
+    _environment = environment;
+  }
+
+  CookieManager _cookieManager() {
+    return CookieManager.instance(webViewEnvironment: _environment);
+  }
 
   void recordRequest(WebResourceRequest request) {
     if (_networkEntries.length >= _maxNetworkEntries) {
@@ -359,7 +369,7 @@ final class _InAppBrowserSession implements BrowserSessionHandle {
 
   @override
   Future<List<BrowserCookie>> getCookies(Uri url) async {
-    final cookies = await CookieManager.instance().getCookies(
+    final cookies = await _cookieManager().getCookies(
       url: WebUri(url.toString()),
       webViewController: _requireController(),
     );
@@ -382,7 +392,7 @@ final class _InAppBrowserSession implements BrowserSessionHandle {
     String path = '/',
     String? domain,
   }) {
-    return CookieManager.instance().setCookie(
+    return _cookieManager().setCookie(
       url: WebUri(url.toString()),
       name: name,
       value: value,
@@ -399,7 +409,7 @@ final class _InAppBrowserSession implements BrowserSessionHandle {
     String path = '/',
     String? domain,
   }) {
-    return CookieManager.instance().deleteCookie(
+    return _cookieManager().deleteCookie(
       url: WebUri(url.toString()),
       name: name,
       path: path,
@@ -582,12 +592,14 @@ class BrowserWindowPage extends StatefulWidget {
     required this.spec,
     this.onControllerCreated,
     this.onControllerDisposed,
+    this.onEnvironmentCreated,
     this.onRequestIntercepted,
   });
 
   final BrowserSessionSpec spec;
   final void Function(InAppWebViewController)? onControllerCreated;
   final void Function(InAppWebViewController)? onControllerDisposed;
+  final void Function(WebViewEnvironment?)? onEnvironmentCreated;
   final void Function(WebResourceRequest)? onRequestIntercepted;
 
   @override
@@ -627,6 +639,10 @@ class _BrowserWindowPageState extends State<BrowserWindowPage> {
     }
     if (runtime.platform != 'windows' ||
         widget.spec.profileDirectory.trim().isEmpty) {
+      await _applyInitialCookies(null);
+      if (!mounted) {
+        return;
+      }
       setState(() {
         _environmentReady = true;
       });
@@ -642,6 +658,11 @@ class _BrowserWindowPageState extends State<BrowserWindowPage> {
         unawaited(environment.dispose());
         return;
       }
+      widget.onEnvironmentCreated?.call(environment);
+      await _applyInitialCookies(environment);
+      if (!mounted) {
+        return;
+      }
       setState(() {
         _environment = environment;
         _environmentReady = true;
@@ -653,6 +674,28 @@ class _BrowserWindowPageState extends State<BrowserWindowPage> {
       setState(() {
         _environmentError = '初始化 WebView2 失败：$error';
       });
+    }
+  }
+
+  Future<void> _applyInitialCookies(WebViewEnvironment? environment) async {
+    final cookies = widget.spec.initialCookies;
+    if (cookies.isEmpty) {
+      return;
+    }
+    final manager = CookieManager.instance(webViewEnvironment: environment);
+    final url = WebUri(widget.spec.url.toString());
+    for (final cookie in cookies) {
+      try {
+        await manager.setCookie(
+          url: url,
+          name: cookie.name,
+          value: cookie.value,
+          domain: cookie.domain,
+          path: cookie.path ?? '/',
+        );
+      } catch (_) {
+        // 单条 Cookie 写入失败不阻塞页面打开。
+      }
     }
   }
 

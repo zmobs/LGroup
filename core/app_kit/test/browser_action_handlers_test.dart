@@ -361,6 +361,15 @@ void main() {
       final result = await handler.invoke(context, <String, Object?>{
         'url': 'https://example.com/page',
         'userAgent': 'CustomUA/1.0',
+        'cookies': <Object?>[
+          <String, Object?>{'name': 'sid', 'value': 'abc'},
+          <String, Object?>{
+            'name': 'theme',
+            'value': 'dark',
+            'domain': 'example.com',
+            'path': '/app',
+          },
+        ],
       });
       expect(result.ok, isTrue);
       expect(result.state['opened'], isTrue);
@@ -371,6 +380,11 @@ void main() {
       expect(spec.url.toString(), 'https://example.com/page');
       expect(spec.title, 'example.com');
       expect(spec.userAgent, 'CustomUA/1.0');
+      expect(spec.initialCookies, hasLength(2));
+      expect(spec.initialCookies.first.name, 'sid');
+      expect(spec.initialCookies.first.path, '/');
+      expect(spec.initialCookies.last.domain, 'example.com');
+      expect(spec.initialCookies.last.path, '/app');
       expect(
         spec.profileDirectory,
         '${temp.path}${Platform.pathSeparator}browser-profiles'

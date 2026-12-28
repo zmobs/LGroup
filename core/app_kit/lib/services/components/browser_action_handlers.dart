@@ -138,6 +138,46 @@ final class BrowserOpenHandler
       }
       userAgent = rawUserAgent.trim();
     }
+    final initialCookies = <BrowserCookie>[];
+    if (params.containsKey('cookies')) {
+      final rawCookies = params['cookies'];
+      if (rawCookies is! List) {
+        return const PluginActionResult.failure(
+          'cookies 必须是 Cookie 对象数组',
+          code: 'invalid_params',
+        );
+      }
+      for (final item in rawCookies) {
+        if (item is! Map) {
+          return const PluginActionResult.failure(
+            'cookies 数组的元素必须是对象',
+            code: 'invalid_params',
+          );
+        }
+        final name = item['name'];
+        final value = item['value'];
+        if (name is! String || name.trim().isEmpty || value is! String) {
+          return const PluginActionResult.failure(
+            'Cookie 需要字符串 name 与 value',
+            code: 'invalid_params',
+          );
+        }
+        final rawDomain = item['domain'];
+        final rawPath = item['path'];
+        initialCookies.add(
+          BrowserCookie(
+            name: name.trim(),
+            value: value,
+            domain: rawDomain is String && rawDomain.trim().isNotEmpty
+                ? rawDomain.trim()
+                : null,
+            path: rawPath is String && rawPath.trim().isNotEmpty
+                ? rawPath.trim()
+                : '/',
+          ),
+        );
+      }
+    }
 
     final providers =
         providerSource?.call(_browserOpenActionId, context.pluginId) ??
@@ -217,7 +257,14 @@ final class BrowserOpenHandler
         }
       }
     }
-    return _openBuiltin(context, uri, title, userAgent, builtinStatus);
+    return _openBuiltin(
+      context,
+      uri,
+      title,
+      userAgent,
+      initialCookies,
+      builtinStatus,
+    );
   }
 
   Future<PluginActionResult> _invokeProvider(
@@ -273,6 +320,7 @@ final class BrowserOpenHandler
     Uri uri,
     String title,
     String? userAgent,
+    List<BrowserCookie> initialCookies,
     BrowserRuntimeStatus? detectedStatus,
   ) async {
     final windowLauncher = launcher ?? BrowserWindowLaunch.launcher;
@@ -306,6 +354,7 @@ final class BrowserOpenHandler
           profileDirectory: profileDirectory,
           runtime: status,
           userAgent: userAgent,
+          initialCookies: initialCookies,
         ),
       );
     } catch (error) {

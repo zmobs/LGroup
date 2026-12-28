@@ -1651,6 +1651,14 @@
           "userAgent": {
             "type": "string",
             "description": "本次会话的初始 User-Agent；省略时使用引擎默认值"
+          },
+          "cookies": {
+            "type": "array",
+            "description": "首次加载前写入的 Cookie 数组：{name, value, domain?, path?}",
+            "items": {
+              "type": "object",
+              "description": "Cookie 对象"
+            }
           }
         },
         "required": [
