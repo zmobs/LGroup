@@ -431,6 +431,9 @@ class _AppsPageState extends State<AppsPage> {
     try {
       await _componentService(store)
           .uninstall(component.definition, registry: store.registry);
+      if (!mounted) {
+        return;
+      }
       context.showAppMessage('已卸载「${component.name}」');
     } on Object catch (error, stackTrace) {
       AppLogger.instance.warn(
@@ -439,7 +442,9 @@ class _AppsPageState extends State<AppsPage> {
         error: error,
         stackTrace: stackTrace,
       );
-      context.showAppMessage('卸载失败：$error');
+      if (mounted) {
+        context.showAppMessage('卸载失败：$error');
+      }
     } finally {
       if (mounted) {
         setState(() => _busy = false);
