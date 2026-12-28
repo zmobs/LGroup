@@ -1069,6 +1069,8 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
       'state.sizeBytes': '产物大小（字节）；0 表示定义里没写',
       'state.executable': '入口文件名（不含安装目录）',
       'state.message': '面向用户的状态说明',
+      'state.runtimeDir': '内核运行目录（相对安装根）',
+      'state.runtimeReady': '库文件与资源目录是否齐全',
     },
     permissions: const <String>{'component.browser'},
     access: const PluginActionAccess(

@@ -223,8 +223,11 @@ HostComponentStatus _installedCefStatus(String installDir) {
       ),
     ],
   );
-  final marker = File('$installDir${Platform.pathSeparator}libcef.dll')
+  final sep = Platform.pathSeparator;
+  final marker = File('$installDir${sep}Release${sep}libcef.dll')
     ..createSync(recursive: true);
+  Directory('$installDir${sep}Resources${sep}locales')
+      .createSync(recursive: true);
   return HostComponentStatus(
     definition: definition,
     artifact: definition.artifacts.single,
@@ -395,6 +398,48 @@ void main() {
     expect(entries.single.method, 'POST');
     expect(entries.single.statusCode, 200);
     expect(entries.single.headers['accept'], 'application/json');
+  });
+
+  test('CefComponentLayout 按平台解析运行目录与关键文件', () {
+    final temp = Directory.systemTemp.createTempSync('cef_layout_test_');
+    addTearDown(() => temp.deleteSync(recursive: true));
+    final winLayout = CefComponentLayout(
+      rootPath: temp.path,
+      platform: 'windows',
+    );
+    expect(winLayout.runtimeDir, 'Release');
+    expect(winLayout.libraryPath, 'Release/libcef.dll');
+    expect(winLayout.resourcesDir, 'Resources');
+    expect(winLayout.isComplete(), isFalse);
+
+    File(winLayout.libraryFilePath).createSync(recursive: true);
+    expect(winLayout.isComplete(), isFalse);
+    Directory(winLayout.resourcesDirPath).createSync(recursive: true);
+    expect(winLayout.isComplete(), isTrue);
+
+    final macLayout = CefComponentLayout(
+      rootPath: temp.path,
+      platform: 'macos',
+    );
+    expect(
+      macLayout.runtimeDir,
+      'Release/Chromium Embedded Framework.framework',
+    );
+    expect(
+      macLayout.libraryPath,
+      'Release/Chromium Embedded Framework.framework/Chromium Embedded Framework',
+    );
+    expect(
+      macLayout.resourcesDir,
+      'Release/Chromium Embedded Framework.framework/Resources',
+    );
+
+    final linuxLayout = CefComponentLayout(
+      rootPath: temp.path,
+      platform: 'linux',
+    );
+    expect(linuxLayout.runtimeDir, 'Release');
+    expect(linuxLayout.libraryPath, 'Release/libcef.so');
   });
 
   test('CEF 组件已安装且桥接可用时 browser.open 优先走 CEF', () async {

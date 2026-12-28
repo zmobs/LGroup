@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:lgroup_app_core/app_core.dart';
+import 'package:path/path.dart' as p;
 
 import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 
@@ -7,6 +10,48 @@ import 'host_component_service.dart';
 
 /// CEF 可选组件的稳定 id（与应用目录里的定义 id 一致）。
 const String kCefComponentId = 'cef';
+
+/// 已安装 CEF 组件内部的目录布局约定。
+final class CefComponentLayout {
+  const CefComponentLayout({required this.rootPath, required this.platform});
+
+  final String rootPath;
+  final String platform;
+
+  bool get _macos => platform == 'macos';
+
+  String get runtimeDir =>
+      _macos ? 'Release/Chromium Embedded Framework.framework' : 'Release';
+
+  String get libraryPath => _macos
+      ? '$runtimeDir/Chromium Embedded Framework'
+      : 'Release/${platform == 'windows' ? 'libcef.dll' : 'libcef.so'}';
+
+  String get resourcesDir => _macos ? '$runtimeDir/Resources' : 'Resources';
+
+  String get localesDir => '$resourcesDir/locales';
+
+  String absolute(String relative) {
+    return p.joinAll(<String>[rootPath, ...relative.split('/')]);
+  }
+
+  String get runtimeDirPath => absolute(runtimeDir);
+
+  String get libraryFilePath => absolute(libraryPath);
+
+  String get resourcesDirPath => absolute(resourcesDir);
+
+  String get localesDirPath => absolute(localesDir);
+
+  /// CEF 运行所需的关键文件是否齐全（库文件与资源目录）。
+  bool isComplete() {
+    final library = File(libraryFilePath);
+    if (!library.existsSync()) {
+      return false;
+    }
+    return Directory(resourcesDirPath).existsSync();
+  }
+}
 
 const String _browserPermission = 'component.browser';
 
@@ -56,6 +101,32 @@ class BrowserCefComponentLocator {
     }
     return service.status(def);
   }
+
+  String get _platform {
+    final store = _store;
+    if (store != null && store.hostPlatform.trim().isNotEmpty) {
+      return store.hostPlatform.trim().toLowerCase();
+    }
+    if (Platform.isWindows) {
+      return 'windows';
+    }
+    if (Platform.isMacOS) {
+      return 'macos';
+    }
+    if (Platform.isLinux) {
+      return 'linux';
+    }
+    return Platform.operatingSystem.toLowerCase();
+  }
+
+  /// 已安装 CEF 组件的内部布局；未安装时为空。
+  CefComponentLayout? layout() {
+    final dir = status()?.installDir;
+    if (dir == null || dir.trim().isEmpty) {
+      return null;
+    }
+    return CefComponentLayout(rootPath: dir, platform: _platform);
+  }
 }
 
 /// `browser.cef.status`
@@ -82,6 +153,7 @@ final class BrowserCefStatusHandler implements PluginActionHandler {
         code: 'component_unavailable',
       );
     }
+    final layout = locator.layout();
     return PluginActionResult(
       state: <String, Object?>{
         'componentId': status.id,
@@ -91,6 +163,8 @@ final class BrowserCefStatusHandler implements PluginActionHandler {
         'sizeBytes': status.sizeBytes,
         'executable': status.executable?.uri.pathSegments.last ?? '',
         'message': status.statusLabel,
+        if (layout != null) 'runtimeDir': layout.runtimeDir,
+        if (layout != null) 'runtimeReady': layout.isComplete(),
       },
     );
   }

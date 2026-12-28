@@ -400,15 +400,15 @@ final class BrowserOpenHandler
       return null;
     }
     final component = cefLocator.status();
-    final root = component?.installDir;
+    final layout = cefLocator.layout();
     if (component == null ||
         !component.installed ||
-        root == null ||
-        root.trim().isEmpty) {
+        layout == null ||
+        !layout.isComplete()) {
       return null;
     }
     try {
-      final probe = await bridge.probe(componentRoot: root);
+      final probe = await bridge.probe(componentRoot: layout.rootPath);
       if (!probe.available) {
         return null;
       }
