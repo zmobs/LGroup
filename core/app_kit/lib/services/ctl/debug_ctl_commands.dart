@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' show Rect;
 
 import 'package:lgroup_ctl_core/lgroup_ctl_core.dart';
 import 'package:path/path.dart' as p;
@@ -10,11 +11,22 @@ class DebugCtlSources {
     required this.appVersion,
     required this.statusExtra,
     this.checks,
+    this.screenshot,
   });
 
   final String appVersion;
   final Map<String, Object?> Function() statusExtra;
   final Future<List<Map<String, Object?>>> Function()? checks;
+
+  /// 截取主窗口当前画面；为空表示当前宿主不支持截图。
+  final Future<Map<String, Object?>> Function({
+    required Directory dataDirectory,
+    String? outputPath,
+    double scale,
+    String region,
+    Rect? regionRect,
+  })?
+  screenshot;
 }
 
 List<CtlCommand> buildDebugCtlCommands(DebugCtlSources sources) {
@@ -68,7 +80,107 @@ List<CtlCommand> buildDebugCtlCommands(DebugCtlSources sources) {
         };
       },
     ),
+    CtlCommand(
+      descriptor: const CtlCommandDescriptor(
+        name: 'debug.screenshot',
+        domain: 'debug',
+        action: 'screenshot',
+        summary: '截取主窗口当前界面并保存为 PNG（region=all|left|right 或 rect=x,y,w,h）',
+        params: <String, Object?>{
+          'type': 'object',
+          'properties': <String, Object?>{
+            'path': <String, Object?>{'type': 'string'},
+            'scale': <String, Object?>{
+              'type': 'number',
+              'minimum': 0.5,
+              'maximum': 4,
+            },
+            'region': <String, Object?>{
+              'type': 'string',
+              'enum': <String>['all', 'left', 'right'],
+            },
+            'rect': <String, Object?>{'type': 'string'},
+          },
+          'additionalProperties': false,
+        },
+        risk: CtlRisk.read,
+      ),
+      handler: (context) async {
+        final screenshot = sources.screenshot;
+        if (screenshot == null) {
+          throw const CtlException(CtlErrorCodes.unsupported, '当前宿主不支持界面截图');
+        }
+        final rawScale = context.args['scale'];
+        var scale = 1.0;
+        if (rawScale is num) {
+          scale = rawScale.toDouble();
+        }
+        if (scale < 0.5 || scale > 4) {
+          throw const CtlException(
+            CtlErrorCodes.invalidArgs,
+            'scale 必须在 0.5 到 4 之间',
+          );
+        }
+        final region = context.stringArg('region')?.trim() ?? 'all';
+        if (region != 'all' && region != 'left' && region != 'right') {
+          throw const CtlException(
+            CtlErrorCodes.invalidArgs,
+            'region 只能是 all / left / right',
+          );
+        }
+        Rect? regionRect;
+        final rawRect = context.stringArg('rect')?.trim();
+        if (rawRect != null && rawRect.isNotEmpty) {
+          if (region != 'all') {
+            throw const CtlException(
+              CtlErrorCodes.invalidArgs,
+              'region 与 rect 不能同时指定',
+            );
+          }
+          regionRect = parseCtlScreenshotRect(rawRect);
+          if (regionRect == null) {
+            throw const CtlException(
+              CtlErrorCodes.invalidArgs,
+              'rect 格式应为 x,y,w,h（逻辑像素，相对窗口左上角）',
+            );
+          }
+        }
+        try {
+          return await screenshot(
+            dataDirectory: context.dataDirectory,
+            outputPath: context.stringArg('path'),
+            scale: scale,
+            region: region,
+            regionRect: regionRect,
+          );
+        } on Object catch (error) {
+          throw CtlException(CtlErrorCodes.internal, '截图失败：$error');
+        }
+      },
+    ),
   ];
+}
+
+Rect? parseCtlScreenshotRect(String raw) {
+  final parts = raw.split(',');
+  if (parts.length != 4) {
+    return null;
+  }
+  final values = <double>[];
+  for (final part in parts) {
+    final value = double.tryParse(part.trim());
+    if (value == null || !value.isFinite) {
+      return null;
+    }
+    values.add(value);
+  }
+  if (values[0] < 0 || values[1] < 0) {
+    return null;
+  }
+  if (values[2] <= 0 || values[3] <= 0) {
+    return null;
+  }
+  return Rect.fromLTWH(values[0], values[1], values[2], values[3]);
 }
 
 Future<List<Map<String, Object?>>> collectDefaultCtlChecks(

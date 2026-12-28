@@ -74,6 +74,7 @@ void main() {
     expect(domains, containsAll(kImplementedCtlDomains));
     expect(registry.contains('debug.status'), isTrue);
     expect(registry.contains('debug.doctor'), isTrue);
+    expect(registry.contains('debug.screenshot'), isTrue);
     expect(registry.contains('reminders.add'), isTrue);
     expect(registry.contains('diary.save'), isTrue);
     final names = registry.descriptors().map((d) => d.name).toList();

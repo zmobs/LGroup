@@ -62,6 +62,7 @@ LGroup 主终端（primary）进程
 | --- | --- | --- | --- |
 | debug | `debug.status` | 只读 | `main.dart` 提供 appVersion/pid/ctlPort/提醒待确认数/只读查询域，注册表附加解锁与登录状态 |
 | debug | `debug.doctor` | 只读；主程序未运行时 CLI 降级离线基础自检 | `collectDefaultCtlChecks`（数据目录/日志目录/端点/审计）+ 可注入检查 |
+| debug | `debug.screenshot` | 只读 | `AppScreenshotService` 从窗口 `RepaintBoundary` 截当前界面存 PNG；`--path` 指定文件或目录（默认 `<数据目录>/screenshots/`），`--scale` 0.5–4，`--region all|left|right` 截整窗/左屏/右屏（副屏），或 `--rect x,y,w,h` 按逻辑像素自定义区域 |
 | reminders | `reminders.list`、`reminders.stats` | 只读 | `ReminderService` |
 | reminders | `reminders.add`、`reminders.cancel`、`reminders.ack`、`reminders.snooze`、`reminders.postpone` | 写入（`--yes`） | `ReminderService` |
 | diary | `diary.list`、`diary.get`、`diary.search`、`diary.topics.list`、`diary.tags.list` | 只读；需解锁 | `DiaryRepository`、`DiarySearchService`、`DiaryTopicRepository`、`DiaryTagRepository` |

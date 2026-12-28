@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'dual_pane_keys.dart';
+
 /// 应用级左右双屏的容器：左栏始终存在，右栏为空时退化成单屏。
 ///
 /// 外层必须**一直**挂在主内容树里（单屏时 [right] 传 null），这样开关双屏
@@ -94,7 +96,9 @@ class _DualPaneFrameState extends State<DualPaneFrame> {
         return Row(
           key: const ValueKey('dual-pane-frame'),
           children: [
-            Expanded(child: widget.left),
+            Expanded(
+              child: SizedBox(key: dualPaneLeftSlotKey, child: widget.left),
+            ),
             Tooltip(
               message: '拖动调整右栏宽度',
               waitDuration: const Duration(milliseconds: 400),
@@ -118,9 +122,12 @@ class _DualPaneFrameState extends State<DualPaneFrame> {
               ),
             ),
             SizedBox(
-              key: const ValueKey('dual-pane-right-slot'),
+              key: dualPaneRightSlotKey,
               width: rightWidth,
-              child: right,
+              child: KeyedSubtree(
+                key: const ValueKey('dual-pane-right-slot'),
+                child: right,
+              ),
             ),
           ],
         );

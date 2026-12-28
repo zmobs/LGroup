@@ -43,6 +43,7 @@ import 'screens/vault_unlock_dialog.dart';
 import 'package:lgroup_app_kit/services/chat/account_controller.dart';
 import 'package:lgroup_ctl_core/lgroup_ctl_core.dart'
     show CtlErrorCodes, CtlException;
+import 'package:lgroup_app_kit/services/ctl/app_screenshot_service.dart';
 import 'package:lgroup_app_kit/services/ctl/data_ctl_commands.dart';
 import 'package:lgroup_app_kit/services/ctl/primary_ctl_service.dart';
 import 'package:lgroup_app_kit/services/ctl/vault_ctl_commands.dart';
@@ -1020,74 +1021,77 @@ class _LGroupAppState extends State<LGroupApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'LGroup',
-      debugShowCheckedModeBanner: false,
-      navigatorKey: _navigatorKey,
-      // 提示条统一挂在最外层，任何页面/弹窗都能弹到同一个宿主上。
-      scaffoldMessengerKey: appScaffoldMessengerKey,
-      theme: buildAppTheme(Brightness.light),
-      darkTheme: buildAppTheme(Brightness.dark),
-      themeMode: _themeMode,
-      home: AppScope(
-        dependencies: AppDependencies(
-          diaryRepository: _diaryRepository,
-          passwordRepository: _session?.passwordRepository,
-          projectRepository: _projectRepository,
-          backupService: _session?.backupService,
-          vaultFolderService: _session?.vaultFolderService,
-          dataDirectory: _paths.dataDirectory,
-          appPaths: _paths,
-          diaryReminders: widget.reminders,
-          attentionRules: widget.attentionRules,
-          attentionDelivery: widget.attentionDelivery,
-          appManager: _appManager,
-          appInvocation: _appInvocation,
-          appCatalog: _appCatalog,
-          accountController: _account,
-          chatServiceProvider: widget.chatServiceProvider,
-          themeMode: _themeMode,
-          onThemeModeChanged: (mode) => unawaited(_setThemeMode(mode)),
-          onRequestUnlock: _requestUnlock,
-          onDataDirectoryChanged: _handleDataDirectoryChanged,
-          onPrepareDirectorySwitch: _prepareDirectorySwitch,
-          onDirectorySwitchCancelled: _resumeAfterDirectorySwitchCancelled,
-          onRestored: _handleRestored,
-          onLock: () => unawaited(_lockVault()),
-        ),
-        child: Builder(
-          builder: (context) {
-            final showConsole =
-                _primaryState.isSatelliteMode &&
-                widget.satelliteConsoleBuilder != null;
-            return PrimaryModeHost(
-              consoleVisible: showConsole,
-              console: showConsole
-                  ? widget.satelliteConsoleBuilder!(context)
-                  : null,
-              primary: Column(
-                children: <Widget>[
-                  // 用 Offstage 保持子树位置稳定：模式切换时不重建 HomeShell。
-                  Offstage(
-                    offstage: !_showStandbyBanner,
-                    child: PrimaryStandbyBanner(
-                      canEnter:
-                          !_followDialogOpen &&
-                          widget.onRespondPrimaryFollow != null,
-                      entering: _enteringSatellite,
-                      onEnterSatellite: _enterSatelliteMode,
+    return RepaintBoundary(
+      key: AppScreenshotService.instance.boundaryKey,
+      child: MaterialApp(
+        title: 'LGroup',
+        debugShowCheckedModeBanner: false,
+        navigatorKey: _navigatorKey,
+        // 提示条统一挂在最外层，任何页面/弹窗都能弹到同一个宿主上。
+        scaffoldMessengerKey: appScaffoldMessengerKey,
+        theme: buildAppTheme(Brightness.light),
+        darkTheme: buildAppTheme(Brightness.dark),
+        themeMode: _themeMode,
+        home: AppScope(
+          dependencies: AppDependencies(
+            diaryRepository: _diaryRepository,
+            passwordRepository: _session?.passwordRepository,
+            projectRepository: _projectRepository,
+            backupService: _session?.backupService,
+            vaultFolderService: _session?.vaultFolderService,
+            dataDirectory: _paths.dataDirectory,
+            appPaths: _paths,
+            diaryReminders: widget.reminders,
+            attentionRules: widget.attentionRules,
+            attentionDelivery: widget.attentionDelivery,
+            appManager: _appManager,
+            appInvocation: _appInvocation,
+            appCatalog: _appCatalog,
+            accountController: _account,
+            chatServiceProvider: widget.chatServiceProvider,
+            themeMode: _themeMode,
+            onThemeModeChanged: (mode) => unawaited(_setThemeMode(mode)),
+            onRequestUnlock: _requestUnlock,
+            onDataDirectoryChanged: _handleDataDirectoryChanged,
+            onPrepareDirectorySwitch: _prepareDirectorySwitch,
+            onDirectorySwitchCancelled: _resumeAfterDirectorySwitchCancelled,
+            onRestored: _handleRestored,
+            onLock: () => unawaited(_lockVault()),
+          ),
+          child: Builder(
+            builder: (context) {
+              final showConsole =
+                  _primaryState.isSatelliteMode &&
+                  widget.satelliteConsoleBuilder != null;
+              return PrimaryModeHost(
+                consoleVisible: showConsole,
+                console: showConsole
+                    ? widget.satelliteConsoleBuilder!(context)
+                    : null,
+                primary: Column(
+                  children: <Widget>[
+                    // 用 Offstage 保持子树位置稳定：模式切换时不重建 HomeShell。
+                    Offstage(
+                      offstage: !_showStandbyBanner,
+                      child: PrimaryStandbyBanner(
+                        canEnter:
+                            !_followDialogOpen &&
+                            widget.onRespondPrimaryFollow != null,
+                        entering: _enteringSatellite,
+                        onEnterSatellite: _enterSatelliteMode,
+                      ),
                     ),
-                  ),
-                  Expanded(
-                    child: HomeShell(
-                      key: ValueKey(_homeKey),
-                      initialFiles: widget.initialFiles,
+                    Expanded(
+                      child: HomeShell(
+                        key: ValueKey(_homeKey),
+                        initialFiles: widget.initialFiles,
+                      ),
                     ),
-                  ),
-                ],
-              ),
-            );
-          },
+                  ],
+                ),
+              );
+            },
+          ),
         ),
       ),
     );

@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:ui' show PlatformDispatcher;
+import 'dart:ui' show PlatformDispatcher, Rect;
 
 import 'package:lgroup_chat_core/lgroup_chat_core.dart' show ChatClientInfo;
 import 'package:lgroup_app_kit/services/ctl/ctl_command_registry.dart'
@@ -87,6 +87,7 @@ import 'package:lgroup_app_kit/services/file_open_registry.dart';
 import 'package:lgroup_app_kit/services/reminder_core_migration.dart';
 import 'package:lgroup_app_kit/services/reminder_inbox.dart';
 import 'package:lgroup_app_kit/services/reminder_sound_service.dart';
+import 'package:lgroup_app_kit/services/ctl/app_screenshot_service.dart';
 import 'package:lgroup_app_kit/services/ctl/data_ctl_commands.dart';
 import 'package:lgroup_app_kit/services/ctl/debug_ctl_commands.dart';
 import 'package:lgroup_app_kit/services/ctl/primary_ctl_service.dart';
@@ -693,6 +694,20 @@ Future<void> _bootstrap(List<String> args) async {
             },
             'dataQueryDomains': dataQueryRegistry.domains().toList(),
           },
+          screenshot:
+              ({
+                required Directory dataDirectory,
+                String? outputPath,
+                double scale = 1.0,
+                String region = 'all',
+                Rect? regionRect,
+              }) => AppScreenshotService.instance.capture(
+                dataDirectory: dataDirectory,
+                outputPath: outputPath,
+                scale: scale,
+                region: region,
+                regionRect: regionRect,
+              ),
         ),
       ),
     );
