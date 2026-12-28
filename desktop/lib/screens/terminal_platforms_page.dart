@@ -32,6 +32,7 @@ import 'package:lgroup_app_kit/services/chat/lan_direct_status.dart';
 import 'package:lgroup_app_kit/services/chat/pairing_service.dart';
 import 'package:lgroup_app_kit/services/chat/ssh_maintenance_key.dart';
 import 'package:lgroup_app_kit/services/deskflow/deskflow_lan_service.dart';
+import 'package:lgroup_app_kit/services/network/network_channel_supervisor.dart';
 import 'package:lgroup_app_kit/widgets/enroll_install_panel.dart';
 import 'package:lgroup_app_kit/widgets/install_command_panel.dart';
 import 'package:lgroup_app_kit/widgets/page_header.dart';
@@ -364,6 +365,7 @@ class TerminalPlatformsPage extends StatefulWidget {
     this.enrollService,
     this.credentialsLoader,
     this.chatService,
+    this.networkSupervisor,
     this.account,
     this.onOpenAccount,
     this.appInvocation,
@@ -388,6 +390,9 @@ class TerminalPlatformsPage extends StatefulWidget {
   ///
   /// 为空时（测试 / 未装配）不显示本机连接状态，也不提供派发。
   final ChatController? chatService;
+
+  /// 内置网络通道统一监督器；为空时不显示统一通道卡片（测试 / 未装配）。
+  final NetworkChannelSupervisor? networkSupervisor;
 
   /// 当前账号：用于展示「账号拥有终端实例」与账号入口；测试可为空。
   final AccountController? account;
@@ -2818,37 +2823,32 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
           PageHeader(
             title: '分身',
             subtitle: '账号下的分身实例：选择实现、分配平台、下发安装',
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                if (noSlots)
-                  OutlinedButton.icon(
-                    onPressed: _busy ? null : () => unawaited(_preset()),
-                    icon: const Icon(Icons.auto_awesome_outlined, size: 16),
-                    label: const Text('预置常用分身'),
-                  ),
-                if (noSlots) const SizedBox(width: AppSpacing.sm),
-                TextButton.icon(
-                  onPressed: () => unawaited(_refreshNetwork()),
-                  icon: const Icon(Icons.refresh_rounded, size: 16),
-                  label: const Text('重新探测'),
+            actions: <PageHeaderAction>[
+              if (noSlots)
+                PageHeaderAction(
+                  label: '预置常用分身',
+                  icon: const Icon(Icons.auto_awesome_outlined, size: 16),
+                  onPressed: _busy ? null : () => unawaited(_preset()),
                 ),
-                const SizedBox(width: AppSpacing.sm),
-                TextButton.icon(
-                  onPressed: () => unawaited(_openCapabilityDocs()),
-                  icon: const Icon(Icons.menu_book_outlined, size: 16),
-                  label: const Text('能力手册'),
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                FilledButton.icon(
-                  onPressed: _busy || !_hasCredentials || _quota.isFull
-                      ? null
-                      : () => unawaited(_createSlot()),
-                  icon: const Icon(Icons.add_rounded, size: 16),
-                  label: const Text('新增分身'),
-                ),
-              ],
-            ),
+              PageHeaderAction(
+                label: '重新探测',
+                icon: const Icon(Icons.refresh_rounded, size: 16),
+                onPressed: () => unawaited(_refreshNetwork()),
+              ),
+              PageHeaderAction(
+                label: '能力手册',
+                icon: const Icon(Icons.menu_book_outlined, size: 16),
+                onPressed: () => unawaited(_openCapabilityDocs()),
+              ),
+              PageHeaderAction(
+                label: '新增分身',
+                icon: const Icon(Icons.add_rounded, size: 16),
+                primary: true,
+                onPressed: _busy || !_hasCredentials || _quota.isFull
+                    ? null
+                    : () => unawaited(_createSlot()),
+              ),
+            ],
           ),
           const SizedBox(height: AppSpacing.xxl),
           Expanded(
@@ -2896,6 +2896,8 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
                     connected: _cloudConnected,
                     onConnect: () => unawaited(_chat!.connect()),
                   ),
+                if (widget.networkSupervisor != null)
+                  _NetworkChannelsBar(supervisor: widget.networkSupervisor!),
                 if (_hasCredentials && _chat != null && _selfIsPrimary)
                   _ControlLeaseBar(
                     scheme: scheme,
@@ -2996,6 +2998,136 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
           ),
         ],
       ),
+    );
+  }
+}
+
+/// 内置网络通道统一状态卡片：云端 WS 与 LAN 直连同一份监督快照。
+///
+/// 仅作诊断展示：云端灯的在线判定仍以 cloud-ws 快照为准，LAN 只显示增强通道
+/// 状态，不参与在线判定。
+class _NetworkChannelsBar extends StatelessWidget {
+  const _NetworkChannelsBar({required this.supervisor});
+
+  final NetworkChannelSupervisor supervisor;
+
+  static String _kindLabel(NetworkChannelKind kind) => switch (kind) {
+    NetworkChannelKind.cloudWebSocket => '云端 WS',
+    NetworkChannelKind.lanDirect => '局域网直连',
+  };
+
+  static String _stateLabel(NetworkChannelState state) => switch (state) {
+    NetworkChannelState.stopped => '未启动',
+    NetworkChannelState.starting => '启动中',
+    NetworkChannelState.ready => '正常',
+    NetworkChannelState.degraded => '监听中（未直连）',
+    NetworkChannelState.error => '异常',
+  };
+
+  static IconData _iconFor(NetworkChannelKind kind) => switch (kind) {
+    NetworkChannelKind.cloudWebSocket => Icons.cloud_outlined,
+    NetworkChannelKind.lanDirect => Icons.lan_outlined,
+  };
+
+  static Color _stateColor(ColorScheme scheme, NetworkChannelState state) =>
+      switch (state) {
+        NetworkChannelState.ready => AppColors.success(scheme),
+        NetworkChannelState.error => AppColors.danger(scheme),
+        NetworkChannelState.degraded ||
+        NetworkChannelState.starting => AppColors.warning(scheme),
+        NetworkChannelState.stopped => scheme.outline,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return ListenableBuilder(
+      listenable: supervisor,
+      builder: (context, _) {
+        final snapshots = supervisor.snapshots;
+        return Container(
+          margin: const EdgeInsets.only(bottom: AppSpacing.md),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.md,
+            vertical: AppSpacing.sm,
+          ),
+          decoration: BoxDecoration(
+            color: scheme.surfaceContainerHigh.withValues(alpha: 0.5),
+            borderRadius: BorderRadius.circular(AppRadii.md),
+            border: Border.all(
+              color: scheme.outlineVariant.withValues(alpha: 0.35),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  Icon(
+                    Icons.hub_outlined,
+                    size: 18,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Text(
+                      '内置网络通道',
+                      style: TextStyle(
+                        fontSize: AppTextSizes.small,
+                        fontWeight: FontWeight.w600,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () =>
+                        unawaited(supervisor.handleNetworkChanged()),
+                    child: const Text('刷新通道'),
+                  ),
+                ],
+              ),
+              if (snapshots.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.xs),
+                  child: Text(
+                    '尚未注册通道',
+                    style: TextStyle(
+                      fontSize: AppTextSizes.small,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                )
+              else
+                for (final snapshot in snapshots)
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppSpacing.xs),
+                    child: Row(
+                      children: <Widget>[
+                        Icon(
+                          _iconFor(snapshot.kind),
+                          size: 16,
+                          color: _stateColor(scheme, snapshot.state),
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(
+                          child: Text(
+                            '${_kindLabel(snapshot.kind)} · '
+                            '${_stateLabel(snapshot.state)}'
+                            '${snapshot.lastError.isEmpty ? '' : '：${snapshot.lastError}'}',
+                            style: TextStyle(
+                              fontSize: AppTextSizes.small,
+                              height: 1.4,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

@@ -8,8 +8,13 @@ import 'package:lgroup_app_kit/widgets/pane_viewport.dart';
 
 import 'support/golden_harness.dart';
 
-/// 与终端平台页一致的页头与操作按钮：窄栏下标题曾被挤成逐字竖排。
-Widget _terminalHeader({required bool showPreset}) {
+const GoldenViewport kGoldenLeftMedium = GoldenViewport(
+  'left_medium',
+  Size(700, 900),
+);
+
+/// 与终端平台页一致的统一页头与动作列表（窄栏曾把标题挤成逐字竖排）。
+Widget _terminalHeader({required bool showPreset, bool mockActions = false}) {
   return Padding(
     padding: AppSpacing.pagePadding,
     child: Column(
@@ -18,36 +23,30 @@ Widget _terminalHeader({required bool showPreset}) {
         PageHeader(
           title: '分身',
           subtitle: '账号下的分身实例：选择实现、分配平台、下发安装',
-          trailing: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              if (showPreset) ...<Widget>[
-                OutlinedButton.icon(
-                  onPressed: () {},
-                  icon: const Icon(Icons.auto_awesome_outlined, size: 16),
-                  label: const Text('预置常用分身'),
-                ),
-                const SizedBox(width: AppSpacing.sm),
-              ],
-              TextButton.icon(
-                onPressed: () {},
-                icon: const Icon(Icons.refresh_rounded, size: 16),
-                label: const Text('重新探测'),
+          actions: <PageHeaderAction>[
+            if (showPreset)
+              PageHeaderAction(
+                label: '预置常用分身',
+                icon: const Icon(Icons.auto_awesome_outlined, size: 16),
+                onPressed: mockActions ? () {} : null,
               ),
-              const SizedBox(width: AppSpacing.sm),
-              TextButton.icon(
-                onPressed: () {},
-                icon: const Icon(Icons.menu_book_outlined, size: 16),
-                label: const Text('能力手册'),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              FilledButton.icon(
-                onPressed: () {},
-                icon: const Icon(Icons.add_rounded, size: 16),
-                label: const Text('新增分身'),
-              ),
-            ],
-          ),
+            PageHeaderAction(
+              label: '重新探测',
+              icon: const Icon(Icons.refresh_rounded, size: 16),
+              onPressed: () {},
+            ),
+            PageHeaderAction(
+              label: '能力手册',
+              icon: const Icon(Icons.menu_book_outlined, size: 16),
+              onPressed: () {},
+            ),
+            PageHeaderAction(
+              label: '新增分身',
+              icon: const Icon(Icons.add_rounded, size: 16),
+              primary: true,
+              onPressed: () {},
+            ),
+          ],
         ),
       ],
     ),
@@ -75,7 +74,7 @@ void main() {
     return;
   }
 
-  testWidgets('副屏右栏：分身页头标题不竖排、操作按钮换到下一行', (tester) async {
+  testWidgets('副屏右栏：统一页头极窄档只保留主操作与更多菜单', (tester) async {
     await pumpGoldenSurface(
       tester,
       viewport: kGoldenSideNarrow,
@@ -89,10 +88,13 @@ void main() {
         ),
       ),
     );
+    expect(find.text('新增分身'), findsOneWidget);
+    expect(find.byIcon(Icons.more_horiz_rounded), findsOneWidget);
+    expect(find.text('重新探测'), findsNothing);
     await expectGolden(tester, 'terminal_header_side_narrow.png');
   });
 
-  testWidgets('副屏右栏：操作按钮过多时横向滚动不溢出', (tester) async {
+  testWidgets('副屏右栏：动作较多时收进更多菜单不溢出', (tester) async {
     await pumpGoldenSurface(
       tester,
       viewport: kGoldenSideNarrow,
@@ -106,10 +108,31 @@ void main() {
         ),
       ),
     );
+    expect(tester.takeException(), isNull);
     await expectGolden(tester, 'terminal_header_side_narrow_overflow.png');
   });
 
-  testWidgets('主屏常规：分身页头标题与操作同行', (tester) async {
+  testWidgets('双屏左屏 medium 档：标题独占一行，动作换行全部可见', (tester) async {
+    await pumpGoldenSurface(
+      tester,
+      viewport: kGoldenLeftMedium,
+      child: _paneHostScope(
+        child: PaneViewport(
+          paneRole: PaneRole.main,
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: _terminalHeader(showPreset: true, mockActions: true),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('重新探测'), findsOneWidget);
+    expect(find.text('能力手册'), findsOneWidget);
+    expect(find.text('新增分身'), findsOneWidget);
+    await expectGolden(tester, 'terminal_header_left_medium.png');
+  });
+
+  testWidgets('主屏常规：统一页头标题与动作同行', (tester) async {
     await pumpGoldenSurface(
       tester,
       viewport: kGoldenMainMedium,
@@ -118,6 +141,8 @@ void main() {
         child: _terminalHeader(showPreset: false),
       ),
     );
+    expect(find.text('重新探测'), findsOneWidget);
+    expect(find.text('能力手册'), findsOneWidget);
     await expectGolden(tester, 'terminal_header_main_medium.png');
   });
 
@@ -142,5 +167,28 @@ void main() {
       ),
     );
     await expectGolden(tester, 'dual_pane_terminal_header.png');
+  });
+
+  testWidgets('统一页头在全部测试宽度下无布局异常', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    for (final width in kPaneTestWidths) {
+      tester.view.physicalSize = Size(width, 720);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PaneViewport(
+              paneRole: width < 480 ? PaneRole.side : PaneRole.main,
+              child: SingleChildScrollView(
+                child: _terminalHeader(showPreset: true, mockActions: true),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull, reason: '宽度 $width 下统一页头出现布局异常');
+    }
   });
 }

@@ -1030,14 +1030,9 @@ class _LibraryPageState extends State<LibraryPage> {
             subtitle: compact
                 ? '按类型与文件夹查看；窄栏下文件夹与更多操作收进按钮。'
                 : '按类型混合或分库查看；左栏三个视图聚合，文件夹单归属；日记引用跟随当前类型。',
-            trailing: compact
-                ? _buildCompactToolbar(scheme)
-                : _buildToolbar(scheme),
+            search: _buildSearchField(scheme, width: null),
+            actions: _headerActions(scheme),
           ),
-          if (compact) ...[
-            const SizedBox(height: AppSpacing.sm),
-            _buildSearchField(scheme, width: null),
-          ],
           const SizedBox(height: AppSpacing.md),
           LibraryBucketTabs(
             selected: _bucket,
@@ -1103,107 +1098,53 @@ class _LibraryPageState extends State<LibraryPage> {
     );
   }
 
-  Widget _buildCompactToolbar(ColorScheme scheme) {
+  List<PageHeaderAction> _headerActions(ColorScheme scheme) {
     final actionsDisabled = _importing || _diaryView;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        PopupMenuButton<String>(
-          tooltip: '更多操作',
-          icon: const Icon(Icons.more_horiz_rounded),
-          onSelected: (value) {
-            switch (value) {
-              case 'rules':
-                unawaited(
-                  showLibraryTypeRulesDialog(context, service: _service),
-                );
-              case 'screenshot':
-                unawaited(_takeScreenshot());
-              case 'importFolder':
-                unawaited(_importFolder());
-              case 'importFiles':
-                unawaited(_importFiles());
-            }
-          },
-          itemBuilder: (context) => <PopupMenuEntry<String>>[
-            const PopupMenuItem<String>(value: 'rules', child: Text('文件类型规则')),
-            PopupMenuItem<String>(
-              value: 'screenshot',
-              enabled: !(_capturing || _importing || _diaryView),
-              child: const Text('截图'),
-            ),
-            PopupMenuItem<String>(
-              value: 'importFolder',
-              enabled: !actionsDisabled,
-              child: const Text('导入文件夹'),
-            ),
-            PopupMenuItem<String>(
-              value: 'importFiles',
-              enabled: !actionsDisabled,
-              child: const Text('导入文件'),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildToolbar(ColorScheme scheme) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _buildSearchField(scheme, width: 190),
-        const SizedBox(width: AppSpacing.sm),
-        IconButton(
-          tooltip: '文件类型规则',
-          onPressed: () =>
-              unawaited(showLibraryTypeRulesDialog(context, service: _service)),
-          icon: const Icon(Icons.tune_rounded, size: 18),
-          visualDensity: VisualDensity.compact,
-        ),
-        OutlinedButton.icon(
-          onPressed: _capturing || _importing || _diaryView
-              ? null
-              : () => unawaited(_takeScreenshot()),
-          icon: _capturing
-              ? SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 1.8,
-                    color: scheme.primary,
-                  ),
-                )
-              : const Icon(Icons.photo_camera_outlined, size: 17),
-          label: const Text('截图'),
-        ),
-        const SizedBox(width: AppSpacing.sm),
-        OutlinedButton.icon(
-          onPressed: _importing || _diaryView
-              ? null
-              : () => unawaited(_importFolder()),
-          icon: const Icon(Icons.folder_open_rounded, size: 17),
-          label: const Text('导入文件夹'),
-        ),
-        const SizedBox(width: AppSpacing.sm),
-        FilledButton.icon(
-          onPressed: _importing || _diaryView
-              ? null
-              : () => unawaited(_importFiles()),
-          icon: _importing
-              ? SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 1.8,
-                    color: scheme.onPrimary,
-                  ),
-                )
-              : const Icon(Icons.library_add_outlined, size: 17),
-          label: const Text('导入文件'),
-        ),
-      ],
-    );
+    return <PageHeaderAction>[
+      PageHeaderAction(
+        label: '文件类型规则',
+        icon: const Icon(Icons.tune_rounded, size: 18),
+        showLabel: false,
+        onPressed: () =>
+            unawaited(showLibraryTypeRulesDialog(context, service: _service)),
+      ),
+      PageHeaderAction(
+        label: '截图',
+        icon: _capturing
+            ? SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(
+                  strokeWidth: 1.8,
+                  color: scheme.primary,
+                ),
+              )
+            : const Icon(Icons.photo_camera_outlined, size: 17),
+        onPressed: _capturing || actionsDisabled
+            ? null
+            : () => unawaited(_takeScreenshot()),
+      ),
+      PageHeaderAction(
+        label: '导入文件夹',
+        icon: const Icon(Icons.folder_open_rounded, size: 17),
+        onPressed: actionsDisabled ? null : () => unawaited(_importFolder()),
+      ),
+      PageHeaderAction(
+        label: '导入文件',
+        icon: _importing
+            ? SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(
+                  strokeWidth: 1.8,
+                  color: scheme.primary,
+                ),
+              )
+            : const Icon(Icons.library_add_outlined, size: 17),
+        primary: true,
+        onPressed: actionsDisabled ? null : () => unawaited(_importFiles()),
+      ),
+    ];
   }
 
   Widget _buildBody(ColorScheme scheme) {

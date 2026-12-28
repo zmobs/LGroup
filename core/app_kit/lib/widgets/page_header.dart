@@ -3,7 +3,35 @@ import 'package:flutter/material.dart';
 import '../core/design_tokens.dart';
 import 'help_tip.dart';
 import 'pane_chrome.dart';
+import 'pane_viewport.dart';
 
+/// 页头动作模型：由 [PageHeader] 统一按分栏宽度渲染成按钮或收进「更多」菜单。
+class PageHeaderAction {
+  const PageHeaderAction({
+    required this.label,
+    required this.onPressed,
+    this.icon,
+    this.primary = false,
+    this.showLabel = true,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final Widget? icon;
+  final bool primary;
+  final bool showLabel;
+
+  bool get enabled => onPressed != null;
+}
+
+/// 统一页头：标题/副标题、帮助、宿主操作与响应式动作区。
+///
+/// 宽度按 [PaneViewport] 的单一阈值三档处理：
+/// - 宽屏（>= [kPaneNarrowBreakpoint]）：标题与搜索/动作同行；
+/// - 中/窄屏：标题独占一行，搜索与动作另起一行并自动换行；
+/// - 极窄（< [kPaneCompactBreakpoint]）：只保留主操作，其余动作收进「更多」菜单。
+///
+/// 旧调用方可继续使用 [trailing]，[actions] 与 [search] 为新统一入口。
 class PageHeader extends StatelessWidget {
   const PageHeader({
     super.key,
@@ -11,6 +39,8 @@ class PageHeader extends StatelessWidget {
     this.subtitle,
     this.leading,
     this.trailing,
+    this.actions,
+    this.search,
     this.helpTooltip,
     this.onHelp,
   });
@@ -18,13 +48,23 @@ class PageHeader extends StatelessWidget {
   final String title;
   final String? subtitle;
   final Widget? leading;
+
+  /// 兼容旧调用方的任意控件区；新页面优先用 [actions] + [search]。
   final Widget? trailing;
+
+  /// 结构化动作区：自动按宽度切换全量按钮 / 换行 / 主操作+更多菜单。
+  final List<PageHeaderAction>? actions;
+
+  /// 可选搜索框：宽屏与动作同行，窄屏另起一行。
+  final Widget? search;
+
   final String? helpTooltip;
   final VoidCallback? onHelp;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final paneMetrics = PaneViewport.maybeOf(context);
     final titleBlock = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -50,58 +90,175 @@ class PageHeader extends StatelessWidget {
         ],
       ],
     );
+    final actionItems = actions ?? const <PageHeaderAction>[];
     return LayoutBuilder(
       builder: (context, constraints) {
-        // 窄栏（副屏）放不下标题与操作按钮并排：标题独占一行，操作另起一行，
-        // 避免标题被挤成逐字换行。
-        final stacked = constraints.maxWidth < 560;
-        if (stacked) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
+        final paneWidth = paneMetrics?.width ?? constraints.maxWidth;
+        final narrow = isPaneNarrowWidth(paneWidth);
+        final compact =
+            paneMetrics?.isCompact ?? paneWidth < kPaneCompactBreakpoint;
+        final hasActions = actionItems.isNotEmpty;
+        if (!narrow) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  if (leading != null) ...[
-                    leading!,
-                    const SizedBox(width: AppSpacing.md),
-                  ],
-                  Expanded(child: titleBlock),
-                  if (helpTooltip != null && onHelp != null) ...[
-                    const SizedBox(width: 12),
-                    HelpTip(tooltip: helpTooltip!, onTap: onHelp!),
-                  ],
-                  const PaneHostActionButtons(),
-                ],
-              ),
-              if (trailing != null) ...[
-                const SizedBox(height: AppSpacing.sm),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: trailing!,
-                ),
+              if (leading != null) ...[
+                leading!,
+                const SizedBox(width: AppSpacing.md),
               ],
+              Expanded(child: titleBlock),
+              if (helpTooltip != null && onHelp != null) ...[
+                const SizedBox(width: 12),
+                HelpTip(tooltip: helpTooltip!, onTap: onHelp!),
+              ],
+              if (search != null) ...[
+                const SizedBox(width: AppSpacing.lg),
+                SizedBox(width: 190, child: search!),
+              ],
+              if (trailing != null) ...[const SizedBox(width: 20), trailing!],
+              if (hasActions) ...[
+                const SizedBox(width: 20),
+                ..._inlineActionButtons(scheme, actionItems),
+              ],
+              const PaneHostActionButtons(),
             ],
           );
         }
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            if (leading != null) ...[
-              leading!,
-              const SizedBox(width: AppSpacing.md),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                if (leading != null) ...[
+                  leading!,
+                  const SizedBox(width: AppSpacing.md),
+                ],
+                Expanded(child: titleBlock),
+                if (helpTooltip != null && onHelp != null) ...[
+                  const SizedBox(width: 12),
+                  HelpTip(tooltip: helpTooltip!, onTap: onHelp!),
+                ],
+                const PaneHostActionButtons(),
+              ],
+            ),
+            if (search != null) ...[
+              const SizedBox(height: AppSpacing.sm),
+              search!,
             ],
-            Expanded(child: titleBlock),
-            if (helpTooltip != null && onHelp != null) ...[
-              const SizedBox(width: 12),
-              HelpTip(tooltip: helpTooltip!, onTap: onHelp!),
+            if (hasActions) ...[
+              const SizedBox(height: AppSpacing.sm),
+              if (compact)
+                _compactActionRow(scheme, actionItems)
+              else
+                Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.sm,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: _inlineActionButtons(scheme, actionItems),
+                ),
             ],
-            if (trailing != null) ...[const SizedBox(width: 20), trailing!],
-            const PaneHostActionButtons(),
+            if (trailing != null) ...[
+              const SizedBox(height: AppSpacing.sm),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: trailing!,
+              ),
+            ],
           ],
         );
       },
+    );
+  }
+
+  List<Widget> _inlineActionButtons(
+    ColorScheme scheme,
+    List<PageHeaderAction> items,
+  ) {
+    return <Widget>[
+      for (final action in items) _actionButton(action, compact: false),
+    ];
+  }
+
+  Widget _actionButton(PageHeaderAction action, {required bool compact}) {
+    if (!action.showLabel) {
+      return IconButton(
+        tooltip: action.label,
+        onPressed: action.onPressed,
+        icon: action.icon ?? const Icon(Icons.circle_outlined, size: 18),
+        visualDensity: VisualDensity.compact,
+      );
+    }
+    final icon = action.icon;
+    if (action.primary) {
+      return icon != null
+          ? FilledButton.icon(
+              onPressed: action.onPressed,
+              icon: icon,
+              label: Text(action.label),
+            )
+          : FilledButton(
+              onPressed: action.onPressed,
+              child: Text(action.label),
+            );
+    }
+    return icon != null
+        ? OutlinedButton.icon(
+            onPressed: action.onPressed,
+            icon: icon,
+            label: Text(action.label),
+          )
+        : OutlinedButton(
+            onPressed: action.onPressed,
+            child: Text(action.label),
+          );
+  }
+
+  Widget _compactActionRow(ColorScheme scheme, List<PageHeaderAction> items) {
+    var visible = items.where((action) => action.primary).toList();
+    if (visible.isEmpty) {
+      visible = <PageHeaderAction>[items.first];
+    }
+    final overflow = items
+        .where((action) => !visible.contains(action))
+        .toList();
+    return Row(
+      children: [
+        ...visible.map((action) => _actionButton(action, compact: true)),
+        if (overflow.isNotEmpty) ...[
+          const SizedBox(width: AppSpacing.sm),
+          PopupMenuButton<PageHeaderAction>(
+            tooltip: '更多操作',
+            icon: const Icon(Icons.more_horiz_rounded),
+            onSelected: (action) => action.onPressed?.call(),
+            itemBuilder: (context) => <PopupMenuEntry<PageHeaderAction>>[
+              for (final action in overflow)
+                PopupMenuItem<PageHeaderAction>(
+                  value: action,
+                  enabled: action.enabled,
+                  child: Row(
+                    children: [
+                      if (action.icon != null) ...[
+                        IconTheme(
+                          data: IconThemeData(
+                            size: 18,
+                            color: action.enabled
+                                ? scheme.onSurfaceVariant
+                                : scheme.onSurface.withValues(alpha: 0.38),
+                          ),
+                          child: action.icon!,
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                      ],
+                      Text(action.label),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ],
     );
   }
 }

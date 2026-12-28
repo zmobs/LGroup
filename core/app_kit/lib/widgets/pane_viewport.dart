@@ -86,7 +86,14 @@ const List<double> kPaneTestWidths = <double>[320, 380, 460, 560, 720, 960];
 /// 档位断点与回退迟滞：拖动分隔条时避免在边界反复抖动。
 const double kPaneCompactBreakpoint = 480;
 const double kPaneExpandedBreakpoint = 760;
+
+/// 页头/工具栏并排阈值：低于此宽度时标题与操作按钮分两行，避免中等窄栏
+/// （如双屏左屏 700 左右）被长工具栏挤成逐字换行。
+const double kPaneNarrowBreakpoint = 800;
 const double kPaneHysteresis = 30;
+
+/// 分栏宽度是否处于「页头需换行」的窄档（含副屏与双屏左屏）。
+bool isPaneNarrowWidth(double width) => width < kPaneNarrowBreakpoint;
 
 PaneLayoutClass resolvePaneLayoutClass(
   double width, {
