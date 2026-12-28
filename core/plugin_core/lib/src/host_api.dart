@@ -915,6 +915,7 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     properties: <String, Object?>{
       'url': _str('要打开的 http/https 地址'),
       'title': _str('窗口标题；省略时使用页面标题'),
+      'userAgent': _str('本次会话的初始 User-Agent；省略时使用引擎默认值'),
     },
     required: <String>['url'],
     returns: <String, String>{

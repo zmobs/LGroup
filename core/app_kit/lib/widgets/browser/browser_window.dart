@@ -864,6 +864,7 @@ class _BrowserWindowPageState extends State<BrowserWindowPage> {
       ]),
       initialUrlRequest: URLRequest(url: WebUri(widget.spec.url.toString())),
       initialSettings: InAppWebViewSettings(
+        userAgent: widget.spec.userAgent,
         javaScriptEnabled: true,
         javaScriptCanOpenWindowsAutomatically: false,
         useShouldOverrideUrlLoading: true,

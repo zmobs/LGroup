@@ -49,6 +49,18 @@
             "format": "tar.bz2",
             "unpackRoot": "cef_binary_158.0.3+g8c29be2+chromium-158.0.8127.18_macosarm64_minimal",
             "executable": "Release/Chromium Embedded Framework.framework/Chromium Embedded Framework"
+        },
+        {
+            "platform": "linux",
+            "arch": "x64",
+            "source": "external",
+            "url": "https://cef-builds.spotifycdn.com/cef_binary_158.0.3%2Bg8c29be2%2Bchromium-158.0.8127.18_linux64_minimal.tar.bz2",
+            "mirrors": [],
+            "sha256": "2c5dfc7c1073f61f2511ab0183e835e0810d6ace7e17811ae9d375faa838fd25",
+            "size": 338967910,
+            "format": "tar.bz2",
+            "unpackRoot": "cef_binary_158.0.3+g8c29be2+chromium-158.0.8127.18_linux64_minimal",
+            "executable": "Release/libcef.so"
         }
     ]
 }

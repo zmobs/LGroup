@@ -127,6 +127,17 @@ final class BrowserOpenHandler
     final rawTitle = params['title'];
     final inputTitle = rawTitle is String ? rawTitle.trim() : '';
     final title = inputTitle.isEmpty ? uri.host : inputTitle;
+    String? userAgent;
+    if (params.containsKey('userAgent')) {
+      final rawUserAgent = params['userAgent'];
+      if (rawUserAgent is! String || rawUserAgent.trim().isEmpty) {
+        return const PluginActionResult.failure(
+          'userAgent 必须是非空字符串',
+          code: 'invalid_params',
+        );
+      }
+      userAgent = rawUserAgent.trim();
+    }
 
     final providers =
         providerSource?.call(_browserOpenActionId, context.pluginId) ??
@@ -206,7 +217,7 @@ final class BrowserOpenHandler
         }
       }
     }
-    return _openBuiltin(context, uri, title, builtinStatus);
+    return _openBuiltin(context, uri, title, userAgent, builtinStatus);
   }
 
   Future<PluginActionResult> _invokeProvider(
@@ -261,6 +272,7 @@ final class BrowserOpenHandler
     PluginInvocationContext context,
     Uri uri,
     String title,
+    String? userAgent,
     BrowserRuntimeStatus? detectedStatus,
   ) async {
     final windowLauncher = launcher ?? BrowserWindowLaunch.launcher;
@@ -293,6 +305,7 @@ final class BrowserOpenHandler
           title: title,
           profileDirectory: profileDirectory,
           runtime: status,
+          userAgent: userAgent,
         ),
       );
     } catch (error) {

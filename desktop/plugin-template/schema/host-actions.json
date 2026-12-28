@@ -1647,6 +1647,10 @@
           "title": {
             "type": "string",
             "description": "窗口标题；省略时使用页面标题"
+          },
+          "userAgent": {
+            "type": "string",
+            "description": "本次会话的初始 User-Agent；省略时使用引擎默认值"
           }
         },
         "required": [

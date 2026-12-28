@@ -360,6 +360,7 @@ void main() {
 
       final result = await handler.invoke(context, <String, Object?>{
         'url': 'https://example.com/page',
+        'userAgent': 'CustomUA/1.0',
       });
       expect(result.ok, isTrue);
       expect(result.state['opened'], isTrue);
@@ -369,6 +370,7 @@ void main() {
       expect(spec.pluginId, 'com.dobuilder.demo');
       expect(spec.url.toString(), 'https://example.com/page');
       expect(spec.title, 'example.com');
+      expect(spec.userAgent, 'CustomUA/1.0');
       expect(
         spec.profileDirectory,
         '${temp.path}${Platform.pathSeparator}browser-profiles'

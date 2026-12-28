@@ -161,11 +161,15 @@ final class BrowserSessionSpec {
     required this.title,
     required this.profileDirectory,
     required this.runtime,
+    this.userAgent,
   });
 
   final String pluginId;
   final Uri url;
   final String title;
+
+  /// 打开窗口时使用的初始 User-Agent；为空时沿用引擎默认值。
+  final String? userAgent;
 
   /// 按插件隔离的 WebView 资料目录（Windows WebView2 的 userDataFolder）。
   final String profileDirectory;
