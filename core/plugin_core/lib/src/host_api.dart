@@ -1112,10 +1112,15 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
         '读取或清空内置浏览器捕获到的网络请求记录：Windows/macOS 通过页面内 fetch / XHR '
         '钩子记录 URL、方法、请求头、请求体、状态码与响应体（截断保存）；'
         'Windows 另包含原生请求回调的 URL、方法、请求头与跳转信息。',
-    properties: <String, Object?>{'op': _str('操作：list（默认）/ clear')},
+    properties: <String, Object?>{
+      'op': _str('操作：list（默认）/ clear'),
+      'urlContains': _str('list 时按 URL 子串过滤（不区分大小写）'),
+      'method': _str('list 时按请求方法过滤（如 GET / POST）'),
+    },
     returns: <String, String>{
       'state.supported': '当前平台是否支持请求捕获',
-      'state.count': 'list 时的记录条数',
+      'state.count': 'list 时过滤后的记录条数',
+      'state.totalCount': 'list 时的记录总条数',
       'state.entries': 'list 时的请求记录列表',
       'state.cleared': 'clear 时是否已清空',
     },

@@ -1012,11 +1012,21 @@ final class BrowserNetworkHandler implements PluginActionHandler {
           code: 'invalid_params',
         );
       }
-      final entries = await session.networkEntries();
+      final allEntries = await session.networkEntries();
+      final urlContains = _stringParam(params, 'urlContains').toLowerCase();
+      final methodFilter = _stringParam(params, 'method').toUpperCase();
+      final entries = <BrowserNetworkEntry>[
+        for (final entry in allEntries)
+          if ((urlContains.isEmpty ||
+                  entry.url.toLowerCase().contains(urlContains)) &&
+              (methodFilter.isEmpty || entry.method == methodFilter))
+            entry,
+      ];
       return PluginActionResult(
         state: <String, Object?>{
           'supported': session.networkCaptureSupported,
           'count': entries.length,
+          'totalCount': allEntries.length,
           'entries': <Object?>[for (final entry in entries) entry.toState()],
         },
       );

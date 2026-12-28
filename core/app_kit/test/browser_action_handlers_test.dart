@@ -620,6 +620,27 @@ void main() {
       final first = entries.single! as Map<String, Object?>;
       expect(first['url'], 'https://example.com/api');
       expect(first['method'], 'POST');
+      session.network.add(
+        BrowserNetworkEntry(
+          url: 'https://example.com/image.png',
+          method: 'GET',
+          headers: const <String, String>{},
+          isForMainFrame: false,
+          isRedirect: false,
+          timestampMs: 2,
+        ),
+      );
+      final filtered = await handler.invoke(context, <String, Object?>{
+        'urlContains': '/API',
+        'method': 'post',
+      });
+      expect(filtered.state['count'], 1);
+      expect(filtered.state['totalCount'], 2);
+      final filteredEntries = filtered.state['entries']! as List<Object?>;
+      expect(
+        (filteredEntries.single! as Map<String, Object?>)['url'],
+        'https://example.com/api',
+      );
       final cleared = await handler.invoke(context, <String, Object?>{
         'op': 'clear',
       });

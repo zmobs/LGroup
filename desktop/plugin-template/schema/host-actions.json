@@ -2024,13 +2024,22 @@
           "op": {
             "type": "string",
             "description": "操作：list（默认）/ clear"
+          },
+          "urlContains": {
+            "type": "string",
+            "description": "list 时按 URL 子串过滤（不区分大小写）"
+          },
+          "method": {
+            "type": "string",
+            "description": "list 时按请求方法过滤（如 GET / POST）"
           }
         },
         "additionalProperties": true
       },
       "returns": {
         "state.supported": "当前平台是否支持请求捕获",
-        "state.count": "list 时的记录条数",
+        "state.count": "list 时过滤后的记录条数",
+        "state.totalCount": "list 时的记录总条数",
         "state.entries": "list 时的请求记录列表",
         "state.cleared": "clear 时是否已清空"
       },

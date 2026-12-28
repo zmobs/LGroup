@@ -375,6 +375,8 @@ export interface PluginHostActionParams {
   "browser.cef.install": Record<string, unknown>;
   "browser.network": {
     op?: string;
+    urlContains?: string;
+    method?: string;
   };
   "browser.screenshot": {
     selector?: string;
