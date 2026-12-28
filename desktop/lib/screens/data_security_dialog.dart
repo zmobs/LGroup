@@ -14,6 +14,7 @@ import 'package:lgroup_app_kit/data/app_config.dart';
 import 'package:lgroup_app_kit/data/app_paths.dart';
 import 'package:lgroup_app_kit/models/vault_basis.dart';
 import 'package:lgroup_app_kit/models/backup_models.dart';
+import 'package:lgroup_app_kit/services/backup/backup_provider.dart';
 import 'package:lgroup_app_kit/services/backup/backup_provider_config.dart';
 import 'package:lgroup_app_kit/services/backup/restore_service.dart';
 import 'package:lgroup_app_kit/services/vault/vault_folder_service.dart';
@@ -70,12 +71,14 @@ class DataSecurityDialog extends StatefulWidget {
 class _DataSecurityDialogState extends State<DataSecurityDialog> {
   bool _changingDirectory = false;
   bool _restoring = false;
+  late final BackupProviderRegistry _restoreRegistry;
 
   bool get _busy => _changingDirectory || _restoring;
 
   @override
   void initState() {
     super.initState();
+    _restoreRegistry = BackupRestoreService.createDefaultRegistry();
     widget.vaultFolderService?.addListener(_onVaultChanged);
   }
 
@@ -296,12 +299,129 @@ class _DataSecurityDialogState extends State<DataSecurityDialog> {
       return;
     }
 
-    final service = BackupRestoreService(providerConfig: providerConfig);
+    final destination = BackupDestinationConfig(
+      id: BackupConfig.baiduDestinationId,
+      kind: BackupDestinationKind(providerConfig.type),
+      enabled: true,
+      config: {
+        'appKey': providerConfig.appKey,
+        'appName': providerConfig.appName,
+      },
+      secrets: {'appSecret': providerConfig.appSecret},
+    );
+    final config = BackupConfig(destinations: [destination]);
+    final service = BackupRestoreService.forDestination(
+      destination: destination,
+      config: config,
+      registry: _restoreRegistry,
+    );
     await _runRestore(
       service: service,
       password: password,
       sourceLabel: '云端备份',
-      load: () => service.restoreLatest(
+      load: () => service.restorePreset(
+        masterPassword: password,
+        requestCode: _promptAuthorizationCode,
+        databaseMissingMessage: '云端还没有密码库备份',
+      ),
+    );
+  }
+
+  /// 从注册表中的其他供应商恢复备份。
+  Future<void> _restoreFromCustomProvider(
+    BackupProviderDescriptor descriptor,
+  ) async {
+    if (_busy) {
+      return;
+    }
+    if (!await _ensureEmptyDataDirectory()) {
+      return;
+    }
+    final password = await _askBackupPassword('从${descriptor.displayName}恢复');
+    if (password == null || !mounted) {
+      return;
+    }
+
+    final controllers = <String, TextEditingController>{
+      for (final field in descriptor.fields) field.key: TextEditingController(),
+    };
+    final submitted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('从${descriptor.displayName}恢复'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final field in descriptor.fields)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: TextField(
+                    controller: controllers[field.key],
+                    obscureText: field.secret,
+                    decoration: InputDecoration(
+                      labelText: field.label,
+                      hintText: field.hint.isEmpty ? null : field.hint,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('继续'),
+          ),
+        ],
+      ),
+    );
+    final values = <String, String>{
+      for (final entry in controllers.entries)
+        entry.key: entry.value.text.trim(),
+    };
+    for (final controller in controllers.values) {
+      controller.dispose();
+    }
+    if (submitted != true || !mounted) {
+      return;
+    }
+    final config = <String, Object?>{};
+    final secrets = <String, Object?>{};
+    for (final field in descriptor.fields) {
+      final value = values[field.key] ?? '';
+      if (field.required && value.isEmpty) {
+        context.showAppError('请填写${field.label}');
+        return;
+      }
+      if (field.secret) {
+        secrets[field.key] = value;
+      } else {
+        config[field.key] = value;
+      }
+    }
+    final destination = BackupDestinationConfig(
+      id: '${descriptor.kind}-restore-${DateTime.now().microsecondsSinceEpoch}',
+      kind: BackupDestinationKind(descriptor.kind),
+      enabled: true,
+      config: config,
+      secrets: secrets,
+    );
+    final backupConfig = BackupConfig(destinations: [destination]);
+    final service = BackupRestoreService.forDestination(
+      destination: destination,
+      config: backupConfig,
+      registry: _restoreRegistry,
+    );
+    await _runRestore(
+      service: service,
+      password: password,
+      sourceLabel: '${descriptor.displayName}备份',
+      load: () => service.restorePreset(
         masterPassword: password,
         requestCode: _promptAuthorizationCode,
       ),
@@ -355,12 +475,26 @@ class _DataSecurityDialogState extends State<DataSecurityDialog> {
       return;
     }
 
-    final service = BackupRestoreService.localDirectory(directory);
+    final destination = BackupDestinationConfig(
+      id: 'local-restore-${DateTime.now().microsecondsSinceEpoch}',
+      kind: BackupDestinationKind.local,
+      enabled: true,
+      config: {'path': directory},
+    );
+    final backupConfig = BackupConfig(destinations: [destination]);
+    final service = BackupRestoreService.forDestination(
+      destination: destination,
+      config: backupConfig,
+      registry: _restoreRegistry,
+    );
     await _runRestore(
       service: service,
       password: password,
       sourceLabel: '本地备份',
-      load: () => service.restoreLatestFromLocal(masterPassword: password),
+      load: () => service.restorePreset(
+        masterPassword: password,
+        databaseMissingMessage: '该目录中还没有密码库备份',
+      ),
     );
   }
 
@@ -715,6 +849,41 @@ class _DataSecurityDialogState extends State<DataSecurityDialog> {
                     ),
                   ),
                 ],
+              ),
+              Builder(
+                builder: (context) {
+                  final extra = [
+                    for (final descriptor in _restoreRegistry.descriptors)
+                      if (descriptor.kind != BackupDestinationKind.local.id &&
+                          descriptor.kind != BackupConfig.baiduDestinationId)
+                        descriptor,
+                  ];
+                  if (extra.isEmpty) {
+                    return const SizedBox.shrink();
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
+                      children: [
+                        for (final descriptor in extra)
+                          OutlinedButton.icon(
+                            onPressed: _busy
+                                ? null
+                                : () => unawaited(
+                                    _restoreFromCustomProvider(descriptor),
+                                  ),
+                            icon: const Icon(
+                              Icons.cloud_download_outlined,
+                              size: 18,
+                            ),
+                            label: Text('从${descriptor.displayName}恢复'),
+                          ),
+                      ],
+                    ),
+                  );
+                },
               ),
             ],
           ),

@@ -15,9 +15,9 @@ import 'backup_paths.dart';
 import 'backup_provider.dart';
 import 'backup_provider_config.dart';
 import 'backup_service.dart';
-import 'baidu_drive_client.dart';
 import 'baidu_oauth.dart';
-import 'local_directory_provider.dart';
+import 'baidu_provider_driver.dart';
+import 'local_provider_driver.dart';
 import '../vault/vault_folder_cipher.dart';
 
 class RestoreSession {
@@ -479,101 +479,144 @@ class RestoreSession {
   }
 }
 
+/// 基于备份供应商注册表执行恢复。
+///
+/// 百度网盘、本地目录以及后续新增的供应商都通过同一个入口恢复；
+/// 具体授权连接与传输实现由对应 `BackupProviderDriver` 提供。
 class BackupRestoreService {
   factory BackupRestoreService({
     required BackupProviderConfig providerConfig,
     http.Client? httpClient,
     BaiduOAuth? oauth,
+    BackupProviderRegistry? registry,
   }) {
     final client = httpClient ?? http.Client();
+    final effectiveRegistry =
+        registry ??
+        BackupProviderRegistry([
+          BaiduProviderDriver(
+            httpClient: client,
+            oauth: oauth ?? BaiduOAuth(client: client),
+          ),
+          LocalDirectoryProviderDriver(),
+        ]);
     return BackupRestoreService._(
-      providerConfig,
-      client,
-      oauth ?? BaiduOAuth(client: client),
-      httpClient == null,
+      registry: effectiveRegistry,
+      client: client,
+      ownsClient: httpClient == null,
+      providerConfig: providerConfig,
     );
   }
 
-  factory BackupRestoreService.localDirectory(String directoryPath) {
-    return BackupRestoreService._local(directoryPath);
+  factory BackupRestoreService.localDirectory(
+    String directoryPath, {
+    BackupProviderRegistry? registry,
+  }) {
+    return BackupRestoreService._(
+      registry: registry ?? createDefaultRegistry(),
+      ownsClient: false,
+      localPath: directoryPath,
+    );
   }
 
-  BackupRestoreService._(
-    this._providerConfig,
-    this._client,
-    this._oauth,
-    this._ownsClient,
-  ) : _localPath = null;
+  /// 构造内置供应商（百度网盘 + 本地目录）的恢复注册表。
+  static BackupProviderRegistry createDefaultRegistry({
+    http.Client? httpClient,
+    BaiduOAuth? oauth,
+  }) {
+    final client = httpClient ?? http.Client();
+    return BackupProviderRegistry([
+      BaiduProviderDriver(
+        httpClient: client,
+        oauth: oauth ?? BaiduOAuth(client: client),
+      ),
+      LocalDirectoryProviderDriver(),
+    ]);
+  }
 
-  BackupRestoreService._local(String directoryPath)
-    : _providerConfig = null,
-      _client = null,
-      _oauth = null,
-      _ownsClient = false,
-      _localPath = directoryPath;
+  /// 从任意已注册供应商的备份位置恢复。
+  factory BackupRestoreService.forDestination({
+    required BackupDestinationConfig destination,
+    BackupConfig? config,
+    BackupProviderRegistry? registry,
+    http.Client? httpClient,
+    BaiduOAuth? oauth,
+  }) {
+    final client = httpClient ?? http.Client();
+    final effectiveRegistry =
+        registry ??
+        BackupProviderRegistry([
+          BaiduProviderDriver(
+            httpClient: client,
+            oauth: oauth ?? BaiduOAuth(client: client),
+          ),
+          LocalDirectoryProviderDriver(),
+        ]);
+    return BackupRestoreService._(
+      registry: effectiveRegistry,
+      client: client,
+      ownsClient: httpClient == null,
+      destination: destination,
+      config: config,
+    );
+  }
 
-  final BackupProviderConfig? _providerConfig;
+  BackupRestoreService._({
+    required BackupProviderRegistry registry,
+    http.Client? client,
+    required bool ownsClient,
+    BackupProviderConfig? providerConfig,
+    String? localPath,
+    BackupDestinationConfig? destination,
+    BackupConfig? config,
+  }) : _registry = registry,
+       _client = client,
+       _ownsClient = ownsClient,
+       _providerConfig = providerConfig,
+       _localPath = localPath,
+       _destination = destination,
+       _config = config;
+
+  final BackupProviderRegistry _registry;
   final http.Client? _client;
-  final BaiduOAuth? _oauth;
   final bool _ownsClient;
+  final BackupProviderConfig? _providerConfig;
   final String? _localPath;
+  final BackupDestinationConfig? _destination;
+  final BackupConfig? _config;
 
+  /// 当前恢复服务使用的供应商注册表。
+  BackupProviderRegistry get registry => _registry;
+
+  /// 兼容旧入口：按百度网盘的授权流程恢复最近一次云端备份。
   Future<RestoreSession> restoreLatest({
     required String masterPassword,
     required AuthorizationCodePrompt requestCode,
   }) async {
     final providerConfig = _providerConfig;
-    final oauth = _oauth;
-    final client = _client;
-    if (providerConfig == null || oauth == null || client == null) {
+    if (providerConfig == null) {
       throw const BackupException('百度网盘授权信息缺失');
     }
-
-    var config = BackupConfig(
-      baiduEnabled: true,
-      appKey: providerConfig.appKey,
-      appSecret: providerConfig.appSecret,
-      appName: providerConfig.appName,
-    );
-
-    final tokens = await oauth.authorize(config, requestCode: requestCode);
-    if (tokens == null) {
-      throw const BackupException('已取消授权');
-    }
-    config = config.copyWith(
-      accessToken: tokens.accessToken,
-      refreshToken: tokens.refreshToken,
-      expiresAt: tokens.expiresAt,
-    );
-
-    final provider = BaiduDriveClient(
-      config: config,
-      oauth: oauth,
-      onConfigChanged: (updated) async {
-        config = updated;
+    final destination = BackupDestinationConfig(
+      id: BackupService.baiduDestinationId,
+      kind: BackupDestinationKind(providerConfig.type),
+      enabled: true,
+      config: {
+        'appKey': providerConfig.appKey,
+        ...{'appName': providerConfig.appName},
       },
-      client: client,
+      secrets: {'appSecret': providerConfig.appSecret},
     );
-
-    try {
-      final userName = await provider.fetchUserName();
-      if (userName != null && userName.isNotEmpty) {
-        config = config.copyWith(userName: userName);
-      }
-    } catch (_) {
-      // 用户名仅用于展示，不影响恢复。
-    }
-
-    return _buildSession(
-      provider: provider,
-      config: config,
-      destinationId: BackupService.baiduDestinationId,
-      databaseMissingMessage: '云端还没有密码库备份',
+    return restoreDestination(
+      destination: destination,
+      config: BackupConfig(destinations: [destination]),
       masterPassword: masterPassword,
+      requestCode: requestCode,
+      databaseMissingMessage: '云端还没有密码库备份',
     );
   }
 
-  /// 从用户选择的本地备份目录恢复。
+  /// 兼容旧入口：从用户选择的本地备份目录恢复。
   Future<RestoreSession> restoreLatestFromLocal({
     required String masterPassword,
   }) async {
@@ -581,21 +624,102 @@ class BackupRestoreService {
     if (path == null || path.trim().isEmpty) {
       throw const BackupException('请选择本地备份目录');
     }
-    final provider = LocalDirectoryBackupProvider(path);
     final destinationId =
         'local-restore-${DateTime.now().microsecondsSinceEpoch}';
-    final config = BackupConfig(
-      localTargets: [
-        LocalBackupTarget(id: destinationId, path: provider.remoteRoot),
-      ],
+    final destination = BackupDestinationConfig(
+      id: destinationId,
+      kind: BackupDestinationKind.local,
+      enabled: true,
+      config: {'path': path},
+    );
+    return restoreDestination(
+      destination: destination,
+      config: BackupConfig(destinations: [destination]),
+      masterPassword: masterPassword,
+      databaseMissingMessage: '该目录中还没有密码库备份',
+    );
+  }
+
+  /// 通用恢复入口：从指定备份位置读取最近一次备份。
+  ///
+  /// 需要授权的供应商会先通过自身的 `BackupProviderDriver.connect`
+  /// 完成连接，再创建 provider 列举并下载备份内容。
+  Future<RestoreSession> restoreDestination({
+    required BackupDestinationConfig destination,
+    required BackupConfig config,
+    required String masterPassword,
+    BackupAuthorizationPrompt? requestCode,
+    String? databaseMissingMessage,
+  }) async {
+    final driver = _registry.driverForDestination(destination);
+    if (driver == null) {
+      throw BackupException('不支持的备份位置类型：${destination.kind.id}');
+    }
+    var currentConfig = config.destinationById(destination.id) == null
+        ? config.withDestination(destination)
+        : config.withDestination(destination.copyWith(enabled: true));
+    var currentDestination =
+        currentConfig.destinationById(destination.id) ?? destination;
+
+    if (driver.descriptor.requiresConnect) {
+      if (requestCode == null) {
+        throw const BackupException('缺少授权回调');
+      }
+      await driver.connect(
+        BackupProviderContext(
+          destination: currentDestination,
+          config: currentConfig,
+          requestCode: requestCode,
+          onConfigChanged: (updated) async {
+            currentConfig = updated;
+          },
+        ),
+      );
+      currentDestination =
+          currentConfig.destinationById(destination.id) ?? currentDestination;
+      if (!driver.isConnected(currentDestination)) {
+        throw const BackupException('已取消授权');
+      }
+    } else if (!driver.isConfigured(currentDestination)) {
+      throw BackupException('${driver.descriptor.displayName}尚未配置');
+    }
+
+    final provider = driver.create(
+      BackupProviderContext(
+        destination: currentDestination,
+        config: currentConfig,
+        onConfigChanged: (updated) async {
+          currentConfig = updated;
+        },
+      ),
     );
 
     return _buildSession(
       provider: provider,
-      config: config,
-      destinationId: destinationId,
-      databaseMissingMessage: '该目录中还没有密码库备份',
+      config: currentConfig,
+      destinationId: destination.id,
+      databaseMissingMessage:
+          databaseMissingMessage ?? '${driver.descriptor.displayName}中还没有密码库备份',
       masterPassword: masterPassword,
+    );
+  }
+
+  /// 使用预置的供应商目标执行恢复（供扩展场景使用）。
+  Future<RestoreSession> restorePreset({
+    required String masterPassword,
+    BackupAuthorizationPrompt? requestCode,
+    String? databaseMissingMessage,
+  }) {
+    final destination = _destination;
+    if (destination == null) {
+      throw const BackupException('未指定备份位置');
+    }
+    return restoreDestination(
+      destination: destination,
+      config: _config ?? BackupConfig(destinations: [destination]),
+      masterPassword: masterPassword,
+      requestCode: requestCode,
+      databaseMissingMessage: databaseMissingMessage,
     );
   }
 

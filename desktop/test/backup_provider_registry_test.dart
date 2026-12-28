@@ -1,9 +1,11 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:lgroup_app_kit/data/backup_store.dart';
 import 'package:lgroup_app_kit/models/backup_models.dart';
 import 'package:lgroup_app_kit/services/backup/backup_provider.dart';
 import 'package:lgroup_app_kit/services/backup/backup_service.dart';
+import 'package:lgroup_app_kit/services/backup/restore_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -103,5 +105,38 @@ void main() {
     final reloaded = await store.loadConfig();
     expect(reloaded.destinationById('cos-1')?.field('secretKey'), 's');
     expect(reloaded.baiduEnabled, isFalse);
+  });
+
+  test('恢复流程同样通过供应商注册表接入第三方备份源', () async {
+    final provider = FakeBackupProvider();
+    provider.files['${provider.root}/db/do_builder.db'] = Uint8List.fromList([
+      1,
+      2,
+      3,
+    ]);
+    provider.files['${provider.root}/diary/2026-10-29.md.dbb'] =
+        Uint8List.fromList([4, 5, 6]);
+
+    final registry = BackupProviderRegistry([_CosDriver(provider)]);
+    final destination = const BackupDestinationConfig(
+      id: 'cos-restore',
+      kind: BackupDestinationKind('tencent_cos'),
+      enabled: true,
+      config: {'bucket': 'demo-bucket'},
+      secrets: {'secretKey': 'secret'},
+    );
+    final service = BackupRestoreService.forDestination(
+      destination: destination,
+      config: BackupConfig(destinations: [destination]),
+      registry: registry,
+    );
+    addTearDown(service.dispose);
+
+    final session = await service.restorePreset(masterPassword: 'password');
+
+    expect(session.destinationId, 'cos-restore');
+    expect(session.diaryCount, 1);
+    expect(session.databaseFile.path, '${provider.root}/db/do_builder.db');
+    expect(session.config.destinationById('cos-restore'), isNotNull);
   });
 }
