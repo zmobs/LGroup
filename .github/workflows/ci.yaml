@@ -48,12 +48,14 @@ jobs:
       # 插件执行引擎在私有仓库 lg-plugin-engine；app_kit / desktop 通过相对路径
       # ../../../lg-plugin-engine 引用，这里检出后挂到工作区父目录的同名路径。
       # 配置仓库 Variables.DOBUILDER_ENGINE_REPO 与 Secrets.DOBUILDER_ENGINE_TOKEN。
-      - name: Checkout plugin engine (private)
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ vars.DOBUILDER_ENGINE_REPO }}
-          token: ${{ secrets.DOBUILDER_ENGINE_TOKEN }}
-          path: .engine-src
+      - name: Checkout plugin engine (private, Gitee)
+        shell: pwsh
+        env:
+          ENGINE_REPO: ${{ vars.DOBUILDER_ENGINE_REPO }}
+          ENGINE_TOKEN: ${{ secrets.DOBUILDER_ENGINE_TOKEN }}
+        run: |
+          $owner = $env:ENGINE_REPO.Split('/')[0]
+          git clone "https://${owner}:$($env:ENGINE_TOKEN)@gitee.com/$env:ENGINE_REPO.git" .engine-src
 
       - name: Link plugin engine workspace path
         shell: pwsh
@@ -133,12 +135,13 @@ jobs:
       - uses: actions/checkout@v4
 
       # 私有插件执行引擎：检出后挂到工作区父目录，匹配 pubspec 的 ../../../lg-plugin-engine。
-      - name: Checkout plugin engine (private)
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ vars.DOBUILDER_ENGINE_REPO }}
-          token: ${{ secrets.DOBUILDER_ENGINE_TOKEN }}
-          path: .engine-src
+      - name: Checkout plugin engine (private, Gitee)
+        env:
+          ENGINE_REPO: ${{ vars.DOBUILDER_ENGINE_REPO }}
+          ENGINE_TOKEN: ${{ secrets.DOBUILDER_ENGINE_TOKEN }}
+        run: |
+          owner="${ENGINE_REPO%%/*}"
+          git clone "https://${owner}:${ENGINE_TOKEN}@gitee.com/${ENGINE_REPO}.git" .engine-src
 
       - name: Link plugin engine workspace path
         run: ln -sfn "$GITHUB_WORKSPACE/.engine-src" "$GITHUB_WORKSPACE/../lg-plugin-engine"

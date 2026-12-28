@@ -103,12 +103,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Checkout plugin engine (private)
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ vars.DOBUILDER_ENGINE_REPO }}
-          token: ${{ secrets.DOBUILDER_ENGINE_TOKEN }}
-          path: .engine-src
+      - name: Checkout plugin engine (private, Gitee)
+        env:
+          ENGINE_REPO: ${{ vars.DOBUILDER_ENGINE_REPO }}
+          ENGINE_TOKEN: ${{ secrets.DOBUILDER_ENGINE_TOKEN }}
+        run: |
+          owner="${ENGINE_REPO%%/*}"
+          git clone "https://${owner}:${ENGINE_TOKEN}@gitee.com/${ENGINE_REPO}.git" .engine-src
 
       - name: Link plugin engine workspace path
         run: ln -sfn "$GITHUB_WORKSPACE/.engine-src" "$GITHUB_WORKSPACE/../lg-plugin-engine"
@@ -225,12 +226,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Checkout plugin engine (private)
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ vars.DOBUILDER_ENGINE_REPO }}
-          token: ${{ secrets.DOBUILDER_ENGINE_TOKEN }}
-          path: .engine-src
+      - name: Checkout plugin engine (private, Gitee)
+        env:
+          ENGINE_REPO: ${{ vars.DOBUILDER_ENGINE_REPO }}
+          ENGINE_TOKEN: ${{ secrets.DOBUILDER_ENGINE_TOKEN }}
+        run: |
+          owner="${ENGINE_REPO%%/*}"
+          git clone "https://${owner}:${ENGINE_TOKEN}@gitee.com/${ENGINE_REPO}.git" .engine-src
 
       - name: Link plugin engine workspace path
         run: ln -sfn "$GITHUB_WORKSPACE/.engine-src" "$GITHUB_WORKSPACE/../lg-plugin-engine"
