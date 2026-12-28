@@ -8,6 +8,7 @@ import 'package:lgroup_app_kit/core/app_feedback.dart';
 import 'package:lgroup_app_kit/core/app_logger.dart';
 import 'package:lgroup_app_kit/core/backup_status.dart';
 import 'package:lgroup_app_kit/models/backup_models.dart';
+import 'package:lgroup_app_kit/services/backup/backup_provider.dart';
 import 'package:lgroup_app_kit/services/backup/backup_service.dart';
 import 'package:lgroup_app_kit/widgets/authorization_code_dialog.dart';
 import 'package:lgroup_app_kit/widgets/backup_destination_tile.dart';
@@ -154,11 +155,12 @@ class _BackupPageState extends State<BackupPage> {
     }
   }
 
-  Future<void> _connect() async {
+  Future<void> _connect(BackupDestinationSnapshot destination) async {
     if (_busy) {
       return;
     }
-    if (!_service.hasBuiltInProvider) {
+    final isBaidu = destination.kind == BackupDestinationKind.baidu;
+    if (isBaidu && !_service.hasBuiltInProvider) {
       final saved = await _save();
       if (!saved || !mounted) {
         return;
@@ -166,7 +168,8 @@ class _BackupPageState extends State<BackupPage> {
     }
 
     setState(() => _authorizing = true);
-    final connected = await _service.connect(
+    final connected = await _service.connectDestination(
+      destination.id,
       requestCode: _promptAuthorizationCode,
     );
     if (!mounted) {
@@ -180,8 +183,11 @@ class _BackupPageState extends State<BackupPage> {
         error != null && error.isNotEmpty ? error : snapshot.message ?? '授权未完成',
       );
     } else {
-      _showMessage('百度网盘连接成功');
-      unawaited(_service.refreshQuota());
+      _showMessage('${destination.name}连接成功');
+      final descriptor = _service.driverFor(destination.kind.id)?.descriptor;
+      if (descriptor?.supportsQuota == true) {
+        unawaited(_service.refreshQuota());
+      }
     }
   }
 
@@ -221,19 +227,21 @@ class _BackupPageState extends State<BackupPage> {
     );
   }
 
-  Future<void> _disconnect() async {
+  Future<void> _disconnectDestination(
+    BackupDestinationSnapshot destination,
+  ) async {
     final confirmed = await showAppConfirm(
       context,
-      title: '断开百度网盘？',
-      message: '断开后需要重新授权才能继续云端备份，本地数据与云端文件都不会被删除。',
+      title: '断开${destination.name}？',
+      message: '断开后需要重新授权才能继续备份，本地数据与远端文件都不会被删除。',
       actionLabel: '断开',
     );
     if (!confirmed) {
       return;
     }
-    await _service.disconnect();
+    await _service.disconnectDestination(destination.id);
     if (mounted) {
-      _showMessage('已断开百度网盘');
+      _showMessage('已断开${destination.name}');
     }
   }
 
@@ -355,9 +363,7 @@ class _BackupPageState extends State<BackupPage> {
   Widget _buildCloudCard(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final destinations = _service.destinations;
-    final localCount = destinations
-        .where((item) => item.kind == BackupDestinationKind.local)
-        .length;
+    final localCount = destinations.where((item) => item.kind.isLocal).length;
 
     return BackupPanel(
       child: Column(
@@ -366,7 +372,7 @@ class _BackupPageState extends State<BackupPage> {
           BackupSectionTitle(
             icon: Icons.devices_other_rounded,
             title: '备份位置',
-            subtitle: '可以同时启用百度网盘和任意数量的本地目录，也可以只启用其中一个；每次备份会写入全部已启用且可用的位置。',
+            subtitle: '可以同时启用多个备份源（云盘、本地目录等）；每次备份会写入全部已启用且可用的位置。',
           ),
           const SizedBox(height: 16),
           for (var index = 0; index < destinations.length; index++) ...[
@@ -378,7 +384,11 @@ class _BackupPageState extends State<BackupPage> {
               authorizing: _authorizing,
               baiduProviderName: _service.baiduProviderName,
               quotaInfo:
-                  destinations[index].kind == BackupDestinationKind.baidu &&
+                  _service
+                              .driverFor(destinations[index].kind.id)
+                              ?.descriptor
+                              .supportsQuota ==
+                          true &&
                       destinations[index].connected
                   ? BackupQuotaCard(
                       quota: _service.quota,
@@ -411,8 +421,9 @@ class _BackupPageState extends State<BackupPage> {
                   unawaited(_changeLocalTarget(destinations[index])),
               onRemoveDirectory: () =>
                   unawaited(_removeLocalTarget(destinations[index])),
-              onDisconnect: () => unawaited(_disconnect()),
-              onConnect: () => unawaited(_connect()),
+              onDisconnect: () =>
+                  unawaited(_disconnectDestination(destinations[index])),
+              onConnect: () => unawaited(_connect(destinations[index])),
             ),
           ],
           const SizedBox(height: 14),
@@ -432,6 +443,21 @@ class _BackupPageState extends State<BackupPage> {
                     : const Icon(Icons.create_new_folder_outlined, size: 17),
                 label: const Text('添加本地目录'),
               ),
+              for (final descriptor in _service.providerDescriptors)
+                if (descriptor.kind != BackupDestinationKind.local.id &&
+                    descriptor.kind != BackupConfig.baiduDestinationId)
+                  OutlinedButton.icon(
+                    onPressed: _busy
+                        ? null
+                        : () => unawaited(_addGenericProvider(descriptor)),
+                    icon: Icon(
+                      descriptor.iconKey == 'folder'
+                          ? Icons.folder_rounded
+                          : Icons.cloud_rounded,
+                      size: 17,
+                    ),
+                    label: Text('添加${descriptor.displayName}'),
+                  ),
               TextButton.icon(
                 onPressed: _busy ? null : _refreshTrash,
                 icon: const Icon(Icons.refresh_rounded, size: 17),
@@ -449,6 +475,118 @@ class _BackupPageState extends State<BackupPage> {
         ],
       ),
     );
+  }
+
+  /// 按供应商描述符动态渲染配置表单并新增实例。
+  ///
+  /// 新增供应商（如腾讯 COS）只需注册 `BackupProviderDriver`，
+  /// 这里会自动出现对应入口与字段表单。
+  Future<void> _addGenericProvider(BackupProviderDescriptor descriptor) async {
+    final controllers = <String, TextEditingController>{
+      for (final field in descriptor.fields) field.key: TextEditingController(),
+    };
+    final submitted = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('添加${descriptor.displayName}'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (descriptor.description.isNotEmpty) ...[
+                Text(descriptor.description),
+                const SizedBox(height: 12),
+              ],
+              for (final field in descriptor.fields)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: TextField(
+                    controller: controllers[field.key],
+                    obscureText: field.secret,
+                    decoration: InputDecoration(
+                      labelText: field.label,
+                      hintText: field.hint.isEmpty ? null : field.hint,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    final values = <String, String>{
+      for (final entry in controllers.entries)
+        entry.key: entry.value.text.trim(),
+    };
+    for (final controller in controllers.values) {
+      controller.dispose();
+    }
+    if (submitted != true || !mounted) {
+      return;
+    }
+    final config = <String, Object?>{};
+    final secrets = <String, Object?>{};
+    for (final field in descriptor.fields) {
+      final value = values[field.key] ?? '';
+      if (field.required && value.isEmpty) {
+        context.showAppError('请填写${field.label}');
+        return;
+      }
+      if (field.secret) {
+        secrets[field.key] = value;
+      } else {
+        config[field.key] = value;
+      }
+    }
+    try {
+      final destination = await _service.addDestination(
+        kind: descriptor.kind,
+        config: config,
+        secrets: secrets,
+      );
+      if (!mounted) {
+        return;
+      }
+      if (descriptor.requiresConnect) {
+        await _service.connectDestination(
+          destination.id,
+          requestCode: _promptAuthorizationCode,
+        );
+      }
+      if (mounted) {
+        _showMessage('已添加${descriptor.displayName}备份位置');
+      }
+    } on BackupException catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'Backup',
+        '添加${descriptor.displayName}备份位置失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) {
+        context.showAppError(error.message);
+      }
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'Backup',
+        '添加${descriptor.displayName}备份位置失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) {
+        context.showAppError('添加失败：$error');
+      }
+    }
   }
 
   Future<String?> _pickDirectory() async {
@@ -576,11 +714,7 @@ class _BackupPageState extends State<BackupPage> {
     bool enabled,
   ) async {
     try {
-      if (destination.kind == BackupDestinationKind.baidu) {
-        await _service.setBaiduEnabled(enabled);
-      } else {
-        await _service.setLocalTargetEnabled(destination.id, enabled);
-      }
+      await _service.setDestinationEnabled(destination.id, enabled);
     } on BackupException catch (error, stackTrace) {
       AppLogger.instance.error(
         'Backup',

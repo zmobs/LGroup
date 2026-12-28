@@ -19,14 +19,14 @@ String backupDestinationStatusLabel(BackupDestinationSnapshot destination) {
 }
 
 String backupDestinationDescription(BackupDestinationSnapshot destination) {
-  final isLocal = destination.kind == BackupDestinationKind.local;
+  final isLocal = destination.kind.isLocal;
   if (!destination.enabled) {
     return isLocal
         ? '已停用：本地数据变化不会写入这个目录，目录中已有的备份不会删除。'
         : '已停用：不会上传到云端，本地数据不受影响。';
   }
   if (!destination.configured) {
-    return isLocal ? '请先选择一个可写入的目录。' : '填写应用信息后才能启用百度网盘备份。';
+    return isLocal ? '请先选择一个可写入的目录。' : '完成供应商配置后才能启用备份。';
   }
   final lastSyncAt = destination.lastSyncAt;
   final timeText = lastSyncAt == null

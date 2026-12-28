@@ -26,7 +26,7 @@ class BackupStore {
   Future<BackupConfig> loadConfig() async {
     final json = await _readJson(_configFile);
     if (json == null) {
-      return const BackupConfig();
+      return BackupConfig();
     }
     return BackupConfig.fromJson(
       _transformConfig(json, SecretProtector.readOrKeep),
@@ -133,6 +133,37 @@ class BackupStore {
       final baidu = Map<String, Object?>.from(nested.cast<String, Object?>());
       _transformSecrets(baidu, transform);
       result['baidu'] = baidu;
+    }
+    final destinations = result['destinations'];
+    if (destinations is List) {
+      result['destinations'] = [
+        for (final raw in destinations)
+          if (raw is Map)
+            _transformDestination(raw.cast<String, Object?>(), transform)
+          else
+            raw,
+      ];
+    }
+    return result;
+  }
+
+  static Map<String, Object?> _transformDestination(
+    Map<String, Object?> destination,
+    String Function(String) transform,
+  ) {
+    final result = Map<String, Object?>.from(destination);
+    final secrets = result['secrets'];
+    if (secrets is Map) {
+      final transformed = Map<String, Object?>.from(
+        secrets.cast<String, Object?>(),
+      );
+      for (final key in transformed.keys.toList()) {
+        final value = transformed[key];
+        if (value is String) {
+          transformed[key] = transform(value);
+        }
+      }
+      result['secrets'] = transformed;
     }
     return result;
   }

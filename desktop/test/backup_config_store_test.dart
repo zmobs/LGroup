@@ -29,7 +29,7 @@ void main() {
 
   test('round-trips config and state', () async {
     final store = BackupConfigStore.forDataDirectory(temp);
-    store.config = const BackupConfig(
+    store.config = BackupConfig(
       baiduEnabled: true,
       appKey: 'key',
       appSecret: 'secret',

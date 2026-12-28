@@ -40,7 +40,7 @@ class BackupDestinationTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final isLocal = destination.kind == BackupDestinationKind.local;
+    final isLocal = destination.kind.isLocal;
     final color = destination.enabled
         ? _phaseColor(destination.phase, scheme)
         : scheme.onSurfaceVariant;

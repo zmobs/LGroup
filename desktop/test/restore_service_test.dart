@@ -90,7 +90,7 @@ void main() {
     final diaryFiles = await provider.listTree(provider.diaryRoot);
 
     final session = RestoreSession(
-      config: const BackupConfig(
+      config: BackupConfig(
         baiduEnabled: true,
         appKey: 'app-key',
         appSecret: 'app-secret',
@@ -167,7 +167,7 @@ void main() {
     final libraryFiles = await provider.listTree('${provider.root}/library');
 
     final session = RestoreSession(
-      config: const BackupConfig(
+      config: BackupConfig(
         baiduEnabled: true,
         appKey: 'app-key',
         appSecret: 'app-secret',
@@ -230,7 +230,7 @@ void main() {
     );
 
     final session = RestoreSession(
-      config: const BackupConfig(
+      config: BackupConfig(
         baiduEnabled: true,
         appKey: 'app-key',
         appSecret: 'app-secret',
@@ -284,7 +284,7 @@ void main() {
         );
 
     final session = RestoreSession(
-      config: const BackupConfig(),
+      config: BackupConfig(),
       destinationId: 'baidu',
       databaseFile: (await provider.listFiles('${provider.root}/db')).single,
       diaryFiles: await provider.listTree(provider.diaryRoot),
@@ -343,7 +343,7 @@ void main() {
         );
 
     final session = RestoreSession(
-      config: const BackupConfig(),
+      config: BackupConfig(),
       destinationId: 'baidu',
       databaseFile: (await provider.listFiles('${provider.root}/db')).single,
       diaryFiles: await provider.listTree(provider.diaryRoot),
@@ -399,7 +399,7 @@ void main() {
     final diaryFiles = await provider.listTree(provider.diaryRoot);
 
     final session = RestoreSession(
-      config: const BackupConfig(),
+      config: BackupConfig(),
       destinationId: 'baidu',
       databaseFile: databaseFile,
       diaryFiles: diaryFiles,
@@ -451,7 +451,7 @@ void main() {
       final diaryFiles = await provider.listTree(provider.diaryRoot);
 
       final session = RestoreSession(
-        config: const BackupConfig(),
+        config: BackupConfig(),
         destinationId: 'baidu',
         databaseFile: databaseFile,
         diaryFiles: diaryFiles,
@@ -493,7 +493,7 @@ void main() {
     final diaryFiles = await provider.listTree(provider.diaryRoot);
 
     final session = RestoreSession(
-      config: const BackupConfig(),
+      config: BackupConfig(),
       destinationId: 'baidu',
       databaseFile: databaseFile,
       diaryFiles: diaryFiles,
@@ -657,7 +657,7 @@ void main() {
     final databaseFile = (await provider.listFiles('${provider.root}/db'))
         .single;
     final session = RestoreSession(
-      config: const BackupConfig(
+      config: BackupConfig(
         baiduEnabled: true,
         appKey: 'app-key',
         appSecret: 'app-secret',
@@ -711,7 +711,7 @@ void main() {
     final databaseFile = (await provider.listFiles('${provider.root}/db'))
         .single;
     final session = RestoreSession(
-      config: const BackupConfig(
+      config: BackupConfig(
         baiduEnabled: true,
         appKey: 'app-key',
         appSecret: 'app-secret',
@@ -774,7 +774,7 @@ void main() {
         object;
 
     Future<RestoreSession> session() async => RestoreSession(
-      config: const BackupConfig(
+      config: BackupConfig(
         baiduEnabled: true,
         appKey: 'app-key',
         appSecret: 'app-secret',
@@ -871,7 +871,7 @@ void main() {
     final diaryFiles = await provider.listTree(provider.diaryRoot);
 
     final session = RestoreSession(
-      config: const BackupConfig(
+      config: BackupConfig(
         baiduEnabled: true,
         appKey: 'app-key',
         appSecret: 'app-secret',

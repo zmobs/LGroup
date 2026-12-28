@@ -56,6 +56,7 @@ class BackupService extends ChangeNotifier {
     BaiduOAuth? oauth,
     BackupStore? store,
     BackupProvider Function(BackupConfig config)? providerFactory,
+    BackupProviderRegistry? providerRegistry,
     TaskCenterService? taskCenter,
     Future<void> Function()? beforeSync,
   }) {
@@ -71,6 +72,7 @@ class BackupService extends ChangeNotifier {
         oauth: oauth ?? BaiduOAuth(client: client),
         providerFactory: providerFactory,
         ownsClient: httpClient == null,
+        registry: providerRegistry,
       ),
       taskCenter ?? TaskCenterService.instance,
       beforeSync,
@@ -241,30 +243,54 @@ class BackupService extends ChangeNotifier {
     );
   }
 
+  /// 备份供应商注册表（UI 与外部扩展入口）。
+  BackupProviderRegistry get providers => _transport.registry;
+
+  /// 所有已注册备份供应商的能力描述。
+  List<BackupProviderDescriptor> get providerDescriptors =>
+      _transport.registry.descriptors;
+
+  BackupProviderDriver? driverFor(String kind) =>
+      _transport.registry.driverFor(kind);
+
+  /// 动态注册新的备份供应商驱动（扩展点）。
+  void registerProvider(BackupProviderDriver driver) {
+    _transport.registry.register(driver);
+    _notify();
+  }
+
   List<BackupDestinationRef> get _allRefs => [
-    BackupDestinationRef(
-      id: baiduDestinationId,
-      kind: BackupDestinationKind.baidu,
-      name: baiduProviderName,
-      enabled: _config.baiduEnabled,
-      configured: _config.hasBaiduCredentials,
-      connected: _config.isBaiduConnected,
-    ),
-    for (final target in _config.localTargets)
-      BackupDestinationRef(
-        id: target.id,
-        kind: BackupDestinationKind.local,
-        name: _localTargetName(target),
-        enabled: target.enabled,
-        configured: target.path.trim().isNotEmpty,
-        connected: target.path.trim().isNotEmpty,
-        target: target,
-      ),
+    for (final destination in _config.destinations) _refFor(destination),
   ];
 
-  static String _localTargetName(LocalBackupTarget target) {
-    final folder = p.basename(p.normalize(target.path));
-    return folder.isEmpty ? '本地目录' : '本地目录 · $folder';
+  BackupDestinationRef _refFor(BackupDestinationConfig destination) {
+    final driver = _transport.registry.driverForDestination(destination);
+    final isLocal = destination.kind.isLocal;
+    final name = destination.name.isNotEmpty
+        ? destination.name
+        : isLocal
+        ? (driver?.defaultName(destination) ?? '本地目录')
+        : destination.kind == BackupDestinationKind.baidu
+        ? baiduProviderName
+        : (driver?.defaultName(destination) ?? destination.kind.id);
+    return BackupDestinationRef(
+      id: destination.id,
+      kind: destination.kind,
+      name: name,
+      enabled: destination.enabled,
+      configured: driver?.isConfigured(destination) ?? false,
+      connected: driver?.isConnected(destination) ?? false,
+      target: isLocal
+          ? LocalBackupTarget(
+              id: destination.id,
+              path: destination.path ?? '',
+              enabled: destination.enabled,
+              lastSyncAt: destination.lastSyncAt,
+              lastError: destination.lastError,
+            )
+          : null,
+      destination: destination,
+    );
   }
 
   Iterable<BackupDestinationRef> get _enabledRefs =>
@@ -280,12 +306,14 @@ class BackupService extends ChangeNotifier {
   }
 
   BackupDestinationSnapshot _snapshotFor(BackupDestinationRef ref) {
+    final destination = ref.destination;
     final target = ref.target;
     final progress = _progress[ref.id];
     final error =
         _errors[ref.id] ??
-        (ref.isLocal ? target?.lastError : _config.lastError);
-    final lastSyncAt = ref.isLocal ? target?.lastSyncAt : _config.lastSyncAt;
+        destination?.lastError ??
+        (ref.kind == BackupDestinationKind.baidu ? _config.lastError : null);
+    final lastSyncAt = destination?.lastSyncAt ?? target?.lastSyncAt;
 
     final configured = ref.configured;
     final connected = ref.connected;
@@ -313,10 +341,12 @@ class BackupService extends ChangeNotifier {
       configured: configured,
       connected: connected,
       phase: phase,
-      path: ref.isLocal ? target?.path : null,
+      path: ref.kind.isLocal ? (destination?.path ?? target?.path) : null,
       lastSyncAt: lastSyncAt,
       error: error,
-      userName: ref.isLocal ? null : _config.userName,
+      userName: ref.kind == BackupDestinationKind.baidu
+          ? _config.userName
+          : null,
       pending: ref.enabled ? _pendingByDestination[ref.id] ?? 0 : 0,
       uploaded: progress?.uploaded ?? 0,
       pendingUploads: progress?.pending ?? 0,
@@ -429,97 +459,69 @@ class BackupService extends ChangeNotifier {
     if (_config.baiduEnabled == enabled) {
       return;
     }
-    _config = _config.copyWith(baiduEnabled: enabled, lastError: null);
-    _errors.remove(baiduDestinationId);
+    await setDestinationEnabled(baiduDestinationId, enabled);
+  }
+
+  /// 通用新增备份位置：任何已注册供应商都可通过它接入。
+  Future<BackupDestinationConfig> addDestination({
+    required String kind,
+    Map<String, Object?> config = const <String, Object?>{},
+    Map<String, Object?> secrets = const <String, Object?>{},
+    String name = '',
+  }) async {
+    final driver = _transport.registry.driverFor(kind);
+    if (driver == null) {
+      throw BackupException('不支持的备份位置类型：$kind');
+    }
+    final destination = BackupDestinationConfig(
+      id: _newDestinationId(kind),
+      kind: BackupDestinationKind(kind),
+      name: name,
+      enabled: true,
+      config: config,
+      secrets: secrets,
+    );
+    if (!driver.isConfigured(destination)) {
+      throw BackupException('请先完善${driver.descriptor.displayName}配置');
+    }
+    _config = _config.withDestination(destination);
+    await _store.saveConfig();
+    _notify();
+    unawaited(refreshPending());
+    unawaited(refreshTrash());
+    return destination;
+  }
+
+  /// 启用/停用任意备份位置。
+  Future<void> setDestinationEnabled(String id, bool enabled) async {
+    final destination = _config.destinationById(id);
+    if (destination == null) {
+      return;
+    }
+    if (enabled) {
+      final driver = _transport.registry.driverForDestination(destination);
+      if (driver == null || !driver.isConfigured(destination)) {
+        throw BackupException(
+          '请先完善${driver?.descriptor.displayName ?? destination.kind.id}配置',
+        );
+      }
+    }
+    _config = _config.updateDestination(id, enabled: enabled, lastError: null);
+    _errors.remove(id);
     await _store.saveConfig();
     _error = null;
     _message = null;
     _notify();
     unawaited(refreshPending());
-    if (enabled && _config.isBaiduConnected) {
-      unawaited(refreshTrash());
-    } else if (!enabled) {
-      unawaited(refreshTrash());
-    }
-  }
-
-  /// 添加一个本地目录备份位置。
-  Future<LocalBackupTarget> addLocalTarget(String directoryPath) async {
-    final normalized = await _validateLocalPath(directoryPath);
-    if (_config.localTargets.any(
-      (target) => p.equals(p.normalize(target.path), normalized),
-    )) {
-      throw const BackupException('该目录已经作为备份位置');
-    }
-
-    final target = LocalBackupTarget(id: _newLocalTargetId(), path: normalized);
-    _config = _config.copyWith(
-      localTargets: [..._config.localTargets, target],
-      lastError: null,
-    );
-    await _store.saveConfig();
-    _notify();
-    unawaited(refreshPending());
-    unawaited(refreshTrash());
-    return target;
-  }
-
-  /// 更换某个本地备份位置的目录。旧目录中的备份文件不会被删除。
-  Future<void> updateLocalTargetPath(String id, String directoryPath) async {
-    final current = _config.localTargets.where((target) => target.id == id);
-    if (current.isEmpty) {
-      throw const BackupException('备份位置不存在');
-    }
-    final normalized = await _validateLocalPath(directoryPath);
-    if (_config.localTargets.any(
-      (target) =>
-          target.id != id && p.equals(p.normalize(target.path), normalized),
-    )) {
-      throw const BackupException('该目录已经作为备份位置');
-    }
-
-    _replaceLocalTarget(
-      current.first.copyWith(
-        path: normalized,
-        lastSyncAt: null,
-        lastError: null,
-      ),
-    );
-    await _store.saveConfig();
-    await _resetDestinationState(id);
-    _errors.remove(id);
-    _transport.forgetFolders(id);
-    _notify();
-    unawaited(refreshPending());
     unawaited(refreshTrash());
   }
 
-  Future<void> setLocalTargetEnabled(String id, bool enabled) async {
-    final current = _config.localTargets.where((target) => target.id == id);
-    if (current.isEmpty) {
+  /// 移除某个备份位置（不删除已存在的备份文件）。
+  Future<void> removeDestination(String id) async {
+    if (_config.destinationById(id) == null) {
       return;
     }
-    _replaceLocalTarget(
-      current.first.copyWith(enabled: enabled, lastError: null),
-    );
-    _errors.remove(id);
-    await _store.saveConfig();
-    _notify();
-    unawaited(refreshPending());
-    unawaited(refreshTrash());
-  }
-
-  /// 停止管理某个本地目录。目录中的备份文件不会被删除。
-  Future<void> removeLocalTarget(String id) async {
-    if (!_config.localTargets.any((target) => target.id == id)) {
-      return;
-    }
-    _config = _config.copyWith(
-      localTargets: [
-        for (final target in _config.localTargets)
-          if (target.id != id) target,
-      ],
-    );
+    _config = _config.removeDestination(id);
     _state.destinations.remove(id);
     _pendingByDestination.remove(id);
     _errors.remove(id);
@@ -531,66 +533,115 @@ class BackupService extends ChangeNotifier {
     unawaited(refreshTrash());
   }
 
-  Future<bool> connect({required AuthorizationCodePrompt requestCode}) async {
+  /// 添加一个本地目录备份位置。
+  Future<LocalBackupTarget> addLocalTarget(String directoryPath) async {
+    final normalized = await _validateLocalPath(directoryPath);
+    if (_config.localTargets.any(
+      (target) => p.equals(p.normalize(target.path), normalized),
+    )) {
+      throw const BackupException('该目录已经作为备份位置');
+    }
+
+    final destination = await addDestination(
+      kind: BackupDestinationKind.local.id,
+      config: {'path': normalized},
+    );
+    return _config.localTargets.firstWhere(
+      (target) => target.id == destination.id,
+    );
+  }
+
+  /// 更换某个本地备份位置的目录。旧目录中的备份文件不会被删除。
+  Future<void> updateLocalTargetPath(String id, String directoryPath) async {
+    final current = _config.destinationById(id);
+    if (current == null || !current.kind.isLocal) {
+      throw const BackupException('备份位置不存在');
+    }
+    final normalized = await _validateLocalPath(directoryPath);
+    if (_config.localTargets.any(
+      (target) =>
+          target.id != id && p.equals(p.normalize(target.path), normalized),
+    )) {
+      throw const BackupException('该目录已经作为备份位置');
+    }
+
+    _config = _config.updateDestination(
+      id,
+      config: {'path': normalized},
+      lastSyncAt: null,
+      lastError: null,
+    );
+    await _store.saveConfig();
+    await _resetDestinationState(id);
+    _errors.remove(id);
+    _transport.forgetFolders(id);
+    _notify();
+    unawaited(refreshPending());
+    unawaited(refreshTrash());
+  }
+
+  Future<void> setLocalTargetEnabled(String id, bool enabled) =>
+      setDestinationEnabled(id, enabled);
+
+  /// 停止管理某个本地目录。目录中的备份文件不会被删除。
+  Future<void> removeLocalTarget(String id) => removeDestination(id);
+
+  Future<bool> connect({required AuthorizationCodePrompt requestCode}) {
+    return connectDestination(baiduDestinationId, requestCode: requestCode);
+  }
+
+  /// 授权/连接任意需要连接的备份位置。
+  Future<bool> connectDestination(
+    String id, {
+    required BackupAuthorizationPrompt requestCode,
+  }) async {
     if (_connecting || _syncing) {
       return false;
     }
-    if (!_config.hasBaiduCredentials) {
-      _errors[baiduDestinationId] = '请先保存百度网盘应用信息';
+    final destination = _config.destinationById(id);
+    final driver = destination == null
+        ? null
+        : _transport.registry.driverForDestination(destination);
+    if (destination == null || driver == null) {
+      _errors[id] = '备份位置不存在或不支持该类型';
+      _notify();
+      return false;
+    }
+    if (!driver.isConfigured(destination)) {
+      _errors[id] = '请先保存${driver.descriptor.displayName}应用信息';
       _notify();
       return false;
     }
 
     _connecting = true;
     _error = null;
-    _errors.remove(baiduDestinationId);
+    _errors.remove(id);
     _message = '请在浏览器中完成授权，然后粘贴授权码';
     _notify();
 
     try {
-      final tokens = await _transport.oauth.authorize(
-        _config,
-        requestCode: requestCode,
+      await driver.connect(
+        BackupProviderContext(
+          destination: destination,
+          config: _config,
+          onConfigChanged: _handleProviderConfigChanged,
+          requestCode: requestCode,
+        ),
       );
-      if (tokens == null) {
+      final updated = _config.destinationById(id);
+      if (updated == null || !driver.isConnected(updated)) {
         _message = '已取消授权';
         _error = null;
         _notify();
         return false;
       }
-      _config = _config.copyWith(
-        baiduEnabled: true,
-        accessToken: tokens.accessToken,
-        refreshToken: tokens.refreshToken,
-        expiresAt: tokens.expiresAt,
-        lastError: null,
-      );
-      await _store.saveConfig();
-      _transport.forgetFolders(baiduDestinationId);
-      _message = '已连接百度网盘';
+      _transport.forgetFolders(id);
+      _message = '已连接${driver.descriptor.displayName}';
       _notify();
-
-      try {
-        if (_transport.providerFactory == null) {
-          final client = _transport.createBaiduClient(
-            _config,
-            onConfigChanged: _handleProviderConfigChanged,
-          );
-          final userName = await client.fetchUserName();
-          if (userName != null && userName.isNotEmpty) {
-            _config = _config.copyWith(userName: userName);
-            await _store.saveConfig();
-            _notify();
-          }
-        }
-      } catch (_) {
-        // 用户名只用于展示，不影响授权与备份。
-      }
-
       unawaited(refreshTrash());
       return true;
     } catch (error) {
-      _errors[baiduDestinationId] = _describe(error);
+      _errors[id] = _describe(error);
       return false;
     } finally {
       _connecting = false;
@@ -598,23 +649,26 @@ class BackupService extends ChangeNotifier {
     }
   }
 
-  Future<void> disconnect() async {
-    _config = _config.copyWith(
-      baiduEnabled: false,
-      accessToken: null,
-      refreshToken: null,
-      expiresAt: null,
-      userName: null,
-      lastError: null,
-    );
-    await _store.saveConfig();
-    _transport.forgetFolders(baiduDestinationId);
-    _errors.remove(baiduDestinationId);
+  Future<void> disconnect() => disconnectDestination(baiduDestinationId);
+
+  /// 断开任意备份位置连接，并清理只属于该位置的缓存状态。
+  Future<void> disconnectDestination(String id) async {
+    final destination = _config.destinationById(id);
+    if (destination == null) {
+      return;
+    }
+    final driver = _transport.registry.driverForDestination(destination);
+    if (driver != null) {
+      _config = driver.disconnect(_config, destination);
+      await _store.saveConfig();
+    }
+    _transport.forgetFolders(id);
+    _errors.remove(id);
     _error = null;
-    _message = '已断开百度网盘';
+    _message = '已断开${driver?.descriptor.displayName ?? destination.kind.id}';
     _trashEntries = [
       for (final entry in _trashEntries)
-        if (entry.destinationId != baiduDestinationId) entry,
+        if (entry.destinationId != id) entry,
     ];
     _trashCount = _trashEntries.length;
     _dirtyTimer?.cancel();
@@ -625,23 +679,37 @@ class BackupService extends ChangeNotifier {
     _notify();
   }
 
-  /// 查询百度网盘容量。并发调用共享同一次请求。
-  Future<BaiduDriveQuota?> refreshQuota() {
+  BackupDestinationRef? _defaultQuotaRef() {
+    for (final ref in _allRefs) {
+      final driver = _transport.registry.driverFor(ref.kind.id);
+      if (driver != null && driver.descriptor.supportsQuota) {
+        return ref;
+      }
+    }
+    return _refById(baiduDestinationId);
+  }
+
+  /// 查询当前备份位置的容量。并发调用共享同一次请求。
+  Future<BackupQuota?> refreshQuota() {
     final pending = _quotaFuture;
     if (pending != null) {
       return pending;
     }
-    final ref = _refById(baiduDestinationId);
+    final ref = _defaultQuotaRef();
+    final driver = ref == null
+        ? null
+        : _transport.registry.driverFor(ref.kind.id);
     if (ref == null || !ref.configured || !ref.connected) {
       _quota = null;
-      _quotaError = '请先连接百度网盘';
+      final label = driver?.descriptor.displayName ?? '备份位置';
+      _quotaError = '请先连接$label';
       _notify();
-      return Future<BaiduDriveQuota?>.value(null);
+      return Future<BackupQuota?>.value(null);
     }
     return _quotaFuture = _refreshQuota(ref);
   }
 
-  Future<BaiduDriveQuota?> _refreshQuota(BackupDestinationRef ref) async {
+  Future<BackupQuota?> _refreshQuota(BackupDestinationRef ref) async {
     final generation = _quotaGeneration;
     _quotaLoading = true;
     _quotaError = null;
@@ -848,7 +916,10 @@ class BackupService extends ChangeNotifier {
 
         if (!ref.ready) {
           allSuccess = false;
-          progress.message = ref.isLocal ? '备份目录尚未配置' : '百度网盘尚未连接';
+          final driver = _transport.registry.driverFor(ref.kind.id);
+          progress.message = ref.kind.isLocal
+              ? '备份目录尚未配置'
+              : '${driver?.descriptor.displayName ?? ref.kind.id}尚未连接';
           _reportSyncProgress();
           _notify();
           continue;
@@ -1477,40 +1548,21 @@ class BackupService extends ChangeNotifier {
     return normalized;
   }
 
-  void _replaceLocalTarget(LocalBackupTarget updated) {
-    _config = _config.copyWith(
-      localTargets: [
-        for (final target in _config.localTargets)
-          if (target.id == updated.id) updated else target,
-      ],
-    );
-  }
-
-  String _newLocalTargetId() {
-    return 'local-${DateTime.now().microsecondsSinceEpoch}-${_config.localTargets.length}';
+  String _newDestinationId(String kind) {
+    return '$kind-${DateTime.now().microsecondsSinceEpoch}-${_config.destinations.length}';
   }
 
   void _setDestinationLastSync(BackupDestinationRef ref, DateTime time) {
-    if (ref.isLocal) {
-      final target = ref.target;
-      if (target != null) {
-        _replaceLocalTarget(target.copyWith(lastSyncAt: time, lastError: null));
-      }
-    } else {
-      _config = _config.copyWith(lastSyncAt: time, lastError: null);
-    }
+    _config = _config.updateDestination(
+      ref.id,
+      lastSyncAt: time,
+      lastError: null,
+    );
     _errors.remove(ref.id);
   }
 
   void _setDestinationError(BackupDestinationRef ref, String error) {
-    if (ref.isLocal) {
-      final target = ref.target;
-      if (target != null) {
-        _replaceLocalTarget(target.copyWith(lastError: error));
-      }
-    } else {
-      _config = _config.copyWith(lastError: error);
-    }
+    _config = _config.updateDestination(ref.id, lastError: error);
   }
 
   String get _disabledDestinationMessage {

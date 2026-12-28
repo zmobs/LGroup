@@ -65,7 +65,7 @@ Future<_Env> _create(FakeBackupProvider provider) async {
 
   final store = BackupStore(directory);
   await store.saveConfig(
-    const BackupConfig(
+    BackupConfig(
       baiduEnabled: true,
       appKey: 'app-key',
       appSecret: 'app-secret',

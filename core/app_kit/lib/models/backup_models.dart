@@ -65,36 +65,238 @@ class LocalBackupTarget {
   }
 }
 
-class BackupConfig {
-  const BackupConfig({
-    this.baiduEnabled = false,
-    this.localTargets = const [],
-    this.appKey = '',
-    this.appSecret = '',
-    this.appName = '',
-    this.accessToken,
-    this.refreshToken,
-    this.expiresAt,
-    this.userName,
+/// 一个备份位置的通用配置。
+///
+/// 不区分厂商：非敏感字段放 `config`，密钥/令牌放 `secrets`，
+/// 具体字段由 `BackupProviderDescriptor.fields` 描述。
+class BackupDestinationConfig {
+  const BackupDestinationConfig({
+    required this.id,
+    required this.kind,
+    this.name = '',
+    this.enabled = false,
+    this.config = const <String, Object?>{},
+    this.secrets = const <String, Object?>{},
     this.lastSyncAt,
     this.lastError,
   });
 
-  /// 是否启用百度网盘备份。
-  final bool baiduEnabled;
+  final String id;
+  final BackupDestinationKind kind;
 
-  /// 本地目录备份位置，可以同时启用多个。
-  final List<LocalBackupTarget> localTargets;
-
-  final String appKey;
-  final String appSecret;
-  final String appName;
-  final String? accessToken;
-  final String? refreshToken;
-  final DateTime? expiresAt;
-  final String? userName;
+  /// 用户自定义名称；为空时使用供应商默认名。
+  final String name;
+  final bool enabled;
+  final Map<String, Object?> config;
+  final Map<String, Object?> secrets;
   final DateTime? lastSyncAt;
   final String? lastError;
+
+  String? get path {
+    final value = config['path'];
+    return value is String ? value : null;
+  }
+
+  bool get hasPath => (path ?? '').trim().isNotEmpty;
+
+  /// 读取配置字段，优先非敏感区再查敏感区。
+  String field(String key) {
+    final value = config[key] ?? secrets[key];
+    return value is String ? value : '';
+  }
+
+  Object? rawField(String key) => config[key] ?? secrets[key];
+
+  BackupDestinationConfig copyWith({
+    String? name,
+    bool? enabled,
+    Map<String, Object?>? config,
+    Map<String, Object?>? secrets,
+    Object? lastSyncAt = _unset,
+    Object? lastError = _unset,
+  }) {
+    return BackupDestinationConfig(
+      id: id,
+      kind: kind,
+      name: name ?? this.name,
+      enabled: enabled ?? this.enabled,
+      config: config ?? this.config,
+      secrets: secrets ?? this.secrets,
+      lastSyncAt: identical(lastSyncAt, _unset)
+          ? this.lastSyncAt
+          : lastSyncAt as DateTime?,
+      lastError: identical(lastError, _unset)
+          ? this.lastError
+          : lastError as String?,
+    );
+  }
+
+  Map<String, Object?> toJson() {
+    return {
+      'id': id,
+      'kind': kind.id,
+      'name': name,
+      'enabled': enabled,
+      'config': config,
+      'secrets': secrets,
+      'lastSyncAt': lastSyncAt?.millisecondsSinceEpoch,
+      'lastError': lastError,
+    };
+  }
+
+  static BackupDestinationConfig? fromJson(Object? value) {
+    if (value is! Map) {
+      return null;
+    }
+    final map = value.cast<String, Object?>();
+    final id = (map['id'] as String? ?? '').trim();
+    final kind = (map['kind'] as String? ?? '').trim();
+    if (id.isEmpty || kind.isEmpty) {
+      return null;
+    }
+    final rawConfig = map['config'];
+    final rawSecrets = map['secrets'];
+    return BackupDestinationConfig(
+      id: id,
+      kind: BackupDestinationKind(kind),
+      name: (map['name'] as String? ?? '').trim(),
+      enabled: map['enabled'] as bool? ?? false,
+      config: rawConfig is Map
+          ? rawConfig.cast<String, Object?>()
+          : const <String, Object?>{},
+      secrets: rawSecrets is Map
+          ? rawSecrets.cast<String, Object?>()
+          : const <String, Object?>{},
+      lastSyncAt: BackupConfig._dateFromJson(map['lastSyncAt']),
+      lastError: map['lastError'] as String?,
+    );
+  }
+}
+
+class BackupConfig {
+  BackupConfig({
+    List<BackupDestinationConfig>? destinations,
+    bool baiduEnabled = false,
+    List<LocalBackupTarget> localTargets = const [],
+    String appKey = '',
+    String appSecret = '',
+    String appName = '',
+    String? accessToken,
+    String? refreshToken,
+    DateTime? expiresAt,
+    String? userName,
+    DateTime? lastSyncAt,
+    String? lastError,
+  }) : destinations =
+           destinations ??
+           _composeDestinations(
+             baiduEnabled: baiduEnabled,
+             localTargets: localTargets,
+             appKey: appKey,
+             appSecret: appSecret,
+             appName: appName,
+             accessToken: accessToken,
+             refreshToken: refreshToken,
+             expiresAt: expiresAt,
+             userName: userName,
+             lastSyncAt: lastSyncAt,
+             lastError: lastError,
+           );
+
+  /// 所有备份位置（通用配置），默认包含一个未配置的百度网盘位置。
+  final List<BackupDestinationConfig> destinations;
+
+  static const BackupDestinationConfig defaultBaiduDestination =
+      BackupDestinationConfig(
+        id: baiduDestinationId,
+        kind: BackupDestinationKind.baidu,
+        name: '',
+      );
+
+  static const String baiduDestinationId = 'baidu';
+
+  static List<BackupDestinationConfig> _composeDestinations({
+    required bool baiduEnabled,
+    required List<LocalBackupTarget> localTargets,
+    required String appKey,
+    required String appSecret,
+    required String appName,
+    required String? accessToken,
+    required String? refreshToken,
+    required DateTime? expiresAt,
+    required String? userName,
+    required DateTime? lastSyncAt,
+    required String? lastError,
+  }) {
+    return [
+      BackupDestinationConfig(
+        id: baiduDestinationId,
+        kind: BackupDestinationKind.baidu,
+        enabled: baiduEnabled,
+        config: {
+          'appKey': appKey,
+          'appName': appName,
+          if (userName != null) 'userName': userName,
+          if (expiresAt != null) 'expiresAt': expiresAt.millisecondsSinceEpoch,
+        },
+        secrets: {
+          'appSecret': appSecret,
+          if (accessToken != null) 'accessToken': accessToken,
+          if (refreshToken != null) 'refreshToken': refreshToken,
+        },
+        lastSyncAt: lastSyncAt,
+        lastError: lastError,
+      ),
+      for (final target in localTargets)
+        BackupDestinationConfig(
+          id: target.id,
+          kind: BackupDestinationKind.local,
+          enabled: target.enabled,
+          config: {'path': target.path},
+          lastSyncAt: target.lastSyncAt,
+          lastError: target.lastError,
+        ),
+    ];
+  }
+
+  BackupDestinationConfig? destinationById(String id) {
+    for (final destination in destinations) {
+      if (destination.id == id) {
+        return destination;
+      }
+    }
+    return null;
+  }
+
+  /// 兼容旧调用方的百度网盘视图。
+  BackupDestinationConfig get _baidu =>
+      destinationById(baiduDestinationId) ?? defaultBaiduDestination;
+
+  /// 是否启用百度网盘备份。
+  bool get baiduEnabled => _baidu.enabled;
+
+  /// 本地目录备份位置（兼容旧视图，来自通用 destinations）。
+  List<LocalBackupTarget> get localTargets => [
+    for (final destination in destinations)
+      if (destination.kind.isLocal)
+        LocalBackupTarget(
+          id: destination.id,
+          path: destination.path ?? '',
+          enabled: destination.enabled,
+          lastSyncAt: destination.lastSyncAt,
+          lastError: destination.lastError,
+        ),
+  ];
+
+  String get appKey => _baidu.field('appKey');
+  String get appSecret => _baidu.field('appSecret');
+  String get appName => _baidu.field('appName');
+  String? get accessToken => _nullableString(_baidu.secrets['accessToken']);
+  String? get refreshToken => _nullableString(_baidu.secrets['refreshToken']);
+  DateTime? get expiresAt => _dateFromJson(_baidu.config['expiresAt']);
+  String? get userName => _nullableString(_baidu.config['userName']);
+  DateTime? get lastSyncAt => _baidu.lastSyncAt;
+  String? get lastError => _baidu.lastError;
 
   bool get hasBaiduCredentials =>
       appKey.trim().isNotEmpty &&
@@ -105,12 +307,70 @@ class BackupConfig {
       accessToken?.isNotEmpty == true && refreshToken?.isNotEmpty == true;
 
   bool get hasEnabledDestination =>
-      baiduEnabled ||
-      localTargets.any(
-        (target) => target.enabled && target.path.trim().isNotEmpty,
-      );
+      destinations.any((destination) => destination.enabled);
+
+  /// 替换或追加一个备份位置。
+  BackupConfig withDestination(BackupDestinationConfig updated) {
+    final exists = destinations.any((item) => item.id == updated.id);
+    return BackupConfig(
+      destinations: [
+        for (final item in destinations)
+          if (item.id == updated.id) updated else item,
+        if (!exists) updated,
+      ],
+    );
+  }
+
+  BackupConfig removeDestination(String id) {
+    return BackupConfig(
+      destinations: [
+        for (final item in destinations)
+          if (item.id != id) item,
+      ],
+    );
+  }
+
+  BackupConfig updateDestination(
+    String id, {
+    String? name,
+    bool? enabled,
+    Map<String, Object?>? config,
+    Map<String, Object?>? secrets,
+    Object? lastSyncAt = _unset,
+    Object? lastError = _unset,
+  }) {
+    final current = destinationById(id);
+    if (current == null) {
+      return this;
+    }
+    return withDestination(
+      current.copyWith(
+        name: name,
+        enabled: enabled,
+        config: config,
+        secrets: secrets,
+        lastSyncAt: lastSyncAt,
+        lastError: lastError,
+      ),
+    );
+  }
 
   factory BackupConfig.fromJson(Map<String, Object?> json) {
+    final rawDestinations = json['destinations'];
+    if (rawDestinations is List) {
+      final parsed = <BackupDestinationConfig>[];
+      for (final raw in rawDestinations) {
+        final destination = BackupDestinationConfig.fromJson(raw);
+        if (destination != null) {
+          parsed.add(destination);
+        }
+      }
+      if (!parsed.any((item) => item.id == baiduDestinationId)) {
+        parsed.insert(0, defaultBaiduDestination);
+      }
+      return BackupConfig(destinations: parsed);
+    }
+
     final nestedBaidu = json['baidu'];
     final baidu = nestedBaidu is Map
         ? nestedBaidu.cast<String, Object?>()
@@ -181,7 +441,11 @@ class BackupConfig {
 
   Map<String, Object?> toJson() {
     return {
-      'version': 2,
+      'version': 3,
+      'destinations': [
+        for (final destination in destinations) destination.toJson(),
+      ],
+      // 旧版本降级/读回兼容视图。
       'baidu': {
         'enabled': baiduEnabled,
         'appKey': appKey,
@@ -199,6 +463,7 @@ class BackupConfig {
   }
 
   BackupConfig copyWith({
+    List<BackupDestinationConfig>? destinations,
     bool? baiduEnabled,
     List<LocalBackupTarget>? localTargets,
     String? appKey,
@@ -211,31 +476,95 @@ class BackupConfig {
     Object? lastSyncAt = _unset,
     Object? lastError = _unset,
   }) {
-    return BackupConfig(
-      baiduEnabled: baiduEnabled ?? this.baiduEnabled,
-      localTargets: localTargets ?? this.localTargets,
-      appKey: appKey ?? this.appKey,
-      appSecret: appSecret ?? this.appSecret,
-      appName: appName ?? this.appName,
-      accessToken: identical(accessToken, _unset)
-          ? this.accessToken
-          : accessToken as String?,
-      refreshToken: identical(refreshToken, _unset)
-          ? this.refreshToken
-          : refreshToken as String?,
-      expiresAt: identical(expiresAt, _unset)
-          ? this.expiresAt
-          : expiresAt as DateTime?,
-      userName: identical(userName, _unset)
-          ? this.userName
-          : userName as String?,
-      lastSyncAt: identical(lastSyncAt, _unset)
-          ? this.lastSyncAt
-          : lastSyncAt as DateTime?,
-      lastError: identical(lastError, _unset)
-          ? this.lastError
-          : lastError as String?,
-    );
+    if (destinations != null) {
+      return BackupConfig(destinations: destinations);
+    }
+    var result = BackupConfig(destinations: [...this.destinations]);
+    final baiduFieldsChanged =
+        baiduEnabled != null ||
+        appKey != null ||
+        appSecret != null ||
+        appName != null ||
+        !identical(accessToken, _unset) ||
+        !identical(refreshToken, _unset) ||
+        !identical(expiresAt, _unset) ||
+        !identical(userName, _unset) ||
+        !identical(lastSyncAt, _unset) ||
+        !identical(lastError, _unset);
+    if (baiduFieldsChanged) {
+      final current = _baidu;
+      final config = Map<String, Object?>.of(current.config);
+      final secrets = Map<String, Object?>.of(current.secrets);
+      if (appKey != null) config['appKey'] = appKey;
+      if (appName != null) config['appName'] = appName;
+      if (!identical(userName, _unset)) {
+        if (userName is String && userName.isNotEmpty) {
+          config['userName'] = userName;
+        } else {
+          config.remove('userName');
+        }
+      }
+      if (!identical(expiresAt, _unset)) {
+        if (expiresAt is DateTime) {
+          config['expiresAt'] = expiresAt.millisecondsSinceEpoch;
+        } else {
+          config.remove('expiresAt');
+        }
+      }
+      if (appSecret != null) secrets['appSecret'] = appSecret;
+      if (!identical(accessToken, _unset)) {
+        if (accessToken is String && accessToken.isNotEmpty) {
+          secrets['accessToken'] = accessToken;
+        } else {
+          secrets.remove('accessToken');
+        }
+      }
+      if (!identical(refreshToken, _unset)) {
+        if (refreshToken is String && refreshToken.isNotEmpty) {
+          secrets['refreshToken'] = refreshToken;
+        } else {
+          secrets.remove('refreshToken');
+        }
+      }
+      result = result.withDestination(
+        current.copyWith(
+          enabled: baiduEnabled ?? current.enabled,
+          config: config,
+          secrets: secrets,
+          lastSyncAt: identical(lastSyncAt, _unset)
+              ? current.lastSyncAt
+              : lastSyncAt as DateTime?,
+          lastError: identical(lastError, _unset)
+              ? current.lastError
+              : lastError as String?,
+        ),
+      );
+    }
+    if (localTargets != null) {
+      final converted = [
+        for (final target in localTargets)
+          BackupDestinationConfig(
+            id: target.id,
+            kind: BackupDestinationKind.local,
+            enabled: target.enabled,
+            config: {'path': target.path},
+            lastSyncAt: target.lastSyncAt,
+            lastError: target.lastError,
+          ),
+      ];
+      result = BackupConfig(
+        destinations: [
+          for (final destination in result.destinations)
+            if (!destination.kind.isLocal) destination,
+          ...converted,
+        ],
+      );
+    }
+    return result;
+  }
+
+  static String? _nullableString(Object? value) {
+    return value is String ? value : null;
   }
 
   static DateTime? _dateFromJson(Object? value) {
@@ -583,7 +912,28 @@ class BackupTrashEntry {
 
 enum BackupPhase { unconfigured, disconnected, idle, syncing, success, error }
 
-enum BackupDestinationKind { baidu, local }
+/// 备份位置类型标识。使用开放字符串而不是封闭枚举，
+/// 新供应商只需使用自己的 `kind` 字符串即可。
+class BackupDestinationKind {
+  const BackupDestinationKind(this.id);
+
+  final String id;
+
+  static const BackupDestinationKind baidu = BackupDestinationKind('baidu');
+  static const BackupDestinationKind local = BackupDestinationKind('local');
+
+  bool get isLocal => id == local.id;
+
+  @override
+  bool operator ==(Object other) =>
+      other is BackupDestinationKind && other.id == id;
+
+  @override
+  int get hashCode => id.hashCode;
+
+  @override
+  String toString() => id;
+}
 
 /// 单个备份位置的展示状态。
 class BackupDestinationSnapshot {
@@ -660,9 +1010,9 @@ class BackupSnapshot {
   final String? message;
 }
 
-/// 百度网盘容量信息（字节）。
-class BaiduDriveQuota {
-  const BaiduDriveQuota({
+/// 备份位置容量信息（字节），与具体供应商无关。
+class BackupQuota {
+  const BackupQuota({
     required this.total,
     required this.used,
     required this.free,
@@ -673,7 +1023,7 @@ class BaiduDriveQuota {
   final int used;
   final int free;
 
-  /// 官方字段：7 天内是否有容量到期。
+  /// 可选字段：7 天内是否有容量到期。
   final bool expireSoon;
 
   /// 已用占比，限制在 0~1；容量未知时返回 0。
@@ -684,6 +1034,9 @@ class BaiduDriveQuota {
     return (used / total).clamp(0.0, 1.0);
   }
 }
+
+/// 兼容旧名称。
+typedef BaiduDriveQuota = BackupQuota;
 
 class BackupException implements Exception {
   const BackupException(this.message);

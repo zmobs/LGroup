@@ -3,42 +3,74 @@ import 'package:http/http.dart' as http;
 import '../../models/backup_models.dart';
 import 'backup_provider.dart';
 import 'backup_support.dart';
-import 'baidu_drive_client.dart';
 import 'baidu_oauth.dart';
-import 'local_directory_provider.dart';
+import 'baidu_drive_client.dart';
+import 'baidu_provider_driver.dart';
+import 'local_provider_driver.dart';
 
-/// 备份位置的传输层：按配置创建云盘/本地目录 provider，并缓存已建好的目录。
+/// 备份位置的传输层：通过供应商注册表按 `kind` 创建 provider，并缓存已建好的目录。
 class BackupTransport {
   BackupTransport({
     required this.httpClient,
     required this.oauth,
     required this.providerFactory,
     required this.ownsClient,
-  });
+    BackupProviderRegistry? registry,
+  }) : registry =
+           registry ??
+           BackupProviderRegistry([
+             BaiduProviderDriver(
+               httpClient: httpClient,
+               oauth: oauth,
+               legacyProviderFactory: providerFactory,
+             ),
+             LocalDirectoryProviderDriver(),
+           ]);
 
   final http.Client httpClient;
   final BaiduOAuth oauth;
   final BackupProvider Function(BackupConfig config)? providerFactory;
   final bool ownsClient;
+  final BackupProviderRegistry registry;
   final Set<String> _foldersReady = <String>{};
+
+  BackupProviderDescriptor? descriptorFor(String kind) =>
+      registry.driverFor(kind)?.descriptor;
 
   BackupProvider providerFor(
     BackupDestinationRef ref,
     BackupConfig config, {
     required Future<void> Function(BackupConfig config) onConfigChanged,
   }) {
-    if (ref.isLocal) {
-      final target = ref.target;
-      if (target == null || target.path.trim().isEmpty) {
+    final destination =
+        ref.destination ??
+        BackupDestinationConfig(
+          id: ref.id,
+          kind: ref.kind,
+          enabled: ref.enabled,
+          config: ref.target == null ? const {} : {'path': ref.target!.path},
+        );
+    if (!destination.kind.isLocal && providerFactory != null) {
+      // 兼容旧行为：显式注入的 providerFactory 覆盖所有远端位置。
+      return providerFactory!(config);
+    }
+    final driver = registry.driverForDestination(destination);
+    if (driver == null) {
+      throw BackupException('不支持的备份位置类型：${destination.kind.id}');
+    }
+    if (!driver.isConfigured(destination)) {
+      if (destination.kind.isLocal) {
         throw const BackupException('本地备份目录尚未配置');
       }
-      return LocalDirectoryBackupProvider(target.path);
+      throw BackupException('${driver.descriptor.displayName}尚未配置');
     }
-    final factory = providerFactory;
-    if (factory != null) {
-      return factory(config);
-    }
-    return createBaiduClient(config, onConfigChanged: onConfigChanged);
+    return driver.create(
+      BackupProviderContext(
+        destination: destination,
+        config: config,
+        onConfigChanged: onConfigChanged,
+      ),
+    );
   }
 
   BaiduDriveClient createBaiduClient(

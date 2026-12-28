@@ -15,6 +15,7 @@ class BackupDestinationRef {
     required this.configured,
     required this.connected,
     this.target,
+    this.destination,
   });
 
   final String id;
@@ -24,6 +25,9 @@ class BackupDestinationRef {
   final bool configured;
   final bool connected;
   final LocalBackupTarget? target;
+
+  /// 通用备份位置配置（新模型）；旧测试构造的 ref 可能只有 target。
+  final BackupDestinationConfig? destination;
 
   bool get isLocal => kind == BackupDestinationKind.local;
 

@@ -18,7 +18,7 @@ class BackupConfigStore {
 
   final BackupStore _store;
 
-  BackupConfig config = const BackupConfig();
+  BackupConfig config = BackupConfig();
   BackupState state = BackupState();
 
   Future<void> load({Database? database}) async {

@@ -107,7 +107,7 @@ void main() {
     );
     final provider = transport.providerFor(
       _localRef(path: r'D:\backup'),
-      const BackupConfig(),
+      BackupConfig(),
       onConfigChanged: (_) async {},
     );
     expect(provider, isA<LocalDirectoryBackupProvider>());
@@ -123,7 +123,7 @@ void main() {
     expect(
       () => transport.providerFor(
         _localRef(),
-        const BackupConfig(),
+        BackupConfig(),
         onConfigChanged: (_) async {},
       ),
       throwsA(isA<BackupException>()),
@@ -140,7 +140,7 @@ void main() {
     );
     final provider = transport.providerFor(
       _baiduRef(),
-      const BackupConfig(),
+      BackupConfig(),
       onConfigChanged: (_) async {},
     );
     expect(provider, same(fake));

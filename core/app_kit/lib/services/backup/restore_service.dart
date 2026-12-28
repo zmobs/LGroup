@@ -431,16 +431,14 @@ class RestoreSession {
     destinationState.lastSyncAt = now;
 
     final store = BackupStore(temp);
-    final updatedConfig = destinationId == BackupService.baiduDestinationId
-        ? config.copyWith(baiduEnabled: true, lastSyncAt: now, lastError: null)
-        : config.copyWith(
-            localTargets: [
-              for (final target in config.localTargets)
-                if (target.id == destinationId)
-                  target.copyWith(lastSyncAt: now, lastError: null)
-                else
-                  target,
-            ],
+    final current = config.destinationById(destinationId);
+    final updatedConfig = current == null
+        ? config
+        : config.updateDestination(
+            destinationId,
+            enabled: true,
+            lastSyncAt: now,
+            lastError: null,
           );
     await store.saveConfig(updatedConfig);
     await store.saveState(state);
@@ -640,17 +638,10 @@ class BackupRestoreService {
         break;
       }
     }
-    final updated = destinationId == BackupService.baiduDestinationId
-        ? config.copyWith(lastSyncAt: databaseFile.modifiedAt)
-        : config.copyWith(
-            localTargets: [
-              for (final target in config.localTargets)
-                if (target.id == destinationId)
-                  target.copyWith(lastSyncAt: databaseFile.modifiedAt)
-                else
-                  target,
-            ],
-          );
+    final updated = config.updateDestination(
+      destinationId,
+      lastSyncAt: databaseFile.modifiedAt,
+    );
 
     return RestoreSession(
       config: updated,

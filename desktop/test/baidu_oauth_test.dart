@@ -38,7 +38,7 @@ void main() {
     );
 
     final tokens = await oauth.authorize(
-      const BackupConfig(
+      BackupConfig(
         appKey: ' app-key\n',
         appSecret: ' app-secret\u200B',
         appName: 'TestApp',
@@ -74,7 +74,7 @@ void main() {
       );
 
       final tokens = await oauth.authorize(
-        const BackupConfig(
+        BackupConfig(
           appKey: 'app-key',
           appSecret: 'app-secret',
           appName: 'TestApp',
@@ -103,7 +103,7 @@ void main() {
     });
 
     final tokens = await BaiduOAuth(client: client).refresh(
-      const BackupConfig(
+      BackupConfig(
         appKey: 'app-key',
         appSecret: 'app-secret',
         appName: 'TestApp',
@@ -127,7 +127,7 @@ void main() {
 
     await expectLater(
       oauth.authorize(
-        const BackupConfig(
+        BackupConfig(
           appKey: 'app-key',
           appSecret: 'app-secret',
           appName: 'TestApp',
