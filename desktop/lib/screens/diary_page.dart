@@ -2454,28 +2454,8 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
     _goToPageAfterFrame(_activePageIndex);
   }
 
-  /// 当前页的标签行：常驻的「添加标签」入口，改动直接写回当前页。
-  Widget _buildPageTagBar(ColorScheme scheme) {
-    final index = _activePageIndex;
-    final tags = index >= 0 && index < _pages.length
-        ? _pages[index].tags
-        : const <String>[];
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 2),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxHeight: 96),
-        child: SingleChildScrollView(
-          child: DiaryTagEditor(
-            tags: tags,
-            availableTags: _availableTags,
-            onChanged: (next) => unawaited(_setPageTags(index, next)),
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _buildEditor(ColorScheme scheme) {
+    final compact = PaneViewport.metricsOf(context).isCompact;
     return pageSwitchShortcut(
       onPrevious: () => _goToPage(_activePageIndex - 1),
       onNext: () => _goToPage(_activePageIndex + 1),
@@ -2510,7 +2490,7 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
                                     ),
                                   ),
                                 )
-                              : _buildEditorBody(scheme),
+                              : _buildEditorBody(scheme, compact: compact),
                         ),
                         if (!_loading && _hasFooterContent) ...[
                           Divider(
@@ -2534,46 +2514,332 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
               ],
             ),
           ),
-          const SizedBox(height: AppSpacing.sm),
-          _buildPageTagBar(scheme),
-          const SizedBox(height: AppSpacing.xs),
-          DiaryPageTabs(
-            pages: _pages,
-            activeIndex: _activePageIndex,
-            onSelect: _goToPage,
-            onAdd: () => unawaited(_addPage()),
-            onRename: (index) => unawaited(_renamePage(index)),
-            onDelete: (index) => unawaited(_deletePage(index)),
-            onMove: _movePage,
-            onEditTags: (index) => unawaited(_editPageTags(index)),
+          if (compact) ...[
+            const SizedBox(height: AppSpacing.sm),
+            _buildCompactFooter(scheme),
+          ] else if (_pages.length > 1) ...[
+            const SizedBox(height: AppSpacing.sm),
+            DiaryPageTabs(
+              pages: _pages,
+              activeIndex: _activePageIndex,
+              onSelect: _goToPage,
+              onAdd: () => unawaited(_addPage()),
+              onRename: (index) => unawaited(_renamePage(index)),
+              onDelete: (index) => unawaited(_deletePage(index)),
+              onMove: _movePage,
+              onEditTags: (index) => unawaited(_editPageTags(index)),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEditorBody(ColorScheme scheme, {required bool compact}) {
+    final Widget content;
+    if (_pages.length <= 1) {
+      content = _buildActivePageBody(scheme);
+    } else {
+      content = PageView.builder(
+        controller: _pageController,
+        physics: const PageScrollPhysics(),
+        itemCount: _pages.length,
+        onPageChanged: _handlePageChanged,
+        itemBuilder: (context, index) =>
+            _buildPageBody(scheme, index, active: index == _activePageIndex),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!compact) ..._buildWidePageHeader(scheme),
+        if (compact && _activePageIndex > 0) _buildActivePageTitle(scheme),
+        Expanded(child: content),
+      ],
+    );
+  }
+
+  /// 宽窗的页头：可编辑标题（第 2 页起）或只读默认页标题 + 标签摘要行。
+  List<Widget> _buildWidePageHeader(ColorScheme scheme) {
+    final index = _activePageIndex;
+    if (index < 0 || index >= _pages.length) {
+      return const <Widget>[];
+    }
+    final page = _pages[index];
+    return [
+      if (index > 0)
+        _buildActivePageTitle(scheme)
+      else if (_pages.length <= 1 && page.title.trim().isNotEmpty)
+        _buildDefaultPageTitle(page.title, scheme),
+      _buildPageTagSummaryBar(scheme),
+    ];
+  }
+
+  Widget _buildDefaultPageTitle(String title, ColorScheme scheme) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(
+            color: scheme.outlineVariant.withValues(alpha: 0.45),
+          ),
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 3,
+            height: 20,
+            decoration: BoxDecoration(
+              color: scheme.primary,
+              borderRadius: BorderRadius.circular(AppRadii.pill),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: AppTextSizes.title,
+                fontWeight: FontWeight.w700,
+                color: scheme.onSurface,
+              ),
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildEditorBody(ColorScheme scheme) {
-    if (_pages.length <= 1) {
-      return _buildActivePageBody(scheme);
+  /// 宽窗标签摘要行：一行彩色标签 + 编辑入口；单页时顺带放新增页与页操作。
+  Widget _buildPageTagSummaryBar(ColorScheme scheme) {
+    final index = _activePageIndex;
+    if (index < 0 || index >= _pages.length) {
+      return const SizedBox.shrink();
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _buildActivePageTitle(scheme),
-        Expanded(
-          child: PageView.builder(
-            controller: _pageController,
-            physics: const PageScrollPhysics(),
-            itemCount: _pages.length,
-            onPageChanged: _handlePageChanged,
-            itemBuilder: (context, index) => _buildPageBody(
-              scheme,
-              index,
-              active: index == _activePageIndex,
+    final page = _pages[index];
+    final label = diary_pages.DiaryPages.titleFor(page, index);
+    final single = _pages.length <= 1;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 6, 10, 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: DiaryPageTagSummary(
+              tags: page.tags,
+              availableTags: _availableTags,
             ),
           ),
+          _tagEditButton(scheme, index, empty: page.tags.isEmpty),
+          if (single) ...[
+            Tooltip(
+              message: '新增页',
+              child: TextButton.icon(
+                onPressed: () => unawaited(_addPage()),
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  minimumSize: const Size(0, 28),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                icon: const Icon(Icons.add_rounded, size: 15),
+                label: const Text('新增页'),
+              ),
+            ),
+            PopupMenuButton<String>(
+              tooltip: '页操作：$label',
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(),
+              position: PopupMenuPosition.under,
+              onSelected: (action) => _handlePageMenuAction(action, index),
+              itemBuilder: (context) => _pageMenuItems(index),
+              icon: Icon(
+                Icons.more_horiz_rounded,
+                size: 18,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _tagEditButton(ColorScheme scheme, int index, {required bool empty}) {
+    return TextButton.icon(
+      onPressed: () => unawaited(_editPageTags(index)),
+      style: TextButton.styleFrom(
+        visualDensity: VisualDensity.compact,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        minimumSize: const Size(0, 28),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        foregroundColor: scheme.onSurfaceVariant,
+      ),
+      icon: Icon(empty ? Icons.add_rounded : Icons.edit_outlined, size: 14),
+      label: Text(empty ? '添加标签' : '编辑标签'),
+    );
+  }
+
+  List<PopupMenuItem<String>> _pageMenuItems(int index) {
+    return [
+      const PopupMenuItem(value: 'tags', child: Text('标签…')),
+      const PopupMenuItem(value: 'rename', child: Text('重命名')),
+      const PopupMenuItem(value: 'add', child: Text('新增页')),
+      PopupMenuItem(
+        value: 'left',
+        enabled: index > 0,
+        child: const Text('向前移动'),
+      ),
+      PopupMenuItem(
+        value: 'right',
+        enabled: index < _pages.length - 1,
+        child: const Text('向后移动'),
+      ),
+      PopupMenuItem(
+        value: 'delete',
+        enabled: index > 0,
+        child: const Text('删除此页'),
+      ),
+    ];
+  }
+
+  void _handlePageMenuAction(String action, int index) {
+    switch (action) {
+      case 'tags':
+        unawaited(_editPageTags(index));
+      case 'rename':
+        unawaited(_renamePage(index));
+      case 'add':
+        unawaited(_addPage());
+      case 'left':
+        _movePage(index, -1);
+      case 'right':
+        _movePage(index, 1);
+      case 'delete':
+        unawaited(_deletePage(index));
+    }
+  }
+
+  /// 窄窗底栏：页切换（含页操作菜单）+ 标签摘要 + 编辑标签，固定 38px 高。
+  Widget _buildCompactFooter(ColorScheme scheme) {
+    final index = _activePageIndex;
+    if (index < 0 || index >= _pages.length) {
+      return const SizedBox.shrink();
+    }
+    final page = _pages[index];
+    final label = diary_pages.DiaryPages.titleFor(page, index);
+    final multi = _pages.length > 1;
+    return Container(
+      height: 38,
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(AppRadii.lg),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: 0.45),
         ),
-      ],
+      ),
+      child: Row(
+        children: [
+          if (multi)
+            _compactArrow(
+              icon: Icons.chevron_left_rounded,
+              tooltip: '上一页',
+              enabled: index > 0,
+              onPressed: () => _goToPage(index - 1),
+              scheme: scheme,
+            ),
+          PopupMenuButton<String>(
+            tooltip: '页操作：$label',
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(),
+            position: PopupMenuPosition.under,
+            onSelected: (action) => _handlePageMenuAction(action, index),
+            itemBuilder: (context) => _pageMenuItems(index),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 120),
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: AppTextSizes.body,
+                        fontWeight: FontWeight.w700,
+                        color: scheme.onSurface,
+                      ),
+                    ),
+                  ),
+                  Icon(
+                    Icons.arrow_drop_down_rounded,
+                    size: 16,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (multi)
+            _compactArrow(
+              icon: Icons.chevron_right_rounded,
+              tooltip: '下一页',
+              enabled: index < _pages.length - 1,
+              onPressed: () => _goToPage(index + 1),
+              scheme: scheme,
+            ),
+          Container(
+            width: 1,
+            height: 16,
+            margin: const EdgeInsets.symmetric(horizontal: 6),
+            color: scheme.outlineVariant.withValues(alpha: 0.6),
+          ),
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: DiaryPageTagSummary(
+                tags: page.tags,
+                availableTags: _availableTags,
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: '编辑标签',
+            onPressed: () => unawaited(_editPageTags(index)),
+            icon: const Icon(Icons.label_rounded, size: 16),
+            color: scheme.onSurfaceVariant,
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _compactArrow({
+    required IconData icon,
+    required String tooltip,
+    required bool enabled,
+    required VoidCallback onPressed,
+    required ColorScheme scheme,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: IconButton(
+        onPressed: enabled ? onPressed : null,
+        icon: Icon(icon, size: 16),
+        color: scheme.onSurfaceVariant,
+        disabledColor: scheme.outlineVariant,
+        visualDensity: VisualDensity.compact,
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints(minWidth: 24, minHeight: 30),
+      ),
     );
   }
 

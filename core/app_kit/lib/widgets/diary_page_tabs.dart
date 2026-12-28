@@ -5,8 +5,8 @@ import '../data/diary_pages.dart';
 
 /// 日记页签条：显示当天所有页，提供切换、新增与页面级操作。
 ///
-/// 实际滑动翻页由编辑区的 PageController 承担；这里同时提供左右按钮和页签，
-/// 让鼠标用户与键盘用户可以不依赖手势切页。
+/// 视觉上是下划线式页签：去掉每页的删除按钮和描边框，页面级操作（标签、重命名、
+/// 移动、删除）统一收进当前页的下拉菜单；调用方在只有一页时不渲染本组件。
 class DiaryPageTabs extends StatelessWidget {
   const DiaryPageTabs({
     super.key,
@@ -50,20 +50,26 @@ class DiaryPageTabs extends StatelessWidget {
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
-                  for (var i = 0; i < pages.length; i++) _pageChip(i, scheme),
+                  for (var i = 0; i < pages.length; i++) _pageTab(i, scheme),
                   const SizedBox(width: 4),
                   Tooltip(
                     message: '新增页',
-                    child: TextButton.icon(
+                    child: IconButton(
                       onPressed: onAdd,
-                      style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        minimumSize: const Size(0, 30),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
                       icon: const Icon(Icons.add_rounded, size: 16),
-                      label: const Text('新增页'),
+                      color: scheme.onSurfaceVariant,
+                      style: IconButton.styleFrom(
+                        backgroundColor: scheme.surfaceContainerHighest,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(AppRadii.sm),
+                        ),
+                      ),
+                      visualDensity: VisualDensity.compact,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 26,
+                        minHeight: 26,
+                      ),
                     ),
                   ),
                 ],
@@ -111,116 +117,107 @@ class DiaryPageTabs extends StatelessWidget {
     );
   }
 
-  Widget _pageChip(int index, ColorScheme scheme) {
+  Widget _pageTab(int index, ColorScheme scheme) {
     final active = index == activeIndex;
-    final page = pages[index];
-    final label = DiaryPages.titleFor(page, index);
+    final label = DiaryPages.titleFor(pages[index], index);
+    final labelWidget = _tabLabel(
+      index,
+      label,
+      active: active,
+      scheme: scheme,
+      withCaret: active,
+    );
+    if (!active) {
+      return Tooltip(
+        message: '切换到第 ${index + 1} 页',
+        waitDuration: const Duration(milliseconds: 600),
+        child: InkWell(
+          onTap: () => onSelect(index),
+          borderRadius: BorderRadius.circular(AppRadii.sm),
+          child: labelWidget,
+        ),
+      );
+    }
+    return PopupMenuButton<String>(
+      tooltip: '页操作：$label',
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints(),
+      position: PopupMenuPosition.under,
+      onSelected: (action) {
+        switch (action) {
+          case 'tags':
+            onEditTags(index);
+          case 'rename':
+            onRename(index);
+          case 'left':
+            onMove(index, -1);
+          case 'right':
+            onMove(index, 1);
+          case 'delete':
+            onDelete(index);
+        }
+      },
+      itemBuilder: (context) => [
+        const PopupMenuItem(value: 'tags', child: Text('标签…')),
+        const PopupMenuItem(value: 'rename', child: Text('重命名')),
+        PopupMenuItem(
+          value: 'left',
+          enabled: index > 0,
+          child: const Text('向前移动'),
+        ),
+        PopupMenuItem(
+          value: 'right',
+          enabled: index < pages.length - 1,
+          child: const Text('向后移动'),
+        ),
+        PopupMenuItem(
+          value: 'delete',
+          enabled: index > 0,
+          child: const Text('删除此页'),
+        ),
+      ],
+      child: labelWidget,
+    );
+  }
 
+  Widget _tabLabel(
+    int index,
+    String label, {
+    required bool active,
+    required ColorScheme scheme,
+    required bool withCaret,
+  }) {
+    final hasTags = pages[index].tags.isNotEmpty;
+    final color = active ? scheme.primary : scheme.onSurfaceVariant;
     return Container(
-      margin: const EdgeInsets.only(right: 4),
+      padding: const EdgeInsets.fromLTRB(10, 7, 8, 7),
       decoration: BoxDecoration(
-        color: active
-            ? scheme.primary.withValues(alpha: 0.10)
-            : scheme.surfaceContainerHighest.withValues(alpha: 0.45),
-        borderRadius: BorderRadius.circular(AppRadii.md),
-        border: Border.all(
-          color: active
-              ? scheme.primary.withValues(alpha: 0.55)
-              : scheme.outlineVariant.withValues(alpha: 0.45),
+        border: Border(
+          bottom: BorderSide(
+            color: active ? scheme.primary : Colors.transparent,
+            width: 2,
+          ),
         ),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Tooltip(
-            message: index == 0 ? '默认页，不可删除' : '切换到第 ${index + 1} 页',
-            waitDuration: const Duration(milliseconds: 600),
-            child: InkWell(
-              onTap: () => onSelect(index),
-              borderRadius: BorderRadius.circular(AppRadii.md),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (page.tags.isNotEmpty) ...[
-                      Icon(
-                        Icons.label_rounded,
-                        size: 12,
-                        color: active
-                            ? scheme.primary
-                            : scheme.onSurfaceVariant,
-                      ),
-                      const SizedBox(width: 4),
-                    ],
-                    Text(
-                      label,
-                      style: TextStyle(
-                        fontSize: AppTextSizes.small,
-                        fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-                        color: active
-                            ? scheme.primary
-                            : scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+          if (hasTags) ...[
+            Icon(Icons.label_rounded, size: 11, color: color),
+            const SizedBox(width: 4),
+          ],
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: AppTextSizes.small,
+              fontWeight: active ? FontWeight.w700 : FontWeight.w400,
+              color: color,
             ),
           ),
-          if (index > 0)
-            IconButton(
-              tooltip: '删除此页',
-              onPressed: () => onDelete(index),
-              icon: const Icon(Icons.close_rounded, size: 13),
-              color: scheme.onSurfaceVariant.withValues(alpha: 0.8),
-              visualDensity: VisualDensity.compact,
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(minWidth: 22, minHeight: 22),
-            ),
-          PopupMenuButton<String>(
-            tooltip: '页操作：$label',
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(),
-            icon: Icon(
-              Icons.arrow_drop_down_rounded,
-              size: 15,
-              color: active ? scheme.primary : scheme.onSurfaceVariant,
-            ),
-            onSelected: (action) {
-              switch (action) {
-                case 'tags':
-                  onEditTags(index);
-                case 'rename':
-                  onRename(index);
-                case 'left':
-                  onMove(index, -1);
-                case 'right':
-                  onMove(index, 1);
-                case 'delete':
-                  onDelete(index);
-              }
-            },
-            itemBuilder: (context) => [
-              const PopupMenuItem(value: 'tags', child: Text('标签…')),
-              const PopupMenuItem(value: 'rename', child: Text('重命名')),
-              PopupMenuItem(
-                value: 'left',
-                enabled: index > 0,
-                child: const Text('向前移动'),
-              ),
-              PopupMenuItem(
-                value: 'right',
-                enabled: index < pages.length - 1,
-                child: const Text('向后移动'),
-              ),
-              PopupMenuItem(
-                value: 'delete',
-                enabled: index > 0,
-                child: const Text('删除此页'),
-              ),
-            ],
-          ),
+          if (withCaret) ...[
+            const SizedBox(width: 2),
+            Icon(Icons.arrow_drop_down_rounded, size: 15, color: color),
+          ],
         ],
       ),
     );

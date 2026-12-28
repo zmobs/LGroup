@@ -678,7 +678,7 @@ class _PageTagEditorDialogState extends State<_PageTagEditorDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('页标签'),
+      title: const Text('编辑标签'),
       content: SizedBox(
         width: 360,
         child: ConstrainedBox(

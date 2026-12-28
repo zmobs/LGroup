@@ -21,6 +21,7 @@ import 'package:lgroup_app_kit/modules/dashboard/presentation/reminders/reminder
 import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
 import 'package:lgroup_app_kit/services/library_service.dart';
 import 'package:lgroup_app_kit/widgets/diary_attachment_image.dart';
+import 'package:lgroup_app_kit/widgets/diary_page_tabs.dart';
 import 'package:lgroup_app_kit/widgets/diary_side_panel.dart';
 import 'package:lgroup_app_kit/widgets/diary_special_footer.dart';
 import 'package:lgroup_app_kit/widgets/month_calendar.dart';
@@ -890,33 +891,65 @@ void main() {
     expect(saved, contains('title="工作笔记"'));
   });
 
+  testWidgets('窄窗把页签与标签合并成一条底栏且不溢出', (tester) async {
+    final dateKey = formatDateKey(DateTime.now());
+    repository.entries[dateKey] =
+        '<!-- page:start id="pg_a1b2c3d4" title="上午" tags="工作,生活,读书,灵感" -->\n'
+        '上午内容\n'
+        '<!-- page:end -->\n'
+        '<!-- page:start id="pg_e5f6g7h8" title="下午" -->\n'
+        '下午内容\n'
+        '<!-- page:end -->';
+
+    await _pumpDiary(tester, repository, width: 380);
+
+    // 窄窗不再渲染整条下划线页签与常驻标签编辑区。
+    expect(find.byType(DiaryPageTabs), findsNothing);
+    expect(tester.takeException(), isNull);
+    // 页切换与编辑标签仍可从一个 38px 底栏进入。
+    expect(find.byTooltip('页操作：上午'), findsOneWidget);
+    expect(find.byTooltip('编辑标签'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('页操作：上午'));
+    await tester.pumpAndSettle();
+    expect(find.text('新增页'), findsOneWidget);
+    expect(find.text('删除此页'), findsOneWidget);
+    await tester.tapAt(const Offset(2, 2));
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('第一页是默认页不能删除，后续页可以删除', (tester) async {
     final dateKey = formatDateKey(DateTime.now());
     repository.entries[dateKey] = '单页内容';
 
     await _pumpDiary(tester, repository);
 
-    // 只有一页时没有删除按钮，菜单里的删除项也是禁用的。
-    expect(find.byTooltip('删除此页'), findsNothing);
+    // 只有一页时没有底部页签，页菜单里的删除项也是禁用的。
+    expect(find.byType(DiaryPageTabs), findsNothing);
     await tester.tap(find.byTooltip('页操作：第 1 页'));
     await tester.pumpAndSettle();
     final items = tester
         .widgetList<PopupMenuItem<String>>(find.byType(PopupMenuItem<String>))
         .toList();
-    expect(items.last.enabled, isFalse);
+    expect(items.firstWhere((item) => item.value == 'delete').enabled, isFalse);
     await tester.tapAt(const Offset(2, 2));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byTooltip('新增页'));
     await tester.pumpAndSettle();
     expect(find.text('2 / 2'), findsOneWidget);
-    // 删除入口只出现在第 2 页上。
-    expect(find.byTooltip('删除此页'), findsOneWidget);
+    expect(find.byType(DiaryPageTabs), findsOneWidget);
 
-    await tester.tap(find.byTooltip('删除此页'));
+    // 删除收在当前页（第 2 页）的页操作菜单里，不再单独占一个按钮。
+    expect(find.byTooltip('删除此页'), findsNothing);
+    await tester.tap(find.byTooltip('页操作：第 2 页'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除此页'));
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, '删除'));
     await tester.pumpAndSettle();
-    expect(find.text('1 / 1'), findsOneWidget);
+    // 回到单页后底部页签整条隐藏。
+    expect(find.byType(DiaryPageTabs), findsNothing);
+    expect(find.text('2 / 2'), findsNothing);
   });
 }

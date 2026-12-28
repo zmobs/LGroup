@@ -4,6 +4,17 @@ import '../core/app_colors.dart';
 import '../core/design_tokens.dart';
 import '../models/diary_tag_catalog.dart';
 
+/// 标签在目录里登记的颜色；目录里没有的用默认标签色。
+Color diaryTagColorFor(String name, List<DiaryTagCatalogItem> availableTags) {
+  final lower = name.toLowerCase();
+  for (final tag in availableTags) {
+    if (tag.name.toLowerCase() == lower) {
+      return tag.color;
+    }
+  }
+  return AppColors.tagDefault;
+}
+
 /// 可复用的标签编辑区：把当前标签显示成可删除的 chip，并提供「添加标签」入口。
 ///
 /// 只维护标签名列表，不直接读写数据库；持久化由调用方通过 [onChanged] 负责，
@@ -22,15 +33,7 @@ class DiaryTagEditor extends StatelessWidget {
   final ValueChanged<List<String>> onChanged;
   final String label;
 
-  Color _colorFor(String name) {
-    final lower = name.toLowerCase();
-    for (final tag in availableTags) {
-      if (tag.name.toLowerCase() == lower) {
-        return tag.color;
-      }
-    }
-    return AppColors.tagDefault;
-  }
+  Color _colorFor(String name) => diaryTagColorFor(name, availableTags);
 
   bool _contains(String name) {
     final lower = name.toLowerCase();
@@ -117,6 +120,81 @@ class DiaryTagEditor extends StatelessWidget {
           ],
         ),
       ],
+    );
+  }
+}
+
+/// 页标签摘要：单行彩色小标签，超出 [maxVisible] 收成 `+N`。
+///
+/// 只读展示，编辑统一走弹层，避免常驻编辑区占掉正文高度。
+class DiaryPageTagSummary extends StatelessWidget {
+  const DiaryPageTagSummary({
+    super.key,
+    required this.tags,
+    required this.availableTags,
+    this.maxVisible = 2,
+  });
+
+  final List<String> tags;
+  final List<DiaryTagCatalogItem> availableTags;
+  final int maxVisible;
+
+  @override
+  Widget build(BuildContext context) {
+    if (tags.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final scheme = Theme.of(context).colorScheme;
+    final visible = tags.take(maxVisible).toList(growable: false);
+    final hiddenCount = tags.length - visible.length;
+    return Tooltip(
+      message: tags.join('、'),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final name in visible) ...[
+            _pill(name, scheme),
+            const SizedBox(width: AppSpacing.xs),
+          ],
+          if (hiddenCount > 0)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(AppRadii.pill),
+              ),
+              child: Text(
+                '+$hiddenCount',
+                style: TextStyle(
+                  fontSize: AppTextSizes.small,
+                  fontWeight: FontWeight.w600,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _pill(String name, ColorScheme scheme) {
+    final color = diaryTagColorFor(name, availableTags);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.13),
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+      ),
+      child: Text(
+        name,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: AppTextSizes.small,
+          fontWeight: FontWeight.w600,
+          color: color,
+        ),
+      ),
     );
   }
 }
