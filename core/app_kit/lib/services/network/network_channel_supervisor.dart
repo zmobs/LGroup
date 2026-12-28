@@ -246,7 +246,10 @@ class NetworkChannelSupervisor extends ChangeNotifier {
     this.watchNetworkInterfaces = true,
     this.interfacePollInterval = const Duration(seconds: 5),
     this.interfaceDebounce = const Duration(seconds: 2),
-  }) : _channels = List<ManagedNetworkChannel>.unmodifiable(channels);
+    Future<String> Function()? loadInterfaceSignature,
+  }) : _channels = List<ManagedNetworkChannel>.unmodifiable(channels),
+       _loadInterfaceSignature =
+           loadInterfaceSignature ?? _localInterfaceSignature;
 
   final List<ManagedNetworkChannel> _channels;
   final Directory? dataDirectory;
@@ -256,6 +259,7 @@ class NetworkChannelSupervisor extends ChangeNotifier {
   final bool watchNetworkInterfaces;
   final Duration interfacePollInterval;
   final Duration interfaceDebounce;
+  final Future<String> Function() _loadInterfaceSignature;
 
   final Map<String, NetworkChannelSnapshot> _snapshots =
       <String, NetworkChannelSnapshot>{};
@@ -403,7 +407,7 @@ class NetworkChannelSupervisor extends ChangeNotifier {
     }
     _interfaceCheckInFlight = true;
     try {
-      final next = await _localInterfaceSignature();
+      final next = await _loadInterfaceSignature();
       if (!_interfaceBaselineReady) {
         _interfaceBaselineReady = true;
         _interfaceSignature = next;
@@ -441,7 +445,7 @@ class NetworkChannelSupervisor extends ChangeNotifier {
     }
     final String confirmed;
     try {
-      confirmed = await _localInterfaceSignature();
+      confirmed = await _loadInterfaceSignature();
     } catch (_) {
       return;
     }

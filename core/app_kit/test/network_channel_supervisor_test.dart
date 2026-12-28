@@ -129,4 +129,38 @@ void main() {
       containsAll(<String>['cloud-ws', 'lan-direct']),
     );
   });
+
+  test('本机网卡地址变化并稳定后触发一次强制恢复', () async {
+    final cloud = _FakeChannel(
+      'cloud-ws',
+      kind: NetworkChannelKind.cloudWebSocket,
+    );
+    final lan = _FakeChannel('lan-direct');
+    var signature = 'eth0:192.168.0.10';
+    final supervisor = NetworkChannelSupervisor(
+      channels: <ManagedNetworkChannel>[cloud, lan],
+      pollInterval: const Duration(hours: 1),
+      interfacePollInterval: const Duration(milliseconds: 20),
+      interfaceDebounce: const Duration(milliseconds: 30),
+      loadInterfaceSignature: () async => signature,
+    );
+
+    await supervisor.start();
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(cloud.refreshes, 0);
+    expect(lan.refreshes, 0);
+
+    signature = 'eth0:192.168.0.20';
+    final deadline = DateTime.now().add(const Duration(seconds: 3));
+    while (cloud.refreshes == 0 && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect(cloud.refreshes, 1);
+    expect(lan.refreshes, 1);
+    expect(cloud.lastForceReconnect, isTrue);
+    expect(lan.lastForceReconnect, isTrue);
+
+    await supervisor.stop();
+    supervisor.dispose();
+  });
 }
