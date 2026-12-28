@@ -31,6 +31,9 @@ abstract final class HubFrameType {
   static const String hubReady = 'hub_ready';
   static const String hubError = 'hub_error';
 
+  /// 会话加密信封：握手完成后的业务帧统一用会话密钥 AEAD 密封。
+  static const String hubEncrypted = 'hub_encrypted';
+
   // 中继（§7.5）
   static const String relayAttach = 'relay_attach';
   static const String relayEnvelope = 'relay_envelope';
@@ -58,6 +61,7 @@ abstract final class HubFrameType {
     hubAuth,
     hubReady,
     hubError,
+    hubEncrypted,
     relayAttach,
     relayEnvelope,
     relayPeerState,
@@ -129,6 +133,8 @@ abstract final class HubProtocol {
     required String nonceH,
     required int ts,
     int protocol = kHubProtocolMajor,
+    String purpose = '',
+    String ephemeralKey = '',
   }) {
     _requireNonEmpty(hubId, 'hubId');
     _requireNonEmpty(hubKey, 'hubKey');
@@ -141,6 +147,8 @@ abstract final class HubProtocol {
       'hubKey': hubKey,
       'nonceH': nonceH,
       'ts': ts,
+      if (purpose.isNotEmpty) 'purpose': purpose,
+      if (ephemeralKey.isNotEmpty) 'ephKey': ephemeralKey,
     });
   }
 
@@ -152,6 +160,9 @@ abstract final class HubProtocol {
     required int ts,
     Map<String, dynamic> profile = const <String, dynamic>{},
     int protocol = kHubProtocolMajor,
+    String purpose = '',
+    String ephemeralKey = '',
+    String hubId = '',
   }) {
     _requireNonEmpty(deviceId, 'deviceId');
     _requireNonEmpty(keyId, 'keyId');
@@ -167,6 +178,9 @@ abstract final class HubProtocol {
       'nonceD': nonceD,
       'ts': ts,
       'profile': Map<String, dynamic>.from(profile),
+      if (hubId.isNotEmpty) 'hubId': hubId,
+      if (purpose.isNotEmpty) 'purpose': purpose,
+      if (ephemeralKey.isNotEmpty) 'ephKey': ephemeralKey,
     });
   }
 
