@@ -150,6 +150,28 @@ class ChatSession {
     }
   }
 
+  /// 系统网络变化 / 睡眠唤醒时由宿主调用：唤醒自有连接的退避重连，
+  /// 或在 [forceReconnect] 为 true 时主动断开当前连接立即重连。
+  ///
+  /// 合并外部传输（daemon 托管）时套接字不归本会话，由传输宿主处理。
+  void notifyNetworkChanged({bool forceReconnect = false}) {
+    _connection?.notifyNetworkChanged(forceReconnect: forceReconnect);
+  }
+
+  /// 立即重连自有连接（跳过退避等待）；连接已停止或尚未创建时转为普通 connect。
+  void reconnectNow({int? code, String? reason}) {
+    final connection = _connection;
+    if (connection == null) {
+      unawaited(connect());
+      return;
+    }
+    if (connection.isActive && !connection.isStopped) {
+      connection.reconnectNow(code: code, reason: reason);
+      return;
+    }
+    unawaited(connect());
+  }
+
   /// 是否承担聊天角色。
   bool get hasChatRole => _roles.contains('chat');
 

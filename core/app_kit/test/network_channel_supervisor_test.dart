@@ -74,6 +74,7 @@ void main() {
       channels: <ManagedNetworkChannel>[cloud, lan],
       dataDirectory: dataDirectory,
       pollInterval: const Duration(hours: 1),
+      watchNetworkInterfaces: false,
     );
     var notifications = 0;
     supervisor.addListener(() => notifications++);

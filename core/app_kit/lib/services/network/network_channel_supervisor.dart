@@ -123,8 +123,13 @@ class CloudWebSocketChannel implements ManagedNetworkChannel {
   @override
   Future<void> refresh({bool forceReconnect = false}) async {
     if (forceReconnect) {
-      await service.disconnect();
+      // 直接让 ChatConnection 断开当前 socket 并立即重连，避免在
+      // disconnected/connecting 之间来回切换状态灯。
+      service.reconnectNow();
+      return;
     }
+    // 先唤醒退避等待中的自有连接；已连接时不主动断开，交给心跳判定半死。
+    service.notifyNetworkChanged();
     final state = service.state;
     if (state == ChatConnectionState.connected ||
         state == ChatConnectionState.connecting) {
@@ -208,20 +213,34 @@ class NetworkChannelSupervisor extends ChangeNotifier {
     required List<ManagedNetworkChannel> channels,
     this.dataDirectory,
     this.pollInterval = const Duration(seconds: 2),
+    this.watchNetworkInterfaces = true,
+    this.interfacePollInterval = const Duration(seconds: 5),
+    this.interfaceDebounce = const Duration(seconds: 2),
   }) : _channels = List<ManagedNetworkChannel>.unmodifiable(channels);
 
   final List<ManagedNetworkChannel> _channels;
   final Directory? dataDirectory;
   final Duration pollInterval;
 
+  /// 是否轮询本机网卡地址变化；变化确认后触发一次统一恢复。
+  final bool watchNetworkInterfaces;
+  final Duration interfacePollInterval;
+  final Duration interfaceDebounce;
+
   final Map<String, NetworkChannelSnapshot> _snapshots =
       <String, NetworkChannelSnapshot>{};
   Future<void> _writeChain = Future<void>.value();
   Timer? _pollTimer;
+  Timer? _interfaceTimer;
+  Timer? _interfaceDebounceTimer;
   bool _started = false;
   bool _disposed = false;
   String _lastSignature = '';
   DateTime _lastStatusWriteAt = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _interfaceBaselineReady = false;
+  bool _interfaceCheckInFlight = false;
+  String _interfaceSignature = '';
+  String? _pendingInterfaceSignature;
 
   bool get isStarted => _started;
 
@@ -266,6 +285,17 @@ class NetworkChannelSupervisor extends ChangeNotifier {
     }
     _pollTimer?.cancel();
     _pollTimer = Timer.periodic(pollInterval, (_) => refreshSnapshots());
+    if (watchNetworkInterfaces) {
+      _interfaceBaselineReady = false;
+      _interfaceSignature = '';
+      _pendingInterfaceSignature = null;
+      unawaited(_checkNetworkInterfaces());
+      _interfaceTimer?.cancel();
+      _interfaceTimer = Timer.periodic(
+        interfacePollInterval,
+        (_) => unawaited(_checkNetworkInterfaces()),
+      );
+    }
     refreshSnapshots(forceNotify: true, forceWrite: true);
   }
 
@@ -276,6 +306,12 @@ class NetworkChannelSupervisor extends ChangeNotifier {
     _started = false;
     _pollTimer?.cancel();
     _pollTimer = null;
+    _interfaceTimer?.cancel();
+    _interfaceTimer = null;
+    _interfaceDebounceTimer?.cancel();
+    _interfaceDebounceTimer = null;
+    _pendingInterfaceSignature = null;
+    _interfaceBaselineReady = false;
     for (final channel in _channels.reversed) {
       try {
         await channel.stop();
@@ -305,6 +341,85 @@ class NetworkChannelSupervisor extends ChangeNotifier {
       for (final channel in _channels) _refreshChannel(channel, forceReconnect),
     ]);
     refreshSnapshots(forceNotify: true, forceWrite: true);
+  }
+
+  /// 轮询本机非回环网卡地址签名；地址集合实际变化并稳定一个防抖周期后，
+  /// 统一触发一次强制恢复（云端 WS 断旧 socket 重连，LAN 重建监听）。
+  Future<void> _checkNetworkInterfaces() async {
+    if (!_started || _disposed || _interfaceCheckInFlight) {
+      return;
+    }
+    _interfaceCheckInFlight = true;
+    try {
+      final next = await _localInterfaceSignature();
+      if (!_interfaceBaselineReady) {
+        _interfaceBaselineReady = true;
+        _interfaceSignature = next;
+        return;
+      }
+      if (next == _interfaceSignature) {
+        _pendingInterfaceSignature = null;
+        _interfaceDebounceTimer?.cancel();
+        _interfaceDebounceTimer = null;
+        return;
+      }
+      if (_pendingInterfaceSignature == next &&
+          (_interfaceDebounceTimer?.isActive ?? false)) {
+        return;
+      }
+      _pendingInterfaceSignature = next;
+      _interfaceDebounceTimer?.cancel();
+      _interfaceDebounceTimer = Timer(interfaceDebounce, () {
+        unawaited(_confirmNetworkInterfaceChange());
+      });
+    } catch (error) {
+      AppLogger.instance.debug('NetSupervisor', '读取本机网卡地址失败：$error');
+    } finally {
+      _interfaceCheckInFlight = false;
+    }
+  }
+
+  Future<void> _confirmNetworkInterfaceChange() async {
+    if (!_started || _disposed) {
+      return;
+    }
+    final pending = _pendingInterfaceSignature;
+    if (pending == null || pending == _interfaceSignature) {
+      return;
+    }
+    final String confirmed;
+    try {
+      confirmed = await _localInterfaceSignature();
+    } catch (_) {
+      return;
+    }
+    if (confirmed != pending || confirmed == _interfaceSignature) {
+      return;
+    }
+    _interfaceSignature = confirmed;
+    _pendingInterfaceSignature = null;
+    AppLogger.instance.info('NetSupervisor', '本机网卡地址变化（$confirmed），触发全部通道恢复');
+    await handleNetworkChanged(forceReconnect: true);
+  }
+
+  static Future<String> _localInterfaceSignature() async {
+    final interfaces = await NetworkInterface.list(
+      includeLoopback: false,
+      type: InternetAddressType.any,
+    );
+    final parts = <String>[];
+    for (final interface in interfaces) {
+      final addresses = <String>[
+        for (final address in interface.addresses)
+          if (!address.isLoopback) address.address,
+      ]..sort();
+      if (addresses.isEmpty) {
+        continue;
+      }
+      parts.add('${interface.name}:${addresses.join(',')}');
+    }
+    parts.sort();
+    return parts.join('|');
   }
 
   Future<void> _refreshChannel(
@@ -430,6 +545,10 @@ class NetworkChannelSupervisor extends ChangeNotifier {
     _disposed = true;
     _pollTimer?.cancel();
     _pollTimer = null;
+    _interfaceTimer?.cancel();
+    _interfaceTimer = null;
+    _interfaceDebounceTimer?.cancel();
+    _interfaceDebounceTimer = null;
     super.dispose();
   }
 }
