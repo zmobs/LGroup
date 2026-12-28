@@ -572,8 +572,8 @@ Future<void> _bootstrap(List<String> args) async {
     httpPostFetcher: fetchPluginHttpPost,
     notifier: notifyPluginHost,
   );
-  PluginHostBindings.systemNotifier =
-      (title, body) => DesktopNotificationService.instance.notify(title, body);
+  PluginHostBindings.systemNotifier = (title, body) =>
+      DesktopNotificationService.instance.notify(title, body);
   // 已安装插件自带的面板由 manifest 动态装配；安装/卸载后自动重建目录。
   await PluginDashboardBridge.install(dataDirectory: paths.dataDirectory);
   // 千里眼常驻采集：桌面主终端统一调度，页面/窗口状态不影响规则需求。
@@ -702,12 +702,18 @@ Future<void> _bootstrap(List<String> args) async {
                 double scale = 1.0,
                 String region = 'all',
                 Rect? regionRect,
+                String? baselinePath,
+                String? diffPath,
+                double tolerance = 0.002,
               }) => AppScreenshotService.instance.capture(
                 dataDirectory: dataDirectory,
                 outputPath: outputPath,
                 scale: scale,
                 region: region,
                 regionRect: regionRect,
+                baselinePath: baselinePath,
+                diffPath: diffPath,
+                tolerance: tolerance,
               ),
         ),
       ),

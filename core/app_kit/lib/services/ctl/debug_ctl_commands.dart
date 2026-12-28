@@ -25,6 +25,9 @@ class DebugCtlSources {
     double scale,
     String region,
     Rect? regionRect,
+    String? baselinePath,
+    String? diffPath,
+    double tolerance,
   })?
   screenshot;
 }
@@ -85,7 +88,7 @@ List<CtlCommand> buildDebugCtlCommands(DebugCtlSources sources) {
         name: 'debug.screenshot',
         domain: 'debug',
         action: 'screenshot',
-        summary: '截取主窗口当前界面并保存为 PNG（region=all|left|right 或 rect=x,y,w,h）',
+        summary: '截取主窗口当前界面并保存为 PNG（region=all|left|right 或 rect=x,y,w,h；可 baseline 比对）',
         params: <String, Object?>{
           'type': 'object',
           'properties': <String, Object?>{
@@ -100,6 +103,13 @@ List<CtlCommand> buildDebugCtlCommands(DebugCtlSources sources) {
               'enum': <String>['all', 'left', 'right'],
             },
             'rect': <String, Object?>{'type': 'string'},
+            'baseline': <String, Object?>{'type': 'string'},
+            'diffPath': <String, Object?>{'type': 'string'},
+            'tolerance': <String, Object?>{
+              'type': 'number',
+              'minimum': 0,
+              'maximum': 1,
+            },
           },
           'additionalProperties': false,
         },
@@ -145,6 +155,17 @@ List<CtlCommand> buildDebugCtlCommands(DebugCtlSources sources) {
             );
           }
         }
+        final rawTolerance = context.args['tolerance'];
+        var tolerance = 0.002;
+        if (rawTolerance is num) {
+          tolerance = rawTolerance.toDouble();
+        }
+        if (tolerance < 0 || tolerance > 1) {
+          throw const CtlException(
+            CtlErrorCodes.invalidArgs,
+            'tolerance 必须在 0 到 1 之间',
+          );
+        }
         try {
           return await screenshot(
             dataDirectory: context.dataDirectory,
@@ -152,6 +173,9 @@ List<CtlCommand> buildDebugCtlCommands(DebugCtlSources sources) {
             scale: scale,
             region: region,
             regionRect: regionRect,
+            baselinePath: context.stringArg('baseline'),
+            diffPath: context.stringArg('diffPath'),
+            tolerance: tolerance,
           );
         } on Object catch (error) {
           throw CtlException(CtlErrorCodes.internal, '截图失败：$error');

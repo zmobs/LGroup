@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
+import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
 
 import '../../widgets/dual_pane_keys.dart';
@@ -17,6 +18,90 @@ class AppScreenshotException implements Exception {
 
   @override
   String toString() => message;
+}
+
+class ScreenshotComparison {
+  const ScreenshotComparison({
+    required this.matched,
+    required this.diffPixels,
+    required this.totalPixels,
+    required this.diffRatio,
+    required this.reason,
+    this.diffPng,
+  });
+
+  final bool matched;
+  final int diffPixels;
+  final int totalPixels;
+  final double diffRatio;
+  final String reason;
+  final Uint8List? diffPng;
+}
+
+/// 比较两张 PNG：按像素通道差统计差异占比，超过 [tolerance] 判失败。
+///
+/// 输出差异图：未变像素压成浅灰，变化像素标红；尺寸不一致时 [diffPng] 为空。
+ScreenshotComparison compareScreenshotPng(
+  Uint8List actualPng,
+  Uint8List baselinePng, {
+  double tolerance = 0.002,
+  int channelThreshold = 16,
+}) {
+  final actual = img.decodePng(actualPng);
+  final baseline = img.decodePng(baselinePng);
+  if (actual == null || baseline == null) {
+    throw const AppScreenshotException('PNG 解码失败，无法比对。');
+  }
+  if (actual.width != baseline.width || actual.height != baseline.height) {
+    return ScreenshotComparison(
+      matched: false,
+      diffPixels: actual.width * actual.height,
+      totalPixels: actual.width * actual.height,
+      diffRatio: 1,
+      reason:
+          '尺寸不一致：实际 ${actual.width}x${actual.height}，'
+          '基线 ${baseline.width}x${baseline.height}',
+    );
+  }
+  final width = actual.width;
+  final height = actual.height;
+  final diff = img.Image(width: width, height: height);
+  var diffPixels = 0;
+  for (var y = 0; y < height; y++) {
+    for (var x = 0; x < width; x++) {
+      final a = actual.getPixel(x, y);
+      final b = baseline.getPixel(x, y);
+      final changed =
+          (a.r.toInt() - b.r.toInt()).abs() > channelThreshold ||
+          (a.g.toInt() - b.g.toInt()).abs() > channelThreshold ||
+          (a.b.toInt() - b.b.toInt()).abs() > channelThreshold ||
+          (a.a.toInt() - b.a.toInt()).abs() > channelThreshold;
+      if (changed) {
+        diffPixels++;
+        diff.setPixelRgba(x, y, 255, 0, 0, 255);
+      } else {
+        final r = a.r.toInt();
+        final g = a.g.toInt();
+        final bl = a.b.toInt();
+        final gray = ((r * 3 + g * 6 + bl) ~/ 10);
+        final faded = 190 + (gray * 65 ~/ 255);
+        diff.setPixelRgba(x, y, faded, faded, faded, 255);
+      }
+    }
+  }
+  final totalPixels = width * height;
+  final diffRatio = totalPixels == 0 ? 0.0 : diffPixels / totalPixels;
+  final matched = diffRatio <= tolerance;
+  return ScreenshotComparison(
+    matched: matched,
+    diffPixels: diffPixels,
+    totalPixels: totalPixels,
+    diffRatio: diffRatio,
+    reason: matched
+        ? ''
+        : '差异像素占比 ${(diffRatio * 100).toStringAsFixed(3)}% 超过容差 ${(tolerance * 100).toStringAsFixed(3)}%',
+    diffPng: matched ? null : img.encodePng(diff),
+  );
 }
 
 /// 截取主窗口当前界面（含弹窗与浮层）并保存为 PNG。
@@ -39,6 +124,9 @@ class AppScreenshotService {
     double scale = 1.0,
     String region = 'all',
     Rect? regionRect,
+    String? baselinePath,
+    String? diffPath,
+    double tolerance = 0.002,
   }) async {
     final context = boundaryKey.currentContext;
     if (context == null) {
@@ -102,7 +190,7 @@ class AppScreenshotService {
       await target.writeAsBytes(bytes, flush: true);
       final width = cropPx == null ? image.width : cropPx.width.round();
       final height = cropPx == null ? image.height : cropPx.height.round();
-      return <String, Object?>{
+      final result = <String, Object?>{
         'path': target.path,
         'region': regionRect != null ? 'rect' : region,
         if (logicalCrop != null)
@@ -118,6 +206,35 @@ class AppScreenshotService {
         'bytes': bytes.length,
         'capturedAt': DateTime.now().toIso8601String(),
       };
+      final baseline = baselinePath?.trim();
+      if (baseline != null && baseline.isNotEmpty) {
+        final baselineFile = File(_resolveRelative(dataDirectory, baseline));
+        if (!await baselineFile.exists()) {
+          throw AppScreenshotException('基线文件不存在：${baselineFile.path}');
+        }
+        final comparison = compareScreenshotPng(
+          bytes,
+          await baselineFile.readAsBytes(),
+          tolerance: tolerance,
+        );
+        result['baseline'] = baselineFile.path;
+        result['matched'] = comparison.matched;
+        result['diffPixels'] = comparison.diffPixels;
+        result['diffRatio'] = comparison.diffRatio;
+        result['tolerance'] = tolerance;
+        if (comparison.reason.isNotEmpty) {
+          result['reason'] = comparison.reason;
+        }
+        if (comparison.diffPng != null) {
+          final diffFile = diffPath?.trim().isNotEmpty == true
+              ? File(_resolveRelative(dataDirectory, diffPath!))
+              : File(p.setExtension(target.path, '-diff.png'));
+          await diffFile.parent.create(recursive: true);
+          await diffFile.writeAsBytes(comparison.diffPng!, flush: true);
+          result['diffPath'] = diffFile.path;
+        }
+      }
+      return result;
     } finally {
       image.dispose();
     }
@@ -185,6 +302,13 @@ class AppScreenshotService {
         return;
       }
     }
+  }
+
+  String _resolveRelative(Directory dataDirectory, String raw) {
+    final trimmed = raw.trim();
+    return p.isAbsolute(trimmed)
+        ? trimmed
+        : p.join(dataDirectory.path, trimmed);
   }
 
   String _fileTag({required String region, required bool hasRect}) {
