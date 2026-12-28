@@ -221,6 +221,7 @@ class NetworkChannelSupervisor extends ChangeNotifier {
   bool _started = false;
   bool _disposed = false;
   String _lastSignature = '';
+  DateTime _lastStatusWriteAt = DateTime.fromMillisecondsSinceEpoch(0);
 
   bool get isStarted => _started;
 
@@ -346,7 +347,12 @@ class NetworkChannelSupervisor extends ChangeNotifier {
     ]);
     final changed = signature != _lastSignature;
     if (!changed && !forceNotify) {
-      if (forceWrite) {
+      // 状态未变化也定期刷新文件，保证 CLI 的新鲜度判定能区分「存活且稳定」
+      // 与「主终端已退出、文件停更」。
+      final staleWrite =
+          DateTime.now().difference(_lastStatusWriteAt) >=
+          const Duration(seconds: 30);
+      if (forceWrite || staleWrite) {
         unawaited(_writeStatusFile());
       }
       return;
@@ -393,6 +399,7 @@ class NetworkChannelSupervisor extends ChangeNotifier {
     if (directory == null) {
       return Future<void>.value();
     }
+    _lastStatusWriteAt = DateTime.now();
     final payload = toJson();
     final text = const JsonEncoder.withIndent('  ').convert(payload);
     _writeChain = _writeChain.then((_) async {

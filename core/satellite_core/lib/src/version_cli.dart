@@ -25,11 +25,12 @@ const int exitRemote = 4;
 const int exitStatusUnavailable = 5;
 
 const String _usage = '''
-dobuilder-version：分身版本巡检 + 本机直连状态查询（主终端本机运行）
+dobuilder-version：分身版本巡检 + 本机网络通道状态查询（主终端本机运行）
 
 用法：
   dobuilder-version check [选项]
   dobuilder-version lan [--json] [--data-dir DIR]
+  dobuilder-version network [--json] [--data-dir DIR]
 
 选项：
   --json                 输出 JSON 信封（{"ok":true,"data":...}）
@@ -46,6 +47,9 @@ dobuilder-version：分身版本巡检 + 本机直连状态查询（主终端本
 
 lan：读取主终端落盘的局域网直连诊断（<数据目录>/lan_direct/status.json），
      查看监听是否可用、收到哪些 beacon（含未匹配 bot 名册的）、是否已建连。
+
+network：读取主终端统一网络通道诊断（<数据目录>/network/status.json），
+     查看云端 WS、局域网直连等内置通道的统一状态、最近错误与细节。
 
 凭据优先级：显式参数 → 环境变量（DOBUILDER_SERVER_URL / DOBUILDER_TERMINAL_ID /
 DOBUILDER_TERMINAL_TOKEN）→ <数据目录>/chat/credentials.json。
@@ -79,13 +83,15 @@ Future<int> runVersionCli(
     out.writeln(_usage);
     return exitUsage;
   }
-  if (parsed.command != 'check' && parsed.command != 'lan') {
+  if (parsed.command != 'check' &&
+      parsed.command != 'lan' &&
+      parsed.command != 'network') {
     return _emitError(
       json: json,
       out: out,
       err: err,
       code: 'unknown_command',
-      message: '未知命令：${parsed.command}（可用 check / lan / help）',
+      message: '未知命令：${parsed.command}（可用 check / lan / network / help）',
       exitCode: exitUsage,
     );
   }
@@ -101,6 +107,16 @@ Future<int> runVersionCli(
   }
   if (parsed.command == 'lan') {
     return _runLanCli(
+      json: json,
+      out: out,
+      err: err,
+      environment: environment,
+      dataDirectory: dataDirectory ?? parsed.options['data-dir'],
+      clock: clock,
+    );
+  }
+  if (parsed.command == 'network') {
+    return _runNetworkCli(
       json: json,
       out: out,
       err: err,
@@ -366,6 +382,146 @@ void _renderLanHuman(
     'beacon 超时：${payload['beaconTimeoutSeconds'] ?? '-'}s；'
     '状态文件 30s 内刷新视为实时。',
   );
+}
+
+Future<int> _runNetworkCli({
+  required bool json,
+  required StringSink out,
+  required StringSink err,
+  Map<String, String>? environment,
+  String? dataDirectory,
+  DateTime Function()? clock,
+}) async {
+  final resolvedDir = await resolveDataDirectory(
+    explicit: dataDirectory,
+    environment: environment,
+  );
+  final file = File(
+    '$resolvedDir${Platform.pathSeparator}network${Platform.pathSeparator}status.json',
+  );
+  if (!await file.exists()) {
+    return _emitError(
+      json: json,
+      out: out,
+      err: err,
+      code: 'network_status_missing',
+      message:
+          '找不到网络通道状态文件：${file.path}'
+          '（LGroup 主终端是否在运行？主终端启动后会自动写入）',
+      exitCode: exitStatusUnavailable,
+    );
+  }
+  Map<String, dynamic>? payload;
+  try {
+    final decoded = jsonDecode(await file.readAsString());
+    if (decoded is Map) {
+      payload = Map<String, dynamic>.from(decoded);
+    }
+  } on Object catch (error) {
+    return _emitError(
+      json: json,
+      out: out,
+      err: err,
+      code: 'network_status_corrupt',
+      message: '网络通道状态文件无法解析（${file.path}）：$error',
+      exitCode: exitStatusUnavailable,
+    );
+  }
+  if (payload == null || payload['channels'] is! List) {
+    return _emitError(
+      json: json,
+      out: out,
+      err: err,
+      code: 'network_status_corrupt',
+      message: '网络通道状态文件缺少 channels 列表：${file.path}',
+      exitCode: exitStatusUnavailable,
+    );
+  }
+  final now = clock?.call() ?? DateTime.now();
+  final updatedAtRaw = payload['updatedAt'];
+  DateTime? updatedAt;
+  if (updatedAtRaw is String && updatedAtRaw.isNotEmpty) {
+    updatedAt = DateTime.tryParse(updatedAtRaw);
+  }
+  final ageSeconds = updatedAt == null
+      ? null
+      : now.difference(updatedAt.toLocal()).inMilliseconds ~/ 1000;
+  // 监督器状态稳定时至少每 30s 刷新一次文件，这里留出余量避免误报过期。
+  final fresh = ageSeconds != null && ageSeconds >= -5 && ageSeconds <= 45;
+  final alive = payload['alive'] == true;
+  if (json) {
+    out.writeln(
+      jsonEncode(<String, Object?>{
+        'ok': true,
+        'data': <String, Object?>{
+          ...payload,
+          'file': file.path,
+          'fresh': fresh,
+          'ageSeconds': ageSeconds,
+        },
+      }),
+    );
+  } else {
+    _renderNetworkHuman(
+      payload,
+      out,
+      filePath: file.path,
+      fresh: fresh,
+      alive: alive,
+      ageSeconds: ageSeconds,
+    );
+  }
+  return exitOk;
+}
+
+void _renderNetworkHuman(
+  Map<String, dynamic> payload,
+  StringSink out, {
+  required String filePath,
+  required bool fresh,
+  required bool alive,
+  required int? ageSeconds,
+}) {
+  out.writeln('网络通道状态（主终端）');
+  out.writeln('状态文件：$filePath');
+  final updatedAtRaw = payload['updatedAt'];
+  out.writeln(
+    '更新时间：${updatedAtRaw is String && updatedAtRaw.isNotEmpty ? updatedAtRaw : '-'}'
+    '${ageSeconds == null ? '' : '（${ageSeconds}s 前）'}'
+    '${fresh ? '' : '  [已过期：主终端可能已退出，或监督器未运行]'}',
+  );
+  out.writeln('进程存活：${alive ? '是' : '否（监督器已停止）'}');
+  final channels = (payload['channels'] as List<Object?>)
+      .whereType<Map>()
+      .map((raw) => Map<String, dynamic>.from(raw))
+      .toList();
+  if (channels.isEmpty) {
+    out.writeln('通道：无');
+    return;
+  }
+  out.writeln('通道（${channels.length} 条）：');
+  for (final channel in channels) {
+    final id = channel['id'] ?? '-';
+    final kind = channel['kind'] ?? '-';
+    final state = channel['state'] ?? '-';
+    final error = channel['lastError'] is String
+        ? channel['lastError'] as String
+        : '';
+    final activity = channel['lastActivityAt'];
+    final detailsRaw = channel['details'];
+    final details = detailsRaw is Map
+        ? detailsRaw.entries
+              .map((entry) => '${entry.key}=${entry.value}')
+              .join(', ')
+        : '';
+    out.writeln(
+      '  $id ($kind) 状态=$state'
+      '${error.isEmpty ? '' : ' 错误=$error'}'
+      '${activity is String && activity.isNotEmpty ? ' 最后活动=$activity' : ''}'
+      '${details.isEmpty ? '' : ' [$details]'}',
+    );
+  }
+  out.writeln('状态文件 45s 内刷新视为实时。');
 }
 
 void _renderHuman(

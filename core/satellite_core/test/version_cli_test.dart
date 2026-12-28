@@ -368,4 +368,82 @@ void main() {
       expect(human.out, contains('名册 bot 归属：term_windows'));
     });
   });
+
+  group('network 状态查询', () {
+    test('状态文件不存在：退出 5 并提示路径', () async {
+      final result = await run(
+        <String>['network', '--json'],
+        client: clientWith(
+          slots: const <Map<String, Object?>>[],
+          artifacts: const <Map<String, Object?>>[],
+        ),
+      );
+      expect(result.code, exitStatusUnavailable);
+      final payload = decode(result);
+      expect(payload['ok'], isFalse);
+      expect(payload['code'], 'network_status_missing');
+      expect('${payload['error']}', contains('status.json'));
+    });
+
+    test('读取统一网络通道状态：--json 与人类可读输出', () async {
+      final statusFile = File(p.join(directory.path, 'network', 'status.json'));
+      await statusFile.parent.create(recursive: true);
+      final now = DateTime.now().toUtc();
+      await statusFile.writeAsString(
+        jsonEncode(<String, Object?>{
+          'version': 1,
+          'alive': true,
+          'updatedAt': now.toIso8601String(),
+          'channels': <Object?>[
+            <String, Object?>{
+              'id': 'cloud-ws',
+              'kind': 'cloud_ws',
+              'state': 'ready',
+              'lastError': '',
+              'details': <String, Object?>{'room': 'lobby'},
+            },
+            <String, Object?>{
+              'id': 'lan-direct',
+              'kind': 'lan_direct',
+              'state': 'degraded',
+              'lastError': '',
+              'details': <String, Object?>{
+                'connectedTerminalId': '',
+                'listenerActive': true,
+              },
+            },
+          ],
+        }),
+      );
+      final result = await run(
+        <String>['network', '--json'],
+        client: clientWith(
+          slots: const <Map<String, Object?>>[],
+          artifacts: const <Map<String, Object?>>[],
+        ),
+      );
+      expect(result.code, exitOk);
+      final payload = decode(result);
+      expect(payload['ok'], isTrue);
+      final data = payload['data'] as Map<String, Object?>;
+      expect(data['fresh'], isTrue);
+      expect(data['alive'], isTrue);
+      final channels = data['channels'] as List<Object?>;
+      expect(channels, hasLength(2));
+      expect((channels[0]! as Map<String, Object?>)['id'], 'cloud-ws');
+
+      final human = await run(
+        <String>['network'],
+        client: clientWith(
+          slots: const <Map<String, Object?>>[],
+          artifacts: const <Map<String, Object?>>[],
+        ),
+      );
+      expect(human.code, exitOk);
+      expect(human.out, contains('网络通道状态（主终端）'));
+      expect(human.out, contains('cloud-ws (cloud_ws) 状态=ready'));
+      expect(human.out, contains('lan-direct (lan_direct) 状态=degraded'));
+      expect(human.out, contains('room=lobby'));
+    });
+  });
 }
