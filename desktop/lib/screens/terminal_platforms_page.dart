@@ -461,6 +461,12 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
   /// 分身网格里勾选「被控」的名额 id；与真实共享状态保持一致。
   final Set<String> _deskflowControlled = <String>{};
 
+  /// 正在同步键鼠被控的名额：卡片显示「被控启动中…」并禁用重复点击。
+  final Set<String> _deskflowBusySlots = <String>{};
+
+  /// 键鼠被控最近一次失败原因；名额 id → 可读说明，下一次操作时清掉。
+  final Map<String, String> _deskflowErrors = <String, String>{};
+
   /// 在途 Deskflow 派发：clientTaskId → 派发上下文；结果回来后按它认领并回滚。
   final Map<String, _DeskflowDispatch> _deskflowPending =
       <String, _DeskflowDispatch>{};
@@ -476,6 +482,12 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
 
   /// 设备上下线后补拉名额的定时器；见 [_schedulePushRefresh]。
   Timer? _pushRefreshTimer;
+
+  /// 上一帧的分身网格 UI 签名；签名不变时不 setState，避免聊天心跳/轮询
+  /// 触发整页反复重建造成网格跳动。
+  String _chatUiSignature = '';
+  String _accountUiSignature = '';
+  String _loadedDataSignature = '';
 
   /// 上一次看到的「设备在线快照」，用来识别房间推送里的上下线变化。
   ///
@@ -682,6 +694,8 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
     _wasSignedIn = widget.account?.signedIn ?? false;
     _chatWasConnected = widget.chatService?.isConnected ?? false;
     _deviceSignature = _currentDeviceSignature();
+    _chatUiSignature = _buildChatUiSignature();
+    _accountUiSignature = _buildAccountUiSignature();
     WidgetsBinding.instance.addObserver(this);
     if (widget.isActive) {
       unawaited(_load());
@@ -705,10 +719,12 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
       widget.chatService?.addListener(_handleChatChanged);
       _attachDeskflowResultListener();
       _deviceSignature = _currentDeviceSignature();
+      _chatUiSignature = _buildChatUiSignature();
     }
     if (widget.account != oldWidget.account) {
       oldWidget.account?.removeListener(_handleAccountChanged);
       widget.account?.addListener(_handleAccountChanged);
+      _accountUiSignature = _buildAccountUiSignature();
     }
     if (widget.isActive == oldWidget.isActive) {
       return;
@@ -731,7 +747,11 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
     final signedIn = widget.account?.signedIn ?? false;
     final changed = signedIn != _wasSignedIn;
     _wasSignedIn = signedIn;
-    setState(() {});
+    final uiSignature = _buildAccountUiSignature();
+    if (uiSignature != _accountUiSignature) {
+      _accountUiSignature = uiSignature;
+      setState(() {});
+    }
     if (changed && widget.isActive) {
       unawaited(_load(quiet: true));
     }
@@ -749,7 +769,13 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
     final connected = _chat?.isConnected ?? false;
     final connectionChanged = connected != _chatWasConnected;
     _chatWasConnected = connected;
-    setState(() {});
+    // ChatController 每条消息/状态帧都会通知监听者；只有卡片真正依赖的字段
+    // 变了才重建，否则分身网格会跟着消息心跳反复刷新、视觉跳动。
+    final uiSignature = _buildChatUiSignature();
+    if (uiSignature != _chatUiSignature) {
+      _chatUiSignature = uiSignature;
+      setState(() {});
+    }
     if (changed || connectionChanged) {
       _schedulePushRefresh();
     }
@@ -792,6 +818,110 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
         '${device.slotId}|${device.terminalId}|${device.online ? 1 : 0}',
     ]..sort();
     return parts.join(';');
+  }
+
+  /// 卡片真正依赖的设备字段签名：在线/应用快照/能力变化才需要重绘。
+  String _detailedDeviceSignature() {
+    final devices = widget.account?.data.chatDevices ?? _chat?.devices;
+    if (devices == null) {
+      return '';
+    }
+    final parts = <String>[
+      for (final device in devices)
+        '${device.terminalId}|${device.botId}|${device.slotId}|'
+            '${device.online ? 1 : 0}|${device.name}|${device.kind.name}|'
+            '${device.ready ? 1 : 0}|${device.capabilities.join(',')}|'
+            '${device.capabilitySpecs.map((spec) => spec.id).join(',')}|'
+            '${device.apps.map((app) => '${app.appId}:${app.installed}').join(',')}|'
+            '${device.dialogDefaultEngineEnabled ? 1 : 0}',
+    ]..sort();
+    return parts.join(';');
+  }
+
+  String _buildChatUiSignature() {
+    final chat = _chat;
+    if (chat == null) {
+      return '';
+    }
+    final discovered = (_lanDirect.discoveredTerminalIds.toList()..sort()).join(
+      ',',
+    );
+    return <String>[
+      'c:${chat.isConnected}',
+      'ld:${_lanDirect.connectedTerminalId}:$discovered',
+      'ctl:${chat.control.holderTerminalId}:${chat.control.holderOnline}:'
+          '${chat.control.deviceLabel}',
+      'self:${chat.self?.id ?? ''}',
+      'owner:${chat.serverOwnerId}',
+      'bots:${chat.bots.map((bot) => '${bot.id}:${bot.ownerTerminalId}').join(',')}',
+      'dev:${_detailedDeviceSignature()}',
+    ].join('|');
+  }
+
+  String _buildAccountUiSignature() =>
+      '${widget.account?.signedIn ?? false}|${_detailedDeviceSignature()}';
+
+  static String _slotUiSignature(TerminalSlot slot) => <String>[
+    slot.id,
+    slot.label,
+    slot.platform,
+    '${slot.isPrimary}',
+    slot.terminalId ?? '',
+    slot.primaryKind,
+    '${slot.online}',
+    slot.status.name,
+    slot.room,
+    slot.displayName,
+    '${slot.chatEnabled}',
+    slot.approvalMode,
+    '${slot.allowWriteAuto}',
+    '${slot.allowMediumAuto}',
+    slot.botId,
+    slot.platformSupport,
+    slot.platformReason,
+    slot.platformInstallHint,
+    slot.hostname,
+    slot.ip,
+    slot.remoteIp,
+    slot.version,
+    slot.pairingCode,
+    '${slot.sshStatus}|${slot.sshUser}|${slot.sshPort}|${slot.sshFingerprint}|'
+        '${slot.sshNote}',
+    slot.inviteCode,
+    slot.extra.toString(),
+    '${slot.revokedAt?.millisecondsSinceEpoch ?? ''}',
+  ].join('|');
+
+  static String _buildLoadedDataSignature({
+    required List<TerminalSlot> slots,
+    required TerminalSlotLimits? limits,
+    required ChatCredentials? credentials,
+    required List<SatelliteArtifact> artifacts,
+    required bool artifactsAvailable,
+    required bool hasCredentials,
+    required bool credentialUnreadable,
+    required String error,
+  }) {
+    // 故意排除 lastSeenAt 这类每轮心跳都会变的字段：它们只影响详情弹窗，
+    // 放进签名会让 20 秒轮询每次都触发整页重建。
+    final slotParts = <String>[
+      for (final slot in slots) _slotUiSignature(slot),
+    ];
+    final artifactParts = <String>[
+      for (final artifact in artifacts)
+        '${artifact.platform}|${artifact.arch}|${artifact.kind}|'
+            '${artifact.sha}|${artifact.sha256}|${artifact.builtAt}',
+    ];
+    return <String>[
+      slotParts.join(';'),
+      limits == null ? '' : jsonEncode(limits.toJson()),
+      credentials == null
+          ? ''
+          : '${credentials.normalizedServerUrl}|${credentials.terminalId}|'
+                '${credentials.room}|${credentials.userId}',
+      artifactParts.join(';'),
+      '$artifactsAvailable|$hasCredentials|$credentialUnreadable|$error',
+    ].join('|');
   }
 
   /// 设备上下线后立刻补拉一次名额，不必干等下一次 20 秒轮询。
@@ -901,6 +1031,21 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
         }
         final slots = store.slots;
         final credentials = account.terminal;
+        final nextSignature = _buildLoadedDataSignature(
+          slots: slots,
+          limits: store.slotsLimits,
+          credentials: credentials,
+          artifacts: store.artifacts,
+          artifactsAvailable: store.artifactsAvailable,
+          hasCredentials: credentials != null,
+          credentialUnreadable: false,
+          error: slots.isEmpty ? store.slotsError : '',
+        );
+        if (quiet && !_loading && nextSignature == _loadedDataSignature) {
+          _enqueueDeskflowSync();
+          return;
+        }
+        _loadedDataSignature = nextSignature;
         setState(() {
           _slots = slots;
           _limits = store.slotsLimits;
@@ -972,6 +1117,21 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
       if (!mounted) {
         return;
       }
+      final nextSignature = _buildLoadedDataSignature(
+        slots: slots,
+        limits: page.limits,
+        credentials: credentials,
+        artifacts: artifacts,
+        artifactsAvailable: _artifactsAvailable,
+        hasCredentials: true,
+        credentialUnreadable: false,
+        error: '',
+      );
+      if (quiet && !_loading && nextSignature == _loadedDataSignature) {
+        _enqueueDeskflowSync();
+        return;
+      }
+      _loadedDataSignature = nextSignature;
       setState(() {
         _slots = slots;
         _limits = page.limits;
@@ -1951,18 +2111,25 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
   /// 主端键鼠同一时刻只接管一台分身：勾选另一台会替换掉当前被控的分身，
   /// 旧分身的 client 在同一轮同步里停掉。
   Future<void> _toggleDeskflow(TerminalSlot slot, bool value) async {
+    if (_deskflowBusySlots.contains(slot.id)) {
+      return;
+    }
+    _deskflowErrors.remove(slot.id);
     if (!value) {
       _deskflowControlled.remove(slot.id);
+      _deskflowBusySlots.add(slot.id);
       await _saveDeskflowSelection();
       if (mounted) {
         setState(() {});
       }
-      _enqueueDeskflowSync();
+      _enqueueDeskflowSync(clearBusySlot: slot.id, reportErrors: true);
       return;
     }
     final reason = await _deskflowEnableBlockReason(slot, _deviceFor(slot));
     if (reason != null) {
       if (mounted) {
+        _deskflowErrors[slot.id] = reason;
+        setState(() {});
         context.showAppError(reason);
       }
       return;
@@ -1970,16 +2137,34 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
     _deskflowControlled
       ..clear()
       ..add(slot.id);
+    _deskflowBusySlots.add(slot.id);
     await _saveDeskflowSelection();
     if (mounted) {
       setState(() {});
     }
-    _enqueueDeskflowSync();
+    _enqueueDeskflowSync(clearBusySlot: slot.id, reportErrors: true);
   }
 
   /// 串行化 server 重建与 client 派发，连续勾选不会互相覆盖。
-  void _enqueueDeskflowSync() {
-    final next = _deskflowQueue.then((_) => _applyDeskflowSelection());
+  ///
+  /// [clearBusySlot] 是本次操作对应的名额：同步结束后清掉「启动中」状态；
+  /// [reportErrors] 为 true 时，同步前置条件不满足也要回滚并提示，而不是静默跳过。
+  void _enqueueDeskflowSync({
+    String clearBusySlot = '',
+    bool reportErrors = false,
+  }) {
+    final next = _deskflowQueue.then((_) async {
+      try {
+        await _applyDeskflowSelection(reportErrors: reportErrors);
+      } finally {
+        if (clearBusySlot.isNotEmpty) {
+          final removed = _deskflowBusySlots.remove(clearBusySlot);
+          if (removed && mounted) {
+            setState(() {});
+          }
+        }
+      }
+    });
     _deskflowQueue = next.catchError((Object error, StackTrace stack) {
       AppLogger.instance.warn(
         'TerminalPlatform',
@@ -1993,17 +2178,23 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
   /// 让本机 server 与当前被控分身一致，并把启停派发给对应分身。
   ///
   /// 单选：切换目标时重建 server 配置，并停掉旧分身的 client。
-  Future<void> _applyDeskflowSelection() async {
+  Future<void> _applyDeskflowSelection({bool reportErrors = false}) async {
     if (!mounted) {
       return;
     }
     final invocation = widget.appInvocation;
     final chat = _chat;
     final app = invocation?.findApp('deskflow');
-    if (invocation == null ||
-        app == null ||
-        chat == null ||
-        !chat.isConnected) {
+    if (invocation == null || app == null) {
+      if (reportErrors) {
+        await _rollbackDeskflow('应用调用服务未就绪，无法开启键鼠共享');
+      }
+      return;
+    }
+    if (chat == null || !chat.isConnected) {
+      if (reportErrors) {
+        await _rollbackDeskflow('云端连接已断开，请先连接云端后重试');
+      }
       return;
     }
     final executable = await invocation.resolveExecutable(app);
@@ -2034,6 +2225,10 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
           !_hasDeskflowInstalled(device) ||
           ip.isEmpty) {
         _deskflowControlled.remove(slotId);
+        if (reportErrors) {
+          _deskflowErrors[slotId] =
+              '${slot?.deviceName ?? '分身'} 当前离线、未安装 Deskflow 或缺少局域网 IP，已取消被控';
+        }
         continue;
       }
       peers.add(
@@ -2101,12 +2296,26 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
         final failure = await _dispatchDeskflowClient(peer, remoteHost, true);
         if (failure != null) {
           failures.add('${peer.label}：$failure');
+          // 回执失败时 _handleDeskflowTaskResult 已经回滚并提示；超时/前置失败
+          // 不会走监听器，这里补上回滚，避免勾选停在「假成功」。
+          final stillControlled = _deskflowControlled.contains(peer.slotId);
+          if (stillControlled) {
+            _deskflowControlled.remove(peer.slotId);
+            _deskflowErrors[peer.slotId] = failure;
+            await _saveDeskflowSelection();
+            if (mounted) {
+              setState(() {});
+              context.showAppError('${peer.label}：$failure');
+            }
+          }
+          continue;
+        }
+        if (_deskflowErrors.remove(peer.slotId) != null && mounted) {
+          setState(() {});
         }
       }
       _deskflowRemoteHost = remoteHost;
       if (failures.isNotEmpty) {
-        // 具体失败原因已由 _handleDeskflowTaskResult 回滚并提示，这里只留日志，
-        // 避免同一个分身失败弹两次错误条。
         AppLogger.instance.warn(
           'TerminalPlatform',
           '键鼠共享部分分身下发失败：${failures.join('；')}',
@@ -2120,6 +2329,9 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
   /// 同步失败时回到「无勾选」并给出原因，保证复选框与真实共享状态一致。
   Future<void> _rollbackDeskflow(String message) async {
     AppLogger.instance.warn('TerminalPlatform', '键鼠共享回滚：$message');
+    for (final slotId in _deskflowControlled) {
+      _deskflowErrors[slotId] = message;
+    }
     await _stopDeskflow(_deskflow);
     _deskflowControlled.clear();
     await _saveDeskflowSelection();
@@ -2372,6 +2584,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
       return;
     }
     var changed = false;
+    _deskflowErrors[dispatch.slotId] = failure;
     if (dispatch.enabled) {
       changed = _deskflowControlled.remove(dispatch.slotId);
       if (changed) {
@@ -2563,12 +2776,15 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
     final satelliteCells = <Widget>[
       for (final slot in satelliteActiveSlots)
         _SatelliteSlotCard(
+          key: ValueKey<String>('satellite-${slot.id}'),
           slot: slot,
           isSelf: slot.boundToTerminal(selfTerminalId),
           device: _deviceFor(slot),
           versionOutdated: _versionOutdated(slot),
           lanDirect: _lanDirect,
           controlled: _deskflowControlled.contains(slot.id),
+          deskflowBusy: _deskflowBusySlots.contains(slot.id),
+          deskflowError: _deskflowErrors[slot.id] ?? '',
           onControlledChanged: slot.boundToTerminal(selfTerminalId)
               ? null
               : (value) => unawaited(_toggleDeskflow(slot, value)),
@@ -2578,12 +2794,14 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
       if (_hasCredentials)
         for (var i = 0; i < satelliteRemaining; i++)
           _EmptySlotCard(
+            key: ValueKey<String>('empty-$i'),
             scheme: scheme,
             busy: _busy,
             onAdd: () => unawaited(_createSlot()),
           ),
       for (final slot in satelliteRevokedSlots)
         _SatelliteSlotCard(
+          key: ValueKey<String>('satellite-${slot.id}'),
           slot: slot,
           isSelf: slot.boundToTerminal(selfTerminalId),
           device: _deviceFor(slot),
@@ -2635,6 +2853,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
           const SizedBox(height: AppSpacing.xxl),
           Expanded(
             child: ListView(
+              key: const PageStorageKey<String>('terminal-platforms-list'),
               padding: const EdgeInsets.only(bottom: AppSpacing.sm),
               children: [
                 if (_loading)
@@ -3082,12 +3301,15 @@ class _SlotGrid extends StatelessWidget {
 /// 分身卡片：只展示摘要与「被控」复选框，点卡片其余区域弹出安装、配对与操作。
 class _SatelliteSlotCard extends StatelessWidget {
   const _SatelliteSlotCard({
+    super.key,
     required this.slot,
     required this.isSelf,
     required this.device,
     required this.versionOutdated,
     this.lanDirect = LanDirectSnapshot.none,
     this.controlled = false,
+    this.deskflowBusy = false,
+    this.deskflowError = '',
     this.onControlledChanged,
     this.onRustdeskConnect,
     required this.onTap,
@@ -3099,6 +3321,13 @@ class _SatelliteSlotCard extends StatelessWidget {
   final bool versionOutdated;
   final LanDirectSnapshot lanDirect;
   final bool controlled;
+
+  /// 正在等待分身回执（启动 / 停止中），此时卡片显示过渡状态且禁用重复点击。
+  final bool deskflowBusy;
+
+  /// 键鼠被控最近一次失败说明；空串表示没有失败需要提示。
+  final String deskflowError;
+
   final ValueChanged<bool>? onControlledChanged;
   final VoidCallback? onRustdeskConnect;
   final VoidCallback onTap;
@@ -3124,11 +3353,20 @@ class _SatelliteSlotCard extends StatelessWidget {
         device != null &&
         device!.apps.isNotEmpty &&
         !_TerminalPlatformsPageState._hasDeskflowInstalled(device!);
-    final summary = hint.isNotEmpty
-        ? hint
-        : (showReadiness && !readiness.isReady
-              ? readiness.advice
-              : '点击查看安装、配对与详情。');
+    final summary = deskflowBusy
+        ? (controlled ? '正在通知分身启动键鼠被控，等待分身回执…' : '正在通知分身停止键鼠被控…')
+        : (!controlled && deskflowError.isNotEmpty
+              ? deskflowError
+              : (hint.isNotEmpty
+                    ? hint
+                    : (showReadiness && !readiness.isReady
+                          ? readiness.advice
+                          : '点击查看安装、配对与详情。')));
+    final statusColor = deskflowBusy
+        ? AppColors.warning(scheme)
+        : (!controlled && deskflowError.isNotEmpty
+              ? AppColors.danger(scheme)
+              : scheme.onSurfaceVariant);
     final channels = <_ChannelStatus>[
       _cloudChannelStatus(slot),
       _lanChannelStatus(slot, lanDirect),
@@ -3228,12 +3466,28 @@ class _SatelliteSlotCard extends StatelessWidget {
                       background: AppColors.warning(scheme)
                           .withValues(alpha: 0.1),
                     ),
-                  if (controlled)
+                  if (deskflowBusy)
                     _PlatformTag(
-                      text: '键鼠被控中',
-                      color: scheme.primary,
-                      background: scheme.primary.withValues(alpha: 0.1),
-                    ),
+                      text: controlled ? '被控启动中…' : '被控停止中…',
+                      color: AppColors.warning(scheme),
+                      background: AppColors.warning(scheme)
+                          .withValues(alpha: 0.1),
+                    )
+                  else ...[
+                    if (controlled)
+                      _PlatformTag(
+                        text: '键鼠被控中',
+                        color: scheme.primary,
+                        background: scheme.primary.withValues(alpha: 0.1),
+                      )
+                    else if (deskflowError.isNotEmpty)
+                      _PlatformTag(
+                        text: '被控失败',
+                        color: AppColors.danger(scheme),
+                        background: AppColors.danger(scheme)
+                            .withValues(alpha: 0.1),
+                      ),
+                  ],
                 ],
               ),
               const SizedBox(height: 6),
@@ -3243,6 +3497,7 @@ class _SatelliteSlotCard extends StatelessWidget {
                 _TakeoverRow(
                   scheme: scheme,
                   controlled: controlled,
+                  busy: deskflowBusy,
                   onControlledChanged: (value) =>
                       onControlledChanged?.call(value),
                   rustdeskPeerId: slot
@@ -3253,14 +3508,17 @@ class _SatelliteSlotCard extends StatelessWidget {
               ],
               const SizedBox(height: 6),
               Expanded(
-                child: Text(
-                  summary,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: AppTextSizes.small,
-                    height: 1.45,
-                    color: scheme.onSurfaceVariant,
+                child: Tooltip(
+                  message: deskflowError.isEmpty ? summary : deskflowError,
+                  child: Text(
+                    summary,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: AppTextSizes.small,
+                      height: 1.45,
+                      color: statusColor,
+                    ),
                   ),
                 ),
               ),
@@ -3279,11 +3537,13 @@ class _TakeoverRow extends StatelessWidget {
     required this.controlled,
     required this.onControlledChanged,
     required this.rustdeskPeerId,
+    this.busy = false,
     this.onRustdeskConnect,
   });
 
   final ColorScheme scheme;
   final bool controlled;
+  final bool busy;
   final ValueChanged<bool> onControlledChanged;
   final String rustdeskPeerId;
   final VoidCallback? onRustdeskConnect;
@@ -3295,13 +3555,15 @@ class _TakeoverRow extends StatelessWidget {
       children: <Widget>[
         Expanded(
           child: Tooltip(
-            message: controlled
+            message: busy
+                ? '正在等待分身回执，完成前不能重复操作'
+                : controlled
                 ? '已开启键鼠被控：主端键盘鼠标可移入这台分身操作；'
                       '同一时刻只接管一台，勾选其他分身会自动切换'
                 : '勾选后主端键盘鼠标可移入这台分身操作（Deskflow，同一局域网）；'
                       '同一时刻只接管一台；主端键鼠仍正常控制本机',
             child: InkWell(
-              onTap: () => onControlledChanged(!controlled),
+              onTap: busy ? null : () => onControlledChanged(!controlled),
               borderRadius: BorderRadius.circular(AppRadii.sm),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
@@ -3313,7 +3575,9 @@ class _TakeoverRow extends StatelessWidget {
                       value: controlled,
                       visualDensity: VisualDensity.compact,
                       materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      onChanged: (value) => onControlledChanged(value ?? false),
+                      onChanged: busy
+                          ? null
+                          : (value) => onControlledChanged(value ?? false),
                     ),
                   ),
                   const SizedBox(width: 2),
@@ -3325,7 +3589,9 @@ class _TakeoverRow extends StatelessWidget {
                       style: TextStyle(
                         fontSize: AppTextSizes.small,
                         fontWeight: FontWeight.w500,
-                        color: controlled
+                        color: busy
+                            ? scheme.outline
+                            : controlled
                             ? scheme.primary
                             : scheme.onSurfaceVariant,
                       ),
@@ -3820,6 +4086,7 @@ class _SlotDialogShellState extends State<_SlotDialogShell> {
 /// 分身分组的空席位卡：账号还有空闲席位时的「添加分身」入口。
 class _EmptySlotCard extends StatelessWidget {
   const _EmptySlotCard({
+    super.key,
     required this.scheme,
     required this.busy,
     required this.onAdd,

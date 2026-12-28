@@ -5,7 +5,14 @@ import 'dart:convert';
 /// 包装形状由 Flutter `BotCapabilities._invokeApp` 与 daemon
 /// `AppInvokeService.invoke` 统一产出：顶层 `sessionId` / `reply` / `handoff`。
 class AppInvokeReply {
-  const AppInvokeReply({this.sessionId = '', this.reply = '', this.handoff});
+  const AppInvokeReply({
+    this.sessionId = '',
+    this.reply = '',
+    this.handoff,
+    this.ok = true,
+    this.reason = '',
+    this.message = '',
+  });
 
   /// 应用产生/续接的会话 id；空串表示没有。
   final String sessionId;
@@ -16,7 +23,21 @@ class AppInvokeReply {
   /// 结构化任务交接块（`{summary, to, artifacts?}`）；没有则为 null。
   final Map<String, dynamic>? handoff;
 
+  /// `app.invoke` 包装里的成功标志；非 JSON 文本按成功处理，不猜内容。
+  final bool ok;
+
+  /// 失败时的稳定原因（如 `notInstalled` / `invalidArguments` / `failed`）。
+  final String reason;
+
+  /// 失败时的可读说明；优先用于任务失败回执。
+  final String message;
+
   bool get hasReply => reply.isNotEmpty;
+
+  bool get isFailure => !ok;
+
+  String get failureText =>
+      message.isNotEmpty ? message : (reason.isNotEmpty ? reason : '应用调用失败');
 }
 
 /// 宽松解析 [app.invoke] 的 JSON 包装；非 JSON 或字段缺失返回空结果。
@@ -31,6 +52,9 @@ AppInvokeReply parseAppInvokeReply(String text) {
     final session = decoded['sessionId'];
     final reply = decoded['reply'];
     final rawHandoff = decoded['handoff'];
+    final ok = decoded['ok'];
+    final reason = decoded['reason'];
+    final message = decoded['message'];
     return AppInvokeReply(
       sessionId: session is String ? session.trim() : '',
       reply: reply is String ? reply.trim() : '',
@@ -40,6 +64,9 @@ AppInvokeReply parseAppInvokeReply(String text) {
                 '${entry.key}': entry.value,
             }
           : null,
+      ok: ok is bool ? ok : true,
+      reason: reason is String ? reason.trim() : '',
+      message: message is String ? message.trim() : '',
     );
   } catch (_) {
     return const AppInvokeReply();

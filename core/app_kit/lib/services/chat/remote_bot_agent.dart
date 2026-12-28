@@ -2075,6 +2075,17 @@ class RemoteBotAgent {
       // 远程应用会话的会话 id 与可读回复由 app.invoke 包装统一回传；
       // 解析不到时保留原始结果，避免普通动作/错误信息被吞掉。
       final parsed = parseAppInvokeReply(text);
+      if (actionId == 'app.invoke' && parsed.isFailure) {
+        _reportStatus(
+          service,
+          task,
+          status: 'failed',
+          note: parsed.failureText,
+          retryable: retryable,
+        );
+        _record(task, status: AgentTaskStatus.failed, note: parsed.failureText);
+        return;
+      }
       final display = parsed.hasReply ? parsed.reply : text;
       await _sendResult(service, task, display, sessionId: parsed.sessionId);
       _record(
