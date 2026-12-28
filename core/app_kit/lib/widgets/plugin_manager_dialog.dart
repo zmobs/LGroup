@@ -15,10 +15,19 @@ import '../services/plugins/plugin_extension_sync.dart';
 import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 
 import '../services/plugins/plugin_market_service.dart';
+import '../services/plugins/plugin_ui_action_registry.dart';
 import '../services/chat/inventory_service.dart' show CloudPlugin;
 import 'plugin_install_consent_dialog.dart';
 
 /// 插件管理：安装本地插件包、启用/停用、卸载。
+PluginInstallService _createPluginInstallService(
+  Directory dataDirectory,
+  PluginHostEligibility? eligibility,
+) {
+  PluginUiActionRegistry.instance;
+  return PluginInstallService(dataDirectory, eligibility: eligibility);
+}
+
 Future<void> showPluginManagerDialog(
   BuildContext context, {
   required Directory dataDirectory,
@@ -78,9 +87,9 @@ class _PluginManagerPanelState extends State<PluginManagerPanel> {
   PluginHostEligibility get hostEligibility =>
       widget.eligibility ?? PluginHostEligibility.current;
 
-  late final PluginInstallService _service = PluginInstallService(
+  late final PluginInstallService _service = _createPluginInstallService(
     widget.dataDirectory,
-    eligibility: widget.eligibility,
+    widget.eligibility,
   );
   late final PluginExtensionSync _sync = PluginExtensionSync(
     widget.dataDirectory,

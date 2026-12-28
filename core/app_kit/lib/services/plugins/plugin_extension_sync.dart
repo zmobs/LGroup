@@ -8,6 +8,7 @@ import '../../core/app_logger.dart';
 import '../../models/chat_models.dart';
 import '../chat/chat_credentials_store.dart';
 import '../chat/inventory_service.dart';
+import 'plugin_ui_action_registry.dart';
 
 import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 
@@ -35,6 +36,7 @@ class PluginExtensionSync {
 
   /// 全量对齐：把本机已安装的插件逐条写回账号。
   Future<void> syncAll() async {
+    PluginUiActionRegistry.instance;
     final credentials = await _credentials();
     if (credentials == null) {
       return;
@@ -47,6 +49,7 @@ class PluginExtensionSync {
 
   /// 单个插件状态变化后立刻同步；调用方通常是插件管理弹窗。
   Future<void> syncOne(String pluginId) async {
+    PluginUiActionRegistry.instance;
     final credentials = await _credentials();
     if (credentials == null) {
       return;

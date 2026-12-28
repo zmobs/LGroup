@@ -98,6 +98,7 @@ final class PluginCatalogService extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    final registry = PluginUiActionRegistry.instance;
     final installer = PluginInstallService(directory);
     try {
       _installed = await installer.listInstalled();
@@ -109,7 +110,7 @@ final class PluginCatalogService extends ChangeNotifier {
     try {
       _entries = await PluginHost.load(
         dataDirectory: directory,
-        registry: PluginUiActionRegistry.instance,
+        registry: registry,
         failures: failures,
       );
     } catch (error, stackTrace) {
