@@ -30,4 +30,5 @@ export 'src/room/hub_room.dart';
 export 'src/room/hub_run_store.dart';
 export 'src/storage/hub_database.dart';
 export 'src/storage/schema.dart';
+export 'src/task/hub_task_policy.dart';
 export 'src/testing/fake_hub.dart' show FakeHub, FakePeer;
