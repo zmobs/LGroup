@@ -323,6 +323,8 @@ void main() {
       expect(result.ok, isTrue);
       expect(result.state['supported'], isTrue);
       expect(result.state['engine'], 'WebView2');
+      expect(result.state['cefComponentInstalled'], isFalse);
+      expect(result.state['cefComponentSupported'], isFalse);
     });
 
     test('browser.open 校验地址并打开窗口', () async {

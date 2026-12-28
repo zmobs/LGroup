@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 
 import '../plugins/plugin_catalog_service.dart';
+import 'browser_cef_action_handlers.dart';
 import 'browser_runtime_service.dart';
 import 'browser_url_policy.dart';
 import 'browser_window_service.dart';
@@ -35,9 +36,13 @@ final PluginCapabilityProviderRegistry _defaultProviderRegistry =
 
 /// `browser.status`
 final class BrowserStatusHandler implements PluginActionHandler {
-  BrowserStatusHandler({this.runtime = const BrowserRuntimeService()});
+  BrowserStatusHandler({
+    this.runtime = const BrowserRuntimeService(),
+    this.cefLocator = const BrowserCefComponentLocator(),
+  });
 
   final BrowserRuntimeService runtime;
+  final BrowserCefComponentLocator cefLocator;
 
   @override
   String get id => 'browser.status';
@@ -51,7 +56,15 @@ final class BrowserStatusHandler implements PluginActionHandler {
       return _permissionDenied();
     }
     final status = await runtime.detect();
-    return PluginActionResult(state: status.toState());
+    final cef = cefLocator.status();
+    return PluginActionResult(
+      state: <String, Object?>{
+        ...status.toState(),
+        'cefComponentInstalled': cef?.installed ?? false,
+        'cefComponentSupported': cef?.supported ?? false,
+        if (cef != null) 'cefComponentVersion': cef.version,
+      },
+    );
   }
 }
 

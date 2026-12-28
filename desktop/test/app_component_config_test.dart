@@ -25,6 +25,29 @@ void main() {
     expect(definition.license.toLowerCase(), isNot(contains('gpl-2.0-only')));
   });
 
+  test('cef 定义是可选组件：不可启动、tar.bz2 制品带 sha256 与入口', () {
+    final json = _readConfig('cef');
+    final definition = AppDefinition.tryParse(json);
+    expect(definition, isNotNull);
+    expect(definition!.id, 'cef');
+    expect(definition.isComponent, isTrue);
+    expect(definition.launchable, isFalse);
+    expect(definition.instructions.trim(), isNotEmpty);
+    expect(definition.license, 'BSD-3-Clause');
+    expect(definition.artifacts, isNotEmpty);
+    for (final artifact in definition.artifacts) {
+      expect(artifact.format, ArtifactFormat.tarBz2);
+      expect(artifact.sha256, hasLength(64));
+      expect(artifact.url, startsWith('https://'));
+      expect(artifact.executable, isNotEmpty);
+    }
+    final windows = definition.artifactFor(
+      AppArtifactTargets.windows,
+      AppArtifactTargets.x64,
+    );
+    expect(windows?.executable, 'Release/libcef.dll');
+  });
+
   test('登记制品：同平台/架构覆盖，其它平台保留', () {
     final base = _readConfig('ffmpeg');
     final once = registerComponentArtifact(

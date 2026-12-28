@@ -894,6 +894,9 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
       'state.engine': '渲染引擎名（WebView2 / WKWebView）；不可用时为空',
       'state.version': '引擎版本；未知时为空',
       'state.message': '面向用户的状态说明',
+      'state.cefComponentInstalled': '可选 CEF 内核组件是否已安装',
+      'state.cefComponentSupported': '当前平台是否有可用的 CEF 组件产物',
+      'state.cefComponentVersion': 'CEF 组件版本；目录未就绪时省略',
     },
     permissions: const <String>{'component.browser'},
     access: const PluginActionAccess(
