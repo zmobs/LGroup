@@ -210,7 +210,10 @@ class SatelliteVersionBar extends StatelessWidget {
             ),
             child: SelectableText(
               text,
-              style: const TextStyle(fontFamily: 'Consolas', fontSize: 12),
+              style: const TextStyle(
+                fontFamily: 'Consolas',
+                fontSize: AppTextSizes.body,
+              ),
             ),
           );
         }

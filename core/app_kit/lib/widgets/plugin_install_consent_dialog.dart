@@ -252,7 +252,7 @@ class _PermissionRow extends StatelessWidget {
                         child: Text(
                           '新增',
                           style: TextStyle(
-                            fontSize: 11,
+                            fontSize: AppTextSizes.small,
                             color: scheme.onErrorContainer,
                           ),
                         ),

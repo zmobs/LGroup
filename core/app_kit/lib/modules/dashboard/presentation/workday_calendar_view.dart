@@ -262,7 +262,7 @@ class _DayCell extends StatelessWidget {
                   child: Text(
                     badge,
                     style: TextStyle(
-                      fontSize: 9,
+                      fontSize: AppTextSizes.caption,
                       fontWeight: FontWeight.w700,
                       color: kind == WorkdayDayKind.holiday
                           ? scheme.tertiary
