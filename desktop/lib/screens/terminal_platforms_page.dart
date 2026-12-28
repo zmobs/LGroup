@@ -804,6 +804,12 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
   }
 
   Future<void> _refreshLanDirectOnly() async {
+    final supervisor = widget.networkSupervisor;
+    if (supervisor != null) {
+      // 统一恢复入口：云端先唤醒/按需重连（已连接时不断开），LAN 重建监听。
+      await supervisor.handleNetworkChanged();
+      return;
+    }
     final chat = widget.chatService;
     if (chat is ChatService) {
       await chat.refreshLanDirect();
