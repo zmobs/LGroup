@@ -778,15 +778,6 @@ class _HomeShellState extends State<HomeShell> {
       context,
       controller: account,
       serverUrl: _accountServerUrl,
-      onOpenUserRooms: () {
-        unawaited(_selectSection(NavSectionId.cloudRooms));
-      },
-      onOpenTerminalChat: () {
-        unawaited(_selectSection(NavSectionId.cloud));
-      },
-      onOpenTerminalPlatforms: () {
-        unawaited(_selectSection(NavSectionId.terminalPlatforms));
-      },
       onOpenCliAccess: () {
         unawaited(_selectSection(NavSectionId.cliAccess));
       },

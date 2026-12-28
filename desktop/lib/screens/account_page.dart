@@ -25,9 +25,6 @@ class AccountPage extends StatefulWidget {
     super.key,
     required this.controller,
     this.serverUrl = '',
-    this.onOpenUserRooms,
-    this.onOpenTerminalChat,
-    this.onOpenTerminalPlatforms,
     this.onOpenCliAccess,
     this.initialLoginEmail = '',
     this.totpRecordLoader,
@@ -40,16 +37,6 @@ class AccountPage extends StatefulWidget {
 
   /// 客户端解析出的 Worker 地址（默认内置域名）；未登录时展示，登录时直接用。
   final String serverUrl;
-
-  /// 登录后跳去来组团（关闭对话框后切分区）。
-  final VoidCallback? onOpenUserRooms;
-
-  /// 登录且终端就绪后跳去终端聊天室。
-  final VoidCallback? onOpenTerminalChat;
-
-  /// 设备管理（撤销 / 恢复 / 配对 / 名额）都在「终端」页：账号页只读，
-  /// 这里只负责指路。
-  final VoidCallback? onOpenTerminalPlatforms;
 
   /// 敏感本机 CLI 授权管理（原侧栏分区）：登录后从账号面板进入。
   final VoidCallback? onOpenCliAccess;
@@ -77,9 +64,6 @@ Future<void> showAccountDialog(
   required AccountController controller,
   String serverUrl = '',
   String initialLoginEmail = '',
-  VoidCallback? onOpenUserRooms,
-  VoidCallback? onOpenTerminalChat,
-  VoidCallback? onOpenTerminalPlatforms,
   VoidCallback? onOpenCliAccess,
   bool closeOnSignIn = false,
 }) {
@@ -89,9 +73,6 @@ Future<void> showAccountDialog(
       controller: controller,
       serverUrl: serverUrl,
       initialLoginEmail: initialLoginEmail,
-      onOpenUserRooms: onOpenUserRooms,
-      onOpenTerminalChat: onOpenTerminalChat,
-      onOpenTerminalPlatforms: onOpenTerminalPlatforms,
       onOpenCliAccess: onOpenCliAccess,
       onClose: () => Navigator.of(dialogContext).pop(),
       closeOnSignIn: closeOnSignIn,
@@ -182,11 +163,7 @@ class _AccountPageState extends State<AccountPage> {
       if (!mounted) {
         return;
       }
-      if (widget.controller.terminalReady) {
-        context.showAppMessage('登录成功，本机终端已就绪');
-      } else {
-        context.showAppMessage('登录成功，但本机终端还没领取成功，可在本页重试');
-      }
+      context.showAppMessage('登录成功');
       if (widget.closeOnSignIn) {
         widget.onClose?.call();
       }
@@ -930,30 +907,11 @@ class _AccountPageState extends State<AccountPage> {
         _buildProfileCard(context),
         const SizedBox(height: AppSpacing.sm),
         _buildCreditsBar(context),
-        const SizedBox(height: AppSpacing.sm),
-        _buildTerminalSummary(context),
         const SizedBox(height: AppSpacing.md),
         Wrap(
           spacing: AppSpacing.sm,
           runSpacing: AppSpacing.xs,
           children: <Widget>[
-            OutlinedButton.icon(
-              onPressed: () => _openAfterClose(widget.onOpenTerminalChat),
-              icon: const Icon(Icons.forum_outlined, size: 16),
-              label: const Text('去分身任务'),
-            ),
-            OutlinedButton.icon(
-              onPressed: () => _openAfterClose(widget.onOpenUserRooms),
-              icon: const Icon(Icons.groups_outlined, size: 16),
-              label: const Text('去来组团'),
-            ),
-            if (widget.onOpenTerminalPlatforms != null)
-              OutlinedButton.icon(
-                onPressed: () =>
-                    _openAfterClose(widget.onOpenTerminalPlatforms),
-                icon: const Icon(Icons.devices_other_outlined, size: 16),
-                label: const Text('去终端管理'),
-              ),
             if (widget.onOpenCliAccess != null)
               OutlinedButton.icon(
                 onPressed: () => _openAfterClose(widget.onOpenCliAccess),
@@ -1018,7 +976,7 @@ class _AccountPageState extends State<AccountPage> {
             ),
             const SizedBox(width: AppSpacing.xs),
             Text(
-              '可邀请成员',
+              '邀请用户',
               style: TextStyle(
                 fontSize: AppTextSizes.body,
                 fontWeight: FontWeight.w600,
@@ -1052,16 +1010,19 @@ class _AccountPageState extends State<AccountPage> {
               ),
             ),
           ),
-        Wrap(
-          spacing: AppSpacing.md,
-          runSpacing: AppSpacing.sm,
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            for (var index = 0; index < slotCount; index += 1)
-              _buildInviteSlot(
-                context,
-                index < accepted.length ? accepted[index] : null,
-                canInvite: canInvite,
+            for (var index = 0; index < slotCount; index += 1) ...<Widget>[
+              if (index > 0) const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: _buildInviteSlot(
+                  context,
+                  index < accepted.length ? accepted[index] : null,
+                  canInvite: canInvite,
+                ),
               ),
+            ],
           ],
         ),
       ],
@@ -1077,65 +1038,59 @@ class _AccountPageState extends State<AccountPage> {
     if (member != null) {
       return Tooltip(
         message: member.email,
-        child: SizedBox(
-          width: 68,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              NameAvatar(name: member.label, avatar: member.avatar, radius: 20),
-              const SizedBox(height: 4),
-              Text(
-                member.label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: AppTextSizes.caption,
-                  color: scheme.onSurfaceVariant,
-                ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            NameAvatar(name: member.label, avatar: member.avatar, radius: 20),
+            const SizedBox(height: 4),
+            Text(
+              member.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: AppTextSizes.caption,
+                color: scheme.onSurfaceVariant,
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       );
     }
     return InkWell(
       onTap: canInvite ? _inviteUser : null,
       borderRadius: BorderRadius.circular(AppRadii.md),
-      child: SizedBox(
-        width: 68,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: scheme.surfaceContainerLow,
-                border: Border.all(
-                  color: scheme.outlineVariant.withValues(alpha: 0.7),
-                ),
-              ),
-              child: Icon(
-                canInvite ? Icons.add_rounded : Icons.person_outline_rounded,
-                size: 20,
-                color: canInvite ? scheme.primary : scheme.outline,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: scheme.surfaceContainerLow,
+              border: Border.all(
+                color: scheme.outlineVariant.withValues(alpha: 0.7),
               ),
             ),
-            const SizedBox(height: 4),
-            Text(
-              canInvite ? '待邀请' : '名额已用完',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: AppTextSizes.caption,
-                color: canInvite ? scheme.primary : scheme.outline,
-              ),
+            child: Icon(
+              canInvite ? Icons.add_rounded : Icons.person_outline_rounded,
+              size: 20,
+              color: canInvite ? scheme.primary : scheme.outline,
             ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            canInvite ? '待邀请' : '名额已用完',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: AppTextSizes.caption,
+              color: canInvite ? scheme.primary : scheme.outline,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1267,75 +1222,6 @@ class _AccountPageState extends State<AccountPage> {
       ),
     );
   }
-
-  /// 本机终端一行：图标 + 标题 + 右侧状态 / 操作。
-  Widget _buildTerminalSummary(BuildContext context) {
-    final controller = widget.controller;
-    final scheme = Theme.of(context).colorScheme;
-    final Widget icon;
-    final Widget status;
-    switch (controller.terminalPhase) {
-      case AccountTerminalPhase.provisioning:
-        icon = const SizedBox(
-          width: 12,
-          height: 12,
-          child: CircularProgressIndicator(strokeWidth: 2),
-        );
-        status = Text('领取中…', style: AppTextStyles.caption(scheme));
-      case AccountTerminalPhase.ready:
-        icon = Icon(Icons.dns_outlined, size: 16, color: scheme.primary);
-        final limits = controller.terminalLimits;
-        status = Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Text(
-              '已就绪',
-              style: TextStyle(
-                fontSize: AppTextSizes.caption,
-                color: scheme.primary,
-              ),
-            ),
-            if (limits != null) ...<Widget>[
-              const SizedBox(width: AppSpacing.sm),
-              Text(
-                '分身实例 ${limits.used}/${limits.satellites}',
-                style: AppTextStyles.captionFaint(scheme),
-              ),
-            ],
-          ],
-        );
-      case AccountTerminalPhase.failed:
-        return _TerminalBar(
-          icon: Icon(
-            Icons.error_outline_rounded,
-            size: 16,
-            color: scheme.error,
-          ),
-          title: controller.terminalError.isEmpty
-              ? '本机终端领取失败'
-              : controller.terminalError,
-          titleColor: scheme.error,
-          trailing: TextButton(
-            onPressed: () => unawaited(controller.ensureTerminal()),
-            child: const Text('重试领取'),
-          ),
-        );
-      case AccountTerminalPhase.idle:
-        icon = Icon(Icons.dns_outlined, size: 16, color: scheme.outline);
-        status = Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Text('未领取', style: AppTextStyles.captionFaint(scheme)),
-            const SizedBox(width: AppSpacing.xs),
-            TextButton(
-              onPressed: () => unawaited(controller.ensureTerminal()),
-              child: const Text('立即领取'),
-            ),
-          ],
-        );
-    }
-    return _TerminalBar(icon: icon, title: '本机终端', trailing: status);
-  }
 }
 
 /// 已登录状态下头像右侧的更多操作；退出与删号都要二次确认。
@@ -1343,16 +1229,10 @@ enum _AccountMenuAction { logout, logoutAll, deleteAccount }
 
 /// 一行状态条：图标 + 标题 + 右侧状态或操作。
 class _TerminalBar extends StatelessWidget {
-  const _TerminalBar({
-    required this.icon,
-    required this.title,
-    this.titleColor,
-    this.trailing,
-  });
+  const _TerminalBar({required this.icon, required this.title, this.trailing});
 
   final Widget icon;
   final String title;
-  final Color? titleColor;
   final Widget? trailing;
 
   @override
@@ -1380,7 +1260,7 @@ class _TerminalBar extends StatelessWidget {
               style: TextStyle(
                 fontSize: AppTextSizes.body,
                 fontWeight: FontWeight.w600,
-                color: titleColor ?? scheme.onSurface,
+                color: scheme.onSurface,
               ),
             ),
           ),

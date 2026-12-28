@@ -208,7 +208,7 @@ node scripts/terminal_provision_smoke.mjs --base http://127.0.0.1:8789 --admin-t
 
 线上验收（人工）：
 
-1. 用主力端登录 → 账号页显示「本机终端：已就绪」；
+1. 用主力端登录 → `lgctl status` / 日志确认本机终端已就绪（账号页不再展示该调试状态）；
 2. 同一台机器退出重登 → 设备列表里仍只有一台主终端（`rotated` 只换 token）；
 3. 第二台主力端登录 → 第一台立即掉线，第一台的账号页提示旧主终端已失效；
 4. member 账号登录 → 房间是 `u_<uid>/lobby`，看不到 owner 的房间；

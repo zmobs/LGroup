@@ -275,18 +275,16 @@ void main() {
     expect(find.textContaining('服务器：https://chat.example.com'), findsOneWidget);
   });
 
-  testWidgets('登录成功后展示终端就绪且不再展示设备列表', (tester) async {
+  testWidgets('登录成功后只展示账号信息，不展示终端状态与指路按钮', (tester) async {
     final controller = buildController(buildClient());
     addTearDown(controller.dispose);
     await tester.runAsync(() => controller.load());
-    var openedPlatforms = 0;
     var openedCliAccess = 0;
     await tester.pumpWidget(
       wrap(
         AccountPage(
           controller: controller,
           serverUrl: 'https://chat.example.com',
-          onOpenTerminalPlatforms: () => openedPlatforms += 1,
           onOpenCliAccess: () => openedCliAccess += 1,
         ),
       ),
@@ -302,8 +300,10 @@ void main() {
     expect(controller.signedIn, isTrue);
     // 邮箱出现两次：标题栏显示当前账号，资料卡里也有邮箱。
     expect(find.textContaining('owner@example.com'), findsWidgets);
-    expect(find.text('本机终端'), findsOneWidget);
-    expect(find.text('已就绪'), findsOneWidget);
+    // 本机终端只是 CLI / 调试能力，界面不再展示状态行。
+    expect(controller.terminalReady, isTrue);
+    expect(find.text('本机终端'), findsNothing);
+    expect(find.text('已就绪'), findsNothing);
 
     // 设备列表已移到「分身」页：账号页不再展示设备条目。
     await waitFor(tester, () => controller.devices.isNotEmpty);
@@ -314,15 +314,15 @@ void main() {
 
     // 邀请槽位：已加入成员占位并带昵称，主账号注明不限额。
     await waitFor(tester, () => controller.invites.invites.isNotEmpty);
-    expect(find.text('可邀请成员'), findsOneWidget);
+    expect(find.text('邀请用户'), findsWidgets);
     expect(find.text('小明'), findsOneWidget);
     expect(find.textContaining('主账号不限人数'), findsOneWidget);
 
-    // 设备管理只留指路入口：账号页不内联撤销 / 配对按钮。
-    expect(find.text('去终端管理'), findsOneWidget);
+    // 三个「去xx」指路按钮已移除，账号页不内联设备操作。
+    expect(find.text('去分身任务'), findsNothing);
+    expect(find.text('去来组团'), findsNothing);
+    expect(find.text('去终端管理'), findsNothing);
     expect(find.widgetWithText(TextButton, '撤销'), findsNothing);
-    await tapText(tester, '去终端管理');
-    expect(openedPlatforms, 1);
 
     // 授权管理已从侧栏收进账号面板，登录后可见。
     expect(find.text('授权管理'), findsOneWidget);
@@ -375,7 +375,7 @@ void main() {
     expect(find.text('删除账号？'), findsNothing);
   });
 
-  testWidgets('登录成功但终端领取失败时显示原因和重试', (tester) async {
+  testWidgets('登录成功但终端领取失败时不在账号页报错', (tester) async {
     final controller = buildController(buildClient(provisionable: false));
     addTearDown(controller.dispose);
     await tester.runAsync(() => controller.load());
@@ -399,8 +399,8 @@ void main() {
     );
 
     expect(controller.signedIn, isTrue);
-    expect(find.textContaining('自动终端申领'), findsOneWidget);
-    expect(find.text('重试领取'), findsOneWidget);
+    expect(find.textContaining('自动终端申领'), findsNothing);
+    expect(find.text('重试领取'), findsNothing);
   });
 
   testWidgets('兑换邀请后一次性展示认证器配置', (tester) async {
