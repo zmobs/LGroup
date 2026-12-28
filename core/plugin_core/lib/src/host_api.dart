@@ -979,6 +979,35 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     ),
   ),
   _spec(
+    'browser.history',
+    group: 'browser',
+    summary: '控制当前插件内置浏览器页面后退、前进或刷新。',
+    properties: <String, Object?>{'op': _str('操作：back / forward / reload')},
+    required: <String>['op'],
+    returns: <String, String>{
+      'state.op': '执行的操作',
+      'state.navigated': '是否已发起页面导航',
+    },
+    permissions: const <String>{'component.browser'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
+    'browser.url',
+    group: 'browser',
+    summary: '读取当前插件内置浏览器页面地址。',
+    returns: <String, String>{'state.url': '当前页面地址；未就绪时为空'},
+    permissions: const <String>{'component.browser'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
     'browser.ua',
     group: 'browser',
     summary: '读取或设置当前插件内置浏览器的 User-Agent。',

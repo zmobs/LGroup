@@ -327,6 +327,15 @@ final class _InAppBrowserSession implements BrowserSessionHandle {
   }
 
   @override
+  Future<void> goBack() => _requireController().goBack();
+
+  @override
+  Future<void> goForward() => _requireController().goForward();
+
+  @override
+  Future<void> reload() => _requireController().reload();
+
+  @override
   Future<String?> getUserAgent() async {
     final settings = await _requireController().getSettings();
     final userAgent = settings?.userAgent;

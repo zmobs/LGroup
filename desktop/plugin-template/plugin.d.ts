@@ -88,6 +88,8 @@ export type PluginHostActionId =
   | "browser.close"
   | "browser.eval"
   | "browser.navigate"
+  | "browser.history"
+  | "browser.url"
   | "browser.ua"
   | "browser.cookies"
   | "browser.cef.status"
@@ -351,6 +353,10 @@ export interface PluginHostActionParams {
   "browser.navigate": {
     url: string;
   };
+  "browser.history": {
+    op: string;
+  };
+  "browser.url": Record<string, unknown>;
   "browser.ua": {
     userAgent?: string;
   };

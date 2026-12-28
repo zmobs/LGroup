@@ -140,6 +140,8 @@
 | `browser.close` | 关闭当前插件打开的内置浏览器窗口；未打开时返回 false。 | — | `state.closed`：是否真的关闭了一个窗口 | component.browser | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
 | `browser.eval` | 在当前插件的内置浏览器页面中执行 JavaScript 并返回结果。 | `script` | `state.result`：执行结果；对象/数组会序列化为 JSON 字符串<br>`state.type`：结果类型名 | component.browser | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 30s |
 | `browser.navigate` | 让当前插件的内置浏览器页面跳转到指定 http/https 地址。 | `url` | `state.navigated`：是否已发起跳转<br>`state.url`：规范化后的地址 | component.browser | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `browser.history` | 控制当前插件内置浏览器页面后退、前进或刷新。 | `op` | `state.op`：执行的操作<br>`state.navigated`：是否已发起页面导航 | component.browser | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `browser.url` | 读取当前插件内置浏览器页面地址。 | — | `state.url`：当前页面地址；未就绪时为空 | component.browser | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
 | `browser.ua` | 读取或设置当前插件内置浏览器的 User-Agent。 | `userAgent` | `state.userAgent`：当前 User-Agent<br>`state.updated`：本次是否修改过 User-Agent | component.browser | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
 | `browser.cookies` | 读取、设置或删除当前插件内置浏览器在指定地址下的 Cookie。 | `op`<br>`url`<br>`name`<br>`value`<br>`domain`<br>`path` | `state.cookies`：list 时返回的 Cookie 列表<br>`state.changed`：set 时是否写入成功<br>`state.deleted`：delete 时是否删除成功 | component.browser | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
 | `browser.cef.status` | 查询可选 CEF 浏览器内核组件是否已安装、版本与磁盘占用；未安装时页面据此渲染安装引导。 | — | `state.componentId`：组件 id（cef）<br>`state.componentVersion`：已安装或待安装的版本<br>`state.installed`：是否已安装且入口可用<br>`state.supported`：当前平台是否有可用产物<br>`state.sizeBytes`：产物大小（字节）；0 表示定义里没写<br>`state.executable`：入口文件名（不含安装目录）<br>`state.message`：面向用户的状态说明 | component.browser | 仅发布者 com.dobuilder；需 market 及以上安装来源 |

@@ -498,6 +498,81 @@ final class BrowserNavigateHandler implements PluginActionHandler {
   }
 }
 
+/// `browser.history`
+final class BrowserHistoryHandler implements PluginActionHandler {
+  BrowserHistoryHandler({this.launcher});
+
+  final BrowserWindowLauncher? launcher;
+
+  @override
+  String get id => 'browser.history';
+
+  @override
+  Future<PluginActionResult> invoke(
+    PluginInvocationContext context,
+    Map<String, Object?> params,
+  ) async {
+    if (!context.hasPermission(_browserPermission)) {
+      return _permissionDenied();
+    }
+    final op = _stringParam(params, 'op');
+    if (op != 'back' && op != 'forward' && op != 'reload') {
+      return const PluginActionResult.failure(
+        'op 必须是 back / forward / reload',
+        code: 'invalid_params',
+      );
+    }
+    final session = _sessionOf(launcher, context.pluginId);
+    if (session == null) {
+      return _browserNotOpen;
+    }
+    try {
+      if (op == 'back') {
+        await session.goBack();
+      } else if (op == 'forward') {
+        await session.goForward();
+      } else {
+        await session.reload();
+      }
+      return PluginActionResult(
+        state: <String, Object?>{'op': op, 'navigated': true},
+      );
+    } catch (error) {
+      return _operationFailure('页面导航', error);
+    }
+  }
+}
+
+/// `browser.url`
+final class BrowserUrlHandler implements PluginActionHandler {
+  BrowserUrlHandler({this.launcher});
+
+  final BrowserWindowLauncher? launcher;
+
+  @override
+  String get id => 'browser.url';
+
+  @override
+  Future<PluginActionResult> invoke(
+    PluginInvocationContext context,
+    Map<String, Object?> params,
+  ) async {
+    if (!context.hasPermission(_browserPermission)) {
+      return _permissionDenied();
+    }
+    final session = _sessionOf(launcher, context.pluginId);
+    if (session == null) {
+      return _browserNotOpen;
+    }
+    try {
+      final url = await session.currentUrl();
+      return PluginActionResult(state: <String, Object?>{'url': url ?? ''});
+    } catch (error) {
+      return _operationFailure('读取当前地址', error);
+    }
+  }
+}
+
 /// `browser.ua`
 final class BrowserUserAgentHandler implements PluginActionHandler {
   BrowserUserAgentHandler({this.launcher});

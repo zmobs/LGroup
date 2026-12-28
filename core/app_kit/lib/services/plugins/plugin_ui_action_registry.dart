@@ -170,6 +170,8 @@ final class PluginUiActionRegistry implements PluginHostActionRegistry {
         BrowserCloseHandler(),
         BrowserEvalHandler(),
         BrowserNavigateHandler(),
+        BrowserHistoryHandler(),
+        BrowserUrlHandler(),
         BrowserUserAgentHandler(),
         BrowserCookiesHandler(),
         BrowserScreenshotHandler(),

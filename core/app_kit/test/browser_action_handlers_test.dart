@@ -40,6 +40,7 @@ final class _FakeSession implements BrowserSessionHandle {
 
   final List<String> scripts = <String>[];
   final List<Uri> navigated = <Uri>[];
+  final List<String> historyOps = <String>[];
   final List<BrowserCookie> cookies = <BrowserCookie>[];
   String userAgent = 'Original UA';
   BrowserRect? lastRect;
@@ -67,6 +68,21 @@ final class _FakeSession implements BrowserSessionHandle {
   @override
   Future<void> navigate(Uri url) async {
     navigated.add(url);
+  }
+
+  @override
+  Future<void> goBack() async {
+    historyOps.add('back');
+  }
+
+  @override
+  Future<void> goForward() async {
+    historyOps.add('forward');
+  }
+
+  @override
+  Future<void> reload() async {
+    historyOps.add('reload');
   }
 
   @override
@@ -457,6 +473,26 @@ void main() {
       });
       expect(result.ok, isTrue);
       expect(session.navigated.single.toString(), 'https://example.com/a');
+    });
+
+    test('browser.history 支持 back/forward/reload，browser.url 读取地址', () async {
+      final session = _FakeSession();
+      final launcher = _FakeLauncher()..session = session;
+      final context = contextWith(const <String>{'component.browser'});
+      final invalid = await BrowserHistoryHandler(launcher: launcher)
+          .invoke(context, <String, Object?>{'op': 'stop'});
+      expect(invalid.code, 'invalid_params');
+      for (final op in <String>['back', 'forward', 'reload']) {
+        final result = await BrowserHistoryHandler(launcher: launcher)
+            .invoke(context, <String, Object?>{'op': op});
+        expect(result.ok, isTrue, reason: op);
+        expect(result.state['op'], op);
+      }
+      expect(session.historyOps, <String>['back', 'forward', 'reload']);
+      final url = await BrowserUrlHandler(launcher: launcher)
+          .invoke(context, const <String, Object?>{});
+      expect(url.ok, isTrue);
+      expect(url.state['url'], 'https://example.com/');
     });
 
     test('browser.ua 读取并设置 User-Agent', () async {

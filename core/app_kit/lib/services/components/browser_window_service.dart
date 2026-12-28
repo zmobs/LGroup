@@ -110,6 +110,12 @@ abstract interface class BrowserSessionHandle {
 
   Future<void> navigate(Uri url);
 
+  Future<void> goBack();
+
+  Future<void> goForward();
+
+  Future<void> reload();
+
   Future<String?> getUserAgent();
 
   Future<void> setUserAgent(String userAgent);
