@@ -367,8 +367,29 @@ final class _InAppBrowserSession implements BrowserSessionHandle {
     await controller.setSettings(settings: updated);
   }
 
+  bool get _usesScriptCookies => spec.runtime.platform == 'macos';
+
   @override
   Future<List<BrowserCookie>> getCookies(Uri url) async {
+    if (_usesScriptCookies) {
+      final raw = await evaluateScript('document.cookie');
+      final text = raw is String ? raw : '';
+      final result = <BrowserCookie>[];
+      for (final part in text.split(';')) {
+        final item = part.trim();
+        final index = item.indexOf('=');
+        if (index <= 0) {
+          continue;
+        }
+        result.add(
+          BrowserCookie(
+            name: item.substring(0, index).trim(),
+            value: item.substring(index + 1).trim(),
+          ),
+        );
+      }
+      return result;
+    }
     final cookies = await _cookieManager().getCookies(
       url: WebUri(url.toString()),
       webViewController: _requireController(),
@@ -391,7 +412,14 @@ final class _InAppBrowserSession implements BrowserSessionHandle {
     required String value,
     String path = '/',
     String? domain,
-  }) {
+  }) async {
+    if (_usesScriptCookies) {
+      final attrs = _cookieAttributes(path: path, domain: domain);
+      await evaluateScript(
+        'document.cookie = ${jsonEncode('$name=$value; $attrs')}; true',
+      );
+      return true;
+    }
     return _cookieManager().setCookie(
       url: WebUri(url.toString()),
       name: name,
@@ -408,7 +436,16 @@ final class _InAppBrowserSession implements BrowserSessionHandle {
     required String name,
     String path = '/',
     String? domain,
-  }) {
+  }) async {
+    if (_usesScriptCookies) {
+      final attrs = _cookieAttributes(path: path, domain: domain);
+      await evaluateScript(
+        'document.cookie = '
+        '${jsonEncode('$name=; expires=Thu, 01 Jan 1970 00:00:00 GMT; $attrs')}; '
+        'true',
+      );
+      return true;
+    }
     return _cookieManager().deleteCookie(
       url: WebUri(url.toString()),
       name: name,
@@ -554,6 +591,30 @@ double? _asDouble(Object? value) {
   return null;
 }
 
+String _cookieAttributes({required String path, String? domain}) {
+  final normalizedPath = path.trim().isEmpty ? '/' : path.trim();
+  final buffer = StringBuffer('path=$normalizedPath');
+  if (domain != null && domain.trim().isNotEmpty) {
+    buffer.write('; domain=${domain.trim()}');
+  }
+  return buffer.toString();
+}
+
+String _initialCookieScript(List<BrowserCookie> cookies) {
+  final lines = <String>[];
+  for (final cookie in cookies) {
+    final attrs = _cookieAttributes(
+      path: cookie.path ?? '/',
+      domain: cookie.domain,
+    );
+    lines.add(
+      'try { document.cookie = '
+      '${jsonEncode('${cookie.name}=${cookie.value}; $attrs')}; } catch (_) {}',
+    );
+  }
+  return '(function(){\n${lines.join('\n')}\n})();';
+}
+
 int? _asInt(Object? value) {
   if (value is int) {
     return value;
@@ -639,7 +700,9 @@ class _BrowserWindowPageState extends State<BrowserWindowPage> {
     }
     if (runtime.platform != 'windows' ||
         widget.spec.profileDirectory.trim().isEmpty) {
-      await _applyInitialCookies(null);
+      if (runtime.platform != 'macos') {
+        await _applyInitialCookies(null);
+      }
       if (!mounted) {
         return;
       }
@@ -904,6 +967,13 @@ class _BrowserWindowPageState extends State<BrowserWindowPage> {
           injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
           forMainFrameOnly: false,
         ),
+        if (widget.spec.runtime.platform == 'macos' &&
+            widget.spec.initialCookies.isNotEmpty)
+          UserScript(
+            source: _initialCookieScript(widget.spec.initialCookies),
+            injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+            forMainFrameOnly: false,
+          ),
       ]),
       initialUrlRequest: URLRequest(url: WebUri(widget.spec.url.toString())),
       initialSettings: InAppWebViewSettings(
