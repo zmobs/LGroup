@@ -170,7 +170,17 @@ jobs:
       - run: flutter pub get
       - run: dart format --output=none --set-exit-if-changed .
       - run: flutter analyze
-      - run: flutter test
+      - name: Run flutter test
+        run: |
+          set +e
+          flutter test 2>&1 | tee /tmp/app_kit_test.log
+          status=${PIPESTATUS[0]}
+          if [ $status -ne 0 ]; then
+            grep -E "\[E\]|Failing tests:|^  .*\\.dart:" /tmp/app_kit_test.log | tail -30 | while IFS= read -r line; do
+              echo "::error::$line"
+            done
+          fi
+          exit $status
 
   # 构建/运维 shell 脚本静态检查。版本锁定 v0.10.0，与本地验证一致。
   shellcheck:
