@@ -18,6 +18,7 @@ export 'src/hub_paths.dart';
 export 'src/hub_version.dart';
 export 'src/link/hub_handshake.dart';
 export 'src/link/hub_keys.dart';
+export 'src/link/hub_link_session.dart';
 export 'src/link/hub_peer_store.dart';
 export 'src/orchestrator/llm_client.dart';
 export 'src/orchestrator/llm_config_store.dart';
