@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart' show Icons;
 
-import 'package:lgroup_app_kit/core/terminal_platforms.dart';
+import 'package:lgroup_platform_core/platform_core.dart';
 import 'package:lgroup_app_kit/modules/dashboard/application/dashboard_service.dart';
 import 'package:lgroup_app_kit/modules/dashboard/application/workday_calendar_source.dart';
 import 'package:lgroup_app_kit/modules/dashboard/domain/dashboard_contribution.dart';

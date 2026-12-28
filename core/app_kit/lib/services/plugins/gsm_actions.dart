@@ -2,7 +2,8 @@ import 'dart:convert';
 
 import '../server_manager/gsm_client.dart';
 import '../server_manager/gsm_config.dart';
-import 'plugin_action.dart';
+
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 
 const String kGsmPluginId = 'com.dobuilder.server_manager';
 

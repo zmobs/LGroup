@@ -5,7 +5,8 @@ import 'package:flutter/services.dart';
 
 import '../../models/startup_item.dart';
 import '../../services/startup_item_service.dart';
-import 'plugin_action.dart';
+
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 
 /// 启动项动作的公共基类：系统调用都走 [service]，测试可注入假实现。
 abstract class StartupActionHandler

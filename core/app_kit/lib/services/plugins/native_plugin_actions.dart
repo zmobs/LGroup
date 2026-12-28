@@ -1,5 +1,4 @@
-import 'native_plugin_supervisor.dart';
-import 'plugin_action.dart';
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 
 const String nativeCaptureSessionKind = 'native.sidecar';
 

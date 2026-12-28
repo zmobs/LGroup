@@ -13,7 +13,9 @@ import '../../core/formatters.dart';
 import '../../core/reminder_relative_time.dart';
 import '../capability/flutter_module_backends.dart';
 import '../capability/module_capability_service.dart';
-import '../../core/terminal_platforms.dart';
+
+import 'package:lgroup_platform_core/platform_core.dart';
+
 import '../../data/diary_repository.dart';
 import '../../data/project_repository.dart';
 
@@ -30,7 +32,9 @@ import '../git_status_service.dart';
 import '../github_repo_service.dart';
 import '../library_service.dart';
 import '../plugins/plugin_actions.dart';
-import '../plugins/plugin_host_policy.dart';
+
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
+
 import '../satellite/satellite_data_write_service.dart';
 import '../vault/vault_credential_scope.dart';
 import '../../modules/task/records/task_center_service.dart';

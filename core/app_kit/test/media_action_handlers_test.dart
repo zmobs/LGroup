@@ -3,10 +3,7 @@ import 'dart:io';
 import 'package:lgroup_app_kit/services/apps/app_catalog_store.dart';
 import 'package:lgroup_app_kit/services/components/media_action_handlers.dart';
 import 'package:lgroup_app_kit/services/components/media_provider_service.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_capability_providers.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_host.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_package_assets.dart';
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:test/test.dart';
 

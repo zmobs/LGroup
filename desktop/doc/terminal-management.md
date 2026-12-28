@@ -13,7 +13,7 @@
 | **分身平台** | 存在分身产物、可运行无头 Agent / 分身端的系统平台 | 不是实例，不是主终端 | `kSatelliteTerminalPlatforms`：macOS、Linux、Windows 均已支持 |
 | **分身实例** | 账号下一个分身席位（`terminal_slots` 中 `is_primary=0` 的一行）及其绑定终端，是具体的执行节点 | 不是账号，不是第二台主终端 | 每账号最多 4 个；主终端生成内嵌配对码的一键安装命令，目标设备接入后绑定 |
 
-- **平台**是静态目录（`core/app_kit/lib/core/terminal_platforms.dart`；服务端校验同构目录在 `../lg-server/src/platforms.ts`），只说明「这个系统上有没有这种角色的产物」。
+- **平台**是静态目录（`core/platform_core/lib/terminal_platforms.dart`；服务端校验同构目录在 `../lg-server/src/platforms.ts`），只说明「这个系统上有没有这种角色的产物」。
 - **实例**是账号下的运行时对象：一个实例 = 一个终端席位（`terminal_slots` 唯一账本的一行）。未接入、待配对、离线、已停用都仍是实例并占分身实例数；绑定设备后才由 `terminals` 凭据接入。同一台物理机跑多个实例时（例如多个 `--instance`），每个实例各占一个席位。
 - 同一平台可以同时出现在两个角色的目录里，状态分别判定：**Windows 是已支持的主终端平台，也是已支持的分身平台**。判断实例的角色看它占的是主终端席位还是分身席位，不看平台名。
 - 当前平台矩阵：
@@ -191,7 +191,7 @@
 | `core/app_kit/lib/models/terminal_slot.dart` | 实例模型：`pairingCode`、`isBoundButNeverSeen`、`boundToTerminal`、展示归组口径 `groupingPlatform` / `groupingPlatformLabel` |
 | `core/satellite_core/lib/src/expected_artifact.dart` | 预期产物模型、`extra` 合并与不一致核对纯函数 |
 | `core/satellite_core/lib/src/install_command.dart` | 按平台生成一键安装命令纯函数 |
-| `core/app_kit/lib/core/terminal_platforms.dart` | 平台 / 角色目录 `kTerminalPlatforms`、展示兜底 `primaryPlatformId` / `groupingPlatformFor` |
+| `core/platform_core/lib/terminal_platforms.dart` | 平台 / 角色目录 `kTerminalPlatforms`、展示兜底 `primaryPlatformId` / `groupingPlatformFor` |
 | `../lg-server/src/seats.ts` | 席位唯一账本：原子新建 / 恢复、配额、绑定 / 解绑 / 删除、统一读投影 |
 | `../lg-server/src/slots.ts` | 实例接口：状态机、有效期内回读 `pairingCode`、增删改/解绑/恢复/重签、写入 `extra` |
 | `../lg-server/src/artifacts.ts` + `artifact_install.ts` | 产物索引 / 票据 / 下载接口与公开引导安装脚本（`install.sh` / `install.ps1`） |

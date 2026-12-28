@@ -4,8 +4,7 @@ import 'dart:convert';
 import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:flutter/foundation.dart';
 
-import '../../services/plugins/plugin_action.dart';
-import '../../services/plugins/plugin_event_bus.dart';
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 
 /// 一个插件页面的运行态：`state`（宿主数据）、`form`（用户输入）、
 /// `ui`（busy/error）与动作调度。

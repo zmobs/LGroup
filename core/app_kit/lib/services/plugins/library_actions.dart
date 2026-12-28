@@ -14,7 +14,8 @@ import '../library/library_cover_cache.dart';
 import '../lyrics_parser.dart';
 import '../library_service.dart';
 import '../ncm_decoder.dart';
-import 'plugin_action.dart';
+
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 
 const String kLibraryPermission = 'library';
 const String kLibrarySharedPermission = 'library.shared';

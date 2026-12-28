@@ -18,7 +18,9 @@ import '../../../data/diary_repository.dart';
 import '../../../data/reminder_repository.dart';
 import '../../../models/diary_reminder.dart';
 import '../../../models/task_record.dart';
-import '../../../services/plugins/plugin_event_bus.dart';
+
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
+
 import '../../task/models/task_outcome.dart';
 import '../../task/records/task_center_service.dart';
 import '../../task/scheduler/scheduled_job.dart';

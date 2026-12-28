@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lgroup_app_kit/services/library_service.dart';
 import 'package:lgroup_app_kit/services/plugins/audio_playback_actions.dart';
 import 'package:lgroup_app_kit/services/plugins/library_actions.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_ui_action_registry.dart';
 import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:path/path.dart' as p;

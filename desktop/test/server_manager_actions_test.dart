@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:lgroup_app_kit/data/app_database.dart';
 import 'package:lgroup_app_kit/data/password_repository.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:lgroup_app_kit/services/plugins/server_manager_actions.dart';
 import 'package:lgroup_app_kit/services/plugins/vault_actions.dart';
 import 'package:lgroup_app_kit/services/vault/vault_credential_scope.dart';

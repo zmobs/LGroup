@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_ui_controller.dart';
 import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_ui_renderer.dart';
 import 'package:lgroup_plugin_core/plugin_core.dart';

@@ -4,7 +4,8 @@ import 'package:lgroup_satellite_core/lgroup_satellite_core.dart';
 
 import '../core/app_colors.dart';
 import '../core/design_tokens.dart';
-import '../core/terminal_platforms.dart';
+
+import 'package:lgroup_platform_core/platform_core.dart';
 
 /// 分身版本条：每个平台一行「最新产物 + 在场分身版本分布」。
 ///

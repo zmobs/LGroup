@@ -2,7 +2,8 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
-import '../../core/terminal_platforms.dart';
+import 'package:lgroup_platform_core/platform_core.dart';
+
 import 'plugin_descriptor.dart';
 
 /// 插件在界面上的呈现：图标、页面、动作按钮与配置入口。

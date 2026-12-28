@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:lgroup_app_kit/services/plugins/plugin_catalog_service.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_host.dart';
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_ui_action_registry.dart';
 import 'package:lgroup_app_kit/services/quick_tools_service.dart';
 import 'package:lgroup_plugin_core/plugin_core.dart';

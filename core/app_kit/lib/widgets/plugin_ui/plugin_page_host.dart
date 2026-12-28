@@ -5,8 +5,9 @@ import 'package:flutter/material.dart';
 
 import '../../core/app_feedback.dart';
 import '../../core/design_tokens.dart';
-import '../../services/plugins/plugin_action.dart';
-import '../../services/plugins/plugin_event_bus.dart';
+
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
+
 import '../pane_viewport.dart';
 import 'plugin_page_shell.dart';
 import 'plugin_page_size.dart';

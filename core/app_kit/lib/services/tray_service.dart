@@ -5,7 +5,8 @@ import 'package:flutter/widgets.dart';
 import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/window_manager.dart';
 
-import '../core/app_artifact.dart';
+import 'package:lgroup_platform_core/platform_core.dart';
+
 import '../core/app_logger.dart';
 import '../core/pending_save_registry.dart';
 

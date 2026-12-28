@@ -6,8 +6,8 @@ import '../../models/library_item.dart';
 import '../audio_playback_service.dart';
 import '../library_service.dart';
 import 'library_actions.dart';
-import 'plugin_action.dart';
-import 'plugin_event_bus.dart';
+
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 
 const String kAudioPlaybackPermission = 'audio.output';
 const String kAudioPlaybackEventSourceId = 'audio.playback';

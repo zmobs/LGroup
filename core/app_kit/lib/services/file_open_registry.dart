@@ -3,7 +3,9 @@ import 'package:path/path.dart' as p;
 import '../data/app_config.dart';
 import '../data/library_media_types.dart';
 import '../models/library_item.dart';
-import 'plugins/plugin_host.dart';
+
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
+
 import 'project_file_service.dart';
 
 /// 文件种类：只描述「这是什么」，不描述「在哪里打开」。

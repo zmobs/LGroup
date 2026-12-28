@@ -5,7 +5,7 @@ import 'dart:ui' as ui;
 import 'package:lgroup_app_kit/modules/dashboard/domain/dashboard_card_size.dart';
 import 'package:lgroup_app_kit/modules/dashboard/presentation/dashboard_card_registry.dart';
 import 'package:lgroup_app_kit/modules/dashboard/presentation/dashboard_card_ui.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_ui_controller.dart';
 import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_ui_renderer.dart';
 import 'package:lgroup_plugin_core/plugin_core.dart';

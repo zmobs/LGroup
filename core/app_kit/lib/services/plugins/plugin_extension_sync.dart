@@ -8,7 +8,8 @@ import '../../core/app_logger.dart';
 import '../../models/chat_models.dart';
 import '../chat/chat_credentials_store.dart';
 import '../chat/inventory_service.dart';
-import 'plugin_install_service.dart';
+
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 
 /// 插件启用状态与安装版本的账号级同步。
 ///

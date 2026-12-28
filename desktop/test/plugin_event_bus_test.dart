@@ -1,8 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_event_bus.dart';
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_page_host.dart';
 import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_ui_controller.dart';
 import 'package:lgroup_plugin_core/plugin_core.dart';

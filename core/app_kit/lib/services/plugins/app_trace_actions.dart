@@ -9,7 +9,8 @@ import '../../core/formatters.dart';
 import '../../data/app_config.dart';
 import '../trace_cleaner_service.dart';
 import 'opencode_quota_service.dart';
-import 'plugin_action.dart';
+
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 
 /// 官方插件可复用的「应用痕迹清理」宿主动作。
 ///

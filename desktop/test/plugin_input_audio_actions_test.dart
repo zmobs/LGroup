@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:lgroup_app_kit/services/plugins/audio_synth.dart';
 import 'package:lgroup_app_kit/services/plugins/input_audio_actions.dart';
 import 'package:lgroup_app_kit/services/plugins/input_keyboard_capture.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_state_channel.dart';
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_ui_action_registry.dart';
 import 'package:flutter_test/flutter_test.dart';
 

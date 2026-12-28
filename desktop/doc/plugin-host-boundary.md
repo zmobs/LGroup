@@ -1,7 +1,7 @@
 # 插件宿主边界：桌面主终端唯一判定
 
 > 状态：现行原则（2026-12-21）｜本文是插件「谁能装、谁能跑、谁能调用」的唯一口径。
-> 代码位置：`core/app_kit/lib/services/plugins/plugin_host_policy.dart`。
+> 代码位置：`lg-plugin-engine/packages/plugin_engine/lib/src/plugin_host_policy.dart`（私有引擎仓，本地与 `LGroup` 并列检出）。
 > 其它文档只引用本文，不再各写一套判定规则。
 
 ## 1. 原则一句话

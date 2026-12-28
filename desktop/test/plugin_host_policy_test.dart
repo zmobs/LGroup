@@ -1,9 +1,9 @@
 import 'dart:io';
 
-import 'package:lgroup_app_kit/core/terminal_platforms.dart';
+import 'package:lgroup_platform_core/platform_core.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_catalog_service.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_host_policy.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_install_service.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_ui_action_registry.dart';
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_market_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -132,6 +132,8 @@ void main() {
 
     setUp(() {
       data = Directory.systemTemp.createTempSync('dobuilder_host_gate_');
+      PluginHostActionRegistry.defaultRegistry =
+          PluginUiActionRegistry.instance;
     });
     tearDown(() => deleteTempDirectory(data));
 

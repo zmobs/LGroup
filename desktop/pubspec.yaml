@@ -35,6 +35,10 @@ dependencies:
   # 主终端界面与分身 UI 共用；lib/ 只保留入口、screens 与组合根。
   lgroup_app_kit:
     path: ../core/app_kit
+  lgroup_platform_core:
+    path: ../core/platform_core
+  lgroup_plugin_engine:
+    path: ../../lg-plugin-engine/packages/plugin_engine
   lgroup_ctl_core:
     path: ../core/ctl_core
 

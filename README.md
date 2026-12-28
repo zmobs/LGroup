@@ -1,6 +1,6 @@
 # LGroup
 
-LGroup 主终端仓库（公开）：Flutter 桌面端 + 鸿蒙主终端 + 20 个共享纯 Dart 包。
+LGroup 主终端仓库（公开）：Flutter 桌面端 + 鸿蒙主终端 + 21 个共享纯 Dart 包；插件执行内核在私有仓 `lg-plugin-engine`（本地并列检出）。
 
 ```
 LGroup/
@@ -39,6 +39,8 @@ cd mobile && devecocli build
 
 - `desktop/pubspec.yaml` 通过 `path: ../core/<pkg>` 引用共享包；`core` 内部包之间仍是 `path: ../<pkg>`，迁移后无需改动。
 - 无头 worker 与部分工具脚本各自 vendor 了 `core` 的副本（`../lg-agent-worker/packages`），改共享契约要两边同步；`plugin_ui_runtime` 与 `plugin-template` 的唯一源就在本仓。
+- 插件执行引擎在私有仓 `../lg-plugin-engine/packages/plugin_engine`，`desktop` 与 `core/app_kit` 通过相对路径依赖它；CI 通过 `DOBUILDER_ENGINE_REPO` + `DOBUILDER_ENGINE_TOKEN` 检出并链接到工作区父目录的 `lg-plugin-engine`。
+- 公开契约留在本仓：`core/plugin_core`、`core/plugin_ui_runtime`、`core/plugin_publish_core`、`core/platform_core` 与 `desktop/plugin-template`。
 
 ## 许可证
 

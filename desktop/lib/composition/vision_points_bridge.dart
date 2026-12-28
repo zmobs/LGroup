@@ -2,10 +2,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:lgroup_app_kit/core/app_logger.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_catalog_service.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_dispatchers.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_host.dart';
 import 'package:lgroup_calendar_core/lgroup_calendar_core.dart';
 import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:lgroup_vision_core/lgroup_vision_core.dart';

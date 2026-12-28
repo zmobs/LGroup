@@ -13,7 +13,7 @@ import 'package:lgroup_app_kit/modules/dashboard/presentation/dashboard_card_ui.
 import 'package:lgroup_app_kit/modules/dashboard/presentation/dashboard_manager_dialog.dart';
 import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
 import 'package:lgroup_app_kit/modules/task/scheduler/task_scheduler.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:lgroup_module_core/lgroup_module_core.dart'
     show DashboardPanelPrefs, DashboardPanelStore;
 import 'package:lgroup_plugin_core/plugin_core.dart';

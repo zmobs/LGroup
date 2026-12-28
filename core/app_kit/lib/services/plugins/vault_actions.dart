@@ -1,7 +1,8 @@
 import '../../data/password_repository.dart';
 import '../../models/password_entry.dart';
 import '../vault/vault_credential_scope.dart';
-import 'plugin_action.dart';
+
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 
 const String kVaultPermission = 'vault';
 

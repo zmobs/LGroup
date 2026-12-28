@@ -13,7 +13,7 @@ import 'package:lgroup_app_kit/services/apps/app_manager_service.dart';
 import 'package:lgroup_app_kit/services/chat/account_controller.dart';
 import 'package:lgroup_app_kit/services/chat/inventory_service.dart';
 import 'package:lgroup_app_kit/services/components/host_component_service.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_install_watch.dart';
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:lgroup_app_kit/widgets/app_skeleton.dart';
 import 'package:lgroup_app_kit/widgets/apps/app_icon_tile.dart';
 import 'package:lgroup_app_kit/widgets/empty_state.dart';

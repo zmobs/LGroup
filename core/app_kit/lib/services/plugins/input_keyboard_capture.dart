@@ -1,7 +1,8 @@
 import 'dart:async';
 
 import 'keyboard_music_service.dart';
-import 'plugin_state_channel.dart';
+
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 
 /// 一次全局键盘捕获事件；与具体插件/音色无关。
 final class KeyboardCaptureEvent {

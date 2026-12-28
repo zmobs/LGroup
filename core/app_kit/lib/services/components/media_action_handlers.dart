@@ -5,8 +5,9 @@ import 'dart:io';
 import 'package:lgroup_app_core/app_core.dart';
 
 import '../apps/app_catalog_store.dart';
-import '../plugins/plugin_action.dart';
-import '../plugins/plugin_capability_providers.dart';
+
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
+
 import 'host_component_service.dart';
 import 'media_process.dart';
 import 'media_provider_service.dart';

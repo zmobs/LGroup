@@ -3,7 +3,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/design_tokens.dart';
-import '../../services/plugins/plugin_state_channel.dart';
+
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
+
 import 'plugin_ui_controller.dart';
 
 /// `keyGrid` 的一个键位。坐标使用相对单位：`x/y/w/h`。

@@ -10,10 +10,10 @@ import '../core/app_logger.dart';
 import '../core/design_tokens.dart';
 import '../services/plugins/plugin_catalog_service.dart';
 import '../services/plugins/plugin_extension_sync.dart';
-import '../services/plugins/plugin_host.dart';
-import '../services/plugins/plugin_host_policy.dart';
+
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
+
 import '../services/plugins/plugin_market_service.dart';
-import '../services/plugins/plugin_revocations.dart';
 import 'app_async_view.dart';
 import 'app_skeleton.dart';
 import 'empty_state.dart';

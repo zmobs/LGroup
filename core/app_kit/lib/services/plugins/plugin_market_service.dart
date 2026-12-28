@@ -10,13 +10,14 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 import '../../models/chat_models.dart';
-import '../../core/terminal_platforms.dart';
+
+import 'package:lgroup_platform_core/platform_core.dart';
+
 import '../chat/chat_credentials_store.dart';
-import 'native_plugin_supervisor.dart';
-import 'plugin_host_policy.dart';
+
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
+
 import 'plugin_market_keys.dart';
-import 'plugin_install_service.dart';
-import 'plugin_revocations.dart';
 
 /// 市场访问失败；[message] 可直接展示。
 final class PluginMarketException implements Exception {

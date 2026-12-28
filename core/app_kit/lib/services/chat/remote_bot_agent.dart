@@ -7,7 +7,8 @@ import 'package:lgroup_task_core/lgroup_task_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
-import '../../core/app_artifact.dart';
+import 'package:lgroup_platform_core/platform_core.dart';
+
 import '../../core/app_info.dart';
 import '../../core/app_logger.dart';
 import '../../core/chat_logger_adapter.dart';

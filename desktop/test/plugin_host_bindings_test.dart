@@ -3,12 +3,8 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lgroup/composition/plugin_dashboard_bridge.dart';
 import 'package:lgroup/composition/vision_points_bridge.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_dispatchers.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_host.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_host_bindings.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_package_assets.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_script_runtime.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_ui_action_registry.dart';
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:lgroup_calendar_core/lgroup_calendar_core.dart';
 import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:lgroup_vision_core/lgroup_vision_core.dart';
@@ -90,6 +86,7 @@ void main() {
   setUp(() {
     tempDir = Directory.systemTemp.createTempSync('plugin_host_bindings');
     notified.clear();
+    PluginHostActionRegistry.defaultRegistry = PluginUiActionRegistry.instance;
     PluginHostBindings.reset();
     PluginHostBindings.configure(
       httpFetcher: (uri, headers, timeout) async => const PluginHttpResponse(

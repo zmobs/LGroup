@@ -4,7 +4,9 @@ import '../core/agent_platforms.dart';
 import '../core/app_feedback.dart';
 import '../core/design_tokens.dart';
 import '../core/satellite_implementations.dart';
-import '../core/terminal_platforms.dart';
+
+import 'package:lgroup_platform_core/platform_core.dart';
+
 import '../models/terminal_slot.dart';
 
 /// 实例编辑结果：新建与编辑共用同一份表单。

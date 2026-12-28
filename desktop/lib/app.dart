@@ -60,7 +60,7 @@ import 'package:lgroup_app_kit/models/backup_models.dart';
 import 'package:lgroup_app_kit/services/backup/backup_provider_config.dart';
 import 'package:lgroup_app_kit/services/backup/backup_service.dart';
 import 'package:lgroup_app_kit/services/plugins/bookmark_service.dart';
-import 'package:lgroup_app_kit/services/plugins/native_plugin_supervisor.dart';
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:lgroup_app_kit/services/vault/site_identity.dart';
 import 'package:lgroup_app_kit/services/vault/vault_cli_service.dart';
 import 'package:lgroup_app_kit/services/vault/vault_credential_scope.dart';

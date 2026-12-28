@@ -10,10 +10,8 @@ import 'package:lgroup_app_kit/modules/dashboard/application/dashboard_service.d
 import 'package:lgroup_app_kit/modules/dashboard/domain/dashboard_panel.dart';
 import 'package:lgroup_app_kit/modules/dashboard/presentation/dashboard_card_registry.dart';
 import 'package:lgroup_app_kit/modules/dashboard/presentation/dashboard_card_ui.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_catalog_service.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_dispatchers.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_host.dart';
 
 import 'dashboard_catalog.dart';
 import 'dashboard_contributions.dart';

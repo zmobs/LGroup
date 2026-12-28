@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:lgroup_app_kit/data/app_config.dart';
 import 'package:lgroup_app_kit/models/motto_style.dart';
 import 'package:lgroup_app_kit/services/plugins/motto_service.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_ui_controller.dart';
 import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_ui_renderer.dart';
 import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_ui_tokens.dart';

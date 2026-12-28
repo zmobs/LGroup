@@ -2,9 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:lgroup/screens/tools_page.dart';
-import 'package:lgroup_app_kit/core/terminal_platforms.dart';
+import 'package:lgroup_platform_core/platform_core.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_catalog_service.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_host_policy.dart';
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';

@@ -18,7 +18,7 @@ env:
   # analyze 会把几百条 info 当失败。要升级先完成 material_ui 迁移，再改这里。
   FLUTTER_VERSION: '3.47.5'
 
-# 本仓是 LGroup：desktop/ 是 Flutter 项目根，core/ 是 20 个共享 Dart 包。
+# 本仓是 LGroup：desktop/ 是 Flutter 项目根，core/ 是 21 个共享 Dart 包。
 # server / admin 已拆到各自仓库，门禁在那里单独跑。
 jobs:
   # 主终端根包：format / analyze / test。UI 规范门禁随 flutter test 一起跑
@@ -44,6 +44,23 @@ jobs:
           repository: ${{ vars.DOBUILDER_PLUGINS_REPO }}
           token: ${{ secrets.DOBUILDER_PLUGINS_TOKEN }}
           path: lg-plugin
+
+      # 插件执行引擎在私有仓库 lg-plugin-engine；app_kit / desktop 通过相对路径
+      # ../../../lg-plugin-engine 引用，这里检出后挂到工作区父目录的同名路径。
+      # 配置仓库 Variables.DOBUILDER_ENGINE_REPO 与 Secrets.DOBUILDER_ENGINE_TOKEN。
+      - name: Checkout plugin engine (private)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.DOBUILDER_ENGINE_REPO }}
+          token: ${{ secrets.DOBUILDER_ENGINE_TOKEN }}
+          path: .engine-src
+
+      - name: Link plugin engine workspace path
+        shell: pwsh
+        run: |
+          $link = Join-Path (Split-Path $env:GITHUB_WORKSPACE -Parent) 'lg-plugin-engine'
+          if (Test-Path -LiteralPath $link) { Remove-Item -LiteralPath $link -Recurse -Force }
+          New-Item -ItemType Junction -Path $link -Target (Join-Path $env:GITHUB_WORKSPACE '.engine-src') | Out-Null
 
       # windows-latest 不自带 unzip，而 subosito/flutter-action 的 setup.sh 依赖它。
       - name: Ensure unzip is available
@@ -75,6 +92,7 @@ jobs:
         package:
           - agent_protocol
           - chat_core
+          - platform_core
           - plugin_core
           - plugin_ui_runtime
           - plugin_publish_core
@@ -113,6 +131,17 @@ jobs:
         working-directory: core/app_kit
     steps:
       - uses: actions/checkout@v4
+
+      # 私有插件执行引擎：检出后挂到工作区父目录，匹配 pubspec 的 ../../../lg-plugin-engine。
+      - name: Checkout plugin engine (private)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.DOBUILDER_ENGINE_REPO }}
+          token: ${{ secrets.DOBUILDER_ENGINE_TOKEN }}
+          path: .engine-src
+
+      - name: Link plugin engine workspace path
+        run: ln -sfn "$GITHUB_WORKSPACE/.engine-src" "$GITHUB_WORKSPACE/../lg-plugin-engine"
 
       - uses: subosito/flutter-action@v2
         with:

@@ -583,10 +583,24 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  lgroup_platform_core:
+    dependency: "direct main"
+    description:
+      path: "../platform_core"
+      relative: true
+    source: path
+    version: "0.1.0"
   lgroup_plugin_core:
     dependency: "direct main"
     description:
       path: "../plugin_core"
+      relative: true
+    source: path
+    version: "0.1.0"
+  lgroup_plugin_engine:
+    dependency: "direct main"
+    description:
+      path: "../../../lg-plugin-engine/packages/plugin_engine"
       relative: true
     source: path
     version: "0.1.0"

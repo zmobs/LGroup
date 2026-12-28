@@ -2,8 +2,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
-import '../plugins/plugin_action.dart';
-import '../plugins/plugin_capability_providers.dart';
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
+
 import '../plugins/plugin_catalog_service.dart';
 import 'browser_runtime_service.dart';
 import 'browser_url_policy.dart';

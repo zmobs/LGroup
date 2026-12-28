@@ -23,10 +23,14 @@ dependencies:
     path: ../app_core
   lgroup_reminder_core:
     path: ../reminder_core
+  lgroup_platform_core:
+    path: ../platform_core
   lgroup_plugin_core:
     path: ../plugin_core
   lgroup_plugin_ui_runtime:
     path: ../plugin_ui_runtime
+  lgroup_plugin_engine:
+    path: ../../../lg-plugin-engine/packages/plugin_engine
   lgroup_task_core:
     path: ../task_core
   lgroup_satellite_core:

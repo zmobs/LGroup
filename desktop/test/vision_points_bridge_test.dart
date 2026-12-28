@@ -2,9 +2,7 @@ import 'dart:io';
 
 import 'package:lgroup/composition/vision_points_bridge.dart';
 import 'package:lgroup_app_kit/modules/dashboard/application/vision_service.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_host.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_package_assets.dart';
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:lgroup_calendar_core/lgroup_calendar_core.dart';
 import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:lgroup_vision_core/lgroup_vision_core.dart';

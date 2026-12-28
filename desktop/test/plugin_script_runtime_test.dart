@@ -1,9 +1,6 @@
 import 'dart:io';
 
-import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_dispatchers.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_script_runtime.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_storage.dart';
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:lgroup_plugin_ui_runtime/lgroup_plugin_ui_runtime.dart';
 import 'package:flutter_test/flutter_test.dart';

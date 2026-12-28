@@ -1,4 +1,4 @@
-import '../../core/terminal_platforms.dart';
+import 'package:lgroup_platform_core/platform_core.dart';
 
 /// 一条插件动作的声明：只描述契约（输入输出、兼容性），不含执行体。
 ///

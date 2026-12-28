@@ -39,6 +39,9 @@ function Invoke-PackageGates([string]$Path) {
     }
 }
 
+# 终端产物与平台身份原语（主终端 / 分身 / 平台目录，Flutter 与无头 agent 共用）。
+Invoke-PackageGates '../core/platform_core'
+
 # 插件声明核心（manifest / UI 文档 / 兼容性校验，Flutter 与无头 agent 共用）。
 Invoke-PackageGates '../core/plugin_core'
 

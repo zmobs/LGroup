@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:lgroup_app_kit/core/terminal_platforms.dart';
+import 'package:lgroup_platform_core/platform_core.dart';
 
 import 'package:lgroup_calendar_core/lgroup_calendar_core.dart';
 import 'package:lgroup_vision_core/lgroup_vision_core.dart';

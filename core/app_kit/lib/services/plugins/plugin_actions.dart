@@ -3,10 +3,13 @@ import 'dart:convert';
 import 'package:lgroup_plugin_core/plugin_core.dart';
 
 import '../../core/app_logger.dart';
-import '../../core/terminal_platforms.dart';
+
+import 'package:lgroup_platform_core/platform_core.dart';
+
 import '../network_info_service.dart';
 import 'plugin_descriptor.dart';
-import 'plugin_host_policy.dart';
+
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 
 /// 插件动作的执行体：按 `插件 id.动作 id` 由宿主绑定。
 typedef PluginActionExecutor = Future<String> Function(

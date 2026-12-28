@@ -5,10 +5,9 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/app_logger.dart';
 import '../file_open_registry.dart';
-import 'native_plugin_supervisor.dart';
-import 'plugin_host.dart';
-import 'plugin_host_policy.dart';
-import 'plugin_install_service.dart';
+
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
+
 import 'plugin_ui_action_registry.dart';
 
 /// 插件目录的单一入口：已安装插件与安装态。

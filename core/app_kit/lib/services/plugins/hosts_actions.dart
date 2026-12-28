@@ -4,7 +4,8 @@ import 'package:path/path.dart' as p;
 
 import '../../core/app_logger.dart';
 import '../hosts_service.dart';
-import 'plugin_action.dart';
+
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 
 /// hosts 动作的公共基类：系统文件写入只允许官方插件调用。
 abstract class HostsActionHandler

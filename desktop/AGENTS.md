@@ -12,11 +12,13 @@ LBuilder/
 ├─ lg-agent-worker/   # 无头 worker（私有，独立 git 仓，远端仍叫 lg-agent-worker）
 ├─ lg-server/         # 云端 worker（TS）+ server_manager（Go）
 ├─ lg-admin/          # 统一管理台（原 manage_console）
+├─ lg-plugin-engine/  # 插件执行引擎（私有，独立 git 仓）：packages/plugin_engine
 └─ doc/
 ```
 
 本文件位于 `LGroup/desktop/`，其中所有 `core/...`、`mobile/...` 路径都相对 **LGroup 仓库根**；
-`../lg-server`、`../lg-agent-worker`、`../lg-admin` 是同一工作区的兄弟仓。
+`../lg-server`、`../lg-agent-worker`、`../lg-admin`、`../lg-plugin-engine` 是同一工作区的兄弟仓。
+插件执行内核在 `../lg-plugin-engine/packages/plugin_engine`（宿主策略、目录加载、QuickJS 运行时、动作调度、安装与原生 sidecar 监督）；`core/app_kit` 与 `desktop` 通过相对路径依赖它，动作实现/UI 渲染/公开契约仍在本仓。
 
 > **插件宿主边界**：插件只能在桌面主终端（primary 产物 + windows/macos/linux 白名单平台）加载与执行；判定、门禁分层、远程分阶段的唯一口径见 [doc/plugin-host-boundary.md](./doc/plugin-host-boundary.md)。涉及插件装 / 跑 / 调用、市场发布、云端派发的改动都以此为准。
 

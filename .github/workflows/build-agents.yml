@@ -103,6 +103,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Checkout plugin engine (private)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.DOBUILDER_ENGINE_REPO }}
+          token: ${{ secrets.DOBUILDER_ENGINE_TOKEN }}
+          path: .engine-src
+
+      - name: Link plugin engine workspace path
+        run: ln -sfn "$GITHUB_WORKSPACE/.engine-src" "$GITHUB_WORKSPACE/../lg-plugin-engine"
+
       # 版本与 ci.yaml 的 quality job 保持一致（同一条版本锁定的理由），
       # 保证 CI 出的包与本机 Mac 上的 Flutter 完全相同。
       - uses: subosito/flutter-action@v2
@@ -214,6 +224,16 @@ jobs:
       ARTIFACT_TOKEN: ${{ secrets.ARTIFACT_TOKEN }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Checkout plugin engine (private)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.DOBUILDER_ENGINE_REPO }}
+          token: ${{ secrets.DOBUILDER_ENGINE_TOKEN }}
+          path: .engine-src
+
+      - name: Link plugin engine workspace path
+        run: ln -sfn "$GITHUB_WORKSPACE/.engine-src" "$GITHUB_WORKSPACE/../lg-plugin-engine"
 
       # Flutter Linux 桌面构建的最小依赖集（runner 不自带 GTK 开发头文件）。
       - name: Install Linux build deps

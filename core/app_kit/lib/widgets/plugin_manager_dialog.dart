@@ -11,9 +11,9 @@ import '../core/app_logger.dart';
 import '../core/design_tokens.dart';
 import '../services/plugins/plugin_catalog_service.dart';
 import '../services/plugins/plugin_extension_sync.dart';
-import '../services/plugins/plugin_host.dart';
-import '../services/plugins/plugin_host_policy.dart';
-import '../services/plugins/plugin_install_service.dart';
+
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
+
 import '../services/plugins/plugin_market_service.dart';
 import '../services/chat/inventory_service.dart' show CloudPlugin;
 import 'plugin_install_consent_dialog.dart';

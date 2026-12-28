@@ -17,7 +17,7 @@ import 'package:lgroup_app_kit/widgets/pane_chrome.dart';
 import 'package:lgroup_app_kit/widgets/pane_viewport.dart';
 import 'package:lgroup_app_kit/core/formatters.dart';
 import 'package:lgroup_app_kit/core/nav_sections.dart';
-import 'package:lgroup_app_kit/core/terminal_platforms.dart';
+import 'package:lgroup_platform_core/platform_core.dart';
 import 'package:lgroup_app_kit/core/workspace_layout.dart';
 import 'package:lgroup_app_kit/core/unsaved_changes_guard.dart';
 import 'package:lgroup_app_kit/data/app_config.dart';
@@ -52,11 +52,9 @@ import 'package:lgroup_app_kit/modules/dashboard/presentation/reminders/reminder
 import 'package:lgroup_app_kit/widgets/pending_confirm_host.dart';
 import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
 import 'package:lgroup_app_kit/services/plugins/keyboard_music_service.dart';
-import 'package:lgroup_app_kit/services/plugins/native_plugin_supervisor.dart';
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:lgroup_app_kit/services/plugins/opencode_quota_service.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_catalog_service.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_host_policy.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_install_watch.dart';
 
 import '../composition/plugin_registry.dart';
 

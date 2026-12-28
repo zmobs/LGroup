@@ -7,7 +7,7 @@ import 'package:lgroup_app_core/app_core.dart';
 import 'package:lgroup_app_kit/services/apps/app_catalog_store.dart';
 import 'package:lgroup_app_kit/services/components/host_component_service.dart';
 import 'package:lgroup_app_kit/services/components/media_action_handlers.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 

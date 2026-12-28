@@ -6,6 +6,7 @@ import 'package:lgroup_builtin_core/builtin_core.dart';
 import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:file_picker/file_picker.dart';
 
+import '../../core/app_info.dart';
 import '../../core/app_logger.dart';
 import '../../core/atomic_file.dart';
 import '../../core/formatters.dart';
@@ -29,23 +30,51 @@ import 'motto_card_status.dart';
 import 'motto_service.dart';
 import 'native_plugin_actions.dart';
 import 'opencode_quota_service.dart';
-import 'plugin_action.dart';
-import 'plugin_event_bus.dart';
-import 'plugin_host_policy.dart';
-import 'plugin_session.dart';
-import 'plugin_state_channel.dart';
+
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
+
 import 'server_manager_actions.dart';
 import 'sqlite_actions.dart';
 import 'startup_actions.dart';
 import 'system_info_service.dart';
 import 'vault_actions.dart';
 
-export 'plugin_action.dart' show PluginActionHandler, PluginInvocationContext;
+export 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart'
+    show PluginActionHandler, PluginInvocationContext;
 
 /// 宿主动作注册表：按 id 找实现，并给某个插件绑定一个 dispatcher。
 ///
 /// 只接受已注册动作；未注册直接返回失败，不让异常冒到界面。
-final class PluginUiActionRegistry {
+void _writePluginEngineLog(
+  String level,
+  String tag,
+  String message,
+  Object? error,
+  StackTrace? stackTrace,
+) {
+  switch (level) {
+    case 'DEBUG':
+      AppLogger.instance.debug(tag, message);
+    case 'INFO':
+      AppLogger.instance.info(tag, message);
+    case 'WARN':
+      AppLogger.instance.warn(
+        tag,
+        message,
+        error: error,
+        stackTrace: stackTrace,
+      );
+    case 'ERROR':
+      AppLogger.instance.error(
+        tag,
+        message,
+        error: error,
+        stackTrace: stackTrace,
+      );
+  }
+}
+
+final class PluginUiActionRegistry implements PluginHostActionRegistry {
   PluginUiActionRegistry({
     Iterable<PluginActionHandler> handlers = const [],
     PluginHostEligibility? eligibility,
@@ -53,6 +82,9 @@ final class PluginUiActionRegistry {
     for (final handler in handlers) {
       register(handler);
     }
+    PluginHostActionRegistry.defaultRegistry = this;
+    PluginEngineInfo.appVersion = AppInfo.version;
+    PluginEngineLog.sink = _writePluginEngineLog;
   }
 
   static final PluginUiActionRegistry instance =
@@ -168,6 +200,7 @@ final class PluginUiActionRegistry {
   static const String navigateActionId = 'ui.navigate';
   static const String backActionId = 'ui.back';
 
+  @override
   bool supports(String actionId) =>
       actionId == closeActionId ||
       actionId == cancelActionId ||
@@ -187,6 +220,7 @@ final class PluginUiActionRegistry {
     _handlers[handler.id] = handler;
   }
 
+  @override
   PluginActionDispatcher dispatcherFor({
     required String pluginId,
     required Directory dataDirectory,
@@ -276,6 +310,7 @@ final class PluginUiActionRegistry {
   }
 
   /// 动作声明的 manifest 权限；Host API spec 优先，未登记时回退到 handler。
+  @override
   Set<String> permissionsFor(String action) {
     final spec = pluginHostActionById(action);
     if (spec != null) {

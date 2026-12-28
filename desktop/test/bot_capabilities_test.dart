@@ -20,7 +20,7 @@ import 'package:lgroup_app_kit/modules/dashboard/application/reminder_service.da
 import 'package:lgroup_app_kit/services/chat/bot_capability_settings.dart';
 import 'package:lgroup_app_kit/services/chat/bot_capabilities.dart';
 import 'package:lgroup_app_kit/services/chat/bot_write_policy.dart';
-import 'package:lgroup_app_kit/core/terminal_platforms.dart';
+import 'package:lgroup_platform_core/platform_core.dart';
 import 'package:lgroup_capability_core/capability_core.dart';
 import 'package:lgroup_app_kit/services/chat/chat_bot_runner.dart';
 import 'package:lgroup_app_kit/services/device_task_registry.dart';

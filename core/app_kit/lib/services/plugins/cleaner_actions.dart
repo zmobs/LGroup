@@ -3,7 +3,8 @@ import 'dart:isolate';
 import '../../core/app_logger.dart';
 import '../../core/formatters.dart';
 import '../cleaner_service.dart';
-import 'plugin_action.dart';
+
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 
 /// 清理插件的执行入口；测试可以注入假实现，不碰真实磁盘。
 abstract interface class CleanerActionRunner {

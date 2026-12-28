@@ -1,6 +1,5 @@
-import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_page_host.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_state_channel.dart';
 import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';

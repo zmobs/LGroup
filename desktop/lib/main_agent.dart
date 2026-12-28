@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:lgroup_chat_core/lgroup_chat_core.dart' show ChatClientInfo;
-import 'package:lgroup_app_kit/core/app_artifact.dart';
+import 'package:lgroup_platform_core/platform_core.dart';
 import 'package:lgroup_app_kit/core/app_info.dart';
 import 'package:lgroup_app_kit/core/app_lifecycle_tracker.dart';
 import 'package:lgroup_app_kit/core/app_logger.dart';

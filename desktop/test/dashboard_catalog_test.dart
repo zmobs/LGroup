@@ -1,7 +1,7 @@
 import 'package:lgroup/composition/builtin_dashboard_cards.dart';
 import 'package:lgroup/composition/dashboard_catalog.dart';
 import 'package:lgroup/composition/dashboard_contributions.dart';
-import 'package:lgroup_app_kit/core/terminal_platforms.dart';
+import 'package:lgroup_platform_core/platform_core.dart';
 import 'package:lgroup_app_kit/services/plugins/app_plugin.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_descriptor.dart';
 import 'package:flutter/material.dart';

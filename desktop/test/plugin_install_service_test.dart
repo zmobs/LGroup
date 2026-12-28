@@ -1,10 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:lgroup_app_kit/services/plugins/native_binary.dart';
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_ui_action_registry.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_host.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_install_service.dart';
 import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -123,6 +121,7 @@ Future<List<PluginHostEntry>> _host(Directory data) {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  PluginHostActionRegistry.defaultRegistry = PluginUiActionRegistry.instance;
 
   test('安装本地包后宿主能看到已安装条目', () async {
     final data = _temp('install_data');

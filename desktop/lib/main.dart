@@ -81,8 +81,7 @@ import 'package:lgroup_app_kit/services/device_task_registry.dart';
 import 'package:lgroup_app_kit/services/file_association_service.dart';
 import 'package:lgroup_app_kit/services/llm/llm_trace.dart';
 import 'package:lgroup_app_kit/services/plugins/bookmark_service.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_host_bindings.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_http_client.dart';
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:lgroup_app_kit/services/file_open_registry.dart';
 import 'package:lgroup_app_kit/services/reminder_core_migration.dart';
 import 'package:lgroup_app_kit/services/reminder_inbox.dart';
@@ -573,6 +572,8 @@ Future<void> _bootstrap(List<String> args) async {
     httpPostFetcher: fetchPluginHttpPost,
     notifier: notifyPluginHost,
   );
+  PluginHostBindings.systemNotifier =
+      (title, body) => DesktopNotificationService.instance.notify(title, body);
   // 已安装插件自带的面板由 manifest 动态装配；安装/卸载后自动重建目录。
   await PluginDashboardBridge.install(dataDirectory: paths.dataDirectory);
   // 千里眼常驻采集：桌面主终端统一调度，页面/窗口状态不影响规则需求。

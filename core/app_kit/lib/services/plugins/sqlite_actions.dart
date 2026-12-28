@@ -5,7 +5,8 @@ import 'dart:typed_data';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../../core/app_logger.dart';
-import 'plugin_action.dart';
+
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 
 /// 一次打开中的 SQLite 会话；插件只拿得到 [PluginSessionHandle.id]。
 final class SqliteSession {

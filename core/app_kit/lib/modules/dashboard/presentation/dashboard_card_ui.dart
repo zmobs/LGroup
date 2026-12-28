@@ -9,7 +9,9 @@ import 'package:flutter/rendering.dart';
 import '../../../core/app_feedback.dart';
 import '../../../core/app_logger.dart';
 import '../../../core/design_tokens.dart';
-import '../../../services/plugins/plugin_action.dart';
+
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
+
 import '../../../widgets/pane_viewport.dart';
 import '../../../widgets/plugin_ui/plugin_page_host.dart';
 import '../../../widgets/plugin_ui/plugin_ui_controller.dart';

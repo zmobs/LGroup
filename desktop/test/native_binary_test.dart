@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:lgroup_app_kit/services/plugins/native_binary.dart';
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Uint8List _peBytes({required int machine}) {

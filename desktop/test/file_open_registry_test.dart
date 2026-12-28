@@ -2,8 +2,7 @@ import 'dart:io';
 
 import 'package:lgroup_app_kit/data/app_config.dart';
 import 'package:lgroup_app_kit/services/file_open_registry.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_host.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_package_assets.dart';
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 

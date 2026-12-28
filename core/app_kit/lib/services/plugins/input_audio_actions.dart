@@ -1,7 +1,7 @@
 import 'audio_synth.dart';
 import 'input_keyboard_capture.dart';
-import 'plugin_action.dart';
-import 'plugin_session.dart';
+
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 
 /// 启动全局键盘捕获，并把会话交给 keyGrid 的状态通道。
 final class InputKeyboardStartHandler

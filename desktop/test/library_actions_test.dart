@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lgroup_app_kit/services/library_service.dart';
 import 'package:lgroup_app_kit/services/plugins/library_actions.dart';
-import 'package:lgroup_app_kit/services/plugins/plugin_action.dart';
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_ui_action_registry.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -295,9 +295,10 @@ void main() {
     expect(sharedList.ok, isFalse);
     expect(sharedList.code, 'permission_missing');
 
-    final allList = await pluginB.dispatch('library.items.list', <String, Object?>{
-      'scope': 'all',
-    });
+    final allList = await pluginB.dispatch(
+      'library.items.list',
+      <String, Object?>{'scope': 'all'},
+    );
     expect(allList.ok, isFalse);
     expect(allList.code, 'permission_missing');
 

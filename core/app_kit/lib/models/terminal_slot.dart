@@ -1,6 +1,8 @@
 import '../core/agent_platforms.dart';
 import '../core/satellite_implementations.dart';
-import '../core/terminal_platforms.dart';
+
+import 'package:lgroup_platform_core/platform_core.dart';
+
 import 'chat_models.dart';
 
 /// 名额状态。

@@ -1,7 +1,8 @@
 import '../../modules/task/records/task_center_service.dart';
 import 'audio_sequence_service.dart';
 import 'audio_synth.dart';
-import 'plugin_action.dart';
+
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 
 /// 播放一段音频序列，并自动在任务中心登记执行记录。
 final class AudioSequencePlayHandler

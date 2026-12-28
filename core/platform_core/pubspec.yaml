@@ -1,0 +1,10 @@
+name: lgroup_platform_core
+description: "终端产物与平台身份原语（纯 Dart）：主终端 / 分身、平台目录与兼容性。"
+publish_to: none
+version: 0.1.0
+
+environment:
+  sdk: ^3.13.4
+
+dev_dependencies:
+  test: ^1.31.0

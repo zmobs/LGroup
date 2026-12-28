@@ -6,7 +6,8 @@ import '../../models/password_entry.dart';
 import '../server_manager/server_manager_client.dart';
 import '../server_manager/server_manager_config.dart';
 import '../vault/vault_credential_scope.dart';
-import 'plugin_action.dart';
+
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 
 const String kServerManagerPluginId = 'com.dqq.server_manager';
 const String _vaultServerGroup = '服务器';

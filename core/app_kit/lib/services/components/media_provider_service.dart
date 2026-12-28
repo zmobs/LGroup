@@ -1,5 +1,5 @@
-import '../plugins/plugin_action.dart';
-import '../plugins/plugin_capability_providers.dart';
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
+
 import '../plugins/plugin_catalog_service.dart';
 
 /// 进程级媒体能力提供者注册表：发现插件提供者并复用有状态脚本运行时。

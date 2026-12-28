@@ -5,10 +5,9 @@ import 'package:lgroup_plugin_ui_runtime/lgroup_plugin_ui_runtime.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../core/app_logger.dart';
-import '../../services/plugins/plugin_action.dart';
-import '../../services/plugins/plugin_event_bus.dart';
-import '../../services/plugins/plugin_script_runtime.dart';
-import '../../services/plugins/plugin_state_channel.dart';
+
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
+
 import '../pane_viewport.dart';
 import 'plugin_page_host.dart';
 import 'plugin_page_size.dart';
