@@ -118,7 +118,12 @@ class PageHeader extends StatelessWidget {
               if (trailing != null) ...[const SizedBox(width: 20), trailing!],
               if (hasActions) ...[
                 const SizedBox(width: 20),
-                ..._inlineActionButtons(scheme, actionItems),
+                Wrap(
+                  spacing: AppSpacing.sm,
+                  runSpacing: AppSpacing.xs,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: _inlineActionButtons(scheme, actionItems),
+                ),
               ],
               const PaneHostActionButtons(),
             ],

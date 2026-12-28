@@ -53,6 +53,57 @@ Widget _terminalHeader({required bool showPreset, bool mockActions = false}) {
   );
 }
 
+Widget _libraryHeader() {
+  return Padding(
+    padding: AppSpacing.pagePadding,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        PageHeader(
+          title: '资料库',
+          subtitle: '按类型混合或分库查看；左栏三个视图聚合，文件夹单归属；日记引用跟随当前类型。',
+          search: const SizedBox(
+            height: 34,
+            child: TextField(
+              readOnly: true,
+              decoration: InputDecoration(
+                hintText: '搜索文件名或备注',
+                prefixIcon: Icon(Icons.search_rounded, size: 17),
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ),
+          actions: <PageHeaderAction>[
+            PageHeaderAction(
+              label: '文件类型规则',
+              icon: const Icon(Icons.tune_rounded, size: 18),
+              showLabel: false,
+              onPressed: () {},
+            ),
+            PageHeaderAction(
+              label: '截图',
+              icon: const Icon(Icons.photo_camera_outlined, size: 17),
+              onPressed: () {},
+            ),
+            PageHeaderAction(
+              label: '导入文件夹',
+              icon: const Icon(Icons.folder_open_rounded, size: 17),
+              onPressed: () {},
+            ),
+            PageHeaderAction(
+              label: '导入文件',
+              icon: const Icon(Icons.library_add_outlined, size: 17),
+              primary: true,
+              onPressed: () {},
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
+}
+
 Widget _paneHostScope({required Widget child}) {
   return PaneShellScope(
     actions: PaneHostActions(
@@ -167,6 +218,79 @@ void main() {
       ),
     );
     await expectGolden(tester, 'dual_pane_terminal_header.png');
+  });
+
+  testWidgets('资料库副屏：标题不竖排，搜索与主操作可见', (tester) async {
+    await pumpGoldenSurface(
+      tester,
+      viewport: kGoldenSideNarrow,
+      child: _paneHostScope(
+        child: PaneViewport(
+          paneRole: PaneRole.side,
+          child: Align(alignment: Alignment.topLeft, child: _libraryHeader()),
+        ),
+      ),
+    );
+    expect(find.text('资料库'), findsOneWidget);
+    expect(find.byType(TextField), findsOneWidget);
+    expect(find.text('导入文件'), findsOneWidget);
+    expect(find.byIcon(Icons.more_horiz_rounded), findsOneWidget);
+    await expectGolden(tester, 'library_header_side_narrow.png');
+  });
+
+  testWidgets('资料库双屏左屏 medium：标题独占一行，搜索与动作换行', (tester) async {
+    await pumpGoldenSurface(
+      tester,
+      viewport: kGoldenLeftMedium,
+      child: _paneHostScope(
+        child: PaneViewport(
+          paneRole: PaneRole.main,
+          child: Align(alignment: Alignment.topLeft, child: _libraryHeader()),
+        ),
+      ),
+    );
+    expect(find.text('截图'), findsOneWidget);
+    expect(find.text('导入文件夹'), findsOneWidget);
+    await expectGolden(tester, 'library_header_left_medium.png');
+  });
+
+  testWidgets('资料库主屏宽屏：搜索与动作同行', (tester) async {
+    await pumpGoldenSurface(
+      tester,
+      viewport: kGoldenMainMedium,
+      child: Align(alignment: Alignment.topLeft, child: _libraryHeader()),
+    );
+    await expectGolden(tester, 'library_header_main_wide.png');
+  });
+
+  testWidgets('极窄档点更多菜单可触达被收起的动作', (tester) async {
+    var presetTapped = false;
+    await pumpGoldenSurface(
+      tester,
+      viewport: kGoldenSideNarrow,
+      child: PaneViewport(
+        paneRole: PaneRole.side,
+        child: Padding(
+          padding: AppSpacing.pagePadding,
+          child: PageHeader(
+            title: '分身',
+            actions: <PageHeaderAction>[
+              PageHeaderAction(
+                label: '预置常用分身',
+                onPressed: () => presetTapped = true,
+              ),
+              PageHeaderAction(label: '新增分身', primary: true, onPressed: () {}),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byIcon(Icons.more_horiz_rounded));
+    await tester.pumpAndSettle();
+    expect(find.text('预置常用分身'), findsOneWidget);
+    await tester.tap(find.text('预置常用分身'));
+    await tester.pumpAndSettle();
+    expect(presetTapped, isTrue);
   });
 
   testWidgets('统一页头在全部测试宽度下无布局异常', (tester) async {
