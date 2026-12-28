@@ -56,7 +56,7 @@ jobs:
           ENGINE_TOKEN: ${{ secrets.DOBUILDER_ENGINE_TOKEN }}
         run: |
           $owner = $env:ENGINE_REPO.Split('/')[0]
-          git clone "https://${owner}:$($env:ENGINE_TOKEN)@gitee.com/$env:ENGINE_REPO.git" .engine-src
+          git clone "https://${owner}:$($env:ENGINE_TOKEN)@gitee.com/$env:ENGINE_REPO.git" "$env:GITHUB_WORKSPACE/.engine-src"
 
       - name: Link plugin engine workspace path
         shell: pwsh
@@ -155,7 +155,7 @@ jobs:
           ENGINE_TOKEN: ${{ secrets.DOBUILDER_ENGINE_TOKEN }}
         run: |
           owner="${ENGINE_REPO%%/*}"
-          git clone "https://${owner}:${ENGINE_TOKEN}@gitee.com/${ENGINE_REPO}.git" .engine-src
+          git clone "https://${owner}:${ENGINE_TOKEN}@gitee.com/${ENGINE_REPO}.git" "$GITHUB_WORKSPACE/.engine-src"
 
       - name: Link plugin engine workspace path
         run: ln -sfn "$GITHUB_WORKSPACE/.engine-src" "$GITHUB_WORKSPACE/../lg-plugin-engine"
