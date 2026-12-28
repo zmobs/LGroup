@@ -18,14 +18,44 @@ class DashboardCardRegistry {
   /// 由 ui.json 提供的卡片；所有自定义面板卡片都走这一条。
   static final Map<String, DashboardCardUiBinding> _dsl = {};
 
+  /// 面板 id → 注册方（插件 id）；用于按来源整体卸载，避免插件之间互相清理。
+  static final Map<String, String> _owners = {};
+
   static void registerDsl(String panelId, DashboardCardUiBinding binding) {
+    _owners.remove(panelId);
+    _dsl[panelId] = binding;
+  }
+
+  /// 以插件/目录为 owner 注册卡片：卸载该 owner 时只清理它自己的面板。
+  static void registerDslForOwner(
+    String ownerId,
+    String panelId,
+    DashboardCardUiBinding binding,
+  ) {
+    _owners[panelId] = ownerId;
     _dsl[panelId] = binding;
   }
 
   /// 插件卸载/停用后移除对应卡片绑定，避免继续引用已删除的包资源。
   static void unregisterDsl(String panelId) {
+    _owners.remove(panelId);
     _dsl.remove(panelId);
   }
+
+  /// 只卸载某个 owner 注册的卡片，不影响其他插件的面板。
+  static void unregisterOwner(String ownerId) {
+    final owned = _owners.entries
+        .where((entry) => entry.value == ownerId)
+        .map((entry) => entry.key)
+        .toList();
+    for (final panelId in owned) {
+      _owners.remove(panelId);
+      _dsl.remove(panelId);
+    }
+  }
+
+  /// 面板当前注册方；原始内置注册返回 null。
+  static String? ownerOf(String panelId) => _owners[panelId];
 
   /// 当前注册了 DSL 卡片的面板 id（组合层重建目录时用来清理旧绑定）。
   static Set<String> get dslPanelIds => _dsl.keys.toSet();

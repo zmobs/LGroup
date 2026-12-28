@@ -560,37 +560,44 @@ class _DashboardCardUiHostState extends State<DashboardCardUiHost>
 
   @override
   Widget build(BuildContext context) {
+    // 每张卡片独立成层：单张卡片的绘制/重排失败或高频重绘不会波及同屏其他卡片。
     // 槽位尺寸随窗口变化：在 LayoutBuilder 里把真实宽高与字号缩放写进 env，
     // 插件可用 `env.width` / `env.height` / `env.textScale` 做进一步适配。
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.maxWidth.isFinite
-            ? constraints.maxWidth
-            : 0.0;
-        final height = constraints.maxHeight.isFinite
-            ? constraints.maxHeight
-            : 0.0;
-        final textScale = MediaQuery.textScalerOf(context).scale(1.0);
-        final paneMetrics = PaneViewport.maybeOf(context);
-        final changed = _controller.updateEnvSilently(<String, Object?>{
-          'width': width,
-          'height': height,
-          'textScale': textScale,
-          'layoutClass':
-              (paneMetrics?.layoutClass ?? resolvePaneLayoutClass(width)).name,
-          'sizeClass': DashboardCardSizeContract.resolveSizeClass(
-            width,
-            height,
-          ).wire,
-          'pane': (paneMetrics?.paneRole ?? PaneRole.single).wire,
-          'minWidth': DashboardCardSizeContract.minWidth,
-          'minHeight': DashboardCardSizeContract.effectiveMinHeight(textScale),
-        });
-        if (changed) {
-          _scheduleSizeTick();
-        }
-        return _buildCard(context);
-      },
+    return RepaintBoundary(
+      key: ValueKey<String>('plugin-card-boundary-${widget.panel.id}'),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.maxWidth.isFinite
+              ? constraints.maxWidth
+              : 0.0;
+          final height = constraints.maxHeight.isFinite
+              ? constraints.maxHeight
+              : 0.0;
+          final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+          final paneMetrics = PaneViewport.maybeOf(context);
+          final changed = _controller.updateEnvSilently(<String, Object?>{
+            'width': width,
+            'height': height,
+            'textScale': textScale,
+            'layoutClass':
+                (paneMetrics?.layoutClass ?? resolvePaneLayoutClass(width))
+                    .name,
+            'sizeClass': DashboardCardSizeContract.resolveSizeClass(
+              width,
+              height,
+            ).wire,
+            'pane': (paneMetrics?.paneRole ?? PaneRole.single).wire,
+            'minWidth': DashboardCardSizeContract.minWidth,
+            'minHeight': DashboardCardSizeContract.effectiveMinHeight(
+              textScale,
+            ),
+          });
+          if (changed) {
+            _scheduleSizeTick();
+          }
+          return _buildCard(context);
+        },
+      ),
     );
   }
 
@@ -1065,8 +1072,9 @@ class _CardViewportBox extends SingleChildRenderObjectWidget {
   }
 }
 
-class _RenderCardViewportBox extends RenderBox
-    with RenderObjectWithChildMixin<RenderBox> {
+/// 继承 [RenderProxyBox] 以复用其已验证的绘制与命中测试实现；
+/// 手写 RenderBox 时漏掉 paint / hitTestChildren 会让整张卡片静默空白。
+class _RenderCardViewportBox extends RenderProxyBox {
   _RenderCardViewportBox({
     required double viewportWidth,
     required double viewportHeight,
@@ -1126,7 +1134,4 @@ class _RenderCardViewportBox extends RenderBox
   Size computeDryLayout(BoxConstraints constraints) {
     return constraints.constrain(Size(_viewportWidth, _viewportHeight));
   }
-
-  @override
-  bool hitTestSelf(Offset position) => false;
 }

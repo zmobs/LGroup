@@ -146,7 +146,8 @@ class PluginDashboardBridge {
           final tick =
               declared.tick ??
               (usedFallback ? builtinFallbackTick(declared.id) : null);
-          DashboardCardRegistry.registerDsl(
+          DashboardCardRegistry.registerDslForOwner(
+            entry.manifest.id,
             declared.id,
             DashboardCardUiBinding(
               pluginId: entry.manifest.id,

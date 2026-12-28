@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:lgroup_app_kit/data/app_config.dart';
 import 'package:lgroup_app_kit/modules/dashboard/application/dashboard_service.dart';
@@ -19,6 +20,7 @@ import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _MemoryConfig extends AppConfig {
@@ -915,5 +917,137 @@ void main() {
     expect(DashboardCardSizeContract.effectiveMinHeight(1.0), 140);
     expect(DashboardCardSizeContract.effectiveMinHeight(1.5), 210);
     expect(DashboardCardSizeContract.effectiveMinHeight(3.0), 210);
+  });
+
+  testWidgets('单张卡片 tick 持续失败不影响同屏其他卡片', (tester) async {
+    final failingPanel = _panel('dsl_iso_fail');
+    final healthyPanel = _panel('dsl_iso_ok');
+    final service = DashboardService(
+      config: _MemoryConfig(),
+      panelStore: _MemoryPanelStore(),
+      panels: <DashboardPanel>[failingPanel, healthyPanel],
+      dataSources: <String, DashboardDataSource>{'fake': _FakeSource()},
+      scheduler: scheduler,
+    );
+    await service.load();
+
+    final card = _document(<String, Object?>{
+      'type': 'column',
+      'children': <Object?>[
+        <String, Object?>{
+          'type': 'text',
+          'text': <String, Object?>{'bind': 'state.headline'},
+        },
+      ],
+    });
+    final failingBinding = DashboardCardUiBinding(
+      pluginId: 'plug.fail',
+      card: card,
+      dispatcher: _FlakyDispatcher(),
+      tick: const PluginDashboardTick(action: 'status', intervalSeconds: 30),
+    );
+    final healthyDispatcher = _TickDispatcher(
+      switchAt: () => DateTime.now().millisecondsSinceEpoch + 60000,
+    );
+    final healthyBinding = DashboardCardUiBinding(
+      pluginId: 'plug.ok',
+      card: card,
+      dispatcher: healthyDispatcher,
+      tick: const PluginDashboardTick(action: 'status', intervalSeconds: 30),
+    );
+    DashboardCardRegistry.registerDsl(failingPanel.id, failingBinding);
+    DashboardCardRegistry.registerDsl(healthyPanel.id, healthyBinding);
+    addTearDown(() {
+      DashboardCardRegistry.unregisterDsl(failingPanel.id);
+      DashboardCardRegistry.unregisterDsl(healthyPanel.id);
+    });
+
+    Widget host(DashboardPanel panel, DashboardCardUiBinding binding) {
+      return SizedBox(
+        width: 320,
+        height: 160,
+        child: DashboardCardUiHost(
+          binding: binding,
+          service: service,
+          panel: panel,
+          compact: false,
+        ),
+      );
+    }
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: <Widget>[
+              host(failingPanel, failingBinding),
+              host(healthyPanel, healthyBinding),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('离线'), findsOneWidget);
+    expect(find.text('高峰时段'), findsOneWidget);
+    expect(healthyDispatcher.calls, greaterThan(0));
+  });
+
+  testWidgets('卡片宿主子树真正绘制到画布，而不是只有组件树节点', (tester) async {
+    final panel = _panel('dsl_paint_contract');
+    final service = _service(panel, scheduler);
+    await service.load();
+    final card = _document(<String, Object?>{
+      'type': 'column',
+      'children': <Object?>[
+        <String, Object?>{'type': 'text', 'text': '卡片已绘制'},
+      ],
+    });
+    DashboardCardRegistry.registerDsl(
+      panel.id,
+      DashboardCardUiBinding(pluginId: 'fake', card: card),
+    );
+    addTearDown(() => DashboardCardRegistry.unregisterDsl(panel.id));
+
+    const surfaceKey = Key('host-paint-surface');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: RepaintBoundary(
+              key: surfaceKey,
+              child: SizedBox(
+                width: 240,
+                height: 140,
+                child: _CardHost(panel: panel, service: service, compact: true),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('卡片已绘制'), findsOneWidget);
+
+    final boundary = tester.renderObject<RenderRepaintBoundary>(
+      find.byKey(surfaceKey),
+    );
+    final data = await tester.runAsync(() async {
+      final image = await boundary.toImage(pixelRatio: 1.0);
+      final bytes = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      image.dispose();
+      return bytes;
+    });
+    expect(data, isNotNull);
+    final bytes = data!.buffer.asUint8List();
+    var painted = 0;
+    for (var i = 3; i < bytes.length; i += 4) {
+      if (bytes[i] > 0) {
+        painted++;
+      }
+    }
+    expect(painted, greaterThan(20), reason: '卡片内容没有真正绘制出来');
   });
 }

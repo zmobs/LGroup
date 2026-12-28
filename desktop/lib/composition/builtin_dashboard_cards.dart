@@ -81,6 +81,7 @@ _mottoFallbackCard = _parseBuiltinCard('motto-fallback', <String, Object?>{
             'fontSize': <String, Object?>{'bind': 'state.motto.fontSize'},
             // 用户字号原样生效；槽位不足时由渲染器按可用空间等比缩小，不溢出。
             'autoFit': true,
+            'flex': 1,
             'visibleIf': <String, Object?>{
               'path': 'state.motto.empty',
               'equals': false,
@@ -112,6 +113,7 @@ _mottoFallbackCard = _parseBuiltinCard('motto-fallback', <String, Object?>{
         'children': <Object?>[
           <String, Object?>{
             'type': 'row',
+            'flex': 1,
             'align': 'center',
             'gap': 'sm',
             'visibleIf': <String, Object?>{
