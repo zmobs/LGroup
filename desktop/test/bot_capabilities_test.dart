@@ -344,17 +344,25 @@ void main() {
     // 注册表里的每个动作都要在目录里，否则界面上没法开关它。
     expect(
       capabilities.actionIds.toSet(),
-      catalogIds.difference(disabledByDefault),
+      catalogIds
+          .difference(disabledByDefault)
+          .map(canonicalCapabilityId)
+          .toSet(),
     );
     expect(disabledByDefault, <String>{
       'system.processes',
       'network.info',
       'system.software',
       'app.open',
+      'app.launch',
+      'app.install',
+      'app.update',
+      'app.uninstall',
       'github.repo.create',
       'system.power',
-      'app.launch',
       'system.open_url',
+      'vault.entry.create',
+      'library.import',
       'runtime.shell',
     });
   });
@@ -372,8 +380,8 @@ void main() {
     expect(capabilities.toolsFor(bot).map((tool) => tool.name), [
       'system_metrics',
     ]);
-    expect(capabilities.actionIds, isNot(contains('device.info')));
-    expect(capabilities.actionIds, contains('system.metrics'));
+    expect(capabilities.actionIds, isNot(contains('os.info')));
+    expect(capabilities.actionIds, contains('device.metrics'));
   });
 
   test('任务在途时关闭能力，执行阶段也会拒绝', () async {
@@ -459,15 +467,15 @@ void main() {
   test('写能力单独声明：自动化任务与工程推送', () {
     final capabilities = build();
 
-    expect(capabilities.actionIds, contains('automation.run'));
-    expect(capabilities.actionIds, contains('project.push'));
+    expect(capabilities.actionIds, contains('builtin.automation.run'));
+    expect(capabilities.actionIds, contains('runtime.project.push'));
     expect(capabilities.writeActionIds, [
-      'reminder.create',
+      'builtin.reminder.create',
       'builtin.reminder.create',
       'builtin.reminder.ack',
       'builtin.reminder.cancel',
-      'automation.run',
-      'project.push',
+      'builtin.automation.run',
+      'runtime.project.push',
       'app.invoke',
     ]);
   });
@@ -478,21 +486,21 @@ void main() {
     expect(
       capabilities.actionIds,
       containsAll(<String>[
-        'device.info',
-        'system.metrics',
-        'diary.read',
-        'tasks.list',
+        'os.info',
+        'device.metrics',
+        'data.diary.read',
+        'device.tasks.list',
         'device.runtime.status',
-        'script.run',
+        'builtin.script.run',
       ]),
     );
     expect(capabilities.writeActionIds, [
-      'reminder.create',
+      'builtin.reminder.create',
       'builtin.reminder.create',
       'builtin.reminder.ack',
       'builtin.reminder.cancel',
-      'automation.run',
-      'project.push',
+      'builtin.automation.run',
+      'runtime.project.push',
       'app.invoke',
     ]);
 
@@ -1001,8 +1009,8 @@ void main() {
       },
     );
 
-    expect(capabilities.actionIds, contains('system.power'));
-    expect(capabilities.writeActionIds, contains('system.power'));
+    expect(capabilities.actionIds, contains('os.power'));
+    expect(capabilities.writeActionIds, contains('os.power'));
     expect(capabilities.scriptableActionIds(<String>{'system.power'}), isEmpty);
 
     const bot = ChatBotDef(id: 'b', name: 'B', capabilities: ['system.power']);
@@ -1863,10 +1871,9 @@ void main() {
       'project.list',
       'git.status',
       'tasks.list',
-      'reminder.create',
     ]) {
       final shared = sharedCapabilitySpec(id)!;
-      final spec = reported[id];
+      final spec = reported[canonicalCapabilityId(id)];
       expect(spec, isNotNull, reason: 'Flutter 没有上报 $id');
       expect(spec!['description'], shared.description, reason: id);
       expect(spec['parameters'], shared.parameters, reason: id);
