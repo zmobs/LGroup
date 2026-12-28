@@ -107,7 +107,11 @@ class AppInvoker {
   static Future<String?> _defaultResolver(
     ManagedApp app, {
     String? configuredPath,
-  }) => AppCatalog.resolveExecutable(app, configuredPath: configuredPath);
+  }) => AppCatalog.resolveExecutable(
+    app,
+    configuredPath: configuredPath,
+    forInvoke: true,
+  );
 
   static Future<ProcessResult> _defaultRunner(
     String executable,

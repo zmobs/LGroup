@@ -159,11 +159,16 @@ class AppPlatforms {
 class AppPlatformSpec {
   const AppPlatformSpec({
     required this.detectPaths,
+    this.cliPaths = const <String>[],
     this.defaultSilentArgs = '',
   });
 
   /// 按顺序探测的安装位置；支持 `%VAR%`（Windows）与 `~`（用户目录）。
   final List<String> detectPaths;
+
+  /// 受控调用专用命令行入口候选；非空时 `app.invoke` 只认这里的路径与
+  /// PATH 命令，不再回落到 [detectPaths]（避免误启动同名 GUI 应用）。
+  final List<String> cliPaths;
 
   /// 用户没填静默参数时使用的默认值。
   final String defaultSilentArgs;

@@ -19,6 +19,7 @@ ManagedApp managedAppView(AppDefinition definition) {
     }
     platforms[legacy] = AppPlatformSpec(
       detectPaths: entry.value.paths,
+      cliPaths: entry.value.cliPaths,
       defaultSilentArgs: '',
     );
   }

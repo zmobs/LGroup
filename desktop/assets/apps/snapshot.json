@@ -21,6 +21,7 @@
             "%LOCALAPPDATA%\\Programs\\Deskflow\\deskflow-core.exe",
             "%LOCALAPPDATA%\\Programs\\Deskflow\\deskflow.exe"
           ],
+          "cliPaths": [],
           "pathCommand": "deskflow-core",
           "processName": ""
         },
@@ -32,6 +33,7 @@
             "/Applications/Deskflow.app",
             "~/Applications/Deskflow.app"
           ],
+          "cliPaths": [],
           "pathCommand": "deskflow-core",
           "processName": ""
         }
@@ -178,6 +180,7 @@
             "%ProgramFiles(x86)%\\Git\\cmd\\git.exe",
             "%LOCALAPPDATA%\\Programs\\Git\\cmd\\git.exe"
           ],
+          "cliPaths": [],
           "pathCommand": "git",
           "processName": ""
         },
@@ -189,6 +192,7 @@
             "/usr/local/bin/git",
             "~/.local/bin/git"
           ],
+          "cliPaths": [],
           "pathCommand": "git",
           "processName": ""
         }
@@ -424,6 +428,7 @@
             "%USERPROFILE%\\.opencode\\bin\\opencode.exe",
             "%LOCALAPPDATA%\\Programs\\ai.opencode.desktop\\OpenCode.exe"
           ],
+          "cliPaths": [],
           "pathCommand": "opencode",
           "processName": "opencode"
         },
@@ -433,6 +438,7 @@
             "/usr/local/bin/opencode",
             "/Applications/OpenCode.app"
           ],
+          "cliPaths": [],
           "pathCommand": "opencode",
           "processName": "opencode"
         }
@@ -509,6 +515,7 @@
             "%ProgramFiles%\\Qoder\\Qoder.exe",
             "%ProgramFiles(x86)%\\Qoder\\Qoder.exe"
           ],
+          "cliPaths": [],
           "pathCommand": "qoder",
           "processName": "Qoder"
         },
@@ -517,6 +524,7 @@
             "/Applications/Qoder.app",
             "~/Applications/Qoder.app"
           ],
+          "cliPaths": [],
           "pathCommand": "qoder",
           "processName": ""
         }
@@ -556,6 +564,7 @@
           "paths": [
             "%USERPROFILE%\\.qoder-cn\\bin\\qoderclicn\\qoderclicn.exe"
           ],
+          "cliPaths": [],
           "pathCommand": "qoderclicn",
           "processName": "qoderclicn"
         },
@@ -565,6 +574,7 @@
             "~/.local/bin/qoderclicn",
             "~/.local/bin/qodercn"
           ],
+          "cliPaths": [],
           "pathCommand": "qoderclicn",
           "processName": "qoderclicn"
         }
@@ -616,6 +626,7 @@
             "%ProgramFiles(x86)%\\RustDesk\\rustdesk.exe",
             "%LOCALAPPDATA%\\Programs\\RustDesk\\rustdesk.exe"
           ],
+          "cliPaths": [],
           "pathCommand": "rustdesk",
           "processName": "rustdesk"
         },
@@ -624,6 +635,7 @@
             "/Applications/RustDesk.app",
             "~/Applications/RustDesk.app"
           ],
+          "cliPaths": [],
           "pathCommand": "rustdesk",
           "processName": "rustdesk"
         }
@@ -673,6 +685,7 @@
             "%ProgramFiles%\\Trae CN\\Trae CN.exe",
             "%LOCALAPPDATA%\\Programs\\Trae CN\\bin\\trae.cmd"
           ],
+          "cliPaths": [],
           "pathCommand": "trae",
           "processName": "Trae CN"
         },
@@ -681,6 +694,7 @@
             "/Applications/Trae CN.app",
             "~/Applications/Trae CN.app"
           ],
+          "cliPaths": [],
           "pathCommand": "trae",
           "processName": ""
         }
@@ -731,6 +745,7 @@
             "%LOCALAPPDATA%\\Programs\\TraeCLI\\bin\\traecli.cmd",
             "%LOCALAPPDATA%\\Programs\\TraeCLI\\bin\\traex.exe"
           ],
+          "cliPaths": [],
           "pathCommand": "traecli",
           "processName": ""
         },
@@ -741,6 +756,7 @@
             "/opt/homebrew/bin/traecli",
             "/usr/local/bin/traecli"
           ],
+          "cliPaths": [],
           "pathCommand": "traecli",
           "processName": ""
         }
@@ -782,6 +798,7 @@
             "%ProgramFiles(x86)%\\Tencent\\WeChat\\WeChat.exe",
             "%LOCALAPPDATA%\\Tencent\\WeChat\\WeChat.exe"
           ],
+          "cliPaths": [],
           "pathCommand": "",
           "processName": "WeChat"
         },
@@ -790,6 +807,7 @@
             "/Applications/WeChat.app",
             "~/Applications/WeChat.app"
           ],
+          "cliPaths": [],
           "pathCommand": "",
           "processName": "WeChat"
         }
@@ -836,8 +854,11 @@
         "windows": {
           "paths": [
             "%LOCALAPPDATA%\\Programs\\WorkBuddy\\WorkBuddy.exe",
-            "%LOCALAPPDATA%\\Programs\\WorkBuddy\\versions\\*\\WorkBuddy-app.exe",
             "%ProgramFiles%\\WorkBuddy\\WorkBuddy.exe",
+            "%USERPROFILE%\\.workbuddy\\bin\\codebuddy.cmd",
+            "%LOCALAPPDATA%\\Programs\\WorkBuddy\\bin\\codebuddy.cmd"
+          ],
+          "cliPaths": [
             "%USERPROFILE%\\.workbuddy\\bin\\codebuddy.cmd",
             "%LOCALAPPDATA%\\Programs\\WorkBuddy\\bin\\codebuddy.cmd"
           ],
@@ -850,6 +871,11 @@
             "~/Applications/WorkBuddy.app",
             "~/.workbuddy/bin/codebuddy",
             "/usr/local/bin/codebuddy"
+          ],
+          "cliPaths": [
+            "~/.workbuddy/bin/codebuddy",
+            "/usr/local/bin/codebuddy",
+            "/opt/homebrew/bin/codebuddy"
           ],
           "pathCommand": "codebuddy",
           "processName": "WorkBuddy"
@@ -927,6 +953,7 @@
             "%APPDATA%\\npm\\wrangler.cmd",
             "%LOCALAPPDATA%\\npm\\wrangler.cmd"
           ],
+          "cliPaths": [],
           "pathCommand": "wrangler",
           "processName": ""
         },
@@ -936,6 +963,7 @@
             "/opt/homebrew/bin/wrangler",
             "~/.npm-global/bin/wrangler"
           ],
+          "cliPaths": [],
           "pathCommand": "wrangler",
           "processName": ""
         }

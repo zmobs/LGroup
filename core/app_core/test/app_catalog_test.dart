@@ -135,6 +135,59 @@ void main() {
     expect(found.location, binary.path);
   });
 
+  test('受控调用声明 cliPaths 时不回落到 GUI 安装路径', () async {
+    final directory = await Directory.systemTemp.createTemp('app_core_cli_');
+    addTearDown(() async {
+      if (await directory.exists()) {
+        await directory.delete(recursive: true);
+      }
+    });
+    final gui = File(p.join(directory.path, 'Demo.app'))..writeAsStringSync('');
+    final cli = File(p.join(directory.path, 'demo-cli'))..writeAsStringSync('');
+    final app = ManagedApp(
+      id: 'demo',
+      name: 'Demo',
+      description: 'demo',
+      platforms: <String, AppPlatformSpec>{
+        AppPlatforms.mac64: AppPlatformSpec(
+          detectPaths: <String>[gui.path],
+          cliPaths: <String>[cli.path],
+        ),
+      },
+    );
+    final launched = await AppCatalog.resolveExecutable(
+      app,
+      platform: AppPlatforms.mac64,
+    );
+    expect(launched, gui.path);
+    final invoked = await AppCatalog.resolveExecutable(
+      app,
+      platform: AppPlatforms.mac64,
+      forInvoke: true,
+    );
+    expect(invoked, cli.path);
+
+    final missingCli = ManagedApp(
+      id: 'demo',
+      name: 'Demo',
+      description: 'demo',
+      platforms: <String, AppPlatformSpec>{
+        AppPlatforms.mac64: AppPlatformSpec(
+          detectPaths: <String>[gui.path],
+          cliPaths: <String>[p.join(directory.path, 'missing-cli')],
+        ),
+      },
+    );
+    expect(
+      await AppCatalog.resolveExecutable(
+        missingCli,
+        platform: AppPlatforms.mac64,
+        forInvoke: true,
+      ),
+      isNull,
+    );
+  });
+
   test('app.open 只启动 launchable 应用，macOS 走 open -a', () async {
     final directory = await Directory.systemTemp.createTemp('app_core_open_');
     addTearDown(() async {

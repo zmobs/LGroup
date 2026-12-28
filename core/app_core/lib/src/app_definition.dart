@@ -519,16 +519,22 @@ class AppLaunch {
 class AppPlatformDetect {
   const AppPlatformDetect({
     this.paths = const <String>[],
+    this.cliPaths = const <String>[],
     this.pathCommand = '',
     this.processName = '',
   });
 
   final List<String> paths;
+
+  /// 受控调用专用命令行入口候选；非空时调用只看这里与 [pathCommand]。
+  final List<String> cliPaths;
+
   final String pathCommand;
   final String processName;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
     'paths': paths.toList(),
+    'cliPaths': cliPaths.toList(),
     'pathCommand': pathCommand,
     'processName': processName,
   };
@@ -539,11 +545,15 @@ class AppPlatformDetect {
     }
     final map = Map<String, dynamic>.from(raw);
     final paths = map['paths'];
+    final cliPaths = map['cliPaths'];
     final pathCommand = map['pathCommand'];
     final processName = map['processName'];
     return AppPlatformDetect(
       paths: paths is List
           ? paths.whereType<String>().toList(growable: false)
+          : const <String>[],
+      cliPaths: cliPaths is List
+          ? cliPaths.whereType<String>().toList(growable: false)
           : const <String>[],
       pathCommand: pathCommand is String ? pathCommand.trim() : '',
       processName: processName is String ? processName.trim() : '',

@@ -20,6 +20,10 @@
         "%USERPROFILE%\\.workbuddy\\bin\\codebuddy.cmd",
         "%LOCALAPPDATA%\\Programs\\WorkBuddy\\bin\\codebuddy.cmd"
       ],
+      "cliPaths": [
+        "%USERPROFILE%\\.workbuddy\\bin\\codebuddy.cmd",
+        "%LOCALAPPDATA%\\Programs\\WorkBuddy\\bin\\codebuddy.cmd"
+      ],
       "pathCommand": "codebuddy",
       "processName": "WorkBuddy"
     },
@@ -29,6 +33,11 @@
         "~/Applications/WorkBuddy.app",
         "~/.workbuddy/bin/codebuddy",
         "/usr/local/bin/codebuddy"
+      ],
+      "cliPaths": [
+        "~/.workbuddy/bin/codebuddy",
+        "/usr/local/bin/codebuddy",
+        "/opt/homebrew/bin/codebuddy"
       ],
       "pathCommand": "codebuddy",
       "processName": "WorkBuddy"

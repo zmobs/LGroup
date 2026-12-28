@@ -137,6 +137,7 @@ abstract final class AppCatalog {
     ManagedApp app, {
     String? configuredPath,
     String? platform,
+    bool forInvoke = false,
   }) async {
     final explicit = (configuredPath ?? '').trim();
     if (explicit.isNotEmpty) {
@@ -147,6 +148,26 @@ abstract final class AppCatalog {
     }
     final key = platform ?? platformKey;
     final spec = key == null ? null : app.specFor(key);
+    final cliPaths = spec?.cliPaths ?? const <String>[];
+    // 受控调用只接受命令行入口：声明了 cliPaths 时不再回落到 detectPaths，
+    // 否则 GUI 与 CLI 共存的应用（如 WorkBuddy）会拉起桌面端并误报成功。
+    if (forInvoke && cliPaths.isNotEmpty) {
+      for (final raw in cliPaths) {
+        for (final path in _expandDetectCandidates(raw)) {
+          final resolved = await _executableAt(path, app.name);
+          if (resolved != null) {
+            return resolved;
+          }
+        }
+      }
+      if (app.pathCommand.isNotEmpty) {
+        final found = await _fromPath(app.pathCommand);
+        if (found != null) {
+          return found;
+        }
+      }
+      return null;
+    }
     for (final raw in spec?.detectPaths ?? const <String>[]) {
       for (final path in _expandDetectCandidates(raw)) {
         final resolved = await _executableAt(path, app.name);

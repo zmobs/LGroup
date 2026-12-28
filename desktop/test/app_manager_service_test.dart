@@ -129,6 +129,18 @@ void main() {
       app.platforms.keys,
       containsAll(<String>[AppPlatforms.win64, AppPlatforms.mac64]),
     );
+    final macDetect = app.platforms[AppPlatforms.mac64]!;
+    expect(macDetect.cliPaths, isNotEmpty);
+    expect(
+      macDetect.cliPaths.every((path) => !path.toLowerCase().endsWith('.app')),
+      isTrue,
+    );
+    final winDetect = app.platforms[AppPlatforms.win64]!;
+    expect(winDetect.cliPaths, isNotEmpty);
+    expect(
+      winDetect.cliPaths.every((path) => !path.toLowerCase().endsWith('.exe')),
+      isTrue,
+    );
     final npm = app.installChannels
         .where((channel) => channel.id == 'npm')
         .toList();
