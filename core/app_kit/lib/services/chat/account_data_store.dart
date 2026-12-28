@@ -70,6 +70,7 @@ class AccountDataStore extends ChangeNotifier {
   List<ChatDeviceStatus> _chatDevices = const <ChatDeviceStatus>[];
   List<ChatTopic> _chatTopics = const <ChatTopic>[];
   ChatControlLease _chatControl = ChatControlLease.none;
+  String? _chatSnapshot;
 
   static const String _tag = 'AccountData';
 
@@ -443,15 +444,164 @@ class AccountDataStore extends ChangeNotifier {
       return;
     }
     final chat = _chat;
-    _chatConnected = chat?.isConnected ?? false;
-    _chatDevices = chat == null
+    final nextConnected = chat?.isConnected ?? false;
+    final nextDevices = chat == null
         ? const <ChatDeviceStatus>[]
         : List<ChatDeviceStatus>.unmodifiable(chat.devices);
-    _chatTopics = chat == null
+    final nextTopics = chat == null
         ? const <ChatTopic>[]
         : List<ChatTopic>.unmodifiable(chat.topics);
-    _chatControl = chat?.control ?? ChatControlLease.none;
+    final nextControl = chat?.control ?? ChatControlLease.none;
+    final snapshot = _chatSnapshotSignature(
+      connected: nextConnected,
+      devices: nextDevices,
+      topics: nextTopics,
+      control: nextControl,
+    );
+    // 聊天室每条消息/输入中/成员变化都会触发 chat 通知；这里只关心设备在线
+    // 快照、主题与控制权。内容未变不向上传播，避免整条账号/目录/重连链被噪声驱动。
+    if (snapshot == _chatSnapshot) {
+      return;
+    }
+    _chatSnapshot = snapshot;
+    _chatConnected = nextConnected;
+    _chatDevices = nextDevices;
+    _chatTopics = nextTopics;
+    _chatControl = nextControl;
     _notify();
+  }
+
+  static String _chatSnapshotSignature({
+    required bool connected,
+    required List<ChatDeviceStatus> devices,
+    required List<ChatTopic> topics,
+    required ChatControlLease control,
+  }) {
+    final buffer = StringBuffer()
+      ..write(connected ? 1 : 0)
+      ..write('|c:')
+      ..write(control.holderTerminalId)
+      ..write(',')
+      ..write(control.holderOnline ? 1 : 0)
+      ..write(',')
+      ..write(control.epoch)
+      ..write(',')
+      ..write(control.deviceLabel)
+      ..write(',')
+      ..write(control.updatedAt?.millisecondsSinceEpoch ?? 0);
+    for (final device in devices) {
+      buffer
+        ..write('\nd:')
+        ..write(device.terminalId)
+        ..write(',')
+        ..write(device.botId)
+        ..write(',')
+        ..write(device.slotId)
+        ..write(',')
+        ..write(device.name)
+        ..write(',')
+        ..write(device.kind.name)
+        ..write(',')
+        ..write(device.platform)
+        ..write(',')
+        ..write(device.version)
+        ..write(',')
+        ..write(device.online ? 1 : 0)
+        ..write(',')
+        ..write(device.ready ? 1 : 0)
+        ..write(',')
+        ..write(device.reasons.join(';'))
+        ..write(',')
+        ..write(device.capabilities.join(';'))
+        ..write(',')
+        ..write(device.writeCapabilities.join(';'))
+        ..write(',')
+        ..write(
+          device.capabilitySpecs
+              .map((spec) => '${spec.id}:${spec.write}')
+              .join(';'),
+        )
+        ..write(',')
+        ..write(device.currentTask)
+        ..write(',')
+        ..write(device.lastSeenAt)
+        ..write(',')
+        ..write(device.approvalMode)
+        ..write(',')
+        ..write(device.allowWriteAuto ? 1 : 0)
+        ..write(',')
+        ..write(device.allowMediumAuto ? 1 : 0)
+        ..write(',')
+        ..write(device.dialogDefaultEngineEnabled ? 1 : 0)
+        ..write(',')
+        ..write(device.runtimePolicy.toString())
+        ..write(',')
+        ..write(
+          device.apps
+              .map(
+                (app) =>
+                    '${app.appId}:${app.installed ? 1 : 0}:${app.unsupported ? 1 : 0}',
+              )
+              .join(';'),
+        );
+    }
+    for (final topic in topics) {
+      final run = topic.run;
+      buffer
+        ..write('\nt:')
+        ..write(topic.id)
+        ..write(',')
+        ..write(topic.name)
+        ..write(',')
+        ..write(topic.nameSource)
+        ..write(',')
+        ..write(topic.origin)
+        ..write(',')
+        ..write(topic.appId)
+        ..write(',')
+        ..write(topic.kind)
+        ..write(',')
+        ..write(topic.dialogMode)
+        ..write(',')
+        ..write(topic.instanceId)
+        ..write(',')
+        ..write(topic.actionId)
+        ..write(',')
+        ..write(topic.projectId)
+        ..write(',')
+        ..write(topic.scopeType)
+        ..write(',')
+        ..write(topic.scopeId)
+        ..write(',')
+        ..write(topic.participants.join(';'))
+        ..write(',')
+        ..write(topic.appSessionId)
+        ..write(',')
+        ..write(topic.invokeArgs.toString())
+        ..write(',')
+        ..write(topic.status)
+        ..write(',')
+        ..write(topic.createdBy)
+        ..write(',')
+        ..write(topic.createdAt)
+        ..write(',')
+        ..write(topic.lastActiveAt)
+        ..write(',')
+        ..write(topic.seedSeq ?? '')
+        ..write(',')
+        ..write(topic.archivedAt ?? '')
+        ..write(',')
+        ..write(run?.taskId ?? '')
+        ..write(',')
+        ..write(run?.state ?? '')
+        ..write(',')
+        ..write(run?.phase ?? '')
+        ..write(',')
+        ..write(run?.label ?? '')
+        ..write(',')
+        ..write(run?.updatedAt ?? 0);
+    }
+    return buffer.toString();
   }
 
   /// 清空内存快照与磁盘缓存（退出登录 / 手动清理）。
@@ -564,6 +714,7 @@ class AccountDataStore extends ChangeNotifier {
     _chatDevices = const <ChatDeviceStatus>[];
     _chatTopics = const <ChatTopic>[];
     _chatControl = ChatControlLease.none;
+    _chatSnapshot = null;
   }
 
   Future<void> _loadCache(String key) async {

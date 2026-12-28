@@ -584,7 +584,7 @@ void main() {
     expect(updated['capabilities'], contains('os.info'));
   });
 
-  test('并发刷新设备档案合并串行，断开后仍能重连', () async {
+  test('并发刷新设备档案合并，档案未变化时不重连', () async {
     server = await FakeChatServer.start();
     await store.write(
       ChatCredentials(
@@ -606,15 +606,15 @@ void main() {
     await agent.start();
     await _waitUntil(() => server.role == 'agent');
     final before = server.authFrames.length;
-    // 应用目录 / 启动目标 / 能力开关同时触发刷新，模拟实际启动期的连发事件。
+    // 应用目录 / 启动目标 / 能力开关同时触发刷新，模拟实际启动期的连发事件；
+    // 档案与已上报的一致，不应断开重连，状态灯也不该抖动。
     await Future.wait(<Future<void>>[
       agent.refreshRegistration(),
       agent.refreshRegistration(),
       agent.refreshRegistration(),
     ]);
-    await _waitUntil(
-      () => server.authFrames.length > before && agent.chatService.isConnected,
-    );
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    expect(server.authFrames.length, before);
     expect(agent.chatService.isConnected, isTrue);
   });
 

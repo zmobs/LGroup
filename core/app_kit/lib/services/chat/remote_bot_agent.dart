@@ -541,7 +541,7 @@ class RemoteBotAgent {
     if (service == null || _stopped) {
       return;
     }
-    AppLogger.instance.info('RemoteBot', '设备档案变化，重新注册设备助手');
+    AppLogger.instance.debug('RemoteBot', '收到设备档案刷新请求');
     // 正在握手时 isConnected 还是 false，直接改档案会让这次变更漏掉：
     // 先等连接落定，再断开重连，服务端才会收到新的能力清单。
     await _awaitConnectionSettled(service);
@@ -558,7 +558,15 @@ class RemoteBotAgent {
     if (_stopped) {
       return;
     }
-    service.updateDeviceProfile(_buildDeviceProfile());
+    final nextProfile = _buildDeviceProfile();
+    if (_sameDeviceProfile(service.deviceProfile, nextProfile)) {
+      // 目录/订阅/账号事件经常只是噪声：档案完全一致时不断开，避免
+      // connected -> disconnected -> connecting 的状态抖动。
+      AppLogger.instance.debug('RemoteBot', '设备档案未变化，跳过重连');
+      return;
+    }
+    AppLogger.instance.info('RemoteBot', '设备档案变化，重新注册设备助手');
+    service.updateDeviceProfile(nextProfile);
     if (service.isConnected) {
       await service.disconnect();
     }
@@ -566,6 +574,43 @@ class RemoteBotAgent {
       return;
     }
     await _tick(waitIfBusy: true);
+  }
+
+  static bool _sameDeviceProfile(
+    Map<String, dynamic>? previous,
+    Map<String, dynamic>? next,
+  ) {
+    return _deepEquals(previous, next);
+  }
+
+  static bool _deepEquals(Object? a, Object? b) {
+    if (identical(a, b)) {
+      return true;
+    }
+    if (a is Map && b is Map) {
+      if (a.length != b.length) {
+        return false;
+      }
+      for (final entry in a.entries) {
+        if (!b.containsKey(entry.key) ||
+            !_deepEquals(entry.value, b[entry.key])) {
+          return false;
+        }
+      }
+      return true;
+    }
+    if (a is List && b is List) {
+      if (a.length != b.length) {
+        return false;
+      }
+      for (var i = 0; i < a.length; i++) {
+        if (!_deepEquals(a[i], b[i])) {
+          return false;
+        }
+      }
+      return true;
+    }
+    return a == b;
   }
 
   /// 等待一次进行中的握手结束（成功或失败都算），最多等 [_settleTimeout]。

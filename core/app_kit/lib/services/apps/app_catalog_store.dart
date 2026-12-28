@@ -11,6 +11,7 @@ import 'package:path/path.dart' as p;
 
 import '../../core/app_logger.dart';
 import '../chat/account_controller.dart';
+import '../chat/account_service.dart';
 
 /// 清单写入冲突时由 UI 决定保留哪些本机条目；返回 null 表示放弃本地改动。
 typedef AppManifestConflictResolver = Future<Set<String>?> Function(
@@ -31,6 +32,7 @@ class AppCatalogStore extends ChangeNotifier {
     Future<String> Function()? loadSnapshot,
   }) : _httpClient = httpClient ?? http.Client(),
        _loadSnapshot = loadSnapshot ?? _loadBundledSnapshot {
+    _accountKey = _accountKeyOf(account?.session);
     account?.addListener(_handleAccountChanged);
   }
 
@@ -55,6 +57,7 @@ class AppCatalogStore extends ChangeNotifier {
   Future<void>? _inflight;
   String? _error;
   bool _disposed = false;
+  String _accountKey = '';
 
   /// 当前可用的全部定义（含个人定义），`appId@version` → 定义。
   List<AppDefinition> get definitions =>
@@ -513,10 +516,25 @@ class AppCatalogStore extends ChangeNotifier {
     }
   }
 
+  static String _accountKeyOf(AccountSession? session) {
+    if (session == null) {
+      return '';
+    }
+    return '${session.serverUrl}|${session.user.id}';
+  }
+
   void _handleAccountChanged() {
     if (_disposed) {
       return;
     }
+    // AccountController 会把聊天室设备/主题/控制权变化等账号级数据通知一并
+    // 往上冒；应用目录只随「登录身份（serverUrl + userId）」变化重载，避免
+    // 聊天噪声触发目录重载并级联到设备档案重报/断线重连。
+    final nextKey = _accountKeyOf(account?.session);
+    if (nextKey == _accountKey) {
+      return;
+    }
+    _accountKey = nextKey;
     unawaited(load(refresh: true));
   }
 
