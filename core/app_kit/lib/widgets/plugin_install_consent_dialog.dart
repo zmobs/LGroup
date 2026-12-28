@@ -87,14 +87,13 @@ class _PluginInstallConsentDialog extends StatelessWidget {
       manifest,
       previousManifest: previousManifest,
     );
-    final hasNewGrants = isUpdate &&
+    final hasNewGrants =
+        isUpdate &&
         (addedPermissions.isNotEmpty ||
             addedHosts.isNotEmpty ||
             addedNative.isNotEmpty);
     return AlertDialog(
-      title: Text(
-        isUpdate ? '更新「${manifest.name}」' : '安装「${manifest.name}」',
-      ),
+      title: Text(isUpdate ? '更新「${manifest.name}」' : '安装「${manifest.name}」'),
       content: SizedBox(
         width: 520,
         child: SingleChildScrollView(
@@ -104,9 +103,8 @@ class _PluginInstallConsentDialog extends StatelessWidget {
             children: <Widget>[
               Text(
                 '版本 ${manifest.version}',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: scheme.onSurfaceVariant),
               ),
               if (hasNewGrants) ...<Widget>[
                 const SizedBox(height: AppSpacing.sm),
@@ -150,9 +148,8 @@ class _PluginInstallConsentDialog extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   '脚本网络请求只允许以上域名，本机与内网地址会被拦截。',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: scheme.onSurfaceVariant),
                 ),
               ],
               if (manifest.native != null) ...<Widget>[
@@ -163,9 +160,8 @@ class _PluginInstallConsentDialog extends StatelessWidget {
               Text(
                 '确认后以上权限立即生效。插件只能调用其 manifest 中声明的宿主动作；'
                 '可随时在插件管理中停用或卸载。',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: scheme.onSurfaceVariant),
               ),
             ],
           ),
@@ -266,9 +262,8 @@ class _PermissionRow extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   info.description,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: scheme.onSurfaceVariant),
                 ),
               ],
             ),
@@ -308,9 +303,8 @@ class _NativeNotice extends StatelessWidget {
         const SizedBox(height: 2),
         Text(
           '原生进程在页面关闭、切换分区或卸载插件时会被停止。',
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-            color: scheme.onSurfaceVariant,
-          ),
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: scheme.onSurfaceVariant),
         ),
       ],
     );

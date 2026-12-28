@@ -1,7 +1,6 @@
 import 'dart:async';
 
-import 'package:lgroup_reminder_core/lgroup_reminder_core.dart'
-    show RunOn;
+import 'package:lgroup_reminder_core/lgroup_reminder_core.dart' show RunOn;
 import 'package:flutter/material.dart';
 
 import '../../../../core/app_confirm.dart';

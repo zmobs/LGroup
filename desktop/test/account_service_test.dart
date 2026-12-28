@@ -273,13 +273,11 @@ void main() {
       code: '123456',
     );
 
-    await expectLater(
-      service.ensureAccess(),
-      throwsA(isA<AccountException>()),
-    );
+    await expectLater(service.ensureAccess(), throwsA(isA<AccountException>()));
     expect(service.signedIn, isTrue);
     expect(
-      await File(p.join(dataDirectory.path, 'account', 'session.json')).exists(),
+      await File(p.join(dataDirectory.path, 'account', 'session.json'))
+          .exists(),
       isTrue,
     );
 
@@ -329,7 +327,8 @@ void main() {
     );
     expect(service.signedIn, isFalse);
     expect(
-      await File(p.join(dataDirectory.path, 'account', 'session.json')).exists(),
+      await File(p.join(dataDirectory.path, 'account', 'session.json'))
+          .exists(),
       isFalse,
     );
     service.dispose();

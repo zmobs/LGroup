@@ -15,8 +15,7 @@ import 'url_policy.dart';
 
 // 能力枚举迁到了模型层（调度/持久化/宿主共用一份定义）；这里转出以保持
 // 既有 `import task_api.dart` 的调用方可用。
-export 'package:lgroup_task_core/lgroup_task_core.dart'
-    show TaskCapability;
+export 'package:lgroup_task_core/lgroup_task_core.dart' show TaskCapability;
 
 // 错误类型与权限集合的稳定入口，调用方不需要知道内部拆分。
 export 'task_api_context.dart' show TaskApiException, TaskPermissions;

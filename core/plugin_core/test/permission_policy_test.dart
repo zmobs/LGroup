@@ -85,7 +85,10 @@ void main() {
       expect(pluginPermissionInfo('library.shared').sensitive, isTrue);
       expect(pluginPermissionInfo('library').sensitive, isFalse);
       expect(pluginPermissionInfo('vault').sensitive, isTrue);
-      expect(pluginPermissionInfo('unknown.permission').label, 'unknown.permission');
+      expect(
+        pluginPermissionInfo('unknown.permission').label,
+        'unknown.permission',
+      );
     });
   });
 }

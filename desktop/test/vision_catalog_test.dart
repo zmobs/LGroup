@@ -4,8 +4,7 @@ import 'package:lgroup/composition/dashboard_catalog.dart';
 import 'package:lgroup/composition/vision_catalog.dart';
 import 'package:lgroup_app_kit/modules/dashboard/application/dashboard_service.dart';
 import 'package:lgroup_app_kit/modules/dashboard/domain/dashboard_panel.dart';
-import 'package:lgroup_vision_core/lgroup_vision_core.dart'
-    show MetricSample;
+import 'package:lgroup_vision_core/lgroup_vision_core.dart' show MetricSample;
 import 'package:flutter/material.dart' show Icons;
 import 'package:flutter_test/flutter_test.dart';
 

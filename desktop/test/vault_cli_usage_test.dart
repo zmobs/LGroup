@@ -17,8 +17,14 @@ VaultShare _share(String id, String label, {bool secret = false}) {
 void main() {
   test('formatVaultRemaining 覆盖天 / 小时 / 分秒与过期', () {
     expect(formatVaultRemaining(const Duration(days: 2, hours: 3)), '2 天 3 小时');
-    expect(formatVaultRemaining(const Duration(hours: 1, minutes: 5)), '1 小时 05 分');
-    expect(formatVaultRemaining(const Duration(minutes: 2, seconds: 9)), '02:09');
+    expect(
+      formatVaultRemaining(const Duration(hours: 1, minutes: 5)),
+      '1 小时 05 分',
+    );
+    expect(
+      formatVaultRemaining(const Duration(minutes: 2, seconds: 9)),
+      '02:09',
+    );
     expect(formatVaultRemaining(Duration.zero), '已过期');
     expect(formatVaultRemaining(const Duration(seconds: -1)), '已过期');
   });

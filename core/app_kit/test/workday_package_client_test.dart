@@ -67,9 +67,11 @@ void main() {
         endpoint: Uri.parse(_endpoint),
         httpClient: MockClient((request) async {
           seen.addAll(request.headers);
-          return http.Response('', 304, headers: <String, String>{
-            'etag': '"v1"',
-          });
+          return http.Response(
+            '',
+            304,
+            headers: <String, String>{'etag': '"v1"'},
+          );
         }),
         clock: () => _now,
       );
@@ -267,7 +269,11 @@ void main() {
         if (requests == 1) {
           return _ok(_body(_payload()), etag: '"v1"');
         }
-        return http.Response('', 304, headers: <String, String>{'etag': '"v1"'});
+        return http.Response(
+          '',
+          304,
+          headers: <String, String>{'etag': '"v1"'},
+        );
       });
       await service.configure(
         directory,
@@ -312,7 +318,9 @@ void main() {
         if (requests == 1) {
           return _ok(_body(_payload()), etag: '"v1"');
         }
-        return _ok(_body(_payload(version: '2026.9', coverageEnd: '2026-12-31')));
+        return _ok(
+          _body(_payload(version: '2026.9', coverageEnd: '2026-12-31')),
+        );
       });
       await service.configure(
         directory,

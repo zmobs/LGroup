@@ -275,9 +275,7 @@ void main() {
         contains('manifest.permissions[2]'),
       );
       expect(
-        result.warnings.any(
-          (issue) => issue.message.contains('没有被任何 uses 动作'),
-        ),
+        result.warnings.any((issue) => issue.message.contains('没有被任何 uses 动作')),
         isTrue,
       );
 

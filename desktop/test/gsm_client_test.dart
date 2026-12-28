@@ -49,11 +49,7 @@ void main() {
       final version = request.headers.value('X-GSM-Key-Version') ?? '';
       final timestamp = request.headers.value('X-GSM-Timestamp') ?? '';
       final token = await utf8.decoder.bind(request).join();
-      final opened = await _open(
-        key,
-        '$appId|$version|$timestamp|req',
-        token,
-      );
+      final opened = await _open(key, '$appId|$version|$timestamp|req', token);
       expect(jsonDecode(utf8.decode(opened)), isA<Map<String, dynamic>>());
       final response = await _seal(
         key,

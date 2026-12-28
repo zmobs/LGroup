@@ -105,11 +105,16 @@ class WorkdayLocalCollector {
   Future<_HolidayYear?> _fetchYear(int year) async {
     for (final mirror in mirrors) {
       final uri = Uri.parse(
-        mirror.endsWith('/') ? '${mirror.substring(0, mirror.length - 1)}/$year.json' : '$mirror/$year.json',
+        mirror.endsWith('/')
+            ? '${mirror.substring(0, mirror.length - 1)}/$year.json'
+            : '$mirror/$year.json',
       );
       try {
         final response = await _http
-            .get(uri, headers: const <String, String>{'accept': 'application/json'})
+            .get(
+              uri,
+              headers: const <String, String>{'accept': 'application/json'},
+            )
             .timeout(timeout);
         if (response.statusCode != HttpStatus.ok) {
           continue;
@@ -164,7 +169,8 @@ _HolidayYear? _parseHolidayCnYear(String body) {
       continue;
     }
     final date = item['date'];
-    if (date is! String || !WorkdayLocalCollector._datePattern.hasMatch(date.trim())) {
+    if (date is! String ||
+        !WorkdayLocalCollector._datePattern.hasMatch(date.trim())) {
       continue;
     }
     final key = date.trim();

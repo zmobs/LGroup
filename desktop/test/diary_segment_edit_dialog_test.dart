@@ -95,8 +95,7 @@ void main() {
     Future<Map<String, int>> Function(String topicId)? loadTopicTotals,
     bool isNew = false,
   }) async {
-    final target =
-        segment ?? DiarySegmentMarkdown.newSegment(title: '改LGroup');
+    final target = segment ?? DiarySegmentMarkdown.newSegment(title: '改LGroup');
     await tester.pumpWidget(
       _Host(
         segment: target,

@@ -287,7 +287,9 @@ void main() {
       );
       expect(client.argvTemplate, isNot(contains('{remoteHost}')));
       expect(
-        allSpecs().where((spec) => spec.id.startsWith('deskflow.')).map((s) => s.id),
+        allSpecs()
+            .where((spec) => spec.id.startsWith('deskflow.'))
+            .map((s) => s.id),
         <String>['deskflow.client'],
       );
     });

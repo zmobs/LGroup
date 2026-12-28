@@ -267,7 +267,10 @@ class _LlmSourceDialogState extends State<LlmSourceDialog> {
                 decoration: InputDecoration(
                   labelText: '名称',
                   hintText: '例如：主力源 / 审核专用（不填按「源 N」展示）',
-                  prefixIcon: const Icon(Icons.bookmark_border_rounded, size: 18),
+                  prefixIcon: const Icon(
+                    Icons.bookmark_border_rounded,
+                    size: 18,
+                  ),
                   suffixIcon: _copyButton(() => _nameController.text, '名称'),
                 ),
               ),

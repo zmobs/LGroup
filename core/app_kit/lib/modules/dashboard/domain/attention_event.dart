@@ -1,5 +1,4 @@
 /// 条件提醒事件模型已下沉到 `packages/module_core`，这里保留 Flutter 侧转发入口。
 library;
 
-export 'package:lgroup_module_core/lgroup_module_core.dart'
-    show AttentionEvent;
+export 'package:lgroup_module_core/lgroup_module_core.dart' show AttentionEvent;

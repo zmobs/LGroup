@@ -18,6 +18,15 @@ import '../chat/chat_credentials_store.dart';
 import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 
 import 'plugin_market_keys.dart';
+import 'plugin_ui_action_registry.dart';
+
+PluginInstallService _createPluginInstallService(
+  Directory dataDirectory,
+  PluginHostEligibility? eligibility,
+) {
+  PluginUiActionRegistry.instance;
+  return PluginInstallService(dataDirectory, eligibility: eligibility);
+}
 
 /// 市场访问失败；[message] 可直接展示。
 final class PluginMarketException implements Exception {
@@ -162,8 +171,7 @@ final class PluginMarketService {
        _explicitPublicKey = publicKey?.trim(),
        _eligibility = eligibility,
        _installer =
-           installer ??
-           PluginInstallService(dataDirectory, eligibility: eligibility);
+           installer ?? _createPluginInstallService(dataDirectory, eligibility);
 
   final Directory dataDirectory;
   final Duration timeout;

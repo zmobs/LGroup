@@ -95,7 +95,11 @@ PluginPackageValidation validatePluginPackageForPublish({
   final issues = <PluginIssue>[
     for (final issue in result.issues)
       if (!issue.isError && issue.path.startsWith('manifest.permissions'))
-        PluginIssue(issue.path, issue.message, severity: PluginIssueSeverity.error)
+        PluginIssue(
+          issue.path,
+          issue.message,
+          severity: PluginIssueSeverity.error,
+        )
       else
         issue,
   ];

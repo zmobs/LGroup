@@ -249,10 +249,7 @@ void main() {
         ),
       },
     );
-    expect(
-      reminders.reminders.where((item) => item.isNotice).length,
-      1,
-    );
+    expect(reminders.reminders.where((item) => item.isNotice).length, 1);
 
     // 确认卡已被处理：不在活跃集合里的来源通知自动标记完成。
     await reminders.syncNotices(

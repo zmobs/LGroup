@@ -53,9 +53,8 @@ class _TerminalExtraDialogState extends State<TerminalExtraDialog> {
       setState(() => _error = '设备号只能是 4–64 位数字、字母、下划线、点或短横线');
       return;
     }
-    final extra = <String, String>{
-      ...widget.slot.extra,
-    }..remove('deskflow.host');
+    final extra = <String, String>{...widget.slot.extra}
+      ..remove('deskflow.host');
     if (id.isEmpty) {
       extra.remove(TerminalExtraDialog.rustdeskKey);
     } else {
