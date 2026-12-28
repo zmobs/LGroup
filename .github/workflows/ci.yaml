@@ -176,8 +176,10 @@ jobs:
           flutter test 2>&1 | tee /tmp/app_kit_test.log
           status=${PIPESTATUS[0]}
           if [ $status -ne 0 ]; then
-            grep -E "\[E\]|Failing tests:|^  .*\\.dart:" /tmp/app_kit_test.log | tail -30 | while IFS= read -r line; do
-              echo "::error::$line"
+            tail -25 /tmp/app_kit_test.log | while IFS= read -r line; do
+              if [ -n "$line" ]; then
+                echo "::error::$line"
+              fi
             done
           fi
           exit $status
