@@ -1990,7 +1990,9 @@
         "state.installed": "安装完成后恒为 true",
         "state.componentVersion": "安装到的版本",
         "state.installDir": "安装目录",
-        "state.installProgress": "进度百分比"
+        "state.installProgress": "进度百分比",
+        "state.runtimeDir": "内核运行目录（相对安装根）",
+        "state.runtimeReady": "库文件与资源目录是否齐全"
       },
       "permissions": [
         "component.browser"

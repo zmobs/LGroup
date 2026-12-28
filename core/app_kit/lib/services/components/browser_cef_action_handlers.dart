@@ -212,12 +212,18 @@ final class BrowserCefInstallHandler
           );
         },
       );
+      final layout = CefComponentLayout(
+        rootPath: state.installDir,
+        platform: service.platform,
+      );
       return PluginActionResult(
         state: <String, Object?>{
           'installed': true,
           'componentVersion': state.version,
           'installDir': state.installDir,
           'installProgress': 100,
+          'runtimeDir': layout.runtimeDir,
+          'runtimeReady': layout.isComplete(),
         },
       );
     } on Object catch (error) {
