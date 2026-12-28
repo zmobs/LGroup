@@ -43,14 +43,20 @@ final class CefComponentLayout {
 
   String get localesDirPath => absolute(localesDir);
 
-  /// CEF 运行所需的关键文件是否齐全（库文件与资源目录）。
-  bool isComplete() {
-    final library = File(libraryFilePath);
-    if (!library.existsSync()) {
-      return false;
+  /// 缺失的关键相对路径（库文件、资源目录）。
+  List<String> missingPaths() {
+    final missing = <String>[];
+    if (!File(libraryFilePath).existsSync()) {
+      missing.add(libraryPath);
     }
-    return Directory(resourcesDirPath).existsSync();
+    if (!Directory(resourcesDirPath).existsSync()) {
+      missing.add(resourcesDir);
+    }
+    return missing;
   }
+
+  /// CEF 运行所需的关键文件是否齐全（库文件与资源目录）。
+  bool isComplete() => missingPaths().isEmpty;
 }
 
 const String _browserPermission = 'component.browser';
@@ -165,6 +171,7 @@ final class BrowserCefStatusHandler implements PluginActionHandler {
         'message': status.statusLabel,
         if (layout != null) 'runtimeDir': layout.runtimeDir,
         if (layout != null) 'runtimeReady': layout.isComplete(),
+        if (layout != null) 'missingPaths': layout.missingPaths(),
       },
     );
   }
@@ -224,6 +231,7 @@ final class BrowserCefInstallHandler
           'installProgress': 100,
           'runtimeDir': layout.runtimeDir,
           'runtimeReady': layout.isComplete(),
+          'missingPaths': layout.missingPaths(),
         },
       );
     } on Object catch (error) {

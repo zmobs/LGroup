@@ -417,11 +417,17 @@ void main() {
     expect(winLayout.libraryPath, 'Release/libcef.dll');
     expect(winLayout.resourcesDir, 'Resources');
     expect(winLayout.isComplete(), isFalse);
+    expect(winLayout.missingPaths(), <String>[
+      'Release/libcef.dll',
+      'Resources',
+    ]);
 
     File(winLayout.libraryFilePath).createSync(recursive: true);
     expect(winLayout.isComplete(), isFalse);
+    expect(winLayout.missingPaths(), <String>['Resources']);
     Directory(winLayout.resourcesDirPath).createSync(recursive: true);
     expect(winLayout.isComplete(), isTrue);
+    expect(winLayout.missingPaths(), isEmpty);
 
     final macLayout = CefComponentLayout(
       rootPath: temp.path,

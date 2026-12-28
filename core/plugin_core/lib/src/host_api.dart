@@ -1076,6 +1076,7 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
       'state.message': '面向用户的状态说明',
       'state.runtimeDir': '内核运行目录（相对安装根）',
       'state.runtimeReady': '库文件与资源目录是否齐全',
+      'state.missingPaths': '内核缺失的关键文件/目录相对路径列表',
     },
     permissions: const <String>{'component.browser'},
     access: const PluginActionAccess(
@@ -1097,6 +1098,7 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
       'state.installProgress': '进度百分比',
       'state.runtimeDir': '内核运行目录（相对安装根）',
       'state.runtimeReady': '库文件与资源目录是否齐全',
+      'state.missingPaths': '内核缺失的关键文件/目录相对路径列表',
     },
     permissions: const <String>{'component.browser'},
     access: const PluginActionAccess(
