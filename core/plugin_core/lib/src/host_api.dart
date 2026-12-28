@@ -897,6 +897,7 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
       'state.cefComponentInstalled': '可选 CEF 内核组件是否已安装',
       'state.cefComponentSupported': '当前平台是否有可用的 CEF 组件产物',
       'state.cefComponentVersion': 'CEF 组件版本；目录未就绪时省略',
+      'state.cefAvailable': 'CEF 组件布局完整且原生桥接探测可用时为 true',
     },
     permissions: const <String>{'component.browser'},
     access: const PluginActionAccess(

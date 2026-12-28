@@ -442,6 +442,35 @@ void main() {
     expect(linuxLayout.libraryPath, 'Release/libcef.so');
   });
 
+  test('browser.status 在 CEF 可用时汇报 CEF 引擎（Linux 也可用）', () async {
+    final temp = Directory.systemTemp.createTempSync('cef_status_test_');
+    addTearDown(() {
+      BrowserCefLaunch.bridge = null;
+      if (temp.existsSync()) {
+        temp.deleteSync(recursive: true);
+      }
+    });
+    final bridge = _FakeCefBridge();
+    BrowserCefLaunch.bridge = bridge;
+    final context = PluginInvocationContext(
+      pluginId: 'com.dobuilder.demo',
+      dataDirectory: temp,
+      permissions: const <String>{'component.browser'},
+    );
+    final result = await BrowserStatusHandler(
+      runtime: const BrowserRuntimeService(platform: 'linux'),
+      cefBridge: bridge,
+      cefLocator: _FakeCefLocator(
+        _installedCefStatus('${temp.path}${Platform.pathSeparator}cef'),
+      ),
+    ).invoke(context, const <String, Object?>{});
+    expect(result.ok, isTrue);
+    expect(result.state['supported'], isTrue);
+    expect(result.state['engine'], 'CEF');
+    expect(result.state['version'], '158.0.3');
+    expect(result.state['cefAvailable'], isTrue);
+  });
+
   test('CEF 组件已安装且桥接可用时 browser.open 优先走 CEF', () async {
     final temp = Directory.systemTemp.createTempSync('cef_launch_test_');
     addTearDown(() {

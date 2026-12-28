@@ -40,10 +40,12 @@ final class BrowserStatusHandler implements PluginActionHandler {
   BrowserStatusHandler({
     this.runtime = const BrowserRuntimeService(),
     this.cefLocator = const BrowserCefComponentLocator(),
+    this.cefBridge,
   });
 
   final BrowserRuntimeService runtime;
   final BrowserCefComponentLocator cefLocator;
+  final CefBrowserBridge? cefBridge;
 
   @override
   String get id => 'browser.status';
@@ -58,12 +60,33 @@ final class BrowserStatusHandler implements PluginActionHandler {
     }
     final status = await runtime.detect();
     final cef = cefLocator.status();
+    final layout = cefLocator.layout();
+    final bridge = cefBridge ?? BrowserCefLaunch.bridge;
+    CefProbeResult? probe;
+    if (bridge != null &&
+        cef != null &&
+        cef.installed &&
+        layout != null &&
+        layout.isComplete()) {
+      try {
+        probe = await bridge.probe(componentRoot: layout.rootPath);
+      } catch (_) {
+        probe = null;
+      }
+    }
+    final cefAvailable = probe != null && probe.available;
     return PluginActionResult(
       state: <String, Object?>{
         ...status.toState(),
+        if (cefAvailable) 'supported': true,
+        if (cefAvailable) 'engine': 'CEF',
+        if (cefAvailable) 'version': probe.version,
+        if (cefAvailable)
+          'message': probe.message.isEmpty ? '使用 CEF 可选组件内核' : probe.message,
         'cefComponentInstalled': cef?.installed ?? false,
         'cefComponentSupported': cef?.supported ?? false,
         if (cef != null) 'cefComponentVersion': cef.version,
+        'cefAvailable': cefAvailable,
       },
     );
   }
