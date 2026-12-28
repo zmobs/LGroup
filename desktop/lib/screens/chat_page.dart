@@ -3693,7 +3693,7 @@ class _ChatPageState extends State<ChatPage> {
     final canWrite = connected && !readOnly;
     final activeTopic = service.activeGroup;
     final composerHint = !connected
-        ? '云端未连接'
+        ? (service is HubChatController ? '未连接主终端' : '云端未连接')
         : readOnly
         ? blockReason
         : (activeTopic?.isComplex == true

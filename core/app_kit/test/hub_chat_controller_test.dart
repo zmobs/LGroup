@@ -179,6 +179,7 @@ void main() {
     final controller = HubChatController(
       dataDirectory: temp,
       config: AppConfig(rootDirectory: temp),
+      autoLaunchHub: false,
     );
     addTearDown(controller.dispose);
     await controller.connect();

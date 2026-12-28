@@ -12,6 +12,7 @@ import '../../models/llm_agent.dart';
 import '../../models/llm_config.dart';
 import '../chat/chat_controller.dart';
 import '../chat/lan_direct_status.dart';
+import 'hub_process_launcher.dart';
 
 /// 桌面 UI 的 Hub 客户端控制器（P1）：把聊天界面接到主终端本地 Hub daemon
 /// 的回环控制端点（[HubControlClient]），不再依赖云端 Room 连接。
@@ -24,9 +25,12 @@ class HubChatController extends ChangeNotifier implements ChatController {
   HubChatController({
     required Directory dataDirectory,
     HubControlClient? client,
+    HubProcessLauncher? launcher,
     AppConfig? config,
+    this.autoLaunchHub = true,
     String displayName = '桌面',
   }) : _client = client ?? HubControlClient(HubPaths(dataDirectory.path)),
+       _launcher = launcher ?? HubProcessLauncher(),
        _config = config ?? AppConfig.instance,
        _displayName = displayName.trim().isEmpty ? '桌面' : displayName.trim() {
     _credentials = ChatCredentials(
@@ -39,7 +43,9 @@ class HubChatController extends ChangeNotifier implements ChatController {
   }
 
   final HubControlClient _client;
+  final HubProcessLauncher _launcher;
   final AppConfig _config;
+  final bool autoLaunchHub;
   final Random _random = Random.secure();
 
   late ChatCredentials _credentials;
@@ -345,6 +351,23 @@ class HubChatController extends ChangeNotifier implements ChatController {
     _lastError = null;
     _notify();
     try {
+      if (autoLaunchHub) {
+        final result = await _launcher.ensureRunning(
+          _client.paths.dataDirectory,
+        );
+        if (_disposed || _manualDisconnect) {
+          return;
+        }
+        if (!result.isReady) {
+          _state = ChatConnectionState.error;
+          _lastError = result.message;
+          _notify();
+          if (result.status == HubLaunchStatus.failed) {
+            _scheduleReconnect();
+          }
+          return;
+        }
+      }
       final stream = _client.events();
       _eventSubscription = stream.listen(
         _onEvent,
