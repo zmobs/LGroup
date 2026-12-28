@@ -386,6 +386,14 @@ int? _asInt(Object? value) {
   return null;
 }
 
+/// CEF 原生桥接的全局注册点，由桌面入口在启动时注入。
+final class BrowserCefLaunch {
+  const BrowserCefLaunch._();
+
+  static CefBrowserBridge? bridge;
+  static BrowserWindowLauncher? launcher;
+}
+
 /// 基于 CEF 原生桥接的窗口启动器：实现与系统 WebView 相同的 [BrowserWindowLauncher]。
 final class CefBrowserWindowLauncher implements BrowserWindowLauncher {
   CefBrowserWindowLauncher({required this.bridge});

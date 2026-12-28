@@ -8,6 +8,7 @@ import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import '../plugins/plugin_catalog_service.dart';
 import 'browser_cef_action_handlers.dart';
 import 'browser_runtime_service.dart';
+import 'cef_browser_bridge.dart';
 import 'browser_url_policy.dart';
 import 'browser_window_service.dart';
 
@@ -80,10 +81,16 @@ final class BrowserOpenHandler
     this.providerSource,
     this.providerInvoker,
     this.chooser,
+    this.cefBridge,
+    this.cefLauncher,
+    this.cefLocator = const BrowserCefComponentLocator(),
   });
 
   final BrowserRuntimeService runtime;
   final BrowserWindowLauncher? launcher;
+  final CefBrowserBridge? cefBridge;
+  final BrowserWindowLauncher? cefLauncher;
+  final BrowserCefComponentLocator cefLocator;
 
   /// 测试或调用方注入的提供者发现函数；缺省读取插件目录。
   final List<PluginCapabilityProvider> Function(
@@ -323,14 +330,27 @@ final class BrowserOpenHandler
     List<BrowserCookie> initialCookies,
     BrowserRuntimeStatus? detectedStatus,
   ) async {
-    final windowLauncher = launcher ?? BrowserWindowLaunch.launcher;
-    if (windowLauncher == null) {
+    final systemLauncher = launcher ?? BrowserWindowLaunch.launcher;
+    final cefSelection = await _resolveCefSelection();
+    final systemStatus = detectedStatus ?? await runtime.detect();
+    final status = cefSelection == null
+        ? systemStatus
+        : BrowserRuntimeStatus(
+            platform: systemStatus.platform,
+            engine: 'CEF',
+            available: true,
+            version: cefSelection.version,
+            message: cefSelection.message.isEmpty
+                ? '使用 CEF 可选组件内核'
+                : cefSelection.message,
+          );
+    final activeLauncher = cefSelection?.launcher ?? systemLauncher;
+    if (activeLauncher == null) {
       return const PluginActionResult.failure(
         '内置浏览器窗口尚未就绪',
         code: 'browser_unavailable',
       );
     }
-    final status = detectedStatus ?? await runtime.detect();
     if (!status.available) {
       return PluginActionResult(
         ok: false,
@@ -346,7 +366,7 @@ final class BrowserOpenHandler
     );
     try {
       await Directory(profileDirectory).create(recursive: true);
-      await windowLauncher.open(
+      await activeLauncher.open(
         BrowserSessionSpec(
           pluginId: context.pluginId,
           url: uri,
@@ -372,6 +392,47 @@ final class BrowserOpenHandler
       },
     );
   }
+
+  Future<_CefEngineSelection?> _resolveCefSelection() async {
+    final bridge = cefBridge ?? BrowserCefLaunch.bridge;
+    final activeLauncher = cefLauncher ?? BrowserCefLaunch.launcher;
+    if (bridge == null || activeLauncher == null) {
+      return null;
+    }
+    final component = cefLocator.status();
+    final root = component?.installDir;
+    if (component == null ||
+        !component.installed ||
+        root == null ||
+        root.trim().isEmpty) {
+      return null;
+    }
+    try {
+      final probe = await bridge.probe(componentRoot: root);
+      if (!probe.available) {
+        return null;
+      }
+      return _CefEngineSelection(
+        launcher: activeLauncher,
+        version: probe.version,
+        message: probe.message,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+final class _CefEngineSelection {
+  const _CefEngineSelection({
+    required this.launcher,
+    required this.version,
+    required this.message,
+  });
+
+  final BrowserWindowLauncher launcher;
+  final String version;
+  final String message;
 }
 
 /// `browser.close`
@@ -391,13 +452,15 @@ final class BrowserCloseHandler implements PluginActionHandler {
       return _permissionDenied();
     }
     final windowLauncher = launcher ?? BrowserWindowLaunch.launcher;
-    if (windowLauncher == null) {
-      return const PluginActionResult(
-        state: <String, Object?>{'closed': false},
-      );
-    }
+    final cefLauncher = BrowserCefLaunch.launcher;
     try {
-      final closed = await windowLauncher.close(context.pluginId);
+      var closed = false;
+      if (windowLauncher != null) {
+        closed = await windowLauncher.close(context.pluginId);
+      }
+      if (!closed && cefLauncher != null) {
+        closed = await cefLauncher.close(context.pluginId);
+      }
       return PluginActionResult(state: <String, Object?>{'closed': closed});
     } catch (error) {
       return PluginActionResult.failure(
@@ -418,7 +481,11 @@ BrowserSessionHandle? _sessionOf(
   String pluginId,
 ) {
   final active = launcher ?? BrowserWindowLaunch.launcher;
-  return active?.sessionOf(pluginId);
+  final session = active?.sessionOf(pluginId);
+  if (session != null) {
+    return session;
+  }
+  return BrowserCefLaunch.launcher?.sessionOf(pluginId);
 }
 
 PluginActionResult _operationFailure(String action, Object error) {

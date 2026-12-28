@@ -1,10 +1,16 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lgroup_app_core/app_core.dart';
+import 'package:lgroup_app_kit/services/components/browser_action_handlers.dart';
+import 'package:lgroup_app_kit/services/components/browser_cef_action_handlers.dart';
 import 'package:lgroup_app_kit/services/components/browser_runtime_service.dart';
 import 'package:lgroup_app_kit/services/components/browser_window_service.dart';
 import 'package:lgroup_app_kit/services/components/cef_browser_bridge.dart';
+import 'package:lgroup_app_kit/services/components/host_component_service.dart';
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 
 final class _FakeCefBridge implements CefBrowserBridge {
   final List<String> calls = <String>[];
@@ -173,6 +179,64 @@ final class _FakeCefBridge implements CefBrowserBridge {
   bool get networkCaptureSupported => true;
 }
 
+final class _SystemLauncher implements BrowserWindowLauncher {
+  final List<BrowserSessionSpec> opened = <BrowserSessionSpec>[];
+
+  @override
+  Future<void> open(BrowserSessionSpec spec) async {
+    opened.add(spec);
+  }
+
+  @override
+  BrowserSessionHandle? sessionOf(String pluginId) => null;
+
+  @override
+  Future<bool> close(String pluginId) async => false;
+}
+
+final class _FakeCefLocator extends BrowserCefComponentLocator {
+  const _FakeCefLocator(this.result);
+
+  final HostComponentStatus? result;
+
+  @override
+  HostComponentStatus? status() => result;
+}
+
+HostComponentStatus _installedCefStatus(String installDir) {
+  final definition = AppDefinition(
+    id: 'cef',
+    version: '158.0.3',
+    name: 'CEF',
+    description: '',
+    source: AppSource.builtin,
+    artifacts: <AppArtifact>[
+      const AppArtifact(
+        platform: AppArtifactTargets.windows,
+        arch: AppArtifactTargets.x64,
+        sha256:
+            'a5659888cca36e3b7fde841c05c67f923065c3bb2d62609ba379c7f79986a02b',
+        size: 180772981,
+        format: ArtifactFormat.tarBz2,
+        unpackRoot: 'cef',
+        executable: 'Release/libcef.dll',
+      ),
+    ],
+  );
+  final marker = File('$installDir${Platform.pathSeparator}libcef.dll')
+    ..createSync(recursive: true);
+  return HostComponentStatus(
+    definition: definition,
+    artifact: definition.artifacts.single,
+    state: InstallState(
+      appId: 'cef',
+      version: '158.0.3',
+      installDir: installDir,
+    ),
+    executable: marker,
+  );
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -331,5 +395,107 @@ void main() {
     expect(entries.single.method, 'POST');
     expect(entries.single.statusCode, 200);
     expect(entries.single.headers['accept'], 'application/json');
+  });
+
+  test('CEF 组件已安装且桥接可用时 browser.open 优先走 CEF', () async {
+    final temp = Directory.systemTemp.createTempSync('cef_launch_test_');
+    addTearDown(() {
+      BrowserCefLaunch.bridge = null;
+      BrowserCefLaunch.launcher = null;
+      if (temp.existsSync()) {
+        temp.deleteSync(recursive: true);
+      }
+    });
+    final bridge = _FakeCefBridge();
+    final cefLauncher = CefBrowserWindowLauncher(bridge: bridge);
+    BrowserCefLaunch.bridge = bridge;
+    BrowserCefLaunch.launcher = cefLauncher;
+    final systemLauncher = _SystemLauncher();
+    final cefRoot = '${temp.path}${Platform.pathSeparator}cef';
+    final handler = BrowserOpenHandler(
+      runtime: BrowserRuntimeService(
+        platform: 'windows',
+        windowsVersionProbe: () async => '125.0.0',
+      ),
+      launcher: systemLauncher,
+      cefBridge: bridge,
+      cefLauncher: cefLauncher,
+      cefLocator: _FakeCefLocator(_installedCefStatus(cefRoot)),
+    );
+    final context = PluginInvocationContext(
+      pluginId: 'com.dobuilder.demo',
+      dataDirectory: Directory('${temp.path}${Platform.pathSeparator}data')
+        ..createSync(recursive: true),
+      permissions: const <String>{'component.browser'},
+    );
+    final result = await handler.invoke(context, <String, Object?>{
+      'url': 'https://example.com/page',
+      'userAgent': 'CEFUA/1.0',
+    });
+    expect(result.ok, isTrue);
+    expect(result.state['engine'], 'CEF');
+    expect(systemLauncher.opened, isEmpty);
+    expect(bridge.openCalls.single['pluginId'], 'com.dobuilder.demo');
+    expect(
+      bridge.openCalls.single['profileDirectory'],
+      contains('browser-profiles'),
+    );
+    expect(bridge.openCalls.single['userAgent'], 'CEFUA/1.0');
+
+    final eval = await BrowserEvalHandler(launcher: systemLauncher)
+        .invoke(context, <String, Object?>{'script': '1 + 1'});
+    expect(eval.ok, isTrue);
+    expect(eval.state['result'], 'eval:1 + 1');
+
+    final close = await BrowserCloseHandler(launcher: systemLauncher)
+        .invoke(context, const <String, Object?>{});
+    expect(close.ok, isTrue);
+    expect(close.state['closed'], isTrue);
+    expect(bridge.calls, contains('close:com.dobuilder.demo'));
+  });
+
+  test('CEF 探测不可用或组件未安装时回退系统 WebView', () async {
+    final temp = Directory.systemTemp.createTempSync('cef_fallback_test_');
+    addTearDown(() {
+      BrowserCefLaunch.bridge = null;
+      BrowserCefLaunch.launcher = null;
+      if (temp.existsSync()) {
+        temp.deleteSync(recursive: true);
+      }
+    });
+    final bridge = _FakeCefBridge()
+      ..probeResult = const CefProbeResult(
+        available: false,
+        message: '原生桥接不可用',
+      );
+    final cefLauncher = CefBrowserWindowLauncher(bridge: bridge);
+    BrowserCefLaunch.bridge = bridge;
+    BrowserCefLaunch.launcher = cefLauncher;
+    final systemLauncher = _SystemLauncher();
+    final handler = BrowserOpenHandler(
+      runtime: BrowserRuntimeService(
+        platform: 'windows',
+        windowsVersionProbe: () async => '125.0.0',
+      ),
+      launcher: systemLauncher,
+      cefBridge: bridge,
+      cefLauncher: cefLauncher,
+      cefLocator: _FakeCefLocator(
+        _installedCefStatus('${temp.path}${Platform.pathSeparator}cef'),
+      ),
+    );
+    final context = PluginInvocationContext(
+      pluginId: 'com.dobuilder.demo',
+      dataDirectory: Directory('${temp.path}${Platform.pathSeparator}data')
+        ..createSync(recursive: true),
+      permissions: const <String>{'component.browser'},
+    );
+    final result = await handler.invoke(context, <String, Object?>{
+      'url': 'https://example.com/page',
+    });
+    expect(result.ok, isTrue);
+    expect(result.state['engine'], 'WebView2');
+    expect(systemLauncher.opened, hasLength(1));
+    expect(bridge.openCalls, isEmpty);
   });
 }

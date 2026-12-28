@@ -911,7 +911,9 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     summary:
         '打开一个 http/https 地址：优先路由到已安装的 browser.open 能力提供者'
         '（多个时由用户选择），没有插件提供者时使用内置浏览器窗口；'
-        '内置浏览器同一插件重复调用会替换旧窗口，资料目录按插件隔离。',
+        '内置浏览器在 CEF 可选组件已安装且原生桥接可用时优先走 CEF 内核，'
+        '否则回退系统 WebView（WebView2 / WKWebView）；'
+        '同一插件重复调用会替换旧窗口，资料目录按插件隔离。',
     properties: <String, Object?>{
       'url': _str('要打开的 http/https 地址'),
       'title': _str('窗口标题；省略时使用页面标题'),
