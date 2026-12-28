@@ -99,7 +99,7 @@ YYYY-MM-DD HH:MM:SS.mmm [级别] [模块Tag] 消息
 - 定位：日记、工程文件管理、Git 状态查看与备份集中工作台。
 - 入口：`lib/main.dart` → `lib/app.dart`。
 - 数据：SQLite（`do_builder.db`）+ 日记目录（`diary/`），均位于上述数据目录。
-- 质量门禁：`./tool/check.ps1`（format + analyze + test），CI 见 `.github/workflows/ci.yaml`。
+- 质量门禁：`./tool/check.ps1`（format + analyze + test），CI 见 `.github/workflows/ci.yaml`；本地带报告跑测试、实机截图冒烟与 CI 报告产物见 `doc/testing-and-reports.md`。
 - 文档：`doc/architecture.md`、`doc/engineering-module.md`。
 
 ## 命名约定（LGroup 改名后）

@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      capture_visual_baseline:
+        description: '强制采集实机截图候选基线（上传 artifact，不做像素比对）'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -83,20 +88,124 @@ jobs:
       - run: flutter pub get
       - run: dart format --output=none --set-exit-if-changed lib test
       - run: flutter analyze
-      - run: flutter test
+      - name: Run flutter test with JSON report
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path build/test_reports -Force | Out-Null
+          flutter test --reporter expanded --file-reporter json:build/test_reports/flutter_test.json
 
-      # golden 视觉断言失败时上传基线/实际/差异图，方便在 PR 里直接看差异。
-      - name: Upload golden failure artifacts
-        if: failure()
+      - name: Build test report
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path build/test_reports/flutter_test.json) {
+            dart run tool/test_report.dart --input build/test_reports/flutter_test.json --output build/test_reports --test-root test
+            if (Test-Path build/test_reports/summary.md) {
+              Get-Content build/test_reports/summary.md -Raw | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            }
+          } else {
+            Write-Host "flutter_test.json missing; test report skipped"
+          }
+
+      # 测试报告、golden 基线/实际/差异图统一归档，便于在 PR 里直接看报告与差异。
+      - name: Upload test report artifacts
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: golden-failure-artifacts
+          name: test-report
           path: |
+            desktop/build/test_reports/**
             desktop/test/goldens/**
             desktop/test/failures/**
             desktop/test/golden/failures/**
           if-no-files-found: ignore
-          retention-days: 7
+          retention-days: 14
+
+  # 实机截图冒烟：Windows runner 上构建 debug 应用与 lgctl，冷启动到隔离数据目录，
+  # 截取主窗口 left 区域并与 test/visual_baselines/left.png 比对。
+  # 基线缺失时只采集候选基线并上传 artifact；提交基线后同一 job 变为严格断言。
+  visual_smoke:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout plugin engine (private, Gitee)
+        shell: pwsh
+        env:
+          ENGINE_REPO: ${{ vars.DOBUILDER_ENGINE_REPO }}
+          ENGINE_TOKEN: ${{ secrets.DOBUILDER_ENGINE_TOKEN }}
+        run: |
+          $owner = $env:ENGINE_REPO.Split('/')[0]
+          git clone "https://${owner}:$($env:ENGINE_TOKEN)@gitee.com/$env:ENGINE_REPO.git" "$env:GITHUB_WORKSPACE/.engine-src"
+
+      - name: Link plugin engine workspace path
+        shell: pwsh
+        run: |
+          $link = Join-Path (Split-Path $env:GITHUB_WORKSPACE -Parent) 'lg-plugin-engine'
+          if (Test-Path -LiteralPath $link) { Remove-Item -LiteralPath $link -Recurse -Force }
+          New-Item -ItemType Junction -Path $link -Target (Join-Path $env:GITHUB_WORKSPACE '.engine-src') | Out-Null
+
+      - name: Ensure unzip is available
+        shell: pwsh
+        run: |
+          if (-not (Get-Command unzip -ErrorAction SilentlyContinue)) {
+            choco install unzip --yes --no-progress
+            "$env:ProgramData\chocolatey\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+          }
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+      - name: Generate build info
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/generate_build_info.ps1
+      - name: Build debug app
+        run: flutter build windows --debug
+      - name: Build lgctl
+        shell: pwsh
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build_ctl_cli.ps1
+
+      - name: Run visual smoke compare
+        if: ${{ inputs.capture_visual_baseline != true && hashFiles('desktop/test/visual_baselines/left.png') != '' }}
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path build/test_reports -Force | Out-Null
+          powershell -NoProfile -ExecutionPolicy Bypass -File tool/visual_smoke.ps1 -Launch -Region left -Lgctl dist/lgctl/lgctl.exe -BaselineDir test/visual_baselines -JsonPath build/test_reports/visual_smoke.json -ReportDir build/test_reports
+
+      - name: Capture visual smoke baseline candidate
+        if: ${{ inputs.capture_visual_baseline == true || hashFiles('desktop/test/visual_baselines/left.png') == '' }}
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path build/test_reports/baseline_candidate -Force | Out-Null
+          powershell -NoProfile -ExecutionPolicy Bypass -File tool/visual_smoke.ps1 -Launch -Region left -Lgctl dist/lgctl/lgctl.exe -AllowMissingBaseline -OutDir build/test_reports/baseline_candidate -JsonPath build/test_reports/visual_smoke.json -ReportDir build/test_reports
+
+      - name: Append visual smoke summary
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path build/test_reports/visual_summary.md) {
+            Get-Content build/test_reports/visual_summary.md -Raw | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          }
+
+      - name: Upload visual smoke artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-smoke
+          path: |
+            desktop/build/test_reports/visual_smoke.json
+            desktop/build/test_reports/visual_summary.md
+            desktop/build/test_reports/screenshots/visual/**
+            desktop/build/test_reports/baseline_candidate/**
+          if-no-files-found: ignore
+          retention-days: 14
 
   # 纯 Dart 共享包：同一段门禁，按包展开成 matrix。fail-fast: false 保证
   # 一个包挂了不吞掉其它包的结果。
