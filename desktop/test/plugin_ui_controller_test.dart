@@ -89,7 +89,7 @@ void main() {
   test('resolveValue 只解析整串绑定', () {
     final controller = _controller(form: const <String, Object?>{'count': 2});
     expect(controller.resolveValue('{{form.count}}'), 2);
-    expect(controller.resolveValue('共 {{form.count}} 条'), '共 {{form.count}} 条');
+    expect(controller.resolveValue('共 {{form.count}} 条'), '共 2 条');
     expect(
       controller.resolveValue(<String, Object?>{
         'value': '{{form.count}}',

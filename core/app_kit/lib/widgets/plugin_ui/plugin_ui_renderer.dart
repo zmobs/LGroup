@@ -647,11 +647,13 @@ class PluginUiRenderer extends StatelessWidget {
       return const SizedBox.shrink();
     }
     final rows = <_PluginAnimatedListRow>[];
+    final taken = <String>{};
     for (var index = 0; index < items.length; index++) {
       final identity = _itemIdentity(items[index], keyField) ?? 'index-$index';
+      final rowKey = taken.add(identity) ? identity : 'index-$index';
       rows.add(
         _PluginAnimatedListRow(
-          key: identity,
+          key: rowKey,
           node: itemTemplate,
           item: items[index],
           index: index,
@@ -3027,7 +3029,12 @@ class _PluginAnimatedListBodyState extends State<_PluginAnimatedListBody>
             alignment: Alignment.topCenter,
             child: FadeTransition(
               opacity: entry.controller,
-              child: entry.row.build(),
+              child: KeyedSubtree(
+                key: ValueKey<String>(
+                  'plugin:${entry.row.pluginId}:list:${entry.key}',
+                ),
+                child: entry.row.build(),
+              ),
             ),
           ),
       ],

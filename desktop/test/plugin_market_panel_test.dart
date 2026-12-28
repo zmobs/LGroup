@@ -329,6 +329,7 @@ void main() {
     );
     expect(second.right, closeTo(first.left + contentWidth, 1));
 
+    await tester.pump(const Duration(milliseconds: 300));
     await _pumpUntil(tester, () => find.text('演示插件').evaluate().isNotEmpty);
     final listDelegate =
         tester
