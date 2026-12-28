@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/app_logger.dart';
+import '../../core/internal_reminder_api.dart';
 import '../../data/app_config.dart';
 import '../../data/project_repository.dart';
 import '../../models/chat_models.dart';
@@ -459,6 +460,7 @@ class AgentRuntime {
     );
     _reminders = reminders;
     await reminders.initialize();
+    InternalReminders.bind(reminders);
 
     final scheduler = AutomationTaskScheduler(
       store: AutomationTaskStore(

@@ -3,10 +3,11 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:lgroup_reminder_core/lgroup_reminder_core.dart'
-    show ReminderDelivery, RunOn;
+    show ReminderDelivery, ReminderKind, ReminderLimits, RunOn;
 import 'package:path/path.dart' as p;
 
 import '../../../core/app_logger.dart';
+import '../../../core/internal_reminder_api.dart';
 import '../../../core/formatters.dart';
 import '../../../core/reminder_relative_time.dart';
 import '../../../data/diary_meta_database.dart';
@@ -51,7 +52,7 @@ class DiaryReminderStats {
 /// （托盘 / 系统通知 / 提示音）交给宿主注入的 [onNotify]，主力端接
 /// `AttentionDelivery.deliverReminder`。到点只写 `notifiedAt`（已提醒），
 /// 用户确认后才 `done`，因此横幅自动收起不会让提醒无声消失。
-class ReminderService extends ChangeNotifier {
+class ReminderService extends ChangeNotifier implements InternalReminderApi {
   ReminderService({
     required Directory directory,
     DiaryReminderNotifier? onNotify,
@@ -395,6 +396,65 @@ class ReminderService extends ChangeNotifier {
       remindDaily: remindDaily,
       delivery: delivery,
     );
+  }
+
+  /// 内部模块投递一条事件通知（投递即待确认）。
+  ///
+  /// 与外部 `remind add` / 收件箱 JSON 走同一份提醒中心存储；写入后会立即
+  /// 进入内存列表并触发横幅与提示音，同一 [InternalReminderNotice.id] 重复
+  /// 投递时不再重复写入。字段超长时按提醒内核上限截断。
+  @override
+  Future<bool> postNotice(InternalReminderNotice notice) async {
+    final title = _truncate(notice.title.trim(), ReminderLimits.titleMaxLength);
+    if (title.isEmpty) {
+      return false;
+    }
+    final source = _truncate(
+      notice.source.trim().isEmpty ? 'manual' : notice.source.trim(),
+      ReminderLimits.sourceMaxLength,
+    );
+    final requestedId = notice.id?.trim() ?? '';
+    if (requestedId.isNotEmpty && _find(requestedId) != null) {
+      return false;
+    }
+    final id =
+        requestedId.isEmpty || requestedId.length > ReminderLimits.idMaxLength
+        ? _newId()
+        : requestedId;
+    final now = _clock();
+    final rawUrl = notice.url?.trim() ?? '';
+    final reminder = DiaryReminder(
+      id: id,
+      scheduledAt: now,
+      message: title,
+      createdAt: now,
+      kind: ReminderKind.notice,
+      source: source,
+      body: _truncate(notice.body.trim(), ReminderLimits.bodyMaxLength),
+      url: rawUrl.isEmpty ? null : rawUrl,
+      severity: notice.severity,
+      delivery: notice.delivery,
+    );
+    try {
+      await _repository.insert(reminder);
+      await _applyReminders([..._reminders, reminder]);
+      return true;
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'DiaryReminder',
+        '投递内部通知失败：$title',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return false;
+    }
+  }
+
+  static String _truncate(String value, int maxLength) {
+    if (value.length <= maxLength) {
+      return value;
+    }
+    return value.substring(0, maxLength);
   }
 
   Future<void> removeReminder(String id) async {
@@ -1098,6 +1158,7 @@ class ReminderService extends ChangeNotifier {
       return;
     }
     _closed = true;
+    InternalReminders.unbind(this);
     _clearSchedules();
     if (_ownsScheduler) {
       _scheduler.dispose();
@@ -1107,6 +1168,7 @@ class ReminderService extends ChangeNotifier {
 
   @override
   void dispose() {
+    InternalReminders.unbind(this);
     if (!_closed) {
       _closed = true;
       _clearSchedules();

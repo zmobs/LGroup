@@ -1396,6 +1396,7 @@ class _HomeShellState extends State<HomeShell> {
             : () => unawaited(_openAccountDialog()),
         dataDirectory: _deps.dataDirectory,
         isActive: active,
+        reminders: _deps.diaryReminders,
       ),
       // 数据组的锁定态已由顶部门禁统一拦截；能走到这里说明已解锁，
       // passwordRepository / backupService 必非空（与主壳的 _unlocked 同源）。

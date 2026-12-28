@@ -10,6 +10,7 @@ import 'package:lgroup_app_kit/core/app_feedback.dart';
 import 'package:lgroup_app_kit/core/app_logger.dart';
 import 'package:lgroup_app_kit/core/app_text_styles.dart';
 import 'package:lgroup_app_kit/core/formatters.dart';
+import 'package:lgroup_app_kit/core/internal_reminder_api.dart';
 import 'package:lgroup_app_kit/core/project_grouping.dart';
 import 'package:lgroup_app_kit/core/web_link.dart';
 import 'package:lgroup_app_kit/data/app_config.dart';
@@ -77,6 +78,7 @@ class ProjectsPage extends StatefulWidget {
     this.remoteArtifactService,
     this.capabilityService,
     this.quickTools,
+    this.reminders,
     this.account,
     this.onOpenAccount,
   });
@@ -107,6 +109,9 @@ class ProjectsPage extends StatefulWidget {
   final ProjectCapabilityService? capabilityService;
   final QuickToolsService? quickTools;
 
+  /// 内部提醒 API；页面自建能力服务时注入，用于构建结束通知。
+  final InternalReminderApi? reminders;
+
   /// 全局账号状态；登录 / 换账号后重拉账号工程目录。
   final AccountController? account;
 
@@ -125,7 +130,10 @@ class _ProjectsPageState extends State<ProjectsPage> {
       widget.presenceService ?? const ProjectPresenceService();
   late final ProjectCapabilityService _capabilityService =
       widget.capabilityService ??
-      ProjectCapabilityService(repository: widget.repository);
+      ProjectCapabilityService(
+        repository: widget.repository,
+        reminders: widget.reminders,
+      );
 
   /// 推送进度与结果统一写进任务中心（与工程构建共用同一份存储）。
   TaskCenterService get _taskCenter => _capabilityService.taskCenter;

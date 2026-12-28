@@ -24,6 +24,7 @@ import 'package:lgroup_app_kit/core/app_info.dart';
 import 'package:lgroup_app_kit/core/app_lifecycle_tracker.dart';
 import 'package:lgroup_app_kit/core/app_logger.dart';
 import 'package:lgroup_app_kit/core/editor_context_menu_registry.dart';
+import 'package:lgroup_app_kit/core/internal_reminder_api.dart';
 import 'package:lgroup_app_kit/core/secret_protector.dart';
 import 'package:lgroup_app_kit/models/chat_models.dart' show ChatPrimaryState;
 
@@ -288,6 +289,8 @@ Future<void> _bootstrap(List<String> args) async {
     },
   );
   await reminders.initialize();
+  // 内部模块统一提醒入口：工程构建等模块通过它投递待确认通知。
+  InternalReminders.bind(reminders);
   taskScheduler.start();
 
   // 构建守望等外部进程投递的提醒：应用没开时文件留在收件箱，启动后补进来，

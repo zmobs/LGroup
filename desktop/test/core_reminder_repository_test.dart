@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:lgroup_app_kit/core/internal_reminder_api.dart';
 import 'package:lgroup_app_kit/data/core_reminder_repository.dart';
 import 'package:lgroup_app_kit/data/reminder_repository.dart';
 import 'package:lgroup_app_kit/modules/dashboard/application/reminder_service.dart';
@@ -181,6 +182,41 @@ void main() {
     expect(stored.completedAt, isNotNull);
     // 处理完的通知不再占侧栏角标。
     expect(reminders.pendingNoticeCount, 0);
+  });
+
+  test('内部模块通过 postNotice 投递待确认通知且同 id 幂等', () async {
+    final posted = await reminders.postNotice(
+      const InternalReminderNotice(
+        id: 'build:demo:pack:1',
+        title: '「demo · 打包」构建完成',
+        body: '产物已生成，可以继续运行或发布。',
+        source: 'projects',
+      ),
+    );
+    expect(posted, isTrue);
+
+    final repeated = await reminders.postNotice(
+      const InternalReminderNotice(
+        id: 'build:demo:pack:1',
+        title: '「demo · 打包」构建完成',
+        body: '产物已生成，可以继续运行或发布。',
+        source: 'projects',
+      ),
+    );
+    expect(repeated, isFalse);
+
+    final notice = reminders.reminders.where((item) => item.isNotice).single;
+    expect(notice.id, 'build:demo:pack:1');
+    expect(notice.source, 'projects');
+    expect(notice.message, '「demo · 打包」构建完成');
+    expect(notice.body, '产物已生成，可以继续运行或发布。');
+    expect(notice.isAwaitingAck, isTrue);
+    expect(notice.severity, core.ReminderSeverity.info);
+    expect(
+      reminders.notices.map((item) => item.reminder.id),
+      contains('build:demo:pack:1'),
+    );
+    expect((await center.get('build:demo:pack:1'))!.title, '「demo · 打包」构建完成');
   });
 
   test('切换数据目录后仓储跟着切到新目录的内核存储', () async {

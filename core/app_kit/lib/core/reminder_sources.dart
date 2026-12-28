@@ -67,6 +67,12 @@ abstract final class ReminderSourceCatalog {
           icon: Icons.terminal_rounded,
           group: ReminderSourceGroup.tools,
         ),
+        'projects': ReminderSourceInfo(
+          id: 'projects',
+          label: '工程',
+          icon: Icons.widgets_outlined,
+          group: ReminderSourceGroup.builtin,
+        ),
         'build-watch': ReminderSourceInfo(
           id: 'build-watch',
           label: '构建守望',

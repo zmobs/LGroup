@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import '../core/app_logger.dart';
 import '../core/artifact_resolver.dart';
 import '../core/build_paths.dart';
+import '../core/internal_reminder_api.dart';
 import '../core/process_tree.dart';
 import '../data/build_history_store.dart';
 import '../data/project_capabilities_manifest.dart';
@@ -19,6 +20,8 @@ import '../models/project_readiness.dart';
 import '../models/project_record.dart';
 import '../models/quick_tool.dart';
 
+import 'package:lgroup_reminder_core/lgroup_reminder_core.dart'
+    show ReminderSeverity;
 import 'package:lgroup_task_core/lgroup_task_core.dart';
 
 import '../models/task_record.dart';
@@ -63,12 +66,16 @@ class ProjectCapabilityService extends ChangeNotifier {
     BuildHistoryStore? history,
     GitHubActionsService? github,
     TaskCenterService? taskCenter,
+    InternalReminderApi? reminders,
   }) : _quickTools = quickTools ?? QuickToolsService.instance,
        _fingerprints = fingerprints ?? SourceFingerprintService(),
        _shell = shell ?? const ShellService(),
        _history = history ?? BuildHistoryStore(repository.dataDirectory),
        _github = github ?? GitHubActionsService(),
-       _taskCenter = taskCenter ?? TaskCenterService.instance;
+       _taskCenter = taskCenter ?? TaskCenterService.instance,
+       // 命名参数不能直接写成 this._reminders，只能显式赋值。
+       // ignore: prefer_initializing_formals
+       _reminders = reminders;
 
   final ProjectRepository repository;
   final QuickToolsService _quickTools;
@@ -77,6 +84,9 @@ class ProjectCapabilityService extends ChangeNotifier {
   final BuildHistoryStore _history;
   final GitHubActionsService _github;
   final TaskCenterService _taskCenter;
+
+  /// 内部提醒 API；为空时在构建结束时回退到进程级 [InternalReminders.current]。
+  final InternalReminderApi? _reminders;
 
   /// 任务中心：工程构建、发布与推送等动作共用同一份记录存储。
   TaskCenterService get taskCenter => _taskCenter;
@@ -550,18 +560,18 @@ class ProjectCapabilityService extends ChangeNotifier {
       ),
       onFinished: (finished) {
         completion?.complete(finished);
-        if (!finished.succeeded) {
-          return;
+        if (finished.succeeded) {
+          unawaited(
+            _handleScriptSuccess(
+              project.path,
+              capability,
+              fingerprint,
+              artifactPatterns,
+              finished,
+            ),
+          );
         }
-        unawaited(
-          _handleScriptSuccess(
-            project.path,
-            capability,
-            fingerprint,
-            artifactPatterns,
-            finished,
-          ),
-        );
+        unawaited(_notifyBuildFinished(project, capability, finished));
       },
     );
   }
@@ -664,6 +674,7 @@ class ProjectCapabilityService extends ChangeNotifier {
         _taskCenter.completeRun(run);
         _quickTools.unregisterManagedRun(run);
         completion?.complete(run);
+        unawaited(_notifyBuildFinished(project, capability, run));
       }
     }());
     return run;
@@ -1277,6 +1288,54 @@ class ProjectCapabilityService extends ChangeNotifier {
       return false;
     } finally {
       client.close(force: true);
+    }
+  }
+
+  /// 构建结束（成功或失败）后向提醒中心投递一条待确认通知。
+  ///
+  /// 取消的构建不发提醒；没有绑定任何提醒实现时静默跳过。
+  Future<void> _notifyBuildFinished(
+    ProjectRecord project,
+    ProjectCapability capability,
+    ScriptRun run,
+  ) async {
+    final reminders = _reminders ?? InternalReminders.current;
+    if (reminders == null || run.status == TaskStatus.cancelled) {
+      return;
+    }
+    final succeeded = run.succeeded;
+    final title =
+        '「${project.name} · ${capability.title}」${succeeded ? '构建完成' : '构建失败'}';
+    final lines = <String>[
+      if (succeeded)
+        '产物已生成，可以继续运行或发布。'
+      else if (run.error != null)
+        '${run.error}'
+      else if (run.exitCode != null)
+        '退出码 ${run.exitCode}'
+      else if (run.detail.trim().isNotEmpty)
+        run.detail.trim()
+      else
+        '请打开任务中心查看日志。',
+      '工程：${project.name}',
+      '目录：${project.path}',
+    ];
+    try {
+      await reminders.postNotice(
+        InternalReminderNotice(
+          title: title,
+          body: lines.join('\n'),
+          source: 'projects',
+          severity: succeeded ? ReminderSeverity.info : ReminderSeverity.error,
+        ),
+      );
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'Capability',
+        '发送构建结果提醒失败：${capability.title}',
+        error: error,
+        stackTrace: stackTrace,
+      );
     }
   }
 

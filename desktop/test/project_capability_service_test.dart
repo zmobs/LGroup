@@ -3,16 +3,22 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
+import 'package:lgroup_app_kit/core/internal_reminder_api.dart';
 import 'package:lgroup_app_kit/data/build_history_store.dart';
 import 'package:lgroup_app_kit/data/project_repository.dart';
 import 'package:lgroup_app_kit/models/build_record.dart';
 import 'package:lgroup_app_kit/models/project_capability.dart';
 import 'package:lgroup_app_kit/models/project_record.dart';
+import 'package:lgroup_app_kit/models/quick_tool.dart';
+import 'package:lgroup_app_kit/models/task_record.dart';
 import 'package:lgroup_app_kit/services/git_status_service.dart';
 import 'package:lgroup_app_kit/services/project_capability_service.dart';
 import 'package:lgroup_app_kit/services/quick_tools_service.dart';
+import 'package:lgroup_app_kit/services/script_runner.dart';
 import 'package:lgroup_app_kit/services/shell_service.dart';
 import 'package:lgroup_app_kit/services/source_fingerprint_service.dart';
+import 'package:lgroup_reminder_core/lgroup_reminder_core.dart'
+    show ReminderSeverity;
 
 /// 只记录打开了什么，不真的调系统外壳。
 class _RecordingShell extends ShellService {
@@ -50,6 +56,69 @@ class _FakeGitRunner implements GitProcessRunner {
       'ls-files' => const GitProcessResult(exitCode: 0, stdout: '', stderr: ''),
       _ => const GitProcessResult(exitCode: 1, stdout: '', stderr: ''),
     };
+  }
+}
+
+/// 记录内部提醒投递，不落盘。
+class _RecordingReminders implements InternalReminderApi {
+  final List<InternalReminderNotice> notices = <InternalReminderNotice>[];
+
+  @override
+  Future<bool> postNotice(InternalReminderNotice notice) async {
+    notices.add(notice);
+    return true;
+  }
+}
+
+/// 立即以指定退出码结束的脚本执行，避免测试真的起进程。
+class _CompletingQuickTools extends QuickToolsService {
+  _CompletingQuickTools(this.exitCode);
+
+  final int exitCode;
+
+  @override
+  Future<ScriptRun> runScript(
+    QuickTool tool, {
+    TaskRecordSource source = TaskRecordSource.quickTool,
+    String? projectRoot,
+    TaskAudit? audit,
+    void Function(ScriptRun run)? onFinished,
+  }) async {
+    final run = ScriptRun(
+      id: 'run-${DateTime.now().microsecondsSinceEpoch}',
+      toolId: tool.id,
+      label: tool.label,
+      scriptPath: tool.scriptPath,
+      startedAt: DateTime.now(),
+    );
+    run.markRunning();
+    run.markExited(exitCode);
+    onFinished?.call(run);
+    return run;
+  }
+}
+
+/// 立即以取消状态结束的脚本执行。
+class _CancelledQuickTools extends QuickToolsService {
+  @override
+  Future<ScriptRun> runScript(
+    QuickTool tool, {
+    TaskRecordSource source = TaskRecordSource.quickTool,
+    String? projectRoot,
+    TaskAudit? audit,
+    void Function(ScriptRun run)? onFinished,
+  }) async {
+    final run = ScriptRun(
+      id: 'run-cancelled',
+      toolId: tool.id,
+      label: tool.label,
+      scriptPath: tool.scriptPath,
+      startedAt: DateTime.now(),
+    );
+    run.markRunning();
+    run.markCancelled();
+    onFinished?.call(run);
+    return run;
   }
 }
 
@@ -320,6 +389,52 @@ void main() {
     final second = ProjectCapabilityService.toolIdFor(project.path, 'run');
     expect(first, isNot(second));
     expect(first, contains('pack'));
+  });
+
+  test('构建结束按成功与失败向内部提醒 API 投递通知', () async {
+    final reminders = _RecordingReminders();
+    final okService = ProjectCapabilityService(
+      repository: ProjectRepository(dataDirectory),
+      quickTools: _CompletingQuickTools(0),
+      fingerprints: SourceFingerprintService(runner: _FakeGitRunner()),
+      reminders: reminders,
+    );
+    await okService.build(project, _capabilities, _pack, force: true);
+    await Future<void>.delayed(Duration.zero);
+
+    final done = reminders.notices.single;
+    expect(done.title, contains('构建完成'));
+    expect(done.source, 'projects');
+    expect(done.severity, ReminderSeverity.info);
+
+    final failReminders = _RecordingReminders();
+    final failService = ProjectCapabilityService(
+      repository: ProjectRepository(dataDirectory),
+      quickTools: _CompletingQuickTools(1),
+      fingerprints: SourceFingerprintService(runner: _FakeGitRunner()),
+      reminders: failReminders,
+    );
+    await failService.build(project, _capabilities, _pack, force: true);
+    await Future<void>.delayed(Duration.zero);
+
+    final failed = failReminders.notices.single;
+    expect(failed.title, contains('构建失败'));
+    expect(failed.source, 'projects');
+    expect(failed.severity, ReminderSeverity.error);
+    expect(failed.body, contains('退出码 1'));
+  });
+
+  test('取消的构建不投递提醒', () async {
+    final reminders = _RecordingReminders();
+    final service = ProjectCapabilityService(
+      repository: ProjectRepository(dataDirectory),
+      quickTools: _CancelledQuickTools(),
+      fingerprints: SourceFingerprintService(runner: _FakeGitRunner()),
+      reminders: reminders,
+    );
+    await service.build(project, _capabilities, _pack, force: true);
+    await Future<void>.delayed(Duration.zero);
+    expect(reminders.notices, isEmpty);
   });
 
   test('构建成功写回的规范 key 能被再次命中', () async {
