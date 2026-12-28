@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -83,6 +84,19 @@ jobs:
       - run: dart format --output=none --set-exit-if-changed lib test
       - run: flutter analyze
       - run: flutter test
+
+      # golden 视觉断言失败时上传基线/实际/差异图，方便在 PR 里直接看差异。
+      - name: Upload golden failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-failure-artifacts
+          path: |
+            desktop/test/goldens/**
+            desktop/test/failures/**
+            desktop/test/golden/failures/**
+          if-no-files-found: ignore
+          retention-days: 7
 
   # 纯 Dart 共享包：同一段门禁，按包展开成 matrix。fail-fast: false 保证
   # 一个包挂了不吞掉其它包的结果。
