@@ -40,6 +40,7 @@ void main() {
       platforms: <String, AppPlatformSpec>{
         AppPlatforms.win64: const AppPlatformSpec(detectPaths: <String>[]),
         AppPlatforms.mac64: const AppPlatformSpec(detectPaths: <String>[]),
+        AppPlatforms.linux64: const AppPlatformSpec(detectPaths: <String>[]),
       },
       invokes: <AppInvokeSpec>[value],
     );

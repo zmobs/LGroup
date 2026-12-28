@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lgroup_app_kit/widgets/dual_pane_frame.dart';
 
 void main() {
-  testWidgets('默认左宽右窄（约 62/38）', (tester) async {
+  testWidgets('右栏固定 420，左栏吸收剩余宽度', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -24,8 +24,8 @@ void main() {
     final rightWidth = tester
         .getSize(find.byKey(const ValueKey('right')))
         .width;
+    // 扣除 6px 分隔条后右栏固定 420，左栏为 574。
+    expect(rightWidth, closeTo(420, 0.5));
     expect(leftWidth, greaterThan(rightWidth));
-    // 扣除 6px 分隔条后约 617 / 377。
-    expect(leftWidth / (leftWidth + rightWidth), closeTo(0.62, 0.02));
   });
 }

@@ -28,7 +28,6 @@ usage() {
   --flutter PATH  指定 flutter 可执行文件（默认从 PATH 查找）
   --debug         构建 debug 版（默认 release）
 EOF
-  exit 0
 }
 
 while [[ $# -gt 0 ]]; do
@@ -37,8 +36,8 @@ while [[ $# -gt 0 ]]; do
     --flutter) FLUTTER_BIN="$2"; shift 2 ;;
     --release) MODE="release"; shift ;;
     --debug) MODE="debug"; shift ;;
-    -h|--help) usage ;;
-    *) echo "错误：未知参数 $1" >&2; usage; exit 1 ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "错误：未知参数 $1" >&2; usage >&2; exit 1 ;;
   esac
 done
 

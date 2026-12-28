@@ -139,8 +139,8 @@ if [[ -f "$AGENT_ICON_SRC" ]]; then
     "128 icon_128x128" "256 icon_128x128@2x" \
     "256 icon_256x256" "512 icon_256x256@2x" \
     "512 icon_512x512" "1024 icon_512x512@2x"; do
-    set -- $spec
-    sips -z "$1" "$1" "$AGENT_ICON_SRC" --out "$ICONSET/$2.png" >/dev/null
+    read -r size name <<< "$spec"
+    sips -z "$size" "$size" "$AGENT_ICON_SRC" --out "$ICONSET/$name.png" >/dev/null
   done
   iconutil -c icns "$ICONSET" -o "$DST/Contents/Resources/AppIcon.icns"
   rm -rf "$ICON_TMP"
