@@ -1,0 +1,285 @@
+import 'dart:io';
+
+import 'package:lgroup_hub_core/hub_core.dart';
+import 'package:test/test.dart';
+
+void main() {
+  late Directory temp;
+  late HubDatabase db;
+  var now = 1000;
+
+  HubTaskStore buildStore() =>
+      HubTaskStore(db, clock: () => DateTime.fromMillisecondsSinceEpoch(now));
+
+  setUp(() {
+    temp = Directory.systemTemp.createTempSync('hub_task_store_');
+    db = HubDatabase.open(HubPaths(temp.path).databaseFile);
+    now = 1000;
+  });
+
+  tearDown(() {
+    db.close();
+    if (temp.existsSync()) {
+      temp.deleteSync(recursive: true);
+    }
+  });
+
+  HubTask createSample(
+    HubTaskStore store, {
+    String? id,
+    String botId = 'bot_dev',
+    String trigger = 'msg_1',
+    String actionId = 'diary.list',
+    Map<String, dynamic> args = const <String, dynamic>{},
+    String status = 'dispatched',
+    int? expiresAtMs,
+  }) => store.createTask(
+    id: id,
+    botId: botId,
+    triggerMessageId: trigger,
+    requesterId: 'ui:1',
+    ownerTerminalId: 'dev_1',
+    instruction: '看看日记',
+    actionId: actionId,
+    args: args,
+    expiresAtMs: expiresAtMs,
+    status: status,
+    approval: 'trusted',
+    transport: 'lan',
+  );
+
+  test('任务创建幂等：同 id / 同 (bot, trigger) 不重复建行，字段完整回读', () {
+    final store = buildStore();
+    final first = createSample(
+      store,
+      id: 'tsk_1',
+      args: <String, dynamic>{'k': 'v'},
+      expiresAtMs: 9999,
+    );
+    expect(first.id, 'tsk_1');
+    expect(first.createdAtMs, 1000);
+    expect(first.updatedAtMs, 1000);
+    expect(first.args, containsPair('k', 'v'));
+    expect(first.transport, 'lan');
+    expect(first.isActive, isTrue);
+    expect(first.isTerminal, isFalse);
+
+    now = 2000;
+    final sameId = createSample(store, id: 'tsk_1', trigger: 'msg_2');
+    expect(sameId.id, 'tsk_1');
+    expect(sameId.triggerMessageId, 'msg_1');
+
+    final sameTrigger = createSample(store, id: 'tsk_2', trigger: 'msg_1');
+    expect(sameTrigger.id, 'tsk_1');
+    expect(store.listTasks().length, 1);
+  });
+
+  test('任务更新只改非空字段；列表筛选、活跃任务与终态判定', () {
+    final store = buildStore();
+    createSample(store, id: 'tsk_1', trigger: 'msg_1');
+    createSample(
+      store,
+      id: 'tsk_2',
+      trigger: 'msg_2',
+      botId: 'bot_other',
+      status: 'pending_approval',
+    );
+
+    now = 3000;
+    final updated = store.updateTask(
+      'tsk_1',
+      status: 'success',
+      progress: '完成',
+      resultMessageId: 'msg_result',
+    )!;
+    expect(updated.status, 'success');
+    expect(updated.progress, '完成');
+    expect(updated.resultMessageId, 'msg_result');
+    expect(updated.approval, 'trusted');
+    expect(updated.ownerTerminalId, 'dev_1');
+    expect(updated.updatedAtMs, 3000);
+    expect(updated.isTerminal, isTrue);
+
+    expect(store.updateTask('missing', status: 'failed'), isNull);
+    expect(store.listActiveTasks().map((t) => t.id), <String>['tsk_2']);
+    expect(store.listPendingApprovalTasks().single.id, 'tsk_2');
+    expect(store.listTasks(botId: 'bot_other').map((t) => t.id), <String>[
+      'tsk_2',
+    ]);
+    expect(
+      store.listTasks(statuses: const <String>['success']).single.id,
+      'tsk_1',
+    );
+  });
+
+  test('应用管理同设备同应用在途任务复用；终态后不再复用', () {
+    final store = buildStore();
+    final active = createSample(
+      store,
+      id: 'tsk_install_1',
+      trigger: 'msg_install_1',
+      actionId: 'app.install',
+      args: <String, dynamic>{'app': 'wechat'},
+      status: 'dispatched',
+    );
+    final found = store.findActiveAppManageTask(
+      botId: 'bot_dev',
+      actionId: 'app.install',
+      appId: 'wechat',
+    );
+    expect(found?.id, active.id);
+    expect(
+      store.findActiveAppManageTask(
+        botId: 'bot_dev',
+        actionId: 'app.install',
+        appId: 'other',
+      ),
+      isNull,
+    );
+    expect(
+      store.findActiveAppManageTask(
+        botId: 'bot_dev',
+        actionId: 'app.update',
+        appId: 'wechat',
+      ),
+      isNull,
+    );
+
+    store.updateTask(active.id, status: 'failed', error: '安装失败');
+    expect(
+      store.findActiveAppManageTask(
+        botId: 'bot_dev',
+        actionId: 'app.install',
+        appId: 'wechat',
+      ),
+      isNull,
+    );
+  });
+
+  test('任务事件只追加：seq 每任务独立单调递增，可按 afterSeq 增量拉取', () {
+    final store = buildStore();
+    createSample(store, id: 'tsk_1', trigger: 'msg_1');
+    createSample(store, id: 'tsk_2', trigger: 'msg_2');
+
+    final e1 = store.appendEvent('tsk_1', 'dispatched', <String, dynamic>{
+      'transport': 'lan',
+    });
+    final e2 = store.appendEvent('tsk_1', 'accepted');
+    final other = store.appendEvent('tsk_2', 'dispatched');
+    now = 2000;
+    final e3 = store.appendEvent('tsk_1', 'result', <String, dynamic>{
+      'status': 'success',
+    });
+    expect(e1.seq, 1);
+    expect(e2.seq, 2);
+    expect(other.seq, 1);
+    expect(e3.seq, 3);
+    expect(e3.createdAtMs, 2000);
+    expect(e1.payload['transport'], 'lan');
+
+    final all = store.listEvents('tsk_1');
+    expect(all.map((e) => e.kind), <String>[
+      'dispatched',
+      'accepted',
+      'result',
+    ]);
+    expect(all.first.payload['transport'], 'lan');
+    expect(store.listEvents('tsk_1', afterSeq: 2).map((e) => e.seq), <int>[3]);
+    expect(store.listEvents('missing'), isEmpty);
+  });
+
+  test('确认卡幂等创建、只解析一次、待确认列表与过期扫描', () {
+    final store = buildStore();
+    final first = store.createConfirmation(
+      id: 'cf_1',
+      botId: 'bot_dev',
+      taskId: 'tsk_1',
+      confirmId: 'confirm_1',
+      actionLabel: '写提醒',
+      target: 'dev_1',
+      requester: 'ui:1',
+    );
+    expect(first.status, 'pending');
+    expect(first.isPending, isTrue);
+    expect(first.createdAtMs, 1000);
+
+    final dup = store.createConfirmation(
+      botId: 'bot_dev',
+      taskId: 'tsk_1',
+      confirmId: 'confirm_1',
+    );
+    expect(dup.id, 'cf_1');
+
+    expect(store.listPendingConfirmations().single.id, 'cf_1');
+    expect(store.listPendingConfirmations(botId: 'bot_dev'), hasLength(1));
+    expect(store.listPendingConfirmations(botId: 'other'), isEmpty);
+
+    now = 2000;
+    expect(
+      store.resolveConfirmation(
+        botId: 'bot_dev',
+        confirmId: 'confirm_1',
+        status: 'approved',
+        resolvedBy: 'ui:1',
+      ),
+      isTrue,
+    );
+    final resolved = store.getConfirmation(
+      botId: 'bot_dev',
+      confirmId: 'confirm_1',
+    )!;
+    expect(resolved.status, 'approved');
+    expect(resolved.resolvedAtMs, 2000);
+    expect(resolved.resolvedBy, 'ui:1');
+    expect(
+      store.resolveConfirmation(
+        botId: 'bot_dev',
+        confirmId: 'confirm_1',
+        status: 'denied',
+        resolvedBy: 'ui:2',
+      ),
+      isFalse,
+      reason: '重复响应只生效一次',
+    );
+    expect(store.listPendingConfirmations(), isEmpty);
+    expect(
+      store.resolveConfirmation(
+        botId: 'bot_dev',
+        confirmId: 'missing',
+        status: 'approved',
+      ),
+      isFalse,
+    );
+    expect(
+      () => store.resolveConfirmation(
+        botId: 'bot_dev',
+        confirmId: 'confirm_1',
+        status: 'bogus',
+      ),
+      throwsArgumentError,
+    );
+
+    // 过期扫描：新增两张待确认，按 TTL 只过期超时的。
+    store.createConfirmation(
+      botId: 'bot_dev',
+      confirmId: 'confirm_old',
+      taskId: 'tsk_2',
+    );
+    now = 3000;
+    store.createConfirmation(
+      botId: 'bot_dev',
+      confirmId: 'confirm_new',
+      taskId: 'tsk_3',
+    );
+    now = 4000;
+    expect(store.expirePendingConfirmations(ttlMs: 1500), 1);
+    expect(
+      store.getConfirmation(botId: 'bot_dev', confirmId: 'confirm_old')!.status,
+      'expired',
+    );
+    expect(
+      store.getConfirmation(botId: 'bot_dev', confirmId: 'confirm_new')!.status,
+      'pending',
+    );
+  });
+}

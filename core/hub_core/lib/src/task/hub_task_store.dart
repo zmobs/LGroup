@@ -1,0 +1,646 @@
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:sqlite3/sqlite3.dart';
+
+import '../storage/hub_database.dart';
+
+final Random _taskRandom = Random.secure();
+
+String _randomToken(int bytes) {
+  final buffer = StringBuffer();
+  for (var i = 0; i < bytes; i++) {
+    buffer.write(_taskRandom.nextInt(256).toRadixString(16).padLeft(2, '0'));
+  }
+  return buffer.toString();
+}
+
+Map<String, dynamic> _decodeMap(Object? raw) {
+  if (raw is! String || raw.trim().isEmpty) {
+    return <String, dynamic>{};
+  }
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is Map) {
+      return Map<String, dynamic>.from(decoded);
+    }
+  } on FormatException {
+    // 坏数据按空参数处理，执行端会自己报「缺少参数」。
+  }
+  return <String, dynamic>{};
+}
+
+List<String> _decodeStringList(Object? raw) {
+  if (raw is! String || raw.trim().isEmpty) {
+    return <String>[];
+  }
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is List) {
+      return <String>[
+        for (final item in decoded)
+          if (item is String && item.isNotEmpty) item,
+      ];
+    }
+  } on FormatException {
+    // 同上。
+  }
+  return <String>[];
+}
+
+/// 结构化分发给分身的任务（`tasks` 表）。
+class HubTask {
+  const HubTask({
+    required this.id,
+    required this.botId,
+    required this.triggerMessageId,
+    required this.requesterId,
+    required this.ownerTerminalId,
+    required this.instruction,
+    required this.actionId,
+    required this.args,
+    required this.script,
+    required this.context,
+    required this.status,
+    required this.approval,
+    required this.progress,
+    this.resultMessageId,
+    this.error,
+    required this.createdAtMs,
+    required this.updatedAtMs,
+    this.expiresAtMs,
+    required this.transport,
+  });
+
+  final String id;
+  final String botId;
+  final String triggerMessageId;
+  final String requesterId;
+  final String ownerTerminalId;
+  final String instruction;
+  final String actionId;
+  final Map<String, dynamic> args;
+  final String script;
+  final List<String> context;
+
+  /// `pending` / `pending_approval` / `dispatched` / `running` /
+  /// `success` / `failed` / `timeout` / `expired` / `canceled` / `rejected`。
+  final String status;
+
+  /// `user` / `llm` / `trusted` / ''。
+  final String approval;
+  final String progress;
+  final String? resultMessageId;
+  final String? error;
+  final int createdAtMs;
+  final int updatedAtMs;
+  final int? expiresAtMs;
+
+  /// `lan` / `relay` / `none`。
+  final String transport;
+
+  static const Set<String> terminalStatuses = <String>{
+    'success',
+    'failed',
+    'timeout',
+    'expired',
+    'canceled',
+    'rejected',
+  };
+
+  bool get isTerminal => terminalStatuses.contains(status);
+
+  bool get isActive =>
+      status == 'pending' ||
+      status == 'pending_approval' ||
+      status == 'dispatched' ||
+      status == 'running';
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'id': id,
+    'botId': botId,
+    'triggerMessageId': triggerMessageId,
+    'requesterId': requesterId,
+    'ownerTerminalId': ownerTerminalId,
+    'instruction': instruction,
+    'actionId': actionId,
+    'args': args,
+    'script': script,
+    'context': context,
+    'status': status,
+    'approval': approval,
+    'progress': progress,
+    if (resultMessageId != null) 'resultMessageId': resultMessageId,
+    if (error != null) 'error': error,
+    'createdAt': createdAtMs,
+    'updatedAt': updatedAtMs,
+    if (expiresAtMs != null) 'expiresAt': expiresAtMs,
+    'transport': transport,
+  };
+}
+
+/// 任务事件追加日志（`task_events`）：每任务局部序 `seq` 从 1 单调递增。
+class HubTaskEvent {
+  const HubTaskEvent({
+    required this.id,
+    required this.taskId,
+    required this.seq,
+    required this.kind,
+    required this.payload,
+    required this.createdAtMs,
+  });
+
+  final int id;
+  final String taskId;
+  final int seq;
+
+  /// `dispatched` / `accepted` / `status` / `progress` / `confirm` /
+  /// `cancel` / `result` / `timeout`。
+  final String kind;
+  final Map<String, dynamic> payload;
+  final int createdAtMs;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'id': id,
+    'taskId': taskId,
+    'seq': seq,
+    'kind': kind,
+    'payload': payload,
+    'createdAt': createdAtMs,
+  };
+}
+
+/// 执行端发起的写确认（`confirmations` 表）：重复响应只生效一次。
+class HubConfirmation {
+  const HubConfirmation({
+    required this.id,
+    required this.botId,
+    required this.taskId,
+    required this.confirmId,
+    required this.actionLabel,
+    required this.target,
+    required this.requester,
+    required this.status,
+    required this.createdAtMs,
+    this.resolvedAtMs,
+    this.resolvedBy,
+  });
+
+  final String id;
+  final String botId;
+  final String taskId;
+  final String confirmId;
+  final String actionLabel;
+  final String target;
+  final String requester;
+
+  /// `pending` / `approved` / `denied` / `expired`。
+  final String status;
+  final int createdAtMs;
+  final int? resolvedAtMs;
+  final String? resolvedBy;
+
+  bool get isPending => status == 'pending';
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'id': id,
+    'botId': botId,
+    'taskId': taskId,
+    'confirmId': confirmId,
+    'actionLabel': actionLabel,
+    'target': target,
+    'requester': requester,
+    'status': status,
+    'createdAt': createdAtMs,
+    if (resolvedAtMs != null) 'resolvedAt': resolvedAtMs,
+    if (resolvedBy != null) 'resolvedBy': resolvedBy,
+  };
+}
+
+/// `tasks` / `task_events` / `confirmations` 的读写封装。
+///
+/// 单写者：只有 Hub daemon 写 `hub.db`；任务 ID 固定、重发不变；事件日志只追加。
+class HubTaskStore {
+  HubTaskStore(this.db, {DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now;
+
+  final HubDatabase db;
+  final DateTime Function() _clock;
+
+  int _nowMs() => _clock().millisecondsSinceEpoch;
+
+  String newTaskId() => 'tsk_${_nowMs().toRadixString(36)}_${_randomToken(6)}';
+
+  HubTask? getTask(String id) {
+    final rows = db.raw.select('SELECT * FROM tasks WHERE id = ?', <Object?>[
+      id.trim(),
+    ]);
+    return rows.isEmpty ? null : _taskFromRow(rows.first);
+  }
+
+  HubTask? findByTrigger(String botId, String triggerMessageId) {
+    final rows = db.raw.select(
+      'SELECT * FROM tasks WHERE bot_id = ? AND trigger_message_id = ?',
+      <Object?>[botId, triggerMessageId],
+    );
+    return rows.isEmpty ? null : _taskFromRow(rows.first);
+  }
+
+  /// 新建任务；同 `id` 或同 `(bot_id, trigger_message_id)` 重发幂等返回已有任务。
+  HubTask createTask({
+    String? id,
+    required String botId,
+    required String triggerMessageId,
+    String requesterId = '',
+    String ownerTerminalId = '',
+    String instruction = '',
+    required String actionId,
+    Map<String, dynamic> args = const <String, dynamic>{},
+    String script = '',
+    List<String> context = const <String>[],
+    String status = 'pending',
+    String approval = '',
+    String progress = '',
+    String? resultMessageId,
+    String? error,
+    int? expiresAtMs,
+    String transport = 'none',
+  }) {
+    final taskId = (id == null || id.trim().isEmpty) ? newTaskId() : id.trim();
+    final existing = getTask(taskId);
+    if (existing != null) {
+      return existing;
+    }
+    final byTrigger = findByTrigger(botId, triggerMessageId);
+    if (byTrigger != null) {
+      return byTrigger;
+    }
+    final now = _nowMs();
+    db.transaction(() {
+      db.raw.execute(
+        'INSERT INTO tasks (id, bot_id, trigger_message_id, requester_id, '
+        'owner_terminal_id, instruction, action_id, args_json, script, '
+        'context_json, status, approval, progress, result_message_id, error, '
+        'created_at, updated_at, expires_at, transport) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        <Object?>[
+          taskId,
+          botId,
+          triggerMessageId,
+          requesterId,
+          ownerTerminalId,
+          instruction,
+          actionId,
+          jsonEncode(args),
+          script,
+          jsonEncode(context),
+          status,
+          approval,
+          progress,
+          resultMessageId,
+          error,
+          now,
+          now,
+          expiresAtMs,
+          transport,
+        ],
+      );
+    });
+    return getTask(taskId)!;
+  }
+
+  /// 更新任务字段（仅非 null 字段生效），`updated_at` 前进。
+  HubTask? updateTask(
+    String id, {
+    String? status,
+    String? approval,
+    String? progress,
+    String? resultMessageId,
+    String? error,
+    int? expiresAtMs,
+    String? transport,
+  }) {
+    final existing = getTask(id);
+    if (existing == null) {
+      return null;
+    }
+    final sets = <String>['updated_at = ?'];
+    final params = <Object?>[_nowMs()];
+    void setValue(String column, Object? value) {
+      sets.add('$column = ?');
+      params.add(value);
+    }
+
+    if (status != null) {
+      setValue('status', status);
+    }
+    if (approval != null) {
+      setValue('approval', approval);
+    }
+    if (progress != null) {
+      setValue('progress', progress);
+    }
+    if (resultMessageId != null) {
+      setValue('result_message_id', resultMessageId);
+    }
+    if (error != null) {
+      setValue('error', error);
+    }
+    if (expiresAtMs != null) {
+      setValue('expires_at', expiresAtMs);
+    }
+    if (transport != null) {
+      setValue('transport', transport);
+    }
+    params.add(id.trim());
+    db.transaction(() {
+      db.raw.execute(
+        'UPDATE tasks SET ${sets.join(', ')} WHERE id = ?',
+        params,
+      );
+    });
+    return getTask(id);
+  }
+
+  List<HubTask> listTasks({
+    String botId = '',
+    List<String>? statuses,
+    int limit = 50,
+  }) {
+    final where = <String>[];
+    final params = <Object?>[];
+    if (botId.trim().isNotEmpty) {
+      where.add('bot_id = ?');
+      params.add(botId.trim());
+    }
+    if (statuses != null && statuses.isNotEmpty) {
+      where.add(
+        'status IN (${List<String>.filled(statuses.length, '?').join(', ')})',
+      );
+      params.addAll(statuses);
+    }
+    params.add(limit.clamp(1, 500));
+    final rows = db.raw.select(
+      'SELECT * FROM tasks ${where.isEmpty ? '' : 'WHERE ${where.join(' AND ')} '}'
+      'ORDER BY created_at DESC, id DESC LIMIT ?',
+      params,
+    );
+    return <HubTask>[for (final row in rows) _taskFromRow(row)];
+  }
+
+  /// 未终态任务：重启核对、超时扫描与恢复重发用。
+  List<HubTask> listActiveTasks() => listTasks(
+    statuses: const <String>[
+      'pending',
+      'pending_approval',
+      'dispatched',
+      'running',
+    ],
+    limit: 500,
+  );
+
+  List<HubTask> listPendingApprovalTasks() =>
+      listTasks(statuses: const <String>['pending_approval'], limit: 500);
+
+  /// 同设备同应用同动作已有在途任务（应用安装/更新/卸载去重）。
+  HubTask? findActiveAppManageTask({
+    required String botId,
+    required String actionId,
+    required String appId,
+  }) {
+    final app = appId.trim();
+    if (app.isEmpty) {
+      return null;
+    }
+    final rows = db.raw.select(
+      "SELECT * FROM tasks WHERE bot_id = ? AND action_id = ? "
+      "AND status IN ('pending', 'pending_approval', 'dispatched', 'running') "
+      'ORDER BY created_at DESC LIMIT 50',
+      <Object?>[botId, actionId],
+    );
+    for (final row in rows) {
+      final task = _taskFromRow(row);
+      final rawApp = task.args['app'];
+      if (rawApp is String && rawApp.trim() == app) {
+        return task;
+      }
+    }
+    return null;
+  }
+
+  /// 从本地名册（`devices.write_capabilities_json`）读取设备的写能力集合；
+  /// 没有名册行时返回空集合。
+  Set<String> botWriteCapabilities(String botId) {
+    final rows = db.raw.select(
+      'SELECT write_capabilities_json FROM devices WHERE bot_id = ?',
+      <Object?>[botId.trim()],
+    );
+    if (rows.isEmpty) {
+      return const <String>{};
+    }
+    return _decodeStringList(rows.first['write_capabilities_json']).toSet();
+  }
+
+  // ---- 事件日志 ----
+
+  HubTaskEvent appendEvent(
+    String taskId,
+    String kind, [
+    Map<String, dynamic> payload = const <String, dynamic>{},
+  ]) {
+    final now = _nowMs();
+    return db.transaction(() {
+      final rows = db.raw.select(
+        'SELECT COALESCE(MAX(seq), 0) AS max_seq FROM task_events '
+        'WHERE task_id = ?',
+        <Object?>[taskId],
+      );
+      final seq = ((rows.first['max_seq'] as int?) ?? 0) + 1;
+      db.raw.execute(
+        'INSERT INTO task_events (task_id, seq, kind, payload_json, created_at) '
+        'VALUES (?, ?, ?, ?, ?)',
+        <Object?>[taskId, seq, kind, jsonEncode(payload), now],
+      );
+      final id = db.raw.lastInsertRowId;
+      return HubTaskEvent(
+        id: id,
+        taskId: taskId,
+        seq: seq,
+        kind: kind,
+        payload: Map<String, dynamic>.from(payload),
+        createdAtMs: now,
+      );
+    });
+  }
+
+  List<HubTaskEvent> listEvents(
+    String taskId, {
+    int afterSeq = 0,
+    int limit = 200,
+  }) {
+    final rows = db.raw.select(
+      'SELECT * FROM task_events WHERE task_id = ? AND seq > ? '
+      'ORDER BY seq ASC LIMIT ?',
+      <Object?>[taskId.trim(), afterSeq, limit.clamp(1, 500)],
+    );
+    return <HubTaskEvent>[
+      for (final row in rows)
+        HubTaskEvent(
+          id: row['id'] as int,
+          taskId: row['task_id'] as String,
+          seq: row['seq'] as int,
+          kind: row['kind'] as String,
+          payload: _decodeMap(row['payload_json']),
+          createdAtMs: (row['created_at'] as int?) ?? 0,
+        ),
+    ];
+  }
+
+  // ---- 确认 ----
+
+  HubConfirmation? getConfirmationById(String id) {
+    final rows = db.raw.select(
+      'SELECT * FROM confirmations WHERE id = ?',
+      <Object?>[id.trim()],
+    );
+    return rows.isEmpty ? null : _confirmationFromRow(rows.first);
+  }
+
+  HubConfirmation? getConfirmation({
+    required String botId,
+    required String confirmId,
+  }) {
+    final rows = db.raw.select(
+      'SELECT * FROM confirmations WHERE bot_id = ? AND confirm_id = ?',
+      <Object?>[botId, confirmId],
+    );
+    return rows.isEmpty ? null : _confirmationFromRow(rows.first);
+  }
+
+  /// 新建确认卡；同 `(bot_id, confirm_id)` 重发幂等返回已有记录。
+  HubConfirmation createConfirmation({
+    String? id,
+    required String botId,
+    String taskId = '',
+    required String confirmId,
+    String actionLabel = '',
+    String target = '',
+    String requester = '',
+  }) {
+    final existing = getConfirmation(botId: botId, confirmId: confirmId);
+    if (existing != null) {
+      return existing;
+    }
+    final confirmationId = (id == null || id.trim().isEmpty)
+        ? 'cf_${_nowMs().toRadixString(36)}_${_randomToken(6)}'
+        : id.trim();
+    final now = _nowMs();
+    db.transaction(() {
+      db.raw.execute(
+        'INSERT INTO confirmations (id, bot_id, task_id, confirm_id, '
+        'action_label, target, requester, status, created_at, resolved_at, '
+        'resolved_by) VALUES (?, ?, ?, ?, ?, ?, ?, \'pending\', ?, NULL, NULL)',
+        <Object?>[
+          confirmationId,
+          botId,
+          taskId,
+          confirmId,
+          actionLabel,
+          target,
+          requester,
+          now,
+        ],
+      );
+    });
+    return getConfirmationById(confirmationId)!;
+  }
+
+  /// 解析确认卡；仅 `pending` 可转一次，重复响应返回 false 且不改状态。
+  bool resolveConfirmation({
+    required String botId,
+    required String confirmId,
+    required String status,
+    String resolvedBy = '',
+  }) {
+    if (status != 'approved' && status != 'denied' && status != 'expired') {
+      throw ArgumentError.value(status, 'status', '非法确认状态');
+    }
+    final now = _nowMs();
+    return db.transaction(() {
+      db.raw.execute(
+        'UPDATE confirmations SET status = ?, resolved_at = ?, resolved_by = ? '
+        "WHERE bot_id = ? AND confirm_id = ? AND status = 'pending'",
+        <Object?>[status, now, resolvedBy, botId, confirmId],
+      );
+      return db.raw.updatedRows > 0;
+    });
+  }
+
+  List<HubConfirmation> listPendingConfirmations({String botId = ''}) {
+    final where = <String>["status = 'pending'"];
+    final params = <Object?>[];
+    if (botId.trim().isNotEmpty) {
+      where.add('bot_id = ?');
+      params.add(botId.trim());
+    }
+    final rows = db.raw.select(
+      'SELECT * FROM confirmations WHERE ${where.join(' AND ')} '
+      'ORDER BY created_at DESC',
+      params,
+    );
+    return <HubConfirmation>[for (final row in rows) _confirmationFromRow(row)];
+  }
+
+  /// 扫描超过 TTL 的待确认卡片并标记 `expired`，返回过期条数。
+  int expirePendingConfirmations({required int ttlMs}) {
+    final cutoff = _nowMs() - ttlMs;
+    return db.transaction(() {
+      db.raw.execute(
+        "UPDATE confirmations SET status = 'expired', resolved_at = ? "
+        "WHERE status = 'pending' AND created_at <= ?",
+        <Object?>[_nowMs(), cutoff],
+      );
+      return db.raw.updatedRows;
+    });
+  }
+
+  HubTask _taskFromRow(Row row) {
+    return HubTask(
+      id: row['id'] as String,
+      botId: row['bot_id'] as String,
+      triggerMessageId: (row['trigger_message_id'] as String?) ?? '',
+      requesterId: (row['requester_id'] as String?) ?? '',
+      ownerTerminalId: (row['owner_terminal_id'] as String?) ?? '',
+      instruction: (row['instruction'] as String?) ?? '',
+      actionId: (row['action_id'] as String?) ?? '',
+      args: _decodeMap(row['args_json']),
+      script: (row['script'] as String?) ?? '',
+      context: _decodeStringList(row['context_json']),
+      status: (row['status'] as String?) ?? 'pending',
+      approval: (row['approval'] as String?) ?? '',
+      progress: (row['progress'] as String?) ?? '',
+      resultMessageId: row['result_message_id'] as String?,
+      error: row['error'] as String?,
+      createdAtMs: (row['created_at'] as int?) ?? 0,
+      updatedAtMs: (row['updated_at'] as int?) ?? 0,
+      expiresAtMs: row['expires_at'] as int?,
+      transport: (row['transport'] as String?) ?? 'none',
+    );
+  }
+
+  HubConfirmation _confirmationFromRow(Row row) {
+    return HubConfirmation(
+      id: row['id'] as String,
+      botId: row['bot_id'] as String,
+      taskId: (row['task_id'] as String?) ?? '',
+      confirmId: row['confirm_id'] as String,
+      actionLabel: (row['action_label'] as String?) ?? '',
+      target: (row['target'] as String?) ?? '',
+      requester: (row['requester'] as String?) ?? '',
+      status: (row['status'] as String?) ?? 'pending',
+      createdAtMs: (row['created_at'] as int?) ?? 0,
+      resolvedAtMs: row['resolved_at'] as int?,
+      resolvedBy: row['resolved_by'] as String?,
+    );
+  }
+}
