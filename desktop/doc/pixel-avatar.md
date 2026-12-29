@@ -22,6 +22,10 @@
 ```text
 px_explorer px_hero px_wizard px_ninja px_chef
 px_doctor px_athlete px_punk px_artist px_scholar
+px_pirate px_knight px_princess px_detective px_farmer
+px_pilot px_firefighter px_police px_teacher px_musician
+px_dancer px_monk px_astronaut px_cowboy px_sailor
+px_gardener px_photographer px_gamer px_samurai px_scientist
 ```
 
 ![内置像素头像](./pixel-avatars-preview.png)

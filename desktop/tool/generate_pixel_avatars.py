@@ -325,6 +325,399 @@ def avatar_scholar() -> Image.Image:
     return image
 
 
+def pirate_hat(draw: ImageDraw.ImageDraw, hat=(52, 46, 66, 255), trim=(214, 178, 86, 255)) -> None:
+    polygon(draw, [(4, 11), (8, 5), (16, 2), (24, 5), (28, 11), (23, 8), (9, 8)], K)
+    polygon(draw, [(6, 10), (10, 6), (16, 3), (22, 6), (26, 10), (22, 7), (10, 7)], hat)
+    rect(draw, (10, 7, 22, 8), trim)
+    rect(draw, (15, 5, 17, 6), W)
+    rect(draw, (15, 8, 17, 9), W)
+
+
+def knight_helmet(draw: ImageDraw.ImageDraw, steel=(172, 180, 196, 255), steel_d=(124, 132, 150, 255)) -> None:
+    ellipse(draw, (8, 2, 23, 14), K)
+    ellipse(draw, (9, 3, 22, 13), steel)
+    rect(draw, (8, 7, 9, 14), K)
+    rect(draw, (22, 7, 23, 14), K)
+    rect(draw, (10, 4, 21, 8), steel_d)
+    rect(draw, (10, 8, 21, 9), K)
+    polygon(draw, [(15, 1), (17, 1), (20, 5), (12, 5)], (208, 60, 66, 255))
+
+
+def crown(draw: ImageDraw.ImageDraw, gold=(250, 210, 88, 255), gem=(214, 68, 86, 255)) -> None:
+    polygon(draw, [(9, 6), (8, 1), (12, 4), (14, 0), (16, 4), (20, 1), (19, 6)], K)
+    polygon(draw, [(10, 5), (9, 2), (12, 4), (14, 1), (16, 4), (19, 2), (18, 5)], gold)
+    rect(draw, (14, 4, 16, 5), gem)
+
+
+def fedora(draw: ImageDraw.ImageDraw, hat=(128, 96, 68, 255), dark=(96, 68, 46, 255)) -> None:
+    ellipse(draw, (5, 6, 26, 10), K)
+    ellipse(draw, (6, 6, 25, 9), hat)
+    ellipse(draw, (9, 1, 22, 8), K)
+    ellipse(draw, (10, 2, 21, 7), hat)
+    rect(draw, (10, 5, 21, 6), dark)
+
+
+def straw_hat(draw: ImageDraw.ImageDraw, straw=(236, 204, 118, 255), band=(196, 72, 66, 255)) -> None:
+    ellipse(draw, (4, 6, 27, 11), K)
+    ellipse(draw, (5, 6, 26, 10), straw)
+    ellipse(draw, (9, 1, 22, 8), K)
+    ellipse(draw, (10, 2, 21, 7), straw)
+    rect(draw, (10, 5, 21, 6), band)
+
+
+def aviator_cap(draw: ImageDraw.ImageDraw, cap=(126, 84, 52, 255)) -> None:
+    ellipse(draw, (8, 1, 23, 10), K)
+    ellipse(draw, (9, 2, 22, 9), cap)
+    rect(draw, (8, 8, 23, 10), K)
+    rect(draw, (9, 8, 22, 9), cap)
+    rect(draw, (10, 3, 14, 5), K)
+    rect(draw, (17, 3, 21, 5), K)
+    rect(draw, (11, 3, 13, 4), (170, 216, 238, 255))
+    rect(draw, (18, 3, 20, 4), (170, 216, 238, 255))
+
+
+def fire_helmet(draw: ImageDraw.ImageDraw) -> None:
+    ellipse(draw, (7, 2, 24, 13), K)
+    ellipse(draw, (8, 3, 23, 12), (214, 68, 58, 255))
+    rect(draw, (5, 10, 26, 12), K)
+    rect(draw, (6, 10, 25, 11), (232, 190, 70, 255))
+    rect(draw, (13, 0, 18, 4), K)
+    rect(draw, (14, 1, 17, 3), (232, 190, 70, 255))
+    rect(draw, (15, 5, 16, 8), (232, 190, 70, 255))
+
+
+def police_cap(draw: ImageDraw.ImageDraw, cap=(52, 68, 118, 255)) -> None:
+    ellipse(draw, (8, 2, 23, 10), K)
+    ellipse(draw, (9, 3, 22, 9), cap)
+    rect(draw, (6, 8, 25, 10), K)
+    rect(draw, (7, 8, 24, 9), cap)
+    rect(draw, (10, 6, 21, 7), (232, 190, 70, 255))
+    rect(draw, (14, 3, 17, 5), (232, 190, 70, 255))
+
+
+def headphones(draw: ImageDraw.ImageDraw, band=(64, 62, 80, 255), cup=(220, 84, 92, 255)) -> None:
+    rect(draw, (9, 0, 22, 1), band)
+    rect(draw, (7, 1, 9, 3), band)
+    rect(draw, (22, 1, 24, 3), band)
+    rect(draw, (5, 9, 8, 16), K)
+    rect(draw, (23, 9, 26, 16), K)
+    rect(draw, (6, 10, 7, 15), cup)
+    rect(draw, (24, 10, 25, 15), cup)
+
+
+def cowboy_hat(draw: ImageDraw.ImageDraw, hat=(150, 106, 68, 255), band=(86, 56, 38, 255)) -> None:
+    ellipse(draw, (3, 6, 28, 11), K)
+    ellipse(draw, (4, 7, 27, 10), hat)
+    polygon(draw, [(9, 8), (10, 2), (14, 1), (18, 1), (21, 2), (22, 8)], K)
+    polygon(draw, [(10, 7), (11, 3), (14, 2), (18, 2), (20, 3), (21, 7)], hat)
+    rect(draw, (10, 6, 21, 7), band)
+    polygon(draw, [(9, 8), (5, 6), (9, 6)], hat)
+    polygon(draw, [(22, 8), (26, 6), (22, 6)], hat)
+
+
+def sailor_cap(draw: ImageDraw.ImageDraw) -> None:
+    ellipse(draw, (8, 2, 23, 10), K)
+    ellipse(draw, (9, 3, 22, 9), W)
+    rect(draw, (7, 8, 24, 10), K)
+    rect(draw, (8, 8, 23, 9), (56, 92, 168, 255))
+    rect(draw, (14, 5, 17, 6), (56, 92, 168, 255))
+
+
+def sun_hat(draw: ImageDraw.ImageDraw, straw=(224, 190, 116, 255), band=(92, 142, 92, 255)) -> None:
+    ellipse(draw, (3, 7, 28, 12), K)
+    ellipse(draw, (4, 7, 27, 11), straw)
+    ellipse(draw, (9, 1, 22, 8), K)
+    ellipse(draw, (10, 2, 21, 7), straw)
+    rect(draw, (10, 5, 21, 6), band)
+
+
+def astronaut_helmet(draw: ImageDraw.ImageDraw) -> None:
+    ellipse(draw, (5, 0, 26, 21), K)
+    ellipse(draw, (6, 1, 25, 20), (44, 54, 82, 255))
+    ellipse(draw, (8, 3, 23, 18), (58, 72, 106, 255))
+    rect(draw, (8, 19, 23, 21), K)
+    rect(draw, (9, 20, 22, 20), (200, 208, 220, 255))
+
+
+def samurai_helmet(draw: ImageDraw.ImageDraw, plate=(64, 52, 72, 255), trim=(232, 190, 70, 255)) -> None:
+    ellipse(draw, (7, 1, 24, 12), K)
+    ellipse(draw, (8, 2, 23, 11), plate)
+    rect(draw, (9, 4, 22, 5), trim)
+    polygon(draw, [(10, 3), (5, 0), (9, 6), (13, 5)], trim)
+    polygon(draw, [(21, 3), (26, 0), (22, 6), (18, 5)], trim)
+    rect(draw, (8, 8, 9, 17), K)
+    rect(draw, (22, 8, 23, 17), K)
+    rect(draw, (8, 8, 9, 16), plate)
+    rect(draw, (22, 8, 23, 16), plate)
+    rect(draw, (15, 6, 16, 9), trim)
+
+
+def cap_side(draw: ImageDraw.ImageDraw, cap=(58, 66, 88, 255)) -> None:
+    ellipse(draw, (8, 2, 23, 10), K)
+    ellipse(draw, (9, 3, 22, 9), cap)
+    ellipse(draw, (6, 5, 12, 10), K)
+    ellipse(draw, (7, 6, 11, 9), cap)
+    rect(draw, (14, 6, 17, 8), (250, 250, 255, 255))
+
+
+def hair_bun(draw: ImageDraw.ImageDraw, hair, skin=SKIN) -> None:
+    hair_short(draw, hair, skin)
+    ellipse(draw, (12, 0, 19, 5), K)
+    ellipse(draw, (13, 1, 18, 4), hair)
+
+
+def avatar_pirate() -> Image.Image:
+    image, draw = canvas()
+    body(draw, (150, 46, 54, 255), (118, 34, 44, 255), collar=W)
+    face(draw, SKIN, SKIN_D)
+    hair_long(draw, HAIR_BLACK)
+    pirate_hat(draw)
+    eyes(draw)
+    rect(draw, (11, 10, 14, 13), K)
+    rect(draw, (9, 9, 13, 10), K)
+    rect(draw, (23, 14, 23, 15), (255, 214, 96, 255))
+    return image
+
+
+def avatar_knight() -> Image.Image:
+    image, draw = canvas()
+    body(draw, (176, 184, 200, 255), (132, 140, 158, 255), collar=(196, 62, 70, 255))
+    face(draw, SKIN, SKIN_D)
+    hair_short(draw, HAIR_BROWN)
+    knight_helmet(draw)
+    eyes(draw)
+    rect(draw, (15, 26, 16, 30), (232, 190, 70, 255))
+    return image
+
+
+def avatar_princess() -> Image.Image:
+    image, draw = canvas()
+    body(draw, (238, 152, 190, 255), (206, 116, 158, 255), collar=(250, 214, 110, 255))
+    face(draw, SKIN_PALE, SKIN_D)
+    hair_long(draw, HAIR_BLONDE, SKIN_PALE)
+    crown(draw)
+    eyes(draw, blush=(240, 150, 170, 200))
+    rect(draw, (12, 25, 13, 25), (250, 214, 110, 255))
+    rect(draw, (19, 25, 20, 25), (250, 214, 110, 255))
+    return image
+
+
+def avatar_detective() -> Image.Image:
+    image, draw = canvas()
+    body(draw, (150, 114, 78, 255), (118, 86, 56, 255), collar=(232, 220, 196, 255))
+    face(draw, SKIN, SKIN_D)
+    hair_short(draw, HAIR_BROWN)
+    fedora(draw)
+    eyes(draw, eye_color=(70, 96, 88, 255))
+    rect(draw, (12, 23, 13, 29), (118, 86, 56, 255))
+    rect(draw, (19, 23, 20, 29), (118, 86, 56, 255))
+    rect(draw, (15, 29, 16, 30), (232, 190, 70, 255))
+    return image
+
+
+def avatar_farmer() -> Image.Image:
+    image, draw = canvas()
+    body(draw, (76, 116, 178, 255), (54, 90, 146, 255), collar=(236, 220, 178, 255))
+    face(draw, SKIN, SKIN_D)
+    hair_short(draw, HAIR_BLONDE)
+    straw_hat(draw)
+    eyes(draw, blush=(232, 150, 140, 190))
+    rect(draw, (10, 25, 21, 26), (236, 220, 178, 255))
+    rect(draw, (15, 26, 16, 30), (236, 220, 178, 255))
+    return image
+
+
+def avatar_pilot() -> Image.Image:
+    image, draw = canvas()
+    body(draw, (48, 74, 128, 255), (34, 56, 102, 255), collar=W)
+    face(draw, SKIN, SKIN_D)
+    hair_short(draw, HAIR_BROWN)
+    aviator_cap(draw)
+    eyes(draw)
+    polygon(draw, [(10, 25), (16, 27), (10, 29), (12, 27)], (232, 190, 70, 255))
+    rect(draw, (15, 26, 16, 30), (232, 190, 70, 255))
+    return image
+
+
+def avatar_firefighter() -> Image.Image:
+    image, draw = canvas()
+    body(draw, (54, 58, 76, 255), (38, 42, 58, 255), collar=(232, 190, 70, 255))
+    face(draw, SKIN, SKIN_D)
+    hair_short(draw, HAIR_BLACK)
+    fire_helmet(draw)
+    eyes(draw)
+    rect(draw, (8, 25, 22, 26), (232, 190, 70, 255))
+    rect(draw, (8, 29, 22, 30), (232, 190, 70, 255))
+    return image
+
+
+def avatar_police() -> Image.Image:
+    image, draw = canvas()
+    body(draw, (56, 82, 138, 255), (40, 62, 112, 255), collar=(248, 248, 252, 255))
+    face(draw, SKIN, SKIN_D)
+    hair_short(draw, HAIR_BLACK)
+    police_cap(draw)
+    eyes(draw)
+    rect(draw, (15, 23, 16, 27), (248, 248, 252, 255))
+    rect(draw, (14, 24, 17, 25), (232, 190, 70, 255))
+    rect(draw, (10, 27, 11, 28), (232, 190, 70, 255))
+    rect(draw, (20, 27, 21, 28), (232, 190, 70, 255))
+    return image
+
+
+def avatar_teacher() -> Image.Image:
+    image, draw = canvas()
+    body(draw, (94, 146, 118, 255), (70, 118, 94, 255), collar=W)
+    face(draw, SKIN_PALE, SKIN_D)
+    hair_long(draw, HAIR_BROWN, SKIN_PALE)
+    eyes(draw, eye_color=(70, 96, 88, 255))
+    glasses(draw)
+    rect(draw, (10, 26, 21, 27), (196, 72, 66, 255))
+    rect(draw, (14, 26, 17, 30), (196, 72, 66, 255))
+    return image
+
+
+def avatar_musician() -> Image.Image:
+    image, draw = canvas()
+    body(draw, (112, 76, 158, 255), (86, 56, 128, 255), collar=(250, 214, 110, 255))
+    face(draw, SKIN_BROWN, SKIN_DARK)
+    hair_short(draw, HAIR_BLACK, SKIN_BROWN)
+    eyes(draw)
+    headphones(draw)
+    rect(draw, (10, 26, 21, 27), (250, 214, 110, 255))
+    rect(draw, (15, 27, 16, 30), (250, 214, 110, 255))
+    return image
+
+
+def avatar_dancer() -> Image.Image:
+    image, draw = canvas()
+    body(draw, (108, 196, 196, 255), (78, 166, 170, 255), collar=(250, 188, 208, 255))
+    face(draw, SKIN_PALE, SKIN_D)
+    hair_bun(draw, HAIR_BROWN, SKIN_PALE)
+    eyes(draw, blush=(240, 150, 170, 200))
+    rect(draw, (9, 27, 22, 28), (250, 188, 208, 255))
+    rect(draw, (11, 29, 20, 30), (250, 188, 208, 255))
+    return image
+
+
+def avatar_monk() -> Image.Image:
+    image, draw = canvas()
+    body(draw, (222, 130, 58, 255), (190, 104, 44, 255), collar=(250, 214, 110, 255))
+    face(draw, SKIN, SKIN_D)
+    eyes(draw, eye_color=(70, 60, 56, 255))
+    rect(draw, (15, 7, 16, 8), (214, 68, 86, 255))
+    rect(draw, (10, 24, 21, 25), (250, 214, 110, 255))
+    return image
+
+
+def avatar_astronaut() -> Image.Image:
+    image, draw = canvas()
+    body(draw, (236, 238, 246, 255), (196, 200, 214, 255), collar=(70, 110, 188, 255))
+    astronaut_helmet(draw)
+    face(draw, SKIN, SKIN_D)
+    hair_short(draw, HAIR_BROWN)
+    eyes(draw)
+    rect(draw, (13, 24, 18, 27), (70, 110, 188, 255))
+    rect(draw, (14, 25, 15, 26), (232, 190, 70, 255))
+    rect(draw, (16, 25, 17, 26), (214, 68, 66, 255))
+    rect(draw, (19, 26, 21, 27), (120, 126, 140, 255))
+    return image
+
+
+def avatar_cowboy() -> Image.Image:
+    image, draw = canvas()
+    body(draw, (186, 70, 66, 255), (150, 52, 48, 255), collar=(236, 196, 120, 255))
+    face(draw, SKIN_BROWN, SKIN_DARK)
+    hair_short(draw, HAIR_BROWN, SKIN_BROWN)
+    cowboy_hat(draw)
+    eyes(draw)
+    rect(draw, (13, 22, 18, 23), (236, 196, 120, 255))
+    rect(draw, (15, 26, 16, 29), (232, 190, 70, 255))
+    return image
+
+
+def avatar_sailor() -> Image.Image:
+    image, draw = canvas()
+    body(draw, (246, 246, 252, 255), (214, 216, 228, 255), collar=(56, 92, 168, 255))
+    face(draw, SKIN, SKIN_D)
+    hair_short(draw, HAIR_BLONDE)
+    sailor_cap(draw)
+    eyes(draw, blush=(232, 150, 140, 180))
+    rect(draw, (12, 24, 13, 30), (56, 92, 168, 255))
+    rect(draw, (18, 24, 19, 30), (56, 92, 168, 255))
+    rect(draw, (15, 25, 16, 28), (196, 72, 66, 255))
+    return image
+
+
+def avatar_gardener() -> Image.Image:
+    image, draw = canvas()
+    body(draw, (132, 162, 92, 255), (104, 134, 70, 255), collar=(248, 232, 178, 255))
+    face(draw, SKIN, SKIN_D)
+    hair_long(draw, HAIR_RED)
+    sun_hat(draw)
+    eyes(draw, blush=(232, 150, 140, 190))
+    rect(draw, (14, 24, 17, 27), (250, 214, 110, 255))
+    rect(draw, (15, 23, 16, 24), (250, 150, 180, 255))
+    rect(draw, (15, 27, 16, 30), (94, 146, 118, 255))
+    return image
+
+
+def avatar_photographer() -> Image.Image:
+    image, draw = canvas()
+    body(draw, (150, 136, 116, 255), (118, 106, 90, 255), collar=(90, 120, 156, 255))
+    face(draw, SKIN, SKIN_D)
+    hair_short(draw, HAIR_BLACK)
+    cap_side(draw)
+    eyes(draw)
+    rect(draw, (11, 23, 20, 28), K)
+    rect(draw, (12, 24, 19, 27), (84, 88, 104, 255))
+    ellipse(draw, (14, 24, 17, 27), (170, 216, 238, 255))
+    rect(draw, (12, 22, 14, 23), K)
+    rect(draw, (18, 24, 19, 25), W)
+    return image
+
+
+def avatar_gamer() -> Image.Image:
+    image, draw = canvas()
+    body(draw, (96, 72, 148, 255), (70, 52, 116, 255), collar=(232, 190, 70, 255))
+    face(draw, SKIN_PALE, SKIN_D)
+    hair_spiky(draw, HAIR_BLACK)
+    headphones(draw, cup=(88, 196, 196, 255))
+    eyes(draw, eye_color=(70, 96, 88, 255))
+    rect(draw, (20, 15, 22, 18), (64, 62, 80, 255))
+    rect(draw, (12, 26, 19, 27), (88, 196, 196, 255))
+    rect(draw, (15, 26, 16, 29), W)
+    return image
+
+
+def avatar_samurai() -> Image.Image:
+    image, draw = canvas()
+    body(draw, (62, 74, 110, 255), (42, 52, 82, 255), collar=(214, 178, 86, 255))
+    face(draw, SKIN, SKIN_D)
+    hair_short(draw, HAIR_BLACK)
+    samurai_helmet(draw)
+    eyes(draw)
+    rect(draw, (10, 25, 12, 26), (214, 178, 86, 255))
+    rect(draw, (19, 25, 21, 26), (214, 178, 86, 255))
+    rect(draw, (15, 26, 16, 30), (214, 178, 86, 255))
+    return image
+
+
+def avatar_scientist() -> Image.Image:
+    image, draw = canvas()
+    body(draw, (240, 242, 250, 255), (204, 208, 222, 255), collar=(70, 110, 188, 255))
+    face(draw, SKIN, SKIN_D)
+    hair_short(draw, HAIR_GRAY)
+    eyes(draw, eye_color=(70, 96, 88, 255))
+    glasses(draw, lens=(150, 210, 238, 255))
+    rect(draw, (10, 27, 14, 30), (150, 210, 238, 255))
+    rect(draw, (12, 26, 13, 27), (150, 210, 238, 255))
+    rect(draw, (14, 28, 14, 29), (70, 110, 188, 255))
+    rect(draw, (19, 25, 21, 27), (196, 72, 66, 255))
+    rect(draw, (20, 27, 20, 28), (196, 72, 66, 255))
+    return image
+
+
 AVATARS = {
     "explorer": avatar_explorer,
     "hero": avatar_hero,
@@ -336,6 +729,26 @@ AVATARS = {
     "punk": avatar_punk,
     "artist": avatar_artist,
     "scholar": avatar_scholar,
+    "pirate": avatar_pirate,
+    "knight": avatar_knight,
+    "princess": avatar_princess,
+    "detective": avatar_detective,
+    "farmer": avatar_farmer,
+    "pilot": avatar_pilot,
+    "firefighter": avatar_firefighter,
+    "police": avatar_police,
+    "teacher": avatar_teacher,
+    "musician": avatar_musician,
+    "dancer": avatar_dancer,
+    "monk": avatar_monk,
+    "astronaut": avatar_astronaut,
+    "cowboy": avatar_cowboy,
+    "sailor": avatar_sailor,
+    "gardener": avatar_gardener,
+    "photographer": avatar_photographer,
+    "gamer": avatar_gamer,
+    "samurai": avatar_samurai,
+    "scientist": avatar_scientist,
 }
 
 
