@@ -7,6 +7,7 @@ import 'package:lgroup_app_kit/models/password_entry.dart';
 import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:lgroup_app_kit/services/plugins/vault_actions.dart';
 import 'package:lgroup_app_kit/services/vault/vault_credential_scope.dart';
+import 'package:lgroup_app_kit/services/vault/vault_plugin_keys.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 void main() {
@@ -174,5 +175,165 @@ void main() {
     );
     expect(result.ok, isFalse);
     expect(result.code, 'bad_params');
+  });
+
+  test('插件存储动作按插件隔离，未解锁返回 vault_locked', () async {
+    final locked = await const VaultStoreGetHandler().invoke(
+      context('com.example.a'),
+      const <String, Object?>{'key': 'metadata'},
+    );
+    expect(locked.ok, isFalse);
+    expect(locked.code, 'vault_locked');
+
+    VaultCredentialScope.instance.attach(repository, database: db);
+
+    final saved = await const VaultStoreSetHandler().invoke(
+      context('com.example.a'),
+      const <String, Object?>{'key': 'metadata', 'value': '{"v":1}'},
+    );
+    expect(saved.ok, isTrue);
+
+    final got = await const VaultStoreGetHandler().invoke(
+      context('com.example.a'),
+      const <String, Object?>{'key': 'metadata'},
+    );
+    expect(got.ok, isTrue);
+    expect(got.state['found'], isTrue);
+    expect(got.state['value'], '{"v":1}');
+
+    final listed = await const VaultStoreListHandler().invoke(
+      context('com.example.a'),
+      const <String, Object?>{},
+    );
+    expect(listed.ok, isTrue);
+    final entries = (listed.state['entries'] as List).cast<Map>();
+    expect(entries, hasLength(1));
+    expect(entries.single['key'], 'metadata');
+    expect(entries.single.containsKey('value'), isFalse);
+
+    final otherGet = await const VaultStoreGetHandler().invoke(
+      context('com.example.b'),
+      const <String, Object?>{'key': 'metadata'},
+    );
+    expect(otherGet.ok, isTrue);
+    expect(otherGet.state['found'], isFalse);
+
+    final tooLarge = await const VaultStoreSetHandler().invoke(
+      context('com.example.a'),
+      <String, Object?>{'key': 'big', 'value': 'x' * (1024 * 1024 + 1)},
+    );
+    expect(tooLarge.ok, isFalse);
+    expect(tooLarge.code, 'bad_params');
+
+    final deleted = await const VaultStoreDeleteHandler().invoke(
+      context('com.example.a'),
+      const <String, Object?>{'key': 'metadata'},
+    );
+    expect(deleted.ok, isTrue);
+    expect(deleted.state['deleted'], isTrue);
+  });
+
+  test('身份依据动作只返回公钥与签名，私钥不出宿主，插件间隔离', () async {
+    VaultCredentialScope.instance.attach(repository, database: db);
+
+    final generated = await const VaultKeyGenerateHandler().invoke(
+      context('com.example.a'),
+      const <String, Object?>{
+        'label': '书单',
+        'target': 'https://book.example.com:443',
+        'targetKind': 'web',
+        'requireConfirm': false,
+      },
+    );
+    expect(generated.ok, isTrue);
+    final key = generated.state['key'] as Map;
+    final id = key['id'] as String;
+    expect(key['label'], '书单');
+    expect(key['publicKey'], isNotEmpty);
+    expect(key['fingerprint'], isNotEmpty);
+    expect(key.containsKey('privateKey'), isFalse);
+    expect(key.values.any((v) => '$v'.contains('private')), isFalse);
+
+    final list = await const VaultKeyListHandler().invoke(
+      context('com.example.a'),
+      const <String, Object?>{},
+    );
+    expect(list.ok, isTrue);
+    final keys = (list.state['keys'] as List).cast<Map>();
+    expect(keys, hasLength(1));
+
+    final otherList = await const VaultKeyListHandler().invoke(
+      context('com.example.b'),
+      const <String, Object?>{},
+    );
+    expect(otherList.ok, isTrue);
+    expect((otherList.state['keys'] as List), isEmpty);
+
+    final signed = await const VaultKeySignHandler().invoke(
+      context('com.example.a'),
+      <String, Object?>{'id': id, 'challenge': 'nonce-123'},
+    );
+    expect(signed.ok, isTrue);
+    expect(signed.state['signature'], isNotEmpty);
+    expect(signed.state['algorithm'], 'Ed25519');
+
+    final otherSign = await const VaultKeySignHandler().invoke(
+      context('com.example.b'),
+      <String, Object?>{'id': id, 'challenge': 'nonce-123'},
+    );
+    expect(otherSign.ok, isFalse);
+    expect(otherSign.code, 'not_found');
+
+    final otherDelete = await const VaultKeyDeleteHandler().invoke(
+      context('com.example.b'),
+      <String, Object?>{'id': id},
+    );
+    expect(otherDelete.ok, isTrue);
+    expect(otherDelete.state['deleted'], isFalse);
+
+    final deleted = await const VaultKeyDeleteHandler().invoke(
+      context('com.example.a'),
+      <String, Object?>{'id': id},
+    );
+    expect(deleted.ok, isTrue);
+    expect(deleted.state['deleted'], isTrue);
+  });
+
+  test('需要确认的身份依据在确认回调拒绝时不签名', () async {
+    VaultCredentialScope.instance.attach(repository, database: db);
+    final generated = await const VaultKeyGenerateHandler().invoke(
+      context('com.example.a'),
+      const <String, Object?>{
+        'label': '桌面版',
+        'target': 'desktop-app',
+        'targetKind': 'app',
+        'requireConfirm': true,
+      },
+    );
+    expect(generated.ok, isTrue);
+    final id = (generated.state['key'] as Map)['id'] as String;
+
+    // 未注册确认回调：一律拒绝。
+    final denied = await const VaultKeySignHandler().invoke(
+      context('com.example.a'),
+      <String, Object?>{'id': id, 'challenge': 'nonce'},
+    );
+    expect(denied.ok, isFalse);
+    expect(denied.code, 'denied');
+
+    addTearDown(VaultPluginKeyConfirmScope.clear);
+    VaultPluginKeyConfirmScope.register((
+      VaultPluginKey key,
+      String challenge,
+    ) async {
+      expect(key.label, '桌面版');
+      expect(challenge, 'nonce');
+      return true;
+    });
+    final approved = await const VaultKeySignHandler().invoke(
+      context('com.example.a'),
+      <String, Object?>{'id': id, 'challenge': 'nonce'},
+    );
+    expect(approved.ok, isTrue);
   });
 }

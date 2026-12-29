@@ -11,7 +11,7 @@ import 'vault_credential_scope.dart';
 
 /// 本机 CLI 访问服务的进程级生命周期：解锁后启动，锁箱后停止。
 ///
-/// 与 `SiteIdentityService` 同一套接法：设置页改开关后调用 [applySettings]
+/// 设置页改开关后调用 [applySettings]
 /// 立即生效；keypass 的增删改只影响下一次校验，不需要重启监听。
 class VaultCliService {
   VaultCliService._();

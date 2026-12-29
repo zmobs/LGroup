@@ -44,7 +44,7 @@ class AppDatabase {
   static const String _plaintextHeader = 'SQLite format 3\u0000';
 
   /// 当前主库 schema 版本。新增迁移步骤时同时递增它。
-  static const int schemaVersion = 10;
+  static const int schemaVersion = 11;
 
   static Future<DatabaseFileState> inspectFile(AppPaths paths) async {
     if (paths.migrateLegacy) {
@@ -232,7 +232,7 @@ class AppDatabase {
         await _ensureCredentialColumns(db);
         break;
       case 4:
-        await _createSiteKeysTable(db);
+        // 旧 `vault_site_keys` 表已在 v11 删除，这里不再补建。
         break;
       case 5:
         await _dropAuthJsonColumn(db);
@@ -247,10 +247,14 @@ class AppDatabase {
         await _createGroupsTable(db);
         break;
       case 9:
-        await _ensureSiteKeyColumns(db);
+        // `vault_site_keys.kind` 随旧站点身份一并移除，不再补列。
         break;
       case 10:
         await _ensureOwnerPluginColumn(db);
+        break;
+      case 11:
+        await _createPluginStoreTables(db);
+        await db.execute('DROP TABLE IF EXISTS vault_site_keys');
         break;
       default:
         // 未知版本不做破坏性动作，交给上面的 createSchema 对账。
@@ -293,9 +297,10 @@ class AppDatabase {
     await _ensureCredentialColumns(db);
     await _ensureOwnerPluginColumn(db);
     await _migrateLegacyContacts(db);
-    await _createSiteKeysTable(db);
-    await _ensureSiteKeyColumns(db);
     await _createGroupsTable(db);
+    await _createPluginStoreTables(db);
+    // 旧站点身份表已下线；对账时显式清理，避免历史库残留。
+    await db.execute('DROP TABLE IF EXISTS vault_site_keys');
   }
 
   /// 用户自建的凭据分组目录。
@@ -312,45 +317,36 @@ class AppDatabase {
     ''');
   }
 
-  /// 网页授权用的站点密钥表。
+  /// 插件专属的保险箱加密空间。
   ///
-  /// 每个站点一对 Ed25519 密钥：私钥（32 字节种子，base64）只存在这个
-  /// SQLCipher 库里，公钥给用户粘贴到网站后台。`origin` 是站点前端来源，
-  /// 签名请求必须带着完全相同的 `Origin` 才放行（见 `site_identity.dart`）。
-  ///
-  /// `kind` 区分通道：`web` 走浏览器 Origin 白名单，`app` 走本机应用令牌通道、
-  /// 不需要 `origin`。旧库补列后一律按 `web` 处理。
-  static Future<void> _createSiteKeysTable(Database db) async {
+  /// 整库由 SQLCipher 加密，锁箱后不可读、随备份走。`vault_plugin_store` 按
+  /// `(plugin_id, key)` 存插件的任意文本数据；`vault_plugin_keys` 存插件名下的
+  /// Ed25519 身份依据，私钥只在本表由宿主读取，永不返回给插件。
+  static Future<void> _createPluginStoreTables(Database db) async {
     await db.execute('''
-      CREATE TABLE IF NOT EXISTS vault_site_keys (
+      CREATE TABLE IF NOT EXISTS vault_plugin_store (
+        plugin_id TEXT NOT NULL,
+        key TEXT NOT NULL,
+        value TEXT NOT NULL DEFAULT '',
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (plugin_id, key)
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS vault_plugin_keys (
         id TEXT PRIMARY KEY,
-        name TEXT NOT NULL DEFAULT '',
-        origin TEXT NOT NULL DEFAULT '',
-        kind TEXT NOT NULL DEFAULT 'web',
+        plugin_id TEXT NOT NULL,
+        label TEXT NOT NULL DEFAULT '',
+        target TEXT NOT NULL DEFAULT '',
+        target_kind TEXT NOT NULL DEFAULT 'web',
         public_key TEXT NOT NULL DEFAULT '',
         private_key TEXT NOT NULL DEFAULT '',
         require_confirm INTEGER NOT NULL DEFAULT 1,
-        created_at INTEGER NOT NULL
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
       )
     ''');
-  }
-
-  /// 给旧库的 `vault_site_keys` 补 `kind` 列。
-  ///
-  /// `CREATE TABLE IF NOT EXISTS` 不会改已存在的表，因此老库要显式补列；
-  /// 默认 `web` 与旧行为一致，重复执行安全。
-  static Future<void> _ensureSiteKeyColumns(Database db) async {
-    final columns = await db.rawQuery('PRAGMA table_info(vault_site_keys)');
-    if (columns.isEmpty) {
-      return;
-    }
-    final existing = columns.map((row) => row['name'] as String).toSet();
-    if (!existing.contains('kind')) {
-      await db.execute(
-        "ALTER TABLE vault_site_keys "
-        "ADD COLUMN kind TEXT NOT NULL DEFAULT 'web'",
-      );
-    }
   }
 
   /// 删除历史遗留的 `auth_json` 列。

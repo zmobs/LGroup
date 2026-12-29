@@ -150,6 +150,15 @@ export type PluginHostActionId =
   | "vault.entry.get"
   | "vault.entry.save"
   | "vault.entry.delete"
+  | "vault.store.get"
+  | "vault.store.set"
+  | "vault.store.delete"
+  | "vault.store.list"
+  | "vault.key.generate"
+  | "vault.key.list"
+  | "vault.key.sign"
+  | "vault.key.delete"
+  | "clipboard.write"
   | "library.status"
   | "library.items.list"
   | "library.item.get"
@@ -591,6 +600,34 @@ export interface PluginHostActionParams {
   };
   "vault.entry.delete": {
     id: number;
+  };
+  "vault.store.get": {
+    key: string;
+  };
+  "vault.store.set": {
+    key: string;
+    value: string;
+  };
+  "vault.store.delete": {
+    key: string;
+  };
+  "vault.store.list": Record<string, unknown>;
+  "vault.key.generate": {
+    label: string;
+    target?: string;
+    targetKind?: string;
+    requireConfirm?: boolean;
+  };
+  "vault.key.list": Record<string, unknown>;
+  "vault.key.sign": {
+    id: string;
+    challenge: string;
+  };
+  "vault.key.delete": {
+    id: string;
+  };
+  "clipboard.write": {
+    text: string;
   };
   "library.status": Record<string, unknown>;
   "library.items.list": {

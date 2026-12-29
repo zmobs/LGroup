@@ -20,6 +20,8 @@ final class PluginPermissionPolicy {
   static const Set<String> declaredOnlyPermissions = <String>{
     'files',
     'vault',
+    'vault.store',
+    'vault.key',
     'library',
     'library.shared',
     'process',
@@ -210,6 +212,18 @@ const Map<String, PluginPermissionInfo> kPluginPermissionCatalog =
         id: 'vault',
         label: '保险箱条目',
         description: '读写当前插件名下的保险箱条目；读取密钥项需要用户先解锁保险箱。',
+        tier: PluginPermissionTier.sensitive,
+      ),
+      'vault.store': PluginPermissionInfo(
+        id: 'vault.store',
+        label: '插件保险箱存储',
+        description: '在当前插件专属的保险箱加密空间里读写 key-value 数据；锁箱后不可读。',
+        tier: PluginPermissionTier.sensitive,
+      ),
+      'vault.key': PluginPermissionInfo(
+        id: 'vault.key',
+        label: '身份依据与签名',
+        description: '在当前插件名下生成、列出、删除身份依据并请求宿主签名；私钥永不返回插件。',
         tier: PluginPermissionTier.sensitive,
       ),
       'library': PluginPermissionInfo(

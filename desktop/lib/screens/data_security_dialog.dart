@@ -20,6 +20,7 @@ import 'package:lgroup_app_kit/services/backup/restore_service.dart';
 import 'package:lgroup_app_kit/services/vault/vault_folder_service.dart';
 import 'package:lgroup_app_kit/widgets/authorization_code_dialog.dart';
 import 'package:lgroup_app_kit/widgets/vault_folder_section.dart';
+import 'package:lgroup_app_kit/widgets/vault_plugin_section.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
 
 enum _DataDirectoryAction { useExisting, switchOnly, copyAndSwitch }
@@ -806,6 +807,10 @@ class _DataSecurityDialogState extends State<DataSecurityDialog> {
                     ),
                   ],
                 ),
+              const SizedBox(height: 18),
+              Divider(color: scheme.outlineVariant.withValues(alpha: 0.45)),
+              const SizedBox(height: 14),
+              const VaultPluginSection(),
               const SizedBox(height: 18),
               Divider(color: scheme.outlineVariant.withValues(alpha: 0.45)),
               const SizedBox(height: 14),

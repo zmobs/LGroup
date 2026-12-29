@@ -62,8 +62,8 @@ import 'package:lgroup_app_kit/services/backup/backup_provider_config.dart';
 import 'package:lgroup_app_kit/services/backup/backup_service.dart';
 import 'package:lgroup_app_kit/services/plugins/bookmark_service.dart';
 import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
-import 'package:lgroup_app_kit/services/vault/site_identity.dart';
 import 'package:lgroup_app_kit/services/vault/vault_cli_service.dart';
+import 'package:lgroup_app_kit/services/vault/vault_plugin_keys.dart';
 import 'package:lgroup_app_kit/services/vault/vault_credential_scope.dart';
 import 'package:lgroup_app_kit/services/vault/vault_folder_service.dart';
 import 'package:lgroup_app_kit/services/vault_session.dart';
@@ -345,7 +345,7 @@ class _LGroupAppState extends State<LGroupApp> {
     final session = _session;
     if (session != null) {
       unawaited(VaultCliService.instance.detach());
-      unawaited(SiteIdentityService.instance.detach());
+      VaultPluginKeyConfirmScope.clear();
       unawaited(session.dispose());
     }
     super.dispose();
@@ -618,28 +618,6 @@ class _LGroupAppState extends State<LGroupApp> {
     });
   }
 
-  /// 按配置启动本地站点身份签名服务；端口被占用只记日志，不影响保险箱本身。
-  Future<void> _startSiteIdentity(VaultSession session) async {
-    try {
-      final error = await SiteIdentityService.instance.attach(
-        database: session.database,
-        dataDirectory: _paths.dataDirectory,
-        confirmer: _confirmSiteSign,
-        registerConfirmer: _confirmSiteRegister,
-      );
-      if (error != null) {
-        AppLogger.instance.warn('SiteIdentity', error);
-      }
-    } catch (error, stackTrace) {
-      AppLogger.instance.error(
-        'SiteIdentity',
-        '站点身份服务启动失败',
-        error: error,
-        stackTrace: stackTrace,
-      );
-    }
-  }
-
   /// 按配置启动本机 CLI 只读服务；失败只记日志，不影响保险箱解锁。
   Future<void> _startVaultCli() async {
     final error = await VaultCliService.instance.attach(
@@ -650,29 +628,19 @@ class _LGroupAppState extends State<LGroupApp> {
     }
   }
 
-  /// 站点登录签名时的本机确认；界面没就绪时一律按拒绝处理。
-  Future<bool> _confirmSiteSign(SiteSignRequest request) {
-    final message = request.isApp
-        ? '「${request.siteName}」请求用本机站点密钥签名登录。\n'
-              '确认是本人操作再点「签名」：应用只会拿到签名，拿不到私钥或密码。'
-        : '「${request.siteName}」请求用本机站点密钥签名登录。\n'
-              '确认是本人操作再点「签名」：网站只会拿到签名，拿不到私钥或密码。';
+  /// 身份依据签名时的宿主确认；界面没就绪时一律按拒绝处理。
+  Future<bool> _confirmPluginKeySign(VaultPluginKey key, String challenge) {
+    final target = key.target.isEmpty ? '未填写目标' : key.target;
+    final preview = challenge.length > 64
+        ? '${challenge.substring(0, 64)}…'
+        : challenge;
     return showGlobalAppConfirm(
-      title: request.isApp ? '本机应用登录请求' : '站点登录请求',
-      message: message,
-      actionLabel: '签名',
-    );
-  }
-
-  /// 本机应用首次接入站点身份：确认后才生成站点密钥并返回站点 ID + 公钥。
-  Future<bool> _confirmSiteRegister(SiteRegisterRequest request) {
-    return showGlobalAppConfirm(
-      title: '本机应用请求接入站点身份',
+      title: key.isApp ? '本机应用请求签名' : '网站请求签名',
       message:
-          '「${request.clientLabel}」请求接入站点身份，名称「${request.name}」。\n'
-          '允许后会生成一把只在本机的密钥，应用只拿到站点 ID 和公钥；'
-          '私钥始终留在保险箱里。',
-      actionLabel: '允许接入',
+          '「${key.label}」（$target）请求用身份依据签名。\n'
+          '挑战串：$preview\n'
+          '确认是本人操作再点「签名」：对方只会拿到签名，拿不到私钥或密码。',
+      actionLabel: '签名',
     );
   }
 
@@ -796,7 +764,11 @@ class _LGroupAppState extends State<LGroupApp> {
         await pagesMeta.close();
       }
       final passwordRepository = PasswordRepository(database);
-      VaultCredentialScope.instance.attach(passwordRepository);
+      VaultCredentialScope.instance.attach(
+        passwordRepository,
+        database: database,
+      );
+      VaultPluginKeyConfirmScope.register(_confirmPluginKeySign);
       final builtInConfig = await BackupProviderConfig.loadBundled();
       // 托管文件夹先建好，作为备份的前置刷盘钩子：备份扫描的是密文，
       // 工作目录里还没提交的改动必须先落盘，否则会漏一版。
@@ -851,8 +823,7 @@ class _LGroupAppState extends State<LGroupApp> {
       // 解锁后才能解密配置里的 LLM Key：立即刷新一次，顶部的 LLM 灯与
       // 智能代理不再停留在「Key 已锁定」的旧快照上。
       await AppConfig.instance.readLlmAgentConfigs();
-      // 站点身份签名与本机 CLI 访问只在解锁期间可用，失败不阻断解锁。
-      await _startSiteIdentity(session);
+      // 本机 CLI 访问只在解锁期间可用，失败不阻断解锁。
       await _startVaultCli();
       return null;
     } catch (error, stackTrace) {
@@ -882,7 +853,7 @@ class _LGroupAppState extends State<LGroupApp> {
     // 先停本机 CLI 服务，再摘掉凭据仓库，避免服务在仓库失效后仍接受请求。
     await VaultCliService.instance.detach();
     VaultCredentialScope.instance.detach();
-    await SiteIdentityService.instance.detach();
+    VaultPluginKeyConfirmScope.clear();
     VaultKeyGuard.clear();
     VaultState.instance.setUnlocked(false);
     // Key 已不可解密：重新读一次，让 LLM 灯回到「已锁定」而不是继续显示旧值。

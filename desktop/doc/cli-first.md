@@ -5,7 +5,7 @@
 
 ## 1. 审查结论（实施前现状）
 
-- 主终端自身没有任何本机控制端点：只有 `VaultCliServer`（保险箱字段只读）、站点身份服务、`SingleInstanceService`（文件转发/激活）。
+- 主终端自身没有任何本机控制端点：只有 `VaultCliServer`（保险箱字段只读）、`SingleInstanceService`（文件转发/激活）。
 - 现有 CLI 都是专项工具，且多数不属于主终端：`remind`（直接读写提醒 JSON，无 snooze/顺延/通知确认/投递偏好/条件规则）、`vault`（keypass 只读字段）、`adminctl` / `pluginctl` / `logctl`（lg-admin 的 broker，其中 `logctl` 只查云端日志，不查本机 `dobuilder.log`）、`dobuilder-version`（版本巡检）。
 - 调试能力缺口：本机日志只有 UI 页读当前文件尾部 40k 字符，无法读轮转历史（`dobuilder.previous.log` / `.2.log` / `.3.log`）、不能按级别/tag/时间过滤或 follow；无 `status`（版本/数据目录/解锁/登录/连接/任务/提醒/备份等）、无 `doctor`、无 CLI 调用审计、无机器可读命令目录。
 - 可复用模式成熟：回环 `127.0.0.1` + 端点文件 + 每会话令牌（vault / admin broker / single-instance）；信封 `{"ok":true,"data":...}` / `{"ok":false,"error":{...}}`；退出码 `0/1/2/3/4/64`。

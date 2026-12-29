@@ -122,21 +122,21 @@
 不适合：运行期状态、日志、可随时重建的缓存 —— 这些应该放在 `config.json`、`logs/`
 或数据库的普通表里，不要塞进保险箱。
 
-## 对外能力：本地工作目录、站点签名与本机 CLI keypass
+## 对外能力：本地工作目录、插件存储与身份依据、本机 CLI keypass
 
 保险箱不把凭据内容发给远程消费方：文件夹跨设备临时共享、旧版密码凭据「对外发放」、
-`vault.credential.read` 与旧 broker 的令牌读取仍然保持删除。当前保留三种**本机**能力：
+`vault.credential.read` 与旧 broker 的令牌读取仍然保持删除。当前保留以下**本机**能力：
 
 - **文件夹本机工作目录**：解锁期间的外部软件读写（`by-name/<slug>`），安全边界就是解锁；
-- **站点身份签名**：每个站点一对 Ed25519 密钥，私钥在 SQLCipher 的
-  `vault_site_keys` 表，网站后台只保存公钥。登录时网页把一次性挑战发给本机 LGroup
-  的 `/v1/sign`，拿回签名，网站验签后发放自己的会话。
+- **插件存储与身份依据**：保险箱内有两张插件专属表——`vault_plugin_store` 按
+  `(plugin_id, key)` 存加密 key-value 文本，`vault_plugin_keys` 存插件名下的 Ed25519
+  身份依据，私钥只在宿主、永不返回插件。宿主动作 `vault.store.*` / `vault.key.*` 按
+  `pluginId` 隔离，需要插件单独声明 `vault.store` / `vault.key` 权限；未解锁报
+  `vault_locked`。保险箱「数据与安全」里有按插件汇总的「插件存储」区块。
 - **本机 CLI 只读访问**：密码凭据里逐项开启 `cliReadable` 的自定义选项/密钥项，可由用户
   生成的 keypass 通过 `127.0.0.1` 只读查询。keypass 一次性显示、只存 SHA-256、可撤销、
   带过期时间；普通 keypass 默认 30 分钟，secret keypass 固定 5 分钟且最多读 20 次。
   保险箱锁箱后服务立即停止；密码字段、账号、备注等内置字段永不返回。
 
-签名服务与 CLI 服务都只在保险箱解锁期间监听，锁箱即停。入口分别是
-「设置 → 安全 → 站点身份」与「设置 → 安全 → 本机 CLI 访问」。CLI 协议、keypass
-生命周期与威胁模型见 [vault-cli-access.md](./vault-cli-access.md)；站点接入细节见
-[web-auth-integration.md](./web-auth-integration.md)。
+CLI 服务只在保险箱解锁期间监听，锁箱即停；入口是「设置 → 安全 → 本机 CLI 访问」。
+CLI 协议、keypass 生命周期与威胁模型见 [vault-cli-access.md](./vault-cli-access.md)。

@@ -232,6 +232,20 @@
 | `vault.entry.get` | 读取当前插件名下的一条保险箱条目；密钥项默认打码，需显式 includeSecrets 才返回明文。 | `id`<br>`includeSecrets` | `state.entry`：条目详情（options 里密钥项在未包含明文时 value 为空、hidden 为 true） | vault | — |
 | `vault.entry.save` | 新建或更新当前插件名下的保险箱条目；新条目自动归属调用插件。 | `id`<br>`title`<br>`username`<br>`website`<br>`group`<br>`notes`<br>`options` | `state.entry`：保存后的条目详情 | vault | — |
 | `vault.entry.delete` | 删除当前插件名下的一条保险箱条目。 | `id` | `state.deleted`：是否已删除 | vault | — |
+| `vault.store.get` | 读取当前插件专属保险箱存储里的一个 key 的文本值。 | `key` | `state.found`：是否存在该 key<br>`state.value`：文本值；不存在时为空串 | vault.store | — |
+| `vault.store.set` | 写入当前插件专属保险箱存储的 key-value 文本（新建或覆盖）。 | `key`<br>`value` | `state.saved`：是否已保存 | vault.store | — |
+| `vault.store.delete` | 删除当前插件专属保险箱存储里的一个 key。 | `key` | `state.deleted`：是否已删除 | vault.store | — |
+| `vault.store.list` | 列出当前插件专属保险箱存储的 key 摘要（只含 key / 大小 / 时间，不含值）。 | — | `state.entries`：条目摘要数组：key / valueBytes / createdAt / updatedAt<br>`state.unlocked`：保险箱是否已解锁 | vault.store | — |
+| `vault.key.generate` | 为当前插件生成一条身份依据（Ed25519 密钥对）；只返回公钥与指纹，私钥留在宿主持有。 | `label`<br>`target`<br>`targetKind`<br>`requireConfirm` | `state.key`：身份依据公开字段：id / label / target / targetKind / publicKey / fingerprint / requireConfirm / createdAt / updatedAt | vault.key | — |
+| `vault.key.list` | 列出当前插件名下的身份依据公开字段（绝不含私钥）。 | — | `state.keys`：身份依据公开字段数组<br>`state.unlocked`：保险箱是否已解锁 | vault.key | — |
+| `vault.key.sign` | 用当前插件名下某条身份依据的私钥对挑战串签名；私钥不出宿主，需要确认时由宿主弹窗。 | `id`<br>`challenge` | `state.id`：身份依据 id<br>`state.algorithm`：签名算法（Ed25519）<br>`state.signature`：对 challenge 的 base64 签名<br>`state.publicKey`：对应公钥<br>`state.fingerprint`：公钥指纹<br>`state.signedAt`：签名时间（UTC ISO8601） | vault.key | — |
+| `vault.key.delete` | 删除当前插件名下的一条身份依据。 | `id` | `state.deleted`：是否已删除 | vault.key | — |
+
+## clipboard
+
+| 动作 | 说明 | 参数 | 返回 | 权限 | 限制 |
+| --- | --- | --- | --- | --- | --- |
+| `clipboard.write` | 把文本写入系统剪贴板。 | `text` | `state.copied`：是否已写入 | clipboard | — |
 
 ## library
 

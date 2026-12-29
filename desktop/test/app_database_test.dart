@@ -265,20 +265,21 @@ void main() {
   });
 
   test(
-    'adds the missing kind column to an old vault_site_keys table',
+    'v11 drops legacy vault_site_keys and creates plugin store tables',
     () async {
       final directory = await _tempDirectory();
       final paths = AppPaths(dataDirectory: directory, migrateLegacy: false);
       final databaseFile = paths.databaseFile;
       await databaseFile.parent.create(recursive: true);
 
-      // 造一个 v8 旧库：vault_site_keys 还没有 kind 列（站点身份应用通道上线前）。
+      // 造一个 v10 旧库：只有旧的 vault_site_keys 表。
       final plaintext = await databaseFactory.openDatabase(databaseFile.path);
       await plaintext.execute('''
       CREATE TABLE IF NOT EXISTS vault_site_keys (
         id TEXT PRIMARY KEY,
         name TEXT NOT NULL DEFAULT '',
         origin TEXT NOT NULL DEFAULT '',
+        kind TEXT NOT NULL DEFAULT 'web',
         public_key TEXT NOT NULL DEFAULT '',
         private_key TEXT NOT NULL DEFAULT '',
         require_confirm INTEGER NOT NULL DEFAULT 1,
@@ -294,7 +295,7 @@ void main() {
         'require_confirm': 1,
         'created_at': 1,
       });
-      await plaintext.execute('PRAGMA user_version = 8');
+      await plaintext.execute('PRAGMA user_version = 10');
       await plaintext.close();
 
       final db = await AppDatabase.open(
@@ -307,16 +308,35 @@ void main() {
         await _deleteDirectory(directory);
       });
 
-      final columns = await db.rawQuery('PRAGMA table_info(vault_site_keys)');
+      final siteColumns = await db.rawQuery(
+        'PRAGMA table_info(vault_site_keys)',
+      );
+      expect(siteColumns, isEmpty, reason: '旧站点身份表必须随 v11 删除');
+
+      final storeColumns = await db.rawQuery(
+        'PRAGMA table_info(vault_plugin_store)',
+      );
       expect(
-        columns.any((row) => row['name'] == 'kind'),
-        isTrue,
-        reason: '旧库升级后必须补出 kind 列，否则新增站点会失败',
+        storeColumns.map((row) => row['name']),
+        containsAll(<String>['plugin_id', 'key', 'value', 'created_at']),
       );
 
-      final rows = await db.query('vault_site_keys');
-      expect(rows, hasLength(1));
-      expect(rows.first['kind'], 'web', reason: '历史站点一律按网页通道处理');
+      final keyColumns = await db.rawQuery(
+        'PRAGMA table_info(vault_plugin_keys)',
+      );
+      expect(
+        keyColumns.map((row) => row['name']),
+        containsAll(<String>[
+          'id',
+          'plugin_id',
+          'label',
+          'target',
+          'target_kind',
+          'public_key',
+          'private_key',
+          'require_confirm',
+        ]),
+      );
     },
   );
 }

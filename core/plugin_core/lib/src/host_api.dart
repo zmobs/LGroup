@@ -1931,6 +1931,139 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
       exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
     ),
   ),
+  _spec(
+    'vault.store.get',
+    group: 'vault',
+    summary: '读取当前插件专属保险箱存储里的一个 key 的文本值。',
+    properties: <String, Object?>{'key': _str('键名')},
+    required: <String>['key'],
+    returns: <String, String>{
+      'state.found': '是否存在该 key',
+      'state.value': '文本值；不存在时为空串',
+    },
+    permissions: const <String>{'vault.store'},
+    access: const PluginActionAccess(
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
+    'vault.store.set',
+    group: 'vault',
+    summary: '写入当前插件专属保险箱存储的 key-value 文本（新建或覆盖）。',
+    properties: <String, Object?>{
+      'key': _str('键名，最长 128 字'),
+      'value': _str('文本值，不超过 1 MiB'),
+    },
+    required: <String>['key', 'value'],
+    returns: <String, String>{'state.saved': '是否已保存'},
+    permissions: const <String>{'vault.store'},
+    access: const PluginActionAccess(
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
+    'vault.store.delete',
+    group: 'vault',
+    summary: '删除当前插件专属保险箱存储里的一个 key。',
+    properties: <String, Object?>{'key': _str('键名')},
+    required: <String>['key'],
+    returns: <String, String>{'state.deleted': '是否已删除'},
+    permissions: const <String>{'vault.store'},
+    access: const PluginActionAccess(
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
+    'vault.store.list',
+    group: 'vault',
+    summary: '列出当前插件专属保险箱存储的 key 摘要（只含 key / 大小 / 时间，不含值）。',
+    returns: <String, String>{
+      'state.entries': '条目摘要数组：key / valueBytes / createdAt / updatedAt',
+      'state.unlocked': '保险箱是否已解锁',
+    },
+    permissions: const <String>{'vault.store'},
+    access: const PluginActionAccess(
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
+    'vault.key.generate',
+    group: 'vault',
+    summary: '为当前插件生成一条身份依据（Ed25519 密钥对）；只返回公钥与指纹，私钥留在宿主持有。',
+    properties: <String, Object?>{
+      'label': _str('显示名，例如 书单 / 桌面版 XX'),
+      'target': _str('绑定目标：网站域名:端口 或本机应用标识'),
+      'targetKind': _str('目标类型：web 网站 / app 本机应用，缺省 web'),
+      'requireConfirm': _bool('每次签名是否需要在宿主确认，缺省 true'),
+    },
+    required: <String>['label'],
+    returns: <String, String>{
+      'state.key': '身份依据公开字段：id / label / target / targetKind / publicKey / fingerprint / requireConfirm / createdAt / updatedAt',
+    },
+    permissions: const <String>{'vault.key'},
+    access: const PluginActionAccess(
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
+    'vault.key.list',
+    group: 'vault',
+    summary: '列出当前插件名下的身份依据公开字段（绝不含私钥）。',
+    returns: <String, String>{
+      'state.keys': '身份依据公开字段数组',
+      'state.unlocked': '保险箱是否已解锁',
+    },
+    permissions: const <String>{'vault.key'},
+    access: const PluginActionAccess(
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
+    'vault.key.sign',
+    group: 'vault',
+    summary: '用当前插件名下某条身份依据的私钥对挑战串签名；私钥不出宿主，需要确认时由宿主弹窗。',
+    properties: <String, Object?>{
+      'id': _str('身份依据 id'),
+      'challenge': _str('一次性挑战串，最长 512 字'),
+    },
+    required: <String>['id', 'challenge'],
+    returns: <String, String>{
+      'state.id': '身份依据 id',
+      'state.algorithm': '签名算法（Ed25519）',
+      'state.signature': '对 challenge 的 base64 签名',
+      'state.publicKey': '对应公钥',
+      'state.fingerprint': '公钥指纹',
+      'state.signedAt': '签名时间（UTC ISO8601）',
+    },
+    permissions: const <String>{'vault.key'},
+    access: const PluginActionAccess(
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
+    'vault.key.delete',
+    group: 'vault',
+    summary: '删除当前插件名下的一条身份依据。',
+    properties: <String, Object?>{'id': _str('身份依据 id')},
+    required: <String>['id'],
+    returns: <String, String>{'state.deleted': '是否已删除'},
+    permissions: const <String>{'vault.key'},
+    access: const PluginActionAccess(
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
+    'clipboard.write',
+    group: 'clipboard',
+    summary: '把文本写入系统剪贴板。',
+    properties: <String, Object?>{'text': _str('要复制的文本')},
+    required: <String>['text'],
+    returns: <String, String>{'state.copied': '是否已写入'},
+    permissions: const <String>{'clipboard'},
+    access: const PluginActionAccess(
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
 
   // -------------------------------------------------------------- library
   _spec(

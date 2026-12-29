@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:lgroup_builtin_core/builtin_core.dart';
 import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:file_picker/file_picker.dart';
@@ -162,6 +163,7 @@ final class PluginUiActionRegistry implements PluginHostActionRegistry {
         ...serverManagerActionHandlers(),
         ...gsmActionHandlers(),
         ...vaultActionHandlers(),
+        ClipboardWriteHandler(),
         ...libraryActionHandlers(),
         ...filesDataActionHandlers(),
         ...audioPlaybackActionHandlers(),
@@ -400,6 +402,31 @@ final class _BoundPluginDispatcher
     if (store != null && !store.isDisposed) {
       unawaited(store.closeAll(context.pluginId));
     }
+  }
+}
+
+/// 写入文本到系统剪贴板（通用宿主动作，需要 `clipboard` 权限）。
+final class ClipboardWriteHandler
+    implements PluginActionHandler, PluginActionPermissionAware {
+  const ClipboardWriteHandler();
+
+  @override
+  String get id => 'clipboard.write';
+
+  @override
+  Set<String> get requiredPermissions => const <String>{'clipboard'};
+
+  @override
+  Future<PluginActionResult> invoke(
+    PluginInvocationContext context,
+    Map<String, Object?> params,
+  ) async {
+    final text = '${params['text'] ?? ''}';
+    await Clipboard.setData(ClipboardData(text: text));
+    return const PluginActionResult(
+      state: <String, Object?>{'copied': true},
+      toast: '已复制',
+    );
   }
 }
 

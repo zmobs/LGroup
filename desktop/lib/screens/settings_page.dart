@@ -26,7 +26,6 @@ import 'package:lgroup_app_kit/services/update/app_update_service.dart';
 import 'package:lgroup_app_kit/widgets/help_tip.dart';
 
 import 'bug_report_dialog.dart';
-import 'site_identity_dialog.dart';
 import 'vault_cli_access_dialog.dart';
 import 'log_page.dart';
 
@@ -802,15 +801,6 @@ class _SettingsPageState extends State<SettingsPage> {
           subtitle: '切换数据目录、从备份恢复或锁定保险箱',
           onTap: onTap,
         ),
-      _ActionTile(
-        scheme: scheme,
-        icon: Icons.verified_user_outlined,
-        title: '站点身份',
-        subtitle: '用保险箱里的站点密钥登录你自建的网站',
-        onTap: () => unawaited(
-          showSiteIdentityDialog(context, dataDirectory: widget.dataDirectory),
-        ),
-      ),
       _ActionTile(
         scheme: scheme,
         icon: Icons.terminal_rounded,
