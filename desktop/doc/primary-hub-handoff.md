@@ -66,6 +66,7 @@ aadcb85 feat(主终端中心化): Hub 未运行时自动拉起并修正 Hub 模�
   - `status()` 含 `hubKey`/`hubKeyId`、`tasks`、`peers`、`blobs`（真实本地计数）。
   - `enableLanDiscovery` 默认 `false`（测试用）；`hub_cli.dart` 的 `serve` 传 `true`。
   - `enableLanInbound` 默认 `false`；`serve` 传 `true`，在 `lanInboundPort`（默认 48987，`kHubLanClientDefaultPort`）启动面向客户端/手机的入站监听（`HubLanInboundServer` + `HubLinkSession.forHubInbound`，动态校验 `trusted_peers`，握手后 `attachReadySession`）。
+  - `enableRelay` + `relayEndpoint`（可选 `relayHeaders`）：启动时创建 `HubRelayConnector`，对 `onPeerJoined` 复用同一入站握手流程并登记链路；`status().relay` 输出 `connected/peers`。
 - `lib/src/link/`
   - `hub_keys.dart`：`HubIdentityKeys`（Ed25519/X25519、`signString`/`verifyString`）、`HubKeyStore`（`hub/identity.json`，损坏不覆盖）。
   - `hub_peer_store.dart`：`HubTrustedPeer` / `HubPeerStore`（pair/revoke/remove/verifyPin/touchLastSeen）。
@@ -145,7 +146,7 @@ aadcb85 feat(主终端中心化): Hub 未运行时自动拉起并修正 Hub 模�
    - ~~`HubChatController` 的 `devices` 已接 `hub.devices.list`，但 `bots` 仍只有 Hub 本地助手~~ 已完成：设备名册投影为 `ChatBotDef(type=remote)` 合并进 `bots`，`localBots` 仍只含 Hub 本地助手。
    - ~~`latestTaskProgress`/`appTaskProgress`/`refreshAppManageTasks` 仍为占位；任务进度卡消息投影未在 Hub 层写 `messages`~~ 已完成：`HubRoomTaskProjector`（`hub_core/lib/src/task/hub_task_projection.dart`）把任务状态投影为 `prog_<taskId>` 进度卡消息（终态回写 `result_message_id`），daemon 装配到 `HubTaskEngine`；桌面 Hub 客户端从消息历史派生进度卡。
    - 任务多步 run / 任务群 / `remote_agent` / `controller` 本地投影（P3）。
-4. **跨网 relay 的 Hub 侧客户端**：`HubRelayConnector` + `HubRelayPeerChannel` 已落地并覆盖中继握手/加密收发测试；daemon 装配 `enableRelay`/连接参数待云端 `/api/hub/relay` 端点（P4）就绪后接入。
+4. **跨网 relay 的 Hub 侧客户端**：`HubRelayConnector` + `HubRelayPeerChannel` 已落地，daemon 已支持 `enableRelay` + `relayEndpoint` 装配（握手/加密收发/在线登记/诊断均有测试）；仅剩云端 `/api/hub/relay` 端点（P4）与 CLI/安装脚本传参。
 5. ~~**Hub daemon 真实 LAN 监听 Hub 客户端方向**~~ 已完成：daemon 在 `enableLanInbound` 时监听默认 48987（`lanInboundPort`/`lanInboundHost` 可配）并接受客户端 HubLink 入站握手；`hub_cli serve` 已开启。
 
 ### P3

@@ -193,4 +193,132 @@ void main() {
         .join('\n');
     expect(payloads.contains('via-relay'), isFalse);
   });
+
+  test('HubDaemon enableRelay：经中继接入客户端并登记在线与 relay 诊断', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    WebSocket? hubSocket;
+    final peerSockets = <String, WebSocket>{};
+    addTearDown(() => server.close(force: true));
+    server.listen((request) async {
+      if (!WebSocketTransformer.isUpgradeRequest(request)) {
+        request.response.statusCode = HttpStatus.notFound;
+        await request.response.close();
+        return;
+      }
+      final socket = await WebSocketTransformer.upgrade(request);
+      String? role;
+      socket.listen((Object? raw) {
+        final Object? decoded;
+        try {
+          decoded = jsonDecode(
+            raw is String ? raw : utf8.decode(raw as List<int>),
+          );
+        } on Object {
+          return;
+        }
+        if (decoded is! Map) {
+          return;
+        }
+        final frame = Map<String, dynamic>.from(decoded);
+        final type = frame['type'];
+        if (type == HubFrameType.relayAttach) {
+          role = frame['role'] as String?;
+          if (role == HubRelayRole.hub) {
+            hubSocket = socket;
+          } else {
+            final peer = frame['peerId'];
+            if (peer is String && peer.isNotEmpty) {
+              peerSockets[peer] = socket;
+              hubSocket?.add(jsonEncode(HubProtocol.relayPeerJoined(peer)));
+            }
+          }
+          return;
+        }
+        if (type == HubFrameType.relayEnvelope) {
+          final targetPeer = frame['peerId'];
+          if (role == HubRelayRole.hub) {
+            if (targetPeer is String) {
+              peerSockets[targetPeer]?.add(jsonEncode(frame));
+            }
+          } else {
+            hubSocket?.add(jsonEncode(frame));
+          }
+        }
+      });
+    });
+
+    final temp = Directory.systemTemp.createTempSync('hub_daemon_relay_');
+    final daemon = HubDaemon(
+      paths: HubPaths(temp.path),
+      enableChat: false,
+      taskSweepInterval: null,
+      enableRelay: true,
+      relayEndpoint: Uri.parse('ws://127.0.0.1:${server.port}/api/hub/relay'),
+      clock: () => now,
+    );
+    await daemon.start(primaryTerminalId: 'term_primary');
+    addTearDown(() async {
+      await daemon.stop();
+      if (temp.existsSync()) {
+        temp.deleteSync(recursive: true);
+      }
+    });
+    expect(daemon.relayConnector, isNotNull);
+    expect(daemon.relayConnector!.isConnected, isTrue);
+    expect(
+      (daemon.status()['relay'] as Map<String, dynamic>)['connected'],
+      isTrue,
+    );
+
+    final hubId = daemon.identity!.hubId;
+    final hubKeys = daemon.identityKeys!;
+    final clientKeys = await HubIdentityKeys.generate();
+    daemon.peerStore!.pair(
+      peerId: 'phone_relay',
+      kind: 'mobile',
+      name: '手机',
+      platform: 'harmonyos',
+      publicKey: clientKeys.signingPublicKeyBase64,
+      keyId: clientKeys.keyId,
+    );
+    final clientConnector = HubRelayConnector(
+      hubId: hubId,
+      endpoint: Uri.parse('ws://127.0.0.1:${server.port}/api/hub/relay'),
+      role: HubRelayRole.client,
+      peerId: 'phone_relay',
+      deviceId: 'phone_relay',
+      random: Random(31),
+    );
+    addTearDown(clientConnector.close);
+    await clientConnector.start();
+    final clientSession = HubLinkSession.forPeer(
+      channel: clientConnector.peerChannel('phone_relay'),
+      identity: clientKeys,
+      hubId: hubId,
+      hubPublicKey: hubKeys.signingPublicKeyBase64,
+      deviceId: 'phone_relay',
+      transport: HubLinkTransport.relay,
+      purpose: 'lan',
+      clock: () => now,
+      random: Random(32),
+    );
+    addTearDown(clientSession.close);
+    await clientSession.start();
+    expect(
+      await clientSession.ready.timeout(const Duration(seconds: 5)),
+      isTrue,
+    );
+    await _waitUntil(
+      () => daemon.linkManager!.isOnline('phone_relay'),
+      reason: '经中继上线',
+    );
+    final relay = daemon.status()['relay'] as Map<String, dynamic>;
+    expect(relay['peers'], contains('phone_relay'));
+    final peers = daemon.status()['peers'] as List<dynamic>;
+    final snapshot = peers.cast<Map<String, dynamic>>().firstWhere(
+      (item) => item['peerId'] == 'phone_relay',
+    );
+    expect(snapshot['online'], isTrue);
+    expect(snapshot['transports'], contains('relay'));
+  });
 }

@@ -14,6 +14,7 @@ import '../link/hub_keys.dart';
 import '../link/hub_lan_link.dart';
 import '../link/hub_link_manager.dart';
 import '../link/hub_peer_store.dart';
+import '../link/hub_relay_link.dart';
 import '../link/hub_link_session.dart';
 import '../orchestrator/llm_client.dart';
 import '../orchestrator/local_capability_bridge.dart';
@@ -73,6 +74,9 @@ class HubDaemon {
     this.enableLanInbound = false,
     this.lanInboundPort = kHubLanClientDefaultPort,
     this.lanInboundHost = '0.0.0.0',
+    this.enableRelay = false,
+    this.relayEndpoint,
+    this.relayHeaders = const <String, dynamic>{},
   }) : _clock = clock ?? DateTime.now;
 
   final HubPaths paths;
@@ -94,6 +98,11 @@ class HubDaemon {
   final bool enableLanInbound;
   final int lanInboundPort;
   final String lanInboundHost;
+
+  /// 是否出站连接云端中继（需同时提供 [relayEndpoint]）。
+  final bool enableRelay;
+  final Uri? relayEndpoint;
+  final Map<String, dynamic> relayHeaders;
   final DateTime Function() _clock;
 
   SingleInstanceLock? _lock;
@@ -112,6 +121,7 @@ class HubDaemon {
   HubIdentityKeys? _identityKeys;
   HubLanDiscoveryConnector? _lanConnector;
   HubLanInboundServer? _lanInboundServer;
+  HubRelayConnector? _relayConnector;
   HubAttachmentStore? _attachmentStore;
   HubBlobTransferService? _blobService;
   StreamSubscription<HubLinkFrame>? _linkFrameSubscription;
@@ -161,6 +171,63 @@ class HubDaemon {
   /// 面向客户端/手机的 Hub 入站 LAN 监听（未开启时为 null）。
   HubLanInboundServer? get lanInboundServer => _lanInboundServer;
 
+  /// 云端中继连接器（未开启或连接失败时为 null）。
+  HubRelayConnector? get relayConnector => _relayConnector;
+
+  /// 接受入站 HubLink 信道（LAN 入站监听或 relay 连接器），完成握手后登记到链路管理器。
+  Future<void> _acceptInboundChannel(
+    HubLinkChannel channel, {
+    required HubLinkTransport transport,
+    required String source,
+    HubLogger? logger,
+  }) async {
+    final keys = _identityKeys;
+    final peers = _peerStore;
+    final manager = _linkManager;
+    final identity = _identity;
+    if (keys == null || peers == null || manager == null || identity == null) {
+      await channel.close();
+      return;
+    }
+    final session = HubLinkSession.forHubInbound(
+      channel: channel,
+      identity: keys,
+      hubId: identity.hubId,
+      peerLookup: peers.find,
+      transport: transport,
+      purpose: 'lan',
+      clock: _clock,
+    );
+    try {
+      await session.start();
+      final ready = await session.ready.timeout(
+        const Duration(seconds: 10),
+        onTimeout: () => false,
+      );
+      if (!ready || session.state != HubLinkState.ready) {
+        await session.close();
+        return;
+      }
+      final attached = await manager.attachReadySession(session);
+      if (!attached) {
+        await session.close();
+        return;
+      }
+      logger?.info(
+        'HubLink',
+        '接受入站客户端链路 device=${session.deviceId} '
+            'transport=${transport.name} from=$source',
+      );
+    } on Object catch (error) {
+      logger?.warn('HubLink', '入站链路握手失败（$source）：$error');
+      try {
+        await session.close();
+      } on Object {
+        // 关闭失败忽略。
+      }
+    }
+  }
+
   /// 把一条已握手的链路交给 Hub 管理（LAN/relay 传输层调用）。
   Future<bool> attachLink(String peerId, HubLinkSession session) {
     final manager = _linkManager;
@@ -205,6 +272,7 @@ class HubDaemon {
     HubIdentityKeys? identityKeys;
     HubLanDiscoveryConnector? lanConnector;
     HubLanInboundServer? lanInboundServer;
+    HubRelayConnector? relayConnector;
     HubAttachmentStore? attachmentStore;
     HubBlobTransferService? blobService;
     StreamSubscription<HubLinkFrame>? linkFrames;
@@ -389,39 +457,11 @@ class HubDaemon {
             port: lanInboundPort,
             host: lanInboundHost,
             onConnection: (channel, remoteAddress) async {
-              final keys = identityKeys;
-              final peers = peerStore;
-              final manager = linkManager;
-              if (keys == null || peers == null || manager == null) {
-                await channel.close();
-                return;
-              }
-              final session = HubLinkSession.forHubInbound(
-                channel: channel,
-                identity: keys,
-                hubId: identity.hubId,
-                peerLookup: peers.find,
+              await _acceptInboundChannel(
+                channel,
                 transport: HubLinkTransport.lan,
-                purpose: 'lan',
-                clock: _clock,
-              );
-              await session.start();
-              final ready = await session.ready.timeout(
-                const Duration(seconds: 10),
-                onTimeout: () => false,
-              );
-              if (!ready || session.state != HubLinkState.ready) {
-                await session.close();
-                return;
-              }
-              final attached = await manager.attachReadySession(session);
-              if (!attached) {
-                await session.close();
-                return;
-              }
-              logger?.info(
-                'HubLink',
-                '接受入站客户端链路 device=${session.deviceId} from=$remoteAddress',
+                source: remoteAddress,
+                logger: logger,
               );
             },
           );
@@ -432,6 +472,34 @@ class HubDaemon {
           logger.warn('HubLink', '启动客户端入站监听失败：$error');
           lanInboundServer = null;
           _lanInboundServer = null;
+        }
+      }
+      if (enableRelay && relayEndpoint != null) {
+        try {
+          final connector = HubRelayConnector(
+            hubId: identity.hubId,
+            endpoint: relayEndpoint!,
+            headers: relayHeaders,
+            events: events,
+            onPeerJoined: (channel) {
+              unawaited(
+                _acceptInboundChannel(
+                  channel,
+                  transport: HubLinkTransport.relay,
+                  source: 'relay:${channel.peerId}',
+                  logger: logger,
+                ),
+              );
+            },
+          );
+          await connector.start();
+          relayConnector = connector;
+          _relayConnector = connector;
+          logger.info('HubRelay', '已连接云端中继：$relayEndpoint');
+        } on Object catch (error) {
+          logger.warn('HubRelay', '连接云端中继失败：$error');
+          relayConnector = null;
+          _relayConnector = null;
         }
       }
       if (taskSweepInterval != null) {
@@ -466,6 +534,7 @@ class HubDaemon {
       _identityKeys = null;
       _lanConnector = null;
       _lanInboundServer = null;
+      _relayConnector = null;
       _attachmentStore = null;
       _blobService = null;
       _linkFrameSubscription = null;
@@ -483,6 +552,11 @@ class HubDaemon {
         await lanInboundServer?.stop();
       } on Object {
         // 忽略入站监听清理失败。
+      }
+      try {
+        await relayConnector?.close();
+      } on Object {
+        // 忽略中继连接清理失败。
       }
       try {
         await server?.stop();
@@ -554,6 +628,7 @@ class HubDaemon {
     final linkManager = _linkManager;
     final lanConnector = _lanConnector;
     final lanInbound = _lanInboundServer;
+    final relayConnector = _relayConnector;
     final linkEventSub = _linkEventSubscription;
     final linkFrameSub = _linkFrameSubscription;
     final sweepTimer = _taskSweepTimer;
@@ -575,6 +650,7 @@ class HubDaemon {
     _identityKeys = null;
     _lanConnector = null;
     _lanInboundServer = null;
+    _relayConnector = null;
     _attachmentStore = null;
     _blobService = null;
     _linkFrameSubscription = null;
@@ -591,6 +667,11 @@ class HubDaemon {
       await lanInbound?.stop();
     } on Object catch (error) {
       logger?.warn('HubLink', '停止客户端入站监听失败：$error');
+    }
+    try {
+      await relayConnector?.close();
+    } on Object catch (error) {
+      logger?.warn('HubRelay', '关闭中继连接失败：$error');
     }
     try {
       if (server != null) {
@@ -681,7 +762,10 @@ class HubDaemon {
                   .length,
             },
       'peers': linkManager?.peerSnapshots() ?? <Map<String, dynamic>>[],
-      'relay': <String, dynamic>{'connected': false},
+      'relay': <String, dynamic>{
+        'connected': _relayConnector?.isConnected ?? false,
+        'peers': _relayConnector?.peerIds ?? const <String>[],
+      },
       'blobs': <String, dynamic>{
         'localCount': _attachmentStore?.localCount ?? 0,
         'localBytes': _attachmentStore?.localBytes ?? 0,
