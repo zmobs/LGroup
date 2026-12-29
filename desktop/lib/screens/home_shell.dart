@@ -17,6 +17,7 @@ import 'package:lgroup_app_kit/widgets/pane_chrome.dart';
 import 'package:lgroup_app_kit/widgets/pane_viewport.dart';
 import 'package:lgroup_app_kit/core/formatters.dart';
 import 'package:lgroup_app_kit/core/nav_sections.dart';
+import 'package:lgroup_app_kit/core/pane_placement.dart';
 import 'package:lgroup_platform_core/platform_core.dart';
 import 'package:lgroup_app_kit/core/workspace_layout.dart';
 import 'package:lgroup_app_kit/core/unsaved_changes_guard.dart';
@@ -123,15 +124,11 @@ class _HomeShellState extends State<HomeShell> {
   int _selectedIndex = 0;
   bool _dragging = false;
 
-  /// 应用级双屏默认开启：左栏切换分区，右栏是单槽（后开覆盖）。
-  bool _dualMode = true;
+  /// 双屏左右落屏与右栏单槽的统一状态（默认双屏开启、右栏落到日记日历）。
+  final PanePlacementController _pane = PanePlacementController();
 
-  /// 右栏槽位当前内容；null 表示右栏空态。默认落到日记日历（首页默认是日记，
-  /// 未解锁时整页被解锁落地页替换，右栏不会提前露出）。
-  PaneItem? _rightItem = const DiaryCalendarPaneItem();
-
-  /// 本次会话中被用户主动移到左屏的分区（覆盖默认落右屏）。
-  final Set<NavSectionId> _leftDockedSections = <NavSectionId>{};
+  bool get _dualMode => _pane.dualMode;
+  PaneItem? get _rightItem => _pane.rightItem;
 
   /// 双屏右栏日历的数据桥：日记页写入、右栏渲染。
   final DiaryCalendarController _diaryCalendar = DiaryCalendarController();
@@ -275,7 +272,7 @@ class _HomeShellState extends State<HomeShell> {
         rightSection != null &&
         _sectionRequiresAccount(kAllNavSections[_sectionIndex(rightSection)]);
     if (rightLocked) {
-      setState(() => _rightItem = null);
+      setState(_pane.closeRight);
     }
     if (_sectionRequiresAccount(current)) {
       final fallback = _sectionIndex(NavSectionId.dashboard);
@@ -714,7 +711,7 @@ class _HomeShellState extends State<HomeShell> {
     setState(() {
       _selectedIndex = _sectionIndex(NavSectionId.diary);
       if (_dualMode) {
-        _rightItem = const DiaryCalendarPaneItem();
+        _pane.setRightItem(const DiaryCalendarPaneItem());
       }
     });
   }
@@ -734,14 +731,14 @@ class _HomeShellState extends State<HomeShell> {
       }
       return;
     }
-    final opensInRight =
-        section.placement == PanePlacement.right &&
-        _dualPaneShown &&
-        !_leftDockedSections.contains(id);
+    final opensInRight = _pane.opensInRightByDefault(
+      section,
+      dualVisible: _dualPaneShown,
+    );
     if (!opensInRight && _selectedIndex == index) {
       // 已在左栏时再次点日记：把右栏内容换回日记日历（后开覆盖）。
       if (id == NavSectionId.diary && _dualMode) {
-        setState(() => _rightItem = const DiaryCalendarPaneItem());
+        setState(() => _pane.setRightItem(const DiaryCalendarPaneItem()));
       }
       return;
     }
@@ -750,10 +747,7 @@ class _HomeShellState extends State<HomeShell> {
     }
     if (opensInRight) {
       _visitedSections.add(id);
-      setState(() {
-        _rightItem = SectionPaneItem(id);
-        _leftDockedSections.remove(id);
-      });
+      setState(() => _pane.setRightItem(SectionPaneItem(id)));
       _stopHiddenPluginRuntime();
       return;
     }
@@ -763,10 +757,10 @@ class _HomeShellState extends State<HomeShell> {
     setState(() {
       _selectedIndex = index;
       if (id == NavSectionId.diary && _dualMode) {
-        _rightItem = const DiaryCalendarPaneItem();
+        _pane.setRightItem(const DiaryCalendarPaneItem());
       } else if (previousSection == NavSectionId.diary &&
           _rightItem is DiaryCalendarPaneItem) {
-        _rightItem = null;
+        _pane.closeRight();
       }
     });
     _stopHiddenPluginRuntime();
@@ -1083,10 +1077,7 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   /// 右栏正在显示的分区 id；右栏不是分区页时为 null。
-  NavSectionId? get _rightPaneSectionId {
-    final item = _rightItem;
-    return item is SectionPaneItem ? item.sectionId : null;
-  }
+  NavSectionId? get _rightPaneSectionId => _pane.rightSectionId;
 
   /// 右栏日历是否由当前日记页托管（双屏可见且右栏是日记日历）。
   bool get _calendarHostedExternally =>
@@ -1903,10 +1894,7 @@ class _HomeShellState extends State<HomeShell> {
     if (_rightItem is JsConsolePaneItem && _dualPaneShown) {
       return;
     }
-    setState(() {
-      _dualMode = true;
-      _rightItem = const JsConsolePaneItem();
-    });
+    setState(() => _pane.enableDual(const JsConsolePaneItem()));
     unawaited(_jsConsole.loadHistory());
   }
 
@@ -1921,21 +1909,18 @@ class _HomeShellState extends State<HomeShell> {
       return;
     }
     setState(() {
-      _dualMode = true;
-      _rightItem = _selectedSection == NavSectionId.diary
-          ? const DiaryCalendarPaneItem()
-          : null;
+      _pane.enableDual(
+        _selectedSection == NavSectionId.diary
+            ? const DiaryCalendarPaneItem()
+            : null,
+      );
     });
     _showMessage('双屏已开启：拖动左侧分区到右屏固定');
   }
 
   /// 退出双屏：右栏整体隐藏，右栏内容随之关闭（主动关闭语义）。
   void _exitDualScreen() {
-    setState(() {
-      _dualMode = false;
-      _rightItem = null;
-      _leftDockedSections.clear();
-    });
+    setState(_pane.exitDual);
     _stopHiddenPluginRuntime();
     _showMessage('已退出双屏');
   }
@@ -1945,7 +1930,7 @@ class _HomeShellState extends State<HomeShell> {
     if (_rightItem == null) {
       return;
     }
-    setState(() => _rightItem = null);
+    setState(_pane.closeRight);
     _stopHiddenPluginRuntime();
   }
 
@@ -1967,9 +1952,7 @@ class _HomeShellState extends State<HomeShell> {
       _visitedSections.add(kAllNavSections[leftIndex].id);
     }
     setState(() {
-      _dualMode = true;
-      _rightItem = SectionPaneItem(id);
-      _leftDockedSections.remove(id);
+      _pane.openSectionInRight(id);
       if (leftIndex >= 0) {
         _selectedIndex = leftIndex;
       }
@@ -1985,22 +1968,17 @@ class _HomeShellState extends State<HomeShell> {
       return;
     }
     final previousLeft = _selectedSection;
-    _leftDockedSections.add(id);
+    _pane.leftDockedSections.add(id);
     _visitedSections.add(id);
     _previousSectionIndex = _selectedIndex;
     setState(() {
       _selectedIndex = index;
-      if (previousLeft == NavSectionId.diary) {
-        _rightItem = const DiaryCalendarPaneItem();
-      } else if (previousLeft != id) {
-        _leftDockedSections.remove(previousLeft);
-        final previousSection = navSectionFor(previousLeft);
-        _rightItem = previousSection.supportsCompactPane
-            ? SectionPaneItem(previousLeft)
-            : null;
-      } else {
-        _rightItem = null;
+      if (previousLeft != id) {
+        _pane.leftDockedSections.remove(previousLeft);
       }
+      _pane.setRightItem(
+        _pane.rightItemAfterMoveLeft(movedId: id, previousLeftId: previousLeft),
+      );
     });
     _stopHiddenPluginRuntime();
   }
