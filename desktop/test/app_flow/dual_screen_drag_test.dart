@@ -27,7 +27,7 @@ void main() {
 
     final sidebarApps = find.descendant(
       of: find.byType(AppSidebar),
-      matching: find.text('应用'),
+      matching: find.text('工程'),
     );
     expect(sidebarApps, findsOneWidget);
 
@@ -43,17 +43,17 @@ void main() {
     await gesture.up();
     await pumpFrames(tester);
 
-    // 应用未声明 compact：右栏给出未适配提示与「移到左屏」兜底。
+    // 工程未声明 compact：右栏给出未适配提示与「移到左屏」兜底。
     expect(
       find.byKey(const ValueKey('dual-pane-compact-unsupported')),
       findsOneWidget,
     );
-    expect(find.text('「应用」暂未适配右屏窄栏'), findsOneWidget);
+    expect(find.text('「工程」暂未适配右屏窄栏'), findsOneWidget);
     expect(find.text('移到左屏'), findsOneWidget);
-    expect(find.byKey(const ValueKey('nav-pinned-apps')), findsOneWidget);
+    expect(find.byKey(const ValueKey('nav-pinned-projects')), findsOneWidget);
     expect(
       tester.widget<AppSidebar>(find.byType(AppSidebar)).pinnedId,
-      NavSectionId.apps,
+      NavSectionId.projects,
     );
   });
 }

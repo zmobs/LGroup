@@ -6,6 +6,7 @@ import 'package:lgroup_app_kit/services/apps/app_catalog_store.dart';
 import 'package:lgroup_app_kit/services/apps/app_launch_service.dart';
 import 'package:lgroup_app_kit/services/apps/app_manager_service.dart';
 import 'package:lgroup_app_kit/widgets/app_skeleton.dart';
+import 'package:lgroup_app_kit/widgets/pane_viewport.dart';
 import 'package:lgroup_app_kit/widgets/apps/app_advanced_settings_panel.dart';
 import 'package:lgroup/screens/apps/app_detail_dialog.dart';
 import 'package:lgroup/screens/apps_page.dart';
@@ -59,6 +60,26 @@ void main() {
     // 点图标打开详情弹窗；管理类设置已移到「LGroup 管理台」，这里只有使用面。
     expect(find.byType(AppDetailDialog), findsOneWidget);
     expect(find.text('高级设置'), findsNothing);
+  });
+
+  testWidgets('应用页在副屏窄栏（360/420/460）无溢出且主操作可见', (tester) async {
+    final host = _AppTestHost.create(definitions: loadTestDefinitions());
+    addTearDown(host.dispose);
+
+    await host.pump(
+      tester,
+      size: const Size(360, 720),
+      paneRole: PaneRole.side,
+    );
+    expect(find.text('应用'), findsOneWidget);
+    expect(find.text('重建环境'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    for (final width in <double>[420, 460]) {
+      tester.view.physicalSize = Size(width, 720);
+      await tester.pump();
+      expect(tester.takeException(), isNull, reason: '副屏宽度 $width 下出现布局异常');
+    }
   });
 
   testWidgets('未订阅且未安装的应用，未登录时给出「登录后订阅」', (tester) async {
@@ -271,8 +292,12 @@ class _AppTestHost {
     );
   }
 
-  Future<void> pump(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(1400, 1000);
+  Future<void> pump(
+    WidgetTester tester, {
+    Size size = const Size(1400, 1000),
+    PaneRole? paneRole,
+  }) async {
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -292,11 +317,20 @@ class _AppTestHost {
       MaterialApp(
         theme: buildAppTheme(Brightness.light),
         home: Scaffold(
-          body: AppsPage(
-            service: AppManagerService(dataDirectory),
-            appCatalog: store,
-            launchService: launcher,
-          ),
+          body: paneRole == null
+              ? AppsPage(
+                  service: AppManagerService(dataDirectory),
+                  appCatalog: store,
+                  launchService: launcher,
+                )
+              : PaneViewport(
+                  paneRole: paneRole,
+                  child: AppsPage(
+                    service: AppManagerService(dataDirectory),
+                    appCatalog: store,
+                    launchService: launcher,
+                  ),
+                ),
         ),
       ),
     );

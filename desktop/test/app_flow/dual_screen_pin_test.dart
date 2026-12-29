@@ -22,31 +22,31 @@ void main() {
     await pumpFrames(tester);
 
     // 先到一个无门禁分区：离开日记后右栏日历清空（后开覆盖，离开失效）。
-    await tapSidebarSection(tester, NavSectionId.apps);
+    await tapSidebarSection(tester, NavSectionId.projects);
     await pumpFrames(tester);
     expect(find.byKey(const ValueKey('dual-pane-empty')), findsOneWidget);
     expect(find.byKey(const ValueKey('dual-pane-frame')), findsOneWidget);
 
-    // 固定当前分区（应用，未声明 compact）→ 右栏显示未适配提示，左栏回退。
+    // 固定当前分区（工程，未声明 compact）→ 右栏显示未适配提示，左栏回退。
     await tester.tap(find.text('固定当前分区'));
     await pumpFrames(tester);
     expect(
       find.byKey(const ValueKey('dual-pane-compact-unsupported')),
       findsOneWidget,
     );
-    expect(find.text('「应用」暂未适配右屏窄栏'), findsOneWidget);
+    expect(find.text('「工程」暂未适配右屏窄栏'), findsOneWidget);
     expect(find.text('移到左屏'), findsOneWidget);
     final title = find.byKey(const ValueKey('dual-pane-title'));
     expect(title, findsOneWidget);
-    expect(tester.widget<Text>(title).data, '应用');
+    expect(tester.widget<Text>(title).data, '工程');
 
     // 侧栏对应项显示固定图标且不可点。
-    expect(find.byKey(const ValueKey('nav-pinned-apps')), findsOneWidget);
+    expect(find.byKey(const ValueKey('nav-pinned-projects')), findsOneWidget);
     final sidebar = tester.widget<AppSidebar>(find.byType(AppSidebar));
-    expect(sidebar.pinnedId, NavSectionId.apps);
+    expect(sidebar.pinnedId, NavSectionId.projects);
     final pinnedInk = find
         .ancestor(
-          of: find.byKey(const ValueKey('nav-pinned-apps')),
+          of: find.byKey(const ValueKey('nav-pinned-projects')),
           matching: find.byType(InkWell),
         )
         .first;
@@ -56,7 +56,7 @@ void main() {
     await tester.tap(find.byTooltip('取消固定'));
     await pumpFrames(tester);
     expect(find.byKey(const ValueKey('dual-pane-empty')), findsOneWidget);
-    expect(find.byKey(const ValueKey('nav-pinned-apps')), findsNothing);
+    expect(find.byKey(const ValueKey('nav-pinned-projects')), findsNothing);
     expect(tester.widget<AppSidebar>(find.byType(AppSidebar)).pinnedId, isNull);
 
     // 退出双屏：右栏整体消失。
