@@ -79,6 +79,9 @@ class HubChatController extends ChangeNotifier implements ChatController {
   bool _topicLoadingOlder = false;
   int _latestSeqValue = 0;
   final Set<String> _recalling = <String>{};
+  List<ChatMessage> _pendingConfirms = <ChatMessage>[];
+  final Map<String, Map<String, dynamic>> _pendingConfirmMeta =
+      <String, Map<String, dynamic>>{};
   int _lastSentReadSeq = 0;
 
   @override
@@ -223,7 +226,8 @@ class HubChatController extends ChangeNotifier implements ChatController {
   }
 
   @override
-  List<ChatMessage> get pendingConfirms => const <ChatMessage>[];
+  List<ChatMessage> get pendingConfirms =>
+      List<ChatMessage>.unmodifiable(_pendingConfirms);
 
   @override
   List<ChatMember> get members {
@@ -485,6 +489,10 @@ class HubChatController extends ChangeNotifier implements ChatController {
         _handleTopicEvent(event);
       case 'bots.updated':
         _handleBotsUpdated(event['bots']);
+      case 'confirm.requested':
+        _handleConfirmEvent(event['confirmation'], resolved: false);
+      case 'confirm.resolved':
+        _handleConfirmEvent(event['confirmation'], resolved: true);
       default:
         break;
     }
@@ -516,6 +524,7 @@ class HubChatController extends ChangeNotifier implements ChatController {
       _refreshHistory(),
       _refreshTopics(),
       _refreshBots(),
+      _refreshPendingConfirmations(),
     ]);
     try {
       final configs = await _config.readLlmAgentConfigs();
@@ -637,6 +646,113 @@ class HubChatController extends ChangeNotifier implements ChatController {
         stackTrace: stackTrace,
       );
     }
+  }
+
+  Future<void> _refreshPendingConfirmations() async {
+    try {
+      final result = await _invoke('task.confirm.pending');
+      final raw = result['confirmations'];
+      _pendingConfirms = <ChatMessage>[];
+      _pendingConfirmMeta.clear();
+      if (raw is List) {
+        for (final item in raw) {
+          if (item is Map) {
+            _applyConfirmation(Map<String, dynamic>.from(item));
+          }
+        }
+      }
+      _notify();
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Hub',
+        '加载待确认卡片失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  void _handleConfirmEvent(Object? raw, {required bool resolved}) {
+    if (raw is! Map) {
+      return;
+    }
+    final confirmation = Map<String, dynamic>.from(raw);
+    if (resolved) {
+      final confirmId = '${confirmation['confirmId'] ?? ''}'.trim();
+      if (confirmId.isEmpty) {
+        return;
+      }
+      _pendingConfirms = <ChatMessage>[
+        for (final message in _pendingConfirms)
+          if (message.id != confirmId) message,
+      ];
+      _pendingConfirmMeta.remove(confirmId);
+      _notify();
+      return;
+    }
+    _applyConfirmation(confirmation);
+    _notify();
+  }
+
+  void _applyConfirmation(Map<String, dynamic> confirmation) {
+    final confirmId = '${confirmation['confirmId'] ?? ''}'.trim();
+    final botId = '${confirmation['botId'] ?? ''}'.trim();
+    if (confirmId.isEmpty || botId.isEmpty) {
+      return;
+    }
+    final status = '${confirmation['status'] ?? 'pending'}';
+    if (status != 'pending') {
+      _pendingConfirms = <ChatMessage>[
+        for (final message in _pendingConfirms)
+          if (message.id != confirmId) message,
+      ];
+      _pendingConfirmMeta.remove(confirmId);
+      return;
+    }
+    final actionLabel = '${confirmation['actionLabel'] ?? ''}'.trim();
+    final target = '${confirmation['target'] ?? ''}'.trim();
+    final requester = '${confirmation['requester'] ?? ''}'.trim();
+    final createdAtRaw = confirmation['createdAt'];
+    final createdAtMs = createdAtRaw is num
+        ? createdAtRaw.toInt()
+        : DateTime.now().millisecondsSinceEpoch;
+    var botName = '';
+    for (final bot in _bots) {
+      if (bot.id == botId) {
+        botName = bot.name.trim();
+        break;
+      }
+    }
+    final message = ChatMessage(
+      id: confirmId,
+      room: kChatDefaultRoom,
+      from: ChatMember(
+        id: botId,
+        name: botName.isEmpty ? botId : botName,
+        isBot: true,
+      ),
+      kind: ChatMessageKind.confirm,
+      text: '$actionLabel：$target',
+      createdAt: DateTime.fromMillisecondsSinceEpoch(createdAtMs),
+      confirm: ChatBotConfirm(
+        status: BotConfirmStatus.pending,
+        actionLabel: actionLabel,
+        target: target,
+        requesterName: requester,
+        expiresAt: DateTime.fromMillisecondsSinceEpoch(
+          createdAtMs + HubTaskPolicy.confirmTtl.inMilliseconds,
+        ),
+      ),
+    );
+    _pendingConfirms = <ChatMessage>[
+      for (final existing in _pendingConfirms)
+        if (existing.id != confirmId) existing,
+      message,
+    ];
+    _pendingConfirmMeta[confirmId] = <String, dynamic>{
+      'botId': botId,
+      'taskId': '${confirmation['taskId'] ?? ''}',
+    };
   }
 
   Future<void> _refreshBots() async {
@@ -1086,7 +1202,35 @@ class HubChatController extends ChangeNotifier implements ChatController {
   Future<ChatReadStatus?> requestReadStatus(int seq) async => null;
 
   @override
-  void respondBotConfirm({required String confirmId, required bool approved}) {}
+  void respondBotConfirm({required String confirmId, required bool approved}) {
+    if (!isConnected) {
+      return;
+    }
+    final meta = _pendingConfirmMeta[confirmId];
+    final botId = '${meta?['botId'] ?? ''}'.trim();
+    if (botId.isEmpty) {
+      onBotError?.call('确认卡不存在或已处理');
+      return;
+    }
+    unawaited(() async {
+      try {
+        await _invoke('task.confirm.resolve', <String, dynamic>{
+          'botId': botId,
+          'confirmId': confirmId,
+          'approved': approved,
+          'resolvedBy': _terminalId,
+        });
+        _pendingConfirms = <ChatMessage>[
+          for (final message in _pendingConfirms)
+            if (message.id != confirmId) message,
+        ];
+        _pendingConfirmMeta.remove(confirmId);
+        _notify();
+      } on Object catch (error) {
+        onBotError?.call(_errorText(error));
+      }
+    }());
+  }
 
   @override
   Future<ChatFile?> uploadFile(
