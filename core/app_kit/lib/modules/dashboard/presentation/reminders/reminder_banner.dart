@@ -6,6 +6,7 @@ import '../../../../core/design_tokens.dart';
 import '../../../../core/formatters.dart';
 import '../../../../core/reminder_sources.dart';
 import '../../../../models/diary_reminder.dart';
+import '../../../../widgets/app_snack_bar.dart';
 import '../../application/reminder_service.dart';
 
 /// 应用内提醒横幅的自动关闭时长。
@@ -24,10 +25,11 @@ class BannerAutoDismiss {
   static const Duration advance = Duration(seconds: 20);
 }
 
-/// 主界面顶部的日记提醒横幅。
+/// 主界面底部的日记提醒提示条（浮层 SnackBar，不挤占页面布局）。
 ///
 /// 从 [ReminderService.notices] 取第一条待展示通知，倒计时结束后
 /// 自动收起；多条通知排队展示，右侧的 `+N` 表示后面还有多少条。
+/// 由宿主放在页面 Stack 底部，出现/收起只覆盖不挤压内容。
 class ReminderBanner extends StatelessWidget {
   const ReminderBanner({super.key, required this.service, this.onOpen});
 
@@ -50,7 +52,7 @@ class ReminderBanner extends StatelessWidget {
           duration: const Duration(milliseconds: 180),
           transitionBuilder: (child, animation) => SizeTransition(
             sizeFactor: animation,
-            alignment: Alignment.topCenter,
+            alignment: Alignment.bottomCenter,
             child: FadeTransition(opacity: animation, child: child),
           ),
           child: notices.isEmpty
@@ -149,156 +151,139 @@ class _BannerBodyState extends State<_BannerBody> {
         : '日记提醒 · 已到时间';
     final moment = formatDateTime(reminder.scheduledAt);
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.page,
-        AppSpacing.sm,
-        AppSpacing.page,
-        0,
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: widget.onOpen,
-          borderRadius: BorderRadius.circular(AppRadii.md),
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(12, 7, 4, 7),
-            decoration: BoxDecoration(
-              color: accent.withValues(alpha: dark ? 0.18 : 0.09),
-              borderRadius: BorderRadius.circular(AppRadii.md),
-              border: Border.all(color: accent.withValues(alpha: 0.45)),
+    final background = Color.alphaBlend(
+      accent.withValues(alpha: dark ? 0.18 : 0.09),
+      scheme.surface,
+    );
+    return AppSnackBarSurface(
+      backgroundColor: background,
+      borderColor: accent.withValues(alpha: 0.45),
+      onTap: widget.onOpen,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 7, 4, 7),
+        child: Row(
+          children: [
+            Icon(
+              widget.notice.isAdvance
+                  ? Icons.alarm_rounded
+                  : Icons.notifications_active_rounded,
+              size: 19,
+              color: accent,
             ),
-            child: Row(
-              children: [
-                Icon(
-                  widget.notice.isAdvance
-                      ? Icons.alarm_rounded
-                      : Icons.notifications_active_rounded,
-                  size: 19,
-                  color: accent,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
                     children: [
-                      Row(
-                        children: [
-                          Flexible(
-                            child: Text(
-                              title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: AppTextSizes.body,
-                                fontWeight: FontWeight.w700,
-                                color: accent,
-                              ),
-                            ),
+                      Flexible(
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: AppTextSizes.body,
+                            fontWeight: FontWeight.w700,
+                            color: accent,
                           ),
-                          const SizedBox(width: 8),
-                          Text(
-                            moment,
-                            style: TextStyle(
-                              fontSize: AppTextSizes.caption,
-                              color: scheme.onSurfaceVariant.withValues(
-                                alpha: 0.75,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 1),
-                      Text(
-                        widget.notice.reminder.message,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: AppTextSizes.small,
-                          color: scheme.onSurface,
                         ),
                       ),
-                      const SizedBox(height: 1),
+                      const SizedBox(width: 8),
                       Text(
-                        '$_remaining 秒后自动关闭',
+                        moment,
                         style: TextStyle(
                           fontSize: AppTextSizes.caption,
-                          color: scheme.onSurfaceVariant.withValues(alpha: 0.6),
+                          color: scheme.onSurfaceVariant.withValues(
+                            alpha: 0.75,
+                          ),
                         ),
                       ),
                     ],
                   ),
-                ),
-                if (widget.extraCount > 0) ...[
-                  const SizedBox(width: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
+                  const SizedBox(height: 1),
+                  Text(
+                    widget.notice.reminder.message,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: AppTextSizes.small,
+                      color: scheme.onSurface,
                     ),
-                    decoration: BoxDecoration(
-                      color: accent.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(AppRadii.xs),
-                    ),
-                    child: Text(
-                      '+${widget.extraCount}',
-                      style: TextStyle(
-                        fontSize: AppTextSizes.caption,
-                        fontWeight: FontWeight.w700,
-                        color: accent,
-                      ),
+                  ),
+                  const SizedBox(height: 1),
+                  Text(
+                    '$_remaining 秒后自动关闭',
+                    style: TextStyle(
+                      fontSize: AppTextSizes.caption,
+                      color: scheme.onSurfaceVariant.withValues(alpha: 0.6),
                     ),
                   ),
                 ],
-                if (widget.onOpen != null) ...[
-                  const SizedBox(width: 4),
-                  TextButton(
-                    onPressed: widget.onOpen,
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      textStyle: TextStyle(
-                        fontSize: AppTextSizes.small,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    child: const Text('查看'),
-                  ),
-                ],
-                if (widget.onDone != null) ...[
-                  const SizedBox(width: 2),
-                  TextButton(
-                    onPressed: widget.onDone,
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 10),
-                      textStyle: TextStyle(
-                        fontSize: AppTextSizes.small,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    child: const Text('完成'),
-                  ),
-                ],
-                IconButton(
-                  tooltip: '关闭提醒横幅',
-                  onPressed: widget.onDismiss,
-                  visualDensity: VisualDensity.compact,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 30,
-                    minHeight: 30,
-                  ),
-                  icon: Icon(
-                    Icons.close_rounded,
-                    size: 17,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
+              ),
             ),
-          ),
+            if (widget.extraCount > 0) ...[
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(AppRadii.xs),
+                ),
+                child: Text(
+                  '+${widget.extraCount}',
+                  style: TextStyle(
+                    fontSize: AppTextSizes.caption,
+                    fontWeight: FontWeight.w700,
+                    color: accent,
+                  ),
+                ),
+              ),
+            ],
+            if (widget.onOpen != null) ...[
+              const SizedBox(width: 4),
+              TextButton(
+                onPressed: widget.onOpen,
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  textStyle: TextStyle(
+                    fontSize: AppTextSizes.small,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                child: const Text('查看'),
+              ),
+            ],
+            if (widget.onDone != null) ...[
+              const SizedBox(width: 2),
+              TextButton(
+                onPressed: widget.onDone,
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  textStyle: TextStyle(
+                    fontSize: AppTextSizes.small,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                child: const Text('完成'),
+              ),
+            ],
+            IconButton(
+              tooltip: '关闭提醒横幅',
+              onPressed: widget.onDismiss,
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 30, minHeight: 30),
+              icon: Icon(
+                Icons.close_rounded,
+                size: 17,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ],
         ),
       ),
     );

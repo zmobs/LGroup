@@ -2286,7 +2286,6 @@ class _HomeShellState extends State<HomeShell> {
                         Expanded(
                           child: Column(
                             children: [
-                              _buildDiaryReminderBanner(),
                               VaultShareBanner(
                                 onManage: () => unawaited(
                                   showVaultCliAccessDialog(
@@ -2341,6 +2340,13 @@ class _HomeShellState extends State<HomeShell> {
                         ),
                       ],
                     ),
+                  ),
+                  // 提醒提示条走底部浮层，不再插在 Column 顶部把页面挤下去。
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                    child: _buildDiaryReminderBanner(),
                   ),
                   if (_attentionDelivery != null)
                     AttentionHost(delivery: _attentionDelivery!),
