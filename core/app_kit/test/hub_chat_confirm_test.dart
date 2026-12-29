@@ -148,6 +148,39 @@ void main() {
     expect(device.ready, isTrue);
     expect(device.capabilities, contains('diary.list'));
 
+    // 派发结构化任务：经 Hub 任务引擎走 LAN 发给设备，结果经 SSE 回调。
+    final taskResults = <List<String>>[];
+    controller.onBotTaskResult =
+        (String taskId, String status, String preview, String error) {
+          taskResults.add(<String>[taskId, status, preview, error]);
+        };
+    final clientTaskId = controller.dispatchBotTask(
+      botId: 'bot_dev',
+      actionId: 'diary.list',
+      instruction: '读取日记',
+    );
+    expect(clientTaskId, isNotNull);
+    await _waitUntil(
+      () => peerFrames.any((f) => f['type'] == 'bot_task'),
+      reason: '设备收到 bot_task',
+    );
+    final botTask = peerFrames.lastWhere((f) => f['type'] == 'bot_task');
+    expect(botTask['actionId'], 'diary.list');
+    expect(botTask['instruction'], '读取日记');
+    final serverTaskId = botTask['taskId'] as String;
+
+    await peerSession.send(<String, dynamic>{
+      'type': 'bot_task_result',
+      'taskId': serverTaskId,
+      'status': 'success',
+      'preview': '今天 3 篇日记',
+    });
+    await _waitUntil(() => taskResults.isNotEmpty, reason: '客户端收到任务结果回调');
+    expect(taskResults.last[0], clientTaskId);
+    expect(taskResults.last[1], 'success');
+    expect(taskResults.last[2], '今天 3 篇日记');
+    expect(taskResults.last[3], isEmpty);
+
     // Hub 上已有在途任务（写确认归属该任务链路）。
     final task1 = daemon.taskEngine!.store.createTask(
       botId: 'bot_dev',

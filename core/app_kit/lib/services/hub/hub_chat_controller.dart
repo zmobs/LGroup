@@ -83,6 +83,8 @@ class HubChatController extends ChangeNotifier implements ChatController {
   List<ChatMessage> _pendingConfirms = <ChatMessage>[];
   final Map<String, Map<String, dynamic>> _pendingConfirmMeta =
       <String, Map<String, dynamic>>{};
+  final Map<String, String> _taskIdByClientId = <String, String>{};
+  final Map<String, String> _clientIdByTaskId = <String, String>{};
   int _lastSentReadSeq = 0;
 
   @override
@@ -211,7 +213,22 @@ class HubChatController extends ChangeNotifier implements ChatController {
   void releaseControl() {}
 
   @override
-  void cancelBotTask(String taskId) {}
+  void cancelBotTask(String taskId) {
+    if (!isConnected || taskId.trim().isEmpty) {
+      return;
+    }
+    final serverTaskId = _taskIdByClientId[taskId.trim()] ?? taskId.trim();
+    unawaited(() async {
+      try {
+        await _invoke('task.cancel', <String, dynamic>{
+          'taskId': serverTaskId,
+          'byId': _terminalId,
+        });
+      } on Object catch (error) {
+        onBotError?.call(_errorText(error));
+      }
+    }());
+  }
 
   @override
   String? get lastError => _lastError;
@@ -497,6 +514,11 @@ class HubChatController extends ChangeNotifier implements ChatController {
         _handleConfirmEvent(event['confirmation'], resolved: true);
       case 'devices.updated':
         unawaited(_refreshDevices());
+      case 'task.created':
+      case 'task.updated':
+        _handleTaskEvent(event['task']);
+      case 'task.result':
+        _handleTaskResultEvent(event);
       default:
         break;
     }
@@ -650,6 +672,51 @@ class HubChatController extends ChangeNotifier implements ChatController {
         error: error,
         stackTrace: stackTrace,
       );
+    }
+  }
+
+  void _handleTaskEvent(Object? raw) {
+    if (raw is! Map) {
+      return;
+    }
+    final task = Map<String, dynamic>.from(raw);
+    final taskId = '${task['id'] ?? ''}'.trim();
+    final trigger = '${task['triggerMessageId'] ?? ''}'.trim();
+    if (taskId.isEmpty || !trigger.startsWith('dispatch:')) {
+      return;
+    }
+    final clientId = trigger.substring('dispatch:'.length).trim();
+    if (clientId.isEmpty) {
+      return;
+    }
+    _taskIdByClientId[clientId] = taskId;
+    _clientIdByTaskId[taskId] = clientId;
+  }
+
+  void _handleTaskResultEvent(Map<String, dynamic> event) {
+    final rawTask = event['task'];
+    final task = rawTask is Map
+        ? Map<String, dynamic>.from(rawTask)
+        : const <String, dynamic>{};
+    final taskId = '${task['id'] ?? ''}'.trim();
+    final clientId = _clientIdByTaskId[taskId] ?? taskId;
+    final botId = '${task['botId'] ?? ''}'.trim();
+    final status = '${event['status'] ?? task['status'] ?? ''}'.trim();
+    final preview = '${event['preview'] ?? ''}'.trim();
+    final error = '${event['error'] ?? task['error'] ?? ''}'.trim();
+    onBotTaskResult?.call(clientId, status, preview, error);
+    for (final listener
+        in List<
+          void Function(
+            String clientTaskId,
+            String serverTaskId,
+            String botId,
+            String status,
+            String preview,
+            String error,
+          )
+        >.of(_botTaskResultListeners)) {
+      listener(clientId, taskId, botId, status, preview, error);
     }
   }
 
@@ -1414,7 +1481,85 @@ class HubChatController extends ChangeNotifier implements ChatController {
     String? topicId,
     String? appId,
     bool userConfirmed = false,
-  }) => null;
+  }) {
+    if (!isConnected) {
+      return null;
+    }
+    ChatDeviceStatus? target;
+    for (final device in _devices) {
+      if (device.botId == botId) {
+        target = device;
+        break;
+      }
+    }
+    if (target == null) {
+      onBotError?.call('目标设备不在名册里：$botId');
+      return null;
+    }
+    final preview = target;
+    final clientTaskId = (taskId != null && taskId.trim().isNotEmpty)
+        ? taskId.trim()
+        : 'ui_task_${DateTime.now().microsecondsSinceEpoch}';
+    final requestArgs = args == null
+        ? const <String, dynamic>{}
+        : Map<String, dynamic>.from(args);
+    unawaited(() async {
+      try {
+        final result = await _invoke('task.submit', <String, dynamic>{
+          'botId': preview.botId,
+          'botName': preview.name,
+          'ownerTerminalId': preview.terminalId,
+          'capabilities': preview.capabilities,
+          'writeCapabilities': preview.writeCapabilities,
+          'approvalMode': preview.approvalMode,
+          'allowWriteAuto': preview.allowWriteAuto,
+          'allowMediumAuto': preview.allowMediumAuto,
+          'actionId': actionId,
+          'args': requestArgs,
+          'script': script ?? '',
+          'instruction': instruction ?? '',
+          'requesterId': _terminalId,
+          'triggerMessageId': 'dispatch:$clientTaskId',
+          'userConfirmed': userConfirmed,
+        }, 'submit_$clientTaskId');
+        final rawTask = result['task'];
+        if (rawTask is Map) {
+          _handleTaskEvent(Map<String, dynamic>.from(rawTask));
+          final task = Map<String, dynamic>.from(rawTask);
+          if (task['status'] == 'failed') {
+            final error = '${task['error'] ?? '任务派发失败'}';
+            onBotError?.call(error);
+            onBotTaskResult?.call(clientTaskId, 'failed', '', error);
+            for (final listener
+                in List<
+                  void Function(
+                    String clientTaskId,
+                    String serverTaskId,
+                    String botId,
+                    String status,
+                    String preview,
+                    String error,
+                  )
+                >.of(_botTaskResultListeners)) {
+              listener(
+                clientTaskId,
+                '${task['id'] ?? ''}',
+                preview.botId,
+                'failed',
+                '',
+                error,
+              );
+            }
+          }
+        }
+      } on Object catch (error) {
+        final message = _errorText(error);
+        onBotError?.call(message);
+        onBotTaskResult?.call(clientTaskId, 'failed', '', message);
+      }
+    }());
+    return clientTaskId;
+  }
 
   @override
   ChatProgressBody? latestTaskProgress({
