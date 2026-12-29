@@ -12,6 +12,7 @@ import 'package:lgroup_app_kit/data/app_config.dart';
 import 'package:lgroup_app_kit/models/llm_agent.dart';
 import 'package:lgroup_app_kit/models/llm_config.dart';
 import 'package:lgroup_app_kit/models/llm_source.dart';
+import 'package:lgroup_app_kit/services/llm/llm_provider_catalog.dart';
 import 'package:lgroup_app_kit/widgets/llm_source_dialog.dart';
 import 'package:lgroup_app_kit/widgets/pane_chrome.dart';
 import 'package:lgroup_app_kit/widgets/pane_viewport.dart';
@@ -50,6 +51,7 @@ class _BrainPageState extends State<BrainPage> {
 
   /// 读取槽位 / 代理源 / 绑定；失败也必须结束加载态，不能一直转圈。
   Future<void> _load() async {
+    unawaited(LlmProviderCatalog.instance.refresh());
     try {
       final config = AppConfig.instance;
       final slots = await config.readLlmAgentConfigs();

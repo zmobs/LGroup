@@ -1,7 +1,8 @@
 /// 大模型供应商预设：地址与推荐模型随供应商级联。
 ///
-/// 与鸿蒙端 `harmony_primary/.../common/DbLlmProviders.ets` 保持同一份名单；
-/// 改这里时要同步改那里，避免两端显示的供应商/模型不一致。
+/// 这里的 `kLlmProviders` 是离线/未配对时的内置兜底名单；主终端在线时由
+/// `LlmProviderCatalog` 从服务端拉取管理台维护的目录（展示开关 / 顺序 / 定义）。
+/// 鸿蒙端仍使用 `mobile/.../common/DbLlmProviders.ets` 的静态名单。
 library;
 
 /// 一个可选的模型：`id` 是接口里真正传的模型名，`label` 只用于界面展示。
@@ -19,6 +20,7 @@ class LlmProvider {
     required this.baseUrl,
     this.models = const <LlmProviderModel>[],
     this.custom = false,
+    this.enabled = true,
   });
 
   final String id;
@@ -32,6 +34,9 @@ class LlmProvider {
 
   /// `true` 表示「自定义 OpenAI 兼容」，地址与模型都由用户手填。
   final bool custom;
+
+  /// 管理端是否允许在供应商下拉里展示；隐藏的预设仍可解析历史配置。
+  final bool enabled;
 }
 
 const LlmProvider kCustomLlmProvider = LlmProvider(
@@ -175,18 +180,20 @@ const List<LlmProvider> kLlmProviders = <LlmProvider>[
   kCustomLlmProvider,
 ];
 
-LlmProvider? findLlmProvider(String id) {
+LlmProvider? findLlmProviderIn(Iterable<LlmProvider> providers, String id) {
   final key = id.trim();
   if (key.isEmpty) {
     return null;
   }
-  for (final provider in kLlmProviders) {
+  for (final provider in providers) {
     if (provider.id == key) {
       return provider;
     }
   }
   return null;
 }
+
+LlmProvider? findLlmProvider(String id) => findLlmProviderIn(kLlmProviders, id);
 
 String _normalizeBaseUrl(String value) {
   var text = value.trim();
@@ -197,17 +204,18 @@ String _normalizeBaseUrl(String value) {
 }
 
 /// 按已保存的供应商 id / 地址还原供应商；老配置只有地址时按地址匹配。
-LlmProvider resolveLlmProvider({
+LlmProvider resolveLlmProviderIn(
+  Iterable<LlmProvider> providers, {
   required String providerId,
   required String baseUrl,
 }) {
-  final byId = findLlmProvider(providerId);
+  final byId = findLlmProviderIn(providers, providerId);
   if (byId != null) {
     return byId;
   }
   final target = _normalizeBaseUrl(baseUrl);
   if (target.isNotEmpty) {
-    for (final provider in kLlmProviders) {
+    for (final provider in providers) {
       if (provider.custom) {
         continue;
       }
@@ -217,4 +225,15 @@ LlmProvider resolveLlmProvider({
     }
   }
   return kCustomLlmProvider;
+}
+
+LlmProvider resolveLlmProvider({
+  required String providerId,
+  required String baseUrl,
+}) {
+  return resolveLlmProviderIn(
+    kLlmProviders,
+    providerId: providerId,
+    baseUrl: baseUrl,
+  );
 }

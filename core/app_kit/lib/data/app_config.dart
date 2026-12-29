@@ -120,6 +120,15 @@ class AppConfig {
     return p.normalize(p.absolute(value));
   }
 
+  /// 解析当前生效的数据目录：优先配置里自定义的路径，否则用默认目录。
+  Future<Directory> resolveDataDirectory() async {
+    final configured = await readDataDirectory();
+    if (configured == null || configured.isEmpty) {
+      return defaultDataDirectory;
+    }
+    return Directory(configured);
+  }
+
   Future<void> writeDataDirectory(String path) {
     return _enqueueWrite(() async {
       final config = await _readConfigMap(strict: true);

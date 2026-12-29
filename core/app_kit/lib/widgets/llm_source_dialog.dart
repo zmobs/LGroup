@@ -9,6 +9,7 @@ import '../core/design_tokens.dart';
 import '../models/llm_agent.dart';
 import '../models/llm_provider.dart';
 import '../models/llm_source.dart';
+import '../services/llm/llm_provider_catalog.dart';
 import '../services/llm/llm_service.dart';
 
 const String _kCustomModelValue = '__custom__';
@@ -46,18 +47,21 @@ class _LlmSourceDialogState extends State<LlmSourceDialog> {
   late bool _customModel;
 
   bool _obscureKey = true;
+  bool _providerTouched = false;
   bool _testing = false;
   String? _error;
   String? _testMessage;
   bool _testPassed = false;
 
   LlmProvider get _provider =>
-      findLlmProvider(_providerId) ?? kCustomLlmProvider;
+      LlmProviderCatalog.instance.find(_providerId) ?? kCustomLlmProvider;
 
   @override
   void initState() {
     super.initState();
-    final provider = resolveLlmProvider(
+    LlmProviderCatalog.instance.addListener(_handleCatalogChanged);
+    unawaited(LlmProviderCatalog.instance.ensureLoaded());
+    final provider = LlmProviderCatalog.instance.resolve(
       providerId: widget.initial.providerId,
       baseUrl: widget.initial.baseUrl,
     );
@@ -80,6 +84,7 @@ class _LlmSourceDialogState extends State<LlmSourceDialog> {
 
   @override
   void dispose() {
+    LlmProviderCatalog.instance.removeListener(_handleCatalogChanged);
     _nameController.dispose();
     _baseUrlController.dispose();
     _apiKeyController.dispose();
@@ -87,8 +92,29 @@ class _LlmSourceDialogState extends State<LlmSourceDialog> {
     super.dispose();
   }
 
+  void _handleCatalogChanged() {
+    if (!mounted) {
+      return;
+    }
+    final initialId = widget.initial.providerId.trim();
+    if (!_providerTouched &&
+        _providerId == kCustomLlmProvider.id &&
+        initialId.isNotEmpty &&
+        initialId != kCustomLlmProvider.id) {
+      final resolved = LlmProviderCatalog.instance.find(initialId);
+      if (resolved != null) {
+        _providerId = resolved.id;
+        if (!resolved.custom) {
+          _baseUrlController.text = resolved.baseUrl;
+        }
+      }
+    }
+    setState(() {});
+  }
+
   void _applyProvider(String id) {
-    final provider = findLlmProvider(id) ?? kCustomLlmProvider;
+    final provider = LlmProviderCatalog.instance.find(id) ?? kCustomLlmProvider;
+    _providerTouched = true;
     setState(() {
       _providerId = provider.id;
       if (!provider.custom) {
@@ -286,10 +312,17 @@ class _LlmSourceDialogState extends State<LlmSourceDialog> {
                         prefixIcon: Icon(Icons.cloud_outlined, size: 18),
                       ),
                       items: [
-                        for (final provider in kLlmProviders)
+                        for (final provider
+                            in LlmProviderCatalog.instance.selectableProviders(
+                              includeId: _providerId,
+                            ))
                           DropdownMenuItem(
                             value: provider.id,
-                            child: Text(provider.label),
+                            child: Text(
+                              provider.custom || provider.enabled
+                                  ? provider.label
+                                  : '${provider.label}（已隐藏）',
+                            ),
                           ),
                       ],
                       onChanged: (value) {
