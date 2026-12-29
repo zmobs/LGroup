@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive.dart';
 import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:path/path.dart' as p;
 
 import 'errors.dart';
 import 'plugin_package.dart';
+import 'plugin_pack.dart';
 
 /// 宿主内建的 `ui.*` / `plugin.*` 动作，不需要写进 `manifest.uses` / `actions`。
 const Set<String> kPluginBuiltinUiActions = <String>{
@@ -92,6 +94,7 @@ final class PluginTestReport {
     required this.hostCalls,
     required this.declarationIssues,
     required this.tests,
+    required this.pack,
   });
 
   final String pluginId;
@@ -100,6 +103,7 @@ final class PluginTestReport {
   final List<String> hostCalls;
   final List<String> declarationIssues;
   final Map<String, Object?> tests;
+  final Map<String, Object?> pack;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'id': pluginId,
@@ -110,6 +114,7 @@ final class PluginTestReport {
       'hostCalls': hostCalls,
       'issues': declarationIssues,
     },
+    'pack': pack,
     'tests': tests,
   };
 }
@@ -154,6 +159,8 @@ Future<PluginTestReport> runPluginTestSuite(
       exitCode: 8,
     );
   }
+
+  final packSmoke = await _runPackRoundtrip(directory, manifest);
 
   final testsDirectory = Directory(p.join(directory.path, 'tests'));
   final testFiles = <String>[];
@@ -207,7 +214,73 @@ Future<PluginTestReport> runPluginTestSuite(
     hostCalls: hostCalls.toList()..sort(),
     declarationIssues: issues,
     tests: testsJson,
+    pack: packSmoke,
   );
+}
+
+/// 打包往返冒烟：生成可发布 zip → 确认测试目录未进包 → 解包 → 重新校验包。
+Future<Map<String, Object?>> _runPackRoundtrip(
+  Directory directory,
+  PluginManifest manifest,
+) async {
+  final packed = await packPluginPackage(
+    directory: directory,
+    version: manifest.version.toString(),
+  );
+  final archive = ZipDecoder().decodeBytes(packed.bytes);
+  final names = <String>[];
+  final temp = Directory.systemTemp.createTempSync('dobuilder_pack_smoke_');
+  try {
+    for (final file in archive.files) {
+      if (!file.isFile) {
+        continue;
+      }
+      final normalized = file.name.replaceAll('\\', '/');
+      if (normalized == 'tests' ||
+          normalized.startsWith('tests/') ||
+          normalized == '_testkit' ||
+          normalized.startsWith('_testkit/')) {
+        throw PluginPublishException(
+          '插件 ${manifest.id} 的发布包包含了测试文件：$normalized',
+          code: 'pack_invalid',
+          exitCode: 8,
+        );
+      }
+      names.add(normalized);
+      final segments = normalized.split('/').where((part) => part.isNotEmpty);
+      final target = File(p.joinAll(<String>[temp.path, ...segments]));
+      await target.parent.create(recursive: true);
+      await target.writeAsBytes(file.content, flush: true);
+    }
+    final unpacked = await loadPluginPackage(temp, skipScriptUiRender: true);
+    if (unpacked.manifest.id != manifest.id ||
+        unpacked.manifest.version.toString() != manifest.version.toString()) {
+      throw PluginPublishException(
+        '插件 ${manifest.id} 解包后 manifest 与源目录不一致',
+        code: 'pack_invalid',
+        exitCode: 8,
+      );
+    }
+  } on PluginPublishException {
+    rethrow;
+  } on Object catch (error) {
+    throw PluginPublishException(
+      '插件 ${manifest.id} 打包往返校验失败：$error',
+      code: 'pack_invalid',
+      exitCode: 8,
+    );
+  } finally {
+    if (temp.existsSync()) {
+      temp.deleteSync(recursive: true);
+    }
+  }
+  names.sort();
+  return <String, Object?>{
+    'passed': true,
+    'files': names,
+    'sha256': packed.sha256,
+    'size': packed.size,
+  };
 }
 
 Future<String> _runNodeTests({

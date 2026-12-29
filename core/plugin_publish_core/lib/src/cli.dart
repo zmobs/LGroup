@@ -892,7 +892,8 @@ void _printHuman(String? command, Object? data, StringSink out) {
           out.writeln(
             '✓ ${raw['id']} ${raw['version']}：'
             '${raw['renderChecked'] == true ? 'manifest / ui / render' : 'manifest / ui'}'
-            ' / 声明一致 / ${skipped ? '无 tests/*.test.mjs（跳过）' : 'Node 测试通过'}',
+            ' / 声明一致 / 打包往返 / '
+            '${skipped ? '无 tests/*.test.mjs（跳过）' : 'Node 测试通过'}',
           );
         }
       }
