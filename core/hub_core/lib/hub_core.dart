@@ -24,6 +24,7 @@ export 'src/link/hub_lan_link.dart';
 export 'src/link/hub_link_manager.dart';
 export 'src/link/hub_link_session.dart';
 export 'src/link/hub_peer_store.dart';
+export 'src/link/hub_relay_link.dart';
 export 'src/orchestrator/llm_client.dart';
 export 'src/orchestrator/llm_config_store.dart';
 export 'src/orchestrator/llm_orchestrator.dart';
