@@ -146,6 +146,7 @@ Future<int> runReminderCli(
         final reminders = await center.list(
           status: status,
           source: parsed.options['source'],
+          senderId: parsed.options['sender'],
           kind: _kindFromOption(parsed.options['kind']),
           limit: int.tryParse(parsed.options['limit'] ?? ''),
         );
@@ -457,9 +458,14 @@ void _humanOk(String? command, Object? data, StringSink out) {
       for (final item in reminders) {
         final mark = item['status'] == 'done' ? '✓' : '·';
         final when = _formatMoment('${item['scheduledAt']}');
+        final sender = item['sender'];
+        final senderName =
+            sender is Map && '${sender['name'] ?? ''}'.trim().isNotEmpty
+            ? '${sender['name']}'.trim()
+            : '${item['source']}';
         out.writeln(
           '$mark [$when] ${item['title']}'
-          '（${item['source']} · ${item['severity']}）',
+          '（$senderName · ${item['severity']}）',
         );
       }
       out.writeln('共 ${reminders.length} 条');
@@ -533,7 +539,8 @@ add 选项：
   --json                输出机器可读的 JSON 信封
 
   list 选项：
-    --status pending|done|all   --source <标识>   --kind timer|notice|condition
+    --status pending|done|all   --source <标识>   --sender <发信人 id>
+    --kind timer|notice|condition
   --limit <n>                 --json
 
 全局选项：

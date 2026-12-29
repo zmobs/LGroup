@@ -138,7 +138,7 @@ class ReminderCenter {
           : normalizedUrl,
       kind: kind,
       source: normalizedSource,
-      sender: sender,
+      sender: sender ?? ReminderSender.forSource(normalizedSource),
       severity: severity,
       scheduledAt: (scheduledAt ?? now).toLocal(),
       createdAt: now,
@@ -163,25 +163,28 @@ class ReminderCenter {
   ///
   /// 同 id 整条替换（保留旧 `createdAt`），没有则新增；仍做与 [add] 相同的校验。
   Future<Reminder> put(Reminder reminder) {
+    final normalized = reminder.sender == null
+        ? reminder.copyWith(sender: ReminderSender.forSource(reminder.source))
+        : reminder;
     return store.mutate((items) {
       Reminder? existing;
       for (final item in items) {
-        if (item.id == reminder.id) {
+        if (item.id == normalized.id) {
           existing = item;
           break;
         }
       }
-      _validate(reminder, existing: existing);
+      _validate(normalized, existing: existing);
       for (var index = 0; index < items.length; index++) {
-        if (items[index].id != reminder.id) {
+        if (items[index].id != normalized.id) {
           continue;
         }
-        final merged = reminder.copyWith(createdAt: items[index].createdAt);
+        final merged = normalized.copyWith(createdAt: items[index].createdAt);
         items[index] = merged;
         return merged;
       }
-      items.add(reminder);
-      return reminder;
+      items.add(normalized);
+      return normalized;
     });
   }
 
@@ -245,15 +248,22 @@ class ReminderCenter {
   Future<List<Reminder>> list({
     ReminderStatus? status,
     String? source,
+    String? senderId,
     ReminderKind? kind,
     int? limit,
   }) async {
+    final senderFilter = senderId?.trim();
     final items =
         (await store.load())
             .where(
               (item) =>
                   (status == null || item.status == status) &&
                   (source == null || item.source == source) &&
+                  (senderFilter == null ||
+                      senderFilter.isEmpty ||
+                      (item.sender ?? ReminderSender.forSource(item.source))
+                              ?.id ==
+                          senderFilter) &&
                   (kind == null || item.kind == kind),
             )
             .toList()

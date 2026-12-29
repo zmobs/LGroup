@@ -84,6 +84,72 @@ class ReminderSender {
     );
   }
 
+  /// 按旧 `source` 推导结构化发信人：新建/编辑提醒时自动补齐，客户端展示
+  /// 不再依赖各自的来源目录；未知来源按外部应用处理且不带认证标记。
+  static ReminderSender? forSource(String source) {
+    final id = source.trim();
+    if (id.isEmpty) {
+      return null;
+    }
+    return switch (id) {
+      'manual' => const ReminderSender(
+        kind: ReminderSenderKind.self,
+        id: 'self',
+        name: '我',
+      ),
+      'diary' => const ReminderSender(
+        kind: ReminderSenderKind.self,
+        id: 'diary',
+        name: '日记',
+      ),
+      'cli' => const ReminderSender(
+        kind: ReminderSenderKind.cli,
+        id: 'cli',
+        name: '命令行',
+      ),
+      'condition' || '__condition__' => const ReminderSender(
+        kind: ReminderSenderKind.builtin,
+        id: 'builtin:condition',
+        name: '条件规则',
+      ),
+      'approval' => const ReminderSender(
+        kind: ReminderSenderKind.builtin,
+        id: 'approval',
+        name: '权限确认',
+      ),
+      'projects' => const ReminderSender(
+        kind: ReminderSenderKind.builtin,
+        id: 'projects',
+        name: '工程',
+      ),
+      'build-watch' => const ReminderSender(
+        kind: ReminderSenderKind.device,
+        id: 'build-watch',
+        name: '构建守望',
+      ),
+      'automation' => const ReminderSender(
+        kind: ReminderSenderKind.device,
+        id: 'automation',
+        name: '自动化',
+      ),
+      'backup' => const ReminderSender(
+        kind: ReminderSenderKind.device,
+        id: 'backup',
+        name: '备份',
+      ),
+      'quickTool' => const ReminderSender(
+        kind: ReminderSenderKind.device,
+        id: 'quickTool',
+        name: '快捷入口',
+      ),
+      _ => ReminderSender(
+        kind: ReminderSenderKind.externalApp,
+        id: id,
+        name: id,
+      ),
+    };
+  }
+
   static ReminderSenderKind _kindFromName(String name) {
     for (final kind in ReminderSenderKind.values) {
       if (kind.name == name) {

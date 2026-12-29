@@ -213,7 +213,8 @@ abstract final class ReminderSenderCatalog {
     final kind = switch (info.group) {
       ReminderSourceGroup.me => ReminderSenderKind.self,
       ReminderSourceGroup.builtin => ReminderSenderKind.builtin,
-      ReminderSourceGroup.tools => ReminderSenderKind.device,
+      ReminderSourceGroup.tools =>
+        info.id == 'cli' ? ReminderSenderKind.cli : ReminderSenderKind.device,
       ReminderSourceGroup.external => ReminderSenderKind.externalApp,
     };
     final id = info.group == ReminderSourceGroup.me && info.id == 'manual'

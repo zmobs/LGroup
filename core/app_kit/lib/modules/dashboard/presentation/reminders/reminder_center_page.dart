@@ -227,6 +227,10 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
     final now = DateTime.now();
     final items = _buildItems(now);
     final senders = _senderOptions(items);
+    final senderCounts = <String, int>{};
+    for (final item in items) {
+      senderCounts[item.sender.id] = (senderCounts[item.sender.id] ?? 0) + 1;
+    }
     final effectiveSender = senders.any((sender) => sender.id == _senderFilter)
         ? _senderFilter
         : '';
@@ -243,6 +247,7 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
           statusFilter: _statusFilter,
           counts: _counts(items),
           senders: senders,
+          senderCounts: senderCounts,
           senderFilter: effectiveSender,
           search: _search,
           onStatusChanged: (value) => setState(() => _statusFilter = value),
@@ -454,6 +459,14 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
             ),
           ),
           actions: [
+            if (!sender.id.startsWith('__'))
+              TextButton(
+                onPressed: () {
+                  setState(() => _senderFilter = sender.id);
+                  Navigator.of(dialogContext).pop();
+                },
+                child: const Text('只看该发信人'),
+              ),
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(),
               child: const Text('关闭'),
@@ -765,6 +778,7 @@ class _FilterBar extends StatelessWidget {
     required this.statusFilter,
     required this.counts,
     required this.senders,
+    required this.senderCounts,
     required this.senderFilter,
     required this.search,
     required this.onStatusChanged,
@@ -775,6 +789,7 @@ class _FilterBar extends StatelessWidget {
   final ReminderStatusFilter statusFilter;
   final ({int awaiting, int upcoming, int done}) counts;
   final List<ReminderSenderInfo> senders;
+  final Map<String, int> senderCounts;
   final String senderFilter;
   final TextEditingController search;
   final ValueChanged<ReminderStatusFilter> onStatusChanged;
@@ -853,7 +868,7 @@ class _FilterBar extends StatelessWidget {
                         DropdownMenuItem<String>(
                           value: sender.id,
                           child: Text(
-                            sender.displayName,
+                            '${sender.displayName} (${senderCounts[sender.id] ?? 0})',
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),

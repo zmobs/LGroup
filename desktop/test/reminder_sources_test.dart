@@ -77,6 +77,10 @@ void main() {
     );
     expect(
       ReminderSenderCatalog.resolve(null, 'cli').kind,
+      ReminderSenderKind.cli,
+    );
+    expect(
+      ReminderSenderCatalog.resolve(null, 'build-watch').kind,
       ReminderSenderKind.device,
     );
     expect(
