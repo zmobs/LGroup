@@ -1,0 +1,164 @@
+# Primary Hub 交接文档（2026-12-29）
+
+> 目的：给新对话接手用。设计真源仍是 [primary-hub-design.md](./primary-hub-design.md)；
+> 本文件记录截至当前分支的落地状态、代码位置、已提交批次、验证方式与剩余任务。
+> 当前分支：`feat/primary-hub-p1`（LGroup 仓）。
+
+## 1. 当前总体状态
+
+已完成：
+
+- **P0**：`core/hub_core` 纯 Dart 包、SQLite schema/迁移、回环控制端点（`hub.endpoint.json` + token）、单实例锁、日志轮转、平台部署脚本、`hub.enabled` 开关。
+- **P1**：Hub 本机智能对话（Room/Storage、记忆、本地助手名册、LLM Orchestrator、本机工具桥）与桌面 Hub 客户端（`HubChatController`）接入；`main.dart` 读取 `hub.enabled`；HomeShell 在 Hub 模式下创建客户端、跳过云端账号门禁与云端账号驱动连接；Hub 自动拉起；Hub 模式文案修正。
+- **P2（hub_core 主体已落地，worker/真实分身端还未接）**：
+  - 设备密钥（Ed25519 + X25519，`hub/identity.json`）；
+  - `trusted_peers` pin 存储与撤销；
+  - HubLink 握手（双向 pin、transcript 签名、时间戳/nonce 校验、X25519 ECDH + HKDF）与会话加密（AES-256-GCM，序号重放/篡改拒收）；
+  - 传输无关 `HubLinkSession`（握手 + 加密收发 + 错误收敛）；
+  - `HubLinkManager`（多链路 LAN 优先/relay 兜底、在线状态派生、入站业务帧汇聚、`HubTaskLinkPort`）；
+  - LAN WebSocket 拨号器/监听端点/beacon 自动发现连接器；
+  - Hub 入站会话（按 `trusted_peers` 动态校验 pin，供手机/客户端接入）；
+  - Hub 本地审批策略 `HubTaskPolicy`、任务/事件/确认存储 `HubTaskStore`、任务引擎 `HubTaskEngine`；
+  - Hub daemon 已装配 peer/device/link/task/attachment/blob 模块、定时任务超时扫描、控制命令（`hub.peers.*`、`hub.link.status`、`hub.devices.*`、`task.*`、`attachment.*`）；
+  - 本地设备名册 `HubDeviceStore`（在线状态由 Link 派生，`link.changed` 自动同步 peer 档案）；
+  - 本地内容寻址附件仓 `HubAttachmentStore` + 链路分块传输 `HubBlobTransferService`。
+- **桌面端（Hub 模式）**：
+  - `HubChatController`：消息/历史/主题/机器人名册/设备名册/LLM 配置同步、`@助手` 由 Hub 编排、附件上传下载、写确认卡补弹与响应、任务派发/取消/结果回调、诊断快照；
+  - `HubProcessLauncher`：Hub 未运行时自动查找并拉起 `lgroup-hub serve`；
+  - `NetworkChannelSupervisor` 支持 `hubStatusProvider`，`<数据目录>/network/status.json` 含 `hub` 区块；
+  - `lgctl hub status` / `lgctl hub peers`。
+
+未完成的大块见 §5。
+
+## 2. 已提交批次（本轮及前序，新的在前）
+
+```
+66a7edd feat(主终端中心化): 桌面 Hub 客户端支持任务派发/取消与结果回调
+eb915f0 feat(主终端中心化): 落地本地设备名册并投影在线状态到 Hub 客户端
+4052106 feat(主终端中心化): 桌面 Hub 客户端接入写确认卡补弹与响应
+9a9dca5 feat(主终端中心化): 桌面 Hub 客户端接入本机附件上传/下载
+d6abd28 feat(主终端中心化): 接入链路附件分块传输与 attachment 控制命令
+31dc9c3 feat(主终端中心化): 落地 Hub 本地附件仓与分块收发存储
+c6c88ae feat(主终端中心化): 支持 Hub 入站会话按 trusted_peers 动态校验 pin
+492caba feat(主终端中心化): status.json 并入 hub 诊断区块并接入 Hub 模式监督器
+2db1453 feat(主终端中心化): 新增 lgctl hub status/peers 命令与 CLI 域
+1f18487 feat(主终端中心化): daemon 持久化设备密钥并接入 LAN 自动发现
+fe1e905 feat(主终端中心化): 新增 LAN WebSocket 链路拨号/监听与 beacon 自动发现
+6fbd637 feat(主终端中心化): Hub daemon 装配链路/任务引擎与控制命令
+dcdee7f feat(主终端中心化): 落地 Hub 任务存储/引擎与多链路管理器
+f017bf4 feat(主终端中心化): 落地 P2 设备密钥、信任根与端到端握手加密
+aadcb85 feat(主终端中心化): Hub 未运行时自动拉起并修正 Hub 模式文案
+9905077 feat(主终端中心化): 落地 P1 本机智能对话与桌面 Hub 客户端
+```
+
+另有一个早期 P0 提交 `5832537`（Hub 内核、daemon 骨架与服务脚本）。
+
+## 3. 代码地图
+
+### 3.1 `core/hub_core`（纯 Dart，不 import Flutter；`test/no_flutter_import_test.dart` 守护）
+
+- `lib/src/daemon/hub_daemon.dart`：daemon 装配与控制命令
+  - 启动时创建：`HubKeyStore`、`HubPeerStore`、`HubDeviceStore`、`HubLinkManager`、`HubTaskEngine`/`HubTaskStore`、`HubAttachmentStore`、`HubBlobTransferService`、`HubChatRuntime`。
+  - `linkManager.frames` 订阅 → `taskEngine.handleIncomingFrame` + `blobService.handleFrame`。
+  - `events.stream` 监听 `link.changed` → 微任务里 `deviceStore.syncFromPeer` / `touchLastSeen`（避免同步总线重入）。
+  - 控制命令：`hub.peers.list/pair/revoke/remove`、`hub.link.status`、`hub.devices.list`、`hub.device.upsert/remove`、`task.submit/approve/cancel/list/get/events/confirm.pending/confirm.resolve/sweep/redispatch`、`attachment.put/list/get`。
+  - `status()` 含 `hubKey`/`hubKeyId`、`tasks`、`peers`、`blobs`（真实本地计数）。
+  - `enableLanDiscovery` 默认 `false`（测试用）；`hub_cli.dart` 的 `serve` 传 `true`。
+- `lib/src/link/`
+  - `hub_keys.dart`：`HubIdentityKeys`（Ed25519/X25519、`signString`/`verifyString`）、`HubKeyStore`（`hub/identity.json`，损坏不覆盖）。
+  - `hub_peer_store.dart`：`HubTrustedPeer` / `HubPeerStore`（pair/revoke/remove/verifyPin/touchLastSeen）。
+  - `hub_handshake.dart`：`HubHandshake`（Hub/Peer 状态机，支持 Hub 入站 `peerLookup` 动态 pin）、`HubSessionCipher`（`hub_encrypted`，AES-256-GCM，严格序号）。
+  - `hub_link_session.dart`：`HubLinkChannel`、`HubLinkSession`（`forHub` / `forHubInbound` / `forPeer`）、`frames` 流、`ready`/`done`。
+  - `hub_link_manager.dart`：`HubLinkManager`（`attachSession` / `attachReadySession` / `removePeer` / `transportsFor` / `peerSnapshots` / `frames` / `HubTaskLinkPort`）。
+  - `hub_lan_link.dart`：`HubWebSocketLinkChannel`、`HubLanDialer`（`connect` / `connectAndAttach`）、`HubLanInboundServer`（默认端口 48986，路径 `/hub-link`）、`HubLanDiscoveryConnector`（beacon 过滤已配对 peer 并拨入）。
+- `lib/src/task/`
+  - `hub_task_policy.dart`：`HubTaskPolicy.decideParse/decideDispatch`、`HubTaskReview.fromFrame`、TTL、`userConfirmed` 白名单、审批原因等（从旧服务端规则移植的唯一实现）。
+  - `hub_task_store.dart`：`HubTask` / `HubTaskEvent` / `HubConfirmation`、幂等建任务、事件序号、确认卡一次性解析与过期扫描、`botWriteCapabilities`。
+  - `hub_task_engine.dart`：`HubTaskEngine.submitTask/resolveApproval/handleIncomingFrame/resolveConfirmation/cancelTask/sweepExpired/redispatchPeer/botTaskFrame`；`HubTaskLinkPort` 接口。
+- `lib/src/attachment/`
+  - `hub_attachment_store.dart`：内容寻址 `<hub/attachments>/<sha[0:2]>/<sha>`、`putBytes`、分块 `beginUpload/putChunk/finishUpload/abortUpload`、`readChunks/readBytes`、统计与清理。
+  - `hub_blob_service.dart`：`HubBlobTransferService`（`blob_put_begin/chunk/end`、`blob_get_begin/chunk/ack`、`blob_abort`，回 `blob_put_ack` 带 attachmentId）。
+- `lib/src/roster/hub_device_store.dart`：`HubDevice`（`toJson`、`toStatusJson(online, transports)`）、`HubDeviceStore`（upsert 唯一名处理、`syncFromPeer` 保留已有字段、remove、touchLastSeen、`devices.updated` 事件）。
+- `lib/src/room/`、`lib/src/orchestrator/`、`lib/src/chat/`：P1 Room/记忆/名册/LLM Orchestrator/LocalCapabilityBridge/HubChatRuntime 与 SSE 事件。
+- `lib/src/storage/schema.dart` / `hub_database.dart`：schema 已含 `hub_meta/trusted_peers/devices/topics/messages/runs/run_steps/tasks/task_events/confirmations/attachments/command_dedupe/...`。
+- `lib/src/testing/fake_hub.dart`：FakeHub/FakePeer。
+- 测试：`hub_room_test`、`hub_chat_e2e_test`、`hub_link_test`、`hub_link_session_test`、`hub_link_manager_test`、`hub_lan_link_test`、`hub_inbound_link_test`、`hub_task_policy_test`、`hub_task_store_test`、`hub_task_engine_test`、`hub_daemon_task_link_test`、`hub_attachment_store_test`、`hub_blob_service_test`、`hub_device_store_test`、`hub_cli_test`、`hub_daemon_test`、`hub_database_test`、`hub_logger_test`、`command_dedupe_test`、`fake_hub_test` 等。
+
+### 3.2 `core/chat_core`
+
+- `lib/src/hub_protocol.dart`：Hub 帧常量与构造（hello 可选 `purpose/ephKey/hubId`）、`hub_encrypted`、`RelayEnvelope`、`ensureHubProtocol`。
+
+### 3.3 `core/app_kit`
+
+- `lib/services/hub/hub_chat_controller.dart`：桌面 Hub 客户端（实现 `ChatController`）
+  - 连接：`HubProcessLauncher.ensureRunning` → SSE `/v1/events`，自动重连。
+  - 命令：`chat.*`、`task.confirm.pending/resolve`、`attachment.put/get`、`hub.devices.list`、`hub.llm.configure`（含 `keyLocked`）。
+  - SSE：`message.*`、`topic.*`、`bots.updated`、`confirm.requested/resolved`、`devices.updated`、`task.created/updated/result`。
+  - `diagnosticSnapshot()` 供 `status.json` 的 `hub` 区块。
+- `lib/services/hub/hub_process_launcher.dart`：查找 `lgroup-hub`（env `LGROUP_HUB_BINARY` → 安装目录 → 开发/发布 `dist/hub` → `hub/bin` 祖先搜索），未安装返回安装脚本引导文案。
+- `lib/services/network/network_channel_supervisor.dart`：`hubStatusProvider` 可选，`toJson()`/快照签名含 `hub`。
+- `lib/services/ctl/hub_ctl_commands.dart`：`hub.status` / `hub.peers`；`ctl_core` `kCtlDomains` 已加 `hub`。
+- 测试：`hub_chat_controller_test`、`hub_chat_confirm_test`、`hub_ctl_commands_test`、`hub_network_status_test`、`ctl_coverage_test` 等。
+
+### 3.4 `desktop`
+
+- `lib/main.dart`：读取 `hub.enabled` 传入 `LGroupApp`；注册 `buildHubCtlCommands()`。
+- `lib/app.dart` / `core/app_kit/lib/composition/app_scope.dart`：`hubEnabled` 透传。
+- `lib/screens/home_shell.dart`：Hub 模式创建 `HubChatController` + 自有 `NetworkChannelSupervisor`（传入 `hub.diagnosticSnapshot`）；跳过云端账号门禁（`_sectionRequiresAccount`）与 `_syncAccountChatConnection`；终端页用 Hub 模式监督器。
+- `lib/screens/chat_page.dart`：Hub 模式不本地重跑 `@助手`；未连接提示改「未连接主终端 / 未连接到主终端服务」。
+- `doc/cli-first.md` 已补 `hub` 域表。
+- 构建脚本：`desktop/scripts/build_hub_cli.{ps1,sh}` → `desktop/dist/hub/bin/lgroup-hub(+lib)`。
+
+## 4. 验证方式与注意点
+
+- `cd LGroup/core/hub_core && dart pub get && dart format --output=none --set-exit-if-changed . && dart analyze && dart test`（当前 109 项通过）。
+- `cd LGroup/core/chat_core && dart format --output=none --set-exit-if-changed . && dart analyze && dart test`（此前 142 项通过；新增 hub_protocol 字段已跑）。
+- `cd LGroup/core/ctl_core && dart format --output=none --set-exit-if-changed . && dart analyze && dart test`（22 项通过）。
+- `cd LGroup/core/app_kit && flutter test test/hub_chat_controller_test.dart test/hub_chat_confirm_test.dart test/hub_ctl_commands_test.dart test/hub_network_status_test.dart test/ctl_coverage_test.dart` 与 `dart analyze` 相关文件通过；桌面 `dart analyze lib/main.dart lib/app.dart lib/screens/home_shell.dart lib/screens/chat_page.dart` 通过；`chat_page_test.dart` 40 项通过（P1 时验证）。
+- 注意点：
+  1. `HubEventBus.emit` 是同步广播；监听器内不要再次 `emit`，否则 `Cannot fire new event`。daemon 的 `link.changed → devices.updated` 已用 `Future.microtask` 推迟。
+  2. 测试里 `HubDaemon(enableChat: false)` 不会注册 `chat.*` 命令；需要聊天命令的测试必须用默认 `enableChat: true`。
+  3. `HubDaemon` 默认 `enableLanDiscovery = false`（避免测试绑 UDP 多播）；`hub_cli serve` 传 `true`。
+  4. Hub 客户端 `HubChatController.uploadFile` 走回环 `attachment.put`（本机同数据目录），不是跨网分块/R2；跨网链路的 blob 分块是 `HubBlobTransferService`，两者独立。
+  5. 桌面 `home_shell` Hub 模式创建的 `NetworkChannelSupervisor` 拥有空 channels + `hubStatusProvider`；不要和 `RemoteBotAgent` 的云端监督器重复写同一个 `status.json`（Hub 模式使用 `_hubNetworkSupervisor` 优先）。
+  6. 工作区里出现过与本次无关的 `desktop/native/` 未跟踪目录和并行修改的 backup/browser 文件，提交时只 `git add` 本任务文件，不要顺手带上。
+  7. 修改 `chat_core`/`runtime_core` 后按 AGENTS 要求同步 worker 仓副本（`lg-agent-worker/tool/sync_packages.*`）；目前新 `hub_core` 尚未加入 worker 同步列表/依赖。
+
+## 5. 剩余任务（按设计稿 §11）
+
+### P2 收尾（最高优先级）
+
+1. **Worker / 分身侧 HubLink 接入（`lg-agent-worker` 独立仓）**
+   - 在 daemon（`agent/lib/src/cli.dart`、`runtime.dart`、`lan_direct_host.dart`）监听或拨入 HubLink：目前 LGroup 已有 `HubLanInboundServer`/`HubLinkSession.forPeer`，worker 需要依赖/同步 `hub_core`（或把 HubLink 客户端放到共享包）并监听 48986 `/hub-link`（或与 Hub 约定路径）。
+   - `onPeerFrame` 接 `HeadlessRuntime.handle` 执行 `bot_task`；结果/进度/确认帧按活跃 Link 回传（`bot_task_accepted/status/result`、`bot_confirm_request`）。
+   - `_finishedTasks`/`_inFlightTaskIds` 改为持久任务账本（按 `taskId`，限制条数/TTL），重连/重启重复 `bot_task` 只重放终态、不重复执行。
+   - 退役旧 `LanDirectHost` 票据门禁与 `core/app_kit/services/chat/lan_direct_coordinator.dart`（`direct_ticket` 路径不再需要）。
+   - 同步 `chat_core` 新字段（hello `purpose/ephKey/hubId`、`hub_encrypted`）到 worker `packages/chat_core`。
+2. **配对 / 信任管理入口**
+   - 安装脚本 + 云端账号/配对码会合后写入 `hub.peers.pair`（Hub 侧）与客户端 pin Hub 公钥；Hub 公钥来自 `hub.status` 的 `hubKey`/`hubKeyId`。
+   - 桌面/CLI 配对 & 撤销入口（`hub.peers.revoke/remove` 已有命令，需 UI/脚本接入）；同网二维码离线配对可选。
+3. **Desktop Hub 客户端剩余接线**
+   - `HubChatController` 的 `devices` 已接 `hub.devices.list`，但 `bots` 仍只有 Hub 本地助手；远程设备 bot 名册投影（若 UI @ 设备需要）尚未接。
+   - `latestTaskProgress`/`appTaskProgress`/`refreshAppManageTasks` 仍为占位；任务进度卡消息投影未在 Hub 层写 `messages`（`HubTaskEngine` 目前只发 `task.*` 事件，不落 progress 卡消息）。
+   - 任务多步 run / 任务群 / `remote_agent` / `controller` 本地投影（P3）。
+4. **跨网 relay 的 Hub 侧客户端尚未实现**：`HubLinkSession` 已传输无关，但还没有 `relay_attach/envelope` WebSocket 连接器把 relay 通道封装成 `HubLinkChannel`；`HubLanInboundServer` 端口/路径需与客户端约定。
+5. **Hub daemon 真实 LAN 监听 Hub 客户端方向**：目前 `HubLanInboundServer` 可复用，但 daemon 未启动面向客户端/手机的 Hub 入站监听（设计只说 daemon 分身监听 48986、Hub 主动拨入；客户端入站端口待定）。
+
+### P3
+
+- 任务群多步 run、`remote_agent` 会话续接、`controller` 编排、进度/确认卡本地落 `messages` 投影。
+- 附件消息引用替换（`HubMessage.file` 已在 `HubChatController` 生成 `hub://attachment/<id>` 与 `ChatFile`，但还缺跨端分块上传/下载的 UI 接线、R2 大文件暂存）。
+- 设备/名册本地管理 UI（审批模式、allowWriteAuto 等字段已有存储与命令）。
+- 手机端（鸿蒙 `mobile/`）改为 Hub 客户端（LAN/relay 握手）；`HubLinkSession.forHubInbound` 已具备 Hub 侧入站能力。
+
+### P4
+
+- `lg-server` 新增 `/api/hub/relay` WebSocket + 每 Hub 一个 `RelayHub` Durable Object（只转发 `relay_envelope` 不落库），Hub `RelayConnector` 客户端；
+- R2 临时加密投递（方案 A）+ `blob_put/get` ticket；
+- 可选加密备份（默认关闭，`backup_outbox`/`backup_state` 表已有）；
+- 旧 Room 消息/任务/审批/票据/`/files` 路径下线，默认切 Hub。
+
+### P5 / 其他
+
+- Host 迁移、系统推送、本地静态加密评估、客户端持久只读缓存、附件备份。
+- 剩余 §10：`lgctl hub sync [--flush]`、`lgctl hub backup ...`、更多界面文案清理（首页顶部云端灯/终端页仍读云端通道状态；Hub 模式可继续收敛）。
