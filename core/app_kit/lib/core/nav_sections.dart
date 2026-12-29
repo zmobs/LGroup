@@ -250,6 +250,7 @@ const List<NavSection> kNavSections = <NavSection>[
     outlinedIcon: Icons.folder_outlined,
     filledIcon: Icons.folder_rounded,
     group: NavSectionGroup.capability,
+    supportsCompactPane: true,
   ),
   NavSection(
     id: NavSectionId.plugins,

@@ -299,38 +299,69 @@ class ProjectCard extends StatelessWidget {
   }
 
   /// 标题下的一行：完整路径 + 最近打开时间。
+  ///
+  /// 副屏窄栏里卡片被右侧操作按钮压窄，路径与时间并排会溢出；窄卡片改成
+  /// 路径一行、时间另起一行并允许省略。
   Widget _buildPathRow(ColorScheme scheme) {
-    return Row(
-      children: [
-        Flexible(
-          child: Tooltip(
-            message: record.path,
-            child: Text(
-              record.path,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: AppTextSizes.small,
-                color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
+    final pathText = Tooltip(
+      message: record.path,
+      child: Text(
+        record.path,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: AppTextSizes.small,
+          color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
+        ),
+      ),
+    );
+    final timeText = Text(
+      '最后打开 ${formatDateTime(record.lastOpenedAt)}',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: AppTextSizes.caption,
+        color: scheme.onSurfaceVariant.withValues(alpha: 0.55),
+      ),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 240;
+        if (compact) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(children: [Expanded(child: pathText)]),
+              const SizedBox(height: AppSpacing.xxs),
+              Row(
+                children: [
+                  Icon(
+                    Icons.schedule_rounded,
+                    size: 12,
+                    color: scheme.onSurfaceVariant.withValues(alpha: 0.45),
+                  ),
+                  const SizedBox(width: AppSpacing.xxs),
+                  Expanded(child: timeText),
+                ],
               ),
+            ],
+          );
+        }
+        return Row(
+          children: [
+            Flexible(child: pathText),
+            const SizedBox(width: AppSpacing.md),
+            Icon(
+              Icons.schedule_rounded,
+              size: 12,
+              color: scheme.onSurfaceVariant.withValues(alpha: 0.45),
             ),
-          ),
-        ),
-        const SizedBox(width: AppSpacing.md),
-        Icon(
-          Icons.schedule_rounded,
-          size: 12,
-          color: scheme.onSurfaceVariant.withValues(alpha: 0.45),
-        ),
-        const SizedBox(width: AppSpacing.xxs),
-        Text(
-          '最后打开 ${formatDateTime(record.lastOpenedAt)}',
-          style: TextStyle(
-            fontSize: AppTextSizes.caption,
-            color: scheme.onSurfaceVariant.withValues(alpha: 0.55),
-          ),
-        ),
-      ],
+            const SizedBox(width: AppSpacing.xxs),
+            timeText,
+          ],
+        );
+      },
     );
   }
 

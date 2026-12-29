@@ -14,6 +14,7 @@ import 'package:lgroup_app_kit/services/chat/account_controller.dart';
 import 'package:lgroup_app_kit/services/git_status_service.dart';
 import 'package:lgroup_app_kit/services/remote_artifact_service.dart';
 import 'package:lgroup_app_kit/services/remote_version_service.dart';
+import 'package:lgroup_app_kit/widgets/pane_viewport.dart';
 import 'package:lgroup_app_kit/widgets/project_status_badges.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -310,24 +311,29 @@ void main() {
     RemoteVersionService? remoteVersionService,
     RemoteArtifactService? remoteArtifactService,
     AccountController? account,
+    Size size = const Size(1280, 900),
+    PaneRole? paneRole,
   }) async {
-    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
+    final page = ProjectsPage(
+      repository: repository,
+      gitStatusService: git,
+      isActive: isActive,
+      account: account,
+      remoteVersionService: remoteVersionService,
+      remoteArtifactService: remoteArtifactService,
+    );
     await tester.pumpWidget(
       MaterialApp(
         theme: buildAppTheme(Brightness.light),
         home: Scaffold(
-          body: ProjectsPage(
-            repository: repository,
-            gitStatusService: git,
-            isActive: isActive,
-            account: account,
-            remoteVersionService: remoteVersionService,
-            remoteArtifactService: remoteArtifactService,
-          ),
+          body: paneRole == null
+              ? page
+              : PaneViewport(paneRole: paneRole, child: page),
         ),
       ),
     );
@@ -343,6 +349,19 @@ void main() {
       ),
     );
   }
+
+  testWidgets('工程页在副屏窄栏（360/420/460）无溢出且工程可见', (tester) async {
+    await pumpPage(tester, size: const Size(360, 720), paneRole: PaneRole.side);
+    expect(find.text('工程'), findsOneWidget);
+    expect(find.text('clean'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    for (final width in <double>[420, 460]) {
+      tester.view.physicalSize = Size(width, 720);
+      await tester.pump();
+      expect(tester.takeException(), isNull, reason: '副屏宽度 $width 下出现布局异常');
+    }
+  });
 
   testWidgets('renders projects under saved groups, including empty ones', (
     tester,
