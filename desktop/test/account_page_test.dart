@@ -271,7 +271,8 @@ void main() {
     expect(find.text('邮箱'), findsOneWidget);
     expect(find.text('6 位验证码'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, '登录'), findsOneWidget);
-    expect(find.text('邀请码兑换'), findsOneWidget);
+    expect(find.text('验证码登录'), findsOneWidget);
+    expect(find.text('首次登录'), findsOneWidget);
     expect(find.textContaining('服务器：https://chat.example.com'), findsOneWidget);
   });
 
@@ -403,7 +404,7 @@ void main() {
     expect(find.text('重试领取'), findsNothing);
   });
 
-  testWidgets('兑换邀请后一次性展示认证器配置', (tester) async {
+  testWidgets('首次登录：兑换邀请后进入第 2 步扫码绑定并完成登录', (tester) async {
     final controller = buildController(buildClient());
     addTearDown(controller.dispose);
     await tester.runAsync(() => controller.load());
@@ -417,26 +418,32 @@ void main() {
     );
     await settle(tester);
 
-    await tapText(tester, '邀请码兑换');
+    await tapText(tester, '首次登录');
     final fields = find.byType(TextField);
-    // 顺序：邮箱、6 位验证码、邀请码。
+    // 「首次登录」第 1 步只有两个输入：邮箱、邀请码。
+    expect(fields, findsNWidgets(2));
     await typeInto(tester, fields.at(0), 'member@example.com');
-    await typeInto(tester, fields.at(2), 'invite-code');
-    await tapText(tester, '兑换并登录');
+    await typeInto(tester, fields.at(1), 'invite-code');
+    await tapText(tester, '下一步：兑换邀请码');
     await waitFor(tester, () => controller.terminalReady);
     await settle(tester);
 
-    expect(find.text('邀请已兑换'), findsOneWidget);
-    // 手机认证器要扫码：对话框里必须有二维码，内容与展示的 otpauth 一致。
+    expect(find.text('第 2 步 / 共 2 步 · 绑定认证器'), findsOneWidget);
+    // 手机认证器要扫码：步骤里必须有二维码，内容与展示的 otpauth 一致。
     expect(find.byType(QrImageView), findsOneWidget);
     expect(find.textContaining('otpauth://totp/'), findsOneWidget);
     expect(find.textContaining('JBSWY3DPEHPK3PXP'), findsWidgets);
     expect(find.textContaining('关闭后无法再次查看'), findsOneWidget);
     expect(find.text('复制全部'), findsOneWidget);
 
-    await tester.tap(find.text('我已保存'));
+    final finishButton = find.text('我已扫码，完成登录');
+    await tester.ensureVisible(finishButton);
     await settle(tester);
-    expect(find.text('邀请已兑换'), findsNothing);
+    await tester.tap(finishButton);
+    await settle(tester);
+    expect(find.text('第 2 步 / 共 2 步 · 绑定认证器'), findsNothing);
+    expect(find.text('邀请用户'), findsWidgets);
+    expect(find.textContaining('我的积分'), findsOneWidget);
   });
 
   testWidgets('已有 otpauth / secret 可在本机生成二维码', (tester) async {
@@ -453,6 +460,8 @@ void main() {
     );
     await settle(tester);
 
+    await tapText(tester, '首次登录');
+    await tapText(tester, '怎么绑定');
     await tapText(tester, '已有二维码');
     expect(find.text('认证器二维码'), findsOneWidget);
     expect(find.byType(QrImageView), findsNothing);
@@ -488,12 +497,13 @@ void main() {
     );
     await settle(tester);
 
-    expect(find.text('第一次用？认证器要先绑定'), findsOneWidget);
+    await tapText(tester, '首次登录');
+    expect(find.text('第 1 步 / 共 2 步 · 兑换邀请码'), findsOneWidget);
     await tapText(tester, '怎么绑定');
     expect(find.text('怎么绑定认证器'), findsOneWidget);
     expect(find.textContaining('账号没有自助注册'), findsOneWidget);
     expect(find.text('从本机记录生成二维码'), findsOneWidget);
-    expect(find.text('我有邀请码'), findsOneWidget);
+    expect(find.text('已有二维码'), findsOneWidget);
   });
 
   testWidgets('主账号可从本机 bootstrap 记录一键生成二维码', (tester) async {
@@ -519,6 +529,7 @@ void main() {
     );
     await settle(tester);
 
+    await tapText(tester, '首次登录');
     await tapText(tester, '怎么绑定');
     await tapText(tester, '从本机记录生成二维码');
 
@@ -546,6 +557,7 @@ void main() {
     );
     await settle(tester);
 
+    await tapText(tester, '首次登录');
     await tapText(tester, '怎么绑定');
     await tapText(tester, '从本机记录生成二维码');
 

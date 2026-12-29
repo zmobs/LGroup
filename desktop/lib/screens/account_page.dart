@@ -86,7 +86,8 @@ class _AccountPageState extends State<AccountPage> {
   final TextEditingController _invite = TextEditingController();
 
   bool _submitting = false;
-  bool _showInvite = false;
+  _LoginMode _mode = _LoginMode.code;
+  AccountTotpSetup? _pendingSetup;
   bool _wasSignedIn = false;
 
   @override
@@ -126,6 +127,10 @@ class _AccountPageState extends State<AccountPage> {
     final signedIn = widget.controller.signedIn;
     if (signedIn && !_wasSignedIn) {
       unawaited(widget.controller.data.loadCredits(refresh: true));
+    }
+    if (!signedIn && _wasSignedIn) {
+      _mode = _LoginMode.code;
+      _pendingSetup = null;
     }
     _wasSignedIn = signedIn;
     setState(() {});
@@ -196,13 +201,14 @@ class _AccountPageState extends State<AccountPage> {
       if (!mounted) {
         return;
       }
-      context.showAppMessage('邀请已兑换，账号已登录');
-      if (setup != null) {
-        await _showTotpSetup(setup, title: '邀请已兑换');
+      if (setup == null) {
+        context.showAppMessage('邀请已兑换，账号已登录');
+        if (widget.closeOnSignIn) {
+          widget.onClose?.call();
+        }
+        return;
       }
-      if (widget.closeOnSignIn) {
-        widget.onClose?.call();
-      }
+      setState(() => _pendingSetup = setup);
     } on AccountException catch (error) {
       if (mounted) {
         context.showAppError(error.message);
@@ -211,6 +217,17 @@ class _AccountPageState extends State<AccountPage> {
       if (mounted) {
         setState(() => _submitting = false);
       }
+    }
+  }
+
+  void _finishFirstLogin() {
+    setState(() => _pendingSetup = null);
+    if (!mounted) {
+      return;
+    }
+    context.showAppMessage('认证器已绑定，首次登录完成');
+    if (widget.closeOnSignIn) {
+      widget.onClose?.call();
     }
   }
 
@@ -615,7 +632,7 @@ class _AccountPageState extends State<AccountPage> {
                     ? const Center(child: CircularProgressIndicator())
                     : SingleChildScrollView(
                         padding: const EdgeInsets.only(right: AppSpacing.xs),
-                        child: controller.signedIn
+                        child: controller.signedIn && _pendingSetup == null
                             ? _buildSignedIn(context)
                             : _buildLogin(context),
                       ),
@@ -710,46 +727,7 @@ class _AccountPageState extends State<AccountPage> {
 
   // ---- 未登录 -------------------------------------------------------------
 
-  /// 一行紧凑提示，取代原来的整块引导卡片；点「怎么绑定」看完整说明。
-  Widget _buildBindHint(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.md,
-        AppSpacing.xs,
-        AppSpacing.sm,
-        AppSpacing.xs,
-      ),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(AppRadii.md),
-      ),
-      child: Row(
-        children: <Widget>[
-          Icon(Icons.qr_code_2, size: 16, color: scheme.primary),
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Text(
-              '第一次用？认证器要先绑定',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTextStyles.small(scheme),
-            ),
-          ),
-          TextButton(
-            onPressed: _showBindHelp,
-            style: TextButton.styleFrom(
-              visualDensity: VisualDensity.compact,
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
-            ),
-            child: const Text('怎么绑定'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  /// 绑定说明放在弹窗里：主界面只留一行入口，避免一屏塞五段说明。
+  /// 绑定说明放在弹窗里：主界面只留两个清晰入口，避免一屏塞五段说明。
   Future<void> _showBindHelp() async {
     await showDialog<void>(
       context: context,
@@ -773,7 +751,10 @@ class _AccountPageState extends State<AccountPage> {
                   title: '主账号（本机做过 bootstrap）',
                   detail: '从本机 owner-bootstrap.json 直接生成二维码',
                 ),
-                _BindStep(title: '成员（拿到邀请码）', detail: '兑换成功后一次性弹出二维码，当场扫进认证器'),
+                _BindStep(
+                  title: '成员（拿到邀请码）',
+                  detail: '在「首次登录」兑换邀请码后，当场扫二维码绑定认证器',
+                ),
                 _BindStep(title: '认证器丢了', detail: '由主账号用管理员口令重置，旧认证器立即失效'),
               ],
             ),
@@ -786,9 +767,9 @@ class _AccountPageState extends State<AccountPage> {
             TextButton(
               onPressed: () {
                 Navigator.pop(dialogContext);
-                setState(() => _showInvite = true);
+                unawaited(_showQrForExisting());
               },
-              child: const Text('我有邀请码'),
+              child: const Text('已有二维码'),
             ),
             FilledButton(
               onPressed: () {
@@ -808,8 +789,59 @@ class _AccountPageState extends State<AccountPage> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        _buildBindHint(context),
+        SegmentedButton<_LoginMode>(
+          segments: const <ButtonSegment<_LoginMode>>[
+            ButtonSegment<_LoginMode>(
+              value: _LoginMode.code,
+              label: Text('验证码登录'),
+              icon: Icon(Icons.shield_outlined, size: 16),
+            ),
+            ButtonSegment<_LoginMode>(
+              value: _LoginMode.firstTime,
+              label: Text('首次登录'),
+              icon: Icon(Icons.qr_code_2, size: 16),
+            ),
+          ],
+          selected: <_LoginMode>{_mode},
+          showSelectedIcon: false,
+          onSelectionChanged: (selection) {
+            if (_pendingSetup != null) {
+              return;
+            }
+            setState(() => _mode = selection.first);
+          },
+        ),
         const SizedBox(height: AppSpacing.md),
+        if (_pendingSetup != null)
+          _buildBindStep(context)
+        else if (_mode == _LoginMode.code)
+          _buildCodeForm(context)
+        else
+          _buildFirstTimeForm(context),
+        const SizedBox(height: AppSpacing.md),
+        Divider(height: 1, color: scheme.outlineVariant.withValues(alpha: 0.4)),
+        const SizedBox(height: AppSpacing.sm),
+        Text(
+          '服务器：${widget.serverUrl}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: AppTextStyles.captionFaint(scheme),
+        ),
+      ],
+    );
+  }
+
+  /// 情况一：之前登录过（已绑定认证器），邮箱 + 6 位验证码直接登录。
+  Widget _buildCodeForm(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Text(
+          '已绑定过认证器：输入邮箱和认证器里的 6 位验证码。',
+          style: AppTextStyles.smallFaint(scheme),
+        ),
+        const SizedBox(height: AppSpacing.sm),
         TextField(
           controller: _email,
           keyboardType: TextInputType.emailAddress,
@@ -836,65 +868,182 @@ class _AccountPageState extends State<AccountPage> {
           onPressed: _submitting ? null : _login,
           child: Text(_submitting ? '登录中…' : '登录'),
         ),
-        const SizedBox(height: AppSpacing.sm),
-        Wrap(
-          alignment: WrapAlignment.center,
-          spacing: AppSpacing.xs,
+        const SizedBox(height: AppSpacing.xs),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
           children: <Widget>[
+            Text('第一次使用？', style: AppTextStyles.captionFaint(scheme)),
             TextButton(
-              onPressed: () => setState(() => _showInvite = !_showInvite),
-              child: const Text('邀请码兑换'),
-            ),
-            TextButton(
-              onPressed: _showQrForExisting,
-              child: const Text('已有二维码'),
+              onPressed: () => setState(() => _mode = _LoginMode.firstTime),
+              child: const Text('用邀请码首次登录'),
             ),
           ],
-        ),
-        if (_showInvite) ...<Widget>[
-          const SizedBox(height: AppSpacing.sm),
-          _buildInviteForm(context),
-        ],
-        const SizedBox(height: AppSpacing.md),
-        Divider(height: 1, color: scheme.outlineVariant.withValues(alpha: 0.4)),
-        const SizedBox(height: AppSpacing.sm),
-        Text(
-          '服务器：${widget.serverUrl}',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: AppTextStyles.captionFaint(scheme),
         ),
       ],
     );
   }
 
-  /// 邀请码兑换：内联小卡片，展开时另一张自动收起。
-  Widget _buildInviteForm(BuildContext context) {
+  /// 情况二（第 1 步）：还没登录过，先用邮箱 + 邀请码兑换账号与绑定资格。
+  Widget _buildFirstTimeForm(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(AppRadii.md),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          TextField(
-            controller: _invite,
-            decoration: const InputDecoration(
-              labelText: '邀请码',
-              helperText: '由房主或已加入的用户生成，一次性使用',
-              isDense: true,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Text(
+          '第 1 步 / 共 2 步 · 兑换邀请码',
+          style: TextStyle(
+            fontSize: AppTextSizes.caption,
+            fontWeight: FontWeight.w600,
+            color: scheme.primary,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          '首次登录需要先兑换邀请码，下一步会给出认证器绑定二维码。',
+          style: AppTextStyles.smallFaint(scheme),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        TextField(
+          controller: _email,
+          keyboardType: TextInputType.emailAddress,
+          decoration: const InputDecoration(
+            labelText: '邮箱',
+            prefixIcon: Icon(Icons.alternate_email_rounded, size: 18),
+            isDense: true,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        TextField(
+          controller: _invite,
+          decoration: const InputDecoration(
+            labelText: '邀请码',
+            helperText: '由主账号或已加入的成员生成，一次性使用',
+            isDense: true,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        FilledButton(
+          onPressed: _submitting ? null : _redeem,
+          child: Text(_submitting ? '兑换中…' : '下一步：兑换邀请码'),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Wrap(
+          alignment: WrapAlignment.center,
+          children: <Widget>[
+            TextButton(onPressed: _showBindHelp, child: const Text('怎么绑定')),
+            TextButton(
+              onPressed: () => setState(() => _mode = _LoginMode.code),
+              child: const Text('已有验证码，去登录'),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  /// 情况二（第 2 步）：一次性展示认证器绑定二维码，扫码后完成首次登录。
+  Widget _buildBindStep(BuildContext context) {
+    final setup = _pendingSetup!;
+    final scheme = Theme.of(context).colorScheme;
+    final otpauth = setup.otpauth.isNotEmpty
+        ? setup.otpauth
+        : _buildOtpauthUri(setup.secret);
+    final buffer = StringBuffer()
+      ..writeln('LGroup 认证器配置（只显示一次）')
+      ..writeln('otpauth: $otpauth')
+      ..writeln('secret: ${setup.secret}');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Text(
+          '第 2 步 / 共 2 步 · 绑定认证器',
+          style: TextStyle(
+            fontSize: AppTextSizes.caption,
+            fontWeight: FontWeight.w600,
+            color: scheme.primary,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          '邀请已兑换。用认证器 App 扫下面的二维码，之后登录就用它显示的 6 位验证码。',
+          style: AppTextStyles.smallFaint(scheme),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Center(
+          child: Container(
+            padding: const EdgeInsets.all(AppSpacing.sm),
+            color: Colors.white,
+            child: QrImageView(
+              data: otpauth,
+              size: 200,
+              padding: EdgeInsets.zero,
             ),
           ),
-          const SizedBox(height: AppSpacing.sm),
-          FilledButton.tonal(
-            onPressed: _submitting ? null : _redeem,
-            child: const Text('兑换并登录'),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Text('otpauth', style: Theme.of(context).textTheme.labelSmall),
+        SelectableText(
+          otpauth,
+          style: const TextStyle(
+            fontFamily: 'monospace',
+            fontSize: AppTextSizes.caption,
           ),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Text(
+          'secret（Base32，手动输入用）',
+          style: Theme.of(context).textTheme.labelSmall,
+        ),
+        SelectableText(
+          setup.secret,
+          style: const TextStyle(
+            fontFamily: 'monospace',
+            fontSize: AppTextSizes.titleLarge,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        if (setup.recoveryCodes.isNotEmpty) ...<Widget>[
+          const SizedBox(height: AppSpacing.sm),
+          Text(
+            '恢复码（旧版本遗留，各用一次）',
+            style: Theme.of(context).textTheme.labelSmall,
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          for (final code in setup.recoveryCodes)
+            SelectableText(
+              code,
+              style: const TextStyle(
+                fontFamily: 'monospace',
+                fontSize: AppTextSizes.body,
+              ),
+            ),
         ],
-      ),
+        const SizedBox(height: AppSpacing.md),
+        Text(
+          '关闭后无法再次查看：现在就扫进认证器。丢了认证器只能让主账号重置。',
+          style: TextStyle(fontSize: AppTextSizes.caption, color: scheme.error),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: <Widget>[
+            TextButton(
+              onPressed: () async {
+                await Clipboard.setData(ClipboardData(text: buffer.toString()));
+                if (context.mounted) {
+                  context.showAppMessage('已复制认证器配置');
+                }
+              },
+              child: const Text('复制全部'),
+            ),
+            const SizedBox(width: AppSpacing.xs),
+            FilledButton(
+              onPressed: _finishFirstLogin,
+              child: const Text('我已扫码，完成登录'),
+            ),
+          ],
+        ),
+      ],
     );
   }
 
@@ -1223,6 +1372,9 @@ class _AccountPageState extends State<AccountPage> {
     );
   }
 }
+
+/// 未登录时的两种入口：已有认证器直接验证码登录，或首次登录用邀请码绑定二维码。
+enum _LoginMode { code, firstTime }
 
 /// 已登录状态下头像右侧的更多操作；退出与删号都要二次确认。
 enum _AccountMenuAction { logout, logoutAll, deleteAccount }
