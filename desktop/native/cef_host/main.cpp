@@ -30,6 +30,8 @@
 #include "include/cef_client.h"
 #include "include/cef_cookie.h"
 #include "include/cef_devtools_message_observer.h"
+#include "include/cef_display_handler.h"
+#include "include/cef_load_handler.h"
 #include "include/cef_frame.h"
 #include "include/cef_life_span_handler.h"
 #include "include/cef_parser.h"
@@ -385,6 +387,17 @@ struct Session {
   std::string title;
   std::string profileDirectory;
   std::string initialUrl;
+  std::string currentUrl;
+  std::string currentTitle;
+  bool is_loading = false;
+  bool can_go_back = false;
+  bool can_go_forward = false;
+  bool state_sent = false;
+  std::string last_sent_url;
+  std::string last_sent_title;
+  bool last_sent_loading = false;
+  bool last_sent_can_back = false;
+  bool last_sent_can_forward = false;
   HWND hwnd = nullptr;
   bool destroying = false;
   bool openReplied = false;
@@ -417,6 +430,35 @@ std::shared_ptr<Session> FindSession(const std::string& pluginId) {
     return nullptr;
   }
   return it->second;
+}
+
+void EmitBrowserState(const std::shared_ptr<Session>& session,
+                      bool force = false) {
+  if (!session) {
+    return;
+  }
+  if (!force && session->state_sent &&
+      session->currentUrl == session->last_sent_url &&
+      session->currentTitle == session->last_sent_title &&
+      session->is_loading == session->last_sent_loading &&
+      session->can_go_back == session->last_sent_can_back &&
+      session->can_go_forward == session->last_sent_can_forward) {
+    return;
+  }
+  session->state_sent = true;
+  session->last_sent_url = session->currentUrl;
+  session->last_sent_title = session->currentTitle;
+  session->last_sent_loading = session->is_loading;
+  session->last_sent_can_back = session->can_go_back;
+  session->last_sent_can_forward = session->can_go_forward;
+  CefRefPtr<CefDictionaryValue> params = CefDictionaryValue::Create();
+  params->SetString("pluginId", CefString(session->pluginId));
+  params->SetString("url", CefString(session->currentUrl));
+  params->SetString("title", CefString(session->currentTitle));
+  params->SetBool("isLoading", session->is_loading);
+  params->SetBool("canGoBack", session->can_go_back);
+  params->SetBool("canGoForward", session->can_go_forward);
+  SendEvent("browserState", params);
 }
 
 void ReplyOpenSuccess(const std::shared_ptr<Session>& session) {
@@ -774,6 +816,79 @@ class SessionLifeSpanHandler : public CefLifeSpanHandler {
   IMPLEMENT_REFCOUNTING(SessionLifeSpanHandler);
 };
 
+class SessionDisplayHandler : public CefDisplayHandler {
+ public:
+  explicit SessionDisplayHandler(std::shared_ptr<Session> session)
+      : session_(std::move(session)) {}
+
+  void OnAddressChange(CefRefPtr<CefBrowser> browser,
+                       CefRefPtr<CefFrame> frame,
+                       const CefString& url) override {
+    if (!session_ || !frame || !frame->IsMain()) {
+      return;
+    }
+    const std::string address = url.ToString();
+    if (address == "about:blank" && !session_->currentUrl.empty() &&
+        session_->currentUrl != "about:blank") {
+      return;
+    }
+    session_->currentUrl = address;
+    EmitBrowserState(session_);
+  }
+
+  void OnTitleChange(CefRefPtr<CefBrowser> browser,
+                     const CefString& title) override {
+    if (!session_) {
+      return;
+    }
+    session_->currentTitle = title.ToString();
+    EmitBrowserState(session_);
+  }
+
+ private:
+  std::shared_ptr<Session> session_;
+  IMPLEMENT_REFCOUNTING(SessionDisplayHandler);
+};
+
+class SessionLoadHandler : public CefLoadHandler {
+ public:
+  explicit SessionLoadHandler(std::shared_ptr<Session> session)
+      : session_(std::move(session)) {}
+
+  void OnLoadingStateChange(CefRefPtr<CefBrowser> browser,
+                            bool isLoading,
+                            bool canGoBack,
+                            bool canGoForward) override {
+    if (!session_) {
+      return;
+    }
+    session_->is_loading = isLoading;
+    session_->can_go_back = canGoBack;
+    session_->can_go_forward = canGoForward;
+    EmitBrowserState(session_);
+  }
+
+  void OnLoadError(CefRefPtr<CefBrowser> browser,
+                   CefRefPtr<CefFrame> frame,
+                   ErrorCode errorCode,
+                   const CefString& errorText,
+                   const CefString& failedUrl) override {
+    if (!session_ || !frame || !frame->IsMain()) {
+      return;
+    }
+    CefRefPtr<CefDictionaryValue> params = CefDictionaryValue::Create();
+    params->SetString("pluginId", CefString(session_->pluginId));
+    params->SetString("url", failedUrl);
+    params->SetInt("errorCode", static_cast<int>(errorCode));
+    params->SetString("errorText", errorText);
+    SendEvent("browserError", params);
+  }
+
+ private:
+  std::shared_ptr<Session> session_;
+  IMPLEMENT_REFCOUNTING(SessionLoadHandler);
+};
+
 class SessionClient : public CefClient {
  public:
   explicit SessionClient(std::shared_ptr<Session> session)
@@ -785,6 +900,14 @@ class SessionClient : public CefClient {
 
   CefRefPtr<CefRequestHandler> GetRequestHandler() override {
     return new SessionRequestHandler(session_->shared);
+  }
+
+  CefRefPtr<CefDisplayHandler> GetDisplayHandler() override {
+    return new SessionDisplayHandler(session_);
+  }
+
+  CefRefPtr<CefLoadHandler> GetLoadHandler() override {
+    return new SessionLoadHandler(session_);
   }
 
  private:
@@ -1357,6 +1480,9 @@ void HandleOpen(int requestId, CefRefPtr<CefDictionaryValue> params) {
   session->title = title;
   session->profileDirectory = profileDirectory;
   session->initialUrl = url;
+  session->currentUrl = url;
+  session->currentTitle = title;
+  session->is_loading = true;
   session->openRequestId = requestId;
   const std::string userAgent = GetStringParam(params, "userAgent");
   if (!userAgent.empty()) {

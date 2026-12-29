@@ -754,6 +754,45 @@ final class BrowserUrlHandler implements PluginActionHandler {
   }
 }
 
+/// `browser.state`
+///
+/// 返回当前插件浏览器会话的状态快照；尚未打开时返回 opened=false。
+final class BrowserStateHandler implements PluginActionHandler {
+  BrowserStateHandler({this.launcher});
+
+  final BrowserWindowLauncher? launcher;
+
+  @override
+  String get id => 'browser.state';
+
+  @override
+  Future<PluginActionResult> invoke(
+    PluginInvocationContext context,
+    Map<String, Object?> params,
+  ) async {
+    if (!context.hasPermission(_browserPermission)) {
+      return _permissionDenied();
+    }
+    final session = _sessionOf(launcher, context.pluginId);
+    if (session == null) {
+      return PluginActionResult(state: const BrowserSessionState().toState());
+    }
+    if (session is BrowserSessionStateSource) {
+      return PluginActionResult(
+        state: (session as BrowserSessionStateSource).state.toState(),
+      );
+    }
+    try {
+      final url = await session.currentUrl();
+      return PluginActionResult(
+        state: BrowserSessionState(opened: true, url: url ?? '').toState(),
+      );
+    } catch (error) {
+      return _operationFailure('读取浏览器状态', error);
+    }
+  }
+}
+
 /// `browser.ua`
 final class BrowserUserAgentHandler implements PluginActionHandler {
   BrowserUserAgentHandler({this.launcher});

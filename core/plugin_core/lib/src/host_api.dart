@@ -1019,6 +1019,27 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     ),
   ),
   _spec(
+    'browser.state',
+    group: 'browser',
+    summary:
+        '读取当前插件内置浏览器会话的状态快照（地址、标题、加载中、能否前进后退）；'
+        '尚未打开时 opened=false。',
+    returns: <String, String>{
+      'state.opened': '浏览器窗口是否已打开',
+      'state.url': '当前页面地址',
+      'state.title': '当前页面标题',
+      'state.isLoading': '页面是否正在加载',
+      'state.canGoBack': '当前是否可以后退',
+      'state.canGoForward': '当前是否可以前进',
+    },
+    permissions: const <String>{'component.browser'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
     'browser.ua',
     group: 'browser',
     summary: '读取或设置当前插件内置浏览器的 User-Agent。',

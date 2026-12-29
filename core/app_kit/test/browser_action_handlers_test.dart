@@ -31,9 +31,18 @@ final class _FakeLauncher implements BrowserWindowLauncher {
   }
 }
 
-final class _FakeSession implements BrowserSessionHandle {
+final class _FakeSession
+    implements BrowserSessionHandle, BrowserSessionStateSource {
   @override
   String get engine => 'WebView2';
+
+  @override
+  BrowserSessionState state = const BrowserSessionState(
+    opened: true,
+    url: 'https://example.com/',
+    title: '示例页面',
+    canGoBack: true,
+  );
 
   @override
   String get pluginId => 'com.dobuilder.demo';
@@ -515,6 +524,26 @@ void main() {
           .invoke(context, const <String, Object?>{});
       expect(url.ok, isTrue);
       expect(url.state['url'], 'https://example.com/');
+    });
+
+    test('browser.state 返回状态快照，未打开时 opened=false', () async {
+      final context = contextWith(const <String>{'component.browser'});
+      final unopened = await BrowserStateHandler(launcher: _FakeLauncher())
+          .invoke(context, const <String, Object?>{});
+      expect(unopened.ok, isTrue);
+      expect(unopened.state['opened'], isFalse);
+      expect(unopened.state['url'], '');
+
+      final session = _FakeSession();
+      final launcher = _FakeLauncher()..session = session;
+      final opened = await BrowserStateHandler(launcher: launcher)
+          .invoke(context, const <String, Object?>{});
+      expect(opened.ok, isTrue);
+      expect(opened.state['opened'], isTrue);
+      expect(opened.state['url'], 'https://example.com/');
+      expect(opened.state['title'], '示例页面');
+      expect(opened.state['canGoBack'], isTrue);
+      expect(opened.state['canGoForward'], isFalse);
     });
 
     test('browser.ua 读取并设置 User-Agent', () async {

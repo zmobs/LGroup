@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart'
+    show PluginEventBus;
 
 import 'browser_window_service.dart';
 
@@ -17,6 +19,34 @@ final class CefProbeResult {
   final bool available;
   final String version;
   final String message;
+}
+
+/// CEF 宿主推送给 Dart 的浏览器事件。
+sealed class CefBrowserEvent {
+  const CefBrowserEvent({required this.pluginId});
+
+  final String pluginId;
+}
+
+/// 页面地址、标题、加载状态或前进后退能力变化。
+final class CefBrowserStateEvent extends CefBrowserEvent {
+  const CefBrowserStateEvent({required super.pluginId, required this.state});
+
+  final BrowserSessionState state;
+}
+
+/// 主框架加载失败。
+final class CefBrowserErrorEvent extends CefBrowserEvent {
+  const CefBrowserErrorEvent({
+    required super.pluginId,
+    required this.url,
+    required this.errorCode,
+    required this.errorText,
+  });
+
+  final String url;
+  final int errorCode;
+  final String errorText;
 }
 
 /// CEF 原生桥接的 Dart 侧接口。
@@ -85,9 +115,12 @@ abstract interface class CefBrowserBridge {
   bool get networkCaptureSupported;
 }
 
-/// 可选实现的会话事件来源：原生宿主报告浏览器窗口被关闭时回调。
+/// 可选实现的会话事件来源：原生宿主报告窗口关闭与页面状态变化。
 abstract interface class CefSessionEventSource {
   set onSessionClosed(void Function(String pluginId)? listener);
+
+  /// 页面状态与加载错误事件流。
+  Stream<CefBrowserEvent> get browserEvents;
 }
 
 /// CEF 宿主进程的可执行文件解析。
@@ -130,6 +163,8 @@ abstract interface class CefHostTransport {
 
   Stream<String> get sessionClosed;
 
+  Stream<CefBrowserEvent> get browserEvents;
+
   Future<void> dispose();
 }
 
@@ -140,12 +175,17 @@ final class StdioCefHostTransport implements CefHostTransport {
   final Map<int, Completer<Object?>> _pending = <int, Completer<Object?>>{};
   final StreamController<String> _sessionClosed =
       StreamController<String>.broadcast();
+  final StreamController<CefBrowserEvent> _browserEvents =
+      StreamController<CefBrowserEvent>.broadcast();
 
   @override
   bool get isStarted => _process != null;
 
   @override
   Stream<String> get sessionClosed => _sessionClosed.stream;
+
+  @override
+  Stream<CefBrowserEvent> get browserEvents => _browserEvents.stream;
 
   @override
   Future<void> start({
@@ -187,11 +227,39 @@ final class StdioCefHostTransport implements CefHostTransport {
     }
     final event = decoded['event'];
     if (event is String) {
+      final params = decoded['params'];
+      if (params is! Map) {
+        return;
+      }
+      final pluginId = params['pluginId'];
+      if (pluginId is! String || pluginId.isEmpty) {
+        return;
+      }
       if (event == 'sessionClosed') {
-        final params = decoded['params'];
-        if (params is Map && params['pluginId'] is String) {
-          _sessionClosed.add(params['pluginId']! as String);
-        }
+        _sessionClosed.add(pluginId);
+      } else if (event == 'browserState') {
+        _browserEvents.add(
+          CefBrowserStateEvent(
+            pluginId: pluginId,
+            state: BrowserSessionState(
+              opened: true,
+              url: '${params['url'] ?? ''}',
+              title: '${params['title'] ?? ''}',
+              isLoading: params['isLoading'] == true,
+              canGoBack: params['canGoBack'] == true,
+              canGoForward: params['canGoForward'] == true,
+            ),
+          ),
+        );
+      } else if (event == 'browserError') {
+        _browserEvents.add(
+          CefBrowserErrorEvent(
+            pluginId: pluginId,
+            url: '${params['url'] ?? ''}',
+            errorCode: _asInt(params['errorCode']) ?? 0,
+            errorText: '${params['errorText'] ?? ''}',
+          ),
+        );
       }
       return;
     }
@@ -285,14 +353,24 @@ final class ProcessCefBrowserBridge
   }) : _transportFactory = transportFactory ?? (() => StdioCefHostTransport()),
        _explicitHostPath = hostExecutablePath {
     _transport = _transportFactory();
-    _transport.sessionClosed.listen(_emitSessionClosed);
+    _bindTransport();
   }
 
   final CefHostTransport Function() _transportFactory;
   final String? _explicitHostPath;
   late CefHostTransport _transport;
   String? _componentRoot;
+  final StreamController<CefBrowserEvent> _browserEvents =
+      StreamController<CefBrowserEvent>.broadcast();
   void Function(String pluginId)? _onSessionClosed;
+
+  void _bindTransport() {
+    _transport.sessionClosed.listen(_emitSessionClosed);
+    _transport.browserEvents.listen(_browserEvents.add);
+  }
+
+  @override
+  Stream<CefBrowserEvent> get browserEvents => _browserEvents.stream;
 
   @override
   set onSessionClosed(void Function(String pluginId)? listener) {
@@ -324,7 +402,7 @@ final class ProcessCefBrowserBridge
     } catch (error) {
       // 重新创建传输，避免残留半启动状态。
       _transport = _transportFactory();
-      _transport.sessionClosed.listen(_emitSessionClosed);
+      _bindTransport();
       rethrow;
     }
   }
@@ -869,35 +947,95 @@ final class BrowserCefLaunch {
 
 /// 基于 CEF 原生桥接的窗口启动器：实现与系统 WebView 相同的 [BrowserWindowLauncher]。
 final class CefBrowserWindowLauncher implements BrowserWindowLauncher {
-  CefBrowserWindowLauncher({required this.bridge}) {
+  CefBrowserWindowLauncher({required this.bridge, PluginEventBus? events})
+    : _events = events ?? PluginEventBus.instance {
     final Object source = bridge;
     if (source is CefSessionEventSource) {
       source.onSessionClosed = _handleSessionClosed;
+      source.browserEvents.listen(_handleBrowserEvent);
     }
   }
 
   final CefBrowserBridge bridge;
+  final PluginEventBus _events;
   final Map<String, _CefBrowserSession> _sessions =
       <String, _CefBrowserSession>{};
 
   void _handleSessionClosed(String pluginId) {
-    _sessions.remove(pluginId);
+    final removed = _sessions.remove(pluginId);
+    if (removed == null) {
+      return;
+    }
+    removed.applyState(removed.state.copyWith(opened: false, isLoading: false));
+    _publishClosed(pluginId);
+  }
+
+  void _handleBrowserEvent(CefBrowserEvent event) {
+    if (event is CefBrowserStateEvent) {
+      _sessions[event.pluginId]?.applyState(event.state);
+      _events.publish(
+        PluginEventBus.browserSessionSourceId,
+        name: 'state',
+        channel: event.pluginId,
+        payload: <String, Object?>{
+          'pluginId': event.pluginId,
+          ...event.state.toEventPayload(),
+        },
+      );
+      return;
+    }
+    if (event is CefBrowserErrorEvent) {
+      _events.publish(
+        PluginEventBus.browserSessionSourceId,
+        name: 'error',
+        channel: event.pluginId,
+        payload: <String, Object?>{
+          'pluginId': event.pluginId,
+          'url': event.url,
+          'errorCode': event.errorCode,
+          'errorText': event.errorText,
+        },
+      );
+    }
+  }
+
+  void _publishClosed(String pluginId) {
+    _events.publish(
+      PluginEventBus.browserSessionSourceId,
+      name: 'closed',
+      channel: pluginId,
+      payload: <String, Object?>{'pluginId': pluginId, 'opened': false},
+    );
   }
 
   @override
   Future<void> open(BrowserSessionSpec spec) async {
-    await bridge.open(
-      pluginId: spec.pluginId,
-      url: spec.url,
-      title: spec.title,
-      profileDirectory: spec.profileDirectory,
-      userAgent: spec.userAgent,
-      initialCookies: spec.initialCookies,
-    );
-    _sessions[spec.pluginId] = _CefBrowserSession(
+    final session = _CefBrowserSession(
       pluginId: spec.pluginId,
       bridge: bridge,
+      initialState: BrowserSessionState(
+        opened: true,
+        url: spec.url.toString(),
+        title: spec.title,
+        isLoading: true,
+      ),
     );
+    _sessions[spec.pluginId] = session;
+    try {
+      await bridge.open(
+        pluginId: spec.pluginId,
+        url: spec.url,
+        title: spec.title,
+        profileDirectory: spec.profileDirectory,
+        userAgent: spec.userAgent,
+        initialCookies: spec.initialCookies,
+      );
+    } catch (_) {
+      if (identical(_sessions[spec.pluginId], session)) {
+        _sessions.remove(spec.pluginId);
+      }
+      rethrow;
+    }
   }
 
   @override
@@ -905,22 +1043,40 @@ final class CefBrowserWindowLauncher implements BrowserWindowLauncher {
 
   @override
   Future<bool> close(String pluginId) async {
-    if (!_sessions.containsKey(pluginId)) {
+    final session = _sessions[pluginId];
+    if (session == null) {
       return false;
     }
     await bridge.close(pluginId);
-    _sessions.remove(pluginId);
+    if (identical(_sessions[pluginId], session)) {
+      _sessions.remove(pluginId);
+    }
+    session.applyState(session.state.copyWith(opened: false, isLoading: false));
+    _publishClosed(pluginId);
     return true;
   }
 }
 
-final class _CefBrowserSession implements BrowserSessionHandle {
-  _CefBrowserSession({required this.pluginId, required this.bridge});
+final class _CefBrowserSession
+    implements BrowserSessionHandle, BrowserSessionStateSource {
+  _CefBrowserSession({
+    required this.pluginId,
+    required this.bridge,
+    BrowserSessionState? initialState,
+  }) : _state = initialState ?? const BrowserSessionState(opened: true);
 
   @override
   final String pluginId;
 
   final CefBrowserBridge bridge;
+  BrowserSessionState _state;
+
+  @override
+  BrowserSessionState get state => _state;
+
+  void applyState(BrowserSessionState next) {
+    _state = next;
+  }
 
   @override
   String get engine => 'CEF';

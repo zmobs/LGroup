@@ -14,5 +14,5 @@ Copy-Item "$env:LOCALAPPDATA\Temp\deveco\cef-sdk\extract\cef_binary_158.0.3+g8c2
 ```
 
 - 基线：CEF `158.0.3+g8c29be2+chromium-158.0.8127.18`（Windows x64 minimal）
-- sha256：`868b940f3641337f7744041b62c5a2cf27993a3c64cc095b6ff03e44d0e60c04`
-- 大小：1033728 字节
+- sha256：`c01c592746a1e3a0c6109efb44343185abd1f3cf42c631593502d9413eafb907`
+- 大小：1039872 字节

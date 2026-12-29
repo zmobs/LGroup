@@ -192,6 +192,8 @@ final class _FakeCefHostTransport implements CefHostTransport {
   final List<MethodCall> calls = <MethodCall>[];
   final StreamController<String> _sessionClosed =
       StreamController<String>.broadcast();
+  final StreamController<CefBrowserEvent> _browserEvents =
+      StreamController<CefBrowserEvent>.broadcast();
   bool started = false;
 
   @override
@@ -200,8 +202,50 @@ final class _FakeCefHostTransport implements CefHostTransport {
   @override
   Stream<String> get sessionClosed => _sessionClosed.stream;
 
+  @override
+  Stream<CefBrowserEvent> get browserEvents => _browserEvents.stream;
+
   void emitSessionClosed(String pluginId) {
     _sessionClosed.add(pluginId);
+  }
+
+  void emitBrowserState(
+    String pluginId, {
+    required String url,
+    String title = '',
+    bool isLoading = false,
+    bool canGoBack = false,
+    bool canGoForward = false,
+  }) {
+    _browserEvents.add(
+      CefBrowserStateEvent(
+        pluginId: pluginId,
+        state: BrowserSessionState(
+          opened: true,
+          url: url,
+          title: title,
+          isLoading: isLoading,
+          canGoBack: canGoBack,
+          canGoForward: canGoForward,
+        ),
+      ),
+    );
+  }
+
+  void emitBrowserError(
+    String pluginId, {
+    required String url,
+    required String errorText,
+    int errorCode = -3,
+  }) {
+    _browserEvents.add(
+      CefBrowserErrorEvent(
+        pluginId: pluginId,
+        url: url,
+        errorCode: errorCode,
+        errorText: errorText,
+      ),
+    );
   }
 
   @override
@@ -740,7 +784,16 @@ void main() {
       '--component-root=${temp.path}',
     ]);
 
-    final launcher = CefBrowserWindowLauncher(bridge: bridge);
+    final bus = PluginEventBus();
+    final launchEvents = <PluginEvent>[];
+    final subscription = bus.subscribe(
+      pluginId: 'com.dobuilder.demo',
+      sourceId: PluginEventBus.browserSessionSourceId,
+      channel: 'com.dobuilder.demo',
+    )!;
+    subscription.events.listen(launchEvents.add);
+    addTearDown(subscription.cancel);
+    final launcher = CefBrowserWindowLauncher(bridge: bridge, events: bus);
     await launcher.open(
       BrowserSessionSpec(
         pluginId: 'com.dobuilder.demo',
@@ -770,6 +823,33 @@ void main() {
     final session = launcher.sessionOf('com.dobuilder.demo');
     expect(session, isNotNull);
     expect(session!.engine, 'CEF');
+
+    transport.emitBrowserState(
+      'com.dobuilder.demo',
+      url: 'https://example.com/after',
+      title: '新标题',
+      isLoading: false,
+      canGoBack: true,
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(
+      (launcher.sessionOf('com.dobuilder.demo')! as BrowserSessionStateSource)
+          .state
+          .url,
+      'https://example.com/after',
+    );
+    expect(launchEvents.single.name, 'state');
+    expect(launchEvents.single.payload['url'], 'https://example.com/after');
+    expect(launchEvents.single.payload['canGoBack'], isTrue);
+    transport.emitBrowserError(
+      'com.dobuilder.demo',
+      url: 'https://example.com/bad',
+      errorText: 'ERR_FAILED',
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(launchEvents.last.name, 'error');
+    expect(launchEvents.last.payload['errorText'], 'ERR_FAILED');
+
     final eval = await session.evaluateScript('({answer: 42})');
     expect(eval, <String, Object?>{'answer': 42});
     expect(await session.currentUrl(), 'https://example.com/page');

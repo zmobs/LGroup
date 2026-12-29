@@ -184,6 +184,70 @@ final class BrowserSessionSpec {
   final BrowserRuntimeStatus runtime;
 }
 
+/// 浏览器会话的当前状态快照，供插件 API 查询与事件推送复用。
+final class BrowserSessionState {
+  const BrowserSessionState({
+    this.opened = false,
+    this.url = '',
+    this.title = '',
+    this.isLoading = false,
+    this.canGoBack = false,
+    this.canGoForward = false,
+  });
+
+  final bool opened;
+  final String url;
+  final String title;
+  final bool isLoading;
+  final bool canGoBack;
+  final bool canGoForward;
+
+  BrowserSessionState copyWith({
+    bool? opened,
+    String? url,
+    String? title,
+    bool? isLoading,
+    bool? canGoBack,
+    bool? canGoForward,
+  }) {
+    return BrowserSessionState(
+      opened: opened ?? this.opened,
+      url: url ?? this.url,
+      title: title ?? this.title,
+      isLoading: isLoading ?? this.isLoading,
+      canGoBack: canGoBack ?? this.canGoBack,
+      canGoForward: canGoForward ?? this.canGoForward,
+    );
+  }
+
+  Map<String, Object?> toState() {
+    return <String, Object?>{
+      'opened': opened,
+      'url': url,
+      'title': title,
+      'isLoading': isLoading,
+      'canGoBack': canGoBack,
+      'canGoForward': canGoForward,
+    };
+  }
+
+  Map<String, Object?> toEventPayload() {
+    return <String, Object?>{
+      'opened': opened,
+      'url': url,
+      'title': title,
+      'isLoading': isLoading,
+      'canGoBack': canGoBack,
+      'canGoForward': canGoForward,
+    };
+  }
+}
+
+/// 可选实现：会话能直接提供当前状态快照。
+abstract interface class BrowserSessionStateSource {
+  BrowserSessionState get state;
+}
+
 /// 内置浏览器窗口的界面实现。
 ///
 /// 服务层只依赖该接口；具体窗口由界面层注册，避免 services 反向依赖 widgets。
