@@ -34,8 +34,7 @@ class HubLinkSession {
     required HubHandshake handshake,
     required this.transport,
   }) : _channel = channel,
-       _handshake = handshake,
-       deviceId = handshake.deviceId;
+       _handshake = handshake;
 
   /// Hub 侧会话：信任根来自本地 `trusted_peers` 的 pin（未配对/已撤销直接拒绝）。
   factory HubLinkSession.forHub({
@@ -66,6 +65,36 @@ class HubLinkSession {
         hubPublicKey: identity.signingPublicKeyBase64,
         peerPublicKey: peer.publicKey,
         peerKeyId: peer.keyId,
+        purpose: purpose,
+        clock: clock,
+        clockSkew: clockSkew,
+        random: random,
+      ),
+    );
+  }
+
+  /// Hub 侧入站会话：连接来自手机/客户端等，peerId 在 peer hello 到达后
+  /// 通过 [peerLookup]（本地 trusted_peers pin）动态校验。
+  factory HubLinkSession.forHubInbound({
+    required HubLinkChannel channel,
+    required HubIdentityKeys identity,
+    required String hubId,
+    required HubTrustedPeer? Function(String peerId) peerLookup,
+    HubLinkTransport transport = HubLinkTransport.lan,
+    String purpose = 'lan',
+    DateTime Function()? clock,
+    Duration clockSkew = const Duration(minutes: 5),
+    Random? random,
+  }) {
+    return HubLinkSession(
+      channel: channel,
+      transport: transport,
+      handshake: HubHandshake(
+        role: HubHandshakeRole.hub,
+        identity: identity,
+        hubId: hubId,
+        hubPublicKey: identity.signingPublicKeyBase64,
+        peerLookup: peerLookup,
         purpose: purpose,
         clock: clock,
         clockSkew: clockSkew,
@@ -110,8 +139,8 @@ class HubLinkSession {
   final HubLinkChannel _channel;
   final HubHandshake _handshake;
 
-  /// 对端设备 id（Hub 侧为配对设备，Peer 侧为本机设备 id）。
-  final String deviceId;
+  /// 对端设备 id（Hub 侧为配对设备，入站会话在握手完成后解析；Peer 侧为本机设备 id）。
+  String get deviceId => _handshake.deviceId;
 
   /// 本条链路传输：`lan` / `relay`。
   final HubLinkTransport transport;

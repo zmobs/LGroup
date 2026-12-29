@@ -104,6 +104,20 @@ class HubLinkManager implements HubTaskLinkPort {
     return true;
   }
 
+  /// 握手完成后按会话解析出的 `deviceId` 登记（Hub 入站客户端连接用）。
+  Future<bool> attachReadySession(HubLinkSession session) async {
+    final ready = await session.ready;
+    if (_closed || !ready || session.state != HubLinkState.ready) {
+      return false;
+    }
+    final peerId = session.deviceId.trim();
+    if (peerId.isEmpty) {
+      await session.close();
+      return false;
+    }
+    return attachSession(peerId, session);
+  }
+
   /// 移除某条链路（不主动关闭会话或按 [closeSession] 关闭）。
   Future<bool> removeLink(String peerId, HubLinkTransport transport) async {
     final session = _links[peerId.trim()]?[transport];

@@ -6,6 +6,7 @@ import 'package:cryptography/cryptography.dart';
 import 'package:lgroup_chat_core/lgroup_chat_core.dart';
 
 import 'hub_keys.dart';
+import 'hub_peer_store.dart';
 
 /// 握手角色：Hub 主动发送 hello，Peer 应答。
 enum HubHandshakeRole { hub, peer }
@@ -27,25 +28,31 @@ class HubHandshake {
     required this.role,
     required this.identity,
     required this.hubId,
-    required this.deviceId,
-    required this.hubPublicKey,
-    required this.peerPublicKey,
+    String deviceId = '',
+    String hubPublicKey = '',
+    String peerPublicKey = '',
+    this.peerLookup,
     this.purpose = 'lan',
     this.peerKeyId = '',
     this.profile = const <String, dynamic>{},
     DateTime Function()? clock,
     this.clockSkew = const Duration(minutes: 5),
     Random? random,
-  }) : _clock = clock ?? DateTime.now,
+  }) : hubPublicKey = hubPublicKey.trim(),
+       _deviceId = deviceId.trim(),
+       _peerPublicKey = peerPublicKey.trim(),
+       _clock = clock ?? DateTime.now,
        _random = random ?? Random.secure() {
-    if (role == HubHandshakeRole.peer && hubPublicKey.trim().isEmpty) {
+    if (role == HubHandshakeRole.peer && this.hubPublicKey.isEmpty) {
       throw ArgumentError.value(
         hubPublicKey,
         'hubPublicKey',
         'Peer 必须 pin 住 Hub 公钥',
       );
     }
-    if (role == HubHandshakeRole.hub && peerPublicKey.trim().isEmpty) {
+    if (role == HubHandshakeRole.hub &&
+        peerLookup == null &&
+        _peerPublicKey.isEmpty) {
       throw ArgumentError.value(
         peerPublicKey,
         'peerPublicKey',
@@ -57,11 +64,17 @@ class HubHandshake {
   final HubHandshakeRole role;
   final HubIdentityKeys identity;
   final String hubId;
-  final String deviceId;
+  String _deviceId;
+
+  /// 对端设备 id（Hub 动态入站场景在收到 peer hello 后解析）。
+  String get deviceId => _deviceId;
 
   /// 对端 pin 住的签名公钥（base64 Ed25519）。
   final String hubPublicKey;
-  final String peerPublicKey;
+  String _peerPublicKey;
+
+  /// Hub 侧动态 pin 查找（接受客户端/手机入站连接时按 peer hello 的 deviceId 查 pin）。
+  final HubTrustedPeer? Function(String peerId)? peerLookup;
   final String purpose;
   final String peerKeyId;
   final Map<String, dynamic> profile;
@@ -194,12 +207,6 @@ class HubHandshake {
       );
     }
     final incomingDeviceId = frame['deviceId'] as String;
-    if (incomingDeviceId != deviceId) {
-      throw const HubProtocolException(
-        HubErrorCode.untrustedPeer,
-        'peer hello 的 deviceId 与预期不符',
-      );
-    }
     final keyId = frame['keyId'];
     if (keyId is! String || keyId.isEmpty) {
       throw const HubProtocolException(
@@ -207,18 +214,49 @@ class HubHandshake {
         'peer hello 缺少 keyId',
       );
     }
-    if (peerKeyId.isNotEmpty && keyId != peerKeyId) {
-      throw const HubProtocolException(
-        HubErrorCode.untrustedPeer,
-        'peer hello 的 keyId 与 pin 不一致',
-      );
-    }
     final deviceKey = frame['deviceKey'] as String;
-    if (deviceKey != peerPublicKey) {
-      throw const HubProtocolException(
-        HubErrorCode.untrustedPeer,
-        'peer 公钥与本地 pin 不一致',
-      );
+    final lookup = peerLookup;
+    if (lookup != null) {
+      final pinned = lookup(incomingDeviceId);
+      if (pinned == null || pinned.revoked) {
+        throw const HubProtocolException(
+          HubErrorCode.untrustedPeer,
+          '未配对的设备或已撤销信任，拒绝握手',
+        );
+      }
+      if (pinned.publicKey != deviceKey) {
+        throw const HubProtocolException(
+          HubErrorCode.untrustedPeer,
+          'peer 公钥与本地 pin 不一致',
+        );
+      }
+      if (pinned.keyId.isNotEmpty && keyId != pinned.keyId) {
+        throw const HubProtocolException(
+          HubErrorCode.untrustedPeer,
+          'peer hello 的 keyId 与 pin 不一致',
+        );
+      }
+      _deviceId = incomingDeviceId;
+      _peerPublicKey = deviceKey;
+    } else {
+      if (incomingDeviceId != _deviceId) {
+        throw const HubProtocolException(
+          HubErrorCode.untrustedPeer,
+          'peer hello 的 deviceId 与预期不符',
+        );
+      }
+      if (peerKeyId.isNotEmpty && keyId != peerKeyId) {
+        throw const HubProtocolException(
+          HubErrorCode.untrustedPeer,
+          'peer hello 的 keyId 与 pin 不一致',
+        );
+      }
+      if (deviceKey != _peerPublicKey) {
+        throw const HubProtocolException(
+          HubErrorCode.untrustedPeer,
+          'peer 公钥与本地 pin 不一致',
+        );
+      }
     }
     final nonceD = frame['nonceD'];
     if (nonceD is! String || nonceD.isEmpty) {
@@ -264,7 +302,7 @@ class HubHandshake {
     final ok = await HubIdentityKeys.verifyString(
       _transcript,
       sig,
-      peerPublicKey,
+      _peerPublicKey,
     );
     if (!ok) {
       throw const HubProtocolException(HubErrorCode.authFailed, 'peer 签名校验失败');
