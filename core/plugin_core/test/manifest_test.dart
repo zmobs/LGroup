@@ -217,6 +217,53 @@ void main() {
       expect(result.value!.runtimePath, 'main.js');
     });
 
+    test('requiresComponents 声明可选组件前置依赖并校验非法项', () {
+      final valid = mottoManifest()
+        ..['requiresComponents'] = <Object?>['cef', 'ffmpeg'];
+      final ok = parsePluginManifest(valid);
+      expect(ok.hasErrors, isFalse);
+      expect(ok.value!.requiresComponents, <String>['cef', 'ffmpeg']);
+      expect(ok.value!.toJson()['requiresComponents'], <String>[
+        'cef',
+        'ffmpeg',
+      ]);
+
+      final defaulted = parsePluginManifest(mottoManifest());
+      expect(defaulted.value!.requiresComponents, isEmpty);
+      expect(
+        defaulted.value!.toJson().containsKey('requiresComponents'),
+        false,
+      );
+
+      final notList = mottoManifest()..['requiresComponents'] = 'cef';
+      expect(parsePluginManifest(notList).hasErrors, isTrue);
+
+      final invalid = mottoManifest()
+        ..['requiresComponents'] = <Object?>['Bad Id', 3];
+      final result = parsePluginManifest(invalid);
+      expect(result.hasErrors, isTrue);
+      expect(
+        result.issues.where(
+          (issue) => issue.path.contains('requiresComponents'),
+        ),
+        hasLength(2),
+      );
+
+      final duplicate = mottoManifest()
+        ..['requiresComponents'] = <Object?>['cef', ' cef '];
+      final warned = parsePluginManifest(duplicate);
+      expect(warned.hasErrors, isFalse);
+      expect(warned.value!.requiresComponents, <String>['cef']);
+      expect(
+        warned.issues.any(
+          (issue) =>
+              issue.path.contains('requiresComponents') &&
+              issue.severity == PluginIssueSeverity.warning,
+        ),
+        isTrue,
+      );
+    });
+
     test('provides 校验：必须是可提供动作且有同名 actions 实现', () {
       final base = <String, Object?>{
         'schemaVersion': 1,

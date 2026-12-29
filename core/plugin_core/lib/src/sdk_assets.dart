@@ -197,6 +197,10 @@ Map<String, Object?> buildManifestSchema() {
         ),
         description: '本插件作为能力提供者实现的宿主动作；同名动作必须在 actions 里实现，不能同时出现在 uses',
       ),
+      'requiresComponents': _arraySchema(
+        _stringSchema(pattern: r'^[a-z][a-z0-9_-]*$', maxLength: 64),
+        description: '插件运行前依赖的可选系统组件 id（如 cef）；缺少组件或当前平台无制品时插件不可用，宿主会提示先安装组件',
+      ),
       'permissions': _arraySchema(
         _stringSchema(values: kPluginPermissions.toList()..sort()),
       ),

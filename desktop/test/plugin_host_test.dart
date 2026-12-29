@@ -52,6 +52,84 @@ void main() {
     expect(failures.single.reason, contains('manifest.json'));
   });
 
+  test('requiresComponents 前置组件缺失时插件不可用且不作为能力提供者', () async {
+    final data = await Directory.systemTemp.createTemp(
+      'dobuilder_component_dep_',
+    );
+    addTearDown(() async {
+      if (await data.exists()) {
+        await data.delete(recursive: true);
+      }
+    });
+    final pluginId = 'com.example.browserplugin';
+    final dir = Directory(p.join(data.path, 'plugins', pluginId, '1.0.0'))
+      ..createSync(recursive: true);
+    File(p.join(dir.path, 'manifest.json')).writeAsStringSync(
+      jsonEncode(<String, Object?>{
+        'schemaVersion': 1,
+        'apiVersion': 1,
+        'id': pluginId,
+        'name': '内置浏览器插件',
+        'version': '1.0.0',
+        'kind': 'capability',
+        'uses': <String>['motto.load'],
+        'requiresComponents': <String>['cef'],
+        'runtime': <String, Object?>{'entry': 'main.js'},
+        'actions': <String>['browser.open'],
+        'provides': <String>['browser.open'],
+      }),
+    );
+    File(p.join(dir.path, 'main.js')).writeAsStringSync('function run(){}');
+    File(p.join(data.path, 'plugins', 'installed.json')).writeAsStringSync(
+      jsonEncode(<String, Object?>{
+        'schemaVersion': 1,
+        'plugins': <String, Object?>{
+          pluginId: <String, Object?>{'version': '1.0.0', 'enabled': true},
+        },
+      }),
+    );
+
+    Future<List<PluginHostEntry>> load(Set<String> installedComponents) {
+      return PluginHost.load(
+        dataDirectory: data,
+        registry: PluginUiActionRegistry.instance,
+        role: PluginRole.primary,
+        platformId: 'windows',
+        appVersion: '1.2.0',
+        installedComponents: installedComponents,
+      );
+    }
+
+    final missingEntries = await load(const <String>{});
+    final missing = missingEntries.firstWhere(
+      (entry) => entry.manifest.id == pluginId,
+    );
+    expect(missing.enabled, isTrue);
+    expect(missing.usable, isFalse);
+    expect(missing.missingComponents, <String>['cef']);
+    expect(missing.disabledReason, contains('cef'));
+    expect(
+      PluginCapabilityProviderRegistry(entries: () => missingEntries)
+          .providersFor('browser.open'),
+      isEmpty,
+    );
+
+    final readyEntries = await load(const <String>{'cef'});
+    final ready = readyEntries.firstWhere(
+      (entry) => entry.manifest.id == pluginId,
+    );
+    expect(ready.usable, isTrue);
+    expect(ready.missingComponents, isEmpty);
+    expect(ready.disabledReason, isEmpty);
+    expect(
+      PluginCapabilityProviderRegistry(entries: () => readyEntries)
+          .providersFor('browser.open')
+          .single
+          .pluginId,
+      pluginId,
+    );
+  });
+
   test('座右铭已改为市场分发，未安装时不在插件目录', () async {
     final entries = await PluginHost.load(
       dataDirectory: Directory.systemTemp,

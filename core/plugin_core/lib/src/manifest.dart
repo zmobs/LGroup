@@ -160,6 +160,7 @@ final class PluginManifest {
     required this.version,
     required this.uses,
     this.provides = const <String>[],
+    this.requiresComponents = const <String>[],
     this.kind = PluginKind.ui,
     this.render = PluginUiRender.declarative,
     this.uiPath,
@@ -254,6 +255,11 @@ final class PluginManifest {
   /// 有同名实现，且不能同时出现在 [uses]。
   final List<String> provides;
 
+  /// 插件运行前依赖的可选系统组件 id（应用目录中 `surfaces: [component]` 的条目，
+  /// 例如 `cef` / `ffmpeg`）。宿主在组件未安装或当前平台没有制品时把插件视为
+  /// 不可用，并提示先安装对应组件；provider 发现也会跳过这些插件。
+  final List<String> requiresComponents;
+
   final String description;
   final String? iconPath;
   final PluginVersion? minAppVersion;
@@ -299,6 +305,8 @@ final class PluginManifest {
         'runtime': <String, Object?>{'entry': runtimePath},
       if (scriptActions.isNotEmpty) 'actions': scriptActions,
       if (provides.isNotEmpty) 'provides': provides,
+      if (requiresComponents.isNotEmpty)
+        'requiresComponents': requiresComponents,
       'ui': uiPath,
       if (cleanupPath != null) 'cleanup': cleanupPath,
       'uses': uses,
@@ -516,6 +524,7 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
   final networkHosts = _parseNetworkHosts(map, issues, permissions);
 
   final uses = _parseUses(map, issues);
+  final requiresComponents = _parseRequiresComponents(map, issues);
 
   final native = _parseNative(map, issues, permissions);
 
@@ -613,6 +622,7 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
       'cleanup',
       'uses',
       'provides',
+      'requiresComponents',
       'dashboard',
       'fileOpeners',
       'vision',
@@ -649,6 +659,7 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
       cleanupPath: cleanupPath,
       uses: uses,
       provides: provides,
+      requiresComponents: requiresComponents,
       kind: kind,
       render: render,
       permissions: permissions,
@@ -797,6 +808,50 @@ List<String> _parseUses(Map<String, Object?> map, List<PluginIssue> issues) {
     result.add(id);
   }
   return result;
+}
+
+final RegExp _requiredComponentIdPattern = RegExp(r'^[a-z][a-z0-9_-]*$');
+
+List<String> _parseRequiresComponents(
+  Map<String, Object?> map,
+  List<PluginIssue> issues,
+) {
+  final raw = map['requiresComponents'];
+  if (raw == null) {
+    return const <String>[];
+  }
+  const root = 'manifest.requiresComponents';
+  final list = asJsonList(raw);
+  if (list == null) {
+    issues.add(const PluginIssue(root, 'requiresComponents 必须是数组'));
+    return const <String>[];
+  }
+  final result = <String>[];
+  for (var index = 0; index < list.length; index++) {
+    final value = list[index];
+    final path = indexPath(root, index);
+    if (value is! String) {
+      issues.add(PluginIssue(path, '前置组件 id 必须是字符串'));
+      continue;
+    }
+    final id = value.trim();
+    if (!_requiredComponentIdPattern.hasMatch(id)) {
+      issues.add(PluginIssue(path, '前置组件 id「$value」不合法（如 cef）'));
+      continue;
+    }
+    if (result.contains(id)) {
+      issues.add(
+        PluginIssue(
+          path,
+          '前置组件「$id」重复声明',
+          severity: PluginIssueSeverity.warning,
+        ),
+      );
+      continue;
+    }
+    result.add(id);
+  }
+  return List<String>.unmodifiable(result);
 }
 
 List<String> _parseProvides(

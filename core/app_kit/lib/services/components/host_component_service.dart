@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:lgroup_app_core/app_core.dart';
 import 'package:path/path.dart' as p;
 
+import '../plugins/plugin_catalog_service.dart';
+
 /// 一个可选系统组件的当前状态。
 ///
 /// 「组件」就是不可启动的便携应用：定义、下载、sha256 校验、解包与去重都由
@@ -117,18 +119,36 @@ final class HostComponentService {
   Future<InstallState> install(
     AppDefinition definition, {
     AppInstallProgress? onProgress,
-  }) {
+  }) async {
     if (!definition.isComponent) {
       throw PortableAppInstallException(
         '${definition.key} 不是组件定义（缺少 surfaces: [component]）',
       );
     }
-    return installer.install(
+    final state = await installer.install(
       definition,
       platform: platform,
       arch: arch,
       onProgress: onProgress,
     );
+    await _reloadPlugins();
+    return state;
+  }
+
+  Future<void> _reloadPlugins() async {
+    try {
+      await PluginCatalogService.instance.reload();
+    } catch (_) {
+      // 插件目录尚未初始化或加载失败时不影响组件安装结果。
+    }
+  }
+
+  List<String> _dependentPlugins(String componentId) {
+    return <String>[
+      for (final entry in PluginCatalogService.instance.entries)
+        if (entry.manifest.requiresComponents.contains(componentId))
+          entry.manifest.id,
+    ];
   }
 
   /// 卸载组件。
@@ -140,8 +160,14 @@ final class HostComponentService {
     AppRegistry? registry,
     Iterable<AppDefinition> others = const <AppDefinition>[],
     bool force = false,
-  }) {
-    return installer.uninstall(
+  }) async {
+    final dependentPlugins = _dependentPlugins(definition.id);
+    if (dependentPlugins.isNotEmpty && !force) {
+      throw PortableAppInstallException(
+        '${definition.key} 仍被插件 ${dependentPlugins.join('、')} 依赖，已拒绝卸载',
+      );
+    }
+    final removed = await installer.uninstall(
       definition.id,
       definition.version,
       registry:
@@ -162,5 +188,9 @@ final class HostComponentService {
           ),
       force: force,
     );
+    if (removed) {
+      await _reloadPlugins();
+    }
+    return removed;
   }
 }

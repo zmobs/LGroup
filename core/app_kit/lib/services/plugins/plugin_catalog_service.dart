@@ -2,8 +2,10 @@ import 'dart:io';
 
 import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
 
 import '../../core/app_logger.dart';
+import '../apps/app_catalog_store.dart';
 import '../file_open_registry.dart';
 
 import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
@@ -112,6 +114,7 @@ final class PluginCatalogService extends ChangeNotifier {
         dataDirectory: directory,
         registry: registry,
         failures: failures,
+        installedComponents: _installedComponentIds(),
       );
     } catch (error, stackTrace) {
       AppLogger.instance.error(
@@ -170,6 +173,44 @@ final class PluginCatalogService extends ChangeNotifier {
     }
     await PluginInstallService(directory).setEnabled(id, enabled);
     await reload();
+  }
+
+  /// 当前本机已安装且入口文件齐全的可选组件 id 集合。
+  ///
+  /// 与 [HostComponentStatus.installed] 同口径：定义是组件、当前平台有制品、
+  /// 有安装记录且入口文件存在；用于判定插件的 `requiresComponents` 前置依赖。
+  Set<String> _installedComponentIds() {
+    final store = AppCatalogRegistry.current;
+    if (store == null) {
+      return const <String>{};
+    }
+    final result = <String>{};
+    for (final definition in store.definitions) {
+      if (!definition.isComponent) {
+        continue;
+      }
+      final artifact = definition.artifactFor(
+        store.hostPlatform,
+        store.hostArch,
+      );
+      if (artifact == null) {
+        continue;
+      }
+      final state = store.portableInstaller.readState(
+        definition.id,
+        definition.version,
+      );
+      if (state == null) {
+        continue;
+      }
+      final relative = artifact.executable.trim();
+      if (relative.isNotEmpty &&
+          !File(p.join(state.installDir, relative)).existsSync()) {
+        continue;
+      }
+      result.add(definition.id);
+    }
+    return result;
   }
 
   void _ensureHost() {
