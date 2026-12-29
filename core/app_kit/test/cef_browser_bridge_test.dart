@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -183,6 +184,86 @@ final class _FakeCefBridge implements CefBrowserBridge {
 
   @override
   bool get networkCaptureSupported => true;
+}
+
+final class _FakeCefHostTransport implements CefHostTransport {
+  final List<String> startedExecutables = <String>[];
+  final List<List<String>> startedArguments = <List<String>>[];
+  final List<MethodCall> calls = <MethodCall>[];
+  final StreamController<String> _sessionClosed =
+      StreamController<String>.broadcast();
+  bool started = false;
+
+  @override
+  bool get isStarted => started;
+
+  @override
+  Stream<String> get sessionClosed => _sessionClosed.stream;
+
+  void emitSessionClosed(String pluginId) {
+    _sessionClosed.add(pluginId);
+  }
+
+  @override
+  Future<void> start({
+    required String executable,
+    required List<String> arguments,
+  }) async {
+    started = true;
+    startedExecutables.add(executable);
+    startedArguments.add(arguments);
+  }
+
+  @override
+  Future<Object?> send(String method, Map<String, Object?> params) async {
+    calls.add(MethodCall(method, params));
+    switch (method) {
+      case 'probe':
+        return <String, Object?>{
+          'available': true,
+          'version': '158.0.3',
+          'message': 'CEF 宿主进程就绪',
+        };
+      case 'evaluateScript':
+        return <String, Object?>{'answer': 42};
+      case 'currentUrl':
+        return 'https://example.com/page';
+      case 'getCookies':
+        return <Object?>[
+          <String, Object?>{
+            'name': 'sid',
+            'value': 'abc',
+            'domain': 'example.com',
+            'path': '/',
+          },
+        ];
+      case 'captureRect':
+        return base64Encode(<int>[1, 2, 3]);
+      case 'networkEntries':
+        return <Object?>[
+          <String, Object?>{
+            'url': 'https://example.com/api',
+            'method': 'post',
+            'headers': <String, Object?>{'accept': 'application/json'},
+            'requestBody': '{"a":1}',
+            'statusCode': 200,
+            'responseBody': '',
+            'timestampMs': 123,
+            'source': 'windowsRequest',
+          },
+        ];
+      case 'setCookie':
+      case 'deleteCookie':
+      case 'clearCookies':
+        return true;
+    }
+    return null;
+  }
+
+  @override
+  Future<void> dispose() async {
+    started = false;
+  }
 }
 
 final class _SystemLauncher implements BrowserWindowLauncher {
@@ -637,5 +718,109 @@ void main() {
     expect(result.state['engine'], 'WebView2');
     expect(systemLauncher.opened, hasLength(1));
     expect(bridge.openCalls, isEmpty);
+  });
+
+  test('ProcessCefBrowserBridge 走宿主进程协议并处理会话事件', () async {
+    final temp = Directory.systemTemp.createTempSync('process_cef_test_');
+    addTearDown(() {
+      if (temp.existsSync()) {
+        temp.deleteSync(recursive: true);
+      }
+    });
+    final transport = _FakeCefHostTransport();
+    final bridge = ProcessCefBrowserBridge(
+      transportFactory: () => transport,
+      hostExecutablePath: '/fake/lgroup_cef_host.exe',
+    );
+    final probe = await bridge.probe(componentRoot: temp.path);
+    expect(probe.available, isTrue);
+    expect(probe.version, '158.0.3');
+    expect(transport.startedExecutables.single, '/fake/lgroup_cef_host.exe');
+    expect(transport.startedArguments.single, <String>[
+      '--component-root=${temp.path}',
+    ]);
+
+    final launcher = CefBrowserWindowLauncher(bridge: bridge);
+    await launcher.open(
+      BrowserSessionSpec(
+        pluginId: 'com.dobuilder.demo',
+        url: Uri.parse('https://example.com/page'),
+        title: '示例',
+        profileDirectory: '/tmp/profile',
+        runtime: const BrowserRuntimeStatus(
+          available: true,
+          platform: 'windows',
+          engine: 'CEF',
+          version: '158.0.3',
+          message: '',
+        ),
+        userAgent: 'CustomUA/1.0',
+        initialCookies: const <BrowserCookie>[
+          BrowserCookie(name: 'sid', value: 'abc'),
+        ],
+      ),
+    );
+    final openCall = transport.calls.firstWhere((c) => c.method == 'open');
+    final openArgs = (openCall.arguments as Map).cast<String, Object?>();
+    expect(openArgs['pluginId'], 'com.dobuilder.demo');
+    expect(openArgs['url'], 'https://example.com/page');
+    expect(openArgs['userAgent'], 'CustomUA/1.0');
+    expect((openArgs['initialCookies']! as List).single, isA<Map>());
+
+    final session = launcher.sessionOf('com.dobuilder.demo');
+    expect(session, isNotNull);
+    expect(session!.engine, 'CEF');
+    final eval = await session.evaluateScript('({answer: 42})');
+    expect(eval, <String, Object?>{'answer': 42});
+    expect(await session.currentUrl(), 'https://example.com/page');
+    await session.setUserAgent('NewUA');
+    expect(
+      transport.calls
+          .lastWhere((c) => c.method == 'setUserAgent')
+          .arguments
+          .toString(),
+      contains('NewUA'),
+    );
+    final cookies = await session.getCookies(
+      Uri.parse('https://example.com/page'),
+    );
+    expect(cookies.single.name, 'sid');
+    expect(
+      await session.setCookie(
+        url: Uri.parse('https://example.com/page'),
+        name: 'theme',
+        value: 'dark',
+      ),
+      isTrue,
+    );
+    final shot = await session.captureRect(
+      const BrowserRect(x: 1, y: 2, width: 3, height: 4),
+    );
+    expect(shot?.bytes, <int>[1, 2, 3]);
+    final entries = await session.networkEntries();
+    expect(entries.single.url, 'https://example.com/api');
+    expect(entries.single.source, 'windowsRequest');
+    expect(session.networkCaptureSupported, isTrue);
+
+    // 宿主上报窗口被用户关闭时，启动器清理本地会话。
+    transport.emitSessionClosed('com.dobuilder.demo');
+    await Future<void>.delayed(Duration.zero);
+    expect(launcher.sessionOf('com.dobuilder.demo'), isNull);
+    expect(await launcher.close('com.dobuilder.demo'), isFalse);
+  });
+
+  test('ProcessCefBrowserBridge 缺少宿主程序时回退为不可用', () async {
+    final temp = Directory.systemTemp.createTempSync('process_cef_missing_');
+    addTearDown(() {
+      if (temp.existsSync()) {
+        temp.deleteSync(recursive: true);
+      }
+    });
+    final transport = _FakeCefHostTransport();
+    final bridge = ProcessCefBrowserBridge(transportFactory: () => transport);
+    final probe = await bridge.probe(componentRoot: temp.path);
+    expect(probe.available, isFalse);
+    expect(probe.message, contains('lgroup_cef_host'));
+    expect(transport.started, isFalse);
   });
 }

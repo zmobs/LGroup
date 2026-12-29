@@ -55,7 +55,7 @@ Future<void> _bootstrap(List<String> args) async {
   );
   AppLifecycleTracker.instance.attach();
   BrowserWindowLaunch.launcher = InAppBrowserWindowLauncher();
-  final cefBridge = MethodChannelCefBrowserBridge();
+  final cefBridge = ProcessCefBrowserBridge();
   BrowserCefLaunch.bridge = cefBridge;
   BrowserCefLaunch.launcher = CefBrowserWindowLauncher(bridge: cefBridge);
   BrowserProviderChoice.chooser = InAppBrowserProviderChooser();

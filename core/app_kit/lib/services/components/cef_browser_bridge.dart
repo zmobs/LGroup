@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -82,6 +83,456 @@ abstract interface class CefBrowserBridge {
   Future<void> clearNetworkEntries(String pluginId);
 
   bool get networkCaptureSupported;
+}
+
+/// 可选实现的会话事件来源：原生宿主报告浏览器窗口被关闭时回调。
+abstract interface class CefSessionEventSource {
+  set onSessionClosed(void Function(String pluginId)? listener);
+}
+
+/// CEF 宿主进程的可执行文件解析。
+///
+/// 优先级：显式环境变量 `LGROUP_CEF_HOST` → 组件目录 `Release/`（与 libcef.dll 同目录，
+/// 保证 CEF 子进程按 exe 目录加载运行时）→ 组件根目录 → 当前应用可执行文件同目录。
+String? resolveCefHostExecutable(String componentRoot) {
+  final override = Platform.environment['LGROUP_CEF_HOST'];
+  if (override != null &&
+      override.trim().isNotEmpty &&
+      File(override.trim()).existsSync()) {
+    return override.trim();
+  }
+  final name = Platform.isWindows ? 'lgroup_cef_host.exe' : 'lgroup_cef_host';
+  final sep = Platform.pathSeparator;
+  final candidates = <String>[
+    [componentRoot, 'Release', name].join(sep),
+    [componentRoot, name].join(sep),
+  ];
+  final exeDir = File(Platform.resolvedExecutable).parent.path;
+  candidates.add([exeDir, name].join(sep));
+  for (final candidate in candidates) {
+    if (File(candidate).existsSync()) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+/// CEF 宿主进程的通信传输（默认实现为 stdio 行协议，测试可注入内存实现）。
+abstract interface class CefHostTransport {
+  bool get isStarted;
+
+  Future<void> start({
+    required String executable,
+    required List<String> arguments,
+  });
+
+  Future<Object?> send(String method, Map<String, Object?> params);
+
+  Stream<String> get sessionClosed;
+
+  Future<void> dispose();
+}
+
+/// stdio 行协议：一行一条 JSON-RPC 请求/响应，宿主另会推送 `sessionClosed` 事件。
+final class StdioCefHostTransport implements CefHostTransport {
+  Process? _process;
+  int _nextId = 1;
+  final Map<int, Completer<Object?>> _pending = <int, Completer<Object?>>{};
+  final StreamController<String> _sessionClosed =
+      StreamController<String>.broadcast();
+
+  @override
+  bool get isStarted => _process != null;
+
+  @override
+  Stream<String> get sessionClosed => _sessionClosed.stream;
+
+  @override
+  Future<void> start({
+    required String executable,
+    required List<String> arguments,
+  }) async {
+    if (_process != null) {
+      return;
+    }
+    final process = await Process.start(
+      executable,
+      arguments,
+      workingDirectory: File(executable).parent.path,
+    );
+    _process = process;
+    process.stderr
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .listen((_) {}, onError: (_) {});
+    process.stdout
+        .transform(utf8.decoder)
+        .transform(const LineSplitter())
+        .listen(_handleLine, onError: (_) {});
+    unawaited(process.exitCode.then(_handleExit));
+  }
+
+  void _handleLine(String line) {
+    if (line.trim().isEmpty) {
+      return;
+    }
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(line);
+    } catch (_) {
+      return;
+    }
+    if (decoded is! Map) {
+      return;
+    }
+    final event = decoded['event'];
+    if (event is String) {
+      if (event == 'sessionClosed') {
+        final params = decoded['params'];
+        if (params is Map && params['pluginId'] is String) {
+          _sessionClosed.add(params['pluginId']! as String);
+        }
+      }
+      return;
+    }
+    final id = _asInt(decoded['id']);
+    if (id == null) {
+      return;
+    }
+    final completer = _pending.remove(id);
+    if (completer == null) {
+      return;
+    }
+    final error = decoded['error'];
+    if (error is Map) {
+      final message = '${error['message'] ?? 'CEF 宿主调用失败'}';
+      completer.completeError(StateError(message));
+      return;
+    }
+    completer.complete(decoded['result']);
+  }
+
+  void _handleExit(int code, [Object? _]) {
+    _process = null;
+    final pending = Map<int, Completer<Object?>>.from(_pending);
+    _pending.clear();
+    for (final completer in pending.values) {
+      if (!completer.isCompleted) {
+        completer.completeError(StateError('CEF 宿主进程已退出（$code）'));
+      }
+    }
+  }
+
+  @override
+  Future<Object?> send(String method, Map<String, Object?> params) {
+    final process = _process;
+    if (process == null) {
+      return Future<Object?>.error(StateError('CEF 宿主进程尚未启动'));
+    }
+    final id = _nextId++;
+    final completer = Completer<Object?>();
+    _pending[id] = completer;
+    process.stdin.writeln(
+      jsonEncode(<String, Object?>{
+        'id': id,
+        'method': method,
+        'params': params,
+      }),
+    );
+    return completer.future.timeout(
+      const Duration(seconds: 60),
+      onTimeout: () {
+        _pending.remove(id);
+        throw StateError('CEF 宿主调用超时：$method');
+      },
+    );
+  }
+
+  @override
+  Future<void> dispose() async {
+    final process = _process;
+    _process = null;
+    if (process != null) {
+      try {
+        await process.stdin.close();
+      } catch (_) {}
+      try {
+        await process.exitCode.timeout(const Duration(seconds: 5));
+      } on Object {
+        process.kill();
+      }
+    }
+    final pending = Map<int, Completer<Object?>>.from(_pending);
+    _pending.clear();
+    for (final completer in pending.values) {
+      if (!completer.isCompleted) {
+        completer.completeError(StateError('CEF 宿主进程已关闭'));
+      }
+    }
+    _handleExit(-1);
+  }
+}
+
+/// 通过可执行宿主进程（`lgroup_cef_host`）驱动 CEF 内核的桥接实现。
+///
+/// 宿主进程惰性启动：首次 `probe` 或操作时按组件根目录解析宿主 exe 并拉起，
+/// 之后所有调用走 stdio JSON-RPC；宿主上报窗口关闭时触发 [onSessionClosed]。
+final class ProcessCefBrowserBridge
+    implements CefBrowserBridge, CefSessionEventSource {
+  ProcessCefBrowserBridge({
+    CefHostTransport Function()? transportFactory,
+    String? hostExecutablePath,
+  }) : _transportFactory = transportFactory ?? (() => StdioCefHostTransport()),
+       _explicitHostPath = hostExecutablePath {
+    _transport = _transportFactory();
+    _transport.sessionClosed.listen(_emitSessionClosed);
+  }
+
+  final CefHostTransport Function() _transportFactory;
+  final String? _explicitHostPath;
+  late CefHostTransport _transport;
+  String? _componentRoot;
+  void Function(String pluginId)? _onSessionClosed;
+
+  @override
+  set onSessionClosed(void Function(String pluginId)? listener) {
+    _onSessionClosed = listener;
+  }
+
+  void _emitSessionClosed(String pluginId) {
+    _onSessionClosed?.call(pluginId);
+  }
+
+  Future<void> _ensureStarted(String? componentRoot) async {
+    if (_transport.isStarted) {
+      return;
+    }
+    final root = componentRoot ?? _componentRoot;
+    if (root == null || root.trim().isEmpty) {
+      throw StateError('缺少 CEF 组件根目录，无法启动宿主进程');
+    }
+    _componentRoot = root;
+    final executable = _explicitHostPath ?? resolveCefHostExecutable(root);
+    if (executable == null) {
+      throw StateError('未找到 CEF 宿主程序 lgroup_cef_host（需放在 CEF 组件 Release 目录）');
+    }
+    try {
+      await _transport.start(
+        executable: executable,
+        arguments: <String>['--component-root=$root'],
+      );
+    } catch (error) {
+      // 重新创建传输，避免残留半启动状态。
+      _transport = _transportFactory();
+      _transport.sessionClosed.listen(_emitSessionClosed);
+      rethrow;
+    }
+  }
+
+  Future<Object?> _send(
+    String pluginId,
+    String method,
+    Map<String, Object?> params,
+  ) async {
+    await _ensureStarted(null);
+    return _transport.send(method, <String, Object?>{
+      'pluginId': pluginId,
+      ...params,
+    });
+  }
+
+  @override
+  Future<CefProbeResult> probe({required String componentRoot}) async {
+    try {
+      await _ensureStarted(componentRoot);
+      final raw = await _transport.send('probe', <String, Object?>{
+        'componentRoot': componentRoot,
+      });
+      if (raw is! Map) {
+        return const CefProbeResult(
+          available: false,
+          message: 'CEF 宿主进程未返回探测结果',
+        );
+      }
+      return CefProbeResult(
+        available: raw['available'] == true,
+        version: '${raw['version'] ?? ''}',
+        message: '${raw['message'] ?? ''}',
+      );
+    } on Object catch (error) {
+      return CefProbeResult(
+        available: false,
+        message: error is StateError ? error.message : 'CEF 宿主进程不可用：$error',
+      );
+    }
+  }
+
+  @override
+  Future<void> open({
+    required String pluginId,
+    required Uri url,
+    required String title,
+    required String profileDirectory,
+    String? userAgent,
+    required List<BrowserCookie> initialCookies,
+  }) async {
+    await _send(pluginId, 'open', <String, Object?>{
+      'url': url.toString(),
+      'title': title,
+      'profileDirectory': profileDirectory,
+      if (userAgent != null && userAgent.isNotEmpty) 'userAgent': userAgent,
+      'initialCookies': <Object?>[
+        for (final cookie in initialCookies) cookie.toState(),
+      ],
+    });
+  }
+
+  @override
+  Future<void> close(String pluginId) async {
+    await _send(pluginId, 'close', const <String, Object?>{});
+  }
+
+  @override
+  Future<Object?> evaluateScript(String pluginId, String source) {
+    return _send(pluginId, 'evaluateScript', <String, Object?>{
+      'source': source,
+    });
+  }
+
+  @override
+  Future<String?> currentUrl(String pluginId) async {
+    final raw = await _send(pluginId, 'currentUrl', const <String, Object?>{});
+    return raw is String ? raw : null;
+  }
+
+  @override
+  Future<void> navigate(String pluginId, Uri url) async {
+    await _send(pluginId, 'navigate', <String, Object?>{'url': url.toString()});
+  }
+
+  @override
+  Future<void> goBack(String pluginId) async {
+    await _send(pluginId, 'goBack', const <String, Object?>{});
+  }
+
+  @override
+  Future<void> goForward(String pluginId) async {
+    await _send(pluginId, 'goForward', const <String, Object?>{});
+  }
+
+  @override
+  Future<void> reload(String pluginId) async {
+    await _send(pluginId, 'reload', const <String, Object?>{});
+  }
+
+  @override
+  Future<String?> getUserAgent(String pluginId) async {
+    final raw = await _send(
+      pluginId,
+      'getUserAgent',
+      const <String, Object?>{},
+    );
+    return raw is String ? raw : null;
+  }
+
+  @override
+  Future<void> setUserAgent(String pluginId, String userAgent) async {
+    await _send(pluginId, 'setUserAgent', <String, Object?>{
+      'userAgent': userAgent,
+    });
+  }
+
+  @override
+  Future<List<BrowserCookie>> getCookies(String pluginId, Uri url) async {
+    final raw = await _send(pluginId, 'getCookies', <String, Object?>{
+      'url': url.toString(),
+    });
+    return parseBrowserCookies(raw);
+  }
+
+  @override
+  Future<bool> setCookie(
+    String pluginId, {
+    required Uri url,
+    required String name,
+    required String value,
+    String path = '/',
+    String? domain,
+  }) async {
+    final raw = await _send(pluginId, 'setCookie', <String, Object?>{
+      'url': url.toString(),
+      'name': name,
+      'value': value,
+      'path': path,
+      if (domain != null && domain.isNotEmpty) 'domain': domain,
+    });
+    return raw == true;
+  }
+
+  @override
+  Future<bool> deleteCookie(
+    String pluginId, {
+    required Uri url,
+    required String name,
+    String path = '/',
+    String? domain,
+  }) async {
+    final raw = await _send(pluginId, 'deleteCookie', <String, Object?>{
+      'url': url.toString(),
+      'name': name,
+      'path': path,
+      if (domain != null && domain.isNotEmpty) 'domain': domain,
+    });
+    return raw == true;
+  }
+
+  @override
+  Future<bool> clearCookies(String pluginId, Uri url) async {
+    final raw = await _send(pluginId, 'clearCookies', <String, Object?>{
+      'url': url.toString(),
+    });
+    return raw == true;
+  }
+
+  @override
+  Future<BrowserScreenshot?> captureRect(
+    String pluginId,
+    BrowserRect rect,
+  ) async {
+    final raw = await _send(pluginId, 'captureRect', <String, Object?>{
+      'rect': rect.toState(),
+    });
+    return decodeBrowserScreenshot(raw is String ? raw : null);
+  }
+
+  @override
+  Future<BrowserScreenshot?> captureElement(
+    String pluginId,
+    String selector,
+  ) async {
+    final raw = await _send(pluginId, 'captureElement', <String, Object?>{
+      'selector': selector,
+    });
+    return decodeBrowserScreenshot(raw is String ? raw : null);
+  }
+
+  @override
+  Future<List<BrowserNetworkEntry>> networkEntries(String pluginId) async {
+    final raw = await _send(
+      pluginId,
+      'networkEntries',
+      const <String, Object?>{},
+    );
+    return parseBrowserNetworkEntries(raw);
+  }
+
+  @override
+  Future<void> clearNetworkEntries(String pluginId) async {
+    await _send(pluginId, 'clearNetworkEntries', const <String, Object?>{});
+  }
+
+  @override
+  bool get networkCaptureSupported => Platform.isWindows;
 }
 
 /// 通过平台通道调用原生 CEF 桥接的默认实现。
@@ -217,30 +668,7 @@ final class MethodChannelCefBrowserBridge implements CefBrowserBridge {
       'getCookies',
       <String, Object?>{'pluginId': pluginId, 'url': url.toString()},
     );
-    if (raw is! List) {
-      return const <BrowserCookie>[];
-    }
-    final cookies = <BrowserCookie>[];
-    for (final item in raw) {
-      if (item is! Map) {
-        continue;
-      }
-      final name = '${item['name'] ?? ''}';
-      if (name.isEmpty) {
-        continue;
-      }
-      final domain = item['domain'];
-      final path = item['path'];
-      cookies.add(
-        BrowserCookie(
-          name: name,
-          value: '${item['value'] ?? ''}',
-          domain: domain is String && domain.isNotEmpty ? domain : null,
-          path: path is String && path.isNotEmpty ? path : null,
-        ),
-      );
-    }
-    return cookies;
+    return parseBrowserCookies(raw);
   }
 
   @override
@@ -326,37 +754,7 @@ final class MethodChannelCefBrowserBridge implements CefBrowserBridge {
       'networkEntries',
       <String, Object?>{'pluginId': pluginId},
     );
-    if (raw is! List) {
-      return const <BrowserNetworkEntry>[];
-    }
-    final entries = <BrowserNetworkEntry>[];
-    for (final item in raw) {
-      if (item is! Map) {
-        continue;
-      }
-      final headers = <String, String>{};
-      final rawHeaders = item['headers'];
-      if (rawHeaders is Map) {
-        rawHeaders.forEach((key, value) {
-          headers['$key'] = '$value';
-        });
-      }
-      entries.add(
-        BrowserNetworkEntry(
-          url: '${item['url'] ?? ''}',
-          method: '${item['method'] ?? 'GET'}'.toUpperCase(),
-          headers: headers,
-          isForMainFrame: item['isForMainFrame'] == true,
-          isRedirect: item['isRedirect'] == true,
-          timestampMs: _asInt(item['timestampMs']) ?? 0,
-          requestBody: '${item['requestBody'] ?? ''}',
-          statusCode: _asInt(item['statusCode']) ?? 0,
-          responseBody: '${item['responseBody'] ?? ''}',
-          source: '${item['source'] ?? ''}',
-        ),
-      );
-    }
-    return entries;
+    return parseBrowserNetworkEntries(raw);
   }
 
   @override
@@ -369,18 +767,82 @@ final class MethodChannelCefBrowserBridge implements CefBrowserBridge {
   @override
   bool get networkCaptureSupported => Platform.isWindows || Platform.isMacOS;
 
-  BrowserScreenshot? _decodeScreenshot(String? base64Data) {
-    if (base64Data == null || base64Data.isEmpty) {
-      return null;
+  BrowserScreenshot? _decodeScreenshot(String? base64Data) =>
+      decodeBrowserScreenshot(base64Data);
+}
+
+List<BrowserCookie> parseBrowserCookies(Object? raw) {
+  if (raw is! List) {
+    return const <BrowserCookie>[];
+  }
+  final cookies = <BrowserCookie>[];
+  for (final item in raw) {
+    if (item is! Map) {
+      continue;
     }
-    try {
-      return BrowserScreenshot(
-        bytes: base64Decode(base64Data),
-        mimeType: 'image/png',
-      );
-    } catch (_) {
-      return null;
+    final name = '${item['name'] ?? ''}';
+    if (name.isEmpty) {
+      continue;
     }
+    final domain = item['domain'];
+    final path = item['path'];
+    cookies.add(
+      BrowserCookie(
+        name: name,
+        value: '${item['value'] ?? ''}',
+        domain: domain is String && domain.isNotEmpty ? domain : null,
+        path: path is String && path.isNotEmpty ? path : null,
+      ),
+    );
+  }
+  return cookies;
+}
+
+List<BrowserNetworkEntry> parseBrowserNetworkEntries(Object? raw) {
+  if (raw is! List) {
+    return const <BrowserNetworkEntry>[];
+  }
+  final entries = <BrowserNetworkEntry>[];
+  for (final item in raw) {
+    if (item is! Map) {
+      continue;
+    }
+    final headers = <String, String>{};
+    final rawHeaders = item['headers'];
+    if (rawHeaders is Map) {
+      rawHeaders.forEach((key, value) {
+        headers['$key'] = '$value';
+      });
+    }
+    entries.add(
+      BrowserNetworkEntry(
+        url: '${item['url'] ?? ''}',
+        method: '${item['method'] ?? 'GET'}'.toUpperCase(),
+        headers: headers,
+        isForMainFrame: item['isForMainFrame'] == true,
+        isRedirect: item['isRedirect'] == true,
+        timestampMs: _asInt(item['timestampMs']) ?? 0,
+        requestBody: '${item['requestBody'] ?? ''}',
+        statusCode: _asInt(item['statusCode']) ?? 0,
+        responseBody: '${item['responseBody'] ?? ''}',
+        source: '${item['source'] ?? ''}',
+      ),
+    );
+  }
+  return entries;
+}
+
+BrowserScreenshot? decodeBrowserScreenshot(String? base64Data) {
+  if (base64Data == null || base64Data.isEmpty) {
+    return null;
+  }
+  try {
+    return BrowserScreenshot(
+      bytes: base64Decode(base64Data),
+      mimeType: 'image/png',
+    );
+  } catch (_) {
+    return null;
   }
 }
 
@@ -407,11 +869,20 @@ final class BrowserCefLaunch {
 
 /// 基于 CEF 原生桥接的窗口启动器：实现与系统 WebView 相同的 [BrowserWindowLauncher]。
 final class CefBrowserWindowLauncher implements BrowserWindowLauncher {
-  CefBrowserWindowLauncher({required this.bridge});
+  CefBrowserWindowLauncher({required this.bridge}) {
+    final Object source = bridge;
+    if (source is CefSessionEventSource) {
+      source.onSessionClosed = _handleSessionClosed;
+    }
+  }
 
   final CefBrowserBridge bridge;
   final Map<String, _CefBrowserSession> _sessions =
       <String, _CefBrowserSession>{};
+
+  void _handleSessionClosed(String pluginId) {
+    _sessions.remove(pluginId);
+  }
 
   @override
   Future<void> open(BrowserSessionSpec spec) async {
