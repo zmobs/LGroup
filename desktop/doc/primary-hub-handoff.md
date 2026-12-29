@@ -26,7 +26,7 @@
    - `HubChatController`：消息/历史/主题/机器人名册（本地助手 + 远程设备投影）/设备名册/LLM 配置同步、`@助手` 由 Hub 编排、附件上传下载、写确认卡补弹与响应、任务派发/取消/结果回调、任务进度卡投影（`latestTaskProgress` / `appTaskProgress` / `refreshAppManageTasks`）、配对终端管理（`hubStatus`/`hubPublicKey`、`listHubPeers` / `pairHubPeer` / `revokeHubPeer` / `removeHubPeer`）、诊断快照；
   - `HubProcessLauncher`：Hub 未运行时自动查找并拉起 `lgroup-hub serve`；
   - `NetworkChannelSupervisor` 支持 `hubStatusProvider`，`<数据目录>/network/status.json` 含 `hub` 区块；
-   - `lgctl hub status` / `lgctl hub peers` / `lgctl hub pair` / `lgctl hub revoke` / `lgctl hub remove`。
+   - `lgctl hub status` / `hub.peers` / `hub.pair` / `hub.revoke` / `hub.remove` / `hub.devices` / `hub.device.upsert` / `hub.device.remove`。
 
 未完成的大块见 §5。
 
@@ -102,7 +102,7 @@ aadcb85 feat(主终端中心化): Hub 未运行时自动拉起并修正 Hub 模�
   - `diagnosticSnapshot()` 供 `status.json` 的 `hub` 区块。
 - `lib/services/hub/hub_process_launcher.dart`：查找 `lgroup-hub`（env `LGROUP_HUB_BINARY` → 安装目录 → 开发/发布 `dist/hub` → `hub/bin` 祖先搜索），未安装返回安装脚本引导文案。
 - `lib/services/network/network_channel_supervisor.dart`：`hubStatusProvider` 可选，`toJson()`/快照签名含 `hub`。
-- `lib/services/ctl/hub_ctl_commands.dart`：`hub.status` / `hub.peers` / `hub.pair` / `hub.revoke` / `hub.remove`；`ctl_core` `kCtlDomains` 已加 `hub`。
+- `lib/services/ctl/hub_ctl_commands.dart`：`hub.status` / `hub.peers` / `hub.pair` / `hub.revoke` / `hub.remove` / `hub.devices` / `hub.device.upsert` / `hub.device.remove`；`ctl_core` `kCtlDomains` 已加 `hub`。
 - 测试：`hub_chat_controller_test`、`hub_chat_confirm_test`、`hub_ctl_commands_test`、`hub_network_status_test`、`ctl_coverage_test` 等。
 
 ### 3.4 `desktop`

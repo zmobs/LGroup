@@ -165,5 +165,45 @@ void main() {
       hasLength(1),
       reason: 'dev_1 仍保留 revoked 记录',
     );
+
+    // 设备名册：写入（--yes）、列表、删除（--yes --force）。
+    await expectLater(
+      run('hub.device.upsert', args: <String, Object?>{'terminalId': 'dev_3'}),
+      throwsA(isA<CtlException>()),
+    );
+    final upserted = await run(
+      'hub.device.upsert',
+      args: <String, Object?>{
+        'terminalId': 'dev_3',
+        'name': '书房分身',
+        'platform': 'linux',
+        'capabilities': <String>['diary.list', 'reminder.create'],
+        'writeCapabilities': <String>['reminder.create'],
+        'approvalMode': 'auto',
+        'allowWriteAuto': true,
+      },
+      confirmed: true,
+    );
+    final device = upserted['device'] as Map<String, Object?>;
+    expect(device['terminalId'], 'dev_3');
+    expect(device['name'], '书房分身');
+    expect(device['approvalMode'], 'auto');
+    expect(device['allowWriteAuto'], isTrue);
+    expect(device['capabilities'], contains('reminder.create'));
+
+    final devices = await run('hub.devices');
+    expect(devices['devices'] as List, hasLength(1));
+    final listed = (devices['devices'] as List).single as Map<String, Object?>;
+    expect(listed['terminalId'], 'dev_3');
+    expect(listed['online'], isFalse);
+
+    final removedDevice = await run(
+      'hub.device.remove',
+      args: <String, Object?>{'botId': device['botId']},
+      confirmed: true,
+      force: true,
+    );
+    expect(removedDevice['removed'], isTrue);
+    expect((await run('hub.devices'))['devices'] as List, isEmpty);
   });
 }
