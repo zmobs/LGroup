@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:lgroup_app_kit/core/app_confirm.dart';
 import 'package:lgroup_app_kit/core/app_feedback.dart';
+import 'package:lgroup_app_kit/core/app_logger.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/core/formatters.dart';
 import 'package:lgroup_app_kit/core/vault_state.dart';
@@ -84,7 +85,13 @@ class _VaultCliAccessDialogState extends State<VaultCliAccessDialog> {
       if (error != null && mounted) {
         context.showAppError(error);
       }
-    } on Object catch (error) {
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'VaultCli',
+        '保存 CLI 访问开关失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (mounted) {
         context.showAppError('保存开关失败：$error');
       }
@@ -119,11 +126,23 @@ class _VaultCliAccessDialogState extends State<VaultCliAccessDialog> {
         return;
       }
       await _showIssued(issued, file);
-    } on VaultCliKeypassException catch (error) {
+    } on VaultCliKeypassException catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'VaultCli',
+        '生成 keypass 失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (mounted) {
         context.showAppError(error.message);
       }
-    } on Object catch (error) {
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'VaultCli',
+        '生成 keypass 异常',
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (mounted) {
         context.showAppError('生成 keypass 失败：$error');
       }

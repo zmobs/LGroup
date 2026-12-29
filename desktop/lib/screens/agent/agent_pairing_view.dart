@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:lgroup_app_kit/core/app_feedback.dart';
+import 'package:lgroup_app_kit/core/app_logger.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/models/chat_models.dart';
 import 'package:lgroup_app_kit/services/agent/agent_runtime.dart';
@@ -126,7 +127,13 @@ class _AgentPairingViewState extends State<AgentPairingView> {
         context.showAppMessage('已绑定主终端');
         widget.onPaired();
       }
-    } catch (error) {
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'AgentPairing',
+        '设备配对失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (!mounted) {
         return;
       }

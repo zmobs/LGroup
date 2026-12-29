@@ -857,6 +857,10 @@ flutter test test/ui_conventions_gate_test.dart   # 门禁用例，期望全过
     废弃词「提醒中心」与失败提示通道一并修正。
   - `agent_app.dart`、`reminder_center_page.dart`、`reminder_list.dart` 清理 token 值
     `SizedBox` / 内联 `TextStyle`，样式预算回到门禁内。
+  - 补齐 9 个文件的 catch 分支日志：`account_page` / `user_rooms_page` /
+    `cli_access_page` / `vault_cli_access_dialog` / `group_posts_page` /
+    `agent_pairing_view` / `llm_trace_page` / `capability_docs_page` /
+    `diary_search_dialog`（desktop/lib 下已无“有 catch 无 AppLogger”的文件）。
 - **验证**：`flutter test test/ui_conventions_gate_test.dart` 8 条全过；
   `backup_provider_form_dialog_test.dart`、`reminder_detail_dialog_test.dart`、
   `backup_page_test.dart`、`app_confirm_test.dart`、`terminal_slot_editor_dialog_test.dart`、
@@ -864,8 +868,5 @@ flutter test test/ui_conventions_gate_test.dart   # 门禁用例，期望全过
 - **仍待办**：
   - 底部消息双链未合并（`app_feedback` 的 ScaffoldMessenger SnackBar 与提醒
     `AppSnackBarSurface` 浮层各自排队，极端情况可能同屏重叠）。
-  - 9 个文件存在 catch 未落日志（account_page / user_rooms_page / cli_access_page /
-    vault_cli_access_dialog / group_posts_page / agent_pairing_view / llm_trace_page /
-    capability_docs_page / diary_search_dialog）。
   - 42 个 screen 仅 16 个使用 `AppSpacing.pagePadding`；原生 Loading 指示器存量预算 116；
     对话框外壳（AlertDialog/自定义 Dialog）仍缺统一壳与底部动作栏。

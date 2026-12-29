@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import 'package:lgroup_app_kit/core/app_confirm.dart';
 import 'package:lgroup_app_kit/core/app_feedback.dart';
+import 'package:lgroup_app_kit/core/app_logger.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/services/chat/account_controller.dart';
 import 'package:lgroup_app_kit/services/chat/account_service.dart';
@@ -122,7 +123,13 @@ class _UserRoomsPageState extends State<UserRoomsPage> {
   Future<void> _join(SharedRoomInfo room) async {
     try {
       await widget.controller.joinRoom(room.id);
-    } on AccountException catch (error) {
+    } on AccountException catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'UserRooms',
+        '进入聊天室失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (mounted) {
         context.showAppError(error.message);
       }
@@ -141,7 +148,13 @@ class _UserRoomsPageState extends State<UserRoomsPage> {
     }
     try {
       await widget.controller.deleteRoom(room.id);
-    } on AccountException catch (error) {
+    } on AccountException catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'UserRooms',
+        '归档聊天室失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (mounted) {
         context.showAppError(error.message);
       }
@@ -162,7 +175,13 @@ class _UserRoomsPageState extends State<UserRoomsPage> {
     }
     try {
       await widget.controller.createRoom(name);
-    } on AccountException catch (error) {
+    } on AccountException catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'UserRooms',
+        '新建聊天室失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (mounted) {
         context.showAppError(error.message);
       }
@@ -474,9 +493,21 @@ class _SharedRoomChatViewState extends State<_SharedRoomChatView> {
       if (!session.isConnected) {
         _error = '连接失败，请稍后重试';
       }
-    } on AccountException catch (error) {
+    } on AccountException catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'UserRooms',
+        '连接共享聊天室失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
       _error = error.message;
-    } catch (error) {
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'UserRooms',
+        '连接共享聊天室异常',
+        error: error,
+        stackTrace: stackTrace,
+      );
       _error = '连接失败：$error';
     } finally {
       if (mounted) {

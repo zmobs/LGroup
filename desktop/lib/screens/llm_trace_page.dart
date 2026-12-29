@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:lgroup_app_kit/core/app_colors.dart';
 import 'package:lgroup_app_kit/core/app_confirm.dart';
 import 'package:lgroup_app_kit/core/app_feedback.dart';
+import 'package:lgroup_app_kit/core/app_logger.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/models/llm_agent.dart';
 import 'package:lgroup_app_kit/models/llm_usage.dart';
@@ -448,7 +449,13 @@ class _LlmTracePageState extends State<LlmTracePage> {
   static String _pretty(Object? value) {
     try {
       return const JsonEncoder.withIndent('  ').convert(value);
-    } catch (_) {
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'LlmTrace',
+        '格式化请求记录失败，回退为字符串',
+        error: error,
+        stackTrace: stackTrace,
+      );
       return '$value';
     }
   }

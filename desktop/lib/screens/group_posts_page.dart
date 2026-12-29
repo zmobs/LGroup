@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import 'package:lgroup_app_kit/core/app_confirm.dart';
+import 'package:lgroup_app_kit/core/app_logger.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/core/app_feedback.dart';
 import 'package:lgroup_app_kit/services/chat/account_controller.dart';
@@ -124,7 +125,13 @@ class _GroupPostsPageState extends State<GroupPostsPage> {
         context.showAppMessage('发布成功，已扣除 ${form.durationDays} 积分');
       }
       await _refresh();
-    } on AccountException catch (error) {
+    } on AccountException catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'GroupPosts',
+        '发布组团信息失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (mounted) context.showAppError(error.message);
     }
   }
@@ -146,7 +153,13 @@ class _GroupPostsPageState extends State<GroupPostsPage> {
         context.showAppMessage('报名成功，等待凑齐人数');
       }
       await _refresh();
-    } on AccountException catch (error) {
+    } on AccountException catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'GroupPosts',
+        '报名组团失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (mounted) context.showAppError(error.message);
     }
   }

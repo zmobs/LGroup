@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lgroup_app_kit/core/app_feedback.dart';
+import 'package:lgroup_app_kit/core/app_logger.dart';
 import 'package:lgroup_app_kit/services/chat/account_controller.dart';
 import 'package:lgroup_app_kit/services/vault/vault_cli_keypass_store.dart';
 import 'package:lgroup_app_kit/services/vault/vault_cli_service.dart';
@@ -104,11 +105,23 @@ class _CliAccessPageState extends State<CliAccessPage> {
       }
       setState(() => _issued = issued);
       showGlobalAppMessage('授权已生成并保存到本机令牌文件');
-    } on VaultCtlGrantException catch (error) {
+    } on VaultCtlGrantException catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'CliAccess',
+        '生成 CLI 授权失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (mounted) {
         context.showAppError('生成授权失败：${error.message}');
       }
-    } on Object catch (error) {
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'CliAccess',
+        '生成 CLI 授权异常',
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (mounted) {
         context.showAppError('生成授权失败：$error');
       }
@@ -129,7 +142,13 @@ class _CliAccessPageState extends State<CliAccessPage> {
         setState(() => _issued = null);
       }
       showGlobalAppMessage('已撤销授权 $id');
-    } on Object catch (error) {
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'CliAccess',
+        '撤销 CLI 授权失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (mounted) {
         context.showAppError('撤销授权失败：$error');
       }
@@ -149,7 +168,13 @@ class _CliAccessPageState extends State<CliAccessPage> {
       } else {
         showGlobalAppMessage(enabled ? '已开启字段级只读访问' : '已关闭字段级只读访问');
       }
-    } on Object catch (error) {
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'CliAccess',
+        '切换旧 keypass 开关失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (mounted) {
         context.showAppError('切换失败：$error');
       }
@@ -166,7 +191,13 @@ class _CliAccessPageState extends State<CliAccessPage> {
       if (mounted) {
         showGlobalAppMessage('已撤销 keypass $id');
       }
-    } on Object catch (error) {
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'CliAccess',
+        '撤销 keypass 失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (mounted) {
         context.showAppError('撤销失败：$error');
       }

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'package:lgroup_app_kit/core/app_logger.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/core/formatters.dart';
 import 'package:lgroup_app_kit/data/diary_search.dart';
@@ -67,7 +68,13 @@ class _DiarySearchDialogState extends State<DiarySearchDialog> {
         _searched = true;
         _busy = false;
       });
-    } catch (error) {
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'DiarySearch',
+        '搜索日记失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (!mounted || _controller.text.trim() != query) {
         return;
       }

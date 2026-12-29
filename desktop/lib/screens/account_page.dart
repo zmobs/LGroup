@@ -6,6 +6,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import 'package:lgroup_app_kit/core/app_confirm.dart';
 import 'package:lgroup_app_kit/core/app_feedback.dart';
+import 'package:lgroup_app_kit/core/app_logger.dart';
 import 'package:lgroup_app_kit/core/app_text_styles.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/services/chat/account_controller.dart';
@@ -143,7 +144,13 @@ class _AccountPageState extends State<AccountPage> {
         return;
       }
       context.showAppMessage(result.already ? '今天已经签到过了' : '签到成功，+1 分');
-    } on AccountException catch (error) {
+    } on AccountException catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Account',
+        '签到失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (mounted) {
         context.showAppError(error.message);
       }
@@ -172,7 +179,13 @@ class _AccountPageState extends State<AccountPage> {
       if (widget.closeOnSignIn) {
         widget.onClose?.call();
       }
-    } on AccountException catch (error) {
+    } on AccountException catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Account',
+        '验证码登录失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (mounted) {
         context.showAppError(error.message);
       }
@@ -209,7 +222,13 @@ class _AccountPageState extends State<AccountPage> {
         return;
       }
       setState(() => _pendingSetup = setup);
-    } on AccountException catch (error) {
+    } on AccountException catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Account',
+        '兑换邀请码失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (mounted) {
         context.showAppError(error.message);
       }
@@ -474,7 +493,13 @@ class _AccountPageState extends State<AccountPage> {
           ],
         ),
       );
-    } on AccountException catch (error) {
+    } on AccountException catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Account',
+        '加载认证器配置失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (mounted) {
         context.showAppError(error.message);
       }
@@ -523,7 +548,13 @@ class _AccountPageState extends State<AccountPage> {
       }
       context.showAppMessage('账号已删除，本机数据不受影响');
       widget.onClose?.call();
-    } on AccountException catch (error) {
+    } on AccountException catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Account',
+        '删除账号失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (mounted) {
         context.showAppError(error.message);
       }
@@ -561,7 +592,13 @@ class _AccountPageState extends State<AccountPage> {
       if (mounted) {
         context.showAppMessage(picked.isEmpty ? '已恢复默认头像' : '账号头像已更新');
       }
-    } catch (error) {
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'Account',
+        '保存账号头像失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (mounted) {
         context.showAppError('保存账号头像失败：$error');
       }
@@ -596,7 +633,13 @@ class _AccountPageState extends State<AccountPage> {
       if (mounted) {
         context.showAppMessage(next.trim().isEmpty ? '已恢复默认昵称' : '昵称已更新');
       }
-    } catch (error) {
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'Account',
+        '保存昵称失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (mounted) {
         context.showAppError('保存昵称失败：$error');
       }

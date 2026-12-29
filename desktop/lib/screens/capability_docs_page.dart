@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:lgroup_capability_core/capability_core.dart';
 import 'package:flutter/material.dart';
 
+import 'package:lgroup_app_kit/core/app_logger.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/widgets/capability_doc_dialog.dart';
 import 'package:lgroup_app_kit/widgets/empty_state.dart';
@@ -95,7 +96,13 @@ class _CapabilityDocsPageState extends State<CapabilityDocsPage> {
         _entries = entries;
         _loading = false;
       });
-    } catch (error) {
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'CapabilityDocs',
+        '加载能力手册失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (!mounted) {
         return;
       }
