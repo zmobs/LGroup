@@ -346,6 +346,7 @@
 | `textField` | `bind` `label` `placeholder` `maxLength` `multiline` `enabled` `required` |
 | `codeEditor` | `bind` `label` `placeholder` `enabled` `required` `minLines` `maxLines`（带行号，复用 `CodeEditor`） |
 | `numberField` | `bind` `label` `min` `max` `step` `suffix` `required` |
+| `slider` | `bind`（`form.*`）、`label`、`min` `max` `step`、`format`（`percent` / `int`）、`enabled`、`onChange: {action, params}`（可选，拖动结束后先写回表单再触发动作） |
 | `select` | `bind` `label` `options`（静态数组或 `state.*` 绑定，元素为 `{value,label}`）`placeholder` `required` `onChange: {action, params}`（可选，选完后先写回表单再触发动作） |
 | `switch` | `bind` `label` `description` `onChange: {action, params}`（可选，切换后先写回表单再触发动作） |
 | `checkbox` | `bind` `label` `description` `onChange: {action, params}`（可选，同 switch） |

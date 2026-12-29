@@ -103,6 +103,19 @@ const Map<String, PluginComponentSpec> kPluginComponents =
       'progress': PluginComponentSpec(
         props: <String>{'value', 'label', 'tone', 'thickness', 'color'},
       ),
+      'slider': PluginComponentSpec(
+        props: <String>{
+          'bind',
+          'label',
+          'min',
+          'max',
+          'step',
+          'format',
+          'enabled',
+          'onChange',
+        },
+        requiredProps: <String>{'bind'},
+      ),
       'keyValue': PluginComponentSpec(
         props: <String>{'items'},
         requiredProps: <String>{'items'},
@@ -273,6 +286,7 @@ const Set<String> kFormComponents = <String>{
   'switch',
   'checkbox',
   'segmented',
+  'slider',
   'codeEditor',
   'repeater',
 };

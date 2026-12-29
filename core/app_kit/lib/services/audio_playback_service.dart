@@ -114,7 +114,19 @@ class AudioPlaybackService extends ChangeNotifier {
       }
     });
 
-    unawaited(_restoreState());
+    try {
+      await _restoreState();
+      await _applyPlayMode(_playMode);
+      await player.setVolume(_volume);
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'AudioPlayback',
+        '初始化播放状态失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+    notifyListeners();
     AppLogger.instance.info('AudioPlayback', '播放内核已初始化');
   }
 
@@ -151,6 +163,8 @@ class AudioPlaybackService extends ChangeNotifier {
       await player.setAudioSources([
         for (final track in tracks) AudioSource.file(track.filePath),
       ], initialIndex: clampedIndex);
+      await _applyPlayMode(_playMode);
+      await player.setVolume(_volume);
       await player.play();
     } catch (error, stackTrace) {
       AppLogger.instance.error(
@@ -189,17 +203,20 @@ class AudioPlaybackService extends ChangeNotifier {
   Future<void> seek(Duration position) => player.seek(position);
 
   Future<void> setVolume(double value) async {
-    _volume = value.clamp(0, 1);
-    await player.setVolume(_volume);
+    _volume = value.clamp(0.0, 1.0).toDouble();
+    final current = _player;
+    if (current != null) {
+      await current.setVolume(_volume);
+    }
     _persistState();
     notifyListeners();
   }
 
   /// 点播放模式按钮时按「顺序 → 列表循环 → 单曲循环 → 随机」依次切换。
-  void cyclePlayMode() {
+  Future<void> cyclePlayMode() async {
     final next = nextPlayMode(_playMode);
-    unawaited(_applyPlayMode(next));
     _playMode = next;
+    await _applyPlayMode(next);
     _persistState();
     notifyListeners();
   }

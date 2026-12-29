@@ -103,14 +103,6 @@ class PluginPageShell extends StatelessWidget {
             ],
           ),
         ),
-        if (busy)
-          const Padding(
-            padding: EdgeInsets.only(top: AppSpacing.sm),
-            child: AppDelayedLoading(
-              loading: true,
-              child: AppLinearProgress(minHeight: 2),
-            ),
-          ),
         if (trimmedError.isNotEmpty)
           Padding(
             padding: const EdgeInsets.fromLTRB(
@@ -125,10 +117,24 @@ class PluginPageShell extends StatelessWidget {
             ),
           ),
         Expanded(
-          child: SingleChildScrollView(
-            key: scrollKey,
-            padding: AppSpacing.pagePadding,
-            child: child,
+          child: Stack(
+            children: <Widget>[
+              SingleChildScrollView(
+                key: scrollKey,
+                padding: AppSpacing.pagePadding,
+                child: child,
+              ),
+              if (busy)
+                const Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: AppDelayedLoading(
+                    loading: true,
+                    child: AppLinearProgress(minHeight: 2),
+                  ),
+                ),
+            ],
           ),
         ),
       ],

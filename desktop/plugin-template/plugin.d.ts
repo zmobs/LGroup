@@ -764,6 +764,7 @@ export interface PluginUiApi {
   text(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
   status(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
   progress(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
+  slider(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
   keyValue(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
   image(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
   list(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;

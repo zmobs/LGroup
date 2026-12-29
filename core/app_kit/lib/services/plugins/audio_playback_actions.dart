@@ -154,9 +154,7 @@ final class _AudioPlaybackServiceEngine implements PluginAudioPlaybackEngine {
   Future<void> previousTrack() => _player.seekToPrevious();
 
   @override
-  Future<void> cyclePlayMode() async {
-    _player.cyclePlayMode();
-  }
+  Future<void> cyclePlayMode() => _player.cyclePlayMode();
 
   @override
   void addListener(void Function() listener) => _player.addListener(listener);
@@ -181,10 +179,40 @@ final class _PlaybackQueueState {
 
 final _PlaybackQueueState _queueState = _PlaybackQueueState();
 Timer? _progressTimer;
+PluginEventBus? _progressTimerBus;
 
 void _stopProgressTimer() {
   _progressTimer?.cancel();
   _progressTimer = null;
+  _progressTimerBus = null;
+}
+
+void _ensureProgressTimer(
+  PluginEventBus bus,
+  PluginAudioPlaybackEngine engine,
+) {
+  if (!engine.playing) {
+    return;
+  }
+  if (_progressTimer != null && identical(_progressTimerBus, bus)) {
+    return;
+  }
+  _stopProgressTimer();
+  _progressTimerBus = bus;
+  _progressTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+    final playing = engine.playing;
+    if (!playing) {
+      _stopProgressTimer();
+    }
+    bus.publish(
+      kAudioPlaybackEventSourceId,
+      name: 'status',
+      channel: _queueState.ownerPluginId.isEmpty
+          ? null
+          : _queueState.ownerPluginId,
+      payload: _playbackStatusPayload(engine),
+    );
+  });
 }
 
 void _publishPlaybackStatus(
@@ -201,20 +229,7 @@ void _publishPlaybackStatus(
     payload: _playbackStatusPayload(engine),
   );
   if (engine.playing) {
-    _progressTimer ??= Timer.periodic(const Duration(milliseconds: 500), (_) {
-      if (!engine.playing) {
-        _stopProgressTimer();
-        return;
-      }
-      PluginEventBus.instance.publish(
-        kAudioPlaybackEventSourceId,
-        name: 'status',
-        channel: _queueState.ownerPluginId.isEmpty
-            ? null
-            : _queueState.ownerPluginId,
-        payload: _playbackStatusPayload(engine),
-      );
-    });
+    _ensureProgressTimer(bus, engine);
   } else {
     _stopProgressTimer();
   }
@@ -440,7 +455,11 @@ final class AudioPlaybackStatusHandler extends _AudioPlaybackHandler {
     Map<String, Object?> params,
     String pluginId,
   ) async {
-    return PluginActionResult(state: _playbackStatusPayload(_engine(context)));
+    final engine = _engine(context);
+    if (engine.playing) {
+      _ensureProgressTimer(context.events ?? PluginEventBus.instance, engine);
+    }
+    return PluginActionResult(state: _playbackStatusPayload(engine));
   }
 }
 
@@ -537,7 +556,7 @@ final class AudioPlaybackSetVolumeHandler extends _AudioPlaybackHandler {
     _requireQueueOwner(pluginId);
     final engine = _engine(context);
     if (!engine.initialized) {
-      throw const _AudioPlaybackException('not_playing', '当前没有正在使用的播放器');
+      await engine.initialize();
     }
     await engine.setVolume(volume);
     _publishPlaybackStatus(context.events, engine);

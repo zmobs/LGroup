@@ -170,6 +170,7 @@ class PluginUiRenderer extends StatelessWidget {
       'text' => _buildText(context),
       'status' => _buildStatus(context),
       'progress' => _buildProgress(context),
+      'slider' => _buildSlider(context),
       'keyValue' => _buildKeyValue(context),
       'image' => _buildImage(context),
       'list' => _buildList(context),
@@ -481,6 +482,21 @@ class PluginUiRenderer extends StatelessWidget {
           color: custom ?? pluginToneColor(context, tone),
         ),
       ],
+    );
+  }
+
+  Widget _buildSlider(BuildContext context) {
+    return _PluginSliderField(
+      controller: controller,
+      bind: _string(_props['bind']) ?? '',
+      label: _propString('label'),
+      min: (_num(_props['min']) ?? 0).toDouble(),
+      max: (_num(_props['max']) ?? 1).toDouble(),
+      step: _num(_props['step'])?.toDouble(),
+      format: _propString('format'),
+      enabled: _props['enabled'] != false,
+      onChange: _actionRef(_props['onChange']),
+      testKey: node.testKey,
     );
   }
 
@@ -1890,6 +1906,154 @@ class _PluginNumberFieldState extends State<_PluginNumberField> {
         border: const OutlineInputBorder(),
         isDense: true,
       ),
+    );
+  }
+}
+
+class _PluginSliderField extends StatefulWidget {
+  const _PluginSliderField({
+    required this.controller,
+    required this.bind,
+    this.label,
+    required this.min,
+    required this.max,
+    this.step,
+    this.format,
+    this.enabled = true,
+    this.onChange,
+    this.testKey,
+  });
+
+  final PluginUiController controller;
+  final String bind;
+  final String? label;
+  final double min;
+  final double max;
+  final double? step;
+  final String? format;
+  final bool enabled;
+  final PluginUiActionRef? onChange;
+  final String? testKey;
+
+  @override
+  State<_PluginSliderField> createState() => _PluginSliderFieldState();
+}
+
+class _PluginSliderFieldState extends State<_PluginSliderField> {
+  double? _dragValue;
+
+  double get _lower => widget.min;
+  double get _upper => widget.max <= widget.min ? widget.min : widget.max;
+
+  double _clamp(double value) {
+    if (_upper <= _lower) {
+      return _lower;
+    }
+    return value.clamp(_lower, _upper).toDouble();
+  }
+
+  double get _boundValue {
+    final raw = widget.controller.resolvePath(widget.bind);
+    return _clamp(raw is num ? raw.toDouble() : _lower);
+  }
+
+  String _displayValue(double value) {
+    switch (widget.format) {
+      case 'percent':
+        return '${(value * 100).round()}%';
+      case 'int':
+        return '${value.round()}';
+      default:
+        final step = widget.step;
+        if (step != null && step > 0 && step < 1) {
+          final digits = (1 / step).round().toString().length - 1;
+          return value.toStringAsFixed(digits);
+        }
+        return value.toStringAsFixed(2);
+    }
+  }
+
+  void _commit(double value) {
+    final next = _clamp(value);
+    widget.controller.setFormValue(widget.bind, next);
+    final action = widget.onChange;
+    if (action != null) {
+      unawaited(widget.controller.dispatch(action));
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _PluginSliderField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.bind != widget.bind) {
+      _dragValue = null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final value = _clamp(_dragValue ?? _boundValue);
+    final step = widget.step;
+    final divisions = step != null && step > 0 && _upper > _lower
+        ? ((_upper - _lower) / step).round()
+        : null;
+    final slider = SliderTheme(
+      data: SliderTheme.of(context).copyWith(
+        trackHeight: 4,
+        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+        overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
+      ),
+      child: Slider(
+        key: widget.testKey == null
+            ? null
+            : ValueKey<String>('plugin-slider-${widget.testKey}'),
+        value: value,
+        min: _lower,
+        max: _upper,
+        divisions: divisions != null && divisions > 0 ? divisions : null,
+        label: _displayValue(value),
+        activeColor: scheme.primary,
+        onChanged: widget.enabled
+            ? (next) => setState(() => _dragValue = next)
+            : null,
+        onChangeEnd: widget.enabled
+            ? (next) {
+                setState(() => _dragValue = null);
+                _commit(next);
+              }
+            : null,
+      ),
+    );
+    final label = widget.label;
+    if (label == null || label.trim().isEmpty) {
+      return slider;
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: <Widget>[
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: AppTextSizes.small,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            Text(
+              _displayValue(value),
+              style: TextStyle(
+                fontSize: AppTextSizes.small,
+                fontWeight: FontWeight.w500,
+                color: scheme.onSurface,
+              ),
+            ),
+          ],
+        ),
+        slider,
+      ],
     );
   }
 }

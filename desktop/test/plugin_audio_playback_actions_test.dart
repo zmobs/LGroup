@@ -246,6 +246,18 @@ void main() {
     expect(stopped.state['playing'], isFalse);
   });
 
+  test('未开始播放时设置音量会初始化播放器并生效', () async {
+    expect(engine.initialized, isFalse);
+    final volume = await dispatcher().dispatch(
+      'audio.playback.set_volume',
+      <String, Object?>{'volume': 0.35},
+    );
+    expect(volume.ok, isTrue, reason: volume.message);
+    expect(engine.initialized, isTrue);
+    expect(engine.volume, closeTo(0.35, 0.001));
+    expect(volume.state['volume'], closeTo(0.35, 0.001));
+  });
+
   test('下一首 / 上一首 / 播放模式与队列归属校验', () async {
     final first = await writeFile('one.mp3', 'one');
     final second = await writeFile('two.mp3', 'two');

@@ -109,7 +109,7 @@ ui.column({ gap: 'lg' }, [
 ```
 
 可用组件：`column` / `row` / `section` / `divider` / `spacer` / `text` /
-`status` / `progress` / `keyValue` / `image` / `list` / `dataGrid` /
+`status` / `progress` / `slider` / `keyValue` / `image` / `list` / `dataGrid` /
 `keyGrid` / `dynamicForm` / `textField` / `codeEditor` / `numberField` / `select` /
 `switch` / `checkbox` / `segmented` / `dialog` / `repeater` / `button`。
 
