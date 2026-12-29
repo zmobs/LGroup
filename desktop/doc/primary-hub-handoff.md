@@ -73,7 +73,7 @@ aadcb85 feat(主终端中心化): Hub 未运行时自动拉起并修正 Hub 模�
   - `hub_handshake.dart`：`HubHandshake`（Hub/Peer 状态机，支持 Hub 入站 `peerLookup` 动态 pin）、`HubSessionCipher`（`hub_encrypted`，AES-256-GCM，严格序号）。
   - `hub_link_session.dart`：`HubLinkChannel`、`HubLinkSession`（`forHub` / `forHubInbound` / `forPeer`）、`frames` 流、`ready`/`done`。
   - `hub_link_manager.dart`：`HubLinkManager`（`attachSession` / `attachReadySession` / `removePeer` / `transportsFor` / `peerSnapshots` / `frames` / `HubTaskLinkPort`）。
-  - `hub_lan_link.dart`：`HubWebSocketLinkChannel`、`HubLanDialer`（`connect` / `connectAndAttach`）、`HubLanInboundServer`（默认端口 48986，路径 `/hub-link`；Hub 客户端入站默认端口 `kHubLanClientDefaultPort=48987`）、`HubLanDiscoveryConnector`（beacon 过滤已配对 peer 并拨入）。
+  - `hub_lan_link.dart`：`HubWebSocketLinkChannel`、`HubLanDialer`（Hub 拨入 daemon，`connect` / `connectAndAttach`）、`HubLanClientDialer`（客户端/手机拨入 Hub 入站端点，按 pin 住公钥完成握手）、`HubLanInboundServer`（默认端口 48986，路径 `/hub-link`；Hub 客户端入站默认端口 `kHubLanClientDefaultPort=48987`）、`HubLanDiscoveryConnector`（beacon 过滤已配对 peer 并拨入）。
   - `hub_relay_link.dart`：`HubRelayPeerChannel`（`relay_envelope` 封装 `HubLinkChannel`）、`HubRelayConnector`（出站 `/api/hub/relay` + `relay_attach`，处理 `relay_peer_state/joined/left/offline/envelope`，`onPeerJoined` 供宿主起 Hub 入站握手）。
 - `lib/src/task/`
   - `hub_task_policy.dart`：`HubTaskPolicy.decideParse/decideDispatch`、`HubTaskReview.fromFrame`、TTL、`userConfirmed` 白名单、审批原因等（从旧服务端规则移植的唯一实现）。
@@ -147,7 +147,7 @@ aadcb85 feat(主终端中心化): Hub 未运行时自动拉起并修正 Hub 模�
    - ~~`latestTaskProgress`/`appTaskProgress`/`refreshAppManageTasks` 仍为占位；任务进度卡消息投影未在 Hub 层写 `messages`~~ 已完成：`HubRoomTaskProjector`（`hub_core/lib/src/task/hub_task_projection.dart`）把任务状态投影为 `prog_<taskId>` 进度卡消息（终态回写 `result_message_id`），daemon 装配到 `HubTaskEngine`；桌面 Hub 客户端从消息历史派生进度卡。
    - 任务多步 run / 任务群 / `remote_agent` / `controller` 本地投影（P3）。
 4. **跨网 relay 的 Hub 侧客户端**：`HubRelayConnector` + `HubRelayPeerChannel` 已落地，daemon 已支持 `enableRelay` + `relayEndpoint` 装配（握手/加密收发/在线登记/诊断均有测试）；仅剩云端 `/api/hub/relay` 端点（P4）与 CLI/安装脚本传参。
-5. ~~**Hub daemon 真实 LAN 监听 Hub 客户端方向**~~ 已完成：daemon 在 `enableLanInbound` 时监听默认 48987（`lanInboundPort`/`lanInboundHost` 可配）并接受客户端 HubLink 入站握手；`hub_cli serve` 已开启。
+5. ~~**Hub daemon 真实 LAN 监听 Hub 客户端方向**~~ 已完成：daemon 在 `enableLanInbound` 时监听默认 48987（`lanInboundPort`/`lanInboundHost` 可配）并接受客户端 HubLink 入站握手；`hub_cli serve` 已开启；客户端侧 `HubLanClientDialer` 已落地（手机/桌面客户端后续接入直接复用）。
 
 ### P3
 

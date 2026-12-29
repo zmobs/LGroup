@@ -229,4 +229,74 @@ void main() {
     expect(received.single.peerId, 'phone_1');
     expect(received.single.frame['text'], 'hello-hub');
   });
+
+  test('HubLanClientDialer 拨入 Hub 入站端点完成握手', () async {
+    final temp = Directory.systemTemp.createTempSync('hub_client_dial_');
+    final daemon = HubDaemon(
+      paths: HubPaths(temp.path),
+      enableChat: false,
+      taskSweepInterval: null,
+      enableLanInbound: true,
+      lanInboundPort: 0,
+      lanInboundHost: '127.0.0.1',
+      clock: () => now,
+    );
+    await daemon.start(primaryTerminalId: 'term_primary');
+    addTearDown(() async {
+      await daemon.stop();
+      if (temp.existsSync()) {
+        temp.deleteSync(recursive: true);
+      }
+    });
+    final clientKeys = await HubIdentityKeys.generate();
+    daemon.peerStore!.pair(
+      peerId: 'tablet_1',
+      kind: 'mobile',
+      name: '平板',
+      platform: 'harmonyos',
+      publicKey: clientKeys.signingPublicKeyBase64,
+      keyId: clientKeys.keyId,
+    );
+    final dialer = HubLanClientDialer(
+      identity: clientKeys,
+      hubId: daemon.identity!.hubId,
+      hubPublicKey: daemon.identityKeys!.signingPublicKeyBase64,
+      deviceId: 'tablet_1',
+      clock: () => now,
+      random: Random(9),
+    );
+    final session = await dialer.connect(
+      host: '127.0.0.1',
+      port: daemon.lanInboundServer!.boundPort!,
+    );
+    expect(session, isNotNull);
+    addTearDown(session!.close);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(daemon.linkManager!.isOnline('tablet_1'), isTrue);
+
+    final received = <HubLinkFrame>[];
+    final sub = daemon.linkManager!.frames.listen(received.add);
+    addTearDown(sub.cancel);
+    await session.send(<String, dynamic>{'type': 'ping', 'n': 1});
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    expect(received.single.frame['n'], 1);
+
+    // 公钥 pin 不匹配：握手失败返回 null。
+    final wrongHubKeys = await HubIdentityKeys.generate();
+    final badDialer = HubLanClientDialer(
+      identity: clientKeys,
+      hubId: daemon.identity!.hubId,
+      hubPublicKey: wrongHubKeys.signingPublicKeyBase64,
+      deviceId: 'tablet_1',
+      clock: () => now,
+      random: Random(10),
+    );
+    expect(
+      await badDialer.connect(
+        host: '127.0.0.1',
+        port: daemon.lanInboundServer!.boundPort!,
+      ),
+      isNull,
+    );
+  });
 }

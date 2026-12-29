@@ -206,6 +206,85 @@ class HubLanDialer {
   }
 }
 
+/// 客户端/手机侧 LAN 拨号器：连接 Hub daemon 监听的入站端点（默认 48987），
+/// 以 peer 角色完成 HubLink 双向 pin 握手，返回已就绪会话。
+class HubLanClientDialer {
+  HubLanClientDialer({
+    required this.identity,
+    required this.hubId,
+    required this.hubPublicKey,
+    required this.deviceId,
+    this.path = kHubLanLinkPath,
+    this.connectTimeout = const Duration(seconds: 5),
+    this.handshakeTimeout = const Duration(seconds: 10),
+    DateTime Function()? clock,
+    Random? random,
+  }) : _clock = clock,
+       _random = random;
+
+  final HubIdentityKeys identity;
+  final String hubId;
+
+  /// 配对时 pin 住的 Hub 公钥（`hub.status` 的 `hubKey`）。
+  final String hubPublicKey;
+  final String deviceId;
+  final String path;
+  final Duration connectTimeout;
+  final Duration handshakeTimeout;
+  final DateTime Function()? _clock;
+  final Random? _random;
+
+  Future<HubLinkSession?> connect({
+    required String host,
+    required int port,
+    HubLinkTransport transport = HubLinkTransport.lan,
+    String purpose = 'lan',
+    Map<String, dynamic> profile = const <String, dynamic>{},
+  }) async {
+    final uri = Uri(
+      scheme: 'ws',
+      host: host,
+      port: port,
+      path: path.isEmpty ? kHubLanLinkPath : path,
+    );
+    final WebSocket socket;
+    try {
+      socket = await WebSocket.connect(uri.toString()).timeout(connectTimeout);
+    } on Object {
+      return null;
+    }
+    final channel = HubWebSocketLinkChannel(socket);
+    HubLinkSession? session;
+    try {
+      session = HubLinkSession.forPeer(
+        channel: channel,
+        identity: identity,
+        hubId: hubId,
+        hubPublicKey: hubPublicKey,
+        deviceId: deviceId,
+        transport: transport,
+        purpose: purpose,
+        profile: profile,
+        clock: _clock,
+        random: _random,
+      );
+    } on HubProtocolException {
+      await channel.close();
+      return null;
+    }
+    await session.start();
+    final ready = await session.ready.timeout(
+      handshakeTimeout,
+      onTimeout: () => false,
+    );
+    if (!ready || session.state != HubLinkState.ready) {
+      await session.close();
+      return null;
+    }
+    return session;
+  }
+}
+
 /// daemon / 客户端侧 LAN 监听端点：绑定端口接受 WebSocket 升级，把原始信道交给
 /// 调用方建立握手会话（Hub 为新链路发起方，Peer/客户端等待 hub_hello）。
 class HubLanInboundServer {
