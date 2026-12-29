@@ -8,6 +8,8 @@ import '../chat/hub_chat_runtime.dart';
 import '../commands/command_dedupe.dart';
 import '../hub_paths.dart';
 import '../hub_version.dart';
+import '../link/hub_keys.dart';
+import '../link/hub_lan_link.dart';
 import '../link/hub_link_manager.dart';
 import '../link/hub_peer_store.dart';
 import '../link/hub_link_session.dart';
@@ -63,6 +65,7 @@ class HubDaemon {
     this.chatMaxIterations = 6,
     this.chatTotalBudget = const Duration(seconds: 90),
     this.taskSweepInterval = const Duration(seconds: 10),
+    this.enableLanDiscovery = false,
   }) : _clock = clock ?? DateTime.now;
 
   final HubPaths paths;
@@ -76,6 +79,9 @@ class HubDaemon {
   final int chatMaxIterations;
   final Duration chatTotalBudget;
   final Duration? taskSweepInterval;
+
+  /// 是否启动 LAN beacon 自动发现并拨入已配对分身（CLI serve 开启）。
+  final bool enableLanDiscovery;
   final DateTime Function() _clock;
 
   SingleInstanceLock? _lock;
@@ -90,6 +96,8 @@ class HubDaemon {
   HubPeerStore? _peerStore;
   HubLinkManager? _linkManager;
   HubTaskEngine? _taskEngine;
+  HubIdentityKeys? _identityKeys;
+  HubLanDiscoveryConnector? _lanConnector;
   StreamSubscription<HubLinkFrame>? _linkFrameSubscription;
   Timer? _taskSweepTimer;
   Completer<void> _done = Completer<void>();
@@ -120,6 +128,9 @@ class HubDaemon {
 
   /// 本地任务引擎。
   HubTaskEngine? get taskEngine => _taskEngine;
+
+  /// 主终端长期设备密钥（Ed25519/X25519）；停止后为 null。
+  HubIdentityKeys? get identityKeys => _identityKeys;
 
   /// 把一条已握手的链路交给 Hub 管理（LAN/relay 传输层调用）。
   Future<bool> attachLink(String peerId, HubLinkSession session) {
@@ -161,6 +172,8 @@ class HubDaemon {
     HubPeerStore? peerStore;
     HubLinkManager? linkManager;
     HubTaskEngine? taskEngine;
+    HubIdentityKeys? identityKeys;
+    HubLanDiscoveryConnector? lanConnector;
     StreamSubscription<HubLinkFrame>? linkFrames;
     Timer? sweepTimer;
     try {
@@ -181,6 +194,7 @@ class HubDaemon {
             'dataDir=${paths.dataDirectory.path}',
       );
       events = HubEventBus();
+      identityKeys = await HubKeyStore(paths.identityFile).loadOrCreate();
       peerStore = HubPeerStore(db, events: events, clock: _clock);
       linkManager = HubLinkManager(events: events, clock: _clock);
       taskEngine = HubTaskEngine(
@@ -240,11 +254,32 @@ class HubDaemon {
       _peerStore = peerStore;
       _linkManager = linkManager;
       _taskEngine = taskEngine;
+      _identityKeys = identityKeys;
       _linkFrameSubscription = linkFrames;
       _startedAt = _clock();
       _done = Completer<void>();
       final endpoint = await server.start();
       _endpoint = endpoint;
+      if (enableLanDiscovery) {
+        try {
+          final dialer = HubLanDialer(
+            identity: identityKeys,
+            hubId: identity.hubId,
+            clock: _clock,
+          );
+          lanConnector = HubLanDiscoveryConnector(
+            dialer: dialer,
+            manager: linkManager,
+            peerResolver: peerStore.find,
+            events: events,
+          );
+          await lanConnector.start();
+          _lanConnector = lanConnector;
+        } on Object catch (error) {
+          logger.warn('HubLink', '启动 LAN 自动发现失败：$error');
+          lanConnector = null;
+        }
+      }
       if (taskSweepInterval != null) {
         sweepTimer = Timer.periodic(taskSweepInterval!, (_) {
           try {
@@ -273,11 +308,18 @@ class HubDaemon {
       _peerStore = null;
       _linkManager = null;
       _taskEngine = null;
+      _identityKeys = null;
+      _lanConnector = null;
       _linkFrameSubscription = null;
       _startedAt = null;
       _endpoint = null;
       sweepTimer?.cancel();
       _taskSweepTimer = null;
+      try {
+        await lanConnector?.stop();
+      } on Object {
+        // 忽略发现器清理失败。
+      }
       try {
         await server?.stop();
       } on Object {
@@ -341,6 +383,7 @@ class HubDaemon {
     final events = _events;
     final chatRuntime = _chatRuntime;
     final linkManager = _linkManager;
+    final lanConnector = _lanConnector;
     final linkFrameSub = _linkFrameSubscription;
     final sweepTimer = _taskSweepTimer;
     if (server == null && db == null && lock == null) {
@@ -357,10 +400,17 @@ class HubDaemon {
     _peerStore = null;
     _linkManager = null;
     _taskEngine = null;
+    _identityKeys = null;
+    _lanConnector = null;
     _linkFrameSubscription = null;
     _taskSweepTimer = null;
     _startedAt = null;
     sweepTimer?.cancel();
+    try {
+      await lanConnector?.stop();
+    } on Object catch (error) {
+      logger?.warn('HubLink', '停止 LAN 自动发现失败：$error');
+    }
     try {
       if (server != null) {
         await server.stop();
@@ -420,6 +470,8 @@ class HubDaemon {
       'version': kHubCoreVersion,
       'alive': _server != null,
       'hubId': identity?.hubId ?? '',
+      'hubKey': _identityKeys?.signingPublicKeyBase64 ?? '',
+      'hubKeyId': _identityKeys?.keyId ?? '',
       'primaryTerminalId': identity?.primaryTerminalId ?? '',
       'epoch': identity?.epoch ?? 1,
       'pid': pid,

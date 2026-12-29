@@ -332,6 +332,35 @@ void main() {
     expect(afterRevoke['peers'], isEmpty);
   });
 
+  test('daemon 持久化设备密钥并在 status 暴露 Hub 公钥，重启身份不变', () async {
+    final first = HubDaemon(
+      paths: paths,
+      enableChat: false,
+      taskSweepInterval: null,
+    );
+    await first.start(primaryTerminalId: 'term_primary');
+    final firstStatus = first.status();
+    expect(firstStatus['hubKey'], isNotEmpty);
+    expect(firstStatus['hubKeyId'], isNotEmpty);
+    expect(paths.identityFile.existsSync(), isTrue);
+    expect(first.identityKeys, isNotNull);
+    final hubKey = firstStatus['hubKey'] as String;
+    final hubKeyId = firstStatus['hubKeyId'] as String;
+    await first.stop();
+
+    final second = HubDaemon(
+      paths: paths,
+      enableChat: false,
+      taskSweepInterval: null,
+    );
+    await second.start(primaryTerminalId: 'term_primary');
+    addTearDown(second.stop);
+    final secondStatus = second.status();
+    expect(secondStatus['hubKey'], hubKey);
+    expect(secondStatus['hubKeyId'], hubKeyId);
+    expect(second.identityKeys!.keyId, hubKeyId);
+  });
+
   test('task.submit 参数错误返回明确控制错误码', () async {
     final daemon = HubDaemon(
       paths: paths,
