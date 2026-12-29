@@ -26,13 +26,14 @@
    - `HubChatController`：消息/历史/主题/机器人名册/设备名册/LLM 配置同步、`@助手` 由 Hub 编排、附件上传下载、写确认卡补弹与响应、任务派发/取消/结果回调、任务进度卡投影（`latestTaskProgress` / `appTaskProgress` / `refreshAppManageTasks`）、诊断快照；
   - `HubProcessLauncher`：Hub 未运行时自动查找并拉起 `lgroup-hub serve`；
   - `NetworkChannelSupervisor` 支持 `hubStatusProvider`，`<数据目录>/network/status.json` 含 `hub` 区块；
-  - `lgctl hub status` / `lgctl hub peers`。
+   - `lgctl hub status` / `lgctl hub peers` / `lgctl hub pair` / `lgctl hub revoke` / `lgctl hub remove`。
 
 未完成的大块见 §5。
 
 ## 2. 已提交批次（本轮及前序，新的在前）
 
 ```
+afdb52b feat(主终端中心化): 任务进度卡投影落 Hub 消息并接入桌面客户端
 66a7edd feat(主终端中心化): 桌面 Hub 客户端支持任务派发/取消与结果回调
 eb915f0 feat(主终端中心化): 落地本地设备名册并投影在线状态到 Hub 客户端
 4052106 feat(主终端中心化): 桌面 Hub 客户端接入写确认卡补弹与响应
@@ -98,7 +99,7 @@ aadcb85 feat(主终端中心化): Hub 未运行时自动拉起并修正 Hub 模�
   - `diagnosticSnapshot()` 供 `status.json` 的 `hub` 区块。
 - `lib/services/hub/hub_process_launcher.dart`：查找 `lgroup-hub`（env `LGROUP_HUB_BINARY` → 安装目录 → 开发/发布 `dist/hub` → `hub/bin` 祖先搜索），未安装返回安装脚本引导文案。
 - `lib/services/network/network_channel_supervisor.dart`：`hubStatusProvider` 可选，`toJson()`/快照签名含 `hub`。
-- `lib/services/ctl/hub_ctl_commands.dart`：`hub.status` / `hub.peers`；`ctl_core` `kCtlDomains` 已加 `hub`。
+- `lib/services/ctl/hub_ctl_commands.dart`：`hub.status` / `hub.peers` / `hub.pair` / `hub.revoke` / `hub.remove`；`ctl_core` `kCtlDomains` 已加 `hub`。
 - 测试：`hub_chat_controller_test`、`hub_chat_confirm_test`、`hub_ctl_commands_test`、`hub_network_status_test`、`ctl_coverage_test` 等。
 
 ### 3.4 `desktop`
@@ -137,7 +138,7 @@ aadcb85 feat(主终端中心化): Hub 未运行时自动拉起并修正 Hub 模�
    - 同步 `chat_core` 新字段（hello `purpose/ephKey/hubId`、`hub_encrypted`）到 worker `packages/chat_core`。
 2. **配对 / 信任管理入口**
    - 安装脚本 + 云端账号/配对码会合后写入 `hub.peers.pair`（Hub 侧）与客户端 pin Hub 公钥；Hub 公钥来自 `hub.status` 的 `hubKey`/`hubKeyId`。
-   - 桌面/CLI 配对 & 撤销入口（`hub.peers.revoke/remove` 已有命令，需 UI/脚本接入）；同网二维码离线配对可选。
+   - 桌面 UI 配对 & 撤销入口（CLI 已有 `hub.pair` / `hub.revoke` / `hub.remove`，UI/脚本仍可接入）；同网二维码离线配对可选。
 3. **Desktop Hub 客户端剩余接线**
    - `HubChatController` 的 `devices` 已接 `hub.devices.list`，但 `bots` 仍只有 Hub 本地助手；远程设备 bot 名册投影（若 UI @ 设备需要）尚未接。
    - ~~`latestTaskProgress`/`appTaskProgress`/`refreshAppManageTasks` 仍为占位；任务进度卡消息投影未在 Hub 层写 `messages`~~ 已完成：`HubRoomTaskProjector`（`hub_core/lib/src/task/hub_task_projection.dart`）把任务状态投影为 `prog_<taskId>` 进度卡消息（终态回写 `result_message_id`），daemon 装配到 `HubTaskEngine`；桌面 Hub 客户端从消息历史派生进度卡。

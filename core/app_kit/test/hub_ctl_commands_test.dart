@@ -23,11 +23,13 @@ void main() {
     Future<Map<String, Object?>> run(
       String name, {
       Map<String, Object?> args = const <String, Object?>{},
+      bool confirmed = false,
+      bool force = false,
     }) => registry.execute(
       name: name,
       args: args,
-      confirmed: false,
-      force: false,
+      confirmed: confirmed,
+      force: force,
       dryRun: false,
       dataDirectory: temp,
       vaultUnlocked: false,
@@ -97,6 +99,71 @@ void main() {
           ))['peers']
           as List),
       hasLength(1),
+    );
+
+    // 配对写入需要 --yes；撤销/删除需要 --yes --force。
+    await expectLater(
+      run(
+        'hub.pair',
+        args: <String, Object?>{
+          'peerId': 'dev_2',
+          'kind': 'satellite',
+          'publicKey': 'peer-pub-2',
+        },
+      ),
+      throwsA(isA<CtlException>()),
+    );
+    final paired = await run(
+      'hub.pair',
+      args: <String, Object?>{
+        'peerId': 'dev_2',
+        'kind': 'satellite',
+        'publicKey': 'peer-pub-2',
+        'keyId': 'k2',
+        'name': '客厅分身',
+        'platform': 'windows',
+        'profile': <String, Object?>{'version': '0.2.0'},
+      },
+      confirmed: true,
+    );
+    final peer = paired['peer'] as Map<String, Object?>;
+    expect(peer['peerId'], 'dev_2');
+    expect(peer['keyId'], 'k2');
+    expect(peer['profile'], containsPair('version', '0.2.0'));
+    expect(((await run('hub.peers'))['peers'] as List), hasLength(1));
+
+    await expectLater(
+      run(
+        'hub.revoke',
+        args: <String, Object?>{'peerId': 'dev_2'},
+        confirmed: true,
+      ),
+      throwsA(isA<CtlException>()),
+    );
+    final revoked = await run(
+      'hub.revoke',
+      args: <String, Object?>{'peerId': 'dev_2'},
+      confirmed: true,
+      force: true,
+    );
+    expect(revoked['revoked'], isTrue);
+    expect(((await run('hub.peers'))['peers'] as List), isEmpty);
+
+    final removed = await run(
+      'hub.remove',
+      args: <String, Object?>{'peerId': 'dev_2'},
+      confirmed: true,
+      force: true,
+    );
+    expect(removed['removed'], isTrue);
+    expect(
+      ((await run(
+            'hub.peers',
+            args: <String, Object?>{'includeRevoked': true},
+          ))['peers']
+          as List),
+      hasLength(1),
+      reason: 'dev_1 仍保留 revoked 记录',
     );
   });
 }

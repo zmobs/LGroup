@@ -74,6 +74,8 @@ LGroup 主终端（primary）进程
 | settings | `settings.set` | 写入；支持 dry-run；不含 dataDirectory 切换与敏感项 | `AppConfig` |
 | hub | `hub.status` | 只读；主终端 Hub 未运行时返回 `not_ready`（提示启动服务） | `HubControlClient` → `hub.status`（状态含 hubKey/peers/tasks/chat） |
 | hub | `hub.peers` | 只读；同上 | `hub.peers.list`（pin，可 `--includeRevoked`）+ `hub.link.status`（在线链路） |
+| hub | `hub.pair` | 写入（`--yes`）；同上 | `hub.peers.pair`（peerId / kind / publicKey，可选 keyId / name / platform / profile） |
+| hub | `hub.revoke`、`hub.remove` | 高危（`--yes --force`）；同上 | `hub.peers.revoke` / `hub.peers.remove`（撤销或删除 pin 并断开链路） |
 | vault | `vault.folders.list`、`vault.folders.listFiles`、`vault.folders.getFile`、`vault.items.list`、`vault.items.show` | 只读；需解锁 + 已登录 + 用户授权令牌；`show --reveal` 还需 `--yes` | `VaultFolderService`、`PasswordRepository` |
 | vault | `vault.folders.create`、`vault.folders.import`、`vault.folders.putFile`、`vault.folders.rename`、`vault.items.add`、`vault.items.update` | 写入（`--yes`）；需解锁 + 已登录 + 读写授权令牌 | 同上 |
 | vault | `vault.folders.remove`、`vault.items.delete` | 高危（`--yes --force`）；支持 dry-run；需读写授权 | 同上 |
@@ -122,7 +124,7 @@ LGroup 主终端（primary）进程
 | vault | vault | ✅ 首版（文件夹/密码凭据读写，需登录 + 授权管理页签发令牌；旧 keypass 只读模型保留） |
 | cliAccess（授权管理） | vault | ✅ 授权管理页（生成/查看/撤销敏感 CLI 授权 + 旧 keypass 集中管理） |
 
-> `hub` 域（`hub.status` / `hub.peers`）是主终端中心化基础设施的 CLI 入口，不绑定单个导航分区；后续按 §10 补 `hub.sync` / `hub.backup` 与任务/配对管理命令。
+> `hub` 域（`hub.status` / `hub.peers` / `hub.pair` / `hub.revoke` / `hub.remove`）是主终端中心化基础设施的 CLI 入口，不绑定单个导航分区；后续按 §10 补 `hub.sync` / `hub.backup` 与任务管理命令。
 
 P2/P3 待补项还包括：`settings` 敏感项（LLM 密钥用 `--value-stdin`、账号登出、切数据目录）、`debug.llmTraces`、`doctor` 的 SQLite/插件锁/任务心跳等深度检查、`reminders` 通知 dismiss/update/投递偏好/条件规则、`tasks` cancel/retry/automation、`backup` verify/restore。
 
