@@ -197,6 +197,7 @@ const List<NavSection> kNavSections = <NavSection>[
     outlinedIcon: Icons.auto_stories_outlined,
     filledIcon: Icons.auto_stories_rounded,
     group: NavSectionGroup.data,
+    supportsCompactPane: true,
   ),
   NavSection(
     id: NavSectionId.vault,
@@ -211,6 +212,7 @@ const List<NavSection> kNavSections = <NavSection>[
     outlinedIcon: Icons.perm_media_outlined,
     filledIcon: Icons.perm_media_rounded,
     group: NavSectionGroup.data,
+    supportsCompactPane: true,
   ),
   NavSection(
     id: NavSectionId.backup,
@@ -280,6 +282,7 @@ const List<NavSection> kNavSections = <NavSection>[
     outlinedIcon: Icons.space_dashboard_outlined,
     filledIcon: Icons.space_dashboard_rounded,
     group: NavSectionGroup.capability,
+    supportsCompactPane: true,
   ),
   // 智能对话：对话类内容默认落右屏（小屏），也允许移到左屏。
   NavSection(
@@ -323,6 +326,7 @@ const List<NavSection> kNavSections = <NavSection>[
     outlinedIcon: Icons.psychology_outlined,
     filledIcon: Icons.psychology_rounded,
     group: NavSectionGroup.terminal,
+    supportsCompactPane: true,
   ),
 ];
 

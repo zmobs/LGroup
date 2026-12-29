@@ -1248,6 +1248,9 @@ class _HomeShellState extends State<HomeShell> {
       return const SizedBox.shrink();
     }
     final section = kAllNavSections[index];
+    if (!section.supportsCompactPane) {
+      return _buildUnsupportedCompactPane(section, pinned);
+    }
     return PaneShellScope(
       actions: PaneHostActions(
         unpinTooltip: section.placement == PanePlacement.left ? '取消固定' : '关闭',
@@ -1256,6 +1259,67 @@ class _HomeShellState extends State<HomeShell> {
         onMoveLeft: () => _moveSectionToLeft(pinned),
       ),
       child: _buildSectionPage(section, active: true),
+    );
+  }
+
+  /// 未声明 compact 能力的分区被固定到右屏时，给出明确提示与一键移到左屏，
+  /// 避免把宽屏页面硬塞进 360–460 窄栏导致不可用。
+  Widget _buildUnsupportedCompactPane(NavSection section, NavSectionId pinned) {
+    final scheme = Theme.of(context).colorScheme;
+    return _buildRightPaneShell(
+      icon: section.outlinedIcon,
+      title: section.title,
+      closeTooltip: '取消固定',
+      actions: <Widget>[
+        IconButton(
+          tooltip: '移到左屏',
+          iconSize: 17,
+          visualDensity: VisualDensity.compact,
+          onPressed: () => _moveSectionToLeft(pinned),
+          icon: const Icon(Icons.keyboard_tab_rounded),
+        ),
+      ],
+      child: Center(
+        key: const ValueKey('dual-pane-compact-unsupported'),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(
+                Icons.vertical_split_outlined,
+                size: 34,
+                color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
+              ),
+              const AppGap.md(),
+              Text(
+                '「${section.title}」暂未适配右屏窄栏',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: AppTextSizes.title,
+                  fontWeight: FontWeight.w700,
+                  color: scheme.onSurface,
+                ),
+              ),
+              const AppGap.sm(),
+              Text(
+                '请移到左屏继续使用，或在左屏进入该分区。',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: AppTextSizes.small,
+                  height: 1.6,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              const AppGap.md(),
+              FilledButton.tonal(
+                onPressed: () => _moveSectionToLeft(pinned),
+                child: const Text('移到左屏'),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 

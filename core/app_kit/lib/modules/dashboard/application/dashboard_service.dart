@@ -11,6 +11,7 @@ import 'package:lgroup_module_core/lgroup_module_core.dart'
 import 'package:lgroup_reminder_core/lgroup_reminder_core.dart'
     show moduleDataRoot;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../../../core/app_logger.dart';
 import '../../../data/app_config.dart';
@@ -541,7 +542,14 @@ class DashboardService extends ChangeNotifier {
       }
       unawaited(_stopSources());
     }
-    notifyListeners();
+    // 分栏换屏/页面卸载会在树锁定阶段调用 detach，同步 notify 会让
+    // ListenableBuilder 在锁定期间 markNeedsBuild；延到帧后再通知。
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) => notifyListeners());
+    } else {
+      notifyListeners();
+    }
   }
 
   Future<void> _ensureStarted() async {

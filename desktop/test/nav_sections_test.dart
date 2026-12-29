@@ -204,6 +204,21 @@ void main() {
     final byId = {for (final section in kAllNavSections) section.id: section};
     expect(byId[NavSectionId.cloud]!.supportsCompactPane, isTrue);
     expect(byId[NavSectionId.satelliteDialog]!.supportsCompactPane, isTrue);
+    // 已具备窄栏形态的内置页面：固定到右屏可直接渲染，不走未适配提示。
+    expect(
+      <NavSectionId>{
+        for (final section in kAllNavSections)
+          if (section.supportsCompactPane) section.id,
+      },
+      containsAll(<NavSectionId>[
+        NavSectionId.diary,
+        NavSectionId.library,
+        NavSectionId.dashboard,
+        NavSectionId.brain,
+        NavSectionId.cloud,
+        NavSectionId.satelliteDialog,
+      ]),
+    );
   });
 
   test('智能对话默认落右屏可移左屏，其余分区默认左屏', () {

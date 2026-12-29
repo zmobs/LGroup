@@ -43,10 +43,13 @@ void main() {
     await gesture.up();
     await pumpFrames(tester);
 
-    // 固定分区页由页面自身页头承载，不再叠右栏标题栏，避免双页头。
-    expect(find.byKey(const ValueKey('dual-pane-title')), findsNothing);
-    expect(find.byKey(const ValueKey('pane-host-actions')), findsOneWidget);
-    expect(find.text('应用'), findsWidgets);
+    // 应用未声明 compact：右栏给出未适配提示与「移到左屏」兜底。
+    expect(
+      find.byKey(const ValueKey('dual-pane-compact-unsupported')),
+      findsOneWidget,
+    );
+    expect(find.text('「应用」暂未适配右屏窄栏'), findsOneWidget);
+    expect(find.text('移到左屏'), findsOneWidget);
     expect(find.byKey(const ValueKey('nav-pinned-apps')), findsOneWidget);
     expect(
       tester.widget<AppSidebar>(find.byType(AppSidebar)).pinnedId,

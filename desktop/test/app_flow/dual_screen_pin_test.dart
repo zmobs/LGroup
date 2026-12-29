@@ -27,13 +27,18 @@ void main() {
     expect(find.byKey(const ValueKey('dual-pane-empty')), findsOneWidget);
     expect(find.byKey(const ValueKey('dual-pane-frame')), findsOneWidget);
 
-    // 固定当前分区（应用）→ 右栏显示该分区，左栏回退到上一个分区。
+    // 固定当前分区（应用，未声明 compact）→ 右栏显示未适配提示，左栏回退。
     await tester.tap(find.text('固定当前分区'));
     await pumpFrames(tester);
-    // 固定分区页由页面自身页头承载（无双页头），右栏操作收进页头菜单。
-    expect(find.byKey(const ValueKey('dual-pane-title')), findsNothing);
-    expect(find.byKey(const ValueKey('pane-host-actions')), findsOneWidget);
-    expect(find.text('应用'), findsWidgets);
+    expect(
+      find.byKey(const ValueKey('dual-pane-compact-unsupported')),
+      findsOneWidget,
+    );
+    expect(find.text('「应用」暂未适配右屏窄栏'), findsOneWidget);
+    expect(find.text('移到左屏'), findsOneWidget);
+    final title = find.byKey(const ValueKey('dual-pane-title'));
+    expect(title, findsOneWidget);
+    expect(tester.widget<Text>(title).data, '应用');
 
     // 侧栏对应项显示固定图标且不可点。
     expect(find.byKey(const ValueKey('nav-pinned-apps')), findsOneWidget);
@@ -47,11 +52,8 @@ void main() {
         .first;
     expect(tester.widget<InkWell>(pinnedInk).onTap, isNull);
 
-    // 取消固定：从页头「右栏操作」菜单点「取消固定」→ 右栏回到空态，双屏保持开启。
-    await tester.tap(find.byKey(const ValueKey('pane-host-actions')));
-    await tester.pump();
-    await pumpFrames(tester);
-    await tester.tap(find.text('取消固定'));
+    // 取消固定：右栏外壳「取消固定」→ 右栏回到空态，双屏保持开启。
+    await tester.tap(find.byTooltip('取消固定'));
     await pumpFrames(tester);
     expect(find.byKey(const ValueKey('dual-pane-empty')), findsOneWidget);
     expect(find.byKey(const ValueKey('nav-pinned-apps')), findsNothing);
@@ -62,5 +64,34 @@ void main() {
     await pumpFrames(tester);
     expect(find.byKey(const ValueKey('dual-pane-right')), findsNothing);
     expect(find.byKey(const ValueKey('dual-pane-empty')), findsNothing);
+  });
+
+  testWidgets('双屏：支持 compact 的分区固定后可从页头菜单移到左屏', (tester) async {
+    final database = await openAppDatabase();
+    addTearDown(database.close);
+    await pumpApp(tester, database, diaryRepository);
+    await pumpFrames(tester);
+
+    await tapSidebarSection(tester, NavSectionId.dashboard);
+    await pumpFrames(tester);
+    await tester.tap(find.text('固定当前分区'));
+    await pumpFrames(tester);
+
+    // 支持 compact 的分区直接渲染页面自身页头，宿主操作收进页头菜单。
+    expect(find.byKey(const ValueKey('dual-pane-title')), findsNothing);
+    expect(find.byKey(const ValueKey('pane-host-actions')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('dual-pane-compact-unsupported')),
+      findsNothing,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('pane-host-actions')));
+    await tester.pump();
+    await pumpFrames(tester);
+    await tester.tap(find.byKey(const ValueKey('dual-pane-move-left')));
+    await pumpFrames(tester);
+    // 左栏原分区是日记：左右交换后右栏回到日记日历，千里眼落在左屏。
+    expect(find.byKey(const ValueKey('diary-calendar-pane')), findsOneWidget);
+    expect(tester.widget<AppSidebar>(find.byType(AppSidebar)).pinnedId, isNull);
   });
 }
