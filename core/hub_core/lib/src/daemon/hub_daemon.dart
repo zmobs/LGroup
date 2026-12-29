@@ -70,6 +70,9 @@ class HubDaemon {
     this.chatTotalBudget = const Duration(seconds: 90),
     this.taskSweepInterval = const Duration(seconds: 10),
     this.enableLanDiscovery = false,
+    this.enableLanInbound = false,
+    this.lanInboundPort = kHubLanClientDefaultPort,
+    this.lanInboundHost = '0.0.0.0',
   }) : _clock = clock ?? DateTime.now;
 
   final HubPaths paths;
@@ -86,6 +89,11 @@ class HubDaemon {
 
   /// 是否启动 LAN beacon 自动发现并拨入已配对分身（CLI serve 开启）。
   final bool enableLanDiscovery;
+
+  /// 是否启动面向客户端/手机的 Hub 入站 LAN 监听（CLI serve 开启）。
+  final bool enableLanInbound;
+  final int lanInboundPort;
+  final String lanInboundHost;
   final DateTime Function() _clock;
 
   SingleInstanceLock? _lock;
@@ -103,6 +111,7 @@ class HubDaemon {
   HubTaskEngine? _taskEngine;
   HubIdentityKeys? _identityKeys;
   HubLanDiscoveryConnector? _lanConnector;
+  HubLanInboundServer? _lanInboundServer;
   HubAttachmentStore? _attachmentStore;
   HubBlobTransferService? _blobService;
   StreamSubscription<HubLinkFrame>? _linkFrameSubscription;
@@ -149,6 +158,9 @@ class HubDaemon {
   /// 链路附件分块收发服务。
   HubBlobTransferService? get blobService => _blobService;
 
+  /// 面向客户端/手机的 Hub 入站 LAN 监听（未开启时为 null）。
+  HubLanInboundServer? get lanInboundServer => _lanInboundServer;
+
   /// 把一条已握手的链路交给 Hub 管理（LAN/relay 传输层调用）。
   Future<bool> attachLink(String peerId, HubLinkSession session) {
     final manager = _linkManager;
@@ -192,6 +204,7 @@ class HubDaemon {
     HubTaskEngine? taskEngine;
     HubIdentityKeys? identityKeys;
     HubLanDiscoveryConnector? lanConnector;
+    HubLanInboundServer? lanInboundServer;
     HubAttachmentStore? attachmentStore;
     HubBlobTransferService? blobService;
     StreamSubscription<HubLinkFrame>? linkFrames;
@@ -370,6 +383,57 @@ class HubDaemon {
           lanConnector = null;
         }
       }
+      if (enableLanInbound) {
+        try {
+          final inbound = HubLanInboundServer(
+            port: lanInboundPort,
+            host: lanInboundHost,
+            onConnection: (channel, remoteAddress) async {
+              final keys = identityKeys;
+              final peers = peerStore;
+              final manager = linkManager;
+              if (keys == null || peers == null || manager == null) {
+                await channel.close();
+                return;
+              }
+              final session = HubLinkSession.forHubInbound(
+                channel: channel,
+                identity: keys,
+                hubId: identity.hubId,
+                peerLookup: peers.find,
+                transport: HubLinkTransport.lan,
+                purpose: 'lan',
+                clock: _clock,
+              );
+              await session.start();
+              final ready = await session.ready.timeout(
+                const Duration(seconds: 10),
+                onTimeout: () => false,
+              );
+              if (!ready || session.state != HubLinkState.ready) {
+                await session.close();
+                return;
+              }
+              final attached = await manager.attachReadySession(session);
+              if (!attached) {
+                await session.close();
+                return;
+              }
+              logger?.info(
+                'HubLink',
+                '接受入站客户端链路 device=${session.deviceId} from=$remoteAddress',
+              );
+            },
+          );
+          await inbound.start();
+          lanInboundServer = inbound;
+          _lanInboundServer = inbound;
+        } on Object catch (error) {
+          logger.warn('HubLink', '启动客户端入站监听失败：$error');
+          lanInboundServer = null;
+          _lanInboundServer = null;
+        }
+      }
       if (taskSweepInterval != null) {
         sweepTimer = Timer.periodic(taskSweepInterval!, (_) {
           try {
@@ -401,6 +465,7 @@ class HubDaemon {
       _taskEngine = null;
       _identityKeys = null;
       _lanConnector = null;
+      _lanInboundServer = null;
       _attachmentStore = null;
       _blobService = null;
       _linkFrameSubscription = null;
@@ -413,6 +478,11 @@ class HubDaemon {
         await lanConnector?.stop();
       } on Object {
         // 忽略发现器清理失败。
+      }
+      try {
+        await lanInboundServer?.stop();
+      } on Object {
+        // 忽略入站监听清理失败。
       }
       try {
         await server?.stop();
@@ -483,6 +553,7 @@ class HubDaemon {
     final chatRuntime = _chatRuntime;
     final linkManager = _linkManager;
     final lanConnector = _lanConnector;
+    final lanInbound = _lanInboundServer;
     final linkEventSub = _linkEventSubscription;
     final linkFrameSub = _linkFrameSubscription;
     final sweepTimer = _taskSweepTimer;
@@ -503,6 +574,7 @@ class HubDaemon {
     _taskEngine = null;
     _identityKeys = null;
     _lanConnector = null;
+    _lanInboundServer = null;
     _attachmentStore = null;
     _blobService = null;
     _linkFrameSubscription = null;
@@ -514,6 +586,11 @@ class HubDaemon {
       await lanConnector?.stop();
     } on Object catch (error) {
       logger?.warn('HubLink', '停止 LAN 自动发现失败：$error');
+    }
+    try {
+      await lanInbound?.stop();
+    } on Object catch (error) {
+      logger?.warn('HubLink', '停止客户端入站监听失败：$error');
     }
     try {
       if (server != null) {

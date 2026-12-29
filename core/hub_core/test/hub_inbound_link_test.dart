@@ -162,4 +162,71 @@ void main() {
     );
     expect(revoked.hub.lastError?.code, 'untrusted_peer');
   });
+
+  test('HubDaemon 启动 LAN 入站监听：已配对客户端经 WebSocket 完成握手并上线', () async {
+    final temp = Directory.systemTemp.createTempSync('hub_inbound_ws_');
+    final daemon = HubDaemon(
+      paths: HubPaths(temp.path),
+      enableChat: false,
+      taskSweepInterval: null,
+      enableLanInbound: true,
+      lanInboundPort: 0,
+      lanInboundHost: '127.0.0.1',
+      clock: () => now,
+    );
+    await daemon.start(primaryTerminalId: 'term_primary');
+    addTearDown(() async {
+      await daemon.stop();
+      if (temp.existsSync()) {
+        temp.deleteSync(recursive: true);
+      }
+    });
+    final hubKeys = daemon.identityKeys!;
+    final hubId = daemon.identity!.hubId;
+    final clientKeys = await HubIdentityKeys.generate();
+    daemon.peerStore!.pair(
+      peerId: 'phone_1',
+      kind: 'mobile',
+      name: '手机',
+      platform: 'harmonyos',
+      publicKey: clientKeys.signingPublicKeyBase64,
+      keyId: clientKeys.keyId,
+    );
+
+    final port = daemon.lanInboundServer!.boundPort!;
+    final socket = await WebSocket.connect(
+      'ws://127.0.0.1:$port$kHubLanLinkPath',
+    );
+    final channel = HubWebSocketLinkChannel(socket);
+    final clientSession = HubLinkSession.forPeer(
+      channel: channel,
+      identity: clientKeys,
+      hubId: hubId,
+      hubPublicKey: hubKeys.signingPublicKeyBase64,
+      deviceId: 'phone_1',
+      transport: HubLinkTransport.lan,
+      purpose: 'lan',
+      clock: () => now,
+      random: Random(7),
+    );
+    addTearDown(clientSession.close);
+    await clientSession.start();
+    expect(
+      await clientSession.ready.timeout(const Duration(seconds: 5)),
+      isTrue,
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(daemon.linkManager!.isOnline('phone_1'), isTrue);
+
+    final received = <HubLinkFrame>[];
+    final sub = daemon.linkManager!.frames.listen(received.add);
+    addTearDown(sub.cancel);
+    await clientSession.send(<String, dynamic>{
+      'type': 'message',
+      'text': 'hello-hub',
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    expect(received.single.peerId, 'phone_1');
+    expect(received.single.frame['text'], 'hello-hub');
+  });
 }

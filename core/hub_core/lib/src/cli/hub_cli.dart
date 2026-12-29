@@ -84,7 +84,11 @@ Future<int> _serve(
   StringSink out,
   StringSink err,
 ) async {
-  final daemon = HubDaemon(paths: paths, enableLanDiscovery: true);
+  final daemon = HubDaemon(
+    paths: paths,
+    enableLanDiscovery: true,
+    enableLanInbound: true,
+  );
   final subscriptions = <StreamSubscription<ProcessSignal>>[];
   final HubControlEndpoint endpoint;
   try {

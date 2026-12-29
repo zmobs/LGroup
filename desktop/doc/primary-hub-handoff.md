@@ -65,6 +65,7 @@ aadcb85 feat(主终端中心化): Hub 未运行时自动拉起并修正 Hub 模�
   - 控制命令：`hub.peers.list/pair/revoke/remove`、`hub.link.status`、`hub.devices.list`、`hub.device.upsert/remove`、`task.submit/approve/cancel/list/get/events/confirm.pending/confirm.resolve/sweep/redispatch`、`attachment.put/list/get`。
   - `status()` 含 `hubKey`/`hubKeyId`、`tasks`、`peers`、`blobs`（真实本地计数）。
   - `enableLanDiscovery` 默认 `false`（测试用）；`hub_cli.dart` 的 `serve` 传 `true`。
+  - `enableLanInbound` 默认 `false`；`serve` 传 `true`，在 `lanInboundPort`（默认 48987，`kHubLanClientDefaultPort`）启动面向客户端/手机的入站监听（`HubLanInboundServer` + `HubLinkSession.forHubInbound`，动态校验 `trusted_peers`，握手后 `attachReadySession`）。
 - `lib/src/link/`
   - `hub_keys.dart`：`HubIdentityKeys`（Ed25519/X25519、`signString`/`verifyString`）、`HubKeyStore`（`hub/identity.json`，损坏不覆盖）。
   - `hub_peer_store.dart`：`HubTrustedPeer` / `HubPeerStore`（pair/revoke/remove/verifyPin/touchLastSeen）。
@@ -120,7 +121,7 @@ aadcb85 feat(主终端中心化): Hub 未运行时自动拉起并修正 Hub 模�
 - 注意点：
   1. `HubEventBus.emit` 是同步广播；监听器内不要再次 `emit`，否则 `Cannot fire new event`。daemon 的 `link.changed → devices.updated` 已用 `Future.microtask` 推迟。
   2. 测试里 `HubDaemon(enableChat: false)` 不会注册 `chat.*` 命令；需要聊天命令的测试必须用默认 `enableChat: true`。
-  3. `HubDaemon` 默认 `enableLanDiscovery = false`（避免测试绑 UDP 多播）；`hub_cli serve` 传 `true`。
+  3. `HubDaemon` 默认 `enableLanDiscovery = false`、`enableLanInbound = false`（避免测试绑端口/多播）；`hub_cli serve` 传 `true`。
   4. Hub 客户端 `HubChatController.uploadFile` 走回环 `attachment.put`（本机同数据目录），不是跨网分块/R2；跨网链路的 blob 分块是 `HubBlobTransferService`，两者独立。
   5. 桌面 `home_shell` Hub 模式创建的 `NetworkChannelSupervisor` 拥有空 channels + `hubStatusProvider`；不要和 `RemoteBotAgent` 的云端监督器重复写同一个 `status.json`（Hub 模式使用 `_hubNetworkSupervisor` 优先）。
   6. 工作区里出现过与本次无关的 `desktop/native/` 未跟踪目录和并行修改的 backup/browser 文件，提交时只 `git add` 本任务文件，不要顺手带上。
@@ -144,7 +145,7 @@ aadcb85 feat(主终端中心化): Hub 未运行时自动拉起并修正 Hub 模�
    - ~~`latestTaskProgress`/`appTaskProgress`/`refreshAppManageTasks` 仍为占位；任务进度卡消息投影未在 Hub 层写 `messages`~~ 已完成：`HubRoomTaskProjector`（`hub_core/lib/src/task/hub_task_projection.dart`）把任务状态投影为 `prog_<taskId>` 进度卡消息（终态回写 `result_message_id`），daemon 装配到 `HubTaskEngine`；桌面 Hub 客户端从消息历史派生进度卡。
    - 任务多步 run / 任务群 / `remote_agent` / `controller` 本地投影（P3）。
 4. **跨网 relay 的 Hub 侧客户端尚未实现**：`HubLinkSession` 已传输无关，但还没有 `relay_attach/envelope` WebSocket 连接器把 relay 通道封装成 `HubLinkChannel`；`HubLanInboundServer` 端口/路径需与客户端约定。
-5. **Hub daemon 真实 LAN 监听 Hub 客户端方向**：目前 `HubLanInboundServer` 可复用，但 daemon 未启动面向客户端/手机的 Hub 入站监听（设计只说 daemon 分身监听 48986、Hub 主动拨入；客户端入站端口待定）。
+5. ~~**Hub daemon 真实 LAN 监听 Hub 客户端方向**~~ 已完成：daemon 在 `enableLanInbound` 时监听默认 48987（`lanInboundPort`/`lanInboundHost` 可配）并接受客户端 HubLink 入站握手；`hub_cli serve` 已开启。
 
 ### P3
 

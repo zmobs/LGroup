@@ -285,6 +285,9 @@ class HubLanInboundServer {
 /// 旧 `lan_direct` 默认端口（daemon 监听 48986）。
 const int kHubLanDefaultPort = 48986;
 
+/// Hub daemon 面向客户端/手机（Hub 入站会话）的默认 LAN 端口。
+const int kHubLanClientDefaultPort = 48987;
+
 /// Hub 侧自动发现并拨入管理器：监听 LAN beacon，对已配对且不在线的 peer 拨入
 /// 其 beacon 声明的 host/port，成功后登记到 [HubLinkManager]；断开后允许下次
 /// beacon 触发重连。
