@@ -3855,10 +3855,7 @@ class _SatelliteSlotDialog extends StatelessWidget {
     return _SlotDialogShell(
       title: slot.deviceName,
       accent: accent,
-      appsTab: _appsTab(),
-      startOnApps:
-          (device?.online ?? false) &&
-          (device?.capabilities.contains('app.install') ?? false),
+      appsSection: _appsTab(),
       overview: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -4096,44 +4093,26 @@ class _SatelliteSlotDialog extends StatelessWidget {
   }
 }
 
-/// 分身弹窗外壳：标题 + 标签栏（应用 / 概况）+ 内容 + 关闭。
+/// 分身弹窗外壳：标题 + 单页内容（概况在上、已安装应用网格在下）+ 关闭。
 ///
-/// 没有可管理的应用页时退回单页概况，不显示空标签栏。
-class _SlotDialogShell extends StatefulWidget {
+/// 概况与应用合并成同一滚动页；分身没有可管理的应用时只展示概况。
+class _SlotDialogShell extends StatelessWidget {
   const _SlotDialogShell({
     required this.title,
     required this.accent,
     required this.overview,
-    required this.appsTab,
-    required this.startOnApps,
+    required this.appsSection,
   });
 
   final String title;
   final Color accent;
   final Widget overview;
-  final Widget? appsTab;
-
-  /// 分身已开放应用管理时默认停在「应用」，否则先看概况。
-  final bool startOnApps;
-
-  @override
-  State<_SlotDialogShell> createState() => _SlotDialogShellState();
-}
-
-class _SlotDialogShellState extends State<_SlotDialogShell> {
-  int _tab = 0;
-
-  @override
-  void initState() {
-    super.initState();
-    // 「应用」是第一个标签；没有应用页或分身未开放能力时先停在概况。
-    _tab = widget.appsTab == null || !widget.startOnApps ? 1 : 0;
-  }
+  final Widget? appsSection;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final hasApps = widget.appsTab != null;
+    final section = appsSection;
     return Dialog(
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 600, maxHeight: 680),
@@ -4154,14 +4133,14 @@ class _SlotDialogShellState extends State<_SlotDialogShell> {
                     width: 8,
                     height: 8,
                     decoration: BoxDecoration(
-                      color: widget.accent,
+                      color: accent,
                       shape: BoxShape.circle,
                     ),
                   ),
                   const SizedBox(width: AppSpacing.sm),
                   Expanded(
                     child: Text(
-                      widget.title,
+                      title,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: AppTextSizes.title,
@@ -4172,32 +4151,25 @@ class _SlotDialogShellState extends State<_SlotDialogShell> {
                 ],
               ),
             ),
-            if (hasApps) ...<Widget>[
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xxl),
-                child: SegmentedButton<int>(
-                  showSelectedIcon: false,
-                  segments: const <ButtonSegment<int>>[
-                    ButtonSegment<int>(value: 0, label: Text('应用')),
-                    ButtonSegment<int>(value: 1, label: Text('概况')),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.xxl,
+                  AppSpacing.xs,
+                  AppSpacing.xxl,
+                  AppSpacing.md,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    overview,
+                    if (section != null) ...<Widget>[
+                      const SizedBox(height: AppSpacing.lg),
+                      section,
+                    ],
                   ],
-                  selected: <int>{_tab},
-                  onSelectionChanged: (selection) {
-                    setState(() => _tab = selection.first);
-                  },
                 ),
               ),
-              const SizedBox(height: AppSpacing.sm),
-            ],
-            Flexible(
-              child: _tab == 0 && hasApps
-                  ? widget.appsTab!
-                  : SingleChildScrollView(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.xxl,
-                      ),
-                      child: widget.overview,
-                    ),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(

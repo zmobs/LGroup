@@ -61,10 +61,56 @@ void main() {
         },
       };
 
-  testWidgets('应用标签页展示安装入口，确认框给出完整命令', (tester) async {
+  Future<void> openAddDialog(WidgetTester tester) async {
+    await tester.tap(find.text('新增应用'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('应用区块以网格只展示已安装应用，新增应用列出未安装应用', (tester) async {
+    const device = ChatDeviceStatus(
+      terminalId: 'term_mac',
+      botId: 'bot_mac',
+      name: 'Mac mini',
+      platform: 'windows',
+      online: true,
+      capabilities: <String>['app.install', 'app.update', 'app.uninstall'],
+      apps: <ChatAppStatus>[
+        ChatAppStatus(appId: 'git', installed: true),
+        ChatAppStatus(appId: 'deskflow', installed: false),
+      ],
+    );
+    await tester.pumpWidget(wrap(device));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(GridView), findsOneWidget);
+    expect(find.text('Git'), findsOneWidget);
+    expect(find.text('已安装'), findsOneWidget);
+    expect(find.text('Deskflow'), findsNothing);
+
+    await openAddDialog(tester);
+    final dialog = find.byType(Dialog);
+    expect(
+      find.descendant(of: dialog, matching: find.text('Git')),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: dialog, matching: find.text('Deskflow')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: dialog, matching: find.text('安装')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('新增应用弹窗展示安装入口，确认框给出完整命令', (tester) async {
     await tester.pumpWidget(wrap(_device));
     await tester.pumpAndSettle();
 
+    expect(find.byType(GridView), findsNothing);
+    expect(find.text('Git'), findsNothing);
+
+    await openAddDialog(tester);
     expect(find.text('Git'), findsOneWidget);
     expect(find.text('安装'), findsOneWidget);
 
@@ -93,6 +139,9 @@ void main() {
 
     expect(find.textContaining('分身当前离线'), findsOneWidget);
     expect(find.text('安装'), findsNothing);
+    await tester.tap(find.text('新增应用'));
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
   });
 
   testWidgets('macOS 平台大小写/别名仍能命中 Deskflow 的官方 dmg 来源', (tester) async {
@@ -114,6 +163,7 @@ void main() {
       expect(device, isNotNull);
       await tester.pumpWidget(wrap(device!, platform: device.platform));
       await tester.pumpAndSettle();
+      await openAddDialog(tester);
 
       expect(find.text('Deskflow'), findsOneWidget);
       expect(find.text('没有在线渠道，需要安装包'), findsNothing);
@@ -154,6 +204,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await openAddDialog(tester);
 
     await tester.tap(find.text('安装').first);
     await tester.pumpAndSettle();
@@ -219,6 +270,7 @@ void main() {
     );
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
+    await openAddDialog(tester);
 
     expect(find.text('没有在线渠道，需要安装包'), findsNothing);
     expect(find.textContaining('未安装 · 下载安装（Intel）'), findsOneWidget);
@@ -226,6 +278,15 @@ void main() {
   });
 
   testWidgets('重新打开/重建应用页时从聊天任务缓存恢复进度并禁用重复安装', (tester) async {
+    const device = ChatDeviceStatus(
+      terminalId: 'term_mac',
+      botId: 'bot_mac',
+      name: 'Mac mini',
+      platform: 'windows',
+      online: true,
+      capabilities: <String>['app.install', 'app.update', 'app.uninstall'],
+      apps: <ChatAppStatus>[ChatAppStatus(appId: 'git', installed: true)],
+    );
     final now = DateTime.now().millisecondsSinceEpoch;
     final transport = _TaskListTransport(<Map<String, dynamic>>[
       <String, dynamic>{
@@ -243,18 +304,20 @@ void main() {
     await chat.connect();
     expect(chat.isConnected, isTrue);
 
-    await tester.pumpWidget(wrap(_device, chat: chat));
+    await tester.pumpWidget(wrap(device, chat: chat));
     await tester.pump();
     expect(find.textContaining('下载 5/10 MB'), findsOneWidget);
-    expect(find.text('安装'), findsNothing);
+    expect(find.text('卸载'), findsNothing);
+    expect(find.text('更新'), findsNothing);
 
     // 模拟弹窗关闭后重新打开：整棵应用页重建，状态从 ChatController 恢复。
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
-    await tester.pumpWidget(wrap(_device, chat: chat));
+    await tester.pumpWidget(wrap(device, chat: chat));
     await tester.pump();
     expect(find.textContaining('下载 5/10 MB'), findsOneWidget);
-    expect(find.text('安装'), findsNothing);
+    expect(find.text('卸载'), findsNothing);
+    expect(find.text('更新'), findsNothing);
     expect(
       transport.requests.where((r) => r['cmd'] == 'chat.task.list'),
       isNotEmpty,
@@ -276,6 +339,7 @@ void main() {
     expect(device, isNotNull);
     await tester.pumpWidget(wrap(device!, platform: device.platform));
     await tester.pumpAndSettle();
+    await openAddDialog(tester);
 
     expect(find.textContaining('需在本机安装（暂无远程在线渠道）'), findsOneWidget);
     expect(find.text('安装'), findsNothing);
