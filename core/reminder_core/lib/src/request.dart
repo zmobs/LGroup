@@ -55,7 +55,7 @@ ReminderRequest parseReminderRequest(
     throw const ReminderArgumentException('提醒内容不能为空');
   }
   if (message.length > ReminderLimits.titleMaxLength) {
-    throw const ReminderArgumentException('提醒内容最多 80 个字');
+    throw const ReminderArgumentException('提醒内容最多 64 个字');
   }
 
   final incoming = args['in'];

@@ -106,8 +106,8 @@ enum ReminderStatus { pending, done }
 
 /// 字段长度与数量上限。与主力端 bot `reminder.create` 的 80 字口径保持一致。
 abstract final class ReminderLimits {
-  static const int titleMaxLength = 80;
-  static const int bodyMaxLength = 4000;
+  static const int titleMaxLength = 64;
+  static const int bodyMaxLength = 2048;
   static const int sourceMaxLength = 64;
   static const int idMaxLength = 120;
 }

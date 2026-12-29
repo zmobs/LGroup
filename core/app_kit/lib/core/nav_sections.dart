@@ -318,7 +318,7 @@ const List<NavSection> kNavSections = <NavSection>[
 const List<NavSection> kTopBarSections = <NavSection>[
   NavSection(
     id: NavSectionId.reminders,
-    title: '提醒',
+    title: '信息',
     outlinedIcon: Icons.notifications_none_outlined,
     filledIcon: Icons.notifications_none_rounded,
     // 待确认提醒（到点未确认 + 待确认通知 + 条件提醒）：入口显示数量，避免

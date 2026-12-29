@@ -52,9 +52,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(ReminderPanelDialog), findsOneWidget);
-    expect(find.text('全部提醒'), findsOneWidget);
-    expect(find.text('待提醒 6'), findsOneWidget);
-    expect(find.text('待提醒 · 按计划时间从近到远'), findsOneWidget);
+    expect(find.text('全部信息'), findsOneWidget);
+    expect(find.text('待处理 6'), findsOneWidget);
+    expect(find.text('待处理 · 按计划时间从近到远'), findsOneWidget);
     for (var index = 1; index <= 6; index++) {
       expect(find.text('提醒 $index'), findsOneWidget);
     }
@@ -90,7 +90,7 @@ void main() {
     // 切到历史页签。
     await tester.tap(find.text('历史 1'));
     await tester.pumpAndSettle();
-    expect(find.text('历史提醒 · 按触发时间从近到远'), findsOneWidget);
+    expect(find.text('历史信息 · 按触发时间从近到远'), findsOneWidget);
     expect(find.text('已完成的旧提醒'), findsOneWidget);
     expect(find.text('已完成'), findsOneWidget);
   });

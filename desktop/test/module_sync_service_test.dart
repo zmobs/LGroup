@@ -84,6 +84,24 @@ void main() {
     headers: {'content-type': 'application/json'},
   );
 
+  test('定时拉取注册到任务模块调度器，20 分钟一次，dispose 注销', () async {
+    final scheduler = TaskScheduler(clock: () => DateTime(2026, 12, 19, 8));
+    final service = ModuleSyncService(
+      dataDirectory: dataDirectory,
+      authProvider: () async => null,
+      scheduler: scheduler,
+    );
+    service.start();
+    final job = scheduler.jobs.single;
+    expect(job.id, 'module_sync:pull');
+    expect(job.owner, 'module_sync');
+    expect(job.schedule.interval, const Duration(minutes: 20));
+    expect(job.record, isFalse);
+    service.dispose();
+    expect(scheduler.jobs, isEmpty);
+    scheduler.dispose();
+  });
+
   test('未登录不发任何同步请求', () async {
     var calls = 0;
     final service = buildService(

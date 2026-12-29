@@ -9,6 +9,10 @@ import '../../core/app_logger.dart';
 import '../../modules/dashboard/application/attention_rule_service.dart';
 import '../../modules/dashboard/application/dashboard_service.dart';
 import '../../modules/dashboard/application/reminder_service.dart';
+import '../../modules/task/models/task_outcome.dart';
+import '../../modules/task/scheduler/scheduled_job.dart';
+import '../../modules/task/scheduler/task_schedule.dart';
+import '../../modules/task/scheduler/task_scheduler.dart';
 
 /// 同步所需的最小会话信息；未登录或本机设备标识还没就绪时返回 null。
 class ModuleSyncAuth {
@@ -43,6 +47,7 @@ class ModuleSyncService {
     this.reminders,
     this.rules,
     this.dashboard,
+    this.scheduler,
   }) {
     _engine = sync.ModuleSyncEngine(
       sessionProvider: _session,
@@ -74,6 +79,7 @@ class ModuleSyncService {
 
   static const String remindersModule = 'reminders';
   static const String panelsModule = 'dashboard_panels';
+  static const String _periodicJobId = 'module_sync:pull';
   static const String _tag = 'ModuleSync';
 
   final Directory dataDirectory;
@@ -82,13 +88,38 @@ class ModuleSyncService {
   final ReminderService? reminders;
   final AttentionRuleService? rules;
   final DashboardService? dashboard;
+  final TaskScheduler? scheduler;
   late final sync.ModuleSyncEngine _engine;
+  TaskScheduler? _registeredScheduler;
 
-  /// 开始定时拉取（默认 3 分钟）；配合界面变更时的 [syncNow] 即时推送。
-  void start({Duration interval = const Duration(minutes: 3)}) =>
-      _engine.start(interval: interval);
+  /// 把定时拉取注册到任务模块的统一周期调度器（默认 20 分钟）；
+  /// 配合界面变更时的 [syncNow] 即时推送。
+  void start({Duration interval = const Duration(minutes: 20)}) {
+    final target = scheduler ?? TaskScheduler.instance;
+    _registeredScheduler = target;
+    target.register(
+      ScheduledJob(
+        id: _periodicJobId,
+        owner: 'module_sync',
+        label: '账号模块同步',
+        schedule: TaskSchedule.interval(interval),
+        record: false,
+        concurrent: true,
+        timeout: const Duration(minutes: 5),
+        onRun: () async {
+          await syncNow();
+          return const TaskOutcome.succeeded();
+        },
+      ),
+    );
+    target.start();
+  }
 
-  void dispose() => _engine.dispose();
+  void dispose() {
+    _registeredScheduler?.unregister(_periodicJobId);
+    _registeredScheduler = null;
+    _engine.dispose();
+  }
 
   /// 立即同步一轮（串行排队）。
   ///

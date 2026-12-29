@@ -79,7 +79,8 @@ class ModuleSyncLogger {
 ///   更新的记录落回本地并通知前端刷新；
 /// - 未登录 / 离线 / 服务端未升级（404）时静默跳过，不阻塞本地使用；
 /// - 请求在途期间本地又改了，不覆盖新改动，尽快补一轮；
-/// - 定时拉取与本地变更后的即时推送共用同一条串行队列。
+/// - 引擎不自带定时器：定时拉取由宿主注册到任务模块的周期调度器，
+///   本地变更后的即时推送直接调用 [syncNow]，两者共用同一条串行队列。
 class ModuleSyncEngine {
   ModuleSyncEngine({
     required this.sessionProvider,
@@ -99,26 +100,13 @@ class ModuleSyncEngine {
   final ModuleSyncClient _client;
 
   Future<void> _queue = Future<void>.value();
-  Timer? _timer;
   Timer? _retryTimer;
   bool _disposed = false;
 
   bool get disposed => _disposed;
 
-  /// 开始定时拉取（默认 3 分钟）；配合本地变更时的 [syncNow] 即时推送。
-  void start({Duration interval = const Duration(minutes: 3)}) {
-    if (_disposed) {
-      return;
-    }
-    _timer ??= Timer.periodic(interval, (_) {
-      unawaited(syncNow());
-    });
-  }
-
   void dispose() {
     _disposed = true;
-    _timer?.cancel();
-    _timer = null;
     _retryTimer?.cancel();
     _retryTimer = null;
     _client.close();

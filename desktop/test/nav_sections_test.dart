@@ -37,7 +37,7 @@ void main() {
     expect(byId[NavSectionId.backup]!.title, '备份');
     expect(byId[NavSectionId.cliAccess]!.title, '授权管理');
     expect(byId[NavSectionId.dashboard]!.title, '千里眼');
-    expect(byId[NavSectionId.reminders]!.title, '提醒');
+    expect(byId[NavSectionId.reminders]!.title, '信息');
     expect(byId[NavSectionId.terminalPlatforms]!.title, '分身');
     expect(byId[NavSectionId.cloud]!.title, '智能对话');
     expect(byId[NavSectionId.satelliteDialog]!.title, '分身任务');
@@ -278,7 +278,7 @@ void main() {
       NavSectionId.reminders,
       NavSectionId.tasks,
     ]);
-    expect(topBarById[NavSectionId.reminders]!.title, '提醒');
+    expect(topBarById[NavSectionId.reminders]!.title, '信息');
     expect(topBarById[NavSectionId.tasks]!.title, '任务中心');
     expect(topBarById[NavSectionId.reminders]!.group, isNull);
     expect(topBarById[NavSectionId.tasks]!.group, isNull);

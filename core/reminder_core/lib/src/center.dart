@@ -84,13 +84,13 @@ class ReminderCenter {
     }
     if (normalizedTitle.length > ReminderLimits.titleMaxLength) {
       throw const ReminderValidationException(
-        '提醒标题最多 ${ReminderLimits.titleMaxLength} 个字',
+        '标题最多 ${ReminderLimits.titleMaxLength} 个字',
       );
     }
     final normalizedBody = body.trim();
     if (normalizedBody.length > ReminderLimits.bodyMaxLength) {
       throw const ReminderValidationException(
-        '提醒正文最多 ${ReminderLimits.bodyMaxLength} 个字',
+        '正文最多 ${ReminderLimits.bodyMaxLength} 个字',
       );
     }
     final normalizedSource = source.trim().isEmpty ? 'manual' : source.trim();
@@ -153,8 +153,15 @@ class ReminderCenter {
   ///
   /// 同 id 整条替换（保留旧 `createdAt`），没有则新增；仍做与 [add] 相同的校验。
   Future<Reminder> put(Reminder reminder) {
-    _validate(reminder);
     return store.mutate((items) {
+      Reminder? existing;
+      for (final item in items) {
+        if (item.id == reminder.id) {
+          existing = item;
+          break;
+        }
+      }
+      _validate(reminder, existing: existing);
       for (var index = 0; index < items.length; index++) {
         if (items[index].id != reminder.id) {
           continue;
@@ -168,18 +175,29 @@ class ReminderCenter {
     });
   }
 
-  void _validate(Reminder reminder) {
+  void _validate(Reminder reminder, {Reminder? existing}) {
     if (reminder.title.trim().isEmpty) {
-      throw const ReminderValidationException('提醒标题不能为空');
+      throw const ReminderValidationException('标题不能为空');
     }
-    if (reminder.title.length > ReminderLimits.titleMaxLength) {
+    // 上限收紧后，老数据里超长的标题 / 正文允许原样保留，避免升级后编辑被拒。
+    final keptLegacyTitle =
+        existing != null &&
+        reminder.title.length > ReminderLimits.titleMaxLength &&
+        reminder.title == existing.title;
+    if (!keptLegacyTitle &&
+        reminder.title.length > ReminderLimits.titleMaxLength) {
       throw const ReminderValidationException(
-        '提醒标题最多 ${ReminderLimits.titleMaxLength} 个字',
+        '标题最多 ${ReminderLimits.titleMaxLength} 个字',
       );
     }
-    if (reminder.body.length > ReminderLimits.bodyMaxLength) {
+    final keptLegacyBody =
+        existing != null &&
+        reminder.body.length > ReminderLimits.bodyMaxLength &&
+        reminder.body == existing.body;
+    if (!keptLegacyBody &&
+        reminder.body.length > ReminderLimits.bodyMaxLength) {
       throw const ReminderValidationException(
-        '提醒正文最多 ${ReminderLimits.bodyMaxLength} 个字',
+        '正文最多 ${ReminderLimits.bodyMaxLength} 个字',
       );
     }
     if (reminder.source.isEmpty ||
@@ -188,7 +206,7 @@ class ReminderCenter {
     }
     if (reminder.id.length > ReminderLimits.idMaxLength) {
       throw const ReminderValidationException(
-        '提醒 id 最多 ${ReminderLimits.idMaxLength} 个字符',
+        'id 最多 ${ReminderLimits.idMaxLength} 个字符',
       );
     }
     if (reminder.kind == ReminderKind.condition && reminder.condition == null) {

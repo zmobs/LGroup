@@ -97,7 +97,7 @@ class _ReminderPanelDialogState extends State<ReminderPanelDialog> {
                       icon: showingHistory
                           ? Icons.history_rounded
                           : Icons.alarm_off_rounded,
-                      title: showingHistory ? '还没有历史提醒' : '还没有待提醒',
+                      title: showingHistory ? '还没有历史信息' : '还没有待处理信息',
                       message: showingHistory
                           ? '完成或触发过的提醒会出现在这里。'
                           : '到日记页的「提醒」里添加一条吧。',
@@ -173,7 +173,7 @@ class _ReminderPanelDialogState extends State<ReminderPanelDialog> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  '全部提醒',
+                  '全部信息',
                   style: TextStyle(
                     fontSize: AppTextSizes.titleLarge,
                     fontWeight: FontWeight.w700,
@@ -182,7 +182,7 @@ class _ReminderPanelDialogState extends State<ReminderPanelDialog> {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  showingHistory ? '历史提醒 · 按触发时间从近到远' : '待提醒 · 按计划时间从近到远',
+                  showingHistory ? '历史信息 · 按触发时间从近到远' : '待处理 · 按计划时间从近到远',
                   style: TextStyle(
                     fontSize: AppTextSizes.small,
                     color: scheme.onSurfaceVariant,
@@ -217,7 +217,7 @@ class _ReminderPanelDialogState extends State<ReminderPanelDialog> {
         children: [
           Expanded(
             child: _TabChip(
-              label: '待提醒 $pendingCount',
+              label: '待处理 $pendingCount',
               selected: !showingHistory,
               onTap: () => setState(() => _tab = 0),
             ),

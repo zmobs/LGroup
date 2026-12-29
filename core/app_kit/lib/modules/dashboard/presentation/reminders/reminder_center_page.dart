@@ -186,14 +186,14 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           PageHeader(
-            title: '提醒',
-            subtitle: '像收件箱一样管理提醒：默认看未来安排，到点的留在待确认，处理完进入已完成。',
+      title: '信息',
+      subtitle: '集中管理信息：默认看未来安排，到点的留在待确认，处理完进入已完成。',
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (delivery != null)
                   IconButton(
-                    tooltip: '默认提醒方式',
+                    tooltip: '默认投递方式',
                     onPressed: () => unawaited(_openDeliverySettings(delivery)),
                     icon: const Icon(Icons.tune_rounded, size: 20),
                   ),
@@ -202,7 +202,7 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
                   FilledButton.icon(
                     onPressed: () => unawaited(_newReminder(reminders)),
                     icon: const Icon(Icons.add_alarm_rounded, size: 18),
-                    label: const Text('新建提醒'),
+                    label: const Text('新建信息'),
                   ),
                 ],
               ],
@@ -299,25 +299,25 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
     if (_search.text.trim().isNotEmpty) {
       return const EmptyState(
         icon: Icons.search_off_rounded,
-        title: '没有找到匹配的提醒',
+        title: '没有找到匹配的信息',
         message: '换个关键词试试，或清空搜索框。',
       );
     }
     return switch (_statusFilter) {
       ReminderStatusFilter.awaiting => const EmptyState(
         icon: Icons.notifications_none_rounded,
-        title: '没有待确认的提醒',
-        message: '到点或触发的提醒会先出现在这里。',
+      title: '没有待确认的信息',
+      message: '到点或触发的信息会先出现在这里。',
       ),
       ReminderStatusFilter.upcoming => const EmptyState(
         icon: Icons.event_available_outlined,
-        title: '暂无未来提醒',
-        message: '点右上角「新建提醒」安排一条。',
+      title: '暂无未来信息',
+      message: '点右上角「新建信息」安排一条。',
       ),
       ReminderStatusFilter.done => const EmptyState(
         icon: Icons.history_rounded,
-        title: '还没有已完成提醒',
-        message: '处理完的提醒会归档到这里。',
+      title: '还没有已完成信息',
+      message: '处理完的信息会归档到这里。',
       ),
     };
   }
@@ -647,7 +647,7 @@ class _FilterBar extends StatelessWidget {
           decoration: InputDecoration(
             isDense: true,
             prefixIcon: const Icon(Icons.search_rounded, size: 18),
-            hintText: '搜索提醒内容',
+            hintText: '搜索信息内容',
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(AppRadii.sm),
             ),
