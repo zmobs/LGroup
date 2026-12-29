@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:lgroup_app_core/app_core.dart';
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 void main() {
@@ -380,6 +381,106 @@ void main() {
 
     expect(resultValue.sessionId, 'sess_new');
     expect(resultValue.reply, '完成');
+  });
+
+  test('脚本入口交给解释器启动并注入固定环境变量', () async {
+    final directory = await Directory.systemTemp.createTemp(
+      'app_invoker_node_',
+    );
+    addTearDown(() async {
+      if (await directory.exists()) {
+        await directory.delete(recursive: true);
+      }
+    });
+    final script = File(p.join(directory.path, 'codebuddy'))
+      ..writeAsStringSync('#!/usr/bin/env node\n');
+    final value = AppInvokeSpec(
+      id: 'demo.run',
+      label: '执行 Demo 任务',
+      description: '测试解释器启动',
+      parameters: <String, dynamic>{
+        'type': 'object',
+        'properties': <String, dynamic>{
+          'instruction': <String, dynamic>{'type': 'string'},
+        },
+        'required': <String>['instruction'],
+      },
+      argvTemplate: const <String>['-p', '{instruction}'],
+      interpreter: 'node',
+      environment: const <String, String>{
+        'CODEBUDDY_FORCE_LITE_WB_BUNDLE': '1',
+      },
+      outputFormat: AppInvokeOutputFormat.jsonObject,
+    );
+    final demo = appFor(value);
+    String? seenExecutable;
+    List<String>? seenArguments;
+    Map<String, String>? seenEnvironment;
+    final testInvoker = AppInvoker(
+      resolver: (app, {configuredPath}) async => script.path,
+      environmentRunner:
+          (
+            executable,
+            arguments, {
+            Duration timeout = const Duration(seconds: 120),
+            String? workingDirectory,
+            Map<String, String>? environment,
+          }) async {
+            seenExecutable = executable;
+            seenArguments = arguments;
+            seenEnvironment = environment;
+            return result(0, '{"result":"完成"}', '');
+          },
+      loadRuntimeOptions: (appId) async => const AppRuntimeOptions(),
+      saveRuntimeOptions: (appId, options) async {},
+    );
+
+    final invocation = await testInvoker.invoke(demo, value, <String, dynamic>{
+      'instruction': '任务',
+    });
+
+    expect(invocation.outcome, AppInvokeOutcome.launched);
+    expect(seenExecutable, 'node');
+    expect(seenArguments, <String>[script.path, '-p', '任务']);
+    expect(seenEnvironment, <String, String>{
+      'CODEBUDDY_FORCE_LITE_WB_BUNDLE': '1',
+    });
+    expect(invocation.reply, '完成');
+  });
+
+  test('CLI 未登录（退出码 0、stdout 为空、stderr 提示登录）返回明确失败', () async {
+    final value = AppInvokeSpec(
+      id: 'demo.run',
+      label: '执行 Demo 任务',
+      description: '测试未登录',
+      parameters: <String, dynamic>{
+        'type': 'object',
+        'properties': <String, dynamic>{
+          'instruction': <String, dynamic>{'type': 'string'},
+        },
+        'required': <String>['instruction'],
+      },
+      argvTemplate: const <String>['-p', '{instruction}'],
+      outputFormat: AppInvokeOutputFormat.jsonObject,
+    );
+    final demo = appFor(value);
+    final invocation = await invoker(
+      runner:
+          (
+            exe,
+            args, {
+            Duration timeout = const Duration(seconds: 120),
+            String? workingDirectory,
+          }) async => result(
+            0,
+            '',
+            'Authentication required. Please use /login command to sign in to your account',
+          ),
+    ).invoke(demo, value, <String, dynamic>{'instruction': '任务'});
+
+    expect(invocation.outcome, AppInvokeOutcome.failed);
+    expect(invocation.message, contains('未登录'));
+    expect(invocation.message, contains('/login'));
   });
 
   test('streaming 动作逐行提取 phase 并按 seq 单调上报', () async {

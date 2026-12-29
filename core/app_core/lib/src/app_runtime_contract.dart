@@ -231,6 +231,15 @@ const List<AppRuntimeContract> kAppRuntimeContracts = <AppRuntimeContract>[
           '--permission-mode',
           'acceptEdits',
         ],
+        // 内置 CLI 是无扩展名的 Node 脚本：用 node 启动，并强制命中 WorkBuddy
+        // 自带的 lite-wb 产物；登录态由 CLI 自己持久化，不复用桌面端登录文件
+        //（置空 CODEBUDDY_AUTH_FILE_PATH，避免宿主机继承桌面端注入的覆盖路径）。
+        interpreter: 'node',
+        environment: <String, String>{
+          'CODEBUDDY_FORCE_LITE_WB_BUNDLE': '1',
+          'CODEBUDDY_SKIP_GIT_BASH_CHECK': '1',
+          'CODEBUDDY_AUTH_FILE_PATH': '',
+        },
         // -y 与 --resume 只能在 owner 设置里打开，由执行端追加，模型不能传参。
         supportsOwnerSkipPermissions: true,
         supportsSessionResume: true,

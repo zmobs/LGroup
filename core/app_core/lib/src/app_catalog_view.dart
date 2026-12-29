@@ -86,6 +86,10 @@ ManagedApp managedAppView(AppDefinition definition) {
     )) {
       channels.add(channel);
     }
+  final bundledAgentPaths = <String>[
+    for (final agent in definition.effectiveAgents)
+      if (agent.install == AppAgentInstall.bundled) ...agent.bundledPaths,
+  ];
   return ManagedApp(
     id: definition.id,
     name: definition.name,
@@ -96,6 +100,7 @@ ManagedApp managedAppView(AppDefinition definition) {
     processName: processName,
     invokes: contract?.invokes ?? const <AppInvokeSpec>[],
     installChannels: channels,
+    bundledAgentPaths: bundledAgentPaths,
     launchable: definition.launchable,
     managedInstall: definition.managedInstall,
   );

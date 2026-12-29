@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:path/path.dart' as p;
 
 import 'app_catalog.dart';
@@ -18,7 +16,7 @@ class AppAgentExecutable {
   /// true 表示来自桌面端内置目录。
   final bool bundled;
 
-  /// 能否被 `Process.start` 直接执行；Node 脚本等属于 false。
+  /// 能否被受控调用执行；Node 脚本由解释器启动，也算可执行。
   final bool runnable;
 }
 
@@ -34,7 +32,7 @@ AppAgentExecutable? resolveBundledAgent(
     final resolvedRaw = appExecutable.trim().isEmpty
         ? raw
         : raw.replaceAll('{appDir}', p.dirname(appExecutable));
-    final path = _resolveGlob(resolvedRaw);
+    final path = AppCatalog.resolveGlobPath(resolvedRaw);
     if (path != null) {
       return AppAgentExecutable(
         path: path,
@@ -48,58 +46,11 @@ AppAgentExecutable? resolveBundledAgent(
 
 bool _isRunnable(String path) {
   final lower = path.toLowerCase();
-  return lower.endsWith('.exe') ||
+  if (lower.endsWith('.exe') ||
       lower.endsWith('.cmd') ||
-      lower.endsWith('.bat');
-}
-
-String? _resolveGlob(String raw) {
-  final expanded = AppCatalog.expandPath(raw).trim();
-  if (expanded.isEmpty) {
-    return null;
+      lower.endsWith('.bat') ||
+      lower.endsWith('.com')) {
+    return true;
   }
-  final segments = p.split(expanded);
-  if (segments.isEmpty) {
-    return null;
-  }
-  var roots = <String>[segments.first];
-  for (final segment in segments.skip(1)) {
-    final next = <String>[];
-    for (final root in roots) {
-      if (!segment.contains('*')) {
-        next.add(p.join(root, segment));
-        continue;
-      }
-      final directory = Directory(root);
-      if (!directory.existsSync()) {
-        continue;
-      }
-      final pattern = RegExp(
-        '^${segment.split('*').map(RegExp.escape).join('.*')}\$',
-        caseSensitive: false,
-      );
-      final matches = directory
-          .listSync(followLinks: false)
-          .where((entity) => pattern.hasMatch(p.basename(entity.path)))
-          .toList();
-      matches.sort((a, b) {
-        final aTime = a.statSync().modified;
-        final bTime = b.statSync().modified;
-        return bTime.compareTo(aTime);
-      });
-      for (final match in matches) {
-        next.add(match.path);
-      }
-    }
-    roots = next;
-    if (roots.isEmpty) {
-      return null;
-    }
-  }
-  for (final root in roots) {
-    if (File(root).existsSync()) {
-      return root;
-    }
-  }
-  return null;
+  return AppCatalog.isNodeScript(path);
 }

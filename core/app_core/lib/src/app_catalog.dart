@@ -166,6 +166,10 @@ abstract final class AppCatalog {
           return found;
         }
       }
+      final bundled = await _resolveBundledInvokePath(app, spec);
+      if (bundled != null) {
+        return bundled;
+      }
       return null;
     }
     for (final raw in spec?.detectPaths ?? const <String>[]) {
@@ -381,6 +385,144 @@ abstract final class AppCatalog {
 
   /// 展开 `%VAR%` 与 `~`；扩展不了的变量保留原样（随后探测自然失败）。
   static String expandPath(String raw) => _expandPath(raw);
+
+  /// 展开带 `*` 目录段通配的路径，命中多个时按修改时间倒序取最新的一项。
+  ///
+  /// 内置智能体路径带版本号（`versions/5.13.2/...`），桌面端升级后靠这里
+  /// 自动指向新版本。
+  static String? resolveGlobPath(String raw) {
+    final expanded = _expandPath(raw).trim();
+    if (expanded.isEmpty) {
+      return null;
+    }
+    final segments = p.split(expanded);
+    if (segments.isEmpty) {
+      return null;
+    }
+    var roots = <String>[segments.first];
+    for (final segment in segments.skip(1)) {
+      final next = <String>[];
+      for (final root in roots) {
+        if (!segment.contains('*')) {
+          next.add(p.join(root, segment));
+          continue;
+        }
+        final directory = Directory(root);
+        if (!directory.existsSync()) {
+          continue;
+        }
+        final pattern = RegExp(
+          '^${segment.split('*').map(RegExp.escape).join('.*')}\$',
+          caseSensitive: false,
+        );
+        final matches = directory
+            .listSync(followLinks: false)
+            .where((entity) => pattern.hasMatch(p.basename(entity.path)))
+            .toList();
+        matches.sort((a, b) {
+          final aTime = a.statSync().modified;
+          final bTime = b.statSync().modified;
+          return bTime.compareTo(aTime);
+        });
+        for (final match in matches) {
+          next.add(match.path);
+        }
+      }
+      roots = next;
+      if (roots.isEmpty) {
+        return null;
+      }
+    }
+    for (final root in roots) {
+      if (File(root).existsSync()) {
+        return root;
+      }
+    }
+    return null;
+  }
+
+  /// 判断一个入口是否是 Node 脚本（首行 shebang 指向 node，或 Node 常见扩展名）。
+  ///
+  /// 内置 CLI（如 WorkBuddy 的 `codebuddy`）是无扩展名的 Node 脚本：Windows
+  /// 不能直接启动，需要交给 `node` 解释器；应用页也用同一判断决定入口是否可用。
+  static bool isNodeScript(String path) {
+    final lower = path.toLowerCase();
+    if (lower.endsWith('.exe') ||
+        lower.endsWith('.cmd') ||
+        lower.endsWith('.bat') ||
+        lower.endsWith('.com') ||
+        lower.endsWith('.ps1')) {
+      return false;
+    }
+    try {
+      final file = File(path);
+      if (file.existsSync()) {
+        final raf = file.openSync();
+        try {
+          final bytes = raf.readSync(256);
+          final firstLine = utf8
+              .decode(bytes, allowMalformed: true)
+              .split(RegExp(r'\r?\n'))
+              .first;
+          if (firstLine.startsWith('#!')) {
+            return firstLine.toLowerCase().contains('node');
+          }
+        } finally {
+          raf.closeSync();
+        }
+      }
+    } catch (_) {
+      // 读取失败时按扩展名兜底。
+    }
+    return lower.endsWith('.js') ||
+        lower.endsWith('.mjs') ||
+        lower.endsWith('.cjs');
+  }
+
+  /// 内置智能体 CLI 候选入口：用安装目录展开 `{appDir}` 后取最新命中项。
+  static Future<String?> _resolveBundledInvokePath(
+    ManagedApp app,
+    AppPlatformSpec? spec,
+  ) async {
+    if (app.bundledAgentPaths.isEmpty) {
+      return null;
+    }
+    final appDir = await _resolveAppDir(app, spec);
+    for (final raw in app.bundledAgentPaths) {
+      final resolvedRaw = appDir.isEmpty
+          ? raw
+          : raw.replaceAll('{appDir}', appDir);
+      final path = resolveGlobPath(resolvedRaw);
+      if (path != null) {
+        return path;
+      }
+    }
+    return null;
+  }
+
+  /// 找到应用 GUI 安装目录，用于展开内置智能体路径里的 `{appDir}`。
+  ///
+  /// 优先探测定义里的安装路径，其次走 Windows 卸载登记兜底（安装器允许改
+  /// 安装目录，如 WorkBuddy 装到 `D:\...\Programs\WorkBuddy`）。
+  static Future<String> _resolveAppDir(
+    ManagedApp app,
+    AppPlatformSpec? spec,
+  ) async {
+    for (final raw in spec?.detectPaths ?? const <String>[]) {
+      for (final path in _expandDetectCandidates(raw)) {
+        if (File(path).existsSync()) {
+          return p.dirname(path);
+        }
+      }
+    }
+    if (spec != null) {
+      final registered = await _fromWindowsRegistry(app, spec);
+      if (registered != null && registered.isNotEmpty) {
+        return p.dirname(registered);
+      }
+    }
+    return '';
+  }
 
   /// 把一条探测路径展开成候选绝对路径：支持 `versions\*\WorkBuddy-app.exe`
   /// 这类版本子目录通配（WorkBuddy 实际安装位置会带版本号子目录）。

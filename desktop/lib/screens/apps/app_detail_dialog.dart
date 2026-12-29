@@ -759,6 +759,12 @@ class _AppDetailDialogState extends State<AppDetailDialog> {
           const SizedBox(height: AppSpacing.sm),
           _buildCompatibilityNotice(scheme),
         ],
+        if (_definition.effectiveAgents.any(
+          (agent) => agent.login == 'separate',
+        )) ...<Widget>[
+          const SizedBox(height: AppSpacing.sm),
+          _buildLoginNotice(scheme),
+        ],
         if (instructions.trim().isNotEmpty) ...<Widget>[
           const SizedBox(height: AppSpacing.md),
           Container(
@@ -954,6 +960,37 @@ class _AppDetailDialogState extends State<AppDetailDialog> {
           fontWeight: FontWeight.w600,
           color: color,
         ),
+      ),
+    );
+  }
+
+  Widget _buildLoginNotice(ColorScheme scheme) {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm,
+      ),
+      decoration: BoxDecoration(
+        color: scheme.primary.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(AppRadii.sm),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Icon(Icons.login_rounded, size: 16, color: scheme.primary),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Text(
+              '该应用的 CLI 需要单独登录一次：在终端运行内置 CLI 并输入 /login 完成登录。'
+              '登录状态由 CLI 自己保存在本机，LGroup 不保存账号信息；登录后调用会自动复用。',
+              style: TextStyle(
+                fontSize: AppTextSizes.small,
+                height: 1.5,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

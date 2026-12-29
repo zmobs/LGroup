@@ -220,6 +220,46 @@ void main() {
     expect(calls.single, <String>['open', '-a', appPath.path]);
   });
 
+  test('受控调用无独立 CLI 时回落到内置智能体 CLI', () async {
+    final directory = await Directory.systemTemp.createTemp(
+      'app_core_bundled_',
+    );
+    addTearDown(() async {
+      if (await directory.exists()) {
+        await directory.delete(recursive: true);
+      }
+    });
+    final gui = File(p.join(directory.path, 'WorkBuddy.exe'))
+      ..writeAsStringSync('');
+    final bundled = File(
+      p.join(directory.path, 'versions', '5.13.2', 'cli', 'bin', 'codebuddy'),
+    )..createSync(recursive: true);
+    bundled.writeAsStringSync('#!/usr/bin/env node\n');
+    final app = ManagedApp(
+      id: 'workbuddy',
+      name: 'WorkBuddy',
+      description: 'demo',
+      platforms: <String, AppPlatformSpec>{
+        AppPlatforms.win64: AppPlatformSpec(
+          detectPaths: <String>[gui.path],
+          cliPaths: <String>[p.join(directory.path, 'missing.cmd')],
+        ),
+      },
+      bundledAgentPaths: const <String>[
+        '{appDir}/versions/*/cli/bin/codebuddy',
+      ],
+    );
+
+    final resolved = await AppCatalog.resolveExecutable(
+      app,
+      platform: AppPlatforms.win64,
+      forInvoke: true,
+    );
+
+    expect(resolved, bundled.path);
+    expect(AppCatalog.isNodeScript(resolved!), isTrue);
+  });
+
   test('未声明 launchable 或未安装时 app.open 返回规范失败', () async {
     const app = ManagedApp(
       id: 'demo',

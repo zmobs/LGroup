@@ -22,6 +22,7 @@ class ManagedApp {
     this.processName = '',
     this.invokes = const <AppInvokeSpec>[],
     this.installChannels = const <AppInstallChannel>[],
+    this.bundledAgentPaths = const <String>[],
     this.launchable = false,
     this.managedInstall = true,
   });
@@ -56,6 +57,12 @@ class ManagedApp {
   /// [AppPlatformSpec.defaultSilentArgs] 同级信任——不进模型参数、不接受配置
   /// 文件覆盖，界面确认弹窗会把完整命令展示给用户后再执行。
   final List<AppInstallChannel> installChannels;
+
+  /// 内置智能体的 CLI 候选入口（来自应用定义 `agents[].bundledPaths`）。
+  ///
+  /// 受控调用在常规 CLI 入口（cliPaths / PATH）都未命中时回落到这里；
+  /// 路径里的 `{appDir}` 由安装检测到的应用可执行文件所在目录展开。
+  final List<String> bundledAgentPaths;
 
   /// 当前平台可用的在线渠道（没有该平台命令的渠道会被过滤）。
   List<AppInstallChannel> installChannelsFor(String platformKey) {

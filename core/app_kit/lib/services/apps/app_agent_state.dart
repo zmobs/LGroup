@@ -48,7 +48,7 @@ class AppAgentState {
   String get loginLabel => switch (binding.login) {
     'inherit' => '登录态继承桌面端',
     'none' => '无需登录',
-    _ => '需要 CLI 单独登录',
+    _ => '需要 CLI 单独登录（/login）',
   };
 
   bool get usable => installed && runnable;

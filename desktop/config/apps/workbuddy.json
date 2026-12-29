@@ -4,7 +4,7 @@
   "name": "WorkBuddy",
   "icon": "https://assets.workbuddy.cn/web/workbuddy/0b45b0821ea9dbc9b7beedcc0f11df298f0e8389/assets/logo.svg",
   "description": "AI 工作台，命令行入口 codebuddy / cbc；这里管安装与运行选项。「打开 WorkBuddy」走受控的 app.open，下任务走受控的 app.invoke。",
-  "instructions": "## 安装\n\n- 需要 WorkBuddy 桌面端时，从官方渠道安装桌面端；LGroup 只检测本机安装位置，不代管桌面端安装包。\n- 只需要命令行（`workbuddy.run` 用的就是它）时，可在线安装官方 npm 包：`npm install -g @tencent-ai/codebuddy-code`（需本机已装 Node.js）。\n- 命令行入口为 `codebuddy` / `cbc`，首次使用先完成账号登录。\n\n## 使用\n\n- 「打开 WorkBuddy」走受控的 `app.open`，只接受应用 id。\n- 下发任务走 `workbuddy.run`，默认只读工具集；`-y` 与 `--resume` 只能由本机 owner 在「应用」页运行选项里打开。\n- 工作目录可在「应用」页设置，模型不能传路径。",
+  "instructions": "## 安装\n\n- 需要 WorkBuddy 桌面端时，从官方渠道安装桌面端；LGroup 只检测本机安装位置，不代管桌面端安装包。\n- 只需要命令行（`workbuddy.run` 用的就是它）时，可在线安装官方 npm 包：`npm install -g @tencent-ai/codebuddy-code`（需本机已装 Node.js）。\n- 受控调用优先使用独立 CLI；没有独立 CLI 时自动使用 WorkBuddy 桌面端内置的 CLI（需本机已装 Node.js，内置 CLI 只带 lite-wb 产物，调用时由 LGroup 注入 `CODEBUDDY_FORCE_LITE_WB_BUNDLE=1`）。\n\n## 登录（CLI 单独登录）\n\n- 受控调用不复用 WorkBuddy 桌面端的登录态，也不在 LGroup 里保存账号或登录凭据，只使用 CLI 自己的登录态。\n- 首次使用请在终端手动运行一次内置 CLI：先设置环境变量 `CODEBUDDY_FORCE_LITE_WB_BUNDLE=1`，再执行 `node \"<智能体卡片上显示的 codebuddy 路径>\"`，进入交互界面后输入 `/login` 完成登录。\n- 登录状态由 CLI 自己持久化保存在本机，之后调用 `workbuddy.run` 会自动复用，不需要重复登录；若调用提示未登录，按上面的步骤登录一次即可。\n\n## 使用\n\n- 「打开 WorkBuddy」走受控的 `app.open`，只接受应用 id。\n- 下发任务走 `workbuddy.run`，默认只读工具集；`-y` 与 `--resume` 只能由本机 owner 在「应用」页运行选项里打开。\n- 工作目录可在「应用」页设置，模型不能传路径。",
   "source": "builtin",
   "kind": "smart",
   "license": "Proprietary",
@@ -83,7 +83,7 @@
         "{appDir}\\versions\\*\\resources\\app.asar.unpacked\\cli\\bin\\codebuddy",
         "%LOCALAPPDATA%\\Programs\\WorkBuddy\\versions\\*\\resources\\app.asar.unpacked\\cli\\bin\\codebuddy"
       ],
-      "login": "inherit",
+      "login": "separate",
       "dialogModes": [
         "cli"
       ]

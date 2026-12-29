@@ -137,4 +137,28 @@ void main() {
     expect(resolved!.path, newFile.path);
     expect(resolved.runnable, isFalse);
   });
+
+  test('内置 Node 脚本入口按 shebang 视为可执行', () async {
+    final root = await Directory.systemTemp.createTemp('app_agent_node_');
+    addTearDown(() async {
+      if (await root.exists()) {
+        await root.delete(recursive: true);
+      }
+    });
+    final script = File(
+      p.join(root.path, 'versions', '5.13.2', 'cli', 'bin', 'codebuddy'),
+    )..createSync(recursive: true);
+    await script.writeAsString('#!/usr/bin/env node\n');
+
+    final resolved = resolveBundledAgent(
+      AppAgentBinding(
+        id: 'workbuddy.codebuddy',
+        install: AppAgentInstall.bundled,
+        bundledPaths: <String>['{appDir}/versions/*/cli/bin/codebuddy'],
+      ),
+      appExecutable: p.join(root.path, 'WorkBuddy.exe'),
+    );
+    expect(resolved, isNotNull);
+    expect(resolved!.runnable, isTrue);
+  });
 }

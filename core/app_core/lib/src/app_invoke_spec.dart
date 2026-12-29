@@ -40,6 +40,8 @@ class AppInvokeSpec {
     this.resumeFlag = '--resume',
     this.outputFormat = AppInvokeOutputFormat.plain,
     this.optionalArgvGroups = const <List<String>>[],
+    this.interpreter = '',
+    this.environment = const <String, String>{},
   });
 
   /// 全局稳定的动作 id，格式为 `<应用id>.<动作>`，例如 `workbuddy.run`。
@@ -130,6 +132,14 @@ class AppInvokeSpec {
   ///
   /// 用于可选开关（如 `-m {model}`）：未填时不能留下悬空的 flag。
   final List<List<String>> optionalArgvGroups;
+
+  /// 入口是脚本时使用的解释器（例如 Node CLI 用 `node`）；空串表示直接执行。
+  ///
+  /// 只在解析到的入口确实需要解释器时生效（`.exe` / `.cmd` / `.bat` 等直接启动）。
+  final String interpreter;
+
+  /// 受控调用固定注入的环境变量；代码写死，不接受模型或界面输入。
+  final Map<String, String> environment;
 
   static final RegExp _placeholderPattern = RegExp(
     r'\{([A-Za-z_][A-Za-z0-9_]*)\}',

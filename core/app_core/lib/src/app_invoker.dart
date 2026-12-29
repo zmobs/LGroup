@@ -21,6 +21,24 @@ typedef AppProcessStarter = Future<Process> Function(
   String? workingDirectory,
 });
 
+/// 可注入环境变量的进程启动入口；只有动作声明了 [AppInvokeSpec.environment]
+/// 且没有注入旧式 `runner` 时默认走这里。
+typedef AppEnvironmentProcessRunner = Future<ProcessResult> Function(
+  String executable,
+  List<String> arguments, {
+  Duration timeout,
+  String? workingDirectory,
+  Map<String, String>? environment,
+});
+
+/// 可注入环境变量的流式启动入口。
+typedef AppEnvironmentProcessStarter = Future<Process> Function(
+  String executable,
+  List<String> arguments, {
+  String? workingDirectory,
+  Map<String, String>? environment,
+});
+
 /// 行式进度回报：`phase` 为归一阶段，`seq` 单调，`note` 是短摘要（≤80 字）。
 typedef AppInvokePhaseSink = void Function(String phase, int seq, String note);
 
@@ -83,14 +101,22 @@ class AppInvoker {
   AppInvoker({
     AppExecutableResolver? resolver,
     AppProcessRunner? runner,
+    AppEnvironmentProcessRunner? environmentRunner,
     AppRuntimeOptionsLoader? loadRuntimeOptions,
     AppRuntimeOptionsSaver? saveRuntimeOptions,
     AppInvokerLog? log,
     AppProcessStarter? processStarter,
+    AppEnvironmentProcessStarter? environmentProcessStarter,
     AppProcessKiller? processKiller,
   }) : _resolver = resolver ?? _defaultResolver,
        _runner = runner ?? _defaultRunner,
+       _environmentRunner =
+           environmentRunner ??
+           (runner == null ? _defaultEnvironmentRunner : null),
        _starter = processStarter ?? _defaultStarter,
+       _environmentStarter =
+           environmentProcessStarter ??
+           (processStarter == null ? _defaultEnvironmentStarter : null),
        _killer = processKiller ?? _defaultKiller,
        _loadRuntimeOptions = loadRuntimeOptions ?? _defaultLoadRuntimeOptions,
        _saveRuntimeOptions = saveRuntimeOptions ?? _defaultSaveRuntimeOptions,
@@ -98,7 +124,9 @@ class AppInvoker {
 
   final AppExecutableResolver _resolver;
   final AppProcessRunner _runner;
+  final AppEnvironmentProcessRunner? _environmentRunner;
   final AppProcessStarter _starter;
+  final AppEnvironmentProcessStarter? _environmentStarter;
   final AppProcessKiller _killer;
   final AppRuntimeOptionsLoader _loadRuntimeOptions;
   final AppRuntimeOptionsSaver _saveRuntimeOptions;
@@ -128,6 +156,23 @@ class AppInvoker {
     ).timeout(timeout);
   }
 
+  static Future<ProcessResult> _defaultEnvironmentRunner(
+    String executable,
+    List<String> arguments, {
+    Duration timeout = const Duration(seconds: 120),
+    String? workingDirectory,
+    Map<String, String>? environment,
+  }) {
+    return Process.run(
+      executable,
+      arguments,
+      workingDirectory: workingDirectory,
+      environment: environment,
+      stdoutEncoding: utf8,
+      stderrEncoding: utf8,
+    ).timeout(timeout);
+  }
+
   static Future<Process> _defaultStarter(
     String executable,
     List<String> arguments, {
@@ -137,6 +182,21 @@ class AppInvoker {
       executable,
       arguments,
       workingDirectory: workingDirectory,
+      mode: ProcessStartMode.normal,
+    );
+  }
+
+  static Future<Process> _defaultEnvironmentStarter(
+    String executable,
+    List<String> arguments, {
+    String? workingDirectory,
+    Map<String, String>? environment,
+  }) {
+    return Process.start(
+      executable,
+      arguments,
+      workingDirectory: workingDirectory,
+      environment: environment,
       mode: ProcessStartMode.normal,
     );
   }
@@ -292,9 +352,20 @@ class AppInvoker {
       }
     }
 
+    // 5.1 入口是脚本（如内置 Node CLI）时交给解释器启动，并注入动作声明的
+    //     环境变量；原生可执行文件（.exe / .cmd / .bat）仍直接启动。
+    final environment = spec.environment;
+    final interpreter = spec.interpreter.trim();
+    var runExecutable = executable;
+    var runArgv = argv;
+    if (interpreter.isNotEmpty && _needsInterpreter(executable, interpreter)) {
+      runExecutable = interpreter;
+      runArgv = <String>[executable, ...argv];
+    }
+
     _log(
       'info',
-      '调用 ${spec.id}：${argv.length} 个参数，超时 ${spec.timeout.inSeconds}s',
+      '调用 ${spec.id}：${runArgv.length} 个参数，超时 ${spec.timeout.inSeconds}s',
     );
 
     // 6. 执行。声明了 streaming 且宿主提供了进度入口时走逐行读取；
@@ -308,9 +379,10 @@ class AppInvoker {
       try {
         run = await _runStreamed(
           spec,
-          executable,
-          argv,
+          runExecutable,
+          runArgv,
           runDirectory,
+          environment: environment,
           onPhase: onPhase,
           isCanceled: isCanceled,
         );
@@ -329,12 +401,22 @@ class AppInvoker {
     } else {
       final ProcessResult process;
       try {
-        process = await _runner(
-          executable,
-          argv,
-          timeout: spec.timeout,
-          workingDirectory: runDirectory,
-        );
+        if (environment.isNotEmpty && _environmentRunner != null) {
+          process = await _environmentRunner(
+            runExecutable,
+            runArgv,
+            timeout: spec.timeout,
+            workingDirectory: runDirectory,
+            environment: environment,
+          );
+        } else {
+          process = await _runner(
+            runExecutable,
+            runArgv,
+            timeout: spec.timeout,
+            workingDirectory: runDirectory,
+          );
+        }
       } on TimeoutException {
         return fail(AppInvokeOutcome.timedOut, '${app.name} 调用超时');
       } catch (error, stackTrace) {
@@ -352,6 +434,24 @@ class AppInvoker {
     final stderr = spec.captureOutput
         ? _clip(_sanitizeStderr(rawStderr), spec.maxOutputBytes)
         : '';
+
+    // 有些 CLI 未登录时退出码仍为 0、把提示写到 stderr；这里统一转成明确的
+    // 「未登录」失败，避免界面看到空白成功。
+    if (spec.captureOutput &&
+        _extractReply(spec, rawStdout).isEmpty &&
+        (exitCode != 0 || rawStdout.trim().isEmpty) &&
+        _authRequiredPattern.hasMatch(rawStderr)) {
+      return AppInvokeResult(
+        outcome: AppInvokeOutcome.failed,
+        message:
+            '${app.name} CLI 未登录：请先在本机用 CLI 完成一次登录（交互界面输入 /login），'
+            '登录状态由 CLI 自己保存，之后调用会自动复用',
+        elapsed: DateTime.now().difference(started),
+        exitCode: exitCode,
+        stdout: stdout,
+        stderr: stderr,
+      );
+    }
 
     if (!spec.waitForExit) {
       return AppInvokeResult(
@@ -416,14 +516,18 @@ class AppInvoker {
     String executable,
     List<String> argv,
     String? workingDirectory, {
+    Map<String, String> environment = const <String, String>{},
     AppInvokePhaseSink? onPhase,
     AppInvokeCancelProbe? isCanceled,
   }) async {
-    final process = await _starter(
-      executable,
-      argv,
-      workingDirectory: workingDirectory,
-    );
+    final process = environment.isNotEmpty && _environmentStarter != null
+        ? await _environmentStarter(
+            executable,
+            argv,
+            workingDirectory: workingDirectory,
+            environment: environment,
+          )
+        : await _starter(executable, argv, workingDirectory: workingDirectory);
     final stdout = StringBuffer();
     final stderr = StringBuffer();
     var canceled = false;
@@ -512,6 +616,25 @@ class AppInvoker {
         await killTree();
       }
     }
+  }
+
+  /// CLI 未登录时输出里的固定提示。
+  static final RegExp _authRequiredPattern = RegExp(
+    r'authentication required|please use /login|not logged in|please log in',
+    caseSensitive: false,
+  );
+
+  /// 入口是否需要用解释器启动；原生可执行文件（.exe / .cmd / .bat）直接运行。
+  static bool _needsInterpreter(String executable, String interpreter) {
+    final lowerInterpreter = interpreter.toLowerCase();
+    if (lowerInterpreter.contains('node')) {
+      return AppCatalog.isNodeScript(executable);
+    }
+    final lower = executable.toLowerCase();
+    return !(lower.endsWith('.exe') ||
+        lower.endsWith('.cmd') ||
+        lower.endsWith('.bat') ||
+        lower.endsWith('.com'));
   }
 
   /// OpenCode `--format json` 的逐行事件 → §4.4 phase。
