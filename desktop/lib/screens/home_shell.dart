@@ -2002,14 +2002,14 @@ class _HomeShellState extends State<HomeShell> {
     }
     final entry = catalog.entryFor(pluginId);
     if (entry == null) {
-      _showMessage('请先在插件市场安装「OpenCode 工具」');
+      _showMessage('请先在插件市场安装「OpenCode 额度」');
       return;
     }
     if (!entry.usable) {
       _showMessage(
         entry.disabledReason.isEmpty
-            ? '「OpenCode 工具」当前不可用'
-            : '「OpenCode 工具」不可用：${entry.disabledReason}',
+            ? '「OpenCode 额度」当前不可用'
+            : '「OpenCode 额度」不可用：${entry.disabledReason}',
       );
       return;
     }

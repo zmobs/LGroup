@@ -170,6 +170,7 @@ final class PluginManifest {
     this.runtimePath,
     this.scriptActions = const <String>[],
     this.description = '',
+    this.changelog = '',
     this.iconPath,
     this.minAppVersion,
     this.compatibility = const PluginCompatibility(),
@@ -261,6 +262,10 @@ final class PluginManifest {
   final List<String> requiresComponents;
 
   final String description;
+
+  /// 当前版本的更新日志；纯文本，可按行分条，展示在插件市场与更新确认框。
+  final String changelog;
+
   final String? iconPath;
   final PluginVersion? minAppVersion;
   final PluginCompatibility compatibility;
@@ -292,6 +297,7 @@ final class PluginManifest {
       'name': name,
       'version': version.toString(),
       'description': description,
+      if (changelog.isNotEmpty) 'changelog': changelog,
       'icon': iconPath,
       'minAppVersion': minAppVersion?.toString(),
       'compatibility': compatibility.toJson(),
@@ -424,6 +430,14 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
     path: root,
     issues: issues,
     maxRunes: 200,
+  );
+
+  final changelog = readString(
+    map,
+    'changelog',
+    path: root,
+    issues: issues,
+    maxRunes: 4000,
   );
 
   final iconPath = readString(map, 'icon', path: root, issues: issues);
@@ -611,6 +625,7 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
       'name',
       'version',
       'description',
+      'changelog',
       'icon',
       'minAppVersion',
       'hostApiVersion',
@@ -667,6 +682,7 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
       runtimePath: runtimePath,
       scriptActions: scriptActions,
       description: description ?? '',
+      changelog: changelog ?? '',
       iconPath: iconPath,
       minAppVersion: minAppVersion,
       compatibility: compatibility,

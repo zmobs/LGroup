@@ -469,7 +469,7 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
   _spec(
     'opencode_tool.load',
     group: 'opencode',
-    summary: '读取 OpenCode 工具页配置（含额度 Key 状态）。',
+    summary: '读取 OpenCode 额度插件页配置（含额度 Key 状态）。',
     returns: <String, String>{
       'form.apiKey': '已保存的 Key',
       'form.hasApiKey': '是否已保存 Key',

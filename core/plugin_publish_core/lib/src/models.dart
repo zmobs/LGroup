@@ -124,6 +124,7 @@ final class MarketPluginSummary {
     required this.description,
     required this.repo,
     required this.version,
+    this.changelog = '',
   });
 
   final String id;
@@ -131,6 +132,7 @@ final class MarketPluginSummary {
   final String description;
   final String repo;
   final String version;
+  final String changelog;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'id': id,
@@ -138,6 +140,7 @@ final class MarketPluginSummary {
     'description': description,
     'repo': repo,
     'version': version,
+    if (changelog.isNotEmpty) 'changelog': changelog,
   };
 }
 

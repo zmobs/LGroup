@@ -68,7 +68,7 @@
 
 | 动作 | 说明 | 参数 | 返回 | 权限 | 限制 |
 | --- | --- | --- | --- | --- | --- |
-| `opencode_tool.load` | 读取 OpenCode 工具页配置（含额度 Key 状态）。 | — | `form.apiKey`：已保存的 Key<br>`form.hasApiKey`：是否已保存 Key<br>`form.uninstall`：清理时是否卸载<br>`form.customPaths`：自定义数据目录<br>`form.reinstallCommand`：重装命令 | files | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `opencode_tool.load` | 读取 OpenCode 额度插件页配置（含额度 Key 状态）。 | — | `form.apiKey`：已保存的 Key<br>`form.hasApiKey`：是否已保存 Key<br>`form.uninstall`：清理时是否卸载<br>`form.customPaths`：自定义数据目录<br>`form.reinstallCommand`：重装命令 | files | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
 | `opencode_quota.load` | 读取 OpenCode 额度查询配置。 | — | `form.apiKey`：已保存的 Key<br>`form.hasApiKey`：是否已保存 Key | — | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
 | `opencode_quota.save` | 保存 OpenCode 额度 Key，并顺带查询一次。 | `apiKey`<br>`close` | `form.hasApiKey`：是否已保存 Key | — | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
 

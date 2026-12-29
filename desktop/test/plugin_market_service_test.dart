@@ -118,6 +118,7 @@ void main() {
               'version': '1.0.0',
               'host_api_version': 1,
               'ui_schema_version': 1,
+              'changelog': '新增更新日志展示',
               'published_at': 1700000000000,
             },
           ],
@@ -137,6 +138,7 @@ void main() {
     expect(plugins, hasLength(1));
     expect(plugins.single.name, '演示插件');
     expect(plugins.single.hostApiVersion, 1);
+    expect(plugins.single.changelog, '新增更新日志展示');
     await service.close();
   });
 

@@ -32,8 +32,18 @@ Future<void> showPluginMarketDialog(
 enum _MarketFilter { all, installed, updatable }
 
 const double _marketGridGap = AppSpacing.md;
-const double _marketCardHeight = 186;
+const double _marketCardHeight = 210;
 const double _marketTwoColumnMinWidth = 620;
+
+String _changelogPreview(String changelog) {
+  for (final line in changelog.split('\n')) {
+    final trimmed = line.trim();
+    if (trimmed.isNotEmpty) {
+      return trimmed;
+    }
+  }
+  return '';
+}
 
 /// 插件卡片网格的统一布局：真实列表与骨架屏共用，保证列数、宽度、间距一致。
 SliverGridDelegate _marketGridDelegate(double maxWidth) {
@@ -1108,6 +1118,33 @@ class _MarketPluginCard extends StatelessWidget {
               color: scheme.onSurfaceVariant,
             ),
           ),
+          if (plugin.changelog.trim().isNotEmpty) ...<Widget>[
+            const SizedBox(height: AppSpacing.xs),
+            Tooltip(
+              message: plugin.changelog.trim(),
+              child: Row(
+                children: <Widget>[
+                  Icon(
+                    Icons.history_rounded,
+                    size: 14,
+                    color: scheme.primary,
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Expanded(
+                    child: Text(
+                      '更新日志：${_changelogPreview(plugin.changelog)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: AppTextSizes.caption,
+                        color: scheme.primary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: AppSpacing.xs),
           _buildCompatibility(context, platformSupported),
           const Spacer(),

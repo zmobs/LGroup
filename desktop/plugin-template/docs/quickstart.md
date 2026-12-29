@@ -20,6 +20,7 @@ main.js         可选；用 QuickJS 编排宿主动作，不能读写文件/起
   "id": "com.example.demo",
   "name": "示例插件",
   "version": "1.0.0",
+  "changelog": "首次发布。",
   "kind": "ui",
   "render": "declarative",
   "uiKind": "declarative",
@@ -30,7 +31,8 @@ main.js         可选；用 QuickJS 编排宿主动作，不能读写文件/起
 ```
 
 字段说明与校验规则见 `schema/manifest.schema.json`（VS Code 已通过
-`.vscode/settings.json` 关联）。
+`.vscode/settings.json` 关联）。`changelog` 可选，写当前版本的更新日志（纯文本，可按行分条），
+会展示在插件市场卡片和安装/更新确认框里；发版时随 `manifest.json` 一起进市场。
 
 ## 2. 写页面（ui.json）
 

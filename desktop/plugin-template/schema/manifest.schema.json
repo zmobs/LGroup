@@ -54,6 +54,11 @@
       "type": "string",
       "maxLength": 200
     },
+    "changelog": {
+      "type": "string",
+      "maxLength": 4000,
+      "description": "当前版本的更新日志；纯文本，可按行分条，展示在插件市场与更新确认框"
+    },
     "icon": {
       "type": "string",
       "pattern": "^(?!.*\\.\\.)[^\\\\:]+\\.png$",

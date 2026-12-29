@@ -626,7 +626,7 @@
     {
       "id": "opencode_tool.load",
       "group": "opencode",
-      "summary": "读取 OpenCode 工具页配置（含额度 Key 状态）。",
+      "summary": "读取 OpenCode 额度插件页配置（含额度 Key 状态）。",
       "params": {
         "type": "object",
         "properties": {},

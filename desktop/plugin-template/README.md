@@ -71,6 +71,7 @@ tag、GitHub token 或 Actions。
 
 - 插件 id 稳定；单插件仓库的 tag 是 `vX.Y.Z`，monorepo 用 `<插件id>-v<版本>`（仅 GitHub 路径）。monorepo 里每个插件目录要自带 `scripts/package.py`。
 - `manifest.version` 必须和 tag 去掉 `v` 后一致。
+- `manifest.changelog` 可选：当前版本的更新日志（纯文本，可按行分条），展示在插件市场卡片与安装/更新确认框。
 - `.sha256` 只放 64 位摘要，不能带文件名。
 - 原生 DLL/dylib 需要平台签名（Authenticode / codesign）；模板不替你签名。
 - 纯声明式插件本地直传不需要平台矩阵；GitHub 路径也要至少产出一个 zip 才可解析。

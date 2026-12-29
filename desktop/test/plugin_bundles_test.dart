@@ -23,7 +23,7 @@ void main() {
     return;
   }
 
-  test('随包分发的 OpenCode 工具可安装、可用并可卸载', () async {
+  test('随包分发的 OpenCode 额度可安装、可用并可卸载', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
     final data = await Directory.systemTemp.createTemp(
       'dobuilder_opencode_bundle_',
@@ -42,7 +42,7 @@ void main() {
       expect(entry.usable, isTrue, reason: entry.disabledReason);
       expect(entry.document, isNotNull);
       expect(entry.dashboardPanels, hasLength(4));
-      expect(entry.manifest.name, 'OpenCode 工具');
+      expect(entry.manifest.name, 'OpenCode 额度');
       expect(entry.cleanup, isNotNull);
       expect(entry.cleanup!.appId, 'opencode');
       expect(entry.cleanup!.targets, isNotEmpty);

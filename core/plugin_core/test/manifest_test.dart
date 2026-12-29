@@ -120,6 +120,22 @@ void main() {
       expect(json['uses'], <String>['motto.load', 'motto.save', 'ui.close']);
     });
 
+    test('changelog 可选并原样回写', () {
+      final without = parsePluginManifest(mottoManifest()).value!;
+      expect(without.changelog, isEmpty);
+      expect(without.toJson().containsKey('changelog'), isFalse);
+
+      final json = mottoManifest()
+        ..['changelog'] = '修复崩溃\n新增到期时间';
+      final result = parsePluginManifest(json);
+      expect(result.ok, isTrue, reason: result.issues.join('\n'));
+      expect(result.value!.changelog, '修复崩溃\n新增到期时间');
+      expect(result.value!.toJson()['changelog'], '修复崩溃\n新增到期时间');
+
+      final tooLong = mottoManifest()..['changelog'] = 'x' * 4001;
+      expect(parsePluginManifest(tooLong).hasErrors, isTrue);
+    });
+
     test('缺省 kind=ui、render=declarative，ui 必需', () {
       final result = parsePluginManifest(mottoManifest());
       expect(result.value!.kind, PluginKind.ui);

@@ -7,6 +7,7 @@ import 'package:lgroup_plugin_core/plugin_core.dart';
 PluginManifest _manifest({
   List<String> permissions = const <String>[],
   List<String> networkHosts = const <String>[],
+  String changelog = '',
 }) {
   return PluginManifest(
     schemaVersion: 1,
@@ -17,6 +18,7 @@ PluginManifest _manifest({
     uses: const <String>['ui.close'],
     permissions: permissions,
     networkHosts: networkHosts,
+    changelog: changelog,
   );
 }
 
@@ -101,5 +103,19 @@ void main() {
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
     expect(result, isFalse);
+  });
+
+  testWidgets('更新确认框展示 manifest.changelog', (tester) async {
+    await _openDialog(
+      tester,
+      manifest: _manifest(changelog: '修复崩溃\n新增到期时间'),
+      previous: _manifest(),
+      isUpdate: true,
+      onResult: (_) {},
+    );
+
+    expect(find.text('更新日志'), findsOneWidget);
+    expect(find.textContaining('修复崩溃'), findsOneWidget);
+    expect(find.textContaining('新增到期时间'), findsOneWidget);
   });
 }

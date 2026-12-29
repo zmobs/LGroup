@@ -124,6 +124,29 @@ class _PluginInstallConsentDialog extends StatelessWidget {
                   ),
                 ),
               ],
+              if (manifest.changelog.trim().isNotEmpty) ...<Widget>[
+                const SizedBox(height: AppSpacing.md),
+                const Text(
+                  '更新日志',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: AppSpacing.xs),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(AppSpacing.sm),
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                    borderRadius: BorderRadius.circular(AppRadii.sm),
+                  ),
+                  child: Text(
+                    manifest.changelog.trim(),
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      height: 1.5,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: AppSpacing.md),
               if (manifest.permissions.isEmpty)
                 const Text('权限：无（不申请任何权限）')

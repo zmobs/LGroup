@@ -31,6 +31,7 @@ Map<String, Object?> _manifestJson({String version = '1.0.0'}) {
     'name': '演示插件',
     'version': version,
     'description': '市场测试插件',
+    'changelog': '修复若干问题',
     'hostApiVersion': 1,
     'uiSchemaVersion': 1,
     'compatibility': <String, Object?>{
@@ -83,6 +84,7 @@ http.Response _listResponse({List<String> platforms = const <String>[]}) {
           'version': '1.0.0',
           'host_api_version': 1,
           'ui_schema_version': 1,
+          'changelog': '修复若干问题',
           'platforms': platforms,
         },
       ],
@@ -194,12 +196,15 @@ void main() {
     expect(find.text('共 1 个插件'), findsOneWidget);
     expect(find.text('v1.0.0'), findsOneWidget);
     expect(find.text('支持平台：Windows'), findsOneWidget);
+    expect(find.text('更新日志：修复若干问题'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, '安装'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(FilledButton, '安装'));
     await _pumpUntil(tester, () => find.text('安装「演示插件」').evaluate().isNotEmpty);
     expect(find.text('安装「演示插件」'), findsOneWidget);
     expect(find.textContaining('版本 1.0.0'), findsOneWidget);
+    expect(find.text('更新日志'), findsOneWidget);
+    expect(find.text('修复若干问题'), findsOneWidget);
     expect(find.textContaining('权限：无'), findsOneWidget);
     expect(find.text('同意并安装'), findsOneWidget);
 

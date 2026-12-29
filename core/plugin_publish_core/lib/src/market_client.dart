@@ -130,6 +130,7 @@ final class MarketClient implements MarketApi {
           description: _string(value['description']) ?? '',
           repo: _string(value['repo']) ?? '',
           version: _string(value['version']) ?? '',
+          changelog: _string(value['changelog']) ?? '',
         ),
       );
     }

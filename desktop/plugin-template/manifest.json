@@ -7,6 +7,7 @@
   "name": "示例插件",
   "version": "1.0.0",
   "description": "复制这个模板后改成自己的插件。",
+  "changelog": "首次发布。",
   "minAppVersion": "1.0.0",
   "kind": "ui",
   "render": "declarative",

@@ -44,7 +44,7 @@ const QuickTool consoleQuickTool = QuickTool(
 const QuickTool opencodeCleanerQuickTool = QuickTool(
   id: opencodeCleanerQuickToolId,
   iconKey: 'clean',
-  label: 'OpenCode 工具',
+  label: 'OpenCode 额度',
   kind: QuickToolKind.opencodeCleaner,
   builtIn: true,
 );

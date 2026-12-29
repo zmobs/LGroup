@@ -116,6 +116,10 @@ Map<String, Object?> buildManifestSchema() {
         description: 'major.minor.patch',
       ),
       'description': _stringSchema(maxLength: 200),
+      'changelog': _stringSchema(
+        maxLength: 4000,
+        description: '当前版本的更新日志；纯文本，可按行分条，展示在插件市场与更新确认框',
+      ),
       'icon': _stringSchema(
         pattern: r'^(?!.*\.\.)[^\\:]+\.png$',
         maxLength: 160,

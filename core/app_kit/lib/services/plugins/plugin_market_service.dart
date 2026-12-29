@@ -47,6 +47,7 @@ final class MarketPluginSummary {
     required this.version,
     required this.hostApiVersion,
     required this.uiSchemaVersion,
+    this.changelog = '',
     this.platforms = const <String>{},
     this.publishedAt,
   });
@@ -58,6 +59,9 @@ final class MarketPluginSummary {
   final String version;
   final int hostApiVersion;
   final int uiSchemaVersion;
+
+  /// 当前发布版本的更新日志（来自 manifest.changelog）。
+  final String changelog;
 
   /// 插件 manifest 声明的桌面主终端平台（`windows` / `macos` / `linux`）；
   /// 空集表示不额外限制。
@@ -85,6 +89,7 @@ final class MarketPluginSummary {
           _int(map['host_api_version'] ?? map['hostApiVersion']) ?? 1,
       uiSchemaVersion:
           _int(map['ui_schema_version'] ?? map['uiSchemaVersion']) ?? 1,
+      changelog: _string(map['changelog']) ?? '',
       platforms: _platformSet(map['platforms']),
       publishedAt: _int(map['published_at'] ?? map['publishedAt']),
     );
@@ -362,6 +367,7 @@ final class PluginMarketService {
       'version':
           _string(manifestJson['version']) ?? _string(map['version']) ?? '',
       'description': _string(manifestJson['description']) ?? '',
+      'changelog': ?manifestJson['changelog'],
       'minAppVersion': _string(manifestJson['minAppVersion']) ?? '1.0.0',
       'compatibility':
           _map(manifestJson['compatibility']) ??
