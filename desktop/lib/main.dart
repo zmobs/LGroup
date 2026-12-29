@@ -25,6 +25,7 @@ import 'package:lgroup_app_kit/core/app_lifecycle_tracker.dart';
 import 'package:lgroup_app_kit/core/app_logger.dart';
 import 'package:lgroup_app_kit/core/editor_context_menu_registry.dart';
 import 'package:lgroup_app_kit/core/internal_reminder_api.dart';
+import 'package:lgroup_app_kit/core/reminder_sources.dart';
 import 'package:lgroup_app_kit/core/secret_protector.dart';
 import 'package:lgroup_app_kit/models/chat_models.dart' show ChatPrimaryState;
 
@@ -655,10 +656,15 @@ Future<void> _bootstrap(List<String> args) async {
   await attentionDelivery.load();
   // 日记提醒到点：应用内横幅由服务自己排队，这里补后台托盘 / 系统通知 / 提示音。
   diaryNotifyExtras = (reminder) async {
+    final sender = ReminderSenderCatalog.resolve(
+      reminder.sender,
+      reminder.source,
+    );
     await attentionDelivery.deliverReminder(
-      title: reminder.isNotice ? '通知 · ${reminder.source}' : '日记提醒',
+      title: reminder.isNotice ? '通知 · ${sender.displayName}' : '日记提醒',
       message: reminder.message,
       delivery: attentionDeliveryOf(reminder.delivery),
+      senderId: sender.id,
     );
   };
   attentionRules.setEventSink(attentionDelivery.enqueue);

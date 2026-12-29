@@ -111,6 +111,45 @@ void main() {
     expect(sounds, 0);
   });
 
+  test('静音发信人：偏好可往返，静音后跳过托盘/系统通知/提示音', () async {
+    final preferences = const ReminderPreferences(
+      soundPath: 'C:/sounds/alarm.wav',
+    ).copyWith(mutedSenderIds: const <String>{'app_1'});
+    final restored = ReminderPreferences.fromJson(preferences.toJson());
+    expect(restored.mutedSenderIds, <String>{'app_1'});
+    expect(restored.isSenderMuted('app_1'), isTrue);
+    expect(restored.isSenderMuted('app_2'), isFalse);
+    expect(restored.isSenderMuted(null), isFalse);
+
+    var trays = 0;
+    var system = 0;
+    var sounds = 0;
+    final delivery = AttentionDelivery(
+      isForeground: () => false,
+      onTray: (_, _) async => trays++,
+      onSystemNotify: (_, _) async => system++,
+      onSound: (_, _) async => sounds++,
+      initialPreferences: preferences,
+    );
+    await delivery.deliverReminder(
+      title: '通知 · 构建系统',
+      message: '构建失败',
+      senderId: 'app_1',
+    );
+    expect(trays, 0);
+    expect(system, 0);
+    expect(sounds, 0);
+
+    await delivery.deliverReminder(
+      title: '通知 · 其它应用',
+      message: '构建成功',
+      senderId: 'app_2',
+    );
+    expect(trays, 1);
+    expect(system, 1);
+    expect(sounds, 1);
+  });
+
   test('关闭后台开关后只保留另一边', () async {
     var trays = 0;
     var system = 0;

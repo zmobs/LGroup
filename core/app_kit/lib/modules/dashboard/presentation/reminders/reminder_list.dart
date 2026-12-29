@@ -47,6 +47,7 @@ class ReminderListItem {
     this.detail = '',
     this.sortAt,
     this.stale = false,
+    this.senderMuted = false,
     this.reminder,
     this.event,
     this.rule,
@@ -69,6 +70,9 @@ class ReminderListItem {
   /// 条件规则引用的指标已超过新鲜度上限：观察中断，不参与触发。
   final bool stale;
 
+  /// 该发信人已被静音：仍留在列表，但不做托盘/系统通知/提示音。
+  final bool senderMuted;
+
   /// 定时提醒 / 通知的原始数据；条件规则条目为空。
   final DiaryReminder? reminder;
 
@@ -89,12 +93,16 @@ class ReminderRow extends StatelessWidget {
     super.key,
     required this.item,
     this.onTap,
+    this.onSenderTap,
     this.onPrimaryAction,
     this.primaryLabel,
   });
 
   final ReminderListItem item;
   final VoidCallback? onTap;
+
+  /// 点击发信人行：查看发信人详情与静音开关。
+  final VoidCallback? onSenderTap;
   final VoidCallback? onPrimaryAction;
   final String? primaryLabel;
 
@@ -162,51 +170,66 @@ class ReminderRow extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 2),
-                    Row(
-                      children: [
-                        Icon(
-                          item.sender.icon,
-                          size: 13,
-                          color: scheme.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 4),
-                        Flexible(
-                          child: Text(
-                            item.sender.displayName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: AppTextSizes.caption,
-                              fontWeight: FontWeight.w600,
-                              color: scheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                        if (item.sender.verified) ...[
-                          const SizedBox(width: 3),
+                    InkWell(
+                      onTap: onSenderTap,
+                      borderRadius: BorderRadius.circular(4),
+                      child: Row(
+                        children: [
                           Icon(
-                            Icons.verified_rounded,
-                            size: 12,
-                            color: scheme.primary,
+                            item.sender.icon,
+                            size: 13,
+                            color: scheme.onSurfaceVariant,
                           ),
-                        ],
-                        if (item.sender.sourceLabel != null) ...[
-                          const SizedBox(width: 6),
+                          const SizedBox(width: 4),
                           Flexible(
                             child: Text(
-                              '· ${item.sender.sourceLabel}',
+                              item.sender.displayName,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
                                 fontSize: AppTextSizes.caption,
-                                color: scheme.onSurfaceVariant.withValues(
-                                  alpha: 0.8,
-                                ),
+                                fontWeight: FontWeight.w600,
+                                color: scheme.onSurfaceVariant,
                               ),
                             ),
                           ),
+                          if (item.sender.verified) ...[
+                            const SizedBox(width: 3),
+                            Icon(
+                              Icons.verified_rounded,
+                              size: 12,
+                              color: scheme.primary,
+                            ),
+                          ],
+                          if (item.senderMuted) ...[
+                            const SizedBox(width: 4),
+                            Tooltip(
+                              message: '已静音此发信人',
+                              child: Icon(
+                                Icons.notifications_off_outlined,
+                                size: 12,
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                          if (item.sender.sourceLabel != null) ...[
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                '· ${item.sender.sourceLabel}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: AppTextSizes.caption,
+                                  color: scheme.onSurfaceVariant.withValues(
+                                    alpha: 0.8,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                     if (snippet.isNotEmpty) ...[
                       const SizedBox(height: 2),

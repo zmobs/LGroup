@@ -138,8 +138,13 @@ class AttentionDelivery extends ChangeNotifier {
     required String title,
     required String message,
     AttentionDeliveryKind? delivery,
+    String? senderId,
   }) async {
     final preferences = _preferences;
+    // 该发信人已静音：只保留应用内列表与横幅，外部通道全部跳过。
+    if (preferences.isSenderMuted(senderId)) {
+      return;
+    }
     final kind = delivery ?? preferences.defaultDelivery;
     switch (kind) {
       case AttentionDeliveryKind.silent:

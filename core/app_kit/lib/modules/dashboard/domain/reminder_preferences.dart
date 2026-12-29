@@ -15,6 +15,7 @@ class ReminderPreferences {
     this.soundVolume = 0.7,
     this.trayWhenBackground = true,
     this.systemNotificationWhenBackground = true,
+    this.mutedSenderIds = const <String>{},
   });
 
   /// 未单独设置投递方式的规则使用这个值。
@@ -32,7 +33,18 @@ class ReminderPreferences {
   /// 后台/最小化时是否发系统通知（Windows toast / macOS / Linux）。
   final bool systemNotificationWhenBackground;
 
+  /// 已静音的发信人 id：这些发信人的提醒仍进列表，但不写托盘、不发系统通知、不播提示音。
+  final Set<String> mutedSenderIds;
+
   static const ReminderPreferences defaults = ReminderPreferences();
+
+  /// 该发信人是否已静音。
+  bool isSenderMuted(String? senderId) {
+    if (senderId == null || senderId.trim().isEmpty) {
+      return false;
+    }
+    return mutedSenderIds.contains(senderId.trim());
+  }
 
   ReminderPreferences copyWith({
     AttentionDeliveryKind? defaultDelivery,
@@ -40,6 +52,7 @@ class ReminderPreferences {
     double? soundVolume,
     bool? trayWhenBackground,
     bool? systemNotificationWhenBackground,
+    Set<String>? mutedSenderIds,
   }) {
     return ReminderPreferences(
       defaultDelivery: defaultDelivery ?? this.defaultDelivery,
@@ -51,6 +64,7 @@ class ReminderPreferences {
       systemNotificationWhenBackground:
           systemNotificationWhenBackground ??
           this.systemNotificationWhenBackground,
+      mutedSenderIds: mutedSenderIds ?? this.mutedSenderIds,
     );
   }
 
@@ -63,6 +77,7 @@ class ReminderPreferences {
       'soundVolume': soundVolume,
       'trayWhenBackground': trayWhenBackground,
       'systemNotificationWhenBackground': systemNotificationWhenBackground,
+      'mutedSenderIds': (mutedSenderIds.toList()..sort()),
     };
   }
 
@@ -87,6 +102,20 @@ class ReminderPreferences {
       trayWhenBackground: raw['trayWhenBackground'] != false,
       systemNotificationWhenBackground:
           raw['systemNotificationWhenBackground'] != false,
+      mutedSenderIds: _parseSenderIds(raw['mutedSenderIds']),
     );
+  }
+
+  static Set<String> _parseSenderIds(Object? raw) {
+    if (raw is! List) {
+      return const <String>{};
+    }
+    final result = <String>{};
+    for (final item in raw) {
+      if (item is String && item.trim().isNotEmpty) {
+        result.add(item.trim());
+      }
+    }
+    return result;
   }
 }

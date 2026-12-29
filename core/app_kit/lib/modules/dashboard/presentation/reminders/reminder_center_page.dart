@@ -341,10 +341,126 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
       key: ValueKey(item.key),
       item: item,
       onTap: () => unawaited(_openItem(item)),
+      onSenderTap: () => unawaited(_openSender(item.sender)),
       primaryLabel: _primaryLabel(item),
       onPrimaryAction: item.needsAction
           ? () => unawaited(_primaryAction(item))
           : null,
+    );
+  }
+
+  Future<void> _openSender(ReminderSenderInfo sender) async {
+    final delivery = widget.delivery;
+    final related = _buildItems(DateTime.now())
+        .where((item) => item.sender.id == sender.id)
+        .toList();
+    final times = <DateTime>[
+      for (final item in related)
+        if (item.sortAt != null) item.sortAt!,
+    ]..sort();
+    final awaiting = related
+        .where((item) => item.state == ReminderItemState.awaiting)
+        .length;
+    final first = times.isEmpty ? null : times.first;
+    final last = times.isEmpty ? null : times.last;
+    var muted = delivery?.preferences.isSenderMuted(sender.id) ?? false;
+    final unsupported = delivery == null;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Row(
+            children: [
+              Icon(
+                sender.icon,
+                size: 20,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Text(
+                  sender.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (sender.verified) ...[
+                const SizedBox(width: 4),
+                Icon(
+                  Icons.verified_rounded,
+                  size: 18,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+              ],
+            ],
+          ),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _SenderDetailLine(label: '身份', value: sender.kindLabel),
+                _SenderDetailLine(label: '标识', value: sender.id),
+                if (sender.sourceLabel != null)
+                  _SenderDetailLine(label: '来源', value: sender.sourceLabel!),
+                _SenderDetailLine(
+                  label: '信息',
+                  value: '共 ${related.length} 条（待确认 $awaiting）',
+                ),
+                if (first != null)
+                  _SenderDetailLine(
+                    label: '首次',
+                    value: formatReminderMoment(first, DateTime.now()),
+                  ),
+                if (last != null)
+                  _SenderDetailLine(
+                    label: '最近',
+                    value: formatReminderMoment(last, DateTime.now()),
+                  ),
+                const SizedBox(height: AppSpacing.sm),
+                SwitchListTile(
+                  value: muted,
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('静音此发信人'),
+                  subtitle: Text(
+                    unsupported
+                        ? '当前不可用：提醒投递服务未接入。'
+                        : '静音后仍保留在列表里，但不再写托盘、发系统通知或播提示音。',
+                  ),
+                  onChanged: unsupported
+                      ? null
+                      : (value) async {
+                          final preferences = delivery.preferences;
+                          final next = Set<String>.from(
+                            preferences.mutedSenderIds,
+                          );
+                          if (value) {
+                            next.add(sender.id);
+                          } else {
+                            next.remove(sender.id);
+                          }
+                          await delivery.setPreferences(
+                            preferences.copyWith(mutedSenderIds: next),
+                          );
+                          if (!context.mounted) {
+                            return;
+                          }
+                          setDialogState(() => muted = value);
+                        },
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('关闭'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -386,6 +502,10 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
         ? ReminderItemState.awaiting
         : ReminderItemState.upcoming;
     final moment = reminder.createdAt ?? reminder.scheduledAt;
+    final sender = ReminderSenderCatalog.resolve(
+      reminder.sender,
+      reminder.source,
+    );
     return ReminderListItem(
       key: 'reminder:${reminder.id}',
       kind: reminder.isNotice
@@ -394,7 +514,7 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
       state: state,
       title: reminder.message,
       detail: reminder.isNotice ? reminder.body : '',
-      sender: ReminderSenderCatalog.resolve(reminder.sender, reminder.source),
+      sender: sender,
       sourceRaw: reminder.source,
       sourceLabel: ReminderSourceCatalog.resolve(reminder.source).displayLabel,
       scopeLabel: _scopeLabel(reminder.runOn),
@@ -408,6 +528,7 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
           : _deliveryLabel(reminder.delivery, prefs),
       momentLabel: formatReminderMoment(moment, now),
       sortAt: reminder.isNotice ? moment : reminder.scheduledAt,
+      senderMuted: prefs?.isSenderMuted(sender.id) ?? false,
       reminder: reminder,
     );
   }
@@ -437,12 +558,15 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
     final delivery =
         rule.delivery?.label ??
         (prefs == null ? '默认' : '默认·${prefs.defaultDelivery.label}');
+    final sender = ReminderSenderCatalog.fromSource(
+      ReminderSourceCatalog.condition,
+    );
     return ReminderListItem(
       key: 'rule:${rule.id}',
       kind: ReminderItemKind.condition,
       state: itemState,
       title: event?.message ?? '条件提醒：${rule.metricId}',
-      sender: ReminderSenderCatalog.fromSource(ReminderSourceCatalog.condition),
+      sender: sender,
       sourceRaw: ReminderSourceCatalog.condition,
       sourceLabel: ReminderSourceCatalog.resolve(
         ReminderSourceCatalog.condition,
@@ -456,6 +580,7 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
       deliveryLabel: delivery,
       momentLabel: moment == null ? '—' : formatReminderMoment(moment, now),
       sortAt: moment,
+      senderMuted: prefs?.isSenderMuted(sender.id) ?? false,
       stale: stale,
       event: event,
       rule: rule,
@@ -741,6 +866,46 @@ class _FilterBar extends StatelessWidget {
           ],
         ),
       ],
+    );
+  }
+}
+
+/// 发信人详情里的一行「标签：值」。
+class _SenderDetailLine extends StatelessWidget {
+  const _SenderDetailLine({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 52,
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: AppTextSizes.small,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: TextStyle(
+                fontSize: AppTextSizes.small,
+                color: scheme.onSurface,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
