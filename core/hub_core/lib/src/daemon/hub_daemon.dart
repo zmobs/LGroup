@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:lgroup_chat_core/lgroup_chat_core.dart';
@@ -7,10 +8,16 @@ import '../chat/hub_chat_runtime.dart';
 import '../commands/command_dedupe.dart';
 import '../hub_paths.dart';
 import '../hub_version.dart';
+import '../link/hub_link_manager.dart';
+import '../link/hub_peer_store.dart';
+import '../link/hub_link_session.dart';
 import '../orchestrator/llm_client.dart';
 import '../orchestrator/local_capability_bridge.dart';
 import '../storage/hub_database.dart';
 import '../storage/schema.dart';
+import '../task/hub_task_engine.dart';
+import '../task/hub_task_policy.dart';
+import '../task/hub_task_store.dart';
 import 'control_endpoint.dart';
 import 'control_server.dart';
 import 'hub_event_bus.dart';
@@ -55,6 +62,7 @@ class HubDaemon {
     this.chatContextLimit = 20,
     this.chatMaxIterations = 6,
     this.chatTotalBudget = const Duration(seconds: 90),
+    this.taskSweepInterval = const Duration(seconds: 10),
   }) : _clock = clock ?? DateTime.now;
 
   final HubPaths paths;
@@ -67,6 +75,7 @@ class HubDaemon {
   final int chatContextLimit;
   final int chatMaxIterations;
   final Duration chatTotalBudget;
+  final Duration? taskSweepInterval;
   final DateTime Function() _clock;
 
   SingleInstanceLock? _lock;
@@ -78,6 +87,11 @@ class HubDaemon {
   HubControlEndpoint? _endpoint;
   HubEventBus? _events;
   HubChatRuntime? _chatRuntime;
+  HubPeerStore? _peerStore;
+  HubLinkManager? _linkManager;
+  HubTaskEngine? _taskEngine;
+  StreamSubscription<HubLinkFrame>? _linkFrameSubscription;
+  Timer? _taskSweepTimer;
   Completer<void> _done = Completer<void>();
   Future<void>? _stopFuture;
   bool _starting = false;
@@ -97,6 +111,24 @@ class HubDaemon {
 
   /// 运行期事件总线（消息/主题/已读/助手运行事件）；停止后置空。
   HubEventBus? get eventBus => _events;
+
+  /// 配对信任根（`trusted_peers`）。
+  HubPeerStore? get peerStore => _peerStore;
+
+  /// 多链路管理器（在线状态由就绪链路派生）。
+  HubLinkManager? get linkManager => _linkManager;
+
+  /// 本地任务引擎。
+  HubTaskEngine? get taskEngine => _taskEngine;
+
+  /// 把一条已握手的链路交给 Hub 管理（LAN/relay 传输层调用）。
+  Future<bool> attachLink(String peerId, HubLinkSession session) {
+    final manager = _linkManager;
+    if (manager == null) {
+      return Future<bool>.value(false);
+    }
+    return manager.attachSession(peerId, session);
+  }
 
   /// 运行实例停止后完成；可用于 `serve` 进程等待退出。
   Future<void> get done => _done.future;
@@ -126,6 +158,11 @@ class HubDaemon {
     HubLogger? logger;
     HubEventBus? events;
     HubChatRuntime? chatRuntime;
+    HubPeerStore? peerStore;
+    HubLinkManager? linkManager;
+    HubTaskEngine? taskEngine;
+    StreamSubscription<HubLinkFrame>? linkFrames;
+    Timer? sweepTimer;
     try {
       db = HubDatabase.open(paths.databaseFile, migrations: migrations);
       final identity = db.ensureIdentity(
@@ -144,6 +181,17 @@ class HubDaemon {
             'dataDir=${paths.dataDirectory.path}',
       );
       events = HubEventBus();
+      peerStore = HubPeerStore(db, events: events, clock: _clock);
+      linkManager = HubLinkManager(events: events, clock: _clock);
+      taskEngine = HubTaskEngine(
+        store: HubTaskStore(db, clock: _clock),
+        linkPort: linkManager,
+        events: events,
+        clock: _clock,
+      );
+      linkFrames = linkManager.frames.listen((HubLinkFrame frame) {
+        taskEngine?.handleIncomingFrame(frame.peerId, frame.frame);
+      });
       if (enableChat) {
         chatRuntime = HubChatRuntime(
           paths: paths,
@@ -189,10 +237,24 @@ class HubDaemon {
       _identity = identity;
       _events = events;
       _chatRuntime = chatRuntime;
+      _peerStore = peerStore;
+      _linkManager = linkManager;
+      _taskEngine = taskEngine;
+      _linkFrameSubscription = linkFrames;
       _startedAt = _clock();
       _done = Completer<void>();
       final endpoint = await server.start();
       _endpoint = endpoint;
+      if (taskSweepInterval != null) {
+        sweepTimer = Timer.periodic(taskSweepInterval!, (_) {
+          try {
+            taskEngine?.sweepExpired();
+          } on Object catch (error) {
+            logger?.warn('HubTask', '定时任务超时扫描失败：$error');
+          }
+        });
+        _taskSweepTimer = sweepTimer;
+      }
       _starting = false;
       logger.info(
         'Hub',
@@ -208,8 +270,14 @@ class HubDaemon {
       _identity = null;
       _events = null;
       _chatRuntime = null;
+      _peerStore = null;
+      _linkManager = null;
+      _taskEngine = null;
+      _linkFrameSubscription = null;
       _startedAt = null;
       _endpoint = null;
+      sweepTimer?.cancel();
+      _taskSweepTimer = null;
       try {
         await server?.stop();
       } on Object {
@@ -217,6 +285,16 @@ class HubDaemon {
       }
       try {
         await chatRuntime?.dispose();
+      } on Object {
+        // 同上。
+      }
+      try {
+        await linkFrames?.cancel();
+      } on Object {
+        // 同上。
+      }
+      try {
+        await linkManager?.close();
       } on Object {
         // 同上。
       }
@@ -262,6 +340,9 @@ class HubDaemon {
     final logger = _logger;
     final events = _events;
     final chatRuntime = _chatRuntime;
+    final linkManager = _linkManager;
+    final linkFrameSub = _linkFrameSubscription;
+    final sweepTimer = _taskSweepTimer;
     if (server == null && db == null && lock == null) {
       if (!_done.isCompleted) {
         _done.complete();
@@ -273,7 +354,13 @@ class HubDaemon {
     _identity = null;
     _events = null;
     _chatRuntime = null;
+    _peerStore = null;
+    _linkManager = null;
+    _taskEngine = null;
+    _linkFrameSubscription = null;
+    _taskSweepTimer = null;
     _startedAt = null;
+    sweepTimer?.cancel();
     try {
       if (server != null) {
         await server.stop();
@@ -285,6 +372,16 @@ class HubDaemon {
       await chatRuntime?.dispose();
     } on Object catch (error) {
       logger?.warn('Hub', '停止本机智能对话运行时失败：$error');
+    }
+    try {
+      await linkFrameSub?.cancel();
+    } on Object catch (error) {
+      logger?.warn('Hub', '停止链路任务帧监听失败：$error');
+    }
+    try {
+      await linkManager?.close();
+    } on Object catch (error) {
+      logger?.warn('Hub', '关闭链路管理器失败：$error');
     }
     try {
       await events?.close();
@@ -315,6 +412,8 @@ class HubDaemon {
     final identity = _identity;
     final endpoint = _endpoint;
     final chat = _chatRuntime;
+    final taskEngine = _taskEngine;
+    final linkManager = _linkManager;
     return <String, dynamic>{
       'service': kHubControlService,
       'protocol': kHubProtocolMajor,
@@ -335,7 +434,15 @@ class HubDaemon {
       'chat': chat == null
           ? <String, dynamic>{'enabled': false}
           : <String, dynamic>{'enabled': true, ...chat.status()},
-      'peers': <Map<String, dynamic>>[],
+      'tasks': taskEngine == null
+          ? <String, dynamic>{'active': 0, 'pendingApproval': 0}
+          : <String, dynamic>{
+              'active': taskEngine.store.listActiveTasks().length,
+              'pendingApproval': taskEngine.store
+                  .listPendingApprovalTasks()
+                  .length,
+            },
+      'peers': linkManager?.peerSnapshots() ?? <Map<String, dynamic>>[],
       'relay': <String, dynamic>{'connected': false},
       'blobs': <String, dynamic>{
         'localCount': 0,
@@ -351,7 +458,7 @@ class HubDaemon {
     };
   }
 
-  Map<String, dynamic> _handleInvoke(HubControlInvoke invoke) {
+  FutureOr<Map<String, dynamic>> _handleInvoke(HubControlInvoke invoke) {
     final db = _db;
     if (db == null || _server == null) {
       throw const HubControlException(
@@ -367,6 +474,42 @@ class HubDaemon {
         return status();
       case 'hub.shutdown':
         return <String, dynamic>{'stopping': true};
+      case 'hub.peers.list':
+        return _guardTask(() => _cmdPeersList(invoke.args));
+      case 'hub.peers.pair':
+        return _guardTask(() => _cmdPeersPair(invoke.args));
+      case 'hub.link.status':
+        return _cmdLinkStatus();
+      case 'task.list':
+        return _guardTask(() => _cmdTaskList(invoke.args));
+      case 'task.get':
+        return _guardTask(() => _cmdTaskGet(invoke.args));
+      case 'task.events':
+        return _guardTask(() => _cmdTaskEvents(invoke.args));
+      case 'task.confirm.pending':
+        return _guardTask(() => _cmdTaskConfirmPending(invoke.args));
+      case 'task.sweep':
+        return _guardTask(() => _cmdTaskSweep());
+    }
+    Future<Map<String, dynamic>> Function()? asyncHandler;
+    switch (invoke.command) {
+      case 'hub.peers.revoke':
+        asyncHandler = () => _cmdPeersRevoke(invoke.args);
+      case 'hub.peers.remove':
+        asyncHandler = () => _cmdPeersRemove(invoke.args);
+      case 'task.submit':
+        asyncHandler = () => _cmdTaskSubmit(invoke.args);
+      case 'task.approve':
+        asyncHandler = () => _cmdTaskApprove(invoke.args);
+      case 'task.cancel':
+        asyncHandler = () => _cmdTaskCancel(invoke.args);
+      case 'task.confirm.resolve':
+        asyncHandler = () => _cmdTaskConfirmResolve(invoke.args);
+      case 'task.redispatch':
+        asyncHandler = () => _cmdTaskRedispatch(invoke.args);
+    }
+    if (asyncHandler != null) {
+      return _runDeduped(invoke, asyncHandler);
     }
     final handler =
         commands[invoke.command] ?? _chatRuntime?.commands[invoke.command];
@@ -389,4 +532,407 @@ class HubDaemon {
     );
     return outcome.result;
   }
+
+  Future<Map<String, dynamic>> _runDeduped(
+    HubControlInvoke invoke,
+    Future<Map<String, dynamic>> Function() action,
+  ) async {
+    final db = _db;
+    if (db == null) {
+      throw const HubControlException(
+        'not_running',
+        '主终端服务正在停止',
+        statusCode: 503,
+      );
+    }
+    final reqId = invoke.reqId;
+    if (reqId == null || reqId.isEmpty) {
+      return _guardTaskAsync(action);
+    }
+    final rows = db.raw.select(
+      'SELECT result_json FROM command_dedupe '
+      'WHERE principal_id = ? AND req_id = ?',
+      <Object?>[invoke.principalId, reqId],
+    );
+    if (rows.isNotEmpty) {
+      final raw = rows.first['result_json'] as String;
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          return Map<String, dynamic>.from(decoded);
+        }
+      } on FormatException {
+        // 损坏缓存按未命中处理。
+      }
+    }
+    final result = await _guardTaskAsync(action);
+    db.transaction(() {
+      db.raw.execute(
+        'INSERT OR REPLACE INTO command_dedupe '
+        '(principal_id, req_id, result_json, created_at) VALUES (?, ?, ?, ?)',
+        <Object?>[invoke.principalId, reqId, jsonEncode(result), _nowMs()],
+      );
+    });
+    return result;
+  }
+
+  T _guardTask<T>(T Function() action) {
+    try {
+      return action();
+    } on HubControlException {
+      rethrow;
+    } on HubTaskException catch (error) {
+      throw HubControlException(
+        error.code,
+        error.message,
+        statusCode: switch (error.code) {
+          'not_found' => 404,
+          'invalid_state' => 409,
+          _ => 400,
+        },
+      );
+    } on ArgumentError catch (error) {
+      throw HubControlException('invalid_args', '${error.message}');
+    }
+  }
+
+  Future<Map<String, dynamic>> _guardTaskAsync(
+    Future<Map<String, dynamic>> Function() action,
+  ) async {
+    try {
+      return await action();
+    } on HubControlException {
+      rethrow;
+    } on HubTaskException catch (error) {
+      throw HubControlException(
+        error.code,
+        error.message,
+        statusCode: switch (error.code) {
+          'not_found' => 404,
+          'invalid_state' => 409,
+          _ => 400,
+        },
+      );
+    } on ArgumentError catch (error) {
+      throw HubControlException('invalid_args', '${error.message}');
+    }
+  }
+
+  // ---- 配对信任 / 链路 / 任务控制命令 ----
+
+  Map<String, dynamic> _cmdPeersList(Map<String, dynamic> args) {
+    final store = _peerStore;
+    if (store == null) {
+      throw const HubControlException(
+        'not_running',
+        '主终端服务正在停止',
+        statusCode: 503,
+      );
+    }
+    final includeRevoked = _bool(args, 'includeRevoked');
+    return <String, dynamic>{
+      'peers': <Map<String, dynamic>>[
+        for (final peer in store.list(includeRevoked: includeRevoked))
+          peer.toJson(),
+      ],
+    };
+  }
+
+  Map<String, dynamic> _cmdPeersPair(Map<String, dynamic> args) {
+    final store = _peerStore;
+    if (store == null) {
+      throw const HubControlException(
+        'not_running',
+        '主终端服务正在停止',
+        statusCode: 503,
+      );
+    }
+    final peerId = _str(args, 'peerId');
+    final kind = _str(args, 'kind');
+    final publicKey = _str(args, 'publicKey');
+    if (peerId.isEmpty || kind.isEmpty || publicKey.isEmpty) {
+      throw const HubControlException(
+        'invalid_args',
+        '配对需要 peerId / kind / publicKey',
+      );
+    }
+    final peer = store.pair(
+      peerId: peerId,
+      kind: kind,
+      publicKey: publicKey,
+      keyId: _str(args, 'keyId'),
+      name: _str(args, 'name'),
+      platform: _str(args, 'platform'),
+      profile: _map(args['profile']) ?? const <String, dynamic>{},
+    );
+    return <String, dynamic>{'peer': peer.toJson()};
+  }
+
+  Future<Map<String, dynamic>> _cmdPeersRevoke(
+    Map<String, dynamic> args,
+  ) async {
+    final store = _peerStore;
+    if (store == null) {
+      throw const HubControlException(
+        'not_running',
+        '主终端服务正在停止',
+        statusCode: 503,
+      );
+    }
+    final peerId = _str(args, 'peerId');
+    if (peerId.isEmpty) {
+      throw const HubControlException('invalid_args', '缺少 peerId');
+    }
+    final revoked = store.revoke(peerId);
+    if (revoked) {
+      await _linkManager?.removePeer(peerId);
+    }
+    return <String, dynamic>{'revoked': revoked};
+  }
+
+  Future<Map<String, dynamic>> _cmdPeersRemove(
+    Map<String, dynamic> args,
+  ) async {
+    final store = _peerStore;
+    if (store == null) {
+      throw const HubControlException(
+        'not_running',
+        '主终端服务正在停止',
+        statusCode: 503,
+      );
+    }
+    final peerId = _str(args, 'peerId');
+    if (peerId.isEmpty) {
+      throw const HubControlException('invalid_args', '缺少 peerId');
+    }
+    final removed = store.remove(peerId);
+    if (removed) {
+      await _linkManager?.removePeer(peerId);
+    }
+    return <String, dynamic>{'removed': removed};
+  }
+
+  Map<String, dynamic> _cmdLinkStatus() => <String, dynamic>{
+    'peers': _linkManager?.peerSnapshots() ?? <Map<String, dynamic>>[],
+  };
+
+  HubTaskEngine _requireTaskEngine() {
+    final engine = _taskEngine;
+    if (engine == null) {
+      throw const HubControlException(
+        'not_running',
+        '主终端服务正在停止',
+        statusCode: 503,
+      );
+    }
+    return engine;
+  }
+
+  Future<Map<String, dynamic>> _cmdTaskSubmit(Map<String, dynamic> args) async {
+    final engine = _requireTaskEngine();
+    final review = HubTaskReview.fromFrame(
+      _map(args['review']) ?? const <String, dynamic>{},
+    );
+    final request = HubTaskSubmitRequest(
+      botId: _str(args, 'botId'),
+      botName: _str(args, 'botName'),
+      ownerTerminalId: _str(args, 'ownerTerminalId'),
+      capabilities: _stringSet(args['capabilities']),
+      writeCapabilities: _stringSet(args['writeCapabilities']),
+      approvalMode: parseHubTaskApprovalMode(args['approvalMode']),
+      allowWriteAuto: _bool(args, 'allowWriteAuto'),
+      allowMediumAuto: _bool(args, 'allowMediumAuto'),
+      actionId: _str(args, 'actionId'),
+      args: _map(args['args']) ?? const <String, dynamic>{},
+      script: _str(args, 'script'),
+      instruction: _str(args, 'instruction'),
+      requesterId: _str(args, 'requesterId'),
+      triggerMessageId: _str(args, 'triggerMessageId'),
+      review: review,
+      userConfirmed: args['userConfirmed'],
+    );
+    final task = await engine.submitTask(request);
+    return <String, dynamic>{'task': task.toJson()};
+  }
+
+  Future<Map<String, dynamic>> _cmdTaskApprove(
+    Map<String, dynamic> args,
+  ) async {
+    final engine = _requireTaskEngine();
+    final taskId = _str(args, 'taskId');
+    if (taskId.isEmpty) {
+      throw const HubControlException('invalid_args', '缺少 taskId');
+    }
+    final rawOverride = args['isWriteOverride'];
+    final task = await engine.resolveApproval(
+      taskId: taskId,
+      approved: _bool(args, 'approved'),
+      resolvedBy: _str(args, 'resolvedBy'),
+      isWriteOverride: rawOverride is bool ? rawOverride : null,
+    );
+    return <String, dynamic>{'task': task.toJson()};
+  }
+
+  Future<Map<String, dynamic>> _cmdTaskCancel(Map<String, dynamic> args) async {
+    final engine = _requireTaskEngine();
+    final taskId = _str(args, 'taskId');
+    if (taskId.isEmpty) {
+      throw const HubControlException('invalid_args', '缺少 taskId');
+    }
+    final task = await engine.cancelTask(taskId, byId: _str(args, 'byId'));
+    if (task == null) {
+      throw HubControlException('not_found', '任务不存在：$taskId', statusCode: 404);
+    }
+    return <String, dynamic>{'task': task.toJson()};
+  }
+
+  Map<String, dynamic> _cmdTaskList(Map<String, dynamic> args) {
+    final engine = _requireTaskEngine();
+    final rawStatuses = args['statuses'];
+    final statuses = rawStatuses is List ? _stringList(rawStatuses) : null;
+    final tasks = engine.store.listTasks(
+      botId: _str(args, 'botId'),
+      statuses: statuses,
+      limit: _int(args, 'limit', fallback: 50),
+    );
+    return <String, dynamic>{
+      'tasks': <Map<String, dynamic>>[for (final task in tasks) task.toJson()],
+    };
+  }
+
+  Map<String, dynamic> _cmdTaskGet(Map<String, dynamic> args) {
+    final engine = _requireTaskEngine();
+    final taskId = _str(args, 'taskId');
+    if (taskId.isEmpty) {
+      throw const HubControlException('invalid_args', '缺少 taskId');
+    }
+    final task = engine.store.getTask(taskId);
+    if (task == null) {
+      throw HubControlException('not_found', '任务不存在：$taskId', statusCode: 404);
+    }
+    return <String, dynamic>{
+      'task': task.toJson(),
+      'events': <Map<String, dynamic>>[
+        for (final event in engine.store.listEvents(taskId, limit: 500))
+          event.toJson(),
+      ],
+    };
+  }
+
+  Map<String, dynamic> _cmdTaskEvents(Map<String, dynamic> args) {
+    final engine = _requireTaskEngine();
+    final taskId = _str(args, 'taskId');
+    if (taskId.isEmpty) {
+      throw const HubControlException('invalid_args', '缺少 taskId');
+    }
+    final events = engine.store.listEvents(
+      taskId,
+      afterSeq: _int(args, 'afterSeq'),
+      limit: _int(args, 'limit', fallback: 200),
+    );
+    return <String, dynamic>{
+      'events': <Map<String, dynamic>>[for (final e in events) e.toJson()],
+    };
+  }
+
+  Map<String, dynamic> _cmdTaskConfirmPending(Map<String, dynamic> args) {
+    final engine = _requireTaskEngine();
+    return <String, dynamic>{
+      'confirmations': <Map<String, dynamic>>[
+        for (final item in engine.store.listPendingConfirmations(
+          botId: _str(args, 'botId'),
+        ))
+          item.toJson(),
+      ],
+    };
+  }
+
+  Future<Map<String, dynamic>> _cmdTaskConfirmResolve(
+    Map<String, dynamic> args,
+  ) async {
+    final engine = _requireTaskEngine();
+    final botId = _str(args, 'botId');
+    final confirmId = _str(args, 'confirmId');
+    if (botId.isEmpty || confirmId.isEmpty) {
+      throw const HubControlException('invalid_args', '缺少 botId 或 confirmId');
+    }
+    final confirmation = await engine.resolveConfirmation(
+      botId: botId,
+      confirmId: confirmId,
+      approved: _bool(args, 'approved'),
+      resolvedBy: _str(args, 'resolvedBy'),
+    );
+    if (confirmation == null) {
+      throw HubControlException(
+        'not_found',
+        '确认卡不存在：$confirmId',
+        statusCode: 404,
+      );
+    }
+    return <String, dynamic>{'confirmation': confirmation.toJson()};
+  }
+
+  Map<String, dynamic> _cmdTaskSweep() {
+    final engine = _requireTaskEngine();
+    return engine.sweepExpired().toJson();
+  }
+
+  Future<Map<String, dynamic>> _cmdTaskRedispatch(
+    Map<String, dynamic> args,
+  ) async {
+    final engine = _requireTaskEngine();
+    final peerId = _str(args, 'peerId');
+    if (peerId.isEmpty) {
+      throw const HubControlException('invalid_args', '缺少 peerId');
+    }
+    final count = await engine.redispatchPeer(peerId);
+    return <String, dynamic>{'count': count};
+  }
+
+  static String _str(
+    Map<String, dynamic> args,
+    String key, {
+    String fallback = '',
+  }) {
+    final value = args[key];
+    if (value is String) {
+      return value.trim();
+    }
+    return value == null ? fallback : '$value'.trim();
+  }
+
+  static int _int(Map<String, dynamic> args, String key, {int fallback = 0}) {
+    final value = args[key];
+    if (value is num) {
+      return value.toInt();
+    }
+    if (value is String) {
+      return int.tryParse(value.trim()) ?? fallback;
+    }
+    return fallback;
+  }
+
+  static bool _bool(Map<String, dynamic> args, String key) {
+    final value = args[key];
+    return value is bool && value;
+  }
+
+  static Map<String, dynamic>? _map(Object? raw) {
+    if (raw is Map) {
+      return Map<String, dynamic>.from(raw);
+    }
+    return null;
+  }
+
+  static List<String> _stringList(Object? raw) {
+    if (raw is! List) {
+      return const <String>[];
+    }
+    return <String>[
+      for (final item in raw)
+        if (item is String && item.trim().isNotEmpty) item.trim(),
+    ];
+  }
+
+  static Set<String> _stringSet(Object? raw) => _stringList(raw).toSet();
 }
