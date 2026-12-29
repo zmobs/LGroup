@@ -22,6 +22,7 @@ import '../storage/schema.dart';
 import '../roster/hub_device_store.dart';
 import '../task/hub_task_engine.dart';
 import '../task/hub_task_policy.dart';
+import '../task/hub_task_projection.dart';
 import '../task/hub_task_store.dart';
 import 'control_endpoint.dart';
 import 'control_server.dart';
@@ -258,10 +259,39 @@ class HubDaemon {
               }),
             );
           });
+      HubChatRuntime? chatRuntimeCandidate;
+      if (enableChat) {
+        chatRuntimeCandidate = HubChatRuntime(
+          paths: paths,
+          db: db,
+          events: events,
+          llmClient: llmClient,
+          capabilityBridge: capabilityBridge,
+          logger: logger,
+          clock: _clock,
+          contextLimit: chatContextLimit,
+          maxIterations: chatMaxIterations,
+          totalBudget: chatTotalBudget,
+        );
+      }
+      final chatRoom = chatRuntimeCandidate?.room;
+      final chatBots = chatRuntimeCandidate?.bots;
       taskEngine = HubTaskEngine(
         store: HubTaskStore(db, clock: _clock),
         linkPort: linkManager,
         events: events,
+        projector: chatRoom == null
+            ? null
+            : HubRoomTaskProjector(
+                room: chatRoom,
+                botNameResolver: (botId) {
+                  final bot = chatBots?.getBot(botId);
+                  if (bot != null && bot.name.trim().isNotEmpty) {
+                    return bot.name;
+                  }
+                  return deviceStore?.findByBotId(botId)?.name ?? '';
+                },
+              ),
         clock: _clock,
       );
       attachmentStore = HubAttachmentStore(db, paths: paths, clock: _clock);
@@ -275,20 +305,7 @@ class HubDaemon {
         taskEngine?.handleIncomingFrame(frame.peerId, frame.frame);
         unawaited(blobService?.handleFrame(frame));
       });
-      if (enableChat) {
-        chatRuntime = HubChatRuntime(
-          paths: paths,
-          db: db,
-          events: events,
-          llmClient: llmClient,
-          capabilityBridge: capabilityBridge,
-          logger: logger,
-          clock: _clock,
-          contextLimit: chatContextLimit,
-          maxIterations: chatMaxIterations,
-          totalBudget: chatTotalBudget,
-        );
-      }
+      chatRuntime = chatRuntimeCandidate;
       server = HubControlServer(
         paths: paths,
         hubId: identity.hubId,

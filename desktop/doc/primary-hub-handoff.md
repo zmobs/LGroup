@@ -23,7 +23,7 @@
   - 本地设备名册 `HubDeviceStore`（在线状态由 Link 派生，`link.changed` 自动同步 peer 档案）；
   - 本地内容寻址附件仓 `HubAttachmentStore` + 链路分块传输 `HubBlobTransferService`。
 - **桌面端（Hub 模式）**：
-  - `HubChatController`：消息/历史/主题/机器人名册/设备名册/LLM 配置同步、`@助手` 由 Hub 编排、附件上传下载、写确认卡补弹与响应、任务派发/取消/结果回调、诊断快照；
+   - `HubChatController`：消息/历史/主题/机器人名册/设备名册/LLM 配置同步、`@助手` 由 Hub 编排、附件上传下载、写确认卡补弹与响应、任务派发/取消/结果回调、任务进度卡投影（`latestTaskProgress` / `appTaskProgress` / `refreshAppManageTasks`）、诊断快照；
   - `HubProcessLauncher`：Hub 未运行时自动查找并拉起 `lgroup-hub serve`；
   - `NetworkChannelSupervisor` 支持 `hubStatusProvider`，`<数据目录>/network/status.json` 含 `hub` 区块；
   - `lgctl hub status` / `lgctl hub peers`。
@@ -74,7 +74,8 @@ aadcb85 feat(主终端中心化): Hub 未运行时自动拉起并修正 Hub 模�
 - `lib/src/task/`
   - `hub_task_policy.dart`：`HubTaskPolicy.decideParse/decideDispatch`、`HubTaskReview.fromFrame`、TTL、`userConfirmed` 白名单、审批原因等（从旧服务端规则移植的唯一实现）。
   - `hub_task_store.dart`：`HubTask` / `HubTaskEvent` / `HubConfirmation`、幂等建任务、事件序号、确认卡一次性解析与过期扫描、`botWriteCapabilities`。
-  - `hub_task_engine.dart`：`HubTaskEngine.submitTask/resolveApproval/handleIncomingFrame/resolveConfirmation/cancelTask/sweepExpired/redispatchPeer/botTaskFrame`；`HubTaskLinkPort` 接口。
+   - `hub_task_projection.dart`：`HubTaskProgressProjector` / `HubRoomTaskProjector`（任务状态 → `prog_<taskId>` 进度卡消息，同卡更新、终态保留）。
+   - `hub_task_engine.dart`：`HubTaskEngine.submitTask/resolveApproval/handleIncomingFrame/resolveConfirmation/cancelTask/sweepExpired/redispatchPeer/botTaskFrame`；`HubTaskLinkPort` 接口；可选 `HubTaskProgressProjector`。
 - `lib/src/attachment/`
   - `hub_attachment_store.dart`：内容寻址 `<hub/attachments>/<sha[0:2]>/<sha>`、`putBytes`、分块 `beginUpload/putChunk/finishUpload/abortUpload`、`readChunks/readBytes`、统计与清理。
   - `hub_blob_service.dart`：`HubBlobTransferService`（`blob_put_begin/chunk/end`、`blob_get_begin/chunk/ack`、`blob_abort`，回 `blob_put_ack` 带 attachmentId）。
@@ -139,7 +140,7 @@ aadcb85 feat(主终端中心化): Hub 未运行时自动拉起并修正 Hub 模�
    - 桌面/CLI 配对 & 撤销入口（`hub.peers.revoke/remove` 已有命令，需 UI/脚本接入）；同网二维码离线配对可选。
 3. **Desktop Hub 客户端剩余接线**
    - `HubChatController` 的 `devices` 已接 `hub.devices.list`，但 `bots` 仍只有 Hub 本地助手；远程设备 bot 名册投影（若 UI @ 设备需要）尚未接。
-   - `latestTaskProgress`/`appTaskProgress`/`refreshAppManageTasks` 仍为占位；任务进度卡消息投影未在 Hub 层写 `messages`（`HubTaskEngine` 目前只发 `task.*` 事件，不落 progress 卡消息）。
+   - ~~`latestTaskProgress`/`appTaskProgress`/`refreshAppManageTasks` 仍为占位；任务进度卡消息投影未在 Hub 层写 `messages`~~ 已完成：`HubRoomTaskProjector`（`hub_core/lib/src/task/hub_task_projection.dart`）把任务状态投影为 `prog_<taskId>` 进度卡消息（终态回写 `result_message_id`），daemon 装配到 `HubTaskEngine`；桌面 Hub 客户端从消息历史派生进度卡。
    - 任务多步 run / 任务群 / `remote_agent` / `controller` 本地投影（P3）。
 4. **跨网 relay 的 Hub 侧客户端尚未实现**：`HubLinkSession` 已传输无关，但还没有 `relay_attach/envelope` WebSocket 连接器把 relay 通道封装成 `HubLinkChannel`；`HubLanInboundServer` 端口/路径需与客户端约定。
 5. **Hub daemon 真实 LAN 监听 Hub 客户端方向**：目前 `HubLanInboundServer` 可复用，但 daemon 未启动面向客户端/手机的 Hub 入站监听（设计只说 daemon 分身监听 48986、Hub 主动拨入；客户端入站端口待定）。

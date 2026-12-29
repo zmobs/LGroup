@@ -1561,21 +1561,102 @@ class HubChatController extends ChangeNotifier implements ChatController {
     return clientTaskId;
   }
 
+  static const List<String> _kAppManageActionIds = <String>[
+    'app.install',
+    'app.update',
+    'app.uninstall',
+  ];
+  static const int _kAppTaskResultWindowMs = 10 * 60 * 1000;
+
   @override
   ChatProgressBody? latestTaskProgress({
     required String botId,
     required String actionId,
     DateTime? since,
-  }) => null;
+  }) {
+    ChatMessage? latest;
+    ChatProgressBody? body;
+    for (final message in _messages) {
+      if (message.from.id != botId) {
+        continue;
+      }
+      final candidate = message.body;
+      if (candidate is! ChatProgressBody || candidate.actionId != actionId) {
+        continue;
+      }
+      if (since != null && message.createdAt.isBefore(since)) {
+        continue;
+      }
+      if (latest == null || message.createdAt.isAfter(latest.createdAt)) {
+        latest = message;
+        body = candidate;
+      }
+    }
+    return body;
+  }
 
   @override
   ChatProgressBody? appTaskProgress({
     required String botId,
     required String appId,
-  }) => null;
+  }) {
+    final targetBot = botId.trim();
+    final targetApp = appId.trim();
+    if (targetBot.isEmpty || targetApp.isEmpty) {
+      return null;
+    }
+    final now = DateTime.now().millisecondsSinceEpoch;
+    ChatProgressBody? active;
+    var activeAt = -1;
+    ChatProgressBody? finished;
+    var finishedAt = -1;
+    for (final message in _messages) {
+      if (message.from.id != targetBot) {
+        continue;
+      }
+      final body = message.body;
+      if (body is! ChatProgressBody ||
+          body.appId != targetApp ||
+          !_kAppManageActionIds.contains(body.actionId)) {
+        continue;
+      }
+      final at = message.createdAt.millisecondsSinceEpoch;
+      if (!body.isTerminal) {
+        if (at >= activeAt) {
+          active = body;
+          activeAt = at;
+        }
+      } else if (at > 0 && now - at <= _kAppTaskResultWindowMs) {
+        if (at >= finishedAt) {
+          finished = body;
+          finishedAt = at;
+        }
+      }
+    }
+    return active ?? finished;
+  }
 
   @override
-  Future<void> refreshAppManageTasks({required String botId}) async {}
+  Future<void> refreshAppManageTasks({required String botId}) async {
+    final targetBot = botId.trim();
+    if (targetBot.isEmpty || !isConnected) {
+      return;
+    }
+    try {
+      await _invoke('task.list', <String, dynamic>{
+        'botId': targetBot,
+        'limit': 20,
+      });
+      await _refreshHistory();
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Hub',
+        '刷新应用管理任务失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
 
   // ---- 会话（主题） ----
 

@@ -37,5 +37,6 @@ export 'src/storage/hub_database.dart';
 export 'src/storage/schema.dart';
 export 'src/task/hub_task_engine.dart';
 export 'src/task/hub_task_policy.dart';
+export 'src/task/hub_task_projection.dart';
 export 'src/task/hub_task_store.dart';
 export 'src/testing/fake_hub.dart' show FakeHub, FakePeer;

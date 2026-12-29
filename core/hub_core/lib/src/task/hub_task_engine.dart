@@ -2,6 +2,7 @@ import 'dart:async';
 
 import '../daemon/hub_event_bus.dart';
 import 'hub_task_policy.dart';
+import 'hub_task_projection.dart';
 import 'hub_task_store.dart';
 
 /// 任务引擎抛出：参数非法、复核拒绝、状态不允许等。
@@ -78,14 +79,17 @@ class HubTaskEngine {
     required this.store,
     HubTaskLinkPort? linkPort,
     HubEventBus? events,
+    HubTaskProgressProjector? projector,
     DateTime Function()? clock,
   }) : _linkPort = linkPort,
        _events = events,
+       _projector = projector,
        _clock = clock ?? DateTime.now;
 
   final HubTaskStore store;
   final HubTaskLinkPort? _linkPort;
   final HubEventBus? _events;
+  final HubTaskProgressProjector? _projector;
   final DateTime Function() _clock;
 
   static const String transportLan = 'lan';
@@ -103,6 +107,22 @@ class HubTaskEngine {
       'task': task.toJson(),
       if (event != null) 'event': event.toJson(),
     });
+  }
+
+  /// 把任务状态投影成进度卡消息；终态时回写 `result_message_id`，返回最新任务。
+  HubTask _project(HubTask task, {String? note, String? phase}) {
+    final projector = _projector;
+    if (projector == null) {
+      return task;
+    }
+    final message = projector.project(task, note: note, phase: phase);
+    if (message == null) {
+      return task;
+    }
+    if (task.isTerminal && task.resultMessageId == null) {
+      return store.updateTask(task.id, resultMessageId: message.id) ?? task;
+    }
+    return task;
   }
 
   // ---- 派发与审批 ----
@@ -230,7 +250,10 @@ class HubTaskEngine {
         if (reason.isNotEmpty) 'reason': reason,
         'review': review.toJson(),
       });
-      final current = store.getTask(task.id)!;
+      final current = _project(
+        store.getTask(task.id)!,
+        note: reason.isEmpty ? '等待审批' : reason,
+      );
       _emitTaskUpdated(current, event: event);
       _emit('task.approval_required', <String, dynamic>{
         'task': current.toJson(),
@@ -245,7 +268,7 @@ class HubTaskEngine {
         'status': 'failed',
         'error': error,
       });
-      final current = store.getTask(task.id)!;
+      final current = _project(store.getTask(task.id)!, note: error);
       _emitTaskUpdated(current, event: event);
       return current;
     }
@@ -278,8 +301,9 @@ class HubTaskEngine {
         'status': 'rejected',
         'by': resolvedBy,
       });
-      _emitTaskUpdated(updated, event: event);
-      return updated;
+      final current = _project(updated, note: '用户拒绝了任务');
+      _emitTaskUpdated(current, event: event);
+      return current;
     }
 
     final picked = _pickTransport(task.ownerTerminalId);
@@ -294,8 +318,9 @@ class HubTaskEngine {
         'status': 'failed',
         'error': '分身未连接主终端',
       });
-      _emitTaskUpdated(failed, event: event);
-      return failed;
+      final current = _project(failed, note: '分身未连接主终端');
+      _emitTaskUpdated(current, event: event);
+      return current;
     }
 
     final isWrite =
@@ -334,7 +359,10 @@ class HubTaskEngine {
       'approval': task.approval,
       ...extraEvent,
     });
-    final current = store.getTask(task.id)!;
+    final current = _project(
+      store.getTask(task.id)!,
+      note: task.progress.isEmpty ? '已派发' : task.progress,
+    );
     _emitTaskUpdated(current, event: dispatchedEvent);
 
     final port = _linkPort;
@@ -360,8 +388,9 @@ class HubTaskEngine {
       'status',
       <String, dynamic>{'status': 'failed', 'error': '分身未连接主终端'},
     );
-    _emitTaskUpdated(failed, event: failedEvent);
-    return failed;
+    final projected = _project(failed, note: '分身未连接主终端');
+    _emitTaskUpdated(projected, event: failedEvent);
+    return projected;
   }
 
   String? _pickTransport(String peerId) {
@@ -410,7 +439,8 @@ class HubTaskEngine {
           if (frame['clientTaskId'] is String)
             'clientTaskId': frame['clientTaskId'],
         });
-        _emitTaskUpdated(updated, event: event);
+        final projected = _project(updated, note: '设备已接收');
+        _emitTaskUpdated(projected, event: event);
         return true;
       case 'bot_task_status':
         return _handleTaskStatus(task, frame);
@@ -445,7 +475,12 @@ class HubTaskEngine {
         if (frame['phase'] is String) 'phase': frame['phase'],
         if (frame['seq'] is num) 'seq': (frame['seq'] as num).toInt(),
       });
-      _emitTaskUpdated(updated, event: event);
+      final projected = _project(
+        updated,
+        note: updated.progress,
+        phase: frame['phase'] is String ? frame['phase'] as String : null,
+      );
+      _emitTaskUpdated(projected, event: event);
       return true;
     }
     if (rawStatus == 'success') {
@@ -485,7 +520,12 @@ class HubTaskEngine {
       if (frame['phase'] is String) 'phase': frame['phase'],
       if (frame['seq'] is num) 'seq': (frame['seq'] as num).toInt(),
     });
-    _emitTaskUpdated(updated, event: event);
+    final projected = _project(
+      updated,
+      note: terminal ? updated.error : updated.progress,
+      phase: frame['phase'] is String ? frame['phase'] as String : null,
+    );
+    _emitTaskUpdated(projected, event: event);
     return true;
   }
 
@@ -504,7 +544,12 @@ class HubTaskEngine {
       if (frame['phase'] is String) 'phase': frame['phase'],
       if (frame['seq'] is num) 'seq': (frame['seq'] as num).toInt(),
     });
-    _emitTaskUpdated(updated, event: event);
+    final projected = _project(
+      updated,
+      note: updated.progress,
+      phase: frame['phase'] is String ? frame['phase'] as String : null,
+    );
+    _emitTaskUpdated(projected, event: event);
     return true;
   }
 
@@ -542,9 +587,15 @@ class HubTaskEngine {
       if (frame['fullText'] is String) 'fullText': frame['fullText'],
       if (frame['sessionId'] is String) 'sessionId': frame['sessionId'],
     });
-    _emitTaskUpdated(updated, event: event);
+    final projected = _project(
+      updated,
+      note: status == 'success'
+          ? (preview.isEmpty ? '执行完成' : preview)
+          : (updated.error ?? '执行失败'),
+    );
+    _emitTaskUpdated(projected, event: event);
     _emit('task.result', <String, dynamic>{
-      'task': updated.toJson(),
+      'task': projected.toJson(),
       'status': status,
       'preview': preview,
       'error': error,
@@ -664,7 +715,8 @@ class HubTaskEngine {
     final event = store.appendEvent(task.id, 'cancel', <String, dynamic>{
       'by': byId,
     });
-    _emitTaskUpdated(updated, event: event);
+    final projected = _project(updated, note: '已取消');
+    _emitTaskUpdated(projected, event: event);
     final port = _linkPort;
     if (port != null &&
         task.transport != transportNone &&
@@ -675,7 +727,7 @@ class HubTaskEngine {
         <String, dynamic>{'type': 'bot_task_cancel', 'taskId': task.id},
       );
     }
-    return updated;
+    return projected;
   }
 
   /// 定时扫描：超时任务收敛（待审批 → expired，其余 → timeout），过期确认卡置 expired。
@@ -700,7 +752,8 @@ class HubTaskEngine {
         'status': status,
         'error': error,
       });
-      _emitTaskUpdated(updated, event: event);
+      final projected = _project(updated, note: error);
+      _emitTaskUpdated(projected, event: event);
       timedOutTasks++;
     }
     final expiredConfirmations = store.expirePendingConfirmations(
