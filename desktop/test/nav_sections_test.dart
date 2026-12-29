@@ -213,6 +213,7 @@ void main() {
       containsAll(<NavSectionId>[
         NavSectionId.diary,
         NavSectionId.library,
+        NavSectionId.plugins,
         NavSectionId.apps,
         NavSectionId.dashboard,
         NavSectionId.brain,

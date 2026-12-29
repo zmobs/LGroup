@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:lgroup/screens/tools_page.dart';
 import 'package:lgroup_platform_core/platform_core.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_catalog_service.dart';
+import 'package:lgroup_app_kit/widgets/pane_viewport.dart';
 import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -24,6 +25,45 @@ void main() {
     // widget 用例的 fake-async zone 已经结束，下个用例在 runAsync 里 await 它
     // 会一直等不到回调，所以每个用例前清掉缓存。
     rootBundle.clear();
+  });
+
+  testWidgets('插件页在副屏窄栏（360/420/460）无溢出且入口可达', (tester) async {
+    tester.view.physicalSize = const Size(360, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final data = Directory.systemTemp.createTempSync('dobuilder_tools_side_');
+    addTearDown(() => deleteTempDirectory(data));
+    await tester.runAsync(() async {
+      await PluginCatalogService.instance.load(dataDirectory: data);
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PaneViewport(
+            paneRole: PaneRole.side,
+            child: ToolsPage(dataDirectory: data),
+          ),
+        ),
+      ),
+    );
+    for (var i = 0; i < 20 && find.text('加载中…').evaluate().isNotEmpty; i++) {
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('插件'), findsOneWidget);
+    expect(find.text('插件市场'), findsWidgets);
+    expect(find.text('插件管理'), findsWidgets);
+    expect(tester.takeException(), isNull);
+
+    for (final width in <double>[420, 460]) {
+      tester.view.physicalSize = Size(width, 720);
+      await tester.pump();
+      expect(tester.takeException(), isNull, reason: '副屏宽度 $width 下出现布局异常');
+    }
   });
 
   testWidgets('非宿主不显示插件市场 / 管理入口，显示统一说明', (tester) async {

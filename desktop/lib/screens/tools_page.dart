@@ -534,8 +534,10 @@ class _ToolsPageState extends State<ToolsPage> {
                       icon: Icons.extension_outlined,
                       title: '还没有安装插件',
                       message: '从插件市场下载安装官方插件，或在插件管理中安装本地插件包。',
-                      action: Row(
-                        mainAxisSize: MainAxisSize.min,
+                      action: Wrap(
+                        spacing: AppSpacing.sm,
+                        runSpacing: AppSpacing.xs,
+                        alignment: WrapAlignment.center,
                         children: <Widget>[
                           FilledButton.icon(
                             onPressed: _openMarket,
@@ -545,7 +547,6 @@ class _ToolsPageState extends State<ToolsPage> {
                             ),
                             label: const Text('打开插件市场'),
                           ),
-                          const SizedBox(width: AppSpacing.sm),
                           OutlinedButton.icon(
                             onPressed: _openManager,
                             icon: const Icon(

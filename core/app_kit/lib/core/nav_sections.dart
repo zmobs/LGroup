@@ -257,6 +257,7 @@ const List<NavSection> kNavSections = <NavSection>[
     outlinedIcon: Icons.widgets_outlined,
     filledIcon: Icons.widgets_rounded,
     group: NavSectionGroup.capability,
+    supportsCompactPane: true,
   ),
   NavSection(
     id: NavSectionId.apps,
