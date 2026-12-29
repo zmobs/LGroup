@@ -66,7 +66,7 @@ aadcb85 feat(主终端中心化): Hub 未运行时自动拉起并修正 Hub 模�
   - `status()` 含 `hubKey`/`hubKeyId`、`tasks`、`peers`、`blobs`（真实本地计数）。
   - `enableLanDiscovery` 默认 `false`（测试用）；`hub_cli.dart` 的 `serve` 传 `true`。
   - `enableLanInbound` 默认 `false`；`serve` 传 `true`，在 `lanInboundPort`（默认 48987，`kHubLanClientDefaultPort`）启动面向客户端/手机的入站监听（`HubLanInboundServer` + `HubLinkSession.forHubInbound`，动态校验 `trusted_peers`，握手后 `attachReadySession`）。
-  - `enableRelay` + `relayEndpoint`（可选 `relayHeaders`）：启动时创建 `HubRelayConnector`，对 `onPeerJoined` 复用同一入站握手流程并登记链路；`status().relay` 输出 `connected/peers`。
+  - `enableRelay` + `relayEndpoint`（可选 `relayHeaders`）：启动时创建 `HubRelayConnector`，对 `onPeerJoined` 复用同一入站握手流程并登记链路；`status().relay` 输出 `connected/peers`。`lgroup-hub serve` 支持 `--relay-url` / `--relay-token` / `--lan-inbound-port`。
 - `lib/src/link/`
   - `hub_keys.dart`：`HubIdentityKeys`（Ed25519/X25519、`signString`/`verifyString`）、`HubKeyStore`（`hub/identity.json`，损坏不覆盖）。
   - `hub_peer_store.dart`：`HubTrustedPeer` / `HubPeerStore`（pair/revoke/remove/verifyPin/touchLastSeen）。

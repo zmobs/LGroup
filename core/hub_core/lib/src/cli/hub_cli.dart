@@ -7,6 +7,7 @@ import '../daemon/control_endpoint.dart';
 import '../daemon/hub_daemon.dart';
 import '../hub_paths.dart';
 import '../hub_version.dart';
+import '../link/hub_lan_link.dart';
 
 const String _usage =
     '''
@@ -14,6 +15,7 @@ LGroup Hub daemon $kHubCoreVersion
 
 用法：
   lgroup-hub serve [--data-dir DIR] [--verbose] [--primary-terminal-id ID]
+                   [--relay-url URL] [--relay-token TOKEN] [--lan-inbound-port PORT]
   lgroup-hub status [--data-dir DIR]
   lgroup-hub invoke <command> [--data-dir DIR] [--args JSON] [--principal ID] [--req-id ID]
   lgroup-hub shutdown [--data-dir DIR]
@@ -24,6 +26,9 @@ LGroup Hub daemon $kHubCoreVersion
                               也可用环境变量 LGROUP_HUB_DATA_DIR
   --primary-terminal-id ID    首次启动时写入 hub_meta.primary_terminal_id（已有值不覆盖）
   --verbose                   日志同时写控制台（serve）
+  --relay-url URL             云端中继 WebSocket 地址（如 wss://host/api/hub/relay；留空不连中继）
+  --relay-token TOKEN         中继鉴权令牌（作为 Authorization: Bearer 头发送）
+  --lan-inbound-port PORT     面向客户端/手机的 LAN 入站监听端口（默认 48987）
 
 退出码：0 成功；1 一般错误；2 主终端服务未运行；3 主终端服务已在运行；64 用法错误。
 ''';
@@ -84,10 +89,30 @@ Future<int> _serve(
   StringSink out,
   StringSink err,
 ) async {
+  final relayRaw = parsed.relayUrl?.trim() ?? '';
+  Uri? relayEndpoint;
+  if (relayRaw.isNotEmpty) {
+    final uri = Uri.tryParse(relayRaw);
+    if (uri == null ||
+        (uri.scheme != 'ws' && uri.scheme != 'wss') ||
+        uri.host.isEmpty) {
+      err.writeln('错误：--relay-url 必须是 ws:// 或 wss:// 地址');
+      return 64;
+    }
+    relayEndpoint = uri;
+  }
   final daemon = HubDaemon(
     paths: paths,
     enableLanDiscovery: true,
     enableLanInbound: true,
+    lanInboundPort: parsed.lanInboundPort ?? kHubLanClientDefaultPort,
+    enableRelay: relayEndpoint != null,
+    relayEndpoint: relayEndpoint,
+    relayHeaders: (parsed.relayToken?.trim() ?? '').isEmpty
+        ? const <String, dynamic>{}
+        : <String, dynamic>{
+            'authorization': 'Bearer ${parsed.relayToken!.trim()}',
+          },
   );
   final subscriptions = <StreamSubscription<ProcessSignal>>[];
   final HubControlEndpoint endpoint;
@@ -223,6 +248,9 @@ class _ParsedArgs {
     this.reqId,
     this.verbose = false,
     this.help = false,
+    this.relayUrl,
+    this.relayToken,
+    this.lanInboundPort,
     this.error,
   });
 
@@ -234,6 +262,9 @@ class _ParsedArgs {
   final String? reqId;
   final bool verbose;
   final bool help;
+  final String? relayUrl;
+  final String? relayToken;
+  final int? lanInboundPort;
   final String? error;
 
   static _ParsedArgs parse(List<String> args) {
@@ -245,6 +276,9 @@ class _ParsedArgs {
     String? reqId;
     var verbose = false;
     var help = false;
+    String? relayUrl;
+    String? relayToken;
+    int? lanInboundPort;
     String? error;
     String takeValue(int index, String option) {
       if (index + 1 >= args.length) {
@@ -313,6 +347,36 @@ class _ParsedArgs {
         }
         continue;
       }
+      final relayUrlInline = inlineValue('--relay-url');
+      if (arg == '--relay-url' || relayUrlInline != null) {
+        relayUrl = relayUrlInline ?? takeValue(i, '--relay-url');
+        if (relayUrlInline == null) {
+          i++;
+        }
+        continue;
+      }
+      final relayTokenInline = inlineValue('--relay-token');
+      if (arg == '--relay-token' || relayTokenInline != null) {
+        relayToken = relayTokenInline ?? takeValue(i, '--relay-token');
+        if (relayTokenInline == null) {
+          i++;
+        }
+        continue;
+      }
+      final inboundInline = inlineValue('--lan-inbound-port');
+      if (arg == '--lan-inbound-port' || inboundInline != null) {
+        final raw = inboundInline ?? takeValue(i, '--lan-inbound-port');
+        if (inboundInline == null) {
+          i++;
+        }
+        final port = int.tryParse(raw.trim());
+        if (port == null || port < 0 || port > 65535) {
+          error ??= '--lan-inbound-port 不是合法端口：$raw';
+        } else {
+          lanInboundPort = port;
+        }
+        continue;
+      }
       if (arg.startsWith('-')) {
         error ??= '未知选项 $arg';
         continue;
@@ -328,6 +392,9 @@ class _ParsedArgs {
       reqId: reqId,
       verbose: verbose,
       help: help,
+      relayUrl: relayUrl,
+      relayToken: relayToken,
+      lanInboundPort: lanInboundPort,
       error: error,
     );
   }
