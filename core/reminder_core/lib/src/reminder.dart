@@ -104,7 +104,7 @@ enum ReminderDelivery { toast, confirm, tray, sound, silent }
 /// 生命周期：待处理 / 已完成（定时提醒触发或用户确认后）。
 enum ReminderStatus { pending, done }
 
-/// 字段长度与数量上限。与主力端 bot `reminder.create` 的 80 字口径保持一致。
+/// 字段长度与数量上限；聊天能力、CLI、服务端信箱发信共用同一口径。
 abstract final class ReminderLimits {
   static const int titleMaxLength = 64;
   static const int bodyMaxLength = 2048;

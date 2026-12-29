@@ -62,6 +62,7 @@ class FileModuleBackends implements ModuleBackends {
       scheduledAt: request.scheduledAt,
       remindDaily: request.remindDaily,
       runOn: request.runOn,
+      delivery: request.delivery,
     );
     onRemindersChanged?.call();
     return reminder;

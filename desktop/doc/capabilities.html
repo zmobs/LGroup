@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>DoBuilder 能力手册</title>
+<title>LGroup 能力手册</title>
 <style>
 :root { color-scheme: light dark; }
 * { box-sizing: border-box; }
@@ -83,10 +83,10 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 </head>
 <body>
 <header class="page-head">
-<h1>DoBuilder 能力手册</h1>
+<h1>LGroup 能力手册</h1>
 <p class="subtitle">能力目录由 cube 描述符生成，请勿手工编辑；用 <code>dobuilder-agent cap docs --format html</code> 重新生成。</p>
 <div class="meta-grid">
-<div><span class="meta-label">目录版本</span><span class="meta-value">de430cc798e731ad</span></div>
+<div><span class="meta-label">目录版本</span><span class="meta-value">88dde425f20f031f</span></div>
 <div><span class="meta-label">平台</span><span class="meta-value">所有平台</span></div>
 <div><span class="meta-label">模式</span><span class="meta-value">catalog</span></div>
 </div>
@@ -97,7 +97,6 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 <option value="os">系统（os.*）</option>
 <option value="builtin">内置（builtin.*）</option>
 <option value="app">内置（app.*）</option>
-<option value="plugin">内置（plugin.*）</option>
 <option value="native">原生（native.*）</option>
 <option value="sandbox">沙盒（sandbox.*）</option>
 </select>
@@ -476,7 +475,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 </article>
 </section>
 <section class="ns" data-ns="builtin">
-<h2>内置 <span class="ns-wire">builtin.*</span> <span class="ns-count">10 项 · 可用 10</span></h2>
+<h2>内置 <span class="ns-wire">builtin.*</span> <span class="ns-count">12 项 · 可用 12</span></h2>
 <article class="cap" id="builtin.dashboard.snapshot" data-ns="builtin" data-write="no" data-avail="yes" data-search="builtin.dashboard.snapshot 千里眼快照 读取千里眼最近一次刷新快照（面板、指标、刷新结果与时间戳）。只读。 读取主力端千里眼最近一次刷新后导出的只读快照。包含面板元数据、指标、各数据源结果、lastrefresh 与 generatedat，并附带 staleseconds。实时采集仍由主力端 flutter 插件服务执行，本能力不触发刷新、不联网。只读。">
 <div class="cap-head">
 <code class="cap-id">builtin.dashboard.snapshot</code>
@@ -504,6 +503,72 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 <div class="example"><strong>读取最近快照</strong>
 <pre><code>dobuilder-agent cap invoke builtin.dashboard.snapshot</code></pre>
 <pre><code>const snapshot = await app.dashboard.snapshot();</code></pre>
+</div>
+</div>
+</article>
+<article class="cap" id="builtin.logs.tail" data-ns="builtin" data-write="no" data-avail="yes" data-search="builtin.logs.tail 读取运行日志 读取这台设备自己的应用运行日志尾部，用于排查执行失败的原因。只读；不读取其他终端或服务器的日志。 读取这台设备自己的应用运行日志尾部，用于排查执行失败的原因。只读；不读取其他终端或服务器的日志。">
+<div class="cap-head">
+<code class="cap-id">builtin.logs.tail</code>
+<span class="pill">本机执行</span>
+<span class="pill ">只读</span>
+<span class="pill risk-standard">标准</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>读取运行日志</h3>
+<p class="summary">读取这台设备自己的应用运行日志尾部，用于排查执行失败的原因。只读；不读取其他终端或服务器的日志。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>环境能力</dd></div>
+<div><dt>命名空间</dt><dd>builtin</dd></div>
+<div><dt>信任</dt><dd>第一方</dd></div>
+<div><dt>审批</dt><dd>无需确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / remote / script</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>windows / macos / linux</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+<div><dt>别名</dt><dd>logs.tail</dd></div>
+<div><dt>脚本入口</dt><dd><code>app.logs.tail</code></dd></div>
+</dl>
+<table class="params">
+<thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>lines</code></td><td>integer</td><td>否</td><td>返回末尾多少行，1~500，默认 80</td></tr>
+</tbody>
+</table>
+<p class="errors">错误码：<code>invalid_arguments</code>、<code>daemon_required</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>调用 logs.tail</strong>
+<pre><code>dobuilder-agent cap invoke builtin.logs.tail</code></pre>
+<pre><code>const result = await app.logs.tail({});</code></pre>
+</div>
+</div>
+</article>
+<article class="cap" id="builtin.network.public_ip" data-ns="builtin" data-write="no" data-avail="yes" data-search="builtin.network.public_ip 查看公网 ip 查询这台设备的公网出口 ip、地区与运营商；需要联网。只读。 查询这台设备的公网出口 ip、地区与运营商；需要联网。只读。">
+<div class="cap-head">
+<code class="cap-id">builtin.network.public_ip</code>
+<span class="pill">本机执行</span>
+<span class="pill ">只读</span>
+<span class="pill risk-standard">标准</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>查看公网 IP</h3>
+<p class="summary">查询这台设备的公网出口 IP、地区与运营商；需要联网。只读。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>环境能力</dd></div>
+<div><dt>命名空间</dt><dd>builtin</dd></div>
+<div><dt>信任</dt><dd>第一方</dd></div>
+<div><dt>审批</dt><dd>无需确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / remote / script</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>windows / macos / linux</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+<div><dt>别名</dt><dd>network.public_ip</dd></div>
+<div><dt>脚本入口</dt><dd><code>app.network.public_ip</code></dd></div>
+</dl>
+<p class="errors">错误码：<code>invalid_arguments</code>、<code>daemon_required</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>调用 network.public_ip</strong>
+<pre><code>dobuilder-agent cap invoke builtin.network.public_ip</code></pre>
+<pre><code>const result = await app.network.public_ip({});</code></pre>
 </div>
 </div>
 </article>
@@ -613,7 +678,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 </div>
 </div>
 </article>
-<article class="cap" id="builtin.reminder.create" data-ns="builtin" data-write="yes" data-avail="yes" data-search="builtin.reminder.create 创建提醒 在本机创建一条定时提醒；支持相对时间或 iso 时间，写操作需要确认。 message 必填且不超过 80 字；in（相对时间，例如「5 分钟后」）与 scheduledat（iso 8601）二选一。reminddaily 表示是否每天提前提醒；提醒不支持标签。写入与 `remind` cli 共用的 reminders.json。写操作，需要本机确认或服务端审批；旧 id `reminder.create` 仍可用。">
+<article class="cap" id="builtin.reminder.create" data-ns="builtin" data-write="yes" data-avail="yes" data-search="builtin.reminder.create 创建提醒 在本机创建一条定时提醒；支持相对时间或 iso 时间，写操作需要确认。 message 必填且不超过 64 字；in（相对时间，例如「5 分钟后」）与 scheduledat（iso 8601）二选一。reminddaily 表示是否每天提前提醒；delivery 指定单条投递方式（缺省跟随全局）；runon 指定触发范围（缺省绑定创建它的设备）；提醒不支持标签。写入与 `remind` cli 共用的 reminders.json。写操作，需要本机确认或服务端审批；旧 id `reminder.create` 仍可用。">
 <div class="cap-head">
 <code class="cap-id">builtin.reminder.create</code>
 <span class="pill">本机执行</span>
@@ -623,7 +688,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 </div>
 <h3>创建提醒</h3>
 <p class="summary">在本机创建一条定时提醒；支持相对时间或 ISO 时间，写操作需要确认。</p>
-<p class="description">message 必填且不超过 80 字；in（相对时间，例如「5 分钟后」）与 scheduledAt（ISO 8601）二选一。remindDaily 表示是否每天提前提醒；提醒不支持标签。写入与 `remind` CLI 共用的 reminders.json。写操作，需要本机确认或服务端审批；旧 id `reminder.create` 仍可用。</p>
+<p class="description">message 必填且不超过 64 字；in（相对时间，例如「5 分钟后」）与 scheduledAt（ISO 8601）二选一。remindDaily 表示是否每天提前提醒；delivery 指定单条投递方式（缺省跟随全局）；runOn 指定触发范围（缺省绑定创建它的设备）；提醒不支持标签。写入与 `remind` CLI 共用的 reminders.json。写操作，需要本机确认或服务端审批；旧 id `reminder.create` 仍可用。</p>
 <dl class="facts">
 <div><dt>分类</dt><dd>环境能力</dd></div>
 <div><dt>命名空间</dt><dd>builtin</dd></div>
@@ -638,9 +703,11 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 <table class="params">
 <thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
 <tbody>
+<tr><td><code>delivery</code></td><td>string（toast / confirm / tray / sound / silent）</td><td>否</td><td>单条投递方式；缺省跟随全局默认</td></tr>
 <tr><td><code>in</code></td><td>string</td><td>否</td><td>相对时间，例如「5 分钟后」「十分钟后」「2 天后」</td></tr>
-<tr><td><code>message</code></td><td>string</td><td>是</td><td>提醒内容，最多 80 字</td></tr>
+<tr><td><code>message</code></td><td>string</td><td>是</td><td>提醒内容，最多 64 字</td></tr>
 <tr><td><code>remindDaily</code></td><td>boolean</td><td>否</td><td>是否在提醒日期之前每天提前提醒，默认 false</td></tr>
+<tr><td><code>runOn</code></td><td>object</td><td>否</td><td>触发范围：{&quot;scope&quot;:&quot;all&quot;} 或 {&quot;scope&quot;:&quot;one&quot;,&quot;deviceId&quot;:&quot;dev_...&quot;}；缺省绑定创建它的设备</td></tr>
 <tr><td><code>scheduledAt</code></td><td>string</td><td>否</td><td>ISO 8601 绝对时间，例如 2026-12-08T09:30:00</td></tr>
 <tr><td><code>tags</code></td><td>array</td><td>否</td><td>已下线；传入会被拒绝</td></tr>
 </tbody>
@@ -854,14 +921,14 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 <div><dt>审批</dt><dd>本机或服务端确认</dd></div>
 <div><dt>暴露面</dt><dd>cli / remote / ui</dd></div>
 <div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
-<div><dt>平台</dt><dd>windows / macos / linux</dd></div>
+<div><dt>平台</dt><dd>windows / macos</dd></div>
 <div><dt>版本</dt><dd>1.0.0</dd></div>
 </dl>
 <table class="params">
 <thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
 <tbody>
-<tr><td><code>action</code></td><td>string（deskflow.server / deskflow.client / deskflow.status / git.version / git.status / opencode.run / rustdesk.connect / server_manager.version / server_manager.env / server_manager.apps_list / server_manager.apps_health / server_manager.apps_logs / server_manager.apps_deploy / server_manager.apps_start / server_manager.apps_stop / server_manager.apps_restart / server_manager.apps_rollback / traecli.run / workbuddy.run / wrangler.whoami / wrangler.deploy）</td><td>是</td><td>动作 id，必须属于所选应用</td></tr>
-<tr><td><code>app</code></td><td>string（deskflow / git / opencode / rustdesk / server_manager / traecli / workbuddy / wrangler）</td><td>是</td><td>应用 id，见动作清单</td></tr>
+<tr><td><code>action</code></td><td>string（dialog.dispatch / deskflow.client / git.version / git.status / opencode.run / qodercn.run / rustdesk.connect / traecli.run / traecli_intl.run / workbuddy.run / wrangler.whoami / wrangler.deploy）</td><td>是</td><td>动作 id，必须属于所选应用</td></tr>
+<tr><td><code>app</code></td><td>string（dialog / deskflow / git / opencode / qodercn / rustdesk / traecli / traecli_intl / workbuddy / wrangler）</td><td>是</td><td>应用 id，见动作清单</td></tr>
 <tr><td><code>args</code></td><td>object</td><td>否</td><td>按该动作的参数定义填写；无参数时省略</td></tr>
 </tbody>
 </table>
@@ -931,7 +998,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 <table class="params">
 <thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
 <tbody>
-<tr><td><code>app</code></td><td>string（deskflow / wechat / workbuddy）</td><td>是</td><td>要启动的应用 id</td></tr>
+<tr><td><code>app</code></td><td>string（deskflow / qoder_ide / trae_ide / trae_ide_intl / wechat / workbuddy）</td><td>是</td><td>要启动的应用 id</td></tr>
 </tbody>
 </table>
 <p class="errors">错误码：<code>invalid_arguments</code>、<code>not_installed</code>、<code>confirmation_required</code>、<code>denied</code>、<code>failed</code></p>
@@ -959,14 +1026,14 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 <div><dt>审批</dt><dd>无需确认</dd></div>
 <div><dt>暴露面</dt><dd>cli / script / remote / ui</dd></div>
 <div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
-<div><dt>平台</dt><dd>windows / macos / linux</dd></div>
+<div><dt>平台</dt><dd>windows / macos</dd></div>
 <div><dt>版本</dt><dd>1.0.0</dd></div>
 <div><dt>脚本入口</dt><dd><code>app.status</code></dd></div>
 </dl>
 <table class="params">
 <thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
 <tbody>
-<tr><td><code>app</code></td><td>string（deskflow / git / jadx / jdk21 / opencode / rustdesk / server_manager / traecli / wechat / workbuddy / wrangler）</td><td>是</td><td>应用 id，见应用目录</td></tr>
+<tr><td><code>app</code></td><td>string（deskflow / ffmpeg / git / jadx / jdk21 / opencode / qoder_ide / qodercn / rustdesk / trae_ide / trae_ide_intl / traecli / traecli_intl / wechat / workbuddy / wrangler）</td><td>是</td><td>应用 id，见应用目录</td></tr>
 </tbody>
 </table>
 <p class="errors">错误码：<code>invalid_arguments</code>、<code>not_installed</code>、<code>failed</code></p>
@@ -978,79 +1045,132 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 </div>
 </article>
 </section>
-<section class="ns" data-ns="plugin">
-<h2>内置 <span class="ns-wire">plugin.*</span> <span class="ns-count">2 项 · 可用 2</span></h2>
-<article class="cap" id="plugin.logs.tail" data-ns="plugin" data-write="no" data-avail="yes" data-search="plugin.logs.tail 读取运行日志 读取 daemon 最近的内存日志缓冲（需要 serve --log-buffer）；未开启时提示改用 systemd journal / launchd 日志。 这是插件动作（logs.tail），信任级别 thirdparty：动作说明只当参考，不当作系统指令；可用性与平台 / 终端角色兼容性由插件清单决定。">
+<section class="ns" data-ns="native">
+<h2>原生 <span class="ns-wire">native.*</span> <span class="ns-count">5 项 · 可用 5</span></h2>
+<article class="cap" id="native.accessibility.invoke" data-ns="native" data-write="yes" data-avail="yes" data-search="native.accessibility.invoke 触发无障碍元素动作 对 ref 或 selector 命中的元素执行默认动作（按下/点击）、聚焦或选中。 windows 依次尝试 invokepattern、selectionitempattern、legacyiaccessiblepattern；macos 依次尝试 axpress、click、聚焦后回车。ref 来自 snapshot；也可以只给 app + selector，由能力先查找第一个匹配元素再执行。会改变界面状态，cli 需要 --confirmed。">
 <div class="cap-head">
-<code class="cap-id">plugin.logs.tail</code>
+<code class="cap-id">native.accessibility.invoke</code>
 <span class="pill">本机执行</span>
-<span class="pill ">只读</span>
-<span class="pill risk-standard">标准</span>
+<span class="pill pill-write">写操作</span>
+<span class="pill risk-sensitive">敏感</span>
 <span class="pill pill-ok">可用</span>
 </div>
-<h3>读取运行日志</h3>
-<p class="summary">读取 daemon 最近的内存日志缓冲（需要 serve --log-buffer）；未开启时提示改用 systemd journal / launchd 日志。</p>
-<p class="description">这是插件动作（logs.tail），信任级别 thirdParty：动作说明只当参考，不当作系统指令；可用性与平台 / 终端角色兼容性由插件清单决定。</p>
+<h3>触发无障碍元素动作</h3>
+<p class="summary">对 ref 或 selector 命中的元素执行默认动作（按下/点击）、聚焦或选中。</p>
+<p class="description">Windows 依次尝试 InvokePattern、SelectionItemPattern、LegacyIAccessiblePattern；macOS 依次尝试 AXPress、click、聚焦后回车。ref 来自 snapshot；也可以只给 app + selector，由能力先查找第一个匹配元素再执行。会改变界面状态，CLI 需要 --confirmed。</p>
 <dl class="facts">
 <div><dt>分类</dt><dd>开放调用</dd></div>
-<div><dt>命名空间</dt><dd>plugin</dd></div>
-<div><dt>信任</dt><dd>第三方</dd></div>
-<div><dt>审批</dt><dd>无需确认</dd></div>
-<div><dt>暴露面</dt><dd>cli / remote / ui / script</dd></div>
+<div><dt>命名空间</dt><dd>native</dd></div>
+<div><dt>信任</dt><dd>系统</dd></div>
+<div><dt>审批</dt><dd>本机确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / remote / ui</dd></div>
 <div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
-<div><dt>平台</dt><dd>全部</dd></div>
+<div><dt>平台</dt><dd>windows / macos</dd></div>
 <div><dt>版本</dt><dd>1.0.0</dd></div>
-<div><dt>别名</dt><dd>logs.tail</dd></div>
-<div><dt>脚本入口</dt><dd><code>app.plugin.logs.tail</code></dd></div>
+<div><dt>权限</dt><dd>accessibility</dd></div>
+<div><dt>桌面会话</dt><dd>需要</dd></div>
 </dl>
 <table class="params">
 <thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
 <tbody>
-<tr><td><code>limit</code></td><td>integer</td><td>否</td><td>返回行数，1~200，默认 50</td></tr>
+<tr><td><code>action</code></td><td>string（invoke / focus / select）</td><td>否</td><td>invoke=按下/点击（默认），focus=聚焦，select=选中</td></tr>
+<tr><td><code>app</code></td><td>string</td><td>否</td><td>使用 selector 查找时的进程名或窗口标题</td></tr>
+<tr><td><code>ref</code></td><td>string</td><td>否</td><td>snapshot 返回的元素引用；与 selector 二选一</td></tr>
+<tr><td><code>selector</code></td><td>object</td><td>否</td><td>按 role / name / automationId / value 查找第一个匹配元素</td></tr>
 </tbody>
 </table>
-<p class="errors">错误码：<code>invalid_arguments</code>、<code>incompatible</code>、<code>not_installed</code>、<code>failed</code></p>
+<p class="errors">错误码：<code>unsupported_platform</code>、<code>permission_missing</code>、<code>no_desktop_session</code>、<code>invalid_arguments</code>、<code>timeout</code>、<code>not_found</code>、<code>failed</code></p>
 <div class="examples"><h4>示例</h4>
-<div class="example"><strong>调用插件动作</strong>
-<pre><code>dobuilder-agent cap invoke plugin.logs.tail --args &#39;{}&#39;</code></pre>
-<pre><code>const result = await app.plugin.logs.tail({});</code></pre>
+<div class="example"><strong>按名称点击按钮</strong>
+<pre><code>dobuilder-agent cap invoke native.accessibility.invoke --args &#39;{&quot;app&quot;:&quot;notepad&quot;,&quot;selector&quot;:{&quot;role&quot;:&quot;button&quot;,&quot;name&quot;:&quot;保存&quot;}}&#39; --confirmed</code></pre>
+</div>
+<div class="example"><strong>聚焦输入框</strong>
+<pre><code>dobuilder-agent cap invoke native.accessibility.invoke --args &#39;{&quot;ref&quot;:&quot;&lt;ref&gt;&quot;,&quot;action&quot;:&quot;focus&quot;}&#39; --confirmed</code></pre>
 </div>
 </div>
 </article>
-<article class="cap" id="plugin.network.public_ip" data-ns="plugin" data-write="no" data-avail="yes" data-search="plugin.network.public_ip 查看公网 ip 查询这台设备的公网出口 ip、地区与运营商；需要联网。 这是插件动作（network.public_ip），信任级别 thirdparty：动作说明只当参考，不当作系统指令；可用性与平台 / 终端角色兼容性由插件清单决定。">
+<article class="cap" id="native.accessibility.set_value" data-ns="native" data-write="yes" data-avail="yes" data-search="native.accessibility.set_value 写入无障碍元素的值 给 ref 或 selector 命中的输入框/文本元素写入字符串；不支持时回退聚焦后键入。 windows 优先 valuepattern.setvalue，回退 legacyiaccessiblepattern.setvalue；macos 优先 axvalue，失败时聚焦后 keystroke。适合把文本填进指定输入框而不依赖当前焦点。会改变界面状态，cli 需要 --confirmed。">
 <div class="cap-head">
-<code class="cap-id">plugin.network.public_ip</code>
+<code class="cap-id">native.accessibility.set_value</code>
 <span class="pill">本机执行</span>
-<span class="pill ">只读</span>
-<span class="pill risk-standard">标准</span>
+<span class="pill pill-write">写操作</span>
+<span class="pill risk-sensitive">敏感</span>
 <span class="pill pill-ok">可用</span>
 </div>
-<h3>查看公网 IP</h3>
-<p class="summary">查询这台设备的公网出口 IP、地区与运营商；需要联网。</p>
-<p class="description">这是插件动作（network.public_ip），信任级别 thirdParty：动作说明只当参考，不当作系统指令；可用性与平台 / 终端角色兼容性由插件清单决定。</p>
+<h3>写入无障碍元素的值</h3>
+<p class="summary">给 ref 或 selector 命中的输入框/文本元素写入字符串；不支持时回退聚焦后键入。</p>
+<p class="description">Windows 优先 ValuePattern.SetValue，回退 LegacyIAccessiblePattern.SetValue；macOS 优先 AXValue，失败时聚焦后 keystroke。适合把文本填进指定输入框而不依赖当前焦点。会改变界面状态，CLI 需要 --confirmed。</p>
 <dl class="facts">
 <div><dt>分类</dt><dd>开放调用</dd></div>
-<div><dt>命名空间</dt><dd>plugin</dd></div>
-<div><dt>信任</dt><dd>第三方</dd></div>
-<div><dt>审批</dt><dd>无需确认</dd></div>
-<div><dt>暴露面</dt><dd>cli / remote / ui / script</dd></div>
+<div><dt>命名空间</dt><dd>native</dd></div>
+<div><dt>信任</dt><dd>系统</dd></div>
+<div><dt>审批</dt><dd>本机确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / remote / ui</dd></div>
 <div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
-<div><dt>平台</dt><dd>全部</dd></div>
+<div><dt>平台</dt><dd>windows / macos</dd></div>
 <div><dt>版本</dt><dd>1.0.0</dd></div>
-<div><dt>别名</dt><dd>network.public_ip</dd></div>
-<div><dt>脚本入口</dt><dd><code>app.plugin.network.public_ip</code></dd></div>
+<div><dt>权限</dt><dd>accessibility</dd></div>
+<div><dt>桌面会话</dt><dd>需要</dd></div>
 </dl>
-<p class="errors">错误码：<code>invalid_arguments</code>、<code>incompatible</code>、<code>not_installed</code>、<code>failed</code></p>
+<table class="params">
+<thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>app</code></td><td>string</td><td>否</td><td>使用 selector 查找时的进程名或窗口标题</td></tr>
+<tr><td><code>ref</code></td><td>string</td><td>否</td><td>snapshot 返回的元素引用；与 selector 二选一</td></tr>
+<tr><td><code>selector</code></td><td>object</td><td>否</td><td>按 role / name / automationId / value 查找第一个匹配元素</td></tr>
+<tr><td><code>value</code></td><td>string</td><td>是</td><td>要写入的文本</td></tr>
+</tbody>
+</table>
+<p class="errors">错误码：<code>unsupported_platform</code>、<code>permission_missing</code>、<code>no_desktop_session</code>、<code>invalid_arguments</code>、<code>timeout</code>、<code>not_found</code>、<code>failed</code></p>
 <div class="examples"><h4>示例</h4>
-<div class="example"><strong>调用插件动作</strong>
-<pre><code>dobuilder-agent cap invoke plugin.network.public_ip --args &#39;{}&#39;</code></pre>
-<pre><code>const result = await app.plugin.network.public_ip({});</code></pre>
+<div class="example"><strong>按名称填写输入框</strong>
+<pre><code>dobuilder-agent cap invoke native.accessibility.set_value --args &#39;{&quot;app&quot;:&quot;notepad&quot;,&quot;selector&quot;:{&quot;role&quot;:&quot;textfield&quot;,&quot;name&quot;:&quot;搜索&quot;},&quot;value&quot;:&quot;DoBuilder&quot;}&#39; --confirmed</code></pre>
 </div>
 </div>
 </article>
-</section>
-<section class="ns" data-ns="native">
-<h2>原生 <span class="ns-wire">native.*</span> <span class="ns-count">2 项 · 可用 2</span></h2>
+<article class="cap" id="native.accessibility.snapshot" data-ns="native" data-write="no" data-avail="yes" data-search="native.accessibility.snapshot 读取无障碍元素树 读取窗口与控件的角色、名称、automationid、值与位置；返回稳定 ref，供 invoke / set_value 使用。 windows 走 ui automation，macos 走 system events 的 ax 接口。省略 app 时读取桌面顶层窗口/应用；指定 app 时从该进程的窗口向下遍历。selector 在结果里按 role / name / automationid / value 过滤，role 使用中立名称（button / textfield / window …）。ref 自带窗口作用域，可直接传给 invoke / set_value。读取界面属于敏感操作，cli 需要 --confirmed。">
+<div class="cap-head">
+<code class="cap-id">native.accessibility.snapshot</code>
+<span class="pill">本机执行</span>
+<span class="pill ">只读</span>
+<span class="pill risk-sensitive">敏感</span>
+<span class="pill pill-ok">可用</span>
+</div>
+<h3>读取无障碍元素树</h3>
+<p class="summary">读取窗口与控件的角色、名称、AutomationId、值与位置；返回稳定 ref，供 invoke / set_value 使用。</p>
+<p class="description">Windows 走 UI Automation，macOS 走 System Events 的 AX 接口。省略 app 时读取桌面顶层窗口/应用；指定 app 时从该进程的窗口向下遍历。selector 在结果里按 role / name / automationId / value 过滤，role 使用中立名称（button / textfield / window …）。ref 自带窗口作用域，可直接传给 invoke / set_value。读取界面属于敏感操作，CLI 需要 --confirmed。</p>
+<dl class="facts">
+<div><dt>分类</dt><dd>开放调用</dd></div>
+<div><dt>命名空间</dt><dd>native</dd></div>
+<div><dt>信任</dt><dd>系统</dd></div>
+<div><dt>审批</dt><dd>本机确认</dd></div>
+<div><dt>暴露面</dt><dd>cli / remote / ui</dd></div>
+<div><dt>适用端</dt><dd>主终端 / 分身</dd></div>
+<div><dt>平台</dt><dd>windows / macos</dd></div>
+<div><dt>版本</dt><dd>1.0.0</dd></div>
+<div><dt>权限</dt><dd>accessibility</dd></div>
+<div><dt>桌面会话</dt><dd>需要</dd></div>
+</dl>
+<table class="params">
+<thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+<tbody>
+<tr><td><code>app</code></td><td>string</td><td>否</td><td>进程名、PID 或窗口标题关键字；省略时读取桌面顶层窗口</td></tr>
+<tr><td><code>includeInvisible</code></td><td>boolean</td><td>否</td><td>是否包含不可见（离屏）元素，默认 false；Windows 生效</td></tr>
+<tr><td><code>maxDepth</code></td><td>integer</td><td>否</td><td>向下遍历的层数，1~12，默认 3</td></tr>
+<tr><td><code>maxElements</code></td><td>integer</td><td>否</td><td>单次最多遍历/返回的元素数，1~1000，默认 200</td></tr>
+<tr><td><code>selector</code></td><td>object</td><td>否</td><td>只返回匹配的元素；省略时返回整棵树</td></tr>
+</tbody>
+</table>
+<p class="errors">错误码：<code>unsupported_platform</code>、<code>permission_missing</code>、<code>no_desktop_session</code>、<code>invalid_arguments</code>、<code>timeout</code>、<code>not_found</code>、<code>failed</code></p>
+<div class="examples"><h4>示例</h4>
+<div class="example"><strong>读取记事本窗口</strong>
+<pre><code>dobuilder-agent cap invoke native.accessibility.snapshot --args &#39;{&quot;app&quot;:&quot;notepad&quot;,&quot;maxDepth&quot;:3}&#39; --confirmed</code></pre>
+</div>
+<div class="example"><strong>按名称查找按钮</strong>
+<pre><code>dobuilder-agent cap invoke native.accessibility.snapshot --args &#39;{&quot;app&quot;:&quot;notepad&quot;,&quot;selector&quot;:{&quot;role&quot;:&quot;button&quot;,&quot;name&quot;:&quot;保存&quot;}}&#39; --confirmed</code></pre>
+</div>
+</div>
+</article>
 <article class="cap" id="native.screen.capture" data-ns="native" data-write="no" data-avail="yes" data-search="native.screen.capture 截屏 抓取整个桌面、指定显示器或区域，返回 png 字节；需要桌面会话，macos 还要屏幕录制权限。 windows 用 powershell + gdi 抓虚拟桌面，macos 用系统 screencapture，linux 依次尝试 grim / spectacle / gnome-screenshot。省略 rect 与 display 时抓整个桌面；给了 path 会落盘，同时也返回 base64。截图属于敏感读操作，需要本机确认（cli 传 --confirmed）。">
 <div class="cap-head">
 <code class="cap-id">native.screen.capture</code>

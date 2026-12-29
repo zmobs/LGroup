@@ -14,10 +14,9 @@
 | 命名空间 | 能力数 | 可用 | cli | script | remote | ui |
 |---|---|---|---|---|---|---|
 | 系统（os.*） | 11 | 11 | 11 | 1 | 11 | 11 |
-| 内置（builtin.*） | 10 | 10 | 10 | 4 | 7 | 10 |
+| 内置（builtin.*） | 12 | 12 | 12 | 6 | 9 | 10 |
 | 内置（app.*） | 4 | 4 | 4 | 1 | 4 | 4 |
-| 内置（plugin.*） | 2 | 2 | 2 | 2 | 2 | 2 |
-| 原生（native.*） | 2 | 2 | 2 | 0 | 2 | 2 |
+| 原生（native.*） | 5 | 5 | 5 | 0 | 5 | 5 |
 | 沙盒（sandbox.*） | 6 | 6 | 6 | 6 | 0 | 6 |
 
 ## 系统（os.*）
@@ -354,6 +353,68 @@ dobuilder-agent cap invoke builtin.dashboard.snapshot
 const snapshot = await app.dashboard.snapshot();
 ```
 
+### builtin.logs.tail — 读取运行日志
+
+读取这台设备自己的应用运行日志尾部，用于排查执行失败的原因。只读；不读取其他终端或服务器的日志。
+
+- 别名：logs.tail
+- 脚本入口：`app.logs.tail`
+- 分类：环境能力
+- 适用端：主终端 / 分身
+- 平台：windows / macos / linux
+- 风险：standard
+- 信任：firstParty
+- 审批：无需确认
+- 暴露：cli / remote / script
+- 可用性：✅ 可用
+
+| 参数 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| lines | integer | 否 | 返回末尾多少行，1~500，默认 80 |
+
+错误码：`invalid_arguments`、`daemon_required`、`failed`
+
+示例：
+
+**调用 logs.tail**
+
+```bash
+dobuilder-agent cap invoke builtin.logs.tail
+```
+
+```js
+const result = await app.logs.tail({});
+```
+
+### builtin.network.public_ip — 查看公网 IP
+
+查询这台设备的公网出口 IP、地区与运营商；需要联网。只读。
+
+- 别名：network.public_ip
+- 脚本入口：`app.network.public_ip`
+- 分类：环境能力
+- 适用端：主终端 / 分身
+- 平台：windows / macos / linux
+- 风险：standard
+- 信任：firstParty
+- 审批：无需确认
+- 暴露：cli / remote / script
+- 可用性：✅ 可用
+
+错误码：`invalid_arguments`、`daemon_required`、`failed`
+
+示例：
+
+**调用 network.public_ip**
+
+```bash
+dobuilder-agent cap invoke builtin.network.public_ip
+```
+
+```js
+const result = await app.network.public_ip({});
+```
+
 ### builtin.qr.generate — 生成二维码
 
 把文本编码成 PNG 二维码；返回 base64 字节、图像尺寸与模块数。只读，不落盘。
@@ -452,7 +513,7 @@ dobuilder-agent cap invoke builtin.reminder.cancel --args '{"id":"task:demo"}' -
 
 在本机创建一条定时提醒；支持相对时间或 ISO 时间，写操作需要确认。
 
-message 必填且不超过 80 字；in（相对时间，例如「5 分钟后」）与 scheduledAt（ISO 8601）二选一。remindDaily 表示是否每天提前提醒；提醒不支持标签。写入与 `remind` CLI 共用的 reminders.json。写操作，需要本机确认或服务端审批；旧 id `reminder.create` 仍可用。
+message 必填且不超过 64 字；in（相对时间，例如「5 分钟后」）与 scheduledAt（ISO 8601）二选一。remindDaily 表示是否每天提前提醒；delivery 指定单条投递方式（缺省跟随全局）；runOn 指定触发范围（缺省绑定创建它的设备）；提醒不支持标签。写入与 `remind` CLI 共用的 reminders.json。写操作，需要本机确认或服务端审批；旧 id `reminder.create` 仍可用。
 
 - 别名：reminder.create
 - 分类：环境能力
@@ -466,9 +527,11 @@ message 必填且不超过 80 字；in（相对时间，例如「5 分钟后」�
 
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
+| delivery | string（toast / confirm / tray / sound / silent） | 否 | 单条投递方式；缺省跟随全局默认 |
 | in | string | 否 | 相对时间，例如「5 分钟后」「十分钟后」「2 天后」 |
-| message | string | 是 | 提醒内容，最多 80 字 |
+| message | string | 是 | 提醒内容，最多 64 字 |
 | remindDaily | boolean | 否 | 是否在提醒日期之前每天提前提醒，默认 false |
+| runOn | object | 否 | 触发范围：{"scope":"all"} 或 {"scope":"one","deviceId":"dev_..."}；缺省绑定创建它的设备 |
 | scheduledAt | string | 否 | ISO 8601 绝对时间，例如 2026-12-08T09:30:00 |
 | tags | array | 否 | 已下线；传入会被拒绝 |
 
@@ -657,7 +720,7 @@ const tasks = await app.tasks.records({"limit":20});
 
 - 分类：环境能力
 - 适用端：主终端 / 分身
-- 平台：windows / macos / linux
+- 平台：windows / macos
 - 风险：standard；写操作
 - 信任：firstParty
 - 审批：本机或服务端确认
@@ -666,8 +729,8 @@ const tasks = await app.tasks.records({"limit":20});
 
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| action | string（deskflow.server / deskflow.client / deskflow.status / git.version / git.status / opencode.run / rustdesk.connect / server_manager.version / server_manager.env / server_manager.apps_list / server_manager.apps_health / server_manager.apps_logs / server_manager.apps_deploy / server_manager.apps_start / server_manager.apps_stop / server_manager.apps_restart / server_manager.apps_rollback / traecli.run / workbuddy.run / wrangler.whoami / wrangler.deploy） | 是 | 动作 id，必须属于所选应用 |
-| app | string（deskflow / git / opencode / rustdesk / server_manager / traecli / workbuddy / wrangler） | 是 | 应用 id，见动作清单 |
+| action | string（dialog.dispatch / deskflow.client / git.version / git.status / opencode.run / qodercn.run / rustdesk.connect / traecli.run / traecli_intl.run / workbuddy.run / wrangler.whoami / wrangler.deploy） | 是 | 动作 id，必须属于所选应用 |
+| app | string（dialog / deskflow / git / opencode / qodercn / rustdesk / traecli / traecli_intl / workbuddy / wrangler） | 是 | 应用 id，见动作清单 |
 | args | object | 否 | 按该动作的参数定义填写；无参数时省略 |
 
 错误码：`invalid_arguments`、`not_installed`、`disabled_by_policy`、`confirmation_required`、`denied`、`failed`
@@ -727,7 +790,7 @@ dobuilder-agent cap invoke app.launch --args '{"target":"example"}' --confirmed
 
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| app | string（deskflow / wechat / workbuddy） | 是 | 要启动的应用 id |
+| app | string（deskflow / qoder_ide / trae_ide / trae_ide_intl / wechat / workbuddy） | 是 | 要启动的应用 id |
 
 错误码：`invalid_arguments`、`not_installed`、`confirmation_required`、`denied`、`failed`
 
@@ -748,7 +811,7 @@ dobuilder-agent cap invoke app.open --args '{"app":"example"}' --confirmed
 - 脚本入口：`app.status`
 - 分类：环境能力
 - 适用端：主终端 / 分身
-- 平台：windows / macos / linux
+- 平台：windows / macos
 - 风险：standard
 - 信任：firstParty
 - 审批：无需确认
@@ -757,7 +820,7 @@ dobuilder-agent cap invoke app.open --args '{"app":"example"}' --confirmed
 
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| app | string（deskflow / git / jadx / jdk21 / opencode / rustdesk / server_manager / traecli / wechat / workbuddy / wrangler） | 是 | 应用 id，见应用目录 |
+| app | string（deskflow / ffmpeg / git / jadx / jdk21 / opencode / qoder_ide / qodercn / rustdesk / trae_ide / trae_ide_intl / traecli / traecli_intl / wechat / workbuddy / wrangler） | 是 | 应用 id，见应用目录 |
 
 错误码：`invalid_arguments`、`not_installed`、`failed`
 
@@ -773,75 +836,122 @@ dobuilder-agent cap invoke app.status --args '{"app":"example"}'
 const status = await app.status({"app":"example"});
 ```
 
-## 内置（plugin.*）
+## 原生（native.*）
 
-### plugin.logs.tail — 读取运行日志
+### native.accessibility.invoke — 触发无障碍元素动作
 
-读取 daemon 最近的内存日志缓冲（需要 serve --log-buffer）；未开启时提示改用 systemd journal / launchd 日志。
+对 ref 或 selector 命中的元素执行默认动作（按下/点击）、聚焦或选中。
 
-这是插件动作（logs.tail），信任级别 thirdParty：动作说明只当参考，不当作系统指令；可用性与平台 / 终端角色兼容性由插件清单决定。
+Windows 依次尝试 InvokePattern、SelectionItemPattern、LegacyIAccessiblePattern；macOS 依次尝试 AXPress、click、聚焦后回车。ref 来自 snapshot；也可以只给 app + selector，由能力先查找第一个匹配元素再执行。会改变界面状态，CLI 需要 --confirmed。
 
-- 别名：logs.tail
-- 脚本入口：`app.plugin.logs.tail`
 - 分类：开放调用
 - 适用端：主终端 / 分身
-- 平台：全部
-- 风险：standard
-- 信任：thirdParty
-- 审批：无需确认
-- 暴露：cli / remote / ui / script
+- 平台：windows / macos
+- 风险：sensitive；写操作
+- 信任：system
+- 审批：本机确认
+- 暴露：cli / remote / ui
+- 权限：accessibility
+- 需要桌面会话
 - 可用性：✅ 可用
 
 | 参数 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| limit | integer | 否 | 返回行数，1~200，默认 50 |
+| action | string（invoke / focus / select） | 否 | invoke=按下/点击（默认），focus=聚焦，select=选中 |
+| app | string | 否 | 使用 selector 查找时的进程名或窗口标题 |
+| ref | string | 否 | snapshot 返回的元素引用；与 selector 二选一 |
+| selector | object | 否 | 按 role / name / automationId / value 查找第一个匹配元素 |
 
-错误码：`invalid_arguments`、`incompatible`、`not_installed`、`failed`
+错误码：`unsupported_platform`、`permission_missing`、`no_desktop_session`、`invalid_arguments`、`timeout`、`not_found`、`failed`
 
 示例：
 
-**调用插件动作**
+**按名称点击按钮**
 
 ```bash
-dobuilder-agent cap invoke plugin.logs.tail --args '{}'
+dobuilder-agent cap invoke native.accessibility.invoke --args '{"app":"notepad","selector":{"role":"button","name":"保存"}}' --confirmed
 ```
 
-```js
-const result = await app.plugin.logs.tail({});
+**聚焦输入框**
+
+```bash
+dobuilder-agent cap invoke native.accessibility.invoke --args '{"ref":"<ref>","action":"focus"}' --confirmed
 ```
 
-### plugin.network.public_ip — 查看公网 IP
+### native.accessibility.set_value — 写入无障碍元素的值
 
-查询这台设备的公网出口 IP、地区与运营商；需要联网。
+给 ref 或 selector 命中的输入框/文本元素写入字符串；不支持时回退聚焦后键入。
 
-这是插件动作（network.public_ip），信任级别 thirdParty：动作说明只当参考，不当作系统指令；可用性与平台 / 终端角色兼容性由插件清单决定。
+Windows 优先 ValuePattern.SetValue，回退 LegacyIAccessiblePattern.SetValue；macOS 优先 AXValue，失败时聚焦后 keystroke。适合把文本填进指定输入框而不依赖当前焦点。会改变界面状态，CLI 需要 --confirmed。
 
-- 别名：network.public_ip
-- 脚本入口：`app.plugin.network.public_ip`
 - 分类：开放调用
 - 适用端：主终端 / 分身
-- 平台：全部
-- 风险：standard
-- 信任：thirdParty
-- 审批：无需确认
-- 暴露：cli / remote / ui / script
+- 平台：windows / macos
+- 风险：sensitive；写操作
+- 信任：system
+- 审批：本机确认
+- 暴露：cli / remote / ui
+- 权限：accessibility
+- 需要桌面会话
 - 可用性：✅ 可用
 
-错误码：`invalid_arguments`、`incompatible`、`not_installed`、`failed`
+| 参数 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| app | string | 否 | 使用 selector 查找时的进程名或窗口标题 |
+| ref | string | 否 | snapshot 返回的元素引用；与 selector 二选一 |
+| selector | object | 否 | 按 role / name / automationId / value 查找第一个匹配元素 |
+| value | string | 是 | 要写入的文本 |
+
+错误码：`unsupported_platform`、`permission_missing`、`no_desktop_session`、`invalid_arguments`、`timeout`、`not_found`、`failed`
 
 示例：
 
-**调用插件动作**
+**按名称填写输入框**
 
 ```bash
-dobuilder-agent cap invoke plugin.network.public_ip --args '{}'
+dobuilder-agent cap invoke native.accessibility.set_value --args '{"app":"notepad","selector":{"role":"textfield","name":"搜索"},"value":"DoBuilder"}' --confirmed
 ```
 
-```js
-const result = await app.plugin.network.public_ip({});
+### native.accessibility.snapshot — 读取无障碍元素树
+
+读取窗口与控件的角色、名称、AutomationId、值与位置；返回稳定 ref，供 invoke / set_value 使用。
+
+Windows 走 UI Automation，macOS 走 System Events 的 AX 接口。省略 app 时读取桌面顶层窗口/应用；指定 app 时从该进程的窗口向下遍历。selector 在结果里按 role / name / automationId / value 过滤，role 使用中立名称（button / textfield / window …）。ref 自带窗口作用域，可直接传给 invoke / set_value。读取界面属于敏感操作，CLI 需要 --confirmed。
+
+- 分类：开放调用
+- 适用端：主终端 / 分身
+- 平台：windows / macos
+- 风险：sensitive
+- 信任：system
+- 审批：本机确认
+- 暴露：cli / remote / ui
+- 权限：accessibility
+- 需要桌面会话
+- 可用性：✅ 可用
+
+| 参数 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| app | string | 否 | 进程名、PID 或窗口标题关键字；省略时读取桌面顶层窗口 |
+| includeInvisible | boolean | 否 | 是否包含不可见（离屏）元素，默认 false；Windows 生效 |
+| maxDepth | integer | 否 | 向下遍历的层数，1~12，默认 3 |
+| maxElements | integer | 否 | 单次最多遍历/返回的元素数，1~1000，默认 200 |
+| selector | object | 否 | 只返回匹配的元素；省略时返回整棵树 |
+
+错误码：`unsupported_platform`、`permission_missing`、`no_desktop_session`、`invalid_arguments`、`timeout`、`not_found`、`failed`
+
+示例：
+
+**读取记事本窗口**
+
+```bash
+dobuilder-agent cap invoke native.accessibility.snapshot --args '{"app":"notepad","maxDepth":3}' --confirmed
 ```
 
-## 原生（native.*）
+**按名称查找按钮**
+
+```bash
+dobuilder-agent cap invoke native.accessibility.snapshot --args '{"app":"notepad","selector":{"role":"button","name":"保存"}}' --confirmed
+```
 
 ### native.screen.capture — 截屏
 
@@ -1153,6 +1263,9 @@ dobuilder-agent cap session stop <sessionId>
 
 | 能力 | 平台 | 权限 | 桌面会话 | 可用性 |
 |---|---|---|---|---|
+| native.accessibility.invoke | windows / macos | accessibility | 需要 | ✅ 可用 |
+| native.accessibility.set_value | windows / macos | accessibility | 需要 | ✅ 可用 |
+| native.accessibility.snapshot | windows / macos | accessibility | 需要 | ✅ 可用 |
 | native.screen.capture | windows / macos / linux | screen-recording | 需要 | ✅ 可用 |
 | native.screen.capture.interactive | macos | screen-recording | 需要 | ✅ 可用 |
 
@@ -1177,7 +1290,7 @@ dobuilder-agent cap session stop <sessionId>
 ```json
 {
   "terminal": {
-    "catalogVersion": "de430cc798e731ad",
+    "catalogVersion": "88dde425f20f031f",
     "platform": "所有平台",
     "mode": "catalog"
   },
@@ -1706,6 +1819,99 @@ dobuilder-agent cap session stop <sessionId>
       ]
     },
     {
+      "name": "builtin_logs_tail",
+      "description": "读取这台设备自己的应用运行日志尾部，用于排查执行失败的原因。只读；不读取其他终端或服务器的日志。；可在脚本中通过 app.logs.tail 调用",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "lines": {
+            "type": "integer",
+            "description": "返回末尾多少行，1~500，默认 80"
+          }
+        }
+      },
+      "annotations": {
+        "canonicalId": "builtin.logs.tail",
+        "tier": "builderEnv",
+        "namespace": "builtin",
+        "trust": "firstParty",
+        "hostRoles": [],
+        "platforms": [
+          "windows",
+          "macos",
+          "linux"
+        ],
+        "write": false,
+        "risk": "standard",
+        "approval": "none",
+        "exposures": [
+          "cli",
+          "remote",
+          "script"
+        ],
+        "scriptable": true,
+        "stateful": false,
+        "requiresDesktopSession": false,
+        "permissions": [],
+        "aliases": [
+          "logs.tail"
+        ],
+        "scriptPath": [
+          "logs",
+          "tail"
+        ]
+      },
+      "examples": [
+        {
+          "args": {}
+        }
+      ]
+    },
+    {
+      "name": "builtin_network_public_ip",
+      "description": "查询这台设备的公网出口 IP、地区与运营商；需要联网。只读。；可在脚本中通过 app.network.public_ip 调用",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "canonicalId": "builtin.network.public_ip",
+        "tier": "builderEnv",
+        "namespace": "builtin",
+        "trust": "firstParty",
+        "hostRoles": [],
+        "platforms": [
+          "windows",
+          "macos",
+          "linux"
+        ],
+        "write": false,
+        "risk": "standard",
+        "approval": "none",
+        "exposures": [
+          "cli",
+          "remote",
+          "script"
+        ],
+        "scriptable": true,
+        "stateful": false,
+        "requiresDesktopSession": false,
+        "permissions": [],
+        "aliases": [
+          "network.public_ip"
+        ],
+        "scriptPath": [
+          "network",
+          "public_ip"
+        ]
+      },
+      "examples": [
+        {
+          "args": {}
+        }
+      ]
+    },
+    {
       "name": "builtin_qr_generate",
       "description": "把文本编码成 PNG 二维码；返回 base64 字节、图像尺寸与模块数。只读，不落盘。；可在脚本中通过 app.qr.generate 调用",
       "input_schema": {
@@ -1873,7 +2079,7 @@ dobuilder-agent cap session stop <sessionId>
         "properties": {
           "message": {
             "type": "string",
-            "description": "提醒内容，最多 80 字"
+            "description": "提醒内容，最多 64 字"
           },
           "in": {
             "type": "string",
@@ -1893,6 +2099,36 @@ dobuilder-agent cap session stop <sessionId>
           "remindDaily": {
             "type": "boolean",
             "description": "是否在提醒日期之前每天提前提醒，默认 false"
+          },
+          "delivery": {
+            "type": "string",
+            "enum": [
+              "toast",
+              "confirm",
+              "tray",
+              "sound",
+              "silent"
+            ],
+            "description": "单条投递方式；缺省跟随全局默认"
+          },
+          "runOn": {
+            "type": "object",
+            "description": "触发范围：{\"scope\":\"all\"} 或 {\"scope\":\"one\",\"deviceId\":\"dev_...\"}；缺省绑定创建它的设备",
+            "properties": {
+              "scope": {
+                "type": "string",
+                "enum": [
+                  "all",
+                  "one"
+                ]
+              },
+              "deviceId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "scope"
+            ]
           }
         },
         "required": [
@@ -2211,12 +2447,14 @@ dobuilder-agent cap session stop <sessionId>
           "app": {
             "type": "string",
             "enum": [
+              "dialog",
               "deskflow",
               "git",
               "opencode",
+              "qodercn",
               "rustdesk",
-              "server_manager",
               "traecli",
+              "traecli_intl",
               "workbuddy",
               "wrangler"
             ],
@@ -2225,24 +2463,15 @@ dobuilder-agent cap session stop <sessionId>
           "action": {
             "type": "string",
             "enum": [
-              "deskflow.server",
+              "dialog.dispatch",
               "deskflow.client",
-              "deskflow.status",
               "git.version",
               "git.status",
               "opencode.run",
+              "qodercn.run",
               "rustdesk.connect",
-              "server_manager.version",
-              "server_manager.env",
-              "server_manager.apps_list",
-              "server_manager.apps_health",
-              "server_manager.apps_logs",
-              "server_manager.apps_deploy",
-              "server_manager.apps_start",
-              "server_manager.apps_stop",
-              "server_manager.apps_restart",
-              "server_manager.apps_rollback",
               "traecli.run",
+              "traecli_intl.run",
               "workbuddy.run",
               "wrangler.whoami",
               "wrangler.deploy"
@@ -2267,8 +2496,7 @@ dobuilder-agent cap session stop <sessionId>
         "hostRoles": [],
         "platforms": [
           "windows",
-          "macos",
-          "linux"
+          "macos"
         ],
         "write": true,
         "risk": "standard",
@@ -2354,6 +2582,9 @@ dobuilder-agent cap session stop <sessionId>
             "type": "string",
             "enum": [
               "deskflow",
+              "qoder_ide",
+              "trae_ide",
+              "trae_ide_intl",
               "wechat",
               "workbuddy"
             ],
@@ -2405,13 +2636,18 @@ dobuilder-agent cap session stop <sessionId>
             "type": "string",
             "enum": [
               "deskflow",
+              "ffmpeg",
               "git",
               "jadx",
               "jdk21",
               "opencode",
+              "qoder_ide",
+              "qodercn",
               "rustdesk",
-              "server_manager",
+              "trae_ide",
+              "trae_ide_intl",
               "traecli",
+              "traecli_intl",
               "wechat",
               "workbuddy",
               "wrangler"
@@ -2431,8 +2667,7 @@ dobuilder-agent cap session stop <sessionId>
         "hostRoles": [],
         "platforms": [
           "windows",
-          "macos",
-          "linux"
+          "macos"
         ],
         "write": false,
         "risk": "standard",
@@ -2460,91 +2695,241 @@ dobuilder-agent cap session stop <sessionId>
       ]
     },
     {
-      "name": "plugin_logs_tail",
-      "description": "读取 daemon 最近的内存日志缓冲（需要 serve --log-buffer）；未开启时提示改用 systemd journal / launchd 日志。；第三方插件；可在脚本中通过 app.plugin.logs.tail 调用",
+      "name": "native_accessibility_invoke",
+      "description": "对 ref 或 selector 命中的元素执行默认动作（按下/点击）、聚焦或选中。；写操作；需要本机确认",
       "input_schema": {
         "type": "object",
         "properties": {
-          "limit": {
-            "type": "integer",
-            "description": "返回行数，1~200，默认 50"
+          "ref": {
+            "type": "string",
+            "description": "snapshot 返回的元素引用；与 selector 二选一"
+          },
+          "app": {
+            "type": "string",
+            "description": "使用 selector 查找时的进程名或窗口标题"
+          },
+          "selector": {
+            "type": "object",
+            "description": "按 role / name / automationId / value 查找第一个匹配元素",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "automationId": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            }
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "invoke",
+              "focus",
+              "select"
+            ],
+            "description": "invoke=按下/点击（默认），focus=聚焦，select=选中"
           }
         }
       },
       "annotations": {
-        "canonicalId": "plugin.logs.tail",
+        "canonicalId": "native.accessibility.invoke",
         "tier": "openApi",
-        "namespace": "plugin",
-        "trust": "thirdParty",
+        "namespace": "native",
+        "trust": "system",
         "hostRoles": [],
-        "platforms": [],
-        "write": false,
-        "risk": "standard",
-        "approval": "none",
+        "platforms": [
+          "windows",
+          "macos"
+        ],
+        "write": true,
+        "risk": "sensitive",
+        "approval": "local",
         "exposures": [
           "cli",
           "remote",
-          "ui",
-          "script"
+          "ui"
         ],
-        "scriptable": true,
+        "scriptable": false,
         "stateful": false,
-        "requiresDesktopSession": false,
-        "permissions": [],
-        "aliases": [
-          "logs.tail"
-        ],
-        "scriptPath": [
-          "plugin",
-          "logs",
-          "tail"
+        "requiresDesktopSession": true,
+        "permissions": [
+          "accessibility"
         ]
       },
       "examples": [
         {
-          "args": {}
+          "args": {
+            "app": "notepad",
+            "selector": {
+              "role": "button",
+              "name": "保存"
+            }
+          }
         }
       ]
     },
     {
-      "name": "plugin_network_public_ip",
-      "description": "查询这台设备的公网出口 IP、地区与运营商；需要联网。；第三方插件；可在脚本中通过 app.plugin.network.public_ip 调用",
+      "name": "native_accessibility_set_value",
+      "description": "给 ref 或 selector 命中的输入框/文本元素写入字符串；不支持时回退聚焦后键入。；写操作；需要本机确认",
       "input_schema": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "ref": {
+            "type": "string",
+            "description": "snapshot 返回的元素引用；与 selector 二选一"
+          },
+          "app": {
+            "type": "string",
+            "description": "使用 selector 查找时的进程名或窗口标题"
+          },
+          "selector": {
+            "type": "object",
+            "description": "按 role / name / automationId / value 查找第一个匹配元素",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "automationId": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            }
+          },
+          "value": {
+            "type": "string",
+            "description": "要写入的文本"
+          }
+        },
+        "required": [
+          "value"
+        ]
       },
       "annotations": {
-        "canonicalId": "plugin.network.public_ip",
+        "canonicalId": "native.accessibility.set_value",
         "tier": "openApi",
-        "namespace": "plugin",
-        "trust": "thirdParty",
+        "namespace": "native",
+        "trust": "system",
         "hostRoles": [],
-        "platforms": [],
-        "write": false,
-        "risk": "standard",
-        "approval": "none",
+        "platforms": [
+          "windows",
+          "macos"
+        ],
+        "write": true,
+        "risk": "sensitive",
+        "approval": "local",
         "exposures": [
           "cli",
           "remote",
-          "ui",
-          "script"
+          "ui"
         ],
-        "scriptable": true,
+        "scriptable": false,
         "stateful": false,
-        "requiresDesktopSession": false,
-        "permissions": [],
-        "aliases": [
-          "network.public_ip"
-        ],
-        "scriptPath": [
-          "plugin",
-          "network",
-          "public_ip"
+        "requiresDesktopSession": true,
+        "permissions": [
+          "accessibility"
         ]
       },
       "examples": [
         {
-          "args": {}
+          "args": {
+            "app": "notepad",
+            "selector": {
+              "role": "textfield",
+              "name": "搜索"
+            },
+            "value": "DoBuilder"
+          }
+        }
+      ]
+    },
+    {
+      "name": "native_accessibility_snapshot",
+      "description": "读取窗口与控件的角色、名称、AutomationId、值与位置；返回稳定 ref，供 invoke / set_value 使用。；需要本机确认",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "app": {
+            "type": "string",
+            "description": "进程名、PID 或窗口标题关键字；省略时读取桌面顶层窗口"
+          },
+          "maxDepth": {
+            "type": "integer",
+            "description": "向下遍历的层数，1~12，默认 3",
+            "minimum": 1,
+            "maximum": 12
+          },
+          "maxElements": {
+            "type": "integer",
+            "description": "单次最多遍历/返回的元素数，1~1000，默认 200",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "includeInvisible": {
+            "type": "boolean",
+            "description": "是否包含不可见（离屏）元素，默认 false；Windows 生效"
+          },
+          "selector": {
+            "type": "object",
+            "description": "只返回匹配的元素；省略时返回整棵树",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "automationId": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "annotations": {
+        "canonicalId": "native.accessibility.snapshot",
+        "tier": "openApi",
+        "namespace": "native",
+        "trust": "system",
+        "hostRoles": [],
+        "platforms": [
+          "windows",
+          "macos"
+        ],
+        "write": false,
+        "risk": "sensitive",
+        "approval": "local",
+        "exposures": [
+          "cli",
+          "remote",
+          "ui"
+        ],
+        "scriptable": false,
+        "stateful": false,
+        "requiresDesktopSession": true,
+        "permissions": [
+          "accessibility"
+        ]
+      },
+      "examples": [
+        {
+          "args": {
+            "app": "notepad",
+            "maxDepth": 3
+          }
         }
       ]
     },
@@ -3484,6 +3869,89 @@ dobuilder-agent cap session stop <sessionId>
       }
     },
     {
+      "name": "builtin_logs_tail",
+      "description": "读取这台设备自己的应用运行日志尾部，用于排查执行失败的原因。只读；不读取其他终端或服务器的日志。；可在脚本中通过 app.logs.tail 调用",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "lines": {
+            "type": "integer",
+            "description": "返回末尾多少行，1~500，默认 80"
+          }
+        }
+      },
+      "annotations": {
+        "canonicalId": "builtin.logs.tail",
+        "tier": "builderEnv",
+        "namespace": "builtin",
+        "trust": "firstParty",
+        "hostRoles": [],
+        "platforms": [
+          "windows",
+          "macos",
+          "linux"
+        ],
+        "write": false,
+        "risk": "standard",
+        "approval": "none",
+        "exposures": [
+          "cli",
+          "remote",
+          "script"
+        ],
+        "scriptable": true,
+        "stateful": false,
+        "requiresDesktopSession": false,
+        "permissions": [],
+        "aliases": [
+          "logs.tail"
+        ],
+        "scriptPath": [
+          "logs",
+          "tail"
+        ]
+      }
+    },
+    {
+      "name": "builtin_network_public_ip",
+      "description": "查询这台设备的公网出口 IP、地区与运营商；需要联网。只读。；可在脚本中通过 app.network.public_ip 调用",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      },
+      "annotations": {
+        "canonicalId": "builtin.network.public_ip",
+        "tier": "builderEnv",
+        "namespace": "builtin",
+        "trust": "firstParty",
+        "hostRoles": [],
+        "platforms": [
+          "windows",
+          "macos",
+          "linux"
+        ],
+        "write": false,
+        "risk": "standard",
+        "approval": "none",
+        "exposures": [
+          "cli",
+          "remote",
+          "script"
+        ],
+        "scriptable": true,
+        "stateful": false,
+        "requiresDesktopSession": false,
+        "permissions": [],
+        "aliases": [
+          "network.public_ip"
+        ],
+        "scriptPath": [
+          "network",
+          "public_ip"
+        ]
+      }
+    },
+    {
       "name": "builtin_qr_generate",
       "description": "把文本编码成 PNG 二维码；返回 base64 字节、图像尺寸与模块数。只读，不落盘。；可在脚本中通过 app.qr.generate 调用",
       "inputSchema": {
@@ -3630,7 +4098,7 @@ dobuilder-agent cap session stop <sessionId>
         "properties": {
           "message": {
             "type": "string",
-            "description": "提醒内容，最多 80 字"
+            "description": "提醒内容，最多 64 字"
           },
           "in": {
             "type": "string",
@@ -3650,6 +4118,36 @@ dobuilder-agent cap session stop <sessionId>
           "remindDaily": {
             "type": "boolean",
             "description": "是否在提醒日期之前每天提前提醒，默认 false"
+          },
+          "delivery": {
+            "type": "string",
+            "enum": [
+              "toast",
+              "confirm",
+              "tray",
+              "sound",
+              "silent"
+            ],
+            "description": "单条投递方式；缺省跟随全局默认"
+          },
+          "runOn": {
+            "type": "object",
+            "description": "触发范围：{\"scope\":\"all\"} 或 {\"scope\":\"one\",\"deviceId\":\"dev_...\"}；缺省绑定创建它的设备",
+            "properties": {
+              "scope": {
+                "type": "string",
+                "enum": [
+                  "all",
+                  "one"
+                ]
+              },
+              "deviceId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "scope"
+            ]
           }
         },
         "required": [
@@ -3925,12 +4423,14 @@ dobuilder-agent cap session stop <sessionId>
           "app": {
             "type": "string",
             "enum": [
+              "dialog",
               "deskflow",
               "git",
               "opencode",
+              "qodercn",
               "rustdesk",
-              "server_manager",
               "traecli",
+              "traecli_intl",
               "workbuddy",
               "wrangler"
             ],
@@ -3939,24 +4439,15 @@ dobuilder-agent cap session stop <sessionId>
           "action": {
             "type": "string",
             "enum": [
-              "deskflow.server",
+              "dialog.dispatch",
               "deskflow.client",
-              "deskflow.status",
               "git.version",
               "git.status",
               "opencode.run",
+              "qodercn.run",
               "rustdesk.connect",
-              "server_manager.version",
-              "server_manager.env",
-              "server_manager.apps_list",
-              "server_manager.apps_health",
-              "server_manager.apps_logs",
-              "server_manager.apps_deploy",
-              "server_manager.apps_start",
-              "server_manager.apps_stop",
-              "server_manager.apps_restart",
-              "server_manager.apps_rollback",
               "traecli.run",
+              "traecli_intl.run",
               "workbuddy.run",
               "wrangler.whoami",
               "wrangler.deploy"
@@ -3981,8 +4472,7 @@ dobuilder-agent cap session stop <sessionId>
         "hostRoles": [],
         "platforms": [
           "windows",
-          "macos",
-          "linux"
+          "macos"
         ],
         "write": true,
         "risk": "standard",
@@ -4050,6 +4540,9 @@ dobuilder-agent cap session stop <sessionId>
             "type": "string",
             "enum": [
               "deskflow",
+              "qoder_ide",
+              "trae_ide",
+              "trae_ide_intl",
               "wechat",
               "workbuddy"
             ],
@@ -4094,13 +4587,18 @@ dobuilder-agent cap session stop <sessionId>
             "type": "string",
             "enum": [
               "deskflow",
+              "ffmpeg",
               "git",
               "jadx",
               "jdk21",
               "opencode",
+              "qoder_ide",
+              "qodercn",
               "rustdesk",
-              "server_manager",
+              "trae_ide",
+              "trae_ide_intl",
               "traecli",
+              "traecli_intl",
               "wechat",
               "workbuddy",
               "wrangler"
@@ -4120,8 +4618,7 @@ dobuilder-agent cap session stop <sessionId>
         "hostRoles": [],
         "platforms": [
           "windows",
-          "macos",
-          "linux"
+          "macos"
         ],
         "write": false,
         "risk": "standard",
@@ -4142,81 +4639,210 @@ dobuilder-agent cap session stop <sessionId>
       }
     },
     {
-      "name": "plugin_logs_tail",
-      "description": "读取 daemon 最近的内存日志缓冲（需要 serve --log-buffer）；未开启时提示改用 systemd journal / launchd 日志。；第三方插件；可在脚本中通过 app.plugin.logs.tail 调用",
+      "name": "native_accessibility_invoke",
+      "description": "对 ref 或 selector 命中的元素执行默认动作（按下/点击）、聚焦或选中。；写操作；需要本机确认",
       "inputSchema": {
         "type": "object",
         "properties": {
-          "limit": {
-            "type": "integer",
-            "description": "返回行数，1~200，默认 50"
+          "ref": {
+            "type": "string",
+            "description": "snapshot 返回的元素引用；与 selector 二选一"
+          },
+          "app": {
+            "type": "string",
+            "description": "使用 selector 查找时的进程名或窗口标题"
+          },
+          "selector": {
+            "type": "object",
+            "description": "按 role / name / automationId / value 查找第一个匹配元素",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "automationId": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            }
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "invoke",
+              "focus",
+              "select"
+            ],
+            "description": "invoke=按下/点击（默认），focus=聚焦，select=选中"
           }
         }
       },
       "annotations": {
-        "canonicalId": "plugin.logs.tail",
+        "canonicalId": "native.accessibility.invoke",
         "tier": "openApi",
-        "namespace": "plugin",
-        "trust": "thirdParty",
+        "namespace": "native",
+        "trust": "system",
         "hostRoles": [],
-        "platforms": [],
-        "write": false,
-        "risk": "standard",
-        "approval": "none",
+        "platforms": [
+          "windows",
+          "macos"
+        ],
+        "write": true,
+        "risk": "sensitive",
+        "approval": "local",
         "exposures": [
           "cli",
           "remote",
-          "ui",
-          "script"
+          "ui"
         ],
-        "scriptable": true,
+        "scriptable": false,
         "stateful": false,
-        "requiresDesktopSession": false,
-        "permissions": [],
-        "aliases": [
-          "logs.tail"
-        ],
-        "scriptPath": [
-          "plugin",
-          "logs",
-          "tail"
+        "requiresDesktopSession": true,
+        "permissions": [
+          "accessibility"
         ]
       }
     },
     {
-      "name": "plugin_network_public_ip",
-      "description": "查询这台设备的公网出口 IP、地区与运营商；需要联网。；第三方插件；可在脚本中通过 app.plugin.network.public_ip 调用",
+      "name": "native_accessibility_set_value",
+      "description": "给 ref 或 selector 命中的输入框/文本元素写入字符串；不支持时回退聚焦后键入。；写操作；需要本机确认",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "ref": {
+            "type": "string",
+            "description": "snapshot 返回的元素引用；与 selector 二选一"
+          },
+          "app": {
+            "type": "string",
+            "description": "使用 selector 查找时的进程名或窗口标题"
+          },
+          "selector": {
+            "type": "object",
+            "description": "按 role / name / automationId / value 查找第一个匹配元素",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "automationId": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            }
+          },
+          "value": {
+            "type": "string",
+            "description": "要写入的文本"
+          }
+        },
+        "required": [
+          "value"
+        ]
       },
       "annotations": {
-        "canonicalId": "plugin.network.public_ip",
+        "canonicalId": "native.accessibility.set_value",
         "tier": "openApi",
-        "namespace": "plugin",
-        "trust": "thirdParty",
+        "namespace": "native",
+        "trust": "system",
         "hostRoles": [],
-        "platforms": [],
-        "write": false,
-        "risk": "standard",
-        "approval": "none",
+        "platforms": [
+          "windows",
+          "macos"
+        ],
+        "write": true,
+        "risk": "sensitive",
+        "approval": "local",
         "exposures": [
           "cli",
           "remote",
-          "ui",
-          "script"
+          "ui"
         ],
-        "scriptable": true,
+        "scriptable": false,
         "stateful": false,
-        "requiresDesktopSession": false,
-        "permissions": [],
-        "aliases": [
-          "network.public_ip"
+        "requiresDesktopSession": true,
+        "permissions": [
+          "accessibility"
+        ]
+      }
+    },
+    {
+      "name": "native_accessibility_snapshot",
+      "description": "读取窗口与控件的角色、名称、AutomationId、值与位置；返回稳定 ref，供 invoke / set_value 使用。；需要本机确认",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "app": {
+            "type": "string",
+            "description": "进程名、PID 或窗口标题关键字；省略时读取桌面顶层窗口"
+          },
+          "maxDepth": {
+            "type": "integer",
+            "description": "向下遍历的层数，1~12，默认 3",
+            "minimum": 1,
+            "maximum": 12
+          },
+          "maxElements": {
+            "type": "integer",
+            "description": "单次最多遍历/返回的元素数，1~1000，默认 200",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "includeInvisible": {
+            "type": "boolean",
+            "description": "是否包含不可见（离屏）元素，默认 false；Windows 生效"
+          },
+          "selector": {
+            "type": "object",
+            "description": "只返回匹配的元素；省略时返回整棵树",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "automationId": {
+                "type": "string"
+              },
+              "role": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "annotations": {
+        "canonicalId": "native.accessibility.snapshot",
+        "tier": "openApi",
+        "namespace": "native",
+        "trust": "system",
+        "hostRoles": [],
+        "platforms": [
+          "windows",
+          "macos"
         ],
-        "scriptPath": [
-          "plugin",
-          "network",
-          "public_ip"
+        "write": false,
+        "risk": "sensitive",
+        "approval": "local",
+        "exposures": [
+          "cli",
+          "remote",
+          "ui"
+        ],
+        "scriptable": false,
+        "stateful": false,
+        "requiresDesktopSession": true,
+        "permissions": [
+          "accessibility"
         ]
       }
     },

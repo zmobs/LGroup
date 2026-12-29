@@ -180,8 +180,29 @@ P2 已实施的存储形态：
 4. 编辑器新增「提醒方式」下拉（跟随默认 / 五种方式），列表「方式」列显示
    条目实际生效值或「默认·X」。
 
-尚未覆盖：`builtin.reminder.create` 能力参数还没有 `delivery`（与 `runOn` 一样
-仍只存在于 CLI/UI）；补参数时需同步重新生成 `doc/capabilities.generated.md`。
+已补齐：`builtin.reminder.create`（与旧别名 `reminder.create`）spec 已带
+`delivery`、`runOn` 参数，`parseReminderRequest` 统一解析并校验；Flutter 旧
+`_createReminder` 重复解析已收口到同一解析器。字数上限统一为
+`ReminderLimits.titleMaxLength = 64`（能力描述同步修正）。改能力描述后重新生成
+`doc/capabilities.generated.md` / `capabilities.prompt.md` / `capabilities.html`。
+
+## 6.1 对外发信与契约口径
+
+外部系统通过服务端 `POST /api/inbox/send` 投递消息（凭据在 `/api/me/inbox/keys`
+创建/吊销，绑定账号自身信箱），写入账号级 `reminders` 模块记录，各端按周期同步。
+信封与校验口径与 Dart `reminder_core` 保持一致：
+
+- 标题 64、正文 2048、来源 64、id 120；
+- `kind` 白名单只有 `notice`（外部应用不能投递 `timer` / `condition`）；
+- `severity`：`info` / `warn` / `error`；`delivery` 可选：
+  `toast` / `confirm` / `tray` / `sound` / `silent`；
+- 幂等：同账号下 `id` 已存在时返回 `duplicate: true`；
+- 限流：每个发信凭据每分钟最多 60 条（按已写入记录计数），超限返回 429；
+- 审计：`inbox.send`、`inbox.rate_limited`、`inbox.key.create`、
+  `inbox.key.revoke` 写入账号 `audit_log`。
+
+入口分工：外部应用只走服务端接口；客户端 UI / CLI / 机器人走本地内核
+（`reminder_core` + `module_core` 描述符）并离线可用，再经账号同步汇聚。
 
 ## 7. 「发起人」与左侧栏（P4）
 
@@ -231,7 +252,7 @@ P2 已实施的存储形态：
   `doc/capabilities.generated.md` 需在 worker 仓库同步 `capability_core` 后重新生成。
 - **P3（每条方式）**：已完成。`Reminder.delivery`、CLI `--delivery`、投递链路与
   编辑弹窗已接通；方式随账号同步，设备缺通道时降级到应用内列表。
-  能力参数（`builtin.reminder.create.delivery`）与生成文档留作后续。
+  能力参数（`builtin.reminder.create.delivery`）与生成文档已补齐（见 §6.1）。
 - **P4（来源左栏）**：已完成。左栏按来源目录分组并带条数；设备级
   `createdBy` 仍待产品确认。
 

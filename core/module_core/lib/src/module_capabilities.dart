@@ -181,7 +181,10 @@ Future<CapabilityResult> _reminderList(
     'all' => null,
     'timer' => ReminderKind.timer,
     'notice' => ReminderKind.notice,
-    _ => throw const ReminderArgumentException('kind 只能是 timer / notice / all'),
+    'condition' => ReminderKind.condition,
+    _ => throw const ReminderArgumentException(
+      'kind 只能是 timer / notice / condition / all',
+    ),
   };
   final limit = _readLimit(args['limit'], defaultValue: 50, max: 200);
   final reminders = await backends.listReminders(

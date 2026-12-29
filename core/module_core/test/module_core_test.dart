@@ -155,6 +155,12 @@ void main() {
     expect(list.ok, isTrue);
     expect((list.data! as Map<String, Object?>)['count'], 1);
 
+    final conditions = await find('builtin.reminder.list').run(
+      const CapabilityContext(platform: 'windows'),
+      <String, dynamic>{'kind': 'condition'},
+    );
+    expect(conditions.ok, isTrue);
+
     final create = find('builtin.reminder.create');
     final rejected = await create.run(
       const CapabilityContext(platform: 'windows'),
@@ -376,7 +382,7 @@ void main() {
 
     final bound = await create.run(
       const CapabilityContext(platform: 'linux', confirmed: true),
-      <String, dynamic>{'message': '喝水', 'in': '5 分钟后'},
+      <String, dynamic>{'message': '喝水', 'in': '5 分钟后', 'delivery': 'silent'},
     );
     expect(bound.ok, isTrue);
     final boundReminder =
@@ -385,6 +391,7 @@ void main() {
       'scope': 'one',
       'deviceId': 'dev_local',
     });
+    expect(boundReminder['delivery'], 'silent');
 
     final all = await create.run(
       const CapabilityContext(platform: 'linux', confirmed: true),

@@ -28,6 +28,8 @@
 | os.power.restart | os | 是 | standard | 本机或服务端确认 | — |
 | os.power.shutdown | os | 是 | standard | 本机或服务端确认 | — |
 | builtin.dashboard.snapshot | builtin | 否 | standard | 无需确认 | app.dashboard.snapshot |
+| builtin.logs.tail | builtin | 否 | standard | 无需确认 | app.logs.tail |
+| builtin.network.public_ip | builtin | 否 | standard | 无需确认 | app.network.public_ip |
 | builtin.qr.generate | builtin | 否 | standard | 无需确认 | app.qr.generate |
 | builtin.reminder.ack | builtin | 是 | standard | 本机或服务端确认 | — |
 | builtin.reminder.cancel | builtin | 是 | standard | 本机或服务端确认 | — |
@@ -41,8 +43,9 @@
 | app.launch | app | 是 | standard | 本机或服务端确认 | — |
 | app.open | app | 是 | standard | 本机或服务端确认 | — |
 | app.status | app | 否 | standard | 无需确认 | app.status |
-| plugin.logs.tail | plugin | 否 | standard | 无需确认 | app.plugin.logs.tail |
-| plugin.network.public_ip | plugin | 否 | standard | 无需确认 | app.plugin.network.public_ip |
+| native.accessibility.invoke | native | 是 | sensitive | 本机确认 | — |
+| native.accessibility.set_value | native | 是 | sensitive | 本机确认 | — |
+| native.accessibility.snapshot | native | 否 | sensitive | 本机确认 | — |
 | native.screen.capture | native | 否 | sensitive | 本机确认 | — |
 | native.screen.capture.interactive | native | 否 | sensitive | 本机确认 | — |
 | sandbox.file.append | sandbox | 是 | standard | 本机或服务端确认 | app.sandbox.file.append |

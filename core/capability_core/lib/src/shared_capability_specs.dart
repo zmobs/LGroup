@@ -415,15 +415,16 @@ kSharedCapabilitySpecs = <String, SharedCapabilitySpec>{
   'reminder.create': SharedCapabilitySpec(
     id: 'reminder.create',
     description:
-        '在本机创建一条定时提醒。message 是提醒内容；in 传相对时间，'
+        '在本机创建一条定时提醒。message 是提醒内容（最多 64 字）；in 传相对时间，'
         '例如「5 分钟后」「十分钟后」「2 天后」「1 小时 30 分钟后」；'
-        '也可用 scheduledAt 传 ISO 8601 时间，二者只能选一个。写操作，需要审批。',
+        '也可用 scheduledAt 传 ISO 8601 时间，二者只能选一个；'
+        'delivery 可选单条投递方式，runOn 可选触发范围。写操作，需要审批。',
     parameters: <String, dynamic>{
       'type': 'object',
       'properties': <String, dynamic>{
         'message': <String, dynamic>{
           'type': 'string',
-          'description': '提醒内容，最多 80 个字',
+          'description': '提醒内容，最多 64 个字',
         },
         'in': <String, dynamic>{
           'type': 'string',
@@ -441,6 +442,25 @@ kSharedCapabilitySpecs = <String, SharedCapabilitySpec>{
         'remindDaily': <String, dynamic>{
           'type': 'boolean',
           'description': '是否在提醒日期之前每天提前提醒，默认 false',
+        },
+        'delivery': <String, dynamic>{
+          'type': 'string',
+          'enum': <String>['toast', 'confirm', 'tray', 'sound', 'silent'],
+          'description': '单条投递方式；缺省跟随全局默认',
+        },
+        'runOn': <String, dynamic>{
+          'type': 'object',
+          'description':
+              '触发范围：{"scope":"all"} 或 '
+              '{"scope":"one","deviceId":"dev_..."}；缺省绑定创建它的设备',
+          'properties': <String, dynamic>{
+            'scope': <String, dynamic>{
+              'type': 'string',
+              'enum': <String>['all', 'one'],
+            },
+            'deviceId': <String, dynamic>{'type': 'string'},
+          },
+          'required': <String>['scope'],
         },
       },
       'required': <String>['message'],

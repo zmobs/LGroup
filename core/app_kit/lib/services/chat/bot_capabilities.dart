@@ -10,7 +10,10 @@ import '../../core/app_feedback.dart';
 import '../../core/app_log_tail.dart';
 import '../../core/app_logger.dart';
 import '../../core/formatters.dart';
-import '../../core/reminder_relative_time.dart';
+
+import 'package:lgroup_reminder_core/lgroup_reminder_core.dart'
+    show ReminderArgumentException, ReminderRequest, parseReminderRequest;
+
 import '../capability/flutter_module_backends.dart';
 import '../capability/module_capability_service.dart';
 
@@ -1842,64 +1845,34 @@ class BotCapabilities {
       return '错误：本机提醒服务未就绪，已拒绝创建提醒';
     }
 
-    final message = (args['message'] as String? ?? '').trim();
-    if (message.isEmpty) {
-      return '错误：提醒内容不能为空';
-    }
-    if (message.length > 80) {
-      return '错误：提醒内容最多 80 个字';
+    final now = DateTime.now();
+    final ReminderRequest request;
+    try {
+      // 参数解析统一走 reminder_core，与 CLI、daemon、builtin.reminder.create 同口径。
+      request = parseReminderRequest(args, now: now);
+    } on ReminderArgumentException catch (error) {
+      return '错误：${error.message}';
     }
 
-    // `delay` 是给模型的兼容别名，正式参数名是 `in`。
+    // `delay` 是给模型的兼容别名，正式参数名是 `in`；仅用于确认文案与回执。
     final incoming = args['in'];
     final rawRelative = incoming is String && incoming.trim().isNotEmpty
         ? incoming
         : args['delay'];
-    final relativeText = rawRelative is String ? rawRelative.trim() : '';
-    final rawScheduledAt = args['scheduledAt'];
-    final absoluteText = rawScheduledAt is String ? rawScheduledAt.trim() : '';
-    if (relativeText.isEmpty == absoluteText.isEmpty) {
-      return '错误：请提供 in（相对时间）或 scheduledAt（ISO 时间），且只能选一个';
-    }
-
-    final now = DateTime.now();
-    late final DateTime scheduledAt;
-    if (relativeText.isNotEmpty) {
-      try {
-        scheduledAt = resolveReminderRelativeTime(relativeText, now);
-      } on ReminderRelativeTimeException catch (error) {
-        return '错误：${error.reason}';
-      }
-    } else {
-      final parsed = DateTime.tryParse(absoluteText);
-      if (parsed == null) {
-        return '错误：scheduledAt 不是有效的 ISO 8601 时间';
-      }
-      scheduledAt = parsed.toLocal();
-    }
-    final relativeLabel = relativeText;
-    if (!scheduledAt.isAfter(now)) {
-      return '错误：提醒时间必须晚于当前时间';
-    }
-
-    final rawTags = args['tags'];
-    if (rawTags is List && rawTags.isNotEmpty) {
-      return '错误：提醒不再支持标签';
-    }
-    final remindDaily = args['remindDaily'] == true;
+    final relativeLabel = rawRelative is String ? rawRelative.trim() : '';
 
     final confirmer = context.confirmer ?? _writeConfirmer;
     if (confirmer == null) {
       return '错误：本机未启用远程执行确认，已拒绝创建提醒';
     }
     final timeText = relativeLabel.isEmpty
-        ? formatDateTime(scheduledAt)
-        : '$relativeLabel（${formatDateTime(scheduledAt)}）';
+        ? formatDateTime(request.scheduledAt)
+        : '$relativeLabel（${formatDateTime(request.scheduledAt)}）';
     final confirmed = await confirmer(
       BotWriteConfirmation(
         actionLabel: '创建提醒',
         actionId: 'reminder.create',
-        target: '「$message」，$timeText',
+        target: '「${request.message}」，$timeText',
         requesterId: context.requesterId,
         requesterName: context.requesterName.isEmpty
             ? context.requesterId
@@ -1914,9 +1887,11 @@ class BotCapabilities {
 
     try {
       final reminder = await service.addReminder(
-        scheduledAt: scheduledAt,
-        message: message,
-        remindDaily: remindDaily,
+        scheduledAt: request.scheduledAt,
+        message: request.message,
+        remindDaily: request.remindDaily,
+        runOn: request.runOn,
+        delivery: request.delivery,
       );
       return jsonEncode(<String, dynamic>{
         'ok': true,
@@ -1924,12 +1899,12 @@ class BotCapabilities {
         'message': reminder.message,
         'scheduledAt': reminder.scheduledAt.toIso8601String(),
         if (relativeLabel.isNotEmpty) 'in': relativeLabel,
-        'remindDaily': remindDaily,
+        'remindDaily': request.remindDaily,
       });
     } catch (error, stackTrace) {
       AppLogger.instance.error(
         'Chat',
-        '远程创建提醒失败：$message',
+        '远程创建提醒失败：${request.message}',
         error: error,
         stackTrace: stackTrace,
       );

@@ -77,6 +77,7 @@ class FlutterModuleBackends implements ModuleBackends {
       message: request.message,
       remindDaily: request.remindDaily,
       runOn: request.runOn,
+      delivery: request.delivery,
     );
     return CoreReminderRepository.toCore(reminder);
   }

@@ -59,4 +59,47 @@ void main() {
       throwsA(isA<ReminderArgumentException>()),
     );
   });
+
+  test('message 上限 64 字', () {
+    final ok = parseReminderRequest(<String, dynamic>{
+      'message': 'x' * ReminderLimits.titleMaxLength,
+      'in': '5 分钟后',
+    }, now: now);
+    expect(ok.message.length, 64);
+    expect(
+      () => parseReminderRequest(<String, dynamic>{
+        'message': 'x' * (ReminderLimits.titleMaxLength + 1),
+        'in': '5 分钟后',
+      }, now: now),
+      throwsA(isA<ReminderArgumentException>()),
+    );
+  });
+
+  test('delivery 与 runOn 可选，非法值拒绝', () {
+    final request = parseReminderRequest(<String, dynamic>{
+      'message': '喝水',
+      'in': '5 分钟后',
+      'delivery': 'sound',
+      'runOn': <String, dynamic>{'scope': 'all'},
+    }, now: now);
+    expect(request.delivery, ReminderDelivery.sound);
+    expect(request.runOn?.isAll, isTrue);
+
+    final bound = parseReminderRequest(
+      <String, dynamic>{'message': '喝水', 'in': '5 分钟后'},
+      now: now,
+      defaultDeviceId: 'dev_abc',
+    );
+    expect(bound.runOn?.deviceId, 'dev_abc');
+    expect(bound.delivery, isNull);
+
+    expect(
+      () => parseReminderRequest(<String, dynamic>{
+        'message': '喝水',
+        'in': '5 分钟后',
+        'delivery': 'popup',
+      }, now: now),
+      throwsA(isA<ReminderArgumentException>()),
+    );
+  });
 }

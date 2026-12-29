@@ -262,16 +262,17 @@ final List<CapabilitySpec> kModuleCapabilitySpecs = <CapabilitySpec>[
     title: '创建提醒',
     summary: '在本机创建一条定时提醒；支持相对时间或 ISO 时间，写操作需要确认。',
     description:
-        'message 必填且不超过 80 字；in（相对时间，例如「5 分钟后」）与 scheduledAt'
-        '（ISO 8601）二选一。remindDaily 表示是否每天提前提醒；提醒不支持标签。'
-        '写入与 `remind` CLI 共用的 reminders.json。'
+        'message 必填且不超过 64 字；in（相对时间，例如「5 分钟后」）与 scheduledAt'
+        '（ISO 8601）二选一。remindDaily 表示是否每天提前提醒；delivery 指定单条'
+        '投递方式（缺省跟随全局）；runOn 指定触发范围（缺省绑定创建它的设备）；'
+        '提醒不支持标签。写入与 `remind` CLI 共用的 reminders.json。'
         '写操作，需要本机确认或服务端审批；旧 id `reminder.create` 仍可用。',
     parameters: <String, dynamic>{
       'type': 'object',
       'properties': <String, dynamic>{
         'message': <String, dynamic>{
           'type': 'string',
-          'description': '提醒内容，最多 80 字',
+          'description': '提醒内容，最多 64 字',
         },
         'in': <String, dynamic>{
           'type': 'string',
@@ -289,6 +290,25 @@ final List<CapabilitySpec> kModuleCapabilitySpecs = <CapabilitySpec>[
         'remindDaily': <String, dynamic>{
           'type': 'boolean',
           'description': '是否在提醒日期之前每天提前提醒，默认 false',
+        },
+        'delivery': <String, dynamic>{
+          'type': 'string',
+          'enum': <String>['toast', 'confirm', 'tray', 'sound', 'silent'],
+          'description': '单条投递方式；缺省跟随全局默认',
+        },
+        'runOn': <String, dynamic>{
+          'type': 'object',
+          'description':
+              '触发范围：{"scope":"all"} 或 '
+              '{"scope":"one","deviceId":"dev_..."}；缺省绑定创建它的设备',
+          'properties': <String, dynamic>{
+            'scope': <String, dynamic>{
+              'type': 'string',
+              'enum': <String>['all', 'one'],
+            },
+            'deviceId': <String, dynamic>{'type': 'string'},
+          },
+          'required': <String>['scope'],
         },
       },
       'required': <String>['message'],
