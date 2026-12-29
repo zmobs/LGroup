@@ -450,6 +450,28 @@ void main() {
     expect(resolved, executable.path);
   });
 
+  test('受控调用定位可执行文件时优先 cliPaths，不回落到 GUI 入口', () async {
+    final gui = File(p.join(dataDirectory.path, 'Demo.exe'))
+      ..writeAsStringSync('');
+    final cli = File(p.join(dataDirectory.path, 'demo-cli.cmd'))
+      ..writeAsStringSync('');
+    final app = ManagedApp(
+      id: 'demo',
+      name: 'Demo',
+      description: 'demo',
+      platforms: <String, AppPlatformSpec>{
+        AppPlatforms.win64: AppPlatformSpec(
+          detectPaths: <String>[gui.path],
+          cliPaths: <String>[cli.path],
+        ),
+      },
+    );
+    final service = AppManagerService(dataDirectory);
+
+    expect(await service.resolveExecutable(app), gui.path);
+    expect(await service.resolveExecutable(app, forInvoke: true), cli.path);
+  }, skip: !Platform.isWindows);
+
   test('没有选择安装包时直接拒绝安装', () async {
     final service = AppManagerService(dataDirectory);
     final result = await service.install(

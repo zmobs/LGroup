@@ -29,7 +29,13 @@ class AppInvocationService {
        _probe = probe ?? apps.detect,
        _catalogProvider = catalogProvider ?? (() => const <ManagedApp>[]),
        _invoker = AppInvoker(
-         resolver: resolver ?? apps.resolveExecutable,
+         resolver:
+             resolver ??
+             (app, {configuredPath}) => apps.resolveExecutable(
+               app,
+               configuredPath: configuredPath,
+               forInvoke: true,
+             ),
          runner: invoker,
          loadRuntimeOptions: apps.loadRuntimeOptions,
          saveRuntimeOptions: apps.saveRuntimeOptions,
@@ -102,7 +108,11 @@ class AppInvocationService {
 
   /// 定位可执行文件，复用与应用调用完全相同的一份规则。
   Future<String?> resolveExecutable(ManagedApp app, {String? configuredPath}) =>
-      _apps.resolveExecutable(app, configuredPath: configuredPath);
+      _apps.resolveExecutable(
+        app,
+        configuredPath: configuredPath,
+        forInvoke: true,
+      );
 
   /// 校验参数，返回给调用方看的错误；null 表示通过。
   String? validate(AppInvokeSpec spec, Map<String, dynamic> args) =>

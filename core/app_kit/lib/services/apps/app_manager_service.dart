@@ -304,8 +304,15 @@ class AppManagerService {
   Future<AppInstallStatus> detect(ManagedApp app, {String? configuredPath}) =>
       AppCatalog.detect(app, configuredPath: configuredPath);
 
-  Future<String?> resolveExecutable(ManagedApp app, {String? configuredPath}) =>
-      AppCatalog.resolveExecutable(app, configuredPath: configuredPath);
+  Future<String?> resolveExecutable(
+    ManagedApp app, {
+    String? configuredPath,
+    bool forInvoke = false,
+  }) => AppCatalog.resolveExecutable(
+    app,
+    configuredPath: configuredPath,
+    forInvoke: forInvoke,
+  );
 
   /// 应用进程是否在运行（被控端需要常驻时用来提示用户）。
   Future<bool> isRunning(ManagedApp app) async {
