@@ -58,6 +58,7 @@ class HubChatController extends ChangeNotifier implements ChatController {
 
   ChatConnectionState _state = ChatConnectionState.disconnected;
   String? _lastError;
+  Map<String, dynamic>? _lastHubStatus;
   bool _disposed = false;
   bool _manualDisconnect = false;
   StreamSubscription<Map<String, dynamic>>? _eventSubscription;
@@ -528,8 +529,45 @@ class HubChatController extends ChangeNotifier implements ChatController {
     }
   }
 
+  /// `<数据目录>/network/status.json` 的 `hub` 诊断区块（§10）。
+  Map<String, Object?> diagnosticSnapshot() {
+    final status = _lastHubStatus;
+    final connected = isConnected;
+    final peers = status?['peers'];
+    final tasks = status?['tasks'];
+    final blobs = status?['blobs'];
+    final backup = status?['backup'];
+    return <String, Object?>{
+      'hubId': status?['hubId'] ?? '',
+      'alive': connected,
+      'pid': status?['pid'] ?? 0,
+      'dbPath': status?['dbPath'] ?? '',
+      'version': status?['version'] ?? '',
+      'peers': connected ? (peers ?? const <Object?>[]) : const <Object?>[],
+      'tasks':
+          tasks ?? const <String, Object?>{'active': 0, 'pendingApproval': 0},
+      'blobs':
+          blobs ??
+          const <String, Object?>{
+            'localCount': 0,
+            'localBytes': 0,
+            'stagingPending': 0,
+          },
+      'backup':
+          backup ??
+          const <String, Object?>{
+            'enabled': false,
+            'cloudReachable': false,
+            'outboxPending': 0,
+            'lastAckAt': null,
+          },
+      if ((_lastError ?? '').isNotEmpty) 'lastError': _lastError,
+    };
+  }
+
   Future<void> _refreshStatus() async {
     final status = await _client.status();
+    _lastHubStatus = Map<String, dynamic>.from(status);
     final primary = status['primaryTerminalId'];
     if (primary is String && primary.trim().isNotEmpty) {
       _serverOwnerId = primary.trim();

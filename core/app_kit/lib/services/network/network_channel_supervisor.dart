@@ -247,6 +247,7 @@ class NetworkChannelSupervisor extends ChangeNotifier {
     this.interfacePollInterval = const Duration(seconds: 5),
     this.interfaceDebounce = const Duration(seconds: 2),
     Future<String> Function()? loadInterfaceSignature,
+    this.hubStatusProvider,
   }) : _channels = List<ManagedNetworkChannel>.unmodifiable(channels),
        _loadInterfaceSignature =
            loadInterfaceSignature ?? _localInterfaceSignature;
@@ -254,6 +255,9 @@ class NetworkChannelSupervisor extends ChangeNotifier {
   final List<ManagedNetworkChannel> _channels;
   final Directory? dataDirectory;
   final Duration pollInterval;
+
+  /// 主终端 Hub 诊断区块（`status.json` 的 `hub` 字段）；为空时输出 `alive:false`。
+  final Map<String, Object?> Function()? hubStatusProvider;
 
   /// 是否轮询本机网卡地址变化；变化确认后触发一次统一恢复。
   final bool watchNetworkInterfaces;
@@ -303,6 +307,21 @@ class NetworkChannelSupervisor extends ChangeNotifier {
     );
   }
 
+  Map<String, Object?> _hubSnapshot() {
+    final provider = hubStatusProvider;
+    if (provider == null) {
+      return <String, Object?>{'alive': false};
+    }
+    try {
+      final snapshot = provider();
+      return snapshot.isEmpty
+          ? <String, Object?>{'alive': false}
+          : Map<String, Object?>.from(snapshot);
+    } on Object catch (error) {
+      return <String, Object?>{'alive': false, 'lastError': '$error'};
+    }
+  }
+
   /// 诊断文件同构载荷：`<数据目录>/network/status.json`。
   Map<String, Object?> toJson() => <String, Object?>{
     'version': 1,
@@ -315,6 +334,7 @@ class NetworkChannelSupervisor extends ChangeNotifier {
           'stats': statsOf(snapshot.id).toJson(),
         },
     ],
+    'hub': _hubSnapshot(),
   };
 
   Future<void> start() async {
@@ -512,10 +532,13 @@ class NetworkChannelSupervisor extends ChangeNotifier {
         );
       }
     }
-    final signature = jsonEncode(<Object?>[
-      for (final channel in _channels)
-        if (next[channel.id] != null) next[channel.id]!.toJson(),
-    ]);
+    final signature = jsonEncode(<String, Object?>{
+      'channels': <Object?>[
+        for (final channel in _channels)
+          if (next[channel.id] != null) next[channel.id]!.toJson(),
+      ],
+      'hub': _hubSnapshot(),
+    });
     final changed = signature != _lastSignature;
     if (!changed && !forceNotify) {
       // 状态未变化也定期刷新文件，保证 CLI 的新鲜度判定能区分「存活且稳定」

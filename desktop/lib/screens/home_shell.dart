@@ -38,6 +38,7 @@ import 'package:lgroup_app_kit/services/chat/chat_service.dart';
 import 'package:lgroup_app_kit/services/chat/chat_settings_service.dart';
 import 'package:lgroup_app_kit/services/chat/chat_usage_service.dart';
 import 'package:lgroup_app_kit/services/hub/hub_chat_controller.dart';
+import 'package:lgroup_app_kit/services/network/network_channel_supervisor.dart';
 import 'package:lgroup_app_kit/services/js_console/js_console_service.dart';
 import 'package:lgroup_app_kit/services/file_open_registry.dart';
 import 'package:lgroup_app_kit/data/library_media_types.dart';
@@ -186,6 +187,9 @@ class _HomeShellState extends State<HomeShell> {
   /// 组合根注入了合并连接（聊天 + 执行共用一条 socket）时归组合根 / 执行代理
   /// 所有，本页只借用，不能 dispose；只有退回旧的自建路径才由本页释放。
   bool _ownsChatService = false;
+
+  /// Hub 模式下由本页创建的网络诊断监督器（把 hub 区块并入 status.json）。
+  NetworkChannelSupervisor? _hubNetworkSupervisor;
 
   /// 已挂上账号监听的实例，依赖重建或换账号时先摘掉旧的。
   AccountController? _accountListener;
@@ -530,6 +534,15 @@ class _HomeShellState extends State<HomeShell> {
         _chatService = hub;
         _ownsChatService = true;
         unawaited(hub.connect());
+        if (_hubNetworkSupervisor == null) {
+          final supervisor = NetworkChannelSupervisor(
+            channels: const <ManagedNetworkChannel>[],
+            dataDirectory: dependencies.dataDirectory,
+            hubStatusProvider: hub.diagnosticSnapshot,
+          );
+          _hubNetworkSupervisor = supervisor;
+          unawaited(supervisor.start());
+        }
       } else {
         final shared = dependencies.chatServiceProvider?.call();
         if (shared != null) {
@@ -629,6 +642,12 @@ class _HomeShellState extends State<HomeShell> {
       _chatService?.dispose();
     }
     _chatService = null;
+    final hubSupervisor = _hubNetworkSupervisor;
+    _hubNetworkSupervisor = null;
+    if (hubSupervisor != null) {
+      unawaited(hubSupervisor.stop());
+      hubSupervisor.dispose();
+    }
     _cloud?.dispose();
     _cloud = null;
     _dependencies?.backupService?.cancelPendingRefresh();
@@ -1475,7 +1494,8 @@ class _HomeShellState extends State<HomeShell> {
         // 本机在线判定与派发都读这条共享连接：终端页没连云端时本机也会显灰，
         // 所以要把「云端未连接」的原因直接摆在这一页上，而不是让它冒充离线。
         chatService: _chatService,
-        networkSupervisor: _deps.networkSupervisorProvider?.call(),
+        networkSupervisor:
+            _hubNetworkSupervisor ?? _deps.networkSupervisorProvider?.call(),
         account: _account,
         onOpenAccount: _account == null
             ? null

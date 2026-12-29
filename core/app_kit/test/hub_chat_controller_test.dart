@@ -101,6 +101,13 @@ void main() {
     }, reason: '模型配置推送到 Hub');
     expect(controller.credentials.terminalId, 'term_primary');
     expect(controller.self?.id, 'term_primary');
+    final diagnostics = controller.diagnosticSnapshot();
+    expect(diagnostics['alive'], isTrue);
+    expect(diagnostics['hubId'], daemon.identity!.hubId);
+    expect(diagnostics['pid'], isNotNull);
+    expect(diagnostics['dbPath'], paths.databaseFile.path);
+    expect(diagnostics['peers'], isA<List<Object?>>());
+    expect(diagnostics['tasks'], isA<Map<String, Object?>>());
     expect(controller.bots.single.id, 'bot_assistant');
     expect(controller.localBots.single.name, '助手');
 
@@ -189,5 +196,8 @@ void main() {
     );
     expect(controller.lastError, contains('主终端服务未运行'));
     expect(controller.sendText('hi'), isNull);
+    final diagnostics = controller.diagnosticSnapshot();
+    expect(diagnostics['alive'], isFalse);
+    expect(diagnostics['peers'], isEmpty);
   });
 }
