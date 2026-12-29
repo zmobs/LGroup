@@ -871,6 +871,7 @@ class _HomeShellState extends State<HomeShell> {
           onOpenDataSecurity: _canOpenDataSecurity
               ? () => unawaited(_openDataSecurity())
               : null,
+          accountController: _deps.accountController,
           onRequestUnlock: _requestUnlock,
         ),
       ),

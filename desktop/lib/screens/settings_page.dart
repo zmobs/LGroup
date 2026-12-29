@@ -9,10 +9,15 @@ import 'package:path/path.dart' as p;
 import 'package:lgroup_app_kit/core/app_confirm.dart';
 import 'package:lgroup_app_kit/core/app_feedback.dart';
 import 'package:lgroup_app_kit/core/app_info.dart';
+import 'package:lgroup_app_kit/core/app_logger.dart';
 import 'package:lgroup_app_kit/core/app_shortcuts.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/data/editor_preferences.dart';
 import 'package:lgroup_app_kit/data/app_config.dart';
+import 'package:lgroup_app_kit/services/bug_report/bug_report_service.dart';
+import 'package:lgroup_app_kit/services/chat/account_controller.dart';
+import 'package:lgroup_app_kit/services/chat/chat_server_url.dart';
+import 'package:lgroup_app_kit/services/ctl/app_screenshot_service.dart';
 import 'package:lgroup_app_kit/services/file_association_service.dart';
 import 'package:lgroup_app_kit/services/backup/auto_backup_scheduler.dart';
 import 'package:lgroup_app_kit/services/startup_service.dart';
@@ -20,6 +25,7 @@ import 'package:lgroup_app_kit/services/update/app_update_installer.dart';
 import 'package:lgroup_app_kit/services/update/app_update_service.dart';
 import 'package:lgroup_app_kit/widgets/help_tip.dart';
 
+import 'bug_report_dialog.dart';
 import 'site_identity_dialog.dart';
 import 'vault_cli_access_dialog.dart';
 import 'log_page.dart';
@@ -39,6 +45,7 @@ class SettingsPage extends StatefulWidget {
     this.onOpenQuickToolRuns,
     this.onOpenDataSecurity,
     this.onRequestUnlock,
+    this.accountController,
     this.initialSection = SettingsSection.appearance,
   });
 
@@ -52,6 +59,9 @@ class SettingsPage extends StatefulWidget {
 
   /// 请求解锁保险箱。大模型 Key 由主密码加密，锁箱时无法读写。
   final Future<void> Function()? onRequestUnlock;
+
+  /// 账号控制器：一键报障提交时用来取账号 access token 或本机终端凭据。
+  final AccountController? accountController;
 
   /// 打开时默认选中的分区，便于外部入口（如顶部 LLM 状态灯）直达。
   final SettingsSection initialSection;
@@ -935,6 +945,13 @@ class _SettingsPageState extends State<SettingsPage> {
               subtitle: '查看最近的运行日志，或打开日志目录',
               onTap: () => unawaited(_openLogPage()),
             ),
+            _ActionTile(
+              scheme: scheme,
+              icon: Icons.report_problem_outlined,
+              title: '一键报障',
+              subtitle: '描述问题并上传当前窗口截图、运行日志与诊断信息',
+              onTap: () => unawaited(_openBugReportDialog()),
+            ),
           ],
         ),
         const SizedBox(height: 16),
@@ -954,6 +971,54 @@ class _SettingsPageState extends State<SettingsPage> {
             LogPage(onBack: () => Navigator.of(routeContext).pop()),
       ),
     );
+  }
+
+  Future<void> _openBugReportDialog() async {
+    // 打开弹窗前先截当前窗口；失败则无截图继续，不阻塞报障流程。
+    String? screenshotPath;
+    try {
+      final result = await AppScreenshotService.instance.capture(
+        dataDirectory: widget.dataDirectory,
+      );
+      final raw = result['path'];
+      if (raw is String && raw.trim().isNotEmpty) {
+        screenshotPath = raw.trim();
+      }
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'BugReport',
+        '打开报障前自动截图失败，继续无截图',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+    if (!mounted) {
+      return;
+    }
+    final serverUrl = await resolveChatServerUrl(
+      dataDirectory: widget.dataDirectory,
+    );
+    if (!mounted) {
+      return;
+    }
+    final service = BugReportService(
+      dataDirectory: widget.dataDirectory,
+      serverUrl: serverUrl,
+    );
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (_) => BugReportDialog(
+          dataDirectory: widget.dataDirectory,
+          service: service,
+          accountController: widget.accountController,
+          screenshotService: AppScreenshotService.instance,
+          initialScreenshotPath: screenshotPath,
+        ),
+      );
+    } finally {
+      service.close();
+    }
   }
 
   String get _updateSubtitle {
