@@ -190,6 +190,22 @@ void main() {
     expect(kNavSections.map((section) => section.title), isNot(contains('账号')));
   });
 
+  test('默认落右屏的分区必须声明支持 compact 分栏', () {
+    for (final section in kAllNavSections) {
+      if (section.placement != PanePlacement.right) {
+        continue;
+      }
+      expect(
+        section.supportsCompactPane,
+        isTrue,
+        reason: '${section.title} 默认落右屏（恒为 compact 窄栏），必须支持 compact 形态',
+      );
+    }
+    final byId = {for (final section in kAllNavSections) section.id: section};
+    expect(byId[NavSectionId.cloud]!.supportsCompactPane, isTrue);
+    expect(byId[NavSectionId.satelliteDialog]!.supportsCompactPane, isTrue);
+  });
+
   test('智能对话默认落右屏可移左屏，其余分区默认左屏', () {
     final byId = {for (final section in kAllNavSections) section.id: section};
 

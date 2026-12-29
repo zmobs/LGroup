@@ -2367,7 +2367,8 @@ class _ChatPageState extends State<ChatPage> {
     final metrics = PaneViewport.metricsOf(context);
     final compact = metrics.isCompact;
     final horizontal = metrics.pageHorizontalInset;
-    final satelliteWide = widget.satelliteDialog && !compact;
+    final satellite = widget.satelliteDialog;
+    final satelliteWide = satellite && !compact;
     return Padding(
       padding: EdgeInsets.fromLTRB(
         horizontal,
@@ -2379,12 +2380,18 @@ class _ChatPageState extends State<ChatPage> {
         // 横向撑满：头部卡片与输入区都贴着内容区左右边缘。
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (satelliteWide) ...[
-            _buildSatelliteTitle(context, service),
-            const SizedBox(height: AppSpacing.sm),
+          if (satellite) ...[
+            if (satelliteWide) ...[
+              _buildSatelliteTitle(context, service),
+              const SizedBox(height: AppSpacing.sm),
+            ] else
+              _buildChatHeader(context, service),
             _buildSatelliteTargetPanel(context, service),
             const SizedBox(height: AppSpacing.sm),
-            _buildSatelliteCommandBand(context, service),
+            if (satelliteWide)
+              _buildSatelliteCommandBand(context, service)
+            else
+              _buildSatelliteCompactStatus(context, service),
           ] else
             _buildChatHeader(context, service),
           if (service.lastError != null) ...[
@@ -2662,6 +2669,88 @@ class _ChatPageState extends State<ChatPage> {
                 ),
             ],
           ),
+        ],
+      ),
+    );
+  }
+
+  /// 分身任务窄栏（副屏）指挥台：只保留任务名、运行状态与取消入口。
+  Widget _buildSatelliteCompactStatus(
+    BuildContext context,
+    ChatController service,
+  ) {
+    final topic = service.activeGroup;
+    final runState = topic?.run?.state ?? '';
+    final runLabel = chatRunStateLabel(runState);
+    final runActive = topic?.run?.isActive ?? false;
+    final taskId = topic?.run?.taskId ?? '';
+    return Container(
+      key: const ValueKey('satellite-compact-status'),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.xs,
+      ),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(AppRadii.lg),
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: <Color>[
+            Color(0xFF243E54),
+            Color(0xFF355572),
+            Color(0xFF42698A),
+          ],
+        ),
+      ),
+      child: Row(
+        children: <Widget>[
+          Icon(
+            Icons.task_alt_outlined,
+            size: 15,
+            color: const Color(0xFFA9C8E2),
+          ),
+          const SizedBox(width: AppSpacing.xs),
+          Expanded(
+            child: Text(
+              topic == null ? '未选择任务 · 点上方执行目标选择' : topic.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: AppTextSizes.body,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
+              ),
+            ),
+          ),
+          if (topic != null) ...[
+            const SizedBox(width: AppSpacing.xs),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(AppRadii.pill),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
+              ),
+              child: Text(
+                runLabel.isEmpty ? '待命' : runLabel,
+                style: const TextStyle(
+                  fontSize: AppTextSizes.caption,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                ),
+              ),
+            ),
+          ],
+          if (runActive && taskId.isNotEmpty)
+            IconButton(
+              tooltip: '取消任务',
+              iconSize: 16,
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+              onPressed: () => service.cancelBotTask(taskId),
+              icon: const Icon(Icons.cancel_outlined, color: Color(0xFFFFD7BD)),
+            ),
         ],
       ),
     );

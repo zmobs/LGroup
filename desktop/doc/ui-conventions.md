@@ -64,11 +64,13 @@
 | `expanded` | `>= 760` | 最大化 / 宽屏 |
 
 - **副屏为固定基准窄栏**：右栏默认 420px，可在 360–460px 之间拖动，窗口变宽/变窄时宽度不变；因此右栏始终落在 `compact` 档（`viewportClass == xs`），插件只需针对一个确定的副屏形态做适配。宽内容请用页头的「移到左屏」切回主屏。
-- 分栏角色由 `PaneViewport.paneRole` 下发：`main`（双屏左栏）/ `side`（双屏右栏）/ `single`（单屏、独立弹窗、测试），插件页与卡片都写入 `env.pane`。**默认按档位适配，`env.pane` 只用于确实需要主/副屏不同形态的场景**（如副屏只读摘要）。
+- **默认落右屏 = 必须支持 compact**：`NavSection.placement == PanePlacement.right` 的分区必须在 `NavSection` 声明 `supportsCompactPane: true`（构造断言 + `test/nav_sections_test.dart` 守护）。compact 是正式形态，不是降级分支：核心操作必须可见、可点，无横向溢出；窄栏下把选择器收成摘要行/弹层、列表换行、减少页边距（参考实现：`screens/topics_page.dart` 分身任务执行目标条窄栏折叠、`screens/chat_page.dart` 分身任务窄栏指挥台）。
+- 分栏角色由 `PaneViewport.paneRole` 下发：`main`（双屏左栏）/ `side`（双屏右栏）/ `single`（单屏、独立弹窗、测试），插件页与卡片都写入 `env.pane`。**默认按档位适配，`env.pane` 只用于确实需要主/副屏不同形态的场景**（如副屏只读摘要）；`paneRole` 不决定布局分支。
+- **左右切换统一口径**：右栏为单槽（后开覆盖），所有右栏固定分区页头都通过 `PaneShellScope` 提供「移到左屏 / 取消固定 / 退出双屏」；移到左屏时左右内容交换，左栏原分区若未声明 `supportsCompactPane` 则不塞进右屏窄栏（右栏回到空态）。侧栏拖拽固定、右栏空态「固定当前分区」、快捷入口「双屏」开关共用同一份状态。
 - 断点与迟滞（30px）只在 `pane_viewport.dart` 维护，页面不得自写断点常量。
 - 页面读档位用 `PaneViewport.metricsOf(context)`（在分栏内取局部分栏宽度，独立入口/测试降级按窗口尺寸）；**禁止用 `MediaQuery.sizeOf(...).width` / `MediaQuery.of(...).size.width` 切布局**（门禁规则 `pane-layout-mediaquery`，存量按文件只许下降）。
 - 页面集中声明一个 `XxxLayoutSpec`（或等价映射），按档位决定区域组合：`compact` 下二级列表改为弹层/抽屉、工具栏折叠、减少页边距；业务状态（控制器、滚动位置、草稿）不随档位重建。
-- 新增 / 改动页面必须能通过宽度矩阵测试：`kPaneTestWidths = [320, 380, 460, 560, 720, 960]`，各宽度下无 overflow；桌面端可复用 `test/support/pane_layout_matrix.dart`。参考实现：`screens/chat_page.dart`（窄栏会话弹层）、`modules/dashboard/presentation/dashboard_page.dart`（窄栏单列 + 头部图标化）、`screens/diary_page.dart`（窄栏日历/引用面板改底部弹层）、`screens/brain_page.dart`（窄栏收紧边距、槽位单列）、`screens/library_page.dart`（窄栏隐藏左侧文件夹树改弹层、工具栏收进更多菜单）。
+- 新增 / 改动页面必须能通过宽度矩阵测试：`kPaneTestWidths = [320, 380, 460, 560, 720, 960]`，各宽度下无 overflow；默认落右屏或要在副屏使用的页面还必须通过副屏窄栏矩阵 `kPaneSideTestWidths = [360, 420, 460]`（`PaneRole.side`，`expectSidePaneMatrix`）；桌面端可复用 `test/support/pane_layout_matrix.dart`。参考实现：`screens/chat_page.dart`（窄栏会话弹层）、`modules/dashboard/presentation/dashboard_page.dart`（窄栏单列 + 头部图标化）、`screens/diary_page.dart`（窄栏日历/引用面板改底部弹层）、`screens/brain_page.dart`（窄栏收紧边距、槽位单列）、`screens/library_page.dart`（窄栏隐藏左侧文件夹树改弹层、工具栏收进更多菜单）。
 - 插件侧口径（唯一推荐入口）：
   - **插件主页面**按 `env.viewportClass`（`xs/sm/md/lg`）适配，`env` 另含 `pane`、`width/height`、`textScale`、`minWidth/minHeight`；见 `doc/plugin-page-shell-spec.md`。
   - **仪表盘卡片**按槽位档位 `env.sizeClass`（`xs/sm/md/lg`）适配，`env.compact` 只表示槽位类型（顶部紧凑槽 / 页面大卡），另含 `env.pane`、`env.textScale`、`width/height`、`minWidth/minHeight`；见 `doc/dashboard-card-size-contract.md`。

@@ -25,7 +25,7 @@
 | `env.layoutClass` / `env.compact` | `compact` / `medium` / `expanded`；`compact == true` | **仅兼容旧插件保留输出**，新代码不要再用 |
 | `env.brightness` / `env.surface*` | 主题语义色 | 配色 |
 
-副屏（`env.pane == "side"`）是固定 360–460px 的窄栏，始终为 `viewportClass == xs`；主屏按常规档位响应。
+副屏（`env.pane == "side"`）是固定 360–460px 的窄栏，始终为 `viewportClass == xs`；主屏按常规档位响应。内置模块若声明 `NavSection.placement == PanePlacement.right`（默认落右屏），必须在 `NavSection.supportsCompactPane` 声明支持 compact 并具备对应的窄栏形态；compact 下核心操作与表单必须可用，不能靠隐藏核心入口来规避溢出。
 
 ### `viewportClass` 判定
 

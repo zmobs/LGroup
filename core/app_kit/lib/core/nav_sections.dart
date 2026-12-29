@@ -122,8 +122,12 @@ class NavSection {
     this.group,
     this.placement = PanePlacement.left,
     this.movableBetweenPanes = false,
+    this.supportsCompactPane = false,
     this.sidebarVisible = true,
-  });
+  }) : assert(
+         placement != PanePlacement.right || supportsCompactPane,
+         '默认落右屏的分区必须声明 supportsCompactPane（右屏恒为 compact 窄栏）',
+       );
 
   /// 稳定标识；页面与角标都按它关联，不看下标。
   final NavSectionId id;
@@ -166,7 +170,17 @@ class NavSection {
   final PanePlacement placement;
 
   /// 是否允许用户在左右屏之间切换位置（右屏标题栏提供「移到左屏」）。
+  ///
+  /// 保留供默认落右屏的分区声明与契约测试使用；主壳的右栏宿主操作对所有
+  /// 固定分区都提供「移到左屏」。
   final bool movableBetweenPanes;
+
+  /// 是否支持在右屏（或任意 compact 窄栏）下完整使用。
+  ///
+  /// 右屏是固定 360–460px 的窄栏，恒为 `compact` 档；默认落右屏的分区必须
+  /// 拥有 compact 形态（选择器折叠、列表换行、核心操作可见），否则
+  /// [placement] 不能配成 [PanePlacement.right]（构造断言 + 契约测试守护）。
+  final bool supportsCompactPane;
 }
 
 /// 侧边栏分区，顺序即显示顺序，与 Ctrl+1~9 一一对应。
@@ -277,6 +291,7 @@ const List<NavSection> kNavSections = <NavSection>[
     group: NavSectionGroup.terminal,
     placement: PanePlacement.right,
     movableBetweenPanes: true,
+    supportsCompactPane: true,
   ),
   // 分身任务（原名分身对话）：独立模块（satellite-dialog-design §2 v2）。
   // 智能对话只保留大厅与任务群；这里按「执行目标 → 智能应用 → 任务」展示，
@@ -290,6 +305,7 @@ const List<NavSection> kNavSections = <NavSection>[
     group: NavSectionGroup.terminal,
     placement: PanePlacement.right,
     movableBetweenPanes: true,
+    supportsCompactPane: true,
   ),
   // 来组团：用户聊天室与组团信息合并后的统一入口，页内分「聊天室 / 组团信息」
   // 两个页签；组团规则见 doc/credits-and-group-posts-adr.md。

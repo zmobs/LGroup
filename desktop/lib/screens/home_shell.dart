@@ -1253,9 +1253,7 @@ class _HomeShellState extends State<HomeShell> {
         unpinTooltip: section.placement == PanePlacement.left ? '取消固定' : '关闭',
         onUnpin: _closeRightPane,
         onExitDual: _exitDualScreen,
-        onMoveLeft: section.movableBetweenPanes
-            ? () => _moveSectionToLeft(pinned)
-            : null,
+        onMoveLeft: () => _moveSectionToLeft(pinned),
       ),
       child: _buildSectionPage(section, active: true),
     );
@@ -1915,7 +1913,8 @@ class _HomeShellState extends State<HomeShell> {
     _stopHiddenPluginRuntime();
   }
 
-  /// 把右栏里的可移动分区（如智能对话）移到左屏：左右内容交换。
+  /// 把右栏分区移到左屏：左右内容交换。左栏当前分区若不具备 compact 形态，
+  /// 不把它塞进右屏窄栏，右栏回到空态（日记例外，回到日记日历）。
   void _moveSectionToLeft(NavSectionId id) {
     final index = _sectionIndex(id);
     if (index < 0) {
@@ -1931,7 +1930,10 @@ class _HomeShellState extends State<HomeShell> {
         _rightItem = const DiaryCalendarPaneItem();
       } else if (previousLeft != id) {
         _leftDockedSections.remove(previousLeft);
-        _rightItem = SectionPaneItem(previousLeft);
+        final previousSection = navSectionFor(previousLeft);
+        _rightItem = previousSection.supportsCompactPane
+            ? SectionPaneItem(previousLeft)
+            : null;
       } else {
         _rightItem = null;
       }

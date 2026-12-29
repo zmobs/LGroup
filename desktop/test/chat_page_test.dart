@@ -4,6 +4,7 @@ import 'package:lgroup_app_kit/data/app_config.dart';
 import 'package:lgroup_app_kit/models/chat_models.dart';
 import 'package:lgroup/screens/chat_page.dart';
 import 'package:lgroup_app_kit/services/chat/chat_credentials_store.dart';
+import 'package:lgroup_app_kit/widgets/pane_viewport.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -631,6 +632,83 @@ void main() {
     expect(find.text('分身离线，仅可查看历史'), findsWidgets);
     final field = tester.widget<TextField>(find.byType(TextField));
     expect(field.enabled, isFalse);
+    await _finish(tester);
+  });
+
+  testWidgets('分身任务在副屏窄栏（420）可展开并选择执行目标', (tester) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await _ChatTestEnv.create(
+      tester,
+      satelliteDialog: true,
+      viewSize: const Size(420, 720),
+      paneRole: PaneRole.side,
+      devices: [
+        {
+          'terminalId': 'sat_1',
+          'botId': 'bot_slot_a',
+          'slotId': 'slot_a',
+          'name': 'Mac mini',
+          'kind': 'satellite',
+          'online': true,
+          'ready': true,
+          'apps': [
+            {'id': 'workbuddy', 'installed': true},
+          ],
+        },
+      ],
+      topics: [
+        {
+          'id': 'top_sat',
+          'name': '修复登录',
+          'kind': 'complex',
+          'status': 'open',
+          'origin': 'manual',
+          'nameSource': 'user',
+          'dialogMode': 'remote_agent',
+          'instanceId': 'slot_a',
+          'appId': 'workbuddy',
+          'participants': ['sat_1'],
+          'createdBy': 'term_a',
+          'createdAt': now,
+          'lastActiveAt': now,
+        },
+      ],
+    );
+    await _settle(tester);
+
+    // 窄栏默认折叠为一行摘要，核心入口仍在。
+    expect(find.text('执行目标'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('satellite-target-summary')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('satellite-compact-status')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+
+    // 展开后能看到设备、智能应用与任务，且不溢出。
+    await tester.tap(find.byKey(const ValueKey('satellite-target-summary')));
+    await _settle(tester);
+    expect(find.text('Mac mini'), findsOneWidget);
+    expect(find.text('WorkBuddy'), findsOneWidget);
+    expect(find.text('修复登录'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // 选任务后自动收起，标题与状态切到所选任务。
+    await tester.tap(find.text('修复登录'));
+    await _settle(tester);
+    expect(find.text('WorkBuddy'), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    // 右栏可拖动区间两端（360 / 460）同样不溢出。
+    for (final width in <double>[360, 460]) {
+      tester.view.physicalSize = Size(width, 720);
+      await tester.pump();
+      await _settle(tester, rounds: 1);
+      expect(tester.takeException(), isNull, reason: '副屏宽度 $width 下出现布局异常');
+    }
     await _finish(tester);
   });
 
@@ -1518,16 +1596,21 @@ void main() {
       ],
     );
     expect(find.byKey(const ValueKey('chat-topics-button')), findsOneWidget);
-    expect(find.text('整理归档目录与旧备份'), findsNothing);
     expect(find.byTooltip('表情'), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('chat-topics-button')));
     await tester.pumpAndSettle();
-    expect(find.text('整理归档目录与旧备份'), findsOneWidget);
+    final sheet = find.byType(BottomSheet);
+    expect(sheet, findsOneWidget);
+    final sheetTopic = find.descendant(
+      of: sheet,
+      matching: find.text('整理归档目录与旧备份'),
+    );
+    expect(sheetTopic, findsOneWidget);
 
-    await tester.tap(find.text('整理归档目录与旧备份'));
+    await tester.tap(sheetTopic);
     await tester.pumpAndSettle();
-    expect(find.text('整理归档目录与旧备份'), findsNothing);
+    expect(find.byType(BottomSheet), findsNothing);
 
     await _finish(tester);
   });
@@ -1557,7 +1640,15 @@ class _ChatTestEnv {
     String? ownerTerminalId,
     VoidCallback? onOpenTerminalPlatforms,
     bool satelliteDialog = false,
+    Size? viewSize,
+    PaneRole paneRole = PaneRole.single,
   }) async {
+    if (viewSize != null) {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = viewSize;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+    }
     final server = await tester.runAsync(
       () => FakeChatServer.start(
         history: history,
@@ -1603,13 +1694,16 @@ class _ChatTestEnv {
       catalog.wrap(
         MaterialApp(
           home: Scaffold(
-            body: ChatPage(
-              dataDirectory: directory,
-              satelliteDialog: satelliteDialog,
-              onOpenTerminalPlatforms: onOpenTerminalPlatforms,
-              // 换成指向临时目录的配置，避免读到本机的 config.json。
-              config: AppConfig(
-                rootDirectory: Directory(p.join(directory.path, 'config')),
+            body: PaneViewport(
+              paneRole: paneRole,
+              child: ChatPage(
+                dataDirectory: directory,
+                satelliteDialog: satelliteDialog,
+                onOpenTerminalPlatforms: onOpenTerminalPlatforms,
+                // 换成指向临时目录的配置，避免读到本机的 config.json。
+                config: AppConfig(
+                  rootDirectory: Directory(p.join(directory.path, 'config')),
+                ),
               ),
             ),
           ),

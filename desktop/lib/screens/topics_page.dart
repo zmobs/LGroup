@@ -18,6 +18,7 @@ import 'package:lgroup_app_kit/services/chat/complex_task_readiness.dart';
 import 'package:lgroup_app_kit/services/chat/local_terminal.dart';
 import 'package:lgroup_app_kit/widgets/empty_state.dart';
 import 'package:lgroup_app_kit/widgets/page_header.dart';
+import 'package:lgroup_app_kit/widgets/pane_viewport.dart';
 
 /// 群组（协作主题）：左侧群列表 + 群管理。
 ///
@@ -97,6 +98,9 @@ class _TopicsPageState extends State<TopicsPage> {
   String _targetSlotId = '';
   String _targetAppId = '';
   String _targetDeviceFilter = 'all';
+
+  /// 窄栏（副屏 compact）下执行目标条默认折叠为一行摘要。
+  bool _compactTargetExpanded = false;
 
   /// 分身对话：分身节点的展开状态（缺省按在线展开、离线折叠）。
   final Map<String, bool> _instanceToggle = <String, bool>{};
@@ -388,6 +392,7 @@ class _TopicsPageState extends State<TopicsPage> {
   /// 设备横排卡片 → 当前设备的智能应用胶囊 → 该应用下的任务胶囊。
   Widget _buildSatelliteTargetBar(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final compact = PaneViewport.metricsOf(context).isCompact;
     final service = widget.service;
     final local = service.localPrimaryDevice;
     final devices = <ChatDeviceStatus>[
@@ -508,6 +513,14 @@ class _TopicsPageState extends State<TopicsPage> {
         selectedDevice.online &&
         selectedAppId.isNotEmpty &&
         appInfo.sessionApps.contains(selectedAppId);
+    final selectedDeviceLabel = selectedDevice == null
+        ? '无可用设备'
+        : _satelliteTargetDeviceLabel(selectedDevice, selectedDeviceLocal);
+    final compactSummary = <String>[
+      selectedDeviceLabel,
+      selectedAppName.isEmpty ? '未选应用' : selectedAppName,
+      active?.name ?? '未选择任务',
+    ].join(' · ');
 
     return Container(
       decoration: BoxDecoration(
@@ -527,251 +540,337 @@ class _TopicsPageState extends State<TopicsPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          Row(
-            children: <Widget>[
-              Icon(
-                Icons.devices_other_outlined,
-                size: 16,
-                color: scheme.primary,
-              ),
-              const SizedBox(width: AppSpacing.xs),
-              Text(
-                '执行目标',
-                style: TextStyle(
-                  fontSize: AppTextSizes.title,
-                  fontWeight: FontWeight.w700,
-                  color: scheme.onSurface,
+          if (compact)
+            Row(
+              children: <Widget>[
+                Icon(
+                  Icons.devices_other_outlined,
+                  size: 16,
+                  color: scheme.primary,
                 ),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              _targetCountPill(
-                scheme,
-                '${online.length} 在线',
-                const Color(0xFF2E7D32),
-              ),
-              if (offline.isNotEmpty) ...[
                 const SizedBox(width: AppSpacing.xs),
-                _targetCountPill(
-                  scheme,
-                  '${offline.length} 离线',
-                  scheme.outline,
-                ),
-              ],
-              const Spacer(),
-              for (final (value, label) in const <(String, String)>[
-                ('all', '全部'),
-                ('online', '在线'),
-                ('offline', '离线'),
-              ]) ...[
-                Padding(
-                  padding: const EdgeInsets.only(left: AppSpacing.xs),
+                Expanded(
                   child: InkWell(
-                    borderRadius: BorderRadius.circular(AppRadii.pill),
-                    onTap: () => setState(() => _targetDeviceFilter = value),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: _targetDeviceFilter == value
-                            ? scheme.primaryContainer
-                            : scheme.surface,
-                        borderRadius: BorderRadius.circular(AppRadii.pill),
-                        border: Border.all(
-                          color: _targetDeviceFilter == value
-                              ? scheme.primary.withValues(alpha: 0.35)
-                              : scheme.outlineVariant.withValues(alpha: 0.6),
-                        ),
-                      ),
-                      child: Text(
-                        label,
-                        style: TextStyle(
-                          fontSize: AppTextSizes.caption,
-                          fontWeight: _targetDeviceFilter == value
-                              ? FontWeight.w700
-                              : FontWeight.w400,
-                          color: _targetDeviceFilter == value
-                              ? scheme.onPrimaryContainer
-                              : scheme.onSurfaceVariant,
-                        ),
-                      ),
+                    key: const ValueKey('satellite-target-summary'),
+                    borderRadius: BorderRadius.circular(AppRadii.sm),
+                    onTap: () => setState(
+                      () => _compactTargetExpanded = !_compactTargetExpanded,
                     ),
-                  ),
-                ),
-              ],
-              const SizedBox(width: AppSpacing.xs),
-              _CreateTopicButton(onCreate: _showCreateDialog),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: <Widget>[
-                for (final device in visibleDevices)
-                  Padding(
-                    padding: const EdgeInsets.only(right: AppSpacing.sm),
-                    child: _buildSatelliteTargetDevice(
-                      context,
-                      device,
-                      smartApps,
-                      active: selectedDevice?.slotId == device.slotId,
-                      isLocal: service.isLocalPrimaryDevice(device),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          if (visibleDevices.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
-              child: Text(
-                '没有符合条件的设备。',
-                style: AppTextStyles.captionFaint(scheme),
-              ),
-            ),
-          if (selectedDevice != null) ...<Widget>[
-            const SizedBox(height: AppSpacing.sm),
-            Divider(
-              height: 1,
-              color: scheme.outlineVariant.withValues(alpha: 0.4),
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            Wrap(
-              spacing: AppSpacing.xs,
-              runSpacing: AppSpacing.xs,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: <Widget>[
-                Text(
-                  '${selectedDeviceLocal ? '本机' : '该分身'}的智能应用',
-                  style: AppTextStyles.captionFaint(scheme),
-                ),
-                if (appInfo.appIds.isEmpty)
-                  Text(
-                    '没有可承接任务的智能应用',
-                    style: AppTextStyles.captionFaint(scheme),
-                  ),
-                for (final appId in appInfo.appIds)
-                  _buildSatelliteTargetAppChip(
-                    context,
-                    selectedDevice,
-                    appId,
-                    catalog[appId]?.name ?? _appLabel(appId),
-                    installed: appInfo.installed.contains(appId),
-                    selected: appId == selectedAppId,
-                    taskCount:
-                        byInstanceApp[selectedDevice.slotId]?[appId]?.length ??
-                        0,
-                    isLocal: selectedDeviceLocal,
-                  ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            Wrap(
-              spacing: AppSpacing.xs,
-              runSpacing: AppSpacing.xs,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: <Widget>[
-                Text('任务', style: AppTextStyles.captionFaint(scheme)),
-                if (selectedAppId.isEmpty)
-                  Text('先选择已安装的智能应用', style: AppTextStyles.captionFaint(scheme))
-                else if (appTopics.isEmpty)
-                  Text(
-                    '「$selectedAppName」还没有任务，点右侧新建。',
-                    style: AppTextStyles.captionFaint(scheme),
-                  ),
-                for (final topic in appTopics)
-                  _buildSatelliteTargetTaskChip(
-                    context,
-                    topic,
-                    selected: topic.id == widget.selectedTopicId,
-                  ),
-                if (canCreateSelected)
-                  InkWell(
-                    borderRadius: BorderRadius.circular(AppRadii.pill),
-                    onTap: () => unawaited(
-                      _createSatelliteTopic(selectedDevice!, selectedAppId),
-                    ),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: scheme.primary,
-                        borderRadius: BorderRadius.circular(AppRadii.pill),
-                      ),
-                      child: Row(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: <Widget>[
-                          Icon(
-                            Icons.add_rounded,
-                            size: 14,
-                            color: scheme.onPrimary,
+                          Row(
+                            children: <Widget>[
+                              Text(
+                                '执行目标',
+                                style: TextStyle(
+                                  fontSize: AppTextSizes.title,
+                                  fontWeight: FontWeight.w700,
+                                  color: scheme.onSurface,
+                                ),
+                              ),
+                              const SizedBox(width: AppSpacing.xs),
+                              _targetCountPill(
+                                scheme,
+                                '${online.length} 在线',
+                                const Color(0xFF2E7D32),
+                              ),
+                              const Spacer(),
+                              Icon(
+                                _compactTargetExpanded
+                                    ? Icons.expand_less_rounded
+                                    : Icons.expand_more_rounded,
+                                size: 18,
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ],
                           ),
-                          const SizedBox(width: 3),
+                          const SizedBox(height: AppSpacing.xxs),
                           Text(
-                            '新建任务',
-                            style: TextStyle(
-                              fontSize: AppTextSizes.caption,
-                              fontWeight: FontWeight.w700,
-                              color: scheme.onPrimary,
-                            ),
+                            compactSummary,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTextStyles.captionFaint(scheme),
                           ),
                         ],
                       ),
                     ),
-                  )
-                else if (selectedDevice.online &&
-                    selectedAppId.isNotEmpty &&
-                    appInfo.installed.contains(selectedAppId))
-                  Tooltip(
-                    message: '「$selectedAppName」尚未上报可执行的远程会话动作，暂不能新建任务',
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.xs),
+                _CreateTopicButton(onCreate: _showCreateDialog),
+              ],
+            )
+          else
+            Row(
+              children: <Widget>[
+                Icon(
+                  Icons.devices_other_outlined,
+                  size: 16,
+                  color: scheme.primary,
+                ),
+                const SizedBox(width: AppSpacing.xs),
+                Text(
+                  '执行目标',
+                  style: TextStyle(
+                    fontSize: AppTextSizes.title,
+                    fontWeight: FontWeight.w700,
+                    color: scheme.onSurface,
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                _targetCountPill(
+                  scheme,
+                  '${online.length} 在线',
+                  const Color(0xFF2E7D32),
+                ),
+                if (offline.isNotEmpty) ...[
+                  const SizedBox(width: AppSpacing.xs),
+                  _targetCountPill(
+                    scheme,
+                    '${offline.length} 离线',
+                    scheme.outline,
+                  ),
+                ],
+                const Spacer(),
+                for (final (value, label) in const <(String, String)>[
+                  ('all', '全部'),
+                  ('online', '在线'),
+                  ('offline', '离线'),
+                ])
+                  _buildTargetFilterPill(scheme, value, label),
+                const SizedBox(width: AppSpacing.xs),
+                _CreateTopicButton(onCreate: _showCreateDialog),
+              ],
+            ),
+          if (!compact || _compactTargetExpanded) ...<Widget>[
+            if (compact) ...[
+              const SizedBox(height: AppSpacing.xs),
+              Wrap(
+                spacing: AppSpacing.xs,
+                runSpacing: AppSpacing.xs,
+                children: <Widget>[
+                  for (final (value, label) in const <(String, String)>[
+                    ('all', '全部'),
+                    ('online', '在线'),
+                    ('offline', '离线'),
+                  ])
+                    _buildTargetFilterPill(scheme, value, label),
+                ],
+              ),
+            ],
+            const SizedBox(height: AppSpacing.sm),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: <Widget>[
+                  for (final device in visibleDevices)
+                    Padding(
+                      padding: const EdgeInsets.only(right: AppSpacing.sm),
+                      child: _buildSatelliteTargetDevice(
+                        context,
+                        device,
+                        smartApps,
+                        active: selectedDevice?.slotId == device.slotId,
+                        isLocal: service.isLocalPrimaryDevice(device),
                       ),
-                      decoration: BoxDecoration(
-                        color: scheme.surfaceContainerHighest.withValues(
-                          alpha: 0.5,
+                    ),
+                ],
+              ),
+            ),
+            if (visibleDevices.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+                child: Text(
+                  '没有符合条件的设备。',
+                  style: AppTextStyles.captionFaint(scheme),
+                ),
+              ),
+            if (selectedDevice != null) ...<Widget>[
+              const SizedBox(height: AppSpacing.sm),
+              Divider(
+                height: 1,
+                color: scheme.outlineVariant.withValues(alpha: 0.4),
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              Wrap(
+                spacing: AppSpacing.xs,
+                runSpacing: AppSpacing.xs,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: <Widget>[
+                  Text(
+                    '${selectedDeviceLocal ? '本机' : '该分身'}的智能应用',
+                    style: AppTextStyles.captionFaint(scheme),
+                  ),
+                  if (appInfo.appIds.isEmpty)
+                    Text(
+                      '没有可承接任务的智能应用',
+                      style: AppTextStyles.captionFaint(scheme),
+                    ),
+                  for (final appId in appInfo.appIds)
+                    _buildSatelliteTargetAppChip(
+                      context,
+                      selectedDevice,
+                      appId,
+                      catalog[appId]?.name ?? _appLabel(appId),
+                      installed: appInfo.installed.contains(appId),
+                      selected: appId == selectedAppId,
+                      taskCount:
+                          byInstanceApp[selectedDevice.slotId]?[appId]
+                              ?.length ??
+                          0,
+                      isLocal: selectedDeviceLocal,
+                    ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.xs),
+              Wrap(
+                spacing: AppSpacing.xs,
+                runSpacing: AppSpacing.xs,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: <Widget>[
+                  Text('任务', style: AppTextStyles.captionFaint(scheme)),
+                  if (selectedAppId.isEmpty)
+                    Text(
+                      '先选择已安装的智能应用',
+                      style: AppTextStyles.captionFaint(scheme),
+                    )
+                  else if (appTopics.isEmpty)
+                    Text(
+                      '「$selectedAppName」还没有任务，点右侧新建。',
+                      style: AppTextStyles.captionFaint(scheme),
+                    ),
+                  for (final topic in appTopics)
+                    _buildSatelliteTargetTaskChip(
+                      context,
+                      topic,
+                      selected: topic.id == widget.selectedTopicId,
+                    ),
+                  if (canCreateSelected)
+                    InkWell(
+                      borderRadius: BorderRadius.circular(AppRadii.pill),
+                      onTap: () => unawaited(
+                        _createSatelliteTopic(selectedDevice!, selectedAppId),
+                      ),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
                         ),
-                        borderRadius: BorderRadius.circular(AppRadii.pill),
-                        border: Border.all(
-                          color: scheme.outlineVariant.withValues(alpha: 0.5),
+                        decoration: BoxDecoration(
+                          color: scheme.primary,
+                          borderRadius: BorderRadius.circular(AppRadii.pill),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Icon(
+                              Icons.add_rounded,
+                              size: 14,
+                              color: scheme.onPrimary,
+                            ),
+                            const SizedBox(width: AppSpacing.xxs),
+                            Text(
+                              '新建任务',
+                              style: TextStyle(
+                                fontSize: AppTextSizes.caption,
+                                fontWeight: FontWeight.w700,
+                                color: scheme.onPrimary,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      child: Text(
-                        '暂不能新建任务',
-                        style: TextStyle(
-                          fontSize: AppTextSizes.caption,
-                          color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
+                    )
+                  else if (selectedDevice.online &&
+                      selectedAppId.isNotEmpty &&
+                      appInfo.installed.contains(selectedAppId))
+                    Tooltip(
+                      message: '「$selectedAppName」尚未上报可执行的远程会话动作，暂不能新建任务',
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: scheme.surfaceContainerHighest.withValues(
+                            alpha: 0.5,
+                          ),
+                          borderRadius: BorderRadius.circular(AppRadii.pill),
+                          border: Border.all(
+                            color: scheme.outlineVariant.withValues(alpha: 0.5),
+                          ),
+                        ),
+                        child: Text(
+                          '暂不能新建任务',
+                          style: TextStyle(
+                            fontSize: AppTextSizes.caption,
+                            color: scheme.onSurfaceVariant.withValues(
+                              alpha: 0.7,
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-              ],
-            ),
-          ],
-          if (groups.isNotEmpty) ...<Widget>[
-            const SizedBox(height: AppSpacing.xs),
-            Wrap(
-              spacing: AppSpacing.xs,
-              runSpacing: AppSpacing.xs,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: <Widget>[
-                Text('任务群', style: AppTextStyles.captionFaint(scheme)),
-                for (final topic in groups)
-                  _buildSatelliteTargetTaskChip(
-                    context,
-                    topic,
-                    selected: topic.id == widget.selectedTopicId,
-                  ),
-              ],
-            ),
+                ],
+              ),
+            ],
+            if (groups.isNotEmpty) ...<Widget>[
+              const SizedBox(height: AppSpacing.xs),
+              Wrap(
+                spacing: AppSpacing.xs,
+                runSpacing: AppSpacing.xs,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: <Widget>[
+                  Text('任务群', style: AppTextStyles.captionFaint(scheme)),
+                  for (final topic in groups)
+                    _buildSatelliteTargetTaskChip(
+                      context,
+                      topic,
+                      selected: topic.id == widget.selectedTopicId,
+                    ),
+                ],
+              ),
+            ],
           ],
         ],
+      ),
+    );
+  }
+
+  Widget _buildTargetFilterPill(
+    ColorScheme scheme,
+    String value,
+    String label,
+  ) {
+    final selected = _targetDeviceFilter == value;
+    return InkWell(
+      borderRadius: BorderRadius.circular(AppRadii.pill),
+      onTap: () => setState(() => _targetDeviceFilter = value),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+        decoration: BoxDecoration(
+          color: selected ? scheme.primaryContainer : scheme.surface,
+          borderRadius: BorderRadius.circular(AppRadii.pill),
+          border: Border.all(
+            color: selected
+                ? scheme.primary.withValues(alpha: 0.35)
+                : scheme.outlineVariant.withValues(alpha: 0.6),
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: AppTextSizes.caption,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
+            color: selected
+                ? scheme.onPrimaryContainer
+                : scheme.onSurfaceVariant,
+          ),
+        ),
       ),
     );
   }
@@ -969,7 +1068,12 @@ class _TopicsPageState extends State<TopicsPage> {
     final color = _satelliteRunColor(scheme, state);
     return InkWell(
       borderRadius: BorderRadius.circular(AppRadii.pill),
-      onTap: () => widget.onSelect?.call(topic.id),
+      onTap: () {
+        widget.onSelect?.call(topic.id);
+        if (_compactTargetExpanded) {
+          setState(() => _compactTargetExpanded = false);
+        }
+      },
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
         decoration: BoxDecoration(

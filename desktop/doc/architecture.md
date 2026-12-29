@@ -200,7 +200,7 @@ diary/YYYY-MM-DD/
 
 打开外部文件（文本/图片）是全局能力，不属于任何分区、也不再是插件页卡片：入口为顶部快捷入口、`Ctrl+O` 与全窗口拖拽，统一落到日记分区的工作区标签（`widgets/file_viewer_panel.dart` + `core/workspace_layout.dart`）；打开成功后主壳会切到日记分区并提示，避免标签开在后台。这条全局入口保持不变；需要先浏览目录再打开时走「文件」分区（见上一节）。资料库只负责「导入」与打开自己持有的条目（文本进编辑器、PDF 走系统打开）。
 
-**双屏**：快捷入口内置「双屏」（`QuickToolKind.dualScreen`，`services/quick_tool_providers.dart`）开启左右分栏。`core/app_kit/lib/widgets/dual_pane_frame.dart` 只负责分栏与可拖分隔条，且**始终**在 `HomeShell` 主内容树里（单屏时 `right == null`），保证开关双屏不重建左栏 `IndexedStack`。左栏照旧按 `_selectedIndex` 渲染；右栏固定 `_pinnedSection`，被固定的分区在左栏换成 `SizedBox.shrink()` 占位，保证同一分区只挂载一份。固定/取消固定/退出双屏、访问门禁（`_ensureSectionAccess`）与插件键盘运行时收尾（`_stopHiddenPluginRuntime`）都在 `screens/home_shell.dart`；侧栏通过 `AppSidebar.pinnedId` 置灰固定项、`draggableSections` 暴露拖拽源。双屏状态与固定分区不持久化。
+**双屏**：快捷入口内置「双屏」（`QuickToolKind.dualScreen`，`services/quick_tool_providers.dart`）开启左右分栏。默认落右屏的分区必须在 `NavSection` 声明 `supportsCompactPane`（右屏恒为 compact 窄栏；契约见 `doc/ui-conventions.md` §1.4）；任意右栏固定分区都可经页头「移到左屏」换到主屏。`core/app_kit/lib/widgets/dual_pane_frame.dart` 只负责分栏与可拖分隔条，且**始终**在 `HomeShell` 主内容树里（单屏时 `right == null`），保证开关双屏不重建左栏 `IndexedStack`。左栏照旧按 `_selectedIndex` 渲染；右栏固定 `_pinnedSection`，被固定的分区在左栏换成 `SizedBox.shrink()` 占位，保证同一分区只挂载一份。固定/取消固定/退出双屏、访问门禁（`_ensureSectionAccess`）与插件键盘运行时收尾（`_stopHiddenPluginRuntime`）都在 `screens/home_shell.dart`；侧栏通过 `AppSidebar.pinnedId` 置灰固定项、`draggableSections` 暴露拖拽源。双屏状态与固定分区不持久化。
 
 **右栏宽度**：右栏是固定基准窄栏（默认 420，可拖 360–460，窗口缩放时宽度不变），始终落在 `compact` / `viewportClass == xs`；比 1100px 窄时右栏被动隐藏并保留内容。右栏内置面板（日历、JS 控制台）保留右栏标题栏；固定分区页不套右栏标题栏，由页面自身页头承载，宿主经 `PaneShellScope`（`core/app_kit/lib/widgets/pane_chrome.dart`）注入「移到左屏 / 取消固定 / 退出双屏」，避免双页头。分栏角色（`main` / `side` / `single`）由 `PaneViewport.paneRole` 下发并写入插件 `env.pane`。
 
