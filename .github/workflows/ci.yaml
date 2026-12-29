@@ -94,6 +94,18 @@ jobs:
           New-Item -ItemType Directory -Path build/test_reports -Force | Out-Null
           flutter test --reporter expanded --file-reporter json:build/test_reports/flutter_test.json
 
+      - name: Run official plugin test suites
+        if: hashFiles('lg-plugin/README.md') != ''
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "dist\pluginctl\pluginctl.exe")) {
+            powershell -NoProfile -ExecutionPolicy Bypass -File scripts\build_plugin_cli.ps1
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          $pluginRoot = Join-Path $env:GITHUB_WORKSPACE 'lg-plugin'
+          & dist\pluginctl\pluginctl.exe test --all --plugin-root $pluginRoot --json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Build test report
         if: always()
         shell: pwsh
