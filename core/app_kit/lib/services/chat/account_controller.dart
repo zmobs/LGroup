@@ -142,6 +142,7 @@ class AccountController extends ChangeNotifier {
       } else {
         await _data.ensureLoaded();
         await ensureTerminal();
+        unawaited(_account.refreshUserFromServer());
         unawaited(loadInvites());
       }
     } catch (error, stackTrace) {

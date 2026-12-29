@@ -1147,6 +1147,40 @@ class AccountService extends ChangeNotifier {
 
   // ---- 内部 ---------------------------------------------------------------
 
+  /// 用 `GET /api/auth/me` 同步当前用户资料（补齐旧会话缺失的 userCode 等字段）。
+  Future<void> refreshUserFromServer() async {
+    if (_session == null) {
+      return;
+    }
+    try {
+      final access = await ensureAccess();
+      if (access == null) {
+        return;
+      }
+      final current = _session;
+      if (current == null) {
+        return;
+      }
+      final json = await _get(current.serverUrl, '/api/auth/me', access);
+      final user = AccountUser.tryParse(json['user']);
+      if (user == null) {
+        return;
+      }
+      final latest = _session;
+      if (latest == null || latest.user.id != user.id) {
+        return;
+      }
+      await _save(latest.copyWith(user: user));
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Account',
+        '同步账号资料失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
   Future<AccountSession> _requireAccess() async {
     final session = _session;
     if (session == null) {
