@@ -111,9 +111,7 @@ Future<void> _dispatch(_BrokerEndpoint broker, _Options options) async {
           _printApps(_decodeObject(response.body));
           return;
         default:
-          throw FormatException(
-            'apps 的子命令只有 list（默认）、publish、delete、revoke',
-          );
+          throw FormatException('apps 的子命令只有 list（默认）、publish、delete、revoke');
       }
     case 'plugins':
       final response = await broker.get('/v1/proxy/api/market/plugins');
@@ -142,9 +140,7 @@ Future<void> _dispatch(_BrokerEndpoint broker, _Options options) async {
           _printStorage(_decodeObject(response.body));
           return;
         default:
-          throw FormatException(
-            'storage 的子命令只有 list（默认）、set 与 test',
-          );
+          throw FormatException('storage 的子命令只有 list（默认）、set 与 test');
       }
     case 'account':
       if (sub == 'reset') {
@@ -173,10 +169,6 @@ Future<void> _dispatch(_BrokerEndpoint broker, _Options options) async {
           );
       }
     case 'calendar':
-      if (sub == 'publish') {
-        await _calendarPublish(broker, options);
-        return;
-      }
       if (sub == 'pubkey') {
         final response = await broker.get(
           '/v1/proxy/api/calendar/pubkey',
@@ -196,9 +188,7 @@ Future<void> _dispatch(_BrokerEndpoint broker, _Options options) async {
         return;
       }
       if (sub.isNotEmpty && sub != 'show') {
-        throw FormatException(
-          'calendar 的子命令只有 show（默认）、pubkey 与 publish',
-        );
+        throw FormatException('calendar 的子命令只有 show（默认）与 pubkey');
       }
       final response = await broker.get('/v1/proxy/api/calendar/cn-workdays');
       if (options.json) {
@@ -279,7 +269,11 @@ Future<void> _appsPublish(_BrokerEndpoint broker, _Options options) async {
 }
 
 Future<void> _appsDelete(_BrokerEndpoint broker, _Options options) async {
-  final id = _positionalAt(options, 1, '用法：adminctl apps delete <应用ID> [版本] --yes');
+  final id = _positionalAt(
+    options,
+    1,
+    '用法：adminctl apps delete <应用ID> [版本] --yes',
+  );
   final version = options.positional.length > 2 ? options.positional[2] : '';
   if (!options.yes) {
     stderr.writeln(
@@ -318,10 +312,7 @@ Future<void> _appsRevoke(_BrokerEndpoint broker, _Options options) async {
   final response = await broker.post(
     '/v1/proxy/api/apps/admin/versions/${Uri.encodeComponent(version)}/revoke',
     body: utf8.encode(
-      jsonEncode(<String, Object?>{
-        'appId': id,
-        'reason': options.reason,
-      }),
+      jsonEncode(<String, Object?>{'appId': id, 'reason': options.reason}),
     ),
   );
   if (options.json) {
@@ -331,27 +322,7 @@ Future<void> _appsRevoke(_BrokerEndpoint broker, _Options options) async {
   _printKeyValues(_decodeObject(response.body));
 }
 
-Future<void> _calendarPublish(
-  _BrokerEndpoint broker,
-  _Options options,
-) async {
-  final body = _readJsonFile(options, '法定工作日数据包');
-  _noteConfirm('发布法定工作日数据包');
-  final response = await broker.put(
-    '/v1/proxy/api/calendar/cn-workdays',
-    body: utf8.encode(jsonEncode(body)),
-  );
-  if (options.json) {
-    _printJson(response.body);
-    return;
-  }
-  _printCalendar(_decodeObject(response.body));
-}
-
-Future<void> _keysBackup(
-  _BrokerEndpoint broker,
-  _Options options,
-) async {
+Future<void> _keysBackup(_BrokerEndpoint broker, _Options options) async {
   final purpose = _purposeAt(options, 1, 'apps|plugin|calendar');
   final out = options.out?.trim() ?? '';
   if (out.isEmpty) {
@@ -373,15 +344,10 @@ Future<void> _keysBackup(
   );
   await _restrictFilePermissions(file);
   stdout.writeln('已写入加密私钥备份：${file.path}');
-  stderr.writeln(
-    '提醒：备份只含 AUTH_SECRET 加密密文；恢复时必须使用同一 AUTH_SECRET。',
-  );
+  stderr.writeln('提醒：备份只含 AUTH_SECRET 加密密文；恢复时必须使用同一 AUTH_SECRET。');
 }
 
-Future<void> _storageSet(
-  _BrokerEndpoint broker,
-  _Options options,
-) async {
+Future<void> _storageSet(_BrokerEndpoint broker, _Options options) async {
   final body = _readJsonFile(options, 'COS 存储配置');
   _noteConfirm('保存腾讯云 COS 存储配置');
   final response = await broker.put(
@@ -395,10 +361,7 @@ Future<void> _storageSet(
   _printStorage(_decodeObject(response.body));
 }
 
-Future<void> _storageTest(
-  _BrokerEndpoint broker,
-  _Options options,
-) async {
+Future<void> _storageTest(_BrokerEndpoint broker, _Options options) async {
   final body = _readJsonFile(options, 'COS 连接测试配置');
   _noteConfirm('用提交的配置写入并删除一个 COS 探针文件');
   final response = await broker.post(
@@ -412,10 +375,7 @@ Future<void> _storageTest(
   _printStorageTest(_decodeObject(response.body));
 }
 
-Future<void> _accountReset(
-  _BrokerEndpoint broker,
-  _Options options,
-) async {
+Future<void> _accountReset(_BrokerEndpoint broker, _Options options) async {
   final email = options.email?.trim() ?? '';
   if (email.isEmpty) {
     throw const FormatException(
@@ -460,10 +420,7 @@ Future<void> _accountReset(
   );
 }
 
-Future<void> _satelliteList(
-  _BrokerEndpoint broker,
-  _Options options,
-) async {
+Future<void> _satelliteList(_BrokerEndpoint broker, _Options options) async {
   final response = await broker.get(
     '/v1/proxy/api/artifacts/builds?limit=${options.limit}',
   );
@@ -496,13 +453,12 @@ Future<void> _satelliteBackfill(
   );
 }
 
-Future<void> _satelliteCheck(
-  _BrokerEndpoint broker,
-  _Options options,
-) async {
-  final repo = _normalizeGitHubRepo(options.repo?.trim().isNotEmpty == true
-      ? options.repo!.trim()
-      : 'zmobs/LGroup');
+Future<void> _satelliteCheck(_BrokerEndpoint broker, _Options options) async {
+  final repo = _normalizeGitHubRepo(
+    options.repo?.trim().isNotEmpty == true
+        ? options.repo!.trim()
+        : 'zmobs/LGroup',
+  );
   final ref = options.ref?.trim().isNotEmpty == true
       ? options.ref!.trim()
       : 'main';
@@ -516,17 +472,14 @@ Future<void> _satelliteCheck(
   final deviceCheck = options.devices
       ? await _loadDevices(options, state)
       : null;
-  final drifted =
-      behind > 0 || noArtifacts || (deviceCheck?.drifted ?? false);
+  final drifted = behind > 0 || noArtifacts || (deviceCheck?.drifted ?? false);
 
   if (options.json) {
     stdout.writeln(
       const JsonEncoder.withIndent('  ').convert(<String, Object?>{
         ...state.toJson(),
         'artifactsSource': source.label,
-        'artifacts': <Object?>[
-          for (final item in freshness) item.toJson(),
-        ],
+        'artifacts': <Object?>[for (final item in freshness) item.toJson()],
         'freshness': <String, Object?>{
           'total': freshness.length,
           'behind': behind,
@@ -567,9 +520,7 @@ Future<void> _satelliteCheck(
   } else if (freshness.isEmpty) {
     stdout.writeln('服务端还没有分身产物。');
   } else {
-    stdout.writeln(
-      '服务端当前分发的分身构建（来源：${source.label}）：',
-    );
+    stdout.writeln('服务端当前分发的分身构建（来源：${source.label}）：');
     _printTable(
       <String>['平台', '架构', '类型', '构建提交', '状态', '说明'],
       <List<String>>[
@@ -588,9 +539,9 @@ Future<void> _satelliteCheck(
     stdout.writeln(
       behind == 0
           ? '结论：${freshness.length} 组产物与 ${state.shortSha} 对齐'
-              '${unknown > 0 ? '（$unknown 组待核对）' : ''}'
+                '${unknown > 0 ? '（$unknown 组待核对）' : ''}'
           : '结论：$behind 组产物不是 ${state.shortSha} 的最新构建'
-              '${unknown > 0 ? '（另有 $unknown 组待核对）' : ''}',
+                '${unknown > 0 ? '（另有 $unknown 组待核对）' : ''}',
     );
   }
   if (deviceCheck != null) {
@@ -621,10 +572,7 @@ Future<void> _satelliteCheck(
   }
 }
 
-Future<void> _satelliteBuild(
-  _BrokerEndpoint broker,
-  _Options options,
-) async {
+Future<void> _satelliteBuild(_BrokerEndpoint broker, _Options options) async {
   if (!options.yes) {
     stderr.writeln(
       '这会触发 GitHub Actions 构建分身产物。确认后加 --yes 再执行：\n'
@@ -634,9 +582,11 @@ Future<void> _satelliteBuild(
     exitCode = 4;
     return;
   }
-  final repo = _normalizeGitHubRepo(options.repo?.trim().isNotEmpty == true
-      ? options.repo!.trim()
-      : 'zmobs/LGroup');
+  final repo = _normalizeGitHubRepo(
+    options.repo?.trim().isNotEmpty == true
+        ? options.repo!.trim()
+        : 'zmobs/LGroup',
+  );
   final ref = options.ref?.trim().isNotEmpty == true
       ? options.ref!.trim()
       : 'main';
@@ -1017,9 +967,7 @@ Future<_ArtifactSource> _loadArtifacts(
   }
 }
 
-Future<List<Map<String, Object?>>> _artifactsViaIndex(
-  _Options options,
-) async {
+Future<List<Map<String, Object?>>> _artifactsViaIndex(_Options options) async {
   final dataDirectory = _resolveDataDirectory(options.dataDirectory);
   final resolved = await resolveSatelliteCredentials(
     dataDirectory: dataDirectory.path,
@@ -1085,10 +1033,7 @@ Future<_DeviceCheckResult> _loadDevices(
       fallbackSha: state.headSha.isEmpty ? null : state.headSha,
       fallbackLabel: '仓库 HEAD',
     );
-    return _DeviceCheckResult(
-      source: '主终端凭据',
-      items: report.devices,
-    );
+    return _DeviceCheckResult(source: '主终端凭据', items: report.devices);
   } on SatelliteCredentialException catch (error) {
     return _DeviceCheckResult.failed(error.message);
   } on Object catch (error) {
@@ -1106,8 +1051,7 @@ Future<Map<String, Object?>> _githubRequest(
   Object? body,
 }) async {
   final credential = token ?? await _githubToken();
-  final client = HttpClient()
-    ..connectionTimeout = const Duration(seconds: 10);
+  final client = HttpClient()..connectionTimeout = const Duration(seconds: 10);
   try {
     final request = await client.openUrl(method, uri);
     request.headers.set('accept', 'application/vnd.github+json');
@@ -1118,9 +1062,7 @@ Future<Map<String, Object?>> _githubRequest(
       request.headers.contentType = ContentType.json;
       request.write(jsonEncode(body));
     }
-    final response = await request.close().timeout(
-      const Duration(seconds: 30),
-    );
+    final response = await request.close().timeout(const Duration(seconds: 30));
     final text = await response.transform(utf8.decoder).join();
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw _CommandException(
@@ -1157,9 +1099,7 @@ Future<String> _githubToken() async {
     return fromEnv;
   }
   final home =
-      Platform.environment['USERPROFILE'] ??
-      Platform.environment['HOME'] ??
-      '';
+      Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'] ?? '';
   if (home.trim().isNotEmpty) {
     final path = <String>[
       home,
@@ -1304,10 +1244,7 @@ List<_ArtifactSummary> _latestArtifacts(Map<String, Object?> body) {
   return <_ArtifactSummary>[
     for (final item in raw)
       if (item is Map)
-        _ArtifactSummary(
-          kind: _text(item['kind']),
-          sha: _text(item['sha']),
-        ),
+        _ArtifactSummary(kind: _text(item['kind']), sha: _text(item['sha'])),
   ];
 }
 
@@ -1352,10 +1289,7 @@ void _printStorage(Map<String, Object?> body) {
         '生效后端',
         _text(body['active']) == 'cos' ? '腾讯云 COS（境内优先）' : 'Cloudflare R2（兜底）',
       ],
-      <String>[
-        'COS 配置',
-        configured ? (enabled ? '已启用' : '已保存，未启用') : '未配置',
-      ],
+      <String>['COS 配置', configured ? (enabled ? '已启用' : '已保存，未启用') : '未配置'],
       <String>['SecretId', _text(cos['secretId'])],
       <String>[
         'SecretKey',
@@ -1570,9 +1504,7 @@ class _BrokerEndpoint {
     final endpointFile = File(
       '${dir.path}${Platform.pathSeparator}broker.json',
     );
-    final keypassFile = File(
-      '${dir.path}${Platform.pathSeparator}keypass.txt',
-    );
+    final keypassFile = File('${dir.path}${Platform.pathSeparator}keypass.txt');
     if (!await endpointFile.exists() || !await keypassFile.exists()) {
       return null;
     }
@@ -1609,8 +1541,7 @@ class _BrokerEndpoint {
     List<int>? body,
     bool allowNotFound = false,
   }) async {
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 5);
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
     try {
       final uri = Uri.parse('http://127.0.0.1:$port$path');
       final request = await client.openUrl(method, uri);
@@ -1639,10 +1570,7 @@ class _BrokerEndpoint {
         );
       }
       if (response.statusCode == 403) {
-        throw _BrokerError(
-          403,
-          '管理台拒绝了该操作：${_errorText(text)}',
-        );
+        throw _BrokerError(403, '管理台拒绝了该操作：${_errorText(text)}');
       }
       if (response.statusCode < 200 || response.statusCode >= 300) {
         throw _BrokerError(
@@ -1974,8 +1902,6 @@ adminctl - LGroup 管理台本机 CLI（需要管理台已登录并生成 CLI �
   adminctl apps publish --file <定义.json>   发布 / 覆盖应用中心定义
   adminctl apps revoke <应用ID> <版本> [--reason 原因]
   adminctl apps delete <应用ID> [版本] --yes 删除应用或单个版本
-  adminctl calendar publish --file <数据包.json>
-                                           发布法定工作日数据包
   adminctl storage set --file <COS配置.json> 保存 / 覆盖 COS 配置与开关
   adminctl storage test --file <COS配置.json>
                                            写入并删除探针文件测试连接

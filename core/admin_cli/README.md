@@ -55,7 +55,6 @@ CLI 读取两个文件，都不落任何长期凭据：
 | `adminctl apps publish --file <定义.json>` | 发布 / 覆盖应用中心定义 |
 | `adminctl apps revoke <应用ID> <版本> [--reason 原因]` | 撤销一个应用版本 |
 | `adminctl apps delete <应用ID> [版本] --yes` | 删除应用或单个版本 |
-| `adminctl calendar publish --file <数据包.json>` | 发布法定工作日数据包 |
 | `adminctl storage set --file <COS配置.json>` | 保存 / 覆盖 COS 配置与开关 |
 | `adminctl storage test --file <COS配置.json>` | 写入并删除探针文件测试 COS 连接 |
 | `adminctl account reset --email <邮箱> --yes` | 重置账号认证器并输出新 secret |

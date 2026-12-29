@@ -8,8 +8,8 @@
 > `VisionService`（按点调度 / 需求判定 / 退避 / 本机缓存）、数据大盘接入、
 > 法定工作日内置观测点与数据源、首页多指标弹窗、桌面主终端执行门禁、
 > 法定节假日数据包客户端分发（ETag / checksum / Ed25519 / 覆盖期校验 /
-> 原子写回 / 失败退避）、日历更新事件接线，以及服务端发布与分发端点
-> （`/api/calendar/cn-workdays`、`/api/calendar/pubkey`，发布需 ADMIN_TOKEN）。
+> 原子写回 / 失败退避）、日历更新事件接线，以及服务端自动入库与分发端点
+> （`/api/calendar/ingest` 从上游自动入库，`/api/calendar/cn-workdays`、`/api/calendar/pubkey` 分发；手工发布已下线）。
 > 未实施：opencode 指标采集搬回插件侧、账号级结果集云同步、
 > 移动端/分身只读页、日历规则编辑 UI。
 >
