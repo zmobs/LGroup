@@ -176,6 +176,54 @@ void main() {
     await controller.disconnect();
   });
 
+  test('HubChatController：设备名册投影为远程 bot 名册', () async {
+    final temp = await Directory.systemTemp.createTemp('hub_chat_roster_');
+    addTearDown(() {
+      if (temp.existsSync()) {
+        temp.deleteSync(recursive: true);
+      }
+    });
+    final paths = HubPaths(temp.path);
+    final daemon = HubDaemon(paths: paths, taskSweepInterval: null);
+    await daemon.start(primaryTerminalId: 'term_primary');
+    addTearDown(daemon.stop);
+    daemon.deviceStore!.upsertDevice(
+      botId: 'bot_dev_1',
+      terminalId: 'dev_1',
+      name: '书房分身',
+      platform: 'linux',
+      kind: 'satellite',
+      capabilities: const <String>['diary.list', 'reminder.create'],
+      writeCapabilities: const <String>['reminder.create'],
+      approvalMode: 'auto',
+      slotId: 'slot_1',
+    );
+
+    final controller = HubChatController(
+      dataDirectory: temp,
+      config: AppConfig(rootDirectory: temp),
+      displayName: '桌面',
+    );
+    addTearDown(controller.dispose);
+    await controller.connect();
+    await _waitUntil(() => controller.isConnected, reason: 'Hub SSE 就绪');
+    await _waitUntil(
+      () => controller.bots.any((bot) => bot.id == 'bot_dev_1'),
+      reason: '远程设备 bot 投影',
+    );
+    final remote = controller.bots.firstWhere((bot) => bot.id == 'bot_dev_1');
+    expect(remote.isRemote, isTrue);
+    expect(remote.ownerTerminalId, 'dev_1');
+    expect(remote.name, '书房分身');
+    expect(remote.capabilities, contains('diary.list'));
+    expect(remote.writeCapabilities, contains('reminder.create'));
+    expect(remote.approvalMode, 'auto');
+    expect(remote.slotId, 'slot_1');
+    expect(remote.online, isFalse);
+    expect(controller.localBots.any((bot) => bot.id == 'bot_dev_1'), isFalse);
+    await controller.disconnect();
+  });
+
   test('Hub 附件上传/下载：经本地附件仓并在聊天流里生成文件消息', () async {
     final temp = await Directory.systemTemp.createTemp('hub_chat_attach_');
     addTearDown(() {

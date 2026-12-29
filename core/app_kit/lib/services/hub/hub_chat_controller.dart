@@ -71,6 +71,7 @@ class HubChatController extends ChangeNotifier implements ChatController {
   List<ChatMessage> _topicMessages = <ChatMessage>[];
   List<ChatTopic> _topics = <ChatTopic>[];
   List<ChatBotDef> _bots = <ChatBotDef>[];
+  List<ChatBotDef> _localBots = <ChatBotDef>[];
   List<ChatDeviceStatus> _devices = const <ChatDeviceStatus>[];
   String? _activeGroupId;
   bool _hasMoreOlder = false;
@@ -738,6 +739,7 @@ class HubChatController extends ChangeNotifier implements ChatController {
         }
       }
       _devices = parsed;
+      _bots = _mergeBotRoster();
       _notify();
     } on Object catch (error, stackTrace) {
       AppLogger.instance.warn(
@@ -995,8 +997,37 @@ class HubChatController extends ChangeNotifier implements ChatController {
         }
       }
     }
-    _bots = parsed;
+    _localBots = parsed;
+    _bots = _mergeBotRoster();
     _notify();
+  }
+
+  /// 本地助手名册 + 设备名册投影的远程 bot（供聊天 `@设备` 与名册展示）。
+  List<ChatBotDef> _mergeBotRoster() {
+    final result = <ChatBotDef>[..._localBots];
+    final seen = <String>{for (final bot in result) bot.id};
+    for (final device in _devices) {
+      final botId = device.botId.trim();
+      if (botId.isEmpty || !seen.add(botId)) {
+        continue;
+      }
+      result.add(
+        ChatBotDef(
+          id: botId,
+          name: device.name.trim().isEmpty ? botId : device.name.trim(),
+          type: ChatBotType.remote,
+          ownerTerminalId: device.terminalId,
+          capabilities: device.capabilities,
+          writeCapabilities: device.writeCapabilities,
+          online: device.online,
+          source: 'device',
+          deviceKind: device.kind,
+          slotId: device.slotId,
+          approvalMode: device.approvalMode,
+        ),
+      );
+    }
+    return result;
   }
 
   void _upsertMessage(ChatMessage message) {
