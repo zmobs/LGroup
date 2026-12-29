@@ -176,6 +176,72 @@ void main() {
     await controller.disconnect();
   });
 
+  test('Hub 附件上传/下载：经本地附件仓并在聊天流里生成文件消息', () async {
+    final temp = await Directory.systemTemp.createTemp('hub_chat_attach_');
+    addTearDown(() {
+      if (temp.existsSync()) {
+        temp.deleteSync(recursive: true);
+      }
+    });
+    final source = File(p.join(temp.path, '报告.txt'));
+    final bytes = utf8.encode('附件内容 hello hub');
+    await source.writeAsBytes(bytes);
+    final paths = HubPaths(temp.path);
+    final daemon = HubDaemon(paths: paths, taskSweepInterval: null);
+    await daemon.start(primaryTerminalId: 'term_primary');
+    addTearDown(daemon.stop);
+    final controller = HubChatController(
+      dataDirectory: temp,
+      config: AppConfig(rootDirectory: temp),
+      autoLaunchHub: false,
+    );
+    addTearDown(controller.dispose);
+    await controller.connect();
+    await _waitUntil(() => controller.isConnected, reason: 'Hub 已连接');
+
+    final progress = <int>[];
+    final uploaded = await controller.uploadFile(
+      source.path,
+      onProgress: (sent, total) => progress.add(sent),
+    );
+    expect(uploaded, isNotNull);
+    expect(uploaded!.name, '报告.txt');
+    expect(uploaded.size, bytes.length);
+    expect(uploaded.url, startsWith('hub://attachment/'));
+    expect(progress.last, bytes.length);
+    expect(daemon.attachmentStore!.localCount, 1);
+    final blobs = daemon.status()['blobs'] as Map<String, dynamic>;
+    expect(blobs['localCount'], 1);
+
+    // 文件消息已落 Hub 聊天流。
+    expect(controller.groupMessages, hasLength(1));
+    final message = controller.groupMessages.single;
+    expect(message.kind, ChatMessageKind.file);
+    expect(message.file?.id, uploaded.id);
+    expect(message.file?.name, '报告.txt');
+
+    // 下载回本机，字节一致。
+    final target = File(p.join(temp.path, 'out', 'downloaded.txt'));
+    await controller.downloadFile(uploaded, target.path);
+    expect(await target.readAsBytes(), bytes);
+
+    // 缺失附件下载给出明确错误。
+    await expectLater(
+      controller.downloadFile(
+        const ChatFile(
+          id: 'att_missing',
+          name: 'x',
+          size: 1,
+          contentType: '',
+          url: 'hub://attachment/att_missing',
+        ),
+        target.path,
+      ),
+      throwsA(isA<ChatException>()),
+    );
+    await controller.disconnect();
+  });
+
   test('Hub 未运行时给出明确错误状态', () async {
     final temp = await Directory.systemTemp.createTemp('hub_chat_offline_');
     addTearDown(() {

@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:lgroup_chat_core/lgroup_chat_core.dart';
 import 'package:lgroup_hub_core/hub_core.dart';
+import 'package:path/path.dart' as p;
 
 import '../../core/app_logger.dart';
 import '../../data/app_config.dart';
@@ -1093,7 +1095,82 @@ class HubChatController extends ChangeNotifier implements ChatController {
     String? topicId,
     String? transferId,
   }) async {
-    throw const ChatException('主终端附件功能尚未接入（P3）');
+    if (!isConnected) {
+      throw const ChatException('未连接到主终端服务');
+    }
+    final file = File(path);
+    if (!await file.exists()) {
+      throw const ChatException('文件不存在');
+    }
+    final length = await file.length();
+    if (length > kChatMaxUploadBytes) {
+      throw const ChatException('文件超过 90 MB 上限');
+    }
+    final bytes = await file.readAsBytes();
+    onProgress?.call(0, length);
+    final Map<String, dynamic> result;
+    try {
+      result = await _invoke(
+        'attachment.put',
+        <String, dynamic>{
+          'data': base64Encode(bytes),
+          'name': p.basename(file.path),
+          'source': 'ui:$_terminalId',
+        },
+        transferId == null || transferId.trim().isEmpty
+            ? null
+            : 'att_up_${transferId.trim()}',
+      );
+      onProgress?.call(length, length);
+    } on Object catch (error) {
+      throw ChatException(_errorText(error));
+    }
+    final raw = result['attachment'];
+    if (raw is! Map) {
+      throw const ChatException('主终端没有返回附件信息');
+    }
+    final attachment = Map<String, dynamic>.from(raw);
+    final attachmentId = '${attachment['id'] ?? ''}';
+    final name = '${attachment['name'] ?? p.basename(file.path)}';
+    final fileJson = <String, dynamic>{
+      'id': attachmentId,
+      'name': name,
+      'size': attachment['size'] ?? length,
+      'contentType': '${attachment['mime'] ?? ''}',
+      'url': 'hub://attachment/$attachmentId',
+    };
+    final chatFile = ChatFile.tryParse(fileJson);
+    if (chatFile == null) {
+      throw const ChatException('附件索引格式非法');
+    }
+    // 文件消息经 Hub 落库并广播（发送方同 id 幂等）。
+    final messageId = _newMessageId();
+    final groupId = (topicId ?? _activeGroupId)?.trim() ?? '';
+    try {
+      final sent = await _invoke('chat.message.send', <String, dynamic>{
+        'id': messageId,
+        'room': kChatDefaultRoom,
+        'topicId': groupId,
+        'kind': 'file',
+        'text': name,
+        'file': fileJson,
+        'senderId': _terminalId,
+        'senderName': _displayName,
+        'senderAvatar': _avatar,
+      }, 'send_$messageId');
+      final rawMessage = sent['message'];
+      if (rawMessage is Map) {
+        final parsed = ChatMessage.tryParse(
+          Map<String, dynamic>.from(rawMessage),
+        );
+        if (parsed != null) {
+          _replaceMessage(parsed);
+        }
+      }
+    } on Object catch (error) {
+      throw ChatException(_errorText(error));
+    }
+    return chatFile;
   }
 
   @override
@@ -1102,7 +1179,47 @@ class HubChatController extends ChangeNotifier implements ChatController {
     String targetPath, {
     String? transferId,
   }) async {
-    throw const ChatException('主终端附件功能尚未接入（P3）');
+    if (!isConnected) {
+      throw const ChatException('未连接到主终端服务');
+    }
+    Map<String, dynamic> result;
+    try {
+      result = await _invoke('attachment.get', <String, dynamic>{
+        'attachmentId': file.id,
+      });
+    } on Object catch (error) {
+      throw ChatException(_errorText(error));
+    }
+    final raw = result['data'];
+    if (raw is! String || raw.isEmpty) {
+      throw const ChatException('主终端没有返回附件数据');
+    }
+    final List<int> bytes;
+    try {
+      bytes = base64Decode(raw);
+    } on FormatException {
+      throw const ChatException('附件数据不是合法 base64');
+    }
+    final target = File(targetPath);
+    await target.parent.create(recursive: true);
+    final tmp = File(
+      p.join(
+        target.parent.path,
+        '.${p.basename(target.path)}.${DateTime.now().microsecondsSinceEpoch}.tmp',
+      ),
+    );
+    try {
+      await tmp.writeAsBytes(bytes, flush: true);
+      if (await target.exists()) {
+        await target.delete();
+      }
+      await tmp.rename(target.path);
+    } on Object {
+      if (await tmp.exists()) {
+        await tmp.delete();
+      }
+      rethrow;
+    }
   }
 
   @override
