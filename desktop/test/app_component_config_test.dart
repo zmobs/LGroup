@@ -46,6 +46,18 @@ void main() {
       AppArtifactTargets.x64,
     );
     expect(windows?.executable, 'Release/libcef.dll');
+    // 原生宿主目前只实现 Windows x64，组件暂只登记该平台制品。
+    expect(definition.artifacts, hasLength(1));
+    expect(windows?.platform, AppArtifactTargets.windows);
+    expect(windows?.arch, AppArtifactTargets.x64);
+    expect(
+      definition.hasInstallSourceFor(AppArtifactTargets.macos, arch: 'arm64'),
+      isFalse,
+    );
+    expect(
+      definition.hasInstallSourceFor(AppArtifactTargets.linux, arch: 'x64'),
+      isFalse,
+    );
   });
 
   test('登记制品：同平台/架构覆盖，其它平台保留', () {

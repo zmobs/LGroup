@@ -4,7 +4,7 @@
     "name": "CEF 浏览器内核",
     "icon": "https://github.com/chromium.png?size=128",
     "description": "可选系统组件：为宿主内置浏览器提供 CEF（Chromium Embedded Framework）内核，支持定制 User-Agent / Cookie、页面脚本操作与网络抓包。",
-    "instructions": "## 这是什么\n\nCEF 是宿主级可选组件，不是可启动的应用。安装后，宿主内置浏览器可切换到 CEF 内核（Chromium），提供更完整的浏览器 API、页面控制与抓包能力。\n\n## 安装\n\n在「应用 → 可选组件」点安装。下载完成后会按 sha256 校验再解包，全机共享一份；同一份制品不会重复占磁盘。\n\n## 卸载\n\n仍有插件调用 CEF 内核时会被拒绝，确认后可在同一位置强制卸载。未安装时内置浏览器会回退到系统 WebView（Windows WebView2 / macOS WKWebView）。\n\n## 许可\n\nCEF 以 BSD-3-Clause 许可发布。官方预编译包不包含 H.264 / AAC 等专利编解码器。",
+    "instructions": "## 这是什么\n\nCEF 是宿主级可选组件，不是可启动的应用。安装后，宿主内置浏览器可切换到 CEF 内核（Chromium），提供更完整的浏览器 API、页面控制与抓包能力。\n\n## 平台支持\n\n当前仅支持 Windows x64：其他平台没有对应制品，安装入口不可用，内置浏览器继续使用系统 WebView（macOS WKWebView）。\n\n## 安装\n\n在「应用 → 可选组件」点安装。下载完成后会按 sha256 校验再解包，全机共享一份；同一份制品不会重复占磁盘。\n\n## 卸载\n\n仍有插件调用 CEF 内核时会被拒绝，确认后可在同一位置强制卸载。未安装时内置浏览器会回退到系统 WebView（Windows WebView2 / macOS WKWebView）。\n\n## 许可\n\nCEF 以 BSD-3-Clause 许可发布。官方预编译包不包含 H.264 / AAC 等专利编解码器。",
     "source": "builtin",
     "license": "BSD-3-Clause",
     "licenseUrl": "https://github.com/chromiumembedded/cef/blob/master/LICENSE.txt",
@@ -25,42 +25,6 @@
             "format": "tar.bz2",
             "unpackRoot": "cef_binary_158.0.3+g8c29be2+chromium-158.0.8127.18_windows64_minimal",
             "executable": "Release/libcef.dll"
-        },
-        {
-            "platform": "macos",
-            "arch": "x64",
-            "source": "external",
-            "url": "https://cef-builds.spotifycdn.com/cef_binary_158.0.3%2Bg8c29be2%2Bchromium-158.0.8127.18_macosx64_minimal.tar.bz2",
-            "mirrors": [],
-            "sha256": "38e5264c72ab4bdc7e3c0889faed8a30496344a7a76a81e2ad6557006d3e24d7",
-            "size": 148706275,
-            "format": "tar.bz2",
-            "unpackRoot": "cef_binary_158.0.3+g8c29be2+chromium-158.0.8127.18_macosx64_minimal",
-            "executable": "Release/Chromium Embedded Framework.framework/Chromium Embedded Framework"
-        },
-        {
-            "platform": "macos",
-            "arch": "arm64",
-            "source": "external",
-            "url": "https://cef-builds.spotifycdn.com/cef_binary_158.0.3%2Bg8c29be2%2Bchromium-158.0.8127.18_macosarm64_minimal.tar.bz2",
-            "mirrors": [],
-            "sha256": "eb4877f894615c0f1b806b699c74d19c476696f7716daee22811b883a9e8441f",
-            "size": 140226159,
-            "format": "tar.bz2",
-            "unpackRoot": "cef_binary_158.0.3+g8c29be2+chromium-158.0.8127.18_macosarm64_minimal",
-            "executable": "Release/Chromium Embedded Framework.framework/Chromium Embedded Framework"
-        },
-        {
-            "platform": "linux",
-            "arch": "x64",
-            "source": "external",
-            "url": "https://cef-builds.spotifycdn.com/cef_binary_158.0.3%2Bg8c29be2%2Bchromium-158.0.8127.18_linux64_minimal.tar.bz2",
-            "mirrors": [],
-            "sha256": "2c5dfc7c1073f61f2511ab0183e835e0810d6ace7e17811ae9d375faa838fd25",
-            "size": 338967910,
-            "format": "tar.bz2",
-            "unpackRoot": "cef_binary_158.0.3+g8c29be2+chromium-158.0.8127.18_linux64_minimal",
-            "executable": "Release/libcef.so"
         }
     ]
 }
