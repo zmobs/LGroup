@@ -85,6 +85,10 @@ foreach ($id in $Plugin) {
     }
     & $cli @cliArgs
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    # 发布后从市场重新解析、下载、校验摘要并解包重新校验，确认线上包可安装。
+    & $cli smoke $id --version $version --json
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
 Write-Host 'Done.'

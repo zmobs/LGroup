@@ -80,6 +80,7 @@ pluginctl init com.example.demo --dir ./plugins/com.example.demo \
 pluginctl validate ./plugins/com.example.demo
 pluginctl test ./plugins/com.example.demo
 pluginctl ship ./plugins/com.example.demo --version 1.0.0
+pluginctl smoke com.example.demo --version 1.0.0
 ```
 
 > `render: "script"` 的 `validate / test / pack / ship` 会真实执行 `onLoad` + `render`
@@ -90,6 +91,10 @@ pluginctl ship ./plugins/com.example.demo --version 1.0.0
 > 一次「打包 zip → 解包 → 重新校验」往返冒烟，并在插件存在 `tests/*.test.mjs` 时用
 > `node --test` 运行（`--require-tests` 要求必须有测试；`--update-snapshots` 更新组件树快照；
 > `--all --plugin-root <目录>` 批量跑整个插件仓库）。插件测试共享工具见 `lg-plugin/_testkit/`。
+>
+> `smoke <id> [--version X] [--target windows-x64]` 是发布后冒烟：从市场 resolve → 下载
+> 当前平台产物 → 校验 SHA256/大小 → 解包并重新跑 `loadPluginPackage`；官方批量发布脚本在
+> `ship` 后会自动执行。
 
 需要把源码托管到 GitHub（例如原生构建插件、或协作/版本管理）时再建远端：
 

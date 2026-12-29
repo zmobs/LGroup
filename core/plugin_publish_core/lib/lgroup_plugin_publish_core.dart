@@ -46,6 +46,8 @@ export 'src/models.dart'
 export 'src/plugin_pack.dart'
     show PluginPackResult, packPluginPackage, packSha256Sidecar, zipFileNames;
 export 'src/plugin_package.dart' show PluginPackageInfo, loadPluginPackage;
+export 'src/plugin_smoke.dart'
+    show encodePluginZip, runMarketSmoke;
 export 'src/plugin_test.dart'
     show
         PluginTestReport,

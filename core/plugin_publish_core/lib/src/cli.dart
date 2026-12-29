@@ -15,6 +15,7 @@ import 'plugin_package.dart';
 import 'plugin_push.dart';
 import 'plugin_repo_registry.dart';
 import 'plugin_scaffold.dart';
+import 'plugin_smoke.dart';
 import 'plugin_test.dart';
 import 'publish_broker_endpoint.dart';
 import 'publisher.dart';
@@ -753,6 +754,39 @@ Future<int> runPluginPublishCli(
         });
         return exitOk;
 
+      case 'smoke':
+        final id = _positionalOr(parsed, 0, parsed.options['id']);
+        if (id.isEmpty) {
+          throw const PluginPublishException(
+            'smoke 需要插件 id：pluginctl smoke <id> [--version 1.0.0]',
+            code: 'usage',
+            exitCode: 2,
+          );
+        }
+        final version = (parsed.options['version'] ?? '').trim();
+        final target = (parsed.options['target'] ?? '').trim();
+        // smoke 只读市场公开接口，不走管理台短期代理口令，避免口令过期影响发布后校验。
+        final smokeMarket =
+            market ??
+            MarketClient(
+              serverUrl: resolved.marketServerUrl,
+              timeout: resolved.requestTimeout,
+            );
+        try {
+          final result = await runMarketSmoke(
+            market: smokeMarket,
+            serverUrl: resolved.marketServerUrl,
+            pluginId: id,
+            expectedVersion: version.isEmpty ? null : version,
+            target: target.isEmpty ? null : target,
+          );
+          emitOk(result);
+          return exitOk;
+        } finally {
+          if (market == null) {
+            (smokeMarket as MarketClient).close();
+          }
+        }
       case 'status':
         final id = _positionalOr(parsed, 0, parsed.options['id']);
         final statuses = await publisher.status(
@@ -990,6 +1024,13 @@ void _printHuman(String? command, Object? data, StringSink out) {
       out.writeln('✓ 已创建仓库 ${map['repo']}：${map['htmlUrl']}');
       out.writeln('  模板：${map['template']}');
       return;
+    case 'smoke':
+      out.writeln(
+        '✓ 市场包冒烟通过 ${map['pluginId']} ${map['version']}'
+        '（${map['target']}，sha256=${map['sha256']}，'
+        '${(map['files'] as List?)?.length ?? 0} 个文件）',
+      );
+      return;
     case 'revoke':
       out.writeln('✓ 已撤销 ${map['pluginId']} ${map['version']}');
       return;
@@ -1093,6 +1134,7 @@ const Set<String> _valueOptions = <String>{
   'template',
   'workflow',
   'targets',
+  'target',
   'reason',
   'from',
   'branch',
@@ -1190,6 +1232,7 @@ const String _usage = '''
   clone <id|owner/repo> --dir <目录>
                                   克隆插件仓库到本地（可选）
   push <目录> [--repo owner/name] 提交并推送本地插件目录（可选）
+  smoke <id> [--version 1.0.0]    发布后冒烟：市场解析→下载→校验→解包校验
   status [id] [--all]             台账 / GitHub Release / 市场 / 本机安装态
   revoke <id> --version 1.0.0     撤销市场版本
   doctor                          凭据、网络、数据目录、git 自检
@@ -1212,6 +1255,7 @@ const String _usage = '''
   --tag <id>-v<ver>       市场同步用的 tag（默认 <插件id>-v<version>；本地直传为 local）
   --targets windows-x64,macos-arm64
                            期望的 Release 产物（默认至少一个 zip；--github 路径）
+  --target windows-x64    smoke 使用的平台/架构（默认当前平台）
   --template owner/name   repo create 的模板仓库（默认 <owner>/dobuilder-plugin-template）
   --workflow <名称片段>   多个 Actions run 时按名称筛选（--github 路径）
   --no-push               只建 tag，不推送（配合 --no-wait 做预检）
