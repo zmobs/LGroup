@@ -214,7 +214,15 @@ P2 已实施的存储形态：
 「我 → 内置模块 → 本机工具 → 外部应用」分组，每项带条数；「全部来源」
 显示总数，未知来源按目录兜底。
 
-未做：设备级「发起人」（`createdBy`）。原因：
+已补齐（2026-12-29）：**结构化发信人**（`reminder_core` 的 `ReminderSender`
+/ `ReminderSenderKind`，`Reminder.sender` 随 JSON 同步）。外部应用发信由服务端
+`/api/inbox/send` 按已认证凭据写入 `sender: { kind: externalApp, id: appId,
+name: 应用名, verified: true }` 并拦截系统保留来源名；客户端列表/横幅/通知区/
+编辑详情展示发信人名称与认证徽标，新增「发信人」筛选与搜索，旧数据没有
+`sender` 时按来源目录回退推导（我 / 内置模块 / 本机工具 / 外部应用）。CLI
+新增 `remind add --from <名称>`。
+
+仍未做：设备级「发起人」（`createdBy`）。原因：
 
 - 现有数据只有 `source`（自由字符串），没有 creator / deviceId；
 - 要按「哪台设备创建」筛选，需要给 `Reminder` 增加 `createdBy` 并进入同步契约

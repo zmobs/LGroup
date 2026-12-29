@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 
 import 'center.dart';
 import 'reminder.dart';
+import 'sender.dart';
 import 'store.dart';
 
 /// CLI 退出码：与 agent 控制面的"用退出码说话"保持一致。
@@ -131,6 +132,7 @@ Future<int> runReminderCli(
               _severityFromOption(parsed.options['severity']) ??
               ReminderSeverity.info,
           source: parsed.options['source'] ?? 'cli',
+          sender: _senderFromOptions(parsed.options),
           scheduledAt: scheduledAt,
           remindDaily: parsed.flags.contains('daily'),
           delivery: _deliveryFromOption(parsed.options['delivery']),
@@ -339,6 +341,16 @@ Future<String> _resolveDataDirectory(String root, String? override) async {
   return p.join(root, 'data');
 }
 
+ReminderSender? _senderFromOptions(Map<String, String?> options) {
+  final name = (options['from'] ?? '').trim();
+  if (name.isEmpty) {
+    return null;
+  }
+  final source = (options['source'] ?? 'cli').trim();
+  final id = source.isEmpty ? 'cli' : source;
+  return ReminderSender(kind: ReminderSenderKind.cli, id: id, name: name);
+}
+
 ReminderKind? _kindFromOption(String? value) {
   switch (value) {
     case null:
@@ -511,6 +523,7 @@ add 选项：
     --disabled            条件提醒：创建后先停用
   --severity info|warn|error
     --source <标识>       来源应用，默认 cli
+    --from <名称>         发信人展示名（默认同来源标识）
     --delivery toast|confirm|tray|sound|silent
                           单条投递方式；省略表示跟随全局默认
     --at <ISO 时间>       定时提醒的到点时间

@@ -6,6 +6,7 @@
 library;
 
 import 'run_on.dart';
+import 'sender.dart';
 
 /// 提醒类型。
 enum ReminderKind {
@@ -109,6 +110,8 @@ abstract final class ReminderLimits {
   static const int titleMaxLength = 64;
   static const int bodyMaxLength = 2048;
   static const int sourceMaxLength = 64;
+  static const int senderNameMaxLength = 64;
+  static const int senderIdMaxLength = 64;
   static const int idMaxLength = 120;
 }
 
@@ -124,6 +127,7 @@ class Reminder {
     required this.createdAt,
     this.body = '',
     this.url,
+    this.sender,
     this.remindDaily = false,
     this.runOn,
     this.delivery,
@@ -139,7 +143,12 @@ class Reminder {
   final String body;
   final String? url;
   final ReminderKind kind;
+
+  /// 投递来源/通道（自由字符串，旧字段）。
   final String source;
+
+  /// 结构化发信人；为空表示旧数据，由客户端按 [source] 回退推导。
+  final ReminderSender? sender;
   final ReminderSeverity severity;
   final DateTime scheduledAt;
   final DateTime createdAt;
@@ -180,6 +189,7 @@ class Reminder {
     String? url,
     ReminderKind? kind,
     String? source,
+    ReminderSender? sender,
     ReminderSeverity? severity,
     DateTime? scheduledAt,
     DateTime? createdAt,
@@ -191,6 +201,7 @@ class Reminder {
     DateTime? completedAt,
     ReminderStatus? status,
     bool clearUrl = false,
+    bool clearSender = false,
     bool clearDelivery = false,
     bool clearCondition = false,
     bool clearCompletedAt = false,
@@ -202,6 +213,7 @@ class Reminder {
       url: clearUrl ? null : url ?? this.url,
       kind: kind ?? this.kind,
       source: source ?? this.source,
+      sender: clearSender ? null : sender ?? this.sender,
       severity: severity ?? this.severity,
       scheduledAt: scheduledAt ?? this.scheduledAt,
       createdAt: createdAt ?? this.createdAt,
@@ -219,6 +231,7 @@ class Reminder {
     'id': id,
     'kind': kind.name,
     'source': source,
+    'sender': sender?.toJson(),
     'title': title,
     'body': body,
     'url': url,
@@ -258,6 +271,7 @@ class Reminder {
       source: '${raw['source'] ?? ''}'.trim().isEmpty
           ? 'manual'
           : '${raw['source']}'.trim(),
+      sender: ReminderSender.fromJson(raw['sender']),
       severity: _severityFromName('${raw['severity'] ?? ''}'),
       remindDaily: raw['remindDaily'] == true,
       runOn: RunOn.tryParse(raw['runOn']),

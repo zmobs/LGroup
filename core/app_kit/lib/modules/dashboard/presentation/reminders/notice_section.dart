@@ -5,6 +5,7 @@ import 'package:lgroup_reminder_core/lgroup_reminder_core.dart'
 import 'package:flutter/material.dart';
 
 import '../../../../core/design_tokens.dart';
+import '../../../../core/reminder_sources.dart';
 import '../../../../core/web_link.dart';
 import '../../../../models/diary_reminder.dart';
 import '../../application/reminder_service.dart';
@@ -121,7 +122,7 @@ class _NoticeLine extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  '${notice.source} · '
+                  '${ReminderSenderCatalog.resolve(notice.sender, notice.source).displayName} · '
                   '${formatReminderMoment(notice.scheduledAt, DateTime.now())}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,

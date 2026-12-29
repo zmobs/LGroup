@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'legacy_inbox.dart';
 import 'reminder.dart';
 import 'run_on.dart';
+import 'sender.dart';
 import 'store.dart';
 
 /// 参数/校验错误。CLI 映射成退出码 2。
@@ -70,6 +71,7 @@ class ReminderCenter {
     ReminderKind kind = ReminderKind.notice,
     ReminderSeverity severity = ReminderSeverity.info,
     String source = 'manual',
+    ReminderSender? sender,
     DateTime? scheduledAt,
     String? id,
     bool remindDaily = false,
@@ -119,6 +121,13 @@ class ReminderCenter {
     if (kind == ReminderKind.condition && condition == null) {
       throw const ReminderValidationException('条件提醒需要 condition');
     }
+    if (sender != null &&
+        (sender.id.trim().isEmpty ||
+            sender.name.trim().isEmpty ||
+            sender.id.length > ReminderLimits.senderIdMaxLength ||
+            sender.name.length > ReminderLimits.senderNameMaxLength)) {
+      throw const ReminderValidationException('发信人信息不合法');
+    }
 
     final reminder = Reminder(
       id: normalizedId.isEmpty ? _idGenerator() : normalizedId,
@@ -129,6 +138,7 @@ class ReminderCenter {
           : normalizedUrl,
       kind: kind,
       source: normalizedSource,
+      sender: sender,
       severity: severity,
       scheduledAt: (scheduledAt ?? now).toLocal(),
       createdAt: now,
@@ -203,6 +213,15 @@ class ReminderCenter {
     if (reminder.source.isEmpty ||
         reminder.source.length > ReminderLimits.sourceMaxLength) {
       throw const ReminderValidationException('来源标识不合法');
+    }
+    final sender = reminder.sender;
+    if (sender != null) {
+      if (sender.id.trim().isEmpty ||
+          sender.name.trim().isEmpty ||
+          sender.id.length > ReminderLimits.senderIdMaxLength ||
+          sender.name.length > ReminderLimits.senderNameMaxLength) {
+        throw const ReminderValidationException('发信人信息不合法');
+      }
     }
     if (reminder.id.length > ReminderLimits.idMaxLength) {
       throw const ReminderValidationException(

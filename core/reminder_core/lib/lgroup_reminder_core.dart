@@ -46,4 +46,5 @@ export 'src/reminder.dart'
 export 'src/request.dart'
     show ReminderArgumentException, ReminderRequest, parseReminderRequest;
 export 'src/run_on.dart' show RunOn, RunOnScope;
+export 'src/sender.dart' show ReminderSender, ReminderSenderKind;
 export 'src/store.dart' show ReminderStore, ReminderStoreException;

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/design_tokens.dart';
+import '../../../../core/reminder_sources.dart';
 import '../../../../models/diary_reminder.dart';
 import '../../domain/attention_event.dart';
 import '../../domain/attention_rule.dart';
@@ -36,6 +37,7 @@ class ReminderListItem {
     required this.kind,
     required this.state,
     required this.title,
+    required this.sender,
     required this.sourceRaw,
     required this.sourceLabel,
     required this.scopeLabel,
@@ -55,6 +57,7 @@ class ReminderListItem {
   final ReminderItemState state;
   final String title;
   final String detail;
+  final ReminderSenderInfo sender;
   final String sourceRaw;
   final String sourceLabel;
   final String scopeLabel;
@@ -157,6 +160,53 @@ class ReminderRow extends StatelessWidget {
                             : FontWeight.w600,
                         color: scheme.onSurface,
                       ),
+                    ),
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        Icon(
+                          item.sender.icon,
+                          size: 13,
+                          color: scheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            item.sender.displayName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: AppTextSizes.caption,
+                              fontWeight: FontWeight.w600,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                        if (item.sender.verified) ...[
+                          const SizedBox(width: 3),
+                          Icon(
+                            Icons.verified_rounded,
+                            size: 12,
+                            color: scheme.primary,
+                          ),
+                        ],
+                        if (item.sender.sourceLabel != null) ...[
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              '· ${item.sender.sourceLabel}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: AppTextSizes.caption,
+                                color: scheme.onSurfaceVariant.withValues(
+                                  alpha: 0.8,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
                     ),
                     if (snippet.isNotEmpty) ...[
                       const SizedBox(height: 2),

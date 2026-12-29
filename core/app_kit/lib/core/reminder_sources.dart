@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:lgroup_reminder_core/lgroup_reminder_core.dart'
+    show ReminderSender, ReminderSenderKind;
 
 /// 提醒来源的分组，用于筛选栏的稳定排序。
 ///
@@ -138,4 +140,100 @@ abstract final class ReminderSourceCatalog {
     }
     return a.label.compareTo(b.label);
   }
+}
+
+/// 发信人展示信息：结构化 `sender` 优先，旧数据按来源目录回退推导。
+class ReminderSenderInfo {
+  const ReminderSenderInfo({
+    required this.id,
+    required this.name,
+    required this.kind,
+    required this.icon,
+    this.verified = false,
+    this.sourceLabel,
+  });
+
+  final String id;
+  final String name;
+  final ReminderSenderKind kind;
+  final IconData icon;
+
+  /// 外部应用经服务端/管理台登记认证。
+  final bool verified;
+
+  /// 发信人与来源不同时的次要说明（如来源通道名）。
+  final String? sourceLabel;
+
+  String get kindLabel => switch (kind) {
+    ReminderSenderKind.self => '我',
+    ReminderSenderKind.device => '本机',
+    ReminderSenderKind.builtin => '内置模块',
+    ReminderSenderKind.cli => '命令行',
+    ReminderSenderKind.externalApp => '外部应用',
+  };
+
+  String get displayName => verified ? '$name · 已认证' : name;
+}
+
+/// 发信人目录：把结构化 `sender` 或旧 `source` 统一成界面展示模型。
+abstract final class ReminderSenderCatalog {
+  static const String _selfId = 'self';
+  static const String _legacyConditionId = 'builtin:condition';
+
+  /// 解析发信人：`sender` 非空时直接采用；否则按 `source` 回退。
+  static ReminderSenderInfo resolve(ReminderSender? sender, String source) {
+    if (sender != null && sender.name.trim().isNotEmpty) {
+      final sourceInfo = ReminderSourceCatalog.resolve(source);
+      final name = sender.name.trim();
+      return ReminderSenderInfo(
+        id: sender.id.trim().isEmpty ? name : sender.id.trim(),
+        name: name,
+        kind: sender.kind,
+        icon: _iconFor(sender.kind),
+        verified: sender.verified,
+        sourceLabel: source.trim().isEmpty || sourceInfo.label == name
+            ? null
+            : sourceInfo.displayLabel,
+      );
+    }
+    return fromSource(source);
+  }
+
+  /// 旧数据回退：按来源分组推导发信人类型与名称。
+  static ReminderSenderInfo fromSource(String source) {
+    final info = ReminderSourceCatalog.resolve(source);
+    if (source.trim() == ReminderSourceCatalog.condition) {
+      return ReminderSenderInfo(
+        id: _legacyConditionId,
+        name: info.label,
+        kind: ReminderSenderKind.builtin,
+        icon: _iconFor(ReminderSenderKind.builtin),
+      );
+    }
+    final kind = switch (info.group) {
+      ReminderSourceGroup.me => ReminderSenderKind.self,
+      ReminderSourceGroup.builtin => ReminderSenderKind.builtin,
+      ReminderSourceGroup.tools => ReminderSenderKind.device,
+      ReminderSourceGroup.external => ReminderSenderKind.externalApp,
+    };
+    final id = info.group == ReminderSourceGroup.me && info.id == 'manual'
+        ? _selfId
+        : info.id.isEmpty
+        ? 'unknown'
+        : info.id;
+    return ReminderSenderInfo(
+      id: id,
+      name: info.label,
+      kind: kind,
+      icon: _iconFor(kind),
+    );
+  }
+
+  static IconData _iconFor(ReminderSenderKind kind) => switch (kind) {
+    ReminderSenderKind.self => Icons.person_outline_rounded,
+    ReminderSenderKind.device => Icons.computer_rounded,
+    ReminderSenderKind.builtin => Icons.widgets_outlined,
+    ReminderSenderKind.cli => Icons.terminal_rounded,
+    ReminderSenderKind.externalApp => Icons.apps_outlined,
+  };
 }

@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/formatters.dart';
 import '../../../../core/reminder_relative_time.dart';
+import '../../../../core/reminder_sources.dart';
 import '../../../../models/diary_reminder.dart';
 import '../../application/reminder_service.dart';
 import '../../domain/attention_rule.dart';
@@ -733,6 +734,15 @@ class _ReminderDialogState extends State<ReminderDialog> {
           ],
         ),
         const SizedBox(height: AppSpacing.md),
+        if (_editingOriginal != null) ...[
+          _SenderInfoCard(
+            info: ReminderSenderCatalog.resolve(
+              _editingOriginal!.sender,
+              _editingOriginal!.source,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+        ],
         TextField(
           controller: _messageController,
           maxLength: 80,
@@ -1443,4 +1453,95 @@ _DeliveryChoice _choiceOf(ReminderDelivery? delivery) {
 
 _DeliveryChoice _choiceOfDelivery(AttentionDeliveryKind kind) {
   return _choiceOf(reminderDeliveryOf(kind));
+}
+
+/// 发信人信息卡：显示谁发的、身份类型与认证状态。
+class _SenderInfoCard extends StatelessWidget {
+  const _SenderInfoCard({required this.info});
+
+  final ReminderSenderInfo info;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm,
+      ),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest.withValues(alpha: 0.6),
+        borderRadius: BorderRadius.circular(AppRadii.md),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 30,
+            height: 30,
+            decoration: BoxDecoration(
+              color: scheme.primary.withValues(alpha: 0.12),
+              shape: BoxShape.circle,
+            ),
+            alignment: Alignment.center,
+            child: Icon(info.icon, size: 16, color: scheme.primary),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        info.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: AppTextSizes.small,
+                          fontWeight: FontWeight.w700,
+                          color: scheme.onSurface,
+                        ),
+                      ),
+                    ),
+                    if (info.verified) ...[
+                      const SizedBox(width: 4),
+                      Icon(
+                        Icons.verified_rounded,
+                        size: 14,
+                        color: scheme.primary,
+                      ),
+                      const SizedBox(width: 2),
+                      Text(
+                        '已认证',
+                        style: TextStyle(
+                          fontSize: AppTextSizes.caption,
+                          color: scheme.primary,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  [
+                    info.kindLabel,
+                    if (info.sourceLabel != null) '来源 ${info.sourceLabel}',
+                    'ID ${info.id}',
+                  ].join(' · '),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: AppTextSizes.caption,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

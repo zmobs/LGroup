@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/design_tokens.dart';
 import '../../../../core/formatters.dart';
+import '../../../../core/reminder_sources.dart';
 import '../../../../models/diary_reminder.dart';
 import '../../application/reminder_service.dart';
 
@@ -142,7 +143,7 @@ class _BannerBodyState extends State<_BannerBody> {
     final title = widget.notice.isSummary
         ? '提醒汇总 · 有 ${widget.notice.summaryCount} 条到点'
         : reminder.isNotice
-        ? '通知 · ${reminder.source}'
+        ? '通知 · ${ReminderSenderCatalog.resolve(reminder.sender, reminder.source).displayName}'
         : widget.notice.isAdvance
         ? '提前提醒 · 还有 ${widget.notice.daysAhead} 天'
         : '日记提醒 · 已到时间';

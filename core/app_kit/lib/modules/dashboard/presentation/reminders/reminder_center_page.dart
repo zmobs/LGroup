@@ -53,6 +53,9 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
   final TextEditingController _search = TextEditingController();
   ReminderStatusFilter _statusFilter = ReminderStatusFilter.upcoming;
 
+  /// 发信人筛选：空字符串表示全部，否则对应 [ReminderSenderInfo.id]。
+  String _senderFilter = '';
+
   @override
   void initState() {
     super.initState();
@@ -186,8 +189,8 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           PageHeader(
-      title: '信息',
-      subtitle: '集中管理信息：默认看未来安排，到点的留在待确认，处理完进入已完成。',
+            title: '信息',
+            subtitle: '集中管理信息：默认看未来安排，到点的留在待确认，处理完进入已完成。',
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -223,7 +226,15 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
   Widget _buildBody(BuildContext context) {
     final now = DateTime.now();
     final items = _buildItems(now);
-    final visible = items.where(_matchesStatus).where(_matchesSearch).toList();
+    final senders = _senderOptions(items);
+    final effectiveSender = senders.any((sender) => sender.id == _senderFilter)
+        ? _senderFilter
+        : '';
+    final visible = items
+        .where(_matchesStatus)
+        .where((item) => _matchesSender(item, effectiveSender))
+        .where(_matchesSearch)
+        .toList();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -231,8 +242,11 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
         _FilterBar(
           statusFilter: _statusFilter,
           counts: _counts(items),
+          senders: senders,
+          senderFilter: effectiveSender,
           search: _search,
           onStatusChanged: (value) => setState(() => _statusFilter = value),
+          onSenderChanged: (value) => setState(() => _senderFilter = value),
           onSearchChanged: (_) => setState(() {}),
         ),
         const SizedBox(height: AppSpacing.sm),
@@ -306,18 +320,18 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
     return switch (_statusFilter) {
       ReminderStatusFilter.awaiting => const EmptyState(
         icon: Icons.notifications_none_rounded,
-      title: '没有待确认的信息',
-      message: '到点或触发的信息会先出现在这里。',
+        title: '没有待确认的信息',
+        message: '到点或触发的信息会先出现在这里。',
       ),
       ReminderStatusFilter.upcoming => const EmptyState(
         icon: Icons.event_available_outlined,
-      title: '暂无未来信息',
-      message: '点右上角「新建信息」安排一条。',
+        title: '暂无未来信息',
+        message: '点右上角「新建信息」安排一条。',
       ),
       ReminderStatusFilter.done => const EmptyState(
         icon: Icons.history_rounded,
-      title: '还没有已完成信息',
-      message: '处理完的信息会归档到这里。',
+        title: '还没有已完成信息',
+        message: '处理完的信息会归档到这里。',
       ),
     };
   }
@@ -380,6 +394,7 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
       state: state,
       title: reminder.message,
       detail: reminder.isNotice ? reminder.body : '',
+      sender: ReminderSenderCatalog.resolve(reminder.sender, reminder.source),
       sourceRaw: reminder.source,
       sourceLabel: ReminderSourceCatalog.resolve(reminder.source).displayLabel,
       scopeLabel: _scopeLabel(reminder.runOn),
@@ -427,6 +442,7 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
       kind: ReminderItemKind.condition,
       state: itemState,
       title: event?.message ?? '条件提醒：${rule.metricId}',
+      sender: ReminderSenderCatalog.fromSource(ReminderSourceCatalog.condition),
       sourceRaw: ReminderSourceCatalog.condition,
       sourceLabel: ReminderSourceCatalog.resolve(
         ReminderSourceCatalog.condition,
@@ -492,6 +508,26 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
     };
   }
 
+  bool _matchesSender(ReminderListItem item, String filter) {
+    if (filter.isEmpty) {
+      return true;
+    }
+    return item.sender.id == filter;
+  }
+
+  List<ReminderSenderInfo> _senderOptions(List<ReminderListItem> items) {
+    final byId = <String, ReminderSenderInfo>{};
+    for (final item in items) {
+      byId.putIfAbsent(item.sender.id, () => item.sender);
+    }
+    final list = byId.values.toList();
+    list.sort((a, b) {
+      final byKind = a.kind.index.compareTo(b.kind.index);
+      return byKind != 0 ? byKind : a.name.compareTo(b.name);
+    });
+    return list;
+  }
+
   bool _matchesSearch(ReminderListItem item) {
     final query = _search.text.trim().toLowerCase();
     if (query.isEmpty) {
@@ -499,6 +535,7 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
     }
     return item.title.toLowerCase().contains(query) ||
         item.detail.toLowerCase().contains(query) ||
+        item.sender.name.toLowerCase().contains(query) ||
         item.sourceLabel.toLowerCase().contains(query) ||
         item.triggerLabel.toLowerCase().contains(query);
   }
@@ -602,15 +639,21 @@ class _FilterBar extends StatelessWidget {
   const _FilterBar({
     required this.statusFilter,
     required this.counts,
+    required this.senders,
+    required this.senderFilter,
     required this.search,
     required this.onStatusChanged,
+    required this.onSenderChanged,
     required this.onSearchChanged,
   });
 
   final ReminderStatusFilter statusFilter;
   final ({int awaiting, int upcoming, int done}) counts;
+  final List<ReminderSenderInfo> senders;
+  final String senderFilter;
   final TextEditingController search;
   final ValueChanged<ReminderStatusFilter> onStatusChanged;
+  final ValueChanged<String> onSenderChanged;
   final ValueChanged<String> onSearchChanged;
 
   @override
@@ -641,17 +684,61 @@ class _FilterBar extends StatelessWidget {
           ),
         ),
         const SizedBox(height: AppSpacing.sm),
-        TextField(
-          controller: search,
-          onChanged: onSearchChanged,
-          decoration: InputDecoration(
-            isDense: true,
-            prefixIcon: const Icon(Icons.search_rounded, size: 18),
-            hintText: '搜索信息内容',
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(AppRadii.sm),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: search,
+                onChanged: onSearchChanged,
+                decoration: InputDecoration(
+                  isDense: true,
+                  prefixIcon: const Icon(Icons.search_rounded, size: 18),
+                  hintText: '搜索发信人或信息内容',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(AppRadii.sm),
+                  ),
+                ),
+              ),
             ),
-          ),
+            const SizedBox(width: AppSpacing.sm),
+            SizedBox(
+              width: 168,
+              child: InputDecorator(
+                decoration: InputDecoration(
+                  isDense: true,
+                  prefixIcon: const Icon(
+                    Icons.person_search_outlined,
+                    size: 18,
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(AppRadii.sm),
+                  ),
+                ),
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<String>(
+                    value: senderFilter,
+                    isDense: true,
+                    isExpanded: true,
+                    items: <DropdownMenuItem<String>>[
+                      const DropdownMenuItem<String>(
+                        value: '',
+                        child: Text('全部发信人'),
+                      ),
+                      for (final sender in senders)
+                        DropdownMenuItem<String>(
+                          value: sender.id,
+                          child: Text(
+                            sender.displayName,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (value) => onSenderChanged(value ?? ''),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ],
     );

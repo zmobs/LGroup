@@ -1,4 +1,6 @@
 import 'package:lgroup_app_kit/core/reminder_sources.dart';
+import 'package:lgroup_reminder_core/lgroup_reminder_core.dart'
+    show ReminderSender, ReminderSenderKind;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -48,5 +50,42 @@ void main() {
       ReminderSourceGroup.tools,
       ReminderSourceGroup.external,
     ]);
+  });
+
+  test('结构化发信人优先：外部应用带认证标记与来源说明', () {
+    final info = ReminderSenderCatalog.resolve(
+      const ReminderSender(
+        kind: ReminderSenderKind.externalApp,
+        id: 'app_1',
+        name: '构建系统',
+        verified: true,
+      ),
+      'build-watch',
+    );
+    expect(info.id, 'app_1');
+    expect(info.name, '构建系统');
+    expect(info.kind, ReminderSenderKind.externalApp);
+    expect(info.verified, isTrue);
+    expect(info.displayName, '构建系统 · 已认证');
+    expect(info.sourceLabel, '构建守望');
+  });
+
+  test('旧数据没有 sender 时按来源回退推导发信人类型', () {
+    expect(
+      ReminderSenderCatalog.resolve(null, 'diary').kind,
+      ReminderSenderKind.self,
+    );
+    expect(
+      ReminderSenderCatalog.resolve(null, 'cli').kind,
+      ReminderSenderKind.device,
+    );
+    expect(
+      ReminderSenderCatalog.resolve(null, 'approval').kind,
+      ReminderSenderKind.builtin,
+    );
+    final external = ReminderSenderCatalog.resolve(null, 'some-app');
+    expect(external.kind, ReminderSenderKind.externalApp);
+    expect(external.name, 'some-app');
+    expect(external.verified, isFalse);
   });
 }

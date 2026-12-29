@@ -49,6 +49,7 @@ class DiaryReminder {
     this.notifiedAt,
     this.kind = ReminderKind.timer,
     this.source = 'diary',
+    this.sender,
     this.body = '',
     this.url,
     this.severity = ReminderSeverity.info,
@@ -75,6 +76,9 @@ class DiaryReminder {
 
   /// 来源标识（diary / build-watch / 其它外部应用）。
   final String source;
+
+  /// 结构化发信人；为空时界面按 [source] 回退推导。
+  final ReminderSender? sender;
 
   /// 通知的详情与链接；定时提醒一般不用。
   final String body;
@@ -127,6 +131,7 @@ class DiaryReminder {
     DateTime? notifiedAt,
     ReminderKind? kind,
     String? source,
+    ReminderSender? sender,
     String? body,
     String? url,
     ReminderSeverity? severity,
@@ -134,6 +139,7 @@ class DiaryReminder {
     ReminderDelivery? delivery,
     ReminderCondition? condition,
     bool clearUrl = false,
+    bool clearSender = false,
     bool clearDelivery = false,
     bool clearCondition = false,
     bool clearCompletedAt = false,
@@ -150,6 +156,7 @@ class DiaryReminder {
       notifiedAt: clearNotifiedAt ? null : notifiedAt ?? this.notifiedAt,
       kind: kind ?? this.kind,
       source: source ?? this.source,
+      sender: clearSender ? null : sender ?? this.sender,
       body: body ?? this.body,
       url: clearUrl ? null : url ?? this.url,
       severity: severity ?? this.severity,
