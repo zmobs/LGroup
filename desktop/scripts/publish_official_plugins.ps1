@@ -5,7 +5,9 @@
     [string]$Server = $env:DOBUILDER_SERVER_URL,
     [switch]$PackOnly,
     # 脚本 UI 必须在发布前跑一次真实 render；只有明确知道跳过原因时才关掉。
-    [switch]$SkipUiRenderCheck
+    [switch]$SkipUiRenderCheck,
+    # 要求每个插件都有 tests/*.test.mjs（迁移完成前默认不强制）。
+    [switch]$RequireTests
 )
 
 $ErrorActionPreference = 'Stop'
@@ -36,15 +38,9 @@ else {
     Remove-Item Env:\DOBUILDER_SKIP_SCRIPT_UI_RENDER -ErrorAction SilentlyContinue
 }
 
-# 日常发布用本机 owner 登录态：先跑一次
-#   pluginctl login --email <owner 邮箱>
-# 部署级 ADMIN_TOKEN 只作为服务端显式开启的应急通道（MARKET_ALLOW_ADMIN_TOKEN=1）。
-$sessionFile = Join-Path $env:USERPROFILE '.config\dobuilder\market_session.json'
-$hasEmergencyToken = -not [string]::IsNullOrWhiteSpace($env:DOBUILDER_MARKET_ADMIN_TOKEN)
-if (-not $PackOnly -and -not (Test-Path -LiteralPath $sessionFile) -and -not $hasEmergencyToken) {
-    throw "未登录插件市场：先运行 pluginctl login --email <owner 邮箱>（owner 账号 + 认证器验证码）"
-}
-if (-not $PackOnly -and $hasEmergencyToken) {
+# 凭据由 pluginctl 自动解析：管理台本机发布代理（推荐，管理台登录 owner 后自动可用）
+# → 本机 pluginctl login 会话 → 应急 ADMIN_TOKEN（服务端需 MARKET_ALLOW_ADMIN_TOKEN=1）。
+if (-not $PackOnly -and -not [string]::IsNullOrWhiteSpace($env:DOBUILDER_MARKET_ADMIN_TOKEN)) {
     Write-Warning '正在使用应急 ADMIN_TOKEN：服务端必须设置 MARKET_ALLOW_ADMIN_TOKEN=1 才会接受'
 }
 
@@ -68,6 +64,13 @@ foreach ($id in $Plugin) {
     Write-Host "==> $id $version"
 
     & $cli validate $directory --json
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    $testArgs = @('test', $directory, '--json')
+    if ($RequireTests) {
+        $testArgs += '--require-tests'
+    }
+    & $cli @testArgs
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     if ($PackOnly) {

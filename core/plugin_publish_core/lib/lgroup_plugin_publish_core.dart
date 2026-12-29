@@ -46,6 +46,12 @@ export 'src/models.dart'
 export 'src/plugin_pack.dart'
     show PluginPackResult, packPluginPackage, packSha256Sidecar, zipFileNames;
 export 'src/plugin_package.dart' show PluginPackageInfo, loadPluginPackage;
+export 'src/plugin_test.dart'
+    show
+        PluginTestReport,
+        kPluginBuiltinUiActions,
+        runPluginTestSuite,
+        scanPluginDeclarationIssues;
 export 'src/plugin_push.dart'
     show PushOutcome, normalizeRepo, pushPluginDirectory;
 export 'src/plugin_repo_registry.dart'

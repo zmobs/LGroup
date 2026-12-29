@@ -78,12 +78,18 @@ pluginctl init com.example.demo --dir ./plugins/com.example.demo \
   --from plugin-template --name 示例插件 --description "..." --version 1.0.0
 # 改 manifest.json / ui.json / 资源后，校验并本地打包上架
 pluginctl validate ./plugins/com.example.demo
+pluginctl test ./plugins/com.example.demo
 pluginctl ship ./plugins/com.example.demo --version 1.0.0
 ```
 
-> `render: "script"` 的 `validate / pack / ship` 会真实执行 `onLoad` + `render`
+> `render: "script"` 的 `validate / test / pack / ship` 会真实执行 `onLoad` + `render`
 > 并过协议校验，需要本机 Node（`NODE_EXE` 可覆盖）。缺 Node 会直接失败；应急跳过
 > 用 `DOBUILDER_SKIP_SCRIPT_UI_RENDER=1`（官方发布脚本为 `-SkipUiRenderCheck`）。
+>
+> `test` 额外检查 `plugin.call` / ui.action 字符串与 manifest 声明是否一致，并在插件
+> 存在 `tests/*.test.mjs` 时用 `node --test` 运行（`--require-tests` 要求必须有测试；
+> `--update-snapshots` 更新组件树快照；`--all --plugin-root <目录>` 批量跑整个插件仓库）。
+> 插件测试共享工具见 `lg-plugin/_testkit/`。
 
 需要把源码托管到 GitHub（例如原生构建插件、或协作/版本管理）时再建远端：
 

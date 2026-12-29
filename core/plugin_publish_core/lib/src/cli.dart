@@ -15,6 +15,7 @@ import 'plugin_package.dart';
 import 'plugin_push.dart';
 import 'plugin_repo_registry.dart';
 import 'plugin_scaffold.dart';
+import 'plugin_test.dart';
 import 'publish_broker_endpoint.dart';
 import 'publisher.dart';
 import 'sdk_assets_writer.dart';
@@ -212,6 +213,85 @@ Future<int> runPluginPublishCli(
           '✓ 已打包 ${zipFile.path}（${result.size} 字节，sha256=${result.sha256}）',
         );
       }
+      return exitOk;
+    } on Object catch (error) {
+      return emitError(error);
+    }
+  }
+
+  // test 只读本地插件与运行 Node 测试，不解析凭据、不访问网络。
+  if (command == 'test') {
+    final all = parsed.flags.contains('all');
+    final requireTests = parsed.flags.contains('require-tests');
+    final updateSnapshots = parsed.flags.contains('update-snapshots');
+    final directories = <Directory>[];
+    if (all) {
+      final explicit = (parsed.options['plugin-root'] ?? '').trim();
+      final candidates = <String>[
+        if (explicit.isNotEmpty) explicit,
+        p.join(Directory.current.path, '..', 'lg-plugin'),
+        p.join(Directory.current.path, '..', '..', 'lg-plugin'),
+      ];
+      final rootPath = candidates.firstWhere(
+        (candidate) => File(p.join(candidate, 'README.md')).existsSync(),
+        orElse: () => '',
+      );
+      if (rootPath.isEmpty) {
+        stdoutSink.writeln(
+          json
+              ? jsonEncode(<String, Object?>{
+                  'ok': false,
+                  'code': 'usage',
+                  'error': 'test --all 找不到插件仓库：用 --plugin-root <目录> 指定',
+                })
+              : '错误：test --all 找不到插件仓库：用 --plugin-root <目录> 指定',
+        );
+        return exitUsage;
+      }
+      final root = Directory(rootPath);
+      final entries = root.listSync().whereType<Directory>().where((entry) {
+        return File(p.join(entry.path, 'manifest.json')).existsSync();
+      }).toList()..sort((a, b) => a.path.compareTo(b.path));
+      directories.addAll(entries);
+      if (directories.isEmpty) {
+        stdoutSink.writeln(
+          json
+              ? jsonEncode(<String, Object?>{
+                  'ok': false,
+                  'code': 'not_found',
+                  'error': '插件仓库里没有带 manifest.json 的插件目录：$rootPath',
+                })
+              : '错误：插件仓库里没有带 manifest.json 的插件目录：$rootPath',
+        );
+        return exitNotFound;
+      }
+    } else {
+      final dir = _positionalOr(parsed, 0, parsed.options['dir']).trim();
+      if (dir.isEmpty) {
+        stdoutSink.writeln(
+          json
+              ? jsonEncode(<String, Object?>{
+                  'ok': false,
+                  'code': 'usage',
+                  'error': 'test 需要插件目录：pluginctl test <目录> [--all --plugin-root <目录>]',
+                })
+              : '错误：test 需要插件目录：pluginctl test <目录> [--all --plugin-root <目录>]',
+        );
+        return exitUsage;
+      }
+      directories.add(Directory(dir));
+    }
+    try {
+      final reports = <Map<String, Object?>>[];
+      for (final directory in directories) {
+        final report = await runPluginTestSuite(
+          directory,
+          requireTests: requireTests,
+          updateSnapshots: updateSnapshots,
+        );
+        reports.add(report.toJson());
+      }
+      emitOk(<String, Object?>{'count': reports.length, 'plugins': reports});
       return exitOk;
     } on Object catch (error) {
       return emitError(error);
@@ -800,6 +880,23 @@ String? _defaultTemplateDirectory() {
 void _printHuman(String? command, Object? data, StringSink out) {
   final map = data is Map<String, Object?> ? data : const <String, Object?>{};
   switch (command) {
+    case 'test':
+      final plugins = map['plugins'];
+      if (plugins is List) {
+        for (final raw in plugins) {
+          if (raw is! Map) {
+            continue;
+          }
+          final tests = raw['tests'];
+          final skipped = tests is Map && tests['skipped'] == true;
+          out.writeln(
+            '✓ ${raw['id']} ${raw['version']}：'
+            '${raw['renderChecked'] == true ? 'manifest / ui / render' : 'manifest / ui'}'
+            ' / 声明一致 / ${skipped ? '无 tests/*.test.mjs（跳过）' : 'Node 测试通过'}',
+          );
+        }
+      }
+      return;
     case 'validate':
       final plugin = map['plugin'];
       if (plugin is Map) {
@@ -975,6 +1072,8 @@ const Set<String> _booleanFlags = <String>{
   'public',
   'github',
   'force',
+  'require-tests',
+  'update-snapshots',
 };
 const Set<String> _valueOptions = <String>{
   'data-dir',
@@ -1002,6 +1101,7 @@ const Set<String> _valueOptions = <String>{
   'group',
   'email',
   'code',
+  'plugin-root',
 };
 
 class _ParsedArgs {
@@ -1072,6 +1172,8 @@ const String _usage = '''
 
 命令：
   validate <目录>                 用 plugin_core 校验 manifest / ui / cleanup
+  test <目录>                     校验 + 声明一致性 + 运行 tests/*.test.mjs
+  test --all --plugin-root <目录> 批量跑插件仓库内全部插件测试
   pack <目录> --version 1.0.0     本地打平台无关 zip + .sha256（无需网络/令牌）
   docs [分组|动作]                查看 Host API 目录（默认 Markdown）
   sdk [--out <目录>]              生成 manifest/ui JSON Schema、plugin.d.ts 与 Host API 文档
@@ -1098,6 +1200,10 @@ const String _usage = '''
   --github                ship 使用 GitHub Release 路径（默认本地打包直传）
   --repo owner/name       插件仓库（可选；本地直传可留空）
   --dir <目录>            插件目录（publish 本地直传、push 等命令用）
+  --plugin-root <目录>    test --all 的插件仓库根目录
+  --all                   test 时枚举插件仓库内全部插件
+  --require-tests         test 时缺少 tests/*.test.mjs 直接失败
+  --update-snapshots      test 时更新 tests/snapshots 下的树快照
   --from <目录>           init 用的本地模板目录（默认找 plugin-template）
   --force                 init 允许覆盖非空目录
   --message <文本>        push 的提交信息
