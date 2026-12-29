@@ -71,6 +71,7 @@ class HubChatController extends ChangeNotifier implements ChatController {
   List<ChatMessage> _topicMessages = <ChatMessage>[];
   List<ChatTopic> _topics = <ChatTopic>[];
   List<ChatBotDef> _bots = <ChatBotDef>[];
+  List<ChatDeviceStatus> _devices = const <ChatDeviceStatus>[];
   String? _activeGroupId;
   bool _hasMoreOlder = false;
   bool _loadingOlder = false;
@@ -260,7 +261,8 @@ class HubChatController extends ChangeNotifier implements ChatController {
       List<ChatBotDef>.unmodifiable(_bots.where((bot) => bot.isLocal));
 
   @override
-  List<ChatDeviceStatus> get devices => const <ChatDeviceStatus>[];
+  List<ChatDeviceStatus> get devices =>
+      List<ChatDeviceStatus>.unmodifiable(_devices);
 
   @override
   List<RemoteProject> get projects => const <RemoteProject>[];
@@ -493,6 +495,8 @@ class HubChatController extends ChangeNotifier implements ChatController {
         _handleConfirmEvent(event['confirmation'], resolved: false);
       case 'confirm.resolved':
         _handleConfirmEvent(event['confirmation'], resolved: true);
+      case 'devices.updated':
+        unawaited(_refreshDevices());
       default:
         break;
     }
@@ -524,6 +528,7 @@ class HubChatController extends ChangeNotifier implements ChatController {
       _refreshHistory(),
       _refreshTopics(),
       _refreshBots(),
+      _refreshDevices(),
       _refreshPendingConfirmations(),
     ]);
     try {
@@ -642,6 +647,35 @@ class HubChatController extends ChangeNotifier implements ChatController {
       AppLogger.instance.warn(
         'Hub',
         '加载主题列表失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  Future<void> _refreshDevices() async {
+    try {
+      final result = await _invoke('hub.devices.list');
+      final raw = result['devices'];
+      final parsed = <ChatDeviceStatus>[];
+      if (raw is List) {
+        for (final item in raw) {
+          if (item is Map) {
+            final status = ChatDeviceStatus.tryParse(
+              Map<String, dynamic>.from(item),
+            );
+            if (status != null) {
+              parsed.add(status);
+            }
+          }
+        }
+      }
+      _devices = parsed;
+      _notify();
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Hub',
+        '加载设备名册失败',
         error: error,
         stackTrace: stackTrace,
       );

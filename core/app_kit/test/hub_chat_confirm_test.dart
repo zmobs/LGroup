@@ -130,6 +130,24 @@ void main() {
     expect(await hubSession.ready.timeout(const Duration(seconds: 5)), isTrue);
     expect(await daemon.attachLink('dev_1', hubSession), isTrue);
 
+    // 名册设备同步：在线状态/就绪由 Hub 链路派生并推给客户端。
+    daemon.deviceStore!.upsertDevice(
+      botId: 'bot_dev',
+      terminalId: 'dev_1',
+      name: '书房分身',
+      kind: 'satellite',
+      capabilities: const <String>['diary.list', 'reminder.create'],
+      writeCapabilities: const <String>['reminder.create'],
+    );
+    await _waitUntil(() => controller.devices.isNotEmpty, reason: '客户端加载设备名册');
+    final device = controller.devices.single;
+    expect(device.terminalId, 'dev_1');
+    expect(device.botId, 'bot_dev');
+    expect(device.name, '书房分身');
+    expect(device.online, isTrue);
+    expect(device.ready, isTrue);
+    expect(device.capabilities, contains('diary.list'));
+
     // Hub 上已有在途任务（写确认归属该任务链路）。
     final task1 = daemon.taskEngine!.store.createTask(
       botId: 'bot_dev',

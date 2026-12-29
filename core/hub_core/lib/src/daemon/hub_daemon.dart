@@ -19,6 +19,7 @@ import '../orchestrator/llm_client.dart';
 import '../orchestrator/local_capability_bridge.dart';
 import '../storage/hub_database.dart';
 import '../storage/schema.dart';
+import '../roster/hub_device_store.dart';
 import '../task/hub_task_engine.dart';
 import '../task/hub_task_policy.dart';
 import '../task/hub_task_store.dart';
@@ -96,6 +97,7 @@ class HubDaemon {
   HubEventBus? _events;
   HubChatRuntime? _chatRuntime;
   HubPeerStore? _peerStore;
+  HubDeviceStore? _deviceStore;
   HubLinkManager? _linkManager;
   HubTaskEngine? _taskEngine;
   HubIdentityKeys? _identityKeys;
@@ -103,6 +105,7 @@ class HubDaemon {
   HubAttachmentStore? _attachmentStore;
   HubBlobTransferService? _blobService;
   StreamSubscription<HubLinkFrame>? _linkFrameSubscription;
+  StreamSubscription<Map<String, dynamic>>? _linkEventSubscription;
   Timer? _taskSweepTimer;
   Completer<void> _done = Completer<void>();
   Future<void>? _stopFuture;
@@ -126,6 +129,9 @@ class HubDaemon {
 
   /// 配对信任根（`trusted_peers`）。
   HubPeerStore? get peerStore => _peerStore;
+
+  /// 本地设备名册（`devices`）。
+  HubDeviceStore? get deviceStore => _deviceStore;
 
   /// 多链路管理器（在线状态由就绪链路派生）。
   HubLinkManager? get linkManager => _linkManager;
@@ -180,6 +186,7 @@ class HubDaemon {
     HubEventBus? events;
     HubChatRuntime? chatRuntime;
     HubPeerStore? peerStore;
+    HubDeviceStore? deviceStore;
     HubLinkManager? linkManager;
     HubTaskEngine? taskEngine;
     HubIdentityKeys? identityKeys;
@@ -187,6 +194,7 @@ class HubDaemon {
     HubAttachmentStore? attachmentStore;
     HubBlobTransferService? blobService;
     StreamSubscription<HubLinkFrame>? linkFrames;
+    StreamSubscription<Map<String, dynamic>>? linkEvents;
     Timer? sweepTimer;
     try {
       db = HubDatabase.open(paths.databaseFile, migrations: migrations);
@@ -208,7 +216,48 @@ class HubDaemon {
       events = HubEventBus();
       identityKeys = await HubKeyStore(paths.identityFile).loadOrCreate();
       peerStore = HubPeerStore(db, events: events, clock: _clock);
+      deviceStore = HubDeviceStore(db, events: events, clock: _clock);
       linkManager = HubLinkManager(events: events, clock: _clock);
+      final deviceStoreForLink = deviceStore;
+      linkEvents = events.stream
+          .where((event) => event['type'] == 'link.changed')
+          .listen((event) {
+            final peerId = event['peerId'];
+            if (peerId is! String || peerId.trim().isEmpty) {
+              return;
+            }
+            final online = event['online'] == true;
+            // 事件总线是同步广播：名册写入会再广播 devices.updated，
+            // 推迟到微任务避免在同一次 emit 里重入。
+            unawaited(
+              Future<void>.microtask(() {
+                if (db?.isClosed ?? true) {
+                  return;
+                }
+                try {
+                  if (online) {
+                    final peer = peerStore?.find(peerId);
+                    if (peer != null) {
+                      deviceStoreForLink.syncFromPeer(
+                        peerId: peer.peerId,
+                        name: peer.name,
+                        platform: peer.platform,
+                        kind: peer.kind,
+                        profile: peer.profile,
+                      );
+                    }
+                  } else {
+                    final device = deviceStoreForLink.findByTerminalId(peerId);
+                    if (device != null) {
+                      deviceStoreForLink.touchLastSeen(device.botId);
+                    }
+                  }
+                } on Object {
+                  // 服务停止/数据库关闭期间忽略。
+                }
+              }),
+            );
+          });
       taskEngine = HubTaskEngine(
         store: HubTaskStore(db, clock: _clock),
         linkPort: linkManager,
@@ -272,7 +321,9 @@ class HubDaemon {
       _events = events;
       _chatRuntime = chatRuntime;
       _peerStore = peerStore;
+      _deviceStore = deviceStore;
       _linkManager = linkManager;
+      _linkEventSubscription = linkEvents;
       _taskEngine = taskEngine;
       _identityKeys = identityKeys;
       _attachmentStore = attachmentStore;
@@ -328,6 +379,7 @@ class HubDaemon {
       _events = null;
       _chatRuntime = null;
       _peerStore = null;
+      _deviceStore = null;
       _linkManager = null;
       _taskEngine = null;
       _identityKeys = null;
@@ -335,6 +387,7 @@ class HubDaemon {
       _attachmentStore = null;
       _blobService = null;
       _linkFrameSubscription = null;
+      _linkEventSubscription = null;
       _startedAt = null;
       _endpoint = null;
       sweepTimer?.cancel();
@@ -351,6 +404,11 @@ class HubDaemon {
       }
       try {
         await chatRuntime?.dispose();
+      } on Object {
+        // 同上。
+      }
+      try {
+        await linkEvents?.cancel();
       } on Object {
         // 同上。
       }
@@ -408,6 +466,7 @@ class HubDaemon {
     final chatRuntime = _chatRuntime;
     final linkManager = _linkManager;
     final lanConnector = _lanConnector;
+    final linkEventSub = _linkEventSubscription;
     final linkFrameSub = _linkFrameSubscription;
     final sweepTimer = _taskSweepTimer;
     if (server == null && db == null && lock == null) {
@@ -422,6 +481,7 @@ class HubDaemon {
     _events = null;
     _chatRuntime = null;
     _peerStore = null;
+    _deviceStore = null;
     _linkManager = null;
     _taskEngine = null;
     _identityKeys = null;
@@ -429,6 +489,7 @@ class HubDaemon {
     _attachmentStore = null;
     _blobService = null;
     _linkFrameSubscription = null;
+    _linkEventSubscription = null;
     _taskSweepTimer = null;
     _startedAt = null;
     sweepTimer?.cancel();
@@ -448,6 +509,11 @@ class HubDaemon {
       await chatRuntime?.dispose();
     } on Object catch (error) {
       logger?.warn('Hub', '停止本机智能对话运行时失败：$error');
+    }
+    try {
+      await linkEventSub?.cancel();
+    } on Object catch (error) {
+      logger?.warn('Hub', '停止链路事件监听失败：$error');
     }
     try {
       await linkFrameSub?.cancel();
@@ -572,6 +638,12 @@ class HubDaemon {
         return _guardTask(() => _cmdAttachmentList(invoke.args));
       case 'attachment.get':
         return _guardTask(() => _cmdAttachmentGet(invoke.args));
+      case 'hub.devices.list':
+        return _guardTask(() => _cmdDevicesList());
+      case 'hub.device.upsert':
+        return _guardTask(() => _cmdDeviceUpsert(invoke.args));
+      case 'hub.device.remove':
+        return _guardTask(() => _cmdDeviceRemove(invoke.args));
     }
     Future<Map<String, dynamic>> Function()? asyncHandler;
     switch (invoke.command) {
@@ -991,6 +1063,82 @@ class HubDaemon {
     }
     final count = await engine.redispatchPeer(peerId);
     return <String, dynamic>{'count': count};
+  }
+
+  HubDeviceStore _requireDeviceStore() {
+    final store = _deviceStore;
+    if (store == null) {
+      throw const HubControlException(
+        'not_running',
+        '主终端服务正在停止',
+        statusCode: 503,
+      );
+    }
+    return store;
+  }
+
+  Map<String, dynamic> _cmdDevicesList() {
+    final store = _requireDeviceStore();
+    final links = _linkManager;
+    return <String, dynamic>{
+      'devices': <Map<String, dynamic>>[
+        for (final device in store.listDevices())
+          device.toStatusJson(
+            online: links?.isOnline(device.terminalId) ?? false,
+            transports: <String>[
+              for (final transport
+                  in links?.transportsFor(device.terminalId) ??
+                      const <HubLinkTransport>[])
+                transport.name,
+            ],
+          ),
+      ],
+    };
+  }
+
+  Map<String, dynamic> _cmdDeviceUpsert(Map<String, dynamic> args) {
+    final store = _requireDeviceStore();
+    final botId = _str(args, 'botId');
+    final terminalId = _str(args, 'terminalId');
+    final name = _str(args, 'name');
+    if (terminalId.isEmpty) {
+      throw const HubControlException('invalid_args', '缺少 terminalId');
+    }
+    final rawSpecs = args['capabilitySpecs'];
+    final rawApps = args['apps'];
+    final device = store.upsertDevice(
+      botId: botId.isEmpty ? 'bot_$terminalId' : botId,
+      terminalId: terminalId,
+      name: name.isEmpty ? terminalId : name,
+      slotId: _str(args, 'slotId'),
+      platform: _str(args, 'platform'),
+      kind: _str(args, 'kind', fallback: 'satellite'),
+      version: _str(args, 'version'),
+      capabilities: _stringList(args['capabilities']),
+      writeCapabilities: _stringList(args['writeCapabilities']),
+      capabilitySpecs: rawSpecs is List
+          ? List<dynamic>.of(rawSpecs)
+          : const <dynamic>[],
+      apps: rawApps is List ? List<dynamic>.of(rawApps) : const <dynamic>[],
+      approvalMode: _str(args, 'approvalMode', fallback: 'confirm'),
+      allowWriteAuto: _bool(args, 'allowWriteAuto'),
+      allowMediumAuto: _bool(args, 'allowMediumAuto'),
+      runtimePolicy: _map(args['runtimePolicy']) ?? const <String, dynamic>{},
+      dialogDefaultEngine: _str(args, 'dialogDefaultEngine'),
+      lastSeenAtMs: args['lastSeenAt'] is num
+          ? (args['lastSeenAt'] as num).toInt()
+          : null,
+    );
+    return <String, dynamic>{'device': device.toJson()};
+  }
+
+  Map<String, dynamic> _cmdDeviceRemove(Map<String, dynamic> args) {
+    final store = _requireDeviceStore();
+    final botId = _str(args, 'botId');
+    if (botId.isEmpty) {
+      throw const HubControlException('invalid_args', '缺少 botId');
+    }
+    return <String, dynamic>{'removed': store.removeDevice(botId)};
   }
 
   HubAttachmentStore _requireAttachmentStore() {
