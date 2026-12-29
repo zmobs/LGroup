@@ -18,8 +18,8 @@ import '../../domain/attention_event.dart';
 import '../../domain/attention_rule.dart';
 import '../../domain/reminder_delivery_mapping.dart';
 import '../../domain/reminder_preferences.dart';
-import '../attention/pending_attention_list.dart';
 import 'reminder_delivery_settings.dart';
+import 'reminder_detail_dialog.dart';
 import 'reminder_dialog.dart';
 import 'reminder_format.dart';
 import 'reminder_list.dart';
@@ -119,32 +119,22 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
   }
 
   Future<void> _openItem(ReminderListItem item) async {
-    if (item.isCondition) {
-      final rules = widget.rules;
-      final delivery = widget.delivery;
-      if (rules == null || delivery == null) {
-        return;
-      }
-      await showAttentionCenter(
-        context,
-        dashboard: DashboardService.instance,
-        rules: rules,
-        delivery: delivery,
-      );
-      return;
-    }
-    final reminders = widget.reminders;
-    final reminder = item.reminder;
-    if (reminders == null || reminder == null) {
-      return;
-    }
-    await showDialog<void>(
-      context: context,
-      builder: (_) => ReminderDialog(
-        service: reminders,
-        date: reminder.scheduledAt,
-        initialEditReminderId: reminder.id,
-      ),
+    await showReminderDetail(
+      context,
+      item: item,
+      reminders: widget.reminders,
+      rules: widget.rules,
+      delivery: widget.delivery,
+      dashboard: DashboardService.instance,
+      resolveItem: () {
+        for (final candidate in _buildItems(DateTime.now())) {
+          if (candidate.key == item.key) {
+            return candidate;
+          }
+        }
+        return item;
+      },
+      onOpenSender: (sender) => _openSender(sender),
     );
   }
 
