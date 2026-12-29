@@ -167,6 +167,14 @@ class HubAttachmentStore {
     return rows.isEmpty ? null : _fromRow(rows.first);
   }
 
+  List<HubAttachment> listAttachments({int limit = 100}) {
+    final rows = db.raw.select(
+      'SELECT * FROM attachments ORDER BY created_at DESC, id DESC LIMIT ?',
+      <Object?>[limit.clamp(1, 500)],
+    );
+    return <HubAttachment>[for (final row in rows) _fromRow(row)];
+  }
+
   /// 附件字节文件；索引记录在但字节缺失时返回 null。
   File? fileOf(HubAttachment attachment) {
     final file = _contentFile(attachment.sha256);

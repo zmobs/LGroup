@@ -4,6 +4,8 @@ import 'dart:io';
 
 import 'package:lgroup_chat_core/lgroup_chat_core.dart';
 
+import '../attachment/hub_attachment_store.dart';
+import '../attachment/hub_blob_service.dart';
 import '../chat/hub_chat_runtime.dart';
 import '../commands/command_dedupe.dart';
 import '../hub_paths.dart';
@@ -98,6 +100,8 @@ class HubDaemon {
   HubTaskEngine? _taskEngine;
   HubIdentityKeys? _identityKeys;
   HubLanDiscoveryConnector? _lanConnector;
+  HubAttachmentStore? _attachmentStore;
+  HubBlobTransferService? _blobService;
   StreamSubscription<HubLinkFrame>? _linkFrameSubscription;
   Timer? _taskSweepTimer;
   Completer<void> _done = Completer<void>();
@@ -131,6 +135,12 @@ class HubDaemon {
 
   /// 主终端长期设备密钥（Ed25519/X25519）；停止后为 null。
   HubIdentityKeys? get identityKeys => _identityKeys;
+
+  /// 主终端本地附件仓。
+  HubAttachmentStore? get attachmentStore => _attachmentStore;
+
+  /// 链路附件分块收发服务。
+  HubBlobTransferService? get blobService => _blobService;
 
   /// 把一条已握手的链路交给 Hub 管理（LAN/relay 传输层调用）。
   Future<bool> attachLink(String peerId, HubLinkSession session) {
@@ -174,6 +184,8 @@ class HubDaemon {
     HubTaskEngine? taskEngine;
     HubIdentityKeys? identityKeys;
     HubLanDiscoveryConnector? lanConnector;
+    HubAttachmentStore? attachmentStore;
+    HubBlobTransferService? blobService;
     StreamSubscription<HubLinkFrame>? linkFrames;
     Timer? sweepTimer;
     try {
@@ -203,8 +215,16 @@ class HubDaemon {
         events: events,
         clock: _clock,
       );
+      attachmentStore = HubAttachmentStore(db, paths: paths, clock: _clock);
+      final attachmentStoreForService = attachmentStore;
+      blobService = HubBlobTransferService(
+        store: attachmentStoreForService,
+        send: (peerId, transport, frame) =>
+            linkManager!.sendFrame(peerId, transport.name, frame),
+      );
       linkFrames = linkManager.frames.listen((HubLinkFrame frame) {
         taskEngine?.handleIncomingFrame(frame.peerId, frame.frame);
+        unawaited(blobService?.handleFrame(frame));
       });
       if (enableChat) {
         chatRuntime = HubChatRuntime(
@@ -255,6 +275,8 @@ class HubDaemon {
       _linkManager = linkManager;
       _taskEngine = taskEngine;
       _identityKeys = identityKeys;
+      _attachmentStore = attachmentStore;
+      _blobService = blobService;
       _linkFrameSubscription = linkFrames;
       _startedAt = _clock();
       _done = Completer<void>();
@@ -310,6 +332,8 @@ class HubDaemon {
       _taskEngine = null;
       _identityKeys = null;
       _lanConnector = null;
+      _attachmentStore = null;
+      _blobService = null;
       _linkFrameSubscription = null;
       _startedAt = null;
       _endpoint = null;
@@ -402,6 +426,8 @@ class HubDaemon {
     _taskEngine = null;
     _identityKeys = null;
     _lanConnector = null;
+    _attachmentStore = null;
+    _blobService = null;
     _linkFrameSubscription = null;
     _taskSweepTimer = null;
     _startedAt = null;
@@ -497,8 +523,8 @@ class HubDaemon {
       'peers': linkManager?.peerSnapshots() ?? <Map<String, dynamic>>[],
       'relay': <String, dynamic>{'connected': false},
       'blobs': <String, dynamic>{
-        'localCount': 0,
-        'localBytes': 0,
+        'localCount': _attachmentStore?.localCount ?? 0,
+        'localBytes': _attachmentStore?.localBytes ?? 0,
         'stagingPending': 0,
       },
       'backup': <String, dynamic>{
@@ -542,6 +568,10 @@ class HubDaemon {
         return _guardTask(() => _cmdTaskConfirmPending(invoke.args));
       case 'task.sweep':
         return _guardTask(() => _cmdTaskSweep());
+      case 'attachment.list':
+        return _guardTask(() => _cmdAttachmentList(invoke.args));
+      case 'attachment.get':
+        return _guardTask(() => _cmdAttachmentGet(invoke.args));
     }
     Future<Map<String, dynamic>> Function()? asyncHandler;
     switch (invoke.command) {
@@ -559,6 +589,8 @@ class HubDaemon {
         asyncHandler = () => _cmdTaskConfirmResolve(invoke.args);
       case 'task.redispatch':
         asyncHandler = () => _cmdTaskRedispatch(invoke.args);
+      case 'attachment.put':
+        asyncHandler = () => _cmdAttachmentPut(invoke.args);
     }
     if (asyncHandler != null) {
       return _runDeduped(invoke, asyncHandler);
@@ -643,6 +675,16 @@ class HubDaemon {
           _ => 400,
         },
       );
+    } on HubAttachmentException catch (error) {
+      throw HubControlException(
+        error.code,
+        error.message,
+        statusCode: switch (error.code) {
+          'not_found' => 404,
+          'conflict' => 409,
+          _ => 400,
+        },
+      );
     } on ArgumentError catch (error) {
       throw HubControlException('invalid_args', '${error.message}');
     }
@@ -662,6 +704,16 @@ class HubDaemon {
         statusCode: switch (error.code) {
           'not_found' => 404,
           'invalid_state' => 409,
+          _ => 400,
+        },
+      );
+    } on HubAttachmentException catch (error) {
+      throw HubControlException(
+        error.code,
+        error.message,
+        statusCode: switch (error.code) {
+          'not_found' => 404,
+          'conflict' => 409,
           _ => 400,
         },
       );
@@ -939,6 +991,75 @@ class HubDaemon {
     }
     final count = await engine.redispatchPeer(peerId);
     return <String, dynamic>{'count': count};
+  }
+
+  HubAttachmentStore _requireAttachmentStore() {
+    final store = _attachmentStore;
+    if (store == null) {
+      throw const HubControlException(
+        'not_running',
+        '主终端服务正在停止',
+        statusCode: 503,
+      );
+    }
+    return store;
+  }
+
+  Future<Map<String, dynamic>> _cmdAttachmentPut(
+    Map<String, dynamic> args,
+  ) async {
+    final store = _requireAttachmentStore();
+    final rawData = _str(args, 'data');
+    if (rawData.isEmpty) {
+      throw const HubControlException('invalid_args', '缺少 data（base64）');
+    }
+    final List<int> bytes;
+    try {
+      bytes = base64Decode(rawData);
+    } on FormatException {
+      throw const HubControlException('invalid_args', 'data 不是合法 base64');
+    }
+    final attachment = await store.putBytes(
+      bytes,
+      mime: _str(args, 'mime'),
+      name: _str(args, 'name'),
+      source: _str(args, 'source'),
+    );
+    return <String, dynamic>{'attachment': attachment.toJson()};
+  }
+
+  Map<String, dynamic> _cmdAttachmentList(Map<String, dynamic> args) {
+    final store = _requireAttachmentStore();
+    final items = store.listAttachments(
+      limit: _int(args, 'limit', fallback: 100),
+    );
+    return <String, dynamic>{
+      'attachments': <Map<String, dynamic>>[
+        for (final item in items) item.toJson(),
+      ],
+    };
+  }
+
+  Map<String, dynamic> _cmdAttachmentGet(Map<String, dynamic> args) {
+    final store = _requireAttachmentStore();
+    final rawId = _str(args, 'attachmentId').isEmpty
+        ? _str(args, 'id')
+        : _str(args, 'attachmentId');
+    if (rawId.isEmpty) {
+      throw const HubControlException('invalid_args', '缺少 attachmentId');
+    }
+    final attachment = store.getById(rawId);
+    if (attachment == null) {
+      throw HubControlException('not_found', '附件不存在：$rawId', statusCode: 404);
+    }
+    final file = store.fileOf(attachment);
+    if (file == null) {
+      throw HubControlException('not_found', '附件字节已丢失：$rawId', statusCode: 404);
+    }
+    return <String, dynamic>{
+      'attachment': attachment.toJson(),
+      'data': base64Encode(file.readAsBytesSync()),
+    };
   }
 
   static String _str(
