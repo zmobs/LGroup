@@ -43,6 +43,16 @@ final class CefComponentLayout {
 
   String get localesDirPath => absolute(localesDir);
 
+  /// 原生宿主进程相对路径（与运行库同目录）。
+  String get hostExecutablePath => platform == 'windows'
+      ? 'Release/lgroup_cef_host.exe'
+      : 'Release/lgroup_cef_host';
+
+  String get hostExecutableFilePath => absolute(hostExecutablePath);
+
+  /// 宿主进程是否已部署到组件内。
+  bool hasHostExecutable() => File(hostExecutableFilePath).existsSync();
+
   /// 缺失的关键相对路径（库文件、资源目录）。
   List<String> missingPaths() {
     final missing = <String>[];
@@ -57,6 +67,57 @@ final class CefComponentLayout {
 
   /// CEF 运行所需的关键文件是否齐全（库文件与资源目录）。
   bool isComplete() => missingPaths().isEmpty;
+}
+
+/// 把随应用分发的原生 CEF 宿主进程部署到已安装 CEF 组件的 `Release/` 目录。
+///
+/// 组件制品本身是官方 CEF minimal 包，不含宿主 exe；宿主随桌面应用安装在
+/// `lgroup.exe` 同目录（或由 `LGROUP_CEF_HOST` 指定），在安装组件或打开 CEF
+/// 前复制到组件内与 `libcef.dll` 同目录，保证 CEF 子进程按 exe 目录解析运行时。
+/// 返回组件内宿主 exe 的绝对路径；平台不支持或找不到宿主/写入失败返回 null。
+String? deployCefHostIntoComponent({
+  required String installDir,
+  required String platform,
+  String? hostSource,
+}) {
+  if (platform != 'windows') {
+    return null;
+  }
+  final target = File(
+    p.joinAll(<String>[installDir, 'Release', 'lgroup_cef_host.exe']),
+  );
+  if (target.existsSync()) {
+    return target.path;
+  }
+  String? source;
+  if (hostSource != null && File(hostSource).existsSync()) {
+    source = hostSource;
+  }
+  if (source == null) {
+    final override = Platform.environment['LGROUP_CEF_HOST'];
+    if (override != null &&
+        override.trim().isNotEmpty &&
+        File(override.trim()).existsSync()) {
+      source = override.trim();
+    }
+  }
+  if (source == null) {
+    final exeDir = File(Platform.resolvedExecutable).parent.path;
+    final bundled = p.join(exeDir, 'lgroup_cef_host.exe');
+    if (File(bundled).existsSync()) {
+      source = bundled;
+    }
+  }
+  if (source == null) {
+    return null;
+  }
+  try {
+    target.parent.createSync(recursive: true);
+    File(source).copySync(target.path);
+    return target.path;
+  } on FileSystemException {
+    return null;
+  }
 }
 
 const String _browserPermission = 'component.browser';
@@ -131,7 +192,9 @@ class BrowserCefComponentLocator {
     if (dir == null || dir.trim().isEmpty) {
       return null;
     }
-    return CefComponentLayout(rootPath: dir, platform: _platform);
+    final platform = _platform;
+    deployCefHostIntoComponent(installDir: dir, platform: platform);
+    return CefComponentLayout(rootPath: dir, platform: platform);
   }
 }
 
@@ -171,6 +234,7 @@ final class BrowserCefStatusHandler implements PluginActionHandler {
         'message': status.statusLabel,
         if (layout != null) 'runtimeDir': layout.runtimeDir,
         if (layout != null) 'runtimeReady': layout.isComplete(),
+        if (layout != null) 'hostReady': layout.hasHostExecutable(),
         if (layout != null) 'missingPaths': layout.missingPaths(),
       },
     );
@@ -223,6 +287,10 @@ final class BrowserCefInstallHandler
         rootPath: state.installDir,
         platform: service.platform,
       );
+      deployCefHostIntoComponent(
+        installDir: state.installDir,
+        platform: service.platform,
+      );
       return PluginActionResult(
         state: <String, Object?>{
           'installed': true,
@@ -231,6 +299,7 @@ final class BrowserCefInstallHandler
           'installProgress': 100,
           'runtimeDir': layout.runtimeDir,
           'runtimeReady': layout.isComplete(),
+          'hostReady': layout.hasHostExecutable(),
           'missingPaths': layout.missingPaths(),
         },
       );

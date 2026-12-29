@@ -809,6 +809,51 @@ void main() {
     expect(await launcher.close('com.dobuilder.demo'), isFalse);
   });
 
+  test('deployCefHostIntoComponent 把宿主复制进组件 Release 并回报 hostReady', () {
+    final temp = Directory.systemTemp.createTempSync('cef_host_deploy_');
+    addTearDown(() => temp.deleteSync(recursive: true));
+    final sep = Platform.pathSeparator;
+    final source = File('${temp.path}${sep}app${sep}lgroup_cef_host.exe')
+      ..createSync(recursive: true)
+      ..writeAsBytesSync(<int>[1, 2, 3]);
+    final installDir = '${temp.path}${sep}cef';
+
+    final deployed = deployCefHostIntoComponent(
+      installDir: installDir,
+      platform: 'windows',
+      hostSource: source.path,
+    );
+    final expected = '$installDir${sep}Release${sep}lgroup_cef_host.exe';
+    expect(deployed, expected);
+    expect(File(expected).existsSync(), isTrue);
+    expect(File(expected).readAsBytesSync(), <int>[1, 2, 3]);
+
+    final layout = CefComponentLayout(
+      rootPath: installDir,
+      platform: 'windows',
+    );
+    expect(layout.hasHostExecutable(), isTrue);
+    expect(layout.hostExecutablePath, 'Release/lgroup_cef_host.exe');
+
+    // 再次调用保持幂等；非 Windows 平台暂不部署。
+    expect(
+      deployCefHostIntoComponent(
+        installDir: installDir,
+        platform: 'windows',
+        hostSource: source.path,
+      ),
+      expected,
+    );
+    expect(
+      deployCefHostIntoComponent(
+        installDir: installDir,
+        platform: 'macos',
+        hostSource: source.path,
+      ),
+      isNull,
+    );
+  });
+
   test('ProcessCefBrowserBridge 缺少宿主程序时回退为不可用', () async {
     final temp = Directory.systemTemp.createTempSync('process_cef_missing_');
     addTearDown(() {

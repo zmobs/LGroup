@@ -100,6 +100,14 @@ set(INSTALL_BUNDLE_LIB_DIR "${CMAKE_INSTALL_PREFIX}")
 install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)
 
+# 可选 CEF 组件的原生宿主进程：随应用降到 lgroup.exe 同目录，
+# 安装/打开 CEF 组件时由 Dart 侧复制进组件的 Release 目录（见 browser_cef_action_handlers.dart）。
+set(CEF_HOST_BINARY "${CMAKE_CURRENT_SOURCE_DIR}/../assets/cef_host/windows-x64/lgroup_cef_host.exe")
+if(EXISTS "${CEF_HOST_BINARY}")
+  install(FILES "${CEF_HOST_BINARY}" DESTINATION "${CMAKE_INSTALL_PREFIX}"
+    COMPONENT Runtime)
+endif()
+
 install(FILES "${FLUTTER_ICU_DATA_FILE}" DESTINATION "${INSTALL_BUNDLE_DATA_DIR}"
   COMPONENT Runtime)
 
