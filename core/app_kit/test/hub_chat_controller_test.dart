@@ -224,6 +224,58 @@ void main() {
     await controller.disconnect();
   });
 
+  test('HubChatController：配对终端列表 / 写入 / 撤销 / 删除', () async {
+    final temp = await Directory.systemTemp.createTemp('hub_chat_peers_');
+    addTearDown(() {
+      if (temp.existsSync()) {
+        temp.deleteSync(recursive: true);
+      }
+    });
+    final paths = HubPaths(temp.path);
+    final daemon = HubDaemon(paths: paths, taskSweepInterval: null);
+    await daemon.start(primaryTerminalId: 'term_primary');
+    addTearDown(daemon.stop);
+    final controller = HubChatController(
+      dataDirectory: temp,
+      config: AppConfig(rootDirectory: temp),
+      displayName: '桌面',
+    );
+    addTearDown(controller.dispose);
+    await controller.connect();
+    await _waitUntil(() => controller.isConnected, reason: 'Hub SSE 就绪');
+    await _waitUntil(
+      () => controller.hubPublicKey.isNotEmpty,
+      reason: '读取 Hub 公钥',
+    );
+    expect(controller.hubId, daemon.identity!.hubId);
+    expect(controller.hubKeyId, daemon.identityKeys!.keyId);
+
+    final paired = await controller.pairHubPeer(
+      peerId: 'phone_ui',
+      kind: 'mobile',
+      publicKey: 'phone-pub',
+      keyId: 'k_phone',
+      name: '手机',
+      platform: 'harmonyos',
+      profile: const <String, dynamic>{'version': '0.2.0'},
+    );
+    expect(paired, isNotNull);
+    expect(paired!['peerId'], 'phone_ui');
+    final peers = await controller.listHubPeers();
+    expect(peers, hasLength(1));
+    expect(peers.single['name'], '手机');
+
+    expect(await controller.revokeHubPeer('phone_ui'), isTrue);
+    expect(await controller.listHubPeers(), isEmpty);
+    final all = await controller.listHubPeers(includeRevoked: true);
+    expect(all, hasLength(1));
+    expect(all.single['revoked'], isTrue);
+    expect(await controller.removeHubPeer('phone_ui'), isTrue);
+    expect(await controller.listHubPeers(includeRevoked: true), isEmpty);
+    expect(await controller.revokeHubPeer('missing'), isFalse);
+    await controller.disconnect();
+  });
+
   test('Hub 附件上传/下载：经本地附件仓并在聊天流里生成文件消息', () async {
     final temp = await Directory.systemTemp.createTemp('hub_chat_attach_');
     addTearDown(() {

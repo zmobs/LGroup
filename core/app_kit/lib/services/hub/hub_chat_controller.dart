@@ -568,6 +568,133 @@ class HubChatController extends ChangeNotifier implements ChatController {
     }
   }
 
+  /// 最近一次 `hub.status` 快照（含 `hubId` / `hubKey` / `hubKeyId` 等）。
+  Map<String, dynamic>? get hubStatus => _lastHubStatus;
+
+  /// 主终端 Hub 身份与公钥（配对时供对端 pin；未连接时为空串）。
+  String get hubId => '${_lastHubStatus?['hubId'] ?? ''}';
+  String get hubPublicKey => '${_lastHubStatus?['hubKey'] ?? ''}';
+  String get hubKeyId => '${_lastHubStatus?['hubKeyId'] ?? ''}';
+
+  /// 列出已配对终端 pin（`hub.peers.list`）；未连接返回空列表。
+  Future<List<Map<String, dynamic>>> listHubPeers({
+    bool includeRevoked = false,
+  }) async {
+    if (!isConnected) {
+      return const <Map<String, dynamic>>[];
+    }
+    try {
+      final result = await _invoke('hub.peers.list', <String, dynamic>{
+        'includeRevoked': includeRevoked,
+      });
+      final raw = result['peers'];
+      if (raw is! List) {
+        return const <Map<String, dynamic>>[];
+      }
+      return <Map<String, dynamic>>[
+        for (final item in raw)
+          if (item is Map) Map<String, dynamic>.from(item),
+      ];
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Hub',
+        '读取配对终端失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      return const <Map<String, dynamic>>[];
+    }
+  }
+
+  /// 写入已配对终端 pin（`hub.peers.pair`）。
+  Future<Map<String, dynamic>?> pairHubPeer({
+    required String peerId,
+    required String kind,
+    required String publicKey,
+    String keyId = '',
+    String name = '',
+    String platform = '',
+    Map<String, dynamic>? profile,
+  }) async {
+    if (!isConnected) {
+      return null;
+    }
+    final target = peerId.trim();
+    final peerKind = kind.trim();
+    final key = publicKey.trim();
+    if (target.isEmpty || peerKind.isEmpty || key.isEmpty) {
+      return null;
+    }
+    try {
+      final result = await _invoke('hub.peers.pair', <String, dynamic>{
+        'peerId': target,
+        'kind': peerKind,
+        'publicKey': key,
+        if (keyId.trim().isNotEmpty) 'keyId': keyId.trim(),
+        if (name.trim().isNotEmpty) 'name': name.trim(),
+        if (platform.trim().isNotEmpty) 'platform': platform.trim(),
+        'profile': ?profile,
+      });
+      final raw = result['peer'];
+      return raw is Map ? Map<String, dynamic>.from(raw) : null;
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Hub',
+        '写入配对终端失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      onBotError?.call(_errorText(error));
+      return null;
+    }
+  }
+
+  /// 撤销已配对终端 pin 并断开链路（`hub.peers.revoke`）。
+  Future<bool> revokeHubPeer(String peerId) async {
+    final target = peerId.trim();
+    if (!isConnected || target.isEmpty) {
+      return false;
+    }
+    try {
+      final result = await _invoke('hub.peers.revoke', <String, dynamic>{
+        'peerId': target,
+      });
+      return result['revoked'] == true;
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Hub',
+        '撤销配对终端失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      onBotError?.call(_errorText(error));
+      return false;
+    }
+  }
+
+  /// 删除已配对终端 pin（`hub.peers.remove`）。
+  Future<bool> removeHubPeer(String peerId) async {
+    final target = peerId.trim();
+    if (!isConnected || target.isEmpty) {
+      return false;
+    }
+    try {
+      final result = await _invoke('hub.peers.remove', <String, dynamic>{
+        'peerId': target,
+      });
+      return result['removed'] == true;
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Hub',
+        '删除配对终端失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      onBotError?.call(_errorText(error));
+      return false;
+    }
+  }
+
   /// `<数据目录>/network/status.json` 的 `hub` 诊断区块（§10）。
   Map<String, Object?> diagnosticSnapshot() {
     final status = _lastHubStatus;

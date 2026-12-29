@@ -23,7 +23,7 @@
   - 本地设备名册 `HubDeviceStore`（在线状态由 Link 派生，`link.changed` 自动同步 peer 档案）；
   - 本地内容寻址附件仓 `HubAttachmentStore` + 链路分块传输 `HubBlobTransferService`。
 - **桌面端（Hub 模式）**：
-   - `HubChatController`：消息/历史/主题/机器人名册（本地助手 + 远程设备投影）/设备名册/LLM 配置同步、`@助手` 由 Hub 编排、附件上传下载、写确认卡补弹与响应、任务派发/取消/结果回调、任务进度卡投影（`latestTaskProgress` / `appTaskProgress` / `refreshAppManageTasks`）、诊断快照；
+   - `HubChatController`：消息/历史/主题/机器人名册（本地助手 + 远程设备投影）/设备名册/LLM 配置同步、`@助手` 由 Hub 编排、附件上传下载、写确认卡补弹与响应、任务派发/取消/结果回调、任务进度卡投影（`latestTaskProgress` / `appTaskProgress` / `refreshAppManageTasks`）、配对终端管理（`hubStatus`/`hubPublicKey`、`listHubPeers` / `pairHubPeer` / `revokeHubPeer` / `removeHubPeer`）、诊断快照；
   - `HubProcessLauncher`：Hub 未运行时自动查找并拉起 `lgroup-hub serve`；
   - `NetworkChannelSupervisor` 支持 `hubStatusProvider`，`<数据目录>/network/status.json` 含 `hub` 区块；
    - `lgctl hub status` / `lgctl hub peers` / `lgctl hub pair` / `lgctl hub revoke` / `lgctl hub remove`。
@@ -141,7 +141,7 @@ aadcb85 feat(主终端中心化): Hub 未运行时自动拉起并修正 Hub 模�
    - 同步 `chat_core` 新字段（hello `purpose/ephKey/hubId`、`hub_encrypted`）到 worker `packages/chat_core`。
 2. **配对 / 信任管理入口**
    - 安装脚本 + 云端账号/配对码会合后写入 `hub.peers.pair`（Hub 侧）与客户端 pin Hub 公钥；Hub 公钥来自 `hub.status` 的 `hubKey`/`hubKeyId`。
-   - 桌面 UI 配对 & 撤销入口（CLI 已有 `hub.pair` / `hub.revoke` / `hub.remove`，UI/脚本仍可接入）；同网二维码离线配对可选。
+   - 桌面 UI 配对 & 撤销入口（CLI 已有 `hub.pair` / `hub.revoke` / `hub.remove`，`HubChatController` 已有 `listHubPeers` / `pairHubPeer` / `revokeHubPeer` / `removeHubPeer` 与 `hubPublicKey`，尚缺页面入口）；同网二维码离线配对可选。
 3. **Desktop Hub 客户端剩余接线**
    - ~~`HubChatController` 的 `devices` 已接 `hub.devices.list`，但 `bots` 仍只有 Hub 本地助手~~ 已完成：设备名册投影为 `ChatBotDef(type=remote)` 合并进 `bots`，`localBots` 仍只含 Hub 本地助手。
    - ~~`latestTaskProgress`/`appTaskProgress`/`refreshAppManageTasks` 仍为占位；任务进度卡消息投影未在 Hub 层写 `messages`~~ 已完成：`HubRoomTaskProjector`（`hub_core/lib/src/task/hub_task_projection.dart`）把任务状态投影为 `prog_<taskId>` 进度卡消息（终态回写 `result_message_id`），daemon 装配到 `HubTaskEngine`；桌面 Hub 客户端从消息历史派生进度卡。
