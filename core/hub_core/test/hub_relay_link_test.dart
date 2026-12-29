@@ -281,37 +281,32 @@ void main() {
       publicKey: clientKeys.signingPublicKeyBase64,
       keyId: clientKeys.keyId,
     );
-    final clientConnector = HubRelayConnector(
-      hubId: hubId,
-      endpoint: Uri.parse('ws://127.0.0.1:${server.port}/api/hub/relay'),
-      role: HubRelayRole.client,
-      peerId: 'phone_relay',
-      deviceId: 'phone_relay',
-      random: Random(31),
-    );
-    addTearDown(clientConnector.close);
-    await clientConnector.start();
-    final clientSession = HubLinkSession.forPeer(
-      channel: clientConnector.peerChannel('phone_relay'),
+    final endpoint = Uri.parse('ws://127.0.0.1:${server.port}/api/hub/relay');
+    final dialer = HubRelayClientDialer(
       identity: clientKeys,
       hubId: hubId,
       hubPublicKey: hubKeys.signingPublicKeyBase64,
       deviceId: 'phone_relay',
-      transport: HubLinkTransport.relay,
-      purpose: 'lan',
       clock: () => now,
-      random: Random(32),
+      random: Random(31),
     );
-    addTearDown(clientSession.close);
-    await clientSession.start();
-    expect(
-      await clientSession.ready.timeout(const Duration(seconds: 5)),
-      isTrue,
-    );
+    final connection = await dialer.connect(endpoint: endpoint);
+    expect(connection, isNotNull);
+    addTearDown(connection!.close);
     await _waitUntil(
       () => daemon.linkManager!.isOnline('phone_relay'),
       reason: '经中继上线',
     );
+
+    final wrongDialer = HubRelayClientDialer(
+      identity: clientKeys,
+      hubId: hubId,
+      hubPublicKey: clientKeys.signingPublicKeyBase64,
+      deviceId: 'phone_relay',
+      clock: () => now,
+      random: Random(33),
+    );
+    expect(await wrongDialer.connect(endpoint: endpoint), isNull);
     final relay = daemon.status()['relay'] as Map<String, dynamic>;
     expect(relay['peers'], contains('phone_relay'));
     final peers = daemon.status()['peers'] as List<dynamic>;

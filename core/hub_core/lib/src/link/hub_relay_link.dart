@@ -6,6 +6,7 @@ import 'dart:math';
 import 'package:lgroup_chat_core/lgroup_chat_core.dart';
 
 import '../daemon/hub_event_bus.dart';
+import 'hub_keys.dart';
 import 'hub_link_session.dart';
 
 /// 中继外层信封里的 sid 生成器（同一 peer 的链路标识，便于云端路由与排障）。
@@ -337,5 +338,101 @@ class HubRelayConnector {
 
   void _emit(String type, Map<String, dynamic> payload) {
     _events?.emit(type, payload);
+  }
+}
+
+/// 客户端侧经中继接入 Hub 的连接结果（已握手会话 + 中继连接器）。
+class HubRelayClientConnection {
+  HubRelayClientConnection({required this.connector, required this.session});
+
+  final HubRelayConnector connector;
+  final HubLinkSession session;
+
+  Future<void> close() async {
+    await session.close();
+    await connector.close();
+  }
+}
+
+/// 客户端/手机侧中继拨号器：出站连 `/api/hub/relay`（client 角色），用本地 pin
+/// 住的 Hub 公钥完成 HubLink 握手，返回就绪会话。
+class HubRelayClientDialer {
+  HubRelayClientDialer({
+    required this.identity,
+    required this.hubId,
+    required this.hubPublicKey,
+    required this.deviceId,
+    this.headers = const <String, dynamic>{},
+    this.connectTimeout = const Duration(seconds: 8),
+    this.handshakeTimeout = const Duration(seconds: 10),
+    DateTime Function()? clock,
+    Random? random,
+  }) : _clock = clock,
+       _random = random;
+
+  final HubIdentityKeys identity;
+  final String hubId;
+  final String hubPublicKey;
+  final String deviceId;
+  final Map<String, dynamic> headers;
+  final Duration connectTimeout;
+  final Duration handshakeTimeout;
+  final DateTime Function()? _clock;
+  final Random? _random;
+
+  Future<HubRelayClientConnection?> connect({
+    required Uri endpoint,
+    String purpose = 'lan',
+    Map<String, dynamic> profile = const <String, dynamic>{},
+  }) async {
+    final device = deviceId.trim();
+    if (device.isEmpty) {
+      return null;
+    }
+    final connector = HubRelayConnector(
+      hubId: hubId,
+      endpoint: endpoint,
+      role: HubRelayRole.client,
+      peerId: device,
+      deviceId: device,
+      headers: headers,
+      connectTimeout: connectTimeout,
+      random: _random,
+    );
+    try {
+      await connector.start();
+    } on Object {
+      await connector.close();
+      return null;
+    }
+    HubLinkSession? session;
+    try {
+      session = HubLinkSession.forPeer(
+        channel: connector.peerChannel(device),
+        identity: identity,
+        hubId: hubId,
+        hubPublicKey: hubPublicKey,
+        deviceId: device,
+        transport: HubLinkTransport.relay,
+        purpose: purpose,
+        profile: profile,
+        clock: _clock,
+        random: _random,
+      );
+    } on HubProtocolException {
+      await connector.close();
+      return null;
+    }
+    await session.start();
+    final ready = await session.ready.timeout(
+      handshakeTimeout,
+      onTimeout: () => false,
+    );
+    if (!ready || session.state != HubLinkState.ready) {
+      await session.close();
+      await connector.close();
+      return null;
+    }
+    return HubRelayClientConnection(connector: connector, session: session);
   }
 }
