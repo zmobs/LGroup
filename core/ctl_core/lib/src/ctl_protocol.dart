@@ -42,6 +42,7 @@ const List<String> kCtlDomains = <String>[
   'chat',
   'rooms',
   'brain',
+  'hub',
 ];
 
 /// 不需要主程序运行、由 CLI 直接读数据目录完成的命令名。

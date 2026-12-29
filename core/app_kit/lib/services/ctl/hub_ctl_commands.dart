@@ -1,0 +1,105 @@
+import 'package:lgroup_ctl_core/lgroup_ctl_core.dart';
+import 'package:lgroup_hub_core/hub_core.dart';
+
+import 'ctl_command_registry.dart';
+
+Map<String, Object?> _schema(
+  Map<String, Object?> properties, {
+  List<String> required = const <String>[],
+}) {
+  return <String, Object?>{
+    'type': 'object',
+    'properties': properties,
+    'required': required,
+    'additionalProperties': false,
+  };
+}
+
+/// 访问主终端 Hub daemon 回环控制端点的 CLI 命令（`lgctl hub ...`）。
+///
+/// 通过 `context.dataDirectory` 现算端点文件，不缓存目录；Hub 未运行时返回
+/// `not_ready`（提示先启动主终端服务）。
+List<CtlCommand> buildHubCtlCommands() {
+  CtlCommand command({
+    required String name,
+    required String action,
+    required String summary,
+    required CtlRisk risk,
+    Map<String, Object?>? params,
+    required Future<Map<String, Object?>> Function(
+      HubControlClient client,
+      CtlInvokeContext context,
+    )
+    run,
+  }) {
+    return CtlCommand(
+      descriptor: CtlCommandDescriptor(
+        name: name,
+        domain: 'hub',
+        action: action,
+        summary: summary,
+        params: params ?? _schema(const <String, Object?>{}),
+        risk: risk,
+      ),
+      handler: (context) async {
+        final client = HubControlClient(
+          HubPaths(context.dataDirectory.path),
+          timeout: const Duration(seconds: 3),
+        );
+        try {
+          return await run(client, context);
+        } on HubNotRunningException catch (error) {
+          throw CtlException(
+            CtlErrorCodes.notReady,
+            error.message,
+            hint: '请先启动主终端服务（登录自启或运行部署脚本）',
+          );
+        } on HubControlException catch (error) {
+          throw CtlException(
+            error.code == 'not_running' || error.code == 'unknown_command'
+                ? CtlErrorCodes.notReady
+                : CtlErrorCodes.badResponse,
+            error.message,
+          );
+        } finally {
+          client.close();
+        }
+      },
+    );
+  }
+
+  return <CtlCommand>[
+    command(
+      name: 'hub.status',
+      action: 'status',
+      summary: '查看主终端服务状态（hubId / 设备公钥 / 链路 / 任务计数 / 模型配置）',
+      risk: CtlRisk.read,
+      run: (client, context) async {
+        final result = await client.status();
+        return Map<String, Object?>.from(result);
+      },
+    ),
+    command(
+      name: 'hub.peers',
+      action: 'peers',
+      summary: '列出已配对终端 pin 与当前在线链路（LAN / relay）',
+      risk: CtlRisk.read,
+      params: _schema(<String, Object?>{
+        'includeRevoked': <String, Object?>{'type': 'boolean'},
+      }),
+      run: (client, context) async {
+        final trusted = await client.invoke(
+          'hub.peers.list',
+          args: <String, dynamic>{
+            'includeRevoked': context.boolArg('includeRevoked'),
+          },
+        );
+        final links = await client.invoke('hub.link.status');
+        return <String, Object?>{
+          'peers': trusted['peers'] ?? <Object?>[],
+          'links': links['peers'] ?? <Object?>[],
+        };
+      },
+    ),
+  ];
+}

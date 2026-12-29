@@ -3,6 +3,7 @@ import 'package:lgroup_app_kit/core/nav_sections.dart';
 import 'package:lgroup_app_kit/services/ctl/ctl_command_registry.dart';
 import 'package:lgroup_app_kit/services/ctl/data_ctl_commands.dart';
 import 'package:lgroup_app_kit/services/ctl/debug_ctl_commands.dart';
+import 'package:lgroup_app_kit/services/ctl/hub_ctl_commands.dart';
 import 'package:lgroup_app_kit/services/ctl/vault_ctl_commands.dart';
 import 'package:lgroup_ctl_core/lgroup_ctl_core.dart';
 
@@ -36,6 +37,7 @@ const Set<String> kImplementedCtlDomains = <String>{
   'backup',
   'settings',
   'vault',
+  'hub',
 };
 
 void main() {
@@ -66,6 +68,7 @@ void main() {
       ...buildTaskCtlCommands(() => null),
       ...buildBackupCtlCommands(() => null),
       ...buildSettingsCtlCommands(),
+      ...buildHubCtlCommands(),
       ...buildVaultCtlCommands(
         VaultCtlSources(passwords: () => null, folders: () => null),
       ),
@@ -77,6 +80,8 @@ void main() {
     expect(registry.contains('debug.screenshot'), isTrue);
     expect(registry.contains('reminders.add'), isTrue);
     expect(registry.contains('diary.save'), isTrue);
+    expect(registry.contains('hub.status'), isTrue);
+    expect(registry.contains('hub.peers'), isTrue);
     final names = registry.descriptors().map((d) => d.name).toList();
     expect(names.toSet().length, names.length);
   });

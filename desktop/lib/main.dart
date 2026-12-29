@@ -91,6 +91,7 @@ import 'package:lgroup_app_kit/services/reminder_sound_service.dart';
 import 'package:lgroup_app_kit/services/ctl/app_screenshot_service.dart';
 import 'package:lgroup_app_kit/services/ctl/data_ctl_commands.dart';
 import 'package:lgroup_app_kit/services/ctl/debug_ctl_commands.dart';
+import 'package:lgroup_app_kit/services/ctl/hub_ctl_commands.dart';
 import 'package:lgroup_app_kit/services/ctl/primary_ctl_service.dart';
 import 'package:lgroup_app_kit/services/single_instance_service.dart';
 import 'package:lgroup_app_kit/services/startup_service.dart';
@@ -734,6 +735,7 @@ Future<void> _bootstrap(List<String> args) async {
       ...buildTaskCtlCommands(() => TaskCenterService.instance),
       ...buildBackupCtlCommands(() => autoBackup.backupService),
       ...buildSettingsCtlCommands(),
+      ...buildHubCtlCommands(),
     ]);
     await ctl.start(
       dataDirectory: paths.dataDirectory,
