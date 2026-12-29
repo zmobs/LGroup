@@ -644,7 +644,7 @@ class _AccountPageState extends State<AccountPage> {
     );
   }
 
-  /// 对话框标题栏：标题 + 当前邮箱 + 登录后操作 + 关闭。
+  /// 对话框标题栏：标题 + 登录后操作 + 关闭；邮箱只在资料卡里展示一次。
   Widget _buildHeader(BuildContext context) {
     final controller = widget.controller;
     final scheme = Theme.of(context).colorScheme;
@@ -654,24 +654,10 @@ class _AccountPageState extends State<AccountPage> {
         const SizedBox(width: AppSpacing.xs),
         Text(
           '账号',
-          style: TextStyle(
-            fontSize: AppTextSizes.title,
-            fontWeight: FontWeight.w700,
-            color: scheme.onSurface,
-          ),
+          style: AppTextStyles.cardTitle(scheme)
+              .copyWith(fontWeight: FontWeight.w700),
         ),
-        if (controller.signedIn) ...<Widget>[
-          const SizedBox(width: AppSpacing.sm),
-          Expanded(
-            child: Text(
-              controller.user?.email ?? '',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTextStyles.captionFaint(scheme),
-            ),
-          ),
-        ] else
-          const Spacer(),
+        const Spacer(),
         if (controller.signedIn)
           PopupMenuButton<_AccountMenuAction>(
             tooltip: '更多操作',
@@ -1054,28 +1040,33 @@ class _AccountPageState extends State<AccountPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         _buildProfileCard(context),
-        const SizedBox(height: AppSpacing.sm),
+        const SizedBox(height: AppSpacing.md),
+        _buildActionsRow(),
+        const SizedBox(height: AppSpacing.md),
         _buildCreditsBar(context),
         const SizedBox(height: AppSpacing.md),
-        Wrap(
-          spacing: AppSpacing.sm,
-          runSpacing: AppSpacing.xs,
-          children: <Widget>[
-            if (widget.onOpenCliAccess != null)
-              OutlinedButton.icon(
-                onPressed: () => _openAfterClose(widget.onOpenCliAccess),
-                icon: const Icon(Icons.verified_user_outlined, size: 16),
-                label: const Text('授权管理'),
-              ),
-            TextButton.icon(
-              onPressed: _inviteUser,
-              icon: const Icon(Icons.person_add_alt_1, size: 16),
-              label: const Text('邀请用户'),
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.md),
         _buildInviteSlots(context),
+      ],
+    );
+  }
+
+  /// 操作入口统一成一组同风格按钮，避免一个在卡片里、一个在分区标题下。
+  Widget _buildActionsRow() {
+    return Wrap(
+      spacing: AppSpacing.sm,
+      runSpacing: AppSpacing.xs,
+      children: <Widget>[
+        if (widget.onOpenCliAccess != null)
+          OutlinedButton.icon(
+            onPressed: () => _openAfterClose(widget.onOpenCliAccess),
+            icon: const Icon(Icons.verified_user_outlined, size: 16),
+            label: const Text('授权管理'),
+          ),
+        OutlinedButton.icon(
+          onPressed: _inviteUser,
+          icon: const Icon(Icons.person_add_alt_1, size: 16),
+          label: const Text('邀请用户'),
+        ),
       ],
     );
   }
@@ -1086,7 +1077,7 @@ class _AccountPageState extends State<AccountPage> {
     final scheme = Theme.of(context).colorScheme;
     final credits = controller.data.credits;
     return _TerminalBar(
-      icon: Icon(Icons.stars_outlined, size: 16, color: scheme.primary),
+      icon: Icon(Icons.stars_outlined, size: 18, color: scheme.primary),
       title: '我的积分：${credits.balance}',
       trailing: OutlinedButton.icon(
         onPressed: credits.checkedInToday || controller.data.creditsLoading
@@ -1098,17 +1089,13 @@ class _AccountPageState extends State<AccountPage> {
     );
   }
 
-  /// 固定邀请槽位：普通成员按名额铺满（当前 3 个），已成功加入的人占位并显示
-  /// 头像；主账号不限额，展示已加入成员后再留一个「待邀请」入口。
+  /// 已加入成员横排展示：名额用尽前只留一个可点的邀请位，不再固定 3 列拉伸。
   Widget _buildInviteSlots(BuildContext context) {
     final controller = widget.controller;
     final scheme = Theme.of(context).colorScheme;
     final overview = controller.invites;
     final accepted = overview.acceptedMembers;
     final quota = overview.quota;
-    final slotCount = quota == null
-        ? (accepted.length + 1 < 3 ? 3 : accepted.length + 1)
-        : (quota > accepted.length ? quota : accepted.length);
     final canInvite = quota == null || overview.canInvite;
     final summary = quota == null
         ? '已加入 ${accepted.length} 人 · 主账号不限人数'
@@ -1119,59 +1106,66 @@ class _AccountPageState extends State<AccountPage> {
         Row(
           children: <Widget>[
             Icon(
-              Icons.group_add_outlined,
-              size: 16,
+              Icons.group_outlined,
+              size: 18,
               color: scheme.onSurfaceVariant,
             ),
             const SizedBox(width: AppSpacing.xs),
-            Text(
-              '邀请用户',
-              style: TextStyle(
-                fontSize: AppTextSizes.body,
-                fontWeight: FontWeight.w600,
-                color: scheme.onSurface,
-              ),
-            ),
+            Text('成员', style: AppTextStyles.bodyStrong(scheme)),
             const Spacer(),
             Text(summary, style: AppTextStyles.captionFaint(scheme)),
+            const SizedBox(width: AppSpacing.xs),
             IconButton(
               tooltip: '刷新邀请信息',
-              visualDensity: VisualDensity.compact,
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(),
-              iconSize: 16,
               onPressed: controller.invitesLoading
                   ? null
                   : () => unawaited(controller.loadInvites()),
+              style: IconButton.styleFrom(
+                minimumSize: const Size(32, 32),
+                padding: EdgeInsets.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              iconSize: 16,
               icon: const Icon(Icons.refresh_rounded),
             ),
           ],
         ),
-        const SizedBox(height: AppSpacing.xs),
+        if (controller.invitesLoading)
+          const Padding(
+            padding: EdgeInsets.only(bottom: AppSpacing.xs),
+            child: LinearProgressIndicator(minHeight: 2),
+          )
+        else
+          const SizedBox(height: AppSpacing.xs),
         if (controller.invitesError.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(bottom: AppSpacing.xs),
-            child: Text(
-              controller.invitesError,
-              style: TextStyle(
-                fontSize: AppTextSizes.caption,
-                color: scheme.error,
-              ),
+            child: Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    controller.invitesError,
+                    style: AppTextStyles.small(scheme)
+                        .copyWith(color: scheme.error),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => unawaited(controller.loadInvites()),
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  child: const Text('重试'),
+                ),
+              ],
             ),
           ),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        Wrap(
+          spacing: AppSpacing.md,
+          runSpacing: AppSpacing.sm,
           children: <Widget>[
-            for (var index = 0; index < slotCount; index += 1) ...<Widget>[
-              if (index > 0) const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: _buildInviteSlot(
-                  context,
-                  index < accepted.length ? accepted[index] : null,
-                  canInvite: canInvite,
-                ),
-              ),
-            ],
+            for (final member in accepted)
+              _buildInviteSlot(context, member, canInvite: canInvite),
+            if (canInvite) _buildInviteSlot(context, null, canInvite: true),
           ],
         ),
       ],
@@ -1187,59 +1181,62 @@ class _AccountPageState extends State<AccountPage> {
     if (member != null) {
       return Tooltip(
         message: member.email,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            NameAvatar(name: member.label, avatar: member.avatar, radius: 20),
-            const SizedBox(height: 4),
-            Text(
-              member.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: AppTextSizes.caption,
-                color: scheme.onSurfaceVariant,
+        child: SizedBox(
+          width: 72,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              NameAvatar(name: member.label, avatar: member.avatar, radius: 20),
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                member.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: AppTextStyles.caption(scheme),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       );
     }
-    return InkWell(
-      onTap: canInvite ? _inviteUser : null,
-      borderRadius: BorderRadius.circular(AppRadii.md),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: scheme.surfaceContainerLow,
-              border: Border.all(
-                color: scheme.outlineVariant.withValues(alpha: 0.7),
+    return SizedBox(
+      width: 72,
+      child: InkWell(
+        onTap: canInvite ? _inviteUser : null,
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: scheme.surfaceContainerLow,
+                  border: Border.all(color: scheme.outlineVariant),
+                ),
+                child: Icon(
+                  canInvite ? Icons.add_rounded : Icons.person_outline_rounded,
+                  size: 20,
+                  color: canInvite ? scheme.primary : scheme.outline,
+                ),
               ),
-            ),
-            child: Icon(
-              canInvite ? Icons.add_rounded : Icons.person_outline_rounded,
-              size: 20,
-              color: canInvite ? scheme.primary : scheme.outline,
-            ),
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                canInvite ? '待邀请' : '名额已用完',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: AppTextStyles.caption(
+                  scheme,
+                ).copyWith(color: canInvite ? scheme.primary : scheme.outline),
+              ),
+            ],
           ),
-          const SizedBox(height: 4),
-          Text(
-            canInvite ? '待邀请' : '名额已用完',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: AppTextSizes.caption,
-              color: canInvite ? scheme.primary : scheme.outline,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -1256,116 +1253,100 @@ class _AccountPageState extends State<AccountPage> {
     return Container(
       padding: const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
         borderRadius: BorderRadius.circular(AppRadii.lg),
-        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: <Color>[
-            scheme.primary.withValues(alpha: 0.16),
-            scheme.surfaceContainerLow,
-          ],
-        ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
         children: <Widget>[
-          Row(
-            children: <Widget>[
-              InkWell(
-                onTap: _pickAccountAvatar,
-                customBorder: const CircleBorder(),
-                child: Tooltip(
-                  message: '更换头像',
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: <Widget>[
-                      NameAvatar(
-                        name: name,
-                        avatar: user?.avatar ?? '',
-                        radius: 28,
-                      ),
-                      Positioned(
-                        right: -2,
-                        bottom: -2,
-                        child: Container(
-                          padding: const EdgeInsets.all(3),
-                          decoration: BoxDecoration(
-                            color: scheme.primary,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: scheme.surface, width: 2),
-                          ),
-                          child: Icon(
-                            Icons.edit_rounded,
-                            size: 10,
-                            color: scheme.onPrimary,
-                          ),
-                        ),
-                      ),
-                    ],
+          InkWell(
+            onTap: _pickAccountAvatar,
+            customBorder: const CircleBorder(),
+            child: Tooltip(
+              message: '更换头像',
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: <Widget>[
+                  NameAvatar(
+                    name: name,
+                    avatar: user?.avatar ?? '',
+                    radius: 24,
                   ),
-                ),
-              ),
-              const SizedBox(width: AppSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Row(
-                      children: <Widget>[
-                        Flexible(
-                          child: Text(
-                            name.isEmpty ? '未设置昵称' : name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: AppTextSizes.titleLarge,
-                              fontWeight: FontWeight.w700,
-                              color: scheme.onSurface,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: AppSpacing.xs),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: scheme.primary.withValues(alpha: 0.16),
-                            borderRadius: BorderRadius.circular(AppRadii.pill),
-                          ),
-                          child: Text(
-                            isOwner ? '主账号' : '成员',
-                            style: TextStyle(
-                              fontSize: AppTextSizes.caption,
-                              fontWeight: FontWeight.w600,
-                              color: scheme.primary,
-                            ),
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: '修改昵称',
-                          onPressed: _editDisplayName,
-                          visualDensity: VisualDensity.compact,
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints(),
-                          iconSize: 14,
-                          icon: const Icon(Icons.edit_rounded),
-                        ),
-                      ],
+                  Positioned(
+                    right: -2,
+                    bottom: -2,
+                    child: Container(
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        color: scheme.primary,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.edit_rounded,
+                        size: 10,
+                        color: scheme.onPrimary,
+                      ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      user?.email ?? '',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTextStyles.caption(scheme),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: AppSpacing.md),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Flexible(
+                      child: Text(
+                        name.isEmpty ? '未设置昵称' : name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyles.sectionTitle(scheme)
+                            .copyWith(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.xs),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.xs,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: scheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(AppRadii.pill),
+                      ),
+                      child: Text(
+                        isOwner ? '主账号' : '成员',
+                        style: AppTextStyles.caption(scheme)
+                            .copyWith(color: scheme.primary),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.xs),
+                    IconButton(
+                      tooltip: '修改昵称',
+                      onPressed: _editDisplayName,
+                      style: IconButton.styleFrom(
+                        minimumSize: const Size(28, 28),
+                        padding: EdgeInsets.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      iconSize: 14,
+                      icon: const Icon(Icons.edit_rounded),
                     ),
                   ],
                 ),
-              ),
-            ],
+                const SizedBox(height: 2),
+                Text(
+                  user?.email ?? '',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTextStyles.caption(scheme),
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -1393,12 +1374,11 @@ class _TerminalBar extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: AppSpacing.md,
-        vertical: AppSpacing.xs,
+        vertical: AppSpacing.sm,
       ),
       decoration: BoxDecoration(
         color: scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(AppRadii.md),
-        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.4)),
+        borderRadius: BorderRadius.circular(AppRadii.lg),
       ),
       child: Row(
         children: <Widget>[
@@ -1409,11 +1389,7 @@ class _TerminalBar extends StatelessWidget {
               title,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: AppTextSizes.body,
-                fontWeight: FontWeight.w600,
-                color: scheme.onSurface,
-              ),
+              style: AppTextStyles.bodyStrong(scheme),
             ),
           ),
           if (trailing != null) ...<Widget>[
