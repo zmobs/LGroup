@@ -1250,6 +1250,7 @@ class _AccountPageState extends State<AccountPage> {
         ? user!.displayName
         : (user?.email.split('@').first ?? '');
     final isOwner = user?.isOwner == true;
+    final userCode = user?.userCode ?? '';
     return Container(
       padding: const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
@@ -1345,6 +1346,37 @@ class _AccountPageState extends State<AccountPage> {
                   overflow: TextOverflow.ellipsis,
                   style: AppTextStyles.caption(scheme),
                 ),
+                if (userCode.isNotEmpty) ...<Widget>[
+                  const SizedBox(height: 4),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Tooltip(
+                        message: '把用户标识发给受信任的外部应用，即可向此账号发送信息',
+                        child: Text(
+                          '用户标识 $userCode',
+                          style: AppTextStyles.caption(scheme),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: '复制用户标识',
+                        onPressed: () {
+                          unawaited(
+                            Clipboard.setData(ClipboardData(text: userCode)),
+                          );
+                          context.showAppMessage('已复制用户标识');
+                        },
+                        style: IconButton.styleFrom(
+                          minimumSize: const Size(24, 24),
+                          padding: EdgeInsets.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        iconSize: 13,
+                        icon: const Icon(Icons.copy_rounded),
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),

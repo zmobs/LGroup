@@ -188,18 +188,22 @@ P2 已实施的存储形态：
 
 ## 6.1 对外发信与契约口径
 
-外部系统通过服务端 `POST /api/inbox/send` 投递消息（凭据在 `/api/me/inbox/keys`
-创建/吊销，绑定账号自身信箱），写入账号级 `reminders` 模块记录，各端按周期同步。
-信封与校验口径与 Dart `reminder_core` 保持一致：
+外部应用通过服务端 `POST /api/inbox/send` 投递消息，写入目标用户账号级
+`reminders` 模块记录，各端按周期同步。模型（2026-12-29 起）：
 
-- 标题 64、正文 2048、来源 64、id 120；
-- `kind` 白名单只有 `notice`（外部应用不能投递 `timer` / `condition`）；
-- `severity`：`info` / `warn` / `error`；`delivery` 可选：
-  `toast` / `confirm` / `tray` / `sound` / `silent`；
-- 幂等：同账号下 `id` 已存在时返回 `duplicate: true`；
-- 限流：每个发信凭据每分钟最多 60 条（按已写入记录计数），超限返回 429；
-- 审计：`inbox.send`、`inbox.rate_limited`、`inbox.key.create`、
-  `inbox.key.revoke` 写入账号 `audit_log`。
+- 用户有公开标识 `L-12345678`（`users.user_code`，随机 8 位数字，仅本人可见，
+  用户自行发给调用者）；
+- 管理台（lg-admin「信息」页）由 owner 创建外部应用凭据（`app id` + 一次性
+  `app key`），可配置每小时发送上限（默认 60）并查看本小时/累计用量（累计不限额）；
+- 旧的用户自建凭据 `/api/me/inbox/keys` 已下线（返回 410）；
+- 信封与校验口径与 Dart `reminder_core` 保持一致：标题 64、正文 2048、来源 64、
+  id 120；`kind` 白名单只有 `notice`；`severity` `info/warn/error`；`delivery` 可选
+  `toast/confirm/tray/sound/silent`；
+- 幂等：同用户下 `id` 已存在时返回 `duplicate: true`；
+- 限流：每个应用自然小时窗口最多 `rate_limit_per_hour` 条（默认 60），超限 429；
+- 审计：`inbox.app.create` / `inbox.app.revoke` / `inbox.send` / `inbox.rate_limited`
+  写入账号 `audit_log`；
+- 完整使用说明见 lg-server 仓 `doc/inbox-api-manual.md`。
 
 入口分工：外部应用只走服务端接口；客户端 UI / CLI / 机器人走本地内核
 （`reminder_core` + `module_core` 描述符）并离线可用，再经账号同步汇聚。

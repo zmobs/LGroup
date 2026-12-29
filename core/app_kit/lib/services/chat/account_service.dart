@@ -30,6 +30,7 @@ class AccountUser {
     required this.role,
     this.displayName = '',
     this.avatar = '',
+    this.userCode = '',
   });
 
   final String id;
@@ -42,15 +43,23 @@ class AccountUser {
   /// 账号资料头像 id；空串表示名字首字。
   final String avatar;
 
+  /// 用户公开标识（`L-12345678`），仅本人可见，用于外部应用定向发信。
+  final String userCode;
+
   bool get isOwner => role == 'owner';
 
-  AccountUser copyWith({String? displayName, String? avatar}) {
+  AccountUser copyWith({
+    String? displayName,
+    String? avatar,
+    String? userCode,
+  }) {
     return AccountUser(
       id: id,
       email: email,
       role: role,
       displayName: displayName ?? this.displayName,
       avatar: avatar ?? this.avatar,
+      userCode: userCode ?? this.userCode,
     );
   }
 
@@ -71,6 +80,7 @@ class AccountUser {
           ? value['displayName'] as String
           : '',
       avatar: value['avatar'] is String ? value['avatar'] as String : '',
+      userCode: value['userCode'] is String ? value['userCode'] as String : '',
     );
   }
 }
@@ -769,6 +779,7 @@ class AccountService extends ChangeNotifier {
         refresh: refresh,
         accessExpiresAt: _time(json['accessExpiresAt']),
         refreshExpiresAt: _time(json['refreshExpiresAt']),
+        user: AccountUser.tryParse(json['user']),
       );
       await _save(next);
       return next.access;
@@ -1194,6 +1205,7 @@ class AccountService extends ChangeNotifier {
             'role': session.user.role,
             'displayName': session.user.displayName,
             'avatar': session.user.avatar,
+            'userCode': session.user.userCode,
           },
         }),
       );
