@@ -17,6 +17,8 @@ dependencies:
     path: ../ctl_core
   # HubLink 端到端握手（Ed25519/X25519）与会话加密（AES-256-GCM/HKDF）。
   cryptography: ^2.9.0
+  # 附件内容寻址摘要（sha256）。
+  crypto: ^3.0.6
   http: ^1.6.0
   path: ^1.9.1
   sqlite3: ^3.9.0

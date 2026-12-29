@@ -4,6 +4,7 @@
 /// 这里提供本地存储、幂等命令、daemon 骨架与控制端点，以及测试用的 Fake 实现。
 library;
 
+export 'src/attachment/hub_attachment_store.dart';
 export 'src/chat/hub_chat_runtime.dart';
 export 'src/cli/hub_cli.dart';
 export 'src/commands/command_dedupe.dart';
