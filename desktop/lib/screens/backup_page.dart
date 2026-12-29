@@ -13,6 +13,7 @@ import 'package:lgroup_app_kit/services/backup/backup_service.dart';
 import 'package:lgroup_app_kit/widgets/authorization_code_dialog.dart';
 import 'package:lgroup_app_kit/widgets/backup_destination_tile.dart';
 import 'package:lgroup_app_kit/widgets/backup_overview_card.dart';
+import 'package:lgroup_app_kit/widgets/backup_provider_form_dialog.dart';
 import 'package:lgroup_app_kit/widgets/backup_quota_card.dart';
 import 'package:lgroup_app_kit/widgets/backup_settings_cards.dart';
 import 'package:lgroup_app_kit/widgets/backup_status_bar.dart';
@@ -482,72 +483,17 @@ class _BackupPageState extends State<BackupPage> {
   /// 新增供应商（如腾讯 COS）只需注册 `BackupProviderDriver`，
   /// 这里会自动出现对应入口与字段表单。
   Future<void> _addGenericProvider(BackupProviderDescriptor descriptor) async {
-    final controllers = <String, TextEditingController>{
-      for (final field in descriptor.fields) field.key: TextEditingController(),
-    };
-    final submitted = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text('添加${descriptor.displayName}'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (descriptor.description.isNotEmpty) ...[
-                Text(descriptor.description),
-                const SizedBox(height: 12),
-              ],
-              for (final field in descriptor.fields)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: TextField(
-                    controller: controllers[field.key],
-                    obscureText: field.secret,
-                    decoration: InputDecoration(
-                      labelText: field.label,
-                      hintText: field.hint.isEmpty ? null : field.hint,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('保存'),
-          ),
-        ],
-      ),
+    final input = await showBackupProviderFormDialog(
+      context,
+      descriptor: descriptor,
+      title: '添加${descriptor.displayName}',
+      showDescription: true,
     );
-    final values = <String, String>{
-      for (final entry in controllers.entries)
-        entry.key: entry.value.text.trim(),
-    };
-    for (final controller in controllers.values) {
-      controller.dispose();
-    }
-    if (submitted != true || !mounted) {
+    if (input == null || !mounted) {
       return;
     }
-    final config = <String, Object?>{};
-    final secrets = <String, Object?>{};
-    for (final field in descriptor.fields) {
-      final value = values[field.key] ?? '';
-      if (field.required && value.isEmpty) {
-        context.showAppError('请填写${field.label}');
-        return;
-      }
-      if (field.secret) {
-        secrets[field.key] = value;
-      } else {
-        config[field.key] = value;
-      }
-    }
+    final config = input.config;
+    final secrets = input.secrets;
     try {
       final destination = await _service.addDestination(
         kind: descriptor.kind,

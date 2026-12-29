@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/agent_platforms.dart';
-import '../core/app_feedback.dart';
+import '../core/app_text_styles.dart';
 import '../core/design_tokens.dart';
 import '../core/satellite_implementations.dart';
 
@@ -80,6 +80,8 @@ class TerminalSlotEditorDialog extends StatefulWidget {
 
 class _TerminalSlotEditorDialogState extends State<TerminalSlotEditorDialog> {
   final TextEditingController _label = TextEditingController();
+  String? _labelError;
+  String? _formError;
   late String _implId;
   late String _platform;
   late String _arch;
@@ -235,10 +237,16 @@ class _TerminalSlotEditorDialogState extends State<TerminalSlotEditorDialog> {
                 controller: _label,
                 autofocus: true,
                 maxLength: 32,
-                decoration: const InputDecoration(
+                onChanged: (_) {
+                  if (_labelError != null) {
+                    setState(() => _labelError = null);
+                  }
+                },
+                decoration: InputDecoration(
                   labelText: '名称',
                   helperText: '同时作为机器人名和聊天通道名',
-                  border: OutlineInputBorder(),
+                  errorText: _labelError,
+                  border: const OutlineInputBorder(),
                   isDense: true,
                 ),
               ),
@@ -262,7 +270,7 @@ class _TerminalSlotEditorDialogState extends State<TerminalSlotEditorDialog> {
             onPressed: () {
               final label = _label.text.trim();
               if (label.isEmpty) {
-                context.showAppMessage('请填写终端名称');
+                setState(() => _labelError = '请填写终端名称');
                 return;
               }
               Navigator.of(context).pop(
@@ -302,10 +310,16 @@ class _TerminalSlotEditorDialogState extends State<TerminalSlotEditorDialog> {
             children: <Widget>[
               TextField(
                 controller: _label,
-                decoration: const InputDecoration(
+                onChanged: (_) {
+                  if (_labelError != null) {
+                    setState(() => _labelError = null);
+                  }
+                },
+                decoration: InputDecoration(
                   labelText: '名称',
                   hintText: '例如：Mac mini',
-                  border: OutlineInputBorder(),
+                  errorText: _labelError,
+                  border: const OutlineInputBorder(),
                   isDense: true,
                   helperText: '同时作为机器人名和聊天通道名',
                 ),
@@ -461,6 +475,15 @@ class _TerminalSlotEditorDialogState extends State<TerminalSlotEditorDialog> {
                   ),
                 ),
               ],
+              if (_formError != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.xs),
+                  child: Text(
+                    _formError!,
+                    style: AppTextStyles.small(scheme)
+                        .copyWith(color: scheme.error),
+                  ),
+                ),
               const SizedBox(height: AppSpacing.sm),
               SwitchListTile(
                 value: _chatEnabled,
@@ -540,23 +563,23 @@ class _TerminalSlotEditorDialogState extends State<TerminalSlotEditorDialog> {
           onPressed: () {
             final label = _label.text.trim();
             if (label.isEmpty) {
-              context.showAppMessage('请填写分身名称');
+              setState(() => _labelError = '请填写分身名称');
               return;
             }
             if (impl == null) {
-              context.showAppMessage('该分身实现未注册，不能创建实例');
+              setState(() => _formError = '该分身实现未注册，不能创建实例');
               return;
             }
             final keepExistingPlatform =
                 widget.initial != null && widget.initial!.platform == _platform;
             if (_platform.isEmpty ||
                 (!impl.supports(_platform) && !keepExistingPlatform)) {
-              context.showAppMessage('该实现不支持所选平台，请重新选择');
+              setState(() => _formError = '该实现不支持所选平台，请重新选择');
               return;
             }
             if (_arch.isNotEmpty &&
                 !impl.archesFor(_platform).contains(_arch)) {
-              context.showAppMessage('该实现不支持所选架构，请重新选择');
+              setState(() => _formError = '该实现不支持所选架构，请重新选择');
               return;
             }
             Navigator.of(context).pop(

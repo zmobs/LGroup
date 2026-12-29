@@ -220,31 +220,12 @@ class _AssetDetailViewState extends State<AssetDetailView> {
       return;
     }
 
-    final discard = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('放弃未保存的修改？'),
-          content: const Text('当前填写的内容还没有保存，返回后将会丢失。'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('继续编辑'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              style: FilledButton.styleFrom(
-                backgroundColor: Theme.of(dialogContext).colorScheme.error,
-                foregroundColor: Theme.of(dialogContext).colorScheme.onError,
-              ),
-              child: const Text('放弃修改'),
-            ),
-          ],
-        );
-      },
+    final discard = await confirmDiscardChanges(
+      context,
+      message: '当前填写的内容还没有保存，返回后将会丢失。',
     );
 
-    if (discard == true) {
+    if (discard) {
       widget.onBack();
     }
   }

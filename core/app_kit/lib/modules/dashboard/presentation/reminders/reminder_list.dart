@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/app_text_styles.dart';
 import '../../../../core/design_tokens.dart';
 import '../../../../core/reminder_sources.dart';
 import '../../../../models/diary_reminder.dart';
@@ -161,12 +162,10 @@ class ReminderRow extends StatelessWidget {
                       item.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: AppTextSizes.body,
+                      style: AppTextStyles.body(scheme).copyWith(
                         fontWeight: item.state == ReminderItemState.awaiting
                             ? FontWeight.w700
                             : FontWeight.w600,
-                        color: scheme.onSurface,
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -186,11 +185,8 @@ class ReminderRow extends StatelessWidget {
                               item.sender.displayName,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: AppTextSizes.caption,
-                                fontWeight: FontWeight.w600,
-                                color: scheme.onSurfaceVariant,
-                              ),
+                              style: AppTextStyles.caption(scheme)
+                                  .copyWith(fontWeight: FontWeight.w600),
                             ),
                           ),
                           if (item.sender.verified) ...[
@@ -219,12 +215,8 @@ class ReminderRow extends StatelessWidget {
                                 '· ${item.sender.sourceLabel}',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: AppTextSizes.caption,
-                                  color: scheme.onSurfaceVariant.withValues(
-                                    alpha: 0.8,
-                                  ),
-                                ),
+                                style: AppTextStyles.caption(scheme)
+                                    .copyWith(color: scheme.onSurfaceVariant),
                               ),
                             ),
                           ],
@@ -237,10 +229,7 @@ class ReminderRow extends StatelessWidget {
                         snippet,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: AppTextSizes.small,
-                          color: scheme.onSurfaceVariant,
-                        ),
+                        style: AppTextStyles.small(scheme),
                       ),
                     ],
                   ],
@@ -251,14 +240,8 @@ class ReminderRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    item.momentLabel,
-                    style: TextStyle(
-                      fontSize: AppTextSizes.caption,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
+                  Text(item.momentLabel, style: AppTextStyles.caption(scheme)),
+                  const AppGap.xs(),
                   if (primaryLabel != null && onPrimaryAction != null)
                     TextButton(
                       onPressed: onPrimaryAction,
@@ -349,11 +332,8 @@ class ReminderSectionHeader extends StatelessWidget {
             const SizedBox(width: AppSpacing.xs),
             Text(
               title,
-              style: TextStyle(
-                fontSize: AppTextSizes.body,
-                fontWeight: FontWeight.w700,
-                color: scheme.onSurface,
-              ),
+              style: AppTextStyles.body(scheme)
+                  .copyWith(fontWeight: FontWeight.w700),
             ),
             const SizedBox(width: AppSpacing.sm),
             Container(
@@ -364,11 +344,8 @@ class ReminderSectionHeader extends StatelessWidget {
               ),
               child: Text(
                 '$count',
-                style: TextStyle(
-                  fontSize: AppTextSizes.caption,
-                  fontWeight: FontWeight.w600,
-                  color: scheme.onSurfaceVariant,
-                ),
+                style: AppTextStyles.caption(scheme)
+                    .copyWith(fontWeight: FontWeight.w600),
               ),
             ),
           ],

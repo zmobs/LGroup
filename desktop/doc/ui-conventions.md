@@ -192,9 +192,10 @@
   确认清理、`data_security_dialog.dart` 覆盖恢复）、正文带输入框
   （`sqlite_editor_page.dart` 条件删除）、正文是表单（`sqlite_editor_page.dart` 新增/编辑记录）、
   确认键带图标（`project_workspace.dart` 问大模型）、取消键语义不是「取消」
-  （`asset_detail_view.dart` 的「继续编辑」）、正文是待处理条目列表而非单句描述
+  正文是待处理条目列表而非单句描述
   （`missing_projects_dialog.dart`）、以及根本不是确认框而是弹窗返回值
-  （`app.dart` 解锁）。
+  （`app.dart` 解锁）。`asset_detail_view.dart` 的未保存草稿确认已改走
+  `confirmDiscardChanges`。
   今后新代码一律用 helper，不要再自己拼 `showDialog<bool>`。
 - **保留的自建确认框也要有错误色（2026-12-03，`17b710a`）**：上面 13 处里动作确属破坏性的 5 处，
   确认键已统一加 `FilledButton.styleFrom(backgroundColor: scheme.error, foregroundColor: scheme.onError)`
@@ -212,6 +213,8 @@
   - `context.showAppActionMessage(...)` 带「查看／撤销」这类操作
   - `showGlobalAppMessage(...)` 没有 BuildContext 的后台场景
 - **禁止**直接 `ScaffoldMessenger.of(context).showSnackBar(...)`。
+- 轻提示与到点提醒条一律在**底部浮层**展示，不占用页面 Column 高度：提醒/通知横幅走 `AppSnackBarSurface`（`lib/widgets/app_snack_bar.dart`），由宿主放在页面 `Stack` 底部；**禁止**再把提示消息插到页面顶部把内容挤下去。
+- **常驻状态条与瞬时提示区分**：待机主终端提示条（`PrimaryStandbyBanner`）与保险箱分享状态条（`VaultShareBanner`）表达持续状态而非瞬时消息，允许在页面顶部占位；新增的任何“操作结果消息”不得做成顶部占位条。
 - 失败同时要落日志：`AppLogger.instance.error(tag, ...)`。
 
 ### 4.3 三态
@@ -270,7 +273,7 @@
 
 ### 4.4 表单校验
 
-- 对话框内表单：`TextFormField` + `validator`，错误提示贴着输入框（`errorText`），不把空串抛给调用方。
+- 对话框内表单：`TextFormField` + `validator`，错误提示贴着输入框（`errorText`），不把空串抛给调用方；校验通过才 `Navigator.pop` 返回结果，**不要先关弹窗再在外面弹 SnackBar 报必填错误**。动态供应商配置表单统一用 `lib/widgets/backup_provider_form_dialog.dart` 的 `showBackupProviderFormDialog`。
 - 页面级表单：`InputDecoration.errorText`；用户重新输入时清掉错误。
 - **操作级失败**（保存、删除、打开失败等）不要塞进表单：用 `showAppError`，或在弹窗内用独立的错误行。
 - 校验失败**不要**用 SnackBar 承载；SnackBar 只放动作级结果。
@@ -378,6 +381,8 @@ flutter test test/<受影响文件>.dart
 | `lib/core/theme.dart` | 主题唯一入口 |
 | `lib/core/app_colors.dart` | 颜色唯一入口 |
 | `lib/core/app_feedback.dart` | SnackBar 统一入口 |
+| `lib/widgets/app_snack_bar.dart` | 底部浮层提示条外壳（提醒/通知横幅） |
+| `lib/widgets/backup_provider_form_dialog.dart` | 动态备份供应商表单弹窗（弹窗内校验） |
 | `lib/core/app_confirm.dart` | 二次确认统一入口 |
 | `lib/core/app_logger.dart` | 日志统一入口 |
 | `lib/core/nav_sections.dart` | 一级导航单一数据源 |

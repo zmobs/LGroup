@@ -409,7 +409,7 @@ class _AppsPageState extends State<AppsPage> {
         stackTrace: stackTrace,
       );
       if (mounted) {
-        context.showAppMessage('安装失败：$error');
+        context.showAppError('安装失败：$error');
       }
     } finally {
       if (mounted) {
@@ -443,7 +443,7 @@ class _AppsPageState extends State<AppsPage> {
         stackTrace: stackTrace,
       );
       if (mounted) {
-        context.showAppMessage('卸载失败：$error');
+        context.showAppError('卸载失败：$error');
       }
     } finally {
       if (mounted) {
@@ -561,7 +561,7 @@ class _AppsPageState extends State<AppsPage> {
   Future<void> _rebuildEnvironment() async {
     final store = widget.appCatalog;
     if (store == null) {
-      context.showAppMessage('应用目录不可用，暂时无法重建环境');
+      context.showAppError('应用目录不可用，暂时无法重建环境。');
       return;
     }
     if (_busy) {

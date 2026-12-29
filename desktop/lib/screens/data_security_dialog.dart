@@ -19,6 +19,7 @@ import 'package:lgroup_app_kit/services/backup/backup_provider_config.dart';
 import 'package:lgroup_app_kit/services/backup/restore_service.dart';
 import 'package:lgroup_app_kit/services/vault/vault_folder_service.dart';
 import 'package:lgroup_app_kit/widgets/authorization_code_dialog.dart';
+import 'package:lgroup_app_kit/widgets/backup_provider_form_dialog.dart';
 import 'package:lgroup_app_kit/widgets/vault_folder_section.dart';
 import 'package:lgroup_app_kit/widgets/vault_plugin_section.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
@@ -343,68 +344,17 @@ class _DataSecurityDialogState extends State<DataSecurityDialog> {
       return;
     }
 
-    final controllers = <String, TextEditingController>{
-      for (final field in descriptor.fields) field.key: TextEditingController(),
-    };
-    final submitted = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text('从${descriptor.displayName}恢复'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final field in descriptor.fields)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: TextField(
-                    controller: controllers[field.key],
-                    obscureText: field.secret,
-                    decoration: InputDecoration(
-                      labelText: field.label,
-                      hintText: field.hint.isEmpty ? null : field.hint,
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('继续'),
-          ),
-        ],
-      ),
+    final input = await showBackupProviderFormDialog(
+      context,
+      descriptor: descriptor,
+      title: '从${descriptor.displayName}恢复',
+      confirmLabel: '继续',
     );
-    final values = <String, String>{
-      for (final entry in controllers.entries)
-        entry.key: entry.value.text.trim(),
-    };
-    for (final controller in controllers.values) {
-      controller.dispose();
-    }
-    if (submitted != true || !mounted) {
+    if (input == null || !mounted) {
       return;
     }
-    final config = <String, Object?>{};
-    final secrets = <String, Object?>{};
-    for (final field in descriptor.fields) {
-      final value = values[field.key] ?? '';
-      if (field.required && value.isEmpty) {
-        context.showAppError('请填写${field.label}');
-        return;
-      }
-      if (field.secret) {
-        secrets[field.key] = value;
-      } else {
-        config[field.key] = value;
-      }
-    }
+    final config = input.config;
+    final secrets = input.secrets;
     final destination = BackupDestinationConfig(
       id: '${descriptor.kind}-restore-${DateTime.now().microsecondsSinceEpoch}',
       kind: BackupDestinationKind(descriptor.kind),

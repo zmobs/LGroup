@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -394,7 +394,7 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: <Widget>[
                         _WarningBanner(message: widget.startupWarning!),
-                        const SizedBox(height: 16),
+                        const AppGap.lg(),
                       ],
                     ),
             ),
@@ -406,12 +406,12 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
                   '聊天与执行都必须经本机 daemon，启动 dobuilder-agent serve 后'
                   '窗口会自动恢复；本窗口不提供本地降级通道。',
             ),
-            const SizedBox(height: 16),
+            const AppGap.lg(),
           ],
           _OverviewCard(status: _status),
-          const SizedBox(height: 16),
+          const AppGap.lg(),
           if (Platform.isMacOS) const _PowerPermissionCard(),
-          if (Platform.isMacOS) const SizedBox(height: 16),
+          if (Platform.isMacOS) const AppGap.lg(),
           ValueListenableBuilder<List<AgentTaskRecord>>(
             valueListenable: widget.runtime.tasks,
             builder: (context, tasks, _) => _Section(
@@ -438,7 +438,7 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
               ],
             ),
           ),
-          const SizedBox(height: 16),
+          const AppGap.lg(),
           // 本机定时任务从侧栏挪到这里：分身只执行，不提供新建与编辑。
           _Section(
             title: '本机定时任务',
@@ -490,7 +490,7 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
             ],
           ),
           if (widget.runtime.isDaemonConsole) ...<Widget>[
-            const SizedBox(height: 16),
+            const AppGap.lg(),
             _Section(
               title: '本机能力',
               subtitle:
@@ -514,7 +514,7 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
               ),
               children: const <Widget>[],
             ),
-            const SizedBox(height: 16),
+            const AppGap.lg(),
             _Section(
               title: 'daemon 日志',
               subtitle:
@@ -552,7 +552,7 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
               ],
             ),
           ],
-          const SizedBox(height: 16),
+          const AppGap.lg(),
           const _Section(
             title: '边界',
             subtitle:
@@ -560,7 +560,7 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
                 '工程页只看 Mac 本机磁盘上的目录，清单与执行记录存在分身自己的目录里。',
             children: <Widget>[],
           ),
-          const SizedBox(height: 20),
+          const AppGap.xl(),
           Row(
             children: <Widget>[
               TextButton.icon(
@@ -625,7 +625,7 @@ class _OverviewCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             Text('运行状态', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 12),
+            const AppGap.md(),
             for (final row in rows)
               Padding(
                 padding: const EdgeInsets.only(bottom: 6),
@@ -638,7 +638,7 @@ class _OverviewCard extends StatelessWidget {
                 ),
               ),
             if (value != null && value.capabilities.isNotEmpty) ...<Widget>[
-              const SizedBox(height: 8),
+              const AppGap.sm(),
               Text('已开放能力', style: Theme.of(context).textTheme.labelLarge),
               const SizedBox(height: 6),
               Wrap(
@@ -698,7 +698,7 @@ class _Section extends StatelessWidget {
                 if (action != null) ?action,
               ],
             ),
-            const SizedBox(height: 4),
+            const AppGap.xs(),
             Text(
               subtitle,
               style: theme.textTheme.bodySmall?.copyWith(
@@ -706,7 +706,7 @@ class _Section extends StatelessWidget {
               ),
             ),
             if (children.isNotEmpty) ...<Widget>[
-              const SizedBox(height: 16),
+              const AppGap.lg(),
               ...children,
             ],
           ],
@@ -807,7 +807,7 @@ class _DaemonUnavailableViewState extends State<_DaemonUnavailableView> {
                       color: scheme.onErrorContainer,
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  const AppGap.md(),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -818,7 +818,7 @@ class _DaemonUnavailableViewState extends State<_DaemonUnavailableView> {
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                        const SizedBox(height: 4),
+                        const AppGap.xs(),
                         SelectableText(
                           probe.code ?? 'AGENT_DAEMON_NOT_RUNNING',
                           style: theme.textTheme.bodySmall?.copyWith(
@@ -832,9 +832,9 @@ class _DaemonUnavailableViewState extends State<_DaemonUnavailableView> {
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
+              const AppGap.lg(),
               Text(probe.message, style: theme.textTheme.bodyMedium),
-              const SizedBox(height: 12),
+              const AppGap.md(),
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(AppSpacing.sm),
@@ -857,7 +857,7 @@ class _DaemonUnavailableViewState extends State<_DaemonUnavailableView> {
                       ),
                     ),
                     if (probe.candidates.isNotEmpty) ...<Widget>[
-                      const SizedBox(height: 8),
+                      const AppGap.sm(),
                       Text(
                         '已尝试：${probe.candidates.join('、')}',
                         style: theme.textTheme.bodySmall?.copyWith(
@@ -866,7 +866,7 @@ class _DaemonUnavailableViewState extends State<_DaemonUnavailableView> {
                       ),
                     ],
                     if (probe.detail != null) ...<Widget>[
-                      const SizedBox(height: 4),
+                      const AppGap.xs(),
                       Text(
                         '失败原因：${probe.detail}',
                         style: theme.textTheme.bodySmall?.copyWith(
@@ -877,14 +877,14 @@ class _DaemonUnavailableViewState extends State<_DaemonUnavailableView> {
                   ],
                 ),
               ),
-              const SizedBox(height: 8),
+              const AppGap.sm(),
               Text(
                 '聊天、任务与能力都只能经本机 daemon 提供，本窗口已关闭本地降级通道。',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: scheme.onSurfaceVariant,
                 ),
               ),
-              const SizedBox(height: 20),
+              const AppGap.xl(),
               Row(
                 children: <Widget>[
                   FilledButton.icon(
@@ -898,7 +898,7 @@ class _DaemonUnavailableViewState extends State<_DaemonUnavailableView> {
                         : const Icon(Icons.refresh_rounded),
                     label: Text(_retrying ? '检测中…' : '重新检测'),
                   ),
-                  const SizedBox(width: 12),
+                  const AppGap.md(),
                   TextButton.icon(
                     onPressed: _copyDiagnostics,
                     icon: const Icon(Icons.copy_all_rounded),
@@ -933,7 +933,7 @@ class _ErrorBanner extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Icon(Icons.error_outline, color: scheme.onErrorContainer, size: 18),
-          const SizedBox(width: 8),
+          const AppGap.sm(),
           Expanded(
             child: Text(
               message,
@@ -965,7 +965,7 @@ class _WarningBanner extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Icon(Icons.info_outline, color: scheme.onTertiaryContainer, size: 18),
-          const SizedBox(width: 8),
+          const AppGap.sm(),
           Expanded(
             child: Text(
               message,
@@ -1038,14 +1038,14 @@ class _TaskTile extends StatelessWidget {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const AppGap.sm(),
                     Text(
                       _statusLabel(record.status),
                       style: theme.textTheme.labelSmall?.copyWith(color: color),
                     ),
                   ],
                 ),
-                const SizedBox(height: 4),
+                const AppGap.xs(),
                 Text(
                   detail,
                   style: theme.textTheme.bodySmall?.copyWith(

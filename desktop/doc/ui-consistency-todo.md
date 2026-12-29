@@ -839,3 +839,33 @@ flutter test test/ui_conventions_gate_test.dart   # 门禁用例，期望全过
   扫描器直跑 `violations=0`，两项预算 `actual == budget`（878 / 996）。
 - **仍未动**：带 `withValues(alpha:)` 的淡色、`height` 非 token 值的样式、
   `title` + `w700` 这类与现有语义档位不一致的写法（继续按「完全对得上才替换」推进）。
+
+## 12. 2026-12-30 交互规范复审与门禁收口
+
+- **复审结论**：规范体系（文档 + token + 统一原语 + 门禁）已成形，但审查时门禁实红：
+  `backup_page.dart` 表单弹窗用 `showDialog<bool>` 未登记豁免；样式预算实际
+  `text-style-literal` 1062 / 预算 1058、`sizedbox-literal` 932 / 预算 911。
+- **本轮收口**：
+  - 新增 `core/app_kit/lib/widgets/backup_provider_form_dialog.dart`，新增/恢复备份供应商
+    共用表单弹窗，必填校验贴 `TextFormField`（errorText），弹窗内校验通过才返回结果；
+    `backup_page.dart` 与 `data_security_dialog.dart` 均改走共享表单，移除关闭后 SnackBar 校验。
+  - `asset_detail_view.dart` 的未保存草稿确认改走 `confirmDiscardChanges`。
+  - `apps_page.dart` 安装/卸载/目录不可用失败提示改走 `showAppError`。
+  - `terminal_slot_editor_dialog.dart` 名称必填改为输入框 errorText，实现/平台/架构校验
+    改为弹窗内错误行，不再用 `showAppMessage` 承载表单校验。
+  - `reminder_detail_dialog.dart` 改为 `AppTextStyles` 语义样式（14 处 `TextStyle` 清零）、
+    废弃词「提醒中心」与失败提示通道一并修正。
+  - `agent_app.dart`、`reminder_center_page.dart`、`reminder_list.dart` 清理 token 值
+    `SizedBox` / 内联 `TextStyle`，样式预算回到门禁内。
+- **验证**：`flutter test test/ui_conventions_gate_test.dart` 8 条全过；
+  `backup_provider_form_dialog_test.dart`、`reminder_detail_dialog_test.dart`、
+  `backup_page_test.dart`、`app_confirm_test.dart`、`terminal_slot_editor_dialog_test.dart`、
+  `asset_detail_secret_test.dart` 通过。
+- **仍待办**：
+  - 底部消息双链未合并（`app_feedback` 的 ScaffoldMessenger SnackBar 与提醒
+    `AppSnackBarSurface` 浮层各自排队，极端情况可能同屏重叠）。
+  - 9 个文件存在 catch 未落日志（account_page / user_rooms_page / cli_access_page /
+    vault_cli_access_dialog / group_posts_page / agent_pairing_view / llm_trace_page /
+    capability_docs_page / diary_search_dialog）。
+  - 42 个 screen 仅 16 个使用 `AppSpacing.pagePadding`；原生 Loading 指示器存量预算 116；
+    对话框外壳（AlertDialog/自定义 Dialog）仍缺统一壳与底部动作栏。

@@ -5,6 +5,7 @@ import 'package:lgroup_reminder_core/lgroup_reminder_core.dart'
 import 'package:flutter/material.dart';
 
 import '../../../../core/app_feedback.dart';
+import '../../../../core/app_text_styles.dart';
 import '../../../../core/design_tokens.dart';
 import '../../../../core/reminder_sources.dart';
 import '../../../../models/diary_reminder.dart';
@@ -892,21 +893,13 @@ class _SenderDetailLine extends StatelessWidget {
         children: [
           SizedBox(
             width: 52,
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: AppTextSizes.small,
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
+            child: Text(label, style: AppTextStyles.small(scheme)),
           ),
           Expanded(
             child: Text(
               value,
-              style: TextStyle(
-                fontSize: AppTextSizes.small,
-                color: scheme.onSurface,
-              ),
+              style: AppTextStyles.small(scheme)
+                  .copyWith(color: scheme.onSurface),
             ),
           ),
         ],

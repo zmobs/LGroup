@@ -6,6 +6,7 @@ import 'package:lgroup_reminder_core/lgroup_reminder_core.dart'
 
 import '../../../../core/app_confirm.dart';
 import '../../../../core/app_feedback.dart';
+import '../../../../core/app_text_styles.dart';
 import '../../../../core/design_tokens.dart';
 import '../../../../core/formatters.dart';
 import '../../../../core/reminder_sources.dart';
@@ -239,7 +240,7 @@ class _ReminderDetailDialogState extends State<ReminderDetailDialog> {
   Future<void> _openLink(String raw) async {
     final opened = await openWebLink(raw);
     if (!opened && mounted) {
-      context.showAppMessage('无法打开该链接');
+      context.showAppError('打开链接失败：无法交给系统浏览器打开。');
     }
   }
 
@@ -338,7 +339,12 @@ class _ReminderDetailDialogState extends State<ReminderDetailDialog> {
         : item.isCondition && item.rule != null;
     final canDelete = item.reminder != null;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(AppSpacing.sm, AppSpacing.sm, AppSpacing.sm, AppSpacing.sm),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.sm,
+        AppSpacing.sm,
+        AppSpacing.sm,
+        AppSpacing.sm,
+      ),
       child: Row(
         children: [
           IconButton(
@@ -350,11 +356,8 @@ class _ReminderDetailDialogState extends State<ReminderDetailDialog> {
           const SizedBox(width: AppSpacing.xs),
           Text(
             '信息详情',
-            style: TextStyle(
-              fontSize: AppTextSizes.title,
-              fontWeight: FontWeight.w700,
-              color: scheme.onSurface,
-            ),
+            style: AppTextStyles.cardTitle(scheme)
+                .copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(width: AppSpacing.sm),
           _buildStatusPill(scheme, item),
@@ -403,11 +406,8 @@ class _ReminderDetailDialogState extends State<ReminderDetailDialog> {
       ),
       child: Text(
         label,
-        style: TextStyle(
-          fontSize: AppTextSizes.caption,
-          fontWeight: FontWeight.w700,
-          color: accent,
-        ),
+        style: AppTextStyles.caption(scheme)
+            .copyWith(fontWeight: FontWeight.w700, color: accent),
       ),
     );
   }
@@ -419,7 +419,9 @@ class _ReminderDetailDialogState extends State<ReminderDetailDialog> {
   ) {
     final reminder = item.reminder;
     final isError =
-        reminder != null && reminder.isNotice && reminder.severity == ReminderSeverity.error;
+        reminder != null &&
+        reminder.isNotice &&
+        reminder.severity == ReminderSeverity.error;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -449,12 +451,8 @@ class _ReminderDetailDialogState extends State<ReminderDetailDialog> {
         Expanded(
           child: SelectableText(
             item.title,
-            style: TextStyle(
-              fontSize: AppTextSizes.heading,
-              fontWeight: FontWeight.w700,
-              height: 1.35,
-              color: scheme.onSurface,
-            ),
+            style: AppTextStyles.pageTitle(scheme)
+                .copyWith(fontWeight: FontWeight.w700, height: 1.35),
           ),
         ),
       ],
@@ -469,9 +467,7 @@ class _ReminderDetailDialogState extends State<ReminderDetailDialog> {
     final sender = item.sender;
     final canOpenSender = widget.onOpenSender != null;
     final moment =
-        item.reminder?.createdAt ??
-        item.reminder?.scheduledAt ??
-        item.sortAt;
+        item.reminder?.createdAt ?? item.reminder?.scheduledAt ?? item.sortAt;
     final content = Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
       child: Row(
@@ -498,15 +494,12 @@ class _ReminderDetailDialogState extends State<ReminderDetailDialog> {
                         sender.name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: AppTextSizes.bodyLarge,
-                          fontWeight: FontWeight.w700,
-                          color: scheme.onSurface,
-                        ),
+                        style: AppTextStyles.bodyStrong(scheme)
+                            .copyWith(fontWeight: FontWeight.w700),
                       ),
                     ),
                     if (sender.verified) ...[
-                      const SizedBox(width: 4),
+                      const AppGap.xs(),
                       Icon(
                         Icons.verified_rounded,
                         size: 15,
@@ -525,11 +518,8 @@ class _ReminderDetailDialogState extends State<ReminderDetailDialog> {
                       ),
                       child: Text(
                         sender.kindLabel,
-                        style: TextStyle(
-                          fontSize: AppTextSizes.caption,
-                          fontWeight: FontWeight.w600,
-                          color: scheme.onSurfaceVariant,
-                        ),
+                        style: AppTextStyles.caption(scheme)
+                            .copyWith(fontWeight: FontWeight.w600),
                       ),
                     ),
                   ],
@@ -541,10 +531,7 @@ class _ReminderDetailDialogState extends State<ReminderDetailDialog> {
                       : sender.id,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: AppTextSizes.small,
-                    color: scheme.onSurfaceVariant,
-                  ),
+                  style: AppTextStyles.small(scheme),
                 ),
               ],
             ),
@@ -556,17 +543,13 @@ class _ReminderDetailDialogState extends State<ReminderDetailDialog> {
               if (moment != null)
                 Text(
                   formatDetailMoment(moment),
-                  style: TextStyle(
-                    fontSize: AppTextSizes.small,
-                    color: scheme.onSurfaceVariant,
-                  ),
+                  style: AppTextStyles.small(scheme),
                 ),
               if (canOpenSender) ...[
                 const SizedBox(height: AppSpacing.xxs),
                 Text(
                   '查看发信人',
-                  style: TextStyle(
-                    fontSize: AppTextSizes.caption,
+                  style: AppTextStyles.caption(scheme).copyWith(
                     fontWeight: FontWeight.w600,
                     color: scheme.primary,
                   ),
@@ -614,30 +597,17 @@ class _ReminderDetailDialogState extends State<ReminderDetailDialog> {
       child: hasBody
           ? SelectableText(
               body,
-              style: TextStyle(
-                fontSize: AppTextSizes.bodyLarge,
-                height: 1.7,
-                color: scheme.onSurface,
-              ),
+              style: AppTextStyles.bodyStrong(scheme)
+                  .copyWith(fontWeight: FontWeight.normal, height: 1.7),
             )
           : Text(
-              item.isCondition
-                  ? '条件提醒没有正文。条件满足时会触发并进入待确认。'
-                  : '这条信息没有正文。',
-              style: TextStyle(
-                fontSize: AppTextSizes.body,
-                height: 1.6,
-                color: scheme.onSurfaceVariant,
-              ),
+              item.isCondition ? '条件提醒没有正文。条件满足时会触发并进入待确认。' : '这条信息没有正文。',
+              style: AppTextStyles.bodyMuted(scheme).copyWith(height: 1.6),
             ),
     );
   }
 
-  Widget _buildLinkCard(
-    BuildContext context,
-    ColorScheme scheme,
-    String url,
-  ) {
+  Widget _buildLinkCard(BuildContext context, ColorScheme scheme, String url) {
     return Material(
       color: scheme.primary.withValues(alpha: 0.06),
       borderRadius: BorderRadius.circular(AppRadii.md),
@@ -658,19 +628,14 @@ class _ReminderDetailDialogState extends State<ReminderDetailDialog> {
                   url,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: AppTextSizes.body,
+                  style: AppTextStyles.body(scheme).copyWith(
                     color: scheme.primary,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
-              Icon(
-                Icons.open_in_new_rounded,
-                size: 16,
-                color: scheme.primary,
-              ),
+              Icon(Icons.open_in_new_rounded, size: 16, color: scheme.primary),
             ],
           ),
         ),
@@ -716,12 +681,8 @@ class _ReminderDetailDialogState extends State<ReminderDetailDialog> {
       children: [
         Text(
           '详细信息',
-          style: TextStyle(
-            fontSize: AppTextSizes.caption,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.6,
-            color: scheme.onSurfaceVariant,
-          ),
+          style: AppTextStyles.caption(scheme)
+              .copyWith(fontWeight: FontWeight.w700, letterSpacing: 0.6),
         ),
         const SizedBox(height: AppSpacing.sm),
         for (final field in fields)
@@ -732,21 +693,13 @@ class _ReminderDetailDialogState extends State<ReminderDetailDialog> {
               children: [
                 SizedBox(
                   width: 76,
-                  child: Text(
-                    field.label,
-                    style: TextStyle(
-                      fontSize: AppTextSizes.small,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
+                  child: Text(field.label, style: AppTextStyles.small(scheme)),
                 ),
                 Expanded(
                   child: SelectableText(
                     field.value,
-                    style: TextStyle(
-                      fontSize: AppTextSizes.small,
-                      color: scheme.onSurface,
-                    ),
+                    style: AppTextStyles.small(scheme)
+                        .copyWith(color: scheme.onSurface),
                   ),
                 ),
               ],
@@ -775,9 +728,7 @@ class _ReminderDetailDialogState extends State<ReminderDetailDialog> {
         FilledButton.icon(
           onPressed: _busy ? null : () => unawaited(_complete(item)),
           icon: Icon(
-            item.isCondition
-                ? Icons.check_rounded
-                : Icons.task_alt_rounded,
+            item.isCondition ? Icons.check_rounded : Icons.task_alt_rounded,
             size: 18,
           ),
           label: Text(item.isCondition ? '知道了' : '完成'),
@@ -801,7 +752,7 @@ class _ReminderDetailDialogState extends State<ReminderDetailDialog> {
       if (canOpenAttention)
         TextButton(
           onPressed: _busy ? null : () => unawaited(_openAttentionCenter()),
-          child: const Text('条件提醒中心'),
+          child: const Text('条件提醒'),
         ),
     ];
 
