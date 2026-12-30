@@ -95,14 +95,14 @@ void main() {
           'browser.state',
         },
         scriptActions: <String>{
-          'browser_ui.load',
-          'browser_ui.go',
-          'browser_ui.back',
-          'browser_ui.forward',
-          'browser_ui.reload',
-          'browser_ui.refresh',
-          'browser_ui.close',
-          'browser_ui.on_event',
+          'load',
+          'go',
+          'back',
+          'forward',
+          'reload',
+          'refresh',
+          'close',
+          'on_event',
         },
         permissions: const <String>{'component.browser'},
         dataDirectory: data,
@@ -123,7 +123,7 @@ void main() {
       return;
     }
     final result = await engine.invoke(
-      'browser_ui.load',
+      'load',
       const <String, Object?>{},
     );
     expect(result.ok, isTrue, reason: result.message);
@@ -136,7 +136,7 @@ void main() {
     if (!engine.isAvailable) {
       return;
     }
-    final first = await engine.invoke('browser_ui.go', <String, Object?>{
+    final first = await engine.invoke('go', <String, Object?>{
       'url': 'example.com',
     });
     expect(first.ok, isTrue, reason: first.message);
@@ -144,14 +144,14 @@ void main() {
     expect(host.callParams.last['url'], 'https://example.com');
     expect(first.form['url'], 'https://example.com');
 
-    final second = await engine.invoke('browser_ui.go', <String, Object?>{
+    final second = await engine.invoke('go', <String, Object?>{
       'url': 'https://example.org/page',
     });
     expect(second.ok, isTrue, reason: second.message);
     expect(host.calls, contains('browser.navigate'));
     expect(second.form['url'], 'https://example.org/page');
 
-    final invalid = await engine.invoke('browser_ui.go', <String, Object?>{
+    final invalid = await engine.invoke('go', <String, Object?>{
       'url': 'javascript:alert(1)',
     });
     expect(invalid.ok, isFalse);
@@ -162,7 +162,7 @@ void main() {
     if (!engine.isAvailable) {
       return;
     }
-    final result = await engine.invoke('browser_ui.on_event', <String, Object?>{
+    final result = await engine.invoke('on_event', <String, Object?>{
       'event': <String, Object?>{
         'name': 'state',
         'data': <String, Object?>{
@@ -180,7 +180,7 @@ void main() {
     expect(result.state['canGoBack'], isTrue);
     expect(result.form['url'], 'https://example.com/next');
 
-    final closed = await engine.invoke('browser_ui.on_event', <String, Object?>{
+    final closed = await engine.invoke('on_event', <String, Object?>{
       'event': <String, Object?>{'name': 'closed', 'data': <String, Object?>{}},
     });
     expect(closed.ok, isTrue, reason: closed.message);
