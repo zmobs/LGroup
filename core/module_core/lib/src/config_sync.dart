@@ -4,9 +4,11 @@ import 'dart:convert';
 ///
 /// 口径见 `doc/builtin-module-sync-plan.md` §1 / §1.2：
 /// - 本地文件仍是唯一权威；`SyncLedger` 是旁路账本，记下每条记录最后一次
-///   被确认（本地或远端）的 LWW 时钟、内容摘要与墓碑，相当于一个状态式 outbox。
-/// - 每次同步前用 [prepareSync] 对比本地与账本：新增 / 改动 / 消失（墓碑）
-///   都会得到比旧值更大的 `updatedAt`，避免本机时钟回拨时输给旧版本。
+///   被确认（本地或远端）的 LWW 时钟、内容摘要与墓碑，充当增量 outbox 的基线。
+/// - 每次同步前用 [prepareSync] 对比本地与账本：仅新增 / 改动 / 消失（墓碑）
+///   的记录进入 [SyncPreparation.changes]；账本落后但本地无变更时 `changes`
+///   为空，请求退化为纯拉取，避免每轮把全量本地快照重推服务端。
+/// - 新增 / 改动 / 消失都会得到比旧值更大的 `updatedAt`，避免本机时钟回拨时输给旧版本。
 /// - 服务端返回的合并结果用 [applySyncResponse] 落地：本地在请求在途期间又
 ///   改过的（账本比远端新）保留本地并标记 `hasPendingLocalChanges`，否则以
 ///   服务端合并结果为准（服务端可能修正了提醒 `done` 单调位）。
@@ -196,10 +198,9 @@ class SyncPreparation {
   /// 已记入本地新增 / 修改 / 墓碑的账本（revision 仍为旧值，等响应后更新）。
   final SyncLedger ledger;
 
-  /// 要提交给服务端的记录：全部未过期记录（含墓碑）。
+  /// 要提交给服务端的记录：仅本轮相对账本真正新增 / 改动 / 删除的项。
   ///
-  /// 数据量很小（提醒 / 规则通常几十条），状态式全量提交免去 outbox 的
-  /// 「已发送未确认」账目，且天然自愈。
+  /// 空列表表示纯拉取（周期同步 / 账本落后后的补拉），不向服务端写入任何记录。
   final List<SyncRecord> changes;
 
   final bool hasLocalChanges;
@@ -223,7 +224,7 @@ SyncPreparation prepareSync({
     entries[entry.key] = value;
   }
 
-  var localChanged = false;
+  final changedIds = <String>{};
   for (final item in localRecords.entries) {
     final id = item.key;
     final digest = syncPayloadDigest(item.value);
@@ -238,7 +239,7 @@ SyncPreparation prepareSync({
       deleted: false,
       hash: digest,
     );
-    localChanged = true;
+    changedIds.add(id);
   }
 
   for (final id in entries.keys.toList(growable: false)) {
@@ -252,10 +253,10 @@ SyncPreparation prepareSync({
       deleted: true,
       hash: '',
     );
-    localChanged = true;
+    changedIds.add(id);
   }
 
-  final ids = entries.keys.toList()..sort();
+  final ids = changedIds.toList()..sort();
   final changes = <SyncRecord>[
     for (final id in ids)
       SyncRecord(
@@ -268,6 +269,7 @@ SyncPreparation prepareSync({
             : (localRecords[id] ?? const <String, Object?>{}),
       ),
   ];
+  final localChanged = changes.isNotEmpty;
   return SyncPreparation(
     ledger: SyncLedger(
       revision: ledger.revision,
@@ -315,6 +317,17 @@ SyncApplication applySyncResponse({
   for (final remote in remoteRecords) {
     final local = entries[remote.id];
     if (local != null && _ledgerWinsLocal(local, remote)) {
+      // 服务端真幂等：内容相同就不写库、不推进时钟；此时对齐账本时钟，
+      // 避免把「时钟不同而内容一致」的回显误判成待重推。
+      if (_sameLedgerContent(local, records[remote.id], remote)) {
+        entries[remote.id] = SyncLedgerEntry(
+          updatedAt: remote.updatedAt,
+          deviceId: remote.deviceId,
+          deleted: remote.deleted,
+          hash: local.hash,
+        );
+        continue;
+      }
       pending = true;
       continue;
     }
@@ -347,6 +360,25 @@ SyncApplication applySyncResponse({
     changedLocal: changed,
     hasPendingLocalChanges: pending,
   );
+}
+
+/// 账本条目的摘要与本地记录是否都与远端内容一致。
+bool _sameLedgerContent(
+  SyncLedgerEntry local,
+  Map<String, Object?>? localData,
+  SyncRecord remote,
+) {
+  if (remote.deleted) {
+    return local.deleted;
+  }
+  if (local.deleted || localData == null) {
+    return false;
+  }
+  return local.hash == syncPayloadDigest(remote.data) &&
+      _sameRecords(
+        <String, Map<String, Object?>>{'x': localData},
+        <String, Map<String, Object?>>{'x': remote.data},
+      );
 }
 
 /// 账本记录的本地版本是否严格新于远端版本（同版本以远端为准）。

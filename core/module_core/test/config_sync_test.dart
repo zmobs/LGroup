@@ -45,7 +45,8 @@ void main() {
       nowMs: 2000,
     );
     expect(second.hasLocalChanges, isFalse);
-    expect(second.changes.single.updatedAt, 1000);
+    expect(second.changes, isEmpty);
+    expect(second.ledger.entries['r1']?.updatedAt, 1000);
   });
 
   test('本地编辑：时间戳必须大于旧值，即使本机时钟回拨', () {
@@ -99,7 +100,8 @@ void main() {
       deviceId: 'dev_a',
       nowMs: 2000 + 29 * day,
     );
-    expect(stillThere.changes, hasLength(1));
+    expect(stillThere.changes, isEmpty);
+    expect(stillThere.ledger.entries['r1']?.deleted, isTrue);
     final expired = prepareSync(
       ledger: deleted.ledger,
       localRecords: const <String, Map<String, Object?>>{},
@@ -200,6 +202,52 @@ void main() {
     expect(removed.changedLocal, isTrue);
     expect(removed.records, isEmpty);
     expect(removed.ledger.entries['r1']?.deleted, isTrue);
+  });
+
+  test('账本落后且本地无变更：changes 为空，退化为纯拉取', () {
+    final local = <String, Map<String, Object?>>{
+      'r1': {'title': '写日记'},
+      'r2': {'title': '读书'},
+    };
+    final prepared = prepareSync(
+      ledger: const SyncLedger(revision: 58),
+      localRecords: local,
+      deviceId: 'dev_a',
+      nowMs: 1000,
+    );
+    expect(prepared.hasLocalChanges, isTrue);
+    expect(prepared.changes, hasLength(2));
+
+    // 假设上一轮申请成功但账本未推进，下一轮同一份本地记录不再重推。
+    final pull = prepareSync(
+      ledger: SyncLedger(revision: 58, entries: prepared.ledger.entries),
+      localRecords: local,
+      deviceId: 'dev_a',
+      nowMs: 2000,
+    );
+    expect(pull.hasLocalChanges, isFalse);
+    expect(pull.changes, isEmpty);
+    expect(pull.ledger.revision, 58);
+
+    // 服务端真幂等回显：内容相同但时钟更新，对齐账本且不标记待重推。
+    final applied = applySyncResponse(
+      ledger: pull.ledger,
+      localRecords: local,
+      remoteRecords: [
+        SyncRecord(
+          id: 'r1',
+          updatedAt: 9000,
+          deviceId: 'dev_b',
+          deleted: false,
+          data: <String, Object?>{'title': '写日记'},
+        ),
+      ],
+      revision: 2705,
+    );
+    expect(applied.hasPendingLocalChanges, isFalse);
+    expect(applied.ledger.revision, 2705);
+    expect(applied.ledger.entries['r1']?.updatedAt, 9000);
+    expect(applied.changedLocal, isFalse);
   });
 
   test('账本 JSON 往返', () {

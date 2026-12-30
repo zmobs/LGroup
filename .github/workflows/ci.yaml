@@ -133,7 +133,8 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-      # 按版本归档到服务端，管理客户端「测试报告」按版本查询。
+      # 按版本归档到服务端，管理客户端「测试报告」按版本查询；
+      # 测试失败时脚本会同时调用 /api/bug-reports/ci 自动创建报障任务。
       - name: Upload test report to server
         if: always()
         continue-on-error: true
@@ -142,6 +143,17 @@ jobs:
           DOBUILDER_SERVER_URL: ${{ vars.DOBUILDER_SERVER_URL }}
           ARTIFACT_TOKEN: ${{ secrets.ARTIFACT_TOKEN }}
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tool/upload_test_report.ps1 -Suite unit
+
+      # 测试报告没生成时（format/analyze/插件测试失败）兜底建一条通用 CI 报障；
+      # 已有详细报障时脚本按 marker 跳过。
+      - name: Report CI failure to server
+        if: failure()
+        continue-on-error: true
+        working-directory: ${{ github.workspace }}
+        env:
+          DOBUILDER_SERVER_URL: ${{ vars.DOBUILDER_SERVER_URL }}
+          ARTIFACT_TOKEN: ${{ secrets.ARTIFACT_TOKEN }}
+        run: node desktop/tool/report_ci_failure.mjs --suite quality --command "dart format / flutter analyze / flutter test / pluginctl test" --marker desktop/build/test_reports/.bug_report_reported
 
   # 实机截图冒烟：Windows runner 上构建 debug 应用与 lgctl，冷启动到隔离数据目录，
   # 截取主界面固定裁剪区域（避开动态顶部卡片/日期）并与 test/visual_baselines/rect.png 比对。
@@ -216,6 +228,7 @@ jobs:
             Get-Content build/test_reports/visual_summary.md -Raw | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
           }
 
+      # 冒烟失败时同样自动创建报障任务（与 unit 使用同一脚本与接口）。
       - name: Upload visual smoke report to server
         if: always()
         continue-on-error: true
@@ -224,6 +237,15 @@ jobs:
           DOBUILDER_SERVER_URL: ${{ vars.DOBUILDER_SERVER_URL }}
           ARTIFACT_TOKEN: ${{ secrets.ARTIFACT_TOKEN }}
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tool/upload_test_report.ps1 -Suite visual
+
+      - name: Report CI failure to server
+        if: failure()
+        continue-on-error: true
+        working-directory: ${{ github.workspace }}
+        env:
+          DOBUILDER_SERVER_URL: ${{ vars.DOBUILDER_SERVER_URL }}
+          ARTIFACT_TOKEN: ${{ secrets.ARTIFACT_TOKEN }}
+        run: node desktop/tool/report_ci_failure.mjs --suite visual-smoke --command "flutter build windows --debug / tool/visual_smoke.ps1" --marker desktop/build/test_reports/.bug_report_reported
 
       - name: Upload visual smoke artifacts
         if: always()
@@ -280,6 +302,15 @@ jobs:
           dart analyze
           dart test
 
+      - name: Report CI failure to server
+        if: failure()
+        continue-on-error: true
+        working-directory: ${{ github.workspace }}
+        env:
+          DOBUILDER_SERVER_URL: ${{ vars.DOBUILDER_SERVER_URL }}
+          ARTIFACT_TOKEN: ${{ secrets.ARTIFACT_TOKEN }}
+        run: node desktop/tool/report_ci_failure.mjs --suite "package-${{ matrix.package }}" --command "dart format / dart analyze / dart test"
+
   # 共享 Flutter 层：主终端与分身 UI 共用，必须用 Flutter 工具链跑。
   app_kit:
     runs-on: ubuntu-latest
@@ -329,6 +360,15 @@ jobs:
           fi
           exit $status
 
+      - name: Report CI failure to server
+        if: failure()
+        continue-on-error: true
+        working-directory: ${{ github.workspace }}
+        env:
+          DOBUILDER_SERVER_URL: ${{ vars.DOBUILDER_SERVER_URL }}
+          ARTIFACT_TOKEN: ${{ secrets.ARTIFACT_TOKEN }}
+        run: node desktop/tool/report_ci_failure.mjs --suite app-kit --command "dart format / flutter analyze / flutter test"
+
   # 构建/运维 shell 脚本静态检查。版本锁定 v0.10.0，与本地验证一致。
   shellcheck:
     runs-on: ubuntu-latest
@@ -345,3 +385,12 @@ jobs:
       - name: Check shell scripts
         # --shell=bash：脚本用了 [[ ]]、数组等 bash 特性。
         run: shellcheck --shell=bash -S style desktop/scripts/*.sh core/hub_core/deploy/*/*.sh
+
+      - name: Report CI failure to server
+        if: failure()
+        continue-on-error: true
+        working-directory: ${{ github.workspace }}
+        env:
+          DOBUILDER_SERVER_URL: ${{ vars.DOBUILDER_SERVER_URL }}
+          ARTIFACT_TOKEN: ${{ secrets.ARTIFACT_TOKEN }}
+        run: node desktop/tool/report_ci_failure.mjs --suite shellcheck --command "shellcheck --shell=bash -S style"

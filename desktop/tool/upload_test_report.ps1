@@ -1,4 +1,4 @@
-param(
+﻿param(
   [ValidateSet('unit', 'visual')]
   [string]$Suite = 'unit',
   [string]$ReportDir = '',
@@ -49,6 +49,21 @@ $runId = if ($env:GITHUB_RUN_ID) { $env:GITHUB_RUN_ID.Trim() } else { 'local' }
 $runUrl = ''
 if ($env:GITHUB_SERVER_URL -and $env:GITHUB_REPOSITORY -and $env:GITHUB_RUN_ID) {
   $runUrl = "$($env:GITHUB_SERVER_URL)/$($env:GITHUB_REPOSITORY)/actions/runs/$($env:GITHUB_RUN_ID)"
+}
+$repository = if ($env:GITHUB_REPOSITORY) { $env:GITHUB_REPOSITORY.Trim() } else { '' }
+$branch = ''
+if ($env:GITHUB_HEAD_REF) {
+  $branch = $env:GITHUB_HEAD_REF.Trim()
+} elseif ($env:GITHUB_REF_NAME) {
+  $branch = $env:GITHUB_REF_NAME.Trim()
+}
+if (-not $branch) {
+  try {
+    $branch = (git -C $desktopRoot rev-parse --abbrev-ref HEAD 2>$null | Select-Object -First 1)
+    if (-not $branch) { $branch = '' }
+  } catch {
+    $branch = ''
+  }
 }
 $commitMessage = ''
 try {
@@ -154,6 +169,7 @@ if ($html) {
 
 $base = $ServerUrl.TrimEnd('/')
 $json = $payload | ConvertTo-Json -Depth 24 -Compress
+$reportId = ''
 try {
   $response = Invoke-RestMethod -Method Post `
     -Uri "$base/api/test-reports/upload" `
@@ -161,9 +177,64 @@ try {
     -ContentType 'application/json; charset=utf-8' `
     -Body ([System.Text.Encoding]::UTF8.GetBytes($json)) `
     -TimeoutSec 30
-  $id = if ($response.report) { $response.report.id } else { '' }
-  Write-Host "测试报告已上传：version=$version build=$build suite=$Suite id=$id"
+  if ($response.report) { $reportId = [string]$response.report.id }
+  Write-Host "测试报告已上传：version=$version build=$build suite=$Suite id=$reportId"
 } catch {
   Write-Warning "测试报告上传失败（不阻塞构建）：$($_.Exception.Message)"
+}
+
+# 自动化测试失败时自动创建报障任务，管理台「报障」队列与 worker 可直接接手；
+# 服务端按失败指纹幂等去重，同一失败重复跑 CI 不会重复建单。
+$failed = ($summary.success -eq $false)
+if ($null -ne $summary.failed -and [int]$summary.failed -gt 0) { $failed = $true }
+if ($null -ne $summary.errors -and [int]$summary.errors -gt 0) { $failed = $true }
+if ($failed) {
+  $commitSha = ''
+  if ($gitSha -match '^[0-9a-fA-F]{7,40}$') { $commitSha = $gitSha.ToLowerInvariant() }
+  $testCommand = if ($Suite -eq 'unit') { 'flutter test' } else { 'tool/visual_smoke.ps1' }
+  $junitForBug = $junitXml
+  if ($junitForBug.Length -gt 400000) {
+    $junitForBug = $junitForBug.Substring(0, 400000)
+  }
+  $bugPayload = [ordered]@{
+    appId         = $AppId
+    platform      = $Platform
+    version       = $version
+    build         = $build
+    repository    = $repository
+    branch        = $branch
+    commitSha     = $commitSha
+    workflowRunId = $runId
+    runUrl        = $runUrl
+    suite         = $Suite
+    command       = $testCommand
+    commitMessage = $commitMessage
+    testReportId  = $reportId
+    generatedAt   = $generatedAt
+    summary       = $summary
+  }
+  if ($junitForBug) {
+    $bugPayload['junitXml'] = $junitForBug
+  }
+  $bugJson = $bugPayload | ConvertTo-Json -Depth 24 -Compress
+  try {
+    $bugResponse = Invoke-RestMethod -Method Post `
+      -Uri "$base/api/bug-reports/ci" `
+      -Headers @{ Authorization = "Bearer $Token" } `
+      -ContentType 'application/json; charset=utf-8' `
+      -Body ([System.Text.Encoding]::UTF8.GetBytes($bugJson)) `
+      -TimeoutSec 30
+    $bugId = if ($bugResponse.id) { $bugResponse.id } else { '' }
+    $duplicateNote = if ($bugResponse.duplicate -eq $true) { '（重复失败，复用已有任务）' } else { '' }
+    Write-Host "测试失败已自动报障：id=$bugId$duplicateNote"
+    try {
+      $markerPath = Join-Path $ReportDir '.bug_report_reported'
+      [System.IO.File]::WriteAllText($markerPath, [string]$bugId)
+    } catch {
+      Write-Warning "写入报障标记失败（不影响上报）：$($_.Exception.Message)"
+    }
+  } catch {
+    Write-Warning "测试失败自动报障上传失败（不阻塞构建）：$($_.Exception.Message)"
+  }
 }
 exit 0

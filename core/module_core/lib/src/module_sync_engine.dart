@@ -116,16 +116,17 @@ class ModuleSyncEngine {
   ///
   /// [pull] 为 false 时只在账本对比出本地变更才发请求（刚改完时的触发）；
   /// 为 true 时总是拉取一次远端变化（定时 / 启动 / 登录或切账号后）。
-  Future<void> syncNow({bool pull = true}) {
+  /// [modules] 非空时只同步列出的模块（手动拉取单个模块用）。
+  Future<void> syncNow({bool pull = true, Set<String>? modules}) {
     if (_disposed) {
       return Future<void>.value();
     }
-    final task = _queue.then((_) => _syncOnce(pull: pull));
+    final task = _queue.then((_) => _syncOnce(pull: pull, modules: modules));
     _queue = task.then<void>((_) {}, onError: (Object _) {});
     return task;
   }
 
-  Future<void> _syncOnce({required bool pull}) async {
+  Future<void> _syncOnce({required bool pull, Set<String>? modules}) async {
     if (_disposed) {
       return;
     }
@@ -147,6 +148,9 @@ class ModuleSyncEngine {
       if (_disposed) {
         return;
       }
+      if (modules != null && !modules.contains(adapter.module)) {
+        continue;
+      }
       try {
         final keepPulling = await _syncAdapter(adapter, session, pull: pull);
         if (keepPulling && !_disposed) {
@@ -154,7 +158,7 @@ class ModuleSyncEngine {
         }
       } on ModuleSyncException catch (error) {
         if (!error.unsupported) {
-          logger.debug?.call('同步 ${adapter.module} 失败：${error.message}');
+          logger.warn?.call('同步 ${adapter.module} 失败：${error.message}');
         }
       } on Object catch (error, stackTrace) {
         logger.warn?.call(
@@ -213,9 +217,22 @@ class ModuleSyncEngine {
       remoteRecords: response.records,
       revision: response.revision,
     );
-    await ledgerStore.save(root, adapter.module, applied.ledger);
-    if (applied.changedLocal) {
-      await adapter.apply(root, applied.records);
+    // 账本推进与本地落盘解耦：只有本地文件确实写完才推进账本（revision 与
+    // 条目时钟一起推进）。落盘失败时保留旧账本，下一轮从旧 revision 重拉并重放合并，
+    // 绝不能只写入远端条目时钟——否则 prepareSync 会把尚未落盘的远端记录
+    // 误判为「本地删除」并生成墓碑。
+    try {
+      if (applied.changedLocal) {
+        await adapter.apply(root, applied.records);
+      }
+      await ledgerStore.save(root, adapter.module, applied.ledger);
+    } on Object catch (error, stackTrace) {
+      logger.warn?.call(
+        '同步 ${adapter.module} 落盘失败，保留旧账本待下轮重拉',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      rethrow;
     }
     return applied.hasPendingLocalChanges;
   }

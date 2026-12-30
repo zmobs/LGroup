@@ -7,6 +7,8 @@
 - `tool/visual_smoke.ps1`：通过 `lgctl debug screenshot` 截取运行中应用（可选择由脚本启动 debug 应用）并与基线比对。
 - `.github/workflows/ci.yaml`：`quality` job 发布 `test-report` artifact 与 Job Summary；`visual_smoke` job 发布实机截图与对比结果；两者都会调用 `tool/upload_test_report.ps1` 按版本归档到服务端。
 - `tool/upload_test_report.ps1`：读取 `pubspec.yaml` 版本与 `GITHUB_SHA`/`GITHUB_RUN_ID`，把 `summary.json`（以及 `junit.xml`、`index.html`）上传到 `POST /api/test-reports/upload`；需配置仓库 Variables `DOBUILDER_SERVER_URL` 与 Secrets `ARTIFACT_TOKEN`，未配置或上传失败只告警不阻塞构建。管理客户端「测试」分区按版本查看报告（服务端 D1 `test_reports` + R2 `test-reports/...`，迁移 `0050_test_reports.sql`）。
+- CI 测试失败自动报障：同一个上传脚本在 `summary.success=false` 或存在失败/错误用例时，会调用 `POST /api/bug-reports/ci`，把仓库、分支、commit、CI 运行链接、失败用例、告警与截断后的 JUnit XML 写入报障队列（服务端迁移 `0052_bug_report_ci_source.sql`）；服务端按「仓库 + 平台 + commit + 套件 + 失败用例」指纹幂等去重，管理台「报障」可查看 CI 上下文并交给已配置的 LLM worker 诊断。未配置服务端迁移或凭据时只告警，不影响测试报告上传与构建退出码。
+- 兜底自动报障：`tool/report_ci_failure.mjs` 用于报告未生成（如 `dart format` / `flutter analyze` / 插件包 / `shellcheck` 失败）的 CI job，`ci.yaml` 在各 job 的 `if: failure()` 步骤调用它创建通用 CI 报障；若上传脚本已写入 `.bug_report_reported` 标记则跳过，避免同一失败重复建单。同样不阻塞构建。
 
 报告不含覆盖率，也不做 PR 行内注解。
 

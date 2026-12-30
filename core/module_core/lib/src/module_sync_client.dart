@@ -36,7 +36,7 @@ class ModuleSyncResult {
 class ModuleSyncClient {
   ModuleSyncClient({
     http.Client? client,
-    this.timeout = const Duration(seconds: 15),
+    this.timeout = const Duration(seconds: 30),
   }) : _client = client ?? http.Client();
 
   final http.Client _client;
