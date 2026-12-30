@@ -9,6 +9,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import '../../core/app_confirm.dart';
 import '../../core/app_feedback.dart';
 import '../../core/design_tokens.dart';
+import '../app_loading.dart';
 import '../../services/components/browser_url_policy.dart';
 import '../../services/components/browser_window_service.dart';
 
@@ -899,7 +900,7 @@ class _BrowserWindowPageState extends State<BrowserWindowPage> {
       body: Column(
         children: <Widget>[
           _buildToolbar(scheme),
-          if (_loading) const LinearProgressIndicator(minHeight: 2),
+          if (_loading) const AppLinearProgress(minHeight: 2),
           Expanded(child: _buildContent(scheme)),
         ],
       ),
@@ -986,7 +987,7 @@ class _BrowserWindowPageState extends State<BrowserWindowPage> {
       return _buildErrorView(scheme, environmentError);
     }
     if (!_environmentReady) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(child: AppLoadingIndicator(size: AppLoadingSize.md));
     }
     final pageError = _pageError;
     if (pageError != null && pageError.trim().isNotEmpty) {

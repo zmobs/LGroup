@@ -11,6 +11,7 @@ import 'package:lgroup_app_kit/core/app_feedback.dart';
 import 'package:lgroup_app_kit/core/app_logger.dart';
 import 'package:lgroup_app_kit/data/app_config.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_kit/widgets/app_loading.dart';
 import 'package:lgroup_app_kit/models/library_bucket.dart';
 import 'package:lgroup_app_kit/models/library_group.dart';
 import 'package:lgroup_app_kit/models/library_item.dart';
@@ -1111,14 +1112,7 @@ class _LibraryPageState extends State<LibraryPage> {
       PageHeaderAction(
         label: '截图',
         icon: _capturing
-            ? SizedBox(
-                width: 14,
-                height: 14,
-                child: CircularProgressIndicator(
-                  strokeWidth: 1.8,
-                  color: scheme.primary,
-                ),
-              )
+            ? AppLoadingIndicator(strokeWidth: 1.8, color: scheme.primary)
             : const Icon(Icons.photo_camera_outlined, size: 17),
         onPressed: _capturing || actionsDisabled
             ? null
@@ -1132,14 +1126,7 @@ class _LibraryPageState extends State<LibraryPage> {
       PageHeaderAction(
         label: '导入文件',
         icon: _importing
-            ? SizedBox(
-                width: 14,
-                height: 14,
-                child: CircularProgressIndicator(
-                  strokeWidth: 1.8,
-                  color: scheme.primary,
-                ),
-              )
+            ? AppLoadingIndicator(strokeWidth: 1.8, color: scheme.primary)
             : const Icon(Icons.library_add_outlined, size: 17),
         primary: true,
         onPressed: actionsDisabled ? null : () => unawaited(_importFiles()),

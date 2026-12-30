@@ -7,6 +7,7 @@ import '../core/app_feedback.dart';
 import '../core/app_logger.dart';
 import '../core/app_text_styles.dart';
 import '../core/design_tokens.dart';
+import 'app_loading.dart';
 import '../data/project_memory_store.dart';
 import '../models/project_memory.dart';
 import '../services/projects/project_memory_sync.dart';
@@ -180,7 +181,7 @@ class _ProjectMemoryPanelState extends State<ProjectMemoryPanel> {
     final scheme = Theme.of(context).colorScheme;
     final doc = _doc;
     if (_loading && doc == null) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(child: AppLoadingIndicator(size: AppLoadingSize.md));
     }
     final visible = doc?.visible ?? const <ProjectMemoryEntry>[];
     return Container(
@@ -206,9 +207,9 @@ class _ProjectMemoryPanelState extends State<ProjectMemoryPanel> {
               Text('${visible.length} 条', style: AppTextStyles.small(scheme)),
               const Spacer(),
               if (_busy) ...[
-                const SizedBox.square(
-                  dimension: AppSpacing.md,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                const AppLoadingIndicator(
+                  size: AppLoadingSize.md,
+                  strokeWidth: 2,
                 ),
                 const AppGap.md(),
               ],

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../core/app_confirm.dart';
 import '../core/app_feedback.dart';
 import '../core/design_tokens.dart';
+import 'app_loading.dart';
 import '../services/vault/vault_credential_scope.dart';
 import '../services/vault/vault_plugin_keys.dart';
 import '../services/vault/vault_plugin_store.dart';
@@ -136,10 +137,9 @@ class _VaultPluginSectionState extends State<VaultPluginSection> {
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 12),
             child: Center(
-              child: SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2),
+              child: AppLoadingIndicator(
+                size: AppLoadingSize.md,
+                strokeWidth: 2,
               ),
             ),
           )
@@ -192,11 +192,7 @@ class _VaultPluginSectionState extends State<VaultPluginSection> {
                         ? null
                         : () => unawaited(_clearPlugin(usage)),
                     child: _clearingPluginId == usage.pluginId
-                        ? const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(strokeWidth: 1.8),
-                          )
+                        ? const AppLoadingIndicator(strokeWidth: 1.8)
                         : const Text('清空'),
                   ),
                 ],

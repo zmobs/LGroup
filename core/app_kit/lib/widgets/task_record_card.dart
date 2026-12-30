@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import '../core/app_feedback.dart';
 import '../core/app_logger.dart';
 import '../core/design_tokens.dart';
+import 'app_loading.dart';
 import '../core/formatters.dart';
 import '../models/task_record.dart';
 import '../services/hot_reload_tool.dart';
@@ -50,10 +51,9 @@ class TaskRecordCard extends StatelessWidget {
       child: Row(
         children: [
           running
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+              ? const AppLoadingIndicator(
+                  size: AppLoadingSize.md,
+                  strokeWidth: 2,
                 )
               : Icon(
                   switch (record.status) {
@@ -109,10 +109,9 @@ class TaskRecordCard extends StatelessWidget {
                 if (running && record.progressFraction != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
-                    child: LinearProgressIndicator(
+                    child: AppLinearProgress(
                       value: record.progressFraction,
                       minHeight: 4,
-                      borderRadius: BorderRadius.circular(2),
                     ),
                   ),
               ],

@@ -9,6 +9,7 @@ import 'package:lgroup_app_kit/core/app_feedback.dart';
 import 'package:lgroup_app_kit/core/app_logger.dart';
 import 'package:lgroup_app_kit/core/app_text_styles.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_kit/widgets/app_loading.dart';
 import 'package:lgroup_app_kit/services/chat/account_controller.dart';
 import 'package:lgroup_app_kit/services/chat/account_service.dart';
 import 'package:lgroup_app_kit/services/chat/local_totp_record.dart';
@@ -672,7 +673,9 @@ class _AccountPageState extends State<AccountPage> {
               const Divider(height: AppSpacing.md),
               Flexible(
                 child: controller.loading
-                    ? const Center(child: CircularProgressIndicator())
+                    ? const Center(
+                        child: AppLoadingIndicator(size: AppLoadingSize.md),
+                      )
                     : SingleChildScrollView(
                         padding: const EdgeInsets.only(right: AppSpacing.xs),
                         child: controller.signedIn && _pendingSetup == null
@@ -1176,7 +1179,7 @@ class _AccountPageState extends State<AccountPage> {
         if (controller.invitesLoading)
           const Padding(
             padding: EdgeInsets.only(bottom: AppSpacing.xs),
-            child: LinearProgressIndicator(minHeight: 2),
+            child: AppLinearProgress(minHeight: 2),
           )
         else
           const SizedBox(height: AppSpacing.xs),

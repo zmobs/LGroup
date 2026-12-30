@@ -872,11 +872,15 @@ flutter test test/ui_conventions_gate_test.dart   # 门禁用例，期望全过
     `status_light` / `app_advanced_settings_panel` / `backup_quota_card` /
     `backup_destination_tile` / `backup_status_bar` / `trash_page` / `user_rooms_page`
     共 23 处迁移，`raw-loading-indicator` 预算 94 → 71。
+  - 原生 Loading 迁移第三批：`diary_tag_dialogs` / `data_security_dialog` /
+    `browser_window` / `project_memory_panel` / `project_capability_panel` /
+    `project_history_list` / `library_page` / `task_record_card` / `account_page` /
+    `vault_plugin_section` 共 20 处迁移，`raw-loading-indicator` 预算 71 → 51。
 - **验证**：`flutter test test/ui_conventions_gate_test.dart` 8 条全过；
   `backup_provider_form_dialog_test.dart`、`reminder_detail_dialog_test.dart`、
   `backup_page_test.dart`、`app_confirm_test.dart`、`terminal_slot_editor_dialog_test.dart`、
   `asset_detail_secret_test.dart` 通过。
 - **仍待办**：
   - 底部消息双链仍各自排队（已做避让不重叠，但还未合并成同一个全局消息队列/宿主）。
-  - 42 个 screen 仅 16 个使用 `AppSpacing.pagePadding`；原生 Loading 指示器仍有 71 处存量预算；
+  - 42 个 screen 仅 16 个使用 `AppSpacing.pagePadding`；原生 Loading 指示器仍有 51 处存量预算；
     对话框外壳（AlertDialog/自定义 Dialog）仍缺统一壳与底部动作栏。

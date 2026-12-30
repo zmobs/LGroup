@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/git_commit.dart';
+import 'app_loading.dart';
 import 'project_sidebar_message.dart';
 import 'project_workspace_dialogs.dart';
 
@@ -26,11 +27,7 @@ class ProjectHistoryList extends StatelessWidget {
 
     if (loading) {
       return const Center(
-        child: SizedBox(
-          width: 24,
-          height: 24,
-          child: CircularProgressIndicator(strokeWidth: 2.4),
-        ),
+        child: AppLoadingIndicator(size: AppLoadingSize.md, strokeWidth: 2.4),
       );
     }
 
@@ -51,11 +48,7 @@ class ProjectHistoryList extends StatelessWidget {
     final commits = this.commits;
     if (commits == null) {
       return const Center(
-        child: SizedBox(
-          width: 24,
-          height: 24,
-          child: CircularProgressIndicator(strokeWidth: 2.4),
-        ),
+        child: AppLoadingIndicator(size: AppLoadingSize.md, strokeWidth: 2.4),
       );
     }
 

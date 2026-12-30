@@ -18,6 +18,7 @@ import 'package:lgroup_app_kit/services/backup/backup_provider.dart';
 import 'package:lgroup_app_kit/services/backup/backup_provider_config.dart';
 import 'package:lgroup_app_kit/services/backup/restore_service.dart';
 import 'package:lgroup_app_kit/services/vault/vault_folder_service.dart';
+import 'package:lgroup_app_kit/widgets/app_loading.dart';
 import 'package:lgroup_app_kit/widgets/authorization_code_dialog.dart';
 import 'package:lgroup_app_kit/widgets/backup_provider_form_dialog.dart';
 import 'package:lgroup_app_kit/widgets/vault_folder_section.dart';
@@ -716,11 +717,7 @@ class _DataSecurityDialogState extends State<DataSecurityDialog> {
                         ? null
                         : () => unawaited(_changeDataDirectory()),
                     child: _changingDirectory
-                        ? const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(strokeWidth: 1.8),
-                          )
+                        ? const AppLoadingIndicator(strokeWidth: 1.8)
                         : const Text('更改'),
                   ),
                 ],
@@ -784,11 +781,7 @@ class _DataSecurityDialogState extends State<DataSecurityDialog> {
                           ? null
                           : () => unawaited(_restoreFromCloud()),
                       icon: _restoring
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
+                          ? const AppLoadingIndicator(strokeWidth: 2)
                           : const Icon(Icons.cloud_download_outlined, size: 18),
                       label: const Text('从云端恢复'),
                     ),

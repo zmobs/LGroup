@@ -9,6 +9,7 @@ import '../core/app_confirm.dart';
 import '../core/app_feedback.dart';
 import '../core/app_logger.dart';
 import '../core/design_tokens.dart';
+import 'app_loading.dart';
 import '../core/formatters.dart';
 import '../core/web_link.dart';
 import '../data/project_capabilities_manifest.dart';
@@ -695,11 +696,7 @@ class _ProjectCapabilityPanelState extends State<ProjectCapabilityPanel> {
       }
       return OutlinedButton.icon(
         onPressed: null,
-        icon: const SizedBox(
-          width: 14,
-          height: 14,
-          child: CircularProgressIndicator(strokeWidth: 2),
-        ),
+        icon: const AppLoadingIndicator(strokeWidth: 2),
         label: Text('执行中…'),
       );
     }
@@ -928,11 +925,7 @@ class _ProjectCapabilityPanelState extends State<ProjectCapabilityPanel> {
           if (_versionLoading)
             Row(
               children: [
-                const SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
+                const AppLoadingIndicator(strokeWidth: 2),
                 const SizedBox(width: 8),
                 Text(
                   '正在对比远端与本地版本…',

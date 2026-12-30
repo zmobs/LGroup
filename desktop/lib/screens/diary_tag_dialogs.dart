@@ -6,6 +6,7 @@ import 'package:lgroup_app_kit/core/app_confirm.dart';
 import 'package:lgroup_app_kit/core/app_colors.dart';
 import 'package:lgroup_app_kit/core/app_feedback.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_kit/widgets/app_loading.dart';
 import 'package:lgroup_app_kit/core/app_logger.dart';
 import 'package:lgroup_app_kit/core/formatters.dart';
 import 'package:lgroup_app_kit/data/diary_tag_repository.dart';
@@ -367,7 +368,9 @@ class TagWorkspaceDialogState extends State<TagWorkspaceDialog> {
         const SizedBox(height: 4),
         Expanded(
           child: _loadingTags
-              ? const Center(child: CircularProgressIndicator())
+              ? const Center(
+                  child: AppLoadingIndicator(size: AppLoadingSize.md),
+                )
               : tags.isEmpty
               ? Center(
                   child: Text(
@@ -477,7 +480,9 @@ class TagWorkspaceDialogState extends State<TagWorkspaceDialog> {
         Divider(height: 1, color: scheme.outlineVariant),
         Expanded(
           child: _searching
-              ? const Center(child: CircularProgressIndicator())
+              ? const Center(
+                  child: AppLoadingIndicator(size: AppLoadingSize.md),
+                )
               : selected == null
               ? Center(
                   child: Text(
