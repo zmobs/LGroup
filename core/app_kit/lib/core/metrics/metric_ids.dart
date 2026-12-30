@@ -3,6 +3,7 @@
 /// 跨模块、任务前置条件、指示器与后续插件目录都引用这里，不手写字符串。
 abstract final class MetricIds {
   static const String vaultUnlocked = 'vault.unlocked';
+  static const String reminderPending = 'reminder.pending';
   static const String taskRunning = 'task.running';
   static const String llmChatConfigured = 'llm.chat.configured';
   static const String llmChatKeyLocked = 'llm.chat.keyLocked';

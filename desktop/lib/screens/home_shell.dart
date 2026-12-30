@@ -29,6 +29,7 @@ import 'package:lgroup_app_kit/models/quick_tool.dart';
 import 'package:lgroup_app_kit/services/library_service.dart';
 import 'package:lgroup_app_kit/services/apps/app_manager_service.dart';
 import 'package:lgroup_app_kit/services/backup/backup_service.dart';
+import 'package:lgroup_app_kit/core/metrics/metric_registry.dart';
 import 'package:lgroup_app_kit/services/metrics/builtin_metrics.dart';
 import 'package:lgroup_app_kit/services/chat/account_controller.dart';
 import 'package:lgroup_app_kit/services/chat/chat_config_notifier.dart';
@@ -159,6 +160,7 @@ class _HomeShellState extends State<HomeShell> {
     _quickTools,
     PluginCatalogService.instance,
     PluginAccountInventory.instance,
+    MetricRegistry.instance,
   ]);
   Timer? _pluginInventoryRefreshTimer;
   String _pluginInventoryRefreshKey = '';
@@ -2358,6 +2360,23 @@ class _HomeShellState extends State<HomeShell> {
                               ListenableBuilder(
                                 listenable: _quickToolsListenable,
                                 builder: (context, _) {
+                                  final indicators = buildHomeTopBarIndicators(
+                                    onRequestUnlock: _requestUnlock,
+                                    onOpenSettings: () =>
+                                        unawaited(_openLlmSettings()),
+                                    onOpenVault: () => unawaited(
+                                      _selectSection(NavSectionId.vault),
+                                    ),
+                                    onOpenChat: () => unawaited(
+                                      _selectSection(NavSectionId.cloud),
+                                    ),
+                                    onOpenReminders: () => unawaited(
+                                      _selectSection(NavSectionId.reminders),
+                                    ),
+                                    onOpenTasks: () => unawaited(
+                                      _selectSection(NavSectionId.tasks),
+                                    ),
+                                  );
                                   return QuickToolsBar(
                                     tools: _quickTools.tools,
                                     runningCount: _quickTools.runningCount,
@@ -2365,27 +2384,9 @@ class _HomeShellState extends State<HomeShell> {
                                     onToolTap: (tool) =>
                                         unawaited(_dispatchQuickTool(tool)),
                                     onOpenRuns: _openQuickToolRuns,
-                                    moduleEntries: buildHomeModuleEntries(
-                                      reminders: _deps.diaryReminders,
-                                      attention: _deps.attentionDelivery,
-                                      onOpenReminders: () => unawaited(
-                                        _selectSection(NavSectionId.reminders),
-                                      ),
-                                      onOpenTasks: () => unawaited(
-                                        _selectSection(NavSectionId.tasks),
-                                      ),
-                                    ),
-                                    statusLights: buildHomeStatusLights(
-                                      onRequestUnlock: _requestUnlock,
-                                      onOpenSettings: () =>
-                                          unawaited(_openLlmSettings()),
-                                      onOpenVault: () => unawaited(
-                                        _selectSection(NavSectionId.vault),
-                                      ),
-                                      onOpenChat: () => unawaited(
-                                        _selectSection(NavSectionId.cloud),
-                                      ),
-                                    ),
+                                    countIndicators: indicators.countIndicators,
+                                    statusIndicators:
+                                        indicators.statusIndicators,
                                   );
                                 },
                               ),

@@ -5,6 +5,7 @@ import 'app_loading.dart';
 import '../core/design_tokens.dart';
 import '../core/nav_sections.dart';
 import '../core/quick_tool_icons.dart';
+import 'status_light.dart';
 import '../models/quick_tool.dart';
 
 /// 顶部快捷入口条：左侧快捷工具，右侧「运行中」、内置功能入口与状态灯。
@@ -17,8 +18,8 @@ class QuickToolsBar extends StatelessWidget {
     required this.runningCount,
     required this.onToolTap,
     required this.onOpenRuns,
-    this.moduleEntries = const [],
-    this.statusLights = const [],
+    this.countIndicators = const [],
+    this.statusIndicators = const [],
     this.activeSectionId,
   });
 
@@ -30,13 +31,13 @@ class QuickToolsBar extends StatelessWidget {
   /// 当前主区显示的分区 id：指向该分区的快捷入口高亮为选中态。
   final NavSectionId? activeSectionId;
 
-  /// 顶部栏右侧第一组：提醒、任务中心这类内置功能入口（可进入模块页面）。
-  final List<Widget> moduleEntries;
+  /// 顶部栏右侧第一组：计数组指示器（提醒、任务中心这类可进入模块的入口）。
+  final List<TopBarCountIndicator> countIndicators;
 
-  /// 顶部栏右侧第二组：只展示状态的状态灯（LLM / 保险箱 / 云端）。
+  /// 顶部栏右侧第二组：状态组指示器（LLM / 保险箱 / 云端）。
   ///
-  /// 与 [moduleEntries] 之间用一条竖线分隔，保持在最右。
-  final List<Widget> statusLights;
+  /// 与 [countIndicators] 之间用一条竖线分隔，保持在最右。
+  final List<TopBarStatusIndicator> statusIndicators;
 
   /// 固定入口与普通入口是否同时存在：只有两组都有时才画分隔线。
   static bool _hasBothGroups(List<QuickTool> tools) {
@@ -113,17 +114,20 @@ class QuickToolsBar extends StatelessWidget {
                 strokeWidth: 2,
               ),
             ),
-          if (moduleEntries.isNotEmpty) ...[
-            for (final entry in moduleEntries) entry,
-            if (statusLights.isNotEmpty)
+          if (countIndicators.isNotEmpty) ...[
+            for (final indicator in countIndicators)
+              CountIndicator(indicator: indicator),
+            if (statusIndicators.isNotEmpty)
               Container(
+                key: const ValueKey('top-bar-group-divider'),
                 width: 1,
                 height: 18,
                 margin: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
                 color: scheme.outlineVariant.withValues(alpha: 0.6),
               ),
           ],
-          for (final light in statusLights) light,
+          for (final indicator in statusIndicators)
+            StatusIndicator(indicator: indicator),
         ],
       ),
     );

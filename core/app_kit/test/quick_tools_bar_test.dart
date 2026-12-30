@@ -1,14 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lgroup_app_kit/core/nav_sections.dart';
-import 'package:lgroup_app_kit/core/status_light.dart';
+import 'package:lgroup_app_kit/widgets/status_light.dart';
 import 'package:lgroup_app_kit/models/quick_tool.dart';
 import 'package:lgroup_app_kit/widgets/quick_tools_bar.dart';
 
-Color _green(ColorScheme scheme) => scheme.primary;
-
 void main() {
-  testWidgets('顶部栏右侧把内置功能入口与状态灯分两组渲染', (tester) async {
+  testWidgets('顶部栏右侧把计数组与状态组按固定两组渲染', (tester) async {
     var reminderClicks = 0;
     var taskClicks = 0;
 
@@ -20,9 +18,9 @@ void main() {
             runningCount: 0,
             onToolTap: (_) {},
             onOpenRuns: () {},
-            moduleEntries: [
-              TopBarModuleEntry(
-                key: const ValueKey('top-bar-reminders'),
+            countIndicators: [
+              TopBarCountIndicator(
+                id: 'reminders',
                 icon: Icons.notifications_none_rounded,
                 label: '提醒',
                 count: 2,
@@ -30,8 +28,8 @@ void main() {
                 tooltip: '2 条提醒待确认，点击查看',
                 onClick: () => reminderClicks++,
               ),
-              TopBarModuleEntry(
-                key: const ValueKey('top-bar-tasks'),
+              TopBarCountIndicator(
+                id: 'tasks',
                 icon: Icons.task_alt_outlined,
                 label: '任务中心',
                 count: 1,
@@ -40,8 +38,12 @@ void main() {
                 onClick: () => taskClicks++,
               ),
             ],
-            statusLights: const <Widget>[
-              StatusLight(label: 'LLM', dotColor: _green),
+            statusIndicators: const <TopBarStatusIndicator>[
+              TopBarStatusIndicator(
+                id: 'llm',
+                label: 'LLM',
+                status: TopBarStatus.ok,
+              ),
             ],
           ),
         ),
@@ -54,6 +56,7 @@ void main() {
     expect(find.text('任务中心'), findsOneWidget);
     expect(find.text('1'), findsOneWidget);
     expect(find.text('LLM'), findsOneWidget);
+    expect(find.byKey(const ValueKey('top-bar-group-divider')), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('top-bar-reminders')));
     await tester.tap(find.byKey(const ValueKey('top-bar-tasks')));

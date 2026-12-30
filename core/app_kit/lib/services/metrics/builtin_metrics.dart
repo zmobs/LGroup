@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import '../../core/metrics/metric_descriptor.dart';
 import '../../core/metrics/metric_ids.dart';
 import '../../core/metrics/metric_registry.dart';
@@ -6,6 +8,8 @@ import '../../core/vault_state.dart';
 import '../../data/app_config.dart';
 import '../../models/llm_agent.dart';
 import '../../models/llm_config.dart';
+import '../../modules/dashboard/application/attention_delivery.dart';
+import '../../modules/dashboard/application/reminder_service.dart';
 import '../../modules/task/records/task_center_service.dart';
 import '../backup/auto_backup_scheduler.dart';
 import '../chat/account_controller.dart';
@@ -122,6 +126,32 @@ void registerBuiltinMetrics({
       ),
       read: () => MetricBool(backup.hasPendingSlot),
       listenable: backup,
+    ),
+  );
+}
+
+/// 注册提醒待确认数量指标：待确认通知 + 到点未确认 + 条件提醒待确认。
+///
+/// 与托盘角标、侧栏角标保持同一口径；顶部栏计数组只读这一条指标。
+void registerReminderMetrics({
+  MetricRegistry? registry,
+  required DiaryReminderService? reminders,
+  required AttentionDelivery? attention,
+}) {
+  final target = registry ?? MetricRegistry.instance;
+  target.register(
+    MetricRegistration(
+      descriptor: const MetricDescriptor(
+        id: MetricIds.reminderPending,
+        owner: 'reminder',
+        label: '提醒待确认数',
+        description: '待确认通知 + 到点未确认 + 条件提醒待确认的总数',
+        kind: MetricKind.integer,
+      ),
+      read: () => MetricInt(
+        (reminders?.unconfirmedCount ?? 0) + (attention?.pendingCount ?? 0),
+      ),
+      listenable: Listenable.merge(<Listenable?>[reminders, attention]),
     ),
   );
 }

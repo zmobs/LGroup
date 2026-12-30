@@ -2,135 +2,167 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../core/app_colors.dart';
 import '../core/metrics/metric_ids.dart';
 import '../core/metrics/metric_registry.dart';
 import '../core/nav_sections.dart';
-import '../core/status_light.dart';
-import '../modules/dashboard/application/attention_delivery.dart';
-import '../modules/dashboard/application/reminder_service.dart';
-import '../modules/task/records/task_center_service.dart';
+import 'status_light.dart';
 
-/// 顶部栏右侧「内置功能」组：提醒、任务中心两个常驻模块入口。
+/// 顶部栏右上角固定的两个指示分组，每组装载一种指示能力。
 ///
-/// 与 [buildHomeStatusLights] 的只读状态灯分成两组，渲染时由顶部栏用竖线隔开。
-/// 提醒带待确认数量并用告警色强调（守住「有提醒但看不见」的底线），任务中心
-/// 在运行中任务大于 0 时显示加载圈与数量；两者点击都切换到对应分区页面。
-List<Widget> buildHomeModuleEntries({
-  required DiaryReminderService? reminders,
-  required AttentionDelivery? attention,
+/// - [countIndicators]：计数组（提醒、任务中心），图标 + 标签 + 数量徽标；
+/// - [statusIndicators]：状态组（LLM、保险箱、云端），圆点 + 标签表达状态。
+class TopBarIndicatorGroups {
+  const TopBarIndicatorGroups({
+    required this.countIndicators,
+    required this.statusIndicators,
+  });
+
+  final List<TopBarCountIndicator> countIndicators;
+  final List<TopBarStatusIndicator> statusIndicators;
+}
+
+/// 从 [MetricRegistry] 构建顶部栏右上角的两组指示器。
+///
+/// 两组都只做只读订阅：指标由组合根/会话宿主注册，未注册时按中性默认值
+/// 处理；调用方监听 [MetricRegistry] 后重新调用本函数即可刷新。
+TopBarIndicatorGroups buildHomeTopBarIndicators({
+  required Future<void> Function() onRequestUnlock,
+  required VoidCallback onOpenSettings,
+  required VoidCallback onOpenVault,
+  required VoidCallback onOpenChat,
+  required VoidCallback onOpenReminders,
+  required VoidCallback onOpenTasks,
+  MetricRegistry? registry,
+}) {
+  final target = registry ?? MetricRegistry.instance;
+  return TopBarIndicatorGroups(
+    countIndicators: _buildCountIndicators(
+      target,
+      onOpenReminders: onOpenReminders,
+      onOpenTasks: onOpenTasks,
+    ),
+    statusIndicators: _buildStatusIndicators(
+      target,
+      onRequestUnlock: onRequestUnlock,
+      onOpenSettings: onOpenSettings,
+      onOpenVault: onOpenVault,
+      onOpenChat: onOpenChat,
+    ),
+  );
+}
+
+List<TopBarCountIndicator> _buildCountIndicators(
+  MetricRegistry registry, {
   required VoidCallback onOpenReminders,
   required VoidCallback onOpenTasks,
 }) {
   final reminderSection = navSectionFor(NavSectionId.reminders);
   final taskSection = navSectionFor(NavSectionId.tasks);
-  final tasks = TaskCenterService.instance;
+  // 与托盘角标、原侧栏角标同一口径：待确认通知 + 到点未确认 + 条件提醒待确认。
+  final pending = registry.intValue(MetricIds.reminderPending);
+  final running = registry.intValue(MetricIds.taskRunning);
   return [
-    ListenableBuilder(
-      listenable: Listenable.merge(<Listenable?>[reminders, attention]),
-      builder: (context, _) {
-        // 与托盘角标、原侧栏角标同一口径：待确认通知 + 到点未确认 + 条件提醒待确认。
-        final pending =
-            (reminders?.unconfirmedCount ?? 0) + (attention?.pendingCount ?? 0);
-        return TopBarModuleEntry(
-          key: const ValueKey('top-bar-reminders'),
-          icon: pending > 0
-              ? reminderSection.filledIcon
-              : reminderSection.outlinedIcon,
-          label: reminderSection.title,
-          count: pending,
-          highlight: pending > 0,
-          tooltip: pending > 0 ? '$pending 条提醒待确认，点击查看' : '提醒，点击查看',
-          onClick: onOpenReminders,
-        );
-      },
+    TopBarCountIndicator(
+      id: 'reminders',
+      icon: pending > 0
+          ? reminderSection.filledIcon
+          : reminderSection.outlinedIcon,
+      label: reminderSection.title,
+      count: pending,
+      highlight: pending > 0,
+      tooltip: pending > 0 ? '$pending 条提醒待确认，点击查看' : '提醒，点击查看',
+      onClick: onOpenReminders,
     ),
-    ListenableBuilder(
-      listenable: tasks,
-      builder: (context, _) {
-        final running = tasks.runningCount;
-        return TopBarModuleEntry(
-          key: const ValueKey('top-bar-tasks'),
-          icon: taskSection.outlinedIcon,
-          label: taskSection.title,
-          count: running,
-          busy: running > 0,
-          tooltip: running > 0 ? '$running 个任务运行中，点击查看' : '任务中心，点击查看',
-          onClick: onOpenTasks,
-        );
-      },
+    TopBarCountIndicator(
+      id: 'tasks',
+      icon: taskSection.outlinedIcon,
+      label: taskSection.title,
+      count: running,
+      busy: running > 0,
+      tooltip: running > 0 ? '$running 个任务运行中，点击查看' : '任务中心，点击查看',
+      onClick: onOpenTasks,
     ),
   ];
 }
 
-/// 顶部栏右侧的状态灯组：大模型、保险箱、云端。
-///
-/// 指示灯只做只读展示：统一订阅 [MetricRegistry]，不再直连各业务服务。
-/// 指标源由组合根/会话宿主注册；未注册时按中性默认值展示。
-///
-/// 备份状态不再做成顶部指示灯：内容变化时几乎总是「待备份」，常亮黄色反而是
-/// 噪音；备份的入口和状态在侧边栏与备份页里查看。
-List<Widget> buildHomeStatusLights({
+List<TopBarStatusIndicator> _buildStatusIndicators(
+  MetricRegistry registry, {
   required Future<void> Function() onRequestUnlock,
   required VoidCallback onOpenSettings,
   required VoidCallback onOpenVault,
   required VoidCallback onOpenChat,
 }) {
-  final registry = MetricRegistry.instance;
-  return [
-    _buildLlmLight(registry, onOpenSettings),
-    _buildVaultLight(
+  final indicators = <TopBarStatusIndicator>[
+    _buildLlmIndicator(registry, onOpenSettings),
+    _buildVaultIndicator(
       registry,
       onOpenVault: onOpenVault,
       onRequestUnlock: onRequestUnlock,
     ),
-    _buildCloudLight(registry, onOpenChat),
   ];
+  final cloud = _buildCloudIndicator(registry, onOpenChat);
+  if (cloud != null) {
+    indicators.add(cloud);
+  }
+  return indicators;
 }
 
-Widget _buildLlmLight(MetricRegistry registry, VoidCallback onOpenSettings) {
-  return ListenableBuilder(
-    listenable: registry,
-    builder: (context, _) {
-      final ready = registry.boolValue(MetricIds.llmChatConfigured);
-      final locked = registry.boolValue(MetricIds.llmChatKeyLocked);
-      final reviewReady = registry.boolValue(MetricIds.llmReviewConfigured);
-      final reviewText = reviewReady ? '审核已配置' : '审核未配置，写操作全部转人工确认';
-      return StatusLight(
-        label: 'LLM',
-        dotColor: ready ? AppColors.success : AppColors.warning,
-        tooltip: locked
-            ? '聊天理解 Key 已锁定，点击前往智能代理解锁保险箱'
-            : ready
-            ? '聊天理解已配置；$reviewText，点击前往智能代理'
-            : '聊天理解尚未配置（需 API 地址与模型名）；$reviewText，点击前往智能代理',
-        onClick: onOpenSettings,
-      );
-    },
+TopBarStatusIndicator _buildLlmIndicator(
+  MetricRegistry registry,
+  VoidCallback onOpenSettings,
+) {
+  if (registry.read(MetricIds.llmChatConfigured) == null) {
+    return TopBarStatusIndicator(
+      id: 'llm',
+      label: 'LLM',
+      status: TopBarStatus.unknown,
+      tooltip: '聊天理解状态尚未就绪，点击前往智能代理',
+      onClick: onOpenSettings,
+    );
+  }
+  final ready = registry.boolValue(MetricIds.llmChatConfigured);
+  final locked = registry.boolValue(MetricIds.llmChatKeyLocked);
+  final reviewReady = registry.boolValue(MetricIds.llmReviewConfigured);
+  final reviewText = reviewReady ? '审核已配置' : '审核未配置，写操作全部转人工确认';
+  return TopBarStatusIndicator(
+    id: 'llm',
+    label: 'LLM',
+    status: ready && !locked ? TopBarStatus.ok : TopBarStatus.warn,
+    tooltip: locked
+        ? '聊天理解 Key 已锁定，点击前往智能代理解锁保险箱'
+        : ready
+        ? '聊天理解已配置；$reviewText，点击前往智能代理'
+        : '聊天理解尚未配置（需 API 地址与模型名）；$reviewText，点击前往智能代理',
+    onClick: onOpenSettings,
   );
 }
 
-Widget _buildVaultLight(
+TopBarStatusIndicator _buildVaultIndicator(
   MetricRegistry registry, {
   required VoidCallback onOpenVault,
   required Future<void> Function() onRequestUnlock,
 }) {
-  return ListenableBuilder(
-    listenable: registry,
-    builder: (context, _) {
-      final unlocked = registry.boolValue(MetricIds.vaultUnlocked);
-      return StatusLight(
-        label: '保险箱',
-        dotColor: unlocked ? AppColors.success : AppColors.warning,
-        tooltip: unlocked ? '保险箱已解锁，点击查看凭据' : '保险箱未解锁，点击输入主密码',
-        onClick: () {
-          if (unlocked) {
-            onOpenVault();
-          } else {
-            unawaited(onRequestUnlock());
-          }
-        },
-      );
+  if (registry.read(MetricIds.vaultUnlocked) == null) {
+    return TopBarStatusIndicator(
+      id: 'vault',
+      label: '保险箱',
+      status: TopBarStatus.unknown,
+      tooltip: '保险箱状态尚未就绪，点击查看',
+      onClick: onOpenVault,
+    );
+  }
+  final unlocked = registry.boolValue(MetricIds.vaultUnlocked);
+  return TopBarStatusIndicator(
+    id: 'vault',
+    label: '保险箱',
+    status: unlocked ? TopBarStatus.ok : TopBarStatus.warn,
+    tooltip: unlocked ? '保险箱已解锁，点击查看凭据' : '保险箱未解锁，点击输入主密码',
+    onClick: () {
+      if (unlocked) {
+        onOpenVault();
+      } else {
+        unawaited(onRequestUnlock());
+      }
     },
   );
 }
@@ -139,48 +171,42 @@ Widget _buildVaultLight(
 /// （`cloud.connection`：disconnected / connecting / connected / error）。
 ///
 /// 未登录时即使没有连接也不能说成「云端未连接」，否则灯会误导用户去排查网络。
-Widget _buildCloudLight(MetricRegistry registry, VoidCallback onOpenChat) {
-  return ListenableBuilder(
-    listenable: registry,
-    builder: (context, _) {
-      final connectionRegistered =
-          registry.read(MetricIds.cloudConnection) != null;
-      if (!connectionRegistered) {
-        return const SizedBox.shrink();
-      }
-      final signedIn = registry.boolValue(
-        MetricIds.accountSignedIn,
-        fallback: true,
-      );
-      if (!signedIn) {
-        return StatusLight(
-          label: '云端',
-          dotColor: (scheme) => scheme.outline,
-          tooltip: '未登录云端，点击登录后连接',
-          onClick: onOpenChat,
-        );
-      }
-      final connection = registry.stringValue(
-        MetricIds.cloudConnection,
-        fallback: 'disconnected',
-      );
-      final (
-        AppColorFn dotColor,
-        bool busy,
-        String tooltip,
-      ) = switch (connection) {
-        'connected' => (AppColors.success, false, '云端已连接，点击查看聊天室'),
-        'connecting' => (AppColors.warning, true, '正在连接云端…'),
-        'error' => (AppColors.danger, false, '云端连接异常，点击重试连接'),
-        _ => ((scheme) => scheme.outline, false, '已登录云端，尚未连接，点击打开聊天室连接'),
-      };
-      return StatusLight(
-        label: '云端',
-        dotColor: dotColor,
-        busy: busy,
-        tooltip: tooltip,
-        onClick: onOpenChat,
-      );
-    },
+TopBarStatusIndicator? _buildCloudIndicator(
+  MetricRegistry registry,
+  VoidCallback onOpenChat,
+) {
+  if (registry.read(MetricIds.cloudConnection) == null) {
+    return null;
+  }
+  final signedIn = registry.boolValue(
+    MetricIds.accountSignedIn,
+    fallback: true,
+  );
+  if (!signedIn) {
+    return TopBarStatusIndicator(
+      id: 'cloud',
+      label: '云端',
+      status: TopBarStatus.unknown,
+      tooltip: '未登录云端，点击登录后连接',
+      onClick: onOpenChat,
+    );
+  }
+  final connection = registry.stringValue(
+    MetricIds.cloudConnection,
+    fallback: 'disconnected',
+  );
+  final (TopBarStatus status, bool busy, String tooltip) = switch (connection) {
+    'connected' => (TopBarStatus.ok, false, '云端已连接，点击查看聊天室'),
+    'connecting' => (TopBarStatus.warn, true, '正在连接云端…'),
+    'error' => (TopBarStatus.error, false, '云端连接异常，点击重试连接'),
+    _ => (TopBarStatus.unknown, false, '已登录云端，尚未连接，点击打开聊天室连接'),
+  };
+  return TopBarStatusIndicator(
+    id: 'cloud',
+    label: '云端',
+    status: status,
+    busy: busy,
+    tooltip: tooltip,
+    onClick: onOpenChat,
   );
 }

@@ -698,6 +698,7 @@ Future<void> _bootstrap(List<String> args) async {
   attentionDelivery.addListener(syncTrayAttention);
   reminders.addListener(syncTrayAttention);
   syncTrayAttention();
+  registerReminderMetrics(reminders: reminders, attention: attentionDelivery);
 
   final ctl = PrimaryCtlService.instance;
   try {
