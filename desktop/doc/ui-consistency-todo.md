@@ -886,6 +886,8 @@ flutter test test/ui_conventions_gate_test.dart   # 门禁用例，期望全过
     `backup_password_dialog` / `project_alias_dialog` / `remote_url_dialog` /
     `vault_name_dialog` / `text_prompt_dialog` / `library_group_dialog` 7 个表单弹窗，
     新增 `app_form_dialog_test.dart`。
+  - 表单弹窗外壳第二批：迁移 `automation_task_dialog` / `llm_source_dialog` /
+    `project_group_dialogs`（2 个弹窗）/ `diary_topic_edit_dialog`。
   - 原生 Loading 迁移第五批（清零）：剩余 29 个文件各 1 处全部迁移，包括
     `dashboard_page` / `dashboard_metric_card` / `rule_editor_dialog` / `project_card` /
     `projects_header` / `project_banners` / `project_status_badges` / `quick_tools_bar` /

@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import '../core/app_feedback.dart';
 import '../core/app_logger.dart';
 import '../core/design_tokens.dart';
+import 'app_form_dialog.dart';
 import '../models/llm_agent.dart';
 import '../models/llm_provider.dart';
 import '../models/llm_source.dart';
@@ -272,220 +273,205 @@ class _LlmSourceDialogState extends State<LlmSourceDialog> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return AlertDialog(
-      title: Text(widget.initial.name.isEmpty ? '新增代理源' : '编辑代理源'),
-      content: SizedBox(
-        width: 560,
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                '代理源是可复用的接入配置：槽位绑定一个源即可发起请求，'
-                '同一份源可以服务多个槽位。地址需是 OpenAI 兼容接口。',
-                style: TextStyle(
-                  fontSize: AppTextSizes.body,
-                  height: 1.6,
-                  color: scheme.onSurfaceVariant,
-                ),
+    return AppFormDialog(
+      title: widget.initial.name.isEmpty ? '新增代理源' : '编辑代理源',
+      width: 560,
+      confirmLabel: '保存源',
+      busy: _testing,
+      onConfirm: _save,
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '代理源是可复用的接入配置：槽位绑定一个源即可发起请求，'
+              '同一份源可以服务多个槽位。地址需是 OpenAI 兼容接口。',
+              style: TextStyle(
+                fontSize: AppTextSizes.body,
+                height: 1.6,
+                color: scheme.onSurfaceVariant,
               ),
-              const SizedBox(height: 18),
-              TextField(
-                controller: _nameController,
-                decoration: InputDecoration(
-                  labelText: '名称',
-                  hintText: '例如：主力源 / 审核专用（不填按「源 N」展示）',
-                  prefixIcon: const Icon(
-                    Icons.bookmark_border_rounded,
-                    size: 18,
+            ),
+            const SizedBox(height: 18),
+            TextField(
+              controller: _nameController,
+              decoration: InputDecoration(
+                labelText: '名称',
+                hintText: '例如：主力源 / 审核专用（不填按「源 N」展示）',
+                prefixIcon: const Icon(Icons.bookmark_border_rounded, size: 18),
+                suffixIcon: _copyButton(() => _nameController.text, '名称'),
+              ),
+            ),
+            const SizedBox(height: 14),
+            _FieldLabel(label: '供应商'),
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                Expanded(
+                  child: DropdownButtonFormField<String>(
+                    initialValue: _providerId,
+                    decoration: const InputDecoration(
+                      prefixIcon: Icon(Icons.cloud_outlined, size: 18),
+                    ),
+                    items: [
+                      for (final provider
+                          in LlmProviderCatalog.instance.selectableProviders(
+                            includeId: _providerId,
+                          ))
+                        DropdownMenuItem(
+                          value: provider.id,
+                          child: Text(
+                            provider.custom || provider.enabled
+                                ? provider.label
+                                : '${provider.label}（已隐藏）',
+                          ),
+                        ),
+                    ],
+                    onChanged: (value) {
+                      if (value != null) {
+                        _applyProvider(value);
+                      }
+                    },
                   ),
-                  suffixIcon: _copyButton(() => _nameController.text, '名称'),
                 ),
+                _copyButton(() => _provider.label, '供应商'),
+              ],
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _baseUrlController,
+              enabled: _provider.custom,
+              decoration: InputDecoration(
+                labelText: 'API 地址',
+                hintText: 'https://api.example.com/v1',
+                prefixIcon: const Icon(Icons.link_rounded, size: 18),
+                suffixIcon: _copyButton(
+                  () => _baseUrlController.text,
+                  'API 地址',
+                ),
+                helperText: _provider.custom
+                    ? '程序会自动在末尾拼接 /chat/completions'
+                    : '由供应商预设，不可编辑',
               ),
-              const SizedBox(height: 14),
-              _FieldLabel(label: '供应商'),
-              const SizedBox(height: 6),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _apiKeyController,
+              obscureText: _obscureKey,
+              decoration: InputDecoration(
+                labelText: 'API Key',
+                prefixIcon: const Icon(Icons.key_rounded, size: 18),
+                suffixIcon: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _copyButton(() => _apiKeyController.text, 'API Key'),
+                    IconButton(
+                      tooltip: _obscureKey ? '显示明文' : '隐藏明文',
+                      visualDensity: VisualDensity.compact,
+                      icon: Icon(
+                        _obscureKey
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                        size: 18,
+                      ),
+                      onPressed: () =>
+                          setState(() => _obscureKey = !_obscureKey),
+                    ),
+                  ],
+                ),
+                helperText: '保存时由保险箱加密；本地模型可留空',
+              ),
+            ),
+            const SizedBox(height: 14),
+            if (!_customModel)
               Row(
                 children: [
                   Expanded(
                     child: DropdownButtonFormField<String>(
-                      initialValue: _providerId,
+                      initialValue: _modelController.text,
                       decoration: const InputDecoration(
-                        prefixIcon: Icon(Icons.cloud_outlined, size: 18),
+                        labelText: '模型',
+                        prefixIcon: Icon(Icons.memory_rounded, size: 18),
                       ),
                       items: [
-                        for (final provider
-                            in LlmProviderCatalog.instance.selectableProviders(
-                              includeId: _providerId,
-                            ))
+                        for (final item in _provider.models)
                           DropdownMenuItem(
-                            value: provider.id,
-                            child: Text(
-                              provider.custom || provider.enabled
-                                  ? provider.label
-                                  : '${provider.label}（已隐藏）',
-                            ),
+                            value: item.id,
+                            child: Text(item.label),
                           ),
+                        const DropdownMenuItem(
+                          value: _kCustomModelValue,
+                          child: Text('自定义…'),
+                        ),
                       ],
                       onChanged: (value) {
                         if (value != null) {
-                          _applyProvider(value);
+                          _applyModel(value);
                         }
                       },
                     ),
                   ),
-                  _copyButton(() => _provider.label, '供应商'),
+                  _copyButton(() => _modelController.text, '模型名称'),
                 ],
-              ),
-              const SizedBox(height: 14),
+              )
+            else
               TextField(
-                controller: _baseUrlController,
-                enabled: _provider.custom,
+                controller: _modelController,
                 decoration: InputDecoration(
-                  labelText: 'API 地址',
-                  hintText: 'https://api.example.com/v1',
-                  prefixIcon: const Icon(Icons.link_rounded, size: 18),
-                  suffixIcon: _copyButton(
-                    () => _baseUrlController.text,
-                    'API 地址',
-                  ),
-                  helperText: _provider.custom
-                      ? '程序会自动在末尾拼接 /chat/completions'
-                      : '由供应商预设，不可编辑',
+                  labelText: '模型',
+                  prefixIcon: const Icon(Icons.memory_rounded, size: 18),
+                  suffixIcon: _copyButton(() => _modelController.text, '模型名称'),
                 ),
               ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: _apiKeyController,
-                obscureText: _obscureKey,
-                decoration: InputDecoration(
-                  labelText: 'API Key',
-                  prefixIcon: const Icon(Icons.key_rounded, size: 18),
-                  suffixIcon: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _copyButton(() => _apiKeyController.text, 'API Key'),
-                      IconButton(
-                        tooltip: _obscureKey ? '显示明文' : '隐藏明文',
-                        visualDensity: VisualDensity.compact,
-                        icon: Icon(
-                          _obscureKey
-                              ? Icons.visibility_outlined
-                              : Icons.visibility_off_outlined,
-                          size: 18,
-                        ),
-                        onPressed: () =>
-                            setState(() => _obscureKey = !_obscureKey),
-                      ),
-                    ],
-                  ),
-                  helperText: '保存时由保险箱加密；本地模型可留空',
+            if (!_customModel) ...[
+              const SizedBox(height: 6),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: () => _applyModel(_kCustomModelValue),
+                  child: const Text('使用自定义模型'),
                 ),
               ),
-              const SizedBox(height: 14),
-              if (!_customModel)
-                Row(
-                  children: [
-                    Expanded(
-                      child: DropdownButtonFormField<String>(
-                        initialValue: _modelController.text,
-                        decoration: const InputDecoration(
-                          labelText: '模型',
-                          prefixIcon: Icon(Icons.memory_rounded, size: 18),
-                        ),
-                        items: [
-                          for (final item in _provider.models)
-                            DropdownMenuItem(
-                              value: item.id,
-                              child: Text(item.label),
-                            ),
-                          const DropdownMenuItem(
-                            value: _kCustomModelValue,
-                            child: Text('自定义…'),
-                          ),
-                        ],
-                        onChanged: (value) {
-                          if (value != null) {
-                            _applyModel(value);
-                          }
-                        },
-                      ),
-                    ),
-                    _copyButton(() => _modelController.text, '模型名称'),
-                  ],
-                )
-              else
-                TextField(
-                  controller: _modelController,
-                  decoration: InputDecoration(
-                    labelText: '模型',
-                    prefixIcon: const Icon(Icons.memory_rounded, size: 18),
-                    suffixIcon: _copyButton(
-                      () => _modelController.text,
-                      '模型名称',
-                    ),
-                  ),
-                ),
-              if (!_customModel) ...[
-                const SizedBox(height: 6),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                    onPressed: () => _applyModel(_kCustomModelValue),
-                    child: const Text('使用自定义模型'),
-                  ),
-                ),
-              ],
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: _testing
-                        ? null
-                        : () => unawaited(_testConnection()),
-                    icon: _testing
-                        ? const AppLoadingIndicator(strokeWidth: 2)
-                        : const Icon(Icons.network_check_rounded, size: 16),
-                    label: const Text('测试连接'),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      _testMessage ?? '',
-                      style: TextStyle(
-                        fontSize: AppTextSizes.small,
-                        color: _testPassed ? scheme.primary : scheme.error,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
-              if (_error != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  _error!,
-                  style: TextStyle(
-                    fontSize: AppTextSizes.small,
-                    color: scheme.error,
-                  ),
-                ),
-              ],
             ],
-          ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                OutlinedButton.icon(
+                  onPressed: _testing
+                      ? null
+                      : () => unawaited(_testConnection()),
+                  icon: _testing
+                      ? const AppLoadingIndicator(strokeWidth: 2)
+                      : const Icon(Icons.network_check_rounded, size: 16),
+                  label: const Text('测试连接'),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    _testMessage ?? '',
+                    style: TextStyle(
+                      fontSize: AppTextSizes.small,
+                      color: _testPassed ? scheme.primary : scheme.error,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 8),
+              Text(
+                _error!,
+                style: TextStyle(
+                  fontSize: AppTextSizes.small,
+                  color: scheme.error,
+                ),
+              ),
+            ],
+          ],
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: _testing ? null : _save,
-          child: const Text('保存源'),
-        ),
-      ],
     );
   }
 }

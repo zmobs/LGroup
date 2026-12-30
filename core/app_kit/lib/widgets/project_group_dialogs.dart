@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/app_confirm.dart';
 import '../models/project_record.dart';
+import 'app_form_dialog.dart';
 
 /// 选择一个目标分组；返回分组名（空串表示未分组），取消返回 null。
 Future<String?> showMoveToGroupDialog(
@@ -90,62 +91,53 @@ class _MoveToGroupDialogState extends State<_MoveToGroupDialog> {
   @override
   Widget build(BuildContext context) {
     final canCreate = _controller.text.trim().isNotEmpty;
-    return AlertDialog(
-      title: Text('移动「${widget.projectName}」到分组'),
-      content: SizedBox(
-        width: 380,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final group in widget.groups)
-              _GroupOptionTile(
-                label: group,
-                selected: !_creating && _choice == group,
-                onTap: () => setState(() {
-                  _creating = false;
-                  _choice = group;
-                }),
-              ),
+    return AppFormDialog(
+      title: '移动「${widget.projectName}」到分组',
+      width: 380,
+      confirmLabel: '确定',
+      confirmEnabled: !(_creating && !canCreate),
+      onConfirm: _confirm,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final group in widget.groups)
             _GroupOptionTile(
-              label: '未分组',
-              selected: !_creating && _choice.isEmpty,
+              label: group,
+              selected: !_creating && _choice == group,
               onTap: () => setState(() {
                 _creating = false;
-                _choice = kUngroupedProjects;
+                _choice = group;
               }),
             ),
-            _GroupOptionTile(
-              label: '新建分组…',
-              selected: _creating,
-              onTap: () => setState(() => _creating = true),
-            ),
-            if (_creating) ...[
-              const SizedBox(height: 8),
-              TextField(
-                controller: _controller,
-                autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: '分组名',
-                  hintText: '例如：DoStory',
-                ),
-                onChanged: (_) => setState(() {}),
-                onSubmitted: (_) => _confirm(),
+          _GroupOptionTile(
+            label: '未分组',
+            selected: !_creating && _choice.isEmpty,
+            onTap: () => setState(() {
+              _creating = false;
+              _choice = kUngroupedProjects;
+            }),
+          ),
+          _GroupOptionTile(
+            label: '新建分组…',
+            selected: _creating,
+            onTap: () => setState(() => _creating = true),
+          ),
+          if (_creating) ...[
+            const SizedBox(height: 8),
+            TextField(
+              controller: _controller,
+              autofocus: true,
+              decoration: const InputDecoration(
+                labelText: '分组名',
+                hintText: '例如：DoStory',
               ),
-            ],
+              onChanged: (_) => setState(() {}),
+              onSubmitted: (_) => _confirm(),
+            ),
           ],
-        ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: _creating && !canCreate ? null : _confirm,
-          child: const Text('确定'),
-        ),
-      ],
     );
   }
 }
@@ -210,25 +202,18 @@ class _GroupNameDialogState extends State<_GroupNameDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.title),
-      content: TextField(
+    return AppFormDialog(
+      title: widget.title,
+      confirmLabel: '保存',
+      confirmEnabled: _controller.text.trim().isNotEmpty,
+      onConfirm: _confirm,
+      child: TextField(
         controller: _controller,
         autofocus: true,
         decoration: const InputDecoration(labelText: '分组名'),
         onChanged: (_) => setState(() {}),
         onSubmitted: (_) => _confirm(),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: _controller.text.trim().isEmpty ? null : _confirm,
-          child: const Text('保存'),
-        ),
-      ],
     );
   }
 }

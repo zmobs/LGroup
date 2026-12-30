@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/app_feedback.dart';
 import '../core/design_tokens.dart';
+import 'app_form_dialog.dart';
 import '../data/diary_topic_repository.dart';
 import '../data/diary_topic_variables.dart';
 
@@ -131,11 +132,12 @@ class _DiaryTopicEditDialogState extends State<DiaryTopicEditDialog> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return AlertDialog(
-      title: const Text('编辑主题'),
-      contentPadding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-      content: SizedBox(
-        width: 460,
+    return AppFormDialog(
+      title: '编辑主题',
+      width: 460,
+      confirmLabel: '保存',
+      onConfirm: _submit,
+      child: SizedBox(
         height: 440,
         child: SingleChildScrollView(
           child: Column(
@@ -209,13 +211,6 @@ class _DiaryTopicEditDialogState extends State<DiaryTopicEditDialog> {
           ),
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(onPressed: _submit, child: const Text('保存')),
-      ],
     );
   }
 
