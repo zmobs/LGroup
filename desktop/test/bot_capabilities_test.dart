@@ -1270,6 +1270,54 @@ void main() {
     expect(argv, <String>['--connect', '12345678']);
   });
 
+  test('分身任务对话（带 topicId）调用外部应用免确认，无 topicId 仍需本机确认', () async {
+    var starts = 0;
+    final invocation = invocationService(
+      invoker:
+          (
+            executable,
+            arguments, {
+            timeout = const Duration(seconds: 120),
+            workingDirectory,
+          }) async {
+            starts++;
+            return ProcessResult(0, 0, '', '');
+          },
+    );
+    final capabilities = build(
+      settings: await appInvokeEnabled(),
+      appInvocation: invocation,
+    );
+    final args = <String, dynamic>{
+      'app': 'rustdesk',
+      'action': 'rustdesk.connect',
+      'args': <String, dynamic>{'peerId': '12345678'},
+    };
+
+    final inTopic = jsonDecode(
+      await capabilities.executeAction(
+        'app.invoke',
+        args: args,
+        requesterId: 'term_win',
+        taskId: 'tsk_1',
+        topicId: 'tp_1',
+      ),
+    ) as Map;
+    expect(inTopic['ok'], isTrue);
+    expect(starts, 1);
+
+    final outsideTopic = jsonDecode(
+      await capabilities.executeAction(
+        'app.invoke',
+        args: args,
+        requesterId: 'term_win',
+        taskId: 'tsk_2',
+      ),
+    ) as Map;
+    expect(outsideTopic['reason'], 'denied');
+    expect(starts, 1);
+  });
+
   test('app.invoke 未安装是正常失败，不抛异常也不自动安装', () async {
     var starts = 0;
     final invocation = invocationService(

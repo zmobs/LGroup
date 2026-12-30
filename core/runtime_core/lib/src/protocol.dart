@@ -365,6 +365,10 @@ Map<String, dynamic> buildTaskStatusFrame({
   String note = '',
   String phase = '',
   int seq = 0,
+  String authAppId = '',
+  String authAppName = '',
+  String authUrl = '',
+  String authStatus = '',
 }) {
   const allowed = <String>{
     'accepted',
@@ -378,6 +382,7 @@ Map<String, dynamic> buildTaskStatusFrame({
     throw ArgumentError.value(status, 'status', '不支持的任务状态');
   }
   final trimmedPhase = phase.trim();
+  final trimmedAuthUrl = authUrl.trim();
   return <String, dynamic>{
     'type': 'bot_task_status',
     'taskId': taskId,
@@ -385,6 +390,10 @@ Map<String, dynamic> buildTaskStatusFrame({
     if (note.trim().isNotEmpty) 'note': note.trim(),
     if (trimmedPhase.isNotEmpty) 'phase': trimmedPhase,
     if (seq > 0) 'seq': seq,
+    if (authAppId.trim().isNotEmpty) 'authAppId': authAppId.trim(),
+    if (authAppName.trim().isNotEmpty) 'authAppName': authAppName.trim(),
+    if (trimmedAuthUrl.isNotEmpty) 'authUrl': trimmedAuthUrl,
+    if (authStatus.trim().isNotEmpty) 'authStatus': authStatus.trim(),
   };
 }
 

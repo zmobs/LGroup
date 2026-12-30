@@ -2937,6 +2937,10 @@ class ChatSession {
       status: progress.status.isEmpty ? 'running' : progress.status,
       note: progress.note,
       phase: progress.phase,
+      authAppId: progress.authAppId,
+      authAppName: progress.authAppName,
+      authUrl: progress.authUrl,
+      authStatus: progress.authStatus,
     );
   }
 

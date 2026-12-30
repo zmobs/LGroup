@@ -2005,6 +2005,10 @@ class RemoteBotTaskProgress {
     this.phase = '',
     this.seq = 0,
     this.at = 0,
+    this.authAppId = '',
+    this.authAppName = '',
+    this.authUrl = '',
+    this.authStatus = '',
   });
 
   final String taskId;
@@ -2025,6 +2029,14 @@ class RemoteBotTaskProgress {
   /// 阶段序号：客户端按 taskId 丢弃乱序旧帧（与服务端同规则）。
   final int seq;
   final int at;
+
+  /// 远端应用需要浏览器授权登录时随进度帧带回的应用信息与登录链接。
+  final String authAppId;
+  final String authAppName;
+  final String authUrl;
+
+  /// `required` / `authorized` / `failed`；空串表示这条进度与授权无关。
+  final String authStatus;
 
   /// 终态：再等也不会有新的进度了。
   bool get isTerminal =>
@@ -2052,6 +2064,10 @@ class RemoteBotTaskProgress {
     final phase = map['phase'];
     final seq = map['seq'];
     final at = map['at'];
+    final authAppId = map['authAppId'];
+    final authAppName = map['authAppName'];
+    final authUrl = map['authUrl'];
+    final authStatus = map['authStatus'];
     return RemoteBotTaskProgress(
       taskId: taskId,
       botId: botId is String ? botId : '',
@@ -2063,6 +2079,10 @@ class RemoteBotTaskProgress {
       phase: phase is String ? phase : '',
       seq: seq is num ? seq.toInt() : 0,
       at: at is num ? at.toInt() : 0,
+      authAppId: authAppId is String ? authAppId : '',
+      authAppName: authAppName is String ? authAppName : '',
+      authUrl: authUrl is String ? authUrl : '',
+      authStatus: authStatus is String ? authStatus : '',
     );
   }
 }
@@ -2519,6 +2539,10 @@ final class ChatProgressBody extends ChatMessageBody {
     this.status = 'running',
     this.note = '',
     this.phase = '',
+    this.authAppId = '',
+    this.authAppName = '',
+    this.authUrl = '',
+    this.authStatus = '',
     super.text,
   });
 
@@ -2535,6 +2559,14 @@ final class ChatProgressBody extends ChatMessageBody {
   /// §6.3：阶段标签（thinking / tool_call / working / waiting_approval…）。
   /// 空串时按 status 显示短文案。
   final String phase;
+
+  /// 远端应用需要浏览器授权登录时的应用名与登录链接；空串表示无授权提示。
+  final String authAppId;
+  final String authAppName;
+  final String authUrl;
+
+  /// `required` / `authorized` / `failed`；空串表示与授权无关。
+  final String authStatus;
 
   bool get isTerminal =>
       status == 'success' ||

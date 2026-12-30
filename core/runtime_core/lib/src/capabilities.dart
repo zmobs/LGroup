@@ -18,6 +18,22 @@ class CapabilityException implements Exception {
 /// 行式进度回报：`phase` 为归一阶段，`seq` 单调，`note` 为短摘要（≤80 字）。
 typedef AgentPhaseReporter = void Function(String phase, int seq, String note);
 
+/// 执行端需要用户在浏览器打开登录链接时的回调（如 WorkBuddy CLI 未登录）。
+///
+/// 凭证轮询与落盘留在执行端本机；宿主只负责把链接展示/打开给用户。
+typedef AgentAuthRequiredReporter = void Function(
+  String appId,
+  String appName,
+  String loginUrl,
+);
+
+/// 授权结束回调：成功或失败原因，供界面收起/更新授权提示。
+typedef AgentAuthResultReporter = void Function(
+  String appId,
+  bool ok,
+  String message,
+);
+
 /// 能力执行上下文：服务端派发任务时带下来的会话坐标与发起方。
 ///
 /// 字段以纯数据为主：内核不关心确认弹窗怎么弹，宿主按这些字段自己决定
@@ -43,6 +59,8 @@ class AgentCapabilityContext {
     this.workingDirectory = '',
     this.onPhase,
     this.isCanceled,
+    this.onAuthRequired,
+    this.onAuthResult,
   });
 
   final String topicId;
@@ -76,6 +94,12 @@ class AgentCapabilityContext {
 
   /// 取消探针：收到 `bot_task_cancel` 后返回 true，能力应终止在途进程树。
   final bool Function()? isCanceled;
+
+  /// 外部应用未登录需要浏览器授权时回调宿主；远端场景把它转成进度帧。
+  final AgentAuthRequiredReporter? onAuthRequired;
+
+  /// 授权结束回调；失败时 [AgentAuthResultReporter] 的 message 是失败原因。
+  final AgentAuthResultReporter? onAuthResult;
 }
 
 /// 一条能力的「声明 + 执行器」。

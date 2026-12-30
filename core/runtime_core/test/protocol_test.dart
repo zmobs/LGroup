@@ -159,6 +159,21 @@ void main() {
     final plain = buildTaskStatusFrame(taskId: 't', status: 'running');
     expect(plain.containsKey('phase'), isFalse);
     expect(plain.containsKey('seq'), isFalse);
+    // 远端应用授权：登录链接字段只在非空时随进度帧下发。
+    final auth = buildTaskStatusFrame(
+      taskId: 't',
+      status: 'progress',
+      note: '等待 WorkBuddy 授权登录…',
+      authAppId: 'workbuddy',
+      authAppName: 'WorkBuddy',
+      authUrl: 'https://www.workbuddy.cn/login?state=s1',
+      authStatus: 'required',
+    );
+    expect(auth['authAppId'], 'workbuddy');
+    expect(auth['authAppName'], 'WorkBuddy');
+    expect(auth['authUrl'], contains('state=s1'));
+    expect(auth['authStatus'], 'required');
+    expect(plain.containsKey('authUrl'), isFalse);
   });
 
   test('成功终态走 bot_response，带会话 id 时一起回传', () {

@@ -50,6 +50,7 @@ import 'chat_service.dart';
 import 'launch_targets.dart';
 import 'system_power.dart';
 import 'system_url_open.dart';
+import 'workbuddy_auth_service.dart';
 
 /// 远程写操作执行前的本机确认请求。
 ///
@@ -1470,54 +1471,86 @@ class BotCapabilities {
       });
     }
 
-    final confirmer = context.confirmer ?? _writeConfirmer;
-    if (confirmer == null) {
-      return jsonEncode(<String, dynamic>{
-        'ok': false,
-        'reason': 'denied',
-        'message': '本机未启用远程执行确认，已拒绝调用外部应用',
-      });
-    }
-    // 确认卡片只显示参数摘要，不把整段 prompt 原样展示/广播。
-    final paramSummary = invokeArgs.isEmpty
-        ? ''
-        : '（参数：${_shorten(jsonEncode(invokeArgs), maxLength: 160)}）';
-    final confirmed = await confirmer(
-      BotWriteConfirmation(
-        actionLabel: '调用外部应用',
-        actionId: 'app.invoke',
-        target: '${app.name} · ${spec.label}$paramSummary',
-        requesterId: context.requesterId,
-        requesterName: context.requesterName.isEmpty
-            ? context.requesterId
-            : context.requesterName,
-        taskId: context.taskId,
-        botId: context.botId,
-        // 远程应用会话据此做「首次确认 + 本任务限时免确认」。
-        topicId: context.topicId,
-      ),
-    );
-    if (!confirmed) {
-      return jsonEncode(<String, dynamic>{
-        'ok': false,
-        'reason': 'denied',
-        'message': '用户拒绝调用外部应用',
-      });
+    // 分身任务里已经明确选定「分身 + 智能应用」，消息就是与应用的直接对话，
+    // 不再为每次调用外部应用弹确认；大厅/任务群以外的单次调用仍走本机确认。
+    if (context.topicId.trim().isNotEmpty) {
+      AppLogger.instance.info(
+        'RemoteBot',
+        '分身任务对话免确认调用外部应用：${app.id}/${spec.id}（${context.topicId}）',
+      );
+    } else {
+      final confirmer = context.confirmer ?? _writeConfirmer;
+      if (confirmer == null) {
+        return jsonEncode(<String, dynamic>{
+          'ok': false,
+          'reason': 'denied',
+          'message': '本机未启用远程执行确认，已拒绝调用外部应用',
+        });
+      }
+      // 确认卡片只显示参数摘要，不把整段 prompt 原样展示/广播。
+      final paramSummary = invokeArgs.isEmpty
+          ? ''
+          : '（参数：${_shorten(jsonEncode(invokeArgs), maxLength: 160)}）';
+      final confirmed = await confirmer(
+        BotWriteConfirmation(
+          actionLabel: '调用外部应用',
+          actionId: 'app.invoke',
+          target: '${app.name} · ${spec.label}$paramSummary',
+          requesterId: context.requesterId,
+          requesterName: context.requesterName.isEmpty
+              ? context.requesterId
+              : context.requesterName,
+          taskId: context.taskId,
+          botId: context.botId,
+          // 远程应用会话据此做「首次确认 + 本任务限时免确认」。
+          topicId: context.topicId,
+        ),
+      );
+      if (!confirmed) {
+        return jsonEncode(<String, dynamic>{
+          'ok': false,
+          'reason': 'denied',
+          'message': '用户拒绝调用外部应用',
+        });
+      }
     }
 
-    final result = await invocation.invoke(
+    var result = await _invokeAppOnce(
+      invocation,
       app,
       spec,
       invokeArgs,
-      workingDirectory: context.workingDirectory,
-      resumeSessionId: context.sessionId,
-      // 远程应用会话（带 topicId）由服务端保管会话：没有 sessionId 时也要开新会话，
-      // 不能续上「应用页」里按应用记的那条全局会话。
-      sessionScoped: context.topicId.isNotEmpty,
-      // §6.1：流式动作逐行上报 phase；收到取消帧时由 invoker 终止进程树。
-      onPhase: context.onPhase,
-      isCanceled: context.isCanceled,
+      context,
     );
+    // 分身任务里首次遇到 WorkBuddy CLI 未登录：直接走官方外部链接授权流程
+    //（打开浏览器 → 轮询 token → 写入 CLI 认证文件），成功后自动重试本次调用。
+    if (!result.ok &&
+        context.topicId.isNotEmpty &&
+        app.id == 'workbuddy' &&
+        _isWorkBuddyAuthError(result.message)) {
+      AppLogger.instance.info('RemoteBot', 'WorkBuddy CLI 未登录，发起浏览器授权并自动重试任务');
+      final auth = await WorkBuddyAuthService().ensureLoggedIn(force: true);
+      if (auth.ok) {
+        AppLogger.instance.info('RemoteBot', 'WorkBuddy CLI 授权完成，重试调用');
+        result = await _invokeAppOnce(
+          invocation,
+          app,
+          spec,
+          invokeArgs,
+          context,
+        );
+      } else {
+        AppLogger.instance.warn(
+          'RemoteBot',
+          'WorkBuddy CLI 授权失败：${auth.message}',
+        );
+        return jsonEncode(<String, dynamic>{
+          'ok': false,
+          'reason': 'authRequired',
+          'message': auth.message,
+        });
+      }
+    }
     return jsonEncode(<String, dynamic>{
       'ok': result.ok,
       'reason': result.outcome.name,
@@ -1532,6 +1565,36 @@ class BotCapabilities {
       // 面向会话的回复文本（按动作声明的输出格式提取）；提取不到不回传。
       if (result.reply.isNotEmpty) 'reply': result.reply,
     });
+  }
+
+  Future<AppInvokeResult> _invokeAppOnce(
+    AppInvocationService invocation,
+    ManagedApp app,
+    AppInvokeSpec spec,
+    Map<String, dynamic> invokeArgs,
+    _BotActionContext context,
+  ) {
+    return invocation.invoke(
+      app,
+      spec,
+      invokeArgs,
+      workingDirectory: context.workingDirectory,
+      resumeSessionId: context.sessionId,
+      // 远程应用会话（带 topicId）由服务端保管会话：没有 sessionId 时也要开新会话，
+      // 不能续上「应用页」里按应用记的那条全局会话。
+      sessionScoped: context.topicId.isNotEmpty,
+      // §6.1：流式动作逐行上报 phase；收到取消帧时由 invoker 终止进程树。
+      onPhase: context.onPhase,
+      isCanceled: context.isCanceled,
+    );
+  }
+
+  static bool _isWorkBuddyAuthError(String message) {
+    final lower = message.toLowerCase();
+    return message.contains('CLI 未登录') ||
+        lower.contains('authentication required') ||
+        lower.contains('please use /login') ||
+        lower.contains('please log in');
   }
 
   /// 默认对话执行：从已订阅的智能应用里择优，未订阅时返回结构化原因。

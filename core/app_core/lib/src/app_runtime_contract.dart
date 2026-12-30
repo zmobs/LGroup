@@ -238,7 +238,11 @@ const List<AppRuntimeContract> kAppRuntimeContracts = <AppRuntimeContract>[
         environment: <String, String>{
           'CODEBUDDY_FORCE_LITE_WB_BUNDLE': '1',
           'CODEBUDDY_SKIP_GIT_BASH_CHECK': '1',
-          'CODEBUDDY_AUTH_FILE_PATH': '',
+          // 独立 CLI 不复用桌面端加密登录态；由分身任务授权流程把官方登录
+          // 结果写入 LGroup 自己的 CLI 认证文件，`{home}` 启动前展开。
+          'CODEBUDDY_CONFIG_DIR': '{home}/.lgroup/workbuddy-cli',
+          'CODEBUDDY_AUTH_FILE_PATH':
+              '{home}/.lgroup/workbuddy-cli/auth/workbuddy-desktop.info',
         },
         // -y 与 --resume 只能在 owner 设置里打开，由执行端追加，模型不能传参。
         supportsOwnerSkipPermissions: true,

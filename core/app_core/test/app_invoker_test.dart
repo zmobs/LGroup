@@ -448,6 +448,60 @@ void main() {
     expect(invocation.reply, '完成');
   });
 
+  test('动作环境变量里的 {home} 占位符在启动前展开为用户目录', () async {
+    final dir = await Directory.systemTemp.createTemp('app-invoker-home-');
+    addTearDown(() => dir.delete(recursive: true));
+    final script = File('${dir.path}/script.js')..writeAsStringSync('// demo');
+    final value = AppInvokeSpec(
+      id: 'demo.run',
+      label: '执行 Demo 任务',
+      description: '测试 {home} 展开',
+      parameters: <String, dynamic>{
+        'type': 'object',
+        'properties': <String, dynamic>{
+          'instruction': <String, dynamic>{'type': 'string'},
+        },
+        'required': <String>['instruction'],
+      },
+      argvTemplate: const <String>['-p', '{instruction}'],
+      environment: const <String, String>{
+        'CODEBUDDY_AUTH_FILE_PATH':
+            '{home}/.lgroup/workbuddy-cli/auth/workbuddy-desktop.info',
+      },
+      outputFormat: AppInvokeOutputFormat.jsonObject,
+    );
+    final demo = appFor(value);
+    Map<String, String>? seenEnvironment;
+    final testInvoker = AppInvoker(
+      resolver: (app, {configuredPath}) async => script.path,
+      environmentRunner:
+          (
+            executable,
+            arguments, {
+            Duration timeout = const Duration(seconds: 120),
+            String? workingDirectory,
+            Map<String, String>? environment,
+          }) async {
+            seenEnvironment = environment;
+            return result(0, '{"result":"完成"}', '');
+          },
+      loadRuntimeOptions: (appId) async => const AppRuntimeOptions(),
+      saveRuntimeOptions: (appId, options) async {},
+    );
+
+    await testInvoker.invoke(demo, value, <String, dynamic>{
+      'instruction': '任务',
+    });
+
+    final rawHome = Platform.isWindows
+        ? (Platform.environment['USERPROFILE'] ?? Platform.environment['HOME'])
+        : Platform.environment['HOME'];
+    expect(
+      seenEnvironment?['CODEBUDDY_AUTH_FILE_PATH'],
+      '${rawHome!.replaceAll(r'\', '/')}/.lgroup/workbuddy-cli/auth/workbuddy-desktop.info',
+    );
+  });
+
   test('CLI 未登录（退出码 0、stdout 为空、stderr 提示登录）返回明确失败', () async {
     final value = AppInvokeSpec(
       id: 'demo.run',
@@ -768,6 +822,48 @@ void main() {
 
     expect(invocation.outcome, AppInvokeOutcome.failed);
     expect(invocation.message, contains('模型额度不足'));
+  });
+
+  test('WorkBuddy stream-json 错误原因在 errors 数组且未登录时给出可操作提示', () async {
+    final value = AppInvokeSpec(
+      id: 'demo.run',
+      label: '执行 Demo 任务',
+      description: '测试 WorkBuddy 事件流 errors 数组',
+      parameters: <String, dynamic>{
+        'type': 'object',
+        'properties': <String, dynamic>{
+          'instruction': <String, dynamic>{'type': 'string'},
+        },
+        'required': <String>['instruction'],
+      },
+      argvTemplate: const <String>[
+        '-p',
+        '{instruction}',
+        '--output-format',
+        'stream-json',
+      ],
+      outputFormat: AppInvokeOutputFormat.jsonEvents,
+    );
+    final demo = appFor(value);
+    final invocation = await invoker(
+      runner:
+          (
+            exe,
+            args, {
+            Duration timeout = const Duration(seconds: 120),
+            String? workingDirectory,
+          }) async => result(
+            0,
+            '{"type":"result","subtype":"error_during_execution","is_error":true,'
+                '"errors":["Authentication required. Please use /login command to sign in to your account"]}\n',
+            '',
+          ),
+    ).invoke(demo, value, <String, dynamic>{'instruction': '任务'});
+
+    expect(invocation.outcome, AppInvokeOutcome.failed);
+    expect(invocation.message, contains('CLI 未登录'));
+    expect(invocation.message, contains('/login'));
+    expect(invocation.message, isNot(contains('error_during_execution')));
   });
 
   test('取消探针命中时终止进程并返回 canceled', () async {

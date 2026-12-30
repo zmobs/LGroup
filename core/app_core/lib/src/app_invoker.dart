@@ -354,7 +354,7 @@ class AppInvoker {
 
     // 5.1 入口是脚本（如内置 Node CLI）时交给解释器启动，并注入动作声明的
     //     环境变量；原生可执行文件（.exe / .cmd / .bat）仍直接启动。
-    final environment = spec.environment;
+    final environment = _expandEnvironment(spec.environment);
     final interpreter = spec.interpreter.trim();
     var runExecutable = executable;
     var runArgv = argv;
@@ -480,9 +480,14 @@ class AppInvoker {
     if (spec.outputFormat == AppInvokeOutputFormat.jsonEvents) {
       final eventError = _jsonEventsError(rawStdout);
       if (eventError != null) {
+        // 事件流里的未登录同样给明确可操作提示，而不是只暴露 error_during_execution。
+        final message = _authRequiredPattern.hasMatch(eventError)
+            ? '${app.name} CLI 未登录：请先在本机用 CLI 完成一次登录（交互界面输入 /login），'
+                  '登录状态由 CLI 自己保存，之后调用会自动复用'
+            : '${app.name} 执行失败：$eventError';
         return AppInvokeResult(
           outcome: AppInvokeOutcome.failed,
-          message: '${app.name} 执行失败：$eventError',
+          message: message,
           elapsed: DateTime.now().difference(started),
           exitCode: exitCode,
           stdout: stdout,
@@ -667,6 +672,29 @@ class AppInvoker {
     r'activation-log\s+launch',
     caseSensitive: false,
   );
+
+  /// 展开动作声明环境变量里的 `{home}` 占位符，指向当前用户目录（正斜杠）。
+  ///
+  /// 共享能力契约不能写死某个用户的绝对路径；把认证目录放到 `{home}` 下，
+  /// 桌面端与无头分身都能按各自登录用户定位到同一份 CLI 认证文件。
+  static Map<String, String> _expandEnvironment(Map<String, String> env) {
+    if (env.isEmpty || !env.values.any((value) => value.contains('{home}'))) {
+      return env;
+    }
+    final rawHome = Platform.isWindows
+        ? (Platform.environment['USERPROFILE'] ??
+              Platform.environment['HOME'] ??
+              '')
+        : (Platform.environment['HOME'] ?? '');
+    final home = rawHome.replaceAll(r'\', '/');
+    if (home.isEmpty) {
+      return env;
+    }
+    return <String, String>{
+      for (final entry in env.entries)
+        entry.key: entry.value.replaceAll('{home}', home),
+    };
+  }
 
   /// 入口是否需要用解释器启动；原生可执行文件（.exe / .cmd / .bat）直接运行。
   static bool _needsInterpreter(String executable, String interpreter) {
@@ -1034,7 +1062,18 @@ class AppInvoker {
         continue;
       }
       final raw = event['result'] ?? event['error'] ?? event['message'];
-      final text = raw is String ? raw.trim() : '';
+      var text = raw is String ? raw.trim() : '';
+      if (text.isEmpty) {
+        // WorkBuddy stream-json 的 result 失败事件把原因放在 errors 数组里。
+        final errors = event['errors'];
+        if (errors is List) {
+          final parts = <String>[
+            for (final item in errors)
+              if (item is String && item.trim().isNotEmpty) item.trim(),
+          ];
+          text = parts.join('；');
+        }
+      }
       return text.isEmpty ? '执行失败（$subtype）' : text;
     }
     return null;

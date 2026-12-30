@@ -401,11 +401,13 @@ void main() {
     await tester.tap(find.text('分身任务').last);
     await _settle(tester, rounds: 10);
 
-    expect(find.text('新建远程应用会话'), findsOneWidget);
-    // 复杂任务只有一台执行终端，没有多选成员。
+    expect(find.text('新建分身任务'), findsOneWidget);
+    // 复杂任务只有一台执行终端，没有多选成员；也不再让用户选动作与参数。
     expect(find.text('执行终端（一台）'), findsOneWidget);
     expect(find.text('应用'), findsOneWidget);
-    expect(find.text('动作'), findsOneWidget);
+    expect(find.text('动作'), findsNothing);
+    expect(find.text('运行参数'), findsNothing);
+    expect(find.text('可对话'), findsWidgets);
     expect(find.text('参与终端（至少一个）'), findsNothing);
 
     // 没有可绑定项目时不允许创建，提示的是项目缺失而不是终端/应用。
@@ -418,7 +420,7 @@ void main() {
     );
     await tester.tap(find.text('创建'));
     await _settle(tester);
-    expect(find.text('远程应用会话必须选择工程或分组'), findsOneWidget);
+    expect(find.text('分身任务必须选择工程或分组'), findsOneWidget);
     expect(env.server.topicCreateFrames, isEmpty);
     // 对话框留在原地（校验失败），先关掉再收尾，避免挂起的路由动画计时器。
     await tester.tap(find.text('取消'));
@@ -477,9 +479,11 @@ void main() {
     expect(find.text('留空自动按「应用 · 项目」生成'), findsOneWidget);
     expect(find.text('任务名称（可留空）'), findsNothing);
 
-    // 动作显示中文短名，不是 workbuddy.run 这种 id。
+    // 能力卡片展示动作中文名与对话参数，不暴露 workbuddy.run 这种 id。
     expect(find.text('执行 WorkBuddy 任务'), findsOneWidget);
     expect(find.text('workbuddy.run'), findsNothing);
+    expect(find.text('可对话'), findsOneWidget);
+    expect(find.textContaining('instruction'), findsOneWidget);
 
     await tester.tap(find.text('取消'));
     await _settle(tester);
@@ -495,7 +499,7 @@ void main() {
     await _settle(tester, rounds: 10);
 
     // 不再摆一张只剩名称输入框的表单：直接说清卡在哪一层。
-    expect(find.text('现在还不能创建远程应用会话'), findsOneWidget);
+    expect(find.text('现在还不能创建分身任务'), findsOneWidget);
     expect(find.textContaining('还没有分身接入'), findsOneWidget);
     expect(
       find.descendant(
@@ -542,7 +546,7 @@ void main() {
     await tester.tap(find.text('分身任务').last);
     await _settle(tester, rounds: 10);
 
-    expect(find.text('现在还不能创建远程应用会话'), findsOneWidget);
+    expect(find.text('现在还不能创建分身任务'), findsOneWidget);
     expect(
       find.descendant(
         of: find.byType(AlertDialog),
@@ -572,7 +576,7 @@ void main() {
     // 只泵一帧：工程清单要打网络和 Git，不等它弹窗就该已经出现。
     await tester.pump();
 
-    expect(find.text('新建远程应用会话'), findsOneWidget);
+    expect(find.text('新建分身任务'), findsOneWidget);
 
     await tester.tap(find.text('取消'));
     await _settle(tester);
@@ -768,7 +772,7 @@ void main() {
     await tester.tap(find.text('新建任务'));
     await _settle(tester, rounds: 10);
 
-    expect(find.text('新建远程应用会话'), findsOneWidget);
+    expect(find.text('新建分身任务'), findsOneWidget);
     expect(find.text('工作站（本机）'), findsWidgets);
 
     await tester.tap(find.text('取消'));
@@ -828,7 +832,7 @@ void main() {
 
     final dialog = find.byType(AlertDialog);
     expect(
-      find.descendant(of: dialog, matching: find.text('新建远程应用会话')),
+      find.descendant(of: dialog, matching: find.text('新建分身任务')),
       findsOneWidget,
     );
     expect(

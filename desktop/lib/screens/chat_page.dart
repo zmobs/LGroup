@@ -2535,7 +2535,6 @@ class _ChatPageState extends State<ChatPage> {
       if (topic == null) '从上方执行目标选择智能应用与任务，或新建任务',
       if (deviceLabel.isNotEmpty) '目标：$deviceLabel',
       if (appLabel.isNotEmpty) '应用：$appLabel',
-      if (topic != null && topic.actionId.isNotEmpty) '动作：${topic.actionId}',
       if (topic != null && topic.projectId.isNotEmpty) '工程：${topic.projectId}',
     ];
     return Container(
@@ -4623,6 +4622,16 @@ class _ProgressCard extends StatelessWidget {
   final double maxBubbleWidth;
   final void Function(String taskId)? onCancel;
 
+  Future<void> _openAuthUrl(BuildContext context, String url) async {
+    try {
+      await const ShellService().openUrl(url);
+    } catch (error) {
+      if (context.mounted) {
+        context.showAppError('打开授权页面失败：$error');
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -4673,7 +4682,9 @@ class _ProgressCard extends StatelessWidget {
                       ),
                       const SizedBox(width: AppSpacing.xs),
                       Text(
-                        progress.status,
+                        progress.authUrl.isNotEmpty && running
+                            ? '等待授权'
+                            : progress.status,
                         style: TextStyle(
                           fontSize: AppTextSizes.caption,
                           color: tone,
@@ -4735,6 +4746,20 @@ class _ProgressCard extends StatelessWidget {
                           ),
                         ],
                       ],
+                    ),
+                  ],
+                  if (running && progress.authUrl.isNotEmpty) ...[
+                    const SizedBox(height: AppSpacing.xs),
+                    FilledButton.tonalIcon(
+                      key: const ValueKey<String>('progress-auth-open'),
+                      onPressed: () => _openAuthUrl(context, progress.authUrl),
+                      icon: const Icon(Icons.open_in_new_rounded, size: 16),
+                      label: Text(
+                        '打开 ${progress.authAppName.isEmpty ? '应用' : progress.authAppName} 授权页面',
+                      ),
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
                     ),
                   ],
                 ],
