@@ -142,6 +142,10 @@ class SharedRoomInfo {
     this.canDelete = false,
     this.joinPolicy = 'open',
     this.createdAt = 0,
+    this.lastMessage = '',
+    this.lastMessageFrom = '',
+    this.lastMessageAt = 0,
+    this.unread = 0,
   });
 
   final String id;
@@ -152,6 +156,14 @@ class SharedRoomInfo {
   final String joinPolicy;
   final int createdAt;
 
+  /// 最近一条消息正文（目录页预览，空串表示还没有消息）。
+  final String lastMessage;
+  final String lastMessageFrom;
+  final int lastMessageAt;
+
+  /// 未读消息数；进入房间并上报已读后归零。
+  final int unread;
+
   static SharedRoomInfo? tryParse(Object? value) {
     if (value is! Map) {
       return null;
@@ -160,6 +172,27 @@ class SharedRoomInfo {
     final name = value['name'];
     if (id is! String || id.isEmpty || name is! String || name.isEmpty) {
       return null;
+    }
+    final rawLast = value['lastMessage'];
+    var lastMessage = '';
+    var lastMessageFrom = '';
+    var lastMessageAt = 0;
+    if (rawLast is Map) {
+      lastMessage = rawLast['text'] is String ? rawLast['text'] as String : '';
+      lastMessageFrom = rawLast['fromName'] is String
+          ? rawLast['fromName'] as String
+          : '';
+      lastMessageAt = rawLast['createdAt'] is num
+          ? (rawLast['createdAt'] as num).toInt()
+          : 0;
+    } else if (rawLast is String) {
+      lastMessage = rawLast;
+      lastMessageFrom = value['lastMessageFrom'] is String
+          ? value['lastMessageFrom'] as String
+          : '';
+      lastMessageAt = value['lastMessageAt'] is num
+          ? (value['lastMessageAt'] as num).toInt()
+          : 0;
     }
     return SharedRoomInfo(
       id: id,
@@ -173,6 +206,10 @@ class SharedRoomInfo {
       createdAt: value['createdAt'] is num
           ? (value['createdAt'] as num).toInt()
           : 0,
+      lastMessage: lastMessage,
+      lastMessageFrom: lastMessageFrom,
+      lastMessageAt: lastMessageAt,
+      unread: value['unread'] is num ? (value['unread'] as num).toInt() : 0,
     );
   }
 
@@ -184,6 +221,10 @@ class SharedRoomInfo {
     'joined': joined,
     'canDelete': canDelete,
     'createdAt': createdAt,
+    'lastMessage': lastMessage,
+    'lastMessageFrom': lastMessageFrom,
+    'lastMessageAt': lastMessageAt,
+    'unread': unread,
   };
 }
 

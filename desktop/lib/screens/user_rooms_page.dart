@@ -178,6 +178,34 @@ class _UserRoomsPageState extends State<UserRoomsPage> {
     }
   }
 
+  Future<void> _leave(SharedRoomInfo room) async {
+    final confirmed = await showAppConfirm(
+      context,
+      title: '退出聊天室「${room.name}」',
+      message: '退出后将不再收到该聊天室的消息，之后仍可重新加入。',
+      actionLabel: '退出',
+    );
+    if (!confirmed) {
+      return;
+    }
+    try {
+      await widget.controller.leaveRoom(room.id);
+      if (mounted) {
+        context.showAppMessage('已退出聊天室「${room.name}」');
+      }
+    } on AccountException catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'UserRooms',
+        '退出聊天室失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) {
+        context.showAppError(error.message);
+      }
+    }
+  }
+
   Future<void> _createRoom() async {
     final name = await showDialog<String>(
       context: context,
@@ -213,7 +241,10 @@ class _UserRoomsPageState extends State<UserRoomsPage> {
         key: ValueKey<String>('shared-room-${room.id}'),
         room: room,
         connection: widget.controller.sharedRoom,
-        onBack: () => setState(() => _openRoom = null),
+        onBack: () {
+          setState(() => _openRoom = null);
+          unawaited(_refreshRooms());
+        },
         onFatalExit: _handleFatalRoomExit,
       );
     }
@@ -370,6 +401,7 @@ class _UserRoomsPageState extends State<UserRoomsPage> {
                       room: room,
                       onEnter: () => setState(() => _openRoom = room),
                       onJoin: () => _join(room),
+                      onLeave: () => _leave(room),
                       onArchive: () => _archive(room),
                     );
                   },
@@ -385,12 +417,14 @@ class _RoomTile extends StatelessWidget {
     required this.room,
     required this.onEnter,
     required this.onJoin,
+    required this.onLeave,
     required this.onArchive,
   });
 
   final SharedRoomInfo room;
   final VoidCallback onEnter;
   final VoidCallback onJoin;
+  final VoidCallback onLeave;
   final VoidCallback onArchive;
 
   @override
@@ -430,9 +464,44 @@ class _RoomTile extends StatelessWidget {
                     color: scheme.outline,
                   ),
                 ),
+                if (room.joined && room.lastMessage.isNotEmpty) ...<Widget>[
+                  const SizedBox(height: 2),
+                  Text(
+                    room.lastMessageFrom.isEmpty
+                        ? room.lastMessage
+                        : '${room.lastMessageFrom}：${room.lastMessage}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: AppTextSizes.caption,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),
+          if (room.joined && room.unread > 0) ...<Widget>[
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.xs,
+                vertical: 1,
+              ),
+              decoration: BoxDecoration(
+                color: scheme.error,
+                borderRadius: BorderRadius.circular(AppRadii.pill),
+              ),
+              child: Text(
+                room.unread > 99 ? '99+' : '${room.unread}',
+                style: TextStyle(
+                  fontSize: AppTextSizes.caption,
+                  fontWeight: FontWeight.w600,
+                  color: scheme.onError,
+                ),
+              ),
+            ),
+            const SizedBox(width: AppSpacing.xs),
+          ],
           if (room.joined)
             FilledButton(onPressed: onEnter, child: const Text('进入'))
           else
@@ -443,6 +512,13 @@ class _RoomTile extends StatelessWidget {
               tooltip: '归档聊天室',
               onPressed: onArchive,
               icon: const Icon(Icons.archive_outlined, size: 18),
+            ),
+          ] else if (room.joined) ...<Widget>[
+            const SizedBox(width: AppSpacing.xs),
+            IconButton(
+              tooltip: '退出聊天室',
+              onPressed: onLeave,
+              icon: const Icon(Icons.logout_rounded, size: 18),
             ),
           ],
         ],
