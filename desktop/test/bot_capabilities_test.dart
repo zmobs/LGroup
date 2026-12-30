@@ -1446,7 +1446,20 @@ void main() {
   test('默认对话按已订阅智能应用择优执行，无引擎时返回 noDialogEngine', () async {
     final tool = build(
       settings: await appInvokeEnabled(),
-      appInvocation: invocationService(),
+      appInvocation: invocationService(
+        invoker:
+            (
+              executable,
+              arguments, {
+              timeout = const Duration(seconds: 120),
+              workingDirectory,
+            }) async => ProcessResult(
+              0,
+              0,
+              '{"result":"完成","type":"text","text":"完成"}',
+              '',
+            ),
+      ),
       writeConfirmer: (_) async => true,
     ).toolsFor(appInvokeBot(), requesterId: 'term_win').single;
 

@@ -1,9 +1,11 @@
 /// 应用调用输出格式，决定如何从 stdout 里取回复文本与会话 id。
 ///
 /// - [plain]：普通文本输出，不解析会话与回复（默认）。
-/// - [jsonObject]：单个 JSON 对象（WorkBuddy：`result` / `session_id`）。
+/// - [jsonObject]：单个 JSON 对象（`result` / `session_id`）。
 /// - [opencodeEvents]：一行一个 JSON 事件（OpenCode `run --format json`）。
-enum AppInvokeOutputFormat { plain, jsonObject, opencodeEvents }
+/// - [jsonEvents]：一行一个 JSON 事件，Claude Code 风格（WorkBuddy
+///   `--output-format stream-json`：`system/init`、`assistant`、`result`）。
+enum AppInvokeOutputFormat { plain, jsonObject, opencodeEvents, jsonEvents }
 
 /// 一个受管应用对外暴露的受控调用动作。
 ///

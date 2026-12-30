@@ -149,9 +149,11 @@ abstract final class AppCatalog {
     final key = platform ?? platformKey;
     final spec = key == null ? null : app.specFor(key);
     final cliPaths = spec?.cliPaths ?? const <String>[];
-    // 受控调用只接受命令行入口：声明了 cliPaths 时不再回落到 detectPaths，
-    // 否则 GUI 与 CLI 共存的应用（如 WorkBuddy）会拉起桌面端并误报成功。
-    if (forInvoke && cliPaths.isNotEmpty) {
+    // 受控调用只接受命令行入口：声明了 cliPaths 或内置智能体 CLI 时不再回落到
+    // detectPaths，否则 GUI 与 CLI 共存的应用（如 WorkBuddy）会拉起桌面端并误报成功。
+    // 旧目录缓存可能没有 cliPaths，但 bundledAgentPaths 仍在，也要走这条分支。
+    if (forInvoke &&
+        (cliPaths.isNotEmpty || app.bundledAgentPaths.isNotEmpty)) {
       for (final raw in cliPaths) {
         for (final path in _expandDetectCandidates(raw)) {
           final resolved = await _executableAt(path, app.name);

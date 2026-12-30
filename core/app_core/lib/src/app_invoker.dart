@@ -476,6 +476,45 @@ class AppInvoker {
       );
     }
 
+    final reply = spec.captureOutput ? _extractReply(spec, rawStdout) : '';
+    if (spec.outputFormat == AppInvokeOutputFormat.jsonEvents) {
+      final eventError = _jsonEventsError(rawStdout);
+      if (eventError != null) {
+        return AppInvokeResult(
+          outcome: AppInvokeOutcome.failed,
+          message: '${app.name} 执行失败：$eventError',
+          elapsed: DateTime.now().difference(started),
+          exitCode: exitCode,
+          stdout: stdout,
+          stderr: stderr,
+        );
+      }
+    }
+    // 声明了结构化输出（jsonObject / opencodeEvents / jsonEvents）的动作必须拿到可解析的回复；
+    // 空回复或误拉起桌面端启动器（activation-log）时不能按成功返回，否则界面只
+    // 看到「执行完成」却没有内容，轮次还会把无关 JSON 贴回聊天室。
+    if (spec.captureOutput &&
+        spec.outputFormat != AppInvokeOutputFormat.plain &&
+        reply.isEmpty) {
+      final activation =
+          _launcherActivationPattern.hasMatch(rawStdout) ||
+          _launcherActivationPattern.hasMatch(rawStderr);
+      final message = activation
+          ? '${app.name} 调用到了桌面端启动器而不是命令行入口，任务没有真正执行；'
+                '请检查「应用 → 运行选项」里的可执行文件是否指向独立 CLI'
+          : rawStdout.trim().isEmpty
+          ? '${app.name} 没有返回结果（输出为空）'
+          : '${app.name} 没有返回可解析的结果（期望 ${spec.outputFormat.name} 输出）';
+      return AppInvokeResult(
+        outcome: AppInvokeOutcome.failed,
+        message: message,
+        elapsed: DateTime.now().difference(started),
+        exitCode: exitCode,
+        stdout: stdout,
+        stderr: stderr,
+      );
+    }
+
     var nextSessionId = '';
     if (spec.supportsSessionResume && spec.captureOutput) {
       nextSessionId = _extractSessionId(spec, rawStdout);
@@ -492,7 +531,6 @@ class AppInvoker {
         _log('info', '${spec.id} 已记录续接会话 id');
       }
     }
-    final reply = spec.captureOutput ? _extractReply(spec, rawStdout) : '';
 
     _log('info', '${spec.id} 完成：退出码 $exitCode，输出 ${stdout.length} 字');
     return AppInvokeResult(
@@ -570,7 +608,7 @@ class AppInvoker {
       }
       lastPhase = phase;
       lastAt = now;
-      onPhase(phase, ++seq, _noteFromEventLine(line, phase));
+      onPhase(phase, ++seq, _noteFromEventLine(spec, line, phase));
     }
 
     final stdoutDone = process.stdout
@@ -624,6 +662,12 @@ class AppInvoker {
     caseSensitive: false,
   );
 
+  /// 桌面端启动器被误当成 CLI 启动时的激活日志。
+  static final RegExp _launcherActivationPattern = RegExp(
+    r'activation-log\s+launch',
+    caseSensitive: false,
+  );
+
   /// 入口是否需要用解释器启动；原生可执行文件（.exe / .cmd / .bat）直接运行。
   static bool _needsInterpreter(String executable, String interpreter) {
     final lowerInterpreter = interpreter.toLowerCase();
@@ -637,13 +681,20 @@ class AppInvoker {
         lower.endsWith('.com'));
   }
 
-  /// OpenCode `--format json` 的逐行事件 → §4.4 phase。
+  /// OpenCode / WorkBuddy 事件流的逐行事件 → §4.4 phase。
   ///
   /// 非事件格式不猜阶段，返回空串（调用方不发帧）。
   static String _phaseFromEventLine(AppInvokeSpec spec, String line) {
-    if (spec.outputFormat != AppInvokeOutputFormat.opencodeEvents) {
-      return '';
+    if (spec.outputFormat == AppInvokeOutputFormat.opencodeEvents) {
+      return _phaseFromOpencodeEvent(line);
     }
+    if (spec.outputFormat == AppInvokeOutputFormat.jsonEvents) {
+      return _phaseFromJsonEvent(line);
+    }
+    return '';
+  }
+
+  static String _phaseFromOpencodeEvent(String line) {
     try {
       final decoded = jsonDecode(line.trim());
       if (decoded is! Map) {
@@ -661,8 +712,55 @@ class AppInvoker {
     }
   }
 
+  static String _phaseFromJsonEvent(String line) {
+    try {
+      final decoded = jsonDecode(line.trim());
+      if (decoded is! Map) {
+        return '';
+      }
+      switch ('${decoded['type'] ?? ''}') {
+        case 'system':
+          return 'thinking';
+        case 'result':
+          return 'done';
+        case 'assistant':
+          final message = decoded['message'];
+          final content = message is Map ? message['content'] : null;
+          if (content is List) {
+            var hasThinking = false;
+            for (final block in content) {
+              if (block is! Map) {
+                continue;
+              }
+              final type = '${block['type'] ?? ''}';
+              if (type == 'tool_use') {
+                return 'tool_call';
+              }
+              if (type == 'thinking') {
+                hasThinking = true;
+              }
+            }
+            if (hasThinking) {
+              return 'thinking';
+            }
+          }
+          return 'working';
+        case 'user':
+          return 'working';
+        default:
+          return '';
+      }
+    } catch (_) {
+      return '';
+    }
+  }
+
   /// 进度摘要只带事件类型与工具名，不回灌原始输出/文件内容。
-  static String _noteFromEventLine(String line, String phase) {
+  static String _noteFromEventLine(
+    AppInvokeSpec spec,
+    String line,
+    String phase,
+  ) {
     if (phase != 'tool_call') {
       return '';
     }
@@ -673,12 +771,26 @@ class AppInvoker {
       }
       final part = decoded['part'];
       final tool = decoded['tool'];
-      final name = tool is String
+      var name = tool is String
           ? tool
           : part is Map && part['tool'] is String
           ? part['tool'] as String
           : '';
-      final short = '$name'.trim();
+      if (name.trim().isEmpty) {
+        final message = decoded['message'];
+        final content = message is Map ? message['content'] : null;
+        if (content is List) {
+          for (final block in content) {
+            if (block is Map &&
+                '${block['type'] ?? ''}' == 'tool_use' &&
+                block['name'] is String) {
+              name = '${block['name']}';
+              break;
+            }
+          }
+        }
+      }
+      final short = name.trim();
       return short.isEmpty || short.length > 80 ? '' : short;
     } catch (_) {
       return '';
@@ -879,7 +991,8 @@ class AppInvoker {
   /// 非事件格式按单个 JSON 对象解析（旧行为）；[AppInvokeOutputFormat.opencodeEvents]
   /// 按行解析 JSON 事件。会话键同时接受 `sessionID` / `sessionId` / `session_id`。
   static String _extractSessionId(AppInvokeSpec spec, String stdout) {
-    if (spec.outputFormat == AppInvokeOutputFormat.opencodeEvents) {
+    if (spec.outputFormat == AppInvokeOutputFormat.opencodeEvents ||
+        spec.outputFormat == AppInvokeOutputFormat.jsonEvents) {
       for (final event in _decodeLines(stdout)) {
         final found = _sessionIdIn(event);
         if (found.isNotEmpty) {
@@ -888,12 +1001,8 @@ class AppInvoker {
       }
       return '';
     }
-    try {
-      final decoded = jsonDecode(stdout);
-      return _sessionIdIn(decoded);
-    } catch (_) {
-      return '';
-    }
+    final decoded = _decodeJsonObject(stdout);
+    return decoded == null ? '' : _sessionIdIn(decoded);
   }
 
   /// 从动作输出里整理面向会话的回复文本；提取不到返回空串，由调用方回退。
@@ -902,25 +1011,129 @@ class AppInvoker {
       AppInvokeOutputFormat.plain => '',
       AppInvokeOutputFormat.jsonObject => _replyFromJsonObject(stdout),
       AppInvokeOutputFormat.opencodeEvents => _replyFromEvents(stdout),
+      AppInvokeOutputFormat.jsonEvents => _replyFromJsonEvents(stdout),
     };
   }
 
-  static String _replyFromJsonObject(String stdout) {
-    try {
-      final decoded = jsonDecode(stdout);
-      if (decoded is! Map) {
-        return '';
+  /// WorkBuddy `stream-json` 的终态失败事件：`is_error=true` 或 `subtype` 以
+  /// `error` 开头时返回错误文本，供调用方按失败处理而不是当成功回复。
+  static String? _jsonEventsError(String stdout) {
+    for (final event in _decodeLines(stdout)) {
+      if (event is! Map) {
+        continue;
       }
+      final type = '${event['type'] ?? ''}';
+      final subtype = '${event['subtype'] ?? ''}';
+      if (type != 'result' && !subtype.startsWith('error')) {
+        continue;
+      }
+      final isError =
+          event['is_error'] == true ||
+          subtype.toLowerCase().startsWith('error');
+      if (!isError) {
+        continue;
+      }
+      final raw = event['result'] ?? event['error'] ?? event['message'];
+      final text = raw is String ? raw.trim() : '';
+      return text.isEmpty ? '执行失败（$subtype）' : text;
+    }
+    return null;
+  }
+
+  /// WorkBuddy `stream-json` 事件流：优先取最终 `result`，其次取最后一条
+  /// `assistant` 消息的文本内容；`thinking` / `tool_use` 不当作回复。
+  static String _replyFromJsonEvents(String stdout) {
+    var reply = '';
+    for (final event in _decodeLines(stdout)) {
+      if (event is! Map) {
+        continue;
+      }
+      final type = '${event['type'] ?? ''}';
+      if (type == 'assistant') {
+        final message = event['message'];
+        if (message is! Map) {
+          continue;
+        }
+        final content = message['content'];
+        if (content is List) {
+          final parts = <String>[];
+          for (final block in content) {
+            if (block is Map &&
+                '${block['type'] ?? ''}' == 'text' &&
+                block['text'] is String) {
+              final text = '${block['text']}'.trim();
+              if (text.isNotEmpty) {
+                parts.add(text);
+              }
+            }
+          }
+          if (parts.isNotEmpty) {
+            reply = parts.join('\n');
+          }
+        } else if (content is String && content.trim().isNotEmpty) {
+          reply = content.trim();
+        }
+        continue;
+      }
+      // `result` 事件（或兼容旧 `json` 输出）直接给出最终回复时以它为准。
       for (final key in const <String>['result', 'reply', 'text']) {
-        final value = decoded[key];
+        final value = event[key];
         if (value is String && value.trim().isNotEmpty) {
-          return value.trim();
+          reply = value.trim();
+          break;
         }
       }
-    } catch (_) {
-      // 不是合法 JSON：没有可提取的回复。
+    }
+    return reply;
+  }
+
+  static String _replyFromJsonObject(String stdout) {
+    final decoded = _decodeJsonObject(stdout);
+    if (decoded == null) {
+      return '';
+    }
+    for (final key in const <String>['result', 'reply', 'text']) {
+      final value = decoded[key];
+      if (value is String && value.trim().isNotEmpty) {
+        return value.trim();
+      }
     }
     return '';
+  }
+
+  /// 解析单个 JSON 对象输出：先按整段解析，失败再逐行从后往前找。
+  ///
+  /// 某些 CLI（如内置 Node CLI）会在结果前打一行启动/警告日志，整段 `jsonDecode`
+  /// 会失败；只取最后一个 JSON 对象，避免把普通日志误当结果。
+  static Map<String, dynamic>? _decodeJsonObject(String stdout) {
+    try {
+      final decoded = jsonDecode(stdout);
+      if (decoded is Map) {
+        return <String, dynamic>{
+          for (final entry in decoded.entries) '${entry.key}': entry.value,
+        };
+      }
+    } catch (_) {
+      // 整段不是合法 JSON：继续逐行尝试。
+    }
+    final lines = stdout.split(RegExp(r'\r?\n'));
+    for (var index = lines.length - 1; index >= 0; index--) {
+      final trimmed = lines[index].trim();
+      if (trimmed.isEmpty) {
+        continue;
+      }
+      try {
+        final decoded = jsonDecode(trimmed);
+        if (decoded is Map) {
+          return <String, dynamic>{
+            for (final entry in decoded.entries) '${entry.key}': entry.value,
+          };
+        }
+      } catch (_) {
+        // 不是 JSON 行：继续向前找。
+      }
+    }
+    return null;
   }
 
   /// OpenCode `--format json` 的事件流：一行一个 JSON 事件。

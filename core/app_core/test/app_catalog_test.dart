@@ -260,6 +260,42 @@ void main() {
     expect(AppCatalog.isNodeScript(resolved!), isTrue);
   });
 
+  test('旧目录缓存缺 cliPaths 时，内置智能体 CLI 仍优先于 GUI 安装路径', () async {
+    final directory = await Directory.systemTemp.createTemp(
+      'app_core_bundled_stale_',
+    );
+    addTearDown(() async {
+      if (await directory.exists()) {
+        await directory.delete(recursive: true);
+      }
+    });
+    final gui = File(p.join(directory.path, 'WorkBuddy.exe'))
+      ..writeAsStringSync('');
+    final bundled = File(
+      p.join(directory.path, 'versions', '5.13.2', 'cli', 'bin', 'codebuddy'),
+    )..createSync(recursive: true);
+    bundled.writeAsStringSync('#!/usr/bin/env node\n');
+    final app = ManagedApp(
+      id: 'workbuddy',
+      name: 'WorkBuddy',
+      description: 'demo',
+      platforms: <String, AppPlatformSpec>{
+        AppPlatforms.win64: AppPlatformSpec(detectPaths: <String>[gui.path]),
+      },
+      bundledAgentPaths: const <String>[
+        '{appDir}/versions/*/cli/bin/codebuddy',
+      ],
+    );
+
+    final resolved = await AppCatalog.resolveExecutable(
+      app,
+      platform: AppPlatforms.win64,
+      forInvoke: true,
+    );
+
+    expect(resolved, bundled.path);
+  });
+
   test('未声明 launchable 或未安装时 app.open 返回规范失败', () async {
     const app = ManagedApp(
       id: 'demo',

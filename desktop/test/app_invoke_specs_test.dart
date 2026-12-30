@@ -129,6 +129,11 @@ void main() {
       expect(qodercn.supportsProjectDirectory, isTrue);
       expect(qodercn.remoteSession, isTrue);
       expect(workbuddy.remoteSession, isTrue);
+      expect(
+        workbuddy.argvTemplate,
+        containsAll(<String>['--output-format', 'stream-json']),
+      );
+      expect(workbuddy.streaming, isTrue);
       expect(opencode.remoteSession, isTrue);
     });
 

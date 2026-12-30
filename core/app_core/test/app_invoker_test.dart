@@ -483,6 +483,110 @@ void main() {
     expect(invocation.message, contains('/login'));
   });
 
+  test('结构化输出动作误启动桌面端启动器时判失败，不静默成功', () async {
+    final value = AppInvokeSpec(
+      id: 'demo.run',
+      label: '执行 Demo 任务',
+      description: '测试启动器激活日志',
+      parameters: <String, dynamic>{
+        'type': 'object',
+        'properties': <String, dynamic>{
+          'instruction': <String, dynamic>{'type': 'string'},
+        },
+        'required': <String>['instruction'],
+      },
+      argvTemplate: const <String>['-p', '{instruction}'],
+      outputFormat: AppInvokeOutputFormat.jsonObject,
+    );
+    final demo = appFor(value);
+    final invocation = await invoker(
+      runner:
+          (
+            exe,
+            args, {
+            Duration timeout = const Duration(seconds: 120),
+            String? workingDirectory,
+          }) async => result(
+            0,
+            'activation-log launch version=5.13.2 pendingRevision=0\n'
+                'activation-log launch child-started pid=39536\n',
+            '',
+          ),
+    ).invoke(demo, value, <String, dynamic>{'instruction': '任务'});
+
+    expect(invocation.outcome, AppInvokeOutcome.failed);
+    expect(invocation.message, contains('桌面端启动器'));
+    expect(invocation.message, contains('没有真正执行'));
+  });
+
+  test('结构化输出动作退出码 0 但没有可解析结果时判失败', () async {
+    final value = AppInvokeSpec(
+      id: 'demo.run',
+      label: '执行 Demo 任务',
+      description: '测试空回复',
+      parameters: <String, dynamic>{
+        'type': 'object',
+        'properties': <String, dynamic>{
+          'instruction': <String, dynamic>{'type': 'string'},
+        },
+        'required': <String>['instruction'],
+      },
+      argvTemplate: const <String>['-p', '{instruction}'],
+      outputFormat: AppInvokeOutputFormat.jsonObject,
+    );
+    final demo = appFor(value);
+    final invocation = await invoker(
+      runner: (
+        exe,
+        args, {
+        Duration timeout = const Duration(seconds: 120),
+        String? workingDirectory,
+      }) async => result(0, '', ''),
+    ).invoke(demo, value, <String, dynamic>{'instruction': '任务'});
+
+    expect(invocation.outcome, AppInvokeOutcome.failed);
+    expect(invocation.message, contains('没有返回结果'));
+  });
+
+  test('jsonObject 输出前有日志行时，仍能从最后一个 JSON 对象提取结果', () async {
+    final value = AppInvokeSpec(
+      id: 'demo.run',
+      label: '执行 Demo 任务',
+      description: '测试带前缀日志的 JSON 输出',
+      parameters: <String, dynamic>{
+        'type': 'object',
+        'properties': <String, dynamic>{
+          'instruction': <String, dynamic>{'type': 'string'},
+        },
+        'required': <String>['instruction'],
+      },
+      argvTemplate: const <String>['-p', '{instruction}'],
+      supportsSessionResume: true,
+      outputFormat: AppInvokeOutputFormat.jsonObject,
+    );
+    final demo = appFor(value);
+    final invocation =
+        await invoker(
+          runner:
+              (
+                exe,
+                args, {
+                Duration timeout = const Duration(seconds: 120),
+                String? workingDirectory,
+              }) async => result(
+                0,
+                'debug: starting cli\n{"result":"完成","session_id":"sess_log"}\n',
+                '',
+              ),
+        ).invoke(demo, value, <String, dynamic>{
+          'instruction': '任务',
+        }, sessionScoped: true);
+
+    expect(invocation.outcome, AppInvokeOutcome.launched);
+    expect(invocation.reply, '完成');
+    expect(invocation.sessionId, 'sess_log');
+  });
+
   test('streaming 动作逐行提取 phase 并按 seq 单调上报', () async {
     final value = AppInvokeSpec(
       id: 'demo.run',
@@ -549,6 +653,121 @@ void main() {
     expect(phases, <String>['thinking', 'tool_call', 'working', 'done']);
     expect(seqs, <int>[1, 2, 3, 4]);
     expect(notes[1], 'bash');
+  });
+
+  test('WorkBuddy stream-json 逐行解析阶段、会话与最终回复', () async {
+    final value = AppInvokeSpec(
+      id: 'demo.run',
+      label: '执行 Demo 任务',
+      description: '测试 WorkBuddy 事件流',
+      parameters: <String, dynamic>{
+        'type': 'object',
+        'properties': <String, dynamic>{
+          'instruction': <String, dynamic>{'type': 'string'},
+        },
+        'required': <String>['instruction'],
+      },
+      argvTemplate: const <String>[
+        '-p',
+        '{instruction}',
+        '--output-format',
+        'stream-json',
+      ],
+      supportsSessionResume: true,
+      streaming: true,
+      outputFormat: AppInvokeOutputFormat.jsonEvents,
+    );
+    final demo = appFor(value);
+    final stdout = StreamController<List<int>>();
+    final exit = Completer<int>();
+    final phases = <String>[];
+    final notes = <String>[];
+
+    final testInvoker = AppInvoker(
+      resolver: (app, {configuredPath}) async => '/fake/codebuddy',
+      processStarter: (exe, args, {String? workingDirectory}) async =>
+          _FakeProcess(stdout: stdout.stream, exitCode: exit.future),
+      loadRuntimeOptions: (appId) async => const AppRuntimeOptions(),
+      saveRuntimeOptions: (appId, options) async {},
+    );
+
+    final pending = testInvoker.invoke(
+      demo,
+      value,
+      <String, dynamic>{'instruction': '任务'},
+      sessionScoped: true,
+      onPhase: (phase, seq, note) {
+        phases.add(phase);
+        notes.add(note);
+      },
+    );
+
+    stdout.add(
+      utf8.encode(
+        <String>[
+              '{"type":"system","subtype":"init","session_id":"sess_wb"}',
+              '{"type":"assistant","session_id":"sess_wb","message":{"role":"assistant","content":[{"type":"thinking","thinking":"想一下"}]}}',
+              '{"type":"assistant","session_id":"sess_wb","message":{"role":"assistant","content":[{"type":"tool_use","name":"Read","input":{}}]}}',
+              '{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"ok"}]}}',
+              '{"type":"assistant","session_id":"sess_wb","message":{"role":"assistant","content":[{"type":"text","text":"最终回答"}]}}',
+              '{"type":"result","subtype":"success","is_error":false,"result":"最终回答","session_id":"sess_wb"}',
+            ].join('\n') +
+            '\n',
+      ),
+    );
+    await stdout.close();
+    exit.complete(0);
+    final resultValue = await pending;
+
+    expect(resultValue.outcome, AppInvokeOutcome.launched);
+    expect(resultValue.sessionId, 'sess_wb');
+    expect(resultValue.reply, '最终回答');
+    expect(phases, <String>['thinking', 'tool_call', 'working', 'done']);
+    expect(notes, contains('Read'));
+  });
+
+  test('WorkBuddy stream-json 终态为错误事件时判失败，不把错误文本当回复', () async {
+    final value = AppInvokeSpec(
+      id: 'demo.run',
+      label: '执行 Demo 任务',
+      description: '测试 WorkBuddy 事件流错误终态',
+      parameters: <String, dynamic>{
+        'type': 'object',
+        'properties': <String, dynamic>{
+          'instruction': <String, dynamic>{'type': 'string'},
+        },
+        'required': <String>['instruction'],
+      },
+      argvTemplate: const <String>[
+        '-p',
+        '{instruction}',
+        '--output-format',
+        'stream-json',
+      ],
+      supportsSessionResume: true,
+      outputFormat: AppInvokeOutputFormat.jsonEvents,
+    );
+    final demo = appFor(value);
+    final invocation =
+        await invoker(
+          runner:
+              (
+                exe,
+                args, {
+                Duration timeout = const Duration(seconds: 120),
+                String? workingDirectory,
+              }) async => result(
+                0,
+                '{"type":"system","subtype":"init","session_id":"sess_err"}\n'
+                    '{"type":"result","subtype":"error_during_execution","is_error":true,"result":"模型额度不足","session_id":"sess_err"}\n',
+                '',
+              ),
+        ).invoke(demo, value, <String, dynamic>{
+          'instruction': '任务',
+        }, sessionScoped: true);
+
+    expect(invocation.outcome, AppInvokeOutcome.failed);
+    expect(invocation.message, contains('模型额度不足'));
   });
 
   test('取消探针命中时终止进程并返回 canceled', () async {
