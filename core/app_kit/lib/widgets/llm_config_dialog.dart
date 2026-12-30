@@ -8,6 +8,7 @@ import '../models/llm_config.dart';
 import '../models/llm_provider.dart';
 import '../core/app_logger.dart';
 import '../core/design_tokens.dart';
+import 'app_form_dialog.dart';
 import '../services/llm/llm_provider_catalog.dart';
 import '../services/llm/llm_service.dart';
 
@@ -288,203 +289,194 @@ class _LlmConfigDialogState extends State<LlmConfigDialog> {
         ? null
         : _provider.models.first.id;
 
-    return AlertDialog(
-      title: Text('${widget.agent.label}：大模型配置'),
-      content: SizedBox(
-        width: 560,
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                '选择供应商后会自动填入接口地址，并从推荐模型里挑选；'
-                '模型列表只做推荐，也可以手填。',
-                style: TextStyle(
-                  fontSize: AppTextSizes.body,
-                  height: 1.6,
-                  color: scheme.onSurfaceVariant,
+    return AppFormDialog(
+      title: '${widget.agent.label}：大模型配置',
+      width: 560,
+      confirmLabel: '保存',
+      busy: _saving || _testing,
+      onConfirm: _save,
+      secondaryActions: [
+        OutlinedButton(
+          onPressed: _saving || _testing ? null : _testConnection,
+          child: Text(_testing ? '测试中…' : '测试连接'),
+        ),
+      ],
+      child: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '选择供应商后会自动填入接口地址，并从推荐模型里挑选；'
+              '模型列表只做推荐，也可以手填。',
+              style: TextStyle(
+                fontSize: AppTextSizes.body,
+                height: 1.6,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 18),
+            _FieldLabel(label: '供应商'),
+            const SizedBox(height: 6),
+            InputDecorator(
+              decoration: const InputDecoration(
+                prefixIcon: Icon(Icons.cloud_outlined, size: 18),
+              ),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<String>(
+                  isExpanded: true,
+                  value: _providerId,
+                  items: <DropdownMenuItem<String>>[
+                    for (final provider
+                        in LlmProviderCatalog.instance.selectableProviders(
+                          includeId: _providerId,
+                        ))
+                      DropdownMenuItem<String>(
+                        value: provider.id,
+                        child: Text(
+                          provider.custom || provider.enabled
+                              ? provider.label
+                              : '${provider.label}（已隐藏）',
+                        ),
+                      ),
+                  ],
+                  onChanged: _saving || _testing
+                      ? null
+                      : (value) {
+                          if (value != null) {
+                            _applyProvider(value);
+                          }
+                        },
                 ),
               ),
-              const SizedBox(height: 18),
-              _FieldLabel(label: '供应商'),
+            ),
+            if (_provider.custom) ...[
+              const SizedBox(height: 14),
+              _FieldLabel(label: 'API 地址'),
               const SizedBox(height: 6),
+              TextField(
+                controller: _baseUrlController,
+                enabled: !_saving && !_testing,
+                style: const TextStyle(fontSize: AppTextSizes.bodyLarge),
+                decoration: const InputDecoration(
+                  hintText: 'https://api.example.com/v1',
+                  prefixIcon: Icon(Icons.link_rounded, size: 18),
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+            _FieldLabel(label: 'API 密钥（可选）'),
+            const SizedBox(height: 6),
+            TextField(
+              controller: _apiKeyController,
+              enabled: !_saving && !_testing,
+              obscureText: _obscureKey,
+              enableSuggestions: false,
+              autocorrect: false,
+              style: const TextStyle(fontSize: AppTextSizes.bodyLarge),
+              decoration: InputDecoration(
+                hintText: '本地模型可以不填写',
+                prefixIcon: const Icon(Icons.key_outlined, size: 18),
+                suffixIcon: IconButton(
+                  tooltip: _obscureKey ? '显示密钥' : '隐藏密钥',
+                  onPressed: () {
+                    setState(() => _obscureKey = !_obscureKey);
+                  },
+                  icon: Icon(
+                    _obscureKey
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                    size: 18,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            _FieldLabel(label: '模型'),
+            const SizedBox(height: 6),
+            if (_provider.models.isNotEmpty && !_customModel)
               InputDecorator(
                 decoration: const InputDecoration(
-                  prefixIcon: Icon(Icons.cloud_outlined, size: 18),
+                  prefixIcon: Icon(Icons.memory_rounded, size: 18),
                 ),
                 child: DropdownButtonHideUnderline(
                   child: DropdownButton<String>(
                     isExpanded: true,
-                    value: _providerId,
+                    value: selectedModel,
                     items: <DropdownMenuItem<String>>[
-                      for (final provider
-                          in LlmProviderCatalog.instance.selectableProviders(
-                            includeId: _providerId,
-                          ))
+                      for (final item in _provider.models)
                         DropdownMenuItem<String>(
-                          value: provider.id,
-                          child: Text(
-                            provider.custom || provider.enabled
-                                ? provider.label
-                                : '${provider.label}（已隐藏）',
-                          ),
+                          value: item.id,
+                          child: Text(item.label),
                         ),
+                      const DropdownMenuItem<String>(
+                        value: _kCustomModelValue,
+                        child: Text('自定义…'),
+                      ),
                     ],
                     onChanged: _saving || _testing
                         ? null
                         : (value) {
                             if (value != null) {
-                              _applyProvider(value);
+                              _applyModel(value);
                             }
                           },
                   ),
                 ),
-              ),
-              if (_provider.custom) ...[
-                const SizedBox(height: 14),
-                _FieldLabel(label: 'API 地址'),
-                const SizedBox(height: 6),
-                TextField(
-                  controller: _baseUrlController,
-                  enabled: !_saving && !_testing,
-                  style: const TextStyle(fontSize: AppTextSizes.bodyLarge),
-                  decoration: const InputDecoration(
-                    hintText: 'https://api.example.com/v1',
-                    prefixIcon: Icon(Icons.link_rounded, size: 18),
-                  ),
-                ),
-              ],
-              const SizedBox(height: 14),
-              _FieldLabel(label: 'API 密钥（可选）'),
-              const SizedBox(height: 6),
+              )
+            else
               TextField(
-                controller: _apiKeyController,
+                controller: _modelController,
                 enabled: !_saving && !_testing,
-                obscureText: _obscureKey,
-                enableSuggestions: false,
-                autocorrect: false,
                 style: const TextStyle(fontSize: AppTextSizes.bodyLarge),
-                decoration: InputDecoration(
-                  hintText: '本地模型可以不填写',
-                  prefixIcon: const Icon(Icons.key_outlined, size: 18),
-                  suffixIcon: IconButton(
-                    tooltip: _obscureKey ? '显示密钥' : '隐藏密钥',
-                    onPressed: () {
-                      setState(() => _obscureKey = !_obscureKey);
-                    },
-                    icon: Icon(
-                      _obscureKey
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
-                      size: 18,
-                    ),
-                  ),
+                decoration: const InputDecoration(
+                  hintText: '例如 gpt-4o-mini、deepseek-chat',
+                  prefixIcon: Icon(Icons.memory_rounded, size: 18),
                 ),
               ),
+            if (_provider.models.isNotEmpty && _customModel)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(
+                  onPressed: _saving || _testing
+                      ? null
+                      : () => _applyModel(_provider.models.first.id),
+                  child: const Text('从推荐列表选择'),
+                ),
+              ),
+            if (_error != null) ...[
               const SizedBox(height: 14),
-              _FieldLabel(label: '模型'),
-              const SizedBox(height: 6),
-              if (_provider.models.isNotEmpty && !_customModel)
-                InputDecorator(
-                  decoration: const InputDecoration(
-                    prefixIcon: Icon(Icons.memory_rounded, size: 18),
-                  ),
-                  child: DropdownButtonHideUnderline(
-                    child: DropdownButton<String>(
-                      isExpanded: true,
-                      value: selectedModel,
-                      items: <DropdownMenuItem<String>>[
-                        for (final item in _provider.models)
-                          DropdownMenuItem<String>(
-                            value: item.id,
-                            child: Text(item.label),
-                          ),
-                        const DropdownMenuItem<String>(
-                          value: _kCustomModelValue,
-                          child: Text('自定义…'),
-                        ),
-                      ],
-                      onChanged: _saving || _testing
-                          ? null
-                          : (value) {
-                              if (value != null) {
-                                _applyModel(value);
-                              }
-                            },
-                    ),
-                  ),
-                )
-              else
-                TextField(
-                  controller: _modelController,
-                  enabled: !_saving && !_testing,
-                  style: const TextStyle(fontSize: AppTextSizes.bodyLarge),
-                  decoration: const InputDecoration(
-                    hintText: '例如 gpt-4o-mini、deepseek-chat',
-                    prefixIcon: Icon(Icons.memory_rounded, size: 18),
-                  ),
-                ),
-              if (_provider.models.isNotEmpty && _customModel)
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton(
-                    onPressed: _saving || _testing
-                        ? null
-                        : () => _applyModel(_provider.models.first.id),
-                    child: const Text('从推荐列表选择'),
-                  ),
-                ),
-              if (_error != null) ...[
-                const SizedBox(height: 14),
-                Text(
-                  _error!,
-                  style: TextStyle(
-                    fontSize: AppTextSizes.body,
-                    color: scheme.error,
-                  ),
-                ),
-              ],
-              if (_testMessage != null) ...[
-                const SizedBox(height: 14),
-                Text(
-                  _testMessage!,
-                  style: TextStyle(
-                    fontSize: AppTextSizes.body,
-                    color: _testPassed ? scheme.primary : scheme.error,
-                  ),
-                ),
-              ],
-              const SizedBox(height: 16),
               Text(
-                '这份配置只给「${widget.agent.label}」使用，另一个 agent 可以配不同的模型。'
-                'API 密钥保存在本机配置文件中，不会随备份上传。',
+                _error!,
                 style: TextStyle(
-                  fontSize: AppTextSizes.small,
-                  height: 1.55,
-                  color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
+                  fontSize: AppTextSizes.body,
+                  color: scheme.error,
                 ),
               ),
             ],
-          ),
+            if (_testMessage != null) ...[
+              const SizedBox(height: 14),
+              Text(
+                _testMessage!,
+                style: TextStyle(
+                  fontSize: AppTextSizes.body,
+                  color: _testPassed ? scheme.primary : scheme.error,
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+            Text(
+              '这份配置只给「${widget.agent.label}」使用，另一个 agent 可以配不同的模型。'
+              'API 密钥保存在本机配置文件中，不会随备份上传。',
+              style: TextStyle(
+                fontSize: AppTextSizes.small,
+                height: 1.55,
+                color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
+              ),
+            ),
+          ],
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: _saving || _testing
-              ? null
-              : () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        OutlinedButton(
-          onPressed: _saving || _testing ? null : _testConnection,
-          child: Text(_testing ? '测试中…' : '测试连接'),
-        ),
-        FilledButton(
-          onPressed: _saving || _testing ? null : _save,
-          child: Text(_saving ? '保存中…' : '保存'),
-        ),
-      ],
     );
   }
 }

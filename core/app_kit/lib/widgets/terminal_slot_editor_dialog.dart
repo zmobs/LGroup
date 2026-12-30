@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/agent_platforms.dart';
 import '../core/app_text_styles.dart';
+import 'app_form_dialog.dart';
 import '../core/design_tokens.dart';
 import '../core/satellite_implementations.dart';
 
@@ -225,70 +226,60 @@ class _TerminalSlotEditorDialogState extends State<TerminalSlotEditorDialog> {
     // 主终端实例固定全能，只让改名字：其余字段一律沿用原值。
     if (widget.nameOnly) {
       final initial = widget.initial!;
-      return AlertDialog(
-        title: const Text('修改我的终端名称'),
-        content: SizedBox(
-          width: 420,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              TextField(
-                controller: _label,
-                autofocus: true,
-                maxLength: 32,
-                onChanged: (_) {
-                  if (_labelError != null) {
-                    setState(() => _labelError = null);
-                  }
-                },
-                decoration: InputDecoration(
-                  labelText: '名称',
-                  helperText: '同时作为机器人名和聊天通道名',
-                  errorText: _labelError,
-                  border: const OutlineInputBorder(),
-                  isDense: true,
-                ),
+      return AppFormDialog(
+        title: '修改我的终端名称',
+        width: 420,
+        confirmLabel: '保存',
+        onConfirm: () {
+          final label = _label.text.trim();
+          if (label.isEmpty) {
+            setState(() => _labelError = '请填写终端名称');
+            return;
+          }
+          Navigator.of(context).pop(
+            TerminalSlotFormResult(
+              label: label,
+              platform: initial.platform,
+              implId: initial.implId,
+              arch: initial.arch,
+              chatEnabled: initial.chatEnabled,
+              approvalMode: initial.approvalMode,
+              allowWriteAuto: initial.allowWriteAuto,
+              allowMediumAuto: initial.allowMediumAuto,
+            ),
+          );
+        },
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            TextField(
+              controller: _label,
+              autofocus: true,
+              maxLength: 32,
+              onChanged: (_) {
+                if (_labelError != null) {
+                  setState(() => _labelError = null);
+                }
+              },
+              decoration: InputDecoration(
+                labelText: '名称',
+                helperText: '同时作为机器人名和聊天通道名',
+                errorText: _labelError,
+                border: const OutlineInputBorder(),
+                isDense: true,
               ),
-              const SizedBox(height: AppSpacing.sm),
-              Text(
-                '主终端固定为全能：能力全开、不排队、不弹确认卡，这里只能改名字。',
-                style: TextStyle(
-                  fontSize: AppTextSizes.small,
-                  color: scheme.onSurfaceVariant,
-                ),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            Text(
+              '主终端固定为全能：能力全开、不排队、不弹确认卡，这里只能改名字。',
+              style: TextStyle(
+                fontSize: AppTextSizes.small,
+                color: scheme.onSurfaceVariant,
               ),
-            ],
-          ),
+            ),
+          ],
         ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final label = _label.text.trim();
-              if (label.isEmpty) {
-                setState(() => _labelError = '请填写终端名称');
-                return;
-              }
-              Navigator.of(context).pop(
-                TerminalSlotFormResult(
-                  label: label,
-                  platform: initial.platform,
-                  implId: initial.implId,
-                  arch: initial.arch,
-                  chatEnabled: initial.chatEnabled,
-                  approvalMode: initial.approvalMode,
-                  allowWriteAuto: initial.allowWriteAuto,
-                  allowMediumAuto: initial.allowMediumAuto,
-                ),
-              );
-            },
-            child: const Text('保存'),
-          ),
-        ],
       );
     }
     final impl = _impl;
@@ -299,308 +290,295 @@ class _TerminalSlotEditorDialogState extends State<TerminalSlotEditorDialog> {
     final uiArtifactHint = _uiArtifactHint(impl);
     final platformSupported =
         impl != null && (_platform.isEmpty || impl.supports(_platform));
-    return AlertDialog(
-      title: Text(widget.initial == null ? '新增分身实例' : '编辑分身实例'),
-      content: SizedBox(
-        width: 460,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              TextField(
-                controller: _label,
-                onChanged: (_) {
-                  if (_labelError != null) {
-                    setState(() => _labelError = null);
-                  }
-                },
-                decoration: InputDecoration(
-                  labelText: '名称',
-                  hintText: '例如：Mac mini',
-                  errorText: _labelError,
-                  border: const OutlineInputBorder(),
-                  isDense: true,
-                  helperText: '同时作为机器人名和聊天通道名',
-                ),
-                autofocus: true,
+    return AppFormDialog(
+      title: widget.initial == null ? '新增分身实例' : '编辑分身实例',
+      width: 460,
+      confirmLabel: '保存',
+      onConfirm: () {
+        final label = _label.text.trim();
+        if (label.isEmpty) {
+          setState(() => _labelError = '请填写分身名称');
+          return;
+        }
+        if (impl == null) {
+          setState(() => _formError = '该分身实现未注册，不能创建实例');
+          return;
+        }
+        final keepExistingPlatform =
+            widget.initial != null && widget.initial!.platform == _platform;
+        if (_platform.isEmpty ||
+            (!impl.supports(_platform) && !keepExistingPlatform)) {
+          setState(() => _formError = '该实现不支持所选平台，请重新选择');
+          return;
+        }
+        if (_arch.isNotEmpty && !impl.archesFor(_platform).contains(_arch)) {
+          setState(() => _formError = '该实现不支持所选架构，请重新选择');
+          return;
+        }
+        Navigator.of(context).pop(
+          TerminalSlotFormResult(
+            label: label,
+            platform: _platform,
+            implId: impl.id,
+            arch: _arch,
+            chatEnabled: _chatEnabled,
+            approvalMode: _approvalMode,
+            allowWriteAuto: _approvalMode == 'auto' && _allowWriteAuto,
+            allowMediumAuto:
+                _approvalMode == 'auto' && _allowWriteAuto && _allowMediumAuto,
+          ),
+        );
+      },
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            TextField(
+              controller: _label,
+              onChanged: (_) {
+                if (_labelError != null) {
+                  setState(() => _labelError = null);
+                }
+              },
+              decoration: InputDecoration(
+                labelText: '名称',
+                hintText: '例如：Mac mini',
+                errorText: _labelError,
+                border: const OutlineInputBorder(),
+                isDense: true,
+                helperText: '同时作为机器人名和聊天通道名',
               ),
-              const SizedBox(height: AppSpacing.md),
-              DropdownButtonFormField<String>(
-                initialValue: _implId,
-                decoration: const InputDecoration(
-                  labelText: '分身实现',
-                  border: OutlineInputBorder(),
-                  isDense: true,
-                ),
-                items: <DropdownMenuItem<String>>[
-                  for (final implementation in widget.implementations)
-                    DropdownMenuItem<String>(
-                      value: implementation.id,
-                      child: Text(
-                        implementation.isBuiltin
-                            ? implementation.name
-                            : '${implementation.name}（自注册）',
-                      ),
+              autofocus: true,
+            ),
+            const SizedBox(height: AppSpacing.md),
+            DropdownButtonFormField<String>(
+              initialValue: _implId,
+              decoration: const InputDecoration(
+                labelText: '分身实现',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+              items: <DropdownMenuItem<String>>[
+                for (final implementation in widget.implementations)
+                  DropdownMenuItem<String>(
+                    value: implementation.id,
+                    child: Text(
+                      implementation.isBuiltin
+                          ? implementation.name
+                          : '${implementation.name}（自注册）',
                     ),
-                  if (impl == null)
-                    DropdownMenuItem<String>(
-                      value: _implId,
-                      enabled: false,
-                      child: Text('未知实现（$_implId）'),
-                    ),
-                ],
-                // 实现在新建时选定，编辑时不可更改：换实现等于换运行时。
-                onChanged: widget.initial == null
-                    ? (value) {
-                        if (value == null || value == _implId) {
-                          return;
-                        }
-                        final next = satelliteImplementationById(value);
-                        setState(() {
-                          _implId = value;
-                          _arch = '';
-                          if (next != null && !next.supports(_platform)) {
-                            _platform = _defaultPlatformOf(next);
-                          }
-                        });
+                  ),
+                if (impl == null)
+                  DropdownMenuItem<String>(
+                    value: _implId,
+                    enabled: false,
+                    child: Text('未知实现（$_implId）'),
+                  ),
+              ],
+              // 实现在新建时选定，编辑时不可更改：换实现等于换运行时。
+              onChanged: widget.initial == null
+                  ? (value) {
+                      if (value == null || value == _implId) {
+                        return;
                       }
-                    : null,
+                      final next = satelliteImplementationById(value);
+                      setState(() {
+                        _implId = value;
+                        _arch = '';
+                        if (next != null && !next.supports(_platform)) {
+                          _platform = _defaultPlatformOf(next);
+                        }
+                      });
+                    }
+                  : null,
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.xs),
+              child: Text(
+                widget.initial == null
+                    ? '实现是分身的分发标准件，决定可选的平台与架构；保存后不可更改。'
+                    : '实现已固定；如需更换，请删除后重建实例。',
+                style: TextStyle(
+                  fontSize: AppTextSizes.small,
+                  color: scheme.onSurfaceVariant,
+                ),
               ),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            DropdownButtonFormField<String>(
+              initialValue: _platform.isEmpty ? '' : _platform,
+              decoration: const InputDecoration(
+                labelText: '平台',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+              items: <DropdownMenuItem<String>>[
+                // 0008 之前的存量实例平台可能为空：允许查看，不允许新建。
+                if (_platform.isEmpty)
+                  const DropdownMenuItem<String>(
+                    value: '',
+                    enabled: false,
+                    child: Text('未指定（旧实例）'),
+                  ),
+                for (final platform in platformOptions)
+                  DropdownMenuItem<String>(
+                    value: platform.id,
+                    child: Text(platform.label),
+                  ),
+              ],
+              onChanged: _canChangePlatform
+                  ? (value) {
+                      if (value == null || value == _platform) {
+                        return;
+                      }
+                      setState(() {
+                        _platform = value;
+                        final arches =
+                            impl?.archesFor(value) ?? const <String>[];
+                        if (_arch.isNotEmpty && !arches.contains(_arch)) {
+                          _arch = '';
+                        }
+                      });
+                    }
+                  : null,
+            ),
+            if (platformHint.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: AppSpacing.xs),
                 child: Text(
-                  widget.initial == null
-                      ? '实现是分身的分发标准件，决定可选的平台与架构；保存后不可更改。'
-                      : '实现已固定；如需更换，请删除后重建实例。',
+                  platformHint,
+                  style: TextStyle(
+                    fontSize: AppTextSizes.small,
+                    color: platformSupported
+                        ? scheme.onSurfaceVariant
+                        : scheme.error,
+                  ),
+                ),
+              ),
+            if (uiArtifactHint.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.xs),
+                child: Text(
+                  uiArtifactHint,
                   style: TextStyle(
                     fontSize: AppTextSizes.small,
                     color: scheme.onSurfaceVariant,
                   ),
                 ),
               ),
+            if (showArchField) ...<Widget>[
               const SizedBox(height: AppSpacing.md),
               DropdownButtonFormField<String>(
-                initialValue: _platform.isEmpty ? '' : _platform,
+                initialValue: _arch,
                 decoration: const InputDecoration(
-                  labelText: '平台',
+                  labelText: '架构',
                   border: OutlineInputBorder(),
                   isDense: true,
                 ),
                 items: <DropdownMenuItem<String>>[
-                  // 0008 之前的存量实例平台可能为空：允许查看，不允许新建。
-                  if (_platform.isEmpty)
-                    const DropdownMenuItem<String>(
-                      value: '',
-                      enabled: false,
-                      child: Text('未指定（旧实例）'),
-                    ),
-                  for (final platform in platformOptions)
+                  const DropdownMenuItem<String>(
+                    value: '',
+                    child: Text('自动（安装机自检）'),
+                  ),
+                  for (final arch in archOptions)
                     DropdownMenuItem<String>(
-                      value: platform.id,
-                      child: Text(platform.label),
+                      value: arch,
+                      child: Text(satelliteArchLabel(arch)),
                     ),
                 ],
-                onChanged: _canChangePlatform
-                    ? (value) {
-                        if (value == null || value == _platform) {
-                          return;
-                        }
-                        setState(() {
-                          _platform = value;
-                          final arches =
-                              impl?.archesFor(value) ?? const <String>[];
-                          if (_arch.isNotEmpty && !arches.contains(_arch)) {
-                            _arch = '';
-                          }
-                        });
-                      }
-                    : null,
+                onChanged: (value) => setState(() => _arch = value ?? ''),
               ),
-              if (platformHint.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: AppSpacing.xs),
-                  child: Text(
-                    platformHint,
-                    style: TextStyle(
-                      fontSize: AppTextSizes.small,
-                      color: platformSupported
-                          ? scheme.onSurfaceVariant
-                          : scheme.error,
-                    ),
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.xs),
+                child: Text(
+                  '自动时由安装机上报的架构决定下载哪一份产物；'
+                  '为别的机器准备安装包时可手动指定。',
+                  style: TextStyle(
+                    fontSize: AppTextSizes.small,
+                    color: scheme.onSurfaceVariant,
                   ),
                 ),
-              if (uiArtifactHint.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: AppSpacing.xs),
-                  child: Text(
-                    uiArtifactHint,
-                    style: TextStyle(
-                      fontSize: AppTextSizes.small,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
+              ),
+            ],
+            if (_formError != null)
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.xs),
+                child: Text(
+                  _formError!,
+                  style: AppTextStyles.small(scheme)
+                      .copyWith(color: scheme.error),
                 ),
-              if (showArchField) ...<Widget>[
-                const SizedBox(height: AppSpacing.md),
-                DropdownButtonFormField<String>(
-                  initialValue: _arch,
-                  decoration: const InputDecoration(
-                    labelText: '架构',
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                  items: <DropdownMenuItem<String>>[
-                    const DropdownMenuItem<String>(
-                      value: '',
-                      child: Text('自动（安装机自检）'),
-                    ),
-                    for (final arch in archOptions)
-                      DropdownMenuItem<String>(
-                        value: arch,
-                        child: Text(satelliteArchLabel(arch)),
-                      ),
-                  ],
-                  onChanged: (value) => setState(() => _arch = value ?? ''),
-                ),
-                Padding(
-                  padding: const EdgeInsets.only(top: AppSpacing.xs),
-                  child: Text(
-                    '自动时由安装机上报的架构决定下载哪一份产物；'
-                    '为别的机器准备安装包时可手动指定。',
-                    style: TextStyle(
-                      fontSize: AppTextSizes.small,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
+              ),
+            const SizedBox(height: AppSpacing.sm),
+            SwitchListTile(
+              value: _chatEnabled,
+              onChanged: (value) => setState(() => _chatEnabled = value),
+              title: const Text('聊天通道'),
+              subtitle: const Text('开启后这台设备还会以成员身份收发普通消息；关闭则只保留机器人'),
+              contentPadding: EdgeInsets.zero,
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            DropdownButtonFormField<String>(
+              initialValue: _approvalMode,
+              decoration: const InputDecoration(
+                labelText: '机器人审批模式',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+              items: const <DropdownMenuItem<String>>[
+                DropdownMenuItem(value: 'confirm', child: Text('每次确认')),
+                DropdownMenuItem(value: 'auto', child: Text('自动审批（主终端 LLM）')),
+                DropdownMenuItem(value: 'trust', child: Text('完全信任')),
               ],
-              if (_formError != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: AppSpacing.xs),
-                  child: Text(
-                    _formError!,
-                    style: AppTextStyles.small(scheme)
-                        .copyWith(color: scheme.error),
+              onChanged: (value) {
+                if (value != null) {
+                  setState(() => _approvalMode = value);
+                }
+              },
+            ),
+            if (_approvalMode == 'trust')
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.xs),
+                child: Text(
+                  '完全信任会跳过写操作确认卡，只建议对明确可信的设备开启。',
+                  style: TextStyle(
+                    fontSize: AppTextSizes.small,
+                    color: scheme.error,
                   ),
                 ),
-              const SizedBox(height: AppSpacing.sm),
-              SwitchListTile(
-                value: _chatEnabled,
-                onChanged: (value) => setState(() => _chatEnabled = value),
-                title: const Text('聊天通道'),
-                subtitle: const Text('开启后这台设备还会以成员身份收发普通消息；关闭则只保留机器人'),
+              ),
+            if (_approvalMode == 'auto')
+              CheckboxListTile(
+                value: _allowWriteAuto,
+                onChanged: (value) => setState(() {
+                  _allowWriteAuto = value ?? false;
+                  if (!_allowWriteAuto) {
+                    _allowMediumAuto = false;
+                  }
+                }),
+                title: const Text('允许自动批准写操作'),
+                subtitle: const Text(
+                  '复核器给 approve 的写操作才免确认卡；'
+                  'app.invoke / app.open / automation.run / project.push 仍需本机确认。',
+                ),
                 contentPadding: EdgeInsets.zero,
               ),
-              const SizedBox(height: AppSpacing.sm),
-              DropdownButtonFormField<String>(
-                initialValue: _approvalMode,
-                decoration: const InputDecoration(
-                  labelText: '机器人审批模式',
-                  border: OutlineInputBorder(),
-                  isDense: true,
+            if (_approvalMode == 'auto' && _allowWriteAuto)
+              CheckboxListTile(
+                value: _allowMediumAuto,
+                onChanged: (value) =>
+                    setState(() => _allowMediumAuto = value ?? false),
+                title: const Text('允许自动批准部分可逆写操作（L2）'),
+                subtitle: const Text(
+                  '例如新建目录；预演等级 L2 才可能免卡。'
+                  'L3（exec / git push / 网络）始终人工确认。',
                 ),
-                items: const <DropdownMenuItem<String>>[
-                  DropdownMenuItem(value: 'confirm', child: Text('每次确认')),
-                  DropdownMenuItem(value: 'auto', child: Text('自动审批（主终端 LLM）')),
-                  DropdownMenuItem(value: 'trust', child: Text('完全信任')),
-                ],
-                onChanged: (value) {
-                  if (value != null) {
-                    setState(() => _approvalMode = value);
-                  }
-                },
+                contentPadding: EdgeInsets.zero,
               ),
-              if (_approvalMode == 'trust')
-                Padding(
-                  padding: const EdgeInsets.only(top: AppSpacing.xs),
-                  child: Text(
-                    '完全信任会跳过写操作确认卡，只建议对明确可信的设备开启。',
-                    style: TextStyle(
-                      fontSize: AppTextSizes.small,
-                      color: scheme.error,
-                    ),
-                  ),
-                ),
-              if (_approvalMode == 'auto')
-                CheckboxListTile(
-                  value: _allowWriteAuto,
-                  onChanged: (value) => setState(() {
-                    _allowWriteAuto = value ?? false;
-                    if (!_allowWriteAuto) {
-                      _allowMediumAuto = false;
-                    }
-                  }),
-                  title: const Text('允许自动批准写操作'),
-                  subtitle: const Text(
-                    '复核器给 approve 的写操作才免确认卡；'
-                    'app.invoke / app.open / automation.run / project.push 仍需本机确认。',
-                  ),
-                  contentPadding: EdgeInsets.zero,
-                ),
-              if (_approvalMode == 'auto' && _allowWriteAuto)
-                CheckboxListTile(
-                  value: _allowMediumAuto,
-                  onChanged: (value) =>
-                      setState(() => _allowMediumAuto = value ?? false),
-                  title: const Text('允许自动批准部分可逆写操作（L2）'),
-                  subtitle: const Text(
-                    '例如新建目录；预演等级 L2 才可能免卡。'
-                    'L3（exec / git push / 网络）始终人工确认。',
-                  ),
-                  contentPadding: EdgeInsets.zero,
-                ),
-            ],
-          ),
+          ],
         ),
       ),
-      actions: <Widget>[
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: () {
-            final label = _label.text.trim();
-            if (label.isEmpty) {
-              setState(() => _labelError = '请填写分身名称');
-              return;
-            }
-            if (impl == null) {
-              setState(() => _formError = '该分身实现未注册，不能创建实例');
-              return;
-            }
-            final keepExistingPlatform =
-                widget.initial != null && widget.initial!.platform == _platform;
-            if (_platform.isEmpty ||
-                (!impl.supports(_platform) && !keepExistingPlatform)) {
-              setState(() => _formError = '该实现不支持所选平台，请重新选择');
-              return;
-            }
-            if (_arch.isNotEmpty &&
-                !impl.archesFor(_platform).contains(_arch)) {
-              setState(() => _formError = '该实现不支持所选架构，请重新选择');
-              return;
-            }
-            Navigator.of(context).pop(
-              TerminalSlotFormResult(
-                label: label,
-                platform: _platform,
-                implId: impl.id,
-                arch: _arch,
-                chatEnabled: _chatEnabled,
-                approvalMode: _approvalMode,
-                allowWriteAuto: _approvalMode == 'auto' && _allowWriteAuto,
-                allowMediumAuto:
-                    _approvalMode == 'auto' &&
-                    _allowWriteAuto &&
-                    _allowMediumAuto,
-              ),
-            );
-          },
-          child: const Text('保存'),
-        ),
-      ],
     );
   }
 }

@@ -21,6 +21,7 @@ class AppFormDialog extends StatelessWidget {
     this.busy = false,
     this.confirmEnabled = true,
     this.leadingActions = const <Widget>[],
+    this.secondaryActions = const <Widget>[],
   });
 
   final String title;
@@ -33,6 +34,7 @@ class AppFormDialog extends StatelessWidget {
   final bool busy;
   final bool confirmEnabled;
   final List<Widget> leadingActions;
+  final List<Widget> secondaryActions;
 
   @override
   Widget build(BuildContext context) {
@@ -57,6 +59,7 @@ class AppFormDialog extends StatelessWidget {
           onPressed: busy ? null : () => Navigator.of(context).pop(),
           child: Text(cancelLabel),
         ),
+        ...secondaryActions,
         FilledButton(
           onPressed: busy || !confirmEnabled ? null : onConfirm,
           child: busy
