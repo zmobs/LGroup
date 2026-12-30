@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import 'app_logger.dart';
+
 /// 快捷入口脚本的运行日志。
 ///
 /// 后台运行的脚本（打包）只在内存里留一份输出，进程一关就没了；打包失败的
@@ -41,7 +43,13 @@ class QuickToolLogs {
       await file.writeAsString(text, encoding: utf8, flush: true);
       await _prune(directory);
       return file.path;
-    } catch (_) {
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'QuickToolLogs',
+        '写入快捷工具运行日志失败：$label',
+        error: error,
+        stackTrace: stackTrace,
+      );
       return null;
     }
   }
@@ -55,7 +63,13 @@ class QuickToolLogs {
       }
       return '…（前 ${raw.length - maxChars} 个字符已省略）\n'
           '${raw.substring(raw.length - maxChars)}';
-    } catch (error) {
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'QuickToolLogs',
+        '读取快捷工具运行日志失败：$path',
+        error: error,
+        stackTrace: stackTrace,
+      );
       return '无法读取日志：$path\n$error';
     }
   }
@@ -74,7 +88,13 @@ class QuickToolLogs {
       for (final file in files.take(files.length - maxKept)) {
         await file.delete();
       }
-    } catch (_) {
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'QuickToolLogs',
+        '清理旧的快捷工具运行日志失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
       // 清理失败不影响正在写的日志。
     }
   }

@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../core/app_logger.dart';
 import 'app_config.dart';
 
 class AppPaths {
@@ -81,7 +82,13 @@ class AppPaths {
         !await directoryHasData(target)) {
       try {
         await copyDirectory(legacy, target);
-      } catch (_) {
+      } catch (error, stackTrace) {
+        AppLogger.instance.warn(
+          'AppPaths',
+          '迁移旧数据目录失败，继续使用旧目录：${legacy.path}',
+          error: error,
+          stackTrace: stackTrace,
+        );
         return AppPaths(dataDirectory: legacy);
       }
     }

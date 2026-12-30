@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../core/app_logger.dart';
 import '../core/atomic_file.dart';
 import '../core/project_grouping.dart';
 
@@ -27,7 +28,13 @@ class ProjectGroupsStore {
         return const <String>[];
       }
       return normalizeGroupOrder(raw.whereType<String>());
-    } catch (_) {
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'ProjectGroupsStore',
+        '读取工程分组失败：${_file.path}',
+        error: error,
+        stackTrace: stackTrace,
+      );
       return const <String>[];
     }
   }

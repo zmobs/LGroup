@@ -4,6 +4,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../core/app_logger.dart';
 import 'app_paths.dart';
 import 'contact_migration.dart';
 
@@ -131,7 +132,13 @@ class AppDatabase {
       await plaintext.execute('DETACH DATABASE encrypted');
       await plaintext.close();
       plaintext = null;
-    } catch (_) {
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'AppDatabase',
+        '数据库加密失败，正在回滚备份：${file.path}',
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (plaintext != null && plaintext.isOpen) {
         await plaintext.close();
       }
@@ -190,7 +197,13 @@ class AppDatabase {
           await sidecar.copy('${target.path}$suffix');
         }
       }
-    } catch (_) {
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'AppDatabase',
+        '迁移旧数据库文件失败：${target.path}',
+        error: error,
+        stackTrace: stackTrace,
+      );
       return;
     }
   }

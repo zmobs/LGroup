@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../core/app_logger.dart';
 import '../core/atomic_file.dart';
 import '../models/project_capability.dart';
 import '../models/project_record.dart';
@@ -52,7 +53,13 @@ class ProjectRepository {
       }
       records.sort((a, b) => b.lastOpenedAt.compareTo(a.lastOpenedAt));
       return records;
-    } catch (_) {
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'ProjectRepository',
+        '读取最近工程失败：${_file.path}',
+        error: error,
+        stackTrace: stackTrace,
+      );
       return [];
     }
   }

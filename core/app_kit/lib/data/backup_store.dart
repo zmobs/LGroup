@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../core/app_logger.dart';
 import '../core/atomic_file.dart';
 import '../core/secret_protector.dart';
 import '../models/backup_models.dart';
@@ -87,7 +88,13 @@ class BackupStore {
             );
           }
         }
-      } catch (_) {
+      } catch (error, stackTrace) {
+        AppLogger.instance.warn(
+          'BackupStore',
+          '迁移旧备份配置失败',
+          error: error,
+          stackTrace: stackTrace,
+        );
         // 旧配置无法解析时保持未配置状态，用户重新填写即可。
       }
     }
@@ -95,7 +102,13 @@ class BackupStore {
     for (final table in legacyTables) {
       try {
         await db.execute('DROP TABLE IF EXISTS $table');
-      } catch (_) {
+      } catch (error, stackTrace) {
+        AppLogger.instance.warn(
+          'BackupStore',
+          '删除旧备份数据表失败：$table',
+          error: error,
+          stackTrace: stackTrace,
+        );
         // 删除失败不影响后续使用，只是数据库会保留一个空表。
       }
     }
@@ -111,7 +124,13 @@ class BackupStore {
         for (final row in rows)
           if (row['name'] is String) row['name'] as String,
       };
-    } catch (_) {
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'BackupStore',
+        '查询旧备份数据表失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
       return const {};
     }
   }
@@ -189,7 +208,13 @@ class BackupStore {
       if (decoded is Map) {
         return decoded.cast<String, Object?>();
       }
-    } catch (_) {
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'BackupStore',
+        '读取 JSON 文件失败：${file.path}',
+        error: error,
+        stackTrace: stackTrace,
+      );
       return null;
     }
     return null;

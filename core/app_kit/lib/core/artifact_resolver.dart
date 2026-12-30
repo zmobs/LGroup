@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import 'app_logger.dart';
+
 /// 一个匹配到的产物文件及其修改时间。
 class ArtifactInfo {
   const ArtifactInfo({required this.path, required this.modified});
@@ -57,7 +59,13 @@ class ArtifactResolver {
         result.add(
           ArtifactInfo(path: path, modified: await file.lastModified()),
         );
-      } catch (_) {
+      } catch (error, stackTrace) {
+        AppLogger.instance.warn(
+          'ArtifactResolver',
+          '读取产物文件信息失败：$path',
+          error: error,
+          stackTrace: stackTrace,
+        );
         // 文件在解析与读取之间被删除或不可访问，跳过即可。
       }
     }
@@ -187,7 +195,13 @@ class ArtifactResolver {
       ).list(followLinks: false)) {
         await action(entity);
       }
-    } catch (_) {
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'ArtifactResolver',
+        '枚举目录失败：$directory',
+        error: error,
+        stackTrace: stackTrace,
+      );
       // 目录不存在、无权限或枚举中断：当成没有命中。
     }
   }

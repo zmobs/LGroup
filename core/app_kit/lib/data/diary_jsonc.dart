@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../core/app_logger.dart';
+
 /// JSONC 校验错误：[line] 为 1 起的行号，[message] 为解析器原始信息。
 class DiaryJsoncError {
   const DiaryJsoncError({required this.line, required this.message});
@@ -20,7 +22,13 @@ DiaryJsoncError? validateDiaryJsonc(String source) {
   try {
     jsonDecode(stripped);
     return null;
-  } on FormatException catch (error) {
+  } on FormatException catch (error, stackTrace) {
+    AppLogger.instance.warn(
+      'DiaryJsonc',
+      'JSONC 校验失败：${error.message}',
+      error: error,
+      stackTrace: stackTrace,
+    );
     final offset = (error.offset ?? stripped.length).clamp(0, source.length);
     var line = 1;
     for (var i = 0; i < offset; i++) {

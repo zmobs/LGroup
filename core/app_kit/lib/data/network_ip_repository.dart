@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../core/app_logger.dart';
 import '../models/public_ip_record.dart';
 
 /// 公网 IP 查看记录存放在独立的本地 SQLite 文件中。
@@ -120,7 +121,13 @@ class NetworkIpRepository {
     if (opening != null) {
       try {
         await opening;
-      } catch (_) {
+      } catch (error, stackTrace) {
+        AppLogger.instance.warn(
+          'NetworkIpRepository',
+          '等待数据库打开失败，跳过关闭：${_databaseFile.path}',
+          error: error,
+          stackTrace: stackTrace,
+        );
         // 打开失败时无需继续关闭。
       }
     }

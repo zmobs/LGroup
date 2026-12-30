@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'app_logger.dart';
 import 'build_info.g.dart';
 
 class AppInfo {
@@ -33,7 +34,13 @@ class AppInfo {
     try {
       final modified = File(Platform.resolvedExecutable).statSync().modified;
       return _format(modified);
-    } catch (_) {
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'AppInfo',
+        '读取可执行文件构建时间失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
       // Never let version info break the UI (e.g. unusual sandboxing).
       return '未知';
     }

@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'app_logger.dart';
+
 int _tempCounter = 0;
 
 File _temporaryFor(File file) {
@@ -13,7 +15,13 @@ Future<void> writeStringAtomically(File file, String content) async {
   try {
     await temp.writeAsString(content, flush: true);
     await _renameWithRetry(temp, file);
-  } catch (_) {
+  } catch (error, stackTrace) {
+    AppLogger.instance.error(
+      'AtomicFile',
+      '原子写入字符串失败：${file.path}',
+      error: error,
+      stackTrace: stackTrace,
+    );
     await _deleteQuietly(temp);
     rethrow;
   }
@@ -25,7 +33,13 @@ Future<void> writeBytesAtomically(File file, List<int> bytes) async {
   try {
     await temp.writeAsBytes(bytes, flush: true);
     await _renameWithRetry(temp, file);
-  } catch (_) {
+  } catch (error, stackTrace) {
+    AppLogger.instance.error(
+      'AtomicFile',
+      '原子写入字节失败：${file.path}',
+      error: error,
+      stackTrace: stackTrace,
+    );
     await _deleteQuietly(temp);
     rethrow;
   }
@@ -41,7 +55,13 @@ Future<void> _renameWithRetry(File temp, File target) async {
     try {
       await temp.rename(target.path);
       return;
-    } on FileSystemException catch (error) {
+    } on FileSystemException catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'AtomicFile',
+        '重命名失败，准备重试（第 ${attempt + 1} 次）：${target.path}',
+        error: error,
+        stackTrace: stackTrace,
+      );
       lastError = error;
       await Future<void>.delayed(Duration(milliseconds: 30 * (attempt + 1)));
     }
@@ -60,5 +80,12 @@ Future<void> _deleteQuietly(File file) async {
     if (await file.exists()) {
       await file.delete();
     }
-  } catch (_) {}
+  } catch (error, stackTrace) {
+    AppLogger.instance.warn(
+      'AtomicFile',
+      '删除临时文件失败：${file.path}',
+      error: error,
+      stackTrace: stackTrace,
+    );
+  }
 }

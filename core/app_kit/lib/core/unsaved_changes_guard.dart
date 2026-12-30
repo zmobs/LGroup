@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'app_logger.dart';
+
 /// 跨页面收集「退出/重建前必须先保存」的编辑器。
 ///
 /// 数据目录切换和备份恢复会整体重建界面、替换文件，如果某个编辑器还有未保存
@@ -23,7 +25,13 @@ class UnsavedChangesGuard {
         if (!await flush()) {
           return false;
         }
-      } catch (_) {
+      } catch (error, stackTrace) {
+        AppLogger.instance.error(
+          'UnsavedChangesGuard',
+          '保存未保存内容失败，中止操作',
+          error: error,
+          stackTrace: stackTrace,
+        );
         return false;
       }
     }

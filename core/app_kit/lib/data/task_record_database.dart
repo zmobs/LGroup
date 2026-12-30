@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../core/app_logger.dart';
 import '../models/task_record.dart';
 
 /// 任务中心的 SQLite 后台存储（`tasks.db`）。
@@ -144,6 +145,12 @@ class TaskRecordDatabase {
         final result = await action(db);
         completer.complete(result);
       } catch (error, stackTrace) {
+        AppLogger.instance.error(
+          'TaskRecordDatabase',
+          '任务记录数据库操作失败',
+          error: error,
+          stackTrace: stackTrace,
+        );
         completer.completeError(error, stackTrace);
       } finally {
         await db?.close();

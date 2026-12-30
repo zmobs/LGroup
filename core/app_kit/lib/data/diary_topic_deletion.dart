@@ -1,3 +1,4 @@
+import '../core/app_logger.dart';
 import 'diary_repository.dart';
 import 'diary_segment_markdown.dart';
 import 'diary_topic_repository.dart';
@@ -64,7 +65,13 @@ class DiaryTopicDeletion {
       await topicRepository.delete(topicId);
     } on DiaryTopicDeletionException {
       rethrow;
-    } catch (error) {
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'DiaryTopicDeletion',
+        '删除主题失败：$topicId',
+        error: error,
+        stackTrace: stackTrace,
+      );
       // 中途失败时把已完成的进度带出去，调用方可以提示「已解除 N 条、可重试」，
       // 而不是只看到一句失败。顺序保证重跑时不会再命中已清空的归属。
       throw DiaryTopicDeletionException(

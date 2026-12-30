@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../core/app_logger.dart';
+
 /// 记录已经触发过的提醒指纹，用于防止重复通知。
 ///
 /// 这个文件不是提醒的事实来源：提醒本身保存在日记正文里，这里只保存
@@ -31,7 +33,13 @@ class DiaryReminderStateStore {
         for (final raw in rawList)
           if (raw is String && raw.trim().isNotEmpty) raw,
       };
-    } catch (_) {
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'DiaryReminderStateStore',
+        '读取提醒状态缓存失败：${file.path}',
+        error: error,
+        stackTrace: stackTrace,
+      );
       // 缓存损坏时按空集合处理，正文中的 [x] 仍然能防止重复提醒。
       return <String>{};
     }

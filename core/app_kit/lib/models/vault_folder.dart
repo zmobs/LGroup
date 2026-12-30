@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
+import '../core/app_logger.dart';
+
 /// 一个由保险箱托管的文件夹。
 ///
 /// `registry.json` 里只保存 [id] / [salt] / [createdAt]；用户可见的 [name]
@@ -70,7 +72,13 @@ class VaultFolder {
           map['createdAt'] is int ? map['createdAt'] as int : 0,
         ),
       );
-    } catch (_) {
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'VaultFolder',
+        '解析文件夹 registry 记录失败：$id',
+        error: error,
+        stackTrace: stackTrace,
+      );
       return null;
     }
   }

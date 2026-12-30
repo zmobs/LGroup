@@ -1,5 +1,7 @@
 import 'package:path/path.dart' as p;
 
+import '../core/app_logger.dart';
+
 /// 从正文中解析出的一条文件引用：显示名 + Markdown 链接目标。
 typedef AttachmentReferenceLine = ({String label, String target});
 
@@ -175,7 +177,13 @@ class DiaryAttachmentMarkdown {
     var fallback = target;
     try {
       fallback = p.basename(Uri.decodeComponent(Uri.parse(target).path));
-    } catch (_) {
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'DiaryAttachmentMarkdown',
+        '解析链接目标 URI 失败，保留原始文字：$target',
+        error: error,
+        stackTrace: stackTrace,
+      );
       // 链接目标不是合法 URI 时保留原始文字，至少仍能识别和删除。
     }
     return (label: label.isEmpty ? fallback : label, target: target);

@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../core/app_logger.dart';
 import 'diary_meta_database.dart';
 import 'diary_topic_variables.dart';
 
@@ -148,10 +149,22 @@ class DiaryTopicRepository {
         });
         await _replaceVariables(txn, topic.id, variables);
       });
-    } on DatabaseException catch (error) {
+    } on DatabaseException catch (error, stackTrace) {
       if (error.isUniqueConstraintError()) {
+        AppLogger.instance.warn(
+          'DiaryTopicRepository',
+          '创建主题失败，主题名已存在：$name',
+          error: error,
+          stackTrace: stackTrace,
+        );
         throw ArgumentError.value(name, 'name', '主题名已存在');
       }
+      AppLogger.instance.error(
+        'DiaryTopicRepository',
+        '创建主题失败：$name',
+        error: error,
+        stackTrace: stackTrace,
+      );
       rethrow;
     }
     return topic;
@@ -175,10 +188,22 @@ class DiaryTopicRepository {
         where: 'id = ?',
         whereArgs: [id],
       );
-    } on DatabaseException catch (error) {
+    } on DatabaseException catch (error, stackTrace) {
       if (error.isUniqueConstraintError()) {
+        AppLogger.instance.warn(
+          'DiaryTopicRepository',
+          '重命名主题失败，主题名已存在：$newName',
+          error: error,
+          stackTrace: stackTrace,
+        );
         throw ArgumentError.value(newName, 'newName', '主题名已存在');
       }
+      AppLogger.instance.error(
+        'DiaryTopicRepository',
+        '重命名主题失败：$id',
+        error: error,
+        stackTrace: stackTrace,
+      );
       rethrow;
     }
   }
