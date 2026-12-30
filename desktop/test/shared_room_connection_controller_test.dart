@@ -14,10 +14,12 @@ class _FakeAccount extends AccountService {
     Directory directory,
     this.serverUrlValue, {
     this.rotateAccess = false,
+    this.validAccessCalls,
   }) : super(dataDirectory: directory);
 
   final String serverUrlValue;
   final bool rotateAccess;
+  final int? validAccessCalls;
   int accessCalls = 0;
 
   @override
@@ -37,6 +39,9 @@ class _FakeAccount extends AccountService {
   @override
   Future<String?> ensureAccess() async {
     accessCalls++;
+    if (validAccessCalls != null && accessCalls > validAccessCalls!) {
+      return null;
+    }
     return rotateAccess ? 'access-token-$accessCalls' : 'access-token';
   }
 }
@@ -316,6 +321,63 @@ void main() {
     controller.session?.sendText('你好');
     await _waitUntil(() => notices.isNotEmpty);
     expect(notices, <String>['发得太快了，稍后再试']);
+    await controller.close();
+  });
+
+  test('重连时登录过期按终态错误停止并提示', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    var connections = 0;
+    server.transform(WebSocketTransformer()).listen((socket) {
+      connections++;
+      socket.listen((data) {
+        if (data is! String) {
+          return;
+        }
+        final frame = jsonDecode(data) as Map<String, dynamic>;
+        if (frame['type'] == 'auth') {
+          socket.add(
+            jsonEncode(<String, Object?>{
+              'type': 'ready',
+              'room': frame['room'],
+              'self': <String, Object?>{
+                'id': frame['terminalId'],
+                'name': '测试用户',
+                'avatar': '',
+              },
+              'members': <Object?>[],
+              'history': <Object?>[],
+              'historyHasMore': false,
+              'readCursors': <Object?>[],
+            }),
+          );
+          Timer(
+            const Duration(milliseconds: 30),
+            () => socket.close(1011, 'network'),
+          );
+        }
+      });
+    });
+    final controller = SharedRoomConnectionController(
+      _FakeAccount(
+        dataDirectory,
+        'http://127.0.0.1:${server.port}',
+        // open() 里首次校验 + 首次连接 auth.load 共 2 次，之后重连时过期。
+        validAccessCalls: 2,
+      ),
+    );
+    addTearDown(() {
+      controller.dispose();
+      return server.close(force: true);
+    });
+
+    await controller.open(
+      const SharedRoomInfo(id: 'sr_8', name: '过期房间', members: 1),
+    );
+    await _waitUntil(() => controller.isConnected);
+    await _waitUntil(() => controller.isTerminalError);
+    expect(controller.error, contains('登录已过期'));
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(connections, 1);
     await controller.close();
   });
 

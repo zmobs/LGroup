@@ -782,17 +782,23 @@ class _SharedRoomChatViewState extends State<_SharedRoomChatView> {
       return;
     }
     final session = widget.connection.session;
-    if (!_fatalExitHandled &&
-        session != null &&
-        session.state == ChatConnectionState.error &&
-        session.chatDisabledReason.isNotEmpty) {
-      _fatalExitHandled = true;
-      final message = session.chatDisabledReason;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          widget.onFatalExit(message);
-        }
-      });
+    if (!_fatalExitHandled) {
+      String terminalMessage = '';
+      if (widget.connection.isTerminalError) {
+        terminalMessage = widget.connection.error;
+      } else if (session != null &&
+          session.state == ChatConnectionState.error &&
+          session.chatDisabledReason.isNotEmpty) {
+        terminalMessage = session.chatDisabledReason;
+      }
+      if (terminalMessage.isNotEmpty) {
+        _fatalExitHandled = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            widget.onFatalExit(terminalMessage);
+          }
+        });
+      }
     }
     if (session != null && session.isConnected) {
       final seq = session.latestSeq;
@@ -805,6 +811,21 @@ class _SharedRoomChatViewState extends State<_SharedRoomChatView> {
     }
     setState(() {});
     _scrollToBottom();
+  }
+
+  static bool _sameDay(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month && a.day == b.day;
+
+  static String _formatDay(DateTime time) {
+    final now = DateTime.now();
+    if (_sameDay(time, now)) {
+      return '今天';
+    }
+    final yesterday = now.subtract(const Duration(days: 1));
+    if (_sameDay(time, yesterday)) {
+      return '昨天';
+    }
+    return '${time.month}月${time.day}日';
   }
 
   void _scrollToBottom() {
@@ -950,7 +971,14 @@ class _SharedRoomChatViewState extends State<_SharedRoomChatView> {
                                 ),
                         );
                       }
-                      final message = messages[hasOlder ? index - 1 : index];
+                      final messageIndex = hasOlder ? index - 1 : index;
+                      final message = messages[messageIndex];
+                      final previous = messageIndex > 0
+                          ? messages[messageIndex - 1]
+                          : null;
+                      final showDay =
+                          previous == null ||
+                          !_sameDay(previous.createdAt, message.createdAt);
                       final selfId = session?.self?.id ?? '';
                       final self =
                           selfId.isNotEmpty && message.from.id == selfId;
@@ -961,13 +989,33 @@ class _SharedRoomChatViewState extends State<_SharedRoomChatView> {
                               message.sendState == ChatMessageSendState.sent
                           ? (session?.readCountFor(seq) ?? 0)
                           : 0;
-                      return _MessageBubble(
-                        message: message,
-                        self: self,
-                        readCount: readCount,
-                        onRetry: self && session != null
-                            ? () => session.retryMessage(message.id)
-                            : null,
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          if (showDay)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                vertical: AppSpacing.xs,
+                              ),
+                              child: Center(
+                                child: Text(
+                                  _formatDay(message.createdAt),
+                                  style: TextStyle(
+                                    fontSize: AppTextSizes.caption,
+                                    color: scheme.outline,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          _MessageBubble(
+                            message: message,
+                            self: self,
+                            readCount: readCount,
+                            onRetry: self && session != null
+                                ? () => session.retryMessage(message.id)
+                                : null,
+                          ),
+                        ],
                       );
                     },
                   ),

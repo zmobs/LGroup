@@ -27,7 +27,11 @@ class SharedRoomConnectionController extends ChangeNotifier {
   DateTime? _lastActivityAt;
   DateTime? _lastConnectedAt;
   bool _wasConnected = false;
+  String _terminalError = '';
   final Set<String> _autoRetriedFailedIds = <String>{};
+
+  /// 登录失效等不可恢复错误（停止重连，页面据此回列表并提示）。
+  bool get isTerminalError => _terminalError.isNotEmpty;
 
   DateTime? get lastActivityAt => _lastActivityAt;
 
@@ -62,6 +66,7 @@ class SharedRoomConnectionController extends ChangeNotifier {
     await _closeSession(notify: false);
     _room = room;
     _error = '';
+    _terminalError = '';
     _wasConnected = false;
     _autoRetriedFailedIds.clear();
     _notify();
@@ -156,6 +161,7 @@ class SharedRoomConnectionController extends ChangeNotifier {
     _error = '';
     _lastActivityAt = null;
     _lastConnectedAt = null;
+    _terminalError = '';
     _wasConnected = false;
     _autoRetriedFailedIds.clear();
     await _closeSession(notify: false);
@@ -205,6 +211,10 @@ class SharedRoomConnectionController extends ChangeNotifier {
       case ChatConnectionState.error:
         _wasConnected = false;
         _error = lastError.isNotEmpty ? lastError : '连接失败，请稍后重试';
+        if (_isAuthExpiredMessage(_error)) {
+          _terminalError = _error;
+          unawaited(session.disconnect());
+        }
       case ChatConnectionState.disconnected:
         _wasConnected = false;
         // 房间打开期间断线：有服务端/网络原因就展示，否则等自动重连，
@@ -216,8 +226,17 @@ class SharedRoomConnectionController extends ChangeNotifier {
     _notify();
   }
 
+  static bool _isAuthExpiredMessage(String message) =>
+      message.contains('请先登录') ||
+      message.contains('登录已过期') ||
+      message.contains('登录失效') ||
+      message.contains('未登录');
+
   /// 重连成功后把断线前发送失败的自发消息自动重发一次；每条消息只自动重试一次。
   void _autoRetryFailed(ChatSession session) {
+    if (isTerminalError) {
+      return;
+    }
     final selfId = session.self?.id ?? '';
     if (selfId.isEmpty) {
       return;
@@ -268,11 +287,11 @@ class _SharedRoomAuth implements ChatAuthProvider {
   Future<ChatCredentials?> load() async {
     final access = await _account.ensureAccess();
     if (access == null || access.isEmpty) {
-      return null;
+      throw const AccountException('登录已过期，请重新登录');
     }
     final user = _account.user;
     if (user == null) {
-      return null;
+      throw const AccountException('登录已过期，请重新登录');
     }
     return ChatCredentials(
       serverUrl: _account.serverUrl,
