@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lgroup_app_kit/widgets/app_loading.dart';
 
 import 'package:lgroup_app_kit/core/design_tokens.dart';
 
@@ -244,10 +245,9 @@ class _VaultUnlockDialogState extends State<VaultUnlockDialog> {
         FilledButton(
           onPressed: _busy ? null : _submit,
           child: _busy
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+              ? const AppLoadingIndicator(
+                  size: AppLoadingSize.md,
+                  strokeWidth: 2,
                 )
               : Text(widget.setup ? '设置并解锁' : '解锁'),
         ),

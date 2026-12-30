@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import 'app_loading.dart';
+
 import 'package:flutter/services.dart';
 
 import '../core/accents.dart';
@@ -569,10 +572,9 @@ class ProjectCard extends StatelessWidget {
         ? healthToneColor(scheme, health.build.tone)
         : scheme.onSurfaceVariant.withValues(alpha: 0.7);
     if (runningCapabilities.isNotEmpty) {
-      final spinner = const SizedBox(
-        width: 13,
-        height: 13,
-        child: CircularProgressIndicator(strokeWidth: 2),
+      const spinner = AppLoadingIndicator(
+        size: AppLoadingSize.xs,
+        strokeWidth: 2,
       );
       // 长驻运行入口（开发服务器 / 静态托管）运行时保留停止入口：否则卡片上
       // 只剩进度圈，只能绕到工作区能力面板才能停掉本地服务。

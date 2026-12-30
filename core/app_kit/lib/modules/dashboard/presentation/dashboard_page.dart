@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../../core/design_tokens.dart';
+import '../../../../widgets/app_loading.dart';
 import '../../../../widgets/empty_state.dart';
 import '../../../../widgets/page_header.dart';
 import '../../../../widgets/pane_viewport.dart';
@@ -388,11 +389,7 @@ class _RefreshButton extends StatelessWidget {
       builder: (context, _) {
         final refreshing = service.refreshing;
         final icon = refreshing
-            ? const SizedBox(
-                width: 15,
-                height: 15,
-                child: CircularProgressIndicator(strokeWidth: 1.8),
-              )
+            ? const AppLoadingIndicator(strokeWidth: 1.8)
             : const Icon(Icons.refresh_rounded, size: 18);
         if (compact) {
           return IconButton(

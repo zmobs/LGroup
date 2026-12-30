@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:lgroup_app_kit/widgets/app_loading.dart';
 
 import 'package:lgroup_app_kit/core/app_confirm.dart';
 import 'package:lgroup_app_kit/core/app_feedback.dart';
@@ -318,7 +319,9 @@ class _BrainPageState extends State<BrainPage> {
             if (_loading)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: AppSpacing.xxl),
-                child: Center(child: CircularProgressIndicator()),
+                child: Center(
+                  child: AppLoadingIndicator(size: AppLoadingSize.md),
+                ),
               )
             else ...[
               _SectionHeader(

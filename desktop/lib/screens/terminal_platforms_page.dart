@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:lgroup_satellite_core/lgroup_satellite_core.dart';
 import 'package:flutter/material.dart';
+import 'package:lgroup_app_kit/widgets/app_loading.dart';
 import 'package:flutter/services.dart';
 
 import 'package:lgroup_app_kit/composition/app_scope.dart';
@@ -2866,10 +2867,9 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
                   const Padding(
                     padding: EdgeInsets.only(bottom: AppSpacing.md),
                     child: Center(
-                      child: SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                      child: AppLoadingIndicator(
+                        size: AppLoadingSize.md,
+                        strokeWidth: 2,
                       ),
                     ),
                   ),

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:lgroup_app_kit/widgets/app_loading.dart';
 
 import 'package:lgroup_app_kit/core/app_confirm.dart';
 import 'package:lgroup_app_kit/core/app_feedback.dart';
@@ -363,10 +364,9 @@ class _AssetsPageState extends State<AssetsPage> {
           Expanded(
             child: _loading
                 ? const Center(
-                    child: SizedBox(
-                      width: 24,
-                      height: 24,
-                      child: CircularProgressIndicator(strokeWidth: 2.4),
+                    child: AppLoadingIndicator(
+                      size: AppLoadingSize.md,
+                      strokeWidth: 2.4,
                     ),
                   )
                 : VaultMixedList(

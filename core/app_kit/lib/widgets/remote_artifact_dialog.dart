@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'app_loading.dart';
+
 import '../core/app_colors.dart';
 import '../core/app_feedback.dart';
 import '../core/app_logger.dart';
@@ -162,11 +164,7 @@ class _RemoteArtifactDialogState extends State<RemoteArtifactDialog> {
           TextButton.icon(
             onPressed: _refreshing ? null : () => unawaited(_refresh()),
             icon: _refreshing
-                ? const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
+                ? const AppLoadingIndicator(strokeWidth: 2)
                 : const Icon(Icons.refresh_rounded, size: 16),
             label: Text(_refreshing ? '检查中' : '刷新'),
           ),

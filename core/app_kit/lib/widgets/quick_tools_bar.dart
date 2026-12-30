@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'app_loading.dart';
+
 import '../core/design_tokens.dart';
 import '../core/nav_sections.dart';
 import '../core/quick_tool_icons.dart';
@@ -106,10 +108,9 @@ class QuickToolsBar extends StatelessWidget {
               icon: null,
               label: '运行中 $runningCount',
               onTap: onOpenRuns,
-              leading: const SizedBox(
-                width: 12,
-                height: 12,
-                child: CircularProgressIndicator(strokeWidth: 2),
+              leading: const AppLoadingIndicator(
+                size: AppLoadingSize.xs,
+                strokeWidth: 2,
               ),
             ),
           if (moduleEntries.isNotEmpty) ...[

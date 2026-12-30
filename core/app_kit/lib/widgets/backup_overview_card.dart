@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'app_loading.dart';
+
 import '../core/formatters.dart';
 import '../models/backup_models.dart';
 import 'backup_widgets.dart';
@@ -201,10 +203,7 @@ class _BackupSpaceUsage extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 8),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(3),
-            child: LinearProgressIndicator(value: fraction, minHeight: 6),
-          ),
+          AppLinearProgress(value: fraction, minHeight: 6),
           if (exceeded) ...[
             const SizedBox(height: 6),
             Text(

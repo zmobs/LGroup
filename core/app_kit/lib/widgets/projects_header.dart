@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'app_loading.dart';
+
 import '../core/design_tokens.dart';
 import 'pane_chrome.dart';
 
@@ -120,13 +122,10 @@ class ProjectsHeader extends StatelessWidget {
               tooltip: '刷新：Git 状态、构建能力、GitHub 产物与线上版本对比',
               onPressed: refreshing || loading ? null : onRefresh,
               icon: refreshing
-                  ? SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: scheme.onSurfaceVariant,
-                      ),
+                  ? AppLoadingIndicator(
+                      size: AppLoadingSize.md,
+                      strokeWidth: 2,
+                      color: scheme.onSurfaceVariant,
                     )
                   : const Icon(Icons.refresh_rounded, size: 20),
             ),

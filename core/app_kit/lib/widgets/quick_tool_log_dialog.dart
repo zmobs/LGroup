@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+
+import 'app_loading.dart';
+
 import 'package:flutter/services.dart';
 
 import '../core/design_tokens.dart';
@@ -82,10 +85,9 @@ class _QuickToolLogDialogState extends State<QuickToolLogDialog> {
                   builder: (context, snapshot) {
                     if (snapshot.connectionState != ConnectionState.done) {
                       return const Center(
-                        child: SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+                        child: AppLoadingIndicator(
+                          size: AppLoadingSize.md,
+                          strokeWidth: 2,
                         ),
                       );
                     }

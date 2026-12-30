@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:lgroup_capability_core/capability_core.dart';
 import 'package:flutter/material.dart';
+import 'package:lgroup_app_kit/widgets/app_loading.dart';
 
 import 'package:lgroup_app_kit/core/app_logger.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
@@ -269,7 +270,7 @@ class _CapabilityDocsPageState extends State<CapabilityDocsPage> {
 
   Widget _buildBody(ColorScheme scheme) {
     if (_loading) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(child: AppLoadingIndicator(size: AppLoadingSize.md));
     }
     if (_error.isNotEmpty) {
       return EmptyState(

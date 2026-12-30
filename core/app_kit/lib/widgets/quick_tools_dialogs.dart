@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import 'app_loading.dart';
+
 import '../core/app_confirm.dart';
 import '../core/app_feedback.dart';
 import '../core/app_logger.dart';
@@ -171,12 +173,9 @@ class _QuickToolRunsDialogState extends State<QuickToolRunsDialog> {
                         dense: true,
                         selected: active,
                         leading: run.isRunning
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
+                            ? const AppLoadingIndicator(
+                                size: AppLoadingSize.md,
+                                strokeWidth: 2,
                               )
                             : Icon(
                                 run.succeeded

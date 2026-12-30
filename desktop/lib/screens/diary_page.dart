@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:lgroup_app_kit/widgets/app_loading.dart';
 import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:path/path.dart' as p;
 
@@ -2482,12 +2483,9 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
                         Expanded(
                           child: _loading
                               ? const Center(
-                                  child: SizedBox(
-                                    width: 24,
-                                    height: 24,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2.4,
-                                    ),
+                                  child: AppLoadingIndicator(
+                                    size: AppLoadingSize.md,
+                                    strokeWidth: 2.4,
                                   ),
                                 )
                               : _buildEditorBody(scheme, compact: compact),

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/app_confirm.dart';
 import '../../../../core/design_tokens.dart';
+import '../../../../widgets/app_loading.dart';
 import '../../application/attention_rule_service.dart';
 import '../../application/dashboard_service.dart';
 import '../../domain/attention_rule.dart';
@@ -354,11 +355,7 @@ class _AttentionRuleEditorDialogState extends State<AttentionRuleEditorDialog> {
               ? null
               : () => unawaited(_save()),
           child: _saving
-              ? const SizedBox(
-                  width: 16,
-                  height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
+              ? const AppLoadingIndicator(strokeWidth: 2)
               : const Text('保存'),
         ),
       ],

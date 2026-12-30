@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:lgroup_app_kit/widgets/app_loading.dart';
 
 import 'package:lgroup_app_kit/core/app_colors.dart';
 import 'package:lgroup_app_kit/core/app_confirm.dart';
@@ -410,11 +411,7 @@ class _ConsoleHeader extends StatelessWidget {
                 TextButton.icon(
                   onPressed: exiting ? null : onExit,
                   icon: exiting
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
+                      ? const AppLoadingIndicator(strokeWidth: 2)
                       : const Icon(Icons.logout_rounded),
                   label: Text(exiting ? '切换中…' : '退出分身模式'),
                 ),

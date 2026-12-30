@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:lgroup_app_kit/widgets/app_loading.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
@@ -1146,13 +1147,10 @@ class _FilesPageState extends State<FilesPage> {
                 ),
                 const Spacer(),
                 if (_loadingDirectories.isNotEmpty)
-                  SizedBox(
-                    width: 12,
-                    height: 12,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 1.6,
-                      color: scheme.onSurfaceVariant,
-                    ),
+                  AppLoadingIndicator(
+                    size: AppLoadingSize.xs,
+                    strokeWidth: 1.6,
+                    color: scheme.onSurfaceVariant,
                   ),
               ],
             ),

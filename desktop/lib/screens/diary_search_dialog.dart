@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'package:lgroup_app_kit/core/app_logger.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_kit/widgets/app_loading.dart';
 import 'package:lgroup_app_kit/core/formatters.dart';
 import 'package:lgroup_app_kit/data/diary_search.dart';
 
@@ -100,11 +101,7 @@ class _DiarySearchDialogState extends State<DiarySearchDialog> {
           const Text('搜索日记'),
           const Spacer(),
           if (_busy)
-            const SizedBox(
-              width: 14,
-              height: 14,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
+            const AppLoadingIndicator(strokeWidth: 2)
           else if (_searched && _hits.isNotEmpty)
             Text(
               '${_hits.length} 条',

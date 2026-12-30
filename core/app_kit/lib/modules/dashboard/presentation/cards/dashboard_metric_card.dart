@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/design_tokens.dart';
+import '../../../../widgets/app_loading.dart';
 import '../../../../services/calendar/workday_calendar_service.dart';
 import '../../application/dashboard_service.dart';
 import '../../domain/dashboard_metric.dart';
@@ -191,14 +192,11 @@ class _MetricBody extends StatelessWidget {
           ),
           if (ratio != null) ...[
             const SizedBox(height: 4),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(3),
-              child: LinearProgressIndicator(
-                value: ratio.clamp(0, 1),
-                minHeight: 5,
-                backgroundColor: scheme.surfaceContainerHighest,
-                color: panel.style.progressColor ?? accent,
-              ),
+            AppLinearProgress(
+              value: ratio.clamp(0, 1),
+              minHeight: 5,
+              backgroundColor: scheme.surfaceContainerHighest,
+              color: panel.style.progressColor ?? accent,
             ),
           ],
         ],

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'app_loading.dart';
+
 import 'git_sync_badge.dart';
 import '../core/app_colors.dart';
 import '../core/design_tokens.dart';
@@ -108,13 +110,9 @@ class ProjectPushAllBanner extends StatelessWidget {
               ),
             ),
             icon: busy
-                ? SizedBox(
-                    width: 15,
-                    height: 15,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: dark ? accent : AppColors.onAccent(scheme),
-                    ),
+                ? AppLoadingIndicator(
+                    strokeWidth: 2,
+                    color: dark ? accent : AppColors.onAccent(scheme),
                   )
                 : const Icon(Icons.rocket_launch_outlined, size: 17),
             label: Text(busy ? '推送中…' : '一键推送'),

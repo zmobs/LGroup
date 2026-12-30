@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+
+import 'app_loading.dart';
+
 import 'package:path/path.dart' as p;
 
 import '../models/startup_item.dart';
@@ -129,10 +132,9 @@ class _StartupItemDialogState extends State<StartupItemDialog> {
                         ? null
                         : () => unawaited(_pickCommand()),
                     icon: _picking
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
+                        ? const AppLoadingIndicator(
+                            size: AppLoadingSize.md,
+                            strokeWidth: 2,
                           )
                         : const Icon(Icons.folder_open_rounded, size: 20),
                     tooltip: '选择程序文件',

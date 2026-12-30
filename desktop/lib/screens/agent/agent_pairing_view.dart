@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:lgroup_app_kit/core/app_feedback.dart';
 import 'package:lgroup_app_kit/core/app_logger.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_kit/widgets/app_loading.dart';
 import 'package:lgroup_app_kit/models/chat_models.dart';
 import 'package:lgroup_app_kit/services/agent/agent_runtime.dart';
 import 'package:lgroup_app_kit/services/chat/pairing_service.dart';
@@ -256,11 +257,7 @@ class _AgentPairingViewState extends State<AgentPairingView> {
                   FilledButton.icon(
                     onPressed: _busy ? null : _pair,
                     icon: _busy
-                        ? const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
+                        ? const AppLoadingIndicator(strokeWidth: 2)
                         : const Icon(Icons.link_rounded, size: 16),
                     label: const Text('配对'),
                   ),

@@ -881,11 +881,22 @@ flutter test test/ui_conventions_gate_test.dart   # 门禁用例，期望全过
     `diary_side_panel` / `cloud_project_card` / `git_fetch_progress_dialog` /
     `image_viewer_dialog` / `hot_reload_dialog` / `plugin_manager_dialog`，
     共 22 处迁移，`raw-loading-indicator` 预算 51 → 29。
+  - 原生 Loading 迁移第五批（清零）：剩余 29 个文件各 1 处全部迁移，包括
+    `dashboard_page` / `dashboard_metric_card` / `rule_editor_dialog` / `project_card` /
+    `projects_header` / `project_banners` / `project_status_badges` / `quick_tools_bar` /
+    `quick_tools_dialogs` / `quick_tool_log_dialog` / `remote_artifact_dialog` /
+    `startup_item_dialog` / `agent_capability_dialog` / `automation_task_panel` /
+    `backup_overview_card` 以及 desktop 的 `diary_page` / `brain_page` /
+    `capability_docs_page` / `asset_detail_view` / `agent_pairing_view` /
+    `app_detail_dialog` / `assets_page` / `satellite_mode_console` /
+    `terminal_platforms_page` / `vault_unlock_dialog` / `log_page` /
+    `diary_search_dialog` / `files_page` / `group_posts_page`；
+    `raw-loading-indicator` 预算 29 → **0**。
 - **验证**：`flutter test test/ui_conventions_gate_test.dart` 8 条全过；
   `backup_provider_form_dialog_test.dart`、`reminder_detail_dialog_test.dart`、
   `backup_page_test.dart`、`app_confirm_test.dart`、`terminal_slot_editor_dialog_test.dart`、
   `asset_detail_secret_test.dart` 通过。
 - **仍待办**：
   - 底部消息双链仍各自排队（已做避让不重叠，但还未合并成同一个全局消息队列/宿主）。
-  - 42 个 screen 仅 16 个使用 `AppSpacing.pagePadding`；原生 Loading 指示器仍有 29 处存量预算；
+  - 42 个 screen 仅 16 个使用 `AppSpacing.pagePadding`；
     对话框外壳（AlertDialog/自定义 Dialog）仍缺统一壳与底部动作栏。

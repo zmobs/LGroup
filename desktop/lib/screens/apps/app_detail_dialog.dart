@@ -14,6 +14,7 @@ import 'package:lgroup_app_kit/services/apps/app_manager_service.dart';
 import 'package:lgroup_app_kit/widgets/app_instructions_view.dart';
 
 import 'package:flutter/material.dart';
+import 'package:lgroup_app_kit/widgets/app_loading.dart';
 
 import 'package:lgroup_app_kit/widgets/apps/app_icon_tile.dart';
 
@@ -608,7 +609,7 @@ class _AppDetailDialogState extends State<AppDetailDialog> {
             if (_busy)
               const Padding(
                 padding: EdgeInsets.symmetric(horizontal: AppSpacing.xl),
-                child: LinearProgressIndicator(),
+                child: AppLinearProgress(),
               ),
             Divider(height: 1, color: scheme.outlineVariant),
             _buildFooter(scheme),

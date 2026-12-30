@@ -15,6 +15,7 @@ import 'package:lgroup_app_kit/core/web_link.dart';
 import 'package:lgroup_app_kit/data/password_repository.dart';
 import 'package:lgroup_app_kit/models/password_entry.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_kit/widgets/app_loading.dart';
 
 class AssetDetailView extends StatefulWidget {
   const AssetDetailView({
@@ -449,13 +450,9 @@ class _AssetDetailViewState extends State<AssetDetailView> {
               FilledButton.icon(
                 onPressed: _saving || _deleting ? null : _save,
                 icon: _saving
-                    ? SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: scheme.onPrimary,
-                        ),
+                    ? AppLoadingIndicator(
+                        strokeWidth: 2,
+                        color: scheme.onPrimary,
                       )
                     : const Icon(Icons.check_rounded, size: 18),
                 label: Text(_saving ? '保存中…' : '保存'),

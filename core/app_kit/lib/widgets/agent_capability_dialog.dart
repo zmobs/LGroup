@@ -3,6 +3,8 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import 'app_loading.dart';
+
 import '../core/app_confirm.dart';
 import '../core/app_feedback.dart';
 import '../core/design_tokens.dart';
@@ -126,7 +128,9 @@ class _AgentCapabilityDialogState extends State<_AgentCapabilityDialog> {
         child: _loading
             ? const Padding(
                 padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
-                child: Center(child: CircularProgressIndicator()),
+                child: Center(
+                  child: AppLoadingIndicator(size: AppLoadingSize.md),
+                ),
               )
             : _error.isNotEmpty
             ? Text('读取能力失败：$_error', style: TextStyle(color: scheme.error))

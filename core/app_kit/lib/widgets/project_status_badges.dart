@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'app_loading.dart';
+
 import '../core/app_colors.dart';
 import '../core/design_tokens.dart';
 import '../models/project_artifact_status.dart';
@@ -103,10 +105,9 @@ class CodeStatusRow extends StatelessWidget {
               disabledForegroundColor: scheme.onSurface.withValues(alpha: 0.22),
             ),
             icon: pushing
-                ? const SizedBox(
-                    width: 13,
-                    height: 13,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                ? const AppLoadingIndicator(
+                    size: AppLoadingSize.xs,
+                    strokeWidth: 2,
                   )
                 : Icon(
                     Icons.cloud_upload_outlined,

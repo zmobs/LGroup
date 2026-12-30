@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:lgroup_app_kit/widgets/app_loading.dart';
 import 'package:flutter/services.dart';
 
 import 'package:lgroup_app_kit/core/app_feedback.dart';
@@ -146,10 +147,9 @@ class _LogPageState extends State<LogPage> {
               ),
               child: _loading
                   ? const Center(
-                      child: SizedBox(
-                        width: 26,
-                        height: 26,
-                        child: CircularProgressIndicator(strokeWidth: 2.4),
+                      child: AppLoadingIndicator(
+                        size: AppLoadingSize.md,
+                        strokeWidth: 2.4,
                       ),
                     )
                   : SingleChildScrollView(

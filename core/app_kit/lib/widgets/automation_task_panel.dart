@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'app_loading.dart';
+
 import '../core/app_confirm.dart';
 import '../core/app_feedback.dart';
 import '../core/app_logger.dart';
@@ -285,11 +287,7 @@ class _AutomationTaskCard extends StatelessWidget {
           if (running)
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 10),
-              child: SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
+              child: AppLoadingIndicator(strokeWidth: 2),
             )
           else
             IconButton(

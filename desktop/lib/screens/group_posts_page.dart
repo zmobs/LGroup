@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'package:lgroup_app_kit/core/app_confirm.dart';
 import 'package:lgroup_app_kit/core/app_logger.dart';
+import 'package:lgroup_app_kit/widgets/app_loading.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/core/app_feedback.dart';
 import 'package:lgroup_app_kit/services/chat/account_controller.dart';
@@ -241,7 +242,7 @@ class _GroupPostsPageState extends State<GroupPostsPage> {
       );
     }
     if (_loading) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(child: AppLoadingIndicator(size: AppLoadingSize.md));
     }
     if (_error.isNotEmpty) {
       return Center(
