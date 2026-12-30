@@ -133,6 +133,16 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+      # 按版本归档到服务端，管理客户端「测试报告」按版本查询。
+      - name: Upload test report to server
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        env:
+          DOBUILDER_SERVER_URL: ${{ vars.DOBUILDER_SERVER_URL }}
+          ARTIFACT_TOKEN: ${{ secrets.ARTIFACT_TOKEN }}
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tool/upload_test_report.ps1 -Suite unit
+
   # 实机截图冒烟：Windows runner 上构建 debug 应用与 lgctl，冷启动到隔离数据目录，
   # 截取主界面固定裁剪区域（避开动态顶部卡片/日期）并与 test/visual_baselines/rect.png 比对。
   # 基线缺失时只采集候选基线并上传 artifact；提交基线后同一 job 变为严格断言。
@@ -205,6 +215,15 @@ jobs:
           if (Test-Path build/test_reports/visual_summary.md) {
             Get-Content build/test_reports/visual_summary.md -Raw | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
           }
+
+      - name: Upload visual smoke report to server
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        env:
+          DOBUILDER_SERVER_URL: ${{ vars.DOBUILDER_SERVER_URL }}
+          ARTIFACT_TOKEN: ${{ secrets.ARTIFACT_TOKEN }}
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File tool/upload_test_report.ps1 -Suite visual
 
       - name: Upload visual smoke artifacts
         if: always()

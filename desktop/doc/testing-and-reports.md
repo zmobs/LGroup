@@ -5,7 +5,8 @@
 - `tool/run_tests.ps1`：本地一键跑 `flutter test` + 生成报告，可附带实机截图冒烟。
 - `tool/test_report.dart`：把 `flutter test --file-reporter json:...` 事件流转换为 JUnit XML、自包含 HTML、摘要 JSON/Markdown，并归档 golden / 实机截图。
 - `tool/visual_smoke.ps1`：通过 `lgctl debug screenshot` 截取运行中应用（可选择由脚本启动 debug 应用）并与基线比对。
-- `.github/workflows/ci.yaml`：`quality` job 发布 `test-report` artifact 与 Job Summary；`visual_smoke` job 发布实机截图与对比结果。
+- `.github/workflows/ci.yaml`：`quality` job 发布 `test-report` artifact 与 Job Summary；`visual_smoke` job 发布实机截图与对比结果；两者都会调用 `tool/upload_test_report.ps1` 按版本归档到服务端。
+- `tool/upload_test_report.ps1`：读取 `pubspec.yaml` 版本与 `GITHUB_SHA`/`GITHUB_RUN_ID`，把 `summary.json`（以及 `junit.xml`、`index.html`）上传到 `POST /api/test-reports/upload`；需配置仓库 Variables `DOBUILDER_SERVER_URL` 与 Secrets `ARTIFACT_TOKEN`，未配置或上传失败只告警不阻塞构建。管理客户端「测试」分区按版本查看报告（服务端 D1 `test_reports` + R2 `test-reports/...`，迁移 `0050_test_reports.sql`）。
 
 报告不含覆盖率，也不做 PR 行内注解。
 
