@@ -925,11 +925,11 @@ flutter test test/ui_conventions_gate_test.dart   # 门禁用例，期望全过
 | UI 规范门禁 | ✅ 通过 | `flutter test test/ui_conventions_gate_test.dart` 8 条全过 |
 | 原生 Loading 指示器 | ✅ 清零 | `raw-loading-indicator` 预算 **0**；新增裸 `CircularProgressIndicator` / `LinearProgressIndicator` 直接失败 |
 | SnackBar 绕过 / 废弃术语 / 硬编码字号 / print / pagePadding 字面量 | ✅ 0 违规 | `ui_conventions_scanner.dart` |
-| 样式字面量预算 | ⚠️ 仅可下降 | `text-style-literal` **1058**、`sizedbox-literal` **911**（改文件时顺手替换，不许上涨） |
-| desktop 页面 catch 日志 | ✅ 已补齐 | `desktop/lib` 下无“有 catch 无 AppLogger”文件；`app_kit/lib` 尚未扫齐 |
-| 页面外边距 `AppSpacing.pagePadding` | ⚠️ 部分覆盖 | 42 个 screen 中 **16** 个在用 |
-| 对话框统一外壳 | ⚠️ 进行中 | 统一表单壳 `AppFormDialog` 已落地并迁移 **15** 个表单弹窗；全仓仍有 **101** 处 `AlertDialog(` |
-| 底部消息 | ⚠️ 已避让、未单队列 | 普通 SnackBar 显示期间提醒条上移避让；两条链仍各自排队 |
+| 样式字面量预算 | ⚠️ 仅可下降 | `text-style-literal` **1054**、`sizedbox-literal` **835**（2026-12-30 实测同步，改文件时顺手替换，不许上涨） |
+| desktop 页面 catch 日志 | ✅ 已补齐 | `desktop/lib` 下无“有 catch 无 AppLogger”文件；`app_kit/lib` 已清第一批（core/data/models） |
+| 页面外边距 `AppSpacing.pagePadding` | ⚠️ 部分覆盖 | 42 个 screen 中 **20** 个在用 |
+| 对话框统一外壳 | ⚠️ 进行中 | 统一表单壳 `AppFormDialog` 已落地并迁移 **19** 个表单弹窗；全仓仍有 **95** 处 `AlertDialog(` |
+| 底部消息 | ✅ 共享单槽位 | 普通 SnackBar 与提醒条共用底部槽位：普通提示优先占用，提醒让位（保留在 notices 中）待其结束后恢复；两套渲染端未并成同一 Widget 宿主 |
 
 ### 13.2 已完成（本轮，可直接复用）
 
@@ -998,3 +998,34 @@ flutter test test/ui_conventions_gate_test.dart   # 门禁用例，期望全过
   `flutter analyze`。
 - 改触发规则/预算时，同步更新 `doc/ui-conventions.md` §6.1 与本文件 §13。
 - 禁止新增裸 SnackBar、顶部占位消息条、原生进度指示器；新表单弹窗优先 `AppFormDialog`。
+
+### 13.5 本轮并行执行记录（2026-12-30）
+
+四个并行包同时落地，文件互不重叠；每包只跑 `dart analyze`，汇总后统一跑测试。
+
+1. **表单弹窗迁移到 `AppFormDialog`**（4 个文件，迁移 5 个表单弹窗）：
+   - `diary_topic_dialogs.dart`：`TopicNameDialog`、`TopicRecordDialog`
+   - `diary_tag_dialogs.dart`：`_TagEditDialog`、`_PageTagEditorDialog`
+   - `vault_cli_access_dialog.dart`：`_GenerateKeypassDialog`
+   - `core/app_kit/lib/widgets/agent_capability_dialog.dart`：`_ArgsDialog`
+   - 只读/列表/进度类弹窗保留原形态；`project_workspace_dialogs.dart` 三个弹窗均为只读，未改。
+2. **底部消息共享槽位**：`app_feedback.dart` 的 `appSnackBarVisible` 作为底部消息槽占用标记；
+   `reminder_banner.dart` 监听该标记，普通提示显示时提醒收起等待（留在 `ReminderService.notices`
+   不丢），提示结束后重新展示。保留 `persist:false`、新提示替换旧提示、`+N`/关闭/完成/查看；
+   新增用例断言让位与恢复。`home_shell.dart` / `app_snack_bar.dart` 无需改动。
+   **仍保留两套渲染端**（根 `ScaffoldMessenger` 与 `ReminderBanner` 覆盖层），不是同一 Widget 宿主。
+3. **页面外边距覆盖**：迁移 4 页 → `AppSpacing.pagePadding`
+   （`cli_access_page`、`settings_page`、`tasks_page`、`agent/agent_app.dart` 的 `AgentSettingsPage`），
+   覆盖 16 → **20/42**；compact 分栏页、嵌入式面板、对话框、局部区块保留专属边距并逐条记录理由。
+4. **app_kit catch 日志第一批**：`core/`、`data/`、`models/` 共 **19 个文件、34 处 catch** 补
+   `AppLogger`（带 error + stackTrace），范围内已无“有 catch 无 AppLogger”文件
+   （排除的 `app_feedback.dart` 归上面第 2 项）。
+5. **顺带门禁修复**：并行改动带入的 `reminder_center_page.dart` 裸 `CircularProgressIndicator`
+   改为 `AppLoadingIndicator`；样式预算实测同步下调为 `text-style-literal` 1058→**1054**、
+   `sizedbox-literal` 911→**835**。
+6. **验证**：改动文件 `dart analyze` 均 `No issues found!`（app_kit `models/backup_models.dart`
+   3 条既有 info 与本次无关）；`flutter test` 门禁 + 相关用例
+   （`ui_conventions_gate_test`、`diary_topic_dialogs_test`、`agent_capability_dialog_test`、
+   `feedback_snackbar_test`、`diary_reminder_test`、`diary_tag_editor_test`、
+   `diary_tag_workspace_test`、`agent_app_test`、`tasks_page_background_test`、
+   `reminder_panel_test`、`diary_reminder_dialog_test`）共 **78 条全过**。

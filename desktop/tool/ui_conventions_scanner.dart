@@ -69,9 +69,9 @@ const Set<String> paneLayoutMediaQueryAllowList = {
 ///   与 `lib/core/theme.dart` 这两处定义/主题入口）。
 /// - `sizedbox-literal`：`SizedBox(width|height: 数字)` 出现次数。
 const Map<String, int> uiStyleBudget = {
-  // 2026-12-28 按当前仓库实测同步：新增功能带入的存量先纳入预算，后续只许下降。
-  'text-style-literal': 1058,
-  'sizedbox-literal': 911,
+  // 2026-12-30 并行改造后按实测同步（1054 / 835），只许下降。
+  'text-style-literal': 1054,
+  'sizedbox-literal': 835,
 };
 
 /// 参与样式预算统计时豁免的文件（定义处与主题入口）。
