@@ -2371,16 +2371,19 @@ class _ProjectsPageState extends State<ProjectsPage> {
     }
   }
 
-  Future<void> _revealInExplorer(ProjectRecord record) async {
+  Future<void> _revealInExplorer(ProjectRecord record) =>
+      _openDirectoryPath(record.path);
+
+  Future<void> _openDirectoryPath(String dirPath) async {
     try {
-      await _shell.openDirectory(record.path);
+      await _shell.openDirectory(dirPath);
     } on ShellException catch (error) {
       AppLogger.instance.error('Projects', '打开资源管理器失败', error: error);
       _showError(error.message);
     } catch (error, stackTrace) {
       AppLogger.instance.error(
         'Projects',
-        '打开资源管理器失败：${record.path}',
+        '打开资源管理器失败：$dirPath',
         error: error,
         stackTrace: stackTrace,
       );
@@ -2653,6 +2656,10 @@ class _ProjectsPageState extends State<ProjectsPage> {
   }) {
     final children = <Widget>[];
     // 空分组也要渲染标题，否则新建的分组在移动工程之前就「消失」了。
+    final parentDirectory = group.commonParentDirectory;
+    if (parentDirectory != null) {
+      children.add(_buildGroupParentBar(scheme, parentDirectory));
+    }
     if (showHeaders) {
       children.add(_buildGroupHeader(scheme, group));
     }
@@ -2810,6 +2817,60 @@ class _ProjectsPageState extends State<ProjectsPage> {
         _expandedGroups.add(key);
       }
     });
+  }
+
+  /// 组内本机工程父目录一致时，在分组上方展示父目录并支持一键打开。
+  Widget _buildGroupParentBar(ColorScheme scheme, String parentDirectory) {
+    return Padding(
+      padding: const EdgeInsets.only(
+        top: AppSpacing.xs,
+        bottom: AppSpacing.xxs,
+      ),
+      child: Tooltip(
+        message: '打开父目录：$parentDirectory',
+        child: Material(
+          color: scheme.surfaceContainerHighest.withValues(alpha: 0.45),
+          borderRadius: BorderRadius.circular(AppRadii.sm),
+          child: InkWell(
+            onTap: () => unawaited(_openDirectoryPath(parentDirectory)),
+            borderRadius: BorderRadius.circular(AppRadii.sm),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.sm,
+                vertical: 5,
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.folder_open_outlined,
+                    size: 14,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Expanded(
+                    child: Text(
+                      parentDirectory,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: AppTextSizes.caption,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                  Icon(
+                    Icons.open_in_new_rounded,
+                    size: 14,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _buildGroupHeader(ColorScheme scheme, _MergedGroup group) {
@@ -3086,6 +3147,22 @@ class _MergedGroup {
   int get count => records.length + cloudProjects.length;
 
   bool get isEmpty => records.isEmpty && cloudProjects.isEmpty;
+
+  /// 本机工程是否同属一个父目录；是则返回该父目录，否则返回 null。
+  String? get commonParentDirectory {
+    if (records.isEmpty) {
+      return null;
+    }
+    final parents = <String>{
+      for (final record in records)
+        if (record.path.trim().isNotEmpty)
+          p.dirname(p.canonicalize(record.path.trim())),
+    };
+    if (parents.length != 1) {
+      return null;
+    }
+    return parents.first;
+  }
 }
 
 class _GroupMenuItem extends StatelessWidget {
