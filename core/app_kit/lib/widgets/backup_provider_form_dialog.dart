@@ -1,5 +1,7 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import '../core/app_feedback.dart';
 import '../core/design_tokens.dart';
 import '../services/backup/backup_provider.dart';
 
@@ -73,6 +75,22 @@ class _BackupProviderFormDialogState extends State<_BackupProviderFormDialog> {
     super.dispose();
   }
 
+  Future<void> _pickDirectory(String key) async {
+    try {
+      final path = await FilePicker.platform.getDirectoryPath(
+        dialogTitle: '选择本地备份目录',
+      );
+      final trimmed = path?.trim();
+      if (trimmed != null && trimmed.isNotEmpty && mounted) {
+        _controllers[key]?.text = trimmed;
+      }
+    } catch (error) {
+      if (mounted) {
+        context.showAppError('无法打开目录选择器：$error');
+      }
+    }
+  }
+
   void _submit() {
     if (!(_formKey.currentState?.validate() ?? false)) {
       return;
@@ -81,7 +99,16 @@ class _BackupProviderFormDialogState extends State<_BackupProviderFormDialog> {
     final secrets = <String, Object?>{};
     for (final field in widget.descriptor.fields) {
       final value = _controllers[field.key]?.text.trim() ?? '';
-      if (field.secret) {
+      if (field.kind == BackupProviderFieldKind.capacityLimit) {
+        if (value.isEmpty) {
+          continue;
+        }
+        final gb = double.tryParse(value);
+        if (gb == null || gb <= 0) {
+          return;
+        }
+        config[field.key] = (gb * 1024 * 1024 * 1024).round();
+      } else if (field.secret) {
         secrets[field.key] = value;
       } else {
         config[field.key] = value;
@@ -114,13 +141,44 @@ class _BackupProviderFormDialogState extends State<_BackupProviderFormDialog> {
                   TextFormField(
                     controller: _controllers[field.key],
                     obscureText: field.secret,
+                    readOnly: field.kind == BackupProviderFieldKind.directory,
+                    onTap: field.kind == BackupProviderFieldKind.directory
+                        ? () => _pickDirectory(field.key)
+                        : null,
+                    keyboardType:
+                        field.kind == BackupProviderFieldKind.capacityLimit
+                        ? const TextInputType.numberWithOptions(decimal: true)
+                        : null,
                     decoration: InputDecoration(
                       labelText: field.label,
                       hintText: field.hint.isEmpty ? null : field.hint,
+                      suffixText:
+                          field.kind == BackupProviderFieldKind.capacityLimit
+                          ? 'GB'
+                          : null,
+                      suffixIcon:
+                          field.kind == BackupProviderFieldKind.directory
+                          ? IconButton(
+                              tooltip: '选择目录',
+                              onPressed: () => _pickDirectory(field.key),
+                              icon: const Icon(
+                                Icons.folder_open_rounded,
+                                size: 18,
+                              ),
+                            )
+                          : null,
                     ),
                     validator: (value) {
-                      if (field.required && (value ?? '').trim().isEmpty) {
+                      final text = (value ?? '').trim();
+                      if (field.required && text.isEmpty) {
                         return '请填写${field.label}';
+                      }
+                      if (field.kind == BackupProviderFieldKind.capacityLimit &&
+                          text.isNotEmpty) {
+                        final gb = double.tryParse(text);
+                        if (gb == null || gb <= 0) {
+                          return '请输入大于 0 的数字';
+                        }
                       }
                       return null;
                     },

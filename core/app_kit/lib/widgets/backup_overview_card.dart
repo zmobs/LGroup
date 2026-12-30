@@ -11,11 +11,13 @@ class BackupOverviewCard extends StatelessWidget {
     required this.summary,
     required this.onShowDiaryDetails,
     required this.onShowAttachmentDetails,
+    this.spaceLimit,
   });
 
   final BackupSummary summary;
   final VoidCallback onShowDiaryDetails;
   final VoidCallback onShowAttachmentDetails;
+  final BackupSpaceLimit? spaceLimit;
 
   @override
   Widget build(BuildContext context) {
@@ -38,6 +40,13 @@ class BackupOverviewCard extends StatelessWidget {
               color: scheme.onSurfaceVariant.withValues(alpha: 0.75),
             ),
           ),
+          if (spaceLimit != null) ...[
+            const SizedBox(height: 10),
+            _BackupSpaceUsage(
+              usedBytes: summary.totalBytes,
+              limit: spaceLimit!,
+            ),
+          ],
           const SizedBox(height: 12),
           LayoutBuilder(
             builder: (context, constraints) {
@@ -147,6 +156,65 @@ class BackupOverviewCard extends StatelessWidget {
                     ),
                   ),
               ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _BackupSpaceUsage extends StatelessWidget {
+  const _BackupSpaceUsage({required this.usedBytes, required this.limit});
+
+  final int usedBytes;
+  final BackupSpaceLimit limit;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final exceeded = usedBytes > limit.totalBytes;
+    final color = exceeded ? scheme.error : scheme.primary;
+    final fraction = limit.totalBytes <= 0
+        ? 0.0
+        : (usedBytes / limit.totalBytes).clamp(0.0, 1.0);
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: color.withValues(alpha: exceeded ? 0.5 : 0.18),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '备份空间：已用 ${formatBytes(usedBytes)} / 总空间 ${formatBytes(limit.totalBytes)}'
+            '（受「${limit.destinationName}」限制）',
+            style: TextStyle(
+              fontSize: AppTextSizes.small,
+              fontWeight: FontWeight.w600,
+              color: scheme.onSurface,
+            ),
+          ),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(3),
+            child: LinearProgressIndicator(value: fraction, minHeight: 6),
+          ),
+          if (exceeded) ...[
+            const SizedBox(height: 6),
+            Text(
+              '备份内容已超过上限 ${formatBytes(usedBytes - limit.totalBytes)}，'
+              '同步将被阻止；请精简备份内容或调整该备份仓的容量上限。',
+              style: TextStyle(
+                fontSize: AppTextSizes.small,
+                height: 1.4,
+                color: scheme.error,
+              ),
             ),
           ],
         ],

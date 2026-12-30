@@ -55,6 +55,17 @@ abstract class BackupProvider {
   Future<BackupQuota?> fetchQuota();
 }
 
+/// 供应商配置表单字段的输入类型。
+enum BackupProviderFieldKind {
+  text,
+
+  /// 本地目录：输入框只读，通过目录选择器选路径。
+  directory,
+
+  /// 容量上限（GB）：可选，留空表示使用磁盘总容量；提交时换算成字节。
+  capacityLimit,
+}
+
 /// 供应商配置表单里的一个字段描述。
 ///
 /// UI 只根据描述渲染输入框，不再按供应商写死表单。
@@ -65,6 +76,7 @@ class BackupProviderField {
     this.hint = '',
     this.secret = false,
     this.required = true,
+    this.kind = BackupProviderFieldKind.text,
   });
 
   final String key;
@@ -74,6 +86,7 @@ class BackupProviderField {
   /// 敏感字段（密钥/令牌），落盘时加密，UI 默认隐藏。
   final bool secret;
   final bool required;
+  final BackupProviderFieldKind kind;
 }
 
 /// 供应商能力描述（元数据）。

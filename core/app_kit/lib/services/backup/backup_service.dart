@@ -9,6 +9,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../../core/app_logger.dart';
 import '../../core/atomic_file.dart';
+import '../../core/formatters.dart';
 import '../../data/backup_store.dart';
 import '../../models/task_record.dart';
 import '../../modules/task/records/task_center_service.dart';
@@ -113,8 +114,9 @@ class BackupService extends ChangeNotifier {
 
   BackupCipher? _cipher;
   BackupSummary _summary = const BackupSummary();
-  BaiduDriveQuota? _quota;
-  String? _quotaError;
+  final Map<String, BaiduDriveQuota> _quotas = <String, BaiduDriveQuota>{};
+  final Map<String, String> _quotaErrors = <String, String>{};
+  final Map<String, int> _capacityBytes = <String, int>{};
   bool _quotaLoading = false;
   Future<BaiduDriveQuota?>? _quotaFuture;
   int _quotaGeneration = 0;
@@ -145,13 +147,55 @@ class BackupService extends ChangeNotifier {
   BackupConfig get config => _config;
   BackupSummary get summary => _summary;
 
-  /// 最近一次查询到的百度网盘容量；未连接或查询失败时为 null。
-  BaiduDriveQuota? get quota => _quota;
+  /// 默认容量来源（百度网盘）最近一次查询到的容量；未连接或查询失败时为 null。
+  BaiduDriveQuota? get quota => _quotas[_defaultQuotaRef()?.id];
 
-  /// 容量查询失败原因；成功或未查询时为 null。
-  String? get quotaError => _quotaError;
+  /// 默认容量来源的查询失败原因；成功或未查询时为 null。
+  String? get quotaError => _quotaErrors[_defaultQuotaRef()?.id];
 
   bool get quotaLoading => _quotaLoading;
+
+  /// 指定备份仓最近一次查询到的容量。
+  BaiduDriveQuota? quotaFor(String destinationId) => _quotas[destinationId];
+
+  /// 指定备份仓的容量查询失败原因。
+  String? quotaErrorFor(String destinationId) => _quotaErrors[destinationId];
+
+  /// 指定备份仓的总容量（字节）。
+  int? capacityBytesFor(String destinationId) => _capacityBytes[destinationId];
+
+  /// 全局备份空间上限：所有已启用且已配置、能上报容量的备份仓中总容量的最小值。
+  BackupSpaceLimit? get backupSpaceLimit {
+    int? limit;
+    BackupDestinationRef? limiting;
+    for (final ref in _enabledRefs) {
+      if (!ref.configured) {
+        continue;
+      }
+      final capacity = _capacityBytes[ref.id];
+      if (capacity == null || capacity <= 0) {
+        continue;
+      }
+      if (limit == null || capacity < limit) {
+        limit = capacity;
+        limiting = ref;
+      }
+    }
+    if (limit == null || limiting == null) {
+      return null;
+    }
+    return BackupSpaceLimit(
+      totalBytes: limit,
+      destinationId: limiting.id,
+      destinationName: limiting.name,
+    );
+  }
+
+  /// 当前备份内容是否超过全局备份空间上限。
+  bool get exceedsBackupSpaceLimit {
+    final limit = backupSpaceLimit;
+    return limit != null && _summary.totalBytes > limit.totalBytes;
+  }
 
   /// 某个本地文件（相对数据目录的 key）在已启用备份位置中的最新同步记录。
   ///
@@ -463,22 +507,47 @@ class BackupService extends ChangeNotifier {
   }
 
   /// 通用新增备份位置：任何已注册供应商都可通过它接入。
+  ///
+  /// [enabled] 默认 true 保持旧调用方行为；界面新增流程传 false，等用户
+  /// 填写完必要信息后再手动启用/连接。
   Future<BackupDestinationConfig> addDestination({
     required String kind,
     Map<String, Object?> config = const <String, Object?>{},
     Map<String, Object?> secrets = const <String, Object?>{},
     String name = '',
+    bool enabled = true,
   }) async {
     final driver = _transport.registry.driverFor(kind);
     if (driver == null) {
       throw BackupException('不支持的备份位置类型：$kind');
     }
+    final id = driver.descriptor.multipleInstances
+        ? _newDestinationId(kind)
+        : kind;
+    if (!driver.descriptor.multipleInstances &&
+        _config.destinationById(id) != null) {
+      throw BackupException('${driver.descriptor.displayName}备份仓已添加');
+    }
+    final normalizedConfig = Map<String, Object?>.of(config);
+    if (kind == BackupDestinationKind.local.id) {
+      final path = await _validateLocalPath(
+        normalizedConfig['path'] is String
+            ? normalizedConfig['path']! as String
+            : '',
+      );
+      if (_config.localTargets.any(
+        (target) => p.equals(p.normalize(target.path), path),
+      )) {
+        throw const BackupException('该目录已经作为备份位置');
+      }
+      normalizedConfig['path'] = path;
+    }
     final destination = BackupDestinationConfig(
-      id: _newDestinationId(kind),
+      id: id,
       kind: BackupDestinationKind(kind),
       name: name,
-      enabled: true,
-      config: config,
+      enabled: enabled,
+      config: normalizedConfig,
       secrets: secrets,
     );
     if (!driver.isConfigured(destination)) {
@@ -489,6 +558,7 @@ class BackupService extends ChangeNotifier {
     _notify();
     unawaited(refreshPending());
     unawaited(refreshTrash());
+    unawaited(refreshCapacities());
     return destination;
   }
 
@@ -514,6 +584,7 @@ class BackupService extends ChangeNotifier {
     _notify();
     unawaited(refreshPending());
     unawaited(refreshTrash());
+    unawaited(refreshCapacities());
   }
 
   /// 移除某个备份位置（不删除已存在的备份文件）。
@@ -525,6 +596,9 @@ class BackupService extends ChangeNotifier {
     _state.destinations.remove(id);
     _pendingByDestination.remove(id);
     _errors.remove(id);
+    _quotas.remove(id);
+    _quotaErrors.remove(id);
+    _capacityBytes.remove(id);
     _transport.forgetFolders(id);
     await _store.saveConfig();
     await _store.saveState();
@@ -535,20 +609,35 @@ class BackupService extends ChangeNotifier {
 
   /// 添加一个本地目录备份位置。
   Future<LocalBackupTarget> addLocalTarget(String directoryPath) async {
-    final normalized = await _validateLocalPath(directoryPath);
-    if (_config.localTargets.any(
-      (target) => p.equals(p.normalize(target.path), normalized),
-    )) {
-      throw const BackupException('该目录已经作为备份位置');
-    }
-
     final destination = await addDestination(
       kind: BackupDestinationKind.local.id,
-      config: {'path': normalized},
+      config: {'path': directoryPath},
     );
     return _config.localTargets.firstWhere(
       (target) => target.id == destination.id,
     );
+  }
+
+  /// 更新本地备份仓的手动容量上限；传 null 表示恢复使用磁盘总容量。
+  Future<void> updateLocalCapacityLimit(String id, int? bytes) async {
+    final current = _config.destinationById(id);
+    if (current == null || !current.kind.isLocal) {
+      throw const BackupException('备份位置不存在');
+    }
+    final config = Map<String, Object?>.of(current.config);
+    if (bytes == null) {
+      config.remove('capacityLimitBytes');
+    } else {
+      if (bytes <= 0) {
+        throw const BackupException('容量上限必须大于 0');
+      }
+      config['capacityLimitBytes'] = bytes;
+    }
+    _config = _config.updateDestination(id, config: config);
+    await _store.saveConfig();
+    _errors.remove(id);
+    _notify();
+    unawaited(refreshCapacities());
   }
 
   /// 更换某个本地备份位置的目录。旧目录中的备份文件不会被删除。
@@ -565,9 +654,11 @@ class BackupService extends ChangeNotifier {
       throw const BackupException('该目录已经作为备份位置');
     }
 
+    final nextConfig = Map<String, Object?>.of(current.config)
+      ..['path'] = normalized;
     _config = _config.updateDestination(
       id,
-      config: {'path': normalized},
+      config: nextConfig,
       lastSyncAt: null,
       lastError: null,
     );
@@ -578,6 +669,7 @@ class BackupService extends ChangeNotifier {
     _notify();
     unawaited(refreshPending());
     unawaited(refreshTrash());
+    unawaited(refreshCapacities());
   }
 
   Future<void> setLocalTargetEnabled(String id, bool enabled) =>
@@ -639,6 +731,7 @@ class BackupService extends ChangeNotifier {
       _message = '已连接${driver.descriptor.displayName}';
       _notify();
       unawaited(refreshTrash());
+      unawaited(refreshCapacities());
       return true;
     } catch (error) {
       _errors[id] = _describe(error);
@@ -674,19 +767,27 @@ class BackupService extends ChangeNotifier {
     _dirtyTimer?.cancel();
     // 断开后作废在途查询，避免它把旧账号的容量写回来。
     _quotaGeneration++;
-    _quota = null;
-    _quotaError = null;
+    _quotas.remove(id);
+    _quotaErrors.remove(id);
+    _capacityBytes.remove(id);
     _notify();
   }
 
   BackupDestinationRef? _defaultQuotaRef() {
+    final baidu = _refById(baiduDestinationId);
+    if (baidu != null) {
+      final driver = _transport.registry.driverFor(baidu.kind.id);
+      if (driver != null && driver.descriptor.supportsQuota) {
+        return baidu;
+      }
+    }
     for (final ref in _allRefs) {
       final driver = _transport.registry.driverFor(ref.kind.id);
       if (driver != null && driver.descriptor.supportsQuota) {
         return ref;
       }
     }
-    return _refById(baiduDestinationId);
+    return baidu;
   }
 
   /// 查询当前备份位置的容量。并发调用共享同一次请求。
@@ -700,9 +801,14 @@ class BackupService extends ChangeNotifier {
         ? null
         : _transport.registry.driverFor(ref.kind.id);
     if (ref == null || !ref.configured || !ref.connected) {
-      _quota = null;
+      if (ref != null) {
+        _quotas.remove(ref.id);
+      }
       final label = driver?.descriptor.displayName ?? '备份位置';
-      _quotaError = '请先连接$label';
+      if (ref != null) {
+        _quotaErrors[ref.id] = '请先连接$label';
+        _capacityBytes.remove(ref.id);
+      }
       _notify();
       return Future<BackupQuota?>.value(null);
     }
@@ -712,7 +818,7 @@ class BackupService extends ChangeNotifier {
   Future<BackupQuota?> _refreshQuota(BackupDestinationRef ref) async {
     final generation = _quotaGeneration;
     _quotaLoading = true;
-    _quotaError = null;
+    _quotaErrors.remove(ref.id);
     _notify();
     try {
       final quota = await _transport
@@ -728,17 +834,102 @@ class BackupService extends ChangeNotifier {
       if (quota == null) {
         throw const BackupException('当前备份位置不支持容量查询');
       }
-      _quota = quota;
+      _quotas[ref.id] = quota;
+      _quotaErrors.remove(ref.id);
+      if (quota.total > 0) {
+        _capacityBytes[ref.id] = quota.total;
+      }
       return quota;
     } catch (error) {
       if (generation == _quotaGeneration) {
-        _quota = null;
-        _quotaError = _describe(error);
+        _quotas.remove(ref.id);
+        _capacityBytes.remove(ref.id);
+        _quotaErrors[ref.id] = _describe(error);
       }
       return null;
     } finally {
       _quotaFuture = null;
       _quotaLoading = false;
+      _notify();
+    }
+  }
+
+  /// 刷新所有已启用且可上报容量的备份仓容量，用于计算全局备份空间上限。
+  Future<void> refreshCapacities() async {
+    if (_disposed) {
+      return;
+    }
+    final generation = _quotaGeneration;
+    final refs = _enabledRefs.where((ref) => ref.configured).toList();
+    final keepIds = <String>{};
+    var changed = false;
+    for (final ref in refs) {
+      final descriptor = _transport.descriptorFor(ref.kind.id);
+      final capable = ref.kind.isLocal || descriptor?.supportsQuota == true;
+      if (!capable) {
+        continue;
+      }
+      keepIds.add(ref.id);
+      if (!ref.kind.isLocal && !ref.connected) {
+        if (_capacityBytes.remove(ref.id) != null) {
+          changed = true;
+        }
+        if (_quotas.remove(ref.id) != null) {
+          changed = true;
+        }
+        continue;
+      }
+      try {
+        final quota = await _transport
+            .providerFor(
+              ref,
+              _config,
+              onConfigChanged: _handleProviderConfigChanged,
+            )
+            .fetchQuota();
+        if (generation != _quotaGeneration) {
+          return;
+        }
+        if (quota == null || quota.total <= 0) {
+          if (_capacityBytes.remove(ref.id) != null) {
+            changed = true;
+          }
+          if (_quotas.remove(ref.id) != null) {
+            changed = true;
+          }
+          continue;
+        }
+        if (_capacityBytes[ref.id] != quota.total ||
+            !identical(_quotas[ref.id], quota)) {
+          _quotas[ref.id] = quota;
+          _capacityBytes[ref.id] = quota.total;
+          changed = true;
+        }
+        if (_quotaErrors.remove(ref.id) != null) {
+          changed = true;
+        }
+      } catch (error) {
+        if (generation != _quotaGeneration) {
+          return;
+        }
+        if (_capacityBytes.remove(ref.id) != null) {
+          changed = true;
+        }
+        _quotas.remove(ref.id);
+        _quotaErrors[ref.id] = _describe(error);
+        changed = true;
+      }
+    }
+    final staleIds = _capacityBytes.keys
+        .where((id) => !keepIds.contains(id))
+        .toList();
+    for (final id in staleIds) {
+      _capacityBytes.remove(id);
+      _quotas.remove(id);
+      _quotaErrors.remove(id);
+      changed = true;
+    }
+    if (changed) {
       _notify();
     }
   }
@@ -851,11 +1042,33 @@ class BackupService extends ChangeNotifier {
       return Future.value(false);
     }
 
-    final future = _runSync(refs);
+    final future = _startSync(refs);
     _activeSync = future;
     return future.whenComplete(() {
       _activeSync = null;
     });
+  }
+
+  Future<bool> _startSync(List<BackupDestinationRef> refs) async {
+    final limit = backupSpaceLimit;
+    if (limit != null) {
+      try {
+        final scan = await scanBackupItems(dataDirectory: _dataDirectory);
+        _summary = scan.summary;
+        _items = scan.items;
+        _notify();
+        if (scan.summary.totalBytes > limit.totalBytes) {
+          _setError(
+            '备份内容 ${formatBytes(scan.summary.totalBytes)} 超过备份空间上限 '
+            '${formatBytes(limit.totalBytes)}（受「${limit.destinationName}」限制），已停止同步',
+          );
+          return false;
+        }
+      } catch (_) {
+        // 扫描失败交给后续同步流程统一报错。
+      }
+    }
+    return _runSync(refs);
   }
 
   Future<bool> _runSync(List<BackupDestinationRef> refs) async {

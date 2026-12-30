@@ -12,12 +12,14 @@ class BackupQuotaCard extends StatelessWidget {
     required this.loading,
     required this.error,
     required this.onRefresh,
+    this.title = '备份仓容量',
   });
 
   final BaiduDriveQuota? quota;
   final bool loading;
   final String? error;
   final VoidCallback? onRefresh;
+  final String title;
 
   @override
   Widget build(BuildContext context) {
@@ -36,7 +38,7 @@ class BackupQuotaCard extends StatelessWidget {
               Icon(Icons.storage_rounded, size: 16, color: scheme.primary),
               const SizedBox(width: 8),
               Text(
-                '网盘空间',
+                title,
                 style: TextStyle(
                   fontSize: AppTextSizes.small,
                   fontWeight: FontWeight.w600,

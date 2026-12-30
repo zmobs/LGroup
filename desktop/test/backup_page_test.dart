@@ -104,8 +104,8 @@ void main() {
 
     expect(find.textContaining('共 1 个文件'), findsOneWidget);
     expect(find.text('备份未启用'), findsNothing);
-    expect(find.text('已添加 1 个本地目录'), findsOneWidget);
-    expect(find.text('添加本地目录'), findsOneWidget);
+    expect(find.text('已配置 1 个备份仓'), findsOneWidget);
+    expect(find.text('添加备份仓'), findsOneWidget);
     expect(find.textContaining('本地目录 ·'), findsWidgets);
     expect(find.textContaining(localRoot.path), findsWidgets);
   });

@@ -1,7 +1,10 @@
+import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:ffi/ffi.dart';
 import 'package:path/path.dart' as p;
+import 'package:win32/win32.dart';
 
 import '../../models/backup_models.dart';
 import 'backup_provider.dart';
@@ -17,10 +20,13 @@ import 'backup_provider.dart';
 ///   trash/...       回收站
 /// ```
 class LocalDirectoryBackupProvider implements BackupProvider {
-  LocalDirectoryBackupProvider(String rootPath)
+  LocalDirectoryBackupProvider(String rootPath, {this.capacityLimitBytes})
     : _root = p.normalize(p.absolute(rootPath));
 
   final String _root;
+
+  /// 用户手动设置的容量上限（字节）；为空时使用所在磁盘总容量。
+  final int? capacityLimitBytes;
 
   @override
   String get remoteRoot => _toPosix(_root);
@@ -192,9 +198,104 @@ class LocalDirectoryBackupProvider implements BackupProvider {
   }
 
   @override
-  Future<BaiduDriveQuota?> fetchQuota() async => null;
+  Future<BaiduDriveQuota?> fetchQuota() async {
+    final space = await _diskSpace(_root);
+    if (space == null) {
+      return null;
+    }
+    var total = space.total;
+    final limit = capacityLimitBytes;
+    if (limit != null && limit > 0 && limit < total) {
+      total = limit;
+    }
+    final used = (space.total - space.free).clamp(0, total);
+    return BackupQuota(total: total, used: used, free: total - used);
+  }
 
   String _toNative(String path) => p.normalize(path);
 
   String _toPosix(String path) => p.split(p.normalize(path)).join('/');
+}
+
+class _DiskSpace {
+  const _DiskSpace({required this.total, required this.free});
+
+  final int total;
+  final int free;
+}
+
+Future<_DiskSpace?> _diskSpace(String rawPath) async {
+  try {
+    final target = await _existingAncestor(rawPath);
+    if (target == null) {
+      return null;
+    }
+    if (Platform.isWindows) {
+      return _windowsDiskSpace(target);
+    }
+    return await _unixDiskSpace(target);
+  } catch (_) {
+    return null;
+  }
+}
+
+Future<String?> _existingAncestor(String rawPath) async {
+  var current = Directory(p.normalize(p.absolute(rawPath)));
+  while (!await current.exists()) {
+    final parent = current.parent;
+    if (parent.path == current.path) {
+      return null;
+    }
+    current = parent;
+  }
+  return current.path;
+}
+
+_DiskSpace? _windowsDiskSpace(String path) {
+  final nativePath = path.toNativeUtf16();
+  final freeToCaller = calloc<Uint64>();
+  final totalBytes = calloc<Uint64>();
+  final totalFree = calloc<Uint64>();
+  try {
+    final ok = GetDiskFreeSpaceEx(
+      nativePath,
+      freeToCaller,
+      totalBytes,
+      totalFree,
+    );
+    if (ok == 0) {
+      return null;
+    }
+    return _DiskSpace(total: totalBytes.value, free: freeToCaller.value);
+  } finally {
+    calloc.free(nativePath);
+    calloc.free(freeToCaller);
+    calloc.free(totalBytes);
+    calloc.free(totalFree);
+  }
+}
+
+Future<_DiskSpace?> _unixDiskSpace(String path) async {
+  final result = await Process.run('df', ['-kP', path]);
+  if (result.exitCode != 0) {
+    return null;
+  }
+  final lines = '${result.stdout}'
+      .split('\n')
+      .map((line) => line.trim())
+      .where((line) => line.isNotEmpty)
+      .toList();
+  if (lines.length < 2) {
+    return null;
+  }
+  final columns = lines[1].split(RegExp(r'\s+'));
+  if (columns.length < 4) {
+    return null;
+  }
+  final totalBlocks = int.tryParse(columns[1]);
+  final freeBlocks = int.tryParse(columns[3]);
+  if (totalBlocks == null || freeBlocks == null) {
+    return null;
+  }
+  return _DiskSpace(total: totalBlocks * 1024, free: freeBlocks * 1024);
 }

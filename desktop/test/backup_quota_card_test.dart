@@ -22,7 +22,7 @@ void main() {
       ),
     );
 
-    expect(find.text('网盘空间'), findsOneWidget);
+    expect(find.text('备份仓容量'), findsOneWidget);
     expect(find.textContaining('已用 512 MB'), findsOneWidget);
     expect(find.textContaining('共 1.0 GB'), findsOneWidget);
     expect(find.textContaining('剩余 512 MB'), findsOneWidget);

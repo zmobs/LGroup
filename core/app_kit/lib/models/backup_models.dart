@@ -99,6 +99,24 @@ class BackupDestinationConfig {
 
   bool get hasPath => (path ?? '').trim().isNotEmpty;
 
+  /// 用户手动设置的容量上限（字节），未设置时为 null。
+  int? get capacityLimitBytes {
+    final value = config['capacityLimitBytes'];
+    if (value is int && value > 0) {
+      return value;
+    }
+    if (value is num && value > 0) {
+      return value.round();
+    }
+    if (value is String) {
+      final parsed = int.tryParse(value.trim());
+      if (parsed != null && parsed > 0) {
+        return parsed;
+      }
+    }
+    return null;
+  }
+
   /// 读取配置字段，优先非敏感区再查敏感区。
   String field(String key) {
     final value = config[key] ?? secrets[key];
@@ -228,25 +246,37 @@ class BackupConfig {
     required DateTime? lastSyncAt,
     required String? lastError,
   }) {
+    final hasBaidu =
+        baiduEnabled ||
+        appKey.trim().isNotEmpty ||
+        appSecret.trim().isNotEmpty ||
+        appName.trim().isNotEmpty ||
+        accessToken != null ||
+        refreshToken != null ||
+        userName != null ||
+        lastSyncAt != null ||
+        lastError != null;
     return [
-      BackupDestinationConfig(
-        id: baiduDestinationId,
-        kind: BackupDestinationKind.baidu,
-        enabled: baiduEnabled,
-        config: {
-          'appKey': appKey,
-          'appName': appName,
-          if (userName != null) 'userName': userName,
-          if (expiresAt != null) 'expiresAt': expiresAt.millisecondsSinceEpoch,
-        },
-        secrets: {
-          'appSecret': appSecret,
-          if (accessToken != null) 'accessToken': accessToken,
-          if (refreshToken != null) 'refreshToken': refreshToken,
-        },
-        lastSyncAt: lastSyncAt,
-        lastError: lastError,
-      ),
+      if (hasBaidu)
+        BackupDestinationConfig(
+          id: baiduDestinationId,
+          kind: BackupDestinationKind.baidu,
+          enabled: baiduEnabled,
+          config: {
+            'appKey': appKey,
+            'appName': appName,
+            if (userName != null) 'userName': userName,
+            if (expiresAt != null)
+              'expiresAt': expiresAt.millisecondsSinceEpoch,
+          },
+          secrets: {
+            'appSecret': appSecret,
+            if (accessToken != null) 'accessToken': accessToken,
+            if (refreshToken != null) 'refreshToken': refreshToken,
+          },
+          lastSyncAt: lastSyncAt,
+          lastError: lastError,
+        ),
       for (final target in localTargets)
         BackupDestinationConfig(
           id: target.id,
@@ -364,9 +394,6 @@ class BackupConfig {
         if (destination != null) {
           parsed.add(destination);
         }
-      }
-      if (!parsed.any((item) => item.id == baiduDestinationId)) {
-        parsed.insert(0, defaultBaiduDestination);
       }
       return BackupConfig(destinations: parsed);
     }
@@ -1037,6 +1064,19 @@ class BackupQuota {
 
 /// 兼容旧名称。
 typedef BaiduDriveQuota = BackupQuota;
+
+/// 全局备份空间上限：取所有已启用备份仓总容量的最小值。
+class BackupSpaceLimit {
+  const BackupSpaceLimit({
+    required this.totalBytes,
+    required this.destinationId,
+    required this.destinationName,
+  });
+
+  final int totalBytes;
+  final String destinationId;
+  final String destinationName;
+}
 
 class BackupException implements Exception {
   const BackupException(this.message);

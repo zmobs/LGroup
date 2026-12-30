@@ -100,6 +100,7 @@ class _BackupPageState extends State<BackupPage> {
       if (_service.config.isBaiduConnected) {
         unawaited(_service.refreshQuota());
       }
+      unawaited(_service.refreshCapacities());
     });
   }
 
@@ -312,6 +313,7 @@ class _BackupPageState extends State<BackupPage> {
                                     children: [
                                       BackupOverviewCard(
                                         summary: _service.summary,
+                                        spaceLimit: _service.backupSpaceLimit,
                                         onShowDiaryDetails: () => unawaited(
                                           _showItemDetails(
                                             BackupItemKind.diary,
@@ -364,7 +366,6 @@ class _BackupPageState extends State<BackupPage> {
   Widget _buildCloudCard(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final destinations = _service.destinations;
-    final localCount = destinations.where((item) => item.kind.isLocal).length;
 
     return BackupPanel(
       child: Column(
@@ -373,7 +374,7 @@ class _BackupPageState extends State<BackupPage> {
           BackupSectionTitle(
             icon: Icons.devices_other_rounded,
             title: '备份位置',
-            subtitle: '可以同时启用多个备份源（云盘、本地目录等）；每次备份会写入全部已启用且可用的位置。',
+            subtitle: '可以同时启用多个备份仓（云盘、本地目录等）；每次备份会写入全部已启用且可用的位置。',
           ),
           const SizedBox(height: 16),
           for (var index = 0; index < destinations.length; index++) ...[
@@ -392,28 +393,33 @@ class _BackupPageState extends State<BackupPage> {
                           true &&
                       destinations[index].connected
                   ? BackupQuotaCard(
-                      quota: _service.quota,
+                      quota: _service.quotaFor(destinations[index].id),
                       loading: _service.quotaLoading,
-                      error: _service.quotaError,
+                      error: _service.quotaErrorFor(destinations[index].id),
+                      title: destinations[index].kind.isLocal
+                          ? '本地磁盘容量'
+                          : '备份仓容量',
                       onRefresh: _busy
                           ? null
-                          : () => unawaited(_service.refreshQuota()),
+                          : () => unawaited(_service.refreshCapacities()),
                     )
                   : null,
-              details: BackupBaiduDetailsCard(
-                config: _service.config,
-                hasBuiltInProvider: _service.hasBuiltInProvider,
-                remoteDisplayPath: _service.remoteDisplayPath,
-                appKeyController: _appKeyController,
-                appSecretController: _appSecretController,
-                appNameController: _appNameController,
-                obscureSecret: _obscureSecret,
-                busy: _busy,
-                saving: _saving,
-                onToggleSecret: () =>
-                    setState(() => _obscureSecret = !_obscureSecret),
-                onSave: () => unawaited(_save()),
-              ),
+              details: destinations[index].kind == BackupDestinationKind.baidu
+                  ? BackupBaiduDetailsCard(
+                      config: _service.config,
+                      hasBuiltInProvider: _service.hasBuiltInProvider,
+                      remoteDisplayPath: _service.remoteDisplayPath,
+                      appKeyController: _appKeyController,
+                      appSecretController: _appSecretController,
+                      appNameController: _appNameController,
+                      obscureSecret: _obscureSecret,
+                      busy: _busy,
+                      saving: _saving,
+                      onToggleSecret: () =>
+                          setState(() => _obscureSecret = !_obscureSecret),
+                      onSave: () => unawaited(_save()),
+                    )
+                  : const SizedBox.shrink(),
               onToggleEnabled: (value) =>
                   unawaited(_toggleDestination(destinations[index], value)),
               onToggleDetails: () =>
@@ -422,6 +428,8 @@ class _BackupPageState extends State<BackupPage> {
                   unawaited(_changeLocalTarget(destinations[index])),
               onRemoveDirectory: () =>
                   unawaited(_removeLocalTarget(destinations[index])),
+              onEditCapacity: () =>
+                  unawaited(_editLocalCapacity(destinations[index])),
               onDisconnect: () =>
                   unawaited(_disconnectDestination(destinations[index])),
               onConnect: () => unawaited(_connect(destinations[index])),
@@ -434,38 +442,19 @@ class _BackupPageState extends State<BackupPage> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               OutlinedButton.icon(
-                onPressed: _busy ? null : _addLocalTarget,
-                icon: _pickingDirectory
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.create_new_folder_outlined, size: 17),
-                label: const Text('添加本地目录'),
+                onPressed: _busy ? null : _addBackupDestination,
+                icon: const Icon(Icons.add_rounded, size: 17),
+                label: const Text('添加备份仓'),
               ),
-              for (final descriptor in _service.providerDescriptors)
-                if (descriptor.kind != BackupDestinationKind.local.id &&
-                    descriptor.kind != BackupConfig.baiduDestinationId)
-                  OutlinedButton.icon(
-                    onPressed: _busy
-                        ? null
-                        : () => unawaited(_addGenericProvider(descriptor)),
-                    icon: Icon(
-                      descriptor.iconKey == 'folder'
-                          ? Icons.folder_rounded
-                          : Icons.cloud_rounded,
-                      size: 17,
-                    ),
-                    label: Text('添加${descriptor.displayName}'),
-                  ),
               TextButton.icon(
                 onPressed: _busy ? null : _refreshTrash,
                 icon: const Icon(Icons.refresh_rounded, size: 17),
                 label: const Text('刷新状态'),
               ),
               Text(
-                localCount == 0 ? '尚未添加本地目录' : '已添加 $localCount 个本地目录',
+                destinations.isEmpty
+                    ? '尚未添加备份仓'
+                    : '已配置 ${destinations.length} 个备份仓',
                 style: TextStyle(
                   fontSize: AppTextSizes.small,
                   color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
@@ -478,44 +467,93 @@ class _BackupPageState extends State<BackupPage> {
     );
   }
 
-  /// 按供应商描述符动态渲染配置表单并新增实例。
-  ///
-  /// 新增供应商（如腾讯 COS）只需注册 `BackupProviderDriver`，
-  /// 这里会自动出现对应入口与字段表单。
-  Future<void> _addGenericProvider(BackupProviderDescriptor descriptor) async {
+  /// 统一新增入口：先选备份能力提供者，再填必要信息，添加后由用户启用/连接。
+  Future<void> _addBackupDestination() async {
+    final descriptors = _service.providerDescriptors;
+    final existingKinds = <String>{
+      for (final destination in _service.destinations) destination.kind.id,
+    };
+    final descriptor = await showDialog<BackupProviderDescriptor>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('选择备份仓类型'),
+        content: SizedBox(
+          width: 380,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final item in descriptors)
+                  ListTile(
+                    enabled:
+                        item.multipleInstances ||
+                        !existingKinds.contains(item.kind),
+                    leading: Icon(
+                      item.iconKey == 'folder'
+                          ? Icons.folder_rounded
+                          : Icons.cloud_rounded,
+                    ),
+                    title: Text(item.displayName),
+                    subtitle: item.description.isEmpty
+                        ? null
+                        : Text(item.description),
+                    trailing:
+                        item.multipleInstances ||
+                            !existingKinds.contains(item.kind)
+                        ? null
+                        : const Text('已添加'),
+                    onTap: () => Navigator.of(dialogContext).pop(item),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('取消'),
+          ),
+        ],
+      ),
+    );
+    if (descriptor == null || !mounted) {
+      return;
+    }
     final input = await showBackupProviderFormDialog(
       context,
       descriptor: descriptor,
       title: '添加${descriptor.displayName}',
+      confirmLabel: '添加',
       showDescription: true,
     );
     if (input == null || !mounted) {
       return;
     }
-    final config = input.config;
-    final secrets = input.secrets;
     try {
       final destination = await _service.addDestination(
         kind: descriptor.kind,
-        config: config,
-        secrets: secrets,
+        config: input.config,
+        secrets: input.secrets,
+        enabled: false,
       );
       if (!mounted) {
         return;
       }
-      if (descriptor.requiresConnect) {
-        await _service.connectDestination(
-          destination.id,
-          requestCode: _promptAuthorizationCode,
-        );
+      if (destination.kind == BackupDestinationKind.baidu) {
+        final config = _service.config;
+        _appKeyController.text = config.appKey;
+        _appSecretController.text = config.appSecret;
+        _appNameController.text = config.appName;
+        setState(() => _showBaiduDetails = false);
       }
-      if (mounted) {
-        _showMessage('已添加${descriptor.displayName}备份位置');
-      }
+      final hint = descriptor.requiresConnect
+          ? '请点击「连接${descriptor.displayName}」完成授权后启用'
+          : '请打开开关启用该备份仓';
+      _showMessage('已添加${descriptor.displayName}备份仓，$hint');
     } on BackupException catch (error, stackTrace) {
       AppLogger.instance.error(
         'Backup',
-        '添加${descriptor.displayName}备份位置失败',
+        '添加${descriptor.displayName}备份仓失败',
         error: error,
         stackTrace: stackTrace,
       );
@@ -525,7 +563,7 @@ class _BackupPageState extends State<BackupPage> {
     } catch (error, stackTrace) {
       AppLogger.instance.error(
         'Backup',
-        '添加${descriptor.displayName}备份位置失败',
+        '添加${descriptor.displayName}备份仓失败',
         error: error,
         stackTrace: stackTrace,
       );
@@ -533,6 +571,101 @@ class _BackupPageState extends State<BackupPage> {
         context.showAppError('添加失败：$error');
       }
     }
+  }
+
+  Future<void> _editLocalCapacity(BackupDestinationSnapshot destination) async {
+    final currentBytes = _service.config
+        .destinationById(destination.id)
+        ?.capacityLimitBytes;
+    final controller = TextEditingController(
+      text: currentBytes == null ? '' : _formatGb(currentBytes),
+    );
+    final value = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text('设置「${destination.name}」容量上限'),
+        content: SizedBox(
+          width: 320,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('留空表示使用所在磁盘的总容量。'),
+              const SizedBox(height: 10),
+              TextField(
+                controller: controller,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: '容量上限（GB）',
+                  hintText: '例如 500',
+                  suffixText: 'GB',
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(controller.text),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (value == null || !mounted) {
+      return;
+    }
+    final trimmed = value.trim();
+    int? bytes;
+    if (trimmed.isNotEmpty) {
+      final gb = double.tryParse(trimmed);
+      if (gb == null || gb <= 0) {
+        context.showAppError('请输入大于 0 的数字');
+        return;
+      }
+      bytes = (gb * 1024 * 1024 * 1024).round();
+    }
+    try {
+      await _service.updateLocalCapacityLimit(destination.id, bytes);
+      if (mounted) {
+        _showMessage(bytes == null ? '已恢复使用磁盘总容量' : '容量上限已更新为 $trimmed GB');
+      }
+    } on BackupException catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'Backup',
+        '更新容量上限失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) {
+        context.showAppError(error.message);
+      }
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'Backup',
+        '更新容量上限失败：${destination.id}',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) {
+        context.showAppError('更新容量上限失败：$error');
+      }
+    }
+  }
+
+  String _formatGb(int bytes) {
+    final gb = bytes / (1024 * 1024 * 1024);
+    if (gb == gb.roundToDouble()) {
+      return gb.toStringAsFixed(0);
+    }
+    return gb.toStringAsFixed(2);
   }
 
   Future<String?> _pickDirectory() async {
@@ -557,39 +690,6 @@ class _BackupPageState extends State<BackupPage> {
     } finally {
       if (mounted) {
         setState(() => _pickingDirectory = false);
-      }
-    }
-  }
-
-  Future<void> _addLocalTarget() async {
-    final path = await _pickDirectory();
-    if (path == null || !mounted) {
-      return;
-    }
-    try {
-      final target = await _service.addLocalTarget(path);
-      if (mounted) {
-        _showMessage('已添加本地备份位置：${target.path}');
-      }
-    } on BackupException catch (error, stackTrace) {
-      AppLogger.instance.error(
-        'Backup',
-        '添加本地备份位置失败',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      if (mounted) {
-        context.showAppError(error.message);
-      }
-    } catch (error, stackTrace) {
-      AppLogger.instance.error(
-        'Backup',
-        '添加本地备份位置失败：$path',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      if (mounted) {
-        context.showAppError('添加本地目录失败：$error');
       }
     }
   }
@@ -685,7 +785,11 @@ class _BackupPageState extends State<BackupPage> {
   }
 
   Future<void> _refreshTrash() async {
-    await Future.wait([_service.refreshTrash(), _service.refreshQuota()]);
+    await Future.wait([
+      _service.refreshTrash(),
+      _service.refreshQuota(),
+      _service.refreshCapacities(),
+    ]);
     if (!mounted) {
       return;
     }

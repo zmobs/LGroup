@@ -13,10 +13,23 @@ class LocalDirectoryProviderDriver extends BackupProviderDriver {
     displayName: '本地目录',
     description: '备份到本机或移动硬盘上的目录，可同时添加多个。',
     iconKey: 'folder',
+    supportsQuota: true,
     isLocalDirectory: true,
     multipleInstances: true,
     fields: [
-      BackupProviderField(key: 'path', label: '备份目录', hint: '选择可写入的本地目录'),
+      BackupProviderField(
+        key: 'path',
+        label: '备份目录',
+        hint: '选择可写入的本地目录',
+        kind: BackupProviderFieldKind.directory,
+      ),
+      BackupProviderField(
+        key: 'capacityLimitBytes',
+        label: '容量上限（GB）',
+        hint: '可留空，默认使用所在磁盘总容量',
+        required: false,
+        kind: BackupProviderFieldKind.capacityLimit,
+      ),
     ],
   );
 
@@ -35,7 +48,10 @@ class LocalDirectoryProviderDriver extends BackupProviderDriver {
     if (path == null || path.trim().isEmpty) {
       throw const BackupException('本地备份目录尚未配置');
     }
-    return LocalDirectoryBackupProvider(path);
+    return LocalDirectoryBackupProvider(
+      path,
+      capacityLimitBytes: context.destination.capacityLimitBytes,
+    );
   }
 
   @override

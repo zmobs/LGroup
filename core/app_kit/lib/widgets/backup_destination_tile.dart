@@ -19,6 +19,7 @@ class BackupDestinationTile extends StatelessWidget {
     required this.onToggleDetails,
     required this.onChangeDirectory,
     required this.onRemoveDirectory,
+    required this.onEditCapacity,
     required this.onDisconnect,
     required this.onConnect,
   });
@@ -34,6 +35,7 @@ class BackupDestinationTile extends StatelessWidget {
   final VoidCallback onToggleDetails;
   final VoidCallback onChangeDirectory;
   final VoidCallback onRemoveDirectory;
+  final VoidCallback onEditCapacity;
   final VoidCallback onDisconnect;
   final VoidCallback onConnect;
 
@@ -207,6 +209,11 @@ class BackupDestinationTile extends StatelessWidget {
                   onPressed: busy ? null : onChangeDirectory,
                   icon: const Icon(Icons.drive_file_move_outline, size: 17),
                   label: const Text('更换目录'),
+                ),
+                TextButton.icon(
+                  onPressed: busy ? null : onEditCapacity,
+                  icon: const Icon(Icons.storage_rounded, size: 17),
+                  label: const Text('容量上限'),
                 ),
                 TextButton.icon(
                   onPressed: busy ? null : onRemoveDirectory,
