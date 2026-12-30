@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../services/git_status_service.dart';
 import '../core/design_tokens.dart';
+import 'app_loading.dart';
 
 const kPushBackgroundHint = '可以先关闭这个窗口，推送会在后台继续。';
 
@@ -54,13 +55,10 @@ class GitPushProgressDialog extends StatelessWidget {
       child: AlertDialog(
         title: Row(
           children: [
-            SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.4,
-                color: scheme.primary,
-              ),
+            AppLoadingIndicator(
+              size: AppLoadingSize.md,
+              strokeWidth: 2.4,
+              color: scheme.primary,
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -112,13 +110,10 @@ class GitPushProgressDialog extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(6),
-                    child: LinearProgressIndicator(
-                      value: percent,
-                      minHeight: 7,
-                      backgroundColor: scheme.surfaceContainerHighest,
-                    ),
+                  AppLinearProgress(
+                    value: percent,
+                    minHeight: 7,
+                    backgroundColor: scheme.surfaceContainerHighest,
                   ),
                   if (detail != null && detail.isNotEmpty) ...[
                     const SizedBox(height: 10),
@@ -173,13 +168,10 @@ class GitBatchPushProgressDialog extends StatelessWidget {
       child: AlertDialog(
         title: Row(
           children: [
-            SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.4,
-                color: scheme.primary,
-              ),
+            AppLoadingIndicator(
+              size: AppLoadingSize.md,
+              strokeWidth: 2.4,
+              color: scheme.primary,
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -234,13 +226,10 @@ class GitBatchPushProgressDialog extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(6),
-                    child: LinearProgressIndicator(
-                      value: overall,
-                      minHeight: 7,
-                      backgroundColor: scheme.surfaceContainerHighest,
-                    ),
+                  AppLinearProgress(
+                    value: overall,
+                    minHeight: 7,
+                    backgroundColor: scheme.surfaceContainerHighest,
                   ),
                   const SizedBox(height: 14),
                   Row(
@@ -267,13 +256,10 @@ class GitBatchPushProgressDialog extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 6),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(4),
-                    child: LinearProgressIndicator(
-                      value: percent,
-                      minHeight: 4,
-                      backgroundColor: scheme.surfaceContainerHighest,
-                    ),
+                  AppLinearProgress(
+                    value: percent,
+                    minHeight: 4,
+                    backgroundColor: scheme.surfaceContainerHighest,
                   ),
                   if (detail != null && detail.isNotEmpty) ...[
                     const SizedBox(height: 10),

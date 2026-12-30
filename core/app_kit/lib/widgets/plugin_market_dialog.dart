@@ -15,6 +15,7 @@ import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 
 import '../services/plugins/plugin_market_service.dart';
 import 'app_async_view.dart';
+import 'app_loading.dart';
 import 'app_skeleton.dart';
 import 'empty_state.dart';
 import 'plugin_install_consent_dialog.dart';
@@ -570,7 +571,7 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
                       ? const SizedBox(
                           width: 18,
                           height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+                          child: AppLoadingIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.refresh_rounded, size: 20),
                 ),
@@ -1124,11 +1125,7 @@ class _MarketPluginCard extends StatelessWidget {
               message: plugin.changelog.trim(),
               child: Row(
                 children: <Widget>[
-                  Icon(
-                    Icons.history_rounded,
-                    size: 14,
-                    color: scheme.primary,
-                  ),
+                  Icon(Icons.history_rounded, size: 14, color: scheme.primary),
                   const SizedBox(width: AppSpacing.xs),
                   Expanded(
                     child: Text(
@@ -1218,10 +1215,9 @@ class _MarketPluginCard extends StatelessWidget {
         color: scheme.primary,
         label: '正在获取插件信息…',
         highlight: true,
-        action: const SizedBox(
-          width: 18,
-          height: 18,
-          child: CircularProgressIndicator(strokeWidth: 2),
+        action: const AppLoadingIndicator(
+          size: AppLoadingSize.md,
+          strokeWidth: 2,
         ),
       );
     }
@@ -1231,10 +1227,9 @@ class _MarketPluginCard extends StatelessWidget {
         color: scheme.primary,
         label: '正在下载并安装…',
         highlight: true,
-        action: const SizedBox(
-          width: 18,
-          height: 18,
-          child: CircularProgressIndicator(strokeWidth: 2),
+        action: const AppLoadingIndicator(
+          size: AppLoadingSize.md,
+          strokeWidth: 2,
         ),
       );
     }

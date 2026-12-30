@@ -864,11 +864,15 @@ flutter test test/ui_conventions_gate_test.dart   # 门禁用例，期望全过
   - 底部消息避让：`app_feedback.dart` 暴露 `appSnackBarVisible`，普通 SnackBar 显示期间
     提醒 `ReminderBanner` 通过 `AppSnackBarSurface.bottomOffset` 上移 `kSnackBarAvoidanceOffset`，
     避免两条消息同屏重叠；新增 `feedback_snackbar_test.dart` 覆盖可见状态回落。
+  - 原生 Loading 迁移第一批：`git_push_progress_dialog` / `project_file_tree` /
+    `project_editor_panel` / `file_viewer_panel` / `plugin_market_dialog` /
+    `project_workspace_dialogs` / `dashboard_manager_dialog` 共 24 处改为
+    `AppLoadingIndicator` / `AppLinearProgress`，`raw-loading-indicator` 预算 116 → 94。
 - **验证**：`flutter test test/ui_conventions_gate_test.dart` 8 条全过；
   `backup_provider_form_dialog_test.dart`、`reminder_detail_dialog_test.dart`、
   `backup_page_test.dart`、`app_confirm_test.dart`、`terminal_slot_editor_dialog_test.dart`、
   `asset_detail_secret_test.dart` 通过。
 - **仍待办**：
   - 底部消息双链仍各自排队（已做避让不重叠，但还未合并成同一个全局消息队列/宿主）。
-  - 42 个 screen 仅 16 个使用 `AppSpacing.pagePadding`；原生 Loading 指示器存量预算 116；
+  - 42 个 screen 仅 16 个使用 `AppSpacing.pagePadding`；原生 Loading 指示器仍有 94 处存量预算；
     对话框外壳（AlertDialog/自定义 Dialog）仍缺统一壳与底部动作栏。

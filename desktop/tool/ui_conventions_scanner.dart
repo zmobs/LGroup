@@ -84,7 +84,7 @@ const Set<String> styleLiteralAllowList = {
 ///
 /// 新代码统一走 `lib/widgets/app_loading.dart`；该文件自身是唯一豁免处。
 /// 存量迁移掉一批就把这里的数字调小，目标降到 0。
-const Map<String, int> uiLoadingBudget = {'raw-loading-indicator': 116};
+const Map<String, int> uiLoadingBudget = {'raw-loading-indicator': 94};
 
 const Set<String> loadingIndicatorAllowList = {'lib/widgets/app_loading.dart'};
 

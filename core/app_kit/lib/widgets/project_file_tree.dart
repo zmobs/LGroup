@@ -5,6 +5,7 @@ import '../core/file_icons.dart';
 import '../models/git_status.dart';
 import '../services/project_file_service.dart';
 import 'git_file_badge.dart';
+import 'app_loading.dart';
 
 class ProjectFileTree extends StatelessWidget {
   const ProjectFileTree({
@@ -58,11 +59,7 @@ class ProjectFileTree extends StatelessWidget {
 
     if (loading) {
       return const Center(
-        child: SizedBox(
-          width: 24,
-          height: 24,
-          child: CircularProgressIndicator(strokeWidth: 2.4),
-        ),
+        child: AppLoadingIndicator(size: AppLoadingSize.md, strokeWidth: 2.4),
       );
     }
 
@@ -202,13 +199,10 @@ class ProjectFileTree extends StatelessWidget {
                 const SizedBox(width: 6),
               ],
               if (isLoading)
-                SizedBox(
-                  width: 12,
-                  height: 12,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 1.6,
-                    color: scheme.onSurfaceVariant,
-                  ),
+                AppLoadingIndicator(
+                  size: AppLoadingSize.xs,
+                  strokeWidth: 1.6,
+                  color: scheme.onSurfaceVariant,
                 ),
             ],
           ),
@@ -281,7 +275,8 @@ class ProjectFileTree extends StatelessWidget {
           SizedBox(
             width: 12,
             height: 12,
-            child: CircularProgressIndicator(
+            child: AppLoadingIndicator(
+              size: AppLoadingSize.xs,
               strokeWidth: 1.6,
               color: scheme.onSurfaceVariant,
             ),

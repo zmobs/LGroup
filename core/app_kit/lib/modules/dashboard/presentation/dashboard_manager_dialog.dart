@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../../../../core/design_tokens.dart';
+import '../../../../widgets/app_loading.dart';
 import '../application/dashboard_service.dart';
 import '../domain/dashboard_panel.dart';
 import 'dashboard_card_registry.dart';
@@ -206,7 +207,7 @@ class _DashboardManagerDialogState extends State<DashboardManagerDialog> {
               ? const SizedBox(
                   width: 16,
                   height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  child: AppLoadingIndicator(strokeWidth: 2),
                 )
               : const Text('保存'),
         ),
@@ -325,7 +326,7 @@ class _DashboardManagerDialogState extends State<DashboardManagerDialog> {
                         ? const SizedBox(
                             width: 13,
                             height: 13,
-                            child: CircularProgressIndicator(strokeWidth: 1.8),
+                            child: AppLoadingIndicator(strokeWidth: 1.8),
                           )
                         : const Icon(Icons.refresh_rounded, size: 16),
                     label: Text(
@@ -405,7 +406,7 @@ class _DashboardManagerDialogState extends State<DashboardManagerDialog> {
           ? const SizedBox(
               width: 16,
               height: 16,
-              child: CircularProgressIndicator(strokeWidth: 1.8),
+              child: AppLoadingIndicator(strokeWidth: 1.8),
             )
           : Icon(
               panel.icon,

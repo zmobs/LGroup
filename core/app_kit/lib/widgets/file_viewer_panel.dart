@@ -8,6 +8,7 @@ import '../core/app_feedback.dart';
 import '../core/app_shortcuts.dart';
 import '../core/design_tokens.dart';
 import '../data/editor_preferences.dart';
+import 'app_loading.dart';
 import 'file_editor_session.dart';
 import '../core/formatters.dart';
 import 'code_editor.dart';
@@ -193,7 +194,7 @@ class FileViewerPanelState extends State<FileViewerPanel> {
                             ? SizedBox(
                                 width: 14,
                                 height: 14,
-                                child: CircularProgressIndicator(
+                                child: AppLoadingIndicator(
                                   strokeWidth: 1.8,
                                   color: scheme.onPrimary,
                                 ),
@@ -363,7 +364,7 @@ class FileViewerPanelState extends State<FileViewerPanel> {
         child: SizedBox(
           width: 24,
           height: 24,
-          child: CircularProgressIndicator(strokeWidth: 2.4),
+          child: AppLoadingIndicator(size: AppLoadingSize.md, strokeWidth: 2.4),
         ),
       );
     }
@@ -392,7 +393,10 @@ class FileViewerPanelState extends State<FileViewerPanel> {
           child: SizedBox(
             width: 24,
             height: 24,
-            child: CircularProgressIndicator(strokeWidth: 2.4),
+            child: AppLoadingIndicator(
+              size: AppLoadingSize.md,
+              strokeWidth: 2.4,
+            ),
           ),
         );
       }

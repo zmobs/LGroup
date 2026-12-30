@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import '../data/editor_preferences.dart';
 import '../core/formatters.dart';
 import '../models/git_status.dart';
+import 'app_loading.dart';
 import 'code_editor.dart';
 import 'empty_state.dart';
 import 'git_file_badge.dart';
@@ -176,7 +177,7 @@ class _ProjectEditorPanelState extends State<ProjectEditorPanel> {
                           ? SizedBox(
                               width: 14,
                               height: 14,
-                              child: CircularProgressIndicator(
+                              child: AppLoadingIndicator(
                                 strokeWidth: 1.8,
                                 color: scheme.onPrimary,
                               ),
@@ -243,7 +244,7 @@ class _ProjectEditorPanelState extends State<ProjectEditorPanel> {
         child: SizedBox(
           width: 24,
           height: 24,
-          child: CircularProgressIndicator(strokeWidth: 2.4),
+          child: AppLoadingIndicator(size: AppLoadingSize.md, strokeWidth: 2.4),
         ),
       );
     }
@@ -307,7 +308,7 @@ class _ProjectEditorPanelState extends State<ProjectEditorPanel> {
         child: SizedBox(
           width: 24,
           height: 24,
-          child: CircularProgressIndicator(strokeWidth: 2.4),
+          child: AppLoadingIndicator(size: AppLoadingSize.md, strokeWidth: 2.4),
         ),
       );
     }

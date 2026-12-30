@@ -10,6 +10,7 @@ import '../models/git_commit.dart';
 import '../models/git_status.dart';
 import '../services/git_status_service.dart';
 import '../core/design_tokens.dart';
+import 'app_loading.dart';
 
 class CommitDetailDialog extends StatefulWidget {
   const CommitDetailDialog({
@@ -106,7 +107,7 @@ class _CommitDetailDialogState extends State<CommitDetailDialog> {
                             const SizedBox(
                               width: 14,
                               height: 14,
-                              child: CircularProgressIndicator(strokeWidth: 2),
+                              child: AppLoadingIndicator(strokeWidth: 2),
                             ),
                             const SizedBox(width: 8),
                             Text(
@@ -450,10 +451,9 @@ class DiffDialog extends StatelessWidget {
           builder: (context, snapshot) {
             if (snapshot.connectionState != ConnectionState.done) {
               return const Center(
-                child: SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: CircularProgressIndicator(strokeWidth: 2.4),
+                child: AppLoadingIndicator(
+                  size: AppLoadingSize.md,
+                  strokeWidth: 2.4,
                 ),
               );
             }
@@ -655,10 +655,9 @@ class _FileHistoryDialogState extends State<FileHistoryDialog> {
           builder: (context, snapshot) {
             if (snapshot.connectionState != ConnectionState.done) {
               return const Center(
-                child: SizedBox(
-                  width: 24,
-                  height: 24,
-                  child: CircularProgressIndicator(strokeWidth: 2.4),
+                child: AppLoadingIndicator(
+                  size: AppLoadingSize.md,
+                  strokeWidth: 2.4,
                 ),
               );
             }
