@@ -184,6 +184,7 @@ try {
 }
 
 # 自动化测试失败时自动创建报障任务，管理台「报障」队列与 worker 可直接接手；
+# 每个失败用例单独建一条任务，方便内置 LLM 逐个定位解决；
 # 服务端按失败指纹幂等去重，同一失败重复跑 CI 不会重复建单。
 $failed = ($summary.success -eq $false)
 if ($null -ne $summary.failed -and [int]$summary.failed -gt 0) { $failed = $true }
@@ -196,45 +197,87 @@ if ($failed) {
   if ($junitForBug.Length -gt 400000) {
     $junitForBug = $junitForBug.Substring(0, 400000)
   }
-  $bugPayload = [ordered]@{
-    appId         = $AppId
-    platform      = $Platform
-    version       = $version
-    build         = $build
-    repository    = $repository
-    branch        = $branch
-    commitSha     = $commitSha
-    workflowRunId = $runId
-    runUrl        = $runUrl
-    suite         = $Suite
-    command       = $testCommand
-    commitMessage = $commitMessage
-    testReportId  = $reportId
-    generatedAt   = $generatedAt
-    summary       = $summary
+
+  $failedCases = @()
+  if ($null -ne $summary.failedCases) {
+    $failedCases = @($summary.failedCases)
   }
-  if ($junitForBug) {
-    $bugPayload['junitXml'] = $junitForBug
+
+  if ($failedCases.Count -gt 0) {
+    $reportSummaries = @()
+    foreach ($case in $failedCases) {
+      $reportSummaries += [ordered]@{
+        success     = $false
+        total       = 1
+        passed      = 0
+        failed      = 1
+        errors      = 0
+        skipped     = 0
+        durationMs  = 0
+        generatedAt = $generatedAt
+        warnings    = @()
+        failedCases = @($case)
+        screenshots = @()
+      }
+    }
+  } else {
+    $reportSummaries = @($summary)
   }
-  $bugJson = $bugPayload | ConvertTo-Json -Depth 24 -Compress
-  try {
-    $bugResponse = Invoke-RestMethod -Method Post `
-      -Uri "$base/api/bug-reports/ci" `
-      -Headers @{ Authorization = "Bearer $Token" } `
-      -ContentType 'application/json; charset=utf-8' `
-      -Body ([System.Text.Encoding]::UTF8.GetBytes($bugJson)) `
-      -TimeoutSec 30
-    $bugId = if ($bugResponse.id) { $bugResponse.id } else { '' }
-    $duplicateNote = if ($bugResponse.duplicate -eq $true) { '（重复失败，复用已有任务）' } else { '' }
-    Write-Host "测试失败已自动报障：id=$bugId$duplicateNote"
+
+  $reportedIds = @()
+  foreach ($caseSummary in $reportSummaries) {
+    $bugPayload = [ordered]@{
+      appId         = $AppId
+      platform      = $Platform
+      version       = $version
+      build         = $build
+      repository    = $repository
+      branch        = $branch
+      commitSha     = $commitSha
+      workflowRunId = $runId
+      runUrl        = $runUrl
+      suite         = $Suite
+      command       = $testCommand
+      commitMessage = $commitMessage
+      testReportId  = $reportId
+      generatedAt   = $generatedAt
+      summary       = $caseSummary
+    }
+    if ($junitForBug) {
+      $bugPayload['junitXml'] = $junitForBug
+    }
+    $caseName = ''
+    if ($caseSummary -is [System.Collections.IDictionary] -and $caseSummary.Contains('failedCases')) {
+      $caseList = @($caseSummary.failedCases)
+      if ($caseList.Count -gt 0 -and $null -ne $caseList[0]) {
+        $caseName = [string]$caseList[0].name
+      }
+    }
+    $label = if ($caseName) { "用例「$caseName」" } else { '测试套件' }
+    try {
+      $bugJson = $bugPayload | ConvertTo-Json -Depth 24 -Compress
+      $bugResponse = Invoke-RestMethod -Method Post `
+        -Uri "$base/api/bug-reports/ci" `
+        -Headers @{ Authorization = "Bearer $Token" } `
+        -ContentType 'application/json; charset=utf-8' `
+        -Body ([System.Text.Encoding]::UTF8.GetBytes($bugJson)) `
+        -TimeoutSec 30
+      $bugId = if ($bugResponse.id) { $bugResponse.id } else { '' }
+      $duplicateNote = if ($bugResponse.duplicate -eq $true) { '（重复失败，复用已有任务）' } else { '' }
+      Write-Host "测试失败已自动报障：$label id=$bugId$duplicateNote"
+      if ($bugId) { $reportedIds += $bugId }
+    } catch {
+      Write-Warning "测试失败自动报障上传失败（$label，不阻塞构建）：$($_.Exception.Message)"
+    }
+  }
+
+  if ($reportedIds.Count -gt 0) {
     try {
       $markerPath = Join-Path $ReportDir '.bug_report_reported'
-      [System.IO.File]::WriteAllText($markerPath, [string]$bugId)
+      [System.IO.File]::WriteAllText($markerPath, ($reportedIds -join ','))
     } catch {
       Write-Warning "写入报障标记失败（不影响上报）：$($_.Exception.Message)"
     }
-  } catch {
-    Write-Warning "测试失败自动报障上传失败（不阻塞构建）：$($_.Exception.Message)"
   }
 }
 exit 0
