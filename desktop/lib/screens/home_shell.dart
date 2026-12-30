@@ -962,6 +962,8 @@ class _HomeShellState extends State<HomeShell> {
               ? () => unawaited(_openDataSecurity())
               : null,
           accountController: _deps.accountController,
+          networkSupervisor:
+              _hubNetworkSupervisor ?? _deps.networkSupervisorProvider?.call(),
           onRequestUnlock: _requestUnlock,
         ),
       ),

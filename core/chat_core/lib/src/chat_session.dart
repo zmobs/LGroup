@@ -3644,6 +3644,14 @@ class ChatSession {
       unawaited(_stopConnection());
       return;
     }
+    if (code == 'membership') {
+      // 不在房间 / 已被移出：重连只会一直撞同一道门，按终态停止并交给宿主提示。
+      _chatDisabledReason = text;
+      _lastError = text;
+      _setState(ChatConnectionState.error, error: text);
+      unawaited(_stopConnection());
+      return;
+    }
     if (code == 'recall') {
       // 撤回失败只给发起者回帧，用 toast 反馈，不动连接状态、不累计 lastError。
       _recalling.clear();

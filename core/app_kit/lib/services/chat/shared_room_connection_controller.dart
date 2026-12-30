@@ -4,8 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:lgroup_chat_core/lgroup_chat_core.dart';
 
 import '../../core/app_logger.dart';
-import '../../core/chat_logger_adapter.dart';
 import 'account_service.dart';
+import 'cloud_session_factory.dart';
 
 /// 共享聊天室（用户聊天室）单房间连接控制器。
 ///
@@ -24,6 +24,12 @@ class SharedRoomConnectionController extends ChangeNotifier {
   String _error = '';
   int _generation = 0;
   bool _disposed = false;
+  DateTime? _lastActivityAt;
+  DateTime? _lastConnectedAt;
+
+  DateTime? get lastActivityAt => _lastActivityAt;
+
+  DateTime? get lastConnectedAt => _lastConnectedAt;
 
   SharedRoomInfo? get room => _room;
 
@@ -97,7 +103,7 @@ class SharedRoomConnectionController extends ChangeNotifier {
       return;
     }
 
-    final session = ChatSession(
+    final session = CloudChatSessionFactory.sharedRoom(
       credentials: ChatCredentials(
         serverUrl: _account.serverUrl,
         terminalId: user.id,
@@ -106,8 +112,6 @@ class SharedRoomConnectionController extends ChangeNotifier {
         displayName: user.displayName,
         avatar: user.avatar,
       ),
-      role: 'user',
-      logger: appChatLogger,
     );
     session.addListener(_handleSessionChanged);
     _session = session;
@@ -150,6 +154,8 @@ class SharedRoomConnectionController extends ChangeNotifier {
     final room = _room;
     _room = null;
     _error = '';
+    _lastActivityAt = null;
+    _lastConnectedAt = null;
     await _closeSession(notify: false);
     if (room != null) {
       AppLogger.instance.info(_tag, '离开共享聊天室 room=${room.id}');
@@ -185,9 +191,11 @@ class SharedRoomConnectionController extends ChangeNotifier {
     }
     final session = _session!;
     final lastError = session.lastError ?? '';
+    _lastActivityAt = DateTime.now();
     switch (session.state) {
       case ChatConnectionState.connected:
         _error = '';
+        _lastConnectedAt = _lastActivityAt;
       case ChatConnectionState.error:
         _error = lastError.isNotEmpty ? lastError : '连接失败，请稍后重试';
       case ChatConnectionState.disconnected:

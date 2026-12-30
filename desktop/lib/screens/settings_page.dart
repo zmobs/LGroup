@@ -21,9 +21,11 @@ import 'package:lgroup_app_kit/services/chat/chat_server_url.dart';
 import 'package:lgroup_app_kit/services/ctl/app_screenshot_service.dart';
 import 'package:lgroup_app_kit/services/file_association_service.dart';
 import 'package:lgroup_app_kit/services/backup/auto_backup_scheduler.dart';
+import 'package:lgroup_app_kit/services/network/network_channel_supervisor.dart';
 import 'package:lgroup_app_kit/services/startup_service.dart';
 import 'package:lgroup_app_kit/services/update/app_update_controller.dart';
 import 'package:lgroup_app_kit/widgets/help_tip.dart';
+import 'package:lgroup_app_kit/widgets/network_channels_panel.dart';
 
 import 'bug_report_dialog.dart';
 import 'vault_cli_access_dialog.dart';
@@ -46,6 +48,7 @@ class SettingsPage extends StatefulWidget {
     this.onOpenDataSecurity,
     this.onRequestUnlock,
     this.accountController,
+    this.networkSupervisor,
     this.initialSection = SettingsSection.appearance,
   });
 
@@ -66,6 +69,9 @@ class SettingsPage extends StatefulWidget {
 
   /// 账号控制器：一键报障提交时用来取账号 access token 或本机终端凭据。
   final AccountController? accountController;
+
+  /// 统一网络通道监督器：设置页「网络通道」入口展示所有云端 WS / 共享聊天室 / 局域网通道。
+  final NetworkChannelSupervisor? networkSupervisor;
 
   /// 打开时默认选中的分区，便于外部入口（如顶部 LLM 状态灯）直达。
   final SettingsSection initialSection;
@@ -904,6 +910,15 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
             _ActionTile(
               scheme: scheme,
+              icon: Icons.hub_outlined,
+              title: '网络通道',
+              subtitle: widget.networkSupervisor == null
+                  ? '网络通道监督器尚未就绪'
+                  : '查看云端 WS、共享聊天室、局域网直连状态并刷新',
+              onTap: () => unawaited(_openNetworkChannels()),
+            ),
+            _ActionTile(
+              scheme: scheme,
               icon: Icons.report_problem_outlined,
               title: '一键报障',
               subtitle: '描述问题并上传当前窗口截图、运行日志与诊断信息',
@@ -926,6 +941,37 @@ class _SettingsPageState extends State<SettingsPage> {
       MaterialPageRoute<void>(
         builder: (routeContext) =>
             LogPage(onBack: () => Navigator.of(routeContext).pop()),
+      ),
+    );
+  }
+
+  Future<void> _openNetworkChannels() async {
+    final supervisor = widget.networkSupervisor;
+    if (supervisor == null) {
+      if (mounted) {
+        context.showAppMessage('网络通道监督器尚未就绪');
+      }
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('网络通道'),
+        content: SizedBox(
+          width: 560,
+          child: SingleChildScrollView(
+            child: NetworkChannelsPanel(
+              supervisor: supervisor,
+              margin: EdgeInsets.zero,
+            ),
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('关闭'),
+          ),
+        ],
       ),
     );
   }

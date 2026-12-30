@@ -203,9 +203,12 @@ class SharedRoomChannel implements ManagedNetworkChannel {
       kind: kind,
       state: state,
       lastError: controller.error,
+      lastActivityAt: controller.lastActivityAt,
       details: <String, Object?>{
         if (room != null) 'roomId': room.id,
         if (room != null) 'room': 'g_${room.id}',
+        if (controller.lastConnectedAt != null)
+          'lastConnectedAt': controller.lastConnectedAt!.toIso8601String(),
       },
     );
   }

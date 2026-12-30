@@ -79,6 +79,11 @@ class _UserRoomsPageState extends State<UserRoomsPage> {
     if (!oldWidget.isActive && widget.isActive) {
       unawaited(_refreshRooms());
     }
+    if (oldWidget.isActive && !widget.isActive && _openRoom != null) {
+      // 离开本页 / 切到组团信息页签：释放共享房间连接，避免后台空挂 WS。
+      setState(() => _openRoom = null);
+      unawaited(widget.controller.sharedRoom.close());
+    }
   }
 
   Future<void> _init() async {
@@ -118,6 +123,17 @@ class _UserRoomsPageState extends State<UserRoomsPage> {
       unawaited(_refreshRooms());
     }
     setState(() {});
+  }
+
+  void _handleFatalRoomExit(String message) {
+    if (!mounted) {
+      return;
+    }
+    setState(() => _openRoom = null);
+    if (message.isNotEmpty) {
+      context.showAppMessage(message);
+    }
+    unawaited(_refreshRooms(force: true));
   }
 
   Future<void> _join(SharedRoomInfo room) async {
@@ -197,6 +213,7 @@ class _UserRoomsPageState extends State<UserRoomsPage> {
         room: room,
         connection: widget.controller.sharedRoom,
         onBack: () => setState(() => _openRoom = null),
+        onFatalExit: _handleFatalRoomExit,
       );
     }
     final signedIn = widget.controller.signedIn;
@@ -440,11 +457,13 @@ class _SharedRoomChatView extends StatefulWidget {
     required this.room,
     required this.connection,
     required this.onBack,
+    required this.onFatalExit,
   });
 
   final SharedRoomInfo room;
   final SharedRoomConnectionController connection;
   final VoidCallback onBack;
+  final ValueChanged<String> onFatalExit;
 
   @override
   State<_SharedRoomChatView> createState() => _SharedRoomChatViewState();
@@ -454,6 +473,7 @@ class _SharedRoomChatViewState extends State<_SharedRoomChatView> {
   final TextEditingController _composer = TextEditingController();
   final ScrollController _scroll = ScrollController();
   String _sendError = '';
+  bool _fatalExitHandled = false;
 
   @override
   void initState() {
@@ -474,6 +494,25 @@ class _SharedRoomChatViewState extends State<_SharedRoomChatView> {
   void _onConnectionChanged() {
     if (!mounted) {
       return;
+    }
+    final session = widget.connection.session;
+    if (!_fatalExitHandled &&
+        session != null &&
+        session.state == ChatConnectionState.error &&
+        session.chatDisabledReason.isNotEmpty) {
+      _fatalExitHandled = true;
+      final message = session.chatDisabledReason;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          widget.onFatalExit(message);
+        }
+      });
+    }
+    if (session != null && session.isConnected) {
+      final seq = session.latestSeq;
+      if (seq > 0) {
+        session.markRead(seq);
+      }
     }
     setState(() {});
     _scrollToBottom();
@@ -523,6 +562,7 @@ class _SharedRoomChatViewState extends State<_SharedRoomChatView> {
     final error = connection.error.isNotEmpty ? connection.error : _sendError;
     final connecting =
         connection.isConnecting || (session == null && error.isEmpty);
+    final hasOlder = session?.hasMoreOlder == true;
     return Padding(
       padding: AppSpacing.pagePadding,
       child: Column(
@@ -591,9 +631,25 @@ class _SharedRoomChatViewState extends State<_SharedRoomChatView> {
                     padding: const EdgeInsets.symmetric(
                       vertical: AppSpacing.sm,
                     ),
-                    itemCount: messages.length,
+                    itemCount: messages.length + (hasOlder ? 1 : 0),
                     itemBuilder: (context, index) {
-                      final message = messages[index];
+                      if (hasOlder && index == 0) {
+                        final loading = session?.loadingOlder == true;
+                        return Center(
+                          child: loading
+                              ? const Padding(
+                                  padding: EdgeInsets.all(AppSpacing.xs),
+                                  child: AppLoadingIndicator(
+                                    size: AppLoadingSize.sm,
+                                  ),
+                                )
+                              : TextButton(
+                                  onPressed: () => session?.loadOlder(),
+                                  child: const Text('加载更早消息'),
+                                ),
+                        );
+                      }
+                      final message = messages[hasOlder ? index - 1 : index];
                       final selfId =
                           session?.self?.id ??
                           session?.credentials.terminalId ??

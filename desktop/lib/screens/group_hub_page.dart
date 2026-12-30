@@ -49,7 +49,21 @@ class _GroupHubPageState extends State<GroupHubPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              PageHeader(title: '来组团', subtitle: '共享聊天室与组团信息 · 凑齐人数后自动建群'),
+              ListenableBuilder(
+                listenable: widget.controller.sharedRoom,
+                builder: (context, _) {
+                  final connection = widget.controller.sharedRoom;
+                  final status = !connection.hasActiveRoom
+                      ? ''
+                      : connection.isConnected
+                      ? ' · 聊天室已连接'
+                      : ' · 聊天室连接中…';
+                  return PageHeader(
+                    title: '来组团',
+                    subtitle: '共享聊天室与组团信息 · 凑齐人数后自动建群$status',
+                  );
+                },
+              ),
               const SizedBox(height: AppSpacing.md),
               Align(
                 alignment: Alignment.centerLeft,

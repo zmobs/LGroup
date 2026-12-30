@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:lgroup_satellite_core/lgroup_satellite_core.dart';
 import 'package:flutter/material.dart';
 import 'package:lgroup_app_kit/widgets/app_loading.dart';
+import 'package:lgroup_app_kit/widgets/network_channels_panel.dart';
 import 'package:flutter/services.dart';
 
 import 'package:lgroup_app_kit/composition/app_scope.dart';
@@ -2903,7 +2904,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
                     onConnect: () => unawaited(_chat!.connect()),
                   ),
                 if (widget.networkSupervisor != null)
-                  _NetworkChannelsBar(supervisor: widget.networkSupervisor!),
+                  NetworkChannelsPanel(supervisor: widget.networkSupervisor!),
                 if (_hasCredentials && _chat != null && _selfIsPrimary)
                   _ControlLeaseBar(
                     scheme: scheme,
@@ -3004,138 +3005,6 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
           ),
         ],
       ),
-    );
-  }
-}
-
-/// 内置网络通道统一状态卡片：云端 WS 与 LAN 直连同一份监督快照。
-///
-/// 仅作诊断展示：云端灯的在线判定仍以 cloud-ws 快照为准，LAN 只显示增强通道
-/// 状态，不参与在线判定。
-class _NetworkChannelsBar extends StatelessWidget {
-  const _NetworkChannelsBar({required this.supervisor});
-
-  final NetworkChannelSupervisor supervisor;
-
-  static String _kindLabel(NetworkChannelKind kind) => switch (kind) {
-    NetworkChannelKind.cloudWebSocket => '云端 WS',
-    NetworkChannelKind.sharedRoomWebSocket => '共享聊天室 WS',
-    NetworkChannelKind.lanDirect => '局域网直连',
-  };
-
-  static String _stateLabel(NetworkChannelState state) => switch (state) {
-    NetworkChannelState.stopped => '未启动',
-    NetworkChannelState.starting => '启动中',
-    NetworkChannelState.ready => '正常',
-    NetworkChannelState.degraded => '监听中（未直连）',
-    NetworkChannelState.error => '异常',
-  };
-
-  static IconData _iconFor(NetworkChannelKind kind) => switch (kind) {
-    NetworkChannelKind.cloudWebSocket => Icons.cloud_outlined,
-    NetworkChannelKind.sharedRoomWebSocket => Icons.forum_outlined,
-    NetworkChannelKind.lanDirect => Icons.lan_outlined,
-  };
-
-  static Color _stateColor(ColorScheme scheme, NetworkChannelState state) =>
-      switch (state) {
-        NetworkChannelState.ready => AppColors.success(scheme),
-        NetworkChannelState.error => AppColors.danger(scheme),
-        NetworkChannelState.degraded ||
-        NetworkChannelState.starting => AppColors.warning(scheme),
-        NetworkChannelState.stopped => scheme.outline,
-      };
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return ListenableBuilder(
-      listenable: supervisor,
-      builder: (context, _) {
-        final snapshots = supervisor.snapshots;
-        return Container(
-          margin: const EdgeInsets.only(bottom: AppSpacing.md),
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.md,
-            vertical: AppSpacing.sm,
-          ),
-          decoration: BoxDecoration(
-            color: scheme.surfaceContainerHigh.withValues(alpha: 0.5),
-            borderRadius: BorderRadius.circular(AppRadii.md),
-            border: Border.all(
-              color: scheme.outlineVariant.withValues(alpha: 0.35),
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Row(
-                children: <Widget>[
-                  Icon(
-                    Icons.hub_outlined,
-                    size: 18,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                  const SizedBox(width: AppSpacing.sm),
-                  Expanded(
-                    child: Text(
-                      '内置网络通道',
-                      style: TextStyle(
-                        fontSize: AppTextSizes.small,
-                        fontWeight: FontWeight.w600,
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () =>
-                        unawaited(supervisor.handleNetworkChanged()),
-                    child: const Text('刷新通道'),
-                  ),
-                ],
-              ),
-              if (snapshots.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: AppSpacing.xs),
-                  child: Text(
-                    '尚未注册通道',
-                    style: TextStyle(
-                      fontSize: AppTextSizes.small,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                )
-              else
-                for (final snapshot in snapshots)
-                  Padding(
-                    padding: const EdgeInsets.only(top: AppSpacing.xs),
-                    child: Row(
-                      children: <Widget>[
-                        Icon(
-                          _iconFor(snapshot.kind),
-                          size: 16,
-                          color: _stateColor(scheme, snapshot.state),
-                        ),
-                        const SizedBox(width: AppSpacing.sm),
-                        Expanded(
-                          child: Text(
-                            '${_kindLabel(snapshot.kind)} · '
-                            '${_stateLabel(snapshot.state)}'
-                            '${snapshot.lastError.isEmpty ? '' : '：${snapshot.lastError}'}',
-                            style: TextStyle(
-                              fontSize: AppTextSizes.small,
-                              height: 1.4,
-                              color: scheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-            ],
-          ),
-        );
-      },
     );
   }
 }
