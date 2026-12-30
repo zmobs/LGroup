@@ -329,6 +329,89 @@ void main() {
     expect(server.botParseResultFrames.single['runId'], 'run_1');
   });
 
+  test('任务群编排：接收解析/完成帧回调并回传 submit/finish', () async {
+    final server = await FakeChatServer.start();
+    addTearDown(server.close);
+    final credentials = ChatCredentials(
+      serverUrl: server.url,
+      terminalId: 't4',
+      token: 'tok',
+      displayName: '主终端',
+    );
+    final session = ChatSession(
+      auth: _MemoryAuth(credentials),
+      role: 'chat',
+      roles: const <String>['agent', 'chat'],
+      credentials: credentials,
+    );
+    addTearDown(session.dispose);
+    final parsed = Completer<RemoteBotPlanRequest>();
+    final completed = Completer<RemoteBotPlanComplete>();
+    session.onBotPlanParse = parsed.complete;
+    session.onBotPlanComplete = completed.complete;
+    await session.connect();
+    await _until(() => session.isConnected);
+
+    server.pushFrame(<String, dynamic>{
+      'type': 'bot_plan_parse',
+      'planId': 'pl_1',
+      'topicId': 'tp_1',
+      'topicName': '发布检查',
+      'instruction': '检查两个平台的构建',
+      'appId': 'opencode',
+      'actionId': 'opencode.run',
+      'projectId': 'proj_1',
+      'scopeType': 'project',
+      'scopeId': 'proj_1',
+      'targets': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'terminalId': 'term_a',
+          'botId': 'bot_a',
+          'botName': 'Mac mini',
+          'online': true,
+        },
+      ],
+    });
+    final request = await parsed.future.timeout(const Duration(seconds: 2));
+    expect(request.targets.single.terminalId, 'term_a');
+    session.submitBotPlan(
+      planId: 'pl_1',
+      items: <Map<String, String>>[
+        <String, String>{
+          'targetTerminalId': 'term_a',
+          'instruction': '构建 macOS',
+        },
+      ],
+    );
+    session.finishBotPlan(planId: 'pl_1', text: '两个平台都通过');
+    await _until(
+      () =>
+          server.botPlanSubmitFrames.isNotEmpty &&
+          server.botPlanFinishFrames.isNotEmpty,
+    );
+    final submitted = server.botPlanSubmitFrames.single['items'] as List;
+    expect((submitted.single as Map)['instruction'], '构建 macOS');
+    expect(server.botPlanFinishFrames.single['text'], '两个平台都通过');
+
+    server.pushFrame(<String, dynamic>{
+      'type': 'bot_plan_complete',
+      'planId': 'pl_1',
+      'topicId': 'tp_1',
+      'instruction': '检查两个平台的构建',
+      'items': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'itemId': 'itm_1',
+          'targetTerminalId': 'term_a',
+          'botName': 'Mac mini',
+          'status': 'success',
+          'output': '构建通过',
+        },
+      ],
+    });
+    final done = await completed.future.timeout(const Duration(seconds: 2));
+    expect(done.items.single.status, 'success');
+  });
+
   test('派发任务时经 taskSink 落账，结果帧回填预览', () async {
     final server = await FakeChatServer.start(
       bots: <Map<String, dynamic>>[

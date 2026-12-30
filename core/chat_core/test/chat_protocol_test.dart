@@ -959,6 +959,85 @@ void main() {
     );
   });
 
+  test('任务群编排帧：submit / finish 构造与请求 / 完成帧解析', () {
+    expect(
+      ChatProtocol.botPlanSubmit(
+        planId: 'pl_1',
+        items: <Map<String, dynamic>>[
+          <String, dynamic>{
+            'targetTerminalId': 'term_a',
+            'instruction': '修构建脚本',
+          },
+        ],
+      ),
+      <String, dynamic>{
+        'type': 'bot_plan_submit',
+        'planId': 'pl_1',
+        'items': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'targetTerminalId': 'term_a',
+            'instruction': '修构建脚本',
+          },
+        ],
+      },
+    );
+    expect(
+      ChatProtocol.botPlanFinish(planId: 'pl_1', text: ' 都完成了 '),
+      <String, dynamic>{
+        'type': 'bot_plan_finish',
+        'planId': 'pl_1',
+        'text': '都完成了',
+      },
+    );
+    final request = RemoteBotPlanRequest.tryParse(<String, dynamic>{
+      'planId': 'pl_1',
+      'topicId': 'tp_1',
+      'topicName': '发布检查',
+      'instruction': '检查两个平台的构建',
+      'appId': 'opencode',
+      'actionId': 'opencode.run',
+      'projectId': 'proj_1',
+      'scopeType': 'project',
+      'scopeId': 'proj_1',
+      'targets': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'terminalId': 'term_a',
+          'botId': 'bot_a',
+          'botName': 'Mac mini',
+          'platform': 'macos',
+          'online': true,
+        },
+      ],
+      'context': <String>['用户：检查两个平台的构建'],
+    });
+    expect(request, isNotNull);
+    expect(request!.targets.single.botName, 'Mac mini');
+    expect(request.targets.single.online, isTrue);
+    expect(request.invokeArgs, isEmpty);
+
+    final complete = RemoteBotPlanComplete.tryParse(<String, dynamic>{
+      'planId': 'pl_1',
+      'topicId': 'tp_1',
+      'instruction': '检查两个平台的构建',
+      'items': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'itemId': 'itm_1',
+          'targetTerminalId': 'term_a',
+          'botName': 'Mac mini',
+          'status': 'success',
+          'output': '构建通过',
+        },
+      ],
+    });
+    expect(complete, isNotNull);
+    expect(complete!.items.single.status, 'success');
+    expect(complete.items.single.output, '构建通过');
+    expect(
+      RemoteBotPlanRequest.tryParse(<String, dynamic>{'planId': 'x'}),
+      isNull,
+    );
+  });
+
   test('ChatHandoff 解析交接记录与产物，缺 id 返回 null', () {
     final parsed = ChatHandoff.tryParse(<String, dynamic>{
       'id': 'hof_1',
@@ -986,9 +1065,12 @@ void main() {
     expect(ChatHandoff.tryParse(<String, dynamic>{'topicId': 'x'}), isNull);
   });
 
-  test('入站帧清单 39 项且不重复，查询应答单列 3 项', () {
-    expect(ChatFrame.inbound, hasLength(39));
-    expect(ChatFrame.inbound.toSet(), hasLength(39));
+  test('入站帧清单 42 项且不重复，查询应答单列 3 项', () {
+    expect(ChatFrame.inbound, hasLength(42));
+    expect(ChatFrame.inbound.toSet(), hasLength(42));
+    expect(ChatFrame.inbound, contains('bot_plan_parse'));
+    expect(ChatFrame.inbound, contains('bot_plan_accepted'));
+    expect(ChatFrame.inbound, contains('bot_plan_complete'));
     expect(ChatFrame.inbound, contains('primary.state'));
     expect(ChatFrame.inbound, isNot(contains('vault.query')));
     expect(ChatFrame.inbound, contains('control.available'));

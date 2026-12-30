@@ -596,6 +596,15 @@ class ChatSession {
   /// 让「下发一步 → 拿结果 → 决定下一步」的顺序逻辑直接 await。
   void Function(RemoteBotAgentStepResult result)? onBotAgentStepResult;
 
+  /// 主终端收到任务群编排请求时回调：把目标拆成子任务并回 [submitBotPlan]。
+  void Function(RemoteBotPlanRequest request)? onBotPlanParse;
+
+  /// 主终端提交编排计划后的逐项受理回执回调。
+  void Function(RemoteBotPlanAccepted accepted)? onBotPlanAccepted;
+
+  /// 编排计划全部子任务收敛后回调：主终端据此写汇总并回 [finishBotPlan]。
+  void Function(RemoteBotPlanComplete complete)? onBotPlanComplete;
+
   /// 服务端下发局域网直连票据时回调（`direct_ticket` 帧）。
   ///
   /// [onDirectTicket] 收到的是原始帧（ticket / ownerTerminalId / ttlMs），
@@ -1976,6 +1985,29 @@ class ChatSession {
     _sendRaw(ChatProtocol.botAgentCancel(runId: runId, reason: reason));
   }
 
+  /// 主终端提交任务群编排计划：每项指定目标终端与子任务指令。
+  void submitBotPlan({
+    required String planId,
+    required List<Map<String, String>> items,
+  }) {
+    if (!isConnected || !hasAgentRole || planId.isEmpty || items.isEmpty) {
+      return;
+    }
+    final payload = <Map<String, dynamic>>[
+      for (final item in items) <String, dynamic>{...item},
+    ];
+    _sendRaw(ChatProtocol.botPlanSubmit(planId: planId, items: payload));
+  }
+
+  /// 主终端提交编排汇总文本：服务端落一条机器人汇总消息。
+  void finishBotPlan({required String planId, required String text}) {
+    final value = text.trim();
+    if (!isConnected || !hasAgentRole || planId.isEmpty || value.isEmpty) {
+      return;
+    }
+    _sendRaw(ChatProtocol.botPlanFinish(planId: planId, text: value));
+  }
+
   /// owner 代理发起一次写操作确认：服务端会把卡片广播到房间。
   ///
   /// 只有 `role=agent` 的连接能发；服务端还会校验 bot 归属与任务仍在执行中。
@@ -2601,6 +2633,12 @@ class ChatSession {
         _handleBotPreflightResult(map);
       case ChatFrame.botAgentStepResult:
         _handleBotAgentStepResult(map);
+      case ChatFrame.botPlanParse:
+        _handleBotPlanParse(map);
+      case ChatFrame.botPlanAccepted:
+        _handleBotPlanAccepted(map);
+      case ChatFrame.botPlanComplete:
+        _handleBotPlanComplete(map);
       case ChatFrame.directTicket:
         onDirectTicket?.call(map);
       case ChatFrame.primaryState:
@@ -2799,6 +2837,27 @@ class ChatSession {
     final request = RemoteBotParseRequest.tryParse(map);
     if (request != null) {
       onBotParse?.call(request);
+    }
+  }
+
+  void _handleBotPlanParse(Map<String, dynamic> map) {
+    final request = RemoteBotPlanRequest.tryParse(map);
+    if (request != null) {
+      onBotPlanParse?.call(request);
+    }
+  }
+
+  void _handleBotPlanAccepted(Map<String, dynamic> map) {
+    final accepted = RemoteBotPlanAccepted.tryParse(map);
+    if (accepted != null) {
+      onBotPlanAccepted?.call(accepted);
+    }
+  }
+
+  void _handleBotPlanComplete(Map<String, dynamic> map) {
+    final complete = RemoteBotPlanComplete.tryParse(map);
+    if (complete != null) {
+      onBotPlanComplete?.call(complete);
     }
   }
 

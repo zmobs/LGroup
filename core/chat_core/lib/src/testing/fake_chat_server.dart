@@ -118,6 +118,8 @@ class FakeChatServer {
 
   /// 收到的 bot_parse_result 帧。
   final List<Map<String, dynamic>> botParseResultFrames = [];
+  final List<Map<String, dynamic>> botPlanSubmitFrames = [];
+  final List<Map<String, dynamic>> botPlanFinishFrames = [];
 
   /// 收到的 primary.follow 帧（桌面主终端回应是否进入分身模式）。
   final List<Map<String, dynamic>> primaryFollowFrames = [];
@@ -781,6 +783,14 @@ class FakeChatServer {
     }
     if (type == 'bot_parse_result') {
       botParseResultFrames.add(frame);
+      return;
+    }
+    if (type == 'bot_plan_submit') {
+      botPlanSubmitFrames.add(frame);
+      return;
+    }
+    if (type == 'bot_plan_finish') {
+      botPlanFinishFrames.add(frame);
       return;
     }
     if (type == 'primary.follow') {

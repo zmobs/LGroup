@@ -1116,6 +1116,8 @@ class RemoteBotAgent {
     service.onBotConfirmResult = _handleConfirmResult;
     service.addListener(_handleServiceConnectionChanged);
     service.onBotParse = _handleBotParse;
+    service.onBotPlanParse = _handleBotPlanParse;
+    service.onBotPlanComplete = _handleBotPlanComplete;
     service.onPrimaryStateChanged = _handlePrimaryStateChanged;
     service.onIncomingMessage = (message) {
       onIncomingMessage?.call(message, service.self?.id ?? '');
@@ -1993,6 +1995,155 @@ class RemoteBotAgent {
     } finally {
       _canceled.remove(task.taskId);
     }
+  }
+
+  /// 任务群编排请求：主终端 LLM 把一句目标拆成多个子任务，分给群内分身并行跑。
+  void _handleBotPlanParse(RemoteBotPlanRequest request) {
+    unawaited(_runBotPlanParse(request));
+  }
+
+  Future<void> _runBotPlanParse(RemoteBotPlanRequest request) async {
+    final service = _service;
+    if (service == null || !service.isConnected) {
+      return;
+    }
+    if (!service.holdsControl) {
+      AppLogger.instance.info('RemoteBot', '非控制器忽略任务群编排请求：${request.planId}');
+      return;
+    }
+    final onlineTargets = request.targets
+        .where((target) => target.online)
+        .toList(growable: false);
+    final fallbackTargets = onlineTargets.isNotEmpty
+        ? onlineTargets
+        : request.targets;
+    final fallback = <Map<String, String>>[
+      for (final target in fallbackTargets)
+        <String, String>{
+          'targetTerminalId': target.terminalId,
+          'instruction': request.instruction,
+        },
+    ];
+    if (fallback.isEmpty) {
+      return;
+    }
+    final llm = _llm;
+    if (llm == null || onlineTargets.isEmpty) {
+      service.submitBotPlan(planId: request.planId, items: fallback);
+      return;
+    }
+    LlmConfig? config;
+    try {
+      config = await _configLoader();
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'RemoteBot',
+        '读取大模型配置失败，编排退回全员广播：${request.planId}',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      config = null;
+    }
+    if (config == null || !config.isConfigured) {
+      service.submitBotPlan(planId: request.planId, items: fallback);
+      return;
+    }
+    var items = fallback;
+    try {
+      final raw = await llm
+          .complete(
+            config: config,
+            messages: <Map<String, String>>[
+              <String, String>{
+                'role': 'system',
+                'content': groupPlanSystemPrompt(request),
+              },
+              <String, String>{'role': 'user', 'content': request.instruction},
+            ],
+            maxTokens: 900,
+            temperature: 0.2,
+            source: '任务群编排',
+            agent: LlmAgentId.chat,
+          )
+          .timeout(const Duration(seconds: 45));
+      final parsed = parseGroupPlanItems(raw, onlineTargets);
+      if (parsed != null && parsed.isNotEmpty) {
+        items = parsed;
+      }
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'RemoteBot',
+        '任务群编排拆分失败，退回全员广播：${request.planId}',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+    service.submitBotPlan(planId: request.planId, items: items);
+  }
+
+  /// 全部子任务收敛后：主终端 LLM 写一段总结，回落到模板也要给出结果。
+  void _handleBotPlanComplete(RemoteBotPlanComplete complete) {
+    unawaited(_runBotPlanSummary(complete));
+  }
+
+  Future<void> _runBotPlanSummary(RemoteBotPlanComplete complete) async {
+    final service = _service;
+    if (service == null || !service.isConnected) {
+      return;
+    }
+    final lines = <String>[];
+    for (final item in complete.items) {
+      final name = item.botName.isNotEmpty
+          ? item.botName
+          : item.targetTerminalId;
+      final detail = item.error.isNotEmpty ? item.error : item.output;
+      final status = item.status == 'success' ? '完成' : '未完成（${item.status}）';
+      lines.add(
+        '- $name：$status${detail.isNotEmpty ? ' — ${_clipPlanText(detail, 300)}' : ''}',
+      );
+    }
+    var summary = '目标：${complete.instruction}\n${lines.join('\n')}';
+    final llm = _llm;
+    LlmConfig? config;
+    try {
+      config = await _configLoader();
+    } catch (_) {
+      config = null;
+    }
+    if (llm != null && config != null && config.isConfigured) {
+      try {
+        final text = await llm
+            .complete(
+              config: config,
+              messages: <Map<String, String>>[
+                <String, String>{
+                  'role': 'system',
+                  'content':
+                      '你是任务群的编排者。根据子任务结果写一段简洁总结：'
+                      '先说明目标是否达成，再分条列出各分身做了什么、卡在哪。'
+                      '不要编造未给出的结果，150-300 字。',
+                },
+                <String, String>{'role': 'user', 'content': summary},
+              ],
+              maxTokens: 500,
+              temperature: 0.2,
+              source: '任务群汇总',
+              agent: LlmAgentId.chat,
+            )
+            .timeout(const Duration(seconds: 30));
+        if (text.trim().isNotEmpty) {
+          summary = text.trim();
+        }
+      } catch (error, stackTrace) {
+        AppLogger.instance.warn(
+          'RemoteBot',
+          '任务群汇总生成失败，使用模板总结：${complete.planId}',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }
+    service.finishBotPlan(planId: complete.planId, text: summary);
   }
 
   /// 主终端 Agent 的解析职责：把 @分身机器人 的自然语言变成一串设备动作。
@@ -3263,4 +3414,111 @@ class _FinishedTaskReply {
 
   /// 记录时刻（毫秒）。0 表示新产生、待 `_rememberFinishedTask` 打时间戳。
   final int at;
+}
+
+String _clipPlanText(String text, int limit) {
+  final value = text.trim();
+  return value.length > limit ? '${value.substring(0, limit)}…' : value;
+}
+
+/// 任务群编排的系统提示：约束模型只吐 JSON 子任务清单。
+String groupPlanSystemPrompt(RemoteBotPlanRequest request) {
+  final buffer = StringBuffer();
+  buffer
+    ..writeln(
+      '你是任务群「${request.topicName}」的编排者：把用户目标拆成若干子任务，'
+      '分给群内分身并行执行，之后由你汇总结果。',
+    )
+    ..writeln('只输出一个 JSON 对象，不要解释文字，不要代码块以外的内容：')
+    ..writeln(
+      '{"items":[{"targetTerminalId":"<目标终端 id>","instruction":"<子任务指令>"}]}',
+    )
+    ..writeln('规则：')
+    ..writeln('- 每个目标最多一项；targetTerminalId 只能从下面「可用目标」里选。')
+    ..writeln('- 子任务指令要具体、可直接交给该分身绑定的智能应用执行。')
+    ..writeln('- 可以按平台或职责把同一目标拆给不同分身；不需要拆分时也要给至少一项。')
+    ..writeln('- 离线的目标不要选。')
+    ..writeln('绑定应用：${request.appId}；动作：${request.actionId}');
+  final scope = request.scopeType == 'group' ? '分组' : '工程';
+  buffer.writeln(
+    '$scope：${request.projectId.isNotEmpty ? request.projectId : request.scopeId}',
+  );
+  buffer.writeln('可用目标：');
+  for (final target in request.targets) {
+    final platform = target.platform.trim();
+    buffer.writeln(
+      '- ${target.botName}（targetTerminalId: ${target.terminalId}'
+      '${platform.isNotEmpty ? '，平台：$platform' : ''}）'
+      '${target.online ? '' : '[离线，不要选]'}',
+    );
+  }
+  if (request.context.isNotEmpty) {
+    buffer
+      ..writeln()
+      ..writeln('最近聊天记录：')
+      ..writeln(request.context.join('\n'));
+  }
+  return buffer.toString().trim();
+}
+
+/// 解析主终端 LLM 给出的子任务计划；只保留合法目标、每目标最多一项。
+List<Map<String, String>>? parseGroupPlanItems(
+  String raw,
+  List<RemoteBotPlanTarget> targets,
+) {
+  final allowed = <String>{for (final target in targets) target.terminalId};
+  var text = raw.trim();
+  if (text.startsWith('```')) {
+    final lines = text.split('\n');
+    if (lines.isNotEmpty && lines.first.trim().startsWith('```')) {
+      lines.removeAt(0);
+    }
+    if (lines.isNotEmpty && lines.last.trim() == '```') {
+      lines.removeLast();
+    }
+    text = lines.join('\n').trim();
+  }
+  final start = text.indexOf('{');
+  final end = text.lastIndexOf('}');
+  if (start < 0 || end <= start) {
+    return null;
+  }
+  try {
+    final decoded = jsonDecode(text.substring(start, end + 1));
+    if (decoded is! Map) {
+      return null;
+    }
+    final rawItems = decoded['items'];
+    if (rawItems is! List) {
+      return null;
+    }
+    final items = <Map<String, String>>[];
+    final used = <String>{};
+    for (final rawItem in rawItems) {
+      if (rawItem is! Map) {
+        continue;
+      }
+      final target = '${rawItem['targetTerminalId'] ?? ''}'.trim();
+      final instruction = '${rawItem['instruction'] ?? ''}'.trim();
+      if (target.isEmpty || instruction.isEmpty) {
+        continue;
+      }
+      if (!allowed.contains(target) || used.contains(target)) {
+        continue;
+      }
+      used.add(target);
+      items.add(<String, String>{
+        'targetTerminalId': target,
+        'instruction': instruction.length > 2000
+            ? instruction.substring(0, 2000)
+            : instruction,
+      });
+      if (items.length >= 16) {
+        break;
+      }
+    }
+    return items.isEmpty ? null : items;
+  } catch (_) {
+    return null;
+  }
 }

@@ -1507,6 +1507,281 @@ class RemoteBotAgentStepResult {
   }
 }
 
+/// 任务群编排里的一个可派发目标（主终端 LLM 拆子任务时参考）。
+class RemoteBotPlanTarget {
+  const RemoteBotPlanTarget({
+    required this.terminalId,
+    required this.botId,
+    required this.botName,
+    this.platform = '',
+    this.online = false,
+  });
+
+  final String terminalId;
+  final String botId;
+  final String botName;
+  final String platform;
+  final bool online;
+
+  static RemoteBotPlanTarget? tryParse(Object? value) {
+    if (value is! Map) {
+      return null;
+    }
+    final map = Map<String, dynamic>.from(value);
+    final terminalId = map['terminalId'];
+    final botName = map['botName'];
+    if (terminalId is! String ||
+        terminalId.isEmpty ||
+        botName is! String ||
+        botName.trim().isEmpty) {
+      return null;
+    }
+    return RemoteBotPlanTarget(
+      terminalId: terminalId,
+      botId: map['botId'] is String ? map['botId'] as String : '',
+      botName: botName.trim(),
+      platform: map['platform'] is String ? map['platform'] as String : '',
+      online: map['online'] == true,
+    );
+  }
+}
+
+/// 服务端下发的任务群编排请求（`bot_plan_parse`）：主终端 LLM 把目标拆成子任务。
+class RemoteBotPlanRequest {
+  const RemoteBotPlanRequest({
+    required this.planId,
+    required this.topicId,
+    required this.topicName,
+    required this.instruction,
+    required this.appId,
+    required this.actionId,
+    this.projectId = '',
+    this.scopeType = '',
+    this.scopeId = '',
+    this.invokeArgs = const <String, dynamic>{},
+    this.context = const <String>[],
+    this.targets = const <RemoteBotPlanTarget>[],
+  });
+
+  final String planId;
+  final String topicId;
+  final String topicName;
+  final String instruction;
+  final String appId;
+  final String actionId;
+  final String projectId;
+  final String scopeType;
+  final String scopeId;
+  final Map<String, dynamic> invokeArgs;
+  final List<String> context;
+  final List<RemoteBotPlanTarget> targets;
+
+  static RemoteBotPlanRequest? tryParse(Object? value) {
+    if (value is! Map) {
+      return null;
+    }
+    final map = Map<String, dynamic>.from(value);
+    final planId = map['planId'];
+    final topicId = map['topicId'];
+    final instruction = map['instruction'];
+    final appId = map['appId'];
+    final actionId = map['actionId'];
+    if (planId is! String ||
+        planId.isEmpty ||
+        topicId is! String ||
+        topicId.isEmpty ||
+        instruction is! String ||
+        instruction.trim().isEmpty ||
+        appId is! String ||
+        appId.isEmpty ||
+        actionId is! String ||
+        actionId.isEmpty) {
+      return null;
+    }
+    final targets = <RemoteBotPlanTarget>[];
+    final rawTargets = map['targets'];
+    if (rawTargets is List) {
+      for (final item in rawTargets) {
+        final target = RemoteBotPlanTarget.tryParse(item);
+        if (target != null) {
+          targets.add(target);
+        }
+        if (targets.length >= 16) {
+          break;
+        }
+      }
+    }
+    return RemoteBotPlanRequest(
+      planId: planId,
+      topicId: topicId,
+      topicName: map['topicName'] is String ? map['topicName'] as String : '',
+      instruction: instruction.trim(),
+      appId: appId,
+      actionId: actionId,
+      projectId: map['projectId'] is String ? map['projectId'] as String : '',
+      scopeType: map['scopeType'] is String ? map['scopeType'] as String : '',
+      scopeId: map['scopeId'] is String ? map['scopeId'] as String : '',
+      invokeArgs: _jsonObject(map['invokeArgs']),
+      context: _stringList(map['context']),
+      targets: targets,
+    );
+  }
+}
+
+/// 计划里单个子任务的派发回执项（`bot_plan_accepted`）。
+class RemoteBotPlanItemStatus {
+  const RemoteBotPlanItemStatus({
+    required this.itemId,
+    required this.targetTerminalId,
+    this.taskId = '',
+    this.status = '',
+    this.error = '',
+  });
+
+  final String itemId;
+  final String targetTerminalId;
+  final String taskId;
+  final String status;
+  final String error;
+
+  static RemoteBotPlanItemStatus? tryParse(Object? value) {
+    if (value is! Map) {
+      return null;
+    }
+    final map = Map<String, dynamic>.from(value);
+    final itemId = map['itemId'];
+    if (itemId is! String || itemId.isEmpty) {
+      return null;
+    }
+    return RemoteBotPlanItemStatus(
+      itemId: itemId,
+      targetTerminalId: map['targetTerminalId'] is String
+          ? map['targetTerminalId'] as String
+          : '',
+      taskId: map['taskId'] is String ? map['taskId'] as String : '',
+      status: map['status'] is String ? map['status'] as String : '',
+      error: map['error'] is String ? map['error'] as String : '',
+    );
+  }
+}
+
+/// 主终端提交计划后的受理回执（`bot_plan_accepted`）。
+class RemoteBotPlanAccepted {
+  const RemoteBotPlanAccepted({required this.planId, required this.items});
+
+  final String planId;
+  final List<RemoteBotPlanItemStatus> items;
+
+  static RemoteBotPlanAccepted? tryParse(Object? value) {
+    if (value is! Map) {
+      return null;
+    }
+    final map = Map<String, dynamic>.from(value);
+    final planId = map['planId'];
+    if (planId is! String || planId.isEmpty) {
+      return null;
+    }
+    final items = <RemoteBotPlanItemStatus>[];
+    final rawItems = map['items'];
+    if (rawItems is List) {
+      for (final item in rawItems) {
+        final parsed = RemoteBotPlanItemStatus.tryParse(item);
+        if (parsed != null) {
+          items.add(parsed);
+        }
+      }
+    }
+    return RemoteBotPlanAccepted(planId: planId, items: items);
+  }
+}
+
+/// 计划里单个子任务的终态结果（`bot_plan_complete` 内的 `items`）。
+class RemoteBotPlanItemResult {
+  const RemoteBotPlanItemResult({
+    required this.itemId,
+    required this.targetTerminalId,
+    this.botName = '',
+    this.status = '',
+    this.output = '',
+    this.error = '',
+  });
+
+  final String itemId;
+  final String targetTerminalId;
+  final String botName;
+  final String status;
+  final String output;
+  final String error;
+
+  static RemoteBotPlanItemResult? tryParse(Object? value) {
+    if (value is! Map) {
+      return null;
+    }
+    final map = Map<String, dynamic>.from(value);
+    final itemId = map['itemId'];
+    if (itemId is! String || itemId.isEmpty) {
+      return null;
+    }
+    return RemoteBotPlanItemResult(
+      itemId: itemId,
+      targetTerminalId: map['targetTerminalId'] is String
+          ? map['targetTerminalId'] as String
+          : '',
+      botName: map['botName'] is String ? map['botName'] as String : '',
+      status: map['status'] is String ? map['status'] as String : '',
+      output: map['output'] is String ? map['output'] as String : '',
+      error: map['error'] is String ? map['error'] as String : '',
+    );
+  }
+}
+
+/// 全部子任务收敛后的完成帧（`bot_plan_complete`）：主终端据此写汇总。
+class RemoteBotPlanComplete {
+  const RemoteBotPlanComplete({
+    required this.planId,
+    required this.topicId,
+    required this.instruction,
+    required this.items,
+  });
+
+  final String planId;
+  final String topicId;
+  final String instruction;
+  final List<RemoteBotPlanItemResult> items;
+
+  static RemoteBotPlanComplete? tryParse(Object? value) {
+    if (value is! Map) {
+      return null;
+    }
+    final map = Map<String, dynamic>.from(value);
+    final planId = map['planId'];
+    if (planId is! String || planId.isEmpty) {
+      return null;
+    }
+    final items = <RemoteBotPlanItemResult>[];
+    final rawItems = map['items'];
+    if (rawItems is List) {
+      for (final item in rawItems) {
+        final parsed = RemoteBotPlanItemResult.tryParse(item);
+        if (parsed != null) {
+          items.add(parsed);
+        }
+        if (items.length >= 16) {
+          break;
+        }
+      }
+    }
+    return RemoteBotPlanComplete(
+      planId: planId,
+      topicId: map['topicId'] is String ? map['topicId'] as String : '',
+      instruction: map['instruction'] is String
+          ? (map['instruction'] as String).trim()
+          : '',
+      items: items,
+    );
+  }
+}
+
 /// 分身上报的一条本机应用状态。
 ///
 /// 只上报目录里的应用 id 与安装/平台支持状态，不带上绝对路径：快照会随

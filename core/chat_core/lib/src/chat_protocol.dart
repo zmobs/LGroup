@@ -40,6 +40,8 @@ abstract final class ChatFrame {
   static const String directTicketRequest = 'direct_ticket_request';
   static const String botAgentFinish = 'bot_agent_finish';
   static const String botAgentCancel = 'bot_agent_cancel';
+  static const String botPlanSubmit = 'bot_plan_submit';
+  static const String botPlanFinish = 'bot_plan_finish';
   static const String botPreflight = 'bot_preflight';
   static const String botConfirmRequest = 'bot_confirm_request';
   static const String botConfirmResponse = 'bot_confirm_response';
@@ -71,6 +73,9 @@ abstract final class ChatFrame {
   static const String botConfirmResult = 'bot_confirm_result';
   static const String botParse = 'bot_parse';
   static const String botAgentStepResult = 'bot_agent_step_result';
+  static const String botPlanParse = 'bot_plan_parse';
+  static const String botPlanAccepted = 'bot_plan_accepted';
+  static const String botPlanComplete = 'bot_plan_complete';
   static const String directTicket = 'direct_ticket';
   static const String botPreflightResult = 'bot_preflight_result';
   static const String serverError = 'error';
@@ -81,11 +86,14 @@ abstract final class ChatFrame {
   static const String controlState = 'control.state';
   static const String primaryState = 'primary.state';
 
-  /// `ChatService._handleFrame` 的 switch 必须与之对齐（39 项）。
+  /// `ChatService._handleFrame` 的 switch 必须与之对齐（42 项）。
   static const List<String> inbound = <String>[
     botParse,
     botPreflightResult,
     botAgentStepResult,
+    botPlanParse,
+    botPlanAccepted,
+    botPlanComplete,
     directTicket,
     primaryState,
     ready,
@@ -419,6 +427,30 @@ abstract final class ChatProtocol {
       'type': ChatFrame.botAgentCancel,
       'runId': runId,
       if (reason.trim().isNotEmpty) 'reason': reason.trim(),
+    };
+  }
+
+  /// 主终端提交任务群编排计划：把目标拆成若干子任务分给群内分身。
+  static Map<String, dynamic> botPlanSubmit({
+    required String planId,
+    required List<Map<String, dynamic>> items,
+  }) {
+    return <String, dynamic>{
+      'type': ChatFrame.botPlanSubmit,
+      'planId': planId,
+      'items': items,
+    };
+  }
+
+  /// 主终端提交编排总结：所有子任务收敛后落一条汇总消息。
+  static Map<String, dynamic> botPlanFinish({
+    required String planId,
+    required String text,
+  }) {
+    return <String, dynamic>{
+      'type': ChatFrame.botPlanFinish,
+      'planId': planId,
+      'text': text.trim(),
     };
   }
 
