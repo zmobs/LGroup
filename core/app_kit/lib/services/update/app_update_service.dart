@@ -139,10 +139,14 @@ class AppUpdateService {
   final http.Client _client;
 
   /// 检查当前宿主是否有可用更新；服务端无发布记录时返回 updateAvailable=false。
+  /// [skipVersion] 非空时由服务端直接过滤该版本（服务端返回的
+  /// `updateAvailable` 会变成 false）。主终端控制器默认不传，保留发布信息
+  /// 以便设置页展示“已跳过”并允许取消跳过，是否提示由本地状态决定。
   Future<AppUpdateCheckResult> check({
     required Directory dataDirectory,
     String? serverUrl,
     String channel = 'stable',
+    String skipVersion = '',
   }) async {
     final rawBase =
         serverUrl ?? await resolveChatServerUrl(dataDirectory: dataDirectory);
@@ -167,6 +171,7 @@ class AppUpdateService {
         'channel': channel,
         'currentVersion': version,
         'deviceId': identity.deviceId,
+        if (skipVersion.trim().isNotEmpty) 'skipVersion': skipVersion.trim(),
       },
     );
     final response = await _client

@@ -860,6 +860,7 @@ class _HomeShellState extends State<HomeShell> {
           initialSection: initialSection,
           onThemeModeChanged: _deps.onThemeModeChanged,
           startupService: _deps.startupService,
+          updateController: _deps.appUpdateController,
           onOpenQuickToolsManager: _openQuickToolsManager,
           onOpenQuickToolRuns: _openQuickToolRuns,
           onOpenDataSecurity: _canOpenDataSecurity

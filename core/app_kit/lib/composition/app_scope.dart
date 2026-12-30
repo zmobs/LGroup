@@ -18,6 +18,7 @@ import '../services/chat/chat_service.dart';
 import '../services/git_status_service.dart';
 import '../services/network/network_channel_supervisor.dart';
 import '../services/startup_service.dart';
+import '../services/update/app_update_controller.dart';
 import '../services/vault/vault_folder_service.dart';
 
 /// 应用级依赖集合，由组合根一次性创建。
@@ -35,6 +36,7 @@ class AppDependencies {
     this.attentionRules,
     this.attentionDelivery,
     this.startupService,
+    this.appUpdateController,
     this.appManager,
     this.appInvocation,
     this.appCatalog,
@@ -64,6 +66,9 @@ class AppDependencies {
   final AttentionRuleService? attentionRules;
   final AttentionDelivery? attentionDelivery;
   final StartupService? startupService;
+
+  /// 主终端应用更新控制器：启动静默检查、全局升级提示与设置页共用。
+  final AppUpdateController? appUpdateController;
 
   /// 第三方应用检测与安装服务，全局单一实例。
   final AppManagerService? appManager;

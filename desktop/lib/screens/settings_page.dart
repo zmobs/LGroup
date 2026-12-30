@@ -22,8 +22,7 @@ import 'package:lgroup_app_kit/services/ctl/app_screenshot_service.dart';
 import 'package:lgroup_app_kit/services/file_association_service.dart';
 import 'package:lgroup_app_kit/services/backup/auto_backup_scheduler.dart';
 import 'package:lgroup_app_kit/services/startup_service.dart';
-import 'package:lgroup_app_kit/services/update/app_update_installer.dart';
-import 'package:lgroup_app_kit/services/update/app_update_service.dart';
+import 'package:lgroup_app_kit/services/update/app_update_controller.dart';
 import 'package:lgroup_app_kit/widgets/help_tip.dart';
 
 import 'bug_report_dialog.dart';
@@ -41,6 +40,7 @@ class SettingsPage extends StatefulWidget {
     required this.dataDirectory,
     this.onThemeModeChanged,
     this.startupService,
+    this.updateController,
     this.onOpenQuickToolsManager,
     this.onOpenQuickToolRuns,
     this.onOpenDataSecurity,
@@ -53,6 +53,10 @@ class SettingsPage extends StatefulWidget {
   final Directory dataDirectory;
   final ValueChanged<ThemeMode>? onThemeModeChanged;
   final StartupService? startupService;
+
+  /// 应用更新控制器；由主终端注入，独立测试宿主未提供时页面自建一份。
+  final AppUpdateController? updateController;
+
   final VoidCallback? onOpenQuickToolsManager;
   final VoidCallback? onOpenQuickToolRuns;
   final VoidCallback? onOpenDataSecurity;
@@ -112,15 +116,10 @@ class _SettingsPageState extends State<SettingsPage> {
   String? _workspaceDirectory;
   bool _workspaceBusy = false;
 
-  final AppUpdateService _updateService = AppUpdateService();
-  bool _updateBusy = false;
-  AppUpdateCheckResult? _updateResult;
-  String? _updateError;
-  bool _updateDownloadBusy = false;
-  bool _updateInstallBusy = false;
-  int _updateDownloaded = 0;
-  int? _updateDownloadTotal;
-  String? _downloadedUpdatePath;
+  late final bool _ownsUpdateController = widget.updateController == null;
+  late final AppUpdateController _updates =
+      widget.updateController ??
+      AppUpdateController(dataDirectory: widget.dataDirectory);
 
   @override
   void initState() {
@@ -129,11 +128,14 @@ class _SettingsPageState extends State<SettingsPage> {
     _loadFileAssociation();
     _loadAutoBackup();
     unawaited(_loadWorkspaceDirectory());
+    unawaited(_updates.load());
   }
 
   @override
   void dispose() {
-    _updateService.close();
+    if (_ownsUpdateController) {
+      _updates.dispose();
+    }
     super.dispose();
   }
 
@@ -885,42 +887,9 @@ class _SettingsPageState extends State<SettingsPage> {
           ],
         ),
         const SizedBox(height: 16),
-        _SettingsCard(
-          scheme: scheme,
-          children: [
-            _ActionTile(
-              scheme: scheme,
-              icon: Icons.system_update_alt_rounded,
-              title: '检查更新',
-              subtitle: _updateSubtitle,
-              onTap: _updateBusy ? () {} : () => unawaited(_checkUpdate()),
-            ),
-            if (_updateResult?.release != null) ...[
-              Divider(
-                height: 1,
-                indent: 18,
-                endIndent: 18,
-                color: scheme.outlineVariant.withValues(alpha: 0.35),
-              ),
-              _ActionTile(
-                scheme: scheme,
-                icon: _downloadedUpdatePath == null
-                    ? Icons.download_rounded
-                    : _canAutoApplyUpdate
-                    ? Icons.restart_alt_rounded
-                    : Icons.open_in_new_rounded,
-                title: _downloadUpdateTitle,
-                subtitle: _downloadUpdateSubtitle,
-                onTap: _updateDownloadBusy || _updateInstallBusy
-                    ? () {}
-                    : _downloadedUpdatePath == null
-                    ? () => unawaited(_downloadUpdate())
-                    : _canAutoApplyUpdate
-                    ? () => unawaited(_installDownloadedUpdate())
-                    : () => unawaited(_openDownloadedUpdate()),
-              ),
-            ],
-          ],
+        AnimatedBuilder(
+          animation: _updates,
+          builder: (context, _) => _buildUpdateCard(scheme),
         ),
         const SizedBox(height: 16),
         _SettingsCard(
@@ -1009,20 +978,73 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  Widget _buildUpdateCard(ColorScheme scheme) {
+    final controller = _updates;
+    final busy = controller.isBusy;
+    final result = controller.result;
+    final release = result?.release;
+    return _SettingsCard(
+      scheme: scheme,
+      children: [
+        _ActionTile(
+          scheme: scheme,
+          icon: Icons.system_update_alt_rounded,
+          title: '检查更新',
+          subtitle: _updateSubtitle,
+          onTap: busy ? () {} : () => unawaited(_checkUpdate()),
+        ),
+        if (result != null && result.updateAvailable && release != null) ...[
+          Divider(
+            height: 1,
+            indent: 18,
+            endIndent: 18,
+            color: scheme.outlineVariant.withValues(alpha: 0.35),
+          ),
+          _ActionTile(
+            scheme: scheme,
+            icon: controller.hasDownloaded
+                ? controller.canAutoApply
+                      ? Icons.restart_alt_rounded
+                      : Icons.open_in_new_rounded
+                : Icons.download_rounded,
+            title: _downloadUpdateTitle,
+            subtitle: _downloadUpdateSubtitle,
+            onTap: busy ? () {} : () => unawaited(_downloadUpdate()),
+          ),
+        ],
+      ],
+    );
+  }
+
   String get _updateSubtitle {
-    if (_updateBusy) {
-      return '正在检查服务端版本…';
+    final controller = _updates;
+    switch (controller.phase) {
+      case AppUpdatePhase.checking:
+        return '正在检查服务端版本…';
+      case AppUpdatePhase.downloading:
+        return '正在下载更新…';
+      case AppUpdatePhase.installing:
+      case AppUpdatePhase.installerOpened:
+        return '正在准备安装…';
+      case AppUpdatePhase.error:
+      case AppUpdatePhase.idle:
+      case AppUpdatePhase.upToDate:
+      case AppUpdatePhase.available:
+      case AppUpdatePhase.readyToInstall:
+        break;
     }
-    if (_updateError != null) {
-      return _updateError!;
+    final error = controller.errorMessage;
+    if (error != null && error.isNotEmpty) {
+      return error;
     }
-    final result = _updateResult;
+    final result = controller.result;
     if (result == null) {
       return '检查服务端发布清单，获取最新版本';
     }
     if (result.updateAvailable && result.release != null) {
       final mandatory = result.mandatory ? '（必须升级）' : '';
-      return '发现新版本 v${result.release!.version}$mandatory';
+      final skipped = controller.isSkipped ? '（已跳过）' : '';
+      return '发现新版本 v${result.release!.version}$mandatory$skipped';
     }
     final server = result.serverVersion.isEmpty
         ? ''
@@ -1030,49 +1052,49 @@ class _SettingsPageState extends State<SettingsPage> {
     return '已是最新版本 v${result.currentVersion}$server';
   }
 
-  bool get _canAutoApplyUpdate {
-    final format = _updateResult?.release?.format ?? '';
-    return format.isNotEmpty &&
-        const AppUpdateInstaller().supportsAutoApply(format);
-  }
-
   String get _downloadUpdateTitle {
-    if (_updateDownloadBusy) {
-      return '正在下载更新…';
+    final controller = _updates;
+    switch (controller.phase) {
+      case AppUpdatePhase.downloading:
+        return '正在下载更新…';
+      case AppUpdatePhase.installing:
+      case AppUpdatePhase.installerOpened:
+        return '正在准备安装…';
+      default:
+        break;
     }
-    if (_updateInstallBusy) {
-      return '正在准备安装…';
-    }
-    if (_downloadedUpdatePath != null) {
-      if (_canAutoApplyUpdate) {
-        final format = _updateResult?.release?.format ?? '';
-        return const AppUpdateInstaller().isRestartingFormat(format)
-            ? '安装更新并重启'
-            : '运行安装程序';
+    if (controller.hasDownloaded) {
+      if (controller.canAutoApply) {
+        return controller.isRestartingFormat ? '安装更新并重启' : '运行安装程序';
       }
       return '打开更新包';
     }
-    final release = _updateResult?.release;
+    final release = controller.release;
     return release == null ? '下载更新' : '下载更新 v${release.version}';
   }
 
   String get _downloadUpdateSubtitle {
-    if (_updateDownloadBusy) {
-      final total = _updateDownloadTotal;
+    final controller = _updates;
+    if (controller.phase == AppUpdatePhase.downloading) {
+      final total = controller.totalBytes;
       if (total != null && total > 0) {
-        final percent = (_updateDownloaded * 100 / total).clamp(0, 100).round();
+        final percent = (controller.receivedBytes * 100 / total)
+            .clamp(0, 100)
+            .round();
         return '已下载 $percent%';
       }
-      return '已下载 ${(_updateDownloaded / 1024 / 1024).toStringAsFixed(1)} MB';
+      final mb = (controller.receivedBytes / 1024 / 1024).toStringAsFixed(1);
+      return '已下载 $mb MB';
     }
-    if (_downloadedUpdatePath != null) {
-      return p.basename(_downloadedUpdatePath!);
+    final downloaded = controller.downloadedPath;
+    if (controller.hasDownloaded && downloaded != null) {
+      return p.basename(downloaded);
     }
-    final notes = _updateResult?.release?.notes.trim() ?? '';
+    final release = controller.release;
+    final notes = release?.notes.trim() ?? '';
     if (notes.isNotEmpty) {
       return notes;
     }
-    final release = _updateResult?.release;
     if (release != null && release.size > 0) {
       final mb = (release.size / 1024 / 1024).toStringAsFixed(1);
       return '约 $mb MB，下载后自动校验 SHA-256';
@@ -1081,97 +1103,39 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _checkUpdate() async {
-    if (_updateBusy) {
-      return;
-    }
-    setState(() {
-      _updateBusy = true;
-      _updateError = null;
-      _updateResult = null;
-      _downloadedUpdatePath = null;
-    });
-    try {
-      final result = await _updateService.check(
-        dataDirectory: widget.dataDirectory,
-      );
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        _updateBusy = false;
-        _updateResult = result;
-      });
-    } catch (error) {
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        _updateBusy = false;
-        _updateError = error is AppUpdateException
-            ? error.message
-            : '检查更新失败：$error';
-      });
-    }
+    await _updates.check();
   }
 
   Future<void> _downloadUpdate() async {
-    final result = _updateResult;
-    if (_updateDownloadBusy || result == null || result.release == null) {
+    final controller = _updates;
+    if (controller.phase == AppUpdatePhase.readyToInstall) {
+      await _installDownloadedUpdate();
       return;
     }
-    setState(() {
-      _updateDownloadBusy = true;
-      _updateDownloaded = 0;
-      _updateDownloadTotal = result.release!.size > 0
-          ? result.release!.size
-          : null;
-    });
-    try {
-      final file = await _updateService.download(
-        update: result,
-        dataDirectory: widget.dataDirectory,
-        onProgress: (received, total) {
-          if (!mounted) {
-            return;
-          }
-          setState(() {
-            _updateDownloaded = received;
-            _updateDownloadTotal = total;
-          });
-        },
-      );
-      if (!mounted) {
-        return;
+    final file = await controller.downloadUpdate();
+    if (!mounted) {
+      return;
+    }
+    final error = controller.errorMessage;
+    if (file == null) {
+      if (error != null && error.isNotEmpty) {
+        context.showAppError(error);
       }
-      setState(() {
-        _updateDownloadBusy = false;
-        _downloadedUpdatePath = file.path;
-      });
-      context.showAppMessage('更新包已下载并校验通过');
-    } catch (error) {
-      if (!mounted) {
-        return;
-      }
-      final message = error is AppUpdateException
-          ? error.message
-          : '下载失败：$error';
-      setState(() {
-        _updateDownloadBusy = false;
-        _updateError = message;
-      });
-      context.showAppError(message);
+      return;
+    }
+    context.showAppMessage('更新包已下载并校验通过');
+    if (controller.canAutoApply) {
+      await _installDownloadedUpdate();
     }
   }
 
   Future<void> _installDownloadedUpdate() async {
-    final path = _downloadedUpdatePath;
-    final release = _updateResult?.release;
-    if (_updateInstallBusy || path == null || release == null) {
+    final controller = _updates;
+    final release = controller.release;
+    if (release == null || controller.phase == AppUpdatePhase.installing) {
       return;
     }
-    final restarting = const AppUpdateInstaller().isRestartingFormat(
-      release.format,
-    );
+    final restarting = controller.isRestartingFormat;
     final confirmed = await showAppConfirm(
       context,
       title: '安装更新 v${release.version}',
@@ -1183,67 +1147,13 @@ class _SettingsPageState extends State<SettingsPage> {
     if (!confirmed || !mounted) {
       return;
     }
-    setState(() {
-      _updateInstallBusy = true;
-      _updateError = null;
-    });
-    try {
-      final result = await const AppUpdateInstaller().apply(
-        file: File(path),
-        format: release.format,
-      );
-      if (!mounted) {
-        return;
-      }
-      if (result == AppUpdateApplyResult.restarting) {
-        context.showAppMessage('正在安装更新并重启…');
-        await Future<void>.delayed(const Duration(milliseconds: 300));
-        exit(0);
-      }
-      setState(() => _updateInstallBusy = false);
-      context.showAppMessage('已打开安装程序，完成安装后请重启 LGroup');
-    } catch (error) {
-      if (!mounted) {
-        return;
-      }
-      final message = error is AppUpdateException
-          ? error.message
-          : '安装更新失败：$error';
-      setState(() {
-        _updateInstallBusy = false;
-        _updateError = message;
-      });
-      context.showAppError(message);
-    }
-  }
-
-  Future<void> _openDownloadedUpdate() async {
-    final path = _downloadedUpdatePath;
-    if (path == null || path.isEmpty) {
+    final result = await controller.installDownloaded();
+    if (!mounted) {
       return;
     }
-    try {
-      final lower = path.toLowerCase();
-      final archive = lower.endsWith('.zip') || lower.endsWith('.tar.gz');
-      if (archive) {
-        if (Platform.isWindows) {
-          await Process.start('explorer.exe', <String>['/select,', path]);
-        } else if (Platform.isMacOS) {
-          await Process.start('open', <String>['-R', path]);
-        } else {
-          await Process.start('xdg-open', <String>[p.dirname(path)]);
-        }
-      } else if (Platform.isMacOS) {
-        await Process.start('open', <String>[path]);
-      } else if (Platform.isWindows) {
-        await Process.start(path, const <String>[]);
-      } else {
-        await Process.start('xdg-open', <String>[path]);
-      }
-    } catch (error) {
-      if (mounted) {
-        context.showAppError('打开更新包失败：$error');
-      }
+    final error = controller.errorMessage;
+    if (result == null && error != null && error.isNotEmpty) {
+      context.showAppError(error);
     }
   }
 }

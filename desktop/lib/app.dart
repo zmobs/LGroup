@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
@@ -60,6 +61,8 @@ import 'package:lgroup_app_kit/services/calendar/workday_calendar_service.dart';
 import 'package:lgroup_app_kit/models/backup_models.dart';
 import 'package:lgroup_app_kit/services/backup/backup_provider_config.dart';
 import 'package:lgroup_app_kit/services/backup/backup_service.dart';
+import 'package:lgroup_app_kit/services/tray_service.dart';
+import 'package:lgroup_app_kit/services/update/app_update_controller.dart';
 import 'package:lgroup_app_kit/services/plugins/bookmark_service.dart';
 import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:lgroup_app_kit/services/vault/vault_cli_service.dart';
@@ -67,6 +70,7 @@ import 'package:lgroup_app_kit/services/vault/vault_plugin_keys.dart';
 import 'package:lgroup_app_kit/services/vault/vault_credential_scope.dart';
 import 'package:lgroup_app_kit/services/vault/vault_folder_service.dart';
 import 'package:lgroup_app_kit/services/vault_session.dart';
+import 'package:lgroup_app_kit/widgets/app_update_ui.dart';
 import 'package:lgroup_app_kit/widgets/primary_mode_host.dart';
 
 ThemeMode _themeModeFromKey(String? key) {
@@ -104,6 +108,8 @@ class LGroupApp extends StatefulWidget {
     this.satelliteConsoleBuilder,
     this.onRuntimeDataDirectoryChanged,
     this.onAppCatalogChanged,
+    this.updateController,
+    this.autoCheckUpdates = true,
   });
 
   final AppPaths paths;
@@ -156,6 +162,12 @@ class LGroupApp extends StatefulWidget {
   /// `app.invoke` 子动作（主终端启动时目录还没加载完，不刷新就会一直缺应用）。
   final VoidCallback? onAppCatalogChanged;
 
+  /// 可选的更新控制器（测试注入用）；不注入时由应用按数据目录创建。
+  final AppUpdateController? updateController;
+
+  /// 启动后是否自动静默检查更新（桌面主终端默认开启，测试宿主可关闭）。
+  final bool autoCheckUpdates;
+
   @override
   State<LGroupApp> createState() => _LGroupAppState();
 }
@@ -205,6 +217,15 @@ class _LGroupAppState extends State<LGroupApp> {
     account: _account,
   );
 
+  /// 应用更新：启动静默检查、全局升级提示与设置页共用同一份状态。
+  late final bool _ownsUpdateController = widget.updateController == null;
+  late final AppUpdateController _updates =
+      widget.updateController ??
+      AppUpdateController(
+        dataDirectory: _paths.dataDirectory,
+        onQuit: _quitForUpdate,
+      );
+
   VaultSession? _session;
   Future<bool>? _pendingUnlock;
   int _homeKey = 0;
@@ -228,6 +249,10 @@ class _LGroupAppState extends State<LGroupApp> {
     super.initState();
     _primaryState = widget.primaryState?.value ?? ChatPrimaryState.none;
     widget.primaryState?.addListener(_handlePrimaryStateChanged);
+    unawaited(_updates.load());
+    if (widget.autoCheckUpdates && !_primaryState.isSatelliteMode) {
+      _updates.startAutoCheck();
+    }
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _maybePromptFollowMode(),
     );
@@ -325,8 +350,26 @@ class _LGroupAppState extends State<LGroupApp> {
     }
   }
 
+  /// 更新安装前退出当前进程：先走托盘退出链路刷盘、销毁窗口，再兜底 exit。
+  Future<void> _quitForUpdate() async {
+    try {
+      await TrayService.instance.exitApp();
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Update',
+        '更新前优雅退出失败，直接结束进程',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+    exit(0);
+  }
+
   @override
   void dispose() {
+    if (_ownsUpdateController) {
+      _updates.dispose();
+    }
     unawaited(NativePluginSupervisor.instance.stopAll(reason: '应用退出'));
     widget.primaryState?.removeListener(_handlePrimaryStateChanged);
     _moduleSyncDebounce?.cancel();
@@ -932,6 +975,7 @@ class _LGroupAppState extends State<LGroupApp> {
       _rebindAccount();
       _homeKey++;
     });
+    unawaited(_updates.rebindDirectory(paths.dataDirectory));
     return true;
   }
 
@@ -1029,6 +1073,7 @@ class _LGroupAppState extends State<LGroupApp> {
             appInvocation: _appInvocation,
             appCatalog: _appCatalog,
             accountController: _account,
+            appUpdateController: _updates,
             chatServiceProvider: widget.chatServiceProvider,
             networkSupervisorProvider: widget.networkSupervisorProvider,
             hubEnabled: widget.hubEnabled,
@@ -1046,31 +1091,36 @@ class _LGroupAppState extends State<LGroupApp> {
               final showConsole =
                   _primaryState.isSatelliteMode &&
                   widget.satelliteConsoleBuilder != null;
-              return PrimaryModeHost(
-                consoleVisible: showConsole,
-                console: showConsole
-                    ? widget.satelliteConsoleBuilder!(context)
-                    : null,
-                primary: Column(
-                  children: <Widget>[
-                    // 用 Offstage 保持子树位置稳定：模式切换时不重建 HomeShell。
-                    Offstage(
-                      offstage: !_showStandbyBanner,
-                      child: PrimaryStandbyBanner(
-                        canEnter:
-                            !_followDialogOpen &&
-                            widget.onRespondPrimaryFollow != null,
-                        entering: _enteringSatellite,
-                        onEnterSatellite: _enterSatelliteMode,
+              return AppUpdateGate(
+                controller: _updates,
+                enabled: !_primaryState.isSatelliteMode,
+                child: PrimaryModeHost(
+                  consoleVisible: showConsole,
+                  console: showConsole
+                      ? widget.satelliteConsoleBuilder!(context)
+                      : null,
+                  primary: Column(
+                    children: <Widget>[
+                      AppUpdateBanner(controller: _updates),
+                      // 用 Offstage 保持子树位置稳定：模式切换时不重建 HomeShell。
+                      Offstage(
+                        offstage: !_showStandbyBanner,
+                        child: PrimaryStandbyBanner(
+                          canEnter:
+                              !_followDialogOpen &&
+                              widget.onRespondPrimaryFollow != null,
+                          entering: _enteringSatellite,
+                          onEnterSatellite: _enterSatelliteMode,
+                        ),
                       ),
-                    ),
-                    Expanded(
-                      child: HomeShell(
-                        key: ValueKey(_homeKey),
-                        initialFiles: widget.initialFiles,
+                      Expanded(
+                        child: HomeShell(
+                          key: ValueKey(_homeKey),
+                          initialFiles: widget.initialFiles,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               );
             },

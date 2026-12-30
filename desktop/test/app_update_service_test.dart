@@ -64,6 +64,7 @@ void main() {
     final result = await service.check(
       dataDirectory: tempDir,
       serverUrl: 'https://chat.example.com',
+      skipVersion: '1.2.9',
     );
     expect(result.updateAvailable, isTrue);
     expect(result.mandatory, isTrue);
@@ -77,6 +78,7 @@ void main() {
     expect(seen.queryParameters['app'], 'lgroup');
     expect(seen.queryParameters['currentVersion'], isNotEmpty);
     expect(seen.queryParameters['deviceId'], isNotEmpty);
+    expect(seen.queryParameters['skipVersion'], '1.2.9');
     service.close();
   });
 
