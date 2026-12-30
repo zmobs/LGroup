@@ -699,7 +699,9 @@ class _SharedRoomChatViewState extends State<_SharedRoomChatView> {
                               const SizedBox(width: AppSpacing.sm),
                               Expanded(
                                 child: Text(
-                                  isSelf ? '${member.name}（我）' : member.name,
+                                  isSelf
+                                      ? '${member.name}（我${widget.room.canDelete ? ' · 房主' : ''}）'
+                                      : member.name,
                                   style: TextStyle(
                                     fontSize: AppTextSizes.body,
                                     color: scheme.onSurface,
