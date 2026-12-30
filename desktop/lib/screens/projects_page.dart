@@ -29,7 +29,7 @@ import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
 import 'package:lgroup_app_kit/services/git_status_service.dart';
 import 'package:lgroup_app_kit/services/chat/account_controller.dart';
 import 'package:lgroup_app_kit/services/chat/inventory_service.dart'
-    show CloudProject, CloudProjectGroup;
+    show CloudInventory, CloudProject, CloudProjectGroup;
 import 'package:lgroup_app_kit/services/project_capability_service.dart';
 import 'package:lgroup_app_kit/services/project_presence_service.dart';
 import 'package:lgroup_app_kit/services/projects/project_extension_sync.dart';
@@ -934,26 +934,53 @@ class _ProjectsPageState extends State<ProjectsPage> {
   Future<void> _loadRecords() async {
     final records = await widget.repository.load();
     final order = await _groupsStore.load();
+    // 先用上次同步的账号分组顺序决定首帧，避免本地顺序渲染完又被
+    // 云端顺序整体替换，导致列表先闪一下、第一个分组跳到下面。
+    final cachedInventory = _signedIn
+        ? await _extensionSync.cachedInventory()
+        : null;
     if (!mounted) {
       return;
     }
+    final cachedCloudOrder = cachedInventory == null
+        ? const <String>[]
+        : _cloudGroupOrderOf(cachedInventory);
     setState(() {
       _records = records;
       _groupOrder = order;
+      if (cachedCloudOrder.isNotEmpty) {
+        _cloudGroupOrder = cachedCloudOrder;
+      }
       _loading = false;
     });
-    // 默认展开第一个分组，其余保持收起；只在首次加载执行一次。
-    if (!_firstGroupAutoExpanded) {
-      final groups = groupProjects(_records, _groupOrder);
-      if (groups.isNotEmpty) {
-        _firstGroupAutoExpanded = true;
-        setState(() => _expandedGroups.add(_groupKey(groups.first.name)));
-      }
-    }
+    _expandFirstGroupIfNeeded();
     unawaited(_refreshGitStatuses());
     unawaited(_refreshCapabilities());
     unawaited(_checkMissingProjects());
     unawaited(_loadCloudProjects());
+  }
+
+  /// 把账号清单里的分组按服务端 sort 展开成有序名字列表。
+  List<String> _cloudGroupOrderOf(CloudInventory inventory) => <String>[
+    for (final group in List<CloudProjectGroup>.of(
+      inventory.projectGroups,
+    )..sort((a, b) => a.sort.compareTo(b.sort)))
+      group.name,
+  ];
+
+  /// 默认展开第一个分组，其余保持收起；只在首次加载执行一次。
+  ///
+  /// 按实际渲染的合并分组计算，确保自动展开的就是用户看到的第一组。
+  void _expandFirstGroupIfNeeded() {
+    if (_firstGroupAutoExpanded) {
+      return;
+    }
+    final groups = _mergedGroups();
+    if (groups.isEmpty) {
+      return;
+    }
+    _firstGroupAutoExpanded = true;
+    setState(() => _expandedGroups.add(_groupKey(groups.first.name)));
   }
 
   /// 拉账号级工程目录，并把云端的分组 / 别名回流到本机绑定。
@@ -1025,29 +1052,29 @@ class _ProjectsPageState extends State<ProjectsPage> {
     if (!mounted) {
       return;
     }
-    final groupOrder = <String>[
-      for (final group in List<CloudProjectGroup>.of(
-        inventory.projectGroups,
-      )..sort((a, b) => a.sort.compareTo(b.sort)))
-        group.name,
-    ];
+    final groupOrder = _cloudGroupOrderOf(inventory);
+    // 把账号顺序与本机已有分组顺序合并后落盘，下次启动首帧就能直接
+    // 对齐账号顺序；本机刚建、尚未上云的分组按本机相对顺序排在后面，
+    // 不会被塞进按名称排序的「额外分组」里跳位。
+    final mergedOrder = normalizeGroupOrder([...groupOrder, ..._groupOrder]);
+    if (mergedOrder.isNotEmpty) {
+      await _groupsStore.save(mergedOrder);
+    }
+    if (!mounted) {
+      return;
+    }
     setState(() {
       _remoteByPath
         ..clear()
         ..addAll(remoteByPath);
       _cloudProjects = inventory.projects;
       _cloudGroupOrder = groupOrder;
+      _groupOrder = mergedOrder;
       if (recordsChanged) {
         _records = records;
       }
     });
-    if (!_firstGroupAutoExpanded) {
-      final groups = _mergedGroups();
-      if (groups.isNotEmpty) {
-        _firstGroupAutoExpanded = true;
-        setState(() => _expandedGroups.add(_groupKey(groups.first.name)));
-      }
-    }
+    _expandFirstGroupIfNeeded();
   }
 
   /// 工程默认下载根目录：设置里配置的目录，否则用默认工作目录。
@@ -1570,8 +1597,20 @@ class _ProjectsPageState extends State<ProjectsPage> {
   }
 
   /// 当前生效的分组顺序：登录后以账号级顺序为准，本机顺序作为离线缓存。
-  List<String> get _effectiveGroupOrder =>
-      _signedIn && _cloudGroupOrder.isNotEmpty ? _cloudGroupOrder : _groupOrder;
+  List<String> get _effectiveGroupOrder {
+    if (!_signedIn || _cloudGroupOrder.isEmpty) {
+      return _groupOrder;
+    }
+    // 账号顺序优先；本机独有分组按本机顺序补在后面，而不是落到按名称
+    // 排序的额外分组里改变位置。
+    final merged = <String>[..._cloudGroupOrder];
+    for (final name in _groupOrder) {
+      if (!merged.contains(name)) {
+        merged.add(name);
+      }
+    }
+    return merged;
+  }
 
   List<String> _knownGroups() {
     final names = <String>[..._effectiveGroupOrder];
@@ -2680,18 +2719,41 @@ class _ProjectsPageState extends State<ProjectsPage> {
   /// 移动完成后展开目标分组，避免工程落进收起的分组后「看起来消失了」。
   Future<void> _dropIntoGroup(ProjectDragData data, String groupName) async {
     final record = data.record;
+    final project = data.project;
+    final name = data.displayName;
+    if (name.isEmpty) {
+      return;
+    }
+    final target = groupName.trim();
+    final current = (record?.group ?? project?.group ?? '').trim();
+    if (current == target) {
+      return;
+    }
+    final confirmed = await showAppConfirm(
+      context,
+      title: '移动工程分组？',
+      message:
+          '将「$name」从「${_groupDisplayName(current)}」移动到'
+          '「${_groupDisplayName(target)}」？',
+      actionLabel: '移动',
+    );
+    if (!mounted || !confirmed) {
+      return;
+    }
     if (record != null) {
-      await _moveToGroup(record, targetGroup: groupName);
-    } else {
-      final project = data.project;
-      if (project != null) {
-        await _moveCloudToGroup(project, targetGroup: groupName);
-      }
+      await _moveToGroup(record, targetGroup: target);
+    } else if (project != null) {
+      await _moveCloudToGroup(project, targetGroup: target);
     }
     if (!mounted) {
       return;
     }
-    setState(() => _expandedGroups.add(_groupKey(groupName)));
+    setState(() => _expandedGroups.add(_groupKey(target)));
+  }
+
+  String _groupDisplayName(String groupName) {
+    final trimmed = groupName.trim();
+    return trimmed.isEmpty ? '未分组' : trimmed;
   }
 
   Widget _buildCloudCard(CloudProject project) {

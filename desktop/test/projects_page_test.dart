@@ -556,13 +556,18 @@ void main() {
       expect(find.byType(Draggable<ProjectDragData>), findsNWidgets(2));
     });
 
-    testWidgets('拖动工程到已有分组会直接改归属', (tester) async {
+    testWidgets('拖动工程到已有分组需二次确认后改归属', (tester) async {
       await seedGroups(tester);
       await pumpPage(tester);
       await tester.tap(find.text('未分组'));
       await tester.pumpAndSettle();
 
       await dropRecordIntoGroup(tester, 'dirty', 0);
+      expect(find.text('移动工程分组？'), findsOneWidget);
+      expect(find.textContaining('从「未分组」移动到「Story」'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(FilledButton, '移动'));
+      await tester.pumpAndSettle();
       await waitForGroup(tester, 'dirty', 'Story');
 
       final records = await tester.runAsync(() => repository.load());
@@ -570,6 +575,21 @@ void main() {
         records!.firstWhere((item) => item.name == 'dirty').group,
         'Story',
       );
+    });
+
+    testWidgets('取消拖动确认框不改变工程分组', (tester) async {
+      await seedGroups(tester);
+      await pumpPage(tester);
+      await tester.tap(find.text('未分组'));
+      await tester.pumpAndSettle();
+
+      await dropRecordIntoGroup(tester, 'dirty', 0);
+      expect(find.text('移动工程分组？'), findsOneWidget);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+
+      final records = await tester.runAsync(() => repository.load());
+      expect(records!.firstWhere((item) => item.name == 'dirty').group, '');
     });
 
     testWidgets('鼠标把卡片拖到分组标题上就改归属', (tester) async {
@@ -593,6 +613,9 @@ void main() {
         await gesture.up();
       });
       await tester.pumpAndSettle();
+      expect(find.text('移动工程分组？'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, '移动'));
+      await tester.pumpAndSettle();
 
       await waitForGroup(tester, 'dirty', 'Story');
     });
@@ -603,6 +626,9 @@ void main() {
 
       // 未分组默认收起，拖放目标是第 2 个；落入后工程回到未分组。
       await dropRecordIntoGroup(tester, 'clean', 1);
+      expect(find.text('移动工程分组？'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, '移动'));
+      await tester.pumpAndSettle();
       await waitForGroup(tester, 'clean', '');
 
       // 落入收起的分组后自动展开，工程不会「看起来消失」。
@@ -1462,9 +1488,7 @@ void main() {
       await pumpPage(tester);
       await _settle(tester);
       expect(find.text('Story'), findsOneWidget);
-      // Story 分组默认收起（未分组是首个展开的分组），先展开再检查卡片。
-      await tester.tap(find.text('Story'));
-      await tester.pumpAndSettle();
+      // 缓存里的账号分组顺序决定首帧，Story 是第一个分组，默认已展开。
       await _pumpUntil(tester, find.text('cloudOnly'));
 
       expect(find.text('Story'), findsOneWidget);

@@ -42,6 +42,9 @@ class ProjectExtensionSync {
 
   Future<CloudInventory?> refresh() => _inventory.load(refresh: true);
 
+  /// 只读本地缓存清单，不发起网络请求；用于首帧先按上次同步的分组顺序渲染。
+  Future<CloudInventory?> cachedInventory() => _inventory.load();
+
   Future<List<CloudProject>> cloudProjects() async =>
       (await _inventory.load())?.projects ?? const <CloudProject>[];
 
