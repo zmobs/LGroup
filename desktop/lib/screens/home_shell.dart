@@ -52,8 +52,9 @@ import 'package:lgroup_app_kit/modules/dashboard/presentation/dashboard_page.dar
 import 'package:lgroup_app_kit/modules/dashboard/presentation/dashboard_panel.dart';
 import 'package:lgroup_app_kit/modules/dashboard/presentation/reminders/reminder_banner.dart';
 import 'package:lgroup_app_kit/modules/dashboard/presentation/reminders/reminder_center_page.dart';
-import 'package:lgroup_app_kit/modules/dashboard/presentation/reminders/reminder_dialog.dart';
-import 'package:lgroup_app_kit/modules/dashboard/presentation/reminders/reminder_panel_dialog.dart';
+import 'package:lgroup_app_kit/modules/dashboard/presentation/reminders/reminder_detail_dialog.dart';
+import 'package:lgroup_app_kit/modules/dashboard/presentation/reminders/reminder_item_builder.dart';
+import 'package:lgroup_app_kit/modules/dashboard/presentation/reminders/reminder_list.dart';
 import 'package:lgroup_app_kit/widgets/pending_confirm_host.dart';
 import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
 import 'package:lgroup_app_kit/services/plugins/keyboard_music_service.dart';
@@ -164,7 +165,7 @@ class _HomeShellState extends State<HomeShell> {
   /// 从顶部面板跳到数据大盘时要定位的面板 id；定位完成后清空。
   String? _dashboardFocusPanelId;
 
-  /// 从托盘或横幅跳到提醒中心时要定位的分区：0 = 日记提醒，1 = 条件提醒。
+  /// 从托盘或横幅跳到信息页时要定位的页签：0 = 未来，1 = 待确认。
   int _reminderCenterTab = 0;
 
   final ToolsPageController _toolsController = ToolsPageController();
@@ -1493,6 +1494,7 @@ class _HomeShellState extends State<HomeShell> {
           reminders: _deps.diaryReminders,
           rules: _deps.attentionRules,
           delivery: _deps.attentionDelivery,
+          onPull: _deps.onPullReminders,
           initialTab: _reminderCenterTab,
         ),
       ),
@@ -2129,8 +2131,8 @@ class _HomeShellState extends State<HomeShell> {
     }
     final hasReminders = (_deps.diaryReminders?.unconfirmedCount ?? 0) > 0;
     final hasAttention = (_deps.attentionDelivery?.pendingCount ?? 0) > 0;
-    // 只有条件提醒待确认时才切到条件区块；日记提醒 / 通知优先。
-    setState(() => _reminderCenterTab = !hasReminders && hasAttention ? 1 : 0);
+    // 有待确认内容就直接落到「待确认」，否则看「未来」。
+    setState(() => _reminderCenterTab = hasReminders || hasAttention ? 1 : 0);
     await _selectSection(NavSectionId.reminders);
   }
 
@@ -2155,28 +2157,50 @@ class _HomeShellState extends State<HomeShell> {
     );
   }
 
-  /// 点击横幅：关闭该条横幅，切到提醒中心并打开对应日期的提醒弹窗。
+  /// 点击横幅：关闭该条横幅，切到信息页并打开这条信息的详情。
   ///
-  /// 汇总横幅（启动补偿）不指向具体一条，直接打开全部提醒列表。
+  /// 待确认的（到点/通知）落到「待确认」页签；提前提醒落到「未来」页签；
+  /// 汇总横幅（启动补偿）不指向具体一条，直接落到「待确认」列表。
   Future<void> _openReminderFromBanner(DiaryReminderNotice notice) async {
     final service = _deps.diaryReminders;
     if (service == null) {
       return;
     }
     service.dismissNotice(notice.id);
-    setState(() => _reminderCenterTab = 0);
+    final reminder = notice.reminder;
+    final now = DateTime.now();
+    final awaiting =
+        notice.isSummary ||
+        reminder.isAwaitingAck ||
+        (!reminder.isNotice &&
+            !reminder.isDone &&
+            !reminder.scheduledAt.isAfter(now));
+    setState(() => _reminderCenterTab = awaiting ? 1 : 0);
     await _selectSection(NavSectionId.reminders);
-    if (!mounted) {
+    if (!mounted || notice.isSummary) {
       return;
     }
-    if (notice.isSummary) {
-      await showReminderPanelDialog(context, reminders: service);
-      return;
+    ReminderListItem resolveItem() {
+      final latest =
+          service.reminders
+              .where((item) => item.id == reminder.id)
+              .firstOrNull ??
+          reminder;
+      return reminderListItemFromReminder(
+        latest,
+        _deps.attentionDelivery?.preferences,
+        DateTime.now(),
+      );
     }
-    await showDialog<void>(
-      context: context,
-      builder: (_) =>
-          ReminderDialog(service: service, date: notice.reminder.scheduledAt),
+
+    await showReminderDetail(
+      context,
+      item: resolveItem(),
+      reminders: service,
+      rules: _deps.attentionRules,
+      delivery: _deps.attentionDelivery,
+      dashboard: DashboardService.instance,
+      resolveItem: resolveItem,
     );
   }
 

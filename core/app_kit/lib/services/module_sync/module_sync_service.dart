@@ -127,6 +127,10 @@ class ModuleSyncService {
   /// 为 true 时总是拉取一次远端变化（定时 / 登录后 / 切账号后）。
   Future<void> syncNow({bool pull = true}) => _engine.syncNow(pull: pull);
 
+  /// 只拉取「提醒」模块（信息页手动刷新用），不动其它模块。
+  Future<void> pullRemindersNow() =>
+      _engine.syncNow(pull: true, modules: const <String>{remindersModule});
+
   Future<sync.ModuleSyncSession?> _session() async {
     final auth = await authProvider();
     if (auth == null || auth.accessToken.trim().isEmpty) {

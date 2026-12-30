@@ -17,7 +17,7 @@ import '../../application/dashboard_service.dart';
 import '../../application/reminder_service.dart';
 import '../attention/pending_attention_list.dart';
 import '../attention/rule_editor_dialog.dart';
-import 'reminder_dialog.dart';
+import 'info_editor_dialog.dart';
 import 'reminder_list.dart';
 
 /// 以邮件阅读页样式打开一条信息的详情。
@@ -207,14 +207,7 @@ class _ReminderDetailDialogState extends State<ReminderDetailDialog> {
         if (reminders == null || reminder == null) {
           return;
         }
-        await showDialog<void>(
-          context: context,
-          builder: (_) => ReminderDialog(
-            service: reminders,
-            date: reminder.scheduledAt,
-            initialEditReminderId: reminder.id,
-          ),
-        );
+        await showInfoEditor(context, service: reminders, reminder: reminder);
       }
       if (mounted) {
         setState(() {});

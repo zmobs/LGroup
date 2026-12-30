@@ -1,7 +1,5 @@
 import 'dart:async';
 
-import 'package:lgroup_reminder_core/lgroup_reminder_core.dart'
-    show ReminderDelivery, RunOn;
 import 'package:flutter/material.dart';
 
 import '../../../../core/app_feedback.dart';
@@ -9,6 +7,7 @@ import '../../../../core/app_text_styles.dart';
 import '../../../../core/design_tokens.dart';
 import '../../../../core/reminder_sources.dart';
 import '../../../../models/diary_reminder.dart';
+import '../../../../widgets/app_loading.dart';
 import '../../../../widgets/empty_state.dart';
 import '../../../../widgets/page_header.dart';
 import '../../application/attention_delivery.dart';
@@ -17,12 +16,12 @@ import '../../application/dashboard_service.dart';
 import '../../application/reminder_service.dart';
 import '../../domain/attention_event.dart';
 import '../../domain/attention_rule.dart';
-import '../../domain/reminder_delivery_mapping.dart';
 import '../../domain/reminder_preferences.dart';
 import 'reminder_delivery_settings.dart';
+import 'info_editor_dialog.dart';
 import 'reminder_detail_dialog.dart';
-import 'reminder_dialog.dart';
 import 'reminder_format.dart';
+import 'reminder_item_builder.dart';
 import 'reminder_list.dart';
 
 /// 提醒中心：以邮件收件箱式列表集中管理到点提醒、事件通知与条件提醒。
@@ -36,12 +35,16 @@ class ReminderCenterPage extends StatefulWidget {
     this.reminders,
     this.rules,
     this.delivery,
+    this.onPull,
     this.initialTab = 0,
   });
 
   final ReminderService? reminders;
   final AttentionRuleService? rules;
   final AttentionDelivery? delivery;
+
+  /// 「拉取最新」：立即只拉一次提醒模块；返回 false 表示未登录、无法拉取。
+  final Future<bool> Function()? onPull;
 
   /// 0 = 未来提醒（默认），1 = 待确认。托盘/横幅入口用这个值定位。
   final int initialTab;
@@ -56,6 +59,9 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
 
   /// 发信人筛选：空字符串表示全部，否则对应 [ReminderSenderInfo.id]。
   String _senderFilter = '';
+
+  /// 正在手动拉取最新信息。
+  bool _pulling = false;
 
   @override
   void initState() {
@@ -86,10 +92,26 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
   }
 
   Future<void> _newReminder(ReminderService service) {
-    return showDialog<void>(
-      context: context,
-      builder: (_) => ReminderDialog(service: service, date: DateTime.now()),
-    );
+    return showInfoEditor(context, service: service, date: DateTime.now());
+  }
+
+  Future<void> _pullNow(Future<bool> Function() onPull) async {
+    if (_pulling) {
+      return;
+    }
+    setState(() => _pulling = true);
+    var pulled = false;
+    try {
+      pulled = await onPull();
+    } finally {
+      if (mounted) {
+        setState(() => _pulling = false);
+      }
+    }
+    if (!mounted) {
+      return;
+    }
+    context.showAppMessage(pulled ? '已拉取最新信息' : '未登录账号，无法拉取');
   }
 
   Future<void> _openDeliverySettings(AttentionDelivery delivery) {
@@ -167,6 +189,7 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
     final reminders = widget.reminders;
     final rules = widget.rules;
     final delivery = widget.delivery;
+    final onPull = widget.onPull;
     final listenables = <Listenable>[?reminders, ?rules, ?delivery];
 
     return Padding(
@@ -185,6 +208,18 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (onPull != null) ...[
+                  OutlinedButton.icon(
+                    onPressed: _pulling
+                        ? null
+                        : () => unawaited(_pullNow(onPull)),
+                    icon: _pulling
+                        ? const AppLoadingIndicator()
+                        : const Icon(Icons.refresh_rounded, size: 18),
+                    label: Text(_pulling ? '拉取中…' : '拉取最新'),
+                  ),
+                  const SizedBox(width: AppSpacing.xs),
+                ],
                 if (delivery != null)
                   IconButton(
                     tooltip: '默认投递方式',
@@ -480,7 +515,8 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
     final items = <ReminderListItem>[
       for (final reminder
           in widget.reminders?.reminders ?? const <DiaryReminder>[])
-        if (!reminder.isCondition) _itemFromReminder(reminder, prefs, now),
+        if (!reminder.isCondition)
+          reminderListItemFromReminder(reminder, prefs, now),
     ];
     final rules = widget.rules;
     if (rules != null) {
@@ -489,52 +525,6 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
       }
     }
     return items;
-  }
-
-  ReminderListItem _itemFromReminder(
-    DiaryReminder reminder,
-    ReminderPreferences? prefs,
-    DateTime now,
-  ) {
-    final overdue =
-        !reminder.isNotice &&
-        !reminder.isDone &&
-        !reminder.scheduledAt.isAfter(now);
-    final state = reminder.isDone
-        ? ReminderItemState.done
-        : reminder.isAwaitingAck || overdue
-        ? ReminderItemState.awaiting
-        : ReminderItemState.upcoming;
-    final moment = reminder.createdAt ?? reminder.scheduledAt;
-    final sender = ReminderSenderCatalog.resolve(
-      reminder.sender,
-      reminder.source,
-    );
-    return ReminderListItem(
-      key: 'reminder:${reminder.id}',
-      kind: reminder.isNotice
-          ? ReminderItemKind.notice
-          : ReminderItemKind.timer,
-      state: state,
-      title: reminder.message,
-      detail: reminder.isNotice ? reminder.body : '',
-      sender: sender,
-      sourceRaw: reminder.source,
-      sourceLabel: ReminderSourceCatalog.resolve(reminder.source).displayLabel,
-      scopeLabel: _scopeLabel(reminder.runOn),
-      triggerLabel: reminder.isNotice
-          ? '投递即触发'
-          : reminder.scheduledAt.isBefore(now) && !reminder.isDone
-          ? '已到点'
-          : formatReminderMoment(reminder.scheduledAt, now),
-      deliveryLabel: reminder.isNotice
-          ? '—'
-          : _deliveryLabel(reminder.delivery, prefs),
-      momentLabel: formatReminderMoment(moment, now),
-      sortAt: reminder.isNotice ? moment : reminder.scheduledAt,
-      senderMuted: prefs?.isSenderMuted(sender.id) ?? false,
-      reminder: reminder,
-    );
   }
 
   ReminderListItem _itemFromRule(
@@ -575,7 +565,7 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
       sourceLabel: ReminderSourceCatalog.resolve(
         ReminderSourceCatalog.condition,
       ).label,
-      scopeLabel: _scopeLabel(rule.runOn),
+      scopeLabel: formatReminderScopeLabel(rule.runOn),
       triggerLabel: !rule.enabled
           ? '已停用'
           : stale
@@ -736,24 +726,6 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
       return -1;
     }
     return left.compareTo(right);
-  }
-
-  static String _deliveryLabel(
-    ReminderDelivery? delivery,
-    ReminderPreferences? prefs,
-  ) {
-    final explicit = reminderDeliveryLabel(delivery);
-    if (explicit != null) {
-      return explicit;
-    }
-    return prefs == null ? '默认' : '默认·${prefs.defaultDelivery.label}';
-  }
-
-  static String _scopeLabel(RunOn? runOn) {
-    if (runOn == null) {
-      return '未限制';
-    }
-    return runOn.isAll ? '所有设备' : '指定设备';
   }
 
   static String _formatNumber(num value) {

@@ -357,6 +357,7 @@ class ReminderService extends ChangeNotifier implements InternalReminderApi {
   Future<DiaryReminder> addReminder({
     required DateTime scheduledAt,
     required String message,
+    String body = '',
     bool remindDaily = false,
     RunOn? runOn,
     ReminderDelivery? delivery,
@@ -367,6 +368,7 @@ class ReminderService extends ChangeNotifier implements InternalReminderApi {
       id: _newId(),
       scheduledAt: scheduledAt,
       message: trimmed.isEmpty ? '该写日记了' : trimmed,
+      body: _truncate(body.trim(), ReminderLimits.bodyMaxLength),
       remindDaily: remindDaily,
       runOn: runOn ?? (local.isEmpty ? null : RunOn.one(local)),
       delivery: delivery,
@@ -608,6 +610,7 @@ class ReminderService extends ChangeNotifier implements InternalReminderApi {
     String id, {
     required DateTime scheduledAt,
     required String message,
+    String? body,
     bool remindDaily = false,
     RunOn? runOn,
     ReminderDelivery? delivery,
@@ -624,6 +627,9 @@ class ReminderService extends ChangeNotifier implements InternalReminderApi {
     final updated = target.copyWith(
       scheduledAt: scheduledAt,
       message: trimmed.isEmpty ? '该写日记了' : trimmed,
+      body: body == null
+          ? null
+          : _truncate(body.trim(), ReminderLimits.bodyMaxLength),
       remindDaily: remindDaily,
       // runOn 不传时保留原值；传 RunOn.all() 或 RunOn.one(...) 覆盖。
       runOn: runOn,

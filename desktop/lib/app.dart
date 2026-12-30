@@ -647,6 +647,15 @@ class _LGroupAppState extends State<LGroupApp> {
     );
   }
 
+  /// 信息页手动拉取：只拉提醒模块（最小集合），未登录直接返回 false。
+  Future<bool> _pullRemindersNow() async {
+    if (!_account.signedIn) {
+      return false;
+    }
+    await _moduleSyncService.pullRemindersNow();
+    return true;
+  }
+
   /// 本地提醒 / 条件规则 / 大盘面板配置有变化：防抖后只推本地变更（不额外拉取）。
   void _onModuleDataChanged() {
     if (!_account.signedIn || !mounted) {
@@ -1085,6 +1094,7 @@ class _LGroupAppState extends State<LGroupApp> {
             onDirectorySwitchCancelled: _resumeAfterDirectorySwitchCancelled,
             onRestored: _handleRestored,
             onLock: () => unawaited(_lockVault()),
+            onPullReminders: _pullRemindersNow,
           ),
           child: Builder(
             builder: (context) {

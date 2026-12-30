@@ -50,6 +50,7 @@ class AppDependencies {
     this.onDirectorySwitchCancelled,
     this.onRestored,
     this.onLock,
+    this.onPullReminders,
     this.themeMode = ThemeMode.system,
     this.onThemeModeChanged,
   });
@@ -110,6 +111,9 @@ class AppDependencies {
 
   final Future<String?> Function(String password)? onRestored;
   final VoidCallback? onLock;
+
+  /// 信息页「拉取最新」：立即只拉一次提醒模块；返回是否已登录并触发同步。
+  final Future<bool> Function()? onPullReminders;
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode>? onThemeModeChanged;
 }

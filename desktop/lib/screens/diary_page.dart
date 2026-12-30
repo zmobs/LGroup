@@ -59,7 +59,7 @@ import 'package:lgroup_app_kit/widgets/library_item_picker.dart';
 
 import 'diary_topic_dialogs.dart';
 
-import 'package:lgroup_app_kit/modules/dashboard/presentation/reminders/reminder_dialog.dart';
+import 'package:lgroup_app_kit/modules/dashboard/presentation/reminders/info_editor_dialog.dart';
 
 import 'diary_tag_dialogs.dart';
 import 'diary_search_dialog.dart';
@@ -2193,9 +2193,9 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
             ),
             if (widget.reminders != null)
               DiaryToolbarActionButton(
-                icon: Icons.alarm_add_rounded,
-                label: '提醒',
-                tooltip: '在本篇新建提醒',
+                icon: Icons.note_add_outlined,
+                label: '信息',
+                tooltip: '在本篇新建信息（可开定时提醒）',
                 onTap: () => unawaited(_openReminderDialog()),
               ),
             DiaryToolbarActionButton(
@@ -3138,10 +3138,11 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
     if (reminders == null) {
       return;
     }
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) =>
-          ReminderDialog(service: reminders, date: _selectedDate),
+    await showInfoEditor(
+      context,
+      service: reminders,
+      date: _selectedDate,
+      initialReminderEnabled: true,
     );
   }
 }

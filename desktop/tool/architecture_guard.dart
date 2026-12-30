@@ -109,9 +109,6 @@ const Map<String, int> layerDirectionBaseline = {
   // 共享层的组件/弹窗读 AppScope 拿依赖容器（AppScope 仍在 app_kit 内，
   // 只是分层上算「装配层」，所以按基线放行）。
   '../core/app_kit/lib/widgets/diary_segment_edit_dialog.dart': 1,
-  // 提醒弹窗读 AppScope 拿 ReminderService。
-  '../core/app_kit/lib/modules/dashboard/presentation/reminders/reminder_panel_dialog.dart':
-      1,
 };
 
 /// 允许保留的转发文件（当前为空：18 个垫片已在 2026-12-11 清完）。

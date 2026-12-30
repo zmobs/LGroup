@@ -17,7 +17,7 @@ import 'package:lgroup/screens/diary_page.dart';
 import 'package:lgroup/screens/diary_tag_dialogs.dart';
 import 'package:lgroup/screens/diary_topic_dialogs.dart';
 import 'package:lgroup_app_kit/modules/dashboard/application/reminder_service.dart';
-import 'package:lgroup_app_kit/modules/dashboard/presentation/reminders/reminder_dialog.dart';
+import 'package:lgroup_app_kit/modules/dashboard/presentation/reminders/info_editor_dialog.dart';
 import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
 import 'package:lgroup_app_kit/services/library_service.dart';
 import 'package:lgroup_app_kit/widgets/diary_attachment_image.dart';
@@ -608,19 +608,16 @@ void main() {
 
     await _pumpDiary(tester, repository, reminders: reminders);
 
-    // 页模型下提醒入口在编辑区顶栏「提醒」，只打开当天（选中日期）的管理弹窗；
+    // 页模型下信息入口在编辑区顶栏「信息」，打开统一信息编辑器（默认带定时提醒）；
     // 提醒不再属于日记内容，正文里不会出现提醒行。
-    await tester.tap(find.byTooltip('在本篇新建提醒'));
+    await tester.tap(find.byTooltip('在本篇新建信息（可开定时提醒）'));
     await _settleAsync(tester);
     await tester.pumpAndSettle();
 
-    expect(find.byType(ReminderDialog), findsOneWidget);
-    expect(
-      find.text('${formatChineseDate(DateTime.now())} 提醒'),
-      findsOneWidget,
-    );
-    expect(find.text('这一天还没有提醒'), findsOneWidget);
-    expect(find.text('添加提醒'), findsOneWidget);
+    expect(find.byType(InfoEditorDialog), findsOneWidget);
+    expect(find.text('新建信息'), findsOneWidget);
+    expect(find.text('定时提醒'), findsOneWidget);
+    expect(find.text('添加信息'), findsOneWidget);
   });
 
   testWidgets('marks a due reminder awaiting ack in the open editor', (
