@@ -881,6 +881,11 @@ flutter test test/ui_conventions_gate_test.dart   # 门禁用例，期望全过
     `diary_side_panel` / `cloud_project_card` / `git_fetch_progress_dialog` /
     `image_viewer_dialog` / `hot_reload_dialog` / `plugin_manager_dialog`，
     共 22 处迁移，`raw-loading-indicator` 预算 51 → 29。
+  - 表单弹窗外壳第一批：新增 `app_form_dialog.dart`（`AppFormDialog` 统一标题/宽度/
+    附加动作→取消→主按钮顺序/忙碌禁用与转圈）；迁移 `backup_provider_form_dialog` /
+    `backup_password_dialog` / `project_alias_dialog` / `remote_url_dialog` /
+    `vault_name_dialog` / `text_prompt_dialog` / `library_group_dialog` 7 个表单弹窗，
+    新增 `app_form_dialog_test.dart`。
   - 原生 Loading 迁移第五批（清零）：剩余 29 个文件各 1 处全部迁移，包括
     `dashboard_page` / `dashboard_metric_card` / `rule_editor_dialog` / `project_card` /
     `projects_header` / `project_banners` / `project_status_badges` / `quick_tools_bar` /
@@ -899,4 +904,4 @@ flutter test test/ui_conventions_gate_test.dart   # 门禁用例，期望全过
 - **仍待办**：
   - 底部消息双链仍各自排队（已做避让不重叠，但还未合并成同一个全局消息队列/宿主）。
   - 42 个 screen 仅 16 个使用 `AppSpacing.pagePadding`；
-    对话框外壳（AlertDialog/自定义 Dialog）仍缺统一壳与底部动作栏。
+    仍有大量 AlertDialog/自定义 Dialog 未迁移到统一表单/弹窗壳（本轮先迁移 7 个表单弹窗）。

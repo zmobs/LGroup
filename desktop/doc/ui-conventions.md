@@ -273,7 +273,7 @@
 
 ### 4.4 表单校验
 
-- 对话框内表单：`TextFormField` + `validator`，错误提示贴着输入框（`errorText`），不把空串抛给调用方；校验通过才 `Navigator.pop` 返回结果，**不要先关弹窗再在外面弹 SnackBar 报必填错误**。动态供应商配置表单统一用 `lib/widgets/backup_provider_form_dialog.dart` 的 `showBackupProviderFormDialog`。
+- 对话框内表单：`TextFormField` + `validator`，错误提示贴着输入框（`errorText`），不把空串抛给调用方；校验通过才 `Navigator.pop` 返回结果，**不要先关弹窗再在外面弹 SnackBar 报必填错误**。表单弹窗外壳统一用 `lib/widgets/app_form_dialog.dart` 的 `AppFormDialog`（标题、宽度约束、附加动作 → 取消 → 主按钮顺序、忙碌禁用与统一转圈）；动态供应商配置表单统一用 `lib/widgets/backup_provider_form_dialog.dart` 的 `showBackupProviderFormDialog`。
 - 页面级表单：`InputDecoration.errorText`；用户重新输入时清掉错误。
 - **操作级失败**（保存、删除、打开失败等）不要塞进表单：用 `showAppError`，或在弹窗内用独立的错误行。
 - 校验失败**不要**用 SnackBar 承载；SnackBar 只放动作级结果。
@@ -382,6 +382,7 @@ flutter test test/<受影响文件>.dart
 | `lib/core/app_colors.dart` | 颜色唯一入口 |
 | `lib/core/app_feedback.dart` | SnackBar 统一入口 |
 | `lib/widgets/app_snack_bar.dart` | 底部浮层提示条外壳（提醒/通知横幅） |
+| `lib/widgets/app_form_dialog.dart` | 表单弹窗统一外壳（动作顺序 / 忙碌态 / 统一转圈） |
 | `lib/widgets/backup_provider_form_dialog.dart` | 动态备份供应商表单弹窗（弹窗内校验） |
 | `lib/core/app_confirm.dart` | 二次确认统一入口 |
 | `lib/core/app_logger.dart` | 日志统一入口 |

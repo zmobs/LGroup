@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../core/app_feedback.dart';
 import '../core/design_tokens.dart';
 import '../services/backup/backup_provider.dart';
+import 'app_form_dialog.dart';
 
 /// 通用备份供应商表单的提交结果。
 class BackupProviderFormResult {
@@ -121,82 +122,74 @@ class _BackupProviderFormDialogState extends State<_BackupProviderFormDialog> {
   @override
   Widget build(BuildContext context) {
     final descriptor = widget.descriptor;
-    return AlertDialog(
-      title: Text(widget.title),
-      content: SizedBox(
-        width: 380,
-        child: SingleChildScrollView(
-          child: Form(
-            key: _formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (widget.showDescription &&
-                    descriptor.description.isNotEmpty) ...[
-                  Text(descriptor.description),
-                  const AppGap.md(),
-                ],
-                for (final field in descriptor.fields) ...[
-                  TextFormField(
-                    controller: _controllers[field.key],
-                    obscureText: field.secret,
-                    readOnly: field.kind == BackupProviderFieldKind.directory,
-                    onTap: field.kind == BackupProviderFieldKind.directory
-                        ? () => _pickDirectory(field.key)
-                        : null,
-                    keyboardType:
-                        field.kind == BackupProviderFieldKind.capacityLimit
-                        ? const TextInputType.numberWithOptions(decimal: true)
-                        : null,
-                    decoration: InputDecoration(
-                      labelText: field.label,
-                      hintText: field.hint.isEmpty ? null : field.hint,
-                      suffixText:
-                          field.kind == BackupProviderFieldKind.capacityLimit
-                          ? 'GB'
-                          : null,
-                      suffixIcon:
-                          field.kind == BackupProviderFieldKind.directory
-                          ? IconButton(
-                              tooltip: '选择目录',
-                              onPressed: () => _pickDirectory(field.key),
-                              icon: const Icon(
-                                Icons.folder_open_rounded,
-                                size: 18,
-                              ),
-                            )
-                          : null,
-                    ),
-                    validator: (value) {
-                      final text = (value ?? '').trim();
-                      if (field.required && text.isEmpty) {
-                        return '请填写${field.label}';
-                      }
-                      if (field.kind == BackupProviderFieldKind.capacityLimit &&
-                          text.isNotEmpty) {
-                        final gb = double.tryParse(text);
-                        if (gb == null || gb <= 0) {
-                          return '请输入大于 0 的数字';
-                        }
-                      }
-                      return null;
-                    },
-                  ),
-                  const AppGap.sm(),
-                ],
+    return AppFormDialog(
+      title: widget.title,
+      width: 380,
+      confirmLabel: widget.confirmLabel,
+      onConfirm: _submit,
+      child: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (widget.showDescription &&
+                  descriptor.description.isNotEmpty) ...[
+                Text(descriptor.description),
+                const AppGap.md(),
               ],
-            ),
+              for (final field in descriptor.fields) ...[
+                TextFormField(
+                  controller: _controllers[field.key],
+                  obscureText: field.secret,
+                  readOnly: field.kind == BackupProviderFieldKind.directory,
+                  onTap: field.kind == BackupProviderFieldKind.directory
+                      ? () => _pickDirectory(field.key)
+                      : null,
+                  keyboardType:
+                      field.kind == BackupProviderFieldKind.capacityLimit
+                      ? const TextInputType.numberWithOptions(decimal: true)
+                      : null,
+                  decoration: InputDecoration(
+                    labelText: field.label,
+                    hintText: field.hint.isEmpty ? null : field.hint,
+                    suffixText:
+                        field.kind == BackupProviderFieldKind.capacityLimit
+                        ? 'GB'
+                        : null,
+                    suffixIcon: field.kind == BackupProviderFieldKind.directory
+                        ? IconButton(
+                            tooltip: '选择目录',
+                            onPressed: () => _pickDirectory(field.key),
+                            icon: const Icon(
+                              Icons.folder_open_rounded,
+                              size: 18,
+                            ),
+                          )
+                        : null,
+                  ),
+                  validator: (value) {
+                    final text = (value ?? '').trim();
+                    if (field.required && text.isEmpty) {
+                      return '请填写${field.label}';
+                    }
+                    if (field.kind == BackupProviderFieldKind.capacityLimit &&
+                        text.isNotEmpty) {
+                      final gb = double.tryParse(text);
+                      if (gb == null || gb <= 0) {
+                        return '请输入大于 0 的数字';
+                      }
+                    }
+                    return null;
+                  },
+                ),
+                const AppGap.sm(),
+              ],
+            ],
           ),
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(onPressed: _submit, child: Text(widget.confirmLabel)),
-      ],
     );
   }
 }

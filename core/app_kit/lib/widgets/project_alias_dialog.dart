@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/design_tokens.dart';
+import 'app_form_dialog.dart';
 
 /// 输入工程别名；返回别名文本（空串表示清除别名），取消返回 null。
 Future<String?> showProjectAliasDialog(
@@ -53,58 +54,53 @@ class _ProjectAliasDialogState extends State<_ProjectAliasDialog> {
     final scheme = Theme.of(context).colorScheme;
     final hasAlias = widget.initialAlias.trim().isNotEmpty;
 
-    return AlertDialog(
-      title: const Text('设置工程别名'),
-      content: SizedBox(
-        width: 400,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '目录名：${widget.projectName}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: AppTextSizes.small,
-                color: scheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _controller,
-              autofocus: true,
-              decoration: const InputDecoration(
-                labelText: '别名',
-                hintText: '给工程起一个好认的名字',
-              ),
-              onChanged: (_) => setState(() {}),
-              onSubmitted: (_) => _confirm(),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              '别名只在本机显示，用来区分工程，不改变磁盘上的目录。',
-              style: TextStyle(
-                fontSize: AppTextSizes.small,
-                height: 1.5,
-                color: scheme.onSurfaceVariant.withValues(alpha: 0.8),
-              ),
-            ),
-          ],
-        ),
-      ),
-      actions: [
+    return AppFormDialog(
+      title: '设置工程别名',
+      width: 400,
+      confirmLabel: '保存',
+      onConfirm: _confirm,
+      leadingActions: [
         if (hasAlias)
           TextButton(
             onPressed: () => Navigator.of(context).pop(''),
             child: const Text('清除别名'),
           ),
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(onPressed: _confirm, child: const Text('保存')),
       ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '目录名：${widget.projectName}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: AppTextSizes.small,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: '别名',
+              hintText: '给工程起一个好认的名字',
+            ),
+            onChanged: (_) => setState(() {}),
+            onSubmitted: (_) => _confirm(),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            '别名只在本机显示，用来区分工程，不改变磁盘上的目录。',
+            style: TextStyle(
+              fontSize: AppTextSizes.small,
+              height: 1.5,
+              color: scheme.onSurfaceVariant.withValues(alpha: 0.8),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

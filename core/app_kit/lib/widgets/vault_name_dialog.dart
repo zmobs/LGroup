@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/design_tokens.dart';
+import 'app_form_dialog.dart';
 
 /// 文件夹凭据的名称输入弹窗。
 ///
@@ -86,9 +87,11 @@ class _VaultNameDialogState extends State<VaultNameDialog> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return AlertDialog(
-      title: Text(widget.title),
-      content: Form(
+    return AppFormDialog(
+      title: widget.title,
+      confirmLabel: widget.confirmLabel,
+      onConfirm: _submit,
+      child: Form(
         key: _formKey,
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -115,13 +118,6 @@ class _VaultNameDialogState extends State<VaultNameDialog> {
           ],
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(onPressed: _submit, child: Text(widget.confirmLabel)),
-      ],
     );
   }
 }

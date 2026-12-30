@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'app_form_dialog.dart';
+
 /// 单行文本输入对话框：自己持有并释放 TextEditingController。
 ///
 /// 不能在 `showDialog` 返回后立刻 dispose：关闭动画期间 TextField 还挂在
@@ -48,9 +50,11 @@ class _TextPromptDialogState extends State<TextPromptDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.title),
-      content: TextField(
+    return AppFormDialog(
+      title: widget.title,
+      confirmLabel: widget.confirmLabel,
+      onConfirm: _submit,
+      child: TextField(
         controller: _controller,
         autofocus: true,
         maxLength: widget.maxLength,
@@ -61,13 +65,6 @@ class _TextPromptDialogState extends State<TextPromptDialog> {
           helperText: widget.helperText,
         ),
       ),
-      actions: <Widget>[
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('取消'),
-        ),
-        FilledButton(onPressed: _submit, child: Text(widget.confirmLabel)),
-      ],
     );
   }
 }
