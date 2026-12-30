@@ -3019,6 +3019,7 @@ class _NetworkChannelsBar extends StatelessWidget {
 
   static String _kindLabel(NetworkChannelKind kind) => switch (kind) {
     NetworkChannelKind.cloudWebSocket => '云端 WS',
+    NetworkChannelKind.sharedRoomWebSocket => '共享聊天室 WS',
     NetworkChannelKind.lanDirect => '局域网直连',
   };
 
@@ -3032,6 +3033,7 @@ class _NetworkChannelsBar extends StatelessWidget {
 
   static IconData _iconFor(NetworkChannelKind kind) => switch (kind) {
     NetworkChannelKind.cloudWebSocket => Icons.cloud_outlined,
+    NetworkChannelKind.sharedRoomWebSocket => Icons.forum_outlined,
     NetworkChannelKind.lanDirect => Icons.lan_outlined,
   };
 

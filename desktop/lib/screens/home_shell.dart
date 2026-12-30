@@ -192,6 +192,10 @@ class _HomeShellState extends State<HomeShell> {
   /// Hub 模式下由本页创建的网络诊断监督器（把 hub 区块并入 status.json）。
   NetworkChannelSupervisor? _hubNetworkSupervisor;
 
+  /// 共享聊天室通道当前挂接的监督器与账号控制器，用于依赖切换时去重。
+  NetworkChannelSupervisor? _sharedRoomChannelSupervisor;
+  AccountController? _sharedRoomChannelAccount;
+
   /// 已挂上账号监听的实例，依赖重建或换账号时先摘掉旧的。
   AccountController? _accountListener;
 
@@ -629,6 +633,7 @@ class _HomeShellState extends State<HomeShell> {
     _refreshPluginInventoryIfNeeded();
     // 聊天连接下发的设备能力/群列表快照统一写进账号数据读模型。
     account?.attachChat(_chatService);
+    _syncSharedRoomNetworkChannel();
     // 顶部状态灯只读指标：会话级来源随聊天/账号控制器重绑。
     _unregisterSessionMetrics?.call();
     final chatController = _chatService;
@@ -639,6 +644,31 @@ class _HomeShellState extends State<HomeShell> {
     if (!_accountServerUrlResolved) {
       _accountServerUrlResolved = true;
       unawaited(_resolveAccountServerUrl());
+    }
+  }
+
+  /// 把共享聊天室的独立 WS 注册进当前统一网络监督器；换账号/换 supervising
+  /// 实例时先注销旧通道，保证诊断快照里只有一条 `shared-room-ws`。
+  void _syncSharedRoomNetworkChannel() {
+    final supervisor =
+        _hubNetworkSupervisor ?? _deps.networkSupervisorProvider?.call();
+    final account = _account;
+    if (identical(supervisor, _sharedRoomChannelSupervisor) &&
+        identical(account, _sharedRoomChannelAccount)) {
+      return;
+    }
+    final previous = _sharedRoomChannelSupervisor;
+    if (previous != null) {
+      unawaited(previous.unregisterChannel(SharedRoomChannel.channelId));
+    }
+    _sharedRoomChannelSupervisor = supervisor;
+    _sharedRoomChannelAccount = account;
+    if (supervisor != null && account != null) {
+      unawaited(
+        supervisor.registerChannel(
+          SharedRoomChannel(controller: account.sharedRoom),
+        ),
+      );
     }
   }
 
@@ -696,6 +726,14 @@ class _HomeShellState extends State<HomeShell> {
       _chatService?.dispose();
     }
     _chatService = null;
+    final sharedRoomSupervisor = _sharedRoomChannelSupervisor;
+    _sharedRoomChannelSupervisor = null;
+    _sharedRoomChannelAccount = null;
+    if (sharedRoomSupervisor != null) {
+      unawaited(
+        sharedRoomSupervisor.unregisterChannel(SharedRoomChannel.channelId),
+      );
+    }
     final hubSupervisor = _hubNetworkSupervisor;
     _hubNetworkSupervisor = null;
     if (hubSupervisor != null) {

@@ -9,6 +9,7 @@ import 'package:lgroup_app_kit/core/app_logger.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/services/chat/account_controller.dart';
 import 'package:lgroup_app_kit/services/chat/account_service.dart';
+import 'package:lgroup_app_kit/services/chat/shared_room_connection_controller.dart';
 import 'package:lgroup_app_kit/widgets/app_loading.dart';
 import 'package:lgroup_app_kit/widgets/chat_name_avatar.dart';
 import 'package:lgroup_app_kit/widgets/page_header.dart';
@@ -53,8 +54,6 @@ class UserRoomsPage extends StatefulWidget {
 }
 
 class _UserRoomsPageState extends State<UserRoomsPage> {
-  AccountService get _account => widget.controller.service;
-
   bool _loading = true;
   bool _wasSignedIn = false;
   SharedRoomInfo? _openRoom;
@@ -196,7 +195,7 @@ class _UserRoomsPageState extends State<UserRoomsPage> {
       return _SharedRoomChatView(
         key: ValueKey<String>('shared-room-${room.id}'),
         room: room,
-        account: _account,
+        connection: widget.controller.sharedRoom,
         onBack: () => setState(() => _openRoom = null),
       );
     }
@@ -439,12 +438,12 @@ class _SharedRoomChatView extends StatefulWidget {
   const _SharedRoomChatView({
     super.key,
     required this.room,
-    required this.account,
+    required this.connection,
     required this.onBack,
   });
 
   final SharedRoomInfo room;
-  final AccountService account;
+  final SharedRoomConnectionController connection;
   final VoidCallback onBack;
 
   @override
@@ -452,75 +451,27 @@ class _SharedRoomChatView extends StatefulWidget {
 }
 
 class _SharedRoomChatViewState extends State<_SharedRoomChatView> {
-  ChatSession? _session;
   final TextEditingController _composer = TextEditingController();
   final ScrollController _scroll = ScrollController();
-  bool _connecting = true;
-  String _error = '';
+  String _sendError = '';
 
   @override
   void initState() {
     super.initState();
-    unawaited(_connect());
+    widget.connection.addListener(_onConnectionChanged);
+    unawaited(widget.connection.open(widget.room));
   }
 
   @override
   void dispose() {
-    _session?.removeListener(_onSessionChanged);
-    _session?.dispose();
+    widget.connection.removeListener(_onConnectionChanged);
+    unawaited(widget.connection.close());
     _composer.dispose();
     _scroll.dispose();
     super.dispose();
   }
 
-  Future<void> _connect() async {
-    try {
-      final access = await widget.account.ensureAccess();
-      if (access == null) {
-        throw const AccountException('请先登录');
-      }
-      final session = ChatSession(
-        credentials: ChatCredentials(
-          serverUrl: widget.account.serverUrl,
-          terminalId: widget.account.user!.id,
-          token: access,
-          room: 'g_${widget.room.id}',
-          displayName: widget.account.user!.displayName,
-          avatar: widget.account.user!.avatar,
-        ),
-        role: 'user',
-      );
-      session.addListener(_onSessionChanged);
-      _session = session;
-      await session.connect();
-      if (!session.isConnected) {
-        _error = '连接失败，请稍后重试';
-      }
-    } on AccountException catch (error, stackTrace) {
-      AppLogger.instance.warn(
-        'UserRooms',
-        '连接共享聊天室失败',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      _error = error.message;
-    } catch (error, stackTrace) {
-      AppLogger.instance.error(
-        'UserRooms',
-        '连接共享聊天室异常',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      _error = '连接失败：$error';
-    } finally {
-      if (mounted) {
-        setState(() => _connecting = false);
-        _scrollToBottom();
-      }
-    }
-  }
-
-  void _onSessionChanged() {
+  void _onConnectionChanged() {
     if (!mounted) {
       return;
     }
@@ -542,21 +493,20 @@ class _SharedRoomChatViewState extends State<_SharedRoomChatView> {
     if (text.isEmpty) {
       return;
     }
-    final session = _session;
-    final id = session?.sendText(text);
+    final id = widget.connection.session?.sendText(text);
     if (id == null) {
-      setState(() => _error = '还没有连上聊天室，稍后再试');
+      setState(() => _sendError = '还没有连上聊天室，稍后再试');
       return;
     }
     _composer.clear();
-    setState(() => _error = '');
+    setState(() => _sendError = '');
   }
 
-  String _stateLabel(ChatSession session) {
-    if (session.isConnected) {
+  String _stateLabel(SharedRoomConnectionController connection) {
+    if (connection.isConnected) {
       return '已连接';
     }
-    return switch (session.state) {
+    return switch (connection.state) {
       ChatConnectionState.connecting => '连接中…',
       ChatConnectionState.error => '连接失败',
       ChatConnectionState.disconnected => '未连接',
@@ -567,8 +517,12 @@ class _SharedRoomChatViewState extends State<_SharedRoomChatView> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final session = _session;
-    final messages = session?.messages ?? const <ChatMessage>[];
+    final connection = widget.connection;
+    final session = connection.session;
+    final messages = connection.messages;
+    final error = connection.error.isNotEmpty ? connection.error : _sendError;
+    final connecting =
+        connection.isConnecting || (session == null && error.isEmpty);
     return Padding(
       padding: AppSpacing.pagePadding,
       child: Column(
@@ -592,7 +546,7 @@ class _SharedRoomChatViewState extends State<_SharedRoomChatView> {
                 ),
               ),
               Text(
-                session == null ? '连接中…' : _stateLabel(session),
+                _stateLabel(connection),
                 style: TextStyle(
                   fontSize: AppTextSizes.caption,
                   color: scheme.onSurfaceVariant,
@@ -609,11 +563,11 @@ class _SharedRoomChatViewState extends State<_SharedRoomChatView> {
             ],
           ),
           const SizedBox(height: AppSpacing.xs),
-          if (_error.isNotEmpty)
+          if (error.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: AppSpacing.xs),
               child: Text(
-                _error,
+                error,
                 style: TextStyle(
                   fontSize: AppTextSizes.caption,
                   color: scheme.error,
@@ -621,7 +575,7 @@ class _SharedRoomChatViewState extends State<_SharedRoomChatView> {
               ),
             ),
           Expanded(
-            child: _connecting
+            child: connecting
                 ? const Center(
                     child: AppLoadingIndicator(size: AppLoadingSize.md),
                   )
@@ -640,7 +594,12 @@ class _SharedRoomChatViewState extends State<_SharedRoomChatView> {
                     itemCount: messages.length,
                     itemBuilder: (context, index) {
                       final message = messages[index];
-                      final self = message.from.id == widget.account.user?.id;
+                      final selfId =
+                          session?.self?.id ??
+                          session?.credentials.terminalId ??
+                          '';
+                      final self =
+                          selfId.isNotEmpty && message.from.id == selfId;
                       return _MessageBubble(message: message, self: self);
                     },
                   ),
@@ -663,7 +622,7 @@ class _SharedRoomChatViewState extends State<_SharedRoomChatView> {
               ),
               const SizedBox(width: AppSpacing.xs),
               FilledButton.icon(
-                onPressed: session?.isConnected == true ? _send : null,
+                onPressed: connection.isConnected ? _send : null,
                 icon: const Icon(Icons.send_rounded, size: 16),
                 label: const Text('发送'),
               ),

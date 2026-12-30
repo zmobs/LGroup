@@ -15,6 +15,7 @@ import 'chat_credentials_store.dart';
 import 'device_identity.dart';
 import 'enroll_service.dart';
 import 'pairing_service.dart';
+import 'shared_room_connection_controller.dart';
 import '../plugins/plugin_account_inventory.dart';
 import 'terminal_provision_service.dart';
 
@@ -82,9 +83,14 @@ class AccountController extends ChangeNotifier {
   PairingService? _managedPairing;
   EnrollService? _managedEnroll;
   late final AccountDataStore _data;
+  late final SharedRoomConnectionController _sharedRoom =
+      SharedRoomConnectionController(_account);
 
   /// 账号级本地数据缓存（房间 / 设备 / 应用清单），页面优先读它。
   AccountDataStore get data => _data;
+
+  /// 当前活动共享聊天室连接（进入房间时由页面打开，退出/切号自动关闭）。
+  SharedRoomConnectionController get sharedRoom => _sharedRoom;
 
   static const String _tag = 'AccountController';
 
@@ -604,8 +610,9 @@ class AccountController extends ChangeNotifier {
     await refreshDevices();
   }
 
-  /// 换账号时必须清掉的账号级缓存：终端凭据、账号清单缓存。
+  /// 换账号时必须清掉的账号级缓存：终端凭据、账号清单缓存、共享聊天室连接。
   Future<void> _clearAccountCaches(String userId) async {
+    await _sharedRoom.close();
     final saved = await _credentials.read();
     if (saved == null || saved.userId.isEmpty || saved.userId == userId) {
       await _credentials.clear();
@@ -627,6 +634,9 @@ class AccountController extends ChangeNotifier {
   }
 
   void _handleAccountChanged() {
+    if (!signedIn) {
+      unawaited(_sharedRoom.close());
+    }
     PluginAccountInventory.instance.applyInventory(
       signedIn ? _data.inventory : null,
     );
@@ -653,6 +663,7 @@ class AccountController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _sharedRoom.dispose();
     _data.removeListener(_handleDataChanged);
     _data.dispose();
     _account.removeListener(_handleAccountChanged);

@@ -9,13 +9,15 @@ import '../../core/app_logger.dart';
 import '../../core/atomic_file.dart';
 import '../chat/chat_service.dart';
 import '../chat/lan_direct_coordinator.dart';
+import '../chat/shared_room_connection_controller.dart';
 
 /// 主终端内置网络通道的类型。
-enum NetworkChannelKind { cloudWebSocket, lanDirect }
+enum NetworkChannelKind { cloudWebSocket, sharedRoomWebSocket, lanDirect }
 
 extension NetworkChannelKindName on NetworkChannelKind {
   String get wireName => switch (this) {
     NetworkChannelKind.cloudWebSocket => 'cloud_ws',
+    NetworkChannelKind.sharedRoomWebSocket => 'shared_room_ws',
     NetworkChannelKind.lanDirect => 'lan_direct',
   };
 }
@@ -169,6 +171,60 @@ class CloudWebSocketChannel implements ManagedNetworkChannel {
   }
 }
 
+/// 共享聊天室通道适配器：一条独立 WS（`room=g_<id>`、`role=user`），
+/// 生命周期由页面通过 [SharedRoomConnectionController] 驱动，这里只做诊断与恢复。
+class SharedRoomChannel implements ManagedNetworkChannel {
+  SharedRoomChannel({required this.controller});
+
+  final SharedRoomConnectionController controller;
+
+  static const String channelId = 'shared-room-ws';
+
+  @override
+  String get id => channelId;
+
+  @override
+  NetworkChannelKind get kind => NetworkChannelKind.sharedRoomWebSocket;
+
+  @override
+  NetworkChannelSnapshot snapshot() {
+    final room = controller.room;
+    final state = switch (controller.state) {
+      ChatConnectionState.connected => NetworkChannelState.ready,
+      ChatConnectionState.connecting => NetworkChannelState.starting,
+      ChatConnectionState.error => NetworkChannelState.error,
+      ChatConnectionState.disconnected =>
+        room == null
+            ? NetworkChannelState.stopped
+            : NetworkChannelState.degraded,
+    };
+    return NetworkChannelSnapshot(
+      id: id,
+      kind: kind,
+      state: state,
+      lastError: controller.error,
+      details: <String, Object?>{
+        if (room != null) 'roomId': room.id,
+        if (room != null) 'room': 'g_${room.id}',
+      },
+    );
+  }
+
+  @override
+  Future<void> start() async {
+    // 共享房间由用户进入页面时打开，不随监督器启动自动建连。
+  }
+
+  @override
+  Future<void> stop() async {
+    // 生命周期归页面 / 账号控制器，监督器停止时不主动断开正在查看的房间。
+  }
+
+  @override
+  Future<void> refresh({bool forceReconnect = false}) =>
+      controller.refresh(forceReconnect: forceReconnect);
+}
+
 /// 局域网直连通道适配器：发现、票据与直连管道仍由 [LanDirectCoordinator] 负责。
 class LanDirectChannel implements ManagedNetworkChannel {
   LanDirectChannel({required this.coordinator});
@@ -248,7 +304,7 @@ class NetworkChannelSupervisor extends ChangeNotifier {
     this.interfaceDebounce = const Duration(seconds: 2),
     Future<String> Function()? loadInterfaceSignature,
     this.hubStatusProvider,
-  }) : _channels = List<ManagedNetworkChannel>.unmodifiable(channels),
+  }) : _channels = List<ManagedNetworkChannel>.of(channels),
        _loadInterfaceSignature =
            loadInterfaceSignature ?? _localInterfaceSignature;
 
@@ -284,7 +340,59 @@ class NetworkChannelSupervisor extends ChangeNotifier {
 
   bool get isStarted => _started;
 
-  List<ManagedNetworkChannel> get channels => _channels;
+  List<ManagedNetworkChannel> get channels =>
+      List<ManagedNetworkChannel>.unmodifiable(_channels);
+
+  /// 动态注册一条通道（同一 id 视为替换）；监督器已启动时立即启动该通道。
+  Future<void> registerChannel(ManagedNetworkChannel channel) async {
+    if (_disposed) {
+      return;
+    }
+    final index = _channels.indexWhere((item) => item.id == channel.id);
+    if (index >= 0) {
+      _channels[index] = channel;
+    } else {
+      _channels.add(channel);
+    }
+    if (_started) {
+      try {
+        await channel.start();
+      } catch (error, stackTrace) {
+        AppLogger.instance.warn(
+          'NetSupervisor',
+          '启动通道 ${channel.id} 失败',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }
+    refreshSnapshots(forceNotify: true, forceWrite: true);
+  }
+
+  /// 动态注销通道：停掉并移除快照与统计。
+  Future<void> unregisterChannel(String id) async {
+    if (_disposed) {
+      return;
+    }
+    final index = _channels.indexWhere((item) => item.id == id);
+    if (index < 0) {
+      return;
+    }
+    final channel = _channels.removeAt(index);
+    _snapshots.remove(id);
+    _stats.remove(id);
+    try {
+      await channel.stop();
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'NetSupervisor',
+        '停止通道 ${channel.id} 失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+    refreshSnapshots(forceNotify: true, forceWrite: true);
+  }
 
   /// 按注册顺序返回最近一次快照。
   List<NetworkChannelSnapshot> get snapshots => <NetworkChannelSnapshot>[
@@ -347,7 +455,7 @@ class NetworkChannelSupervisor extends ChangeNotifier {
       'NetSupervisor',
       '启动网络通道监督：${_channels.map((channel) => channel.id).join('、')}',
     );
-    for (final channel in _channels) {
+    for (final channel in List<ManagedNetworkChannel>.of(_channels)) {
       try {
         await channel.start();
       } catch (error, stackTrace) {
@@ -388,7 +496,7 @@ class NetworkChannelSupervisor extends ChangeNotifier {
     _interfaceDebounceTimer = null;
     _pendingInterfaceSignature = null;
     _interfaceBaselineReady = false;
-    for (final channel in _channels.reversed) {
+    for (final channel in List<ManagedNetworkChannel>.of(_channels.reversed)) {
       try {
         await channel.stop();
       } catch (error, stackTrace) {
@@ -414,7 +522,8 @@ class NetworkChannelSupervisor extends ChangeNotifier {
       '刷新全部网络通道（forceReconnect=$forceReconnect）',
     );
     await Future.wait<void>(<Future<void>>[
-      for (final channel in _channels) _refreshChannel(channel, forceReconnect),
+      for (final channel in List<ManagedNetworkChannel>.of(_channels))
+        _refreshChannel(channel, forceReconnect),
     ]);
     refreshSnapshots(forceNotify: true, forceWrite: true);
   }
@@ -520,7 +629,7 @@ class NetworkChannelSupervisor extends ChangeNotifier {
       return;
     }
     final next = <String, NetworkChannelSnapshot>{};
-    for (final channel in _channels) {
+    for (final channel in List<ManagedNetworkChannel>.of(_channels)) {
       try {
         next[channel.id] = channel.snapshot();
       } catch (error) {
@@ -534,7 +643,7 @@ class NetworkChannelSupervisor extends ChangeNotifier {
     }
     final signature = jsonEncode(<String, Object?>{
       'channels': <Object?>[
-        for (final channel in _channels)
+        for (final channel in List<ManagedNetworkChannel>.of(_channels))
           if (next[channel.id] != null) next[channel.id]!.toJson(),
       ],
       'hub': _hubSnapshot(),
@@ -566,7 +675,7 @@ class NetworkChannelSupervisor extends ChangeNotifier {
 
   void _logTransitions(Map<String, NetworkChannelSnapshot> next) {
     final now = DateTime.now();
-    for (final channel in _channels) {
+    for (final channel in List<ManagedNetworkChannel>.of(_channels)) {
       final current = next[channel.id];
       if (current == null) {
         continue;

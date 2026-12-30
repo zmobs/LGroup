@@ -130,6 +130,48 @@ void main() {
     );
   });
 
+  test('动态注册/注销通道并参与统一恢复与快照', () async {
+    final cloud = _FakeChannel(
+      'cloud-ws',
+      kind: NetworkChannelKind.cloudWebSocket,
+    );
+    final supervisor = NetworkChannelSupervisor(
+      channels: <ManagedNetworkChannel>[cloud],
+      dataDirectory: dataDirectory,
+      pollInterval: const Duration(hours: 1),
+      watchNetworkInterfaces: false,
+    );
+    await supervisor.start();
+    expect(supervisor.channels.map((channel) => channel.id), <String>[
+      'cloud-ws',
+    ]);
+
+    final shared = _FakeChannel(
+      'shared-room-ws',
+      kind: NetworkChannelKind.sharedRoomWebSocket,
+    );
+    await supervisor.registerChannel(shared);
+    expect(shared.starts, 1);
+    expect(
+      supervisor.snapshotOf('shared-room-ws')?.kind,
+      NetworkChannelKind.sharedRoomWebSocket,
+    );
+    expect(supervisor.toJson()['channels'], hasLength(2));
+
+    await supervisor.handleNetworkChanged(forceReconnect: true);
+    expect(shared.refreshes, 1);
+    expect(shared.lastForceReconnect, isTrue);
+
+    await supervisor.unregisterChannel('shared-room-ws');
+    expect(shared.stops, 1);
+    expect(supervisor.snapshotOf('shared-room-ws'), isNull);
+    expect(supervisor.channels.map((channel) => channel.id), <String>[
+      'cloud-ws',
+    ]);
+    await supervisor.stop();
+    supervisor.dispose();
+  });
+
   test('本机网卡地址变化并稳定后触发一次强制恢复', () async {
     final cloud = _FakeChannel(
       'cloud-ws',

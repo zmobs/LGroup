@@ -1,0 +1,225 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:lgroup_chat_core/lgroup_chat_core.dart';
+
+import '../../core/app_logger.dart';
+import '../../core/chat_logger_adapter.dart';
+import 'account_service.dart';
+
+/// 共享聊天室（用户聊天室）单房间连接控制器。
+///
+/// 与云端主连接一样使用 [ChatSession]，但物理上仍是一条独立 WebSocket
+/// （房间 `g_<roomId>`、`role=user`）。这里统一收口它的生命周期、日志、
+/// 状态/错误传播与网络恢复，页面不再自己 new `ChatSession`。
+class SharedRoomConnectionController extends ChangeNotifier {
+  SharedRoomConnectionController(this._account);
+
+  static const String _tag = 'SharedRoom';
+
+  final AccountService _account;
+
+  ChatSession? _session;
+  SharedRoomInfo? _room;
+  String _error = '';
+  int _generation = 0;
+  bool _disposed = false;
+
+  SharedRoomInfo? get room => _room;
+
+  bool get hasActiveRoom => _room != null;
+
+  ChatSession? get session => _session;
+
+  List<ChatMessage> get messages => _session?.messages ?? const <ChatMessage>[];
+
+  String get error => _error;
+
+  ChatConnectionState get state =>
+      _session?.state ?? ChatConnectionState.disconnected;
+
+  bool get isConnected => _session?.isConnected ?? false;
+
+  bool get isConnecting => state == ChatConnectionState.connecting;
+
+  /// 进入一个共享房间。失败原因统一落进 [error]，不向页面抛异常。
+  Future<void> open(SharedRoomInfo room) async {
+    if (_disposed) {
+      return;
+    }
+    final generation = ++_generation;
+    await _closeSession(notify: false);
+    _room = room;
+    _error = '';
+    _notify();
+    AppLogger.instance.info(_tag, '进入共享聊天室 room=${room.id}');
+
+    String? access;
+    try {
+      access = await _account.ensureAccess();
+    } on AccountException catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        _tag,
+        '获取共享聊天室访问凭据失败 room=${room.id}',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (generation == _generation) {
+        _error = error.message;
+        _notify();
+      }
+      return;
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        _tag,
+        '获取共享聊天室访问凭据异常 room=${room.id}',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (generation == _generation) {
+        _error = '连接失败：$error';
+        _notify();
+      }
+      return;
+    }
+    if (generation != _generation || _disposed) {
+      return;
+    }
+    if (access == null || access.isEmpty) {
+      _error = '请先登录';
+      _notify();
+      return;
+    }
+    final user = _account.user;
+    if (user == null) {
+      _error = '请先登录';
+      _notify();
+      return;
+    }
+
+    final session = ChatSession(
+      credentials: ChatCredentials(
+        serverUrl: _account.serverUrl,
+        terminalId: user.id,
+        token: access,
+        room: 'g_${room.id}',
+        displayName: user.displayName,
+        avatar: user.avatar,
+      ),
+      role: 'user',
+      logger: appChatLogger,
+    );
+    session.addListener(_handleSessionChanged);
+    _session = session;
+    _notify();
+    try {
+      await session.connect();
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        _tag,
+        '连接共享聊天室异常 room=${room.id}',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (generation == _generation && identical(_session, session)) {
+        _error = '连接失败：$error';
+        _notify();
+      }
+    }
+  }
+
+  /// 网络切换 / 睡眠唤醒 / 手动刷新；由统一网络监督器调用。
+  Future<void> refresh({bool forceReconnect = false}) async {
+    final session = _session;
+    if (session == null || _disposed) {
+      return;
+    }
+    if (forceReconnect) {
+      session.reconnectNow();
+      return;
+    }
+    session.notifyNetworkChanged();
+    if (session.state == ChatConnectionState.disconnected && _room != null) {
+      unawaited(session.connect());
+    }
+  }
+
+  /// 离开当前共享房间并释放连接。
+  Future<void> close() async {
+    _generation++;
+    final room = _room;
+    _room = null;
+    _error = '';
+    await _closeSession(notify: false);
+    if (room != null) {
+      AppLogger.instance.info(_tag, '离开共享聊天室 room=${room.id}');
+    }
+    _notify();
+  }
+
+  Future<void> _closeSession({required bool notify}) async {
+    final session = _session;
+    _session = null;
+    if (session != null) {
+      session.removeListener(_handleSessionChanged);
+      try {
+        await session.disconnect();
+      } catch (error, stackTrace) {
+        AppLogger.instance.warn(
+          _tag,
+          '关闭共享聊天室连接失败',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+      session.dispose();
+    }
+    if (notify) {
+      _notify();
+    }
+  }
+
+  void _handleSessionChanged() {
+    if (_disposed || _session == null) {
+      return;
+    }
+    final session = _session!;
+    final lastError = session.lastError ?? '';
+    switch (session.state) {
+      case ChatConnectionState.connected:
+        _error = '';
+      case ChatConnectionState.error:
+        _error = lastError.isNotEmpty ? lastError : '连接失败，请稍后重试';
+      case ChatConnectionState.disconnected:
+        // 房间打开期间断线：有服务端/网络原因就展示，否则等自动重连，
+        // 不把「刚发出 auth、尚未 ready」误判成失败。
+        _error = lastError;
+      case ChatConnectionState.connecting:
+        break;
+    }
+    _notify();
+  }
+
+  void _notify() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_disposed) {
+      return;
+    }
+    _disposed = true;
+    _generation++;
+    final session = _session;
+    _session = null;
+    if (session != null) {
+      session.removeListener(_handleSessionChanged);
+      unawaited(session.disconnect());
+      session.dispose();
+    }
+    super.dispose();
+  }
+}
