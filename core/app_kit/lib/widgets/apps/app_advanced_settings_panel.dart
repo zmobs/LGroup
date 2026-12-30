@@ -6,6 +6,7 @@ import 'package:lgroup_app_kit/core/app_feedback.dart';
 import 'package:lgroup_app_kit/core/app_logger.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/core/formatters.dart';
+import 'package:lgroup_app_kit/widgets/app_loading.dart';
 import 'package:lgroup_app_kit/services/apps/app_entry_state.dart';
 import 'package:lgroup_app_kit/services/apps/app_manager_service.dart';
 import 'package:file_picker/file_picker.dart';
@@ -584,7 +585,9 @@ class _AppAdvancedSettingsPanelState extends State<AppAdvancedSettingsPanel> {
             child: _loading
                 ? const Padding(
                     padding: EdgeInsets.all(AppSpacing.xxl),
-                    child: Center(child: CircularProgressIndicator()),
+                    child: Center(
+                      child: AppLoadingIndicator(size: AppLoadingSize.md),
+                    ),
                   )
                 : SingleChildScrollView(
                     padding: const EdgeInsets.symmetric(
@@ -630,7 +633,7 @@ class _AppAdvancedSettingsPanelState extends State<AppAdvancedSettingsPanel> {
           if (_busy)
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: AppSpacing.xl),
-              child: LinearProgressIndicator(),
+              child: AppLinearProgress(),
             ),
           if (!widget.embedded) ...[
             Divider(height: 1, color: scheme.outlineVariant),

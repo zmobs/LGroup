@@ -358,7 +358,7 @@ flutter test test/<受影响文件>.dart
 | `print-statement` | `print(...)` | 无 |
 | `text-style-literal` | 全仓 `TextStyle(` 总数超过预算（`uiStyleBudget`） | 预算 996 处，只许下降 |
 | `sizedbox-literal` | 全仓 `SizedBox(width\|height: 数字)` 总数超过预算 | 预算 877 处，只许下降 |
-| `raw-loading-indicator` | 直接使用 `CircularProgressIndicator` / `LinearProgressIndicator`（`lib/widgets/app_loading.dart` 除外） | 预算 94 处，只许下降 |
+| `raw-loading-indicator` | 直接使用 `CircularProgressIndicator` / `LinearProgressIndicator`（`lib/widgets/app_loading.dart` 除外） | 预算 71 处，只许下降 |
 
 - 只想快速查一个目录：`dart run tool/check_ui_conventions.dart lib`
   （独立跑 dart 脚本会触发 native assets 的构建钩子，跑完可能需要 `flutter pub get` 复位依赖状态）。

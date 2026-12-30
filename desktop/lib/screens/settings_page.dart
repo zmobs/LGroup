@@ -12,6 +12,7 @@ import 'package:lgroup_app_kit/core/app_info.dart';
 import 'package:lgroup_app_kit/core/app_logger.dart';
 import 'package:lgroup_app_kit/core/app_shortcuts.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_kit/widgets/app_loading.dart';
 import 'package:lgroup_app_kit/data/editor_preferences.dart';
 import 'package:lgroup_app_kit/data/app_config.dart';
 import 'package:lgroup_app_kit/services/bug_report/bug_report_service.dart';
@@ -554,10 +555,9 @@ class _SettingsPageState extends State<SettingsPage> {
                 vertical: 4,
               ),
               secondary: _autoStartBusy
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                  ? const AppLoadingIndicator(
+                      size: AppLoadingSize.md,
+                      strokeWidth: 2,
                     )
                   : Icon(
                       Icons.rocket_launch_outlined,
@@ -594,10 +594,9 @@ class _SettingsPageState extends State<SettingsPage> {
                 vertical: 4,
               ),
               secondary: _autoBackupBusy
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                  ? const AppLoadingIndicator(
+                      size: AppLoadingSize.md,
+                      strokeWidth: 2,
                     )
                   : Icon(
                       Icons.backup_outlined,
@@ -678,10 +677,9 @@ class _SettingsPageState extends State<SettingsPage> {
                 vertical: 4,
               ),
               secondary: _fileAssociationBusy
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                  ? const AppLoadingIndicator(
+                      size: AppLoadingSize.md,
+                      strokeWidth: 2,
                     )
                   : Icon(
                       Icons.description_outlined,

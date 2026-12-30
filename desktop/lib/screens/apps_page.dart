@@ -5,6 +5,7 @@ import 'package:lgroup_app_kit/core/app_colors.dart';
 import 'package:lgroup_app_kit/core/app_feedback.dart';
 import 'package:lgroup_app_kit/core/app_logger.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_kit/widgets/app_loading.dart';
 import 'package:lgroup_app_kit/services/apps/app_agent_state.dart';
 import 'package:lgroup_app_kit/services/apps/app_catalog_store.dart';
 import 'package:lgroup_app_kit/services/apps/app_entry_state.dart';
@@ -646,7 +647,7 @@ class _AppsPageState extends State<AppsPage> {
           SizedBox(
             height: 4,
             child: _busy || _refreshing
-                ? const LinearProgressIndicator(minHeight: 4)
+                ? const AppLinearProgress(minHeight: 4)
                 : null,
           ),
         ],
@@ -1133,14 +1134,11 @@ class _ComponentTile extends StatelessWidget {
                 ),
                 if (installProgress != null) ...<Widget>[
                   const SizedBox(height: AppSpacing.xxs),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(AppRadii.xs),
-                    child: LinearProgressIndicator(
-                      minHeight: 4,
-                      value: installProgress.percent < 0
-                          ? null
-                          : installProgress.percent / 100,
-                    ),
+                  AppLinearProgress(
+                    minHeight: 4,
+                    value: installProgress.percent < 0
+                        ? null
+                        : installProgress.percent / 100,
                   ),
                 ],
               ],
@@ -1149,10 +1147,7 @@ class _ComponentTile extends StatelessWidget {
           if (installProgress != null)
             const Padding(
               padding: EdgeInsets.only(left: AppSpacing.sm),
-              child: SizedBox.square(
-                dimension: AppSpacing.lg,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
+              child: AppLoadingIndicator(strokeWidth: 2),
             )
           else if (component.installed)
             TextButton(

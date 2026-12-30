@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -8,6 +8,7 @@ import 'package:lgroup_app_kit/core/app_confirm.dart';
 import 'package:lgroup_app_kit/core/app_feedback.dart';
 import 'package:lgroup_app_kit/core/app_logger.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_kit/widgets/app_loading.dart';
 import 'package:lgroup_app_kit/core/formatters.dart';
 import 'package:lgroup_app_kit/core/nav_sections.dart';
 import 'package:lgroup_app_kit/core/secret_protector.dart';
@@ -890,11 +891,7 @@ class _DaemonUnavailableViewState extends State<_DaemonUnavailableView> {
                   FilledButton.icon(
                     onPressed: _retrying ? null : _retry,
                     icon: _retrying
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
+                        ? const AppLoadingIndicator(strokeWidth: 2)
                         : const Icon(Icons.refresh_rounded),
                     label: Text(_retrying ? '检测中…' : '重新检测'),
                   ),
@@ -1232,9 +1229,7 @@ class _PowerPermissionCardState extends State<_PowerPermissionCard> {
       return _Section(
         title: '电源权限',
         subtitle: '正在检测这台 Mac 的远程关机能力…',
-        children: const <Widget>[
-          SizedBox(width: double.infinity, child: LinearProgressIndicator()),
-        ],
+        children: const <Widget>[AppLinearProgress()],
       );
     }
 
@@ -1286,11 +1281,7 @@ class _PowerPermissionCardState extends State<_PowerPermissionCard> {
             FilledButton.icon(
               onPressed: _installing ? null : () => unawaited(_install()),
               icon: _installing
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
+                  ? const AppLoadingIndicator(strokeWidth: 2)
                   : const Icon(Icons.admin_panel_settings_outlined),
               label: Text(_installing ? '安装中…' : (isDenied ? '重新安装' : '一键安装')),
             ),

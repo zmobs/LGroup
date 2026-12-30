@@ -10,6 +10,7 @@ import 'package:lgroup_app_kit/models/backup_models.dart';
 import 'package:lgroup_app_kit/services/backup/backup_service.dart';
 import 'package:lgroup_app_kit/widgets/empty_state.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_kit/widgets/app_loading.dart';
 
 /// 回收站面板，嵌入「备份」页内显示（已从一级导航移除）。
 ///
@@ -299,11 +300,7 @@ class _TrashPageState extends State<TrashPage> {
 
     if (_loading && _entries.isEmpty) {
       return const Center(
-        child: SizedBox(
-          width: 24,
-          height: 24,
-          child: CircularProgressIndicator(strokeWidth: 2.4),
-        ),
+        child: AppLoadingIndicator(size: AppLoadingSize.md, strokeWidth: 2.4),
       );
     }
 
@@ -425,11 +422,7 @@ class _TrashPageState extends State<TrashPage> {
           if (active)
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 12),
-              child: SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
+              child: AppLoadingIndicator(strokeWidth: 2),
             )
           else
             PopupMenuButton<String>(

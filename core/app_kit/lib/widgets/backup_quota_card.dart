@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/design_tokens.dart';
+import 'app_loading.dart';
 import '../core/formatters.dart';
 import '../models/backup_models.dart';
 
@@ -52,11 +53,7 @@ class BackupQuotaCard extends StatelessWidget {
                   visualDensity: VisualDensity.compact,
                   onPressed: loading ? null : onRefresh,
                   icon: loading
-                      ? const SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
+                      ? const AppLoadingIndicator(strokeWidth: 2)
                       : Icon(
                           Icons.refresh_rounded,
                           size: 16,
@@ -98,13 +95,7 @@ class BackupQuotaCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 8),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(3),
-              child: LinearProgressIndicator(
-                value: quota!.usedFraction,
-                minHeight: 6,
-              ),
-            ),
+            AppLinearProgress(value: quota!.usedFraction, minHeight: 6),
             if (quota!.expireSoon)
               Padding(
                 padding: const EdgeInsets.only(top: 6),

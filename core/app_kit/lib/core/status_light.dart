@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../widgets/app_loading.dart';
 import 'app_colors.dart';
 import 'design_tokens.dart';
 
@@ -58,7 +59,8 @@ class StatusLight extends StatelessWidget {
             child: busy
                 ? Padding(
                     padding: const EdgeInsets.all(2),
-                    child: CircularProgressIndicator(
+                    child: AppLoadingIndicator(
+                      size: AppLoadingSize.xs,
                       strokeWidth: 2,
                       color: color,
                     ),
@@ -168,7 +170,8 @@ class TopBarModuleEntry extends StatelessWidget {
             child: busy
                 ? Padding(
                     padding: const EdgeInsets.all(1.5),
-                    child: CircularProgressIndicator(
+                    child: AppLoadingIndicator(
+                      size: AppLoadingSize.xs,
                       strokeWidth: 2,
                       color: scheme.primary,
                     ),

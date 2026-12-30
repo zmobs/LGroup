@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/backup_status.dart';
 import '../core/design_tokens.dart';
+import 'app_loading.dart';
 import 'backup_widgets.dart';
 
 /// 备份页顶部状态条：一句话状态 + 同步进度 + 「立即备份」。
@@ -74,11 +75,7 @@ class BackupStatusBar extends StatelessWidget {
               FilledButton.icon(
                 onPressed: canStart ? onSyncNow : null,
                 icon: syncingNow
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
+                    ? const AppLoadingIndicator(strokeWidth: 2)
                     : const Icon(Icons.backup_outlined, size: 18),
                 label: Text(syncingNow ? '备份中…' : '立即备份'),
               ),
@@ -86,13 +83,7 @@ class BackupStatusBar extends StatelessWidget {
           ),
           if (isSyncing) ...[
             const SizedBox(height: 12),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(3),
-              child: LinearProgressIndicator(
-                minHeight: 5,
-                value: status.progress,
-              ),
-            ),
+            AppLinearProgress(minHeight: 5, value: status.progress),
           ],
         ],
       ),

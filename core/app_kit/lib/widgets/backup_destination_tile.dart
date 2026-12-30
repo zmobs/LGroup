@@ -4,6 +4,7 @@ import '../core/backup_destination_text.dart';
 import '../models/backup_models.dart';
 import 'backup_widgets.dart';
 import '../core/design_tokens.dart';
+import 'app_loading.dart';
 
 class BackupDestinationTile extends StatelessWidget {
   const BackupDestinationTile({
@@ -140,16 +141,12 @@ class BackupDestinationTile extends StatelessWidget {
           if (destination.enabled &&
               destination.phase == BackupPhase.syncing) ...[
             const SizedBox(height: 10),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(3),
-              child: LinearProgressIndicator(
-                minHeight: 4,
-                value: () {
-                  final total =
-                      destination.uploaded + destination.pendingUploads;
-                  return total > 0 ? destination.uploaded / total : null;
-                }(),
-              ),
+            AppLinearProgress(
+              minHeight: 4,
+              value: () {
+                final total = destination.uploaded + destination.pendingUploads;
+                return total > 0 ? destination.uploaded / total : null;
+              }(),
             ),
           ],
           if (destination.enabled && error != null && error.isNotEmpty) ...[
@@ -230,11 +227,7 @@ class BackupDestinationTile extends StatelessWidget {
                 FilledButton.tonalIcon(
                   onPressed: destination.configured && !busy ? onConnect : null,
                   icon: authorizing
-                      ? const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
+                      ? const AppLoadingIndicator(strokeWidth: 2)
                       : const Icon(Icons.link_rounded, size: 18),
                   label: Text(authorizing ? '等待授权…' : '连接$baiduProviderName'),
                 ),

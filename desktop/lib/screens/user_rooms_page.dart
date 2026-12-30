@@ -9,6 +9,7 @@ import 'package:lgroup_app_kit/core/app_logger.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/services/chat/account_controller.dart';
 import 'package:lgroup_app_kit/services/chat/account_service.dart';
+import 'package:lgroup_app_kit/widgets/app_loading.dart';
 import 'package:lgroup_app_kit/widgets/chat_name_avatar.dart';
 import 'package:lgroup_app_kit/widgets/page_header.dart';
 import 'package:lgroup_app_kit/widgets/text_prompt_dialog.dart';
@@ -226,7 +227,9 @@ class _UserRoomsPageState extends State<UserRoomsPage> {
         ],
         Expanded(
           child: _loading
-              ? const Center(child: CircularProgressIndicator())
+              ? const Center(
+                  child: AppLoadingIndicator(size: AppLoadingSize.md),
+                )
               : signedIn
               ? _buildRoomList(context)
               : _buildNeedLogin(context),
@@ -619,7 +622,9 @@ class _SharedRoomChatViewState extends State<_SharedRoomChatView> {
             ),
           Expanded(
             child: _connecting
-                ? const Center(child: CircularProgressIndicator())
+                ? const Center(
+                    child: AppLoadingIndicator(size: AppLoadingSize.md),
+                  )
                 : messages.isEmpty
                 ? Center(
                     child: Text(
