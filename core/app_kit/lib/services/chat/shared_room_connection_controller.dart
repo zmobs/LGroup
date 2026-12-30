@@ -31,6 +31,9 @@ class SharedRoomConnectionController extends ChangeNotifier {
 
   DateTime? get lastConnectedAt => _lastConnectedAt;
 
+  /// 非致命服务端错误（发太快、消息被拒等）的一次性提示回调，由页面接 toast。
+  void Function(String message)? onNotice;
+
   SharedRoomInfo? get room => _room;
 
   bool get hasActiveRoom => _room != null;
@@ -106,6 +109,7 @@ class SharedRoomConnectionController extends ChangeNotifier {
       auth: _SharedRoomAuth(_account, room.id),
     );
     session.addListener(_handleSessionChanged);
+    session.onServerNotice = (message) => onNotice?.call(message);
     _session = session;
     _notify();
     try {

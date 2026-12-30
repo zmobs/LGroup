@@ -627,6 +627,9 @@ class ChatSession {
   /// 宿主必须挂上它，否则「对话框关掉 = 成功」会把失败伪装成成功。
   void Function(String message)? onTopicError;
 
+  /// 非致命服务端错误（如发消息过快、消息被拒）的一次性提示。
+  void Function(String message)? onServerNotice;
+
   /// 主题详情时间线返回时回调；参数依次是主题 id、是否还有更早消息。
   void Function(String topicId, bool hasMore)? onTopicMessagesLoaded;
 
@@ -3664,8 +3667,8 @@ class ChatSession {
       unawaited(_stopConnection());
       return;
     }
-    if (code == 'membership') {
-      // 不在房间 / 已被移出：重连只会一直撞同一道门，按终态停止并交给宿主提示。
+    if (code == 'membership' || code == 'room_archived') {
+      // 不在房间 / 已被移出 / 房间已归档：重连只会一直撞同一道门，按终态停止。
       _chatDisabledReason = text;
       _lastError = text;
       _setState(ChatConnectionState.error, error: text);
@@ -3690,6 +3693,7 @@ class ChatSession {
       return;
     }
     _lastError = text;
+    onServerNotice?.call(text);
     notifyListeners();
   }
 

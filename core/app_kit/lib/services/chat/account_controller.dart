@@ -575,6 +575,14 @@ class AccountController extends ChangeNotifier {
     await _data.refreshRooms();
   }
 
+  Future<void> kickRoomMember({
+    required String roomId,
+    required String userId,
+  }) async {
+    await _account.kickRoomMember(roomId: roomId, userId: userId);
+    await _data.refreshRooms();
+  }
+
   /// 本地凭据与服务端设备列表对账：远端已撤销 / 已不存在时，不能继续显示「已就绪」。
   void _reconcileLocalTerminal() {
     final terminal = _terminal;

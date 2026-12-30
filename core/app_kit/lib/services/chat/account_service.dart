@@ -915,6 +915,19 @@ class AccountService extends ChangeNotifier {
     );
   }
 
+  Future<void> kickRoomMember({
+    required String roomId,
+    required String userId,
+  }) async {
+    final current = await _requireAccess();
+    await _post(
+      current.serverUrl,
+      '/api/rooms/${Uri.encodeComponent(roomId)}/kick',
+      auth: current.access,
+      body: <String, Object?>{'userId': userId},
+    );
+  }
+
   Future<SharedRoomInfo> createRoom(String name) async {
     final current = await _requireAccess();
     final json = await _post(
