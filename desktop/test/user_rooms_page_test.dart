@@ -45,6 +45,7 @@ class _FakeAccount extends AccountService {
   _FakeAccount(Directory directory) : super(dataDirectory: directory);
 
   bool joined = false;
+  bool left = false;
 
   @override
   bool get signedIn => true;
@@ -67,6 +68,9 @@ class _FakeAccount extends AccountService {
       members: 3,
       joined: true,
       canDelete: true,
+      lastMessage: '你好',
+      lastMessageFrom: '小明',
+      unread: 3,
     ),
     SharedRoomInfo(id: 'sr_2', name: '产品讨论', members: 1, joined: joined),
   ];
@@ -74,6 +78,11 @@ class _FakeAccount extends AccountService {
   @override
   Future<void> joinRoom(String roomId) async {
     joined = true;
+  }
+
+  @override
+  Future<void> leaveRoom(String roomId) async {
+    left = true;
   }
 }
 
@@ -152,12 +161,37 @@ void main() {
     expect(find.text('加入'), findsOneWidget);
     expect(find.textContaining('主账号'), findsOneWidget);
     expect(find.textContaining('owner@example.com'), findsOneWidget);
+    // 已加入房间展示最近消息预览与未读徽标。
+    expect(find.text('小明：你好'), findsOneWidget);
+    expect(find.text('3'), findsOneWidget);
 
     await tester.tap(find.text('加入'));
     await settle(tester);
     expect(account.joined, isTrue);
     expect(find.text('加入'), findsNothing);
     expect(find.text('进入'), findsNWidgets(2));
+  });
+
+  testWidgets('已加入非房主房间展示退出按钮并能退出', (tester) async {
+    final account = _FakeAccount(dataDirectory)..joined = true;
+    final controller = AccountController(
+      dataDirectory: dataDirectory,
+      accountService: account,
+      provisionService: TerminalProvisionService(),
+    );
+    addTearDown(controller.dispose);
+    await tester.runAsync(() => controller.load());
+
+    await tester.pumpWidget(wrap(UserRoomsPage(controller: controller)));
+    await settle(tester);
+
+    expect(find.byTooltip('退出聊天室'), findsOneWidget);
+    await tester.tap(find.byTooltip('退出聊天室'));
+    await settle(tester);
+    expect(find.text('退出聊天室「产品讨论」'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, '退出'));
+    await settle(tester);
+    expect(account.left, isTrue);
   });
 
   test('账号会话 payload 解析：登录响应里的 user 决定角色', () {

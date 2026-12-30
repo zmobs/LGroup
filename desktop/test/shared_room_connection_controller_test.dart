@@ -218,6 +218,107 @@ void main() {
     await controller.close();
   });
 
+  test('room_archived 错误按终态停止重连', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    var connections = 0;
+    server.transform(WebSocketTransformer()).listen((socket) {
+      connections++;
+      socket.listen((data) {
+        if (data is! String) {
+          return;
+        }
+        final frame = jsonDecode(data) as Map<String, dynamic>;
+        if (frame['type'] == 'auth') {
+          socket.add(
+            jsonEncode(<String, Object?>{
+              'type': 'error',
+              'code': 'room_archived',
+              'message': '该聊天室已被房主归档',
+            }),
+          );
+          Timer(
+            const Duration(milliseconds: 20),
+            () => socket.close(1008, 'closed'),
+          );
+        }
+      });
+    });
+    final controller = SharedRoomConnectionController(
+      _FakeAccount(dataDirectory, 'http://127.0.0.1:${server.port}'),
+    );
+    addTearDown(() {
+      controller.dispose();
+      return server.close(force: true);
+    });
+
+    await controller.open(
+      const SharedRoomInfo(id: 'sr_5', name: '已归档房间', members: 1),
+    );
+    await _waitUntil(() => controller.error.isNotEmpty);
+    expect(controller.error, '该聊天室已被房主归档');
+    expect(controller.session?.chatDisabledReason, '该聊天室已被房主归档');
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(connections, 1);
+    await controller.close();
+  });
+
+  test('已连接时非致命服务端错误走一次性提示回调', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.transform(WebSocketTransformer()).listen((socket) {
+      socket.listen((data) {
+        if (data is! String) {
+          return;
+        }
+        final frame = jsonDecode(data) as Map<String, dynamic>;
+        if (frame['type'] == 'auth') {
+          socket.add(
+            jsonEncode(<String, Object?>{
+              'type': 'ready',
+              'room': frame['room'],
+              'self': <String, Object?>{
+                'id': frame['terminalId'],
+                'name': '测试用户',
+                'avatar': '',
+              },
+              'members': <Object?>[],
+              'history': <Object?>[],
+              'historyHasMore': false,
+              'readCursors': <Object?>[],
+            }),
+          );
+          return;
+        }
+        if (frame['type'] == 'message') {
+          socket.add(
+            jsonEncode(<String, Object?>{
+              'type': 'error',
+              'code': 'rate',
+              'message': '发得太快了，稍后再试',
+            }),
+          );
+        }
+      });
+    });
+    final controller = SharedRoomConnectionController(
+      _FakeAccount(dataDirectory, 'http://127.0.0.1:${server.port}'),
+    );
+    final notices = <String>[];
+    controller.onNotice = notices.add;
+    addTearDown(() {
+      controller.dispose();
+      return server.close(force: true);
+    });
+
+    await controller.open(
+      const SharedRoomInfo(id: 'sr_6', name: '提示房间', members: 1),
+    );
+    await _waitUntil(() => controller.isConnected);
+    controller.session?.sendText('你好');
+    await _waitUntil(() => notices.isNotEmpty);
+    expect(notices, <String>['发得太快了，稍后再试']);
+    await controller.close();
+  });
+
   test('强制重连时重新取最新 access token', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final tokens = <String>[];
