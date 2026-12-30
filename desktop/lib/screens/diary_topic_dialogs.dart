@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/core/formatters.dart';
+import 'package:lgroup_app_kit/widgets/app_form_dialog.dart';
 import 'package:lgroup_app_kit/widgets/empty_state.dart';
 import 'package:lgroup_app_kit/data/diary_topic_records.dart';
 import 'package:lgroup_app_kit/data/diary_topic_repository.dart';
@@ -38,9 +39,12 @@ class _TopicNameDialogState extends State<TopicNameDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('新建主题'),
-      content: TextField(
+    return AppFormDialog(
+      title: '新建主题',
+      cancelLabel: '关闭',
+      confirmLabel: '创建',
+      onConfirm: _submit,
+      child: TextField(
         controller: _controller,
         autofocus: true,
         decoration: const InputDecoration(
@@ -49,13 +53,6 @@ class _TopicNameDialogState extends State<TopicNameDialog> {
         ),
         onSubmitted: (_) => _submit(),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('关闭'),
-        ),
-        FilledButton(onPressed: _submit, child: const Text('创建')),
-      ],
     );
   }
 }
@@ -711,67 +708,60 @@ class _TopicRecordDialogState extends State<TopicRecordDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.record == null ? '新增记录' : '编辑记录'),
-      content: SizedBox(
-        width: 420,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              TextField(
-                controller: _dateController,
-                decoration: const InputDecoration(
-                  labelText: '日期',
-                  hintText: 'YYYY-MM-DD',
-                  isDense: true,
-                ),
+    return AppFormDialog(
+      title: widget.record == null ? '新增记录' : '编辑记录',
+      width: 420,
+      confirmLabel: '保存',
+      onConfirm: _save,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextField(
+              controller: _dateController,
+              decoration: const InputDecoration(
+                labelText: '日期',
+                hintText: 'YYYY-MM-DD',
+                isDense: true,
               ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _noteController,
+              maxLines: 2,
+              decoration: const InputDecoration(
+                labelText: '备注',
+                hintText: '这条记录说明了什么',
+                isDense: true,
+              ),
+            ),
+            for (final variable in widget.variables) ...[
               const SizedBox(height: 10),
               TextField(
-                controller: _noteController,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: '备注',
-                  hintText: '这条记录说明了什么',
+                controller: _valueControllers[variable.id],
+                decoration: InputDecoration(
+                  labelText: variable.unit.isEmpty
+                      ? variable.name
+                      : '${variable.name}（${variable.unit}）',
+                  hintText: '留空表示不记',
                   isDense: true,
                 ),
               ),
-              for (final variable in widget.variables) ...[
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _valueControllers[variable.id],
-                  decoration: InputDecoration(
-                    labelText: variable.unit.isEmpty
-                        ? variable.name
-                        : '${variable.name}（${variable.unit}）',
-                    hintText: '留空表示不记',
-                    isDense: true,
-                  ),
-                ),
-              ],
-              if (_error != null) ...[
-                const SizedBox(height: 10),
-                Text(
-                  _error!,
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.error,
-                    fontSize: AppTextSizes.caption,
-                  ),
-                ),
-              ],
             ],
-          ),
+            if (_error != null) ...[
+              const SizedBox(height: 10),
+              Text(
+                _error!,
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.error,
+                  fontSize: AppTextSizes.caption,
+                ),
+              ),
+            ],
+          ],
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(onPressed: _save, child: const Text('保存')),
-      ],
     );
   }
 }

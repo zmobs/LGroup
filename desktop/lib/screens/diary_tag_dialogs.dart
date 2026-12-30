@@ -6,6 +6,7 @@ import 'package:lgroup_app_kit/core/app_confirm.dart';
 import 'package:lgroup_app_kit/core/app_colors.dart';
 import 'package:lgroup_app_kit/core/app_feedback.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
+import 'package:lgroup_app_kit/widgets/app_form_dialog.dart';
 import 'package:lgroup_app_kit/widgets/app_loading.dart';
 import 'package:lgroup_app_kit/core/app_logger.dart';
 import 'package:lgroup_app_kit/core/formatters.dart';
@@ -586,62 +587,55 @@ class _TagEditDialogState extends State<_TagEditDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.title),
-      content: SizedBox(
-        width: 340,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TextField(
-              controller: _controller,
-              autofocus: true,
-              decoration: InputDecoration(
-                labelText: '标签名',
-                errorText: _error,
-                border: const OutlineInputBorder(),
-                isDense: true,
-              ),
-              onSubmitted: (_) => _submit(),
+    return AppFormDialog(
+      title: widget.title,
+      width: 340,
+      confirmLabel: widget.confirmLabel,
+      onConfirm: _submit,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            decoration: InputDecoration(
+              labelText: '标签名',
+              errorText: _error,
+              border: const OutlineInputBorder(),
+              isDense: true,
             ),
-            const SizedBox(height: 14),
-            const Text('颜色', style: TextStyle(fontSize: AppTextSizes.body)),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final color in AppColors.tagPalette)
-                  InkWell(
-                    onTap: () => setState(() => _color = color),
-                    child: Container(
-                      width: 24,
-                      height: 24,
-                      decoration: BoxDecoration(
-                        color: color,
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: _color == color
-                              ? Theme.of(context).colorScheme.onSurface
-                              : Colors.transparent,
-                          width: 2,
-                        ),
+            onSubmitted: (_) => _submit(),
+          ),
+          const SizedBox(height: 14),
+          const Text('颜色', style: TextStyle(fontSize: AppTextSizes.body)),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final color in AppColors.tagPalette)
+                InkWell(
+                  onTap: () => setState(() => _color = color),
+                  child: Container(
+                    width: 24,
+                    height: 24,
+                    decoration: BoxDecoration(
+                      color: color,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: _color == color
+                            ? Theme.of(context).colorScheme.onSurface
+                            : Colors.transparent,
+                        width: 2,
                       ),
                     ),
                   ),
-              ],
-            ),
-          ],
-        ),
+                ),
+            ],
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(onPressed: _submit, child: Text(widget.confirmLabel)),
-      ],
     );
   }
 }
@@ -682,31 +676,21 @@ class _PageTagEditorDialogState extends State<_PageTagEditorDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('编辑标签'),
-      content: SizedBox(
-        width: 360,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxHeight: 320),
-          child: SingleChildScrollView(
-            child: DiaryTagEditor(
-              tags: _tags,
-              availableTags: widget.availableTags,
-              onChanged: (tags) => setState(() => _tags = [...tags]),
-            ),
+    return AppFormDialog(
+      title: '编辑标签',
+      width: 360,
+      confirmLabel: '保存',
+      onConfirm: () => Navigator.of(context).pop(_tags),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 320),
+        child: SingleChildScrollView(
+          child: DiaryTagEditor(
+            tags: _tags,
+            availableTags: widget.availableTags,
+            onChanged: (tags) => setState(() => _tags = [...tags]),
           ),
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(_tags),
-          child: const Text('保存'),
-        ),
-      ],
     );
   }
 }

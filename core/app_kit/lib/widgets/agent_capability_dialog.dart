@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import 'app_form_dialog.dart';
 import 'app_loading.dart';
 
 import '../core/app_confirm.dart';
@@ -299,9 +300,11 @@ class _ArgsDialogState extends State<_ArgsDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.title),
-      content: TextField(
+    return AppFormDialog(
+      title: widget.title,
+      confirmLabel: '下一步',
+      onConfirm: () => Navigator.of(context).pop(_controller.text.trim()),
+      child: TextField(
         controller: _controller,
         maxLines: 6,
         autofocus: true,
@@ -314,16 +317,6 @@ class _ArgsDialogState extends State<_ArgsDialog> {
           helperText: '没有参数就保留 {}',
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
-          child: const Text('下一步'),
-        ),
-      ],
     );
   }
 }

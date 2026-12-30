@@ -10,6 +10,7 @@ import 'package:lgroup_app_kit/core/vault_state.dart';
 import 'package:lgroup_app_kit/services/vault/vault_cli_keypass_store.dart';
 import 'package:lgroup_app_kit/services/vault/vault_cli_service.dart';
 import 'package:lgroup_app_kit/services/vault/vault_cli_usage.dart';
+import 'package:lgroup_app_kit/widgets/app_form_dialog.dart';
 import 'package:lgroup_app_kit/widgets/vault_countdown.dart';
 import 'package:lgroup_vault_access_core/vault_access_core.dart';
 import 'package:flutter/material.dart';
@@ -815,89 +816,82 @@ class _GenerateKeypassDialogState extends State<_GenerateKeypassDialog> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return AlertDialog(
-      title: const Text('生成 keypass'),
-      content: SizedBox(
-        width: 440,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            TextField(
-              controller: _label,
-              autofocus: true,
-              decoration: InputDecoration(
-                labelText: '名称',
-                hintText: '例如：本地助手',
-                errorText: _labelError,
-              ),
-              onChanged: (_) {
-                if (_labelError != null) {
-                  setState(() => _labelError = null);
-                }
-              },
+    return AppFormDialog(
+      title: '生成 keypass',
+      width: 440,
+      confirmLabel: '生成',
+      onConfirm: _submit,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: _label,
+            autofocus: true,
+            decoration: InputDecoration(
+              labelText: '名称',
+              hintText: '例如：本地助手',
+              errorText: _labelError,
             ),
-            const SizedBox(height: 14),
-            DropdownButtonFormField<Duration>(
-              initialValue: _ttl,
-              decoration: const InputDecoration(labelText: '有效期'),
-              items: <DropdownMenuItem<Duration>>[
-                for (final ttl
-                    in _allowSecret
-                        ? const <Duration>[vaultSecretKeypassTtl]
-                        : _ttlOptions)
-                  DropdownMenuItem<Duration>(
-                    value: ttl,
-                    child: Text(_ttlLabel(ttl)),
-                  ),
-              ],
-              onChanged: _allowSecret
-                  ? null
-                  : (value) {
-                      if (value != null) {
-                        setState(() => _ttl = value);
-                      }
-                    },
-            ),
-            const SizedBox(height: 8),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('允许读取密钥项'),
-              subtitle: Text(
-                '密钥项（PEM / 长令牌）风险最高；开启后有效期固定 5 分钟，最多读 '
-                '$vaultSecretReadLimit 次。',
-                style: TextStyle(
-                  fontSize: AppTextSizes.small,
-                  color: scheme.onSurfaceVariant,
+            onChanged: (_) {
+              if (_labelError != null) {
+                setState(() => _labelError = null);
+              }
+            },
+          ),
+          const SizedBox(height: 14),
+          DropdownButtonFormField<Duration>(
+            initialValue: _ttl,
+            decoration: const InputDecoration(labelText: '有效期'),
+            items: <DropdownMenuItem<Duration>>[
+              for (final ttl
+                  in _allowSecret
+                      ? const <Duration>[vaultSecretKeypassTtl]
+                      : _ttlOptions)
+                DropdownMenuItem<Duration>(
+                  value: ttl,
+                  child: Text(_ttlLabel(ttl)),
                 ),
-              ),
-              value: _allowSecret,
-              onChanged: (value) {
-                setState(() {
-                  _allowSecret = value;
-                  _ttl = value ? vaultSecretKeypassTtl : vaultDefaultKeypassTtl;
-                });
-              },
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'keypass 只显示一次；本机同用户程序都可能使用保存它的文件。',
+            ],
+            onChanged: _allowSecret
+                ? null
+                : (value) {
+                    if (value != null) {
+                      setState(() => _ttl = value);
+                    }
+                  },
+          ),
+          const SizedBox(height: 8),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('允许读取密钥项'),
+            subtitle: Text(
+              '密钥项（PEM / 长令牌）风险最高；开启后有效期固定 5 分钟，最多读 '
+              '$vaultSecretReadLimit 次。',
               style: TextStyle(
                 fontSize: AppTextSizes.small,
-                height: 1.5,
-                color: scheme.onSurfaceVariant.withValues(alpha: 0.75),
+                color: scheme.onSurfaceVariant,
               ),
             ),
-          ],
-        ),
+            value: _allowSecret,
+            onChanged: (value) {
+              setState(() {
+                _allowSecret = value;
+                _ttl = value ? vaultSecretKeypassTtl : vaultDefaultKeypassTtl;
+              });
+            },
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'keypass 只显示一次；本机同用户程序都可能使用保存它的文件。',
+            style: TextStyle(
+              fontSize: AppTextSizes.small,
+              height: 1.5,
+              color: scheme.onSurfaceVariant.withValues(alpha: 0.75),
+            ),
+          ),
+        ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(onPressed: _submit, child: const Text('生成')),
-      ],
     );
   }
 
