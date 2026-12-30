@@ -613,7 +613,7 @@ void main() {
     expect(find.textContaining('还有 3 天'), findsOneWidget);
     expect(find.text('交房租'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('关闭提醒横幅'));
+    await tester.tap(find.byTooltip('关闭信息横幅'));
     await tester.pumpAndSettle();
     expect(find.text('交房租'), findsNothing);
   });
@@ -686,7 +686,7 @@ void main() {
     expect(appSnackBarVisible.value, isFalse);
     expect(find.text('交房租'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('关闭提醒横幅'));
+    await tester.tap(find.byTooltip('关闭信息横幅'));
     await tester.pumpAndSettle();
     expect(find.text('交房租'), findsNothing);
     expect(service.notices, isEmpty);
@@ -798,7 +798,7 @@ void main() {
     await tester.runAsync(() => service.checkDue());
     await tester.pump();
 
-    expect(find.text('日记提醒 · 已到时间'), findsOneWidget);
+    expect(find.text('定时信息 · 已到时间'), findsOneWidget);
     // 到点后不自动完成：横幅上提供「完成」，否则收起后只能去列表里翻。
     expect(find.text('完成'), findsOneWidget);
     expect(service.reminders.single.isAwaitingAck, isTrue);

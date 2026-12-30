@@ -387,7 +387,7 @@ class _ReminderDetailDialogState extends State<ReminderDetailDialog> {
         ? '观察中断'
         : switch (item.state) {
             ReminderItemState.awaiting => '待确认',
-            ReminderItemState.upcoming => '未来提醒',
+            ReminderItemState.upcoming => '未来信息',
             ReminderItemState.persistent => '持续生效',
             ReminderItemState.done => '已完成',
           };

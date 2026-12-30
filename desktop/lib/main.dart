@@ -661,7 +661,7 @@ Future<void> _bootstrap(List<String> args) async {
       reminder.source,
     );
     await attentionDelivery.deliverReminder(
-      title: reminder.isNotice ? '通知 · ${sender.displayName}' : '日记提醒',
+      title: reminder.isNotice ? '信息 · ${sender.displayName}' : '定时信息',
       message: reminder.message,
       delivery: attentionDeliveryOf(reminder.delivery),
       senderId: sender.id,

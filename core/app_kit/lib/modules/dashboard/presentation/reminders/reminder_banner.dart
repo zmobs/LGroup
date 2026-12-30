@@ -157,12 +157,12 @@ class _BannerBodyState extends State<_BannerBody> {
         ? scheme.tertiary
         : (reminder.isNotice ? scheme.primary : scheme.error);
     final title = widget.notice.isSummary
-        ? '提醒汇总 · 有 ${widget.notice.summaryCount} 条到点'
+        ? '信息汇总 · 有 ${widget.notice.summaryCount} 条到点'
         : reminder.isNotice
-        ? '通知 · ${ReminderSenderCatalog.resolve(reminder.sender, reminder.source).displayName}'
+        ? '信息 · ${ReminderSenderCatalog.resolve(reminder.sender, reminder.source).displayName}'
         : widget.notice.isAdvance
         ? '提前提醒 · 还有 ${widget.notice.daysAhead} 天'
-        : '日记提醒 · 已到时间';
+        : '定时信息 · 已到时间';
     final moment = formatDateTime(reminder.scheduledAt);
 
     final background = Color.alphaBlend(
@@ -287,7 +287,7 @@ class _BannerBodyState extends State<_BannerBody> {
               ),
             ],
             IconButton(
-              tooltip: '关闭提醒横幅',
+              tooltip: '关闭信息横幅',
               onPressed: widget.onDismiss,
               visualDensity: VisualDensity.compact,
               padding: EdgeInsets.zero,

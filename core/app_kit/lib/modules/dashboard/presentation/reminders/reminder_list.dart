@@ -269,7 +269,7 @@ class ReminderRow extends StatelessWidget {
 
   static String _statusLabel(ReminderItemState state) => switch (state) {
     ReminderItemState.awaiting => '待确认',
-    ReminderItemState.upcoming => '未来提醒',
+    ReminderItemState.upcoming => '未来信息',
     ReminderItemState.persistent => '持续生效',
     ReminderItemState.done => '已完成',
   };

@@ -128,7 +128,7 @@ class TrayService with WindowListener {
         MenuItemType.normal,
       );
       final attentionItem = showAttentionItem
-          ? MenuItem.createWithLabelAndType('待确认提醒', MenuItemType.normal)
+          ? MenuItem.createWithLabelAndType('待确认信息', MenuItemType.normal)
           : null;
       final exitItem = MenuItem.createWithLabelAndType(
         exitLabel ?? '退出 $appLabel',
@@ -411,10 +411,10 @@ class TrayService with WindowListener {
       return;
     }
     _attentionItem?.label = _attentionCount > 0
-        ? '待确认提醒（$_attentionCount）'
-        : '待确认提醒';
+        ? '待确认信息（$_attentionCount）'
+        : '待确认信息';
     var summary = _attentionCount > 0
-        ? '$_appLabel · $_attentionCount 条待确认提醒'
+        ? '$_appLabel · $_attentionCount 条待确认信息'
         : _appLabel;
     if (_chatUnread > 0) {
       summary = '$summary · $_chatUnread 条新消息';
