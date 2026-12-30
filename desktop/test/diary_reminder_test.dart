@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:lgroup_app_kit/core/app_feedback.dart';
 import 'package:lgroup_app_kit/data/diary_meta_database.dart';
 import 'package:lgroup_app_kit/data/diary_reminder_markdown.dart';
 import 'package:lgroup_app_kit/data/diary_reminder_migration.dart';
@@ -615,6 +616,80 @@ void main() {
     await tester.tap(find.byTooltip('关闭提醒横幅'));
     await tester.pumpAndSettle();
     expect(find.text('交房租'), findsNothing);
+  });
+
+  testWidgets('普通提示占用底部消息槽时提醒横幅让位，提示结束后恢复', (tester) async {
+    appSnackBarVisible.value = false;
+    late Directory directory;
+    late DiaryReminderService service;
+    var now = DateTime(2026, 5, 2, 19);
+
+    await tester.runAsync(() async {
+      directory = await Directory.systemTemp.createTemp(
+        'do_builder_banner_prio_',
+      );
+      service = DiaryReminderService(
+        directory: directory,
+        clock: () => now,
+        checkInterval: const Duration(hours: 1),
+        onNotify: (_) async {},
+        taskCenter: TaskCenterService(storageDirectory: directory),
+      );
+      await service.initialize();
+      await service.addReminder(
+        scheduledAt: DateTime(2026, 5, 5, 20),
+        message: '交房租',
+        remindDaily: true,
+      );
+    });
+    addTearDown(() async {
+      appSnackBarVisible.value = false;
+      await service.close();
+      service.dispose();
+      for (var attempt = 0; attempt < 20; attempt++) {
+        try {
+          if (await directory.exists()) {
+            await directory.delete(recursive: true);
+          }
+          return;
+        } on FileSystemException {
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+      }
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        scaffoldMessengerKey: appScaffoldMessengerKey,
+        home: Scaffold(body: ReminderBanner(service: service)),
+      ),
+    );
+
+    now = DateTime(2026, 5, 2, 20, 30);
+    await tester.runAsync(() => service.checkDue());
+    await tester.pumpAndSettle();
+    expect(find.text('交房租'), findsOneWidget);
+
+    // 操作结果提示优先：普通提示出现时提醒横幅立即让位但通知不丢。
+    expect(showGlobalAppMessage('已保存'), isTrue);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('已保存'), findsOneWidget);
+    expect(appSnackBarVisible.value, isTrue);
+    expect(find.text('交房租'), findsNothing);
+    expect(service.notices, hasLength(1));
+
+    // 普通提示自动消失后，提醒横幅恢复展示并可正常关闭。
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text('已保存'), findsNothing);
+    expect(appSnackBarVisible.value, isFalse);
+    expect(find.text('交房租'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('关闭提醒横幅'));
+    await tester.pumpAndSettle();
+    expect(find.text('交房租'), findsNothing);
+    expect(service.notices, isEmpty);
   });
 
   testWidgets('横幅倒计时结束后自动收起', (tester) async {

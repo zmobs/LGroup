@@ -52,6 +52,9 @@ class ReminderBanner extends StatelessWidget {
           listenable: target,
           builder: (context, _) {
             final notices = target.notices;
+            // 底部消息槽由普通提示优先占用：操作结果提示显示期间提醒横幅让位
+            // 排队（通知仍留在 notices 里），提示关闭后再以完整时长展示。
+            final hiddenBySnackBar = snackBarVisible;
             return AnimatedSwitcher(
               duration: const Duration(milliseconds: 180),
               transitionBuilder: (child, animation) => SizeTransition(
@@ -59,15 +62,13 @@ class ReminderBanner extends StatelessWidget {
                 alignment: Alignment.bottomCenter,
                 child: FadeTransition(opacity: animation, child: child),
               ),
-              child: notices.isEmpty
+              child: notices.isEmpty || hiddenBySnackBar
                   ? const SizedBox(key: ValueKey('diary-reminder-banner-empty'))
                   : _BannerBody(
                       key: ValueKey(notices.first.id),
                       notice: notices.first,
                       extraCount: notices.length - 1,
-                      bottomOffset: snackBarVisible
-                          ? kSnackBarAvoidanceOffset
-                          : 0,
+                      bottomOffset: 0,
                       onOpen: onOpen == null
                           ? null
                           : () => onOpen!(notices.first),

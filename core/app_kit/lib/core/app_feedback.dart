@@ -17,10 +17,11 @@ const Duration kAppMessageDuration = Duration(seconds: 4);
 /// 带操作按钮提示的默认停留时间。
 const Duration kAppActionMessageDuration = Duration(seconds: 8);
 
-/// 底部全局 SnackBar 当前是否可见。
+/// 底部全局消息槽当前是否被普通 SnackBar 占用。
 ///
-/// 提醒提示条与普通提示共用底部区域：提醒条监听这个值上移避让，避免两条
-/// 消息同屏重叠。
+/// 底部只有这一个消息槽：操作结果提示（普通 SnackBar）优先级高于提醒提示。
+/// 普通提示显示期间这个值为 true，提醒提示条据此让位排队，等提示关闭后再展示，
+/// 两条消息不会同屏重叠。提示被新提示替换时占用标记保持为 true。
 final ValueNotifier<bool> appSnackBarVisible = ValueNotifier<bool>(false);
 int _snackBarSequence = 0;
 

@@ -99,6 +99,7 @@ void main() {
   });
 
   testWidgets('新提示替换旧提示，不会堆成一列', (tester) async {
+    appSnackBarVisible.value = false;
     await tester.pumpWidget(
       MaterialApp(
         scaffoldMessengerKey: appScaffoldMessengerKey,
@@ -133,9 +134,12 @@ void main() {
 
     expect(find.text('第一条'), findsNothing);
     expect(find.text('第二条'), findsOneWidget);
+    // 替换过程中底部消息槽始终由普通提示占用，提醒横幅不会插进来。
+    expect(appSnackBarVisible.value, isTrue);
 
     await settleAfterTimeout(tester);
     expect(find.text('第二条'), findsNothing);
+    expect(appSnackBarVisible.value, isFalse);
   });
 
   testWidgets('没有 ScaffoldMessenger 时不抛异常', (tester) async {
