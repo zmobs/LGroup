@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'app_loading.dart';
 
 import '../core/design_tokens.dart';
+import 'git_provider_badge.dart';
 
 /// 账号里存在、但本机还没下载的工程卡片。
 ///
@@ -21,6 +22,7 @@ class CloudProjectCard extends StatelessWidget {
     required this.onRemoveFromAccount,
     this.presentCount = 0,
     this.onMoveToGroup,
+    this.gitProviderLabel,
   });
 
   /// 展示名：已优先使用别名。
@@ -40,6 +42,9 @@ class CloudProjectCard extends StatelessWidget {
 
   /// 移动到其它分组；为空时菜单不显示入口。
   final VoidCallback? onMoveToGroup;
+
+  /// Git 服务商标识名称；无远程地址时为空。
+  final String? gitProviderLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -87,6 +92,10 @@ class CloudProjectCard extends StatelessWidget {
                           ),
                         ),
                       ),
+                      if ((gitProviderLabel ?? '').trim().isNotEmpty) ...[
+                        const SizedBox(width: AppSpacing.xs),
+                        GitProviderBadge(label: gitProviderLabel!),
+                      ],
                       const SizedBox(width: AppSpacing.sm),
                       _StatusChip(
                         scheme: scheme,

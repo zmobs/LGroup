@@ -30,6 +30,7 @@ import 'package:lgroup_app_kit/services/git_status_service.dart';
 import 'package:lgroup_app_kit/services/chat/account_controller.dart';
 import 'package:lgroup_app_kit/services/chat/inventory_service.dart'
     show CloudInventory, CloudProject, CloudProjectGroup;
+import 'package:lgroup_app_kit/services/git/git_provider_catalog.dart';
 import 'package:lgroup_app_kit/services/project_capability_service.dart';
 import 'package:lgroup_app_kit/services/project_presence_service.dart';
 import 'package:lgroup_app_kit/services/projects/project_extension_sync.dart';
@@ -290,9 +291,21 @@ class _ProjectsPageState extends State<ProjectsPage> {
     // 能力执行成功后服务会写回指纹基线，这里同步刷新列表里的工程记录。
     _capabilityService.addListener(_handleCapabilityChanged);
     _quickTools.addListener(_handleQuickToolsChanged);
+    GitProviderCatalog.instance.addListener(_handleGitProvidersChanged);
     widget.account?.addListener(_handleAccountChanged);
+    unawaited(GitProviderCatalog.instance.ensureLoaded());
     unawaited(_loadRecords());
   }
+
+  void _handleGitProvidersChanged() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  /// 工程远程地址对应的 Git 服务商标识名称；无远程地址时返回 null。
+  String? _gitProviderLabelFor(String remoteUrl) =>
+      GitProviderCatalog.instance.resolve(remoteUrl)?.label;
 
   void _handleAccountChanged() {
     if (!mounted) {
@@ -897,6 +910,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
   void dispose() {
     _capabilityService.removeListener(_handleCapabilityChanged);
     _quickTools.removeListener(_handleQuickToolsChanged);
+    GitProviderCatalog.instance.removeListener(_handleGitProvidersChanged);
     widget.account?.removeListener(_handleAccountChanged);
     // 只释放本页创建的服务；分身端注入的实例归组合根所有，随进程退出。
     if (widget.capabilityService == null) {
@@ -1002,18 +1016,23 @@ class _ProjectsPageState extends State<ProjectsPage> {
     if (!mounted) {
       return;
     }
-    if (inventory == null) {
-      setState(() {
-        _cloudProjects = const <CloudProject>[];
-        _cloudGroupOrder = const <String>[];
-      });
-      return;
-    }
+    // 即使账号清单不可用（离线 / 旧服务端），也先解析本机工程的远程地址，
+    // 保证工程列表上的 Git 服务商标识仍能按本机 remote 展示。
     final remoteByPath = <String, String>{};
     for (final record in List<ProjectRecord>.of(_records)) {
       remoteByPath[record.path] = await _extensionSync.remoteFor(record);
     }
     if (!mounted) {
+      return;
+    }
+    if (inventory == null) {
+      setState(() {
+        _remoteByPath
+          ..clear()
+          ..addAll(remoteByPath);
+        _cloudProjects = const <CloudProject>[];
+        _cloudGroupOrder = const <String>[];
+      });
       return;
     }
     final cloudByRemote = <String, CloudProject>{};
@@ -1345,6 +1364,8 @@ class _ProjectsPageState extends State<ProjectsPage> {
         _refreshGitStatuses(force: true),
         _refreshCapabilities(refreshRemoteVersions: true),
       ]);
+      // 服务商目录在后台刷新，不拖住刷新按钮的转圈（网络不可用时有超时）。
+      unawaited(GitProviderCatalog.instance.refresh());
     } finally {
       if (mounted) {
         setState(() => _refreshingAll = false);
@@ -2763,6 +2784,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
       downloading: _downloading.contains(project.id),
       canDownload: _gitAvailable != false && project.cloneable,
       presentCount: project.presentTerminals.length,
+      gitProviderLabel: _gitProviderLabelFor(project.remoteUrl),
       onDownload: () => unawaited(_downloadCloudProject(project)),
       onBindLocal: () => unawaited(_bindCloudProject(project)),
       onSetAlias: () => unawaited(_setCloudAlias(project)),
@@ -3025,6 +3047,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
       onFetchRemote: _gitStatuses[record.path] == null
           ? null
           : () => unawaited(_fetchRemote(record)),
+      gitProviderLabel: _gitProviderLabelFor(_remoteByPath[record.path] ?? ''),
     );
   }
 }

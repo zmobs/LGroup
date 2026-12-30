@@ -477,6 +477,14 @@ void main() {
     expect(find.text('dirty'), findsOneWidget);
   });
 
+  testWidgets('工程卡片展示远程地址对应的 Git 服务商标识', (tester) async {
+    git.remote = 'git@github.com:acme/demo.git';
+    await pumpPage(tester);
+    await _settle(tester);
+
+    expect(find.text('GitHub'), findsWidgets);
+  });
+
   group('分组内打开与拖放工程', () {
     Future<void> seedGroups(WidgetTester tester) async {
       await tester.runAsync(() async {

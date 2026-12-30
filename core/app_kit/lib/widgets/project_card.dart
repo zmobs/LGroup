@@ -15,6 +15,7 @@ import '../models/project_capability.dart';
 import '../models/project_health.dart';
 import '../models/project_record.dart';
 import '../services/project_capability_service.dart';
+import 'git_provider_badge.dart';
 import 'project_status_badges.dart';
 
 class ProjectCard extends StatelessWidget {
@@ -41,6 +42,7 @@ class ProjectCard extends StatelessWidget {
     this.onCheckRemoteVersion,
     this.onCheckRemoteArtifacts,
     this.onFetchRemote,
+    this.gitProviderLabel,
   });
 
   final ProjectRecord record;
@@ -94,6 +96,9 @@ class ProjectCard extends StatelessWidget {
   /// 获取远端更新（`git fetch`，只更新本地远端引用、不改工作区）。
   /// 不是 Git 仓库时传空，菜单里不出现这一项。
   final VoidCallback? onFetchRemote;
+
+  /// Git 服务商标识名称（GitHub / Gitee / GitLab / 其他）；无远程地址时为空。
+  final String? gitProviderLabel;
 
   /// 右侧按钮的统一槽位与图标尺寸，保证构建 / 更多两个入口等宽等高。
   static const double _kCardActionSlot = 32;
@@ -520,6 +525,10 @@ class ProjectCard extends StatelessWidget {
     return Row(
       children: [
         Flexible(child: _buildTitle(scheme)),
+        if ((gitProviderLabel ?? '').trim().isNotEmpty) ...[
+          const SizedBox(width: AppSpacing.xs),
+          GitProviderBadge(label: gitProviderLabel!),
+        ],
         if (health.deploy.isConfigured) ...[
           const SizedBox(width: AppSpacing.xs),
           DeployStatusChip(deploy: health.deploy, onTap: onCheckRemoteVersion),
