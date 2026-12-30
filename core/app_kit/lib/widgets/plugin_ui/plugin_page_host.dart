@@ -208,10 +208,8 @@ class _PluginPageHostState extends State<PluginPageHost>
     }
     _eventSubscriptions.clear();
     _controller.dispose();
-    final dispatcher = widget.dispatcher;
-    if (dispatcher is DisposablePluginActionDispatcher) {
-      dispatcher.dispose();
-    }
+    // dispatcher 由创建它的宿主（插件页、卡片设置弹窗等）负责释放；
+    // 页面只借用，不能在这里 dispose，否则宿主复用页面状态时会拿到已关闭的通道。
     super.dispose();
   }
 

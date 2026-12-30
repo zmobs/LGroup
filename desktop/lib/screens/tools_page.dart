@@ -256,6 +256,11 @@ class _ToolsPageState extends State<ToolsPage> {
     }
     final host = _hostById(id);
     if (host != null) {
+      // 快捷入口在插件页已打开时重复触发（无参数）只是回到当前页，
+      // 不能释放并重建正在使用的调度器/脚本引擎。
+      if (params.isEmpty && _activeHostId == host.manifest.id) {
+        return;
+      }
       _openHost(host, params: params);
       return;
     }
@@ -452,9 +457,9 @@ class _ToolsPageState extends State<ToolsPage> {
           if (uiEngine != null) {
             return PluginScriptPageHost(
               key: ValueKey<String>(
-                _activeParams.isEmpty
-                    ? entry.manifest.id
-                    : '${entry.manifest.id}:${_activeParams.hashCode}',
+                '${entry.manifest.id}:'
+                '${identityHashCode(dispatcher)}:'
+                '${_activeParams.isEmpty ? '' : _activeParams.hashCode}',
               ),
               pluginId: entry.manifest.id,
               fallbackTitle: entry.manifest.name,
@@ -470,7 +475,9 @@ class _ToolsPageState extends State<ToolsPage> {
         final document = entry.document;
         if (document != null) {
           return PluginPageHost(
-            key: ValueKey<String>(entry.manifest.id),
+            key: ValueKey<String>(
+              '${entry.manifest.id}:${identityHashCode(dispatcher)}',
+            ),
             pluginId: entry.manifest.id,
             document: document,
             dispatcher: dispatcher,

@@ -308,14 +308,36 @@ class PluginScriptPageHost extends StatefulWidget {
 }
 
 class _PluginScriptPageHostState extends State<PluginScriptPageHost> {
-  late final PluginScriptUiSession _session = PluginScriptUiSession(
-    pluginId: widget.pluginId,
-    engine: widget.engine,
-    env: widget.env,
-    fallbackTitle: widget.fallbackTitle,
-    events: widget.events ?? PluginEventBus.instance,
-    initialParams: widget.initialParams,
-  );
+  late PluginScriptUiSession _session;
+
+  PluginScriptUiSession _createSession() {
+    return PluginScriptUiSession(
+      pluginId: widget.pluginId,
+      engine: widget.engine,
+      env: widget.env,
+      fallbackTitle: widget.fallbackTitle,
+      events: widget.events ?? PluginEventBus.instance,
+      initialParams: widget.initialParams,
+    );
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _session = _createSession();
+  }
+
+  @override
+  void didUpdateWidget(covariant PluginScriptPageHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 宿主重新打开同一插件时会重建调度器与脚本引擎；状态复用时必须同步重建会话，
+    // 否则页面仍拿着已 dispose 的旧调度器，所有动作都会报「插件调度器已关闭」。
+    if (!identical(oldWidget.engine, widget.engine) ||
+        !identical(oldWidget.dispatcher, widget.dispatcher)) {
+      _session.dispose();
+      _session = _createSession();
+    }
+  }
 
   double? _lastWidth;
   double? _lastHeight;
@@ -373,6 +395,10 @@ class _PluginScriptPageHostState extends State<PluginScriptPageHost> {
           });
         }
         return PluginPageHost(
+          key: ValueKey<String>(
+            '${identityHashCode(widget.engine)}:'
+            '${identityHashCode(widget.dispatcher)}',
+          ),
           pluginId: widget.pluginId,
           document: _placeholder,
           dispatcher: _session.dispatcherFor(widget.dispatcher),

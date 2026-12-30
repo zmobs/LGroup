@@ -39,6 +39,13 @@ final class _FakeUiEngine implements PluginUiScriptEngine {
             type: 'text',
             props: <String, Object?>{'text': '计数 $count'},
           ),
+          PluginUiNode(
+            type: 'button',
+            props: <String, Object?>{
+              'label': '加一',
+              'onTap': <String, Object?>{'action': 'demo.inc'},
+            },
+          ),
         ],
       ),
     );
@@ -338,6 +345,45 @@ void main() {
     expect(closeCalls, 1);
   });
 
+  testWidgets('宿主重建引擎与调度器后页面不再持有已关闭的旧实例', (tester) async {
+    final oldDispatcher = _DisposableDispatcher();
+    Widget build(_FakeUiEngine engine, _DisposableDispatcher dispatcher) {
+      return MaterialApp(
+        home: Scaffold(
+          body: PluginScriptPageHost(
+            pluginId: 'com.example.script',
+            fallbackTitle: '插件',
+            engine: engine,
+            dispatcher: dispatcher,
+          ),
+        ),
+      );
+    }
+
+    final engineA = _FakeUiEngine();
+    await tester.pumpWidget(build(engineA, oldDispatcher));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(find.text('计数 0'), findsOneWidget);
+
+    // 宿主再次打开同一插件：旧调度器被释放，传入新引擎与新调度器。
+    oldDispatcher.dispose();
+    final engineB = _FakeUiEngine();
+    final newDispatcher = _DisposableDispatcher();
+    await tester.pumpWidget(build(engineB, newDispatcher));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(find.text('计数 0'), findsOneWidget);
+    expect(engineB.loads, 1);
+
+    await tester.tap(find.text('加一'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+    expect(find.text('计数 1'), findsOneWidget);
+    expect(find.textContaining('插件调度器已关闭'), findsNothing);
+    expect(newDispatcher.disposed, isFalse);
+  });
+
   testWidgets('脚本 UI 页面宿主会渲染首屏树', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -383,6 +429,30 @@ void main() {
     (wrapped as DisposablePluginActionDispatcher).dispose();
     expect(inner.disposed, isTrue);
   });
+}
+
+final class _DisposableDispatcher implements DisposablePluginActionDispatcher {
+  bool disposed = false;
+
+  @override
+  Future<PluginActionResult> dispatch(
+    String action,
+    Map<String, Object?> params, {
+    PluginActionReporter? reporter,
+  }) async {
+    if (disposed) {
+      return PluginActionResult.failure(
+        '插件调度器已关闭',
+        code: 'disposed',
+      );
+    }
+    return const PluginActionResult(state: <String, Object?>{'count': 1});
+  }
+
+  @override
+  void dispose() {
+    disposed = true;
+  }
 }
 
 final class _ChannelDispatcher
