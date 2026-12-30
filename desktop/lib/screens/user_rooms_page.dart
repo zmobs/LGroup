@@ -689,87 +689,135 @@ class _SharedRoomChatViewState extends State<_SharedRoomChatView> {
     await showDialog<void>(
       context: context,
       builder: (dialogContext) {
-        return ListenableBuilder(
-          listenable: widget.connection,
-          builder: (dialogContext, _) {
-            final scheme = Theme.of(dialogContext).colorScheme;
-            final session = widget.connection.session;
-            final members = session?.members ?? const <ChatMember>[];
-            final selfId = session?.self?.id ?? '';
-            return AlertDialog(
-              title: Text('成员（${members.length}）'),
-              content: SizedBox(
-                width: 360,
-                child: members.isEmpty
-                    ? const Text('暂无成员信息')
-                    : ListView.separated(
-                        shrinkWrap: true,
-                        itemCount: members.length,
-                        separatorBuilder: (_, _) =>
-                            const SizedBox(height: AppSpacing.xs),
-                        itemBuilder: (context, index) {
-                          final member = members[index];
-                          final isSelf = member.id == selfId;
-                          return Row(
-                            children: <Widget>[
-                              NameAvatar(
-                                name: member.name,
-                                avatar: member.avatar,
-                                radius: 12,
-                              ),
-                              const SizedBox(width: AppSpacing.sm),
-                              Expanded(
-                                child: Text(
-                                  isSelf
-                                      ? '${member.name}（我${widget.room.canDelete ? ' · 房主' : ''}）'
-                                      : member.name,
-                                  style: TextStyle(
-                                    fontSize: AppTextSizes.body,
-                                    color: scheme.onSurface,
-                                  ),
+        var query = '';
+        return StatefulBuilder(
+          builder: (dialogContext, setDialogState) {
+            return ListenableBuilder(
+              listenable: widget.connection,
+              builder: (dialogContext, _) {
+                final scheme = Theme.of(dialogContext).colorScheme;
+                final session = widget.connection.session;
+                final allMembers = session?.members ?? const <ChatMember>[];
+                final members = query.isEmpty
+                    ? allMembers
+                    : allMembers
+                          .where((member) => member.name.contains(query))
+                          .toList(growable: false);
+                final selfId = session?.self?.id ?? '';
+                return AlertDialog(
+                  title: Text('成员（${allMembers.length}）'),
+                  content: SizedBox(
+                    width: 360,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        if (allMembers.length > 1)
+                          Padding(
+                            padding: const EdgeInsets.only(
+                              bottom: AppSpacing.sm,
+                            ),
+                            child: TextField(
+                              onChanged: (value) =>
+                                  setDialogState(() => query = value.trim()),
+                              decoration: const InputDecoration(
+                                hintText: '搜索成员',
+                                prefixIcon: Icon(
+                                  Icons.search_rounded,
+                                  size: 18,
                                 ),
+                                isDense: true,
                               ),
-                              Container(
-                                width: 8,
-                                height: 8,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: member.online
-                                      ? AppColors.success(scheme)
-                                      : scheme.outline,
-                                ),
-                              ),
-                              const SizedBox(width: AppSpacing.xxs),
-                              Text(
-                                member.online ? '在线' : '离线',
-                                style: TextStyle(
-                                  fontSize: AppTextSizes.caption,
-                                  color: scheme.onSurfaceVariant,
-                                ),
-                              ),
-                              if (widget.room.canDelete && !isSelf)
-                                IconButton(
-                                  tooltip: '移出成员',
-                                  visualDensity: VisualDensity.compact,
-                                  onPressed: () => unawaited(
-                                    widget.onKickMember(member.id, member.name),
-                                  ),
-                                  icon: const Icon(
-                                    Icons.person_remove_outlined,
-                                    size: 18,
-                                  ),
-                                ),
-                            ],
-                          );
-                        },
-                      ),
-              ),
-              actions: <Widget>[
-                TextButton(
-                  onPressed: () => Navigator.of(dialogContext).pop(),
-                  child: const Text('关闭'),
-                ),
-              ],
+                            ),
+                          ),
+                        if (members.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: AppSpacing.md,
+                            ),
+                            child: Text(
+                              allMembers.isEmpty ? '暂无成员信息' : '没有匹配的成员',
+                              textAlign: TextAlign.center,
+                            ),
+                          )
+                        else
+                          Flexible(
+                            child: ListView.separated(
+                              shrinkWrap: true,
+                              itemCount: members.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(height: AppSpacing.xs),
+                              itemBuilder: (context, index) {
+                                final member = members[index];
+                                final isSelf = member.id == selfId;
+                                return Row(
+                                  children: <Widget>[
+                                    NameAvatar(
+                                      name: member.name,
+                                      avatar: member.avatar,
+                                      radius: 12,
+                                    ),
+                                    const SizedBox(width: AppSpacing.sm),
+                                    Expanded(
+                                      child: Text(
+                                        isSelf
+                                            ? '${member.name}（我${widget.room.canDelete ? ' · 房主' : ''}）'
+                                            : member.name,
+                                        style: TextStyle(
+                                          fontSize: AppTextSizes.body,
+                                          color: scheme.onSurface,
+                                        ),
+                                      ),
+                                    ),
+                                    Container(
+                                      width: 8,
+                                      height: 8,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: member.online
+                                            ? AppColors.success(scheme)
+                                            : scheme.outline,
+                                      ),
+                                    ),
+                                    const SizedBox(width: AppSpacing.xxs),
+                                    Text(
+                                      member.online ? '在线' : '离线',
+                                      style: TextStyle(
+                                        fontSize: AppTextSizes.caption,
+                                        color: scheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                    if (widget.room.canDelete && !isSelf)
+                                      IconButton(
+                                        tooltip: '移出成员',
+                                        visualDensity: VisualDensity.compact,
+                                        onPressed: () => unawaited(
+                                          widget.onKickMember(
+                                            member.id,
+                                            member.name,
+                                          ),
+                                        ),
+                                        icon: const Icon(
+                                          Icons.person_remove_outlined,
+                                          size: 18,
+                                        ),
+                                      ),
+                                  ],
+                                );
+                              },
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  actions: <Widget>[
+                    TextButton(
+                      onPressed: () => Navigator.of(dialogContext).pop(),
+                      child: const Text('关闭'),
+                    ),
+                  ],
+                );
+              },
             );
           },
         );
