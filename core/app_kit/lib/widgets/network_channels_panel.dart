@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../core/app_colors.dart';
 import '../core/design_tokens.dart';
@@ -51,6 +53,18 @@ class NetworkChannelsPanel extends StatelessWidget {
         NetworkChannelState.stopped => scheme.outline,
       };
 
+  Future<void> _copyDiagnostics(BuildContext context) async {
+    final text = const JsonEncoder.withIndent('  ')
+        .convert(supervisor.toJson());
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!context.mounted) {
+      return;
+    }
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      const SnackBar(content: Text('网络诊断已复制'), duration: Duration(seconds: 2)),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -91,6 +105,12 @@ class NetworkChannelsPanel extends StatelessWidget {
                         color: scheme.onSurfaceVariant,
                       ),
                     ),
+                  ),
+                  IconButton(
+                    tooltip: '复制网络诊断',
+                    onPressed: () => unawaited(_copyDiagnostics(context)),
+                    icon: const Icon(Icons.copy_all_outlined, size: 16),
+                    visualDensity: VisualDensity.compact,
                   ),
                   TextButton(
                     onPressed: () =>

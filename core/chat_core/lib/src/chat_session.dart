@@ -721,7 +721,14 @@ class ChatSession {
       logger: logger,
       logTag: 'Chat',
       resolveUrl: () async {
-        final creds = _credentials ??= await auth?.load();
+        // 每次建连/重连都重新取凭据，避免长时间在线后 access token 过期还拿旧值重连。
+        final refreshed = await auth?.load();
+        if (refreshed != null) {
+          _credentials = refreshed;
+          _displayName = refreshed.displayName;
+          _avatar = refreshed.avatar;
+        }
+        final creds = _credentials;
         if (creds == null) {
           return null;
         }
@@ -773,12 +780,25 @@ class ChatSession {
         _lastError = '连接异常：$error';
         notifyListeners();
       },
-      onClosed: (_) {
+      onClosed: (info) {
         _settleWaitersOnDisconnect();
         if (_disposed) {
           return;
         }
         _failInFlightOnDisconnect();
+        if (info.code == 1008) {
+          // 服务端用 1008 拒绝/移出：不能按普通断线继续重连，否则会反复撞墙。
+          final reason = (_lastError ?? '').isNotEmpty
+              ? _lastError!
+              : (info.reason ?? '').isNotEmpty
+              ? info.reason!
+              : '连接被服务端拒绝';
+          _chatDisabledReason = reason;
+          _lastError = reason;
+          _setState(ChatConnectionState.error, error: reason);
+          unawaited(_connection?.stop());
+          return;
+        }
         _setState(ChatConnectionState.disconnected, error: _lastError);
       },
       onNoEndpoint: () {

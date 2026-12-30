@@ -96,22 +96,14 @@ class SharedRoomConnectionController extends ChangeNotifier {
       _notify();
       return;
     }
-    final user = _account.user;
-    if (user == null) {
+    if (_account.user == null) {
       _error = '请先登录';
       _notify();
       return;
     }
 
-    final session = CloudChatSessionFactory.sharedRoom(
-      credentials: ChatCredentials(
-        serverUrl: _account.serverUrl,
-        terminalId: user.id,
-        token: access,
-        room: 'g_${room.id}',
-        displayName: user.displayName,
-        avatar: user.avatar,
-      ),
+    final session = CloudChatSessionFactory.sharedRoomWithAuth(
+      auth: _SharedRoomAuth(_account, room.id),
     );
     session.addListener(_handleSessionChanged);
     _session = session;
@@ -229,5 +221,33 @@ class SharedRoomConnectionController extends ChangeNotifier {
       session.dispose();
     }
     super.dispose();
+  }
+}
+
+/// 共享房间凭据源：每次连接/重连都重新取账号 access 与最新资料。
+class _SharedRoomAuth implements ChatAuthProvider {
+  _SharedRoomAuth(this._account, this._roomId);
+
+  final AccountService _account;
+  final String _roomId;
+
+  @override
+  Future<ChatCredentials?> load() async {
+    final access = await _account.ensureAccess();
+    if (access == null || access.isEmpty) {
+      return null;
+    }
+    final user = _account.user;
+    if (user == null) {
+      return null;
+    }
+    return ChatCredentials(
+      serverUrl: _account.serverUrl,
+      terminalId: user.id,
+      token: access,
+      room: 'g_$_roomId',
+      displayName: user.displayName,
+      avatar: user.avatar,
+    );
   }
 }

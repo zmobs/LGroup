@@ -635,6 +635,10 @@ class ChatConnection {
         break;
       }
       onClosed?.call(info);
+      // 宿主可能在 onClosed 里把不可恢复的错误（如 1008 被移出）判成终态并 stop。
+      if (_stopped || _disposed) {
+        break;
+      }
       await _waitBeforeRetry();
     }
     _settleFirstAttempt();

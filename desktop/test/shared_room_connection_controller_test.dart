@@ -10,10 +10,15 @@ import 'package:lgroup_app_kit/services/chat/shared_room_connection_controller.d
 import 'support/temp_dir.dart';
 
 class _FakeAccount extends AccountService {
-  _FakeAccount(Directory directory, this.serverUrlValue)
-    : super(dataDirectory: directory);
+  _FakeAccount(
+    Directory directory,
+    this.serverUrlValue, {
+    this.rotateAccess = false,
+  }) : super(dataDirectory: directory);
 
   final String serverUrlValue;
+  final bool rotateAccess;
+  int accessCalls = 0;
 
   @override
   bool get signedIn => true;
@@ -30,7 +35,10 @@ class _FakeAccount extends AccountService {
   String get serverUrl => serverUrlValue;
 
   @override
-  Future<String?> ensureAccess() async => 'access-token';
+  Future<String?> ensureAccess() async {
+    accessCalls++;
+    return rotateAccess ? 'access-token-$accessCalls' : 'access-token';
+  }
 }
 
 Future<void> _waitUntil(
@@ -174,6 +182,93 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 300));
     expect(connections, 1);
     expect(controller.session?.state, ChatConnectionState.error);
+    await controller.close();
+  });
+
+  test('直接 1008 关闭同样按终态停止重连', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    var connections = 0;
+    server.transform(WebSocketTransformer()).listen((socket) {
+      connections++;
+      socket.listen((data) {
+        if (data is! String) {
+          return;
+        }
+        final frame = jsonDecode(data) as Map<String, dynamic>;
+        if (frame['type'] == 'auth') {
+          socket.close(1008, 'closed');
+        }
+      });
+    });
+    final controller = SharedRoomConnectionController(
+      _FakeAccount(dataDirectory, 'http://127.0.0.1:${server.port}'),
+    );
+    addTearDown(() {
+      controller.dispose();
+      return server.close(force: true);
+    });
+
+    await controller.open(
+      const SharedRoomInfo(id: 'sr_3', name: '被拒绝房间', members: 1),
+    );
+    await _waitUntil(() => controller.error.isNotEmpty);
+    expect(controller.session?.chatDisabledReason, isNotEmpty);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(connections, 1);
+    await controller.close();
+  });
+
+  test('强制重连时重新取最新 access token', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final tokens = <String>[];
+    server.transform(WebSocketTransformer()).listen((socket) {
+      socket.listen((data) {
+        if (data is! String) {
+          return;
+        }
+        final frame = jsonDecode(data) as Map<String, dynamic>;
+        if (frame['type'] != 'auth') {
+          return;
+        }
+        tokens.add(frame['token'] as String? ?? '');
+        socket.add(
+          jsonEncode(<String, Object?>{
+            'type': 'ready',
+            'room': frame['room'],
+            'self': <String, Object?>{
+              'id': frame['terminalId'],
+              'name': '测试用户',
+              'avatar': '',
+            },
+            'members': <Object?>[],
+            'history': <Object?>[],
+            'historyHasMore': false,
+            'readCursors': <Object?>[],
+          }),
+        );
+      });
+    });
+    final controller = SharedRoomConnectionController(
+      _FakeAccount(
+        dataDirectory,
+        'http://127.0.0.1:${server.port}',
+        rotateAccess: true,
+      ),
+    );
+    addTearDown(() {
+      controller.dispose();
+      return server.close(force: true);
+    });
+
+    await controller.open(
+      const SharedRoomInfo(id: 'sr_4', name: '刷新令牌房间', members: 1),
+    );
+    await _waitUntil(() => controller.isConnected);
+    expect(tokens, hasLength(1));
+
+    await controller.refresh(forceReconnect: true);
+    await _waitUntil(() => tokens.length >= 2);
+    expect(tokens[1], isNot(tokens[0]));
     await controller.close();
   });
 }

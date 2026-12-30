@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:lgroup_chat_core/lgroup_chat_core.dart';
 import 'package:flutter/material.dart';
 
+import 'package:lgroup_app_kit/core/app_colors.dart';
 import 'package:lgroup_app_kit/core/app_confirm.dart';
 import 'package:lgroup_app_kit/core/app_feedback.dart';
 import 'package:lgroup_app_kit/core/app_logger.dart';
@@ -474,21 +475,147 @@ class _SharedRoomChatViewState extends State<_SharedRoomChatView> {
   final ScrollController _scroll = ScrollController();
   String _sendError = '';
   bool _fatalExitHandled = false;
+  int _seenPrependRevision = 0;
+  double? _prependAnchorMax;
 
   @override
   void initState() {
     super.initState();
     widget.connection.addListener(_onConnectionChanged);
+    _scroll.addListener(_onScroll);
     unawaited(widget.connection.open(widget.room));
   }
 
   @override
   void dispose() {
     widget.connection.removeListener(_onConnectionChanged);
+    _scroll.removeListener(_onScroll);
     unawaited(widget.connection.close());
     _composer.dispose();
     _scroll.dispose();
     super.dispose();
+  }
+
+  void _onScroll() {
+    if (!_scroll.hasClients || _scroll.position.pixels > 80) {
+      return;
+    }
+    final session = widget.connection.session;
+    if (session == null || !session.hasMoreOlder || session.loadingOlder) {
+      return;
+    }
+    _loadOlder(session);
+  }
+
+  void _loadOlder(ChatSession session) {
+    if (session.loadingOlder || !session.hasMoreOlder) {
+      return;
+    }
+    _prependAnchorMax = _scroll.hasClients
+        ? _scroll.position.maxScrollExtent
+        : null;
+    session.loadOlder();
+  }
+
+  void _compensatePrepend(ChatSession session) {
+    final revision = session.historyPrependRevision;
+    if (revision == _seenPrependRevision) {
+      return;
+    }
+    _seenPrependRevision = revision;
+    final anchor = _prependAnchorMax;
+    _prependAnchorMax = null;
+    if (anchor == null) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_scroll.hasClients) {
+        return;
+      }
+      final delta = _scroll.position.maxScrollExtent - anchor;
+      if (delta > 0) {
+        _scroll.jumpTo(
+          (_scroll.offset + delta).clamp(0.0, _scroll.position.maxScrollExtent),
+        );
+      }
+    });
+  }
+
+  Future<void> _showMembers() async {
+    final session = widget.connection.session;
+    if (session == null) {
+      return;
+    }
+    final members = session.members;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        final scheme = Theme.of(dialogContext).colorScheme;
+        return AlertDialog(
+          title: Text('成员（${members.length}）'),
+          content: SizedBox(
+            width: 360,
+            child: members.isEmpty
+                ? const Text('暂无成员信息')
+                : ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: members.length,
+                    separatorBuilder: (_, _) =>
+                        const SizedBox(height: AppSpacing.xs),
+                    itemBuilder: (context, index) {
+                      final member = members[index];
+                      final selfId = session.self?.id ?? '';
+                      return Row(
+                        children: <Widget>[
+                          NameAvatar(
+                            name: member.name,
+                            avatar: member.avatar,
+                            radius: 12,
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(
+                            child: Text(
+                              member.id == selfId
+                                  ? '${member.name}（我）'
+                                  : member.name,
+                              style: TextStyle(
+                                fontSize: AppTextSizes.body,
+                                color: scheme.onSurface,
+                              ),
+                            ),
+                          ),
+                          Container(
+                            width: 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: member.online
+                                  ? AppColors.success(scheme)
+                                  : scheme.outline,
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.xxs),
+                          Text(
+                            member.online ? '在线' : '离线',
+                            style: TextStyle(
+                              fontSize: AppTextSizes.caption,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('关闭'),
+            ),
+          ],
+        );
+      },
+    );
   }
 
   void _onConnectionChanged() {
@@ -513,6 +640,9 @@ class _SharedRoomChatViewState extends State<_SharedRoomChatView> {
       if (seq > 0) {
         session.markRead(seq);
       }
+    }
+    if (session != null) {
+      _compensatePrepend(session);
     }
     setState(() {});
     _scrollToBottom();
@@ -593,11 +723,21 @@ class _SharedRoomChatViewState extends State<_SharedRoomChatView> {
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
-              Text(
-                '${session?.members.length ?? widget.room.members} 人',
-                style: TextStyle(
-                  fontSize: AppTextSizes.caption,
-                  color: scheme.outline,
+              InkWell(
+                onTap: session == null ? null : _showMembers,
+                borderRadius: BorderRadius.circular(AppRadii.sm),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.xxs,
+                    vertical: 2,
+                  ),
+                  child: Text(
+                    '${session?.members.length ?? widget.room.members} 人',
+                    style: TextStyle(
+                      fontSize: AppTextSizes.caption,
+                      color: session == null ? scheme.outline : scheme.primary,
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -644,19 +784,32 @@ class _SharedRoomChatViewState extends State<_SharedRoomChatView> {
                                   ),
                                 )
                               : TextButton(
-                                  onPressed: () => session?.loadOlder(),
+                                  onPressed: session == null
+                                      ? null
+                                      : () => _loadOlder(session),
                                   child: const Text('加载更早消息'),
                                 ),
                         );
                       }
                       final message = messages[hasOlder ? index - 1 : index];
-                      final selfId =
-                          session?.self?.id ??
-                          session?.credentials.terminalId ??
-                          '';
+                      final selfId = session?.self?.id ?? '';
                       final self =
                           selfId.isNotEmpty && message.from.id == selfId;
-                      return _MessageBubble(message: message, self: self);
+                      final seq = message.seq;
+                      final readCount =
+                          self &&
+                              seq != null &&
+                              message.sendState == ChatMessageSendState.sent
+                          ? (session?.readCountFor(seq) ?? 0)
+                          : 0;
+                      return _MessageBubble(
+                        message: message,
+                        self: self,
+                        readCount: readCount,
+                        onRetry: self && session != null
+                            ? () => session.retryMessage(message.id)
+                            : null,
+                      );
                     },
                   ),
           ),
@@ -691,10 +844,17 @@ class _SharedRoomChatViewState extends State<_SharedRoomChatView> {
 }
 
 class _MessageBubble extends StatelessWidget {
-  const _MessageBubble({required this.message, required this.self});
+  const _MessageBubble({
+    required this.message,
+    required this.self,
+    this.readCount = 0,
+    this.onRetry,
+  });
 
   final ChatMessage message;
   final bool self;
+  final int readCount;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -746,6 +906,65 @@ class _MessageBubble extends StatelessWidget {
                 color: self ? scheme.onPrimaryContainer : scheme.onSurface,
               ),
             ),
+            if (self && message.sendState == ChatMessageSendState.sending)
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.xxs),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    const AppLoadingIndicator(size: AppLoadingSize.xs),
+                    const SizedBox(width: AppSpacing.xxs),
+                    Text(
+                      '发送中…',
+                      style: TextStyle(
+                        fontSize: AppTextSizes.caption,
+                        color: scheme.onPrimaryContainer.withValues(alpha: 0.8),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            if (self && message.sendState == ChatMessageSendState.failed)
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.xxs),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Text(
+                      message.sendError?.isNotEmpty == true
+                          ? message.sendError!
+                          : '发送失败',
+                      style: TextStyle(
+                        fontSize: AppTextSizes.caption,
+                        color: scheme.error,
+                      ),
+                    ),
+                    if (onRetry != null)
+                      TextButton(
+                        onPressed: onRetry,
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.xs,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: const Text('重试'),
+                      ),
+                  ],
+                ),
+              ),
+            if (self && readCount > 0)
+              Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.xxs),
+                child: Text(
+                  '$readCount 人已读',
+                  style: TextStyle(
+                    fontSize: AppTextSizes.caption,
+                    color: scheme.onPrimaryContainer.withValues(alpha: 0.7),
+                  ),
+                ),
+              ),
           ],
         ),
       ),

@@ -377,6 +377,8 @@ class ChatMember {
     required this.name,
     this.avatar = '',
     this.isBot = false,
+    this.online = false,
+    this.lastSeenAt = 0,
   });
 
   final String id;
@@ -387,6 +389,12 @@ class ChatMember {
 
   /// 是否是终端聊天室里的机器人。存储层不落这个字段，服务端按消息 kind 反推后下发。
   final bool isBot;
+
+  /// 当前是否在线；共享聊天室 `members` 帧会带。
+  final bool online;
+
+  /// 最近一次活跃时间（毫秒时间戳）；0 表示服务端未下发。
+  final int lastSeenAt;
 
   static ChatMember? tryParse(Object? value) {
     if (value is! Map) {
@@ -399,11 +407,14 @@ class ChatMember {
     }
     final name = map['name'];
     final avatar = map['avatar'];
+    final lastSeenAt = map['lastSeenAt'];
     return ChatMember(
       id: id,
       name: name is String && name.isNotEmpty ? name : id,
       avatar: avatar is String ? avatar : '',
       isBot: map['isBot'] == true,
+      online: map['online'] == true,
+      lastSeenAt: lastSeenAt is num ? lastSeenAt.toInt() : 0,
     );
   }
 }
