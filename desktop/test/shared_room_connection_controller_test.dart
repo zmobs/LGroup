@@ -319,6 +319,80 @@ void main() {
     await controller.close();
   });
 
+  test('重连成功自动重发断线前失败的自发消息一次', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final messageIds = <String>[];
+    var connection = 0;
+    server.transform(WebSocketTransformer()).listen((socket) {
+      connection++;
+      final current = connection;
+      socket.listen((data) {
+        if (data is! String) {
+          return;
+        }
+        final frame = jsonDecode(data) as Map<String, dynamic>;
+        if (frame['type'] == 'auth') {
+          socket.add(
+            jsonEncode(<String, Object?>{
+              'type': 'ready',
+              'room': frame['room'],
+              'self': <String, Object?>{
+                'id': frame['terminalId'],
+                'name': '测试用户',
+                'avatar': '',
+              },
+              'members': <Object?>[],
+              'history': <Object?>[],
+              'historyHasMore': false,
+              'readCursors': <Object?>[],
+            }),
+          );
+          return;
+        }
+        if (frame['type'] == 'message') {
+          messageIds.add(frame['id'] as String? ?? '');
+          if (current == 1) {
+            socket.add(
+              jsonEncode(<String, Object?>{
+                'type': 'error',
+                'code': 'message',
+                'message': '发送失败',
+                'clientId': frame['id'],
+              }),
+            );
+            Timer(
+              const Duration(milliseconds: 20),
+              () => socket.close(1011, 'network'),
+            );
+          }
+        }
+      });
+    });
+    final controller = SharedRoomConnectionController(
+      _FakeAccount(dataDirectory, 'http://127.0.0.1:${server.port}'),
+    );
+    addTearDown(() {
+      controller.dispose();
+      return server.close(force: true);
+    });
+
+    await controller.open(
+      const SharedRoomInfo(id: 'sr_7', name: '重试房间', members: 1),
+    );
+    await _waitUntil(() => controller.isConnected);
+    controller.session?.sendText('重试消息');
+    await _waitUntil(
+      () =>
+          controller.session?.messages.any(
+            (message) => message.sendState == ChatMessageSendState.failed,
+          ) ==
+          true,
+    );
+    await _waitUntil(() => messageIds.length >= 2);
+    expect(messageIds[0], messageIds[1]);
+    await controller.close();
+  });
+
   test('强制重连时重新取最新 access token', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final tokens = <String>[];

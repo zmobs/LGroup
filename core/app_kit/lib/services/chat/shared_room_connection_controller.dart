@@ -26,6 +26,8 @@ class SharedRoomConnectionController extends ChangeNotifier {
   bool _disposed = false;
   DateTime? _lastActivityAt;
   DateTime? _lastConnectedAt;
+  bool _wasConnected = false;
+  final Set<String> _autoRetriedFailedIds = <String>{};
 
   DateTime? get lastActivityAt => _lastActivityAt;
 
@@ -60,6 +62,8 @@ class SharedRoomConnectionController extends ChangeNotifier {
     await _closeSession(notify: false);
     _room = room;
     _error = '';
+    _wasConnected = false;
+    _autoRetriedFailedIds.clear();
     _notify();
     AppLogger.instance.info(_tag, '进入共享聊天室 room=${room.id}');
 
@@ -152,6 +156,8 @@ class SharedRoomConnectionController extends ChangeNotifier {
     _error = '';
     _lastActivityAt = null;
     _lastConnectedAt = null;
+    _wasConnected = false;
+    _autoRetriedFailedIds.clear();
     await _closeSession(notify: false);
     if (room != null) {
       AppLogger.instance.info(_tag, '离开共享聊天室 room=${room.id}');
@@ -192,9 +198,15 @@ class SharedRoomConnectionController extends ChangeNotifier {
       case ChatConnectionState.connected:
         _error = '';
         _lastConnectedAt = _lastActivityAt;
+        if (!_wasConnected) {
+          _wasConnected = true;
+          _autoRetryFailed(session);
+        }
       case ChatConnectionState.error:
+        _wasConnected = false;
         _error = lastError.isNotEmpty ? lastError : '连接失败，请稍后重试';
       case ChatConnectionState.disconnected:
+        _wasConnected = false;
         // 房间打开期间断线：有服务端/网络原因就展示，否则等自动重连，
         // 不把「刚发出 auth、尚未 ready」误判成失败。
         _error = lastError;
@@ -202,6 +214,23 @@ class SharedRoomConnectionController extends ChangeNotifier {
         break;
     }
     _notify();
+  }
+
+  /// 重连成功后把断线前发送失败的自发消息自动重发一次；每条消息只自动重试一次。
+  void _autoRetryFailed(ChatSession session) {
+    final selfId = session.self?.id ?? '';
+    if (selfId.isEmpty) {
+      return;
+    }
+    for (final message in List<ChatMessage>.of(session.messages)) {
+      if (message.sendState != ChatMessageSendState.failed ||
+          message.from.id != selfId ||
+          _autoRetriedFailedIds.contains(message.id)) {
+        continue;
+      }
+      _autoRetriedFailedIds.add(message.id);
+      session.retryMessage(message.id);
+    }
   }
 
   void _notify() {

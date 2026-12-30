@@ -67,32 +67,40 @@ class _GroupHubPageState extends State<GroupHubPage> {
               const SizedBox(height: AppSpacing.md),
               Align(
                 alignment: Alignment.centerLeft,
-                child: SegmentedButton<_GroupHubTab>(
-                  segments: const <ButtonSegment<_GroupHubTab>>[
-                    ButtonSegment<_GroupHubTab>(
-                      value: _GroupHubTab.rooms,
-                      icon: Icon(Icons.forum_outlined, size: 16),
-                      label: Text('聊天室'),
-                    ),
-                    ButtonSegment<_GroupHubTab>(
-                      value: _GroupHubTab.posts,
-                      icon: Icon(Icons.groups_outlined, size: 16),
-                      label: Text('组团信息'),
-                    ),
-                  ],
-                  selected: <_GroupHubTab>{_tab},
-                  showSelectedIcon: false,
-                  onSelectionChanged: (selection) {
-                    if (selection.isNotEmpty) {
-                      setState(() => _tab = selection.first);
-                    }
+                child: ListenableBuilder(
+                  listenable: widget.controller,
+                  builder: (context, _) {
+                    final unread = widget.controller.data.rooms
+                        .where((room) => room.joined)
+                        .fold<int>(0, (sum, room) => sum + room.unread);
+                    return SegmentedButton<_GroupHubTab>(
+                      segments: <ButtonSegment<_GroupHubTab>>[
+                        ButtonSegment<_GroupHubTab>(
+                          value: _GroupHubTab.rooms,
+                          icon: const Icon(Icons.forum_outlined, size: 16),
+                          label: Text(unread > 0 ? '聊天室 ($unread)' : '聊天室'),
+                        ),
+                        const ButtonSegment<_GroupHubTab>(
+                          value: _GroupHubTab.posts,
+                          icon: Icon(Icons.groups_outlined, size: 16),
+                          label: Text('组团信息'),
+                        ),
+                      ],
+                      selected: <_GroupHubTab>{_tab},
+                      showSelectedIcon: false,
+                      onSelectionChanged: (selection) {
+                        if (selection.isNotEmpty) {
+                          setState(() => _tab = selection.first);
+                        }
+                      },
+                      style: ButtonStyle(
+                        textStyle: WidgetStatePropertyAll(
+                          TextStyle(fontSize: AppTextSizes.body),
+                        ),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    );
                   },
-                  style: ButtonStyle(
-                    textStyle: WidgetStatePropertyAll(
-                      TextStyle(fontSize: AppTextSizes.body),
-                    ),
-                    visualDensity: VisualDensity.compact,
-                  ),
                 ),
               ),
             ],
