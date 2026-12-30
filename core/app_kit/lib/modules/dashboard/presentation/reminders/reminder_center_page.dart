@@ -372,7 +372,6 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
       key: ValueKey(item.key),
       item: item,
       onTap: () => unawaited(_openItem(item)),
-      onSenderTap: () => unawaited(_openSender(item.sender)),
       primaryLabel: _primaryLabel(item),
       onPrimaryAction: item.needsAction
           ? () => unawaited(_primaryAction(item))
