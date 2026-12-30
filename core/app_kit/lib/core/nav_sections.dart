@@ -97,7 +97,13 @@ const List<NavSectionGroup> kNavSectionGroups = <NavSectionGroup>[
 /// 徽标不能按导航索引硬编码：分区顺序会变，索引会跟着漂移，曾经出现过
 /// 「回收站角标显示的是待备份数量」这种错位。这里让分区自己声明要什么。
 /// runningTasks / pendingNotices 由顶部栏的内置功能入口消费，不再出现在侧栏。
-enum NavBadgeKind { none, runningTasks, pendingBackup, pendingNotices }
+enum NavBadgeKind {
+  none,
+  runningTasks,
+  pendingBackup,
+  pendingNotices,
+  unreadRooms,
+}
 
 /// 分区默认落在哪一屏（桌面双屏布局）。
 ///
@@ -322,6 +328,7 @@ const List<NavSection> kNavSections = <NavSection>[
     filledIcon: Icons.groups_rounded,
     requiresAccount: true,
     group: NavSectionGroup.terminal,
+    badge: NavBadgeKind.unreadRooms,
   ),
   NavSection(
     id: NavSectionId.brain,

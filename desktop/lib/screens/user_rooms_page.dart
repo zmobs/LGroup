@@ -58,6 +58,8 @@ class _UserRoomsPageState extends State<UserRoomsPage> {
   bool _loading = true;
   bool _wasSignedIn = false;
   SharedRoomInfo? _openRoom;
+  final TextEditingController _roomSearch = TextEditingController();
+  String _searchQuery = '';
 
   List<SharedRoomInfo> get _rooms => widget.controller.data.rooms;
   String get _error => widget.controller.data.roomsError;
@@ -106,6 +108,7 @@ class _UserRoomsPageState extends State<UserRoomsPage> {
   @override
   void dispose() {
     widget.controller.removeListener(_handleControllerChanged);
+    _roomSearch.dispose();
     super.dispose();
   }
 
@@ -375,6 +378,11 @@ class _UserRoomsPageState extends State<UserRoomsPage> {
   Widget _buildRoomList(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final user = widget.controller.user;
+    final filteredRooms = _searchQuery.isEmpty
+        ? _rooms
+        : _rooms
+              .where((room) => room.name.contains(_searchQuery))
+              .toList(growable: false);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -405,6 +413,19 @@ class _UserRoomsPageState extends State<UserRoomsPage> {
             ),
           ],
         ),
+        if (_rooms.length > 1)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.xs),
+            child: TextField(
+              controller: _roomSearch,
+              onChanged: (value) => setState(() => _searchQuery = value.trim()),
+              decoration: const InputDecoration(
+                hintText: '搜索聊天室',
+                prefixIcon: Icon(Icons.search_rounded, size: 18),
+                isDense: true,
+              ),
+            ),
+          ),
         const SizedBox(height: AppSpacing.sm),
         if (_error.isNotEmpty)
           Padding(
@@ -418,19 +439,19 @@ class _UserRoomsPageState extends State<UserRoomsPage> {
             ),
           ),
         Expanded(
-          child: _rooms.isEmpty
+          child: filteredRooms.isEmpty
               ? Center(
                   child: Text(
-                    '还没有可用的聊天室',
+                    _searchQuery.isEmpty ? '还没有可用的聊天室' : '没有匹配的聊天室',
                     style: TextStyle(color: scheme.outline),
                   ),
                 )
               : ListView.separated(
-                  itemCount: _rooms.length,
+                  itemCount: filteredRooms.length,
                   separatorBuilder: (_, _) =>
                       const SizedBox(height: AppSpacing.xs),
                   itemBuilder: (context, index) {
-                    final room = _rooms[index];
+                    final room = filteredRooms[index];
                     return _RoomTile(
                       room: room,
                       onEnter: () => setState(() => _openRoom = room),

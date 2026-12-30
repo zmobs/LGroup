@@ -32,6 +32,7 @@ import 'package:lgroup_app_kit/services/backup/backup_service.dart';
 import 'package:lgroup_app_kit/core/metrics/metric_registry.dart';
 import 'package:lgroup_app_kit/services/metrics/builtin_metrics.dart';
 import 'package:lgroup_app_kit/services/chat/account_controller.dart';
+import 'package:lgroup_app_kit/services/chat/account_service.dart';
 import 'package:lgroup_app_kit/services/chat/chat_config_notifier.dart';
 import 'package:lgroup_app_kit/services/chat/chat_controller.dart';
 import 'package:lgroup_app_kit/services/chat/chat_credentials_store.dart';
@@ -1023,6 +1024,9 @@ class _HomeShellState extends State<HomeShell> {
           onGroupUnlock: (group) => unawaited(_unlockFromSidebar(group)),
           pendingBackup: service?.pendingCount ?? 0,
           trashCount: service?.trashCount ?? 0,
+          unreadRooms: (_account?.data.rooms ?? const <SharedRoomInfo>[])
+              .where((room) => room.joined)
+              .fold<int>(0, (sum, room) => sum + room.unread),
           onOpenSettings: _openSettings,
           accountLabel: _account?.user?.email ?? '',
           accountName: _account?.user?.displayName ?? '',

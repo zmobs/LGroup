@@ -272,11 +272,13 @@ void main() {
     expect(badges[NavSectionId.tasks], NavBadgeKind.runningTasks);
     expect(badges[NavSectionId.backup], NavBadgeKind.pendingBackup);
     expect(badges[NavSectionId.reminders], NavBadgeKind.pendingNotices);
+    expect(badges[NavSectionId.cloudRooms], NavBadgeKind.unreadRooms);
 
     const badged = {
       NavSectionId.tasks,
       NavSectionId.backup,
       NavSectionId.reminders,
+      NavSectionId.cloudRooms,
     };
     for (final entry in badges.entries) {
       if (!badged.contains(entry.key)) {

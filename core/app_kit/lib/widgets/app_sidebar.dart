@@ -53,6 +53,7 @@ class AppSidebar extends StatefulWidget {
     required this.onSelected,
     this.pendingBackup = 0,
     this.trashCount = 0,
+    this.unreadRooms = 0,
     this.onOpenSettings,
     this.sections = kNavSections,
     this.brandLabel = 'LGroup',
@@ -75,6 +76,9 @@ class AppSidebar extends StatefulWidget {
   final ValueChanged<NavSectionId> onSelected;
   final int pendingBackup;
   final int trashCount;
+
+  /// 共享聊天室未读总数，挂在「来组团」导航项上。
+  final int unreadRooms;
   final VoidCallback? onOpenSettings;
 
   /// 导航分区，默认取全局数据源；测试可注入自定义数量。
@@ -138,6 +142,7 @@ class _AppSidebarState extends State<AppSidebar> {
       NavBadgeKind.runningTasks => 0,
       NavBadgeKind.pendingBackup => widget.pendingBackup,
       NavBadgeKind.pendingNotices => 0,
+      NavBadgeKind.unreadRooms => widget.unreadRooms,
       NavBadgeKind.none => 0,
     };
   }

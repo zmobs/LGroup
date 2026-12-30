@@ -172,6 +172,30 @@ void main() {
     expect(find.text('进入'), findsNWidgets(2));
   });
 
+  testWidgets('房间列表可按名称搜索过滤', (tester) async {
+    final account = _FakeAccount(dataDirectory);
+    final controller = AccountController(
+      dataDirectory: dataDirectory,
+      accountService: account,
+      provisionService: TerminalProvisionService(),
+    );
+    addTearDown(controller.dispose);
+    await tester.runAsync(() => controller.load());
+
+    await tester.pumpWidget(wrap(UserRoomsPage(controller: controller)));
+    await settle(tester);
+
+    expect(find.text('DoBuilder 用户交流'), findsOneWidget);
+    expect(find.text('产品讨论'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, '产品');
+    await settle(tester);
+    expect(find.text('DoBuilder 用户交流'), findsNothing);
+    expect(find.text('产品讨论'), findsOneWidget);
+    await tester.enterText(find.byType(TextField).first, '不存在');
+    await settle(tester);
+    expect(find.text('没有匹配的聊天室'), findsOneWidget);
+  });
+
   testWidgets('已加入非房主房间展示退出按钮并能退出', (tester) async {
     final account = _FakeAccount(dataDirectory)..joined = true;
     final controller = AccountController(
