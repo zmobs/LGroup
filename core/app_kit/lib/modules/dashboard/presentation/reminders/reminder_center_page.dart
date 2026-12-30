@@ -63,6 +63,9 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
   /// 正在手动拉取最新信息。
   bool _pulling = false;
 
+  /// 宽屏阅读区当前打开的信息 key；null 显示未选中占位。
+  String? _selectedKey;
+
   @override
   void initState() {
     super.initState();
@@ -239,9 +242,18 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
           ),
           const SizedBox(height: AppSpacing.lg),
           Expanded(
-            child: ListenableBuilder(
-              listenable: Listenable.merge(listenables),
-              builder: (context, _) => _buildBody(context),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final wide = constraints.maxWidth >= 920;
+                return ListenableBuilder(
+                  listenable: Listenable.merge(listenables),
+                  builder: (context, _) => _buildBody(
+                    context,
+                    wide: wide,
+                    maxWidth: constraints.maxWidth,
+                  ),
+                );
+              },
             ),
           ),
         ],
@@ -249,7 +261,11 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
     );
   }
 
-  Widget _buildBody(BuildContext context) {
+  Widget _buildBody(
+    BuildContext context, {
+    required bool wide,
+    required double maxWidth,
+  }) {
     final now = DateTime.now();
     final items = _buildItems(now);
     final senders = _senderOptions(items);
@@ -265,28 +281,123 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
         .where((item) => _matchesSender(item, effectiveSender))
         .where(_matchesSearch)
         .toList();
+    final filterBar = _FilterBar(
+      statusFilter: _statusFilter,
+      counts: _counts(items),
+      senders: senders,
+      senderCounts: senderCounts,
+      senderFilter: effectiveSender,
+      search: _search,
+      onStatusChanged: (value) => setState(() => _statusFilter = value),
+      onSenderChanged: (value) => setState(() => _senderFilter = value),
+      onSearchChanged: (_) => setState(() {}),
+    );
+    if (!wide) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          filterBar,
+          const SizedBox(height: AppSpacing.sm),
+          Expanded(child: _buildList(visible, now, wide: false)),
+        ],
+      );
+    }
 
+    final selected = _resolveByKey(_selectedKey, items);
+    final listWidth = (maxWidth * 0.4).clamp(360.0, 440.0).toDouble();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _FilterBar(
-          statusFilter: _statusFilter,
-          counts: _counts(items),
-          senders: senders,
-          senderCounts: senderCounts,
-          senderFilter: effectiveSender,
-          search: _search,
-          onStatusChanged: (value) => setState(() => _statusFilter = value),
-          onSenderChanged: (value) => setState(() => _senderFilter = value),
-          onSearchChanged: (_) => setState(() {}),
-        ),
+        filterBar,
         const SizedBox(height: AppSpacing.sm),
-        Expanded(child: _buildList(visible, now)),
+        Expanded(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                width: listWidth,
+                child: _buildList(visible, now, wide: true),
+              ),
+              const SizedBox(width: AppSpacing.lg),
+              Expanded(child: _buildReadingPane(selected)),
+            ],
+          ),
+        ),
       ],
     );
   }
 
-  Widget _buildList(List<ReminderListItem> visible, DateTime now) {
+  ReminderListItem? _resolveByKey(String? key, List<ReminderListItem> items) {
+    if (key == null) {
+      return null;
+    }
+    for (final item in items) {
+      if (item.key == key) {
+        return item;
+      }
+    }
+    return null;
+  }
+
+  Widget _buildReadingPane(ReminderListItem? selected) {
+    final scheme = Theme.of(context).colorScheme;
+    if (selected == null) {
+      return Container(
+        decoration: BoxDecoration(
+          color: scheme.surfaceContainerLow.withValues(alpha: 0.4),
+          borderRadius: BorderRadius.circular(AppRadii.lg),
+          border: Border.all(
+            color: scheme.outlineVariant.withValues(alpha: 0.35),
+          ),
+        ),
+        alignment: Alignment.center,
+        child: const EmptyState(
+          icon: Icons.mail_outline_rounded,
+          title: '选择一条信息查看',
+          message: '从左侧列表点选信息，这里直接展开详情。',
+          compact: true,
+        ),
+      );
+    }
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        borderRadius: BorderRadius.circular(AppRadii.lg),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: 0.35),
+        ),
+      ),
+      child: ReminderDetailView(
+        key: ValueKey('info-detail-${selected.key}'),
+        item: selected,
+        reminders: widget.reminders,
+        rules: widget.rules,
+        delivery: widget.delivery,
+        dashboard: DashboardService.instance,
+        resolveItem: () {
+          final latest = _resolveByKey(
+            selected.key,
+            _buildItems(DateTime.now()),
+          );
+          return latest ?? selected;
+        },
+        onOpenSender: _openSender,
+        embedded: true,
+        onClose: () {
+          if (mounted) {
+            setState(() => _selectedKey = null);
+          }
+        },
+      ),
+    );
+  }
+
+  Widget _buildList(
+    List<ReminderListItem> visible,
+    DateTime now, {
+    required bool wide,
+  }) {
     if (visible.isEmpty) {
       return _emptyState();
     }
@@ -312,7 +423,7 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
     final children = <Widget>[];
     switch (_statusFilter) {
       case ReminderStatusFilter.awaiting:
-        children.addAll(awaiting.map(_buildRow));
+        children.addAll(awaiting.map((item) => _buildRow(item, wide: wide)));
       case ReminderStatusFilter.upcoming:
         for (final group in _groupUpcoming(upcoming, now)) {
           children.add(
@@ -322,7 +433,7 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
               expanded: true,
             ),
           );
-          children.addAll(group.$2.map(_buildRow));
+          children.addAll(group.$2.map((item) => _buildRow(item, wide: wide)));
         }
         if (persistent.isNotEmpty) {
           children.add(
@@ -332,10 +443,12 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
               expanded: true,
             ),
           );
-          children.addAll(persistent.map(_buildRow));
+          children.addAll(
+            persistent.map((item) => _buildRow(item, wide: wide)),
+          );
         }
       case ReminderStatusFilter.done:
-        children.addAll(done.map(_buildRow));
+        children.addAll(done.map((item) => _buildRow(item, wide: wide)));
     }
     return ListView(children: children);
   }
@@ -367,11 +480,13 @@ class _ReminderCenterPageState extends State<ReminderCenterPage> {
     };
   }
 
-  Widget _buildRow(ReminderListItem item) {
+  Widget _buildRow(ReminderListItem item, {required bool wide}) {
     return ReminderRow(
       key: ValueKey(item.key),
       item: item,
-      onTap: () => unawaited(_openItem(item)),
+      onTap: wide
+          ? () => setState(() => _selectedKey = item.key)
+          : () => unawaited(_openItem(item)),
       primaryLabel: _primaryLabel(item),
       onPrimaryAction: item.needsAction
           ? () => unawaited(_primaryAction(item))
@@ -760,89 +875,99 @@ class _FilterBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: SegmentedButton<ReminderStatusFilter>(
-            segments: <ButtonSegment<ReminderStatusFilter>>[
-              ButtonSegment<ReminderStatusFilter>(
-                value: ReminderStatusFilter.awaiting,
-                label: Text('待确认 ${counts.awaiting}'),
-              ),
-              ButtonSegment<ReminderStatusFilter>(
-                value: ReminderStatusFilter.upcoming,
-                label: Text('未来 ${counts.upcoming}'),
-              ),
-              ButtonSegment<ReminderStatusFilter>(
-                value: ReminderStatusFilter.done,
-                label: Text('已完成 ${counts.done}'),
-              ),
-            ],
-            selected: <ReminderStatusFilter>{statusFilter},
-            showSelectedIcon: false,
-            onSelectionChanged: (selection) => onStatusChanged(selection.first),
+    final tabs = SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: SegmentedButton<ReminderStatusFilter>(
+        segments: <ButtonSegment<ReminderStatusFilter>>[
+          ButtonSegment<ReminderStatusFilter>(
+            value: ReminderStatusFilter.awaiting,
+            label: Text('待确认 ${counts.awaiting}'),
+          ),
+          ButtonSegment<ReminderStatusFilter>(
+            value: ReminderStatusFilter.upcoming,
+            label: Text('未来 ${counts.upcoming}'),
+          ),
+          ButtonSegment<ReminderStatusFilter>(
+            value: ReminderStatusFilter.done,
+            label: Text('已完成 ${counts.done}'),
+          ),
+        ],
+        selected: <ReminderStatusFilter>{statusFilter},
+        showSelectedIcon: false,
+        onSelectionChanged: (selection) => onStatusChanged(selection.first),
+      ),
+    );
+    final searchField = TextField(
+      controller: search,
+      onChanged: onSearchChanged,
+      decoration: InputDecoration(
+        isDense: true,
+        prefixIcon: const Icon(Icons.search_rounded, size: 18),
+        hintText: '搜索发信人或信息内容',
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(AppRadii.sm),
+        ),
+      ),
+    );
+    final senderBox = SizedBox(
+      width: 168,
+      child: InputDecorator(
+        decoration: InputDecoration(
+          isDense: true,
+          prefixIcon: const Icon(Icons.person_search_outlined, size: 18),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(AppRadii.sm),
           ),
         ),
-        const SizedBox(height: AppSpacing.sm),
-        Row(
+        child: DropdownButtonHideUnderline(
+          child: DropdownButton<String>(
+            value: senderFilter,
+            isDense: true,
+            isExpanded: true,
+            items: <DropdownMenuItem<String>>[
+              const DropdownMenuItem<String>(value: '', child: Text('全部发信人')),
+              for (final sender in senders)
+                DropdownMenuItem<String>(
+                  value: sender.id,
+                  child: Text(
+                    '${sender.displayName} (${senderCounts[sender.id] ?? 0})',
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+            ],
+            onChanged: (value) => onSenderChanged(value ?? ''),
+          ),
+        ),
+      ),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth >= 900) {
+          return Row(
+            children: [
+              tabs,
+              const SizedBox(width: AppSpacing.md),
+              Expanded(child: searchField),
+              const SizedBox(width: AppSpacing.sm),
+              senderBox,
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Expanded(
-              child: TextField(
-                controller: search,
-                onChanged: onSearchChanged,
-                decoration: InputDecoration(
-                  isDense: true,
-                  prefixIcon: const Icon(Icons.search_rounded, size: 18),
-                  hintText: '搜索发信人或信息内容',
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(AppRadii.sm),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            SizedBox(
-              width: 168,
-              child: InputDecorator(
-                decoration: InputDecoration(
-                  isDense: true,
-                  prefixIcon: const Icon(
-                    Icons.person_search_outlined,
-                    size: 18,
-                  ),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(AppRadii.sm),
-                  ),
-                ),
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    value: senderFilter,
-                    isDense: true,
-                    isExpanded: true,
-                    items: <DropdownMenuItem<String>>[
-                      const DropdownMenuItem<String>(
-                        value: '',
-                        child: Text('全部发信人'),
-                      ),
-                      for (final sender in senders)
-                        DropdownMenuItem<String>(
-                          value: sender.id,
-                          child: Text(
-                            '${sender.displayName} (${senderCounts[sender.id] ?? 0})',
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                    ],
-                    onChanged: (value) => onSenderChanged(value ?? ''),
-                  ),
-                ),
-              ),
+            tabs,
+            const SizedBox(height: AppSpacing.sm),
+            Row(
+              children: [
+                Expanded(child: searchField),
+                const SizedBox(width: AppSpacing.sm),
+                senderBox,
+              ],
             ),
           ],
-        ),
-      ],
+        );
+      },
     );
   }
 }

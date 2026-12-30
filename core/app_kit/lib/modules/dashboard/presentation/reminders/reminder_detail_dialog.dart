@@ -36,20 +36,36 @@ Future<void> showReminderDetail(
 }) {
   return showDialog<void>(
     context: context,
-    builder: (_) => ReminderDetailDialog(
-      item: item,
-      reminders: reminders,
-      rules: rules,
-      delivery: delivery,
-      dashboard: dashboard,
-      resolveItem: resolveItem,
-      onOpenSender: onOpenSender,
+    builder: (dialogContext) => Dialog(
+      insetPadding: const EdgeInsets.all(32),
+      backgroundColor: Theme.of(dialogContext).colorScheme.surface,
+      surfaceTintColor: Colors.transparent,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadii.lg + 4),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 680, maxHeight: 680),
+        child: SizedBox(
+          width: 680,
+          child: ReminderDetailView(
+            item: item,
+            reminders: reminders,
+            rules: rules,
+            delivery: delivery,
+            dashboard: dashboard,
+            resolveItem: resolveItem,
+            onOpenSender: onOpenSender,
+          ),
+        ),
+      ),
     ),
   );
 }
 
-class ReminderDetailDialog extends StatefulWidget {
-  const ReminderDetailDialog({
+/// 信息详情视图：既可作为弹窗内容（窄屏/独立入口），也可嵌入信息页右侧阅读区。
+class ReminderDetailView extends StatefulWidget {
+  const ReminderDetailView({
     super.key,
     required this.item,
     this.reminders,
@@ -58,6 +74,8 @@ class ReminderDetailDialog extends StatefulWidget {
     this.dashboard,
     this.resolveItem,
     this.onOpenSender,
+    this.embedded = false,
+    this.onClose,
   });
 
   final ReminderListItem item;
@@ -70,14 +88,28 @@ class ReminderDetailDialog extends StatefulWidget {
   final ReminderListItem Function()? resolveItem;
   final Future<void> Function(ReminderSenderInfo sender)? onOpenSender;
 
+  /// 嵌入阅读区时隐藏返回/关闭等弹窗专属控件，动作完成后回调 [onClose]。
+  final bool embedded;
+  final VoidCallback? onClose;
+
   @override
-  State<ReminderDetailDialog> createState() => _ReminderDetailDialogState();
+  State<ReminderDetailView> createState() => _ReminderDetailViewState();
 }
 
-class _ReminderDetailDialogState extends State<ReminderDetailDialog> {
+class _ReminderDetailViewState extends State<ReminderDetailView> {
   bool _busy = false;
 
   ReminderListItem get _item => widget.resolveItem?.call() ?? widget.item;
+
+  void _dismiss() {
+    if (widget.embedded) {
+      widget.onClose?.call();
+      return;
+    }
+    if (Navigator.of(context).canPop()) {
+      Navigator.of(context).pop();
+    }
+  }
 
   Future<void> _run(Future<void> Function() action) async {
     if (_busy) {
@@ -110,8 +142,8 @@ class _ReminderDetailDialogState extends State<ReminderDetailDialog> {
         if (!mounted) {
           return;
         }
-        Navigator.of(context).pop();
-        context.showAppMessage('已确认这条条件提醒');
+        showGlobalAppMessage('已确认这条条件提醒');
+        _dismiss();
         return;
       }
       final reminders = widget.reminders;
@@ -123,8 +155,8 @@ class _ReminderDetailDialogState extends State<ReminderDetailDialog> {
       if (!mounted) {
         return;
       }
-      Navigator.of(context).pop();
-      context.showAppMessage('已标记完成');
+      showGlobalAppMessage('已标记完成');
+      _dismiss();
     });
   }
 
@@ -139,8 +171,8 @@ class _ReminderDetailDialogState extends State<ReminderDetailDialog> {
       if (!mounted) {
         return;
       }
-      Navigator.of(context).pop();
-      context.showAppMessage('已稍后 10 分钟');
+      showGlobalAppMessage('已稍后 10 分钟');
+      _dismiss();
     });
   }
 
@@ -155,8 +187,8 @@ class _ReminderDetailDialogState extends State<ReminderDetailDialog> {
       if (!mounted) {
         return;
       }
-      Navigator.of(context).pop();
-      context.showAppMessage('已顺延 1 天');
+      showGlobalAppMessage('已顺延 1 天');
+      _dismiss();
     });
   }
 
@@ -181,8 +213,8 @@ class _ReminderDetailDialogState extends State<ReminderDetailDialog> {
       if (!mounted) {
         return;
       }
-      Navigator.of(context).pop();
-      context.showAppMessage('已删除信息');
+      showGlobalAppMessage('已删除信息');
+      _dismiss();
     });
   }
 
@@ -245,80 +277,63 @@ class _ReminderDetailDialogState extends State<ReminderDetailDialog> {
       ?widget.rules,
       ?widget.delivery,
     ];
-    return Dialog(
-      insetPadding: const EdgeInsets.all(32),
-      backgroundColor: scheme.surface,
-      surfaceTintColor: Colors.transparent,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppRadii.lg + 4),
-      ),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 680, maxHeight: 680),
-        child: SizedBox(
-          width: 680,
-          child: ListenableBuilder(
-            listenable: Listenable.merge(listenables),
-            builder: (context, _) {
-              final item = _item;
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _buildToolbar(context, scheme, item),
-                  Divider(
-                    height: 1,
-                    color: scheme.outlineVariant.withValues(alpha: 0.4),
-                  ),
-                  Flexible(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(
-                        AppSpacing.xxl,
-                        AppSpacing.xl,
-                        AppSpacing.xxl,
-                        AppSpacing.xl,
+    return ListenableBuilder(
+      listenable: Listenable.merge(listenables),
+      builder: (context, _) {
+        final item = _item;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _buildToolbar(context, scheme, item),
+            Divider(
+              height: 1,
+              color: scheme.outlineVariant.withValues(alpha: 0.4),
+            ),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: EdgeInsets.fromLTRB(
+                  widget.embedded ? AppSpacing.lg : AppSpacing.xxl,
+                  widget.embedded ? AppSpacing.lg : AppSpacing.xl,
+                  widget.embedded ? AppSpacing.lg : AppSpacing.xxl,
+                  AppSpacing.xl,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildSubject(context, scheme, item),
+                    const SizedBox(height: AppSpacing.lg),
+                    _buildSenderRow(context, scheme, item),
+                    const SizedBox(height: AppSpacing.lg),
+                    _buildBody(context, scheme, item),
+                    if (item.reminder?.url != null &&
+                        item.reminder!.url!.trim().isNotEmpty) ...[
+                      const SizedBox(height: AppSpacing.md),
+                      _buildLinkCard(
+                        context,
+                        scheme,
+                        item.reminder!.url!.trim(),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _buildSubject(context, scheme, item),
-                          const SizedBox(height: AppSpacing.lg),
-                          _buildSenderRow(context, scheme, item),
-                          const SizedBox(height: AppSpacing.lg),
-                          _buildBody(context, scheme, item),
-                          if (item.reminder?.url != null &&
-                              item.reminder!.url!.trim().isNotEmpty) ...[
-                            const SizedBox(height: AppSpacing.md),
-                            _buildLinkCard(
-                              context,
-                              scheme,
-                              item.reminder!.url!.trim(),
-                            ),
-                          ],
-                          const SizedBox(height: AppSpacing.xl),
-                          Divider(
-                            height: 1,
-                            color: scheme.outlineVariant.withValues(
-                              alpha: 0.35,
-                            ),
-                          ),
-                          const SizedBox(height: AppSpacing.lg),
-                          _buildMeta(context, scheme, item),
-                        ],
-                      ),
+                    ],
+                    const SizedBox(height: AppSpacing.xl),
+                    Divider(
+                      height: 1,
+                      color: scheme.outlineVariant.withValues(alpha: 0.35),
                     ),
-                  ),
-                  Divider(
-                    height: 1,
-                    color: scheme.outlineVariant.withValues(alpha: 0.4),
-                  ),
-                  _buildActions(context, scheme, item),
-                ],
-              );
-            },
-          ),
-        ),
-      ),
+                    const SizedBox(height: AppSpacing.lg),
+                    _buildMeta(context, scheme, item),
+                  ],
+                ),
+              ),
+            ),
+            Divider(
+              height: 1,
+              color: scheme.outlineVariant.withValues(alpha: 0.4),
+            ),
+            _buildActions(context, scheme, item),
+          ],
+        );
+      },
     );
   }
 
@@ -340,13 +355,15 @@ class _ReminderDetailDialogState extends State<ReminderDetailDialog> {
       ),
       child: Row(
         children: [
-          IconButton(
-            tooltip: '返回列表',
-            onPressed: () => Navigator.of(context).pop(),
-            icon: const Icon(Icons.arrow_back_rounded, size: 20),
-            visualDensity: VisualDensity.compact,
-          ),
-          const SizedBox(width: AppSpacing.xs),
+          if (!widget.embedded) ...[
+            IconButton(
+              tooltip: '返回列表',
+              onPressed: _dismiss,
+              icon: const Icon(Icons.arrow_back_rounded, size: 20),
+              visualDensity: VisualDensity.compact,
+            ),
+            const SizedBox(width: AppSpacing.xs),
+          ],
           Text(
             '信息详情',
             style: AppTextStyles.cardTitle(scheme)
@@ -766,10 +783,11 @@ class _ReminderDetailDialogState extends State<ReminderDetailDialog> {
               children: leading,
             ),
           ),
-          TextButton(
-            onPressed: _busy ? null : () => Navigator.of(context).pop(),
-            child: const Text('关闭'),
-          ),
+          if (!widget.embedded)
+            TextButton(
+              onPressed: _busy ? null : _dismiss,
+              child: const Text('关闭'),
+            ),
         ],
       ),
     );
