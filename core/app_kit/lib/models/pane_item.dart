@@ -32,14 +32,3 @@ class DiaryCalendarPaneItem extends PaneItem {
   @override
   int get hashCode => (DiaryCalendarPaneItem).hashCode;
 }
-
-/// JS 控制台：从原来的底部 dock 迁到右栏作为内置小工具。
-class JsConsolePaneItem extends PaneItem {
-  const JsConsolePaneItem();
-
-  @override
-  bool operator ==(Object other) => other is JsConsolePaneItem;
-
-  @override
-  int get hashCode => (JsConsolePaneItem).hashCode;
-}

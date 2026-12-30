@@ -1,7 +1,6 @@
 enum QuickToolKind {
   openFile,
   script,
-  console,
   opencodeCleaner,
   plugin,
 
@@ -32,6 +31,8 @@ class QuickTool {
     this.pluginId,
     this.sectionId,
     this.environment = const {},
+    this.available = true,
+    this.unavailableReason = '',
   });
 
   final String id;
@@ -65,6 +66,13 @@ class QuickTool {
   /// 执行时额外注入的环境变量（如构建环境的 `vars`）。
   final Map<String, String> environment;
 
+  /// 当前是否可用；由 [QuickToolsService] 按本机安装态与账号插件清单实时计算，
+  /// 不落盘。插件类入口在账号已启用但本机未安装 / 已停用 / 不兼容时为 false。
+  final bool available;
+
+  /// 不可用时的原因，用于悬停提示；可用时为空串。
+  final String unavailableReason;
+
   String get argumentsLine => formatArguments(arguments);
 
   QuickTool copyWith({
@@ -82,6 +90,8 @@ class QuickTool {
     String? pluginId,
     String? sectionId,
     Map<String, String>? environment,
+    bool? available,
+    String? unavailableReason,
   }) {
     return QuickTool(
       id: id ?? this.id,
@@ -98,6 +108,8 @@ class QuickTool {
       pluginId: pluginId ?? this.pluginId,
       sectionId: sectionId ?? this.sectionId,
       environment: environment ?? this.environment,
+      available: available ?? this.available,
+      unavailableReason: unavailableReason ?? this.unavailableReason,
     );
   }
 
@@ -157,7 +169,6 @@ class QuickTool {
       label: rawLabel is String ? rawLabel : '',
       kind: switch (rawKind) {
         'openFile' => QuickToolKind.openFile,
-        'console' => QuickToolKind.console,
         'opencodeCleaner' => QuickToolKind.opencodeCleaner,
         'plugin' => QuickToolKind.plugin,
         'section' => QuickToolKind.section,

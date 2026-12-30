@@ -27,6 +27,7 @@ import 'files_data_actions.dart';
 import 'gsm_actions.dart';
 import 'hosts_actions.dart';
 import 'input_audio_actions.dart';
+import 'js_console_actions.dart';
 import 'library_actions.dart';
 import 'motto_card_status.dart';
 import 'motto_service.dart';
@@ -160,6 +161,11 @@ final class PluginUiActionRegistry implements PluginHostActionRegistry {
         SqliteRowUpdateHandler(),
         SqliteRowDeleteHandler(),
         SqliteExecHandler(),
+        JsConsoleLoadHandler(),
+        JsConsoleSubmitHandler(),
+        JsConsoleClearHandler(),
+        JsConsoleResetHandler(),
+        JsConsoleRecallHandler(),
         ...serverManagerActionHandlers(),
         ...gsmActionHandlers(),
         ...vaultActionHandlers(),

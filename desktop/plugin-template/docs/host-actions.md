@@ -46,6 +46,16 @@
 | `system_info.load` | 读取系统信息刷新间隔。 | — | `form.intervalSeconds`：刷新间隔（秒） | — | — |
 | `system_info.save` | 保存系统信息刷新间隔（1~60 秒）。 | `intervalSeconds` | `toast`：“已保存”<br>`close`：保存后关闭 | — | — |
 
+## js_console
+
+| 动作 | 说明 | 参数 | 返回 | 权限 | 限制 |
+| --- | --- | --- | --- | --- | --- |
+| `js_console.load` | 读取 JS 控制台当前会话输出与历史命令。 | — | `state.lines`：输出行（最近 300 行，含 text / tone）<br>`state.history`：历史命令（最近 50 条，最新在前）<br>`state.statusText`：当前会话状态提示<br>`state.continuation`：是否处于续行输入<br>`state.prompt`：当前提示符 > 或 ...<br>`form.input`：输入框内容 | — | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `js_console.submit` | 提交一行（或多行）JavaScript；括号/引号未闭合时进入续行。 | `input` | `state.lines`：执行后的输出行<br>`state.history`：更新后的历史命令<br>`state.continuation`：是否进入续行输入<br>`form.input`：清空输入框 | — | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `js_console.clear` | 清空 JS 控制台输出（保留运行时与历史命令）。 | — | `state.lines`：空列表<br>`state.lineCount`：0 | — | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `js_console.reset` | 销毁当前 QuickJS 运行时并重建会话，变量和函数丢失。 | — | `state.lines`：包含「会话已重置」提示的输出行<br>`state.continuation`：是否处于续行输入 | — | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `js_console.recall` | 把一条历史命令回填到输入框。 | `text` | `form.input`：回填后的输入内容 | — | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+
 ## qr
 
 | 动作 | 说明 | 参数 | 返回 | 权限 | 限制 |

@@ -1,10 +1,9 @@
 import '../models/quick_tool.dart';
-import 'plugins/plugin_catalog_service.dart';
 import 'quick_tool_registry.dart';
 
 /// 内置快捷入口的稳定 id。用户启用态按这个 id 持久化，改名等于丢配置。
 const String openFileQuickToolId = 'builtin_open_file';
-const String consoleQuickToolId = 'builtin_js_console';
+const String jsConsoleQuickToolId = 'builtin_js_console';
 const String opencodeCleanerQuickToolId = 'builtin_opencode_cleaner';
 const String qrCodeQuickToolId = 'builtin_qr_code';
 const String musicPlayerQuickToolId = 'builtin_music_player';
@@ -13,16 +12,22 @@ const String bookmarksQuickToolId = 'builtin_web_bookmarks';
 const String dualScreenQuickToolId = 'builtin_dual_screen';
 const String filesQuickToolId = 'builtin_files_browser';
 
-/// 二维码已迁为随包分发的插件包；入口随安装态出现/消失。
+/// JS 控制台为官方插件包；入口随账号插件清单与本机安装态显隐/置灰。
+const String jsConsoleQuickToolPluginId = 'com.dobuilder.js_console';
+
+/// OpenCode 额度为官方插件包；入口随账号插件清单与本机安装态显隐/置灰。
+const String opencodePluginId = 'com.dobuilder.opencode';
+
+/// 二维码已迁为随包分发的插件包；入口随账号插件清单与本机安装态出现/置灰。
 const String qrCodeQuickToolPluginId = 'com.dobuilder.qr_code';
 
-/// 网址收藏已迁为随包分发的插件包；入口随安装态出现/消失。
+/// 网址收藏已迁为随包分发的插件包；入口随账号插件清单与本机安装态出现/置灰。
 const String bookmarksQuickToolPluginId = 'com.dobuilder.web_bookmarks';
 
-/// 音乐键盘已迁为官方插件包；入口随安装态出现/消失。
+/// 音乐键盘已迁为官方插件包；入口随账号插件清单与本机安装态出现/置灰。
 const String keyboardMusicQuickToolPluginId = 'com.dobuilder.keyboard_music';
 
-/// 音乐已彻底插件化：快捷入口随 `com.dobuilder.music` 安装态出现/消失。
+/// 音乐已彻底插件化：快捷入口随 `com.dobuilder.music` 安装态出现/置灰。
 const String musicPluginQuickToolPluginId = 'com.dobuilder.music';
 
 const QuickTool openFileQuickTool = QuickTool(
@@ -33,12 +38,13 @@ const QuickTool openFileQuickTool = QuickTool(
   builtIn: true,
 );
 
-const QuickTool consoleQuickTool = QuickTool(
-  id: consoleQuickToolId,
+const QuickTool jsConsoleQuickTool = QuickTool(
+  id: jsConsoleQuickToolId,
   iconKey: 'terminal',
   label: 'JS 控制台',
-  kind: QuickToolKind.console,
+  kind: QuickToolKind.plugin,
   builtIn: true,
+  pluginId: jsConsoleQuickToolPluginId,
 );
 
 const QuickTool opencodeCleanerQuickTool = QuickTool(
@@ -47,6 +53,7 @@ const QuickTool opencodeCleanerQuickTool = QuickTool(
   label: 'OpenCode 额度',
   kind: QuickToolKind.opencodeCleaner,
   builtIn: true,
+  pluginId: opencodePluginId,
 );
 
 /// 翻倍入口固定在快捷栏第一个独立分组，不可编辑/移除。
@@ -111,36 +118,12 @@ const QuickTool bookmarksQuickTool = QuickTool(
 /// 随程序发布的内置入口；用户可在「管理快捷入口」里打开或关闭。
 final List<QuickToolProvider> kBuiltInQuickToolProviders = <QuickToolProvider>[
   const QuickToolProvider(tool: openFileQuickTool),
-  const QuickToolProvider(tool: consoleQuickTool),
+  const QuickToolProvider(tool: jsConsoleQuickTool),
   const QuickToolProvider(tool: dualScreenQuickTool),
   const QuickToolProvider(tool: filesQuickTool),
   const QuickToolProvider(tool: opencodeCleanerQuickTool),
-  QuickToolProvider(tool: qrCodeQuickTool, isAvailable: _isQrCodeAvailable),
-  QuickToolProvider(
-    tool: musicPlayerQuickTool,
-    isAvailable: _isMusicPluginAvailable,
-  ),
-  QuickToolProvider(
-    tool: keyboardMusicQuickTool,
-    isAvailable: _isKeyboardMusicAvailable,
-  ),
-  QuickToolProvider(
-    tool: bookmarksQuickTool,
-    isAvailable: _isBookmarksAvailable,
-  ),
+  const QuickToolProvider(tool: qrCodeQuickTool),
+  const QuickToolProvider(tool: musicPlayerQuickTool),
+  const QuickToolProvider(tool: keyboardMusicQuickTool),
+  const QuickToolProvider(tool: bookmarksQuickTool),
 ];
-
-bool _isPluginAvailable(String pluginId) {
-  final entry = PluginCatalogService.instance.entryFor(pluginId);
-  return entry != null && entry.usable;
-}
-
-bool _isQrCodeAvailable() => _isPluginAvailable(qrCodeQuickToolPluginId);
-
-bool _isMusicPluginAvailable() =>
-    _isPluginAvailable(musicPluginQuickToolPluginId);
-
-bool _isKeyboardMusicAvailable() =>
-    _isPluginAvailable(keyboardMusicQuickToolPluginId);
-
-bool _isBookmarksAvailable() => _isPluginAvailable(bookmarksQuickToolPluginId);

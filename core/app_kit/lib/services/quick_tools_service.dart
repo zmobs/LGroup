@@ -11,6 +11,8 @@ import '../models/quick_tool.dart';
 import 'package:lgroup_task_core/lgroup_task_core.dart';
 
 import '../models/task_record.dart';
+import 'plugins/plugin_account_inventory.dart';
+import 'plugins/plugin_catalog_service.dart';
 import 'quick_tool_providers.dart';
 import 'quick_tool_registry.dart';
 import 'script_runner.dart';
@@ -34,7 +36,9 @@ class QuickToolsService extends ChangeNotifier {
   static final QuickToolsService instance = QuickToolsService();
 
   static const String openFileToolId = openFileQuickToolId;
-  static const String consoleToolId = consoleQuickToolId;
+  static const String jsConsoleToolId = jsConsoleQuickToolId;
+  static const String consoleToolId = jsConsoleQuickToolId;
+  static const String jsConsolePluginId = jsConsoleQuickToolPluginId;
   static const String dualScreenToolId = dualScreenQuickToolId;
   static const String filesToolId = filesQuickToolId;
   static const String opencodeCleanerToolId = opencodeCleanerQuickToolId;
@@ -76,14 +80,21 @@ class QuickToolsService extends ChangeNotifier {
   bool get loaded => _loaded;
 
   /// 固定入口（[QuickTool.pinned]）恒排在最前，其后是其它已启用的内置入口与脚本。
+  ///
+  /// 插件类入口跟随账号插件清单：账号已启用但本机未安装、本机停用或不兼容时
+  /// 仍然保留在栏里，但 `available` 为 false 并带上原因（界面置灰不可点）。
   List<QuickTool> get tools {
     final pinned = <QuickTool>[];
     final regular = <QuickTool>[];
     for (final provider in QuickToolRegistry.instance.providers) {
-      if (!provider.available) {
+      final availability = _resolveAvailability(provider);
+      if (!availability.listed) {
         continue;
       }
-      final tool = provider.tool;
+      final tool = provider.tool.copyWith(
+        available: availability.available,
+        unavailableReason: availability.reason,
+      );
       if (tool.pinned) {
         pinned.add(tool);
         continue;
@@ -93,6 +104,51 @@ class QuickToolsService extends ChangeNotifier {
       }
     }
     return [...pinned, ...regular, ..._customTools];
+  }
+
+  /// 解析一个入口是否出现在快捷栏以及当前是否可用。
+  ///
+  /// - 非插件入口：沿用 provider 的 `available`（不可用直接不列出）。
+  /// - 插件入口：本机安装态与账号插件清单共同决定；本机已装可用=正常，
+  ///   账号已启用但本机未安装 / 本机停用 / 不兼容=列出但置灰，两边都没有则不列出。
+  _QuickToolAvailability _resolveAvailability(QuickToolProvider provider) {
+    final tool = provider.tool;
+    final pluginId = tool.pluginId;
+    if (pluginId == null || pluginId.isEmpty) {
+      return provider.available
+          ? const _QuickToolAvailability.listed()
+          : const _QuickToolAvailability.hidden();
+    }
+    final local = PluginCatalogService.instance.entryFor(pluginId);
+    final cloud = PluginAccountInventory.instance.pluginFor(pluginId);
+    if (cloud != null) {
+      if (!cloud.enabled) {
+        if (local == null) {
+          return const _QuickToolAvailability.hidden();
+        }
+        return const _QuickToolAvailability.disabled('账号已停用该插件');
+      }
+      if (local == null) {
+        return const _QuickToolAvailability.disabled('本机未安装，请在插件市场安装后使用');
+      }
+      if (!local.usable) {
+        final reason = local.disabledReason.trim();
+        return _QuickToolAvailability.disabled(
+          reason.isEmpty ? '插件当前不可用' : reason,
+        );
+      }
+      return const _QuickToolAvailability.listed();
+    }
+    if (local == null) {
+      return const _QuickToolAvailability.hidden();
+    }
+    if (!local.usable) {
+      final reason = local.disabledReason.trim();
+      return _QuickToolAvailability.disabled(
+        reason.isEmpty ? '插件当前不可用' : reason,
+      );
+    }
+    return const _QuickToolAvailability.listed();
   }
 
   /// 已启用、但当前不可用（如二维码插件未安装）的 provider 也返回 false。
@@ -115,9 +171,11 @@ class QuickToolsService extends ChangeNotifier {
       QuickToolRegistry.instance.byId(id)?.tool.pinned ?? false;
 
   /// 还没加入顶部、但可以添加的内置入口；固定入口不进候选列表。
+  ///
+  /// 账号已启用但本机未安装的插件入口也算候选：加进来后先置灰，装好即亮。
   List<QuickToolProvider> get availableProviders => [
     for (final provider in QuickToolRegistry.instance.providers)
-      if (provider.available &&
+      if (_resolveAvailability(provider).listed &&
           !provider.tool.pinned &&
           !isBuiltInEnabled(provider.tool.id))
         provider,
@@ -455,4 +513,24 @@ class QuickToolsService extends ChangeNotifier {
       _customTools.map((tool) => tool.toJson()).toList(),
     );
   }
+}
+
+final class _QuickToolAvailability {
+  const _QuickToolAvailability.listed()
+    : listed = true,
+      available = true,
+      reason = '';
+
+  const _QuickToolAvailability.disabled(this.reason)
+    : listed = true,
+      available = false;
+
+  const _QuickToolAvailability.hidden()
+    : listed = false,
+      available = false,
+      reason = '';
+
+  final bool listed;
+  final bool available;
+  final String reason;
 }

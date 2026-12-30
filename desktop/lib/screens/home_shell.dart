@@ -40,7 +40,6 @@ import 'package:lgroup_app_kit/services/chat/chat_settings_service.dart';
 import 'package:lgroup_app_kit/services/chat/chat_usage_service.dart';
 import 'package:lgroup_app_kit/services/hub/hub_chat_controller.dart';
 import 'package:lgroup_app_kit/services/network/network_channel_supervisor.dart';
-import 'package:lgroup_app_kit/services/js_console/js_console_service.dart';
 import 'package:lgroup_app_kit/services/file_open_registry.dart';
 import 'package:lgroup_app_kit/data/library_media_types.dart';
 import 'package:lgroup_app_kit/models/library_item.dart';
@@ -60,6 +59,7 @@ import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
 import 'package:lgroup_app_kit/services/plugins/keyboard_music_service.dart';
 import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:lgroup_app_kit/services/plugins/opencode_quota_service.dart';
+import 'package:lgroup_app_kit/services/plugins/plugin_account_inventory.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_catalog_service.dart';
 
 import '../composition/plugin_registry.dart';
@@ -76,7 +76,6 @@ import 'package:lgroup_app_kit/widgets/diary_side_panel.dart';
 import 'package:lgroup_app_kit/widgets/dual_pane_frame.dart';
 import 'package:lgroup_app_kit/widgets/file_viewer_panel.dart';
 import 'package:lgroup_app_kit/widgets/home_status_lights.dart';
-import 'package:lgroup_app_kit/widgets/js_console_panel.dart';
 import 'package:lgroup_app_kit/widgets/locked_section_panel.dart';
 import 'package:lgroup_app_kit/widgets/project_drop_overlay.dart';
 import 'package:lgroup_app_kit/widgets/quick_tool_log_dialog.dart';
@@ -159,7 +158,10 @@ class _HomeShellState extends State<HomeShell> {
   late final Listenable _quickToolsListenable = Listenable.merge(<Listenable>[
     _quickTools,
     PluginCatalogService.instance,
+    PluginAccountInventory.instance,
   ]);
+  Timer? _pluginInventoryRefreshTimer;
+  String _pluginInventoryRefreshKey = '';
   final DashboardService _dashboard = DashboardService.instance;
 
   /// 从顶部面板跳到数据大盘时要定位的面板 id；定位完成后清空。
@@ -169,7 +171,6 @@ class _HomeShellState extends State<HomeShell> {
   int _reminderCenterTab = 0;
 
   final ToolsPageController _toolsController = ToolsPageController();
-  final JsConsoleService _jsConsole = JsConsoleService();
 
   /// 顶部状态灯用：云端 Worker 连通性探测。与设置页各持一个实例，只发起
   /// /health 请求、无持久副作用；数据目录切换时随 State 一起重建。
@@ -262,6 +263,7 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   void _handleAccountConnectionChanged() {
+    _refreshPluginInventoryIfNeeded();
     _syncAccountChatConnection();
     if (!mounted || _signedIn) {
       return;
@@ -350,6 +352,54 @@ class _HomeShellState extends State<HomeShell> {
     unawaited(chat.connect());
   }
 
+  /// 账号登录且终端凭据就绪后刷新账号插件清单；顶部快捷入口据此跟随账号。
+  ///
+  /// `force` 为 true 时跳过 30 秒 TTL（插件安装/停用/卸载后立即回读新清单）。
+  void _refreshPluginInventoryIfNeeded({bool force = false}) {
+    final account = _account;
+    if (account == null || !account.signedIn || account.terminal == null) {
+      _pluginInventoryRefreshKey = '';
+      return;
+    }
+    final terminal = account.terminal!;
+    final key =
+        '${account.user?.id ?? ''}|${terminal.terminalId}|${terminal.serverUrl}';
+    if (!force && key == _pluginInventoryRefreshKey) {
+      return;
+    }
+    _pluginInventoryRefreshKey = key;
+    unawaited(() async {
+      try {
+        if (force) {
+          await account.data.refreshInventory();
+        } else {
+          await account.data.loadInventory(refresh: true);
+        }
+      } catch (error, stackTrace) {
+        AppLogger.instance.warn(
+          'PluginInventory',
+          '刷新账号插件清单失败',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
+    }());
+  }
+
+  /// 本机插件目录变化后稍等片刻再刷新账号清单：插件管理器/市场先本地落盘
+  /// 再异步把状态写回账号，等写回后再回读才不会读到旧状态。
+  void _handlePluginCatalogChanged() {
+    if (!mounted) {
+      return;
+    }
+    _pluginInventoryRefreshTimer?.cancel();
+    _pluginInventoryRefreshTimer = Timer(const Duration(milliseconds: 800), () {
+      if (mounted) {
+        _refreshPluginInventoryIfNeeded(force: true);
+      }
+    });
+  }
+
   /// 日记页共用的元数据库连接。有提醒服务时复用它的连接，避免同一个库被
   /// 打开两次；否则由本页负责关闭。
   late final DiaryMetaDatabase _diaryMetaDatabase =
@@ -364,6 +414,7 @@ class _HomeShellState extends State<HomeShell> {
     _unregisterFlush = UnsavedChangesGuard.register(_flushUnsavedEditors);
     _quickTools.onRunFinalized = _handleRunFinalized;
     _workspace.addListener(_handleWorkspaceChanged);
+    PluginCatalogService.instance.addListener(_handlePluginCatalogChanged);
     SingleInstanceService.instance.setOpenFilesHandler(_handleExternalOpen);
     TrayService.instance.onOpenAttention = _openAttentionCenter;
     unawaited(_quickTools.load());
@@ -573,6 +624,7 @@ class _HomeShellState extends State<HomeShell> {
       account?.addListener(_handleAccountConnectionChanged);
     }
     _syncAccountChatConnection();
+    _refreshPluginInventoryIfNeeded();
     // 聊天连接下发的设备能力/群列表快照统一写进账号数据读模型。
     account?.attachChat(_chatService);
     // 顶部状态灯只读指标：会话级来源随聊天/账号控制器重绑。
@@ -609,6 +661,9 @@ class _HomeShellState extends State<HomeShell> {
     _unregisterFlush();
     _pluginsWatch?.stop();
     _pluginsWatch = null;
+    _pluginInventoryRefreshTimer?.cancel();
+    _pluginInventoryRefreshTimer = null;
+    PluginCatalogService.instance.removeListener(_handlePluginCatalogChanged);
     chatConfigRevision.removeListener(_handleChatConfigChanged);
     _quickTools.onRunFinalized = null;
     _workspace.removeListener(_handleWorkspaceChanged);
@@ -630,7 +685,6 @@ class _HomeShellState extends State<HomeShell> {
       unawaited(_diaryMetaDatabase.close());
     }
     _diaryCalendar.dispose();
-    _jsConsole.dispose();
     _accountListener?.removeListener(_handleAccountConnectionChanged);
     _accountListener?.attachChat(null);
     _accountListener = null;
@@ -1100,7 +1154,6 @@ class _HomeShellState extends State<HomeShell> {
   String _rightItemTitle(PaneItem item) => switch (item) {
     SectionPaneItem(:final sectionId) => navSectionFor(sectionId).title,
     DiaryCalendarPaneItem() => '日记日历',
-    JsConsolePaneItem() => 'JS 控制台',
   };
 
   /// 右栏：单槽内容区，可拖入分区覆盖当前内容。空态给拖拽提示与兜底按钮。
@@ -1131,7 +1184,6 @@ class _HomeShellState extends State<HomeShell> {
     return switch (item) {
       SectionPaneItem(:final sectionId) => _buildDualPinnedPane(sectionId),
       DiaryCalendarPaneItem() => _buildDiaryCalendarPane(),
-      JsConsolePaneItem() => _buildJsConsolePane(),
     };
   }
 
@@ -1361,20 +1413,6 @@ class _HomeShellState extends State<HomeShell> {
             ),
           );
         },
-      ),
-    );
-  }
-
-  /// 右栏 JS 控制台：接管原底部 dock 的能力，关闭即清空右栏内容。
-  Widget _buildJsConsolePane() {
-    return _buildRightPaneShell(
-      icon: Icons.terminal_rounded,
-      title: 'JS 控制台',
-      closeTooltip: '关闭',
-      child: JsConsolePanel(
-        service: _jsConsole,
-        onClose: _closeRightPane,
-        showHeader: false,
       ),
     );
   }
@@ -1863,11 +1901,18 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   Future<void> _dispatchQuickTool(QuickTool tool) async {
+    if (!tool.available) {
+      final reason = tool.unavailableReason.trim();
+      _showMessage(
+        reason.isEmpty
+            ? '快捷入口「${tool.label}」当前不可用'
+            : '快捷入口「${tool.label}」当前不可用：$reason',
+      );
+      return;
+    }
     switch (tool.kind) {
       case QuickToolKind.openFile:
         await _openExternalFile();
-      case QuickToolKind.console:
-        _openConsoleInRightPane();
       case QuickToolKind.script:
         await _runScriptTool(tool);
       case QuickToolKind.opencodeCleaner:
@@ -1890,15 +1935,6 @@ class _HomeShellState extends State<HomeShell> {
       return;
     }
     await _selectSection(section);
-  }
-
-  /// 打开 JS 控制台：写入右栏单槽（后开覆盖），复用常驻的 [_jsConsole]。
-  void _openConsoleInRightPane() {
-    if (_rightItem is JsConsolePaneItem && _dualPaneShown) {
-      return;
-    }
-    setState(() => _pane.enableDual(const JsConsolePaneItem()));
-    unawaited(_jsConsole.loadHistory());
   }
 
   /// 快捷入口「双屏」：默认开启，点击切换退出/重新开启。

@@ -131,6 +131,52 @@ void main() {
     );
   });
 
+  testWidgets('不可用的快捷入口置灰、不可点击并提示原因', (tester) async {
+    var taps = 0;
+    const disabled = QuickTool(
+      id: 'builtin_js_console',
+      iconKey: 'terminal',
+      label: 'JS 控制台',
+      kind: QuickToolKind.plugin,
+      builtIn: true,
+      pluginId: 'com.dobuilder.js_console',
+      available: false,
+      unavailableReason: '本机未安装，请在插件市场安装后使用',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: QuickToolsBar(
+            tools: const <QuickTool>[disabled],
+            runningCount: 0,
+            onToolTap: (_) => taps++,
+            onOpenRuns: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final tooltip = find.byTooltip('JS 控制台（不可用：本机未安装，请在插件市场安装后使用）');
+    expect(tooltip, findsOneWidget);
+    final semantics = tester.widget<Semantics>(
+      find.byKey(const ValueKey('quick-tool-semantics-builtin_js_console')),
+    );
+    expect(semantics.properties.enabled, isFalse);
+    expect(
+      tester
+          .widget<Opacity>(
+            find.descendant(of: tooltip, matching: find.byType(Opacity)).first,
+          )
+          .opacity,
+      lessThan(1),
+    );
+
+    await tester.tap(tooltip);
+    await tester.pump();
+    expect(taps, 0);
+  });
+
   testWidgets('指向当前分区的快捷入口高亮为选中态', (tester) async {
     const sectionTool = QuickTool(
       id: 'builtin_files_browser',

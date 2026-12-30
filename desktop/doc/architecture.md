@@ -202,7 +202,7 @@ diary/YYYY-MM-DD/
 
 **双屏**：快捷入口内置「双屏」（`QuickToolKind.dualScreen`，`services/quick_tool_providers.dart`）开启左右分栏。默认落右屏的分区必须在 `NavSection` 声明 `supportsCompactPane`（右屏恒为 compact 窄栏；契约见 `doc/ui-conventions.md` §1.4）；任意右栏固定分区都可经页头「移到左屏」换到主屏。`core/app_kit/lib/widgets/dual_pane_frame.dart` 只负责分栏与可拖分隔条，且**始终**在 `HomeShell` 主内容树里（单屏时 `right == null`），保证开关双屏不重建左栏 `IndexedStack`。左栏照旧按 `_selectedIndex` 渲染；右栏固定 `_pinnedSection`，被固定的分区在左栏换成 `SizedBox.shrink()` 占位，保证同一分区只挂载一份。固定/取消固定/退出双屏、访问门禁（`_ensureSectionAccess`）与插件键盘运行时收尾（`_stopHiddenPluginRuntime`）都在 `screens/home_shell.dart`；侧栏通过 `AppSidebar.pinnedId` 置灰固定项、`draggableSections` 暴露拖拽源。双屏状态与固定分区不持久化。
 
-**右栏宽度**：右栏是固定基准窄栏（默认 420，可拖 360–460，窗口缩放时宽度不变），始终落在 `compact` / `viewportClass == xs`；比 1100px 窄时右栏被动隐藏并保留内容。右栏内置面板（日历、JS 控制台）保留右栏标题栏；固定分区页不套右栏标题栏，由页面自身页头承载，宿主经 `PaneShellScope`（`core/app_kit/lib/widgets/pane_chrome.dart`）注入「移到左屏 / 取消固定 / 退出双屏」，避免双页头。分栏角色（`main` / `side` / `single`）由 `PaneViewport.paneRole` 下发并写入插件 `env.pane`。
+**右栏宽度**：右栏是固定基准窄栏（默认 420，可拖 360–460，窗口缩放时宽度不变），始终落在 `compact` / `viewportClass == xs`；比 1100px 窄时右栏被动隐藏并保留内容。右栏内置面板（日历）保留右栏标题栏；固定分区页不套右栏标题栏，由页面自身页头承载，宿主经 `PaneShellScope`（`core/app_kit/lib/widgets/pane_chrome.dart`）注入「移到左屏 / 取消固定 / 退出双屏」，避免双页头。分栏角色（`main` / `side` / `single`）由 `PaneViewport.paneRole` 下发并写入插件 `env.pane`。
 
 ## 工程能力
 
@@ -309,9 +309,9 @@ C 盘清理已迁出为声明式插件包 `../lg-plugin/com.dobuilder.cleaner/`�
 
 `services/backup/backup_service.dart` 是备份域的编排入口。配置/状态、加密、传输、回收站和快照已分别拆到 `backup_config_store.dart`、`backup_cipher.dart`、`backup_transport.dart`、`backup_trash.dart` 和 `backup_snapshot.dart`；`BackupService` 仍负责位置管理、待同步扫描、同步编排、容量查询和回收站 UI 状态。同步过程会往任务中心写一条带实时进度的记录，任务页能看到每个备份位置的完成数和错误原因。百度网盘容量通过 `BaiduDriveClient.fetchQuota()` 调用官方 `GET /api/quota`（复用现有 token 自动刷新，无需新凭据），由 `BackupService.refreshQuota()` 缓存并通知界面；备份页的百度卡片展示总容量/已用/剩余、占比条与到期提醒，失败可点刷新重试。容量查询与上传、回收站共用同一个 HTTP client，并发调用共享同一次请求。进一步拆分、大文件流式备份等优化项见 [optimization-backlog.md](./optimization-backlog.md)。
 
-## JS 控制台（底部抽屉）
+## JS 控制台（官方插件）
 
-应用内没有内置 shell 终端；底部抽屉是 QuickJS 命令行，实现见「快捷入口」一节。`widgets/terminal_dock.dart` 负责抽屉与拖拽调高，`services/js_console/` 持有常驻 runtime，`widgets/js_console_panel.dart` 是终端式 UI。
+应用内没有内置 shell 终端；QuickJS 命令行已改为官方声明式插件 `../lg-plugin/com.dobuilder.js_console/`（`manifest.json` + `ui.json`），不再占顶部内建快捷入口。运行时仍在宿主：`services/js_console/js_console_service.dart` 持有按数据目录缓存的常驻 QuickJS runtime（`flutter_qjs_next`），负责表达式判定、括号未闭合时续行、历史记录与输出缓冲；`services/plugins/js_console_actions.dart` 暴露 `js_console.load / submit / clear / reset / recall`（仅 `com.dobuilder` 官方插件可调用），把输出行、历史命令与状态映射为插件页 `state`，承接输入框 `form.input` 与按钮动作。每行执行有 3 秒中断和 64 MiB 堆上限，避免死循环冻住界面；历史命令仍存在 `config.json` 的 `consoleHistory`。
 
 ## 终端聊天室
 
@@ -436,7 +436,8 @@ DeepSeek 时段插件已迁为官方随包分发的插件包 `../lg-plugin/com.d
 顶部快捷入口由 `services/quick_tools_service.dart` 统一注册：
 
 - “打开文件”是内置入口，`QuickTool.builtIn` 为 true，管理界面不可编辑或删除。
-- “JS 控制台”同样是内置入口，点开后是底部抽屉式的 JS 命令行：`services/js_console/js_console_service.dart` 持有常驻的 QuickJS runtime（`flutter_qjs_next`），负责表达式判定、括号未闭合时续行、历史记录与输出缓冲；`services/js_console/js_console_prelude.dart` 注入 `__inspect`、`__isExpression` 和 `console.*` 转发；`widgets/js_console_panel.dart` 是终端式 UI，`screens/home_shell.dart` 只负责开关和高度。每行执行有 3 秒中断和 64 MiB 堆上限，避免死循环冻住界面；历史命令存放在 `config.json` 的 `consoleHistory`。
+- “JS 控制台”已迁为官方插件入口（`kind: plugin`，`pluginId: com.dobuilder.js_console`），在插件页里以声明式界面渲染输出、输入框、执行/清屏/重置按钮与历史命令回填；见上一节「JS 控制台（官方插件）」。
+- 插件类快捷入口（JS 控制台／OpenCode 额度／二维码／音乐／音乐键盘／网址收藏）跟随账号插件清单与本机安装态：账号已启用但本机未安装、本机停用、不兼容或缺少前置组件时仍保留入口但置灰不可点（悬停给出原因），两边都没有时不显示；账号清单来自 `AccountDataStore.inventory`，经 `services/plugins/plugin_account_inventory.dart` 同步给 `QuickToolsService`，首页在登录且终端凭据就绪后刷新并监听插件目录变化。
 - 脚本入口保存在 `config.json` 的 `quickTools` 中，记录图标 key、文案、脚本路径、参数、工作目录、是否后台运行，以及可选的产物通配符 `artifactPattern`。
 - 打包这类脚本每次输出到带时间戳的新目录，写死路径隔天就失效，所以 `artifactPattern` 允许写通配符（`*` 同层、`**` 递归），例如 `dist\debug\admin\*\geo_client_admin.exe`；`core/artifact_resolver.dart` 在脚本成功后取最新的那个文件，挂到任务记录上。
 - “任务”页对带产物的记录显示“打开最新”按钮：`ShellService.openPath` 对 exe 直接启动、对目录交给资源管理器、其他文件交给系统默认程序；产物被删除或换包后按钮自动隐藏。

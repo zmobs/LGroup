@@ -381,6 +381,62 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     returns: <String, String>{'toast': '“已保存”', 'close': '保存后关闭'},
   ),
 
+  // ---------------------------------------------------------- js_console
+  _spec(
+    'js_console.load',
+    group: 'js_console',
+    summary: '读取 JS 控制台当前会话输出与历史命令。',
+    returns: <String, String>{
+      'state.lines': '输出行（最近 300 行，含 text / tone）',
+      'state.history': '历史命令（最近 50 条，最新在前）',
+      'state.statusText': '当前会话状态提示',
+      'state.continuation': '是否处于续行输入',
+      'state.prompt': '当前提示符 > 或 ...',
+      'form.input': '输入框内容',
+    },
+    access: kOfficialPluginActionAccess,
+  ),
+  _spec(
+    'js_console.submit',
+    group: 'js_console',
+    summary: '提交一行（或多行）JavaScript；括号/引号未闭合时进入续行。',
+    properties: <String, Object?>{'input': _str('要执行的 JavaScript 文本')},
+    required: const <String>['input'],
+    returns: <String, String>{
+      'state.lines': '执行后的输出行',
+      'state.history': '更新后的历史命令',
+      'state.continuation': '是否进入续行输入',
+      'form.input': '清空输入框',
+    },
+    access: kOfficialPluginActionAccess,
+  ),
+  _spec(
+    'js_console.clear',
+    group: 'js_console',
+    summary: '清空 JS 控制台输出（保留运行时与历史命令）。',
+    returns: <String, String>{'state.lines': '空列表', 'state.lineCount': '0'},
+    access: kOfficialPluginActionAccess,
+  ),
+  _spec(
+    'js_console.reset',
+    group: 'js_console',
+    summary: '销毁当前 QuickJS 运行时并重建会话，变量和函数丢失。',
+    returns: <String, String>{
+      'state.lines': '包含「会话已重置」提示的输出行',
+      'state.continuation': '是否处于续行输入',
+    },
+    access: kOfficialPluginActionAccess,
+  ),
+  _spec(
+    'js_console.recall',
+    group: 'js_console',
+    summary: '把一条历史命令回填到输入框。',
+    properties: <String, Object?>{'text': _str('要回填的命令文本')},
+    required: const <String>['text'],
+    returns: <String, String>{'form.input': '回填后的输入内容'},
+    access: kOfficialPluginActionAccess,
+  ),
+
   // ----------------------------------------------------------------- qr
   _spec(
     'qr.generate',

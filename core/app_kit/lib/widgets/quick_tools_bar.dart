@@ -144,35 +144,45 @@ class _QuickToolButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final enabled = tool.available;
+    final active = enabled && selected;
+    final reason = tool.unavailableReason.trim();
+    final tooltip = !enabled && reason.isNotEmpty
+        ? '${tool.label}（不可用：$reason）'
+        : tool.label;
     return Tooltip(
-      message: tool.label,
+      message: tooltip,
       waitDuration: const Duration(milliseconds: 300),
       child: Semantics(
         key: ValueKey('quick-tool-semantics-${tool.id}'),
-        selected: selected,
-        child: Container(
-          width: 40,
-          height: 40,
-          margin: const EdgeInsets.all(2),
-          decoration: BoxDecoration(
-            border: Border.all(
-              color: selected
-                  ? scheme.primary.withValues(alpha: 0.55)
-                  : scheme.outlineVariant.withValues(alpha: 0.55),
+        selected: active,
+        enabled: enabled,
+        child: Opacity(
+          opacity: enabled ? 1 : 0.4,
+          child: Container(
+            width: 40,
+            height: 40,
+            margin: const EdgeInsets.all(2),
+            decoration: BoxDecoration(
+              border: Border.all(
+                color: active
+                    ? scheme.primary.withValues(alpha: 0.55)
+                    : scheme.outlineVariant.withValues(alpha: 0.55),
+              ),
+              borderRadius: BorderRadius.circular(8),
+              color: active
+                  ? scheme.primary.withValues(alpha: 0.14)
+                  : scheme.surfaceContainerLow,
             ),
-            borderRadius: BorderRadius.circular(8),
-            color: selected
-                ? scheme.primary.withValues(alpha: 0.14)
-                : scheme.surfaceContainerLow,
-          ),
-          child: InkWell(
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(8),
-            child: Center(
-              child: Icon(
-                quickToolIconFor(tool.iconKey),
-                size: 20,
-                color: scheme.primary,
+            child: InkWell(
+              onTap: enabled ? onTap : null,
+              borderRadius: BorderRadius.circular(8),
+              child: Center(
+                child: Icon(
+                  quickToolIconFor(tool.iconKey),
+                  size: 20,
+                  color: enabled ? scheme.primary : scheme.outline,
+                ),
               ),
             ),
           ),

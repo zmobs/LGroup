@@ -43,6 +43,11 @@ export type PluginHostActionId =
   | "network.clear_history"
   | "system_info.load"
   | "system_info.save"
+  | "js_console.load"
+  | "js_console.submit"
+  | "js_console.clear"
+  | "js_console.reset"
+  | "js_console.recall"
   | "qr.generate"
   | "qr.save"
   | "web_bookmarks.load"
@@ -233,6 +238,15 @@ export interface PluginHostActionParams {
   "system_info.load": Record<string, unknown>;
   "system_info.save": {
     intervalSeconds?: number;
+  };
+  "js_console.load": Record<string, unknown>;
+  "js_console.submit": {
+    input: string;
+  };
+  "js_console.clear": Record<string, unknown>;
+  "js_console.reset": Record<string, unknown>;
+  "js_console.recall": {
+    text: string;
   };
   "qr.generate": {
     text?: string;

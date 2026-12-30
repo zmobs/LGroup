@@ -15,6 +15,7 @@ import 'chat_credentials_store.dart';
 import 'device_identity.dart';
 import 'enroll_service.dart';
 import 'pairing_service.dart';
+import '../plugins/plugin_account_inventory.dart';
 import 'terminal_provision_service.dart';
 
 /// 本机终端凭据的准备状态。
@@ -626,6 +627,9 @@ class AccountController extends ChangeNotifier {
   }
 
   void _handleAccountChanged() {
+    PluginAccountInventory.instance.applyInventory(
+      signedIn ? _data.inventory : null,
+    );
     _notify();
   }
 
@@ -633,6 +637,10 @@ class AccountController extends ChangeNotifier {
     if (_data.devicesLoaded && !_data.devicesLoading) {
       _reconcileLocalTerminal();
     }
+    // 顶部快捷入口按账号插件清单显隐/置灰：账号数据里的清单变化时同步过去。
+    PluginAccountInventory.instance.applyInventory(
+      signedIn ? _data.inventory : null,
+    );
     _notify();
   }
 

@@ -456,7 +456,9 @@ class _QuickToolTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final subtitle = tool.pinned
+    final subtitle = !tool.available
+        ? '当前不可用：${tool.unavailableReason.isEmpty ? '插件未安装或已停用' : tool.unavailableReason}'
+        : tool.pinned
         ? '固定入口，不可编辑或移除'
         : tool.builtIn
         ? '内置入口，可关闭'
