@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 
 import '../core/design_tokens.dart';
 
+/// 普通底部 SnackBar 出现时，提醒提示条额外上移的安全距离（高度 + 间隔）。
+const double kSnackBarAvoidanceOffset = 64;
+
 /// 应用内底部浮层提示条的公共外壳。
 ///
 /// 视觉对齐 [SnackBarThemeData] 的 floating 形态：底部居中、圆角、带外边距。
@@ -15,6 +18,7 @@ class AppSnackBarSurface extends StatelessWidget {
     this.borderColor,
     this.onTap,
     this.maxWidth = 720,
+    this.bottomOffset = 0,
   });
 
   final Widget child;
@@ -22,6 +26,9 @@ class AppSnackBarSurface extends StatelessWidget {
   final Color? borderColor;
   final VoidCallback? onTap;
   final double maxWidth;
+
+  /// 底部额外让出的高度；普通 SnackBar 可见时用来上移避让，避免重叠。
+  final double bottomOffset;
 
   @override
   Widget build(BuildContext context) {
@@ -39,11 +46,11 @@ class AppSnackBarSurface extends StatelessWidget {
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: maxWidth),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(
+            padding: EdgeInsets.fromLTRB(
               AppSpacing.xl,
               0,
               AppSpacing.xl,
-              AppSpacing.xl,
+              AppSpacing.xl + bottomOffset,
             ),
             child: Material(
               color: backgroundColor ?? scheme.inverseSurface,

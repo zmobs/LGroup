@@ -45,6 +45,15 @@ void main() {
     expect(find.text('已复制路径'), findsNothing);
   });
 
+  testWidgets('提示显示期间标记可见，关闭后恢复', (tester) async {
+    appSnackBarVisible.value = false;
+    await pumpApp(tester, onShow: (context) => context.showAppMessage('已保存'));
+    expect(appSnackBarVisible.value, isTrue);
+
+    await settleAfterTimeout(tester);
+    expect(appSnackBarVisible.value, isFalse);
+  });
+
   testWidgets('错误提示会自动消失', (tester) async {
     await pumpApp(
       tester,

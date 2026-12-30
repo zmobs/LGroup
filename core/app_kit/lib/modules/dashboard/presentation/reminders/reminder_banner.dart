@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../../../core/app_feedback.dart';
 import '../../../../core/design_tokens.dart';
 import '../../../../core/formatters.dart';
 import '../../../../core/reminder_sources.dart';
@@ -11,7 +12,7 @@ import '../../application/reminder_service.dart';
 
 /// 应用内提醒横幅的自动关闭时长。
 ///
-/// 横幅是全局提示，会压在每个页面顶部，不能一直挂在那里。到点提醒给
+/// 横幅是全局提示，会浮在页面底部，不能一直挂在那里。到点提醒给
 /// 60 秒，够用户看清内容并顺手处理；「每天提前提醒」每天都会来一次，
 /// 给 20 秒就够。自动收起后提醒本身仍然留在首页「提醒」卡片和日记的
 /// 提醒列表里，不会丢。
@@ -44,37 +45,47 @@ class ReminderBanner extends StatelessWidget {
     if (target == null) {
       return const SizedBox.shrink();
     }
-    return ListenableBuilder(
-      listenable: target,
-      builder: (context, _) {
-        final notices = target.notices;
-        return AnimatedSwitcher(
-          duration: const Duration(milliseconds: 180),
-          transitionBuilder: (child, animation) => SizeTransition(
-            sizeFactor: animation,
-            alignment: Alignment.bottomCenter,
-            child: FadeTransition(opacity: animation, child: child),
-          ),
-          child: notices.isEmpty
-              ? const SizedBox(key: ValueKey('diary-reminder-banner-empty'))
-              : _BannerBody(
-                  key: ValueKey(notices.first.id),
-                  notice: notices.first,
-                  extraCount: notices.length - 1,
-                  onOpen: onOpen == null ? null : () => onOpen!(notices.first),
-                  onDone:
-                      notices.first.isSummary ||
-                          notices.first.isAdvance ||
-                          notices.first.reminder.isDone
-                      ? null
-                      : () => unawaited(
-                          target.markDone(notices.first.reminder.id),
-                        ),
-                  onDismiss: () => target.dismissNotice(notices.first.id),
-                  timeout: notices.first.isAdvance
-                      ? BannerAutoDismiss.advance
-                      : BannerAutoDismiss.due,
-                ),
+    return ValueListenableBuilder<bool>(
+      valueListenable: appSnackBarVisible,
+      builder: (context, snackBarVisible, _) {
+        return ListenableBuilder(
+          listenable: target,
+          builder: (context, _) {
+            final notices = target.notices;
+            return AnimatedSwitcher(
+              duration: const Duration(milliseconds: 180),
+              transitionBuilder: (child, animation) => SizeTransition(
+                sizeFactor: animation,
+                alignment: Alignment.bottomCenter,
+                child: FadeTransition(opacity: animation, child: child),
+              ),
+              child: notices.isEmpty
+                  ? const SizedBox(key: ValueKey('diary-reminder-banner-empty'))
+                  : _BannerBody(
+                      key: ValueKey(notices.first.id),
+                      notice: notices.first,
+                      extraCount: notices.length - 1,
+                      bottomOffset: snackBarVisible
+                          ? kSnackBarAvoidanceOffset
+                          : 0,
+                      onOpen: onOpen == null
+                          ? null
+                          : () => onOpen!(notices.first),
+                      onDone:
+                          notices.first.isSummary ||
+                              notices.first.isAdvance ||
+                              notices.first.reminder.isDone
+                          ? null
+                          : () => unawaited(
+                              target.markDone(notices.first.reminder.id),
+                            ),
+                      onDismiss: () => target.dismissNotice(notices.first.id),
+                      timeout: notices.first.isAdvance
+                          ? BannerAutoDismiss.advance
+                          : BannerAutoDismiss.due,
+                    ),
+            );
+          },
         );
       },
     );
@@ -90,10 +101,12 @@ class _BannerBody extends StatefulWidget {
     required this.onDone,
     required this.onDismiss,
     required this.timeout,
+    required this.bottomOffset,
   });
 
   final DiaryReminderNotice notice;
   final int extraCount;
+  final double bottomOffset;
   final VoidCallback? onOpen;
 
   /// 到点 / 通知类横幅上的「完成」；提前提醒与汇总横幅没有这个动作。
@@ -158,6 +171,7 @@ class _BannerBodyState extends State<_BannerBody> {
     return AppSnackBarSurface(
       backgroundColor: background,
       borderColor: accent.withValues(alpha: 0.45),
+      bottomOffset: widget.bottomOffset,
       onTap: widget.onOpen,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 7, 4, 7),

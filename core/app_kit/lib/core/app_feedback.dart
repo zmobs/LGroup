@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'app_logger.dart';
@@ -14,6 +16,28 @@ const Duration kAppMessageDuration = Duration(seconds: 4);
 
 /// 带操作按钮提示的默认停留时间。
 const Duration kAppActionMessageDuration = Duration(seconds: 8);
+
+/// 底部全局 SnackBar 当前是否可见。
+///
+/// 提醒提示条与普通提示共用底部区域：提醒条监听这个值上移避让，避免两条
+/// 消息同屏重叠。
+final ValueNotifier<bool> appSnackBarVisible = ValueNotifier<bool>(false);
+int _snackBarSequence = 0;
+
+void _showTrackedSnackBar(ScaffoldMessengerState messenger, SnackBar snackBar) {
+  final token = ++_snackBarSequence;
+  // 丢掉排队中的旧提示，只保留最新一条。
+  messenger.clearSnackBars();
+  final controller = messenger.showSnackBar(snackBar);
+  appSnackBarVisible.value = true;
+  unawaited(
+    controller.closed.then((_) {
+      if (token == _snackBarSequence) {
+        appSnackBarVisible.value = false;
+      }
+    }),
+  );
+}
 
 /// 应用内轻提示的统一入口。
 ///
@@ -81,16 +105,15 @@ bool showGlobalAppMessage(String message, {Duration? duration}) {
     );
     return false;
   }
-  messenger
-    ..clearSnackBars()
-    ..showSnackBar(
-      SnackBar(
-        content: Text(message),
-        duration: duration ?? kAppMessageDuration,
-        // 与 AppFeedback 的规则一致：带 action 时 Flutter 会默认 persist。
-        persist: false,
-      ),
-    );
+  _showTrackedSnackBar(
+    messenger,
+    SnackBar(
+      content: Text(message),
+      duration: duration ?? kAppMessageDuration,
+      // 与 AppFeedback 的规则一致：带 action 时 Flutter 会默认 persist。
+      persist: false,
+    ),
+  );
   return true;
 }
 
@@ -118,30 +141,28 @@ void _showAppSnackBar({
   }
   final scheme = Theme.of(context).colorScheme;
   final hasAction = actionLabel != null && onAction != null;
-  messenger
-    // 丢掉排队中的旧提示，只保留最新一条。
-    ..clearSnackBars()
-    ..showSnackBar(
-      SnackBar(
-        // SnackBar 本身没有 contentTextStyle，内容文字由 DefaultTextStyle 套出来，
-        // 这里直接给文字指定颜色，避免错误提示和普通提示看起来一样。
-        content: Text(
-          message,
-          style: isError ? TextStyle(color: scheme.onErrorContainer) : null,
-        ),
-        duration: duration,
-        // 关键：带 action 时 Flutter 会把 persist 默认成 true，提示就再也不会自动消失。
-        persist: false,
-        backgroundColor: isError ? scheme.errorContainer : null,
-        showCloseIcon: hasAction,
-        closeIconColor: isError ? scheme.onErrorContainer : null,
-        action: hasAction
-            ? SnackBarAction(
-                label: actionLabel,
-                onPressed: onAction,
-                textColor: isError ? scheme.onErrorContainer : null,
-              )
-            : null,
+  _showTrackedSnackBar(
+    messenger,
+    SnackBar(
+      // SnackBar 本身没有 contentTextStyle，内容文字由 DefaultTextStyle 套出来，
+      // 这里直接给文字指定颜色，避免错误提示和普通提示看起来一样。
+      content: Text(
+        message,
+        style: isError ? TextStyle(color: scheme.onErrorContainer) : null,
       ),
-    );
+      duration: duration,
+      // 关键：带 action 时 Flutter 会把 persist 默认成 true，提示就再也不会自动消失。
+      persist: false,
+      backgroundColor: isError ? scheme.errorContainer : null,
+      showCloseIcon: hasAction,
+      closeIconColor: isError ? scheme.onErrorContainer : null,
+      action: hasAction
+          ? SnackBarAction(
+              label: actionLabel,
+              onPressed: onAction,
+              textColor: isError ? scheme.onErrorContainer : null,
+            )
+          : null,
+    ),
+  );
 }
