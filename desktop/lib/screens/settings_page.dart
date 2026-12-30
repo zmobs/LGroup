@@ -304,7 +304,7 @@ class _SettingsPageState extends State<SettingsPage> {
               child: ColoredBox(
                 color: scheme.surface,
                 child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(36, 32, 36, 40),
+                  padding: AppSpacing.pagePadding,
                   child: Align(
                     alignment: Alignment.topLeft,
                     child: ConstrainedBox(

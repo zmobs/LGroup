@@ -115,12 +115,7 @@ class _TasksPageState extends State<TasksPage> {
         final all = _service.records;
         final plans = _view == _TasksView.plans;
         return Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.page,
-            AppSpacing.xl,
-            AppSpacing.page,
-            AppSpacing.page,
-          ),
+          padding: AppSpacing.pagePadding,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [

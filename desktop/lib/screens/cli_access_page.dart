@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:lgroup_app_kit/core/app_feedback.dart';
 import 'package:lgroup_app_kit/core/app_logger.dart';
+import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/services/chat/account_controller.dart';
 import 'package:lgroup_app_kit/services/vault/vault_cli_keypass_store.dart';
 import 'package:lgroup_app_kit/services/vault/vault_cli_service.dart';
@@ -241,7 +242,7 @@ class _CliAccessPageState extends State<CliAccessPage> {
     final keypasses = _keypassStore.keypasses;
 
     return ListView(
-      padding: const EdgeInsets.all(24),
+      padding: AppSpacing.pagePadding,
       children: <Widget>[
         Row(
           children: <Widget>[

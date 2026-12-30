@@ -384,7 +384,7 @@ class _AgentSettingsPageState extends State<AgentSettingsPage> {
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.all(20),
+        padding: AppSpacing.pagePadding,
         children: <Widget>[
           if (widget.startupWarning != null)
             ValueListenableBuilder<bool>(
