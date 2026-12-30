@@ -46,6 +46,7 @@ import 'package:lgroup_app_kit/services/memory/project_memory_compiler.dart';
 import 'package:lgroup_app_kit/services/projects/project_memory_sync.dart';
 import 'package:lgroup_app_kit/services/shell_service.dart';
 import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
+import 'package:lgroup_app_kit/widgets/app_loading.dart';
 import 'package:lgroup_app_kit/widgets/bot_capability_dialog.dart';
 import 'package:lgroup_app_kit/widgets/bot_write_policy_dialog.dart';
 import 'package:lgroup_app_kit/widgets/launch_target_dialog.dart';
@@ -2282,7 +2283,7 @@ class _ChatPageState extends State<ChatPage> {
                   ),
                   child: switch (_phase) {
                     _CloudPhase.loading => const Center(
-                      child: CircularProgressIndicator(),
+                      child: AppLoadingIndicator(size: AppLoadingSize.md),
                     ),
                     _CloudPhase.provisioning => _PendingState(
                       icon: Icons.key_rounded,
@@ -2290,7 +2291,7 @@ class _ChatPageState extends State<ChatPage> {
                       message: '正在向 Worker 申领本机终端身份并连接。',
                       child: const Padding(
                         padding: EdgeInsets.only(top: AppSpacing.lg),
-                        child: LinearProgressIndicator(),
+                        child: AppLinearProgress(),
                       ),
                     ),
                     _CloudPhase.noCredentials =>
@@ -3513,7 +3514,7 @@ class _ChatPageState extends State<ChatPage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const CircularProgressIndicator(strokeWidth: 2),
+            const AppLoadingIndicator(size: AppLoadingSize.md, strokeWidth: 2),
             const SizedBox(height: AppSpacing.md),
             Text('正在加载消息…', style: AppTextStyles.bodyMuted(scheme)),
           ],
@@ -4022,12 +4023,7 @@ class _UploadProgressRow extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return Row(
       children: [
-        Expanded(
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(999),
-            child: LinearProgressIndicator(value: progress, minHeight: 4),
-          ),
-        ),
+        Expanded(child: AppLinearProgress(value: progress, minHeight: 4)),
         const SizedBox(width: AppSpacing.sm),
         Text(
           '上传中 ${(progress * 100).round()}%',
@@ -4399,11 +4395,7 @@ class _BotConfirmCardState extends State<_BotConfirmCard> {
                           child: const Text('确认执行'),
                         ),
                       ] else if (_submitting)
-                        const SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
+                        const AppLoadingIndicator(strokeWidth: 2),
                     ],
                   ),
                 ],
@@ -4666,14 +4658,7 @@ class _ProgressCard extends StatelessWidget {
                   Row(
                     children: [
                       if (running)
-                        SizedBox(
-                          width: 16,
-                          height: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: tone,
-                          ),
-                        )
+                        AppLoadingIndicator(strokeWidth: 2, color: tone)
                       else
                         Icon(icon, size: 18, color: tone),
                       const SizedBox(width: AppSpacing.xs),
@@ -4922,7 +4907,7 @@ class _MessageBubbleState extends State<_MessageBubble> {
                       height: 24,
                       child: Padding(
                         padding: EdgeInsets.all(4),
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                        child: AppLoadingIndicator(strokeWidth: 2),
                       ),
                     ),
                   )
@@ -5107,9 +5092,7 @@ class _ReadStatusSheet extends StatelessWidget {
                   if (snapshot.connectionState != ConnectionState.done) {
                     return const Padding(
                       padding: EdgeInsets.symmetric(vertical: AppSpacing.md),
-                      child: Center(
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
+                      child: Center(child: AppLoadingIndicator(strokeWidth: 2)),
                     );
                   }
                   final status = snapshot.data;
@@ -5402,11 +5385,9 @@ class _ChatImageContent extends StatelessWidget {
                             width: 160,
                             height: 120,
                             alignment: Alignment.center,
-                            child: SizedBox.square(
-                              dimension: AppSpacing.xl,
-                              child: const CircularProgressIndicator(
-                                strokeWidth: 2,
-                              ),
+                            child: const AppLoadingIndicator(
+                              size: AppLoadingSize.md,
+                              strokeWidth: 2,
                             ),
                           );
                         },
@@ -5721,14 +5702,11 @@ class _ChatAudioContentState extends State<_ChatAudioContent> {
             ],
           ),
           const AppGap.sm(),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(AppRadii.xs),
-            child: LinearProgressIndicator(
-              value: _failed ? 0 : progress,
-              minHeight: 3,
-              backgroundColor: scheme.surfaceContainerHighest,
-              color: scheme.primary,
-            ),
+          AppLinearProgress(
+            value: _failed ? 0 : progress,
+            minHeight: 3,
+            backgroundColor: scheme.surfaceContainerHighest,
+            color: scheme.primary,
           ),
           if (_failed)
             Padding(
@@ -5755,9 +5733,9 @@ class _ChatAudioContentState extends State<_ChatAudioContent> {
           dimension: 40,
           child: Center(
             child: _preparing
-                ? SizedBox.square(
-                    dimension: AppSpacing.xl,
-                    child: const CircularProgressIndicator(strokeWidth: 2),
+                ? const AppLoadingIndicator(
+                    size: AppLoadingSize.md,
+                    strokeWidth: 2,
                   )
                 : Icon(
                     _failed
@@ -6014,11 +5992,7 @@ class _LoadOlderRow extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
       child: Center(
         child: loading
-            ? const SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
+            ? const AppLoadingIndicator(size: AppLoadingSize.md, strokeWidth: 2)
             : TextButton(
                 onPressed: onTap,
                 child: Text('加载更早的消息', style: AppTextStyles.caption(scheme)),

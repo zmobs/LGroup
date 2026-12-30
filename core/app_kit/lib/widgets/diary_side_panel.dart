@@ -2,6 +2,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'app_loading.dart';
+
 import '../core/file_icons.dart';
 import '../core/formatters.dart';
 import '../models/diary_library_reference.dart';
@@ -202,11 +204,7 @@ class DiarySidePanel extends StatelessWidget {
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
             icon: busy
-                ? const SizedBox(
-                    width: 15,
-                    height: 15,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
+                ? const AppLoadingIndicator(strokeWidth: 2)
                 : const Icon(Icons.add_rounded, size: 18),
             visualDensity: VisualDensity.compact,
             padding: EdgeInsets.zero,

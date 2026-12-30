@@ -5,6 +5,8 @@ import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import 'app_loading.dart';
+
 import '../core/app_confirm.dart';
 import '../core/app_feedback.dart';
 import '../core/app_logger.dart';
@@ -659,12 +661,7 @@ class _PluginManagerPanelState extends State<PluginManagerPanel> {
           const SizedBox(width: 8),
           const Text('插件管理'),
           const Spacer(),
-          if (_busy)
-            const SizedBox(
-              width: 16,
-              height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
+          if (_busy) const AppLoadingIndicator(strokeWidth: 2),
         ],
       ),
       content: content,

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'app_loading.dart';
+
 import '../core/design_tokens.dart';
 
 /// 「获取远端更新」进行中的进度弹窗。
@@ -21,13 +23,10 @@ class GitFetchProgressDialog extends StatelessWidget {
       child: AlertDialog(
         title: Row(
           children: [
-            SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.4,
-                color: scheme.primary,
-              ),
+            AppLoadingIndicator(
+              size: AppLoadingSize.md,
+              strokeWidth: 2.4,
+              color: scheme.primary,
             ),
             const SizedBox(width: 10),
             Expanded(

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'app_loading.dart';
+
 import '../core/design_tokens.dart';
 
 /// 账号里存在、但本机还没下载的工程卡片。
@@ -118,11 +120,7 @@ class CloudProjectCard extends StatelessWidget {
             ),
             const SizedBox(width: AppSpacing.sm),
             if (downloading)
-              const SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
+              const AppLoadingIndicator(size: AppLoadingSize.md, strokeWidth: 2)
             else
               FilledButton.tonalIcon(
                 onPressed: canDownload ? onDownload : null,

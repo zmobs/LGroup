@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'app_loading.dart';
+
 import '../core/design_tokens.dart';
 import '../core/file_icons.dart';
 import '../core/formatters.dart';
@@ -139,7 +141,9 @@ class _LibraryItemPickerDialogState extends State<_LibraryItemPickerDialog> {
             const SizedBox(height: AppSpacing.md),
             Expanded(
               child: _loading
-                  ? const Center(child: CircularProgressIndicator())
+                  ? const Center(
+                      child: AppLoadingIndicator(size: AppLoadingSize.md),
+                    )
                   : _error != null
                   ? EmptyState(
                       icon: Icons.error_outline_rounded,

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'app_loading.dart';
+
 import '../core/app_confirm.dart';
 import '../core/app_feedback.dart';
 import '../core/design_tokens.dart';
@@ -240,7 +242,7 @@ class _TypeRulesDialogState extends State<_TypeRulesDialog> {
         width: 620,
         height: 560,
         child: _loading
-            ? const Center(child: CircularProgressIndicator())
+            ? const Center(child: AppLoadingIndicator(size: AppLoadingSize.md))
             : _error != null
             ? Center(child: Text('读取规则失败：$_error'))
             : Column(

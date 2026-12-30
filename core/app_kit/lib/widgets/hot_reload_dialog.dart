@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import 'app_loading.dart';
+
 import '../core/app_logger.dart';
 import '../core/design_tokens.dart';
 import '../services/hot_reload_tool.dart';
@@ -99,12 +101,7 @@ class _HotReloadDialogState extends State<HotReloadDialog> {
           const Icon(Icons.bolt_rounded, size: 22),
           const SizedBox(width: 8),
           Expanded(child: Text(_ready ? '热重载（已连接）' : '热重载（连接中）')),
-          if (_busy)
-            const SizedBox(
-              width: 16,
-              height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
+          if (_busy) const AppLoadingIndicator(strokeWidth: 2),
         ],
       ),
       content: SizedBox(

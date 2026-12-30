@@ -3,6 +3,9 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+
+import 'app_loading.dart';
+
 import 'package:path/path.dart' as p;
 
 import '../core/app_logger.dart';
@@ -222,11 +225,7 @@ class _ImageViewerDialogState extends State<ImageViewerDialog> {
   Widget _buildBody(ColorScheme scheme) {
     if (_loading) {
       return const Center(
-        child: SizedBox(
-          width: 24,
-          height: 24,
-          child: CircularProgressIndicator(strokeWidth: 2.4),
-        ),
+        child: AppLoadingIndicator(size: AppLoadingSize.md, strokeWidth: 2.4),
       );
     }
 

@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+
+import 'app_loading.dart';
+
 import 'package:path/path.dart' as p;
 
 import '../core/app_feedback.dart';
@@ -117,12 +120,7 @@ class _LaunchTargetDialogState extends State<_LaunchTargetDialog> {
                       label: const Text('添加程序'),
                     ),
                     const SizedBox(width: AppSpacing.sm),
-                    if (_busy)
-                      const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
+                    if (_busy) const AppLoadingIndicator(strokeWidth: 2),
                   ],
                 ),
                 if (widget.store.forPlatform().isNotEmpty)

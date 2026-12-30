@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import 'app_loading.dart';
+
 import 'package:flutter/services.dart';
 
 import '../core/app_feedback.dart';
@@ -442,11 +445,7 @@ class _LlmSourceDialogState extends State<LlmSourceDialog> {
                         ? null
                         : () => unawaited(_testConnection()),
                     icon: _testing
-                        ? const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
+                        ? const AppLoadingIndicator(strokeWidth: 2)
                         : const Icon(Icons.network_check_rounded, size: 16),
                     label: const Text('测试连接'),
                   ),
