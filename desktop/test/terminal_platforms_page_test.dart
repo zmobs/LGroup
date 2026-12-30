@@ -10,6 +10,7 @@ import 'package:lgroup_app_kit/services/chat/chat_service.dart';
 import 'package:lgroup_app_kit/services/chat/enroll_service.dart';
 import 'package:lgroup_app_kit/services/chat/lan_direct_status.dart';
 import 'package:lgroup_app_kit/services/chat/pairing_service.dart';
+import 'package:lgroup_app_kit/services/chat/ssh_maintenance_key.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -589,6 +590,8 @@ void main() {
     expect(find.text('本机应用'), findsNothing);
     expect(find.text('WorkBuddy · 已安装'), findsNothing);
     expect(find.text('OpenCode · 未安装'), findsNothing);
+    // 卫星应用页发起任务查询带 5s 超时，推进假时钟让超时定时器落盘。
+    await tester.pump(const Duration(seconds: 6));
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -801,6 +804,8 @@ void main() {
     await tester.tap(find.text('WorkBuddy · DoBuilder'));
     expect(opened, <String>['top_complex']);
 
+    // 卫星应用页发起任务查询带 5s 超时，推进假时钟让超时定时器落盘。
+    await tester.pump(const Duration(seconds: 6));
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -1310,6 +1315,10 @@ void main() {
     // 产物索引里该实现只有 macos/arm64 一个架构时弹窗不再渲染架构选择，
     // 保持默认「自动」：安装命令不带 --arch，由安装机自检后取对应产物。
 
+    // 预先生成 SSH 维护密钥，页面走已有密钥的同步读取分支。
+    await tester.runAsync(
+      () => SshMaintenanceKeyStore.loadOrCreate(dataDirectory),
+    );
     await tester.tap(find.text('保存'));
     for (var i = 0; i < 20; i++) {
       await tester.pump(const Duration(milliseconds: 100));

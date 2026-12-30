@@ -1005,7 +1005,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
       return;
     }
     if (!_deskflowSelectionLoaded) {
-      await _loadDeskflowSelection();
+      _loadDeskflowSelection();
     }
     _refreshing = true;
     if (!quiet) {
@@ -2047,10 +2047,11 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
     '${Platform.pathSeparator}controlled.json',
   );
 
-  Future<void> _loadDeskflowSelection() async {
+  void _loadDeskflowSelection() {
     _deskflowSelectionLoaded = true;
     try {
-      final raw = jsonDecode(await _deskflowSelectionFile.readAsString());
+      // 小体积本地选择文件：同步读一次，避免首帧名额加载被它拖住。
+      final raw = jsonDecode(_deskflowSelectionFile.readAsStringSync());
       if (raw is List) {
         _deskflowControlled
           ..clear()

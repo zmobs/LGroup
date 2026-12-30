@@ -56,8 +56,9 @@ class SshMaintenanceKeyStore {
     final publicFile = _publicFile(dataDirectory);
     final seedFile = _seedFile(dataDirectory);
     try {
-      if (await privateFile.exists() && await publicFile.exists()) {
-        final pub = (await publicFile.readAsString()).trim();
+      // 这两个文件只有几百字节：同步读取，避免已有密钥时还要等异步 IO 往返。
+      if (privateFile.existsSync() && publicFile.existsSync()) {
+        final pub = publicFile.readAsStringSync().trim();
         if (pub.startsWith('ssh-ed25519 ')) {
           return SshMaintenanceKey(
             privateKeyPath: privateFile.path,
@@ -67,8 +68,8 @@ class SshMaintenanceKeyStore {
           );
         }
       }
-      if (await seedFile.exists()) {
-        final decoded = jsonDecode(await seedFile.readAsString());
+      if (seedFile.existsSync()) {
+        final decoded = jsonDecode(seedFile.readAsStringSync());
         if (decoded is Map) {
           final seed = base64.decode('${decoded['seed'] ?? ''}');
           if (seed.length == 32) {
