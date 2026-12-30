@@ -1,6 +1,7 @@
 # UI / 文案 / 交互一致性审查（待办清单）
 
 > 状态：审查完成 · **C0–C3 全部落地 + UI 规范门禁上线 + P2 已清五项（P2-1/2/3/4/5，2026-12-03）** · 剩 P2-6 / P2-8 两项（P2-7 经拍板不计为问题）
+> 2026-12-30 交互规范复审与收口进度见 **§12–§13**（最新移交进度以 §13 为准）。
 > 基线：`main@80b2545`（审查时点「自动化任务」功能还是他人未提交改动，现已由
 > `4132da0` / `365f184` / `bb5224a` 提交入库）
 > 更新时间：2026-12-16（失真状态复核；上次实质更新 2026-12-03）
@@ -909,3 +910,91 @@ flutter test test/ui_conventions_gate_test.dart   # 门禁用例，期望全过
   - 底部消息双链仍各自排队（已做避让不重叠，但还未合并成同一个全局消息队列/宿主）。
   - 42 个 screen 仅 16 个使用 `AppSpacing.pagePadding`；
     仍有大量 AlertDialog/自定义 Dialog 未迁移到统一表单/弹窗壳（本轮先迁移 7 个表单弹窗）。
+
+## 13. 并行改造交接（2026-12-30，续作必读）
+
+> 本文件是后续并行会话的唯一进度真源；新会话先读 §12–§13 再动手。
+> 当前分支 `main`，本轮收口提交：
+> `239f002` / `20e8599` / `fd28670` / `3833011` / `b49cc2f` / `97932be` /
+> `d4bb114` / `4c41ce5` / `8bbe223` / `14802af` / `2a883a4` / `a8d91b6`。
+
+### 13.1 当前实测状态（2026-12-30）
+
+| 项 | 状态 | 门禁 / 证据 |
+| --- | --- | --- |
+| UI 规范门禁 | ✅ 通过 | `flutter test test/ui_conventions_gate_test.dart` 8 条全过 |
+| 原生 Loading 指示器 | ✅ 清零 | `raw-loading-indicator` 预算 **0**；新增裸 `CircularProgressIndicator` / `LinearProgressIndicator` 直接失败 |
+| SnackBar 绕过 / 废弃术语 / 硬编码字号 / print / pagePadding 字面量 | ✅ 0 违规 | `ui_conventions_scanner.dart` |
+| 样式字面量预算 | ⚠️ 仅可下降 | `text-style-literal` **1058**、`sizedbox-literal` **911**（改文件时顺手替换，不许上涨） |
+| desktop 页面 catch 日志 | ✅ 已补齐 | `desktop/lib` 下无“有 catch 无 AppLogger”文件；`app_kit/lib` 尚未扫齐 |
+| 页面外边距 `AppSpacing.pagePadding` | ⚠️ 部分覆盖 | 42 个 screen 中 **16** 个在用 |
+| 对话框统一外壳 | ⚠️ 进行中 | 统一表单壳 `AppFormDialog` 已落地并迁移 **15** 个表单弹窗；全仓仍有 **101** 处 `AlertDialog(` |
+| 底部消息 | ⚠️ 已避让、未单队列 | 普通 SnackBar 显示期间提醒条上移避让；两条链仍各自排队 |
+
+### 13.2 已完成（本轮，可直接复用）
+
+- **统一样式/组件**：
+  - `core/app_kit/lib/widgets/app_loading.dart`：全仓原生 Loading 清零，迁移见 §12。
+  - `core/app_kit/lib/widgets/app_snack_bar.dart`：底部浮层提示条外壳 `AppSnackBarSurface`；
+    提醒 `ReminderBanner` 从主界面 Column 顶部移到 `home_shell.dart` 的底部 `Positioned` 覆盖层。
+  - `core/app_kit/lib/core/app_feedback.dart`：`appSnackBarVisible` 可见状态 + `showAppTracked`，
+    提醒条在普通 SnackBar 显示时通过 `bottomOffset` 上移 `kSnackBarAvoidanceOffset`。
+  - `core/app_kit/lib/widgets/app_form_dialog.dart`：统一表单弹窗壳
+    （`AppFormDialog`：标题/图标、宽度、`leadingActions` → 取消 → `secondaryActions` → 主按钮、
+    忙碌禁用 + 统一转圈）。已迁移：
+    `backup_provider_form_dialog` / `backup_password_dialog` / `project_alias_dialog` /
+    `remote_url_dialog` / `vault_name_dialog` / `text_prompt_dialog` / `library_group_dialog` /
+    `automation_task_dialog` / `llm_source_dialog` / `project_group_dialogs`(2) /
+    `diary_topic_edit_dialog` / `llm_config_dialog` / `terminal_slot_editor_dialog`(2)。
+  - 表单校验贴输入框：动态备份供应商表单统一走 `showBackupProviderFormDialog`；
+    `terminal_slot_editor_dialog` 名称必填用 `errorText`、其余校验改弹窗内错误行；
+    `asset_detail_view` 未保存草稿改走 `confirmDiscardChanges`；`apps_page` 失败提示改 `showAppError`。
+  - desktop 9 个文件 catch 分支补 `AppLogger`（`account_page` / `user_rooms_page` /
+    `cli_access_page` / `vault_cli_access_dialog` / `group_posts_page` / `agent_pairing_view` /
+    `llm_trace_page` / `capability_docs_page` / `diary_search_dialog`）。
+  - 规范文档：`doc/ui-conventions.md` §4.2 区分“常驻状态条 vs 瞬时提示”、§4.4 表单弹窗/校验约定、
+    §6.1 `raw-loading-indicator` 预算 0、§7 相关文件表。
+
+### 13.3 后续待办（按建议顺序）
+
+1. **继续迁移表单弹窗到 `AppFormDialog`**（每次 3–5 个，小批提交）
+   - 剩余 `AlertDialog(` 较多的文件（2026-12-30 实测）：
+     `diary_topic_dialogs.dart`(5)、`account_page.dart`(5)、`diary_segment_edit_dialog.dart`(4)、
+     `quick_tools_dialogs.dart`(4)、`diary_tag_dialogs.dart`(3)、`chat_page.dart`(3)、
+     `agent_capability_dialog.dart`(3)、`data_security_dialog.dart`(3)、
+     `project_workspace_dialogs.dart`(3)、`vault_cli_access_dialog.dart`(3)、`files_page.dart`(3)，
+     以及 `launch_target_dialog` / `git_push_progress_dialog` / `diary_segment_docs` /
+     `backup_page` / `terminal_platforms_page` / `projects_page` / `project_drop_overlay` /
+     `topics_page` 等各 2 处。
+   - 非表单（只读/列表选择/进度）弹窗不要硬塞 `AppFormDialog`；如量继续增长，再抽通用
+     `AppDialogFrame`（标题 + 内容 + 可自定义 actions），保持动作顺序约定。
+2. **底部消息合并为单队列 / 单宿主**
+   - 现状：`app_feedback.dart` 走根 `ScaffoldMessenger`；提醒走 `ReminderBanner` +
+     `AppSnackBarSurface` 覆盖层；已做可见避让但互不排队。
+   - 目标：普通提示与提醒提示统一调度（优先级：操作结果提示 > 提醒提示），避免同屏重叠；
+     保留 `persist:false`、新提示替换旧提示、长按/关闭/动作语义与现有测试。
+   - 相关文件：`app_feedback.dart` / `app_snack_bar.dart` / `reminder_banner.dart` /
+     `home_shell.dart`；守卫测试：`desktop/test/feedback_snackbar_test.dart`、
+     `desktop/test/diary_reminder_test.dart`。
+3. **页面外边距覆盖**
+   - 42 个 screen 中仍有多数未用 `AppSpacing.pagePadding`（含双屏 compact 分栏页，需保留
+     compact 专属边距而不是粗暴替换）。逐页确认外层 padding 后迁移，避免把对话框/嵌入式面板
+     硬套 pagePadding；门禁目前只拦 `fromLTRB(30,24,30,24)` 字面量。
+4. **样式预算只许下降**
+   - `desktop/tool/ui_conventions_scanner.dart`：`text-style-literal` 1058、`sizedbox-literal` 911。
+     改到的文件顺手把内联 `TextStyle(` 换 `AppTextStyles`、`SizedBox(width|height: 数字)` 换
+     `AppGap` / `AppSpacing`，并同步下调预算。
+5. **app_kit 层 catch 日志治理（可选）**
+   - `desktop/lib` 已无缺失；`core/app_kit/lib`（services / widgets / browser 等）仍有大量
+     “有 catch 无 AppLogger”的文件；量很大，建议按领域分批或先建基线门禁再清。
+
+### 13.4 并行改造约定
+
+- 改前先 `git status --short`；工作区可能同时有 CI/更新/备份等并行改动，
+  **不要 `git add -A`，只 `git add` 自己改的文件**；提交信息沿用 `fix(规范): …` / `refactor(规范): …`。
+- 每次 UI 改动后至少跑：
+  `cd desktop; flutter test test/ui_conventions_gate_test.dart`
+  以及受影响的 `flutter test test/<对应文件>_test.dart`；改 `core/app_kit/lib` 后在对应包跑
+  `flutter analyze`。
+- 改触发规则/预算时，同步更新 `doc/ui-conventions.md` §6.1 与本文件 §13。
+- 禁止新增裸 SnackBar、顶部占位消息条、原生进度指示器；新表单弹窗优先 `AppFormDialog`。
