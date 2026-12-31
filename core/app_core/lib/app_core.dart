@@ -20,6 +20,7 @@ export 'src/app_manifest_sync.dart';
 export 'src/app_param_meta.dart';
 export 'src/app_projection.dart';
 export 'src/app_registry.dart';
+export 'src/app_run_event.dart';
 export 'src/app_runtime_contract.dart';
 export 'src/app_version.dart';
 export 'src/bot_app_catalog.dart';

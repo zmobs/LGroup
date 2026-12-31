@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'app_catalog.dart';
 import 'app_invoke_spec.dart';
+import 'app_run_event.dart';
 import 'managed_app.dart';
 
 /// 进程启动的可注入入口；单测用它替身，不真的起外部程序。
@@ -251,6 +252,7 @@ class AppInvoker {
     bool sessionScoped = false,
     List<AppInvokeAttachment> attachments = const <AppInvokeAttachment>[],
     AppInvokePhaseSink? onPhase,
+    AppRunEventSink? onEvent,
     AppInvokeCancelProbe? isCanceled,
   }) async {
     final started = DateTime.now();
@@ -393,7 +395,7 @@ class AppInvoker {
 
     // 6. 执行。声明了 streaming 且宿主提供了进度入口时走逐行读取；
     // 其余动作保持原 Process.run 行为（无回归）。
-    final streaming = spec.streaming && onPhase != null;
+    final streaming = spec.streaming && (onPhase != null || onEvent != null);
     late final String rawStdout;
     late final String rawStderr;
     late final int? exitCode;
@@ -407,6 +409,7 @@ class AppInvoker {
           runDirectory,
           environment: environment,
           onPhase: onPhase,
+          onEvent: onEvent,
           isCanceled: isCanceled,
         );
       } on TimeoutException {
@@ -584,6 +587,7 @@ class AppInvoker {
     String? workingDirectory, {
     Map<String, String> environment = const <String, String>{},
     AppInvokePhaseSink? onPhase,
+    AppRunEventSink? onEvent,
     AppInvokeCancelProbe? isCanceled,
   }) async {
     final process = environment.isNotEmpty && _environmentStarter != null
@@ -619,7 +623,7 @@ class AppInvoker {
       if (!isStdout && spec.captureOutput) {
         stderr.writeln(line);
       }
-      if (canceled || onPhase == null) {
+      if (canceled || (onPhase == null && onEvent == null)) {
         return;
       }
       checkCanceled();
@@ -630,13 +634,29 @@ class AppInvoker {
       if (phase.isEmpty) {
         return;
       }
+      final nextSeq = seq + 1;
+      final event =
+          AppRunEventAdapter.parse(spec, line, nextSeq) ??
+          AppRunEvent(
+            seq: nextSeq,
+            kind: 'phase',
+            phase: phase,
+            summary: _noteFromEventLine(spec, line, phase),
+          );
       final now = DateTime.now();
-      if (phase == lastPhase && now.difference(lastAt).inMilliseconds < 500) {
+      if ((event.kind == 'phase' || event.kind == 'tool_call') &&
+          event.phase == lastPhase &&
+          now.difference(lastAt).inMilliseconds < 500) {
         return;
       }
-      lastPhase = phase;
+      lastPhase = event.phase;
       lastAt = now;
-      onPhase(phase, ++seq, _noteFromEventLine(spec, line, phase));
+      seq = nextSeq;
+      if (onEvent != null) {
+        onEvent(event);
+      } else if (event.phase.isNotEmpty) {
+        onPhase?.call(event.phase, seq, event.summary);
+      }
     }
 
     final stdoutDone = process.stdout

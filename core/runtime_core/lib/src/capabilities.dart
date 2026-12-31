@@ -19,6 +19,16 @@ class CapabilityException implements Exception {
 /// 行式进度回报：`phase` 为归一阶段，`seq` 单调，`note` 为短摘要（≤80 字）。
 typedef AgentPhaseReporter = void Function(String phase, int seq, String note);
 
+/// 结构化运行事件回调（§3.3）：kind/seq/phase/text/tool/summary。
+typedef AgentRunEventReporter = void Function(
+  String kind,
+  int seq,
+  String phase,
+  String text,
+  String tool,
+  String summary,
+);
+
 /// 执行端需要用户在浏览器打开登录链接时的回调（如 WorkBuddy CLI 未登录）。
 ///
 /// 凭证轮询与落盘留在执行端本机；宿主只负责把链接展示/打开给用户。
@@ -59,6 +69,7 @@ class AgentCapabilityContext {
     this.allowedCapabilities = const <String>{},
     this.workingDirectory = '',
     this.onPhase,
+    this.onEvent,
     this.isCanceled,
     this.onAuthRequired,
     this.onAuthResult,
@@ -93,6 +104,9 @@ class AgentCapabilityContext {
 
   /// 行式进度上报（§6.1）：能力内部把事件归一成 phase 后回调宿主发进度帧。
   final AgentPhaseReporter? onPhase;
+
+  /// 结构化运行事件回调；提供时宿主优先消费它，`onPhase` 仍保留给旧能力。
+  final AgentRunEventReporter? onEvent;
 
   /// 取消探针：收到 `bot_task_cancel` 后返回 true，能力应终止在途进程树。
   final bool Function()? isCanceled;
