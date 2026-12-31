@@ -359,6 +359,103 @@
           "type": "object",
           "properties": {
             "type": {
+              "const": "chips"
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "key": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "flex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "padding": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "lg",
+                    "md",
+                    "sm",
+                    "xl",
+                    "xs"
+                  ]
+                },
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 96
+                }
+              ]
+            },
+            "visibleIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "disabledIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "onTap": {
+              "$ref": "#/$defs/action"
+            },
+            "onLongPress": {
+              "$ref": "#/$defs/action"
+            },
+            "transition": {
+              "$ref": "#/$defs/transition"
+            },
+            "testKey": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "bind": {
+              "description": "字符串或绑定对象"
+            },
+            "label": {
+              "description": "字符串或绑定对象"
+            },
+            "onChange": {
+              "$ref": "#/$defs/action"
+            },
+            "options": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "description": "结构化数组"
+                  }
+                },
+                {
+                  "type": "object",
+                  "description": "state/form 绑定（元素为 {value,label}）"
+                }
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "bind"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
               "const": "codeEditor"
             },
             "id": {
@@ -1154,11 +1251,7 @@
               "minimum": 1,
               "maximum": 24
             },
-            "width": {
-              "type": "number",
-              "minimum": 0,
-              "maximum": 4096
-            },
+            "width": {},
             "height": {
               "anyOf": [
                 {
@@ -1396,6 +1489,7 @@
               "type": "string",
               "maxLength": 64
             },
+            "animate": {},
             "items": {
               "type": "array",
               "items": {
@@ -1592,6 +1686,7 @@
             "step": {
               "type": "number"
             },
+            "stepper": {},
             "suffix": {
               "description": "字符串或绑定对象"
             }
@@ -1669,6 +1764,7 @@
               "type": "string",
               "maxLength": 64
             },
+            "animate": {},
             "color": {
               "description": "字符串或绑定对象"
             },
@@ -2975,6 +3071,8 @@
               "type": "object",
               "description": "state/form/env 绑定"
             },
+            "letterSpacing": {},
+            "lineHeight": {},
             "maxLines": {
               "type": "integer"
             },

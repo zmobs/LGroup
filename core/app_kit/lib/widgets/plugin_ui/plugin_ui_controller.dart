@@ -179,6 +179,17 @@ class PluginUiController extends ChangeNotifier {
     PluginUiActionRef action,
     Map<String, Object?> params,
   ) async {
+    return _runActionTree(action, params);
+  }
+
+  /// 只执行动作本身（应用 timeout/debounce/retry），不展开 its `then` 链。
+  ///
+  /// 列表项视图需要在自己的 `item.*` 上下文中解析 `then` 动作参数，
+  /// 因此先调用这里完成首动作，再自行递归后续 `then`。
+  Future<bool> dispatchPreparedStep(
+    PluginUiActionRef action,
+    Map<String, Object?> params,
+  ) async {
     if (_disposed) {
       return false;
     }
@@ -197,6 +208,31 @@ class PluginUiController extends ChangeNotifier {
       timeout: timeout,
       retry: retryCount,
     );
+  }
+
+  Future<bool> _runActionTree(
+    PluginUiActionRef action,
+    Map<String, Object?> params, {
+    Object? event,
+  }) async {
+    final ok = await dispatchPreparedStep(action, params);
+    if (!ok || _disposed) {
+      return false;
+    }
+    for (final next in action.then) {
+      if (_disposed) {
+        return false;
+      }
+      final resolved = resolveValue(next.params, event: event);
+      final nextParams = resolved is Map<String, Object?>
+          ? resolved
+          : const <String, Object?>{};
+      final nextOk = await _runActionTree(next, nextParams, event: event);
+      if (!nextOk) {
+        return false;
+      }
+    }
+    return true;
   }
 
   Future<bool> _debounceAndRun(
@@ -340,7 +376,7 @@ class PluginUiController extends ChangeNotifier {
     final params = resolved is Map<String, Object?>
         ? resolved
         : const <String, Object?>{};
-    return dispatchPrepared(action, params);
+    return _runActionTree(action, params, event: event);
   }
 
   Future<bool> _runPrepared(

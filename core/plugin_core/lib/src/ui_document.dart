@@ -14,6 +14,7 @@ final class PluginUiActionRef {
     this.timeoutMs,
     this.debounceMs,
     this.retry,
+    this.then = const <PluginUiActionRef>[],
   });
 
   final String action;
@@ -21,6 +22,7 @@ final class PluginUiActionRef {
   final int? timeoutMs;
   final int? debounceMs;
   final int? retry;
+  final List<PluginUiActionRef> then;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'action': action,
@@ -28,6 +30,8 @@ final class PluginUiActionRef {
     if (timeoutMs != null) 'timeoutMs': timeoutMs,
     if (debounceMs != null) 'debounceMs': debounceMs,
     if (retry != null) 'retry': retry,
+    if (then.isNotEmpty)
+      'then': <Object?>[for (final item in then) item.toJson()],
   };
 }
 
@@ -1085,6 +1089,22 @@ final class _UiParser {
         );
         _checkBoolOrBinding(map, 'autoFit', path, itemTemplate: itemTemplate);
         _checkBoolOrBinding(map, 'selectable', path, itemTemplate: itemTemplate);
+        _checkNumberOrBinding(
+          map,
+          'lineHeight',
+          path,
+          min: 0.5,
+          max: 4.0,
+          itemTemplate: itemTemplate,
+        );
+        _checkNumberOrBinding(
+          map,
+          'letterSpacing',
+          path,
+          min: -5,
+          max: 20,
+          itemTemplate: itemTemplate,
+        );
         _checkEnumOrBinding(
           map,
           'overflow',
@@ -1145,8 +1165,10 @@ final class _UiParser {
           max: 24,
           itemTemplate: itemTemplate,
         );
+        _checkBoolOrBinding(map, 'animate', path, itemTemplate: itemTemplate);
       case 'keyValue':
         _checkKeyValueItems(map['items'], childPath(path, 'items'));
+        _checkBoolOrBinding(map, 'animate', path, itemTemplate: itemTemplate);
       case 'image':
         final src = map['src'];
         if (src is String) {
@@ -1220,6 +1242,31 @@ final class _UiParser {
           const <String>{'none', 'xs', 'sm', 'md', 'lg'},
           path,
         );
+        final width = map['width'];
+        if (width != null) {
+          final widthPath = childPath(path, 'width');
+          if (width is String) {
+            if (!kImageWidthTokens.contains(width)) {
+              issues.add(
+                PluginIssue(
+                  widthPath,
+                  'image.width 只能是 ${kImageWidthTokens.join(' / ')} 或 0–4096 的数值',
+                ),
+              );
+            }
+          } else if (width is num) {
+            if (width < 0 || width > 4096) {
+              issues.add(PluginIssue(widthPath, 'image.width 数值必须在 0–4096 之间'));
+            }
+          } else {
+            issues.add(
+              PluginIssue(
+                widthPath,
+                'image.width 只能是 ${kImageWidthTokens.join(' / ')} 或 0–4096 的数值',
+              ),
+            );
+          }
+        }
       case 'list':
         _checkBinding(
           map['items'],
@@ -1473,6 +1520,22 @@ final class _UiParser {
           itemTemplate: itemTemplate,
         );
         _checkBool(map, 'required', path);
+        _checkBoolOrBinding(map, 'stepper', path, itemTemplate: itemTemplate);
+      case 'chips':
+        _checkBind(map, path, itemTemplate: itemTemplate);
+        _checkStringOrBinding(
+          map,
+          'label',
+          path,
+          maxRunes: 40,
+          itemTemplate: itemTemplate,
+        );
+        _checkOptions(
+          map['options'],
+          childPath(path, 'options'),
+          itemTemplate: itemTemplate,
+        );
+        parseAction(map['onChange'], childPath(path, 'onChange'));
       case 'select':
         _checkBind(map, path, itemTemplate: itemTemplate);
         _checkStringOrBinding(
@@ -2284,7 +2347,11 @@ final class _UiParser {
     );
   }
 
-  PluginUiActionRef? parseAction(Object? value, String path) {
+  PluginUiActionRef? parseAction(
+    Object? value,
+    String path, {
+    bool allowThen = true,
+  }) {
     if (value == null) {
       return null;
     }
@@ -2349,6 +2416,37 @@ final class _UiParser {
       min: 0,
       max: 3,
     );
+    final thenActions = <PluginUiActionRef>[];
+    final rawThen = map['then'];
+    if (rawThen != null) {
+      final thenPath = childPath(path, 'then');
+      if (!allowThen) {
+        issues.add(PluginIssue(thenPath, 'then 内不支持嵌套 then'));
+      } else if (rawThen is! List) {
+        issues.add(PluginIssue(thenPath, 'then 必须是动作数组'));
+      } else if (rawThen.isEmpty) {
+        issues.add(PluginIssue(thenPath, 'then 数组不能为空'));
+      } else {
+        if (rawThen.length > 8) {
+          issues.add(PluginIssue(thenPath, 'then 最多只能有 8 个动作'));
+        }
+        for (var index = 0; index < rawThen.length; index++) {
+          final itemPath = indexPath(thenPath, index);
+          if (asJsonMap(rawThen[index]) == null) {
+            issues.add(PluginIssue(itemPath, 'then 数组的每一项必须是动作对象'));
+            continue;
+          }
+          final nested = parseAction(
+            rawThen[index],
+            itemPath,
+            allowThen: false,
+          );
+          if (nested != null) {
+            thenActions.add(nested);
+          }
+        }
+      }
+    }
     _warnUnknownKeys(
       map,
       const <String>{
@@ -2357,6 +2455,7 @@ final class _UiParser {
         'timeoutMs',
         'debounceMs',
         'retry',
+        'then',
       },
       path,
       issues,
@@ -2367,6 +2466,7 @@ final class _UiParser {
       timeoutMs: timeoutMs,
       debounceMs: debounceMs,
       retry: retry,
+      then: List<PluginUiActionRef>.unmodifiable(thenActions),
     );
   }
 

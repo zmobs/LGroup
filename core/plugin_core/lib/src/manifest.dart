@@ -105,6 +105,11 @@ const Set<String> kSupportedHostFeatures = <String>{
   'ui.layout.containerStyle',
   'ui.layout.rowShrink',
   'ui.format.extended',
+  'ui.action.then',
+  'ui.input.chipsStepper',
+  'ui.text.lineHeightLetterSpacing',
+  'ui.image.widthToken',
+  'ui.animation.progressKeyValue',
 };
 
 /// 原生插件当前支持的 sidecar ABI 版本。

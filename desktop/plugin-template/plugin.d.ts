@@ -831,6 +831,7 @@ export interface PluginUiApi {
   keyGrid(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
   dynamicForm(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
   numberField(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
+  chips(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
   select(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
   "switch"(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
   checkbox(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;

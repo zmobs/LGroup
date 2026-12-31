@@ -2382,4 +2382,346 @@ void main() {
       );
     });
   });
+
+  group('P1-18 动作 then 链', () {
+    test('then 数组合法解析到 ActionRef.then', () {
+      final result = parsePluginUiDocument(
+        _doc(
+          <String, Object?>{'type': 'text', 'text': 'x'},
+          onLoad: <String, Object?>{
+            'action': 'motto.load',
+            'then': <Object?>[
+              <String, Object?>{'action': 'motto.save'},
+              <String, Object?>{
+                'action': 'motto.load',
+                'params': <String, Object?>{'page': 2},
+              },
+            ],
+          },
+        ),
+        allowedActions: mottoActions,
+      );
+      expect(result.ok, isTrue, reason: result.issues.join('\n'));
+      final action = result.value!.onLoad!;
+      expect(action.then.length, 2);
+      expect(action.then[0].action, 'motto.save');
+      expect(action.then[1].params['page'], 2);
+      final json = action.toJson();
+      expect(json['then'], isA<List<Object?>>());
+      expect((json['then']! as List<Object?>).length, 2);
+    });
+
+    test('then 空数组报错', () {
+      final result = parsePluginUiDocument(
+        _doc(
+          <String, Object?>{'type': 'text', 'text': 'x'},
+          onLoad: <String, Object?>{
+            'action': 'motto.load',
+            'then': <Object?>[],
+          },
+        ),
+        allowedActions: mottoActions,
+      );
+      expect(result.ok, isFalse);
+      expect(result.issues.join('\n'), contains('then'));
+    });
+
+    test('then 元素非对象报错', () {
+      final result = parsePluginUiDocument(
+        _doc(
+          <String, Object?>{'type': 'text', 'text': 'x'},
+          onLoad: <String, Object?>{
+            'action': 'motto.load',
+            'then': <Object?>['motto.save'],
+          },
+        ),
+        allowedActions: mottoActions,
+      );
+      expect(result.ok, isFalse);
+      expect(result.issues.join('\n'), contains('then'));
+    });
+
+    test('then 超过 8 项报错', () {
+      final result = parsePluginUiDocument(
+        _doc(
+          <String, Object?>{'type': 'text', 'text': 'x'},
+          onLoad: <String, Object?>{
+            'action': 'motto.load',
+            'then': <Object?>[
+              for (var i = 0; i < 9; i++)
+                <String, Object?>{'action': 'motto.save'},
+            ],
+          },
+        ),
+        allowedActions: mottoActions,
+      );
+      expect(result.ok, isFalse);
+      expect(result.issues.join('\n'), contains('最多只能有 8 个动作'));
+    });
+
+    test('嵌套 then 报错', () {
+      final result = parsePluginUiDocument(
+        _doc(
+          <String, Object?>{'type': 'text', 'text': 'x'},
+          onLoad: <String, Object?>{
+            'action': 'motto.load',
+            'then': <Object?>[
+              <String, Object?>{
+                'action': 'motto.save',
+                'then': <Object?>[
+                  <String, Object?>{'action': 'motto.load'},
+                ],
+              },
+            ],
+          },
+        ),
+        allowedActions: mottoActions,
+      );
+      expect(result.ok, isFalse);
+      expect(result.issues.join('\n'), contains('嵌套 then'));
+    });
+
+    test('旧动作仍通过且 toJson 不输出 then', () {
+      final result = parsePluginUiDocument(
+        _doc(
+          <String, Object?>{'type': 'text', 'text': 'x'},
+          onLoad: <String, Object?>{'action': 'motto.load'},
+        ),
+        allowedActions: mottoActions,
+      );
+      expect(result.ok, isTrue, reason: result.issues.join('\n'));
+      final action = result.value!.onLoad!;
+      expect(action.then, isEmpty);
+      expect(action.toJson().containsKey('then'), isFalse);
+    });
+  });
+
+  group('P1-4 chips 与 numberField stepper', () {
+    test('chips 合法通过', () {
+      final result = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'chips',
+          'bind': 'form.tags',
+          'label': '标签',
+          'options': <Object?>[
+            <String, Object?>{'value': 'a', 'label': 'A'},
+            <String, Object?>{'value': 'b', 'label': 'B'},
+          ],
+          'onChange': <String, Object?>{'action': 'test.page'},
+        }),
+      );
+      expect(result.ok, isTrue, reason: result.issues.join('\n'));
+    });
+
+    test('chips bind 非可写根报错', () {
+      final result = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'chips',
+          'bind': 'state.tags',
+          'options': <Object?>[
+            <String, Object?>{'value': 'a', 'label': 'A'},
+          ],
+        }),
+      );
+      expect(result.ok, isFalse);
+      expect(result.issues.join('\n'), contains('bind'));
+    });
+
+    test('chips options 非数组或绑定报错', () {
+      final result = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'chips',
+          'bind': 'form.tags',
+          'options': 'yes',
+        }),
+      );
+      expect(result.ok, isFalse);
+      expect(result.issues.join('\n'), contains('options'));
+    });
+
+    test('chips onChange 非法报错', () {
+      final result = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'chips',
+          'bind': 'form.tags',
+          'options': <Object?>[
+            <String, Object?>{'value': 'a', 'label': 'A'},
+          ],
+          'onChange': 'nope',
+        }),
+      );
+      expect(result.ok, isFalse);
+      expect(result.issues.join('\n'), contains('onChange'));
+    });
+
+    test('numberField stepper true 与绑定通过', () {
+      for (final stepper in <Object?>[
+        true,
+        <String, Object?>{'bind': 'state.stepper'},
+      ]) {
+        final result = parsePluginUiDocument(
+          _doc(<String, Object?>{
+            'type': 'numberField',
+            'bind': 'form.count',
+            'stepper': stepper,
+          }),
+        );
+        expect(result.ok, isTrue, reason: result.issues.join('\n'));
+      }
+    });
+
+    test('numberField stepper 非法值报错', () {
+      final result = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'numberField',
+          'bind': 'form.count',
+          'stepper': 'yes',
+        }),
+      );
+      expect(result.ok, isFalse);
+      expect(result.issues.join('\n'), contains('stepper'));
+    });
+  });
+
+  group('P1-6 text 行高字距', () {
+    test('lineHeight 1.5 与绑定通过', () {
+      for (final value in <Object?>[
+        1.5,
+        <String, Object?>{'bind': 'state.lineHeight'},
+      ]) {
+        final result = parsePluginUiDocument(
+          _doc(<String, Object?>{
+            'type': 'text',
+            'text': 'x',
+            'lineHeight': value,
+          }),
+        );
+        expect(result.ok, isTrue, reason: result.issues.join('\n'));
+      }
+    });
+
+    test('lineHeight 越界报错', () {
+      for (final value in <Object?>[0.2, 5]) {
+        final result = parsePluginUiDocument(
+          _doc(<String, Object?>{
+            'type': 'text',
+            'text': 'x',
+            'lineHeight': value,
+          }),
+        );
+        expect(result.ok, isFalse);
+        expect(result.issues.join('\n'), contains('lineHeight'));
+      }
+    });
+
+    test('letterSpacing -1 与绑定通过', () {
+      for (final value in <Object?>[
+        -1,
+        <String, Object?>{'bind': 'state.spacing'},
+      ]) {
+        final result = parsePluginUiDocument(
+          _doc(<String, Object?>{
+            'type': 'text',
+            'text': 'x',
+            'letterSpacing': value,
+          }),
+        );
+        expect(result.ok, isTrue, reason: result.issues.join('\n'));
+      }
+    });
+
+    test('letterSpacing 越界报错', () {
+      for (final value in <Object?>[-6, 25]) {
+        final result = parsePluginUiDocument(
+          _doc(<String, Object?>{
+            'type': 'text',
+            'text': 'x',
+            'letterSpacing': value,
+          }),
+        );
+        expect(result.ok, isFalse);
+        expect(result.issues.join('\n'), contains('letterSpacing'));
+      }
+    });
+  });
+
+  group('P1-7 image width 档位', () {
+    test('sm 与 120 通过', () {
+      for (final width in <Object?>['sm', 120]) {
+        final result = parsePluginUiDocument(
+          _doc(<String, Object?>{
+            'type': 'image',
+            'src': 'icon.png',
+            'width': width,
+          }),
+        );
+        expect(result.ok, isTrue, reason: result.issues.join('\n'));
+      }
+    });
+
+    test('huge 与 5000 报错', () {
+      for (final width in <Object?>['huge', 5000]) {
+        final result = parsePluginUiDocument(
+          _doc(<String, Object?>{
+            'type': 'image',
+            'src': 'icon.png',
+            'width': width,
+          }),
+        );
+        expect(result.ok, isFalse);
+        expect(result.issues.join('\n'), contains('width'));
+      }
+    });
+  });
+
+  group('P1-13 progress / keyValue 动画', () {
+    test('animate true 与绑定通过', () {
+      for (final animate in <Object?>[
+        true,
+        <String, Object?>{'bind': 'state.animate'},
+      ]) {
+        final progress = parsePluginUiDocument(
+          _doc(<String, Object?>{
+            'type': 'progress',
+            'value': 0.5,
+            'animate': animate,
+          }),
+        );
+        expect(progress.ok, isTrue, reason: progress.issues.join('\n'));
+        final keyValue = parsePluginUiDocument(
+          _doc(<String, Object?>{
+            'type': 'keyValue',
+            'items': <Object?>[
+              <String, Object?>{'label': 'a', 'value': 'b'},
+            ],
+            'animate': animate,
+          }),
+        );
+        expect(keyValue.ok, isTrue, reason: keyValue.issues.join('\n'));
+      }
+    });
+
+    test('animate 非法值报错', () {
+      final progress = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'progress',
+          'value': 0.5,
+          'animate': 'yes',
+        }),
+      );
+      expect(progress.ok, isFalse);
+      expect(progress.issues.join('\n'), contains('animate'));
+      final keyValue = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'keyValue',
+          'items': <Object?>[
+            <String, Object?>{'label': 'a', 'value': 'b'},
+          ],
+          'animate': 1,
+        }),
+      );
+      expect(keyValue.ok, isFalse);
+      expect(keyValue.issues.join('\n'), contains('animate'));
+    });
+  });
 }

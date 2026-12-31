@@ -41,6 +41,7 @@ const Set<String> kPluginUiRendererComponentTypes = <String>{
   'switch',
   'checkbox',
   'segmented',
+  'chips',
   'radioGroup',
   'badge',
   'datePicker',
@@ -266,6 +267,7 @@ class PluginUiRenderer extends StatelessWidget {
       'switch' => _buildSwitch(context),
       'checkbox' => _buildCheckbox(context),
       'segmented' => _buildSegmented(context),
+      'chips' => _buildChips(context),
       'radioGroup' => _buildRadioGroup(context),
       'badge' => _buildBadge(context),
       'datePicker' => _buildDatePicker(context),
@@ -807,7 +809,8 @@ class PluginUiRenderer extends StatelessWidget {
 
   Widget _buildTabs(BuildContext context) {
     final rawBind = _props['bind'];
-    final bind = rawBind is String &&
+    final bind =
+        rawBind is String &&
             (rawBind.startsWith('form.') || rawBind.startsWith('local.'))
         ? rawBind
         : null;
@@ -838,6 +841,14 @@ class PluginUiRenderer extends StatelessWidget {
     final size = _propValue('fontSize');
     final custom = pluginHexColor(_propValue('color'));
     final maxLines = _propInt('maxLines');
+    final lineHeight = _propNum('lineHeight')
+        ?.toDouble()
+        .clamp(0.5, 4.0)
+        .toDouble();
+    final letterSpacing = _propNum('letterSpacing')
+        ?.toDouble()
+        .clamp(-5, 20)
+        .toDouble();
     final style = TextStyle(
       fontSize: size is num
           ? size.toDouble()
@@ -847,6 +858,8 @@ class PluginUiRenderer extends StatelessWidget {
           custom ??
           (tone is! String ? scheme.onSurface : pluginToneColor(context, tone)),
       fontFamily: family is String && family.trim().isNotEmpty ? family : null,
+      height: lineHeight,
+      letterSpacing: letterSpacing,
     );
     final overflowToken = _propString('overflow');
     final overflow = switch (overflowToken) {
@@ -945,6 +958,30 @@ class PluginUiRenderer extends StatelessWidget {
     final tone = rawTone is String && rawTone.isNotEmpty ? rawTone : 'primary';
     final custom = pluginHexColor(_propValue('color'));
     final thickness = _propNum('thickness')?.toDouble() ?? 6.0;
+    final animate = _propBool('animate');
+    final barColor = custom ?? pluginToneColor(context, tone);
+    final barHeight = thickness.clamp(1, 24).toDouble();
+    final Widget bar;
+    if (animate && normalized != null) {
+      bar = TweenAnimationBuilder<double>(
+        tween: Tween<double>(end: normalized),
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+        builder: (context, animated, _) {
+          return AppLinearProgress(
+            value: animated,
+            minHeight: barHeight,
+            color: barColor,
+          );
+        },
+      );
+    } else {
+      bar = AppLinearProgress(
+        value: normalized,
+        minHeight: barHeight,
+        color: barColor,
+      );
+    }
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -961,11 +998,7 @@ class PluginUiRenderer extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.xxs),
         ],
-        AppLinearProgress(
-          value: normalized,
-          minHeight: thickness.clamp(1, 24).toDouble(),
-          color: custom ?? pluginToneColor(context, tone),
-        ),
+        bar,
       ],
     );
   }
@@ -988,6 +1021,39 @@ class PluginUiRenderer extends StatelessWidget {
   Widget _buildKeyValue(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final items = _list(_props['items']);
+    final animate = _propBool('animate');
+    final valueStyle = TextStyle(
+      fontSize: AppTextSizes.body,
+      color: scheme.onSurface,
+    );
+    Widget valueWidget(Object? rawValue) {
+      if (animate) {
+        final bound = controller.resolveBoundValue(rawValue);
+        if (bound is num) {
+          final format = rawValue is Map && rawValue['format'] is String
+              ? rawValue['format'] as String
+              : null;
+          return TweenAnimationBuilder<double>(
+            tween: Tween<double>(end: bound.toDouble()),
+            duration: const Duration(milliseconds: 250),
+            curve: Curves.easeOut,
+            builder: (context, animated, _) {
+              final text = format != null
+                  ? controller.formatValue(animated, format)
+                  : (animated == animated.roundToDouble()
+                        ? animated.toInt().toString()
+                        : animated.toString());
+              return Text(text, style: valueStyle);
+            },
+          );
+        }
+      }
+      return Text(
+        controller.resolveNodeValue(rawValue)?.toString() ?? '',
+        style: valueStyle,
+      );
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -1008,18 +1074,7 @@ class PluginUiRenderer extends StatelessWidget {
                       ),
                     ),
                   ),
-                  Expanded(
-                    child: Text(
-                      controller
-                              .resolveNodeValue(_map(raw)!['value'])
-                              ?.toString() ??
-                          '',
-                      style: TextStyle(
-                        fontSize: AppTextSizes.body,
-                        color: scheme.onSurface,
-                      ),
-                    ),
-                  ),
+                  Expanded(child: valueWidget(_map(raw)!['value'])),
                 ],
               ),
             ),
@@ -1042,6 +1097,16 @@ class PluginUiRenderer extends StatelessWidget {
       'sm' => 80.0,
       'lg' => 180.0,
       _ => 120.0,
+    };
+    final widthToken = _propString('width');
+    final numericWidth = _propNum('width');
+    final double? width = switch (widthToken) {
+      'xs' => 20.0,
+      'sm' => 80.0,
+      'md' => 120.0,
+      'lg' => 180.0,
+      'xl' => 240.0,
+      _ => numericWidth?.toDouble().clamp(0, 4096).toDouble(),
     };
     final fit = switch (_propString('fit')) {
       'contain' => BoxFit.contain,
@@ -1066,6 +1131,7 @@ class PluginUiRenderer extends StatelessWidget {
     final useFixedHeight = aspectRatio == null || hasHeight;
     Widget placeholderBox() {
       return Container(
+        width: width,
         height: useFixedHeight ? height : null,
         alignment: Alignment.center,
         padding: placeholder != null && placeholder.isNotEmpty
@@ -1097,11 +1163,12 @@ class PluginUiRenderer extends StatelessWidget {
         borderRadius: BorderRadius.circular(radius),
         child: Image(
           image: provider,
-          width: isSmallIcon && useFixedHeight ? height : null,
+          width: width ?? (isSmallIcon && useFixedHeight ? height : null),
           height: useFixedHeight ? height : null,
           fit: fit,
           errorBuilder: (context, error, stackTrace) {
             return Container(
+              width: width,
               alignment: Alignment.center,
               padding: errorText != null && errorText.isNotEmpty
                   ? const EdgeInsets.all(AppSpacing.xs)
@@ -1133,9 +1200,11 @@ class PluginUiRenderer extends StatelessWidget {
     }
     final ratio = AspectRatio(aspectRatio: aspectRatio, child: content);
     if (hasHeight) {
-      return SizedBox(height: height, child: ratio);
+      return width == null
+          ? SizedBox(height: height, child: ratio)
+          : SizedBox(width: width, height: height, child: ratio);
     }
-    return ratio;
+    return width == null ? ratio : SizedBox(width: width, child: ratio);
   }
 
   /// 包内路径交给 [imageResolver]；`data:image/...;base64,...` 由宿主直接解码。
@@ -1378,6 +1447,8 @@ class PluginUiRenderer extends StatelessWidget {
         label: _propString('label'),
         min: _num(_props['min']),
         max: _num(_props['max']),
+        step: _num(_props['step']),
+        stepper: _propBool('stepper'),
         suffix: _propString('suffix'),
         enabled: _props['enabled'] != false,
       ),
@@ -1507,6 +1578,70 @@ class PluginUiRenderer extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.xxs),
         control,
+      ],
+    );
+  }
+
+  Widget _buildChips(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final bind = _string(_props['bind']) ?? '';
+    final label = _propString('label');
+    final optionsRaw = _propValue('options');
+    final options = optionsRaw is List ? optionsRaw : const <Object?>[];
+    final selectedRaw = controller.resolvePath(bind);
+    final selected = selectedRaw is List ? selectedRaw : const <Object?>[];
+    final action = _actionRef(_props['onChange']);
+    final chips = <Widget>[];
+    for (final rawOption in options) {
+      final map = _map(rawOption);
+      if (map == null) {
+        continue;
+      }
+      final value = map['value'];
+      final optionLabel = _string(map['label']);
+      if (value == null || optionLabel == null) {
+        continue;
+      }
+      final isSelected = selected.contains(value);
+      chips.add(
+        FilterChip(
+          label: Text(optionLabel),
+          selected: isSelected,
+          onSelected: (_) {
+            final next = List<Object?>.from(selected);
+            if (isSelected) {
+              next.removeWhere((entry) => entry == value);
+            } else {
+              next.add(value);
+            }
+            controller.setFormValue(bind, next);
+            if (action != null) {
+              unawaited(controller.dispatchEvent(action, value: next));
+            }
+          },
+        ),
+      );
+    }
+    final wrap = Wrap(
+      spacing: AppSpacing.xs,
+      runSpacing: AppSpacing.xs,
+      children: chips,
+    );
+    if (label == null || label.isEmpty) {
+      return wrap;
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: AppTextSizes.small,
+            color: scheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.xxs),
+        wrap,
       ],
     );
   }
@@ -2307,8 +2442,7 @@ class PluginUiRenderer extends StatelessWidget {
       final width = rawWidth is num
           ? rawWidth.toDouble().clamp(1, 8).toDouble()
           : 1.0;
-      final color =
-          pluginHexColor(rawBorder['color']) ?? scheme.outlineVariant;
+      final color = pluginHexColor(rawBorder['color']) ?? scheme.outlineVariant;
       border = Border.all(color: color, width: width);
     }
     List<BoxShadow>? shadows;
@@ -2442,12 +2576,23 @@ class PluginUiRenderer extends StatelessWidget {
     final rawTimeout = map['timeoutMs'];
     final rawDebounce = map['debounceMs'];
     final rawRetry = map['retry'];
+    final thenActions = <PluginUiActionRef>[];
+    final rawThen = map['then'];
+    if (rawThen is List) {
+      for (final entry in rawThen) {
+        final nested = _actionRef(entry);
+        if (nested != null) {
+          thenActions.add(nested);
+        }
+      }
+    }
     return PluginUiActionRef(
       action: action,
       params: _map(map['params']) ?? const <String, Object?>{},
       timeoutMs: rawTimeout is num ? rawTimeout.toInt() : null,
       debounceMs: rawDebounce is num ? rawDebounce.toInt() : null,
       retry: rawRetry is num ? rawRetry.toInt().clamp(0, 3).toInt() : null,
+      then: thenActions,
     );
   }
 
@@ -2547,15 +2692,32 @@ class _ItemControllerView extends PluginUiController {
   final int index;
   final int count;
 
+  Future<bool> _runItemActionTree(
+    PluginUiActionRef action, {
+    Object? event,
+  }) async {
+    final resolved = resolveValue(action.params, event: event);
+    final params = resolved is Map<String, Object?>
+        ? resolved
+        : const <String, Object?>{};
+    final ok = await base.dispatchPreparedStep(action, params);
+    if (!ok) {
+      return false;
+    }
+    for (final next in action.then) {
+      final nextOk = await _runItemActionTree(next, event: event);
+      if (!nextOk) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   /// 列表项里的多动作链：逐个按当前项解析参数后交给页面主控制器执行。
   @override
   Future<void> dispatchAll(List<PluginUiActionRef> actions) async {
     for (final action in actions) {
-      final resolved = resolveValue(action.params);
-      final params = resolved is Map<String, Object?>
-          ? resolved
-          : const <String, Object?>{};
-      final ok = await base.dispatchPrepared(action, params);
+      final ok = await _runItemActionTree(action);
       if (!ok) {
         return;
       }
@@ -2565,11 +2727,7 @@ class _ItemControllerView extends PluginUiController {
   /// 列表项里的按钮：参数按当前项解析，执行结果交给页面主控制器。
   @override
   Future<void> dispatch(PluginUiActionRef action) async {
-    final resolved = resolveValue(action.params);
-    final params = resolved is Map<String, Object?>
-        ? resolved
-        : const <String, Object?>{};
-    await base.dispatchPrepared(action, params);
+    await _runItemActionTree(action);
   }
 
   /// 控件事件：按当前项 + 事件上下文解析参数，执行结果交给页面主控制器。
@@ -2579,11 +2737,7 @@ class _ItemControllerView extends PluginUiController {
     required Object? value,
   }) async {
     final event = <String, Object?>{'value': value, 'checked': value};
-    final resolved = resolveValue(action.params, event: event);
-    final params = resolved is Map<String, Object?>
-        ? resolved
-        : const <String, Object?>{};
-    await base.dispatchPrepared(action, params);
+    await _runItemActionTree(action, event: event);
   }
 
   @override
@@ -3002,6 +3156,8 @@ class _PluginNumberField extends StatefulWidget {
     this.label,
     this.min,
     this.max,
+    this.step,
+    this.stepper = false,
     this.suffix,
     this.enabled = true,
   });
@@ -3011,6 +3167,8 @@ class _PluginNumberField extends StatefulWidget {
   final String? label;
   final num? min;
   final num? max;
+  final num? step;
+  final bool stepper;
   final String? suffix;
   final bool enabled;
 
@@ -3048,6 +3206,35 @@ class _PluginNumberFieldState extends State<_PluginNumberField> {
     super.dispose();
   }
 
+  num _currentNumber() {
+    final raw = widget.controller.resolvePath(widget.bind);
+    if (raw is num) {
+      return raw;
+    }
+    return num.tryParse(_text.text.trim()) ?? 0;
+  }
+
+  void _stepBy(int direction) {
+    final step = widget.step ?? 1;
+    if (step <= 0) {
+      return;
+    }
+    var next = _currentNumber() + direction * step;
+    if (widget.min != null && next < widget.min!) {
+      next = widget.min!;
+    }
+    if (widget.max != null && next > widget.max!) {
+      next = widget.max!;
+    }
+    if (next is double && next == next.roundToDouble()) {
+      next = next.toInt();
+    }
+    _text.text = next.toString();
+    _text.selection = TextSelection.collapsed(offset: _text.text.length);
+    setState(() => _error = null);
+    widget.controller.setFormValue(widget.bind, next);
+  }
+
   void _onChanged(String value) {
     final text = value.trim();
     if (text.isEmpty) {
@@ -3074,6 +3261,11 @@ class _PluginNumberFieldState extends State<_PluginNumberField> {
 
   @override
   Widget build(BuildContext context) {
+    final current = _currentNumber();
+    final canDecrement =
+        widget.enabled && (widget.min == null || current > widget.min!);
+    final canIncrement =
+        widget.enabled && (widget.max == null || current < widget.max!);
     return TextField(
       controller: _text,
       focusNode: _focus,
@@ -3086,6 +3278,35 @@ class _PluginNumberFieldState extends State<_PluginNumberField> {
       decoration: InputDecoration(
         labelText: widget.label,
         suffixText: widget.suffix,
+        suffixIcon: widget.stepper
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  IconButton(
+                    tooltip: '减少',
+                    icon: const Icon(Icons.remove, size: 18),
+                    padding: EdgeInsets.zero,
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(
+                      minWidth: 32,
+                      minHeight: 32,
+                    ),
+                    onPressed: canDecrement ? () => _stepBy(-1) : null,
+                  ),
+                  IconButton(
+                    tooltip: '增加',
+                    icon: const Icon(Icons.add, size: 18),
+                    padding: EdgeInsets.zero,
+                    visualDensity: VisualDensity.compact,
+                    constraints: const BoxConstraints(
+                      minWidth: 32,
+                      minHeight: 32,
+                    ),
+                    onPressed: canIncrement ? () => _stepBy(1) : null,
+                  ),
+                ],
+              )
+            : null,
         errorText: _error,
         border: const OutlineInputBorder(),
         isDense: true,
@@ -4491,8 +4712,7 @@ class _PluginTappableState extends State<_PluginTappable> {
         widget.hoverBackground != null || widget.pressedBackground != null;
     final highlight = !hasStateBackground && (_hover || _pressed || _focused);
     final interactive = widget.onTap != null;
-    final radius =
-        widget.borderRadius ?? BorderRadius.circular(AppRadii.sm);
+    final radius = widget.borderRadius ?? BorderRadius.circular(AppRadii.sm);
     Color? stateColor;
     if (_pressed) {
       stateColor = widget.pressedBackground ?? widget.hoverBackground;
@@ -4501,9 +4721,7 @@ class _PluginTappableState extends State<_PluginTappable> {
     }
     Widget content = widget.child;
     if (widget.decoration != null || hasStateBackground) {
-      final base =
-          widget.decoration ??
-          BoxDecoration(borderRadius: radius);
+      final base = widget.decoration ?? BoxDecoration(borderRadius: radius);
       final decoration = base.copyWith(
         color: stateColor ?? base.color,
         borderRadius: base.borderRadius ?? radius,

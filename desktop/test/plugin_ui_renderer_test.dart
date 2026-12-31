@@ -52,6 +52,7 @@ Future<void> _pump(
   Map<String, Object?> initialForm = const <String, Object?>{},
   VoidCallback? onClose,
   ImageProvider? Function(String relativePath)? imageResolver,
+  void Function(PluginUiController controller)? onControllerReady,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -64,6 +65,7 @@ Future<void> _pump(
           initialForm: initialForm,
           onClose: onClose,
           imageResolver: imageResolver,
+          onControllerReady: onControllerReady,
         ),
       ),
     ),
@@ -2365,10 +2367,7 @@ void main() {
     expect((decoration.border! as Border).top.width, 2);
     expect(decoration.boxShadow, isNotNull);
     expect(decoration.boxShadow!.single.blurRadius, 8);
-    expect(
-      decoration.borderRadius,
-      BorderRadius.circular(AppRadii.lg),
-    );
+    expect(decoration.borderRadius, BorderRadius.circular(AppRadii.lg));
   });
 
   testWidgets('P1-9 hoverBackground 悬停生效', (tester) async {
@@ -2393,10 +2392,7 @@ void main() {
         .firstWhere((widget) => widget.decoration is BoxDecoration);
     final decoration = container.decoration! as BoxDecoration;
     expect(decoration.color, const Color(0xFF112233));
-    expect(
-      decoration.borderRadius,
-      BorderRadius.circular(AppRadii.sm),
-    );
+    expect(decoration.borderRadius, BorderRadius.circular(AppRadii.sm));
   });
 
   testWidgets('P1-9 pressedBackground 按下生效', (tester) async {
@@ -2575,10 +2571,7 @@ void main() {
       controller.formatValue(date.millisecondsSinceEpoch, 'date'),
       '2026-03-05',
     );
-    expect(
-      controller.formatValue('not-a-date', 'date'),
-      'not-a-date',
-    );
+    expect(controller.formatValue('not-a-date', 'date'), 'not-a-date');
     expect(
       controller.formatValue(
         DateTime.now().subtract(const Duration(minutes: 5)).toIso8601String(),
@@ -2594,10 +2587,7 @@ void main() {
       contains('2 天前'),
     );
     expect(
-      controller.formatValue(
-        DateTime.now().toIso8601String(),
-        'relativeTime',
-      ),
+      controller.formatValue(DateTime.now().toIso8601String(), 'relativeTime'),
       '刚刚',
     );
     const longText = '123456789012345678901234567890';
@@ -2606,6 +2596,356 @@ void main() {
       '123456789012345678901234…',
     );
     expect(controller.formatValue('short', 'truncate'), 'short');
+  });
+
+  testWidgets('动作 then 链按顺序执行，任一步失败即停止', (tester) async {
+    final dispatcher = _FakeDispatcher();
+    final document = _document(<String, Object?>{
+      'type': 'column',
+      'children': <Object?>[
+        <String, Object?>{
+          'type': 'button',
+          'label': 'go',
+          'onTap': <String, Object?>{
+            'action': 'a',
+            'then': <Object?>[
+              <String, Object?>{'action': 'b'},
+              <String, Object?>{'action': 'c'},
+            ],
+          },
+        },
+      ],
+    });
+    await _pump(tester, document: document, dispatcher: dispatcher);
+    await tester.tap(find.text('go'));
+    await tester.pumpAndSettle();
+    expect(dispatcher.calls.map((call) => call.action).toList(), <String>[
+      'a',
+      'b',
+      'c',
+    ]);
+
+    dispatcher.calls.clear();
+    dispatcher.handlers['b'] = (_) =>
+        const PluginActionResult.failure('B 失败', code: 'bad');
+    await tester.tap(find.text('go'));
+    await tester.pumpAndSettle();
+    expect(dispatcher.calls.map((call) => call.action).toList(), <String>[
+      'a',
+      'b',
+    ]);
+    expect(find.text('B 失败'), findsOneWidget);
+  });
+
+  testWidgets('onTap 数组与 then 链嵌套按串行顺序执行', (tester) async {
+    final dispatcher = _FakeDispatcher();
+    final document = _document(<String, Object?>{
+      'type': 'button',
+      'label': 'nested',
+      'onTap': <Object?>[
+        <String, Object?>{
+          'action': 'x',
+          'then': <Object?>[
+            <String, Object?>{'action': 'y'},
+          ],
+        },
+        <String, Object?>{'action': 'z'},
+      ],
+    });
+    await _pump(tester, document: document, dispatcher: dispatcher);
+    await tester.tap(find.text('nested'));
+    await tester.pumpAndSettle();
+    expect(dispatcher.calls.map((call) => call.action).toList(), <String>[
+      'x',
+      'y',
+      'z',
+    ]);
+  });
+
+  testWidgets('chips 初始选中、点击切换写回表单并触发 onChange', (tester) async {
+    final dispatcher = _FakeDispatcher();
+    PluginUiController? controller;
+    final document = _document(<String, Object?>{
+      'type': 'chips',
+      'bind': 'form.tags',
+      'label': '标签',
+      'options': <Object?>[
+        <String, Object?>{'value': 'a', 'label': 'A'},
+        <String, Object?>{'value': 'b', 'label': 'B'},
+      ],
+      'onChange': <String, Object?>{
+        'action': 'test.changed',
+        'params': <String, Object?>{'value': '{{event.value}}'},
+      },
+    });
+    await _pump(
+      tester,
+      document: document,
+      dispatcher: dispatcher,
+      initialForm: const <String, Object?>{
+        'tags': <Object?>['a'],
+      },
+      onControllerReady: (value) => controller = value,
+    );
+    expect(find.text('标签'), findsOneWidget);
+    final chips = tester
+        .widgetList<FilterChip>(find.byType(FilterChip))
+        .toList();
+    expect(chips.length, 2);
+    expect(chips[0].selected, isTrue);
+    expect(chips[1].selected, isFalse);
+
+    await tester.tap(find.widgetWithText(FilterChip, 'B'));
+    await tester.pumpAndSettle();
+    expect(controller!.form['tags'], <Object?>['a', 'b']);
+    expect(dispatcher.calls.single.action, 'test.changed');
+    expect(dispatcher.calls.single.params['value'], <Object?>['a', 'b']);
+
+    await tester.tap(find.widgetWithText(FilterChip, 'A'));
+    await tester.pumpAndSettle();
+    expect(controller!.form['tags'], <Object?>['b']);
+  });
+
+  testWidgets('chips 支持绑定 options', (tester) async {
+    final dispatcher = _FakeDispatcher();
+    final document = _document(<String, Object?>{
+      'type': 'chips',
+      'bind': 'form.picked',
+      'options': <String, Object?>{'bind': 'state.options'},
+    });
+    await _pump(
+      tester,
+      document: document,
+      dispatcher: dispatcher,
+      initialState: const <String, Object?>{
+        'options': <Object?>[
+          <String, Object?>{'value': 'x', 'label': 'X'},
+          <String, Object?>{'value': 'y', 'label': 'Y'},
+        ],
+      },
+      initialForm: const <String, Object?>{
+        'picked': <Object?>['y'],
+      },
+    );
+    final chips = tester
+        .widgetList<FilterChip>(find.byType(FilterChip))
+        .toList();
+    expect(chips.length, 2);
+    expect(chips[0].selected, isFalse);
+    expect(chips[1].selected, isTrue);
+    await tester.tap(find.widgetWithText(FilterChip, 'X'));
+    await tester.pumpAndSettle();
+    final updated = tester
+        .widgetList<FilterChip>(find.byType(FilterChip))
+        .toList();
+    expect(updated[0].selected, isTrue);
+    expect(updated[1].selected, isTrue);
+  });
+
+  testWidgets('numberField stepper 增减、边界禁用并写回表单', (tester) async {
+    final dispatcher = _FakeDispatcher();
+    PluginUiController? controller;
+    final document = _document(<String, Object?>{
+      'type': 'column',
+      'children': <Object?>[
+        <String, Object?>{
+          'type': 'numberField',
+          'bind': 'form.count',
+          'label': '数量',
+          'min': 0,
+          'max': 2,
+          'step': 1,
+          'stepper': true,
+          'suffix': '个',
+        },
+      ],
+    });
+    await _pump(
+      tester,
+      document: document,
+      dispatcher: dispatcher,
+      initialForm: const <String, Object?>{'count': 0},
+      onControllerReady: (value) => controller = value,
+    );
+    IconButton buttonFor(IconData icon) =>
+        tester.widget<IconButton>(find.widgetWithIcon(IconButton, icon));
+
+    expect(buttonFor(Icons.remove).onPressed, isNull);
+    expect(buttonFor(Icons.add).onPressed, isNotNull);
+    expect(find.text('个'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.add));
+    await tester.pumpAndSettle();
+    expect(controller!.form['count'], 1);
+    var field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.controller!.text, '1');
+    expect(buttonFor(Icons.remove).onPressed, isNotNull);
+
+    await tester.tap(find.byIcon(Icons.add));
+    await tester.pumpAndSettle();
+    expect(controller!.form['count'], 2);
+    expect(buttonFor(Icons.add).onPressed, isNull);
+
+    await tester.tap(find.byIcon(Icons.remove));
+    await tester.pumpAndSettle();
+    expect(controller!.form['count'], 1);
+    await tester.tap(find.byIcon(Icons.remove));
+    await tester.pumpAndSettle();
+    expect(controller!.form['count'], 0);
+    expect(buttonFor(Icons.remove).onPressed, isNull);
+    field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.controller!.text, '0');
+  });
+
+  testWidgets('text lineHeight 与 letterSpacing 反映在 TextStyle 上', (
+    tester,
+  ) async {
+    final document = _document(<String, Object?>{
+      'type': 'column',
+      'children': <Object?>[
+        <String, Object?>{
+          'type': 'text',
+          'text': 'styled',
+          'lineHeight': 1.5,
+          'letterSpacing': 2,
+        },
+        <String, Object?>{
+          'type': 'text',
+          'text': 'selectable',
+          'selectable': true,
+          'lineHeight': 1.2,
+          'letterSpacing': -1,
+        },
+      ],
+    });
+    await _pump(tester, document: document, dispatcher: _FakeDispatcher());
+    final text = tester.widget<Text>(find.text('styled'));
+    expect(text.style?.height, 1.5);
+    expect(text.style?.letterSpacing, 2);
+    final selectable = tester.widget<SelectableText>(
+      find.byType(SelectableText),
+    );
+    expect(selectable.style?.height, 1.2);
+    expect(selectable.style?.letterSpacing, -1);
+  });
+
+  testWidgets('image width token 与数值生效', (tester) async {
+    final provider = MemoryImage(
+      base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk'
+        '+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      ),
+    );
+    final document = _document(<String, Object?>{
+      'type': 'column',
+      'children': <Object?>[
+        <String, Object?>{
+          'type': 'image',
+          'src': 'a.png',
+          'width': 'xs',
+          'height': 'xs',
+        },
+        <String, Object?>{
+          'type': 'image',
+          'src': 'b.png',
+          'width': 160,
+          'height': 'sm',
+        },
+      ],
+    });
+    await _pump(
+      tester,
+      document: document,
+      dispatcher: _FakeDispatcher(),
+      imageResolver: (_) => provider,
+    );
+    final images = tester.widgetList<Image>(find.byType(Image)).toList();
+    expect(images.length, 2);
+    expect(images[0].width, 20);
+    expect(images[1].width, 160);
+  });
+
+  testWidgets('progress animate 从旧值补间到新值', (tester) async {
+    final dispatcher = _FakeDispatcher();
+    PluginUiController? controller;
+    final document = _document(<String, Object?>{
+      'type': 'column',
+      'children': <Object?>[
+        <String, Object?>{
+          'type': 'progress',
+          'value': <String, Object?>{'bind': 'state.ratio'},
+          'animate': true,
+        },
+      ],
+    });
+    await _pump(
+      tester,
+      document: document,
+      dispatcher: dispatcher,
+      initialState: const <String, Object?>{'ratio': 0.2},
+      onControllerReady: (value) => controller = value,
+    );
+    expect(
+      tester
+          .widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator))
+          .value,
+      closeTo(0.2, 0.001),
+    );
+
+    controller!.state['ratio'] = 0.8;
+    controller!.notifyStateChanged();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final mid = tester
+        .widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator))
+        .value!;
+    expect(mid, greaterThan(0.2));
+    expect(mid, lessThan(0.8));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator))
+          .value,
+      closeTo(0.8, 0.001),
+    );
+  });
+
+  testWidgets('keyValue animate 数值补间到终值并保留格式化', (tester) async {
+    final dispatcher = _FakeDispatcher();
+    PluginUiController? controller;
+    final document = _document(<String, Object?>{
+      'type': 'keyValue',
+      'animate': true,
+      'items': <Object?>[
+        <String, Object?>{
+          'label': '百分比',
+          'value': <String, Object?>{
+            'bind': 'state.ratio',
+            'format': 'percent',
+          },
+        },
+        <String, Object?>{
+          'label': '数量',
+          'value': <String, Object?>{'bind': 'state.count'},
+        },
+      ],
+    });
+    await _pump(
+      tester,
+      document: document,
+      dispatcher: dispatcher,
+      initialState: const <String, Object?>{'ratio': 0.2, 'count': 10},
+      onControllerReady: (value) => controller = value,
+    );
+    expect(find.text('20%'), findsOneWidget);
+    expect(find.text('10'), findsOneWidget);
+
+    controller!.state['ratio'] = 0.8;
+    controller!.state['count'] = 42;
+    controller!.notifyStateChanged();
+    await tester.pumpAndSettle();
+    expect(find.text('80%'), findsOneWidget);
+    expect(find.text('42'), findsOneWidget);
   });
 }
 

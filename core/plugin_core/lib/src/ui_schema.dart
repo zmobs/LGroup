@@ -110,6 +110,8 @@ const Map<String, PluginComponentSpec> kPluginComponents =
           'color',
           'selectable',
           'overflow',
+          'lineHeight',
+          'letterSpacing',
         },
         requiredProps: <String>{'text'},
       ),
@@ -118,7 +120,14 @@ const Map<String, PluginComponentSpec> kPluginComponents =
         requiredProps: <String>{'text'},
       ),
       'progress': PluginComponentSpec(
-        props: <String>{'value', 'label', 'tone', 'thickness', 'color'},
+        props: <String>{
+          'value',
+          'label',
+          'tone',
+          'thickness',
+          'color',
+          'animate',
+        },
       ),
       'slider': PluginComponentSpec(
         props: <String>{
@@ -134,12 +143,13 @@ const Map<String, PluginComponentSpec> kPluginComponents =
         requiredProps: <String>{'bind'},
       ),
       'keyValue': PluginComponentSpec(
-        props: <String>{'items'},
+        props: <String>{'items', 'animate'},
         requiredProps: <String>{'items'},
       ),
       'image': PluginComponentSpec(
         props: <String>{
           'src',
+          'width',
           'height',
           'fit',
           'placeholder',
@@ -246,7 +256,12 @@ const Map<String, PluginComponentSpec> kPluginComponents =
           'step',
           'suffix',
           'required',
+          'stepper',
         },
+        requiredProps: <String>{'bind'},
+      ),
+      'chips': PluginComponentSpec(
+        props: <String>{'bind', 'label', 'options', 'onChange'},
         requiredProps: <String>{'bind'},
       ),
       'select': PluginComponentSpec(
@@ -394,6 +409,7 @@ const Set<String> kFormComponents = <String>{
   'switch',
   'checkbox',
   'segmented',
+  'chips',
   'slider',
   'codeEditor',
   'repeater',
@@ -412,6 +428,13 @@ const Set<String> kRepeaterItemComponents = <String>{
 };
 
 const Set<String> kGapTokens = <String>{'xs', 'sm', 'md', 'lg', 'xl'};
+const Set<String> kImageWidthTokens = <String>{
+  'xs',
+  'sm',
+  'md',
+  'lg',
+  'xl',
+};
 const Set<String> kPaddingTokens = <String>{
   'none',
   'xs',

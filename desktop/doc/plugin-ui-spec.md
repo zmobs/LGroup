@@ -368,12 +368,12 @@
 
 | 组件 | 字段 |
 | --- | --- |
-| `text` | `text`（字符串或 `{bind,format}`）、`tone` `size` `weight` `align` `maxLines`（都可绑定）；可选 `fontFamily` / `fontSize`（仅绑定，见 §4.6）、`autoFit`（布尔或绑定，为真时按可用空间等比缩小，保留声明字号字体样式）、`selectable`（布尔或绑定，渲染为可选文本 `SelectableText`）、`overflow`（`ellipsis` / `clip` / `fade` / `visible` 或绑定；不写时沿用 `maxLines` 非空则为 `ellipsis` 的旧行为） |
+| `text` | `text`（字符串或 `{bind,format}`）、`tone` `size` `weight` `align` `maxLines`（都可绑定）；可选 `fontFamily` / `fontSize`（仅绑定，见 §4.6）、`autoFit`（布尔或绑定，为真时按可用空间等比缩小，保留声明字号字体样式）、`selectable`（布尔或绑定，渲染为可选文本 `SelectableText`）、`overflow`（`ellipsis` / `clip` / `fade` / `visible` 或绑定；不写时沿用 `maxLines` 非空则为 `ellipsis` 的旧行为）、`lineHeight`（0.5–4.0 数值或绑定，行高倍数）、`letterSpacing`（-5–20 数值或绑定）；链接 `href` 仍未提供 |
 | `status` | `text` `tone` `icon`（`info` `success` `warning` `error`） |
 | `badge` | `label`（必填，字符串或绑定，≤40 字）、`tone`（`neutral` / `primary` / `success` / `warning` / `error`，静态或绑定）；渲染为小胶囊标签 |
-| `progress` | `value`（绑定 0~1；缺省或绑定为空时显示不确定进度）、`label`（支持绑定）、`tone`（支持 `state/form` 绑定）、`color`（`#RRGGBB` 或绑定）、`thickness`（1~24dp，默认 6，支持绑定） |
-| `keyValue` | `items: [{label, value}]`，`value` 支持绑定 |
-| `image` | `src`（包内相对路径，或 `data:image/...;base64,...`）、`height`（token：`xs` 20px 行内小图标 / `sm` 80 / `lg` 180，缺省 120）、`fit`；可选 `placeholder`（字符串或绑定，≤80 字，加载中/无图时显示文案）、`errorText`（字符串或绑定，≤80 字，加载失败显示）、`aspectRatio`（0.1–10 数值或绑定，按比例约束容器）、`radius`（静态枚举 `none` / `xs` / `sm` / `md` / `lg` 圆角 token）；`width` 档位未单独新增，宽度沿用通用布局 `width` / `height` 与 `aspectRatio` |
+| `progress` | `value`（绑定 0~1；缺省或绑定为空时显示不确定进度）、`label`（支持绑定）、`tone`（支持 `state/form` 绑定）、`color`（`#RRGGBB` 或绑定）、`thickness`（1~24dp，默认 6，支持绑定）、`animate`（布尔或绑定，默认 `false`；为真且 `value` 为数值时约 250ms 补间，值不确定/非数值保持原行为） |
+| `keyValue` | `items: [{label, value}]`，`value` 支持绑定；`animate`（布尔或绑定，默认 `false`；为真时数值型 `value` 补间并用其 `format` 格式化，值不确定/非数值保持原行为） |
+| `image` | `src`（包内相对路径，或 `data:image/...;base64,...`）、`height`（token：`xs` 20px 行内小图标 / `sm` 80 / `lg` 180，缺省 120）、`fit`；可选 `placeholder`（字符串或绑定，≤80 字，加载中/无图时显示文案）、`errorText`（字符串或绑定，≤80 字，加载失败显示）、`aspectRatio`（0.1–10 数值或绑定，按比例约束容器）、`radius`（静态枚举 `none` / `xs` / `sm` / `md` / `lg` 圆角 token）、`width`（token `xs` / `sm` / `md` / `lg` / `xl` 对应 20 / 80 / 120 / 180 / 240，或 0–4096 数值，不支持绑定）；未写 `width` 时仍沿用通用布局 `width` / `height` 与 `aspectRatio` |
 | `list` | `items`（绑定数组）、`item`（模板节点）、`emptyText`（支持绑定）、`loadingBind`（`{bind: "state.loading"}`，为真时显示宿主骨架屏）；行增删带淡入/收起过渡。行数 > 50 且所在布局有有限高度约束（例如通用 `height` / `maxHeight` 限定）时切换为 `ListView.builder` 懒构建；高度无界或 ≤ 50 行仍走原有动画列表；行内仍可用 `item.index` / `item.count`；支持 `sortBy`（字段名，支持点路径）、`sortOrder`（`asc`/`desc`，默认 `asc`）、`searchBind`（`form.*` / `local.*` 查询文本，大小写不敏感子串过滤）、`searchFields`（限定字段数组，最多 16 项，缺省搜索该项所有标量值）。仅本地 `items` 列表生效，`list.source` 分页数据源不应用；过滤排序后的列表决定 `item.index` / `item.count` |
 | `dataGrid` | `rows`（绑定数组）、`columns: [{key,label,align?,format?}]` 或 `columnsBind`（绑定 `state.*` / `env.*` 的动态列）、`emptyText`、`selectBind`（`form.*` / `local.*` 行勾选）、`rowActions`、`pageSize`（1–200）；行内 `item.*` 可用于参数绑定。`pageSize` 提供且行数超过 `pageSize` 时做本地分页，表格下方显示「上一页 / 第 X / Y 页 / 下一页」，`selectBind` 行下标仍按原始行，未提供或行数 ≤ `pageSize` 保持原样（本地分页，非懒加载）。`rowActions` 条目既支持旧式按钮 `{label,variant?,onTap,confirm?,disabledIf?}`，也支持带 `type` 的通用叶子组件节点（如 `switch` / `checkbox` / `button`），按行内 `item.*` 解析，与通用组件同校验同渲染，不允许容器组件；列支持 `width`（40–1200 数值，固定列宽）；`onRowTap`（动作，点击数据单元格按当前行 `item.*` 触发，操作列按钮不触发）、`sortBy` / `sortOrder`（对 `rows` 排序后再分页/渲染）；固定表头与完整列排序交互仍未实现 |
 | `keyGrid` | `keys: [{id,label?,x,y,w,h,kind?}]`（相对坐标，`kind` 为 `white`/`black`）、`columns` `rows` `emptyText`、`active: {session?,bind?,field?}`（session 走宿主状态通道，bind 走 `state.*`）、`onPress: {action,params?}`（鼠标点击预览，低频） |
@@ -385,12 +385,13 @@
 | --- | --- |
 | `textField` | `bind` `label` `placeholder` `maxLength` `multiline` `enabled` `required` `minLength` `pattern`（正则字符串） `autofocus`（布尔或绑定） `onChange`（动作，输入变化先写回表单再触发，参数支持 `{{event.value}}`，可配合 `debounceMs`）；`secret: true` 时显示明文/密文切换按钮；`multiline` 行高未单独提供 |
 | `codeEditor` | `bind` `label` `placeholder` `enabled` `required` `minLines` `maxLines` `minLength` `maxLength` `pattern`（带行号，复用 `CodeEditor`） |
-| `numberField` | `bind` `label` `min` `max` `step` `suffix` `required`（`min`/`max` 同时作为校验范围） |
+| `numberField` | `bind` `label` `min` `max` `step` `suffix` `required`（`min`/`max` 同时作为校验范围）、`stepper`（布尔或绑定，为 `true` 时显示加减按钮，按 `step` / `min` / `max` 调整数值） |
 | `slider` | `bind`（`form.*`）、`label`、`min` `max` `step`、`format`（`percent` / `int`）、`enabled`、`onChange: {action, params}`（可选，拖动结束后先写回表单再触发动作） |
 | `select` | `bind` `label` `options`（静态数组或 `state.*` 绑定，元素为 `{value,label}`）`placeholder` `required` `onChange: {action, params}`（可选，选完后先写回表单再触发动作） |
 | `radioGroup` | `bind`（必填 `form.*`）、`label`、`options`（静态数组或 `state.*` 绑定 `[{value,label}]`）、`required`、`onChange`（动作，选中的 `option.value` 通过 `{{event.value}}` 传入） |
 | `datePicker` | `bind`（必填 `form.*`，值为 `YYYY-MM-DD` 字符串）、`label`、`placeholder`、`required`、`onChange`（动作，选定新日期通过 `{{event.value}}` 传入） |
 | `timePicker` | `bind`（必填 `form.*`，值为 24 小时 `HH:mm` 字符串）、`label`、`placeholder`、`required`、`onChange`（动作，新时间通过 `{{event.value}}` 传入） |
+| `chips` | `bind`（可写绑定，值为选中值数组）、`label`、`options`（静态数组或 `state.*` 绑定 `[{value,label}]`）、`onChange`（动作，`event.value` 为新选中值数组）；渲染为 Wrap 排列的 FilterChip 多选组 |
 | `switch` | `bind` `label` `description` `onChange: {action, params}`（可选，切换后先写回表单再触发动作；无 `label` / `description` 时渲染紧凑开关） |
 | `checkbox` | `bind` `label` `description` `required`（必须勾选） `onChange: {action, params}`（可选，同 switch） |
 | `segmented` | `bind` `label` `options: [{value,label}]`（配合 `visibleIf` 做视图切换） |
@@ -398,7 +399,7 @@
 
 `bind` 必须是 `form.*` 或 `local.*`（可写；`local.*` 仅页面内存态、不落盘、不参与 `button.validate` 校验）；展示组件用 `state.*` / `env.*` / `local.*`。
 
-`select` / `switch` / `checkbox` / `radioGroup` / `datePicker` / `timePicker` 的 `onChange` 动作参数支持事件上下文：`{{event.value}}`（切换/选中的新值，布尔目标状态；`radioGroup` 为选中项 `option.value`，`datePicker` 为 `YYYY-MM-DD`，`timePicker` 为 `HH:mm`）与 `{{event.checked}}`（勾选新值）。动作执行期间该控件进入在途禁用并呈现乐观态，动作返回后以宿主 state 为准（如 `item.*` 绑定，失败时回落到原值）；`form.*` 绑定保留切换时即刻写回的兼容语义。
+`select` / `switch` / `checkbox` / `radioGroup` / `datePicker` / `timePicker` 的 `onChange` 动作参数支持事件上下文：`{{event.value}}`（切换/选中的新值，布尔目标状态；`radioGroup` 为选中项 `option.value`，`datePicker` 为 `YYYY-MM-DD`，`timePicker` 为 `HH:mm`，`chips` 为新选中值数组）与 `{{event.checked}}`（勾选新值）。动作执行期间该控件进入在途禁用并呈现乐观态，动作返回后以宿主 state 为准（如 `item.*` 绑定，失败时回落到原值）；`form.*` 绑定保留切换时即刻写回的兼容语义。
 
 `list.item` / `dataGrid` 行内模板可使用内置字段 `item.index`（0-based 当前行下标）与 `item.count`（当前列表/表格总条数；分页列表为已加载条数），绑定与动作参数模板均可用。
 
@@ -422,6 +423,8 @@
 **多动作**：`onTap` / `onLongPress` / `button.onTap` 既支持单个动作对象，也支持动作对象数组（最多 8 个）。数组按顺序**串行执行**，任一动作失败/超时/异常即停止后续动作；`confirm` 仍只确认一次（在整组动作开始前）。旧的单对象写法完全兼容。
 
 **动作对象超时 / 去抖**：动作对象写作 `{action, params?, timeoutMs?, debounceMs?}`（适用于 `onTap` / `onLongPress` / `onChange` / `onLoad` / `onEvent` / `refresh.action` 等动作位置）。`timeoutMs` 取 100–600000 毫秒整数，运行时超出范围按此区间钳制，且优先于宿主动作的默认超时；`debounceMs` 取 0–5000 毫秒，对「同一动作 + 同一参数」的连续触发只执行最后一次（比较时忽略顶层 `value` / `event`）。动作对象还可声明 `retry`（0–3 整数）：动作返回失败、超时或异常时最多重试 `retry` 次（间隔约 100ms），中间失败不提前定稿状态，最终成功按成功处理，最终仍失败才设置错误。
+
+**动作对象 `then` 链**：动作对象新增可选 `then: [动作对象...]`（非空、最多 8 项，then 内不支持嵌套 then）。动作本身成功后按顺序执行 `then` 中动作；每个动作各自应用自身的 `params` / `timeoutMs` / `debounceMs` / `retry` 与自身 `then`；任一环节失败/超时/异常即停止后续。语义与 `onTap` 数组串行一致（数组串行 + `then` 链共同构成 P1-18 完整多动作能力）。
 
 `disabledIf` 与 `visibleIf` 用同一套条件语法（叶子 `{path, equals/notEquals/in/exists/empty/gt/gte/lt/lte/contains}`，组合 `{all:[…]}` / `{any:[…]}` / `{not:{…}}`，见 §5.3），
 语义是**条件成立即禁用**；没有 `disabledIf` 的按钮永远可用。`dataGrid.rowActions`
@@ -936,6 +939,11 @@ ui.localState
 ui.layout.containerStyle
 ui.layout.rowShrink
 ui.format.extended
+ui.action.then
+ui.input.chipsStepper
+ui.text.lineHeightLetterSpacing
+ui.image.widthToken
+ui.animation.progressKeyValue
 ``
 
 ---
@@ -1036,3 +1044,10 @@ ui.format.extended
   - 新增绑定根 `local`（如 `local.query` / `local.open`）：仅页面生命周期内存状态、不落盘、跨页面不保留，新开页面或新建控制器时为空；输入组件的可写绑定及 `tabs.bind`、`section.collapsedBind`、`dataGrid.selectBind`、`list.searchBind`、`dialog.bind`、`dynamicForm.bind` 与展示属性绑定均可用 `local.*`；`button.validate` 只校验 `form.*`，`local.*` 不参与。
   - 格式化器白名单新增 `number`（千分位、最多 2 位小数去尾零）、`currency`（`¥` 千分位两位小数）、`date`（epoch 毫秒或 ISO → `YYYY-MM-DD`）、`relativeTime`（刚刚 / N 分钟前 / N 小时前 / N 天前，更早显示日期）、`truncate`（超过 24 字符截断加 `…`）；原有格式化器不变。
   - `kSupportedHostFeatures` 追加 `ui.localState`、`ui.layout.containerStyle`、`ui.layout.rowShrink`、`ui.format.extended`。
+- **变更记录 2026-12-31（then 链 / chips+stepper / 行高字距 / image width / 数值动画）**：
+  - 动作对象新增可选 `then: [动作对象...]`（非空、最多 8 项，then 内不支持嵌套）；动作本身成功后按顺序执行 `then` 中动作，每个动作各自应用 `params`/`timeoutMs`/`debounceMs`/`retry` 与自身 `then`；任一环节失败即停止后续，与 `onTap` 数组串行语义一致。P1-18 完整（数组串行 + `then` 链）。
+  - 新增输入组件 `chips`（`bind` 可写绑定，值为选中值数组；`label`；`options` 静态数组或 `state.*` 绑定 `[{value,label}]`；`onChange` 动作，`event.value` 为新选中值数组），渲染为 Wrap 的 FilterChip 多选组；`numberField` 新增 `stepper`（布尔或绑定），为 `true` 时显示加减按钮按 `step` / `min` / `max` 调整数值。P1-4 全部完成。
+  - `text` 新增 `lineHeight`（0.5–4.0 数值或绑定，行高倍数）与 `letterSpacing`（-5–20 数值或绑定）；链接 `href` 仍未提供。
+  - `image` 新增 `width` 档位：token `xs`/`sm`/`md`/`lg`/`xl`（20/80/120/180/240）或 0–4096 数值（不支持绑定）；P1-7 完成。
+  - `progress` 与 `keyValue` 新增 `animate`（布尔或绑定，默认 `false`）：`progress` 为真且 `value` 为数值时约 250ms 补间；`keyValue` 为真时数值型 `value` 补间并用其 `format` 格式化；值不确定/非数值时保持原行为。P1-13 完成，手势动画 P1-14 仍未做。
+  - `kSupportedHostFeatures` 追加 `ui.action.then`、`ui.input.chipsStepper`、`ui.text.lineHeightLetterSpacing`、`ui.image.widthToken`、`ui.animation.progressKeyValue`。
