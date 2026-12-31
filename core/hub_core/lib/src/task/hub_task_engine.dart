@@ -46,6 +46,10 @@ class HubTaskSubmitRequest {
     this.instruction = '',
     this.requesterId = '',
     this.triggerMessageId = '',
+    this.topicId = '',
+    this.appSessionId = '',
+    this.appId = '',
+    this.attachments = const <Map<String, dynamic>>[],
     this.review = const HubTaskReview(),
     this.userConfirmed,
   });
@@ -64,6 +68,10 @@ class HubTaskSubmitRequest {
   final String instruction;
   final String requesterId;
   final String triggerMessageId;
+  final String topicId;
+  final String appSessionId;
+  final String appId;
+  final List<Map<String, dynamic>> attachments;
   final HubTaskReview review;
   final Object? userConfirmed;
 }
@@ -235,6 +243,10 @@ class HubTaskEngine {
       error: error,
       expiresAtMs: expiresAtMs,
       transport: transport,
+      topicId: request.topicId,
+      appSessionId: request.appSessionId,
+      appId: request.appId,
+      attachments: request.attachments,
     );
     _emit('task.created', <String, dynamic>{'task': task.toJson()});
 
@@ -463,6 +475,7 @@ class HubTaskEngine {
     }
     final note = _trimText(frame['note'], 500);
     if (rawStatus == 'accepted' || rawStatus == 'progress') {
+      _applyFrameExtras(task, frame);
       final updated = store.updateTask(
         task.id,
         progress: note.isEmpty
@@ -514,6 +527,16 @@ class HubTaskEngine {
                 : note)
           : null,
     )!;
+    if (terminal) {
+      _closeTaskInteractions(
+        updated,
+        status == 'canceled'
+            ? 'canceled'
+            : (status == 'timeout' || status == 'expired')
+            ? 'expired'
+            : 'canceled',
+      );
+    }
     final event = store.appendEvent(task.id, 'status', <String, dynamic>{
       'status': status,
       if (note.isNotEmpty) 'note': note,
@@ -533,6 +556,7 @@ class HubTaskEngine {
     if (task.isTerminal || task.status == 'pending_approval') {
       return false;
     }
+    _applyFrameExtras(task, frame);
     final note = _trimText(frame['note'] ?? frame['text'], 500);
     final updated = store.updateTask(
       task.id,
@@ -715,6 +739,7 @@ class HubTaskEngine {
     final event = store.appendEvent(task.id, 'cancel', <String, dynamic>{
       'by': byId,
     });
+    _closeTaskInteractions(updated, 'canceled');
     final projected = _project(updated, note: '已取消');
     _emitTaskUpdated(projected, event: event);
     final port = _linkPort;
@@ -752,6 +777,7 @@ class HubTaskEngine {
         'status': status,
         'error': error,
       });
+      _closeTaskInteractions(updated, 'expired');
       final projected = _project(updated, note: error);
       _emitTaskUpdated(projected, event: event);
       timedOutTasks++;
@@ -763,6 +789,139 @@ class HubTaskEngine {
       timedOutTasks: timedOutTasks,
       expiredConfirmations: expiredConfirmations,
     );
+  }
+
+  void _applyFrameExtras(HubTask task, Map<String, dynamic> frame) {
+    final rawEvent = frame['event'];
+    if (rawEvent is Map) {
+      final event = Map<String, dynamic>.from(rawEvent);
+      if (event['seq'] is num) {
+        store.appendEvent(task.id, 'run_event', event);
+      }
+    }
+    final rawInteraction = frame['interaction'];
+    if (rawInteraction is Map) {
+      final interaction = Map<String, dynamic>.from(rawInteraction);
+      final id = '${interaction['interactionId'] ?? ''}'.trim();
+      if (id.isNotEmpty) {
+        final messageId = 'int_$id';
+        store.createTaskInteraction(
+          taskId: task.id,
+          interaction: interaction,
+          messageId: messageId,
+        );
+        _projector?.upsertInteraction(task, interaction, messageId: messageId);
+        store.appendEvent(task.id, 'interaction', <String, dynamic>{
+          'interactionId': id,
+          'status': 'pending',
+        });
+      }
+    }
+    final rawArtifact = frame['artifact'];
+    if (rawArtifact is Map) {
+      final artifact = Map<String, dynamic>.from(rawArtifact);
+      store.addTaskArtifact(task.id, artifact);
+      store.appendEvent(task.id, 'artifact', artifact);
+    }
+  }
+
+  void _closeTaskInteractions(HubTask task, String status) {
+    final pending = store.listTaskInteractions(task.id, status: 'pending');
+    for (final item in pending) {
+      final id = '${item['interactionId'] ?? ''}'.trim();
+      if (id.isEmpty) {
+        continue;
+      }
+      final applied = store.resolveTaskInteraction(
+        taskId: task.id,
+        interactionId: id,
+        status: status,
+      );
+      if (!applied) {
+        continue;
+      }
+      final updated = store.getTaskInteraction(task.id, id);
+      if (updated != null) {
+        _projector?.updateInteractionMessage(
+          task,
+          '${updated['messageId'] ?? ''}',
+          updated,
+        );
+      }
+    }
+  }
+
+  /// 回答交互卡（P6 Hub 路径）：先答者生效、幂等，转发给执行端。
+  Future<Map<String, dynamic>?> resolveInteraction({
+    required String taskId,
+    required String interactionId,
+    required String answer,
+    String resolvedBy = '',
+  }) async {
+    final task = store.getTask(taskId);
+    if (task == null) {
+      throw HubTaskException('not_found', '任务不存在：$taskId');
+    }
+    final row = store.getTaskInteraction(taskId, interactionId);
+    if (row == null) {
+      throw HubTaskException('not_found', '交互不存在：$interactionId');
+    }
+    if (row['status'] != 'pending') {
+      return row;
+    }
+    final now = _nowMs();
+    final expiresAt = row['expiresAt'] is int ? row['expiresAt'] as int : 0;
+    final String status;
+    if (expiresAt > 0 && now > expiresAt) {
+      status = 'expired';
+    } else {
+      final lowered = answer.toLowerCase();
+      final rejected =
+          row['kind'] == 'permission' &&
+          (lowered == 'deny' ||
+              lowered == 'reject' ||
+              lowered == 'rejected' ||
+              lowered == 'false');
+      status = rejected ? 'rejected' : 'answered';
+    }
+    store.resolveTaskInteraction(
+      taskId: taskId,
+      interactionId: interactionId,
+      status: status,
+      answer: answer,
+      answeredBy: resolvedBy,
+    );
+    final updated = store.getTaskInteraction(taskId, interactionId)!;
+    _projector?.updateInteractionMessage(
+      task,
+      '${updated['messageId'] ?? ''}',
+      updated,
+    );
+    final event = store.appendEvent(taskId, 'interaction', <String, dynamic>{
+      'interactionId': interactionId,
+      'status': status,
+      if (answer.isNotEmpty) 'answer': answer,
+      if (resolvedBy.isNotEmpty) 'by': resolvedBy,
+    });
+    _emitTaskUpdated(task, event: event);
+    final port = _linkPort;
+    if ((status == 'answered' || status == 'rejected') &&
+        port != null &&
+        task.transport != transportNone &&
+        task.ownerTerminalId.isNotEmpty) {
+      await port.sendFrame(
+        task.ownerTerminalId,
+        task.transport,
+        <String, dynamic>{
+          'type': 'bot_task_input',
+          'taskId': taskId,
+          'interactionId': interactionId,
+          'answer': answer,
+          if (resolvedBy.isNotEmpty) 'byId': resolvedBy,
+        },
+      );
+    }
+    return updated;
   }
 
   /// Peer 重连后按同 `taskId` 重发已派发未终态任务，不新建任务、不重复审批。
@@ -805,7 +964,11 @@ class HubTaskEngine {
       'instruction': task.instruction,
       'requesterId': task.requesterId,
       'triggerMessageId': task.triggerMessageId,
+      if (task.topicId.isNotEmpty) 'topicId': task.topicId,
+      if (task.appSessionId.isNotEmpty) 'sessionId': task.appSessionId,
+      if (task.appId.isNotEmpty) 'appId': task.appId,
       'args': task.args,
+      if (task.attachments.isNotEmpty) 'attachments': task.attachments,
       if (task.script.isNotEmpty) 'script': task.script,
       if (task.context.isNotEmpty) 'context': task.context,
       if (task.approval.isNotEmpty) 'approval': task.approval,

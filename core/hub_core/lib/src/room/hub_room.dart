@@ -42,6 +42,24 @@ Map<String, dynamic>? _decodeJsonMap(Object? raw) {
   return null;
 }
 
+List<Map<String, dynamic>>? _decodeJsonList(Object? raw) {
+  if (raw is! String || raw.trim().isEmpty) {
+    return null;
+  }
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is List) {
+      return <Map<String, dynamic>>[
+        for (final item in decoded)
+          if (item is Map) Map<String, dynamic>.from(item),
+      ];
+    }
+  } on FormatException {
+    // 损坏的 JSON 列按缺失处理。
+  }
+  return null;
+}
+
 String? _encodeJsonMap(Map<String, dynamic>? value) =>
     value == null ? null : jsonEncode(value);
 
@@ -67,6 +85,8 @@ class HubMessage {
     this.card,
     this.progress,
     this.meta,
+    this.attachments,
+    this.interaction,
     this.recalled = false,
     this.recalledAtMs,
   });
@@ -84,6 +104,8 @@ class HubMessage {
   final Map<String, dynamic>? card;
   final Map<String, dynamic>? progress;
   final Map<String, dynamic>? meta;
+  final List<Map<String, dynamic>>? attachments;
+  final Map<String, dynamic>? interaction;
   final int createdAtMs;
   final int updatedAtMs;
   final bool recalled;
@@ -116,6 +138,9 @@ class HubMessage {
       if (card != null) 'card': card,
       if (progress != null) 'progress': progress,
       if (confirm != null) 'confirm': confirm,
+      if (attachments != null && attachments!.isNotEmpty)
+        'attachments': attachments,
+      if (interaction != null) 'interaction': interaction,
       if (meta != null) 'meta': meta,
       'createdAt': createdAtMs,
       'updatedAt': updatedAtMs,
@@ -133,6 +158,13 @@ class HubMessage {
     Map<String, dynamic>? readMap(Object? value) =>
         value is Map ? Map<String, dynamic>.from(value) : null;
     final seq = readInt(json['localSeq'] ?? json['seq']);
+    final rawAttachments = json['attachments'];
+    final attachments = rawAttachments is List
+        ? <Map<String, dynamic>>[
+            for (final item in rawAttachments)
+              if (item is Map) Map<String, dynamic>.from(item),
+          ]
+        : null;
     return HubMessage(
       id: '${json['id'] ?? ''}',
       localSeq: seq,
@@ -147,6 +179,8 @@ class HubMessage {
       card: readMap(json['card']),
       progress: readMap(json['progress']),
       meta: readMap(json['meta']),
+      attachments: attachments,
+      interaction: readMap(json['interaction']),
       createdAtMs: readInt(json['createdAt']),
       updatedAtMs: readInt(json['updatedAt'] ?? json['createdAt']),
       recalled: json['recalled'] == true,
@@ -316,6 +350,8 @@ class HubRoom {
     Map<String, dynamic>? card,
     Map<String, dynamic>? progress,
     Map<String, dynamic>? meta,
+    List<Map<String, dynamic>>? attachments,
+    Map<String, dynamic>? interaction,
     int? createdAtMs,
     String? reqId,
   }) {
@@ -339,8 +375,9 @@ class HubRoom {
       db.raw.execute(
         'INSERT INTO messages (id, room, topic_id, sender_id, sender_name, '
         'sender_avatar, kind, text, file_json, meta_json, card_json, '
-        'progress_json, created_at, updated_at, recalled, rev) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1)',
+        'progress_json, attachments_json, interaction_json, created_at, '
+        'updated_at, recalled, rev) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 1)',
         <Object?>[
           messageId,
           room,
@@ -354,6 +391,10 @@ class HubRoom {
           _encodeJsonMap(normalizedMeta),
           _encodeJsonMap(card),
           _encodeJsonMap(progress),
+          attachments == null || attachments.isEmpty
+              ? null
+              : jsonEncode(attachments),
+          interaction == null ? null : jsonEncode(interaction),
           created,
           now,
         ],
@@ -379,6 +420,14 @@ class HubRoom {
         card: card == null ? null : Map<String, dynamic>.from(card),
         progress: progress == null ? null : Map<String, dynamic>.from(progress),
         meta: normalizedMeta,
+        attachments: attachments == null
+            ? null
+            : <Map<String, dynamic>>[
+                for (final item in attachments) Map<String, dynamic>.from(item),
+              ],
+        interaction: interaction == null
+            ? null
+            : Map<String, dynamic>.from(interaction),
         createdAtMs: created,
         updatedAtMs: now,
         rev: 1,
@@ -411,6 +460,7 @@ class HubRoom {
     Map<String, dynamic>? card,
     Map<String, dynamic>? progress,
     Map<String, dynamic>? meta,
+    Map<String, dynamic>? interaction,
     String? reqId,
   }) {
     final existing = _findMessage(id);
@@ -422,7 +472,8 @@ class HubRoom {
     final updated = db.transaction(() {
       db.raw.execute(
         'UPDATE messages SET kind = ?, text = ?, file_json = ?, card_json = ?, '
-        'progress_json = ?, meta_json = ?, updated_at = ?, rev = ? WHERE id = ?',
+        'progress_json = ?, meta_json = ?, interaction_json = ?, updated_at = ?, '
+        'rev = ? WHERE id = ?',
         <Object?>[
           kind ?? existing.kind,
           text ?? existing.text,
@@ -432,6 +483,9 @@ class HubRoom {
               ? _encodeJsonMap(existing.progress)
               : _encodeJsonMap(progress),
           meta == null ? _encodeJsonMap(existing.meta) : _encodeJsonMap(meta),
+          interaction == null
+              ? _encodeJsonMap(existing.interaction)
+              : _encodeJsonMap(interaction),
           now,
           nextRev,
           id,
@@ -451,6 +505,8 @@ class HubRoom {
         card: card ?? existing.card,
         progress: progress ?? existing.progress,
         meta: meta ?? existing.meta,
+        attachments: existing.attachments,
+        interaction: interaction ?? existing.interaction,
         createdAtMs: existing.createdAtMs,
         updatedAtMs: now,
         recalled: existing.recalled,
@@ -633,6 +689,8 @@ class HubRoom {
       card: _decodeJsonMap(row['card_json']),
       progress: _decodeJsonMap(row['progress_json']),
       meta: _decodeJsonMap(row['meta_json']),
+      attachments: _decodeJsonList(row['attachments_json']),
+      interaction: _decodeJsonMap(row['interaction_json']),
       createdAtMs: row['created_at'] as int,
       updatedAtMs: (row['updated_at'] as int?) ?? row['created_at'] as int,
       recalled: (row['recalled'] as int? ?? 0) == 1,

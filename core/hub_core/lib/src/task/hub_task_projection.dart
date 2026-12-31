@@ -5,6 +5,20 @@ import 'hub_task_store.dart';
 /// 消息落库/广播由实现方负责（Hub daemon 用 [HubRoomTaskProjector]）。
 abstract interface class HubTaskProgressProjector {
   HubMessage? project(HubTask task, {String? note, String? phase});
+
+  /// 落一条交互卡消息（同 id 幂等）。
+  HubMessage? upsertInteraction(
+    HubTask task,
+    Map<String, dynamic> interaction, {
+    required String messageId,
+  });
+
+  /// 更新已有交互卡消息的状态/回答。
+  HubMessage? updateInteractionMessage(
+    HubTask task,
+    String messageId,
+    Map<String, dynamic> interaction,
+  );
 }
 
 /// 把 [HubTask] 投影成 `prog_<taskId>` 进度卡消息：同任务始终更新同一行
@@ -13,10 +27,13 @@ abstract interface class HubTaskProgressProjector {
 /// 文案与线协议对齐旧服务端 `buildTaskProgressMessage`，桌面 Hub 客户端可直接
 /// 复用现有 `ChatProgressBody` 渲染。
 class HubRoomTaskProjector implements HubTaskProgressProjector {
-  HubRoomTaskProjector({required this.room, this.botNameResolver});
+  HubRoomTaskProjector({required this.room, this.botNameResolver, this.store});
 
   final HubRoom room;
   final String Function(String botId)? botNameResolver;
+
+  /// 可选：读取运行事件/产物，随进度卡一起投影给客户端。
+  final HubTaskStore? store;
 
   static const Map<String, String> _statusLabels = <String, String>{
     'success': '执行完成',
@@ -55,6 +72,20 @@ class HubRoomTaskProjector implements HubTaskProgressProjector {
     );
     final rawApp = task.args['app'];
     final app = rawApp is String ? rawApp.trim() : '';
+    final events = <Map<String, dynamic>>[];
+    final artifacts = <Map<String, dynamic>>[];
+    final taskStore = store;
+    if (taskStore != null) {
+      for (final event in taskStore.listEvents(task.id, limit: 500)) {
+        if (event.kind == 'run_event' && event.payload['seq'] is num) {
+          events.add(Map<String, dynamic>.from(event.payload));
+        }
+      }
+      if (events.length > 50) {
+        events.removeRange(0, events.length - 50);
+      }
+      artifacts.addAll(taskStore.listTaskArtifacts(task.id));
+    }
     final progress = <String, dynamic>{
       'taskId': task.id,
       'botId': botId,
@@ -64,6 +95,8 @@ class HubRoomTaskProjector implements HubTaskProgressProjector {
       'note': effectiveNote,
       if (app.isNotEmpty) 'app': app,
       if (effectivePhase.isNotEmpty) 'phase': effectivePhase,
+      if (events.isNotEmpty) 'events': events,
+      if (artifacts.isNotEmpty) 'artifacts': artifacts,
       'at': task.updatedAtMs,
       'text': text,
     };
@@ -94,6 +127,57 @@ class HubRoomTaskProjector implements HubTaskProgressProjector {
       meta:
           existing.meta ?? <String, dynamic>{'isBot': true, 'taskId': task.id},
     );
+  }
+
+  @override
+  HubMessage? upsertInteraction(
+    HubTask task,
+    Map<String, dynamic> interaction, {
+    required String messageId,
+  }) {
+    final botId = task.botId.trim();
+    if (botId.isEmpty || messageId.trim().isEmpty) {
+      return null;
+    }
+    final resolvedName = (botNameResolver?.call(botId) ?? '').trim();
+    final botName = resolvedName.isEmpty ? '机器人' : resolvedName;
+    final trigger = task.triggerMessageId.trim().isEmpty
+        ? null
+        : room.getMessage(task.triggerMessageId.trim());
+    final messageRoom = trigger?.room ?? 'lobby';
+    final topicId = task.topicId.isNotEmpty
+        ? task.topicId
+        : (trigger?.topicId ?? '');
+    final payload = <String, dynamic>{...interaction, 'taskId': task.id};
+    final prompt = '${interaction['prompt'] ?? ''}'.trim();
+    final existing = room.getMessage(messageId);
+    if (existing != null) {
+      return room.updateMessage(messageId, interaction: payload, text: prompt);
+    }
+    return room.appendMessage(
+      id: messageId,
+      room: messageRoom,
+      topicId: topicId,
+      senderId: botId,
+      senderName: botName,
+      kind: 'interaction',
+      text: prompt,
+      interaction: payload,
+      meta: <String, dynamic>{'isBot': true, 'taskId': task.id},
+    );
+  }
+
+  @override
+  HubMessage? updateInteractionMessage(
+    HubTask task,
+    String messageId,
+    Map<String, dynamic> interaction,
+  ) {
+    if (messageId.trim().isEmpty) {
+      return null;
+    }
+    final payload = <String, dynamic>{...interaction, 'taskId': task.id};
+    return room.updateMessage(messageId, interaction: payload);
   }
 
   static String _trimText(Object? raw, int maxLength) {

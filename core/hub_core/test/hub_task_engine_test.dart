@@ -573,4 +573,92 @@ void main() {
     expect(store.listEvents(dispatched.id).last.payload['redispatch'], isTrue);
     expect(await engine.redispatchPeer('offline_peer'), 0);
   });
+
+  test('P6 入站事件/交互/产物落库，交互回答转发 bot_task_input 且幂等', () async {
+    port.transports['dev_1'] = 'lan';
+    final task = await engine.submitTask(
+      HubTaskSubmitRequest(
+        botId: 'bot_dev',
+        botName: '书房分身',
+        ownerTerminalId: 'dev_1',
+        capabilities: capabilities,
+        writeCapabilities: writeCapabilities,
+        approvalMode: HubTaskApprovalMode.trust,
+        actionId: 'app.invoke',
+        args: const <String, dynamic>{
+          'app': 'opencode',
+          'action': 'opencode.run',
+          'args': <String, dynamic>{'instruction': '整理需求'},
+        },
+        instruction: '整理需求',
+        requesterId: 'ui:1',
+        triggerMessageId: 'msg_p6',
+        topicId: 'topic_1',
+        appId: 'opencode',
+        attachments: const <Map<String, dynamic>>[
+          <String, dynamic>{'id': 'f1', 'name': 'a.md', 'url': '/files/u/r/f1'},
+        ],
+      ),
+    );
+    expect(task.topicId, 'topic_1');
+    final frame = port.sent.last.frame;
+    expect(frame['topicId'], 'topic_1');
+    expect((frame['attachments'] as List<dynamic>).length, 1);
+
+    final handled = engine.handleIncomingFrame('dev_1', <String, dynamic>{
+      'type': 'bot_task_status',
+      'taskId': task.id,
+      'status': 'progress',
+      'note': '调用工具',
+      'phase': 'tool_call',
+      'seq': 1,
+      'event': <String, dynamic>{
+        'seq': 1,
+        'kind': 'tool_call',
+        'phase': 'tool_call',
+        'tool': 'Read',
+      },
+      'interaction': <String, dynamic>{
+        'interactionId': 'int_1',
+        'kind': 'question',
+        'prompt': '继续？',
+        'options': <Map<String, dynamic>>[
+          <String, dynamic>{'id': 'yes', 'label': '继续'},
+        ],
+      },
+      'artifact': <String, dynamic>{
+        'id': 'art_1',
+        'name': 'report.pdf',
+        'size': 10,
+        'url': '/files/u/r/art_1',
+      },
+    });
+    expect(handled, isTrue);
+    expect(store.getTaskInteraction(task.id, 'int_1')!['status'], 'pending');
+    expect(store.listTaskArtifacts(task.id).single['name'], 'report.pdf');
+    expect(
+      store.listEvents(task.id).any((item) => item.kind == 'run_event'),
+      isTrue,
+    );
+
+    port.sent.clear();
+    final resolved = await engine.resolveInteraction(
+      taskId: task.id,
+      interactionId: 'int_1',
+      answer: 'yes',
+      resolvedBy: 'ui:1',
+    );
+    expect(resolved!['status'], 'answered');
+    expect(port.sent.single.frame['type'], 'bot_task_input');
+    expect(port.sent.single.frame['answer'], 'yes');
+    expect(port.sent.single.frame['interactionId'], 'int_1');
+
+    final again = await engine.resolveInteraction(
+      taskId: task.id,
+      interactionId: 'int_1',
+      answer: 'no',
+      resolvedBy: 'ui:2',
+    );
+    expect(again!['answer'], 'yes');
+  });
 }

@@ -80,6 +80,10 @@ class HubChatRuntime {
   bool _disposed = false;
   bool get isDisposed => _disposed;
 
+  /// P6：分身任务消息派发回调（由 HubDaemon 注入，复用 HubTaskEngine）。
+  Future<void> Function(HubMessage message, HubTopic topic)?
+  remoteAgentDispatcher;
+
   /// 新消息落库后触发本地助手（`message.created` 事件驱动，不阻塞写入命令）。
   void _onEvent(Map<String, dynamic> event) {
     if (_disposed || event['type'] != 'message.created') {
@@ -92,6 +96,28 @@ class HubChatRuntime {
     final message = HubMessage.fromJson(Map<String, dynamic>.from(raw));
     if (message.isBot || message.kind != 'text') {
       return;
+    }
+    // P6 分身任务：复杂主题消息直接派发给执行端，不走本地助手编排。
+    final topicId = message.topicId.trim();
+    if (topicId.isNotEmpty) {
+      final topic = room.getTopic(topicId);
+      if (topic != null &&
+          topic.kind == 'complex' &&
+          (topic.dialogMode == 'remote_agent' || topic.appId.isNotEmpty)) {
+        final dispatcher = remoteAgentDispatcher;
+        if (dispatcher != null) {
+          unawaited(
+            dispatcher(message, topic).catchError((Object error) {
+              events.emit('task.dispatch_failed', <String, dynamic>{
+                'topicId': topic.id,
+                'messageId': message.id,
+                'error': '$error',
+              });
+            }),
+          );
+          return;
+        }
+      }
     }
     unawaited(orchestrator.handleMessage(message));
   }
@@ -235,7 +261,19 @@ class HubChatRuntime {
     final text = _str(args, 'text');
     final file = _map(args['file']);
     final card = _map(args['card']);
-    if (text.trim().isEmpty && file == null && card == null) {
+    final interaction = _map(args['interaction']);
+    final rawAttachments = args['attachments'];
+    final attachments = rawAttachments is List
+        ? <Map<String, dynamic>>[
+            for (final item in rawAttachments)
+              if (item is Map) Map<String, dynamic>.from(item),
+          ]
+        : null;
+    if (text.trim().isEmpty &&
+        file == null &&
+        card == null &&
+        interaction == null &&
+        (attachments == null || attachments.isEmpty)) {
       throw const HubControlException('invalid_args', '消息内容不能为空');
     }
     final roomName = _lobby(_str(args, 'room', fallback: 'lobby'));
@@ -263,6 +301,8 @@ class HubChatRuntime {
       card: card,
       progress: _map(args['progress']),
       meta: _map(args['meta']),
+      attachments: attachments,
+      interaction: interaction,
       createdAtMs: args['createdAt'] is num
           ? (args['createdAt'] as num).toInt()
           : null,
@@ -305,6 +345,7 @@ class HubChatRuntime {
       card: _map(args['card']),
       progress: _map(args['progress']),
       meta: _map(args['meta']),
+      interaction: _map(args['interaction']),
       reqId: invoke.reqId,
     );
     if (updated == null) {

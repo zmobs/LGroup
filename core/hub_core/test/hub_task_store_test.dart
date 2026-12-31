@@ -282,4 +282,68 @@ void main() {
       'pending',
     );
   });
+
+  test('P6 任务会话字段、交互与产物存取', () {
+    final store = buildStore();
+    final task = store.createTask(
+      botId: 'bot_dev',
+      triggerMessageId: 'msg_p6',
+      actionId: 'app.invoke',
+      topicId: 'topic_1',
+      appSessionId: 'sess_1',
+      appId: 'opencode',
+      attachments: const <Map<String, dynamic>>[
+        <String, dynamic>{
+          'id': 'f1',
+          'name': 'a.md',
+          'size': 5,
+          'contentType': 'text/markdown',
+          'url': '/files/u/r/f1',
+        },
+      ],
+    );
+    expect(task.topicId, 'topic_1');
+    expect(task.appSessionId, 'sess_1');
+    expect(task.appId, 'opencode');
+    expect(task.attachments.single['name'], 'a.md');
+    final frame = HubTaskEngine.botTaskFrame(task);
+    expect(frame['topicId'], 'topic_1');
+    expect(frame['sessionId'], 'sess_1');
+    expect(frame['appId'], 'opencode');
+    expect((frame['attachments'] as List<dynamic>).length, 1);
+
+    final interaction = store.createTaskInteraction(
+      taskId: task.id,
+      interaction: const <String, dynamic>{
+        'interactionId': 'int_1',
+        'kind': 'question',
+        'prompt': '继续？',
+        'options': <Map<String, dynamic>>[
+          <String, dynamic>{'id': 'yes', 'label': '继续'},
+        ],
+      },
+      messageId: 'int_int_1',
+    );
+    expect(interaction['status'], 'pending');
+    expect(
+      store.resolveTaskInteraction(
+        taskId: task.id,
+        interactionId: 'int_1',
+        status: 'answered',
+        answer: 'yes',
+        answeredBy: 'ui',
+      ),
+      isTrue,
+    );
+    expect(store.getTaskInteraction(task.id, 'int_1')!['answer'], 'yes');
+
+    store.addTaskArtifact(task.id, const <String, dynamic>{
+      'id': 'art_1',
+      'name': 'report.pdf',
+      'size': 10,
+      'contentType': 'application/pdf',
+      'url': '/files/u/r/art_1',
+    });
+    expect(store.listTaskArtifacts(task.id).single['name'], 'report.pdf');
+  });
 }

@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -357,14 +357,16 @@ class HubDaemon {
       }
       final chatRoom = chatRuntimeCandidate?.room;
       final chatBots = chatRuntimeCandidate?.bots;
+      final taskStore = HubTaskStore(db, clock: _clock);
       taskEngine = HubTaskEngine(
-        store: HubTaskStore(db, clock: _clock),
+        store: taskStore,
         linkPort: linkManager,
         events: events,
         projector: chatRoom == null
             ? null
             : HubRoomTaskProjector(
                 room: chatRoom,
+                store: taskStore,
                 botNameResolver: (botId) {
                   final bot = chatBots?.getBot(botId);
                   if (bot != null && bot.name.trim().isNotEmpty) {
@@ -375,6 +377,79 @@ class HubDaemon {
               ),
         clock: _clock,
       );
+      // P6：分身任务消息派发——按主题绑定的执行终端组装 `app.invoke` 任务。
+      chatRuntimeCandidate?.remoteAgentDispatcher = (message, topic) async {
+        final engine = taskEngine;
+        if (engine == null) {
+          return;
+        }
+        if (topic.appId.isEmpty || topic.actionId.isEmpty) {
+          events?.emit('task.dispatch_failed', <String, dynamic>{
+            'topicId': topic.id,
+            'messageId': message.id,
+            'error': '主题未绑定应用动作',
+          });
+          return;
+        }
+        HubDevice? device;
+        if (topic.participants.isNotEmpty) {
+          device = deviceStore?.findByTerminalId(topic.participants.first);
+        }
+        if (device == null && topic.instanceId.isNotEmpty) {
+          for (final item
+              in deviceStore?.listDevices() ?? const <HubDevice>[]) {
+            if (item.slotId == topic.instanceId ||
+                item.terminalId == topic.instanceId) {
+              device = item;
+              break;
+            }
+          }
+        }
+        if (device == null) {
+          events?.emit('task.dispatch_failed', <String, dynamic>{
+            'topicId': topic.id,
+            'messageId': message.id,
+            'error': '执行分身未连接主终端',
+          });
+          return;
+        }
+        final instruction = message.text.trim();
+        try {
+          await engine.submitTask(
+            HubTaskSubmitRequest(
+              botId: device.botId,
+              botName: device.name,
+              ownerTerminalId: device.terminalId,
+              capabilities: device.capabilities.toSet(),
+              writeCapabilities: device.writeCapabilities.toSet(),
+              approvalMode: HubTaskApprovalMode.trust,
+              actionId: 'app.invoke',
+              args: <String, dynamic>{
+                'app': topic.appId,
+                'action': topic.actionId,
+                'args': <String, dynamic>{
+                  ...topic.invokeArgs,
+                  'instruction': instruction,
+                },
+              },
+              instruction: instruction,
+              requesterId: message.senderId,
+              triggerMessageId: message.id,
+              topicId: topic.id,
+              appSessionId: topic.appSessionId,
+              appId: topic.appId,
+              attachments:
+                  message.attachments ?? const <Map<String, dynamic>>[],
+            ),
+          );
+        } on HubTaskException catch (error) {
+          events?.emit('task.dispatch_failed', <String, dynamic>{
+            'topicId': topic.id,
+            'messageId': message.id,
+            'error': error.message,
+          });
+        }
+      };
       attachmentStore = HubAttachmentStore(db, paths: paths, clock: _clock);
       final attachmentStoreForService = attachmentStore;
       blobService = HubBlobTransferService(
@@ -837,6 +912,8 @@ class HubDaemon {
         asyncHandler = () => _cmdTaskCancel(invoke.args);
       case 'task.confirm.resolve':
         asyncHandler = () => _cmdTaskConfirmResolve(invoke.args);
+      case 'task.interaction.resolve':
+        asyncHandler = () => _cmdTaskInteractionResolve(invoke.args);
       case 'task.redispatch':
         asyncHandler = () => _cmdTaskRedispatch(invoke.args);
       case 'attachment.put':
@@ -1102,6 +1179,10 @@ class HubDaemon {
       instruction: _str(args, 'instruction'),
       requesterId: _str(args, 'requesterId'),
       triggerMessageId: _str(args, 'triggerMessageId'),
+      topicId: _str(args, 'topicId'),
+      appSessionId: _str(args, 'appSessionId'),
+      appId: _str(args, 'appId'),
+      attachments: _mapList(args['attachments']),
       review: review,
       userConfirmed: args['userConfirmed'],
     );
@@ -1224,6 +1305,34 @@ class HubDaemon {
       );
     }
     return <String, dynamic>{'confirmation': confirmation.toJson()};
+  }
+
+  Future<Map<String, dynamic>> _cmdTaskInteractionResolve(
+    Map<String, dynamic> args,
+  ) async {
+    final engine = _requireTaskEngine();
+    final taskId = _str(args, 'taskId');
+    final interactionId = _str(args, 'interactionId');
+    if (taskId.isEmpty || interactionId.isEmpty) {
+      throw const HubControlException(
+        'invalid_args',
+        '缺少 taskId 或 interactionId',
+      );
+    }
+    final interaction = await engine.resolveInteraction(
+      taskId: taskId,
+      interactionId: interactionId,
+      answer: _str(args, 'answer'),
+      resolvedBy: _str(args, 'resolvedBy'),
+    );
+    if (interaction == null) {
+      throw HubControlException(
+        'not_found',
+        '交互不存在：$interactionId',
+        statusCode: 404,
+      );
+    }
+    return <String, dynamic>{'interaction': interaction};
   }
 
   Map<String, dynamic> _cmdTaskSweep() {
@@ -1421,6 +1530,16 @@ class HubDaemon {
       return Map<String, dynamic>.from(raw);
     }
     return null;
+  }
+
+  static List<Map<String, dynamic>> _mapList(Object? raw) {
+    if (raw is! List) {
+      return const <Map<String, dynamic>>[];
+    }
+    return <Map<String, dynamic>>[
+      for (final item in raw)
+        if (item is Map) Map<String, dynamic>.from(item),
+    ];
   }
 
   static List<String> _stringList(Object? raw) {

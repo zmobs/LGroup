@@ -48,6 +48,24 @@ List<String> _decodeStringList(Object? raw) {
   return <String>[];
 }
 
+List<Map<String, dynamic>> _decodeMapList(Object? raw) {
+  if (raw is! String || raw.trim().isEmpty) {
+    return const <Map<String, dynamic>>[];
+  }
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is List) {
+      return <Map<String, dynamic>>[
+        for (final item in decoded)
+          if (item is Map) Map<String, dynamic>.from(item),
+      ];
+    }
+  } on FormatException {
+    // 同上。
+  }
+  return const <Map<String, dynamic>>[];
+}
+
 /// 结构化分发给分身的任务（`tasks` 表）。
 class HubTask {
   const HubTask({
@@ -64,6 +82,10 @@ class HubTask {
     required this.status,
     required this.approval,
     required this.progress,
+    this.topicId = '',
+    this.appSessionId = '',
+    this.appId = '',
+    this.attachments = const <Map<String, dynamic>>[],
     this.resultMessageId,
     this.error,
     required this.createdAtMs,
@@ -82,6 +104,12 @@ class HubTask {
   final Map<String, dynamic> args;
   final String script;
   final List<String> context;
+
+  /// 远程应用会话（P6）：任务所属主题、应用会话与输入附件。
+  final String topicId;
+  final String appSessionId;
+  final String appId;
+  final List<Map<String, dynamic>> attachments;
 
   /// `pending` / `pending_approval` / `dispatched` / `running` /
   /// `success` / `failed` / `timeout` / `expired` / `canceled` / `rejected`。
@@ -130,6 +158,10 @@ class HubTask {
     'status': status,
     'approval': approval,
     'progress': progress,
+    if (topicId.isNotEmpty) 'topicId': topicId,
+    if (appSessionId.isNotEmpty) 'appSessionId': appSessionId,
+    if (appId.isNotEmpty) 'appId': appId,
+    if (attachments.isNotEmpty) 'attachments': attachments,
     if (resultMessageId != null) 'resultMessageId': resultMessageId,
     if (error != null) 'error': error,
     'createdAt': createdAtMs,
@@ -261,6 +293,10 @@ class HubTaskStore {
     String status = 'pending',
     String approval = '',
     String progress = '',
+    String topicId = '',
+    String appSessionId = '',
+    String appId = '',
+    List<Map<String, dynamic>> attachments = const <Map<String, dynamic>>[],
     String? resultMessageId,
     String? error,
     int? expiresAtMs,
@@ -281,8 +317,9 @@ class HubTaskStore {
         'INSERT INTO tasks (id, bot_id, trigger_message_id, requester_id, '
         'owner_terminal_id, instruction, action_id, args_json, script, '
         'context_json, status, approval, progress, result_message_id, error, '
-        'created_at, updated_at, expires_at, transport) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'created_at, updated_at, expires_at, transport, topic_id, '
+        'app_session_id, app_id, attachments_json) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         <Object?>[
           taskId,
           botId,
@@ -303,6 +340,10 @@ class HubTaskStore {
           now,
           expiresAtMs,
           transport,
+          topicId,
+          appSessionId,
+          appId,
+          jsonEncode(attachments),
         ],
       );
     });
@@ -619,6 +660,10 @@ class HubTaskStore {
       status: (row['status'] as String?) ?? 'pending',
       approval: (row['approval'] as String?) ?? '',
       progress: (row['progress'] as String?) ?? '',
+      topicId: (row['topic_id'] as String?) ?? '',
+      appSessionId: (row['app_session_id'] as String?) ?? '',
+      appId: (row['app_id'] as String?) ?? '',
+      attachments: _decodeMapList(row['attachments_json']),
       resultMessageId: row['result_message_id'] as String?,
       error: row['error'] as String?,
       createdAtMs: (row['created_at'] as int?) ?? 0,
@@ -626,6 +671,165 @@ class HubTaskStore {
       expiresAtMs: row['expires_at'] as int?,
       transport: (row['transport'] as String?) ?? 'none',
     );
+  }
+
+  // ---- 交互与产物（P6） ----
+
+  Map<String, dynamic> createTaskInteraction({
+    required String taskId,
+    required Map<String, dynamic> interaction,
+    required String messageId,
+  }) {
+    final id = '${interaction['interactionId'] ?? ''}'.trim();
+    final existing = getTaskInteraction(taskId, id);
+    if (existing != null) {
+      return existing;
+    }
+    final now = _nowMs();
+    db.raw.execute(
+      'INSERT INTO task_interactions (task_id, interaction_id, kind, prompt, '
+      'options_json, multi_select, allow_free_text, details_json, status, '
+      'answer, answered_by, answered_at, expires_at, message_id, created_at) '
+      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', '', '', 0, ?, ?, ?)",
+      <Object?>[
+        taskId,
+        id,
+        '${interaction['kind'] ?? 'question'}',
+        '${interaction['prompt'] ?? ''}',
+        jsonEncode(interaction['options'] ?? const <Object?>[]),
+        interaction['multiSelect'] == true ? 1 : 0,
+        interaction['allowFreeText'] == true ? 1 : 0,
+        jsonEncode(interaction['details'] ?? const <String, dynamic>{}),
+        interaction['expiresAt'] is num
+            ? (interaction['expiresAt'] as num).toInt()
+            : 0,
+        messageId,
+        now,
+      ],
+    );
+    return getTaskInteraction(taskId, id)!;
+  }
+
+  Map<String, dynamic>? getTaskInteraction(
+    String taskId,
+    String interactionId,
+  ) {
+    final rows = db.raw.select(
+      'SELECT * FROM task_interactions WHERE task_id = ? AND interaction_id = ?',
+      <Object?>[taskId, interactionId],
+    );
+    return rows.isEmpty ? null : _interactionFromRow(rows.first);
+  }
+
+  List<Map<String, dynamic>> listTaskInteractions(
+    String taskId, {
+    String? status,
+  }) {
+    final rows = db.raw.select(
+      status == null
+          ? 'SELECT * FROM task_interactions WHERE task_id = ? ORDER BY created_at ASC'
+          : 'SELECT * FROM task_interactions WHERE task_id = ? AND status = ? ORDER BY created_at ASC',
+      <Object?>[taskId, if (status != null) status],
+    );
+    return <Map<String, dynamic>>[
+      for (final row in rows) _interactionFromRow(row),
+    ];
+  }
+
+  bool resolveTaskInteraction({
+    required String taskId,
+    required String interactionId,
+    required String status,
+    String answer = '',
+    String answeredBy = '',
+  }) {
+    final now = _nowMs();
+    return db.transaction(() {
+      final rows = db.raw.select(
+        'SELECT * FROM task_interactions WHERE task_id = ? AND interaction_id = ?',
+        <Object?>[taskId, interactionId],
+      );
+      if (rows.isEmpty || rows.first['status'] != 'pending') {
+        return false;
+      }
+      db.raw.execute(
+        'UPDATE task_interactions SET status = ?, answer = ?, answered_by = ?, '
+        'answered_at = ? WHERE task_id = ? AND interaction_id = ?',
+        <Object?>[status, answer, answeredBy, now, taskId, interactionId],
+      );
+      return true;
+    });
+  }
+
+  Map<String, dynamic> _interactionFromRow(Row row) {
+    Object? decode(String? raw, Object? fallback) {
+      if (raw == null || raw.trim().isEmpty) {
+        return fallback;
+      }
+      try {
+        return jsonDecode(raw);
+      } on FormatException {
+        return fallback;
+      }
+    }
+
+    return <String, dynamic>{
+      'taskId': row['task_id'] as String,
+      'interactionId': row['interaction_id'] as String,
+      'kind': (row['kind'] as String?) ?? 'question',
+      'prompt': (row['prompt'] as String?) ?? '',
+      'options': decode(row['options_json'] as String?, const <Object?>[]),
+      'multiSelect': ((row['multi_select'] as int?) ?? 0) == 1,
+      'allowFreeText': ((row['allow_free_text'] as int?) ?? 0) == 1,
+      'details': decode(
+        row['details_json'] as String?,
+        const <String, dynamic>{},
+      ),
+      'status': (row['status'] as String?) ?? 'pending',
+      'answer': (row['answer'] as String?) ?? '',
+      'answeredBy': (row['answered_by'] as String?) ?? '',
+      'answeredAt': (row['answered_at'] as int?) ?? 0,
+      'expiresAt': (row['expires_at'] as int?) ?? 0,
+      'messageId': (row['message_id'] as String?) ?? '',
+      'createdAt': (row['created_at'] as int?) ?? 0,
+    };
+  }
+
+  void addTaskArtifact(String taskId, Map<String, dynamic> artifact) {
+    final id = '${artifact['id'] ?? artifact['name'] ?? ''}'.trim();
+    if (id.isEmpty || '${artifact['url'] ?? ''}'.trim().isEmpty) {
+      return;
+    }
+    db.raw.execute(
+      'INSERT OR IGNORE INTO task_artifacts (task_id, artifact_id, name, '
+      'size, content_type, url, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      <Object?>[
+        taskId,
+        id,
+        '${artifact['name'] ?? ''}',
+        artifact['size'] is num ? (artifact['size'] as num).toInt() : 0,
+        '${artifact['contentType'] ?? ''}',
+        '${artifact['url'] ?? ''}',
+        _nowMs(),
+      ],
+    );
+  }
+
+  List<Map<String, dynamic>> listTaskArtifacts(String taskId) {
+    final rows = db.raw.select(
+      'SELECT * FROM task_artifacts WHERE task_id = ? ORDER BY created_at ASC LIMIT 50',
+      <Object?>[taskId],
+    );
+    return <Map<String, dynamic>>[
+      for (final row in rows)
+        <String, dynamic>{
+          'id': row['artifact_id'] as String,
+          'name': (row['name'] as String?) ?? '',
+          'size': (row['size'] as int?) ?? 0,
+          'contentType': (row['content_type'] as String?) ?? '',
+          'url': (row['url'] as String?) ?? '',
+        },
+    ];
   }
 
   HubConfirmation _confirmationFromRow(Row row) {

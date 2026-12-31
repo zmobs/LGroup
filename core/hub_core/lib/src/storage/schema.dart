@@ -18,7 +18,7 @@ class HubMigration {
 }
 
 /// 目标 schema 版本（= 最后一个迁移的版本号）。
-const int kHubSchemaVersion = 2;
+const int kHubSchemaVersion = 3;
 
 /// 全部迁移，按版本号升序。
 const List<HubMigration> kHubMigrations = <HubMigration>[
@@ -350,6 +350,50 @@ const List<HubMigration> kHubMigrations = <HubMigration>[
         owner_terminal_id TEXT NOT NULL DEFAULT '',
         created_at        INTEGER NOT NULL,
         updated_at        INTEGER NOT NULL
+      )
+      ''',
+    ],
+  ),
+  HubMigration(
+    version: 3,
+    description: 'P6 分身任务：消息附件/交互、任务会话字段、交互与产物表',
+    statements: <String>[
+      'ALTER TABLE messages ADD COLUMN attachments_json TEXT',
+      'ALTER TABLE messages ADD COLUMN interaction_json TEXT',
+      "ALTER TABLE tasks ADD COLUMN topic_id TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE tasks ADD COLUMN app_session_id TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE tasks ADD COLUMN app_id TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE tasks ADD COLUMN attachments_json TEXT NOT NULL DEFAULT '[]'",
+      '''
+      CREATE TABLE task_interactions (
+        task_id         TEXT NOT NULL,
+        interaction_id  TEXT NOT NULL,
+        kind            TEXT NOT NULL DEFAULT 'question',
+        prompt          TEXT NOT NULL DEFAULT '',
+        options_json    TEXT NOT NULL DEFAULT '[]',
+        multi_select    INTEGER NOT NULL DEFAULT 0,
+        allow_free_text INTEGER NOT NULL DEFAULT 0,
+        details_json    TEXT NOT NULL DEFAULT '{}',
+        status          TEXT NOT NULL DEFAULT 'pending',
+        answer          TEXT NOT NULL DEFAULT '',
+        answered_by     TEXT NOT NULL DEFAULT '',
+        answered_at     INTEGER NOT NULL DEFAULT 0,
+        expires_at      INTEGER NOT NULL DEFAULT 0,
+        message_id      TEXT NOT NULL DEFAULT '',
+        created_at      INTEGER NOT NULL,
+        PRIMARY KEY (task_id, interaction_id)
+      )
+      ''',
+      '''
+      CREATE TABLE task_artifacts (
+        task_id      TEXT NOT NULL,
+        artifact_id  TEXT NOT NULL,
+        name         TEXT NOT NULL DEFAULT '',
+        size         INTEGER NOT NULL DEFAULT 0,
+        content_type TEXT NOT NULL DEFAULT '',
+        url          TEXT NOT NULL DEFAULT '',
+        created_at   INTEGER NOT NULL,
+        PRIMARY KEY (task_id, artifact_id)
       )
       ''',
     ],

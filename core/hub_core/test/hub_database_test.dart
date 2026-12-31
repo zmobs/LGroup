@@ -173,7 +173,7 @@ void main() {
     expect(rows, isEmpty);
   });
 
-  test('v1 数据库升级到 v2 时保留既有数据并新增 P1 表', () {
+  test('v1 数据库升级到最新版本时保留既有数据并新增后续表', () {
     final v1 = HubDatabase.open(
       paths.databaseFile,
       migrations: <HubMigration>[kHubMigrations.first],
@@ -188,8 +188,7 @@ void main() {
     final upgraded = HubDatabase.open(paths.databaseFile);
     addTearDown(upgraded.close);
     expect(upgraded.schemaVersion, kHubSchemaVersion);
-    expect(upgraded.schemaVersion, 2);
-    expect(upgraded.readMeta('schema_version'), '2');
+    expect(upgraded.readMeta('schema_version'), '$kHubSchemaVersion');
     expect(upgraded.readMeta('primary_terminal_id'), 'term_v1');
     expect(
       upgraded.raw.select('SELECT text FROM messages WHERE id = ?', <Object?>[
@@ -203,7 +202,13 @@ void main() {
         .toSet();
     expect(
       tables,
-      containsAll(<String>['hub_memory', 'hub_read_state', 'hub_bots']),
+      containsAll(<String>[
+        'hub_memory',
+        'hub_read_state',
+        'hub_bots',
+        'task_interactions',
+        'task_artifacts',
+      ]),
     );
   });
 
