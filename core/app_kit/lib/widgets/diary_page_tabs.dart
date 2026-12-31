@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../core/design_tokens.dart';
 import '../data/diary_pages.dart';
+import '../models/diary_tag_catalog.dart';
+import 'diary_tag_editor.dart';
 
 /// 日记页签条：显示当天所有页，提供切换、新增与页面级操作。
 ///
@@ -11,6 +13,7 @@ class DiaryPageTabs extends StatelessWidget {
   const DiaryPageTabs({
     super.key,
     required this.pages,
+    this.availableTags = const <DiaryTagCatalogItem>[],
     required this.activeIndex,
     required this.onSelect,
     required this.onAdd,
@@ -21,6 +24,7 @@ class DiaryPageTabs extends StatelessWidget {
   });
 
   final List<DiaryPage> pages;
+  final List<DiaryTagCatalogItem> availableTags;
   final int activeIndex;
   final ValueChanged<int> onSelect;
   final VoidCallback onAdd;
@@ -187,8 +191,10 @@ class DiaryPageTabs extends StatelessWidget {
     required ColorScheme scheme,
     required bool withCaret,
   }) {
-    final hasTags = pages[index].tags.isNotEmpty;
+    final tags = pages[index].tags;
     final color = active ? scheme.primary : scheme.onSurfaceVariant;
+    final visibleTags = tags.take(2).toList(growable: false);
+    final hiddenCount = tags.length - visibleTags.length;
     return Container(
       padding: const EdgeInsets.fromLTRB(10, 7, 8, 7),
       decoration: BoxDecoration(
@@ -202,8 +208,27 @@ class DiaryPageTabs extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (hasTags) ...[
-            Icon(Icons.label_rounded, size: 11, color: color),
+          if (visibleTags.isNotEmpty) ...[
+            for (final name in visibleTags) ...[
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: diaryTagColorFor(name, availableTags),
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 3),
+            ],
+            if (hiddenCount > 0)
+              Text(
+                '+$hiddenCount',
+                style: TextStyle(
+                  fontSize: AppTextSizes.small,
+                  fontWeight: FontWeight.w600,
+                  color: color,
+                ),
+              ),
             const SizedBox(width: 4),
           ],
           Text(

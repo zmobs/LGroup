@@ -1403,7 +1403,11 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
   Future<void> _openDiarySearch() async {
     final hit = await showDialog<DiarySearchHit>(
       context: context,
-      builder: (_) => DiarySearchDialog(service: _diarySearchService),
+      builder: (_) => DiarySearchDialog(
+        service: _diarySearchService,
+        tagSearchService: _tagSearchService,
+        tagRepository: _tagRepository,
+      ),
     );
     if (hit == null || !mounted) {
       return;
@@ -1411,6 +1415,16 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
     final date = DateTime.tryParse(hit.dateKey);
     if (date == null) {
       _showMessage('无法定位这条记录的日期');
+      return;
+    }
+    if (hit.kind == DiarySearchHitKind.tag) {
+      final pageId = hit.segmentId;
+      if (isSameDay(date, _selectedDate)) {
+        await _focusPageById(pageId);
+      } else {
+        _pendingOpenPageId = pageId;
+        await _selectDate(date);
+      }
       return;
     }
     if (hit.segmentId.isEmpty) {
@@ -2531,6 +2545,7 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
             const SizedBox(height: AppSpacing.sm),
             DiaryPageTabs(
               pages: _pages,
+              availableTags: _availableTags,
               activeIndex: _activePageIndex,
               onSelect: _goToPage,
               onAdd: () => unawaited(_addPage()),
@@ -2548,7 +2563,7 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
   Widget _buildEditorBody(ColorScheme scheme, {required bool compact}) {
     final Widget content;
     if (_pages.length <= 1) {
-      content = _buildActivePageBody(scheme);
+      content = _buildPageBody(scheme, 0, active: true);
     } else {
       content = PageView.builder(
         controller: _pageController,
@@ -2561,28 +2576,81 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [Expanded(child: content)],
+    );
+  }
+
+  /// 每页自己的页头：标题 + 该页标签摘要，随页一起滑动，不再提到整页顶部。
+  Widget _buildPageHeader(
+    ColorScheme scheme,
+    int index, {
+    required bool active,
+  }) {
+    if (index < 0 || index >= _pages.length) {
+      return const SizedBox.shrink();
+    }
+    final page = _pages[index];
+    final showTitle =
+        index > 0 || (_pages.length <= 1 && page.title.trim().isNotEmpty);
+    final showTagBar = active || page.tags.isNotEmpty;
+    if (!showTitle && !showTagBar) {
+      return const SizedBox.shrink();
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (!compact) ..._buildWidePageHeader(scheme),
-        if (compact && _activePageIndex > 0) _buildActivePageTitle(scheme),
-        Expanded(child: content),
+        if (showTitle)
+          index > 0
+              ? active
+                    ? _buildActivePageTitle(scheme)
+                    : _buildReadOnlyPageTitle(scheme, page, index)
+              : _buildDefaultPageTitle(page.title, scheme),
+        if (showTagBar) _buildPageTagBar(scheme, index, active: active),
       ],
     );
   }
 
-  /// 宽窗的页头：可编辑标题（第 2 页起）或只读默认页标题 + 标签摘要行。
-  List<Widget> _buildWidePageHeader(ColorScheme scheme) {
-    final index = _activePageIndex;
-    if (index < 0 || index >= _pages.length) {
-      return const <Widget>[];
-    }
-    final page = _pages[index];
-    return [
-      if (index > 0)
-        _buildActivePageTitle(scheme)
-      else if (_pages.length <= 1 && page.title.trim().isNotEmpty)
-        _buildDefaultPageTitle(page.title, scheme),
-      _buildPageTagSummaryBar(scheme),
-    ];
+  Widget _buildReadOnlyPageTitle(
+    ColorScheme scheme,
+    diary_pages.DiaryPage page,
+    int index,
+  ) {
+    final title = diary_pages.DiaryPages.titleFor(page, index);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(
+            color: scheme.outlineVariant.withValues(alpha: 0.45),
+          ),
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 3,
+            height: 20,
+            decoration: BoxDecoration(
+              color: scheme.outlineVariant,
+              borderRadius: BorderRadius.circular(AppRadii.pill),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: AppTextSizes.title,
+                fontWeight: FontWeight.w700,
+                color: scheme.onSurface,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildDefaultPageTitle(String title, ColorScheme scheme) {
@@ -2623,27 +2691,31 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
     );
   }
 
-  /// 宽窗标签摘要行：一行彩色标签 + 编辑入口；单页时顺带放新增页与页操作。
-  Widget _buildPageTagSummaryBar(ColorScheme scheme) {
-    final index = _activePageIndex;
-    if (index < 0 || index >= _pages.length) {
-      return const SizedBox.shrink();
-    }
+  /// 页内标签摘要行：只读显示该页彩色标签；仅当前页给出编辑入口。
+  Widget _buildPageTagBar(
+    ColorScheme scheme,
+    int index, {
+    required bool active,
+  }) {
     final page = _pages[index];
     final label = diary_pages.DiaryPages.titleFor(page, index);
-    final single = _pages.length <= 1;
+    final compact = PaneViewport.metricsOf(context).isCompact;
+    final single = !compact && _pages.length <= 1;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 6, 10, 4),
       child: Row(
         children: [
           Expanded(
-            child: DiaryPageTagSummary(
-              tags: page.tags,
-              availableTags: _availableTags,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: DiaryPageTagSummary(
+                tags: page.tags,
+                availableTags: _availableTags,
+              ),
             ),
           ),
-          _tagEditButton(scheme, index, empty: page.tags.isEmpty),
-          if (single) ...[
+          if (active) _tagEditButton(scheme, index, empty: page.tags.isEmpty),
+          if (active && single) ...[
             Tooltip(
               message: '新增页',
               child: TextButton.icon(
@@ -2678,17 +2750,21 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
   }
 
   Widget _tagEditButton(ColorScheme scheme, int index, {required bool empty}) {
-    return TextButton.icon(
-      onPressed: () => unawaited(_editPageTags(index)),
-      style: TextButton.styleFrom(
-        visualDensity: VisualDensity.compact,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        minimumSize: const Size(0, 28),
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        foregroundColor: scheme.onSurfaceVariant,
+    final label = empty ? '添加标签' : '编辑标签';
+    return Tooltip(
+      message: label,
+      child: TextButton.icon(
+        onPressed: () => unawaited(_editPageTags(index)),
+        style: TextButton.styleFrom(
+          visualDensity: VisualDensity.compact,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          minimumSize: const Size(0, 28),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          foregroundColor: scheme.onSurfaceVariant,
+        ),
+        icon: Icon(empty ? Icons.add_rounded : Icons.edit_outlined, size: 14),
+        label: Text(label),
       ),
-      icon: Icon(empty ? Icons.add_rounded : Icons.edit_outlined, size: 14),
-      label: Text(empty ? '添加标签' : '编辑标签'),
     );
   }
 
@@ -2732,7 +2808,7 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
     }
   }
 
-  /// 窄窗底栏：页切换（含页操作菜单）+ 标签摘要 + 编辑标签，固定 38px 高。
+  /// 窄窗底栏：只保留页切换与页操作菜单；标签已随页头展示在每页上方。
   Widget _buildCompactFooter(ColorScheme scheme) {
     final index = _activePageIndex;
     if (index < 0 || index >= _pages.length) {
@@ -2761,37 +2837,45 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
               onPressed: () => _goToPage(index - 1),
               scheme: scheme,
             ),
-          PopupMenuButton<String>(
-            tooltip: '页操作：$label',
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(),
-            position: PopupMenuPosition.under,
-            onSelected: (action) => _handlePageMenuAction(action, index),
-            itemBuilder: (context) => _pageMenuItems(index),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 120),
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: AppTextSizes.body,
-                        fontWeight: FontWeight.w700,
-                        color: scheme.onSurface,
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: PopupMenuButton<String>(
+                tooltip: '页操作：$label',
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(),
+                position: PopupMenuPosition.under,
+                onSelected: (action) => _handlePageMenuAction(action, index),
+                itemBuilder: (context) => _pageMenuItems(index),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 6,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 160),
+                        child: Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: AppTextSizes.body,
+                            fontWeight: FontWeight.w700,
+                            color: scheme.onSurface,
+                          ),
+                        ),
                       ),
-                    ),
+                      Icon(
+                        Icons.arrow_drop_down_rounded,
+                        size: 16,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ],
                   ),
-                  Icon(
-                    Icons.arrow_drop_down_rounded,
-                    size: 16,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ],
+                ),
               ),
             ),
           ),
@@ -2803,30 +2887,6 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
               onPressed: () => _goToPage(index + 1),
               scheme: scheme,
             ),
-          Container(
-            width: 1,
-            height: 16,
-            margin: const EdgeInsets.symmetric(horizontal: 6),
-            color: scheme.outlineVariant.withValues(alpha: 0.6),
-          ),
-          Expanded(
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: DiaryPageTagSummary(
-                tags: page.tags,
-                availableTags: _availableTags,
-              ),
-            ),
-          ),
-          IconButton(
-            tooltip: '编辑标签',
-            onPressed: () => unawaited(_editPageTags(index)),
-            icon: const Icon(Icons.label_rounded, size: 16),
-            color: scheme.onSurfaceVariant,
-            visualDensity: VisualDensity.compact,
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-          ),
         ],
       ),
     );
@@ -2909,14 +2969,22 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
   /// 非活动页只渲染只读预览，避免多个 DiaryBlockEditor 争用同一个控制器。
   /// 滑动结束后 onPageChanged 会把它切回可编辑页。
   Widget _buildPageBody(ColorScheme scheme, int index, {required bool active}) {
+    final Widget body;
     if (!active) {
-      final body = _pages[index].body;
-      return GestureDetector(
+      body = GestureDetector(
         onTap: () => _goToPage(index),
-        child: _buildPreviewFor(body, scheme),
+        child: _buildPreviewFor(_pages[index].body, scheme),
       );
+    } else {
+      body = _buildActivePageBody(scheme);
     }
-    return _buildActivePageBody(scheme);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildPageHeader(scheme, index, active: active),
+        Expanded(child: body),
+      ],
+    );
   }
 
   Widget _buildActivePageBody(ColorScheme scheme) => switch (_mode) {

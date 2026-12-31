@@ -7,15 +7,25 @@ import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/widgets/app_loading.dart';
 import 'package:lgroup_app_kit/core/formatters.dart';
 import 'package:lgroup_app_kit/data/diary_search.dart';
+import 'package:lgroup_app_kit/data/diary_tag_repository.dart';
+import 'package:lgroup_app_kit/data/diary_tag_search.dart';
 
-/// 日记搜索弹窗：关键词跨天搜索当天正文与资料条目的额外文档。
+/// 日记搜索弹窗：关键词跨天搜索当天正文与资料条目的额外文档，
+/// 也可按标签搜索页（输入 `tag:标签名` 或直接输入标签名）。
 ///
-/// 输入防抖 250ms，结果由 [DiarySearchService] 给出；点一条结果返回该
-/// [DiarySearchHit]，由日记页负责跳日期并打开对应资料条目。
+/// 输入防抖 250ms，结果由 [DiarySearchService] 与 [DiaryTagSearchService]
+/// 给出；点一条结果返回该 [DiarySearchHit]，由日记页负责跳日期并打开对应页。
 class DiarySearchDialog extends StatefulWidget {
-  const DiarySearchDialog({super.key, required this.service});
+  const DiarySearchDialog({
+    super.key,
+    required this.service,
+    this.tagSearchService,
+    this.tagRepository,
+  });
 
   final DiarySearchService service;
+  final DiaryTagSearchService? tagSearchService;
+  final DiaryTagRepository? tagRepository;
 
   @override
   State<DiarySearchDialog> createState() => _DiarySearchDialogState();
@@ -44,6 +54,71 @@ class _DiarySearchDialogState extends State<DiarySearchDialog> {
     );
   }
 
+  String? _explicitTagQuery(String raw) {
+    final lower = raw.toLowerCase();
+    if (lower.startsWith('tag:')) {
+      return raw.substring(4).trim();
+    }
+    if (raw.startsWith('标签:') || raw.startsWith('标签：')) {
+      return raw.substring(3).trim();
+    }
+    return null;
+  }
+
+  Future<List<DiarySearchHit>> _searchTags(
+    String query, {
+    required bool explicit,
+  }) async {
+    final searchService = widget.tagSearchService;
+    if (searchService == null || query.isEmpty) {
+      return const <DiarySearchHit>[];
+    }
+    final names = <String>{};
+    if (explicit) {
+      names.add(query);
+    } else {
+      final repository = widget.tagRepository;
+      if (repository == null) {
+        return const <DiarySearchHit>[];
+      }
+      try {
+        final tags = await repository.listTags();
+        final lower = query.toLowerCase();
+        for (final tag in tags) {
+          if (tag.name.toLowerCase().contains(lower)) {
+            names.add(tag.name);
+          }
+        }
+      } catch (_) {
+        return const <DiarySearchHit>[];
+      }
+    }
+    final seen = <String>{};
+    final hits = <DiarySearchHit>[];
+    for (final name in names) {
+      final tagHits = await searchService.search(name);
+      for (final hit in tagHits) {
+        final dateKey = hit.dateKey;
+        if (dateKey == null) {
+          continue;
+        }
+        if (!seen.add('$dateKey|${hit.pageId}')) {
+          continue;
+        }
+        hits.add(
+          DiarySearchHit(
+            dateKey: dateKey,
+            segmentId: hit.pageId,
+            title: hit.label,
+            snippet: '标签：$name',
+            kind: DiarySearchHitKind.tag,
+          ),
+        );
+      }
+    }
+    return hits;
+  }
+
   Future<void> _run(String value) async {
     final query = value.trim();
     if (query.isEmpty) {
@@ -60,7 +135,14 @@ class _DiarySearchDialogState extends State<DiarySearchDialog> {
       _error = null;
     });
     try {
-      final hits = await widget.service.search(query);
+      final explicitTag = _explicitTagQuery(query);
+      final hits = <DiarySearchHit>[];
+      if (explicitTag == null) {
+        hits.addAll(await widget.service.search(query));
+      }
+      hits.addAll(
+        await _searchTags(explicitTag ?? query, explicit: explicitTag != null),
+      );
       if (!mounted || _controller.text.trim() != query) {
         return;
       }
@@ -128,7 +210,7 @@ class _DiarySearchDialogState extends State<DiarySearchDialog> {
                 border: OutlineInputBorder(),
                 isDense: true,
                 prefixIcon: Icon(Icons.search_rounded, size: 18),
-                hintText: '搜索所有日记与资料文档…',
+                hintText: '搜索日记正文，或输入 标签名 / tag:标签名 按标签搜索…',
               ),
             ),
             const SizedBox(height: AppSpacing.sm),
@@ -157,7 +239,7 @@ class _DiarySearchDialogState extends State<DiarySearchDialog> {
     if (!_searched) {
       return Center(
         child: Text(
-          '输入关键词搜索所有日记；资料条目的额外文档也会一起搜。',
+          '输入关键词搜索所有日记与资料文档；也可以直接输入标签名或 tag:标签名 按标签搜索。',
           style: TextStyle(
             fontSize: AppTextSizes.small,
             color: scheme.onSurfaceVariant.withValues(alpha: 0.8),
@@ -195,11 +277,16 @@ class _DiarySearchDialogState extends State<DiarySearchDialog> {
   Widget _buildHit(BuildContext context, DiarySearchHit hit) {
     final scheme = Theme.of(context).colorScheme;
     final isDoc = hit.kind == DiarySearchHitKind.doc;
+    final isTag = hit.kind == DiarySearchHitKind.tag;
     return ListTile(
       dense: true,
       contentPadding: const EdgeInsets.symmetric(horizontal: 8),
       leading: Icon(
-        isDoc ? Icons.description_outlined : Icons.article_outlined,
+        isTag
+            ? Icons.label_outline_rounded
+            : isDoc
+            ? Icons.description_outlined
+            : Icons.article_outlined,
         size: 18,
         color: isDoc ? scheme.tertiary : scheme.onSurfaceVariant,
       ),

@@ -7,8 +7,9 @@ import 'diary_repository.dart';
 ///
 /// [DiarySearchHitKind.entry] 是当天正文命中（含主文档与内联碎片）；
 /// [DiarySearchHitKind.doc] 是资料条目的额外文档命中，带 [docFileName]，
-/// 点开时先跳日期再打开对应资料条目。
-enum DiarySearchHitKind { entry, doc }
+/// 点开时先跳日期再打开对应资料条目；
+/// [DiarySearchHitKind.tag] 是按标签命中的页，[segmentId] 存页 id。
+enum DiarySearchHitKind { entry, doc, tag }
 
 class DiarySearchHit {
   const DiarySearchHit({
