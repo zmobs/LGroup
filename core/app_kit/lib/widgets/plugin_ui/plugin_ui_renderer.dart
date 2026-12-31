@@ -86,6 +86,14 @@ class PluginUiRenderer extends StatelessWidget {
     if (padding != EdgeInsets.zero) {
       child = Padding(padding: padding, child: child);
     }
+    final containerDecoration = _containerDecoration(context);
+    final hoverBackground = pluginHexColor(_propValue('hoverBackground'));
+    final pressedBackground = pluginHexColor(_propValue('pressedBackground'));
+    final hasStateBackground =
+        hoverBackground != null || pressedBackground != null;
+    if (containerDecoration != null && !hasStateBackground) {
+      child = DecoratedBox(decoration: containerDecoration, child: child);
+    }
     final minWidth = _propNum('minWidth');
     final maxWidth = _propNum('maxWidth');
     final minHeight = _propNum('minHeight');
@@ -116,21 +124,27 @@ class PluginUiRenderer extends StatelessWidget {
     // 通用点击：任意容器/文本/图片都能挂 onTap / onLongPress（button 用自己的）。
     final tapActions = _actionRefs(_props['onTap']);
     final longPressActions = _actionRefs(_props['onLongPress']);
-    if (node.type != 'button' &&
-        (tapActions.isNotEmpty || longPressActions.isNotEmpty)) {
+    final tapEnabled =
+        node.type != 'button' &&
+        (tapActions.isNotEmpty || longPressActions.isNotEmpty);
+    if (tapEnabled || hasStateBackground) {
       final disabled = controller.isDisabledBy(
         _conditionFromRaw(_props['disabledIf']),
       );
-      final onTap = tapActions.isEmpty || disabled
+      final onTap = !tapEnabled || tapActions.isEmpty || disabled
           ? null
           : () => unawaited(_runAction(context, tapActions));
-      final onLongPress = longPressActions.isEmpty || disabled
+      final onLongPress = !tapEnabled || longPressActions.isEmpty || disabled
           ? null
           : () => unawaited(_runAction(context, longPressActions));
-      if (onTap != null || onLongPress != null) {
+      if (onTap != null || onLongPress != null || hasStateBackground) {
         child = _PluginTappable(
           onTap: onTap,
           onLongPress: onLongPress,
+          decoration: hasStateBackground ? containerDecoration : null,
+          borderRadius: BorderRadius.circular(_borderRadiusValue()),
+          hoverBackground: hoverBackground,
+          pressedBackground: pressedBackground,
           child: child,
         );
       }
@@ -280,6 +294,7 @@ class PluginUiRenderer extends StatelessWidget {
     BuildContext context, {
     bool elasticRow = false,
     bool elasticColumn = false,
+    bool shrinkNatural = false,
   }) {
     final result = <Widget>[];
     for (final child in node.children) {
@@ -299,7 +314,11 @@ class PluginUiRenderer extends StatelessWidget {
       }
       if (elasticRow) {
         if (kPluginNaturalWidthComponents.contains(child.type)) {
-          result.add(renderer);
+          result.add(
+            shrinkNatural
+                ? Flexible(fit: FlexFit.loose, child: renderer)
+                : renderer,
+          );
           continue;
         }
         result.add(Flexible(fit: FlexFit.loose, child: renderer));
@@ -351,11 +370,16 @@ class PluginUiRenderer extends StatelessWidget {
 
   Widget _buildRow(BuildContext context) {
     final gap = pluginGapValue(_propValue('gap'));
+    final shrink = _propBool('shrink');
     return LayoutBuilder(
       builder: (context, constraints) {
         // 宽度无界时不能出现 flex 子节点（Row 的断言），整行按自然宽度排布。
         final bounded = constraints.maxWidth.isFinite;
-        final children = _visibleChildren(context, elasticRow: bounded);
+        final children = _visibleChildren(
+          context,
+          elasticRow: bounded,
+          shrinkNatural: shrink,
+        );
         if (_bool(_props['wrap'])) {
           return _withBackground(
             Wrap(
@@ -416,7 +440,9 @@ class PluginUiRenderer extends StatelessWidget {
     final collapsible = _propBool('collapsible');
     final rawCollapsedBind = _props['collapsedBind'];
     final collapsedBind =
-        rawCollapsedBind is String && rawCollapsedBind.startsWith('form.')
+        rawCollapsedBind is String &&
+            (rawCollapsedBind.startsWith('form.') ||
+                rawCollapsedBind.startsWith('local.'))
         ? rawCollapsedBind
         : null;
     // section 用 Material 承载背景：内部可能放 CheckboxListTile / SwitchListTile，
@@ -781,7 +807,8 @@ class PluginUiRenderer extends StatelessWidget {
 
   Widget _buildTabs(BuildContext context) {
     final rawBind = _props['bind'];
-    final bind = rawBind is String && rawBind.startsWith('form.')
+    final bind = rawBind is String &&
+            (rawBind.startsWith('form.') || rawBind.startsWith('local.'))
         ? rawBind
         : null;
     final gap = pluginGapValue(_propValue('gap'));
@@ -1279,7 +1306,11 @@ class PluginUiRenderer extends StatelessWidget {
 
   String? _fieldError() {
     final bind = _string(_props['bind']);
-    if (bind == null || !bind.startsWith('form.')) {
+    if (bind == null ||
+        (!bind.startsWith('form.') && !bind.startsWith('local.'))) {
+      return null;
+    }
+    if (!bind.startsWith('form.')) {
       return null;
     }
     final key = bind.substring('form.'.length);
@@ -2249,6 +2280,81 @@ class PluginUiRenderer extends StatelessWidget {
 
   num? _num(Object? value) => value is num ? value : null;
 
+  double _borderRadiusValue() {
+    final raw = _props['border'];
+    if (raw is Map) {
+      final token = raw['radius'];
+      if (token is String) {
+        return switch (token) {
+          'none' => 0,
+          'xs' => AppRadii.xs,
+          'sm' => AppRadii.sm,
+          'md' => AppRadii.md,
+          'lg' => AppRadii.lg,
+          _ => AppRadii.md,
+        };
+      }
+    }
+    return AppRadii.md;
+  }
+
+  BoxDecoration? _containerDecoration(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    BoxBorder? border;
+    final rawBorder = _props['border'];
+    if (rawBorder is Map) {
+      final rawWidth = rawBorder['width'];
+      final width = rawWidth is num
+          ? rawWidth.toDouble().clamp(1, 8).toDouble()
+          : 1.0;
+      final color =
+          pluginHexColor(rawBorder['color']) ?? scheme.outlineVariant;
+      border = Border.all(color: color, width: width);
+    }
+    List<BoxShadow>? shadows;
+    final rawShadow = _propValue('shadow');
+    final shadowToken = rawShadow is String ? rawShadow.trim() : null;
+    switch (shadowToken) {
+      case 'low':
+        shadows = <BoxShadow>[
+          BoxShadow(
+            color: scheme.shadow.withValues(alpha: 0.10),
+            blurRadius: 4,
+            offset: const Offset(0, 1),
+          ),
+        ];
+        break;
+      case 'medium':
+        shadows = <BoxShadow>[
+          BoxShadow(
+            color: scheme.shadow.withValues(alpha: 0.14),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ];
+        break;
+      case 'high':
+        shadows = <BoxShadow>[
+          BoxShadow(
+            color: scheme.shadow.withValues(alpha: 0.18),
+            blurRadius: 16,
+            offset: const Offset(0, 4),
+          ),
+        ];
+        break;
+      default:
+        shadows = null;
+    }
+    if (border == null && shadows == null) {
+      return null;
+    }
+    return BoxDecoration(
+      border: border,
+      boxShadow: shadows,
+      borderRadius: BorderRadius.circular(_borderRadiusValue()),
+    );
+  }
+
   /// 节点 `padding`：token（none/xs/sm/md/lg/xl）、0–96 数值、四边对象或绑定。
   EdgeInsets _paddingValue() {
     final value = _propValue('padding');
@@ -2517,6 +2623,9 @@ class _ItemControllerView extends PluginUiController {
       }
       return current;
     }
+    if (path.startsWith('local.')) {
+      return base.resolvePath(path, event: event);
+    }
     if (path.startsWith('form.')) {
       final parts = path.substring('form.'.length).split('.');
       final key = parts.first;
@@ -2548,6 +2657,10 @@ class _ItemControllerView extends PluginUiController {
 
   @override
   void setFormValue(String bind, Object? value) {
+    if (bind.startsWith('local.')) {
+      base.setFormValue(bind, value);
+      return;
+    }
     if (!bind.startsWith('form.')) {
       return;
     }
@@ -4323,11 +4436,23 @@ class _TransitionConfig {
 /// 不用 `InkWell`：插件页与卡片不保证有 Material 祖先，这里只需要命中区域、
 /// 手型光标与轻量悬停/按压高亮。
 class _PluginTappable extends StatefulWidget {
-  const _PluginTappable({required this.child, this.onTap, this.onLongPress});
+  const _PluginTappable({
+    required this.child,
+    this.onTap,
+    this.onLongPress,
+    this.decoration,
+    this.borderRadius,
+    this.hoverBackground,
+    this.pressedBackground,
+  });
 
   final Widget child;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
+  final BoxDecoration? decoration;
+  final BorderRadius? borderRadius;
+  final Color? hoverBackground;
+  final Color? pressedBackground;
 
   @override
   State<_PluginTappable> createState() => _PluginTappableState();
@@ -4362,10 +4487,39 @@ class _PluginTappableState extends State<_PluginTappable> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final highlight = _hover || _pressed || _focused;
+    final hasStateBackground =
+        widget.hoverBackground != null || widget.pressedBackground != null;
+    final highlight = !hasStateBackground && (_hover || _pressed || _focused);
     final interactive = widget.onTap != null;
+    final radius =
+        widget.borderRadius ?? BorderRadius.circular(AppRadii.sm);
+    Color? stateColor;
+    if (_pressed) {
+      stateColor = widget.pressedBackground ?? widget.hoverBackground;
+    } else if (_hover) {
+      stateColor = widget.hoverBackground;
+    }
+    Widget content = widget.child;
+    if (widget.decoration != null || hasStateBackground) {
+      final base =
+          widget.decoration ??
+          BoxDecoration(borderRadius: radius);
+      final decoration = base.copyWith(
+        color: stateColor ?? base.color,
+        borderRadius: base.borderRadius ?? radius,
+      );
+      content = AnimatedContainer(
+        duration: AppMotion.fast,
+        decoration: decoration,
+        child: widget.child,
+      );
+    }
     final tappable = MouseRegion(
-      cursor: SystemMouseCursors.click,
+      cursor: interactive || widget.onLongPress != null
+          ? SystemMouseCursors.click
+          : (hasStateBackground
+                ? SystemMouseCursors.basic
+                : SystemMouseCursors.basic),
       onEnter: (_) => _setHover(true),
       onExit: (_) => _setHover(false),
       child: GestureDetector(
@@ -4377,7 +4531,7 @@ class _PluginTappableState extends State<_PluginTappable> {
         onLongPress: widget.onLongPress,
         child: Stack(
           children: <Widget>[
-            widget.child,
+            content,
             if (highlight)
               Positioned.fill(
                 child: IgnorePointer(
@@ -4389,7 +4543,7 @@ class _PluginTappableState extends State<_PluginTappable> {
                       border: _focused
                           ? Border.all(color: scheme.primary, width: 1.5)
                           : null,
-                      borderRadius: BorderRadius.circular(AppRadii.sm),
+                      borderRadius: radius,
                     ),
                   ),
                 ),

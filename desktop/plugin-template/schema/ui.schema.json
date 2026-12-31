@@ -2016,6 +2016,7 @@
                 "start"
               ]
             },
+            "shrink": {},
             "wrap": {
               "type": "boolean"
             }

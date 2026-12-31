@@ -180,6 +180,10 @@
 | `gap` | `xs` `sm` `md` `lg` `xl`，或 0–96 数值，也支持 `state.*` 绑定（不写时按 `md` = 12px） |
 | `padding` | `none` `xs` `sm` `md` `lg` `xl`，或 0–96 数值 / 绑定 / 四边对象 `{top,right,bottom,left}`（每边 token 或 0–96 数值） |
 | `minWidth` / `maxWidth` / `minHeight` / `maxHeight` | 通用布局尺寸约束，0–4096 数值或绑定 |
+| `border` | 通用容器边框，静态对象 `{width?, color?, radius?}`；`width` 1–8 默认 1；`color` 为 6/8 位 hex（缺省主题 outlineVariant）；`radius` 静态枚举 `none` / `xs` / `sm` / `md` / `lg`（缺省 `md`） |
+| `shadow` | 通用阴影档位，`none` / `low` / `medium` / `high`（静态或绑定），映射低/中/高三档阴影 |
+| `hoverBackground` | 通用悬停底色，hex 颜色或绑定；鼠标悬停时显示（可点击或声明了颜色的节点生效） |
+| `pressedBackground` | 通用按压底色，hex 颜色或绑定；鼠标按压时显示（可点击或声明了颜色的节点生效） |
 | `align` | `start` `center` `end` `stretch` |
 | `justify` | `start` `center` `end` `spaceBetween` |
 | `tone` | `primary` `secondary` `error` `success` `warning` |
@@ -207,6 +211,18 @@
     不参与剩余空间分配——尾部图标按钮因此贴在行尾，而不是被塞进右半区的
     左端（落在卡片正中）。
   - 其余组件（`text` 与各种表单控件）默认参与分配，需要收缩或换行。
+  - `row.shrink`（布尔或绑定，默认 `false`）：为 `true` 时，自然宽度子组件
+    （`button` / `status` / `image` / `spacer`）改为可收缩的 `Flexible(loose)`，
+    空间不足时收缩而不溢出；默认 `false` 保持旧布局。
+- **容器样式（通用布局属性，任意节点可声明）**：
+  - `border`：静态对象 `{width?, color?, radius?}`，不支持绑定；`width` 取 1–8
+    默认 1；`color` 为 `#RRGGBB` / `#RRGGBBAA`，缺省使用主题 `outlineVariant`；
+    `radius` 为静态枚举 `none` / `xs` / `sm` / `md` / `lg`，缺省 `md`。
+  - `shadow`：`none` / `low` / `medium` / `high`（静态或绑定），映射低/中/高三档阴影。
+  - `hoverBackground` / `pressedBackground`：hex 颜色或绑定，鼠标悬停 / 按压时显示；
+    仅对可点击节点或已声明颜色的节点生效。注意 `hoverBackground` / `pressedBackground`
+    叠在已有彩色 `background` 上时的可见性取决于颜色对比，浅色底上的浅色悬停可能不明显。
+  - 这三项让封面「卡片」类场景不必再只能依赖 `section` 底色。
 - **纵向伸展**：`column` 里的 `flex` 是**纵向**伸展，只在高度有界的容器里成立；
   插件页是滚动容器（高度无界），此时 `flex` 会被忽略并给出警告。要控制宽度，
   把子节点放进 `row` 并在 `row` 的子节点上写 `flex`。
@@ -329,13 +345,13 @@
 | 组件 | 字段 |
 | --- | --- |
 | `column` | `children` `gap` `align` `justify`（`justify` 控制纵向排布）、`background`（`#RRGGBB` 或 `state/form` 绑定） |
-| `row` | `children` `gap` `align` `justify` `wrap`、`background` |
-| `section` | `title` `description` `children` `gap`、`background`（覆盖默认区块底色）；可选 `collapsible`（布尔或绑定）、`collapsedBind`（可选 `form.*` 绑定，`true` 表示折叠；缺省用节点本地状态）、`actions`（可选叶子组件节点数组，最多 4 个，显示在标题右侧，如 `button`） |
+| `row` | `children` `gap` `align` `justify` `wrap`、`background`、`shrink`（布尔或绑定，默认 `false`；为真时自然宽度子组件 `button`/`status`/`image`/`spacer` 改为可收缩 `Flexible(loose)`，空间不足不溢出） |
+| `section` | `title` `description` `children` `gap`、`background`（覆盖默认区块底色）；可选 `collapsible`（布尔或绑定）、`collapsedBind`（可选 `form.*` / `local.*` 绑定，`true` 表示折叠；缺省用节点本地状态）、`actions`（可选叶子组件节点数组，最多 4 个，显示在标题右侧，如 `button`） |
 | `grid` | `columns`（必填 1–12 整数或绑定）、`gap`（数值/token/绑定）、`children`（栅格子项） |
 | `divider` | — |
 | `spacer` | `size`（`xs`~`xl`） |
-| `dialog` | `bind`（必须是 `form.*`，为真时弹出模态框，关闭写回 `false`）、`title` `description` `closeLabel` `gap` `size` `actions` `children`（`title`/`description`/`closeLabel`/`gap`/`size` 都支持绑定） |
-| `tabs` | `bind`（可选，`form.*` 选中下标，如 `form.activeTab`；缺省时选中态仅本地维护）、`gap`（数值/token/绑定）、`children`（若干 `tab`，至少 1 个） |
+| `dialog` | `bind`（`form.*` 或 `local.*`，为真时弹出模态框，关闭写回 `false`）、`title` `description` `closeLabel` `gap` `size` `actions` `children`（`title`/`description`/`closeLabel`/`gap`/`size` 都支持绑定） |
+| `tabs` | `bind`（可选，`form.*` / `local.*` 选中下标，如 `form.activeTab`、`local.activeTab`；缺省时选中态仅本地维护）、`gap`（数值/token/绑定）、`children`（若干 `tab`，至少 1 个） |
 | `tab` | `label`（必填，字符串或绑定，≤40 字）、`icon`（可选，动作图标 token/绑定）、`badge`（可选，字符串/绑定，≤20 字）、`children`（页内容节点） |
 
 `tabs` 渲染为顶部可选标签栏 + 只显示当前 tab 内容，不引入任意路由（无页面栈/路由切换动画）；`tab` 仅允许作为 `tabs` 的直接子节点，其他位置视为非法。
@@ -358,10 +374,10 @@
 | `progress` | `value`（绑定 0~1；缺省或绑定为空时显示不确定进度）、`label`（支持绑定）、`tone`（支持 `state/form` 绑定）、`color`（`#RRGGBB` 或绑定）、`thickness`（1~24dp，默认 6，支持绑定） |
 | `keyValue` | `items: [{label, value}]`，`value` 支持绑定 |
 | `image` | `src`（包内相对路径，或 `data:image/...;base64,...`）、`height`（token：`xs` 20px 行内小图标 / `sm` 80 / `lg` 180，缺省 120）、`fit`；可选 `placeholder`（字符串或绑定，≤80 字，加载中/无图时显示文案）、`errorText`（字符串或绑定，≤80 字，加载失败显示）、`aspectRatio`（0.1–10 数值或绑定，按比例约束容器）、`radius`（静态枚举 `none` / `xs` / `sm` / `md` / `lg` 圆角 token）；`width` 档位未单独新增，宽度沿用通用布局 `width` / `height` 与 `aspectRatio` |
-| `list` | `items`（绑定数组）、`item`（模板节点）、`emptyText`（支持绑定）、`loadingBind`（`{bind: "state.loading"}`，为真时显示宿主骨架屏）；行增删带淡入/收起过渡。行数 > 50 且所在布局有有限高度约束（例如通用 `height` / `maxHeight` 限定）时切换为 `ListView.builder` 懒构建；高度无界或 ≤ 50 行仍走原有动画列表；行内仍可用 `item.index` / `item.count`；支持 `sortBy`（字段名，支持点路径）、`sortOrder`（`asc`/`desc`，默认 `asc`）、`searchBind`（`form.*` 查询文本，大小写不敏感子串过滤）、`searchFields`（限定字段数组，最多 16 项，缺省搜索该项所有标量值）。仅本地 `items` 列表生效，`list.source` 分页数据源不应用；过滤排序后的列表决定 `item.index` / `item.count` |
-| `dataGrid` | `rows`（绑定数组）、`columns: [{key,label,align?,format?}]` 或 `columnsBind`（绑定 `state.*` / `env.*` 的动态列）、`emptyText`、`selectBind`（`form.*` 行勾选）、`rowActions`、`pageSize`（1–200）；行内 `item.*` 可用于参数绑定。`pageSize` 提供且行数超过 `pageSize` 时做本地分页，表格下方显示「上一页 / 第 X / Y 页 / 下一页」，`selectBind` 行下标仍按原始行，未提供或行数 ≤ `pageSize` 保持原样（本地分页，非懒加载）。`rowActions` 条目既支持旧式按钮 `{label,variant?,onTap,confirm?,disabledIf?}`，也支持带 `type` 的通用叶子组件节点（如 `switch` / `checkbox` / `button`），按行内 `item.*` 解析，与通用组件同校验同渲染，不允许容器组件；列支持 `width`（40–1200 数值，固定列宽）；`onRowTap`（动作，点击数据单元格按当前行 `item.*` 触发，操作列按钮不触发）、`sortBy` / `sortOrder`（对 `rows` 排序后再分页/渲染）；固定表头与完整列排序交互仍未实现 |
+| `list` | `items`（绑定数组）、`item`（模板节点）、`emptyText`（支持绑定）、`loadingBind`（`{bind: "state.loading"}`，为真时显示宿主骨架屏）；行增删带淡入/收起过渡。行数 > 50 且所在布局有有限高度约束（例如通用 `height` / `maxHeight` 限定）时切换为 `ListView.builder` 懒构建；高度无界或 ≤ 50 行仍走原有动画列表；行内仍可用 `item.index` / `item.count`；支持 `sortBy`（字段名，支持点路径）、`sortOrder`（`asc`/`desc`，默认 `asc`）、`searchBind`（`form.*` / `local.*` 查询文本，大小写不敏感子串过滤）、`searchFields`（限定字段数组，最多 16 项，缺省搜索该项所有标量值）。仅本地 `items` 列表生效，`list.source` 分页数据源不应用；过滤排序后的列表决定 `item.index` / `item.count` |
+| `dataGrid` | `rows`（绑定数组）、`columns: [{key,label,align?,format?}]` 或 `columnsBind`（绑定 `state.*` / `env.*` 的动态列）、`emptyText`、`selectBind`（`form.*` / `local.*` 行勾选）、`rowActions`、`pageSize`（1–200）；行内 `item.*` 可用于参数绑定。`pageSize` 提供且行数超过 `pageSize` 时做本地分页，表格下方显示「上一页 / 第 X / Y 页 / 下一页」，`selectBind` 行下标仍按原始行，未提供或行数 ≤ `pageSize` 保持原样（本地分页，非懒加载）。`rowActions` 条目既支持旧式按钮 `{label,variant?,onTap,confirm?,disabledIf?}`，也支持带 `type` 的通用叶子组件节点（如 `switch` / `checkbox` / `button`），按行内 `item.*` 解析，与通用组件同校验同渲染，不允许容器组件；列支持 `width`（40–1200 数值，固定列宽）；`onRowTap`（动作，点击数据单元格按当前行 `item.*` 触发，操作列按钮不触发）、`sortBy` / `sortOrder`（对 `rows` 排序后再分页/渲染）；固定表头与完整列排序交互仍未实现 |
 | `keyGrid` | `keys: [{id,label?,x,y,w,h,kind?}]`（相对坐标，`kind` 为 `white`/`black`）、`columns` `rows` `emptyText`、`active: {session?,bind?,field?}`（session 走宿主状态通道，bind 走 `state.*`）、`onPress: {action,params?}`（鼠标点击预览，低频） |
-| `dynamicForm` | `fields`（绑定数组，schema 来自 `state`/`env`/`form`）、`bind`（必须是 `form.*`，字段值写到 `bind.<key>`）、`emptyText` `gap`；字段描述 `{key,label?,type?,placeholder?,description?,enabled?,options?,min?,max?,suffix?,maxLength?,minLines?,maxLines?,onChange?}`，`type` 支持 `text`（默认）/ `multiline` / `secret` / `number` / `select` / `switch` / `checkbox` / `code` |
+| `dynamicForm` | `fields`（绑定数组，schema 来自 `state`/`env`/`form`）、`bind`（必须是 `form.*` 或 `local.*`，字段值写到 `bind.<key>`）、`emptyText` `gap`；字段描述 `{key,label?,type?,placeholder?,description?,enabled?,options?,min?,max?,suffix?,maxLength?,minLines?,maxLines?,onChange?}`，`type` 支持 `text`（默认）/ `multiline` / `secret` / `number` / `select` / `switch` / `checkbox` / `code` |
 
 ### 4.3 输入
 
@@ -380,7 +396,7 @@
 | `segmented` | `bind` `label` `options: [{value,label}]`（配合 `visibleIf` 做视图切换） |
 | `repeater` | `bind`（字符串数组）、`item`（模板，`bind:"item"`）、`minItems` `maxItems` `itemMaxLength` `addLabel` `removeLabel` |
 
-`bind` 必须是 `form.*`（可写）；展示组件用 `state.*` / `env.*`。
+`bind` 必须是 `form.*` 或 `local.*`（可写；`local.*` 仅页面内存态、不落盘、不参与 `button.validate` 校验）；展示组件用 `state.*` / `env.*` / `local.*`。
 
 `select` / `switch` / `checkbox` / `radioGroup` / `datePicker` / `timePicker` 的 `onChange` 动作参数支持事件上下文：`{{event.value}}`（切换/选中的新值，布尔目标状态；`radioGroup` 为选中项 `option.value`，`datePicker` 为 `YYYY-MM-DD`，`timePicker` 为 `HH:mm`）与 `{{event.checked}}`（勾选新值）。动作执行期间该控件进入在途禁用并呈现乐观态，动作返回后以宿主 state 为准（如 `item.*` 绑定，失败时回落到原值）；`form.*` 绑定保留切换时即刻写回的兼容语义。
 
@@ -505,9 +521,15 @@
 { "bind": "state.savedMottos", "format": "firstNonEmpty" }
 ```
 
-- 路径根只能是 `state` / `form` / `ui` / `env` / `item`。
+- 路径根只能是 `state` / `form` / `ui` / `env` / `item` / `local`。
 - 路径按 `.` 分段，只支持对象字段与数组下标（`form.mottos.0`）；不支持函数、运算、括号。
 - 缺失路径返回 `null`；`text` 渲染为空串，动作参数得到 `null`（由动作校验决定是否报错）。
+- `local` 根：节点本地状态（如 `local.query` / `local.open`），仅页面生命周期内保留在
+  内存中，**不落盘**、跨页面不保留；新开页面或新建控制器时 `local` 为空。
+  - 可写范围：所有输入组件的可写绑定，以及 `tabs.bind`、`section.collapsedBind`、
+    `dataGrid.selectBind`、`list.searchBind`、`dialog.bind`、`dynamicForm.bind`
+    与展示属性绑定均可使用 `local.*`。
+  - 表单校验 `button.validate` 只校验 `form.*` 字段，`local.*` 不参与校验。
 
 ### 5.2 格式化（白名单）
 
@@ -519,6 +541,14 @@
 | `bytes` | 数字 → `1.2 MB` |
 | `percent` | 0~1 → `42%` |
 | `datetime` | 毫秒时间戳 → 本地时间 |
+| `number` | 千分位分隔，最多保留 2 位小数并去掉尾部零 |
+| `currency` | 人民币格式，`¥` + 千分位 + 两位小数 |
+| `date` | epoch 毫秒或 ISO 字符串 → `YYYY-MM-DD` |
+| `relativeTime` | `刚刚` / `N 分钟前` / `N 小时前` / `N 天前`，更早显示日期 |
+| `truncate` | 超过 24 字符截断并追加 `…`（固定 24 字符，无参数配置） |
+
+原有格式化器（`text` / `firstNonEmpty` / `joinLines` / `bytes` / `percent` / `datetime` /
+`countdown` / `duration`）行为不变；新格式化器只在宿主实现，插件只能引用名字。
 
 ### 5.3 条件
 
@@ -902,6 +932,10 @@ ui.text.selectableOverflow
 ui.image.placeholderAspectRadius
 ui.a11y.semanticsLabel
 ui.field.onChangeAutofocus
+ui.localState
+ui.layout.containerStyle
+ui.layout.rowShrink
+ui.format.extended
 ``
 
 ---
@@ -996,3 +1030,9 @@ ui.field.onChangeAutofocus
   - `section` 新增 `collapsible`（布尔或绑定）、`collapsedBind`（可选 `form.*` 绑定，`true` 表示折叠；缺省用节点本地状态）、`actions`（可选叶子组件节点数组，最多 4 个，显示在标题右侧，如 `button`）；折叠时隐藏 children，点击标题区箭头切换并写回 `collapsedBind`；无自定义展开动画。
   - 新增布局组件 `grid`：`columns`（必填 1–12 整数或绑定）、`gap`（数值/token/绑定）、`children` 为栅格子项；按可用宽度等分列宽并用 Wrap 换行排布，无界宽度回退固定列宽。
   - `PluginActionResult`（`plugin_engine`）新增可选 `fields: {字段路径: 文案}`；动作成功或失败返回 `fields` 时宿主控制器合并写入 `form.errors.<字段路径>`，渲染器在对应输入组件下方展示字段错误；字段路径使用去掉 `form.` 前缀的键（如 `addName` / `user.name`）；`ok=false` 时页面仍显示顶部错误条。
+- **变更记录 2026-12-31（容器样式 / row shrink / local 状态 / 格式化器扩展）**：
+  - 通用布局属性（任意节点可声明）新增 `border`（静态对象 `{width?, color?, radius?}`，`width` 1–8 默认 1、`color` 为 6/8 位 hex 缺省主题 `outlineVariant`、`radius` 静态枚举 `none/xs/sm/md/lg` 缺省 `md`，不支持绑定）、`shadow`（`none/low/medium/high`，静态或绑定，映射低/中/高三档阴影）、`hoverBackground` / `pressedBackground`（hex 颜色或绑定，鼠标悬停/按压时显示，可点击或声明了颜色的节点生效；注意叠在彩色背景上的可见性）。
+  - `row` 新增 `shrink`（布尔或绑定，默认 `false`）；为 `true` 时自然宽度子组件（`button`/`status`/`image`/`spacer`）改为可收缩 `Flexible(loose)`，空间不足时不溢出，默认保持旧布局。
+  - 新增绑定根 `local`（如 `local.query` / `local.open`）：仅页面生命周期内存状态、不落盘、跨页面不保留，新开页面或新建控制器时为空；输入组件的可写绑定及 `tabs.bind`、`section.collapsedBind`、`dataGrid.selectBind`、`list.searchBind`、`dialog.bind`、`dynamicForm.bind` 与展示属性绑定均可用 `local.*`；`button.validate` 只校验 `form.*`，`local.*` 不参与。
+  - 格式化器白名单新增 `number`（千分位、最多 2 位小数去尾零）、`currency`（`¥` 千分位两位小数）、`date`（epoch 毫秒或 ISO → `YYYY-MM-DD`）、`relativeTime`（刚刚 / N 分钟前 / N 小时前 / N 天前，更早显示日期）、`truncate`（超过 24 字符截断加 `…`）；原有格式化器不变。
+  - `kSupportedHostFeatures` 追加 `ui.localState`、`ui.layout.containerStyle`、`ui.layout.rowShrink`、`ui.format.extended`。

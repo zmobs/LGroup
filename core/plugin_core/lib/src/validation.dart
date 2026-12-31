@@ -154,6 +154,7 @@ bool isValidRelativePath(String path, {String? extension}) {
 const Set<String> kBindingRoots = <String>{
   'state',
   'form',
+  'local',
   'ui',
   'env',
   'item',
@@ -195,6 +196,11 @@ const Set<String> kBindingFormats = <String>{
   'datetime',
   'countdown',
   'duration',
+  'number',
+  'currency',
+  'relativeTime',
+  'date',
+  'truncate',
 };
 
 String childPath(String base, String key) => '$base.$key';

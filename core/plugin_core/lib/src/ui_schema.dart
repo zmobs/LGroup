@@ -71,7 +71,14 @@ const Map<String, PluginComponentSpec> kPluginComponents =
         children: true,
       ),
       'row': PluginComponentSpec(
-        props: <String>{'gap', 'align', 'justify', 'wrap', 'background'},
+        props: <String>{
+          'gap',
+          'align',
+          'justify',
+          'wrap',
+          'shrink',
+          'background',
+        },
         children: true,
       ),
       'section': PluginComponentSpec(
@@ -373,6 +380,10 @@ const Set<String> kLayoutProps = <String>{
   'disabledIf',
   'tooltip',
   'semanticsLabel',
+  'border',
+  'shadow',
+  'hoverBackground',
+  'pressedBackground',
 };
 
 /// 会写入 `form.*` 的输入组件。
@@ -411,6 +422,8 @@ const Set<String> kPaddingTokens = <String>{
 };
 const Set<String> kAlignTokens = <String>{'start', 'center', 'end', 'stretch'};
 const Set<String> kTransitionTokens = <String>{'none', 'fade', 'slide'};
+const Set<String> kShadowTokens = <String>{'none', 'low', 'medium', 'high'};
+const Set<String> kBorderRadiusTokens = <String>{'none', 'xs', 'sm', 'md', 'lg'};
 
 /// `transition.curve` 白名单；宿主渲染器映射到固定几个 `Curves`。
 const Set<String> kTransitionCurves = <String>{

@@ -1,6 +1,6 @@
 ﻿# DSL 引擎（plugin-ui）待优化清单
 
-> 状态：审查完成（2026-12-23）；**批次 1 已落地**（P0-1/2/3/7/9/10/12）；**批次 2 全部完成**（2026-12-31：P0-8/P1-1/P1-17/P1-18 + P0-4/P0-5/P0-6/P1-19）；**批次 3 前半已落地**（2026-12-31：P1-15/P1-22 + P1-6/P1-7 主要能力 + P1-20 的 timeoutMs/debounceMs）；**批次 3 后半已落地**（2026-12-31：P1-20 retry/P1-23 版本协商/P1-5 textField/P1-2 列表排序搜索过滤/P1-3 列宽与行点击及排序部分）；**下一批已落地**（2026-12-31：P1-11 section 折叠/P1-12 grid/P1-21 fields 错误定位 + P1-4 部分组件 radioGroup/datePicker/timePicker/badge）；剩余：P0-11、P1-3 余项（固定表头与完整列排序交互）、P1-4 余项（chips、numberField 步进器样式/空值增强）、P1-6 链接/行高字距、P1-7 width 档位、P2-* 等
+> 状态：审查完成（2026-12-23）；**批次 1 已落地**（P0-1/2/3/7/9/10/12）；**批次 2 全部完成**（2026-12-31：P0-8/P1-1/P1-17/P1-18 + P0-4/P0-5/P0-6/P1-19）；**批次 3 前半已落地**（2026-12-31：P1-15/P1-22 + P1-6/P1-7 主要能力 + P1-20 的 timeoutMs/debounceMs）；**批次 3 后半已落地**（2026-12-31：P1-20 retry/P1-23 版本协商/P1-5 textField/P1-2 列表排序搜索过滤/P1-3 列宽与行点击及排序部分）；**下一批已落地**（2026-12-31：P1-11 section 折叠/P1-12 grid/P1-21 fields 错误定位 + P1-4 部分组件 radioGroup/datePicker/timePicker/badge）；**再下一批已落地**（2026-12-31：P1-9 容器样式/P1-10 row shrink/P1-16 local 状态/P0-13 格式化器扩展）；剩余：P0-11、P1-3 余项（固定表头与完整列排序交互）、P1-4 余项（chips、numberField 步进器样式/空值增强）、P1-6 链接/行高字距、P1-7 width 档位、P1-13/14 动画、P1-18 then 链、P2-* 等
 > 基线：`main@10f2c3e`（审查时点）
 > 范围：`core/plugin_core`（组件白名单 / ui.json 校验 / Host API 目录）+ `core/app_kit/lib/widgets/plugin_ui`（渲染器 / 控制器 / 页面宿主）+ `desktop/doc/plugin-ui-spec.md`
 > 说明：本清单只记录「表达力 / 运行时」缺口，不评价具体插件。每条给出证据 `file:line` 与建议方案；`[ ]` 用于逐条销账，`[x]` 表示已处理。
@@ -85,8 +85,10 @@
 
 ### P1
 
-- [ ] **P1-9 容器样式**：`border`（宽/色/圆角 token）、`shadow`（低/中/高档位）、`hoverBackground` / `pressedBackground`；封面「卡片」场景不再只能靠 section 底色。
-- [ ] **P1-10 固定宽高组件的弹性行为**：`kPluginNaturalWidthComponents` 中的组件在剩余空间不足时应可收缩（当前会溢出），或在 row 上提供 `shrink` 开关。
+- [x] **P1-9 容器样式**：`border`（宽/色/圆角 token）、`shadow`（低/中/高档位）、`hoverBackground` / `pressedBackground`；封面「卡片」场景不再只能靠 section 底色。
+  - 已落地（2026-12-31）：通用布局属性（任意节点可声明）新增 `border`（静态对象 `{width?, color?, radius?}`，`width` 1–8 默认 1、`color` 为 6/8 位 hex 缺省主题 `outlineVariant`、`radius` 静态枚举 `none/xs/sm/md/lg` 缺省 `md`）、`shadow`（`none`/`low`/`medium`/`high`，静态或绑定，映射低/中/高三档阴影）、`hoverBackground` / `pressedBackground`（hex 颜色或绑定，鼠标悬停/按压时显示，可点击或声明了颜色的节点生效）。限制：`border` 为静态对象、不支持绑定；`hoverBackground` / `pressedBackground` 叠在彩色 `background` 上时可见性取决于颜色对比。契约见 `plugin-ui-spec.md` §3.2 / §3.2.1。
+- [x] **P1-10 固定宽高组件的弹性行为**：`kPluginNaturalWidthComponents` 中的组件在剩余空间不足时应可收缩（当前会溢出），或在 row 上提供 `shrink` 开关。
+  - 已落地（2026-12-31）：`row` 新增 `shrink`（布尔或绑定，默认 `false`）；为 `true` 时自然宽度子组件（`button` / `status` / `image` / `spacer`）改为可收缩的 `Flexible(loose)`，空间不足时不溢出；默认 `false` 保持旧布局。限制：只在 `row` 层面开启，默认关闭以免改变旧插件布局。契约见 `plugin-ui-spec.md` §3.2.1 / §4.1。
 - [x] **P1-11 `section` 可折叠**：`collapsible` + `collapsedBind`（写 `form`），带展开态图标；`title` 右侧支持 `actions`。
   - 已落地（2026-12-31 下一批）：`section` 新增 `collapsible`（布尔或绑定）、`collapsedBind`（可选 `form.*` 绑定，`true` 表示折叠；缺省用节点本地状态）、`actions`（可选叶子组件节点数组，最多 4 个，显示在标题右侧，如 `button`）；折叠时隐藏 children，点击标题区箭头切换状态并写回 `collapsedBind`。限制：无自定义展开/收起动画。契约见 `plugin-ui-spec.md` §4.1。
 - [x] **P1-12 栅格**：`grid` 组件（列数 / 等分 / 最小宽度），替代手写多层 row/column。
@@ -122,16 +124,17 @@
   - 现状：`resolveValue` 只支持整串 `{{path}}`；不能拼接、算术、取长度、条件取值。
   - 证据：`plugin_ui_controller.dart:510-517`；`ui_document.dart:1397`（禁止字符串内插值）。
   - 方案：动作参数支持 `{{...}}` 内嵌拼接（`https://{{host}}/{{path}}`）与少量函数（`len` / `join` / `default` / `upper`）；展示属性仍保持「整串绑定」以免样式注入，但允许 `format` 扩展。
-- [ ] **P0-13 格式化器扩展**
+- [x] **P0-13 格式化器扩展**
   - 现状：只有 `text/firstNonEmpty/joinLines/bytes/percent/datetime/countdown/duration`。
   - 证据：`core/plugin_core/lib/src/validation.dart:187-196`。
-  - 方案：加 `number`（千分位/小数位）、`currency`、`relativeTime`、`date`（自定义格式）、`truncate`、`filesize` 等纯函数；全部在宿主实现，插件只能引用名字。
+  - 方案（已落地 2026-12-31）：白名单新增 `number`（千分位，最多 2 位小数去尾零）、`currency`（`¥` 千分位两位小数）、`date`（epoch 毫秒或 ISO → `YYYY-MM-DD`）、`relativeTime`（刚刚 / N 分钟前 / N 小时前 / N 天前，更早显示日期）、`truncate`（超过 24 字符截断加 `…`）；原有格式化器不变。限制：`truncate` 固定 24 字符、不可配置；未做 `date` 自定义格式参数与 `filesize`。契约见 `plugin-ui-spec.md` §5.2。
 
 ### P1
 
 - [x] **P1-15 页面级定时刷新**：声明 `refresh: {intervalSeconds, action}`（页面可见时执行，切后台暂停），替代「只能等用户操作」；与事件订阅互补。
   - 已落地（2026-12-31 批次 3 前半）：`ui.json` 顶层新增可选 `refresh: {intervalSeconds, action}`，`intervalSeconds` 取 1–3600 秒整数，`action` 为动作对象（需在 `manifest.uses` 声明）；页面可见时按间隔静默执行（不置全局 busy、不弹 toast/关闭，只合并 `state`），切后台/页面销毁暂停。限制：仅声明式 `PluginPageHost` 生效。
-- [ ] **P1-16 节点本地状态**：允许 `local` 命名空间（仅页面生命周期内、不落盘），支持展开态、页内 Tab、悬浮提示等不需要宿主持久化的状态。
+- [x] **P1-16 节点本地状态**：允许 `local` 命名空间（仅页面生命周期内、不落盘），支持展开态、页内 Tab、悬浮提示等不需要宿主持久化的状态。
+  - 已落地（2026-12-31）：新增绑定根 `local`（如 `local.query` / `local.open`），仅页面生命周期内存状态、不落盘、跨页面不保留，新开页面/新建控制器时为空；所有输入组件的可写绑定及 `tabs.bind`、`section.collapsedBind`、`dataGrid.selectBind`、`list.searchBind`、`dialog.bind`、`dynamicForm.bind` 与展示属性绑定均可用 `local.*`。限制：`button.validate` 只校验 `form.*` 字段，`local.*` 不参与校验；不提供持久化。契约见 `plugin-ui-spec.md` §5.1。
 - [x] **P1-17 列表项索引/总数**：`item.index` / `item.count` 内置字段，避免宿主为「第 N 项」「共 M 项」额外造字段。
   - 已落地（2026-12-31）：`list.item` / `dataGrid` 行内可使用 `item.index`（0-based 当前行下标）与 `item.count`（当前列表/表格总条数；分页列表为已加载条数），绑定与动作参数模板均可用。契约见 `plugin-ui-spec.md` §4.2 / §4.3。
 
@@ -197,7 +200,9 @@
 
 下一批已完成（2026-12-31）：P1-11 `section` 可折叠（`collapsible` / `collapsedBind` / `actions`，折叠隐藏 children、点击箭头切换并写回，无自定义展开动画）、P1-12 `grid`（`columns` 1–12、`gap`，按可用宽度等分列宽并用 Wrap 换行，无界宽度回退固定列宽）、P1-21 错误定位（`PluginActionResult.fields` 合并写入 `form.errors` 并在对应输入组件下方展示，`ok=false` 仍显示顶部错误条）、P1-4 部分落地（新增 `radioGroup` / `datePicker` / `timePicker` / `badge`，并将三者 `required` 纳入表单校验；`chips`、`numberField` 步进器样式/空值增强未做，P1-4 保持未完成）。
 
-剩余：P0-11 共享元素、P1-3 余项（固定表头、点击表头切换排序等完整列排序交互）、P1-4 余项（`chips`、`numberField` 步进器样式/空值增强）、P1-6 链接/行高字距、P1-7 `width` 档位、P0-13 格式化器扩展、P2-*（P2-1 渲染性能、P2-2 多语言、P2-3 调试工具、P2-4 渲染测试基线、P2-5 脚本 UI 对齐）等。
+再下一批已完成（2026-12-31）：P1-9 容器样式（通用布局属性 `border` / `shadow` / `hoverBackground` / `pressedBackground`，`border` 为静态对象不支持绑定）、P1-10 `row.shrink`（默认 `false`，为真时自然宽度子组件改 `Flexible(loose)`）、P1-16 `local` 本地状态（页面内存态不落盘、不参与 `button.validate`，各可写绑定与展示绑定均可用）、P0-13 格式化器扩展（`number` / `currency` / `date` / `relativeTime` / `truncate`，`truncate` 固定 24 字符）；`kSupportedHostFeatures` 追加 `ui.localState` / `ui.layout.containerStyle` / `ui.layout.rowShrink` / `ui.format.extended`。
+
+剩余：P0-11 共享元素、P1-3 余项（固定表头、点击表头切换排序等完整列排序交互）、P1-4 余项（`chips`、`numberField` 步进器样式/空值增强）、P1-6 链接/行高字距、P1-7 `width` 档位、P1-13/14 动画、P1-18 `then` 链、P2-*（P2-1 渲染性能、P2-2 多语言、P2-3 调试工具、P2-4 渲染测试基线、P2-5 脚本 UI 对齐）等。
 
 ## 8. 验收与门禁
 

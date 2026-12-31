@@ -101,6 +101,10 @@ const Set<String> kSupportedHostFeatures = <String>{
   'ui.image.placeholderAspectRadius',
   'ui.a11y.semanticsLabel',
   'ui.field.onChangeAutofocus',
+  'ui.localState',
+  'ui.layout.containerStyle',
+  'ui.layout.rowShrink',
+  'ui.format.extended',
 };
 
 /// 原生插件当前支持的 sidecar ABI 版本。

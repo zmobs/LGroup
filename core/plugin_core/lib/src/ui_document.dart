@@ -586,6 +586,24 @@ final class _UiParser {
         issues.add(PluginIssue(childPath(path, key), '「$key」必须在 0–4096 之间'));
       }
     }
+    if (!owned.contains('border')) {
+      _checkBorder(map, path);
+    }
+    if (!owned.contains('shadow')) {
+      _checkEnumOrBinding(
+        map,
+        'shadow',
+        kShadowTokens,
+        path,
+        itemTemplate: itemTemplate,
+      );
+    }
+    if (!owned.contains('hoverBackground')) {
+      _checkHexOrBinding(map, 'hoverBackground', path);
+    }
+    if (!owned.contains('pressedBackground')) {
+      _checkHexOrBinding(map, 'pressedBackground', path);
+    }
     _checkTransition(map['transition'], childPath(path, 'transition'));
     // 通用悬停提示：任意节点都可声明（卡片根节点常用来展示动态详情），
     // button 自己的 tooltip 由组件规则单独校验。
@@ -680,6 +698,60 @@ final class _UiParser {
         '「padding」只能是 ${kPaddingTokens.join('/')}、0–96 的数值、边对象或绑定',
       ),
     );
+  }
+
+  /// `border` 是静态样式对象：`{width?, color?, radius?}`，不接受绑定简写。
+  void _checkBorder(Map<String, Object?> map, String path) {
+    final raw = map['border'];
+    if (raw == null) {
+      return;
+    }
+    final borderPath = childPath(path, 'border');
+    final borderMap = asJsonMap(raw);
+    if (borderMap == null) {
+      issues.add(
+        PluginIssue(borderPath, 'border 必须是 {width?, color?, radius?} 对象'),
+      );
+      return;
+    }
+    for (final entry in borderMap.entries) {
+      final keyPath = childPath(borderPath, entry.key);
+      final value = entry.value;
+      if (value == null) {
+        continue;
+      }
+      switch (entry.key) {
+        case 'width':
+          if (value is! num || !value.isFinite || value < 1 || value > 8) {
+            issues.add(PluginIssue(keyPath, 'border.width 必须是 1–8 的数值'));
+          }
+        case 'color':
+          if (value is! String || !_hexColorPattern.hasMatch(value.trim())) {
+            issues.add(
+              PluginIssue(
+                keyPath,
+                'border.color 必须是 #RRGGBB / #RRGGBBAA 颜色',
+              ),
+            );
+          }
+        case 'radius':
+          if (value is! String || !kBorderRadiusTokens.contains(value)) {
+            issues.add(
+              PluginIssue(
+                keyPath,
+                'border.radius 只能是 ${kBorderRadiusTokens.join(' / ')}',
+              ),
+            );
+          }
+        default:
+          issues.add(
+            PluginIssue(
+              keyPath,
+              'border 不支持字段「${entry.key}」，只允许 width/color/radius',
+            ),
+          );
+      }
+    }
   }
 
   /// `gap` 支持 token 字符串、0–96 的数值，或展示类绑定。
@@ -866,6 +938,7 @@ final class _UiParser {
         _checkEnum(map, 'align', kAlignTokens, path);
         _checkEnum(map, 'justify', kJustifyTokens, path);
         _checkBool(map, 'wrap', path);
+        _checkBoolOrBinding(map, 'shrink', path, itemTemplate: itemTemplate);
         _checkHexOrBinding(map, 'background', path);
       case 'section':
         _checkStringOrBinding(
@@ -896,12 +969,12 @@ final class _UiParser {
           if (collapsedBind is! String ||
               !isValidBindingPath(
                 collapsedBind.trim(),
-                roots: const <String>{'form'},
+                roots: const <String>{'form', 'local'},
               )) {
             issues.add(
               PluginIssue(
                 childPath(path, 'collapsedBind'),
-                'section.collapsedBind 必须是 form.* 绑定',
+                'section.collapsedBind 必须是 form.* / local.* 绑定',
               ),
             );
           }
@@ -917,12 +990,12 @@ final class _UiParser {
           if (rawBind is! String ||
               !isValidBindingPath(
                 rawBind.trim(),
-                roots: const <String>{'form'},
+                roots: const <String>{'form', 'local'},
               )) {
             issues.add(
               PluginIssue(
                 childPath(path, 'bind'),
-                'tabs.bind 必须是 form.* 绑定（用于持久化选中下标）',
+                'tabs.bind 必须是 form.* / local.* 绑定（用于持久化选中下标）',
               ),
             );
           }
@@ -1191,12 +1264,12 @@ final class _UiParser {
           if (searchBind is! String ||
               !isValidBindingPath(
                 searchBind.trim(),
-                roots: const <String>{'form'},
+                roots: const <String>{'form', 'local'},
               )) {
             issues.add(
               PluginIssue(
                 childPath(path, 'searchBind'),
-                'list.searchBind 必须是 form.* 绑定',
+                'list.searchBind 必须是 form.* / local.* 绑定',
               ),
             );
           }
@@ -1323,12 +1396,12 @@ final class _UiParser {
           if (selectBind is! String ||
               !isValidBindingPath(
                 selectBind.trim(),
-                roots: const <String>{'form'},
+                roots: const <String>{'form', 'local'},
               )) {
             issues.add(
               PluginIssue(
                 childPath(path, 'selectBind'),
-                'dataGrid.selectBind 必须是 form.* 绑定',
+                'dataGrid.selectBind 必须是 form.* / local.* 绑定',
               ),
             );
           }
@@ -1363,12 +1436,12 @@ final class _UiParser {
         if (rawBind is! String ||
             !isValidBindingPath(
               rawBind.trim(),
-              roots: const <String>{'form'},
+              roots: const <String>{'form', 'local'},
             )) {
           issues.add(
             PluginIssue(
               childPath(path, 'bind'),
-              'dynamicForm.bind 必须是 form.* 绑定（字段值写到 bind.<key>）',
+              'dynamicForm.bind 必须是 form.* / local.* 绑定（字段值写到 bind.<key>）',
             ),
           );
         }
@@ -1576,12 +1649,12 @@ final class _UiParser {
         if (rawBind is! String ||
             !isValidBindingPath(
               rawBind.trim(),
-              roots: const <String>{'form'},
+              roots: const <String>{'form', 'local'},
             )) {
           issues.add(
             PluginIssue(
               childPath(path, 'bind'),
-              'dialog.bind 必须是 form.* 绑定（关闭时写回 false）',
+              'dialog.bind 必须是 form.* / local.* 绑定（关闭时写回 false）',
             ),
           );
         }
@@ -2003,8 +2076,8 @@ final class _UiParser {
       return;
     }
     final roots = itemTemplate
-        ? const <String>{'form', 'item'}
-        : const <String>{'form'};
+        ? const <String>{'form', 'local', 'item'}
+        : const <String>{'form', 'local'};
     final normalized = raw.trim();
     // repeater 的模板叶子用 `bind: "item"` 表示「当前这一项」，只有一段路径。
     final valid =
@@ -2749,6 +2822,7 @@ final class _UiParser {
   Set<String> _propBindRoots(bool itemTemplate) => <String>{
     'state',
     'form',
+    'local',
     'env',
     if (itemTemplate) 'item',
   };

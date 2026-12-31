@@ -117,6 +117,9 @@ class PluginUiController extends ChangeNotifier {
   final Map<String, Object?> state;
   final Map<String, Object?> form;
 
+  /// 页面生命周期内的本地状态（不落盘，也不随动作结果合并）。
+  final Map<String, Object?> local = <String, Object?>{};
+
   final Set<String> _inFlight = <String>{};
   final Map<String, PluginActionReporter> _inFlightReporters =
       <String, PluginActionReporter>{};
@@ -708,6 +711,7 @@ class PluginUiController extends ChangeNotifier {
     Object? current = switch (segments.first) {
       'state' => state,
       'form' => form,
+      'local' => local,
       'ui' => <String, Object?>{'busy': busy, 'error': error},
       'env' => env,
       'item' => item,
@@ -970,9 +974,105 @@ class PluginUiController extends ChangeNotifier {
         return value is num
             ? _formatDuration(Duration(milliseconds: value.toInt()))
             : _stringify(value);
+      case 'number':
+        return value is num ? _formatNumber(value) : _stringify(value);
+      case 'currency':
+        return value is num ? _formatCurrency(value) : _stringify(value);
+      case 'date':
+        final date = _parseDate(value);
+        if (date == null) {
+          return _stringify(value);
+        }
+        return '${date.year}-${_pad(date.month)}-${_pad(date.day)}';
+      case 'relativeTime':
+        final relative = _parseDate(value);
+        if (relative == null) {
+          return _stringify(value);
+        }
+        return _formatRelativeTime(relative);
+      case 'truncate':
+        if (value is String) {
+          final runes = value.runes.toList(growable: false);
+          if (runes.length <= 24) {
+            return value;
+          }
+          return '${String.fromCharCodes(runes.take(24))}…';
+        }
+        return _stringify(value);
       default:
         return _stringify(value);
     }
+  }
+
+  DateTime? _parseDate(Object? value) {
+    if (value is num) {
+      return DateTime.fromMillisecondsSinceEpoch(value.toInt()).toLocal();
+    }
+    if (value is String) {
+      final parsed = DateTime.tryParse(value.trim());
+      return parsed?.toLocal();
+    }
+    return null;
+  }
+
+  String _formatNumber(num value) {
+    final fixed = value.toDouble().toStringAsFixed(2);
+    final dot = fixed.indexOf('.');
+    final integer = dot >= 0 ? fixed.substring(0, dot) : fixed;
+    final fraction = dot >= 0
+        ? fixed.substring(dot + 1).replaceFirst(RegExp(r'0+$'), '')
+        : '';
+    final negative = integer.startsWith('-');
+    final digits = negative ? integer.substring(1) : integer;
+    final grouped = StringBuffer();
+    for (var i = 0; i < digits.length; i++) {
+      if (i > 0 && (digits.length - i) % 3 == 0) {
+        grouped.write(',');
+      }
+      grouped.write(digits[i]);
+    }
+    final text = fraction.isEmpty
+        ? grouped.toString()
+        : '${grouped.toString()}.$fraction';
+    return negative ? '-$text' : text;
+  }
+
+  String _formatCurrency(num value) {
+    final fixed = value.toDouble().abs().toStringAsFixed(2);
+    final dot = fixed.indexOf('.');
+    final integer = fixed.substring(0, dot);
+    final fraction = fixed.substring(dot + 1);
+    final grouped = StringBuffer();
+    for (var i = 0; i < integer.length; i++) {
+      if (i > 0 && (integer.length - i) % 3 == 0) {
+        grouped.write(',');
+      }
+      grouped.write(integer[i]);
+    }
+    final sign = value < 0 ? '-' : '';
+    return '$sign¥${grouped.toString()}.$fraction';
+  }
+
+  String _formatRelativeTime(DateTime time) {
+    final diff = DateTime.now().difference(time);
+    final future = diff.isNegative;
+    final duration = diff.abs();
+    if (duration.inMinutes < 1) {
+      return '刚刚';
+    }
+    if (duration.inMinutes < 60) {
+      final minutes = duration.inMinutes;
+      return future ? '$minutes 分钟后' : '$minutes 分钟前';
+    }
+    if (duration.inHours < 24) {
+      final hours = duration.inHours;
+      return future ? '$hours 小时后' : '$hours 小时前';
+    }
+    if (duration.inDays < 30) {
+      final days = duration.inDays;
+      return future ? '$days 天后' : '$days 天前';
+    }
+    return '${time.year}-${_pad(time.month)}-${_pad(time.day)}';
   }
 
   /// 倒计时文本：天 / 小时 / 分 / 秒，不足一秒按 0 秒。
@@ -1044,15 +1144,22 @@ class PluginUiController extends ChangeNotifier {
   }
 
   void setFormValue(String bind, Object? value) {
-    const prefix = 'form.';
-    if (!bind.startsWith(prefix)) {
+    final Map<String, Object?> root;
+    final String relative;
+    if (bind.startsWith('form.')) {
+      root = form;
+      relative = bind.substring('form.'.length);
+    } else if (bind.startsWith('local.')) {
+      root = local;
+      relative = bind.substring('local.'.length);
+    } else {
       return;
     }
-    final parts = bind.substring(prefix.length).split('.');
+    final parts = relative.split('.');
     if (parts.isEmpty || parts.first.isEmpty) {
       return;
     }
-    var target = form;
+    var target = root;
     for (var index = 0; index < parts.length - 1; index++) {
       final key = parts[index];
       final next = target[key];
@@ -1133,7 +1240,8 @@ class PluginUiController extends ChangeNotifier {
     }
     if (node.type == 'tabs') {
       final raw = node.props['bind'];
-      if (raw is String && raw.startsWith('form.')) {
+      if (raw is String &&
+          (raw.startsWith('form.') || raw.startsWith('local.'))) {
         final value = resolvePath(raw);
         final parsed = value is num
             ? value.toInt()

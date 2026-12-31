@@ -8,6 +8,7 @@ import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_ui_renderer.dart';
 import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_ui_tokens.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -2336,6 +2337,275 @@ void main() {
       dispatcher.calls.where((call) => call.action == 'row.tap').length,
       1,
     );
+  });
+  testWidgets('P1-9 border/shadow/radius 组合到 Decoration', (tester) async {
+    final document = _document(<String, Object?>{
+      'type': 'column',
+      'padding': 8,
+      'border': <String, Object?>{
+        'width': 2,
+        'color': '#FF0000',
+        'radius': 'lg',
+      },
+      'shadow': 'medium',
+      'children': <Object?>[
+        <String, Object?>{'type': 'text', 'text': 'card'},
+      ],
+    });
+    await _pump(tester, document: document, dispatcher: _FakeDispatcher());
+    final decorated = tester
+        .widgetList<DecoratedBox>(find.byType(DecoratedBox))
+        .where((box) => box.decoration is BoxDecoration)
+        .map((box) => box.decoration as BoxDecoration)
+        .where((decoration) => decoration.border != null)
+        .toList();
+    expect(decorated, isNotEmpty);
+    final decoration = decorated.first;
+    expect(decoration.border, isA<Border>());
+    expect((decoration.border! as Border).top.width, 2);
+    expect(decoration.boxShadow, isNotNull);
+    expect(decoration.boxShadow!.single.blurRadius, 8);
+    expect(
+      decoration.borderRadius,
+      BorderRadius.circular(AppRadii.lg),
+    );
+  });
+
+  testWidgets('P1-9 hoverBackground 悬停生效', (tester) async {
+    final document = _document(<String, Object?>{
+      'type': 'column',
+      'hoverBackground': '#112233',
+      'border': <String, Object?>{'radius': 'sm'},
+      'children': <Object?>[
+        <String, Object?>{'type': 'text', 'text': 'hover me'},
+      ],
+    });
+    await _pump(tester, document: document, dispatcher: _FakeDispatcher());
+    final target = find.text('hover me');
+    final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await gesture.addPointer(location: Offset.zero);
+    addTearDown(gesture.removePointer);
+    await tester.pump();
+    await gesture.moveTo(tester.getCenter(target));
+    await tester.pumpAndSettle();
+    final container = tester
+        .widgetList<AnimatedContainer>(find.byType(AnimatedContainer))
+        .firstWhere((widget) => widget.decoration is BoxDecoration);
+    final decoration = container.decoration! as BoxDecoration;
+    expect(decoration.color, const Color(0xFF112233));
+    expect(
+      decoration.borderRadius,
+      BorderRadius.circular(AppRadii.sm),
+    );
+  });
+
+  testWidgets('P1-9 pressedBackground 按下生效', (tester) async {
+    final document = _document(<String, Object?>{
+      'type': 'column',
+      'pressedBackground': '#445566',
+      'border': <String, Object?>{'radius': 'md'},
+      'onTap': <String, Object?>{
+        'action': 'x.tap',
+        'params': <String, Object?>{},
+      },
+      'children': <Object?>[
+        <String, Object?>{'type': 'text', 'text': 'press me'},
+      ],
+    });
+    await _pump(tester, document: document, dispatcher: _FakeDispatcher());
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('press me')),
+    );
+    await tester.pump();
+    final container = tester
+        .widgetList<AnimatedContainer>(find.byType(AnimatedContainer))
+        .firstWhere((widget) => widget.decoration is BoxDecoration);
+    final decoration = container.decoration! as BoxDecoration;
+    expect(decoration.color, const Color(0xFF445566));
+    await gesture.up();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('P1-10 row shrink 不溢出', (tester) async {
+    final document = _document(<String, Object?>{
+      'type': 'row',
+      'width': 120,
+      'shrink': true,
+      'gap': 4,
+      'children': <Object?>[
+        for (var i = 0; i < 3; i++)
+          <String, Object?>{
+            'type': 'button',
+            'label': '很长的按钮文案$i',
+            'onTap': <String, Object?>{
+              'action': 'noop',
+              'params': <String, Object?>{},
+            },
+          },
+      ],
+    });
+    await _pump(tester, document: document, dispatcher: _FakeDispatcher());
+    expect(tester.takeException(), isNull);
+    expect(find.byType(Flexible), findsNWidgets(3));
+  });
+
+  testWidgets('P1-10 row 缺省 shrink 保持自然宽度', (tester) async {
+    final document = _document(<String, Object?>{
+      'type': 'row',
+      'width': 300,
+      'children': <Object?>[
+        <String, Object?>{
+          'type': 'button',
+          'label': '按钮',
+          'onTap': <String, Object?>{
+            'action': 'noop',
+            'params': <String, Object?>{},
+          },
+        },
+      ],
+    });
+    await _pump(tester, document: document, dispatcher: _FakeDispatcher());
+    expect(tester.takeException(), isNull);
+    expect(find.byType(Flexible), findsNothing);
+  });
+
+  testWidgets('P1-16 local 本地状态与 tabs 保留', (tester) async {
+    final document = _document(<String, Object?>{
+      'type': 'column',
+      'children': <Object?>[
+        <String, Object?>{
+          'type': 'textField',
+          'bind': 'local.q',
+          'label': 'query',
+        },
+        <String, Object?>{
+          'type': 'checkbox',
+          'bind': 'local.flag',
+          'label': 'flag',
+        },
+        <String, Object?>{
+          'type': 'text',
+          'text': <String, Object?>{'bind': 'local.q'},
+        },
+        <String, Object?>{
+          'type': 'tabs',
+          'bind': 'local.active',
+          'children': <Object?>[
+            <String, Object?>{
+              'type': 'tab',
+              'label': 'A',
+              'children': <Object?>[
+                <String, Object?>{'type': 'text', 'text': 'tab-a'},
+              ],
+            },
+            <String, Object?>{
+              'type': 'tab',
+              'label': 'B',
+              'children': <Object?>[
+                <String, Object?>{'type': 'text', 'text': 'tab-b'},
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    PluginUiController? readyController;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PluginPageHost(
+            pluginId: 'test',
+            document: document,
+            dispatcher: _FakeDispatcher(),
+            onControllerReady: (controller) => readyController = controller,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'hello');
+    await tester.pumpAndSettle();
+    expect(find.text('hello'), findsWidgets);
+    await tester.tap(find.byType(Checkbox));
+    await tester.pumpAndSettle();
+    expect(find.text('tab-a'), findsOneWidget);
+    await tester.tap(find.text('B'));
+    await tester.pumpAndSettle();
+    expect(find.text('tab-b'), findsOneWidget);
+    await tester.tap(find.text('A'));
+    await tester.pumpAndSettle();
+    expect(find.text('tab-a'), findsOneWidget);
+
+    final controller = readyController!;
+    expect(controller.local['q'], 'hello');
+    expect(controller.local['flag'], true);
+    expect(controller.local['active'], 0);
+    expect(controller.form.containsKey('q'), isFalse);
+    expect(controller.form.containsKey('flag'), isFalse);
+
+    final fresh = PluginUiController(
+      pluginId: 'test',
+      document: document,
+      dispatcher: _FakeDispatcher(),
+    );
+    expect(fresh.local, isEmpty);
+  });
+
+  test('P0-13 格式化器扩展', () {
+    final controller = PluginUiController(
+      pluginId: 'test',
+      document: _document(<String, Object?>{
+        'type': 'column',
+        'children': <Object?>[],
+      }),
+      dispatcher: _FakeDispatcher(),
+    );
+    expect(controller.formatValue(1234.567, 'number'), '1,234.57');
+    expect(controller.formatValue(1234567.5, 'number'), '1,234,567.5');
+    expect(controller.formatValue(-12345.6, 'number'), '-12,345.6');
+    expect(controller.formatValue('abc', 'number'), 'abc');
+    expect(controller.formatValue(1234.56, 'currency'), '¥1,234.56');
+    expect(controller.formatValue(1234.5, 'currency'), '¥1,234.50');
+    final date = DateTime(2026, 3, 5, 12);
+    expect(
+      controller.formatValue(date.toIso8601String(), 'date'),
+      '2026-03-05',
+    );
+    expect(
+      controller.formatValue(date.millisecondsSinceEpoch, 'date'),
+      '2026-03-05',
+    );
+    expect(
+      controller.formatValue('not-a-date', 'date'),
+      'not-a-date',
+    );
+    expect(
+      controller.formatValue(
+        DateTime.now().subtract(const Duration(minutes: 5)).toIso8601String(),
+        'relativeTime',
+      ),
+      contains('5 分钟前'),
+    );
+    expect(
+      controller.formatValue(
+        DateTime.now().subtract(const Duration(days: 2)).toIso8601String(),
+        'relativeTime',
+      ),
+      contains('2 天前'),
+    );
+    expect(
+      controller.formatValue(
+        DateTime.now().toIso8601String(),
+        'relativeTime',
+      ),
+      '刚刚',
+    );
+    const longText = '123456789012345678901234567890';
+    expect(
+      controller.formatValue(longText, 'truncate'),
+      '123456789012345678901234…',
+    );
+    expect(controller.formatValue('short', 'truncate'), 'short');
   });
 }
 

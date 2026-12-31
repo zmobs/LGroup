@@ -725,7 +725,7 @@ void main() {
         _doc(<String, Object?>{
           'type': 'select',
           'bind': 'form.pick',
-          'options': <String, Object?>{'bind': 'local.options'},
+          'options': <String, Object?>{'bind': 'bogus.options'},
         }),
       );
       expect(bad.hasErrors, isTrue);
@@ -2114,6 +2114,270 @@ void main() {
       expect(missing.hasErrors, isTrue);
       expect(
         missing.errors.any((issue) => issue.path.endsWith('.columns')),
+        isTrue,
+      );
+    });
+  });
+
+  group('P1-9 容器样式 border / shadow / 交互背景', () {
+    test('border 合法对象通过', () {
+      final result = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'column',
+          'border': <String, Object?>{
+            'width': 1.5,
+            'color': '#112233',
+            'radius': 'md',
+          },
+        }),
+      );
+      expect(result.ok, isTrue, reason: result.issues.join('\n'));
+    });
+
+    test('border width 0 / 9 报错', () {
+      for (final width in const <num>[0, 9]) {
+        final result = parsePluginUiDocument(
+          _doc(<String, Object?>{
+            'type': 'column',
+            'border': <String, Object?>{'width': width},
+          }),
+        );
+        expect(result.hasErrors, isTrue, reason: '$width');
+        expect(
+          result.errors.any((issue) => issue.path.endsWith('border.width')),
+          isTrue,
+          reason: '$width',
+        );
+      }
+    });
+
+    test('border color / radius 非法与未知键报错', () {
+      final badColor = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'column',
+          'border': <String, Object?>{'color': 'red'},
+        }),
+      );
+      expect(badColor.hasErrors, isTrue);
+      expect(
+        badColor.errors.any((issue) => issue.path.endsWith('border.color')),
+        isTrue,
+      );
+
+      final badRadius = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'column',
+          'border': <String, Object?>{'radius': 'xl'},
+        }),
+      );
+      expect(badRadius.hasErrors, isTrue);
+      expect(
+        badRadius.errors.any((issue) => issue.path.endsWith('border.radius')),
+        isTrue,
+      );
+
+      final unknownKey = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'column',
+          'border': <String, Object?>{'style': 'solid'},
+        }),
+      );
+      expect(unknownKey.hasErrors, isTrue);
+      expect(
+        unknownKey.errors.any((issue) => issue.path.endsWith('border.style')),
+        isTrue,
+      );
+
+      final notObject = parsePluginUiDocument(
+        _doc(<String, Object?>{'type': 'column', 'border': 'md'}),
+      );
+      expect(notObject.hasErrors, isTrue);
+      expect(
+        notObject.errors.any((issue) => issue.path.endsWith('border')),
+        isTrue,
+      );
+    });
+
+    test('shadow 合法与绑定通过，非法值报错', () {
+      final ok = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'column',
+          'shadow': 'medium',
+          'children': <Object?>[
+            <String, Object?>{
+              'type': 'row',
+              'shadow': <String, Object?>{'bind': 'state.shadow'},
+              'children': <Object?>[],
+            },
+          ],
+        }),
+      );
+      expect(ok.ok, isTrue, reason: ok.issues.join('\n'));
+
+      final bad = parsePluginUiDocument(
+        _doc(<String, Object?>{'type': 'column', 'shadow': 'huge'}),
+      );
+      expect(bad.hasErrors, isTrue);
+      expect(
+        bad.errors.any((issue) => issue.path.endsWith('shadow')),
+        isTrue,
+      );
+    });
+
+    test('hoverBackground / pressedBackground hex 与非法值', () {
+      final ok = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'column',
+          'hoverBackground': '#11223344',
+          'pressedBackground': 'aabbcc',
+        }),
+      );
+      expect(ok.ok, isTrue, reason: ok.issues.join('\n'));
+
+      final bad = parsePluginUiDocument(
+        _doc(<String, Object?>{'type': 'column', 'hoverBackground': 'red'}),
+      );
+      expect(bad.hasErrors, isTrue);
+      expect(
+        bad.errors.any((issue) => issue.path.endsWith('hoverBackground')),
+        isTrue,
+      );
+    });
+  });
+
+  group('P1-10 row shrink', () {
+    test('shrink true / false / 绑定通过', () {
+      for (final value in const <Object>[true, false]) {
+        final result = parsePluginUiDocument(
+          _doc(<String, Object?>{
+            'type': 'row',
+            'shrink': value,
+            'children': <Object?>[],
+          }),
+        );
+        expect(result.ok, isTrue, reason: '$value: ${result.issues.join('\n')}');
+      }
+      final bound = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'row',
+          'shrink': <String, Object?>{'bind': 'state.shrink'},
+          'children': <Object?>[],
+        }),
+      );
+      expect(bound.ok, isTrue, reason: bound.issues.join('\n'));
+    });
+
+    test('shrink 非 bool / 非绑定报错', () {
+      final bad = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'row',
+          'shrink': 'yes',
+          'children': <Object?>[],
+        }),
+      );
+      expect(bad.hasErrors, isTrue);
+      expect(
+        bad.errors.any((issue) => issue.path.endsWith('shrink')),
+        isTrue,
+      );
+    });
+  });
+
+  group('P1-16 local 节点本地状态', () {
+    test('textField bind local.q 通过', () {
+      final result = parsePluginUiDocument(
+        _doc(<String, Object?>{'type': 'textField', 'bind': 'local.q'}),
+      );
+      expect(result.ok, isTrue, reason: result.issues.join('\n'));
+    });
+
+    test('text 展示属性绑定 local.* 通过', () {
+      final result = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'text',
+          'text': <String, Object?>{'bind': 'local.title'},
+        }),
+      );
+      expect(result.ok, isTrue, reason: result.issues.join('\n'));
+    });
+
+    test('tabs / section / dialog / list 写回绑定 local.* 通过', () {
+      final result = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'column',
+          'children': <Object?>[
+            <String, Object?>{
+              'type': 'tabs',
+              'bind': 'local.tab',
+              'children': <Object?>[
+                <String, Object?>{
+                  'type': 'tab',
+                  'label': '一',
+                  'children': <Object?>[],
+                },
+              ],
+            },
+            <String, Object?>{
+              'type': 'section',
+              'title': '高级',
+              'collapsible': true,
+              'collapsedBind': 'local.open',
+            },
+            <String, Object?>{
+              'type': 'dialog',
+              'bind': 'local.open',
+              'title': '编辑',
+            },
+            <String, Object?>{
+              'type': 'list',
+              'items': <String, Object?>{'bind': 'state.rows'},
+              'searchBind': 'local.q',
+              'item': <String, Object?>{'type': 'text', 'text': 'x'},
+            },
+          ],
+        }),
+      );
+      expect(result.ok, isTrue, reason: result.issues.join('\n'));
+    });
+
+    test('非法根 state 写 input 仍报错', () {
+      final result = parsePluginUiDocument(
+        _doc(<String, Object?>{'type': 'textField', 'bind': 'state.name'}),
+      );
+      expect(result.hasErrors, isTrue);
+      expect(result.errors.single.path, 'ui.root.bind');
+    });
+  });
+
+  group('P0-13 扩展格式化器', () {
+    test('新增格式化器全部通过', () {
+      for (final format in const <String>[
+        'number',
+        'currency',
+        'relativeTime',
+        'date',
+        'truncate',
+      ]) {
+        final result = parsePluginUiDocument(
+          _doc(<String, Object?>{
+            'type': 'text',
+            'text': <String, Object?>{'bind': 'state.value', 'format': format},
+          }),
+        );
+        expect(result.ok, isTrue, reason: '$format: ${result.issues.join('\n')}');
+      }
+    });
+
+    test('未知格式化器仍报错', () {
+      final result = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'text',
+          'text': <String, Object?>{'bind': 'state.value', 'format': 'eval'},
+        }),
+      );
+      expect(result.hasErrors, isTrue);
+      expect(
+        result.errors.any((issue) => issue.path.endsWith('format')),
         isTrue,
       );
     });
