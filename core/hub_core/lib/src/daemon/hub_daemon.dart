@@ -90,6 +90,7 @@ class HubDaemon {
     this.blobStagingHeaders = const <String, dynamic>{},
     this.blobStagingThresholdBytes = kHubBlobStagingDefaultThresholdBytes,
     this.enableBackup = false,
+    this.enableBackupAttachments = false,
     this.backupEndpoint,
     this.backupHeaders = const <String, dynamic>{},
     this.backupInterval = const Duration(minutes: 5),
@@ -137,6 +138,9 @@ class HubDaemon {
 
   /// 是否开启可选的 hub.db 加密备份（默认关闭，关闭时零副作用）。
   final bool enableBackup;
+
+  /// 是否同时增量加密备份 hub/attachments/（默认关闭；需 enableBackup 开启）。
+  final bool enableBackupAttachments;
 
   /// 云端备份暂存端点（可选；未配置时只在本机 outbox 生成密文块）。
   final Uri? backupEndpoint;
@@ -789,12 +793,15 @@ class HubDaemon {
           logger: logger,
           clock: _clock,
           batchSize: backupBatchSize,
+          backupAttachments: enableBackupAttachments,
+          attachments: enableBackupAttachments ? attachmentStore : null,
         );
         backupService.start(backupInterval);
         logger.info(
           'HubBackup',
           '已启用可选加密备份：endpoint=${backupEndpoint ?? '本地 outbox'} '
-              'interval=${backupInterval.inSeconds}s keyId=${backupService.keyId}',
+              'interval=${backupInterval.inSeconds}s keyId=${backupService.keyId} '
+              'attachments=$enableBackupAttachments',
         );
       }
       if (pairingEndpoint != null) {
@@ -1372,6 +1379,8 @@ class HubDaemon {
         asyncHandler = () => _cmdBackupVerify(invoke.args);
       case 'hub.backup.restore':
         asyncHandler = () => _cmdBackupRestore(invoke.args);
+      case 'hub.backup.restore-attachments':
+        asyncHandler = () => _cmdBackupRestoreAttachments(invoke.args);
     }
     if (asyncHandler != null) {
       return _runDeduped(invoke, asyncHandler);
@@ -1605,6 +1614,22 @@ class HubDaemon {
       hubId: hubId.isEmpty ? null : hubId,
       token: token.isEmpty ? null : token,
       conflictPolicy: conflictPolicy.isEmpty ? 'monotonic_rev' : conflictPolicy,
+    );
+  }
+
+  Future<Map<String, dynamic>> _cmdBackupRestoreAttachments(
+    Map<String, dynamic> args,
+  ) async {
+    final service = _requireBackupService();
+    final source = _str(args, 'source');
+    final hubId = _str(args, 'hubId');
+    final token = _str(args, 'token');
+    final dryRun = args.containsKey('dryRun') ? _bool(args, 'dryRun') : false;
+    return service.restoreAttachments(
+      source: source.isEmpty ? 'cloud' : source,
+      dryRun: dryRun,
+      hubId: hubId.isEmpty ? null : hubId,
+      token: token.isEmpty ? null : token,
     );
   }
 

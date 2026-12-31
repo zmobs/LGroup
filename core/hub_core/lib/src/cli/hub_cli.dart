@@ -21,16 +21,19 @@ LGroup Hub daemon $kHubCoreVersion
                    [--relay-url URL] [--relay-token TOKEN] [--lan-inbound-port PORT]
                    [--blob-stage-url URL] [--blob-stage-token TOKEN]
                    [--blob-stage-threshold BYTES]
-                   [--backup-enabled] [--backup-url URL] [--backup-token TOKEN]
+                   [--backup-enabled] [--backup-attachments]
+                   [--backup-url URL] [--backup-token TOKEN]
                    [--backup-interval SECONDS]
                    [--backup-key-protection file|dpapi|passphrase]
                    [--backup-key-passphrase PASSPHRASE]
                    [--pair-api-url URL] [--pair-api-token TOKEN] [--hub-name NAME]
   lgroup-hub status [--data-dir DIR]
-  lgroup-hub backup <status|run|push|verify|restore> [--data-dir DIR]
+  lgroup-hub backup <status|run|push|verify|restore|restore-attachments> [--data-dir DIR]
                    [--source outbox|cloud] [--export FILE]
   lgroup-hub backup restore [--source outbox|cloud] [--hub-id ID] [--token TOKEN]
                    [--target FILE] [--dry-run] [--data-dir DIR]
+  lgroup-hub backup restore-attachments [--source outbox|cloud] [--hub-id ID]
+                   [--token TOKEN] [--dry-run] [--data-dir DIR]
   lgroup-hub pair <code|status|cancel> [--data-dir DIR] [--hub-name NAME] [--code CODE]
   lgroup-hub invoke <command> [--data-dir DIR] [--args JSON] [--principal ID] [--req-id ID]
   lgroup-hub shutdown [--data-dir DIR]
@@ -49,6 +52,7 @@ LGroup Hub daemon $kHubCoreVersion
   --blob-stage-token TOKEN    临时投递鉴权令牌（作为 Authorization: Bearer 头发送）
   --blob-stage-threshold BYTES 达到该字节数的附件才走临时投递（默认 4194304）
   --backup-enabled            开启可选 hub.db 加密备份（默认关闭；关闭时零副作用）
+  --backup-attachments        同时增量加密备份 hub/attachments/（默认关闭；需开启备份）
   --backup-url URL            云端备份暂存端点（如 https://host；未配置时密文块只留本机 outbox）
   --backup-token TOKEN        备份端点鉴权令牌（作为 Authorization: Bearer 头发送）
   --backup-interval SECONDS   备份周期（默认 300 秒）
@@ -192,6 +196,13 @@ Future<int> _serve(
     err.writeln('错误：--backup-key-protection 只能是 file / dpapi / passphrase');
     return 64;
   }
+  if (parsed.backupAttachments &&
+      !(parsed.backupEnabled || backupEndpoint != null)) {
+    err.writeln(
+      '错误：--backup-attachments 需要同时开启 --backup-enabled 或配置 --backup-url',
+    );
+    return 64;
+  }
   if (backupKeyProtection == HubBackupKeyProtection.passphrase &&
       (parsed.backupKeyPassphrase ?? '').isEmpty) {
     err.writeln(
@@ -221,6 +232,7 @@ Future<int> _serve(
     blobStagingThresholdBytes:
         parsed.blobStageThresholdBytes ?? kHubBlobStagingDefaultThresholdBytes,
     enableBackup: parsed.backupEnabled || backupEndpoint != null,
+    enableBackupAttachments: parsed.backupAttachments,
     backupEndpoint: backupEndpoint,
     backupHeaders: (parsed.backupToken?.trim() ?? '').isEmpty
         ? const <String, dynamic>{}
@@ -305,7 +317,9 @@ Future<int> _backup(
   StringSink err,
 ) async {
   if (parsed.positional.length < 2) {
-    err.writeln('错误：backup 需要 status / run / push / verify / restore 子命令');
+    err.writeln(
+      '错误：backup 需要 status / run / push / verify / restore / restore-attachments 子命令',
+    );
     return 64;
   }
   final action = parsed.positional[1];
@@ -340,6 +354,17 @@ Future<int> _backup(
           'token': parsed.backupRestoreToken!.trim(),
         if ((parsed.backupTargetPath ?? '').trim().isNotEmpty)
           'targetPath': parsed.backupTargetPath!.trim(),
+        if (parsed.backupDryRun) 'dryRun': true,
+      };
+    case 'restore-attachments':
+      command = 'hub.backup.restore-attachments';
+      args = <String, dynamic>{
+        if ((parsed.backupSource ?? '').trim().isNotEmpty)
+          'source': parsed.backupSource!.trim(),
+        if ((parsed.backupHubId ?? '').trim().isNotEmpty)
+          'hubId': parsed.backupHubId!.trim(),
+        if ((parsed.backupRestoreToken ?? '').trim().isNotEmpty)
+          'token': parsed.backupRestoreToken!.trim(),
         if (parsed.backupDryRun) 'dryRun': true,
       };
     default:
@@ -504,6 +529,7 @@ class _ParsedArgs {
     this.blobStageToken,
     this.blobStageThresholdBytes,
     this.backupEnabled = false,
+    this.backupAttachments = false,
     this.backupUrl,
     this.backupToken,
     this.backupIntervalSeconds,
@@ -537,6 +563,7 @@ class _ParsedArgs {
   final String? blobStageToken;
   final int? blobStageThresholdBytes;
   final bool backupEnabled;
+  final bool backupAttachments;
   final String? backupUrl;
   final String? backupToken;
   final int? backupIntervalSeconds;
@@ -570,6 +597,7 @@ class _ParsedArgs {
     String? blobStageToken;
     int? blobStageThresholdBytes;
     var backupEnabled = false;
+    var backupAttachments = false;
     String? backupUrl;
     String? backupToken;
     int? backupIntervalSeconds;
@@ -606,6 +634,10 @@ class _ParsedArgs {
       }
       if (arg == '--backup-enabled') {
         backupEnabled = true;
+        continue;
+      }
+      if (arg == '--backup-attachments') {
+        backupAttachments = true;
         continue;
       }
       if (arg == '--dry-run') {
@@ -865,6 +897,7 @@ class _ParsedArgs {
       blobStageToken: blobStageToken,
       blobStageThresholdBytes: blobStageThresholdBytes,
       backupEnabled: backupEnabled,
+      backupAttachments: backupAttachments,
       backupUrl: backupUrl,
       backupToken: backupToken,
       backupIntervalSeconds: backupIntervalSeconds,

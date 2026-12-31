@@ -57,6 +57,23 @@ abstract final class HubBackupCrypto {
     required int rev,
   }) => utf8.encode('hub-backup-v1|$entity|$entityId|$op|$rev');
 
+  /// 从备份主密钥派生独立的附件备份子密钥（HMAC-SHA256 域分离）；
+  /// 子密钥只在本机内存派生，不落盘也不上传，主密钥丢失则附件不可解。
+  static List<int> deriveAttachmentKey(List<int> backupKey) {
+    _validateKey(backupKey);
+    return crypto.Hmac(
+      crypto.sha256,
+      backupKey,
+    ).convert(utf8.encode('hub-backup-attachment-key-v1')).bytes;
+  }
+
+  /// 附件备份条目 AAD：绑定类型（manifest/chunk）、sha256 与序号/版本。
+  static List<int> attachmentAadFor({
+    required String sha256,
+    required String kind,
+    required int rev,
+  }) => utf8.encode('hub-backup-attachment-v1|$kind|$sha256|$rev');
+
   static Future<Uint8List> encryptItem({
     required List<int> plaintext,
     required List<int> key,

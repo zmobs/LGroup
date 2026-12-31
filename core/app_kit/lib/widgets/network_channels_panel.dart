@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/app_colors.dart';
+import '../core/app_feedback.dart';
 import '../core/app_text_styles.dart';
 import '../core/design_tokens.dart';
 import '../services/network/network_channel_supervisor.dart';
@@ -61,9 +62,7 @@ class NetworkChannelsPanel extends StatelessWidget {
     if (!context.mounted) {
       return;
     }
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      const SnackBar(content: Text('网络诊断已复制'), duration: Duration(seconds: 2)),
-    );
+    context.showAppMessage('网络诊断已复制', duration: const Duration(seconds: 2));
   }
 
   @override
@@ -110,11 +109,8 @@ class NetworkChannelsPanel extends StatelessWidget {
                   Expanded(
                     child: Text(
                       title,
-                      style: TextStyle(
-                        fontSize: AppTextSizes.small,
-                        fontWeight: FontWeight.w600,
-                        color: scheme.onSurfaceVariant,
-                      ),
+                      style: AppTextStyles.small(scheme)
+                          .copyWith(fontWeight: FontWeight.w600),
                     ),
                   ),
                   IconButton(
@@ -159,13 +155,7 @@ class NetworkChannelsPanel extends StatelessWidget {
               if (snapshots.isEmpty && hub == null)
                 Padding(
                   padding: const EdgeInsets.only(top: AppSpacing.xs),
-                  child: Text(
-                    '尚未注册通道',
-                    style: TextStyle(
-                      fontSize: AppTextSizes.small,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
+                  child: Text('尚未注册通道', style: AppTextStyles.small(scheme)),
                 )
               else
                 for (final snapshot in snapshots)
@@ -184,11 +174,7 @@ class NetworkChannelsPanel extends StatelessWidget {
                             '${kindLabel(snapshot.kind)} · '
                             '${stateLabel(snapshot.state)}'
                             '${snapshot.lastError.isEmpty ? '' : '：${snapshot.lastError}'}',
-                            style: TextStyle(
-                              fontSize: AppTextSizes.small,
-                              height: 1.4,
-                              color: scheme.onSurfaceVariant,
-                            ),
+                            style: AppTextStyles.small(scheme),
                           ),
                         ),
                       ],
@@ -199,10 +185,7 @@ class NetworkChannelsPanel extends StatelessWidget {
                   padding: const EdgeInsets.only(top: AppSpacing.xs),
                   child: Text(
                     '诊断文件：数据目录/network/status.json',
-                    style: TextStyle(
-                      fontSize: AppTextSizes.caption,
-                      color: scheme.outline,
-                    ),
+                    style: AppTextStyles.captionFaint(scheme),
                   ),
                 ),
             ],

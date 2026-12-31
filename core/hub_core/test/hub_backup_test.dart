@@ -24,6 +24,7 @@ class _FakeBackupCloud {
       <String, Map<String, dynamic>>{};
   final List<Map<String, dynamic>> pushes = <Map<String, dynamic>>[];
   bool fail = false;
+  bool quotaExceeded = false;
   String requiredToken = 'hub-token';
 
   String get baseUrl => 'http://127.0.0.1:${_server.port}';
@@ -61,6 +62,13 @@ class _FakeBackupCloud {
           _json(request, 503, <String, dynamic>{
             'error': 'cloud temporarily unavailable',
             'code': 'unavailable',
+          });
+          return;
+        }
+        if (quotaExceeded) {
+          _json(request, 413, <String, dynamic>{
+            'error': '该 Hub 的备份暂存超过配额',
+            'code': 'quota_exceeded',
           });
           return;
         }
@@ -876,6 +884,346 @@ void main() {
         targetDb.close();
       }
     });
+    test('附件加密备份默认关闭：不扫描附件、不写附件出站/状态、恢复明确拒绝', () async {
+      final store = HubAttachmentStore(db, paths: paths, clock: clock);
+      final attachment = await store.putBytes(
+        utf8.encode('attachment plaintext alpha'),
+        mime: 'text/plain',
+        name: 'alpha.txt',
+      );
+      final service = HubBackupService(
+        db: db,
+        hubId: 'hub_test',
+        key: key,
+        attachments: store,
+        clock: clock,
+      );
+      final result = await service.runOnce(upload: false);
+      expect(result.containsKey('attachments'), isFalse);
+      expect(
+        service.statusJson()['attachments'],
+        containsPair('enabled', false),
+      );
+      final attachmentOutbox =
+          db.raw
+                  .select(
+                    "SELECT COUNT(*) AS c FROM backup_outbox "
+                    "WHERE entity IN ('attachment_manifest', 'attachment_chunk')",
+                  )
+                  .first['c']
+              as int;
+      expect(attachmentOutbox, 0);
+      final stateRows =
+          db.raw
+                  .select(
+                    "SELECT COUNT(*) AS c FROM backup_state WHERE key LIKE 'attachment.%'",
+                  )
+                  .first['c']
+              as int;
+      expect(stateRows, 0);
+      await expectLater(
+        service.restoreAttachments(source: 'outbox'),
+        throwsA(
+          isA<HubBackupException>().having(
+            (HubBackupException e) => e.code,
+            'code',
+            'backup_attachments_disabled',
+          ),
+        ),
+      );
+      expect(store.fileOf(attachment), isNotNull);
+    });
+
+    test('附件增量分块加密、幂等跳过、云端只有密文并可 pull 恢复/跳过', () async {
+      final cloud = _FakeBackupCloud();
+      await cloud.start();
+      addTearDown(cloud.close);
+      final client = HubBackupClient(
+        baseUri: Uri.parse(cloud.baseUrl),
+        headers: const <String, dynamic>{'authorization': 'Bearer hub-token'},
+      );
+      addTearDown(client.dispose);
+      final store = HubAttachmentStore(db, paths: paths, clock: clock);
+      final plain = utf8.encode('secret attachment bytes beta');
+      final attachment = await store.putBytes(
+        plain,
+        mime: 'application/octet-stream',
+        name: 'beta.bin',
+      );
+      final service = HubBackupService(
+        db: db,
+        hubId: 'hub_test',
+        key: key,
+        client: client,
+        attachments: store,
+        backupAttachments: true,
+        attachmentChunkSize: 8,
+        clock: clock,
+      );
+      final first = await service.runOnce(upload: false);
+      final attachmentsResult = first['attachments'] as Map<String, dynamic>;
+      expect(attachmentsResult['enabled'], isTrue);
+      expect(attachmentsResult['new'], 1);
+      final expectedChunks = (plain.length + 7) ~/ 8;
+      expect(attachmentsResult['chunks'], expectedChunks);
+      final payloadRows = db.raw.select(
+        "SELECT payload_json FROM backup_outbox "
+        "WHERE entity IN ('attachment_manifest', 'attachment_chunk')",
+      );
+      expect(payloadRows, hasLength(expectedChunks + 1));
+      final payloadText = payloadRows
+          .map((row) => row['payload_json'] as String)
+          .join('\n');
+      expect(payloadText.contains('secret attachment'), isFalse);
+      expect(payloadText.contains('beta.bin'), isFalse);
+
+      now += 60000;
+      final second = await service.runOnce(upload: false);
+      final secondAttachments = second['attachments'] as Map<String, dynamic>;
+      expect(secondAttachments['new'], 0);
+      expect(secondAttachments['chunks'], 0);
+      expect(
+        db.raw
+                .select(
+                  "SELECT COUNT(*) AS c FROM backup_outbox "
+                  "WHERE entity IN ('attachment_manifest', 'attachment_chunk')",
+                )
+                .first['c']
+            as int,
+        expectedChunks + 1,
+      );
+
+      final pushed = await service.runOnce();
+      expect(pushed['error'], isNull);
+      expect(service.pendingCount(), 0, reason: '附件与 hub.db 密文块统一推送并在 ack 后清理');
+      final cloudText = jsonEncode(cloud.items.values.toList());
+      expect(cloudText.contains('secret attachment'), isFalse);
+      expect(
+        cloud.items.keys.where((key) => key.startsWith('attachment_manifest|')),
+        hasLength(1),
+      );
+      expect(
+        cloud.items.keys.where((key) => key.startsWith('attachment_chunk|')),
+        hasLength(expectedChunks),
+      );
+      final status = service.statusJson();
+      final attachmentStatus = status['attachments'] as Map<String, dynamic>;
+      expect(attachmentStatus['enabled'], isTrue);
+      expect(attachmentStatus['manifestCount'], 1);
+      expect(attachmentStatus['pending'], 0);
+      expect(attachmentStatus['keyId'], isNot(service.keyId));
+      final verifiedDb = await service.verify(source: 'cloud');
+      expect(verifiedDb['ok'], isTrue);
+      expect(verifiedDb['rows'] as int, greaterThan(0));
+
+      final temp2 = Directory.systemTemp.createTempSync(
+        'hub_backup_restore_att_',
+      );
+      addTearDown(() {
+        if (temp2.existsSync()) {
+          temp2.deleteSync(recursive: true);
+        }
+      });
+      final paths2 = HubPaths(temp2.path);
+      paths2.ensureCreated();
+      final db2 = HubDatabase.open(paths2.databaseFile);
+      addTearDown(() {
+        if (!db2.isClosed) {
+          db2.close();
+        }
+      });
+      final store2 = HubAttachmentStore(db2, paths: paths2, clock: clock);
+      final service2 = HubBackupService(
+        db: db2,
+        hubId: 'hub_test',
+        key: key,
+        client: client,
+        attachments: store2,
+        backupAttachments: true,
+        attachmentChunkSize: 8,
+        clock: clock,
+      );
+      final dryRun = await service2.restoreAttachments(
+        source: 'cloud',
+        dryRun: true,
+      );
+      expect(dryRun['ok'], isTrue);
+      expect(dryRun['dryRun'], isTrue);
+      expect(dryRun['attachments'], 1);
+      expect(dryRun['restored'], 0);
+      expect(dryRun['wouldRestore'], 1);
+      expect(dryRun['skipped'], 0);
+      expect(paths2.attachmentFile(attachment.sha256).existsSync(), isFalse);
+
+      final restored = await service2.restoreAttachments(source: 'cloud');
+      expect(restored['ok'], isTrue);
+      expect(restored['dryRun'], isFalse);
+      expect(restored['attachments'], 1);
+      expect(restored['restored'], 1);
+      expect(restored['wouldRestore'], 0);
+      expect(restored['skipped'], 0);
+      expect(restored['bytes'], plain.length);
+      final restoredFile = paths2.attachmentFile(attachment.sha256);
+      expect(restoredFile.existsSync(), isTrue);
+      expect(await restoredFile.readAsBytes(), plain);
+      final record = store2.findBySha(attachment.sha256);
+      expect(record, isNotNull);
+      expect(record!.mime, 'application/octet-stream');
+      expect(record.name, 'beta.bin');
+      expect(record.source, 'backup-restore');
+
+      final again = await service2.restoreAttachments(source: 'cloud');
+      expect(again['restored'], 0);
+      expect(again['wouldRestore'], 0);
+      expect(again['skipped'], 1);
+    });
+
+    test('附件恢复：任一密文损坏整体拒绝且不落盘临时文件清理', () async {
+      final cloud = _FakeBackupCloud();
+      await cloud.start();
+      addTearDown(cloud.close);
+      final client = HubBackupClient(
+        baseUri: Uri.parse(cloud.baseUrl),
+        headers: const <String, dynamic>{'authorization': 'Bearer hub-token'},
+      );
+      addTearDown(client.dispose);
+      final store = HubAttachmentStore(db, paths: paths, clock: clock);
+      final first = await store.putBytes(
+        utf8.encode('first attachment content'),
+        mime: 'text/plain',
+        name: 'first.txt',
+      );
+      final second = await store.putBytes(
+        utf8.encode('second attachment content'),
+        mime: 'text/plain',
+        name: 'second.txt',
+      );
+      final service = HubBackupService(
+        db: db,
+        hubId: 'hub_test',
+        key: key,
+        client: client,
+        attachments: store,
+        backupAttachments: true,
+        attachmentChunkSize: 8,
+        clock: clock,
+      );
+      await service.runOnce();
+      expect(service.pendingCount(), 0);
+      final chunkKey = cloud.items.keys.firstWhere(
+        (key) =>
+            key.startsWith('attachment_chunk|') && key.contains(second.sha256),
+      );
+      final chunkItem = cloud.items[chunkKey]!;
+      final cipher = base64Decode(chunkItem['ciphertext'] as String);
+      cipher[0] ^= 0xff;
+      cloud.items[chunkKey] = <String, dynamic>{
+        ...chunkItem,
+        'ciphertext': base64Encode(cipher),
+      };
+
+      final temp2 = Directory.systemTemp.createTempSync(
+        'hub_backup_corrupt_att_',
+      );
+      addTearDown(() {
+        if (temp2.existsSync()) {
+          temp2.deleteSync(recursive: true);
+        }
+      });
+      final paths2 = HubPaths(temp2.path);
+      paths2.ensureCreated();
+      final db2 = HubDatabase.open(paths2.databaseFile);
+      addTearDown(() {
+        if (!db2.isClosed) {
+          db2.close();
+        }
+      });
+      final store2 = HubAttachmentStore(db2, paths: paths2, clock: clock);
+      final service2 = HubBackupService(
+        db: db2,
+        hubId: 'hub_test',
+        key: key,
+        client: client,
+        attachments: store2,
+        backupAttachments: true,
+        attachmentChunkSize: 8,
+        clock: clock,
+      );
+      await expectLater(
+        service2.restoreAttachments(source: 'cloud'),
+        throwsA(
+          isA<HubBackupException>().having(
+            (HubBackupException e) => e.code,
+            'code',
+            'decrypt_failed',
+          ),
+        ),
+      );
+      expect(paths2.attachmentFile(first.sha256).existsSync(), isFalse);
+      expect(paths2.attachmentFile(second.sha256).existsSync(), isFalse);
+      expect(store2.findBySha(first.sha256), isNull);
+      expect(store2.findBySha(second.sha256), isNull);
+      final tempRestoreDir = store2.tempDirectory;
+      if (tempRestoreDir.existsSync()) {
+        expect(
+          tempRestoreDir.listSync().where((e) => e is Directory),
+          isEmpty,
+          reason: '损坏恢复失败后应清理临时 staging 目录',
+        );
+      }
+    });
+
+    test('附件备份上传遇到云端配额拒绝时保留出站行并退避重试', () async {
+      final cloud = _FakeBackupCloud();
+      await cloud.start();
+      addTearDown(cloud.close);
+      cloud.quotaExceeded = true;
+      final client = HubBackupClient(
+        baseUri: Uri.parse(cloud.baseUrl),
+        headers: const <String, dynamic>{'authorization': 'Bearer hub-token'},
+      );
+      addTearDown(client.dispose);
+      final store = HubAttachmentStore(db, paths: paths, clock: clock);
+      await store.putBytes(
+        utf8.encode('quota attachment content'),
+        mime: 'text/plain',
+        name: 'quota.txt',
+      );
+      final service = HubBackupService(
+        db: db,
+        hubId: 'hub_test',
+        key: key,
+        client: client,
+        attachments: store,
+        backupAttachments: true,
+        clock: clock,
+      );
+      final failed = await service.runOnce();
+      expect(failed['attachments'], isA<Map>());
+      expect('${failed['error']}', contains('配额'));
+      final attachmentPending =
+          db.raw
+                  .select(
+                    "SELECT COUNT(*) AS c FROM backup_outbox "
+                    "WHERE entity IN ('attachment_manifest', 'attachment_chunk')",
+                  )
+                  .first['c']
+              as int;
+      expect(attachmentPending, 2);
+      expect(service.statusJson()['cloudReachable'], isFalse);
+      expect('${service.statusJson()['error']}', contains('配额'));
+
+      cloud.quotaExceeded = false;
+      now += const Duration(minutes: 10).inMilliseconds;
+      final recovered = await service.runOnce();
+      expect(recovered['error'], isNull);
+      expect(service.pendingCount(), 0);
+      expect(service.statusJson()['cloudReachable'], isTrue);
+      expect(
+        cloud.items.keys.where((key) => key.startsWith('attachment_manifest|')),
+        hasLength(1),
+      );
+    });
   });
 
   group('HubDaemon / CLI 接线', () {
@@ -1065,6 +1413,92 @@ void main() {
       }
     });
 
+    test('开启附件备份后 daemon run/restore-attachments 与 CLI 子命令可用', () async {
+      final daemon = HubDaemon(
+        paths: paths,
+        enableChat: false,
+        taskSweepInterval: null,
+        enableBackup: true,
+        enableBackupAttachments: true,
+        backupInterval: const Duration(hours: 1),
+      );
+      await daemon.start(primaryTerminalId: 'term_primary');
+      addTearDown(daemon.stop);
+      final bytes = utf8.encode('daemon attachment content');
+      final record = await daemon.attachmentStore!.putBytes(
+        bytes,
+        mime: 'text/plain',
+        name: 'daemon.txt',
+      );
+      final client = HubControlClient(paths);
+      try {
+        final ran = await client.invoke(
+          'hub.backup.run',
+          args: <String, dynamic>{'upload': false},
+        );
+        final attachmentResult = ran['attachments'] as Map<String, dynamic>;
+        expect(attachmentResult['enabled'], isTrue);
+        expect(attachmentResult['new'], 1);
+        expect(attachmentResult['chunks'], 1);
+        final status = await client.status();
+        final backup = status['backup'] as Map<String, dynamic>;
+        final attachmentStatus = backup['attachments'] as Map<String, dynamic>;
+        expect(attachmentStatus['enabled'], isTrue);
+        expect(attachmentStatus['manifestCount'], 1);
+
+        paths.attachmentFile(record.sha256).deleteSync();
+        final dry = await client.invoke(
+          'hub.backup.restore-attachments',
+          args: <String, dynamic>{'source': 'outbox', 'dryRun': true},
+        );
+        expect(dry['ok'], isTrue);
+        expect(dry['dryRun'], isTrue);
+        expect(dry['attachments'], 1);
+        expect(dry['restored'], 0);
+        expect(dry['wouldRestore'], 1);
+        expect(dry['skipped'], 0);
+        expect(paths.attachmentFile(record.sha256).existsSync(), isFalse);
+
+        final cliOut = StringBuffer();
+        expect(
+          await runHubCli(
+            <String>[
+              'backup',
+              'restore-attachments',
+              '--source',
+              'outbox',
+              '--dry-run',
+              '--data-dir',
+              temp.path,
+            ],
+            out: cliOut,
+            err: StringBuffer(),
+          ),
+          0,
+        );
+        expect(cliOut.toString(), contains('"dryRun": true'));
+        expect(cliOut.toString(), contains('"wouldRestore": 1'));
+
+        final restored = await client.invoke(
+          'hub.backup.restore-attachments',
+          args: <String, dynamic>{'source': 'outbox'},
+        );
+        expect(restored['restored'], 1);
+        expect(restored['skipped'], 0);
+        expect(restored['bytes'], bytes.length);
+        expect(paths.attachmentFile(record.sha256).existsSync(), isTrue);
+        expect(await paths.attachmentFile(record.sha256).readAsBytes(), bytes);
+        final again = await client.invoke(
+          'hub.backup.restore-attachments',
+          args: <String, dynamic>{'source': 'outbox'},
+        );
+        expect(again['restored'], 0);
+        expect(again['skipped'], 1);
+      } finally {
+        client.close();
+      }
+    });
+
     test('CLI --backup-url / --backup-interval 参数校验返回 64', () async {
       final badUrlErr = StringBuffer();
       expect(
@@ -1098,6 +1532,19 @@ void main() {
       expect(helpOut.toString(), contains('backup restore'));
       expect(helpOut.toString(), contains('--dry-run'));
       expect(helpOut.toString(), contains('--backup-key-protection'));
+      expect(helpOut.toString(), contains('--backup-attachments'));
+      expect(helpOut.toString(), contains('restore-attachments'));
+
+      final missingBackupErr = StringBuffer();
+      expect(
+        await runHubCli(
+          <String>['serve', '--backup-attachments'],
+          out: StringBuffer(),
+          err: missingBackupErr,
+        ),
+        64,
+      );
+      expect(missingBackupErr.toString(), contains('--backup-attachments'));
     });
   });
 }

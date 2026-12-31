@@ -443,6 +443,39 @@ List<CtlCommand> buildHubCtlCommands() {
       },
     ),
     command(
+      name: 'hub.backup.restoreAttachments',
+      action: 'backup.restoreAttachments',
+      summary: '用户发起附件加密备份恢复：按 sha256 解密校验云端/出站附件清单与分块并原子写回附件仓（已存在跳过、损坏拒绝，支持 --dry-run）',
+      risk: CtlRisk.destructive,
+      supportsDryRun: true,
+      params: _schema(<String, Object?>{
+        'source': <String, Object?>{
+          'type': 'string',
+          'enum': <String>['outbox', 'cloud'],
+        },
+        'hubId': <String, Object?>{'type': 'string'},
+        'token': <String, Object?>{'type': 'string'},
+        'dryRun': <String, Object?>{'type': 'boolean'},
+      }),
+      run: (client, context) async {
+        final args = <String, dynamic>{};
+        for (final key in const <String>['source', 'hubId', 'token']) {
+          final value = context.stringArg(key);
+          if (value != null && value.trim().isNotEmpty) {
+            args[key] = value.trim();
+          }
+        }
+        if (context.args.containsKey('dryRun')) {
+          args['dryRun'] = context.boolArg('dryRun');
+        } else if (context.dryRun) {
+          args['dryRun'] = true;
+        }
+        return Map<String, Object?>.from(
+          await client.invoke('hub.backup.restore-attachments', args: args),
+        );
+      },
+    ),
+    command(
       name: 'hub.remove',
       action: 'remove',
       summary: '删除已配对终端 pin（含撤销记录）并立刻断开其链路',

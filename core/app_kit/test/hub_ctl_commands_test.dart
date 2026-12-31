@@ -1,6 +1,7 @@
 // JSON 响应断言按动态 Map 取值，测试文件统一豁免 dynamic 调用提示。
 // ignore_for_file: avoid_dynamic_calls
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -313,5 +314,99 @@ void main() {
     final again = await run('hub.backup.restore', confirmed: true, force: true);
     expect(again['applied'], 0);
     expect(again['idempotent'] as int, greaterThan(0));
+  });
+
+  test('hub.backup.restoreAttachments：dry-run 只校验、写回需确认且已存在跳过', () async {
+    final temp = Directory.systemTemp.createTempSync('ctl_hub_att_restore_');
+    addTearDown(() {
+      if (temp.existsSync()) {
+        temp.deleteSync(recursive: true);
+      }
+    });
+    final registry = CtlCommandRegistry();
+    registry.registerAll(buildHubCtlCommands());
+    final daemon = HubDaemon(
+      paths: HubPaths(temp.path),
+      enableChat: false,
+      taskSweepInterval: null,
+      enableBackup: true,
+      enableBackupAttachments: true,
+      backupInterval: const Duration(hours: 1),
+    );
+    await daemon.start(primaryTerminalId: 'term_primary');
+    addTearDown(daemon.stop);
+    final bytes = utf8.encode('ctl attachment restore content');
+    final record = await daemon.attachmentStore!.putBytes(
+      bytes,
+      mime: 'text/plain',
+      name: 'ctl.txt',
+    );
+    final ran = await daemon.backupService!.runOnce(upload: false);
+    expect((ran['attachments'] as Map<String, dynamic>)['new'], 1);
+    final target = HubPaths(temp.path).attachmentFile(record.sha256);
+    target.deleteSync();
+
+    Future<Map<String, Object?>> run(
+      String name, {
+      Map<String, Object?> args = const <String, Object?>{},
+      bool confirmed = false,
+      bool force = false,
+      bool dryRun = false,
+    }) => registry.execute(
+      name: name,
+      args: args,
+      confirmed: confirmed,
+      force: force,
+      dryRun: dryRun,
+      dataDirectory: temp,
+      vaultUnlocked: false,
+      accountLoggedIn: false,
+    );
+
+    final dry = await run(
+      'hub.backup.restoreAttachments',
+      args: <String, Object?>{'source': 'outbox'},
+      dryRun: true,
+    );
+    expect(dry['ok'], isTrue);
+    expect(dry['dryRun'], isTrue);
+    expect(dry['attachments'], 1);
+    expect(dry['restored'], 0);
+    expect(dry['wouldRestore'], 1);
+    expect(target.existsSync(), isFalse);
+
+    await expectLater(
+      run(
+        'hub.backup.restoreAttachments',
+        args: <String, Object?>{'source': 'outbox'},
+      ),
+      throwsA(
+        isA<CtlException>().having(
+          (CtlException e) => e.code,
+          'code',
+          CtlErrorCodes.confirmationRequired,
+        ),
+      ),
+    );
+
+    final restored = await run(
+      'hub.backup.restoreAttachments',
+      args: <String, Object?>{'source': 'outbox'},
+      confirmed: true,
+      force: true,
+    );
+    expect(restored['restored'], 1);
+    expect(restored['skipped'], 0);
+    expect(target.existsSync(), isTrue);
+    expect(target.readAsBytesSync(), bytes);
+
+    final again = await run(
+      'hub.backup.restoreAttachments',
+      args: <String, Object?>{'source': 'outbox'},
+      confirmed: true,
+      force: true,
+    );
+    expect(again['restored'], 0);
+    expect(again['skipped'], 1);
   });
 }

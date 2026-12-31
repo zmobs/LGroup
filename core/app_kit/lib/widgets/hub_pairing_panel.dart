@@ -862,7 +862,7 @@ class _HubPairingPanelState extends State<HubPairingPanel> {
                 codeText.isEmpty ? '—' : codeText,
                 key: const ValueKey('hub-pair-code-value'),
                 style: AppTextStyles.code(scheme).copyWith(
-                  fontSize: 24,
+                  fontSize: AppTextSizes.display,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 4,
                 ),

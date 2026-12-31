@@ -1775,7 +1775,6 @@ class PluginUiRenderer extends StatelessWidget {
         : null;
     final anySortable = columns.any((column) => column.sortable);
 
-
     Widget buildTable(
       BuildContext gridContext,
       _DataGridRenderArgs args,
@@ -1784,10 +1783,10 @@ class PluginUiRenderer extends StatelessWidget {
       final columnWidths = <int, TableColumnWidth>{
         if (selectBind != null) 0: const IntrinsicColumnWidth(),
         for (var columnIndex = 0; columnIndex < columns.length; columnIndex++)
-          columnIndex + (selectBind == null ? 0 : 1):
-              columns[columnIndex].width != null
-                  ? FixedColumnWidth(columns[columnIndex].width!)
-                  : const FlexColumnWidth(),
+          columnIndex +
+              (selectBind == null ? 0 : 1): columns[columnIndex].width != null
+              ? FixedColumnWidth(columns[columnIndex].width!)
+              : const FlexColumnWidth(),
         if (actions.isNotEmpty)
           columns.length + (selectBind == null ? 0 : 1):
               const IntrinsicColumnWidth(),
@@ -1830,9 +1829,7 @@ class PluginUiRenderer extends StatelessWidget {
             children: <Widget>[
               if (selectBind != null)
                 Padding(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: AppSpacing.xxs,
-                  ),
+                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxs),
                   child: Checkbox(
                     value: rowController.resolvePath(selectBind) == true,
                     onChanged: (next) {
@@ -1855,9 +1852,7 @@ class PluginUiRenderer extends StatelessWidget {
                 ),
               if (actions.isNotEmpty)
                 Padding(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: AppSpacing.xxs,
-                  ),
+                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxs),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
@@ -1899,10 +1894,7 @@ class PluginUiRenderer extends StatelessWidget {
       );
     }
 
-    Widget buildSorted(
-      BuildContext gridContext,
-      _DataGridRenderArgs args,
-    ) {
+    Widget buildSorted(BuildContext gridContext, _DataGridRenderArgs args) {
       final rows = _sortPluginItems(rawList, args.sortBy, args.sortOrder);
       if (rows.isEmpty) {
         return emptyWidget();
@@ -1983,6 +1975,7 @@ class PluginUiRenderer extends StatelessWidget {
     }
     return InkWell(onTap: () => onSort(column.key), child: cell);
   }
+
   Widget _wrapGridRowTap(
     PluginUiActionRef? action,
     PluginUiController rowController,
@@ -2040,10 +2033,9 @@ class PluginUiRenderer extends StatelessWidget {
         ? Row(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              const SizedBox(
-                width: 14,
-                height: 14,
-                child: CircularProgressIndicator(strokeWidth: 2),
+              const AppLoadingIndicator(
+                size: AppLoadingSize.xs,
+                strokeWidth: 2,
               ),
               const SizedBox(width: AppSpacing.xs),
               Text(action.label),
@@ -3081,7 +3073,7 @@ class _PluginTabsState extends State<_PluginTabs> {
                       child: Text(
                         badge,
                         style: TextStyle(
-                          fontSize: 10,
+                          fontSize: AppTextSizes.caption,
                           height: 1.2,
                           color: scheme.onPrimaryContainer,
                         ),
@@ -3169,8 +3161,7 @@ class _PluginDataGridHost extends StatefulWidget {
   final bool hasSortable;
   final String? initialSortBy;
   final String? initialSortOrder;
-  final Widget Function(BuildContext context, _DataGridRenderArgs args)
-  builder;
+  final Widget Function(BuildContext context, _DataGridRenderArgs args) builder;
 
   @override
   State<_PluginDataGridHost> createState() => _PluginDataGridHostState();
@@ -3346,6 +3337,7 @@ class _PluginDataGridHostState extends State<_PluginDataGridHost> {
     );
   }
 }
+
 class _PluginTextField extends StatefulWidget {
   const _PluginTextField({
     required this.pluginId,
