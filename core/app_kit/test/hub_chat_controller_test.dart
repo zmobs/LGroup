@@ -47,6 +47,150 @@ Future<HttpServer> _startFakeModel(String reply) async {
   return server;
 }
 
+class _FakePairingMeeting {
+  late HttpServer server;
+  final Map<String, Map<String, dynamic>> codes =
+      <String, Map<String, dynamic>>{};
+  final List<Map<String, dynamic>> createRequests = <Map<String, dynamic>>[];
+  int _seq = 0;
+  int claimCount = 0;
+  bool failCreate = false;
+
+  String get baseUrl => 'http://127.0.0.1:${server.port}';
+
+  Future<void> start() async {
+    server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen(_handle);
+  }
+
+  Future<void> close() async {
+    await server.close(force: true);
+  }
+
+  Future<void> _handle(HttpRequest request) async {
+    try {
+      final path = request.uri.path;
+      final raw = await utf8.decoder.bind(request).join();
+      final body = raw.trim().isEmpty
+          ? <String, dynamic>{}
+          : Map<String, dynamic>.from(jsonDecode(raw) as Map);
+      if (path == '/api/hub/pair/join' && request.method == 'POST') {
+        final entry = codes['${body['code'] ?? ''}'];
+        if (entry == null) {
+          _json(request, 404, <String, dynamic>{'code': 'not_found'});
+          return;
+        }
+        entry['peer'] = <String, dynamic>{
+          'peerId': body['deviceId'],
+          'publicKey': body['deviceKey'],
+          'keyId': body['keyId'] ?? '',
+          'name': body['name'] ?? '',
+          'platform': body['platform'] ?? '',
+          'kind': body['kind'] ?? '',
+        };
+        entry['status'] = 'joined';
+        entry['joined'] = true;
+        _json(request, 200, <String, dynamic>{
+          'hubId': entry['hubId'],
+          'hubKey': entry['hubKey'],
+        });
+        return;
+      }
+      if (request.headers.value('authorization') != 'Bearer hub-token') {
+        _json(request, 401, <String, dynamic>{'code': 'unauthorized'});
+        return;
+      }
+      if (path == '/api/hub/pair/create' && request.method == 'POST') {
+        createRequests.add(body);
+        if (failCreate) {
+          _json(request, 503, <String, dynamic>{
+            'code': 'unavailable',
+            'message': 'pairing service down',
+          });
+          return;
+        }
+        final code = 'CCODE${++_seq}';
+        final expiresAt = DateTime.now()
+            .toUtc()
+            .add(const Duration(minutes: 10))
+            .toIso8601String();
+        codes[code] = <String, dynamic>{
+          'hubId': body['hubId'],
+          'hubKey': body['hubKey'],
+          'expiresAt': expiresAt,
+          'status': 'pending',
+          'joined': false,
+        };
+        _json(request, 200, <String, dynamic>{
+          'code': code,
+          'expiresAt': expiresAt,
+          'hubId': body['hubId'],
+        });
+        return;
+      }
+      if (path == '/api/hub/pair/status' && request.method == 'GET') {
+        final entry = codes[request.uri.queryParameters['code'] ?? ''];
+        if (entry == null) {
+          _json(request, 404, <String, dynamic>{'code': 'not_found'});
+          return;
+        }
+        _json(request, 200, <String, dynamic>{
+          'status': entry['status'],
+          'joined': entry['joined'] == true,
+          'expiresAt': entry['expiresAt'],
+        });
+        return;
+      }
+      if (path == '/api/hub/pair/claim' && request.method == 'POST') {
+        claimCount++;
+        final entry = codes['${body['code'] ?? ''}'];
+        if (entry == null) {
+          _json(request, 404, <String, dynamic>{'code': 'not_found'});
+          return;
+        }
+        if (entry['status'] != 'joined') {
+          _json(request, 200, <String, dynamic>{'status': 'pending'});
+          return;
+        }
+        final peer = Map<String, dynamic>.from(entry['peer'] as Map);
+        entry['status'] = 'consumed';
+        entry['joined'] = true;
+        entry.remove('peer');
+        _json(request, 200, <String, dynamic>{
+          'status': 'approved',
+          'peer': peer,
+        });
+        return;
+      }
+      _json(request, 404, <String, dynamic>{'code': 'not_found'});
+    } finally {
+      await request.response.close();
+    }
+  }
+
+  void _json(HttpRequest request, int status, Map<String, dynamic> body) {
+    request.response.statusCode = status;
+    request.response.headers.contentType = ContentType.json;
+    request.response.write(jsonEncode(body));
+  }
+}
+
+Future<void> _postPairJoin(String baseUrl, Map<String, dynamic> body) async {
+  final client = HttpClient();
+  try {
+    final request = await client.postUrl(
+      Uri.parse('$baseUrl/api/hub/pair/join'),
+    );
+    request.headers.contentType = ContentType.json;
+    request.write(jsonEncode(body));
+    final response = await request.close();
+    expect(response.statusCode, 200);
+    await response.drain<void>();
+  } finally {
+    client.close(force: true);
+  }
+}
+
 void main() {
   test('HubChatController：回环连接、历史、本机助手回复、主题与撤回', () async {
     final temp = await Directory.systemTemp.createTemp('hub_chat_controller_');
@@ -300,6 +444,85 @@ void main() {
     expect(controller.hubPeerActionError, isNotNull);
     controller.clearHubPeerActionError();
     expect(controller.hubPeerActionError, isNull);
+    await controller.disconnect();
+  });
+
+  test('HubChatController：一次性配对码生成 / 轮询认领 / 取消 / 失败提示', () async {
+    final temp = await Directory.systemTemp.createTemp('hub_chat_paircode_');
+    addTearDown(() {
+      if (temp.existsSync()) {
+        temp.deleteSync(recursive: true);
+      }
+    });
+    final meeting = _FakePairingMeeting();
+    await meeting.start();
+    addTearDown(meeting.close);
+    final paths = HubPaths(temp.path);
+    final daemon = HubDaemon(
+      paths: paths,
+      taskSweepInterval: null,
+      pairingEndpoint: Uri.parse(meeting.baseUrl),
+      pairingHeaders: <String, dynamic>{'authorization': 'Bearer hub-token'},
+      pairingPollInterval: Duration.zero,
+    );
+    await daemon.start(primaryTerminalId: 'term_primary');
+    addTearDown(daemon.stop);
+    final controller = HubChatController(
+      dataDirectory: temp,
+      config: AppConfig(rootDirectory: temp),
+      displayName: '桌面',
+    );
+    addTearDown(controller.dispose);
+    await controller.connect();
+    await _waitUntil(() => controller.isConnected, reason: 'Hub SSE 就绪');
+    await _waitUntil(
+      () => controller.hubPublicKey.isNotEmpty,
+      reason: '读取 Hub 公钥',
+    );
+
+    final generated = await controller.generateHubPairCode(hubName: '桌面 Hub');
+    expect(generated, isNotNull);
+    expect(generated!['code'], 'CCODE1');
+    expect(controller.hubPairCode?['code'], 'CCODE1');
+    expect(controller.hubPairBusy, isFalse);
+    expect(controller.hubPairError, isNull);
+    expect(meeting.createRequests.single['hubName'], '桌面 Hub');
+
+    final pending = await controller.refreshHubPairStatus();
+    expect(pending!['status'], 'pending');
+
+    await _postPairJoin(meeting.baseUrl, <String, dynamic>{
+      'code': 'CCODE1',
+      'deviceId': 'pair_dev',
+      'deviceKey': 'pair-dev-key',
+      'keyId': 'k_pair',
+      'name': '书房分身',
+      'platform': 'linux',
+      'kind': 'satellite',
+    });
+    final consumed = await controller.refreshHubPairStatus();
+    expect(consumed!['status'], 'consumed');
+    expect(consumed['peer'], isA<Map>());
+    expect(meeting.claimCount, 1);
+    final peer = daemon.peerStore!.find('pair_dev');
+    expect(peer, isNotNull);
+    expect(peer!.publicKey, 'pair-dev-key');
+    await _waitUntil(
+      () => controller.hubPeers.any((item) => item['peerId'] == 'pair_dev'),
+      reason: '配对完成后刷新已配对列表',
+    );
+
+    final second = await controller.generateHubPairCode();
+    expect(second!['code'], 'CCODE2');
+    expect(await controller.cancelHubPairCode(), isTrue);
+    expect(controller.hubPairCode, isNull);
+    expect(controller.hubPairError, isNull);
+
+    meeting.failCreate = true;
+    expect(await controller.generateHubPairCode(), isNull);
+    expect(controller.hubPairError, isNotNull);
+    controller.clearHubPairError();
+    expect(controller.hubPairError, isNull);
     await controller.disconnect();
   });
 

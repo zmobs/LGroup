@@ -45,7 +45,15 @@ class _HubPairingPanelState extends State<HubPairingPanel> {
   String _kind = 'satellite';
   bool _showRevoked = false;
   bool _pairBusy = false;
+  bool _pairCodeBusy = false;
+  Timer? _pairCodeTimer;
+  int _pairCodePollTicks = 0;
   final Set<String> _busyPeers = <String>{};
+
+  HubPairingCodeController? get _codeController {
+    final controller = widget.controller;
+    return controller is HubPairingCodeController ? controller : null;
+  }
 
   @override
   void initState() {
@@ -58,6 +66,7 @@ class _HubPairingPanelState extends State<HubPairingPanel> {
       if (!widget.controller.hubPeersLoaded) {
         unawaited(_refresh(connect: !widget.controller.isConnected));
       }
+      _syncPairCodeTimer();
     });
   }
 
@@ -70,11 +79,13 @@ class _HubPairingPanelState extends State<HubPairingPanel> {
       if (!widget.controller.hubPeersLoaded) {
         unawaited(_refresh(connect: !widget.controller.isConnected));
       }
+      _syncPairCodeTimer();
     }
   }
 
   @override
   void dispose() {
+    _stopPairCodeTimer();
     widget.controller.removeListener(_handleControllerChanged);
     _peerIdController.dispose();
     _publicKeyController.dispose();
@@ -85,8 +96,222 @@ class _HubPairingPanelState extends State<HubPairingPanel> {
   }
 
   void _handleControllerChanged() {
-    if (mounted) {
+    if (!mounted) {
+      return;
+    }
+    setState(() {});
+    _syncPairCodeTimer();
+  }
+
+  DateTime? _pairCodeExpiresAt(Map<String, dynamic> code) {
+    final rawMs = code['expiresAtMs'];
+    if (rawMs is num) {
+      return DateTime.fromMillisecondsSinceEpoch(rawMs.toInt());
+    }
+    final raw = code['expiresAt'];
+    if (raw is String && raw.trim().isNotEmpty) {
+      return DateTime.tryParse(raw.trim());
+    }
+    return null;
+  }
+
+  String _effectivePairStatus(Map<String, dynamic> code) {
+    final status = '${code['status'] ?? 'pending'}'.trim().toLowerCase();
+    if (status == 'approved') {
+      return 'consumed';
+    }
+    if (status == 'pending' || status == 'joined') {
+      final expiresAt = _pairCodeExpiresAt(code);
+      if (expiresAt != null && !DateTime.now().isBefore(expiresAt)) {
+        return 'expired';
+      }
+    }
+    return status;
+  }
+
+  String _formatRemaining(Duration duration) {
+    final total = duration.isNegative ? 0 : duration.inSeconds;
+    final minutes = (total ~/ 60).toString().padLeft(2, '0');
+    final seconds = (total % 60).toString().padLeft(2, '0');
+    return '$minutes:$seconds';
+  }
+
+  void _stopPairCodeTimer() {
+    _pairCodeTimer?.cancel();
+    _pairCodeTimer = null;
+    _pairCodePollTicks = 0;
+  }
+
+  void _syncPairCodeTimer() {
+    final code = _codeController?.hubPairCode;
+    if (!mounted || code == null) {
+      _stopPairCodeTimer();
+      return;
+    }
+    final status = _effectivePairStatus(code);
+    if (status != 'pending' && status != 'joined') {
+      _stopPairCodeTimer();
+      return;
+    }
+    if (_pairCodeTimer != null) {
+      return;
+    }
+    _pairCodePollTicks = 0;
+    _pairCodeTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) {
+        _stopPairCodeTimer();
+        return;
+      }
       setState(() {});
+      final current = _codeController?.hubPairCode;
+      if (current == null) {
+        _stopPairCodeTimer();
+        return;
+      }
+      final currentStatus = _effectivePairStatus(current);
+      if (currentStatus != 'pending' && currentStatus != 'joined') {
+        _stopPairCodeTimer();
+        return;
+      }
+      _pairCodePollTicks++;
+      if (_pairCodePollTicks % 2 == 0) {
+        unawaited(_pollPairStatus());
+      }
+    });
+  }
+
+  Future<void> _generatePairCode() async {
+    final codeController = _codeController;
+    if (codeController == null || _pairCodeBusy || codeController.hubPairBusy) {
+      return;
+    }
+    codeController.clearHubPairError();
+    setState(() => _pairCodeBusy = true);
+    try {
+      final result = await codeController.generateHubPairCode();
+      if (!mounted) {
+        return;
+      }
+      if (result == null) {
+        final error = codeController.hubPairError?.trim() ?? '未知错误';
+        AppLogger.instance.warn('Hub', '生成配对码失败：$error');
+        context.showAppError('生成配对码失败：$error');
+        return;
+      }
+      context.showAppMessage('已生成一次性配对码，请让目标设备凭码加入。');
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'Hub',
+        '生成配对码失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) {
+        context.showAppError('生成配对码失败：$error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _pairCodeBusy = false);
+        _syncPairCodeTimer();
+      }
+    }
+  }
+
+  Future<void> _pollPairStatus() async {
+    final codeController = _codeController;
+    if (codeController == null || !codeController.isConnected) {
+      return;
+    }
+    final hadPeer = codeController.hubPairCode?['peer'] is Map;
+    try {
+      final result = await codeController.refreshHubPairStatus();
+      if (!mounted) {
+        return;
+      }
+      if (result == null) {
+        final error = codeController.hubPairError?.trim() ?? '';
+        if (error.isNotEmpty) {
+          AppLogger.instance.warn('Hub', '查询配对码状态失败：$error');
+        }
+        return;
+      }
+      final status = _effectivePairStatus(result);
+      if (status == 'consumed' && !hadPeer) {
+        final peer = result['peer'];
+        final name = peer is Map
+            ? '${peer['name'] ?? peer['peerId'] ?? ''}'.trim()
+            : '';
+        context.showAppMessage(
+          name.isEmpty ? '配对完成，设备已写入信任列表。' : '配对完成，已添加「$name」。',
+        );
+      }
+      _syncPairCodeTimer();
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Hub',
+        '查询配对码状态失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  Future<void> _cancelPairCode() async {
+    final codeController = _codeController;
+    if (codeController == null || _pairCodeBusy) {
+      return;
+    }
+    setState(() => _pairCodeBusy = true);
+    try {
+      final ok = await codeController.cancelHubPairCode();
+      if (!mounted) {
+        return;
+      }
+      if (ok) {
+        context.showAppMessage('已取消配对码。');
+      } else {
+        final error = codeController.hubPairError?.trim() ?? '';
+        if (error.isNotEmpty) {
+          context.showAppError('取消配对码失败：$error');
+        }
+      }
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'Hub',
+        '取消配对码失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) {
+        context.showAppError('取消配对码失败：$error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _pairCodeBusy = false);
+        _syncPairCodeTimer();
+      }
+    }
+  }
+
+  Future<void> _copyPairCode(String code) async {
+    if (code.trim().isEmpty) {
+      return;
+    }
+    try {
+      await Clipboard.setData(ClipboardData(text: code.trim()));
+      if (mounted) {
+        context.showAppMessage('已复制配对码。');
+      }
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'Hub',
+        '复制配对码失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) {
+        context.showAppError('复制失败：$error');
+      }
     }
   }
 
@@ -308,6 +533,10 @@ class _HubPairingPanelState extends State<HubPairingPanel> {
         _buildIdentityCard(scheme),
         const AppGap.lg(),
         _buildGuideCard(scheme),
+        if (_codeController != null) ...<Widget>[
+          const AppGap.lg(),
+          _buildPairCodeCard(scheme),
+        ],
         const AppGap.lg(),
         _buildPairFormCard(scheme),
         const AppGap.lg(),
@@ -510,6 +739,208 @@ class _HubPairingPanelState extends State<HubPairingPanel> {
         ),
       ],
     );
+  }
+
+  Widget _buildPairCodeCard(ColorScheme scheme) {
+    final controller = _codeController!;
+    final connected = controller.isConnected;
+    final code = controller.hubPairCode;
+    final error = controller.hubPairError?.trim() ?? '';
+    final busy = _pairCodeBusy || controller.hubPairBusy;
+    final children = <Widget>[
+      _sectionHeader(
+        scheme,
+        icon: Icons.qr_code_2_rounded,
+        title: '一次性配对码',
+        subtitle: '生成一次性配对码，目标设备凭码 join；Hub 自动轮询认领并写入信任 pin。',
+        trailing: code == null
+            ? null
+            : AppBusyButton(
+                key: const ValueKey('hub-pair-code-regenerate'),
+                label: '重新生成',
+                icon: Icons.refresh_rounded,
+                compact: true,
+                busyLabel: '生成中…',
+                busy: busy,
+                enabled: connected && !busy,
+                onPressed: () => unawaited(_generatePairCode()),
+              ),
+      ),
+      const AppGap.md(),
+    ];
+    if (!connected) {
+      children.add(
+        AppErrorBanner(
+          message: controller.hubPeersError ?? '未连接到主终端服务，无法生成配对码。',
+          actionLabel: '重试',
+          onRetry: () => unawaited(_refresh(connect: true)),
+        ),
+      );
+      children.add(const AppGap.md());
+    }
+    if (code == null) {
+      children.addAll(<Widget>[
+        Text(
+          '点击生成后，把配对码交给目标设备或 worker，设备用配对码 + 自身公钥 join；Hub 会在倒计时内自动认领。',
+          style: AppTextStyles.small(scheme),
+        ),
+        const AppGap.md(),
+        if (error.isNotEmpty) ...<Widget>[
+          AppErrorBanner(
+            message: '生成配对码失败：$error',
+            actionLabel: '重试',
+            onRetry: () => unawaited(_generatePairCode()),
+          ),
+          const AppGap.md(),
+        ],
+        Align(
+          alignment: Alignment.centerLeft,
+          child: AppBusyButton(
+            key: const ValueKey('hub-pair-code-generate'),
+            label: '生成配对码',
+            icon: Icons.qr_code_2_rounded,
+            variant: AppButtonVariant.primary,
+            busyLabel: '生成中…',
+            busy: busy,
+            enabled: connected && !busy,
+            onPressed: () => unawaited(_generatePairCode()),
+          ),
+        ),
+      ]);
+      return _card(scheme, children: children);
+    }
+    final codeText = '${code['code'] ?? ''}'.trim();
+    final status = _effectivePairStatus(code);
+    final expiresAt = _pairCodeExpiresAt(code);
+    final remainingText = switch (status) {
+      'consumed' => '已完成配对',
+      'expired' => '配对码已过期，请重新生成',
+      'error' => '配对码会话已失效，请重新生成',
+      _ =>
+        expiresAt == null
+            ? '等待设备加入…'
+            : '有效期剩余 ${_formatRemaining(expiresAt.difference(DateTime.now()))}',
+    };
+    final statusLabel = switch (status) {
+      'joined' => '设备已加入，认领中',
+      'consumed' => '配对完成',
+      'expired' => '已过期',
+      'error' => '失败',
+      _ => '等待设备加入',
+    };
+    final statusForeground = switch (status) {
+      'consumed' || 'joined' => scheme.onPrimaryContainer,
+      'expired' || 'error' => scheme.onErrorContainer,
+      _ => scheme.onSurfaceVariant,
+    };
+    final statusBackground = switch (status) {
+      'consumed' ||
+      'joined' => AppColors.success(scheme).withValues(alpha: 0.18),
+      'expired' || 'error' => scheme.errorContainer,
+      _ => scheme.surfaceContainerHighest,
+    };
+    final peerRaw = code['peer'];
+    final peer = peerRaw is Map ? Map<String, dynamic>.from(peerRaw) : null;
+    final peerName = peer == null ? '' : '${peer['name'] ?? ''}'.trim();
+    final peerId = peer == null
+        ? ''
+        : '${peer['peerId'] ?? peer['deviceId'] ?? ''}'.trim();
+    final peerLabel = peerName.isNotEmpty ? peerName : peerId;
+    final pending = status == 'pending' || status == 'joined';
+    children.addAll(<Widget>[
+      Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Expanded(
+            child: Container(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(AppRadii.md),
+              ),
+              child: SelectableText(
+                codeText.isEmpty ? '—' : codeText,
+                key: const ValueKey('hub-pair-code-value'),
+                style: AppTextStyles.code(scheme).copyWith(
+                  fontSize: 24,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 4,
+                ),
+              ),
+            ),
+          ),
+          const AppGap.sm(),
+          _statusPill(
+            scheme,
+            statusLabel,
+            foreground: statusForeground,
+            background: statusBackground,
+          ),
+        ],
+      ),
+      const AppGap.sm(),
+      Text(remainingText, style: AppTextStyles.small(scheme)),
+      if (peer != null && peerLabel.isNotEmpty) ...<Widget>[
+        const AppGap.xs(),
+        Text(
+          peerId.isNotEmpty ? '已配对：$peerLabel（$peerId）' : '已配对：$peerLabel',
+          style: AppTextStyles.small(scheme),
+        ),
+      ],
+      if (error.isNotEmpty) ...<Widget>[
+        const AppGap.sm(),
+        AppErrorBanner(
+          message: '配对码失败：$error',
+          actionLabel: '重新生成',
+          onRetry: () => unawaited(_generatePairCode()),
+        ),
+      ],
+      const AppGap.md(),
+      Wrap(
+        spacing: AppSpacing.sm,
+        runSpacing: AppSpacing.sm,
+        children: <Widget>[
+          AppBusyButton(
+            key: const ValueKey('hub-pair-code-copy'),
+            label: '复制配对码',
+            icon: Icons.copy_rounded,
+            compact: true,
+            enabled: codeText.isNotEmpty,
+            onPressed: () => unawaited(_copyPairCode(codeText)),
+          ),
+          if (pending)
+            AppBusyButton(
+              key: const ValueKey('hub-pair-code-cancel'),
+              label: '取消',
+              compact: true,
+              busyLabel: '取消中…',
+              busy: busy,
+              enabled: !busy,
+              onPressed: () => unawaited(_cancelPairCode()),
+            ),
+          if (!pending)
+            AppBusyButton(
+              key: const ValueKey('hub-pair-code-regenerate-bottom'),
+              label: '重新生成',
+              icon: Icons.refresh_rounded,
+              variant: AppButtonVariant.primary,
+              compact: true,
+              busyLabel: '生成中…',
+              busy: busy,
+              enabled: connected && !busy,
+              onPressed: () => unawaited(_generatePairCode()),
+            ),
+        ],
+      ),
+      if (status == 'expired' || status == 'error') ...<Widget>[
+        const AppGap.sm(),
+        Text(
+          '配对码已失效，请重新生成后再让设备加入。',
+          style: AppTextStyles.small(scheme).copyWith(color: scheme.error),
+        ),
+      ],
+    ]);
+    return _card(scheme, children: children);
   }
 
   Widget _buildPairFormCard(ColorScheme scheme) {

@@ -29,7 +29,7 @@ import 'hub_process_launcher.dart';
 class HubChatController extends ChangeNotifier
     implements
         ChatController,
-        HubPairingController,
+        HubPairingCodeController,
         HubDeviceManagementController {
   HubChatController({
     required Directory dataDirectory,
@@ -87,6 +87,9 @@ class HubChatController extends ChangeNotifier
   int _hubPeersRevision = 0;
   String? _hubPeersError;
   String? _hubPeerActionError;
+  Map<String, dynamic>? _hubPairCode;
+  String? _hubPairError;
+  bool _hubPairBusy = false;
   List<Map<String, dynamic>> _hubDevices = const <Map<String, dynamic>>[];
   bool _hubDevicesLoaded = false;
   bool _hubDevicesLoading = false;
@@ -871,6 +874,153 @@ class HubChatController extends ChangeNotifier
   void _setHubPeerActionError(String message) {
     _hubPeerActionError = message;
     _notify();
+  }
+
+  // ---- 一次性配对码会合（hub.pair.*） ----
+
+  @override
+  Map<String, dynamic>? get hubPairCode => _hubPairCode == null
+      ? null
+      : Map<String, dynamic>.unmodifiable(_hubPairCode!);
+
+  @override
+  String? get hubPairError => _hubPairError;
+
+  @override
+  bool get hubPairBusy => _hubPairBusy;
+
+  @override
+  void clearHubPairError() {
+    if (_hubPairError == null) {
+      return;
+    }
+    _hubPairError = null;
+    _notify();
+  }
+
+  /// 生成一次性配对码（`hub.pair.code`）；失败时写入 [hubPairError]。
+  @override
+  Future<Map<String, dynamic>?> generateHubPairCode({String? hubName}) async {
+    if (_disposed) {
+      return null;
+    }
+    if (!isConnected) {
+      _hubPairError = '未连接到主终端服务';
+      _notify();
+      return null;
+    }
+    if (_hubPairBusy) {
+      return _hubPairCode;
+    }
+    _hubPairBusy = true;
+    _hubPairError = null;
+    _notify();
+    try {
+      final result = await _invoke('hub.pair.code', <String, dynamic>{
+        if ((hubName ?? '').trim().isNotEmpty) 'hubName': hubName!.trim(),
+      });
+      if (_disposed) {
+        return null;
+      }
+      if ('${result['code'] ?? ''}'.trim().isEmpty) {
+        _hubPairError = '主终端没有返回配对码';
+        return null;
+      }
+      _hubPairCode = Map<String, dynamic>.from(result);
+      _hubPairError = null;
+      return _hubPairCode;
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Hub',
+        '生成一次性配对码失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      _hubPairError = _errorText(error);
+      return null;
+    } finally {
+      if (!_disposed) {
+        _hubPairBusy = false;
+        _notify();
+      }
+    }
+  }
+
+  /// 轮询配对码状态（`hub.pair.status`）；配对完成后自动刷新已配对列表。
+  @override
+  Future<Map<String, dynamic>?> refreshHubPairStatus() async {
+    if (_disposed || !isConnected) {
+      return null;
+    }
+    final code = '${_hubPairCode?['code'] ?? ''}'.trim();
+    try {
+      final result = await _invoke('hub.pair.status', <String, dynamic>{
+        if (code.isNotEmpty) 'code': code,
+      });
+      if (_disposed) {
+        return null;
+      }
+      _hubPairCode = Map<String, dynamic>.from(result);
+      _hubPairError = null;
+      final status = '${result['status'] ?? ''}'.trim();
+      if (status == 'consumed' || result['peer'] is Map) {
+        await refreshHubPeers(includeRevoked: _hubPeersIncludeRevoked);
+      }
+      if (!_disposed) {
+        _notify();
+      }
+      return _hubPairCode;
+    } on Object catch (error, stackTrace) {
+      if (_disposed) {
+        return null;
+      }
+      AppLogger.instance.warn(
+        'Hub',
+        '查询一次性配对码状态失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      _hubPairError = _errorText(error);
+      _notify();
+      return null;
+    }
+  }
+
+  /// 取消/清理当前配对码（`hub.pair.cancel`）。
+  @override
+  Future<bool> cancelHubPairCode() async {
+    if (_disposed) {
+      return false;
+    }
+    if (!isConnected) {
+      _hubPairError = '未连接到主终端服务';
+      _notify();
+      return false;
+    }
+    _hubPairError = null;
+    try {
+      final result = await _invoke('hub.pair.cancel');
+      if (_disposed) {
+        return false;
+      }
+      _hubPairCode = null;
+      _hubPairError = null;
+      _notify();
+      return result['cancelled'] == true;
+    } on Object catch (error, stackTrace) {
+      if (_disposed) {
+        return false;
+      }
+      AppLogger.instance.warn(
+        'Hub',
+        '取消一次性配对码失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      _hubPairError = _errorText(error);
+      _notify();
+      return false;
+    }
   }
 
   /// `<数据目录>/network/status.json` 的 `hub` 诊断区块（§10）。

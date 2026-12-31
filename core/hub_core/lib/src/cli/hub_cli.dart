@@ -22,9 +22,11 @@ LGroup Hub daemon $kHubCoreVersion
                    [--blob-stage-threshold BYTES]
                    [--backup-enabled] [--backup-url URL] [--backup-token TOKEN]
                    [--backup-interval SECONDS]
+                   [--pair-api-url URL] [--pair-api-token TOKEN] [--hub-name NAME]
   lgroup-hub status [--data-dir DIR]
   lgroup-hub backup <status|run|push|verify> [--data-dir DIR]
                    [--source outbox|cloud] [--export FILE]
+  lgroup-hub pair <code|status|cancel> [--data-dir DIR] [--hub-name NAME] [--code CODE]
   lgroup-hub invoke <command> [--data-dir DIR] [--args JSON] [--principal ID] [--req-id ID]
   lgroup-hub shutdown [--data-dir DIR]
   lgroup-hub version
@@ -45,6 +47,10 @@ LGroup Hub daemon $kHubCoreVersion
   --backup-url URL            云端备份暂存端点（如 https://host；未配置时密文块只留本机 outbox）
   --backup-token TOKEN        备份端点鉴权令牌（作为 Authorization: Bearer 头发送）
   --backup-interval SECONDS   备份周期（默认 300 秒）
+  --pair-api-url URL          一次性配对码会合端点（lg-server 基址，如 https://host）
+  --pair-api-token TOKEN      配对会合端点鉴权令牌（作为 Authorization: Bearer 头发送）
+  --hub-name NAME             生成配对码时上报的 Hub 显示名（可选）
+  --code CODE                 查询/取消指定配对码（pair status 可选；默认当前活动配对码）
 
 退出码：0 成功；1 一般错误；2 主终端服务未运行；3 主终端服务已在运行；64 用法错误。
 ''';
@@ -89,6 +95,8 @@ Future<int> runHubCli(
       return _status(paths, out, err);
     case 'backup':
       return _backup(paths, parsed, out, err);
+    case 'pair':
+      return _pair(paths, parsed, out, err);
     case 'invoke':
       return _invoke(paths, parsed, out, err);
     case 'shutdown':
@@ -143,6 +151,18 @@ Future<int> _serve(
     }
     backupEndpoint = uri;
   }
+  final pairingRaw = parsed.pairApiUrl?.trim() ?? '';
+  Uri? pairingEndpoint;
+  if (pairingRaw.isNotEmpty) {
+    final uri = Uri.tryParse(pairingRaw);
+    if (uri == null ||
+        (uri.scheme != 'http' && uri.scheme != 'https') ||
+        uri.host.isEmpty) {
+      err.writeln('错误：--pair-api-url 必须是 http:// 或 https:// 地址');
+      return 64;
+    }
+    pairingEndpoint = uri;
+  }
   final backupIntervalSeconds = parsed.backupIntervalSeconds ?? 300;
   if (backupIntervalSeconds <= 0) {
     err.writeln('错误：--backup-interval 必须是正整数');
@@ -177,6 +197,13 @@ Future<int> _serve(
             'authorization': 'Bearer ${parsed.backupToken!.trim()}',
           },
     backupInterval: Duration(seconds: backupIntervalSeconds),
+    pairingEndpoint: pairingEndpoint,
+    pairingHeaders: (parsed.pairApiToken?.trim() ?? '').isEmpty
+        ? const <String, dynamic>{}
+        : <String, dynamic>{
+            'authorization': 'Bearer ${parsed.pairApiToken!.trim()}',
+          },
+    pairingHubName: parsed.hubName?.trim() ?? '',
   );
   final subscriptions = <StreamSubscription<ProcessSignal>>[];
   final HubControlEndpoint endpoint;
@@ -295,6 +322,61 @@ Future<int> _backup(
   }
 }
 
+Future<int> _pair(
+  HubPaths paths,
+  _ParsedArgs parsed,
+  StringSink out,
+  StringSink err,
+) async {
+  if (parsed.positional.length < 2) {
+    err.writeln('错误：pair 需要 code / status / cancel 子命令');
+    return 64;
+  }
+  final action = parsed.positional[1];
+  final code = (parsed.pairCode ?? '').trim().isNotEmpty
+      ? parsed.pairCode!.trim()
+      : (parsed.positional.length >= 3 ? parsed.positional[2].trim() : '');
+  final String command;
+  final Map<String, dynamic> args;
+  switch (action) {
+    case 'code':
+      command = 'hub.pair.code';
+      args = <String, dynamic>{
+        if ((parsed.hubName ?? '').trim().isNotEmpty)
+          'hubName': parsed.hubName!.trim(),
+      };
+    case 'status':
+      command = 'hub.pair.status';
+      args = <String, dynamic>{if (code.isNotEmpty) 'code': code};
+    case 'cancel':
+      command = 'hub.pair.cancel';
+      args = const <String, dynamic>{};
+    default:
+      err.writeln('错误：未知 pair 子命令 $action');
+      err.writeln();
+      err.write(_usage);
+      return 64;
+  }
+  final client = HubControlClient(paths);
+  try {
+    final result = await client.invoke(
+      command,
+      args: args,
+      principalId: parsed.principalId ?? 'cli',
+    );
+    out.writeln(const JsonEncoder.withIndent('  ').convert(result));
+    return 0;
+  } on HubNotRunningException catch (error) {
+    err.writeln(error.message);
+    return 2;
+  } on HubControlException catch (error) {
+    err.writeln('配对码命令失败：${error.message}');
+    return 1;
+  } finally {
+    client.close();
+  }
+}
+
 Future<int> _invoke(
   HubPaths paths,
   _ParsedArgs parsed,
@@ -381,6 +463,10 @@ class _ParsedArgs {
     this.backupIntervalSeconds,
     this.backupSource,
     this.backupExportPath,
+    this.pairApiUrl,
+    this.pairApiToken,
+    this.hubName,
+    this.pairCode,
     this.error,
   });
 
@@ -404,6 +490,10 @@ class _ParsedArgs {
   final int? backupIntervalSeconds;
   final String? backupSource;
   final String? backupExportPath;
+  final String? pairApiUrl;
+  final String? pairApiToken;
+  final String? hubName;
+  final String? pairCode;
   final String? error;
 
   static _ParsedArgs parse(List<String> args) {
@@ -427,6 +517,10 @@ class _ParsedArgs {
     int? backupIntervalSeconds;
     String? backupSource;
     String? backupExportPath;
+    String? pairApiUrl;
+    String? pairApiToken;
+    String? hubName;
+    String? pairCode;
     String? error;
     String takeValue(int index, String option) {
       if (index + 1 >= args.length) {
@@ -607,6 +701,38 @@ class _ParsedArgs {
         }
         continue;
       }
+      final pairApiUrlInline = inlineValue('--pair-api-url');
+      if (arg == '--pair-api-url' || pairApiUrlInline != null) {
+        pairApiUrl = pairApiUrlInline ?? takeValue(i, '--pair-api-url');
+        if (pairApiUrlInline == null) {
+          i++;
+        }
+        continue;
+      }
+      final pairApiTokenInline = inlineValue('--pair-api-token');
+      if (arg == '--pair-api-token' || pairApiTokenInline != null) {
+        pairApiToken = pairApiTokenInline ?? takeValue(i, '--pair-api-token');
+        if (pairApiTokenInline == null) {
+          i++;
+        }
+        continue;
+      }
+      final hubNameInline = inlineValue('--hub-name');
+      if (arg == '--hub-name' || hubNameInline != null) {
+        hubName = hubNameInline ?? takeValue(i, '--hub-name');
+        if (hubNameInline == null) {
+          i++;
+        }
+        continue;
+      }
+      final codeInline = inlineValue('--code');
+      if (arg == '--code' || codeInline != null) {
+        pairCode = codeInline ?? takeValue(i, '--code');
+        if (codeInline == null) {
+          i++;
+        }
+        continue;
+      }
       if (arg.startsWith('-')) {
         error ??= '未知选项 $arg';
         continue;
@@ -634,6 +760,10 @@ class _ParsedArgs {
       backupIntervalSeconds: backupIntervalSeconds,
       backupSource: backupSource,
       backupExportPath: backupExportPath,
+      pairApiUrl: pairApiUrl,
+      pairApiToken: pairApiToken,
+      hubName: hubName,
+      pairCode: pairCode,
       error: error,
     );
   }

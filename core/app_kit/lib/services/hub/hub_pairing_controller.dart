@@ -36,3 +36,19 @@ abstract class HubPairingController implements Listenable {
   Future<bool> removeHubPeer(String peerId);
   void clearHubPeerActionError();
 }
+
+/// 一次性配对码会合能力（`hub.pair.code` / `hub.pair.status` / `hub.pair.cancel`）。
+///
+/// 独立于 [HubPairingController]，老的手动配对假实现无需补齐这些成员；
+/// [HubChatController] 同时实现两者，面板检测到本接口时展示配对码入口。
+abstract class HubPairingCodeController implements HubPairingController {
+  /// 当前配对码会话快照（`code` / `expiresAt` / `expiresAtMs` / `status` / `peer`）。
+  Map<String, dynamic>? get hubPairCode;
+  String? get hubPairError;
+  bool get hubPairBusy;
+
+  Future<Map<String, dynamic>?> generateHubPairCode({String? hubName});
+  Future<Map<String, dynamic>?> refreshHubPairStatus();
+  Future<bool> cancelHubPairCode();
+  void clearHubPairError();
+}

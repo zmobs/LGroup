@@ -5,7 +5,7 @@ import 'package:lgroup_app_kit/services/hub/hub_pairing_controller.dart';
 import 'package:lgroup_app_kit/widgets/hub_pairing_panel.dart';
 
 class _FakeHubPairingController extends ChangeNotifier
-    implements HubPairingController {
+    implements HubPairingCodeController {
   bool connected = true;
   @override
   bool get isConnected => connected;
@@ -22,6 +22,87 @@ class _FakeHubPairingController extends ChangeNotifier
   final List<Map<String, dynamic>> pairCalls = <Map<String, dynamic>>[];
   final List<String> revokeCalls = <String>[];
   final List<String> removeCalls = <String>[];
+  Map<String, dynamic>? pairCode;
+  String? pairError;
+  bool pairBusy = false;
+  bool failGenerate = false;
+  Map<String, dynamic>? nextPairStatus;
+  int generateCalls = 0;
+  int statusCalls = 0;
+  int cancelCalls = 0;
+
+  @override
+  Map<String, dynamic>? get hubPairCode => pairCode;
+
+  @override
+  String? get hubPairError => pairError;
+
+  @override
+  bool get hubPairBusy => pairBusy;
+
+  @override
+  Future<Map<String, dynamic>?> generateHubPairCode({String? hubName}) async {
+    generateCalls++;
+    if (failGenerate) {
+      pairError = 'service unavailable';
+      notifyListeners();
+      return null;
+    }
+    pairCode = <String, dynamic>{
+      'code': 'ABC123',
+      'hubId': hubIdValue,
+      'expiresAtMs': DateTime.now()
+          .add(const Duration(minutes: 5))
+          .millisecondsSinceEpoch,
+      'status': 'pending',
+      'joined': false,
+    };
+    pairError = null;
+    notifyListeners();
+    return pairCode;
+  }
+
+  @override
+  Future<Map<String, dynamic>?> refreshHubPairStatus() async {
+    statusCalls++;
+    final next = nextPairStatus;
+    if (next != null) {
+      nextPairStatus = null;
+      pairCode = Map<String, dynamic>.from(next);
+      final peerRaw = pairCode?['peer'];
+      if (peerRaw is Map) {
+        final peer = <String, dynamic>{
+          ...Map<String, dynamic>.from(peerRaw),
+          'online': false,
+          'transports': <String>[],
+        };
+        peers = <Map<String, dynamic>>[
+          for (final existing in peers)
+            if (existing['peerId'] != peer['peerId']) existing,
+          peer,
+        ];
+        loaded = true;
+      }
+      notifyListeners();
+    }
+    return pairCode;
+  }
+
+  @override
+  Future<bool> cancelHubPairCode() async {
+    cancelCalls++;
+    final had = pairCode != null;
+    pairCode = null;
+    pairError = null;
+    notifyListeners();
+    return had;
+  }
+
+  @override
+  void clearHubPairError() {
+    pairError = null;
+    notifyListeners();
+  }
 
   @override
   String get hubId => hubIdValue;
@@ -272,5 +353,119 @@ void main() {
     expect(find.textContaining('加载配对终端失败：主终端服务未启动'), findsOneWidget);
     expect(find.text('还没有已配对终端'), findsNothing);
     expect(find.text('重试'), findsOneWidget);
+  });
+
+  testWidgets('生成配对码展示倒计时/状态，轮询认领后刷新已配对列表', (tester) async {
+    tester.view.physicalSize = const Size(900, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final controller = _FakeHubPairingController();
+    await tester.pumpWidget(_host(controller));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('hub-pair-code-generate')));
+    await tester.pump();
+    await tester.pump();
+    expect(controller.generateCalls, 1);
+    expect(find.text('ABC123'), findsOneWidget);
+    expect(find.text('等待设备加入'), findsOneWidget);
+    expect(find.textContaining('有效期剩余'), findsOneWidget);
+
+    controller.nextPairStatus = <String, dynamic>{
+      'code': 'ABC123',
+      'hubId': 'hub_test',
+      'expiresAtMs': DateTime.now()
+          .add(const Duration(minutes: 4))
+          .millisecondsSinceEpoch,
+      'status': 'consumed',
+      'peer': <String, dynamic>{
+        'peerId': 'phone_ui',
+        'kind': 'mobile',
+        'name': '手机',
+        'platform': 'harmonyos',
+        'publicKey': 'phone-pub',
+        'keyId': 'k_phone',
+      },
+    };
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    await tester.pumpAndSettle();
+
+    expect(controller.statusCalls, greaterThanOrEqualTo(1));
+    expect(find.text('配对完成'), findsOneWidget);
+    expect(find.byKey(const ValueKey('hub-peer-phone_ui')), findsOneWidget);
+    expect(find.textContaining('已配对：手机'), findsOneWidget);
+  });
+
+  testWidgets('配对码过期提示重新生成，生成失败展示错误', (tester) async {
+    tester.view.physicalSize = const Size(900, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final controller = _FakeHubPairingController();
+    await tester.pumpWidget(_host(controller));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('hub-pair-code-generate')));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('ABC123'), findsOneWidget);
+
+    controller.pairCode = <String, dynamic>{
+      ...controller.pairCode!,
+      'expiresAtMs': DateTime.now()
+          .subtract(const Duration(seconds: 1))
+          .millisecondsSinceEpoch,
+    };
+    controller.notifyListeners();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(find.text('已过期'), findsOneWidget);
+    expect(find.text('配对码已过期，请重新生成'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('hub-pair-code-regenerate-bottom')),
+      findsOneWidget,
+    );
+
+    controller.pairCode = null;
+    controller.failGenerate = true;
+    controller.notifyListeners();
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('hub-pair-code-generate')));
+    await tester.pump();
+    await tester.pump();
+    expect(controller.generateCalls, 2);
+    expect(find.textContaining('生成配对码失败：service unavailable'), findsOneWidget);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('取消配对码回到未生成状态', (tester) async {
+    tester.view.physicalSize = const Size(900, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final controller = _FakeHubPairingController();
+    await tester.pumpWidget(_host(controller));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('hub-pair-code-generate')));
+    await tester.pump();
+    await tester.pump();
+    expect(find.byKey(const ValueKey('hub-pair-code-cancel')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('hub-pair-code-cancel')));
+    await tester.pump();
+    await tester.pump();
+    expect(controller.cancelCalls, 1);
+    expect(
+      find.byKey(const ValueKey('hub-pair-code-generate')),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
   });
 }

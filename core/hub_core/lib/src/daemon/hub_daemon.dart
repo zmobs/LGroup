@@ -16,6 +16,7 @@ import '../hub_version.dart';
 import '../link/hub_keys.dart';
 import '../link/hub_lan_link.dart';
 import '../link/hub_link_manager.dart';
+import '../link/hub_pairing_service.dart';
 import '../link/hub_peer_store.dart';
 import '../link/hub_relay_link.dart';
 import '../link/hub_link_session.dart';
@@ -92,6 +93,10 @@ class HubDaemon {
     this.backupHeaders = const <String, dynamic>{},
     this.backupInterval = const Duration(minutes: 5),
     this.backupBatchSize = 100,
+    this.pairingEndpoint,
+    this.pairingHeaders = const <String, dynamic>{},
+    this.pairingHubName = '',
+    this.pairingPollInterval = const Duration(seconds: 2),
   }) : _clock = clock ?? DateTime.now;
 
   final HubPaths paths;
@@ -135,6 +140,12 @@ class HubDaemon {
   final Map<String, dynamic> backupHeaders;
   final Duration backupInterval;
   final int backupBatchSize;
+
+  /// 一次性配对码会合端点（lg-server 基址；为 null 时配对码命令不可用）。
+  final Uri? pairingEndpoint;
+  final Map<String, dynamic> pairingHeaders;
+  final String pairingHubName;
+  final Duration pairingPollInterval;
   final DateTime Function() _clock;
 
   SingleInstanceLock? _lock;
@@ -159,6 +170,7 @@ class HubDaemon {
   HubBlobTransferService? _blobService;
   HubBlobStagingClient? _blobStagingClient;
   HubBackupService? _backupService;
+  HubPairingService? _pairingService;
   final Map<String, Map<String, String>> _blobUploadMeta =
       <String, Map<String, String>>{};
   StreamSubscription<HubLinkFrame>? _linkFrameSubscription;
@@ -213,6 +225,9 @@ class HubDaemon {
 
   /// 可选加密备份服务（默认关闭时为 null）。
   HubBackupService? get backupService => _backupService;
+
+  /// 一次性配对码会合客户端（未配置端点时为 null）。
+  HubPairingService? get pairingService => _pairingService;
 
   /// 面向客户端/手机的 Hub 入站 LAN 监听（未开启时为 null）。
   HubLanInboundServer? get lanInboundServer => _lanInboundServer;
@@ -324,6 +339,7 @@ class HubDaemon {
     HubBlobStagingClient? blobStagingClient;
     HubBackupService? backupService;
     HubBackupClient? backupClient;
+    HubPairingService? pairingService;
     StreamSubscription<HubLinkFrame>? linkFrames;
     StreamSubscription<Map<String, dynamic>>? linkEvents;
     Timer? sweepTimer;
@@ -754,6 +770,20 @@ class HubDaemon {
               'interval=${backupInterval.inSeconds}s keyId=${backupService.keyId}',
         );
       }
+      if (pairingEndpoint != null) {
+        pairingService = HubPairingService(
+          endpoint: pairingEndpoint!,
+          headers: pairingHeaders,
+          peerStore: peerStore,
+          hubId: identity.hubId,
+          hubKey: identityKeys.signingPublicKeyBase64,
+          hubKeyId: identityKeys.keyId,
+          hubName: pairingHubName,
+          clock: _clock,
+          pollInterval: pairingPollInterval,
+        );
+        logger.info('HubPairing', '已启用一次性配对码会合：$pairingEndpoint');
+      }
       linkFrames = linkManager.frames.listen((HubLinkFrame frame) {
         taskEngine?.handleIncomingFrame(frame.peerId, frame.frame);
         unawaited(blobService?.handleFrame(frame));
@@ -801,6 +831,7 @@ class HubDaemon {
       _blobService = blobService;
       _blobStagingClient = blobStagingClient;
       _backupService = backupService;
+      _pairingService = pairingService;
       _linkFrameSubscription = linkFrames;
       _startedAt = _clock();
       _done = Completer<void>();
@@ -917,9 +948,11 @@ class HubDaemon {
       _blobService = null;
       blobStagingClient?.dispose();
       backupService?.dispose();
+      pairingService?.dispose();
       blobStagingClient = null;
       _blobStagingClient = null;
       _backupService = null;
+      _pairingService = null;
       _linkFrameSubscription = null;
       _linkEventSubscription = null;
       _startedAt = null;
@@ -1014,6 +1047,7 @@ class HubDaemon {
     final relayConnector = _relayConnector;
     final blobStagingClient = _blobStagingClient;
     final backupService = _backupService;
+    final pairingService = _pairingService;
     final linkEventSub = _linkEventSubscription;
     final linkFrameSub = _linkFrameSubscription;
     final sweepTimer = _taskSweepTimer;
@@ -1040,6 +1074,7 @@ class HubDaemon {
     _blobService = null;
     _blobStagingClient = null;
     _backupService = null;
+    _pairingService = null;
     _linkFrameSubscription = null;
     _linkEventSubscription = null;
     _taskSweepTimer = null;
@@ -1047,6 +1082,7 @@ class HubDaemon {
     sweepTimer?.cancel();
     blobStagingClient?.dispose();
     backupService?.dispose();
+    pairingService?.dispose();
     try {
       await lanConnector?.stop();
     } on Object catch (error) {
@@ -1234,6 +1270,12 @@ class HubDaemon {
     }
     Future<Map<String, dynamic>> Function()? asyncHandler;
     switch (invoke.command) {
+      case 'hub.pair.code':
+        asyncHandler = () => _cmdPairCode(invoke.args);
+      case 'hub.pair.status':
+        asyncHandler = () => _cmdPairStatus(invoke.args);
+      case 'hub.pair.cancel':
+        asyncHandler = () => _cmdPairCancel();
       case 'hub.peers.revoke':
         asyncHandler = () => _cmdPeersRevoke(invoke.args);
       case 'hub.peers.remove':
@@ -1574,6 +1616,46 @@ class HubDaemon {
       await _linkManager?.removePeer(peerId);
     }
     return <String, dynamic>{'removed': removed};
+  }
+
+  HubPairingService _requirePairingService() {
+    final service = _pairingService;
+    if (service == null) {
+      throw const HubControlException(
+        'pairing_unavailable',
+        '未配置一次性配对码会合端点（启动 Hub 时传 --pair-api-url / --pair-api-token）',
+      );
+    }
+    return service;
+  }
+
+  Future<Map<String, dynamic>> _cmdPairCode(Map<String, dynamic> args) async {
+    final service = _requirePairingService();
+    final hubName = _str(args, 'hubName');
+    try {
+      final session = await service.createCode(
+        hubName: hubName.trim().isEmpty ? null : hubName.trim(),
+      );
+      return session.toJson();
+    } on HubPairingException catch (error) {
+      throw HubControlException(error.code, error.message);
+    }
+  }
+
+  Future<Map<String, dynamic>> _cmdPairStatus(Map<String, dynamic> args) async {
+    final service = _requirePairingService();
+    final code = _str(args, 'code');
+    try {
+      return await service.statusForCode(code);
+    } on HubPairingException catch (error) {
+      throw HubControlException(error.code, error.message);
+    }
+  }
+
+  Future<Map<String, dynamic>> _cmdPairCancel() async {
+    final service = _requirePairingService();
+    final cancelled = service.cancel();
+    return <String, dynamic>{'cancelled': cancelled};
   }
 
   Map<String, dynamic> _cmdLinkStatus() => <String, dynamic>{
