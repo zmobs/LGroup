@@ -254,6 +254,10 @@ class ChatSession {
   final Map<String, int> _taskProgressAt = <String, int>{};
   final Map<String, String> _taskBotId = <String, String>{};
 
+  /// taskId → 运行事件时间线（按 seq 升序），实时增量与重连恢复共用。
+  final Map<String, List<ChatRunEvent>> _taskEvents =
+      <String, List<ChatRunEvent>>{};
+
   /// 任务列表查询等待者（按 botId 合并同一时刻的重复查询）。
   final Map<String, Completer<void>> _taskListWaiters =
       <String, Completer<void>>{};
@@ -1644,6 +1648,48 @@ class ChatSession {
       }
     }
     _topicHistoryHasMore = map['hasMore'] == true;
+    // 重进会话恢复：服务端把当前轮次与最近事件随 topic_messages 下发。
+    final run = ChatTopicRun.tryParse(map['run']);
+    if (run != null && run.taskId.isNotEmpty && run.events.isNotEmpty) {
+      _mergeTaskEvents(run.taskId, events: run.events, replace: true);
+      final id = 'prog_${run.taskId}';
+      if (!_topicMessages.any((item) => item.id == id)) {
+        final status = switch (run.state) {
+          'done' => 'success',
+          'failed' => 'failed',
+          'canceled' => 'canceled',
+          _ => 'running',
+        };
+        final body = _progressBodyOf(
+          RemoteBotTaskProgress(
+            taskId: run.taskId,
+            botId: '',
+            status: status,
+            note: run.label,
+            phase: run.phase,
+            at: run.updatedAt,
+            events: run.events,
+          ),
+        );
+        _topicMessages.add(
+          ChatMessage.fromBody(
+            id: id,
+            room: credentials.room,
+            from:
+                _self ??
+                ChatMember(
+                  id: _credentials?.terminalId ?? '',
+                  name: displayName,
+                ),
+            createdAt: run.updatedAt > 0
+                ? DateTime.fromMillisecondsSinceEpoch(run.updatedAt)
+                : DateTime.now(),
+            topicId: topicId,
+            body: body,
+          ),
+        );
+      }
+    }
     notifyListeners();
     onTopicMessagesLoaded?.call(topicId, _topicHistoryHasMore);
   }
@@ -1850,7 +1896,45 @@ class ChatSession {
     notifyListeners();
   }
 
+  void _mergeTaskEvents(
+    String taskId, {
+    ChatRunEvent? event,
+    List<ChatRunEvent> events = const <ChatRunEvent>[],
+    bool replace = false,
+  }) {
+    if (taskId.isEmpty) {
+      return;
+    }
+    final list = replace
+        ? <ChatRunEvent>[]
+        : <ChatRunEvent>[...?_taskEvents[taskId]];
+    if (events.isNotEmpty) {
+      final bySeq = <int, ChatRunEvent>{
+        for (final item in list) item.seq: item,
+      };
+      for (final item in events) {
+        bySeq[item.seq] = item;
+      }
+      list
+        ..clear()
+        ..addAll(bySeq.values);
+    }
+    if (event != null && !list.any((item) => item.seq == event.seq)) {
+      list.add(event);
+    }
+    list.sort((a, b) => a.seq.compareTo(b.seq));
+    if (list.length > 200) {
+      list.removeRange(0, list.length - 200);
+    }
+    _taskEvents[taskId] = list;
+  }
+
   void _rememberTaskProgress(RemoteBotTaskProgress progress) {
+    _mergeTaskEvents(
+      progress.taskId,
+      event: progress.event,
+      events: progress.events,
+    );
     final body = _progressBodyOf(progress);
     final existing = _taskProgress[progress.taskId];
     if (existing != null && existing.isTerminal && !body.isTerminal) {
@@ -2973,6 +3057,9 @@ class ChatSession {
       authAppName: progress.authAppName,
       authUrl: progress.authUrl,
       authStatus: progress.authStatus,
+      events: List<ChatRunEvent>.unmodifiable(
+        _taskEvents[progress.taskId] ?? const <ChatRunEvent>[],
+      ),
     );
   }
 

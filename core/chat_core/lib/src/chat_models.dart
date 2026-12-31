@@ -1993,6 +1993,61 @@ class ChatDeviceStatus {
 }
 
 /// 任务进度帧：owner 设备把执行过程回报给触发者。
+/// 一条归一后的运行事件（§3.3）：进度卡时间线与重连恢复共用。
+class ChatRunEvent {
+  const ChatRunEvent({
+    required this.seq,
+    required this.kind,
+    this.phase = '',
+    this.text = '',
+    this.tool = '',
+    this.summary = '',
+  });
+
+  final int seq;
+  final String kind;
+  final String phase;
+  final String text;
+  final String tool;
+  final String summary;
+
+  static ChatRunEvent? tryParse(Object? value) {
+    if (value is! Map) {
+      return null;
+    }
+    final seq = value['seq'];
+    final kind = value['kind'];
+    if (seq is! num || kind is! String || kind.trim().isEmpty) {
+      return null;
+    }
+    String read(String key) =>
+        value[key] is String ? '${value[key]}'.trim() : '';
+    return ChatRunEvent(
+      seq: seq.toInt(),
+      kind: kind.trim(),
+      phase: read('phase'),
+      text: read('text'),
+      tool: read('tool'),
+      summary: read('summary'),
+    );
+  }
+
+  static List<ChatRunEvent> parseList(Object? raw) {
+    if (raw is! List) {
+      return const <ChatRunEvent>[];
+    }
+    final result = <ChatRunEvent>[];
+    for (final item in raw) {
+      final event = tryParse(item);
+      if (event != null) {
+        result.add(event);
+      }
+    }
+    result.sort((a, b) => a.seq.compareTo(b.seq));
+    return result;
+  }
+}
+
 class RemoteBotTaskProgress {
   const RemoteBotTaskProgress({
     required this.taskId,
@@ -2009,6 +2064,8 @@ class RemoteBotTaskProgress {
     this.authAppName = '',
     this.authUrl = '',
     this.authStatus = '',
+    this.event,
+    this.events = const <ChatRunEvent>[],
   });
 
   final String taskId;
@@ -2037,6 +2094,12 @@ class RemoteBotTaskProgress {
 
   /// `required` / `authorized` / `failed`；空串表示这条进度与授权无关。
   final String authStatus;
+
+  /// 本帧携带的单条运行事件（增量）。
+  final ChatRunEvent? event;
+
+  /// 服务端恢复/查询时附带的完整时间线（最近 50 条，按 seq 升序）。
+  final List<ChatRunEvent> events;
 
   /// 终态：再等也不会有新的进度了。
   bool get isTerminal =>
@@ -2083,6 +2146,8 @@ class RemoteBotTaskProgress {
       authAppName: authAppName is String ? authAppName : '',
       authUrl: authUrl is String ? authUrl : '',
       authStatus: authStatus is String ? authStatus : '',
+      event: ChatRunEvent.tryParse(map['event']),
+      events: ChatRunEvent.parseList(map['events']),
     );
   }
 }
@@ -2427,6 +2492,7 @@ sealed class ChatMessageBody {
       status: status.isEmpty ? 'running' : status,
       note: read('note'),
       phase: read('phase'),
+      events: ChatRunEvent.parseList(map['events']),
       text: read('text').isEmpty ? fallbackText : read('text'),
     );
   }
@@ -2543,6 +2609,7 @@ final class ChatProgressBody extends ChatMessageBody {
     this.authAppName = '',
     this.authUrl = '',
     this.authStatus = '',
+    this.events = const <ChatRunEvent>[],
     super.text,
   });
 
@@ -2567,6 +2634,9 @@ final class ChatProgressBody extends ChatMessageBody {
 
   /// `required` / `authorized` / `failed`；空串表示与授权无关。
   final String authStatus;
+
+  /// 运行事件时间线（按 seq 升序），桌面端进度卡按它展示过程。
+  final List<ChatRunEvent> events;
 
   bool get isTerminal =>
       status == 'success' ||
@@ -2877,6 +2947,7 @@ class ChatTopicRun {
     this.phase = '',
     this.label = '',
     this.updatedAt = 0,
+    this.events = const <ChatRunEvent>[],
   });
 
   final String taskId;
@@ -2887,6 +2958,9 @@ class ChatTopicRun {
   final String phase;
   final String label;
   final int updatedAt;
+
+  /// 当前轮次最近运行事件（重进会话恢复时间线）。
+  final List<ChatRunEvent> events;
 
   bool get isActive =>
       state == 'queued' ||
@@ -2914,6 +2988,7 @@ class ChatTopicRun {
       phase: phase is String ? phase : '',
       label: label is String ? label : '',
       updatedAt: updatedAt is num ? updatedAt.toInt() : 0,
+      events: ChatRunEvent.parseList(map['events']),
     );
   }
 }

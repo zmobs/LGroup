@@ -352,6 +352,8 @@ class FakeChatServer {
     String app = '',
     String phase = '',
     int seq = 0,
+    Map<String, dynamic>? event,
+    List<Map<String, dynamic>> events = const <Map<String, dynamic>>[],
   }) {
     _send({
       'type': 'bot_task_progress',
@@ -365,6 +367,8 @@ class FakeChatServer {
           ? <String, dynamic>{}
           : <String, dynamic>{'phase': phase}),
       ...(seq == 0 ? <String, dynamic>{} : <String, dynamic>{'seq': seq}),
+      if (event != null) 'event': event,
+      if (events.isNotEmpty) 'events': events,
       'at': DateTime.now().millisecondsSinceEpoch,
     });
   }

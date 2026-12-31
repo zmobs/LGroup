@@ -1681,6 +1681,64 @@ void main() {
     expect(settled?.status, 'success');
     expect(settled?.note, '安装完成');
   });
+
+  test('运行事件累积成进度卡时间线（增量 + 恢复列表）', () async {
+    final server = await FakeChatServer.start();
+    addTearDown(server.close);
+    final credentials = ChatCredentials(
+      serverUrl: server.url,
+      terminalId: 't1',
+      token: 'tok',
+      displayName: '阿豆',
+    );
+    final session = ChatSession(
+      auth: _MemoryAuth(credentials),
+      credentials: credentials,
+      role: 'chat',
+    );
+    addTearDown(session.dispose);
+    await session.connect();
+    await _until(() => session.isConnected);
+
+    server.pushBotTaskProgress(
+      taskId: 'tsk_events_1',
+      botId: 'bot1',
+      status: 'progress',
+      phase: 'tool_call',
+      seq: 1,
+      event: <String, dynamic>{
+        'seq': 1,
+        'kind': 'tool_call',
+        'phase': 'tool_call',
+        'tool': 'Read',
+        'summary': 'Read',
+      },
+    );
+    server.pushBotTaskProgress(
+      taskId: 'tsk_events_1',
+      botId: 'bot1',
+      status: 'progress',
+      phase: 'working',
+      seq: 2,
+      event: <String, dynamic>{
+        'seq': 2,
+        'kind': 'assistant_text',
+        'phase': 'working',
+        'text': '正在读取需求',
+      },
+    );
+    await _until(() {
+      final item = session.messages.where((m) => m.id == 'prog_tsk_events_1');
+      return item.isNotEmpty &&
+          (item.first.body as ChatProgressBody).events.length == 2;
+    });
+    final body =
+        session.messages.firstWhere((m) => m.id == 'prog_tsk_events_1').body
+            as ChatProgressBody;
+    expect(body.events.map((e) => e.seq).toList(), <int>[1, 2]);
+    expect(body.events.first.tool, 'Read');
+    expect(body.events.last.text, '正在读取需求');
+  });
 }
 
 class _MemoryAuth implements ChatAuthProvider {

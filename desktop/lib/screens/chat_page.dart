@@ -4793,6 +4793,31 @@ class _BotResultCardState extends State<_BotResultCard> {
 
 /// 执行中进度卡：与结果卡同款边框，未结束时显示转圈，结束后换成状态图标。
 /// §6.3：在途阶段带 phase 短文案标签与取消按钮。
+IconData _runEventIcon(String kind) {
+  return switch (kind) {
+    'tool_call' => Icons.build_circle_outlined,
+    'tool_result' => Icons.check_circle_outline_rounded,
+    'assistant_text' => Icons.chat_bubble_outline_rounded,
+    'error' => Icons.error_outline_rounded,
+    'result' => Icons.flag_outlined,
+    _ => Icons.circle_outlined,
+  };
+}
+
+String _runEventText(ChatRunEvent event) {
+  final summary = event.summary.trim();
+  final text = event.text.trim();
+  return switch (event.kind) {
+    'tool_call' => event.tool.isEmpty ? '调用工具' : '调用工具 · ${event.tool}',
+    'tool_result' => summary.isEmpty ? '工具结果' : '工具结果 · $summary',
+    'assistant_text' => text.isEmpty ? summary : text,
+    'phase' => chatRunStateLabel(event.phase),
+    'error' => summary.isEmpty ? (text.isEmpty ? '执行出错' : text) : summary,
+    'result' => summary.isEmpty ? '完成' : summary,
+    _ => summary.isEmpty ? event.kind : summary,
+  };
+}
+
 class _ProgressCard extends StatelessWidget {
   const _ProgressCard({
     required this.message,
@@ -4932,6 +4957,53 @@ class _ProgressCard extends StatelessWidget {
                           ),
                         ],
                       ],
+                    ),
+                  ],
+                  if (progress.events.isNotEmpty) ...[
+                    const SizedBox(height: AppSpacing.xs),
+                    Container(
+                      key: const ValueKey<String>('progress-timeline'),
+                      padding: const EdgeInsets.all(AppSpacing.xs),
+                      decoration: BoxDecoration(
+                        color: scheme.surfaceContainerHighest.withValues(
+                          alpha: 0.35,
+                        ),
+                        borderRadius: BorderRadius.circular(AppRadii.sm),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          for (final event
+                              in progress.events.length > 12
+                                  ? progress.events.sublist(
+                                      progress.events.length - 12,
+                                    )
+                                  : progress.events)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 1),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: <Widget>[
+                                  Icon(
+                                    _runEventIcon(event.kind),
+                                    size: 13,
+                                    color: tone,
+                                  ),
+                                  const SizedBox(width: AppSpacing.xs),
+                                  Expanded(
+                                    child: Text(
+                                      _runEventText(event),
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTextStyles.caption(scheme),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ],
                   if (running && progress.authUrl.isNotEmpty) ...[
