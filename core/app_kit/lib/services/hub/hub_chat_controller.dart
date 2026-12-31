@@ -1488,10 +1488,22 @@ class HubChatController extends ChangeNotifier implements ChatController {
     required String interactionId,
     required String answer,
   }) {
-    if (!isConnected) {
+    if (!isConnected || taskId.isEmpty || interactionId.isEmpty) {
       return;
     }
-    onBotError?.call('Hub 模式暂不支持交互卡回答（P6 对齐）');
+    unawaited(() async {
+      try {
+        await _invoke('task.interaction.resolve', <String, dynamic>{
+          'taskId': taskId,
+          'interactionId': interactionId,
+          'answer': answer,
+          'resolvedBy': _terminalId,
+        });
+        await _refreshHistory();
+      } on Object catch (error) {
+        onBotError?.call(_errorText(error));
+      }
+    }());
   }
 
   @override

@@ -145,4 +145,4 @@
 - [x] P3：运行事件与进度时间线——`AppRunEvent` + 适配器、worker `bot_task_status(event)` 上报、服务端 `bot_task_events` 落库/广播/恢复、客户端 `ChatProgressBody.events` 与桌面时间线已落地
 - [x] P4：提问与权限交互卡——`AppInteraction` 模型与事件解析、worker stdin 输入通道、服务端 `bot_task_interactions`/`bot_task_input` 幂等转发/超时与取消收尾、客户端 `ChatInteractionBody` 交互卡与输入区锁定、最终回复“待回复”标记已落地；CLI 运行中交互协议需按真机事件回填适配器
 - [x] P5：产物回传与收尾——`AppRunArtifact` + 产物事件解析、worker 上传产物到文件仓、服务端 `bot_task_artifacts` 落库/广播/恢复、`ChatProgressBody.artifacts` 与桌面进度卡下载入口已落地（兼容旧数据：缺失字段按空处理）
-- [ ] P6
+- [x] P6：Hub 对齐——`hub.db` v3 新增消息附件/交互字段、任务会话字段、`task_interactions`/`task_artifacts`；`remote_agent` 消息派发到 `HubTaskEngine`；入站事件/交互/产物落库与投影；`task.interaction.resolve` 交互回答命令与 `HubChatController.respondInteraction`；桌面 Hub 模式复用同一套交互卡/进度卡。限制：Hub 附件以 `hub://attachment/<id>` 元数据透传到任务帧，执行端二进制分块投递尚未接入

@@ -141,7 +141,7 @@ Hub 与 Room 共用 `chat_core` 模型，不双写；Hub 启用后以 Hub 为权
 | 交互 | `AppInteraction` + `bot_task_input` | Hub 把交互卡落到 topic 消息，`bot_task_input` 由 Hub 转为执行端输入帧；多端幂等与超时同 Room |
 | 消息 | `message.attachments` | `chat.message.send` 接受并落库附件数组；`attachment.put` 后 `uploadFile(deferMessage: true)` 不落文件消息 |
 | 状态 | `waiting_input / waiting_approval` | 投影到 `HubChatController` 的运行状态与输入框锁定 |
-| 附件仓 | `hub://attachment/<id>` | 执行端按任务下载到工作区；Hub 侧限制大小与白名单字段 |
+| 附件仓 | `hub://attachment/<id>` | 执行端按任务下载到工作区；Hub 侧限制大小与白名单字段。当前 Hub 仅透传附件元数据，二进制分块投递（`blob_get_*`）尚未接入执行端，执行端遇到 `hub://` 会显式报下载失败 |
 
 ## 7. 兼容与约束
 
