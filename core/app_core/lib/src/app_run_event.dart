@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'app_interaction.dart';
 import 'app_invoke_spec.dart';
 
 /// 一条归一后的应用运行事件（§3.3）。
@@ -15,6 +16,7 @@ class AppRunEvent {
     this.text = '',
     this.tool = '',
     this.summary = '',
+    this.interaction,
   });
 
   final int seq;
@@ -32,6 +34,9 @@ class AppRunEvent {
   /// 短摘要（≤ 200 字），用于进度卡与时间线。
   final String summary;
 
+  /// `kind = interaction` 时的交互请求（提问 / 权限）。
+  final AppInteraction? interaction;
+
   AppRunEvent copyWith({int? seq}) => AppRunEvent(
     seq: seq ?? this.seq,
     kind: kind,
@@ -39,6 +44,7 @@ class AppRunEvent {
     text: text,
     tool: tool,
     summary: summary,
+    interaction: interaction,
   );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -48,6 +54,7 @@ class AppRunEvent {
     if (text.trim().isNotEmpty) 'text': text.trim(),
     if (tool.trim().isNotEmpty) 'tool': tool.trim(),
     if (summary.trim().isNotEmpty) 'summary': summary.trim(),
+    if (interaction != null) 'interaction': interaction!.toJson(),
   };
 
   static AppRunEvent? tryParse(Object? value) {
@@ -66,6 +73,7 @@ class AppRunEvent {
       text: value['text'] is String ? '${value['text']}'.trim() : '',
       tool: value['tool'] is String ? '${value['tool']}'.trim() : '',
       summary: value['summary'] is String ? '${value['summary']}'.trim() : '',
+      interaction: AppInteraction.tryParse(value['interaction']),
     );
   }
 }
@@ -97,6 +105,10 @@ class AppRunEventAdapter {
       final decoded = jsonDecode(line.trim());
       if (decoded is! Map) {
         return null;
+      }
+      final interaction = _fromInteraction(decoded, seq);
+      if (interaction != null) {
+        return interaction;
       }
       final type = '${decoded['type'] ?? ''}';
       switch (type) {
@@ -146,6 +158,10 @@ class AppRunEventAdapter {
       final decoded = jsonDecode(line.trim());
       if (decoded is! Map) {
         return null;
+      }
+      final interaction = _fromInteraction(decoded, seq);
+      if (interaction != null) {
+        return interaction;
       }
       switch ('${decoded['type'] ?? ''}') {
         case 'system':
@@ -222,6 +238,69 @@ class AppRunEventAdapter {
     } catch (_) {
       return null;
     }
+  }
+
+  static const Set<String> _interactionTypes = <String>{
+    'interaction',
+    'question',
+    'permission_request',
+    'permission.asked',
+    'ask_user',
+  };
+
+  /// 识别交互/权限请求事件（保守匹配：只在明确的交互类型或 `interaction` 字段时触发）。
+  static AppRunEvent? _fromInteraction(Map decoded, int seq) {
+    final type = '${decoded['type'] ?? ''}'.trim();
+    final raw = decoded['interaction'];
+    if (!_interactionTypes.contains(type) && raw is! Map) {
+      return null;
+    }
+    final source = raw is Map
+        ? Map<String, dynamic>.from(raw)
+        : Map<String, dynamic>.from(decoded);
+    final kindRaw = '${source['kind'] ?? ''}'.trim();
+    final isPermission =
+        kindRaw == 'permission' || type.toLowerCase().contains('permission');
+    final kind = isPermission ? 'permission' : 'question';
+    final prompt =
+        '${source['prompt'] ?? source['question'] ?? source['message'] ?? ''}'
+            .trim();
+    final idRaw = '${source['interactionId'] ?? source['id'] ?? ''}'.trim();
+    final options = <AppInteractionOption>[];
+    final rawOptions = source['options'];
+    if (rawOptions is List) {
+      for (final item in rawOptions) {
+        final option = AppInteractionOption.tryParse(item);
+        if (option != null) {
+          options.add(option);
+        }
+      }
+    }
+    if (isPermission && options.isEmpty) {
+      options.addAll(const <AppInteractionOption>[
+        AppInteractionOption(id: 'allow', label: '允许'),
+        AppInteractionOption(id: 'deny', label: '拒绝', risk: 'high'),
+      ]);
+    }
+    final expiresRaw = source['expiresAt'];
+    final interaction = AppInteraction(
+      interactionId: idRaw.isEmpty ? 'int_$seq' : idRaw,
+      kind: kind,
+      prompt: prompt.isEmpty ? (isPermission ? '应用请求执行权限' : '应用向你提问') : prompt,
+      options: options,
+      multiSelect: source['multiSelect'] == true,
+      allowFreeText:
+          source['allowFreeText'] == true || (!isPermission && options.isEmpty),
+      details: AppInteractionDetails.tryParse(source['details']),
+      expiresAt: expiresRaw is num ? expiresRaw.toInt() : 0,
+    );
+    return AppRunEvent(
+      seq: seq,
+      kind: 'interaction',
+      phase: interaction.waitingPhase,
+      summary: _truncate(interaction.prompt, maxSummaryLength),
+      interaction: interaction,
+    );
   }
 
   static String _toolName(Map decoded) {

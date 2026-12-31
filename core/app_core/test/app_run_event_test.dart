@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:lgroup_app_core/app_core.dart';
 import 'package:test/test.dart';
 
@@ -81,6 +83,47 @@ void main() {
       expect(parsed?.seq, 3);
       expect(parsed?.kind, 'tool_call');
       expect(parsed?.tool, 'Read');
+    });
+
+    test('交互事件：权限请求与提问', () {
+      final spec = _spec('workbuddy.run');
+      final permission = AppRunEventAdapter.parse(
+        spec,
+        jsonEncode(<String, dynamic>{
+          'type': 'permission.asked',
+          'interactionId': 'int_perm_1',
+          'prompt': '允许执行命令？',
+          'details': <String, dynamic>{
+            'tool': 'Bash',
+            'command': 'rm -rf build',
+            'paths': <String>['/repo/build'],
+          },
+        }),
+        1,
+      );
+      expect(permission?.kind, 'interaction');
+      expect(permission?.phase, 'waiting_approval');
+      expect(permission?.interaction?.kind, 'permission');
+      expect(permission?.interaction?.interactionId, 'int_perm_1');
+      expect(permission?.interaction?.options.map((o) => o.id), <String>[
+        'allow',
+        'deny',
+      ]);
+      expect(permission?.interaction?.details?.tool, 'Bash');
+
+      final question = AppRunEventAdapter.parse(
+        spec,
+        jsonEncode(<String, dynamic>{
+          'type': 'question',
+          'id': 'q_1',
+          'prompt': '要部署到哪个环境？',
+          'options': <String>['测试', '生产'],
+        }),
+        2,
+      );
+      expect(question?.phase, 'waiting_input');
+      expect(question?.interaction?.kind, 'question');
+      expect(question?.interaction?.options.length, 2);
     });
   });
 }

@@ -27,6 +27,12 @@ typedef AgentRunEventReporter = void Function(
   String text,
   String tool,
   String summary,
+  Map<String, dynamic>? interaction,
+);
+
+/// 执行端交互输入监听注册：宿主收到 `bot_task_input` 后调用已注册的监听。
+typedef AgentInputListenerRegistrar = void Function(
+  void Function(String interactionId, String answer) listener,
 );
 
 /// 执行端需要用户在浏览器打开登录链接时的回调（如 WorkBuddy CLI 未登录）。
@@ -70,6 +76,7 @@ class AgentCapabilityContext {
     this.workingDirectory = '',
     this.onPhase,
     this.onEvent,
+    this.registerInputListener,
     this.isCanceled,
     this.onAuthRequired,
     this.onAuthResult,
@@ -107,6 +114,9 @@ class AgentCapabilityContext {
 
   /// 结构化运行事件回调；提供时宿主优先消费它，`onPhase` 仍保留给旧能力。
   final AgentRunEventReporter? onEvent;
+
+  /// 注册交互回答监听（§3.4）：`bot_task_input` 到达时转发给正在运行的能力。
+  final AgentInputListenerRegistrar? registerInputListener;
 
   /// 取消探针：收到 `bot_task_cancel` 后返回 true，能力应终止在途进程树。
   final bool Function()? isCanceled;

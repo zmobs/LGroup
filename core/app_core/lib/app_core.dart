@@ -14,6 +14,7 @@ export 'src/app_definition.dart';
 export 'src/app_environment.dart';
 export 'src/app_invoke_reply.dart';
 export 'src/app_invoke_spec.dart';
+export 'src/app_interaction.dart';
 export 'src/app_invoker.dart';
 export 'src/app_manifest_service.dart';
 export 'src/app_manifest_sync.dart';

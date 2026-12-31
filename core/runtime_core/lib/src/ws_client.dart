@@ -157,6 +157,11 @@ class AgentWsClient {
 
   ChatConnection? _connection;
   final Set<String> _canceled = <String>{};
+  final StreamController<Map<String, dynamic>> _taskInputController =
+      StreamController<Map<String, dynamic>>.broadcast();
+
+  /// 交互回答帧（`bot_task_input`）流：执行层把它转发给正在运行的能力。
+  Stream<Map<String, dynamic>> get taskInputs => _taskInputController.stream;
 
   bool get isConnected => _connection?.isOpen ?? false;
 
@@ -381,6 +386,17 @@ class AgentWsClient {
           }
           _canceled.add(taskId);
           logger.info('Task', '任务被触发者取消：$taskId');
+        }
+      case 'bot_task_input':
+        final taskId = frame['taskId'];
+        final interactionId = frame['interactionId'];
+        final answer = frame['answer'];
+        if (taskId is String &&
+            taskId.isNotEmpty &&
+            interactionId is String &&
+            interactionId.isNotEmpty &&
+            answer is String) {
+          _taskInputController.add(Map<String, dynamic>.from(frame));
         }
       case 'error':
         _handleError(frame);

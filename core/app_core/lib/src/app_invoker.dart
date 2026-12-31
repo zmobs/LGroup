@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'app_catalog.dart';
+import 'app_interaction.dart';
 import 'app_invoke_spec.dart';
 import 'app_run_event.dart';
 import 'managed_app.dart';
@@ -253,6 +254,7 @@ class AppInvoker {
     List<AppInvokeAttachment> attachments = const <AppInvokeAttachment>[],
     AppInvokePhaseSink? onPhase,
     AppRunEventSink? onEvent,
+    AppInvokeInputChannel? inputChannel,
     AppInvokeCancelProbe? isCanceled,
   }) async {
     final started = DateTime.now();
@@ -410,6 +412,7 @@ class AppInvoker {
           environment: environment,
           onPhase: onPhase,
           onEvent: onEvent,
+          inputChannel: inputChannel,
           isCanceled: isCanceled,
         );
       } on TimeoutException {
@@ -588,6 +591,7 @@ class AppInvoker {
     Map<String, String> environment = const <String, String>{},
     AppInvokePhaseSink? onPhase,
     AppRunEventSink? onEvent,
+    AppInvokeInputChannel? inputChannel,
     AppInvokeCancelProbe? isCanceled,
   }) async {
     final process = environment.isNotEmpty && _environmentStarter != null
@@ -604,6 +608,18 @@ class AppInvoker {
     var seq = 0;
     var lastPhase = '';
     var lastAt = DateTime.fromMillisecondsSinceEpoch(0);
+    StreamSubscription<AppInteractionAnswer>? inputSub;
+    if (inputChannel != null) {
+      // 交互回答：宿主收到 `bot_task_input` 后写入运行中进程的 stdin，
+      // 由 CLI 自己的交互协议继续本轮。
+      inputSub = inputChannel.stream.listen((answer) {
+        try {
+          process.stdin.writeln(answer.answer);
+        } catch (_) {
+          // 进程已退出或 stdin 已关闭：忽略，终态由进程退出码决定。
+        }
+      });
+    }
     late final Timer cancelTimer;
 
     Future<void> killTree() => _killer(process);
@@ -698,6 +714,7 @@ class AppInvoker {
       );
     } finally {
       cancelTimer.cancel();
+      await inputSub?.cancel();
       if (canceled) {
         await killTree();
       }
