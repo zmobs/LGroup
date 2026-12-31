@@ -366,7 +366,7 @@ Durable Object「RelayHub(hubId)」 ◀──── 两端都主动拨入 ──
 ### 8.2 切换与不回滚约束（2026-12-28 拍板：不考虑兼容性）
 
 - **不做旧协议 / 旧客户端兼容**：不保留双跑、不写协议翻译层、不维护 Room 兼容权威；`chat_core` / daemon / 客户端的协议主版本必须一致，版本不匹配直接拒绝并提示升级。
-- **单向切换**：主终端配置 `hub.enabled=true`（`config.json` 的 `hub.enabled`，经 `AppConfig.readHubEnabled` / `writeHubEnabled` 读写；P0 只落开关）后即为唯一权威；旧 Room 不再作为回退路径。回滚只支持「恢复到本地 `hub.db` 备份 / 升级修复版本」，不支持切回云端权威。
+- **默认切换与兼容回退**：主终端配置 `hub.enabled`（`config.json` 的 `hub.enabled`，经 `AppConfig.readHubEnabled` / `writeHubEnabled` / `ensureHubEnabledMigrated` 读写）**缺省为 `true`**（未显式写入或配置读取失败均按开启 Hub 处理并记日志；首次启动把旧配置迁移为显式 `true`）；显式写入 `hub.enabled=false` 保留为兼容回退旧云端 Room 模式的开关（需重启生效）。开启 Hub 后即唯一权威，界面在主终端服务未运行/未安装时只显示启动或安装引导，**不静默回落云端 Room**。回滚只支持「恢复到本地 `hub.db` 备份 / 升级修复版本」，不支持把 Hub 数据切回云端权威。
 - **历史数据**：不承诺自动迁移；可选一次性导出工具把旧 Room 的房间历史、名册导出为 JSON/附件目录并导入新建 Hub（在维护窗口执行，导入后记录 `hub_meta.imported_at`）；不需要则全新开始。
 - **升级顺序**：① 主终端安装/升级 Hub daemon（脚本）；② 分身升级到支持 Hub 握手与 LAN 入站任务的版本；③ 桌面端/手机端升级到 Hub 客户端版本；④ 打开开关并关闭旧 Room 写入口。
 - **共享包同步**：`chat_core` / `runtime_core` 改动必须同步 `lg-agent-worker` 副本（`tool/sync_packages.*` + `check_packages_sync`）。

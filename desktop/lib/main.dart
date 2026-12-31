@@ -757,17 +757,35 @@ Future<void> _bootstrap(List<String> args) async {
     );
   }
 
-  var hubEnabled = false;
+  var hubEnabled = true;
   try {
-    hubEnabled = await AppConfig.instance.readHubEnabled();
+    final migrated = await AppConfig.instance.ensureHubEnabledMigrated();
+    if (migrated) {
+      AppLogger.instance.info('Hub', '旧配置未显式设置 hub.enabled，已迁移为默认开启 Hub 模式');
+    }
   } catch (error, stackTrace) {
     AppLogger.instance.warn(
       'Hub',
-      '读取 hub.enabled 失败，按关闭处理',
+      '迁移 hub.enabled 默认值失败，按当前配置继续',
       error: error,
       stackTrace: stackTrace,
     );
   }
+  try {
+    hubEnabled = await AppConfig.instance.readHubEnabled();
+  } catch (error, stackTrace) {
+    hubEnabled = true;
+    AppLogger.instance.warn(
+      'Hub',
+      '读取 hub.enabled 失败，按默认开启 Hub 模式处理',
+      error: error,
+      stackTrace: stackTrace,
+    );
+  }
+  AppLogger.instance.info(
+    'Hub',
+    hubEnabled ? '主终端模式：Hub（本地主终端服务）' : '主终端模式：兼容旧云端 Room（hub.enabled=false）',
+  );
 
   runApp(
     LGroupApp(

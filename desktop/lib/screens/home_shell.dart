@@ -95,6 +95,7 @@ import 'cli_access_page.dart';
 import 'brain_page.dart';
 import 'chat_page.dart';
 import 'group_hub_page.dart';
+import 'hub_service_banner.dart';
 import 'data_security_dialog.dart';
 import 'diary_page.dart';
 import 'files_page.dart';
@@ -2453,6 +2454,21 @@ class _HomeShellState extends State<HomeShell> {
                                 );
                               },
                             ),
+                            if (_deps.hubEnabled &&
+                                _chatService is HubChatController)
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: AppSpacing.md,
+                                ),
+                                child: HubServiceBanner(
+                                  controller: _chatService as HubChatController,
+                                  onOpenTerminal: () => unawaited(
+                                    _selectSection(
+                                      NavSectionId.terminalPlatforms,
+                                    ),
+                                  ),
+                                ),
+                              ),
                             DashboardHomePanel(
                               service: _dashboard,
                               onOpenPanel: _openDashboardPanel,

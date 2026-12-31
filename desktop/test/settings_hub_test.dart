@@ -4,9 +4,24 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lgroup/screens/settings_page.dart';
 import 'package:lgroup_app_kit/core/theme.dart';
+import 'package:lgroup_app_kit/data/app_config.dart';
 import 'package:lgroup_app_kit/services/hub/hub_device_controller.dart';
 import 'package:lgroup_app_kit/services/hub/hub_pairing_controller.dart';
 import 'package:lgroup_app_kit/services/startup_service.dart';
+
+class _FakeAppConfig extends AppConfig {
+  _FakeAppConfig(Directory root, this.enabled) : super(rootDirectory: root);
+
+  bool enabled;
+
+  @override
+  Future<bool> readHubEnabled() async => enabled;
+
+  @override
+  Future<void> writeHubEnabled(bool value) async {
+    enabled = value;
+  }
+}
 
 class _FakeStartupService extends StartupService {
   _FakeStartupService();
@@ -145,6 +160,41 @@ void main() {
     expect(find.text('主终端 Hub 身份'), findsOneWidget);
     expect(find.text('hub-settings-key'), findsOneWidget);
     expect(find.text('设备名册'), findsOneWidget);
+  });
+
+  testWidgets('设置页可切换 Hub 模式开关并提示重启生效', (tester) async {
+    tester.view.physicalSize = const Size(1280, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final config = _FakeAppConfig(dataDirectory, true);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(Brightness.light),
+        home: SettingsPage(
+          themeMode: ThemeMode.system,
+          dataDirectory: dataDirectory,
+          startupService: _FakeStartupService(),
+          hubEnabled: true,
+          appConfig: config,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('启动与后台'));
+    await tester.pumpAndSettle();
+    final tile = find.byKey(const ValueKey('hub-enabled-switch'));
+    expect(tile, findsOneWidget);
+    expect(find.text('主终端 Hub 模式'), findsOneWidget);
+    expect(tester.widget<SwitchListTile>(tile).value, isTrue);
+
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    expect(config.enabled, isFalse);
+    expect(await config.readHubEnabled(), isFalse);
+    expect(find.text('已保存，重启应用后生效。'), findsOneWidget);
   });
 
   testWidgets('非 Hub 模式设置页不显示主终端配对入口', (tester) async {

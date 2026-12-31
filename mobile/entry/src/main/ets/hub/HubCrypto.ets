@@ -135,7 +135,9 @@ export function aesGcmEncrypt(
     algName: 'GcmParamsSpec'
   };
   cipher.initSync(cryptoFramework.CryptoMode.ENCRYPT_MODE, symKey, params);
-  const cipherText = cipher.updateSync({ data: plaintext }).data;
+  const cipherText = plaintext.length > 0
+    ? cipher.updateSync({ data: plaintext }).data
+    : new Uint8Array(0);
   const tag = cipher.doFinalSync(null).data;
   const out = new GcmOutput();
   out.ciphertext = cipherText;
@@ -160,6 +162,9 @@ export function aesGcmDecrypt(
     algName: 'GcmParamsSpec'
   };
   cipher.initSync(cryptoFramework.CryptoMode.DECRYPT_MODE, symKey, params);
+  if (cipherText.length === 0) {
+    return cipher.doFinalSync(null).data;
+  }
   return cipher.doFinalSync({ data: cipherText }).data;
 }
 

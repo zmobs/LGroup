@@ -330,6 +330,14 @@ class _ChatPageState extends State<ChatPage> {
     if (!mounted || account == null) {
       return;
     }
+    final shared = widget.sharedChatService;
+    if (shared != null && shared.isDaemonBacked) {
+      // Hub 模式不依赖云端账号登录态：账号加载/登录/退出都不能把聊天页踢回登录页。
+      if (!identical(_service, shared) && shared.hasCredentials) {
+        _attachDaemonController(shared);
+      }
+      return;
+    }
     if (!account.signedIn) {
       // 退出登录：断开并释放本页连接，否则 build() 仍会优先渲染旧聊天。
       _releaseCurrentService();
@@ -531,6 +539,10 @@ class _ChatPageState extends State<ChatPage> {
   /// [ChatPage._saved] 保持 null —— daemon 才是凭据权威；页面里少数需要
   /// 「当前凭据」的地方都用 `_saved ?? service.credentials` 兜底。
   void _attachDaemonController(ChatController controller) {
+    if (identical(_service, controller)) {
+      return;
+    }
+    _releaseCurrentService();
     controller.addListener(_handleServiceChanged);
     controller.onRecallError = _handleRecallError;
     controller.onRecallSuccess = _handleRecallSuccess;

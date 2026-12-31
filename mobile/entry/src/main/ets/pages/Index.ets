@@ -13,6 +13,8 @@ import {
   DbDeviceStatus,
   DbFileRef,
   DbFrame,
+  DbInteractionDetails,
+  DbInteractionOption,
   DbLlmConfig,
   DbMember,
   DbMessage,
@@ -38,6 +40,7 @@ import { DbHttp } from '../net/DbHttp';
 import { DbLink } from '../net/DbLink';
 import { DbFileService, DbUploadOutcome } from '../net/DbFiles';
 import { DbAttachmentCard } from '../components/DbAttachmentCard';
+import { DbInteractionCard } from '../components/DbInteractionCard';
 import { DbAgent } from '../services/DbAgent';
 import { DbStore } from '../store/DbStore';
 import { HubClient } from '../hub/HubClient';
@@ -53,7 +56,15 @@ import {
   hubConfirmOf,
   hubConfirmStatusLabel,
   hubConfirmTaskIdOf,
+  hubInteractionAllowFreeText,
+  hubInteractionIdOf,
+  hubInteractionIsExpired,
+  hubInteractionKindLabel,
+  hubInteractionOptions,
+  hubInteractionStatusLabel,
+  hubInteractionTaskIdOf,
   hubNormalizeConfirmStatus,
+  hubNormalizeInteractionStatus,
   hubProgressPhaseLabel,
   hubProgressStatusLabel,
   hubProgressStatusTone
@@ -290,6 +301,14 @@ struct Index {
   }
 
   private connectHub(): void {
+    const hostContext = this.getUIContext().getHostContext();
+    if (hostContext !== undefined) {
+      this.hubClient.blob.setCacheDir(hostContext.cacheDir);
+    }
+    this.hubClient.blob.onCacheEvicted = (attachmentId: string, _path: string) => {
+      this.hubLocalPaths.delete(attachmentId);
+      this.updateHubFileLines(attachmentId, '', '缓存已清理，点击重新下载');
+    };
     this.hubClient.blob.onNotice = (message: string) => {
       this.noticeText = message;
     };
@@ -894,10 +913,13 @@ struct Index {
     let kind = message.kind ?? 'text';
     const progress = message.progress;
     const hasProgress = progress !== undefined && (progress.label ?? '').trim().length > 0;
+    const interaction = message.interaction;
     const confirm = hubConfirmOf(message);
     const card = message.card;
     if (hasProgress) {
       kind = 'progress';
+    } else if (interaction !== undefined && kind !== 'system') {
+      kind = 'interaction';
     } else if (confirm !== undefined && kind !== 'system') {
       kind = 'confirm';
     } else if (card !== undefined && (card.title ?? '').trim().length > 0) {
@@ -946,6 +968,30 @@ struct Index {
     if (card !== undefined && card.fields !== undefined) {
       cardFields = card.fields;
     }
+    const interactionStatus = interaction !== undefined
+      ? hubNormalizeInteractionStatus(interaction.status ?? 'pending')
+      : '';
+    const interactionExpired = interaction !== undefined &&
+      hubInteractionIsExpired(interaction, Date.now());
+    let interactionId = interaction !== undefined ? hubInteractionIdOf(interaction) : '';
+    if (interaction !== undefined && interactionId.length === 0) {
+      interactionId = message.id ?? '';
+    }
+    const interactionTaskId = interaction !== undefined ? hubInteractionTaskIdOf(message) : '';
+    const interactionPrompt = interaction !== undefined
+      ? ((interaction.prompt ?? '').trim().length > 0 ? (interaction.prompt ?? '').trim() : text)
+      : '';
+    const interactionOptions: DbInteractionOption[] =
+      interaction !== undefined ? hubInteractionOptions(interaction) : [];
+    const interactionAllowFreeText = interaction !== undefined
+      ? hubInteractionAllowFreeText(interaction)
+      : false;
+    const details: DbInteractionDetails | undefined =
+      interaction !== undefined ? interaction.details : undefined;
+    let interactionPaths: string[] = [];
+    if (details !== undefined && details.paths !== undefined) {
+      interactionPaths = details.paths;
+    }
     const line: DbChatLine = {
       id: message.id ?? dbNewId(),
       sender: sender,
@@ -987,7 +1033,23 @@ struct Index {
       fileType: fileType,
       fileId: fileId,
       fileLocalPath: fileLocalPath,
-      fileStateText: fileStateText
+      fileStateText: fileStateText,
+      interactionId: interactionId,
+      interactionTaskId: interactionTaskId,
+      interactionKind: interaction !== undefined ? (interaction.kind ?? 'question') : '',
+      interactionPrompt: interactionPrompt,
+      interactionStatus: interactionStatus,
+      interactionAnswer: interaction !== undefined ? (interaction.answer ?? '') : '',
+      interactionExpired: interactionExpired,
+      interactionSubmitting: false,
+      interactionAllowFreeText: interactionAllowFreeText,
+      interactionMultiSelect: interaction !== undefined && interaction.multiSelect === true,
+      interactionOptions: interactionOptions,
+      interactionTool: details !== undefined ? (details.tool ?? '') : '',
+      interactionCommand: details !== undefined ? (details.command ?? '') : '',
+      interactionPaths: interactionPaths,
+      interactionDiffSummary: details !== undefined ? (details.diffSummary ?? '') : '',
+      interactionResponder: interaction !== undefined ? (interaction.answeredBy ?? '') : ''
     };
     return line;
   }
@@ -1034,7 +1096,23 @@ struct Index {
       fileType: line.fileType,
       fileId: line.fileId,
       fileLocalPath: line.fileLocalPath,
-      fileStateText: line.fileStateText
+      fileStateText: line.fileStateText,
+      interactionId: line.interactionId,
+      interactionTaskId: line.interactionTaskId,
+      interactionKind: line.interactionKind,
+      interactionPrompt: line.interactionPrompt,
+      interactionStatus: line.interactionStatus,
+      interactionAnswer: line.interactionAnswer,
+      interactionExpired: line.interactionExpired,
+      interactionSubmitting: line.interactionSubmitting,
+      interactionAllowFreeText: line.interactionAllowFreeText,
+      interactionMultiSelect: line.interactionMultiSelect,
+      interactionOptions: line.interactionOptions,
+      interactionTool: line.interactionTool,
+      interactionCommand: line.interactionCommand,
+      interactionPaths: line.interactionPaths,
+      interactionDiffSummary: line.interactionDiffSummary,
+      interactionResponder: line.interactionResponder
     };
     return copy;
   }
@@ -1047,6 +1125,18 @@ struct Index {
     const copy = this.chatLines.slice();
     const line = this.cloneLine(copy[index]);
     line.confirmSubmitting = submitting;
+    copy[index] = line;
+    this.chatLines = copy;
+  }
+
+  private updateInteractionSubmitting(lineId: string, submitting: boolean): void {
+    const index = this.chatLines.findIndex((item: DbChatLine): boolean => item.id === lineId);
+    if (index < 0) {
+      return;
+    }
+    const copy = this.chatLines.slice();
+    const line = this.cloneLine(copy[index]);
+    line.interactionSubmitting = submitting;
     copy[index] = line;
     this.chatLines = copy;
   }
@@ -1064,9 +1154,7 @@ struct Index {
         : hubAttachmentIdFromUrl(item.fileUrl);
       if (itemId === attachmentId) {
         const copy = this.cloneLine(item);
-        if (localPath.length > 0) {
-          copy.fileLocalPath = localPath;
-        }
+        copy.fileLocalPath = localPath;
         copy.fileStateText = stateText;
         next.push(copy);
         changed = true;
@@ -1361,6 +1449,34 @@ struct Index {
     }
     this.chatLink.sendConfirmResponse(line.confirmId, approved);
     this.noticeText = approved ? '已批准，等待设备执行' : '已拒绝该操作';
+  }
+
+  private respondInteraction(line: DbChatLine, answer: string): void {
+    if (line.interactionId.length === 0 || line.interactionTaskId.length === 0 ||
+      line.interactionStatus !== 'pending' || line.interactionSubmitting ||
+      line.interactionExpired || answer.trim().length === 0) {
+      return;
+    }
+    if (!this.hubMode) {
+      this.errorText = '交互卡回答仅在 Primary Hub 模式下可用';
+      return;
+    }
+    if (!this.hubConnected) {
+      this.errorText = '未连接主终端，无法提交回答';
+      return;
+    }
+    const sent = this.hubClient.sendInteractionResponse(
+      line.interactionTaskId,
+      line.interactionId,
+      answer.trim()
+    );
+    if (!sent) {
+      this.errorText = '交互回答发送失败：链路尚未就绪';
+      return;
+    }
+    this.errorText = '';
+    this.noticeText = '已提交回答，等待主终端确认状态更新';
+    this.updateInteractionSubmitting(line.id, true);
   }
 
   private mentionBot(bot: DbBotChip): void {
@@ -2486,6 +2602,32 @@ struct Index {
               .borderRadius(DB_RADIUS_CARD)
               .border({ width: 1, color: DB_COLOR_OUTLINE })
               .constraintSize({ maxWidth: '92%' })
+            } else if (line.kind === 'interaction') {
+              DbInteractionCard({
+                kindLabel: hubInteractionKindLabel(line.interactionKind),
+                prompt: line.interactionPrompt,
+                statusLabel: line.interactionSubmitting && line.interactionStatus === 'pending'
+                  ? '已提交，等待主终端确认'
+                  : hubInteractionStatusLabel(line.interactionStatus, line.interactionExpired),
+                status: line.interactionStatus,
+                answer: line.interactionAnswer,
+                responder: line.interactionResponder,
+                expired: line.interactionExpired,
+                actionable: this.hubMode && this.hubConnected &&
+                  line.interactionStatus === 'pending' && !line.interactionExpired &&
+                  !line.interactionSubmitting && line.interactionTaskId.length > 0,
+                allowFreeText: line.interactionAllowFreeText,
+                multiSelect: line.interactionMultiSelect,
+                submitting: line.interactionSubmitting,
+                options: line.interactionOptions,
+                tool: line.interactionTool,
+                command: line.interactionCommand,
+                pathsText: line.interactionPaths.join('、'),
+                diffSummary: line.interactionDiffSummary,
+                onAnswer: (answer: string) => {
+                  this.respondInteraction(line, answer);
+                }
+              })
             } else if (line.kind === 'confirm') {
               Column({ space: DB_SPACE_SM }) {
                 Text(line.confirmStatus === 'submitting' ? '已提交确认' : '待确认操作')

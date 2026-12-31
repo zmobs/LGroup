@@ -21,6 +21,15 @@ export const HUB_FRAME_BLOB_GET_BEGIN: string = 'blob_get_begin';
 export const HUB_FRAME_BLOB_GET_CHUNK: string = 'blob_get_chunk';
 export const HUB_FRAME_BLOB_GET_ACK: string = 'blob_get_ack';
 export const HUB_FRAME_BLOB_ABORT: string = 'blob_abort';
+export const HUB_BLOB_STAGING_MAGIC: number[] = [72, 85, 66, 66, 76, 79, 66, 49];
+export const HUB_BLOB_STAGING_KEY_BYTES: number = 32;
+export const HUB_BLOB_STAGING_NONCE_BYTES: number = 12;
+export const HUB_BLOB_STAGING_MAC_BYTES: number = 16;
+export const HUB_BLOB_STAGING_FRAME_HEADER_BYTES: number = 4 + 12 + 16;
+export const HUB_BLOB_STAGING_AAD_PREFIX: string = 'hub-blob-staging-v1|';
+export const HUB_ATTACHMENT_CACHE_MAX_BYTES: number = 256 * 1024 * 1024;
+export const HUB_ATTACHMENT_CACHE_MAX_ENTRIES: number = 64;
+
 export const HUB_FRAME_BLOB_STAGE_REQUEST: string = 'blob_stage_request';
 export const HUB_FRAME_BLOB_STAGE_OFFER: string = 'blob_stage_offer';
 export const HUB_FRAME_BLOB_STAGE_ACK: string = 'blob_stage_ack';
@@ -224,7 +233,8 @@ export function buildBlobStageAckFrame(
   state: string,
   attachmentId: string,
   error: string,
-  message: string
+  message: string,
+  attachment?: Record<string, Object>
 ): Record<string, Object> {
   const frame: Record<string, Object> = {
     'type': HUB_FRAME_BLOB_STAGE_ACK,
@@ -243,7 +253,152 @@ export function buildBlobStageAckFrame(
   if (message.length > 0) {
     frame['message'] = message;
   }
+  if (attachment !== undefined) {
+    frame['attachment'] = attachment;
+  }
   return frame;
+}
+
+export interface HubBlobStagingFrameView {
+  index: number;
+  nonce: Uint8Array;
+  cipherText: Uint8Array;
+  mac: Uint8Array;
+}
+
+export function hubBlobStagingAad(index: number): string {
+  return HUB_BLOB_STAGING_AAD_PREFIX + index.toString();
+}
+
+export function hubBlobStagingCipherSizeFor(
+  plaintextSize: number,
+  chunkSize: number = HUB_BLOB_CHUNK_SIZE
+): number {
+  if (plaintextSize < 0 || !isValidBlobChunkSize(chunkSize)) {
+    throw new Error('invalid_args');
+  }
+  const frames = plaintextSize === 0
+    ? 1
+    : Math.floor((plaintextSize + chunkSize - 1) / chunkSize);
+  return HUB_BLOB_STAGING_MAGIC.length + plaintextSize +
+    frames * HUB_BLOB_STAGING_FRAME_HEADER_BYTES;
+}
+
+export function encodeHubBlobStagingFrame(
+  nonce: Uint8Array,
+  cipherText: Uint8Array,
+  mac: Uint8Array
+): Uint8Array {
+  if (nonce.length !== HUB_BLOB_STAGING_NONCE_BYTES ||
+    mac.length !== HUB_BLOB_STAGING_MAC_BYTES) {
+    throw new Error('invalid_args');
+  }
+  const frameLength = nonce.length + cipherText.length + mac.length;
+  const out = new Uint8Array(4 + frameLength);
+  out[0] = Math.floor(frameLength / 16777216) % 256;
+  out[1] = Math.floor(frameLength / 65536) % 256;
+  out[2] = Math.floor(frameLength / 256) % 256;
+  out[3] = frameLength % 256;
+  out.set(nonce, 4);
+  out.set(cipherText, 4 + nonce.length);
+  out.set(mac, 4 + nonce.length + cipherText.length);
+  return out;
+}
+
+export function hasHubBlobStagingMagic(data: Uint8Array): boolean {
+  if (data.length < HUB_BLOB_STAGING_MAGIC.length) {
+    return false;
+  }
+  for (let i = 0; i < HUB_BLOB_STAGING_MAGIC.length; i++) {
+    if (data[i] !== HUB_BLOB_STAGING_MAGIC[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function parseHubBlobStagingContainer(data: Uint8Array): HubBlobStagingFrameView[] {
+  if (data.length < HUB_BLOB_STAGING_MAGIC.length + HUB_BLOB_STAGING_FRAME_HEADER_BYTES) {
+    throw new Error('bad_container');
+  }
+  if (!hasHubBlobStagingMagic(data)) {
+    throw new Error('bad_container');
+  }
+  const frames: HubBlobStagingFrameView[] = [];
+  let offset = HUB_BLOB_STAGING_MAGIC.length;
+  let index = 0;
+  while (offset < data.length) {
+    if (data.length - offset < 4) {
+      throw new Error('bad_container');
+    }
+    const frameLength = data[offset] * 16777216 + data[offset + 1] * 65536 +
+      data[offset + 2] * 256 + data[offset + 3];
+    if (frameLength < HUB_BLOB_STAGING_NONCE_BYTES + HUB_BLOB_STAGING_MAC_BYTES) {
+      throw new Error('bad_container');
+    }
+    const frameStart = offset + 4;
+    const frameEnd = frameStart + frameLength;
+    if (frameEnd > data.length) {
+      throw new Error('bad_container');
+    }
+    const nonce = data.slice(frameStart, frameStart + HUB_BLOB_STAGING_NONCE_BYTES);
+    const cipherEnd = frameEnd - HUB_BLOB_STAGING_MAC_BYTES;
+    const cipherText = data.slice(frameStart + HUB_BLOB_STAGING_NONCE_BYTES, cipherEnd);
+    const mac = data.slice(cipherEnd, frameEnd);
+    const view: HubBlobStagingFrameView = {
+      index: index,
+      nonce: nonce,
+      cipherText: cipherText,
+      mac: mac
+    };
+    frames.push(view);
+    offset = frameEnd;
+    index++;
+  }
+  if (frames.length === 0) {
+    throw new Error('bad_container');
+  }
+  return frames;
+}
+
+export function hubBlobStageStateForError(code: string): string {
+  const value = code.trim().toLowerCase();
+  if (value === 'expired' || value === 'consumed') {
+    return HUB_STAGE_STATE_EXPIRED;
+  }
+  if (value === 'blob_too_large' || value === 'too_large' || value === 'size_mismatch') {
+    return HUB_STAGE_STATE_TOO_LARGE;
+  }
+  if (value === 'staging_disabled') {
+    return HUB_STAGE_STATE_DISABLED;
+  }
+  return HUB_STAGE_STATE_FAILED;
+}
+
+export function resolveHubStagingUrl(
+  stagingEndpoint: string,
+  ticketUrl: string,
+  ticketId: string
+): string {
+  const absoluteTicket = ticketUrl.trim();
+  if (absoluteTicket.startsWith('http://') || absoluteTicket.startsWith('https://')) {
+    return absoluteTicket;
+  }
+  const endpoint = stagingEndpoint.trim();
+  if (endpoint.length === 0) {
+    return '';
+  }
+  if (!endpoint.startsWith('http://') && !endpoint.startsWith('https://')) {
+    return '';
+  }
+  let base = endpoint;
+  while (base.endsWith('/')) {
+    base = base.substring(0, base.length - 1);
+  }
+  if (absoluteTicket.startsWith('/')) {
+    return base + absoluteTicket;
+  }
+  return base + '/api/hub/blobs/stage/' + ticketId;
 }
 
 export function sliceBytes(bytes: Uint8Array, offset: number, length: number): Uint8Array {

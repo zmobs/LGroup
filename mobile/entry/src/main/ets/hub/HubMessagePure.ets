@@ -1,4 +1,9 @@
-import { DbConfirm, DbMessage } from '../common/DbTypes';
+import {
+  DbConfirm,
+  DbInteraction,
+  DbInteractionOption,
+  DbMessage
+} from '../common/DbTypes';
 
 /**
  * Hub 消息卡片投影纯逻辑：兼容 HubMessage.toJson 的 confirm/meta/progress 形状
@@ -138,6 +143,115 @@ export function hubProgressPhaseLabel(phase: string): string {
     return '已完成';
   }
   return phase.trim();
+}
+
+export function hubInteractionOf(message: DbMessage): DbInteraction | undefined {
+  return message.interaction;
+}
+
+export function hubInteractionIdOf(interaction: DbInteraction | undefined): string {
+  if (interaction === undefined) {
+    return '';
+  }
+  return (interaction.interactionId ?? '').trim();
+}
+
+export function hubInteractionTaskIdOf(message: DbMessage): string {
+  const interaction = message.interaction;
+  if (interaction !== undefined) {
+    const taskId = (interaction.taskId ?? '').trim();
+    if (taskId.length > 0) {
+      return taskId;
+    }
+  }
+  const meta = message.meta;
+  if (meta !== undefined) {
+    return (meta.taskId ?? '').trim();
+  }
+  return '';
+}
+
+export function hubNormalizeInteractionStatus(raw: string): string {
+  const status = raw.trim().toLowerCase();
+  if (status === 'pending' || status.length === 0) {
+    return 'pending';
+  }
+  if (status === 'answered' || status === 'rejected' || status === 'expired' ||
+    status === 'canceled') {
+    return status;
+  }
+  return status;
+}
+
+export function hubInteractionKindLabel(kind: string): string {
+  return kind.trim().toLowerCase() === 'permission' ? '权限请求' : '应用提问';
+}
+
+export function hubInteractionStatusLabel(status: string, expired: boolean): string {
+  const normalized = hubNormalizeInteractionStatus(status);
+  if (normalized === 'pending' && expired) {
+    return '已过期';
+  }
+  if (normalized === 'pending') {
+    return '待回答';
+  }
+  if (normalized === 'answered') {
+    return '已回答';
+  }
+  if (normalized === 'rejected') {
+    return '已拒绝';
+  }
+  if (normalized === 'expired') {
+    return '已过期';
+  }
+  if (normalized === 'canceled') {
+    return '已取消';
+  }
+  return normalized;
+}
+
+export function hubInteractionIsExpired(interaction: DbInteraction, nowMs: number): boolean {
+  const expiresAt = interaction.expiresAt ?? 0;
+  return hubNormalizeInteractionStatus(interaction.status ?? '') === 'pending' &&
+    expiresAt > 0 && expiresAt < nowMs;
+}
+
+export function hubInteractionOptions(interaction: DbInteraction): DbInteractionOption[] {
+  const raw = interaction.options;
+  const options: DbInteractionOption[] = [];
+  if (raw === undefined) {
+    return options;
+  }
+  for (let i = 0; i < raw.length; i++) {
+    const item = raw[i];
+    if (typeof item === 'string') {
+      const text = item.trim();
+      if (text.length > 0) {
+        options.push({ 'id': text, 'label': text });
+      }
+      continue;
+    }
+    const parsed = item as DbInteractionOption;
+    const id = (parsed.id ?? '').trim();
+    const label = (parsed.label ?? '').trim();
+    if (id.length === 0 && label.length === 0) {
+      continue;
+    }
+    options.push({
+      'id': id.length > 0 ? id : label,
+      'label': label.length > 0 ? label : id,
+      'risk': (parsed.risk ?? '').trim()
+    });
+  }
+  return options;
+}
+
+export function hubInteractionAllowFreeText(interaction: DbInteraction): boolean {
+  if (interaction.allowFreeText === true) {
+    return true;
+  }
+  const kind = (interaction.kind ?? 'question').trim().toLowerCase();
+  return kind !== 'permission' && hubInteractionOptions(interaction).length === 0;
 }
 
 export function hubConfirmStatusLabel(status: string): string {

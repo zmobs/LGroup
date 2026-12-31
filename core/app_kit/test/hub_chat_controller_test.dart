@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lgroup_chat_core/lgroup_chat_core.dart';
 import 'package:lgroup_app_kit/data/app_config.dart';
 import 'package:lgroup_app_kit/services/hub/hub_chat_controller.dart';
+import 'package:lgroup_app_kit/services/hub/hub_process_launcher.dart';
 import 'package:path/path.dart' as p;
 import 'package:lgroup_hub_core/hub_core.dart';
 
@@ -45,6 +46,17 @@ Future<HttpServer> _startFakeModel(String reply) async {
     await response.close();
   });
   return server;
+}
+
+class _FakeLauncher extends HubProcessLauncher {
+  _FakeLauncher(this.result);
+
+  final HubLaunchResult result;
+
+  @override
+  Future<HubLaunchResult> ensureRunning(Directory dataDirectory) async {
+    return result;
+  }
 }
 
 class _FakePairingMeeting {
@@ -778,5 +790,34 @@ void main() {
     final diagnostics = controller.diagnosticSnapshot();
     expect(diagnostics['alive'], isFalse);
     expect(diagnostics['peers'], isEmpty);
+  });
+
+  test('Hub 未安装时暴露 notInstalled 启动状态与安装引导', () async {
+    final temp = await Directory.systemTemp.createTemp('hub_chat_missing_');
+    addTearDown(() {
+      if (temp.existsSync()) {
+        temp.deleteSync(recursive: true);
+      }
+    });
+    final controller = HubChatController(
+      dataDirectory: temp,
+      config: AppConfig(rootDirectory: temp),
+      launcher: _FakeLauncher(
+        const HubLaunchResult(
+          status: HubLaunchStatus.notInstalled,
+          message: '主终端服务未运行：未找到 lgroup-hub 可执行文件。请先安装主终端服务。',
+        ),
+      ),
+    );
+    addTearDown(controller.dispose);
+    await controller.connect();
+    await _waitUntil(
+      () => controller.state == ChatConnectionState.error,
+      reason: '未安装进入错误态',
+    );
+    expect(controller.hubLaunchStatus, HubLaunchStatus.notInstalled);
+    expect(controller.hubNeedsInstall, isTrue);
+    expect(controller.lastError, contains('未找到 lgroup-hub'));
+    expect(controller.diagnosticSnapshot()['launchStatus'], 'notInstalled');
   });
 }

@@ -31,6 +31,7 @@ import {
 } from './HubCrypto';
 import { HubLinkSession } from './HubLinkSession';
 import { HubBlobClient } from './HubBlobClient';
+import { HubKeyStore, HubIdentityRecord } from './HubKeyStore';
 import { HubWs } from './HubWs';
 
 const HUB_LINK_PURPOSE: string = 'lan';
@@ -108,6 +109,7 @@ export class HubClient {
   private reconnectTimer: number = -1;
   private delayResolver: (() => void) | null = null;
   private lastError: string = '';
+  private keyStore: HubKeyStore | null = null;
 
   constructor() {
     this.blob = new HubBlobClient(
@@ -159,18 +161,16 @@ export class HubClient {
   }
 
   private async loadOrCreateIdentity(store: DbStore): Promise<void> {
-    const signingSeed = await store.getString('hubSigningSeed');
-    const agreementSeed = await store.getString('hubAgreementSeed');
-    const signingPub = await store.getString('hubSigningPub');
-    const agreementPub = await store.getString('hubAgreementPub');
-    if (signingSeed.length > 0 && agreementSeed.length > 0 &&
-      signingPub.length > 0 && agreementPub.length > 0) {
+    const keyStore = new HubKeyStore(store);
+    this.keyStore = keyStore;
+    const record = await keyStore.load();
+    if (record !== null) {
       try {
         this.identity = HubIdentity.fromSeeds(
-          signingSeed,
-          agreementSeed,
-          signingPub,
-          agreementPub
+          record.signingSeed,
+          record.agreementSeed,
+          record.signingPublic,
+          record.agreementPublic
         );
         return;
       } catch (err) {
@@ -178,10 +178,16 @@ export class HubClient {
       }
     }
     this.identity = HubIdentity.generate();
-    await store.putString('hubSigningSeed', base64Encode(this.identity.signingSeed));
-    await store.putString('hubAgreementSeed', base64Encode(this.identity.agreementSeed));
-    await store.putString('hubSigningPub', this.identity.signingPublicBase64);
-    await store.putString('hubAgreementPub', this.identity.agreementPublicBase64);
+    await this.saveIdentity(keyStore);
+  }
+
+  private async saveIdentity(keyStore: HubKeyStore): Promise<void> {
+    const record = new HubIdentityRecord();
+    record.signingSeed = base64Encode(this.identity.signingSeed);
+    record.agreementSeed = base64Encode(this.identity.agreementSeed);
+    record.signingPublic = this.identity.signingPublicBase64;
+    record.agreementPublic = this.identity.agreementPublicBase64;
+    await keyStore.save(record);
   }
 
   async saveSettings(store: DbStore): Promise<void> {
@@ -196,10 +202,12 @@ export class HubClient {
     await store.putString('hubLanPath', cfg.lanPath.trim());
     await store.putString('hubRelayUrl', cfg.relayUrl.trim());
     await store.putString('hubRelayToken', cfg.relayToken.trim());
-    await store.putString('hubSigningSeed', base64Encode(this.identity.signingSeed));
-    await store.putString('hubAgreementSeed', base64Encode(this.identity.agreementSeed));
-    await store.putString('hubSigningPub', this.identity.signingPublicBase64);
-    await store.putString('hubAgreementPub', this.identity.agreementPublicBase64);
+    let keyStore = this.keyStore;
+    if (keyStore === null) {
+      keyStore = new HubKeyStore(store);
+      this.keyStore = keyStore;
+    }
+    await this.saveIdentity(keyStore);
   }
 
   validateConfig(): string {
@@ -395,6 +403,21 @@ export class HubClient {
     if (botId.length > 0) {
       frame['botId'] = botId;
     }
+    return this.send(frame);
+  }
+
+  sendInteractionResponse(taskId: string, interactionId: string, answer: string): boolean {
+    if (interactionId.trim().length === 0 || answer.trim().length === 0) {
+      return false;
+    }
+    const frame: Record<string, Object> = {
+      'type': 'bot_task_input',
+      'taskId': taskId.trim(),
+      'interactionId': interactionId.trim(),
+      'answer': answer.trim(),
+      'byId': this.config.deviceId,
+      'id': interactionId.trim()
+    };
     return this.send(frame);
   }
 
@@ -738,6 +761,8 @@ export class HubClient {
     if (message.kind === undefined || message.kind.length === 0) {
       if (message.progress !== undefined) {
         message.kind = 'bot';
+      } else if (message.interaction !== undefined) {
+        message.kind = 'interaction';
       } else if (message.confirm !== undefined) {
         message.kind = 'confirm';
       } else if (message.file !== undefined) {

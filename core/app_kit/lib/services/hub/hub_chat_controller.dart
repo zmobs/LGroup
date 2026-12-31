@@ -67,6 +67,7 @@ class HubChatController extends ChangeNotifier
 
   ChatConnectionState _state = ChatConnectionState.disconnected;
   String? _lastError;
+  HubLaunchStatus? _launchStatus;
   Map<String, dynamic>? _lastHubStatus;
   bool _disposed = false;
   bool _manualDisconnect = false;
@@ -259,6 +260,12 @@ class HubChatController extends ChangeNotifier
   @override
   String? get lastError => _lastError;
 
+  /// 最近一次自动拉起主终端服务的结果；未尝试或已成功连接后可能为 null。
+  HubLaunchStatus? get hubLaunchStatus => _launchStatus;
+
+  /// 主终端服务未安装（未找到 lgroup-hub 可执行文件）时为 true。
+  bool get hubNeedsInstall => _launchStatus == HubLaunchStatus.notInstalled;
+
   // ---- 数据 ----
 
   @override
@@ -401,6 +408,7 @@ class HubChatController extends ChangeNotifier
     _reconnectTimer = null;
     _state = ChatConnectionState.connecting;
     _lastError = null;
+    _launchStatus = null;
     _notify();
     try {
       if (autoLaunchHub) {
@@ -410,6 +418,7 @@ class HubChatController extends ChangeNotifier
         if (_disposed || _manualDisconnect) {
           return;
         }
+        _launchStatus = result.status;
         if (!result.isReady) {
           _state = ChatConnectionState.error;
           _lastError = result.message;
@@ -1056,6 +1065,7 @@ class HubChatController extends ChangeNotifier
             'lastAckAt': null,
           },
       if ((_lastError ?? '').isNotEmpty) 'lastError': _lastError,
+      if (_launchStatus != null) 'launchStatus': _launchStatus!.name,
     };
   }
 

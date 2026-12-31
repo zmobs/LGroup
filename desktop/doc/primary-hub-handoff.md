@@ -164,7 +164,7 @@ aadcb85 feat(主终端中心化): Hub 未运行时自动拉起并修正 Hub 模�
 - ~~`lg-server` `/api/hub/relay` + `RelayHub` DO~~ 已完成（`hub_relay.ts`，测试 6 项）。
 - ~~R2 临时加密投递（方案 A）+ blob ticket~~ 服务端与 Hub 侧客户端已完成：`0055_hub_blob_tickets.sql`、`/api/hub/blobs/stage*`（一次性 PUT/GET、TTL、大小/绑定校验、scheduled 清理）、`HubBlobStagingClient`（`HUBBLOB1` 分块 AES-256-GCM，明文/密钥不交云端）；部署前需执行 D1 迁移；遗留端到端自动编排接线。
 - 可选加密备份（默认关闭，`backup_outbox`/`backup_state` 表已有）；
-- 旧 Room 消息/任务/审批/票据/`/files` 路径下线，默认切 Hub（`hub.enabled` 仍默认 false）。
+- 旧 Room 消息/任务/审批/票据/`/files` 路径下线，默认切 Hub：`hub.enabled` 缺省为 `true`（未显式写入/读取失败安全默认开启并记日志；首次启动迁移旧配置显式写 `true`）；显式 `hub.enabled=false` 保留为兼容回退旧云端 Room 模式开关（设置页「启动与后台」可切换，重启生效）。Hub 未运行/未安装时主界面顶部显示安装/启动引导条（`HubServiceBanner`），不静默回落云端 Room；ChatPage 在 Hub 模式下忽略云端账号登录态变化，避免被踢回登录页。
 
 ### P5 / 其他
 

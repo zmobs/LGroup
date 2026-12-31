@@ -90,6 +90,19 @@ export interface DbTaskProgress {
   artifacts?: DbFileRef[];
 }
 
+export interface DbInteractionOption {
+  id?: string;
+  label?: string;
+  risk?: string;
+}
+
+export interface DbInteractionDetails {
+  tool?: string;
+  command?: string;
+  paths?: string[];
+  diffSummary?: string;
+}
+
 export interface DbInteraction {
   interactionId?: string;
   taskId?: string;
@@ -97,8 +110,13 @@ export interface DbInteraction {
   prompt?: string;
   status?: string;
   answer?: string;
+  answeredBy?: string;
+  answeredAt?: number;
   expiresAt?: number;
-  options?: string[];
+  multiSelect?: boolean;
+  allowFreeText?: boolean;
+  options?: Array<string | DbInteractionOption>;
+  details?: DbInteractionDetails;
 }
 
 export interface DbMessageMeta {
@@ -310,6 +328,22 @@ export interface DbChatLine {
   fileId: string;
   fileLocalPath: string;
   fileStateText: string;
+  interactionId: string;
+  interactionTaskId: string;
+  interactionKind: string;
+  interactionPrompt: string;
+  interactionStatus: string;
+  interactionAnswer: string;
+  interactionExpired: boolean;
+  interactionSubmitting: boolean;
+  interactionAllowFreeText: boolean;
+  interactionMultiSelect: boolean;
+  interactionOptions: DbInteractionOption[];
+  interactionTool: string;
+  interactionCommand: string;
+  interactionPaths: string[];
+  interactionDiffSummary: string;
+  interactionResponder: string;
 }
 
 export interface DbDeviceChip {

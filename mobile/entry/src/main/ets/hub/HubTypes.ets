@@ -140,6 +140,10 @@ export interface HubFrame {
   key?: string;
   ticket?: Record<string, Object>;
   stagingEndpoint?: string;
+  attachment?: Record<string, Object>;
+  byId?: string;
+  answer?: string;
+  interactionId?: string;
 }
 
 export class HubConfig {

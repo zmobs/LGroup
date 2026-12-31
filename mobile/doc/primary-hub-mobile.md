@@ -16,16 +16,23 @@
   - `HubHandshake.ets`：手机作为 Peer 的 HubLink 握手状态机（`hub_hello` → `hub_auth` → `hub_ready`）。
   - `HubLinkSession.ets`：与 `HubLinkSession.forPeer` 对等——握手后业务帧统一走 `hub_encrypted`（AES-256-GCM，`p2h/h2p` 独立密钥、确定性序号 nonce、AAD=`sid|dir|seq`、序号重放/乱序拒收）。
   - `HubWs.ets`：WebSocket 薄封装（支持自定义 header、open/超时/关闭等待）。
-  - `HubClient.ets`：连接管理；LAN WebSocket（默认 `ws://<host>:48987/hub-link`）优先，失败或未配置时回退云端 relay（`/api/hub/relay`，`relay_attach {role:client}` + 外层 `relay_envelope`）；断线指数退避重连；保存/读取 Hub 配置与本机设备密钥（preferences）；业务帧分派（消息/历史/主题/确认/附件）；断线时终止未完成附件传输。
-  - `HubBlobPure.ets`：附件分块/暂存常量与帧构造纯函数（对齐 `hub_protocol.dart`、`hub_blob_staging_frames.dart`），`hub://attachment/<id>` 解析。
-  - `HubBlobClient.ets`：手机端附件传输状态机：选文件/图库 → 复制到缓存 → 流式 SHA-256 → `blob_put_begin/chunk/end` 等待 `blob_put_ack`；`blob_get_begin` 接收 `blob_get_chunk` 写入沙箱并回 `blob_get_ack`；`blob_abort` 处理；`blob_stage_request/offer/ack` 的显式降级处理。
-  - `HubMessagePure.ets`：Hub 消息投影纯逻辑（`confirm`/`meta.confirm`/`meta.confirmationId`/`meta.botId`、进度状态/阶段/终态判定）。
+  - `HubClient.ets`：连接管理；LAN WebSocket（默认 `ws://<host>:48987/hub-link`）优先，失败或未配置时回退云端 relay（`/api/hub/relay`，`relay_attach {role:client}` + 外层 `relay_envelope`）；断线指数退避重连；保存/读取 Hub 配置与安全存储的设备身份密钥；业务帧分派（消息/历史/主题/确认/交互/附件）；`bot_task_input` 交互回答帧发送；断线时终止未完成附件传输。
+  - `HubKeyStore.ets`：Hub 设备密钥（Ed25519 签名种子/公钥 + X25519 协商种子/公钥）优先写入 HarmonyOS Asset Store Kit（`@kit.AssetStoreKit`，别名 `lgroup_hub_identity_v1`，`ACCESSIBILITY=DEVICE_FIRST_UNLOCKED`）。首次读到旧 preferences（`hubSigningSeed/hubAgreementSeed/hubSigningPub/hubAgreementPub`）时一次性迁移到 Asset 并写 `hubIdentityAssetMigrated=1`；旧 preferences 数据保留用于兼容/回退读取。Asset 服务不可用（非 `NOT_FOUND` 错误）时显式回退 preferences（`availability()` 可诊断），不伪实现加密存储；新身份在 Asset 可用时只写 Asset。
+  - `HubBlobPure.ets`：附件分块/暂存常量与帧构造纯函数（对齐 `hub_protocol.dart`、`hub_blob_staging_frames.dart`）；`HUBBLOB1` 容器魔数/头部常量、AAD、`cipherSizeFor`、帧编码/容器解析、ticket 暂存 URL 解析、错误→暂存状态映射、`hub://attachment/<id>` 解析。
+  - `HubBlobStagingCrypto.ets`：与 Hub 侧 `HubBlobStagingCrypto` 兼容的 `HUBBLOB1` 分块 AES-256-GCM 容器加解密（复用 `HubCrypto` 的 `aesGcmEncrypt/aesGcmDecrypt`，每帧随机 12B nonce、AAD=`hub-blob-staging-v1|<index>`，空明文也产出一帧；解密校验魔数/帧长/认证并支持明文大小与 SHA-256 校验）。
+  - `HubStagingClient.ets`：云端 `/api/hub/blobs/stage/<ticket>` 密文 PUT/GET 客户端（`@kit.NetworkKit` HTTP），携带 ticket 绑定头，校验 ticket 过期/方向/大小；HTTP 请求不携带端侧密钥。
+  - `HubBlobClient.ets`：手机端附件传输状态机：选文件/图库 → 复制到缓存 → 流式 SHA-256；小文件或暂存失败/禁用/超时回退 `blob_put_begin/chunk/end` 与 `blob_get_begin/chunk/ack`；跨网大文件（≥4 MiB）经 `blob_stage_request/offer/ack` 走 R2 端侧加密暂存：收到 `get` offer 下载密文→解密校验→写沙箱→回 `ack(stored)`；收到 `put` offer 读取登记明文→加密→上传密文→回 `ack(uploaded)`→等 Hub 最终 `ack(received)`；失败按 `hub_blob_staging_peer` 同口径回明确状态并清理 pending；附件缓存按 LRU/容量上限（256 MiB、最多 64 项）自动清理并回调通知 UI。
+  - `HubCachePure.ets`：附件缓存 LRU 淘汰/总大小/触摸纯逻辑。
+  - `HubMessagePure.ets`：Hub 消息投影纯逻辑（`confirm`/`meta.confirm`/`meta.confirmationId`/`meta.botId`、进度状态/阶段/终态判定；`interaction` 状态/类型标签、选项归一化（字符串或 `{id,label,risk}`）、自由文本/多选/过期判定）。
 - 修改 `net/DbFiles.ets`：新增沙箱本地文件能力（本地图片缩略/大图解码、本地保存到用户选择位置/相册、本地系统预览、本地视频 URI）；原有云端上传/下载路径不变。
 - 修改 `components/DbAttachmentCard.ets`：支持 `localPath/hubMode/stateText`，Hub 附件从沙箱本地路径生成缩略图并展示下载/缓存状态，不误走云端 `/files`。
-- 修改 `common/DbTypes.ets`：`DbMessage` 增加 `card/progress/meta/interaction/attachments/updatedAt/rev`；`DbChatLine` 增加进度卡、确认卡、卡片、附件本地状态字段。
+- 修改 `common/DbTypes.ets`：`DbMessage` 增加 `card/progress/meta/interaction/attachments/updatedAt/rev`；`DbInteraction` 补齐 `answeredBy/answeredAt/multiSelect/allowFreeText/options(字符串或{id,label,risk})/details`；`DbChatLine` 增加进度卡、确认卡、交互卡、卡片、附件本地状态字段。
+- 新增 `components/DbInteractionCard.ets`：交互卡专用组件，按 kind 展示「应用提问/权限请求」、状态（待回答/已回答/已拒绝/已过期/已取消）、prompt、details（工具/命令/路径/diff 摘要）、选项按钮（高风险红色；多选累计后提交）、自由文本输入与已有回答，点击回传答案。
 - 修改 `pages/Index.ets`：
   - Hub 模式附件：`＋` 入口选择文件/图片视频 → Hub 分块上传 → 发送携带 `file {id,name,size,contentType,url:'hub://attachment/<id>'}` 的消息；收到/历史加载到 `hub://attachment/<id>` 时自动经 `blob_get_*` 下载到应用沙箱并更新卡片状态；点击卡片可打开（图片查看器/视频/系统预览）与保存（用户选择位置/相册）；上传的本地缓存副本直接复用展示。
   - 任务/确认卡：聊天流渲染进度卡（标签、状态、阶段、说明、步骤、时间）与结果卡；确认卡展示动作/对象/发起人/处理人/过期状态，Hub 模式下点击批准/拒绝发送 `bot_confirm_response`（携带 `confirmId`、`botId`、`approved`、`resolvedBy`），提交后等待 `message_update` 状态更新再切到已确认/已拒绝/已过期；普通文本消息保持原渲染。
+  - 交互卡（Hub）：`kind=interaction` 消息渲染 `DbInteractionCard`，选项/自由文本答案经 `HubClient.sendInteractionResponse` 发送 `bot_task_input`（携带 `taskId/interactionId/answer/byId`），提交后等待 `message_update` 更新状态/答案；组件在 `hubConnected` 且 pending 未过期时可操作，否则只读展示。
+  - 附件缓存回收：下载/上传缓存登记到 `HubBlobClient` 的 LRU（256 MiB / 64 项上限），超限淘汰最久未用文件并删除沙箱文件，经 `onCacheEvicted` 清理 `Index` 的本地路径映射并把卡片回退为「缓存已清理，点击重新下载」；`cachedPath`/命中缓存会刷新使用时间。
   - 主题/历史分页：切换大厅/主题时重置并请求；历史按消息 `id` 合并、按 `seq` 排序；有更早消息时显示「加载更早消息」按 `before=最旧seq` 向前分页；断线重连后按 `afterSeq=最后已知seq` 增量补拉并循环到 `hasMore=false`；链路关闭时进行中的下载/上传失败并回显到卡片/错误区。
   - 保留云端模式：`云端 Room（兼容）` 的登录、`DbLink` chat/agent、云端附件、确认响应与历史逻辑未改。
 - 修改 `net/DbSocket.ets`：保持既有 `connect(url, headers?)` 支持 relay 鉴权 header。
@@ -54,28 +61,33 @@
 | 手机 → Hub | `history` `{type,room,topicId?,before?,afterSeq?,limit}` | 历史/增量补拉/向前分页 |
 | 手机 → Hub | `topic_list` / `topic_create` / `read` | 主题与已读帧（保持） |
 | 手机 → Hub | `bot_confirm_response` `{type,id,confirmId,botId?,approved,resolvedBy}` | 确认卡响应；Hub 投影确认卡时带 `meta.botId` 则回传 |
+| 手机 → Hub | `bot_task_input` `{type,taskId,interactionId,answer,byId,id}` | 交互卡回答（对齐 `app-session-protocol` 的 `bot_task_input`；Hub 侧需映射 `task.interaction.resolve`） |
 | 手机 → Hub | `blob_put_begin` `{v,blobId,size,chunkSize}` / `blob_put_chunk` `{v,blobId,index,data(base64)}` / `blob_put_end` `{v,blobId}` | 附件分块上传（blobId=64 位小写 sha256，chunk=256 KiB） |
 | 手机 → Hub | `blob_get_begin` `{v,attachmentId}` | 按附件 ID 请求下载（Hub 侧同时兼容 `blobId/attachmentId`） |
 | 手机 → Hub | `blob_get_ack` `{v,blobId,receivedBytes,ok}` | 下载完成/失败确认 |
 | 手机 → Hub | `blob_stage_request` `{v,reqId,hubId,direction,attachmentId?,sha256?,size?,name?,mime?}` | 大文件（≥4 MiB）跨网暂存协商请求 |
-| 手机 → Hub | `blob_stage_ack` `{v,reqId,direction,ok:false,state:'disabled',error:'staging_unsupported',message}` | 收到 `blob_stage_offer` 时明确拒绝（不伪实现 R2 端侧加密） |
+| 手机 → Hub | `blob_stage_ack` `{v,reqId,direction,ok,state,attachmentId?,error?,message?,attachment?}` | 暂存处理结果：`get` 下载解密落沙箱回 `stored`；`put` 加密上传后回 `uploaded`（附 `sha256/size/name/mime`）；失败/过期/超限/绑定不一致按状态明确回 `failed/expired/too_large/disabled/failed` |
 | Hub → 手机 | `message` / `message_update`（`HubMessage.toJson()` 或扁平字段） | 消息广播/更新（含进度卡 `kind:bot + progress`、确认卡 `kind:confirm + meta.confirm/meta.confirmationId`、结果卡 `card`、文件 `file`） |
 | Hub → 手机 | `message_ack` `{id,seq,reqId,message?}` | 发送确认 |
 | Hub → 手机 | `history` `{messages,latestSeq,hasMore\|historyHasMore,topicId?}` | 历史页 |
 | Hub → 手机 | `topic_list` / `topics_updated` / `topic_*` | 主题名册/单条更新 |
 | Hub → 手机 | `blob_put_ack` `{blobId,ok,attachmentId?,name?,mime?,size?,error?}` | 上传完成/失败 |
 | Hub → 手机 | `blob_get_chunk` `{blobId,index,data(base64),last}` / `blob_abort` `{blobId,reason}` | 下载分块流与中止 |
-| Hub → 手机 | `blob_stage_offer` / `blob_stage_ack` | R2 暂存通知/协商结果（手机端仅识别、明确拒绝并回退分块） |
+| Hub → 手机 | `blob_stage_offer` `{reqId,hubId,direction,attachmentId,sha256,size,cipherSize,ticket,key,stagingEndpoint,name?,mime?}` | R2 暂存通知：`get` 下载密文用 `key` 解密，`put` 用 `key` 加密本地明文上传；密钥只来自该 HubLink 加密帧 |
+| Hub → 手机 | `blob_stage_ack` | 最终暂存结果：`put` 上传后 Hub 回 `received` 才视为成功；失败则回退 HubLink 分块 |
 
 ## 3. 附件常量与降级边界
 
 - 对齐 `core/chat_core/lib/src/hub_protocol.dart`：`kHubBlobChunkSize = 256 KiB`、`kHubBlobMaxChunkBytes = 256 KiB`。
 - 对齐 `core/hub_core/lib/src/attachment/hub_blob_staging_frames.dart`：R2 暂存阈值 `4 MiB`、暂存上限 `90 MiB`；手机端上传/下载本地上限同为 `90 MiB`（超限直接明确报错，不分块空转）。
-- 手机端**未实现 R2 端侧 AES-GCM 分块容器加解密**：大文件（≥4 MiB）会向 Hub 发起一次 `blob_stage_request` 协商：
-  - Hub 回 `skipped` / `disabled` / `failed` / 超时：提示原因并**回退 HubLink 分块**（`blob_put_*` / `blob_get_*`）。
-  - Hub 回 `blob_stage_offer`：手机回 `blob_stage_ack(ok:false,state:'disabled',error:'staging_unsupported')`，提示「手机端暂未接入 R2 端侧加密」，然后回退 HubLink 分块；不伪造 ticket 上传/解密结果。
-  - Hub 回 `too_large`：明确报错终止。
-- 手机端会拒绝 Hub 主动推送的 `blob_stage_offer` 并回 `blob_stage_ack`，避免 Hub 侧 ticket 悬挂（TTL 兜底）。
+- 手机端已实现与 `HubBlobStagingCrypto` 兼容的 **R2 端侧 AES-256-GCM 分块容器（HUBBLOB1）**：
+  - 容器：`HUBBLOB1` 魔数 + 帧序列；帧 `[4B 大端帧长][12B 随机 nonce][密文][16B MAC]`，帧长=12+密文+16；AAD=`hub-blob-staging-v1|<index>`；默认 256 KiB 分块，空明文也产出一帧；密钥 32 字节随机生成或来自 HubLink offer 帧。
+  - 仅跨网（`relay`）且 ≥4 MiB 才主动发起 `blob_stage_request`（LAN 继续直接用链路分块）；90 MiB 以上直接报错终止。
+  - `upload`：Hub 回 `blob_stage_offer(put)` → 手机读取本地明文 → 加密成 `HUBBLOB1` 密文 → 凭 ticket PUT 到 `stagingEndpoint`/ticket URL → 回 `ack(uploaded)` → 等 Hub 回 `ack(received)`（带附件 ID）才算成功；任一步失败/过期/禁用/超时则回 `ack` 明确状态并**回退 `blob_put_*` 分块**。
+  - `download`：Hub 回 `blob_stage_offer(get)` → 手机 GET 密文 → 解密并校验 SHA-256/大小 → 写入沙箱缓存 → 回 `ack(stored)`；失败/禁用/超时**回退 `blob_get_*` 分块**；`too_large` 明确报错终止。
+  - Hub 主动推送的 `get` offer 在已设置缓存目录时也会解密落缓存并回 `ack(stored)`；无对应待上传登记的 `put` offer 回 `ack(not_found)`，避免 Hub 侧 ticket 悬挂（TTL 兜底）。
+  - 端侧密钥只出现在 HubLink 会话加密的 `blob_stage_offer` 帧中，绝不写入云端 HTTP 请求/日志；云端只接触 `HUBBLOB1` 密文。
+- 附件缓存：默认上限 256 MiB / 64 项；下载、上传结果与暂存下载都会登记 LRU，超限淘汰最久未用文件并删除沙箱文件、通知 UI 清除本地映射；重构后 `cachedPath/downloadAttachment` 命中会刷新使用时间。
 - Hub 附件仓 `blob_put` 协议帧本身不携带文件名/MIME；手机端发送消息时在 `file.name/contentType` 保留原始文件名/MIME（不使用 Hub `blob_put_ack` 返回的摘要式默认名覆盖）。
 
 ## 4. 需要 Hub / worker / server 侧补齐/保持的契约
@@ -85,28 +97,30 @@
    - `history` → `chat.history.list`（支持 `before/afterSeq/limit`，回显 `topicId`；`messages` 使用 `HubMessage.toJson()`，含 `seq/from/file/card/progress/meta/confirm`）。
    - `topic_list/topic_create/read` → 对应 `HubRoom` 命令并回帧/广播。
    - `bot_confirm_response` → 映射到 `HubTaskEngine.resolveConfirmation`（按 `botId + confirmId`；若帧只带 `confirmId` 需 Hub 侧反查 `confirmations` 表），并广播 `message_update` 让客户端看到 `meta.confirm.status` 变更。
+   - `bot_task_input` → 当前 `HubClientFrameDispatcher` 尚未处理该帧；需映射到 `HubTaskEngine.resolveInteraction`（`taskId/interactionId/answer`，`resolvedBy` 强制取握手 peerId），并广播交互卡 `message_update`（与云 Room 的 `bot_task_input` 幂等/先答者生效语义一致）。
 2. **客户端链路广播**：`HubLinkManager` 需向所有 ready 客户端广播 `message/message_update/topic_*/` 确认状态；`HubMessage.toJson()` 的 `progress`（`prog_<taskId>` / run 进度）与确认卡（`cf_<botId>_<confirmId>`，`meta.confirm/meta.confirmationId/meta.botId`）是手机端展示依据。
-3. **附件路由与元数据**：`blob_put_*` / `blob_get_*` 已在 `HubBlobTransferService` 实现，需确保 Hub daemon 将这些帧路由到该服务并回发到发起 peer；`blob_stage_request` 默认可回 `disabled/skipped/too_large`，或回 `offer`（手机端会明确拒绝并回 `ack`）。`HubRoomTaskProjector` 在任务产物/附件投影中若引用附件，应写入与上传消息一致的 `file` 字段（`name/contentType/size/url`）。
+3. **附件路由与元数据**：`blob_put_*` / `blob_get_*` 已在 `HubBlobTransferService` 实现，需确保 Hub daemon 将这些帧路由到该服务并回发到发起 peer；`blob_stage_request` 由 `HubBlobStagingCoordinator` 处理并回 `offer/ack`（手机端已实现 get/put 端侧加密暂存，失败/禁用/非 relay 自动回退分块）。`HubRoomTaskProjector` 在任务产物/附件投影中若引用附件，应写入与上传消息一致的 `file` 字段（`name/contentType/size/url`）。
 4. **握手 purpose / relay 鉴权**：Hub 入站当前固定 `purpose: 'lan'`；relay 仍依赖 `Authorization: Bearer ...` 或 `x-terminal-id + x-terminal-token` 且 Hub daemon 已 attach 同一 `hubId`。
 5. **pairing 自动化**：手机端展示本机 `deviceId` / Ed25519 公钥 / `keyId` 供 Hub 侧配对；自动写 pin 不在本次范围。
 
 ## 5. 验证结果
 
-- `devecocli check arkts`（改动及新增 `.ets`，含测试）：**No errors found in 11 file(s)**（warnings 主要为 `cryptoFramework`/文件 API「may throw exceptions」提示及既有网络权限提示）。
-- `devecocli build --product default --modules entry@default --build-mode debug`：**BUILD SUCCESSFUL**（exitCode=0，HAP 已签名）。
-  - 构建告警：`createSign` 等系统能力提示；未做明文降级。
+- `devecocli check arkts`（改动及新增 `.ets`，含测试）：**No errors found in 15 file(s)**（warnings 主要为 `cryptoFramework`/文件 API「may throw exceptions」提示及既有网络权限提示）。
+- `devecocli build --product default --modules entry@default --build-mode debug`：**BUILD SUCCESSFUL**（exitCode=0，HAP 已重新打包并签名）。
+  - 构建告警：`createSign`/文件 API 等系统能力提示；未做明文降级。
 - 纯逻辑测试：
-  - 既有 `entry/src/test/HubProtocol.test.ets`；
-  - 新增 `entry/src/test/HubAttachmentAndCards.test.ets`（附件常量对齐、`hub://attachment/<id>` 解析、帧形状、stage 帧、分块切片边界、确认卡/进度卡投影纯函数），已挂入 `entry/src/test/List.test.ets`；已通过 `devecocli check arkts`。
-  - 当前环境无连接设备/模拟器（`devecocli device list` 返回 `No active devices`），devecocli 也无单测执行子命令，因此 Hypium 用例未在本机执行；需在 DevEco 或真机/模拟器运行。
-- 端到端：未连接真实 Hub/worker，附件上传/下载与确认卡状态更新依赖第 4 节 Hub 侧分派/广播契约。
+  - 既有 `entry/src/test/HubProtocol.test.ets`、`entry/src/test/HubAttachmentAndCards.test.ets`；
+  - 新增 `entry/src/test/HubStagingAndCache.test.ets`（`HUBBLOB1` 魔数/帧头/`cipherSizeFor`/AAD、帧编码与多帧容器解析、坏魔数/截断/空容器错误、暂存 URL 解析、错误→状态映射、`blob_stage_ack` 附件字段、缓存 LRU/条目上限/触摸纯函数、交互卡投影/选项归一化/状态与过期判定），已挂入 `entry/src/test/List.test.ets`；已通过 `devecocli check arkts`。
+  - 当前环境无连接设备/模拟器（`devecocli device list` 返回 `No active devices`），devecocli 也无单测执行子命令，因此 Hypium 用例未在本机执行；需在 DevEco 或真机/模拟器运行（实际 AES-GCM 加解密需在设备 `cryptoFramework` 上验证）。
+- 端到端：未连接真实 Hub/worker，附件暂存上传/下载、交互回答与确认卡状态更新依赖第 4 节 Hub 侧分派/广播契约。
 
 ## 6. 遗留问题
 
-- 手机端未实现 R2 端侧 AES-GCM 分块容器加解密，也未接入云端 `/api/hub/blobs/stage` ticket 上传/下载；大文件跨网目前依赖 HubLink 分块（若 Hub 已启用 R2，手机端会发起协商并拒绝 offer 后回退，可能触发 Hub 侧一次暂存准备，后续可改为按 Hub 能力协商后再请求，避免无效暂存）。
-- 任务交互卡（`interaction`）仅随 `DbMessage` 解析保留字段，尚未做专门交互 UI；任务进度卡展示 `progress.steps/events` 的摘要与步骤，完整事件时间线/产物附件列表可继续完善。
-- 附件自动下载会在消息到达时触发所有 `hub://attachment/<id>` 的沙箱缓存下载，未做 LRU/容量回收；缓存目录由系统清理兜底。
+- Asset/Keystore：已接入 `@kit.AssetStoreKit` 真实 API；旧 preferences 数据保留用于兼容/回退读取（未强制删除），迁移标记 `hubIdentityAssetMigrated=1` 防止重复迁移；Asset 服务异常时显式回退 preferences（`HubKeyStore.availability()` 可诊断），需在目标机型验证 Asset 可用性；`hubPublicKey` 等公开 pin 配置仍在 preferences。
+- Hub 侧 `HubClientFrameDispatcher` 尚未处理手机端发来的 `bot_task_input`，需按第 4 节补齐到 `task.interaction.resolve` 并广播 `message_update`；在此之前交互卡回答会被 Hub 忽略（仅回显提交状态）。
+- 暂存上传/下载目前将明文/密文整体读入内存（上限 90 MiB），超大文件内存占用较高；后续可改为按 `HUBBLOB1` 帧流式加解密与分块 HTTP 上传/下载。暂存 HTTP 失败回退分块可能触发 Hub 侧一次 ticket 清理（TTL 兜底）。
+- 交互卡多选当前以逗号拼接所选 option id 作为 `answer` 提交；若 worker 适配器要求其它格式需与 Hub/worker 对齐。
+- 附件缓存淘汰只在本次进程内维护 LRU 元数据，重启后旧 `hub_dl_*`/`hub_up_*` 文件不自动纳入统计；缓存目录仍由系统清理兜底。
 - 历史补拉/分页为尽力而为：依赖 Hub 回显 `topicId` 与 `afterSeq/before` 语义，且以当前活跃主题为粒度记录 `latestSeq`；切换主题会重置补拉游标。
-- 确认卡提交后等待 Hub `message_update` 的状态更新，无本地超时回滚；断线时需重新连接/重新拉取历史获取最终状态。
-- 本机设备密钥种子保存在 preferences（明文，受应用沙箱保护），未接入 HarmonyOS Asset/Keystore 加密仓。
+- 确认卡/交互卡提交后等待 Hub `message_update` 的状态更新，无本地超时回滚；断线时需重新连接/重新拉取历史获取最终状态。
 - 构建时出现 `createSign` 等系统能力告警，需在目标机型验证 Ed25519 实际可用性。

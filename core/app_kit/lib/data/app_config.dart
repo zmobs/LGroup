@@ -138,14 +138,57 @@ class AppConfig {
   }
 
   /// 主终端 Hub 特性开关（`hub.enabled`）：开启后主终端 Hub 是唯一权威，
-  /// 不再回退云端 Room。缺省关闭；P0 只落配置开关，不改变现有聊天链路。
+  /// 不再回退云端 Room。**缺省开启**（未显式写入或配置不可读时按开启处理）；
+  /// 显式写入 `false` 保留为兼容回退旧云端 Room 模式的开关。
   Future<bool> readHubEnabled() async {
     final config = await _readConfigMap();
-    final hub = config['hub'];
-    if (hub is! Map) {
-      return false;
+    if (lastReadFailed) {
+      AppLogger.instance.warn(
+        'Hub',
+        '读取 hub.enabled 失败，按默认开启 Hub 模式处理',
+        error: _lastReadError,
+      );
+      return true;
     }
-    return hub['enabled'] == true;
+    final hub = config['hub'];
+    if (hub == null) {
+      return true;
+    }
+    if (hub is! Map) {
+      AppLogger.instance.warn('Hub', '配置项 hub 类型异常，按默认开启 Hub 模式处理');
+      return true;
+    }
+    final enabled = hub['enabled'];
+    if (enabled == null) {
+      return true;
+    }
+    if (enabled is! bool) {
+      AppLogger.instance.warn('Hub', '配置项 hub.enabled 类型异常，按默认开启 Hub 模式处理');
+      return true;
+    }
+    return enabled;
+  }
+
+  /// 首次启动迁移：旧配置没有显式写 `hub.enabled` 时写入 `true`，
+  /// 保留 `hub` 下其他字段；已有显式值（包括 `false`）原样保留。
+  /// 返回是否真的写了盘；配置损坏时抛出 [AppConfigException] 由调用方记日志。
+  Future<bool> ensureHubEnabledMigrated() {
+    return _enqueueWrite(() async {
+      final config = await _readConfigMap(strict: true);
+      final raw = config['hub'];
+      if (raw is Map) {
+        final hub = Map<String, dynamic>.from(raw);
+        if (hub['enabled'] is bool) {
+          return false;
+        }
+        hub['enabled'] = true;
+        config['hub'] = hub;
+      } else {
+        config['hub'] = <String, dynamic>{'enabled': true};
+      }
+      await _writeConfigMap(config);
+      return true;
+    });
   }
 
   /// 写入 `hub.enabled`，保留 `hub` 下其他字段。
