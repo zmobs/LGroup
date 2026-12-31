@@ -44,6 +44,7 @@ class HubLinkSession {
     required HubTrustedPeer peer,
     HubLinkTransport transport = HubLinkTransport.lan,
     String purpose = 'lan',
+    int epoch = 1,
     DateTime Function()? clock,
     Duration clockSkew = const Duration(minutes: 5),
     Random? random,
@@ -66,6 +67,7 @@ class HubLinkSession {
         peerPublicKey: peer.publicKey,
         peerKeyId: peer.keyId,
         purpose: purpose,
+        epoch: epoch,
         clock: clock,
         clockSkew: clockSkew,
         random: random,
@@ -82,6 +84,7 @@ class HubLinkSession {
     required HubTrustedPeer? Function(String peerId) peerLookup,
     HubLinkTransport transport = HubLinkTransport.lan,
     String purpose = 'lan',
+    int epoch = 1,
     DateTime Function()? clock,
     Duration clockSkew = const Duration(minutes: 5),
     Random? random,
@@ -96,6 +99,7 @@ class HubLinkSession {
         hubPublicKey: identity.signingPublicKeyBase64,
         peerLookup: peerLookup,
         purpose: purpose,
+        epoch: epoch,
         clock: clock,
         clockSkew: clockSkew,
         random: random,
@@ -113,6 +117,7 @@ class HubLinkSession {
     HubLinkTransport transport = HubLinkTransport.lan,
     String purpose = 'lan',
     Map<String, dynamic> profile = const <String, dynamic>{},
+    int? lastSeenEpoch,
     DateTime Function()? clock,
     Duration clockSkew = const Duration(minutes: 5),
     Random? random,
@@ -129,6 +134,7 @@ class HubLinkSession {
         peerPublicKey: identity.signingPublicKeyBase64,
         purpose: purpose,
         profile: profile,
+        lastSeenEpoch: lastSeenEpoch,
         clock: clock,
         clockSkew: clockSkew,
         random: random,
@@ -172,6 +178,9 @@ class HubLinkSession {
 
   /// 握手上报的对端设备档案（Hub 侧来自 peer hello）。
   Map<String, dynamic> get peerProfile => _handshake.remoteProfile;
+
+  /// 对端 Hub 的 epoch（Peer 侧握手后可用）。
+  int? get remoteEpoch => _handshake.remoteEpoch;
 
   HubSessionCipher? get sessionCipher => _handshake.sessionCipher;
 

@@ -35,6 +35,21 @@ import { HubKeyStore, HubIdentityRecord } from './HubKeyStore';
 import { HubWs } from './HubWs';
 
 const HUB_LINK_PURPOSE: string = 'lan';
+const HUB_PENDING_CALL_TTL_MS: number = 20000;
+
+class HubPendingCall {
+  reqId: string;
+  kind: string;
+  targetId: string;
+  submittedAt: number;
+
+  constructor(reqId: string, kind: string, targetId: string, submittedAt: number) {
+    this.reqId = reqId;
+    this.kind = kind;
+    this.targetId = targetId;
+    this.submittedAt = submittedAt;
+  }
+}
 
 class RelayEnvelopeState {
   hubId: string;
@@ -119,6 +134,7 @@ export class HubClient {
   private delayResolver: (() => void) | null = null;
   private lastError: string = '';
   private keyStore: HubKeyStore | null = null;
+  private pendingCalls: Map<string, HubPendingCall> = new Map<string, HubPendingCall>();
 
   constructor() {
     this.blob = new HubBlobClient(
@@ -267,6 +283,7 @@ export class HubClient {
 
   stop(): void {
     this.stopped = true;
+    this.pendingCalls.clear();
     this.blob.onDisconnected('连接已停止');
     if (this.reconnectTimer !== -1) {
       clearTimeout(this.reconnectTimer);
@@ -417,10 +434,15 @@ export class HubClient {
     if (botId.length > 0) {
       frame['botId'] = botId;
     }
-    if (reqId.trim().length > 0) {
-      frame['reqId'] = reqId.trim();
+    const trimmedReqId = reqId.trim();
+    if (trimmedReqId.length > 0) {
+      frame['reqId'] = trimmedReqId;
     }
-    return this.send(frame);
+    const sent = this.send(frame);
+    if (sent && trimmedReqId.length > 0) {
+      this.rememberPendingCall(trimmedReqId, 'confirm', confirmId.trim());
+    }
+    return sent;
   }
 
   sendInteractionResponse(
@@ -440,10 +462,89 @@ export class HubClient {
       'byId': this.config.deviceId,
       'id': interactionId.trim()
     };
-    if (reqId.trim().length > 0) {
-      frame['reqId'] = reqId.trim();
+    const trimmedReqId = reqId.trim();
+    if (trimmedReqId.length > 0) {
+      frame['reqId'] = trimmedReqId;
     }
-    return this.send(frame);
+    const sent = this.send(frame);
+    if (sent && trimmedReqId.length > 0) {
+      this.rememberPendingCall(trimmedReqId, 'interaction', interactionId.trim());
+    }
+    return sent;
+  }
+
+  private rememberPendingCall(reqId: string, kind: string, targetId: string): void {
+    this.prunePendingCalls();
+    this.pendingCalls.set(reqId, new HubPendingCall(reqId, kind, targetId, Date.now()));
+  }
+
+  private prunePendingCalls(): void {
+    const now = Date.now();
+    const expired: string[] = [];
+    this.pendingCalls.forEach((pending: HubPendingCall, key: string) => {
+      if (now - pending.submittedAt > HUB_PENDING_CALL_TTL_MS) {
+        expired.push(key);
+      }
+    });
+    for (let i = 0; i < expired.length; i++) {
+      this.pendingCalls.delete(expired[i]);
+    }
+  }
+
+  private clearPendingCallByReqId(reqId: string): void {
+    if (reqId.length > 0) {
+      this.pendingCalls.delete(reqId);
+    }
+  }
+
+  private clearPendingCallByTarget(kind: string, targetId: string): void {
+    if (targetId.length === 0) {
+      return;
+    }
+    const matched: string[] = [];
+    this.pendingCalls.forEach((pending: HubPendingCall, key: string) => {
+      if (pending.kind === kind && pending.targetId === targetId) {
+        matched.push(key);
+      }
+    });
+    for (let i = 0; i < matched.length; i++) {
+      this.pendingCalls.delete(matched[i]);
+    }
+  }
+
+  private latestPendingReqId(): string {
+    this.prunePendingCalls();
+    let latestReqId = '';
+    let latestAt = -1;
+    this.pendingCalls.forEach((pending: HubPendingCall, key: string) => {
+      if (pending.submittedAt > latestAt) {
+        latestAt = pending.submittedAt;
+        latestReqId = key;
+      }
+    });
+    return latestReqId;
+  }
+
+  private clearPendingCallFromMessage(message: DbMessage): void {
+    const meta = message.meta;
+    const confirm = message.confirm !== undefined
+      ? message.confirm
+      : (meta !== undefined ? meta.confirm : undefined);
+    if (confirm === undefined) {
+      return;
+    }
+    const status = (confirm.status ?? '').trim().toLowerCase();
+    if (status === 'pending' || status.length === 0) {
+      return;
+    }
+    let confirmId = (meta !== undefined ? (meta.confirmationId ?? '') : '').trim();
+    if (confirmId.length === 0) {
+      confirmId = (confirm.confirmationId ?? '').trim();
+    }
+    if (confirmId.length === 0) {
+      confirmId = (message.id ?? '').trim();
+    }
+    this.clearPendingCallByTarget('confirm', confirmId);
   }
 
   send(frame: Record<string, Object>): boolean {
@@ -485,6 +586,7 @@ export class HubClient {
       this.session = null;
       this.socket = null;
       this.blob.onDisconnected('链路已断开');
+      this.pendingCalls.clear();
       this.stateValue = 'closed';
       this.emitStatus('closed', lostTransport, '链路已断开');
       this.reconnectAttempt += 1;
@@ -730,7 +832,20 @@ export class HubClient {
       const code = frame.code ?? 'bad_frame';
       const errorMessage = typeof frame.message === 'string' ? frame.message : '';
       const fatal = frame.fatal === true;
-      const reqId = frame.reqId ?? '';
+      let reqId = (frame.reqId ?? '').trim();
+      if (reqId.length > 0) {
+        this.clearPendingCallByReqId(reqId);
+      } else if (!fatal) {
+        const normalized = code.trim().toLowerCase();
+        const requestScoped = normalized === 'not_found' || normalized === 'invalid_args' ||
+          normalized === 'bad_frame';
+        if (requestScoped) {
+          reqId = this.latestPendingReqId();
+          if (reqId.length > 0) {
+            this.clearPendingCallByReqId(reqId);
+          }
+        }
+      }
       this.onHubError(code, errorMessage, fatal, reqId);
       return;
     }
@@ -749,19 +864,23 @@ export class HubClient {
       const answer = (frame.answer ?? '').trim().length > 0
         ? (frame.answer ?? '')
         : (interaction !== undefined ? (interaction.answer ?? '') : '');
+      const resolvedReqId = (frame.reqId ?? '').trim();
+      this.clearPendingCallByReqId(resolvedReqId);
+      this.clearPendingCallByTarget('interaction', interactionId);
       this.onInteractionResolved(
         (frame.taskId ?? '').trim(),
         interactionId,
         status,
         answer,
         interaction,
-        (frame.reqId ?? '').trim()
+        resolvedReqId
       );
       return;
     }
     if (type === 'message' || type === 'message_update') {
       const message = this.messageFromFrame(frame);
       if (message !== null) {
+        this.clearPendingCallFromMessage(message);
         this.onMessage(message);
       }
       return;

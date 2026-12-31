@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as crypto;
@@ -307,14 +308,14 @@ class _AttachmentFile {
 
 class _EncryptedAttachment {
   const _EncryptedAttachment({
-    required this.changes,
     required this.manifest,
     required this.chunks,
+    required this.chunkSize,
   });
 
-  final List<_PendingChange> changes;
   final Map<String, dynamic> manifest;
   final int chunks;
+  final int chunkSize;
 }
 
 class _StagedAttachment {
@@ -324,6 +325,8 @@ class _StagedAttachment {
     required this.size,
     required this.mime,
     required this.name,
+    required this.chunks,
+    required this.chunkSize,
   });
 
   final String sha;
@@ -331,6 +334,8 @@ class _StagedAttachment {
   final int size;
   final String mime;
   final String name;
+  final int chunks;
+  final int chunkSize;
 }
 
 class _DigestAccumulator implements Sink<crypto.Digest> {
@@ -348,6 +353,7 @@ class _DigestAccumulator implements Sink<crypto.Digest> {
 }
 
 final RegExp _attachmentDigestPattern = RegExp(r'^[0-9a-f]{64}$');
+final Random _restoreAttachmentRandom = Random.secure();
 const Set<String> _attachmentEntities = <String>{
   'attachment_manifest',
   'attachment_chunk',
@@ -836,51 +842,35 @@ class HubBackupService {
       };
     }
     final manifest = <String, dynamic>{...previous};
-    final changes = <_PendingChange>[];
     final errors = <String>[];
     var failed = 0;
     var newCount = 0;
     var chunkTotal = 0;
     for (final candidate in candidates) {
       try {
-        final encrypted = await _encryptAttachmentFile(store, candidate);
-        changes.addAll(encrypted.changes);
+        final encrypted = await _encryptAttachmentFile(
+          store,
+          candidate,
+          manifest,
+          now,
+        );
         manifest[candidate.sha] = encrypted.manifest;
         newCount++;
         chunkTotal += encrypted.chunks;
       } on HubBackupException catch (error) {
+        await _deleteAttachmentOutboxRows(candidate.sha);
         failed++;
         errors.add('${candidate.sha}: ${error.message}');
         logger?.warn('HubBackup', '附件备份跳过 ${candidate.sha}：${error.message}');
       } on Object catch (error) {
+        await _deleteAttachmentOutboxRows(candidate.sha);
         failed++;
         errors.add('${candidate.sha}: $error');
         logger?.warn('HubBackup', '附件备份跳过 ${candidate.sha}：$error');
       }
     }
-    if (changes.isNotEmpty) {
+    if (newCount > 0) {
       db.transaction(() {
-        for (final change in changes) {
-          db.raw.execute(
-            'INSERT INTO backup_outbox '
-            '(entity, entity_id, op, rev, payload_json, created_at, attempts, '
-            'next_attempt_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)',
-            <Object?>[
-              change.entity,
-              change.entityId,
-              change.op,
-              change.rev ?? 0,
-              jsonEncode(<String, dynamic>{
-                'v': 1,
-                'alg': 'aes-256-gcm',
-                'ciphertext': change.ciphertext,
-              }),
-              now,
-              now,
-            ],
-          );
-        }
-        _writeState('attachment.manifest', jsonEncode(manifest));
         _writeState('attachment.lastSnapshotAt', '$now');
         _writeState('attachment.pending', '${_attachmentPendingCount()}');
       });
@@ -927,18 +917,108 @@ class HubBackupService {
     return result;
   }
 
-  Future<_EncryptedAttachment> _encryptAttachmentFile(
-    HubAttachmentStore store,
-    _AttachmentFile candidate,
-  ) async {
+  Future<int> _verifyAttachmentFile(_AttachmentFile candidate) async {
     final sha = candidate.sha;
     final file = candidate.file;
     final length = await file.length();
     final chunkSize = attachmentChunkSize;
-    final chunks = length == 0 ? 1 : (length + chunkSize - 1) ~/ chunkSize;
     final digestSink = _DigestAccumulator();
     final digestInput = crypto.sha256.startChunkedConversion(digestSink);
-    final changes = <_PendingChange>[];
+    final handle = await file.open(mode: FileMode.read);
+    var total = 0;
+    try {
+      while (total < length) {
+        final remaining = length - total;
+        final toRead = remaining < chunkSize ? remaining : chunkSize;
+        final data = await handle.read(toRead);
+        if (data.length != toRead) {
+          throw HubBackupException('attachment_corrupt', '附件读取不完整：$sha');
+        }
+        total += data.length;
+        digestInput.add(data);
+      }
+      if (length == 0) {
+        digestInput.add(const <int>[]);
+      }
+    } finally {
+      await handle.close();
+    }
+    digestInput.close();
+    final actual = digestSink.digest?.toString() ?? '';
+    if (total != length || actual != sha) {
+      throw HubBackupException(
+        'attachment_corrupt',
+        '附件内容与 sha256 文件名不一致：$sha',
+      );
+    }
+    return length;
+  }
+
+  Future<void> _deleteAttachmentOutboxRows(String sha) async {
+    db.transaction(() {
+      db.raw.execute(
+        "DELETE FROM backup_outbox WHERE entity = 'attachment_chunk' "
+        'AND entity_id LIKE ?',
+        <Object?>['$sha:%'],
+      );
+      db.raw.execute(
+        "DELETE FROM backup_outbox WHERE entity = 'attachment_manifest' "
+        'AND entity_id = ?',
+        <Object?>[sha],
+      );
+    });
+  }
+
+  void _insertOutboxChange(_PendingChange change, int now) {
+    db.raw.execute(
+      'INSERT INTO backup_outbox '
+      '(entity, entity_id, op, rev, payload_json, created_at, attempts, '
+      'next_attempt_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)',
+      <Object?>[
+        change.entity,
+        change.entityId,
+        change.op,
+        change.rev ?? 0,
+        jsonEncode(<String, dynamic>{
+          'v': 1,
+          'alg': 'aes-256-gcm',
+          'ciphertext': change.ciphertext,
+        }),
+        now,
+        now,
+      ],
+    );
+  }
+
+  void _flushAttachmentOutboxBuffer(List<_PendingChange> buffered, int now) {
+    if (buffered.isEmpty) {
+      return;
+    }
+    db.transaction(() {
+      for (final change in buffered) {
+        _insertOutboxChange(change, now);
+      }
+    });
+    buffered.clear();
+  }
+
+  /// 流式分块加密单个附件：先分块校验摘要（损坏不产生出站行），再按块读取
+  /// 加密并小批量写入 outbox，避免把整文件密文/明文保留在内存。
+  Future<_EncryptedAttachment> _encryptAttachmentFile(
+    HubAttachmentStore store,
+    _AttachmentFile candidate,
+    Map<String, dynamic> existingManifest,
+    int now,
+  ) async {
+    final sha = candidate.sha;
+    final file = candidate.file;
+    final chunkSize = attachmentChunkSize;
+    final length = await _verifyAttachmentFile(candidate);
+    final chunks = length == 0 ? 1 : (length + chunkSize - 1) ~/ chunkSize;
+    await _deleteAttachmentOutboxRows(sha);
+    final buffered = <_PendingChange>[];
+    final digestSink = _DigestAccumulator();
+    final digestInput = crypto.sha256.startChunkedConversion(digestSink);
     final handle = await file.open(mode: FileMode.read);
     var total = 0;
     try {
@@ -962,7 +1042,7 @@ class HubBackupService {
             rev: index,
           ),
         );
-        changes.add(
+        buffered.add(
           _PendingChange(
             entity: 'attachment_chunk',
             entityId: '$sha:$index',
@@ -971,64 +1051,80 @@ class HubBackupService {
             ciphertext: base64Encode(cipher),
           ),
         );
+        if (buffered.length >= 4) {
+          _flushAttachmentOutboxBuffer(buffered, now);
+        }
       }
-    } finally {
-      await handle.close();
-    }
-    digestInput.close();
-    final actual = digestSink.digest?.toString() ?? '';
-    if (total != length || actual != sha) {
-      throw HubBackupException(
-        'attachment_corrupt',
-        '附件内容与 sha256 文件名不一致：$sha',
+      digestInput.close();
+      final actual = digestSink.digest?.toString() ?? '';
+      if (total != length || actual != sha) {
+        throw HubBackupException(
+          'attachment_corrupt',
+          '附件内容与 sha256 文件名不一致：$sha',
+        );
+      }
+      final rows = store.db.raw.select(
+        'SELECT mime, name FROM attachments WHERE sha256 = ?',
+        <Object?>[sha],
       );
-    }
-    final rows = store.db.raw.select(
-      'SELECT mime, name FROM attachments WHERE sha256 = ?',
-      <Object?>[sha],
-    );
-    final mime = rows.isEmpty ? '' : '${rows.first['mime'] ?? ''}';
-    final name = rows.isEmpty ? '' : '${rows.first['name'] ?? ''}';
-    final manifestCipher = await HubBackupCrypto.encryptItem(
-      plaintext: utf8.encode(
-        jsonEncode(<String, dynamic>{
-          'v': 1,
-          'alg': 'aes-256-gcm',
-          'sha256': sha,
-          'size': length,
-          'chunks': chunks,
-          'chunkSize': chunkSize,
-          'mime': mime,
-          'name': name,
-        }),
-      ),
-      key: _attachmentKey,
-      aad: HubBackupCrypto.attachmentAadFor(
-        sha256: sha,
-        kind: 'manifest',
-        rev: 1,
-      ),
-    );
-    changes.add(
-      _PendingChange(
-        entity: 'attachment_manifest',
-        entityId: sha,
-        op: 'upsert',
-        rev: 1,
-        ciphertext: base64Encode(manifestCipher),
-      ),
-    );
-    return _EncryptedAttachment(
-      changes: changes,
-      manifest: <String, dynamic>{
+      final mime = rows.isEmpty ? '' : '${rows.first['mime'] ?? ''}';
+      final name = rows.isEmpty ? '' : '${rows.first['name'] ?? ''}';
+      final manifestCipher = await HubBackupCrypto.encryptItem(
+        plaintext: utf8.encode(
+          jsonEncode(<String, dynamic>{
+            'v': 1,
+            'alg': 'aes-256-gcm',
+            'sha256': sha,
+            'size': length,
+            'chunks': chunks,
+            'chunkSize': chunkSize,
+            'mime': mime,
+            'name': name,
+          }),
+        ),
+        key: _attachmentKey,
+        aad: HubBackupCrypto.attachmentAadFor(
+          sha256: sha,
+          kind: 'manifest',
+          rev: 1,
+        ),
+      );
+      final manifestEntry = <String, dynamic>{
         'size': length,
         'chunks': chunks,
         'chunkSize': chunkSize,
         'mime': mime,
         'name': name,
-      },
-      chunks: chunks,
-    );
+      };
+      buffered.add(
+        _PendingChange(
+          entity: 'attachment_manifest',
+          entityId: sha,
+          op: 'upsert',
+          rev: 1,
+          ciphertext: base64Encode(manifestCipher),
+        ),
+      );
+      final updatedManifest = <String, dynamic>{
+        ...existingManifest,
+        sha: manifestEntry,
+      };
+      db.transaction(() {
+        for (final change in buffered) {
+          _insertOutboxChange(change, now);
+        }
+        _writeState('attachment.manifest', jsonEncode(updatedManifest));
+        _writeState('attachment.pending', '${_attachmentPendingCount()}');
+      });
+      buffered.clear();
+      return _EncryptedAttachment(
+        manifest: manifestEntry,
+        chunks: chunks,
+        chunkSize: chunkSize,
+      );
+    } finally {
+      await handle.close();
+    }
   }
 
   /// 用户发起附件恢复：拉取密文清单与分块，解密校验 sha256/size 后写回附件仓。
@@ -1096,6 +1192,7 @@ class HubBackupService {
     final staged = <_StagedAttachment>[];
     Directory? restoreTempDir;
     var totalBytes = 0;
+    var totalChunks = 0;
     try {
       final sortedShas = manifests.keys.toList()..sort();
       for (final sha in sortedShas) {
@@ -1205,6 +1302,7 @@ class HubBackupService {
           throw HubBackupException('verify_failed', '附件 $sha 解密后摘要或大小校验失败');
         }
         totalBytes += written;
+        totalChunks += chunkCount;
         staged.add(
           _StagedAttachment(
             sha: sha,
@@ -1212,6 +1310,8 @@ class HubBackupService {
             size: written,
             mime: mime,
             name: name,
+            chunks: chunkCount,
+            chunkSize: chunkSizeRaw,
           ),
         );
       }
@@ -1231,13 +1331,7 @@ class HubBackupService {
       if (!dryRun) {
         for (final entry in missing) {
           try {
-            final bytes = await entry.tempFile.readAsBytes();
-            await store.putBytes(
-              bytes,
-              mime: entry.mime,
-              name: entry.name,
-              source: 'backup-restore',
-            );
+            await _commitRestoredAttachment(store, entry);
           } on HubBackupException {
             rethrow;
           } on Object catch (error) {
@@ -1266,6 +1360,7 @@ class HubBackupService {
         'restored': restored,
         'wouldRestore': dryRun ? missing.length : 0,
         'skipped': skipped,
+        'chunks': totalChunks,
         'bytes': totalBytes,
         'bytesRestored': restoredBytes,
       };
@@ -1344,6 +1439,129 @@ class HubBackupService {
       );
     }
     return items;
+  }
+
+  Future<void> _commitRestoredAttachment(
+    HubAttachmentStore store,
+    _StagedAttachment entry,
+  ) async {
+    final target = store.paths.attachmentFile(entry.sha);
+    await target.parent.create(recursive: true);
+    final tmp = File(
+      p.join(
+        target.parent.path,
+        '.${entry.sha}.${DateTime.now().microsecondsSinceEpoch}.restore.tmp',
+      ),
+    );
+    final rawChunk = entry.chunkSize < 1 ? 1 : entry.chunkSize;
+    final bufferSize = rawChunk > 1024 * 1024 ? 1024 * 1024 : rawChunk;
+    final input = await entry.tempFile.open(mode: FileMode.read);
+    final output = await tmp.open(mode: FileMode.write);
+    var copied = 0;
+    try {
+      while (true) {
+        final data = await input.read(bufferSize);
+        if (data.isEmpty) {
+          break;
+        }
+        await output.writeFrom(data);
+        copied += data.length;
+      }
+      await output.flush();
+    } finally {
+      await input.close();
+      await output.close();
+    }
+    if (copied != entry.size) {
+      try {
+        if (await tmp.exists()) {
+          await tmp.delete();
+        }
+      } on Object {
+        // 清理失败不掩盖大小校验错误。
+      }
+      throw HubBackupException(
+        'restore_failed',
+        '附件 ${entry.sha} 流式写回大小不一致：$copied/${entry.size}',
+      );
+    }
+    try {
+      if (await target.exists()) {
+        await target.delete();
+      }
+      await tmp.rename(target.path);
+    } on Object {
+      try {
+        if (await tmp.exists()) {
+          await tmp.delete();
+        }
+      } on Object {
+        // 同上。
+      }
+      rethrow;
+    }
+    _upsertRestoredAttachmentRecord(store, entry);
+  }
+
+  void _upsertRestoredAttachmentRecord(
+    HubAttachmentStore store,
+    _StagedAttachment entry,
+  ) {
+    final now = _nowMs();
+    final sha = entry.sha;
+    final existing = store.findBySha(sha);
+    final localPath = '${sha.substring(0, 2)}/$sha';
+    final newMime = entry.mime.trim();
+    final newName = entry.name.trim();
+    if (existing != null) {
+      store.db.transaction(() {
+        store.db.raw.execute(
+          'UPDATE attachments SET size = ?, mime = ?, name = ?, local_path = ?, '
+          "state = 'local', source = ?, last_used_at = ? WHERE id = ?",
+          <Object?>[
+            entry.size,
+            newMime.isEmpty ? existing.mime : newMime,
+            newName.isEmpty ? existing.name : _safeRestoreName(newName, sha),
+            localPath,
+            'backup-restore',
+            now,
+            existing.id,
+          ],
+        );
+      });
+      return;
+    }
+    final suffix = List<int>.generate(
+      6,
+      (_) => _restoreAttachmentRandom.nextInt(256),
+    ).map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
+    final id = 'att_${now.toRadixString(36)}_$suffix';
+    store.db.transaction(() {
+      store.db.raw.execute(
+        'INSERT INTO attachments (id, sha256, size, mime, name, local_path, '
+        'state, source, created_at, last_used_at) '
+        "VALUES (?, ?, ?, ?, ?, ?, 'local', ?, ?, ?)",
+        <Object?>[
+          id,
+          sha,
+          entry.size,
+          newMime,
+          _safeRestoreName(newName, sha),
+          localPath,
+          'backup-restore',
+          now,
+          now,
+        ],
+      );
+    });
+  }
+
+  static String _safeRestoreName(String raw, String sha) {
+    final base = p.basename(raw.trim());
+    if (base.isEmpty || base == '.' || base == '..') {
+      return sha.substring(0, 12);
+    }
+    return base.length <= 120 ? base : base.substring(0, 120);
   }
 
   Future<Directory> _createRestoreTempDir(HubAttachmentStore store) async {

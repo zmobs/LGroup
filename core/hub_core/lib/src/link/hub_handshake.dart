@@ -35,6 +35,8 @@ class HubHandshake {
     this.purpose = 'lan',
     this.peerKeyId = '',
     this.profile = const <String, dynamic>{},
+    this.epoch = 1,
+    this.lastSeenEpoch,
     DateTime Function()? clock,
     this.clockSkew = const Duration(minutes: 5),
     Random? random,
@@ -78,7 +80,18 @@ class HubHandshake {
   final String purpose;
   final String peerKeyId;
   final Map<String, dynamic> profile;
+
+  /// Hub 侧当前权威 epoch（写入 hub_hello / hub_ready）。
+  final int epoch;
+
+  /// Peer 侧本地已见最高 epoch；收到更低 epoch 一律拒绝（防旧主机抢回权威）。
+  final int? lastSeenEpoch;
+
+  int? _remoteEpoch;
   Map<String, dynamic> _remoteProfile = const <String, dynamic>{};
+
+  /// 对端 Hub 的 epoch（Peer 侧从 hub_hello / hub_ready 读取）。
+  int? get remoteEpoch => _remoteEpoch;
 
   /// 握手上报的对端设备档案（Hub 侧收到 peer hello 时填充）。
   Map<String, dynamic> get remoteProfile => _remoteProfile;
@@ -138,16 +151,16 @@ class HubHandshake {
       _tsH = now;
       _hubKey = identity.signingPublicKeyBase64;
       _ephH = ephemeralPublic;
-      return <Map<String, dynamic>>[
-        HubProtocol.helloFromHub(
-          hubId: hubId,
-          hubKey: _hubKey,
-          nonceH: _nonceH,
-          ts: _tsH,
-          purpose: purpose,
-          ephemeralKey: _ephH,
-        ),
-      ];
+      final hello = HubProtocol.helloFromHub(
+        hubId: hubId,
+        hubKey: _hubKey,
+        nonceH: _nonceH,
+        ts: _tsH,
+        purpose: purpose,
+        ephemeralKey: _ephH,
+      );
+      hello['epoch'] = epoch;
+      return <Map<String, dynamic>>[hello];
     }
     _nonceD = _randomHex(16);
     _tsD = now;
@@ -326,18 +339,18 @@ class HubHandshake {
     );
     _phase = 2;
     _complete = true;
-    return <Map<String, dynamic>>[
-      HubProtocol.hubReady(
-        sessionId: sid,
-        hubId: hubId,
-        resume: false,
-        seq: 0,
-        negotiated: <String, dynamic>{
-          'cipher': HubSessionCipher.cipherName,
-          'proto': kHubProtocolMajor,
-        },
-      ),
-    ];
+    final ready = HubProtocol.hubReady(
+      sessionId: sid,
+      hubId: hubId,
+      resume: false,
+      seq: 0,
+      negotiated: <String, dynamic>{
+        'cipher': HubSessionCipher.cipherName,
+        'proto': kHubProtocolMajor,
+      },
+    );
+    ready['epoch'] = epoch;
+    return <Map<String, dynamic>>[ready];
   }
 
   // ---- Peer 侧 ----
@@ -367,9 +380,10 @@ class HubHandshake {
     if (hubKey != hubPublicKey) {
       throw const HubProtocolException(
         HubErrorCode.untrustedPeer,
-        'Hub 公钥与本地 pin 不一致',
+        'Hub 公钥与本地 pin 不一致（主终端可能已更换，请重新配对/确认新公钥）',
       );
     }
+    _checkRemoteEpoch(frame, 'hub_hello');
     final nonceH = frame['nonceH'] as String;
     if (nonceH.isEmpty) {
       throw const HubProtocolException(
@@ -457,6 +471,7 @@ class HubHandshake {
         'hub_ready 的 hubId 与本机不一致',
       );
     }
+    _checkRemoteEpoch(frame, 'hub_ready');
     final sid = frame['sessionId'];
     if (sid is! String || sid.isEmpty) {
       throw const HubProtocolException(
@@ -503,6 +518,34 @@ class HubHandshake {
       );
     }
     ensureHubProtocol(proto);
+  }
+
+  void _checkRemoteEpoch(Map<String, dynamic> frame, String frameName) {
+    final raw = frame['epoch'];
+    if (raw == null) {
+      return;
+    }
+    if (raw is! int || raw < 1) {
+      throw HubProtocolException(
+        HubErrorCode.badFrame,
+        '$frameName 的 epoch 非法：$raw',
+      );
+    }
+    final seen = lastSeenEpoch;
+    if (seen != null && raw < seen) {
+      throw HubProtocolException(
+        HubErrorCode.untrustedPeer,
+        '$frameName 的 epoch=$raw 低于本地已见 epoch=$seen（疑似旧主机抢回权威）',
+      );
+    }
+    final previous = _remoteEpoch;
+    if (previous != null && previous != raw) {
+      throw HubProtocolException(
+        HubErrorCode.badFrame,
+        '$frameName 的 epoch=$raw 与握手开始时 epoch=$previous 不一致',
+      );
+    }
+    _remoteEpoch = raw;
   }
 
   void _checkPurpose(Map<String, dynamic> frame) {

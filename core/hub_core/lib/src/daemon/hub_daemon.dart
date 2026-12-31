@@ -12,6 +12,7 @@ import '../backup/hub_backup_service.dart';
 import '../chat/hub_chat_runtime.dart';
 import '../chat/hub_client_frame_dispatcher.dart';
 import '../commands/command_dedupe.dart';
+import '../host/hub_host_migration.dart';
 import '../hub_paths.dart';
 import '../hub_version.dart';
 import '../link/hub_keys.dart';
@@ -191,6 +192,52 @@ class HubDaemon {
   Completer<void> _done = Completer<void>();
   Future<void>? _stopFuture;
   bool _starting = false;
+  bool _handoffActive = false;
+
+  /// 当前是否处于 Host 交接只读态（持久化在 hub_meta.handoff_state）。
+  bool _isReadOnlyMode() {
+    if (_handoffActive) {
+      return true;
+    }
+    try {
+      final db = _db;
+      return db != null && HubHostHandoff.isReadOnly(db);
+    } on Object {
+      return false;
+    }
+  }
+
+  static const Set<String> _readOnlyAllowedCommands = <String>{
+    'hub.ping',
+    'hub.status',
+    'hub.shutdown',
+    'hub.host.handoff',
+    'hub.host.handoff.cancel',
+    'hub.host.export',
+    'hub.host.verify',
+    'hub.peers.list',
+    'hub.link.status',
+    'hub.devices.list',
+    'hub.backup.status',
+    'hub.backup.verify',
+    'task.list',
+    'task.get',
+    'task.events',
+    'task.confirm.pending',
+    'run.get',
+    'run.list',
+    'attachment.list',
+    'attachment.get',
+    'attachment.blob.get.begin',
+    'attachment.blob.get.chunk',
+    'attachment.blob.get.ack',
+    'chat.history.list',
+    'chat.topics.list',
+    'chat.read.state',
+    'chat.bots.list',
+    'chat.memory.list',
+    'hub.llm.status',
+  };
 
   bool get isRunning => _server != null;
 
@@ -269,6 +316,7 @@ class HubDaemon {
       peerLookup: peers.find,
       transport: transport,
       purpose: 'lan',
+      epoch: identity.epoch,
       clock: _clock,
     );
     try {
@@ -362,6 +410,8 @@ class HubDaemon {
         primaryTerminalId: primaryTerminalId,
         nowMs: _nowMs(),
       );
+      final handoffReadOnly = HubHostHandoff.isReadOnly(db);
+      _handoffActive = handoffReadOnly;
       logger = HubLogger(
         file: paths.logFile,
         console: verbose,
@@ -446,6 +496,7 @@ class HubDaemon {
           contextLimit: chatContextLimit,
           maxIterations: chatMaxIterations,
           totalBudget: chatTotalBudget,
+          readOnly: handoffReadOnly,
         );
       }
       final chatRoom = chatRuntimeCandidate?.room;
@@ -491,7 +542,7 @@ class HubDaemon {
 
       final runStore =
           chatRuntimeCandidate?.runs ?? HubRunStore(db, clock: _clock);
-      if (chatRuntimeCandidate == null) {
+      if (chatRuntimeCandidate == null && !handoffReadOnly) {
         runStore.markInterrupted();
       }
       final runEngine = HubRunEngine(
@@ -534,7 +585,9 @@ class HubDaemon {
           // topic 已删除/停止期间忽略。
         }
       });
-      runEngine.projectInterruptedRuns();
+      if (!handoffReadOnly) {
+        runEngine.projectInterruptedRuns();
+      }
       // P6：分身任务消息派发——按主题绑定的执行终端组装 `app.invoke` 任务。
       chatRuntimeCandidate?.remoteAgentDispatcher = (message, topic) async {
         final engine = taskEngine;
@@ -773,7 +826,7 @@ class HubDaemon {
               '（阈值 $blobStagingThresholdBytes 字节）',
         );
       }
-      if (enableBackup) {
+      if (enableBackup && !handoffReadOnly) {
         final backupKey = await HubBackupKeyStore(
           paths.backupKeyFile,
           protection: backupKeyProtection,
@@ -828,6 +881,9 @@ class HubDaemon {
         logger: logger,
       );
       linkFrames = linkManager.frames.listen((HubLinkFrame frame) {
+        if (_isReadOnlyMode()) {
+          return;
+        }
         taskEngine?.handleIncomingFrame(frame.peerId, frame.frame);
         unawaited(blobService?.handleFrame(frame));
         unawaited(clientFrameDispatcher?.handleFrame(frame));
@@ -882,11 +938,12 @@ class HubDaemon {
       _done = Completer<void>();
       final endpoint = await server.start();
       _endpoint = endpoint;
-      if (enableLanDiscovery) {
+      if (enableLanDiscovery && !handoffReadOnly) {
         try {
           final dialer = HubLanDialer(
             identity: identityKeys,
             hubId: identity.hubId,
+            epoch: identity.epoch,
             clock: _clock,
           );
           lanConnector = HubLanDiscoveryConnector(
@@ -902,7 +959,7 @@ class HubDaemon {
           lanConnector = null;
         }
       }
-      if (enableLanInbound) {
+      if (enableLanInbound && !handoffReadOnly) {
         try {
           final inbound = HubLanInboundServer(
             port: lanInboundPort,
@@ -925,7 +982,7 @@ class HubDaemon {
           _lanInboundServer = null;
         }
       }
-      if (enableRelay && relayEndpoint != null) {
+      if (enableRelay && relayEndpoint != null && !handoffReadOnly) {
         try {
           final connector = HubRelayConnector(
             hubId: identity.hubId,
@@ -953,7 +1010,7 @@ class HubDaemon {
           _relayConnector = null;
         }
       }
-      if (taskSweepInterval != null) {
+      if (taskSweepInterval != null && !handoffReadOnly) {
         sweepTimer = Timer.periodic(taskSweepInterval!, (_) {
           try {
             taskEngine?.sweepExpired();
@@ -1006,6 +1063,7 @@ class HubDaemon {
       _linkEventSubscription = null;
       _startedAt = null;
       _endpoint = null;
+      _handoffActive = false;
       sweepTimer?.cancel();
       _taskSweepTimer = null;
       try {
@@ -1135,6 +1193,7 @@ class HubDaemon {
     _linkEventSubscription = null;
     _taskSweepTimer = null;
     _startedAt = null;
+    _handoffActive = false;
     sweepTimer?.cancel();
     blobStagingClient?.dispose();
     backupService?.dispose();
@@ -1227,6 +1286,7 @@ class HubDaemon {
       'hubKeyId': _identityKeys?.keyId ?? '',
       'primaryTerminalId': identity?.primaryTerminalId ?? '',
       'epoch': identity?.epoch ?? 1,
+      'handoff': HubHostHandoff.snapshot(db),
       'pid': pid,
       'schemaVersion': db?.schemaVersion ?? 0,
       'dataDirectory': paths.dataDirectory.path,
@@ -1280,11 +1340,23 @@ class HubDaemon {
         statusCode: 503,
       );
     }
+    if (_isReadOnlyMode() &&
+        !_readOnlyAllowedCommands.contains(invoke.command)) {
+      throw const HubControlException(
+        'handoff_readonly',
+        '主终端已迁移到新主机并进入只读交接状态，拒绝写入操作',
+        statusCode: 423,
+      );
+    }
     switch (invoke.command) {
       case 'hub.ping':
         return <String, dynamic>{'pong': true, 'now': _nowMs()};
       case 'hub.status':
         return status();
+      case 'hub.host.handoff':
+        return _guardTask(() => _cmdHostHandoff(invoke.args));
+      case 'hub.host.handoff.cancel':
+        return _guardTask(() => _cmdHostHandoffCancel());
       case 'hub.shutdown':
         return <String, dynamic>{'stopping': true};
       case 'hub.peers.list':
@@ -1331,6 +1403,12 @@ class HubDaemon {
     }
     Future<Map<String, dynamic>> Function()? asyncHandler;
     switch (invoke.command) {
+      case 'hub.host.export':
+        asyncHandler = () => _cmdHostExport(invoke.args);
+      case 'hub.host.import':
+        asyncHandler = () => _cmdHostImport(invoke.args);
+      case 'hub.host.verify':
+        asyncHandler = () => _cmdHostVerify(invoke.args);
       case 'hub.pair.code':
         asyncHandler = () => _cmdPairCode(invoke.args);
       case 'hub.pair.status':
@@ -1492,6 +1570,8 @@ class HubDaemon {
           _ => 502,
         },
       );
+    } on HubHostMigrationException catch (error) {
+      throw _hostMigrationControlError(error);
     } on ArgumentError catch (error) {
       throw HubControlException('invalid_args', '${error.message}');
     }
@@ -1541,9 +1621,195 @@ class HubDaemon {
           _ => 502,
         },
       );
+    } on HubHostMigrationException catch (error) {
+      throw _hostMigrationControlError(error);
     } on ArgumentError catch (error) {
       throw HubControlException('invalid_args', '${error.message}');
     }
+  }
+
+  // ---- Host 迁移/交接控制命令 ----
+
+  HubControlException _hostMigrationControlError(
+    HubHostMigrationException error,
+  ) {
+    return HubControlException(
+      error.code,
+      error.message,
+      statusCode: switch (error.code) {
+        'invalid_args' => 400,
+        'not_found' => 404,
+        'target_exists' || 'target_in_use' => 409,
+        'unsupported_version' ||
+        'bad_passphrase' ||
+        'corrupt_package' ||
+        'invalid_package' ||
+        'schema_too_new' ||
+        'schema_mismatch' ||
+        'attachment_missing' => 422,
+        'import_failed' || 'export_failed' => 500,
+        _ => 400,
+      },
+    );
+  }
+
+  Future<Map<String, dynamic>> _cmdHostExport(Map<String, dynamic> args) async {
+    final db = _db;
+    if (db == null) {
+      throw const HubControlException(
+        'not_running',
+        '主终端服务正在停止',
+        statusCode: 503,
+      );
+    }
+    final filePath = _str(args, 'filePath').isEmpty
+        ? _str(args, 'path')
+        : _str(args, 'filePath');
+    final passphrase = _str(args, 'passphrase');
+    final includeIdentity = _bool(args, 'includeIdentity');
+    final result = await HubHostMigration.exportPackage(
+      db: db,
+      paths: paths,
+      filePath: filePath,
+      passphrase: passphrase,
+      includeIdentity: includeIdentity,
+      logger: _logger,
+      clock: _clock,
+    );
+    _events?.emit('hub.host.exported', <String, dynamic>{
+      'filePath': result['filePath'],
+      'hubId': result['hubId'],
+      'epoch': result['epoch'],
+    });
+    return result;
+  }
+
+  Future<Map<String, dynamic>> _cmdHostImport(Map<String, dynamic> args) async {
+    final filePath = _str(args, 'filePath').isEmpty
+        ? _str(args, 'path')
+        : _str(args, 'filePath');
+    final passphrase = _str(args, 'passphrase');
+    final dataDir = _str(args, 'dataDir').trim();
+    final force = _bool(args, 'force');
+    final reuseIdentity = _bool(args, 'reuseIdentity');
+    final primaryTerminalId = _str(args, 'primaryTerminalId').trim().isEmpty
+        ? _str(args, 'newPrimaryTerminalId').trim()
+        : _str(args, 'primaryTerminalId').trim();
+    final targetDataDir = dataDir.isEmpty ? paths.dataDirectory.path : dataDir;
+    final targetPaths = dataDir.isEmpty ? paths : HubPaths(targetDataDir);
+    final result = await HubHostMigration.importPackage(
+      filePath: filePath,
+      passphrase: passphrase,
+      targetPaths: targetPaths,
+      force: force,
+      primaryTerminalId: primaryTerminalId.isEmpty ? null : primaryTerminalId,
+      reuseIdentity: reuseIdentity,
+      logger: _logger,
+      clock: _clock,
+    );
+    _events?.emit('hub.host.imported', <String, dynamic>{
+      'dataDirectory': result['dataDirectory'],
+      'hubId': result['hubId'],
+      'epoch': result['epoch'],
+    });
+    return result;
+  }
+
+  Map<String, dynamic> _cmdHostHandoff(Map<String, dynamic> args) {
+    final db = _db;
+    if (db == null) {
+      throw const HubControlException(
+        'not_running',
+        '主终端服务正在停止',
+        statusCode: 503,
+      );
+    }
+    final migratedTo = _str(args, 'migratedTo');
+    final note = _str(args, 'note');
+    final state = HubHostHandoff.enter(
+      db,
+      nowMs: _nowMs(),
+      migratedTo: migratedTo.isEmpty ? _str(args, 'target') : migratedTo,
+      note: note.isEmpty ? _str(args, 'reason') : note,
+    );
+    _handoffActive = true;
+    final relay = _relayConnector;
+    final lanInbound = _lanInboundServer;
+    final lanConnector = _lanConnector;
+    _relayConnector = null;
+    _lanInboundServer = null;
+    _lanConnector = null;
+    final peers = <String>[
+      for (final peer
+          in _linkManager?.peerSnapshots() ?? const <Map<String, dynamic>>[])
+        '${peer['peerId'] ?? ''}',
+    ]..removeWhere((id) => id.isEmpty);
+    unawaited(() async {
+      try {
+        await relay?.close();
+      } on Object catch (error) {
+        _logger?.warn('HubHost', '交接时关闭中继失败：$error');
+      }
+      try {
+        await lanInbound?.stop();
+      } on Object catch (error) {
+        _logger?.warn('HubHost', '交接时停止客户端入站监听失败：$error');
+      }
+      try {
+        await lanConnector?.stop();
+      } on Object catch (error) {
+        _logger?.warn('HubHost', '交接时停止 LAN 发现失败：$error');
+      }
+      for (final peerId in peers) {
+        try {
+          await _linkManager?.removePeer(peerId);
+        } on Object {
+          // 已断开的链路忽略。
+        }
+      }
+    }());
+    _logger?.info(
+      'HubHost',
+      '进入只读交接状态 migratedTo=${state['migratedTo']} epoch=${_identity?.epoch ?? 1}',
+    );
+    _events?.emit('hub.handoff', state);
+    return <String, dynamic>{
+      'ok': true,
+      'handoff': state,
+      'transportsStopped': true,
+    };
+  }
+
+  Map<String, dynamic> _cmdHostHandoffCancel() {
+    final db = _db;
+    if (db == null) {
+      throw const HubControlException(
+        'not_running',
+        '主终端服务正在停止',
+        statusCode: 503,
+      );
+    }
+    final state = HubHostHandoff.cancel(db);
+    _handoffActive = false;
+    _logger?.info('HubHost', '取消只读交接状态（传输需重启 daemon 恢复）');
+    _events?.emit('hub.handoff', state);
+    return <String, dynamic>{
+      'ok': true,
+      'cancelled': true,
+      'handoff': state,
+      'restartRequired': true,
+    };
+  }
+
+  Future<Map<String, dynamic>> _cmdHostVerify(Map<String, dynamic> args) async {
+    final filePath = _str(args, 'filePath').isEmpty
+        ? _str(args, 'path')
+        : _str(args, 'filePath');
+    final passphrase = _str(args, 'passphrase');
+    return HubHostMigration.verifyPackage(
+      filePath: filePath,
+      passphrase: passphrase.isEmpty ? null : passphrase,
+    );
   }
 
   // ---- 可选加密备份控制命令（默认关闭；关闭时只有 status 可用） ----

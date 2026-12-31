@@ -33,15 +33,19 @@ class HubChatRuntime {
     int contextLimit = 20,
     int maxIterations = 6,
     Duration totalBudget = const Duration(seconds: 90),
+    bool readOnly = false,
   }) : events = events ?? HubEventBus(),
-       _clock = clock ?? DateTime.now {
+       _clock = clock ?? DateTime.now,
+       _readOnly = readOnly {
     final effectiveClock = _clock;
     configs = HubLlmConfigStore(paths.llmConfigFile);
     room = HubRoom(db, events: this.events, clock: effectiveClock);
     memory = HubMemoryStore(db, events: this.events, clock: effectiveClock);
     bots = HubBotStore(db, events: this.events, clock: effectiveClock);
     runs = HubRunStore(db, clock: effectiveClock);
-    runs.markInterrupted();
+    if (!readOnly) {
+      runs.markInterrupted();
+    }
     bridge =
         capabilityBridge ??
         LocalCapabilityBridge(dataDirectory: paths.dataDirectory);
@@ -77,6 +81,7 @@ class HubChatRuntime {
   late final LlmOrchestrator orchestrator;
 
   late final StreamSubscription<Map<String, dynamic>> _subscription;
+  final bool _readOnly;
   bool _disposed = false;
   bool get isDisposed => _disposed;
 
@@ -90,7 +95,7 @@ class HubChatRuntime {
 
   /// 新消息落库后触发本地助手（`message.created` 事件驱动，不阻塞写入命令）。
   void _onEvent(Map<String, dynamic> event) {
-    if (_disposed || event['type'] != 'message.created') {
+    if (_disposed || _readOnly || event['type'] != 'message.created') {
       return;
     }
     final raw = event['message'];

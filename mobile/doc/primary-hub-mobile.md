@@ -70,6 +70,7 @@
 | 手机 → Hub | `blob_stage_ack` `{v,reqId,direction,ok,state,attachmentId?,error?,message?,attachment?}` | 暂存处理结果：`get` 下载解密落沙箱回 `stored`；`put` 加密上传后回 `uploaded`（附 `sha256/size/name/mime`）；失败/过期/超限/绑定不一致按状态明确回 `failed/expired/too_large/disabled/failed` |
 | Hub → 手机 | `message` / `message_update`（`HubMessage.toJson()` 或扁平字段） | 消息广播/更新（含进度卡 `kind:bot + progress`、确认卡 `kind:confirm + meta.confirm/meta.confirmationId`、交互卡 `kind:interaction + interaction` 及 `meta.interactionId/interactionStatus`、结果卡 `card`、文件 `file`） |
 | Hub → 手机 | `interaction_resolved` `{taskId,interactionId,status,answer,interaction,reqId?}` | 交互回答直接回包（含 `answered/expired/rejected/canceled` 当前状态；幂等重复回答回当前状态，不重复广播） |
+| Hub → 手机 | `hub_error` `{code,message,fatal,reqId?,id?,interactionId?,taskId?}` | 业务错误非致命（`fatal=false`），回显请求关联字段供精确回滚；未知业务帧返回 `bad_frame`（附件/任务/握手帧不重复报错） |
 | Hub → 手机 | `message_ack` `{id,seq,reqId,message?}` | 发送确认 |
 | Hub → 手机 | `history` `{messages,latestSeq,hasMore\|historyHasMore,topicId?}` | 历史页 |
 | Hub → 手机 | `topic_list` / `topics_updated` / `topic_*` | 主题名册/单条更新 |
@@ -104,6 +105,7 @@
 3. **附件路由与元数据**：`blob_put_*` / `blob_get_*` 已在 `HubBlobTransferService` 实现，需确保 Hub daemon 将这些帧路由到该服务并回发到发起 peer；`blob_stage_request` 由 `HubBlobStagingCoordinator` 处理并回 `offer/ack`（手机端已实现 get/put 端侧加密暂存，失败/禁用/非 relay 自动回退分块）。`HubRoomTaskProjector` 在任务产物/附件投影中若引用附件，应写入与上传消息一致的 `file` 字段（`name/contentType/size/url`）。
 4. **握手 purpose / relay 鉴权**：Hub 入站当前固定 `purpose: 'lan'`；relay 仍依赖 `Authorization: Bearer ...` 或 `x-terminal-id + x-terminal-token` 且 Hub daemon 已 attach 同一 `hubId`。
 5. **pairing 自动化**：手机端展示本机 `deviceId` / Ed25519 公钥 / `keyId` 供 Hub 侧配对；自动写 pin 不在本次范围。
+6. **Host 迁移 epoch（待手机端配合）**：Hub 迁移后 `hub_hello` / `hub_ready` 会附带可选 `epoch` 字段（`int >= 1`）；手机端需持久化 `lastSeenEpoch`，收到更高 epoch 进入"确认新公钥/更新端点"流程，收到更低 epoch 或同 epoch 不同 `hubKey` 一律拒绝（`untrusted_peer`）。Hub 切换新身份密钥后旧 pin 握手会失败并提示"主终端可能已更换，请重新配对/确认新公钥"，不得静默信任。当前 `hub_hello/hub_ready` 的 `epoch` 暂未纳入签名 transcript，保持与既有握手兼容。
 
 ## 5. 验证结果
 
@@ -120,7 +122,7 @@
 ## 6. 遗留问题
 
 - Asset/Keystore：已接入 `@kit.AssetStoreKit` 真实 API；旧 preferences 数据保留用于兼容/回退读取（未强制删除），迁移标记 `hubIdentityAssetMigrated=1` 防止重复迁移；Asset 服务异常时显式回退 preferences（`HubKeyStore.availability()` 可诊断），需在目标机型验证 Asset 可用性；`hubPublicKey` 等公开 pin 配置仍在 preferences。
-- Hub 侧 `HubClientFrameDispatcher` 已处理手机端 `bot_task_input`（映射 `HubTaskEngine.resolveInteraction`、回 `interaction_resolved`、广播 `message_update`、转发执行端）；手机端已消费 `interaction_resolved`/`hub_error` 直接回包并带 20s 超时回滚/重试。当前 Hub 侧 `_sendError` 的 `hub_error` 未回显 `reqId`，手机端对无 `reqId` 的 `not_found/invalid_args/bad_frame` 只能按最近待处理请求回滚；建议 Hub 侧回包补 `reqId` 做精确关联。
+- Hub 侧 `HubClientFrameDispatcher` 已处理手机端 `bot_task_input`（映射 `HubTaskEngine.resolveInteraction`、回 `interaction_resolved`、广播 `message_update`、转发执行端）；手机端已消费 `interaction_resolved`/`hub_error` 直接回包并带 20s 超时回滚/重试。Hub 侧所有业务 `hub_error`（`invalid_args/not_found/bad_frame` 与未知帧）已回显请求关联字段 `reqId/id/interactionId/taskId`（有则带），`HubClient` 优先按 `reqId` 精确回滚/提示，缺省时才回退最近待处理请求；未知帧仅对非附件/任务/握手类帧报 `bad_frame`，不打断连接。
 - 离线缓存写入当前在 UI 线程同步执行（按 300ms 防抖、快照上限 2 MiB），大消息量时仍可能造成短时卡顿；缓存只覆盖当前进程内见过的主题消息，首次离线冷启动未缓存过的主题不可见；跨重启附件沙箱缓存与离线消息缓存未做关联清理。
 - 暂存上传/下载目前将明文/密文整体读入内存（上限 90 MiB），超大文件内存占用较高；后续可改为按 `HUBBLOB1` 帧流式加解密与分块 HTTP 上传/下载。暂存 HTTP 失败回退分块可能触发 Hub 侧一次 ticket 清理（TTL 兜底）。
 - 交互卡多选当前以逗号拼接所选 option id 作为 `answer` 提交；若 worker 适配器要求其它格式需与 Hub/worker 对齐。

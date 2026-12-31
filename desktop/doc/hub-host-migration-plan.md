@@ -1,7 +1,7 @@
 # Hub Host 迁移 / 交接设计草案（P5 后续）
 
 > 状态：设计草案（2026-12-31），对应 `primary-hub-design.md` §9.2 末条、§11 P5、§13.1 第 1 项。
-> **本期不实现**，本文只定协议/数据/验收口径，排期视 P4 结果另立。
+> 已按本草案落地 H0/H1 最小闭环（`core/hub_core`）：离线加密迁移包导出/导入/校验、epoch+1 与新身份密钥、旧 Hub 只读交接与拒写；客户端/worker 的 epoch 持久化与重 pin 引导仍待配合（见 §3.4 与 §7）。
 
 ## 1. 目标与边界
 
@@ -93,6 +93,16 @@
 ## 6. 风险与待办
 
 - 风险：`epoch` 目前仅存 `hub_meta` 并出现在 `status()`，握手未携带，存在旧客户端/旧 Hub 绕过风险，H0 必须先补协议。
+  - 已落地（`core/hub_core`）：`HubHandshake` 在 `hub_hello` / `hub_ready` 附带 `epoch`；Peer 侧 `lastSeenEpoch` 拒绝更低 epoch（`untrusted_peer`），握手完成可读 `remoteEpoch`。为兼容既有手机/worker 握手，`epoch` 暂未写入签名 transcript，客户端持久化 `lastSeenEpoch` 与重 pin UI 待后续接入。
 - 风险：手机/worker 需重新配对，用户体验成本高；且依赖云端配对码会合（`hub_pairing.ts`）或离线指纹确认。
 - 风险：SQLite WAL 下拷贝 `hub.db` 必须先停库或改用 backup API，直接复制文件可能丢最近事务。
 - 待办：确认"是否允许复用 `identity.json`"的产品安全边界；定义迁移包格式版本与密钥派生；给 `HubAttachmentStore` 加只读一致性校验命令。
+
+## 7. 已实现接口（H0/H1 最小闭环）
+
+- 迁移包：`LGHUBMIG1` 二进制信封（`magic || headerLen(u32 BE) || headerJson || ciphertext`）；头部含 `format/formatVersion/hubVersion/schemaVersion/hubId/epoch/primaryTerminalId/identityIncluded/salt/iterations/cipher/manifest(sha256)/ciphertextSha256`。文件内容用用户口令 PBKDF2-HMAC-SHA256(120000) 派生密钥 + AES-256-GCM（AAD 绑定 `hubId/epoch/formatVersion`）加密，明文/密钥不落盘。载荷含 `hub.db`（`VACUUM INTO` 一致快照）、`attachments/<sha[:2]>/<sha>`、`backup.key.json`、`llm.json`，默认不含 `identity.json`（可选 `--include-identity`）。
+- 导出：控制命令 `hub.host.export {filePath, passphrase, includeIdentity?}`；CLI `lgroup-hub host export <file> --passphrase PASS [--include-identity]`。导出前校验 `attachments state=local` 文件存在且 sha256/size 一致，失败终止并报告缺失/损坏。
+- 导入：控制命令 `hub.host.import {filePath, passphrase, dataDir?, force?, primaryTerminalId?, reuseIdentity?}`；CLI `lgroup-hub host import <file> --passphrase PASS [--data-dir DIR] [--force] [--primary-terminal-id ID] [--reuse-identity]`。校验格式/版本/口令/清单摘要；在临时目录打开 `hub.db` 执行 schema 校验与迁移、`epoch+1`、写入新 `primary_terminal_id`（缺省生成新终端 ID）并清除 `handoff_*` 标记；目标已有 `hub.db` 默认 `target_exists` 拒绝，`--force` 先备份为 `hub.db.bak.<ts>` 再覆盖；默认生成新 `identity.json`（旧身份不扩散），`--reuse-identity` 才复用包内旧身份。导入后再次打开校验 schema/hub_meta。
+- 校验：控制命令 `hub.host.verify {filePath, passphrase?}`；CLI `lgroup-hub host verify <file> [--passphrase PASS]`。
+- 旧机只读交接：控制命令 `hub.host.handoff {migratedTo?, note?}` / `hub.host.handoff.cancel`；CLI `lgroup-hub host handoff [--migrated-to TEXT] [--note TEXT] [--stop]` / `host handoff-cancel`。持久化 `hub_meta.handoff_state=readonly`，断 relay/LAN 入站/发现与现有链路，拒绝除只读查询外的所有命令（`handoff_readonly`, HTTP 423），重启仍保持只读且不自动重开传输；`hub.status` 增加 `handoff` 区块。取消仅清标记，传输恢复需重启 daemon。
+- 客户端/worker 配合（遗留）：手机/worker 需持久化 `lastSeenEpoch`（握手已可读取 `remoteEpoch`）、更新 `hubPublicKey/hubKeyId` 重 pin 引导与端点；新 Hub 公钥变化时握手返回 `untrusted_peer` 并提示"主终端可能已更换，请重新配对/确认新公钥"。

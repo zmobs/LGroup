@@ -1173,4 +1173,128 @@ void main() {
       'delivered',
     );
   });
+
+  test('hub_error 回显 reqId/id/interactionId/taskId，未知帧报错且不误伤其他服务帧', () async {
+    final daemon = HubDaemon(
+      paths: paths,
+      taskSweepInterval: null,
+      clock: () => now,
+    );
+    await daemon.start(primaryTerminalId: 'term_primary');
+    addTearDown(daemon.stop);
+
+    final phone = await connectPeer(daemon, 'phone_1', name: '手机一');
+
+    await phone.peerSession.send(<String, dynamic>{
+      'type': 'bot_task_input',
+      'reqId': 'req_err_invalid',
+      'id': 'int_err_invalid',
+      'interactionId': 'int_err_invalid',
+      'taskId': 'tsk_err_missing',
+      'answer': '',
+    });
+    await _waitUntil(
+      () => phone.framesOfType('hub_error').length == 1,
+      reason: 'invalid_args hub_error',
+    );
+    final invalid = phone.framesOfType('hub_error').single;
+    expect(invalid['code'], 'invalid_args');
+    expect(invalid['reqId'], 'req_err_invalid');
+    expect(invalid['id'], 'int_err_invalid');
+    expect(invalid['interactionId'], 'int_err_invalid');
+    expect(invalid['taskId'], 'tsk_err_missing');
+    expect(invalid['fatal'], isFalse);
+
+    await phone.peerSession.send(<String, dynamic>{
+      'type': 'bot_task_input',
+      'reqId': 'req_err_not_found',
+      'interactionId': 'int_missing',
+      'taskId': 'tsk_missing',
+      'answer': 'yes',
+    });
+    await _waitUntil(
+      () => phone.framesOfType('hub_error').length == 2,
+      reason: 'not_found hub_error',
+    );
+    final notFound = phone.framesOfType('hub_error').last;
+    expect(notFound['code'], 'not_found');
+    expect(notFound['reqId'], 'req_err_not_found');
+    expect(notFound['interactionId'], 'int_missing');
+    expect(notFound['taskId'], 'tsk_missing');
+    expect(notFound.containsKey('id'), isFalse);
+
+    await phone.peerSession.send(<String, dynamic>{
+      'type': 'message',
+      'reqId': 'req_msg_empty',
+      'message': <String, dynamic>{
+        'id': 'msg_empty',
+        'text': '',
+        'room': 'lobby',
+      },
+    });
+    await _waitUntil(
+      () => phone.framesOfType('hub_error').length == 3,
+      reason: 'message invalid_args hub_error',
+    );
+    final messageError = phone.framesOfType('hub_error').last;
+    expect(messageError['code'], 'invalid_args');
+    expect(messageError['reqId'], 'req_msg_empty');
+    expect(messageError['id'], 'msg_empty');
+
+    await phone.peerSession.send(<String, dynamic>{
+      'type': 'bot_confirm_response',
+      'reqId': 'req_confirm_invalid',
+      'id': 'confirm_missing',
+      'approved': true,
+    });
+    await _waitUntil(
+      () => phone.framesOfType('hub_error').length == 4,
+      reason: 'confirm not_found hub_error',
+    );
+    final confirmError = phone.framesOfType('hub_error').last;
+    expect(confirmError['code'], 'not_found');
+    expect(confirmError['reqId'], 'req_confirm_invalid');
+    expect(confirmError['id'], 'confirm_missing');
+
+    await phone.peerSession.send(<String, dynamic>{
+      'type': 'unknown_frame_xyz',
+      'reqId': 'req_unknown',
+      'id': 'obj_unknown',
+      'interactionId': 'int_unknown',
+      'taskId': 'tsk_unknown',
+    });
+    await _waitUntil(
+      () => phone.framesOfType('hub_error').length == 5,
+      reason: '未知帧返回 bad_frame hub_error',
+    );
+    final unknownError = phone.framesOfType('hub_error').last;
+    expect(unknownError['code'], 'bad_frame');
+    expect(unknownError['reqId'], 'req_unknown');
+    expect(unknownError['id'], 'obj_unknown');
+    expect(unknownError['interactionId'], 'int_unknown');
+    expect(unknownError['taskId'], 'tsk_unknown');
+
+    // 附件/任务链路消费的帧不由分派器重复报错。
+    await phone.peerSession.send(<String, dynamic>{
+      'type': 'blob_put_ack',
+      'blobId': '0' * 64,
+      'ok': true,
+      'reqId': 'req_blob_ack',
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(phone.framesOfType('hub_error').length, 5);
+
+    await phone.peerSession.send(<String, dynamic>{
+      'type': 'message',
+      'id': 'msg_after_error',
+      'text': '错误后仍可用',
+      'room': 'lobby',
+    });
+    await _waitUntil(
+      () => phone
+          .framesOfType('message_ack')
+          .any((frame) => frame['id'] == 'msg_after_error'),
+      reason: 'hub_error 不打断后续业务帧',
+    );
+  });
 }

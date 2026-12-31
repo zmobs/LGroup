@@ -1,8 +1,37 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:lgroup_hub_core/hub_core.dart';
 import 'package:test/test.dart';
+
+class _NoWholeFileAttachmentStore extends HubAttachmentStore {
+  _NoWholeFileAttachmentStore(
+    HubDatabase db, {
+    required HubPaths paths,
+    DateTime Function()? clock,
+  }) : super(db, paths: paths, clock: clock);
+
+  int putBytesCalls = 0;
+  int readBytesCalls = 0;
+
+  @override
+  Future<HubAttachment> putBytes(
+    List<int> bytes, {
+    String mime = '',
+    String name = '',
+    String source = '',
+  }) async {
+    putBytesCalls++;
+    throw StateError('恢复写回不应整文件调用 putBytes');
+  }
+
+  @override
+  Future<Uint8List> readBytes(String attachmentId) async {
+    readBytesCalls++;
+    throw StateError('恢复流程不应整文件 readBytes');
+  }
+}
 
 class _XorKeyProtector implements HubBackupKeyProtector {
   @override
@@ -1223,6 +1252,157 @@ void main() {
         cloud.items.keys.where((key) => key.startsWith('attachment_manifest|')),
         hasLength(1),
       );
+    });
+
+    test('附件大文件流式分块上传与恢复：按块入队/校验，不调用整文件读写 API', () async {
+      final cloud = _FakeBackupCloud();
+      await cloud.start();
+      addTearDown(cloud.close);
+      final client = HubBackupClient(
+        baseUri: Uri.parse(cloud.baseUrl),
+        headers: const <String, dynamic>{'authorization': 'Bearer hub-token'},
+      );
+      addTearDown(client.dispose);
+      final store = HubAttachmentStore(db, paths: paths, clock: clock);
+      final plain = List<int>.generate(
+        4096,
+        (index) => (index * 31 + 7) & 0xff,
+      );
+      final attachment = await store.putBytes(
+        plain,
+        mime: 'application/octet-stream',
+        name: 'large.bin',
+      );
+      const chunkSize = 64;
+      final service = HubBackupService(
+        db: db,
+        hubId: 'hub_test',
+        key: key,
+        client: client,
+        attachments: store,
+        backupAttachments: true,
+        attachmentChunkSize: chunkSize,
+        clock: clock,
+      );
+      final snapshot = await service.runOnce(upload: false);
+      final attachmentsResult = snapshot['attachments'] as Map<String, dynamic>;
+      expect(attachmentsResult['new'], 1);
+      expect(attachmentsResult['chunks'], plain.length ~/ chunkSize);
+      final chunkRows =
+          db.raw.select(
+                "SELECT COUNT(*) AS c FROM backup_outbox "
+                "WHERE entity = 'attachment_chunk' AND entity_id LIKE ?",
+                <Object?>['${attachment.sha256}:%'],
+              ).first['c']
+              as int;
+      expect(chunkRows, plain.length ~/ chunkSize);
+      final manifestRow =
+          db.raw.select(
+                "SELECT COUNT(*) AS c FROM backup_outbox "
+                "WHERE entity = 'attachment_manifest' AND entity_id = ?",
+                <Object?>[attachment.sha256],
+              ).first['c']
+              as int;
+      expect(manifestRow, 1);
+
+      final pushed = await service.runOnce();
+      expect(pushed['error'], isNull);
+      expect(service.pendingCount(), 0);
+
+      final temp2 = Directory.systemTemp.createTempSync(
+        'hub_backup_stream_restore_',
+      );
+      addTearDown(() {
+        if (temp2.existsSync()) {
+          temp2.deleteSync(recursive: true);
+        }
+      });
+      final paths2 = HubPaths(temp2.path);
+      paths2.ensureCreated();
+      final db2 = HubDatabase.open(paths2.databaseFile);
+      addTearDown(() {
+        if (!db2.isClosed) {
+          db2.close();
+        }
+      });
+      final store2 = _NoWholeFileAttachmentStore(
+        db2,
+        paths: paths2,
+        clock: clock,
+      );
+      final service2 = HubBackupService(
+        db: db2,
+        hubId: 'hub_test',
+        key: key,
+        client: client,
+        attachments: store2,
+        backupAttachments: true,
+        attachmentChunkSize: chunkSize,
+        clock: clock,
+      );
+      final dryRun = await service2.restoreAttachments(
+        source: 'cloud',
+        dryRun: true,
+      );
+      expect(dryRun['attachments'], 1);
+      expect(dryRun['chunks'], plain.length ~/ chunkSize);
+      expect(dryRun['wouldRestore'], 1);
+      final restored = await service2.restoreAttachments(source: 'cloud');
+      expect(restored['ok'], isTrue);
+      expect(restored['restored'], 1);
+      expect(restored['chunks'], plain.length ~/ chunkSize);
+      expect(restored['bytes'], plain.length);
+      expect(store2.putBytesCalls, 0, reason: '恢复不应整文件 putBytes');
+      expect(store2.readBytesCalls, 0, reason: '恢复不应整文件 readBytes');
+      final target = paths2.attachmentFile(attachment.sha256);
+      expect(target.existsSync(), isTrue);
+      expect(await target.readAsBytes(), plain);
+      expect(
+        target.parent.listSync().where(
+          (entity) => entity.path.endsWith('.restore.tmp'),
+        ),
+        isEmpty,
+        reason: '流式写回临时文件应原子改名后无残留',
+      );
+      final record = store2.findBySha(attachment.sha256);
+      expect(record, isNotNull);
+      expect(record!.source, 'backup-restore');
+      expect(record.name, 'large.bin');
+      expect(record.mime, 'application/octet-stream');
+    });
+
+    test('附件上传扫描流式校验：损坏文件不产生任何分块/清单出站行', () async {
+      final store = HubAttachmentStore(db, paths: paths, clock: clock);
+      final attachment = await store.putBytes(
+        utf8.encode('expected attachment bytes'),
+        mime: 'text/plain',
+        name: 'corrupt.txt',
+      );
+      await paths
+          .attachmentFile(attachment.sha256)
+          .writeAsBytes(utf8.encode('tampered content with wrong digest'));
+      final service = HubBackupService(
+        db: db,
+        hubId: 'hub_test',
+        key: key,
+        attachments: store,
+        backupAttachments: true,
+        attachmentChunkSize: 8,
+        clock: clock,
+      );
+      final result = await service.runOnce(upload: false);
+      final attachmentsResult = result['attachments'] as Map<String, dynamic>;
+      expect(attachmentsResult['new'], 0);
+      expect(attachmentsResult['failed'], 1);
+      expect(attachmentsResult['chunks'], 0);
+      final outbox = db.raw.select(
+        "SELECT COUNT(*) AS c FROM backup_outbox "
+        "WHERE entity IN ('attachment_manifest', 'attachment_chunk')",
+      );
+      expect(outbox.first['c'], 0, reason: '损坏文件校验失败不应留下部分分块');
+      final attachmentStatus =
+          service.statusJson()['attachments'] as Map<String, dynamic>;
+      expect(attachmentStatus['manifestCount'], 0);
     });
   });
 

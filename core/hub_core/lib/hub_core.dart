@@ -23,6 +23,7 @@ export 'src/daemon/hub_daemon.dart';
 export 'src/daemon/hub_event_bus.dart';
 export 'src/daemon/hub_logger.dart';
 export 'src/daemon/single_instance_lock.dart';
+export 'src/host/hub_host_migration.dart';
 export 'src/hub_paths.dart';
 export 'src/hub_version.dart';
 export 'src/link/hub_handshake.dart';

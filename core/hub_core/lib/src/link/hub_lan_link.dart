@@ -118,6 +118,7 @@ class HubLanDialer {
     this.path = kHubLanLinkPath,
     this.connectTimeout = const Duration(seconds: 5),
     this.handshakeTimeout = const Duration(seconds: 10),
+    this.epoch = 1,
     DateTime Function()? clock,
     Random? random,
   }) : _clock = clock,
@@ -128,6 +129,7 @@ class HubLanDialer {
   final String path;
   final Duration connectTimeout;
   final Duration handshakeTimeout;
+  final int epoch;
   final DateTime Function()? _clock;
   final Random? _random;
 
@@ -161,6 +163,7 @@ class HubLanDialer {
         peer: peer,
         transport: transport,
         purpose: purpose,
+        epoch: epoch,
         clock: _clock,
         random: _random,
       );
@@ -217,6 +220,7 @@ class HubLanClientDialer {
     this.path = kHubLanLinkPath,
     this.connectTimeout = const Duration(seconds: 5),
     this.handshakeTimeout = const Duration(seconds: 10),
+    this.lastSeenEpoch,
     DateTime Function()? clock,
     Random? random,
   }) : _clock = clock,
@@ -231,6 +235,7 @@ class HubLanClientDialer {
   final String path;
   final Duration connectTimeout;
   final Duration handshakeTimeout;
+  final int? lastSeenEpoch;
   final DateTime Function()? _clock;
   final Random? _random;
 
@@ -265,6 +270,7 @@ class HubLanClientDialer {
         transport: transport,
         purpose: purpose,
         profile: profile,
+        lastSeenEpoch: lastSeenEpoch,
         clock: _clock,
         random: _random,
       );

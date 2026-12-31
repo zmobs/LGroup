@@ -8,6 +8,7 @@ import '../backup/hub_backup_crypto.dart';
 import '../daemon/control_client.dart';
 import '../daemon/control_endpoint.dart';
 import '../daemon/hub_daemon.dart';
+import '../host/hub_host_migration.dart';
 import '../hub_paths.dart';
 import '../hub_version.dart';
 import '../link/hub_lan_link.dart';
@@ -34,6 +35,12 @@ LGroup Hub daemon $kHubCoreVersion
                    [--target FILE] [--dry-run] [--data-dir DIR]
   lgroup-hub backup restore-attachments [--source outbox|cloud] [--hub-id ID]
                    [--token TOKEN] [--dry-run] [--data-dir DIR]
+  lgroup-hub host export <file> --passphrase PASS [--include-identity] [--data-dir DIR]
+  lgroup-hub host import <file> --passphrase PASS [--data-dir DIR] [--force]
+                   [--primary-terminal-id ID] [--reuse-identity]
+  lgroup-hub host verify <file> [--passphrase PASS]
+  lgroup-hub host handoff [--migrated-to TEXT] [--note TEXT] [--stop] [--data-dir DIR]
+  lgroup-hub host handoff-cancel [--data-dir DIR]
   lgroup-hub pair <code|status|cancel> [--data-dir DIR] [--hub-name NAME] [--code CODE]
   lgroup-hub invoke <command> [--data-dir DIR] [--args JSON] [--principal ID] [--req-id ID]
   lgroup-hub shutdown [--data-dir DIR]
@@ -68,6 +75,13 @@ LGroup Hub daemon $kHubCoreVersion
   --pair-api-token TOKEN      配对会合端点鉴权令牌（作为 Authorization: Bearer 头发送）
   --hub-name NAME             生成配对码时上报的 Hub 显示名（可选）
   --code CODE                 查询/取消指定配对码（pair status 可选；默认当前活动配对码）
+  --passphrase PASS           host 迁移包口令（或环境变量 LGROUP_HUB_MIGRATION_PASSPHRASE）
+  --include-identity          host export 时把旧 identity.json 一并加密进包（默认不带旧私钥）
+  --reuse-identity            host import 时复用包内旧 identity.json（默认新主机生成新身份密钥）
+  --force                     host import 目标已有 hub.db 时先备份旧库再覆盖
+  --migrated-to TEXT          host handoff 记录新主机提示（终端 ID / 名称，仅诊断）
+  --note TEXT                 host handoff 备注
+  --stop                      host handoff 成功后同时请求旧 Hub 停止
 
 退出码：0 成功；1 一般错误；2 主终端服务未运行；3 主终端服务已在运行；64 用法错误。
 ''';
@@ -112,6 +126,8 @@ Future<int> runHubCli(
       return _status(paths, out, err);
     case 'backup':
       return _backup(paths, parsed, out, err);
+    case 'host':
+      return _host(paths, parsed, out, err, env);
     case 'pair':
       return _pair(paths, parsed, out, err);
     case 'invoke':
@@ -393,6 +409,161 @@ Future<int> _backup(
   }
 }
 
+Future<int> _host(
+  HubPaths paths,
+  _ParsedArgs parsed,
+  StringSink out,
+  StringSink err,
+  Map<String, String> env,
+) async {
+  if (parsed.positional.length < 2) {
+    err.writeln(
+      '错误：host 需要 export / import / verify / handoff / handoff-cancel 子命令',
+    );
+    return 64;
+  }
+  final action = parsed.positional[1];
+  final passphrase =
+      (parsed.passphrase ?? env['LGROUP_HUB_MIGRATION_PASSPHRASE'] ?? '')
+          .trim();
+  final filePath = parsed.positional.length >= 3
+      ? parsed.positional[2].trim()
+      : '';
+  Future<int> invokeControl(String command, Map<String, dynamic> args) async {
+    final client = HubControlClient(paths);
+    try {
+      final result = await client.invoke(
+        command,
+        args: args,
+        principalId: parsed.principalId ?? 'cli',
+      );
+      out.writeln(const JsonEncoder.withIndent('  ').convert(result));
+      return 0;
+    } on HubNotRunningException catch (error) {
+      err.writeln(error.message);
+      return 2;
+    } on HubControlException catch (error) {
+      err.writeln('Host 迁移命令失败：${error.message}');
+      return 1;
+    } finally {
+      client.close();
+    }
+  }
+
+  switch (action) {
+    case 'export':
+      if (filePath.isEmpty) {
+        err.writeln('错误：host export 需要 <file> 参数');
+        return 64;
+      }
+      if (passphrase.isEmpty) {
+        err.writeln(
+          '错误：host export 需要 --passphrase 或环境变量 LGROUP_HUB_MIGRATION_PASSPHRASE',
+        );
+        return 64;
+      }
+      return invokeControl('hub.host.export', <String, dynamic>{
+        'filePath': filePath,
+        'passphrase': passphrase,
+        if (parsed.includeIdentity) 'includeIdentity': true,
+      });
+    case 'import':
+      if (filePath.isEmpty) {
+        err.writeln('错误：host import 需要 <file> 参数');
+        return 64;
+      }
+      if (passphrase.isEmpty) {
+        err.writeln(
+          '错误：host import 需要 --passphrase 或环境变量 LGROUP_HUB_MIGRATION_PASSPHRASE',
+        );
+        return 64;
+      }
+      final client = HubControlClient(paths);
+      var running = false;
+      try {
+        await client.health();
+        running = true;
+      } on HubNotRunningException {
+        running = false;
+      } on HubControlException {
+        running = false;
+      } finally {
+        client.close();
+      }
+      if (running) {
+        return invokeControl('hub.host.import', <String, dynamic>{
+          'filePath': filePath,
+          'passphrase': passphrase,
+          'dataDir': paths.dataDirectory.path,
+          if (parsed.force) 'force': true,
+          if (parsed.reuseIdentity) 'reuseIdentity': true,
+          if ((parsed.primaryTerminalId ?? '').trim().isNotEmpty)
+            'primaryTerminalId': parsed.primaryTerminalId!.trim(),
+        });
+      }
+      try {
+        final result = await HubHostMigration.importPackage(
+          filePath: filePath,
+          passphrase: passphrase,
+          targetPaths: paths,
+          force: parsed.force,
+          primaryTerminalId: (parsed.primaryTerminalId ?? '').trim().isEmpty
+              ? null
+              : parsed.primaryTerminalId!.trim(),
+          reuseIdentity: parsed.reuseIdentity,
+        );
+        out.writeln(const JsonEncoder.withIndent('  ').convert(result));
+        return 0;
+      } on HubHostMigrationException catch (error) {
+        err.writeln('导入失败（${error.code}）：${error.message}');
+        return 1;
+      } on Object catch (error) {
+        err.writeln('导入失败：$error');
+        return 1;
+      }
+    case 'verify':
+      if (filePath.isEmpty) {
+        err.writeln('错误：host verify 需要 <file> 参数');
+        return 64;
+      }
+      try {
+        final result = await HubHostMigration.verifyPackage(
+          filePath: filePath,
+          passphrase: passphrase.isEmpty ? null : passphrase,
+        );
+        out.writeln(const JsonEncoder.withIndent('  ').convert(result));
+        return 0;
+      } on HubHostMigrationException catch (error) {
+        err.writeln('校验失败（${error.code}）：${error.message}');
+        return 1;
+      } on Object catch (error) {
+        err.writeln('校验失败：$error');
+        return 1;
+      }
+    case 'handoff':
+      final args = <String, dynamic>{
+        if ((parsed.migratedTo ?? '').trim().isNotEmpty)
+          'migratedTo': parsed.migratedTo!.trim(),
+        if ((parsed.note ?? '').trim().isNotEmpty) 'note': parsed.note!.trim(),
+      };
+      final code = await invokeControl('hub.host.handoff', args);
+      if (code != 0 || !parsed.stopAfterHandoff) {
+        return code;
+      }
+      return _shutdown(paths, out, err);
+    case 'handoff-cancel':
+      return invokeControl(
+        'hub.host.handoff.cancel',
+        const <String, dynamic>{},
+      );
+    default:
+      err.writeln('错误：未知 host 子命令 $action');
+      err.writeln();
+      err.write(_usage);
+      return 64;
+  }
+}
+
 Future<int> _pair(
   HubPaths paths,
   _ParsedArgs parsed,
@@ -545,6 +716,13 @@ class _ParsedArgs {
     this.pairApiToken,
     this.hubName,
     this.pairCode,
+    this.passphrase,
+    this.includeIdentity = false,
+    this.reuseIdentity = false,
+    this.force = false,
+    this.migratedTo,
+    this.note,
+    this.stopAfterHandoff = false,
     this.error,
   });
 
@@ -579,6 +757,13 @@ class _ParsedArgs {
   final String? pairApiToken;
   final String? hubName;
   final String? pairCode;
+  final String? passphrase;
+  final bool includeIdentity;
+  final bool reuseIdentity;
+  final bool force;
+  final String? migratedTo;
+  final String? note;
+  final bool stopAfterHandoff;
   final String? error;
 
   static _ParsedArgs parse(List<String> args) {
@@ -613,6 +798,13 @@ class _ParsedArgs {
     String? pairApiToken;
     String? hubName;
     String? pairCode;
+    String? passphrase;
+    var includeIdentity = false;
+    var reuseIdentity = false;
+    var force = false;
+    String? migratedTo;
+    String? note;
+    var stopAfterHandoff = false;
     String? error;
     String takeValue(int index, String option) {
       if (index + 1 >= args.length) {
@@ -642,6 +834,22 @@ class _ParsedArgs {
       }
       if (arg == '--dry-run') {
         backupDryRun = true;
+        continue;
+      }
+      if (arg == '--include-identity') {
+        includeIdentity = true;
+        continue;
+      }
+      if (arg == '--reuse-identity') {
+        reuseIdentity = true;
+        continue;
+      }
+      if (arg == '--force') {
+        force = true;
+        continue;
+      }
+      if (arg == '--stop') {
+        stopAfterHandoff = true;
         continue;
       }
       String? inlineValue(String option) {
@@ -875,6 +1083,30 @@ class _ParsedArgs {
         }
         continue;
       }
+      final passphraseInline = inlineValue('--passphrase');
+      if (arg == '--passphrase' || passphraseInline != null) {
+        passphrase = passphraseInline ?? takeValue(i, '--passphrase');
+        if (passphraseInline == null) {
+          i++;
+        }
+        continue;
+      }
+      final migratedToInline = inlineValue('--migrated-to');
+      if (arg == '--migrated-to' || migratedToInline != null) {
+        migratedTo = migratedToInline ?? takeValue(i, '--migrated-to');
+        if (migratedToInline == null) {
+          i++;
+        }
+        continue;
+      }
+      final noteInline = inlineValue('--note');
+      if (arg == '--note' || noteInline != null) {
+        note = noteInline ?? takeValue(i, '--note');
+        if (noteInline == null) {
+          i++;
+        }
+        continue;
+      }
       if (arg.startsWith('-')) {
         error ??= '未知选项 $arg';
         continue;
@@ -913,6 +1145,13 @@ class _ParsedArgs {
       pairApiToken: pairApiToken,
       hubName: hubName,
       pairCode: pairCode,
+      passphrase: passphrase,
+      includeIdentity: includeIdentity,
+      reuseIdentity: reuseIdentity,
+      force: force,
+      migratedTo: migratedTo,
+      note: note,
+      stopAfterHandoff: stopAfterHandoff,
       error: error,
     );
   }

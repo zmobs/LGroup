@@ -371,6 +371,7 @@ class HubRelayClientDialer {
     this.headers = const <String, dynamic>{},
     this.connectTimeout = const Duration(seconds: 8),
     this.handshakeTimeout = const Duration(seconds: 10),
+    this.lastSeenEpoch,
     DateTime Function()? clock,
     Random? random,
   }) : _clock = clock,
@@ -380,6 +381,7 @@ class HubRelayClientDialer {
   final String hubId;
   final String hubPublicKey;
   final String deviceId;
+  final int? lastSeenEpoch;
   final Map<String, dynamic> headers;
   final Duration connectTimeout;
   final Duration handshakeTimeout;
@@ -422,6 +424,7 @@ class HubRelayClientDialer {
         transport: HubLinkTransport.relay,
         purpose: purpose,
         profile: profile,
+        lastSeenEpoch: lastSeenEpoch,
         clock: _clock,
         random: _random,
       );

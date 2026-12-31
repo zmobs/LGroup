@@ -71,9 +71,30 @@ class HubClientFrameDispatcher {
       case 'bot_task_input':
         await _handleTaskInput(frame);
       default:
-        // 未知帧忽略（不打断连接）。
+        // 其他服务（附件/任务/握手）消费的帧不在这里重复报错；其余未知帧
+        // 回显请求关联字段后返回非致命 hub_error，不打断连接。
+        if (!type.isEmpty && !_handledElsewhere(type)) {
+          await _sendError(frame, 'bad_frame', '未知帧类型：$type');
+        } else if (type.isEmpty) {
+          await _sendError(frame, 'bad_frame', '缺少帧类型');
+        }
         break;
     }
+  }
+
+  bool _handledElsewhere(String type) {
+    if (type.startsWith('blob_') ||
+        type.startsWith('hub_') ||
+        type.startsWith('relay_')) {
+      return true;
+    }
+    return const <String>{
+      'bot_confirm_request',
+      'bot_task_accepted',
+      'bot_task_status',
+      'bot_task_progress',
+      'bot_task_result',
+    }.contains(type);
   }
 
   /// 释放事件监听（daemon 停止时调用）。
@@ -688,7 +709,30 @@ class HubClientFrameDispatcher {
       'code': code,
       'message': message,
       'fatal': false,
+      ..._correlationFields(frame.frame),
     });
+  }
+
+  /// 回显客户端请求的关联字段，便于客户端按 reqId 精确回滚/提示；
+  /// 缺省字段不写入，保持帧形状宽松兼容。
+  static Map<String, dynamic> _correlationFields(Map<String, dynamic> frame) {
+    final nested = _map(frame['message']);
+    final fields = <String, dynamic>{};
+    for (final key in const <String>[
+      'reqId',
+      'id',
+      'interactionId',
+      'taskId',
+    ]) {
+      var value = _str(frame[key]);
+      if (value.isEmpty && nested != null) {
+        value = _str(nested[key]);
+      }
+      if (value.isNotEmpty) {
+        fields[key] = value;
+      }
+    }
+    return fields;
   }
 
   // ---------------------------------------------------------------------------

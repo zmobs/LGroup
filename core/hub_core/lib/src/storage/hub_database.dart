@@ -222,7 +222,9 @@ class HubDatabase {
       if (createdAtRaw == null) {
         writeMeta('created_at', '$createdAt');
       }
-      writeMeta('schema_version', '$schemaVersion');
+      if (readMeta('schema_version') != '$schemaVersion') {
+        writeMeta('schema_version', '$schemaVersion');
+      }
       return HubIdentity(
         hubId: hubId,
         primaryTerminalId: primary,
