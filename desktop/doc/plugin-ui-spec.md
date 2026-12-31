@@ -368,14 +368,14 @@
 
 | 组件 | 字段 |
 | --- | --- |
-| `text` | `text`（字符串或 `{bind,format}`）、`tone` `size` `weight` `align` `maxLines`（都可绑定）；可选 `fontFamily` / `fontSize`（仅绑定，见 §4.6）、`autoFit`（布尔或绑定，为真时按可用空间等比缩小，保留声明字号字体样式）、`selectable`（布尔或绑定，渲染为可选文本 `SelectableText`）、`overflow`（`ellipsis` / `clip` / `fade` / `visible` 或绑定；不写时沿用 `maxLines` 非空则为 `ellipsis` 的旧行为）、`lineHeight`（0.5–4.0 数值或绑定，行高倍数）、`letterSpacing`（-5–20 数值或绑定）；链接 `href` 仍未提供 |
+| `text` | `text`（字符串或 `{bind,format}`）、`tone` `size` `weight` `align` `maxLines`（都可绑定）；可选 `fontFamily` / `fontSize`（仅绑定，见 §4.6）、`autoFit`（布尔或绑定，为真时按可用空间等比缩小，保留声明字号字体样式）、`selectable`（布尔或绑定，渲染为可选文本 `SelectableText`）、`overflow`（`ellipsis` / `clip` / `fade` / `visible` 或绑定；不写时沿用 `maxLines` 非空则为 `ellipsis` 的旧行为）、`lineHeight`（0.5–4.0 数值或绑定，行高倍数）、`letterSpacing`（-5–20 数值或绑定）、`href`（http/https 字符串或绑定，≤500 字）；`href` 非空时渲染为链接样式（主题主色 + 下划线，可点击），点击通过页面控制器调用 `browser.open`（参数 `url`）；插件需在 `manifest.uses` 声明 `browser.open` 并具备 `component.browser` 权限（按现有 Host API 发布者/权限约束） |
 | `status` | `text` `tone` `icon`（`info` `success` `warning` `error`） |
 | `badge` | `label`（必填，字符串或绑定，≤40 字）、`tone`（`neutral` / `primary` / `success` / `warning` / `error`，静态或绑定）；渲染为小胶囊标签 |
 | `progress` | `value`（绑定 0~1；缺省或绑定为空时显示不确定进度）、`label`（支持绑定）、`tone`（支持 `state/form` 绑定）、`color`（`#RRGGBB` 或绑定）、`thickness`（1~24dp，默认 6，支持绑定）、`animate`（布尔或绑定，默认 `false`；为真且 `value` 为数值时约 250ms 补间，值不确定/非数值保持原行为） |
 | `keyValue` | `items: [{label, value}]`，`value` 支持绑定；`animate`（布尔或绑定，默认 `false`；为真时数值型 `value` 补间并用其 `format` 格式化，值不确定/非数值保持原行为） |
 | `image` | `src`（包内相对路径，或 `data:image/...;base64,...`）、`height`（token：`xs` 20px 行内小图标 / `sm` 80 / `lg` 180，缺省 120）、`fit`；可选 `placeholder`（字符串或绑定，≤80 字，加载中/无图时显示文案）、`errorText`（字符串或绑定，≤80 字，加载失败显示）、`aspectRatio`（0.1–10 数值或绑定，按比例约束容器）、`radius`（静态枚举 `none` / `xs` / `sm` / `md` / `lg` 圆角 token）、`width`（token `xs` / `sm` / `md` / `lg` / `xl` 对应 20 / 80 / 120 / 180 / 240，或 0–4096 数值，不支持绑定）；未写 `width` 时仍沿用通用布局 `width` / `height` 与 `aspectRatio` |
 | `list` | `items`（绑定数组）、`item`（模板节点）、`emptyText`（支持绑定）、`loadingBind`（`{bind: "state.loading"}`，为真时显示宿主骨架屏）；行增删带淡入/收起过渡。行数 > 50 且所在布局有有限高度约束（例如通用 `height` / `maxHeight` 限定）时切换为 `ListView.builder` 懒构建；高度无界或 ≤ 50 行仍走原有动画列表；行内仍可用 `item.index` / `item.count`；支持 `sortBy`（字段名，支持点路径）、`sortOrder`（`asc`/`desc`，默认 `asc`）、`searchBind`（`form.*` / `local.*` 查询文本，大小写不敏感子串过滤）、`searchFields`（限定字段数组，最多 16 项，缺省搜索该项所有标量值）。仅本地 `items` 列表生效，`list.source` 分页数据源不应用；过滤排序后的列表决定 `item.index` / `item.count` |
-| `dataGrid` | `rows`（绑定数组）、`columns: [{key,label,align?,format?}]` 或 `columnsBind`（绑定 `state.*` / `env.*` 的动态列）、`emptyText`、`selectBind`（`form.*` / `local.*` 行勾选）、`rowActions`、`pageSize`（1–200）；行内 `item.*` 可用于参数绑定。`pageSize` 提供且行数超过 `pageSize` 时做本地分页，表格下方显示「上一页 / 第 X / Y 页 / 下一页」，`selectBind` 行下标仍按原始行，未提供或行数 ≤ `pageSize` 保持原样（本地分页，非懒加载）。`rowActions` 条目既支持旧式按钮 `{label,variant?,onTap,confirm?,disabledIf?}`，也支持带 `type` 的通用叶子组件节点（如 `switch` / `checkbox` / `button`），按行内 `item.*` 解析，与通用组件同校验同渲染，不允许容器组件；列支持 `width`（40–1200 数值，固定列宽）；`onRowTap`（动作，点击数据单元格按当前行 `item.*` 触发，操作列按钮不触发）、`sortBy` / `sortOrder`（对 `rows` 排序后再分页/渲染）；固定表头与完整列排序交互仍未实现 |
+| `dataGrid` | `rows`（绑定数组）、`columns: [{key,label,align?,format?,width?,sortable?}]` 或 `columnsBind`（绑定 `state.*` / `env.*` 的动态列）、`emptyText`、`selectBind`（`form.*` / `local.*` 行勾选）、`rowActions`、`pageSize`（1–200）、`stickyHeader`（布尔或绑定，默认 `false`）；行内 `item.*` 可用于参数绑定。`pageSize` 提供且行数超过 `pageSize` 时做本地分页，表格下方显示「上一页 / 第 X / Y 页 / 下一页」，`selectBind` 行下标仍按原始行，未提供或行数 ≤ `pageSize` 保持原样（本地分页，非懒加载）。`rowActions` 条目既支持旧式按钮 `{label,variant?,onTap,confirm?,disabledIf?}`，也支持带 `type` 的通用叶子组件节点（如 `switch` / `checkbox` / `button`），按行内 `item.*` 解析，与通用组件同校验同渲染，不允许容器组件；列支持 `width`（40–1200 数值，固定列宽）；`onRowTap`（动作，点击数据单元格按当前行 `item.*` 触发，操作列按钮不触发）、`sortBy` / `sortOrder`（对 `rows` 排序后再分页/渲染）。`stickyHeader` 在布局高度有界时（如外层 `height` / `maxHeight` 限定）固定表头、数据行区域在剩余高度内滚动；高度无界时退回普通整表；可与 `pageSize` / 排序组合。`columns[].sortable`（静态布尔，默认 `false`）：至少一列可排序时点击表头切换排序（新列按 `asc`，同列 `asc` / `desc` 切换），表头显示升降序指示；排序后决定 `item.index` / `item.count` 与分页。至此列宽、列排序、行点击、固定表头、行级 busy 全部完成（P1-3 收尾） |
 | `keyGrid` | `keys: [{id,label?,x,y,w,h,kind?}]`（相对坐标，`kind` 为 `white`/`black`）、`columns` `rows` `emptyText`、`active: {session?,bind?,field?}`（session 走宿主状态通道，bind 走 `state.*`）、`onPress: {action,params?}`（鼠标点击预览，低频） |
 | `dynamicForm` | `fields`（绑定数组，schema 来自 `state`/`env`/`form`）、`bind`（必须是 `form.*` 或 `local.*`，字段值写到 `bind.<key>`）、`emptyText` `gap`；字段描述 `{key,label?,type?,placeholder?,description?,enabled?,options?,min?,max?,suffix?,maxLength?,minLines?,maxLines?,onChange?}`，`type` 支持 `text`（默认）/ `multiline` / `secret` / `number` / `select` / `switch` / `checkbox` / `code` |
 
@@ -944,6 +944,8 @@ ui.input.chipsStepper
 ui.text.lineHeightLetterSpacing
 ui.image.widthToken
 ui.animation.progressKeyValue
+ui.dataGrid.stickyHeaderSort
+ui.text.href
 ``
 
 ---
@@ -970,9 +972,11 @@ ui.animation.progressKeyValue
 1. **通用原语进白名单**：至少有 2~3 个插件真实需要才新增组件，优先组合现有节点，不为单个插件开特例。
 2. **系统能力留宿主**：文件选择、SQLite、注册表、hosts 写入、提权等继续通过宿主动作 + `uses` + 权限声明暴露，DSL 只声明与展示，不开放原始 fs/process。
 3. **实时/原生交互不硬迁**：全局键盘钩子、实时按键流、音频、动画等不进入声明式界面职责。
-4. **只增不改**：新增节点/属性必须可选，沿用 §13 版本策略；每个新组件同时更新 `ui_schema.dart`、校验器、渲染器、组件测试与渲染测试。
+4. **只增不改**：新增节点/属性必须可选，沿用 §13 版本策略；每个新组件同时更新 `ui_schema.dart`、校验器、渲染器、组件测试与渲染测试。新增组件必须同时补校验测试与渲染测试，并纳入「组件白名单与渲染器类型集合一致性门禁」（`kPluginUiRendererComponentTypes` vs `kPluginComponents`，见 P2-4 渲染测试基线）。
 5. **页面级视觉基线**：官方插件主页面改动必须同步更新 `desktop/test/goldens/plugin_pages/<id>.png`；新增插件默认纳入 `plugin_pages_golden_test.dart`（仅 Windows 维护，Ahem 字体，覆盖布局/颜色/间距，不覆盖字形）。更新命令：`cd desktop && flutter test --update-goldens test/plugin_pages_golden_test.dart`。
 6. **复用边界**：涉及新权限 id 时同步更新 `doc/plugin-marketplace-plan.md#4.3` 与能力文档。
+7. **l10n 决策**：插件自带文案，不做 l10n——DSL 不提供「$t」/ 宿主语言包替换；宿主仅负责组件内置文案（校验错误、分页按钮、默认空态等，当前为中文）。
+8. **脚本 UI 能力差异**：脚本 UI（`uiKind=script`）与声明式 UI 的组件覆盖、事件订阅、刷新、节点 local 状态等差异清单维护在 [plugin-script-ui.md](./plugin-script-ui.md)「与声明式 UI 的能力差异」小节；脚本运行时能力补齐另记后续。
 
 ### 15.2 第一层：通用 UI 原语
 
@@ -1051,3 +1055,11 @@ ui.animation.progressKeyValue
   - `image` 新增 `width` 档位：token `xs`/`sm`/`md`/`lg`/`xl`（20/80/120/180/240）或 0–4096 数值（不支持绑定）；P1-7 完成。
   - `progress` 与 `keyValue` 新增 `animate`（布尔或绑定，默认 `false`）：`progress` 为真且 `value` 为数值时约 250ms 补间；`keyValue` 为真时数值型 `value` 补间并用其 `format` 格式化；值不确定/非数值时保持原行为。P1-13 完成，手势动画 P1-14 仍未做。
   - `kSupportedHostFeatures` 追加 `ui.action.then`、`ui.input.chipsStepper`、`ui.text.lineHeightLetterSpacing`、`ui.image.widthToken`、`ui.animation.progressKeyValue`。
+- **变更记录 2026-12-31（P1-3/P1-6 收尾 / 路径缓存 / l10n 决策 / 脚本差异清单）**：
+  - `dataGrid` 新增 `stickyHeader`（布尔或绑定，默认 `false`）：布局高度有界时表头固定、数据行区域在剩余高度内滚动；高度无界时退回普通整表；可与 `pageSize` / 排序组合。`columns[]` 新增 `sortable`（静态布尔，默认 `false`）：至少一列可排序时点击表头切换排序（新列 `asc`，同列 `asc`/`desc` 切换），表头显示升降序指示；排序后决定 `item.index` / `item.count` 与分页。P1-3 全部完成（列宽/列排序/行点击/固定表头/行级 busy）。
+  - `text` 新增 `href`（http/https 字符串或绑定，≤500 字）：非空时渲染链接样式（主题主色 + 下划线，可点击），点击通过页面控制器调用 `browser.open`（参数 `url`）；插件需在 `manifest.uses` 声明 `browser.open` 并具备 `component.browser` 权限。P1-6 完成（`selectable` / `overflow` / `lineHeight` / `letterSpacing` / `href`）。
+  - 页面控制器 `resolvePath` 增加路径分段缓存，减少重复 `split('.')`（P2-1 进展；节点级订阅/局部重建仍待后续）。
+  - 多语言决策：插件自带文案，不做 l10n；DSL 不提供 `$t` / 宿主语言包替换，宿主仅负责组件内置文案（校验错误、分页按钮、默认空态等，当前为中文）。P2-2 明确关闭。
+  - 渲染测试基线：组件白名单与渲染器类型集合一致性测试（`kPluginUiRendererComponentTypes` vs `kPluginComponents`）+ 校验/渲染测试已作为门禁；后续新增组件必须同时补校验测试与渲染测试，契约写进 §15.1。P2-4 完成。
+  - 脚本 UI 与声明式 UI 的能力差异清单补齐至 [plugin-script-ui.md](./plugin-script-ui.md)「与声明式 UI 的能力差异」小节（P2-5 清单完成，脚本运行时能力补齐另记后续）。
+  - `kSupportedHostFeatures` 追加 `ui.dataGrid.stickyHeaderSort`、`ui.text.href`。

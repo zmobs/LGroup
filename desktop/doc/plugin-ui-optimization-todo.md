@@ -1,6 +1,6 @@
 # DSL 引擎（plugin-ui）待优化清单
 
-> 状态：审查完成（2026-12-23）；**批次 1 已落地**（P0-1/2/3/7/9/10/12）；**批次 2 全部完成**（2026-12-31：P0-8/P1-1/P1-17/P1-18 + P0-4/P0-5/P0-6/P1-19）；**批次 3 前半已落地**（2026-12-31：P1-15/P1-22 + P1-6/P1-7 主要能力 + P1-20 的 timeoutMs/debounceMs）；**批次 3 后半已落地**（2026-12-31：P1-20 retry/P1-23 版本协商/P1-5 textField/P1-2 列表排序搜索过滤/P1-3 列宽与行点击及排序部分）；**下一批已落地**（2026-12-31：P1-11 section 折叠/P1-12 grid/P1-21 fields 错误定位 + P1-4 部分组件 radioGroup/datePicker/timePicker/badge）；**再下一批已落地**（2026-12-31：P1-9 容器样式/P1-10 row shrink/P1-16 local 状态/P0-13 格式化器扩展）；**本轮已落地**（2026-12-31：P1-18 `then` 链/P1-4 `chips` + `numberField.stepper`/P1-6 `lineHeight`/`letterSpacing`/P1-7 `image.width` 档位/P1-13 `progress`/`keyValue` 数值动画）；剩余：P0-11 共享元素、P1-3 固定表头与完整列排序交互、P1-6 href 链接（+宿主打开 URL，仅此项）、P1-14 手势动画评估、P2-1/2/3/4/5 等
+> 状态：审查完成（2026-12-23）；**批次 1 已落地**（P0-1/2/3/7/9/10/12）；**批次 2 全部完成**（2026-12-31：P0-8/P1-1/P1-17/P1-18 + P0-4/P0-5/P0-6/P1-19）；**批次 3 前半已落地**（2026-12-31：P1-15/P1-22 + P1-6/P1-7 主要能力 + P1-20 的 timeoutMs/debounceMs）；**批次 3 后半已落地**（2026-12-31：P1-20 retry/P1-23 版本协商/P1-5 textField/P1-2 列表排序搜索过滤/P1-3 列宽与行点击及排序部分）；**下一批已落地**（2026-12-31：P1-11 section 折叠/P1-12 grid/P1-21 fields 错误定位 + P1-4 部分组件 radioGroup/datePicker/timePicker/badge）；**再下一批已落地**（2026-12-31：P1-9 容器样式/P1-10 row shrink/P1-16 local 状态/P0-13 格式化器扩展）；**本轮已落地**（2026-12-31：P1-18 `then` 链/P1-4 `chips` + `numberField.stepper`/P1-6 `lineHeight`/`letterSpacing`/P1-7 `image.width` 档位/P1-13 `progress`/`keyValue` 数值动画）；**收尾批已落地**（2026-12-31：P1-3 固定表头与列排序/P1-6 `href`/P2-2 l10n 决策/P2-4 渲染测试基线/P2-5 脚本差异清单 + P2-1 路径缓存进展）；剩余：P0-11 共享元素、P1-14 手势动画评估、P2-1 完整性能优化（节点级订阅/局部重建）、P2-3 调试工具
 > 基线：`main@10f2c3e`（审查时点）
 > 范围：`core/plugin_core`（组件白名单 / ui.json 校验 / Host API 目录）+ `core/app_kit/lib/widgets/plugin_ui`（渲染器 / 控制器 / 页面宿主）+ `desktop/doc/plugin-ui-spec.md`
 > 说明：本清单只记录「表达力 / 运行时」缺口，不评价具体插件。每条给出证据 `file:line` 与建议方案；`[ ]` 用于逐条销账，`[x]` 表示已处理。
@@ -63,14 +63,17 @@
   - 已落地（2026-12-31）：`dialog` 新增 `size`（`sm`/`md`/`lg` 对应内容区宽 360/520/720，默认 `md`，可绑定）与 `actions`（可选数组，带 `type` 的通用叶子组件节点，通常为 `button`，不允许容器/嵌套 dialog）；`actions` 非空渲染在底部操作区，为空保持标题栏关闭按钮布局；`title/description/closeLabel` 绑定延续。提交中禁用态未做统一声明，现仅依赖按钮自身忙碌态（`busyLabel`/动作在途禁用）。契约见 `plugin-ui-spec.md` §4.1。
 - [x] **P1-2 列表排序 / 过滤 / 搜索**：`list` 增加 `sortBy` / `filter` / `searchBind`（宿主侧执行，插件只声明）；本地分页与 `source` 分页共用交互。
   - 已落地（2026-12-31 批次 3 后半）：`list` 新增 `sortBy`（字段名，支持点路径）、`sortOrder`（`asc`/`desc`，默认 `asc`）、`searchBind`（`form.*` 查询文本，大小写不敏感子串过滤）、`searchFields`（限定搜索字段数组，最多 16 项、每项 ≤64 字符，缺省搜索该项所有标量值）。限制：仅本地 `items` 列表生效，`list.source` 分页数据源不应用；过滤排序后的列表决定 `item.index` / `item.count`；未新增任意 `filter` 表达式（搜索关键字过滤由 `searchBind` / `searchFields` 承担）。契约见 `plugin-ui-spec.md` §4.2。
-- [ ] **P1-3 `dataGrid` 增强**：列宽（固定/弹性/内容）、列排序、行点击、固定表头、行级 busy。（进展：行内已支持通用节点控件与节点级在途禁用 / 失败回滚，见 P0-14；2026-12-31 批次 3 后半已落地 `columns[].width` 40–1200 固定列宽、`onRowTap` 数据单元格行点击（操作列按钮不触发）、`sortBy`/`sortOrder` 对 rows 排序后再分页/渲染；固定表头、点击表头切换排序等完整列排序交互仍待做）
+- [x] **P1-3 `dataGrid` 增强**：列宽（固定/弹性/内容）、列排序、行点击、固定表头、行级 busy。
+  - 已落地（2026-12-31）：`columns[].width` 40–1200 固定列宽、`onRowTap` 数据单元格行点击（操作列按钮不触发）、`sortBy`/`sortOrder` 对 rows 排序后再分页/渲染、行内通用节点控件与节点级在途禁用/失败回滚（P0-14）、旧式 `rowActions` 行级 spinner（P1-19）。
+  - 收尾（2026-12-31）：新增 `stickyHeader`（布尔或绑定，默认 `false`）——布局高度有界时（如外层 `height`/`maxHeight` 限定）表头固定、数据行区域在剩余高度内滚动；高度无界时退回普通整表；可与 `pageSize`/排序组合。`columns[]` 新增 `sortable`（静态布尔，默认 `false`）——至少一列可排序时点击表头切换排序（新列 `asc`，同列 `asc`/`desc` 切换），表头显示升降序指示；排序后决定 `item.index`/`item.count` 与分页。至此列宽、列排序、行点击、固定表头、行级 busy 全部完成。契约见 `plugin-ui-spec.md` §4.2。
 - [x] **P1-4 补常见输入组件**：`slider`、`radio`、`datePicker` / `timePicker`、`chips`、`badge`；`numberField` 支持步进器样式与空值。
   - 已落地（2026-12-31 下一批）：`radioGroup`、`datePicker`、`timePicker`、`badge`；`button.validate` / `validateForm` 已纳入 `radioGroup` / `datePicker` / `timePicker` 的 `required`。
   - 已落地（2026-12-31 本轮）：新增 `chips` 输入组件（`bind` 可写绑定，值为选中值数组；`label`；`options` 静态数组或 `state.*` 绑定 `[{value,label}]`；`onChange` 动作，`event.value` 为新选中值数组），渲染为 Wrap 的 FilterChip 多选组；`numberField` 新增 `stepper`（布尔或绑定，为 `true` 时显示加减按钮按 `step`/`min`/`max` 调整数值）。`slider` 原本已有。至此 P1-4 全部组件完成（`slider` 既有、`radioGroup`/`badge`/`datePicker`/`timePicker`/`chips`/`numberField` 步进器）。契约见 `plugin-ui-spec.md` §4.2 / §4.3 / §4.3.1。
 - [x] **P1-5 `textField` 交互补齐**：`onChange`（带去抖）、焦点/`autofocus`、错误态、`multiline` 行高控制、`secret` 的显示切换。
   - 已落地（2026-12-31 批次 3 后半）：`textField` 新增 `autofocus`（布尔或绑定）、`onChange`（动作，输入变化时先写回表单再触发，参数支持 `{{event.value}}`，可配合 `debounceMs`）；`secret:true` 输入框新增明文/密文切换按钮；字段错误提示已在 P0-4 实现。限制：`multiline` 行高控制未单独做。契约见 `plugin-ui-spec.md` §4.3。
-- [ ] **P1-6 文本能力**：可选复制（`selectable`）、链接（`href` + 宿主打开）、`overflow`（`ellipsis` / `clip` / `fade`）、行高与字距 token。
-  - 进展（2026-12-31）：已落地 `selectable`（布尔或绑定，渲染为 `SelectableText`）、`overflow`（`ellipsis` / `clip` / `fade` / `visible` 或绑定；不写时沿用 `maxLines` 非空则 `ellipsis` 的旧行为）、`lineHeight`（0.5–4.0 数值或绑定，行高倍数）、`letterSpacing`（-5–20 数值或绑定）。仅剩 `href` 链接（+ 宿主打开 URL）待做。契约见 `plugin-ui-spec.md` §4.2。
+- [x] **P1-6 文本能力**：可选复制（`selectable`）、链接（`href` + 宿主打开）、`overflow`（`ellipsis` / `clip` / `fade`）、行高与字距 token。
+  - 进展（2026-12-31）：已落地 `selectable`（布尔或绑定，渲染为 `SelectableText`）、`overflow`（`ellipsis` / `clip` / `fade` / `visible` 或绑定；不写时沿用 `maxLines` 非空则 `ellipsis` 的旧行为）、`lineHeight`（0.5–4.0 数值或绑定，行高倍数）、`letterSpacing`（-5–20 数值或绑定）。
+  - 收尾（2026-12-31）：`text.href` 落地（http/https 字符串或绑定，≤500 字）；非空时渲染链接样式（主题主色 + 下划线，可点击），点击通过页面控制器调用 `browser.open`（参数 `url`）。依赖：插件需在 `manifest.uses` 声明 `browser.open` 并具备 `component.browser` 权限（按现有 Host API 发布者/权限约束）。至此 P1-6 完成（`selectable`/`overflow`/`lineHeight`/`letterSpacing`/`href`）。契约见 `plugin-ui-spec.md` §4.2。
 - [x] **P1-7 `image` 增强**：`placeholder` / `errorText`、圆角 token、`aspectRatio`、`width` 档位（配合 `xs` 图标）。
   - 已落地（2026-12-31 批次 3 前半）：`image` 新增 `placeholder` / `errorText`（字符串或绑定，≤80 字，分别用于加载中/无图与加载失败文案）、`aspectRatio`（0.1–10 数值或绑定）、静态 `radius`（`none` / `xs` / `sm` / `md` / `lg` 圆角 token）。已落地（2026-12-31 本轮）：`width` 档位完成（token `xs`/`sm`/`md`/`lg`/`xl` 对应 20/80/120/180/240，或 0–4096 数值，不支持绑定）；未写 `width` 时沿用通用布局 `width` / `height` 与 `aspectRatio`。
 - [x] **P1-8 `progress` 支持 indeterminate**：`value` 缺失时显示不确定进度（已落地：`value` 缺省或绑定为空走 `AppLinearProgress(value: null)`，渲染不确定进度动画）。
@@ -165,10 +168,14 @@
 ### P2
 
 - [ ] **P2-1 渲染性能**：整页 `AnimatedBuilder` 重建（`plugin_page_host.dart:198-202`）+ 任意 notify 全树 rebuild + `resolvePath` 每次 `split('.')`。方案：按节点粒度订阅（`ListenableBuilder` + 绑定路径依赖收集）、缓存解析结果、列表项 `const` 化。
-- [ ] **P2-2 多语言钩子**：文案全部硬编码在 `ui.json`；评估 `$t` 占位 + 宿主语言包，或明确「插件自带文案、不做 l10n」。
+  - 进展（2026-12-31）：页面控制器 `resolvePath` 增加路径分段缓存，减少重复 `split('.')`。完整节点级订阅/局部重建仍待后续优化，本项保持未完成。
+- [x] **P2-2 多语言钩子**：文案全部硬编码在 `ui.json`；评估 `$t` 占位 + 宿主语言包，或明确「插件自带文案、不做 l10n」。
+  - 决策（2026-12-31）：明确「插件自带文案，不做 l10n」——DSL 不提供「$t」/ 宿主语言包替换；宿主仅负责组件内置文案（校验错误、分页按钮、默认空态等，当前为中文）。作为明确决策关闭。契约见 `plugin-ui-spec.md` §15.1。
 - [ ] **P2-3 调试工具**：`plgb` / 宿主加「UI 结构树 + 节点高亮 + 绑定值检查」，安装校验失败给出可点击定位。
-- [ ] **P2-4 渲染测试基线**：新组件必须同时有校验测试与渲染测试（golden 或 widget 断言），纳入 `plugin-ui-spec.md` §15.1 的「只增不改」检查表。
-- [ ] **P2-5 脚本 UI 对齐**：`uiKind=script` 与声明式共用组件时，补齐两边能力差异清单（事件、局部刷新、节点 local 状态）。
+- [x] **P2-4 渲染测试基线**：新组件必须同时有校验测试与渲染测试（golden 或 widget 断言），纳入 `plugin-ui-spec.md` §15.1 的「只增不改」检查表。
+  - 基线（2026-12-31）：现有门禁已具备组件白名单与渲染器类型集合一致性测试（`kPluginUiRendererComponentTypes` vs `kPluginComponents`）+ 校验/渲染测试；后续新增组件必须同时补校验测试与渲染测试，契约已写进 `plugin-ui-spec.md` §15.1 检查表。
+- [x] **P2-5 脚本 UI 对齐**：`uiKind=script` 与声明式共用组件时，补齐两边能力差异清单（事件、局部刷新、节点 local 状态）。
+  - 清单（2026-12-31）：已在 `plugin-script-ui.md` 新增「与声明式 UI 的能力差异」小节，如实列出组件覆盖、事件订阅/作用域、页面级刷新、节点 local 状态、表单校验、多动作/`then`、局部刷新等事实清单；脚本运行时能力补齐另记后续。
 
 ## 7. 实施计划（建议）
 
@@ -206,7 +213,9 @@
 
 本轮已完成（2026-12-31）：P1-18 `then` 链（动作对象可选 `then` 数组，非空最多 8 项，then 内不支持嵌套，逐项应用自身参数，失败即停；P1-18 完整）、P1-4 `chips`（FilterChip 多选组，`event.value` 为新选中值数组）+ `numberField.stepper`（按 `step`/`min`/`max` 加减；P1-4 全部组件完成）、P1-6 `lineHeight`（0.5–4.0）/`letterSpacing`（-5–20）（仅剩 `href` 链接待做）、P1-7 `image.width` 档位（token `xs/sm/md/lg/xl` = 20/80/120/180/240 或 0–4096 数值，不支持绑定；P1-7 完成）、P1-13 `progress`/`keyValue` 数值动画（`animate` 默认 `false`，数值型 value 约 250ms 补间，不确定/非数值保持原行为；P1-14 手势动画仍未做）；`kSupportedHostFeatures` 追加 `ui.action.then` / `ui.input.chipsStepper` / `ui.text.lineHeightLetterSpacing` / `ui.image.widthToken` / `ui.animation.progressKeyValue`。
 
-剩余：P0-11 共享元素、P1-3 固定表头与完整列排序交互、P1-6 `href` 链接（+宿主打开 URL）、P1-14 手势动画评估、P2-*（P2-1 渲染性能、P2-2 多语言、P2-3 调试工具、P2-4 渲染测试基线、P2-5 脚本 UI 对齐）等。
+收尾批已完成（2026-12-31）：P1-3 固定表头与列排序交互（`dataGrid.stickyHeader`、`columns[].sortable`；P1-3 全部完成）、P1-6 `href` 链接（点击经页面控制器调用 `browser.open`，需 `manifest.uses` 声明与 `component.browser` 权限；P1-6 全部完成）、P2-2 多语言明确决策（插件自带文案、不做「$t」；关闭）、P2-4 渲染测试基线（白名单/渲染器类型集合一致性门禁 + 新组件须补校验与渲染测试，契约入 §15.1；关闭）、P2-5 脚本 UI 差异清单（补在 `plugin-script-ui.md`「与声明式 UI 的能力差异」；脚本运行时能力补齐另记后续）、P2-1 路径分段缓存进展（节点级订阅/局部重建仍待后续，保持未完成）；`kSupportedHostFeatures` 追加 `ui.dataGrid.stickyHeaderSort` / `ui.text.href`。
+
+剩余：P0-11 共享元素、P1-14 手势动画评估、P2-1 完整渲染性能优化（节点级订阅/局部重建）、P2-3 调试工具。
 
 ## 8. 验收与门禁
 

@@ -1,4 +1,4 @@
-﻿/// UI 组件白名单与样式 token。
+/// UI 组件白名单与样式 token。
 ///
 /// 这里只声明「允许哪些组件、每个组件允许哪些属性」，具体渲染在 Flutter 宿主；
 /// 插件核心包保持纯 Dart，渲染器按 `type` 分派。
@@ -112,6 +112,7 @@ const Map<String, PluginComponentSpec> kPluginComponents =
           'overflow',
           'lineHeight',
           'letterSpacing',
+          'href',
         },
         requiredProps: <String>{'text'},
       ),
@@ -229,6 +230,7 @@ const Map<String, PluginComponentSpec> kPluginComponents =
           'onRowTap',
           'sortBy',
           'sortOrder',
+          'stickyHeader',
         },
         requiredProps: <String>{'rows'},
       ),

@@ -110,6 +110,8 @@ const Set<String> kSupportedHostFeatures = <String>{
   'ui.text.lineHeightLetterSpacing',
   'ui.image.widthToken',
   'ui.animation.progressKeyValue',
+  'ui.dataGrid.stickyHeaderSort',
+  'ui.text.href',
 };
 
 /// 原生插件当前支持的 sidecar ABI 版本。

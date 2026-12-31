@@ -713,6 +713,7 @@ class PluginUiController extends ChangeNotifier {
       }
     }
     _debounces.clear();
+    _pathCache.clear();
     for (final reporter in _inFlightReporters.values) {
       reporter.cancel();
     }
@@ -739,8 +740,15 @@ class PluginUiController extends ChangeNotifier {
   }
 
   /// 解析 `state.foo` / `form.mottos.0`；缺失返回 null。
+  final Map<String, List<String>> _pathCache = <String, List<String>>{};
+
+  List<String> _segmentsOf(String path) {
+    final key = path.trim();
+    return _pathCache.putIfAbsent(key, () => key.split('.'));
+  }
+
   Object? resolvePath(String path, {Object? item, Object? event}) {
-    final segments = path.trim().split('.');
+    final segments = _segmentsOf(path);
     if (segments.length < 2) {
       return null;
     }

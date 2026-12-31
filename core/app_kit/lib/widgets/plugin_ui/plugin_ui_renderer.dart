@@ -849,17 +849,26 @@ class PluginUiRenderer extends StatelessWidget {
         ?.toDouble()
         .clamp(-5, 20)
         .toDouble();
+    final href = _propString('href')?.trim() ?? '';
+    final hasHref = href.isNotEmpty;
     final style = TextStyle(
       fontSize: size is num
           ? size.toDouble()
           : pluginTextSize(_propString('size')),
       fontWeight: pluginWeight(_propString('weight')),
-      color:
-          custom ??
-          (tone is! String ? scheme.onSurface : pluginToneColor(context, tone)),
+      color: hasHref
+          ? (custom ??
+                (tone is! String
+                    ? scheme.primary
+                    : pluginToneColor(context, tone)))
+          : (custom ??
+                (tone is! String
+                    ? scheme.onSurface
+                    : pluginToneColor(context, tone))),
       fontFamily: family is String && family.trim().isNotEmpty ? family : null,
       height: lineHeight,
       letterSpacing: letterSpacing,
+      decoration: hasHref ? TextDecoration.underline : null,
     );
     final overflowToken = _propString('overflow');
     final overflow = switch (overflowToken) {
@@ -888,23 +897,37 @@ class PluginUiRenderer extends StatelessWidget {
       );
     }
 
-    if (!_propBool('autoFit')) {
-      return buildText();
+    Widget content = buildText();
+    if (_propBool('autoFit')) {
+      // 自适应字号：按可用宽度换行排版，空间不够时只缩小字号，不溢出。
+      content = LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.maxWidth;
+          if (!width.isFinite || width <= 0) {
+            return buildText();
+          }
+          return FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.center,
+            child: SizedBox(width: width, child: buildText()),
+          );
+        },
+      );
     }
-    // 自适应字号：按可用宽度换行排版，空间不够时只缩小字号，不溢出。
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.maxWidth;
-        if (!width.isFinite || width <= 0) {
-          return buildText();
-        }
-        return FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.center,
-          child: SizedBox(width: width, child: buildText()),
-        );
-      },
-    );
+    if (hasHref) {
+      content = _PluginTappable(
+        onTap: () => unawaited(
+          controller.dispatch(
+            PluginUiActionRef(
+              action: 'browser.open',
+              params: <String, Object?>{'url': href},
+            ),
+          ),
+        ),
+        child: content,
+      );
+    }
+    return content;
   }
 
   Widget _buildStatus(BuildContext context) {
@@ -1666,11 +1689,9 @@ class PluginUiRenderer extends StatelessWidget {
   Widget _buildDataGrid(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final rawRows = controller.resolveBoundValue(_props['rows']);
-    final rows = _sortPluginItems(
-      rawRows is List ? rawRows.cast<Object?>() : const <Object?>[],
-      _propString('sortBy'),
-      _propString('sortOrder'),
-    );
+    final rawList = rawRows is List
+        ? rawRows.cast<Object?>()
+        : const <Object?>[];
     final rowTap = _actionRef(_props['onRowTap']);
     final boundColumns = controller.resolveBoundValue(_props['columnsBind']);
     final rawColumns = boundColumns is List
@@ -1697,6 +1718,7 @@ class PluginUiRenderer extends StatelessWidget {
           width: rawWidth is num
               ? rawWidth.toDouble().clamp(40, 1200).toDouble()
               : null,
+          sortable: map['sortable'] == true,
         ),
       );
     }
@@ -1729,38 +1751,64 @@ class PluginUiRenderer extends StatelessWidget {
       );
     }
     final emptyText = _propString('emptyText') ?? '暂无数据';
-    if (rows.isEmpty) {
-      return Text(
-        emptyText,
-        style: TextStyle(
-          fontSize: AppTextSizes.body,
-          color: scheme.onSurfaceVariant,
-        ),
-      );
+    Widget emptyWidget() => Text(
+      emptyText,
+      style: TextStyle(
+        fontSize: AppTextSizes.body,
+        color: scheme.onSurfaceVariant,
+      ),
+    );
+    if (rawList.isEmpty) {
+      return emptyWidget();
     }
     final selectBind = _string(_props['selectBind']);
-    Widget buildTable(BuildContext gridContext, int start, int limit) {
-      final tableRows = <TableRow>[];
-      tableRows.add(
-        TableRow(
-          decoration: BoxDecoration(color: scheme.surfaceContainerHighest),
-          children: <Widget>[
-            if (selectBind != null) const SizedBox.shrink(),
-            for (final column in columns)
-              _gridCell(
-                gridContext,
-                column.label,
-                bold: true,
-                align: column.align,
-                muted: true,
-              ),
-            if (actions.isNotEmpty)
-              _gridCell(gridContext, '操作', bold: true, muted: true),
-          ],
-        ),
+    final propSortBy = _propString('sortBy');
+    final propSortOrder = _propString('sortOrder');
+    final stickyHeader = _propBool('stickyHeader');
+    final rawPageSize = _int(_props['pageSize']);
+    final pageSize = rawPageSize != null && rawPageSize > 0
+        ? rawPageSize.clamp(1, 200).toInt()
+        : null;
+    final anySortable = columns.any((column) => column.sortable);
+
+
+    Widget buildTable(
+      BuildContext gridContext,
+      _DataGridRenderArgs args,
+      List<Object?> rows,
+    ) {
+      final columnWidths = <int, TableColumnWidth>{
+        if (selectBind != null) 0: const IntrinsicColumnWidth(),
+        for (var columnIndex = 0; columnIndex < columns.length; columnIndex++)
+          columnIndex + (selectBind == null ? 0 : 1):
+              columns[columnIndex].width != null
+                  ? FixedColumnWidth(columns[columnIndex].width!)
+                  : const FlexColumnWidth(),
+        if (actions.isNotEmpty)
+          columns.length + (selectBind == null ? 0 : 1):
+              const IntrinsicColumnWidth(),
+      };
+      final headerRow = TableRow(
+        decoration: BoxDecoration(color: scheme.surfaceContainerHighest),
+        children: <Widget>[
+          if (selectBind != null) const SizedBox.shrink(),
+          for (final column in columns)
+            _gridHeaderCell(
+              gridContext,
+              column,
+              sortBy: args.sortBy,
+              sortOrder: args.sortOrder,
+              onSort: column.sortable ? args.onSort : null,
+            ),
+          if (actions.isNotEmpty)
+            _gridCell(gridContext, '操作', bold: true, muted: true),
+        ],
       );
-      final end = start + limit > rows.length ? rows.length : start + limit;
-      for (var index = start; index < end; index++) {
+      final bodyRows = <TableRow>[];
+      final end = args.start + args.limit > rows.length
+          ? rows.length
+          : args.start + args.limit;
+      for (var index = args.start; index < end; index++) {
         final row = rows[index];
         final rowController = _ItemControllerView(
           base: controller,
@@ -1768,7 +1816,7 @@ class PluginUiRenderer extends StatelessWidget {
           index: index,
           count: rows.length,
         );
-        tableRows.add(
+        bodyRows.add(
           TableRow(
             decoration: BoxDecoration(
               border: Border(
@@ -1778,7 +1826,9 @@ class PluginUiRenderer extends StatelessWidget {
             children: <Widget>[
               if (selectBind != null)
                 Padding(
-                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxs),
+                  padding: const EdgeInsets.symmetric(
+                    vertical: AppSpacing.xxs,
+                  ),
                   child: Checkbox(
                     value: rowController.resolvePath(selectBind) == true,
                     onChanged: (next) {
@@ -1801,7 +1851,9 @@ class PluginUiRenderer extends StatelessWidget {
                 ),
               if (actions.isNotEmpty)
                 Padding(
-                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxs),
+                  padding: const EdgeInsets.symmetric(
+                    vertical: AppSpacing.xxs,
+                  ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
@@ -1822,35 +1874,111 @@ class PluginUiRenderer extends StatelessWidget {
           ),
         );
       }
+      if (args.headerOnly) {
+        return Table(
+          columnWidths: columnWidths,
+          defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+          children: <TableRow>[headerRow],
+        );
+      }
+      if (args.bodyOnly) {
+        return Table(
+          columnWidths: columnWidths,
+          defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+          children: bodyRows,
+        );
+      }
       return Table(
-        columnWidths: <int, TableColumnWidth>{
-          if (selectBind != null) 0: const IntrinsicColumnWidth(),
-          for (var index = 0; index < columns.length; index++)
-            index + (selectBind == null ? 0 : 1): columns[index].width != null
-                ? FixedColumnWidth(columns[index].width!)
-                : const FlexColumnWidth(),
-          if (actions.isNotEmpty)
-            columns.length + (selectBind == null ? 0 : 1):
-                const IntrinsicColumnWidth(),
-        },
+        columnWidths: columnWidths,
         defaultVerticalAlignment: TableCellVerticalAlignment.middle,
-        children: tableRows,
+        children: <TableRow>[headerRow, ...bodyRows],
       );
     }
 
-    final rawPageSize = _int(_props['pageSize']);
-    if (rawPageSize != null && rawPageSize > 0 && rows.length > rawPageSize) {
-      final pageSize = rawPageSize.clamp(1, 200).toInt();
-      return _PluginDataGridPager(
-        pageSize: pageSize,
-        total: rows.length,
-        builder: (gridContext, start, limit) =>
-            buildTable(gridContext, start, limit),
+    Widget buildSorted(
+      BuildContext gridContext,
+      _DataGridRenderArgs args,
+    ) {
+      final rows = _sortPluginItems(rawList, args.sortBy, args.sortOrder);
+      if (rows.isEmpty) {
+        return emptyWidget();
+      }
+      return buildTable(gridContext, args, rows);
+    }
+
+    final useHost = anySortable || stickyHeader || pageSize != null;
+    if (!useHost) {
+      return buildSorted(
+        context,
+        _DataGridRenderArgs(
+          start: 0,
+          limit: rawList.length,
+          sortBy: propSortBy,
+          sortOrder: propSortOrder,
+        ),
       );
     }
-    return buildTable(context, 0, rows.length);
+    return _PluginDataGridHost(
+      pageSize: pageSize,
+      total: rawList.length,
+      stickyHeader: stickyHeader,
+      hasSortable: anySortable,
+      initialSortBy: propSortBy,
+      initialSortOrder: propSortOrder,
+      builder: buildSorted,
+    );
   }
 
+  Widget _gridHeaderCell(
+    BuildContext context,
+    _DataGridColumn column, {
+    String? sortBy,
+    String? sortOrder,
+    ValueChanged<String>? onSort,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    final active = sortBy == column.key;
+    final cell = Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.xs,
+        vertical: AppSpacing.xs,
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Flexible(
+            child: Text(
+              column.label,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              textAlign: _textAlign(column.align),
+              style: TextStyle(
+                fontSize: AppTextSizes.small,
+                fontWeight: FontWeight.w600,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          if (column.sortable) ...<Widget>[
+            const SizedBox(width: 2),
+            Icon(
+              active
+                  ? (sortOrder == 'desc'
+                        ? Icons.arrow_drop_down
+                        : Icons.arrow_drop_up)
+                  : Icons.unfold_more,
+              size: 16,
+              color: active ? scheme.primary : scheme.onSurfaceVariant,
+            ),
+          ],
+        ],
+      ),
+    );
+    if (onSort == null) {
+      return cell;
+    }
+    return InkWell(onTap: () => onSort(column.key), child: cell);
+  }
   Widget _wrapGridRowTap(
     PluginUiActionRef? action,
     PluginUiController rowController,
@@ -2970,82 +3098,220 @@ class _PluginTabsState extends State<_PluginTabs> {
   }
 }
 
-class _PluginDataGridPager extends StatefulWidget {
-  const _PluginDataGridPager({
+class _DataGridRenderArgs {
+  const _DataGridRenderArgs({
+    required this.start,
+    required this.limit,
+    this.sortBy,
+    this.sortOrder,
+    this.onSort,
+    this.headerOnly = false,
+    this.bodyOnly = false,
+  });
+
+  final int start;
+  final int limit;
+  final String? sortBy;
+  final String? sortOrder;
+  final ValueChanged<String>? onSort;
+  final bool headerOnly;
+  final bool bodyOnly;
+}
+
+class _PluginDataGridHost extends StatefulWidget {
+  const _PluginDataGridHost({
     required this.pageSize,
     required this.total,
+    required this.stickyHeader,
+    required this.hasSortable,
+    required this.initialSortBy,
+    required this.initialSortOrder,
     required this.builder,
   });
 
-  final int pageSize;
+  final int? pageSize;
   final int total;
-  final Widget Function(BuildContext context, int start, int limit) builder;
+  final bool stickyHeader;
+  final bool hasSortable;
+  final String? initialSortBy;
+  final String? initialSortOrder;
+  final Widget Function(BuildContext context, _DataGridRenderArgs args)
+  builder;
 
   @override
-  State<_PluginDataGridPager> createState() => _PluginDataGridPagerState();
+  State<_PluginDataGridHost> createState() => _PluginDataGridHostState();
 }
 
-class _PluginDataGridPagerState extends State<_PluginDataGridPager> {
+class _PluginDataGridHostState extends State<_PluginDataGridHost> {
   int _page = 0;
+  String? _sortBy;
+  String? _sortOrder;
 
-  int get _pageCount =>
-      widget.total <= 0 ? 1 : (widget.total / widget.pageSize).ceil();
-
-  int _clamp(int page, int count) {
-    if (page < 0) {
-      return 0;
-    }
-    return page >= count ? count - 1 : page;
+  @override
+  void initState() {
+    super.initState();
+    _sortBy = widget.initialSortBy;
+    _sortOrder = widget.initialSortOrder;
   }
 
   @override
-  void didUpdateWidget(covariant _PluginDataGridPager oldWidget) {
+  void didUpdateWidget(covariant _PluginDataGridHost oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final next = _clamp(_page, _pageCount);
-    if (next != _page) {
-      _page = next;
+    if (oldWidget.initialSortBy != widget.initialSortBy ||
+        oldWidget.initialSortOrder != widget.initialSortOrder) {
+      _sortBy = widget.initialSortBy;
+      _sortOrder = widget.initialSortOrder;
     }
+    final count = _pageCount;
+    if (_page >= count) {
+      _page = count - 1;
+    }
+    if (_page < 0) {
+      _page = 0;
+    }
+  }
+
+  int get _pageCount {
+    final pageSize = widget.pageSize;
+    if (pageSize == null || pageSize <= 0 || widget.total <= pageSize) {
+      return 1;
+    }
+    return (widget.total / pageSize).ceil();
+  }
+
+  void _toggleSort(String key) {
+    setState(() {
+      if (_sortBy == key) {
+        _sortOrder = _sortOrder == 'desc' ? 'asc' : 'desc';
+      } else {
+        _sortBy = key;
+        _sortOrder = 'asc';
+      }
+      _page = 0;
+    });
+  }
+
+  Widget _pagerRow(int page, int count) {
+    final pageSize = widget.pageSize;
+    if (pageSize == null || count <= 1) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.sm),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: <Widget>[
+          TextButton(
+            onPressed: page > 0 ? () => setState(() => _page = page - 1) : null,
+            child: const Text('上一页'),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+            child: Text('第 ${page + 1} / $count 页'),
+          ),
+          TextButton(
+            onPressed: page < count - 1
+                ? () => setState(() => _page = page + 1)
+                : null,
+            child: const Text('下一页'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFull(
+    BuildContext context,
+    int start,
+    int limit,
+    String? sortBy,
+    String? sortOrder,
+    ValueChanged<String>? onSort,
+  ) {
+    return widget.builder(
+      context,
+      _DataGridRenderArgs(
+        start: start,
+        limit: limit,
+        sortBy: sortBy,
+        sortOrder: sortOrder,
+        onSort: onSort,
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final count = _pageCount;
-    final page = _clamp(_page, count);
+    final page = _page.clamp(0, count - 1).toInt();
     if (page != _page) {
       _page = page;
     }
-    final start = page * widget.pageSize;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        widget.builder(context, start, widget.pageSize),
-        const SizedBox(height: AppSpacing.sm),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
+    final pageSize = widget.pageSize;
+    final start = pageSize != null ? page * pageSize : 0;
+    final limit = pageSize ?? widget.total;
+    final sortBy = _sortBy ?? widget.initialSortBy;
+    final sortOrder = _sortOrder ?? widget.initialSortOrder;
+    final onSort = widget.hasSortable ? _toggleSort : null;
+    if (!widget.stickyHeader) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          _buildFull(context, start, limit, sortBy, sortOrder, onSort),
+          if (pageSize != null && count > 1) _pagerRow(page, count),
+        ],
+      );
+    }
+    return LayoutBuilder(
+      builder: (layoutContext, constraints) {
+        if (!constraints.maxHeight.isFinite) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              _buildFull(context, start, limit, sortBy, sortOrder, onSort),
+              if (pageSize != null && count > 1) _pagerRow(page, count),
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.max,
           children: <Widget>[
-            TextButton(
-              onPressed: page > 0
-                  ? () => setState(() => _page = page - 1)
-                  : null,
-              child: const Text('上一页'),
+            widget.builder(
+              layoutContext,
+              _DataGridRenderArgs(
+                start: start,
+                limit: limit,
+                sortBy: sortBy,
+                sortOrder: sortOrder,
+                onSort: onSort,
+                headerOnly: true,
+              ),
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
-              child: Text('第 ${page + 1} / $count 页'),
+            Expanded(
+              child: SingleChildScrollView(
+                child: widget.builder(
+                  layoutContext,
+                  _DataGridRenderArgs(
+                    start: start,
+                    limit: limit,
+                    sortBy: sortBy,
+                    sortOrder: sortOrder,
+                    onSort: onSort,
+                    bodyOnly: true,
+                  ),
+                ),
+              ),
             ),
-            TextButton(
-              onPressed: page < count - 1
-                  ? () => setState(() => _page = page + 1)
-                  : null,
-              child: const Text('下一页'),
-            ),
+            if (pageSize != null && count > 1) _pagerRow(page, count),
           ],
-        ),
-      ],
+        );
+      },
     );
   }
 }
-
 class _PluginTextField extends StatefulWidget {
   const _PluginTextField({
     required this.pluginId,
@@ -4170,6 +4436,7 @@ class _DataGridColumn {
     this.align,
     this.format,
     this.width,
+    this.sortable = false,
   });
 
   final String key;
@@ -4177,6 +4444,7 @@ class _DataGridColumn {
   final String? align;
   final String? format;
   final double? width;
+  final bool sortable;
 }
 
 class _DataGridAction {

@@ -225,3 +225,35 @@ ui.button({ label: '返回', onTap: ui.action('ui.back') });
 - 视觉回归另由 `plugin_pages_golden_test.dart` 承担（Windows、固定尺寸与主题、
   Ahem 字体；只覆盖布局/颜色，不覆盖字形）
 - 回退：manifest 改回 `render: "declarative"`（同步 `uiKind`）并保留 `ui.json`
+
+## 8. 与声明式 UI 的能力差异
+
+> 状态：2026-12-31 如实清单（只记录当前事实，不代表所有能力已对齐）。
+
+### 8.1 组件覆盖
+
+- 脚本侧 `ui.*` builder（QuickJS prelude 与校验 harness）只注入 §4 列出的组件集合：`column` / `row` / `section` / `divider` / `spacer` / `text` / `status` / `progress` / `slider` / `keyValue` / `image` / `list` / `dataGrid` / `keyGrid` / `dynamicForm` / `textField` / `codeEditor` / `numberField` / `select` / `switch` / `checkbox` / `segmented` / `dialog` / `repeater` / `button`。
+- 声明式当前额外提供、脚本侧 builder 尚未注入的组件：`tabs` / `tab`、`grid`、`radioGroup`、`chips`、`badge`、`datePicker`、`timePicker`（即 `kPluginComponents` 新增项；`dataGrid` / `keyGrid` / `dynamicForm` / `codeEditor` 两侧已有）。
+- 两侧共用同一份组件白名单校验与同一个 `PluginUiRenderer` / `PluginUiController`；脚本侧新增组件支持需同步补 JS builder。
+
+### 8.2 事件订阅与作用域
+
+- 声明式在 `ui.json` 顶层声明 `subscriptions`；脚本在 `main.js` 里返回静态 `pluginUi.subscriptions`，由脚本页面宿主在首次加载时建立订阅。
+- 两侧事件信封与处理动作语义一致（`state.events.<id>`、`state.lastEvent`、`state.eventCount`、`onEvent` 动作）；脚本页面栈 `ui.navigate` / `ui.back` 切页时不会重新声明/建立订阅。
+
+### 8.3 页面级定时刷新
+
+- 声明式支持 `ui.json` 顶层 `refresh: {intervalSeconds, action}`（页面可见时静默执行）。
+- 脚本侧没有等价声明：不读 `ui.json`，QuickJS 也没有定时器；当前无页面级定时刷新能力。
+
+### 8.4 节点 `local` 状态
+
+- 两侧渲染共用 `PluginUiController.local` 与同一渲染器，节点绑定 `local.*` 在脚本返回的树中同样可用（页面生命周期内存态、不落盘、不参与 `button.validate`）。
+- 脚本 `render(ctx)` 的 `ctx` 只含 `state` / `form` / `env` / `meta` / `pluginId`，不直接暴露 `local` 映射；`local.*` 由共享控制器按绑定解析。
+
+### 8.5 表单校验、动作与局部刷新
+
+- 表单校验：共用 `PluginUiController.validateForm` 与渲染器，`button.validate` / `required` 等规则两侧一致。
+- 多动作 / `then`：节点上的动作对象由共享控制器解析，数组串行、`then` 链、`timeoutMs` / `debounceMs` / `retry` 两侧一致；脚本 `pluginUi.onLoad` 是 JS 函数而非动作对象。
+- 局部刷新：两侧都还没有节点级订阅/局部重建；声明式整页重建，脚本动作完成后整树 `render` 并做 keyed diff，结果一致时跳过替换文档（`rerender:false` 也可跳过）。
+- 页面栈：脚本侧有 `ui.navigate` / `ui.back` 页面栈（`ctx.meta.page` / `ctx.meta.params`）；声明式只有 `tabs` 页签切换，没有页面栈/路由。

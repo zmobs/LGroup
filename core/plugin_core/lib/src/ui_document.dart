@@ -1105,6 +1105,26 @@ final class _UiParser {
           max: 20,
           itemTemplate: itemTemplate,
         );
+        _checkStringOrBinding(
+          map,
+          'href',
+          path,
+          maxRunes: 500,
+          itemTemplate: itemTemplate,
+        );
+        final rawHref = map['href'];
+        if (rawHref is String) {
+          final href = rawHref.trim();
+          if (href.isEmpty ||
+              (!href.startsWith('http://') && !href.startsWith('https://'))) {
+            issues.add(
+              PluginIssue(
+                childPath(path, 'href'),
+                'href 只允许以 http:// 或 https:// 开头的地址',
+              ),
+            );
+          }
+        }
         _checkEnumOrBinding(
           map,
           'overflow',
@@ -1462,6 +1482,12 @@ final class _UiParser {
           'sortOrder',
           const <String>{'asc', 'desc'},
           path,
+        );
+        _checkBoolOrBinding(
+          map,
+          'stickyHeader',
+          path,
+          itemTemplate: itemTemplate,
         );
       case 'keyGrid':
         _checkKeyGrid(map, path);
@@ -2026,6 +2052,15 @@ final class _UiParser {
           ),
         );
       }
+      final sortable = item['sortable'];
+      if (sortable != null && sortable is! bool) {
+        issues.add(
+          PluginIssue(
+            childPath(itemPath, 'sortable'),
+            '列 sortable 必须是布尔值',
+          ),
+        );
+      }
       if (key != null && !seen.add(key)) {
         issues.add(
           PluginIssue(
@@ -2037,7 +2072,7 @@ final class _UiParser {
       }
       _warnUnknownKeys(
         item,
-        const <String>{'key', 'label', 'align', 'format', 'width'},
+        const <String>{'key', 'label', 'align', 'format', 'width', 'sortable'},
         itemPath,
         issues,
       );

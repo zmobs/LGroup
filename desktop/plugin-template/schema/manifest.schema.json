@@ -217,6 +217,7 @@
               "ui.control.eventValue",
               "ui.dataGrid.pageSize",
               "ui.dataGrid.rowTapColumnWidth",
+              "ui.dataGrid.stickyHeaderSort",
               "ui.dialog.sizeActions",
               "ui.field.onChangeAutofocus",
               "ui.form.validation",
@@ -236,6 +237,7 @@
               "ui.rowActions.node",
               "ui.tabs",
               "ui.template.itemIndexCount",
+              "ui.text.href",
               "ui.text.lineHeightLetterSpacing",
               "ui.text.selectableOverflow"
             ],

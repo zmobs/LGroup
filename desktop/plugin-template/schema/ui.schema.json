@@ -758,7 +758,8 @@
             },
             "selectBind": {},
             "sortBy": {},
-            "sortOrder": {}
+            "sortOrder": {},
+            "stickyHeader": {}
           },
           "required": [
             "type",
@@ -3071,6 +3072,7 @@
               "type": "object",
               "description": "state/form/env 绑定"
             },
+            "href": {},
             "letterSpacing": {},
             "lineHeight": {},
             "maxLines": {
