@@ -4,7 +4,7 @@ import '../models/quick_tool.dart';
 
 /// 一个可注册的快捷入口。
 ///
-/// 内置功能（打开文件、音乐、JS 控制台……）通过 provider 声明自己可以出现在
+/// 内置功能（文件浏览、双屏、音乐、JS 控制台……）通过 provider 声明自己可以出现在
 /// 顶部快捷栏；用户是否显示由 [QuickToolsService] 的启用态决定，不再由代码
 /// 写死「永远显示、不能删除」。
 final class QuickToolProvider {

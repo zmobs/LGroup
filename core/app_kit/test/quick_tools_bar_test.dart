@@ -75,10 +75,11 @@ void main() {
       pinned: true,
     );
     const regular = QuickTool(
-      id: 'builtin_open_file',
-      iconKey: 'file',
-      label: '打开文件',
-      kind: QuickToolKind.openFile,
+      id: 'builtin_files_browser',
+      iconKey: 'folder',
+      label: '文件浏览',
+      kind: QuickToolKind.section,
+      sectionId: 'files',
       builtIn: true,
     );
 
@@ -103,16 +104,17 @@ void main() {
     );
     expect(
       tester.getTopLeft(find.byTooltip('双屏')).dx,
-      lessThan(tester.getTopLeft(find.byTooltip('打开文件')).dx),
+      lessThan(tester.getTopLeft(find.byTooltip('文件浏览')).dx),
     );
   });
 
   testWidgets('只有普通入口时不画固定分组分隔线', (tester) async {
     const regular = QuickTool(
-      id: 'builtin_open_file',
-      iconKey: 'file',
-      label: '打开文件',
-      kind: QuickToolKind.openFile,
+      id: 'builtin_files_browser',
+      iconKey: 'folder',
+      label: '文件浏览',
+      kind: QuickToolKind.section,
+      sectionId: 'files',
       builtIn: true,
     );
     await tester.pumpWidget(

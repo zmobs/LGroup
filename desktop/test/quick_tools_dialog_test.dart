@@ -2,10 +2,13 @@ import 'dart:io';
 
 import 'package:lgroup_app_kit/data/app_config.dart';
 import 'package:lgroup_app_kit/models/quick_tool.dart';
+import 'package:lgroup_app_kit/services/quick_tool_registry.dart';
 import 'package:lgroup_app_kit/services/quick_tools_service.dart';
 import 'package:lgroup_app_kit/widgets/quick_tools_dialogs.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+const String _testBuiltinId = 'builtin_test_toggle';
 
 void main() {
   late Directory temp;
@@ -15,6 +18,17 @@ void main() {
     temp = await Directory.systemTemp.createTemp(
       'do_builder_quick_tools_dialog_',
     );
+    QuickToolRegistry.instance.registerAll(const <QuickToolProvider>[
+      QuickToolProvider(
+        tool: QuickTool(
+          id: _testBuiltinId,
+          iconKey: 'bug',
+          label: '测试内置入口',
+          kind: QuickToolKind.script,
+          builtIn: true,
+        ),
+      ),
+    ]);
     service = QuickToolsService(config: AppConfig(rootDirectory: temp));
     await service.addTool(
       const QuickTool(
@@ -99,8 +113,8 @@ void main() {
 
   testWidgets('内置入口可以移除后重新添加', (tester) async {
     await pumpManagerDialog(tester);
-    final openFileId = QuickToolsService.openFileToolId;
-    expect(service.tools.any((tool) => tool.id == openFileId), isTrue);
+    const builtinId = _testBuiltinId;
+    expect(service.tools.any((tool) => tool.id == builtinId), isTrue);
 
     await tester.tap(find.byTooltip('移除').first);
     await tester.pumpAndSettle();
@@ -111,9 +125,9 @@ void main() {
     });
     await tester.pumpAndSettle();
 
-    expect(service.tools.any((tool) => tool.id == openFileId), isFalse);
+    expect(service.tools.any((tool) => tool.id == builtinId), isFalse);
     expect(
-      service.availableProviders.any((item) => item.tool.id == openFileId),
+      service.availableProviders.any((item) => item.tool.id == builtinId),
       isTrue,
     );
 
@@ -130,7 +144,7 @@ void main() {
     });
     await tester.pumpAndSettle();
 
-    expect(service.tools.any((tool) => tool.id == openFileId), isTrue);
+    expect(service.tools.any((tool) => tool.id == builtinId), isTrue);
   });
 
   testWidgets('双屏入口固定为第一项，不可禁用/移除且不在候选列表', (tester) async {

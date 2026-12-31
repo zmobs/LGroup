@@ -294,8 +294,6 @@
   `screens/hosts_page.dart`、`screens/project_workspace.dart`、`widgets/file_viewer_panel.dart` 三处（P2-5）。
 - `Esc` 关闭 / 返回 → helper `escapeShortcut(child:, onEscape:)`：`screens/settings_page.dart`
   （`onEscape` 走 `Navigator.maybePop`）已统一（P2-5）。
-- `Ctrl+O` 打开文件 → helper `openFileShortcut(child:, onOpenFile:)`：主壳统一注册；打开成功后
-  切到日记工作区并轻提示，不把标签留在后台。
 - `Ctrl+PageUp` / `Ctrl+PageDown` 翻页 → helper `pageSwitchShortcut(child:, onPrevious:, onNext:)`：
   日记编辑区按页切换，不占用输入框常规按键。
   特例：`widgets/js_console_panel.dart` 是 `Focus.onKey` 里的多键级联（Ctrl+L 清屏 / Esc 关闭 /

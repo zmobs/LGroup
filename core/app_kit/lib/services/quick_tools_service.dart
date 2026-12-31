@@ -35,7 +35,6 @@ class QuickToolsService extends ChangeNotifier {
 
   static final QuickToolsService instance = QuickToolsService();
 
-  static const String openFileToolId = openFileQuickToolId;
   static const String jsConsoleToolId = jsConsoleQuickToolId;
   static const String consoleToolId = jsConsoleQuickToolId;
   static const String jsConsolePluginId = jsConsoleQuickToolPluginId;

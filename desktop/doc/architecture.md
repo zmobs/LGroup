@@ -198,7 +198,7 @@ diary/YYYY-MM-DD/
 
 `screens/project_workspace.dart` 负责编辑器、Git 变更和历史编排。顶部栏在 `widgets/project_workspace_header.dart`，编辑器面板在 `widgets/project_editor_panel.dart`，文件树在 `widgets/project_file_tree.dart`，变更列表与提交历史分别在 `widgets/project_changes_list.dart` 和 `widgets/project_history_list.dart`，拖放提示层在 `widgets/project_drop_overlay.dart`，纯展示的对话框与行组件在 `widgets/project_workspace_dialogs.dart`，Git 状态徽标和颜色映射分别在 `widgets/git_file_badge.dart` 与 `core/git_colors.dart`。
 
-打开外部文件（文本/图片）是全局能力，不属于任何分区、也不再是插件页卡片：入口为顶部快捷入口、`Ctrl+O` 与全窗口拖拽，统一落到日记分区的工作区标签（`widgets/file_viewer_panel.dart` + `core/workspace_layout.dart`）；打开成功后主壳会切到日记分区并提示，避免标签开在后台。这条全局入口保持不变；需要先浏览目录再打开时走「文件」分区（见上一节）。资料库只负责「导入」与打开自己持有的条目（文本进编辑器、PDF 走系统打开）。
+打开外部文件（文本/图片）是全局能力，不属于任何分区、也不再是插件页卡片：入口为全窗口拖拽与命令行/系统文件关联转发，统一落到日记分区的工作区标签（`widgets/file_viewer_panel.dart` + `core/workspace_layout.dart`）；打开成功后主壳会切到日记分区并提示，避免标签开在后台。顶部快捷入口只保留固定「文件浏览」入口，打开的路径输入/文件选择统一在「文件」分区完成（见上一节）。资料库只负责「导入」与打开自己持有的条目（文本进编辑器、PDF 走系统打开）。
 
 **双屏**：快捷入口内置「双屏」（`QuickToolKind.dualScreen`，`services/quick_tool_providers.dart`）开启左右分栏。默认落右屏的分区必须在 `NavSection` 声明 `supportsCompactPane`（右屏恒为 compact 窄栏；契约见 `doc/ui-conventions.md` §1.4）；任意右栏固定分区都可经页头「移到左屏」换到主屏。`core/app_kit/lib/widgets/dual_pane_frame.dart` 只负责分栏与可拖分隔条，且**始终**在 `HomeShell` 主内容树里（单屏时 `right == null`），保证开关双屏不重建左栏 `IndexedStack`。左栏照旧按 `_selectedIndex` 渲染；右栏固定 `_pinnedSection`，被固定的分区在左栏换成 `SizedBox.shrink()` 占位，保证同一分区只挂载一份。固定/取消固定/退出双屏、访问门禁（`_ensureSectionAccess`）与插件键盘运行时收尾（`_stopHiddenPluginRuntime`）都在 `screens/home_shell.dart`；侧栏通过 `AppSidebar.pinnedId` 置灰固定项、`draggableSections` 暴露拖拽源。双屏状态与固定分区不持久化。
 

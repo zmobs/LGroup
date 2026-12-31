@@ -1,5 +1,4 @@
 enum QuickToolKind {
-  openFile,
   script,
   opencodeCleaner,
   plugin,
@@ -13,7 +12,7 @@ enum QuickToolKind {
 
 /// 顶部快捷入口入口的定义。
 ///
-/// 内置入口（如「打开文件」）通过 [builtIn] 标记，不能修改或删除；
+/// 内置入口（如「双屏」「文件浏览」）通过 [builtIn] 标记，不能修改或删除；
 /// 脚本入口只保存脚本路径、参数和运行方式，具体执行交给 ScriptRunner。
 class QuickTool {
   const QuickTool({
@@ -168,7 +167,6 @@ class QuickTool {
       iconKey: rawIcon is String && rawIcon.isNotEmpty ? rawIcon : 'play',
       label: rawLabel is String ? rawLabel : '',
       kind: switch (rawKind) {
-        'openFile' => QuickToolKind.openFile,
         'opencodeCleaner' => QuickToolKind.opencodeCleaner,
         'plugin' => QuickToolKind.plugin,
         'section' => QuickToolKind.section,

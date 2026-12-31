@@ -2,7 +2,6 @@ import '../models/quick_tool.dart';
 import 'quick_tool_registry.dart';
 
 /// 内置快捷入口的稳定 id。用户启用态按这个 id 持久化，改名等于丢配置。
-const String openFileQuickToolId = 'builtin_open_file';
 const String jsConsoleQuickToolId = 'builtin_js_console';
 const String opencodeCleanerQuickToolId = 'builtin_opencode_cleaner';
 const String qrCodeQuickToolId = 'builtin_qr_code';
@@ -29,14 +28,6 @@ const String keyboardMusicQuickToolPluginId = 'com.dobuilder.keyboard_music';
 
 /// 音乐已彻底插件化：快捷入口随 `com.dobuilder.music` 安装态出现/置灰。
 const String musicPluginQuickToolPluginId = 'com.dobuilder.music';
-
-const QuickTool openFileQuickTool = QuickTool(
-  id: openFileQuickToolId,
-  iconKey: 'file',
-  label: '打开文件',
-  kind: QuickToolKind.openFile,
-  builtIn: true,
-);
 
 const QuickTool jsConsoleQuickTool = QuickTool(
   id: jsConsoleQuickToolId,
@@ -117,7 +108,6 @@ const QuickTool bookmarksQuickTool = QuickTool(
 
 /// 随程序发布的内置入口；用户可在「管理快捷入口」里打开或关闭。
 final List<QuickToolProvider> kBuiltInQuickToolProviders = <QuickToolProvider>[
-  const QuickToolProvider(tool: openFileQuickTool),
   const QuickToolProvider(tool: jsConsoleQuickTool),
   const QuickToolProvider(tool: dualScreenQuickTool),
   const QuickToolProvider(tool: filesQuickTool),

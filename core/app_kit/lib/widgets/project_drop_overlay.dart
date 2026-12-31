@@ -1,12 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
 import '../core/app_feedback.dart';
-import '../core/app_logger.dart';
 import '../core/design_tokens.dart';
 import '../core/workspace_layout.dart';
 import '../services/project_file_service.dart';
@@ -93,112 +91,6 @@ Future<UnknownFileOpenResult> promptOpenUnknownAsText(
     await ProjectFileService.addCustomTextExtension(extension);
   }
   return UnknownFileOpenResult.openAsText;
-}
-
-/// 打开文件对话框：输入路径或浏览选择，随后在工作区里开一个标签。
-///
-/// 返回真正打开的文件路径；取消或失败返回 null，供调用方决定是否跳转分区。
-Future<String?> openFileViewer(
-  BuildContext context, {
-  WorkspaceController? controller,
-}) async {
-  final workspace = controller ?? WorkspaceScope.maybeOf(context);
-  final textController = TextEditingController();
-  String? selectedPath;
-  try {
-    final path = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) {
-        return StatefulBuilder(
-          builder: (context, setState) {
-            return AlertDialog(
-              title: const Text('打开文件'),
-              content: SizedBox(
-                width: 480,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      '输入文件路径，支持文本与图片文件；其他文件会探测内容，'
-                      '像文本时询问是否以文本打开。\n'
-                      '文本：${ProjectFileService.supportedTextExtensions.take(12).join(' ')} …\n'
-                      '图片：${ProjectFileService.supportedImageExtensions.join(' ')}',
-                      style: const TextStyle(fontSize: AppTextSizes.body),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: textController,
-                      autofocus: true,
-                      decoration: const InputDecoration(
-                        labelText: '文件路径',
-                        hintText: r'C:\path\to\file.txt',
-                        border: OutlineInputBorder(),
-                      ),
-                      onSubmitted: (value) {
-                        Navigator.of(dialogContext).pop(value.trim());
-                      },
-                    ),
-                    const SizedBox(height: 8),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton.icon(
-                        onPressed: () async {
-                          try {
-                            final result = await FilePicker.platform.pickFiles(
-                              dialogTitle: '选择文件',
-                            );
-                            final picked = result?.files.single.path;
-                            if (picked != null) {
-                              textController.text = picked;
-                              setState(() {});
-                            }
-                          } catch (error, stackTrace) {
-                            AppLogger.instance.error(
-                              'Projects',
-                              '打开文件选择器失败',
-                              error: error,
-                              stackTrace: stackTrace,
-                            );
-                            if (context.mounted) {
-                              context.showAppError('打开文件选择器失败：$error');
-                            }
-                          }
-                        },
-                        icon: const Icon(Icons.folder_open_outlined, size: 16),
-                        label: const Text('浏览...'),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(dialogContext).pop(),
-                  child: const Text('取消'),
-                ),
-                FilledButton(
-                  onPressed: () =>
-                      Navigator.of(dialogContext)
-                          .pop(textController.text.trim()),
-                  child: const Text('打开'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-    selectedPath = path;
-  } finally {
-    textController.dispose();
-  }
-
-  if (selectedPath == null || selectedPath.isEmpty || !context.mounted) {
-    return null;
-  }
-
-  return openFileAtPath(context, selectedPath, controller: workspace);
 }
 
 /// 把文件在工作区里开成标签，返回打开的路径（失败返回 null）。

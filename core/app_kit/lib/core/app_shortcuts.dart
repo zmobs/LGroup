@@ -39,22 +39,6 @@ Widget escapeShortcut({required Widget child, required VoidCallback onEscape}) {
   );
 }
 
-/// 把 [child] 包上「Ctrl+O 打开文件」快捷键。///
-/// 打开动作是异步的（文件选择器 / 路径探测），这里不 `await`，由 `onOpenFile`
-/// 自己负责打开后的跳转与提示。
-Widget openFileShortcut({
-  required Widget child,
-  required Future<void> Function() onOpenFile,
-}) {
-  return CallbackShortcuts(
-    bindings: {
-      const SingleActivator(LogicalKeyboardKey.keyO, control: true): () =>
-          unawaited(onOpenFile()),
-    },
-    child: child,
-  );
-}
-
 /// 把 [child] 包上「Ctrl+PageUp / Ctrl+PageDown」翻页快捷键。
 ///
 /// 用于有分页的编辑区（日记按页浏览），不占用输入框的常规按键。

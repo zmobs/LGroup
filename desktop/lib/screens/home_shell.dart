@@ -9,7 +9,6 @@ import 'package:path/path.dart' as p;
 
 import 'package:lgroup_app_kit/core/app_feedback.dart';
 import 'package:lgroup_app_kit/core/app_logger.dart';
-import 'package:lgroup_app_kit/core/app_shortcuts.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/composition/app_scope.dart';
 import 'package:lgroup_app_kit/widgets/file_editor_session.dart';
@@ -780,8 +779,7 @@ class _HomeShellState extends State<HomeShell> {
       ];
 
   /// Ctrl+1~9 按 [kNavSections] 的顺序生成，分区数量或顺序变化时不用手改
-  /// 映射；Ctrl+0 固定打开最后一个分区。Ctrl+O 由 `openFileShortcut` 单独注册，
-  /// 不放进这张分区表。
+  /// 映射；Ctrl+0 固定打开最后一个分区。
   Map<ShortcutActivator, VoidCallback> _globalShortcutBindings() {
     final sections = kNavSections.take(_sectionShortcutDigits.length).toList();
     return {
@@ -1926,12 +1924,6 @@ class _HomeShellState extends State<HomeShell> {
     }
   }
 
-  /// 打开外部文件是全局能力：成功后切到日记工作区，避免标签开在后台没人看见。
-  Future<void> _openExternalFile() async {
-    final path = await openFileViewer(context, controller: _workspace);
-    await _revealOpenedFile(path);
-  }
-
   Future<void> _revealOpenedFile(String? path) async {
     if (path == null || !mounted) {
       return;
@@ -1978,8 +1970,6 @@ class _HomeShellState extends State<HomeShell> {
       return;
     }
     switch (tool.kind) {
-      case QuickToolKind.openFile:
-        await _openExternalFile();
       case QuickToolKind.script:
         await _runScriptTool(tool);
       case QuickToolKind.opencodeCleaner:
@@ -2391,111 +2381,107 @@ class _HomeShellState extends State<HomeShell> {
   Widget build(BuildContext context) {
     return WorkspaceScope(
       controller: _workspace,
-      child: openFileShortcut(
-        onOpenFile: _openExternalFile,
-        child: CallbackShortcuts(
-          bindings: _globalShortcutBindings(),
-          child: Focus(
-            autofocus: true,
-            child: DropTarget(
-              onDragEntered: (_) => setState(() => _dragging = true),
-              onDragExited: (_) => setState(() => _dragging = false),
-              onDragDone: (details) {
-                setState(() => _dragging = false);
-                unawaited(_handleGlobalDrop(details));
-              },
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  Scaffold(
-                    body: Row(
-                      children: [
-                        _buildSidebar(),
-                        Expanded(
-                          child: Column(
-                            children: [
-                              VaultShareBanner(
-                                onManage: () => unawaited(
-                                  showVaultCliAccessDialog(
-                                    context,
-                                    dataDirectory: _deps.dataDirectory,
-                                  ),
+      child: CallbackShortcuts(
+        bindings: _globalShortcutBindings(),
+        child: Focus(
+          autofocus: true,
+          child: DropTarget(
+            onDragEntered: (_) => setState(() => _dragging = true),
+            onDragExited: (_) => setState(() => _dragging = false),
+            onDragDone: (details) {
+              setState(() => _dragging = false);
+              unawaited(_handleGlobalDrop(details));
+            },
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Scaffold(
+                  body: Row(
+                    children: [
+                      _buildSidebar(),
+                      Expanded(
+                        child: Column(
+                          children: [
+                            VaultShareBanner(
+                              onManage: () => unawaited(
+                                showVaultCliAccessDialog(
+                                  context,
+                                  dataDirectory: _deps.dataDirectory,
                                 ),
                               ),
-                              ListenableBuilder(
-                                listenable: _topBarListenable,
-                                builder: (context, _) {
-                                  final hubController =
-                                      _chatService is HubPairingController
-                                      ? _chatService as HubPairingController
-                                      : null;
-                                  final indicators = buildHomeTopBarIndicators(
-                                    onRequestUnlock: _requestUnlock,
-                                    onOpenSettings: () =>
-                                        unawaited(_openLlmSettings()),
-                                    onOpenVault: () => unawaited(
-                                      _selectSection(NavSectionId.vault),
+                            ),
+                            ListenableBuilder(
+                              listenable: _topBarListenable,
+                              builder: (context, _) {
+                                final hubController =
+                                    _chatService is HubPairingController
+                                    ? _chatService as HubPairingController
+                                    : null;
+                                final indicators = buildHomeTopBarIndicators(
+                                  onRequestUnlock: _requestUnlock,
+                                  onOpenSettings: () =>
+                                      unawaited(_openLlmSettings()),
+                                  onOpenVault: () => unawaited(
+                                    _selectSection(NavSectionId.vault),
+                                  ),
+                                  onOpenChat: () => unawaited(
+                                    _selectSection(NavSectionId.cloud),
+                                  ),
+                                  onOpenHub: () => unawaited(
+                                    _selectSection(
+                                      NavSectionId.terminalPlatforms,
                                     ),
-                                    onOpenChat: () => unawaited(
-                                      _selectSection(NavSectionId.cloud),
-                                    ),
-                                    onOpenHub: () => unawaited(
-                                      _selectSection(
-                                        NavSectionId.terminalPlatforms,
-                                      ),
-                                    ),
-                                    onOpenReminders: () => unawaited(
-                                      _selectSection(NavSectionId.reminders),
-                                    ),
-                                    onOpenTasks: () => unawaited(
-                                      _selectSection(NavSectionId.tasks),
-                                    ),
-                                    hubEnabled: _deps.hubEnabled,
-                                    hubController: hubController,
-                                  );
-                                  return QuickToolsBar(
-                                    tools: _quickTools.tools,
-                                    runningCount: _quickTools.runningCount,
-                                    activeSectionId: _selectedSection,
-                                    onToolTap: (tool) =>
-                                        unawaited(_dispatchQuickTool(tool)),
-                                    onOpenRuns: _openQuickToolRuns,
-                                    countIndicators: indicators.countIndicators,
-                                    statusIndicators:
-                                        indicators.statusIndicators,
-                                  );
-                                },
-                              ),
-                              DashboardHomePanel(
-                                service: _dashboard,
-                                onOpenPanel: _openDashboardPanel,
-                              ),
-                              if (_rightPaneCollapsed)
-                                _buildRightCollapsedBanner(),
-                              Expanded(child: _buildMainArea(context)),
-                            ],
-                          ),
+                                  ),
+                                  onOpenReminders: () => unawaited(
+                                    _selectSection(NavSectionId.reminders),
+                                  ),
+                                  onOpenTasks: () => unawaited(
+                                    _selectSection(NavSectionId.tasks),
+                                  ),
+                                  hubEnabled: _deps.hubEnabled,
+                                  hubController: hubController,
+                                );
+                                return QuickToolsBar(
+                                  tools: _quickTools.tools,
+                                  runningCount: _quickTools.runningCount,
+                                  activeSectionId: _selectedSection,
+                                  onToolTap: (tool) =>
+                                      unawaited(_dispatchQuickTool(tool)),
+                                  onOpenRuns: _openQuickToolRuns,
+                                  countIndicators: indicators.countIndicators,
+                                  statusIndicators: indicators.statusIndicators,
+                                );
+                              },
+                            ),
+                            DashboardHomePanel(
+                              service: _dashboard,
+                              onOpenPanel: _openDashboardPanel,
+                            ),
+                            if (_rightPaneCollapsed)
+                              _buildRightCollapsedBanner(),
+                            Expanded(child: _buildMainArea(context)),
+                          ],
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                  // 提醒提示条走底部浮层，不再插在 Column 顶部把页面挤下去。
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    child: _buildDiaryReminderBanner(),
+                ),
+                // 提醒提示条走底部浮层，不再插在 Column 顶部把页面挤下去。
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: _buildDiaryReminderBanner(),
+                ),
+                if (_attentionDelivery != null)
+                  AttentionHost(delivery: _attentionDelivery!),
+                if (_chatService != null)
+                  PendingConfirmHost(
+                    controller: _chatService,
+                    dataDirectory: _deps.dataDirectory,
                   ),
-                  if (_attentionDelivery != null)
-                    AttentionHost(delivery: _attentionDelivery!),
-                  if (_chatService != null)
-                    PendingConfirmHost(
-                      controller: _chatService,
-                      dataDirectory: _deps.dataDirectory,
-                    ),
-                  if (_dragging) const ProjectDropOverlay(),
-                ],
-              ),
+                if (_dragging) const ProjectDropOverlay(),
+              ],
             ),
           ),
         ),
