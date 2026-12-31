@@ -1,5 +1,6 @@
 import 'package:lgroup_app_kit/core/theme.dart';
 import 'package:lgroup_app_kit/models/diary_library_reference.dart';
+import 'package:lgroup_app_kit/models/diary_reminder.dart';
 import 'package:lgroup_app_kit/widgets/diary_side_panel.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 Widget _host({
   required double height,
   List<DiaryLibraryReference> references = const [],
+  List<DiaryReminder> reminders = const [],
+  VoidCallback? onAddReminder,
   VoidCallback? onGoToday,
   DateTime? today,
   DateTime? selectedDate,
@@ -32,6 +35,8 @@ Widget _host({
             onAddFiles: () {},
             onGoToday: onGoToday ?? () {},
             libraryReferences: references,
+            reminders: reminders,
+            onAddReminder: onAddReminder,
           ),
         ),
       ),
@@ -145,5 +150,48 @@ void main() {
 
     expect(tester.takeException(), isNull);
     expect(find.text('引用'), findsOneWidget);
+  });
+
+  testWidgets('reminder section sits under references and supports multiple', (
+    tester,
+  ) async {
+    var addCalls = 0;
+    await _pumpPanel(
+      tester,
+      _host(
+        height: 760,
+        references: [_reference(1)],
+        reminders: [
+          DiaryReminder(
+            id: 'r1',
+            scheduledAt: DateTime(2026, 11, 12, 8),
+            message: '交房租',
+            pageId: 'pg_page_a',
+          ),
+          DiaryReminder(
+            id: 'r2',
+            scheduledAt: DateTime(2026, 11, 13, 20),
+            message: '写周报',
+            pageId: 'pg_page_a',
+          ),
+        ],
+        onAddReminder: () => addCalls++,
+      ),
+    );
+
+    expect(find.text('提醒'), findsOneWidget);
+    expect(find.text('挂在当前这一页'), findsOneWidget);
+    expect(find.byKey(const ValueKey('diary-reminder-list')), findsOneWidget);
+    expect(find.text('交房租'), findsOneWidget);
+    expect(find.text('写周报'), findsOneWidget);
+
+    final referenceTop = tester.getTopLeft(find.text('引用')).dy;
+    final reminderTop = tester.getTopLeft(find.text('提醒')).dy;
+    expect(reminderTop, greaterThan(referenceTop));
+
+    await tester.tap(find.byTooltip('新增提醒'));
+    await tester.pumpAndSettle();
+    expect(addCalls, 1);
+    expect(tester.takeException(), isNull);
   });
 }

@@ -331,20 +331,27 @@ class ReminderService extends ChangeNotifier implements InternalReminderApi {
     ];
   }
 
-  /// 在某一天创建的提醒（按 createdAt 判定），供日记页只读展示。
+  /// 绑定到某一日记页（`pg_xxx`）的全部提醒，供日记右侧面板展示。
   ///
   /// 与 [remindersFor] 不同，不看提醒的触发时间；完成的提醒也会返回，
-  /// 只有删除后才不再出现。
-  List<DiaryReminder> remindersCreatedOn(DateTime date) {
-    final key = formatDateKey(date);
-    return [
+  /// 只有删除后才不再出现。外部通知与条件规则不属于日记页提醒。
+  List<DiaryReminder> remindersForPage(String pageId) {
+    final key = pageId.trim();
+    if (key.isEmpty) {
+      return const [];
+    }
+    final result = [
       for (final reminder in _reminders)
         if (!reminder.isNotice &&
             !reminder.isCondition &&
-            reminder.createdAt != null &&
-            formatDateKey(reminder.createdAt!) == key)
+            reminder.pageId == key)
           reminder,
     ];
+    result.sort((a, b) {
+      final byTime = a.scheduledAt.compareTo(b.scheduledAt);
+      return byTime != 0 ? byTime : a.id.compareTo(b.id);
+    });
+    return result;
   }
 
   /// 重新从数据库加载全部提醒。
@@ -358,6 +365,7 @@ class ReminderService extends ChangeNotifier implements InternalReminderApi {
     required DateTime scheduledAt,
     required String message,
     String body = '',
+    String pageId = '',
     bool remindDaily = false,
     RunOn? runOn,
     ReminderDelivery? delivery,
@@ -369,6 +377,7 @@ class ReminderService extends ChangeNotifier implements InternalReminderApi {
       scheduledAt: scheduledAt,
       message: trimmed.isEmpty ? '该写日记了' : trimmed,
       body: _truncate(body.trim(), ReminderLimits.bodyMaxLength),
+      pageId: pageId.trim(),
       remindDaily: remindDaily,
       runOn: runOn ?? (local.isEmpty ? null : RunOn.one(local)),
       delivery: delivery,
@@ -386,6 +395,7 @@ class ReminderService extends ChangeNotifier implements InternalReminderApi {
   Future<DiaryReminder> addReminderIn({
     required String relative,
     required String message,
+    String pageId = '',
     bool remindDaily = false,
     ReminderDelivery? delivery,
     DateTime Function()? now,
@@ -397,6 +407,7 @@ class ReminderService extends ChangeNotifier implements InternalReminderApi {
     return addReminder(
       scheduledAt: scheduledAt,
       message: message,
+      pageId: pageId,
       remindDaily: remindDaily,
       delivery: delivery,
     );

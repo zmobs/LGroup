@@ -1456,6 +1456,10 @@ class _HomeShellState extends State<HomeShell> {
               onOpenLibraryReference: state.onOpenLibraryReference,
               onRemoveLibraryReference: state.onRemoveLibraryReference,
               onPickFromLibrary: state.onPickFromLibrary,
+              reminders: state.reminders,
+              onAddReminder: state.onAddReminder,
+              onOpenReminder: state.onOpenReminder,
+              onDeleteReminder: state.onDeleteReminder,
             ),
           );
         },

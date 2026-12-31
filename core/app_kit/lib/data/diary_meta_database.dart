@@ -14,7 +14,7 @@ class DiaryMetaDatabase {
 
   /// 元数据库当前 schema 版本。测试用它断言升级结果，避免再加一版迁移时
   /// 满仓库找硬编码数字。
-  static const int schemaVersion = 14;
+  static const int schemaVersion = 15;
 
   final Directory _directory;
   Database? _db;
@@ -93,6 +93,9 @@ class DiaryMetaDatabase {
         }
         if (oldVersion < 14) {
           await _createTopicRecords(db);
+        }
+        if (oldVersion < 15) {
+          await _addReminderPageIdColumn(db);
         }
       },
     );
@@ -196,7 +199,8 @@ class DiaryMetaDatabase {
         remind_daily INTEGER NOT NULL DEFAULT 0,
         created_at INTEGER NOT NULL,
         completed_at INTEGER,
-        notified_at INTEGER
+        notified_at INTEGER,
+        page_id TEXT NOT NULL DEFAULT ''
       )
     ''');
     await db.execute(
@@ -557,6 +561,21 @@ class DiaryMetaDatabase {
         "UPDATE reminders SET status = 'pending' WHERE status = 'todo'",
       );
     }
+  }
+
+  /// v15：提醒绑定日记页（`page_id`，空串表示不绑定）。
+  static Future<void> _addReminderPageIdColumn(Database db) async {
+    if (!await _tableExists(db, 'reminders')) {
+      return;
+    }
+    final columns = await db.rawQuery('PRAGMA table_info(reminders)');
+    final hasPageId = columns.any((row) => row['name'] == 'page_id');
+    if (hasPageId) {
+      return;
+    }
+    await db.execute(
+      "ALTER TABLE reminders ADD COLUMN page_id TEXT NOT NULL DEFAULT ''",
+    );
   }
 
   static Future<bool> _tableExists(Database db, String name) async {

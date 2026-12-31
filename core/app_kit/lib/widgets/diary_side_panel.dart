@@ -7,6 +7,7 @@ import 'app_loading.dart';
 import '../core/file_icons.dart';
 import '../core/formatters.dart';
 import '../models/diary_library_reference.dart';
+import '../models/diary_reminder.dart';
 import 'month_calendar.dart';
 import '../core/design_tokens.dart';
 
@@ -28,6 +29,10 @@ class DiarySidePanel extends StatelessWidget {
     this.onOpenLibraryReference,
     this.onRemoveLibraryReference,
     this.onPickFromLibrary,
+    this.reminders = const <DiaryReminder>[],
+    this.onAddReminder,
+    this.onOpenReminder,
+    this.onDeleteReminder,
     this.busy = false,
   });
 
@@ -52,6 +57,12 @@ class DiarySidePanel extends StatelessWidget {
   final ValueChanged<DiaryLibraryReference>? onOpenLibraryReference;
   final ValueChanged<DiaryLibraryReference>? onRemoveLibraryReference;
   final VoidCallback? onPickFromLibrary;
+
+  /// 绑定在当前日记页的提醒，一页可以有多条。
+  final List<DiaryReminder> reminders;
+  final VoidCallback? onAddReminder;
+  final ValueChanged<DiaryReminder>? onOpenReminder;
+  final ValueChanged<DiaryReminder>? onDeleteReminder;
   final bool busy;
 
   @override
@@ -112,6 +123,7 @@ class DiarySidePanel extends StatelessWidget {
                   onNextMonth: onNextMonth,
                 ),
                 _buildReferenceSection(scheme, available: available),
+                _buildReminderSection(scheme, available: available),
               ],
             ),
           );
@@ -240,6 +252,205 @@ class DiarySidePanel extends StatelessWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+
+  /// 提醒区：挂在当前日记页下的提醒，允许一页多条。
+  Widget _buildReminderSection(
+    ColorScheme scheme, {
+    required double available,
+  }) {
+    final totalCount = reminders.length;
+    final listHeight = totalCount == 0
+        ? 0.0
+        : math
+              .min(
+                totalCount * 50.0,
+                math.min(
+                  (available * 0.22).clamp(80.0, 140.0).toDouble(),
+                  math.max(64.0, available - 320),
+                ),
+              )
+              .toDouble();
+    return _CollapsibleSection(
+      header: Row(
+        children: [
+          Icon(Icons.alarm_rounded, size: 15, color: scheme.tertiary),
+          const SizedBox(width: 6),
+          Text(
+            '提醒',
+            style: TextStyle(
+              fontSize: AppTextSizes.body,
+              fontWeight: FontWeight.w700,
+              color: scheme.onSurface,
+            ),
+          ),
+          if (totalCount > 0) ...[
+            const SizedBox(width: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              decoration: BoxDecoration(
+                color: scheme.tertiary.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(3),
+              ),
+              child: Text(
+                '$totalCount',
+                style: TextStyle(
+                  fontSize: AppTextSizes.caption,
+                  fontWeight: FontWeight.w700,
+                  color: scheme.tertiary,
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              '挂在当前这一页',
+              textAlign: TextAlign.right,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: AppTextSizes.caption,
+                color: scheme.onSurfaceVariant.withValues(alpha: 0.65),
+              ),
+            ),
+          ),
+        ],
+      ),
+      actions: onAddReminder == null
+          ? null
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: '新增提醒',
+                  onPressed: busy || loading ? null : onAddReminder,
+                  icon: const Icon(Icons.add_alarm_rounded, size: 18),
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 28,
+                    minHeight: 28,
+                  ),
+                ),
+              ],
+            ),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: 6),
+          if (totalCount == 0)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Text(
+                '这一页还没有提醒，点击右上角 + 添加',
+                style: TextStyle(
+                  fontSize: AppTextSizes.caption,
+                  color: scheme.onSurfaceVariant.withValues(alpha: 0.55),
+                ),
+              ),
+            )
+          else
+            SizedBox(
+              height: listHeight,
+              child: ListView.separated(
+                key: const ValueKey('diary-reminder-list'),
+                padding: EdgeInsets.zero,
+                itemCount: totalCount,
+                separatorBuilder: (context, index) => const SizedBox(height: 6),
+                itemBuilder: (context, index) =>
+                    _buildReminderRow(scheme, reminders[index]),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildReminderRow(ColorScheme scheme, DiaryReminder reminder) {
+    final scheduled = reminder.scheduledAt;
+    final timeText =
+        '${scheduled.month}月${scheduled.day}日 '
+        '${twoDigits(scheduled.hour)}:${twoDigits(scheduled.minute)}';
+    final statusText = reminder.isDone
+        ? '已完成'
+        : (reminder.isNotified ? '待确认' : '待提醒');
+    return Material(
+      color: scheme.surfaceContainerHigh.withValues(alpha: 0.5),
+      borderRadius: BorderRadius.circular(6),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onOpenReminder == null ? null : () => onOpenReminder!(reminder),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(10, 7, 2, 7),
+          child: Row(
+            children: [
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  color: scheme.tertiary.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(5),
+                ),
+                child: Icon(
+                  reminder.isDone
+                      ? Icons.alarm_on_rounded
+                      : Icons.alarm_rounded,
+                  size: 15,
+                  color: scheme.tertiary,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      reminder.message,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: AppTextSizes.small,
+                        fontWeight: FontWeight.w600,
+                        color: reminder.isDone
+                            ? scheme.onSurfaceVariant
+                            : scheme.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '$timeText · $statusText',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: AppTextSizes.caption,
+                        color: scheme.onSurfaceVariant.withValues(alpha: 0.65),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              PopupMenuButton<String>(
+                tooltip: '更多操作',
+                iconSize: 17,
+                padding: EdgeInsets.zero,
+                onSelected: (value) {
+                  if (value == 'edit') {
+                    onOpenReminder?.call(reminder);
+                  } else if (value == 'delete') {
+                    onDeleteReminder?.call(reminder);
+                  }
+                },
+                itemBuilder: (context) => const [
+                  PopupMenuItem(value: 'edit', child: Text('编辑')),
+                  PopupMenuItem(value: 'delete', child: Text('删除')),
+                ],
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

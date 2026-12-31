@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../models/diary_library_reference.dart';
+import '../models/diary_reminder.dart';
 
 /// 右栏日历要渲染的一份只读快照 + 操作回调。
 ///
@@ -25,6 +26,10 @@ class DiaryCalendarState {
     required this.onOpenLibraryReference,
     required this.onRemoveLibraryReference,
     required this.onPickFromLibrary,
+    this.reminders = const <DiaryReminder>[],
+    this.onAddReminder,
+    this.onOpenReminder,
+    this.onDeleteReminder,
   });
 
   /// 写入这份快照的页面实例；多日记标签切换时靠它区分谁在驱动日历。
@@ -45,6 +50,10 @@ class DiaryCalendarState {
   final ValueChanged<DiaryLibraryReference> onOpenLibraryReference;
   final ValueChanged<DiaryLibraryReference> onRemoveLibraryReference;
   final VoidCallback onPickFromLibrary;
+  final List<DiaryReminder> reminders;
+  final VoidCallback? onAddReminder;
+  final ValueChanged<DiaryReminder>? onOpenReminder;
+  final ValueChanged<DiaryReminder>? onDeleteReminder;
 
   bool sameAs(DiaryCalendarState other) {
     return identical(owner, other.owner) &&
@@ -55,7 +64,26 @@ class DiaryCalendarState {
         setEquals(reminderDates, other.reminderDates) &&
         loading == other.loading &&
         busy == other.busy &&
-        identical(libraryReferences, other.libraryReferences);
+        identical(libraryReferences, other.libraryReferences) &&
+        _sameReminders(reminders, other.reminders);
+  }
+
+  static bool _sameReminders(List<DiaryReminder> a, List<DiaryReminder> b) {
+    if (a.length != b.length) {
+      return false;
+    }
+    for (var i = 0; i < a.length; i++) {
+      final left = a[i];
+      final right = b[i];
+      if (left.id != right.id ||
+          left.message != right.message ||
+          left.scheduledAt != right.scheduledAt ||
+          left.status != right.status ||
+          left.notifiedAt != right.notifiedAt) {
+        return false;
+      }
+    }
+    return true;
   }
 }
 

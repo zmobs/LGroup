@@ -52,6 +52,7 @@ class DiaryReminder {
     this.sender,
     this.body = '',
     this.url,
+    this.pageId = '',
     this.severity = ReminderSeverity.info,
     this.runOn,
     this.delivery,
@@ -83,6 +84,9 @@ class DiaryReminder {
   /// 通知的详情与链接；定时提醒一般不用。
   final String body;
   final String? url;
+
+  /// 关联的日记页编号（`pg_xxx`）；为空表示不绑定任何日记页。
+  final String pageId;
   final ReminderSeverity severity;
 
   /// 触发范围（账号级定义随账号同步后，每台设备据此判断该不该触发）。
@@ -134,6 +138,7 @@ class DiaryReminder {
     ReminderSender? sender,
     String? body,
     String? url,
+    String? pageId,
     ReminderSeverity? severity,
     RunOn? runOn,
     ReminderDelivery? delivery,
@@ -159,6 +164,7 @@ class DiaryReminder {
       sender: clearSender ? null : sender ?? this.sender,
       body: body ?? this.body,
       url: clearUrl ? null : url ?? this.url,
+      pageId: pageId ?? this.pageId,
       severity: severity ?? this.severity,
       runOn: runOn ?? this.runOn,
       delivery: clearDelivery ? null : delivery ?? this.delivery,
@@ -177,6 +183,7 @@ class DiaryReminder {
       'created_at': (createdAt ?? scheduledAt).millisecondsSinceEpoch,
       'completed_at': completedAt?.millisecondsSinceEpoch,
       'notified_at': notifiedAt?.millisecondsSinceEpoch,
+      'page_id': pageId.trim(),
     };
   }
 
@@ -198,6 +205,7 @@ class DiaryReminder {
       createdAt: _dateFrom(row['created_at']),
       completedAt: _dateFrom(row['completed_at']),
       notifiedAt: _dateFrom(row['notified_at']),
+      pageId: row['page_id'] is String ? (row['page_id'] as String).trim() : '',
     );
   }
 

@@ -127,6 +127,7 @@ class Reminder {
     required this.createdAt,
     this.body = '',
     this.url,
+    this.pageId = '',
     this.sender,
     this.remindDaily = false,
     this.runOn,
@@ -142,6 +143,11 @@ class Reminder {
   final String title;
   final String body;
   final String? url;
+
+  /// 关联的日记页编号（`pg_xxx`）；为空表示不绑定任何日记页。
+  ///
+  /// 提醒定义随账号同步，但日记正文只在本机，别的终端上找不到这一页时按未绑定处理。
+  final String pageId;
   final ReminderKind kind;
 
   /// 投递来源/通道（自由字符串，旧字段）。
@@ -187,6 +193,7 @@ class Reminder {
     String? title,
     String? body,
     String? url,
+    String? pageId,
     ReminderKind? kind,
     String? source,
     ReminderSender? sender,
@@ -211,6 +218,7 @@ class Reminder {
       title: title ?? this.title,
       body: body ?? this.body,
       url: clearUrl ? null : url ?? this.url,
+      pageId: pageId ?? this.pageId,
       kind: kind ?? this.kind,
       source: source ?? this.source,
       sender: clearSender ? null : sender ?? this.sender,
@@ -235,6 +243,7 @@ class Reminder {
     'title': title,
     'body': body,
     'url': url,
+    'pageId': pageId,
     'severity': severity.name,
     'remindDaily': remindDaily,
     'runOn': runOn?.toJson(),
@@ -267,6 +276,7 @@ class Reminder {
       title: title,
       body: '${raw['body'] ?? ''}',
       url: url.isEmpty ? null : url,
+      pageId: '${raw['pageId'] ?? ''}'.trim(),
       kind: _kindFromName('${raw['kind'] ?? ''}'),
       source: '${raw['source'] ?? ''}'.trim().isEmpty
           ? 'manual'

@@ -21,6 +21,7 @@ Future<void> showInfoEditor(
   required ReminderService service,
   DiaryReminder? reminder,
   DateTime? date,
+  String pageId = '',
   bool initialReminderEnabled = false,
   DateTime Function()? now,
 }) {
@@ -30,6 +31,7 @@ Future<void> showInfoEditor(
       service: service,
       reminder: reminder,
       date: date,
+      pageId: pageId,
       initialReminderEnabled: initialReminderEnabled,
       now: now,
     ),
@@ -42,6 +44,7 @@ class InfoEditorDialog extends StatefulWidget {
     required this.service,
     this.reminder,
     this.date,
+    this.pageId = '',
     this.initialReminderEnabled = false,
     this.now,
   });
@@ -51,6 +54,9 @@ class InfoEditorDialog extends StatefulWidget {
   /// 为空表示新建。
   final DiaryReminder? reminder;
   final DateTime? date;
+
+  /// 非空表示从某一篇日记页发起，新建的提醒必须绑定到这一页。
+  final String pageId;
   final bool initialReminderEnabled;
   final DateTime Function()? now;
 
@@ -88,6 +94,7 @@ class _InfoEditorDialogState extends State<InfoEditorDialog> {
   DiaryReminder? get _original => widget.reminder;
   bool get _isEditing => _original != null;
   bool get _canRemind => _original == null || !_original!.isNotice;
+  bool get _boundToPage => widget.pageId.trim().isNotEmpty;
   DateTime get _formDate => _date ?? widget.date ?? _now;
 
   @override
@@ -95,7 +102,7 @@ class _InfoEditorDialogState extends State<InfoEditorDialog> {
     super.initState();
     final original = _original;
     if (original == null) {
-      _reminderEnabled = widget.initialReminderEnabled;
+      _reminderEnabled = widget.initialReminderEnabled || _boundToPage;
       return;
     }
     _messageController.text = original.message;
@@ -295,6 +302,7 @@ class _InfoEditorDialogState extends State<InfoEditorDialog> {
           scheduledAt: scheduledAt!,
           message: message,
           body: body,
+          pageId: widget.pageId,
           remindDaily: _remindDaily,
           runOn: _resolveRunOn(),
           delivery: reminderDeliveryOf(_deliveryChoice),
@@ -303,7 +311,7 @@ class _InfoEditorDialogState extends State<InfoEditorDialog> {
           return;
         }
         Navigator.of(context).pop();
-        showGlobalAppMessage('已添加信息');
+        showGlobalAppMessage(_boundToPage ? '已添加提醒' : '已添加信息');
         return;
       }
 
@@ -408,7 +416,7 @@ class _InfoEditorDialogState extends State<InfoEditorDialog> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  _isEditing ? '编辑信息' : '新建信息',
+                  _isEditing ? '编辑信息' : (_boundToPage ? '新建提醒' : '新建信息'),
                   style: TextStyle(
                     fontSize: AppTextSizes.titleLarge,
                     fontWeight: FontWeight.w700,
@@ -417,7 +425,9 @@ class _InfoEditorDialogState extends State<InfoEditorDialog> {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '提醒是信息的可选能力：需要时打开「定时提醒」，否则作为普通信息直接待确认。',
+                  _boundToPage
+                      ? '提醒会绑定在当前日记页下，一页可以添加多条。'
+                      : '提醒是信息的可选能力：需要时打开「定时提醒」，否则作为普通信息直接待确认。',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -477,8 +487,8 @@ class _InfoEditorDialogState extends State<InfoEditorDialog> {
           controller: _messageController,
           maxLength: 80,
           enabled: !_busy,
-          decoration: const InputDecoration(
-            labelText: '信息内容',
+          decoration: InputDecoration(
+            labelText: _boundToPage ? '提醒内容' : '信息内容',
             hintText: '例如：写今天的日记',
             isDense: true,
             border: OutlineInputBorder(),
@@ -504,7 +514,7 @@ class _InfoEditorDialogState extends State<InfoEditorDialog> {
             height: 1,
             color: scheme.outlineVariant.withValues(alpha: 0.35),
           ),
-          if (original == null)
+          if (original == null && !_boundToPage)
             SwitchListTile(
               value: _reminderEnabled,
               onChanged: _busy
@@ -813,7 +823,9 @@ class _InfoEditorDialogState extends State<InfoEditorDialog> {
                     _isEditing ? Icons.save_outlined : Icons.add_rounded,
                     size: 18,
                   ),
-                  label: Text(_isEditing ? '保存修改' : '添加信息'),
+                  label: Text(
+                    _isEditing ? '保存修改' : (_boundToPage ? '添加提醒' : '添加信息'),
+                  ),
                   style: FilledButton.styleFrom(minimumSize: const Size(0, 40)),
                 ),
               ),

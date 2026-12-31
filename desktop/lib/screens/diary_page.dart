@@ -2060,6 +2060,16 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
       onRemoveLibraryReference: (reference) =>
           unawaited(_removeLibraryReference(reference)),
       onPickFromLibrary: () => unawaited(_pickLibraryReferences()),
+      reminders: _currentPageReminders,
+      onAddReminder: widget.reminders == null
+          ? null
+          : () => unawaited(_addReminderForCurrentPage()),
+      onOpenReminder: widget.reminders == null
+          ? null
+          : (reminder) => unawaited(_editReminder(reminder)),
+      onDeleteReminder: widget.reminders == null
+          ? null
+          : (reminder) => unawaited(_deleteReminder(reminder)),
     );
   }
 
@@ -2099,6 +2109,16 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
         onRemoveLibraryReference: (reference) =>
             unawaited(_removeLibraryReference(reference)),
         onPickFromLibrary: () => unawaited(_pickLibraryReferences()),
+        reminders: _currentPageReminders,
+        onAddReminder: widget.reminders == null
+            ? null
+            : () => unawaited(_addReminderForCurrentPage()),
+        onOpenReminder: widget.reminders == null
+            ? null
+            : (reminder) => unawaited(_editReminder(reminder)),
+        onDeleteReminder: widget.reminders == null
+            ? null
+            : (reminder) => unawaited(_deleteReminder(reminder)),
       ),
     );
   }
@@ -2191,13 +2211,6 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
               tooltip: '打开标签工作区',
               onTap: () => unawaited(_openTagWorkspace()),
             ),
-            if (widget.reminders != null)
-              DiaryToolbarActionButton(
-                icon: Icons.note_add_outlined,
-                label: '信息',
-                tooltip: '在本篇新建信息（可开定时提醒）',
-                onTap: () => unawaited(_openReminderDialog()),
-              ),
             DiaryToolbarActionButton(
               icon: Icons.search_rounded,
               label: '搜索',
@@ -2499,7 +2512,6 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
                           ),
                           DiarySpecialFooter(
                             dateKey: _dateKey,
-                            createdReminders: _createdDayReminders,
                             referenceLines: _blocks.referenceLines,
                             onOpenTarget: (target) =>
                                 unawaited(_openMarkdownLink(target)),
@@ -3121,29 +3133,93 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
     );
   }
 
-  /// 当天创建、但触发日在其它日期的提醒，只读展示在底部。
-  List<DiaryReminder> get _createdDayReminders {
-    final reminders = widget.reminders;
-    if (reminders == null) {
-      return const [];
+  bool get _hasFooterContent => _blocks.hasSpecial;
+
+  /// 当前日记页的稳定编号；尚未分配（全新空页）时为空串。
+  String get _activePageId {
+    final index = _activePageIndex;
+    if (index < 0 || index >= _pages.length) {
+      return '';
     }
-    return reminders.remindersCreatedOn(_selectedDate);
+    return _pages[index].id.trim();
   }
 
-  bool get _hasFooterContent =>
-      _blocks.hasSpecial || _createdDayReminders.isNotEmpty;
+  /// 绑定到当前日记页的提醒，一页可以有多条。
+  List<DiaryReminder> get _currentPageReminders {
+    final reminders = widget.reminders;
+    final pageId = _activePageId;
+    if (reminders == null || pageId.isEmpty) {
+      return const [];
+    }
+    return reminders.remindersForPage(pageId);
+  }
 
-  Future<void> _openReminderDialog() async {
+  /// 给当前页补齐稳定编号并落盘，保证提醒绑定的是持久化后的页编号。
+  Future<String> _ensureActivePageIdForReminder() async {
+    final index = _activePageIndex;
+    if (index < 0 || index >= _pages.length) {
+      return '';
+    }
+    final existing = _pages[index].id.trim();
+    if (existing.isNotEmpty) {
+      return existing;
+    }
+    final ensured = diary_pages.DiaryPages.ensureIds(_pages);
+    if (!mounted) {
+      return '';
+    }
+    setState(() => _pages = ensured);
+    await _saveNow();
+    return ensured[index].id.trim();
+  }
+
+  Future<void> _addReminderForCurrentPage() async {
     final reminders = widget.reminders;
     if (reminders == null) {
       return;
     }
+    final pageId = await _ensureActivePageIdForReminder();
+    if (!mounted || pageId.isEmpty) {
+      return;
+    }
+    final today = dateOnly(DateTime.now());
     await showInfoEditor(
       context,
       service: reminders,
-      date: _selectedDate,
+      date: _selectedDate.isBefore(today) ? null : _selectedDate,
+      pageId: pageId,
       initialReminderEnabled: true,
     );
+  }
+
+  Future<void> _editReminder(DiaryReminder reminder) async {
+    final reminders = widget.reminders;
+    if (reminders == null) {
+      return;
+    }
+    await showInfoEditor(context, service: reminders, reminder: reminder);
+  }
+
+  Future<void> _deleteReminder(DiaryReminder reminder) async {
+    final reminders = widget.reminders;
+    if (reminders == null) {
+      return;
+    }
+    final confirmed = await showAppConfirm(
+      context,
+      title: '删除提醒？',
+      message: '「${reminder.message}」删除后不再提醒。',
+      actionLabel: '删除',
+      destructive: true,
+    );
+    if (!confirmed || !mounted) {
+      return;
+    }
+    await reminders.removeReminder(reminder.id);
+    if (!mounted) {
+      return;
+    }
+    _showMessage('已删除提醒');
   }
 }
 

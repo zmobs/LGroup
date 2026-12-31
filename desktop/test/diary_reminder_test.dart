@@ -288,7 +288,7 @@ void main() {
     );
   });
 
-  test('按创建日期返回提醒，与触发日期无关', () async {
+  test('按日记页返回提醒，与触发日期无关且一页可多条', () async {
     final service = buildService(clock: () => DateTime(2026, 11, 14, 10));
     addTearDown(() => shutdown(service));
     await service.initialize();
@@ -296,28 +296,44 @@ void main() {
     final later = await service.addReminder(
       scheduledAt: DateTime(2026, 11, 21, 8),
       message: '交房租',
+      pageId: 'pg_page_a',
     );
-    final sameDay = await service.addReminder(
+    final samePage = await service.addReminder(
       scheduledAt: DateTime(2026, 11, 14, 18),
       message: '写周报',
+      pageId: 'pg_page_a',
+    );
+    final otherPage = await service.addReminder(
+      scheduledAt: DateTime(2026, 11, 14, 19),
+      message: '别的页',
+      pageId: 'pg_page_b',
+    );
+    final unbound = await service.addReminder(
+      scheduledAt: DateTime(2026, 11, 14, 20),
+      message: '未绑定',
     );
 
     expect(service.remindersFor(DateTime(2026, 11, 21)).single.id, later.id);
-    expect(service.remindersCreatedOn(DateTime(2026, 11, 21)), isEmpty);
-    final created = service.remindersCreatedOn(DateTime(2026, 11, 14));
-    expect(created.map((item) => item.id), containsAll([later.id, sameDay.id]));
+    final pageA = service.remindersForPage('pg_page_a');
+    expect(pageA.map((item) => item.id), containsAll([later.id, samePage.id]));
+    expect(pageA.map((item) => item.id), isNot(contains(otherPage.id)));
+    expect(pageA.map((item) => item.id), isNot(contains(unbound.id)));
+    expect(service.remindersForPage(''), isEmpty);
+    expect(service.remindersForPage('pg_page_b').map((item) => item.id), [
+      otherPage.id,
+    ]);
 
-    // 完成后仍然展示在创建日期上。
+    // 完成后仍然挂在原页上。
     await service.markDone(later.id);
     expect(
-      service.remindersCreatedOn(DateTime(2026, 11, 14)).map((item) => item.id),
+      service.remindersForPage('pg_page_a').map((item) => item.id),
       contains(later.id),
     );
 
     // 删除后不再展示。
     await service.removeReminder(later.id);
     expect(
-      service.remindersCreatedOn(DateTime(2026, 11, 14)).map((item) => item.id),
+      service.remindersForPage('pg_page_a').map((item) => item.id),
       isNot(contains(later.id)),
     );
   });

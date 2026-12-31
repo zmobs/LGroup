@@ -395,9 +395,7 @@ void main() {
     expect(repository.entries[targetKey], contains('切换后的输入'));
   });
 
-  testWidgets('shows reminders and attachments in the read-only footer', (
-    tester,
-  ) async {
+  testWidgets('页面提醒在右侧面板展示，底部只保留引用', (tester) async {
     late DiaryReminderService reminders;
     await tester.runAsync(() async {
       reminders = DiaryReminderService(
@@ -422,6 +420,7 @@ void main() {
           30,
         ),
         message: '只读提醒',
+        pageId: 'pg_page_footer',
       );
     });
     addTearDown(() async {
@@ -430,8 +429,11 @@ void main() {
     });
 
     final dateKey = formatDateKey(DateTime.now());
+    final day = pages.DiaryPages.join([
+      const pages.DiaryPage(id: 'pg_page_footer', title: '', body: '# 正文'),
+    ]);
     repository.entries[dateKey] =
-        '# 正文\n\n[报告](library://item/3f2a9c4b7d6e8f10)';
+        '$day\n\n[报告](library://item/3f2a9c4b7d6e8f10)';
 
     await _pumpDiary(tester, repository, reminders: reminders);
 
@@ -439,10 +441,17 @@ void main() {
     expect(field.controller!.text, '# 正文');
     expect(
       find.descendant(
-        of: find.byType(DiarySpecialFooter),
+        of: find.byType(DiarySidePanel),
         matching: find.text('只读提醒'),
       ),
       findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(DiarySpecialFooter),
+        matching: find.text('只读提醒'),
+      ),
+      findsNothing,
     );
     expect(
       find.descendant(
@@ -608,22 +617,52 @@ void main() {
 
     await _pumpDiary(tester, repository, reminders: reminders);
 
-    // 页模型下信息入口在编辑区顶栏「信息」，打开统一信息编辑器（默认带定时提醒）；
-    // 提醒不再属于日记内容，正文里不会出现提醒行。
-    await tester.tap(find.byTooltip('在本篇新建信息（可开定时提醒）'));
+    // 顶部不再有「信息」按钮；新增提醒在右侧面板「引用」下方。
+    expect(find.byTooltip('在本篇新建信息（可开定时提醒）'), findsNothing);
+    expect(find.text('信息'), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byType(DiarySidePanel),
+        matching: find.text('提醒'),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byTooltip('新增提醒'));
     await _settleAsync(tester);
     await tester.pumpAndSettle();
 
     expect(find.byType(InfoEditorDialog), findsOneWidget);
-    expect(find.text('新建信息'), findsOneWidget);
-    expect(find.text('定时提醒'), findsOneWidget);
-    expect(find.text('添加信息'), findsOneWidget);
+    expect(find.text('新建提醒'), findsOneWidget);
+    expect(find.text('添加提醒'), findsOneWidget);
+
+    await tester.enterText(find.widgetWithText(TextField, '提醒内容'), '写总结');
+    await tester.tap(find.text('5 分钟后'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('添加提醒'));
+    await _settleAsync(tester);
+    await tester.pumpAndSettle();
+    expect(reminders.reminders.single.message, '写总结');
+
+    final created = reminders.reminders.single;
+    expect(created.pageId, isNotEmpty);
+    expect(
+      reminders.remindersForPage(created.pageId).map((item) => item.id),
+      contains(created.id),
+    );
+    expect(
+      find.descendant(
+        of: find.byType(DiarySidePanel),
+        matching: find.text('写总结'),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('marks a due reminder awaiting ack in the open editor', (
     tester,
   ) async {
-    late DiaryRepository repository;
+    late _FakeDiaryRepository dayRepository;
     late DiaryReminderService reminders;
     final today = dateOnly(DateTime.now());
     final dateKey = formatDateKey(today);
@@ -631,7 +670,7 @@ void main() {
     var now = DateTime(today.year, today.month, today.day, 7);
 
     await tester.runAsync(() async {
-      repository = DiaryRepository(tempDirectory);
+      dayRepository = _FakeDiaryRepository(tempDirectory);
       reminders = DiaryReminderService(
         directory: tempDirectory,
         clock: () => now,
@@ -643,6 +682,7 @@ void main() {
       await reminders.addReminder(
         scheduledAt: DateTime(today.year, today.month, today.day, 8),
         message: '写周报',
+        pageId: 'pg_page_due',
       );
     });
     addTearDown(() async {
@@ -650,19 +690,23 @@ void main() {
       reminders.dispose();
     });
 
-    await _pumpDiary(tester, repository, reminders: reminders);
-    // 当天发起的提醒只读展示在编辑区底部，正文一个字都不会写。
+    dayRepository.entries[dateKey] = pages.DiaryPages.join([
+      const pages.DiaryPage(id: 'pg_page_due', title: '', body: ''),
+    ]);
+
+    await _pumpDiary(tester, dayRepository, reminders: reminders);
+    // 绑定到本页的提醒展示在右侧面板，正文一个字都不会写。
     expect(
       find.descendant(
-        of: find.byType(DiarySpecialFooter),
+        of: find.byType(DiarySidePanel),
         matching: find.text('写周报'),
       ),
       findsOneWidget,
     );
     expect(
       find.descendant(
-        of: find.byType(DiarySpecialFooter),
-        matching: find.text(scheduled),
+        of: find.byType(DiarySidePanel),
+        matching: find.textContaining(scheduled),
       ),
       findsOneWidget,
     );
@@ -679,8 +723,11 @@ void main() {
     expect(reminders.remindersFor(today).single.isAwaitingAck, isTrue);
     expect(reminders.unconfirmedCount, 1);
     expect(find.textContaining('<!-- r:'), findsNothing);
-    final saved = await tester.runAsync(() => repository.contentFor(dateKey));
-    expect(saved, isEmpty);
+    final saved = await tester.runAsync(
+      () => dayRepository.contentFor(dateKey),
+    );
+    expect(saved, isNot(contains('写周报')));
+    expect(saved, isNot(contains('<!-- r:')));
   });
 
   testWidgets('顶部不再有打标签/新建 Segment，标签入口在右上角', (tester) async {
