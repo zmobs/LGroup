@@ -330,7 +330,8 @@
 | --- | --- |
 | `column` | `children` `gap` `align` `justify`（`justify` 控制纵向排布）、`background`（`#RRGGBB` 或 `state/form` 绑定） |
 | `row` | `children` `gap` `align` `justify` `wrap`、`background` |
-| `section` | `title` `description` `children` `gap`、`background`（覆盖默认区块底色） |
+| `section` | `title` `description` `children` `gap`、`background`（覆盖默认区块底色）；可选 `collapsible`（布尔或绑定）、`collapsedBind`（可选 `form.*` 绑定，`true` 表示折叠；缺省用节点本地状态）、`actions`（可选叶子组件节点数组，最多 4 个，显示在标题右侧，如 `button`） |
+| `grid` | `columns`（必填 1–12 整数或绑定）、`gap`（数值/token/绑定）、`children`（栅格子项） |
 | `divider` | — |
 | `spacer` | `size`（`xs`~`xl`） |
 | `dialog` | `bind`（必须是 `form.*`，为真时弹出模态框，关闭写回 `false`）、`title` `description` `closeLabel` `gap` `size` `actions` `children`（`title`/`description`/`closeLabel`/`gap`/`size` 都支持绑定） |
@@ -338,6 +339,10 @@
 | `tab` | `label`（必填，字符串或绑定，≤40 字）、`icon`（可选，动作图标 token/绑定）、`badge`（可选，字符串/绑定，≤20 字）、`children`（页内容节点） |
 
 `tabs` 渲染为顶部可选标签栏 + 只显示当前 tab 内容，不引入任意路由（无页面栈/路由切换动画）；`tab` 仅允许作为 `tabs` 的直接子节点，其他位置视为非法。
+
+`section` 声明 `collapsible` 时标题区显示可点击的展开/折叠箭头，点击切换折叠状态并写回 `collapsedBind`（未提供 `collapsedBind` 时用节点本地状态）；折叠时隐藏 children；`actions` 中的叶子组件显示在标题右侧（最多 4 个）。无自定义展开/收起动画。
+
+`grid` 将 children 作为栅格子项，按可用宽度等分列宽并用 Wrap 换行排布；可用宽度无界时回退为固定列宽。
 
 `dialog.size` 取 `sm` / `md` / `lg`，内容区宽度分别为 360 / 520 / 720，缺省 `md`，可绑定。
 `dialog.actions` 为可选数组，元素是带 `type` 的通用叶子组件节点（通常是 `button`），不允许容器组件或嵌套 `dialog`；
@@ -349,6 +354,7 @@
 | --- | --- |
 | `text` | `text`（字符串或 `{bind,format}`）、`tone` `size` `weight` `align` `maxLines`（都可绑定）；可选 `fontFamily` / `fontSize`（仅绑定，见 §4.6）、`autoFit`（布尔或绑定，为真时按可用空间等比缩小，保留声明字号字体样式）、`selectable`（布尔或绑定，渲染为可选文本 `SelectableText`）、`overflow`（`ellipsis` / `clip` / `fade` / `visible` 或绑定；不写时沿用 `maxLines` 非空则为 `ellipsis` 的旧行为） |
 | `status` | `text` `tone` `icon`（`info` `success` `warning` `error`） |
+| `badge` | `label`（必填，字符串或绑定，≤40 字）、`tone`（`neutral` / `primary` / `success` / `warning` / `error`，静态或绑定）；渲染为小胶囊标签 |
 | `progress` | `value`（绑定 0~1；缺省或绑定为空时显示不确定进度）、`label`（支持绑定）、`tone`（支持 `state/form` 绑定）、`color`（`#RRGGBB` 或绑定）、`thickness`（1~24dp，默认 6，支持绑定） |
 | `keyValue` | `items: [{label, value}]`，`value` 支持绑定 |
 | `image` | `src`（包内相对路径，或 `data:image/...;base64,...`）、`height`（token：`xs` 20px 行内小图标 / `sm` 80 / `lg` 180，缺省 120）、`fit`；可选 `placeholder`（字符串或绑定，≤80 字，加载中/无图时显示文案）、`errorText`（字符串或绑定，≤80 字，加载失败显示）、`aspectRatio`（0.1–10 数值或绑定，按比例约束容器）、`radius`（静态枚举 `none` / `xs` / `sm` / `md` / `lg` 圆角 token）；`width` 档位未单独新增，宽度沿用通用布局 `width` / `height` 与 `aspectRatio` |
@@ -366,6 +372,9 @@
 | `numberField` | `bind` `label` `min` `max` `step` `suffix` `required`（`min`/`max` 同时作为校验范围） |
 | `slider` | `bind`（`form.*`）、`label`、`min` `max` `step`、`format`（`percent` / `int`）、`enabled`、`onChange: {action, params}`（可选，拖动结束后先写回表单再触发动作） |
 | `select` | `bind` `label` `options`（静态数组或 `state.*` 绑定，元素为 `{value,label}`）`placeholder` `required` `onChange: {action, params}`（可选，选完后先写回表单再触发动作） |
+| `radioGroup` | `bind`（必填 `form.*`）、`label`、`options`（静态数组或 `state.*` 绑定 `[{value,label}]`）、`required`、`onChange`（动作，选中的 `option.value` 通过 `{{event.value}}` 传入） |
+| `datePicker` | `bind`（必填 `form.*`，值为 `YYYY-MM-DD` 字符串）、`label`、`placeholder`、`required`、`onChange`（动作，选定新日期通过 `{{event.value}}` 传入） |
+| `timePicker` | `bind`（必填 `form.*`，值为 24 小时 `HH:mm` 字符串）、`label`、`placeholder`、`required`、`onChange`（动作，新时间通过 `{{event.value}}` 传入） |
 | `switch` | `bind` `label` `description` `onChange: {action, params}`（可选，切换后先写回表单再触发动作；无 `label` / `description` 时渲染紧凑开关） |
 | `checkbox` | `bind` `label` `description` `required`（必须勾选） `onChange: {action, params}`（可选，同 switch） |
 | `segmented` | `bind` `label` `options: [{value,label}]`（配合 `visibleIf` 做视图切换） |
@@ -373,7 +382,7 @@
 
 `bind` 必须是 `form.*`（可写）；展示组件用 `state.*` / `env.*`。
 
-`select` / `switch` / `checkbox` 的 `onChange` 动作参数支持事件上下文：`{{event.value}}`（切换/选中的新值，布尔目标状态）与 `{{event.checked}}`（勾选新值）。动作执行期间该控件进入在途禁用并呈现乐观态，动作返回后以宿主 state 为准（如 `item.*` 绑定，失败时回落到原值）；`form.*` 绑定保留切换时即刻写回的兼容语义。
+`select` / `switch` / `checkbox` / `radioGroup` / `datePicker` / `timePicker` 的 `onChange` 动作参数支持事件上下文：`{{event.value}}`（切换/选中的新值，布尔目标状态；`radioGroup` 为选中项 `option.value`，`datePicker` 为 `YYYY-MM-DD`，`timePicker` 为 `HH:mm`）与 `{{event.checked}}`（勾选新值）。动作执行期间该控件进入在途禁用并呈现乐观态，动作返回后以宿主 state 为准（如 `item.*` 绑定，失败时回落到原值）；`form.*` 绑定保留切换时即刻写回的兼容语义。
 
 `list.item` / `dataGrid` 行内模板可使用内置字段 `item.index`（0-based 当前行下标）与 `item.count`（当前列表/表格总条数；分页列表为已加载条数），绑定与动作参数模板均可用。
 
@@ -381,11 +390,12 @@
 
 ### 4.3.1 表单校验与字段错误
 
-输入组件支持以下校验属性（缺省不校验）：`textField` / `codeEditor` 的 `required` `minLength` `maxLength` `pattern`（正则字符串）；`numberField` 的 `required` `min` `max`；`select` 的 `required`；`checkbox` 的 `required`（必须勾选）。
+输入组件支持以下校验属性（缺省不校验）：`textField` / `codeEditor` 的 `required` `minLength` `maxLength` `pattern`（正则字符串）；`numberField` 的 `required` `min` `max`；`select` 的 `required`；`checkbox` 的 `required`（必须勾选）；`radioGroup` / `datePicker` / `timePicker` 的 `required`。`button.validate` / `validateForm` 已将这些组件的 `required` 纳入校验。
 
 - 校验由 `button.validate`（布尔或绑定）触发：点击且 `validate=true` 时，先调用宿主校验当前页面可见的表单字段；`dialog` 仅在打开时校验其内容；`tabs` 有 `form.*` `bind` 时只校验当前 tab，否则校验全部 tab。`validate` 缺省/为假保持原行为。
 - 校验失败时不弹 `confirm` 确认框、不执行 `onTap`；无错误时清空 `form.errors`。
-- 错误写入 `form.errors.<字段路径去掉 form. 前缀>`（如 `form.addName` → `form.errors.addName`）；渲染器在 `textField` / `codeEditor` / `numberField` / `select` 下方展示字段错误文案；错误文案为宿主内置中文（必填 / 长度 / 格式 / 数值范围）。
+- 错误写入 `form.errors.<字段路径去掉 form. 前缀>`（如 `form.addName` → `form.errors.addName`）；渲染器在对应输入组件（`textField` / `codeEditor` / `numberField` / `select` / `radioGroup` / `datePicker` / `timePicker` 等）下方展示字段错误文案；错误文案为宿主内置中文（必填 / 长度 / 格式 / 数值范围）。
+- 动作返回 `PluginActionResult.fields` 时，宿主控制器同样将其合并写入 `form.errors.<字段路径>` 并在字段下方展示，见 §6.3。
 
 ### 4.4 动作
 
@@ -569,6 +579,7 @@ manifest 的 `uses` 列出动作 id；宿主注册表里必须存在同名实现
 | `toast` | 成功提示，走 `showGlobalAppMessage` |
 | `close` | `true` 时关闭插件页 |
 | `code` / `message` | 失败时的稳定错误码与可读文案 |
+| `fields` | 可选，`{字段路径: 文案}`（`PluginActionResult` 字段）；字段路径使用去掉 `form.` 前缀的键（如 `addName` / `user.name`）。动作成功或失败返回时，宿主控制器将其合并写入 `form.errors.<字段路径>`，渲染器在对应输入组件下方展示字段错误（与 `form.errors` 契约一致）。返回 `ok=false` 且带 `fields` 时页面仍显示顶部错误条 |
 
 宿主行为：有动作执行期间 `ui.busy = true`；不同动作可并发执行，仅相同 `action + 解析后 params` 的 `button` 会去重禁用并显示统一忙碌态（转圈 + 可选 `busyLabel`），页面顶部显示延迟出现的细进度条；输入组件不再因其他动作执行而整页锁定。失败显示错误条并结束忙碌态，不抛异常、不白屏。
 
@@ -979,3 +990,9 @@ ui.field.onChangeAutofocus
 - **变更记录 2026-12-31（批次 3 前半）**：`ui.json` 顶层新增可选 `refresh: {intervalSeconds (1–3600), action}`，页面可见时由声明式 `PluginPageHost` 按间隔静默执行（不置全局 busy、不弹 toast/关闭，只合并 `state`），切后台/销毁暂停；动作对象新增 `timeoutMs`（100–600000，运行时钳制，优先于宿主动作默认超时）与 `debounceMs`（0–5000，对同一动作+同一参数连续触发只执行最后一次，忽略顶层 `value`/`event`），`retry` 未实现待做；通用节点新增 `semanticsLabel`（≤100 字，字符串或绑定），可点击节点支持 Tab 聚焦与 `Enter`/`Space` 激活并带聚焦高亮，图标按钮语义名优先 `tooltip`、其次 `semanticsLabel`、兜底「操作」，未提供自定义 `focusOrder`（按渲染树默认顺序）；`text` 新增 `selectable` 与 `overflow`（`ellipsis`/`clip`/`fade`/`visible` 或绑定，缺省沿用旧行为）；`image` 新增 `placeholder` / `errorText`（≤80 字，字符串或绑定）、`aspectRatio`（0.1–10 数值或绑定）与静态 `radius`（`none`/`xs`/`sm`/`md`/`lg`），`width` 档位未单独做、沿用布局 `width`/`height`。
 
 - **变更记录 2026-12-31（批次 3 后半）**：动作对象新增 `retry`（0–3，失败/超时/异常最多重试 `retry` 次、间隔约 100ms，最终失败才显示错误），P1-20 完成；manifest 新增可选 `requires.hostFeatures`（最多 32 项、每项 ≤64 字符，当前宿主 `kSupportedHostFeatures` 不含则校验失败并禁用插件），`minAppVersion` 继续负责最低 App 版本；`textField` 新增 `autofocus`、`onChange`（先写回表单再触发，参数支持 `{{event.value}}`，可配合 `debounceMs`），`secret: true` 增加明文/密文切换按钮（`multiline` 行高未单独提供）；`list` 新增 `sortBy` / `sortOrder` / `searchBind` / `searchFields`（仅本地 `items` 列表生效，`list.source` 分页源不应用，过滤排序后决定 `item.index` / `item.count`）；`dataGrid` 新增 `columns[].width`（40–1200 固定列宽）、`onRowTap`（点击数据单元格按当前行 `item.*` 触发，操作列按钮不触发）、`sortBy` / `sortOrder`（排序后再分页/渲染），固定表头与完整列排序交互仍未实现。
+
+- **变更记录 2026-12-31（下一批：新组件 / section 折叠 / grid / fields 错误定位）**：
+  - 新增输入组件 `radioGroup`（`bind` 必填 `form.*`、`label`、`options` 静态数组或 `state.*` 绑定 `[{value,label}]`、`required`、`onChange`，选中 `option.value` 通过 `{{event.value}}` 传入）、`datePicker`（`bind` 必填 `form.*`，值 `YYYY-MM-DD`；`label`/`placeholder`/`required`/`onChange`，新日期通过 `{{event.value}}` 传入）、`timePicker`（`bind` 必填 `form.*`，值 24 小时 `HH:mm`；`label`/`placeholder`/`required`/`onChange`）；展示组件新增 `badge`（`label` 必填字符串或绑定 ≤40、`tone` 静态或绑定 `neutral/primary/success/warning/error`，渲染为小胶囊标签）。`button.validate` / `validateForm` 已将 `radioGroup` / `datePicker` / `timePicker` 的 `required` 纳入校验。未做：`chips`、`numberField` 步进器样式/空值增强。
+  - `section` 新增 `collapsible`（布尔或绑定）、`collapsedBind`（可选 `form.*` 绑定，`true` 表示折叠；缺省用节点本地状态）、`actions`（可选叶子组件节点数组，最多 4 个，显示在标题右侧，如 `button`）；折叠时隐藏 children，点击标题区箭头切换并写回 `collapsedBind`；无自定义展开动画。
+  - 新增布局组件 `grid`：`columns`（必填 1–12 整数或绑定）、`gap`（数值/token/绑定）、`children` 为栅格子项；按可用宽度等分列宽并用 Wrap 换行排布，无界宽度回退固定列宽。
+  - `PluginActionResult`（`plugin_engine`）新增可选 `fields: {字段路径: 文案}`；动作成功或失败返回 `fields` 时宿主控制器合并写入 `form.errors.<字段路径>`，渲染器在对应输入组件下方展示字段错误；字段路径使用去掉 `form.` 前缀的键（如 `addName` / `user.name`）；`ok=false` 时页面仍显示顶部错误条。

@@ -794,6 +794,60 @@ final class _UiParser {
     }
   }
 
+  void _checkSectionActions(
+    Object? value,
+    String path, {
+    required bool itemTemplate,
+  }) {
+    if (value == null) {
+      return;
+    }
+    if (value is! List) {
+      issues.add(PluginIssue(path, 'section.actions 必须是数组'));
+      return;
+    }
+    if (value.isEmpty) {
+      issues.add(PluginIssue(path, 'section.actions 至少需要 1 项'));
+      return;
+    }
+    if (value.length > 4) {
+      issues.add(PluginIssue(path, 'section.actions 最多只能有 4 项'));
+    }
+    for (var index = 0; index < value.length; index++) {
+      final itemPath = indexPath(path, index);
+      final item = asJsonMap(value[index]);
+      if (item == null) {
+        issues.add(PluginIssue(itemPath, 'section.actions 的每一项必须是节点对象'));
+        continue;
+      }
+      final rawType = item['type'];
+      if (rawType == null) {
+        issues.add(
+          PluginIssue(childPath(itemPath, 'type'), 'section.actions 节点缺少 type'),
+        );
+        continue;
+      }
+      final type = rawType is String ? rawType.trim() : null;
+      if (type == 'dialog') {
+        issues.add(
+          PluginIssue(childPath(itemPath, 'type'), 'section.actions 不允许嵌套 dialog'),
+        );
+        continue;
+      }
+      final spec = type == null ? null : kPluginComponents[type];
+      if (spec != null && spec.children) {
+        issues.add(
+          PluginIssue(
+            childPath(itemPath, 'type'),
+            'section.actions 只支持叶子组件，不能使用容器组件「$type」',
+          ),
+        );
+        continue;
+      }
+      parseNode(item, itemPath, itemTemplate: itemTemplate);
+    }
+  }
+
   void _validateProps(
     String type,
     Map<String, Object?> map,
@@ -831,6 +885,32 @@ final class _UiParser {
         );
         _checkGap(map, path, itemTemplate: itemTemplate);
         _checkHexOrBinding(map, 'background', path);
+        _checkBoolOrBinding(
+          map,
+          'collapsible',
+          path,
+          itemTemplate: itemTemplate,
+        );
+        final collapsedBind = map['collapsedBind'];
+        if (collapsedBind != null) {
+          if (collapsedBind is! String ||
+              !isValidBindingPath(
+                collapsedBind.trim(),
+                roots: const <String>{'form'},
+              )) {
+            issues.add(
+              PluginIssue(
+                childPath(path, 'collapsedBind'),
+                'section.collapsedBind 必须是 form.* 绑定',
+              ),
+            );
+          }
+        }
+        _checkSectionActions(
+          map['actions'],
+          childPath(path, 'actions'),
+          itemTemplate: itemTemplate,
+        );
       case 'tabs':
         final rawBind = map['bind'];
         if (rawBind != null) {
@@ -1392,6 +1472,100 @@ final class _UiParser {
           childPath(path, 'options'),
           itemTemplate: itemTemplate,
         );
+      case 'radioGroup':
+        _checkBind(map, path, itemTemplate: itemTemplate);
+        _checkStringOrBinding(
+          map,
+          'label',
+          path,
+          maxRunes: 40,
+          itemTemplate: itemTemplate,
+        );
+        _checkBool(map, 'required', path);
+        _checkOptions(
+          map['options'],
+          childPath(path, 'options'),
+          itemTemplate: itemTemplate,
+        );
+        parseAction(map['onChange'], childPath(path, 'onChange'));
+      case 'badge':
+        _checkStringOrBinding(
+          map,
+          'label',
+          path,
+          required: true,
+          maxRunes: 40,
+          itemTemplate: itemTemplate,
+        );
+        _checkEnumOrBinding(
+          map,
+          'tone',
+          const <String>{
+            'neutral',
+            'primary',
+            'success',
+            'warning',
+            'error',
+          },
+          path,
+          itemTemplate: itemTemplate,
+        );
+      case 'datePicker':
+        _checkBind(map, path, itemTemplate: itemTemplate);
+        _checkStringOrBinding(
+          map,
+          'label',
+          path,
+          maxRunes: 40,
+          itemTemplate: itemTemplate,
+        );
+        _checkStringOrBinding(
+          map,
+          'placeholder',
+          path,
+          maxRunes: 80,
+          itemTemplate: itemTemplate,
+        );
+        _checkBool(map, 'required', path);
+        parseAction(map['onChange'], childPath(path, 'onChange'));
+      case 'timePicker':
+        _checkBind(map, path, itemTemplate: itemTemplate);
+        _checkStringOrBinding(
+          map,
+          'label',
+          path,
+          maxRunes: 40,
+          itemTemplate: itemTemplate,
+        );
+        _checkStringOrBinding(
+          map,
+          'placeholder',
+          path,
+          maxRunes: 80,
+          itemTemplate: itemTemplate,
+        );
+        _checkBool(map, 'required', path);
+        parseAction(map['onChange'], childPath(path, 'onChange'));
+      case 'grid':
+        final rawColumns = map['columns'];
+        if (rawColumns != null) {
+          final columnsPath = childPath(path, 'columns');
+          if (rawColumns is Map) {
+            _checkBinding(
+              rawColumns,
+              columnsPath,
+              roots: _propBindRoots(itemTemplate),
+            );
+          } else if (rawColumns is! num ||
+              rawColumns != rawColumns.roundToDouble() ||
+              rawColumns < 1 ||
+              rawColumns > 12) {
+            issues.add(
+              PluginIssue(columnsPath, 'grid.columns 必须是 1–12 的整数或 state/form 绑定'),
+            );
+          }
+        }
+        _checkGap(map, path, itemTemplate: itemTemplate);
       case 'dialog':
         if (itemTemplate) {
           issues.add(

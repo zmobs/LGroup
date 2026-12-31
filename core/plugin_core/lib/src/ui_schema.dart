@@ -75,7 +75,15 @@ const Map<String, PluginComponentSpec> kPluginComponents =
         children: true,
       ),
       'section': PluginComponentSpec(
-        props: <String>{'title', 'description', 'gap', 'background'},
+        props: <String>{
+          'title',
+          'description',
+          'gap',
+          'background',
+          'collapsible',
+          'collapsedBind',
+          'actions',
+        },
         children: true,
         requiredProps: <String>{'title'},
       ),
@@ -282,6 +290,45 @@ const Map<String, PluginComponentSpec> kPluginComponents =
         },
         requiredProps: <String>{'bind', 'item'},
       ),
+      'radioGroup': PluginComponentSpec(
+        props: <String>{
+          'bind',
+          'label',
+          'options',
+          'required',
+          'onChange',
+        },
+        requiredProps: <String>{'bind', 'options'},
+      ),
+      'badge': PluginComponentSpec(
+        props: <String>{'label', 'tone'},
+        requiredProps: <String>{'label'},
+      ),
+      'datePicker': PluginComponentSpec(
+        props: <String>{
+          'bind',
+          'label',
+          'placeholder',
+          'required',
+          'onChange',
+        },
+        requiredProps: <String>{'bind'},
+      ),
+      'timePicker': PluginComponentSpec(
+        props: <String>{
+          'bind',
+          'label',
+          'placeholder',
+          'required',
+          'onChange',
+        },
+        requiredProps: <String>{'bind'},
+      ),
+      'grid': PluginComponentSpec(
+        props: <String>{'columns', 'gap'},
+        children: true,
+        requiredProps: <String>{'columns'},
+      ),
       'button': PluginComponentSpec(
         props: <String>{
           'label',
@@ -339,6 +386,9 @@ const Set<String> kFormComponents = <String>{
   'slider',
   'codeEditor',
   'repeater',
+  'radioGroup',
+  'datePicker',
+  'timePicker',
 };
 
 /// 会出现在 `repeater.item` 里的叶子输入组件。

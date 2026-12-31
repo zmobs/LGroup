@@ -1849,5 +1849,273 @@ void main() {
         );
       }
     });
+
+    test('radioGroup 合法与非法校验', () {
+      final ok = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'radioGroup',
+          'bind': 'form.choice',
+          'label': '选项',
+          'options': <Object?>[
+            <String, Object?>{'value': 'a', 'label': 'A'},
+            <String, Object?>{'value': 'b', 'label': 'B'},
+          ],
+          'required': true,
+          'onChange': <String, Object?>{'action': 'test.refresh'},
+        }),
+      );
+      expect(ok.ok, isTrue, reason: ok.issues.join('\n'));
+
+      final badBind = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'radioGroup',
+          'bind': 'state.choice',
+          'options': <Object?>[
+            <String, Object?>{'value': 'a', 'label': 'A'},
+          ],
+        }),
+      );
+      expect(badBind.hasErrors, isTrue);
+      expect(badBind.errors.any((issue) => issue.path.endsWith('.bind')), isTrue);
+
+      final badOptions = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'radioGroup',
+          'bind': 'form.choice',
+          'options': 'bad',
+        }),
+      );
+      expect(badOptions.hasErrors, isTrue);
+      expect(
+        badOptions.errors.any((issue) => issue.path.endsWith('.options')),
+        isTrue,
+      );
+
+      final boundOptions = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'radioGroup',
+          'bind': 'form.choice',
+          'options': <String, Object?>{'bind': 'state.options'},
+        }),
+      );
+      expect(boundOptions.ok, isTrue, reason: boundOptions.issues.join('\n'));
+
+      final badOnChange = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'radioGroup',
+          'bind': 'form.choice',
+          'options': <Object?>[
+            <String, Object?>{'value': 'a', 'label': 'A'},
+          ],
+          'onChange': <String, Object?>{'params': <String, Object?>{}},
+        }),
+      );
+      expect(badOnChange.hasErrors, isTrue);
+      expect(
+        badOnChange.errors.any((issue) => issue.path.contains('onChange')),
+        isTrue,
+      );
+    });
+
+    test('badge 合法与非法校验', () {
+      final ok = parsePluginUiDocument(
+        _doc(<String, Object?>{'type': 'badge', 'label': '新', 'tone': 'success'}),
+      );
+      expect(ok.ok, isTrue, reason: ok.issues.join('\n'));
+
+      final missingLabel = parsePluginUiDocument(
+        _doc(<String, Object?>{'type': 'badge', 'tone': 'primary'}),
+      );
+      expect(missingLabel.hasErrors, isTrue);
+      expect(
+        missingLabel.errors.any((issue) => issue.path.endsWith('.label')),
+        isTrue,
+      );
+
+      final badTone = parsePluginUiDocument(
+        _doc(<String, Object?>{'type': 'badge', 'label': '新', 'tone': 'info'}),
+      );
+      expect(badTone.hasErrors, isTrue);
+      expect(
+        badTone.errors.any((issue) => issue.path.endsWith('.tone')),
+        isTrue,
+      );
+    });
+
+    test('datePicker/timePicker 合法与非法校验', () {
+      for (final type in const <String>['datePicker', 'timePicker']) {
+        final ok = parsePluginUiDocument(
+          _doc(<String, Object?>{
+            'type': type,
+            'bind': 'form.when',
+            'label': '时间',
+            'placeholder': '请选择',
+            'required': true,
+            'onChange': <String, Object?>{'action': 'test.refresh'},
+          }),
+        );
+        expect(ok.ok, isTrue, reason: '$type: ${ok.issues.join('\n')}');
+
+        final badBind = parsePluginUiDocument(
+          _doc(<String, Object?>{'type': type, 'bind': 'state.when'}),
+        );
+        expect(badBind.hasErrors, isTrue, reason: type);
+        expect(
+          badBind.errors.any((issue) => issue.path.endsWith('.bind')),
+          isTrue,
+          reason: type,
+        );
+
+        final badOnChange = parsePluginUiDocument(
+          _doc(<String, Object?>{
+            'type': type,
+            'bind': 'form.when',
+            'onChange': <String, Object?>{'params': <String, Object?>{}},
+          }),
+        );
+        expect(badOnChange.hasErrors, isTrue, reason: type);
+        expect(
+          badOnChange.errors.any((issue) => issue.path.contains('onChange')),
+          isTrue,
+          reason: type,
+        );
+      }
+    });
+
+    test('section collapsible/collapsedBind/actions 校验', () {
+      final ok = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'section',
+          'title': '高级',
+          'collapsible': true,
+          'collapsedBind': 'form.collapsed',
+          'actions': <Object?>[
+            <String, Object?>{
+              'type': 'button',
+              'label': '刷新',
+              'onTap': <String, Object?>{'action': 'test.refresh'},
+            },
+          ],
+        }),
+      );
+      expect(ok.ok, isTrue, reason: ok.issues.join('\n'));
+
+      final boundCollapsible = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'section',
+          'title': '高级',
+          'collapsible': <String, Object?>{'bind': 'state.open'},
+        }),
+      );
+      expect(boundCollapsible.ok, isTrue, reason: boundCollapsible.issues.join('\n'));
+
+      final badCollapsedBind = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'section',
+          'title': '高级',
+          'collapsedBind': 'state.collapsed',
+        }),
+      );
+      expect(badCollapsedBind.hasErrors, isTrue);
+      expect(
+        badCollapsedBind.errors.any((issue) => issue.path.endsWith('.collapsedBind')),
+        isTrue,
+      );
+
+      final containerAction = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'section',
+          'title': '高级',
+          'actions': <Object?>[
+            <String, Object?>{'type': 'row'},
+          ],
+        }),
+      );
+      expect(containerAction.hasErrors, isTrue);
+      expect(
+        containerAction.errors.any((issue) => issue.path.contains('actions')),
+        isTrue,
+      );
+
+      final missingType = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'section',
+          'title': '高级',
+          'actions': <Object?>[
+            <String, Object?>{'label': '刷新'},
+          ],
+        }),
+      );
+      expect(missingType.hasErrors, isTrue);
+      expect(
+        missingType.errors.any(
+          (issue) => issue.path.endsWith('actions[0].type'),
+        ),
+        isTrue,
+      );
+
+      final tooMany = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'section',
+          'title': '高级',
+          'actions': <Object?>[
+            for (var i = 0; i < 5; i++)
+              <String, Object?>{
+                'type': 'button',
+                'label': '按钮$i',
+                'onTap': <String, Object?>{'action': 'test.refresh'},
+              },
+          ],
+        }),
+      );
+      expect(tooMany.hasErrors, isTrue);
+      expect(
+        tooMany.errors.any((issue) => issue.path.endsWith('.actions')),
+        isTrue,
+      );
+    });
+
+    test('grid columns/gap 校验', () {
+      final ok = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'grid',
+          'columns': 2,
+          'gap': 8,
+          'children': <Object?>[
+            <String, Object?>{'type': 'text', 'text': 'x'},
+          ],
+        }),
+      );
+      expect(ok.ok, isTrue, reason: ok.issues.join('\n'));
+
+      final boundColumns = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'grid',
+          'columns': <String, Object?>{'bind': 'state.columns'},
+        }),
+      );
+      expect(boundColumns.ok, isTrue, reason: boundColumns.issues.join('\n'));
+
+      for (final badColumns in const <Object>[0, 13, 1.5]) {
+        final bad = parsePluginUiDocument(
+          _doc(<String, Object?>{'type': 'grid', 'columns': badColumns}),
+        );
+        expect(bad.hasErrors, isTrue, reason: '$badColumns');
+        expect(
+          bad.errors.any((issue) => issue.path.endsWith('.columns')),
+          isTrue,
+          reason: '$badColumns',
+        );
+      }
+
+      final missing = parsePluginUiDocument(
+        _doc(<String, Object?>{'type': 'grid'}),
+      );
+      expect(missing.hasErrors, isTrue);
+      expect(
+        missing.errors.any((issue) => issue.path.endsWith('.columns')),
+        isTrue,
+      );
+    });
   });
 }

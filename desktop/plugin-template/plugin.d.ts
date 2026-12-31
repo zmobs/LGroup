@@ -837,6 +837,11 @@ export interface PluginUiApi {
   segmented(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
   dialog(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
   repeater(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
+  radioGroup(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
+  badge(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
+  datePicker(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
+  timePicker(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
+  grid(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
   button(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
 }
 

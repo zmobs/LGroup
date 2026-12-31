@@ -301,6 +301,7 @@ class PluginUiController extends ChangeNotifier {
           .timeout(_timeoutFor(action));
       state.addAll(result.state);
       form.addAll(result.form);
+      _mergeResultFields(result);
       if (!result.ok) {
         final message = result.message;
         error = message != null && message.trim().isNotEmpty
@@ -619,6 +620,7 @@ class PluginUiController extends ChangeNotifier {
       if (result != null) {
         state.addAll(result.state);
         form.addAll(result.form);
+        _mergeResultFields(result);
         final toast = result.toast;
         if (toast != null && toast.isNotEmpty) {
           onToast?.call(toast);
@@ -1015,6 +1017,32 @@ class PluginUiController extends ChangeNotifier {
     return parts.join(' ');
   }
 
+  /// 动作返回的字段级错误合并进 `form['errors']`（保留旧错误，同名覆盖）。
+  void _mergeResultFields(PluginActionResult result) {
+    if (result.fields.isEmpty) {
+      return;
+    }
+    final merged = <String, String>{};
+    final existing = form['errors'];
+    if (existing is Map) {
+      for (final entry in existing.entries) {
+        final key = entry.key;
+        final value = entry.value;
+        if (key is String && value is String) {
+          merged[key] = value;
+        }
+      }
+    }
+    for (final entry in result.fields.entries) {
+      final key = entry.key.trim();
+      if (key.isEmpty) {
+        continue;
+      }
+      merged[key] = entry.value;
+    }
+    form['errors'] = merged;
+  }
+
   void setFormValue(String bind, Object? value) {
     const prefix = 'form.';
     if (!bind.startsWith(prefix)) {
@@ -1137,6 +1165,9 @@ class PluginUiController extends ChangeNotifier {
       case 'numberField':
       case 'select':
       case 'checkbox':
+      case 'radioGroup':
+      case 'datePicker':
+      case 'timePicker':
         break;
       default:
         return null;

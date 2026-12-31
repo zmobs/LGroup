@@ -59,6 +59,93 @@
           "type": "object",
           "properties": {
             "type": {
+              "const": "badge"
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "key": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "flex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "padding": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "lg",
+                    "md",
+                    "sm",
+                    "xl",
+                    "xs"
+                  ]
+                },
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 96
+                }
+              ]
+            },
+            "visibleIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "disabledIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "onTap": {
+              "$ref": "#/$defs/action"
+            },
+            "onLongPress": {
+              "$ref": "#/$defs/action"
+            },
+            "transition": {
+              "$ref": "#/$defs/transition"
+            },
+            "testKey": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "label": {
+              "description": "字符串或绑定对象"
+            },
+            "tone": {
+              "type": "string",
+              "enum": [
+                "error",
+                "primary",
+                "secondary",
+                "success",
+                "warning"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "label"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
               "const": "button"
             },
             "id": {
@@ -586,6 +673,95 @@
           "type": "object",
           "properties": {
             "type": {
+              "const": "datePicker"
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "key": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "flex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "padding": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "lg",
+                    "md",
+                    "sm",
+                    "xl",
+                    "xs"
+                  ]
+                },
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 96
+                }
+              ]
+            },
+            "visibleIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "disabledIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "onTap": {
+              "$ref": "#/$defs/action"
+            },
+            "onLongPress": {
+              "$ref": "#/$defs/action"
+            },
+            "transition": {
+              "$ref": "#/$defs/transition"
+            },
+            "testKey": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "bind": {
+              "description": "字符串或绑定对象"
+            },
+            "label": {
+              "description": "字符串或绑定对象"
+            },
+            "onChange": {
+              "$ref": "#/$defs/action"
+            },
+            "placeholder": {
+              "description": "字符串或绑定对象"
+            },
+            "required": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "bind"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
               "const": "dialog"
             },
             "id": {
@@ -860,6 +1036,102 @@
             "type",
             "fields",
             "bind"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "grid"
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "key": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "flex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "padding": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "lg",
+                    "md",
+                    "sm",
+                    "xl",
+                    "xs"
+                  ]
+                },
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 96
+                }
+              ]
+            },
+            "visibleIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "disabledIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "onTap": {
+              "$ref": "#/$defs/action"
+            },
+            "onLongPress": {
+              "$ref": "#/$defs/action"
+            },
+            "transition": {
+              "$ref": "#/$defs/transition"
+            },
+            "testKey": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "children": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/node"
+              }
+            },
+            "columns": {
+              "type": "array",
+              "items": {
+                "description": "列定义数组"
+              }
+            },
+            "gap": {
+              "type": "string",
+              "enum": [
+                "lg",
+                "md",
+                "sm",
+                "xl",
+                "xs"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "columns"
           ],
           "additionalProperties": true
         },
@@ -1449,6 +1721,107 @@
           "type": "object",
           "properties": {
             "type": {
+              "const": "radioGroup"
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "key": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "flex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "padding": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "lg",
+                    "md",
+                    "sm",
+                    "xl",
+                    "xs"
+                  ]
+                },
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 96
+                }
+              ]
+            },
+            "visibleIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "disabledIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "onTap": {
+              "$ref": "#/$defs/action"
+            },
+            "onLongPress": {
+              "$ref": "#/$defs/action"
+            },
+            "transition": {
+              "$ref": "#/$defs/transition"
+            },
+            "testKey": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "bind": {
+              "description": "字符串或绑定对象"
+            },
+            "label": {
+              "description": "字符串或绑定对象"
+            },
+            "onChange": {
+              "$ref": "#/$defs/action"
+            },
+            "options": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "description": "结构化数组"
+                  }
+                },
+                {
+                  "type": "object",
+                  "description": "state/form 绑定（元素为 {value,label}）"
+                }
+              ]
+            },
+            "required": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "bind",
+            "options"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
               "const": "repeater"
             },
             "id": {
@@ -1725,9 +2098,12 @@
                 "$ref": "#/$defs/node"
               }
             },
+            "actions": {},
             "background": {
               "description": "字符串或绑定对象"
             },
+            "collapsedBind": {},
+            "collapsible": {},
             "description": {
               "description": "字符串或绑定对象"
             },
@@ -2735,6 +3111,95 @@
               "type": "boolean"
             },
             "secret": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "bind"
+          ],
+          "additionalProperties": true
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "timePicker"
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "key": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "flex": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 24
+            },
+            "width": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "height": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 4096
+            },
+            "padding": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": [
+                    "lg",
+                    "md",
+                    "sm",
+                    "xl",
+                    "xs"
+                  ]
+                },
+                {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 96
+                }
+              ]
+            },
+            "visibleIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "disabledIf": {
+              "$ref": "#/$defs/condition"
+            },
+            "onTap": {
+              "$ref": "#/$defs/action"
+            },
+            "onLongPress": {
+              "$ref": "#/$defs/action"
+            },
+            "transition": {
+              "$ref": "#/$defs/transition"
+            },
+            "testKey": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "bind": {
+              "description": "字符串或绑定对象"
+            },
+            "label": {
+              "description": "字符串或绑定对象"
+            },
+            "onChange": {
+              "$ref": "#/$defs/action"
+            },
+            "placeholder": {
+              "description": "字符串或绑定对象"
+            },
+            "required": {
               "type": "boolean"
             }
           },

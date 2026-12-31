@@ -1,6 +1,6 @@
 ﻿# DSL 引擎（plugin-ui）待优化清单
 
-> 状态：审查完成（2026-12-23）；**批次 1 已落地**（P0-1/2/3/7/9/10/12）；**批次 2 全部完成**（2026-12-31：P0-8/P1-1/P1-17/P1-18 + P0-4/P0-5/P0-6/P1-19）；**批次 3 前半已落地**（2026-12-31：P1-15/P1-22 + P1-6/P1-7 主要能力 + P1-20 的 timeoutMs/debounceMs）；**批次 3 后半已落地**（2026-12-31：P1-20 retry/P1-23 版本协商/P1-5 textField/P1-2 列表排序搜索过滤/P1-3 列宽与行点击及排序部分）；剩余：P0-11、P1-3 余项（固定表头与完整列排序交互）、P1-4、P1-11、P1-12、P1-21、P1-6 链接/行高字距、P1-7 width 档位、P2-* 等
+> 状态：审查完成（2026-12-23）；**批次 1 已落地**（P0-1/2/3/7/9/10/12）；**批次 2 全部完成**（2026-12-31：P0-8/P1-1/P1-17/P1-18 + P0-4/P0-5/P0-6/P1-19）；**批次 3 前半已落地**（2026-12-31：P1-15/P1-22 + P1-6/P1-7 主要能力 + P1-20 的 timeoutMs/debounceMs）；**批次 3 后半已落地**（2026-12-31：P1-20 retry/P1-23 版本协商/P1-5 textField/P1-2 列表排序搜索过滤/P1-3 列宽与行点击及排序部分）；**下一批已落地**（2026-12-31：P1-11 section 折叠/P1-12 grid/P1-21 fields 错误定位 + P1-4 部分组件 radioGroup/datePicker/timePicker/badge）；剩余：P0-11、P1-3 余项（固定表头与完整列排序交互）、P1-4 余项（chips、numberField 步进器样式/空值增强）、P1-6 链接/行高字距、P1-7 width 档位、P2-* 等
 > 基线：`main@10f2c3e`（审查时点）
 > 范围：`core/plugin_core`（组件白名单 / ui.json 校验 / Host API 目录）+ `core/app_kit/lib/widgets/plugin_ui`（渲染器 / 控制器 / 页面宿主）+ `desktop/doc/plugin-ui-spec.md`
 > 说明：本清单只记录「表达力 / 运行时」缺口，不评价具体插件。每条给出证据 `file:line` 与建议方案；`[ ]` 用于逐条销账，`[x]` 表示已处理。
@@ -65,6 +65,7 @@
   - 已落地（2026-12-31 批次 3 后半）：`list` 新增 `sortBy`（字段名，支持点路径）、`sortOrder`（`asc`/`desc`，默认 `asc`）、`searchBind`（`form.*` 查询文本，大小写不敏感子串过滤）、`searchFields`（限定搜索字段数组，最多 16 项、每项 ≤64 字符，缺省搜索该项所有标量值）。限制：仅本地 `items` 列表生效，`list.source` 分页数据源不应用；过滤排序后的列表决定 `item.index` / `item.count`；未新增任意 `filter` 表达式（搜索关键字过滤由 `searchBind` / `searchFields` 承担）。契约见 `plugin-ui-spec.md` §4.2。
 - [ ] **P1-3 `dataGrid` 增强**：列宽（固定/弹性/内容）、列排序、行点击、固定表头、行级 busy。（进展：行内已支持通用节点控件与节点级在途禁用 / 失败回滚，见 P0-14；2026-12-31 批次 3 后半已落地 `columns[].width` 40–1200 固定列宽、`onRowTap` 数据单元格行点击（操作列按钮不触发）、`sortBy`/`sortOrder` 对 rows 排序后再分页/渲染；固定表头、点击表头切换排序等完整列排序交互仍待做）
 - [ ] **P1-4 补常见输入组件**：`slider`、`radio`、`datePicker` / `timePicker`、`chips`、`badge`；`numberField` 支持步进器样式与空值。
+  - 进展（2026-12-31 下一批）：已落地 `radioGroup`、`datePicker`、`timePicker`、`badge`；`button.validate` / `validateForm` 已纳入 `radioGroup` / `datePicker` / `timePicker` 的 `required`。待做：`chips`、`numberField` 步进器样式与空值增强。契约见 `plugin-ui-spec.md` §4.2 / §4.3 / §4.3.1。
 - [x] **P1-5 `textField` 交互补齐**：`onChange`（带去抖）、焦点/`autofocus`、错误态、`multiline` 行高控制、`secret` 的显示切换。
   - 已落地（2026-12-31 批次 3 后半）：`textField` 新增 `autofocus`（布尔或绑定）、`onChange`（动作，输入变化时先写回表单再触发，参数支持 `{{event.value}}`，可配合 `debounceMs`）；`secret:true` 输入框新增明文/密文切换按钮；字段错误提示已在 P0-4 实现。限制：`multiline` 行高控制未单独做。契约见 `plugin-ui-spec.md` §4.3。
 - [x] **P1-6 文本能力**：可选复制（`selectable`）、链接（`href` + 宿主打开）、`overflow`（`ellipsis` / `clip` / `fade`）、行高与字距 token。
@@ -86,8 +87,10 @@
 
 - [ ] **P1-9 容器样式**：`border`（宽/色/圆角 token）、`shadow`（低/中/高档位）、`hoverBackground` / `pressedBackground`；封面「卡片」场景不再只能靠 section 底色。
 - [ ] **P1-10 固定宽高组件的弹性行为**：`kPluginNaturalWidthComponents` 中的组件在剩余空间不足时应可收缩（当前会溢出），或在 row 上提供 `shrink` 开关。
-- [ ] **P1-11 `section` 可折叠**：`collapsible` + `collapsedBind`（写 `form`），带展开态图标；`title` 右侧支持 `actions`。
-- [ ] **P1-12 栅格**：`grid` 组件（列数 / 等分 / 最小宽度），替代手写多层 row/column。
+- [x] **P1-11 `section` 可折叠**：`collapsible` + `collapsedBind`（写 `form`），带展开态图标；`title` 右侧支持 `actions`。
+  - 已落地（2026-12-31 下一批）：`section` 新增 `collapsible`（布尔或绑定）、`collapsedBind`（可选 `form.*` 绑定，`true` 表示折叠；缺省用节点本地状态）、`actions`（可选叶子组件节点数组，最多 4 个，显示在标题右侧，如 `button`）；折叠时隐藏 children，点击标题区箭头切换状态并写回 `collapsedBind`。限制：无自定义展开/收起动画。契约见 `plugin-ui-spec.md` §4.1。
+- [x] **P1-12 栅格**：`grid` 组件（列数 / 等分 / 最小宽度），替代手写多层 row/column。
+  - 已落地（2026-12-31 下一批）：新增 `grid` 组件，props `columns`（必填 1–12 整数或绑定）、`gap`（数值/token/绑定），children 为栅格子项；按可用宽度等分列宽并用 Wrap 换行排布；可用宽度无界时回退固定列宽。未单独提供最小宽度属性。契约见 `plugin-ui-spec.md` §4.1。
 
 ## 3. 动效
 
@@ -142,7 +145,8 @@
 - [x] **P1-20 声明式超时 / 去抖 / 重试**：动作对象支持 `timeoutMs`（宿主校验不超过硬上限）、`debounceMs`，替代只能靠宿主动作实现 `PluginActionTimeoutAware`。
   - 已落地（2026-12-31 批次 3 前半）：`timeoutMs`（100–600000，运行时按此钳制，优先于宿主动作默认超时）与 `debounceMs`（0–5000，对同一动作+同一参数连续触发只执行最后一次，忽略顶层 `value`/`event`）。
   - 已落地（2026-12-31 批次 3 后半）：动作对象新增 `retry`（0–3 整数），动作失败（返回 `ok=false` / 超时 / 异常）时最多重试 `retry` 次、间隔约 100ms；最终成功按成功处理，最终失败才显示错误。至此 P1-20 完成。契约见 `plugin-ui-spec.md` §4.4。
-- [ ] **P1-21 错误定位**：失败结果支持 `fields: {路径: 文案}`，渲染器把错误挂到对应输入组件，而不是只显示页面顶部 error 条。
+- [x] **P1-21 错误定位**：失败结果支持 `fields: {路径: 文案}`，渲染器把错误挂到对应输入组件，而不是只显示页面顶部 error 条。
+  - 已落地（2026-12-31 下一批）：`PluginActionResult`（`plugin_engine`）新增可选 `fields: {字段路径: 文案}`；动作成功或失败返回 `fields` 时，宿主控制器将其合并写入 `form.errors.<字段路径>`，渲染器在对应输入组件下方展示字段错误（与 `form.errors` 契约一致）；字段路径使用去掉 `form.` 前缀的键（如 `addName` / `user.name`）；`ok=false` 时页面仍显示顶部错误条。契约见 `plugin-ui-spec.md` §6.3 / §4.3.1。
 
 ## 6. 无障碍、平台与工程
 
@@ -191,7 +195,9 @@
 
 后半已完成（2026-12-31）：P1-20 `retry`（0–3 次、约 100ms 间隔，最终成功按成功处理，最终失败才报错，P1-20 完成）、P1-23 版本协商（manifest 可选 `requires.hostFeatures`，宿主 `kSupportedHostFeatures` 校验不支持即禁用并给出原因；`minAppVersion` 仍负责最低 App 版本；UI 未知属性仍为 warning）、P1-5 `textField` 交互（`autofocus` / `onChange` + `{{event.value}}` / `secret` 明文密文切换；`multiline` 行高未单独做）、P1-2 `list` 排序搜索过滤（`sortBy` / `sortOrder` / `searchBind` / `searchFields`，仅本地 `items` 列表、不含 `source` 分页源，过滤排序后决定 `item.index` / `item.count`）、P1-3 `dataGrid` 部分增强（`columns[].width` / `onRowTap` / `sortBy` / `sortOrder`；`P1-3` 仍保持未完成）。
 
-剩余：P0-11 共享元素、P1-4 常见输入组件、P1-11 `section` 可折叠、P1-12 栅格、P1-21 错误定位、P1-3 余项（固定表头、点击表头切换排序等完整列排序交互）、P1-6 链接/行高字距、P1-7 `width` 档位、P0-13 格式化器扩展、P2-*（P2-1 渲染性能、P2-2 多语言、P2-3 调试工具、P2-4 渲染测试基线、P2-5 脚本 UI 对齐）等。
+下一批已完成（2026-12-31）：P1-11 `section` 可折叠（`collapsible` / `collapsedBind` / `actions`，折叠隐藏 children、点击箭头切换并写回，无自定义展开动画）、P1-12 `grid`（`columns` 1–12、`gap`，按可用宽度等分列宽并用 Wrap 换行，无界宽度回退固定列宽）、P1-21 错误定位（`PluginActionResult.fields` 合并写入 `form.errors` 并在对应输入组件下方展示，`ok=false` 仍显示顶部错误条）、P1-4 部分落地（新增 `radioGroup` / `datePicker` / `timePicker` / `badge`，并将三者 `required` 纳入表单校验；`chips`、`numberField` 步进器样式/空值增强未做，P1-4 保持未完成）。
+
+剩余：P0-11 共享元素、P1-3 余项（固定表头、点击表头切换排序等完整列排序交互）、P1-4 余项（`chips`、`numberField` 步进器样式/空值增强）、P1-6 链接/行高字距、P1-7 `width` 档位、P0-13 格式化器扩展、P2-*（P2-1 渲染性能、P2-2 多语言、P2-3 调试工具、P2-4 渲染测试基线、P2-5 脚本 UI 对齐）等。
 
 ## 8. 验收与门禁
 

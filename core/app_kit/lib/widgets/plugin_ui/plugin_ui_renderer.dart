@@ -41,6 +41,11 @@ const Set<String> kPluginUiRendererComponentTypes = <String>{
   'switch',
   'checkbox',
   'segmented',
+  'radioGroup',
+  'badge',
+  'datePicker',
+  'timePicker',
+  'grid',
   'dataGrid',
   'keyGrid',
   'dynamicForm',
@@ -247,6 +252,11 @@ class PluginUiRenderer extends StatelessWidget {
       'switch' => _buildSwitch(context),
       'checkbox' => _buildCheckbox(context),
       'segmented' => _buildSegmented(context),
+      'radioGroup' => _buildRadioGroup(context),
+      'badge' => _buildBadge(context),
+      'datePicker' => _buildDatePicker(context),
+      'timePicker' => _buildTimePicker(context),
+      'grid' => _buildGrid(context),
       'dataGrid' => _buildDataGrid(context),
       'keyGrid' => _buildKeyGrid(context),
       'dynamicForm' => _buildDynamicForm(context),
@@ -380,7 +390,6 @@ class PluginUiRenderer extends StatelessWidget {
   }
 
   Widget _buildSection(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
     final title = _propString('title') ?? '';
     final description = _propString('description');
     final gap = pluginGapValue(_propValue('gap'));
@@ -388,43 +397,385 @@ class PluginUiRenderer extends StatelessWidget {
     final background = pluginHexColor(
       controller.resolveBoundValue(_props['background']),
     );
+    final rawActions = _list(_props['actions']);
+    final actions = <Widget>[];
+    for (var index = 0; index < rawActions.length && index < 4; index++) {
+      final actionNode = _node(rawActions[index]);
+      if (actionNode == null || !controller.isVisible(actionNode.visibleIf)) {
+        continue;
+      }
+      actions.add(
+        PluginUiRenderer(
+          pluginId: pluginId,
+          controller: controller,
+          node: actionNode,
+          imageResolver: imageResolver,
+        ),
+      );
+    }
+    final collapsible = _propBool('collapsible');
+    final rawCollapsedBind = _props['collapsedBind'];
+    final collapsedBind =
+        rawCollapsedBind is String && rawCollapsedBind.startsWith('form.')
+        ? rawCollapsedBind
+        : null;
     // section 用 Material 承载背景：内部可能放 CheckboxListTile / SwitchListTile，
     // 需要最近的 Material 祖先来绘制水波纹；Container/DecoratedBox 会触发断言
     // 并让点击反馈失效。
-    return Material(
-      color: background ?? scheme.surfaceContainerLow,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppRadii.md),
+    return _PluginSection(
+      controller: controller,
+      title: title,
+      description: description,
+      background: background,
+      gap: gap,
+      actions: actions,
+      collapsible: collapsible,
+      collapsedBind: collapsedBind,
+      children: children,
+    );
+  }
+
+  Widget _buildRadioGroup(BuildContext context) {
+    final bind = _string(_props['bind']) ?? '';
+    final options = <_SelectOption>[];
+    final rawOptions = _propValue('options');
+    for (final raw in _list(rawOptions)) {
+      final map = _map(raw);
+      if (map == null) {
+        continue;
+      }
+      final value = map['value'];
+      final label = _string(map['label']);
+      if (value != null && label != null) {
+        options.add(_SelectOption(value: value, label: label));
+      }
+    }
+    final current = controller.resolvePath(bind);
+    String? selectedKey;
+    final keyByOption = <String, Object?>{};
+    for (var index = 0; index < options.length; index++) {
+      final option = options[index];
+      final key = '$index';
+      keyByOption[key] = option.value;
+      if (selectedKey == null &&
+          (option.value == current ||
+              option.value.toString() == current?.toString())) {
+        selectedKey = key;
+      }
+    }
+    final label = _propString('label');
+    final action = _actionRef(_props['onChange']);
+    final group = RadioGroup<String>(
+      groupValue: selectedKey,
+      onChanged: (key) {
+        if (key == null) {
+          return;
+        }
+        final value = keyByOption[key];
+        controller.setFormValue(bind, value);
+        if (action != null) {
+          unawaited(controller.dispatchEvent(action, value: value));
+        }
+      },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          for (var index = 0; index < options.length; index++)
+            RadioListTile<String>(
+              value: '$index',
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              controlAffinity: ListTileControlAffinity.leading,
+              title: Text(options[index].label),
+            ),
+        ],
       ),
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.md),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Text(
-              title,
+    );
+    final content = label == null || label.isEmpty
+        ? group
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: AppTextSizes.small,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.xxs),
+              group,
+            ],
+          );
+    return _withFieldError(context, content);
+  }
+
+  Widget _buildBadge(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final label =
+        controller.resolveNodeValue(_props['label'])?.toString() ?? '';
+    final toneRaw = _propValue('tone');
+    final tone = toneRaw is String ? toneRaw : 'neutral';
+    final Color foreground;
+    final Color background;
+    switch (tone) {
+      case 'primary':
+        foreground = scheme.primary;
+        background = foreground.withValues(alpha: 0.12);
+        break;
+      case 'success':
+        foreground = pluginToneColor(context, 'success');
+        background = foreground.withValues(alpha: 0.14);
+        break;
+      case 'warning':
+        foreground = pluginToneColor(context, 'warning');
+        background = foreground.withValues(alpha: 0.16);
+        break;
+      case 'error':
+        foreground = pluginToneColor(context, 'error');
+        background = foreground.withValues(alpha: 0.14);
+        break;
+      default:
+        foreground = scheme.onSurfaceVariant;
+        background = scheme.onSurfaceVariant.withValues(alpha: 0.12);
+        break;
+    }
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: AppTextSizes.small,
+          fontWeight: FontWeight.w500,
+          height: 1.2,
+          color: foreground,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDatePicker(BuildContext context) {
+    final bind = _string(_props['bind']) ?? '';
+    final label = _propString('label');
+    final placeholder = _propString('placeholder');
+    final rawCurrent = controller.resolvePath(bind);
+    final current = rawCurrent is String ? rawCurrent.trim() : '';
+    final display = current.isNotEmpty ? current : (placeholder ?? '');
+    final action = _actionRef(_props['onChange']);
+    final scheme = Theme.of(context).colorScheme;
+    Future<void> pick() async {
+      final now = DateTime.now();
+      final parsed = DateTime.tryParse(current);
+      var initial = parsed ?? DateTime(now.year, now.month, now.day);
+      final first = DateTime(1900);
+      final last = DateTime(2100, 12, 31);
+      if (initial.isBefore(first)) {
+        initial = first;
+      } else if (initial.isAfter(last)) {
+        initial = last;
+      }
+      final picked = await showDatePicker(
+        context: context,
+        initialDate: initial,
+        firstDate: first,
+        lastDate: last,
+      );
+      if (picked == null) {
+        return;
+      }
+      final formatted =
+          '${picked.year.toString().padLeft(4, '0')}-'
+          '${picked.month.toString().padLeft(2, '0')}-'
+          '${picked.day.toString().padLeft(2, '0')}';
+      controller.setFormValue(bind, formatted);
+      if (action != null) {
+        unawaited(controller.dispatchEvent(action, value: formatted));
+      }
+    }
+
+    final button = OutlinedButton(
+      onPressed: () => unawaited(pick()),
+      style: OutlinedButton.styleFrom(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.sm,
+          vertical: AppSpacing.xs,
+        ),
+        alignment: Alignment.centerLeft,
+      ),
+      child: Row(
+        children: <Widget>[
+          Icon(Icons.calendar_today_outlined, size: 18, color: scheme.primary),
+          const SizedBox(width: AppSpacing.xs),
+          Expanded(
+            child: Text(
+              display,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: AppTextSizes.titleLarge,
-                fontWeight: FontWeight.w600,
-                color: scheme.onSurface,
+                fontSize: AppTextSizes.body,
+                color: current.isNotEmpty
+                    ? scheme.onSurface
+                    : scheme.onSurfaceVariant,
               ),
             ),
-            if (description != null && description.isNotEmpty) ...[
-              const SizedBox(height: AppSpacing.xxs),
+          ),
+        ],
+      ),
+    );
+    final content = label == null || label.isEmpty
+        ? button
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
               Text(
-                description,
+                label,
                 style: TextStyle(
                   fontSize: AppTextSizes.small,
                   color: scheme.onSurfaceVariant,
                 ),
               ),
+              const SizedBox(height: AppSpacing.xxs),
+              button,
             ],
-            const SizedBox(height: AppSpacing.sm),
-            ..._withVerticalGaps(children, gap),
-          ],
+          );
+    return _withFieldError(context, content);
+  }
+
+  Widget _buildTimePicker(BuildContext context) {
+    final bind = _string(_props['bind']) ?? '';
+    final label = _propString('label');
+    final placeholder = _propString('placeholder');
+    final rawCurrent = controller.resolvePath(bind);
+    final current = rawCurrent is String ? rawCurrent.trim() : '';
+    final display = current.isNotEmpty ? current : (placeholder ?? '');
+    final action = _actionRef(_props['onChange']);
+    final scheme = Theme.of(context).colorScheme;
+    Future<void> pick() async {
+      final parsed = _parseTimeOfDay(current);
+      final picked = await showTimePicker(
+        context: context,
+        initialTime: parsed ?? const TimeOfDay(hour: 9, minute: 0),
+      );
+      if (picked == null) {
+        return;
+      }
+      final formatted =
+          '${picked.hour.toString().padLeft(2, '0')}:'
+          '${picked.minute.toString().padLeft(2, '0')}';
+      controller.setFormValue(bind, formatted);
+      if (action != null) {
+        unawaited(controller.dispatchEvent(action, value: formatted));
+      }
+    }
+
+    final button = OutlinedButton(
+      onPressed: () => unawaited(pick()),
+      style: OutlinedButton.styleFrom(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.sm,
+          vertical: AppSpacing.xs,
         ),
+        alignment: Alignment.centerLeft,
       ),
+      child: Row(
+        children: <Widget>[
+          Icon(Icons.access_time_rounded, size: 18, color: scheme.primary),
+          const SizedBox(width: AppSpacing.xs),
+          Expanded(
+            child: Text(
+              display,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: AppTextSizes.body,
+                color: current.isNotEmpty
+                    ? scheme.onSurface
+                    : scheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    final content = label == null || label.isEmpty
+        ? button
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: AppTextSizes.small,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: AppSpacing.xxs),
+              button,
+            ],
+          );
+    return _withFieldError(context, content);
+  }
+
+  TimeOfDay? _parseTimeOfDay(String text) {
+    final parts = text.split(':');
+    if (parts.length != 2) {
+      return null;
+    }
+    final hour = int.tryParse(parts[0].trim());
+    final minute = int.tryParse(parts[1].trim());
+    if (hour == null || minute == null) {
+      return null;
+    }
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) {
+      return null;
+    }
+    return TimeOfDay(hour: hour, minute: minute);
+  }
+
+  Widget _buildGrid(BuildContext context) {
+    final cols = (_int(_propValue('columns')) ?? 1).clamp(1, 12).toInt();
+    final gap = pluginGapValue(_propValue('gap'));
+    final visibleChildren = <PluginUiNode>[];
+    for (final child in node.children) {
+      if (!controller.isVisible(child.visibleIf)) {
+        continue;
+      }
+      visibleChildren.add(child);
+    }
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final double cellWidth;
+        if (constraints.maxWidth.isFinite) {
+          final available = constraints.maxWidth - gap * (cols - 1);
+          cellWidth = available > 0 ? available / cols : 0;
+        } else {
+          cellWidth = 200;
+        }
+        return _withBackground(
+          Wrap(
+            spacing: gap,
+            runSpacing: gap,
+            children: <Widget>[
+              for (final child in visibleChildren)
+                SizedBox(
+                  width: cellWidth,
+                  child: PluginUiRenderer(
+                    pluginId: pluginId,
+                    controller: controller,
+                    node: child,
+                    imageResolver: imageResolver,
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -935,6 +1286,13 @@ class PluginUiRenderer extends StatelessWidget {
     final raw = controller.resolvePath('form.errors.$key');
     if (raw is String && raw.trim().isNotEmpty) {
       return raw;
+    }
+    final errors = controller.form['errors'];
+    if (errors is Map) {
+      final flat = errors[key];
+      if (flat is String && flat.trim().isNotEmpty) {
+        return flat;
+      }
     }
     return null;
   }
@@ -3104,6 +3462,143 @@ class _PluginRepeaterFieldState extends State<_PluginRepeaterField> {
 ///
 /// 模态框内容复用同一套渲染器与控制器；`bind` 必须在 `form.*` 下，宿主在
 /// 用户点关闭/遮罩时写回 `false`，动作也可以通过返回 `form` 关闭它。
+class _PluginSection extends StatefulWidget {
+  const _PluginSection({
+    required this.controller,
+    required this.title,
+    required this.description,
+    required this.background,
+    required this.gap,
+    required this.children,
+    required this.actions,
+    required this.collapsible,
+    required this.collapsedBind,
+  });
+
+  final PluginUiController controller;
+  final String title;
+  final String? description;
+  final Color? background;
+  final double gap;
+  final List<Widget> children;
+  final List<Widget> actions;
+  final bool collapsible;
+  final String? collapsedBind;
+
+  @override
+  State<_PluginSection> createState() => _PluginSectionState();
+}
+
+class _PluginSectionState extends State<_PluginSection> {
+  bool _localCollapsed = false;
+
+  bool get _collapsed {
+    final bind = widget.collapsedBind;
+    if (bind != null) {
+      return widget.controller.resolvePath(bind) == true;
+    }
+    return _localCollapsed;
+  }
+
+  void _toggle() {
+    final bind = widget.collapsedBind;
+    if (bind != null) {
+      widget.controller.setFormValue(bind, !_collapsed);
+    } else {
+      setState(() => _localCollapsed = !_localCollapsed);
+    }
+  }
+
+  List<Widget> _withGaps(List<Widget> items, double gap) {
+    if (gap <= 0 || items.length <= 1) {
+      return items;
+    }
+    final result = <Widget>[];
+    for (var index = 0; index < items.length; index++) {
+      if (index > 0) {
+        result.add(SizedBox(height: gap));
+      }
+      result.add(items[index]);
+    }
+    return result;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final description = widget.description;
+    final collapsed = _collapsed;
+    final titleBlock = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        Text(
+          widget.title,
+          style: TextStyle(
+            fontSize: AppTextSizes.titleLarge,
+            fontWeight: FontWeight.w600,
+            color: scheme.onSurface,
+          ),
+        ),
+        if (description != null && description.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.xxs),
+          Text(
+            description,
+            style: TextStyle(
+              fontSize: AppTextSizes.small,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ],
+    );
+    final actionWidgets = <Widget>[];
+    for (var index = 0; index < widget.actions.length; index++) {
+      if (index > 0) {
+        actionWidgets.add(const SizedBox(width: AppSpacing.xxs));
+      }
+      actionWidgets.add(widget.actions[index]);
+    }
+    final header = Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: <Widget>[
+        Expanded(child: titleBlock),
+        if (actionWidgets.isNotEmpty)
+          Row(mainAxisSize: MainAxisSize.min, children: actionWidgets),
+        if (widget.collapsible)
+          IconButton(
+            onPressed: _toggle,
+            tooltip: collapsed ? '展开' : '折叠',
+            visualDensity: VisualDensity.compact,
+            icon: Icon(
+              collapsed ? Icons.expand_more_rounded : Icons.expand_less_rounded,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+      ],
+    );
+    final contentChildren = <Widget>[];
+    if (!collapsed) {
+      contentChildren.add(const SizedBox(height: AppSpacing.sm));
+      contentChildren.addAll(_withGaps(widget.children, widget.gap));
+    }
+    return Material(
+      color: widget.background ?? scheme.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadii.md),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[header, ...contentChildren],
+        ),
+      ),
+    );
+  }
+}
+
 class _PluginDialogHost extends StatefulWidget {
   const _PluginDialogHost({
     required this.pluginId,
