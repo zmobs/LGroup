@@ -26,6 +26,7 @@ List<CtlCommand> buildHubCtlCommands() {
     required String summary,
     required CtlRisk risk,
     Map<String, Object?>? params,
+    bool supportsDryRun = false,
     required Future<Map<String, Object?>> Function(
       HubControlClient client,
       CtlInvokeContext context,
@@ -40,6 +41,7 @@ List<CtlCommand> buildHubCtlCommands() {
         summary: summary,
         params: params ?? _schema(const <String, Object?>{}),
         risk: risk,
+        supportsDryRun: supportsDryRun,
       ),
       handler: (context) async {
         final client = HubControlClient(
@@ -393,6 +395,50 @@ List<CtlCommand> buildHubCtlCommands() {
         }
         return Map<String, Object?>.from(
           await client.invoke('hub.backup.verify', args: args),
+        );
+      },
+    ),
+    command(
+      name: 'hub.backup.restore',
+      action: 'backup.restore',
+      summary: '用户发起恢复写回：解密校验 outbox/cloud 密文块并按 entity/entity_id/rev 单调写回 hub.db（支持 --dry-run / 指定目标库 / 失败回滚）',
+      risk: CtlRisk.destructive,
+      supportsDryRun: true,
+      params: _schema(<String, Object?>{
+        'source': <String, Object?>{
+          'type': 'string',
+          'enum': <String>['outbox', 'cloud'],
+        },
+        'hubId': <String, Object?>{'type': 'string'},
+        'token': <String, Object?>{'type': 'string'},
+        'targetPath': <String, Object?>{'type': 'string'},
+        'dryRun': <String, Object?>{'type': 'boolean'},
+        'conflictPolicy': <String, Object?>{
+          'type': 'string',
+          'enum': <String>['monotonic_rev'],
+        },
+      }),
+      run: (client, context) async {
+        final args = <String, dynamic>{};
+        for (final key in const <String>[
+          'source',
+          'hubId',
+          'token',
+          'targetPath',
+          'conflictPolicy',
+        ]) {
+          final value = context.stringArg(key);
+          if (value != null && value.trim().isNotEmpty) {
+            args[key] = value.trim();
+          }
+        }
+        if (context.args.containsKey('dryRun')) {
+          args['dryRun'] = context.boolArg('dryRun');
+        } else if (context.dryRun) {
+          args['dryRun'] = true;
+        }
+        return Map<String, Object?>.from(
+          await client.invoke('hub.backup.restore', args: args),
         );
       },
     ),

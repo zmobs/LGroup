@@ -4,12 +4,27 @@ import 'dart:io';
 import 'package:lgroup_hub_core/hub_core.dart';
 import 'package:test/test.dart';
 
+class _XorKeyProtector implements HubBackupKeyProtector {
+  @override
+  Future<String> protect(List<int> key) async =>
+      'fake:v1:${base64Encode(key.reversed.toList())}';
+
+  @override
+  Future<List<int>> unprotect(String payload) async {
+    if (!payload.startsWith('fake:v1:')) {
+      throw const HubBackupException('bad_key', 'fake protector payload');
+    }
+    return base64Decode(payload.substring(8)).reversed.toList();
+  }
+}
+
 class _FakeBackupCloud {
   late HttpServer _server;
   final Map<String, Map<String, dynamic>> items =
       <String, Map<String, dynamic>>{};
   final List<Map<String, dynamic>> pushes = <Map<String, dynamic>>[];
   bool fail = false;
+  String requiredToken = 'hub-token';
 
   String get baseUrl => 'http://127.0.0.1:${_server.port}';
 
@@ -33,7 +48,7 @@ class _FakeBackupCloud {
 
   Future<void> _handle(HttpRequest request) async {
     try {
-      if (request.headers.value('authorization') != 'Bearer hub-token') {
+      if (request.headers.value('authorization') != 'Bearer $requiredToken') {
         _json(request, 401, <String, dynamic>{
           'error': 'unauthorized',
           'code': 'unauthorized',
@@ -178,6 +193,125 @@ void main() {
         throwsA(isA<HubBackupException>()),
       );
     });
+
+    test('口令保护密钥加密、错误口令拒绝并兼容迁移旧明文密钥', () async {
+      final temp = Directory.systemTemp.createTempSync('hub_backup_key_pass_');
+      addTearDown(() {
+        if (temp.existsSync()) {
+          temp.deleteSync(recursive: true);
+        }
+      });
+      final keyFile = File('${temp.path}/backup.key.json');
+      final legacy = HubBackupKeyStore(keyFile);
+      final key = await legacy.loadOrCreate();
+      final legacyJson =
+          jsonDecode(keyFile.readAsStringSync()) as Map<String, dynamic>;
+      expect(legacyJson['version'], 1);
+      expect(legacyJson['key'], base64Encode(key));
+
+      final protected = HubBackupKeyStore(
+        keyFile,
+        protection: HubBackupKeyProtection.passphrase,
+        passphrase: 'correct horse battery staple',
+      );
+      final migrated = await protected.loadOrCreate();
+      expect(migrated, key, reason: '迁移旧明文密钥不应更换密钥');
+      final content = keyFile.readAsStringSync();
+      final protectedJson = jsonDecode(content) as Map<String, dynamic>;
+      expect(protectedJson['version'], 2);
+      expect(protectedJson['protection'], 'passphrase');
+      expect(protectedJson['kdf'], 'pbkdf2-hmac-sha256');
+      expect(content.contains(base64Encode(key)), isFalse);
+      expect(await protected.read(), key);
+
+      final wrong = HubBackupKeyStore(
+        keyFile,
+        protection: HubBackupKeyProtection.passphrase,
+        passphrase: 'wrong passphrase',
+      );
+      await expectLater(
+        wrong.read(),
+        throwsA(
+          isA<HubBackupException>().having(
+            (HubBackupException e) => e.code,
+            'code',
+            'bad_key',
+          ),
+        ),
+      );
+      final missing = HubBackupKeyStore(keyFile);
+      await expectLater(
+        missing.read(),
+        throwsA(
+          isA<HubBackupException>().having(
+            (HubBackupException e) => e.code,
+            'code',
+            'bad_key',
+          ),
+        ),
+      );
+
+      final freshFile = File('${temp.path}/fresh.key.json');
+      final fresh = HubBackupKeyStore(
+        freshFile,
+        protection: HubBackupKeyProtection.passphrase,
+        passphrase: 'new passphrase',
+      );
+      final freshKey = await fresh.loadOrCreate();
+      expect(freshKey, hasLength(HubBackupCrypto.keyBytes));
+      expect(await fresh.read(), freshKey);
+    });
+
+    test('OS 凭据保护可注入实现并在读取时兼容迁移旧明文密钥', () async {
+      final temp = Directory.systemTemp.createTempSync('hub_backup_key_os_');
+      addTearDown(() {
+        if (temp.existsSync()) {
+          temp.deleteSync(recursive: true);
+        }
+      });
+      final keyFile = File('${temp.path}/backup.key.json');
+      final legacy = HubBackupKeyStore(keyFile);
+      final key = await legacy.loadOrCreate();
+
+      final protector = _XorKeyProtector();
+      final osProtected = HubBackupKeyStore(
+        keyFile,
+        protection: HubBackupKeyProtection.dpapi,
+        protector: protector,
+      );
+      expect(await osProtected.loadOrCreate(), key);
+      final json =
+          jsonDecode(keyFile.readAsStringSync()) as Map<String, dynamic>;
+      expect(json['version'], 2);
+      expect(json['protection'], 'dpapi');
+      expect('${json['payload']}'.startsWith('fake:v1:'), isTrue);
+      expect(keyFile.readAsStringSync().contains(base64Encode(key)), isFalse);
+      expect(await osProtected.read(), key);
+      final compatible = HubBackupKeyStore(keyFile, protector: protector);
+      expect(await compatible.read(), key);
+    });
+
+    test('Windows DPAPI 保护真实往返', () async {
+      final temp = Directory.systemTemp.createTempSync('hub_backup_key_dpapi_');
+      addTearDown(() {
+        if (temp.existsSync()) {
+          temp.deleteSync(recursive: true);
+        }
+      });
+      final keyFile = File('${temp.path}/backup.key.json');
+      final store = HubBackupKeyStore(
+        keyFile,
+        protection: HubBackupKeyProtection.dpapi,
+      );
+      final key = await store.loadOrCreate();
+      final json =
+          jsonDecode(keyFile.readAsStringSync()) as Map<String, dynamic>;
+      expect(json['protection'], 'dpapi');
+      expect('${json['payload']}'.startsWith('dpapi:v1:'), isTrue);
+      expect(keyFile.readAsStringSync().contains(base64Encode(key)), isFalse);
+      expect(await store.read(), key);
+      expect(await HubBackupKeyStore(keyFile).read(), key);
+    }, skip: !Platform.isWindows);
   });
 
   group('HubBackupService', () {
@@ -389,6 +523,359 @@ void main() {
       expect(verifiedCloud['rows'], greaterThan(0));
       expect(jsonEncode(verifiedCloud).contains('secret'), isFalse);
     });
+
+    test('outbox 恢复：dry-run 不写入、写回还原数据、同 rev 幂等、低 rev 跳过汇报', () async {
+      final service = HubBackupService(
+        db: db,
+        hubId: 'hub_test',
+        key: key,
+        clock: clock,
+      );
+      await service.runOnce(upload: false);
+      final memoryRow = db.raw
+          .select(
+            "SELECT rowid AS rid, text FROM hub_memory WHERE id = 'mem_1'",
+          )
+          .first;
+      final rid = memoryRow['rid'] as int;
+      db.raw.execute('UPDATE hub_memory SET text = ? WHERE id = ?', <Object?>[
+        'changed locally',
+        'mem_1',
+      ]);
+
+      final dry = await service.restore(dryRun: true);
+      expect(dry['ok'], isTrue);
+      expect(dry['dryRun'], isTrue);
+      expect(dry['conflictPolicy'], 'monotonic_rev');
+      expect(dry['applied'], 0);
+      expect(dry['wouldApply'] as int, greaterThan(0));
+      expect(
+        db.raw
+            .select("SELECT text FROM hub_memory WHERE id = 'mem_1'")
+            .first['text'],
+        'changed locally',
+      );
+      expect(
+        db.raw
+            .select(
+              "SELECT COUNT(*) AS c FROM backup_state WHERE key = 'restore.applied'",
+            )
+            .first['c'],
+        0,
+      );
+
+      final restored = await service.restore();
+      expect(restored['ok'], isTrue);
+      expect(restored['dryRun'], isFalse);
+      expect(restored['applied'] as int, greaterThan(0));
+      expect(restored['tables'] as List, contains('hub_memory'));
+      expect(
+        db.raw
+            .select("SELECT text FROM hub_memory WHERE id = 'mem_1'")
+            .first['text'],
+        'remember secret alpha',
+      );
+
+      final again = await service.restore();
+      expect(again['applied'], 0);
+      expect(again['idempotent'], restored['items']);
+      expect(again['stale'], 0);
+
+      final staleCipher = await HubBackupCrypto.encryptItem(
+        plaintext: utf8.encode(
+          jsonEncode(<String, dynamic>{
+            'id': 'mem_1',
+            'scope': 'room:main',
+            'text': 'stale old value',
+            'created_at': now,
+          }),
+        ),
+        key: key,
+        aad: HubBackupCrypto.aadFor(
+          entity: 'hub_memory',
+          entityId: '$rid',
+          op: 'upsert',
+          rev: 0,
+        ),
+      );
+      db.raw.execute(
+        'INSERT INTO backup_outbox (entity, entity_id, op, rev, payload_json, '
+        'created_at, attempts, next_attempt_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)',
+        <Object?>[
+          'hub_memory',
+          '$rid',
+          'upsert',
+          0,
+          jsonEncode(<String, dynamic>{
+            'v': 1,
+            'alg': 'aes-256-gcm',
+            'ciphertext': base64Encode(staleCipher),
+          }),
+          now,
+          now,
+        ],
+      );
+      final staleRun = await service.restore();
+      expect(staleRun['applied'], 0);
+      expect(staleRun['stale'], 1);
+      final skipped = staleRun['skippedItems'] as List;
+      expect(
+        skipped.any((entry) => entry is Map && entry['reason'] == 'stale'),
+        isTrue,
+      );
+      expect(
+        db.raw
+            .select("SELECT text FROM hub_memory WHERE id = 'mem_1'")
+            .first['text'],
+        'remember secret alpha',
+      );
+    });
+
+    test('cloud 恢复：支持覆盖 hubId 与 token，写回被删数据', () async {
+      final cloud = _FakeBackupCloud();
+      await cloud.start();
+      addTearDown(cloud.close);
+      final client = HubBackupClient(
+        baseUri: Uri.parse(cloud.baseUrl),
+        headers: const <String, dynamic>{'authorization': 'Bearer hub-token'},
+      );
+      addTearDown(client.dispose);
+      final service = HubBackupService(
+        db: db,
+        hubId: 'hub_test',
+        key: key,
+        client: client,
+        clock: clock,
+      );
+      await service.runOnce();
+      expect(service.pendingCount(), 0);
+      expect(cloud.items, isNotEmpty);
+      db.raw.execute('DELETE FROM hub_memory WHERE id = ?', <Object?>['mem_1']);
+
+      cloud.requiredToken = 'restore-token';
+      final restored = await service.restore(
+        source: 'cloud',
+        hubId: 'hub_override',
+        token: 'restore-token',
+      );
+      expect(restored['ok'], isTrue);
+      expect(restored['source'], 'cloud');
+      expect(restored['hubId'], 'hub_override');
+      expect(restored['applied'] as int, greaterThan(0));
+      final row = db.raw
+          .select("SELECT text FROM hub_memory WHERE id = 'mem_1'")
+          .first;
+      expect(row['text'], 'remember secret alpha');
+    });
+
+    test('损坏密文与不支持载荷版本被拒绝且不改动现有数据', () async {
+      final service = HubBackupService(
+        db: db,
+        hubId: 'hub_test',
+        key: key,
+        clock: clock,
+      );
+      await service.runOnce(upload: false);
+      db.raw.execute('UPDATE hub_memory SET text = ? WHERE id = ?', <Object?>[
+        'local keep',
+        'mem_1',
+      ]);
+      final row = db.raw
+          .select(
+            "SELECT id, payload_json FROM backup_outbox "
+            "WHERE entity = 'hub_memory' ORDER BY id LIMIT 1",
+          )
+          .first;
+      final payload =
+          jsonDecode(row['payload_json'] as String) as Map<String, dynamic>;
+      db.raw.execute(
+        'UPDATE backup_outbox SET payload_json = ? WHERE id = ?',
+        <Object?>[
+          jsonEncode(<String, dynamic>{...payload, 'v': 2}),
+          row['id'],
+        ],
+      );
+      await expectLater(
+        service.restore(),
+        throwsA(
+          isA<HubBackupException>().having(
+            (HubBackupException e) => e.code,
+            'code',
+            'unsupported_version',
+          ),
+        ),
+      );
+      db.raw.execute(
+        'UPDATE backup_outbox SET payload_json = ? WHERE id = ?',
+        <Object?>[jsonEncode(payload), row['id']],
+      );
+      final cipherBytes = base64Decode(payload['ciphertext'] as String);
+      cipherBytes[0] ^= 0xff;
+      db.raw.execute(
+        'UPDATE backup_outbox SET payload_json = ? WHERE id = ?',
+        <Object?>[
+          jsonEncode(<String, dynamic>{
+            ...payload,
+            'ciphertext': base64Encode(cipherBytes),
+          }),
+          row['id'],
+        ],
+      );
+      await expectLater(
+        service.restore(),
+        throwsA(
+          isA<HubBackupException>().having(
+            (HubBackupException e) => e.code,
+            'code',
+            'decrypt_failed',
+          ),
+        ),
+      );
+      expect(
+        db.raw
+            .select("SELECT text FROM hub_memory WHERE id = 'mem_1'")
+            .first['text'],
+        'local keep',
+      );
+      expect(
+        db.raw
+            .select(
+              "SELECT COUNT(*) AS c FROM backup_state WHERE key = 'restore.applied'",
+            )
+            .first['c'],
+        0,
+      );
+    });
+
+    test('恢复写入失败时事务整体回滚，不破坏现有数据', () async {
+      final service = HubBackupService(
+        db: db,
+        hubId: 'hub_test',
+        key: key,
+        clock: clock,
+      );
+      db.raw.execute('UPDATE hub_memory SET text = ? WHERE id = ?', <Object?>[
+        'local keep',
+        'mem_1',
+      ]);
+      db.raw.execute('DELETE FROM backup_outbox');
+
+      Future<void> addItem({
+        required int rowId,
+        required int rev,
+        required Map<String, dynamic> row,
+        String op = 'upsert',
+      }) async {
+        final cipher = await HubBackupCrypto.encryptItem(
+          plaintext: utf8.encode(jsonEncode(row)),
+          key: key,
+          aad: HubBackupCrypto.aadFor(
+            entity: 'hub_memory',
+            entityId: '$rowId',
+            op: op,
+            rev: rev,
+          ),
+        );
+        db.raw.execute(
+          'INSERT INTO backup_outbox (entity, entity_id, op, rev, payload_json, '
+          'created_at, attempts, next_attempt_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)',
+          <Object?>[
+            'hub_memory',
+            '$rowId',
+            op,
+            rev,
+            jsonEncode(<String, dynamic>{
+              'v': 1,
+              'alg': 'aes-256-gcm',
+              'ciphertext': base64Encode(cipher),
+            }),
+            now,
+            now,
+          ],
+        );
+      }
+
+      await addItem(
+        rowId: 900,
+        rev: 5,
+        row: <String, dynamic>{
+          'id': 'mem_900',
+          'scope': 'room:main',
+          'text': 'should rollback',
+          'created_at': now,
+        },
+      );
+      await addItem(
+        rowId: 901,
+        rev: 5,
+        row: <String, dynamic>{
+          'id': 'mem_901',
+          'scope': 'room:main',
+          'created_at': now,
+        },
+      );
+      await expectLater(
+        service.restore(),
+        throwsA(
+          isA<HubBackupException>().having(
+            (HubBackupException e) => e.code,
+            'code',
+            'restore_failed',
+          ),
+        ),
+      );
+      expect(
+        db.raw
+            .select("SELECT COUNT(*) AS c FROM hub_memory WHERE id = 'mem_900'")
+            .first['c'],
+        0,
+      );
+      expect(
+        db.raw
+            .select("SELECT text FROM hub_memory WHERE id = 'mem_1'")
+            .first['text'],
+        'local keep',
+      );
+      expect(
+        db.raw
+            .select(
+              "SELECT COUNT(*) AS c FROM backup_state WHERE key = 'restore.applied'",
+            )
+            .first['c'],
+        0,
+      );
+    });
+
+    test('恢复可写入指定目标库，dry-run 不创建目标文件', () async {
+      final service = HubBackupService(
+        db: db,
+        hubId: 'hub_test',
+        key: key,
+        clock: clock,
+      );
+      await service.runOnce(upload: false);
+      final targetPath = '${temp.path}/restored.db';
+
+      final dry = await service.restore(targetPath: targetPath, dryRun: true);
+      expect(dry['ok'], isTrue);
+      expect(dry['wouldApply'] as int, greaterThan(0));
+      expect(File(targetPath).existsSync(), isFalse);
+
+      final restored = await service.restore(targetPath: targetPath);
+      expect(restored['ok'], isTrue);
+      expect(restored['applied'] as int, greaterThan(0));
+      expect(File(targetPath).existsSync(), isTrue);
+
+      final targetDb = HubDatabase.open(File(targetPath));
+      try {
+        final row = targetDb.raw
+            .select("SELECT text FROM hub_memory WHERE id = 'mem_1'")
+            .first;
+        expect(row['text'], 'remember secret alpha');
+      } finally {
+        targetDb.close();
+      }
+    });
   });
 
   group('HubDaemon / CLI 接线', () {
@@ -440,6 +927,16 @@ void main() {
         expect(backupStatus['enabled'], isFalse);
         await expectLater(
           client.invoke('hub.backup.run'),
+          throwsA(
+            isA<HubControlException>().having(
+              (HubControlException e) => e.code,
+              'code',
+              'backup_disabled',
+            ),
+          ),
+        );
+        await expectLater(
+          client.invoke('hub.backup.restore'),
           throwsA(
             isA<HubControlException>().having(
               (HubControlException e) => e.code,
@@ -503,6 +1000,49 @@ void main() {
         expect(verified['ok'], isTrue);
         expect(verified['rows'], greaterThan(0));
 
+        final restoreDry = await client.invoke(
+          'hub.backup.restore',
+          args: <String, dynamic>{'source': 'cloud', 'dryRun': true},
+        );
+        expect(restoreDry['ok'], isTrue);
+        expect(restoreDry['dryRun'], isTrue);
+        expect(restoreDry['applied'], 0);
+        expect(restoreDry['wouldApply'] as int, greaterThan(0));
+        final restoreDryOut = StringBuffer();
+        expect(
+          await runHubCli(
+            <String>[
+              'backup',
+              'restore',
+              '--source',
+              'cloud',
+              '--dry-run',
+              '--hub-id',
+              'hub_override',
+              '--token',
+              'hub-token',
+              '--data-dir',
+              temp.path,
+            ],
+            out: restoreDryOut,
+            err: StringBuffer(),
+          ),
+          0,
+        );
+        expect(restoreDryOut.toString(), contains('"dryRun": true'));
+        expect(restoreDryOut.toString(), contains('"hubId": "hub_override"'));
+        final restoreReal = await client.invoke(
+          'hub.backup.restore',
+          args: <String, dynamic>{'source': 'cloud'},
+        );
+        expect(restoreReal['applied'] as int, greaterThan(0));
+        final restoreAgain = await client.invoke(
+          'hub.backup.restore',
+          args: <String, dynamic>{'source': 'cloud'},
+        );
+        expect(restoreAgain['applied'], 0);
+        expect(restoreAgain['idempotent'] as int, greaterThan(0));
+
         final runOut = StringBuffer();
         expect(
           await runHubCli(
@@ -555,6 +1095,9 @@ void main() {
       );
       expect(helpOut.toString(), contains('--backup-enabled'));
       expect(helpOut.toString(), contains('lgroup-hub backup'));
+      expect(helpOut.toString(), contains('backup restore'));
+      expect(helpOut.toString(), contains('--dry-run'));
+      expect(helpOut.toString(), contains('--backup-key-protection'));
     });
   });
 }

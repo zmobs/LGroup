@@ -226,4 +226,92 @@ void main() {
     expect(removedDevice['removed'], isTrue);
     expect((await run('hub.devices'))['devices'] as List, isEmpty);
   });
+
+  test('hub.backup.restore 命令：dry-run 只校验、实际写回需确认且同 rev 幂等', () async {
+    final temp = Directory.systemTemp.createTempSync('ctl_hub_backup_restore_');
+    addTearDown(() {
+      if (temp.existsSync()) {
+        temp.deleteSync(recursive: true);
+      }
+    });
+    final registry = CtlCommandRegistry();
+    registry.registerAll(buildHubCtlCommands());
+    final daemon = HubDaemon(
+      paths: HubPaths(temp.path),
+      enableChat: false,
+      taskSweepInterval: null,
+      enableBackup: true,
+      backupInterval: const Duration(hours: 1),
+    );
+    await daemon.start(primaryTerminalId: 'term_primary');
+    addTearDown(daemon.stop);
+    daemon.database!.raw.execute(
+      'INSERT INTO hub_memory (id, scope, text, created_at) VALUES (?, ?, ?, ?)',
+      <Object?>['mem_1', 'room:main', 'remember secret alpha', 1700000000000],
+    );
+    final ran = await daemon.backupService!.runOnce(upload: false);
+    expect(ran['inserted'] as int, greaterThan(0));
+    daemon.database!.raw.execute(
+      'UPDATE hub_memory SET text = ? WHERE id = ?',
+      <Object?>['changed locally', 'mem_1'],
+    );
+
+    Future<Map<String, Object?>> run(
+      String name, {
+      Map<String, Object?> args = const <String, Object?>{},
+      bool confirmed = false,
+      bool force = false,
+      bool dryRun = false,
+    }) => registry.execute(
+      name: name,
+      args: args,
+      confirmed: confirmed,
+      force: force,
+      dryRun: dryRun,
+      dataDirectory: temp,
+      vaultUnlocked: false,
+      accountLoggedIn: false,
+    );
+
+    final dry = await run('hub.backup.restore', dryRun: true);
+    expect(dry['ok'], isTrue);
+    expect(dry['dryRun'], isTrue);
+    expect(dry['applied'], 0);
+    expect(dry['wouldApply'] as int, greaterThan(0));
+    expect(
+      daemon.database!.raw
+          .select("SELECT text FROM hub_memory WHERE id = 'mem_1'")
+          .first['text'],
+      'changed locally',
+    );
+
+    await expectLater(
+      run('hub.backup.restore'),
+      throwsA(
+        isA<CtlException>().having(
+          (CtlException e) => e.code,
+          'code',
+          CtlErrorCodes.confirmationRequired,
+        ),
+      ),
+    );
+
+    final restored = await run(
+      'hub.backup.restore',
+      confirmed: true,
+      force: true,
+    );
+    expect(restored['applied'] as int, greaterThan(0));
+    expect(restored['conflictPolicy'], 'monotonic_rev');
+    expect(
+      daemon.database!.raw
+          .select("SELECT text FROM hub_memory WHERE id = 'mem_1'")
+          .first['text'],
+      'remember secret alpha',
+    );
+
+    final again = await run('hub.backup.restore', confirmed: true, force: true);
+    expect(again['applied'], 0);
+    expect(again['idempotent'] as int, greaterThan(0));
+  });
 }

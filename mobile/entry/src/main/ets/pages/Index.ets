@@ -12,6 +12,7 @@ import {
   DbFileRef,
   DbFrame,
   DbLlmConfig,
+  DbMember,
   DbMessage,
   DbPrimaryState,
   DbScreen
@@ -36,6 +37,8 @@ import { DbFileService, DbUploadOutcome } from '../net/DbFiles';
 import { DbAttachmentCard } from '../components/DbAttachmentCard';
 import { DbAgent } from '../services/DbAgent';
 import { DbStore } from '../store/DbStore';
+import { HubClient } from '../hub/HubClient';
+import { DbTopic } from '../hub/HubTypes';
 import {
   DB_CUSTOM_LLM_PROVIDER,
   DB_LLM_PROVIDERS,
@@ -139,10 +142,27 @@ struct Index {
   @State imageViewerOffsetX: number = 0;
   @State imageViewerOffsetY: number = 0;
   @State imageViewerSaving: boolean = false;
+  @State hubMode: boolean = false;
+  @State hubId: string = '';
+  @State hubPublicKey: string = '';
+  @State hubKeyId: string = '';
+  @State hubLanHost: string = '';
+  @State hubLanPortText: string = '48987';
+  @State hubRelayUrl: string = '';
+  @State hubRelayToken: string = '';
+  @State hubConnected: boolean = false;
+  @State hubTransport: string = '';
+  @State hubStatusText: string = '未启用 Primary Hub';
+  @State hubTopics: DbTopic[] = [];
+  @State hubActiveTopicId: string = '';
+  @State hubDeviceId: string = '';
+  @State hubLocalPublicKey: string = '';
+  @State hubLocalKeyId: string = '';
 
   private store: DbStore = new DbStore();
   private chatLink: DbLink = new DbLink();
   private agentLink: DbLink = new DbLink();
+  private hubClient: HubClient = new HubClient();
   private agent: DbAgent = new DbAgent(this.agentLink, (): DbLlmConfig => this.currentLlmConfig());
   private access: string = '';
   private deviceId: string = '';
@@ -170,6 +190,7 @@ struct Index {
   aboutToDisappear(): void {
     this.chatLink.stop();
     this.agentLink.stop();
+    this.hubClient.stop();
   }
 
   private async bootstrap(): Promise<void> {
@@ -197,13 +218,158 @@ struct Index {
     this.llmApiKey = await this.store.getString('llmApiKey');
     const savedProvider = await this.store.getString('llmProviderId');
     this.applyLlmProviderState(savedProvider);
-    this.selfId = this.terminalId;
+    const hubLabel = this.terminalName.length > 0 ? this.terminalName : dbClip(dbDeviceLabel(), 32);
+    await this.hubClient.load(
+      this.store,
+      this.deviceId,
+      hubLabel,
+      this.access,
+      this.terminalId,
+      this.terminalToken
+    );
+    this.applyHubStates();
+    const cloudLoggedIn = this.terminalId.length > 0 && this.terminalToken.length > 0 && this.room.length > 0;
+    const hubUsable = this.hubMode && this.hubClient.validateConfig().length === 0;
+    this.selfId = hubUsable ? this.hubClient.config.deviceId : this.terminalId;
     this.controlText = dbControlLabel(this.control, this.selfId);
-    if (this.terminalId.length > 0 && this.terminalToken.length > 0 && this.room.length > 0) {
+    if (hubUsable) {
+      this.loggedIn = cloudLoggedIn;
+      this.connectHub();
+      this.screen = DbScreen.Chat;
+    } else if (cloudLoggedIn) {
       this.loggedIn = true;
       this.connectLinks();
       this.screen = DbScreen.Chat;
     }
+  }
+
+  private applyHubStates(): void {
+    const cfg = this.hubClient.config;
+    this.hubMode = cfg.mode === 'hub';
+    this.hubId = cfg.hubId;
+    this.hubPublicKey = cfg.hubPublicKey;
+    this.hubKeyId = cfg.hubKeyId;
+    this.hubLanHost = cfg.lanHost;
+    this.hubLanPortText = cfg.lanPort.toString();
+    this.hubRelayUrl = cfg.relayUrl;
+    this.hubRelayToken = cfg.relayToken;
+    this.hubDeviceId = cfg.deviceId;
+    this.hubLocalPublicKey = this.hubClient.identity.signingPublicBase64;
+    this.hubLocalKeyId = this.hubClient.identity.keyId;
+  }
+
+  private connectHub(): void {
+    this.hubClient.onStatus = (state: string, transport: string, message: string) => {
+      this.hubConnected = state === 'ready';
+      this.hubTransport = transport;
+      if (state === 'ready') {
+        this.hubStatusText = transport === 'relay' ? '主终端已连接（中转）' : '主终端已连接（局域网）';
+        this.hubClient.requestTopics(true);
+        this.hubClient.requestHistory('lobby', this.hubActiveTopicId, 0, 0, 50);
+      } else if (state === 'connecting') {
+        this.hubStatusText = '正在连接主终端…';
+      } else {
+        this.hubStatusText = message.length > 0 ? ('未连接主终端：' + message) : '未连接主终端';
+      }
+    };
+    this.hubClient.onError = (message: string) => {
+      this.errorText = message;
+    };
+    this.hubClient.onMessage = (message: DbMessage) => {
+      this.applyMessage(message);
+    };
+    this.hubClient.onTopics = (topics: DbTopic[]) => {
+      this.hubTopics = topics;
+    };
+    this.hubClient.onTopic = (topic: DbTopic) => {
+      this.mergeHubTopic(topic);
+    };
+    this.hubClient.onHistory = (
+      messages: DbMessage[],
+      hasMore: boolean,
+      latestSeq: number,
+      topicId: string
+    ) => {
+      if (topicId.length > 0 && topicId !== this.hubActiveTopicId) {
+        return;
+      }
+      const lines: DbChatLine[] = [];
+      for (let i = 0; i < messages.length; i++) {
+        lines.push(this.toLine(messages[i]));
+      }
+      this.chatLines = lines;
+      this.scrollToBottom();
+    };
+    this.selfId = this.hubClient.config.deviceId;
+    this.hubClient.start();
+  }
+
+  private mergeHubTopic(topic: DbTopic): void {
+    const id = topic.id ?? '';
+    if (id.length === 0) {
+      return;
+    }
+    const copy = this.hubTopics.slice();
+    const index = copy.findIndex((item: DbTopic): boolean => (item.id ?? '') === id);
+    if (index >= 0) {
+      copy[index] = topic;
+    } else {
+      copy.unshift(topic);
+    }
+    this.hubTopics = copy;
+  }
+
+  private async saveHubConfig(): Promise<void> {
+    const port = Number.parseInt(this.hubLanPortText.trim());
+    const cfg = this.hubClient.config;
+    cfg.mode = this.hubMode ? 'hub' : 'cloud';
+    cfg.hubId = this.hubId.trim();
+    cfg.hubPublicKey = this.hubPublicKey.trim();
+    cfg.hubKeyId = this.hubKeyId.trim();
+    cfg.lanHost = this.hubLanHost.trim();
+    cfg.lanPort = Number.isNaN(port) || port <= 0 ? 48987 : port;
+    cfg.lanPath = '/hub-link';
+    cfg.relayUrl = this.hubRelayUrl.trim();
+    cfg.relayToken = this.hubRelayToken.trim();
+    cfg.accessToken = this.access;
+    cfg.terminalId = this.terminalId;
+    cfg.terminalToken = this.terminalToken;
+    cfg.displayName = cfg.deviceName;
+    if (cfg.mode === 'hub') {
+      const error = this.hubClient.validateConfig();
+      if (error.length > 0) {
+        this.errorText = error;
+        return;
+      }
+    }
+    await this.hubClient.saveSettings(this.store);
+    this.hubConnected = false;
+    this.hubMode = cfg.mode === 'hub';
+    this.chatLink.stop();
+    this.agentLink.stop();
+    this.chatConnected = false;
+    this.agentConnected = false;
+    this.hubClient.stop();
+    this.errorText = '';
+    if (this.hubMode) {
+      this.connectHub();
+      this.selfId = cfg.deviceId;
+      this.hubStatusText = '正在连接主终端…';
+      this.screen = DbScreen.Chat;
+    } else {
+      this.hubStatusText = '未启用 Primary Hub';
+      this.selfId = this.terminalId;
+      if (this.terminalId.length > 0 && this.terminalToken.length > 0 && this.room.length > 0) {
+        this.loggedIn = true;
+        this.connectLinks();
+      } else {
+        this.screen = DbScreen.Home;
+      }
+    }
+  }
+
+  private canOpenChat(): boolean {
+    return this.loggedIn || (this.hubMode && this.hubClient.validateConfig().length === 0);
   }
 
   private currentLlmConfig(): DbLlmConfig {
@@ -283,6 +449,13 @@ struct Index {
     for (let i = 0; i < DB_LLM_PROVIDERS.length; i++) {
       options.push({ value: DB_LLM_PROVIDERS[i].label });
     }
+    return options;
+  }
+
+  private hubModeOptions(): SelectOption[] {
+    const options: SelectOption[] = [];
+    options.push({ value: '云端 Room（兼容）' });
+    options.push({ value: 'Primary Hub' });
     return options;
   }
 
@@ -617,6 +790,17 @@ struct Index {
     await this.store.putString('deviceId', this.deviceId);
     await this.store.putString('terminalName', dbClip(dbDeviceLabel(), 32));
     this.terminalName = dbClip(dbDeviceLabel(), 32);
+    if (this.hubMode) {
+      this.hubClient.config.accessToken = outcome.access;
+      this.hubClient.config.terminalId = terminal.terminalId;
+      this.hubClient.config.terminalToken = terminal.token;
+      this.hubClient.config.displayName = this.hubClient.config.deviceName;
+      await this.hubClient.saveSettings(this.store);
+      this.hubClient.stop();
+      this.connectHub();
+      this.screen = DbScreen.Chat;
+      return;
+    }
     this.connectLinks();
     this.screen = DbScreen.Chat;
   }
@@ -624,6 +808,37 @@ struct Index {
   private sendMessage(): void {
     const text = this.composeText.trim();
     if (text.length === 0) {
+      return;
+    }
+    if (this.hubMode) {
+      if (!this.hubConnected) {
+        this.errorText = '未连接主终端，请检查 Hub 地址与配对公钥';
+        return;
+      }
+      const id = dbNewId();
+      const sent = this.hubClient.sendMessage(text, id, 'lobby', this.hubActiveTopicId);
+      if (!sent) {
+        this.errorText = '发送失败，链路尚未就绪';
+        return;
+      }
+      const cfg = this.hubClient.config;
+      const self: DbMember = {
+        id: cfg.deviceId,
+        name: cfg.displayName.length > 0 ? cfg.displayName : cfg.deviceName
+      };
+      const optimistic: DbMessage = {
+        id: id,
+        room: 'lobby',
+        from: self,
+        kind: 'text',
+        text: text,
+        createdAt: Date.now(),
+        seq: 0,
+        topicId: this.hubActiveTopicId
+      };
+      this.applyMessage(optimistic);
+      this.composeText = '';
+      this.errorText = '';
       return;
     }
     if (!this.chatConnected) {
@@ -639,7 +854,11 @@ struct Index {
     if (line.confirmId.length === 0 || line.confirmStatus !== 'pending') {
       return;
     }
-    this.chatLink.sendConfirmResponse(line.confirmId, approved);
+    if (this.hubMode) {
+      this.hubClient.respondConfirm(line.confirmId, approved);
+    } else {
+      this.chatLink.sendConfirmResponse(line.confirmId, approved);
+    }
     this.noticeText = approved ? '已批准，等待设备执行' : '已拒绝该操作';
   }
 
@@ -703,10 +922,14 @@ struct Index {
   }
 
   private canAttachFile(): boolean {
-    return this.chatConnected && !this.uploading;
+    return !this.hubMode && this.chatConnected && !this.uploading;
   }
 
   private async pickAttachment(fromGallery: boolean): Promise<void> {
+    if (this.hubMode) {
+      this.errorText = 'Primary Hub 模式暂不支持附件上传，请切换到云端 Room 模式';
+      return;
+    }
     const context = this.getUIContext().getHostContext();
     if (context === undefined) {
       this.errorText = '无法获取应用上下文';
@@ -1023,6 +1246,9 @@ struct Index {
   private async logout(): Promise<void> {
     this.chatLink.stop();
     this.agentLink.stop();
+    this.hubClient.stop();
+    this.hubConnected = false;
+    this.hubStatusText = '未启用 Primary Hub';
     this.access = '';
     this.terminalId = '';
     this.terminalToken = '';
@@ -1053,6 +1279,12 @@ struct Index {
   }
 
   private connectionLabel(): string {
+    if (this.hubMode) {
+      if (this.hubConnected) {
+        return this.hubTransport === 'relay' ? '主终端已连接（中转）' : '主终端已连接（局域网）';
+      }
+      return this.hubStatusText.length > 0 ? this.hubStatusText : '未连接主终端';
+    }
     if (this.chatConnected && this.agentConnected) {
       return '云端已连接';
     }
@@ -1063,6 +1295,9 @@ struct Index {
   }
 
   private statusColor(): string {
+    if (this.hubMode) {
+      return this.hubConnected ? COLOR_OK : COLOR_MUTED;
+    }
     return (this.chatConnected && this.agentConnected) ? COLOR_OK : COLOR_MUTED;
   }
 
@@ -1108,7 +1343,7 @@ struct Index {
               .height(8)
               .borderRadius(4)
               .backgroundColor(this.statusColor())
-            Text(this.loggedIn ? this.connectionLabel() : '尚未登录')
+            Text(this.canOpenChat() || this.hubMode ? this.connectionLabel() : '尚未登录')
               .fontSize(DB_TEXT_TITLE)
               .fontWeight(FontWeight.Medium)
               .fontColor(DB_COLOR_ON_PRIMARY_CONTAINER)
@@ -1143,7 +1378,7 @@ struct Index {
                 .fontSize(DB_TEXT_HEADING)
                 .fontWeight(FontWeight.Medium)
                 .fontColor(COLOR_TEXT)
-              Text(this.loggedIn ? '进入主终端聊天室，@分身下发任务' : '先登录账号，再进入聊天室')
+              Text(this.hubMode ? '经 LAN / 中转连接已配对主终端' : (this.loggedIn ? '进入主终端聊天室，@分身下发任务' : '先登录账号，再进入聊天室'))
                 .fontSize(DB_TEXT_BODY)
                 .fontColor(COLOR_MUTED)
             }
@@ -1164,7 +1399,7 @@ struct Index {
         .border({ width: 1, color: DB_COLOR_OUTLINE })
         .onClick(() => {
           this.errorText = '';
-          if (this.loggedIn) {
+          if (this.canOpenChat()) {
             this.screen = DbScreen.Chat;
           } else {
             this.screen = DbScreen.Login;
@@ -1364,7 +1599,7 @@ struct Index {
             .fontSize(DB_TEXT_TITLE_LARGE)
             .fontWeight(FontWeight.Medium)
             .fontColor(COLOR_TEXT)
-          Text(this.chatConnected ? '云端连接正常' : '正在连接…')
+          Text(this.hubMode ? (this.hubConnected ? this.hubStatusText : '正在连接主终端…') : (this.chatConnected ? '云端连接正常' : '正在连接…'))
             .fontSize(DB_TEXT_CAPTION)
             .fontColor(COLOR_MUTED)
         }
@@ -1408,6 +1643,52 @@ struct Index {
           .fontSize(12)
           .fontColor(COLOR_MUTED)
           .padding({ left: 16, right: 16, top: 4 })
+      }
+      if (this.hubMode && this.hubTopics.length > 0) {
+        Scroll() {
+          Row({ space: 8 }) {
+            Text('大厅')
+              .fontSize(DB_TEXT_SMALL)
+              .fontColor(this.hubActiveTopicId.length === 0 ? DB_COLOR_ON_PRIMARY : COLOR_TEXT)
+              .padding({
+                left: DB_SPACE_MD,
+                right: DB_SPACE_MD,
+                top: DB_SPACE_SM,
+                bottom: DB_SPACE_SM
+              })
+              .backgroundColor(this.hubActiveTopicId.length === 0 ? COLOR_PRIMARY : COLOR_CARD)
+              .borderRadius(DB_RADIUS_PILL)
+              .border({ width: 1, color: DB_COLOR_OUTLINE })
+              .onClick(() => {
+                this.hubActiveTopicId = '';
+                this.chatLines = [];
+                this.hubClient.requestHistory('lobby', '', 0, 0, 50);
+              })
+            ForEach(this.hubTopics, (topic: DbTopic) => {
+              Text('#' + (topic.name ?? (topic.id ?? '')))
+                .fontSize(DB_TEXT_SMALL)
+                .fontColor((topic.id ?? '') === this.hubActiveTopicId ? DB_COLOR_ON_PRIMARY : COLOR_TEXT)
+                .padding({
+                  left: DB_SPACE_MD,
+                  right: DB_SPACE_MD,
+                  top: DB_SPACE_SM,
+                  bottom: DB_SPACE_SM
+                })
+                .backgroundColor((topic.id ?? '') === this.hubActiveTopicId ? COLOR_PRIMARY : COLOR_CARD)
+                .borderRadius(DB_RADIUS_PILL)
+                .border({ width: 1, color: DB_COLOR_OUTLINE })
+                .onClick(() => {
+                  const id = topic.id ?? '';
+                  this.hubActiveTopicId = id;
+                  this.chatLines = [];
+                  this.hubClient.requestHistory('lobby', id, 0, 0, 50);
+                })
+            }, (topic: DbTopic): string => topic.id ?? '')
+          }
+          .padding({ left: DB_SPACE_LG, right: DB_SPACE_LG, top: DB_SPACE_SM })
+        }
+        .scrollable(ScrollDirection.Horizontal)
+        .width('100%')
       }
       if (this.deviceChips.length > 0) {
         Scroll() {
@@ -1667,7 +1948,7 @@ struct Index {
           .backgroundColor(COLOR_PRIMARY)
           .fontColor(DB_COLOR_ON_PRIMARY)
           .borderRadius(DB_RADIUS_PILL)
-          .enabled(this.chatConnected)
+          .enabled(this.hubMode ? this.hubConnected : this.chatConnected)
           .onClick(() => {
             this.sendMessage();
           })
@@ -1824,6 +2105,135 @@ struct Index {
             .fontSize(DB_TEXT_BODY)
             .fontColor(COLOR_DANGER)
         }
+
+        Column({ space: DB_SPACE_SM }) {
+          Text('Primary Hub 接入')
+            .fontSize(DB_TEXT_TITLE_LARGE)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(COLOR_TEXT)
+          Text('已配对主终端可走局域网 48987 /hub-link，跨网走云端 relay；云端不可达时仍可经 LAN 通信。')
+            .fontSize(DB_TEXT_SMALL)
+            .fontColor(COLOR_MUTED)
+          Text('接入模式')
+            .fontSize(DB_TEXT_SMALL)
+            .fontColor(COLOR_MUTED)
+          Select(this.hubModeOptions())
+            .selected(this.hubMode ? 1 : 0)
+            .value(this.hubMode ? 'Primary Hub' : '云端 Room（兼容）')
+            .width('100%')
+            .backgroundColor(COLOR_SURFACE_CONTAINER)
+            .borderRadius(DB_RADIUS_LG)
+            .onSelect((index: number) => {
+              this.hubMode = index === 1;
+            })
+          Text('Hub ID')
+            .fontSize(DB_TEXT_SMALL)
+            .fontColor(COLOR_MUTED)
+          TextInput({ text: this.hubId, placeholder: 'hub_xxxxxxxx' })
+            .height(44)
+            .backgroundColor(COLOR_SURFACE_CONTAINER)
+            .borderRadius(DB_RADIUS_LG)
+            .onChange((value: string) => {
+              this.hubId = value;
+            })
+          Text('Hub 公钥（base64 Ed25519，32 字节）')
+            .fontSize(DB_TEXT_SMALL)
+            .fontColor(COLOR_MUTED)
+          TextInput({ text: this.hubPublicKey, placeholder: 'base64 公钥' })
+            .height(44)
+            .backgroundColor(COLOR_SURFACE_CONTAINER)
+            .borderRadius(DB_RADIUS_LG)
+            .onChange((value: string) => {
+              this.hubPublicKey = value;
+            })
+          Text('LAN 地址（主机或完整 ws://host:port/hub-link）')
+            .fontSize(DB_TEXT_SMALL)
+            .fontColor(COLOR_MUTED)
+          Row({ space: DB_SPACE_SM }) {
+            TextInput({ text: this.hubLanHost, placeholder: '192.168.1.10' })
+              .layoutWeight(1)
+              .height(44)
+              .backgroundColor(COLOR_SURFACE_CONTAINER)
+              .borderRadius(DB_RADIUS_LG)
+              .onChange((value: string) => {
+                this.hubLanHost = value;
+              })
+            TextInput({ text: this.hubLanPortText, placeholder: '48987' })
+              .type(InputType.Number)
+              .width(96)
+              .height(44)
+              .backgroundColor(COLOR_SURFACE_CONTAINER)
+              .borderRadius(DB_RADIUS_LG)
+              .onChange((value: string) => {
+                this.hubLanPortText = value;
+              })
+          }
+          .width('100%')
+          Text('Relay 地址（可选，如 https://chat.laizutuan.com）')
+            .fontSize(DB_TEXT_SMALL)
+            .fontColor(COLOR_MUTED)
+          TextInput({ text: this.hubRelayUrl, placeholder: 'wss://host/api/hub/relay' })
+            .height(44)
+            .backgroundColor(COLOR_SURFACE_CONTAINER)
+            .borderRadius(DB_RADIUS_LG)
+            .onChange((value: string) => {
+              this.hubRelayUrl = value;
+            })
+          Text('Relay 凭据（可选；留空复用账号/终端凭据）')
+            .fontSize(DB_TEXT_SMALL)
+            .fontColor(COLOR_MUTED)
+          TextInput({ text: this.hubRelayToken, placeholder: 'Bearer token' })
+            .type(InputType.Password)
+            .height(44)
+            .backgroundColor(COLOR_SURFACE_CONTAINER)
+            .borderRadius(DB_RADIUS_LG)
+            .onChange((value: string) => {
+              this.hubRelayToken = value;
+            })
+          Text('本机设备 ID：' + this.hubDeviceId)
+            .fontSize(DB_TEXT_SMALL)
+            .fontColor(COLOR_MUTED)
+            .copyOption(CopyOptions.LocalDevice)
+          Text('本机配对公钥：' + this.hubLocalPublicKey)
+            .fontSize(DB_TEXT_SMALL)
+            .fontColor(COLOR_MUTED)
+            .copyOption(CopyOptions.LocalDevice)
+          Text('本机 Key ID：' + this.hubLocalKeyId)
+            .fontSize(DB_TEXT_SMALL)
+            .fontColor(COLOR_MUTED)
+            .copyOption(CopyOptions.LocalDevice)
+          Button('保存并连接')
+            .width('100%')
+            .height(44)
+            .backgroundColor(COLOR_PRIMARY)
+            .fontColor(DB_COLOR_ON_PRIMARY)
+            .borderRadius(DB_RADIUS_LG)
+            .onClick(() => {
+              this.saveHubConfig().catch((err: Error) => {
+                this.errorText = err.message;
+              });
+            })
+          Button('断开主终端')
+            .width('100%')
+            .height(40)
+            .backgroundColor(DB_COLOR_SURFACE_HIGH)
+            .fontColor(COLOR_TEXT)
+            .borderRadius(DB_RADIUS_LG)
+            .onClick(() => {
+              this.hubClient.stop();
+              this.hubConnected = false;
+              this.hubStatusText = '未连接主终端';
+            })
+          Text(this.hubStatusText)
+            .fontSize(DB_TEXT_SMALL)
+            .fontColor(this.hubConnected ? COLOR_OK : COLOR_MUTED)
+        }
+        .width('100%')
+        .padding(DB_SPACE_LG)
+        .alignItems(HorizontalAlign.Start)
+        .backgroundColor(COLOR_CARD)
+        .borderRadius(DB_RADIUS_CARD)
+        .border({ width: 1, color: DB_COLOR_OUTLINE })
 
         Column({ space: DB_SPACE_SM }) {
           Text('账号')

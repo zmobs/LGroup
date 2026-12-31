@@ -17,7 +17,7 @@ export class DbSocket {
   onClose: (reason: string) => void = () => {};
   onError: (message: string) => void = () => {};
 
-  connect(url: string): void {
+  connect(url: string, headers?: Record<string, string>): void {
     this.close();
     const socket = webSocket.createWebSocket();
     this.ws = socket;
@@ -63,6 +63,16 @@ export class DbSocket {
       }
       this.onError(err.message);
     });
+    if (headers !== undefined) {
+      const options: webSocket.WebSocketRequestOptions = { header: headers };
+      socket.connect(url, options).catch((err: BusinessError) => {
+        if (!isCurrent()) {
+          return;
+        }
+        this.onError(err.message);
+      });
+      return;
+    }
     socket.connect(url).catch((err: BusinessError) => {
       if (!isCurrent()) {
         return;

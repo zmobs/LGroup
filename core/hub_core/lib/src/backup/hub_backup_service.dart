@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as crypto;
 import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as p;
 
 import '../daemon/hub_logger.dart';
 import '../storage/hub_database.dart';
@@ -165,9 +166,17 @@ class HubBackupClient {
     return HubBackupAck.fromJson(_decodeJsonObject(response.bodyBytes));
   }
 
-  Future<HubBackupPullResult> pull({required String hubId}) async {
+  Future<HubBackupPullResult> pull({
+    required String hubId,
+    String? token,
+  }) async {
+    final headers = Map<String, String>.of(_headers);
+    final trimmedToken = token?.trim() ?? '';
+    if (trimmedToken.isNotEmpty) {
+      headers['authorization'] = 'Bearer $trimmedToken';
+    }
     final request = http.Request('POST', _endpoint('pull'))
-      ..headers.addAll(_headers)
+      ..headers.addAll(headers)
       ..headers['content-type'] = 'application/json; charset=utf-8'
       ..body = jsonEncode(<String, dynamic>{'hubId': hubId});
     final response = await _send(request);
@@ -232,6 +241,26 @@ class HubBackupClient {
     }
     return Map<String, dynamic>.from(decoded);
   }
+}
+
+final RegExp _entityPattern = RegExp(r'^[A-Za-z_][A-Za-z0-9_]{0,63}$');
+
+class _DecodedRestoreItem {
+  _DecodedRestoreItem({
+    required this.entity,
+    required this.id,
+    required this.op,
+    required this.rev,
+    required this.order,
+    required this.row,
+  });
+
+  final String entity;
+  final String id;
+  final String op;
+  final int rev;
+  final int order;
+  final Map<String, dynamic>? row;
 }
 
 class _ScannedRow {
@@ -793,6 +822,448 @@ class HubBackupService {
       'offset': _stateInt('offset'),
       if (exported != null) 'exportPath': exported,
     };
+  }
+
+  /// 用户发起的恢复写回（默认不自动执行）。
+  ///
+  /// 解密全部密文块并校验版本/完整性/冲突后再在单个事务内写回 `hub.db`；
+  /// 冲突策略固定为按 `entity + entity_id + rev` 单调：更高 rev 应用，
+  /// 同 rev 幂等跳过，低 rev 作为过期条目跳过并汇报。`dry-run` 只校验并返回
+  /// 报告，不写目标库（也不更新冲突状态）。失败时事务整体回滚，不破坏现有数据。
+  Future<Map<String, dynamic>> restore({
+    String source = 'outbox',
+    bool dryRun = false,
+    String? targetPath,
+    String? hubId,
+    String? token,
+    String conflictPolicy = 'monotonic_rev',
+  }) async {
+    if (conflictPolicy != 'monotonic_rev') {
+      throw HubBackupException(
+        'invalid_args',
+        '冲突策略仅支持 monotonic_rev：$conflictPolicy',
+      );
+    }
+    final overrideHubId = hubId?.trim() ?? '';
+    final effectiveHubId = overrideHubId.isEmpty ? this.hubId : overrideHubId;
+    final items = await _collectRestoreItems(source, effectiveHubId, token);
+    final decoded = await _decodeRestoreItems(items);
+
+    HubDatabase? ownedTarget;
+    Directory? tempDir;
+    final HubDatabase target;
+    final String targetLabel;
+    final trimmedTarget = targetPath?.trim() ?? '';
+    if (trimmedTarget.isEmpty) {
+      target = db;
+      targetLabel = db.path;
+    } else {
+      final file = File(trimmedTarget);
+      if (dryRun && !await file.exists()) {
+        tempDir = await Directory.systemTemp.createTemp('hub_backup_restore_');
+        ownedTarget = HubDatabase.open(File(p.join(tempDir.path, 'hub.db')));
+        target = ownedTarget;
+      } else {
+        ownedTarget = HubDatabase.open(file);
+        target = ownedTarget;
+      }
+      targetLabel = file.path;
+    }
+
+    try {
+      final applied = _readRestoreApplied(target);
+      final working = Map<String, int>.of(applied);
+      var upsertsApplied = 0;
+      var deletesApplied = 0;
+      var planned = 0;
+      var idempotent = 0;
+      var stale = 0;
+      final skippedItems = <Map<String, dynamic>>[];
+      final tables = <String>{};
+      final toApply = <_DecodedRestoreItem>[];
+
+      for (final item in decoded) {
+        _validateRestoreItem(target, item);
+        final key = '${item.entity}|${item.id}';
+        final current = working[key];
+        if (current != null && item.rev == current) {
+          idempotent++;
+          skippedItems.add(<String, dynamic>{
+            'entity': item.entity,
+            'id': item.id,
+            'rev': item.rev,
+            'op': item.op,
+            'reason': 'idempotent',
+          });
+          continue;
+        }
+        if (current != null && item.rev < current) {
+          stale++;
+          skippedItems.add(<String, dynamic>{
+            'entity': item.entity,
+            'id': item.id,
+            'rev': item.rev,
+            'op': item.op,
+            'reason': 'stale',
+            'currentRev': current,
+          });
+          continue;
+        }
+        planned++;
+        tables.add(item.entity);
+        toApply.add(item);
+        working[key] = item.rev;
+        if (item.op == 'delete') {
+          deletesApplied++;
+        } else {
+          upsertsApplied++;
+        }
+      }
+
+      if (!dryRun && toApply.isNotEmpty) {
+        try {
+          target.transaction(() {
+            for (final item in toApply) {
+              _applyRestoreItem(target, item);
+            }
+            _writeRestoreApplied(target, working);
+          });
+        } on HubBackupException {
+          rethrow;
+        } on Object catch (error) {
+          throw HubBackupException('restore_failed', '恢复写回失败（已回滚）：$error');
+        }
+      }
+
+      final sortedTables = tables.toList()..sort();
+      final result = <String, dynamic>{
+        'ok': true,
+        'source': source,
+        'hubId': effectiveHubId,
+        'dryRun': dryRun,
+        'target': targetLabel,
+        'conflictPolicy': conflictPolicy,
+        'keyId': keyId,
+        'items': decoded.length,
+        'upserts': decoded.where((item) => item.op == 'upsert').length,
+        'deletes': decoded.where((item) => item.op == 'delete').length,
+        'applied': dryRun ? 0 : planned,
+        'wouldApply': planned,
+        'upserted': dryRun ? 0 : upsertsApplied,
+        'deleted': dryRun ? 0 : deletesApplied,
+        'idempotent': idempotent,
+        'stale': stale,
+        'skipped': idempotent + stale,
+        'skippedItems': skippedItems,
+        'tables': sortedTables,
+      };
+      logger?.info(
+        'HubBackup',
+        '恢复${dryRun ? '预检' : '写回'}完成 source=$source items=${decoded.length} '
+            'applied=$planned idempotent=$idempotent stale=$stale '
+            'target=$targetLabel',
+      );
+      return result;
+    } finally {
+      if (ownedTarget != null && !ownedTarget.isClosed) {
+        ownedTarget.close();
+      }
+      if (tempDir != null && tempDir.existsSync()) {
+        tempDir.deleteSync(recursive: true);
+      }
+    }
+  }
+
+  Future<List<HubBackupItem>> _collectRestoreItems(
+    String source,
+    String effectiveHubId,
+    String? token,
+  ) async {
+    if (source == 'cloud') {
+      final cloud = client;
+      if (cloud == null) {
+        throw const HubBackupException(
+          'backup_cloud_disabled',
+          '未配置云端备份端点（--backup-url）',
+        );
+      }
+      final pulled = await cloud.pull(hubId: effectiveHubId, token: token);
+      return pulled.items;
+    }
+    if (source != 'outbox') {
+      throw HubBackupException(
+        'invalid_args',
+        'source 只能是 outbox 或 cloud：$source',
+      );
+    }
+    final rows = db.raw.select(
+      'SELECT entity, entity_id, op, rev, payload_json '
+      'FROM backup_outbox ORDER BY id',
+    );
+    final items = <HubBackupItem>[];
+    for (final row in rows) {
+      final Object? decoded;
+      try {
+        decoded = jsonDecode(row['payload_json'] as String);
+      } on FormatException {
+        throw const HubBackupException('verify_failed', '出站备份行载荷不是合法 JSON');
+      }
+      if (decoded is! Map) {
+        throw const HubBackupException('verify_failed', '出站备份行载荷不是对象');
+      }
+      final payload = Map<String, dynamic>.from(decoded);
+      final version = payload['v'];
+      if (version != null && version != 1) {
+        throw HubBackupException('unsupported_version', '备份载荷版本不支持：$version');
+      }
+      final alg = payload['alg'];
+      if (alg != null && '${alg}'.trim() != 'aes-256-gcm') {
+        throw HubBackupException('unsupported_version', '备份加密算法不支持：$alg');
+      }
+      final ciphertext = _text(payload['ciphertext']);
+      if (ciphertext.isEmpty) {
+        throw const HubBackupException('verify_failed', '出站备份行缺少密文');
+      }
+      items.add(
+        HubBackupItem(
+          entity: row['entity'] as String,
+          id: row['entity_id'] as String,
+          op: row['op'] as String,
+          rev: row['rev'] as int,
+          ciphertext: ciphertext,
+        ),
+      );
+    }
+    return items;
+  }
+
+  Future<List<_DecodedRestoreItem>> _decodeRestoreItems(
+    List<HubBackupItem> items,
+  ) async {
+    final decoded = <_DecodedRestoreItem>[];
+    for (var index = 0; index < items.length; index++) {
+      final item = items[index];
+      if (item.rev < 0) {
+        throw HubBackupException(
+          'verify_failed',
+          '${item.entity}/${item.id} 的 rev 非法：${item.rev}',
+        );
+      }
+      if (!_entityPattern.hasMatch(item.entity)) {
+        throw HubBackupException(
+          'verify_failed',
+          '备份条目 entity 非法：${item.entity}',
+        );
+      }
+      if (int.tryParse(item.id) == null) {
+        throw HubBackupException(
+          'verify_failed',
+          '备份条目 id 必须是整数 rowid：${item.id}',
+        );
+      }
+      final List<int> cipherBytes;
+      try {
+        cipherBytes = base64Decode(item.ciphertext);
+      } on Object catch (error) {
+        throw HubBackupException(
+          'verify_failed',
+          '${item.entity}/${item.id} 密文不是合法 base64：$error',
+        );
+      }
+      final plaintext = await HubBackupCrypto.decryptItem(
+        ciphertext: cipherBytes,
+        key: key,
+        aad: HubBackupCrypto.aadFor(
+          entity: item.entity,
+          entityId: item.id,
+          op: item.op,
+          rev: item.rev,
+        ),
+      );
+      Map<String, dynamic>? row;
+      if (item.op == 'upsert') {
+        final Object? parsed;
+        try {
+          parsed = jsonDecode(utf8.decode(plaintext));
+        } on Object catch (error) {
+          throw HubBackupException(
+            'verify_failed',
+            '${item.entity}/${item.id} 解密后不是合法行 JSON：$error',
+          );
+        }
+        if (parsed is! Map) {
+          throw HubBackupException(
+            'verify_failed',
+            '${item.entity}/${item.id} 解密后不是行对象',
+          );
+        }
+        row = Map<String, dynamic>.from(parsed);
+      }
+      decoded.add(
+        _DecodedRestoreItem(
+          entity: item.entity,
+          id: item.id,
+          op: item.op,
+          rev: item.rev,
+          order: index,
+          row: row,
+        ),
+      );
+    }
+    decoded.sort((a, b) {
+      final entityCmp = a.entity.compareTo(b.entity);
+      if (entityCmp != 0) {
+        return entityCmp;
+      }
+      final idCmp = a.id.compareTo(b.id);
+      if (idCmp != 0) {
+        return idCmp;
+      }
+      final revCmp = a.rev.compareTo(b.rev);
+      if (revCmp != 0) {
+        return revCmp;
+      }
+      return a.order.compareTo(b.order);
+    });
+    return decoded;
+  }
+
+  void _validateRestoreItem(HubDatabase target, _DecodedRestoreItem item) {
+    if (item.entity.startsWith('sqlite_') ||
+        _excludedTables.contains(item.entity)) {
+      throw HubBackupException('restore_failed', '不允许恢复内部表：${item.entity}');
+    }
+    final tableRows = target.raw.select(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+      <Object?>[item.entity],
+    );
+    if (tableRows.isEmpty) {
+      throw HubBackupException('restore_failed', '目标库缺少表：${item.entity}');
+    }
+    if (item.op == 'delete') {
+      return;
+    }
+    final row = item.row;
+    if (row == null || row.isEmpty) {
+      throw HubBackupException(
+        'restore_failed',
+        '${item.entity}/${item.id} 缺少行数据',
+      );
+    }
+    final columns = <String>{};
+    for (final column in target.raw.select(
+      'PRAGMA table_info("${item.entity.replaceAll('"', '""')}")',
+    )) {
+      final name = '${column['name'] ?? ''}';
+      if (name.isNotEmpty) {
+        columns.add(name);
+      }
+    }
+    for (final key in row.keys) {
+      if (key == '__hub_rowid' || !columns.contains(key)) {
+        throw HubBackupException(
+          'restore_failed',
+          '${item.entity}/${item.id} 含未知列：$key',
+        );
+      }
+    }
+  }
+
+  void _applyRestoreItem(HubDatabase target, _DecodedRestoreItem item) {
+    final table = '"${item.entity.replaceAll('"', '""')}"';
+    final rowId = int.parse(item.id);
+    if (item.op == 'delete') {
+      target.raw.execute('DELETE FROM $table WHERE rowid = ?', <Object?>[
+        rowId,
+      ]);
+      return;
+    }
+    final row = item.row!;
+    final columns = row.keys.toList()..sort();
+    final values = <Object?>[
+      for (final column in columns) _decodeRestoreValue(row[column]),
+    ];
+    final existing = target.raw.select(
+      'SELECT 1 FROM $table WHERE rowid = ?',
+      <Object?>[rowId],
+    );
+    if (existing.isNotEmpty) {
+      final assignments = columns
+          .map((column) => '"${column.replaceAll('"', '""')}" = ?')
+          .join(', ');
+      target.raw.execute(
+        'UPDATE $table SET $assignments WHERE rowid = ?',
+        <Object?>[...values, rowId],
+      );
+    } else {
+      final columnSql = columns
+          .map((column) => '"${column.replaceAll('"', '""')}"')
+          .join(', ');
+      final placeholders = List<String>.filled(columns.length, '?').join(', ');
+      target.raw.execute(
+        'INSERT INTO $table (rowid, $columnSql) VALUES (?, $placeholders)',
+        <Object?>[rowId, ...values],
+      );
+    }
+  }
+
+  Object? _decodeRestoreValue(Object? value) {
+    if (value is Map) {
+      if (value.length == 1 && value.containsKey('\$blob')) {
+        final raw = '${value['\$blob'] ?? ''}'.trim();
+        try {
+          return Uint8List.fromList(base64Decode(raw));
+        } on Object catch (error) {
+          throw HubBackupException('restore_failed', '备份 blob 字段非法：$error');
+        }
+      }
+      return jsonEncode(Map<String, dynamic>.from(value));
+    }
+    if (value is List) {
+      return jsonEncode(value);
+    }
+    return value;
+  }
+
+  Map<String, int> _readRestoreApplied(HubDatabase target) {
+    final rows = target.raw.select(
+      'SELECT value FROM backup_state WHERE key = ?',
+      <Object?>['restore.applied'],
+    );
+    if (rows.isEmpty) {
+      return <String, int>{};
+    }
+    final raw = '${rows.first['value'] ?? ''}'.trim();
+    if (raw.isEmpty) {
+      return <String, int>{};
+    }
+    final Object? decoded;
+    try {
+      decoded = jsonDecode(raw);
+    } on FormatException {
+      throw const HubBackupException('restore_failed', '恢复冲突状态损坏（不是合法 JSON）');
+    }
+    if (decoded is! Map) {
+      throw const HubBackupException('restore_failed', '恢复冲突状态损坏（不是对象）');
+    }
+    final out = <String, int>{};
+    for (final entry in decoded.entries) {
+      final key = entry.key;
+      final value = entry.value;
+      if (key is! String || value is! int) {
+        throw const HubBackupException('restore_failed', '恢复冲突状态字段非法');
+      }
+      out[key] = value;
+    }
+    return out;
+  }
+
+  void _writeRestoreApplied(HubDatabase target, Map<String, int> applied) {
+    target.raw.execute(
+      'INSERT INTO backup_state (key, value) VALUES (?, ?) '
+      'ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+      <Object?>['restore.applied', jsonEncode(applied)],
+    );
   }
 
   /// 当前 pending 出站行数（只读，不产生副作用）。

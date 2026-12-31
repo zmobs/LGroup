@@ -93,6 +93,8 @@ class HubDaemon {
     this.backupHeaders = const <String, dynamic>{},
     this.backupInterval = const Duration(minutes: 5),
     this.backupBatchSize = 100,
+    this.backupKeyProtection = HubBackupKeyProtection.file,
+    this.backupKeyPassphrase,
     this.pairingEndpoint,
     this.pairingHeaders = const <String, dynamic>{},
     this.pairingHubName = '',
@@ -140,6 +142,10 @@ class HubDaemon {
   final Map<String, dynamic> backupHeaders;
   final Duration backupInterval;
   final int backupBatchSize;
+
+  /// 备份密钥保护方式（默认兼容旧版明文 0600 文件；可选 dpapi / passphrase）。
+  final HubBackupKeyProtection backupKeyProtection;
+  final String? backupKeyPassphrase;
 
   /// 一次性配对码会合端点（lg-server 基址；为 null 时配对码命令不可用）。
   final Uri? pairingEndpoint;
@@ -746,8 +752,11 @@ class HubDaemon {
         );
       }
       if (enableBackup) {
-        final backupKey = await HubBackupKeyStore(paths.backupKeyFile)
-            .loadOrCreate();
+        final backupKey = await HubBackupKeyStore(
+          paths.backupKeyFile,
+          protection: backupKeyProtection,
+          passphrase: backupKeyPassphrase,
+        ).loadOrCreate();
         if (backupEndpoint != null) {
           backupClient = HubBackupClient(
             baseUri: backupEndpoint!,
@@ -1316,6 +1325,8 @@ class HubDaemon {
         asyncHandler = () => _cmdBackupPush();
       case 'hub.backup.verify':
         asyncHandler = () => _cmdBackupVerify(invoke.args);
+      case 'hub.backup.restore':
+        asyncHandler = () => _cmdBackupRestore(invoke.args);
     }
     if (asyncHandler != null) {
       return _runDeduped(invoke, asyncHandler);
@@ -1420,6 +1431,10 @@ class HubDaemon {
           'expired' => 410,
           'not_found' => 404,
           'verify_failed' => 422,
+          'restore_failed' => 422,
+          'unsupported_version' => 422,
+          'bad_key' => 422,
+          'key_protection_unavailable' => 501,
           _ => 502,
         },
       );
@@ -1465,6 +1480,10 @@ class HubDaemon {
           'expired' => 410,
           'not_found' => 404,
           'verify_failed' => 422,
+          'restore_failed' => 422,
+          'unsupported_version' => 422,
+          'bad_key' => 422,
+          'key_protection_unavailable' => 501,
           _ => 502,
         },
       );
@@ -1521,6 +1540,26 @@ class HubDaemon {
     return service.verify(
       source: source.isEmpty ? 'outbox' : source,
       exportPath: exportPath.isEmpty ? null : exportPath,
+    );
+  }
+
+  Future<Map<String, dynamic>> _cmdBackupRestore(
+    Map<String, dynamic> args,
+  ) async {
+    final service = _requireBackupService();
+    final source = _str(args, 'source');
+    final targetPath = _str(args, 'targetPath');
+    final hubId = _str(args, 'hubId');
+    final token = _str(args, 'token');
+    final conflictPolicy = _str(args, 'conflictPolicy');
+    final dryRun = args.containsKey('dryRun') ? _bool(args, 'dryRun') : false;
+    return service.restore(
+      source: source.isEmpty ? 'outbox' : source,
+      dryRun: dryRun,
+      targetPath: targetPath.isEmpty ? null : targetPath,
+      hubId: hubId.isEmpty ? null : hubId,
+      token: token.isEmpty ? null : token,
+      conflictPolicy: conflictPolicy.isEmpty ? 'monotonic_rev' : conflictPolicy,
     );
   }
 

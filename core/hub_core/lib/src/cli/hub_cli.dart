@@ -4,6 +4,7 @@ import 'dart:io';
 
 import '../attachment/hub_blob_staging.dart'
     show kHubBlobStagingDefaultThresholdBytes;
+import '../backup/hub_backup_crypto.dart';
 import '../daemon/control_client.dart';
 import '../daemon/control_endpoint.dart';
 import '../daemon/hub_daemon.dart';
@@ -22,10 +23,14 @@ LGroup Hub daemon $kHubCoreVersion
                    [--blob-stage-threshold BYTES]
                    [--backup-enabled] [--backup-url URL] [--backup-token TOKEN]
                    [--backup-interval SECONDS]
+                   [--backup-key-protection file|dpapi|passphrase]
+                   [--backup-key-passphrase PASSPHRASE]
                    [--pair-api-url URL] [--pair-api-token TOKEN] [--hub-name NAME]
   lgroup-hub status [--data-dir DIR]
-  lgroup-hub backup <status|run|push|verify> [--data-dir DIR]
+  lgroup-hub backup <status|run|push|verify|restore> [--data-dir DIR]
                    [--source outbox|cloud] [--export FILE]
+  lgroup-hub backup restore [--source outbox|cloud] [--hub-id ID] [--token TOKEN]
+                   [--target FILE] [--dry-run] [--data-dir DIR]
   lgroup-hub pair <code|status|cancel> [--data-dir DIR] [--hub-name NAME] [--code CODE]
   lgroup-hub invoke <command> [--data-dir DIR] [--args JSON] [--principal ID] [--req-id ID]
   lgroup-hub shutdown [--data-dir DIR]
@@ -47,6 +52,14 @@ LGroup Hub daemon $kHubCoreVersion
   --backup-url URL            云端备份暂存端点（如 https://host；未配置时密文块只留本机 outbox）
   --backup-token TOKEN        备份端点鉴权令牌（作为 Authorization: Bearer 头发送）
   --backup-interval SECONDS   备份周期（默认 300 秒）
+  --backup-key-protection file|dpapi|passphrase
+                              备份密钥保护方式（默认 file 兼容旧明文 0600；dpapi 仅 Windows）
+  --backup-key-passphrase PASSPHRASE
+                              口令保护的备份密钥口令（保护方式为 passphrase 时必填）
+  --hub-id ID                 backup restore 从云端拉取时覆盖 hubId（默认当前 Hub）
+  --token TOKEN               backup restore 从云端拉取时覆盖 Authorization Bearer 令牌
+  --target FILE               backup restore 写入指定 hub.db 路径（默认当前活动库）
+  --dry-run                   backup restore 只校验并输出报告，不写回目标库
   --pair-api-url URL          一次性配对码会合端点（lg-server 基址，如 https://host）
   --pair-api-token TOKEN      配对会合端点鉴权令牌（作为 Authorization: Bearer 头发送）
   --hub-name NAME             生成配对码时上报的 Hub 显示名（可选）
@@ -168,6 +181,24 @@ Future<int> _serve(
     err.writeln('错误：--backup-interval 必须是正整数');
     return 64;
   }
+  final backupKeyProtection = switch ((parsed.backupKeyProtection ?? 'file')
+      .trim()) {
+    'file' => HubBackupKeyProtection.file,
+    'dpapi' => HubBackupKeyProtection.dpapi,
+    'passphrase' => HubBackupKeyProtection.passphrase,
+    _ => null,
+  };
+  if (backupKeyProtection == null) {
+    err.writeln('错误：--backup-key-protection 只能是 file / dpapi / passphrase');
+    return 64;
+  }
+  if (backupKeyProtection == HubBackupKeyProtection.passphrase &&
+      (parsed.backupKeyPassphrase ?? '').isEmpty) {
+    err.writeln(
+      '错误：--backup-key-protection passphrase 需要 --backup-key-passphrase',
+    );
+    return 64;
+  }
   final daemon = HubDaemon(
     paths: paths,
     enableLanDiscovery: true,
@@ -197,6 +228,8 @@ Future<int> _serve(
             'authorization': 'Bearer ${parsed.backupToken!.trim()}',
           },
     backupInterval: Duration(seconds: backupIntervalSeconds),
+    backupKeyProtection: backupKeyProtection,
+    backupKeyPassphrase: parsed.backupKeyPassphrase,
     pairingEndpoint: pairingEndpoint,
     pairingHeaders: (parsed.pairApiToken?.trim() ?? '').isEmpty
         ? const <String, dynamic>{}
@@ -272,7 +305,7 @@ Future<int> _backup(
   StringSink err,
 ) async {
   if (parsed.positional.length < 2) {
-    err.writeln('错误：backup 需要 status / run / push / verify 子命令');
+    err.writeln('错误：backup 需要 status / run / push / verify / restore 子命令');
     return 64;
   }
   final action = parsed.positional[1];
@@ -295,6 +328,19 @@ Future<int> _backup(
           'source': parsed.backupSource!.trim(),
         if ((parsed.backupExportPath ?? '').trim().isNotEmpty)
           'exportPath': parsed.backupExportPath!.trim(),
+      };
+    case 'restore':
+      command = 'hub.backup.restore';
+      args = <String, dynamic>{
+        if ((parsed.backupSource ?? '').trim().isNotEmpty)
+          'source': parsed.backupSource!.trim(),
+        if ((parsed.backupHubId ?? '').trim().isNotEmpty)
+          'hubId': parsed.backupHubId!.trim(),
+        if ((parsed.backupRestoreToken ?? '').trim().isNotEmpty)
+          'token': parsed.backupRestoreToken!.trim(),
+        if ((parsed.backupTargetPath ?? '').trim().isNotEmpty)
+          'targetPath': parsed.backupTargetPath!.trim(),
+        if (parsed.backupDryRun) 'dryRun': true,
       };
     default:
       err.writeln('错误：未知 backup 子命令 $action');
@@ -461,8 +507,14 @@ class _ParsedArgs {
     this.backupUrl,
     this.backupToken,
     this.backupIntervalSeconds,
+    this.backupKeyProtection,
+    this.backupKeyPassphrase,
     this.backupSource,
     this.backupExportPath,
+    this.backupHubId,
+    this.backupRestoreToken,
+    this.backupTargetPath,
+    this.backupDryRun = false,
     this.pairApiUrl,
     this.pairApiToken,
     this.hubName,
@@ -488,8 +540,14 @@ class _ParsedArgs {
   final String? backupUrl;
   final String? backupToken;
   final int? backupIntervalSeconds;
+  final String? backupKeyProtection;
+  final String? backupKeyPassphrase;
   final String? backupSource;
   final String? backupExportPath;
+  final String? backupHubId;
+  final String? backupRestoreToken;
+  final String? backupTargetPath;
+  final bool backupDryRun;
   final String? pairApiUrl;
   final String? pairApiToken;
   final String? hubName;
@@ -515,8 +573,14 @@ class _ParsedArgs {
     String? backupUrl;
     String? backupToken;
     int? backupIntervalSeconds;
+    String? backupKeyProtection;
+    String? backupKeyPassphrase;
     String? backupSource;
     String? backupExportPath;
+    String? backupHubId;
+    String? backupRestoreToken;
+    String? backupTargetPath;
+    var backupDryRun = false;
     String? pairApiUrl;
     String? pairApiToken;
     String? hubName;
@@ -542,6 +606,10 @@ class _ParsedArgs {
       }
       if (arg == '--backup-enabled') {
         backupEnabled = true;
+        continue;
+      }
+      if (arg == '--dry-run') {
+        backupDryRun = true;
         continue;
       }
       String? inlineValue(String option) {
@@ -701,6 +769,48 @@ class _ParsedArgs {
         }
         continue;
       }
+      final keyProtectionInline = inlineValue('--backup-key-protection');
+      if (arg == '--backup-key-protection' || keyProtectionInline != null) {
+        backupKeyProtection =
+            keyProtectionInline ?? takeValue(i, '--backup-key-protection');
+        if (keyProtectionInline == null) {
+          i++;
+        }
+        continue;
+      }
+      final keyPassphraseInline = inlineValue('--backup-key-passphrase');
+      if (arg == '--backup-key-passphrase' || keyPassphraseInline != null) {
+        backupKeyPassphrase =
+            keyPassphraseInline ?? takeValue(i, '--backup-key-passphrase');
+        if (keyPassphraseInline == null) {
+          i++;
+        }
+        continue;
+      }
+      final hubIdInline = inlineValue('--hub-id');
+      if (arg == '--hub-id' || hubIdInline != null) {
+        backupHubId = hubIdInline ?? takeValue(i, '--hub-id');
+        if (hubIdInline == null) {
+          i++;
+        }
+        continue;
+      }
+      final tokenInline = inlineValue('--token');
+      if (arg == '--token' || tokenInline != null) {
+        backupRestoreToken = tokenInline ?? takeValue(i, '--token');
+        if (tokenInline == null) {
+          i++;
+        }
+        continue;
+      }
+      final targetInline = inlineValue('--target');
+      if (arg == '--target' || targetInline != null) {
+        backupTargetPath = targetInline ?? takeValue(i, '--target');
+        if (targetInline == null) {
+          i++;
+        }
+        continue;
+      }
       final pairApiUrlInline = inlineValue('--pair-api-url');
       if (arg == '--pair-api-url' || pairApiUrlInline != null) {
         pairApiUrl = pairApiUrlInline ?? takeValue(i, '--pair-api-url');
@@ -758,8 +868,14 @@ class _ParsedArgs {
       backupUrl: backupUrl,
       backupToken: backupToken,
       backupIntervalSeconds: backupIntervalSeconds,
+      backupKeyProtection: backupKeyProtection,
+      backupKeyPassphrase: backupKeyPassphrase,
       backupSource: backupSource,
       backupExportPath: backupExportPath,
+      backupHubId: backupHubId,
+      backupRestoreToken: backupRestoreToken,
+      backupTargetPath: backupTargetPath,
+      backupDryRun: backupDryRun,
       pairApiUrl: pairApiUrl,
       pairApiToken: pairApiToken,
       hubName: hubName,
