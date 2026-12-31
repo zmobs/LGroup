@@ -34,6 +34,18 @@ if errorlevel 1 goto :error
 powershell -NoProfile -ExecutionPolicy Bypass -File "%PROJECT_ROOT%\scripts\generate_build_info.ps1"
 if errorlevel 1 goto :error
 
+rem The desktop app auto-launches lgroup-hub and speaks the same control endpoint
+rem protocol, so a stale hub binary makes it show "hub not running" (404 on
+rem /v1/events). Stop any running hub (it locks dist\hub\bin\lgroup-hub.exe) and
+rem rebuild it from the same source as the app, then bundle it with the package.
+taskkill /F /IM lgroup-hub.exe >nul 2>nul
+powershell -NoProfile -ExecutionPolicy Bypass -File "%PROJECT_ROOT%\scripts\build_hub_cli.ps1"
+if errorlevel 1 goto :error
+if not exist "%PROJECT_ROOT%\dist\hub\bin\lgroup-hub.exe" (
+    echo Hub build output not found: %PROJECT_ROOT%\dist\hub\bin\lgroup-hub.exe
+    goto :error
+)
+
 rem Build date is read at runtime from the executable mtime (packaging keeps
 rem timestamps). Never pass a changing --dart-define: it makes flutter's build
 rem cache unreusable and keeps growing it.
@@ -83,6 +95,9 @@ if errorlevel 1 goto :error
 robocopy "%BUILD_DIR%" "%PACKAGE_DIR%" /E /NFL /NDL /NJH /NJS /NP >nul
 if errorlevel 8 goto :error
 
+robocopy "%PROJECT_ROOT%\dist\hub" "%PACKAGE_DIR%\hub" /E /NFL /NDL /NJH /NJS /NP >nul
+if errorlevel 8 goto :error
+
 if exist "%PROJECT_ROOT%\config" (
     robocopy "%PROJECT_ROOT%\config" "%PACKAGE_DIR%\config" /E /NFL /NDL /NJH /NJS /NP >nul
     if errorlevel 8 goto :error
@@ -98,6 +113,8 @@ set "ZIP_STAGE=%TEMP%\LGroup-release-zip"
 if exist "%ZIP_STAGE%" rmdir /s /q "%ZIP_STAGE%"
 mkdir "%ZIP_STAGE%"
 robocopy "%BUILD_DIR%" "%ZIP_STAGE%\%PACKAGE_NAME%" /E /NFL /NDL /NJH /NJS /NP >nul
+if errorlevel 8 goto :error
+robocopy "%PROJECT_ROOT%\dist\hub" "%ZIP_STAGE%\%PACKAGE_NAME%\hub" /E /NFL /NDL /NJH /NJS /NP >nul
 if errorlevel 8 goto :error
 if exist "%PROJECT_ROOT%\config" (
     robocopy "%PROJECT_ROOT%\config" "%ZIP_STAGE%\%PACKAGE_NAME%\config" /E /NFL /NDL /NJH /NJS /NP >nul
