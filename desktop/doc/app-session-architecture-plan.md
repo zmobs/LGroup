@@ -141,8 +141,8 @@
 
 - [x] P0：OpenCode 1.19.5 / Qoder CN 本机 `--help` 能力盘点（见 §3.1）；WorkBuddy 待真机实测
 - [x] P1：参数全量映射——`flagArgvGroups` + `x-lgroup` 元数据 + `AppParamSchema`（`core/app_core`，worker 副本已同步）；OpenCode `model/agent/variant/title/auto`、Qoder CN `model/allowedTools/permissionMode/agent/maxOutputTokens/appendSystemPrompt`、WorkBuddy `allowedTools/skipPermissions`；服务端 `validateComplexArgValue` 补 `boolean`；`AppParamForm`/`AppParamChips`/`confirmAppParamRisks`/`showAppParamEditorDialog` 接入新建/编辑表单与指挥台，`topic.invokeArgs` 不再被清空；测试见 `core/app_core/test/app_param_meta_test.dart`、`core/app_kit/test/app_param_form_test.dart`、`desktop/test/app_invoke_specs_test.dart`（P1 未做：WorkBuddy CLI 真机实测）
-- [ ] P2
-- [ ] P3
-- [ ] P4
+- [x] P2：附件输入闭环——协议/存储/执行端下载与适配器交接已落地（`attachment_downloader.dart`、`AppInvokeSpec.attachmentArgv`、`room.ts` 派发带 `attachments`、桌面输入区暂存 chips 与 `defer` 上传）；待真机 OpenCode/Qoder 带附件端到端验证
+- [x] P3：运行事件与进度时间线——`AppRunEvent` + 适配器、worker `bot_task_status(event)` 上报、服务端 `bot_task_events` 落库/广播/恢复、客户端 `ChatProgressBody.events` 与桌面时间线已落地
+- [x] P4：提问与权限交互卡——`AppInteraction` 模型与事件解析、worker stdin 输入通道、服务端 `bot_task_interactions`/`bot_task_input` 幂等转发/超时与取消收尾、客户端 `ChatInteractionBody` 交互卡与输入区锁定、最终回复“待回复”标记已落地；CLI 运行中交互协议需按真机事件回填适配器
 - [ ] P5
 - [ ] P6
