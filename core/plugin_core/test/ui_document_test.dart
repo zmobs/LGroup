@@ -1354,4 +1354,329 @@ void main() {
       expect(result.ok, isTrue, reason: result.issues.join('\n'));
     });
   });
+
+  group('批次 3：refresh 与动作超时/去抖', () {
+    Map<String, Object?> docWithRefresh(Object? refresh) {
+      return <String, Object?>{
+        'schemaVersion': 1,
+        if (refresh != null) 'refresh': refresh,
+        'root': <String, Object?>{'type': 'column'},
+      };
+    }
+
+    test('refresh 合法解析', () {
+      final result = parsePluginUiDocument(
+        docWithRefresh(<String, Object?>{
+          'intervalSeconds': 30,
+          'action': <String, Object?>{'action': 'a.b'},
+        }),
+        allowedActions: const <String>{'a.b'},
+      );
+      expect(result.ok, isTrue, reason: result.issues.join('\n'));
+      final refresh = result.value!.refresh!;
+      expect(refresh.intervalSeconds, 30);
+      expect(refresh.action.action, 'a.b');
+    });
+
+    test('refresh intervalSeconds 越界报错', () {
+      for (final value in const <int>[0, 3601]) {
+        final result = parsePluginUiDocument(
+          docWithRefresh(<String, Object?>{
+            'intervalSeconds': value,
+            'action': <String, Object?>{'action': 'a.b'},
+          }),
+          allowedActions: const <String>{'a.b'},
+        );
+        expect(result.hasErrors, isTrue, reason: '$value');
+        expect(
+          result.errors.any(
+            (issue) => issue.path.endsWith('refresh.intervalSeconds'),
+          ),
+          isTrue,
+          reason: '$value',
+        );
+      }
+    });
+
+    test('refresh 缺少 action 或非对象报错', () {
+      final missing = parsePluginUiDocument(
+        docWithRefresh(<String, Object?>{'intervalSeconds': 30}),
+      );
+      expect(missing.hasErrors, isTrue);
+      expect(
+        missing.errors.any((issue) => issue.path.endsWith('refresh.action')),
+        isTrue,
+      );
+
+      final notObject = parsePluginUiDocument(docWithRefresh('30'));
+      expect(notObject.hasErrors, isTrue);
+      expect(
+        notObject.errors.any((issue) => issue.path.endsWith('refresh')),
+        isTrue,
+      );
+    });
+
+    test('刷新动作受 allowedActions 约束', () {
+      final result = parsePluginUiDocument(
+        docWithRefresh(<String, Object?>{
+          'intervalSeconds': 30,
+          'action': <String, Object?>{'action': 'a.b'},
+        }),
+        allowedActions: const <String>{},
+      );
+      expect(result.hasErrors, isTrue);
+    });
+
+    test('动作 timeoutMs / debounceMs 合法解析', () {
+      final result = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'button',
+          'label': '保存',
+          'onTap': <String, Object?>{
+            'action': 'a.b',
+            'timeoutMs': 1000,
+            'debounceMs': 300,
+          },
+        }),
+        allowedActions: const <String>{'a.b'},
+      );
+      expect(result.ok, isTrue, reason: result.issues.join('\n'));
+
+      final onLoad = parsePluginUiDocument(
+        _doc(
+          <String, Object?>{'type': 'column'},
+          onLoad: <String, Object?>{
+            'action': 'a.b',
+            'timeoutMs': 120000,
+            'debounceMs': 0,
+          },
+        ),
+        allowedActions: const <String>{'a.b'},
+      );
+      expect(onLoad.ok, isTrue, reason: onLoad.issues.join('\n'));
+      expect(onLoad.value!.onLoad!.timeoutMs, 120000);
+      expect(onLoad.value!.onLoad!.debounceMs, 0);
+    });
+
+    test('onTap 带 timeoutMs / debounceMs 字段校验并保留', () {
+      final result = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'column',
+          'children': <Object?>[
+            <String, Object?>{
+              'type': 'button',
+              'label': '确定',
+              'onTap': <String, Object?>{
+                'action': 'a.b',
+                'timeoutMs': 1000,
+                'debounceMs': 300,
+              },
+            },
+          ],
+        }),
+        allowedActions: const <String>{'a.b'},
+      );
+      expect(result.ok, isTrue, reason: result.issues.join('\n'));
+      final onTap = result.value!.root.children.single.props['onTap'];
+      expect(onTap, isA<Map<String, Object?>>());
+      expect((onTap as Map<String, Object?>)['timeoutMs'], 1000);
+      expect(onTap['debounceMs'], 300);
+    });
+
+    test('动作超时/去抖非法范围报错', () {
+      final timeoutCases = <int>[50, 700000];
+      for (final value in timeoutCases) {
+        final result = parsePluginUiDocument(
+          _doc(<String, Object?>{
+            'type': 'text',
+            'text': 'x',
+            'onTap': <String, Object?>{
+              'action': 'a.b',
+              'timeoutMs': value,
+            },
+          }),
+          allowedActions: const <String>{'a.b'},
+        );
+        expect(result.hasErrors, isTrue, reason: '$value');
+        expect(
+          result.errors.any((issue) => issue.path.endsWith('timeoutMs')),
+          isTrue,
+          reason: '$value',
+        );
+      }
+
+      final debounce = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'text',
+          'text': 'x',
+          'onTap': <String, Object?>{
+            'action': 'a.b',
+            'debounceMs': 6000,
+          },
+        }),
+        allowedActions: const <String>{'a.b'},
+      );
+      expect(debounce.hasErrors, isTrue);
+      expect(
+        debounce.errors.any((issue) => issue.path.endsWith('debounceMs')),
+        isTrue,
+      );
+    });
+  });
+
+  group('批次 3：无障碍、text 与 image 增强', () {
+    test('semanticsLabel 字符串与绑定通过', () {
+      final result = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'column',
+          'semanticsLabel': '列表容器',
+          'children': <Object?>[
+            <String, Object?>{
+              'type': 'text',
+              'text': 'x',
+              'semanticsLabel': <String, Object?>{'bind': 'state.label'},
+            },
+            <String, Object?>{
+              'type': 'button',
+              'label': '保存',
+              'onTap': <String, Object?>{'action': 'a.b'},
+              'semanticsLabel': '保存按钮',
+            },
+          ],
+        }),
+        allowedActions: const <String>{'a.b'},
+      );
+      expect(result.ok, isTrue, reason: result.issues.join('\n'));
+    });
+
+    test('semanticsLabel 过长或类型非法报错', () {
+      final tooLong = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'text',
+          'text': 'x',
+          'semanticsLabel': 'a' * 101,
+        }),
+      );
+      expect(tooLong.hasErrors, isTrue);
+      expect(
+        tooLong.errors.any((issue) => issue.path.endsWith('semanticsLabel')),
+        isTrue,
+      );
+
+      final badType = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'text',
+          'text': 'x',
+          'semanticsLabel': 42,
+        }),
+      );
+      expect(badType.hasErrors, isTrue);
+      expect(
+        badType.errors.any((issue) => issue.path.endsWith('semanticsLabel')),
+        isTrue,
+      );
+    });
+
+    test('text selectable 与 overflow 合法通过、非法 overflow 报错', () {
+      final ok = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'column',
+          'children': <Object?>[
+            <String, Object?>{
+              'type': 'text',
+              'text': 'a',
+              'selectable': true,
+              'overflow': 'ellipsis',
+            },
+            <String, Object?>{
+              'type': 'text',
+              'text': 'b',
+              'selectable': <String, Object?>{'bind': 'state.selectable'},
+              'overflow': <String, Object?>{'bind': 'state.overflow'},
+            },
+          ],
+        }),
+      );
+      expect(ok.ok, isTrue, reason: ok.issues.join('\n'));
+      expect(ok.value!.root.children.first.props['selectable'], isTrue);
+      expect(ok.value!.root.children.first.props['overflow'], 'ellipsis');
+
+      final bad = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'text',
+          'text': 'x',
+          'overflow': 'scroll',
+        }),
+      );
+      expect(bad.hasErrors, isTrue);
+      expect(
+        bad.errors.any((issue) => issue.path.endsWith('overflow')),
+        isTrue,
+      );
+    });
+
+    test('image placeholder/errorText/aspectRatio/radius 合法通过', () {
+      final result = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'image',
+          'src': 'icon.png',
+          'placeholder': '加载中',
+          'errorText': <String, Object?>{'bind': 'state.errText'},
+          'aspectRatio': 1.5,
+          'radius': 'md',
+        }),
+      );
+      expect(result.ok, isTrue, reason: result.issues.join('\n'));
+
+      final boundRatio = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'image',
+          'src': 'icon.png',
+          'aspectRatio': <String, Object?>{'bind': 'state.ratio'},
+          'radius': 'none',
+        }),
+      );
+      expect(boundRatio.ok, isTrue, reason: boundRatio.issues.join('\n'));
+    });
+
+    test('image aspectRatio 越界与 radius 非法值报错', () {
+      for (final value in const <num>[0, 11]) {
+        final result = parsePluginUiDocument(
+          _doc(<String, Object?>{
+            'type': 'image',
+            'src': 'icon.png',
+            'aspectRatio': value,
+          }),
+        );
+        expect(result.hasErrors, isTrue, reason: '$value');
+        expect(
+          result.errors.any((issue) => issue.path.endsWith('aspectRatio')),
+          isTrue,
+          reason: '$value',
+        );
+      }
+
+      final badRadius = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'image',
+          'src': 'icon.png',
+          'radius': 'xl',
+        }),
+      );
+      expect(badRadius.hasErrors, isTrue);
+      expect(
+        badRadius.errors.any((issue) => issue.path.endsWith('radius')),
+        isTrue,
+      );
+
+      final badPlaceholder = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'image',
+          'src': 'icon.png',
+          'placeholder': 'a' * 81,
+        }),
+      );
+      expect(badPlaceholder.hasErrors, isTrue);
+    });
+  });
 }

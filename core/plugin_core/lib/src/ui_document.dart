@@ -11,14 +11,36 @@ final class PluginUiActionRef {
   const PluginUiActionRef({
     required this.action,
     this.params = const <String, Object?>{},
+    this.timeoutMs,
+    this.debounceMs,
   });
 
   final String action;
   final Map<String, Object?> params;
+  final int? timeoutMs;
+  final int? debounceMs;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'action': action,
     if (params.isNotEmpty) 'params': params,
+    if (timeoutMs != null) 'timeoutMs': timeoutMs,
+    if (debounceMs != null) 'debounceMs': debounceMs,
+  };
+}
+
+/// 页面级定时刷新声明：每隔 [intervalSeconds] 秒触发一次 [action]。
+final class PluginUiRefresh {
+  const PluginUiRefresh({
+    required this.intervalSeconds,
+    required this.action,
+  });
+
+  final int intervalSeconds;
+  final PluginUiActionRef action;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'intervalSeconds': intervalSeconds,
+    'action': action.toJson(),
   };
 }
 
@@ -170,6 +192,7 @@ final class PluginUiDocument {
     this.onLoad,
     this.lifecycle = const PluginUiLifecycle(),
     this.subscriptions = const <PluginUiSubscription>[],
+    this.refresh,
   });
 
   static const int supportedSchemaVersion = 1;
@@ -182,6 +205,9 @@ final class PluginUiDocument {
 
   /// 页面声明的事件订阅；宿主在页面打开时建立订阅并主动推送事件。
   final List<PluginUiSubscription> subscriptions;
+
+  /// 页面级定时刷新；为 null 表示不启用。
+  final PluginUiRefresh? refresh;
 }
 
 /// 解析 UI 文档。
@@ -229,6 +255,7 @@ PluginDeserializeResult<PluginUiDocument> parsePluginUiDocument(
     map['subscriptions'],
     'ui.subscriptions',
   );
+  final refresh = parser.parseRefresh(map['refresh'], 'ui.refresh');
   final node = parser.parseNode(map['root'], 'ui.root');
 
   _warnUnknownKeys(
@@ -239,6 +266,7 @@ PluginDeserializeResult<PluginUiDocument> parsePluginUiDocument(
       'onLoad',
       'lifecycle',
       'subscriptions',
+      'refresh',
       'root',
     },
     root,
@@ -262,6 +290,7 @@ PluginDeserializeResult<PluginUiDocument> parsePluginUiDocument(
       onLoad: onLoad,
       lifecycle: lifecycle,
       subscriptions: subscriptions,
+      refresh: refresh,
       root: node,
     ),
     issues: issues,
@@ -563,6 +592,15 @@ final class _UiParser {
         'tooltip',
         path,
         maxRunes: 200,
+        itemTemplate: itemTemplate,
+      );
+    }
+    if (!owned.contains('semanticsLabel')) {
+      _checkStringOrBinding(
+        map,
+        'semanticsLabel',
+        path,
+        maxRunes: 100,
         itemTemplate: itemTemplate,
       );
     }
@@ -890,6 +928,14 @@ final class _UiParser {
           roots: _propBindRoots(itemTemplate),
         );
         _checkBoolOrBinding(map, 'autoFit', path, itemTemplate: itemTemplate);
+        _checkBoolOrBinding(map, 'selectable', path, itemTemplate: itemTemplate);
+        _checkEnumOrBinding(
+          map,
+          'overflow',
+          const <String>{'ellipsis', 'clip', 'fade', 'visible'},
+          path,
+          itemTemplate: itemTemplate,
+        );
       case 'status':
         _checkValue(map['text'], childPath(path, 'text'), allowLiteral: true);
         _checkEnumOrBinding(
@@ -975,6 +1021,48 @@ final class _UiParser {
           kImageFits,
           path,
           itemTemplate: itemTemplate,
+        );
+        _checkStringOrBinding(
+          map,
+          'placeholder',
+          path,
+          maxRunes: 80,
+          itemTemplate: itemTemplate,
+        );
+        _checkStringOrBinding(
+          map,
+          'errorText',
+          path,
+          maxRunes: 80,
+          itemTemplate: itemTemplate,
+        );
+        final aspectRatio = map['aspectRatio'];
+        if (aspectRatio != null) {
+          final aspectPath = childPath(path, 'aspectRatio');
+          if (aspectRatio is Map) {
+            _checkBinding(
+              aspectRatio,
+              aspectPath,
+              roots: _propBindRoots(itemTemplate),
+            );
+          } else if (aspectRatio is! num) {
+            issues.add(
+              PluginIssue(
+                aspectPath,
+                'image.aspectRatio 必须是 0.1–10 的数值或 state/form 绑定',
+              ),
+            );
+          } else if (aspectRatio < 0.1 || aspectRatio > 10) {
+            issues.add(
+              PluginIssue(aspectPath, 'image.aspectRatio 必须在 0.1–10 之间'),
+            );
+          }
+        }
+        _checkEnum(
+          map,
+          'radius',
+          const <String>{'none', 'xs', 'sm', 'md', 'lg'},
+          path,
         );
       case 'list':
         _checkBinding(
@@ -1921,8 +2009,101 @@ final class _UiParser {
         _checkActionParams(parsed, childPath(path, 'params'));
       }
     }
-    _warnUnknownKeys(map, const <String>{'action', 'params'}, path, issues);
-    return PluginUiActionRef(action: action, params: params);
+    final timeoutMs = _readActionInt(
+      map,
+      'timeoutMs',
+      path,
+      min: 100,
+      max: 600000,
+    );
+    final debounceMs = _readActionInt(
+      map,
+      'debounceMs',
+      path,
+      min: 0,
+      max: 5000,
+    );
+    _warnUnknownKeys(
+      map,
+      const <String>{'action', 'params', 'timeoutMs', 'debounceMs'},
+      path,
+      issues,
+    );
+    return PluginUiActionRef(
+      action: action,
+      params: params,
+      timeoutMs: timeoutMs,
+      debounceMs: debounceMs,
+    );
+  }
+
+  int? _readActionInt(
+    Map<String, Object?> map,
+    String key,
+    String path, {
+    required int min,
+    required int max,
+  }) {
+    final raw = map[key];
+    if (raw == null) {
+      return null;
+    }
+    final fieldPath = childPath(path, key);
+    if (raw is! num ||
+        !raw.isFinite ||
+        raw != raw.roundToDouble() ||
+        raw < min ||
+        raw > max) {
+      issues.add(
+        PluginIssue(fieldPath, '$key 必须是 $min–$max 的整数'),
+      );
+      return null;
+    }
+    return raw.toInt();
+  }
+
+  PluginUiRefresh? parseRefresh(Object? value, String path) {
+    if (value == null) {
+      return null;
+    }
+    final map = asJsonMap(value);
+    if (map == null) {
+      issues.add(PluginIssue(path, 'refresh 必须是对象'));
+      return null;
+    }
+    _warnUnknownKeys(
+      map,
+      const <String>{'intervalSeconds', 'action'},
+      path,
+      issues,
+    );
+    final interval = readInt(
+      map,
+      'intervalSeconds',
+      path: path,
+      issues: issues,
+      required: true,
+    );
+    if (interval != null && (interval < 1 || interval > 3600)) {
+      issues.add(
+        PluginIssue(
+          childPath(path, 'intervalSeconds'),
+          'intervalSeconds 必须是 1–3600 的整数',
+        ),
+      );
+    }
+    if (map['action'] == null) {
+      issues.add(PluginIssue(childPath(path, 'action'), '缺少必填字段「action」'));
+      return null;
+    }
+    final action = parseAction(map['action'], childPath(path, 'action'));
+    if (interval == null ||
+        interval < 1 ||
+        interval > 3600 ||
+        action == null) {
+      return null;
+    }
+    return PluginUiRefresh(intervalSeconds: interval, action: action);
   }
 
   PluginUiLifecycle parseLifecycle(Object? value, String path) {

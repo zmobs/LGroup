@@ -940,6 +940,8 @@
               "type": "string",
               "maxLength": 64
             },
+            "aspectRatio": {},
+            "errorText": {},
             "fit": {
               "type": "string",
               "enum": [
@@ -948,6 +950,10 @@
                 "fill"
               ]
             },
+            "placeholder": {
+              "description": "字符串或绑定对象"
+            },
+            "radius": {},
             "src": {
               "description": "字符串或绑定对象"
             }
@@ -2588,6 +2594,8 @@
             "maxLines": {
               "type": "integer"
             },
+            "overflow": {},
+            "selectable": {},
             "size": {
               "type": "string",
               "enum": [

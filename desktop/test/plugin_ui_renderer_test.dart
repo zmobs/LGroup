@@ -7,7 +7,9 @@ import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_ui_controller.dart';
 import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_ui_renderer.dart';
 import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_ui_tokens.dart';
+import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _FakeDispatcher implements PluginActionDispatcher {
@@ -1649,9 +1651,7 @@ void main() {
           'label': '读取选择',
           'onTap': <String, Object?>{
             'action': 'test.selected',
-            'params': <String, Object?>{
-              'selected': '{{form.selected}}',
-            },
+            'params': <String, Object?>{'selected': '{{form.selected}}'},
           },
         },
       ],
@@ -1763,6 +1763,291 @@ void main() {
     );
     expect(controller.busy, isFalse);
     expect(controller.resolvePath('ui.busy'), isFalse);
+  });
+
+  testWidgets('ui.refresh 定时静默执行且 dispose 后停止', (tester) async {
+    final dispatcher = _FakeDispatcher();
+    final parsed = parsePluginUiDocument(<String, Object?>{
+      'schemaVersion': 1,
+      'refresh': <String, Object?>{
+        'intervalSeconds': 1,
+        'action': <String, Object?>{
+          'action': 'test.refresh',
+          'params': <String, Object?>{'v': '{{state.v}}'},
+        },
+      },
+      'root': <String, Object?>{'type': 'column', 'children': <Object?>[]},
+    });
+    expect(parsed.value, isNotNull, reason: parsed.issues.join('\n'));
+    PluginUiController? controller;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PluginPageHost(
+            pluginId: 'test',
+            document: parsed.value!,
+            dispatcher: dispatcher,
+            initialState: const <String, Object?>{'v': 7},
+            onControllerReady: (c) {
+              controller = c;
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(controller, isNotNull);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(dispatcher.calls.where((c) => c.action == 'test.refresh').length, 1);
+    expect(dispatcher.calls.first.params['v'], 7);
+    expect(controller!.busy, isFalse);
+    await tester.pumpWidget(const MaterialApp(home: SizedBox()));
+    await tester.pump(const Duration(seconds: 3));
+    expect(dispatcher.calls.where((c) => c.action == 'test.refresh').length, 1);
+  });
+
+  testWidgets('timeoutMs 超时后写入 error', (tester) async {
+    final dispatcher = _AsyncDispatcher(
+      onDispatch: (action, params) => Completer<PluginActionResult>().future,
+    );
+    final controller = PluginUiController(
+      pluginId: 'test',
+      document: _document(<String, Object?>{
+        'type': 'column',
+        'children': <Object?>[],
+      }),
+      dispatcher: dispatcher,
+    );
+    final future = controller.dispatchPrepared(
+      const PluginUiActionRef(action: 'test.slow', timeoutMs: 150),
+      const <String, Object?>{},
+    );
+    await tester.pump(const Duration(milliseconds: 200));
+    final ok = await future;
+    expect(ok, isFalse);
+    expect(controller.error, contains('超时'));
+    controller.dispose();
+  });
+
+  testWidgets('debounceMs 连续调用只执行最后一次', (tester) async {
+    final dispatcher = _FakeDispatcher();
+    final controller = PluginUiController(
+      pluginId: 'test',
+      document: _document(<String, Object?>{
+        'type': 'column',
+        'children': <Object?>[],
+      }),
+      dispatcher: dispatcher,
+    );
+    const ref = PluginUiActionRef(action: 'test.deb', debounceMs: 80);
+    final first = controller.dispatchPrepared(ref, <String, Object?>{
+      'value': 'a',
+    });
+    final second = controller.dispatchPrepared(ref, <String, Object?>{
+      'value': 'b',
+    });
+    expect(await first, isFalse);
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(await second, isTrue);
+    expect(dispatcher.calls.length, 1);
+    expect(dispatcher.calls.single.params['value'], 'b');
+    controller.dispose();
+  });
+
+  testWidgets('debounce 动作在按钮上不卡住', (tester) async {
+    final dispatcher = _FakeDispatcher();
+    final document = _document(<String, Object?>{
+      'type': 'column',
+      'children': <Object?>[
+        <String, Object?>{'type': 'textField', 'bind': 'form.q'},
+        <String, Object?>{
+          'type': 'button',
+          'label': '去抖',
+          'onTap': <String, Object?>{
+            'action': 'test.deb',
+            'debounceMs': 100,
+            'params': <String, Object?>{'value': '{{form.q}}'},
+          },
+        },
+      ],
+    });
+    PluginUiController? controller;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PluginPageHost(
+            pluginId: 'test',
+            document: document,
+            dispatcher: dispatcher,
+            initialForm: const <String, Object?>{'q': 'a'},
+            onControllerReady: (c) {
+              controller = c;
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('去抖'));
+    await tester.pump(const Duration(milliseconds: 30));
+    controller!.setFormValue('form.q', 'b');
+    await tester.pump();
+    await tester.tap(find.text('去抖'));
+    await tester.pump(const Duration(milliseconds: 120));
+    await tester.pump();
+    expect(dispatcher.calls.where((c) => c.action == 'test.deb').length, 1);
+    expect(dispatcher.calls.single.params['value'], 'b');
+    final button = tester.widget<OutlinedButton>(
+      find.widgetWithText(OutlinedButton, '去抖'),
+    );
+    expect(button.onPressed, isNotNull);
+  });
+
+  testWidgets('semanticsLabel 与图标按钮可读名称', (tester) async {
+    final handle = tester.ensureSemantics();
+    final document = _document(<String, Object?>{
+      'type': 'column',
+      'children': <Object?>[
+        <String, Object?>{
+          'type': 'text',
+          'text': '标题',
+          'semanticsLabel': '标题语义',
+        },
+        <String, Object?>{
+          'type': 'button',
+          'icon': 'add',
+          'onTap': <String, Object?>{'action': 'test.add'},
+        },
+        <String, Object?>{
+          'type': 'button',
+          'icon': 'edit',
+          'semanticsLabel': '编辑项',
+          'onTap': <String, Object?>{'action': 'test.edit'},
+        },
+      ],
+    });
+    await _pump(tester, document: document, dispatcher: _FakeDispatcher());
+    expect(find.bySemanticsLabel('标题语义'), findsOneWidget);
+    expect(find.bySemanticsLabel('操作'), findsWidgets);
+    expect(find.bySemanticsLabel('编辑项'), findsWidgets);
+    handle.dispose();
+  });
+
+  testWidgets('tappable 支持键盘 Enter/Space 激活', (tester) async {
+    final dispatcher = _FakeDispatcher();
+    final document = _document(<String, Object?>{
+      'type': 'column',
+      'children': <Object?>[
+        <String, Object?>{
+          'type': 'text',
+          'text': '点我',
+          'onTap': <String, Object?>{'action': 'test.tap'},
+        },
+      ],
+    });
+    await _pump(tester, document: document, dispatcher: dispatcher);
+    final detector = tester.widget<FocusableActionDetector>(
+      find.byType(FocusableActionDetector),
+    );
+    expect(detector.enabled, isTrue);
+    final focus = Focus.of(tester.element(find.text('点我')));
+    focus.requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(dispatcher.calls.where((c) => c.action == 'test.tap').length, 1);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pump();
+    expect(dispatcher.calls.where((c) => c.action == 'test.tap').length, 2);
+  });
+
+  testWidgets('text selectable 与 overflow', (tester) async {
+    final document = _document(<String, Object?>{
+      'type': 'column',
+      'children': <Object?>[
+        <String, Object?>{'type': 'text', 'text': '可选中文本', 'selectable': true},
+        <String, Object?>{
+          'type': 'text',
+          'text': '裁剪文本',
+          'maxLines': 1,
+          'overflow': 'clip',
+        },
+        <String, Object?>{
+          'type': 'text',
+          'text': '淡出文本',
+          'maxLines': 1,
+          'overflow': 'fade',
+        },
+      ],
+    });
+    await _pump(tester, document: document, dispatcher: _FakeDispatcher());
+    final selectable = tester.widget<SelectableText>(
+      find.byType(SelectableText),
+    );
+    expect(selectable.data, '可选中文本');
+    expect(tester.widget<Text>(find.text('裁剪文本')).overflow, TextOverflow.clip);
+    expect(tester.widget<Text>(find.text('淡出文本')).overflow, TextOverflow.fade);
+  });
+
+  testWidgets('image placeholder/aspectRatio/radius 生效', (tester) async {
+    final document = _document(<String, Object?>{
+      'type': 'column',
+      'children': <Object?>[
+        <String, Object?>{
+          'type': 'image',
+          'placeholder': '加载中',
+          'aspectRatio': 2,
+          'radius': 'lg',
+        },
+      ],
+    });
+    await _pump(tester, document: document, dispatcher: _FakeDispatcher());
+    expect(find.text('加载中'), findsOneWidget);
+    final ratio = tester.widget<AspectRatio>(find.byType(AspectRatio));
+    expect(ratio.aspectRatio, 2);
+    final container = tester.widget<Container>(
+      find.descendant(
+        of: find.byType(AspectRatio),
+        matching: find.byType(Container),
+      ),
+    );
+    final decoration = container.decoration! as BoxDecoration;
+    expect(decoration.borderRadius, BorderRadius.circular(AppRadii.lg));
+  });
+
+  testWidgets('image errorText 在加载失败时显示', (tester) async {
+    final bytes = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0l'
+      'EQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    );
+    final document = _document(<String, Object?>{
+      'type': 'column',
+      'children': <Object?>[
+        <String, Object?>{
+          'type': 'image',
+          'src': 'pic.png',
+          'errorText': '加载失败',
+        },
+      ],
+    });
+    await _pump(
+      tester,
+      document: document,
+      dispatcher: _FakeDispatcher(),
+      imageResolver: (path) => MemoryImage(bytes),
+    );
+    final imageFinder = find.byType(Image);
+    expect(imageFinder, findsOneWidget);
+    final image = tester.widget<Image>(imageFinder);
+    expect(image.errorBuilder, isNotNull);
+    final fallback = image.errorBuilder!(
+      tester.element(imageFinder),
+      Exception('boom'),
+      null,
+    );
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: fallback)));
+    expect(find.text('加载失败'), findsOneWidget);
   });
 }
 

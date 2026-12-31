@@ -93,6 +93,8 @@ const Map<String, PluginComponentSpec> kPluginComponents =
           'fontSize',
           'autoFit',
           'color',
+          'selectable',
+          'overflow',
         },
         requiredProps: <String>{'text'},
       ),
@@ -121,7 +123,15 @@ const Map<String, PluginComponentSpec> kPluginComponents =
         requiredProps: <String>{'items'},
       ),
       'image': PluginComponentSpec(
-        props: <String>{'src', 'height', 'fit'},
+        props: <String>{
+          'src',
+          'height',
+          'fit',
+          'placeholder',
+          'errorText',
+          'aspectRatio',
+          'radius',
+        },
         requiredProps: <String>{'src'},
       ),
       'list': PluginComponentSpec(
@@ -306,6 +316,7 @@ const Set<String> kLayoutProps = <String>{
   'onLongPress',
   'disabledIf',
   'tooltip',
+  'semanticsLabel',
 };
 
 /// 会写入 `form.*` 的输入组件。

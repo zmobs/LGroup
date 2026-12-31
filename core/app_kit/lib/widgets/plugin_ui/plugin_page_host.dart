@@ -83,6 +83,8 @@ class _PluginPageHostState extends State<PluginPageHost>
       <PluginEventSubscription>[];
   bool _closeHandled = false;
   PaneLayoutClass? _layoutClass;
+  Timer? _refreshTimer;
+  bool _pageActive = true;
 
   @override
   void initState() {
@@ -113,6 +115,40 @@ class _PluginPageHostState extends State<PluginPageHost>
         _dispatchLifecycle(widget.document.lifecycle.show);
       }
     });
+    _startRefreshTimer();
+  }
+
+  void _startRefreshTimer() {
+    _stopRefreshTimer();
+    if (!mounted || !_pageActive) {
+      return;
+    }
+    final refresh = _controller.document.refresh;
+    if (refresh == null || refresh.intervalSeconds <= 0) {
+      return;
+    }
+    _refreshTimer = Timer.periodic(
+      Duration(seconds: refresh.intervalSeconds),
+      (_) => _tickRefresh(),
+    );
+  }
+
+  void _stopRefreshTimer() {
+    _refreshTimer?.cancel();
+    _refreshTimer = null;
+  }
+
+  void _tickRefresh() {
+    final refresh = _controller.document.refresh;
+    if (refresh == null) {
+      _stopRefreshTimer();
+      return;
+    }
+    final resolved = _controller.resolveValue(refresh.action.params);
+    final params = resolved is Map<String, Object?>
+        ? resolved
+        : const <String, Object?>{};
+    unawaited(_controller.runSilently(refresh.action.action, params));
   }
 
   @override
@@ -122,8 +158,12 @@ class _PluginPageHostState extends State<PluginPageHost>
       case AppLifecycleState.paused:
       case AppLifecycleState.hidden:
       case AppLifecycleState.detached:
+        _pageActive = false;
+        _stopRefreshTimer();
         _dispatchLifecycle(widget.document.lifecycle.hide);
       case AppLifecycleState.resumed:
+        _pageActive = true;
+        _startRefreshTimer();
         _dispatchLifecycle(widget.document.lifecycle.show);
       case AppLifecycleState.inactive:
         break;
@@ -151,12 +191,19 @@ class _PluginPageHostState extends State<PluginPageHost>
   }
 
   Future<void> _reload() async {
-    final reload = widget.onReload;
-    if (reload != null) {
-      await reload(_controller);
-      return;
+    _stopRefreshTimer();
+    try {
+      final reload = widget.onReload;
+      if (reload != null) {
+        await reload(_controller);
+        return;
+      }
+      await _controller.load();
+    } finally {
+      if (mounted) {
+        _startRefreshTimer();
+      }
     }
-    await _controller.load();
   }
 
   /// 按 `ui.json` 的声明订阅事件源：之后由宿主主动把事件推给页面。
@@ -200,6 +247,8 @@ class _PluginPageHostState extends State<PluginPageHost>
 
   @override
   void dispose() {
+    _pageActive = false;
+    _stopRefreshTimer();
     WidgetsBinding.instance.removeObserver(this);
     _dispatchLifecycle(widget.document.lifecycle.dispose);
     _controller.removeListener(_handleChanged);

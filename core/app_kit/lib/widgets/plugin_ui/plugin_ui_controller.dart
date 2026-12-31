@@ -121,6 +121,7 @@ class PluginUiController extends ChangeNotifier {
   final Map<String, PluginActionReporter> _inFlightReporters =
       <String, PluginActionReporter>{};
   final Map<String, _ControllerJob> _jobs = <String, _ControllerJob>{};
+  final Map<String, _PendingDebounce> _debounces = <String, _PendingDebounce>{};
   int _busyCount = 0;
   bool _manualBusy = false;
   int _jobSeq = 0;
@@ -165,6 +166,87 @@ class PluginUiController extends ChangeNotifier {
 
   Future<void> dispatch(PluginUiActionRef action) async {
     await _run(action);
+  }
+
+  /// 统一动作入口：应用 `action.timeoutMs` / `action.debounceMs` 后执行。
+  ///
+  /// [params] 是已经解析好的参数（列表项在项上下文里解析后再交给页面主控制器）。
+  /// 返回是否成功；被去抖取代或被去重时返回 false。
+  Future<bool> dispatchPrepared(
+    PluginUiActionRef action,
+    Map<String, Object?> params,
+  ) async {
+    if (_disposed) {
+      return false;
+    }
+    final timeout = _effectiveTimeout(action);
+    final debounceMs = action.debounceMs;
+    if (debounceMs != null && debounceMs > 0) {
+      return _debounceAndRun(action, params, timeout, debounceMs);
+    }
+    return _runPrepared(action.action, params, timeout: timeout);
+  }
+
+  Future<bool> _debounceAndRun(
+    PluginUiActionRef action,
+    Map<String, Object?> params,
+    Duration timeout,
+    int debounceMs,
+  ) {
+    final key = _debounceKey(action.action, params);
+    final previous = _debounces.remove(key);
+    if (previous != null) {
+      previous.timer.cancel();
+      if (!previous.completer.isCompleted) {
+        previous.completer.complete(false);
+      }
+    }
+    final completer = Completer<bool>();
+    late final Timer timer;
+    timer = Timer(Duration(milliseconds: debounceMs), () {
+      final pending = _debounces[key];
+      if (pending == null || pending.completer != completer) {
+        return;
+      }
+      _debounces.remove(key);
+      unawaited(
+        _runPrepared(action.action, params, timeout: timeout).then(
+          (result) {
+            if (!completer.isCompleted) {
+              completer.complete(result);
+            }
+          },
+          onError: (_) {
+            if (!completer.isCompleted) {
+              completer.complete(false);
+            }
+          },
+        ),
+      );
+    });
+    _debounces[key] = _PendingDebounce(timer: timer, completer: completer);
+    return completer.future;
+  }
+
+  Duration _effectiveTimeout(PluginUiActionRef action) {
+    final raw = action.timeoutMs;
+    if (raw != null) {
+      return Duration(milliseconds: raw.clamp(100, 600000));
+    }
+    return _timeoutFor(action.action);
+  }
+
+  /// 去抖 key：同一动作 + 同一参数；忽略顶层 value/event（输入框每次新值
+  /// 不应打断去抖窗口）。
+  String _debounceKey(String action, Map<String, Object?> params) {
+    final filtered = <String, Object?>{};
+    for (final entry in params.entries) {
+      if (entry.key == 'value' || entry.key == 'event') {
+        continue;
+      }
+      filtered[entry.key] = entry.value;
+    }
+    return _actionKey(action, filtered);
   }
 
   /// 顺序执行一组动作；任一动作失败/超时/异常即停止后续。
@@ -235,29 +317,36 @@ class PluginUiController extends ChangeNotifier {
   }
 
   Future<bool> _run(PluginUiActionRef action, {Object? event}) async {
+    final resolved = resolveValue(action.params, event: event);
+    final params = resolved is Map<String, Object?>
+        ? resolved
+        : const <String, Object?>{};
+    return dispatchPrepared(action, params);
+  }
+
+  Future<bool> _runPrepared(
+    String action,
+    Map<String, Object?> params, {
+    required Duration timeout,
+  }) async {
+    if (_disposed) {
+      return false;
+    }
     // 关闭是页面行为，不需要注册动作实现。
-    if (action.action == 'ui.close') {
+    if (action == 'ui.close') {
       closeRequested = true;
       notifyListeners();
       return true;
     }
-    if (action.action == 'ui.cancel') {
-      final resolved = resolveValue(action.params, event: event);
-      final params = resolved is Map<String, Object?>
-          ? resolved
-          : const <String, Object?>{};
+    if (action == 'ui.cancel') {
       cancelAction(params);
       return true;
     }
-    if (action.action == 'ui.set_form') {
-      setFormFields(action.params, event: event);
+    if (action == 'ui.set_form') {
+      setFormFields(params);
       return true;
     }
-    if (action.action == 'ui.set_busy') {
-      final resolved = resolveValue(action.params, event: event);
-      final params = resolved is Map<String, Object?>
-          ? resolved
-          : const <String, Object?>{};
+    if (action == 'ui.set_busy') {
       final rawValue = params['value'];
       _manualBusy = rawValue is bool ? rawValue : true;
       if (!_disposed) {
@@ -265,18 +354,14 @@ class PluginUiController extends ChangeNotifier {
       }
       return true;
     }
-    if (action.action == pluginReloadActionId) {
+    if (action == pluginReloadActionId) {
       final reload = onReloadRequested;
       if (reload != null) {
         await Future<void>.sync(reload);
       }
       return true;
     }
-    final resolved = resolveValue(action.params, event: event);
-    final params = resolved is Map<String, Object?>
-        ? resolved
-        : const <String, Object?>{};
-    return _runResolvedChecked(action.action, params);
+    return _runResolvedChecked(action, params, timeout: timeout);
   }
 
   /// 取消在途动作与常驻 job（`ui.cancel` 也走这里）。
@@ -432,7 +517,7 @@ class PluginUiController extends ChangeNotifier {
         ? <String, Object?>{...resolved}
         : <String, Object?>{};
     params['event'] = envelope;
-    await _runResolved(onEvent.action, params);
+    await dispatchPrepared(onEvent, params);
   }
 
   Map<String, Object?> _eventMap() {
@@ -455,8 +540,9 @@ class PluginUiController extends ChangeNotifier {
 
   Future<bool> _runResolvedChecked(
     String action,
-    Map<String, Object?> params,
-  ) async {
+    Map<String, Object?> params, {
+    Duration? timeout,
+  }) async {
     if (_disposed) {
       return false;
     }
@@ -478,7 +564,7 @@ class PluginUiController extends ChangeNotifier {
     try {
       final result = await dispatcher
           .dispatch(action, params, reporter: reporter)
-          .timeout(_timeoutFor(action));
+          .timeout(timeout ?? _timeoutFor(action));
       if (_disposed) {
         return false;
       }
@@ -529,6 +615,13 @@ class PluginUiController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    for (final pending in _debounces.values) {
+      pending.timer.cancel();
+      if (!pending.completer.isCompleted) {
+        pending.completer.complete(false);
+      }
+    }
+    _debounces.clear();
     for (final reporter in _inFlightReporters.values) {
       reporter.cancel();
     }
@@ -1272,6 +1365,14 @@ class PluginUiController extends ChangeNotifier {
   }
 
   String _pad(int value) => value.toString().padLeft(2, '0');
+}
+
+/// 一个等待去抖窗口结束的调用。
+final class _PendingDebounce {
+  _PendingDebounce({required this.timer, required this.completer});
+
+  final Timer timer;
+  final Completer<bool> completer;
 }
 
 /// 页面控制器持有的常驻 job：把句柄调用转成进度/失败回调，并管理生命周期。

@@ -1,6 +1,6 @@
 ﻿# DSL 引擎（plugin-ui）待优化清单
 
-> 状态：审查完成（2026-12-23）；**批次 1 已落地**（P0-1/2/3/7/9/10/12）；**批次 2 全部完成**（2026-12-31：P0-8/P1-1/P1-17/P1-18 + P0-4/P0-5/P0-6/P1-19）；剩余批次 3（P0-11、P1-15、P1-22、P1-23、P2-* 等），未开始
+> 状态：审查完成（2026-12-23）；**批次 1 已落地**（P0-1/2/3/7/9/10/12）；**批次 2 全部完成**（2026-12-31：P0-8/P1-1/P1-17/P1-18 + P0-4/P0-5/P0-6/P1-19）；**批次 3 前半已落地**（2026-12-31：P1-15/P1-22 + P1-6/P1-7 主要能力 + P1-20 的 timeoutMs/debounceMs）；剩余：P0-11、P1-20 retry、P1-21、P1-23、P1-6 链接/行高字距、P1-7 width 档位、P2-* 等
 > 基线：`main@10f2c3e`（审查时点）
 > 范围：`core/plugin_core`（组件白名单 / ui.json 校验 / Host API 目录）+ `core/app_kit/lib/widgets/plugin_ui`（渲染器 / 控制器 / 页面宿主）+ `desktop/doc/plugin-ui-spec.md`
 > 说明：本清单只记录「表达力 / 运行时」缺口，不评价具体插件。每条给出证据 `file:line` 与建议方案；`[ ]` 用于逐条销账，`[x]` 表示已处理。
@@ -65,8 +65,10 @@
 - [ ] **P1-3 `dataGrid` 增强**：列宽（固定/弹性/内容）、列排序、行点击、固定表头、行级 busy。（进展：行内已支持通用节点控件与节点级在途禁用 / 失败回滚，见 P0-14；列宽与排序仍待做）
 - [ ] **P1-4 补常见输入组件**：`slider`、`radio`、`datePicker` / `timePicker`、`chips`、`badge`；`numberField` 支持步进器样式与空值。
 - [ ] **P1-5 `textField` 交互补齐**：`onChange`（带去抖）、焦点/`autofocus`、错误态、`multiline` 行高控制、`secret` 的显示切换。
-- [ ] **P1-6 文本能力**：可选复制（`selectable`）、链接（`href` + 宿主打开）、`overflow`（`ellipsis` / `clip` / `fade`）、行高与字距 token。
-- [ ] **P1-7 `image` 增强**：`placeholder` / `errorText`、圆角 token、`aspectRatio`、`width` 档位（配合 `xs` 图标）。
+- [x] **P1-6 文本能力**：可选复制（`selectable`）、链接（`href` + 宿主打开）、`overflow`（`ellipsis` / `clip` / `fade`）、行高与字距 token。
+  - 已落地（2026-12-31 批次 3 前半）：`text` 新增 `selectable`（布尔或绑定，渲染为 `SelectableText`）与 `overflow`（`ellipsis` / `clip` / `fade` / `visible` 或绑定；不写时沿用 `maxLines` 非空则 `ellipsis` 的旧行为）。未做：链接 `href` + 宿主打开、行高与字距 token。
+- [x] **P1-7 `image` 增强**：`placeholder` / `errorText`、圆角 token、`aspectRatio`、`width` 档位（配合 `xs` 图标）。
+  - 已落地（2026-12-31 批次 3 前半）：`image` 新增 `placeholder` / `errorText`（字符串或绑定，≤80 字，分别用于加载中/无图与加载失败文案）、`aspectRatio`（0.1–10 数值或绑定）、静态 `radius`（`none` / `xs` / `sm` / `md` / `lg` 圆角 token）。`width` 档位未单独做，宽度沿用通用布局 `width` / `height` 与 `aspectRatio`。
 - [x] **P1-8 `progress` 支持 indeterminate**：`value` 缺失时显示不确定进度（已落地：`value` 缺省或绑定为空走 `AppLinearProgress(value: null)`，渲染不确定进度动画）。
 
 ## 2. 布局与样式表达
@@ -122,7 +124,8 @@
 
 ### P1
 
-- [ ] **P1-15 页面级定时刷新**：声明 `refresh: {intervalSeconds, action}`（页面可见时执行，切后台暂停），替代「只能等用户操作」；与事件订阅互补。
+- [x] **P1-15 页面级定时刷新**：声明 `refresh: {intervalSeconds, action}`（页面可见时执行，切后台暂停），替代「只能等用户操作」；与事件订阅互补。
+  - 已落地（2026-12-31 批次 3 前半）：`ui.json` 顶层新增可选 `refresh: {intervalSeconds, action}`，`intervalSeconds` 取 1–3600 秒整数，`action` 为动作对象（需在 `manifest.uses` 声明）；页面可见时按间隔静默执行（不置全局 busy、不弹 toast/关闭，只合并 `state`），切后台/页面销毁暂停。限制：仅声明式 `PluginPageHost` 生效。
 - [ ] **P1-16 节点本地状态**：允许 `local` 命名空间（仅页面生命周期内、不落盘），支持展开态、页内 Tab、悬浮提示等不需要宿主持久化的状态。
 - [x] **P1-17 列表项索引/总数**：`item.index` / `item.count` 内置字段，避免宿主为「第 N 项」「共 M 项」额外造字段。
   - 已落地（2026-12-31）：`list.item` / `dataGrid` 行内可使用 `item.index`（0-based 当前行下标）与 `item.count`（当前列表/表格总条数；分页列表为已加载条数），绑定与动作参数模板均可用。契约见 `plugin-ui-spec.md` §4.2 / §4.3。
@@ -135,13 +138,15 @@
   - 已落地（2026-12-31）：`onTap` / `onLongPress` / `button.onTap` 支持单个动作对象或动作对象数组（最多 8 个）；数组按顺序串行执行，某动作失败/超时/异常即停止后续动作；`confirm` 仍只确认一次；旧单对象完全兼容。`then` 链未单独实现。契约见 `plugin-ui-spec.md` §4.4。
 - [x] **P1-19 行级 / 节点级 busy**：当前去重按 `action+params`，按钮会单独变灰，但页面进度条是全局一条；补行内 spinner 与 `ui.set_busy` 声明。（已落地 2026-12-31：旧式 `dataGrid.rowActions` 按钮在动作在途时按钮内显示行内 spinner 并禁用；typed rowActions 控件此前已支持在途禁用/乐观态。页面控制器新增内建动作 `ui.set_busy`：参数 `value`（布尔，缺省 true），设置/清除页面手动忙碌态，反映在 `ui.busy` 绑定与宿主页面顶部进度条，与在途动作计数相互独立；插件使用需把 `ui.set_busy` 写进 `manifest.uses`。限制：`ui.set_busy` 是页面级手动忙碌态，不是节点/行级独立计数；节点级 busy 仍按动作在途推导）
 - [ ] **P1-20 声明式超时 / 去抖 / 重试**：动作对象支持 `timeoutMs`（宿主校验不超过硬上限）、`debounceMs`，替代只能靠宿主动作实现 `PluginActionTimeoutAware`。
+  - 进展（2026-12-31 批次 3 前半）：`timeoutMs`（100–600000，运行时按此钳制，优先于宿主动作默认超时）与 `debounceMs`（0–5000，对同一动作+同一参数连续触发只执行最后一次，忽略顶层 `value`/`event`）已落地；**`retry` 待做**。
 - [ ] **P1-21 错误定位**：失败结果支持 `fields: {路径: 文案}`，渲染器把错误挂到对应输入组件，而不是只显示页面顶部 error 条。
 
 ## 6. 无障碍、平台与工程
 
 ### P1
 
-- [ ] **P1-22 语义与键盘**：节点支持 `semanticsLabel`；图标按钮必须有可读名称（tooltip 兜底）；页面声明 `focusOrder`；支持 Tab 顺序与 Enter/Space 激活。
+- [x] **P1-22 语义与键盘**：节点支持 `semanticsLabel`；图标按钮必须有可读名称（tooltip 兜底）；页面声明 `focusOrder`；支持 Tab 顺序与 Enter/Space 激活。
+  - 已落地（2026-12-31 批次 3 前半）：任意节点新增 `semanticsLabel`（字符串或绑定，≤100 字，用于 `Semantics` 读屏名称）；可点击节点（通用 `onTap`/`onLongPress`）支持 Tab 聚焦与 `Enter`/`Space` 激活，聚焦时有可见高亮；图标按钮无可见文字时语义名优先 `tooltip`，其次 `semanticsLabel`，最后兜底「操作」。限制：未提供自定义 `focusOrder` 属性，Tab 顺序按渲染树默认顺序。
 - [ ] **P1-23 未知属性 / 版本协商**：未知属性当前是 warning 并静默忽略（`ui_document.dart:387-397`），新包在旧宿主上会「少一块样式」。建议 manifest 增加 `minHostVersion` 或 `requires.hostFeatures`，安装/加载时显式提示。
 
 ### P2
@@ -178,7 +183,9 @@
 
 ### 批次 3：长期 / 工程
 
-P0-11 共享元素、P1-15 定时刷新、P1-22 无障碍、P1-23 版本协商、P2-*（P2-1 渲染性能、P2-2 多语言、P2-3 调试工具、P2-4 渲染测试基线、P2-5 脚本 UI 对齐）等。
+前半已完成（2026-12-31）：P1-15 页面级定时刷新（仅声明式页面宿主静默刷新）、P1-22 无障碍（`semanticsLabel` + Tab 聚焦/Enter/Space 激活 + 图标按钮语义名兜底，未提供自定义 `focusOrder`）、P1-6 文本能力（`selectable` / `overflow`，未做链接与行高字距）、P1-7 `image` 增强（`placeholder` / `errorText` / `aspectRatio` / `radius`，`width` 档位未单独做）、P1-20 声明式超时/去抖（`timeoutMs` / `debounceMs` 已落地，`retry` 待做）。
+
+剩余：P0-11 共享元素、P1-20 `retry`、P1-21 错误定位、P1-23 版本协商、P1-6 链接/行高字距、P1-7 `width` 档位、P2-*（P2-1 渲染性能、P2-2 多语言、P2-3 调试工具、P2-4 渲染测试基线、P2-5 脚本 UI 对齐）等。
 
 ## 8. 验收与门禁
 

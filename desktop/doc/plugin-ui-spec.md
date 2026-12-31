@@ -131,6 +131,7 @@
 | `title` | 否 | 页面标题；缺省用 manifest.name |
 | `onLoad` | 否 | 页面打开时执行一次；用于把配置读进 `state` / `form` |
 | `subscriptions` | 否 | 事件订阅声明；宿主在页面打开时订阅，之后主动推事件（见 §3.3） |
+| `refresh` | 否 | 页面级定时刷新：`{intervalSeconds, action}`；仅声明式 `PluginPageHost` 生效（见 §4.5） |
 | `root` | 是 | 单个节点，通常是 `column` 或 `section` |
 
 ### 3.1 通用节点字段
@@ -154,6 +155,7 @@
 - `transition`：内容变化时的过渡，见 §3.3。
 - `padding`：token / 0–96 数值，也可以绑定 `state.*`；也可写四边对象 `{top?,right?,bottom?,left?}`，每边为 token（`none`/`xs`~`xl`）或 0–96 数值。
 - `minWidth` / `maxWidth` / `minHeight` / `maxHeight`：通用布局尺寸约束，取 0–4096 数值或 `state.*` 绑定（映射为 `ConstrainedBox` 约束）。
+- `semanticsLabel`：可选，字符串或绑定，最长 100 字；任意节点可声明，作为 `Semantics` 读屏名称。未提供显式 `focusOrder` 属性，键盘 Tab 顺序按渲染树默认顺序；可点击节点（通用 `onTap` / `onLongPress`）支持 Tab 聚焦与 `Enter` / `Space` 激活，聚焦时有可见高亮；图标按钮无可见文字时语义名优先 `tooltip`，其次 `semanticsLabel`，最后兜底「操作」。
 
 ### 3.3 过渡（transition）
 
@@ -344,11 +346,11 @@
 
 | 组件 | 字段 |
 | --- | --- |
-| `text` | `text`（字符串或 `{bind,format}`）、`tone` `size` `weight` `align` `maxLines`（都可绑定）；可选 `fontFamily` / `fontSize`（仅绑定，见 §4.5）、`autoFit`（布尔或绑定，为真时按可用空间等比缩小，保留声明字号字体样式） |
+| `text` | `text`（字符串或 `{bind,format}`）、`tone` `size` `weight` `align` `maxLines`（都可绑定）；可选 `fontFamily` / `fontSize`（仅绑定，见 §4.6）、`autoFit`（布尔或绑定，为真时按可用空间等比缩小，保留声明字号字体样式）、`selectable`（布尔或绑定，渲染为可选文本 `SelectableText`）、`overflow`（`ellipsis` / `clip` / `fade` / `visible` 或绑定；不写时沿用 `maxLines` 非空则为 `ellipsis` 的旧行为） |
 | `status` | `text` `tone` `icon`（`info` `success` `warning` `error`） |
 | `progress` | `value`（绑定 0~1；缺省或绑定为空时显示不确定进度）、`label`（支持绑定）、`tone`（支持 `state/form` 绑定）、`color`（`#RRGGBB` 或绑定）、`thickness`（1~24dp，默认 6，支持绑定） |
 | `keyValue` | `items: [{label, value}]`，`value` 支持绑定 |
-| `image` | `src`（包内相对路径，或 `data:image/...;base64,...`）、`height`（token：`xs` 20px 行内小图标 / `sm` 80 / `lg` 180，缺省 120）、`fit` |
+| `image` | `src`（包内相对路径，或 `data:image/...;base64,...`）、`height`（token：`xs` 20px 行内小图标 / `sm` 80 / `lg` 180，缺省 120）、`fit`；可选 `placeholder`（字符串或绑定，≤80 字，加载中/无图时显示文案）、`errorText`（字符串或绑定，≤80 字，加载失败显示）、`aspectRatio`（0.1–10 数值或绑定，按比例约束容器）、`radius`（静态枚举 `none` / `xs` / `sm` / `md` / `lg` 圆角 token）；`width` 档位未单独新增，宽度沿用通用布局 `width` / `height` 与 `aspectRatio` |
 | `list` | `items`（绑定数组）、`item`（模板节点）、`emptyText`（支持绑定）、`loadingBind`（`{bind: "state.loading"}`，为真时显示宿主骨架屏）；行增删带淡入/收起过渡。行数 > 50 且所在布局有有限高度约束（例如通用 `height` / `maxHeight` 限定）时切换为 `ListView.builder` 懒构建；高度无界或 ≤ 50 行仍走原有动画列表；行内仍可用 `item.index` / `item.count` |
 | `dataGrid` | `rows`（绑定数组）、`columns: [{key,label,align?,format?}]` 或 `columnsBind`（绑定 `state.*` / `env.*` 的动态列）、`emptyText`、`selectBind`（`form.*` 行勾选）、`rowActions`、`pageSize`（1–200）；行内 `item.*` 可用于参数绑定。`pageSize` 提供且行数超过 `pageSize` 时做本地分页，表格下方显示「上一页 / 第 X / Y 页 / 下一页」，`selectBind` 行下标仍按原始行，未提供或行数 ≤ `pageSize` 保持原样（本地分页，非懒加载）。`rowActions` 条目既支持旧式按钮 `{label,variant?,onTap,confirm?,disabledIf?}`，也支持带 `type` 的通用叶子组件节点（如 `switch` / `checkbox` / `button`），按行内 `item.*` 解析，与通用组件同校验同渲染，不允许容器组件 |
 | `keyGrid` | `keys: [{id,label?,x,y,w,h,kind?}]`（相对坐标，`kind` 为 `white`/`black`）、`columns` `rows` `emptyText`、`active: {session?,bind?,field?}`（session 走宿主状态通道，bind 走 `state.*`）、`onPress: {action,params?}`（鼠标点击预览，低频） |
@@ -392,6 +394,8 @@
 
 **多动作**：`onTap` / `onLongPress` / `button.onTap` 既支持单个动作对象，也支持动作对象数组（最多 8 个）。数组按顺序**串行执行**，任一动作失败/超时/异常即停止后续动作；`confirm` 仍只确认一次（在整组动作开始前）。旧的单对象写法完全兼容。
 
+**动作对象超时 / 去抖**：动作对象写作 `{action, params?, timeoutMs?, debounceMs?}`（适用于 `onTap` / `onLongPress` / `onChange` / `onLoad` / `onEvent` / `refresh.action` 等动作位置）。`timeoutMs` 取 100–600000 毫秒整数，运行时超出范围按此区间钳制，且优先于宿主动作的默认超时；`debounceMs` 取 0–5000 毫秒，对「同一动作 + 同一参数」的连续触发只执行最后一次（比较时忽略顶层 `value` / `event`）。**`retry` 尚未实现**，待后续补齐。
+
 `disabledIf` 与 `visibleIf` 用同一套条件语法（叶子 `{path, equals/notEquals/in/exists/empty/gt/gte/lt/lte/contains}`，组合 `{all:[…]}` / `{any:[…]}` / `{not:{…}}`，见 §5.3），
 语义是**条件成立即禁用**；没有 `disabledIf` 的按钮永远可用。`dataGrid.rowActions`
 里的 `disabledIf` 同样按行内 `item.*` 取值（例如
@@ -422,6 +426,17 @@
 - `suspend` / `resume` 预留，暂不保证每个平台都触发。
 
 高频输入（如键盘捕获）必须在 `hide` 时停止；宿主后续会对全局捕获会话做强制兜底。
+
+**页面级定时刷新（`refresh`）**：`ui.json` 顶层可选声明 `refresh: {intervalSeconds, action}`：
+
+```json
+"refresh": { "intervalSeconds": 30, "action": { "action": "status.load", "timeoutMs": 5000 } }
+```
+
+- `intervalSeconds`：1–3600 秒整数；
+- `action`：动作对象（必须是 `manifest.uses` / `manifest.actions` 声明的动作）；
+- 语义：页面可见时宿主按间隔**静默**执行 `action`——不置全局 busy、不弹 toast / 关闭，只合并返回的 `state`；页面切后台或销毁时暂停；
+- 仅声明式 `PluginPageHost` 生效（脚本 UI / 卡片宿主不启用）。
 
 ### 4.6 motto 需要的两个特殊点
 
@@ -928,3 +943,4 @@ abstract class PluginConfigStore {
 - **变更记录 2026-12-31（批次 2 布局/动作/dialog/模板）**：`gap` 支持 token 或 0–96 数值及绑定；`padding` 支持 token / 0–96 数值 / 绑定 / 四边对象 `{top,right,bottom,left}`；通用布局属性新增 `minWidth/maxWidth/minHeight/maxHeight`（0–4096 数值或绑定）。`onTap` / `onLongPress` / `button.onTap` 支持动作对象数组（最多 8 个，串行执行、失败即停、`confirm` 只确认一次），旧单对象兼容。`list.item` / `dataGrid` 行内新增内置字段 `item.index`（0-based）与 `item.count`（分页列表为已加载条数），绑定与动作参数模板均可用。`dialog` 新增 `size`（`sm/md/lg` = 360/520/720，默认 `md`，可绑定）与 `actions`（可选叶子组件数组，通常为 `button`，非空渲染在底部操作区）。
 - **变更记录 2026-12-31**：`dataGrid.rowActions` 支持带 `type` 的通用叶子组件节点（typed rowActions，按 `item.*` 解析、与通用组件同校验同渲染）；`switch` / `checkbox` / `select` 的 `onChange` 支持事件上下文 `{{event.value}}` / `{{event.checked}}`，渲染层等待动作完成、在途禁用并有乐观态与失败回滚；`switch` 无 `label` / `description` 时渲染紧凑开关。启动项插件行内「启用 / 停用」按钮已改为 `switch` 节点。
 - **变更记录 2026-12-31（批次 2 收尾）**：新增容器/结构组件 `tabs` / `tab`（`tabs.bind` 可选 `form.*` 下标、`gap` 数值/token/绑定、children 至少 1 个 `tab`；`tab.label` 必填 ≤40 字，可选 `icon` / `badge` ≤20 字；顶部标签栏只显示当前 tab 内容，不引入任意路由）；表单校验：`textField` / `codeEditor` 支持 `required`/`minLength`/`maxLength`/`pattern`，`numberField` 支持 `required`/`min`/`max` 校验，`select` / `checkbox` 支持 `required`，`button.validate` 触发校验，失败不弹确认框、不执行 `onTap`，错误写入 `form.errors.<字段路径去掉 form. 前缀>`（无错误时清空），错误文案为宿主内置中文并展示在对应输入组件下方；`list` 在 >50 行且有有限高度约束时切 `ListView.builder` 懒构建，`dataGrid` 新增 `pageSize`（1–200）本地分页（非懒加载，`selectBind` 仍按原始行下标）；旧式 `dataGrid.rowActions` 按钮在途显示行内 spinner 并禁用；新增页面控制器内建动作 `ui.set_busy`（`value` 缺省 true，页面级手动忙碌态，与在途动作计数独立，使用需写入 `manifest.uses`）。
+- **变更记录 2026-12-31（批次 3 前半）**：`ui.json` 顶层新增可选 `refresh: {intervalSeconds (1–3600), action}`，页面可见时由声明式 `PluginPageHost` 按间隔静默执行（不置全局 busy、不弹 toast/关闭，只合并 `state`），切后台/销毁暂停；动作对象新增 `timeoutMs`（100–600000，运行时钳制，优先于宿主动作默认超时）与 `debounceMs`（0–5000，对同一动作+同一参数连续触发只执行最后一次，忽略顶层 `value`/`event`），`retry` 未实现待做；通用节点新增 `semanticsLabel`（≤100 字，字符串或绑定），可点击节点支持 Tab 聚焦与 `Enter`/`Space` 激活并带聚焦高亮，图标按钮语义名优先 `tooltip`、其次 `semanticsLabel`、兜底「操作」，未提供自定义 `focusOrder`（按渲染树默认顺序）；`text` 新增 `selectable` 与 `overflow`（`ellipsis`/`clip`/`fade`/`visible` 或绑定，缺省沿用旧行为）；`image` 新增 `placeholder` / `errorText`（≤80 字，字符串或绑定）、`aspectRatio`（0.1–10 数值或绑定）与静态 `radius`（`none`/`xs`/`sm`/`md`/`lg`），`width` 档位未单独做、沿用布局 `width`/`height`。

@@ -1,9 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/app_confirm.dart';
 import '../../core/design_tokens.dart';
@@ -129,6 +129,20 @@ class PluginUiRenderer extends StatelessWidget {
           child: child,
         );
       }
+    }
+    final semanticsLabel = _propString('semanticsLabel')?.trim();
+    if (semanticsLabel != null && semanticsLabel.isNotEmpty) {
+      final tappable =
+          node.type == 'button' ||
+          tapActions.isNotEmpty ||
+          longPressActions.isNotEmpty;
+      child = Semantics(
+        label: semanticsLabel,
+        button: tappable,
+        container: true,
+        excludeSemantics: true,
+        child: child,
+      );
     }
     final transition = _props['transition'];
     final transitionConfig = _TransitionConfig.parse(transition);
@@ -456,12 +470,29 @@ class PluginUiRenderer extends StatelessWidget {
           (tone is! String ? scheme.onSurface : pluginToneColor(context, tone)),
       fontFamily: family is String && family.trim().isNotEmpty ? family : null,
     );
+    final overflowToken = _propString('overflow');
+    final overflow = switch (overflowToken) {
+      'ellipsis' => TextOverflow.ellipsis,
+      'clip' => TextOverflow.clip,
+      'fade' => TextOverflow.fade,
+      'visible' => TextOverflow.visible,
+      _ => maxLines == null ? null : TextOverflow.ellipsis,
+    };
     Widget buildText() {
+      final align = _textAlign(_propString('align'));
+      if (_propBool('selectable')) {
+        return SelectableText(
+          text,
+          maxLines: maxLines,
+          textAlign: align,
+          style: style,
+        );
+      }
       return Text(
         text,
         maxLines: maxLines,
-        overflow: maxLines == null ? null : TextOverflow.ellipsis,
-        textAlign: _textAlign(_propString('align')),
+        overflow: overflow,
+        textAlign: align,
         style: style,
       );
     }
@@ -619,12 +650,15 @@ class PluginUiRenderer extends StatelessWidget {
   }
 
   Widget _buildImage(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final rawSrc = _props['src'];
     final resolved = rawSrc is Map
         ? controller.resolveBoundValue(rawSrc)
         : rawSrc;
     final src = resolved is String ? resolved : null;
-    final height = switch (_propString('height')) {
+    final heightToken = _propString('height');
+    final hasHeight = _props['height'] != null;
+    final height = switch (heightToken) {
       // xs 用于列表行里的小图标（站点图标 20px）。
       'xs' => 20.0,
       'sm' => 80.0,
@@ -636,33 +670,94 @@ class PluginUiRenderer extends StatelessWidget {
       'fill' => BoxFit.fill,
       _ => BoxFit.cover,
     };
-    final provider = _resolveImageProvider(src);
-    if (provider == null) {
+    final isSmallIcon = height == 20.0;
+    final placeholder = _propString('placeholder')?.trim();
+    final errorText = _propString('errorText')?.trim();
+    final aspectRatio = _propNum('aspectRatio')
+        ?.toDouble()
+        .clamp(0.1, 10)
+        .toDouble();
+    final radius = switch (_propString('radius')) {
+      'none' => 0.0,
+      'xs' => AppRadii.xs,
+      'sm' => AppRadii.sm,
+      'md' => AppRadii.md,
+      'lg' => AppRadii.lg,
+      _ => isSmallIcon ? AppRadii.xs : AppRadii.md,
+    };
+    final useFixedHeight = aspectRatio == null || hasHeight;
+    Widget placeholderBox() {
       return Container(
-        height: height,
+        height: useFixedHeight ? height : null,
         alignment: Alignment.center,
+        padding: placeholder != null && placeholder.isNotEmpty
+            ? const EdgeInsets.all(AppSpacing.xs)
+            : null,
         decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(AppRadii.md),
+          color: scheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(radius),
         ),
-        child: Icon(
-          Icons.image_outlined,
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        child: placeholder != null && placeholder.isNotEmpty
+            ? Text(
+                placeholder,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: AppTextSizes.small,
+                  color: scheme.onSurfaceVariant,
+                ),
+              )
+            : Icon(Icons.image_outlined, color: scheme.onSurfaceVariant),
+      );
+    }
+
+    final provider = _resolveImageProvider(src);
+    Widget content;
+    if (provider == null) {
+      content = placeholderBox();
+    } else {
+      content = ClipRRect(
+        borderRadius: BorderRadius.circular(radius),
+        child: Image(
+          image: provider,
+          width: isSmallIcon && useFixedHeight ? height : null,
+          height: useFixedHeight ? height : null,
+          fit: fit,
+          errorBuilder: (context, error, stackTrace) {
+            return Container(
+              alignment: Alignment.center,
+              padding: errorText != null && errorText.isNotEmpty
+                  ? const EdgeInsets.all(AppSpacing.xs)
+                  : null,
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(radius),
+              ),
+              child: errorText != null && errorText.isNotEmpty
+                  ? Text(
+                      errorText,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: AppTextSizes.small,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    )
+                  : Icon(
+                      Icons.broken_image_outlined,
+                      color: scheme.onSurfaceVariant,
+                    ),
+            );
+          },
         ),
       );
     }
-    final isSmallIcon = height == 20.0;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(
-        isSmallIcon ? AppRadii.xs : AppRadii.md,
-      ),
-      child: Image(
-        image: provider,
-        width: isSmallIcon ? height : null,
-        height: height,
-        fit: fit,
-      ),
-    );
+    if (aspectRatio == null) {
+      return content;
+    }
+    final ratio = AspectRatio(aspectRatio: aspectRatio, child: content);
+    if (hasHeight) {
+      return SizedBox(height: height, child: ratio);
+    }
+    return ratio;
   }
 
   /// 包内路径交给 [imageResolver]；`data:image/...;base64,...` 由宿主直接解码。
@@ -1130,9 +1225,7 @@ class PluginUiRenderer extends StatelessWidget {
             children: <Widget>[
               if (selectBind != null)
                 Padding(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: AppSpacing.xxs,
-                  ),
+                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxs),
                   child: Checkbox(
                     value: rowController.resolvePath(selectBind) == true,
                     onChanged: (next) {
@@ -1151,9 +1244,7 @@ class PluginUiRenderer extends StatelessWidget {
                 ),
               if (actions.isNotEmpty)
                 Padding(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: AppSpacing.xxs,
-                  ),
+                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxs),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
@@ -1464,6 +1555,7 @@ class PluginUiRenderer extends StatelessWidget {
     final rawIcon = controller.resolveBoundValue(_props['icon']);
     final icon = rawIcon is String ? pluginActionIcon(rawIcon) : null;
     final tooltip = _propString('tooltip');
+    final semanticsLabel = _propString('semanticsLabel')?.trim();
     // 尺寸档位：xs（卡片角落的次要图标）/ sm（紧凑）/ md（默认）。
     // 显式写 size 时以 size 为准；只写 compact 时等价于 sm。
     final sizeToken = _propString('size');
@@ -1510,6 +1602,11 @@ class PluginUiRenderer extends StatelessWidget {
         'sm' => 20.0,
         _ => null,
       };
+      final effectiveTooltip = (tooltip != null && tooltip.trim().isNotEmpty)
+          ? tooltip
+          : (semanticsLabel != null && semanticsLabel.isNotEmpty)
+          ? semanticsLabel
+          : '操作';
       final button = IconButton(
         onPressed: onPressed,
         icon: running
@@ -1521,7 +1618,7 @@ class PluginUiRenderer extends StatelessWidget {
                 ),
               )
             : Icon(icon),
-        tooltip: tooltip,
+        tooltip: effectiveTooltip,
         color: color,
         visualDensity: VisualDensity.compact,
         // Material 3 的 IconButton 把尺寸折进 ButtonStyle，再被
@@ -1536,10 +1633,17 @@ class PluginUiRenderer extends StatelessWidget {
                 iconSize: glyph,
               ),
       );
+      final labeled = Semantics(
+        label: effectiveTooltip,
+        button: true,
+        container: true,
+        excludeSemantics: true,
+        child: button,
+      );
       if (box == null) {
-        return button;
+        return labeled;
       }
-      return SizedBox.square(dimension: box, child: button);
+      return SizedBox.square(dimension: box, child: labeled);
     }
     final displayLabel = running && busyLabel.isNotEmpty ? busyLabel : label;
     final Widget child;
@@ -1822,9 +1926,13 @@ class PluginUiRenderer extends StatelessWidget {
     if (action == null || action.isEmpty) {
       return null;
     }
+    final rawTimeout = map['timeoutMs'];
+    final rawDebounce = map['debounceMs'];
     return PluginUiActionRef(
       action: action,
       params: _map(map['params']) ?? const <String, Object?>{},
+      timeoutMs: rawTimeout is num ? rawTimeout.toInt() : null,
+      debounceMs: rawDebounce is num ? rawDebounce.toInt() : null,
     );
   }
 
@@ -1932,7 +2040,7 @@ class _ItemControllerView extends PluginUiController {
       final params = resolved is Map<String, Object?>
           ? resolved
           : const <String, Object?>{};
-      final ok = await base.dispatchResolvedChecked(action.action, params);
+      final ok = await base.dispatchPrepared(action, params);
       if (!ok) {
         return;
       }
@@ -1941,15 +2049,12 @@ class _ItemControllerView extends PluginUiController {
 
   /// 列表项里的按钮：参数按当前项解析，执行结果交给页面主控制器。
   @override
-  Future<void> dispatch(PluginUiActionRef action) {
-    if (action.action == 'ui.close') {
-      return base.dispatch(action);
-    }
+  Future<void> dispatch(PluginUiActionRef action) async {
     final resolved = resolveValue(action.params);
     final params = resolved is Map<String, Object?>
         ? resolved
         : const <String, Object?>{};
-    return base.dispatchResolved(action.action, params);
+    await base.dispatchPrepared(action, params);
   }
 
   /// 控件事件：按当前项 + 事件上下文解析参数，执行结果交给页面主控制器。
@@ -1957,16 +2062,13 @@ class _ItemControllerView extends PluginUiController {
   Future<void> dispatchEvent(
     PluginUiActionRef action, {
     required Object? value,
-  }) {
-    if (action.action == 'ui.close') {
-      return base.dispatch(action);
-    }
+  }) async {
     final event = <String, Object?>{'value': value, 'checked': value};
     final resolved = resolveValue(action.params, event: event);
     final params = resolved is Map<String, Object?>
         ? resolved
         : const <String, Object?>{};
-    return base.dispatchResolved(action.action, params);
+    await base.dispatchPrepared(action, params);
   }
 
   @override
@@ -3577,6 +3679,7 @@ class _PluginTappable extends StatefulWidget {
 class _PluginTappableState extends State<_PluginTappable> {
   bool _hover = false;
   bool _pressed = false;
+  bool _focused = false;
 
   void _setHover(bool value) {
     if (!mounted || _hover == value) {
@@ -3592,11 +3695,19 @@ class _PluginTappableState extends State<_PluginTappable> {
     setState(() => _pressed = value);
   }
 
+  void _setFocused(bool value) {
+    if (!mounted || _focused == value) {
+      return;
+    }
+    setState(() => _focused = value);
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final highlight = _hover || _pressed;
-    return MouseRegion(
+    final highlight = _hover || _pressed || _focused;
+    final interactive = widget.onTap != null;
+    final tappable = MouseRegion(
       cursor: SystemMouseCursors.click,
       onEnter: (_) => _setHover(true),
       onExit: (_) => _setHover(false),
@@ -3618,6 +3729,9 @@ class _PluginTappableState extends State<_PluginTappable> {
                       color: scheme.primary.withValues(
                         alpha: _pressed ? 0.10 : 0.06,
                       ),
+                      border: _focused
+                          ? Border.all(color: scheme.primary, width: 1.5)
+                          : null,
                       borderRadius: BorderRadius.circular(AppRadii.sm),
                     ),
                   ),
@@ -3626,6 +3740,27 @@ class _PluginTappableState extends State<_PluginTappable> {
           ],
         ),
       ),
+    );
+    return FocusableActionDetector(
+      enabled: interactive,
+      onShowFocusHighlight: _setFocused,
+      shortcuts: interactive
+          ? const <ShortcutActivator, Intent>{
+              SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+              SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+            }
+          : null,
+      actions: interactive
+          ? <Type, Action<Intent>>{
+              ActivateIntent: CallbackAction<ActivateIntent>(
+                onInvoke: (intent) {
+                  widget.onTap?.call();
+                  return null;
+                },
+              ),
+            }
+          : null,
+      child: tappable,
     );
   }
 }
