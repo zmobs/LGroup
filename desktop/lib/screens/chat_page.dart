@@ -8,6 +8,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
 import 'package:path/path.dart' as p;
 
+import 'package:lgroup_app_core/app_core.dart';
 import 'package:lgroup_app_kit/composition/app_scope.dart';
 import 'package:lgroup_app_kit/core/app_confirm.dart';
 import 'package:lgroup_app_kit/core/app_feedback.dart';
@@ -37,6 +38,7 @@ import 'package:lgroup_app_kit/services/chat/chat_service.dart';
 import 'package:lgroup_app_kit/services/chat/chat_settings_service.dart';
 import 'package:lgroup_app_kit/services/chat/daemon_chat_controller.dart';
 import 'package:lgroup_app_kit/services/chat/command_reviewer.dart';
+import 'package:lgroup_app_kit/services/chat/complex_task_readiness.dart';
 import 'package:lgroup_app_kit/services/chat/inventory_service.dart';
 import 'package:lgroup_app_kit/services/chat/local_terminal.dart';
 import 'package:lgroup_app_kit/services/chat/account_controller.dart';
@@ -47,6 +49,7 @@ import 'package:lgroup_app_kit/services/projects/project_memory_sync.dart';
 import 'package:lgroup_app_kit/services/shell_service.dart';
 import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
 import 'package:lgroup_app_kit/widgets/app_loading.dart';
+import 'package:lgroup_app_kit/widgets/apps/app_param_form.dart';
 import 'package:lgroup_app_kit/widgets/bot_capability_dialog.dart';
 import 'package:lgroup_app_kit/widgets/bot_write_policy_dialog.dart';
 import 'package:lgroup_app_kit/widgets/launch_target_dialog.dart';
@@ -182,6 +185,9 @@ class _ChatPageState extends State<ChatPage> {
   _CloudPhase _phase = _CloudPhase.loading;
   bool _provisioning = false;
   bool _uploading = false;
+
+  /// 分身任务输入区暂存的附件：上传后不单独落消息，发送时随任务一起派发。
+  final List<ChatFile> _pendingAttachments = <ChatFile>[];
 
   /// 本机是否正在处理一条 @机器人 的触发（同一客户端同时只跑一个）。
   bool _botRunning = false;
@@ -1066,7 +1072,7 @@ class _ChatPageState extends State<ChatPage> {
       // 离线分身的历史会话只读：切到会话仍可查看，但不能往里发消息。
       return;
     }
-    if (text.trim().isEmpty) {
+    if (text.trim().isEmpty && _pendingAttachments.isEmpty) {
       // 只剩空白行时清掉，避免输入框卡在空行上发不出去。
       if (text.isNotEmpty) {
         _messageController.clear();
@@ -1082,13 +1088,17 @@ class _ChatPageState extends State<ChatPage> {
       return;
     }
     // 发送目标就是当前所在的群；默认群不带主题。
-    final sentId = service.sendText(text);
+    final attachments = List<ChatFile>.of(_pendingAttachments);
+    final sentId = service.sendText(text, attachments: attachments);
     if (sentId == null) {
       // 没连上 / 被本地拦截：保留输入框内容并明确提示，不能静默清空让人以为发出去了。
       context.showAppError('消息没有发出：当前未连接到主终端服务，请稍后重试');
       return;
     }
     _messageController.clear();
+    if (attachments.isNotEmpty) {
+      setState(() => _pendingAttachments.clear());
+    }
     if (_topicQuery != null) {
       setState(() => _topicQuery = null);
     }
@@ -1682,12 +1692,17 @@ class _ChatPageState extends State<ChatPage> {
     if (service == null || !service.isConnected) {
       return;
     }
-    final result = await FilePicker.platform.pickFiles(allowMultiple: false);
+    // 分身任务：附件先暂存在输入区，随任务消息一起派发（未发送不产生任务）。
+    final defer = widget.satelliteDialog;
+    final result = await FilePicker.platform.pickFiles(allowMultiple: defer);
     if (result == null || result.files.isEmpty) {
       return;
     }
-    final path = result.files.single.path;
-    if (path == null) {
+    final paths = <String>[
+      for (final file in result.files)
+        if (file.path != null && file.path!.trim().isNotEmpty) file.path!,
+    ];
+    if (paths.isEmpty) {
       return;
     }
     // 传输 id 由页面生成：进度条上的「取消」要拿它去叫停同一次上传。
@@ -1695,28 +1710,43 @@ class _ChatPageState extends State<ChatPage> {
     setState(() {
       _uploading = true;
       _uploadProgress = 0;
-      _activeTransferId = transferId;
+      _activeTransferId = paths.length == 1 ? transferId : null;
     });
     try {
-      await service.uploadFile(
-        path,
-        transferId: transferId,
-        onProgress: (sent, total) {
+      var uploaded = 0;
+      for (final path in paths) {
+        final file = await service.uploadFile(
+          path,
+          transferId: paths.length == 1 ? transferId : null,
+          deferMessage: defer,
+          onProgress: (sent, total) {
+            if (!mounted) {
+              return;
+            }
+            final value = total <= 0 ? 1.0 : sent / total;
+            // 进度变化不到 1% 就不重绘，避免大文件把界面刷爆。
+            if ((value - (_uploadProgress ?? 0)).abs() < 0.01) {
+              return;
+            }
+            setState(() => _uploadProgress = value);
+          },
+        );
+        if (defer && file != null) {
           if (!mounted) {
             return;
           }
-          final value = total <= 0 ? 1.0 : sent / total;
-          // 进度变化不到 1% 就不重绘，避免大文件把界面刷爆。
-          if ((value - (_uploadProgress ?? 0)).abs() < 0.01) {
-            return;
-          }
-          setState(() => _uploadProgress = value);
-        },
-      );
+          setState(() => _pendingAttachments.add(file));
+        }
+        uploaded += 1;
+      }
       if (!mounted) {
         return;
       }
-      context.showAppMessage('文件已发送');
+      if (defer) {
+        context.showAppMessage(uploaded == 1 ? '已添加附件' : '已添加 $uploaded 个附件');
+      } else {
+        context.showAppMessage('文件已发送');
+      }
     } catch (error, stackTrace) {
       final cancelled = '$error'.contains('已取消');
       if (!cancelled) {
@@ -2669,9 +2699,126 @@ class _ChatPageState extends State<ChatPage> {
                 ),
             ],
           ),
+          if (topic != null) _buildCommandBandParams(context, service, topic),
         ],
       ),
     );
+  }
+
+  /// 指挥台里的任务运行参数：只展示非默认参数 chips，点「参数」就地编辑。
+  Widget _buildCommandBandParams(
+    BuildContext context,
+    ChatController service,
+    ChatTopic topic,
+  ) {
+    final schema = _paramSchemaForTopic(service, topic);
+    if (schema.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final items = schema.nonDefaultValues(topic.invokeArgs);
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.xs),
+      child: Wrap(
+        spacing: AppSpacing.xs,
+        runSpacing: AppSpacing.xxs,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: <Widget>[
+          if (items.isEmpty)
+            const Text(
+              '运行参数：默认',
+              style: TextStyle(
+                fontSize: AppTextSizes.caption,
+                color: Color(0xFFC7D8E8),
+              ),
+            )
+          else
+            for (final item in items)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: item.field.meta.risk == AppParamRisk.high
+                      ? const Color(0x33FF8A80)
+                      : Colors.white.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: item.field.meta.risk == AppParamRisk.high
+                        ? const Color(0x99FF8A80)
+                        : Colors.white.withValues(alpha: 0.2),
+                  ),
+                ),
+                child: Text(
+                  '${item.field.title}：${item.text}',
+                  style: const TextStyle(
+                    fontSize: AppTextSizes.caption,
+                    color: Color(0xFFE5EFF8),
+                  ),
+                ),
+              ),
+          TextButton.icon(
+            key: const ValueKey<String>('command-band-params'),
+            onPressed: () => _editTopicParams(service, topic, schema),
+            style: TextButton.styleFrom(
+              foregroundColor: const Color(0xFFE5EFF8),
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+            ),
+            icon: const Icon(Icons.tune_rounded, size: 14),
+            label: Text(items.isEmpty ? '设置参数' : '修改参数'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 当前任务绑定动作的参数 Schema；能力清单未到位时返回空（不展示参数入口）。
+  AppParamSchema _paramSchemaForTopic(ChatController service, ChatTopic topic) {
+    if (!topic.isComplex || topic.actionId.isEmpty) {
+      return AppParamSchema.empty;
+    }
+    final terminalId = topic.participants.isNotEmpty
+        ? topic.participants.first
+        : '';
+    for (final device in service.devices) {
+      if (device.terminalId != terminalId &&
+          (topic.instanceId.isEmpty || device.slotId != topic.instanceId)) {
+        continue;
+      }
+      for (final spec in dialogueCarrierSpecsOf(device)) {
+        if (spec.hasAppProjection) {
+          for (final app in spec.apps) {
+            for (final action in app.actions) {
+              if (action.id == topic.actionId) {
+                return AppParamSchema.fromParameters(action.parameters);
+              }
+            }
+          }
+          continue;
+        }
+        for (final action in spec.actions) {
+          if (action.id == topic.actionId) {
+            return AppParamSchema.fromParameters(action.parameters);
+          }
+        }
+      }
+    }
+    return AppParamSchema.empty;
+  }
+
+  Future<void> _editTopicParams(
+    ChatController service,
+    ChatTopic topic,
+    AppParamSchema schema,
+  ) async {
+    final next = await showAppParamEditorDialog(
+      context,
+      title: '运行参数 · ${topic.name}',
+      schema: schema,
+      initialValue: topic.invokeArgs,
+    );
+    if (next == null || !mounted) {
+      return;
+    }
+    service.updateTopic(topic.id, invokeArgs: next);
   }
 
   /// 分身任务窄栏（副屏）指挥台：只保留任务名、运行状态与取消入口。
@@ -3820,6 +3967,10 @@ class _ChatPageState extends State<ChatPage> {
           ),
           const SizedBox(height: AppSpacing.xs),
         ],
+        if (_pendingAttachments.isNotEmpty) ...[
+          _buildPendingAttachments(context, scheme),
+          const SizedBox(height: AppSpacing.xs),
+        ],
         if (_mentionMatches.isNotEmpty) ...[
           _buildMentionSuggestions(context, service),
           const SizedBox(height: AppSpacing.xs),
@@ -3910,9 +4061,17 @@ class _ChatPageState extends State<ChatPage> {
                       unawaited(_pickAndUpload());
                     }
                   },
-                  itemBuilder: (context) => const <PopupMenuEntry<String>>[
-                    PopupMenuItem<String>(value: 'emoji', child: Text('表情')),
-                    PopupMenuItem<String>(value: 'file', child: Text('上传文件')),
+                  itemBuilder: (context) => <PopupMenuEntry<String>>[
+                    // 分身任务是智能应用的代理界面，不发聊天表情；文件仍需保留。
+                    if (!widget.satelliteDialog)
+                      const PopupMenuItem<String>(
+                        value: 'emoji',
+                        child: Text('表情'),
+                      ),
+                    const PopupMenuItem<String>(
+                      value: 'file',
+                      child: Text('上传文件'),
+                    ),
                   ],
                 )
               else ...[
@@ -3955,6 +4114,33 @@ class _ChatPageState extends State<ChatPage> {
             ],
           ),
         ),
+      ],
+    );
+  }
+
+  /// 待发送附件 chips：发送前可移除；发送成功后随任务一起清空。
+  Widget _buildPendingAttachments(BuildContext context, ColorScheme scheme) {
+    return Wrap(
+      key: const ValueKey<String>('composer-pending-attachments'),
+      spacing: AppSpacing.xs,
+      runSpacing: AppSpacing.xxs,
+      children: <Widget>[
+        for (var index = 0; index < _pendingAttachments.length; index += 1)
+          InputChip(
+            avatar: const Icon(Icons.insert_drive_file_outlined, size: 14),
+            label: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 180),
+              child: Text(
+                _pendingAttachments[index].name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: AppTextSizes.caption),
+              ),
+            ),
+            visualDensity: VisualDensity.compact,
+            onDeleted: () =>
+                setState(() => _pendingAttachments.removeAt(index)),
+          ),
       ],
     );
   }

@@ -249,6 +249,7 @@ class AppInvoker {
     String? workingDirectory,
     String resumeSessionId = '',
     bool sessionScoped = false,
+    List<AppInvokeAttachment> attachments = const <AppInvokeAttachment>[],
     AppInvokePhaseSink? onPhase,
     AppInvokeCancelProbe? isCanceled,
   }) async {
@@ -306,11 +307,33 @@ class AppInvoker {
 
     // 5. 渲染 argv：每个参数都是独立元素，不经过 shell。
     final stringArgs = _stringArgs(spec, effectiveArgs);
+    final attachmentList = <AppInvokeAttachment>[
+      for (final item in attachments)
+        if (item.path.trim().isNotEmpty) item,
+    ];
+    // 没有原生附件参数的 CLI：把已下载到工作区的附件清单追加到指令后，
+    // 让应用用自己的读文件工具查看（路径只来自执行端下载结果）。
+    if (attachmentList.isNotEmpty && spec.attachmentArgv.isEmpty) {
+      final existingInstruction = (stringArgs['instruction'] ?? '').trimRight();
+      final lines = <String>[
+        '附件已下载到本机工作区，请用文件读取工具查看：',
+        for (final item in attachmentList)
+          '- ${item.path}（${item.name}）'
+              '${item.contentType.trim().isEmpty ? '' : ' ${item.contentType.trim()}'}',
+      ];
+      stringArgs['instruction'] = existingInstruction.isEmpty
+          ? lines.join('\n')
+          : '$existingInstruction\n\n${lines.join('\n')}';
+    }
     final argv = <String>[
       ...spec.renderArgv(stringArgs),
       ...spec.renderOptionalArgv(stringArgs),
+      ...spec.renderFlagArgv(effectiveArgs),
+      ...spec.renderAttachmentArgv(attachmentList),
     ];
-    if (spec.supportsOwnerSkipPermissions && runtime.skipPermissions) {
+    if (spec.supportsOwnerSkipPermissions &&
+        runtime.skipPermissions &&
+        !argv.contains('-y')) {
       argv.add('-y');
     }
     if (spec.supportsSessionResume) {

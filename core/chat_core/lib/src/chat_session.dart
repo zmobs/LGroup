@@ -840,12 +840,20 @@ class ChatSession {
 
   /// 发送一条文本消息，返回本地消息 id（机器人用它当 `replyToId`）。
   ///
-  /// 未连接或内容为空时返回 null，不产生任何副作用。不传 [topicId] 时发到
-  /// 当前所在的群（默认群则不带主题）。[clientId] 由宿主指定消息 id：控制面
-  /// 客户端用它做乐观渲染与重试去重；不传则由会话生成。
-  String? sendText(String text, {String? topicId, String? clientId}) {
+  /// 未连接或内容为空（且没有附件）时返回 null，不产生任何副作用。不传 [topicId]
+  /// 时发到当前所在的群（默认群则不带主题）。[clientId] 由宿主指定消息 id：
+  /// 控制面客户端用它做乐观渲染与重试去重；不传则由会话生成。
+  ///
+  /// [attachments] 是随消息派发的附件（远程应用会话任务输入）；附件与指令一起
+  /// 作为同一轮任务下发，附件消息本身不触发任务。
+  String? sendText(
+    String text, {
+    String? topicId,
+    String? clientId,
+    List<ChatFile> attachments = const <ChatFile>[],
+  }) {
     final value = text.trim();
-    if (value.isEmpty || !isConnected) {
+    if ((value.isEmpty && attachments.isEmpty) || !isConnected) {
       return null;
     }
     final groupId = (topicId ?? _activeTopicId)?.trim() ?? '';
@@ -872,6 +880,7 @@ class ChatSession {
       kind: ChatMessageKind.text,
       topicId: groupId.isEmpty ? null : groupId,
       text: value,
+      attachments: attachments,
       createdAt: DateTime.now(),
       sendState: ChatMessageSendState.sending,
     );
@@ -882,7 +891,14 @@ class ChatSession {
     }
     notifyListeners();
     final sent = _sendRaw(
-      ChatProtocol.message(text: value, id: id, topicId: groupId),
+      ChatProtocol.message(
+        text: value,
+        id: id,
+        topicId: groupId,
+        attachments: <Map<String, dynamic>>[
+          for (final attachment in attachments) attachment.toJson(),
+        ],
+      ),
     );
     if (!sent) {
       // 连接态还没切走但底层 socket 已经不可写：当场标失败，别让气泡永远转。
@@ -915,6 +931,9 @@ class ChatSession {
         text: message.text,
         id: message.id,
         topicId: message.topicId ?? '',
+        attachments: <Map<String, dynamic>>[
+          for (final attachment in message.attachments) attachment.toJson(),
+        ],
       ),
     );
     if (!sent) {
@@ -2373,11 +2392,15 @@ class ChatSession {
   ///
   /// [transferId] 用来支持取消：调用 [cancelTransfer] 传入同一个 id 即可在下一个
   /// 分片处中止，并抛出 `ChatException('上传已取消')`。
+  ///
+  /// [deferMessage] 为 true 时只上传文件返回元数据，不落独立的文件消息、不广播；
+  /// 远程应用会话在发送时把附件随任务一起派发（未发送的附件不产生聊天消息）。
   Future<ChatFile?> uploadFile(
     String path, {
     void Function(int sent, int total)? onProgress,
     String? topicId,
     String? transferId,
+    bool deferMessage = false,
   }) async {
     if (!isConnected) {
       throw const ChatException('云端未连接');
@@ -2419,6 +2442,15 @@ class ChatSession {
             '--$boundary\r\n'
             'Content-Disposition: form-data; name="topicId"\r\n\r\n'
             '$groupId\r\n',
+          ),
+        );
+      }
+      if (deferMessage) {
+        request.sink.add(
+          utf8.encode(
+            '--$boundary\r\n'
+            'Content-Disposition: form-data; name="defer"\r\n\r\n'
+            '1\r\n',
           ),
         );
       }

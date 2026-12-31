@@ -2604,6 +2604,7 @@ class ChatMessage {
     required DateTime createdAt,
     String? topicId,
     ChatFile? file,
+    List<ChatFile> attachments = const <ChatFile>[],
     int? seq,
     bool recalled = false,
     bool pending = false,
@@ -2624,6 +2625,7 @@ class ChatMessage {
           sendState ??
           (pending ? ChatMessageSendState.sending : ChatMessageSendState.sent),
       sendError: sendError,
+      attachments: attachments,
       body: ChatMessageBody.fromWire(
         kind: kind,
         text: text,
@@ -2647,6 +2649,7 @@ class ChatMessage {
     bool pending = false,
     ChatMessageSendState? sendState,
     String? sendError,
+    List<ChatFile> attachments = const <ChatFile>[],
   }) {
     return ChatMessage._(
       id: id,
@@ -2660,6 +2663,7 @@ class ChatMessage {
           sendState ??
           (pending ? ChatMessageSendState.sending : ChatMessageSendState.sent),
       sendError: sendError,
+      attachments: attachments,
       body: body,
     );
   }
@@ -2675,6 +2679,7 @@ class ChatMessage {
     this.recalled = false,
     this.sendState = ChatMessageSendState.sent,
     this.sendError,
+    this.attachments = const <ChatFile>[],
   });
 
   /// 换正文不换信封；进度卡更新时保留首次出现的位置与时间。
@@ -2688,6 +2693,7 @@ class ChatMessage {
     recalled: recalled,
     sendState: sendState,
     sendError: sendError,
+    attachments: attachments,
     body: next,
   );
 
@@ -2707,6 +2713,7 @@ class ChatMessage {
     recalled: recalled,
     sendState: state,
     sendError: state == ChatMessageSendState.failed ? sendError : null,
+    attachments: attachments,
     body: body,
   );
 
@@ -2715,6 +2722,9 @@ class ChatMessage {
   final ChatMember from;
   final DateTime createdAt;
   final ChatMessageBody body;
+
+  /// 随这条消息发送的附件（远程应用会话任务输入）；普通文本/文件消息为空。
+  final List<ChatFile> attachments;
 
   /// 所属协作主题；普通闲聊为空。
   final String? topicId;
@@ -2804,9 +2814,25 @@ class ChatMessage {
       recalled: map['recalled'] == true,
       sendState: sendState,
       sendError: rawError is String && rawError.isNotEmpty ? rawError : null,
+      attachments: parseChatFileList(map['attachments']),
       body: ChatMessageBody.tryParse(map),
     );
   }
+}
+
+/// 解析线协议里的附件数组（`attachments`）；非法条目直接丢弃。
+List<ChatFile> parseChatFileList(Object? raw) {
+  if (raw is! List) {
+    return const <ChatFile>[];
+  }
+  final result = <ChatFile>[];
+  for (final item in raw) {
+    final file = ChatFile.tryParse(item);
+    if (file != null) {
+      result.add(file);
+    }
+  }
+  return result;
 }
 
 String? _optionalString(Object? value) {

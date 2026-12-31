@@ -114,6 +114,63 @@ class PairingLink {
   }
 }
 
+/// 随任务下发的一个输入附件（服务端白名单字段）。
+///
+/// 只有 `url` 与元数据；执行端自行带终端凭据下载到任务工作区后再交给应用。
+class AgentTaskAttachment {
+  const AgentTaskAttachment({
+    required this.id,
+    required this.name,
+    this.size = 0,
+    this.contentType = '',
+    required this.url,
+  });
+
+  final String id;
+  final String name;
+  final int size;
+  final String contentType;
+
+  /// 服务端相对地址，如 `/files/<uid>/<room>/<fileId>`。
+  final String url;
+
+  static List<AgentTaskAttachment> parseList(Object? value) {
+    if (value is! List) {
+      return const <AgentTaskAttachment>[];
+    }
+    final result = <AgentTaskAttachment>[];
+    for (final item in value) {
+      if (item is! Map) {
+        continue;
+      }
+      final id = item['id'];
+      final name = item['name'];
+      final url = item['url'];
+      if (id is! String ||
+          id.trim().isEmpty ||
+          url is! String ||
+          url.trim().isEmpty) {
+        continue;
+      }
+      final size = item['size'];
+      result.add(
+        AgentTaskAttachment(
+          id: id.trim(),
+          name: name is String && name.trim().isNotEmpty
+              ? name.trim()
+              : 'attachment',
+          size: size is num ? size.toInt() : 0,
+          contentType: item['contentType'] is String
+              ? (item['contentType'] as String).trim()
+              : '',
+          url: url.trim(),
+        ),
+      );
+    }
+    return result;
+  }
+}
+
 /// 服务端 `bot_task` 帧的最小结构；骨架阶段只用来记录与回绝。
 class AgentTask {
   const AgentTask({
@@ -136,6 +193,7 @@ class AgentTask {
     this.sessionId = '',
     this.approval = '',
     this.context = const <String>[],
+    this.attachments = const <AgentTaskAttachment>[],
   });
 
   final String taskId;
@@ -177,6 +235,9 @@ class AgentTask {
 
   /// 最近消息上下文；app.invoke 不直接使用，留给脚本/模型任务。
   final List<String> context;
+
+  /// 随任务下发的输入附件（远程应用会话消息附件）；旧服务端不下发，为空。
+  final List<AgentTaskAttachment> attachments;
 
   static AgentTask? tryParse(Object? value) {
     if (value is! Map) {
@@ -233,6 +294,7 @@ class AgentTask {
           ? rawArgs.map((key, item) => MapEntry('$key', item))
           : <String, dynamic>{},
       script: map['script'] is String ? map['script'] as String : '',
+      attachments: AgentTaskAttachment.parseList(map['attachments']),
     );
   }
 }

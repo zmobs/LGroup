@@ -1225,9 +1225,13 @@ class HubChatController extends ChangeNotifier implements ChatController {
   // ---- 动作 ----
 
   @override
-  String? sendText(String text, {String? topicId}) {
+  String? sendText(
+    String text, {
+    String? topicId,
+    List<ChatFile> attachments = const <ChatFile>[],
+  }) {
     final value = text.trim();
-    if (value.isEmpty || !isConnected) {
+    if ((value.isEmpty && attachments.isEmpty) || !isConnected) {
       return null;
     }
     final id = _newMessageId();
@@ -1242,6 +1246,7 @@ class HubChatController extends ChangeNotifier implements ChatController {
       kind: ChatMessageKind.text,
       topicId: groupId.isEmpty ? null : groupId,
       text: value,
+      attachments: attachments,
       createdAt: DateTime.now(),
       sendState: ChatMessageSendState.sending,
     );
@@ -1252,7 +1257,13 @@ class HubChatController extends ChangeNotifier implements ChatController {
     }
     _notify();
     unawaited(
-      _dispatchSend(id: id, text: value, groupId: groupId, retry: false),
+      _dispatchSend(
+        id: id,
+        text: value,
+        groupId: groupId,
+        retry: false,
+        attachments: attachments,
+      ),
     );
     return id;
   }
@@ -1271,7 +1282,13 @@ class HubChatController extends ChangeNotifier implements ChatController {
       target.withSendState(ChatMessageSendState.sending, sendError: null),
     );
     unawaited(
-      _dispatchSend(id: id, text: target.text, groupId: groupId, retry: true),
+      _dispatchSend(
+        id: id,
+        text: target.text,
+        groupId: groupId,
+        retry: true,
+        attachments: target.attachments,
+      ),
     );
     return true;
   }
@@ -1281,6 +1298,7 @@ class HubChatController extends ChangeNotifier implements ChatController {
     required String text,
     required String groupId,
     required bool retry,
+    List<ChatFile> attachments = const <ChatFile>[],
   }) async {
     try {
       final result = await _invoke('chat.message.send', <String, dynamic>{
@@ -1291,6 +1309,10 @@ class HubChatController extends ChangeNotifier implements ChatController {
         'senderId': _terminalId,
         'senderName': _displayName,
         'senderAvatar': _avatar,
+        if (attachments.isNotEmpty)
+          'attachments': <Map<String, dynamic>>[
+            for (final attachment in attachments) attachment.toJson(),
+          ],
       }, 'send_$id');
       final raw = result['message'];
       if (raw is Map) {
@@ -1497,6 +1519,7 @@ class HubChatController extends ChangeNotifier implements ChatController {
     void Function(int sent, int total)? onProgress,
     String? topicId,
     String? transferId,
+    bool deferMessage = false,
   }) async {
     if (!isConnected) {
       throw const ChatException('未连接到主终端服务');
@@ -1545,6 +1568,10 @@ class HubChatController extends ChangeNotifier implements ChatController {
     final chatFile = ChatFile.tryParse(fileJson);
     if (chatFile == null) {
       throw const ChatException('附件索引格式非法');
+    }
+    // 远程应用会话附件：只返回元数据，不落独立文件消息；发送时随任务派发。
+    if (deferMessage) {
+      return chatFile;
     }
     // 文件消息经 Hub 落库并广播（发送方同 id 幂等）。
     final messageId = _newMessageId();

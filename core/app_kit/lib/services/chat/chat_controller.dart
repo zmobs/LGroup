@@ -124,7 +124,11 @@ abstract interface class ChatController implements PendingConfirmSource {
   void dispose();
 
   // ---- 动作 ----
-  String? sendText(String text, {String? topicId});
+  String? sendText(
+    String text, {
+    String? topicId,
+    List<ChatFile> attachments = const <ChatFile>[],
+  });
 
   /// 重发一条发送失败的消息（复用同一条消息 id，服务端按 id 幂等去重）。
   ///
@@ -154,11 +158,14 @@ abstract interface class ChatController implements PendingConfirmSource {
   @override
   void respondBotConfirm({required String confirmId, required bool approved});
 
+  /// [deferMessage] 为 true 时只上传并返回文件元数据，不落独立文件消息/不广播
+  /// （远程应用会话把附件随任务消息一起派发）。
   Future<ChatFile?> uploadFile(
     String path, {
     void Function(int sent, int total)? onProgress,
     String? topicId,
     String? transferId,
+    bool deferMessage = false,
   });
 
   Future<void> downloadFile(

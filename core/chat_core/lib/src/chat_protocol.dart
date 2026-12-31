@@ -176,10 +176,14 @@ abstract final class ChatProtocol {
   };
 
   /// 文本消息。`topicId` 为空表示发到默认群。
+  ///
+  /// [attachments] 是随消息一起派发的附件文件描述（`ChatFile.toJson()` 形状），
+  /// 远程应用会话把附件与指令一起交给执行端；为空时省略字段，保持旧帧形状。
   static Map<String, dynamic> message({
     required String text,
     required String id,
     String? topicId,
+    List<Map<String, dynamic>> attachments = const <Map<String, dynamic>>[],
   }) {
     final groupId = topicId?.trim() ?? '';
     return <String, dynamic>{
@@ -187,6 +191,7 @@ abstract final class ChatProtocol {
       'text': text,
       'id': id,
       if (groupId.isNotEmpty) 'topicId': groupId,
+      if (attachments.isNotEmpty) 'attachments': attachments,
     };
   }
 

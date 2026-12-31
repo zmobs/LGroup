@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:lgroup_capability_core/capability_core.dart';
 
 import 'metrics.dart';
+import 'protocol.dart';
 import 'task_feed.dart';
 
 class CapabilityException implements Exception {
@@ -61,6 +62,7 @@ class AgentCapabilityContext {
     this.isCanceled,
     this.onAuthRequired,
     this.onAuthResult,
+    this.attachments = const <AgentTaskAttachment>[],
   });
 
   final String topicId;
@@ -100,6 +102,9 @@ class AgentCapabilityContext {
 
   /// 授权结束回调；失败时 [AgentAuthResultReporter] 的 message 是失败原因。
   final AgentAuthResultReporter? onAuthResult;
+
+  /// 随任务下发的输入附件；由宿主下载到任务工作区后再交给应用（app.invoke）。
+  final List<AgentTaskAttachment> attachments;
 }
 
 /// 一条能力的「声明 + 执行器」。

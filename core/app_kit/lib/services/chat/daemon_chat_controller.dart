@@ -436,9 +436,13 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
 
   // ---- 动作 ----
   @override
-  String? sendText(String text, {String? topicId}) {
+  String? sendText(
+    String text, {
+    String? topicId,
+    List<ChatFile> attachments = const <ChatFile>[],
+  }) {
     final value = text.trim();
-    if (value.isEmpty || !isConnected) {
+    if ((value.isEmpty && attachments.isEmpty) || !isConnected) {
       return null;
     }
     final id = 'ui_${DateTime.now().microsecondsSinceEpoch}_${_localSeq++}';
@@ -446,7 +450,14 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
     // 不在 UI 本地预造 pending 占位：daemon 的 ChatSession 是唯一聊天所有者，
     // 它会把 pending / failed 消息放进快照，确认后再替换成服务端版本。
     // 只有控制面调用本身失败时，才补一条本地失败占位并保留输入供重试。
-    unawaited(_dispatchSend(id: id, text: value, groupId: groupId));
+    unawaited(
+      _dispatchSend(
+        id: id,
+        text: value,
+        groupId: groupId,
+        attachments: attachments,
+      ),
+    );
     return id;
   }
 
@@ -471,7 +482,14 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
     notifyListeners();
     // 优先让 daemon 原地重发同一条失败消息（chat.retry）；旧版 daemon 没有
     // 这个命令、或 daemon 侧没有这条消息时，退回 chat.send 复用同一 clientId。
-    unawaited(_dispatchRetry(id: id, text: target.text, groupId: groupId));
+    unawaited(
+      _dispatchRetry(
+        id: id,
+        text: target.text,
+        groupId: groupId,
+        attachments: target.attachments,
+      ),
+    );
     return true;
   }
 
@@ -479,6 +497,7 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
     required String id,
     required String text,
     required String groupId,
+    List<ChatFile> attachments = const <ChatFile>[],
   }) async {
     try {
       final data = await _send(<String, dynamic>{
@@ -493,13 +512,19 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
     } catch (_) {
       // Daemon 不认识 chat.retry（旧版本）：下面按 chat.send 幂等重发。
     }
-    await _dispatchSend(id: id, text: text, groupId: groupId);
+    await _dispatchSend(
+      id: id,
+      text: text,
+      groupId: groupId,
+      attachments: attachments,
+    );
   }
 
   Future<void> _dispatchSend({
     required String id,
     required String text,
     required String groupId,
+    List<ChatFile> attachments = const <ChatFile>[],
   }) async {
     try {
       await _send(<String, dynamic>{
@@ -507,13 +532,17 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
         'text': text,
         'topicId': groupId,
         'clientId': id,
+        if (attachments.isNotEmpty)
+          'attachments': <Map<String, dynamic>>[
+            for (final attachment in attachments) attachment.toJson(),
+          ],
       });
       _localSendError = null;
       await _refresh();
     } catch (error) {
       final reason = error is StateError ? error.message : '$error';
       _localSendError = '发送失败：$reason';
-      _markLocalSendFailed(id, text, groupId, reason);
+      _markLocalSendFailed(id, text, groupId, reason, attachments: attachments);
       notifyListeners();
       unawaited(_refresh());
     }
@@ -523,8 +552,9 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
     String id,
     String text,
     String groupId,
-    String reason,
-  ) {
+    String reason, {
+    List<ChatFile> attachments = const <ChatFile>[],
+  }) {
     ChatMessage? existing;
     for (final message in _messages) {
       if (message.id == id) {
@@ -554,6 +584,7 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
         kind: ChatMessageKind.text,
         topicId: groupId.isEmpty ? null : groupId,
         text: text,
+        attachments: attachments,
         createdAt: DateTime.now(),
         sendState: ChatMessageSendState.failed,
         sendError: reason,
@@ -1023,6 +1054,7 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
     void Function(int sent, int total)? onProgress,
     String? topicId,
     String? transferId,
+    bool deferMessage = false,
   }) async {
     if (!isConnected) {
       throw StateError('daemon 会话未连接');
@@ -1039,6 +1071,7 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
         'path': path,
         'topicId': ?topicId,
         'transferId': id,
+        if (deferMessage) 'defer': true,
       });
       return ChatFile.tryParse(data);
     } finally {

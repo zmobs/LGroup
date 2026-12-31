@@ -706,6 +706,14 @@ void main() {
     expect(find.text('WorkBuddy'), findsNothing);
     expect(tester.takeException(), isNull);
 
+    // 窄栏的「更多」菜单里，分身任务也不提供表情入口，但仍可上传文件。
+    await tester.tap(find.byTooltip('更多'));
+    await tester.pumpAndSettle();
+    expect(find.text('表情'), findsNothing);
+    expect(find.text('上传文件'), findsOneWidget);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+
     // 右栏可拖动区间两端（360 / 460）同样不溢出。
     for (final width in <double>[360, 460]) {
       tester.view.physicalSize = Size(width, 720);
