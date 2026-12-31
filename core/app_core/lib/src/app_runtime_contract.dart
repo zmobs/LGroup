@@ -124,10 +124,11 @@ const List<AppRuntimeContract> kAppRuntimeContracts = <AppRuntimeContract>[
             'model': <String, dynamic>{
               'type': 'string',
               'title': '模型',
-              'description': '模型（provider/model）；不填沿用 OpenCode 本机默认',
+              'description': '模型（provider/model）；不填沿用本机默认',
               'minLength': 1,
               'maxLength': 200,
               'pattern': r'^[A-Za-z0-9._:/@+-]+$',
+              'x-lgroup': <String, dynamic>{'group': '模型', 'order': 1},
             },
             'agent': <String, dynamic>{
               'type': 'string',
@@ -136,6 +137,7 @@ const List<AppRuntimeContract> kAppRuntimeContracts = <AppRuntimeContract>[
               'minLength': 1,
               'maxLength': 80,
               'pattern': r'^[A-Za-z0-9._-]+$',
+              'x-lgroup': <String, dynamic>{'group': '模型', 'order': 2},
             },
             'variant': <String, dynamic>{
               'type': 'string',
@@ -144,6 +146,31 @@ const List<AppRuntimeContract> kAppRuntimeContracts = <AppRuntimeContract>[
               'minLength': 1,
               'maxLength': 80,
               'pattern': r'^[A-Za-z0-9._-]+$',
+              'x-lgroup': <String, dynamic>{'group': '模型', 'order': 3},
+            },
+            'title': <String, dynamic>{
+              'type': 'string',
+              'title': '会话标题',
+              'description': '给这段会话起个标题；不填由 OpenCode 截取指令生成',
+              'minLength': 1,
+              'maxLength': 120,
+              'x-lgroup': <String, dynamic>{
+                'group': '高级',
+                'advanced': true,
+                'order': 1,
+              },
+            },
+            'auto': <String, dynamic>{
+              'type': 'boolean',
+              'title': '自动批准权限',
+              'description': '追加 --auto，自动批准未显式拒绝的权限（危险）',
+              'default': false,
+              'x-lgroup': <String, dynamic>{
+                'group': '权限',
+                'risk': 'high',
+                'requiresConfirm': true,
+                'order': 1,
+              },
             },
           },
           'required': <String>['instruction'],
@@ -154,7 +181,13 @@ const List<AppRuntimeContract> kAppRuntimeContracts = <AppRuntimeContract>[
           <String>['-m', '{model}'],
           <String>['--agent', '{agent}'],
           <String>['--variant', '{variant}'],
+          <String>['--title', '{title}'],
         ],
+        flagArgvGroups: <String, List<String>>{
+          'auto': <String>['--auto'],
+        },
+        // 附件由执行端下载到工作区后经 `-f <path>` 交给 OpenCode。
+        attachmentArgv: <String>['-f', '{path}'],
         supportsSessionResume: true,
         resumeFlag: '--session',
         supportsProjectDirectory: true,
@@ -216,6 +249,23 @@ const List<AppRuntimeContract> kAppRuntimeContracts = <AppRuntimeContract>[
                 'enum': <String>['Read', 'Grep', 'Glob', 'WebSearch'],
               },
               'maxItems': 4,
+              'x-lgroup': <String, dynamic>{
+                'group': '工具',
+                'widget': 'multiSelect',
+                'order': 1,
+              },
+            },
+            'skipPermissions': <String, dynamic>{
+              'type': 'boolean',
+              'title': '跳过权限确认',
+              'description': '追加 -y，自动批准所有工具调用（高风险）',
+              'default': false,
+              'x-lgroup': <String, dynamic>{
+                'group': '权限',
+                'risk': 'high',
+                'requiresConfirm': true,
+                'order': 1,
+              },
             },
           },
           'required': <String>['instruction'],
@@ -231,6 +281,9 @@ const List<AppRuntimeContract> kAppRuntimeContracts = <AppRuntimeContract>[
           '--permission-mode',
           'acceptEdits',
         ],
+        flagArgvGroups: <String, List<String>>{
+          'skipPermissions': <String>['-y'],
+        },
         // 内置 CLI 是无扩展名的 Node 脚本：用 node 启动，并强制命中 WorkBuddy
         // 自带的 lite-wb 产物；登录态由 CLI 自己持久化，不复用桌面端登录文件
         //（置空 CODEBUDDY_AUTH_FILE_PATH，避免宿主机继承桌面端注入的覆盖路径）。
@@ -244,7 +297,8 @@ const List<AppRuntimeContract> kAppRuntimeContracts = <AppRuntimeContract>[
           'CODEBUDDY_AUTH_FILE_PATH':
               '{home}/.lgroup/workbuddy-cli/auth/workbuddy-desktop.info',
         },
-        // -y 与 --resume 只能在 owner 设置里打开，由执行端追加，模型不能传参。
+        // owner 级 -y 默认值仍由「应用」页的运行选项提供；任务级开关走上面的
+        // 结构化参数 skipPermissions，两者都只会追加同一个字面量 -y。
         supportsOwnerSkipPermissions: true,
         supportsSessionResume: true,
         supportsProjectDirectory: true,
@@ -285,14 +339,79 @@ const List<AppRuntimeContract> kAppRuntimeContracts = <AppRuntimeContract>[
                 'enum': <String>['Read', 'Grep', 'Glob', 'WebSearch'],
               },
               'maxItems': 4,
+              'x-lgroup': <String, dynamic>{
+                'group': '工具',
+                'widget': 'multiSelect',
+                'order': 1,
+              },
             },
             'model': <String, dynamic>{
               'type': 'string',
               'title': '模型',
-              'description': '模型名称；不填沿用 Qoder CN 本机默认',
+              'description': '模型名称；不填沿用本机默认',
               'minLength': 1,
               'maxLength': 200,
               'pattern': r'^[A-Za-z0-9._:/@+-]+$',
+              'x-lgroup': <String, dynamic>{'group': '模型', 'order': 1},
+            },
+            'agent': <String, dynamic>{
+              'type': 'string',
+              'title': 'Agent',
+              'description': '要使用的 agent 名称；不填沿用默认',
+              'minLength': 1,
+              'maxLength': 80,
+              'pattern': r'^[A-Za-z0-9._-]+$',
+              'x-lgroup': <String, dynamic>{'group': '模型', 'order': 2},
+            },
+            'permissionMode': <String, dynamic>{
+              'type': 'string',
+              'title': '权限模式',
+              'description': '工具权限审批策略；默认 dont_ask',
+              'enum': <String>[
+                'default',
+                'accept_edits',
+                'bypass_permissions',
+                'dont_ask',
+                'auto',
+              ],
+              'default': 'dont_ask',
+              'x-lgroup': <String, dynamic>{
+                'group': '权限',
+                'widget': 'select',
+                'order': 1,
+                'riskyValues': <String>['bypass_permissions', 'auto'],
+                'optionLabels': <String, String>{
+                  'default': '默认（逐项询问）',
+                  'accept_edits': '接受编辑',
+                  'bypass_permissions': '跳过权限检查（危险）',
+                  'dont_ask': '不询问（dont_ask）',
+                  'auto': '自动（危险）',
+                },
+              },
+            },
+            'maxOutputTokens': <String, dynamic>{
+              'type': 'integer',
+              'title': '最大输出 Token',
+              'description': '模型单次最大输出 token；不填沿用 CLI 默认',
+              'minimum': 64,
+              'maximum': 200000,
+              'x-lgroup': <String, dynamic>{
+                'group': '高级',
+                'advanced': true,
+                'order': 1,
+              },
+            },
+            'appendSystemPrompt': <String, dynamic>{
+              'type': 'string',
+              'title': '追加系统提示',
+              'description': '追加到默认系统提示之后，影响模型行为',
+              'minLength': 1,
+              'maxLength': 2000,
+              'x-lgroup': <String, dynamic>{
+                'group': '高级',
+                'advanced': true,
+                'order': 2,
+              },
             },
           },
           'required': <String>['instruction'],
@@ -303,14 +422,19 @@ const List<AppRuntimeContract> kAppRuntimeContracts = <AppRuntimeContract>[
           '--output-format',
           'json',
           '--permission-mode',
-          'dont_ask',
+          '{permissionMode}',
           '--allowed-tools',
           '{allowedTools}',
           '{instruction}',
         ],
         optionalArgvGroups: <List<String>>[
           <String>['-m', '{model}'],
+          <String>['--agent', '{agent}'],
+          <String>['--max-output-tokens', '{maxOutputTokens}'],
+          <String>['--append-system-prompt', '{appendSystemPrompt}'],
         ],
+        // 附件由执行端下载到工作区后经 `--attachment <path>` 交给 Qoder CN。
+        attachmentArgv: <String>['--attachment', '{path}'],
         // --resume 只能在 owner 设置里打开，由执行端追加，模型不能传参。
         supportsSessionResume: true,
         resumeFlag: '--resume',

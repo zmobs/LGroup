@@ -7,6 +7,21 @@
 ///   `--output-format stream-json`：`system/init`、`assistant`、`result`）。
 enum AppInvokeOutputFormat { plain, jsonObject, opencodeEvents, jsonEvents }
 
+/// 一次调用随任务下发的本机附件：由执行端下载到工作区后构造，模型/用户不能传任意路径。
+class AppInvokeAttachment {
+  const AppInvokeAttachment({
+    required this.name,
+    required this.path,
+    this.contentType = '',
+  });
+
+  final String name;
+
+  /// 执行端工作区里的绝对路径。
+  final String path;
+  final String contentType;
+}
+
 /// 一个受管应用对外暴露的受控调用动作。
 ///
 /// [description] + [parameters] 就是这条动作的「调用文档」真源：模型按 JSON
@@ -42,6 +57,8 @@ class AppInvokeSpec {
     this.resumeFlag = '--resume',
     this.outputFormat = AppInvokeOutputFormat.plain,
     this.optionalArgvGroups = const <List<String>>[],
+    this.flagArgvGroups = const <String, List<String>>{},
+    this.attachmentArgv = const <String>[],
     this.interpreter = '',
     this.environment = const <String, String>{},
   });
@@ -134,6 +151,19 @@ class AppInvokeSpec {
   ///
   /// 用于可选开关（如 `-m {model}`）：未填时不能留下悬空的 flag。
   final List<List<String>> optionalArgvGroups;
+
+  /// 布尔开关参数 → 该参数为 true 时追加的字面量片段（如 `auto: ['--auto']`）。
+  ///
+  /// 参数仍必须是 schema 里声明的 boolean 字段，开关本身由代码写死，
+  /// UI 只决定开/关；高风险开关在 schema 的 `x-lgroup.risk` 标出。
+  final Map<String, List<String>> flagArgvGroups;
+
+  /// 原生附件参数模板：有附件时对每个附件渲染一次并追加到 argv，如
+  /// OpenCode `['-f', '{path}']`、Qoder CN `['--attachment', '{path}']`。
+  ///
+  /// 可用占位符只有 `{path}` / `{name}` / `{contentType}`；留空表示在指令后
+  /// 追加附件清单，由应用的读文件工具自行查看。路径只能来自执行端下载结果。
+  final List<String> attachmentArgv;
 
   /// 入口是脚本时使用的解释器（例如 Node CLI 用 `node`）；空串表示直接执行。
   ///
@@ -237,6 +267,56 @@ class AppInvokeSpec {
       }
     }
     return result;
+  }
+
+  /// 渲染布尔开关：参数值为 true 时追加声明的字面量片段。
+  List<String> renderFlagArgv(Map<String, dynamic> args) {
+    final result = <String>[];
+    for (final entry in flagArgvGroups.entries) {
+      if (args[entry.key] != true) {
+        continue;
+      }
+      result.addAll(entry.value);
+    }
+    return result;
+  }
+
+  /// 渲染原生附件参数：对每个附件把 [attachmentArgv] 展开一次并追加到 argv。
+  List<String> renderAttachmentArgv(List<AppInvokeAttachment> attachments) {
+    final result = <String>[];
+    if (attachments.isEmpty || attachmentArgv.isEmpty) {
+      return result;
+    }
+    for (final attachment in attachments) {
+      for (final token in attachmentArgv) {
+        result.add(
+          token.replaceAllMapped(_placeholderPattern, (match) {
+            return switch (match.group(1) ?? '') {
+              'path' => attachment.path,
+              'name' => attachment.name,
+              'contentType' => attachment.contentType,
+              _ => match.group(0)!,
+            };
+          }),
+        );
+      }
+    }
+    return result;
+  }
+
+  /// 读取单个参数的 schema；不存在时返回 null。
+  Map<String, dynamic>? schemaFor(String parameter) {
+    final properties = parameters['properties'];
+    if (properties is! Map) {
+      return null;
+    }
+    final schema = properties[parameter];
+    if (schema is! Map) {
+      return null;
+    }
+    return <String, dynamic>{
+      for (final entry in schema.entries) '${entry.key}': entry.value,
+    };
   }
 
   /// 可选参数组里出现的全部占位符名。

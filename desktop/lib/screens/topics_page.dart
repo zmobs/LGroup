@@ -16,6 +16,7 @@ import 'package:lgroup_app_kit/services/apps/app_manager_service.dart';
 import 'package:lgroup_app_kit/services/chat/chat_controller.dart';
 import 'package:lgroup_app_kit/services/chat/complex_task_readiness.dart';
 import 'package:lgroup_app_kit/services/chat/local_terminal.dart';
+import 'package:lgroup_app_kit/widgets/apps/app_param_form.dart';
 import 'package:lgroup_app_kit/widgets/empty_state.dart';
 import 'package:lgroup_app_kit/widgets/page_header.dart';
 import 'package:lgroup_app_kit/widgets/pane_viewport.dart';
@@ -2456,9 +2457,8 @@ class _TopicsPageState extends State<TopicsPage> {
         scopeType: result.scopeType,
         scopeId: result.scopeId,
         participants: result.participants,
-        // 分身任务统一清空旧运行参数：用户只选分身与应用，不再维护动作参数。
         invokeArgs: result.kind == ChatTopicKind.complex
-            ? const <String, dynamic>{}
+            ? result.invokeArgs
             : null,
       );
     }
@@ -2947,6 +2947,14 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
   };
   String _error = '';
 
+  /// 任务级运行参数（`topic.invokeArgs` 形状：只存与默认值的差异）。
+  late Map<String, dynamic> _invokeArgs = <String, dynamic>{
+    ...?widget.existing?.invokeArgs,
+  };
+
+  /// 当前 `_invokeArgs` 对应的动作 id；切换动作时清空旧参数。
+  late String _argsActionId = widget.existing?.actionId ?? '';
+
   /// 从具体应用节点点「+」进入时的预选值：在能力清单到位前 / 暂时不可用时
   /// 必须守住，绝不能被 _normalizeComplex 悄悄改写成默认对话（dialog）。
   late String? _pinnedTerminalId = widget.existing == null
@@ -3350,6 +3358,10 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
     if (!actions.contains(_actionId)) {
       _actionId = actions.isEmpty ? '' : actions.first;
     }
+    if (_actionId != _argsActionId) {
+      _argsActionId = _actionId;
+      _invokeArgs = <String, dynamic>{};
+    }
     // 新建时自动落到第一个可选工程（未下载的也可以，执行时自动克隆）；
     // 编辑时保留原值，交给提交时校验，避免「打开编辑就悄悄换了工程」。
     if (_isCreate) {
@@ -3418,6 +3430,8 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
           _pinnedTerminalId = value;
           // 换了执行终端，应用预选随之失效，按新终端的能力重新选。
           _pinnedAppId = null;
+          _argsActionId = '';
+          _invokeArgs = <String, dynamic>{};
           _normalizeComplex();
         }),
       ),
@@ -3444,6 +3458,8 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
         onChanged: (value) => setState(() {
           _appId = value ?? '';
           _pinnedAppId = value;
+          _argsActionId = '';
+          _invokeArgs = <String, dynamic>{};
           _normalizeComplex();
         }),
       ),
@@ -3457,13 +3473,14 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
       ] else ...[
         const SizedBox(height: AppSpacing.sm),
         _buildAppCapabilityCard(context),
+        _buildRunParamsSection(context),
       ],
       const SizedBox(height: AppSpacing.sm),
       _buildProjectField(context),
       const SizedBox(height: AppSpacing.xs),
       Text(
         '选定分身与智能应用后，每条消息都会作为对话直接发给应用并续接同一段会话；'
-        '不需要再选动作或填写运行参数，也不会再弹调用确认。',
+        '运行参数按任务保存，默认即可直接运行。',
         style: AppTextStyles.caption(scheme),
       ),
       const SizedBox(height: AppSpacing.md),
@@ -3587,6 +3604,88 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
       }
     }
     return parts.join(' · ');
+  }
+
+  /// 当前选中的应用动作（用于解析运行参数 Schema）。
+  ChatCapabilityAction? get _selectedAction {
+    for (final action in _appActionsFor(_terminalId, _appId)) {
+      if (action.id == _actionId) {
+        return action;
+      }
+    }
+    for (final option in _complexOptions) {
+      if (option.terminalId == _terminalId &&
+          option.appId == _appId &&
+          option.actionId == _actionId) {
+        return option.action;
+      }
+    }
+    return null;
+  }
+
+  AppParamSchema get _paramSchema {
+    final action = _selectedAction;
+    if (action == null) {
+      return AppParamSchema.empty;
+    }
+    return AppParamSchema.fromParameters(action.parameters);
+  }
+
+  Widget _buildRunParamsSection(BuildContext context) {
+    final schema = _paramSchema;
+    if (schema.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      key: const ValueKey<String>('app-run-params'),
+      margin: const EdgeInsets.only(top: AppSpacing.sm),
+      padding: const EdgeInsets.all(AppSpacing.sm),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.5)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(Icons.tune_rounded, size: 16, color: scheme.primary),
+              const SizedBox(width: AppSpacing.xs),
+              Expanded(
+                child: Text(
+                  '运行参数',
+                  style: TextStyle(
+                    fontSize: AppTextSizes.body,
+                    fontWeight: FontWeight.w600,
+                    color: scheme.onSurface,
+                  ),
+                ),
+              ),
+              if (_invokeArgs.isNotEmpty)
+                TextButton(
+                  key: const ValueKey<String>('app-param-reset'),
+                  onPressed: () =>
+                      setState(() => _invokeArgs = <String, dynamic>{}),
+                  child: const Text('恢复默认'),
+                ),
+            ],
+          ),
+          Text(
+            '参数按任务保存并作用于每条消息；界面只展示该应用声明的字段。',
+            style: AppTextStyles.caption(scheme),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          AppParamForm(
+            schema: schema,
+            value: _invokeArgs,
+            onChanged: (next) => setState(() => _invokeArgs = next),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildAppCapabilityCard(BuildContext context) {
@@ -4388,7 +4487,7 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
     return '以下工程有参与分身未下载：${missingNames.join('、')}（先在分身上克隆或添加）';
   }
 
-  void _submit() {
+  Future<void> _submit() async {
     final typedName = _isCreate
         ? _name.text.trim()
         : (widget.existing?.name ?? '');
@@ -4454,6 +4553,20 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
       setState(() => _error = reason);
       return;
     }
+    final schema = _isComplex ? _paramSchema : AppParamSchema.empty;
+    final effectiveArgs = schema.withDefaults(_invokeArgs);
+    final argsError = schema.validate(effectiveArgs);
+    if (argsError != null) {
+      setState(() => _error = argsError);
+      return;
+    }
+    final invokeArgs = schema.diffFromDefaults(effectiveArgs);
+    if (_isComplex && invokeArgs.isNotEmpty) {
+      final confirmed = await confirmAppParamRisks(context, schema, invokeArgs);
+      if (!confirmed || !mounted) {
+        return;
+      }
+    }
     // 远程应用会话的名称可以留空：按「应用 · 项目」生成一个能一眼认出来的默认名。
     final name = typedName.isNotEmpty
         ? typedName
@@ -4475,8 +4588,8 @@ class _TopicFormDialogState extends State<_TopicFormDialog> {
         participants: _isComplex
             ? <String>[_terminalId]
             : _participants.toList(growable: false),
-        // 分身任务走纯对话，不绑定额外运行参数；动作参数默认值由执行端补齐。
-        invokeArgs: const <String, dynamic>{},
+        // 分身任务只保存与默认值不同的声明参数；默认值由执行端补齐。
+        invokeArgs: _isComplex ? invokeArgs : const <String, dynamic>{},
       ),
     );
   }

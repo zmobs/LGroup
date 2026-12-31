@@ -17,6 +17,7 @@ export 'src/app_invoke_spec.dart';
 export 'src/app_invoker.dart';
 export 'src/app_manifest_service.dart';
 export 'src/app_manifest_sync.dart';
+export 'src/app_param_meta.dart';
 export 'src/app_projection.dart';
 export 'src/app_registry.dart';
 export 'src/app_runtime_contract.dart';

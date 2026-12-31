@@ -95,6 +95,8 @@ void main() {
         'model',
         'agent',
         'variant',
+        'title',
+        'auto',
       });
       expect(opencode.argvTemplate, isNot(contains('--allowedTools')));
       expect(opencode.supportsSessionResume, isTrue);
@@ -105,9 +107,22 @@ void main() {
           <String>['-m', '{model}'],
           <String>['--agent', '{agent}'],
           <String>['--variant', '{variant}'],
+          <String>['--title', '{title}'],
         ]),
       );
-      expect(opencode.parameterNames, isNot(contains('auto')));
+      expect(opencode.flagArgvGroups['auto'], <String>['--auto']);
+      expect(opencode.renderFlagArgv(<String, dynamic>{'auto': true}), <String>[
+        '--auto',
+      ]);
+      expect(opencode.renderFlagArgv(<String, dynamic>{'auto': false}), isEmpty);
+      expect(
+        (opencode.schemaFor('auto')?['x-lgroup'] as Map?)?['risk'],
+        'high',
+      );
+      expect(
+        (opencode.schemaFor('auto')?['x-lgroup'] as Map?)?['requiresConfirm'],
+        isTrue,
+      );
       final qodercn = specById('qodercn.run');
       expect(qodercn.allowedValuesFor('allowedTools'), <String>{
         'Read',
@@ -119,10 +134,31 @@ void main() {
         'instruction',
         'allowedTools',
         'model',
+        'agent',
+        'permissionMode',
+        'maxOutputTokens',
+        'appendSystemPrompt',
       });
       expect(qodercn.argvTemplate, containsAll(<String>['-p', 'json']));
       expect(qodercn.argvTemplate, contains('--permission-mode'));
-      expect(qodercn.argvTemplate, contains('dont_ask'));
+      expect(qodercn.argvTemplate, contains('{permissionMode}'));
+      expect(qodercn.allowedValuesFor('permissionMode'), <String>{
+        'default',
+        'accept_edits',
+        'bypass_permissions',
+        'dont_ask',
+        'auto',
+      });
+      expect(qodercn.schemaFor('permissionMode')?['default'], 'dont_ask');
+      expect(
+        qodercn.optionalArgvGroups,
+        containsAll(<List<String>>[
+          <String>['-m', '{model}'],
+          <String>['--agent', '{agent}'],
+          <String>['--max-output-tokens', '{maxOutputTokens}'],
+          <String>['--append-system-prompt', '{appendSystemPrompt}'],
+        ]),
+      );
       expect(qodercn.supportsOwnerSkipPermissions, isFalse);
       expect(qodercn.supportsSessionResume, isTrue);
       expect(qodercn.resumeFlag, '--resume');
@@ -137,16 +173,42 @@ void main() {
       expect(opencode.remoteSession, isTrue);
     });
 
-    test('危险开关只能由 owner 设置，不能进模型参数', () {
+    test('危险开关只能作为带风险确认的结构化布尔字段，不能进模板或原始参数', () {
       final workbuddy = specById('workbuddy.run');
       expect(workbuddy.supportsOwnerSkipPermissions, isTrue);
       expect(workbuddy.supportsSessionResume, isTrue);
+      expect(workbuddy.flagArgvGroups['skipPermissions'], <String>['-y']);
+      expect(
+        workbuddy.schemaFor('skipPermissions')?['type'],
+        'boolean',
+      );
+      expect(
+        (workbuddy.schemaFor('skipPermissions')?['x-lgroup'] as Map?)?['risk'],
+        'high',
+      );
       for (final spec in allSpecs()) {
-        expect(spec.parameterNames, isNot(contains('skipPermissions')));
         expect(spec.parameterNames, isNot(contains('resumeSession')));
         expect(spec.parameterNames, isNot(contains('sessionId')));
         expect(spec.parameterNames, isNot(contains('workingDirectory')));
         expect(spec.parameterNames, isNot(contains('projectDir')));
+        // 每个 flagArgvGroups 的 key 必须是已声明的 boolean 参数，且带风险确认。
+        for (final key in spec.flagArgvGroups.keys) {
+          final schema = spec.schemaFor(key);
+          expect(schema, isNotNull, reason: '${spec.id} 的开关 $key 没有 schema 定义');
+          expect(schema!['type'], 'boolean', reason: '${spec.id} 的开关 $key 必须是布尔参数');
+          final meta = schema['x-lgroup'];
+          expect(meta, isA<Map>(), reason: '${spec.id} 的开关 $key 缺少 x-lgroup');
+          expect(
+            (meta as Map)['risk'],
+            isNot('low'),
+            reason: '${spec.id} 的开关 $key 必须标注风险等级',
+          );
+          expect(
+            meta['requiresConfirm'],
+            isTrue,
+            reason: '${spec.id} 的开关 $key 必须要求确认',
+          );
+        }
       }
       expect(workbuddy.parameterNames, isNot(contains('projectId')));
     });
@@ -236,6 +298,21 @@ void main() {
             isNot(matches(RegExp(r'[;&|<>`$]'))),
             reason: '${spec.id} 模板不应含 shell 元字符',
           );
+        }
+        // 结构化开关只允许字面量片段，且绝不能含占位符或 shell 元字符。
+        for (final group in spec.flagArgvGroups.values) {
+          for (final token in group) {
+            expect(
+              token.contains('{'),
+              isFalse,
+              reason: '${spec.id} 开关片段不应带占位符',
+            );
+            expect(
+              token,
+              isNot(matches(RegExp(r'[;&|<>`$]'))),
+              reason: '${spec.id} 开关片段不应含 shell 元字符',
+            );
+          }
         }
       }
     });
