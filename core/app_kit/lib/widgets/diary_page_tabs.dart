@@ -166,12 +166,12 @@ class DiaryPageTabs extends StatelessWidget {
         const PopupMenuItem(value: 'rename', child: Text('重命名')),
         PopupMenuItem(
           value: 'left',
-          enabled: index > 0,
+          enabled: index > 1,
           child: const Text('向前移动'),
         ),
         PopupMenuItem(
           value: 'right',
-          enabled: index < pages.length - 1,
+          enabled: index > 0 && index < pages.length - 1,
           child: const Text('向后移动'),
         ),
         PopupMenuItem(

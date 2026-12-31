@@ -101,6 +101,56 @@ void main() {
     expect(await repository.entryDates(), isEmpty);
   });
 
+  test('keeps an empty default first page when child pages exist', () async {
+    const dateKey = '2026-10-28';
+    await repository.saveDay(
+      dateKey,
+      const DiaryDay(
+        dateKey: dateKey,
+        pages: [
+          DiaryPage(id: 'pg_default1', title: '', body: ''),
+          DiaryPage(id: 'pg_child001', title: '子页', body: '子页正文'),
+        ],
+      ),
+    );
+
+    expect(await pageContentFile(dateKey, 'pg_default1').exists(), isTrue);
+    expect(
+      await indexFile(dateKey).readAsString(),
+      contains('- [未命名页](pages/pg_default1/content.md)'),
+    );
+
+    // 读取时默认页仍在第一位，不会被子页顶替；contentFor 也保留它的页标记。
+    final day = await repository.loadDay(dateKey);
+    expect(day.pages.map((page) => page.id), ['pg_default1', 'pg_child001']);
+    expect(day.pages.first.title, isEmpty);
+    expect(day.pages.first.body, isEmpty);
+    final composed = await repository.contentFor(dateKey);
+    expect(composed, contains('<!-- page:start id="pg_default1"'));
+    expect(
+      DiaryPages.split(composed).map((page) => page.id),
+      ['pg_default1', 'pg_child001'],
+    );
+
+    // 编辑子页再次保存后，默认页仍保留在第一页且目录不丢。
+    await repository.saveDay(
+      dateKey,
+      const DiaryDay(
+        dateKey: dateKey,
+        pages: [
+          DiaryPage(id: 'pg_default1', title: '', body: ''),
+          DiaryPage(id: 'pg_child001', title: '子页', body: '修改后的正文'),
+        ],
+      ),
+    );
+    expect(await pageContentFile(dateKey, 'pg_default1').exists(), isTrue);
+    final reloaded = await repository.loadDay(dateKey);
+    expect(reloaded.pages.map((page) => page.id), [
+      'pg_default1',
+      'pg_child001',
+    ]);
+  });
+
   test('keeps the day folder when it still holds other files', () async {
     await repository.save('2026-10-28', '# 内容');
     final dayDirectory = Directory(p.join(directory.path, '2026-10-28'));

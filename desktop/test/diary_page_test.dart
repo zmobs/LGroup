@@ -969,4 +969,36 @@ void main() {
     expect(find.byType(DiaryPageTabs), findsNothing);
     expect(find.text('2 / 2'), findsNothing);
   });
+
+  testWidgets('默认第一页不能移动，子页也不能顶替到第一页', (tester) async {
+    final dateKey = formatDateKey(DateTime.now());
+    repository.entries[dateKey] =
+        '<!-- page:start id="pg_default1" -->\n'
+        '默认页内容\n'
+        '<!-- page:end -->\n'
+        '<!-- page:start id="pg_child001" title="子页" -->\n'
+        '子页内容\n'
+        '<!-- page:end -->';
+
+    await _pumpDiary(tester, repository);
+
+    await tester.tap(find.byTooltip('页操作：第 1 页'));
+    await tester.pumpAndSettle();
+    var items = tester
+        .widgetList<PopupMenuItem<String>>(find.byType(PopupMenuItem<String>))
+        .toList();
+    expect(items.firstWhere((item) => item.value == 'right').enabled, isFalse);
+    expect(items.firstWhere((item) => item.value == 'left').enabled, isFalse);
+    await tester.tapAt(const Offset(2, 2));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('切换到第 2 页'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('页操作：子页'));
+    await tester.pumpAndSettle();
+    items = tester
+        .widgetList<PopupMenuItem<String>>(find.byType(PopupMenuItem<String>))
+        .toList();
+    expect(items.firstWhere((item) => item.value == 'left').enabled, isFalse);
+  });
 }

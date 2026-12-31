@@ -212,14 +212,7 @@ class DiaryRepository {
   Future<void> _saveDay(String dateKey, List<DiaryPage> rawPages) async {
     final directory = _dayDirectoryFor(dateKey);
     final pages = DiaryPages.ensureIds(rawPages);
-    final meaningful = [
-      for (final page in pages)
-        if (page.title.trim().isNotEmpty ||
-            page.body.trim().isNotEmpty ||
-            page.hasStatus ||
-            page.tags.any((tag) => tag.trim().isNotEmpty))
-          page,
-    ];
+    final meaningful = _persistedPages(pages);
     final main = await _prepareMainFile(dateKey);
     final pagesDirectory = Directory(
       p.join(directory.path, DiaryPageFile.pagesDirectoryName),
@@ -285,18 +278,35 @@ class DiaryRepository {
   }
 
   String _composePages(List<DiaryPage> pages) {
-    final composed = [
-      for (final page in pages)
-        if (page.title.trim().isNotEmpty ||
-            page.body.trim().isNotEmpty ||
-            page.hasStatus ||
-            page.tags.any((tag) => tag.trim().isNotEmpty))
-          page,
-    ];
+    final composed = _persistedPages(pages);
     if (composed.isEmpty) {
       return '';
     }
     return DiaryPages.join(composed);
+  }
+
+  /// 决定哪些页需要落盘/拼装：第一页是默认页，只要还有任何子页就始终保留
+  /// （即使标题、正文、状态、标签全空），避免空默认页被过滤后整目录被清理，
+  /// 让有标题的子页顶替成第一页。只有一天完全没有内容时才整体省略。
+  List<DiaryPage> _persistedPages(List<DiaryPage> pages) {
+    if (pages.isEmpty) {
+      return const <DiaryPage>[];
+    }
+    bool hasContent(DiaryPage page) =>
+        page.title.trim().isNotEmpty ||
+        page.body.trim().isNotEmpty ||
+        page.hasStatus ||
+        page.tags.any((tag) => tag.trim().isNotEmpty);
+    final children = [
+      for (final page in pages.skip(1))
+        if (hasContent(page)) page,
+    ];
+    if (children.isEmpty) {
+      return hasContent(pages.first)
+          ? <DiaryPage>[pages.first]
+          : const <DiaryPage>[];
+    }
+    return <DiaryPage>[pages.first, ...children];
   }
 
   /// 在锁内读取、修改并写回日记正文。

@@ -2274,6 +2274,10 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
     if (index < 0 || target < 0 || target >= _pages.length) {
       return;
     }
+    if (index == 0 || target == 0) {
+      _showMessage('第一页是默认页，不能移动');
+      return;
+    }
     setState(() {
       final page = _pages.removeAt(index);
       _pages.insert(target, page);
@@ -2591,12 +2595,12 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
       const PopupMenuItem(value: 'add', child: Text('新增页')),
       PopupMenuItem(
         value: 'left',
-        enabled: index > 0,
+        enabled: index > 1,
         child: const Text('向前移动'),
       ),
       PopupMenuItem(
         value: 'right',
-        enabled: index < _pages.length - 1,
+        enabled: index > 0 && index < _pages.length - 1,
         child: const Text('向后移动'),
       ),
       PopupMenuItem(
