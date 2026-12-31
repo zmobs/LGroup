@@ -1509,7 +1509,9 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
   _spec(
     'browser.page.network',
     group: 'browser',
-    summary: '读取或清空无头会话捕获到的网络请求记录（可按 URL 子串与方法过滤）。',
+    summary:
+        '读取或清空无头会话通过 CDP Network 域捕获到的网络请求记录'
+        '（含请求头/请求体/状态码/响应体截断 64KB，可按 URL 子串与方法过滤）。',
     properties: <String, Object?>{
       'sessionId': _str('会话句柄'),
       'op': _str('操作：list（默认）/ clear'),

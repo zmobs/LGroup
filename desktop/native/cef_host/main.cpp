@@ -309,6 +309,7 @@ struct NetworkEntry {
   std::string method;
   std::map<std::string, std::string> headers;
   std::string requestBody;
+  std::string responseBody;
   int statusCode = 0;
   int64_t timestampMs = 0;
   bool isForMainFrame = false;
@@ -320,6 +321,10 @@ struct SessionShared {
   std::mutex mutex;
   std::string userAgent = kDefaultUserAgent;
   std::vector<NetworkEntry> network;
+  bool useCdpNetwork = false;
+  std::map<std::string, NetworkEntry> cdpNetwork;
+  std::vector<std::string> cdpOrder;
+  std::atomic<int> nextDevToolsId{1};
   std::atomic<int> viewportWidth{1280};
   std::atomic<int> viewportHeight{720};
 };
@@ -333,12 +338,196 @@ struct InitialCookie {
 
 struct Session;
 
+const size_t kCdpNetworkBodyLimit = 64 * 1024;
+const size_t kCdpNetworkEntryLimit = 500;
+
 struct SessionDevToolsObserver : public CefDevToolsMessageObserver {
   using Callback =
       std::function<void(const std::string& error,
                          CefRefPtr<CefDictionaryValue> result)>;
 
+  explicit SessionDevToolsObserver(std::shared_ptr<SessionShared> shared)
+      : shared_(std::move(shared)) {}
+
+  std::shared_ptr<SessionShared> shared_;
   std::map<int, Callback> pending;
+
+  std::string GetString(CefRefPtr<CefDictionaryValue> dict,
+                        const char* key) {
+    if (!dict || !dict->HasKey(key) || dict->GetType(key) != VTYPE_STRING) {
+      return std::string();
+    }
+    return dict->GetString(key).ToString();
+  }
+
+  // 不能在 OnDevToolsEvent 回调里同步重入 DevTools，否则会卡住消息处理。
+  void FetchResponseBody(CefRefPtr<CefBrowser> browser,
+                         const std::string& requestId,
+                         int attempt,
+                         CefRefPtr<SessionDevToolsObserver> self) {
+    if (!browser || !shared_) {
+      return;
+    }
+    const int messageId = shared_->nextDevToolsId.fetch_add(1);
+    pending[messageId] = [shared = shared_, requestId, attempt, browser, self](
+                             const std::string& error,
+                             CefRefPtr<CefDictionaryValue> result) {
+      std::string body;
+      if (error.empty() && result &&
+          result->HasKey("body") &&
+          result->GetType("body") == VTYPE_STRING) {
+        body = result->GetString("body").ToString();
+      }
+      if (!body.empty()) {
+        const bool base64 =
+            result && result->HasKey("base64Encoded") &&
+            result->GetType("base64Encoded") == VTYPE_BOOL &&
+            result->GetBool("base64Encoded");
+        if (base64) {
+          CefRefPtr<CefBinaryValue> binary =
+              CefBase64Decode(CefString(body));
+          if (binary) {
+            const size_t decodedSize = binary->GetSize();
+            if (decodedSize > 0) {
+              const size_t take =
+                  decodedSize > kCdpNetworkBodyLimit ? kCdpNetworkBodyLimit
+                                                     : decodedSize;
+              std::vector<char> buffer(take);
+              binary->GetData(buffer.data(), take, 0);
+              body.assign(buffer.data(), take);
+            }
+          }
+        } else if (body.size() > kCdpNetworkBodyLimit) {
+          body.resize(kCdpNetworkBodyLimit);
+        }
+        std::lock_guard<std::mutex> lock(shared->mutex);
+        auto it = shared->cdpNetwork.find(requestId);
+        if (it != shared->cdpNetwork.end()) {
+          it->second.responseBody = body;
+        }
+        return;
+      }
+      if (attempt < 2 && self) {
+        self->FetchResponseBody(browser, requestId, attempt + 1, self);
+      }
+    };
+    CefRefPtr<CefDictionaryValue> callParams = CefDictionaryValue::Create();
+    callParams->SetString("requestId", CefString(requestId));
+    PostUi([browser, messageId, callParams]() {
+      if (browser && browser->GetHost()) {
+        browser->GetHost()->ExecuteDevToolsMethod(
+            messageId, CefString("Network.getResponseBody"), callParams);
+      }
+    });
+  }
+
+  void OnDevToolsEvent(CefRefPtr<CefBrowser> browser,
+                       const CefString& method,
+                       const void* params,
+                       size_t params_size) override {
+    if (!shared_ || !browser || params_size == 0 || !params) {
+      return;
+    }
+    CefRefPtr<CefValue> root =
+        CefParseJSON(params, params_size, JSON_PARSER_RFC);
+    if (!root || root->GetType() != VTYPE_DICTIONARY) {
+      return;
+    }
+    CefRefPtr<CefDictionaryValue> dict = root->GetDictionary();
+    if (!dict) {
+      return;
+    }
+    const std::string name = method.ToString();
+    if (name == "Network.requestWillBeSent") {
+      const std::string requestId = GetString(dict, "requestId");
+      if (requestId.empty()) {
+        return;
+      }
+      NetworkEntry entry;
+      entry.timestampMs = NowEpochMs();
+      entry.source = "cdp";
+      if (dict->HasKey("type")) {
+        entry.isForMainFrame = GetString(dict, "type") == "Document";
+      }
+      if (dict->HasKey("request") &&
+          dict->GetType("request") == VTYPE_DICTIONARY) {
+        CefRefPtr<CefDictionaryValue> request = dict->GetDictionary("request");
+        entry.url = GetString(request, "url");
+        entry.method = GetString(request, "method");
+        CefRefPtr<CefDictionaryValue> headers =
+            request->HasKey("headers") &&
+                    request->GetType("headers") == VTYPE_DICTIONARY
+                ? request->GetDictionary("headers")
+                : nullptr;
+        if (headers) {
+          CefDictionaryValue::KeyList keys;
+          headers->GetKeys(keys);
+          for (const auto& key : keys) {
+            if (key.empty()) {
+              continue;
+            }
+            if (headers->HasKey(key) &&
+                headers->GetType(key) == VTYPE_STRING) {
+              entry.headers[key.ToString()] =
+                  headers->GetString(key).ToString();
+            }
+          }
+        }
+        const std::string postData = GetString(request, "postData");
+        if (!postData.empty()) {
+          entry.requestBody = postData.substr(0, 4096);
+        }
+      }
+      std::lock_guard<std::mutex> lock(shared_->mutex);
+      if (shared_->cdpNetwork.size() >= kCdpNetworkEntryLimit &&
+          shared_->cdpNetwork.find(requestId) == shared_->cdpNetwork.end()) {
+        return;
+      }
+      if (shared_->cdpNetwork.find(requestId) == shared_->cdpNetwork.end()) {
+        shared_->cdpOrder.push_back(requestId);
+      }
+      shared_->cdpNetwork[requestId] = std::move(entry);
+      return;
+    }
+    if (name == "Network.responseReceived") {
+      const std::string requestId = GetString(dict, "requestId");
+      if (requestId.empty() || !dict->HasKey("response") ||
+          dict->GetType("response") != VTYPE_DICTIONARY) {
+        return;
+      }
+      CefRefPtr<CefDictionaryValue> response = dict->GetDictionary("response");
+      const std::string url = GetString(response, "url");
+      const int statusCode =
+          response->HasKey("status") && response->GetType("status") == VTYPE_INT
+              ? response->GetInt("status")
+              : 0;
+      std::lock_guard<std::mutex> lock(shared_->mutex);
+      auto it = shared_->cdpNetwork.find(requestId);
+      if (it == shared_->cdpNetwork.end()) {
+        return;
+      }
+      if (!url.empty()) {
+        it->second.url = url;
+      }
+      it->second.statusCode = statusCode;
+      return;
+    }
+    if (name == "Network.loadingFinished") {
+      const std::string requestId = GetString(dict, "requestId");
+      if (requestId.empty()) {
+        return;
+      }
+      {
+        std::lock_guard<std::mutex> lock(shared_->mutex);
+        if (shared_->cdpNetwork.find(requestId) == shared_->cdpNetwork.end()) {
+          return;
+        }
+      }
+      CefRefPtr<SessionDevToolsObserver> self(this);
+      FetchResponseBody(browser, requestId, 0, self);
+      return;
+    }
+  }
 
   void OnDevToolsMethodResult(CefRefPtr<CefBrowser> browser,
                               int message_id,
@@ -627,6 +816,12 @@ class SessionResourceRequestHandler : public CefResourceRequestHandler {
       request->SetHeaderByName(CefString("User-Agent"), CefString(userAgent),
                                true);
     }
+    {
+      std::lock_guard<std::mutex> lock(shared_->mutex);
+      if (shared_->useCdpNetwork) {
+        return RV_CONTINUE;
+      }
+    }
 
     NetworkEntry entry;
     entry.url = request->GetURL().ToString();
@@ -683,6 +878,9 @@ class SessionResourceRequestHandler : public CefResourceRequestHandler {
     const std::string url = request->GetURL().ToString();
     const int statusCode = response->GetStatus();
     std::lock_guard<std::mutex> lock(shared_->mutex);
+    if (shared_->useCdpNetwork) {
+      return;
+    }
     for (auto it = shared_->network.rbegin(); it != shared_->network.rend();
          ++it) {
       if (it->url == url && it->statusCode == 0) {
@@ -732,9 +930,26 @@ class SessionLifeSpanHandler : public CefLifeSpanHandler {
   void OnAfterCreated(CefRefPtr<CefBrowser> browser) override {
     session_->browser = browser;
     auto host = browser->GetHost();
-    session_->devtools = new SessionDevToolsObserver();
+    if (session_->headless) {
+      std::lock_guard<std::mutex> lock(session_->shared->mutex);
+      session_->shared->useCdpNetwork = true;
+    }
+    session_->devtools = new SessionDevToolsObserver(session_->shared);
     session_->devtoolsRegistration =
         host->AddDevToolsMessageObserver(session_->devtools);
+    if (session_->headless) {
+      CefRefPtr<CefDictionaryValue> enableParams =
+          CefDictionaryValue::Create();
+      enableParams->SetInt("maxTotalBufferSize", 32 * 1024 * 1024);
+      enableParams->SetInt("maxResourceBufferSize", 4 * 1024 * 1024);
+      const int enableId = session_->shared->nextDevToolsId.fetch_add(1);
+      PostUi([browser, enableId, enableParams]() {
+        if (browser && browser->GetHost()) {
+          browser->GetHost()->ExecuteDevToolsMethod(
+              enableId, CefString("Network.enable"), enableParams);
+        }
+      });
+    }
 
     if (session_->hwnd) {
       RECT rc;
@@ -1089,7 +1304,7 @@ void CallSessionDevTools(const std::shared_ptr<Session>& session,
     SendError(requestId, "浏览器会话尚未就绪");
     return;
   }
-  const int messageId = session->nextDevToolsId++;
+  const int messageId = session->shared->nextDevToolsId.fetch_add(1);
   session->devtools->pending[messageId] = std::move(callback);
   const int assigned = session->browser->GetHost()->ExecuteDevToolsMethod(
       messageId, CefString(method), params);
@@ -1487,8 +1702,20 @@ void HandleTheBrowserCall(const std::shared_ptr<Session>& session,
   } else if (method == "networkEntries") {
     CefRefPtr<CefListValue> list = CefListValue::Create();
     std::lock_guard<std::mutex> lock(session->shared->mutex);
+    std::vector<NetworkEntry> entries;
+    if (session->shared->useCdpNetwork) {
+      entries.reserve(session->shared->cdpOrder.size());
+      for (const auto& requestId : session->shared->cdpOrder) {
+        auto it = session->shared->cdpNetwork.find(requestId);
+        if (it != session->shared->cdpNetwork.end()) {
+          entries.push_back(it->second);
+        }
+      }
+    } else {
+      entries = session->shared->network;
+    }
     size_t index = 0;
-    for (const auto& entry : session->shared->network) {
+    for (const auto& entry : entries) {
       CefRefPtr<CefDictionaryValue> item = CefDictionaryValue::Create();
       item->SetString("url", CefString(entry.url));
       item->SetString("method", CefString(entry.method));
@@ -1500,10 +1727,13 @@ void HandleTheBrowserCall(const std::shared_ptr<Session>& session,
       if (!entry.requestBody.empty()) {
         item->SetString("requestBody", CefString(entry.requestBody));
       }
+      if (!entry.responseBody.empty()) {
+        item->SetString("responseBody", CefString(entry.responseBody));
+      }
       if (entry.statusCode > 0) {
         item->SetInt("statusCode", entry.statusCode);
       }
-      item->SetInt("timestampMs", static_cast<int>(entry.timestampMs));
+      item->SetDouble("timestampMs", static_cast<double>(entry.timestampMs));
       item->SetBool("isForMainFrame", entry.isForMainFrame);
       item->SetBool("isRedirect", entry.isRedirect);
       item->SetString("source", CefString(entry.source));
@@ -1513,6 +1743,8 @@ void HandleTheBrowserCall(const std::shared_ptr<Session>& session,
   } else if (method == "clearNetworkEntries") {
     std::lock_guard<std::mutex> lock(session->shared->mutex);
     session->shared->network.clear();
+    session->shared->cdpNetwork.clear();
+    session->shared->cdpOrder.clear();
     SendResultNull(requestId);
   } else if (method == "setViewport") {
     CefRefPtr<CefDictionaryValue> viewport;

@@ -171,7 +171,7 @@
 | `browser.page.content` | 读取页面或指定元素的 HTML 或文本内容。 | `sessionId`<br>`selector`<br>`textOnly` | `state.found`：指定选择器是否命中（整页时恒为 true）<br>`state.content`：HTML 或文本内容<br>`state.selector`：回显选择器<br>`state.textOnly`：回显 textOnly | component.browser | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
 | `browser.page.screenshot` | 对无头会话页面截图：可传 CSS 选择器截取元素、rect 截取区域，省略时截取整个视口；返回 base64 PNG。 | `sessionId`<br>`selector`<br>`rect` | `state.imageBase64`：PNG 图片的 base64 数据<br>`state.mimeType`：图片 MIME 类型<br>`state.selector`：按选择器截图时回显<br>`state.rect`：按矩形截图时回显 | component.browser | 仅发布者 com.dobuilder；需 market 及以上安装来源；超时 30s |
 | `browser.page.cookies` | 读取、设置、删除或清空无头会话在指定地址下的 Cookie。 | `sessionId`<br>`op`<br>`url`<br>`name`<br>`value`<br>`domain`<br>`path` | `state.url`：实际操作的地址<br>`state.count`：list 时的 Cookie 数量<br>`state.cookies`：list 时的 Cookie 列表<br>`state.changed`：set 是否成功<br>`state.deleted`：delete 是否成功<br>`state.cleared`：clear 是否成功 | component.browser | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
-| `browser.page.network` | 读取或清空无头会话捕获到的网络请求记录（可按 URL 子串与方法过滤）。 | `sessionId`<br>`op`<br>`urlContains`<br>`method` | `state.supported`：当前平台是否支持请求捕获<br>`state.count`：list 时过滤后的记录条数<br>`state.totalCount`：list 时的记录总条数<br>`state.entries`：list 时的请求记录列表<br>`state.cleared`：clear 时是否已清空 | component.browser | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
+| `browser.page.network` | 读取或清空无头会话通过 CDP Network 域捕获到的网络请求记录（含请求头/请求体/状态码/响应体截断 64KB，可按 URL 子串与方法过滤）。 | `sessionId`<br>`op`<br>`urlContains`<br>`method` | `state.supported`：当前平台是否支持请求捕获<br>`state.count`：list 时过滤后的记录条数<br>`state.totalCount`：list 时的记录总条数<br>`state.entries`：list 时的请求记录列表<br>`state.cleared`：clear 时是否已清空 | component.browser | 仅发布者 com.dobuilder；需 market 及以上安装来源 |
 
 ## media
 
