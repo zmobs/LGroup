@@ -162,7 +162,29 @@ class PluginUiController extends ChangeNotifier {
     await _run(onLoad);
   }
 
-  Future<void> dispatch(PluginUiActionRef action) => _run(action);
+  Future<void> dispatch(PluginUiActionRef action) async {
+    await _run(action);
+  }
+
+  /// 顺序执行一组动作；任一动作失败/超时/异常即停止后续。
+  Future<void> dispatchAll(List<PluginUiActionRef> actions) async {
+    for (final action in actions) {
+      final ok = await _run(action);
+      if (!ok) {
+        return;
+      }
+    }
+  }
+
+  /// 控件事件：用 `{'value': value, 'checked': value}` 事件上下文解析
+  /// `action.params`（支持 `{{event.value}}` / `{{event.checked}}`）后执行动作。
+  Future<void> dispatchEvent(
+    PluginUiActionRef action, {
+    required Object? value,
+  }) {
+    final event = <String, Object?>{'value': value, 'checked': value};
+    return _run(action, event: event);
+  }
 
   /// 后台 tick 使用：不切换 busy、不弹 toast/关闭，只把结果合并进 `state`。
   ///
@@ -211,37 +233,37 @@ class PluginUiController extends ChangeNotifier {
     }
   }
 
-  Future<void> _run(PluginUiActionRef action) {
+  Future<bool> _run(PluginUiActionRef action, {Object? event}) async {
     // 关闭是页面行为，不需要注册动作实现。
     if (action.action == 'ui.close') {
       closeRequested = true;
       notifyListeners();
-      return Future<void>.value();
+      return true;
     }
     if (action.action == 'ui.cancel') {
-      final resolved = resolveValue(action.params);
+      final resolved = resolveValue(action.params, event: event);
       final params = resolved is Map<String, Object?>
           ? resolved
           : const <String, Object?>{};
       cancelAction(params);
-      return Future<void>.value();
+      return true;
     }
     if (action.action == 'ui.set_form') {
-      setFormFields(action.params);
-      return Future<void>.value();
+      setFormFields(action.params, event: event);
+      return true;
     }
     if (action.action == pluginReloadActionId) {
       final reload = onReloadRequested;
       if (reload != null) {
-        return Future<void>.sync(reload);
+        await Future<void>.sync(reload);
       }
-      return Future<void>.value();
+      return true;
     }
-    final resolved = resolveValue(action.params);
+    final resolved = resolveValue(action.params, event: event);
     final params = resolved is Map<String, Object?>
         ? resolved
         : const <String, Object?>{};
-    return _runResolved(action.action, params);
+    return _runResolvedChecked(action.action, params);
   }
 
   /// 取消在途动作与常驻 job（`ui.cancel` 也走这里）。
@@ -357,6 +379,14 @@ class PluginUiController extends ChangeNotifier {
     return _runResolved(action, params);
   }
 
+  /// 用已经解析好的参数执行动作，并返回是否成功（失败/超时/异常均为 false）。
+  Future<bool> dispatchResolvedChecked(
+    String action,
+    Map<String, Object?> params,
+  ) {
+    return _runResolvedChecked(action, params);
+  }
+
   /// 宿主主动推送的事件：更新页面状态，并按声明调用处理动作（handler）。
   ///
   /// 事件不来自插件的动作调用，而是宿主在订阅源上产生后直接推给页面：
@@ -407,12 +437,19 @@ class PluginUiController extends ChangeNotifier {
   }
 
   Future<void> _runResolved(String action, Map<String, Object?> params) async {
+    await _runResolvedChecked(action, params);
+  }
+
+  Future<bool> _runResolvedChecked(
+    String action,
+    Map<String, Object?> params,
+  ) async {
     if (_disposed) {
-      return;
+      return false;
     }
     final key = _actionKey(action, params);
     if (_inFlight.contains(key)) {
-      return;
+      return false;
     }
     final reporter = PluginActionReporter(
       action: action,
@@ -424,12 +461,13 @@ class PluginUiController extends ChangeNotifier {
     _busyCount += 1;
     error = null;
     notifyListeners();
+    var succeeded = false;
     try {
       final result = await dispatcher
           .dispatch(action, params, reporter: reporter)
           .timeout(_timeoutFor(action));
       if (_disposed) {
-        return;
+        return false;
       }
       state.addAll(result.state);
       form.addAll(result.form);
@@ -445,6 +483,8 @@ class PluginUiController extends ChangeNotifier {
         error = message != null && message.trim().isNotEmpty
             ? message
             : (result.code ?? '动作执行失败');
+      } else {
+        succeeded = true;
       }
       final hook = onActionCompleted;
       if (hook != null &&
@@ -470,6 +510,7 @@ class PluginUiController extends ChangeNotifier {
         notifyListeners();
       }
     }
+    return succeeded;
   }
 
   @override
@@ -501,7 +542,7 @@ class PluginUiController extends ChangeNotifier {
   }
 
   /// 解析 `state.foo` / `form.mottos.0`；缺失返回 null。
-  Object? resolvePath(String path, {Object? item}) {
+  Object? resolvePath(String path, {Object? item, Object? event}) {
     final segments = path.trim().split('.');
     if (segments.length < 2) {
       return null;
@@ -512,6 +553,7 @@ class PluginUiController extends ChangeNotifier {
       'ui' => <String, Object?>{'busy': busy, 'error': error},
       'env' => env,
       'item' => item,
+      'event' => event,
       _ => null,
     };
     for (final segment in segments.skip(1)) {
@@ -531,19 +573,22 @@ class PluginUiController extends ChangeNotifier {
   }
 
   /// 递归解析动作参数里的 `{{path}}`；整串绑定保留原始类型。
-  Object? resolveValue(Object? value) {
+  Object? resolveValue(Object? value, {Object? item, Object? event}) {
     if (value is String) {
-      return _resolveTemplate(value);
+      return _resolveTemplate(value, item: item, event: event);
     }
     if (value is List) {
-      return <Object?>[for (final item in value) resolveValue(item)];
+      return <Object?>[
+        for (final entry in value)
+          resolveValue(entry, item: item, event: event),
+      ];
     }
     if (value is Map) {
       final result = <String, Object?>{};
       for (final entry in value.entries) {
         final key = entry.key;
         if (key is String) {
-          result[key] = resolveValue(entry.value);
+          result[key] = resolveValue(entry.value, item: item, event: event);
         }
       }
       return result;
@@ -557,7 +602,7 @@ class PluginUiController extends ChangeNotifier {
   ///
   /// 整串只有一个占位符时返回原始类型（数字/布尔/数组），方便直接作为动作
   /// 参数；混排时把每个值转成文本再拼接。
-  Object? _resolveTemplate(String input) {
+  Object? _resolveTemplate(String input, {Object? item, Object? event}) {
     final matches = _templatePattern.allMatches(input).toList();
     if (matches.isEmpty) {
       return input;
@@ -565,13 +610,21 @@ class PluginUiController extends ChangeNotifier {
     if (matches.length == 1 &&
         matches.single.start == 0 &&
         matches.single.end == input.length) {
-      return _evaluateTemplate(matches.single.group(1)!.trim());
+      return _evaluateTemplate(
+        matches.single.group(1)!.trim(),
+        item: item,
+        event: event,
+      );
     }
     final buffer = StringBuffer();
     var cursor = 0;
     for (final match in matches) {
       buffer.write(input.substring(cursor, match.start));
-      buffer.write(_templateText(_evaluateTemplate(match.group(1)!.trim())));
+      buffer.write(
+        _templateText(
+          _evaluateTemplate(match.group(1)!.trim(), item: item, event: event),
+        ),
+      );
       cursor = match.end;
     }
     buffer.write(input.substring(cursor));
@@ -579,13 +632,13 @@ class PluginUiController extends ChangeNotifier {
   }
 
   /// 表达式：`路径` 或 `路径 | 转换(参数)`；转换只认固定白名单。
-  Object? _evaluateTemplate(String expression) {
+  Object? _evaluateTemplate(String expression, {Object? item, Object? event}) {
     final parts = expression.split('|');
     final path = parts.first.trim();
     if (path.isEmpty) {
       return null;
     }
-    var value = resolvePath(path);
+    var value = resolvePath(path, item: item, event: event);
     for (final raw in parts.skip(1)) {
       value = _applyTemplateTransform(value, raw.trim());
     }
@@ -692,27 +745,27 @@ class PluginUiController extends ChangeNotifier {
   }
 
   /// 展示组件用的取值：支持 `{bind, format}` 对象与字面量。
-  Object? resolveNodeValue(Object? value) {
+  Object? resolveNodeValue(Object? value, {Object? item, Object? event}) {
     if (value is Map) {
       final bind = value['bind'];
       if (bind is String) {
-        final raw = resolvePath(bind);
+        final raw = resolvePath(bind, item: item, event: event);
         final format = value['format'];
         return formatValue(raw, format is String ? format : null);
       }
     }
-    return resolveValue(value);
+    return resolveValue(value, item: item, event: event);
   }
 
   /// 取绑定的原始值（不做 `format`），样式类绑定用。
-  Object? resolveBoundValue(Object? value) {
+  Object? resolveBoundValue(Object? value, {Object? item, Object? event}) {
     if (value is Map) {
       final bind = value['bind'];
       if (bind is String) {
-        return resolvePath(bind);
+        return resolvePath(bind, item: item, event: event);
       }
     }
-    return resolveValue(value);
+    return resolveValue(value, item: item, event: event);
   }
 
   String formatValue(Object? value, String? format) {
@@ -838,8 +891,8 @@ class PluginUiController extends ChangeNotifier {
   ///
   /// 键是相对 `form.` 的字段名（可用 `.` 分层，如 `add.name`）；值先按绑定
   /// 解析，解析不到时按字面量写入。用于按钮打开弹窗这类纯页面交互。
-  void setFormFields(Map<String, Object?> fields) {
-    final resolved = resolveValue(fields);
+  void setFormFields(Map<String, Object?> fields, {Object? event}) {
+    final resolved = resolveValue(fields, event: event);
     final values = resolved is Map<String, Object?>
         ? resolved
         : const <String, Object?>{};

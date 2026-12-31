@@ -224,7 +224,15 @@ const Map<String, PluginComponentSpec> kPluginComponents =
         requiredProps: <String>{'bind', 'options'},
       ),
       'dialog': PluginComponentSpec(
-        props: <String>{'bind', 'title', 'description', 'closeLabel', 'gap'},
+        props: <String>{
+          'bind',
+          'title',
+          'description',
+          'closeLabel',
+          'gap',
+          'size',
+          'actions',
+        },
         children: true,
         requiredProps: <String>{'bind', 'title'},
       ),
@@ -261,15 +269,21 @@ const Map<String, PluginComponentSpec> kPluginComponents =
 ///
 /// - `flex`：在 `row` / `column` 里占的弹性权重（1–24）
 /// - `width` / `height`：dp，0–4096
-/// - `padding`：token（none/xs/sm/md/lg/xl）、0–96 的数值，或 `state.*` 绑定
+/// - `padding`：token（none/xs/sm/md/lg/xl）、0–96 的数值、边对象或绑定
+/// - `minWidth` / `maxWidth` / `minHeight` / `maxHeight`：dp，0–4096 或绑定
 /// - `transition`：内容变化时的过渡（none/fade/slide，或对象形式）
-/// - `onTap` / `onLongPress`：所有节点可点击；`button` 用自己的 `onTap`
+/// - `onTap` / `onLongPress`：所有节点可点击（单动作或最多 8 个动作的数组）；
+///   `button` 用自己的 `onTap`
 /// - `disabledIf`：条件成立时点击不生效
 /// - `tooltip`：任意节点都可声明悬停提示，支持绑定动态 state
 const Set<String> kLayoutProps = <String>{
   'flex',
   'width',
   'height',
+  'minWidth',
+  'maxWidth',
+  'minHeight',
+  'maxHeight',
   'padding',
   'transition',
   'onTap',
@@ -388,5 +402,6 @@ const Set<String> kActionIcons = <String>{
   'settings',
   'stop',
 };
+const Set<String> kDialogSizeTokens = <String>{'sm', 'md', 'lg'};
 const Set<String> kImageFits = <String>{'cover', 'contain', 'fill'};
 const Set<String> kSpacerSizes = <String>{'xs', 'sm', 'md', 'lg', 'xl'};

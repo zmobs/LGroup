@@ -24,6 +24,18 @@ double pluginGap(String? token) {
 
 double pluginPadding(String? token) => pluginGap(token);
 
+/// 把 DSL 里的 `gap` 值折成像素：数值（0–96）按 dp、token 走 [pluginGap]，
+/// 其他值走 [fallback] 对应的默认间距。
+double pluginGapValue(Object? value, {String fallback = 'md'}) {
+  if (value is num) {
+    return value.toDouble().clamp(0, 96).toDouble();
+  }
+  if (value is String) {
+    return pluginGap(value);
+  }
+  return pluginGap(fallback);
+}
+
 double pluginTextSize(String? token) {
   return switch (token) {
     'small' => AppTextSizes.small,

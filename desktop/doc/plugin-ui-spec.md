@@ -152,7 +152,8 @@
 - `disabledIf`：条件成立时点击/长按不生效，语法同 `visibleIf`。
 - `tooltip`：**所有节点**都可声明悬停提示（最长 200 字），支持字面量或绑定 `state.*` / `env.*`；卡片根节点常用它展示比紧凑正文更完整的动态说明。
 - `transition`：内容变化时的过渡，见 §3.3。
-- `padding`：token / 0–96 数值，也可以绑定 `state.*`。
+- `padding`：token / 0–96 数值，也可以绑定 `state.*`；也可写四边对象 `{top?,right?,bottom?,left?}`，每边为 token（`none`/`xs`~`xl`）或 0–96 数值。
+- `minWidth` / `maxWidth` / `minHeight` / `maxHeight`：通用布局尺寸约束，取 0–4096 数值或 `state.*` 绑定（映射为 `ConstrainedBox` 约束）。
 
 ### 3.3 过渡（transition）
 
@@ -173,8 +174,9 @@
 
 | token | 取值 |
 | --- | --- |
-| `gap` | `xs` `sm` `md` `lg` `xl`（不写时按 `md` = 12px） |
-| `padding` | `none` `xs` `sm` `md` `lg` `xl` |
+| `gap` | `xs` `sm` `md` `lg` `xl`，或 0–96 数值，也支持 `state.*` 绑定（不写时按 `md` = 12px） |
+| `padding` | `none` `xs` `sm` `md` `lg` `xl`，或 0–96 数值 / 绑定 / 四边对象 `{top,right,bottom,left}`（每边 token 或 0–96 数值） |
+| `minWidth` / `maxWidth` / `minHeight` / `maxHeight` | 通用布局尺寸约束，0–4096 数值或绑定 |
 | `align` | `start` `center` `end` `stretch` |
 | `justify` | `start` `center` `end` `spaceBetween` |
 | `tone` | `primary` `secondary` `error` `success` `warning` |
@@ -191,6 +193,11 @@
 - **间距**：没写 `gap` 时按 `md`（12px）排布——官方插件包与第三方包都依赖这个
   默认值。卡片槽位最小高度 140px 里每一处间距都要算进高度预算，卡片应显式写更小
   的 `gap`（例如 `xs`）。
+  `gap` 除 token 外也可写 0–96 数值或绑定；`padding` 支持整体 token / 0–96 数值 /
+  绑定，也可写四边对象 `{top?,right?,bottom?,left?}`（每边 token 或 0–96 数值）。
+- **尺寸约束**：所有通用节点可声明 `minWidth` / `maxWidth` / `minHeight` / `maxHeight`
+  （0–4096 数值或绑定），渲染层映射为 `ConstrainedBox`；只约束自身，不改变行内 `flex`
+  分配规则。
 - **行内分配**：
   - 写了 `flex` 的子节点按权重瓜分剩余空间（`flex: 1` = 占满剩余部分）。
   - **固定尺寸组件**（`button` / `status` / `image` / `spacer`）按自然宽度排布，
@@ -323,7 +330,11 @@
 | `section` | `title` `description` `children` `gap`、`background`（覆盖默认区块底色） |
 | `divider` | — |
 | `spacer` | `size`（`xs`~`xl`） |
-| `dialog` | `bind`（必须是 `form.*`，为真时弹出模态框，关闭写回 `false`）、`title` `description` `closeLabel` `gap` `children`（`title`/`description`/`closeLabel`/`gap` 都支持绑定） |
+| `dialog` | `bind`（必须是 `form.*`，为真时弹出模态框，关闭写回 `false`）、`title` `description` `closeLabel` `gap` `size` `actions` `children`（`title`/`description`/`closeLabel`/`gap`/`size` 都支持绑定） |
+
+`dialog.size` 取 `sm` / `md` / `lg`，内容区宽度分别为 360 / 520 / 720，缺省 `md`，可绑定。
+`dialog.actions` 为可选数组，元素是带 `type` 的通用叶子组件节点（通常是 `button`），不允许容器组件或嵌套 `dialog`；
+`actions` 非空时渲染在弹窗底部操作区，为空时保持原「标题栏关闭按钮」布局。
 
 ### 4.2 展示
 
@@ -335,7 +346,7 @@
 | `keyValue` | `items: [{label, value}]`，`value` 支持绑定 |
 | `image` | `src`（包内相对路径，或 `data:image/...;base64,...`）、`height`（token：`xs` 20px 行内小图标 / `sm` 80 / `lg` 180，缺省 120）、`fit` |
 | `list` | `items`（绑定数组）、`item`（模板节点）、`emptyText`（支持绑定）、`loadingBind`（`{bind: "state.loading"}`，为真时显示宿主骨架屏）；行增删带淡入/收起过渡 |
-| `dataGrid` | `rows`（绑定数组）、`columns: [{key,label,align?,format?}]` 或 `columnsBind`（绑定 `state.*` / `env.*` 的动态列）、`emptyText`、`selectBind`（`form.*` 行勾选）、`rowActions: [{label,variant?,onTap,confirm?,disabledIf?}]`；行内 `item.*` 可用于参数绑定 |
+| `dataGrid` | `rows`（绑定数组）、`columns: [{key,label,align?,format?}]` 或 `columnsBind`（绑定 `state.*` / `env.*` 的动态列）、`emptyText`、`selectBind`（`form.*` 行勾选）、`rowActions`；行内 `item.*` 可用于参数绑定。`rowActions` 条目既支持旧式按钮 `{label,variant?,onTap,confirm?,disabledIf?}`，也支持带 `type` 的通用叶子组件节点（如 `switch` / `checkbox` / `button`），按行内 `item.*` 解析，与通用组件同校验同渲染，不允许容器组件 |
 | `keyGrid` | `keys: [{id,label?,x,y,w,h,kind?}]`（相对坐标，`kind` 为 `white`/`black`）、`columns` `rows` `emptyText`、`active: {session?,bind?,field?}`（session 走宿主状态通道，bind 走 `state.*`）、`onPress: {action,params?}`（鼠标点击预览，低频） |
 | `dynamicForm` | `fields`（绑定数组，schema 来自 `state`/`env`/`form`）、`bind`（必须是 `form.*`，字段值写到 `bind.<key>`）、`emptyText` `gap`；字段描述 `{key,label?,type?,placeholder?,description?,enabled?,options?,min?,max?,suffix?,maxLength?,minLines?,maxLines?,onChange?}`，`type` 支持 `text`（默认）/ `multiline` / `secret` / `number` / `select` / `switch` / `checkbox` / `code` |
 
@@ -348,12 +359,16 @@
 | `numberField` | `bind` `label` `min` `max` `step` `suffix` `required` |
 | `slider` | `bind`（`form.*`）、`label`、`min` `max` `step`、`format`（`percent` / `int`）、`enabled`、`onChange: {action, params}`（可选，拖动结束后先写回表单再触发动作） |
 | `select` | `bind` `label` `options`（静态数组或 `state.*` 绑定，元素为 `{value,label}`）`placeholder` `required` `onChange: {action, params}`（可选，选完后先写回表单再触发动作） |
-| `switch` | `bind` `label` `description` `onChange: {action, params}`（可选，切换后先写回表单再触发动作） |
+| `switch` | `bind` `label` `description` `onChange: {action, params}`（可选，切换后先写回表单再触发动作；无 `label` / `description` 时渲染紧凑开关） |
 | `checkbox` | `bind` `label` `description` `onChange: {action, params}`（可选，同 switch） |
 | `segmented` | `bind` `label` `options: [{value,label}]`（配合 `visibleIf` 做视图切换） |
 | `repeater` | `bind`（字符串数组）、`item`（模板，`bind:"item"`）、`minItems` `maxItems` `itemMaxLength` `addLabel` `removeLabel` |
 
 `bind` 必须是 `form.*`（可写）；展示组件用 `state.*` / `env.*`。
+
+`select` / `switch` / `checkbox` 的 `onChange` 动作参数支持事件上下文：`{{event.value}}`（切换/选中的新值，布尔目标状态）与 `{{event.checked}}`（勾选新值）。动作执行期间该控件进入在途禁用并呈现乐观态，动作返回后以宿主 state 为准（如 `item.*` 绑定，失败时回落到原值）；`form.*` 绑定保留切换时即刻写回的兼容语义。
+
+`list.item` / `dataGrid` 行内模板可使用内置字段 `item.index`（0-based 当前行下标）与 `item.count`（当前列表/表格总条数；分页列表为已加载条数），绑定与动作参数模板均可用。
 
 列表项模板（`list.item` / `repeater.item`）里的 `form.<key>` 绑定按「当前项槽位」解释：读取 `form[key][index]`，写入走 `setFormListItem`，适合勾选/启停列表行；`item.<field>` 仍用于读取当前项数据。模板内任意层容器里的 `visibleIf: {path: item.<field>}` 与 `image.src: {bind: item.icon}` 都按当前项解析（配合宿主返回的 `data:image/png;base64,...` 可显示本地图标）。
 
@@ -363,10 +378,14 @@
 | --- | --- |
 | `button` | `label`（可为空，但非空或提供 icon 之一）`variant` `onTap: {action, params}` `confirm: {title,message,actionLabel}` `disabledIf`；可选 `icon`（语义 token，支持绑定）、`tooltip` `compact`（图标按钮或紧凑文字按钮）、`size`（`xs`/`sm`/`md`，控件尺寸档位）、`busyLabel`（动作执行期间替换显示文案，如「保存中…」） |
 
+**多动作**：`onTap` / `onLongPress` / `button.onTap` 既支持单个动作对象，也支持动作对象数组（最多 8 个）。数组按顺序**串行执行**，任一动作失败/超时/异常即停止后续动作；`confirm` 仍只确认一次（在整组动作开始前）。旧的单对象写法完全兼容。
+
 `disabledIf` 与 `visibleIf` 用同一套条件语法（叶子 `{path, equals/notEquals/in/exists/empty/gt/gte/lt/lte/contains}`，组合 `{all:[…]}` / `{any:[…]}` / `{not:{…}}`，见 §5.3），
 语义是**条件成立即禁用**；没有 `disabledIf` 的按钮永远可用。`dataGrid.rowActions`
 里的 `disabledIf` 同样按行内 `item.*` 取值（例如
 `{"path": "item.enabled", "equals": true}` 表示「该项已启用时禁用该操作」）。
+带 `type` 的通用叶子组件节点（typed rowActions，如 `switch` / `checkbox` / `button`）
+沿用同一套 `disabledIf` 语义，其中的 `item.*` 条件与绑定都按当前行解析。
 
 **Loading 与忙碌态（统一规范）**：动作执行期间按钮自动进入忙碌态——立即禁用防重复提交，超过 150ms 在按钮内显示宿主统一转圈（可用 `busyLabel` 替换文案）；页面顶部由宿主显示细进度条，150ms 内完成的快操作不闪一下；`progress.value` 缺省／绑定为空显示不确定进度；`list.loadingBind` 为真时用宿主骨架屏占位，不显示空态。动画与时长由宿主统一实现（`widgets/app_loading.dart` + `AppMotion`），插件只声明状态，不自定义转圈动画。
 
@@ -891,3 +910,5 @@ abstract class PluginConfigStore {
   - 已完成（2026-12-19）：存量插件端到端迁移验证——启动项管理迁为声明式包 `../lg-plugin/com.dobuilder.startup/`（`ui.json` + 宿主动作 `startup.load/set_enabled/delete/add`），安装后接管原生页面、卸载后回落原生页面；迁移记录见 [`plugin-standardization-plan.md`](./plugin-standardization-plan.md) §8.1。
   - 仍待做：Hosts / SQLite / C 盘清理的端到端迁移（Hosts 源码编辑按本节末尾的规则保留原生页面，只迁包与安装态）。
 - 每个阶段完成后，用对应存量插件做一次端到端迁移验证；若 DSL 表达仍明显劣化原页面体验（如 Hosts 源码编辑），保留 builtin 页面并只迁包与安装态。
+- **变更记录 2026-12-31（批次 2 布局/动作/dialog/模板）**：`gap` 支持 token 或 0–96 数值及绑定；`padding` 支持 token / 0–96 数值 / 绑定 / 四边对象 `{top,right,bottom,left}`；通用布局属性新增 `minWidth/maxWidth/minHeight/maxHeight`（0–4096 数值或绑定）。`onTap` / `onLongPress` / `button.onTap` 支持动作对象数组（最多 8 个，串行执行、失败即停、`confirm` 只确认一次），旧单对象兼容。`list.item` / `dataGrid` 行内新增内置字段 `item.index`（0-based）与 `item.count`（分页列表为已加载条数），绑定与动作参数模板均可用。`dialog` 新增 `size`（`sm/md/lg` = 360/520/720，默认 `md`，可绑定）与 `actions`（可选叶子组件数组，通常为 `button`，非空渲染在底部操作区）。
+- **变更记录 2026-12-31**：`dataGrid.rowActions` 支持带 `type` 的通用叶子组件节点（typed rowActions，按 `item.*` 解析、与通用组件同校验同渲染）；`switch` / `checkbox` / `select` 的 `onChange` 支持事件上下文 `{{event.value}}` / `{{event.checked}}`，渲染层等待动作完成、在途禁用并有乐观态与失败回滚；`switch` 无 `label` / `description` 时渲染紧凑开关。启动项插件行内「启用 / 停用」按钮已改为 `switch` 节点。

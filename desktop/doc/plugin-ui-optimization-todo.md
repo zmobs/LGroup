@@ -1,6 +1,6 @@
 ﻿# DSL 引擎（plugin-ui）待优化清单
 
-> 状态：审查完成（2026-12-23）；**批次 1 已落地**（P0-1/2/3/7/9/10/12），批次 2/3 未开始
+> 状态：审查完成（2026-12-23）；**批次 1 已落地**（P0-1/2/3/7/9/10/12）；**批次 2 已完成 P0-8/P1-1/P1-17/P1-18**（2026-12-31），剩余 P0-4/P0-5/P0-6/P1-19 等；批次 3 未开始
 > 基线：`main@10f2c3e`（审查时点）
 > 范围：`core/plugin_core`（组件白名单 / ui.json 校验 / Host API 目录）+ `core/app_kit/lib/widgets/plugin_ui`（渲染器 / 控制器 / 页面宿主）+ `desktop/doc/plugin-ui-spec.md`
 > 说明：本清单只记录「表达力 / 运行时」缺口，不评价具体插件。每条给出证据 `file:line` 与建议方案；`[ ]` 用于逐条销账，`[x]` 表示已处理。
@@ -52,12 +52,17 @@
   - 现状：`visibleIf` / `disabledIf` 只支持单条件 `equals/notEquals/inList/exists/empty`。
   - 证据：`core/plugin_core/lib/src/ui_document.dart:26-53`（枚举）；`plugin_ui_controller.dart:752-765`。
   - 方案：条件对象支持 `all` / `any` / `not` 组合，并加 `gt/lt/gte/lte`；宿主侧递归求值。注意保持 v1 单条件兼容。
+- [x] **P0-14 `dataGrid.rowActions` 支持通用节点控件 / switch 事件值与异步态**
+  - 现状：`rowActions` 只能写旧式按钮 `{label,variant,onTap,confirm,disabledIf}`；行内启停只能用「启用 / 停用」两个按钮，无法直接用 `switch`，且 `onChange` 拿不到事件新值、没有在途禁用与失败回滚。
+  - 证据：`core/plugin_core/lib/src/ui_document.dart:1326`（`_checkDataGridActions` 已改为同时接受旧式按钮与带 `type` 的叶子节点）；`core/app_kit/lib/widgets/plugin_ui/plugin_ui_renderer.dart:893`（typed rowActions 按 `item.*` 渲染）；启动项插件 `lg-plugin/com.dobuilder.startup/ui.json` 行操作为 `switch` + `{{event.value}}`。
+  - 方案（已落地 2026-12-31）：`rowActions` 条目保留旧式按钮并新增带 `type` 的通用叶子组件节点（`switch` / `checkbox` / `button` 等，与通用组件同校验同渲染、按 `item.*` 解析）；`switch` / `checkbox` / `select` 的 `onChange` 支持事件上下文 `{{event.value}}` / `{{event.checked}}`，渲染层等待动作完成、在途禁用、乐观态与状态驱动回落；`switch` 无 `label` / `description` 时渲染紧凑开关。契约见 `plugin-ui-spec.md` §4.2 / §4.3 / §4.4。
 
 ### P1
 
-- [ ] **P1-1 `dialog` 增强**：宽度可配（或 `sm/md/lg`）、`title/description` 可绑定、底部 `actions` 支持多个动作按钮、提交中禁用态。
+- [x] **P1-1 `dialog` 增强**：宽度可配（或 `sm/md/lg`）、`title/description` 可绑定、底部 `actions` 支持多个动作按钮、提交中禁用态。
+  - 已落地（2026-12-31）：`dialog` 新增 `size`（`sm`/`md`/`lg` 对应内容区宽 360/520/720，默认 `md`，可绑定）与 `actions`（可选数组，带 `type` 的通用叶子组件节点，通常为 `button`，不允许容器/嵌套 dialog）；`actions` 非空渲染在底部操作区，为空保持标题栏关闭按钮布局；`title/description/closeLabel` 绑定延续。提交中禁用态未做统一声明，现仅依赖按钮自身忙碌态（`busyLabel`/动作在途禁用）。契约见 `plugin-ui-spec.md` §4.1。
 - [ ] **P1-2 列表排序 / 过滤 / 搜索**：`list` 增加 `sortBy` / `filter` / `searchBind`（宿主侧执行，插件只声明）；本地分页与 `source` 分页共用交互。
-- [ ] **P1-3 `dataGrid` 增强**：列宽（固定/弹性/内容）、列排序、行点击、固定表头、行级 busy。
+- [ ] **P1-3 `dataGrid` 增强**：列宽（固定/弹性/内容）、列排序、行点击、固定表头、行级 busy。（进展：行内已支持通用节点控件与节点级在途禁用 / 失败回滚，见 P0-14；列宽与排序仍待做）
 - [ ] **P1-4 补常见输入组件**：`slider`、`radio`、`datePicker` / `timePicker`、`chips`、`badge`；`numberField` 支持步进器样式与空值。
 - [ ] **P1-5 `textField` 交互补齐**：`onChange`（带去抖）、焦点/`autofocus`、错误态、`multiline` 行高控制、`secret` 的显示切换。
 - [ ] **P1-6 文本能力**：可选复制（`selectable`）、链接（`href` + 宿主打开）、`overflow`（`ellipsis` / `clip` / `fade`）、行高与字距 token。
@@ -68,10 +73,10 @@
 
 ### P0
 
-- [ ] **P0-8 间距 / 尺寸表达扩展**
+- [x] **P0-8 间距 / 尺寸表达扩展**
   - 现状：`gap` 只有 `xs~xl` 5 档；`padding` 只能四边同值；无 `margin`、`minWidth/maxWidth`、百分比、`alignSelf`、`aspectRatio`。
   - 证据：`ui_schema.dart:233-241`；`plugin_ui_renderer.dart:46-58`（只有 `width/height/flex`）。
-  - 方案：`gap` 允许 0–96 数值；`padding` 支持 `{top,right,bottom,left}` 与整体值；布局属性加 `minWidth/maxWidth/minHeight/maxHeight`（映射 `ConstrainedBox`）。
+  - 方案（已落地 2026-12-31）：`gap` 支持 token（`xs/sm/md/lg/xl`）或 0–96 数值及绑定；`padding` 支持 token / 0–96 数值 / 绑定 / 四边对象 `{top?,right?,bottom?,left?}`（每边 token 或 0–96 数值）；通用布局属性新增 `minWidth/maxWidth/minHeight/maxHeight`（0–4096 数值或绑定，渲染层映射 `ConstrainedBox`）。未包含 `margin` / 百分比 / `alignSelf` / `aspectRatio`。契约见 `plugin-ui-spec.md` §3.1 / §3.2 / §3.2.1。
 
 ### P1
 
@@ -119,14 +124,16 @@
 
 - [ ] **P1-15 页面级定时刷新**：声明 `refresh: {intervalSeconds, action}`（页面可见时执行，切后台暂停），替代「只能等用户操作」；与事件订阅互补。
 - [ ] **P1-16 节点本地状态**：允许 `local` 命名空间（仅页面生命周期内、不落盘），支持展开态、页内 Tab、悬浮提示等不需要宿主持久化的状态。
-- [ ] **P1-17 列表项索引/总数**：`item.index` / `item.count` 内置字段，避免宿主为「第 N 项」「共 M 项」额外造字段。
+- [x] **P1-17 列表项索引/总数**：`item.index` / `item.count` 内置字段，避免宿主为「第 N 项」「共 M 项」额外造字段。
+  - 已落地（2026-12-31）：`list.item` / `dataGrid` 行内可使用 `item.index`（0-based 当前行下标）与 `item.count`（当前列表/表格总条数；分页列表为已加载条数），绑定与动作参数模板均可用。契约见 `plugin-ui-spec.md` §4.2 / §4.3。
 
 ## 5. 动作与运行时
 
 ### P1
 
-- [ ] **P1-18 一节点多动作**：`onTap` 支持数组（串行执行、失败即停）或 `then` 链；覆盖「打开弹窗 + 重置表单」「保存 + 刷新列表」。
-- [ ] **P1-19 行级 / 节点级 busy**：当前去重按 `action+params`，按钮会单独变灰，但页面进度条是全局一条；补行内 spinner 与 `ui.set_busy` 声明。
+- [x] **P1-18 一节点多动作**：`onTap` 支持数组（串行执行、失败即停）或 `then` 链；覆盖「打开弹窗 + 重置表单」「保存 + 刷新列表」。
+  - 已落地（2026-12-31）：`onTap` / `onLongPress` / `button.onTap` 支持单个动作对象或动作对象数组（最多 8 个）；数组按顺序串行执行，某动作失败/超时/异常即停止后续动作；`confirm` 仍只确认一次；旧单对象完全兼容。`then` 链未单独实现。契约见 `plugin-ui-spec.md` §4.4。
+- [ ] **P1-19 行级 / 节点级 busy**：当前去重按 `action+params`，按钮会单独变灰，但页面进度条是全局一条；补行内 spinner 与 `ui.set_busy` 声明。（进展：typed rowActions 的 `switch` / 控件已支持动作在途禁用与乐观态回滚，见 P0-14；行内 spinner 与声明式 busy 仍待做）
 - [ ] **P1-20 声明式超时 / 去抖 / 重试**：动作对象支持 `timeoutMs`（宿主校验不超过硬上限）、`debounceMs`，替代只能靠宿主动作实现 `PluginActionTimeoutAware`。
 - [ ] **P1-21 错误定位**：失败结果支持 `fields: {路径: 文案}`，渲染器把错误挂到对应输入组件，而不是只显示页面顶部 error 条。
 
@@ -164,9 +171,10 @@
 
 验收：`plugin-ui-spec.md` 更新 + `ui_document_test` 正反例 + 渲染 widget 测试；用网址收藏（列表行点击、分组下拉）与启动项（多动作）各做一次真实插件回归。
 
-### 批次 2：结构与体验
+### 批次 2：结构与体验 —— 🚧 进行中（2026-12-31）
 
-P0-4 表单校验、P0-5 页面栈、P0-6 列表虚拟化、P0-8 尺寸表达、P1-18 多动作、P1-19 行级 busy、P1-1 dialog 增强。
+已完成：P0-8 尺寸表达、P1-1 dialog 增强、P1-17 列表项索引/总数、P1-18 多动作。
+剩余：P0-4 表单校验、P0-5 页面栈、P0-6 列表虚拟化、P1-19 行级 busy 等。
 
 ### 批次 3：长期 / 工程
 

@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_page_host.dart';
+import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_ui_renderer.dart';
 import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_ui_tokens.dart';
 import 'package:flutter/material.dart';
@@ -41,7 +43,7 @@ PluginUiDocument _document(
 Future<void> _pump(
   WidgetTester tester, {
   required PluginUiDocument document,
-  required _FakeDispatcher dispatcher,
+  required PluginActionDispatcher dispatcher,
   Map<String, Object?> initialState = const <String, Object?>{},
   Map<String, Object?> initialForm = const <String, Object?>{},
   VoidCallback? onClose,
@@ -1060,4 +1062,440 @@ void main() {
     await tester.pumpAndSettle();
     expect(dispatcher.calls.single.action, 'music.toggle');
   });
+
+  testWidgets('dataGrid typed switch 行操作按 event.value 触发并刷新 state', (
+    tester,
+  ) async {
+    final dispatcher = _FakeDispatcher()
+      ..handlers['row.toggle'] = (params) {
+        final name = params['name'];
+        final enabled = params['enabled'] == true;
+        return PluginActionResult(
+          state: <String, Object?>{
+            'rows': <Object?>[
+              <String, Object?>{
+                'name': 'A',
+                'enabled': name == 'A' ? enabled : false,
+              },
+              <String, Object?>{
+                'name': 'B',
+                'enabled': name == 'B' ? enabled : true,
+              },
+            ],
+          },
+        );
+      };
+    final document = _document(<String, Object?>{
+      'type': 'dataGrid',
+      'rows': <String, Object?>{'bind': 'state.rows'},
+      'columns': <Object?>[
+        <String, Object?>{'key': 'name', 'label': '名称'},
+      ],
+      'rowActions': <Object?>[
+        <String, Object?>{
+          'type': 'switch',
+          'bind': 'item.enabled',
+          'onChange': <String, Object?>{
+            'action': 'row.toggle',
+            'params': <String, Object?>{
+              'name': '{{item.name}}',
+              'enabled': '{{event.value}}',
+            },
+          },
+        },
+      ],
+    });
+    await _pump(
+      tester,
+      document: document,
+      dispatcher: dispatcher,
+      initialState: const <String, Object?>{
+        'rows': <Object?>[
+          <String, Object?>{'name': 'A', 'enabled': false},
+          <String, Object?>{'name': 'B', 'enabled': true},
+        ],
+      },
+    );
+    expect(find.byType(Switch), findsNWidgets(2));
+    expect(find.byType(SwitchListTile), findsNothing);
+    var switches = tester.widgetList<Switch>(find.byType(Switch)).toList();
+    expect(switches.map((s) => s.value), <Object?>[false, true]);
+
+    await tester.tap(find.byType(Switch).first);
+    await tester.pumpAndSettle();
+
+    expect(dispatcher.calls.single.action, 'row.toggle');
+    expect(dispatcher.calls.single.params['name'], 'A');
+    expect(dispatcher.calls.single.params['enabled'], true);
+    switches = tester.widgetList<Switch>(find.byType(Switch)).toList();
+    expect(switches.map((s) => s.value), <Object?>[true, true]);
+  });
+
+  testWidgets('dataGrid typed switch 在途禁用并在失败时回滚', (tester) async {
+    final completer = Completer<PluginActionResult>();
+    final calls = <({String action, Map<String, Object?> params})>[];
+    final dispatcher = _AsyncDispatcher(
+      onDispatch: (action, params) {
+        calls.add((action: action, params: params));
+        return completer.future;
+      },
+    );
+    final document = _document(<String, Object?>{
+      'type': 'dataGrid',
+      'rows': <String, Object?>{'bind': 'state.rows'},
+      'columns': <Object?>[
+        <String, Object?>{'key': 'name', 'label': '名称'},
+      ],
+      'rowActions': <Object?>[
+        <String, Object?>{
+          'type': 'switch',
+          'bind': 'item.enabled',
+          'onChange': <String, Object?>{
+            'action': 'row.toggle',
+            'params': <String, Object?>{'enabled': '{{event.value}}'},
+          },
+        },
+      ],
+    });
+    await _pump(
+      tester,
+      document: document,
+      dispatcher: dispatcher,
+      initialState: const <String, Object?>{
+        'rows': <Object?>[
+          <String, Object?>{'name': 'A', 'enabled': false},
+        ],
+      },
+    );
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+
+    await tester.tap(find.byType(Switch));
+    await tester.pump();
+
+    var current = tester.widget<Switch>(find.byType(Switch));
+    expect(current.value, isTrue);
+    expect(current.onChanged, isNull);
+    expect(calls.single.params['enabled'], true);
+
+    completer.complete(const PluginActionResult.failure('失败', code: 'boom'));
+    await tester.pumpAndSettle();
+
+    current = tester.widget<Switch>(find.byType(Switch));
+    expect(current.value, isFalse);
+    expect(current.onChanged, isNotNull);
+  });
+
+  testWidgets('无 label/description 的 switch 渲染为紧凑 Switch', (tester) async {
+    final document = _document(<String, Object?>{
+      'type': 'switch',
+      'bind': 'form.enabled',
+    });
+    await _pump(
+      tester,
+      document: document,
+      dispatcher: _FakeDispatcher(),
+      initialForm: const <String, Object?>{'enabled': true},
+    );
+    expect(find.byType(Switch), findsOneWidget);
+    expect(find.byType(SwitchListTile), findsNothing);
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+  });
+
+  testWidgets('checkbox onChange 参数支持 event.value / event.checked', (
+    tester,
+  ) async {
+    final dispatcher = _FakeDispatcher();
+    final document = _document(<String, Object?>{
+      'type': 'checkbox',
+      'bind': 'form.ok',
+      'label': '同意',
+      'onChange': <String, Object?>{
+        'action': 'test.check',
+        'params': <String, Object?>{
+          'value': '{{event.value}}',
+          'checked': '{{event.checked}}',
+        },
+      },
+    });
+    await _pump(
+      tester,
+      document: document,
+      dispatcher: dispatcher,
+      initialForm: const <String, Object?>{'ok': false},
+    );
+    await tester.tap(find.byType(Checkbox));
+    await tester.pumpAndSettle();
+    expect(dispatcher.calls.single.action, 'test.check');
+    expect(dispatcher.calls.single.params['value'], true);
+    expect(dispatcher.calls.single.params['checked'], true);
+  });
+
+  testWidgets('渲染器组件类型与 kPluginComponents 白名单一致', (tester) async {
+    expect(
+      kPluginUiRendererComponentTypes,
+      equals(kPluginComponents.keys.toSet()),
+    );
+  });
+
+  testWidgets('数值 gap 与 token gap 均生效', (tester) async {
+    final document = _document(<String, Object?>{
+      'type': 'column',
+      'gap': 24,
+      'children': <Object?>[
+        <String, Object?>{'type': 'text', 'text': 'first'},
+        <String, Object?>{'type': 'text', 'text': 'second'},
+      ],
+    });
+    await _pump(tester, document: document, dispatcher: _FakeDispatcher());
+    final firstBottom = tester.getBottomLeft(find.text('first')).dy;
+    final secondTop = tester.getTopLeft(find.text('second')).dy;
+    expect(secondTop - firstBottom, closeTo(24, 0.01));
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    final tokenDocument = _document(<String, Object?>{
+      'type': 'column',
+      'gap': 'md',
+      'children': <Object?>[
+        <String, Object?>{'type': 'text', 'text': 'first'},
+        <String, Object?>{'type': 'text', 'text': 'second'},
+      ],
+    });
+    await _pump(tester, document: tokenDocument, dispatcher: _FakeDispatcher());
+    final tokenBottom = tester.getBottomLeft(find.text('first')).dy;
+    final tokenTop = tester.getTopLeft(find.text('second')).dy;
+    expect(tokenTop - tokenBottom, closeTo(pluginGap('md'), 0.01));
+  });
+
+  testWidgets('四边 padding 对象生效', (tester) async {
+    final document = _document(<String, Object?>{
+      'type': 'column',
+      'padding': <String, Object?>{
+        'top': 10,
+        'right': 0,
+        'bottom': 20,
+        'left': 30,
+      },
+      'children': <Object?>[
+        <String, Object?>{'type': 'text', 'text': 'padded'},
+      ],
+    });
+    await _pump(tester, document: document, dispatcher: _FakeDispatcher());
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is Padding &&
+            widget.padding == const EdgeInsets.fromLTRB(30, 10, 0, 20),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('min/max 宽高约束包 ConstrainedBox', (tester) async {
+    final document = _document(<String, Object?>{
+      'type': 'text',
+      'text': 'constrained',
+      'minWidth': 120,
+      'maxWidth': 240,
+      'minHeight': 40,
+      'maxHeight': 80,
+    });
+    await _pump(tester, document: document, dispatcher: _FakeDispatcher());
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is ConstrainedBox &&
+            widget.constraints.minWidth == 120 &&
+            widget.constraints.maxWidth == 240 &&
+            widget.constraints.minHeight == 40 &&
+            widget.constraints.maxHeight == 80,
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('onTap 数组串行执行，首个失败即停止', (tester) async {
+    final dispatcher = _FakeDispatcher();
+    dispatcher.handlers['a.one'] = (_) => const PluginActionResult();
+    dispatcher.handlers['a.bad'] = (_) =>
+        const PluginActionResult.failure('failed', code: 'bad');
+    dispatcher.handlers['a.after'] = (_) => const PluginActionResult();
+    final document = _document(<String, Object?>{
+      'type': 'row',
+      'onTap': <Object?>[
+        <String, Object?>{'action': 'a.one'},
+        <String, Object?>{'action': 'a.bad'},
+        <String, Object?>{'action': 'a.after'},
+      ],
+      'children': <Object?>[
+        <String, Object?>{'type': 'text', 'text': 'tap me'},
+      ],
+    });
+    await _pump(tester, document: document, dispatcher: dispatcher);
+    await tester.tap(find.text('tap me'));
+    await tester.pumpAndSettle();
+    expect(dispatcher.calls.map((call) => call.action).toList(), <String>[
+      'a.one',
+      'a.bad',
+    ]);
+  });
+
+  testWidgets('button onTap 数组按链执行', (tester) async {
+    final dispatcher = _FakeDispatcher();
+    final document = _document(<String, Object?>{
+      'type': 'button',
+      'label': 'chain',
+      'onTap': <Object?>[
+        <String, Object?>{'action': 'b.one'},
+        <String, Object?>{'action': 'b.two'},
+      ],
+    });
+    await _pump(tester, document: document, dispatcher: dispatcher);
+    await tester.tap(find.text('chain'));
+    await tester.pumpAndSettle();
+    expect(dispatcher.calls.map((call) => call.action).toList(), <String>[
+      'b.one',
+      'b.two',
+    ]);
+  });
+
+  testWidgets('list 项与 dataGrid 行支持 item.index / item.count', (tester) async {
+    final dispatcher = _FakeDispatcher();
+    final document = _document(<String, Object?>{
+      'type': 'column',
+      'children': <Object?>[
+        <String, Object?>{
+          'type': 'list',
+          'items': <String, Object?>{'bind': 'state.items'},
+          'item': <String, Object?>{
+            'type': 'row',
+            'children': <Object?>[
+              <String, Object?>{
+                'type': 'text',
+                'text': '{{item.index}}/{{item.count}}',
+              },
+              <String, Object?>{
+                'type': 'button',
+                'label': 'Pick',
+                'onTap': <String, Object?>{
+                  'action': 'item.pick',
+                  'params': <String, Object?>{
+                    'index': '{{item.index}}',
+                    'count': '{{item.count}}',
+                  },
+                },
+              },
+            ],
+          },
+        },
+        <String, Object?>{
+          'type': 'dataGrid',
+          'rows': <String, Object?>{'bind': 'state.items'},
+          'columns': <Object?>[
+            <String, Object?>{'key': 'name', 'label': 'Name'},
+          ],
+          'rowActions': <Object?>[
+            <String, Object?>{
+              'label': 'RowHit',
+              'onTap': <String, Object?>{
+                'action': 'row.pick',
+                'params': <String, Object?>{
+                  'index': '{{item.index}}',
+                  'count': '{{item.count}}',
+                },
+              },
+            },
+          ],
+        },
+      ],
+    });
+    await _pump(
+      tester,
+      document: document,
+      dispatcher: dispatcher,
+      initialState: const <String, Object?>{
+        'items': <Object?>[
+          <String, Object?>{'name': 'A'},
+          <String, Object?>{'name': 'B'},
+          <String, Object?>{'name': 'C'},
+        ],
+      },
+    );
+    expect(find.text('0/3'), findsOneWidget);
+    expect(find.text('1/3'), findsOneWidget);
+    expect(find.text('2/3'), findsOneWidget);
+
+    await tester.tap(find.text('Pick').at(1));
+    await tester.pumpAndSettle();
+    expect(dispatcher.calls.last.action, 'item.pick');
+    expect(dispatcher.calls.last.params['index'], 1);
+    expect(dispatcher.calls.last.params['count'], 3);
+
+    await tester.tap(find.text('RowHit').at(1));
+    await tester.pumpAndSettle();
+    expect(dispatcher.calls.last.action, 'row.pick');
+    expect(dispatcher.calls.last.params['index'], 1);
+    expect(dispatcher.calls.last.params['count'], 3);
+  });
+
+  testWidgets('dialog 支持 size=lg 与 actions 按钮触发动作', (tester) async {
+    final dispatcher = _FakeDispatcher();
+    dispatcher.handlers['dialog.confirm'] = (_) =>
+        const PluginActionResult(state: <String, Object?>{'done': 'ok'});
+    final document = _document(<String, Object?>{
+      'type': 'dialog',
+      'bind': 'form.dialogOpen',
+      'title': 'Large Dialog',
+      'size': 'lg',
+      'children': <Object?>[
+        <String, Object?>{
+          'type': 'text',
+          'text': <String, Object?>{'bind': 'state.done'},
+        },
+      ],
+      'actions': <Object?>[
+        <String, Object?>{
+          'type': 'button',
+          'label': 'Confirm',
+          'onTap': <String, Object?>{'action': 'dialog.confirm'},
+        },
+      ],
+    });
+    await _pump(
+      tester,
+      document: document,
+      dispatcher: dispatcher,
+      initialState: const <String, Object?>{'done': 'wait'},
+      initialForm: const <String, Object?>{'dialogOpen': true},
+    );
+    expect(
+      find.byWidgetPredicate(
+        (widget) => widget is SizedBox && widget.width == 720,
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('wait'), findsOneWidget);
+    await tester.tap(find.text('Confirm'));
+    await tester.pumpAndSettle();
+    expect(dispatcher.calls.last.action, 'dialog.confirm');
+    expect(find.text('ok'), findsOneWidget);
+  });
+}
+
+class _AsyncDispatcher implements PluginActionDispatcher {
+  _AsyncDispatcher({required this.onDispatch});
+
+  final Future<PluginActionResult> Function(
+    String action,
+    Map<String, Object?> params,
+  )
+  onDispatch;
+
+  @override
+  Future<PluginActionResult> dispatch(
+    String action,
+    Map<String, Object?> params, {
+    PluginActionReporter? reporter,
+  }) {
+    return onDispatch(action, params);
+  }
 }

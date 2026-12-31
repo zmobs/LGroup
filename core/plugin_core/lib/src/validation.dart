@@ -149,13 +149,15 @@ bool isValidRelativePath(String path, {String? extension}) {
   return true;
 }
 
-/// 绑定路径的根：只允许这四个数据域（`item` 只在 repeater 模板里出现）。
+/// 绑定路径的根：只允许这些数据域（`item` 只在列表/重复项模板里出现，
+/// `event` 只在动作调用的事件上下文中出现）。
 const Set<String> kBindingRoots = <String>{
   'state',
   'form',
   'ui',
   'env',
   'item',
+  'event',
 };
 
 /// 绑定路径：`state.foo`、`form.mottos.0`；至少两段，段只能是标识符或下标。

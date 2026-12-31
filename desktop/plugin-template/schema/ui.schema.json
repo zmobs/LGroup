@@ -640,6 +640,7 @@
                 "$ref": "#/$defs/node"
               }
             },
+            "actions": {},
             "bind": {
               "description": "字符串或绑定对象"
             },
@@ -657,6 +658,15 @@
                 "sm",
                 "xl",
                 "xs"
+              ]
+            },
+            "size": {
+              "type": "string",
+              "enum": [
+                "body",
+                "large",
+                "small",
+                "title"
               ]
             },
             "title": {

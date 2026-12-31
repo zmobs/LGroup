@@ -17,6 +17,36 @@ import 'plugin_ui_tokens.dart';
 /// 把包内相对路径解析成图片；S3 由插件包加载器提供，S2 可以为空。
 typedef PluginImageResolver = ImageProvider? Function(String relativePath);
 
+/// 渲染器 `_buildNode` switch 支持的全部组件类型；用于与
+/// `kPluginComponents` 做一致性门禁。
+const Set<String> kPluginUiRendererComponentTypes = <String>{
+  'column',
+  'row',
+  'section',
+  'divider',
+  'spacer',
+  'text',
+  'status',
+  'progress',
+  'slider',
+  'keyValue',
+  'image',
+  'list',
+  'textField',
+  'codeEditor',
+  'numberField',
+  'select',
+  'switch',
+  'checkbox',
+  'segmented',
+  'dataGrid',
+  'keyGrid',
+  'dynamicForm',
+  'dialog',
+  'repeater',
+  'button',
+};
+
 /// 声明式 UI 渲染器：按 `ui.json` 的节点树构建 Flutter Widget。
 ///
 /// 只认白名单组件；未知组件渲染错误占位，不影响其他节点。
@@ -45,9 +75,27 @@ class PluginUiRenderer extends StatelessWidget {
       return const SizedBox.shrink();
     }
     Widget child = _buildNode(context);
-    final padding = _paddingValue(_propValue('padding'));
-    if (padding > 0) {
-      child = Padding(padding: EdgeInsets.all(padding), child: child);
+    final padding = _paddingValue();
+    if (padding != EdgeInsets.zero) {
+      child = Padding(padding: padding, child: child);
+    }
+    final minWidth = _propNum('minWidth');
+    final maxWidth = _propNum('maxWidth');
+    final minHeight = _propNum('minHeight');
+    final maxHeight = _propNum('maxHeight');
+    if (minWidth != null ||
+        maxWidth != null ||
+        minHeight != null ||
+        maxHeight != null) {
+      child = ConstrainedBox(
+        constraints: BoxConstraints(
+          minWidth: (minWidth ?? 0).toDouble(),
+          maxWidth: (maxWidth ?? double.infinity).toDouble(),
+          minHeight: (minHeight ?? 0).toDouble(),
+          maxHeight: (maxHeight ?? double.infinity).toDouble(),
+        ),
+        child: child,
+      );
     }
     final width = _num(_props['width']);
     final height = _num(_props['height']);
@@ -59,19 +107,19 @@ class PluginUiRenderer extends StatelessWidget {
       );
     }
     // 通用点击：任意容器/文本/图片都能挂 onTap / onLongPress（button 用自己的）。
-    final tapAction = _actionRef(_props['onTap']);
-    final longPressAction = _actionRef(_props['onLongPress']);
+    final tapActions = _actionRefs(_props['onTap']);
+    final longPressActions = _actionRefs(_props['onLongPress']);
     if (node.type != 'button' &&
-        (tapAction != null || longPressAction != null)) {
+        (tapActions.isNotEmpty || longPressActions.isNotEmpty)) {
       final disabled = controller.isDisabledBy(
         _conditionFromRaw(_props['disabledIf']),
       );
-      final onTap = tapAction == null || disabled
+      final onTap = tapActions.isEmpty || disabled
           ? null
-          : () => unawaited(_runAction(context, tapAction));
-      final onLongPress = longPressAction == null || disabled
+          : () => unawaited(_runAction(context, tapActions));
+      final onLongPress = longPressActions.isEmpty || disabled
           ? null
-          : () => unawaited(_runAction(context, longPressAction));
+          : () => unawaited(_runAction(context, longPressActions));
       if (onTap != null || onLongPress != null) {
         child = _PluginTappable(
           onTap: onTap,
@@ -166,7 +214,7 @@ class PluginUiRenderer extends StatelessWidget {
       'row' => _buildRow(context),
       'section' => _buildSection(context),
       'divider' => const Divider(height: 1),
-      'spacer' => SizedBox(height: pluginGap(_string(_props['size']))),
+      'spacer' => SizedBox(height: pluginGapValue(_propValue('size'))),
       'text' => _buildText(context),
       'status' => _buildStatus(context),
       'progress' => _buildProgress(context),
@@ -255,7 +303,7 @@ class PluginUiRenderer extends StatelessWidget {
   }
 
   Widget _buildColumn(BuildContext context) {
-    final gap = pluginGap(_propString('gap'));
+    final gap = pluginGapValue(_propValue('gap'));
     return LayoutBuilder(
       builder: (context, constraints) {
         // column 里的 flex 是纵向伸展：只有高度有界时才成立。无界高度
@@ -274,7 +322,7 @@ class PluginUiRenderer extends StatelessWidget {
   }
 
   Widget _buildRow(BuildContext context) {
-    final gap = pluginGap(_propString('gap'));
+    final gap = pluginGapValue(_propValue('gap'));
     return LayoutBuilder(
       builder: (context, constraints) {
         // 宽度无界时不能出现 flex 子节点（Row 的断言），整行按自然宽度排布。
@@ -317,7 +365,7 @@ class PluginUiRenderer extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final title = _propString('title') ?? '';
     final description = _propString('description');
-    final gap = pluginGap(_propString('gap'));
+    final gap = pluginGapValue(_propValue('gap'));
     final children = _visibleChildren(context);
     final background = pluginHexColor(
       controller.resolveBoundValue(_props['background']),
@@ -673,6 +721,7 @@ class PluginUiRenderer extends StatelessWidget {
           node: itemTemplate,
           item: items[index],
           index: index,
+          count: items.length,
           controller: controller,
           pluginId: pluginId,
           imageResolver: imageResolver,
@@ -776,9 +825,10 @@ class PluginUiRenderer extends StatelessWidget {
           ? null
           : Text(_string(_props['description'])!),
       onChanged: (next) {
-        controller.setFormValue(bind, next == true);
+        final checked = next == true;
+        controller.setFormValue(bind, checked);
         if (action != null) {
-          unawaited(controller.dispatch(action));
+          unawaited(controller.dispatchEvent(action, value: checked));
         }
       },
     );
@@ -890,12 +940,22 @@ class PluginUiRenderer extends StatelessWidget {
         ),
       );
     }
-    final actions = <_DataGridAction>[];
+    final actions = <Object>[];
     for (final raw in _list(_props['rowActions'])) {
       final map = _map(raw);
-      final action = _actionRef(map?['onTap']);
-      final label = _string(map?['label']);
-      if (map == null || action == null || label == null) {
+      if (map == null) {
+        continue;
+      }
+      if (map.containsKey('type')) {
+        final node = _node(map);
+        if (node != null) {
+          actions.add(node);
+        }
+        continue;
+      }
+      final action = _actionRef(map['onTap']);
+      final label = _string(map['label']);
+      if (action == null || label == null) {
         continue;
       }
       actions.add(
@@ -944,6 +1004,7 @@ class PluginUiRenderer extends StatelessWidget {
         base: controller,
         item: row,
         index: index,
+        count: rows.length,
       );
       tableRows.add(
         TableRow(
@@ -979,7 +1040,15 @@ class PluginUiRenderer extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
                     for (final action in actions)
-                      _gridActionButton(context, rowController, action),
+                      if (action is _DataGridAction)
+                        _gridActionButton(context, rowController, action)
+                      else if (action is PluginUiNode)
+                        PluginUiRenderer(
+                          pluginId: pluginId,
+                          controller: rowController,
+                          node: action,
+                          imageResolver: imageResolver,
+                        ),
                   ],
                 ),
               ),
@@ -1150,9 +1219,10 @@ class PluginUiRenderer extends StatelessWidget {
               ? null
               : Text(_string(map['description'])!),
           onChanged: (next) {
-            controller.setFormValue(bind, next == true);
+            final checked = next == true;
+            controller.setFormValue(bind, checked);
             if (onChange != null) {
-              unawaited(controller.dispatch(onChange));
+              unawaited(controller.dispatchEvent(onChange, value: checked));
             }
           },
         ),
@@ -1211,11 +1281,23 @@ class PluginUiRenderer extends StatelessWidget {
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: _withVerticalGaps(children, pluginGap(_string(_props['gap']))),
+      children: _withVerticalGaps(children, pluginGapValue(_propValue('gap'))),
     );
   }
 
   Widget _buildDialog(BuildContext context) {
+    final sizeToken = _propString('size');
+    final size = switch (sizeToken) {
+      'sm' || 'lg' => sizeToken!,
+      _ => 'md',
+    };
+    final actions = <PluginUiNode>[];
+    for (final raw in _list(_props['actions'])) {
+      final actionNode = _node(raw);
+      if (actionNode != null) {
+        actions.add(actionNode);
+      }
+    }
     return _PluginDialogHost(
       pluginId: pluginId,
       controller: controller,
@@ -1224,7 +1306,9 @@ class PluginUiRenderer extends StatelessWidget {
       title: _propString('title') ?? '',
       description: _propString('description'),
       closeLabel: _propString('closeLabel') ?? '取消',
-      gap: _propString('gap') ?? 'md',
+      gap: pluginGapValue(_propValue('gap')),
+      size: size,
+      actions: actions,
       imageResolver: imageResolver,
     );
   }
@@ -1245,19 +1329,23 @@ class PluginUiRenderer extends StatelessWidget {
       _ => _propBool('compact') ? 'sm' : 'md',
     };
     final compact = size != 'md';
-    final action = _actionRef(_props['onTap']);
+    final actions = _actionRefs(_props['onTap']);
     final disabledByCondition = controller.isDisabledBy(
       _conditionFromRaw(_props['disabledIf']),
     );
-    final resolved = action == null
-        ? null
-        : controller.resolveValue(action.params);
-    final params = _map(resolved) ?? const <String, Object?>{};
-    final running = action != null && controller.isBusy(action.action, params);
-    final onPressed = running || disabledByCondition || action == null
+    var running = false;
+    for (final action in actions) {
+      final resolved = controller.resolveValue(action.params);
+      final params = _map(resolved) ?? const <String, Object?>{};
+      if (controller.isBusy(action.action, params)) {
+        running = true;
+        break;
+      }
+    }
+    final onPressed = running || disabledByCondition || actions.isEmpty
         ? null
         : () {
-            unawaited(_runAction(context, action));
+            unawaited(_runAction(context, actions));
           };
     final scheme = Theme.of(context).colorScheme;
     if (label.isEmpty && icon != null) {
@@ -1410,8 +1498,11 @@ class PluginUiRenderer extends StatelessWidget {
 
   Future<void> _runAction(
     BuildContext context,
-    PluginUiActionRef action,
+    List<PluginUiActionRef> actions,
   ) async {
+    if (actions.isEmpty) {
+      return;
+    }
     final confirm = _map(_props['confirm']);
     if (confirm != null) {
       final confirmed = await showAppConfirm(
@@ -1424,7 +1515,7 @@ class PluginUiRenderer extends StatelessWidget {
         return;
       }
     }
-    await controller.dispatch(action);
+    await controller.dispatchAll(actions);
   }
 
   Widget _buildUnknown(BuildContext context) {
@@ -1498,10 +1589,29 @@ class PluginUiRenderer extends StatelessWidget {
 
   num? _num(Object? value) => value is num ? value : null;
 
-  /// 节点 `padding`：token（none/xs/sm/md/lg/xl）或 0–96 的数值，统一折成像素。
-  double _paddingValue(Object? value) {
+  /// 节点 `padding`：token（none/xs/sm/md/lg/xl）、0–96 数值、四边对象或绑定。
+  EdgeInsets _paddingValue() {
+    final value = _propValue('padding');
     if (value is num) {
-      return value.toDouble();
+      return EdgeInsets.all(value.toDouble().clamp(0, 96).toDouble());
+    }
+    if (value is String) {
+      return EdgeInsets.all(pluginPadding(value));
+    }
+    if (value is Map) {
+      return EdgeInsets.fromLTRB(
+        _edgePadding(value['left']),
+        _edgePadding(value['top']),
+        _edgePadding(value['right']),
+        _edgePadding(value['bottom']),
+      );
+    }
+    return EdgeInsets.zero;
+  }
+
+  double _edgePadding(Object? value) {
+    if (value is num) {
+      return value.toDouble().clamp(0, 96).toDouble();
     }
     if (value is String) {
       return pluginPadding(value);
@@ -1569,6 +1679,24 @@ class PluginUiRenderer extends StatelessWidget {
     );
   }
 
+  /// `onTap` / `onLongPress` 的多动作形态：数组逐项解析，单动作对象也兼容。
+  List<PluginUiActionRef> _actionRefs(Object? value) {
+    if (value is List) {
+      final result = <PluginUiActionRef>[];
+      for (final entry in value) {
+        final action = _actionRef(entry);
+        if (action != null) {
+          result.add(action);
+        }
+      }
+      return result;
+    }
+    final single = _actionRef(value);
+    return single == null
+        ? const <PluginUiActionRef>[]
+        : <PluginUiActionRef>[single];
+  }
+
   PluginUiCondition? _conditionFromRaw(Object? value, [int depth = 0]) {
     final map = _map(value);
     if (map == null || depth > 6) {
@@ -1631,6 +1759,7 @@ class _ItemControllerView extends PluginUiController {
     required this.base,
     required this.item,
     required this.index,
+    required this.count,
   }) : super(
          pluginId: base.pluginId,
          document: base.document,
@@ -1644,6 +1773,22 @@ class _ItemControllerView extends PluginUiController {
   final PluginUiController base;
   final Object? item;
   final int index;
+  final int count;
+
+  /// 列表项里的多动作链：逐个按当前项解析参数后交给页面主控制器执行。
+  @override
+  Future<void> dispatchAll(List<PluginUiActionRef> actions) async {
+    for (final action in actions) {
+      final resolved = resolveValue(action.params);
+      final params = resolved is Map<String, Object?>
+          ? resolved
+          : const <String, Object?>{};
+      final ok = await base.dispatchResolvedChecked(action.action, params);
+      if (!ok) {
+        return;
+      }
+    }
+  }
 
   /// 列表项里的按钮：参数按当前项解析，执行结果交给页面主控制器。
   @override
@@ -1658,10 +1803,42 @@ class _ItemControllerView extends PluginUiController {
     return base.dispatchResolved(action.action, params);
   }
 
+  /// 控件事件：按当前项 + 事件上下文解析参数，执行结果交给页面主控制器。
   @override
-  Object? resolvePath(String path, {Object? item}) {
+  Future<void> dispatchEvent(
+    PluginUiActionRef action, {
+    required Object? value,
+  }) {
+    if (action.action == 'ui.close') {
+      return base.dispatch(action);
+    }
+    final event = <String, Object?>{'value': value, 'checked': value};
+    final resolved = resolveValue(action.params, event: event);
+    final params = resolved is Map<String, Object?>
+        ? resolved
+        : const <String, Object?>{};
+    return base.dispatchResolved(action.action, params);
+  }
+
+  @override
+  bool isBusy(String action, [Map<String, Object?> params = const {}]) {
+    final resolved = resolveValue(params);
+    return base.isBusy(
+      action,
+      resolved is Map<String, Object?> ? resolved : const <String, Object?>{},
+    );
+  }
+
+  @override
+  Object? resolvePath(String path, {Object? item, Object? event}) {
     if (path == 'item') {
       return this.item;
+    }
+    if (path == 'item.index') {
+      return index;
+    }
+    if (path == 'item.count') {
+      return count;
     }
     if (path.startsWith('item.')) {
       Object? current = this.item;
@@ -1688,7 +1865,7 @@ class _ItemControllerView extends PluginUiController {
         // 列表项里的 `form.<key>` 只对「按行存的数组」做槽位解释；普通的
         // 全局表单字段（如源码文本）仍按页面主控制器读取，避免行内动作拿到
         // null 或误读成第 index 行。
-        return baseResolve(path);
+        return baseResolve(path, event: event);
       }
       Object? current = index < list.length ? list[index] : null;
       for (final segment in parts.skip(1)) {
@@ -1706,7 +1883,7 @@ class _ItemControllerView extends PluginUiController {
       }
       return current;
     }
-    return baseResolve(path);
+    return baseResolve(path, event: event);
   }
 
   @override
@@ -1724,7 +1901,8 @@ class _ItemControllerView extends PluginUiController {
     base.setFormListItem(parts.first, index, subPath, value);
   }
 
-  Object? baseResolve(String path) => super.resolvePath(path);
+  Object? baseResolve(String path, {Object? event}) =>
+      super.resolvePath(path, event: event);
 }
 
 class _PluginTextField extends StatefulWidget {
@@ -2121,7 +2299,7 @@ class _PluginSelectField extends StatelessWidget {
             controller.setFormValue(bind, value);
             final action = onChange;
             if (action != null) {
-              unawaited(controller.dispatch(action));
+              unawaited(controller.dispatchEvent(action, value: value));
             }
           },
         ),
@@ -2137,7 +2315,7 @@ class _SelectOption {
   final String label;
 }
 
-class _PluginSwitchField extends StatelessWidget {
+class _PluginSwitchField extends StatefulWidget {
   const _PluginSwitchField({
     required this.controller,
     required this.bind,
@@ -2153,20 +2331,57 @@ class _PluginSwitchField extends StatelessWidget {
   final PluginUiActionRef? onChange;
 
   @override
+  State<_PluginSwitchField> createState() => _PluginSwitchFieldState();
+}
+
+class _PluginSwitchFieldState extends State<_PluginSwitchField> {
+  bool? _pending;
+
+  @override
+  void didUpdateWidget(covariant _PluginSwitchField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.bind != widget.bind) {
+      _pending = null;
+    }
+  }
+
+  Future<void> _toggle(bool next) async {
+    final action = widget.onChange;
+    widget.controller.setFormValue(widget.bind, next);
+    if (action == null) {
+      return;
+    }
+    setState(() => _pending = next);
+    try {
+      await widget.controller.dispatchEvent(action, value: next);
+    } finally {
+      if (mounted) {
+        setState(() => _pending = null);
+      } else {
+        _pending = null;
+      }
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final value = controller.resolvePath(bind) == true;
+    final value =
+        _pending ?? (widget.controller.resolvePath(widget.bind) == true);
+    final busy = _pending != null;
+    final onChanged = busy ? null : (bool next) => unawaited(_toggle(next));
+    final label = widget.label;
+    final description = widget.description;
+    final hasLabel = label != null && label.isNotEmpty;
+    final hasDescription = description != null && description.isNotEmpty;
+    if (!hasLabel && !hasDescription) {
+      return Switch(value: value, onChanged: onChanged);
+    }
     return SwitchListTile(
       value: value,
       contentPadding: EdgeInsets.zero,
       title: Text(label ?? ''),
-      subtitle: description == null ? null : Text(description!),
-      onChanged: (next) {
-        controller.setFormValue(bind, next);
-        final action = onChange;
-        if (action != null) {
-          unawaited(controller.dispatch(action));
-        }
-      },
+      subtitle: description == null ? null : Text(description),
+      onChanged: onChanged,
     );
   }
 }
@@ -2364,6 +2579,8 @@ class _PluginDialogHost extends StatefulWidget {
     required this.description,
     required this.closeLabel,
     required this.gap,
+    required this.size,
+    required this.actions,
     required this.imageResolver,
   });
 
@@ -2374,7 +2591,9 @@ class _PluginDialogHost extends StatefulWidget {
   final String title;
   final String? description;
   final String closeLabel;
-  final String gap;
+  final double gap;
+  final String size;
+  final List<PluginUiNode> actions;
   final PluginImageResolver? imageResolver;
 
   @override
@@ -2452,6 +2671,8 @@ class _PluginDialogHostState extends State<_PluginDialogHost> {
           description: widget.description,
           closeLabel: widget.closeLabel,
           gap: widget.gap,
+          size: widget.size,
+          actions: widget.actions,
           imageResolver: widget.imageResolver,
         );
       },
@@ -2478,6 +2699,8 @@ class _PluginDialogContent extends StatelessWidget {
     required this.description,
     required this.closeLabel,
     required this.gap,
+    required this.size,
+    required this.actions,
     required this.imageResolver,
   });
 
@@ -2487,8 +2710,16 @@ class _PluginDialogContent extends StatelessWidget {
   final String title;
   final String? description;
   final String closeLabel;
-  final String gap;
+  final double gap;
+  final String size;
+  final List<PluginUiNode> actions;
   final PluginImageResolver? imageResolver;
+
+  double get _width => switch (size) {
+    'sm' => 360,
+    'lg' => 720,
+    _ => 520,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -2514,7 +2745,7 @@ class _PluginDialogContent extends StatelessWidget {
             ],
           ),
           content: SizedBox(
-            width: 520,
+            width: _width,
             child: SingleChildScrollView(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2541,12 +2772,27 @@ class _PluginDialogContent extends StatelessWidget {
               ),
             ),
           ),
-          actions: <Widget>[
-            TextButton(
-              onPressed: () => Navigator.of(context).maybePop(),
-              child: Text(closeLabel),
-            ),
-          ],
+          actions: actions.isEmpty
+              ? <Widget>[
+                  TextButton(
+                    onPressed: () => Navigator.of(context).maybePop(),
+                    child: Text(closeLabel),
+                  ),
+                ]
+              : <Widget>[
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      for (final actionNode in actions)
+                        PluginUiRenderer(
+                          pluginId: pluginId,
+                          controller: controller,
+                          node: actionNode,
+                          imageResolver: imageResolver,
+                        ),
+                    ],
+                  ),
+                ],
         );
       },
     );
@@ -2853,6 +3099,7 @@ class _PluginPagedListState extends State<_PluginPagedList> {
         base: widget.controller,
         item: _items[index],
         index: index,
+        count: _items.length,
       ),
       node: widget.node,
       imageResolver: widget.imageResolver,
@@ -3027,6 +3274,7 @@ class _PluginAnimatedListRow {
     required this.node,
     required this.item,
     required this.index,
+    required this.count,
     required this.controller,
     required this.pluginId,
     required this.imageResolver,
@@ -3036,6 +3284,7 @@ class _PluginAnimatedListRow {
   final PluginUiNode node;
   final Object? item;
   final int index;
+  final int count;
   final PluginUiController controller;
   final String pluginId;
   final PluginImageResolver? imageResolver;
@@ -3047,6 +3296,7 @@ class _PluginAnimatedListRow {
         base: controller,
         item: item,
         index: index,
+        count: count,
       ),
       node: node,
       imageResolver: imageResolver,

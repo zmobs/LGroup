@@ -447,8 +447,8 @@ final class _UiParser {
 
     // 通用交互属性：任意节点都能点击（列表行、图片、卡片），`button` 的
     // `onTap` 也走这里统一校验，避免两套规则。
-    parseAction(map['onTap'], childPath(path, 'onTap'));
-    parseAction(map['onLongPress'], childPath(path, 'onLongPress'));
+    _checkActions(map, 'onTap', path);
+    _checkActions(map, 'onLongPress', path);
     parseCondition(map['disabledIf'], childPath(path, 'disabledIf'));
 
     return PluginUiNode(
@@ -482,6 +482,40 @@ final class _UiParser {
         issues.add(PluginIssue(childPath(path, key), '「$key」必须在 0–4096 之间'));
       }
     }
+    for (final key in const <String>[
+      'minWidth',
+      'maxWidth',
+      'minHeight',
+      'maxHeight',
+    ]) {
+      if (owned.contains(key)) {
+        continue;
+      }
+      final raw = map[key];
+      if (raw == null) {
+        continue;
+      }
+      if (raw is Map) {
+        _checkBinding(
+          raw,
+          childPath(path, key),
+          roots: _propBindRoots(itemTemplate),
+        );
+        continue;
+      }
+      if (raw is! num) {
+        issues.add(
+          PluginIssue(
+            childPath(path, key),
+            '「$key」必须是 0–4096 的数值或 state/form 绑定',
+          ),
+        );
+        continue;
+      }
+      if (raw < 0 || raw > 4096) {
+        issues.add(PluginIssue(childPath(path, key), '「$key」必须在 0–4096 之间'));
+      }
+    }
     _checkTransition(map['transition'], childPath(path, 'transition'));
     // 通用悬停提示：任意节点都可声明（卡片根节点常用来展示动态详情），
     // button 自己的 tooltip 由组件规则单独校验。
@@ -502,11 +536,52 @@ final class _UiParser {
       return;
     }
     if (padding is Map) {
-      _checkBinding(
-        padding,
-        childPath(path, 'padding'),
-        roots: _propBindRoots(itemTemplate),
-      );
+      if (padding.containsKey('bind')) {
+        _checkBinding(
+          padding,
+          childPath(path, 'padding'),
+          roots: _propBindRoots(itemTemplate),
+        );
+        return;
+      }
+      final paddingMap = asJsonMap(padding);
+      if (paddingMap == null) {
+        issues.add(PluginIssue(childPath(path, 'padding'), '「padding」对象不合法'));
+        return;
+      }
+      for (final edge in paddingMap.entries) {
+        final edgePath = childPath(childPath(path, 'padding'), edge.key);
+        if (!const <String>{'top', 'right', 'bottom', 'left'}.contains(
+          edge.key,
+        )) {
+          issues.add(
+            PluginIssue(
+              edgePath,
+              'padding 不支持字段「${edge.key}」，只允许 top/right/bottom/left',
+            ),
+          );
+          continue;
+        }
+        final edgeValue = edge.value;
+        if (edgeValue == null) {
+          continue;
+        }
+        if (edgeValue is num) {
+          if (edgeValue < 0 || edgeValue > 96) {
+            issues.add(PluginIssue(edgePath, 'padding.${edge.key} 数值必须在 0–96 之间'));
+          }
+          continue;
+        }
+        if (edgeValue is String && kPaddingTokens.contains(edgeValue)) {
+          continue;
+        }
+        issues.add(
+          PluginIssue(
+            edgePath,
+            'padding.${edge.key} 只能是 ${kPaddingTokens.join('/')} 或 0–96 的数值',
+          ),
+        );
+      }
       return;
     }
     if (padding is num) {
@@ -523,9 +598,121 @@ final class _UiParser {
     issues.add(
       PluginIssue(
         childPath(path, 'padding'),
-        '「padding」只能是 ${kPaddingTokens.join('/')} 或 0–96 的数值',
+        '「padding」只能是 ${kPaddingTokens.join('/')}、0–96 的数值、边对象或绑定',
       ),
     );
+  }
+
+  /// `gap` 支持 token 字符串、0–96 的数值，或展示类绑定。
+  void _checkGap(
+    Map<String, Object?> map,
+    String path, {
+    bool itemTemplate = false,
+  }) {
+    final raw = map['gap'];
+    if (raw == null) {
+      return;
+    }
+    if (raw is Map) {
+      _checkBinding(
+        raw,
+        childPath(path, 'gap'),
+        roots: _propBindRoots(itemTemplate),
+      );
+      return;
+    }
+    if (raw is num) {
+      if (raw < 0 || raw > 96) {
+        issues.add(
+          PluginIssue(childPath(path, 'gap'), '「gap」数值必须在 0–96 之间'),
+        );
+      }
+      return;
+    }
+    if (raw is String && kGapTokens.contains(raw)) {
+      return;
+    }
+    issues.add(
+      PluginIssue(
+        childPath(path, 'gap'),
+        '「gap」只能是 ${kGapTokens.join('/')}、0–96 的数值或绑定',
+      ),
+    );
+  }
+
+  /// 通用点击动作：单个动作对象，或串行执行的动作数组（最多 8 个）。
+  void _checkActions(
+    Map<String, Object?> map,
+    String key,
+    String path,
+  ) {
+    final raw = map[key];
+    if (raw == null) {
+      return;
+    }
+    final actionPath = childPath(path, key);
+    if (raw is! List) {
+      parseAction(raw, actionPath);
+      return;
+    }
+    if (raw.isEmpty) {
+      issues.add(PluginIssue(actionPath, '「$key」动作数组不能为空'));
+      return;
+    }
+    if (raw.length > 8) {
+      issues.add(PluginIssue(actionPath, '「$key」最多只能有 8 个动作'));
+    }
+    for (var index = 0; index < raw.length; index++) {
+      final itemPath = indexPath(actionPath, index);
+      if (asJsonMap(raw[index]) == null) {
+        issues.add(PluginIssue(itemPath, '动作数组的每一项必须是动作对象'));
+        continue;
+      }
+      parseAction(raw[index], itemPath);
+    }
+  }
+
+  void _checkDialogActions(Object? value, String path) {
+    if (value == null) {
+      return;
+    }
+    if (value is! List) {
+      issues.add(PluginIssue(path, 'dialog.actions 必须是数组'));
+      return;
+    }
+    if (value.isEmpty) {
+      issues.add(PluginIssue(path, 'dialog.actions 不能为空数组'));
+      return;
+    }
+    for (var index = 0; index < value.length; index++) {
+      final itemPath = indexPath(path, index);
+      final item = asJsonMap(value[index]);
+      if (item == null) {
+        issues.add(PluginIssue(itemPath, 'dialog.actions 的每一项必须是节点对象'));
+        continue;
+      }
+      final rawType = item['type'];
+      if (rawType == null) {
+        issues.add(PluginIssue(childPath(itemPath, 'type'), 'dialog.actions 节点缺少 type'));
+        continue;
+      }
+      final type = rawType is String ? rawType.trim() : null;
+      if (type != null && type == 'dialog') {
+        issues.add(PluginIssue(childPath(itemPath, 'type'), 'dialog.actions 不允许嵌套 dialog'));
+        continue;
+      }
+      final spec = type == null ? null : kPluginComponents[type];
+      if (spec != null && spec.children) {
+        issues.add(
+          PluginIssue(
+            childPath(itemPath, 'type'),
+            'dialog.actions 只支持叶子组件，不能使用容器组件「$type」',
+          ),
+        );
+        continue;
+      }
+      parseNode(item, itemPath, itemTemplate: false);
+    }
   }
 
   void _validateProps(
@@ -537,24 +724,12 @@ final class _UiParser {
     _checkLayout(map, path, type, itemTemplate: itemTemplate);
     switch (type) {
       case 'column':
-        _checkEnumOrBinding(
-          map,
-          'gap',
-          kGapTokens,
-          path,
-          itemTemplate: itemTemplate,
-        );
+        _checkGap(map, path, itemTemplate: itemTemplate);
         _checkEnum(map, 'align', kAlignTokens, path);
         _checkEnum(map, 'justify', kJustifyTokens, path);
         _checkHexOrBinding(map, 'background', path);
       case 'row':
-        _checkEnumOrBinding(
-          map,
-          'gap',
-          kGapTokens,
-          path,
-          itemTemplate: itemTemplate,
-        );
+        _checkGap(map, path, itemTemplate: itemTemplate);
         _checkEnum(map, 'align', kAlignTokens, path);
         _checkEnum(map, 'justify', kJustifyTokens, path);
         _checkBool(map, 'wrap', path);
@@ -575,13 +750,7 @@ final class _UiParser {
           maxRunes: 200,
           itemTemplate: itemTemplate,
         );
-        _checkEnumOrBinding(
-          map,
-          'gap',
-          kGapTokens,
-          path,
-          itemTemplate: itemTemplate,
-        );
+        _checkGap(map, path, itemTemplate: itemTemplate);
         _checkHexOrBinding(map, 'background', path);
       case 'divider':
         break;
@@ -896,13 +1065,7 @@ final class _UiParser {
           maxRunes: 80,
           itemTemplate: itemTemplate,
         );
-        _checkEnumOrBinding(
-          map,
-          'gap',
-          kGapTokens,
-          path,
-          itemTemplate: itemTemplate,
-        );
+        _checkGap(map, path, itemTemplate: itemTemplate);
       case 'numberField':
         _checkBind(map, path, itemTemplate: itemTemplate);
         _checkStringOrBinding(
@@ -1035,13 +1198,15 @@ final class _UiParser {
           maxRunes: 20,
           itemTemplate: itemTemplate,
         );
+        _checkGap(map, path, itemTemplate: itemTemplate);
         _checkEnumOrBinding(
           map,
-          'gap',
-          kGapTokens,
+          'size',
+          kDialogSizeTokens,
           path,
           itemTemplate: itemTemplate,
         );
+        _checkDialogActions(map['actions'], childPath(path, 'actions'));
       case 'repeater':
         _checkBind(map, path, itemTemplate: itemTemplate);
         _checkInt(map, 'minItems', path, min: 1, max: 100);
@@ -1337,6 +1502,21 @@ final class _UiParser {
       final item = asJsonMap(list[index]);
       if (item == null) {
         issues.add(PluginIssue(itemPath, '行操作必须是对象'));
+        continue;
+      }
+      if (item.containsKey('type')) {
+        final rawType = item['type'];
+        final type = rawType is String ? rawType.trim() : null;
+        final spec = type == null ? null : kPluginComponents[type];
+        if (spec != null && spec.children) {
+          issues.add(
+            PluginIssue(
+              childPath(itemPath, 'type'),
+              'rowActions 只支持叶子组件，不能使用容器组件「$type」',
+            ),
+          );
+        }
+        parseNode(item, itemPath, itemTemplate: true);
         continue;
       }
       _checkString(item, 'label', itemPath, required: true, maxRunes: 20);

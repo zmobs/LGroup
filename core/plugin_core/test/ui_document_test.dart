@@ -848,4 +848,289 @@ void main() {
       expect(bad.hasErrors, isTrue);
     });
   });
+
+  group('布局表达与多动作', () {
+    test('gap 支持数值、token 与绑定，非法值报错', () {
+      final numeric = parsePluginUiDocument(
+        _doc(<String, Object?>{'type': 'column', 'gap': 8}),
+      );
+      expect(numeric.ok, isTrue, reason: numeric.issues.join('\n'));
+
+      final bound = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'column',
+          'gap': <String, Object?>{'bind': 'state.gap'},
+        }),
+      );
+      expect(bound.ok, isTrue, reason: bound.issues.join('\n'));
+
+      final token = parsePluginUiDocument(
+        _doc(<String, Object?>{'type': 'column', 'gap': 'sm'}),
+      );
+      expect(token.ok, isTrue, reason: token.issues.join('\n'));
+
+      final tooLarge = parsePluginUiDocument(
+        _doc(<String, Object?>{'type': 'column', 'gap': 999}),
+      );
+      expect(tooLarge.hasErrors, isTrue);
+
+      final badToken = parsePluginUiDocument(
+        _doc(<String, Object?>{'type': 'column', 'gap': 'huge'}),
+      );
+      expect(badToken.hasErrors, isTrue);
+    });
+
+    test('padding 支持边对象与绑定，负值/未知键报错', () {
+      final valid = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'column',
+          'padding': <String, Object?>{'top': 8, 'left': 'sm'},
+        }),
+      );
+      expect(valid.ok, isTrue, reason: valid.issues.join('\n'));
+
+      final bound = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'column',
+          'padding': <String, Object?>{'bind': 'form.pad'},
+        }),
+      );
+      expect(bound.ok, isTrue, reason: bound.issues.join('\n'));
+
+      final negative = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'column',
+          'padding': <String, Object?>{'top': -1},
+        }),
+      );
+      expect(negative.hasErrors, isTrue);
+
+      final unknownKey = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'column',
+          'padding': <String, Object?>{'start': 8},
+        }),
+      );
+      expect(unknownKey.hasErrors, isTrue);
+    });
+
+    test('minWidth/maxWidth/minHeight/maxHeight 支持数值与绑定', () {
+      final valid = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'column',
+          'minWidth': 120,
+          'maxWidth': <String, Object?>{'bind': 'state.maxWidth'},
+          'minHeight': 40,
+          'maxHeight': 800,
+        }),
+      );
+      expect(valid.ok, isTrue, reason: valid.issues.join('\n'));
+
+      final tooLarge = parsePluginUiDocument(
+        _doc(<String, Object?>{'type': 'column', 'minWidth': 4097}),
+      );
+      expect(tooLarge.hasErrors, isTrue);
+
+      final badString = parsePluginUiDocument(
+        _doc(<String, Object?>{'type': 'column', 'maxHeight': 'lg'}),
+      );
+      expect(badString.hasErrors, isTrue);
+    });
+
+    test('onTap / onLongPress 支持动作数组（最多 8 个）', () {
+      final valid = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'column',
+          'onTap': <Object?>[
+            <String, Object?>{'action': 'a.b'},
+            <String, Object?>{'action': 'a.c'},
+          ],
+          'children': <Object?>[
+            <String, Object?>{
+              'type': 'button',
+              'label': '确定',
+              'onTap': <String, Object?>{'action': 'a.b'},
+            },
+          ],
+        }),
+      );
+      expect(valid.ok, isTrue, reason: valid.issues.join('\n'));
+
+      final empty = parsePluginUiDocument(
+        _doc(<String, Object?>{'type': 'column', 'onTap': <Object?>[]}),
+      );
+      expect(empty.hasErrors, isTrue);
+
+      final nonObject = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'column',
+          'onTap': <Object?>[
+            <String, Object?>{'action': 'a.b'},
+            'a.c',
+          ],
+        }),
+      );
+      expect(nonObject.hasErrors, isTrue);
+    });
+
+    test('dialog 支持 size 与叶子 actions', () {
+      final valid = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'dialog',
+          'bind': 'form.dialogOpen',
+          'title': '确认',
+          'size': 'lg',
+          'actions': <Object?>[
+            <String, Object?>{
+              'type': 'button',
+              'label': '确定',
+              'onTap': <String, Object?>{'action': 'a.b'},
+            },
+          ],
+        }),
+      );
+      expect(valid.ok, isTrue, reason: valid.issues.join('\n'));
+
+      final badSize = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'dialog',
+          'bind': 'form.dialogOpen',
+          'title': '确认',
+          'size': 'xl',
+        }),
+      );
+      expect(badSize.hasErrors, isTrue);
+
+      final containerAction = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'dialog',
+          'bind': 'form.dialogOpen',
+          'title': '确认',
+          'actions': <Object?>[
+            <String, Object?>{'type': 'row', 'children': <Object?>[]},
+          ],
+        }),
+      );
+      expect(containerAction.hasErrors, isTrue);
+
+      final missingType = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'dialog',
+          'bind': 'form.dialogOpen',
+          'title': '确认',
+          'actions': <Object?>[
+            <String, Object?>{'label': '确定'},
+          ],
+        }),
+      );
+      expect(missingType.hasErrors, isTrue);
+    });
+  });
+
+  group('dataGrid rowActions 通用节点', () {
+    Map<String, Object?> docWithRowActions(List<Object?> rowActions) {
+      return _doc(<String, Object?>{
+        'type': 'dataGrid',
+        'rows': <String, Object?>{'bind': 'state.rows'},
+        'columns': <Object?>[
+          <String, Object?>{'key': 'name', 'label': '名称'},
+        ],
+        'rowActions': rowActions,
+      });
+    }
+
+    test('合法 typed switch 解析通过且无 error', () {
+      final result = parsePluginUiDocument(
+        docWithRowActions(<Object?>[
+          <String, Object?>{
+            'type': 'switch',
+            'bind': 'item.enabled',
+            'label': '启用',
+            'onChange': <String, Object?>{
+              'action': 'test.toggle',
+              'params': <String, Object?>{
+                'value': '{{event.value}}',
+                'name': '{{item.name}}',
+              },
+            },
+          },
+        ]),
+        allowedActions: const <String>{'test.toggle'},
+      );
+      expect(result.ok, isTrue, reason: result.issues.join('\n'));
+      expect(result.errors, isEmpty);
+    });
+
+    test('typed 容器组件报 error', () {
+      for (final type in const <String>['row', 'column']) {
+        final result = parsePluginUiDocument(
+          docWithRowActions(<Object?>[
+            <String, Object?>{'type': type, 'children': <Object?>[]},
+          ]),
+        );
+        expect(result.hasErrors, isTrue, reason: type);
+        expect(
+          result.errors.any((issue) => issue.message.contains('容器组件')),
+          isTrue,
+          reason: type,
+        );
+      }
+    });
+
+    test('typed switch 在 item 模板里必须绑定 form/item', () {
+      final missingBind = parsePluginUiDocument(
+        docWithRowActions(<Object?>[
+          <String, Object?>{'type': 'switch', 'label': '启用'},
+        ]),
+      );
+      expect(missingBind.hasErrors, isTrue);
+      expect(
+        missingBind.errors.any((issue) => issue.path.endsWith('bind')),
+        isTrue,
+      );
+
+      final stateBind = parsePluginUiDocument(
+        docWithRowActions(<Object?>[
+          <String, Object?>{'type': 'switch', 'bind': 'state.enabled'},
+        ]),
+      );
+      expect(stateBind.hasErrors, isTrue);
+      expect(
+        stateBind.errors.any((issue) => issue.path.endsWith('bind')),
+        isTrue,
+      );
+    });
+
+    test('旧式按钮 rowActions 仍解析通过', () {
+      final result = parsePluginUiDocument(
+        docWithRowActions(<Object?>[
+          <String, Object?>{
+            'label': '删除',
+            'variant': 'danger',
+            'onTap': <String, Object?>{
+              'action': 'test.delete',
+              'params': <String, Object?>{'name': '{{item.name}}'},
+            },
+          },
+        ]),
+        allowedActions: const <String>{'test.delete'},
+      );
+      expect(result.ok, isTrue, reason: result.issues.join('\n'));
+    });
+
+    test('非 onChange 位置也接受 {{event.value}} 模板', () {
+      final result = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'button',
+          'label': '触发',
+          'onTap': <String, Object?>{
+            'action': 'test.save',
+            'params': <String, Object?>{'value': '{{event.value}}'},
+          },
+        }),
+        allowedActions: const <String>{'test.save'},
+      );
+      expect(result.ok, isTrue, reason: result.issues.join('\n'));
+    });
+  });
 }

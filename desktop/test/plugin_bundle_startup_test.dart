@@ -308,20 +308,17 @@ void main() {
       // 「已启用」既是统计项的标签，也是表格里的状态列。
       expect(find.text('已启用'), findsNWidgets(2));
 
-      // 「停用」按钮对已启用的项是禁用的，「启用」按钮可用。
-      final enableButton = tester.widget<TextButton>(
-        find.widgetWithText(TextButton, '启用'),
-      );
-      expect(enableButton.onPressed, isNull);
-      final disableButton = tester.widget<TextButton>(
-        find.widgetWithText(TextButton, '停用'),
-      );
-      expect(disableButton.onPressed, isNotNull);
+      // 行内开关初始值反映已启用项；点击后动作参数 enabled 来自 {{event.value}}。
+      final rowSwitch = find.byType(Switch);
+      expect(rowSwitch, findsOneWidget);
+      expect(tester.widget<Switch>(rowSwitch).value, isTrue);
 
-      await tester.tap(find.widgetWithText(TextButton, '停用'));
+      await tester.tap(rowSwitch);
       await tester.pumpAndSettle();
 
       expect(service.calls.single, 'setEnabled:DemoApp:false');
+      // 假服务不改 items，动作完成后开关回滚为原值。
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
     });
 
     testWidgets('「新增启动项」按钮能打开弹窗', (tester) async {
