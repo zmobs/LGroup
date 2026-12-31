@@ -1,5 +1,5 @@
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { DB_APP_VERSION, DbFileRef, DbMember, DbMessage } from '../common/DbTypes';
+import { DB_APP_VERSION, DbFileRef, DbInteraction, DbMember, DbMessage } from '../common/DbTypes';
 import { DbStore } from '../store/DbStore';
 import { DbConnectionPolicy } from '../net/DbConnectionPolicy';
 import {
@@ -98,6 +98,15 @@ export class HubClient {
   onTopic: (topic: DbTopic) => void = () => {};
   onAck: (id: string, seq: number, reqId: string) => void = () => {};
   onError: (message: string) => void = () => {};
+  onInteractionResolved: (
+    taskId: string,
+    interactionId: string,
+    status: string,
+    answer: string,
+    interaction: DbInteraction | undefined,
+    reqId: string
+  ) => void = () => {};
+  onHubError: (code: string, message: string, fatal: boolean, reqId: string) => void = () => {};
 
   private policy: DbConnectionPolicy = new DbConnectionPolicy();
   private stateValue: string = 'idle';
@@ -392,7 +401,12 @@ export class HubClient {
     return this.send(frame);
   }
 
-  respondConfirm(confirmId: string, approved: boolean, botId: string = ''): boolean {
+  respondConfirm(
+    confirmId: string,
+    approved: boolean,
+    botId: string = '',
+    reqId: string = ''
+  ): boolean {
     const frame: Record<string, Object> = {
       'type': 'bot_confirm_response',
       'id': confirmId,
@@ -403,10 +417,18 @@ export class HubClient {
     if (botId.length > 0) {
       frame['botId'] = botId;
     }
+    if (reqId.trim().length > 0) {
+      frame['reqId'] = reqId.trim();
+    }
     return this.send(frame);
   }
 
-  sendInteractionResponse(taskId: string, interactionId: string, answer: string): boolean {
+  sendInteractionResponse(
+    taskId: string,
+    interactionId: string,
+    answer: string,
+    reqId: string = ''
+  ): boolean {
     if (interactionId.trim().length === 0 || answer.trim().length === 0) {
       return false;
     }
@@ -418,6 +440,9 @@ export class HubClient {
       'byId': this.config.deviceId,
       'id': interactionId.trim()
     };
+    if (reqId.trim().length > 0) {
+      frame['reqId'] = reqId.trim();
+    }
     return this.send(frame);
   }
 
@@ -701,6 +726,39 @@ export class HubClient {
       return;
     }
     const type = frame.type ?? '';
+    if (type === HUB_FRAME_HUB_ERROR) {
+      const code = frame.code ?? 'bad_frame';
+      const errorMessage = typeof frame.message === 'string' ? frame.message : '';
+      const fatal = frame.fatal === true;
+      const reqId = frame.reqId ?? '';
+      this.onHubError(code, errorMessage, fatal, reqId);
+      return;
+    }
+    if (type === 'interaction_resolved') {
+      const interaction = frame.interaction;
+      let interactionId = (frame.interactionId ?? '').trim();
+      if (interactionId.length === 0 && interaction !== undefined) {
+        interactionId = (interaction.interactionId ?? '').trim();
+      }
+      if (interactionId.length === 0) {
+        interactionId = (frame.id ?? '').trim();
+      }
+      const status = (frame.status ?? '').trim().length > 0
+        ? (frame.status ?? '')
+        : (interaction !== undefined ? (interaction.status ?? '') : '');
+      const answer = (frame.answer ?? '').trim().length > 0
+        ? (frame.answer ?? '')
+        : (interaction !== undefined ? (interaction.answer ?? '') : '');
+      this.onInteractionResolved(
+        (frame.taskId ?? '').trim(),
+        interactionId,
+        status,
+        answer,
+        interaction,
+        (frame.reqId ?? '').trim()
+      );
+      return;
+    }
     if (type === 'message' || type === 'message_update') {
       const message = this.messageFromFrame(frame);
       if (message !== null) {

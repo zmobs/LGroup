@@ -344,6 +344,8 @@ export interface DbChatLine {
   interactionPaths: string[];
   interactionDiffSummary: string;
   interactionResponder: string;
+  interactionError: string;
+  interactionRetryAnswer: string;
 }
 
 export interface DbDeviceChip {

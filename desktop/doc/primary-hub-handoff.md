@@ -79,7 +79,7 @@ aadcb85 feat(主终端中心化): Hub 未运行时自动拉起并修正 Hub 模�
   - `hub_task_policy.dart`：`HubTaskPolicy.decideParse/decideDispatch`、`HubTaskReview.fromFrame`、TTL、`userConfirmed` 白名单、审批原因等（从旧服务端规则移植的唯一实现）。
   - `hub_task_store.dart`：`HubTask` / `HubTaskEvent` / `HubConfirmation`、幂等建任务、事件序号、确认卡一次性解析与过期扫描、`botWriteCapabilities`。
    - `hub_task_projection.dart`：`HubTaskProgressProjector` / `HubRoomTaskProjector`（任务状态 → `prog_<taskId>` 进度卡消息，同卡更新、终态保留）。
-   - `hub_task_engine.dart`：`HubTaskEngine.submitTask/resolveApproval/handleIncomingFrame/resolveConfirmation/cancelTask/sweepExpired/redispatchPeer/botTaskFrame`；`HubTaskLinkPort` 接口；可选 `HubTaskProgressProjector`。
+    - `hub_task_engine.dart`：`HubTaskEngine.submitTask/resolveApproval/handleIncomingFrame/resolveConfirmation/resolveInteraction/cancelTask/sweepExpired/redispatchPeer/flushPendingTaskInputs/botTaskFrame`；`HubTaskLinkPort` 接口；可选 `HubTaskProgressProjector`。`task_input_deliveries`（schema v4）持久化交互回答待投递状态（pending/delivered/canceled），执行端离线保持 pending，`link.changed` 重连/`task.redispatch`/定时扫描自动补偿投递 `bot_task_input`，终态/超时/取消清理且幂等不重复。
 - `lib/src/attachment/`
   - `hub_attachment_store.dart`：内容寻址 `<hub/attachments>/<sha[0:2]>/<sha>`、`putBytes`、分块 `beginUpload/putChunk/finishUpload/abortUpload`、`readChunks/readBytes`、统计与清理。
   - `hub_blob_service.dart`：`HubBlobTransferService`（`blob_put_begin/chunk/end`、`blob_get_begin/chunk/ack`、`blob_abort`，回 `blob_put_ack` 带 attachmentId）。

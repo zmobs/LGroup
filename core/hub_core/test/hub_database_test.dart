@@ -208,6 +208,7 @@ void main() {
         'hub_bots',
         'task_interactions',
         'task_artifacts',
+        'task_input_deliveries',
       ]),
     );
   });

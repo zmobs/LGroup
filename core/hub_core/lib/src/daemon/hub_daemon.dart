@@ -402,6 +402,21 @@ class HubDaemon {
                         profile: peer.profile,
                       );
                     }
+                    // peer 重连/链路就绪：补偿该执行端尚未发出的交互回答。
+                    unawaited(
+                      Future<void>.microtask(() async {
+                        if (db?.isClosed ?? true) {
+                          return;
+                        }
+                        try {
+                          await taskEngine?.flushPendingTaskInputs(
+                            peerId: peerId,
+                          );
+                        } on Object {
+                          // 服务停止/数据库关闭期间忽略。
+                        }
+                      }),
+                    );
                   } else {
                     final device = deviceStoreForLink.findByTerminalId(peerId);
                     if (device != null) {
@@ -935,6 +950,9 @@ class HubDaemon {
         sweepTimer = Timer.periodic(taskSweepInterval!, (_) {
           try {
             taskEngine?.sweepExpired();
+            unawaited(
+              taskEngine?.flushPendingTaskInputs() ?? Future<int>.value(0),
+            );
             runEngine.sweepExpired();
           } on Object catch (error) {
             logger?.warn('HubTask', '定时任务超时扫描失败：$error');

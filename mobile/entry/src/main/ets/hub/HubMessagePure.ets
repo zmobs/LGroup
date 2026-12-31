@@ -254,6 +254,128 @@ export function hubInteractionAllowFreeText(interaction: DbInteraction): boolean
   return kind !== 'permission' && hubInteractionOptions(interaction).length === 0;
 }
 
+export interface HubInteractionResolution {
+  interactionId: string;
+  status: string;
+  answer: string;
+  answeredBy: string;
+  answeredAt: number;
+  interaction?: DbInteraction;
+}
+
+/**
+ * 将 Hub 直接回包 interaction_resolved（或广播 message_update）投影到消息交互摘要。
+ * 保留已有字段，只覆盖状态/答案/回答者/时间；不修改原对象。
+ */
+export function hubApplyInteractionResolution(
+  message: DbMessage,
+  resolution: HubInteractionResolution
+): DbMessage {
+  const updated: DbMessage = {
+    'id': message.id,
+    'room': message.room,
+    'from': message.from,
+    'kind': message.kind,
+    'text': message.text,
+    'createdAt': message.createdAt,
+    'updatedAt': message.updatedAt ?? resolution.answeredAt,
+    'seq': message.seq,
+    'topicId': message.topicId,
+    'recalled': message.recalled,
+    'confirm': message.confirm,
+    'file': message.file,
+    'card': message.card,
+    'progress': message.progress,
+    'meta': message.meta,
+    'attachments': message.attachments,
+    'rev': message.rev
+  };
+  const base = message.interaction;
+  const resolved = resolution.interaction;
+  const resolvedId = (resolution.interactionId ?? '').trim().length > 0
+    ? resolution.interactionId.trim()
+    : (resolved !== undefined ? (resolved.interactionId ?? '').trim() : '');
+  const status = hubNormalizeInteractionStatus(
+    resolution.status.length > 0
+      ? resolution.status
+      : (resolved !== undefined ? (resolved.status ?? '') : (base !== undefined ? (base.status ?? '') : ''))
+  );
+  const answer = resolution.answer.length > 0
+    ? resolution.answer
+    : (resolved !== undefined && (resolved.answer ?? '').length > 0
+      ? (resolved.answer ?? '')
+      : (base !== undefined ? (base.answer ?? '') : ''));
+  const answeredBy = resolution.answeredBy.trim().length > 0
+    ? resolution.answeredBy.trim()
+    : (resolved !== undefined && (resolved.answeredBy ?? '').trim().length > 0
+      ? (resolved.answeredBy ?? '').trim()
+      : (base !== undefined ? (base.answeredBy ?? '').trim() : ''));
+  const answeredAt = resolution.answeredAt > 0
+    ? resolution.answeredAt
+    : (resolved !== undefined && (resolved.answeredAt ?? 0) > 0
+      ? (resolved.answeredAt ?? 0)
+      : (base !== undefined ? (base.answeredAt ?? 0) : 0));
+  const nextInteraction: DbInteraction = {
+    'interactionId': resolvedId.length > 0
+      ? resolvedId
+      : (base !== undefined ? (base.interactionId ?? '') : ''),
+    'taskId': resolved !== undefined
+      ? (resolved.taskId ?? '')
+      : (base !== undefined ? (base.taskId ?? '') : ''),
+    'kind': resolved !== undefined
+      ? (resolved.kind ?? '')
+      : (base !== undefined ? (base.kind ?? '') : ''),
+    'prompt': resolved !== undefined
+      ? (resolved.prompt ?? '')
+      : (base !== undefined ? (base.prompt ?? '') : ''),
+    'status': status,
+    'answer': answer,
+    'answeredBy': answeredBy,
+    'answeredAt': answeredAt,
+    'expiresAt': resolved !== undefined && (resolved.expiresAt ?? 0) > 0
+      ? (resolved.expiresAt ?? 0)
+      : (base !== undefined ? (base.expiresAt ?? 0) : 0),
+    'multiSelect': resolved !== undefined && resolved.multiSelect === true
+      ? true
+      : (base !== undefined && base.multiSelect === true),
+    'allowFreeText': resolved !== undefined && resolved.allowFreeText === true
+      ? true
+      : (base !== undefined && base.allowFreeText === true),
+    'options': resolved !== undefined && resolved.options !== undefined
+      ? resolved.options
+      : (base !== undefined ? base.options : undefined),
+    'details': resolved !== undefined && resolved.details !== undefined
+      ? resolved.details
+      : (base !== undefined ? base.details : undefined)
+  };
+  updated.interaction = nextInteraction;
+  return updated;
+}
+
+/** hub_error code → 面向手机用户的错误提示；保留原始 message 便于诊断。 */
+export function hubHubErrorText(code: string, rawMessage: string): string {
+  const normalized = code.trim().toLowerCase();
+  let label = '请求处理失败';
+  if (normalized === 'not_found') {
+    label = '目标不存在或已失效';
+  } else if (normalized === 'invalid_args') {
+    label = '请求参数无效';
+  } else if (normalized === 'bad_frame') {
+    label = '主终端无法处理该请求';
+  } else if (normalized === 'auth_failed') {
+    label = '认证失败';
+  } else if (normalized === 'untrusted_peer') {
+    label = '设备未受信任';
+  } else if (normalized === 'protocol_version') {
+    label = '协议版本不兼容';
+  }
+  const detail = rawMessage.trim();
+  if (detail.length > 0) {
+    return '主终端返回错误（' + label + '）：' + detail;
+  }
+  return '主终端返回错误（' + label + (normalized.length > 0 ? '：' + normalized : '') + '）';
+}
+
 export function hubConfirmStatusLabel(status: string): string {
   const normalized = hubNormalizeConfirmStatus(status);
   if (normalized === 'approved') {

@@ -18,7 +18,7 @@ class HubMigration {
 }
 
 /// 目标 schema 版本（= 最后一个迁移的版本号）。
-const int kHubSchemaVersion = 3;
+const int kHubSchemaVersion = 4;
 
 /// 全部迁移，按版本号升序。
 const List<HubMigration> kHubMigrations = <HubMigration>[
@@ -396,6 +396,29 @@ const List<HubMigration> kHubMigrations = <HubMigration>[
         PRIMARY KEY (task_id, artifact_id)
       )
       ''',
+    ],
+  ),
+  HubMigration(
+    version: 4,
+    description: 'P6 交互回答待投递：执行端离线补偿投递 bot_task_input',
+    statements: <String>[
+      '''
+      CREATE TABLE task_input_deliveries (
+        task_id        TEXT NOT NULL,
+        interaction_id TEXT NOT NULL,
+        peer_id        TEXT NOT NULL DEFAULT '',
+        answer         TEXT NOT NULL DEFAULT '',
+        answered_by    TEXT NOT NULL DEFAULT '',
+        status         TEXT NOT NULL DEFAULT 'pending',
+        attempts       INTEGER NOT NULL DEFAULT 0,
+        created_at     INTEGER NOT NULL,
+        updated_at     INTEGER NOT NULL,
+        delivered_at   INTEGER,
+        PRIMARY KEY (task_id, interaction_id)
+      )
+      ''',
+      'CREATE INDEX idx_task_input_deliveries_status '
+          'ON task_input_deliveries(status, peer_id, created_at)',
     ],
   ),
 ];

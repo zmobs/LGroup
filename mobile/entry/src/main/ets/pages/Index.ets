@@ -13,6 +13,7 @@ import {
   DbDeviceStatus,
   DbFileRef,
   DbFrame,
+  DbInteraction,
   DbInteractionDetails,
   DbInteractionOption,
   DbLlmConfig,
@@ -46,16 +47,24 @@ import { DbStore } from '../store/DbStore';
 import { HubClient } from '../hub/HubClient';
 import { DbTopic } from '../hub/HubTypes';
 import { HubUploadResult } from '../hub/HubBlobClient';
+import { HubClientCacheStore } from '../hub/HubClientCache';
+import {
+  HubClientCacheSnapshot,
+  HubClientCacheTopicScope
+} from '../hub/HubClientCachePure';
 import {
   hubAttachmentIdFromUrl,
   isHubAttachmentUrl
 } from '../hub/HubBlobPure';
 import {
+  HubInteractionResolution,
+  hubApplyInteractionResolution,
   hubConfirmBotIdOf,
   hubConfirmIdOf,
   hubConfirmOf,
   hubConfirmStatusLabel,
   hubConfirmTaskIdOf,
+  hubHubErrorText,
   hubInteractionAllowFreeText,
   hubInteractionIdOf,
   hubInteractionIsExpired,
@@ -123,6 +132,47 @@ const COLOR_OK: string = DB_COLOR_SUCCESS;
 const COLOR_WARN_BG: string = DB_COLOR_WARNING_BG;
 const COLOR_WARN_TEXT: string = DB_COLOR_WARNING_TEXT;
 const COLOR_SURFACE_CONTAINER: string = DB_COLOR_SURFACE_CONTAINER;
+const HUB_INTERACTION_TIMEOUT_MS: number = 20000;
+const HUB_CONFIRM_TIMEOUT_MS: number = 20000;
+const HUB_CACHE_SAVE_DELAY_MS: number = 300;
+
+class HubPendingInteraction {
+  reqId: string;
+  lineId: string;
+  interactionId: string;
+  answer: string;
+  submittedAt: number;
+  timer: number = -1;
+
+  constructor(
+    reqId: string,
+    lineId: string,
+    interactionId: string,
+    answer: string,
+    submittedAt: number
+  ) {
+    this.reqId = reqId;
+    this.lineId = lineId;
+    this.interactionId = interactionId;
+    this.answer = answer;
+    this.submittedAt = submittedAt;
+  }
+}
+
+class HubPendingConfirm {
+  reqId: string;
+  lineId: string;
+  confirmId: string;
+  submittedAt: number;
+  timer: number = -1;
+
+  constructor(reqId: string, lineId: string, confirmId: string, submittedAt: number) {
+    this.reqId = reqId;
+    this.lineId = lineId;
+    this.confirmId = confirmId;
+    this.submittedAt = submittedAt;
+  }
+}
 
 @Entry
 @Component
@@ -190,6 +240,9 @@ struct Index {
   @State hubLocalKeyId: string = '';
   @State hubHasMore: boolean = false;
   @State hubLoadingOlder: boolean = false;
+  @State hubOfflineCache: boolean = false;
+  @State hubCacheTimeText: string = '';
+  @State hubCacheHasData: boolean = false;
 
   private store: DbStore = new DbStore();
   private chatLink: DbLink = new DbLink();
@@ -216,6 +269,15 @@ struct Index {
   private hubDownloadingIds: Set<string> = new Set<string>();
   private hubLocalPaths: Map<string, string> = new Map<string, string>();
   private hubDownloadTasks: Map<string, Promise<string>> = new Map<string, Promise<string>>();
+  private hubCacheStore: HubClientCacheStore | null = null;
+  private hubCacheSnapshot: HubClientCacheSnapshot | null = null;
+  private hubScopeMessages: Map<string, DbMessage[]> = new Map<string, DbMessage[]>();
+  private hubCacheSaveTimer: number = -1;
+  private hubLoadedFromCache: boolean = false;
+  private hubPendingInteractions: Map<string, HubPendingInteraction> =
+    new Map<string, HubPendingInteraction>();
+  private hubPendingConfirms: Map<string, HubPendingConfirm> = new Map<string, HubPendingConfirm>();
+  private hubReqSeq: number = 0;
 
   aboutToAppear(): void {
     this.agent.onNotice = (text: string) => {
@@ -304,6 +366,13 @@ struct Index {
     const hostContext = this.getUIContext().getHostContext();
     if (hostContext !== undefined) {
       this.hubClient.blob.setCacheDir(hostContext.cacheDir);
+      if (this.hubCacheStore === null) {
+        this.hubCacheStore = new HubClientCacheStore(hostContext.filesDir);
+        this.hubCacheStore.cleanupExpired();
+      }
+    }
+    if (this.hubCacheStore !== null && !this.hubEverReady && this.hubCacheSnapshot === null) {
+      this.restoreHubCache(this.hubClient.config.hubId);
     }
     this.hubClient.blob.onCacheEvicted = (attachmentId: string, _path: string) => {
       this.hubLocalPaths.delete(attachmentId);
@@ -323,12 +392,17 @@ struct Index {
       this.hubTransport = transport;
       if (state === 'ready') {
         this.hubStatusText = transport === 'relay' ? '主终端已连接（中转）' : '主终端已连接（局域网）';
+        this.hubOfflineCache = false;
+        this.errorText = '';
         this.hubClient.requestTopics(true);
         if (this.hubEverReady && this.hubLatestSeq > 0) {
           this.hubCatchupCursor = this.hubLatestSeq;
           this.noticeText = '主终端已重连，正在补齐断线期间消息…';
           this.requestHubHistory(0, this.hubCatchupCursor, 100, 'catchup');
         } else {
+          if (this.hubLoadedFromCache) {
+            this.prepareAuthorityRefresh();
+          }
           this.requestHubHistory(0, 0, 50, this.hubEverReady ? 'topic' : 'initial');
         }
         this.hubEverReady = true;
@@ -336,6 +410,8 @@ struct Index {
         this.hubStatusText = '正在连接主终端…';
       } else {
         this.hubStatusText = message.length > 0 ? ('未连接主终端：' + message) : '未连接主终端';
+        this.failAllPending('与主终端的连接已断开，请重连后重试');
+        this.refreshOfflineCacheFlag();
       }
     };
     this.hubClient.onError = (message: string) => {
@@ -344,17 +420,26 @@ struct Index {
     this.hubClient.onMessage = (message: DbMessage) => {
       if (this.hubMode) {
         this.updateHubSeqFromMessage(message);
+        this.recordHubMessage(message, this.hubActiveTopicId);
+        this.settlePendingByMessage(message);
       }
       this.applyMessage(message);
       if (this.hubMode) {
         this.maybeAutoDownloadHubFile(message.file);
+        this.scheduleHubCacheSave();
       }
     };
     this.hubClient.onTopics = (topics: DbTopic[]) => {
       this.hubTopics = topics;
+      if (this.hubMode) {
+        this.scheduleHubCacheSave();
+      }
     };
     this.hubClient.onTopic = (topic: DbTopic) => {
       this.mergeHubTopic(topic);
+      if (this.hubMode) {
+        this.scheduleHubCacheSave();
+      }
     };
     this.hubClient.onHistory = (
       messages: DbMessage[],
@@ -366,6 +451,31 @@ struct Index {
         return;
       }
       this.applyHubHistory(messages, hasMore, latestSeq);
+    };
+    this.hubClient.onInteractionResolved = (
+      taskId: string,
+      interactionId: string,
+      status: string,
+      answer: string,
+      interaction: DbInteraction | undefined,
+      reqId: string
+    ) => {
+      this.handleInteractionResolved(
+        taskId,
+        interactionId,
+        status,
+        answer,
+        interaction,
+        reqId
+      );
+    };
+    this.hubClient.onHubError = (
+      code: string,
+      message: string,
+      fatal: boolean,
+      reqId: string
+    ) => {
+      this.handleHubError(code, message, fatal, reqId);
     };
     this.selfId = this.hubClient.config.deviceId;
     this.hubClient.start();
@@ -389,7 +499,9 @@ struct Index {
     const incoming: DbChatLine[] = [];
     for (let i = 0; i < messages.length; i++) {
       incoming.push(this.toLine(messages[i]));
+      this.recordHubMessage(messages[i], this.hubActiveTopicId);
     }
+    this.hubLoadedFromCache = false;
     const mode = this.hubHistoryMode;
     this.chatLines = this.mergeLines(this.chatLines, incoming);
     this.hubHistoryLoading = false;
@@ -425,7 +537,498 @@ struct Index {
       for (let i = 0; i < messages.length; i++) {
         this.maybeAutoDownloadHubFile(messages[i].file);
       }
+      this.scheduleHubCacheSave();
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // 离线只读缓存（按 hubId 隔离；只保存消息/主题投影，不保存凭据）
+  // ---------------------------------------------------------------------------
+
+  private restoreHubCache(hubId: string): void {
+    const store = this.hubCacheStore;
+    if (store === null) {
+      return;
+    }
+    let snapshot: HubClientCacheSnapshot | null = null;
+    const trimmed = hubId.trim();
+    if (trimmed.length > 0) {
+      snapshot = store.loadHub(trimmed);
+    } else {
+      snapshot = store.loadActive();
+    }
+    if (snapshot === null) {
+      this.hubCacheHasData = false;
+      return;
+    }
+    this.hubCacheSnapshot = snapshot;
+    this.hubLoadedFromCache = true;
+    this.hubCacheHasData = true;
+    this.hubCacheTimeText = dbFormatTime(snapshot.updatedAt);
+    this.hubTopics = snapshot.topics;
+    this.hubScopeMessages.clear();
+    this.hubScopeMessages.set('', snapshot.lobbyMessages);
+    for (let i = 0; i < snapshot.topicMessages.length; i++) {
+      const scope = snapshot.topicMessages[i];
+      this.hubScopeMessages.set(scope.topicId, scope.messages);
+    }
+    this.showCachedTopic(this.hubActiveTopicId, false);
+    this.hubOfflineCache = true;
+  }
+
+  private showCachedTopic(topicId: string, announce: boolean): void {
+    const cached = this.hubScopeMessages.get(topicId) ?? [];
+    const lines: DbChatLine[] = [];
+    for (let i = 0; i < cached.length; i++) {
+      lines.push(this.toLine(cached[i]));
+    }
+    this.chatLines = this.mergeLines([], lines);
+    this.hubHasMore = false;
+    this.hubOldestSeq = 0;
+    this.hubLatestSeq = 0;
+    this.updateHubSeqBounds(cached);
+    if (announce) {
+      if (lines.length === 0) {
+        this.noticeText = '该主题暂无离线缓存';
+      } else {
+        this.noticeText = '只读缓存 / 未连接主终端';
+      }
+    }
+  }
+
+  private prepareAuthorityRefresh(): void {
+    const topicId = this.hubActiveTopicId;
+    this.hubScopeMessages.delete(topicId);
+    this.chatLines = [];
+    this.hubHasMore = false;
+    this.hubOldestSeq = 0;
+    this.hubLatestSeq = 0;
+    this.hubCatchupCursor = 0;
+  }
+
+  private refreshOfflineCacheFlag(): void {
+    if (!this.hubMode) {
+      this.hubOfflineCache = false;
+      return;
+    }
+    this.hubOfflineCache = !this.hubConnected &&
+      (this.hubCacheHasData || this.hubCacheSnapshot !== null || this.hubScopeMessages.size > 0);
+    if (this.hubOfflineCache && this.hubCacheTimeText.length === 0 &&
+      this.hubCacheSnapshot !== null) {
+      this.hubCacheTimeText = dbFormatTime(this.hubCacheSnapshot.updatedAt);
+    }
+  }
+
+  private recordHubMessage(message: DbMessage, fallbackTopicId: string): void {
+    if (!this.hubMode) {
+      return;
+    }
+    const msgTopic = (message.topicId ?? '').trim();
+    const key = msgTopic.length > 0 ? msgTopic : fallbackTopicId;
+    const current = this.hubScopeMessages.get(key) ?? [];
+    const next: DbMessage[] = [];
+    let replaced = false;
+    let id = (message.id ?? '').trim();
+    if (id.length === 0) {
+      id = dbNewId();
+    }
+    for (let i = 0; i < current.length; i++) {
+      if ((current[i].id ?? '') === id) {
+        next.push(message);
+        replaced = true;
+      } else {
+        next.push(current[i]);
+      }
+    }
+    if (!replaced) {
+      next.push(message);
+    }
+    if (next.length > 300) {
+      next.splice(0, next.length - 300);
+    }
+    this.hubScopeMessages.set(key, next);
+  }
+
+  private replaceHubMessage(message: DbMessage): void {
+    const msgTopic = (message.topicId ?? '').trim();
+    const key = msgTopic.length > 0 ? msgTopic : this.hubActiveTopicId;
+    const current = this.hubScopeMessages.get(key);
+    if (current === undefined) {
+      return;
+    }
+    const next: DbMessage[] = [];
+    for (let i = 0; i < current.length; i++) {
+      if ((current[i].id ?? '') === (message.id ?? '')) {
+        next.push(message);
+      } else {
+        next.push(current[i]);
+      }
+    }
+    this.hubScopeMessages.set(key, next);
+  }
+
+  private scheduleHubCacheSave(): void {
+    if (!this.hubMode || this.hubCacheStore === null) {
+      return;
+    }
+    if (this.hubCacheSaveTimer !== -1) {
+      clearTimeout(this.hubCacheSaveTimer);
+    }
+    this.hubCacheSaveTimer = setTimeout(() => {
+      this.hubCacheSaveTimer = -1;
+      this.persistHubCache();
+    }, HUB_CACHE_SAVE_DELAY_MS);
+  }
+
+  private persistHubCache(): void {
+    const store = this.hubCacheStore;
+    if (!this.hubMode || !this.hubConnected || store === null) {
+      return;
+    }
+    const hubId = this.hubClient.config.hubId.trim();
+    if (hubId.length === 0) {
+      return;
+    }
+    const lobby = this.hubScopeMessages.get('') ?? [];
+    const scopes: HubClientCacheTopicScope[] = [];
+    this.hubScopeMessages.forEach((messages: DbMessage[], key: string) => {
+      if (key.trim().length > 0 && messages.length > 0) {
+        scopes.push({ 'topicId': key, 'messages': messages });
+      }
+    });
+    const snapshot: HubClientCacheSnapshot = {
+      'hubId': hubId,
+      'updatedAt': Date.now(),
+      'lobbyMessages': lobby,
+      'topicMessages': scopes,
+      'topics': this.hubTopics
+    };
+    store.save(snapshot);
+    this.hubCacheSnapshot = snapshot;
+    this.hubCacheHasData = true;
+    this.hubCacheTimeText = dbFormatTime(snapshot.updatedAt);
+  }
+
+  private clearHubRuntimeCacheState(): void {
+    if (this.hubCacheSaveTimer !== -1) {
+      clearTimeout(this.hubCacheSaveTimer);
+      this.hubCacheSaveTimer = -1;
+    }
+    this.hubScopeMessages.clear();
+    this.hubCacheSnapshot = null;
+    this.hubLoadedFromCache = false;
+    this.hubCacheHasData = false;
+    this.hubCacheTimeText = '';
+    this.hubOfflineCache = false;
+    this.hubTopics = [];
+    this.chatLines = [];
+    this.hubActiveTopicId = '';
+    this.hubHasMore = false;
+    this.hubLoadingOlder = false;
+    this.hubHistoryLoading = false;
+    this.hubOldestSeq = 0;
+    this.hubLatestSeq = 0;
+    this.hubCatchupCursor = 0;
+  }
+
+  private reconnectHub(): void {
+    this.errorText = '';
+    this.noticeText = '正在重连主终端…';
+    this.hubClient.stop();
+    this.hubConnected = false;
+    this.refreshOfflineCacheFlag();
+    this.connectHub();
+  }
+
+  // ---------------------------------------------------------------------------
+  // 交互/确认回包、超时与错误处理
+  // ---------------------------------------------------------------------------
+
+  private nextHubReqId(prefix: string): string {
+    this.hubReqSeq += 1;
+    return prefix + '_' + Date.now().toString() + '_' + this.hubReqSeq.toString();
+  }
+
+  private updateInteractionFeedback(
+    lineId: string,
+    submitting: boolean,
+    error: string,
+    retryAnswer: string
+  ): void {
+    const index = this.chatLines.findIndex((item: DbChatLine): boolean => item.id === lineId);
+    if (index < 0) {
+      return;
+    }
+    const copy = this.chatLines.slice();
+    const line = this.cloneLine(copy[index]);
+    line.interactionSubmitting = submitting;
+    line.interactionError = error;
+    line.interactionRetryAnswer = retryAnswer;
+    copy[index] = line;
+    this.chatLines = copy;
+  }
+
+  private clearInteractionPending(reqId: string): void {
+    if (reqId.length === 0) {
+      return;
+    }
+    const pending = this.hubPendingInteractions.get(reqId);
+    if (pending === undefined) {
+      return;
+    }
+    if (pending.timer !== -1) {
+      clearTimeout(pending.timer);
+    }
+    this.hubPendingInteractions.delete(reqId);
+  }
+
+  private clearConfirmPending(reqId: string): void {
+    if (reqId.length === 0) {
+      return;
+    }
+    const pending = this.hubPendingConfirms.get(reqId);
+    if (pending === undefined) {
+      return;
+    }
+    if (pending.timer !== -1) {
+      clearTimeout(pending.timer);
+    }
+    this.hubPendingConfirms.delete(reqId);
+  }
+
+  private failInteractionPending(reqId: string, message: string): void {
+    const pending = this.hubPendingInteractions.get(reqId);
+    if (pending === undefined) {
+      return;
+    }
+    this.clearInteractionPending(reqId);
+    this.updateInteractionFeedback(pending.lineId, false, message, pending.answer);
+  }
+
+  private failConfirmPending(reqId: string, message: string): void {
+    const pending = this.hubPendingConfirms.get(reqId);
+    if (pending === undefined) {
+      return;
+    }
+    this.clearConfirmPending(reqId);
+    this.updateConfirmSubmitting(pending.lineId, false);
+    if (message.length > 0) {
+      this.errorText = message;
+    }
+  }
+
+  private failAllPending(message: string): void {
+    const interactionKeys: string[] = [];
+    this.hubPendingInteractions.forEach((_value: HubPendingInteraction, key: string) => {
+      interactionKeys.push(key);
+    });
+    for (let i = 0; i < interactionKeys.length; i++) {
+      this.failInteractionPending(interactionKeys[i], message);
+    }
+    const confirmKeys: string[] = [];
+    this.hubPendingConfirms.forEach((_value: HubPendingConfirm, key: string) => {
+      confirmKeys.push(key);
+    });
+    for (let i = 0; i < confirmKeys.length; i++) {
+      this.failConfirmPending(confirmKeys[i], message);
+    }
+  }
+
+  private settlePendingByMessage(message: DbMessage): void {
+    const interaction = message.interaction;
+    if (interaction !== undefined) {
+      const iid = (interaction.interactionId ?? '').trim().length > 0
+        ? (interaction.interactionId ?? '').trim()
+        : (message.id ?? '');
+      const status = hubNormalizeInteractionStatus(interaction.status ?? 'pending');
+      if (status !== 'pending' && iid.length > 0) {
+        const matched: string[] = [];
+        this.hubPendingInteractions.forEach((pending: HubPendingInteraction, key: string) => {
+          if (pending.interactionId === iid) {
+            matched.push(key);
+          }
+        });
+        for (let i = 0; i < matched.length; i++) {
+          this.clearInteractionPending(matched[i]);
+        }
+      }
+    }
+    const confirm = hubConfirmOf(message);
+    if (confirm !== undefined) {
+      const status = hubNormalizeConfirmStatus(confirm.status ?? 'pending');
+      if (status !== 'pending') {
+        const cid = hubConfirmIdOf(message);
+        const matched: string[] = [];
+        this.hubPendingConfirms.forEach((pending: HubPendingConfirm, key: string) => {
+          if (pending.confirmId === cid) {
+            matched.push(key);
+          }
+        });
+        for (let i = 0; i < matched.length; i++) {
+          this.clearConfirmPending(matched[i]);
+        }
+      }
+    }
+  }
+
+  private handleInteractionResolved(
+    taskId: string,
+    interactionId: string,
+    status: string,
+    answer: string,
+    interaction: DbInteraction | undefined,
+    reqId: string
+  ): void {
+    const matchedReq: string[] = [];
+    this.hubPendingInteractions.forEach((pending: HubPendingInteraction, key: string) => {
+      if ((reqId.length > 0 && pending.reqId === reqId) ||
+        (interactionId.length > 0 && pending.interactionId === interactionId)) {
+        matchedReq.push(key);
+      }
+    });
+    for (let i = 0; i < matchedReq.length; i++) {
+      this.clearInteractionPending(matchedReq[i]);
+    }
+    const resolvedBy = interaction !== undefined ? (interaction.answeredBy ?? '') : '';
+    const answeredAt = interaction !== undefined && (interaction.answeredAt ?? 0) > 0
+      ? (interaction.answeredAt ?? 0)
+      : Date.now();
+    const resolution: HubInteractionResolution = {
+      'interactionId': interactionId,
+      'status': status,
+      'answer': answer,
+      'answeredBy': resolvedBy,
+      'answeredAt': answeredAt,
+      'interaction': interaction
+    };
+    let updated = false;
+    const next: DbChatLine[] = [];
+    for (let i = 0; i < this.chatLines.length; i++) {
+      const line = this.chatLines[i];
+      if (interactionId.length > 0 && line.interactionId === interactionId) {
+        const copy = this.cloneLine(line);
+        const normalized = hubNormalizeInteractionStatus(
+          status.length > 0
+            ? status
+            : (interaction !== undefined ? (interaction.status ?? '') : line.interactionStatus)
+        );
+        copy.interactionStatus = normalized;
+        if (answer.length > 0) {
+          copy.interactionAnswer = answer;
+        } else if (interaction !== undefined && (interaction.answer ?? '').length > 0) {
+          copy.interactionAnswer = interaction.answer ?? '';
+        }
+        if (resolvedBy.length > 0) {
+          copy.interactionResponder = resolvedBy;
+        }
+        if (normalized !== 'pending') {
+          copy.interactionExpired = false;
+        }
+        copy.interactionSubmitting = false;
+        copy.interactionError = '';
+        copy.interactionRetryAnswer = '';
+        next.push(copy);
+        updated = true;
+      } else {
+        next.push(line);
+      }
+    }
+    if (updated) {
+      this.chatLines = next;
+    }
+    if (interactionId.length > 0) {
+      this.updateCachedInteractionResolution(interactionId, resolution);
+    }
+    this.errorText = '';
+    const statusLabel = hubInteractionStatusLabel(
+      status.length > 0 ? status : (interaction !== undefined ? (interaction.status ?? '') : ''),
+      false
+    );
+    this.noticeText = '交互回答已确认：' + statusLabel;
+    this.scheduleHubCacheSave();
+  }
+
+  private updateCachedInteractionResolution(
+    interactionId: string,
+    resolution: HubInteractionResolution
+  ): void {
+    const keys: string[] = [];
+    this.hubScopeMessages.forEach((_messages: DbMessage[], key: string) => {
+      keys.push(key);
+    });
+    for (let k = 0; k < keys.length; k++) {
+      const key = keys[k];
+      const messages = this.hubScopeMessages.get(key);
+      if (messages === undefined) {
+        continue;
+      }
+      const next: DbMessage[] = [];
+      let changed = false;
+      for (let i = 0; i < messages.length; i++) {
+        const msg = messages[i];
+        const iid = msg.interaction !== undefined ? hubInteractionIdOf(msg.interaction) : '';
+        if (iid === interactionId || (iid.length === 0 && (msg.id ?? '') === interactionId)) {
+          next.push(hubApplyInteractionResolution(msg, resolution));
+          changed = true;
+        } else {
+          next.push(msg);
+        }
+      }
+      if (changed) {
+        this.hubScopeMessages.set(key, next);
+      }
+    }
+  }
+
+  private handleHubError(code: string, message: string, fatal: boolean, reqId: string): void {
+    const text = hubHubErrorText(code, message);
+    this.errorText = text;
+    let handled = false;
+    if (reqId.length > 0) {
+      const interaction = this.hubPendingInteractions.get(reqId);
+      if (interaction !== undefined) {
+        this.failInteractionPending(reqId, text);
+        handled = true;
+      } else {
+        const confirm = this.hubPendingConfirms.get(reqId);
+        if (confirm !== undefined) {
+          this.failConfirmPending(reqId, text);
+          handled = true;
+        }
+      }
+    }
+    if (!handled && reqId.length === 0 && !fatal) {
+      const normalized = code.trim().toLowerCase();
+      const requestScoped = normalized === 'not_found' || normalized === 'invalid_args' ||
+        normalized === 'bad_frame';
+      if (requestScoped) {
+        let latestReqId = '';
+        let latestAt = -1;
+        let latestIsInteraction = false;
+        this.hubPendingInteractions.forEach((pending: HubPendingInteraction, key: string) => {
+          if (pending.submittedAt > latestAt) {
+            latestAt = pending.submittedAt;
+            latestReqId = key;
+            latestIsInteraction = true;
+          }
+        });
+        this.hubPendingConfirms.forEach((pending: HubPendingConfirm, key: string) => {
+          if (pending.submittedAt > latestAt) {
+            latestAt = pending.submittedAt;
+            latestReqId = key;
+            latestIsInteraction = false;
+          }
+        });
+        if (latestReqId.length > 0) {
+          if (latestIsInteraction) {
+            this.failInteractionPending(latestReqId, text);
+          } else {
+            this.failConfirmPending(latestReqId, text);
+          }
+        }
+      }
+    }
+    // 非致命 hub_error 不关闭会话、不改 hubConnected；仅提示并按待处理请求回滚等待态。
   }
 
   private updateHubSeqFromMessage(message: DbMessage): void {
@@ -457,6 +1060,22 @@ struct Index {
         this.hubLatestSeq = seq;
       }
     }
+  }
+
+  private selectHubTopic(topicId: string): void {
+    this.hubActiveTopicId = topicId;
+    this.hubHasMore = false;
+    this.hubOldestSeq = 0;
+    this.hubLatestSeq = 0;
+    this.hubHistoryLoading = false;
+    this.hubLoadingOlder = false;
+    this.errorText = '';
+    if (!this.hubConnected) {
+      this.showCachedTopic(topicId, true);
+      return;
+    }
+    this.chatLines = [];
+    this.requestHubHistory(0, 0, 50, 'topic');
   }
 
   private loadOlderHubHistory(): void {
@@ -519,8 +1138,12 @@ struct Index {
   private async saveHubConfig(): Promise<void> {
     const port = Number.parseInt(this.hubLanPortText.trim());
     const cfg = this.hubClient.config;
-    cfg.mode = this.hubMode ? 'hub' : 'cloud';
-    cfg.hubId = this.hubId.trim();
+    const previousHubId = cfg.hubId.trim();
+    const previousMode = cfg.mode;
+    const nextMode = this.hubMode ? 'hub' : 'cloud';
+    const nextHubId = this.hubId.trim();
+    cfg.mode = nextMode;
+    cfg.hubId = nextHubId;
     cfg.hubPublicKey = this.hubPublicKey.trim();
     cfg.hubKeyId = this.hubKeyId.trim();
     cfg.lanHost = this.hubLanHost.trim();
@@ -546,7 +1169,19 @@ struct Index {
     this.agentLink.stop();
     this.chatConnected = false;
     this.agentConnected = false;
+    this.failAllPending('已切换/保存 Hub 配置，请等待重新连接后重试');
     this.hubClient.stop();
+    const hubChanged = previousHubId !== nextHubId ||
+      (previousMode === 'hub') !== (nextMode === 'hub');
+    if (hubChanged && previousHubId.length > 0 && this.hubCacheStore !== null) {
+      this.hubCacheStore.clearHub(previousHubId);
+    }
+    if (hubChanged) {
+      this.clearHubRuntimeCacheState();
+      this.hubEverReady = false;
+    } else if (this.hubMode) {
+      this.restoreHubCache(nextHubId);
+    }
     this.errorText = '';
     if (this.hubMode) {
       this.connectHub();
@@ -950,6 +1585,8 @@ struct Index {
         fileStateText = '已缓存到沙箱';
       } else if (this.hubDownloadingIds.has(fileId)) {
         fileStateText = '正在下载…';
+      } else if (!this.hubConnected) {
+        fileStateText = '离线缓存（未下载）';
       }
     }
     const confirmStatus = confirm !== undefined
@@ -1049,7 +1686,9 @@ struct Index {
       interactionCommand: details !== undefined ? (details.command ?? '') : '',
       interactionPaths: interactionPaths,
       interactionDiffSummary: details !== undefined ? (details.diffSummary ?? '') : '',
-      interactionResponder: interaction !== undefined ? (interaction.answeredBy ?? '') : ''
+      interactionResponder: interaction !== undefined ? (interaction.answeredBy ?? '') : '',
+      interactionError: '',
+      interactionRetryAnswer: ''
     };
     return line;
   }
@@ -1112,7 +1751,9 @@ struct Index {
       interactionCommand: line.interactionCommand,
       interactionPaths: line.interactionPaths,
       interactionDiffSummary: line.interactionDiffSummary,
-      interactionResponder: line.interactionResponder
+      interactionResponder: line.interactionResponder,
+      interactionError: line.interactionError,
+      interactionRetryAnswer: line.interactionRetryAnswer
     };
     return copy;
   }
@@ -1168,7 +1809,7 @@ struct Index {
   }
 
   private maybeAutoDownloadHubFile(file: DbFileRef | undefined): void {
-    if (!this.hubMode || file === undefined) {
+    if (!this.hubMode || !this.hubConnected || file === undefined) {
       return;
     }
     const url = file.url ?? '';
@@ -1238,6 +1879,9 @@ struct Index {
   private async ensureHubLocalFile(line: DbChatLine): Promise<string> {
     if (line.fileLocalPath.length > 0) {
       return line.fileLocalPath;
+    }
+    if (!this.hubConnected) {
+      throw new Error('未连接主终端（只读缓存），无法下载附件');
     }
     const id = line.fileId.length > 0 ? line.fileId : hubAttachmentIdFromUrl(line.fileUrl);
     if (id.length === 0) {
@@ -1387,7 +2031,7 @@ struct Index {
     }
     if (this.hubMode) {
       if (!this.hubConnected) {
-        this.errorText = '未连接主终端，请检查 Hub 地址与配对公钥';
+        this.errorText = '未连接主终端（只读缓存），无法发送消息';
         return;
       }
       const id = dbNewId();
@@ -1412,6 +2056,8 @@ struct Index {
         topicId: this.hubActiveTopicId
       };
       this.applyMessage(optimistic);
+      this.recordHubMessage(optimistic, this.hubActiveTopicId);
+      this.scheduleHubCacheSave();
       this.composeText = '';
       this.errorText = '';
       return;
@@ -1435,7 +2081,13 @@ struct Index {
         this.errorText = '未连接主终端，无法提交确认';
         return;
       }
-      const sent = this.hubClient.respondConfirm(line.confirmId, approved, line.confirmBotId);
+      const reqId = this.nextHubReqId('creq');
+      const sent = this.hubClient.respondConfirm(
+        line.confirmId,
+        approved,
+        line.confirmBotId,
+        reqId
+      );
       if (!sent) {
         this.errorText = '确认响应发送失败：链路尚未就绪';
         return;
@@ -1445,6 +2097,11 @@ struct Index {
         ? '已提交批准，等待主终端确认状态更新'
         : '已提交拒绝，等待主终端确认状态更新';
       this.updateConfirmSubmitting(line.id, true);
+      const pending = new HubPendingConfirm(reqId, line.id, line.confirmId, Date.now());
+      pending.timer = setTimeout(() => {
+        this.failConfirmPending(reqId, '确认提交超时，请重试');
+      }, HUB_CONFIRM_TIMEOUT_MS);
+      this.hubPendingConfirms.set(reqId, pending);
       return;
     }
     this.chatLink.sendConfirmResponse(line.confirmId, approved);
@@ -1452,9 +2109,10 @@ struct Index {
   }
 
   private respondInteraction(line: DbChatLine, answer: string): void {
+    const trimmed = answer.trim();
     if (line.interactionId.length === 0 || line.interactionTaskId.length === 0 ||
       line.interactionStatus !== 'pending' || line.interactionSubmitting ||
-      line.interactionExpired || answer.trim().length === 0) {
+      line.interactionExpired || trimmed.length === 0) {
       return;
     }
     if (!this.hubMode) {
@@ -1462,21 +2120,35 @@ struct Index {
       return;
     }
     if (!this.hubConnected) {
-      this.errorText = '未连接主终端，无法提交回答';
+      this.errorText = '未连接主终端（只读缓存），无法提交回答';
       return;
     }
+    const reqId = this.nextHubReqId('ireq');
     const sent = this.hubClient.sendInteractionResponse(
       line.interactionTaskId,
       line.interactionId,
-      answer.trim()
+      trimmed,
+      reqId
     );
     if (!sent) {
       this.errorText = '交互回答发送失败：链路尚未就绪';
+      this.updateInteractionFeedback(line.id, false, '交互回答发送失败：链路尚未就绪', trimmed);
       return;
     }
     this.errorText = '';
     this.noticeText = '已提交回答，等待主终端确认状态更新';
-    this.updateInteractionSubmitting(line.id, true);
+    this.updateInteractionFeedback(line.id, true, '', '');
+    const pending = new HubPendingInteraction(
+      reqId,
+      line.id,
+      line.interactionId,
+      trimmed,
+      Date.now()
+    );
+    pending.timer = setTimeout(() => {
+      this.failInteractionPending(reqId, '交互回答超时，请重试');
+    }, HUB_INTERACTION_TIMEOUT_MS);
+    this.hubPendingInteractions.set(reqId, pending);
   }
 
   private mentionBot(bot: DbBotChip): void {
@@ -1553,7 +2225,7 @@ struct Index {
     }
     if (this.hubMode) {
       if (!this.hubConnected) {
-        this.errorText = '未连接主终端，无法上传附件';
+        this.errorText = '未连接主终端（只读缓存），无法上传附件';
         return;
       }
       this.uploading = true;
@@ -1605,6 +2277,8 @@ struct Index {
         file: file
       };
       this.applyMessage(optimistic);
+      this.recordHubMessage(optimistic, this.hubActiveTopicId);
+      this.scheduleHubCacheSave();
       this.composeText = '';
       this.uploadText = '已上传：' + result.name;
       this.noticeText = '';
@@ -1963,8 +2637,18 @@ struct Index {
   private async logout(): Promise<void> {
     this.chatLink.stop();
     this.agentLink.stop();
+    this.failAllPending('已退出登录');
     this.hubClient.stop();
     this.hubConnected = false;
+    const context = this.getUIContext().getHostContext();
+    if (context !== undefined && this.hubCacheStore === null) {
+      this.hubCacheStore = new HubClientCacheStore(context.filesDir);
+    }
+    if (this.hubCacheStore !== null) {
+      this.hubCacheStore.clearAll();
+    }
+    this.clearHubRuntimeCacheState();
+    this.hubEverReady = false;
     this.hubStatusText = '未启用 Primary Hub';
     this.access = '';
     this.terminalId = '';
@@ -1993,6 +2677,16 @@ struct Index {
     await this.store.remove('terminalToken');
     await this.store.remove('terminalRoom');
     this.screen = DbScreen.Login;
+  }
+
+  private hubOfflineBannerText(): string {
+    if (this.hubCacheHasData) {
+      if (this.hubCacheTimeText.length > 0) {
+        return '只读缓存 / 未连接主终端（缓存于 ' + this.hubCacheTimeText + '）';
+      }
+      return '只读缓存 / 未连接主终端';
+    }
+    return '未连接主终端（离线只读，暂无缓存）';
   }
 
   private connectionLabel(): string {
@@ -2364,6 +3058,26 @@ struct Index {
           .fontColor(COLOR_MUTED)
           .padding({ left: 16, right: 16, top: 4 })
       }
+      if (this.hubMode && !this.hubConnected) {
+        Row({ space: DB_SPACE_SM }) {
+          Text(this.hubOfflineBannerText())
+            .fontSize(DB_TEXT_SMALL)
+            .fontColor(COLOR_WARN_TEXT)
+            .layoutWeight(1)
+          Button('重连主终端')
+            .height(32)
+            .fontSize(DB_TEXT_SMALL)
+            .backgroundColor(COLOR_PRIMARY)
+            .fontColor(DB_COLOR_ON_PRIMARY)
+            .borderRadius(DB_RADIUS_MD)
+            .onClick(() => {
+              this.reconnectHub();
+            })
+        }
+        .width('100%')
+        .padding({ left: DB_SPACE_LG, right: DB_SPACE_LG, top: DB_SPACE_SM })
+        .alignItems(VerticalAlign.Center)
+      }
       if (this.hubMode && this.hubTopics.length > 0) {
         Scroll() {
           Row({ space: 8 }) {
@@ -2380,14 +3094,7 @@ struct Index {
               .borderRadius(DB_RADIUS_PILL)
               .border({ width: 1, color: DB_COLOR_OUTLINE })
               .onClick(() => {
-                this.hubActiveTopicId = '';
-                this.chatLines = [];
-                this.hubHasMore = false;
-                this.hubOldestSeq = 0;
-                this.hubLatestSeq = 0;
-                this.hubHistoryLoading = false;
-                this.hubLoadingOlder = false;
-                this.requestHubHistory(0, 0, 50, 'topic');
+                this.selectHubTopic('');
               })
             ForEach(this.hubTopics, (topic: DbTopic) => {
               Text('#' + (topic.name ?? (topic.id ?? '')))
@@ -2404,14 +3111,7 @@ struct Index {
                 .border({ width: 1, color: DB_COLOR_OUTLINE })
                 .onClick(() => {
                   const id = topic.id ?? '';
-                  this.hubActiveTopicId = id;
-                  this.chatLines = [];
-                  this.hubHasMore = false;
-                  this.hubOldestSeq = 0;
-                  this.hubLatestSeq = 0;
-                  this.hubHistoryLoading = false;
-                  this.hubLoadingOlder = false;
-                  this.requestHubHistory(0, 0, 50, 'topic');
+                  this.selectHubTopic(id);
                 })
             }, (topic: DbTopic): string => topic.id ?? '')
           }
@@ -2619,6 +3319,8 @@ struct Index {
                 allowFreeText: line.interactionAllowFreeText,
                 multiSelect: line.interactionMultiSelect,
                 submitting: line.interactionSubmitting,
+                errorText: line.interactionError,
+                retryAnswer: line.interactionRetryAnswer,
                 options: line.interactionOptions,
                 tool: line.interactionTool,
                 command: line.interactionCommand,
@@ -2626,6 +3328,9 @@ struct Index {
                 diffSummary: line.interactionDiffSummary,
                 onAnswer: (answer: string) => {
                   this.respondInteraction(line, answer);
+                },
+                onRetry: () => {
+                  this.respondInteraction(line, line.interactionRetryAnswer);
                 }
               })
             } else if (line.kind === 'confirm') {
@@ -2660,7 +3365,8 @@ struct Index {
                   Text('已过期')
                     .fontSize(DB_TEXT_SMALL)
                     .fontColor(COLOR_MUTED)
-                } else if (line.confirmStatus === 'pending' && (this.hubMode || this.isHolder())) {
+                } else if (line.confirmStatus === 'pending' &&
+                  ((this.hubMode && this.hubConnected) || (!this.hubMode && this.isHolder()))) {
                   Row({ space: DB_SPACE_SM }) {
                     Button('批准')
                       .height(36)
@@ -2683,6 +3389,10 @@ struct Index {
                     Blank()
                   }
                   .width('100%')
+                } else if (line.confirmStatus === 'pending' && this.hubMode && !this.hubConnected) {
+                  Text('只读缓存 / 未连接主终端，无法提交确认')
+                    .fontSize(DB_TEXT_SMALL)
+                    .fontColor(COLOR_MUTED)
                 } else if (line.confirmStatus === 'pending') {
                   Text('等待持权主终端确认')
                     .fontSize(DB_TEXT_SMALL)
@@ -2808,11 +3518,17 @@ struct Index {
               }
             }
           ])
-        TextInput({ text: this.composeText, placeholder: '@分身 查看磁盘占用' })
+        TextInput({
+          text: this.composeText,
+          placeholder: this.hubMode && !this.hubConnected
+            ? '只读缓存 / 未连接主终端'
+            : '@分身 查看磁盘占用'
+        })
           .layoutWeight(1)
           .height(46)
           .backgroundColor(COLOR_SURFACE_CONTAINER)
           .borderRadius(DB_RADIUS_PILL)
+          .enabled(this.hubMode ? this.hubConnected : true)
           .onChange((value: string) => {
             this.composeText = value;
           })
@@ -3118,10 +3834,31 @@ struct Index {
             .fontColor(COLOR_TEXT)
             .borderRadius(DB_RADIUS_LG)
             .onClick(() => {
+              this.failAllPending('已断开主终端，请重连后重试');
               this.hubClient.stop();
               this.hubConnected = false;
-              this.hubStatusText = '未连接主终端';
+              this.hubStatusText = '未连接主终端（只读缓存）';
+              this.refreshOfflineCacheFlag();
             })
+          if (this.hubMode && this.hubId.trim().length > 0) {
+            Button('清除离线缓存')
+              .width('100%')
+              .height(40)
+              .backgroundColor(DB_COLOR_SURFACE_HIGH)
+              .fontColor(DB_COLOR_DANGER)
+              .borderRadius(DB_RADIUS_LG)
+              .onClick(() => {
+                const context = this.getUIContext().getHostContext();
+                if (context !== undefined && this.hubCacheStore === null) {
+                  this.hubCacheStore = new HubClientCacheStore(context.filesDir);
+                }
+                if (this.hubCacheStore !== null) {
+                  this.hubCacheStore.clearHub(this.hubId.trim());
+                }
+                this.clearHubRuntimeCacheState();
+                this.noticeText = '已清除该 Hub 的离线缓存';
+              })
+          }
           Text(this.hubStatusText)
             .fontSize(DB_TEXT_SMALL)
             .fontColor(this.hubConnected ? COLOR_OK : COLOR_MUTED)

@@ -31,7 +31,8 @@
 - 修改 `pages/Index.ets`：
   - Hub 模式附件：`＋` 入口选择文件/图片视频 → Hub 分块上传 → 发送携带 `file {id,name,size,contentType,url:'hub://attachment/<id>'}` 的消息；收到/历史加载到 `hub://attachment/<id>` 时自动经 `blob_get_*` 下载到应用沙箱并更新卡片状态；点击卡片可打开（图片查看器/视频/系统预览）与保存（用户选择位置/相册）；上传的本地缓存副本直接复用展示。
   - 任务/确认卡：聊天流渲染进度卡（标签、状态、阶段、说明、步骤、时间）与结果卡；确认卡展示动作/对象/发起人/处理人/过期状态，Hub 模式下点击批准/拒绝发送 `bot_confirm_response`（携带 `confirmId`、`botId`、`approved`、`resolvedBy`），提交后等待 `message_update` 状态更新再切到已确认/已拒绝/已过期；普通文本消息保持原渲染。
-  - 交互卡（Hub）：`kind=interaction` 消息渲染 `DbInteractionCard`，选项/自由文本答案经 `HubClient.sendInteractionResponse` 发送 `bot_task_input`（携带 `taskId/interactionId/answer/byId`），提交后等待 `message_update` 更新状态/答案；组件在 `hubConnected` 且 pending 未过期时可操作，否则只读展示。
+  - 交互卡（Hub）：`kind=interaction` 消息渲染 `DbInteractionCard`，选项/自由文本答案经 `HubClient.sendInteractionResponse` 发送 `bot_task_input`（携带 `taskId/interactionId/answer/byId/reqId`），提交后既兼容 `message_update` 刷新，也直接消费 Hub 回包 `interaction_resolved`（按 `reqId/interactionId` 更新对应交互卡状态/答案/answeredBy，清除等待态）；提交带 20s 超时、网络断线/发送失败回滚与「重试提交」；`hub_error` 按 `reqId`/请求作用域错误码提示并回滚等待态，不误判断链，非致命 `hub_error` 不关闭会话（`HubLinkSession` 仅在握手阶段或 `fatal=true` 时失败）。确认卡提交同样带超时与失败回滚提示。组件在 `hubConnected` 且 pending 未过期时可操作，否则只读展示。
+  - 离线只读缓存：新增 `HubClientCachePure.ets`（schema 版本、消息/主题白名单裁剪、字节/数量上限、序列化/校验、TTL、危险 URL 去参）与 `HubClientCache.ets`（`<filesDir>/hub_client_cache/`，按 `hubId` 哈希命名空间隔离，`active.json` 指针损坏回退扫描最新有效快照，临时文件+rename 原子写，损坏/过期自动清理）。正常连接时把最近主题列表、大厅/各主题最近消息（含附件元数据、卡片、交互/确认/进度摘要）缓存到本地，不写入任何密钥、token、设备身份或 Hub 配置凭据；Hub 不可达时从缓存恢复聊天记录与主题，顶部展示「只读缓存 / 未连接主终端」与缓存时间及「重连主终端」入口，禁用发送/上传/确认/交互回答/离线附件下载等写操作，只读查看缓存主题；恢复连接后先拉取权威主题与历史并覆盖刷新缓存。设置页提供「清除离线缓存」；退出登录 `clearAll()`，切换 Hub/切换接入模式时清理旧 Hub 缓存并重置内存状态。
   - 附件缓存回收：下载/上传缓存登记到 `HubBlobClient` 的 LRU（256 MiB / 64 项上限），超限淘汰最久未用文件并删除沙箱文件，经 `onCacheEvicted` 清理 `Index` 的本地路径映射并把卡片回退为「缓存已清理，点击重新下载」；`cachedPath`/命中缓存会刷新使用时间。
   - 主题/历史分页：切换大厅/主题时重置并请求；历史按消息 `id` 合并、按 `seq` 排序；有更早消息时显示「加载更早消息」按 `before=最旧seq` 向前分页；断线重连后按 `afterSeq=最后已知seq` 增量补拉并循环到 `hasMore=false`；链路关闭时进行中的下载/上传失败并回显到卡片/错误区。
   - 保留云端模式：`云端 Room（兼容）` 的登录、`DbLink` chat/agent、云端附件、确认响应与历史逻辑未改。
@@ -98,7 +99,7 @@
    - `history` → `chat.history.list`（支持 `before/afterSeq/limit`，回显 `topicId`；`messages` 使用 `HubMessage.toJson()`，含 `seq/from/file/card/progress/meta/confirm`）。
    - `topic_list/topic_create/read` → 对应 `HubRoom` 命令并回帧/广播。
    - `bot_confirm_response` → 映射到 `HubTaskEngine.resolveConfirmation`（按 `botId + confirmId`；若帧只带 `confirmId` 需 Hub 侧反查 `confirmations` 表），并广播 `message_update` 让客户端看到 `meta.confirm.status` 变更。
-   - `bot_task_input` → 已完成：`HubClientFrameDispatcher` 识别 `{type,taskId,interactionId,answer,byId,reqId,id?}`（`interactionId` 兼容 `id` 回退），仅接受 ready 客户端链路（排除分身与 `purpose=task`），`resolvedBy/answeredBy` 强制取握手 `peerId`、忽略自报 `byId`；映射到 `HubTaskEngine.resolveInteraction`（先答者生效/幂等）。成功（或重复/过期）直接回 `interaction_resolved`；不存在/参数非法回 `hub_error`（`not_found`/`invalid_args`），不崩溃；回答后经 `task ownerTerminalId + transport` 转发执行端 `bot_task_input {taskId,interactionId,answer,byId}`，执行端 `runtime.deliverTaskInput` 唤醒等待中的能力。交互卡创建/回答/过期（定时扫描或任务终态取消）写入/更新 `kind:interaction` 消息的 `interaction` 与 `meta.interactionId/interactionStatus`，并经 `message`/`message_update` 广播给所有 ready 客户端。
+   - `bot_task_input` → 已完成：`HubClientFrameDispatcher` 识别 `{type,taskId,interactionId,answer,byId,reqId,id?}`（`interactionId` 兼容 `id` 回退），仅接受 ready 客户端链路（排除分身与 `purpose=task`），`resolvedBy/answeredBy` 强制取握手 `peerId`、忽略自报 `byId`；映射到 `HubTaskEngine.resolveInteraction`（先答者生效/幂等）。成功（或重复/过期）直接回 `interaction_resolved`；不存在/参数非法回 `hub_error`（`not_found`/`invalid_args`），不崩溃；回答后经 `task ownerTerminalId` 当前可用链路（LAN 优先/relay 兜底）转发执行端 `bot_task_input {taskId,interactionId,answer,byId}`，执行端 `runtime.deliverTaskInput` 唤醒等待中的能力。回答的待投递状态持久化在 `task_input_deliveries`（`status=pending/delivered/canceled` + `peerId/taskId/interactionId/answer/answeredBy/attempts`）：执行端离线或 `sendFrame` 失败保持 `pending`；`link.changed` peer 重连/就绪、`task.redispatch` 或定时 `sweepExpired` 扫描时自动按目标 peer 补偿重发并置 `delivered`，已投递/重复 flush 幂等不重发；任务终态/超时/取消清理 `pending` 为 `canceled` 且终态任务不再重发。交互卡创建/回答/过期（定时扫描或任务终态取消）写入/更新 `kind:interaction` 消息的 `interaction` 与 `meta.interactionId/interactionStatus`，并经 `message`/`message_update` 广播给所有 ready 客户端。
 2. **客户端链路广播**：`HubLinkManager` 需向所有 ready 客户端广播 `message/message_update/topic_*/` 确认状态；`HubMessage.toJson()` 的 `progress`（`prog_<taskId>` / run 进度）、确认卡（`cf_<botId>_<confirmId>`，`meta.confirm/meta.confirmationId/meta.botId`）与交互卡（`int_<interactionId>`，`interaction.*`、`meta.interactionId/interactionStatus`）是手机端展示依据。
 3. **附件路由与元数据**：`blob_put_*` / `blob_get_*` 已在 `HubBlobTransferService` 实现，需确保 Hub daemon 将这些帧路由到该服务并回发到发起 peer；`blob_stage_request` 由 `HubBlobStagingCoordinator` 处理并回 `offer/ack`（手机端已实现 get/put 端侧加密暂存，失败/禁用/非 relay 自动回退分块）。`HubRoomTaskProjector` 在任务产物/附件投影中若引用附件，应写入与上传消息一致的 `file` 字段（`name/contentType/size/url`）。
 4. **握手 purpose / relay 鉴权**：Hub 入站当前固定 `purpose: 'lan'`；relay 仍依赖 `Authorization: Bearer ...` 或 `x-terminal-id + x-terminal-token` 且 Hub daemon 已 attach 同一 `hubId`。
@@ -106,19 +107,21 @@
 
 ## 5. 验证结果
 
-- `devecocli check arkts`（改动及新增 `.ets`，含测试）：**No errors found in 15 file(s)**（warnings 主要为 `cryptoFramework`/文件 API「may throw exceptions」提示及既有网络权限提示）。
+- `devecocli check arkts`（本次改动及新增 `.ets`，含测试共 11 个文件）：**No errors found in 11 file(s)**（warnings 为 `cryptoFramework`/文件 API「may throw exceptions」提示及既有网络权限提示）。
 - `devecocli build --product default --modules entry@default --build-mode debug`：**BUILD SUCCESSFUL**（exitCode=0，HAP 已重新打包并签名）。
   - 构建告警：`createSign`/文件 API 等系统能力提示；未做明文降级。
 - 纯逻辑测试：
   - 既有 `entry/src/test/HubProtocol.test.ets`、`entry/src/test/HubAttachmentAndCards.test.ets`；
-  - 新增 `entry/src/test/HubStagingAndCache.test.ets`（`HUBBLOB1` 魔数/帧头/`cipherSizeFor`/AAD、帧编码与多帧容器解析、坏魔数/截断/空容器错误、暂存 URL 解析、错误→状态映射、`blob_stage_ack` 附件字段、缓存 LRU/条目上限/触摸纯函数、交互卡投影/选项归一化/状态与过期判定），已挂入 `entry/src/test/List.test.ets`；已通过 `devecocli check arkts`。
-  - 当前环境无连接设备/模拟器（`devecocli device list` 返回 `No active devices`），devecocli 也无单测执行子命令，因此 Hypium 用例未在本机执行；需在 DevEco 或真机/模拟器运行（实际 AES-GCM 加解密需在设备 `cryptoFramework` 上验证）。
-- 端到端：未连接真实 Hub/worker，附件暂存上传/下载、交互回答与确认卡状态更新依赖第 4 节 Hub 侧分派/广播契约。
+  - 新增 `entry/src/test/HubStagingAndCache.test.ets`（`HUBBLOB1` 魔数/帧头/`cipherSizeFor`/AAD、帧编码与多帧容器解析、坏魔数/截断/空容器错误、暂存 URL 解析、错误→状态映射、`blob_stage_ack` 附件字段、缓存 LRU/条目上限/触摸纯函数、交互卡投影/选项归一化/状态与过期判定）；
+  - 新增 `entry/src/test/HubClientCacheAndResponse.test.ets`（缓存消息白名单剥离/URL 去参、主题与消息数量及字节上限裁剪、序列化/反序列化往返、schema/hubId 不匹配/损坏 JSON/坏 topicMessages 恢复、TTL 判定、`interaction_resolved` 投影状态/答案/answeredBy 与 `hub_error` 文案映射），已与既有用例一并挂入 `entry/src/test/List.test.ets`；均通过 `devecocli check arkts`。
+  - 当前环境无连接设备/模拟器（`devecocli device list` 返回 `No active devices`），devecocli 也无单测执行子命令，因此 Hypium 用例未在本机执行；需在 DevEco 或真机/模拟器运行（实际 AES-GCM 加解密、fileIo 缓存读写需在设备/模拟器上验证）。
+- 端到端：未连接真实 Hub/worker，附件暂存上传/下载、交互回答与确认卡状态更新依赖第 4 节 Hub 侧分派/广播契约；离线缓存文件 IO 与重连刷新需在真机/模拟器上做端到端验证。
 
 ## 6. 遗留问题
 
 - Asset/Keystore：已接入 `@kit.AssetStoreKit` 真实 API；旧 preferences 数据保留用于兼容/回退读取（未强制删除），迁移标记 `hubIdentityAssetMigrated=1` 防止重复迁移；Asset 服务异常时显式回退 preferences（`HubKeyStore.availability()` 可诊断），需在目标机型验证 Asset 可用性；`hubPublicKey` 等公开 pin 配置仍在 preferences。
-- Hub 侧 `HubClientFrameDispatcher` 已处理手机端 `bot_task_input`（映射 `HubTaskEngine.resolveInteraction`、回 `interaction_resolved`、广播 `message_update`、转发执行端）；手机端当前仅消费 `message_update` 刷新交互卡状态，尚未消费 `interaction_resolved`/`hub_error` 直接回包做本地提示，且无本地超时回滚。
+- Hub 侧 `HubClientFrameDispatcher` 已处理手机端 `bot_task_input`（映射 `HubTaskEngine.resolveInteraction`、回 `interaction_resolved`、广播 `message_update`、转发执行端）；手机端已消费 `interaction_resolved`/`hub_error` 直接回包并带 20s 超时回滚/重试。当前 Hub 侧 `_sendError` 的 `hub_error` 未回显 `reqId`，手机端对无 `reqId` 的 `not_found/invalid_args/bad_frame` 只能按最近待处理请求回滚；建议 Hub 侧回包补 `reqId` 做精确关联。
+- 离线缓存写入当前在 UI 线程同步执行（按 300ms 防抖、快照上限 2 MiB），大消息量时仍可能造成短时卡顿；缓存只覆盖当前进程内见过的主题消息，首次离线冷启动未缓存过的主题不可见；跨重启附件沙箱缓存与离线消息缓存未做关联清理。
 - 暂存上传/下载目前将明文/密文整体读入内存（上限 90 MiB），超大文件内存占用较高；后续可改为按 `HUBBLOB1` 帧流式加解密与分块 HTTP 上传/下载。暂存 HTTP 失败回退分块可能触发 Hub 侧一次 ticket 清理（TTL 兜底）。
 - 交互卡多选当前以逗号拼接所选 option id 作为 `answer` 提交；若 worker 适配器要求其它格式需与 Hub/worker 对齐。
 - 附件缓存淘汰只在本次进程内维护 LRU 元数据，重启后旧 `hub_dl_*`/`hub_up_*` 文件不自动纳入统计；缓存目录仍由系统清理兜底。

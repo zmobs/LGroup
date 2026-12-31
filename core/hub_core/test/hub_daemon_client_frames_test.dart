@@ -1031,4 +1031,146 @@ void main() {
       'msg_after_task_input_error',
     );
   });
+
+  test('执行端离线时交互回答保持 pending，重连 link.changed 后自动补偿投递且不重复', () async {
+    final daemon = HubDaemon(
+      paths: paths,
+      taskSweepInterval: null,
+      clock: () => now,
+    );
+    await daemon.start(primaryTerminalId: 'term_primary');
+    addTearDown(daemon.stop);
+    final control = HubControlClient(paths);
+    addTearDown(control.close);
+
+    final phone = await connectPeer(daemon, 'phone_retry', name: '手机重连');
+    final satellite = await connectPeer(
+      daemon,
+      'dev_sat',
+      name: '书房分身',
+      kind: 'satellite',
+      profileKind: 'satellite',
+    );
+
+    final submitted = await control.invoke(
+      'task.submit',
+      args: <String, dynamic>{
+        'botId': 'bot_sat',
+        'botName': '书房分身',
+        'ownerTerminalId': 'dev_sat',
+        'capabilities': <String>['diary.list'],
+        'writeCapabilities': <String>[],
+        'actionId': 'diary.list',
+        'instruction': '读取日记',
+        'requesterId': 'phone_retry',
+        'triggerMessageId': 'msg_task_input_retry',
+      },
+    );
+    final taskId = (submitted['task'] as Map<String, dynamic>)['id'] as String;
+    await _waitUntil(
+      () => satellite.framesOfType('bot_task').isNotEmpty,
+      reason: '分身收到 bot_task',
+    );
+    await satellite.peerSession.send(<String, dynamic>{
+      'type': 'bot_task_progress',
+      'taskId': taskId,
+      'note': '等待回答',
+      'interaction': <String, dynamic>{
+        'interactionId': 'int_retry',
+        'kind': 'question',
+        'prompt': '继续？',
+        'expiresAt': now.millisecondsSinceEpoch + 60000,
+      },
+    });
+    await _waitUntil(
+      () =>
+          daemon.taskEngine!.store.getTaskInteraction(
+            taskId,
+            'int_retry',
+          )?['status'] ==
+          'pending',
+      reason: '交互卡落库',
+    );
+
+    // 执行端离线后回答：Hub 收敛状态但保持待投递。
+    await daemon.linkManager!.removePeer('dev_sat');
+    await _waitUntil(
+      () => !daemon.linkManager!.isOnline('dev_sat'),
+      reason: '执行端离线',
+    );
+    await phone.peerSession.send(<String, dynamic>{
+      'type': 'bot_task_input',
+      'taskId': taskId,
+      'interactionId': 'int_retry',
+      'answer': 'yes',
+      'reqId': 'req_retry_1',
+    });
+    await _waitUntil(
+      () =>
+          daemon.taskEngine!.store.getTaskInteraction(
+                taskId,
+                'int_retry',
+              )?['status'] ==
+              'answered' &&
+          phone.framesOfType('interaction_resolved').length == 1,
+      reason: '交互回答收敛',
+    );
+    final pending = daemon.taskEngine!.store.getTaskInputDelivery(
+      taskId,
+      'int_retry',
+    )!;
+    expect(pending.status, 'pending');
+    expect(pending.peerId, 'dev_sat');
+    expect(pending.answer, 'yes');
+    expect(pending.answeredBy, 'phone_retry');
+    expect(satellite.framesOfType('bot_task_input'), isEmpty);
+
+    // 执行端重连：link.changed 触发补偿投递。
+    final reconnected = await connectPeer(
+      daemon,
+      'dev_sat',
+      name: '书房分身',
+      kind: 'satellite',
+      profileKind: 'satellite',
+    );
+    await _waitUntil(
+      () => reconnected.framesOfType('bot_task_input').length == 1,
+      reason: '重连后自动补偿投递 bot_task_input',
+    );
+    final forward = reconnected.framesOfType('bot_task_input').single;
+    expect(forward['taskId'], taskId);
+    expect(forward['interactionId'], 'int_retry');
+    expect(forward['answer'], 'yes');
+    expect(forward['byId'], 'phone_retry');
+    final delivered = daemon.taskEngine!.store.getTaskInputDelivery(
+      taskId,
+      'int_retry',
+    )!;
+    expect(delivered.status, 'delivered');
+    expect(delivered.attempts, 1);
+    expect(delivered.deliveredAtMs, isNotNull);
+
+    // 再次移除/重连或重复扫描不重复投递。
+    await daemon.linkManager!.removePeer('dev_sat');
+    await _waitUntil(
+      () => !daemon.linkManager!.isOnline('dev_sat'),
+      reason: '再次离线',
+    );
+    final reconnectedAgain = await connectPeer(
+      daemon,
+      'dev_sat',
+      name: '书房分身',
+      kind: 'satellite',
+      profileKind: 'satellite',
+    );
+    await daemon.taskEngine!.flushPendingTaskInputs(peerId: 'dev_sat');
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    expect(reconnectedAgain.framesOfType('bot_task_input'), isEmpty);
+    expect(
+      daemon.taskEngine!.store
+          .getTaskInputDelivery(taskId, 'int_retry')!
+          .status,
+      'delivered',
+    );
+  });
 }

@@ -115,6 +115,12 @@ export class HubLinkSession {
     const type = frame.type ?? '';
     if (type === HUB_FRAME_HUB_ERROR) {
       const errMessage = typeof frame.message === 'string' ? (frame.message as string) : '';
+      // 业务层非致命 hub_error（如交互/确认参数错误）只回传业务分派，不关闭会话；
+      // 握手阶段或 fatal=true 的协议错误仍按链路失败处理。
+      if (this.stateValue === HUB_LINK_STATE_READY && frame.fatal !== true) {
+        this.onFrame(frame);
+        return;
+      }
       this.fail(new HubProtocolException(
         frame.code ?? HUB_ERROR_BAD_FRAME,
         errMessage

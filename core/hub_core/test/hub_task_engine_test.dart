@@ -661,4 +661,331 @@ void main() {
     );
     expect(again!['answer'], 'yes');
   });
+
+  test('交互回答执行端离线保持 pending，重连补偿投递成功且不重复发送', () async {
+    port.transports['dev_1'] = 'lan';
+    final task = await engine.submitTask(request(trigger: 'msg_input_offline'));
+    expect(
+      engine.handleIncomingFrame('dev_1', <String, dynamic>{
+        'type': 'bot_task_status',
+        'taskId': task.id,
+        'status': 'progress',
+        'interaction': <String, dynamic>{
+          'interactionId': 'int_off',
+          'kind': 'question',
+          'prompt': '继续？',
+          'options': <Map<String, dynamic>>[
+            <String, dynamic>{'id': 'yes', 'label': '继续'},
+          ],
+        },
+      }),
+      isTrue,
+    );
+    port.transports.remove('dev_1');
+    port.sent.clear();
+
+    final resolved = await engine.resolveInteraction(
+      taskId: task.id,
+      interactionId: 'int_off',
+      answer: 'yes',
+      resolvedBy: 'phone_1',
+    );
+    expect(resolved!['status'], 'answered');
+    expect(
+      port.sent.where((item) => item.frame['type'] == 'bot_task_input'),
+      isEmpty,
+      reason: '执行端离线时不发帧，保持待投递',
+    );
+    var delivery = store.getTaskInputDelivery(task.id, 'int_off')!;
+    expect(delivery.status, 'pending');
+    expect(delivery.peerId, 'dev_1');
+    expect(delivery.taskId, task.id);
+    expect(delivery.interactionId, 'int_off');
+    expect(delivery.answer, 'yes');
+    expect(delivery.answeredBy, 'phone_1');
+    expect(delivery.deliveredAtMs, isNull);
+
+    port.transports['dev_1'] = 'relay';
+    final delivered = await engine.flushPendingTaskInputs(peerId: 'dev_1');
+    expect(delivered, 1);
+    final forward = port.sent.singleWhere(
+      (item) => item.frame['type'] == 'bot_task_input',
+    );
+    expect(forward.peerId, 'dev_1');
+    expect(forward.transport, 'relay');
+    expect(forward.frame['taskId'], task.id);
+    expect(forward.frame['interactionId'], 'int_off');
+    expect(forward.frame['answer'], 'yes');
+    expect(forward.frame['byId'], 'phone_1');
+
+    delivery = store.getTaskInputDelivery(task.id, 'int_off')!;
+    expect(delivery.status, 'delivered');
+    expect(delivery.deliveredAtMs, isNotNull);
+    expect(delivery.attempts, 1);
+
+    // 重复 flush / 重复回答都不再发送。
+    expect(await engine.flushPendingTaskInputs(), 0);
+    await engine.resolveInteraction(
+      taskId: task.id,
+      interactionId: 'int_off',
+      answer: 'no',
+      resolvedBy: 'phone_2',
+    );
+    expect(
+      port.sent.where((item) => item.frame['type'] == 'bot_task_input').length,
+      1,
+    );
+    expect(store.getTaskInteraction(task.id, 'int_off')!['answer'], 'yes');
+  });
+
+  test('sendFrame 失败保持 pending，后续补偿成功标记 delivered', () async {
+    port.transports['dev_1'] = 'lan';
+    final task = await engine.submitTask(request(trigger: 'msg_input_fail'));
+    expect(
+      engine.handleIncomingFrame('dev_1', <String, dynamic>{
+        'type': 'bot_task_status',
+        'taskId': task.id,
+        'status': 'progress',
+        'interaction': <String, dynamic>{
+          'interactionId': 'int_fail',
+          'kind': 'question',
+          'prompt': '继续？',
+        },
+      }),
+      isTrue,
+    );
+    port.sent.clear();
+    port.acceptSend = false;
+    await engine.resolveInteraction(
+      taskId: task.id,
+      interactionId: 'int_fail',
+      answer: 'ok',
+      resolvedBy: 'phone_1',
+    );
+    var delivery = store.getTaskInputDelivery(task.id, 'int_fail')!;
+    expect(delivery.status, 'pending');
+    expect(delivery.attempts, 1);
+    expect(
+      port.sent.where((item) => item.frame['type'] == 'bot_task_input').length,
+      1,
+    );
+
+    port.acceptSend = true;
+    expect(await engine.flushPendingTaskInputs(peerId: 'dev_1'), 1);
+    delivery = store.getTaskInputDelivery(task.id, 'int_fail')!;
+    expect(delivery.status, 'delivered');
+    expect(delivery.attempts, 2);
+    expect(await engine.flushPendingTaskInputs(peerId: 'dev_1'), 0);
+    expect(
+      port.sent.where((item) => item.frame['type'] == 'bot_task_input').length,
+      2,
+      reason: '失败一次 + 补偿成功一次，不再重复',
+    );
+  });
+
+  test('任务终态/超时/取消清理待投递回答，恢复在线也不重发', () async {
+    Future<HubTask> taskWithPendingInteraction(
+      String trigger,
+      String interactionId,
+    ) async {
+      port.transports['dev_1'] = 'lan';
+      final task = await engine.submitTask(request(trigger: trigger));
+      expect(
+        engine.handleIncomingFrame('dev_1', <String, dynamic>{
+          'type': 'bot_task_status',
+          'taskId': task.id,
+          'status': 'progress',
+          'interaction': <String, dynamic>{
+            'interactionId': interactionId,
+            'kind': 'question',
+            'prompt': '继续？',
+          },
+        }),
+        isTrue,
+      );
+      port.transports.remove('dev_1');
+      await engine.resolveInteraction(
+        taskId: task.id,
+        interactionId: interactionId,
+        answer: 'yes',
+        resolvedBy: 'phone_1',
+      );
+      expect(
+        store.getTaskInputDelivery(task.id, interactionId)!.status,
+        'pending',
+      );
+      return task;
+    }
+
+    // 取消：清理 pending。
+    final cancelTask = await taskWithPendingInteraction(
+      'msg_input_cancel',
+      'int_cancel',
+    );
+    await engine.cancelTask(cancelTask.id);
+    expect(
+      store.getTaskInputDelivery(cancelTask.id, 'int_cancel')!.status,
+      'canceled',
+    );
+
+    // 超时：清理 pending。
+    final timeoutTask = await taskWithPendingInteraction(
+      'msg_input_timeout',
+      'int_timeout',
+    );
+    engine.expireTask(timeoutTask.id);
+    expect(
+      store.getTaskInputDelivery(timeoutTask.id, 'int_timeout')!.status,
+      'canceled',
+    );
+
+    // 执行端正常结果终态：清理 pending。
+    final resultTask = await taskWithPendingInteraction(
+      'msg_input_success',
+      'int_success',
+    );
+    expect(
+      engine.handleIncomingFrame('dev_1', <String, dynamic>{
+        'type': 'bot_task_result',
+        'taskId': resultTask.id,
+        'status': 'success',
+      }),
+      isTrue,
+    );
+    expect(
+      store.getTaskInputDelivery(resultTask.id, 'int_success')!.status,
+      'canceled',
+    );
+
+    port.transports['dev_1'] = 'lan';
+    port.sent.clear();
+    expect(await engine.flushPendingTaskInputs(), 0);
+    expect(
+      port.sent.where((item) => item.frame['type'] == 'bot_task_input'),
+      isEmpty,
+      reason: '终态任务不再补偿投递',
+    );
+    expect(store.listPendingTaskInputDeliveries(), isEmpty);
+  });
+
+  test('定时扫描 sweepExpired 自动补偿执行端离线的待投递交互回答', () async {
+    port.transports['dev_1'] = 'lan';
+    final task = await engine.submitTask(request(trigger: 'msg_input_sweep'));
+    expect(
+      engine.handleIncomingFrame('dev_1', <String, dynamic>{
+        'type': 'bot_task_status',
+        'taskId': task.id,
+        'status': 'progress',
+        'interaction': <String, dynamic>{
+          'interactionId': 'int_sweep',
+          'kind': 'question',
+          'prompt': '继续？',
+        },
+      }),
+      isTrue,
+    );
+    port.transports.remove('dev_1');
+    await engine.resolveInteraction(
+      taskId: task.id,
+      interactionId: 'int_sweep',
+      answer: 'yes',
+      resolvedBy: 'phone_1',
+    );
+    port.sent.clear();
+    expect(store.getTaskInputDelivery(task.id, 'int_sweep')!.status, 'pending');
+
+    port.transports['dev_1'] = 'lan';
+    engine.sweepExpired();
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    final inputs = port.sent
+        .where((item) => item.frame['type'] == 'bot_task_input')
+        .toList();
+    expect(inputs, hasLength(1));
+    expect(inputs.single.frame['interactionId'], 'int_sweep');
+    expect(
+      store.getTaskInputDelivery(task.id, 'int_sweep')!.status,
+      'delivered',
+    );
+  });
+
+  test('多 task/多 peer 待投递回答按目标 peer 路由正确', () async {
+    port.transports['dev_1'] = 'lan';
+    port.transports['dev_2'] = 'relay';
+    final task1 = await engine.submitTask(
+      request(owner: 'dev_1', trigger: 'msg_multi_1'),
+    );
+    final task2 = await engine.submitTask(
+      request(owner: 'dev_2', trigger: 'msg_multi_2'),
+    );
+    expect(
+      engine.handleIncomingFrame('dev_1', <String, dynamic>{
+        'type': 'bot_task_status',
+        'taskId': task1.id,
+        'status': 'progress',
+        'interaction': <String, dynamic>{
+          'interactionId': 'int_a',
+          'kind': 'question',
+          'prompt': 'A？',
+        },
+      }),
+      isTrue,
+    );
+    expect(
+      engine.handleIncomingFrame('dev_2', <String, dynamic>{
+        'type': 'bot_task_status',
+        'taskId': task2.id,
+        'status': 'progress',
+        'interaction': <String, dynamic>{
+          'interactionId': 'int_b',
+          'kind': 'question',
+          'prompt': 'B？',
+        },
+      }),
+      isTrue,
+    );
+    port.transports.clear();
+    port.sent.clear();
+    await engine.resolveInteraction(
+      taskId: task1.id,
+      interactionId: 'int_a',
+      answer: 'one',
+      resolvedBy: 'phone',
+    );
+    await engine.resolveInteraction(
+      taskId: task2.id,
+      interactionId: 'int_b',
+      answer: 'two',
+      resolvedBy: 'phone',
+    );
+    expect(store.getTaskInputDelivery(task1.id, 'int_a')!.peerId, 'dev_1');
+    expect(store.getTaskInputDelivery(task2.id, 'int_b')!.peerId, 'dev_2');
+
+    port.transports['dev_1'] = 'lan';
+    expect(await engine.flushPendingTaskInputs(peerId: 'dev_1'), 1);
+    final first = port.sent
+        .where((item) => item.frame['type'] == 'bot_task_input')
+        .toList();
+    expect(first, hasLength(1));
+    expect(first.single.peerId, 'dev_1');
+    expect(first.single.transport, 'lan');
+    expect(first.single.frame['taskId'], task1.id);
+    expect(first.single.frame['interactionId'], 'int_a');
+    expect(first.single.frame['answer'], 'one');
+    expect(store.getTaskInputDelivery(task2.id, 'int_b')!.status, 'pending');
+    expect(store.getTaskInputDelivery(task1.id, 'int_a')!.status, 'delivered');
+
+    port.transports['dev_2'] = 'relay';
+    expect(await engine.flushPendingTaskInputs(peerId: 'dev_2'), 1);
+    final all = port.sent
+        .where((item) => item.frame['type'] == 'bot_task_input')
+        .toList();
+    expect(all, hasLength(2));
+    final second = all.last;
+    expect(second.peerId, 'dev_2');
+    expect(second.transport, 'relay');
+    expect(second.frame['taskId'], task2.id);
+    expect(second.frame['interactionId'], 'int_b');
+    expect(second.frame['answer'], 'two');
+    expect(await engine.flushPendingTaskInputs(), 0);
+  });
 }

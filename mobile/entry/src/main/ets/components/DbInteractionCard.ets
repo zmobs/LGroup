@@ -34,12 +34,16 @@ export struct DbInteractionCard {
   @Prop allowFreeText: boolean = false;
   @Prop multiSelect: boolean = false;
   @Prop submitting: boolean = false;
+  @Prop errorText: string = '';
+  @Prop retryAnswer: string = '';
   @Prop options: DbInteractionOption[] = [];
   @Prop tool: string = '';
   @Prop command: string = '';
   @Prop pathsText: string = '';
   @Prop diffSummary: string = '';
   onAnswer: (answer: string) => void = () => {
+  };
+  onRetry: () => void = () => {
   };
 
   @State draft: string = '';
@@ -248,6 +252,23 @@ export struct DbInteractionCard {
         Text('已提交，等待主终端确认状态更新')
           .fontSize(DB_TEXT_CAPTION)
           .fontColor(DB_COLOR_MUTED)
+      }
+      if (this.errorText.length > 0) {
+        Text(this.errorText)
+          .fontSize(DB_TEXT_CAPTION)
+          .fontColor(DB_COLOR_DANGER)
+        if (this.actionable && this.retryAnswer.length > 0) {
+          Button('重试提交')
+            .height(34)
+            .fontSize(DB_TEXT_SMALL)
+            .backgroundColor(DB_COLOR_PRIMARY)
+            .fontColor(DB_COLOR_ON_PRIMARY)
+            .borderRadius(DB_RADIUS_MD)
+            .enabled(!this.submitting)
+            .onClick(() => {
+              this.onRetry();
+            })
+        }
       }
       if (this.status === 'pending' && this.expired) {
         Text('已过期')

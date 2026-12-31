@@ -144,6 +144,9 @@ export interface HubFrame {
   byId?: string;
   answer?: string;
   interactionId?: string;
+  status?: string;
+  answeredBy?: string;
+  answeredAt?: number;
 }
 
 export class HubConfig {

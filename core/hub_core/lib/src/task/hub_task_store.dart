@@ -249,6 +249,53 @@ class HubConfirmation {
   };
 }
 
+/// 交互回答（`bot_task_input`）的持久待投递记录（`task_input_deliveries` 表）。
+///
+/// 执行端离线或发送失败时保持 `pending`，重连/定时扫描时按目标 `peerId`
+/// 补偿投递；发送成功置 `delivered`，任务终态/取消/超时清理为 `canceled`。
+class HubTaskInputDelivery {
+  const HubTaskInputDelivery({
+    required this.taskId,
+    required this.interactionId,
+    required this.peerId,
+    required this.answer,
+    required this.answeredBy,
+    required this.status,
+    required this.attempts,
+    required this.createdAtMs,
+    required this.updatedAtMs,
+    this.deliveredAtMs,
+  });
+
+  final String taskId;
+  final String interactionId;
+  final String peerId;
+  final String answer;
+  final String answeredBy;
+
+  /// `pending` / `delivered` / `canceled`。
+  final String status;
+  final int attempts;
+  final int createdAtMs;
+  final int updatedAtMs;
+  final int? deliveredAtMs;
+
+  bool get isPending => status == 'pending';
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'taskId': taskId,
+    'interactionId': interactionId,
+    'peerId': peerId,
+    'answer': answer,
+    'answeredBy': answeredBy,
+    'status': status,
+    'attempts': attempts,
+    'createdAt': createdAtMs,
+    'updatedAt': updatedAtMs,
+    if (deliveredAtMs != null) 'deliveredAt': deliveredAtMs,
+  };
+}
+
 /// `tasks` / `task_events` / `confirmations` 的读写封装。
 ///
 /// 单写者：只有 Hub daemon 写 `hub.db`；任务 ID 固定、重发不变；事件日志只追加。
@@ -810,6 +857,147 @@ class HubTaskStore {
       }
       return expired;
     });
+  }
+
+  // ---- 交互回答待投递（离线补偿） ----
+
+  /// 登记一条待投递的交互回答；同 `(task_id, interaction_id)` 幂等返回已有记录，
+  /// 已标记 `delivered` 的记录不会被重复覆盖。
+  HubTaskInputDelivery createTaskInputDelivery({
+    required String taskId,
+    required String interactionId,
+    required String peerId,
+    required String answer,
+    String answeredBy = '',
+  }) {
+    final existing = getTaskInputDelivery(taskId, interactionId);
+    if (existing != null) {
+      return existing;
+    }
+    final now = _nowMs();
+    db.transaction(() {
+      db.raw.execute(
+        'INSERT INTO task_input_deliveries (task_id, interaction_id, peer_id, '
+        'answer, answered_by, status, attempts, created_at, updated_at, '
+        "delivered_at) VALUES (?, ?, ?, ?, ?, 'pending', 0, ?, ?, NULL)",
+        <Object?>[
+          taskId.trim(),
+          interactionId.trim(),
+          peerId.trim(),
+          answer,
+          answeredBy,
+          now,
+          now,
+        ],
+      );
+    });
+    return getTaskInputDelivery(taskId, interactionId)!;
+  }
+
+  HubTaskInputDelivery? getTaskInputDelivery(
+    String taskId,
+    String interactionId,
+  ) {
+    final rows = db.raw.select(
+      'SELECT * FROM task_input_deliveries '
+      'WHERE task_id = ? AND interaction_id = ?',
+      <Object?>[taskId.trim(), interactionId.trim()],
+    );
+    return rows.isEmpty ? null : _deliveryFromRow(rows.first);
+  }
+
+  /// 待投递回答列表（可按目标 peer 过滤）；按创建时间升序。
+  List<HubTaskInputDelivery> listPendingTaskInputDeliveries({
+    String peerId = '',
+  }) {
+    final peer = peerId.trim();
+    final rows = db.raw.select(
+      'SELECT * FROM task_input_deliveries '
+      "WHERE status = 'pending'${peer.isEmpty ? '' : ' AND peer_id = ?'} "
+      'ORDER BY created_at ASC, task_id ASC, interaction_id ASC',
+      <Object?>[if (peer.isNotEmpty) peer],
+    );
+    return <HubTaskInputDelivery>[
+      for (final row in rows) _deliveryFromRow(row),
+    ];
+  }
+
+  /// 记录一次发送尝试（仅 pending 生效，已投递/已清理的不计入）。
+  bool recordTaskInputDeliveryAttempt(String taskId, String interactionId) {
+    final now = _nowMs();
+    return db.transaction(() {
+      db.raw.execute(
+        'UPDATE task_input_deliveries SET attempts = attempts + 1, '
+        "updated_at = ? WHERE task_id = ? AND interaction_id = ? AND status = 'pending'",
+        <Object?>[now, taskId.trim(), interactionId.trim()],
+      );
+      return db.raw.updatedRows > 0;
+    });
+  }
+
+  /// 标记投递成功；仅 `pending` 可转一次，重复调用返回 false（幂等防重复投递）。
+  bool markTaskInputDelivered(String taskId, String interactionId) {
+    final now = _nowMs();
+    return db.transaction(() {
+      db.raw.execute(
+        'UPDATE task_input_deliveries SET status = \'delivered\', '
+        'delivered_at = ?, updated_at = ? '
+        "WHERE task_id = ? AND interaction_id = ? AND status = 'pending'",
+        <Object?>[now, now, taskId.trim(), interactionId.trim()],
+      );
+      return db.raw.updatedRows > 0;
+    });
+  }
+
+  /// 清理某任务所有待投递回答（终态/取消/超时），返回被清理的记录。
+  List<HubTaskInputDelivery> cancelPendingTaskInputDeliveries(String taskId) {
+    final id = taskId.trim();
+    final now = _nowMs();
+    return db.transaction(() {
+      final rows = db.raw.select(
+        'SELECT * FROM task_input_deliveries '
+        "WHERE task_id = ? AND status = 'pending' ORDER BY created_at ASC",
+        <Object?>[id],
+      );
+      if (rows.isEmpty) {
+        return const <HubTaskInputDelivery>[];
+      }
+      db.raw.execute(
+        'UPDATE task_input_deliveries SET status = \'canceled\', updated_at = ? '
+        "WHERE task_id = ? AND status = 'pending'",
+        <Object?>[now, id],
+      );
+      return <HubTaskInputDelivery>[
+        for (final row in rows)
+          HubTaskInputDelivery(
+            taskId: row['task_id'] as String,
+            interactionId: row['interaction_id'] as String,
+            peerId: (row['peer_id'] as String?) ?? '',
+            answer: (row['answer'] as String?) ?? '',
+            answeredBy: (row['answered_by'] as String?) ?? '',
+            status: 'canceled',
+            attempts: (row['attempts'] as int?) ?? 0,
+            createdAtMs: (row['created_at'] as int?) ?? 0,
+            updatedAtMs: now,
+            deliveredAtMs: row['delivered_at'] as int?,
+          ),
+      ];
+    });
+  }
+
+  HubTaskInputDelivery _deliveryFromRow(Row row) {
+    return HubTaskInputDelivery(
+      taskId: row['task_id'] as String,
+      interactionId: row['interaction_id'] as String,
+      peerId: (row['peer_id'] as String?) ?? '',
+      answer: (row['answer'] as String?) ?? '',
+      answeredBy: (row['answered_by'] as String?) ?? '',
+      status: (row['status'] as String?) ?? 'pending',
+      attempts: (row['attempts'] as int?) ?? 0,
+      createdAtMs: (row['created_at'] as int?) ?? 0,
+      updatedAtMs: (row['updated_at'] as int?) ?? 0,
+      deliveredAtMs: row['delivered_at'] as int?,
+    );
   }
 
   Map<String, dynamic> _interactionFromRow(Row row) {

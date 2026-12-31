@@ -110,6 +110,9 @@ class HubTaskEngine {
   final List<void Function(HubTask task, HubTaskEvent? event)>
   _terminalListeners = <void Function(HubTask task, HubTaskEvent? event)>[];
 
+  /// 正在进行的交互回答投递（`taskId|interactionId`），防止重连/扫描并发重复发送。
+  final Set<String> _inFlightTaskInputs = <String>{};
+
   int _nowMs() => _clock().millisecondsSinceEpoch;
 
   /// 订阅任务终态（成功/失败/超时/取消/过期/拒绝），供多步 run 推进与会话续接用。
@@ -122,6 +125,16 @@ class HubTaskEngine {
   void _notifyTerminal(HubTask task, HubTaskEvent? event) {
     if (!task.isTerminal) {
       return;
+    }
+    // 任务终态/超时/取消后清理尚未发出的交互回答，不再补偿投递。
+    final canceled = store.cancelPendingTaskInputDeliveries(task.id);
+    for (final item in canceled) {
+      store.appendEvent(task.id, 'interaction_delivery', <String, dynamic>{
+        'interactionId': item.interactionId,
+        'peerId': item.peerId,
+        'answer': item.answer,
+        'status': 'canceled',
+      });
     }
     for (final listener in List<void Function(HubTask, HubTaskEvent?)>.of(
       _terminalListeners,
@@ -865,6 +878,10 @@ class HubTaskEngine {
       }
     }
     _expirePendingInteractions(now);
+    if (_linkPort != null) {
+      // 定时扫描同时补偿重发执行端离线的待投递交互回答。
+      unawaited(flushPendingTaskInputs());
+    }
     return HubTaskSweepResult(
       timedOutTasks: timedOutTasks,
       expiredConfirmations: expiredConfirmations,
@@ -1010,24 +1027,148 @@ class HubTaskEngine {
       if (resolvedBy.isNotEmpty) 'by': resolvedBy,
     });
     _emitTaskUpdated(task, event: event);
-    final port = _linkPort;
-    if ((status == 'answered' || status == 'rejected') &&
-        port != null &&
-        task.transport != transportNone &&
-        task.ownerTerminalId.isNotEmpty) {
-      await port.sendFrame(
-        task.ownerTerminalId,
-        task.transport,
-        <String, dynamic>{
-          'type': 'bot_task_input',
-          'taskId': taskId,
-          'interactionId': interactionId,
-          'answer': answer,
-          if (resolvedBy.isNotEmpty) 'byId': resolvedBy,
-        },
+    final deliverable =
+        (status == 'answered' || status == 'rejected') &&
+        !task.isTerminal &&
+        task.ownerTerminalId.trim().isNotEmpty;
+    if (deliverable) {
+      final delivery = store.createTaskInputDelivery(
+        taskId: taskId,
+        interactionId: interactionId,
+        peerId: task.ownerTerminalId.trim(),
+        answer: answer,
+        answeredBy: resolvedBy,
       );
+      store.appendEvent(taskId, 'interaction_delivery', <String, dynamic>{
+        'interactionId': interactionId,
+        'peerId': delivery.peerId,
+        'answer': answer,
+        'status': 'pending',
+      });
+      await _deliverTaskInput(delivery);
     }
     return updated;
+  }
+
+  /// 把一条待投递交互回答经目标 peer 当前可用链路发出；发送失败/离线保持
+  /// `pending`，发送成功幂等标记 `delivered`。
+  Future<bool> _deliverTaskInput(HubTaskInputDelivery delivery) async {
+    final key = '${delivery.taskId}|${delivery.interactionId}';
+    if (_inFlightTaskInputs.contains(key)) {
+      return false;
+    }
+    _inFlightTaskInputs.add(key);
+    try {
+      final current = store.getTaskInputDelivery(
+        delivery.taskId,
+        delivery.interactionId,
+      );
+      if (current == null || current.status != 'pending') {
+        return false;
+      }
+      final task = store.getTask(delivery.taskId);
+      if (task == null || task.isTerminal) {
+        final canceled = store.cancelPendingTaskInputDeliveries(
+          delivery.taskId,
+        );
+        for (final item in canceled) {
+          store.appendEvent(
+            task?.id ?? delivery.taskId,
+            'interaction_delivery',
+            <String, dynamic>{
+              'interactionId': item.interactionId,
+              'peerId': item.peerId,
+              'answer': item.answer,
+              'status': 'canceled',
+            },
+          );
+        }
+        return false;
+      }
+      final peerId = current.peerId.trim().isEmpty
+          ? task.ownerTerminalId.trim()
+          : current.peerId.trim();
+      if (peerId.isEmpty) {
+        return false;
+      }
+      final port = _linkPort;
+      if (port == null) {
+        return false;
+      }
+      final transport = port.pickTransport(peerId)?.trim();
+      if (transport == null ||
+          transport.isEmpty ||
+          transport == transportNone) {
+        return false;
+      }
+      if (!store.recordTaskInputDeliveryAttempt(
+        delivery.taskId,
+        delivery.interactionId,
+      )) {
+        return false;
+      }
+      final sent = await port.sendFrame(peerId, transport, <String, dynamic>{
+        'type': 'bot_task_input',
+        'taskId': delivery.taskId,
+        'interactionId': delivery.interactionId,
+        'answer': current.answer,
+        if (current.answeredBy.isNotEmpty) 'byId': current.answeredBy,
+      });
+      if (!sent) {
+        return false;
+      }
+      final marked = store.markTaskInputDelivered(
+        delivery.taskId,
+        delivery.interactionId,
+      );
+      if (!marked) {
+        return false;
+      }
+      store.appendEvent(
+        delivery.taskId,
+        'interaction_delivery',
+        <String, dynamic>{
+          'interactionId': delivery.interactionId,
+          'peerId': peerId,
+          'answer': current.answer,
+          'status': 'delivered',
+        },
+      );
+      return true;
+    } finally {
+      _inFlightTaskInputs.remove(key);
+    }
+  }
+
+  /// 补偿投递待发送的交互回答（peer 重连 / `link.changed` / 定时扫描调用）。
+  ///
+  /// 只发送 `pending` 记录；任务已终态则清理并不再重发；已投递记录不重复发送。
+  Future<int> flushPendingTaskInputs({String peerId = ''}) async {
+    final pending = store.listPendingTaskInputDeliveries(peerId: peerId);
+    var delivered = 0;
+    for (final item in pending) {
+      final task = store.getTask(item.taskId);
+      if (task == null || task.isTerminal) {
+        final canceled = store.cancelPendingTaskInputDeliveries(item.taskId);
+        for (final entry in canceled) {
+          store.appendEvent(
+            entry.taskId,
+            'interaction_delivery',
+            <String, dynamic>{
+              'interactionId': entry.interactionId,
+              'peerId': entry.peerId,
+              'answer': entry.answer,
+              'status': 'canceled',
+            },
+          );
+        }
+        continue;
+      }
+      if (await _deliverTaskInput(item)) {
+        delivered++;
+      }
+    }
+    return delivered;
   }
 
   /// Peer 重连后按同 `taskId` 重发已派发未终态任务，不新建任务、不重复审批。
@@ -1057,6 +1198,8 @@ class HubTaskEngine {
       _emitTaskUpdated(updated, event: event);
       sentCount++;
     }
+    // peer 重连后同时补偿该执行端未发出的交互回答。
+    await flushPendingTaskInputs(peerId: peerId);
     return sentCount;
   }
 
