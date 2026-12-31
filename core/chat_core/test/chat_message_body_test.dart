@@ -13,6 +13,7 @@ void main() {
     Object? card,
     Object? file,
     Object? progress,
+    Object? interaction,
   }) {
     return <String, dynamic>{
       'id': 'm1',
@@ -29,6 +30,7 @@ void main() {
       'card': card,
       'file': file,
       'progress': progress,
+      'interaction': interaction,
     };
   }
 
@@ -72,6 +74,36 @@ void main() {
       expect(parsed.card, isNull);
       expect(parsed.file, isNull);
       expect(parsed.kind, ChatMessageKind.confirm);
+    });
+
+    test('交互卡解析：提问与权限请求', () {
+      final parsed = message(
+        frame(
+          kind: 'interaction',
+          text: '允许执行？',
+          interaction: <String, dynamic>{
+            'interactionId': 'int_1',
+            'taskId': 'tsk_1',
+            'kind': 'permission',
+            'prompt': '允许执行？',
+            'options': <Map<String, dynamic>>[
+              <String, dynamic>{'id': 'allow', 'label': '允许'},
+              <String, dynamic>{'id': 'deny', 'label': '拒绝', 'risk': 'high'},
+            ],
+            'details': <String, dynamic>{
+              'tool': 'Bash',
+              'command': 'rm -rf build',
+            },
+            'status': 'pending',
+          },
+        ),
+      );
+      expect(parsed.body, isA<ChatInteractionBody>());
+      expect(parsed.kind, ChatMessageKind.interaction);
+      expect(parsed.interaction?.taskId, 'tsk_1');
+      expect(parsed.interaction?.isPermission, isTrue);
+      expect(parsed.interaction?.options.length, 2);
+      expect(parsed.interaction?.details?.command, 'rm -rf build');
     });
 
     test('结果卡优先于文件，且保留 text 兜底摘要', () {

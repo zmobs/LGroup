@@ -33,6 +33,7 @@ abstract final class ChatFrame {
   static const String botTaskStatus = 'bot_task_status';
   static const String botTaskDispatch = 'bot_task_dispatch';
   static const String botTaskCancel = 'bot_task_cancel';
+  static const String botTaskInput = 'bot_task_input';
   static const String botTaskQuery = 'bot_task_query';
   static const String botParseResult = 'bot_parse_result';
   static const String botAgentStep = 'bot_agent_step';
@@ -70,6 +71,7 @@ abstract final class ChatFrame {
   static const String botTaskProgress = 'bot_task_progress';
   static const String botTaskList = 'bot_task_list';
   static const String botTaskResult = 'bot_task_result';
+  static const String botTaskInputResult = 'bot_task_input_result';
   static const String botConfirmResult = 'bot_confirm_result';
   static const String botParse = 'bot_parse';
   static const String botAgentStepResult = 'bot_agent_step_result';
@@ -488,6 +490,20 @@ abstract final class ChatProtocol {
       'type': ChatFrame.botConfirmResponse,
       'id': confirmId,
       'approved': approved,
+    };
+  }
+
+  /// 回答应用交互卡（§3.4）：先答者生效，服务端按 interactionId 幂等。
+  static Map<String, dynamic> botTaskInput({
+    required String taskId,
+    required String interactionId,
+    required String answer,
+  }) {
+    return <String, dynamic>{
+      'type': ChatFrame.botTaskInput,
+      'taskId': taskId,
+      'interactionId': interactionId,
+      'answer': answer,
     };
   }
 

@@ -2176,6 +2176,24 @@ class ChatSession {
     );
   }
 
+  /// 回答应用交互卡（提问 / 权限请求，§3.4）。
+  void respondInteraction({
+    required String taskId,
+    required String interactionId,
+    required String answer,
+  }) {
+    if (!isConnected || taskId.isEmpty || interactionId.isEmpty) {
+      return;
+    }
+    _sendRaw(
+      ChatProtocol.botTaskInput(
+        taskId: taskId,
+        interactionId: interactionId,
+        answer: answer,
+      ),
+    );
+  }
+
   /// 申请接管控制权。
   ///
   /// 只有当前无人持权或激活主终端已离线时服务端才会接受；激活主终端在线时

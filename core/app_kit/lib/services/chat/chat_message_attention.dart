@@ -360,6 +360,7 @@ class ChatMessageAttention {
     return switch (message.kind) {
       ChatMessageKind.file => '[文件]',
       ChatMessageKind.confirm => '[操作确认]',
+      ChatMessageKind.interaction => '[交互请求]',
       ChatMessageKind.bot => '[助手回复]',
       _ => '',
     };

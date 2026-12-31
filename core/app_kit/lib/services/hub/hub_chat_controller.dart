@@ -1483,6 +1483,18 @@ class HubChatController extends ChangeNotifier implements ChatController {
   Future<ChatReadStatus?> requestReadStatus(int seq) async => null;
 
   @override
+  void respondInteraction({
+    required String taskId,
+    required String interactionId,
+    required String answer,
+  }) {
+    if (!isConnected) {
+      return;
+    }
+    onBotError?.call('Hub 模式暂不支持交互卡回答（P6 对齐）');
+  }
+
+  @override
   void respondBotConfirm({required String confirmId, required bool approved}) {
     if (!isConnected) {
       return;

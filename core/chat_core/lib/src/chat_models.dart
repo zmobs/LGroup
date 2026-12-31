@@ -2242,7 +2242,7 @@ class ChatFile {
   };
 }
 
-enum ChatMessageKind { text, file, system, bot, confirm }
+enum ChatMessageKind { text, file, system, bot, confirm, interaction }
 
 /// 机器人在聊天里发起的「写操作确认」状态。
 enum BotConfirmStatus { pending, approved, rejected, expired }
@@ -2325,6 +2325,194 @@ class ChatBotConfirm {
           ? DateTime.fromMillisecondsSinceEpoch(expiresAt.toInt())
           : null,
       isApproval: map['approval'] == true,
+    );
+  }
+}
+
+/// 交互卡选项与详情（§3.4）。
+class ChatInteractionOption {
+  const ChatInteractionOption({
+    required this.id,
+    required this.label,
+    this.risk = '',
+  });
+
+  final String id;
+  final String label;
+  final String risk;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'id': id,
+    'label': label,
+    if (risk.isNotEmpty) 'risk': risk,
+  };
+
+  static ChatInteractionOption? tryParse(Object? value) {
+    if (value is String) {
+      final text = value.trim();
+      return text.isEmpty ? null : ChatInteractionOption(id: text, label: text);
+    }
+    if (value is! Map) {
+      return null;
+    }
+    final id = value['id'] is String ? '${value['id']}'.trim() : '';
+    final label = value['label'] is String ? '${value['label']}'.trim() : '';
+    if (id.isEmpty && label.isEmpty) {
+      return null;
+    }
+    return ChatInteractionOption(
+      id: id.isEmpty ? label : id,
+      label: label.isEmpty ? id : label,
+      risk: value['risk'] is String ? '${value['risk']}'.trim() : '',
+    );
+  }
+}
+
+class ChatInteractionDetails {
+  const ChatInteractionDetails({
+    this.tool = '',
+    this.command = '',
+    this.paths = const <String>[],
+    this.diffSummary = '',
+  });
+
+  final String tool;
+  final String command;
+  final List<String> paths;
+  final String diffSummary;
+
+  bool get isEmpty =>
+      tool.isEmpty && command.isEmpty && paths.isEmpty && diffSummary.isEmpty;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    if (tool.isNotEmpty) 'tool': tool,
+    if (command.isNotEmpty) 'command': command,
+    if (paths.isNotEmpty) 'paths': paths,
+    if (diffSummary.isNotEmpty) 'diffSummary': diffSummary,
+  };
+
+  static ChatInteractionDetails? tryParse(Object? value) {
+    if (value is! Map) {
+      return null;
+    }
+    final rawPaths = value['paths'];
+    final details = ChatInteractionDetails(
+      tool: value['tool'] is String ? '${value['tool']}'.trim() : '',
+      command: value['command'] is String ? '${value['command']}'.trim() : '',
+      paths: rawPaths is List
+          ? <String>[
+              for (final item in rawPaths)
+                if (item is String && item.trim().isNotEmpty) item.trim(),
+            ]
+          : const <String>[],
+      diffSummary: value['diffSummary'] is String
+          ? '${value['diffSummary']}'.trim()
+          : '',
+    );
+    return details.isEmpty ? null : details;
+  }
+}
+
+/// 应用交互卡（提问 / 权限请求，§3.4）。
+class ChatInteraction {
+  const ChatInteraction({
+    required this.interactionId,
+    required this.kind,
+    required this.prompt,
+    this.taskId = '',
+    this.options = const <ChatInteractionOption>[],
+    this.multiSelect = false,
+    this.allowFreeText = false,
+    this.details,
+    this.status = 'pending',
+    this.answer = '',
+    this.answeredBy = '',
+    this.answeredAt = 0,
+    this.expiresAt = 0,
+  });
+
+  final String interactionId;
+  final String taskId;
+  final String kind;
+  final String prompt;
+  final List<ChatInteractionOption> options;
+  final bool multiSelect;
+  final bool allowFreeText;
+  final ChatInteractionDetails? details;
+  final String status;
+  final String answer;
+  final String answeredBy;
+  final int answeredAt;
+  final int expiresAt;
+
+  bool get isPermission => kind == 'permission';
+  bool get isPending => status == 'pending';
+  bool get isExpiredByClock =>
+      isPending &&
+      expiresAt > 0 &&
+      DateTime.now().millisecondsSinceEpoch > expiresAt;
+  bool get isActionable => isPending && !isExpiredByClock;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'interactionId': interactionId,
+    if (taskId.isNotEmpty) 'taskId': taskId,
+    'kind': kind,
+    'prompt': prompt,
+    if (options.isNotEmpty)
+      'options': <Map<String, dynamic>>[
+        for (final option in options) option.toJson(),
+      ],
+    if (multiSelect) 'multiSelect': true,
+    if (allowFreeText) 'allowFreeText': true,
+    if (details != null) 'details': details!.toJson(),
+    'status': status,
+    if (answer.isNotEmpty) 'answer': answer,
+    if (answeredBy.isNotEmpty) 'answeredBy': answeredBy,
+    if (answeredAt > 0) 'answeredAt': answeredAt,
+    if (expiresAt > 0) 'expiresAt': expiresAt,
+  };
+
+  static ChatInteraction? tryParse(Object? value) {
+    if (value is! Map) {
+      return null;
+    }
+    final interactionId = value['interactionId'];
+    if (interactionId is! String || interactionId.trim().isEmpty) {
+      return null;
+    }
+    final rawOptions = value['options'];
+    final options = <ChatInteractionOption>[];
+    if (rawOptions is List) {
+      for (final item in rawOptions) {
+        final option = ChatInteractionOption.tryParse(item);
+        if (option != null) {
+          options.add(option);
+        }
+      }
+    }
+    String read(String key) =>
+        value[key] is String ? '${value[key]}'.trim() : '';
+    final kind = read('kind') == 'permission' ? 'permission' : 'question';
+    return ChatInteraction(
+      interactionId: interactionId.trim(),
+      taskId: read('taskId'),
+      kind: kind,
+      prompt: read('prompt'),
+      options: options,
+      multiSelect: value['multiSelect'] == true,
+      allowFreeText:
+          value['allowFreeText'] == true ||
+          (kind == 'question' && options.isEmpty),
+      details: ChatInteractionDetails.tryParse(value['details']),
+      status: read('status').isEmpty ? 'pending' : read('status'),
+      answer: read('answer'),
+      answeredBy: read('answeredBy'),
+      answeredAt: value['answeredAt'] is num
+          ? (value['answeredAt'] as num).toInt()
+          : 0,
+      expiresAt: value['expiresAt'] is num
+          ? (value['expiresAt'] as num).toInt()
+          : 0,
     );
   }
 }
@@ -2447,6 +2635,10 @@ sealed class ChatMessageBody {
     final progress = tryParseProgress(map['progress'], fallbackText: text);
     if (progress != null) {
       return progress;
+    }
+    final interaction = ChatInteraction.tryParse(map['interaction']);
+    if (interaction != null) {
+      return ChatInteractionBody(interaction: interaction, text: text);
     }
     final confirm = ChatBotConfirm.tryParse(map['confirm']);
     if (confirm != null) {
@@ -2592,6 +2784,19 @@ final class ChatConfirmBody extends ChatMessageBody {
 
   @override
   String get groupKey => 'confirm';
+}
+
+/// 应用交互卡（提问 / 权限请求）；正文只是兜底摘要。
+final class ChatInteractionBody extends ChatMessageBody {
+  const ChatInteractionBody({required this.interaction, super.text});
+
+  final ChatInteraction interaction;
+
+  @override
+  ChatMessageKind get wireKind => ChatMessageKind.interaction;
+
+  @override
+  String get groupKey => 'interaction';
 }
 
 /// 执行中进度卡：一个 run 内按稳定 id 更新，不刷屏。
@@ -2841,6 +3046,11 @@ class ChatMessage {
     _ => null,
   };
 
+  ChatInteraction? get interaction => switch (body) {
+    ChatInteractionBody(:final interaction) => interaction,
+    _ => null,
+  };
+
   ChatMessageCard? get card => switch (body) {
     ChatBotCardBody(:final card) => card,
     _ => null,
@@ -2967,6 +3177,7 @@ class ChatTopicRun {
       state == 'thinking' ||
       state == 'tool_call' ||
       state == 'working' ||
+      state == 'waiting_input' ||
       state == 'waiting_approval';
 
   static ChatTopicRun? tryParse(Object? value) {
@@ -3157,7 +3368,10 @@ class ChatTopic {
 
 /// 卡片类正文：确认、结果、进度，都要求独立成块。
 bool _isCardBody(ChatMessageBody body) => switch (body) {
-  ChatConfirmBody() || ChatBotCardBody() || ChatProgressBody() => true,
+  ChatConfirmBody() ||
+  ChatInteractionBody() ||
+  ChatBotCardBody() ||
+  ChatProgressBody() => true,
   _ => false,
 };
 

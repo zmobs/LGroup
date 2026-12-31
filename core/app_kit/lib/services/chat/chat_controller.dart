@@ -158,6 +158,13 @@ abstract interface class ChatController implements PendingConfirmSource {
   @override
   void respondBotConfirm({required String confirmId, required bool approved});
 
+  /// 回答应用交互卡（提问 / 权限请求）。
+  void respondInteraction({
+    required String taskId,
+    required String interactionId,
+    required String answer,
+  });
+
   /// [deferMessage] 为 true 时只上传并返回文件元数据，不落独立文件消息/不广播
   /// （远程应用会话把附件随任务消息一起派发）。
   Future<ChatFile?> uploadFile(

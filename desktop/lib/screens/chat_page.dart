@@ -1596,6 +1596,21 @@ class _ChatPageState extends State<ChatPage> {
           );
       return online ? null : '群内分身均离线，仅可查看历史';
     }
+    // waiting_input / waiting_approval：交互卡未回答前不接收新任务。
+    for (final message in <ChatMessage>[
+      ...service.topicMessages,
+      ...service.groupMessages,
+    ]) {
+      if (message.topicId != null && message.topicId != topic.id) {
+        continue;
+      }
+      final body = message.body;
+      if (body is ChatInteractionBody &&
+          body.interaction.isPending &&
+          !body.interaction.isExpiredByClock) {
+        return '请先回答上方交互卡，再继续发送';
+      }
+    }
     if (topic.instanceId.isEmpty) {
       return null;
     }
@@ -3745,6 +3760,17 @@ class _ChatPageState extends State<ChatPage> {
                       approved: approved,
                     ),
                   ),
+                  ChatInteractionBody(:final interaction) => _InteractionCard(
+                    message: message,
+                    interaction: interaction,
+                    showHeader: showHeader,
+                    maxBubbleWidth: maxBubbleWidth,
+                    onAnswer: (answer) => service.respondInteraction(
+                      taskId: interaction.taskId,
+                      interactionId: interaction.interactionId,
+                      answer: answer,
+                    ),
+                  ),
                   ChatBotCardBody() => _BotResultCard(
                     message: message,
                     showHeader: showHeader,
@@ -4793,6 +4819,14 @@ class _BotResultCardState extends State<_BotResultCard> {
 
 /// 执行中进度卡：与结果卡同款边框，未结束时显示转圈，结束后换成状态图标。
 /// §6.3：在途阶段带 phase 短文案标签与取消按钮。
+bool _looksLikeQuestion(String text) {
+  final trimmed = text.trim();
+  if (trimmed.isEmpty) {
+    return false;
+  }
+  return trimmed.endsWith('?') || trimmed.endsWith('？');
+}
+
 IconData _runEventIcon(String kind) {
   return switch (kind) {
     'tool_call' => Icons.build_circle_outlined,
@@ -4816,6 +4850,214 @@ String _runEventText(ChatRunEvent event) {
     'result' => summary.isEmpty ? '完成' : summary,
     _ => summary.isEmpty ? event.kind : summary,
   };
+}
+
+class _InteractionCard extends StatefulWidget {
+  const _InteractionCard({
+    required this.message,
+    required this.interaction,
+    required this.showHeader,
+    required this.maxBubbleWidth,
+    required this.onAnswer,
+  });
+
+  final ChatMessage message;
+  final ChatInteraction interaction;
+  final bool showHeader;
+  final double maxBubbleWidth;
+  final void Function(String answer) onAnswer;
+
+  @override
+  State<_InteractionCard> createState() => _InteractionCardState();
+}
+
+class _InteractionCardState extends State<_InteractionCard> {
+  final TextEditingController _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  String _statusText(ChatInteraction interaction) {
+    if (interaction.isPending && interaction.isExpiredByClock) {
+      return '已过期';
+    }
+    return switch (interaction.status) {
+      'pending' => interaction.isPermission ? '待授权' : '待回答',
+      'answered' => '已回答',
+      'rejected' => '已拒绝',
+      'expired' => '已过期',
+      'canceled' => '已取消',
+      final value => value,
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final interaction = widget.interaction;
+    final actionable =
+        interaction.isActionable && interaction.taskId.isNotEmpty;
+    final status = _statusText(interaction);
+    final tone =
+        interaction.status == 'rejected' ||
+            interaction.status == 'expired' ||
+            interaction.isExpiredByClock
+        ? scheme.error
+        : interaction.status == 'answered'
+        ? scheme.primary
+        : scheme.tertiary;
+    final details = interaction.details;
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: widget.showHeader ? 4 : 1),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          if (widget.showHeader) ...[
+            _MessageHeader(message: widget.message),
+            const SizedBox(height: 2),
+          ],
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: widget.maxBubbleWidth),
+            child: Container(
+              key: ValueKey<String>('interaction-${interaction.interactionId}'),
+              padding: const EdgeInsets.all(AppSpacing.md),
+              decoration: BoxDecoration(
+                color: tone.withValues(alpha: 0.06),
+                borderRadius: BorderRadius.circular(AppRadii.lg),
+                border: Border.all(color: tone.withValues(alpha: 0.3)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      Icon(
+                        interaction.isPermission
+                            ? Icons.verified_user_outlined
+                            : Icons.help_outline_rounded,
+                        size: 18,
+                        color: tone,
+                      ),
+                      const SizedBox(width: AppSpacing.xs),
+                      Expanded(
+                        child: Text(
+                          interaction.isPermission ? '权限请求' : '应用提问',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w500,
+                            color: scheme.onSurface,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        status,
+                        style: TextStyle(
+                          fontSize: AppTextSizes.caption,
+                          color: tone,
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (interaction.prompt.isNotEmpty) ...[
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(interaction.prompt),
+                  ],
+                  if (details != null && !details.isEmpty) ...[
+                    const SizedBox(height: AppSpacing.xs),
+                    if (details.tool.isNotEmpty)
+                      Text(
+                        '工具：${details.tool}',
+                        style: AppTextStyles.caption(scheme),
+                      ),
+                    if (details.command.isNotEmpty)
+                      Text(
+                        '命令：${details.command}',
+                        style: AppTextStyles.caption(scheme),
+                      ),
+                    if (details.paths.isNotEmpty)
+                      Text(
+                        '路径：${details.paths.join('、')}',
+                        style: AppTextStyles.caption(scheme),
+                      ),
+                    if (details.diffSummary.isNotEmpty)
+                      Text(
+                        details.diffSummary,
+                        style: AppTextStyles.caption(scheme),
+                      ),
+                  ],
+                  if (interaction.options.isNotEmpty) ...[
+                    const SizedBox(height: AppSpacing.xs),
+                    Wrap(
+                      spacing: AppSpacing.xs,
+                      runSpacing: AppSpacing.xs,
+                      children: <Widget>[
+                        for (final option in interaction.options)
+                          OutlinedButton(
+                            key: ValueKey<String>(
+                              'interaction-option-${option.id}',
+                            ),
+                            onPressed: actionable
+                                ? () => widget.onAnswer(option.id)
+                                : null,
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: option.risk == 'high'
+                                  ? scheme.error
+                                  : null,
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            child: Text(option.label),
+                          ),
+                      ],
+                    ),
+                  ],
+                  if (interaction.allowFreeText && actionable) ...[
+                    const SizedBox(height: AppSpacing.xs),
+                    Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: TextField(
+                            controller: _controller,
+                            minLines: 1,
+                            maxLines: 3,
+                            decoration: const InputDecoration(
+                              hintText: '输入回答…',
+                              isDense: true,
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.xs),
+                        FilledButton(
+                          onPressed: () {
+                            final answer = _controller.text.trim();
+                            if (answer.isEmpty) {
+                              return;
+                            }
+                            widget.onAnswer(answer);
+                          },
+                          child: const Text('回答'),
+                        ),
+                      ],
+                    ),
+                  ],
+                  if (interaction.answer.isNotEmpty) ...[
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      '回答：${interaction.answer}',
+                      style: AppTextStyles.caption(scheme),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _ProgressCard extends StatelessWidget {
@@ -5245,6 +5487,24 @@ class _MessageBubbleState extends State<_MessageBubble> {
               ],
             ),
           ),
+          if (message.from.isBot && _looksLikeQuestion(message.text))
+            Padding(
+              padding: const EdgeInsets.only(left: AppSpacing.xs, top: 2),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                decoration: BoxDecoration(
+                  color: scheme.tertiary.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(AppRadii.sm),
+                ),
+                child: Text(
+                  '待回复',
+                  style: TextStyle(
+                    fontSize: AppTextSizes.caption,
+                    color: scheme.tertiary,
+                  ),
+                ),
+              ),
+            ),
           if (isSelf && message.pending)
             Padding(
               padding: const EdgeInsets.only(right: AppSpacing.xs, top: 2),

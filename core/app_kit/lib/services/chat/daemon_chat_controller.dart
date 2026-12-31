@@ -768,6 +768,25 @@ class DaemonChatController extends ChangeNotifier implements ChatController {
   }
 
   @override
+  void respondInteraction({
+    required String taskId,
+    required String interactionId,
+    required String answer,
+  }) {
+    if (!isConnected || taskId.isEmpty || interactionId.isEmpty) {
+      return;
+    }
+    unawaited(
+      _command(<String, dynamic>{
+        'cmd': 'chat.interaction',
+        'taskId': taskId,
+        'interactionId': interactionId,
+        'answer': answer,
+      }).then((_) => _refresh()),
+    );
+  }
+
+  @override
   String? dispatchBotTask({
     required String botId,
     required String actionId,
