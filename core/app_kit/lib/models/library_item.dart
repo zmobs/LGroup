@@ -32,10 +32,26 @@ enum LibraryMediaKind {
   }
 }
 
+/// 条目可见性：私有条目只属于导入它的插件，放在该插件的沙盒目录里；
+/// 共享条目属于用户资料库，对声明了 library.shared 的插件只读可见。
+enum LibraryItemVisibility {
+  private('private'),
+  shared('shared');
+
+  const LibraryItemVisibility(this.databaseValue);
+
+  final String databaseValue;
+
+  static LibraryItemVisibility fromDatabase(String? value) =>
+      value == 'private' ? private : shared;
+}
+
 /// 资料库中的一条文件元数据。
 ///
 /// 物理文件只存一份；[relativePath] 相对 `library/`，不存绝对路径，换数据目录后仍有效。
-/// [bucket] 由后缀规则决定，随规则变化整体搬移，不存在单文件例外。
+/// 私有条目的 [relativePath] 落在 `plugins/<pluginDir>/objects/...` 沙盒内，
+/// 共享条目落在 `objects/...`；[bucket] 由后缀规则决定，随规则变化整体搬移，
+/// 不存在单文件例外。
 class LibraryItem {
   const LibraryItem({
     required this.id,
@@ -57,6 +73,8 @@ class LibraryItem {
     this.note = '',
     this.favorite = false,
     this.folderId,
+    this.ownerPlugin = '',
+    this.visibility = LibraryItemVisibility.shared,
   });
 
   final String id;
@@ -87,6 +105,17 @@ class LibraryItem {
   final String note;
   final bool favorite;
 
+  /// 私有条目的所属插件 id；共享条目保留创建插件用于归属展示，空串表示用户/宿主来源。
+  final String ownerPlugin;
+  final LibraryItemVisibility visibility;
+
+  bool get isPrivate => visibility == LibraryItemVisibility.private;
+
+  bool get isShared => visibility == LibraryItemVisibility.shared;
+
+  bool ownedByPlugin(String pluginId) =>
+      pluginId.trim().isNotEmpty && ownerPlugin == pluginId.trim();
+
   bool get isImage => mediaKind == LibraryMediaKind.image;
 
   bool get isVideo => mediaKind == LibraryMediaKind.video;
@@ -108,6 +137,9 @@ class LibraryItem {
     bool? favorite,
     String? folderId,
     bool clearFolder = false,
+    String? ownerPlugin,
+    LibraryItemVisibility? visibility,
+    String? relativePath,
   }) {
     return LibraryItem(
       id: id,
@@ -116,7 +148,7 @@ class LibraryItem {
       mediaKind: mediaKind,
       sha256: sha256,
       fileName: fileName ?? this.fileName,
-      relativePath: relativePath,
+      relativePath: relativePath ?? this.relativePath,
       sizeBytes: sizeBytes,
       importedAt: importedAt,
       mime: mime,
@@ -129,6 +161,8 @@ class LibraryItem {
       note: note ?? this.note,
       favorite: favorite ?? this.favorite,
       folderId: clearFolder ? null : (folderId ?? this.folderId),
+      ownerPlugin: ownerPlugin ?? this.ownerPlugin,
+      visibility: visibility ?? this.visibility,
     );
   }
 
@@ -156,6 +190,10 @@ class LibraryItem {
       note: map['note'] as String? ?? '',
       favorite: (map['favorite'] as int? ?? 0) != 0,
       folderId: map['folder_id'] as String?,
+      ownerPlugin: map['owner_plugin'] as String? ?? '',
+      visibility: LibraryItemVisibility.fromDatabase(
+        map['visibility'] as String?,
+      ),
     );
   }
 
@@ -180,6 +218,8 @@ class LibraryItem {
       'note': note,
       'favorite': favorite ? 1 : 0,
       'folder_id': folderId,
+      'owner_plugin': ownerPlugin,
+      'visibility': visibility.databaseValue,
     };
   }
 }

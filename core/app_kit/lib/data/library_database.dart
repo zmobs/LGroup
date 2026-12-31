@@ -17,7 +17,7 @@ import 'library_type_rules.dart';
 class LibraryDatabase {
   LibraryDatabase(this._directory);
 
-  static const int schemaVersion = 3;
+  static const int schemaVersion = 4;
 
   final Directory _directory;
   Database? _db;
@@ -41,6 +41,9 @@ class LibraryDatabase {
         }
         if (oldVersion < 3) {
           await _migrateToV3(db);
+        }
+        if (oldVersion < 4) {
+          await _migrateToV4(db);
         }
       },
       onConfigure: (db) async {
@@ -77,14 +80,35 @@ class LibraryDatabase {
       )
     ''');
     await _createIndexes(db);
+    await _createVisibilityIndexes(db);
     await db.execute('PRAGMA user_version = $schemaVersion');
+  }
+
+  /// 共享条目全局按内容去重；插件私有条目只在同一插件的沙盒内去重，
+  /// 不同插件的同名同内容文件互不影响。
+  static Future<void> _createVisibilityIndexes(Database db) async {
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_items_owner ON items(owner_plugin)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_items_visibility ON items(visibility)',
+    );
+    await db.execute(
+      'CREATE UNIQUE INDEX IF NOT EXISTS idx_items_shared_sha ON items(sha256) '
+      "WHERE visibility = 'shared'",
+    );
+    await db.execute(
+      'CREATE UNIQUE INDEX IF NOT EXISTS idx_items_private_sha '
+      'ON items(owner_plugin, sha256) '
+      "WHERE visibility = 'private' AND owner_plugin <> ''",
+    );
   }
 
   static Future<void> _createItemsTable(Database db) async {
     await db.execute('''
       CREATE TABLE items (
         id            TEXT PRIMARY KEY,
-        sha256        TEXT NOT NULL UNIQUE,
+        sha256        TEXT NOT NULL,
         bucket        TEXT NOT NULL
                       CHECK (bucket IN ('photo','video','document','attachment')),
         extension     TEXT NOT NULL DEFAULT '',
@@ -102,7 +126,10 @@ class LibraryDatabase {
         source_kind   TEXT NOT NULL DEFAULT '',
         note          TEXT NOT NULL DEFAULT '',
         favorite      INTEGER NOT NULL DEFAULT 0,
-        folder_id     TEXT
+        folder_id     TEXT,
+        owner_plugin  TEXT NOT NULL DEFAULT '',
+        visibility    TEXT NOT NULL DEFAULT 'shared'
+                      CHECK (visibility IN ('private','shared'))
       )
     ''');
   }
@@ -129,16 +156,29 @@ class LibraryDatabase {
 
   static Future<void> _createIndexes(Database db) async {
     await db.execute(
-      'CREATE INDEX idx_items_imported ON items(imported_at DESC)',
+      'CREATE INDEX IF NOT EXISTS idx_items_imported '
+      'ON items(imported_at DESC)',
     );
-    await db.execute('CREATE INDEX idx_items_kind ON items(media_kind)');
-    await db.execute('CREATE INDEX idx_items_bucket ON items(bucket)');
-    await db.execute('CREATE INDEX idx_items_extension ON items(extension)');
-    await db.execute('CREATE INDEX idx_items_source ON items(source_path)');
-    await db.execute('CREATE INDEX idx_items_folder ON items(folder_id)');
-    await db.execute('CREATE INDEX idx_groups_parent ON groups(parent_id)');
     await db.execute(
-      'CREATE INDEX idx_type_rules_bucket ON type_rules(bucket)',
+      'CREATE INDEX IF NOT EXISTS idx_items_kind ON items(media_kind)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_items_bucket ON items(bucket)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_items_extension ON items(extension)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_items_source ON items(source_path)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_items_folder ON items(folder_id)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_groups_parent ON groups(parent_id)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_type_rules_bucket ON type_rules(bucket)',
     );
   }
 
@@ -254,14 +294,28 @@ class LibraryDatabase {
     return rows.isEmpty ? null : LibraryItem.fromMap(rows.first);
   }
 
-  Future<LibraryItem?> itemBySha256(String sha256) async {
+  Future<LibraryItem?> itemBySha256(
+    String sha256, {
+    String ownerPlugin = '',
+    LibraryItemVisibility visibility = LibraryItemVisibility.shared,
+  }) async {
     final db = await open();
-    final rows = await db.query(
-      'items',
-      where: 'sha256 = ?',
-      whereArgs: [sha256],
-      limit: 1,
-    );
+    final List<Map<String, Object?>> rows;
+    if (visibility == LibraryItemVisibility.private) {
+      rows = await db.query(
+        'items',
+        where: "sha256 = ? AND visibility = 'private' AND owner_plugin = ?",
+        whereArgs: [sha256, ownerPlugin],
+        limit: 1,
+      );
+    } else {
+      rows = await db.query(
+        'items',
+        where: "sha256 = ? AND visibility = 'shared'",
+        whereArgs: [sha256],
+        limit: 1,
+      );
+    }
     return rows.isEmpty ? null : LibraryItem.fromMap(rows.first);
   }
 
@@ -555,6 +609,64 @@ class LibraryDatabase {
       'key': 'type_rules_revision',
       'value': '1',
     }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  // ---------------------------------------------------------------------------
+  // v3 → v4
+  // ---------------------------------------------------------------------------
+
+  static const List<String> _v3ItemIndexes = <String>[
+    'idx_items_imported',
+    'idx_items_kind',
+    'idx_items_bucket',
+    'idx_items_extension',
+    'idx_items_source',
+    'idx_items_folder',
+  ];
+
+  /// v4：引入插件私有沙盒与可见性。
+  ///
+  /// - 旧的 `plugin:<id>` 来源条目迁为 private，归属该插件；
+  /// - 其他来源（file / diary / satellite / 空）保持 shared；
+  /// - 去掉 sha256 的全局唯一约束，改为「共享全局唯一 + 私有按插件唯一」。
+  static Future<void> _migrateToV4(Database db) async {
+    final oldItems = await db.query('items');
+    for (final name in _v3ItemIndexes) {
+      await db.execute('DROP INDEX IF EXISTS $name');
+    }
+    await db.execute('ALTER TABLE items RENAME TO items_v3');
+    await _createItemsTable(db);
+    for (final row in oldItems) {
+      final sourceKind = row['source_kind'] as String? ?? '';
+      final isPlugin = sourceKind.startsWith('plugin:');
+      final owner = isPlugin ? sourceKind.substring('plugin:'.length).trim() : '';
+      await db.insert('items', <String, Object?>{
+        'id': row['id'],
+        'sha256': row['sha256'],
+        'bucket': row['bucket'],
+        'extension': row['extension'],
+        'media_kind': row['media_kind'],
+        'file_name': row['file_name'],
+        'relative_path': row['relative_path'],
+        'mime': row['mime'],
+        'size_bytes': row['size_bytes'],
+        'width': row['width'],
+        'height': row['height'],
+        'duration_ms': row['duration_ms'],
+        'taken_at': row['taken_at'],
+        'imported_at': row['imported_at'],
+        'source_path': row['source_path'],
+        'source_kind': row['source_kind'],
+        'note': row['note'],
+        'favorite': row['favorite'],
+        'folder_id': row['folder_id'],
+        'owner_plugin': owner,
+        'visibility': isPlugin ? 'private' : 'shared',
+      });
+    }
+    await db.execute('DROP TABLE items_v3');
+    await _createIndexes(db);
+    await _createVisibilityIndexes(db);
   }
 
   static Future<bool> _tableExists(Database db, String table) async {

@@ -31,6 +31,8 @@ List<PluginActionHandler> libraryActionHandlers() =>
       LibraryItemResolveHandler(),
       LibraryItemUpdateHandler(),
       LibraryItemDeleteHandler(),
+      LibraryItemShareHandler(),
+      LibraryItemUnshareHandler(),
       LibraryFoldersListHandler(),
       LibraryItemMetadataHandler(),
     ];
@@ -65,6 +67,7 @@ abstract class _LibraryActionHandler
       return const PluginActionResult.failure('缺少调用插件身份', code: 'forbidden');
     }
     try {
+      await libraryServiceForContext(context).ensurePluginSandbox(pluginId);
       return await run(context, params, pluginId);
     } on _LibraryActionException catch (error) {
       return PluginActionResult.failure(error.message, code: error.code);
@@ -87,16 +90,15 @@ abstract class _LibraryActionHandler
 LibraryService libraryServiceForContext(PluginInvocationContext context) =>
     LibraryService.sharedFor(context.dataDirectory);
 
-bool _isPluginSource(String sourceKind) => sourceKind.startsWith('plugin:');
-
 bool _ownedBy(LibraryItem item, String pluginId) =>
-    item.sourceKind == libraryPluginSourceKind(pluginId);
+    item.ownedByPlugin(pluginId);
 
+/// 其他插件的私有沙盒条目对调用插件完全不可见（视为不存在）。
 bool _ownedByOtherPlugin(LibraryItem item, String pluginId) =>
-    _isPluginSource(item.sourceKind) && !_ownedBy(item, pluginId);
+    item.isPrivate && !_ownedBy(item, pluginId);
 
 /// 读取用户共享条目（含文件夹树、按路径解析）必须显式声明 library.shared；
-/// 只声明 library 时仅能访问当前插件自己导入的条目。
+/// 只声明 library 时仅能访问当前插件自己沙盒内的条目。
 void _requireSharedLibrary(PluginInvocationContext context) {
   if (!context.hasPermission(kLibrarySharedPermission)) {
     throw const _LibraryActionException(
@@ -106,8 +108,8 @@ void _requireSharedLibrary(PluginInvocationContext context) {
   }
 }
 
-/// 校验单条条目对调用插件可见：其他插件独占条目一律视为不存在；
-/// 共享条目需要 library.shared。
+/// 校验单条条目对调用插件可见：其他插件私有条目一律视为不存在；
+/// 其他来源的共享条目需要 library.shared。
 void _requireItemVisible(
   PluginInvocationContext context,
   LibraryItem? item,
@@ -213,7 +215,7 @@ String _parseScope(Map<String, Object?> params) {
 
 bool _visibleInScope(LibraryItem item, String pluginId, String scope) {
   final own = _ownedBy(item, pluginId);
-  final shared = !_isPluginSource(item.sourceKind);
+  final shared = item.isShared;
   return switch (scope) {
     'own' => own,
     'shared' => shared,
@@ -244,6 +246,7 @@ Map<String, Object?> libraryItemToJson(
     'favorite': item.favorite,
     'folderId': item.folderId,
     'owned': owned,
+    'visibility': item.visibility.databaseValue,
   };
 }
 
@@ -273,7 +276,7 @@ final class LibraryStatusHandler extends _LibraryActionHandler {
     String pluginId,
   ) async {
     final service = libraryServiceForContext(context);
-    final items = await service.allItems();
+    final items = await service.allItems(includePrivate: true);
     final buckets = <String, int>{
       for (final bucket in LibraryBucket.values) bucket.databaseValue: 0,
     };
@@ -361,7 +364,7 @@ final class LibraryItemsListHandler extends _LibraryActionHandler
     final offset = _intParam(params, 'offset', fallback: 0, min: 0);
 
     final service = libraryServiceForContext(context);
-    final items = await service.allItems();
+    final items = await service.allItems(includePrivate: true);
     final filtered =
         <LibraryItem>[
           for (final item in items)
@@ -458,6 +461,8 @@ final class LibraryItemImportHandler extends _LibraryActionHandler
       final result = await service.importPaths(
         prepared.paths,
         sourceKind: libraryPluginSourceKind(pluginId),
+        ownerPlugin: pluginId,
+        visibility: LibraryItemVisibility.private,
       );
       final canReadShared = context.hasPermission(kLibrarySharedPermission);
       return PluginActionResult(
@@ -707,6 +712,70 @@ final class LibraryItemDeleteHandler extends _LibraryActionHandler {
     await service.deleteItem(item);
     return PluginActionResult(
       state: <String, Object?>{'deleted': true, 'id': item.id},
+    );
+  }
+}
+
+final class LibraryItemShareHandler extends _LibraryActionHandler {
+  const LibraryItemShareHandler();
+
+  @override
+  String get id => 'library.item.share';
+
+  @override
+  Future<PluginActionResult> run(
+    PluginInvocationContext context,
+    Map<String, Object?> params,
+    String pluginId,
+  ) async {
+    final id = _requireItemId(params);
+    final service = libraryServiceForContext(context);
+    final item = await service.itemById(id);
+    _requireItemVisible(context, item, pluginId);
+    final visible = item!;
+    if (!_ownedBy(visible, pluginId)) {
+      throw const _LibraryActionException('forbidden', '只能分享本插件私有的条目');
+    }
+    if (!visible.isPrivate) {
+      throw const _LibraryActionException('bad_state', '条目已经在共享资料库中');
+    }
+    final updated = await service.shareItem(visible, pluginId);
+    return PluginActionResult(
+      state: <String, Object?>{
+        'item': libraryItemToJson(updated, owned: true),
+      },
+    );
+  }
+}
+
+final class LibraryItemUnshareHandler extends _LibraryActionHandler {
+  const LibraryItemUnshareHandler();
+
+  @override
+  String get id => 'library.item.unshare';
+
+  @override
+  Future<PluginActionResult> run(
+    PluginInvocationContext context,
+    Map<String, Object?> params,
+    String pluginId,
+  ) async {
+    final id = _requireItemId(params);
+    final service = libraryServiceForContext(context);
+    final item = await service.itemById(id);
+    _requireItemVisible(context, item, pluginId);
+    final visible = item!;
+    if (!_ownedBy(visible, pluginId)) {
+      throw const _LibraryActionException('forbidden', '只能收回由本插件分享的条目');
+    }
+    if (visible.isPrivate) {
+      throw const _LibraryActionException('bad_state', '条目已经是私有状态');
+    }
+    final updated = await service.unshareItem(visible, pluginId);
+    return PluginActionResult(
+      state: <String, Object?>{
+        'item': libraryItemToJson(updated, owned: true),
+      },
     );
   }
 }

@@ -68,7 +68,7 @@ void main() {
     );
 
     expect(find.text('安装「演示插件」'), findsOneWidget);
-    expect(find.text('本插件导入的资料库'), findsOneWidget);
+    expect(find.text('插件私有文件空间'), findsOneWidget);
     expect(find.text('网络访问'), findsOneWidget);
     expect(find.textContaining('白名单'), findsOneWidget);
     expect(find.textContaining('api.example.com'), findsOneWidget);

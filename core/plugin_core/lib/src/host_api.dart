@@ -2148,8 +2148,8 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     'library.items.list',
     group: 'library',
     summary:
-        '分页列出资料库条目；默认只返回当前插件导入的条目（scope=own），'
-        'scope=shared 可读用户与其他来源的共享条目，scope=all 合并两者；'
+        '分页列出资料库条目；默认只返回当前插件拥有的条目（scope=own，含本插件沙盒私有条目），'
+        'scope=shared 可读用户共享资料库的条目，scope=all 合并两者；'
         'scope 非 own 时必须额外声明 library.shared 权限；'
         '返回不透明 library://item/<id> 地址，不含本地文件路径。',
     properties: <String, Object?>{
@@ -2167,7 +2167,7 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
       'offset': _int('偏移量，默认 0'),
     },
     returns: <String, String>{
-      'state.items': '条目数组：id / uri / bucket / extension / mediaKind / fileName / mime / sizeBytes / width / height / durationMs / takenAt / importedAt / note / favorite / folderId / owned',
+      'state.items': '条目数组：id / uri / bucket / extension / mediaKind / fileName / mime / sizeBytes / width / height / durationMs / takenAt / importedAt / note / favorite / folderId / owned / visibility（private/shared）',
       'state.total': '过滤后的总条数',
       'state.count': '当前页条数',
       'state.offset': '当前偏移量',
@@ -2199,9 +2199,11 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     'library.item.import',
     group: 'library',
     summary:
-        '把用户选中（ui.pick_file）的文件或目录导入资料库并归当前插件所有；'
-        '.ncm 会先解密成 mp3/flac 再入库；同内容条目命中现有条目时复用，不复制第二份，'
-        '也不会把已有条目改归插件；条目归属按插件隔离，后续只能更新或删除本插件导入的条目。',
+        '把用户选中（ui.pick_file）的文件或目录导入当前插件的私有沙盒（资料库内 '
+        'plugins/<pluginId>/ 目录）并归当前插件所有，默认 visibility=private，'
+        '不出现在用户资料库默认视图；.ncm 会先解密成 mp3/flac 再入库；'
+        '同内容命中共享资料库时直接复用该条目（不改归属），命中本插件沙盒时视为重复，'
+        '不会复制第二份；后续只能更新或删除本插件拥有的条目，分享到资料库请用 library.item.share。',
     properties: <String, Object?>{
       'paths': _array('本地文件或目录绝对路径数组，单次最多 100 个', items: _str()),
     },
@@ -2258,6 +2260,39 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     access: const PluginActionAccess(
       exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
       requiresConfirmation: true,
+    ),
+  ),
+  _spec(
+    'library.item.share',
+    group: 'library',
+    summary:
+        '把当前插件沙盒里的私有条目分享到用户资料库：对象文件从插件沙盒目录搬到共享库，'
+        '条目变为 shared，其他声明 library.shared 的插件随后可只读访问；'
+        '共享库已有相同内容时拒绝。',
+    properties: <String, Object?>{
+      'id': _str('条目 id'),
+      'uri': _str('library://item/<id> 地址；与 id 二选一'),
+    },
+    returns: <String, String>{'state.item': '分享后的条目详情（visibility 为 shared）'},
+    permissions: const <String>{'library'},
+    access: const PluginActionAccess(
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
+    'library.item.unshare',
+    group: 'library',
+    summary:
+        '把当前插件分享过的共享条目收回为私有：对象文件搬回该插件沙盒目录，'
+        '其他插件不再可见；只能操作由本插件分享的条目。',
+    properties: <String, Object?>{
+      'id': _str('条目 id'),
+      'uri': _str('library://item/<id> 地址；与 id 二选一'),
+    },
+    returns: <String, String>{'state.item': '收回后的条目详情（visibility 为 private）'},
+    permissions: const <String>{'library'},
+    access: const PluginActionAccess(
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
     ),
   ),
   _spec(

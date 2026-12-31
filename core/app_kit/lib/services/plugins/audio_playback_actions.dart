@@ -280,11 +280,11 @@ String? _itemIdFromRef(Object? raw) {
   return value;
 }
 
-bool _ownedByOtherPlugin(LibraryItem item, String pluginId) {
-  final kind = item.sourceKind;
-  return kind.startsWith('plugin:') &&
-      kind != libraryPluginSourceKind(pluginId);
-}
+bool _ownedByOtherPlugin(LibraryItem item, String pluginId) =>
+    item.isPrivate && !item.ownedByPlugin(pluginId);
+
+bool _ownedByPlugin(LibraryItem item, String pluginId) =>
+    item.ownedByPlugin(pluginId);
 
 abstract class _AudioPlaybackHandler
     implements PluginActionHandler, PluginActionPermissionAware {
@@ -400,7 +400,7 @@ final class AudioPlaybackPlayHandler extends _AudioPlaybackHandler
       if (item == null || _ownedByOtherPlugin(item, pluginId)) {
         throw const _AudioPlaybackException('not_found', '条目不存在');
       }
-      if (item.sourceKind != libraryPluginSourceKind(pluginId) &&
+      if (!_ownedByPlugin(item, pluginId) &&
           !context.hasPermission(kLibrarySharedPermission)) {
         throw const _AudioPlaybackException(
           'permission_missing',

@@ -171,6 +171,8 @@ export type PluginHostActionId =
   | "library.item.import"
   | "library.item.update"
   | "library.item.delete"
+  | "library.item.share"
+  | "library.item.unshare"
   | "library.folders.list"
   | "library.item.metadata"
   | "library.item.resolve"
@@ -676,6 +678,14 @@ export interface PluginHostActionParams {
     id?: string;
     uri?: string;
     confirm?: boolean;
+  };
+  "library.item.share": {
+    id?: string;
+    uri?: string;
+  };
+  "library.item.unshare": {
+    id?: string;
+    uri?: string;
   };
   "library.folders.list": Record<string, unknown>;
   "library.item.metadata": {

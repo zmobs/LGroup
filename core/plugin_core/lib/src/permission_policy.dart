@@ -228,13 +228,13 @@ const Map<String, PluginPermissionInfo> kPluginPermissionCatalog =
       ),
       'library': PluginPermissionInfo(
         id: 'library',
-        label: '本插件导入的资料库',
-        description: '读取、整理当前插件自己导入资料库的条目。',
+        label: '插件私有文件空间',
+        description: '宿主编排的资料库存储能力：为当前插件创建唯一沙盒目录，读取、导入、分享、收回和删除本插件自己的条目；私有数据不出现在资料库默认视图。',
       ),
       'library.shared': PluginPermissionInfo(
         id: 'library.shared',
         label: '用户共享的资料库',
-        description: '读取用户和其他来源放入资料库的全部共享条目与文件夹；其他插件独占的条目仍不可见。',
+        description: '只读访问用户共享的资料库条目与文件夹；其他插件私有沙盒里的条目仍不可见。',
         tier: PluginPermissionTier.sensitive,
       ),
       'network': PluginPermissionInfo(

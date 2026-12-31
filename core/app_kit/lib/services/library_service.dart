@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 
@@ -112,6 +113,43 @@ class LibraryService extends ChangeNotifier {
   Directory get objectsDirectory =>
       Directory(p.join(_libraryDirectory.path, 'objects'));
 
+  /// 插件私有沙盒的根目录：每个插件一个独立子目录，存放它自己的条目文件。
+  Directory get pluginsDirectory =>
+      Directory(p.join(_libraryDirectory.path, 'plugins'));
+
+  /// 插件 id 到沙盒目录名的稳定映射：只允许安全字符，含特殊字符时追加哈希避免碰撞。
+  static String pluginDirectoryName(String pluginId) {
+    final trimmed = pluginId.trim();
+    if (trimmed.isEmpty) {
+      return '';
+    }
+    final safe = trimmed.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '_');
+    if (safe == trimmed && !safe.startsWith('.')) {
+      return safe;
+    }
+    final hash = sha256
+        .convert(utf8.encode(trimmed))
+        .toString()
+        .substring(0, 12);
+    return '${safe}_$hash';
+  }
+
+  Directory pluginSandboxDirectory(String pluginId) {
+    final name = pluginDirectoryName(pluginId);
+    return Directory(p.join(pluginsDirectory.path, name));
+  }
+
+  /// 确保插件的私有沙盒目录已创建（在用户授权该插件使用资料库后调用）。
+  Future<Directory> ensurePluginSandbox(String pluginId) async {
+    final name = pluginDirectoryName(pluginId);
+    if (name.isEmpty) {
+      throw const LibraryException('缺少插件身份，无法创建沙盒目录');
+    }
+    final sandbox = Directory(p.join(pluginsDirectory.path, name));
+    await Directory(p.join(sandbox.path, 'objects')).create(recursive: true);
+    return sandbox;
+  }
+
   Directory get diaryDirectory =>
       Directory(p.join(dataDirectory.path, 'diary'));
 
@@ -152,9 +190,18 @@ class LibraryService extends ChangeNotifier {
   // 查询
   // ---------------------------------------------------------------------------
 
-  Future<List<LibraryItem>> allItems() async {
+  /// 全部条目；默认只返回共享条目，插件私有条目需要通过
+  /// [includePrivate] 显式包含（仅插件调用自己的资料库接口时使用）。
+  Future<List<LibraryItem>> allItems({bool includePrivate = false}) async {
     await ensureReady();
-    return _database.allItems();
+    final items = await _database.allItems();
+    if (includePrivate) {
+      return items;
+    }
+    return [
+      for (final item in items)
+        if (item.isShared) item,
+    ];
   }
 
   Future<List<LibraryItem>> itemsForBucket(LibraryBucket bucket) async {
@@ -241,10 +288,16 @@ class LibraryService extends ChangeNotifier {
     return importPaths(paths, sourceKind: 'diary');
   }
 
+  /// 导入文件。
+  ///
+  /// [sourceKind] 为 `plugin:<pluginId>` 且未显式指定时，默认以该插件私有
+  /// （`visibility: private`）导入到其沙盒目录；其他来源默认进入共享资料库。
   Future<LibraryImportResult> importPaths(
     Iterable<String> paths, {
     String? folderId,
     String sourceKind = 'file',
+    String? ownerPlugin,
+    LibraryItemVisibility? visibility,
   }) async {
     await ensureReady();
     if (folderId != null && await _database.groupById(folderId) == null) {
@@ -252,6 +305,20 @@ class LibraryService extends ChangeNotifier {
     }
     final rules = await typeRules();
     final targetFolderId = folderId;
+    final inferredOwner = (ownerPlugin ?? '').trim().isNotEmpty
+        ? ownerPlugin!.trim()
+        : sourceKind.startsWith('plugin:')
+        ? sourceKind.substring('plugin:'.length).trim()
+        : '';
+    final targetVisibility =
+        visibility ??
+        (inferredOwner.isNotEmpty
+            ? LibraryItemVisibility.private
+            : LibraryItemVisibility.shared);
+    if (targetVisibility == LibraryItemVisibility.private &&
+        inferredOwner.isNotEmpty) {
+      await ensurePluginSandbox(inferredOwner);
+    }
 
     var added = 0;
     var duplicates = 0;
@@ -268,6 +335,10 @@ class LibraryService extends ChangeNotifier {
           rules: rules,
           folderId: targetFolderId,
           sourceKind: kind,
+          ownerPlugin: targetVisibility == LibraryItemVisibility.private
+              ? inferredOwner
+              : '',
+          visibility: targetVisibility,
         );
         switch (outcome.status) {
           case _ImportStatus.added:
@@ -349,6 +420,8 @@ class LibraryService extends ChangeNotifier {
     required LibraryTypeRules rules,
     required String? folderId,
     required String sourceKind,
+    required String ownerPlugin,
+    required LibraryItemVisibility visibility,
   }) async {
     final source = File(path);
     if (!await source.exists()) {
@@ -373,10 +446,16 @@ class LibraryService extends ChangeNotifier {
 
     final digest = await sha256.bind(source.openRead()).first;
     final hash = digest.toString();
-    final existing = await _database.itemBySha256(hash);
+    final existing = await _findDuplicate(
+      hash,
+      ownerPlugin: ownerPlugin,
+      visibility: visibility,
+    );
     if (existing != null) {
       var changedFolder = false;
-      if (folderId != null && existing.folderId != folderId) {
+      if (folderId != null &&
+          existing.isShared &&
+          existing.folderId != folderId) {
         await _database.updateItem(existing.copyWith(folderId: folderId));
         changedFolder = true;
       }
@@ -384,11 +463,11 @@ class LibraryService extends ChangeNotifier {
     }
 
     final savedExtension = LibraryMediaTypes.extensionForSave(path);
-    final relativePath = p.posix.join(
-      'objects',
-      hash.substring(0, 2),
-      hash.substring(2, 4),
-      '$hash$savedExtension',
+    final relativePath = _relativePathFor(
+      hash: hash,
+      savedExtension: savedExtension,
+      ownerPlugin: ownerPlugin,
+      visibility: visibility,
     );
     final target = File(absolutePathForRelative(relativePath));
     await _copyIntoLibrary(source, target, stat.size);
@@ -409,12 +488,18 @@ class LibraryService extends ChangeNotifier {
       sourcePath: normalized,
       sourceKind: sourceKind,
       folderId: folderId,
+      ownerPlugin: ownerPlugin,
+      visibility: visibility,
     );
     try {
       await _database.insertItem(item);
     } catch (error, stackTrace) {
       // 并发导入同一内容时唯一索引会冲突，退回复用已有条目。
-      final raced = await _database.itemBySha256(hash);
+      final raced = await _findDuplicate(
+        hash,
+        ownerPlugin: ownerPlugin,
+        visibility: visibility,
+      );
       if (raced == null) {
         rethrow;
       }
@@ -429,6 +514,57 @@ class LibraryService extends ChangeNotifier {
     return _ImportOutcome.added(item);
   }
 
+  /// 查找同内容条目：私有导入先看共享资料库是否已有（复用，不改归属），
+  /// 再看本插件沙盒；不会命中其他插件的私有条目。
+  Future<LibraryItem?> _findDuplicate(
+    String hash, {
+    required String ownerPlugin,
+    required LibraryItemVisibility visibility,
+  }) async {
+    if (visibility == LibraryItemVisibility.private &&
+        ownerPlugin.isNotEmpty) {
+      final shared = await _database.itemBySha256(
+        hash,
+        visibility: LibraryItemVisibility.shared,
+      );
+      if (shared != null) {
+        return shared;
+      }
+      return _database.itemBySha256(
+        hash,
+        ownerPlugin: ownerPlugin,
+        visibility: LibraryItemVisibility.private,
+      );
+    }
+    return _database.itemBySha256(
+      hash,
+      visibility: LibraryItemVisibility.shared,
+    );
+  }
+
+  String _relativePathFor({
+    required String hash,
+    required String savedExtension,
+    required String ownerPlugin,
+    required LibraryItemVisibility visibility,
+  }) {
+    final shard = p.posix.join(
+      hash.substring(0, 2),
+      hash.substring(2, 4),
+      '$hash$savedExtension',
+    );
+    if (visibility == LibraryItemVisibility.private &&
+        ownerPlugin.isNotEmpty) {
+      return p.posix.join(
+        'plugins',
+        pluginDirectoryName(ownerPlugin),
+        'objects',
+        shard,
+      );
+    }
+    return p.posix.join('objects', shard);
+  }
+
   Future<void> _copyIntoLibrary(File source, File target, int size) async {
     await target.parent.create(recursive: true);
     if (await target.exists()) {
@@ -439,7 +575,7 @@ class LibraryService extends ChangeNotifier {
     }
     final temp = File(
       p.join(
-        objectsDirectory.path,
+        target.parent.path,
         '.tmp-${DateTime.now().microsecondsSinceEpoch}',
       ),
     );
@@ -472,8 +608,13 @@ class LibraryService extends ChangeNotifier {
 
   bool isInsideLibrary(String path) {
     final normalized = p.normalize(p.absolute(path));
-    final root = p.normalize(p.absolute(objectsDirectory.path));
-    return p.isWithin(root, normalized) || p.equals(root, normalized);
+    for (final directory in <Directory>[objectsDirectory, pluginsDirectory]) {
+      final root = p.normalize(p.absolute(directory.path));
+      if (p.isWithin(root, normalized) || p.equals(root, normalized)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   // ---------------------------------------------------------------------------
@@ -668,6 +809,98 @@ class LibraryService extends ChangeNotifier {
 
   Future<List<DiaryReferenceLocation>> referencesFor(String itemId) {
     return LibraryReferenceScanner.forItem(diaryDirectory, itemId);
+  }
+
+  /// 把插件私有条目分享到资料库：文件从插件沙盒搬到共享对象库，条目变为 shared。
+  /// 共享后其他声明了 library.shared 的插件可以只读访问，创建插件仍保留归属。
+  Future<LibraryItem> shareItem(LibraryItem item, String pluginId) async {
+    await ensureReady();
+    if (!item.isPrivate) {
+      throw const LibraryException('条目已经是共享状态');
+    }
+    if (!item.ownedByPlugin(pluginId)) {
+      throw const LibraryException('只能分享本插件私有的条目');
+    }
+    final existing = await _database.itemBySha256(
+      item.sha256,
+      visibility: LibraryItemVisibility.shared,
+    );
+    if (existing != null && existing.id != item.id) {
+      throw const LibraryException('共享资料库已有相同内容的条目');
+    }
+    final savedExtension = p.extension(item.relativePath);
+    final sharedRelativePath = p.posix.join(
+      'objects',
+      item.sha256.substring(0, 2),
+      item.sha256.substring(2, 4),
+      '${item.sha256}$savedExtension',
+    );
+    await _moveItemFile(
+      from: File(absolutePathOf(item)),
+      to: File(absolutePathForRelative(sharedRelativePath)),
+      sizeBytes: item.sizeBytes,
+    );
+    final updated = item.copyWith(
+      visibility: LibraryItemVisibility.shared,
+      relativePath: sharedRelativePath,
+    );
+    await _database.updateItem(updated);
+    notifyListeners();
+    return updated;
+  }
+
+  /// 把共享条目收回为插件私有：文件从共享对象库搬回插件沙盒目录。
+  Future<LibraryItem> unshareItem(LibraryItem item, String pluginId) async {
+    await ensureReady();
+    if (!item.isShared) {
+      throw const LibraryException('条目已经是私有状态');
+    }
+    if (!item.ownedByPlugin(pluginId)) {
+      throw const LibraryException('只能收回由本插件分享的条目');
+    }
+    final sandboxRelativePath = _relativePathFor(
+      hash: item.sha256,
+      savedExtension: p.extension(item.relativePath),
+      ownerPlugin: pluginId,
+      visibility: LibraryItemVisibility.private,
+    );
+    await ensurePluginSandbox(pluginId);
+    await _moveItemFile(
+      from: File(absolutePathOf(item)),
+      to: File(absolutePathForRelative(sandboxRelativePath)),
+      sizeBytes: item.sizeBytes,
+    );
+    final updated = item.copyWith(
+      visibility: LibraryItemVisibility.private,
+      relativePath: sandboxRelativePath,
+    );
+    await _database.updateItem(updated);
+    notifyListeners();
+    return updated;
+  }
+
+  Future<void> _moveItemFile({
+    required File from,
+    required File to,
+    required int sizeBytes,
+  }) async {
+    if (!await from.exists()) {
+      throw const LibraryException('条目文件已不在资料库');
+    }
+    await to.parent.create(recursive: true);
+    if (await to.exists()) {
+      if (await to.length() != sizeBytes) {
+        throw const LibraryException('目标位置已存在同名且大小不一致的文件');
+      }
+      await from.delete();
+      return;
+    }
+    try {
+      await from.rename(to.path);
+    } on FileSystemException {
+      await from.copy(to.path);
+      await from.delete();
+    }
   }
 
   Future<void> deleteItem(LibraryItem item) async {
