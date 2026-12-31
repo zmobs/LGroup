@@ -36,6 +36,16 @@ dist/hub/
 `--data-dir` / `-DataDir` 覆盖。Hub 自己的数据在 `<数据目录>/hub/`（`hub.db`、`attachments/`、
 `logs/hub.log`、`hub.endpoint.json`、`hub.lock`）。
 
+安装脚本会把可选启动参数写入自启单元并原样传给 `lgroup-hub serve`（Linux/macOS 用
+kebab-case，Windows 用 PascalCase）：
+
+- `--relay-url` / `--relay-token`（Windows `-RelayUrl` / `-RelayToken`）：云端中继地址（`ws://` / `wss://`）与鉴权 token；
+- `--backup-enabled` / `--backup-url` / `--backup-token` / `--backup-interval`（Windows `-BackupEnabled` / `-BackupUrl` / `-BackupToken` / `-BackupInterval`）：可选加密备份；
+- `--blob-stage-url` / `--blob-stage-token` / `--blob-stage-threshold`（Windows `-BlobStageUrl` / `-BlobStageToken` / `-BlobStageThreshold`）：R2 临时加密投递；
+- `--lan-inbound-port` / `--primary-terminal-id`（Windows `-LanInboundPort` / `-PrimaryTerminalId`）。
+
+未传的选项不写入启动命令；`hub_cli serve` 本身已支持上述全部参数（见 `hub_cli.dart` 用法）。
+
 - `-Purge` / `--purge` 只删除 `<数据目录>/hub/`，不会动桌面主程序的日记/数据库等数据。
 - Windows 可用 `-TaskName` / `-InstallDir` / `-StartupDir` / `-NoAutostart` / `-NoStart`
   做隔离测试；`NoAutostart` 时只复制二进制。正常注册登录计划任务；在某些受限机器上

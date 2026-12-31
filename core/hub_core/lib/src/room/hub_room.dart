@@ -798,6 +798,7 @@ class HubRoom {
     String? projectId,
     String? scopeType,
     String? scopeId,
+    String? appSessionId,
     Map<String, dynamic>? invokeArgs,
     List<String>? participants,
   }) {
@@ -813,8 +814,8 @@ class HubRoom {
     final topic = db.transaction(() {
       db.raw.execute(
         'UPDATE topics SET name = ?, app_id = ?, action_id = ?, project_id = ?, '
-        'scope_type = ?, scope_id = ?, invoke_args = ?, last_active_at = ? '
-        'WHERE id = ?',
+        'scope_type = ?, scope_id = ?, app_session_id = ?, invoke_args = ?, '
+        'last_active_at = ? WHERE id = ?',
         <Object?>[
           nextName,
           appId ?? existing.appId,
@@ -822,6 +823,7 @@ class HubRoom {
           projectId ?? existing.projectId,
           scopeType ?? existing.scopeType,
           scopeId ?? existing.scopeId,
+          appSessionId ?? existing.appSessionId,
           jsonEncode(invokeArgs ?? existing.invokeArgs),
           now,
           id,
@@ -843,6 +845,61 @@ class HubRoom {
     });
     events.emit('topic.updated', <String, dynamic>{'topic': topic.toJson()});
     return topic;
+  }
+
+  /// 持久化分身应用会话续接上下文：更新主题当前 `app_session_id`，
+  /// 并按 `(topic_id, terminal_id)` 记录 `topic_app_sessions`。
+  HubTopic setTopicAppSession({
+    required String topicId,
+    required String terminalId,
+    required String appSessionId,
+    String? reqId,
+  }) {
+    final existing = getTopic(topicId);
+    if (existing == null) {
+      throw const HubRoomException('not_found', '主题不存在');
+    }
+    final sessionId = appSessionId.trim();
+    if (sessionId.isEmpty) {
+      return existing;
+    }
+    final terminal = terminalId.trim();
+    final now = _nowMs();
+    final topic = db.transaction(() {
+      db.raw.execute(
+        'UPDATE topics SET app_session_id = ?, last_active_at = ? WHERE id = ?',
+        <Object?>[sessionId, now, topicId],
+      );
+      if (terminal.isNotEmpty) {
+        db.raw.execute(
+          'INSERT INTO topic_app_sessions (topic_id, terminal_id, '
+          'app_session_id, updated_at) VALUES (?, ?, ?, ?) '
+          'ON CONFLICT(topic_id, terminal_id) DO UPDATE SET '
+          'app_session_id = excluded.app_session_id, '
+          'updated_at = excluded.updated_at',
+          <Object?>[topicId, terminal, sessionId, now],
+        );
+      }
+      return _requireTopic(topicId);
+    });
+    events.emit('topic.updated', <String, dynamic>{
+      'topic': topic.toJson(),
+      if (reqId != null && reqId.isNotEmpty) 'reqId': reqId,
+    });
+    return topic;
+  }
+
+  /// 读取主题下各终端持久化的应用会话（`topic_app_sessions`）。
+  Map<String, String> listTopicAppSessions(String topicId) {
+    final rows = db.raw.select(
+      'SELECT terminal_id, app_session_id FROM topic_app_sessions '
+      'WHERE topic_id = ? ORDER BY terminal_id ASC',
+      <Object?>[topicId.trim()],
+    );
+    return <String, String>{
+      for (final row in rows)
+        row['terminal_id'] as String: row['app_session_id'] as String,
+    };
   }
 
   HubTopic renameTopic(

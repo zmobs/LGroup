@@ -84,6 +84,10 @@ class HubChatRuntime {
   Future<void> Function(HubMessage message, HubTopic topic)?
   remoteAgentDispatcher;
 
+  /// P3：controller 编排回调（单 Hub 内多步/多 bot run，由 HubDaemon 注入）。
+  Future<void> Function(HubMessage message, HubTopic topic)?
+  controllerDispatcher;
+
   /// 新消息落库后触发本地助手（`message.created` 事件驱动，不阻塞写入命令）。
   void _onEvent(Map<String, dynamic> event) {
     if (_disposed || event['type'] != 'message.created') {
@@ -97,25 +101,43 @@ class HubChatRuntime {
     if (message.isBot || message.kind != 'text') {
       return;
     }
-    // P6 分身任务：复杂主题消息直接派发给执行端，不走本地助手编排。
+    // P6/P3 分身任务：复杂主题消息直接派发给执行端 / controller run，
+    // 不走本地助手编排。
     final topicId = message.topicId.trim();
     if (topicId.isNotEmpty) {
       final topic = room.getTopic(topicId);
-      if (topic != null &&
-          topic.kind == 'complex' &&
-          (topic.dialogMode == 'remote_agent' || topic.appId.isNotEmpty)) {
-        final dispatcher = remoteAgentDispatcher;
-        if (dispatcher != null) {
-          unawaited(
-            dispatcher(message, topic).catchError((Object error) {
-              events.emit('task.dispatch_failed', <String, dynamic>{
-                'topicId': topic.id,
-                'messageId': message.id,
-                'error': '$error',
-              });
-            }),
-          );
-          return;
+      if (topic != null && topic.kind == 'complex') {
+        if (topic.dialogMode == 'controller') {
+          final dispatcher = controllerDispatcher;
+          if (dispatcher != null) {
+            unawaited(
+              Future<void>.microtask(() => dispatcher(message, topic))
+                  .catchError((Object error) {
+                    events.emit('run.dispatch_failed', <String, dynamic>{
+                      'topicId': topic.id,
+                      'messageId': message.id,
+                      'error': '$error',
+                    });
+                  }),
+            );
+            return;
+          }
+        }
+        if (topic.dialogMode == 'remote_agent' || topic.appId.isNotEmpty) {
+          final dispatcher = remoteAgentDispatcher;
+          if (dispatcher != null) {
+            unawaited(
+              Future<void>.microtask(() => dispatcher(message, topic))
+                  .catchError((Object error) {
+                    events.emit('task.dispatch_failed', <String, dynamic>{
+                      'topicId': topic.id,
+                      'messageId': message.id,
+                      'error': '$error',
+                    });
+                  }),
+            );
+            return;
+          }
         }
       }
     }

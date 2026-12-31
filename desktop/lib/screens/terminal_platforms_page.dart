@@ -34,6 +34,7 @@ import 'package:lgroup_app_kit/services/chat/lan_direct_status.dart';
 import 'package:lgroup_app_kit/services/chat/pairing_service.dart';
 import 'package:lgroup_app_kit/services/chat/ssh_maintenance_key.dart';
 import 'package:lgroup_app_kit/services/deskflow/deskflow_lan_service.dart';
+import 'package:lgroup_app_kit/services/hub/hub_chat_controller.dart';
 import 'package:lgroup_app_kit/services/hub/hub_device_controller.dart';
 import 'package:lgroup_app_kit/services/hub/hub_pairing_controller.dart';
 import 'package:lgroup_app_kit/services/network/network_channel_supervisor.dart';
@@ -47,6 +48,7 @@ import 'package:lgroup_app_kit/widgets/terminal_extra_dialog.dart';
 import 'package:lgroup_app_kit/widgets/terminal_slot_editor_dialog.dart';
 
 import 'terminal_satellite_apps_tab.dart';
+import 'hub_install_pair_command.dart';
 
 import 'capability_docs_page.dart';
 
@@ -545,6 +547,9 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
   /// 主终端实例行的展开状态，按实例 id 保存；分身卡片改用弹窗。
   final Map<String, bool> _expandedPrimary = <String, bool>{};
 
+  /// Hub 配置（`config.json` 的 `hub` 区块）：用于可选 relay/backup 参数透传。
+  Map<String, dynamic> _hubConfig = const <String, dynamic>{};
+
   bool _loading = true;
   bool _refreshing = false;
   bool _busy = false;
@@ -704,6 +709,10 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
     if (hub == null) {
       return;
     }
+    final config = await readHubConfigForDataDirectory(widget.dataDirectory);
+    if (mounted && !_sameMap(config, _hubConfig)) {
+      setState(() => _hubConfig = config);
+    }
     if (!hub.isConnected) {
       await hub.connect();
     }
@@ -714,6 +723,18 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
     if (deviceController != null) {
       await deviceController.refreshHubDevices();
     }
+  }
+
+  static bool _sameMap(Map<String, dynamic> a, Map<String, dynamic> b) {
+    if (a.length != b.length) {
+      return false;
+    }
+    for (final entry in a.entries) {
+      if (!b.containsKey(entry.key) || b[entry.key] != entry.value) {
+        return false;
+      }
+    }
+    return true;
   }
 
   LanDirectSnapshot get _lanDirect =>
@@ -738,7 +759,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
             return;
           }
           final hub = _hubController;
-          if (hub != null && !hub.hubPeersLoaded) {
+          if (hub != null && (!hub.hubPeersLoaded || _hubConfig.isEmpty)) {
             unawaited(_refreshHubState());
           }
         });
@@ -2834,6 +2855,11 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
                       hubId: hub.hubId,
                       onConnect: () => unawaited(_refreshHubState()),
                     ),
+                    _HubInstallPairCard(
+                      scheme: scheme,
+                      hub: hub,
+                      hubConfig: _hubConfig,
+                    ),
                     if (widget.networkSupervisor != null)
                       NetworkChannelsPanel(
                         supervisor: widget.networkSupervisor!,
@@ -3225,6 +3251,122 @@ class _HubServiceStatusCard extends StatelessWidget {
           ),
           if (!connected)
             TextButton(onPressed: onConnect, child: const Text('重新连接')),
+        ],
+      ),
+    );
+  }
+}
+
+class _HubInstallPairCard extends StatelessWidget {
+  const _HubInstallPairCard({
+    required this.scheme,
+    required this.hub,
+    required this.hubConfig,
+  });
+
+  final ColorScheme scheme;
+  final HubPairingController hub;
+  final Map<String, dynamic> hubConfig;
+
+  Future<void> _copyCommand(BuildContext context, String command) async {
+    try {
+      await Clipboard.setData(ClipboardData(text: command));
+      if (context.mounted) {
+        context.showAppMessage('Hub 配对命令已复制，可在目标设备执行。');
+      }
+    } on Object catch (error) {
+      if (context.mounted) {
+        context.showAppError('复制失败：$error');
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hubChat = hub is HubChatController
+        ? hub as HubChatController
+        : null;
+    final resolution = resolveHubPairOptions(
+      connected: hub.isConnected,
+      hubId: hub.hubId,
+      hubKey: hub.hubPublicKey,
+      hubKeyId: hub.hubKeyId,
+      hubStatus: hubChat?.hubStatus,
+      hubConfig: hubConfig,
+    );
+    final options = resolution.options;
+    final extras = <String>[
+      if (options != null && options.relayUrl.isNotEmpty) 'relay 中继',
+      if (options != null && options.backupUrl.isNotEmpty) '云端备份',
+      if (options != null && options.blobStageUrl.isNotEmpty) 'R2 临时投递',
+    ];
+    return Container(
+      key: const ValueKey<String>('hub-install-pair-card'),
+      margin: const EdgeInsets.only(bottom: AppSpacing.md),
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: 0.35),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(
+                Icons.terminal_rounded,
+                size: 18,
+                color: scheme.onSurfaceVariant,
+              ),
+              const AppGap.sm(),
+              Expanded(
+                child: Text(
+                  '安装 / 配对命令',
+                  style: AppTextStyles.bodyStrong(scheme),
+                ),
+              ),
+              if (options != null)
+                TextButton.icon(
+                  key: const ValueKey<String>('hub-install-pair-copy'),
+                  onPressed: () => unawaited(
+                    _copyCommand(context, options.pairCommand()),
+                  ),
+                  icon: const Icon(Icons.copy_rounded, size: 16),
+                  label: const Text('复制命令'),
+                ),
+            ],
+          ),
+          const AppGap.xs(),
+          if (options == null)
+            Text(
+              resolution.guidance,
+              key: const ValueKey<String>('hub-install-pair-guidance'),
+              style: AppTextStyles.small(scheme),
+            )
+          else ...<Widget>[
+            Text(
+              '安装脚本会自动附带 Hub 配对参数（--hub-id / --hub-key / --hub-key-id）'
+              '${extras.isEmpty ? '' : '，并透传 ${extras.join(' / ')} 可选参数'}；'
+              '也可在目标设备手动执行：',
+              style: AppTextStyles.small(scheme),
+            ),
+            const AppGap.sm(),
+            Container(
+              padding: const EdgeInsets.all(AppSpacing.sm),
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(AppRadii.sm),
+              ),
+              child: SelectableText(
+                options.pairCommand(),
+                key: const ValueKey<String>('hub-install-pair-command'),
+                style: AppTextStyles.code(scheme),
+              ),
+            ),
+          ],
         ],
       ),
     );

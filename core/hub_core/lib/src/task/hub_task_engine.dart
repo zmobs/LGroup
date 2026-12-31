@@ -32,6 +32,7 @@ abstract interface class HubTaskLinkPort {
 /// 一次任务派发请求（审批输入与策略参数都来自本地名册/调用方）。
 class HubTaskSubmitRequest {
   const HubTaskSubmitRequest({
+    this.taskId = '',
     required this.botId,
     required this.ownerTerminalId,
     required this.capabilities,
@@ -54,6 +55,8 @@ class HubTaskSubmitRequest {
     this.userConfirmed,
   });
 
+  /// 可选：调用方预分配的稳定任务 ID（多步 run 步骤先绑定 taskId）。
+  final String taskId;
   final String botId;
   final String botName;
   final String ownerTerminalId;
@@ -104,10 +107,35 @@ class HubTaskEngine {
   static const String transportRelay = 'relay';
   static const String transportNone = 'none';
 
+  final List<void Function(HubTask task, HubTaskEvent? event)>
+  _terminalListeners = <void Function(HubTask task, HubTaskEvent? event)>[];
+
   int _nowMs() => _clock().millisecondsSinceEpoch;
+
+  /// 订阅任务终态（成功/失败/超时/取消/过期/拒绝），供多步 run 推进与会话续接用。
+  void addTerminalListener(
+    void Function(HubTask task, HubTaskEvent? event) listener,
+  ) {
+    _terminalListeners.add(listener);
+  }
+
+  void _notifyTerminal(HubTask task, HubTaskEvent? event) {
+    if (!task.isTerminal) {
+      return;
+    }
+    for (final listener in List<void Function(HubTask, HubTaskEvent?)>.of(
+      _terminalListeners,
+    )) {
+      listener(task, event);
+    }
+  }
 
   void _emit(String type, Map<String, dynamic> payload) {
     _events?.emit(type, payload);
+  }
+
+  void _projectConfirmation(HubConfirmation confirmation) {
+    _projector?.projectConfirmation(confirmation);
   }
 
   void _emitTaskUpdated(HubTask task, {HubTaskEvent? event}) {
@@ -228,6 +256,7 @@ class HubTaskEngine {
     }
 
     final task = store.createTask(
+      id: request.taskId.trim().isEmpty ? null : request.taskId.trim(),
       botId: request.botId,
       triggerMessageId: trigger,
       requesterId: request.requesterId,
@@ -282,6 +311,7 @@ class HubTaskEngine {
       });
       final current = _project(store.getTask(task.id)!, note: error);
       _emitTaskUpdated(current, event: event);
+      _notifyTerminal(current, event);
       return current;
     }
 
@@ -315,6 +345,7 @@ class HubTaskEngine {
       });
       final current = _project(updated, note: '用户拒绝了任务');
       _emitTaskUpdated(current, event: event);
+      _notifyTerminal(current, event);
       return current;
     }
 
@@ -332,6 +363,7 @@ class HubTaskEngine {
       });
       final current = _project(failed, note: '分身未连接主终端');
       _emitTaskUpdated(current, event: event);
+      _notifyTerminal(current, event);
       return current;
     }
 
@@ -402,6 +434,7 @@ class HubTaskEngine {
     );
     final projected = _project(failed, note: '分身未连接主终端');
     _emitTaskUpdated(projected, event: failedEvent);
+    _notifyTerminal(projected, failedEvent);
     return projected;
   }
 
@@ -549,6 +582,9 @@ class HubTaskEngine {
       phase: frame['phase'] is String ? frame['phase'] as String : null,
     );
     _emitTaskUpdated(projected, event: event);
+    if (terminal) {
+      _notifyTerminal(projected, event);
+    }
     return true;
   }
 
@@ -596,6 +632,10 @@ class HubTaskEngine {
     }
     final error = _trimText(frame['error'], 500);
     final preview = _trimText(frame['preview'] ?? frame['fullText'], 2000);
+    final sessionId = _trimText(
+      frame['sessionId'] ?? frame['appSessionId'],
+      200,
+    );
     final updated = store.updateTask(
       task.id,
       status: status,
@@ -603,13 +643,14 @@ class HubTaskEngine {
       error: status == 'success'
           ? (error.isEmpty ? null : error)
           : (error.isEmpty ? '执行失败' : error),
+      appSessionId: sessionId.isEmpty ? null : sessionId,
     )!;
     final event = store.appendEvent(task.id, 'result', <String, dynamic>{
       'status': status,
       'preview': preview,
       if (error.isNotEmpty) 'error': error,
       if (frame['fullText'] is String) 'fullText': frame['fullText'],
-      if (frame['sessionId'] is String) 'sessionId': frame['sessionId'],
+      if (sessionId.isNotEmpty) 'sessionId': sessionId,
     });
     final projected = _project(
       updated,
@@ -623,7 +664,9 @@ class HubTaskEngine {
       'status': status,
       'preview': preview,
       'error': error,
+      if (sessionId.isNotEmpty) 'sessionId': sessionId,
     });
+    _notifyTerminal(projected, event);
     return true;
   }
 
@@ -659,6 +702,7 @@ class HubTaskEngine {
         'status': confirmation.status,
       });
     }
+    _projectConfirmation(confirmation);
     _emit('confirm.requested', <String, dynamic>{
       'confirmation': confirmation.toJson(),
     });
@@ -699,6 +743,7 @@ class HubTaskEngine {
       });
       _emitTaskUpdated(task, event: event);
     }
+    _projectConfirmation(current);
     _emit('confirm.resolved', <String, dynamic>{
       'confirmation': current.toJson(),
     });
@@ -742,6 +787,7 @@ class HubTaskEngine {
     _closeTaskInteractions(updated, 'canceled');
     final projected = _project(updated, note: '已取消');
     _emitTaskUpdated(projected, event: event);
+    _notifyTerminal(projected, event);
     final port = _linkPort;
     if (port != null &&
         task.transport != transportNone &&
@@ -755,6 +801,34 @@ class HubTaskEngine {
     return projected;
   }
 
+  /// 把未终态任务收敛为超时（多步 run 过期扫描等场景复用同一收口）。
+  HubTask? expireTask(
+    String taskId, {
+    String status = 'timeout',
+    String error = '任务超时',
+    String progress = '执行超时',
+  }) {
+    final task = store.getTask(taskId);
+    if (task == null || task.isTerminal) {
+      return task;
+    }
+    final updated = store.updateTask(
+      task.id,
+      status: status,
+      error: error,
+      progress: progress,
+    )!;
+    final event = store.appendEvent(task.id, 'timeout', <String, dynamic>{
+      'status': status,
+      'error': error,
+    });
+    _closeTaskInteractions(updated, 'expired');
+    final projected = _project(updated, note: error);
+    _emitTaskUpdated(projected, event: event);
+    _notifyTerminal(projected, event);
+    return projected;
+  }
+
   /// 定时扫描：超时任务收敛（待审批 → expired，其余 → timeout），过期确认卡置 expired。
   HubTaskSweepResult sweepExpired() {
     final now = _nowMs();
@@ -765,26 +839,31 @@ class HubTaskEngine {
         continue;
       }
       final approvalPending = task.status == 'pending_approval';
-      final status = approvalPending ? 'expired' : 'timeout';
-      final error = approvalPending ? '确认超时' : '任务超时';
-      final updated = store.updateTask(
+      expireTask(
         task.id,
-        status: status,
-        error: error,
+        status: approvalPending ? 'expired' : 'timeout',
+        error: approvalPending ? '确认超时' : '任务超时',
         progress: approvalPending ? '确认超时' : '执行超时',
-      )!;
-      final event = store.appendEvent(task.id, 'timeout', <String, dynamic>{
-        'status': status,
-        'error': error,
-      });
-      _closeTaskInteractions(updated, 'expired');
-      final projected = _project(updated, note: error);
-      _emitTaskUpdated(projected, event: event);
+      );
       timedOutTasks++;
     }
+    final pendingConfirmations = store.listPendingConfirmations();
     final expiredConfirmations = store.expirePendingConfirmations(
       ttlMs: HubTaskPolicy.confirmTtl.inMilliseconds,
     );
+    if (expiredConfirmations > 0) {
+      for (final pending in pendingConfirmations) {
+        final current = store.getConfirmation(
+          botId: pending.botId,
+          confirmId: pending.confirmId,
+        );
+        if (current != null &&
+            current.status == 'expired' &&
+            pending.status == 'pending') {
+          _projectConfirmation(current);
+        }
+      }
+    }
     return HubTaskSweepResult(
       timedOutTasks: timedOutTasks,
       expiredConfirmations: expiredConfirmations,

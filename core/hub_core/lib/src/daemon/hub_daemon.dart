@@ -23,7 +23,10 @@ import '../orchestrator/llm_client.dart';
 import '../orchestrator/local_capability_bridge.dart';
 import '../storage/hub_database.dart';
 import '../storage/schema.dart';
+import '../room/hub_room.dart';
+import '../room/hub_run_store.dart';
 import '../roster/hub_device_store.dart';
+import '../task/hub_run_engine.dart';
 import '../task/hub_task_engine.dart';
 import '../task/hub_task_policy.dart';
 import '../task/hub_task_projection.dart';
@@ -147,6 +150,7 @@ class HubDaemon {
   HubDeviceStore? _deviceStore;
   HubLinkManager? _linkManager;
   HubTaskEngine? _taskEngine;
+  HubRunEngine? _runEngine;
   HubIdentityKeys? _identityKeys;
   HubLanDiscoveryConnector? _lanConnector;
   HubLanInboundServer? _lanInboundServer;
@@ -191,6 +195,9 @@ class HubDaemon {
 
   /// 本地任务引擎。
   HubTaskEngine? get taskEngine => _taskEngine;
+
+  /// 任务群多步 run 编排器。
+  HubRunEngine? get runEngine => _runEngine;
 
   /// 主终端长期设备密钥（Ed25519/X25519）；停止后为 null。
   HubIdentityKeys? get identityKeys => _identityKeys;
@@ -400,39 +407,27 @@ class HubDaemon {
       final chatRoom = chatRuntimeCandidate?.room;
       final chatBots = chatRuntimeCandidate?.bots;
       final taskStore = HubTaskStore(db, clock: _clock);
+      final taskProjector = chatRoom == null
+          ? null
+          : HubRoomTaskProjector(
+              room: chatRoom,
+              store: taskStore,
+              botNameResolver: (botId) {
+                final bot = chatBots?.getBot(botId);
+                if (bot != null && bot.name.trim().isNotEmpty) {
+                  return bot.name;
+                }
+                return deviceStore?.findByBotId(botId)?.name ?? '';
+              },
+            );
       taskEngine = HubTaskEngine(
         store: taskStore,
         linkPort: linkManager,
         events: events,
-        projector: chatRoom == null
-            ? null
-            : HubRoomTaskProjector(
-                room: chatRoom,
-                store: taskStore,
-                botNameResolver: (botId) {
-                  final bot = chatBots?.getBot(botId);
-                  if (bot != null && bot.name.trim().isNotEmpty) {
-                    return bot.name;
-                  }
-                  return deviceStore?.findByBotId(botId)?.name ?? '';
-                },
-              ),
+        projector: taskProjector,
         clock: _clock,
       );
-      // P6：分身任务消息派发——按主题绑定的执行终端组装 `app.invoke` 任务。
-      chatRuntimeCandidate?.remoteAgentDispatcher = (message, topic) async {
-        final engine = taskEngine;
-        if (engine == null) {
-          return;
-        }
-        if (topic.appId.isEmpty || topic.actionId.isEmpty) {
-          events?.emit('task.dispatch_failed', <String, dynamic>{
-            'topicId': topic.id,
-            'messageId': message.id,
-            'error': '主题未绑定应用动作',
-          });
-          return;
-        }
+      HubDevice? resolveDevice(HubTopic topic) {
         HubDevice? device;
         if (topic.participants.isNotEmpty) {
           device = deviceStore?.findByTerminalId(topic.participants.first);
@@ -447,9 +442,82 @@ class HubDaemon {
             }
           }
         }
+        return device;
+      }
+
+      final runStore =
+          chatRuntimeCandidate?.runs ?? HubRunStore(db, clock: _clock);
+      if (chatRuntimeCandidate == null) {
+        runStore.markInterrupted();
+      }
+      final runEngine = HubRunEngine(
+        runs: runStore,
+        taskEngine: taskEngine,
+        projector: taskProjector,
+        events: events,
+        clock: _clock,
+        botResolver: (botId, run) {
+          final device = deviceStore?.findByBotId(botId);
+          if (device == null) {
+            throw HubTaskException('not_found', '执行分身不存在：$botId');
+          }
+          return HubRunBotContext(
+            botId: device.botId,
+            botName: device.name,
+            ownerTerminalId: device.terminalId,
+            capabilities: device.capabilities.toSet(),
+            writeCapabilities: device.writeCapabilities.toSet(),
+            approvalMode: parseHubTaskApprovalMode(device.approvalMode),
+            allowWriteAuto: device.allowWriteAuto,
+            allowMediumAuto: device.allowMediumAuto,
+          );
+        },
+      );
+      // P3：任务终态回写 topic / topic_app_sessions，保证 remote_agent 下一轮续接会话。
+      taskEngine.addTerminalListener((HubTask task, HubTaskEvent? event) {
+        if (chatRoom == null ||
+            task.topicId.trim().isEmpty ||
+            task.appSessionId.trim().isEmpty) {
+          return;
+        }
+        try {
+          chatRoom.setTopicAppSession(
+            topicId: task.topicId,
+            terminalId: task.ownerTerminalId,
+            appSessionId: task.appSessionId,
+          );
+        } on Object {
+          // topic 已删除/停止期间忽略。
+        }
+      });
+      runEngine.projectInterruptedRuns();
+      // P6：分身任务消息派发——按主题绑定的执行终端组装 `app.invoke` 任务。
+      chatRuntimeCandidate?.remoteAgentDispatcher = (message, topic) async {
+        final engine = taskEngine;
+        if (engine == null) {
+          return;
+        }
+        final freshTopic = chatRoom?.getTopic(topic.id) ?? topic;
+        if (engine.store.findActiveTaskForTopic(freshTopic.id) != null) {
+          events?.emit('task.dispatch_failed', <String, dynamic>{
+            'topicId': freshTopic.id,
+            'messageId': message.id,
+            'error': '该主题已有进行中的任务',
+          });
+          return;
+        }
+        if (freshTopic.appId.isEmpty || freshTopic.actionId.isEmpty) {
+          events?.emit('task.dispatch_failed', <String, dynamic>{
+            'topicId': freshTopic.id,
+            'messageId': message.id,
+            'error': '主题未绑定应用动作',
+          });
+          return;
+        }
+        final device = resolveDevice(freshTopic);
         if (device == null) {
           events?.emit('task.dispatch_failed', <String, dynamic>{
-            'topicId': topic.id,
+            'topicId': freshTopic.id,
             'messageId': message.id,
             'error': '执行分身未连接主终端',
           });
@@ -467,26 +535,176 @@ class HubDaemon {
               approvalMode: HubTaskApprovalMode.trust,
               actionId: 'app.invoke',
               args: <String, dynamic>{
-                'app': topic.appId,
-                'action': topic.actionId,
+                'app': freshTopic.appId,
+                'action': freshTopic.actionId,
                 'args': <String, dynamic>{
-                  ...topic.invokeArgs,
+                  ...freshTopic.invokeArgs,
                   'instruction': instruction,
                 },
               },
               instruction: instruction,
               requesterId: message.senderId,
               triggerMessageId: message.id,
-              topicId: topic.id,
-              appSessionId: topic.appSessionId,
-              appId: topic.appId,
+              topicId: freshTopic.id,
+              appSessionId: freshTopic.appSessionId,
+              appId: freshTopic.appId,
               attachments:
                   message.attachments ?? const <Map<String, dynamic>>[],
             ),
           );
         } on HubTaskException catch (error) {
           events?.emit('task.dispatch_failed', <String, dynamic>{
-            'topicId': topic.id,
+            'topicId': freshTopic.id,
+            'messageId': message.id,
+            'error': error.message,
+          });
+        }
+      };
+      // P3：controller 主题由 Hub 本地多步 run 编排（多步/多 bot 骨架）。
+      chatRuntimeCandidate?.controllerDispatcher = (message, topic) async {
+        final freshTopic = chatRoom?.getTopic(topic.id) ?? topic;
+        if (taskEngine?.store.findActiveTaskForTopic(freshTopic.id) != null) {
+          events?.emit('run.dispatch_failed', <String, dynamic>{
+            'topicId': freshTopic.id,
+            'messageId': message.id,
+            'error': '该主题已有进行中的任务',
+          });
+          return;
+        }
+        for (final active in runStore.listActiveRuns()) {
+          if (active.topicId == freshTopic.id) {
+            events?.emit('run.dispatch_failed', <String, dynamic>{
+              'topicId': freshTopic.id,
+              'messageId': message.id,
+              'error': '该主题已有进行中的运行',
+            });
+            return;
+          }
+        }
+        final instruction = message.text.trim();
+        final steps = <HubRunStepSpec>[];
+        final rawSteps = freshTopic.invokeArgs['steps'];
+        if (rawSteps is List) {
+          for (final item in rawSteps) {
+            if (item is! Map) {
+              continue;
+            }
+            final map = Map<String, dynamic>.from(item);
+            final action = '${map['actionId'] ?? ''}'.trim();
+            if (action.isEmpty) {
+              continue;
+            }
+            final args = _map(map['args']) ?? const <String, dynamic>{};
+            steps.add(
+              HubRunStepSpec(
+                actionId: action,
+                instruction: '${map['instruction'] ?? instruction}'.trim(),
+                args: args,
+                botId: '${map['botId'] ?? ''}'.trim(),
+                botName: '${map['botName'] ?? ''}'.trim(),
+                ownerTerminalId: '${map['ownerTerminalId'] ?? ''}'.trim(),
+                capabilities: map['capabilities'] is List
+                    ? _stringSet(map['capabilities'])
+                    : null,
+                writeCapabilities: map['writeCapabilities'] is List
+                    ? _stringSet(map['writeCapabilities'])
+                    : null,
+                approvalMode: map['approvalMode'] == null
+                    ? null
+                    : parseHubTaskApprovalMode(map['approvalMode']),
+                allowWriteAuto: map['allowWriteAuto'] is bool
+                    ? map['allowWriteAuto'] as bool
+                    : null,
+                allowMediumAuto: map['allowMediumAuto'] is bool
+                    ? map['allowMediumAuto'] as bool
+                    : null,
+                script: '${map['script'] ?? ''}',
+                appSessionId: '${map['appSessionId'] ?? ''}'.trim(),
+                appId: '${map['appId'] ?? ''}'.trim(),
+              ),
+            );
+          }
+        }
+        HubDevice? device;
+        final needsDevice =
+            steps.isEmpty || steps.any((step) => step.botId.trim().isEmpty);
+        if (needsDevice) {
+          device = resolveDevice(freshTopic);
+        }
+        if (steps.isNotEmpty &&
+            device == null &&
+            steps.first.botId.trim().isEmpty) {
+          events?.emit('run.dispatch_failed', <String, dynamic>{
+            'topicId': freshTopic.id,
+            'messageId': message.id,
+            'error': '执行分身未连接主终端',
+          });
+          return;
+        }
+        if (steps.isEmpty && freshTopic.actionId.isNotEmpty) {
+          if (device == null) {
+            events?.emit('run.dispatch_failed', <String, dynamic>{
+              'topicId': freshTopic.id,
+              'messageId': message.id,
+              'error': '执行分身未连接主终端',
+            });
+            return;
+          }
+          if (freshTopic.appId.isNotEmpty) {
+            steps.add(
+              HubRunStepSpec(
+                actionId: 'app.invoke',
+                instruction: instruction,
+                args: <String, dynamic>{
+                  'app': freshTopic.appId,
+                  'action': freshTopic.actionId,
+                  'args': <String, dynamic>{
+                    ...freshTopic.invokeArgs,
+                    'instruction': instruction,
+                  },
+                },
+                botId: device.botId,
+                botName: device.name,
+                ownerTerminalId: device.terminalId,
+                appSessionId: freshTopic.appSessionId,
+                appId: freshTopic.appId,
+              ),
+            );
+          } else {
+            steps.add(
+              HubRunStepSpec(
+                actionId: freshTopic.actionId,
+                instruction: instruction,
+                args: freshTopic.invokeArgs,
+                botId: device.botId,
+                botName: device.name,
+                ownerTerminalId: device.terminalId,
+              ),
+            );
+          }
+        }
+        if (steps.isEmpty) {
+          events?.emit('run.dispatch_failed', <String, dynamic>{
+            'topicId': freshTopic.id,
+            'messageId': message.id,
+            'error': '控制器主题缺少可执行步骤',
+          });
+          return;
+        }
+        try {
+          await runEngine.startRun(
+            botId: device?.botId ?? steps.first.botId,
+            ownerTerminalId: device?.terminalId ?? steps.first.ownerTerminalId,
+            requesterId: message.senderId,
+            topicId: freshTopic.id,
+            triggerMessageId: message.id,
+            instruction: instruction.isEmpty ? freshTopic.name : instruction,
+            projectId: freshTopic.projectId,
+            steps: steps,
+          );
+        } on HubTaskException catch (error) {
+          events?.emit('run.dispatch_failed', <String, dynamic>{
+            'topicId': freshTopic.id,
             'messageId': message.id,
             'error': error.message,
           });
@@ -577,6 +795,7 @@ class HubDaemon {
       _linkManager = linkManager;
       _linkEventSubscription = linkEvents;
       _taskEngine = taskEngine;
+      _runEngine = runEngine;
       _identityKeys = identityKeys;
       _attachmentStore = attachmentStore;
       _blobService = blobService;
@@ -662,6 +881,7 @@ class HubDaemon {
         sweepTimer = Timer.periodic(taskSweepInterval!, (_) {
           try {
             taskEngine?.sweepExpired();
+            runEngine.sweepExpired();
           } on Object catch (error) {
             logger?.warn('HubTask', '定时任务超时扫描失败：$error');
           }
@@ -687,6 +907,8 @@ class HubDaemon {
       _deviceStore = null;
       _linkManager = null;
       _taskEngine = null;
+      _runEngine = null;
+      _runEngine = null;
       _identityKeys = null;
       _lanConnector = null;
       _lanInboundServer = null;
@@ -984,6 +1206,12 @@ class HubDaemon {
         return _guardTask(() => _cmdTaskConfirmPending(invoke.args));
       case 'task.sweep':
         return _guardTask(() => _cmdTaskSweep());
+      case 'run.get':
+        return _guardTask(() => _cmdRunGet(invoke.args));
+      case 'run.list':
+        return _guardTask(() => _cmdRunList(invoke.args));
+      case 'run.sweep':
+        return _guardTask(() => _cmdRunSweep());
       case 'attachment.list':
         return _guardTask(() => _cmdAttachmentList(invoke.args));
       case 'attachment.get':
@@ -1022,6 +1250,10 @@ class HubDaemon {
         asyncHandler = () => _cmdTaskInteractionResolve(invoke.args);
       case 'task.redispatch':
         asyncHandler = () => _cmdTaskRedispatch(invoke.args);
+      case 'run.start':
+        asyncHandler = () => _cmdRunStart(invoke.args);
+      case 'run.cancel':
+        asyncHandler = () => _cmdRunCancel(invoke.args);
       case 'attachment.put':
         asyncHandler = () => _cmdAttachmentPut(invoke.args);
       case 'attachment.stage.download':
@@ -1551,6 +1783,143 @@ class HubDaemon {
     }
     final count = await engine.redispatchPeer(peerId);
     return <String, dynamic>{'count': count};
+  }
+
+  HubRunEngine _requireRunEngine() {
+    final engine = _runEngine;
+    if (engine == null) {
+      throw const HubControlException(
+        'not_running',
+        '主终端服务正在停止',
+        statusCode: 503,
+      );
+    }
+    return engine;
+  }
+
+  Future<Map<String, dynamic>> _cmdRunStart(Map<String, dynamic> args) async {
+    final engine = _requireRunEngine();
+    final rawSteps = args['steps'];
+    final steps = <HubRunStepSpec>[];
+    if (rawSteps is List) {
+      for (final item in rawSteps) {
+        if (item is! Map) {
+          continue;
+        }
+        final map = Map<String, dynamic>.from(item);
+        final actionId = _str(map, 'actionId').trim();
+        if (actionId.isEmpty) {
+          throw const HubControlException('invalid_args', '步骤缺少 actionId');
+        }
+        steps.add(
+          HubRunStepSpec(
+            actionId: actionId,
+            instruction: _str(map, 'instruction'),
+            args: _map(map['args']) ?? const <String, dynamic>{},
+            botId: _str(map, 'botId'),
+            botName: _str(map, 'botName'),
+            ownerTerminalId: _str(map, 'ownerTerminalId'),
+            capabilities: map['capabilities'] is List
+                ? _stringSet(map['capabilities'])
+                : null,
+            writeCapabilities: map['writeCapabilities'] is List
+                ? _stringSet(map['writeCapabilities'])
+                : null,
+            approvalMode: map['approvalMode'] == null
+                ? null
+                : parseHubTaskApprovalMode(map['approvalMode']),
+            allowWriteAuto: map['allowWriteAuto'] is bool
+                ? map['allowWriteAuto'] as bool
+                : null,
+            allowMediumAuto: map['allowMediumAuto'] is bool
+                ? map['allowMediumAuto'] as bool
+                : null,
+            script: _str(map, 'script'),
+            appSessionId: _str(map, 'appSessionId'),
+            appId: _str(map, 'appId'),
+          ),
+        );
+      }
+    }
+    if (steps.isEmpty) {
+      throw const HubControlException('invalid_args', '缺少有效步骤 steps');
+    }
+    final runId = _str(args, 'runId');
+    final ttlMs = _int(args, 'ttlMs');
+    final expiresAtRaw = args['expiresAt'];
+    final run = await engine.startRun(
+      runId: runId.isEmpty ? null : runId,
+      botId: _str(args, 'botId'),
+      botName: _str(args, 'botName'),
+      ownerTerminalId: _str(args, 'ownerTerminalId'),
+      requesterId: _str(args, 'requesterId'),
+      topicId: _str(args, 'topicId'),
+      triggerMessageId: _str(args, 'triggerMessageId'),
+      instruction: _str(args, 'instruction'),
+      projectId: _str(args, 'projectId'),
+      steps: steps,
+      expiresAtMs: expiresAtRaw is num ? expiresAtRaw.toInt() : null,
+      ttl: ttlMs > 0 ? Duration(milliseconds: ttlMs) : null,
+    );
+    if (run == null) {
+      throw HubControlException('not_found', '运行不存在：$runId', statusCode: 404);
+    }
+    final runStore = engine.runs;
+    return <String, dynamic>{
+      'run': run.toJson(),
+      'steps': <Map<String, dynamic>>[
+        for (final step in runStore.listSteps(run.runId)) step.toJson(),
+      ],
+    };
+  }
+
+  Map<String, dynamic> _cmdRunGet(Map<String, dynamic> args) {
+    final engine = _requireRunEngine();
+    final runId = _str(args, 'runId');
+    if (runId.isEmpty) {
+      throw const HubControlException('invalid_args', '缺少 runId');
+    }
+    final run = engine.runs.getRun(runId);
+    if (run == null) {
+      throw HubControlException('not_found', '运行不存在：$runId', statusCode: 404);
+    }
+    return <String, dynamic>{
+      'run': run.toJson(),
+      'steps': <Map<String, dynamic>>[
+        for (final step in engine.runs.listSteps(runId)) step.toJson(),
+      ],
+    };
+  }
+
+  Map<String, dynamic> _cmdRunList(Map<String, dynamic> args) {
+    final engine = _requireRunEngine();
+    final rawStatus = _str(args, 'status').trim();
+    final limit = _int(args, 'limit', fallback: 50);
+    final runs = engine.runs
+        .listRuns(limit: limit)
+        .where((run) => rawStatus.isEmpty || run.status == rawStatus)
+        .toList();
+    return <String, dynamic>{
+      'runs': <Map<String, dynamic>>[for (final run in runs) run.toJson()],
+    };
+  }
+
+  Future<Map<String, dynamic>> _cmdRunCancel(Map<String, dynamic> args) async {
+    final engine = _requireRunEngine();
+    final runId = _str(args, 'runId');
+    if (runId.isEmpty) {
+      throw const HubControlException('invalid_args', '缺少 runId');
+    }
+    final run = await engine.cancelRun(runId, byId: _str(args, 'byId'));
+    if (run == null) {
+      throw HubControlException('not_found', '运行不存在：$runId', statusCode: 404);
+    }
+    return <String, dynamic>{'run': run.toJson()};
+  }
+
+  Map<String, dynamic> _cmdRunSweep() {
+    final engine = _requireRunEngine();
+    return engine.sweepExpired().toJson();
   }
 
   HubDeviceStore _requireDeviceStore() {

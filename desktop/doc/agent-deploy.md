@@ -83,6 +83,13 @@ sudo systemctl enable --now dobuilder-agent
 sudo journalctl -u dobuilder-agent -f
 ```
 
+- Hub 模式可在 `install.sh` 同时传 `--hub-id <Hub ID> --hub-key <base64 Ed25519 公钥> [--hub-key-id <keyId>]`，
+  安装脚本会自动执行 `dobuilder-agent hub pair` 写入 `<实例目录>/hub/pin.json`；还可选透传
+  `--relay-url/--relay-token`、`--backup-enabled/--backup-url/--backup-token/--backup-interval`、
+  `--blob-stage-url/--blob-stage-token/--blob-stage-threshold`（写入 systemd drop-in
+  `DOBUILDER_HUB_*` 环境变量）。macOS `deploy/macos/install.sh` 与 Windows `deploy/windows/install.ps1`
+  支持同名参数（Windows 为 `-HubId/-HubKey/-RelayUrl/...`）。
+
 - 默认配置目录 `/var/lib/dobuilder-agent`，运行用户 `dobuilder`。
 - 单元文件见 [agent/deploy/dobuilder-agent.service](../agent/deploy/dobuilder-agent.service)；
   `Restart=on-failure`，干净退出不会被反复拉起。

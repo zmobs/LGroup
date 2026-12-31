@@ -360,6 +360,7 @@ class HubTaskStore {
     String? error,
     int? expiresAtMs,
     String? transport,
+    String? appSessionId,
   }) {
     final existing = getTask(id);
     if (existing == null) {
@@ -392,6 +393,9 @@ class HubTaskStore {
     }
     if (transport != null) {
       setValue('transport', transport);
+    }
+    if (appSessionId != null) {
+      setValue('app_session_id', appSessionId);
     }
     params.add(id.trim());
     db.transaction(() {
@@ -442,6 +446,21 @@ class HubTaskStore {
 
   List<HubTask> listPendingApprovalTasks() =>
       listTasks(statuses: const <String>['pending_approval'], limit: 500);
+
+  /// 同一主题下仍有未终态任务（轮次互斥用）：无则返回 null。
+  HubTask? findActiveTaskForTopic(String topicId) {
+    final topic = topicId.trim();
+    if (topic.isEmpty) {
+      return null;
+    }
+    final rows = db.raw.select(
+      "SELECT * FROM tasks WHERE topic_id = ? "
+      "AND status IN ('pending', 'pending_approval', 'dispatched', 'running') "
+      'ORDER BY created_at DESC LIMIT 1',
+      <Object?>[topic],
+    );
+    return rows.isEmpty ? null : _taskFromRow(rows.first);
+  }
 
   /// 同设备同应用同动作已有在途任务（应用安装/更新/卸载去重）。
   HubTask? findActiveAppManageTask({

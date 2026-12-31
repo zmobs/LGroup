@@ -1411,6 +1411,15 @@ void main() {
     expect(find.text('主终端服务未运行'), findsOneWidget);
     expect(find.text('已配对终端链路'), findsOneWidget);
     expect(find.textContaining('云端 在线'), findsNothing);
+    expect(
+      find.byKey(const ValueKey<String>('hub-install-pair-guidance')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('hub-install-pair-command')),
+      findsNothing,
+    );
+    expect(find.textContaining('主终端服务未运行'), findsWidgets);
 
     final up = _FakeHubChatController(
       dataDirectory,
@@ -1445,6 +1454,13 @@ void main() {
     expect(find.text('在线'), findsOneWidget);
     expect(find.text('未连接主终端'), findsOneWidget);
     expect(find.textContaining('LAN / 中转'), findsOneWidget);
+    final command = tester.widget<SelectableText>(
+      find.byKey(const ValueKey<String>('hub-install-pair-command')),
+    );
+    expect(command.data, contains('hub pair'));
+    expect(command.data, contains('--hub-id'));
+    expect(command.data, contains('--hub-key'));
+    expect(command.data, contains("--hub-key-id 'key_test'"));
   });
 }
 
@@ -1516,6 +1532,19 @@ class _FakeHubChatController extends HubChatController {
 
   @override
   String get hubId => 'hub_test';
+
+  @override
+  String get hubPublicKey => base64Encode(List<int>.filled(32, 7));
+
+  @override
+  String get hubKeyId => 'key_test';
+
+  @override
+  Map<String, dynamic>? get hubStatus => <String, dynamic>{
+    'hubId': hubId,
+    'hubKey': hubPublicKey,
+    'hubKeyId': hubKeyId,
+  };
 
   @override
   List<Map<String, dynamic>> get hubPeers => peersValue;

@@ -137,16 +137,17 @@ aadcb85 feat(主终端中心化): Hub 未运行时自动拉起并修正 Hub 模�
 ### P2 收尾（最高优先级）
 
 1. ~~**Worker / 分身侧 HubLink 接入（`lg-agent-worker` 独立仓）**~~ 已完成：监听 48986 `/hub-link`、`HubLinkSession.forPeer` 握手加密、`bot_task` 执行与结果/进度/确认帧回传、持久任务账本、写确认发起与 `bot_confirm_result` 收敛、`hub pair`/`hub status` 与 pin 校验；已同步 `hub_core`/`chat_core`/`ctl_core`（worker 提交 `b7e911f`）。旧云端聊天路径保留兼容，`direct_ticket` 在配置 pin 时旁路。
-   - 遗留：安装脚本自动编排调用 `hub pair` 与一次性配对码会合端点。
+   - ~~安装脚本自动编排调用 `hub pair`~~ 已完成：worker `agent/deploy/{install.sh,macos/install.sh,windows/install.ps1}` 解析 Hub pair 参数并在安装后调用 `dobuilder-agent hub pair` 写入 `<实例目录>/hub/pin.json`；可选 relay/backup/blob-stage 参数透传为服务环境变量/启动器。桌面 Hub 模式终端页（`terminal_platforms_page.dart` + `hub_install_pair_command.dart`）从 `hub.status`/Hub 配置生成带 Hub 参数的一键安装/配对命令，Hub 未运行给出引导。
+   - 遗留：`lg-server/src/artifact_install.ts` 远端包装脚本尚需接受/透传 Hub 参数（或调用 `hub pair`）；一次性配对码会合端点；worker Dart 侧消费 `DOBUILDER_HUB_RELAY_*`/`BACKUP_*` 环境变量（当前 HubLink 仍以 LAN 为主）。
 2. **配对 / 信任管理入口**
    - ~~桌面 UI 配对 & 撤销入口~~ 已完成：Hub 模式设置页「主终端配对」分区（`hub_pairing_panel.dart`）展示 Hub 公钥/配对引导、手动添加设备 pin、已配对终端列表（在线 / 传输）与撤销/移除二次确认；`HubChatController` 补齐 peers 列表状态、SSE 刷新与动作错误。
-   - 仍待 worker / 安装脚本配合：安装脚本 + 配对码会合后自动写入 `hub.peers.pair`（Hub 侧）与客户端 pin Hub 公钥；Hub 公钥来自 `hub.status` 的 `hubKey`/`hubKeyId`。契约见 `doc/primary-hub-pairing.md`。
-   - 同网二维码离线配对可选（未做）。
+    - ~~安装脚本 + 配对码会合后自动写入客户端 pin Hub 公钥~~ 已完成客户端侧：安装脚本自动 `hub pair`，桌面 Hub 模式生成带 Hub ID/公钥/Key ID 与可选 relay/backup 参数的安装配对命令；Hub 侧设备公钥仍需本页手动配对或后续一次性邀请码自动写入 `hub.peers.pair`。契约见 `doc/primary-hub-pairing.md`。
+    - 同网二维码离线配对可选（未做）。
 3. **Desktop Hub 客户端剩余接线**
    - ~~`HubChatController` 的 `devices` 已接 `hub.devices.list`，但 `bots` 仍只有 Hub 本地助手~~ 已完成：设备名册投影为 `ChatBotDef(type=remote)` 合并进 `bots`，`localBots` 仍只含 Hub 本地助手。
    - ~~`latestTaskProgress`/`appTaskProgress`/`refreshAppManageTasks` 仍为占位；任务进度卡消息投影未在 Hub 层写 `messages`~~ 已完成：`HubRoomTaskProjector`（`hub_core/lib/src/task/hub_task_projection.dart`）把任务状态投影为 `prog_<taskId>` 进度卡消息（终态回写 `result_message_id`），daemon 装配到 `HubTaskEngine`；桌面 Hub 客户端从消息历史派生进度卡。
    - 任务多步 run / 任务群 / `remote_agent` / `controller` 本地投影（P3）。
-4. ~~**跨网 relay**~~ 已完成：`HubRelayConnector`/`HubRelayClientDialer` 连接时携带 `?hubId=`，`lg-server` 新增 `/api/hub/relay` + `RelayHub` DO（只转发 `relay_envelope`、不落库，账号归属校验与超时清理，提交 `e166447`）；遗留：安装脚本自动传 relay 地址/token。
+4. ~~**跨网 relay**~~ 已完成：`HubRelayConnector`/`HubRelayClientDialer` 连接时携带 `?hubId=`，`lg-server` 新增 `/api/hub/relay` + `RelayHub` DO（只转发 `relay_envelope`、不落库，账号归属校验与超时清理，提交 `e166447`）；安装脚本已可透传：Hub `deploy/{linux,macos,windows}` 支持 `--relay-url/--relay-token`、`--backup-enabled/--backup-url/--backup-token/--backup-interval` 等传给 `lgroup-hub serve`（`hub_cli serve` 早已支持）；worker 安装脚本接受 relay/backup/blob-stage 可选参数并写入服务环境变量/启动器；桌面 Hub 模式命令从 Hub 配置/状态透传。遗留：`lg-server/src/artifact_install.ts` 包装脚本透传 + worker Dart 消费 `DOBUILDER_HUB_RELAY_*` 环境变量。
 5. ~~**Hub daemon 真实 LAN 监听 Hub 客户端方向**~~ 已完成：daemon 在 `enableLanInbound` 时监听默认 48987（`lanInboundPort`/`lanInboundHost` 可配）并接受客户端 HubLink 入站握手；`hub_cli serve` 已开启；客户端侧 `HubLanClientDialer` 已落地（手机/桌面客户端后续接入直接复用）。
 
 ### P3

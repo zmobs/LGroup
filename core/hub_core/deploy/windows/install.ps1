@@ -19,7 +19,18 @@ param(
     [string]$TaskName = "LGroupHub",
     [string]$StartupDir = "",
     [switch]$NoAutostart,
-    [switch]$NoStart
+    [switch]$NoStart,
+    [string]$RelayUrl = "",
+    [string]$RelayToken = "",
+    [switch]$BackupEnabled,
+    [string]$BackupUrl = "",
+    [string]$BackupToken = "",
+    [int]$BackupInterval = 0,
+    [string]$BlobStageUrl = "",
+    [string]$BlobStageToken = "",
+    [int]$BlobStageThreshold = 0,
+    [int]$LanInboundPort = 0,
+    [string]$PrimaryTerminalId = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -35,6 +46,36 @@ if ([string]::IsNullOrWhiteSpace($StartupDir)) {
     $StartupDir = [Environment]::GetFolderPath("Startup")
 }
 $displayName = "LGroup Hub"
+
+$RelayUrl = $RelayUrl.Trim()
+$RelayToken = $RelayToken.Trim()
+$BackupUrl = $BackupUrl.Trim()
+$BackupToken = $BackupToken.Trim()
+$BlobStageUrl = $BlobStageUrl.Trim()
+$BlobStageToken = $BlobStageToken.Trim()
+$PrimaryTerminalId = $PrimaryTerminalId.Trim()
+if ($RelayUrl -ne "" -and $RelayUrl -notmatch '^wss?://.+') {
+    throw "-RelayUrl must be a ws:// or wss:// URL."
+}
+if ($BackupUrl -ne "" -and $BackupUrl -notmatch '^https?://.+') {
+    throw "-BackupUrl must be a http:// or https:// URL."
+}
+if ($BlobStageUrl -ne "" -and $BlobStageUrl -notmatch '^https?://.+') {
+    throw "-BlobStageUrl must be a http:// or https:// URL."
+}
+if ($BackupInterval -lt 0) {
+    throw "-BackupInterval must be a positive integer."
+}
+if ($BlobStageThreshold -lt 0) {
+    throw "-BlobStageThreshold must be a positive integer."
+}
+if ($LanInboundPort -lt 0 -or $LanInboundPort -gt 65535) {
+    throw "-LanInboundPort must be a valid port (0-65535)."
+}
+
+function Quote-Arg([string]$value) {
+    return '"' + ($value -replace '"', '\"') + '"'
+}
 
 $sourceBin = Join-Path $Binary "bin"
 $sourceLib = Join-Path $Binary "lib"
@@ -82,6 +123,17 @@ try {
 }
 
 $arguments = @("serve", "--data-dir", "`"$DataDir`"")
+if ($RelayUrl -ne "") { $arguments += @("--relay-url", (Quote-Arg $RelayUrl)) }
+if ($RelayToken -ne "") { $arguments += @("--relay-token", (Quote-Arg $RelayToken)) }
+if ($BackupEnabled) { $arguments += @("--backup-enabled") }
+if ($BackupUrl -ne "") { $arguments += @("--backup-url", (Quote-Arg $BackupUrl)) }
+if ($BackupToken -ne "") { $arguments += @("--backup-token", (Quote-Arg $BackupToken)) }
+if ($BackupInterval -gt 0) { $arguments += @("--backup-interval", "$BackupInterval") }
+if ($BlobStageUrl -ne "") { $arguments += @("--blob-stage-url", (Quote-Arg $BlobStageUrl)) }
+if ($BlobStageToken -ne "") { $arguments += @("--blob-stage-token", (Quote-Arg $BlobStageToken)) }
+if ($BlobStageThreshold -gt 0) { $arguments += @("--blob-stage-threshold", "$BlobStageThreshold") }
+if ($LanInboundPort -gt 0) { $arguments += @("--lan-inbound-port", "$LanInboundPort") }
+if ($PrimaryTerminalId -ne "") { $arguments += @("--primary-terminal-id", (Quote-Arg $PrimaryTerminalId)) }
 $autostartMode = "none"
 
 if (-not $NoAutostart) {
