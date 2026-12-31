@@ -23,9 +23,11 @@ import 'package:lgroup_app_kit/services/file_association_service.dart';
 import 'package:lgroup_app_kit/services/backup/auto_backup_scheduler.dart';
 import 'package:lgroup_app_kit/services/network/network_channel_supervisor.dart';
 import 'package:lgroup_app_kit/services/startup_service.dart';
+import 'package:lgroup_app_kit/services/hub/hub_device_controller.dart';
 import 'package:lgroup_app_kit/services/hub/hub_pairing_controller.dart';
 import 'package:lgroup_app_kit/services/update/app_update_controller.dart';
 import 'package:lgroup_app_kit/widgets/help_tip.dart';
+import 'package:lgroup_app_kit/widgets/hub_device_panel.dart';
 import 'package:lgroup_app_kit/widgets/hub_pairing_panel.dart';
 import 'package:lgroup_app_kit/widgets/network_channels_panel.dart';
 
@@ -460,7 +462,19 @@ class _SettingsPageState extends State<SettingsPage> {
         text: '主终端服务尚未就绪，请返回主界面等待连接后重试。',
       );
     }
-    return HubPairingPanel(controller: controller);
+    final deviceController = controller is HubDeviceManagementController
+        ? controller as HubDeviceManagementController
+        : null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        HubPairingPanel(controller: controller),
+        if (deviceController != null) ...<Widget>[
+          const AppGap.lg(),
+          HubDevicePanel(controller: deviceController),
+        ],
+      ],
+    );
   }
 
   Widget _buildAppearance(ColorScheme scheme) {

@@ -136,12 +136,8 @@ aadcb85 feat(主终端中心化): Hub 未运行时自动拉起并修正 Hub 模�
 
 ### P2 收尾（最高优先级）
 
-1. **Worker / 分身侧 HubLink 接入（`lg-agent-worker` 独立仓）**
-   - 在 daemon（`agent/lib/src/cli.dart`、`runtime.dart`、`lan_direct_host.dart`）监听或拨入 HubLink：目前 LGroup 已有 `HubLanInboundServer`/`HubLinkSession.forPeer`，worker 需要依赖/同步 `hub_core`（或把 HubLink 客户端放到共享包）并监听 48986 `/hub-link`（或与 Hub 约定路径）。
-   - `onPeerFrame` 接 `HeadlessRuntime.handle` 执行 `bot_task`；结果/进度/确认帧按活跃 Link 回传（`bot_task_accepted/status/result`、`bot_confirm_request`）。
-   - `_finishedTasks`/`_inFlightTaskIds` 改为持久任务账本（按 `taskId`，限制条数/TTL），重连/重启重复 `bot_task` 只重放终态、不重复执行。
-   - 退役旧 `LanDirectHost` 票据门禁与 `core/app_kit/services/chat/lan_direct_coordinator.dart`（`direct_ticket` 路径不再需要）。
-   - 同步 `chat_core` 新字段（hello `purpose/ephKey/hubId`、`hub_encrypted`）到 worker `packages/chat_core`。
+1. ~~**Worker / 分身侧 HubLink 接入（`lg-agent-worker` 独立仓）**~~ 已完成：监听 48986 `/hub-link`、`HubLinkSession.forPeer` 握手加密、`bot_task` 执行与结果/进度/确认帧回传、持久任务账本、写确认发起与 `bot_confirm_result` 收敛、`hub pair`/`hub status` 与 pin 校验；已同步 `hub_core`/`chat_core`/`ctl_core`（worker 提交 `b7e911f`）。旧云端聊天路径保留兼容，`direct_ticket` 在配置 pin 时旁路。
+   - 遗留：安装脚本自动编排调用 `hub pair` 与一次性配对码会合端点。
 2. **配对 / 信任管理入口**
    - ~~桌面 UI 配对 & 撤销入口~~ 已完成：Hub 模式设置页「主终端配对」分区（`hub_pairing_panel.dart`）展示 Hub 公钥/配对引导、手动添加设备 pin、已配对终端列表（在线 / 传输）与撤销/移除二次确认；`HubChatController` 补齐 peers 列表状态、SSE 刷新与动作错误。
    - 仍待 worker / 安装脚本配合：安装脚本 + 配对码会合后自动写入 `hub.peers.pair`（Hub 侧）与客户端 pin Hub 公钥；Hub 公钥来自 `hub.status` 的 `hubKey`/`hubKeyId`。契约见 `doc/primary-hub-pairing.md`。
@@ -150,22 +146,23 @@ aadcb85 feat(主终端中心化): Hub 未运行时自动拉起并修正 Hub 模�
    - ~~`HubChatController` 的 `devices` 已接 `hub.devices.list`，但 `bots` 仍只有 Hub 本地助手~~ 已完成：设备名册投影为 `ChatBotDef(type=remote)` 合并进 `bots`，`localBots` 仍只含 Hub 本地助手。
    - ~~`latestTaskProgress`/`appTaskProgress`/`refreshAppManageTasks` 仍为占位；任务进度卡消息投影未在 Hub 层写 `messages`~~ 已完成：`HubRoomTaskProjector`（`hub_core/lib/src/task/hub_task_projection.dart`）把任务状态投影为 `prog_<taskId>` 进度卡消息（终态回写 `result_message_id`），daemon 装配到 `HubTaskEngine`；桌面 Hub 客户端从消息历史派生进度卡。
    - 任务多步 run / 任务群 / `remote_agent` / `controller` 本地投影（P3）。
-4. **跨网 relay 的 Hub 侧客户端**：`HubRelayConnector` + `HubRelayPeerChannel` + `HubRelayClientDialer` 已落地，daemon 已支持 `enableRelay` + `relayEndpoint` 装配（握手/加密收发/在线登记/诊断/客户端拨入均有测试）；仅剩云端 `/api/hub/relay` 端点（P4）与 CLI/安装脚本传参。
+4. ~~**跨网 relay**~~ 已完成：`HubRelayConnector`/`HubRelayClientDialer` 连接时携带 `?hubId=`，`lg-server` 新增 `/api/hub/relay` + `RelayHub` DO（只转发 `relay_envelope`、不落库，账号归属校验与超时清理，提交 `e166447`）；遗留：安装脚本自动传 relay 地址/token。
 5. ~~**Hub daemon 真实 LAN 监听 Hub 客户端方向**~~ 已完成：daemon 在 `enableLanInbound` 时监听默认 48987（`lanInboundPort`/`lanInboundHost` 可配）并接受客户端 HubLink 入站握手；`hub_cli serve` 已开启；客户端侧 `HubLanClientDialer` 已落地（手机/桌面客户端后续接入直接复用）。
 
 ### P3
 
 - 任务群多步 run、`remote_agent` 会话续接、`controller` 编排、进度/确认卡本地落 `messages` 投影。
-- 附件消息引用替换（`HubMessage.file` 已在 `HubChatController` 生成 `hub://attachment/<id>` 与 `ChatFile`，但还缺跨端分块上传/下载的 UI 接线、R2 大文件暂存）。
-- 设备/名册本地管理 UI（审批模式、allowWriteAuto 等字段已有存储与命令）。
+- ~~附件消息引用与跨端分块~~ 已完成桌面侧：Hub daemon 新增 `attachment.blob.put/get.*` 分块控制命令（256 KiB 分块、进度、取消/abort），`HubChatController` 优先分块并回退整文件，`hub://attachment/<id>` 图片经下载后本地展示（`hub_attachment_blob_commands_test`）。
+- ~~设备/名册本地管理 UI~~ 已完成：Hub 设置分区挂载 `HubDevicePanel`（查看设备/传输/在线，内联编辑审批模式与 allowWriteAuto/allowMediumAuto，移除二次确认）。
 - 手机端（鸿蒙 `mobile/`）改为 Hub 客户端（LAN/relay 握手）；`HubLinkSession.forHubInbound` 已具备 Hub 侧入站能力。
+- R2 暂存端到端自动编排：`hub_core` 已有 `HubBlobStagingClient`、daemon `attachment.stage.*` 与 CLI `--blob-stage-*`（默认关闭）；跨网大文件自动选 R2 并经 HubLink 传密钥/ticket 的客户端/传输层接线仍待做。
 
 ### P4
 
-- `lg-server` 新增 `/api/hub/relay` WebSocket + 每 Hub 一个 `RelayHub` Durable Object（只转发 `relay_envelope` 不落库），Hub `RelayConnector` 客户端；
-- R2 临时加密投递（方案 A）+ `blob_put/get` ticket；
+- ~~`lg-server` `/api/hub/relay` + `RelayHub` DO~~ 已完成（`hub_relay.ts`，测试 6 项）。
+- ~~R2 临时加密投递（方案 A）+ blob ticket~~ 服务端与 Hub 侧客户端已完成：`0055_hub_blob_tickets.sql`、`/api/hub/blobs/stage*`（一次性 PUT/GET、TTL、大小/绑定校验、scheduled 清理）、`HubBlobStagingClient`（`HUBBLOB1` 分块 AES-256-GCM，明文/密钥不交云端）；部署前需执行 D1 迁移；遗留端到端自动编排接线。
 - 可选加密备份（默认关闭，`backup_outbox`/`backup_state` 表已有）；
-- 旧 Room 消息/任务/审批/票据/`/files` 路径下线，默认切 Hub。
+- 旧 Room 消息/任务/审批/票据/`/files` 路径下线，默认切 Hub（`hub.enabled` 仍默认 false）。
 
 ### P5 / 其他
 

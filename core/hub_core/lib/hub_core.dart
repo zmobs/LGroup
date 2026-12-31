@@ -6,6 +6,7 @@ library;
 
 export 'src/attachment/hub_attachment_store.dart';
 export 'src/attachment/hub_blob_service.dart';
+export 'src/attachment/hub_blob_staging.dart';
 export 'src/chat/hub_chat_runtime.dart';
 export 'src/cli/hub_cli.dart';
 export 'src/commands/command_dedupe.dart';

@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../attachment/hub_blob_staging.dart'
+    show kHubBlobStagingDefaultThresholdBytes;
 import '../daemon/control_client.dart';
 import '../daemon/control_endpoint.dart';
 import '../daemon/hub_daemon.dart';
@@ -16,6 +18,8 @@ LGroup Hub daemon $kHubCoreVersion
 用法：
   lgroup-hub serve [--data-dir DIR] [--verbose] [--primary-terminal-id ID]
                    [--relay-url URL] [--relay-token TOKEN] [--lan-inbound-port PORT]
+                   [--blob-stage-url URL] [--blob-stage-token TOKEN]
+                   [--blob-stage-threshold BYTES]
   lgroup-hub status [--data-dir DIR]
   lgroup-hub invoke <command> [--data-dir DIR] [--args JSON] [--principal ID] [--req-id ID]
   lgroup-hub shutdown [--data-dir DIR]
@@ -29,6 +33,10 @@ LGroup Hub daemon $kHubCoreVersion
   --relay-url URL             云端中继 WebSocket 地址（如 wss://host/api/hub/relay；留空不连中继）
   --relay-token TOKEN         中继鉴权令牌（作为 Authorization: Bearer 头发送）
   --lan-inbound-port PORT     面向客户端/手机的 LAN 入站监听端口（默认 48987）
+  --blob-stage-url URL        R2 临时加密投递端点（如 https://host；留空禁用，
+                              默认关闭；仅跨网大文件使用，不影响 LAN 分块传输）
+  --blob-stage-token TOKEN    临时投递鉴权令牌（作为 Authorization: Bearer 头发送）
+  --blob-stage-threshold BYTES 达到该字节数的附件才走临时投递（默认 4194304）
 
 退出码：0 成功；1 一般错误；2 主终端服务未运行；3 主终端服务已在运行；64 用法错误。
 ''';
@@ -101,6 +109,18 @@ Future<int> _serve(
     }
     relayEndpoint = uri;
   }
+  final blobStageRaw = parsed.blobStageUrl?.trim() ?? '';
+  Uri? blobStageEndpoint;
+  if (blobStageRaw.isNotEmpty) {
+    final uri = Uri.tryParse(blobStageRaw);
+    if (uri == null ||
+        (uri.scheme != 'http' && uri.scheme != 'https') ||
+        uri.host.isEmpty) {
+      err.writeln('错误：--blob-stage-url 必须是 http:// 或 https:// 地址');
+      return 64;
+    }
+    blobStageEndpoint = uri;
+  }
   final daemon = HubDaemon(
     paths: paths,
     enableLanDiscovery: true,
@@ -113,6 +133,15 @@ Future<int> _serve(
         : <String, dynamic>{
             'authorization': 'Bearer ${parsed.relayToken!.trim()}',
           },
+    enableBlobStaging: blobStageEndpoint != null,
+    blobStagingEndpoint: blobStageEndpoint,
+    blobStagingHeaders: (parsed.blobStageToken?.trim() ?? '').isEmpty
+        ? const <String, dynamic>{}
+        : <String, dynamic>{
+            'authorization': 'Bearer ${parsed.blobStageToken!.trim()}',
+          },
+    blobStagingThresholdBytes:
+        parsed.blobStageThresholdBytes ?? kHubBlobStagingDefaultThresholdBytes,
   );
   final subscriptions = <StreamSubscription<ProcessSignal>>[];
   final HubControlEndpoint endpoint;
@@ -251,6 +280,9 @@ class _ParsedArgs {
     this.relayUrl,
     this.relayToken,
     this.lanInboundPort,
+    this.blobStageUrl,
+    this.blobStageToken,
+    this.blobStageThresholdBytes,
     this.error,
   });
 
@@ -265,6 +297,9 @@ class _ParsedArgs {
   final String? relayUrl;
   final String? relayToken;
   final int? lanInboundPort;
+  final String? blobStageUrl;
+  final String? blobStageToken;
+  final int? blobStageThresholdBytes;
   final String? error;
 
   static _ParsedArgs parse(List<String> args) {
@@ -279,6 +314,9 @@ class _ParsedArgs {
     String? relayUrl;
     String? relayToken;
     int? lanInboundPort;
+    String? blobStageUrl;
+    String? blobStageToken;
+    int? blobStageThresholdBytes;
     String? error;
     String takeValue(int index, String option) {
       if (index + 1 >= args.length) {
@@ -377,6 +415,38 @@ class _ParsedArgs {
         }
         continue;
       }
+      final blobStageUrlInline = inlineValue('--blob-stage-url');
+      if (arg == '--blob-stage-url' || blobStageUrlInline != null) {
+        blobStageUrl = blobStageUrlInline ?? takeValue(i, '--blob-stage-url');
+        if (blobStageUrlInline == null) {
+          i++;
+        }
+        continue;
+      }
+      final blobStageTokenInline = inlineValue('--blob-stage-token');
+      if (arg == '--blob-stage-token' || blobStageTokenInline != null) {
+        blobStageToken =
+            blobStageTokenInline ?? takeValue(i, '--blob-stage-token');
+        if (blobStageTokenInline == null) {
+          i++;
+        }
+        continue;
+      }
+      final blobStageThresholdInline = inlineValue('--blob-stage-threshold');
+      if (arg == '--blob-stage-threshold' || blobStageThresholdInline != null) {
+        final raw =
+            blobStageThresholdInline ?? takeValue(i, '--blob-stage-threshold');
+        if (blobStageThresholdInline == null) {
+          i++;
+        }
+        final threshold = int.tryParse(raw.trim());
+        if (threshold == null || threshold <= 0) {
+          error ??= '--blob-stage-threshold 不是合法正整数：$raw';
+        } else {
+          blobStageThresholdBytes = threshold;
+        }
+        continue;
+      }
       if (arg.startsWith('-')) {
         error ??= '未知选项 $arg';
         continue;
@@ -395,6 +465,9 @@ class _ParsedArgs {
       relayUrl: relayUrl,
       relayToken: relayToken,
       lanInboundPort: lanInboundPort,
+      blobStageUrl: blobStageUrl,
+      blobStageToken: blobStageToken,
+      blobStageThresholdBytes: blobStageThresholdBytes,
       error: error,
     );
   }

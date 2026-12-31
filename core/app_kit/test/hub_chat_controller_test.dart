@@ -369,6 +369,169 @@ void main() {
     await controller.disconnect();
   });
 
+  test('Hub 附件跨端分块上传/下载：大文件多分块、可取消、字节一致', () async {
+    final temp = await Directory.systemTemp.createTemp('hub_chat_chunk_');
+    addTearDown(() {
+      if (temp.existsSync()) {
+        temp.deleteSync(recursive: true);
+      }
+    });
+    final bytes = List<int>.generate(300 * 1024, (i) => (i * 31 + 7) % 251);
+    final source = File(p.join(temp.path, '大文件.bin'));
+    await source.writeAsBytes(bytes);
+    final paths = HubPaths(temp.path);
+    final daemon = HubDaemon(paths: paths, taskSweepInterval: null);
+    await daemon.start(primaryTerminalId: 'term_primary');
+    addTearDown(daemon.stop);
+    final controller = HubChatController(
+      dataDirectory: temp,
+      config: AppConfig(rootDirectory: temp),
+      autoLaunchHub: false,
+    );
+    addTearDown(controller.dispose);
+    await controller.connect();
+    await _waitUntil(() => controller.isConnected, reason: 'Hub 已连接');
+
+    final progress = <int>[];
+    final uploaded = await controller.uploadFile(
+      source.path,
+      transferId: 'large-upload',
+      onProgress: (sent, total) => progress.add(sent),
+    );
+    expect(uploaded, isNotNull);
+    expect(uploaded!.size, bytes.length);
+    expect(uploaded.url, startsWith('hub://attachment/'));
+    expect(progress.first, 0);
+    expect(progress.last, bytes.length);
+    expect(progress.length, greaterThanOrEqualTo(2));
+    expect(daemon.attachmentStore!.localCount, 1);
+
+    final target = File(p.join(temp.path, 'out', 'large.bin'));
+    await controller.downloadFile(uploaded, target.path, transferId: 'dl-1');
+    expect(await target.readAsBytes(), bytes);
+    expect(controller.cancelTransfer('not-active'), isFalse);
+
+    // 取消上传：分块间中止并清理 Hub 侧临时上传，不落附件索引。
+    final cancelSource = File(p.join(temp.path, '取消.bin'));
+    await cancelSource.writeAsBytes(List<int>.filled(300 * 1024, 9));
+    const transferId = 'cancel-upload';
+    Object? cancelError;
+    try {
+      await controller.uploadFile(
+        cancelSource.path,
+        transferId: transferId,
+        onProgress: (sent, total) {
+          if (sent > 0 && sent < total) {
+            expect(controller.cancelTransfer(transferId), isTrue);
+          }
+        },
+      );
+    } on Object catch (error) {
+      cancelError = error;
+    }
+    expect(cancelError, isA<ChatException>());
+    expect('$cancelError', contains('已取消'));
+    await _waitUntil(
+      () => daemon.attachmentStore!.localCount == 1,
+      reason: '取消上传不新增附件',
+    );
+    await controller.disconnect();
+  });
+
+  test('HubChatController：设备名册列表、策略保存（保留其它字段）、失败提示与移除', () async {
+    final temp = await Directory.systemTemp.createTemp('hub_chat_devices_');
+    addTearDown(() {
+      if (temp.existsSync()) {
+        temp.deleteSync(recursive: true);
+      }
+    });
+    final paths = HubPaths(temp.path);
+    final daemon = HubDaemon(paths: paths, taskSweepInterval: null);
+    await daemon.start(primaryTerminalId: 'term_primary');
+    addTearDown(daemon.stop);
+    daemon.deviceStore!.upsertDevice(
+      botId: 'bot_dev_1',
+      terminalId: 'dev_1',
+      name: '书房分身',
+      slotId: 'slot_1',
+      platform: 'linux',
+      kind: 'satellite',
+      version: '0.3.0',
+      capabilities: const <String>['diary.list', 'reminder.create'],
+      writeCapabilities: const <String>['reminder.create'],
+      approvalMode: 'confirm',
+      allowWriteAuto: false,
+      allowMediumAuto: true,
+      runtimePolicy: <String, dynamic>{'maxConcurrent': 4},
+      dialogDefaultEngine: 'true',
+    );
+    final controller = HubChatController(
+      dataDirectory: temp,
+      config: AppConfig(rootDirectory: temp),
+      autoLaunchHub: false,
+    );
+    addTearDown(controller.dispose);
+    await controller.connect();
+    await _waitUntil(() => controller.isConnected, reason: 'Hub 已连接');
+    await _waitUntil(() => controller.hubDevices.isNotEmpty, reason: '加载设备名册');
+
+    expect(controller.hubDevicesLoaded, isTrue);
+    final entry = controller.hubDevices.single;
+    expect(entry['name'], '书房分身');
+    expect(entry['platform'], 'linux');
+    expect(entry['version'], '0.3.0');
+    expect(entry['online'], isFalse);
+    expect(entry['transports'], isEmpty);
+    expect(entry['approvalMode'], 'confirm');
+    expect(entry['allowWriteAuto'], isFalse);
+    expect(entry['allowMediumAuto'], isTrue);
+
+    final updated = await controller.updateHubDevicePolicy(
+      botId: 'bot_dev_1',
+      approvalMode: 'auto',
+      allowWriteAuto: true,
+      allowMediumAuto: false,
+    );
+    expect(updated, isNotNull);
+    expect(updated!['approvalMode'], 'auto');
+    expect(updated['allowWriteAuto'], isTrue);
+    expect(updated['allowMediumAuto'], isFalse);
+    // 其它名册字段不被 upsert 覆盖丢失。
+    final stored = daemon.deviceStore!.findByBotId('bot_dev_1')!;
+    expect(stored.name, '书房分身');
+    expect(stored.slotId, 'slot_1');
+    expect(stored.platform, 'linux');
+    expect(stored.version, '0.3.0');
+    expect(stored.capabilities, <String>['diary.list', 'reminder.create']);
+    expect(stored.writeCapabilities, <String>['reminder.create']);
+    expect(stored.runtimePolicy['maxConcurrent'], 4);
+    expect(stored.approvalMode, 'auto');
+    expect(stored.allowWriteAuto, isTrue);
+    expect(stored.allowMediumAuto, isFalse);
+    expect(controller.hubDevices.single['approvalMode'], 'auto');
+
+    // 不在名册里的设备保存失败并暴露错误。
+    expect(
+      await controller.updateHubDevicePolicy(
+        botId: 'bot_missing',
+        approvalMode: 'trust',
+        allowWriteAuto: true,
+        allowMediumAuto: true,
+      ),
+      isNull,
+    );
+    expect(controller.hubDeviceActionError, contains('bot_missing'));
+    controller.clearHubDeviceActionError();
+    expect(controller.hubDeviceActionError, isNull);
+
+    expect(await controller.removeHubDevice('bot_dev_1'), isTrue);
+    expect(controller.hubDevices, isEmpty);
+    expect(daemon.deviceStore!.listDevices(), isEmpty);
+    expect(await controller.removeHubDevice('bot_dev_1'), isFalse);
+    expect(controller.hubDeviceActionError, isNotNull);
+    await controller.disconnect();
+  });
+
   test('Hub 未运行时给出明确错误状态', () async {
     final temp = await Directory.systemTemp.createTemp('hub_chat_offline_');
     addTearDown(() {

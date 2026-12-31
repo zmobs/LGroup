@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lgroup/screens/settings_page.dart';
 import 'package:lgroup_app_kit/core/theme.dart';
+import 'package:lgroup_app_kit/services/hub/hub_device_controller.dart';
 import 'package:lgroup_app_kit/services/hub/hub_pairing_controller.dart';
 import 'package:lgroup_app_kit/services/startup_service.dart';
 
@@ -18,7 +19,7 @@ class _FakeStartupService extends StartupService {
 }
 
 class _FakeHubController extends ChangeNotifier
-    implements HubPairingController {
+    implements HubPairingController, HubDeviceManagementController {
   @override
   bool get isConnected => true;
 
@@ -71,6 +72,38 @@ class _FakeHubController extends ChangeNotifier
 
   @override
   void clearHubPeerActionError() {}
+
+  @override
+  List<Map<String, dynamic>> get hubDevices => const <Map<String, dynamic>>[];
+
+  @override
+  bool get hubDevicesLoaded => true;
+
+  @override
+  bool get hubDevicesLoading => false;
+
+  @override
+  String? get hubDevicesError => null;
+
+  @override
+  String? get hubDeviceActionError => null;
+
+  @override
+  Future<void> refreshHubDevices() async {}
+
+  @override
+  Future<Map<String, dynamic>?> updateHubDevicePolicy({
+    required String botId,
+    required String approvalMode,
+    required bool allowWriteAuto,
+    required bool allowMediumAuto,
+  }) async => null;
+
+  @override
+  Future<bool> removeHubDevice(String botId) async => false;
+
+  @override
+  void clearHubDeviceActionError() {}
 }
 
 void main() {
@@ -111,6 +144,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('主终端 Hub 身份'), findsOneWidget);
     expect(find.text('hub-settings-key'), findsOneWidget);
+    expect(find.text('设备名册'), findsOneWidget);
   });
 
   testWidgets('非 Hub 模式设置页不显示主终端配对入口', (tester) async {

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/foundation.dart';
 import 'package:lgroup_chat_core/lgroup_chat_core.dart';
 import 'package:lgroup_hub_core/hub_core.dart';
@@ -14,6 +15,7 @@ import '../../models/llm_agent.dart';
 import '../../models/llm_config.dart';
 import '../chat/chat_controller.dart';
 import '../chat/lan_direct_status.dart';
+import 'hub_device_controller.dart';
 import 'hub_pairing_controller.dart';
 import 'hub_process_launcher.dart';
 
@@ -25,7 +27,10 @@ import 'hub_process_launcher.dart';
 /// - 冷启动连上后把桌面端已解析的大模型配置推给 Hub（`hub.llm.configure`），
 ///   模型密钥只落在本地 `hub/llm.json`；桌面 UI 关闭后 daemon 仍可完成多轮对话。
 class HubChatController extends ChangeNotifier
-    implements ChatController, HubPairingController {
+    implements
+        ChatController,
+        HubPairingController,
+        HubDeviceManagementController {
   HubChatController({
     required Directory dataDirectory,
     HubControlClient? client,
@@ -82,6 +87,14 @@ class HubChatController extends ChangeNotifier
   int _hubPeersRevision = 0;
   String? _hubPeersError;
   String? _hubPeerActionError;
+  List<Map<String, dynamic>> _hubDevices = const <Map<String, dynamic>>[];
+  bool _hubDevicesLoaded = false;
+  bool _hubDevicesLoading = false;
+  int _hubDevicesRevision = 0;
+  String? _hubDevicesError;
+  String? _hubDeviceActionError;
+  final Set<String> _activeTransfers = <String>{};
+  final Set<String> _cancelledTransfers = <String>{};
   String? _activeGroupId;
   bool _hasMoreOlder = false;
   bool _loadingOlder = false;
@@ -1013,34 +1026,192 @@ class HubChatController extends ChangeNotifier
     }
   }
 
-  Future<void> _refreshDevices() async {
+  Future<void> _refreshDevices() => refreshHubDevices();
+
+  @override
+  List<Map<String, dynamic>> get hubDevices =>
+      List<Map<String, dynamic>>.unmodifiable(_hubDevices);
+
+  @override
+  bool get hubDevicesLoaded => _hubDevicesLoaded;
+
+  @override
+  bool get hubDevicesLoading => _hubDevicesLoading;
+
+  @override
+  String? get hubDevicesError => _hubDevicesError;
+
+  @override
+  String? get hubDeviceActionError => _hubDeviceActionError;
+
+  @override
+  void clearHubDeviceActionError() {
+    if (_hubDeviceActionError == null) {
+      return;
+    }
+    _hubDeviceActionError = null;
+    _notify();
+  }
+
+  /// 刷新设备名册（`hub.devices.list`），同步更新聊天 `devices` / `bots` 投影。
+  /// 失败保留旧列表并写入 [hubDevicesError]。
+  @override
+  Future<void> refreshHubDevices() async {
+    if (_disposed) {
+      return;
+    }
+    final revision = ++_hubDevicesRevision;
+    if (!isConnected) {
+      _hubDevicesLoading = false;
+      _hubDevicesError = _hubDevicesLoaded ? null : '未连接到主终端服务';
+      _notify();
+      return;
+    }
+    _hubDevicesLoading = true;
+    _hubDevicesError = null;
+    _notify();
     try {
       final result = await _invoke('hub.devices.list');
+      if (_disposed || revision != _hubDevicesRevision) {
+        return;
+      }
       final raw = result['devices'];
+      final entries = <Map<String, dynamic>>[];
       final parsed = <ChatDeviceStatus>[];
       if (raw is List) {
         for (final item in raw) {
-          if (item is Map) {
-            final status = ChatDeviceStatus.tryParse(
-              Map<String, dynamic>.from(item),
-            );
-            if (status != null) {
-              parsed.add(status);
-            }
+          if (item is! Map) {
+            continue;
+          }
+          final map = Map<String, dynamic>.from(item);
+          entries.add(map);
+          final status = ChatDeviceStatus.tryParse(map);
+          if (status != null) {
+            parsed.add(status);
           }
         }
       }
+      _hubDevices = entries;
+      _hubDevicesLoaded = true;
+      _hubDevicesError = null;
       _devices = parsed;
       _bots = _mergeBotRoster();
-      _notify();
     } on Object catch (error, stackTrace) {
+      if (_disposed || revision != _hubDevicesRevision) {
+        return;
+      }
       AppLogger.instance.warn(
         'Hub',
         '加载设备名册失败',
         error: error,
         stackTrace: stackTrace,
       );
+      _hubDevicesError = _errorText(error);
+    } finally {
+      if (!_disposed && revision == _hubDevicesRevision) {
+        _hubDevicesLoading = false;
+        _notify();
+      }
     }
+  }
+
+  @override
+  Future<Map<String, dynamic>?> updateHubDevicePolicy({
+    required String botId,
+    required String approvalMode,
+    required bool allowWriteAuto,
+    required bool allowMediumAuto,
+  }) async {
+    final target = botId.trim();
+    if (!isConnected || target.isEmpty) {
+      _setHubDeviceActionError(isConnected ? '缺少 botId' : '未连接到主终端服务');
+      return null;
+    }
+    Map<String, dynamic>? existing;
+    for (final device in _hubDevices) {
+      if ('${device['botId'] ?? ''}'.trim() == target) {
+        existing = device;
+        break;
+      }
+    }
+    if (existing == null) {
+      _setHubDeviceActionError('设备不在名册里：$target');
+      return null;
+    }
+    final dialogEnabled = existing['dialogDefaultEngineEnabled'];
+    final args = <String, dynamic>{
+      'botId': target,
+      'terminalId': '${existing['terminalId'] ?? ''}',
+      'name': '${existing['name'] ?? ''}',
+      'slotId': '${existing['slotId'] ?? ''}',
+      'platform': '${existing['platform'] ?? ''}',
+      'kind': '${existing['kind'] ?? 'satellite'}',
+      'version': '${existing['version'] ?? ''}',
+      'capabilities': existing['capabilities'] ?? const <String>[],
+      'writeCapabilities': existing['writeCapabilities'] ?? const <String>[],
+      'capabilitySpecs': existing['capabilitySpecs'] ?? const <dynamic>[],
+      'apps': existing['apps'] ?? const <dynamic>[],
+      'approvalMode': approvalMode,
+      'allowWriteAuto': allowWriteAuto,
+      'allowMediumAuto': allowMediumAuto,
+      'runtimePolicy': existing['runtimePolicy'] ?? const <String, dynamic>{},
+      'dialogDefaultEngine': dialogEnabled == false ? 'false' : 'true',
+      if (existing['lastSeenAt'] is num) 'lastSeenAt': existing['lastSeenAt'],
+    };
+    _hubDeviceActionError = null;
+    try {
+      final result = await _invoke('hub.device.upsert', args);
+      final rawDevice = result['device'];
+      await refreshHubDevices();
+      return rawDevice is Map ? Map<String, dynamic>.from(rawDevice) : null;
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Hub',
+        '更新设备策略失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      _setHubDeviceActionError(_errorText(error));
+      onBotError?.call(_errorText(error));
+      return null;
+    }
+  }
+
+  @override
+  Future<bool> removeHubDevice(String botId) async {
+    final target = botId.trim();
+    if (!isConnected || target.isEmpty) {
+      _setHubDeviceActionError(isConnected ? '缺少 botId' : '未连接到主终端服务');
+      return false;
+    }
+    _hubDeviceActionError = null;
+    try {
+      final result = await _invoke('hub.device.remove', <String, dynamic>{
+        'botId': target,
+      });
+      final removed = result['removed'] == true;
+      if (!removed) {
+        _setHubDeviceActionError('设备不在名册里：$target');
+        return false;
+      }
+      await refreshHubDevices();
+      return true;
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Hub',
+        '移除设备失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      _setHubDeviceActionError(_errorText(error));
+      onBotError?.call(_errorText(error));
+      return false;
+    }
+  }
+
+  void _setHubDeviceActionError(String message) {
+    _hubDeviceActionError = message;
+    _notify();
   }
 
   Future<void> _refreshPendingConfirmations() async {
@@ -1721,75 +1892,186 @@ class HubChatController extends ChangeNotifier
     if (length > kChatMaxUploadBytes) {
       throw const ChatException('文件超过 90 MB 上限');
     }
-    final bytes = await file.readAsBytes();
-    onProgress?.call(0, length);
-    final Map<String, dynamic> result;
+    final transferKey = transferId?.trim() ?? '';
+    if (transferKey.isNotEmpty) {
+      _activeTransfers.add(transferKey);
+      _cancelledTransfers.remove(transferKey);
+    }
     try {
-      result = await _invoke(
-        'attachment.put',
-        <String, dynamic>{
-          'data': base64Encode(bytes),
-          'name': p.basename(file.path),
-          'source': 'ui:$_terminalId',
-        },
-        transferId == null || transferId.trim().isEmpty
-            ? null
-            : 'att_up_${transferId.trim()}',
-      );
-      onProgress?.call(length, length);
-    } on Object catch (error) {
-      throw ChatException(_errorText(error));
-    }
-    final raw = result['attachment'];
-    if (raw is! Map) {
-      throw const ChatException('主终端没有返回附件信息');
-    }
-    final attachment = Map<String, dynamic>.from(raw);
-    final attachmentId = '${attachment['id'] ?? ''}';
-    final name = '${attachment['name'] ?? p.basename(file.path)}';
-    final fileJson = <String, dynamic>{
-      'id': attachmentId,
-      'name': name,
-      'size': attachment['size'] ?? length,
-      'contentType': '${attachment['mime'] ?? ''}',
-      'url': 'hub://attachment/$attachmentId',
-    };
-    final chatFile = ChatFile.tryParse(fileJson);
-    if (chatFile == null) {
-      throw const ChatException('附件索引格式非法');
-    }
-    // 远程应用会话附件：只返回元数据，不落独立文件消息；发送时随任务派发。
-    if (deferMessage) {
-      return chatFile;
-    }
-    // 文件消息经 Hub 落库并广播（发送方同 id 幂等）。
-    final messageId = _newMessageId();
-    final groupId = (topicId ?? _activeGroupId)?.trim() ?? '';
-    try {
-      final sent = await _invoke('chat.message.send', <String, dynamic>{
-        'id': messageId,
-        'room': kChatDefaultRoom,
-        'topicId': groupId,
-        'kind': 'file',
-        'text': name,
-        'file': fileJson,
-        'senderId': _terminalId,
-        'senderName': _displayName,
-        'senderAvatar': _avatar,
-      }, 'send_$messageId');
-      final rawMessage = sent['message'];
-      if (rawMessage is Map) {
-        final parsed = ChatMessage.tryParse(
-          Map<String, dynamic>.from(rawMessage),
+      onProgress?.call(0, length);
+      final name = p.basename(file.path);
+      Map<String, dynamic>? attachment;
+      try {
+        attachment = await _uploadFileChunked(
+          file,
+          length: length,
+          name: name,
+          transferKey: transferKey,
+          cancelled: () => _isTransferCancelled(transferKey),
+          onProgress: onProgress,
         );
-        if (parsed != null) {
-          _replaceMessage(parsed);
+        if (attachment == null) {
+          // 旧版 daemon 不支持分块控制命令：退回本机回环 attachment.put。
+          final bytes = await file.readAsBytes();
+          final result = await _invoke('attachment.put', <String, dynamic>{
+            'data': base64Encode(bytes),
+            'name': name,
+            'source': 'ui:$_terminalId',
+          }, transferKey.isEmpty ? null : 'att_up_$transferKey');
+          final raw = result['attachment'];
+          if (raw is! Map) {
+            throw const ChatException('主终端没有返回附件信息');
+          }
+          attachment = Map<String, dynamic>.from(raw);
         }
+      } on HubControlException catch (error) {
+        throw ChatException(_errorText(error));
+      } on ChatException {
+        rethrow;
+      } on Object catch (error) {
+        throw ChatException(_errorText(error));
       }
-    } on Object catch (error) {
+      onProgress?.call(length, length);
+      final attachmentId = '${attachment['id'] ?? ''}';
+      final resolvedName = '${attachment['name'] ?? name}';
+      final fileJson = <String, dynamic>{
+        'id': attachmentId,
+        'name': resolvedName,
+        'size': attachment['size'] ?? length,
+        'contentType': '${attachment['mime'] ?? ''}',
+        'url': 'hub://attachment/$attachmentId',
+      };
+      final chatFile = ChatFile.tryParse(fileJson);
+      if (chatFile == null) {
+        throw const ChatException('附件索引格式非法');
+      }
+      // 远程应用会话附件：只返回元数据，不落独立文件消息；发送时随任务派发。
+      if (deferMessage) {
+        return chatFile;
+      }
+      // 文件消息经 Hub 落库并广播（发送方同 id 幂等）。
+      final messageId = _newMessageId();
+      final groupId = (topicId ?? _activeGroupId)?.trim() ?? '';
+      try {
+        final sent = await _invoke('chat.message.send', <String, dynamic>{
+          'id': messageId,
+          'room': kChatDefaultRoom,
+          'topicId': groupId,
+          'kind': 'file',
+          'text': resolvedName,
+          'file': fileJson,
+          'senderId': _terminalId,
+          'senderName': _displayName,
+          'senderAvatar': _avatar,
+        }, 'send_$messageId');
+        final rawMessage = sent['message'];
+        if (rawMessage is Map) {
+          final parsed = ChatMessage.tryParse(
+            Map<String, dynamic>.from(rawMessage),
+          );
+          if (parsed != null) {
+            _replaceMessage(parsed);
+          }
+        }
+      } on Object catch (error) {
+        throw ChatException(_errorText(error));
+      }
+      return chatFile;
+    } finally {
+      if (transferKey.isNotEmpty) {
+        _activeTransfers.remove(transferKey);
+        _cancelledTransfers.remove(transferKey);
+      }
+    }
+  }
+
+  Future<Map<String, dynamic>?> _uploadFileChunked(
+    File file, {
+    required int length,
+    required String name,
+    required String transferKey,
+    required bool Function() cancelled,
+    required void Function(int sent, int total)? onProgress,
+  }) async {
+    final digest = await crypto.sha256.bind(file.openRead()).first;
+    final blobId = digest.toString();
+    if (cancelled()) {
+      throw const ChatException('已取消上传');
+    }
+    try {
+      await _invoke('attachment.blob.put.begin', <String, dynamic>{
+        'blobId': blobId,
+        'size': length,
+        'chunkSize': kHubBlobChunkSize,
+        'name': name,
+        'source': 'ui:$_terminalId',
+      });
+    } on HubControlException catch (error) {
+      if (error.code == 'unknown_command') {
+        return null;
+      }
       throw ChatException(_errorText(error));
     }
-    return chatFile;
+    var finished = false;
+    try {
+      final handle = await file.open(mode: FileMode.read);
+      try {
+        var sent = 0;
+        var index = 0;
+        while (sent < length) {
+          if (cancelled()) {
+            throw const ChatException('已取消上传');
+          }
+          final toRead = min(kHubBlobChunkSize, length - sent);
+          final chunk = await handle.read(toRead);
+          if (chunk.isEmpty) {
+            break;
+          }
+          await _invoke('attachment.blob.put.chunk', <String, dynamic>{
+            'blobId': blobId,
+            'index': index,
+            'data': base64Encode(chunk),
+          });
+          sent += chunk.length;
+          index += 1;
+          onProgress?.call(sent, length);
+        }
+      } finally {
+        await handle.close();
+      }
+      if (cancelled()) {
+        throw const ChatException('已取消上传');
+      }
+      final end = await _invoke('attachment.blob.put.end', <String, dynamic>{
+        'blobId': blobId,
+        'name': name,
+        'source': 'ui:$_terminalId',
+      }, transferKey.isEmpty ? null : 'att_up_$transferKey');
+      finished = true;
+      final raw = end['attachment'];
+      if (raw is! Map) {
+        throw const ChatException('主终端没有返回附件信息');
+      }
+      return Map<String, dynamic>.from(raw);
+    } on Object catch (error) {
+      if (!finished) {
+        unawaited(_abortChunkedUpload(blobId));
+      }
+      if (error is ChatException) {
+        rethrow;
+      }
+      throw ChatException(_errorText(error));
+    }
+  }
+
+  Future<void> _abortChunkedUpload(String blobId) async {
+    try {
+      await _invoke('attachment.blob.put.abort', <String, dynamic>{
+        'blobId': blobId,
+      });
+    } on Object {
+      // 取消/失败后清理尽力而为。
+    }
   }
 
   @override
@@ -1801,23 +2083,10 @@ class HubChatController extends ChangeNotifier
     if (!isConnected) {
       throw const ChatException('未连接到主终端服务');
     }
-    Map<String, dynamic> result;
-    try {
-      result = await _invoke('attachment.get', <String, dynamic>{
-        'attachmentId': file.id,
-      });
-    } on Object catch (error) {
-      throw ChatException(_errorText(error));
-    }
-    final raw = result['data'];
-    if (raw is! String || raw.isEmpty) {
-      throw const ChatException('主终端没有返回附件数据');
-    }
-    final List<int> bytes;
-    try {
-      bytes = base64Decode(raw);
-    } on FormatException {
-      throw const ChatException('附件数据不是合法 base64');
+    final transferKey = transferId?.trim() ?? '';
+    if (transferKey.isNotEmpty) {
+      _activeTransfers.add(transferKey);
+      _cancelledTransfers.remove(transferKey);
     }
     final target = File(targetPath);
     await target.parent.create(recursive: true);
@@ -1828,21 +2097,165 @@ class HubChatController extends ChangeNotifier
       ),
     );
     try {
-      await tmp.writeAsBytes(bytes, flush: true);
+      final chunked = await _downloadFileChunked(
+        file,
+        tmp,
+        cancelled: () => _isTransferCancelled(transferKey),
+      );
+      if (!chunked) {
+        // 旧版 daemon 不支持分块控制命令：退回 attachment.get 整文件读取。
+        Map<String, dynamic> result;
+        try {
+          result = await _invoke('attachment.get', <String, dynamic>{
+            'attachmentId': file.id,
+          });
+        } on HubControlException catch (error) {
+          throw ChatException(_errorText(error));
+        }
+        final raw = result['data'];
+        if (raw is! String || raw.isEmpty) {
+          throw const ChatException('主终端没有返回附件数据');
+        }
+        final List<int> bytes;
+        try {
+          bytes = base64Decode(raw);
+        } on FormatException {
+          throw const ChatException('附件数据不是合法 base64');
+        }
+        await tmp.writeAsBytes(bytes, flush: true);
+      }
+      if (_isTransferCancelled(transferKey)) {
+        throw const ChatException('已取消下载');
+      }
       if (await target.exists()) {
         await target.delete();
       }
       await tmp.rename(target.path);
-    } on Object {
-      if (await tmp.exists()) {
-        await tmp.delete();
-      }
+    } on HubControlException catch (error) {
+      throw ChatException(_errorText(error));
+    } on ChatException {
       rethrow;
+    } on Object catch (error) {
+      throw ChatException(_errorText(error));
+    } finally {
+      if (await tmp.exists()) {
+        try {
+          await tmp.delete();
+        } on Object {
+          // 临时文件清理失败不影响主流程。
+        }
+      }
+      if (transferKey.isNotEmpty) {
+        _activeTransfers.remove(transferKey);
+        _cancelledTransfers.remove(transferKey);
+      }
     }
   }
 
+  /// 返回 true 表示分块下载完成；false 表示旧版 daemon 需退回 `attachment.get`。
+  Future<bool> _downloadFileChunked(
+    ChatFile file,
+    File tmp, {
+    required bool Function() cancelled,
+  }) async {
+    Map<String, dynamic> begin;
+    try {
+      begin = await _invoke('attachment.blob.get.begin', <String, dynamic>{
+        'attachmentId': file.id,
+        'chunkSize': kHubBlobChunkSize,
+      });
+    } on HubControlException catch (error) {
+      if (error.code == 'unknown_command') {
+        return false;
+      }
+      throw ChatException(_errorText(error));
+    }
+    final chunkSize = begin['chunkSize'] is num
+        ? (begin['chunkSize'] as num).toInt()
+        : kHubBlobChunkSize;
+    final total = begin['size'] is num ? (begin['size'] as num).toInt() : 0;
+    final sink = tmp.openWrite();
+    var failed = false;
+    try {
+      var index = 0;
+      var written = 0;
+      while (true) {
+        if (cancelled()) {
+          throw const ChatException('已取消下载');
+        }
+        final result = await _invoke(
+          'attachment.blob.get.chunk',
+          <String, dynamic>{
+            'attachmentId': file.id,
+            'index': index,
+            'chunkSize': chunkSize,
+          },
+        );
+        final raw = result['data'];
+        if (raw is! String) {
+          throw const ChatException('主终端没有返回附件分块');
+        }
+        final List<int> bytes;
+        try {
+          bytes = raw.isEmpty ? const <int>[] : base64Decode(raw);
+        } on FormatException {
+          throw const ChatException('附件分块不是合法 base64');
+        }
+        if (bytes.isNotEmpty) {
+          sink.add(bytes);
+          written += bytes.length;
+        }
+        index += 1;
+        final last = result['last'] == true;
+        if (last) {
+          break;
+        }
+        if (total > 0 && written >= total) {
+          break;
+        }
+      }
+      await sink.flush();
+      await sink.close();
+      try {
+        await _invoke('attachment.blob.get.ack', <String, dynamic>{
+          'attachmentId': file.id,
+        });
+      } on Object {
+        // ack 只作收尾提示，失败不影响已下载字节。
+      }
+      return true;
+    } on HubControlException catch (error) {
+      failed = true;
+      throw ChatException(_errorText(error));
+    } on Object catch (error) {
+      failed = true;
+      if (error is ChatException) {
+        rethrow;
+      }
+      throw ChatException(_errorText(error));
+    } finally {
+      if (failed) {
+        try {
+          await sink.close();
+        } on Object {
+          // 忽略关闭失败。
+        }
+      }
+    }
+  }
+
+  bool _isTransferCancelled(String transferKey) =>
+      transferKey.isNotEmpty && _cancelledTransfers.contains(transferKey);
+
   @override
-  bool cancelTransfer(String transferId) => false;
+  bool cancelTransfer(String transferId) {
+    final id = transferId.trim();
+    if (id.isEmpty || !_activeTransfers.contains(id)) {
+      return false;
+    }
+    _cancelledTransfers.add(id);
+    return true;
+  }
 
   @override
   String? dispatchBotTask({

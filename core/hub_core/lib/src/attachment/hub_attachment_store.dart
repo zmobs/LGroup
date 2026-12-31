@@ -386,6 +386,52 @@ class HubAttachmentStore {
     }
   }
 
+  /// 按序号读取单个分块（控制端点分块下载用，避免整文件读入内存）。
+  Future<HubAttachmentChunk> readChunk(
+    String attachmentId,
+    int index, {
+    int chunkSize = kHubBlobChunkSize,
+  }) async {
+    if (chunkSize <= 0 || chunkSize > kHubBlobMaxChunkBytes) {
+      throw const HubAttachmentException('invalid_args', '分块大小超出范围');
+    }
+    if (index < 0) {
+      throw HubAttachmentException('bad_frame', '分块序号非法：$index');
+    }
+    final attachment = getById(attachmentId);
+    if (attachment == null) {
+      throw HubAttachmentException('not_found', '附件不存在：$attachmentId');
+    }
+    final file = fileOf(attachment);
+    if (file == null) {
+      throw HubAttachmentException('not_found', '附件字节已丢失：$attachmentId');
+    }
+    final total = await file.length();
+    if (total == 0) {
+      if (index == 0) {
+        return const HubAttachmentChunk(index: 0, data: <int>[], last: true);
+      }
+      throw HubAttachmentException('bad_frame', '分块序号越界：$index');
+    }
+    final offset = index * chunkSize;
+    if (offset >= total) {
+      throw HubAttachmentException('bad_frame', '分块序号越界：$index');
+    }
+    final toRead = min(chunkSize, total - offset);
+    final handle = await file.open(mode: FileMode.read);
+    try {
+      await handle.setPosition(offset);
+      final data = await handle.read(toRead);
+      return HubAttachmentChunk(
+        index: index,
+        data: data,
+        last: offset + data.length >= total,
+      );
+    } finally {
+      await handle.close();
+    }
+  }
+
   /// 打开附件读取全文字节（小文件/测试用；大文件走 [readChunks]）。
   Future<Uint8List> readBytes(String attachmentId) async {
     final attachment = getById(attachmentId);

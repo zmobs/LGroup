@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -6,6 +6,7 @@ import 'package:lgroup_chat_core/lgroup_chat_core.dart';
 
 import '../attachment/hub_attachment_store.dart';
 import '../attachment/hub_blob_service.dart';
+import '../attachment/hub_blob_staging.dart';
 import '../chat/hub_chat_runtime.dart';
 import '../commands/command_dedupe.dart';
 import '../hub_paths.dart';
@@ -77,6 +78,10 @@ class HubDaemon {
     this.enableRelay = false,
     this.relayEndpoint,
     this.relayHeaders = const <String, dynamic>{},
+    this.enableBlobStaging = false,
+    this.blobStagingEndpoint,
+    this.blobStagingHeaders = const <String, dynamic>{},
+    this.blobStagingThresholdBytes = kHubBlobStagingDefaultThresholdBytes,
   }) : _clock = clock ?? DateTime.now;
 
   final HubPaths paths;
@@ -103,6 +108,14 @@ class HubDaemon {
   final bool enableRelay;
   final Uri? relayEndpoint;
   final Map<String, dynamic> relayHeaders;
+
+  /// 是否启用 R2 临时加密投递（方案 A；默认关闭，仅跨网大文件使用）。
+  final bool enableBlobStaging;
+  final Uri? blobStagingEndpoint;
+  final Map<String, dynamic> blobStagingHeaders;
+
+  /// 达到该字节数的附件才建议走 R2 临时投递；小文件仍走 LAN/relay 分块。
+  final int blobStagingThresholdBytes;
   final DateTime Function() _clock;
 
   SingleInstanceLock? _lock;
@@ -124,6 +137,9 @@ class HubDaemon {
   HubRelayConnector? _relayConnector;
   HubAttachmentStore? _attachmentStore;
   HubBlobTransferService? _blobService;
+  HubBlobStagingClient? _blobStagingClient;
+  final Map<String, Map<String, String>> _blobUploadMeta =
+      <String, Map<String, String>>{};
   StreamSubscription<HubLinkFrame>? _linkFrameSubscription;
   StreamSubscription<Map<String, dynamic>>? _linkEventSubscription;
   Timer? _taskSweepTimer;
@@ -167,6 +183,9 @@ class HubDaemon {
 
   /// 链路附件分块收发服务。
   HubBlobTransferService? get blobService => _blobService;
+
+  /// R2 临时加密投递客户端（未开启或未配置端点时为 null）。
+  HubBlobStagingClient? get blobStagingClient => _blobStagingClient;
 
   /// 面向客户端/手机的 Hub 入站 LAN 监听（未开启时为 null）。
   HubLanInboundServer? get lanInboundServer => _lanInboundServer;
@@ -275,6 +294,7 @@ class HubDaemon {
     HubRelayConnector? relayConnector;
     HubAttachmentStore? attachmentStore;
     HubBlobTransferService? blobService;
+    HubBlobStagingClient? blobStagingClient;
     StreamSubscription<HubLinkFrame>? linkFrames;
     StreamSubscription<Map<String, dynamic>>? linkEvents;
     Timer? sweepTimer;
@@ -457,6 +477,18 @@ class HubDaemon {
         send: (peerId, transport, frame) =>
             linkManager!.sendFrame(peerId, transport.name, frame),
       );
+      if (enableBlobStaging && blobStagingEndpoint != null) {
+        blobStagingClient = HubBlobStagingClient(
+          baseUri: blobStagingEndpoint!,
+          headers: blobStagingHeaders,
+          clock: _clock,
+        );
+        logger.info(
+          'HubBlobStaging',
+          '已启用 R2 临时加密投递：$blobStagingEndpoint '
+              '（阈值 $blobStagingThresholdBytes 字节）',
+        );
+      }
       linkFrames = linkManager.frames.listen((HubLinkFrame frame) {
         taskEngine?.handleIncomingFrame(frame.peerId, frame.frame);
         unawaited(blobService?.handleFrame(frame));
@@ -501,6 +533,7 @@ class HubDaemon {
       _identityKeys = identityKeys;
       _attachmentStore = attachmentStore;
       _blobService = blobService;
+      _blobStagingClient = blobStagingClient;
       _linkFrameSubscription = linkFrames;
       _startedAt = _clock();
       _done = Completer<void>();
@@ -612,6 +645,9 @@ class HubDaemon {
       _relayConnector = null;
       _attachmentStore = null;
       _blobService = null;
+      blobStagingClient?.dispose();
+      blobStagingClient = null;
+      _blobStagingClient = null;
       _linkFrameSubscription = null;
       _linkEventSubscription = null;
       _startedAt = null;
@@ -704,6 +740,7 @@ class HubDaemon {
     final lanConnector = _lanConnector;
     final lanInbound = _lanInboundServer;
     final relayConnector = _relayConnector;
+    final blobStagingClient = _blobStagingClient;
     final linkEventSub = _linkEventSubscription;
     final linkFrameSub = _linkFrameSubscription;
     final sweepTimer = _taskSweepTimer;
@@ -728,11 +765,13 @@ class HubDaemon {
     _relayConnector = null;
     _attachmentStore = null;
     _blobService = null;
+    _blobStagingClient = null;
     _linkFrameSubscription = null;
     _linkEventSubscription = null;
     _taskSweepTimer = null;
     _startedAt = null;
     sweepTimer?.cancel();
+    blobStagingClient?.dispose();
     try {
       await lanConnector?.stop();
     } on Object catch (error) {
@@ -844,7 +883,10 @@ class HubDaemon {
       'blobs': <String, dynamic>{
         'localCount': _attachmentStore?.localCount ?? 0,
         'localBytes': _attachmentStore?.localBytes ?? 0,
-        'stagingPending': 0,
+        'stagingEnabled': _blobStagingClient != null,
+        'stagingEndpoint': blobStagingEndpoint?.toString() ?? '',
+        'stagingThresholdBytes': blobStagingThresholdBytes,
+        'stagingPending': _blobStagingClient?.pendingOperations ?? 0,
       },
       'backup': <String, dynamic>{
         'enabled': false,
@@ -891,6 +933,13 @@ class HubDaemon {
         return _guardTask(() => _cmdAttachmentList(invoke.args));
       case 'attachment.get':
         return _guardTask(() => _cmdAttachmentGet(invoke.args));
+      case 'attachment.blob.put.begin':
+        return _guardTask(() => _cmdAttachmentBlobPutBegin(invoke.args));
+
+      case 'attachment.blob.get.begin':
+        return _guardTask(() => _cmdAttachmentBlobGetBegin(invoke.args));
+      case 'attachment.blob.get.ack':
+        return _guardTask(() => _cmdAttachmentBlobGetAck(invoke.args));
       case 'hub.devices.list':
         return _guardTask(() => _cmdDevicesList());
       case 'hub.device.upsert':
@@ -918,6 +967,18 @@ class HubDaemon {
         asyncHandler = () => _cmdTaskRedispatch(invoke.args);
       case 'attachment.put':
         asyncHandler = () => _cmdAttachmentPut(invoke.args);
+      case 'attachment.stage.download':
+        asyncHandler = () => _cmdAttachmentStageDownload(invoke.args);
+      case 'attachment.stage.upload':
+        asyncHandler = () => _cmdAttachmentStageUpload(invoke.args);
+      case 'attachment.blob.put.abort':
+        asyncHandler = () => _cmdAttachmentBlobPutAbort(invoke.args);
+      case 'attachment.blob.put.chunk':
+        asyncHandler = () => _cmdAttachmentBlobPutChunk(invoke.args);
+      case 'attachment.blob.put.end':
+        asyncHandler = () => _cmdAttachmentBlobPutEnd(invoke.args);
+      case 'attachment.blob.get.chunk':
+        asyncHandler = () => _cmdAttachmentBlobGetChunk(invoke.args);
     }
     if (asyncHandler != null) {
       return _runDeduped(invoke, asyncHandler);
@@ -1440,6 +1501,29 @@ class HubDaemon {
     return store;
   }
 
+  HubBlobStagingClient _requireBlobStagingClient() {
+    final client = _blobStagingClient;
+    if (client == null) {
+      throw const HubControlException(
+        'staging_disabled',
+        'R2 临时加密投递未启用（需 --blob-stage-url 配置端点）',
+        statusCode: 503,
+      );
+    }
+    return client;
+  }
+
+  HubControlException _stagingControlError(HubBlobStagingException error) {
+    final status = switch (error.code) {
+      'not_found' => 404,
+      'expired' => 410,
+      'consumed' => 410,
+      'invalid_args' || 'size_mismatch' || 'binding_mismatch' => 400,
+      _ => 502,
+    };
+    return HubControlException(error.code, error.message, statusCode: status);
+  }
+
   Future<Map<String, dynamic>> _cmdAttachmentPut(
     Map<String, dynamic> args,
   ) async {
@@ -1495,6 +1579,318 @@ class HubDaemon {
       'attachment': attachment.toJson(),
       'data': base64Encode(file.readAsBytesSync()),
     };
+  }
+
+  // ---- R2 临时加密投递（方案 A，可选配置；LAN/relay 分块不受影响） ----
+
+  /// Hub 侧把本地附件加密暂存到 R2，返回 ticket（给接收端）与端侧密钥。
+  Future<Map<String, dynamic>> _cmdAttachmentStageDownload(
+    Map<String, dynamic> args,
+  ) async {
+    final store = _requireAttachmentStore();
+    final client = _requireBlobStagingClient();
+    final attachmentId = _str(args, 'attachmentId').isEmpty
+        ? _str(args, 'id')
+        : _str(args, 'attachmentId');
+    if (attachmentId.isEmpty) {
+      throw const HubControlException('invalid_args', '缺少 attachmentId');
+    }
+    var hubId = _str(args, 'hubId');
+    if (hubId.isEmpty) {
+      hubId = _identity?.hubId ?? '';
+    }
+    if (hubId.isEmpty) {
+      throw const HubControlException('invalid_args', '缺少 hubId');
+    }
+    List<int>? key;
+    final rawKey = _str(args, 'key');
+    if (rawKey.isNotEmpty) {
+      try {
+        key = base64Decode(rawKey);
+      } on FormatException {
+        throw const HubControlException('invalid_args', 'key 不是合法 base64');
+      }
+      if (key.length != HubBlobStagingCrypto.keyBytes) {
+        throw const HubControlException(
+          'invalid_args',
+          'key 必须是 ${HubBlobStagingCrypto.keyBytes} 字节',
+        );
+      }
+    }
+    final ttlRaw = args['ttlSeconds'];
+    final ttlSeconds = ttlRaw is num && ttlRaw > 0 ? ttlRaw.toInt() : null;
+    try {
+      final offer = await client.stageAttachmentDownloadFromStore(
+        store: store,
+        attachmentId: attachmentId,
+        hubId: hubId,
+        key: key,
+        ttlSeconds: ttlSeconds,
+      );
+      return <String, dynamic>{
+        'ticket': offer.ticket.toJson(),
+        'key': offer.keyBase64,
+        'attachmentId': offer.attachmentId,
+        'sha256': offer.sha256,
+        'size': offer.size,
+        'cipherSize': offer.cipherSize,
+      };
+    } on HubBlobStagingException catch (error) {
+      throw _stagingControlError(error);
+    }
+  }
+
+  /// Hub 侧取回对端上传到 `put` ticket 的密文，解密校验后写入本地附件仓。
+  Future<Map<String, dynamic>> _cmdAttachmentStageUpload(
+    Map<String, dynamic> args,
+  ) async {
+    final store = _requireAttachmentStore();
+    final client = _requireBlobStagingClient();
+    final rawKey = _str(args, 'key');
+    if (rawKey.isEmpty) {
+      throw const HubControlException('invalid_args', '缺少 key（base64）');
+    }
+    final List<int> key;
+    try {
+      key = base64Decode(rawKey);
+    } on FormatException {
+      throw const HubControlException('invalid_args', 'key 不是合法 base64');
+    }
+    if (key.length != HubBlobStagingCrypto.keyBytes) {
+      throw const HubControlException(
+        'invalid_args',
+        'key 必须是 ${HubBlobStagingCrypto.keyBytes} 字节',
+      );
+    }
+    final rawTicket = args['ticket'];
+    Map<String, dynamic> ticketMap;
+    if (rawTicket is Map) {
+      ticketMap = Map<String, dynamic>.from(rawTicket);
+    } else if (rawTicket is String && rawTicket.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawTicket);
+        if (decoded is! Map) {
+          throw const FormatException('not map');
+        }
+        ticketMap = Map<String, dynamic>.from(decoded);
+      } on Object {
+        throw const HubControlException('invalid_args', 'ticket 不是合法 JSON 对象');
+      }
+    } else {
+      throw const HubControlException('invalid_args', '缺少 ticket 对象');
+    }
+    final HubBlobStagingTicket ticket;
+    try {
+      ticket = HubBlobStagingTicket.fromJson(ticketMap);
+    } on HubBlobStagingException catch (error) {
+      throw _stagingControlError(error);
+    }
+    try {
+      final attachment = await client.fetchStagedUploadToStore(
+        store: store,
+        ticket: ticket,
+        key: key,
+        mime: _str(args, 'mime'),
+        name: _str(args, 'name'),
+        source: _str(args, 'source', fallback: 'staging:r2'),
+      );
+      return <String, dynamic>{'attachment': attachment.toJson()};
+    } on HubBlobStagingException catch (error) {
+      throw _stagingControlError(error);
+    }
+  }
+
+  // ---- 附件分块控制命令（桌面客户端经回环端点分块上传/下载） ----
+
+  Map<String, dynamic> _cmdAttachmentBlobPutBegin(Map<String, dynamic> args) {
+    final store = _requireAttachmentStore();
+    final rawBlobId = _str(args, 'blobId');
+    final rawSize = args['size'];
+    if (rawBlobId.isEmpty || rawSize is! int) {
+      throw const HubControlException(
+        'invalid_args',
+        'blob_put_begin 需要 blobId 与 size',
+      );
+    }
+    final chunkSize = args['chunkSize'] is num
+        ? (args['chunkSize'] as num).toInt()
+        : kHubBlobChunkSize;
+    store.beginUpload(sha256: rawBlobId, size: rawSize, chunkSize: chunkSize);
+    final blobId = rawBlobId.trim().toLowerCase();
+    _blobUploadMeta[blobId] = <String, String>{
+      'name': _str(args, 'name'),
+      'mime': _str(args, 'mime'),
+      'source': _str(args, 'source'),
+    };
+    return <String, dynamic>{
+      'blobId': blobId,
+      'size': rawSize,
+      'chunkSize': chunkSize,
+      'index': 0,
+    };
+  }
+
+  Future<Map<String, dynamic>> _cmdAttachmentBlobPutChunk(
+    Map<String, dynamic> args,
+  ) async {
+    final store = _requireAttachmentStore();
+    final blobId = _str(args, 'blobId').toLowerCase();
+    final index = args['index'] is num ? (args['index'] as num).toInt() : -1;
+    final rawData = _str(args, 'data');
+    if (blobId.isEmpty || index < 0 || rawData.isEmpty) {
+      throw const HubControlException(
+        'invalid_args',
+        'blob_put_chunk 需要 blobId、index 与 data',
+      );
+    }
+    final List<int> bytes;
+    try {
+      bytes = base64Decode(rawData);
+    } on FormatException {
+      throw const HubControlException('invalid_args', 'data 不是合法 base64');
+    }
+    try {
+      await store.putChunk(sha256: blobId, index: index, data: bytes);
+    } on HubAttachmentException {
+      await _abortControlUpload(store, blobId);
+      rethrow;
+    }
+    return <String, dynamic>{
+      'blobId': blobId,
+      'index': index,
+      'received': bytes.length,
+    };
+  }
+
+  Future<Map<String, dynamic>> _cmdAttachmentBlobPutEnd(
+    Map<String, dynamic> args,
+  ) async {
+    final store = _requireAttachmentStore();
+    final blobId = _str(args, 'blobId').toLowerCase();
+    if (blobId.isEmpty) {
+      throw const HubControlException('invalid_args', '缺少 blobId');
+    }
+    final meta = _blobUploadMeta[blobId] ?? const <String, String>{};
+    try {
+      final attachment = await store.finishUpload(
+        sha256: blobId,
+        mime: _str(args, 'mime').isEmpty
+            ? (meta['mime'] ?? '')
+            : _str(args, 'mime'),
+        name: _str(args, 'name').isEmpty
+            ? (meta['name'] ?? '')
+            : _str(args, 'name'),
+        source: _str(args, 'source').isEmpty
+            ? (meta['source'] ?? '')
+            : _str(args, 'source'),
+      );
+      _blobUploadMeta.remove(blobId);
+      return <String, dynamic>{'attachment': attachment.toJson()};
+    } on HubAttachmentException {
+      _blobUploadMeta.remove(blobId);
+      rethrow;
+    }
+  }
+
+  Future<Map<String, dynamic>> _cmdAttachmentBlobPutAbort(
+    Map<String, dynamic> args,
+  ) async {
+    final store = _requireAttachmentStore();
+    final blobId = _str(args, 'blobId').toLowerCase();
+    if (blobId.isEmpty) {
+      throw const HubControlException('invalid_args', '缺少 blobId');
+    }
+    _blobUploadMeta.remove(blobId);
+    await store.abortUpload(blobId);
+    return <String, dynamic>{'blobId': blobId, 'aborted': true};
+  }
+
+  Map<String, dynamic> _cmdAttachmentBlobGetBegin(Map<String, dynamic> args) {
+    final store = _requireAttachmentStore();
+    final rawId = _str(args, 'attachmentId').isEmpty
+        ? _str(args, 'id')
+        : _str(args, 'attachmentId');
+    if (rawId.isEmpty) {
+      throw const HubControlException('invalid_args', '缺少 attachmentId');
+    }
+    final attachment = store.getById(rawId);
+    if (attachment == null) {
+      throw HubControlException('not_found', '附件不存在：$rawId', statusCode: 404);
+    }
+    if (store.fileOf(attachment) == null) {
+      throw HubControlException('not_found', '附件字节已丢失：$rawId', statusCode: 404);
+    }
+    final chunkSize = args['chunkSize'] is num
+        ? (args['chunkSize'] as num).toInt()
+        : kHubBlobChunkSize;
+    if (chunkSize <= 0 || chunkSize > kHubBlobMaxChunkBytes) {
+      throw const HubControlException('invalid_args', '分块大小超出范围');
+    }
+    final chunks = attachment.size <= 0
+        ? 1
+        : (attachment.size + chunkSize - 1) ~/ chunkSize;
+    return <String, dynamic>{
+      'attachment': attachment.toJson(),
+      'blobId': attachment.sha256,
+      'size': attachment.size,
+      'chunkSize': chunkSize,
+      'chunks': chunks,
+      'name': attachment.name,
+      'mime': attachment.mime,
+    };
+  }
+
+  Future<Map<String, dynamic>> _cmdAttachmentBlobGetChunk(
+    Map<String, dynamic> args,
+  ) async {
+    final store = _requireAttachmentStore();
+    final rawId = _str(args, 'attachmentId').isEmpty
+        ? _str(args, 'id')
+        : _str(args, 'attachmentId');
+    if (rawId.isEmpty) {
+      throw const HubControlException('invalid_args', '缺少 attachmentId');
+    }
+    final index = args['index'] is num ? (args['index'] as num).toInt() : -1;
+    if (index < 0) {
+      throw const HubControlException('invalid_args', '缺少 index');
+    }
+    final chunkSize = args['chunkSize'] is num
+        ? (args['chunkSize'] as num).toInt()
+        : kHubBlobChunkSize;
+    final chunk = await store.readChunk(rawId, index, chunkSize: chunkSize);
+    return <String, dynamic>{
+      'attachmentId': rawId,
+      'index': chunk.index,
+      'last': chunk.last,
+      'data': base64Encode(chunk.data),
+    };
+  }
+
+  Map<String, dynamic> _cmdAttachmentBlobGetAck(Map<String, dynamic> args) {
+    final store = _requireAttachmentStore();
+    final rawId = _str(args, 'attachmentId').isEmpty
+        ? _str(args, 'id')
+        : _str(args, 'attachmentId');
+    if (rawId.isEmpty) {
+      throw const HubControlException('invalid_args', '缺少 attachmentId');
+    }
+    return <String, dynamic>{
+      'attachmentId': rawId,
+      'exists': store.getById(rawId) != null,
+      'ok': true,
+    };
+  }
+
+  Future<void> _abortControlUpload(
+    HubAttachmentStore store,
+    String blobId,
+  ) async {
+    _blobUploadMeta.remove(blobId);
+    try {
+      await store.abortUpload(blobId);
+    } on HubAttachmentException {
+      // 摘要非法时无需清理。
+    }
   }
 
   static String _str(

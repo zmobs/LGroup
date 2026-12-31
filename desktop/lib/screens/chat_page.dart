@@ -3801,6 +3801,12 @@ class _ChatPageState extends State<ChatPage> {
                     imageHeaders: imageHeaders,
                     onOpenImage: (file) =>
                         unawaited(_openChatImage(service, file)),
+                    onPrepareImage: (file) => _downloadChatMediaToTemp(
+                      service,
+                      file,
+                      'image',
+                      _chatImageFileName(file),
+                    ),
                     onPrepareAudio: (file) => _prepareChatAudio(service, file),
                     onOpenVideo: (file) =>
                         unawaited(_openChatVideo(service, file)),
@@ -5320,6 +5326,7 @@ class _MessageBubble extends StatefulWidget {
     required this.onOpenVideo,
     required this.onDownload,
     required this.onRecall,
+    this.onPrepareImage,
     this.onRetry,
     this.isRecalling = false,
     this.readCount = 0,
@@ -5344,6 +5351,9 @@ class _MessageBubble extends StatefulWidget {
 
   /// 点开图片时用内置查看器看大图。
   final ValueChanged<ChatFile> onOpenImage;
+
+  /// 非 HTTP 附件（如 `hub://attachment/<id>`）先经控制器下载到本地临时文件再展示。
+  final Future<String> Function(ChatFile file)? onPrepareImage;
 
   /// 音频播放前把文件下载到本地临时目录，返回可播放路径。
   final Future<String> Function(ChatFile file) onPrepareAudio;
@@ -5396,10 +5406,12 @@ class _MessageBubbleState extends State<_MessageBubble> {
   /// 文件消息按媒体类型分流：图片看大图、音频内嵌播放、视频交给系统播放器。
   Widget _buildFileContent(ChatFile file) {
     if (_isChatImageFile(file)) {
+      final imageUrl = _chatFileUrl(widget.imageBaseUrl, file);
       return _ChatImageContent(
         file: file,
-        imageUrl: _chatFileUrl(widget.imageBaseUrl, file),
+        imageUrl: imageUrl,
         headers: widget.imageHeaders,
+        loadLocalImage: imageUrl.isEmpty ? widget.onPrepareImage : null,
         onOpen: widget.onOpenImage,
         onDownload: widget.onDownload,
       );
@@ -5775,6 +5787,10 @@ String _chatFileUrl(String baseUrl, ChatFile file) {
   if (raw.startsWith('http://') || raw.startsWith('https://')) {
     return raw;
   }
+  // `hub://attachment/<id>` 等自定义协议不能拼成 HTTP 地址，交给控制器下载后本地展示。
+  if (raw.contains('://')) {
+    return '';
+  }
   final base = baseUrl.trim().replaceFirst(RegExp(r'/+$'), '');
   if (base.isEmpty) {
     return raw;
@@ -5912,24 +5928,97 @@ String _chatVideoFileName(ChatFile file) {
 }
 
 /// 图片消息：先展示带终端凭据的缩略图，点一下打开内置大图查看器。
-class _ChatImageContent extends StatelessWidget {
+/// 对 `hub://attachment/<id>` 这类非 HTTP 附件，经控制器下载到本地临时文件后
+/// 用 `Image.file` 展示。
+class _ChatImageContent extends StatefulWidget {
   const _ChatImageContent({
     required this.file,
     required this.imageUrl,
     required this.headers,
     required this.onOpen,
     required this.onDownload,
+    this.loadLocalImage,
   });
 
   final ChatFile file;
   final String imageUrl;
   final Map<String, String> headers;
+  final Future<String> Function(ChatFile file)? loadLocalImage;
   final ValueChanged<ChatFile> onOpen;
   final ValueChanged<ChatFile> onDownload;
 
   @override
+  State<_ChatImageContent> createState() => _ChatImageContentState();
+}
+
+class _ChatImageContentState extends State<_ChatImageContent> {
+  String? _localPath;
+  bool _loadingLocal = false;
+  bool _localFailed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _startLoadLocal();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ChatImageContent oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.imageUrl != widget.imageUrl ||
+        oldWidget.loadLocalImage != widget.loadLocalImage) {
+      _localPath = null;
+      _loadingLocal = false;
+      _localFailed = false;
+      _startLoadLocal();
+    }
+  }
+
+  void _startLoadLocal() {
+    final loader = widget.loadLocalImage;
+    if (widget.imageUrl.isNotEmpty || loader == null) {
+      return;
+    }
+    _loadingLocal = true;
+    unawaited(_loadLocal(loader));
+  }
+
+  Future<void> _loadLocal(Future<String> Function(ChatFile file) loader) async {
+    try {
+      final path = await loader(widget.file);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _localPath = path;
+        _loadingLocal = false;
+        _localFailed = false;
+      });
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Chat',
+        '加载聊天图片失败：${widget.file.name}',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _loadingLocal = false;
+        _localFailed = true;
+      });
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final file = widget.file;
+    final canOpen =
+        widget.imageUrl.isNotEmpty ||
+        _localPath != null ||
+        widget.loadLocalImage != null;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -5937,7 +6026,7 @@ class _ChatImageContent extends StatelessWidget {
         Tooltip(
           message: '点击查看大图',
           child: InkWell(
-            onTap: imageUrl.isEmpty ? null : () => onOpen(file),
+            onTap: canOpen ? () => widget.onOpen(file) : null,
             borderRadius: BorderRadius.circular(AppRadii.md),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(AppRadii.md),
@@ -5948,30 +6037,7 @@ class _ChatImageContent extends StatelessWidget {
                   maxWidth: 280,
                   maxHeight: 280,
                 ),
-                child: imageUrl.isEmpty
-                    ? _placeholder(context)
-                    : Image.network(
-                        imageUrl,
-                        headers: headers,
-                        fit: BoxFit.cover,
-                        cacheWidth: 560,
-                        loadingBuilder: (context, child, progress) {
-                          if (progress == null) {
-                            return child;
-                          }
-                          return Container(
-                            width: 160,
-                            height: 120,
-                            alignment: Alignment.center,
-                            child: const AppLoadingIndicator(
-                              size: AppLoadingSize.md,
-                              strokeWidth: 2,
-                            ),
-                          );
-                        },
-                        errorBuilder: (context, error, stackTrace) =>
-                            _placeholder(context, failed: true),
-                      ),
+                child: _buildPreview(context),
               ),
             ),
           ),
@@ -5993,12 +6059,54 @@ class _ChatImageContent extends StatelessWidget {
             IconButton(
               tooltip: '下载',
               visualDensity: VisualDensity.compact,
-              onPressed: () => onDownload(file),
+              onPressed: () => widget.onDownload(file),
               icon: const Icon(Icons.download_rounded, size: 18),
             ),
           ],
         ),
       ],
+    );
+  }
+
+  Widget _buildPreview(BuildContext context) {
+    if (widget.imageUrl.isNotEmpty) {
+      return Image.network(
+        widget.imageUrl,
+        headers: widget.headers,
+        fit: BoxFit.cover,
+        cacheWidth: 560,
+        loadingBuilder: (context, child, progress) {
+          if (progress == null) {
+            return child;
+          }
+          return _loadingBox();
+        },
+        errorBuilder: (context, error, stackTrace) =>
+            _placeholder(context, failed: true),
+      );
+    }
+    final localPath = _localPath;
+    if (localPath != null && localPath.isNotEmpty) {
+      return Image.file(
+        File(localPath),
+        fit: BoxFit.cover,
+        cacheWidth: 560,
+        errorBuilder: (context, error, stackTrace) =>
+            _placeholder(context, failed: true),
+      );
+    }
+    if (_loadingLocal) {
+      return _loadingBox();
+    }
+    return _placeholder(context, failed: _localFailed);
+  }
+
+  Widget _loadingBox() {
+    return Container(
+      width: 160,
+      height: 120,
+      alignment: Alignment.center,
+      child: const AppLoadingIndicator(size: AppLoadingSize.md, strokeWidth: 2),
     );
   }
 

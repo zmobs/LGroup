@@ -41,3 +41,18 @@
    - `lg-agent-worker/agent/deploy/windows/install.ps1`
    - 相关 worker 源码：`agent/lib/src/cli.dart` / `runtime.dart` / `lan_direct_host.dart`。
 5. **后续可选项**：同网二维码离线配对（把 Hub ID + Hub 公钥 + 端点打包成配对串/二维码），以及云端账号配对码会合后自动写入两端 pin。
+
+## 3. Worker 侧已落地（2026-12-31）
+
+> 详细契约见 `lg-agent-worker/doc/primary-hub-link.md`；以下仅记录与桌面/安装脚本对接的入口。
+
+- **pin 写入 CLI**：
+  ```
+  dobuilder-agent hub pair --hub-id <hubId> --hub-key <base64 Ed25519 公钥> \
+    [--hub-key-id <keyId>] [--json] [--config-dir DIR] [--instance 名称]
+  dobuilder-agent hub status [--json] [--config-dir DIR] [--instance 名称]
+  ```
+  写入 `<实例目录>/hub/pin.json`（校验 hubId/hubKey 格式；Unix 0600、Windows 仅当前用户 ACL），安装脚本可在 `pair` 之后调用以 pin Hub 公钥；环境变量 `DOBUILDER_HUB_ID` / `DOBUILDER_HUB_KEY` 仍可覆盖。
+- **控制面状态**：`status` 在配置 Hub pin 时带 `hub` 区块；新增控制命令 `hub.status`（`dobuilder-agent ctl hub.status`）返回同一 `HubLinkHost.status()` 快照（`serving/port/path/online/hubId/deviceId/publicKey/keyId/sessionId/lastSeenAt/lastError/pendingConfirms/beacon?`）。未配置 pin 时返回明确错误。
+- **写确认**：分身执行层对写/敏感能力（复用能力层 write/risk/ApprovalPolicy 声明，且仍先过机器人白名单、本机能力表与 canonical `remote` 暴露面）发送 `bot_confirm_request`，等待 Hub 回 `bot_confirm_result`：批准后继续；拒绝/超时/链路不可用均失败且不执行；等待期间收到 `bot_task_cancel` 按拒绝收敛。
+- **CLI/脚本仍待接**：安装脚本（`agent/deploy/*/install.*`）若需自动完成配对，可由安装编排在拿到 `hub.status.hubKey` 后调用 `dobuilder-agent hub pair`；一次性配对码会合端点仍由云端/Hub 后续提供。
