@@ -103,6 +103,18 @@ export type PluginHostActionId =
   | "browser.cef.install"
   | "browser.network"
   | "browser.screenshot"
+  | "browser.session.open"
+  | "browser.session.close"
+  | "browser.session.list"
+  | "browser.page.goto"
+  | "browser.page.evaluate"
+  | "browser.page.wait_for"
+  | "browser.page.click"
+  | "browser.page.fill"
+  | "browser.page.content"
+  | "browser.page.screenshot"
+  | "browser.page.cookies"
+  | "browser.page.network"
   | "media.ffmpeg.status"
   | "media.ffmpeg.install"
   | "media.probe"
@@ -412,6 +424,71 @@ export interface PluginHostActionParams {
   "browser.screenshot": {
     selector?: string;
     rect?: Record<string, unknown>;
+  };
+  "browser.session.open": {
+    url: string;
+    viewportWidth?: number;
+    viewportHeight?: number;
+    userAgent?: string;
+    cookies?: Record<string, unknown>[];
+    ephemeral?: boolean;
+  };
+  "browser.session.close": {
+    sessionId: string;
+  };
+  "browser.session.list": Record<string, unknown>;
+  "browser.page.goto": {
+    sessionId: string;
+    url: string;
+    waitUntil?: string;
+    timeoutMs?: number;
+  };
+  "browser.page.evaluate": {
+    sessionId: string;
+    script: string;
+  };
+  "browser.page.wait_for": {
+    sessionId: string;
+    selector?: string;
+    function?: string;
+    timeoutMs?: number;
+  };
+  "browser.page.click": {
+    sessionId: string;
+    selector?: string;
+    text?: string;
+    waitFor?: string;
+    timeoutMs?: number;
+  };
+  "browser.page.fill": {
+    sessionId: string;
+    selector: string;
+    value?: string;
+  };
+  "browser.page.content": {
+    sessionId: string;
+    selector?: string;
+    textOnly?: boolean;
+  };
+  "browser.page.screenshot": {
+    sessionId: string;
+    selector?: string;
+    rect?: Record<string, unknown>;
+  };
+  "browser.page.cookies": {
+    sessionId: string;
+    op?: string;
+    url?: string;
+    name?: string;
+    value?: string;
+    domain?: string;
+    path?: string;
+  };
+  "browser.page.network": {
+    sessionId: string;
+    op?: string;
+    urlContains?: string;
+    method?: string;
   };
   "media.ffmpeg.status": Record<string, unknown>;
   "media.ffmpeg.install": Record<string, unknown>;

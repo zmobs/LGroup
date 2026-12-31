@@ -2277,6 +2277,585 @@
       "apiVersion": 1
     },
     {
+      "id": "browser.session.open",
+      "group": "browser",
+      "summary": "打开一个无头（CEF windowless）浏览器自动化会话并返回 sessionId；会话按调用插件隔离，默认使用临时资料目录，空闲超时自动回收。",
+      "params": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "要打开的 http/https 地址"
+          },
+          "viewportWidth": {
+            "type": "integer",
+            "description": "视口宽度（CSS 像素，320-4096，默认 1280）"
+          },
+          "viewportHeight": {
+            "type": "integer",
+            "description": "视口高度（CSS 像素，240-4096，默认 720）"
+          },
+          "userAgent": {
+            "type": "string",
+            "description": "会话初始 User-Agent；省略时使用默认值"
+          },
+          "cookies": {
+            "type": "array",
+            "description": "首次加载前写入的 Cookie 数组：{name, value, domain?, path?}",
+            "items": {
+              "type": "object",
+              "description": "Cookie 对象"
+            }
+          },
+          "ephemeral": {
+            "type": "boolean",
+            "description": "是否使用结束后删除的临时资料目录（默认 true）"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.sessionId": "新会话句柄，后续 browser.page.* 动作都带上它",
+        "state.url": "规范化后的地址",
+        "state.engine": "渲染引擎（CEF）",
+        "state.headless": "恒为 true",
+        "state.ephemeral": "是否临时资料目录",
+        "state.viewportWidth": "有效视口宽度",
+        "state.viewportHeight": "有效视口高度"
+      },
+      "permissions": [
+        "component.browser"
+      ],
+      "access": {
+        "publishers": [
+          "com.dobuilder"
+        ],
+        "minTrust": "market",
+        "exposures": [
+          "ui",
+          "script"
+        ]
+      },
+      "timeoutSeconds": 30,
+      "apiVersion": 1
+    },
+    {
+      "id": "browser.session.close",
+      "group": "browser",
+      "summary": "关闭指定的无头浏览器自动化会话并清理临时资料目录。",
+      "params": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "description": "会话句柄"
+          }
+        },
+        "required": [
+          "sessionId"
+        ],
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.closed": "是否已关闭"
+      },
+      "permissions": [
+        "component.browser"
+      ],
+      "access": {
+        "publishers": [
+          "com.dobuilder"
+        ],
+        "minTrust": "market",
+        "exposures": [
+          "ui",
+          "script"
+        ]
+      },
+      "apiVersion": 1
+    },
+    {
+      "id": "browser.session.list",
+      "group": "browser",
+      "summary": "列出当前插件仍打开的无头浏览器自动化会话。",
+      "params": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.count": "会话数量",
+        "state.sessions": "会话列表：sessionId / ephemeral / viewportWidth / viewportHeight"
+      },
+      "permissions": [
+        "component.browser"
+      ],
+      "access": {
+        "publishers": [
+          "com.dobuilder"
+        ],
+        "minTrust": "market",
+        "exposures": [
+          "ui",
+          "script"
+        ]
+      },
+      "apiVersion": 1
+    },
+    {
+      "id": "browser.page.goto",
+      "group": "browser",
+      "summary": "让无头会话跳转到 http/https 地址，并按 waitUntil 等待页面就绪（load 默认 / domcontentloaded / networkidle / none）。",
+      "params": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "description": "会话句柄"
+          },
+          "url": {
+            "type": "string",
+            "description": "目标 http/https 地址"
+          },
+          "waitUntil": {
+            "type": "string",
+            "description": "等待条件：load（默认）/ domcontentloaded / networkidle / none"
+          },
+          "timeoutMs": {
+            "type": "integer",
+            "description": "等待超时（毫秒，1000-60000，默认 15000）"
+          }
+        },
+        "required": [
+          "sessionId",
+          "url"
+        ],
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.url": "跳转后的当前地址",
+        "state.title": "页面标题",
+        "state.waitUntil": "实际使用的等待条件"
+      },
+      "permissions": [
+        "component.browser"
+      ],
+      "access": {
+        "publishers": [
+          "com.dobuilder"
+        ],
+        "minTrust": "market",
+        "exposures": [
+          "ui",
+          "script"
+        ]
+      },
+      "timeoutSeconds": 70,
+      "apiVersion": 1
+    },
+    {
+      "id": "browser.page.evaluate",
+      "group": "browser",
+      "summary": "在无头会话的当前页面中执行 JavaScript 并返回结果。",
+      "params": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "description": "会话句柄"
+          },
+          "script": {
+            "type": "string",
+            "description": "要执行的 JavaScript 代码"
+          }
+        },
+        "required": [
+          "sessionId",
+          "script"
+        ],
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.result": "执行结果；对象/数组会序列化为 JSON 字符串",
+        "state.type": "结果类型名"
+      },
+      "permissions": [
+        "component.browser"
+      ],
+      "access": {
+        "publishers": [
+          "com.dobuilder"
+        ],
+        "minTrust": "market",
+        "exposures": [
+          "ui",
+          "script"
+        ]
+      },
+      "timeoutSeconds": 30,
+      "apiVersion": 1
+    },
+    {
+      "id": "browser.page.wait_for",
+      "group": "browser",
+      "summary": "轮询等待 CSS 选择器出现，或等待 JavaScript 表达式返回真值。",
+      "params": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "description": "会话句柄"
+          },
+          "selector": {
+            "type": "string",
+            "description": "要等待出现的 CSS 选择器"
+          },
+          "function": {
+            "type": "string",
+            "description": "返回真值即满足的 JavaScript 表达式"
+          },
+          "timeoutMs": {
+            "type": "integer",
+            "description": "等待超时（毫秒，1000-60000，默认 15000）"
+          }
+        },
+        "required": [
+          "sessionId"
+        ],
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.matched": "恒为 true（超时返回失败）",
+        "state.selector": "按选择器等待时回显",
+        "state.function": "按表达式等待时回显"
+      },
+      "permissions": [
+        "component.browser"
+      ],
+      "access": {
+        "publishers": [
+          "com.dobuilder"
+        ],
+        "minTrust": "market",
+        "exposures": [
+          "ui",
+          "script"
+        ]
+      },
+      "timeoutSeconds": 70,
+      "apiVersion": 1
+    },
+    {
+      "id": "browser.page.click",
+      "group": "browser",
+      "summary": "点击页面元素：按 CSS 选择器查找，或按可见文本查找按钮/链接；可传 waitFor 在点击后等待某个选择器出现。",
+      "params": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "description": "会话句柄"
+          },
+          "selector": {
+            "type": "string",
+            "description": "CSS 选择器"
+          },
+          "text": {
+            "type": "string",
+            "description": "按可见文本/aria-label 查找可点击元素"
+          },
+          "waitFor": {
+            "type": "string",
+            "description": "点击后等待出现的 CSS 选择器"
+          },
+          "timeoutMs": {
+            "type": "integer",
+            "description": "waitFor 超时（毫秒，1000-60000，默认 15000）"
+          }
+        },
+        "required": [
+          "sessionId"
+        ],
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.clicked": "恒为 true（未找到返回失败）",
+        "state.selector": "按选择器点击时回显",
+        "state.text": "按文本点击时回显"
+      },
+      "permissions": [
+        "component.browser"
+      ],
+      "access": {
+        "publishers": [
+          "com.dobuilder"
+        ],
+        "minTrust": "market",
+        "exposures": [
+          "ui",
+          "script"
+        ]
+      },
+      "timeoutSeconds": 70,
+      "apiVersion": 1
+    },
+    {
+      "id": "browser.page.fill",
+      "group": "browser",
+      "summary": "向输入框/文本域/contenteditable 元素填写值并触发 input/change 事件。",
+      "params": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "description": "会话句柄"
+          },
+          "selector": {
+            "type": "string",
+            "description": "CSS 选择器"
+          },
+          "value": {
+            "type": "string",
+            "description": "要填写的值"
+          }
+        },
+        "required": [
+          "sessionId",
+          "selector"
+        ],
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.filled": "恒为 true（未找到返回失败）",
+        "state.selector": "回显选择器"
+      },
+      "permissions": [
+        "component.browser"
+      ],
+      "access": {
+        "publishers": [
+          "com.dobuilder"
+        ],
+        "minTrust": "market",
+        "exposures": [
+          "ui",
+          "script"
+        ]
+      },
+      "apiVersion": 1
+    },
+    {
+      "id": "browser.page.content",
+      "group": "browser",
+      "summary": "读取页面或指定元素的 HTML 或文本内容。",
+      "params": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "description": "会话句柄"
+          },
+          "selector": {
+            "type": "string",
+            "description": "CSS 选择器；省略时读取整页"
+          },
+          "textOnly": {
+            "type": "boolean",
+            "description": "是否只取文本（默认 false 取 HTML）"
+          }
+        },
+        "required": [
+          "sessionId"
+        ],
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.found": "指定选择器是否命中（整页时恒为 true）",
+        "state.content": "HTML 或文本内容",
+        "state.selector": "回显选择器",
+        "state.textOnly": "回显 textOnly"
+      },
+      "permissions": [
+        "component.browser"
+      ],
+      "access": {
+        "publishers": [
+          "com.dobuilder"
+        ],
+        "minTrust": "market",
+        "exposures": [
+          "ui",
+          "script"
+        ]
+      },
+      "apiVersion": 1
+    },
+    {
+      "id": "browser.page.screenshot",
+      "group": "browser",
+      "summary": "对无头会话页面截图：可传 CSS 选择器截取元素、rect 截取区域，省略时截取整个视口；返回 base64 PNG。",
+      "params": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "description": "会话句柄"
+          },
+          "selector": {
+            "type": "string",
+            "description": "CSS 选择器；省略时按 rect 或视口截图"
+          },
+          "rect": {
+            "type": "object",
+            "description": "视口坐标矩形：{x, y, width, height}（CSS 像素）"
+          }
+        },
+        "required": [
+          "sessionId"
+        ],
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.imageBase64": "PNG 图片的 base64 数据",
+        "state.mimeType": "图片 MIME 类型",
+        "state.selector": "按选择器截图时回显",
+        "state.rect": "按矩形截图时回显"
+      },
+      "permissions": [
+        "component.browser"
+      ],
+      "access": {
+        "publishers": [
+          "com.dobuilder"
+        ],
+        "minTrust": "market",
+        "exposures": [
+          "ui",
+          "script"
+        ]
+      },
+      "timeoutSeconds": 30,
+      "apiVersion": 1
+    },
+    {
+      "id": "browser.page.cookies",
+      "group": "browser",
+      "summary": "读取、设置、删除或清空无头会话在指定地址下的 Cookie。",
+      "params": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "description": "会话句柄"
+          },
+          "op": {
+            "type": "string",
+            "description": "操作：list（默认）/ set / delete / clear"
+          },
+          "url": {
+            "type": "string",
+            "description": "目标 http/https 地址；省略时用当前页面地址"
+          },
+          "name": {
+            "type": "string",
+            "description": "Cookie 名（set/delete 必填）"
+          },
+          "value": {
+            "type": "string",
+            "description": "Cookie 值（set 必填）"
+          },
+          "domain": {
+            "type": "string",
+            "description": "Cookie 域；省略时由地址推导"
+          },
+          "path": {
+            "type": "string",
+            "description": "Cookie 路径；默认 /"
+          }
+        },
+        "required": [
+          "sessionId"
+        ],
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.url": "实际操作的地址",
+        "state.count": "list 时的 Cookie 数量",
+        "state.cookies": "list 时的 Cookie 列表",
+        "state.changed": "set 是否成功",
+        "state.deleted": "delete 是否成功",
+        "state.cleared": "clear 是否成功"
+      },
+      "permissions": [
+        "component.browser"
+      ],
+      "access": {
+        "publishers": [
+          "com.dobuilder"
+        ],
+        "minTrust": "market",
+        "exposures": [
+          "ui",
+          "script"
+        ]
+      },
+      "apiVersion": 1
+    },
+    {
+      "id": "browser.page.network",
+      "group": "browser",
+      "summary": "读取或清空无头会话捕获到的网络请求记录（可按 URL 子串与方法过滤）。",
+      "params": {
+        "type": "object",
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "description": "会话句柄"
+          },
+          "op": {
+            "type": "string",
+            "description": "操作：list（默认）/ clear"
+          },
+          "urlContains": {
+            "type": "string",
+            "description": "list 时按 URL 子串过滤（不区分大小写）"
+          },
+          "method": {
+            "type": "string",
+            "description": "list 时按请求方法过滤（如 GET / POST）"
+          }
+        },
+        "required": [
+          "sessionId"
+        ],
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.supported": "当前平台是否支持请求捕获",
+        "state.count": "list 时过滤后的记录条数",
+        "state.totalCount": "list 时的记录总条数",
+        "state.entries": "list 时的请求记录列表",
+        "state.cleared": "clear 时是否已清空"
+      },
+      "permissions": [
+        "component.browser"
+      ],
+      "access": {
+        "publishers": [
+          "com.dobuilder"
+        ],
+        "minTrust": "market",
+        "exposures": [
+          "ui",
+          "script"
+        ]
+      },
+      "apiVersion": 1
+    },
+    {
       "id": "media.ffmpeg.status",
       "group": "media",
       "summary": "查询当前媒体提供者（有插件提供者时由用户选择，默认内置 ffmpeg 组件）是否已安装、版本与磁盘占用；未安装时页面据此渲染安装引导。",

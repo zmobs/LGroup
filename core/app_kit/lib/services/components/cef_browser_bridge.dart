@@ -115,6 +115,25 @@ abstract interface class CefBrowserBridge {
   bool get networkCaptureSupported;
 }
 
+/// 无头（windowless/OSR）浏览器会话的桥接扩展。
+///
+/// 会话仍复用 [CefBrowserBridge] 的按 key 调用方法（[sessionId] 即 session key），
+/// 仅打开方式与视口控制额外走这里；可用实现为 [ProcessCefBrowserBridge]。
+abstract interface class CefHeadlessBrowserBridge implements CefBrowserBridge {
+  Future<void> openHeadless({
+    required String sessionId,
+    required Uri url,
+    required String title,
+    required String profileDirectory,
+    required int viewportWidth,
+    required int viewportHeight,
+    String? userAgent,
+    required List<BrowserCookie> initialCookies,
+  });
+
+  Future<void> setViewport(String sessionId, int width, int height);
+}
+
 /// 可选实现的会话事件来源：原生宿主报告窗口关闭与页面状态变化。
 abstract interface class CefSessionEventSource {
   set onSessionClosed(void Function(String pluginId)? listener);
@@ -346,7 +365,10 @@ final class StdioCefHostTransport implements CefHostTransport {
 /// 宿主进程惰性启动：首次 `probe` 或操作时按组件根目录解析宿主 exe 并拉起，
 /// 之后所有调用走 stdio JSON-RPC；宿主上报窗口关闭时触发 [onSessionClosed]。
 final class ProcessCefBrowserBridge
-    implements CefBrowserBridge, CefSessionEventSource {
+    implements
+        CefBrowserBridge,
+        CefHeadlessBrowserBridge,
+        CefSessionEventSource {
   ProcessCefBrowserBridge({
     CefHostTransport Function()? transportFactory,
     String? hostExecutablePath,
@@ -462,6 +484,41 @@ final class ProcessCefBrowserBridge
       'initialCookies': <Object?>[
         for (final cookie in initialCookies) cookie.toState(),
       ],
+    });
+  }
+
+  @override
+  Future<void> openHeadless({
+    required String sessionId,
+    required Uri url,
+    required String title,
+    required String profileDirectory,
+    required int viewportWidth,
+    required int viewportHeight,
+    String? userAgent,
+    required List<BrowserCookie> initialCookies,
+  }) async {
+    await _send(sessionId, 'open', <String, Object?>{
+      'sessionId': sessionId,
+      'mode': 'headless',
+      'url': url.toString(),
+      'title': title,
+      'profileDirectory': profileDirectory,
+      'viewport': <String, Object?>{
+        'width': viewportWidth,
+        'height': viewportHeight,
+      },
+      if (userAgent != null && userAgent.isNotEmpty) 'userAgent': userAgent,
+      'initialCookies': <Object?>[
+        for (final cookie in initialCookies) cookie.toState(),
+      ],
+    });
+  }
+
+  @override
+  Future<void> setViewport(String sessionId, int width, int height) async {
+    await _send(sessionId, 'setViewport', <String, Object?>{
+      'viewport': <String, Object?>{'width': width, 'height': height},
     });
   }
 

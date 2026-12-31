@@ -1245,6 +1245,293 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
     timeoutSeconds: 30,
   ),
 
+  _spec(
+    'browser.session.open',
+    group: 'browser',
+    summary:
+        '打开一个无头（CEF windowless）浏览器自动化会话并返回 sessionId；'
+        '会话按调用插件隔离，默认使用临时资料目录，空闲超时自动回收。',
+    properties: <String, Object?>{
+      'url': _str('要打开的 http/https 地址'),
+      'viewportWidth': _int('视口宽度（CSS 像素，320-4096，默认 1280）'),
+      'viewportHeight': _int('视口高度（CSS 像素，240-4096，默认 720）'),
+      'userAgent': _str('会话初始 User-Agent；省略时使用默认值'),
+      'cookies': _array(
+        '首次加载前写入的 Cookie 数组：{name, value, domain?, path?}',
+        items: _object('Cookie 对象'),
+      ),
+      'ephemeral': _bool('是否使用结束后删除的临时资料目录（默认 true）'),
+    },
+    required: <String>['url'],
+    returns: <String, String>{
+      'state.sessionId': '新会话句柄，后续 browser.page.* 动作都带上它',
+      'state.url': '规范化后的地址',
+      'state.engine': '渲染引擎（CEF）',
+      'state.headless': '恒为 true',
+      'state.ephemeral': '是否临时资料目录',
+      'state.viewportWidth': '有效视口宽度',
+      'state.viewportHeight': '有效视口高度',
+    },
+    permissions: const <String>{'component.browser'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+    timeoutSeconds: 30,
+  ),
+  _spec(
+    'browser.session.close',
+    group: 'browser',
+    summary: '关闭指定的无头浏览器自动化会话并清理临时资料目录。',
+    properties: <String, Object?>{'sessionId': _str('会话句柄')},
+    required: <String>['sessionId'],
+    returns: <String, String>{'state.closed': '是否已关闭'},
+    permissions: const <String>{'component.browser'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
+    'browser.session.list',
+    group: 'browser',
+    summary: '列出当前插件仍打开的无头浏览器自动化会话。',
+    returns: <String, String>{
+      'state.count': '会话数量',
+      'state.sessions': '会话列表：sessionId / ephemeral / viewportWidth / viewportHeight',
+    },
+    permissions: const <String>{'component.browser'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
+    'browser.page.goto',
+    group: 'browser',
+    summary:
+        '让无头会话跳转到 http/https 地址，并按 waitUntil 等待页面就绪'
+        '（load 默认 / domcontentloaded / networkidle / none）。',
+    properties: <String, Object?>{
+      'sessionId': _str('会话句柄'),
+      'url': _str('目标 http/https 地址'),
+      'waitUntil': _str('等待条件：load（默认）/ domcontentloaded / networkidle / none'),
+      'timeoutMs': _int('等待超时（毫秒，1000-60000，默认 15000）'),
+    },
+    required: <String>['sessionId', 'url'],
+    returns: <String, String>{
+      'state.url': '跳转后的当前地址',
+      'state.title': '页面标题',
+      'state.waitUntil': '实际使用的等待条件',
+    },
+    permissions: const <String>{'component.browser'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+    timeoutSeconds: 70,
+  ),
+  _spec(
+    'browser.page.evaluate',
+    group: 'browser',
+    summary: '在无头会话的当前页面中执行 JavaScript 并返回结果。',
+    properties: <String, Object?>{
+      'sessionId': _str('会话句柄'),
+      'script': _str('要执行的 JavaScript 代码'),
+    },
+    required: <String>['sessionId', 'script'],
+    returns: <String, String>{
+      'state.result': '执行结果；对象/数组会序列化为 JSON 字符串',
+      'state.type': '结果类型名',
+    },
+    permissions: const <String>{'component.browser'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+    timeoutSeconds: 30,
+  ),
+  _spec(
+    'browser.page.wait_for',
+    group: 'browser',
+    summary: '轮询等待 CSS 选择器出现，或等待 JavaScript 表达式返回真值。',
+    properties: <String, Object?>{
+      'sessionId': _str('会话句柄'),
+      'selector': _str('要等待出现的 CSS 选择器'),
+      'function': _str('返回真值即满足的 JavaScript 表达式'),
+      'timeoutMs': _int('等待超时（毫秒，1000-60000，默认 15000）'),
+    },
+    required: <String>['sessionId'],
+    returns: <String, String>{
+      'state.matched': '恒为 true（超时返回失败）',
+      'state.selector': '按选择器等待时回显',
+      'state.function': '按表达式等待时回显',
+    },
+    permissions: const <String>{'component.browser'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+    timeoutSeconds: 70,
+  ),
+  _spec(
+    'browser.page.click',
+    group: 'browser',
+    summary:
+        '点击页面元素：按 CSS 选择器查找，或按可见文本查找按钮/链接；'
+        '可传 waitFor 在点击后等待某个选择器出现。',
+    properties: <String, Object?>{
+      'sessionId': _str('会话句柄'),
+      'selector': _str('CSS 选择器'),
+      'text': _str('按可见文本/aria-label 查找可点击元素'),
+      'waitFor': _str('点击后等待出现的 CSS 选择器'),
+      'timeoutMs': _int('waitFor 超时（毫秒，1000-60000，默认 15000）'),
+    },
+    required: <String>['sessionId'],
+    returns: <String, String>{
+      'state.clicked': '恒为 true（未找到返回失败）',
+      'state.selector': '按选择器点击时回显',
+      'state.text': '按文本点击时回显',
+    },
+    permissions: const <String>{'component.browser'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+    timeoutSeconds: 70,
+  ),
+  _spec(
+    'browser.page.fill',
+    group: 'browser',
+    summary: '向输入框/文本域/contenteditable 元素填写值并触发 input/change 事件。',
+    properties: <String, Object?>{
+      'sessionId': _str('会话句柄'),
+      'selector': _str('CSS 选择器'),
+      'value': _str('要填写的值'),
+    },
+    required: <String>['sessionId', 'selector'],
+    returns: <String, String>{
+      'state.filled': '恒为 true（未找到返回失败）',
+      'state.selector': '回显选择器',
+    },
+    permissions: const <String>{'component.browser'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
+    'browser.page.content',
+    group: 'browser',
+    summary: '读取页面或指定元素的 HTML 或文本内容。',
+    properties: <String, Object?>{
+      'sessionId': _str('会话句柄'),
+      'selector': _str('CSS 选择器；省略时读取整页'),
+      'textOnly': _bool('是否只取文本（默认 false 取 HTML）'),
+    },
+    required: <String>['sessionId'],
+    returns: <String, String>{
+      'state.found': '指定选择器是否命中（整页时恒为 true）',
+      'state.content': 'HTML 或文本内容',
+      'state.selector': '回显选择器',
+      'state.textOnly': '回显 textOnly',
+    },
+    permissions: const <String>{'component.browser'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
+    'browser.page.screenshot',
+    group: 'browser',
+    summary:
+        '对无头会话页面截图：可传 CSS 选择器截取元素、rect 截取区域，'
+        '省略时截取整个视口；返回 base64 PNG。',
+    properties: <String, Object?>{
+      'sessionId': _str('会话句柄'),
+      'selector': _str('CSS 选择器；省略时按 rect 或视口截图'),
+      'rect': _object('视口坐标矩形：{x, y, width, height}（CSS 像素）'),
+    },
+    required: <String>['sessionId'],
+    returns: <String, String>{
+      'state.imageBase64': 'PNG 图片的 base64 数据',
+      'state.mimeType': '图片 MIME 类型',
+      'state.selector': '按选择器截图时回显',
+      'state.rect': '按矩形截图时回显',
+    },
+    permissions: const <String>{'component.browser'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+    timeoutSeconds: 30,
+  ),
+  _spec(
+    'browser.page.cookies',
+    group: 'browser',
+    summary: '读取、设置、删除或清空无头会话在指定地址下的 Cookie。',
+    properties: <String, Object?>{
+      'sessionId': _str('会话句柄'),
+      'op': _str('操作：list（默认）/ set / delete / clear'),
+      'url': _str('目标 http/https 地址；省略时用当前页面地址'),
+      'name': _str('Cookie 名（set/delete 必填）'),
+      'value': _str('Cookie 值（set 必填）'),
+      'domain': _str('Cookie 域；省略时由地址推导'),
+      'path': _str('Cookie 路径；默认 /'),
+    },
+    required: <String>['sessionId'],
+    returns: <String, String>{
+      'state.url': '实际操作的地址',
+      'state.count': 'list 时的 Cookie 数量',
+      'state.cookies': 'list 时的 Cookie 列表',
+      'state.changed': 'set 是否成功',
+      'state.deleted': 'delete 是否成功',
+      'state.cleared': 'clear 是否成功',
+    },
+    permissions: const <String>{'component.browser'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+  _spec(
+    'browser.page.network',
+    group: 'browser',
+    summary: '读取或清空无头会话捕获到的网络请求记录（可按 URL 子串与方法过滤）。',
+    properties: <String, Object?>{
+      'sessionId': _str('会话句柄'),
+      'op': _str('操作：list（默认）/ clear'),
+      'urlContains': _str('list 时按 URL 子串过滤（不区分大小写）'),
+      'method': _str('list 时按请求方法过滤（如 GET / POST）'),
+    },
+    required: <String>['sessionId'],
+    returns: <String, String>{
+      'state.supported': '当前平台是否支持请求捕获',
+      'state.count': 'list 时过滤后的记录条数',
+      'state.totalCount': 'list 时的记录总条数',
+      'state.entries': 'list 时的请求记录列表',
+      'state.cleared': 'clear 时是否已清空',
+    },
+    permissions: const <String>{'component.browser'},
+    access: const PluginActionAccess(
+      publishers: <String>{'com.dobuilder'},
+      minTrust: PluginTrust.market,
+      exposures: <PluginExposure>{PluginExposure.ui, PluginExposure.script},
+    ),
+  ),
+
   // ---------------------------------------------------------------- media
   _spec(
     'media.ffmpeg.status',

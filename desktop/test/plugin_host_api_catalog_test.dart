@@ -25,6 +25,7 @@ void main() {
     PluginUiActionRegistry.closeActionId,
     PluginUiActionRegistry.cancelActionId,
     PluginUiActionRegistry.setFormActionId,
+    PluginUiActionRegistry.setBusyActionId,
     PluginUiActionRegistry.reloadActionId,
     PluginUiActionRegistry.navigateActionId,
     PluginUiActionRegistry.backActionId,

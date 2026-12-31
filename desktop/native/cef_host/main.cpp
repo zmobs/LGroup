@@ -37,6 +37,7 @@
 #include "include/cef_parser.h"
 #include "include/cef_request.h"
 #include "include/cef_request_context.h"
+#include "include/cef_render_handler.h"
 #include "include/cef_request_handler.h"
 #include "include/cef_resource_request_handler.h"
 #include "include/cef_response.h"
@@ -319,6 +320,8 @@ struct SessionShared {
   std::mutex mutex;
   std::string userAgent = kDefaultUserAgent;
   std::vector<NetworkEntry> network;
+  std::atomic<int> viewportWidth{1280};
+  std::atomic<int> viewportHeight{720};
 };
 
 struct InitialCookie {
@@ -384,6 +387,7 @@ struct SessionDevToolsObserver : public CefDevToolsMessageObserver {
 
 struct Session {
   std::string pluginId;
+  bool headless = false;
   std::string title;
   std::string profileDirectory;
   std::string initialUrl;
@@ -740,6 +744,9 @@ class SessionLifeSpanHandler : public CefLifeSpanHandler {
         SetWindowPos(child, nullptr, 0, 0, rc.right - rc.left,
                      rc.bottom - rc.top, SWP_NOZORDER | SWP_SHOWWINDOW);
       }
+    } else if (session_->headless) {
+      host->SetWindowlessFrameRate(30);
+      host->WasResized();
     }
 
     if (session_->initialCookies.empty()) {
@@ -889,6 +896,57 @@ class SessionLoadHandler : public CefLoadHandler {
   IMPLEMENT_REFCOUNTING(SessionLoadHandler);
 };
 
+/// 无头（windowless/OSR）会话的渲染回调：只提供虚拟视口矩形，不渲染到任何窗口。
+class SessionRenderHandler : public CefRenderHandler {
+ public:
+  explicit SessionRenderHandler(std::shared_ptr<SessionShared> shared)
+      : shared_(std::move(shared)) {}
+
+  void GetViewRect(CefRefPtr<CefBrowser> browser, CefRect& rect) override {
+    rect = CefRect(0, 0, shared_->viewportWidth.load(),
+                   shared_->viewportHeight.load());
+  }
+
+  bool GetRootScreenRect(CefRefPtr<CefBrowser> browser,
+                         CefRect& rect) override {
+    GetViewRect(browser, rect);
+    return true;
+  }
+
+  bool GetScreenPoint(CefRefPtr<CefBrowser> browser,
+                      int viewX,
+                      int viewY,
+                      int& screenX,
+                      int& screenY) override {
+    screenX = viewX;
+    screenY = viewY;
+    return true;
+  }
+
+  bool GetScreenInfo(CefRefPtr<CefBrowser> browser,
+                     CefScreenInfo& screen_info) override {
+    screen_info.device_scale_factor = 1.0f;
+    screen_info.depth = 32;
+    screen_info.depth_per_component = 8;
+    screen_info.is_monochrome = false;
+    screen_info.rect = CefRect(0, 0, shared_->viewportWidth.load(),
+                               shared_->viewportHeight.load());
+    screen_info.available_rect = screen_info.rect;
+    return true;
+  }
+
+  void OnPaint(CefRefPtr<CefBrowser> browser,
+               PaintElementType type,
+               const RectList& dirtyRects,
+               const void* buffer,
+               int width,
+               int height) override {}
+
+ private:
+  std::shared_ptr<SessionShared> shared_;
+  IMPLEMENT_REFCOUNTING(SessionRenderHandler);
+};
+
 class SessionClient : public CefClient {
  public:
   explicit SessionClient(std::shared_ptr<Session> session)
@@ -908,6 +966,10 @@ class SessionClient : public CefClient {
 
   CefRefPtr<CefLoadHandler> GetLoadHandler() override {
     return new SessionLoadHandler(session_);
+  }
+
+  CefRefPtr<CefRenderHandler> GetRenderHandler() override {
+    return new SessionRenderHandler(session_->shared);
   }
 
  private:
@@ -1452,18 +1514,51 @@ void HandleTheBrowserCall(const std::shared_ptr<Session>& session,
     std::lock_guard<std::mutex> lock(session->shared->mutex);
     session->shared->network.clear();
     SendResultNull(requestId);
+  } else if (method == "setViewport") {
+    CefRefPtr<CefDictionaryValue> viewport;
+    if (params && params->HasKey("viewport") &&
+        params->GetType("viewport") == VTYPE_DICTIONARY) {
+      viewport = params->GetDictionary("viewport");
+    } else {
+      viewport = params;
+    }
+    int width = viewport ? GetIntParam(viewport, "width", 0) : 0;
+    int height = viewport ? GetIntParam(viewport, "height", 0) : 0;
+    if (width < 320 || width > 4096 || height < 240 || height > 4096) {
+      SendError(requestId, "viewport 尺寸必须在 320x240 到 4096x4096 之间",
+                -32602);
+      return;
+    }
+    session->shared->viewportWidth.store(width);
+    session->shared->viewportHeight.store(height);
+    session->browser->GetHost()->WasResized();
+    SendResultNull(requestId);
   } else {
     SendError(requestId, "未知方法: " + method, -32601);
   }
 }
 
+std::string SessionKeyOf(CefRefPtr<CefDictionaryValue> params) {
+  const std::string sessionId = GetStringParam(params, "sessionId");
+  if (!sessionId.empty()) {
+    return sessionId;
+  }
+  return GetStringParam(params, "pluginId");
+}
+
 void HandleOpen(int requestId, CefRefPtr<CefDictionaryValue> params) {
-  const std::string pluginId = GetStringParam(params, "pluginId");
+  const std::string pluginId = SessionKeyOf(params);
   const std::string url = GetStringParam(params, "url");
   const std::string title = GetStringParam(params, "title", "LGroup 浏览器");
   const std::string profileDirectory = GetStringParam(params, "profileDirectory");
+  const std::string mode = GetStringParam(params, "mode", "windowed");
+  const bool headless = mode == "headless";
+  if (mode != "windowed" && mode != "headless") {
+    SendError(requestId, "mode 必须是 windowed 或 headless", -32602);
+    return;
+  }
   if (pluginId.empty() || url.empty()) {
-    SendError(requestId, "缺少 pluginId 或 url 参数", -32602);
+    SendError(requestId, "缺少 pluginId/sessionId 或 url 参数", -32602);
     return;
   }
   if (g_sessions.find(pluginId) != g_sessions.end()) {
@@ -1477,6 +1572,7 @@ void HandleOpen(int requestId, CefRefPtr<CefDictionaryValue> params) {
 
   auto session = std::make_shared<Session>();
   session->pluginId = pluginId;
+  session->headless = headless;
   session->title = title;
   session->profileDirectory = profileDirectory;
   session->initialUrl = url;
@@ -1484,6 +1580,21 @@ void HandleOpen(int requestId, CefRefPtr<CefDictionaryValue> params) {
   session->currentTitle = title;
   session->is_loading = true;
   session->openRequestId = requestId;
+  if (params && params->HasKey("viewport") &&
+      params->GetType("viewport") == VTYPE_DICTIONARY) {
+    CefRefPtr<CefDictionaryValue> viewport = params->GetDictionary("viewport");
+    if (viewport) {
+      const int width = GetIntParam(viewport, "width", 1280);
+      const int height = GetIntParam(viewport, "height", 720);
+      if (width < 320 || width > 4096 || height < 240 || height > 4096) {
+        SendError(requestId, "viewport 尺寸必须在 320x240 到 4096x4096 之间",
+                  -32602);
+        return;
+      }
+      session->shared->viewportWidth.store(width);
+      session->shared->viewportHeight.store(height);
+    }
+  }
   const std::string userAgent = GetStringParam(params, "userAgent");
   if (!userAgent.empty()) {
     session->shared->userAgent = userAgent;
@@ -1514,26 +1625,34 @@ void HandleOpen(int requestId, CefRefPtr<CefDictionaryValue> params) {
     }
   }
 
-  HWND hwnd = CreateSessionWindow(title);
-  if (!hwnd) {
-    SendError(requestId, "创建浏览器窗口失败");
-    return;
+  HWND hwnd = nullptr;
+  if (!headless) {
+    hwnd = CreateSessionWindow(title);
+    if (!hwnd) {
+      SendError(requestId, "创建浏览器窗口失败");
+      return;
+    }
+    session->hwnd = hwnd;
   }
-  session->hwnd = hwnd;
   g_sessions[pluginId] = session;
-  g_window_sessions[hwnd] = session.get();
+  if (hwnd) {
+    g_window_sessions[hwnd] = session.get();
+  }
 
   CefRequestContextSettings contextSettings;
   CefString(&contextSettings.cache_path) = CefString(profileDirectory);
   session->context =
       CefRequestContext::CreateContext(contextSettings, nullptr);
 
-  RECT rc;
-  GetClientRect(hwnd, &rc);
-  const CefRect bounds(0, 0, rc.right - rc.left, rc.bottom - rc.top);
-
   CefWindowInfo windowInfo;
-  windowInfo.SetAsChild(hwnd, bounds);
+  if (headless) {
+    windowInfo.SetAsWindowless(0);
+  } else {
+    RECT rc;
+    GetClientRect(hwnd, &rc);
+    const CefRect bounds(0, 0, rc.right - rc.left, rc.bottom - rc.top);
+    windowInfo.SetAsChild(hwnd, bounds);
+  }
 
   CefBrowserSettings browserSettings;
   CefRefPtr<SessionClient> client = new SessionClient(session);
@@ -1542,7 +1661,7 @@ void HandleOpen(int requestId, CefRefPtr<CefDictionaryValue> params) {
 }
 
 void HandleClose(int requestId, CefRefPtr<CefDictionaryValue> params) {
-  const std::string pluginId = GetStringParam(params, "pluginId");
+  const std::string pluginId = SessionKeyOf(params);
   auto session = FindSession(pluginId);
   if (!session || !session->browser) {
     SendResultNull(requestId);
@@ -1595,7 +1714,7 @@ void HandleRequest(int requestId,
     HandleClose(requestId, params);
     return;
   }
-  const std::string pluginId = GetStringParam(params, "pluginId");
+  const std::string pluginId = SessionKeyOf(params);
   auto session = FindSession(pluginId);
   if (!session) {
     SendError(requestId, "浏览器会话不存在: " + pluginId);
@@ -1613,6 +1732,9 @@ class HostApp : public CefApp {
       CefRefPtr<CefCommandLine> command_line) override {
     if (process_type.empty() && command_line) {
       command_line->AppendSwitch("disable-gpu");
+      command_line->AppendSwitch("disable-background-timer-throttling");
+      command_line->AppendSwitch("disable-renderer-backgrounding");
+      command_line->AppendSwitch("disable-backgrounding-occluded-windows");
     }
   }
 
@@ -1656,6 +1778,7 @@ int wmain(int argc, wchar_t** argv) {
   CefSettings settings;
   settings.no_sandbox = true;
   settings.persist_session_cookies = true;
+  settings.windowless_rendering_enabled = true;
   CefString(&settings.browser_subprocess_path) = CefString(exePath);
 
 
