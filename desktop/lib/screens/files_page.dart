@@ -49,7 +49,7 @@ class FilesPage extends StatefulWidget {
   State<FilesPage> createState() => _FilesPageState();
 }
 
-class _FilesPageState extends State<FilesPage> {
+class _FilesPageState extends State<FilesPage> implements FileOpenHost {
   static const ShellService _shell = ShellService();
 
   String? _rootPath;
@@ -321,80 +321,58 @@ class _FilesPageState extends State<FilesPage> {
       return;
     }
 
-    final plan = FileOpenRegistry.resolve(normalized);
-    switch (plan.action) {
-      case FileOpenAction.editText:
-      case FileOpenAction.previewImage:
-        await _previewInPage(normalized);
-        break;
-      case FileOpenAction.openSystem:
-        await _openWithOptions(normalized);
-        break;
-    }
-  }
-
-  /// 优先展示已注册的插件打开方式与系统默认程序；只有系统默认时直接打开。
-  Future<void> _openWithOptions(String path) async {
-    final openers = FileOpenRegistry.openersForPath(path);
-    if (openers.isEmpty) {
-      await _openSystem(path);
+    final handlers = FileOpenRegistry.handlersForPath(normalized);
+    final primary = handlers.first;
+    if (primary.origin == FileOpenOrigin.builtIn || handlers.length == 1) {
+      await primary.open(FileOpenInvocation(path: normalized, host: this));
       return;
     }
-    final choice = await showDialog<Object>(
+    if (!mounted) {
+      return;
+    }
+    final choice = await _chooseOpenHandler(handlers);
+    if (!mounted || choice == null) {
+      return;
+    }
+    await choice.open(FileOpenInvocation(path: normalized, host: this));
+  }
+
+  /// 展示该文件可用的打开实现器，让用户选择非默认方式。
+  Future<FileOpenHandler?> _chooseOpenHandler(List<FileOpenHandler> handlers) {
+    return showDialog<FileOpenHandler>(
       context: context,
       builder: (dialogContext) => SimpleDialog(
         title: const Text('选择打开方式'),
         children: [
-          for (final opener in openers)
+          for (final handler in handlers)
             SimpleDialogOption(
-              onPressed: () => Navigator.of(dialogContext).pop(opener),
+              onPressed: () => Navigator.of(dialogContext).pop(handler),
               child: Row(
                 children: [
-                  const Icon(Icons.extension_outlined, size: 18),
+                  Icon(switch (handler.origin) {
+                    FileOpenOrigin.builtIn => Icons.description_outlined,
+                    FileOpenOrigin.plugin => Icons.extension_outlined,
+                    FileOpenOrigin.system => Icons.launch_outlined,
+                  }, size: 18),
                   const SizedBox(width: 8),
-                  Expanded(child: Text(opener.displayLabel)),
+                  Expanded(child: Text(handler.label)),
                 ],
               ),
             ),
-          SimpleDialogOption(
-            onPressed: () => Navigator.of(dialogContext).pop('system'),
-            child: const Row(
-              children: [
-                Icon(Icons.launch_outlined, size: 18),
-                SizedBox(width: 8),
-                Expanded(child: Text('交给系统默认程序')),
-              ],
-            ),
-          ),
         ],
       ),
     );
-    if (!mounted || choice == null) {
-      return;
-    }
-    if (choice is PluginFileOpenOpener) {
-      final handler = widget.onOpenWithPlugin;
-      if (handler == null) {
-        await _openSystem(path);
-        return;
-      }
-      try {
-        await handler(choice, path);
-      } catch (error, stackTrace) {
-        AppLogger.instance.error(
-          'Files',
-          '交给插件打开失败：$path',
-          error: error,
-          stackTrace: stackTrace,
-        );
-        if (mounted) {
-          _showError('无法用「${choice.displayLabel}」打开：$error');
-        }
-      }
-      return;
-    }
-    await _openSystem(path);
   }
+
+  @override
+  Future<void> previewInPage(String path) => _previewInPage(path);
+
+  @override
+  Future<void> openSystem(String path) => _openSystem(path);
+
+  @override
+  Future<void> openWithPlugin(PluginFileOpenOpener opener, String path) =>
+      _invokePluginOpener(opener, path);
 
   Future<void> _openSystem(String path) async {
     try {
@@ -546,7 +524,7 @@ class _FilesPageState extends State<FilesPage> {
       return;
     }
     final isDirectory = item.isDirectory;
-    final kind = FileOpenRegistry.resolve(item.path).kind;
+    final kind = FileOpenRegistry.kindForPath(item.path);
     final openers = isDirectory
         ? const <PluginFileOpenOpener>[]
         : FileOpenRegistry.openersForPath(item.path);
@@ -835,6 +813,7 @@ class _FilesPageState extends State<FilesPage> {
   /// 表格全部派生自 [FileOpenRegistry.readCapabilities]，不在页面里另维护一份
   /// 后缀表；交给系统默认程序打开的格式不进入这张表。
   Future<void> _showSupportedTypesDialog() async {
+    final expandedCapabilities = <FileReadCapability>{};
     await showDialog<void>(
       context: context,
       builder: (dialogContext) {
@@ -861,6 +840,7 @@ class _FilesPageState extends State<FilesPage> {
                       const SizedBox(height: AppSpacing.md),
                       _buildCapabilityTable(
                         supports,
+                        expandedCapabilities,
                         dialogContext,
                         setDialogState,
                       ),
@@ -881,14 +861,11 @@ class _FilesPageState extends State<FilesPage> {
     );
   }
 
-  String _supportActionLabel(FileOpenAction action) => switch (action) {
-    FileOpenAction.editText => '页内编辑',
-    FileOpenAction.previewImage => '页内预览',
-    FileOpenAction.openSystem => '系统打开',
-  };
+  static const int _collapsedExtensionLimit = 6;
 
   Widget _buildCapabilityTable(
     List<FileReadCapabilitySupport> supports,
+    Set<FileReadCapability> expandedCapabilities,
     BuildContext dialogContext,
     StateSetter setDialogState,
   ) {
@@ -951,7 +928,7 @@ class _FilesPageState extends State<FilesPage> {
               ),
               cell(
                 Text(
-                  _supportActionLabel(support.action),
+                  support.actionLabel,
                   style: TextStyle(
                     fontSize: AppTextSizes.small,
                     color: scheme.onSurfaceVariant,
@@ -959,50 +936,90 @@ class _FilesPageState extends State<FilesPage> {
                 ),
               ),
               cell(
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final extension in support.extensions)
-                      InputChip(
-                        label: Text(
-                          extension,
-                          style: TextStyle(
-                            fontSize: AppTextSizes.small,
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                        onDeleted: () => unawaited(
-                          _removeCapabilityExtension(
-                            support.capability,
-                            extension,
-                            dialogContext,
-                            setDialogState,
-                          ),
-                        ),
-                        deleteIcon: const Icon(Icons.close_rounded, size: 14),
-                        deleteButtonTooltipMessage: '移除 .$extension',
-                        visualDensity: VisualDensity.compact,
-                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                    ActionChip(
-                      avatar: const Icon(Icons.add_rounded, size: 16),
-                      label: const Text('添加'),
-                      onPressed: () => unawaited(
-                        _addCapabilityExtension(
-                          support.capability,
-                          dialogContext,
-                          setDialogState,
-                        ),
-                      ),
-                      visualDensity: VisualDensity.compact,
-                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                  ],
+                _buildExtensionChips(
+                  support,
+                  expandedCapabilities,
+                  dialogContext,
+                  setDialogState,
                 ),
               ),
             ],
           ),
+      ],
+    );
+  }
+
+  Widget _buildExtensionChips(
+    FileReadCapabilitySupport support,
+    Set<FileReadCapability> expandedCapabilities,
+    BuildContext dialogContext,
+    StateSetter setDialogState,
+  ) {
+    final scheme = Theme.of(context).colorScheme;
+    final all = support.extensions;
+    final isExpanded = expandedCapabilities.contains(support.capability);
+    final collapsible = all.length > _collapsedExtensionLimit;
+    final visible = isExpanded || !collapsible
+        ? all
+        : all.take(_collapsedExtensionLimit).toList(growable: false);
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final extension in visible)
+          InputChip(
+            label: Text(
+              extension,
+              style: TextStyle(
+                fontSize: AppTextSizes.small,
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+            onDeleted: () => unawaited(
+              _removeCapabilityExtension(
+                support.capability,
+                extension,
+                dialogContext,
+                setDialogState,
+              ),
+            ),
+            deleteIcon: const Icon(Icons.close_rounded, size: 14),
+            deleteButtonTooltipMessage: '移除 .$extension',
+            visualDensity: VisualDensity.compact,
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+        if (collapsible)
+          ActionChip(
+            avatar: Icon(
+              isExpanded
+                  ? Icons.expand_less_rounded
+                  : Icons.expand_more_rounded,
+              size: 16,
+            ),
+            label: Text(isExpanded ? '收起' : '展开全部（共 ${all.length} 个）'),
+            onPressed: () => setDialogState(() {
+              if (isExpanded) {
+                expandedCapabilities.remove(support.capability);
+              } else {
+                expandedCapabilities.add(support.capability);
+              }
+            }),
+            visualDensity: VisualDensity.compact,
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+        ActionChip(
+          avatar: const Icon(Icons.add_rounded, size: 16),
+          label: const Text('添加'),
+          onPressed: () => unawaited(
+            _addCapabilityExtension(
+              support.capability,
+              dialogContext,
+              setDialogState,
+            ),
+          ),
+          visualDensity: VisualDensity.compact,
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
       ],
     );
   }

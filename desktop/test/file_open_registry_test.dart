@@ -7,9 +7,10 @@ import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  FileOpenPlan resolve(String path) => FileOpenRegistry.resolve(path);
+  FileOpenHandler defaultHandler(String path) =>
+      FileOpenRegistry.defaultHandlerForPath(path);
 
-  test('文本优先于资料库的文档分类', () {
+  test('文本由内置文本实现器处理，并优先于资料库的文档分类', () {
     for (final path in <String>[
       'notes.md',
       'data.csv',
@@ -19,37 +20,52 @@ void main() {
       'Makefile',
       r'C:\work\notes.txt',
     ]) {
-      final plan = resolve(path);
-      expect(plan.kind, FileOpenKind.text, reason: path);
-      expect(plan.action, FileOpenAction.editText, reason: path);
+      expect(
+        FileOpenRegistry.kindForPath(path),
+        FileOpenKind.text,
+        reason: path,
+      );
+      final handlers = FileOpenRegistry.handlersForPath(path);
+      expect(handlers.first.id, textFileOpenerId, reason: path);
+      expect(handlers.first.origin, FileOpenOrigin.builtIn, reason: path);
+      expect(handlers.last.id, systemFileOpenerId, reason: path);
     }
   });
 
-  test('Flutter 可渲染的图片走页内预览', () {
+  test('Flutter 可渲染的图片由内置图片实现器处理', () {
     for (final path in <String>['photo.png', 'a.jpeg', 'b.webp', 'c.gif']) {
-      final plan = resolve(path);
-      expect(plan.kind, FileOpenKind.image, reason: path);
-      expect(plan.action, FileOpenAction.previewImage, reason: path);
+      expect(
+        FileOpenRegistry.kindForPath(path),
+        FileOpenKind.image,
+        reason: path,
+      );
+      final handlers = FileOpenRegistry.handlersForPath(path);
+      expect(handlers.first.id, imageFileOpenerId, reason: path);
+      expect(handlers.last.id, systemFileOpenerId, reason: path);
     }
   });
 
-  test('仅资料库认识的图片（heic）先交给系统程序', () {
-    final plan = resolve('IMG_0001.HEIC');
-    expect(plan.kind, FileOpenKind.image);
-    expect(plan.action, FileOpenAction.openSystem);
+  test('仅资料库认识的图片（heic）没有内置实现器，默认走系统实现器', () {
+    expect(FileOpenRegistry.kindForPath('IMG_0001.HEIC'), FileOpenKind.image);
+    final handlers = FileOpenRegistry.handlersForPath('IMG_0001.HEIC');
+    expect(handlers.first.id, systemFileOpenerId);
+    expect(handlers.first.origin, FileOpenOrigin.system);
   });
 
   test('音频等不再由宿主内置打开，统一交给系统默认或已注册插件', () {
     for (final path in <String>['song.mp3', 'song.flac']) {
-      final plan = resolve(path);
-      expect(plan.kind, FileOpenKind.audio, reason: path);
-      expect(plan.action, FileOpenAction.openSystem, reason: path);
+      expect(
+        FileOpenRegistry.kindForPath(path),
+        FileOpenKind.audio,
+        reason: path,
+      );
+      expect(defaultHandler(path).id, systemFileOpenerId, reason: path);
     }
-    expect(resolve('song.ncm').action, FileOpenAction.openSystem);
+    expect(defaultHandler('song.ncm').id, systemFileOpenerId);
     expect(FileOpenRegistry.openersForPath('song.mp3'), isEmpty);
   });
 
-  test('视频、文档、压缩包、数据库与未知文件交系统程序', () {
+  test('视频、文档、压缩包、数据库与未知文件默认交系统程序', () {
     final expectations = <String, FileOpenKind>{
       'movie.mp4': FileOpenKind.video,
       'doc.pdf': FileOpenKind.document,
@@ -61,19 +77,26 @@ void main() {
       'no-extension': FileOpenKind.binary,
     };
     for (final entry in expectations.entries) {
-      final plan = resolve(entry.key);
-      expect(plan.kind, entry.value, reason: entry.key);
-      expect(plan.action, FileOpenAction.openSystem, reason: entry.key);
+      expect(
+        FileOpenRegistry.kindForPath(entry.key),
+        entry.value,
+        reason: entry.key,
+      );
+      expect(
+        defaultHandler(entry.key).id,
+        systemFileOpenerId,
+        reason: entry.key,
+      );
     }
   });
 
   test('判定不区分大小写', () {
-    expect(resolve('A.TXT').action, FileOpenAction.editText);
-    expect(resolve('A.PNG').action, FileOpenAction.previewImage);
-    expect(resolve('A.MP4').kind, FileOpenKind.video);
+    expect(defaultHandler('A.TXT').id, textFileOpenerId);
+    expect(defaultHandler('A.PNG').id, imageFileOpenerId);
+    expect(FileOpenRegistry.kindForPath('A.MP4'), FileOpenKind.video);
   });
 
-  test('支持类型表只列内置阅读器，交给系统或插件的格式不进入表格', () {
+  test('支持类型表只列内置实现器，交给系统或插件的格式不进入表格', () {
     final capabilities = FileOpenRegistry.readCapabilities();
     expect(
       capabilities.map((row) => row.capability).toList(),
@@ -86,9 +109,14 @@ void main() {
       for (final extension in row.extensions) {
         expect(seen.add(extension), isTrue, reason: '后缀 $extension 重复出现在多行');
       }
-      final plan = resolve('probe.${row.extensions.first}');
-      expect(plan.kind, row.kind, reason: '${row.label} 与 resolve 不一致');
-      expect(plan.action, row.action, reason: '${row.label} 与 resolve 不一致');
+      final path = 'probe.${row.extensions.first}';
+      expect(
+        defaultHandler(path).id,
+        row.capability.handlerId,
+        reason: row.label,
+      );
+      expect(FileOpenRegistry.kindForPath(path), row.kind, reason: row.label);
+      expect(row.actionLabel, row.capability.actionLabel, reason: row.label);
     }
 
     for (final systemOnly in <String>[
@@ -103,7 +131,7 @@ void main() {
     }
   });
 
-  test('插件 manifest 声明的 fileOpeners 随安装态注册与注销', () {
+  test('插件 manifest 声明的 fileOpeners 注册为候选实现器并随安装态注销', () {
     final parsed = parsePluginManifest(<String, Object?>{
       'schemaVersion': 1,
       'apiVersion': 1,
@@ -143,6 +171,14 @@ void main() {
     expect(openers.single.displayLabel, '示例音乐 · 音乐播放器');
     expect(FileOpenRegistry.openersForPath('notes.md'), isEmpty);
 
+    // 插件实现器排在系统实现器之前，但仍在内置实现器之后。
+    final handlers = FileOpenRegistry.handlersForPath('C:\\music\\song.FLAC');
+    expect(handlers.map((handler) => handler.origin).toList(), <FileOpenOrigin>[
+      FileOpenOrigin.plugin,
+      FileOpenOrigin.system,
+    ]);
+    expect(handlers.first.id, 'plugin:com.example.music:music');
+
     final disabled = PluginHostEntry(
       manifest: manifest,
       source: PluginEntrySource.installed,
@@ -152,6 +188,10 @@ void main() {
     );
     FileOpenRegistry.syncPluginOpeners(<PluginHostEntry>[disabled]);
     expect(FileOpenRegistry.openersForPath('song.mp3'), isEmpty);
+    expect(
+      FileOpenRegistry.handlersForPath('song.mp3').map((h) => h.id),
+      <String>[systemFileOpenerId],
+    );
 
     FileOpenRegistry.syncPluginOpeners(const <PluginHostEntry>[]);
     expect(FileOpenRegistry.pluginOpeners, isEmpty);
@@ -178,9 +218,9 @@ void main() {
         );
         expect(error, isNull);
         expect(extensions(), contains(extension));
-        final plan = resolve('probe.$extension');
-        expect(plan.kind, capability.kind);
-        expect(plan.action, capability.action);
+        final path = 'probe.$extension';
+        expect(FileOpenRegistry.kindForPath(path), capability.kind);
+        expect(defaultHandler(path).id, capability.handlerId);
 
         await FileOpenRegistry.removeExtension(
           capability,
@@ -188,7 +228,7 @@ void main() {
           config: config,
         );
         expect(extensions(), isNot(contains(extension)));
-        expect(resolve('probe.$extension').action, FileOpenAction.openSystem);
+        expect(defaultHandler('probe.$extension').id, systemFileOpenerId);
       }
     } finally {
       directory.deleteSync(recursive: true);

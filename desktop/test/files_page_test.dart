@@ -127,4 +127,37 @@ void main() {
     expect(find.text('mp4'), findsNothing);
     expect(find.text('zip'), findsNothing);
   });
+
+  testWidgets('支持后缀过多时默认折叠，点击后展开全部并可收起', (tester) async {
+    await pumpPage(tester);
+
+    await tester.tap(find.byTooltip('阅读器与支持类型'));
+    await tester.pumpAndSettle();
+
+    final expandAll = find.textContaining('展开全部');
+    expect(expandAll, findsNWidgets(2));
+    expect(find.text('bash'), findsOneWidget);
+    expect(find.text('toml'), findsNothing);
+
+    final collapsedCount = find.byType(InputChip).evaluate().length;
+    await tester.tap(expandAll.first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('收起'), findsOneWidget);
+    expect(find.text('toml'), findsOneWidget);
+    expect(
+      find.byType(InputChip).evaluate().length,
+      greaterThan(collapsedCount),
+    );
+
+    final collapseChip = find.widgetWithText(ActionChip, '收起');
+    await tester.ensureVisible(collapseChip);
+    await tester.pumpAndSettle();
+    await tester.tap(collapseChip);
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('展开全部'), findsNWidgets(2));
+    expect(find.text('toml'), findsNothing);
+    expect(find.byType(InputChip).evaluate().length, collapsedCount);
+  });
 }

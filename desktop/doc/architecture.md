@@ -188,7 +188,7 @@ diary/YYYY-MM-DD/
 
 ## 文件分区
 
-「文件」是通用文件浏览器（`screens/files_page.dart`）：选择任意文件夹作为根，左侧 `widgets/project_file_tree.dart` 懒加载目录树，右侧用 `widgets/file_viewer_panel.dart` 页内预览/编辑；文本可编辑保存，图片可缩放预览。文件「怎么打开」由 `services/file_open_registry.dart` 单一判定：文本/图片走页内，其他格式交给系统默认程序或插件在 `manifest.fileOpeners` 里注册的打开方式（随安装/启用态注册与注销）；右键菜单保留「加入资料库」「交给系统默认程序」，插件条目由 `ToolsPageController.openPlugin(pluginId, params: {openPath, openAction})` 打开插件页并透传路径。新增格式只改注册表或插件 manifest，不要在页面里另写扩展名表。
+「文件」是通用文件浏览器（`screens/files_page.dart`）：选择任意文件夹作为根，左侧 `widgets/project_file_tree.dart` 懒加载目录树，右侧用 `widgets/file_viewer_panel.dart` 页内预览/编辑；文本可编辑保存，图片可缩放预览。文件「怎么打开」由 `services/file_open_registry.dart` 的 `FileOpenHandler` 注册表统一判定：内置实现器（文本编辑、图片预览）、插件在 `manifest.fileOpeners` 里注册的实现器（随安装/启用态注册与注销）与系统默认程序实现器按「内置 → 插件 → 系统兜底」排序，一个实现器可覆盖多个扩展名；页面只消费 `handlersForPath` 返回的有序候选，不再按文件类型写分发 switch。右键菜单保留「加入资料库」「交给系统默认程序」，插件条目由 `ToolsPageController.openPlugin(pluginId, params: {openPath, openAction})` 打开插件页并透传路径。新增格式只改注册表或插件 manifest，不要在页面里另写扩展名表。
 
 数据目录（`<数据目录>` 子树）在选根、列目录、打开三处都被挡住，不允许借通用浏览器绕过保险箱门禁；门禁判定同时比较规范化路径与 `resolveSymbolicLinksSync` 的真实路径。「文件」不参与分身端侧栏（`kSatelliteNavSections`），只属于主力端。
 
