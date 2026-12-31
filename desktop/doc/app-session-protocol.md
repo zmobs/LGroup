@@ -62,6 +62,10 @@ queued → running(thinking / tool_call / working)
 
 - 适配器：`core/app_core` 按 `AppInvokeOutputFormat` 把 WorkBuddy `stream-json` /
   OpenCode `--format json` 行事件归一为 `AppRunEvent`。
+- 产物：`kind = artifact` 携带 `artifact { id, name, size, contentType, url }`；
+  执行端先把本机文件上传到文件仓，服务端只接收带 `url` 的元数据，落库
+  `bot_task_artifacts` 并随进度帧/查询/主题 run 下发；客户端进度卡提供下载入口，
+  旧数据缺失字段按空处理。
 - 传输：worker → 服务端沿用 `bot_task_status(progress)` 通道或新增 `bot_task_event`；
   服务端校验 `seq` 单调、限流截断、落库 `bot_task_events`（按任务保留条数与体积上限），
   并广播给会话可见成员。
