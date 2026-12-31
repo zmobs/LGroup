@@ -1118,6 +1118,227 @@ void main() {
       expect(result.ok, isTrue, reason: result.issues.join('\n'));
     });
 
+    test('tabs + 两个 tab 合法通过', () {
+      final result = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'tabs',
+          'bind': 'form.activeTab',
+          'gap': 'sm',
+          'children': <Object?>[
+            <String, Object?>{
+              'type': 'tab',
+              'label': '基本',
+              'icon': 'settings',
+              'badge': '2',
+              'children': <Object?>[
+                <String, Object?>{'type': 'text', 'text': '一'},
+              ],
+            },
+            <String, Object?>{
+              'type': 'tab',
+              'label': '高级',
+              'children': <Object?>[
+                <String, Object?>{'type': 'text', 'text': '二'},
+              ],
+            },
+          ],
+        }),
+      );
+      expect(result.ok, isTrue, reason: result.issues.join('\n'));
+      expect(result.value!.root.type, 'tabs');
+      expect(result.value!.root.children, hasLength(2));
+      expect(result.value!.root.children.first.type, 'tab');
+    });
+
+    test('tab 出现在 tabs 外报 error', () {
+      final result = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'column',
+          'children': <Object?>[
+            <String, Object?>{'type': 'tab', 'label': '孤立'},
+          ],
+        }),
+      );
+      expect(result.hasErrors, isTrue);
+      expect(
+        result.errors.any((issue) => issue.message.contains('tab 只能作为')),
+        isTrue,
+      );
+    });
+
+    test('tabs 子节点含非 tab 报 error', () {
+      final result = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'tabs',
+          'children': <Object?>[
+            <String, Object?>{
+              'type': 'tab',
+              'label': '基本',
+              'children': <Object?>[],
+            },
+            <String, Object?>{'type': 'text', 'text': '不是 tab'},
+          ],
+        }),
+      );
+      expect(result.hasErrors, isTrue);
+      expect(
+        result.errors.any((issue) => issue.message.contains('必须是 tab')),
+        isTrue,
+      );
+    });
+
+    test('tabs 空子节点 / 缺 children 报 error', () {
+      final empty = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'tabs',
+          'children': <Object?>[],
+        }),
+      );
+      expect(empty.hasErrors, isTrue);
+      expect(
+        empty.errors.any((issue) => issue.message.contains('至少需要一个 tab')),
+        isTrue,
+      );
+
+      final missing = parsePluginUiDocument(
+        _doc(<String, Object?>{'type': 'tabs'}),
+      );
+      expect(missing.hasErrors, isTrue);
+      expect(
+        missing.errors.any((issue) => issue.message.contains('至少需要一个 tab')),
+        isTrue,
+      );
+    });
+
+    test('tab 缺 label 报 error', () {
+      final result = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'tabs',
+          'children': <Object?>[
+            <String, Object?>{'type': 'tab', 'children': <Object?>[]},
+          ],
+        }),
+      );
+      expect(result.hasErrors, isTrue);
+      expect(
+        result.errors.any((issue) => issue.path.endsWith('label')),
+        isTrue,
+      );
+    });
+
+    test('textField / codeEditor minLength 与 pattern 合法通过', () {
+      final result = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'column',
+          'children': <Object?>[
+            <String, Object?>{
+              'type': 'textField',
+              'bind': 'form.name',
+              'minLength': 0,
+              'maxLength': 40,
+              'pattern': r'^[a-z]+$',
+            },
+            <String, Object?>{
+              'type': 'codeEditor',
+              'bind': 'form.sql',
+              'minLength': 1,
+              'maxLength': 4000,
+              'pattern': r'^SELECT.*',
+            },
+          ],
+        }),
+      );
+      expect(result.ok, isTrue, reason: result.issues.join('\n'));
+    });
+
+    test('pattern 非法正则报 error，路径指向 pattern', () {
+      final textField = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'textField',
+          'bind': 'form.name',
+          'pattern': '[',
+        }),
+      );
+      expect(textField.hasErrors, isTrue);
+      expect(
+        textField.errors.any((issue) => issue.path.endsWith('pattern')),
+        isTrue,
+      );
+
+      final codeEditor = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'codeEditor',
+          'bind': 'form.sql',
+          'pattern': '(unclosed',
+        }),
+      );
+      expect(codeEditor.hasErrors, isTrue);
+      expect(
+        codeEditor.errors.any((issue) => issue.path.endsWith('pattern')),
+        isTrue,
+      );
+    });
+
+    test('button validate 布尔与绑定通过', () {
+      final result = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'column',
+          'children': <Object?>[
+            <String, Object?>{
+              'type': 'button',
+              'label': '保存',
+              'validate': true,
+              'onTap': <String, Object?>{'action': 'test.save'},
+            },
+            <String, Object?>{
+              'type': 'button',
+              'label': '提交',
+              'validate': <String, Object?>{'bind': 'state.validate'},
+              'onTap': <String, Object?>{'action': 'test.save'},
+            },
+          ],
+        }),
+        allowedActions: const <String>{'test.save'},
+      );
+      expect(result.ok, isTrue, reason: result.issues.join('\n'));
+    });
+
+    test('checkbox required 通过', () {
+      final result = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'checkbox',
+          'bind': 'form.agree',
+          'label': '同意',
+          'required': true,
+        }),
+      );
+      expect(result.ok, isTrue, reason: result.issues.join('\n'));
+    });
+
+    test('dataGrid pageSize 合法通过、越界报 error', () {
+      Map<String, Object?> grid(Object? pageSize) => _doc(<String, Object?>{
+        'type': 'dataGrid',
+        'rows': <String, Object?>{'bind': 'state.rows'},
+        'columns': <Object?>[
+          <String, Object?>{'key': 'name', 'label': '名称'},
+        ],
+        'pageSize': pageSize,
+      });
+
+      final ok = parsePluginUiDocument(grid(20));
+      expect(ok.ok, isTrue, reason: ok.issues.join('\n'));
+
+      for (final badValue in const <int>[0, 201]) {
+        final bad = parsePluginUiDocument(grid(badValue));
+        expect(bad.hasErrors, isTrue, reason: '$badValue');
+        expect(
+          bad.errors.any((issue) => issue.path.endsWith('pageSize')),
+          isTrue,
+          reason: '$badValue',
+        );
+      }
+    });
+
     test('非 onChange 位置也接受 {{event.value}} 模板', () {
       final result = parsePluginUiDocument(
         _doc(<String, Object?>{

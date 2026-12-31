@@ -9,6 +9,7 @@
 | `ui.close` | 关闭当前插件页（宿主内建，不需要注册实现）。 | — | `close`：宿主收到后关闭页面 | — | — |
 | `ui.cancel` | 取消在途动作或常驻 job（宿主内建）。 | `job`<br>`action`<br>`params` | — | — | — |
 | `ui.set_form` | 把参数字段写入 form，用于按钮打开弹窗等纯页面交互（宿主内建）；键名就是字段名，带点的键写嵌套字段。 | — | — | — | — |
+| `ui.set_busy` | 设置/清除页面手动忙碌态（宿主内建）。 | `value` | — | — | — |
 | `plugin.reload` | 重新加载页面：静态页重跑 onLoad，脚本 UI 重跑 onLoad + render（宿主内建）。 | — | — | — | — |
 | `ui.navigate` | 脚本 UI 内打开下一个页面：快照当前页后以新 page/params 重跑 onLoad + render（宿主内建）。 | `page`<br>`params` | — | — | — |
 | `ui.back` | 回到上一个页面，恢复它的组件树、state 与 form（宿主内建）。 | — | — | — | — |

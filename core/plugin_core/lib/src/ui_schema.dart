@@ -137,12 +137,23 @@ const Map<String, PluginComponentSpec> kPluginComponents =
         },
         requiredProps: <String>{'item'},
       ),
+      'tabs': PluginComponentSpec(
+        props: <String>{'bind', 'gap'},
+        children: true,
+      ),
+      'tab': PluginComponentSpec(
+        props: <String>{'label', 'icon', 'badge'},
+        children: true,
+        requiredProps: <String>{'label'},
+      ),
       'textField': PluginComponentSpec(
         props: <String>{
           'bind',
           'label',
           'placeholder',
           'maxLength',
+          'minLength',
+          'pattern',
           'multiline',
           'enabled',
           'required',
@@ -159,6 +170,9 @@ const Map<String, PluginComponentSpec> kPluginComponents =
           'required',
           'minLines',
           'maxLines',
+          'minLength',
+          'maxLength',
+          'pattern',
         },
         requiredProps: <String>{'bind'},
       ),
@@ -170,6 +184,7 @@ const Map<String, PluginComponentSpec> kPluginComponents =
           'emptyText',
           'selectBind',
           'rowActions',
+          'pageSize',
         },
         requiredProps: <String>{'rows'},
       ),
@@ -216,7 +231,7 @@ const Map<String, PluginComponentSpec> kPluginComponents =
         requiredProps: <String>{'bind'},
       ),
       'checkbox': PluginComponentSpec(
-        props: <String>{'bind', 'label', 'description', 'onChange'},
+        props: <String>{'bind', 'label', 'description', 'onChange', 'required'},
         requiredProps: <String>{'bind'},
       ),
       'segmented': PluginComponentSpec(
@@ -260,6 +275,7 @@ const Map<String, PluginComponentSpec> kPluginComponents =
           'compact',
           'size',
           'busyLabel',
+          'validate',
         },
         requiredProps: <String>{'label', 'onTap'},
       ),

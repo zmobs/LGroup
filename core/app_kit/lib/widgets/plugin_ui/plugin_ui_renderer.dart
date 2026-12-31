@@ -32,6 +32,8 @@ const Set<String> kPluginUiRendererComponentTypes = <String>{
   'keyValue',
   'image',
   'list',
+  'tabs',
+  'tab',
   'textField',
   'codeEditor',
   'numberField',
@@ -222,6 +224,8 @@ class PluginUiRenderer extends StatelessWidget {
       'keyValue' => _buildKeyValue(context),
       'image' => _buildImage(context),
       'list' => _buildList(context),
+      'tabs' => _buildTabs(context),
+      'tab' => _buildTab(context),
       'textField' => _buildTextField(context),
       'codeEditor' => _buildCodeEditor(context),
       'numberField' => _buildNumberField(context),
@@ -407,6 +411,30 @@ class PluginUiRenderer extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildTabs(BuildContext context) {
+    final rawBind = _props['bind'];
+    final bind = rawBind is String && rawBind.startsWith('form.')
+        ? rawBind
+        : null;
+    final gap = pluginGapValue(_propValue('gap'));
+    return _PluginTabs(
+      pluginId: pluginId,
+      controller: controller,
+      node: node,
+      bind: bind,
+      gap: gap,
+      imageResolver: imageResolver,
+    );
+  }
+
+  Widget _buildTab(BuildContext context) {
+    final children = _visibleChildren(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: _withVerticalGaps(children, AppSpacing.sm),
     );
   }
 
@@ -710,25 +738,63 @@ class PluginUiRenderer extends StatelessWidget {
     if (itemTemplate == null) {
       return const SizedBox.shrink();
     }
-    final rows = <_PluginAnimatedListRow>[];
+    final identities = <String>[];
     final taken = <String>{};
     for (var index = 0; index < items.length; index++) {
       final identity = _itemIdentity(items[index], keyField) ?? 'index-$index';
       final rowKey = taken.add(identity) ? identity : 'index-$index';
-      rows.add(
-        _PluginAnimatedListRow(
-          key: rowKey,
-          node: itemTemplate,
-          item: items[index],
-          index: index,
-          count: items.length,
-          controller: controller,
-          pluginId: pluginId,
-          imageResolver: imageResolver,
-        ),
+      identities.add(rowKey);
+    }
+    _PluginAnimatedListBody animatedBody() {
+      return _PluginAnimatedListBody(
+        rows: <_PluginAnimatedListRow>[
+          for (var index = 0; index < items.length; index++)
+            _PluginAnimatedListRow(
+              key: identities[index],
+              node: itemTemplate,
+              item: items[index],
+              index: index,
+              count: items.length,
+              controller: controller,
+              pluginId: pluginId,
+              imageResolver: imageResolver,
+            ),
+        ],
+        emptyText: emptyText,
       );
     }
-    return _PluginAnimatedListBody(rows: rows, emptyText: emptyText);
+
+    if (items.length > 50) {
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          if (!constraints.maxHeight.isFinite) {
+            return animatedBody();
+          }
+          return ListView.builder(
+            itemCount: items.length,
+            itemBuilder: (context, index) {
+              return KeyedSubtree(
+                key: ValueKey<String>(
+                  'plugin:$pluginId:list:${identities[index]}',
+                ),
+                child: PluginUiRenderer(
+                  pluginId: pluginId,
+                  controller: _ItemControllerView(
+                    base: controller,
+                    item: items[index],
+                    index: index,
+                    count: items.length,
+                  ),
+                  node: itemTemplate,
+                  imageResolver: imageResolver,
+                ),
+              );
+            },
+          );
+        },
+      );
+    }
+    return animatedBody();
   }
 
   /// 列表项身份：优先取数据里的 [field]（默认 `id`），取不到退回下标。
@@ -747,43 +813,86 @@ class PluginUiRenderer extends StatelessWidget {
     return null;
   }
 
+  String? _fieldError() {
+    final bind = _string(_props['bind']);
+    if (bind == null || !bind.startsWith('form.')) {
+      return null;
+    }
+    final key = bind.substring('form.'.length);
+    final raw = controller.resolvePath('form.errors.$key');
+    if (raw is String && raw.trim().isNotEmpty) {
+      return raw;
+    }
+    return null;
+  }
+
+  Widget _withFieldError(BuildContext context, Widget child) {
+    final error = _fieldError();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        child,
+        if (error != null) ...<Widget>[
+          const SizedBox(height: AppSpacing.xxs),
+          Text(
+            error,
+            style: TextStyle(
+              fontSize: AppTextSizes.small,
+              color: Theme.of(context).colorScheme.error,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
   Widget _buildTextField(BuildContext context) {
-    return _PluginTextField(
-      pluginId: pluginId,
-      controller: controller,
-      bind: _string(_props['bind']) ?? '',
-      label: _propString('label'),
-      placeholder: _propString('placeholder'),
-      maxLength: _int(_props['maxLength']),
-      multiline: _bool(_props['multiline']),
-      enabled: _props['enabled'] != false,
-      secret: _bool(_props['secret']),
-      testKey: node.testKey,
+    return _withFieldError(
+      context,
+      _PluginTextField(
+        pluginId: pluginId,
+        controller: controller,
+        bind: _string(_props['bind']) ?? '',
+        label: _propString('label'),
+        placeholder: _propString('placeholder'),
+        maxLength: _int(_props['maxLength']),
+        multiline: _bool(_props['multiline']),
+        enabled: _props['enabled'] != false,
+        secret: _bool(_props['secret']),
+        testKey: node.testKey,
+      ),
     );
   }
 
   Widget _buildNumberField(BuildContext context) {
-    return _PluginNumberField(
-      controller: controller,
-      bind: _string(_props['bind']) ?? '',
-      label: _propString('label'),
-      min: _num(_props['min']),
-      max: _num(_props['max']),
-      suffix: _propString('suffix'),
-      enabled: _props['enabled'] != false,
+    return _withFieldError(
+      context,
+      _PluginNumberField(
+        controller: controller,
+        bind: _string(_props['bind']) ?? '',
+        label: _propString('label'),
+        min: _num(_props['min']),
+        max: _num(_props['max']),
+        suffix: _propString('suffix'),
+        enabled: _props['enabled'] != false,
+      ),
     );
   }
 
   Widget _buildSelect(BuildContext context) {
-    return _PluginSelectField(
-      controller: controller,
-      bind: _string(_props['bind']) ?? '',
-      label: _propString('label'),
-      placeholder: _propString('placeholder'),
-      options: _propValue('options') is List
-          ? (_propValue('options')! as List).cast<Object?>()
-          : const <Object?>[],
-      onChange: _actionRef(_props['onChange']),
+    return _withFieldError(
+      context,
+      _PluginSelectField(
+        controller: controller,
+        bind: _string(_props['bind']) ?? '',
+        label: _propString('label'),
+        placeholder: _propString('placeholder'),
+        options: _propValue('options') is List
+            ? (_propValue('options')! as List).cast<Object?>()
+            : const <Object?>[],
+        onChange: _actionRef(_props['onChange']),
+      ),
     );
   }
 
@@ -899,16 +1008,19 @@ class PluginUiRenderer extends StatelessWidget {
   }
 
   Widget _buildCodeEditor(BuildContext context) {
-    return _PluginCodeEditor(
-      pluginId: pluginId,
-      controller: controller,
-      bind: _string(_props['bind']) ?? '',
-      label: _propString('label'),
-      placeholder: _propString('placeholder'),
-      enabled: _props['enabled'] != false,
-      minLines: _int(_props['minLines']) ?? 6,
-      maxLines: _int(_props['maxLines']) ?? 12,
-      testKey: node.testKey,
+    return _withFieldError(
+      context,
+      _PluginCodeEditor(
+        pluginId: pluginId,
+        controller: controller,
+        bind: _string(_props['bind']) ?? '',
+        label: _propString('label'),
+        placeholder: _propString('placeholder'),
+        enabled: _props['enabled'] != false,
+        minLines: _int(_props['minLines']) ?? 6,
+        maxLines: _int(_props['maxLines']) ?? 12,
+        testKey: node.testKey,
+      ),
     );
   }
 
@@ -979,95 +1091,114 @@ class PluginUiRenderer extends StatelessWidget {
       );
     }
     final selectBind = _string(_props['selectBind']);
-    final tableRows = <TableRow>[];
-    tableRows.add(
-      TableRow(
-        decoration: BoxDecoration(color: scheme.surfaceContainerHighest),
-        children: <Widget>[
-          if (selectBind != null) const SizedBox.shrink(),
-          for (final column in columns)
-            _gridCell(
-              context,
-              column.label,
-              bold: true,
-              align: column.align,
-              muted: true,
-            ),
-          if (actions.isNotEmpty)
-            _gridCell(context, '操作', bold: true, muted: true),
-        ],
-      ),
-    );
-    for (var index = 0; index < rows.length; index++) {
-      final row = rows[index];
-      final rowController = _ItemControllerView(
-        base: controller,
-        item: row,
-        index: index,
-        count: rows.length,
-      );
+    Widget buildTable(BuildContext gridContext, int start, int limit) {
+      final tableRows = <TableRow>[];
       tableRows.add(
         TableRow(
-          decoration: BoxDecoration(
-            border: Border(
-              bottom: BorderSide(color: scheme.outlineVariant, width: 0.6),
-            ),
-          ),
+          decoration: BoxDecoration(color: scheme.surfaceContainerHighest),
           children: <Widget>[
-            if (selectBind != null)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxs),
-                child: Checkbox(
-                  value: rowController.resolvePath(selectBind) == true,
-                  onChanged: (next) {
-                    rowController.setFormValue(selectBind, next == true);
-                  },
-                ),
-              ),
+            if (selectBind != null) const SizedBox.shrink(),
             for (final column in columns)
               _gridCell(
-                context,
-                controller.formatValue(
-                  rowController.resolvePath('item.${column.key}'),
-                  column.format,
-                ),
+                gridContext,
+                column.label,
+                bold: true,
                 align: column.align,
+                muted: true,
               ),
             if (actions.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxs),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    for (final action in actions)
-                      if (action is _DataGridAction)
-                        _gridActionButton(context, rowController, action)
-                      else if (action is PluginUiNode)
-                        PluginUiRenderer(
-                          pluginId: pluginId,
-                          controller: rowController,
-                          node: action,
-                          imageResolver: imageResolver,
-                        ),
-                  ],
-                ),
-              ),
+              _gridCell(gridContext, '操作', bold: true, muted: true),
           ],
         ),
       );
+      final end = start + limit > rows.length ? rows.length : start + limit;
+      for (var index = start; index < end; index++) {
+        final row = rows[index];
+        final rowController = _ItemControllerView(
+          base: controller,
+          item: row,
+          index: index,
+          count: rows.length,
+        );
+        tableRows.add(
+          TableRow(
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(color: scheme.outlineVariant, width: 0.6),
+              ),
+            ),
+            children: <Widget>[
+              if (selectBind != null)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: AppSpacing.xxs,
+                  ),
+                  child: Checkbox(
+                    value: rowController.resolvePath(selectBind) == true,
+                    onChanged: (next) {
+                      rowController.setFormValue(selectBind, next == true);
+                    },
+                  ),
+                ),
+              for (final column in columns)
+                _gridCell(
+                  gridContext,
+                  controller.formatValue(
+                    rowController.resolvePath('item.${column.key}'),
+                    column.format,
+                  ),
+                  align: column.align,
+                ),
+              if (actions.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: AppSpacing.xxs,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      for (final action in actions)
+                        if (action is _DataGridAction)
+                          _gridActionButton(gridContext, rowController, action)
+                        else if (action is PluginUiNode)
+                          PluginUiRenderer(
+                            pluginId: pluginId,
+                            controller: rowController,
+                            node: action,
+                            imageResolver: imageResolver,
+                          ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        );
+      }
+      return Table(
+        columnWidths: <int, TableColumnWidth>{
+          if (selectBind != null) 0: const IntrinsicColumnWidth(),
+          for (var index = 0; index < columns.length; index++)
+            index + (selectBind == null ? 0 : 1): const FlexColumnWidth(),
+          if (actions.isNotEmpty)
+            columns.length + (selectBind == null ? 0 : 1):
+                const IntrinsicColumnWidth(),
+        },
+        defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+        children: tableRows,
+      );
     }
-    return Table(
-      columnWidths: <int, TableColumnWidth>{
-        if (selectBind != null) 0: const IntrinsicColumnWidth(),
-        for (var index = 0; index < columns.length; index++)
-          index + (selectBind == null ? 0 : 1): const FlexColumnWidth(),
-        if (actions.isNotEmpty)
-          columns.length + (selectBind == null ? 0 : 1):
-              const IntrinsicColumnWidth(),
-      },
-      defaultVerticalAlignment: TableCellVerticalAlignment.middle,
-      children: tableRows,
-    );
+
+    final rawPageSize = _int(_props['pageSize']);
+    if (rawPageSize != null && rawPageSize > 0 && rows.length > rawPageSize) {
+      final pageSize = rawPageSize.clamp(1, 200).toInt();
+      return _PluginDataGridPager(
+        pageSize: pageSize,
+        total: rows.length,
+        builder: (gridContext, start, limit) =>
+            buildTable(gridContext, start, limit),
+      );
+    }
+    return buildTable(context, 0, rows.length);
   }
 
   Widget _gridCell(
@@ -1109,7 +1240,20 @@ class PluginUiRenderer extends StatelessWidget {
     final onPressed = disabled || running
         ? null
         : () => unawaited(_runGridAction(context, rowController, action));
-    final label = Text(action.label);
+    final Widget label = running
+        ? Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              const SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              Text(action.label),
+            ],
+          )
+        : Text(action.label);
     return switch (action.variant) {
       'primary' => FilledButton(onPressed: onPressed, child: label),
       'danger' => FilledButton(
@@ -1502,6 +1646,11 @@ class PluginUiRenderer extends StatelessWidget {
   ) async {
     if (actions.isEmpty) {
       return;
+    }
+    if (node.type == 'button' && _propBool('validate')) {
+      if (!controller.validateForm()) {
+        return;
+      }
     }
     final confirm = _map(_props['confirm']);
     if (confirm != null) {
@@ -1903,6 +2052,220 @@ class _ItemControllerView extends PluginUiController {
 
   Object? baseResolve(String path, {Object? event}) =>
       super.resolvePath(path, event: event);
+}
+
+class _PluginTabs extends StatefulWidget {
+  const _PluginTabs({
+    required this.pluginId,
+    required this.controller,
+    required this.node,
+    required this.bind,
+    required this.gap,
+    this.imageResolver,
+  });
+
+  final String pluginId;
+  final PluginUiController controller;
+  final PluginUiNode node;
+  final String? bind;
+  final double gap;
+  final PluginImageResolver? imageResolver;
+
+  @override
+  State<_PluginTabs> createState() => _PluginTabsState();
+}
+
+class _PluginTabsState extends State<_PluginTabs> {
+  int _localIndex = 0;
+
+  List<PluginUiNode> get _tabs => widget.node.children
+      .where((child) => child.type == 'tab')
+      .toList(growable: false);
+
+  int _selectedIndex(int count) {
+    final bind = widget.bind;
+    if (bind == null) {
+      return _localIndex < 0 || _localIndex >= count ? 0 : _localIndex;
+    }
+    final raw = widget.controller.resolvePath(bind);
+    final parsed = raw is num
+        ? raw.toInt()
+        : int.tryParse(raw?.toString() ?? '');
+    final index = parsed ?? 0;
+    return index >= 0 && index < count ? index : 0;
+  }
+
+  void _select(int index) {
+    final bind = widget.bind;
+    if (bind != null) {
+      widget.controller.setFormValue(bind, index);
+    } else {
+      setState(() => _localIndex = index);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: widget.controller,
+      builder: (context, _) {
+        final tabs = _tabs;
+        if (tabs.isEmpty) {
+          return const SizedBox.shrink();
+        }
+        final scheme = Theme.of(context).colorScheme;
+        final selected = _selectedIndex(tabs.length);
+        final chips = <Widget>[];
+        for (var index = 0; index < tabs.length; index++) {
+          final tab = tabs[index];
+          final label =
+              widget.controller
+                  .resolveNodeValue(tab.props['label'])
+                  ?.toString() ??
+              '';
+          final rawIcon = widget.controller.resolveBoundValue(
+            tab.props['icon'],
+          );
+          final iconName = rawIcon is String && rawIcon.trim().isNotEmpty
+              ? rawIcon
+              : null;
+          final badge =
+              widget.controller
+                  .resolveNodeValue(tab.props['badge'])
+                  ?.toString()
+                  .trim() ??
+              '';
+          chips.add(
+            ChoiceChip(
+              label: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  if (iconName != null) ...<Widget>[
+                    Icon(pluginActionIcon(iconName), size: 16),
+                    const SizedBox(width: AppSpacing.xxs),
+                  ],
+                  Text(label),
+                  if (badge.isNotEmpty) ...<Widget>[
+                    const SizedBox(width: AppSpacing.xxs),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 1,
+                      ),
+                      decoration: BoxDecoration(
+                        color: scheme.primaryContainer,
+                        borderRadius: BorderRadius.circular(AppRadii.xs),
+                      ),
+                      child: Text(
+                        badge,
+                        style: TextStyle(
+                          fontSize: 10,
+                          height: 1.2,
+                          color: scheme.onPrimaryContainer,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              selected: index == selected,
+              onSelected: (_) => _select(index),
+            ),
+          );
+        }
+        final gap = widget.gap <= 0 ? AppSpacing.xs : widget.gap;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Wrap(spacing: gap, runSpacing: gap, children: chips),
+            if (widget.gap > 0) SizedBox(height: widget.gap),
+            PluginUiRenderer(
+              pluginId: widget.pluginId,
+              controller: widget.controller,
+              node: tabs[selected],
+              imageResolver: widget.imageResolver,
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _PluginDataGridPager extends StatefulWidget {
+  const _PluginDataGridPager({
+    required this.pageSize,
+    required this.total,
+    required this.builder,
+  });
+
+  final int pageSize;
+  final int total;
+  final Widget Function(BuildContext context, int start, int limit) builder;
+
+  @override
+  State<_PluginDataGridPager> createState() => _PluginDataGridPagerState();
+}
+
+class _PluginDataGridPagerState extends State<_PluginDataGridPager> {
+  int _page = 0;
+
+  int get _pageCount =>
+      widget.total <= 0 ? 1 : (widget.total / widget.pageSize).ceil();
+
+  int _clamp(int page, int count) {
+    if (page < 0) {
+      return 0;
+    }
+    return page >= count ? count - 1 : page;
+  }
+
+  @override
+  void didUpdateWidget(covariant _PluginDataGridPager oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = _clamp(_page, _pageCount);
+    if (next != _page) {
+      _page = next;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final count = _pageCount;
+    final page = _clamp(_page, count);
+    if (page != _page) {
+      _page = page;
+    }
+    final start = page * widget.pageSize;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        widget.builder(context, start, widget.pageSize),
+        const SizedBox(height: AppSpacing.sm),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: <Widget>[
+            TextButton(
+              onPressed: page > 0
+                  ? () => setState(() => _page = page - 1)
+                  : null,
+              child: const Text('上一页'),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+              child: Text('第 ${page + 1} / $count 页'),
+            ),
+            TextButton(
+              onPressed: page < count - 1
+                  ? () => setState(() => _page = page + 1)
+                  : null,
+              child: const Text('下一页'),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
 }
 
 class _PluginTextField extends StatefulWidget {

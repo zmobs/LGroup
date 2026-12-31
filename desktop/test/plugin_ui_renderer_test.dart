@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_page_host.dart';
+import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_ui_controller.dart';
 import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_ui_renderer.dart';
 import 'package:lgroup_plugin_core/plugin_core.dart';
 import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_ui_tokens.dart';
@@ -1478,6 +1479,290 @@ void main() {
     await tester.pumpAndSettle();
     expect(dispatcher.calls.last.action, 'dialog.confirm');
     expect(find.text('ok'), findsOneWidget);
+  });
+
+  testWidgets('tabs 默认渲染第一个 tab，切换到第二个并支持绑定与 badge', (tester) async {
+    final dispatcher = _FakeDispatcher();
+    final document = _document(<String, Object?>{
+      'type': 'column',
+      'children': <Object?>[
+        <String, Object?>{
+          'type': 'tabs',
+          'bind': 'form.active',
+          'children': <Object?>[
+            <String, Object?>{
+              'type': 'tab',
+              'label': '第一页',
+              'children': <Object?>[
+                <String, Object?>{'type': 'text', 'text': '内容一'},
+              ],
+            },
+            <String, Object?>{
+              'type': 'tab',
+              'label': <String, Object?>{'bind': 'state.secondLabel'},
+              'icon': 'settings',
+              'badge': <String, Object?>{'bind': 'state.badgeCount'},
+              'children': <Object?>[
+                <String, Object?>{'type': 'text', 'text': '内容二'},
+              ],
+            },
+          ],
+        },
+        <String, Object?>{
+          'type': 'button',
+          'label': '读取',
+          'onTap': <String, Object?>{
+            'action': 'test.read',
+            'params': <String, Object?>{'active': '{{form.active}}'},
+          },
+        },
+      ],
+    });
+    await _pump(
+      tester,
+      document: document,
+      dispatcher: dispatcher,
+      initialState: const <String, Object?>{
+        'secondLabel': '第二页',
+        'badgeCount': 3,
+      },
+      initialForm: const <String, Object?>{'active': 0},
+    );
+    expect(find.text('内容一'), findsOneWidget);
+    expect(find.text('内容二'), findsNothing);
+    expect(find.text('第二页'), findsOneWidget);
+    expect(find.text('3'), findsOneWidget);
+
+    await tester.tap(find.text('第二页'));
+    await tester.pumpAndSettle();
+    expect(find.text('内容二'), findsOneWidget);
+    expect(find.text('内容一'), findsNothing);
+
+    await tester.tap(find.text('读取'));
+    await tester.pumpAndSettle();
+    expect(dispatcher.calls.single.action, 'test.read');
+    expect(dispatcher.calls.single.params['active'], 1);
+  });
+
+  testWidgets('表单校验失败阻止动作并显示字段错误，合法后清除错误', (tester) async {
+    final dispatcher = _FakeDispatcher();
+    final document = _document(<String, Object?>{
+      'type': 'column',
+      'children': <Object?>[
+        <String, Object?>{
+          'type': 'textField',
+          'bind': 'form.name',
+          'label': '名称',
+          'required': true,
+          'minLength': 2,
+          'pattern': '^[a-z]+${r'$'}',
+          'testKey': 'name',
+        },
+        <String, Object?>{
+          'type': 'button',
+          'label': '保存',
+          'validate': <String, Object?>{'bind': 'state.needValidate'},
+          'onTap': <String, Object?>{'action': 'test.save'},
+        },
+      ],
+    });
+    await _pump(
+      tester,
+      document: document,
+      dispatcher: dispatcher,
+      initialState: const <String, Object?>{'needValidate': true},
+      initialForm: const <String, Object?>{'name': ''},
+    );
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(dispatcher.calls, isEmpty);
+    expect(find.text('此项为必填项'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('plugin:test:name:input')),
+      'A1',
+    );
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(dispatcher.calls, isEmpty);
+    expect(find.text('格式不正确'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('plugin:test:name:input')),
+      'abc',
+    );
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(dispatcher.calls.single.action, 'test.save');
+    expect(find.text('此项为必填项'), findsNothing);
+    expect(find.text('格式不正确'), findsNothing);
+  });
+
+  testWidgets('list 超过 50 行且有高度约束时使用 ListView 虚拟化并可滚动', (tester) async {
+    final dispatcher = _FakeDispatcher();
+    final document = _document(<String, Object?>{
+      'type': 'list',
+      'height': 200,
+      'items': <String, Object?>{'bind': 'state.rows'},
+      'item': <String, Object?>{
+        'type': 'text',
+        'text': <String, Object?>{'bind': 'item.name'},
+      },
+    });
+    final rows = <Object?>[
+      for (var index = 0; index < 60; index++)
+        <String, Object?>{'id': index, 'name': 'row $index'},
+    ];
+    await _pump(
+      tester,
+      document: document,
+      dispatcher: dispatcher,
+      initialState: <String, Object?>{'rows': rows},
+    );
+    expect(find.byType(ListView), findsOneWidget);
+    expect(find.text('row 0'), findsOneWidget);
+    expect(find.text('row 59'), findsNothing);
+    await tester.scrollUntilVisible(
+      find.text('row 59'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('row 59'), findsOneWidget);
+  });
+
+  testWidgets('dataGrid pageSize=2 本地分页且 selectBind 按原始行下标写回', (tester) async {
+    final dispatcher = _FakeDispatcher();
+    final document = _document(<String, Object?>{
+      'type': 'column',
+      'children': <Object?>[
+        <String, Object?>{
+          'type': 'dataGrid',
+          'rows': <String, Object?>{'bind': 'state.rows'},
+          'pageSize': 2,
+          'columns': <Object?>[
+            <String, Object?>{'key': 'name', 'label': '名称'},
+          ],
+          'selectBind': 'form.selected',
+        },
+        <String, Object?>{
+          'type': 'button',
+          'label': '读取选择',
+          'onTap': <String, Object?>{
+            'action': 'test.selected',
+            'params': <String, Object?>{
+              'selected': '{{form.selected}}',
+            },
+          },
+        },
+      ],
+    });
+    await _pump(
+      tester,
+      document: document,
+      dispatcher: dispatcher,
+      initialState: const <String, Object?>{
+        'rows': <Object?>[
+          <String, Object?>{'name': 'A'},
+          <String, Object?>{'name': 'B'},
+          <String, Object?>{'name': 'C'},
+        ],
+      },
+      initialForm: const <String, Object?>{
+        'selected': <Object?>[false, false, false],
+      },
+    );
+    expect(find.text('A'), findsOneWidget);
+    expect(find.text('B'), findsOneWidget);
+    expect(find.text('C'), findsNothing);
+    expect(find.text('第 1 / 2 页'), findsOneWidget);
+
+    await tester.tap(find.text('下一页'));
+    await tester.pumpAndSettle();
+    expect(find.text('A'), findsNothing);
+    expect(find.text('C'), findsOneWidget);
+    expect(find.text('第 2 / 2 页'), findsOneWidget);
+
+    await tester.tap(find.byType(Checkbox));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('读取选择'));
+    await tester.pumpAndSettle();
+    expect(dispatcher.calls.single.params['selected'], <Object?>[
+      false,
+      false,
+      true,
+    ]);
+  });
+
+  testWidgets('旧式行操作按钮在途时显示行内 spinner 并在完成后恢复', (tester) async {
+    final completer = Completer<PluginActionResult>();
+    final dispatcher = _AsyncDispatcher(
+      onDispatch: (action, params) => action == 'row.slow'
+          ? completer.future
+          : Future<PluginActionResult>.value(const PluginActionResult()),
+    );
+    final document = _document(<String, Object?>{
+      'type': 'dataGrid',
+      'rows': <String, Object?>{'bind': 'state.rows'},
+      'columns': <Object?>[
+        <String, Object?>{'key': 'name', 'label': '名称'},
+      ],
+      'rowActions': <Object?>[
+        <String, Object?>{
+          'label': '处理',
+          'variant': 'primary',
+          'onTap': <String, Object?>{
+            'action': 'row.slow',
+            'params': <String, Object?>{'name': '{{item.name}}'},
+          },
+        },
+      ],
+    });
+    await _pump(
+      tester,
+      document: document,
+      dispatcher: dispatcher,
+      initialState: const <String, Object?>{
+        'rows': <Object?>[
+          <String, Object?>{'name': 'A'},
+        ],
+      },
+    );
+    await tester.tap(find.text('处理'));
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    completer.complete(const PluginActionResult());
+    await tester.pumpAndSettle();
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text('处理'), findsOneWidget);
+  });
+
+  test('ui.set_busy 切换手动忙碌态并可清除', () async {
+    final document = _document(<String, Object?>{
+      'type': 'column',
+      'children': <Object?>[],
+    });
+    final controller = PluginUiController(
+      pluginId: 'test',
+      document: document,
+      dispatcher: _FakeDispatcher(),
+    );
+    expect(controller.busy, isFalse);
+    await controller.dispatch(
+      const PluginUiActionRef(
+        action: 'ui.set_busy',
+        params: <String, Object?>{'value': true},
+      ),
+    );
+    expect(controller.busy, isTrue);
+    expect(controller.resolvePath('ui.busy'), isTrue);
+    await controller.dispatch(
+      const PluginUiActionRef(
+        action: 'ui.set_busy',
+        params: <String, Object?>{'value': false},
+      ),
+    );
+    expect(controller.busy, isFalse);
+    expect(controller.resolvePath('ui.busy'), isFalse);
   });
 }
 

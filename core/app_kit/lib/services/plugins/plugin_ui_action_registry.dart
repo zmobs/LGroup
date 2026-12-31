@@ -215,6 +215,9 @@ final class PluginUiActionRegistry implements PluginHostActionRegistry {
   /// `ui.set_form` 由页面控制器内建：把字段写进 `form`（按钮打开弹窗等）。
   static const String setFormActionId = 'ui.set_form';
 
+  /// `ui.set_busy` 由页面控制器内建：切换页面手动忙碌态（`ui.busy`）。
+  static const String setBusyActionId = 'ui.set_busy';
+
   /// 页面控制器内建：重跑 `onLoad` / `pluginUi.render`。
   static const String reloadActionId = pluginReloadActionId;
 
@@ -227,12 +230,14 @@ final class PluginUiActionRegistry implements PluginHostActionRegistry {
       actionId == closeActionId ||
       actionId == cancelActionId ||
       actionId == setFormActionId ||
+      actionId == setBusyActionId ||
       actionId == reloadActionId ||
       actionId == navigateActionId ||
       actionId == backActionId ||
       _handlers.containsKey(actionId);
 
-  /// 已注册的宿主动作 id（不含 `ui.close` / `ui.cancel` / `ui.set_form`）。
+  /// 已注册的宿主动作 id（不含 `ui.close` / `ui.cancel` / `ui.set_form` /
+  /// `ui.set_busy`）。
   Iterable<String> get actionIds => _handlers.keys;
 
   void register(PluginActionHandler handler) {

@@ -54,6 +54,23 @@
       "apiVersion": 1
     },
     {
+      "id": "ui.set_busy",
+      "group": "ui",
+      "summary": "设置/清除页面手动忙碌态（宿主内建）。",
+      "params": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "boolean",
+            "description": "目标忙碌态，缺省 true"
+          }
+        },
+        "additionalProperties": true
+      },
+      "returns": {},
+      "apiVersion": 1
+    },
+    {
       "id": "plugin.reload",
       "group": "ui",
       "summary": "重新加载页面：静态页重跑 onLoad，脚本 UI 重跑 onLoad + render（宿主内建）。",

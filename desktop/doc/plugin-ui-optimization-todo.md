@@ -1,6 +1,6 @@
 ﻿# DSL 引擎（plugin-ui）待优化清单
 
-> 状态：审查完成（2026-12-23）；**批次 1 已落地**（P0-1/2/3/7/9/10/12）；**批次 2 已完成 P0-8/P1-1/P1-17/P1-18**（2026-12-31），剩余 P0-4/P0-5/P0-6/P1-19 等；批次 3 未开始
+> 状态：审查完成（2026-12-23）；**批次 1 已落地**（P0-1/2/3/7/9/10/12）；**批次 2 全部完成**（2026-12-31：P0-8/P1-1/P1-17/P1-18 + P0-4/P0-5/P0-6/P1-19）；剩余批次 3（P0-11、P1-15、P1-22、P1-23、P2-* 等），未开始
 > 基线：`main@10f2c3e`（审查时点）
 > 范围：`core/plugin_core`（组件白名单 / ui.json 校验 / Host API 目录）+ `core/app_kit/lib/widgets/plugin_ui`（渲染器 / 控制器 / 页面宿主）+ `desktop/doc/plugin-ui-spec.md`
 > 说明：本清单只记录「表达力 / 运行时」缺口，不评价具体插件。每条给出证据 `file:line` 与建议方案；`[ ]` 用于逐条销账，`[x]` 表示已处理。
@@ -36,18 +36,18 @@
   - 现状：`options` 必须是静态数组，不能来自 `state.*`。
   - 证据：`core/plugin_core/lib/src/ui_document.dart:1145`（`_checkOptions` 只认数组）；`plugin_ui_renderer.dart:694`。
   - 方案：允许 `options: {bind: "state.options"}`（元素仍是 `{value,label}`），校验器放行 Map 绑定；顺带支持 `disabled` 选项。
-- [ ] **P0-4 表单校验与字段错误**
+- [x] **P0-4 表单校验与字段错误**
   - 现状：`textField.required` 只在校验器里当元数据，渲染器从不读取；没有字段级错误、没有「提交时校验」。
   - 证据：`ui_schema.dart:79-91`（`required` 声明）；渲染器全局 grep 无 `_props['required']`。
-  - 方案：输入组件支持 `required` / `minLength` / `maxLength` / `pattern`，宿主在按钮 `validate`（或表单容器 `form`）上统一校验，错误文案写回 `form` 的 `errors.<field>`，渲染器展示。
-- [ ] **P0-5 多页面 / 页面栈**
+  - 方案（已落地 2026-12-31）：`textField` / `codeEditor` 支持 `required` / `minLength` / `maxLength` / `pattern`（正则字符串），`numberField` 支持 `required` / `min` / `max` 校验，`select` 支持 `required`，`checkbox` 支持 `required`（必须勾选）。`button.validate`（布尔或绑定）点击且为真时先调用宿主校验当前页面可见表单字段（`dialog` 仅在打开时校验其内容；`tabs` 有 `form.*` bind 时只校验当前 tab，否则校验全部 tab）；校验失败不弹 `confirm`、不执行 `onTap`；错误写入 `form.errors.<字段路径去掉 form. 前缀>`，无错误时清空；渲染器在 `textField` / `codeEditor` / `numberField` / `select` 下方展示错误文案。限制：错误文案为宿主内置中文（必填/长度/格式/数值范围），不支持自定义文案或插件侧多语言。契约见 `plugin-ui-spec.md` §4.3 / §4.3.1。
+- [x] **P0-5 多页面 / 页面栈**
   - 现状：声明式 UI 只有 `dialog` + `visibleIf` 切换，没有 tabs / stepper / 路由 / 返回栈。
   - 证据：`ui_schema.dart` 组件白名单无导航类组件；`plugin_page_host.dart:224-250` 只有一个滚动页面。
-  - 方案：先评估最小方案——`pages` + `page` 容器 + `form.currentPage`，或 `tabs` 组件（`segmented` 升级版：内容区按 `visibleIf` 切换、支持图标/角标）。不引入任意路由。
-- [ ] **P0-6 列表虚拟化 / 本地分页**
+  - 方案（已落地 2026-12-31）：新增 `tabs` / `tab` 组件（未做 `pages`/`page` 页面栈或 stepper）。`tabs` 容器：`bind`（可选，`form.*` 选中下标如 `form.activeTab`；缺省时选中态仅本地维护）、`gap`（数值/token/绑定）、children 至少 1 个 `tab`；`tab` 仅允许作为 `tabs` 的直接子节点，`label` 必填（字符串或绑定，≤40 字），可选 `icon`（动作图标 token/绑定）与 `badge`（字符串/绑定，≤20 字），children 为页内容节点。渲染为顶部可选标签栏 + 只显示当前 tab 内容；不引入任意路由，也不提供页面切换动画或返回栈。契约见 `plugin-ui-spec.md` §4.1。
+- [x] **P0-6 列表虚拟化 / 本地分页**
   - 现状：`list` 用 `Column` 一次性构建全部行；`dataGrid` 用 `Table` 全量构建。
   - 证据：`plugin_ui_renderer.dart:595-615`、`:899-959`。
-  - 方案：`list` 超过阈值（如 50 行）切 `ListView.builder`（页面已有滚动，需要配合 `shrinkWrap` 或「内嵌固定高度 + 独立滚动」新属性）；`dataGrid` 加 `pageSize` 或懒加载。
+  - 方案（已落地 2026-12-31）：`list`（items 路径）行数 > 50 且所在布局有有限高度约束（如通过通用 `height`/`maxHeight` 限定）时切换为 `ListView.builder` 懒构建；高度无界或 ≤ 50 行仍走原有动画列表；行内仍可用 `item.index` / `item.count`（限制：虚拟化需有界高度，无界高度下不启用）。`dataGrid` 新增 `pageSize`（1–200）：提供且行数超过 `pageSize` 时做本地分页，表格下方显示「上一页 / 第 X / Y 页 / 下一页」，`selectBind` 行下标仍按原始行，未提供或行数 ≤ `pageSize` 保持原样（限制：是本地分页而非懒加载）。契约见 `plugin-ui-spec.md` §4.2。
 - [x] **P0-7 条件表达式（and / or / 比较）**
   - 现状：`visibleIf` / `disabledIf` 只支持单条件 `equals/notEquals/inList/exists/empty`。
   - 证据：`core/plugin_core/lib/src/ui_document.dart:26-53`（枚举）；`plugin_ui_controller.dart:752-765`。
@@ -133,7 +133,7 @@
 
 - [x] **P1-18 一节点多动作**：`onTap` 支持数组（串行执行、失败即停）或 `then` 链；覆盖「打开弹窗 + 重置表单」「保存 + 刷新列表」。
   - 已落地（2026-12-31）：`onTap` / `onLongPress` / `button.onTap` 支持单个动作对象或动作对象数组（最多 8 个）；数组按顺序串行执行，某动作失败/超时/异常即停止后续动作；`confirm` 仍只确认一次；旧单对象完全兼容。`then` 链未单独实现。契约见 `plugin-ui-spec.md` §4.4。
-- [ ] **P1-19 行级 / 节点级 busy**：当前去重按 `action+params`，按钮会单独变灰，但页面进度条是全局一条；补行内 spinner 与 `ui.set_busy` 声明。（进展：typed rowActions 的 `switch` / 控件已支持动作在途禁用与乐观态回滚，见 P0-14；行内 spinner 与声明式 busy 仍待做）
+- [x] **P1-19 行级 / 节点级 busy**：当前去重按 `action+params`，按钮会单独变灰，但页面进度条是全局一条；补行内 spinner 与 `ui.set_busy` 声明。（已落地 2026-12-31：旧式 `dataGrid.rowActions` 按钮在动作在途时按钮内显示行内 spinner 并禁用；typed rowActions 控件此前已支持在途禁用/乐观态。页面控制器新增内建动作 `ui.set_busy`：参数 `value`（布尔，缺省 true），设置/清除页面手动忙碌态，反映在 `ui.busy` 绑定与宿主页面顶部进度条，与在途动作计数相互独立；插件使用需把 `ui.set_busy` 写进 `manifest.uses`。限制：`ui.set_busy` 是页面级手动忙碌态，不是节点/行级独立计数；节点级 busy 仍按动作在途推导）
 - [ ] **P1-20 声明式超时 / 去抖 / 重试**：动作对象支持 `timeoutMs`（宿主校验不超过硬上限）、`debounceMs`，替代只能靠宿主动作实现 `PluginActionTimeoutAware`。
 - [ ] **P1-21 错误定位**：失败结果支持 `fields: {路径: 文案}`，渲染器把错误挂到对应输入组件，而不是只显示页面顶部 error 条。
 
@@ -171,14 +171,14 @@
 
 验收：`plugin-ui-spec.md` 更新 + `ui_document_test` 正反例 + 渲染 widget 测试；用网址收藏（列表行点击、分组下拉）与启动项（多动作）各做一次真实插件回归。
 
-### 批次 2：结构与体验 —— 🚧 进行中（2026-12-31）
+### 批次 2：结构与体验 —— ✅ 已完成（2026-12-31）
 
-已完成：P0-8 尺寸表达、P1-1 dialog 增强、P1-17 列表项索引/总数、P1-18 多动作。
-剩余：P0-4 表单校验、P0-5 页面栈、P0-6 列表虚拟化、P1-19 行级 busy 等。
+已完成：P0-8 尺寸表达、P1-1 dialog 增强、P1-17 列表项索引/总数、P1-18 多动作；本轮收尾 P0-4 表单校验与字段错误、P0-5 `tabs`/`tab`（不含页面栈/路由）、P0-6 `list` 虚拟化与 `dataGrid.pageSize` 本地分页、P1-19 行级 spinner 与 `ui.set_busy`。
+说明与限制：`tabs` 无路由/页面切换动画；`list` 虚拟化需有界高度；`dataGrid` 是本地分页而非懒加载；校验文案为宿主内置中文；`ui.set_busy` 是页面级手动忙碌态。
 
 ### 批次 3：长期 / 工程
 
-P0-11 共享元素、P1-15 定时刷新、P1-22 无障碍、P1-23 版本协商、P2-1 渲染性能、P2-3 调试工具。
+P0-11 共享元素、P1-15 定时刷新、P1-22 无障碍、P1-23 版本协商、P2-*（P2-1 渲染性能、P2-2 多语言、P2-3 调试工具、P2-4 渲染测试基线、P2-5 脚本 UI 对齐）等。
 
 ## 8. 验收与门禁
 

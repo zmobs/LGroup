@@ -122,6 +122,7 @@ class PluginUiController extends ChangeNotifier {
       <String, PluginActionReporter>{};
   final Map<String, _ControllerJob> _jobs = <String, _ControllerJob>{};
   int _busyCount = 0;
+  bool _manualBusy = false;
   int _jobSeq = 0;
   bool _disposed = false;
 
@@ -135,7 +136,7 @@ class PluginUiController extends ChangeNotifier {
   ///
   /// 与 v1 不同，动作之间不再互斥：并发动作各自独立，只有同一个
   /// `action + 解析后的 params` 正在执行时才会被去重（见 [isBusy]）。
-  bool get busy => _busyCount > 0;
+  bool get busy => _busyCount > 0 || _manualBusy;
   String? error;
   bool closeRequested = false;
 
@@ -250,6 +251,18 @@ class PluginUiController extends ChangeNotifier {
     }
     if (action.action == 'ui.set_form') {
       setFormFields(action.params, event: event);
+      return true;
+    }
+    if (action.action == 'ui.set_busy') {
+      final resolved = resolveValue(action.params, event: event);
+      final params = resolved is Map<String, Object?>
+          ? resolved
+          : const <String, Object?>{};
+      final rawValue = params['value'];
+      _manualBusy = rawValue is bool ? rawValue : true;
+      if (!_disposed) {
+        notifyListeners();
+      }
       return true;
     }
     if (action.action == pluginReloadActionId) {
@@ -909,6 +922,154 @@ class PluginUiController extends ChangeNotifier {
     if (changed) {
       notifyListeners();
     }
+  }
+
+  /// 校验当前文档里所有可见、`form.*` 绑定的输入字段。
+  ///
+  /// 错误写入 `form['errors']`（键为去掉 `form.` 前缀的字段路径），无错误时
+  /// 写入空 map 清掉旧错误；校验不依赖渲染。
+  bool validateForm() {
+    final errors = <String, String>{};
+    _validateNode(document.root, errors);
+    form['errors'] = Map<String, String>.from(errors);
+    if (!_disposed) {
+      notifyListeners();
+    }
+    return errors.isEmpty;
+  }
+
+  void _validateNode(PluginUiNode node, Map<String, String> errors) {
+    if (!isVisible(node.visibleIf)) {
+      return;
+    }
+    final bind = _formBind(node);
+    if (bind != null) {
+      final message = _validateField(node, bind);
+      if (message != null) {
+        errors[bind.substring('form.'.length)] = message;
+      }
+    }
+    if (node.type == 'dialog') {
+      final raw = node.props['bind'];
+      final open = raw is String && resolvePath(raw) == true;
+      if (!open) {
+        return;
+      }
+      for (final child in node.children) {
+        _validateNode(child, errors);
+      }
+      return;
+    }
+    if (node.type == 'tabs') {
+      final raw = node.props['bind'];
+      if (raw is String && raw.startsWith('form.')) {
+        final value = resolvePath(raw);
+        final parsed = value is num
+            ? value.toInt()
+            : int.tryParse(value?.toString() ?? '');
+        final tabs = node.children;
+        if (tabs.isNotEmpty) {
+          var index = parsed ?? 0;
+          if (index < 0 || index >= tabs.length) {
+            index = 0;
+          }
+          _validateNode(tabs[index], errors);
+          return;
+        }
+      }
+      for (final child in node.children) {
+        _validateNode(child, errors);
+      }
+      return;
+    }
+    for (final child in node.children) {
+      _validateNode(child, errors);
+    }
+  }
+
+  String? _formBind(PluginUiNode node) {
+    switch (node.type) {
+      case 'textField':
+      case 'codeEditor':
+      case 'numberField':
+      case 'select':
+      case 'checkbox':
+        break;
+      default:
+        return null;
+    }
+    final raw = node.props['bind'];
+    if (raw is String && raw.startsWith('form.')) {
+      return raw;
+    }
+    return null;
+  }
+
+  String? _validateField(PluginUiNode node, String bind) {
+    final props = node.props;
+    final value = resolvePath(bind);
+    final required = props['required'] == true;
+    if (node.type == 'checkbox') {
+      if (required && value != true) {
+        return '请勾选此项';
+      }
+      return null;
+    }
+    if (required && _isEmpty(value)) {
+      return '此项为必填项';
+    }
+    final text = value == null ? '' : value.toString();
+    final hasText = text.trim().isNotEmpty;
+    if (node.type == 'textField' || node.type == 'codeEditor') {
+      final minLength = props['minLength'];
+      if (minLength is num && (hasText || required)) {
+        final min = minLength.toInt();
+        if (text.runes.length < min) {
+          return '至少 $min 个字符';
+        }
+      }
+      final maxLength = props['maxLength'];
+      if (maxLength is num && (hasText || required)) {
+        final max = maxLength.toInt();
+        if (text.runes.length > max) {
+          return '不能超过 $max 个字符';
+        }
+      }
+      final pattern = props['pattern'];
+      if (pattern is String && pattern.isNotEmpty && hasText) {
+        try {
+          if (!RegExp(pattern).hasMatch(text)) {
+            return '格式不正确';
+          }
+        } catch (_) {
+          // 非法正则不在运行时阻断提交。
+        }
+      }
+    }
+    if (node.type == 'numberField') {
+      final number = value is num ? value : num.tryParse(text.trim());
+      if (number != null) {
+        final min = props['min'];
+        if (min is num && number < min) {
+          return '不能小于 ${_formatRuleNumber(min)}';
+        }
+        final max = props['max'];
+        if (max is num && number > max) {
+          return '不能大于 ${_formatRuleNumber(max)}';
+        }
+      }
+    }
+    return null;
+  }
+
+  String _formatRuleNumber(num value) {
+    if (value is int) {
+      return value.toString();
+    }
+    if (value == value.roundToDouble()) {
+      return value.toInt().toString();
+    }
+    return value.toString();
   }
 
   /// 写入列表项模板里 `form.<key>` 绑定的当前项槽位。  ///

@@ -336,6 +336,12 @@ final class _UiParser {
       childPath(path, 'visibleIf'),
     );
 
+    if (type == 'tab' && parentType != 'tabs') {
+      issues.add(
+        PluginIssue(childPath(path, 'type'), 'tab 只能作为 tabs 的直接子节点'),
+      );
+    }
+
     final spec = kPluginComponents[type];
     if (spec == null) {
       issues.add(
@@ -384,6 +390,38 @@ final class _UiParser {
       issues.add(
         PluginIssue(childPath(path, 'children'), '组件「$type」不接受 children'),
       );
+    }
+
+    if (type == 'tabs') {
+      final childrenPath = childPath(path, 'children');
+      final list = rawChildren == null ? null : asJsonList(rawChildren);
+      if (rawChildren == null) {
+        issues.add(PluginIssue(childrenPath, 'tabs 至少需要一个 tab 子节点'));
+      } else if (list != null) {
+        var tabCount = 0;
+        for (var index = 0; index < list.length; index++) {
+          final itemPath = indexPath(childrenPath, index);
+          final childMap = asJsonMap(list[index]);
+          if (childMap == null) {
+            continue;
+          }
+          final rawType = childMap['type'];
+          final childType = rawType is String ? rawType.trim() : null;
+          if (childType == 'tab') {
+            tabCount++;
+          } else {
+            issues.add(
+              PluginIssue(
+                childPath(itemPath, 'type'),
+                'tabs 的直接子节点必须是 tab',
+              ),
+            );
+          }
+        }
+        if (tabCount == 0) {
+          issues.add(PluginIssue(childrenPath, 'tabs 至少需要一个 tab 子节点'));
+        }
+      }
     }
 
     final seenKeys = <String, int>{};
@@ -752,6 +790,46 @@ final class _UiParser {
         );
         _checkGap(map, path, itemTemplate: itemTemplate);
         _checkHexOrBinding(map, 'background', path);
+      case 'tabs':
+        final rawBind = map['bind'];
+        if (rawBind != null) {
+          if (rawBind is! String ||
+              !isValidBindingPath(
+                rawBind.trim(),
+                roots: const <String>{'form'},
+              )) {
+            issues.add(
+              PluginIssue(
+                childPath(path, 'bind'),
+                'tabs.bind 必须是 form.* 绑定（用于持久化选中下标）',
+              ),
+            );
+          }
+        }
+        _checkGap(map, path, itemTemplate: itemTemplate);
+      case 'tab':
+        _checkStringOrBinding(
+          map,
+          'label',
+          path,
+          required: true,
+          maxRunes: 40,
+          itemTemplate: itemTemplate,
+        );
+        _checkEnumOrBinding(
+          map,
+          'icon',
+          kActionIcons,
+          path,
+          itemTemplate: itemTemplate,
+        );
+        _checkStringOrBinding(
+          map,
+          'badge',
+          path,
+          maxRunes: 20,
+          itemTemplate: itemTemplate,
+        );
       case 'divider':
         break;
       case 'spacer':
@@ -961,6 +1039,8 @@ final class _UiParser {
           itemTemplate: itemTemplate,
         );
         _checkInt(map, 'maxLength', path, min: 1, max: 4000);
+        _checkInt(map, 'minLength', path, min: 0, max: 4000);
+        _checkPattern(map, path);
         _checkBool(map, 'multiline', path);
         _checkBool(map, 'enabled', path);
         _checkBool(map, 'required', path);
@@ -985,6 +1065,9 @@ final class _UiParser {
         _checkBool(map, 'required', path);
         _checkInt(map, 'minLines', path, min: 3, max: 200);
         _checkInt(map, 'maxLines', path, min: 3, max: 200);
+        _checkInt(map, 'minLength', path, min: 0, max: 4000);
+        _checkInt(map, 'maxLength', path, min: 1, max: 4000);
+        _checkPattern(map, path);
       case 'dataGrid':
         _checkBinding(
           map['rows'],
@@ -1029,6 +1112,7 @@ final class _UiParser {
           }
         }
         _checkDataGridActions(map['rowActions'], childPath(path, 'rowActions'));
+        _checkInt(map, 'pageSize', path, min: 1, max: 200);
       case 'keyGrid':
         _checkKeyGrid(map, path);
       case 'dynamicForm':
@@ -1142,6 +1226,7 @@ final class _UiParser {
           maxRunes: 120,
           itemTemplate: itemTemplate,
         );
+        _checkBool(map, 'required', path);
         parseAction(map['onChange'], childPath(path, 'onChange'));
       case 'segmented':
         _checkBind(map, path, itemTemplate: itemTemplate);
@@ -1294,6 +1379,7 @@ final class _UiParser {
           itemTemplate: itemTemplate,
         );
         _checkBoolOrBinding(map, 'compact', path, itemTemplate: itemTemplate);
+        _checkBoolOrBinding(map, 'validate', path, itemTemplate: itemTemplate);
         _checkEnumOrBinding(
           map,
           'size',
@@ -1538,6 +1624,33 @@ final class _UiParser {
         const <String>{'label', 'variant', 'onTap', 'confirm', 'disabledIf'},
         itemPath,
         issues,
+      );
+    }
+  }
+
+  void _checkPattern(Map<String, Object?> map, String path) {
+    final raw = map['pattern'];
+    if (raw == null) {
+      return;
+    }
+    final pattern = readString(
+      map,
+      'pattern',
+      path: path,
+      issues: issues,
+      maxRunes: 200,
+    );
+    if (pattern == null) {
+      return;
+    }
+    try {
+      RegExp(pattern);
+    } catch (_) {
+      issues.add(
+        PluginIssue(
+          childPath(path, 'pattern'),
+          '「pattern」不是合法的正则表达式',
+        ),
       );
     }
   }

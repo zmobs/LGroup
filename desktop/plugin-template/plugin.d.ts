@@ -27,6 +27,7 @@ export type PluginHostActionId =
   "ui.close"
   | "ui.cancel"
   | "ui.set_form"
+  | "ui.set_busy"
   | "plugin.reload"
   | "ui.navigate"
   | "ui.back"
@@ -192,6 +193,9 @@ export interface PluginHostActionParams {
     params?: Record<string, unknown>;
   };
   "ui.set_form": Record<string, unknown>;
+  "ui.set_busy": {
+    value?: boolean;
+  };
   "plugin.reload": Record<string, unknown>;
   "ui.navigate": {
     page?: string;
@@ -819,6 +823,8 @@ export interface PluginUiApi {
   keyValue(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
   image(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
   list(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
+  tabs(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
+  tab(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
   textField(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
   codeEditor(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;
   dataGrid(props?: PluginUiProps, children?: PluginUiNode[]): PluginUiNode;

@@ -181,6 +181,14 @@ kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
         '键名就是字段名，带点的键写嵌套字段。',
   ),
   _spec(
+    'ui.set_busy',
+    group: 'ui',
+    summary: '设置/清除页面手动忙碌态（宿主内建）。',
+    properties: <String, Object?>{
+      'value': _bool('目标忙碌态，缺省 true'),
+    },
+  ),
+  _spec(
     'plugin.reload',
     group: 'ui',
     summary: '重新加载页面：静态页重跑 onLoad，脚本 UI 重跑 onLoad + render（宿主内建）。',
