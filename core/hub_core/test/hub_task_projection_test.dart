@@ -239,4 +239,51 @@ void main() {
     expect(msg.topicId, topic.id);
     expect(msg.room, 'lobby');
   });
+
+  test('交互卡创建/过期扫描更新消息 interaction 与 meta 状态并广播更新', () async {
+    final task = await engine.submitTask(request());
+    engine.handleIncomingFrame('dev_1', <String, dynamic>{
+      'type': 'bot_task_progress',
+      'taskId': task.id,
+      'note': '等待输入',
+      'interaction': <String, dynamic>{
+        'interactionId': 'int_exp',
+        'kind': 'question',
+        'prompt': '还在吗？',
+        'options': <String>['yes'],
+        'expiresAt': now - 1,
+      },
+    });
+    final messageId = 'int_int_exp';
+    final pending = room.getMessage(messageId)!;
+    expect(pending.kind, 'interaction');
+    expect(pending.interaction!['status'], 'pending');
+    expect(pending.interaction!['taskId'], task.id);
+    expect(pending.meta!['interactionStatus'], 'pending');
+    expect(pending.meta!['interactionId'], 'int_exp');
+
+    final updatedMessages = <Map<String, dynamic>>[];
+    final sub = events.stream.listen((event) {
+      if (event['type'] == 'message.updated') {
+        updatedMessages.add(Map<String, dynamic>.from(event));
+      }
+    });
+    addTearDown(sub.cancel);
+
+    final sweep = engine.sweepExpired();
+    expect(sweep.timedOutTasks, 0);
+    expect(store.getTaskInteraction(task.id, 'int_exp')!['status'], 'expired');
+    final expired = room.getMessage(messageId)!;
+    expect(expired.interaction!['status'], 'expired');
+    expect(expired.meta!['interactionStatus'], 'expired');
+    expect(updatedMessages, isNotEmpty);
+    expect(
+      (updatedMessages.last['message'] as Map<String, dynamic>)['id'],
+      messageId,
+    );
+    // 幂等：再次扫描不重复更新。
+    final updatesAfterFirstSweep = updatedMessages.length;
+    engine.sweepExpired();
+    expect(updatedMessages.length, updatesAfterFirstSweep);
+  });
 }

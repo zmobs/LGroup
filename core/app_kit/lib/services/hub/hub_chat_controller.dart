@@ -15,6 +15,7 @@ import '../../models/llm_agent.dart';
 import '../../models/llm_config.dart';
 import '../chat/chat_controller.dart';
 import '../chat/lan_direct_status.dart';
+import 'hub_client_cache.dart';
 import 'hub_device_controller.dart';
 import 'hub_pairing_controller.dart';
 import 'hub_process_launcher.dart';
@@ -36,11 +37,13 @@ class HubChatController extends ChangeNotifier
     HubControlClient? client,
     HubProcessLauncher? launcher,
     AppConfig? config,
+    HubClientCacheStore? cacheStore,
     this.autoLaunchHub = true,
     String displayName = '桌面',
   }) : _client = client ?? HubControlClient(HubPaths(dataDirectory.path)),
        _launcher = launcher ?? HubProcessLauncher(),
        _config = config ?? AppConfig.instance,
+       _cacheStore = cacheStore ?? HubClientCacheStore(dataDirectory),
        _displayName = displayName.trim().isEmpty ? '桌面' : displayName.trim() {
     _credentials = ChatCredentials(
       serverUrl: 'http://127.0.0.1',
@@ -54,6 +57,7 @@ class HubChatController extends ChangeNotifier
   final HubControlClient _client;
   final HubProcessLauncher _launcher;
   final AppConfig _config;
+  final HubClientCacheStore _cacheStore;
   final bool autoLaunchHub;
   final Random _random = Random.secure();
 
@@ -113,6 +117,21 @@ class HubChatController extends ChangeNotifier
   final Map<String, String> _taskIdByClientId = <String, String>{};
   final Map<String, String> _clientIdByTaskId = <String, String>{};
   int _lastSentReadSeq = 0;
+
+  bool _usingReadOnlyCache = false;
+  bool _offlineCacheLoadInFlight = false;
+  String _boundHubIdForCache = '';
+  int? _cacheUpdatedAtMs;
+  bool _cacheDirty = false;
+  Timer? _cacheSaveTimer;
+  Future<void>? _cachePersistFuture;
+  Future<void>? _cacheCleanupFuture;
+  final List<Map<String, dynamic>> _rawLobbyMessages = <Map<String, dynamic>>[];
+  final Map<String, List<Map<String, dynamic>>> _rawTopicMessages =
+      <String, List<Map<String, dynamic>>>{};
+  final List<Map<String, dynamic>> _rawTopics = <Map<String, dynamic>>[];
+  final List<Map<String, dynamic>> _rawBots = <Map<String, dynamic>>[];
+  final List<Map<String, dynamic>> _rawDevices = <Map<String, dynamic>>[];
 
   @override
   void Function(String message)? onRecallError;
@@ -265,6 +284,47 @@ class HubChatController extends ChangeNotifier
 
   /// 主终端服务未安装（未找到 lgroup-hub 可执行文件）时为 true。
   bool get hubNeedsInstall => _launchStatus == HubLaunchStatus.notInstalled;
+
+  /// 当前是否正在展示本地只读缓存（主终端服务未运行/不可达且缓存已加载）。
+  bool get isReadOnlyCache => _usingReadOnlyCache && !isConnected;
+
+  /// 本地只读缓存快照的写入时间；未加载缓存时为 null。
+  DateTime? get cacheUpdatedAt => _cacheUpdatedAtMs == null
+      ? null
+      : DateTime.fromMillisecondsSinceEpoch(_cacheUpdatedAtMs!);
+
+  /// 当前只读缓存所属的 Hub id；未加载缓存时为空串。
+  String get cacheHubId => _boundHubIdForCache;
+
+  /// 隐私清理接口：删除本机全部 Hub 客户端只读缓存（退出/注销时可调用）。
+  Future<void> clearLocalCache() async {
+    _cacheSaveTimer?.cancel();
+    _cacheSaveTimer = null;
+    _cacheDirty = false;
+    await _cacheStore.clearAll();
+    _rawLobbyMessages.clear();
+    _rawTopicMessages.clear();
+    _rawTopics.clear();
+    _rawBots.clear();
+    _rawDevices.clear();
+    _usingReadOnlyCache = false;
+    _cacheUpdatedAtMs = null;
+    _boundHubIdForCache = '';
+    if (!isConnected) {
+      _messages = <ChatMessage>[];
+      _topicMessages = <ChatMessage>[];
+      _topics = <ChatTopic>[];
+      _bots = <ChatBotDef>[];
+      _localBots = <ChatBotDef>[];
+      _devices = const <ChatDeviceStatus>[];
+      _hubDevices = const <Map<String, dynamic>>[];
+      _hubDevicesLoaded = false;
+      _activeGroupId = null;
+      _pendingConfirms = <ChatMessage>[];
+      _pendingConfirmMeta.clear();
+    }
+    _notify();
+  }
 
   // ---- 数据 ----
 
@@ -423,6 +483,7 @@ class HubChatController extends ChangeNotifier
           _state = ChatConnectionState.error;
           _lastError = result.message;
           _notify();
+          unawaited(_loadOfflineCache());
           if (result.status == HubLaunchStatus.failed) {
             _scheduleReconnect();
           }
@@ -440,6 +501,7 @@ class HubChatController extends ChangeNotifier
       _state = ChatConnectionState.error;
       _lastError = '连接主终端服务失败：${_errorText(error)}';
       _notify();
+      unawaited(_loadOfflineCache());
       _scheduleReconnect();
     }
   }
@@ -462,6 +524,27 @@ class HubChatController extends ChangeNotifier
       return;
     }
     _state = ChatConnectionState.disconnected;
+    _cacheSaveTimer?.cancel();
+    _cacheSaveTimer = null;
+    final persist = _cachePersistFuture;
+    if (persist != null) {
+      try {
+        await persist;
+      } on Object {
+        // 断开时等待缓存收尾，失败不影响断开。
+      }
+    }
+    final cleanup = _cacheCleanupFuture;
+    if (cleanup != null) {
+      try {
+        await cleanup;
+      } on Object {
+        // 清理失败不影响断开。
+      }
+    }
+    if (_disposed) {
+      return;
+    }
     _notify();
   }
 
@@ -474,6 +557,8 @@ class HubChatController extends ChangeNotifier
     _manualDisconnect = true;
     _reconnectTimer?.cancel();
     _reconnectTimer = null;
+    _cacheSaveTimer?.cancel();
+    _cacheSaveTimer = null;
     final listener = _llmListener;
     if (listener != null) {
       _config.llmAgentConfigs.removeListener(listener);
@@ -505,6 +590,7 @@ class HubChatController extends ChangeNotifier
     _state = ChatConnectionState.error;
     _lastError = '主终端服务连接异常：${_errorText(error)}';
     _notify();
+    unawaited(_loadOfflineCache());
     _scheduleReconnect();
   }
 
@@ -518,6 +604,7 @@ class HubChatController extends ChangeNotifier
       _lastError = '与主终端服务的连接已断开';
     }
     _notify();
+    unawaited(_loadOfflineCache());
     _scheduleReconnect();
   }
 
@@ -532,9 +619,12 @@ class HubChatController extends ChangeNotifier
       case 'message.updated':
         final raw = event['message'];
         if (raw is Map) {
-          final message = ChatMessage.tryParse(Map<String, dynamic>.from(raw));
+          final map = Map<String, dynamic>.from(raw);
+          final message = ChatMessage.tryParse(map);
           if (message != null) {
+            _cacheUpsertMessageRaw(map);
             _upsertMessage(message);
+            _scheduleCacheSave();
           }
         }
       case 'topic.created':
@@ -570,6 +660,8 @@ class HubChatController extends ChangeNotifier
     _state = ChatConnectionState.connected;
     _lastError = null;
     _manualDisconnect = false;
+    _usingReadOnlyCache = false;
+    _cacheUpdatedAtMs = null;
     _notify();
     unawaited(_loadInitial());
   }
@@ -593,6 +685,7 @@ class HubChatController extends ChangeNotifier
       refreshHubPeers(includeRevoked: _hubPeersIncludeRevoked),
       _refreshPendingConfirmations(),
     ]);
+    await _persistCache(force: true);
     try {
       final configs = await _config.readLlmAgentConfigs();
       await _pushLlmConfigs(configs);
@@ -1086,6 +1179,22 @@ class HubChatController extends ChangeNotifier
       displayName: _displayName,
       avatar: _avatar,
     );
+    final nextHubId = hubId.trim();
+    if (nextHubId.isNotEmpty) {
+      if (_boundHubIdForCache.isNotEmpty && _boundHubIdForCache != nextHubId) {
+        _resetCacheDataForHubSwitch();
+      }
+      _boundHubIdForCache = nextHubId;
+      final cleanup = _cacheStore.cleanupExpired();
+      _cacheCleanupFuture = cleanup;
+      unawaited(
+        cleanup.whenComplete(() {
+          if (identical(_cacheCleanupFuture, cleanup)) {
+            _cacheCleanupFuture = null;
+          }
+        }),
+      );
+    }
   }
 
   Future<void> _refreshHistory() async {
@@ -1096,25 +1205,30 @@ class HubChatController extends ChangeNotifier
       });
       final raw = page['messages'];
       final parsed = <ChatMessage>[];
+      final rawMessages = <Map<String, dynamic>>[];
       if (raw is List) {
         for (final item in raw) {
           if (item is Map) {
-            final message = ChatMessage.tryParse(
-              Map<String, dynamic>.from(item),
-            );
+            final map = Map<String, dynamic>.from(item);
+            final message = ChatMessage.tryParse(map);
             if (message != null) {
               parsed.add(message);
+              rawMessages.add(map);
             }
           }
         }
       }
       _messages = parsed;
+      _rawLobbyMessages
+        ..clear()
+        ..addAll(rawMessages);
       final latest = page['latestSeq'];
       if (latest is num) {
         _latestSeqValue = latest.toInt();
       }
       _hasMoreOlder = page['hasMore'] == true;
       _notify();
+      _scheduleCacheSave();
     } on Object catch (error, stackTrace) {
       AppLogger.instance.warn(
         'Hub',
@@ -1255,7 +1369,11 @@ class HubChatController extends ChangeNotifier
       _hubDevicesLoaded = true;
       _hubDevicesError = null;
       _devices = parsed;
+      _rawDevices
+        ..clear()
+        ..addAll(entries);
       _bots = _mergeBotRoster();
+      _scheduleCacheSave();
     } on Object catch (error, stackTrace) {
       if (_disposed || revision != _hubDevicesRevision) {
         return;
@@ -1543,17 +1661,23 @@ class HubChatController extends ChangeNotifier
 
   void _replaceTopics(Object? raw) {
     final parsed = <ChatTopic>[];
+    final rawTopics = <Map<String, dynamic>>[];
     if (raw is List) {
       for (final item in raw) {
         if (item is Map) {
-          final topic = ChatTopic.tryParse(Map<String, dynamic>.from(item));
+          final map = Map<String, dynamic>.from(item);
+          final topic = ChatTopic.tryParse(map);
           if (topic != null) {
             parsed.add(topic);
+            rawTopics.add(map);
           }
         }
       }
     }
     _topics = parsed;
+    _rawTopics
+      ..clear()
+      ..addAll(rawTopics);
     if (_activeGroupId != null &&
         !_topics.any(
           (topic) => topic.id == _activeGroupId && !topic.isArchived,
@@ -1563,6 +1687,7 @@ class HubChatController extends ChangeNotifier
       _topicHasMore = false;
     }
     _notify();
+    _scheduleCacheSave();
   }
 
   void _upsertTopic(ChatTopic topic) {
@@ -1590,11 +1715,14 @@ class HubChatController extends ChangeNotifier
     if (raw is! Map) {
       return;
     }
-    final topic = ChatTopic.tryParse(Map<String, dynamic>.from(raw));
+    final map = Map<String, dynamic>.from(raw);
+    final topic = ChatTopic.tryParse(map);
     if (topic == null) {
       return;
     }
     _upsertTopic(topic);
+    _upsertRawTopic(map);
+    _scheduleCacheSave();
     if (created) {
       if (!topic.isArchived) {
         selectGroup(topic.id);
@@ -1612,17 +1740,24 @@ class HubChatController extends ChangeNotifier
       return;
     }
     final parsed = <ChatBotDef>[];
+    final rawBots = <Map<String, dynamic>>[];
     for (final item in raw) {
       if (item is Map) {
-        final bot = ChatBotDef.tryParse(Map<String, dynamic>.from(item));
+        final map = Map<String, dynamic>.from(item);
+        final bot = ChatBotDef.tryParse(map);
         if (bot != null) {
           parsed.add(bot);
+          rawBots.add(map);
         }
       }
     }
     _localBots = parsed;
+    _rawBots
+      ..clear()
+      ..addAll(rawBots);
     _bots = _mergeBotRoster();
     _notify();
+    _scheduleCacheSave();
   }
 
   /// 本地助手名册 + 设备名册投影的远程 bot（供聊天 `@设备` 与名册展示）。
@@ -1812,9 +1947,12 @@ class HubChatController extends ChangeNotifier
       }, 'send_$id');
       final raw = result['message'];
       if (raw is Map) {
-        final message = ChatMessage.tryParse(Map<String, dynamic>.from(raw));
+        final map = Map<String, dynamic>.from(raw);
+        final message = ChatMessage.tryParse(map);
         if (message != null) {
           _replaceMessage(message);
+          _cacheUpsertMessageRaw(map);
+          _scheduleCacheSave();
           return;
         }
       }
@@ -1875,8 +2013,14 @@ class HubChatController extends ChangeNotifier
         });
         final older = _parseMessages(page['messages']);
         _messages = _mergeOlder(older, _messages);
+        final rawOlder = _rawMessageMaps(page['messages']);
+        final mergedRaw = _mergeRawOlder(rawOlder, _rawLobbyMessages);
+        _rawLobbyMessages
+          ..clear()
+          ..addAll(mergedRaw);
         _hasMoreOlder = page['hasMore'] == true;
         _prependRevision++;
+        _scheduleCacheSave();
       } on Object catch (error) {
         AppLogger.instance.warn('Hub', '加载更早历史失败：${_errorText(error)}');
       } finally {
@@ -1906,6 +2050,10 @@ class HubChatController extends ChangeNotifier
     _topicMessages = <ChatMessage>[];
     _topicHasMore = false;
     _notify();
+    if (!isConnected) {
+      _loadCachedTopicMessages(value);
+      return;
+    }
     loadTopicMessages(value);
   }
 
@@ -1924,9 +2072,12 @@ class HubChatController extends ChangeNotifier
         });
         final raw = result['message'];
         if (raw is Map) {
-          final message = ChatMessage.tryParse(Map<String, dynamic>.from(raw));
+          final map = Map<String, dynamic>.from(raw);
+          final message = ChatMessage.tryParse(map);
           if (message != null) {
             _replaceMessage(message);
+            _cacheUpsertMessageRaw(map);
+            _scheduleCacheSave();
           }
         }
         onRecallSuccess?.call();
@@ -2126,11 +2277,12 @@ class HubChatController extends ChangeNotifier
         }, 'send_$messageId');
         final rawMessage = sent['message'];
         if (rawMessage is Map) {
-          final parsed = ChatMessage.tryParse(
-            Map<String, dynamic>.from(rawMessage),
-          );
+          final map = Map<String, dynamic>.from(rawMessage);
+          final parsed = ChatMessage.tryParse(map);
           if (parsed != null) {
             _replaceMessage(parsed);
+            _cacheUpsertMessageRaw(map);
+            _scheduleCacheSave();
           }
         }
       } on Object catch (error) {
@@ -2619,6 +2771,10 @@ class HubChatController extends ChangeNotifier
     List<String> participants = const <String>[],
     Map<String, dynamic> invokeArgs = const <String, dynamic>{},
   }) {
+    if (!isConnected) {
+      onTopicError?.call('主终端服务未运行，当前为只读缓存');
+      return;
+    }
     unawaited(() async {
       try {
         final result = await _invoke('chat.topic.create', <String, dynamic>{
@@ -2636,9 +2792,12 @@ class HubChatController extends ChangeNotifier
         });
         final raw = result['topic'];
         if (raw is Map) {
-          final topic = ChatTopic.tryParse(Map<String, dynamic>.from(raw));
+          final map = Map<String, dynamic>.from(raw);
+          final topic = ChatTopic.tryParse(map);
           if (topic != null) {
             _upsertTopic(topic);
+            _upsertRawTopic(map);
+            _scheduleCacheSave();
             if (!topic.isArchived && _activeGroupId != topic.id) {
               selectGroup(topic.id);
             } else {
@@ -2663,6 +2822,10 @@ class HubChatController extends ChangeNotifier
     List<String>? participants,
     Map<String, dynamic>? invokeArgs,
   }) {
+    if (!isConnected) {
+      onTopicError?.call('主终端服务未运行，当前为只读缓存');
+      return;
+    }
     unawaited(() async {
       try {
         final args = <String, dynamic>{'topicId': topicId};
@@ -2676,9 +2839,12 @@ class HubChatController extends ChangeNotifier
         final result = await _invoke('chat.topic.update', args);
         final raw = result['topic'];
         if (raw is Map) {
-          final topic = ChatTopic.tryParse(Map<String, dynamic>.from(raw));
+          final map = Map<String, dynamic>.from(raw);
+          final topic = ChatTopic.tryParse(map);
           if (topic != null) {
             _upsertTopic(topic);
+            _upsertRawTopic(map);
+            _scheduleCacheSave();
             _notify();
           }
         }
@@ -2690,6 +2856,10 @@ class HubChatController extends ChangeNotifier
 
   @override
   void archiveTopic(String topicId) {
+    if (!isConnected) {
+      onTopicError?.call('主终端服务未运行，当前为只读缓存');
+      return;
+    }
     unawaited(() async {
       try {
         final result = await _invoke('chat.topic.archive', <String, dynamic>{
@@ -2697,9 +2867,12 @@ class HubChatController extends ChangeNotifier
         });
         final raw = result['topic'];
         if (raw is Map) {
-          final topic = ChatTopic.tryParse(Map<String, dynamic>.from(raw));
+          final map = Map<String, dynamic>.from(raw);
+          final topic = ChatTopic.tryParse(map);
           if (topic != null) {
             _upsertTopic(topic);
+            _upsertRawTopic(map);
+            _scheduleCacheSave();
             if (_activeGroupId == topic.id && topic.isArchived) {
               selectGroup(null);
             } else {
@@ -2715,6 +2888,10 @@ class HubChatController extends ChangeNotifier
 
   @override
   void renameTopic(String topicId, String name, {bool byUser = false}) {
+    if (!isConnected) {
+      onTopicError?.call('主终端服务未运行，当前为只读缓存');
+      return;
+    }
     unawaited(() async {
       try {
         final result = await _invoke('chat.topic.rename', <String, dynamic>{
@@ -2724,9 +2901,12 @@ class HubChatController extends ChangeNotifier
         });
         final raw = result['topic'];
         if (raw is Map) {
-          final topic = ChatTopic.tryParse(Map<String, dynamic>.from(raw));
+          final map = Map<String, dynamic>.from(raw);
+          final topic = ChatTopic.tryParse(map);
           if (topic != null) {
             _upsertTopic(topic);
+            _upsertRawTopic(map);
+            _scheduleCacheSave();
             _notify();
           }
         }
@@ -2738,6 +2918,9 @@ class HubChatController extends ChangeNotifier
 
   @override
   void requestTopics({bool includeArchived = true}) {
+    if (!isConnected) {
+      return;
+    }
     unawaited(() async {
       try {
         final result = await _invoke('chat.topics.list', <String, dynamic>{
@@ -2753,6 +2936,9 @@ class HubChatController extends ChangeNotifier
   @override
   void loadTopicMessages(String topicId, {bool older = false}) {
     if (!isConnected) {
+      if (!older) {
+        _loadCachedTopicMessages(topicId);
+      }
       return;
     }
     final active = _activeGroupId;
@@ -2778,8 +2964,13 @@ class HubChatController extends ChangeNotifier
           }
           final olderMessages = _parseMessages(page['messages']);
           _topicMessages = _mergeOlder(olderMessages, _topicMessages);
+          final rawOlder = _rawMessageMaps(page['messages']);
+          final existingRaw =
+              _rawTopicMessages[topicId] ?? <Map<String, dynamic>>[];
+          _rawTopicMessages[topicId] = _mergeRawOlder(rawOlder, existingRaw);
           _topicHasMore = page['hasMore'] == true;
           _prependRevision++;
+          _scheduleCacheSave();
         } on Object catch (error) {
           AppLogger.instance.warn('Hub', '加载更早主题消息失败：${_errorText(error)}');
         } finally {
@@ -2804,7 +2995,14 @@ class HubChatController extends ChangeNotifier
           return;
         }
         _topicMessages = _parseMessages(page['messages']);
+        final rawMessages = _rawMessageMaps(page['messages']);
+        if (rawMessages.isEmpty) {
+          _rawTopicMessages.remove(topicId);
+        } else {
+          _rawTopicMessages[topicId] = rawMessages;
+        }
         _topicHasMore = page['hasMore'] == true;
+        _scheduleCacheSave();
       } on Object catch (error) {
         AppLogger.instance.warn('Hub', '加载主题消息失败：${_errorText(error)}');
       } finally {
@@ -2836,6 +3034,321 @@ class HubChatController extends ChangeNotifier
   ) {
     _botTaskResultListeners.add(listener);
     return () => _botTaskResultListeners.remove(listener);
+  }
+
+  Future<void> _loadOfflineCache() async {
+    if (_disposed ||
+        isConnected ||
+        _usingReadOnlyCache ||
+        _offlineCacheLoadInFlight ||
+        !_cacheStore.root.existsSync()) {
+      return;
+    }
+    _offlineCacheLoadInFlight = true;
+    try {
+      final snapshot = await _cacheStore.loadActive();
+      if (_disposed || isConnected) {
+        return;
+      }
+      if (snapshot == null) {
+        if (_messages.isNotEmpty || _topics.isNotEmpty) {
+          _usingReadOnlyCache = true;
+          _notify();
+        }
+        return;
+      }
+      _applyCacheSnapshot(snapshot);
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Hub',
+        '加载只读缓存失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    } finally {
+      _offlineCacheLoadInFlight = false;
+    }
+  }
+
+  void _applyCacheSnapshot(HubClientCacheSnapshot snapshot) {
+    _boundHubIdForCache = snapshot.hubId;
+    _cacheUpdatedAtMs = snapshot.updatedAt;
+
+    _rawLobbyMessages
+      ..clear()
+      ..addAll(snapshot.lobbyMessages);
+    _rawTopicMessages
+      ..clear()
+      ..addAll(<String, List<Map<String, dynamic>>>{
+        for (final entry in snapshot.topicMessages.entries)
+          entry.key: List<Map<String, dynamic>>.of(entry.value),
+      });
+    _rawTopics
+      ..clear()
+      ..addAll(snapshot.topics);
+    _rawBots
+      ..clear()
+      ..addAll(snapshot.bots);
+    _rawDevices
+      ..clear()
+      ..addAll(snapshot.devices);
+
+    _messages = _parseMessages(snapshot.lobbyMessages);
+    final topics = <ChatTopic>[];
+    for (final item in snapshot.topics) {
+      final topic = ChatTopic.tryParse(item);
+      if (topic != null) {
+        topics.add(topic);
+      }
+    }
+    _topics = topics;
+    final localBots = <ChatBotDef>[];
+    for (final item in snapshot.bots) {
+      final bot = ChatBotDef.tryParse(item);
+      if (bot != null) {
+        localBots.add(bot);
+      }
+    }
+    _localBots = localBots;
+    final devices = <ChatDeviceStatus>[];
+    for (final item in snapshot.devices) {
+      final device = ChatDeviceStatus.tryParse(item);
+      if (device != null) {
+        devices.add(device);
+      }
+    }
+    _devices = devices;
+    _hubDevices = List<Map<String, dynamic>>.of(snapshot.devices);
+    _hubDevicesLoaded = snapshot.devices.isNotEmpty;
+    _hubDevicesLoading = false;
+    _hubDevicesError = null;
+    _hubPeers = const <Map<String, dynamic>>[];
+    _hubPeersLoaded = false;
+    _hubPeersError = null;
+    _pendingConfirms = <ChatMessage>[];
+    _pendingConfirmMeta.clear();
+
+    if (_activeGroupId != null &&
+        !_topics.any(
+          (topic) => topic.id == _activeGroupId && !topic.isArchived,
+        )) {
+      _activeGroupId = null;
+    }
+    _topicMessages = _activeGroupId == null
+        ? <ChatMessage>[]
+        : _parseMessages(
+            _rawTopicMessages[_activeGroupId] ?? const <Map<String, dynamic>>[],
+          );
+    _hasMoreOlder = false;
+    _loadingOlder = false;
+    _topicHasMore = false;
+    _topicLoadingOlder = false;
+
+    var maxSeq = 0;
+    for (final message in _messages) {
+      final seq = message.seq;
+      if (seq != null && seq > maxSeq) {
+        maxSeq = seq;
+      }
+    }
+    for (final list in _rawTopicMessages.values) {
+      for (final raw in list) {
+        final seq = raw['seq'];
+        if (seq is num && seq.toInt() > maxSeq) {
+          maxSeq = seq.toInt();
+        }
+      }
+    }
+    _latestSeqValue = maxSeq;
+    _bots = _mergeBotRoster();
+    _usingReadOnlyCache = true;
+    _notify();
+  }
+
+  void _resetCacheDataForHubSwitch() {
+    _rawLobbyMessages.clear();
+    _rawTopicMessages.clear();
+    _rawTopics.clear();
+    _rawBots.clear();
+    _rawDevices.clear();
+    _messages = <ChatMessage>[];
+    _topicMessages = <ChatMessage>[];
+    _topics = <ChatTopic>[];
+    _bots = <ChatBotDef>[];
+    _localBots = <ChatBotDef>[];
+    _devices = const <ChatDeviceStatus>[];
+    _hubDevices = const <Map<String, dynamic>>[];
+    _hubDevicesLoaded = false;
+    _hubDevicesError = null;
+    _hubPeers = const <Map<String, dynamic>>[];
+    _hubPeersLoaded = false;
+    _hubPeersError = null;
+    _pendingConfirms = <ChatMessage>[];
+    _pendingConfirmMeta.clear();
+    _activeGroupId = null;
+    _topicHasMore = false;
+    _topicLoadingOlder = false;
+    _hasMoreOlder = false;
+    _loadingOlder = false;
+    _latestSeqValue = 0;
+    _prependRevision++;
+    _cacheUpdatedAtMs = null;
+    _usingReadOnlyCache = false;
+    _notify();
+  }
+
+  void _loadCachedTopicMessages(String topicId) {
+    if (_activeGroupId != topicId) {
+      return;
+    }
+    _topicMessages = _parseMessages(
+      _rawTopicMessages[topicId] ?? const <Map<String, dynamic>>[],
+    );
+    _topicHasMore = false;
+    _topicLoadingOlder = false;
+    _notify();
+  }
+
+  void _cacheUpsertMessageRaw(Map<String, dynamic> raw) {
+    final id = '${raw['id'] ?? ''}'.trim();
+    if (id.isEmpty) {
+      return;
+    }
+    final map = Map<String, dynamic>.from(raw);
+    final topicValue = map['topicId'];
+    final topicId = topicValue is String ? topicValue.trim() : '';
+    if (topicId.isEmpty) {
+      _upsertRawMessageInList(_rawLobbyMessages, map);
+    } else {
+      final list = _rawTopicMessages.putIfAbsent(
+        topicId,
+        () => <Map<String, dynamic>>[],
+      );
+      _upsertRawMessageInList(list, map);
+    }
+  }
+
+  static void _upsertRawMessageInList(
+    List<Map<String, dynamic>> list,
+    Map<String, dynamic> raw,
+  ) {
+    final id = '${raw['id'] ?? ''}';
+    final index = list.indexWhere((item) => '${item['id'] ?? ''}' == id);
+    if (index >= 0) {
+      list[index] = raw;
+    } else {
+      list.add(raw);
+    }
+  }
+
+  void _upsertRawTopic(Map<String, dynamic> raw) {
+    final id = '${raw['id'] ?? ''}'.trim();
+    if (id.isEmpty) {
+      return;
+    }
+    final index = _rawTopics.indexWhere(
+      (item) => '${item['id'] ?? ''}'.trim() == id,
+    );
+    if (index >= 0) {
+      _rawTopics[index] = Map<String, dynamic>.from(raw);
+    } else {
+      _rawTopics.add(Map<String, dynamic>.from(raw));
+    }
+  }
+
+  static List<Map<String, dynamic>> _rawMessageMaps(Object? raw) {
+    if (raw is! List) {
+      return const <Map<String, dynamic>>[];
+    }
+    final result = <Map<String, dynamic>>[];
+    for (final item in raw) {
+      if (item is Map) {
+        final map = Map<String, dynamic>.from(item);
+        if ('${map['id'] ?? ''}'.trim().isNotEmpty) {
+          result.add(map);
+        }
+      }
+    }
+    return result;
+  }
+
+  static List<Map<String, dynamic>> _mergeRawOlder(
+    List<Map<String, dynamic>> older,
+    List<Map<String, dynamic>> existing,
+  ) {
+    final seen = <String>{for (final item in existing) '${item['id'] ?? ''}'};
+    return <Map<String, dynamic>>[
+      for (final item in older)
+        if (seen.add('${item['id'] ?? ''}')) item,
+      ...existing,
+    ];
+  }
+
+  void _scheduleCacheSave() {
+    if (_disposed || !isConnected || hubId.trim().isEmpty) {
+      return;
+    }
+    _cacheDirty = true;
+    _cacheSaveTimer?.cancel();
+    _cacheSaveTimer = Timer(const Duration(milliseconds: 250), () {
+      _cacheSaveTimer = null;
+      unawaited(_persistCache());
+    });
+  }
+
+  Future<void> _persistCache({bool force = false}) {
+    if (_disposed || !isConnected) {
+      return Future<void>.value();
+    }
+    final currentHubId = hubId.trim();
+    if (currentHubId.isEmpty) {
+      return Future<void>.value();
+    }
+    _cacheSaveTimer?.cancel();
+    _cacheSaveTimer = null;
+    if (!force && !_cacheDirty) {
+      return Future<void>.value();
+    }
+    _cacheDirty = false;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final snapshot = HubClientCacheSnapshot(
+      hubId: currentHubId,
+      updatedAt: now,
+      lobbyMessages: List<Map<String, dynamic>>.of(_rawLobbyMessages),
+      topicMessages: <String, List<Map<String, dynamic>>>{
+        for (final entry in _rawTopicMessages.entries)
+          entry.key: List<Map<String, dynamic>>.of(entry.value),
+      },
+      topics: List<Map<String, dynamic>>.of(_rawTopics),
+      bots: List<Map<String, dynamic>>.of(_rawBots),
+      devices: List<Map<String, dynamic>>.of(_rawDevices),
+    );
+    final future = _writeCacheSnapshot(snapshot, currentHubId, now);
+    _cachePersistFuture = future;
+    return future.whenComplete(() {
+      if (identical(_cachePersistFuture, future)) {
+        _cachePersistFuture = null;
+      }
+    });
+  }
+
+  Future<void> _writeCacheSnapshot(
+    HubClientCacheSnapshot snapshot,
+    String currentHubId,
+    int now,
+  ) async {
+    try {
+      await _cacheStore.save(snapshot);
+      _boundHubIdForCache = currentHubId;
+      _cacheUpdatedAtMs = now;
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Hub',
+        '保存只读缓存失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
   }
 
   static List<ChatMessage> _parseMessages(Object? raw) {

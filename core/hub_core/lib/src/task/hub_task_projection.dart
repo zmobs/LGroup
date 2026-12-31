@@ -358,9 +358,24 @@ class HubRoomTaskProjector
         : (trigger?.topicId ?? '');
     final payload = <String, dynamic>{...interaction, 'taskId': task.id};
     final prompt = '${interaction['prompt'] ?? ''}'.trim();
+    final interactionId = '${payload['interactionId'] ?? ''}'.trim();
+    final meta = <String, dynamic>{
+      'isBot': true,
+      'botId': botId,
+      'botName': botName,
+      'taskId': task.id,
+      if (interactionId.isNotEmpty) 'interactionId': interactionId,
+      'interactionStatus': '${payload['status'] ?? 'pending'}',
+    };
     final existing = room.getMessage(messageId);
     if (existing != null) {
-      return room.updateMessage(messageId, interaction: payload, text: prompt);
+      return room.updateMessage(
+        messageId,
+        kind: 'interaction',
+        interaction: payload,
+        text: prompt.isEmpty ? existing.text : prompt,
+        meta: <String, dynamic>{...?existing.meta, ...meta},
+      );
     }
     return room.appendMessage(
       id: messageId,
@@ -371,7 +386,7 @@ class HubRoomTaskProjector
       kind: 'interaction',
       text: prompt,
       interaction: payload,
-      meta: <String, dynamic>{'isBot': true, 'taskId': task.id},
+      meta: meta,
     );
   }
 
@@ -384,8 +399,26 @@ class HubRoomTaskProjector
     if (messageId.trim().isEmpty) {
       return null;
     }
+    final existing = room.getMessage(messageId);
+    if (existing == null) {
+      return null;
+    }
     final payload = <String, dynamic>{...interaction, 'taskId': task.id};
-    return room.updateMessage(messageId, interaction: payload);
+    final interactionId = '${payload['interactionId'] ?? ''}'.trim();
+    final meta = <String, dynamic>{
+      ...?existing.meta,
+      'isBot': true,
+      if (task.botId.trim().isNotEmpty) 'botId': task.botId.trim(),
+      'taskId': task.id,
+      if (interactionId.isNotEmpty) 'interactionId': interactionId,
+      'interactionStatus': '${payload['status'] ?? ''}',
+    };
+    return room.updateMessage(
+      messageId,
+      kind: 'interaction',
+      interaction: payload,
+      meta: meta,
+    );
   }
 
   static String _trimText(Object? raw, int maxLength) {

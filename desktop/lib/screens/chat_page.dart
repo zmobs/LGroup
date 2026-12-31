@@ -2454,6 +2454,10 @@ class _ChatPageState extends State<ChatPage> {
               _buildSatelliteCompactStatus(context, service),
           ] else
             _buildChatHeader(context, service),
+          if (service is HubChatController && service.isReadOnlyCache) ...[
+            const SizedBox(height: AppSpacing.sm),
+            _buildReadOnlyCacheBanner(context, service),
+          ],
           if (service.lastError != null) ...[
             const SizedBox(height: AppSpacing.sm),
             Align(
@@ -3707,6 +3711,7 @@ class _ChatPageState extends State<ChatPage> {
     }
     final activeGroup = service.activeGroup;
     final canHandoff =
+        service.isConnected &&
         activeGroup != null &&
         !activeGroup.isComplex &&
         service.isServerOwner &&
@@ -3758,7 +3763,10 @@ class _ChatPageState extends State<ChatPage> {
                 }
                 // 展示分支只对 sealed body 做穷尽 switch：新增一种消息形态
                 // 时这里不加分支就编译不过，不会再漏改判断。
-                final runId = message.from.isBot && service.isServerOwner
+                final runId =
+                    service.isConnected &&
+                        message.from.isBot &&
+                        service.isServerOwner
                     ? _runIdOf(message.text)
                     : null;
                 return switch (message.body) {
@@ -3768,7 +3776,12 @@ class _ChatPageState extends State<ChatPage> {
                     showHeader: showHeader,
                     maxBubbleWidth: maxBubbleWidth,
                     // 目标端写确认任意终端可点；派发前审批卡只有主终端能点。
-                    canRespond: !confirm.isApproval || service.isServerOwner,
+                    canRespond:
+                        service.isConnected &&
+                        (!confirm.isApproval || service.isServerOwner),
+                    readOnlyReason: service.isConnected
+                        ? null
+                        : '主终端服务未运行，无法确认',
                     onRespond: (approved) => service.respondBotConfirm(
                       confirmId: message.id,
                       approved: approved,
@@ -3779,6 +3792,7 @@ class _ChatPageState extends State<ChatPage> {
                     interaction: interaction,
                     showHeader: showHeader,
                     maxBubbleWidth: maxBubbleWidth,
+                    canRespond: service.isConnected,
                     onAnswer: (answer) => service.respondInteraction(
                       taskId: interaction.taskId,
                       interactionId: interaction.interactionId,
@@ -3801,7 +3815,9 @@ class _ChatPageState extends State<ChatPage> {
                     progress: message.body as ChatProgressBody,
                     showHeader: showHeader,
                     maxBubbleWidth: maxBubbleWidth,
-                    onCancel: (taskId) => service.cancelBotTask(taskId),
+                    onCancel: service.isConnected
+                        ? (taskId) => service.cancelBotTask(taskId)
+                        : null,
                     onDownload: (file) => unawaited(_download(file)),
                   ),
                   ChatTextBody() ||
@@ -3831,8 +3847,10 @@ class _ChatPageState extends State<ChatPage> {
                         ? () => _openReadSheet(message.seq!)
                         : null,
                     onDownload: (file) => unawaited(_download(file)),
-                    onRecall: service.recallMessage,
-                    onRetry: isSelf && message.failed
+                    onRecall: service.isConnected
+                        ? service.recallMessage
+                        : null,
+                    onRetry: service.isConnected && isSelf && message.failed
                         ? () => service.retryMessage(message.id)
                         : null,
                     isRecalling: service.isRecalling(message.id),
@@ -3976,7 +3994,9 @@ class _ChatPageState extends State<ChatPage> {
     final canWrite = connected && !readOnly;
     final activeTopic = service.activeGroup;
     final composerHint = !connected
-        ? (service is HubChatController ? '主终端服务未运行' : '云端未连接')
+        ? (service is HubChatController
+              ? (service.isReadOnlyCache ? '只读缓存：主终端服务未运行，恢复后自动刷新' : '主终端服务未运行')
+              : '云端未连接')
         : readOnly
         ? blockReason
         : (activeTopic?.isComplex == true
@@ -4192,8 +4212,88 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
+  Widget _buildReadOnlyCacheBanner(
+    BuildContext context,
+    HubChatController service,
+  ) {
+    final scheme = Theme.of(context).colorScheme;
+    final updatedAt = service.cacheUpdatedAt;
+    final cacheTime = updatedAt == null
+        ? ''
+        : '（缓存于 ${formatDateTime(updatedAt)}）';
+    return Container(
+      key: const ValueKey<String>('hub-readonly-cache-banner'),
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.md,
+        vertical: AppSpacing.sm,
+      ),
+      decoration: BoxDecoration(
+        color: scheme.tertiaryContainer.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        border: Border.all(color: scheme.tertiary.withValues(alpha: 0.35)),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.history_rounded,
+            size: 18,
+            color: scheme.onTertiaryContainer,
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '只读缓存 / 主终端服务未运行',
+                  style: AppTextStyles.bodyStrong(scheme)
+                      .copyWith(color: scheme.onTertiaryContainer),
+                ),
+                const AppGap.xxs(),
+                Text(
+                  '正在显示本地缓存的历史与主题$cacheTime。发送、派发、确认、撤回等写操作已禁用；'
+                  '请启动主终端服务，恢复连接后会自动以权威数据刷新并清理过期缓存。',
+                  style: AppTextStyles.small(scheme)
+                      .copyWith(color: scheme.onTertiaryContainer),
+                ),
+                if (service.allTopics.isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.xs),
+                  Wrap(
+                    key: const ValueKey<String>('hub-readonly-cache-topics'),
+                    spacing: AppSpacing.xs,
+                    runSpacing: AppSpacing.xxs,
+                    children: <Widget>[
+                      for (final topic in service.allTopics.take(8))
+                        ActionChip(
+                          visualDensity: VisualDensity.compact,
+                          label: Text(topic.name),
+                          onPressed: topic.isArchived
+                              ? null
+                              : () => service.selectGroup(topic.id),
+                        ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm),
+          FilledButton(
+            onPressed: () => unawaited(service.connect()),
+            child: const Text('重试连接'),
+          ),
+        ],
+      ),
+    );
+  }
+
   String _statusLabel(ChatController service) {
     if (service is HubChatController) {
+      if (!service.isConnected && service.isReadOnlyCache) {
+        return '只读缓存 · 主终端服务未运行';
+      }
       return switch (service.state) {
         ChatConnectionState.connected => '主终端服务运行中',
         ChatConnectionState.connecting => '正在连接主终端服务',
@@ -4432,6 +4532,7 @@ class _BotBadge extends StatelessWidget {
 /// 单人多终端场景下不区分谁点：任意终端确认后，服务端会把结果转发给发起方。
 class _BotConfirmCard extends StatefulWidget {
   const _BotConfirmCard({
+    this.readOnlyReason,
     required this.message,
     required this.showHeader,
     required this.maxBubbleWidth,
@@ -4446,6 +4547,9 @@ class _BotConfirmCard extends StatefulWidget {
 
   /// 派发前审批卡只有主终端能点；普通写确认卡保持任意终端可点。
   final bool canRespond;
+
+  /// 不可响应的原因（如主终端服务未运行/只读缓存）；非空时替代默认文案。
+  final String? readOnlyReason;
 
   @override
   State<_BotConfirmCard> createState() => _BotConfirmCardState();
@@ -4540,7 +4644,11 @@ class _BotConfirmCardState extends State<_BotConfirmCard> {
             ),
             _ => (
               Icons.shield_outlined,
-              widget.canRespond ? '等待确认' : '仅主终端可确认',
+              !widget.canRespond && widget.readOnlyReason != null
+                  ? widget.readOnlyReason!
+                  : widget.canRespond
+                  ? '等待确认'
+                  : '仅主终端可确认',
               scheme.tertiary,
             ),
           };
@@ -4888,6 +4996,7 @@ class _InteractionCard extends StatefulWidget {
     required this.showHeader,
     required this.maxBubbleWidth,
     required this.onAnswer,
+    this.canRespond = true,
   });
 
   final ChatMessage message;
@@ -4895,6 +5004,7 @@ class _InteractionCard extends StatefulWidget {
   final bool showHeader;
   final double maxBubbleWidth;
   final void Function(String answer) onAnswer;
+  final bool canRespond;
 
   @override
   State<_InteractionCard> createState() => _InteractionCardState();
@@ -4928,7 +5038,9 @@ class _InteractionCardState extends State<_InteractionCard> {
     final scheme = Theme.of(context).colorScheme;
     final interaction = widget.interaction;
     final actionable =
-        interaction.isActionable && interaction.taskId.isNotEmpty;
+        widget.canRespond &&
+        interaction.isActionable &&
+        interaction.taskId.isNotEmpty;
     final status = _statusText(interaction);
     final tone =
         interaction.status == 'rejected' ||
@@ -5385,8 +5497,8 @@ class _MessageBubble extends StatefulWidget {
 
   final ValueChanged<ChatFile> onDownload;
 
-  /// 撤回入口回调，收到目标消息 id。是否真的允许撤回由服务端判定。
-  final ValueChanged<String> onRecall;
+  /// 撤回入口回调，收到目标消息 id；为空表示当前不可撤回（如只读缓存）。
+  final ValueChanged<String>? onRecall;
 
   /// 发送失败消息的「重试」入口；为 null 时不显示重试按钮。
   final VoidCallback? onRetry;
@@ -5416,7 +5528,8 @@ class _MessageBubbleState extends State<_MessageBubble> {
 
   /// 只有自己的、未撤回、已确认送达、且仍在窗口内的消息才显示撤回入口。
   bool get _canRecall {
-    if (!widget.isSelf ||
+    if (widget.onRecall == null ||
+        !widget.isSelf ||
         widget.message.recalled ||
         widget.message.isUnconfirmed) {
       return false;
@@ -5515,7 +5628,7 @@ class _MessageBubbleState extends State<_MessageBubble> {
                         shape: const CircleBorder(),
                         child: InkWell(
                           customBorder: const CircleBorder(),
-                          onTap: () => widget.onRecall(message.id),
+                          onTap: () => widget.onRecall?.call(message.id),
                           child: const Padding(
                             padding: EdgeInsets.all(4),
                             child: Icon(Icons.undo_rounded, size: 16),

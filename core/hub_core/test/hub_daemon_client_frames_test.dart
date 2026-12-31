@@ -681,4 +681,354 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 100));
     expect(phone2.frames.length, offlineCount, reason: '离线客户端不再收广播');
   });
+
+  test('bot_task_input 交互回答：更新状态并广播、转发执行端、重复幂等与过期处理', () async {
+    final daemon = HubDaemon(
+      paths: paths,
+      taskSweepInterval: null,
+      clock: () => now,
+    );
+    await daemon.start(primaryTerminalId: 'term_primary');
+    addTearDown(daemon.stop);
+    final control = HubControlClient(paths);
+    addTearDown(control.close);
+
+    final phone1 = await connectPeer(daemon, 'phone_1', name: '手机一');
+    final phone2 = await connectPeer(daemon, 'phone_2', name: '手机二');
+    final satellite = await connectPeer(
+      daemon,
+      'dev_sat',
+      name: '书房分身',
+      kind: 'satellite',
+      profileKind: 'satellite',
+    );
+
+    final submitted = await control.invoke(
+      'task.submit',
+      args: <String, dynamic>{
+        'botId': 'bot_sat',
+        'botName': '书房分身',
+        'ownerTerminalId': 'dev_sat',
+        'capabilities': <String>['diary.list'],
+        'writeCapabilities': <String>[],
+        'actionId': 'diary.list',
+        'instruction': '读取日记',
+        'requesterId': 'phone_1',
+        'triggerMessageId': 'msg_task_input_1',
+      },
+    );
+    final taskId = (submitted['task'] as Map<String, dynamic>)['id'] as String;
+    await _waitUntil(
+      () => satellite.framesOfType('bot_task').isNotEmpty,
+      reason: '分身收到 bot_task',
+    );
+
+    // 分身上报交互卡。
+    await satellite.peerSession.send(<String, dynamic>{
+      'type': 'bot_task_progress',
+      'taskId': taskId,
+      'note': '等待回答',
+      'interaction': <String, dynamic>{
+        'interactionId': 'int_1',
+        'kind': 'question',
+        'prompt': '继续？',
+        'options': <Map<String, dynamic>>[
+          <String, dynamic>{'id': 'yes', 'label': '继续'},
+        ],
+        'expiresAt': now.millisecondsSinceEpoch + 60000,
+      },
+    });
+    await _waitUntil(
+      () =>
+          daemon.taskEngine!.store.getTaskInteraction(
+                taskId,
+                'int_1',
+              )?['status'] ==
+              'pending' &&
+          daemon.chatRuntime!.room.getMessage('int_int_1') != null &&
+          phone1
+              .framesOfType('message')
+              .any(
+                (frame) =>
+                    (frame['message'] as Map<String, dynamic>)['id'] ==
+                    'int_int_1',
+              ) &&
+          phone2
+              .framesOfType('message')
+              .any(
+                (frame) =>
+                    (frame['message'] as Map<String, dynamic>)['id'] ==
+                    'int_int_1',
+              ),
+      reason: '交互卡落库并广播给客户端',
+    );
+    final pendingMessage = daemon.chatRuntime!.room.getMessage('int_int_1')!;
+    expect(pendingMessage.kind, 'interaction');
+    expect(pendingMessage.interaction!['status'], 'pending');
+    expect(pendingMessage.meta!['interactionStatus'], 'pending');
+    expect(pendingMessage.meta!['taskId'], taskId);
+
+    // 手机回答：byId 伪造被忽略，状态与回答者强制为握手 peerId。
+    await phone1.peerSession.send(<String, dynamic>{
+      'type': 'bot_task_input',
+      'taskId': taskId,
+      'interactionId': 'int_1',
+      'answer': 'yes',
+      'byId': 'forged_user',
+      'reqId': 'req_int_1',
+    });
+    await _waitUntil(
+      () =>
+          daemon.taskEngine!.store.getTaskInteraction(
+                taskId,
+                'int_1',
+              )?['status'] ==
+              'answered' &&
+          satellite.framesOfType('bot_task_input').length == 1 &&
+          phone1.framesOfType('interaction_resolved').length == 1 &&
+          phone2
+              .framesOfType('message_update')
+              .any(
+                (frame) =>
+                    (frame['message'] as Map<String, dynamic>)['id'] ==
+                        'int_int_1' &&
+                    ((frame['message'] as Map<String, dynamic>)['interaction']
+                            as Map<String, dynamic>)['status'] ==
+                        'answered',
+              ),
+      reason: '交互回答收敛、广播并转发执行端',
+    );
+    final resolved = daemon.taskEngine!.store.getTaskInteraction(
+      taskId,
+      'int_1',
+    )!;
+    expect(resolved['status'], 'answered');
+    expect(resolved['answer'], 'yes');
+    expect(resolved['answeredBy'], 'phone_1');
+
+    final direct = phone1.framesOfType('interaction_resolved').single;
+    expect(direct['taskId'], taskId);
+    expect(direct['interactionId'], 'int_1');
+    expect(direct['status'], 'answered');
+    expect(direct['answer'], 'yes');
+    expect(direct['reqId'], 'req_int_1');
+    final directInteraction = direct['interaction'] as Map<String, dynamic>;
+    expect(directInteraction['answeredBy'], 'phone_1');
+
+    final forwarded = satellite.framesOfType('bot_task_input').single;
+    expect(forwarded['taskId'], taskId);
+    expect(forwarded['interactionId'], 'int_1');
+    expect(forwarded['answer'], 'yes');
+    expect(forwarded['byId'], 'phone_1');
+
+    final answeredUpdate = phone2
+        .framesOfType('message_update')
+        .map((frame) => frame['message'] as Map<String, dynamic>)
+        .lastWhere((message) => message['id'] == 'int_int_1');
+    final answeredInteraction =
+        answeredUpdate['interaction'] as Map<String, dynamic>;
+    expect(answeredInteraction['status'], 'answered');
+    expect(answeredInteraction['answer'], 'yes');
+    expect(answeredInteraction['answeredBy'], 'phone_1');
+    expect(answeredUpdate['meta']['interactionStatus'], 'answered');
+
+    // 重复回答（另一客户端）：先答者生效且幂等，不覆盖、不重复广播/转发。
+    final phone2UpdatesBefore = phone2
+        .framesOfType('message_update')
+        .where(
+          (frame) =>
+              (frame['message'] as Map<String, dynamic>)['id'] == 'int_int_1',
+        )
+        .length;
+    await phone2.peerSession.send(<String, dynamic>{
+      'type': 'bot_task_input',
+      'taskId': taskId,
+      'interactionId': 'int_1',
+      'answer': 'no',
+      'byId': 'forged_user_2',
+      'reqId': 'req_dup',
+    });
+    await _waitUntil(
+      () =>
+          phone2.framesOfType('interaction_resolved').isNotEmpty &&
+          phone2.framesOfType('interaction_resolved').single['reqId'] ==
+              'req_dup',
+      reason: '重复回答回当前状态',
+    );
+    final duplicate = phone2.framesOfType('interaction_resolved').single;
+    expect(duplicate['status'], 'answered');
+    expect(duplicate['answer'], 'yes');
+    expect(
+      (duplicate['interaction'] as Map<String, dynamic>)['answeredBy'],
+      'phone_1',
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    final duplicateStored = daemon.taskEngine!.store.getTaskInteraction(
+      taskId,
+      'int_1',
+    )!;
+    expect(duplicateStored['answer'], 'yes');
+    expect(duplicateStored['answeredBy'], 'phone_1');
+    expect(satellite.framesOfType('bot_task_input').length, 1);
+    expect(
+      phone2
+          .framesOfType('message_update')
+          .where(
+            (frame) =>
+                (frame['message'] as Map<String, dynamic>)['id'] == 'int_int_1',
+          )
+          .length,
+      phone2UpdatesBefore,
+      reason: '重复回答不重复广播',
+    );
+
+    // 已过期交互：不转发执行端，收敛为 expired 并广播 message_update。
+    await satellite.peerSession.send(<String, dynamic>{
+      'type': 'bot_task_progress',
+      'taskId': taskId,
+      'note': '等待回答（已过期）',
+      'interaction': <String, dynamic>{
+        'interactionId': 'int_2',
+        'kind': 'question',
+        'prompt': '过期提问',
+        'expiresAt': now.millisecondsSinceEpoch - 1,
+      },
+    });
+    await _waitUntil(
+      () =>
+          daemon.taskEngine!.store.getTaskInteraction(
+                taskId,
+                'int_2',
+              )?['status'] ==
+              'pending' &&
+          daemon.chatRuntime!.room.getMessage('int_int_2') != null &&
+          phone1
+              .framesOfType('message')
+              .any(
+                (frame) =>
+                    (frame['message'] as Map<String, dynamic>)['id'] ==
+                    'int_int_2',
+              ),
+      reason: '过期交互卡落库并广播',
+    );
+    await phone1.peerSession.send(<String, dynamic>{
+      'type': 'bot_task_input',
+      'taskId': taskId,
+      'interactionId': 'int_2',
+      'answer': 'late',
+      'reqId': 'req_int_2',
+    });
+    await _waitUntil(
+      () =>
+          daemon.taskEngine!.store.getTaskInteraction(
+                taskId,
+                'int_2',
+              )?['status'] ==
+              'expired' &&
+          phone1.framesOfType('interaction_resolved').length == 2 &&
+          phone2
+              .framesOfType('message_update')
+              .any(
+                (frame) =>
+                    (frame['message'] as Map<String, dynamic>)['id'] ==
+                        'int_int_2' &&
+                    ((frame['message'] as Map<String, dynamic>)['interaction']
+                            as Map<String, dynamic>)['status'] ==
+                        'expired',
+              ),
+      reason: '过期交互收敛、回包并广播',
+    );
+    expect(
+      phone1.framesOfType('interaction_resolved').last['status'],
+      'expired',
+    );
+    expect(satellite.framesOfType('bot_task_input').length, 1);
+    final expiredMessage = daemon.chatRuntime!.room.getMessage('int_int_2')!;
+    expect(expiredMessage.interaction!['status'], 'expired');
+    expect(expiredMessage.meta!['interactionStatus'], 'expired');
+  });
+
+  test('bot_task_input 非法参数/不存在/非客户端来源不崩溃且不生效', () async {
+    final daemon = HubDaemon(
+      paths: paths,
+      taskSweepInterval: null,
+      clock: () => now,
+    );
+    await daemon.start(primaryTerminalId: 'term_primary');
+    addTearDown(daemon.stop);
+
+    final phone1 = await connectPeer(daemon, 'phone_1', name: '手机一');
+    final satellite = await connectPeer(
+      daemon,
+      'dev_sat',
+      name: '书房分身',
+      kind: 'satellite',
+      profileKind: 'satellite',
+    );
+
+    await phone1.peerSession.send(<String, dynamic>{
+      'type': 'bot_task_input',
+      'interactionId': 'int_x',
+      'answer': 'yes',
+    });
+    await _waitUntil(
+      () => phone1.framesOfType('hub_error').length == 1,
+      reason: '缺少 taskId 返回 hub_error',
+    );
+    expect(phone1.framesOfType('hub_error').single['code'], 'invalid_args');
+
+    await phone1.peerSession.send(<String, dynamic>{
+      'type': 'bot_task_input',
+      'taskId': 'tsk_missing',
+      'interactionId': 'int_x',
+      'answer': 'yes',
+    });
+    await _waitUntil(
+      () => phone1.framesOfType('hub_error').length == 2,
+      reason: '任务不存在返回 hub_error',
+    );
+    expect(phone1.framesOfType('hub_error').last['code'], 'not_found');
+
+    await phone1.peerSession.send(<String, dynamic>{
+      'type': 'bot_task_input',
+      'taskId': 'tsk_missing',
+      'interactionId': 'int_x',
+      'answer': '',
+    });
+    await _waitUntil(
+      () => phone1.framesOfType('hub_error').length == 3,
+      reason: '缺少 answer 返回 hub_error',
+    );
+    expect(phone1.framesOfType('hub_error').last['code'], 'invalid_args');
+
+    // 非客户端链路（分身）发来的 bot_task_input 被分派器忽略。
+    await satellite.peerSession.send(<String, dynamic>{
+      'type': 'bot_task_input',
+      'taskId': 'tsk_missing',
+      'interactionId': 'int_x',
+      'answer': 'yes',
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    expect(satellite.framesOfType('hub_error'), isEmpty);
+    expect(phone1.framesOfType('hub_error').length, 3);
+
+    // 错误帧不影响后续正常客户端帧。
+    await phone1.peerSession.send(<String, dynamic>{
+      'type': 'message',
+      'id': 'msg_after_task_input_error',
+      'text': '仍然可用',
+      'room': 'lobby',
+      'reqId': 'req_after_err',
+    });
+    await _waitUntil(
+      () =>
+          phone1.framesOfType('message_ack').isNotEmpty &&
+          satellite.framesOfType('message').isEmpty,
+      reason: '错误帧后 message 仍正常处理',
+    );
+    expect(
+      phone1.framesOfType('message_ack').single['id'],
+      'msg_after_task_input_error',
+    );
+  });
 }

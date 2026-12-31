@@ -37,6 +37,7 @@ import 'bot_capabilities.dart';
 import 'bot_write_policy.dart';
 import 'chat_bot_runner.dart';
 import 'chat_credentials_store.dart';
+// ignore: deprecated_member_use
 import 'lan_direct_coordinator.dart';
 import 'chat_service.dart';
 import 'chat_settings_service.dart';
@@ -250,8 +251,9 @@ class RemoteBotAgent {
 
   ChatService? _service;
 
-  /// 局域网直连协调器：只加速任务结果回程，派发/审批仍走云端。
-  /// 随 [ChatService] 一起创建与销毁；无 LAN 条件时完全静默降级。
+  /// 局域网直连协调器（已退役，仅旧云端模式兼容）：只加速任务结果回程，
+  /// 派发/审批仍走云端。Hub 模式不会创建 RemoteBotAgent，也就不启动它。
+  // ignore: deprecated_member_use
   LanDirectCoordinator? _lanCoordinator;
 
   /// 内置网络通道统一监督器：纳入云端 WS 与 LAN 直连，统一生命周期、
@@ -1124,7 +1126,8 @@ class RemoteBotAgent {
     };
     _service = service;
     // 直连协调器挂到这条会话：只加速结果回程。它内部 start 幂等，
-    // 重复 _ensureService 不会重复起 beacon。
+    // 重复 _ensureService 不会重复起 beacon。仅旧云端模式使用。
+    // ignore: deprecated_member_use
     final coordinator = _lanCoordinator ??= LanDirectCoordinator(
       service: service,
       logger: const AppLoggerChatLogger(),

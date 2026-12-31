@@ -16,7 +16,8 @@ import 'hub_chat_runtime.dart';
 /// - 只处理 [HubLinkFrame] 来源为客户端链路的帧（按握手 profile / purpose /
 ///   trusted_peers.kind / devices.kind 判定，排除分身与 `task` 用途）；
 /// - 业务写入统一走 [HubChatRuntime] 的 `chat.*` 命令（单写者事务 + 事件总线），
-///   确认响应走 [HubTaskEngine.resolveConfirmation]；
+///   确认响应走 [HubTaskEngine.resolveConfirmation]，交互回答走
+///   [HubTaskEngine.resolveInteraction]；
 /// - 发送者身份强制取握手后的 peerId 与名册名称，不信任客户端自报字段；
 /// - 房间/主题/确认/已读变化通过事件总线监听，经 `Future.microtask` 推迟后向所有
 ///   就绪的客户端链路广播，避免同步事件总线重入与回环。
@@ -67,6 +68,8 @@ class HubClientFrameDispatcher {
         await _handleRead(frame);
       case 'bot_confirm_response':
         await _handleConfirmResponse(frame);
+      case 'bot_task_input':
+        await _handleTaskInput(frame);
       default:
         // 未知帧忽略（不打断连接）。
         break;
@@ -453,6 +456,63 @@ class HubClientFrameDispatcher {
       // confirm.resolved 与确认卡 message.updated 事件由事件监听统一广播。
     } on Object catch (error) {
       logger?.warn('Hub', '处理客户端 bot_confirm_response 帧失败：$error');
+      await _sendError(linkFrame, 'bad_frame', '$error');
+    }
+  }
+
+  Future<void> _handleTaskInput(HubLinkFrame linkFrame) async {
+    final engine = taskEngine;
+    if (engine == null) {
+      return;
+    }
+    final frame = linkFrame.frame;
+    final taskId = _str(frame['taskId']);
+    final interactionId = _str(frame['interactionId'] ?? frame['id']);
+    final answer = _str(frame['answer']);
+    final reqId = _str(frame['reqId']);
+    if (taskId.isEmpty || interactionId.isEmpty) {
+      await _sendError(linkFrame, 'invalid_args', '缺少 taskId 或 interactionId');
+      return;
+    }
+    if (answer.isEmpty) {
+      await _sendError(linkFrame, 'invalid_args', '缺少 answer');
+      return;
+    }
+    try {
+      final task = engine.store.getTask(taskId);
+      if (task == null) {
+        await _sendError(linkFrame, 'not_found', '任务不存在：$taskId');
+        return;
+      }
+      final existing = engine.store.getTaskInteraction(taskId, interactionId);
+      if (existing == null) {
+        await _sendError(linkFrame, 'not_found', '交互不存在：$interactionId');
+        return;
+      }
+      // 身份强制取握手后的 peerId，忽略客户端自报的 byId/resolvedBy。
+      final result = await engine.resolveInteraction(
+        taskId: taskId,
+        interactionId: interactionId,
+        answer: answer,
+        resolvedBy: linkFrame.peerId,
+      );
+      if (result == null) {
+        await _sendError(linkFrame, 'not_found', '交互不存在：$interactionId');
+        return;
+      }
+      await _sendTo(linkFrame, <String, dynamic>{
+        'type': 'interaction_resolved',
+        'taskId': taskId,
+        'interactionId': interactionId,
+        'status': result['status'],
+        'answer': result['answer'] ?? '',
+        'interaction': result,
+        if (reqId.isNotEmpty) 'reqId': reqId,
+      });
+    } on HubTaskException catch (error) {
+      await _sendError(linkFrame, error.code, error.message);
+    } on Object catch (error) {
+      logger?.warn('Hub', '处理客户端 bot_task_input 帧失败：$error');
       await _sendError(linkFrame, 'bad_frame', '$error');
     }
   }

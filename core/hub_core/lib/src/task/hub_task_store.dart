@@ -780,6 +780,38 @@ class HubTaskStore {
     });
   }
 
+  /// 把超过 `expires_at` 的待回答交互卡收敛为 `expired`，返回本条事务内
+  /// 实际过期的 `(taskId, interactionId)` 列表（幂等，已终态不重复返回）。
+  List<Map<String, String>> expirePendingTaskInteractions({
+    required int nowMs,
+  }) {
+    return db.transaction(() {
+      final rows = db.raw.select(
+        "SELECT task_id, interaction_id FROM task_interactions "
+        "WHERE status = 'pending' AND expires_at > 0 AND expires_at < ? "
+        'ORDER BY created_at ASC',
+        <Object?>[nowMs],
+      );
+      final expired = <Map<String, String>>[];
+      for (final row in rows) {
+        final taskId = row['task_id'] as String;
+        final interactionId = row['interaction_id'] as String;
+        db.raw.execute(
+          "UPDATE task_interactions SET status = 'expired', answered_at = ? "
+          "WHERE task_id = ? AND interaction_id = ? AND status = 'pending'",
+          <Object?>[nowMs, taskId, interactionId],
+        );
+        if (db.raw.updatedRows > 0) {
+          expired.add(<String, String>{
+            'taskId': taskId,
+            'interactionId': interactionId,
+          });
+        }
+      }
+      return expired;
+    });
+  }
+
   Map<String, dynamic> _interactionFromRow(Row row) {
     Object? decode(String? raw, Object? fallback) {
       if (raw == null || raw.trim().isEmpty) {

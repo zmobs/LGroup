@@ -67,7 +67,8 @@
 | 手机 → Hub | `blob_get_ack` `{v,blobId,receivedBytes,ok}` | 下载完成/失败确认 |
 | 手机 → Hub | `blob_stage_request` `{v,reqId,hubId,direction,attachmentId?,sha256?,size?,name?,mime?}` | 大文件（≥4 MiB）跨网暂存协商请求 |
 | 手机 → Hub | `blob_stage_ack` `{v,reqId,direction,ok,state,attachmentId?,error?,message?,attachment?}` | 暂存处理结果：`get` 下载解密落沙箱回 `stored`；`put` 加密上传后回 `uploaded`（附 `sha256/size/name/mime`）；失败/过期/超限/绑定不一致按状态明确回 `failed/expired/too_large/disabled/failed` |
-| Hub → 手机 | `message` / `message_update`（`HubMessage.toJson()` 或扁平字段） | 消息广播/更新（含进度卡 `kind:bot + progress`、确认卡 `kind:confirm + meta.confirm/meta.confirmationId`、结果卡 `card`、文件 `file`） |
+| Hub → 手机 | `message` / `message_update`（`HubMessage.toJson()` 或扁平字段） | 消息广播/更新（含进度卡 `kind:bot + progress`、确认卡 `kind:confirm + meta.confirm/meta.confirmationId`、交互卡 `kind:interaction + interaction` 及 `meta.interactionId/interactionStatus`、结果卡 `card`、文件 `file`） |
+| Hub → 手机 | `interaction_resolved` `{taskId,interactionId,status,answer,interaction,reqId?}` | 交互回答直接回包（含 `answered/expired/rejected/canceled` 当前状态；幂等重复回答回当前状态，不重复广播） |
 | Hub → 手机 | `message_ack` `{id,seq,reqId,message?}` | 发送确认 |
 | Hub → 手机 | `history` `{messages,latestSeq,hasMore\|historyHasMore,topicId?}` | 历史页 |
 | Hub → 手机 | `topic_list` / `topics_updated` / `topic_*` | 主题名册/单条更新 |
@@ -97,8 +98,8 @@
    - `history` → `chat.history.list`（支持 `before/afterSeq/limit`，回显 `topicId`；`messages` 使用 `HubMessage.toJson()`，含 `seq/from/file/card/progress/meta/confirm`）。
    - `topic_list/topic_create/read` → 对应 `HubRoom` 命令并回帧/广播。
    - `bot_confirm_response` → 映射到 `HubTaskEngine.resolveConfirmation`（按 `botId + confirmId`；若帧只带 `confirmId` 需 Hub 侧反查 `confirmations` 表），并广播 `message_update` 让客户端看到 `meta.confirm.status` 变更。
-   - `bot_task_input` → 当前 `HubClientFrameDispatcher` 尚未处理该帧；需映射到 `HubTaskEngine.resolveInteraction`（`taskId/interactionId/answer`，`resolvedBy` 强制取握手 peerId），并广播交互卡 `message_update`（与云 Room 的 `bot_task_input` 幂等/先答者生效语义一致）。
-2. **客户端链路广播**：`HubLinkManager` 需向所有 ready 客户端广播 `message/message_update/topic_*/` 确认状态；`HubMessage.toJson()` 的 `progress`（`prog_<taskId>` / run 进度）与确认卡（`cf_<botId>_<confirmId>`，`meta.confirm/meta.confirmationId/meta.botId`）是手机端展示依据。
+   - `bot_task_input` → 已完成：`HubClientFrameDispatcher` 识别 `{type,taskId,interactionId,answer,byId,reqId,id?}`（`interactionId` 兼容 `id` 回退），仅接受 ready 客户端链路（排除分身与 `purpose=task`），`resolvedBy/answeredBy` 强制取握手 `peerId`、忽略自报 `byId`；映射到 `HubTaskEngine.resolveInteraction`（先答者生效/幂等）。成功（或重复/过期）直接回 `interaction_resolved`；不存在/参数非法回 `hub_error`（`not_found`/`invalid_args`），不崩溃；回答后经 `task ownerTerminalId + transport` 转发执行端 `bot_task_input {taskId,interactionId,answer,byId}`，执行端 `runtime.deliverTaskInput` 唤醒等待中的能力。交互卡创建/回答/过期（定时扫描或任务终态取消）写入/更新 `kind:interaction` 消息的 `interaction` 与 `meta.interactionId/interactionStatus`，并经 `message`/`message_update` 广播给所有 ready 客户端。
+2. **客户端链路广播**：`HubLinkManager` 需向所有 ready 客户端广播 `message/message_update/topic_*/` 确认状态；`HubMessage.toJson()` 的 `progress`（`prog_<taskId>` / run 进度）、确认卡（`cf_<botId>_<confirmId>`，`meta.confirm/meta.confirmationId/meta.botId`）与交互卡（`int_<interactionId>`，`interaction.*`、`meta.interactionId/interactionStatus`）是手机端展示依据。
 3. **附件路由与元数据**：`blob_put_*` / `blob_get_*` 已在 `HubBlobTransferService` 实现，需确保 Hub daemon 将这些帧路由到该服务并回发到发起 peer；`blob_stage_request` 由 `HubBlobStagingCoordinator` 处理并回 `offer/ack`（手机端已实现 get/put 端侧加密暂存，失败/禁用/非 relay 自动回退分块）。`HubRoomTaskProjector` 在任务产物/附件投影中若引用附件，应写入与上传消息一致的 `file` 字段（`name/contentType/size/url`）。
 4. **握手 purpose / relay 鉴权**：Hub 入站当前固定 `purpose: 'lan'`；relay 仍依赖 `Authorization: Bearer ...` 或 `x-terminal-id + x-terminal-token` 且 Hub daemon 已 attach 同一 `hubId`。
 5. **pairing 自动化**：手机端展示本机 `deviceId` / Ed25519 公钥 / `keyId` 供 Hub 侧配对；自动写 pin 不在本次范围。
@@ -117,7 +118,7 @@
 ## 6. 遗留问题
 
 - Asset/Keystore：已接入 `@kit.AssetStoreKit` 真实 API；旧 preferences 数据保留用于兼容/回退读取（未强制删除），迁移标记 `hubIdentityAssetMigrated=1` 防止重复迁移；Asset 服务异常时显式回退 preferences（`HubKeyStore.availability()` 可诊断），需在目标机型验证 Asset 可用性；`hubPublicKey` 等公开 pin 配置仍在 preferences。
-- Hub 侧 `HubClientFrameDispatcher` 尚未处理手机端发来的 `bot_task_input`，需按第 4 节补齐到 `task.interaction.resolve` 并广播 `message_update`；在此之前交互卡回答会被 Hub 忽略（仅回显提交状态）。
+- Hub 侧 `HubClientFrameDispatcher` 已处理手机端 `bot_task_input`（映射 `HubTaskEngine.resolveInteraction`、回 `interaction_resolved`、广播 `message_update`、转发执行端）；手机端当前仅消费 `message_update` 刷新交互卡状态，尚未消费 `interaction_resolved`/`hub_error` 直接回包做本地提示，且无本地超时回滚。
 - 暂存上传/下载目前将明文/密文整体读入内存（上限 90 MiB），超大文件内存占用较高；后续可改为按 `HUBBLOB1` 帧流式加解密与分块 HTTP 上传/下载。暂存 HTTP 失败回退分块可能触发 Hub 侧一次 ticket 清理（TTL 兜底）。
 - 交互卡多选当前以逗号拼接所选 option id 作为 `answer` 提交；若 worker 适配器要求其它格式需与 Hub/worker 对齐。
 - 附件缓存淘汰只在本次进程内维护 LRU 元数据，重启后旧 `hub_dl_*`/`hub_up_*` 文件不自动纳入统计；缓存目录仍由系统清理兜底。

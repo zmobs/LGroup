@@ -30,6 +30,7 @@ import 'package:lgroup_app_kit/modules/dashboard/application/attention_delivery.
 import 'package:lgroup_app_kit/modules/dashboard/application/attention_rule_service.dart';
 import 'package:lgroup_app_kit/modules/dashboard/application/dashboard_service.dart';
 import 'package:lgroup_app_kit/modules/dashboard/application/reminder_service.dart';
+import 'package:lgroup_app_kit/services/hub/hub_startup_policy.dart';
 import 'package:lgroup_app_kit/services/module_sync/module_sync_service.dart';
 import 'package:lgroup_app_kit/services/reminder_core_migration.dart';
 import 'package:lgroup_app_kit/models/chat_models.dart' show ChatPrimaryState;
@@ -269,6 +270,8 @@ class _LGroupAppState extends State<LGroupApp> {
     _moduleSyncService.start();
     AppCatalogRegistry.current = _appCatalog;
     _appCatalog.addListener(_handleAppCatalogChanged);
+    // 账号与应用目录属于可选云端基础设施：异步加载、失败只记内部日志，
+    // 不参与 Hub 在线 / Task 门禁，也不阻塞主终端 Hub 启动。
     unawaited(_account.load());
     unawaited(_appCatalog.load());
     final ctl = PrimaryCtlService.instance;
@@ -537,7 +540,14 @@ class _LGroupAppState extends State<LGroupApp> {
   }
 
   /// 应用目录 / 订阅清单变化：防抖后通知组合根重新上报设备档案。
+  ///
+  /// Hub 模式不再向旧云端 Room 上报设备档案（应用目录 / 账号订阅仍作为可选
+  /// 基础设施独立加载，失败不影响 Hub）。
   void _handleAppCatalogChanged() {
+    final policy = HubStartupPolicy(hubEnabled: widget.hubEnabled);
+    if (!policy.startRemoteBotAgent) {
+      return;
+    }
     _appCatalogRefreshDebounce?.cancel();
     _appCatalogRefreshDebounce = Timer(const Duration(milliseconds: 600), () {
       widget.onAppCatalogChanged?.call();

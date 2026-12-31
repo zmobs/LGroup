@@ -41,6 +41,7 @@ import 'package:lgroup_app_kit/services/chat/chat_settings_service.dart';
 import 'package:lgroup_app_kit/services/chat/chat_usage_service.dart';
 import 'package:lgroup_app_kit/services/hub/hub_chat_controller.dart';
 import 'package:lgroup_app_kit/services/hub/hub_pairing_controller.dart';
+import 'package:lgroup_app_kit/services/hub/hub_startup_policy.dart';
 import 'package:lgroup_app_kit/services/network/network_channel_supervisor.dart';
 import 'package:lgroup_app_kit/services/file_open_registry.dart';
 import 'package:lgroup_app_kit/data/library_media_types.dart';
@@ -315,7 +316,8 @@ class _HomeShellState extends State<HomeShell> {
   /// 凭据，不会建立 WS，所以这里统一补一次，避免「已登录却处处提示未连接」。
   /// 同一终端身份只自动连一次，掉线交给会话自己的重连退避，避免重复调用。
   void _syncAccountChatConnection() {
-    if (_deps.hubEnabled) {
+    final policy = HubStartupPolicy(hubEnabled: _deps.hubEnabled);
+    if (!policy.startAccountChatDriver) {
       // Hub 模式下的连接由本地主终端服务承担，不跟随云端账号登录态。
       return;
     }
@@ -592,8 +594,9 @@ class _HomeShellState extends State<HomeShell> {
     }
     // 组合根注入的合并连接：主终端聊天与执行共用这一条 socket，
     // RemoteBotAgent 也挂同一实例的解析 / 任务回调。
+    final policy = HubStartupPolicy(hubEnabled: dependencies.hubEnabled);
     if (_chatService == null) {
-      if (dependencies.hubEnabled) {
+      if (policy.useHubClient) {
         // 主终端中心化：聊天页接本地 Hub daemon 回环端点，不依赖云端账号/连接。
         final hub = HubChatController(
           dataDirectory: dependencies.dataDirectory,
@@ -644,14 +647,21 @@ class _HomeShellState extends State<HomeShell> {
       account?.addListener(_handleAccountConnectionChanged);
     }
     _syncAccountChatConnection();
-    _refreshPluginInventoryIfNeeded();
+    if (policy.startOptionalCloudInfra) {
+      _refreshPluginInventoryIfNeeded();
+    }
     // 聊天连接下发的设备能力/群列表快照统一写进账号数据读模型。
-    account?.attachChat(_chatService);
+    // Hub 模式不把主终端 Hub 连接混进云端账号数据（云端通道不参与在线口径）。
+    account?.attachChat(
+      policy.attachCloudChatToAccountStore ? _chatService : null,
+    );
     _syncSharedRoomNetworkChannel();
     // 顶部状态灯只读指标：会话级来源随聊天/账号控制器重绑。
+    // Hub 模式顶部只看 Hub / peer Link，不注册云端连接指标。
     _unregisterSessionMetrics?.call();
     final chatController = _chatService;
-    _unregisterSessionMetrics = chatController == null
+    _unregisterSessionMetrics =
+        chatController == null || !policy.registerCloudSessionMetrics
         ? null
         : registerSessionMetrics(chat: chatController, account: account);
     // 账号对话框要展示 Worker 地址：依赖在这里才可用，所以延后到本回调里读一次。
@@ -664,6 +674,17 @@ class _HomeShellState extends State<HomeShell> {
   /// 把共享聊天室的独立 WS 注册进当前统一网络监督器；换账号/换 supervising
   /// 实例时先注销旧通道，保证诊断快照里只有一条 `shared-room-ws`。
   void _syncSharedRoomNetworkChannel() {
+    final policy = HubStartupPolicy(hubEnabled: _deps.hubEnabled);
+    if (!policy.registerSharedRoomChannel) {
+      // Hub 模式不把旧云端共享聊天室（Room WS）通道注册进统一监督器。
+      final previous = _sharedRoomChannelSupervisor;
+      if (previous != null) {
+        unawaited(previous.unregisterChannel(SharedRoomChannel.channelId));
+      }
+      _sharedRoomChannelSupervisor = null;
+      _sharedRoomChannelAccount = null;
+      return;
+    }
     final supervisor =
         _hubNetworkSupervisor ?? _deps.networkSupervisorProvider?.call();
     final account = _account;
@@ -874,17 +895,13 @@ class _HomeShellState extends State<HomeShell> {
     _stopHiddenPluginRuntime();
   }
 
-  /// 该分区是否需要云端账号登录；Hub 模式下聊天相关分区由主终端服务承担。
+  /// 该分区是否需要云端账号登录；Hub 模式下聊天与分身相关分区由主终端服务承担。
   bool _sectionRequiresAccount(NavSection section) {
-    if (!section.requiresAccount) {
-      return false;
-    }
-    if (_deps.hubEnabled &&
-        (section.id == NavSectionId.cloud ||
-            section.id == NavSectionId.satelliteDialog)) {
-      return false;
-    }
-    return true;
+    return HubStartupPolicy(hubEnabled: _deps.hubEnabled)
+        .sectionRequiresCloudAccount(
+          requiresAccount: section.requiresAccount,
+          id: section.id,
+        );
   }
 
   /// 解锁 / 登录校验：切换分区与固定到右屏共用同一套门禁。

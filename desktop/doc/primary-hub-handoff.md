@@ -165,8 +165,15 @@ aadcb85 feat(主终端中心化): Hub 未运行时自动拉起并修正 Hub 模�
 - ~~R2 临时加密投递（方案 A）+ blob ticket~~ 服务端与 Hub 侧客户端已完成：`0055_hub_blob_tickets.sql`、`/api/hub/blobs/stage*`（一次性 PUT/GET、TTL、大小/绑定校验、scheduled 清理）、`HubBlobStagingClient`（`HUBBLOB1` 分块 AES-256-GCM，明文/密钥不交云端）；部署前需执行 D1 迁移；遗留端到端自动编排接线。
 - 可选加密备份（默认关闭，`backup_outbox`/`backup_state` 表已有）；
 - 旧 Room 消息/任务/审批/票据/`/files` 路径下线，默认切 Hub：`hub.enabled` 缺省为 `true`（未显式写入/读取失败安全默认开启并记日志；首次启动迁移旧配置显式写 `true`）；显式 `hub.enabled=false` 保留为兼容回退旧云端 Room 模式开关（设置页「启动与后台」可切换，重启生效）。Hub 未运行/未安装时主界面顶部显示安装/启动引导条（`HubServiceBanner`），不静默回落云端 Room；ChatPage 在 Hub 模式下忽略云端账号登录态变化，避免被踢回登录页。
+- ~~Hub 模式启动与旧云端路径收敛（2026-12-31）~~ 已完成：
+  - `main.dart` 在启动早期（创建任何代理/连接前）读取 `hub.enabled` 并生成 `HubStartupPolicy`；Hub 模式不构造/启动 `RemoteBotAgent`（即不启动进程内执行代理、账号聊天连接驱动、云端 `NetworkChannelSupervisor` 与旧 `LanDirectCoordinator`），不注入旧云端 `chatServiceProvider` / `networkSupervisorProvider` / 设备档案重注册回调；数据目录切换重绑也跳过 `RemoteBotAgent`。
+  - 账号 / 应用市场 / 插件清单同步等云端能力仍作为可选基础设施异步运行；统一经 `runOptionalCloudInfra` 吞掉异常并记日志，不参与 Hub 在线/Task 门禁、失败不阻塞 Hub。
+  - `HomeShell` Hub 模式不把 Hub 连接挂到云端账号数据读模型（`attachChat(null)`）、不注册旧 `SharedRoomChannel` 与 `cloud.connection` 会话指标；`cloud` / `satelliteDialog` / `terminalPlatforms` 分区不要求云端账号登录（`terminalPlatforms` 可直接打开 Hub 配对/设备页）。
+  - `LanDirectCoordinator` 标 `@Deprecated`，`runtime_core/lib/src/lan_direct_host.dart` 标注已退役仅兼容旧模式；Hub 模式不创建、不调用任何旧 LAN 票据/协调器入口。
+  - 策略与测试：`core/app_kit/lib/services/hub/hub_startup_policy.dart`、`core/app_kit/test/hub_startup_policy_test.dart`（覆盖 Hub 不启动旧云端路径、分区门禁、可选基础设施失败不抛不阻塞、旧模式行为不回归）。
 
 ### P5 / 其他
 
-- Host 迁移、系统推送、本地静态加密评估、客户端持久只读缓存、附件备份。
+- ~~客户端持久只读缓存~~ 已完成桌面 Hub 客户端：`HubClientCacheStore`（`<数据目录>/hub_client_cache/`，按 hubId 隔离、schema 版本、跨进程锁 + 原子写、字节/数量上限、7 天 TTL、损坏忽略、`clearLocalCache` 隐私清理）；`HubChatController` 连接正常时增量缓存最近大厅/主题消息（含附件元数据/卡片字段）、主题、设备/助手名册，不可达时加载只读缓存并禁写，恢复后以权威数据刷新并清理过期缓存；ChatPage 展示「只读缓存 / 主终端服务未运行」标识与引导并禁用发送/派发/确认/撤回/写主题等写操作。测试见 `core/app_kit/test/hub_client_cache_test.dart`、`hub_chat_controller_test.dart`、`desktop/test/chat_page_hub_cache_test.dart`。
+- Host 迁移、系统推送、本地静态加密评估、附件备份。
 - 剩余 §10：`lgctl hub sync [--flush]`、`lgctl hub backup ...`、更多界面文案清理（首页顶部云端灯/终端页仍读云端通道状态；Hub 模式可继续收敛）。

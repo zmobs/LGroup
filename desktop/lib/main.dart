@@ -82,6 +82,7 @@ import 'package:lgroup_app_kit/services/data_query/terminal_set_authorizer.dart'
 import 'package:lgroup_app_kit/services/desktop_notification_service.dart';
 import 'package:lgroup_app_kit/services/device_task_registry.dart';
 import 'package:lgroup_app_kit/services/file_association_service.dart';
+import 'package:lgroup_app_kit/services/hub/hub_startup_policy.dart';
 import 'package:lgroup_app_kit/services/llm/llm_trace.dart';
 import 'package:lgroup_app_kit/services/plugins/bookmark_service.dart';
 import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
@@ -207,6 +208,36 @@ Future<void> _bootstrap(List<String> args) async {
   if (!AppLogger.instance.isReady) {
     await AppLogger.instance.init(paths.dataDirectory);
   }
+  var hubEnabled = true;
+  try {
+    final migrated = await AppConfig.instance.ensureHubEnabledMigrated();
+    if (migrated) {
+      AppLogger.instance.info('Hub', '旧配置未显式设置 hub.enabled，已迁移为默认开启 Hub 模式');
+    }
+  } catch (error, stackTrace) {
+    AppLogger.instance.warn(
+      'Hub',
+      '迁移 hub.enabled 默认值失败，按当前配置继续',
+      error: error,
+      stackTrace: stackTrace,
+    );
+  }
+  try {
+    hubEnabled = await AppConfig.instance.readHubEnabled();
+  } catch (error, stackTrace) {
+    hubEnabled = true;
+    AppLogger.instance.warn(
+      'Hub',
+      '读取 hub.enabled 失败，按默认开启 Hub 模式处理',
+      error: error,
+      stackTrace: stackTrace,
+    );
+  }
+  final startupPolicy = HubStartupPolicy(hubEnabled: hubEnabled);
+  AppLogger.instance.info(
+    'Hub',
+    hubEnabled ? '主终端模式：Hub（本地主终端服务）' : '主终端模式：兼容旧云端 Room（hub.enabled=false）',
+  );
   // 聊天消息提醒：常驻连接到达的新消息在它这里合并成「提示音 + 托盘闪烁」。
   // 必须在建 `RemoteBotAgent` 之前绑定：合并连接一建好就可能收到消息。
   await ChatMessageAttention.instance.bind(paths.dataDirectory);
@@ -226,10 +257,24 @@ Future<void> _bootstrap(List<String> args) async {
   // 任何一个抛异常，都要能落到日志里。
   _installErrorHandlers();
   // 主终端所有权只需输入一次管理员口令：启动时自动核对 owner，
-  // 服务器明确未认领才补 claim，已认领给别的终端不抢占；失败不阻塞启动。
-  unawaited(
-    OwnerBootstrapService(dataDirectory: paths.dataDirectory).ensureOwner(),
-  );
+  // 服务器明确未认领才补 claim，已认领给别的终端不抢占。属于可选云端基础设施：
+  // 失败只记日志，不阻塞 Hub 或本地启动。
+  if (startupPolicy.startOptionalCloudInfra) {
+    unawaited(
+      runOptionalCloudInfra(
+        () =>
+            OwnerBootstrapService(dataDirectory: paths.dataDirectory)
+                .ensureOwner()
+                .then((_) {}),
+        onError: (error, stackTrace) => AppLogger.instance.warn(
+          'OwnerBootstrap',
+          '启动时核对主终端归属失败（可选云端基础设施，已忽略）',
+          error: error,
+          stackTrace: stackTrace,
+        ),
+      ),
+    );
+  }
   // 大模型请求记录落在日志目录，重启后仍能在插件页翻看上一次的 prompt。
   await LlmTraceStore.instance.init(paths.dataDirectory);
   // 设备能力开关：决定这台设备愿意接哪些只读/写动作，关闭的能力不会上报。
@@ -354,15 +399,26 @@ Future<void> _bootstrap(List<String> args) async {
     catalogProvider: catalogProvider,
   );
   // 应用配置变化即同步账号启用清单：分身的远程调用白名单以账号层为准，
-  // 运行选项仍只留在本机。
+  // 运行选项仍只留在本机。属于可选云端基础设施：失败只记日志，不阻塞 Hub。
   var appConfigSync = AppConfigSyncService(
     apps: appManager,
     dataDirectory: paths.dataDirectory,
     appCatalogProvider: catalogProvider,
   )..start();
   // 插件启用状态与安装版本同步到账号；插件包与密钥仍留在本机。
+  // 属于可选云端基础设施：异步执行，失败只记日志，不阻塞 Hub。
   var pluginExtensionSync = PluginExtensionSync(paths.dataDirectory);
-  unawaited(pluginExtensionSync.syncAll());
+  unawaited(
+    runOptionalCloudInfra(
+      pluginExtensionSync.syncAll,
+      onError: (error, stackTrace) => AppLogger.instance.warn(
+        'PluginSync',
+        '启动时同步插件清单失败（可选云端基础设施，已忽略）',
+        error: error,
+        stackTrace: stackTrace,
+      ),
+    ),
+  );
 
   // 统一只读任务快照：机器人与任务页共用同一份归一化视图。
   final taskRegistry = DeviceTaskRegistry(
@@ -447,30 +503,38 @@ Future<void> _bootstrap(List<String> args) async {
   }
 
   final dataQueryRegistry = buildDataQueryRegistry(paths);
-  var remoteBotAgent = buildRemoteBotAgent(
-    targetPaths: paths,
-    manager: appManager,
-    invocation: appInvocation,
-    registry: dataQueryRegistry,
-  );
-  try {
-    await remoteBotAgent.start();
-  } catch (error, stackTrace) {
-    AppLogger.instance.error(
-      'RemoteBot',
-      '启动远程机器人代理失败',
-      error: error,
-      stackTrace: stackTrace,
+  RemoteBotAgent? remoteBotAgent;
+  if (startupPolicy.startRemoteBotAgent) {
+    remoteBotAgent = buildRemoteBotAgent(
+      targetPaths: paths,
+      manager: appManager,
+      invocation: appInvocation,
+      registry: dataQueryRegistry,
+    );
+    try {
+      await remoteBotAgent.start();
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'RemoteBot',
+        '启动远程机器人代理失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+    // 能力开关变化后重新向服务端注册，让设备名册与实际能力保持一致。
+    BotCapabilitySettings.instance.addListener(() {
+      unawaited(remoteBotAgent!.refreshRegistration());
+    });
+    // 可启动程序清单变了，`app.launch` 的说明与参数也要跟着重新上报。
+    LaunchTargetStore.instance.addListener(() {
+      unawaited(remoteBotAgent!.refreshRegistration());
+    });
+  } else {
+    AppLogger.instance.info(
+      'Hub',
+      'Hub 模式：跳过旧云端 RemoteBotAgent / 账号聊天连接 / 云端网络监督器与旧 LAN 直连协调器',
     );
   }
-  // 能力开关变化后重新向服务端注册，让设备名册与实际能力保持一致。
-  BotCapabilitySettings.instance.addListener(() {
-    unawaited(remoteBotAgent.refreshRegistration());
-  });
-  // 可启动程序清单变了，`app.launch` 的说明与参数也要跟着重新上报。
-  LaunchTargetStore.instance.addListener(() {
-    unawaited(remoteBotAgent.refreshRegistration());
-  });
 
   // 自动化任务只依赖配置目录和本地网络；没有任务时不会创建 QuickJS 引擎。
   final automation = AutomationTaskScheduler.instance;
@@ -498,7 +562,8 @@ Future<void> _bootstrap(List<String> args) async {
   // 以及三个按数据目录落盘的设置单例。
   Future<void> rebindRuntime(AppPaths newPaths) async {
     try {
-      await remoteBotAgent.stop();
+      await remoteBotAgent?.stop();
+      remoteBotAgent = null;
       await AppLogger.instance.init(newPaths.dataDirectory);
       await PrimaryCtlService.instance.rebind(newPaths.dataDirectory);
       await LlmTraceStore.instance.init(newPaths.dataDirectory);
@@ -520,18 +585,30 @@ Future<void> _bootstrap(List<String> args) async {
       )..start();
       pluginExtensionSync.close();
       pluginExtensionSync = PluginExtensionSync(newPaths.dataDirectory);
-      unawaited(pluginExtensionSync.syncAll());
+      unawaited(
+        runOptionalCloudInfra(
+          pluginExtensionSync.syncAll,
+          onError: (error, stackTrace) => AppLogger.instance.warn(
+            'PluginSync',
+            '数据目录切换后同步插件清单失败（可选云端基础设施，已忽略）',
+            error: error,
+            stackTrace: stackTrace,
+          ),
+        ),
+      );
       automation.diaryContentReader = DiaryRepository(newPaths.diaryDirectory)
           .contentFor;
       automation.appInvocationProvider = () => invocation;
 
-      remoteBotAgent = buildRemoteBotAgent(
-        targetPaths: newPaths,
-        manager: manager,
-        invocation: invocation,
-        registry: buildDataQueryRegistry(newPaths),
-      );
-      await remoteBotAgent.start();
+      if (startupPolicy.startRemoteBotAgent) {
+        remoteBotAgent = buildRemoteBotAgent(
+          targetPaths: newPaths,
+          manager: manager,
+          invocation: invocation,
+          registry: buildDataQueryRegistry(newPaths),
+        );
+        await remoteBotAgent!.start();
+      }
     } catch (error, stackTrace) {
       AppLogger.instance.error(
         'Runtime',
@@ -757,36 +834,6 @@ Future<void> _bootstrap(List<String> args) async {
     );
   }
 
-  var hubEnabled = true;
-  try {
-    final migrated = await AppConfig.instance.ensureHubEnabledMigrated();
-    if (migrated) {
-      AppLogger.instance.info('Hub', '旧配置未显式设置 hub.enabled，已迁移为默认开启 Hub 模式');
-    }
-  } catch (error, stackTrace) {
-    AppLogger.instance.warn(
-      'Hub',
-      '迁移 hub.enabled 默认值失败，按当前配置继续',
-      error: error,
-      stackTrace: stackTrace,
-    );
-  }
-  try {
-    hubEnabled = await AppConfig.instance.readHubEnabled();
-  } catch (error, stackTrace) {
-    hubEnabled = true;
-    AppLogger.instance.warn(
-      'Hub',
-      '读取 hub.enabled 失败，按默认开启 Hub 模式处理',
-      error: error,
-      stackTrace: stackTrace,
-    );
-  }
-  AppLogger.instance.info(
-    'Hub',
-    hubEnabled ? '主终端模式：Hub（本地主终端服务）' : '主终端模式：兼容旧云端 Room（hub.enabled=false）',
-  );
-
   runApp(
     LGroupApp(
       paths: paths,
@@ -797,27 +844,37 @@ Future<void> _bootstrap(List<String> args) async {
       appInvocation: appInvocation,
       attentionRules: attentionRules,
       attentionDelivery: attentionDelivery,
-      // 组合根持有唯一的合并云端连接；数据目录切换后 remoteBotAgent 会被替换，
-      // 闭包读取最新实例，首页重建时自然拿到新连接。
-      chatServiceProvider: () => remoteBotAgent.chatService,
-      networkSupervisorProvider: () => remoteBotAgent.networkSupervisor,
+      // 旧云端模式：组合根持有唯一的合并云端连接；数据目录切换后
+      // remoteBotAgent 会被替换，闭包读取最新实例。Hub 模式不注入旧连接。
+      chatServiceProvider: startupPolicy.useHubClient
+          ? null
+          : () => remoteBotAgent!.chatService,
+      networkSupervisorProvider: startupPolicy.useHubClient
+          ? null
+          : () => remoteBotAgent!.networkSupervisor,
       hubEnabled: hubEnabled,
       primaryState: desktopPrimaryState,
-      onRespondPrimaryFollow: (accepted) =>
-          remoteBotAgent.respondPrimaryFollow(accepted: accepted),
-      satelliteConsoleBuilder: (context) => SatelliteModeConsole(
-        primaryState: desktopPrimaryState,
-        taskFeed: remoteBotAgent.taskFeed,
-        delegatedTaskFeed: remoteBotAgent.delegatedTaskFeed,
-        executorConflict: remoteBotAgent.executorConflict,
-        delegatedState: remoteBotAgent.delegatedState,
-        delegatedError: remoteBotAgent.delegatedError,
-        delegatedWorkerVersion: remoteBotAgent.delegatedWorkerVersion,
-        onExit: () => remoteBotAgent.respondPrimaryFollow(accepted: false),
-      ),
+      onRespondPrimaryFollow: startupPolicy.startRemoteBotAgent
+          ? (accepted) =>
+                remoteBotAgent!.respondPrimaryFollow(accepted: accepted)
+          : null,
+      satelliteConsoleBuilder: startupPolicy.startRemoteBotAgent
+          ? (context) => SatelliteModeConsole(
+              primaryState: desktopPrimaryState,
+              taskFeed: remoteBotAgent!.taskFeed,
+              delegatedTaskFeed: remoteBotAgent!.delegatedTaskFeed,
+              executorConflict: remoteBotAgent!.executorConflict,
+              delegatedState: remoteBotAgent!.delegatedState,
+              delegatedError: remoteBotAgent!.delegatedError,
+              delegatedWorkerVersion: remoteBotAgent!.delegatedWorkerVersion,
+              onExit: () =>
+                  remoteBotAgent!.respondPrimaryFollow(accepted: false),
+            )
+          : null,
       onRuntimeDataDirectoryChanged: rebindRuntime,
-      onAppCatalogChanged: () =>
-          unawaited(remoteBotAgent.refreshRegistration()),
+      onAppCatalogChanged: startupPolicy.startRemoteBotAgent
+          ? () => unawaited(remoteBotAgent!.refreshRegistration())
+          : null,
     ),
   );
 }

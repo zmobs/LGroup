@@ -8,17 +8,21 @@ import 'package:path/path.dart' as p;
 import 'chat_service.dart';
 import 'lan_direct_status.dart';
 
-/// 主终端局域网直连协调器。
+/// 主终端局域网直连协调器（已退役，仅兼容 `hub.enabled=false` 旧云端模式）。
 ///
-/// 职责边界（doc/lan-direct-connect.md）：只加速「任务结果回主终端」这一跳，
-/// **派发与审批仍在云端**——daemon 只执行服务端放行下发的 bot_task，本类从不
-/// 经 LAN 下发任何执行指令。LAN 收到的帧只有 `bot_agent_step_result` 一种，
-/// 经白名单 + 去重后喂进 [ChatService.injectFrame]，让 `waitForAgentStepResult`
-/// 的等待者即刻收敛，省掉 daemon→CF 边缘→主终端那一跳（云端那份结果照旧到达，
-/// 用于簿记/进度卡/历史）。
+/// Hub 模式（默认）不启动本类：在线与任务链路由主终端 Hub / HubLink 承担，
+/// 不再需要云端 `direct_ticket` 票据。旧模式保留以下职责边界：
+/// 只加速「任务结果回主终端」这一跳，**派发与审批仍在云端**——daemon 只执行
+/// 服务端放行下发的 bot_task，本类从不经 LAN 下发任何执行指令。LAN 收到的帧
+/// 只有 `bot_agent_step_result` 一种，经白名单 + 去重后喂进
+/// [ChatService.injectFrame]，让 `waitForAgentStepResult` 的等待者即刻收敛。
 ///
-/// 生命周期：随会话 start/stop。任何一步失败（多播被墙、端口占用、票据没下来、
-/// 对端离线）都静默降级——没有 LAN 时云端路径完全等价。
+/// 生命周期：随旧模式会话 start/stop。任何一步失败（多播被墙、端口占用、
+/// 票据没下来、对端离线）都静默降级——没有 LAN 时云端路径完全等价。
+@Deprecated(
+  '旧 LAN 直连票据协调器仅兼容 hub.enabled=false 旧云端模式；'
+  'Hub 模式改用主终端 HubLink（core/hub_core）。',
+)
 class LanDirectCoordinator {
   LanDirectCoordinator({
     required this.service,

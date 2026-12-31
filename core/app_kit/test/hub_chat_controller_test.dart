@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lgroup_chat_core/lgroup_chat_core.dart';
 import 'package:lgroup_app_kit/data/app_config.dart';
 import 'package:lgroup_app_kit/services/hub/hub_chat_controller.dart';
+import 'package:lgroup_app_kit/services/hub/hub_client_cache.dart';
 import 'package:lgroup_app_kit/services/hub/hub_process_launcher.dart';
 import 'package:path/path.dart' as p;
 import 'package:lgroup_hub_core/hub_core.dart';
@@ -819,5 +820,191 @@ void main() {
     expect(controller.hubNeedsInstall, isTrue);
     expect(controller.lastError, contains('未找到 lgroup-hub'));
     expect(controller.diagnosticSnapshot()['launchStatus'], 'notInstalled');
+  });
+
+  test('Hub 不可达进入只读缓存，写操作禁用，恢复后刷新权威数据', () async {
+    final temp = await Directory.systemTemp.createTemp(
+      'hub_chat_cache_offline_',
+    );
+    addTearDown(() {
+      if (temp.existsSync()) {
+        temp.deleteSync(recursive: true);
+      }
+    });
+    final paths = HubPaths(temp.path);
+    var daemon = HubDaemon(paths: paths, taskSweepInterval: null);
+    await daemon.start(primaryTerminalId: 'term_primary');
+    addTearDown(() async {
+      await daemon.stop();
+    });
+    daemon.deviceStore!.upsertDevice(
+      botId: 'bot_dev_1',
+      terminalId: 'dev_1',
+      name: '书房分身',
+      platform: 'linux',
+      kind: 'satellite',
+      capabilities: const <String>['diary.list'],
+      approvalMode: 'confirm',
+    );
+    final controller = HubChatController(
+      dataDirectory: temp,
+      config: AppConfig(rootDirectory: temp),
+      autoLaunchHub: false,
+    );
+    addTearDown(controller.dispose);
+    await controller.connect();
+    await _waitUntil(() => controller.isConnected, reason: 'Hub 已连接');
+    await _waitUntil(
+      () => controller.bots.any((bot) => bot.id == 'bot_dev_1'),
+      reason: '设备名册投影',
+    );
+    controller.createTopic(name: '缓存主题', participants: const <String>['dev_1']);
+    await _waitUntil(() => controller.activeGroup != null, reason: '创建主题');
+    final topicId = controller.activeGroup!.id;
+    final sentId = controller.sendText('主终端在线时的消息');
+    expect(sentId, isNotNull);
+    await _waitUntil(
+      () => controller.groupMessages.any((m) => m.id == sentId),
+      reason: '消息落库',
+    );
+
+    final hubId = daemon.identity!.hubId;
+    final store = HubClientCacheStore(temp);
+    final snapshotFile = store.snapshotFile(hubId);
+    await _waitUntil(() => snapshotFile.existsSync(), reason: '只读缓存落盘');
+    await _waitUntil(() {
+      try {
+        return snapshotFile.readAsStringSync().contains('主终端在线时的消息');
+      } on Object {
+        return false;
+      }
+    }, reason: '缓存包含最新消息');
+
+    // 停止主终端服务：客户端进入只读缓存态。
+    await daemon.stop();
+    await _waitUntil(
+      () => !controller.isConnected && controller.isReadOnlyCache,
+      reason: '进入只读缓存',
+    );
+    expect(controller.groupMessages.any((m) => m.id == sentId), isTrue);
+    expect(controller.topics.any((t) => t.id == topicId), isTrue);
+    expect(controller.bots.any((bot) => bot.id == 'bot_dev_1'), isTrue);
+    expect(controller.devices.any((d) => d.botId == 'bot_dev_1'), isTrue);
+    expect(controller.cacheUpdatedAt, isNotNull);
+    expect(controller.cacheHubId, hubId);
+
+    // 离线写操作全部禁用。
+    expect(controller.sendText('离线不能发送'), isNull);
+    expect(
+      controller.dispatchBotTask(
+        botId: 'bot_dev_1',
+        actionId: 'diary.list',
+        instruction: '离线派发',
+      ),
+      isNull,
+    );
+    String? topicError;
+    controller.onTopicError = (message) => topicError = message;
+    controller.createTopic(name: '离线不能创建');
+    expect(topicError, contains('只读缓存'));
+    expect(controller.topics.any((t) => t.name == '离线不能创建'), isFalse);
+    var botError = false;
+    controller.onBotError = (_) => botError = true;
+    controller.respondBotConfirm(confirmId: 'cf_missing', approved: true);
+    expect(controller.lastError, isNotNull);
+
+    // 主终端恢复：重新连接后自动以权威数据刷新并解除只读缓存。
+    daemon = HubDaemon(paths: paths, taskSweepInterval: null);
+    await daemon.start(primaryTerminalId: 'term_primary');
+    await controller.connect();
+    await _waitUntil(() => controller.isConnected, reason: '重连 Hub');
+    await _waitUntil(() => !controller.isReadOnlyCache, reason: '恢复正常写入态');
+    expect(controller.cacheUpdatedAt, isNull);
+    await _waitUntil(
+      () => controller.groupMessages.any((m) => m.id == sentId),
+      reason: '权威历史刷新',
+    );
+    expect(controller.topics.any((t) => t.id == topicId), isTrue);
+    final recoveredId = controller.sendText('主终端恢复后的新消息');
+    expect(recoveredId, isNotNull);
+    await _waitUntil(
+      () => controller.groupMessages.any((m) => m.id == recoveredId),
+      reason: '恢复后可写',
+    );
+    await _waitUntil(() {
+      try {
+        return snapshotFile.readAsStringSync().contains('主终端恢复后的新消息');
+      } on Object {
+        return false;
+      }
+    }, reason: '恢复后缓存刷新');
+    expect(botError, isFalse);
+    await controller.disconnect();
+  });
+
+  test('Hub 不可达时只加载最近活跃 Hub 的缓存命名空间', () async {
+    final temp = await Directory.systemTemp.createTemp('hub_chat_cache_iso_');
+    addTearDown(() {
+      if (temp.existsSync()) {
+        temp.deleteSync(recursive: true);
+      }
+    });
+    final store = HubClientCacheStore(temp);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await store.save(
+      HubClientCacheSnapshot(
+        hubId: 'hub_a',
+        updatedAt: now - 1000,
+        topics: <Map<String, dynamic>>[
+          <String, dynamic>{'id': 'topic_a', 'name': 'A 的主题'},
+        ],
+        lobbyMessages: <Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'msg_a',
+            'room': 'lobby',
+            'from': <String, dynamic>{'id': 'term_a', 'name': '桌面'},
+            'kind': 'text',
+            'text': 'Hub A 缓存消息',
+            'createdAt': now,
+          },
+        ],
+      ),
+    );
+    await store.save(
+      HubClientCacheSnapshot(
+        hubId: 'hub_b',
+        updatedAt: now,
+        topics: <Map<String, dynamic>>[
+          <String, dynamic>{'id': 'topic_b', 'name': 'B 的主题'},
+        ],
+        lobbyMessages: <Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 'msg_b',
+            'room': 'lobby',
+            'from': <String, dynamic>{'id': 'term_a', 'name': '桌面'},
+            'kind': 'text',
+            'text': 'Hub B 缓存消息',
+            'createdAt': now,
+          },
+        ],
+      ),
+    );
+    final controller = HubChatController(
+      dataDirectory: temp,
+      config: AppConfig(rootDirectory: temp),
+      autoLaunchHub: false,
+    );
+    addTearDown(controller.dispose);
+    await controller.connect();
+    await _waitUntil(() => controller.isReadOnlyCache, reason: '加载只读缓存');
+    expect(controller.cacheHubId, 'hub_b');
+    expect(controller.groupMessages.single.text, 'Hub B 缓存消息');
+    expect(controller.topics.single.name, 'B 的主题');
+    expect(controller.allTopics.any((t) => t.id == 'topic_a'), isFalse);
+
+    await controller.clearLocalCache();
+    expect(controller.isReadOnlyCache, isFalse);
+    expect(controller.groupMessages, isEmpty);
+    expect(await store.loadHub('hub_b'), isNull);
   });
 }

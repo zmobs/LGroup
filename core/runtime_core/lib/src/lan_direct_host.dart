@@ -5,6 +5,10 @@ import 'package:lgroup_chat_core/lgroup_chat_core.dart';
 
 /// daemon 侧局域网直连宿主：beacon 广播 + 票据门禁 ws 服务端。
 ///
+/// **已退役（Deprecated）**：仅兼容 `hub.enabled=false` 的旧云端 Room 模式与旧
+/// `direct_ticket` 票据路径；Hub 模式（默认）使用 `core/hub_core` 的 HubLink 握手
+/// 与端到端加密链路，不再执行本类。
+///
 /// 职责边界（doc/lan-direct-connect.md）：
 /// - 本类只管**传输与鉴权**，不管帧语义——对端帧原样回调 [onPeerFrame]，
 ///   回给对端的帧走 [sendToPeer]，由 daemon 的执行层决定怎么应答。

@@ -864,10 +864,37 @@ class HubTaskEngine {
         }
       }
     }
+    _expirePendingInteractions(now);
     return HubTaskSweepResult(
       timedOutTasks: timedOutTasks,
       expiredConfirmations: expiredConfirmations,
     );
+  }
+
+  void _expirePendingInteractions(int nowMs) {
+    final expired = store.expirePendingTaskInteractions(nowMs: nowMs);
+    for (final item in expired) {
+      final taskId = item['taskId'] ?? '';
+      final interactionId = item['interactionId'] ?? '';
+      if (taskId.isEmpty || interactionId.isEmpty) {
+        continue;
+      }
+      final task = store.getTask(taskId);
+      final updated = store.getTaskInteraction(taskId, interactionId);
+      if (task == null || updated == null) {
+        continue;
+      }
+      _projector?.updateInteractionMessage(
+        task,
+        '${updated['messageId'] ?? ''}',
+        updated,
+      );
+      final event = store.appendEvent(taskId, 'interaction', <String, dynamic>{
+        'interactionId': interactionId,
+        'status': 'expired',
+      });
+      _emitTaskUpdated(task, event: event);
+    }
   }
 
   void _applyFrameExtras(HubTask task, Map<String, dynamic> frame) {
@@ -884,12 +911,12 @@ class HubTaskEngine {
       final id = '${interaction['interactionId'] ?? ''}'.trim();
       if (id.isNotEmpty) {
         final messageId = 'int_$id';
-        store.createTaskInteraction(
+        final stored = store.createTaskInteraction(
           taskId: task.id,
           interaction: interaction,
           messageId: messageId,
         );
-        _projector?.upsertInteraction(task, interaction, messageId: messageId);
+        _projector?.upsertInteraction(task, stored, messageId: messageId);
         store.appendEvent(task.id, 'interaction', <String, dynamic>{
           'interactionId': id,
           'status': 'pending',

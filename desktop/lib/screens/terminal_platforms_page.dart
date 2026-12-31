@@ -774,6 +774,11 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // 睡眠唤醒 / 切回前台：主动重探直连并补拉在线状态，不等下一次 20s 轮询。
     if (state == AppLifecycleState.resumed && widget.isActive) {
+      if (_hubMode) {
+        // Hub 模式在线由主终端 Hub 与 peer Link 决定，不触发云端名额 / LAN 直连探测。
+        unawaited(_refreshHubState());
+        return;
+      }
       unawaited(_refreshNetwork(announce: false));
     }
   }
@@ -859,6 +864,10 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
 
   /// 主动刷新网络与直连状态：重建局域网多播监听并补拉名额在线状态。
   Future<void> _refreshNetwork({bool announce = true}) async {
+    if (_hubMode) {
+      await _refreshHubState();
+      return;
+    }
     await _refreshLanDirectOnly();
     if (!mounted) {
       return;
@@ -3283,9 +3292,7 @@ class _HubInstallPairCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hubChat = hub is HubChatController
-        ? hub as HubChatController
-        : null;
+    final hubChat = hub is HubChatController ? hub as HubChatController : null;
     final resolution = resolveHubPairOptions(
       connected: hub.isConnected,
       hubId: hub.hubId,
@@ -3331,9 +3338,8 @@ class _HubInstallPairCard extends StatelessWidget {
               if (options != null)
                 TextButton.icon(
                   key: const ValueKey<String>('hub-install-pair-copy'),
-                  onPressed: () => unawaited(
-                    _copyCommand(context, options.pairCommand()),
-                  ),
+                  onPressed: () =>
+                      unawaited(_copyCommand(context, options.pairCommand())),
                   icon: const Icon(Icons.copy_rounded, size: 16),
                   label: const Text('复制命令'),
                 ),
