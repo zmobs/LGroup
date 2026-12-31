@@ -110,16 +110,18 @@
   - 现状：`list` 直接重建 `Column`，增删行没有过渡；`AnimatedSwitcher` 只换内容，尺寸变化是跳变。
   - 证据：`plugin_ui_renderer.dart:595-615`。
   - 方案：列表项包 `AnimatedSize` + 增删淡入淡出；行 `key` 已具备（`keyField`），可直接做 `AnimatedList` 或 `ImplicitlyAnimatedList` 子集。
-- [ ] **P0-11 共享元素 / 跨容器转场**
+- [x] **P0-11 共享元素 / 跨容器转场**
   - 现状：无 Hero/共享元素、无页面切换转场（页面栈本身也缺，见 P0-5）。
   - 证据：`plugin_ui_renderer.dart` 无 `Hero`；`plugin_page_host.dart` 只有 `AnimatedSwitcher(document.root)`。
   - 方案：依赖 P0-5；先做 `heroTag` 属性 + 宿主级 `PageRouteBuilder` 转场，避免在单页面内做伪转场。
+  - 已落地（2026-12-31）：通用节点新增 `heroTag`（字符串或绑定 ≤64，渲染为 `Hero`）；`tabs` 切换内容使用约 180ms fade + slide 的 `AnimatedSwitcher` 过渡。限制：DSL 无页面路由栈，跨页面 hero 过渡依赖宿主 Navigator 路由（当前主要通过弹窗/页内 tab 切换体现）。
 
 ### P1
 
 - [x] **P1-13 数值/进度动画**：`progress` 值变化补间、`keyValue` 数字滚动（`animate: true`）。
   - 已落地（2026-12-31 本轮）：`progress` 与 `keyValue` 新增 `animate`（布尔或绑定，默认 `false`）；`progress` 为真且 `value` 为数值时约 250ms 补间；`keyValue` 为真时数值型 `value` 补间并用其 `format` 格式化；值不确定/非数值时保持原行为。P1-14 手势动画仍待评估。契约见 `plugin-ui-spec.md` §4.2。
-- [ ] **P1-14 手势驱动动画**：评估 `swipeToDismiss` / 拖拽排序是否只做列表层面（不开放任意手势）。
+- [x] **P1-14 手势驱动动画**：评估 `swipeToDismiss` / 拖拽排序是否只做列表层面（不开放任意手势）。
+  - 评估结论（2026-12-31）：不开放任意手势/拖拽；如未来有插件需要，仅在 `list` 组件层提供受控的 `swipeToDismiss`（带 confirm）或拖拽排序声明，不暴露底层手势事件。当前无实际插件需求，暂不实现。
 
 ## 4. 数据与逻辑
 
@@ -168,10 +170,11 @@
 ### P2
 
 - [ ] **P2-1 渲染性能**：整页 `AnimatedBuilder` 重建（`plugin_page_host.dart:198-202`）+ 任意 notify 全树 rebuild + `resolvePath` 每次 `split('.')`。方案：按节点粒度订阅（`ListenableBuilder` + 绑定路径依赖收集）、缓存解析结果、列表项 `const` 化。
-  - 进展（2026-12-31）：页面控制器 `resolvePath` 增加路径分段缓存，减少重复 `split('.')`。完整节点级订阅/局部重建仍待后续优化，本项保持未完成。
+  - 进展（2026-12-31）：页面控制器 `resolvePath` 增加路径分段缓存，减少重复 `split('.')`；渲染器 `_node` 解析增加按 props map 实例的 `Expando` 缓存，避免列表/rowActions 模板重复解析。完整节点级订阅/局部重建（页面级 `AnimatedBuilder` 仍会在任意 notify 时重建根树）仍待后续优化，本项保持未完成。
 - [x] **P2-2 多语言钩子**：文案全部硬编码在 `ui.json`；评估 `$t` 占位 + 宿主语言包，或明确「插件自带文案、不做 l10n」。
   - 决策（2026-12-31）：明确「插件自带文案，不做 l10n」——DSL 不提供「$t」/ 宿主语言包替换；宿主仅负责组件内置文案（校验错误、分页按钮、默认空态等，当前为中文）。作为明确决策关闭。契约见 `plugin-ui-spec.md` §15.1。
 - [ ] **P2-3 调试工具**：`plgb` / 宿主加「UI 结构树 + 节点高亮 + 绑定值检查」，安装校验失败给出可点击定位。
+  - 进展（2026-12-31）：`plugin_core` 新增 `describePluginUiTree(root)` 结构树文本输出（节点类型/属性/绑定摘要），`PluginUiController.debugSnapshot()` 返回当前 `state/form/local/ui` 与结构树，供调试工具/日志排查使用；宿主节点高亮与安装校验可点击定位仍未实现，本项保持未完成。
 - [x] **P2-4 渲染测试基线**：新组件必须同时有校验测试与渲染测试（golden 或 widget 断言），纳入 `plugin-ui-spec.md` §15.1 的「只增不改」检查表。
   - 基线（2026-12-31）：现有门禁已具备组件白名单与渲染器类型集合一致性测试（`kPluginUiRendererComponentTypes` vs `kPluginComponents`）+ 校验/渲染测试；后续新增组件必须同时补校验测试与渲染测试，契约已写进 `plugin-ui-spec.md` §15.1 检查表。
 - [x] **P2-5 脚本 UI 对齐**：`uiKind=script` 与声明式共用组件时，补齐两边能力差异清单（事件、局部刷新、节点 local 状态）。
@@ -215,7 +218,9 @@
 
 收尾批已完成（2026-12-31）：P1-3 固定表头与列排序交互（`dataGrid.stickyHeader`、`columns[].sortable`；P1-3 全部完成）、P1-6 `href` 链接（点击经页面控制器调用 `browser.open`，需 `manifest.uses` 声明与 `component.browser` 权限；P1-6 全部完成）、P2-2 多语言明确决策（插件自带文案、不做「$t」；关闭）、P2-4 渲染测试基线（白名单/渲染器类型集合一致性门禁 + 新组件须补校验与渲染测试，契约入 §15.1；关闭）、P2-5 脚本 UI 差异清单（补在 `plugin-script-ui.md`「与声明式 UI 的能力差异」；脚本运行时能力补齐另记后续）、P2-1 路径分段缓存进展（节点级订阅/局部重建仍待后续，保持未完成）；`kSupportedHostFeatures` 追加 `ui.dataGrid.stickyHeaderSort` / `ui.text.href`。
 
-剩余：P0-11 共享元素、P1-14 手势动画评估、P2-1 完整渲染性能优化（节点级订阅/局部重建）、P2-3 调试工具。
+剩余：P2-1 完整渲染性能优化（节点级订阅/局部重建）、P2-3 调试工具（宿主节点高亮/可点击定位）。
+
+收尾批 2 已完成（2026-12-31）：P0-11 `heroTag` 共享元素与 `tabs` 切换过渡（限制：无 DSL 路由栈，跨页面依赖宿主路由）、P1-14 手势动画评估（不做任意手势/拖拽，记录仅在列表层按需提供受控手势的决策）、P2-1 再进展（`resolvePath` 分段缓存 + `_node` map 实例 Expando 缓存；节点级局部重建仍待后续）、P2-3 初版调试辅助（`describePluginUiTree` + `debugSnapshot()`；宿主节点高亮/可点击校验定位仍待后续）；`kSupportedHostFeatures` 追加 `ui.heroTag` / `ui.tabsTransition`。
 
 ## 8. 验收与门禁
 

@@ -157,6 +157,8 @@
 - `padding`：token / 0–96 数值，也可以绑定 `state.*`；也可写四边对象 `{top?,right?,bottom?,left?}`，每边为 token（`none`/`xs`~`xl`）或 0–96 数值。
 - `minWidth` / `maxWidth` / `minHeight` / `maxHeight`：通用布局尺寸约束，取 0–4096 数值或 `state.*` 绑定（映射为 `ConstrainedBox` 约束）。
 - `semanticsLabel`：可选，字符串或绑定，最长 100 字；任意节点可声明，作为 `Semantics` 读屏名称。未提供显式 `focusOrder` 属性，键盘 Tab 顺序按渲染树默认顺序；可点击节点（通用 `onTap` / `onLongPress`）支持 Tab 聚焦与 `Enter` / `Space` 激活，聚焦时有可见高亮；图标按钮无可见文字时语义名优先 `tooltip`，其次 `semanticsLabel`，最后兜底「操作」。
+- `heroTag`：可选，字符串或绑定，最长 64 字；任意节点可声明，渲染层用 Flutter `Hero(tag: ...)` 包裹，用于跨 Navigator 路由（如页面与弹窗之间）的共享元素过渡；DSL 暂不提供页面路由栈，跨页面转场依赖宿主路由。`tabs` 切换内容带约 180ms 的 fade + 轻微 slide 过渡。
+- 调试辅助：`plugin_core` 提供 `describePluginUiTree(root)` 输出节点类型/关键属性/绑定摘要的结构树；`PluginUiController.debugSnapshot()` 返回当前 `state/form/local/ui` 与结构树摘要，供调试工具或日志排查（宿主内节点高亮与可点击校验定位仍未实现）。
 
 ### 3.3 过渡（transition）
 
@@ -946,6 +948,8 @@ ui.image.widthToken
 ui.animation.progressKeyValue
 ui.dataGrid.stickyHeaderSort
 ui.text.href
+ui.heroTag
+ui.tabsTransition
 ``
 
 ---
@@ -1063,3 +1067,4 @@ ui.text.href
   - 渲染测试基线：组件白名单与渲染器类型集合一致性测试（`kPluginUiRendererComponentTypes` vs `kPluginComponents`）+ 校验/渲染测试已作为门禁；后续新增组件必须同时补校验测试与渲染测试，契约写进 §15.1。P2-4 完成。
   - 脚本 UI 与声明式 UI 的能力差异清单补齐至 [plugin-script-ui.md](./plugin-script-ui.md)「与声明式 UI 的能力差异」小节（P2-5 清单完成，脚本运行时能力补齐另记后续）。
   - `kSupportedHostFeatures` 追加 `ui.dataGrid.stickyHeaderSort`、`ui.text.href`。
+- **变更记录 2026-12-31（收尾：heroTag/调试结构树）**：通用布局属性新增 `heroTag`（字符串或绑定 ≤64，渲染为 `Hero` 共享元素，跨 Navigator 路由生效）；`tabs` 切换内容改为约 180ms fade + slide 过渡；`plugin_core` 新增 `describePluginUiTree`，控制器新增 `debugSnapshot()`；`kSupportedHostFeatures` 追加 `ui.heroTag`、`ui.tabsTransition`；渲染器对 `_node` 解析增加按 map 实例的 Expando 缓存。

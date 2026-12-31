@@ -164,6 +164,10 @@ class PluginUiRenderer extends StatelessWidget {
         child: child,
       );
     }
+    final heroTag = _propString('heroTag')?.trim();
+    if (heroTag != null && heroTag.isNotEmpty) {
+      child = Hero(tag: heroTag, child: child);
+    }
     final transition = _props['transition'];
     final transitionConfig = _TransitionConfig.parse(transition);
     if (transitionConfig != null) {
@@ -2668,7 +2672,15 @@ class PluginUiRenderer extends StatelessWidget {
     return const <Object?>[];
   }
 
+  static final Expando<PluginUiNode> _nodeCache = Expando<PluginUiNode>();
+
   PluginUiNode? _node(Object? value) {
+    if (value is Map) {
+      final cached = _nodeCache[value];
+      if (cached != null) {
+        return cached;
+      }
+    }
     final map = _map(value);
     if (map == null) {
       return null;
@@ -2684,12 +2696,16 @@ class PluginUiRenderer extends StatelessWidget {
         children.add(parsed);
       }
     }
-    return PluginUiNode(
+    final parsed = PluginUiNode(
       type: type,
       children: children,
       props: map,
       testKey: _string(map['testKey']),
     );
+    if (value is Map) {
+      _nodeCache[value] = parsed;
+    }
+    return parsed;
   }
 
   PluginUiActionRef? _actionRef(Object? value) {
@@ -3085,11 +3101,29 @@ class _PluginTabsState extends State<_PluginTabs> {
           children: <Widget>[
             Wrap(spacing: gap, runSpacing: gap, children: chips),
             if (widget.gap > 0) SizedBox(height: widget.gap),
-            PluginUiRenderer(
-              pluginId: widget.pluginId,
-              controller: widget.controller,
-              node: tabs[selected],
-              imageResolver: widget.imageResolver,
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 180),
+              switchInCurve: Curves.easeOut,
+              switchOutCurve: Curves.easeIn,
+              transitionBuilder: (child, animation) {
+                final fade = FadeTransition(opacity: animation, child: child);
+                return SlideTransition(
+                  position: Tween<Offset>(
+                    begin: const Offset(0.02, 0),
+                    end: Offset.zero,
+                  ).animate(animation),
+                  child: fade,
+                );
+              },
+              child: KeyedSubtree(
+                key: ValueKey<int>(selected),
+                child: PluginUiRenderer(
+                  pluginId: widget.pluginId,
+                  controller: widget.controller,
+                  node: tabs[selected],
+                  imageResolver: widget.imageResolver,
+                ),
+              ),
             ),
           ],
         );

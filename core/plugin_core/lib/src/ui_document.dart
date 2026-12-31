@@ -629,6 +629,15 @@ final class _UiParser {
         itemTemplate: itemTemplate,
       );
     }
+    if (!owned.contains('heroTag')) {
+      _checkStringOrBinding(
+        map,
+        'heroTag',
+        path,
+        maxRunes: 64,
+        itemTemplate: itemTemplate,
+      );
+    }
     if (owned.contains('padding')) {
       return;
     }
@@ -3350,4 +3359,49 @@ final class _ConditionBudget {
     _remaining--;
     return true;
   }
+}
+
+/// 把节点树描述成可读文本，供调试工具 / 日志检查结构、绑定与子节点。
+///
+/// 输出只包含节点类型、id/key、可见性与标量/绑定属性摘要；不执行任何求值。
+String describePluginUiTree(PluginUiNode node, {int maxDepth = 12}) {
+  final buffer = StringBuffer();
+  void walk(PluginUiNode current, int depth) {
+    final pad = '  ' * depth;
+    final id = current.id == null ? '' : '#${current.id}';
+    final key = current.key == null ? '' : ' key=${current.key}';
+    final unknown = current.unknown ? ' [unknown]' : '';
+    buffer.writeln('$pad${current.type}$id$key$unknown');
+    if (depth >= maxDepth) {
+      buffer.writeln('$pad  ...');
+      return;
+    }
+    for (final entry in current.props.entries) {
+      final raw = entry.value;
+      late String summary;
+      if (raw is Map && raw['bind'] is String) {
+        summary = '{bind: ${raw['bind']}}';
+      } else if (raw is String || raw is num || raw is bool) {
+        summary = raw.toString();
+      } else if (raw is List) {
+        summary = '[${raw.length} items]';
+      } else if (raw is Map) {
+        summary = '{...}';
+      } else if (raw == null) {
+        summary = 'null';
+      } else {
+        summary = raw.toString();
+      }
+      if (summary.length > 120) {
+        summary = '${summary.substring(0, 120)}...';
+      }
+      buffer.writeln('$pad  ${entry.key}=$summary');
+    }
+    for (final child in current.children) {
+      walk(child, depth + 1);
+    }
+  }
+
+  walk(node, 0);
+  return buffer.toString();
 }

@@ -397,6 +397,7 @@ const Set<String> kLayoutProps = <String>{
   'disabledIf',
   'tooltip',
   'semanticsLabel',
+  'heroTag',
   'border',
   'shadow',
   'hoverBackground',

@@ -730,6 +730,18 @@ class PluginUiController extends ChangeNotifier {
   /// 只给"外部数据源注入"用，例如数据大盘把快照指标写进 `state.metrics`。
   void notifyStateChanged() => notifyListeners();
 
+  /// 调试快照：当前 state/form/local/ui 加 UI 结构树摘要（供调试工具/日志）。
+  Map<String, Object?> debugSnapshot() {
+    return <String, Object?>{
+      'pluginId': pluginId,
+      'state': state,
+      'form': form,
+      'local': local,
+      'ui': <String, Object?>{'busy': busy, 'error': error},
+      'tree': describePluginUiTree(document.root),
+    };
+  }
+
   /// 订阅建立失败等宿主侧问题的提示（写进页面错误条）。
   void reportSubscriptionError(String message) {
     if (_disposed) {

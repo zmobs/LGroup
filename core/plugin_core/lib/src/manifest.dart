@@ -112,6 +112,8 @@ const Set<String> kSupportedHostFeatures = <String>{
   'ui.animation.progressKeyValue',
   'ui.dataGrid.stickyHeaderSort',
   'ui.text.href',
+  'ui.heroTag',
+  'ui.tabsTransition',
 };
 
 /// 原生插件当前支持的 sidecar ABI 版本。
