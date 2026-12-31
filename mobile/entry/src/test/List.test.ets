@@ -3,6 +3,7 @@ import hubProtocolTest from './HubProtocol.test';
 import hubAttachmentAndCardsTest from './HubAttachmentAndCards.test';
 import hubStagingAndCacheTest from './HubStagingAndCache.test';
 import hubClientCacheAndResponseTest from './HubClientCacheAndResponse.test';
+import hubEpochVersionTest from './HubEpochVersion.test';
 
 export default function testsuite() {
   localUnitTest();
@@ -10,4 +11,5 @@ export default function testsuite() {
   hubAttachmentAndCardsTest();
   hubStagingAndCacheTest();
   hubClientCacheAndResponseTest();
+  hubEpochVersionTest();
 }

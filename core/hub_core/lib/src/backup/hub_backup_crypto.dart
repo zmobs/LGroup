@@ -9,11 +9,17 @@ import 'package:path/path.dart' as p;
 
 /// 可选加密备份业务错误。
 class HubBackupException implements Exception {
-  const HubBackupException(this.code, this.message, {this.statusCode});
+  const HubBackupException(
+    this.code,
+    this.message, {
+    this.statusCode,
+    this.details,
+  });
 
   final String code;
   final String message;
   final int? statusCode;
+  final Map<String, dynamic>? details;
 
   @override
   String toString() =>

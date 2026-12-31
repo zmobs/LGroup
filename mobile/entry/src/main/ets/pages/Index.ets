@@ -45,6 +45,11 @@ import { DbInteractionCard } from '../components/DbInteractionCard';
 import { DbAgent } from '../services/DbAgent';
 import { DbStore } from '../store/DbStore';
 import { HubClient } from '../hub/HubClient';
+import { hubKeyFingerprint } from '../hub/HubCrypto';
+import {
+  HUB_EPOCH_KIND_ADVANCED,
+  HUB_EPOCH_KIND_FIRST
+} from '../hub/HubPure';
 import { DbTopic } from '../hub/HubTypes';
 import { HubUploadResult } from '../hub/HubBlobClient';
 import { HubClientCacheStore } from '../hub/HubClientCache';
@@ -243,6 +248,22 @@ struct Index {
   @State hubOfflineCache: boolean = false;
   @State hubCacheTimeText: string = '';
   @State hubCacheHasData: boolean = false;
+  @State hubRemoteEpoch: number = 0;
+  @State hubLastSeenEpoch: number = 0;
+  @State hubEpochNotice: string = '';
+  @State hubPinMismatch: boolean = false;
+  @State hubPinMismatchText: string = '';
+  @State hubPinCandidateHubId: string = '';
+  @State hubPinCandidateKey: string = '';
+  @State hubPinCandidateKeyId: string = '';
+  @State hubPinOldFingerprint: string = '';
+  @State hubPinNewFingerprint: string = '';
+  @State hubPinConfirmInput: string = '';
+  @State hubPairingCodeInput: string = '';
+  @State hubPinActionError: string = '';
+  @State hubPinBackupHubId: string = '';
+  @State hubPinBackupPublicKey: string = '';
+  @State hubPinBackupKeyId: string = '';
 
   private store: DbStore = new DbStore();
   private chatLink: DbLink = new DbLink();
@@ -360,6 +381,11 @@ struct Index {
     this.hubDeviceId = cfg.deviceId;
     this.hubLocalPublicKey = this.hubClient.identity.signingPublicBase64;
     this.hubLocalKeyId = this.hubClient.identity.keyId;
+    this.hubRemoteEpoch = this.hubClient.remoteEpoch;
+    this.hubLastSeenEpoch = this.hubClient.lastSeenEpoch;
+    this.hubPinBackupHubId = this.hubClient.pinBackupId;
+    this.hubPinBackupPublicKey = this.hubClient.pinBackupKey;
+    this.hubPinBackupKeyId = this.hubClient.pinBackupKeyId;
   }
 
   private connectHub(): void {
@@ -390,6 +416,12 @@ struct Index {
     this.hubClient.onStatus = (state: string, transport: string, message: string) => {
       this.hubConnected = state === 'ready';
       this.hubTransport = transport;
+      if (state === 'pin_mismatch') {
+        this.hubStatusText = '主终端公钥与本地 pin 不一致（需重新配对或确认新公钥）';
+        this.failAllPending('主终端身份待确认，请重新配对或确认新公钥后重连');
+        this.refreshOfflineCacheFlag();
+        return;
+      }
       if (state === 'ready') {
         this.hubStatusText = transport === 'relay' ? '主终端已连接（中转）' : '主终端已连接（局域网）';
         this.hubOfflineCache = false;
@@ -476,6 +508,57 @@ struct Index {
       reqId: string
     ) => {
       this.handleHubError(code, message, fatal, reqId);
+    };
+    this.hubClient.onEpoch = (
+      remoteEpoch: number,
+      lastSeenEpoch: number,
+      previousLastSeenEpoch: number,
+      kind: string
+    ) => {
+      this.hubRemoteEpoch = remoteEpoch;
+      this.hubLastSeenEpoch = lastSeenEpoch;
+      if (kind === HUB_EPOCH_KIND_ADVANCED) {
+        const notice = '主终端已迁移 / epoch 更新：lastSeenEpoch ' +
+          previousLastSeenEpoch.toString() + ' → ' + lastSeenEpoch.toString() +
+          '（已更新本地记录，连接不阻断）';
+        this.hubEpochNotice = notice;
+        this.noticeText = notice;
+      } else if (kind === HUB_EPOCH_KIND_FIRST) {
+        const notice = '已首次记录主终端 epoch=' + lastSeenEpoch.toString();
+        this.hubEpochNotice = notice;
+        this.noticeText = notice;
+      } else if (remoteEpoch > 0) {
+        this.hubEpochNotice = '主终端 epoch=' + remoteEpoch.toString() +
+          '（本地 lastSeenEpoch=' + lastSeenEpoch.toString() + '）';
+      } else {
+        this.hubEpochNotice = '主终端未上报 epoch（本地 lastSeenEpoch=' +
+          lastSeenEpoch.toString() + '）';
+      }
+    };
+    this.hubClient.onPinMismatch = (
+      candidateHubId: string,
+      candidateHubKey: string,
+      candidateKeyId: string,
+      oldHubPublicKey: string,
+      message: string
+    ) => {
+      this.hubConnected = false;
+      this.hubPinMismatch = true;
+      this.hubPinMismatchText = message.length > 0
+        ? message
+        : '主终端可能已更换，需要重新配对或确认新公钥';
+      this.hubPinCandidateHubId = candidateHubId;
+      this.hubPinCandidateKey = candidateHubKey;
+      this.hubPinCandidateKeyId = candidateKeyId;
+      this.hubPinOldFingerprint = hubKeyFingerprint(oldHubPublicKey);
+      this.hubPinNewFingerprint = hubKeyFingerprint(candidateHubKey);
+      this.hubPinConfirmInput = '';
+      this.hubPairingCodeInput = '';
+      this.hubPinActionError = '';
+      this.hubPinBackupHubId = this.hubClient.pinBackupId;
+      this.hubPinBackupPublicKey = this.hubClient.pinBackupKey;
+      this.hubPinBackupKeyId = this.hubClient.pinBackupKeyId;
+      this.errorText = '主终端可能已更换，需要重新配对或确认新公钥';
     };
     this.selfId = this.hubClient.config.deviceId;
     this.hubClient.start();
@@ -737,6 +820,112 @@ struct Index {
     this.hubClient.stop();
     this.hubConnected = false;
     this.refreshOfflineCacheFlag();
+    this.connectHub();
+  }
+
+  private hubPinFingerprintText(publicKey: string): string {
+    const fp = hubKeyFingerprint(publicKey);
+    if (fp.length === 0) {
+      return '（无/非法公钥）';
+    }
+    const groups: string[] = [];
+    for (let i = 0; i < fp.length; i += 4) {
+      groups.push(fp.substring(i, i + 4));
+    }
+    return groups.join(' ');
+  }
+
+  private hubPinConfirmCode(): string {
+    const fp = hubKeyFingerprint(this.hubPinCandidateKey);
+    return fp.length >= 8 ? fp.substring(0, 8).toUpperCase() : '';
+  }
+
+  private async hubConfirmNewPin(): Promise<void> {
+    const trimmedKey = this.hubPinConfirmInput.trim();
+    const trimmedCode = this.hubPairingCodeInput.trim().toUpperCase();
+    let newKey = trimmedKey;
+    if (newKey.length === 0) {
+      const expectedCode = this.hubPinConfirmCode();
+      if (trimmedCode.length === 0) {
+        this.hubPinActionError = '请输入新的主终端公钥，或输入新公钥指纹确认码（前 8 位）';
+        return;
+      }
+      if (expectedCode.length === 0 || trimmedCode !== expectedCode) {
+        this.hubPinActionError = '确认码不匹配（应为新公钥指纹前 8 位）';
+        return;
+      }
+      newKey = this.hubPinCandidateKey;
+    } else if (trimmedCode.length > 0 && trimmedCode !== this.hubPinConfirmCode()) {
+      this.hubPinActionError = '确认码不匹配（应为新公钥指纹前 8 位）';
+      return;
+    }
+    if (newKey.length === 0) {
+      this.hubPinActionError = '未获取到候选新公钥，请改用「重新配对」填写公钥';
+      return;
+    }
+    const error = await this.hubClient.confirmPinChange(
+      newKey,
+      this.hubPinCandidateHubId,
+      this.hubPinCandidateKeyId
+    );
+    if (error.length > 0) {
+      this.hubPinActionError = error;
+      return;
+    }
+    this.applyHubStates();
+    this.hubPinMismatch = false;
+    this.hubPinMismatchText = '';
+    this.hubPinActionError = '';
+    this.hubPinConfirmInput = '';
+    this.hubPairingCodeInput = '';
+    this.hubEpochNotice = '';
+    this.errorText = '';
+    this.hubConnected = false;
+    this.hubStatusText = '正在连接主终端…';
+    this.noticeText = '已确认新主终端公钥并更新本地 pin，正在重新连接…';
+    this.connectHub();
+  }
+
+  private async hubRepairPair(): Promise<void> {
+    await this.hubClient.beginRepairPin();
+    this.applyHubStates();
+    this.hubPinMismatch = false;
+    this.hubPinMismatchText = '';
+    this.hubPinActionError = '';
+    this.hubPinConfirmInput = '';
+    this.hubPairingCodeInput = '';
+    this.hubConnected = false;
+    this.errorText = '';
+    this.hubStatusText = '已清空旧 pin，请填写新主终端公钥后保存并连接';
+    this.noticeText = '重新配对：请在下方填写新主终端公钥并点击「保存并连接」';
+  }
+
+  private hubCancelPinChange(): void {
+    this.hubClient.cancelPinMismatch();
+    this.hubPinMismatch = false;
+    this.hubPinMismatchText = '';
+    this.hubPinActionError = '';
+    this.hubPinConfirmInput = '';
+    this.hubPairingCodeInput = '';
+    this.errorText = '';
+    this.noticeText = '已取消公钥变更，保留原主终端配置与 pin';
+  }
+
+  private async hubRestorePinBackup(): Promise<void> {
+    const error = await this.hubClient.restorePinBackup();
+    if (error.length > 0) {
+      this.hubPinActionError = error;
+      return;
+    }
+    this.applyHubStates();
+    this.hubPinMismatch = false;
+    this.hubPinMismatchText = '';
+    this.hubPinActionError = '';
+    this.hubEpochNotice = '';
+    this.errorText = '';
+    this.hubConnected = false;
+    this.hubStatusText = '正在连接主终端…';
+    this.noticeText = '已恢复旧主终端公钥备份，正在重新连接…';
     this.connectHub();
   }
 
@@ -1164,6 +1353,15 @@ struct Index {
     }
     await this.hubClient.saveSettings(this.store);
     this.hubConnected = false;
+    this.hubPinMismatch = false;
+    this.hubPinMismatchText = '';
+    this.hubPinActionError = '';
+    this.hubEpochNotice = '';
+    this.hubRemoteEpoch = 0;
+    this.hubLastSeenEpoch = this.hubClient.lastSeenEpoch;
+    this.hubPinBackupHubId = this.hubClient.pinBackupId;
+    this.hubPinBackupPublicKey = this.hubClient.pinBackupKey;
+    this.hubPinBackupKeyId = this.hubClient.pinBackupKeyId;
     this.hubMode = cfg.mode === 'hub';
     this.chatLink.stop();
     this.agentLink.stop();
@@ -3058,6 +3256,43 @@ struct Index {
           .fontColor(COLOR_MUTED)
           .padding({ left: 16, right: 16, top: 4 })
       }
+      if (this.hubMode && this.hubPinMismatch) {
+        Row({ space: DB_SPACE_SM }) {
+          Text('主终端可能已更换，需要重新配对或确认新公钥')
+            .fontSize(DB_TEXT_SMALL)
+            .fontColor(COLOR_DANGER)
+            .layoutWeight(1)
+          Button('去处理')
+            .height(32)
+            .fontSize(DB_TEXT_SMALL)
+            .backgroundColor(COLOR_DANGER)
+            .fontColor(DB_COLOR_ON_PRIMARY)
+            .borderRadius(DB_RADIUS_MD)
+            .onClick(() => {
+              this.screen = DbScreen.Settings;
+            })
+        }
+        .width('100%')
+        .padding({ left: DB_SPACE_LG, right: DB_SPACE_LG, top: DB_SPACE_SM })
+        .alignItems(VerticalAlign.Center)
+      }
+      if (this.hubMode) {
+        Text('epoch：remote=' + this.hubRemoteEpoch.toString() +
+          ' / lastSeen=' + this.hubLastSeenEpoch.toString())
+          .fontSize(DB_TEXT_CAPTION)
+          .fontColor(COLOR_MUTED)
+          .padding({ left: 16, right: 16, top: 4 })
+        Text('公钥指纹：' + this.hubPinFingerprintText(this.hubPublicKey))
+          .fontSize(DB_TEXT_CAPTION)
+          .fontColor(COLOR_MUTED)
+          .padding({ left: 16, right: 16, top: 2 })
+        if (this.hubEpochNotice.length > 0) {
+          Text(this.hubEpochNotice)
+            .fontSize(DB_TEXT_CAPTION)
+            .fontColor(COLOR_WARN_TEXT)
+            .padding({ left: 16, right: 16, top: 2 })
+        }
+      }
       if (this.hubMode && !this.hubConnected) {
         Row({ space: DB_SPACE_SM }) {
           Text(this.hubOfflineBannerText())
@@ -3862,6 +4097,127 @@ struct Index {
           Text(this.hubStatusText)
             .fontSize(DB_TEXT_SMALL)
             .fontColor(this.hubConnected ? COLOR_OK : COLOR_MUTED)
+          Text('主终端 epoch：remote=' + this.hubRemoteEpoch.toString() +
+            ' / 本地 lastSeenEpoch=' + this.hubLastSeenEpoch.toString())
+            .fontSize(DB_TEXT_SMALL)
+            .fontColor(COLOR_MUTED)
+          Text('主终端公钥指纹：' + this.hubPinFingerprintText(this.hubPublicKey))
+            .fontSize(DB_TEXT_SMALL)
+            .fontColor(COLOR_MUTED)
+            .copyOption(CopyOptions.LocalDevice)
+          if (this.hubEpochNotice.length > 0) {
+            Text(this.hubEpochNotice)
+              .fontSize(DB_TEXT_SMALL)
+              .fontColor(COLOR_WARN_TEXT)
+          }
+          if (this.hubPinMismatch) {
+            Column({ space: DB_SPACE_SM }) {
+              Text('主终端可能已更换，需要重新配对或确认新公钥')
+                .fontSize(DB_TEXT_BODY)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(COLOR_DANGER)
+              if (this.hubPinMismatchText.length > 0) {
+                Text(this.hubPinMismatchText)
+                  .fontSize(DB_TEXT_SMALL)
+                  .fontColor(COLOR_DANGER)
+              }
+              Text('旧公钥指纹：' + this.hubPinFingerprintText(this.hubPublicKey))
+                .fontSize(DB_TEXT_SMALL)
+                .fontColor(COLOR_MUTED)
+              Text('新公钥指纹：' + this.hubPinFingerprintText(this.hubPinCandidateKey))
+                .fontSize(DB_TEXT_SMALL)
+                .fontColor(COLOR_MUTED)
+              if (this.hubPinCandidateHubId.length > 0 && this.hubPinCandidateHubId !== this.hubId.trim()) {
+                Text('新 Hub ID：' + this.hubPinCandidateHubId)
+                  .fontSize(DB_TEXT_SMALL)
+                  .fontColor(COLOR_MUTED)
+              }
+              Text('新主终端公钥（base64，可复制核对）：' + this.hubPinCandidateKey)
+                .fontSize(DB_TEXT_SMALL)
+                .fontColor(COLOR_MUTED)
+                .copyOption(CopyOptions.LocalDevice)
+              Text('手动确认新公钥：输入完整公钥，或输入确认码（新指纹前 8 位 ' +
+                this.hubPinConfirmCode() + '）')
+                .fontSize(DB_TEXT_SMALL)
+                .fontColor(COLOR_MUTED)
+              TextInput({ text: this.hubPinConfirmInput, placeholder: '粘贴新主终端 base64 公钥（可与确认码二选一）' })
+                .height(44)
+                .backgroundColor(COLOR_SURFACE_CONTAINER)
+                .borderRadius(DB_RADIUS_LG)
+                .onChange((value: string) => {
+                  this.hubPinConfirmInput = value;
+                })
+              TextInput({ text: this.hubPairingCodeInput, placeholder: '确认码/配对码：新公钥指纹前 8 位' })
+                .height(44)
+                .backgroundColor(COLOR_SURFACE_CONTAINER)
+                .borderRadius(DB_RADIUS_LG)
+                .onChange((value: string) => {
+                  this.hubPairingCodeInput = value;
+                })
+              if (this.hubPinActionError.length > 0) {
+                Text(this.hubPinActionError)
+                  .fontSize(DB_TEXT_SMALL)
+                  .fontColor(COLOR_DANGER)
+              }
+              Button('手动确认新公钥并重连')
+                .width('100%')
+                .height(44)
+                .backgroundColor(COLOR_PRIMARY)
+                .fontColor(DB_COLOR_ON_PRIMARY)
+                .borderRadius(DB_RADIUS_LG)
+                .onClick(() => {
+                  this.hubConfirmNewPin().catch((err: Error) => {
+                    this.hubPinActionError = err.message;
+                  });
+                })
+              Row({ space: DB_SPACE_SM }) {
+                Button('重新配对')
+                  .layoutWeight(1)
+                  .height(40)
+                  .backgroundColor(DB_COLOR_SURFACE_HIGH)
+                  .fontColor(COLOR_TEXT)
+                  .borderRadius(DB_RADIUS_LG)
+                  .onClick(() => {
+                    this.hubRepairPair().catch((err: Error) => {
+                      this.hubPinActionError = err.message;
+                    });
+                  })
+                Button('取消')
+                  .layoutWeight(1)
+                  .height(40)
+                  .backgroundColor(DB_COLOR_SURFACE_HIGH)
+                  .fontColor(COLOR_TEXT)
+                  .borderRadius(DB_RADIUS_LG)
+                  .onClick(() => {
+                    this.hubCancelPinChange();
+                  })
+              }
+              .width('100%')
+            }
+            .width('100%')
+            .padding(DB_SPACE_MD)
+            .alignItems(HorizontalAlign.Start)
+            .backgroundColor(DB_COLOR_WARNING_BG)
+            .borderRadius(DB_RADIUS_MD)
+          }
+          if (this.hubPinBackupPublicKey.length > 0) {
+            Text('旧主终端配置备份：Hub ID=' +
+              (this.hubPinBackupHubId.length > 0 ? this.hubPinBackupHubId : '（空）') +
+              '，公钥指纹=' + this.hubPinFingerprintText(this.hubPinBackupPublicKey))
+              .fontSize(DB_TEXT_SMALL)
+              .fontColor(COLOR_MUTED)
+            Button('恢复旧公钥备份')
+              .width('100%')
+              .height(40)
+              .backgroundColor(DB_COLOR_SURFACE_HIGH)
+              .fontColor(COLOR_TEXT)
+              .borderRadius(DB_RADIUS_LG)
+              .onClick(() => {
+                this.hubRestorePinBackup().catch((err: Error) => {
+                  this.hubPinActionError = err.message;
+                });
+              })
+          }
         }
         .width('100%')
         .padding(DB_SPACE_LG)

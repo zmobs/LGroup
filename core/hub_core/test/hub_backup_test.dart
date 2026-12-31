@@ -52,9 +52,17 @@ class _FakeBackupCloud {
   final Map<String, Map<String, dynamic>> items =
       <String, Map<String, dynamic>>{};
   final List<Map<String, dynamic>> pushes = <Map<String, dynamic>>[];
+  final List<Map<String, dynamic>> pullBodies = <Map<String, dynamic>>[];
   bool fail = false;
   bool quotaExceeded = false;
   String requiredToken = 'hub-token';
+  int? pageSize;
+  bool legacyPull = false;
+  int? maxBatchItems;
+  int failPullAfterPages = 0;
+  int pullRequestCount = 0;
+  int? dbMaxBytes;
+  int? attachmentMaxBytes;
 
   String get baseUrl => 'http://127.0.0.1:${_server.port}';
 
@@ -74,6 +82,47 @@ class _FakeBackupCloud {
     request.response.statusCode = status;
     request.response.headers.contentType = ContentType.json;
     request.response.write(jsonEncode(body));
+  }
+
+  static bool _isAttachment(String entity) =>
+      entity == 'attachment_manifest' || entity == 'attachment_chunk';
+
+  static int _cipherBytes(Map<String, dynamic> item) {
+    final text = '${item['ciphertext'] ?? ''}';
+    var padding = 0;
+    if (text.endsWith('==')) {
+      padding = 2;
+    } else if (text.endsWith('=')) {
+      padding = 1;
+    }
+    return (text.length * 3 ~/ 4) - padding;
+  }
+
+  static String _encodeCursor(Map<String, dynamic> item) => base64Encode(
+    utf8.encode(
+      jsonEncode(<dynamic>[item['entity'], item['id'], item['rev'] ?? 0]),
+    ),
+  );
+
+  static List<dynamic>? _decodeCursor(String raw) {
+    try {
+      final decoded = jsonDecode(utf8.decode(base64Decode(raw)));
+      return decoded is List ? decoded : null;
+    } on Object {
+      return null;
+    }
+  }
+
+  static int _compareItems(Map<String, dynamic> a, Map<String, dynamic> b) {
+    final entityCmp = '${a['entity']}'.compareTo('${b['entity']}');
+    if (entityCmp != 0) {
+      return entityCmp;
+    }
+    final idCmp = '${a['id']}'.compareTo('${b['id']}');
+    if (idCmp != 0) {
+      return idCmp;
+    }
+    return (a['rev'] as int? ?? 0).compareTo(b['rev'] as int? ?? 0);
   }
 
   Future<void> _handle(HttpRequest request) async {
@@ -103,12 +152,46 @@ class _FakeBackupCloud {
         }
         final body =
             jsonDecode(await _readText(request)) as Map<String, dynamic>;
-        pushes.add(body);
         final rawItems = body['items'] as List? ?? const <dynamic>[];
+        final batchLimit = maxBatchItems;
+        if (batchLimit != null &&
+            batchLimit > 0 &&
+            rawItems.length > batchLimit) {
+          _json(request, 413, <String, dynamic>{
+            'error': '单批备份条目超过上限 $batchLimit',
+            'code': 'batch_too_large',
+            'maxBatchItems': batchLimit,
+          });
+          return;
+        }
+        final incoming = <String, Map<String, dynamic>>{};
         for (final raw in rawItems) {
           final item = Map<String, dynamic>.from(raw as Map);
-          items['${item['entity']}|${item['id']}'] = item;
+          incoming['${item['entity']}|${item['id']}'] = item;
         }
+        final merged = <String, Map<String, dynamic>>{...items, ...incoming};
+        if (dbMaxBytes != null || attachmentMaxBytes != null) {
+          var dbBytes = 0;
+          var attachmentBytes = 0;
+          for (final item in merged.values) {
+            if (_isAttachment('${item['entity']}')) {
+              attachmentBytes += _cipherBytes(item);
+            } else {
+              dbBytes += _cipherBytes(item);
+            }
+          }
+          if ((dbMaxBytes != null && dbBytes > dbMaxBytes!) ||
+              (attachmentMaxBytes != null &&
+                  attachmentBytes > attachmentMaxBytes!)) {
+            _json(request, 413, <String, dynamic>{
+              'error': '该 Hub 的备份暂存超过配额',
+              'code': 'quota_exceeded',
+            });
+            return;
+          }
+        }
+        pushes.add(body);
+        items.addAll(incoming);
         _json(request, 200, <String, dynamic>{
           'ok': true,
           'batchId': body['batchId'],
@@ -123,12 +206,86 @@ class _FakeBackupCloud {
       if (path == '/api/hub/backup/pull' && request.method == 'POST') {
         final body =
             jsonDecode(await _readText(request)) as Map<String, dynamic>;
+        pullBodies.add(body);
+        pullRequestCount++;
+        if (failPullAfterPages > 0 && pullRequestCount > failPullAfterPages) {
+          _json(request, 503, <String, dynamic>{
+            'error': 'cloud temporarily unavailable',
+            'code': 'unavailable',
+          });
+          return;
+        }
+        var filtered = items.values.toList();
+        final rawEntity = body['entity'];
+        if (rawEntity is String && rawEntity.isNotEmpty) {
+          filtered = filtered
+              .where((item) => item['entity'] == rawEntity)
+              .toList();
+        } else if (rawEntity is List && rawEntity.isNotEmpty) {
+          final allowed = rawEntity.map((value) => '$value').toSet();
+          filtered = filtered
+              .where((item) => allowed.contains(item['entity']))
+              .toList();
+        }
+        final category = body['category'];
+        if (category is String && category.isNotEmpty) {
+          filtered = filtered.where((item) {
+            final attachment = _isAttachment('${item['entity']}');
+            return category == 'attachment' ? attachment : !attachment;
+          }).toList();
+        }
+        filtered.sort(_compareItems);
+        final rawCursor = body['cursor'];
+        if (rawCursor is String && rawCursor.isNotEmpty) {
+          final cursor = _decodeCursor(rawCursor);
+          if (cursor == null || cursor.length != 3) {
+            _json(request, 400, <String, dynamic>{
+              'error': 'cursor 非法或已损坏',
+              'code': 'invalid_args',
+            });
+            return;
+          }
+          final cursorItem = <String, dynamic>{
+            'entity': cursor[0],
+            'id': cursor[1],
+            'rev': cursor[2],
+          };
+          filtered = filtered
+              .where((item) => _compareItems(item, cursorItem) > 0)
+              .toList();
+        }
+        final requestedLimit = body['limit'];
+        int? limit;
+        if (requestedLimit is int && requestedLimit > 0) {
+          limit = requestedLimit;
+        } else if (pageSize != null && pageSize! > 0) {
+          limit = pageSize;
+        }
+        if (legacyPull) {
+          _json(request, 200, <String, dynamic>{
+            'ok': true,
+            'hubId': body['hubId'],
+            'cursor': '',
+            'count': filtered.length,
+            'items': filtered,
+            'at': DateTime.now().millisecondsSinceEpoch,
+          });
+          return;
+        }
+        final hasMore = limit != null && filtered.length > limit;
+        final page = limit != null ? filtered.take(limit).toList() : filtered;
+        final nextCursor = hasMore && page.isNotEmpty
+            ? _encodeCursor(page.last)
+            : '';
         _json(request, 200, <String, dynamic>{
           'ok': true,
           'hubId': body['hubId'],
           'cursor': '',
-          'count': items.length,
-          'items': items.values.toList(),
+          'count': page.length,
+          'items': page,
+          'nextCursor': nextCursor,
+          'nextAfter': nextCursor,
+          'hasMore': hasMore,
           'at': DateTime.now().millisecondsSinceEpoch,
         });
         return;
@@ -1403,6 +1560,287 @@ void main() {
       final attachmentStatus =
           service.statusJson()['attachments'] as Map<String, dynamic>;
       expect(attachmentStatus['manifestCount'], 0);
+    });
+
+    test('cloud 分页拉取：多页恢复、游标续传与 db/附件实体过滤', () async {
+      final cloud = _FakeBackupCloud();
+      await cloud.start();
+      addTearDown(cloud.close);
+      cloud.pageSize = 2;
+      final client = HubBackupClient(
+        baseUri: Uri.parse(cloud.baseUrl),
+        headers: const <String, dynamic>{'authorization': 'Bearer hub-token'},
+      );
+      addTearDown(client.dispose);
+      final store = HubAttachmentStore(db, paths: paths, clock: clock);
+      final attachment = await store.putBytes(
+        utf8.encode('paged attachment bytes alpha beta'),
+        mime: 'text/plain',
+        name: 'paged.txt',
+      );
+      final service = HubBackupService(
+        db: db,
+        hubId: 'hub_test',
+        key: key,
+        client: client,
+        attachments: store,
+        backupAttachments: true,
+        attachmentChunkSize: 8,
+        clock: clock,
+      );
+      await service.runOnce();
+      expect(service.pendingCount(), 0);
+      expect(cloud.items.length, greaterThan(3));
+
+      // 直接游标续传：首页 2 条，再用 nextCursor 拉取剩余不重复。
+      final firstPage = await client.pull(hubId: 'hub_test', limit: 2);
+      expect(firstPage.items, hasLength(2));
+      expect(firstPage.hasMore, isTrue);
+      expect(firstPage.nextCursor, isNotEmpty);
+      final rest = await client.pullAll(
+        hubId: 'hub_test',
+        startCursor: firstPage.nextCursor,
+        pageLimit: 2,
+      );
+      final firstKeys = firstPage.items
+          .map((item) => '${item.entity}|${item.id}')
+          .toSet();
+      final restKeys = rest.map((item) => '${item.entity}|${item.id}').toSet();
+      expect(firstKeys.intersection(restKeys), isEmpty);
+      expect(firstKeys.length + restKeys.length, cloud.items.length);
+
+      // db 恢复只拉 db 实体（category=db），且能跨多页恢复。
+      db.raw.execute('DELETE FROM hub_memory WHERE id = ?', <Object?>['mem_1']);
+      final bodyStart = cloud.pullBodies.length;
+      final restored = await service.restore(source: 'cloud');
+      expect(restored['ok'], isTrue);
+      expect(restored['applied'] as int, greaterThan(0));
+      expect(
+        db.raw
+            .select("SELECT text FROM hub_memory WHERE id = 'mem_1'")
+            .first['text'],
+        'remember secret alpha',
+      );
+      final dbPulls = cloud.pullBodies.sublist(bodyStart);
+      expect(dbPulls.length, greaterThan(1));
+      expect(dbPulls.every((body) => body['category'] == 'db'), isTrue);
+      expect(dbPulls.any((body) => body['cursor'] != null), isTrue);
+
+      // 附件恢复只拉附件实体（entity 过滤），且传了 cursor 分页。
+      final temp2 = Directory.systemTemp.createTempSync(
+        'hub_backup_paged_restore_',
+      );
+      addTearDown(() {
+        if (temp2.existsSync()) {
+          temp2.deleteSync(recursive: true);
+        }
+      });
+      final paths2 = HubPaths(temp2.path);
+      paths2.ensureCreated();
+      final db2 = HubDatabase.open(paths2.databaseFile);
+      addTearDown(() {
+        if (!db2.isClosed) {
+          db2.close();
+        }
+      });
+      final store2 = HubAttachmentStore(db2, paths: paths2, clock: clock);
+      final service2 = HubBackupService(
+        db: db2,
+        hubId: 'hub_test',
+        key: key,
+        client: client,
+        attachments: store2,
+        backupAttachments: true,
+        attachmentChunkSize: 8,
+        clock: clock,
+      );
+      final attachmentBodyStart = cloud.pullBodies.length;
+      final restoredAttachments = await service2.restoreAttachments(
+        source: 'cloud',
+      );
+      expect(restoredAttachments['ok'], isTrue);
+      expect(restoredAttachments['restored'], 1);
+      expect(
+        await paths2.attachmentFile(attachment.sha256).readAsBytes(),
+        utf8.encode('paged attachment bytes alpha beta'),
+      );
+      final attachmentPulls = cloud.pullBodies.sublist(attachmentBodyStart);
+      expect(attachmentPulls.isNotEmpty, isTrue);
+      expect(
+        attachmentPulls.every(
+          (body) =>
+              body['category'] == 'attachment' &&
+              body['entity'] is List &&
+              (body['entity'] as List).contains('attachment_manifest') &&
+              (body['entity'] as List).contains('attachment_chunk'),
+        ),
+        isTrue,
+      );
+
+      // 旧服务端响应（无 nextCursor/hasMore 字段）仍兼容：restore 可一次拉全。
+      cloud.legacyPull = true;
+      final legacyRestored = await service2.restoreAttachments(
+        source: 'cloud',
+        dryRun: true,
+      );
+      expect(legacyRestored['ok'], isTrue);
+      expect(legacyRestored['attachments'], 1);
+    });
+
+    test('pull 分页中途失败可重试恢复，push 按批量上限提示续传', () async {
+      final cloud = _FakeBackupCloud();
+      await cloud.start();
+      addTearDown(cloud.close);
+      final client = HubBackupClient(
+        baseUri: Uri.parse(cloud.baseUrl),
+        headers: const <String, dynamic>{'authorization': 'Bearer hub-token'},
+      );
+      addTearDown(client.dispose);
+      cloud.pageSize = 2;
+      cloud.failPullAfterPages = 1;
+      final service = HubBackupService(
+        db: db,
+        hubId: 'hub_test',
+        key: key,
+        client: client,
+        clock: clock,
+      );
+      await service.runOnce();
+      expect(service.pendingCount(), 0);
+      // 先让首页成功，第二页失败：pullAll 抛错后重置故障再次完整拉取。
+      await expectLater(
+        client.pullAll(hubId: 'hub_test', pageLimit: 2),
+        throwsA(
+          isA<HubBackupException>().having(
+            (HubBackupException e) => e.code,
+            'code',
+            'unavailable',
+          ),
+        ),
+      );
+      cloud.failPullAfterPages = 0;
+      final all = await client.pullAll(hubId: 'hub_test', pageLimit: 2);
+      expect(all.length, cloud.items.length);
+
+      // push 批量上限提示：服务端提示 maxBatchItems=1，客户端退避后按 1 条分批续传。
+      final cloud2 = _FakeBackupCloud();
+      await cloud2.start();
+      addTearDown(cloud2.close);
+      cloud2.maxBatchItems = 1;
+      final client2 = HubBackupClient(
+        baseUri: Uri.parse(cloud2.baseUrl),
+        headers: const <String, dynamic>{'authorization': 'Bearer hub-token'},
+      );
+      addTearDown(client2.dispose);
+      final temp2 = Directory.systemTemp.createTempSync('hub_backup_batch_');
+      addTearDown(() {
+        if (temp2.existsSync()) {
+          temp2.deleteSync(recursive: true);
+        }
+      });
+      final paths2 = HubPaths(temp2.path);
+      paths2.ensureCreated();
+      final db2 = HubDatabase.open(paths2.databaseFile);
+      addTearDown(() {
+        if (!db2.isClosed) {
+          db2.close();
+        }
+      });
+      db2.ensureIdentity(primaryTerminalId: 'term_primary', nowMs: now);
+      db2.raw.execute(
+        'INSERT INTO hub_memory (id, scope, text, created_at) VALUES (?, ?, ?, ?)',
+        <Object?>['mem_1', 'room:main', 'batch test alpha', now],
+      );
+      db2.raw.execute(
+        'INSERT INTO hub_memory (id, scope, text, created_at) VALUES (?, ?, ?, ?)',
+        <Object?>['mem_2', 'room:main', 'batch test beta', now],
+      );
+      final service2 = HubBackupService(
+        db: db2,
+        hubId: 'hub_batch',
+        key: key,
+        client: client2,
+        batchSize: 100,
+        clock: clock,
+      );
+      final firstRun = await service2.runOnce();
+      expect('${firstRun['error']}', contains('上限'));
+      expect(service2.pendingCount(), greaterThan(1));
+      expect(service2.statusJson()['cloudReachable'], isFalse);
+      expect(
+        db2.raw
+            .select(
+              "SELECT value FROM backup_state WHERE key = 'push.maxBatchItems'",
+            )
+            .first['value'],
+        '1',
+      );
+      final attempts = db2.raw
+          .select('SELECT attempts FROM backup_outbox ORDER BY id LIMIT 1')
+          .first['attempts'];
+      expect(attempts, 1);
+      // 退避窗口内不强发。
+      final tooSoon = await service2.pushPending();
+      expect(tooSoon['pushed'], 0);
+      now += const Duration(minutes: 10).inMilliseconds;
+      var guard = 0;
+      while (service2.pendingCount() > 0 && guard < 50) {
+        guard++;
+        await service2.pushPending();
+        now += const Duration(minutes: 10).inMilliseconds;
+      }
+      expect(service2.pendingCount(), 0);
+      expect(cloud2.items.length, greaterThan(1));
+      expect(
+        cloud2.pushes.every((body) => (body['items'] as List).length == 1),
+        isTrue,
+      );
+      final cursorState = db2.raw
+          .select("SELECT value FROM backup_state WHERE key = 'cursor'")
+          .first['value'];
+      expect('$cursorState', isNotEmpty);
+      expect(service2.statusJson()['cloudReachable'], isTrue);
+    });
+
+    test('附件与 db 配额互不影响：大附件不挤占 db 配额', () async {
+      final cloud = _FakeBackupCloud();
+      await cloud.start();
+      addTearDown(cloud.close);
+      cloud.dbMaxBytes = 4000;
+      cloud.attachmentMaxBytes = 80000;
+      final client = HubBackupClient(
+        baseUri: Uri.parse(cloud.baseUrl),
+        headers: const <String, dynamic>{'authorization': 'Bearer hub-token'},
+      );
+      addTearDown(client.dispose);
+      final store = HubAttachmentStore(db, paths: paths, clock: clock);
+      final plain = List<int>.generate(30000, (index) => index & 0xff);
+      await store.putBytes(
+        plain,
+        mime: 'application/octet-stream',
+        name: 'big.bin',
+      );
+      final service = HubBackupService(
+        db: db,
+        hubId: 'hub_test',
+        key: key,
+        client: client,
+        attachments: store,
+        backupAttachments: true,
+        attachmentChunkSize: plain.length,
+        clock: clock,
+      );
+      final result = await service.runOnce();
+      expect(result['error'], isNull);
+      expect(service.pendingCount(), 0);
+      expect(
+        cloud.items.keys.where((key) => key.startsWith('attachment_chunk|')),
+        isNotEmpty,
+      );
+      expect(
+        cloud.items.keys.where((key) => !key.startsWith('attachment_')),
+        isNotEmpty,
+      );
     });
   });
 

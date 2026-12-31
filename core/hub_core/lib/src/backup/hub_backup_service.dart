@@ -120,10 +120,17 @@ class HubBackupAck {
 }
 
 class HubBackupPullResult {
-  const HubBackupPullResult({required this.items, required this.cursor});
+  const HubBackupPullResult({
+    required this.items,
+    required this.cursor,
+    this.nextCursor = '',
+    this.hasMore = false,
+  });
 
   final List<HubBackupItem> items;
   final String cursor;
+  final String nextCursor;
+  final bool hasMore;
 }
 
 /// Hub 可选加密备份的云端客户端；默认未配置端点时不创建、不产生任何流量。
@@ -171,16 +178,41 @@ class HubBackupClient {
   Future<HubBackupPullResult> pull({
     required String hubId,
     String? token,
+    List<String>? entities,
+    String? category,
+    String? cursor,
+    int? limit,
   }) async {
     final headers = Map<String, String>.of(_headers);
     final trimmedToken = token?.trim() ?? '';
     if (trimmedToken.isNotEmpty) {
       headers['authorization'] = 'Bearer $trimmedToken';
     }
+    final body = <String, dynamic>{'hubId': hubId};
+    final normalizedEntities = <String>[
+      for (final entity in entities ?? const <String>[])
+        if (entity.trim().isNotEmpty) entity.trim(),
+    ];
+    if (normalizedEntities.isNotEmpty) {
+      body['entity'] = normalizedEntities.length == 1
+          ? normalizedEntities.first
+          : normalizedEntities;
+    }
+    final trimmedCategory = category?.trim() ?? '';
+    if (trimmedCategory.isNotEmpty) {
+      body['category'] = trimmedCategory;
+    }
+    final trimmedCursor = cursor?.trim() ?? '';
+    if (trimmedCursor.isNotEmpty) {
+      body['cursor'] = trimmedCursor;
+    }
+    if (limit != null && limit > 0) {
+      body['limit'] = limit;
+    }
     final request = http.Request('POST', _endpoint('pull'))
       ..headers.addAll(headers)
       ..headers['content-type'] = 'application/json; charset=utf-8'
-      ..body = jsonEncode(<String, dynamic>{'hubId': hubId});
+      ..body = jsonEncode(body);
     final response = await _send(request);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw _errorFromResponse(response);
@@ -196,7 +228,66 @@ class HubBackupClient {
         items.add(HubBackupItem.fromJson(Map<String, dynamic>.from(raw)));
       }
     }
-    return HubBackupPullResult(items: items, cursor: _text(decoded['cursor']));
+    final legacyCursor = _text(decoded['cursor']);
+    var nextCursor = _text(decoded['nextCursor']);
+    if (nextCursor.isEmpty) {
+      nextCursor = _text(decoded['nextAfter']);
+    }
+    if (nextCursor.isEmpty && decoded['hasMore'] == null) {
+      nextCursor = legacyCursor;
+    }
+    final hasMoreRaw = decoded['hasMore'];
+    final hasMore = hasMoreRaw is bool
+        ? hasMoreRaw
+        : (hasMoreRaw == null && nextCursor.isNotEmpty);
+    if (!hasMore) {
+      nextCursor = '';
+    }
+    return HubBackupPullResult(
+      items: items,
+      cursor: legacyCursor,
+      nextCursor: nextCursor,
+      hasMore: hasMore,
+    );
+  }
+
+  /// 分页游标循环拉取全部匹配条目；旧服务端无 hasMore 时一次返回即结束。
+  ///
+  /// [startCursor] 可从上次保存的 `nextCursor` 续传（只返回该游标之后的条目）。
+  Future<List<HubBackupItem>> pullAll({
+    required String hubId,
+    String? token,
+    List<String>? entities,
+    String? category,
+    String? startCursor,
+    int? pageLimit,
+  }) async {
+    final items = <HubBackupItem>[];
+    var cursor = startCursor?.trim() ?? '';
+    var pages = 0;
+    while (true) {
+      final page = await pull(
+        hubId: hubId,
+        token: token,
+        entities: entities,
+        category: category,
+        cursor: cursor.isEmpty ? null : cursor,
+        limit: pageLimit,
+      );
+      items.addAll(page.items);
+      pages++;
+      if (!page.hasMore || page.nextCursor.isEmpty) {
+        break;
+      }
+      if (page.nextCursor == cursor) {
+        throw const HubBackupException('bad_response', '云端分页游标未前进');
+      }
+      cursor = page.nextCursor;
+      if (pages > 100000) {
+        throw const HubBackupException('bad_response', '云端分页超过上限');
+      }
+    }
+    return items;
   }
 
   void dispose() {
@@ -213,11 +304,14 @@ class HubBackupClient {
   HubBackupException _errorFromResponse(http.Response response) {
     String code = 'http_${response.statusCode}';
     String message = '云端备份请求失败（HTTP ${response.statusCode}）';
+    Map<String, dynamic>? details;
     try {
       final decoded = jsonDecode(utf8.decode(response.bodyBytes));
       if (decoded is Map) {
-        final serverCode = decoded['code'];
-        final serverMessage = decoded['error'];
+        final map = Map<String, dynamic>.from(decoded);
+        details = map;
+        final serverCode = map['code'];
+        final serverMessage = map['error'];
         if (serverCode is String && serverCode.isNotEmpty) {
           code = serverCode;
         }
@@ -228,7 +322,12 @@ class HubBackupClient {
     } on Object {
       // 非 JSON 错误体保留默认文案。
     }
-    return HubBackupException(code, message, statusCode: response.statusCode);
+    return HubBackupException(
+      code,
+      message,
+      statusCode: response.statusCode,
+      details: details,
+    );
   }
 
   static Map<String, dynamic> _decodeJsonObject(List<int> bytes) {
@@ -673,10 +772,14 @@ class HubBackupService {
     }
     _pushing = true;
     final now = _nowMs();
+    final hintedBatch = _stateInt('push.maxBatchItems') ?? 0;
+    final effectiveBatchSize = hintedBatch > 0 && hintedBatch < batchSize
+        ? hintedBatch
+        : batchSize;
     final rows = db.raw.select(
       'SELECT id, entity, entity_id, op, rev, payload_json, attempts '
       'FROM backup_outbox WHERE next_attempt_at <= ? ORDER BY id LIMIT ?',
-      <Object?>[now, batchSize],
+      <Object?>[now, effectiveBatchSize],
     );
     try {
       if (rows.isEmpty) {
@@ -752,6 +855,12 @@ class HubBackupService {
       };
     } on HubBackupException catch (error) {
       _cloudReachable = false;
+      final hinted = error.details?['maxBatchItems'];
+      if (hinted is int && hinted > 0) {
+        db.transaction(() {
+          _writeState('push.maxBatchItems', '$hinted');
+        });
+      }
       _recordPushFailure(
         rows.map((row) => Map<String, Object?>.from(row)).toList(),
         error.message,
@@ -1389,10 +1498,13 @@ class HubBackupService {
           '未配置云端备份端点（--backup-url）',
         );
       }
-      final pulled = await cloud.pull(hubId: effectiveHubId, token: token);
-      return pulled.items
-          .where((item) => _isAttachmentEntity(item.entity))
-          .toList();
+      final pulled = await cloud.pullAll(
+        hubId: effectiveHubId,
+        token: token,
+        entities: const <String>['attachment_manifest', 'attachment_chunk'],
+        category: 'attachment',
+      );
+      return pulled.where((item) => _isAttachmentEntity(item.entity)).toList();
     }
     if (source != 'outbox') {
       throw HubBackupException(
@@ -1626,8 +1738,8 @@ class HubBackupService {
           '未配置云端备份端点（--backup-url）',
         );
       }
-      final pulled = await cloud.pull(hubId: hubId);
-      items = pulled.items
+      final pulled = await cloud.pullAll(hubId: hubId, category: 'db');
+      items = pulled
           .where((item) => !_isAttachmentEntity(item.entity))
           .toList();
     } else if (source == 'outbox') {
@@ -1904,10 +2016,12 @@ class HubBackupService {
           '未配置云端备份端点（--backup-url）',
         );
       }
-      final pulled = await cloud.pull(hubId: effectiveHubId, token: token);
-      return pulled.items
-          .where((item) => !_isAttachmentEntity(item.entity))
-          .toList();
+      final pulled = await cloud.pullAll(
+        hubId: effectiveHubId,
+        token: token,
+        category: 'db',
+      );
+      return pulled.where((item) => !_isAttachmentEntity(item.entity)).toList();
     }
     if (source != 'outbox') {
       throw HubBackupException(

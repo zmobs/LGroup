@@ -63,7 +63,8 @@ export class HubLinkSession {
     deviceId: string,
     purpose: string,
     profile: Record<string, Object>,
-    sender: (frame: Record<string, Object>) => void
+    sender: (frame: Record<string, Object>) => void,
+    lastSeenEpoch: number = 0
   ) {
     this.handshake = new HubHandshake(
       identity,
@@ -71,7 +72,8 @@ export class HubLinkSession {
       hubPublicKey,
       deviceId,
       purpose,
-      profile
+      profile,
+      lastSeenEpoch
     );
     this.sender = sender;
   }
@@ -90,6 +92,26 @@ export class HubLinkSession {
 
   get lastError(): HubProtocolException | null {
     return this.lastErrorValue;
+  }
+
+  get remoteEpoch(): number {
+    return this.handshake.remoteEpoch;
+  }
+
+  get epochKind(): string {
+    return this.handshake.epochKind;
+  }
+
+  get candidateHubId(): string {
+    return this.handshake.candidateHubId;
+  }
+
+  get candidateHubKey(): string {
+    return this.handshake.candidateHubKey;
+  }
+
+  get candidateKeyId(): string {
+    return this.handshake.candidateKeyId;
   }
 
   start(): void {

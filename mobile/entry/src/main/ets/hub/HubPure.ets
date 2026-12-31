@@ -150,6 +150,127 @@ export function appendHubIdQuery(url: string, hubId: string): string {
  * 拼 LAN 地址：默认 `ws://<host>:<port>/hub-link`。
  * host 也可以是完整的 `ws://host:port/path`。
  */
+export const HUB_EPOCH_KIND_ABSENT: string = 'absent';
+export const HUB_EPOCH_KIND_FIRST: string = 'first';
+export const HUB_EPOCH_KIND_SAME: string = 'same';
+export const HUB_EPOCH_KIND_ADVANCED: string = 'advanced';
+
+export class HubEpochParseResult {
+  present: boolean = false;
+  valid: boolean = false;
+  value: number = 0;
+}
+
+/** 解析 Hub 帧可选 epoch（正整数）；缺省不算错误。 */
+export function parseHubEpoch(raw: Object | null | undefined): HubEpochParseResult {
+  const result = new HubEpochParseResult();
+  if (raw === null || raw === undefined) {
+    result.valid = true;
+    return result;
+  }
+  result.present = true;
+  if (typeof raw !== 'number') {
+    result.valid = false;
+    return result;
+  }
+  const value = raw as number;
+  if (!Number.isFinite(value) || Math.floor(value) !== value || value < 1) {
+    result.valid = false;
+    return result;
+  }
+  result.valid = true;
+  result.value = value;
+  return result;
+}
+
+export class HubEpochDecision {
+  accepted: boolean = true;
+  code: string = '';
+  message: string = '';
+  epoch: number = 0;
+  kind: string = HUB_EPOCH_KIND_ABSENT;
+  previousLastSeen: number = 0;
+}
+
+/**
+ * 对齐 Hub 侧 `HubHandshake._checkRemoteEpoch`：
+ * - epoch 缺省：接受；
+ * - epoch 非法（非正整数）：bad_frame；
+ * - 低于本地 lastSeenEpoch：untrusted_peer（疑似旧主机回退/抢回权威）；
+ * - 同一次握手 hello/ready 的 epoch 不一致：bad_frame；
+ * - 首次/相同/增大：接受，增大时 kind=advanced（调用方持久化并提示迁移）。
+ */
+export function evaluateHubEpoch(
+  raw: Object | null | undefined,
+  lastSeenEpoch: number,
+  handshakeEpoch: number,
+  frameName: string
+): HubEpochDecision {
+  const decision = new HubEpochDecision();
+  const seen = lastSeenEpoch > 0 ? Math.floor(lastSeenEpoch) : 0;
+  decision.previousLastSeen = seen;
+  const parsed = parseHubEpoch(raw);
+  if (!parsed.present) {
+    decision.kind = HUB_EPOCH_KIND_ABSENT;
+    return decision;
+  }
+  if (!parsed.valid) {
+    decision.accepted = false;
+    decision.code = HUB_ERROR_BAD_FRAME;
+    decision.message = frameName + ' 的 epoch 非法（需为正整数）';
+    return decision;
+  }
+  const value = parsed.value;
+  decision.epoch = value;
+  if (seen > 0 && value < seen) {
+    decision.accepted = false;
+    decision.code = HUB_ERROR_UNTRUSTED_PEER;
+    decision.message = frameName + ' 的 epoch=' + value.toString() +
+      ' 低于本地已见 epoch=' + seen.toString() + '（疑似旧主机回退攻击或抢回权威）';
+    return decision;
+  }
+  if (handshakeEpoch > 0 && handshakeEpoch !== value) {
+    decision.accepted = false;
+    decision.code = HUB_ERROR_BAD_FRAME;
+    decision.message = frameName + ' 的 epoch=' + value.toString() +
+      ' 与握手开始时 epoch=' + handshakeEpoch.toString() + ' 不一致';
+    return decision;
+  }
+  if (seen <= 0) {
+    decision.kind = HUB_EPOCH_KIND_FIRST;
+  } else if (value === seen) {
+    decision.kind = HUB_EPOCH_KIND_SAME;
+  } else {
+    decision.kind = HUB_EPOCH_KIND_ADVANCED;
+  }
+  return decision;
+}
+
+export class HubProtocolParseResult {
+  present: boolean = false;
+  valid: boolean = false;
+  value: number = 0;
+}
+
+/** 解析 Hub 协议主版本（正整数；缺失或非法分别由 present/valid 表达）。 */
+export function parseHubProtocolVersion(raw: Object | null | undefined): HubProtocolParseResult {
+  const result = new HubProtocolParseResult();
+  if (raw === null || raw === undefined) {
+    return result;
+  }
+  result.present = true;
+  if (typeof raw !== 'number') {
+    return result;
+  }
+  const value = raw as number;
+  if (!Number.isFinite(value) || Math.floor(value) !== value || value < 1) {
+    return result;
+  }
+  result.valid = true;
+  result.value = value;
+  return result;
+}
+
 export function buildLanUrl(hostRaw: string, port: number, pathRaw: string): string {
   let host = hostRaw.trim();
   if (host.length === 0) {

@@ -1,7 +1,9 @@
 import { HubFrame, HubProtocolException } from './HubTypes';
 import {
   buildTranscript,
+  evaluateHubEpoch,
   HUB_CIPHER_NAME,
+  HUB_EPOCH_KIND_ABSENT,
   HUB_ERROR_AUTH_FAILED,
   HUB_ERROR_BAD_FRAME,
   HUB_ERROR_PROTOCOL_VERSION,
@@ -10,7 +12,8 @@ import {
   HUB_FRAME_HUB_HELLO,
   HUB_FRAME_HUB_READY,
   HUB_FRAME_VERSION,
-  HUB_PROTOCOL_MAJOR
+  HUB_PROTOCOL_MAJOR,
+  parseHubProtocolVersion
 } from './HubPure';
 import {
   base64Decode,
@@ -44,6 +47,12 @@ export class HubHandshake {
   private purpose: string;
   private profile: Record<string, Object>;
   private clockSkewMs: number = CLOCK_SKEW_MS;
+  private lastSeenEpochValue: number = 0;
+  private remoteEpochValue: number = 0;
+  private epochKindValue: string = HUB_EPOCH_KIND_ABSENT;
+  private candidateHubIdValue: string = '';
+  private candidateHubKeyValue: string = '';
+  private candidateKeyIdValue: string = '';
 
   private phase: number = 0;
   private completeFlag: boolean = false;
@@ -69,7 +78,8 @@ export class HubHandshake {
     hubPublicKey: string,
     deviceId: string,
     purpose: string,
-    profile: Record<string, Object>
+    profile: Record<string, Object>,
+    lastSeenEpoch: number = 0
   ) {
     this.identity = identity;
     this.hubId = hubId;
@@ -77,6 +87,7 @@ export class HubHandshake {
     this.deviceId = deviceId;
     this.purpose = purpose;
     this.profile = profile;
+    this.lastSeenEpochValue = lastSeenEpoch > 0 ? Math.floor(lastSeenEpoch) : 0;
   }
 
   get isComplete(): boolean {
@@ -99,6 +110,33 @@ export class HubHandshake {
 
   get hubPublicKeyBase64(): string {
     return this.hubPublicKey;
+  }
+
+  /** 对端 Hub 在 hello/ready 中上报的 epoch；0 表示未上报。 */
+  get remoteEpoch(): number {
+    return this.remoteEpochValue;
+  }
+
+  get lastSeenEpoch(): number {
+    return this.lastSeenEpochValue;
+  }
+
+  /** 相对本地 lastSeenEpoch 的 epoch 关系（absent/first/same/advanced）。 */
+  get epochKind(): string {
+    return this.epochKindValue;
+  }
+
+  /** pin 不匹配时 Hub hello 上报的候选身份，供 UI 手动确认新公钥。 */
+  get candidateHubId(): string {
+    return this.candidateHubIdValue;
+  }
+
+  get candidateHubKey(): string {
+    return this.candidateHubKeyValue;
+  }
+
+  get candidateKeyId(): string {
+    return this.candidateKeyIdValue;
   }
 
   start(): Record<string, Object>[] {
@@ -141,23 +179,51 @@ export class HubHandshake {
     if (frame.deviceKey !== undefined) {
       throw new HubProtocolException(HUB_ERROR_BAD_FRAME, 'Hub hello 不应携带 deviceKey');
     }
-    if (typeof frame.proto !== 'number' ||
-      frame.proto !== HUB_PROTOCOL_MAJOR) {
+    const rawProto: Object | undefined = frame.proto;
+    const proto = parseHubProtocolVersion(rawProto);
+    if (!proto.present) {
+      throw new HubProtocolException(HUB_ERROR_BAD_FRAME, 'hub_hello 缺少协议版本');
+    }
+    if (!proto.valid) {
+      throw new HubProtocolException(HUB_ERROR_BAD_FRAME, 'hub_hello 的协议版本非法');
+    }
+    if (proto.value !== HUB_PROTOCOL_MAJOR) {
       throw new HubProtocolException(
         HUB_ERROR_PROTOCOL_VERSION,
-        '协议主版本不匹配：期望 ' + HUB_PROTOCOL_MAJOR.toString() + '，收到 ' + (frame.proto ?? 0).toString()
+        '协议主版本不匹配：期望 ' + HUB_PROTOCOL_MAJOR.toString() + '，收到 ' + proto.value.toString()
       );
     }
     if (frame.purpose !== undefined && frame.purpose !== this.purpose) {
       throw new HubProtocolException(HUB_ERROR_BAD_FRAME, '连接用途不匹配');
     }
     const hubId = frame.hubId as string;
-    if (hubId !== this.hubId) {
-      throw new HubProtocolException(HUB_ERROR_UNTRUSTED_PEER, 'Hub hello 的 hubId 与本地 pin 不一致');
-    }
     const hubKey = frame.hubKey as string;
+    if (hubId !== this.hubId) {
+      this.candidateHubIdValue = hubId;
+      this.candidateHubKeyValue = hubKey;
+      this.candidateKeyIdValue = typeof frame.keyId === 'string' ? frame.keyId : '';
+      throw new HubProtocolException(
+        HUB_ERROR_UNTRUSTED_PEER,
+        'Hub hello 的 hubId 与本地 pin 不一致（主终端可能已更换，需要重新配对或确认新公钥）'
+      );
+    }
     if (hubKey !== this.hubPublicKey) {
-      throw new HubProtocolException(HUB_ERROR_UNTRUSTED_PEER, 'Hub 公钥与本地 pin 不一致');
+      this.candidateHubIdValue = hubId;
+      this.candidateHubKeyValue = hubKey;
+      this.candidateKeyIdValue = typeof frame.keyId === 'string' ? frame.keyId : '';
+      throw new HubProtocolException(
+        HUB_ERROR_UNTRUSTED_PEER,
+        'Hub 公钥与本地 pin 不一致（主终端可能已更换，需要重新配对或确认新公钥）'
+      );
+    }
+    const rawEpoch: Object | undefined = frame.epoch;
+    const epochDecision = evaluateHubEpoch(rawEpoch, this.lastSeenEpochValue, 0, 'hub_hello');
+    if (!epochDecision.accepted) {
+      throw new HubProtocolException(epochDecision.code, epochDecision.message);
+    }
+    if (epochDecision.kind !== HUB_EPOCH_KIND_ABSENT) {
+      this.remoteEpochValue = epochDecision.epoch;
+      this.epochKindValue = epochDecision.kind;
     }
     const nonceH = frame.nonceH as string;
     if (nonceH.length === 0) {
@@ -247,7 +313,24 @@ export class HubHandshake {
       throw new HubProtocolException(HUB_ERROR_BAD_FRAME, 'Peer 期望 hub_ready');
     }
     if (frame.hubId !== this.hubId) {
+      if (this.candidateHubIdValue.length === 0) {
+        this.candidateHubIdValue = typeof frame.hubId === 'string' ? frame.hubId : '';
+      }
       throw new HubProtocolException(HUB_ERROR_UNTRUSTED_PEER, 'hub_ready 的 hubId 与本机不一致');
+    }
+    const rawEpoch: Object | undefined = frame.epoch;
+    const epochDecision = evaluateHubEpoch(
+      rawEpoch,
+      this.lastSeenEpochValue,
+      this.remoteEpochValue,
+      'hub_ready'
+    );
+    if (!epochDecision.accepted) {
+      throw new HubProtocolException(epochDecision.code, epochDecision.message);
+    }
+    if (epochDecision.kind !== HUB_EPOCH_KIND_ABSENT && this.remoteEpochValue === 0) {
+      this.remoteEpochValue = epochDecision.epoch;
+      this.epochKindValue = epochDecision.kind;
     }
     if (typeof frame.sessionId !== 'string' || frame.sessionId.length === 0) {
       throw new HubProtocolException(HUB_ERROR_BAD_FRAME, 'hub_ready 缺少 sessionId');

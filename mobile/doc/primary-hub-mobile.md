@@ -24,6 +24,13 @@
   - `HubBlobClient.ets`：手机端附件传输状态机：选文件/图库 → 复制到缓存 → 流式 SHA-256；小文件或暂存失败/禁用/超时回退 `blob_put_begin/chunk/end` 与 `blob_get_begin/chunk/ack`；跨网大文件（≥4 MiB）经 `blob_stage_request/offer/ack` 走 R2 端侧加密暂存：收到 `get` offer 下载密文→解密校验→写沙箱→回 `ack(stored)`；收到 `put` offer 读取登记明文→加密→上传密文→回 `ack(uploaded)`→等 Hub 最终 `ack(received)`；失败按 `hub_blob_staging_peer` 同口径回明确状态并清理 pending；附件缓存按 LRU/容量上限（256 MiB、最多 64 项）自动清理并回调通知 UI。
   - `HubCachePure.ets`：附件缓存 LRU 淘汰/总大小/触摸纯逻辑。
   - `HubMessagePure.ets`：Hub 消息投影纯逻辑（`confirm`/`meta.confirm`/`meta.confirmationId`/`meta.botId`、进度状态/阶段/终态判定；`interaction` 状态/类型标签、选项归一化（字符串或 `{id,label,risk}`）、自由文本/多选/过期判定）。
+  - `HubPure.ets` 增加 Host 迁移纯逻辑：`parseHubEpoch` / `evaluateHubEpoch`（epoch 缺省/非法/首次/相同/增大/低于本地已见拒绝）与 `parseHubProtocolVersion`（协议主版本解析，缺失/非正整数/合法值区分）。
+  - Host 迁移 / epoch / 重 pin 配合：
+    - `HubHandshake` / `HubLinkSession`：接收并校验 `hub_hello`、`hub_ready` 的可选 `epoch`（语义对齐 `core/hub_core/lib/src/link/hub_handshake.dart` 的 `_checkRemoteEpoch`）：缺省接受；非法（非正整数）`bad_frame`；低于本地 `lastSeenEpoch` 以 `untrusted_peer` 拒绝并提示疑似旧主机回退/抢回权威；同一次握手 `hub_hello` 与 `hub_ready` 的 epoch 不一致 `bad_frame`。`remoteEpoch`/`epochKind` 可查询；`hubKey`/`hubId` 与本地 pin 不一致时记录候选 Hub 身份供手动确认，不静默接受。
+    - `HubKeyStore`：新增 `HubEpochBinding`，把 `lastSeenEpoch` 与 `hubId` 绑定存入 HarmonyOS Asset Store（别名 `lgroup_hub_epoch_v1`，`SECRET` 存 JSON，`ACCESSIBILITY=DEVICE_FIRST_UNLOCKED`），同时镜像到 preferences（`hubLastSeenEpoch`/`hubLastSeenEpochHubId`）；读取优先 Asset，Hub ID 不匹配视为无记录；Asset 不可用时显式回退 preferences。
+    - `HubClient`：加载时读取 epoch 绑定；握手就绪后应用远端 epoch——首次记录并提示；epoch 增大时持久化更新 `lastSeenEpoch` 并提示「主终端已迁移 / epoch 更新」（非阻断，不中断连接）；相同 epoch 正常连接；更低 epoch 由握手直接拒绝。Hub ID 变更时重置旧 Hub 的 epoch 记录。
+    - 重 pin：握手 `untrusted_peer` 且候选公钥/Hub ID 与本地 pin 不一致时进入 `pin_mismatch` 状态并停止自动重连，回调 UI 明确提示「主终端可能已更换，需要重新配对或确认新公钥」。UI 展示旧/新公钥指纹与候选公钥，提供「手动确认新公钥并重连」（粘贴完整新公钥，或输入确认码=新公钥指纹前 8 位，且必须与本次握手观察到的候选公钥一致）、「重新配对」（清空旧 pin 并切到候选 Hub ID，待填写新公钥后保存）、「取消」（保留旧配置与 pin）与「恢复旧公钥备份」。确认前把旧 Hub ID/公钥/keyId 写入 `hubPinBackup*` 备份；确认后更新本地 pin/keyId/Hub ID 并保存重连；更新或清空时保留备份供恢复。
+    - UI 状态展示：聊天页与设置页显示 `remoteEpoch` / 本地 `lastSeenEpoch`、当前主终端公钥指纹（SHA-256 前 16 字节 hex 分组）、epoch 迁移提示；公钥不匹配时聊天页显示警示条与「去处理」入口，设置页展示完整确认/重新配对/取消/恢复备份流程。
 - 修改 `net/DbFiles.ets`：新增沙箱本地文件能力（本地图片缩略/大图解码、本地保存到用户选择位置/相册、本地系统预览、本地视频 URI）；原有云端上传/下载路径不变。
 - 修改 `components/DbAttachmentCard.ets`：支持 `localPath/hubMode/stateText`，Hub 附件从沙箱本地路径生成缩略图并展示下载/缓存状态，不误走云端 `/files`。
 - 修改 `common/DbTypes.ets`：`DbMessage` 增加 `card/progress/meta/interaction/attachments/updatedAt/rev`；`DbInteraction` 补齐 `answeredBy/answeredAt/multiSelect/allowFreeText/options(字符串或{id,label,risk})/details`；`DbChatLine` 增加进度卡、确认卡、交互卡、卡片、附件本地状态字段。
@@ -105,17 +112,19 @@
 3. **附件路由与元数据**：`blob_put_*` / `blob_get_*` 已在 `HubBlobTransferService` 实现，需确保 Hub daemon 将这些帧路由到该服务并回发到发起 peer；`blob_stage_request` 由 `HubBlobStagingCoordinator` 处理并回 `offer/ack`（手机端已实现 get/put 端侧加密暂存，失败/禁用/非 relay 自动回退分块）。`HubRoomTaskProjector` 在任务产物/附件投影中若引用附件，应写入与上传消息一致的 `file` 字段（`name/contentType/size/url`）。
 4. **握手 purpose / relay 鉴权**：Hub 入站当前固定 `purpose: 'lan'`；relay 仍依赖 `Authorization: Bearer ...` 或 `x-terminal-id + x-terminal-token` 且 Hub daemon 已 attach 同一 `hubId`。
 5. **pairing 自动化**：手机端展示本机 `deviceId` / Ed25519 公钥 / `keyId` 供 Hub 侧配对；自动写 pin 不在本次范围。
-6. **Host 迁移 epoch（待手机端配合）**：Hub 迁移后 `hub_hello` / `hub_ready` 会附带可选 `epoch` 字段（`int >= 1`）；手机端需持久化 `lastSeenEpoch`，收到更高 epoch 进入"确认新公钥/更新端点"流程，收到更低 epoch 或同 epoch 不同 `hubKey` 一律拒绝（`untrusted_peer`）。Hub 切换新身份密钥后旧 pin 握手会失败并提示"主终端可能已更换，请重新配对/确认新公钥"，不得静默信任。当前 `hub_hello/hub_ready` 的 `epoch` 暂未纳入签名 transcript，保持与既有握手兼容。
+6. **Host 迁移 epoch（手机端已配合实现）**：Hub 迁移后 `hub_hello` / `hub_ready` 附带可选 `epoch` 字段（`int >= 1`）；手机端已持久化 `lastSeenEpoch`（Asset Store 优先 + preferences 回退，与 `hubId` 绑定），收到更低 epoch 以 `untrusted_peer` 拒绝并提示回退攻击；首次记录；更高 epoch 更新本地记录并提示主终端已迁移/epoch 更新（非阻断）；同一次握手 hello/ready epoch 不一致拒绝。Hub 切换新身份密钥后旧 pin 握手以 `untrusted_peer` 失败并进入 `pin_mismatch`，不再自动重连/静默信任；UI 提示「主终端可能已更换，需要重新配对或确认新公钥」，用户可确认候选新公钥（完整公钥或指纹前 8 位确认码）或重新配对，确认前保留旧配置备份、可取消/恢复旧公钥。`epoch` 仍不纳入签名 transcript，保持与 Hub 侧既有握手兼容；Hub 侧无需改字段即可兼容（未上报 epoch 时手机端按缺省处理）。
 
 ## 5. 验证结果
 
-- `devecocli check arkts`（本次改动及新增 `.ets`，含测试共 11 个文件）：**No errors found in 11 file(s)**（warnings 为 `cryptoFramework`/文件 API「may throw exceptions」提示及既有网络权限提示）。
+- `devecocli check arkts`（本次改动及新增 `.ets`，含测试共 10 个文件）：**No errors found in 10 file(s)**（warnings 为 `cryptoFramework`/文件 API「may throw exceptions」提示及既有网络权限提示）。
 - `devecocli build --product default --modules entry@default --build-mode debug`：**BUILD SUCCESSFUL**（exitCode=0，HAP 已重新打包并签名）。
   - 构建告警：`createSign`/文件 API 等系统能力提示；未做明文降级。
+- 当前环境 `devecocli device list` 无连接设备/模拟器，Hypium 用例未在设备执行；需在 DevEco 或真机/模拟器运行验证 Asset epoch 读写、握手 epoch/重 pin 与 UI 流程。
 - 纯逻辑测试：
   - 既有 `entry/src/test/HubProtocol.test.ets`、`entry/src/test/HubAttachmentAndCards.test.ets`；
   - 新增 `entry/src/test/HubStagingAndCache.test.ets`（`HUBBLOB1` 魔数/帧头/`cipherSizeFor`/AAD、帧编码与多帧容器解析、坏魔数/截断/空容器错误、暂存 URL 解析、错误→状态映射、`blob_stage_ack` 附件字段、缓存 LRU/条目上限/触摸纯函数、交互卡投影/选项归一化/状态与过期判定）；
   - 新增 `entry/src/test/HubClientCacheAndResponse.test.ets`（缓存消息白名单剥离/URL 去参、主题与消息数量及字节上限裁剪、序列化/反序列化往返、schema/hubId 不匹配/损坏 JSON/坏 topicMessages 恢复、TTL 判定、`interaction_resolved` 投影状态/答案/answeredBy 与 `hub_error` 文案映射），已与既有用例一并挂入 `entry/src/test/List.test.ets`；均通过 `devecocli check arkts`。
+  - 新增 `entry/src/test/HubEpochVersion.test.ets`（epoch 缺省/非法/首次/相同/增大/低于本地已见拒绝及 hello/ready 不一致、协议版本缺失/非正整数/合法解析），已挂入 `entry/src/test/List.test.ets`。
   - 当前环境无连接设备/模拟器（`devecocli device list` 返回 `No active devices`），devecocli 也无单测执行子命令，因此 Hypium 用例未在本机执行；需在 DevEco 或真机/模拟器运行（实际 AES-GCM 加解密、fileIo 缓存读写需在设备/模拟器上验证）。
 - 端到端：未连接真实 Hub/worker，附件暂存上传/下载、交互回答与确认卡状态更新依赖第 4 节 Hub 侧分派/广播契约；离线缓存文件 IO 与重连刷新需在真机/模拟器上做端到端验证。
 
@@ -130,3 +139,6 @@
 - 历史补拉/分页为尽力而为：依赖 Hub 回显 `topicId` 与 `afterSeq/before` 语义，且以当前活跃主题为粒度记录 `latestSeq`；切换主题会重置补拉游标。
 - 确认卡/交互卡提交后等待 Hub `message_update` 的状态更新，无本地超时回滚；断线时需重新连接/重新拉取历史获取最终状态。
 - 构建时出现 `createSign` 等系统能力告警，需在目标机型验证 Ed25519 实际可用性。
+- 重 pin 的「确认码/配对码」当前为本地确认码（候选新公钥指纹前 8 位），用于防止误确认；Hub 侧尚无一次性配对码签发/校验协议，真正自动配对仍依赖用户在 Hub 侧信任新设备，后续如 Hub 增加 pairing code 需对接。重 pin 流程依赖 Hub hello 上报候选 `hubKey`（已实现）；`hub_ready` 仅在 hubId 不一致时补充候选 hubId，不携带 hubKey。
+- `lastSeenEpoch` 防篡改优先依赖 Asset Store；Asset 不可用回退 preferences 时（`HubKeyStore.availability()=preferences-fallback`）本地偏好仍可能被直接改写，需在目标机型验证 Asset 可用性。不同 Hub ID 之间 epoch 独立；删除/更换 Hub ID 会重置本地 epoch 记录。
+- epoch 迁移提示为非阻断通知；若 Hub 迁移后数据库/消息序号重置，消息补拉与离线缓存仍按现有 `hubId`/seq 语义处理，需要结合迁移包实际内容在真机验证。

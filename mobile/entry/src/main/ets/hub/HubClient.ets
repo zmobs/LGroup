@@ -11,6 +11,7 @@ import {
 import {
   appendHubIdQuery,
   buildLanUrl,
+  HUB_ERROR_UNTRUSTED_PEER,
   HUB_FRAME_HUB_ERROR,
   HUB_FRAME_RELAY_ATTACH,
   HUB_FRAME_RELAY_ENVELOPE,
@@ -31,7 +32,7 @@ import {
 } from './HubCrypto';
 import { HubLinkSession } from './HubLinkSession';
 import { HubBlobClient } from './HubBlobClient';
-import { HubKeyStore, HubIdentityRecord } from './HubKeyStore';
+import { HubEpochBinding, HubKeyStore, HubIdentityRecord } from './HubKeyStore';
 import { HubWs } from './HubWs';
 
 const HUB_LINK_PURPOSE: string = 'lan';
@@ -122,6 +123,19 @@ export class HubClient {
     reqId: string
   ) => void = () => {};
   onHubError: (code: string, message: string, fatal: boolean, reqId: string) => void = () => {};
+  onEpoch: (
+    remoteEpoch: number,
+    lastSeenEpoch: number,
+    previousLastSeenEpoch: number,
+    kind: string
+  ) => void = () => {};
+  onPinMismatch: (
+    candidateHubId: string,
+    candidateHubKey: string,
+    candidateKeyId: string,
+    oldHubPublicKey: string,
+    message: string
+  ) => void = () => {};
 
   private policy: DbConnectionPolicy = new DbConnectionPolicy();
   private stateValue: string = 'idle';
@@ -134,7 +148,20 @@ export class HubClient {
   private delayResolver: (() => void) | null = null;
   private lastError: string = '';
   private keyStore: HubKeyStore | null = null;
+  private storeRef: DbStore | null = null;
   private pendingCalls: Map<string, HubPendingCall> = new Map<string, HubPendingCall>();
+  private lastSeenEpochValue: number = 0;
+  private remoteEpochValue: number = 0;
+  private epochHubIdValue: string = '';
+  private pinBlocked: boolean = false;
+  private pinCandidateHubId: string = '';
+  private pinCandidateHubKey: string = '';
+  private pinCandidateKeyId: string = '';
+  private pinMismatchMessage: string = '';
+  private pinOldHubPublicKey: string = '';
+  private pinBackupHubId: string = '';
+  private pinBackupHubPublicKey: string = '';
+  private pinBackupHubKeyId: string = '';
 
   constructor() {
     this.blob = new HubBlobClient(
@@ -182,7 +209,49 @@ export class HubClient {
     cfg.accessToken = accessToken;
     cfg.terminalId = terminalId;
     cfg.terminalToken = terminalToken;
+    this.storeRef = store;
     await this.loadOrCreateIdentity(store);
+    await this.loadEpochState();
+    this.pinBackupHubId = await store.getString('hubPinBackupHubId');
+    this.pinBackupHubPublicKey = await store.getString('hubPinBackupHubPublicKey');
+    this.pinBackupHubKeyId = await store.getString('hubPinBackupHubKeyId');
+  }
+
+  private async loadEpochState(): Promise<void> {
+    const cfg = this.config;
+    const hubId = cfg.hubId.trim();
+    this.lastSeenEpochValue = 0;
+    this.epochHubIdValue = hubId;
+    cfg.lastSeenEpoch = 0;
+    const keyStore = this.keyStore;
+    if (keyStore === null || hubId.length === 0) {
+      return;
+    }
+    const binding = await keyStore.loadEpochBinding();
+    if (binding !== null && binding.isValid() && binding.hubId === hubId) {
+      this.lastSeenEpochValue = binding.lastSeenEpoch;
+      cfg.lastSeenEpoch = binding.lastSeenEpoch;
+    }
+  }
+
+  private async persistEpochState(remoteEpoch: number): Promise<void> {
+    const cfg = this.config;
+    const hubId = cfg.hubId.trim();
+    const keyStore = this.keyStore;
+    if (hubId.length === 0 || remoteEpoch <= 0) {
+      return;
+    }
+    this.lastSeenEpochValue = remoteEpoch;
+    this.epochHubIdValue = hubId;
+    cfg.lastSeenEpoch = remoteEpoch;
+    if (keyStore === null) {
+      return;
+    }
+    const binding = new HubEpochBinding();
+    binding.hubId = hubId;
+    binding.lastSeenEpoch = remoteEpoch;
+    binding.updatedAt = Date.now();
+    await keyStore.saveEpochBinding(binding);
   }
 
   private async loadOrCreateIdentity(store: DbStore): Promise<void> {
@@ -217,6 +286,12 @@ export class HubClient {
 
   async saveSettings(store: DbStore): Promise<void> {
     const cfg = this.config;
+    const hubId = cfg.hubId.trim();
+    if (hubId !== this.epochHubIdValue) {
+      cfg.lastSeenEpoch = 0;
+      this.lastSeenEpochValue = 0;
+      this.epochHubIdValue = hubId;
+    }
     await store.putString('hubMode', cfg.mode);
     await store.putString('hubId', cfg.hubId.trim());
     await store.putString('hubPublicKey', cfg.hubPublicKey.trim());
@@ -233,6 +308,13 @@ export class HubClient {
       this.keyStore = keyStore;
     }
     await this.saveIdentity(keyStore);
+    if (hubId.length > 0 && cfg.lastSeenEpoch > 0) {
+      const binding = new HubEpochBinding();
+      binding.hubId = hubId;
+      binding.lastSeenEpoch = cfg.lastSeenEpoch;
+      binding.updatedAt = Date.now();
+      await keyStore.saveEpochBinding(binding);
+    }
   }
 
   validateConfig(): string {
@@ -269,6 +351,46 @@ export class HubClient {
     return this.stateValue === 'ready' && this.session !== null;
   }
 
+  get remoteEpoch(): number {
+    return this.remoteEpochValue;
+  }
+
+  get lastSeenEpoch(): number {
+    return this.lastSeenEpochValue;
+  }
+
+  get pinMismatchPending(): boolean {
+    return this.pinBlocked;
+  }
+
+  get pinProbeHubId(): string {
+    return this.pinCandidateHubId;
+  }
+
+  get pinProbeHubKey(): string {
+    return this.pinCandidateHubKey;
+  }
+
+  get pinProbeKeyId(): string {
+    return this.pinCandidateKeyId;
+  }
+
+  get pinMismatchText(): string {
+    return this.pinMismatchMessage;
+  }
+
+  get pinBackupId(): string {
+    return this.pinBackupHubId;
+  }
+
+  get pinBackupKey(): string {
+    return this.pinBackupHubPublicKey;
+  }
+
+  get pinBackupKeyId(): string {
+    return this.pinBackupHubKeyId;
+  }
+
   start(): void {
     if (!this.stopped) {
       return;
@@ -276,6 +398,11 @@ export class HubClient {
     this.stopped = false;
     this.reconnectAttempt = 0;
     this.lastError = '';
+    this.pinBlocked = false;
+    this.pinCandidateHubId = '';
+    this.pinCandidateHubKey = '';
+    this.pinCandidateKeyId = '';
+    this.pinMismatchMessage = '';
     this.runLoop().catch((err: Error) => {
       this.onError(err.message);
     });
@@ -306,6 +433,151 @@ export class HubClient {
     }
     this.stateValue = 'idle';
     this.transportValue = '';
+  }
+
+  /** 手动确认新主终端公钥：校验与本次候选公钥一致、备份旧配置、更新 pin 并持久化（不自动 start）。 */
+  async confirmPinChange(
+    newHubPublicKey: string,
+    newHubId: string = '',
+    newHubKeyId: string = ''
+  ): Promise<string> {
+    const store = this.storeRef;
+    if (store === null) {
+      return '设置存储尚未初始化';
+    }
+    const cfg = this.config;
+    const key = newHubPublicKey.trim();
+    try {
+      const keyBytes = base64Decode(key);
+      if (keyBytes.length !== 32) {
+        return '新主终端公钥必须是 32 字节 Ed25519 公钥（base64）';
+      }
+    } catch (err) {
+      return '新主终端公钥不是合法 base64';
+    }
+    const candidate = this.pinCandidateHubKey.trim();
+    if (candidate.length > 0 && key !== candidate) {
+      return '输入公钥与本次握手观察到的新主终端公钥不一致，已拒绝更新';
+    }
+    let nextHubId = newHubId.trim();
+    if (nextHubId.length === 0) {
+      nextHubId = this.pinCandidateHubId.trim().length > 0
+        ? this.pinCandidateHubId.trim()
+        : cfg.hubId.trim();
+    }
+    if (!isValidHubId(nextHubId)) {
+      return 'Hub ID 格式非法';
+    }
+    this.pinBackupHubId = cfg.hubId.trim();
+    this.pinBackupHubPublicKey = cfg.hubPublicKey.trim();
+    this.pinBackupHubKeyId = cfg.hubKeyId.trim();
+    await store.putString('hubPinBackupHubId', this.pinBackupHubId);
+    await store.putString('hubPinBackupHubPublicKey', this.pinBackupHubPublicKey);
+    await store.putString('hubPinBackupHubKeyId', this.pinBackupHubKeyId);
+    cfg.hubId = nextHubId;
+    cfg.hubPublicKey = key;
+    cfg.hubKeyId = newHubKeyId.trim().length > 0
+      ? newHubKeyId.trim()
+      : this.pinCandidateKeyId.trim();
+    await this.saveSettings(store);
+    this.clearPinMismatchState();
+    this.stop();
+    return '';
+  }
+
+  /** 重新配对：清空当前 pin 公钥并保留/切换到候选 Hub ID，等待用户填写新公钥后保存。 */
+  async beginRepairPin(): Promise<void> {
+    const store = this.storeRef;
+    const cfg = this.config;
+    const candidateHubId = this.pinCandidateHubId.trim();
+    if (isValidHubId(candidateHubId)) {
+      cfg.hubId = candidateHubId;
+    }
+    cfg.hubPublicKey = '';
+    cfg.hubKeyId = '';
+    this.clearPinMismatchState();
+    this.stop();
+    if (store !== null) {
+      await this.saveSettings(store);
+    }
+  }
+
+  cancelPinMismatch(): void {
+    this.clearPinMismatchState();
+  }
+
+  async restorePinBackup(): Promise<string> {
+    const store = this.storeRef;
+    if (store === null) {
+      return '设置存储尚未初始化';
+    }
+    const backupKey = this.pinBackupHubPublicKey.trim();
+    if (backupKey.length === 0) {
+      return '没有旧主终端公钥备份';
+    }
+    try {
+      const keyBytes = base64Decode(backupKey);
+      if (keyBytes.length !== 32) {
+        return '旧主终端公钥备份已损坏';
+      }
+    } catch (err) {
+      return '旧主终端公钥备份已损坏';
+    }
+    const cfg = this.config;
+    if (isValidHubId(this.pinBackupHubId.trim())) {
+      cfg.hubId = this.pinBackupHubId.trim();
+    }
+    cfg.hubPublicKey = backupKey;
+    cfg.hubKeyId = this.pinBackupHubKeyId.trim();
+    await this.saveSettings(store);
+    await store.remove('hubPinBackupHubId');
+    await store.remove('hubPinBackupHubPublicKey');
+    await store.remove('hubPinBackupHubKeyId');
+    this.pinBackupHubId = '';
+    this.pinBackupHubPublicKey = '';
+    this.pinBackupHubKeyId = '';
+    this.clearPinMismatchState();
+    this.stop();
+    return '';
+  }
+
+  private clearPinMismatchState(): void {
+    this.pinBlocked = false;
+    this.pinCandidateHubId = '';
+    this.pinCandidateHubKey = '';
+    this.pinCandidateKeyId = '';
+    this.pinMismatchMessage = '';
+    this.pinOldHubPublicKey = '';
+  }
+
+  private isPinCandidateMismatch(session: HubLinkSession): boolean {
+    const candidateKey = session.candidateHubKey.trim();
+    const candidateHubId = session.candidateHubId.trim();
+    const cfg = this.config;
+    if (candidateKey.length === 0) {
+      return false;
+    }
+    if (candidateKey !== cfg.hubPublicKey.trim()) {
+      return true;
+    }
+    return candidateHubId.length > 0 && candidateHubId !== cfg.hubId.trim();
+  }
+
+  private markPinMismatch(session: HubLinkSession, message: string): void {
+    const cfg = this.config;
+    this.pinBlocked = true;
+    this.pinCandidateHubId = session.candidateHubId;
+    this.pinCandidateHubKey = session.candidateHubKey;
+    this.pinCandidateKeyId = session.candidateKeyId;
+    this.pinMismatchMessage = message;
+    this.pinOldHubPublicKey = cfg.hubPublicKey.trim();
+    this.onPinMismatch(
+      this.pinCandidateHubId,
+      this.pinCandidateHubKey,
+      this.pinCandidateKeyId,
+      this.pinOldHubPublicKey,
+      message
+    );
   }
 
   sendMessage(text: string, id: string, room: string, topicId: string): boolean {
@@ -569,6 +841,17 @@ export class HubClient {
         break;
       }
       if (linked === null) {
+        if (this.pinBlocked) {
+          this.stateValue = 'pin_mismatch';
+          this.emitStatus(
+            'pin_mismatch',
+            '',
+            this.pinMismatchMessage.length > 0
+              ? this.pinMismatchMessage
+              : '主终端可能已更换，需要重新配对或确认新公钥'
+          );
+          break;
+        }
         this.stateValue = 'closed';
         this.reconnectAttempt += 1;
         this.emitStatus('closed', '', this.lastError.length > 0 ? this.lastError : '连接失败');
@@ -578,6 +861,7 @@ export class HubClient {
       this.reconnectAttempt = 0;
       this.stateValue = 'ready';
       this.emitStatus('ready', this.transportValue, '');
+      await this.applyRemoteEpoch(linked);
       await linked.waitDone();
       if (this.stopped) {
         break;
@@ -592,7 +876,25 @@ export class HubClient {
       this.reconnectAttempt += 1;
       await this.sleep(this.policy.delayForAttempt(this.reconnectAttempt - 1));
     }
-    this.stateValue = 'idle';
+    if (!this.pinBlocked) {
+      this.stateValue = 'idle';
+    }
+  }
+
+  private async applyRemoteEpoch(session: HubLinkSession): Promise<void> {
+    const remote = session.remoteEpoch;
+    this.remoteEpochValue = remote;
+    const previous = this.lastSeenEpochValue;
+    if (remote <= 0) {
+      this.onEpoch(0, previous, previous, session.epochKind);
+      return;
+    }
+    if (remote > previous) {
+      await this.persistEpochState(remote);
+      this.onEpoch(remote, remote, previous, session.epochKind);
+      return;
+    }
+    this.onEpoch(remote, previous, previous, session.epochKind);
   }
 
   private sleep(ms: number): Promise<void> {
@@ -615,7 +917,7 @@ export class HubClient {
     if (lan !== null) {
       return lan;
     }
-    if (this.stopped) {
+    if (this.stopped || this.pinBlocked) {
       return null;
     }
     const relay = await this.tryRelay();
@@ -658,6 +960,12 @@ export class HubClient {
       const err = session.lastError;
       if (err !== null) {
         this.lastError = 'LAN 握手失败：' + err.code + ' ' + err.message;
+        if (err.code === HUB_ERROR_UNTRUSTED_PEER && this.isPinCandidateMismatch(session)) {
+          this.markPinMismatch(
+            session,
+            '主终端可能已更换，需要重新配对或确认新公钥：' + err.message
+          );
+        }
       } else {
         this.lastError = 'LAN 握手超时：' + url;
       }
@@ -708,6 +1016,12 @@ export class HubClient {
       const err = session.lastError;
       if (err !== null) {
         this.lastError = 'Relay 握手失败：' + err.code + ' ' + err.message;
+        if (err.code === HUB_ERROR_UNTRUSTED_PEER && this.isPinCandidateMismatch(session)) {
+          this.markPinMismatch(
+            session,
+            '主终端可能已更换，需要重新配对或确认新公钥：' + err.message
+          );
+        }
       } else {
         this.lastError = 'Relay 握手超时（Hub 可能未连中继）：' + url;
       }
@@ -764,7 +1078,8 @@ export class HubClient {
         }
         const envelope = relayState.wrap(frame);
         ws.send(JSON.stringify(envelope));
-      }
+      },
+      this.config.lastSeenEpoch
     );
     session.onFrame = (frame: HubFrame) => {
       this.handleBusinessFrame(frame);

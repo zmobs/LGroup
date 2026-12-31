@@ -53,6 +53,23 @@ export function bytesToHex(bytes: Uint8Array): string {
   return out;
 }
 
+/** Hub Ed25519 公钥指纹（SHA-256 前 16 字节 hex，小写）。非法 base64 返回空串。 */
+export function hubKeyFingerprint(publicKeyBase64: string): string {
+  const trimmed = publicKeyBase64.trim();
+  if (trimmed.length === 0) {
+    return '';
+  }
+  try {
+    const raw = base64Decode(trimmed);
+    if (raw.length !== 32) {
+      return '';
+    }
+    return bytesToHex(sha256(raw)).substring(0, 32);
+  } catch (err) {
+    return '';
+  }
+}
+
 export function concatBytes(a: Uint8Array, b: Uint8Array): Uint8Array {
   const out = new Uint8Array(a.length + b.length);
   out.set(a, 0);

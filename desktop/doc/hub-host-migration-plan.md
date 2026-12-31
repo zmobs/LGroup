@@ -19,7 +19,7 @@
 - 客户端 pin：手机 `mobile/entry/src/main/ets/hub/HubClient.ets`（preferences：`hubId/hubPublicKey/hubKeyId/hubLanHost/hubRelayUrl`）；
   worker `lg-agent-worker/agent/lib/src/cli.dart`（`dobuilder-agent hub pair` → `<实例>/hub/pin.json`，`HubLinkPin`）；
   桌面 UI 走本机回环控制端点（`HubProcessLauncher`），依赖本机 Hub，不是跨机 pin 客户端。
-- 云端：`lg-server/src/hub_relay.ts`（`RelayHub` DO 按 `hubId` 路由，`hubSocket` 与 `peerSockets`）；`hub_backup.ts`（`hub_backup_items` 按 `hub_id` 归属 `owner_actor`）；`hub_blobs.ts`（`hub_blob_tickets` 按 `hub_id` + `owner_actor`）；`hub_pairing.ts`（`hub_pairing_hubs` 按 `hub_id` 绑定 `owner_actor`）。
+- 云端：`lg-server/src/hub_relay.ts`（`RelayHub` DO 按 `hubId` 路由，`hubSocket` 与 `peerSockets`）；`hub_backup.ts`（`hub_backup_items` 按 `hub_id` 归属 `owner_actor`，pull 按游标分页并可按 entity/category 过滤，迁移 0058 将 db/附件配额分类）；`hub_blobs.ts`（`hub_blob_tickets` 按 `hub_id` + `owner_actor`）；`hub_pairing.ts`（`hub_pairing_hubs` 按 `hub_id` 绑定 `owner_actor`）。
 - 备份/恢复：`HubBackupService.verify/restore`（`monotonic_rev`，可写入指定 `targetPath`）可作迁移时的逻辑行校验参考，但不是整库快照工具。
 
 ## 3. 设计草案

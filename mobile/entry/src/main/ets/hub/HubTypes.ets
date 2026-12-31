@@ -64,6 +64,7 @@ export interface HubFrame {
   profile?: Record<string, Object>;
   role?: string;
   sig?: string;
+  epoch?: number;
   sessionId?: string;
   resume?: boolean;
   seq?: number;
@@ -167,6 +168,7 @@ export class HubConfig {
   accessToken: string = '';
   terminalId: string = '';
   terminalToken: string = '';
+  lastSeenEpoch: number = 0;
 
   isHubMode(): boolean {
     return this.mode === 'hub';
