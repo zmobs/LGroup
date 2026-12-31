@@ -1,4 +1,4 @@
-import 'dart:convert';
+﻿import 'dart:convert';
 
 import 'package:lgroup_app_core/app_core.dart';
 import 'package:test/test.dart';
@@ -124,6 +124,29 @@ void main() {
       expect(question?.phase, 'waiting_input');
       expect(question?.interaction?.kind, 'question');
       expect(question?.interaction?.options.length, 2);
+    });
+
+    test('产物事件：解析 artifact 字段', () {
+      final spec = _spec('workbuddy.run');
+      final event = AppRunEventAdapter.parse(
+        spec,
+        jsonEncode(<String, dynamic>{
+          'type': 'artifact',
+          'artifact': <String, dynamic>{
+            'id': 'art_1',
+            'name': 'report.pdf',
+            'path': '/tmp/out/report.pdf',
+            'size': 123,
+            'contentType': 'application/pdf',
+          },
+        }),
+        3,
+      );
+      expect(event?.kind, 'artifact');
+      expect(event?.artifact?.name, 'report.pdf');
+      expect(event?.artifact?.path, '/tmp/out/report.pdf');
+      expect(event?.artifact?.size, 123);
+      expect(event?.artifact?.contentType, 'application/pdf');
     });
   });
 }

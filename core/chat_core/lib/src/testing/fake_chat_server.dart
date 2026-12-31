@@ -354,6 +354,8 @@ class FakeChatServer {
     int seq = 0,
     Map<String, dynamic>? event,
     List<Map<String, dynamic>> events = const <Map<String, dynamic>>[],
+    Map<String, dynamic>? artifact,
+    List<Map<String, dynamic>> artifacts = const <Map<String, dynamic>>[],
   }) {
     _send({
       'type': 'bot_task_progress',
@@ -369,6 +371,8 @@ class FakeChatServer {
       ...(seq == 0 ? <String, dynamic>{} : <String, dynamic>{'seq': seq}),
       if (event != null) 'event': event,
       if (events.isNotEmpty) 'events': events,
+      if (artifact != null) 'artifact': artifact,
+      if (artifacts.isNotEmpty) 'artifacts': artifacts,
       'at': DateTime.now().millisecondsSinceEpoch,
     });
   }

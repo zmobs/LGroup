@@ -3788,6 +3788,7 @@ class _ChatPageState extends State<ChatPage> {
                     showHeader: showHeader,
                     maxBubbleWidth: maxBubbleWidth,
                     onCancel: (taskId) => service.cancelBotTask(taskId),
+                    onDownload: (file) => unawaited(_download(file)),
                   ),
                   ChatTextBody() ||
                   ChatBotTextBody() ||
@@ -5067,6 +5068,7 @@ class _ProgressCard extends StatelessWidget {
     required this.showHeader,
     required this.maxBubbleWidth,
     this.onCancel,
+    this.onDownload,
   });
 
   final ChatMessage message;
@@ -5074,6 +5076,7 @@ class _ProgressCard extends StatelessWidget {
   final bool showHeader;
   final double maxBubbleWidth;
   final void Function(String taskId)? onCancel;
+  final void Function(ChatFile file)? onDownload;
 
   Future<void> _openAuthUrl(BuildContext context, String url) async {
     try {
@@ -5246,6 +5249,38 @@ class _ProgressCard extends StatelessWidget {
                             ),
                         ],
                       ),
+                    ),
+                  ],
+                  if (progress.artifacts.isNotEmpty) ...[
+                    const SizedBox(height: AppSpacing.xs),
+                    Wrap(
+                      key: const ValueKey<String>('progress-artifacts'),
+                      spacing: AppSpacing.xs,
+                      runSpacing: AppSpacing.xxs,
+                      children: <Widget>[
+                        for (final file in progress.artifacts)
+                          ActionChip(
+                            avatar: const Icon(
+                              Icons.insert_drive_file_outlined,
+                              size: 14,
+                            ),
+                            label: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 200),
+                              child: Text(
+                                file.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: AppTextSizes.caption,
+                                ),
+                              ),
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            onPressed: onDownload == null
+                                ? null
+                                : () => onDownload!(file),
+                          ),
+                      ],
                     ),
                   ],
                   if (running && progress.authUrl.isNotEmpty) ...[

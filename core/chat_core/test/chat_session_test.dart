@@ -1739,6 +1739,59 @@ void main() {
     expect(body.events.first.tool, 'Read');
     expect(body.events.last.text, '正在读取需求');
   });
+
+  test('产物事件累积到进度卡并可去重', () async {
+    final server = await FakeChatServer.start();
+    addTearDown(server.close);
+    final credentials = ChatCredentials(
+      serverUrl: server.url,
+      terminalId: 't1',
+      token: 'tok',
+      displayName: '阿豆',
+    );
+    final session = ChatSession(
+      auth: _MemoryAuth(credentials),
+      credentials: credentials,
+      role: 'chat',
+    );
+    addTearDown(session.dispose);
+    await session.connect();
+    await _until(() => session.isConnected);
+
+    final artifact = <String, dynamic>{
+      'id': 'art_1',
+      'name': 'report.pdf',
+      'size': 123,
+      'contentType': 'application/pdf',
+      'url': '/files/u/r/art_1',
+    };
+    server.pushBotTaskProgress(
+      taskId: 'tsk_art_1',
+      botId: 'bot1',
+      status: 'progress',
+      phase: 'working',
+      seq: 1,
+      artifact: artifact,
+    );
+    server.pushBotTaskProgress(
+      taskId: 'tsk_art_1',
+      botId: 'bot1',
+      status: 'progress',
+      phase: 'working',
+      seq: 2,
+      artifact: artifact,
+    );
+    await _until(() {
+      final items = session.messages.where((m) => m.id == 'prog_tsk_art_1');
+      return items.isNotEmpty &&
+          (items.first.body as ChatProgressBody).artifacts.length == 1;
+    });
+    final body =
+        session.messages.firstWhere((m) => m.id == 'prog_tsk_art_1').body
+            as ChatProgressBody;
+    expect(body.artifacts.single.name, 'report.pdf');
+    expect(body.artifacts.single.url, '/files/u/r/art_1');
+  });
 }
 
 class _MemoryAuth implements ChatAuthProvider {

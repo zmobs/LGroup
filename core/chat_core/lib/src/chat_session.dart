@@ -258,6 +258,9 @@ class ChatSession {
   final Map<String, List<ChatRunEvent>> _taskEvents =
       <String, List<ChatRunEvent>>{};
 
+  /// taskId → 产物清单（按首次出现顺序去重）。
+  final Map<String, List<ChatFile>> _taskArtifacts = <String, List<ChatFile>>{};
+
   /// 任务列表查询等待者（按 botId 合并同一时刻的重复查询）。
   final Map<String, Completer<void>> _taskListWaiters =
       <String, Completer<void>>{};
@@ -1650,8 +1653,11 @@ class ChatSession {
     _topicHistoryHasMore = map['hasMore'] == true;
     // 重进会话恢复：服务端把当前轮次与最近事件随 topic_messages 下发。
     final run = ChatTopicRun.tryParse(map['run']);
-    if (run != null && run.taskId.isNotEmpty && run.events.isNotEmpty) {
+    if (run != null &&
+        run.taskId.isNotEmpty &&
+        (run.events.isNotEmpty || run.artifacts.isNotEmpty)) {
       _mergeTaskEvents(run.taskId, events: run.events, replace: true);
+      _mergeTaskArtifacts(run.taskId, artifacts: run.artifacts, replace: true);
       final id = 'prog_${run.taskId}';
       if (!_topicMessages.any((item) => item.id == id)) {
         final status = switch (run.state) {
@@ -1669,6 +1675,7 @@ class ChatSession {
             phase: run.phase,
             at: run.updatedAt,
             events: run.events,
+            artifacts: run.artifacts,
           ),
         );
         _topicMessages.add(
@@ -1929,11 +1936,51 @@ class ChatSession {
     _taskEvents[taskId] = list;
   }
 
+  void _mergeTaskArtifacts(
+    String taskId, {
+    ChatFile? artifact,
+    List<ChatFile> artifacts = const <ChatFile>[],
+    bool replace = false,
+  }) {
+    if (taskId.isEmpty) {
+      return;
+    }
+    final list = replace
+        ? <ChatFile>[]
+        : <ChatFile>[...?_taskArtifacts[taskId]];
+    void add(ChatFile file) {
+      final exists = list.any(
+        (item) =>
+            (file.id.isNotEmpty && item.id == file.id) ||
+            (item.url == file.url && item.name == file.name),
+      );
+      if (!exists) {
+        list.add(file);
+      }
+    }
+
+    for (final item in artifacts) {
+      add(item);
+    }
+    if (artifact != null) {
+      add(artifact);
+    }
+    if (list.length > 50) {
+      list.removeRange(0, list.length - 50);
+    }
+    _taskArtifacts[taskId] = list;
+  }
+
   void _rememberTaskProgress(RemoteBotTaskProgress progress) {
     _mergeTaskEvents(
       progress.taskId,
       event: progress.event,
       events: progress.events,
+    );
+    _mergeTaskArtifacts(
+      progress.taskId,
+      artifact: progress.artifact,
+      artifacts: progress.artifacts,
     );
     final body = _progressBodyOf(progress);
     final existing = _taskProgress[progress.taskId];
@@ -3077,6 +3124,9 @@ class ChatSession {
       authStatus: progress.authStatus,
       events: List<ChatRunEvent>.unmodifiable(
         _taskEvents[progress.taskId] ?? const <ChatRunEvent>[],
+      ),
+      artifacts: List<ChatFile>.unmodifiable(
+        _taskArtifacts[progress.taskId] ?? const <ChatFile>[],
       ),
     );
   }

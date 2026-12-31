@@ -28,6 +28,7 @@ typedef AgentRunEventReporter = void Function(
   String tool,
   String summary,
   Map<String, dynamic>? interaction,
+  Map<String, dynamic>? artifact,
 );
 
 /// 执行端交互输入监听注册：宿主收到 `bot_task_input` 后调用已注册的监听。

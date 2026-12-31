@@ -144,5 +144,5 @@
 - [x] P2：附件输入闭环——协议/存储/执行端下载与适配器交接已落地（`attachment_downloader.dart`、`AppInvokeSpec.attachmentArgv`、`room.ts` 派发带 `attachments`、桌面输入区暂存 chips 与 `defer` 上传）；待真机 OpenCode/Qoder 带附件端到端验证
 - [x] P3：运行事件与进度时间线——`AppRunEvent` + 适配器、worker `bot_task_status(event)` 上报、服务端 `bot_task_events` 落库/广播/恢复、客户端 `ChatProgressBody.events` 与桌面时间线已落地
 - [x] P4：提问与权限交互卡——`AppInteraction` 模型与事件解析、worker stdin 输入通道、服务端 `bot_task_interactions`/`bot_task_input` 幂等转发/超时与取消收尾、客户端 `ChatInteractionBody` 交互卡与输入区锁定、最终回复“待回复”标记已落地；CLI 运行中交互协议需按真机事件回填适配器
-- [ ] P5
+- [x] P5：产物回传与收尾——`AppRunArtifact` + 产物事件解析、worker 上传产物到文件仓、服务端 `bot_task_artifacts` 落库/广播/恢复、`ChatProgressBody.artifacts` 与桌面进度卡下载入口已落地（兼容旧数据：缺失字段按空处理）
 - [ ] P6

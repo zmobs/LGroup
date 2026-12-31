@@ -1,7 +1,61 @@
-import 'dart:convert';
+﻿import 'dart:convert';
+
+import 'package:path/path.dart' as p;
 
 import 'app_interaction.dart';
 import 'app_invoke_spec.dart';
+
+/// 应用产物（§3.2）：执行端识别到的输出文件，随事件回传并支持下载。
+class AppRunArtifact {
+  const AppRunArtifact({
+    this.id = '',
+    required this.name,
+    this.path = '',
+    this.size = 0,
+    this.contentType = '',
+    this.url = '',
+  });
+
+  final String id;
+  final String name;
+
+  /// 执行端本机路径；仅执行端内部使用，不上报给服务端。
+  final String path;
+  final int size;
+  final String contentType;
+  final String url;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    if (id.trim().isNotEmpty) 'id': id.trim(),
+    'name': name.trim(),
+    if (size > 0) 'size': size,
+    if (contentType.trim().isNotEmpty) 'contentType': contentType.trim(),
+    if (url.trim().isNotEmpty) 'url': url.trim(),
+  };
+
+  static AppRunArtifact? tryParse(Object? value) {
+    if (value is! Map) {
+      return null;
+    }
+    String read(String key) =>
+        value[key] is String ? '${value[key]}'.trim() : '';
+    final name = read('name');
+    final path = read('path');
+    final url = read('url');
+    if (name.isEmpty && path.isEmpty && url.isEmpty) {
+      return null;
+    }
+    final sizeRaw = value['size'];
+    return AppRunArtifact(
+      id: read('id'),
+      name: name.isEmpty ? p.basename(path) : name,
+      path: path,
+      size: sizeRaw is num ? sizeRaw.toInt() : 0,
+      contentType: read('contentType'),
+      url: url,
+    );
+  }
+}
 
 /// 一条归一后的应用运行事件（§3.3）。
 ///
@@ -17,6 +71,7 @@ class AppRunEvent {
     this.tool = '',
     this.summary = '',
     this.interaction,
+    this.artifact,
   });
 
   final int seq;
@@ -37,6 +92,9 @@ class AppRunEvent {
   /// `kind = interaction` 时的交互请求（提问 / 权限）。
   final AppInteraction? interaction;
 
+  /// `kind = artifact` 时的产物文件。
+  final AppRunArtifact? artifact;
+
   AppRunEvent copyWith({int? seq}) => AppRunEvent(
     seq: seq ?? this.seq,
     kind: kind,
@@ -45,6 +103,7 @@ class AppRunEvent {
     tool: tool,
     summary: summary,
     interaction: interaction,
+    artifact: artifact,
   );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -55,6 +114,7 @@ class AppRunEvent {
     if (tool.trim().isNotEmpty) 'tool': tool.trim(),
     if (summary.trim().isNotEmpty) 'summary': summary.trim(),
     if (interaction != null) 'interaction': interaction!.toJson(),
+    if (artifact != null) 'artifact': artifact!.toJson(),
   };
 
   static AppRunEvent? tryParse(Object? value) {
@@ -74,6 +134,7 @@ class AppRunEvent {
       tool: value['tool'] is String ? '${value['tool']}'.trim() : '',
       summary: value['summary'] is String ? '${value['summary']}'.trim() : '',
       interaction: AppInteraction.tryParse(value['interaction']),
+      artifact: AppRunArtifact.tryParse(value['artifact']),
     );
   }
 }
@@ -109,6 +170,10 @@ class AppRunEventAdapter {
       final interaction = _fromInteraction(decoded, seq);
       if (interaction != null) {
         return interaction;
+      }
+      final artifact = _fromArtifact(decoded, seq);
+      if (artifact != null) {
+        return artifact;
       }
       final type = '${decoded['type'] ?? ''}';
       switch (type) {
@@ -162,6 +227,10 @@ class AppRunEventAdapter {
       final interaction = _fromInteraction(decoded, seq);
       if (interaction != null) {
         return interaction;
+      }
+      final artifact = _fromArtifact(decoded, seq);
+      if (artifact != null) {
+        return artifact;
       }
       switch ('${decoded['type'] ?? ''}') {
         case 'system':
@@ -238,6 +307,52 @@ class AppRunEventAdapter {
     } catch (_) {
       return null;
     }
+  }
+
+  static const Set<String> _artifactTypes = <String>{
+    'artifact',
+    'artifact_created',
+    'file_created',
+  };
+
+  /// 识别产物事件（保守匹配：只在明确的产物类型或 `artifact` 字段时触发）。
+  static AppRunEvent? _fromArtifact(Map decoded, int seq) {
+    final type = '${decoded['type'] ?? ''}'.trim();
+    final raw = decoded['artifact'];
+    if (!_artifactTypes.contains(type) && raw is! Map) {
+      return null;
+    }
+    final source = raw is Map
+        ? Map<String, dynamic>.from(raw)
+        : Map<String, dynamic>.from(decoded);
+    final pathRaw = source['path'] ?? source['file'] ?? '';
+    final path = '$pathRaw'.trim();
+    final nameRaw = source['name'];
+    final name = nameRaw is String && nameRaw.trim().isNotEmpty
+        ? nameRaw.trim()
+        : (path.isEmpty ? '' : p.basename(path));
+    final idRaw = source['id'];
+    final urlRaw = source['url'];
+    final sizeRaw = source['size'];
+    final contentTypeRaw = source['contentType'];
+    final artifact = AppRunArtifact(
+      id: idRaw is String ? idRaw.trim() : '',
+      name: name,
+      path: path,
+      size: sizeRaw is num ? sizeRaw.toInt() : 0,
+      contentType: contentTypeRaw is String ? contentTypeRaw.trim() : '',
+      url: urlRaw is String ? urlRaw.trim() : '',
+    );
+    if (artifact.name.isEmpty && artifact.url.isEmpty) {
+      return null;
+    }
+    return AppRunEvent(
+      seq: seq,
+      kind: 'artifact',
+      phase: 'working',
+      summary: _truncate(artifact.name, maxSummaryLength),
+      artifact: artifact,
+    );
   }
 
   static const Set<String> _interactionTypes = <String>{

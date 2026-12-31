@@ -2066,6 +2066,8 @@ class RemoteBotTaskProgress {
     this.authStatus = '',
     this.event,
     this.events = const <ChatRunEvent>[],
+    this.artifact,
+    this.artifacts = const <ChatFile>[],
   });
 
   final String taskId;
@@ -2100,6 +2102,12 @@ class RemoteBotTaskProgress {
 
   /// 服务端恢复/查询时附带的完整时间线（最近 50 条，按 seq 升序）。
   final List<ChatRunEvent> events;
+
+  /// 本帧携带的单条产物（增量）。
+  final ChatFile? artifact;
+
+  /// 服务端恢复/查询时附带的产物清单。
+  final List<ChatFile> artifacts;
 
   /// 终态：再等也不会有新的进度了。
   bool get isTerminal =>
@@ -2148,6 +2156,8 @@ class RemoteBotTaskProgress {
       authStatus: authStatus is String ? authStatus : '',
       event: ChatRunEvent.tryParse(map['event']),
       events: ChatRunEvent.parseList(map['events']),
+      artifact: ChatFile.tryParse(map['artifact']),
+      artifacts: parseChatFileList(map['artifacts']),
     );
   }
 }
@@ -2685,6 +2695,7 @@ sealed class ChatMessageBody {
       note: read('note'),
       phase: read('phase'),
       events: ChatRunEvent.parseList(map['events']),
+      artifacts: parseChatFileList(map['artifacts']),
       text: read('text').isEmpty ? fallbackText : read('text'),
     );
   }
@@ -2815,6 +2826,7 @@ final class ChatProgressBody extends ChatMessageBody {
     this.authUrl = '',
     this.authStatus = '',
     this.events = const <ChatRunEvent>[],
+    this.artifacts = const <ChatFile>[],
     super.text,
   });
 
@@ -2842,6 +2854,9 @@ final class ChatProgressBody extends ChatMessageBody {
 
   /// 运行事件时间线（按 seq 升序），桌面端进度卡按它展示过程。
   final List<ChatRunEvent> events;
+
+  /// 任务产物（已上传文件仓，可下载）。
+  final List<ChatFile> artifacts;
 
   bool get isTerminal =>
       status == 'success' ||
@@ -3158,6 +3173,7 @@ class ChatTopicRun {
     this.label = '',
     this.updatedAt = 0,
     this.events = const <ChatRunEvent>[],
+    this.artifacts = const <ChatFile>[],
   });
 
   final String taskId;
@@ -3171,6 +3187,9 @@ class ChatTopicRun {
 
   /// 当前轮次最近运行事件（重进会话恢复时间线）。
   final List<ChatRunEvent> events;
+
+  /// 当前轮次产物（重进会话恢复下载入口）。
+  final List<ChatFile> artifacts;
 
   bool get isActive =>
       state == 'queued' ||
@@ -3200,6 +3219,7 @@ class ChatTopicRun {
       label: label is String ? label : '',
       updatedAt: updatedAt is num ? updatedAt.toInt() : 0,
       events: ChatRunEvent.parseList(map['events']),
+      artifacts: parseChatFileList(map['artifacts']),
     );
   }
 }
