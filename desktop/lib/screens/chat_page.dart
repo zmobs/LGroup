@@ -2120,7 +2120,9 @@ class _ChatPageState extends State<ChatPage> {
       topicId: message.topicId,
     );
     if (taskId == null) {
-      context.showAppError('云端连接已断开');
+      context.showAppError(
+        service is HubChatController ? '主终端服务未运行' : '云端连接已断开',
+      );
       return;
     }
     context.showAppMessage('已提交回滚，结果稍后回到聊天室。');
@@ -2527,7 +2529,7 @@ class _ChatPageState extends State<ChatPage> {
           ),
           const SizedBox(width: AppSpacing.xs),
           Text(
-            _statusLabel(service.state),
+            _statusLabel(service),
             style: TextStyle(
               fontSize: AppTextSizes.caption,
               fontWeight: FontWeight.w600,
@@ -3261,7 +3263,7 @@ class _ChatPageState extends State<ChatPage> {
                     ),
                     const SizedBox(width: AppSpacing.xs),
                     Text(
-                      _statusLabel(service.state),
+                      _statusLabel(service),
                       style: TextStyle(
                         fontSize: AppTextSizes.caption,
                         fontWeight: FontWeight.w600,
@@ -3962,7 +3964,7 @@ class _ChatPageState extends State<ChatPage> {
     final canWrite = connected && !readOnly;
     final activeTopic = service.activeGroup;
     final composerHint = !connected
-        ? (service is HubChatController ? '未连接主终端' : '云端未连接')
+        ? (service is HubChatController ? '主终端服务未运行' : '云端未连接')
         : readOnly
         ? blockReason
         : (activeTopic?.isComplex == true
@@ -4178,8 +4180,16 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  String _statusLabel(ChatConnectionState state) {
-    return switch (state) {
+  String _statusLabel(ChatController service) {
+    if (service is HubChatController) {
+      return switch (service.state) {
+        ChatConnectionState.connected => '主终端服务运行中',
+        ChatConnectionState.connecting => '正在连接主终端服务',
+        ChatConnectionState.error ||
+        ChatConnectionState.disconnected => '主终端服务未运行',
+      };
+    }
+    return switch (service.state) {
       ChatConnectionState.connected => '已连接',
       ChatConnectionState.connecting => '连接中',
       ChatConnectionState.error => '连接错误',

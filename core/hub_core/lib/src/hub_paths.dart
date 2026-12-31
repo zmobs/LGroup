@@ -25,6 +25,7 @@ class HubPaths {
   static const String logFileName = 'hub.log';
   static const String llmConfigFileName = 'llm.json';
   static const String identityFileName = 'identity.json';
+  static const String backupKeyFileName = 'backup.key.json';
 
   static String defaultDataDirectory() {
     final env = Platform.environment;
@@ -78,6 +79,9 @@ class HubPaths {
 
   /// 主终端长期设备密钥（Ed25519/X25519 种子，非 Windows 权限 0600）。
   File get identityFile => File(p.join(hubDirectory.path, identityFileName));
+
+  /// 可选加密备份的本地密钥文件（AES-256-GCM 密钥，非 Windows 权限 0600）。
+  File get backupKeyFile => File(p.join(hubDirectory.path, backupKeyFileName));
 
   /// 内容寻址附件路径：`attachments/<sha256[0:2]>/<sha256>`。
   File attachmentFile(String sha256) {

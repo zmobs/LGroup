@@ -6,6 +6,9 @@ import 'package:lgroup_chat_core/lgroup_chat_core.dart';
 import '../link/hub_link_manager.dart';
 import '../link/hub_link_session.dart';
 import 'hub_attachment_store.dart';
+import 'hub_blob_staging.dart';
+import 'hub_blob_staging_coordinator.dart';
+import 'hub_blob_staging_frames.dart';
 
 typedef HubBlobFrameSender = Future<bool> Function(
   String peerId,
@@ -23,7 +26,14 @@ class HubBlobTransferService {
     required this.store,
     required this.send,
     this.chunkSize = kHubBlobChunkSize,
-  }) {
+    HubBlobStagingCoordinator? staging,
+    this.stagingThresholdBytes = kHubBlobStagingDefaultThresholdBytes,
+    this.stagingMaxBytes = kHubBlobStagingDefaultMaxBytes,
+    this.hubId = '',
+    DateTime Function()? clock,
+    this.onStagingResult,
+  }) : _staging = staging,
+       _clock = clock ?? DateTime.now {
     if (chunkSize <= 0 || chunkSize > kHubBlobMaxChunkBytes) {
       throw ArgumentError.value(chunkSize, 'chunkSize', '分块大小超出范围');
     }
@@ -32,8 +42,49 @@ class HubBlobTransferService {
   final HubAttachmentStore store;
   final HubBlobFrameSender send;
   final int chunkSize;
+  final int stagingThresholdBytes;
+  final int stagingMaxBytes;
+  final String hubId;
+  final DateTime Function() _clock;
+  final void Function(HubBlobStagingResult result)? onStagingResult;
+
+  HubBlobStagingCoordinator? _staging;
 
   final Set<String> _activeGets = <String>{};
+
+  /// 显式挂载暂存协调器（daemon / 测试可覆盖注册表自动解析）。
+  void attachStaging(HubBlobStagingCoordinator coordinator) {
+    _staging = coordinator;
+  }
+
+  /// 当前是否可处理 R2 暂存请求。
+  bool get stagingAvailable =>
+      _staging != null || HubBlobStagingHubRegistry.activeHubClient != null;
+
+  int get pendingStagingCount => _staging?.pendingCount ?? 0;
+
+  HubBlobStagingCoordinator? _resolveStaging() {
+    final existing = _staging;
+    if (existing != null) {
+      return existing;
+    }
+    final client = HubBlobStagingHubRegistry.activeHubClient;
+    if (client == null) {
+      return null;
+    }
+    final created = HubBlobStagingCoordinator(
+      store: store,
+      send: send,
+      client: client,
+      hubId: hubId,
+      thresholdBytes: stagingThresholdBytes,
+      maxBytes: stagingMaxBytes,
+      clock: _clock,
+      onResult: onStagingResult,
+    );
+    _staging = created;
+    return created;
+  }
 
   /// 处理一条入站帧；返回 true 表示属于附件分块协议并已消费。
   Future<bool> handleFrame(HubLinkFrame linkFrame) async {
@@ -70,8 +121,44 @@ class HubBlobTransferService {
         return true;
       case HubFrameType.blobPutAck:
         return true;
+      case HubBlobStagingFrameType.request:
+        await _handleStagingFrame(linkFrame);
+        return true;
+      case HubBlobStagingFrameType.ack:
+        await _handleStagingFrame(linkFrame);
+        return true;
       default:
         return false;
+    }
+  }
+
+  Future<void> _handleStagingFrame(HubLinkFrame linkFrame) async {
+    final coordinator = _resolveStaging();
+    if (coordinator != null) {
+      await coordinator.handleFrame(linkFrame);
+      return;
+    }
+    final frame = linkFrame.frame;
+    if (frame['type'] != HubBlobStagingFrameType.request) {
+      return;
+    }
+    final reqId = HubBlobStagingFrames.text(frame['reqId']);
+    final direction = HubBlobStagingFrames.text(frame['direction']);
+    final ack = HubBlobStagingFrames.ack(
+      reqId: reqId,
+      direction: direction == HubBlobStagingRequestDirection.upload
+          ? 'put'
+          : 'get',
+      ok: false,
+      state: HubBlobStagingState.disabled,
+      attachmentId: HubBlobStagingFrames.text(frame['attachmentId']),
+      error: 'staging_disabled',
+      message: 'R2 临时加密投递未启用；回退链路分块',
+    );
+    try {
+      await send(linkFrame.peerId, linkFrame.transport, ack);
+    } on Object {
+      // 对端会超时后回退分块。
     }
   }
 
@@ -168,20 +255,16 @@ class HubBlobTransferService {
 
   Future<void> _handleGetBegin(HubLinkFrame linkFrame) async {
     final frame = linkFrame.frame;
-    final blobId = _text(frame['blobId']);
-    if (blobId.isEmpty) {
+    final requestedBlobId = _text(frame['blobId']);
+    final requestedAttachmentId = _text(frame['attachmentId']);
+    if (requestedBlobId.isEmpty && requestedAttachmentId.isEmpty) {
       return;
     }
-    if (_activeGets.contains(blobId)) {
-      await _sendFrame(
-        linkFrame,
-        HubProtocol.blobAbort(blobId: blobId, reason: 'busy'),
-      );
-      return;
-    }
-    final HubAttachment? attachment;
+    HubAttachment? attachment;
     try {
-      attachment = store.findBySha(blobId);
+      attachment = requestedBlobId.isNotEmpty
+          ? store.findBySha(requestedBlobId)
+          : store.getById(requestedAttachmentId);
       if (attachment == null) {
         throw const HubAttachmentException('not_found', '附件不存在');
       }
@@ -190,9 +273,20 @@ class HubBlobTransferService {
         throw const HubAttachmentException('not_found', '附件字节已丢失');
       }
     } on HubAttachmentException catch (error) {
+      final abortId = requestedBlobId.isNotEmpty
+          ? requestedBlobId
+          : _validDigestOr('');
       await _sendFrame(
         linkFrame,
-        HubProtocol.blobAbort(blobId: blobId, reason: error.code),
+        HubProtocol.blobAbort(blobId: abortId, reason: error.code),
+      );
+      return;
+    }
+    final blobId = attachment.sha256;
+    if (_activeGets.contains(blobId)) {
+      await _sendFrame(
+        linkFrame,
+        HubProtocol.blobAbort(blobId: blobId, reason: 'busy'),
       );
       return;
     }

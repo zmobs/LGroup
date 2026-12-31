@@ -41,6 +41,7 @@ import 'package:lgroup_app_kit/services/chat/chat_service.dart';
 import 'package:lgroup_app_kit/services/chat/chat_settings_service.dart';
 import 'package:lgroup_app_kit/services/chat/chat_usage_service.dart';
 import 'package:lgroup_app_kit/services/hub/hub_chat_controller.dart';
+import 'package:lgroup_app_kit/services/hub/hub_pairing_controller.dart';
 import 'package:lgroup_app_kit/services/network/network_channel_supervisor.dart';
 import 'package:lgroup_app_kit/services/file_open_registry.dart';
 import 'package:lgroup_app_kit/data/library_media_types.dart';
@@ -192,6 +193,16 @@ class _HomeShellState extends State<HomeShell> {
 
   /// Hub 模式下由本页创建的网络诊断监督器（把 hub 区块并入 status.json）。
   NetworkChannelSupervisor? _hubNetworkSupervisor;
+
+  /// Hub 模式下顶部「主终端」灯跟随 Hub 控制器刷新。
+  Listenable? _hubIndicatorListenable;
+  Listenable? _topBarListenableCache;
+
+  Listenable get _topBarListenable =>
+      _topBarListenableCache ??= Listenable.merge(<Listenable>[
+        _quickToolsListenable,
+        ?_hubIndicatorListenable,
+      ]);
 
   /// 共享聊天室通道当前挂接的监督器与账号控制器，用于依赖切换时去重。
   NetworkChannelSupervisor? _sharedRoomChannelSupervisor;
@@ -588,6 +599,8 @@ class _HomeShellState extends State<HomeShell> {
           dataDirectory: dependencies.dataDirectory,
         );
         _chatService = hub;
+        _hubIndicatorListenable = hub;
+        _topBarListenableCache = null;
         _ownsChatService = true;
         unawaited(hub.connect());
         if (_hubNetworkSupervisor == null) {
@@ -2410,8 +2423,12 @@ class _HomeShellState extends State<HomeShell> {
                                 ),
                               ),
                               ListenableBuilder(
-                                listenable: _quickToolsListenable,
+                                listenable: _topBarListenable,
                                 builder: (context, _) {
+                                  final hubController =
+                                      _chatService is HubPairingController
+                                      ? _chatService as HubPairingController
+                                      : null;
                                   final indicators = buildHomeTopBarIndicators(
                                     onRequestUnlock: _requestUnlock,
                                     onOpenSettings: () =>
@@ -2422,12 +2439,19 @@ class _HomeShellState extends State<HomeShell> {
                                     onOpenChat: () => unawaited(
                                       _selectSection(NavSectionId.cloud),
                                     ),
+                                    onOpenHub: () => unawaited(
+                                      _selectSection(
+                                        NavSectionId.terminalPlatforms,
+                                      ),
+                                    ),
                                     onOpenReminders: () => unawaited(
                                       _selectSection(NavSectionId.reminders),
                                     ),
                                     onOpenTasks: () => unawaited(
                                       _selectSection(NavSectionId.tasks),
                                     ),
+                                    hubEnabled: _deps.hubEnabled,
+                                    hubController: hubController,
                                   );
                                   return QuickToolsBar(
                                     tools: _quickTools.tools,

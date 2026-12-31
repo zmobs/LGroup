@@ -80,6 +80,65 @@ List<CtlCommand> buildHubCtlCommands() {
       },
     ),
     command(
+      name: 'hub.sync',
+      action: 'sync',
+      summary: '与主终端 Hub 对账并补拉链路/设备/任务状态；--flush 重放待处理任务并收敛过期项',
+      risk: CtlRisk.read,
+      params: _schema(<String, Object?>{
+        'flush': <String, Object?>{'type': 'boolean'},
+      }),
+      run: (client, context) async {
+        final flush = context.boolArg('flush');
+        final status = await client.status();
+        final trustedPeers = await client.invoke('hub.peers.list');
+        final links = await client.invoke('hub.link.status');
+        final devices = await client.invoke('hub.devices.list');
+        final tasks = await client.invoke(
+          'task.list',
+          args: <String, dynamic>{'limit': 100},
+        );
+        final pending = await client.invoke('task.confirm.pending');
+        final rawLinks = links['peers'];
+        Map<String, Object?>? flushResult;
+        if (flush) {
+          final sweep = await client.invoke('task.sweep');
+          final redispatched = <String, Object?>{};
+          if (rawLinks is List) {
+            for (final item in rawLinks) {
+              if (item is! Map) {
+                continue;
+              }
+              final peerId = '${item['peerId'] ?? ''}'.trim();
+              if (peerId.isEmpty) {
+                continue;
+              }
+              final result = await client.invoke(
+                'task.redispatch',
+                args: <String, dynamic>{'peerId': peerId},
+              );
+              redispatched[peerId] = result['count'] ?? 0;
+            }
+          }
+          flushResult = <String, Object?>{
+            'sweep': sweep,
+            'redispatched': redispatched,
+          };
+        }
+        return <String, Object?>{
+          'synced': true,
+          'hubId': status['hubId'] ?? '',
+          'alive': status['alive'] ?? true,
+          'peers': trustedPeers['peers'] ?? <Object?>[],
+          'links': rawLinks ?? <Object?>[],
+          'devices': devices['devices'] ?? <Object?>[],
+          'tasks': tasks['tasks'] ?? <Object?>[],
+          'pendingConfirmations': pending['confirmations'] ?? <Object?>[],
+          'flushed': flushResult != null,
+          'flush': ?flushResult,
+        };
+      },
+    ),
+    command(
       name: 'hub.peers',
       action: 'peers',
       summary: '列出已配对终端 pin 与当前在线链路（LAN / relay）',
@@ -266,6 +325,74 @@ List<CtlCommand> buildHubCtlCommands() {
             'hub.device.remove',
             args: <String, dynamic>{'botId': context.stringArg('botId') ?? ''},
           ),
+        );
+      },
+    ),
+    command(
+      name: 'hub.backup.status',
+      action: 'backup.status',
+      summary:
+          '查看可选加密备份状态（enabled / cloudReachable / outboxPending / lastAckAt）',
+      risk: CtlRisk.read,
+      run: (client, context) async {
+        return Map<String, Object?>.from(
+          await client.invoke('hub.backup.status'),
+        );
+      },
+    ),
+    command(
+      name: 'hub.backup.run',
+      action: 'backup.run',
+      summary: '立即执行一次增量加密快照并入队（可选随后上传云端）',
+      risk: CtlRisk.write,
+      params: _schema(<String, Object?>{
+        'upload': <String, Object?>{'type': 'boolean'},
+      }),
+      run: (client, context) async {
+        final args = <String, dynamic>{};
+        if (context.args.containsKey('upload')) {
+          args['upload'] = context.boolArg('upload');
+        }
+        return Map<String, Object?>.from(
+          await client.invoke('hub.backup.run', args: args),
+        );
+      },
+    ),
+    command(
+      name: 'hub.backup.push',
+      action: 'backup.push',
+      summary: '把 backup_outbox 中待发送的密文块上传云端暂存（失败自动退避重试）',
+      risk: CtlRisk.write,
+      run: (client, context) async {
+        return Map<String, Object?>.from(
+          await client.invoke('hub.backup.push'),
+        );
+      },
+    ),
+    command(
+      name: 'hub.backup.verify',
+      action: 'backup.verify',
+      summary: '恢复前校验：解密校验本地 outbox 或云端密文块，可选导出明文逻辑行',
+      risk: CtlRisk.read,
+      params: _schema(<String, Object?>{
+        'source': <String, Object?>{
+          'type': 'string',
+          'enum': <String>['outbox', 'cloud'],
+        },
+        'exportPath': <String, Object?>{'type': 'string'},
+      }),
+      run: (client, context) async {
+        final args = <String, dynamic>{};
+        final source = context.stringArg('source');
+        if (source != null && source.trim().isNotEmpty) {
+          args['source'] = source.trim();
+        }
+        final exportPath = context.stringArg('exportPath');
+        if (exportPath != null && exportPath.trim().isNotEmpty) {
+          args['exportPath'] = exportPath.trim();
+        }
+        return Map<String, Object?>.from(
+          await client.invoke('hub.backup.verify', args: args),
         );
       },
     ),

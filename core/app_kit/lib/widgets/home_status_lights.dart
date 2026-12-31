@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../core/metrics/metric_ids.dart';
 import '../core/metrics/metric_registry.dart';
 import '../core/nav_sections.dart';
+import '../services/hub/hub_pairing_controller.dart';
 import 'status_light.dart';
 
 /// 顶部栏右上角固定的两个指示分组，每组装载一种指示能力。
@@ -32,6 +33,9 @@ TopBarIndicatorGroups buildHomeTopBarIndicators({
   required VoidCallback onOpenChat,
   required VoidCallback onOpenReminders,
   required VoidCallback onOpenTasks,
+  VoidCallback? onOpenHub,
+  bool hubEnabled = false,
+  HubPairingController? hubController,
   MetricRegistry? registry,
 }) {
   final target = registry ?? MetricRegistry.instance;
@@ -47,6 +51,9 @@ TopBarIndicatorGroups buildHomeTopBarIndicators({
       onOpenSettings: onOpenSettings,
       onOpenVault: onOpenVault,
       onOpenChat: onOpenChat,
+      onOpenHub: onOpenHub ?? onOpenChat,
+      hubEnabled: hubEnabled,
+      hubController: hubController,
     ),
   );
 }
@@ -91,6 +98,9 @@ List<TopBarStatusIndicator> _buildStatusIndicators(
   required VoidCallback onOpenSettings,
   required VoidCallback onOpenVault,
   required VoidCallback onOpenChat,
+  required VoidCallback onOpenHub,
+  required bool hubEnabled,
+  required HubPairingController? hubController,
 }) {
   final indicators = <TopBarStatusIndicator>[
     _buildLlmIndicator(registry, onOpenSettings),
@@ -100,11 +110,76 @@ List<TopBarStatusIndicator> _buildStatusIndicators(
       onRequestUnlock: onRequestUnlock,
     ),
   ];
-  final cloud = _buildCloudIndicator(registry, onOpenChat);
-  if (cloud != null) {
-    indicators.add(cloud);
+  if (hubEnabled) {
+    indicators.add(_buildHubIndicator(hubController, onOpenHub));
+  } else {
+    final cloud = _buildCloudIndicator(registry, onOpenChat);
+    if (cloud != null) {
+      indicators.add(cloud);
+    }
   }
   return indicators;
+}
+
+String _hubTransportLabel(List<Object?> transports) {
+  return <String>[
+    for (final item in transports)
+      if (item is String && item.trim().isNotEmpty)
+        item.trim() == 'lan'
+            ? 'LAN'
+            : item.trim() == 'relay'
+            ? '中转'
+            : item.trim(),
+  ].join(' / ');
+}
+
+/// Hub 模式顶部灯：只看主终端服务与 peer Link，不读云端通道状态。
+TopBarStatusIndicator _buildHubIndicator(
+  HubPairingController? hub,
+  VoidCallback onOpenHub,
+) {
+  final connected = hub?.isConnected ?? false;
+  if (!connected) {
+    return TopBarStatusIndicator(
+      id: 'hub',
+      label: '主终端',
+      status: TopBarStatus.error,
+      tooltip: '主终端服务未运行，点击查看',
+      onClick: onOpenHub,
+    );
+  }
+  final peers = hub?.hubPeers ?? const <Map<String, dynamic>>[];
+  final peerSummary = <String>[];
+  for (final peer in peers) {
+    if (peer['revoked'] == true) {
+      continue;
+    }
+    final id = '${peer['peerId'] ?? ''}'.trim();
+    final name = '${peer['name'] ?? ''}'.trim();
+    final label = name.isNotEmpty ? name : (id.isNotEmpty ? id : '未命名终端');
+    final online = peer['online'] == true;
+    if (!online) {
+      peerSummary.add('$label 未连接主终端');
+      continue;
+    }
+    final transportsRaw = peer['transports'];
+    final transports = transportsRaw is List
+        ? _hubTransportLabel(transportsRaw)
+        : '';
+    peerSummary.add(
+      transports.isEmpty ? '$label 在线' : '$label 在线（$transports）',
+    );
+  }
+  final tooltip = peerSummary.isEmpty
+      ? '主终端服务运行中，暂无已配对终端，点击查看'
+      : '主终端服务运行中：${peerSummary.join('、')}';
+  return TopBarStatusIndicator(
+    id: 'hub',
+    label: '主终端',
+    status: TopBarStatus.ok,
+    tooltip: tooltip,
+    onClick: onOpenHub,
+  );
 }
 
 TopBarStatusIndicator _buildLlmIndicator(

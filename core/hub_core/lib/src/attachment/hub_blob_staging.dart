@@ -300,6 +300,34 @@ abstract final class HubBlobStagingCrypto {
   }
 }
 
+/// 进程内已启用 R2 暂存的 Hub 侧客户端登记表。
+///
+/// daemon 构造 [HubBlobStagingClient] 时带 Hub 鉴权头会自动登记，现有
+/// [HubBlobTransferService] 收到 peer 的暂存请求时据此懒加载协调器；
+/// 未启用暂存（没有带鉴权头的客户端）时解析为 null，链路分块行为不变。
+abstract final class HubBlobStagingHubRegistry {
+  static final List<HubBlobStagingClient> _clients = <HubBlobStagingClient>[];
+
+  static void _register(HubBlobStagingClient client) {
+    _clients.remove(client);
+    _clients.add(client);
+  }
+
+  static void _unregister(HubBlobStagingClient client) {
+    _clients.remove(client);
+  }
+
+  /// 最近构造且未释放的 Hub 侧暂存客户端；无则返回 null。
+  static HubBlobStagingClient? get activeHubClient {
+    for (final client in _clients.reversed) {
+      if (!client._disposed) {
+        return client;
+      }
+    }
+    return null;
+  }
+}
+
 /// Hub R2 临时加密投递客户端（方案 A）。
 ///
 /// 云端只做密文暂存：签发 ticket、接收/返回密文、按 TTL 清理；加解密、
@@ -318,7 +346,11 @@ class HubBlobStagingClient {
          for (final entry in headers.entries)
            if ('${entry.value}'.isNotEmpty) entry.key: '${entry.value}',
        },
-       _clock = clock ?? DateTime.now;
+       _clock = clock ?? DateTime.now {
+    if (_headers.isNotEmpty) {
+      HubBlobStagingHubRegistry._register(this);
+    }
+  }
 
   final Uri baseUri;
   final Duration requestTimeout;
@@ -328,6 +360,7 @@ class HubBlobStagingClient {
   final DateTime Function() _clock;
 
   int _pending = 0;
+  bool _disposed = false;
 
   /// 当前进行中的临时投递操作数（daemon 诊断用）。
   int get pendingOperations => _pending;
@@ -640,6 +673,11 @@ class HubBlobStagingClient {
   }
 
   void dispose() {
+    if (_disposed) {
+      return;
+    }
+    _disposed = true;
+    HubBlobStagingHubRegistry._unregister(this);
     if (_ownsClient) {
       _client.close();
     }

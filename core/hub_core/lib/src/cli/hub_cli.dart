@@ -20,7 +20,11 @@ LGroup Hub daemon $kHubCoreVersion
                    [--relay-url URL] [--relay-token TOKEN] [--lan-inbound-port PORT]
                    [--blob-stage-url URL] [--blob-stage-token TOKEN]
                    [--blob-stage-threshold BYTES]
+                   [--backup-enabled] [--backup-url URL] [--backup-token TOKEN]
+                   [--backup-interval SECONDS]
   lgroup-hub status [--data-dir DIR]
+  lgroup-hub backup <status|run|push|verify> [--data-dir DIR]
+                   [--source outbox|cloud] [--export FILE]
   lgroup-hub invoke <command> [--data-dir DIR] [--args JSON] [--principal ID] [--req-id ID]
   lgroup-hub shutdown [--data-dir DIR]
   lgroup-hub version
@@ -37,6 +41,10 @@ LGroup Hub daemon $kHubCoreVersion
                               默认关闭；仅跨网大文件使用，不影响 LAN 分块传输）
   --blob-stage-token TOKEN    临时投递鉴权令牌（作为 Authorization: Bearer 头发送）
   --blob-stage-threshold BYTES 达到该字节数的附件才走临时投递（默认 4194304）
+  --backup-enabled            开启可选 hub.db 加密备份（默认关闭；关闭时零副作用）
+  --backup-url URL            云端备份暂存端点（如 https://host；未配置时密文块只留本机 outbox）
+  --backup-token TOKEN        备份端点鉴权令牌（作为 Authorization: Bearer 头发送）
+  --backup-interval SECONDS   备份周期（默认 300 秒）
 
 退出码：0 成功；1 一般错误；2 主终端服务未运行；3 主终端服务已在运行；64 用法错误。
 ''';
@@ -79,6 +87,8 @@ Future<int> runHubCli(
       return _serve(paths, parsed, out, err);
     case 'status':
       return _status(paths, out, err);
+    case 'backup':
+      return _backup(paths, parsed, out, err);
     case 'invoke':
       return _invoke(paths, parsed, out, err);
     case 'shutdown':
@@ -121,6 +131,23 @@ Future<int> _serve(
     }
     blobStageEndpoint = uri;
   }
+  final backupRaw = parsed.backupUrl?.trim() ?? '';
+  Uri? backupEndpoint;
+  if (backupRaw.isNotEmpty) {
+    final uri = Uri.tryParse(backupRaw);
+    if (uri == null ||
+        (uri.scheme != 'http' && uri.scheme != 'https') ||
+        uri.host.isEmpty) {
+      err.writeln('错误：--backup-url 必须是 http:// 或 https:// 地址');
+      return 64;
+    }
+    backupEndpoint = uri;
+  }
+  final backupIntervalSeconds = parsed.backupIntervalSeconds ?? 300;
+  if (backupIntervalSeconds <= 0) {
+    err.writeln('错误：--backup-interval 必须是正整数');
+    return 64;
+  }
   final daemon = HubDaemon(
     paths: paths,
     enableLanDiscovery: true,
@@ -142,6 +169,14 @@ Future<int> _serve(
           },
     blobStagingThresholdBytes:
         parsed.blobStageThresholdBytes ?? kHubBlobStagingDefaultThresholdBytes,
+    enableBackup: parsed.backupEnabled || backupEndpoint != null,
+    backupEndpoint: backupEndpoint,
+    backupHeaders: (parsed.backupToken?.trim() ?? '').isEmpty
+        ? const <String, dynamic>{}
+        : <String, dynamic>{
+            'authorization': 'Bearer ${parsed.backupToken!.trim()}',
+          },
+    backupInterval: Duration(seconds: backupIntervalSeconds),
   );
   final subscriptions = <StreamSubscription<ProcessSignal>>[];
   final HubControlEndpoint endpoint;
@@ -197,6 +232,63 @@ Future<int> _status(HubPaths paths, StringSink out, StringSink err) async {
     return 2;
   } on HubControlException catch (error) {
     err.writeln('查询主终端服务失败：${error.message}');
+    return 1;
+  } finally {
+    client.close();
+  }
+}
+
+Future<int> _backup(
+  HubPaths paths,
+  _ParsedArgs parsed,
+  StringSink out,
+  StringSink err,
+) async {
+  if (parsed.positional.length < 2) {
+    err.writeln('错误：backup 需要 status / run / push / verify 子命令');
+    return 64;
+  }
+  final action = parsed.positional[1];
+  final String command;
+  final Map<String, dynamic> args;
+  switch (action) {
+    case 'status':
+      command = 'hub.backup.status';
+      args = const <String, dynamic>{};
+    case 'run':
+      command = 'hub.backup.run';
+      args = const <String, dynamic>{};
+    case 'push':
+      command = 'hub.backup.push';
+      args = const <String, dynamic>{};
+    case 'verify':
+      command = 'hub.backup.verify';
+      args = <String, dynamic>{
+        if ((parsed.backupSource ?? '').trim().isNotEmpty)
+          'source': parsed.backupSource!.trim(),
+        if ((parsed.backupExportPath ?? '').trim().isNotEmpty)
+          'exportPath': parsed.backupExportPath!.trim(),
+      };
+    default:
+      err.writeln('错误：未知 backup 子命令 $action');
+      err.writeln();
+      err.write(_usage);
+      return 64;
+  }
+  final client = HubControlClient(paths);
+  try {
+    final result = await client.invoke(
+      command,
+      args: args,
+      principalId: parsed.principalId ?? 'cli',
+    );
+    out.writeln(const JsonEncoder.withIndent('  ').convert(result));
+    return 0;
+  } on HubNotRunningException catch (error) {
+    err.writeln(error.message);
+    return 2;
+  } on HubControlException catch (error) {
+    err.writeln('备份命令失败：${error.message}');
     return 1;
   } finally {
     client.close();
@@ -283,6 +375,12 @@ class _ParsedArgs {
     this.blobStageUrl,
     this.blobStageToken,
     this.blobStageThresholdBytes,
+    this.backupEnabled = false,
+    this.backupUrl,
+    this.backupToken,
+    this.backupIntervalSeconds,
+    this.backupSource,
+    this.backupExportPath,
     this.error,
   });
 
@@ -300,6 +398,12 @@ class _ParsedArgs {
   final String? blobStageUrl;
   final String? blobStageToken;
   final int? blobStageThresholdBytes;
+  final bool backupEnabled;
+  final String? backupUrl;
+  final String? backupToken;
+  final int? backupIntervalSeconds;
+  final String? backupSource;
+  final String? backupExportPath;
   final String? error;
 
   static _ParsedArgs parse(List<String> args) {
@@ -317,6 +421,12 @@ class _ParsedArgs {
     String? blobStageUrl;
     String? blobStageToken;
     int? blobStageThresholdBytes;
+    var backupEnabled = false;
+    String? backupUrl;
+    String? backupToken;
+    int? backupIntervalSeconds;
+    String? backupSource;
+    String? backupExportPath;
     String? error;
     String takeValue(int index, String option) {
       if (index + 1 >= args.length) {
@@ -334,6 +444,10 @@ class _ParsedArgs {
       }
       if (arg == '--verbose') {
         verbose = true;
+        continue;
+      }
+      if (arg == '--backup-enabled') {
+        backupEnabled = true;
         continue;
       }
       String? inlineValue(String option) {
@@ -447,6 +561,52 @@ class _ParsedArgs {
         }
         continue;
       }
+      final backupUrlInline = inlineValue('--backup-url');
+      if (arg == '--backup-url' || backupUrlInline != null) {
+        backupUrl = backupUrlInline ?? takeValue(i, '--backup-url');
+        if (backupUrlInline == null) {
+          i++;
+        }
+        continue;
+      }
+      final backupTokenInline = inlineValue('--backup-token');
+      if (arg == '--backup-token' || backupTokenInline != null) {
+        backupToken = backupTokenInline ?? takeValue(i, '--backup-token');
+        if (backupTokenInline == null) {
+          i++;
+        }
+        continue;
+      }
+      final backupIntervalInline = inlineValue('--backup-interval');
+      if (arg == '--backup-interval' || backupIntervalInline != null) {
+        final raw = backupIntervalInline ?? takeValue(i, '--backup-interval');
+        if (backupIntervalInline == null) {
+          i++;
+        }
+        final seconds = int.tryParse(raw.trim());
+        if (seconds == null || seconds <= 0) {
+          error ??= '--backup-interval 不是合法正整数：$raw';
+        } else {
+          backupIntervalSeconds = seconds;
+        }
+        continue;
+      }
+      final sourceInline = inlineValue('--source');
+      if (arg == '--source' || sourceInline != null) {
+        backupSource = sourceInline ?? takeValue(i, '--source');
+        if (sourceInline == null) {
+          i++;
+        }
+        continue;
+      }
+      final exportInline = inlineValue('--export');
+      if (arg == '--export' || exportInline != null) {
+        backupExportPath = exportInline ?? takeValue(i, '--export');
+        if (exportInline == null) {
+          i++;
+        }
+        continue;
+      }
       if (arg.startsWith('-')) {
         error ??= '未知选项 $arg';
         continue;
@@ -468,6 +628,12 @@ class _ParsedArgs {
       blobStageUrl: blobStageUrl,
       blobStageToken: blobStageToken,
       blobStageThresholdBytes: blobStageThresholdBytes,
+      backupEnabled: backupEnabled,
+      backupUrl: backupUrl,
+      backupToken: backupToken,
+      backupIntervalSeconds: backupIntervalSeconds,
+      backupSource: backupSource,
+      backupExportPath: backupExportPath,
       error: error,
     );
   }

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../core/app_colors.dart';
+import '../core/app_text_styles.dart';
 import '../core/design_tokens.dart';
 import '../services/network/network_channel_supervisor.dart';
 
@@ -25,7 +26,7 @@ class NetworkChannelsPanel extends StatelessWidget {
   final EdgeInsetsGeometry margin;
 
   static String kindLabel(NetworkChannelKind kind) => switch (kind) {
-    NetworkChannelKind.cloudWebSocket => '云端 WS',
+    NetworkChannelKind.cloudWebSocket => '云端中继/备份',
     NetworkChannelKind.sharedRoomWebSocket => '共享聊天室 WS',
     NetworkChannelKind.lanDirect => '局域网直连',
   };
@@ -72,6 +73,16 @@ class NetworkChannelsPanel extends StatelessWidget {
       listenable: supervisor,
       builder: (context, _) {
         final snapshots = supervisor.snapshots;
+        final payload = supervisor.toJson();
+        final hubRaw = payload['hub'];
+        final hub = supervisor.hubStatusProvider != null && hubRaw is Map
+            ? Map<String, Object?>.from(hubRaw)
+            : null;
+        final hubAlive = hub?['alive'] == true;
+        final hubId = '${hub?['hubId'] ?? ''}'.trim();
+        final hubError = '${hub?['lastError'] ?? ''}'.trim();
+        final hubPeersRaw = hub?['peers'];
+        final hubPeerCount = hubPeersRaw is List ? hubPeersRaw.length : 0;
         return Container(
           margin: margin,
           padding: const EdgeInsets.symmetric(
@@ -119,7 +130,33 @@ class NetworkChannelsPanel extends StatelessWidget {
                   ),
                 ],
               ),
-              if (snapshots.isEmpty)
+              if (hub != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.xs),
+                  child: Row(
+                    children: <Widget>[
+                      Icon(
+                        Icons.dns_outlined,
+                        size: 16,
+                        color: hubAlive
+                            ? AppColors.success(scheme)
+                            : scheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      Expanded(
+                        child: Text(
+                          '主终端服务 · ${hubAlive ? '运行中' : '未运行'}'
+                          '${hubId.isEmpty ? '' : ' · $hubId'}'
+                          '${hubPeerCount > 0 ? ' · $hubPeerCount 条链路' : ''}'
+                          '${hubError.isEmpty ? '' : '：$hubError'}',
+                          style: AppTextStyles.small(scheme)
+                              .copyWith(height: 1.4),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              if (snapshots.isEmpty && hub == null)
                 Padding(
                   padding: const EdgeInsets.only(top: AppSpacing.xs),
                   child: Text(
@@ -157,7 +194,7 @@ class NetworkChannelsPanel extends StatelessWidget {
                       ],
                     ),
                   ),
-              if (snapshots.isNotEmpty)
+              if (snapshots.isNotEmpty || hub != null)
                 Padding(
                   padding: const EdgeInsets.only(top: AppSpacing.xs),
                   child: Text(

@@ -7,6 +7,8 @@ import 'package:lgroup_chat_core/lgroup_chat_core.dart';
 import '../attachment/hub_attachment_store.dart';
 import '../attachment/hub_blob_service.dart';
 import '../attachment/hub_blob_staging.dart';
+import '../backup/hub_backup_crypto.dart';
+import '../backup/hub_backup_service.dart';
 import '../chat/hub_chat_runtime.dart';
 import '../commands/command_dedupe.dart';
 import '../hub_paths.dart';
@@ -82,6 +84,11 @@ class HubDaemon {
     this.blobStagingEndpoint,
     this.blobStagingHeaders = const <String, dynamic>{},
     this.blobStagingThresholdBytes = kHubBlobStagingDefaultThresholdBytes,
+    this.enableBackup = false,
+    this.backupEndpoint,
+    this.backupHeaders = const <String, dynamic>{},
+    this.backupInterval = const Duration(minutes: 5),
+    this.backupBatchSize = 100,
   }) : _clock = clock ?? DateTime.now;
 
   final HubPaths paths;
@@ -116,6 +123,15 @@ class HubDaemon {
 
   /// 达到该字节数的附件才建议走 R2 临时投递；小文件仍走 LAN/relay 分块。
   final int blobStagingThresholdBytes;
+
+  /// 是否开启可选的 hub.db 加密备份（默认关闭，关闭时零副作用）。
+  final bool enableBackup;
+
+  /// 云端备份暂存端点（可选；未配置时只在本机 outbox 生成密文块）。
+  final Uri? backupEndpoint;
+  final Map<String, dynamic> backupHeaders;
+  final Duration backupInterval;
+  final int backupBatchSize;
   final DateTime Function() _clock;
 
   SingleInstanceLock? _lock;
@@ -138,6 +154,7 @@ class HubDaemon {
   HubAttachmentStore? _attachmentStore;
   HubBlobTransferService? _blobService;
   HubBlobStagingClient? _blobStagingClient;
+  HubBackupService? _backupService;
   final Map<String, Map<String, String>> _blobUploadMeta =
       <String, Map<String, String>>{};
   StreamSubscription<HubLinkFrame>? _linkFrameSubscription;
@@ -186,6 +203,9 @@ class HubDaemon {
 
   /// R2 临时加密投递客户端（未开启或未配置端点时为 null）。
   HubBlobStagingClient? get blobStagingClient => _blobStagingClient;
+
+  /// 可选加密备份服务（默认关闭时为 null）。
+  HubBackupService? get backupService => _backupService;
 
   /// 面向客户端/手机的 Hub 入站 LAN 监听（未开启时为 null）。
   HubLanInboundServer? get lanInboundServer => _lanInboundServer;
@@ -295,6 +315,8 @@ class HubDaemon {
     HubAttachmentStore? attachmentStore;
     HubBlobTransferService? blobService;
     HubBlobStagingClient? blobStagingClient;
+    HubBackupService? backupService;
+    HubBackupClient? backupClient;
     StreamSubscription<HubLinkFrame>? linkFrames;
     StreamSubscription<Map<String, dynamic>>? linkEvents;
     Timer? sweepTimer;
@@ -489,6 +511,31 @@ class HubDaemon {
               '（阈值 $blobStagingThresholdBytes 字节）',
         );
       }
+      if (enableBackup) {
+        final backupKey = await HubBackupKeyStore(paths.backupKeyFile)
+            .loadOrCreate();
+        if (backupEndpoint != null) {
+          backupClient = HubBackupClient(
+            baseUri: backupEndpoint!,
+            headers: backupHeaders,
+          );
+        }
+        backupService = HubBackupService(
+          db: db,
+          hubId: identity.hubId,
+          key: backupKey,
+          client: backupClient,
+          logger: logger,
+          clock: _clock,
+          batchSize: backupBatchSize,
+        );
+        backupService.start(backupInterval);
+        logger.info(
+          'HubBackup',
+          '已启用可选加密备份：endpoint=${backupEndpoint ?? '本地 outbox'} '
+              'interval=${backupInterval.inSeconds}s keyId=${backupService.keyId}',
+        );
+      }
       linkFrames = linkManager.frames.listen((HubLinkFrame frame) {
         taskEngine?.handleIncomingFrame(frame.peerId, frame.frame);
         unawaited(blobService?.handleFrame(frame));
@@ -534,6 +581,7 @@ class HubDaemon {
       _attachmentStore = attachmentStore;
       _blobService = blobService;
       _blobStagingClient = blobStagingClient;
+      _backupService = backupService;
       _linkFrameSubscription = linkFrames;
       _startedAt = _clock();
       _done = Completer<void>();
@@ -646,8 +694,10 @@ class HubDaemon {
       _attachmentStore = null;
       _blobService = null;
       blobStagingClient?.dispose();
+      backupService?.dispose();
       blobStagingClient = null;
       _blobStagingClient = null;
+      _backupService = null;
       _linkFrameSubscription = null;
       _linkEventSubscription = null;
       _startedAt = null;
@@ -741,6 +791,7 @@ class HubDaemon {
     final lanInbound = _lanInboundServer;
     final relayConnector = _relayConnector;
     final blobStagingClient = _blobStagingClient;
+    final backupService = _backupService;
     final linkEventSub = _linkEventSubscription;
     final linkFrameSub = _linkFrameSubscription;
     final sweepTimer = _taskSweepTimer;
@@ -766,12 +817,14 @@ class HubDaemon {
     _attachmentStore = null;
     _blobService = null;
     _blobStagingClient = null;
+    _backupService = null;
     _linkFrameSubscription = null;
     _linkEventSubscription = null;
     _taskSweepTimer = null;
     _startedAt = null;
     sweepTimer?.cancel();
     blobStagingClient?.dispose();
+    backupService?.dispose();
     try {
       await lanConnector?.stop();
     } on Object catch (error) {
@@ -888,12 +941,14 @@ class HubDaemon {
         'stagingThresholdBytes': blobStagingThresholdBytes,
         'stagingPending': _blobStagingClient?.pendingOperations ?? 0,
       },
-      'backup': <String, dynamic>{
-        'enabled': false,
-        'cloudReachable': false,
-        'outboxPending': 0,
-        'lastAckAt': null,
-      },
+      'backup': _backupService == null
+          ? <String, dynamic>{
+              'enabled': false,
+              'cloudReachable': false,
+              'outboxPending': 0,
+              'lastAckAt': null,
+            }
+          : _backupService!.statusJson(),
     };
   }
 
@@ -946,6 +1001,8 @@ class HubDaemon {
         return _guardTask(() => _cmdDeviceUpsert(invoke.args));
       case 'hub.device.remove':
         return _guardTask(() => _cmdDeviceRemove(invoke.args));
+      case 'hub.backup.status':
+        return _guardTask(() => _cmdBackupStatus());
     }
     Future<Map<String, dynamic>> Function()? asyncHandler;
     switch (invoke.command) {
@@ -979,6 +1036,12 @@ class HubDaemon {
         asyncHandler = () => _cmdAttachmentBlobPutEnd(invoke.args);
       case 'attachment.blob.get.chunk':
         asyncHandler = () => _cmdAttachmentBlobGetChunk(invoke.args);
+      case 'hub.backup.run':
+        asyncHandler = () => _cmdBackupRun(invoke.args);
+      case 'hub.backup.push':
+        asyncHandler = () => _cmdBackupPush();
+      case 'hub.backup.verify':
+        asyncHandler = () => _cmdBackupVerify(invoke.args);
     }
     if (asyncHandler != null) {
       return _runDeduped(invoke, asyncHandler);
@@ -1073,6 +1136,19 @@ class HubDaemon {
           _ => 400,
         },
       );
+    } on HubBackupException catch (error) {
+      throw HubControlException(
+        error.code,
+        error.message,
+        statusCode: switch (error.code) {
+          'invalid_args' => 400,
+          'backup_disabled' => 503,
+          'expired' => 410,
+          'not_found' => 404,
+          'verify_failed' => 422,
+          _ => 502,
+        },
+      );
     } on ArgumentError catch (error) {
       throw HubControlException('invalid_args', '${error.message}');
     }
@@ -1105,9 +1181,73 @@ class HubDaemon {
           _ => 400,
         },
       );
+    } on HubBackupException catch (error) {
+      throw HubControlException(
+        error.code,
+        error.message,
+        statusCode: switch (error.code) {
+          'invalid_args' => 400,
+          'backup_disabled' => 503,
+          'expired' => 410,
+          'not_found' => 404,
+          'verify_failed' => 422,
+          _ => 502,
+        },
+      );
     } on ArgumentError catch (error) {
       throw HubControlException('invalid_args', '${error.message}');
     }
+  }
+
+  // ---- 可选加密备份控制命令（默认关闭；关闭时只有 status 可用） ----
+
+  Map<String, dynamic> _cmdBackupStatus() {
+    final backup = status()['backup'];
+    if (backup is Map) {
+      return Map<String, dynamic>.from(backup);
+    }
+    return <String, dynamic>{
+      'enabled': false,
+      'cloudReachable': false,
+      'outboxPending': 0,
+      'lastAckAt': null,
+    };
+  }
+
+  HubBackupService _requireBackupService() {
+    final service = _backupService;
+    if (service == null) {
+      throw HubBackupException(
+        'backup_disabled',
+        '可选加密备份未启用（默认关闭；serve 需 --backup-enabled）',
+        statusCode: 503,
+      );
+    }
+    return service;
+  }
+
+  Future<Map<String, dynamic>> _cmdBackupRun(Map<String, dynamic> args) async {
+    final service = _requireBackupService();
+    final upload = args.containsKey('upload') ? _bool(args, 'upload') : true;
+    return service.runOnce(upload: upload);
+  }
+
+  Future<Map<String, dynamic>> _cmdBackupPush() async {
+    final service = _requireBackupService();
+    final result = await service.pushPending();
+    return <String, dynamic>{...result, 'status': service.statusJson()};
+  }
+
+  Future<Map<String, dynamic>> _cmdBackupVerify(
+    Map<String, dynamic> args,
+  ) async {
+    final service = _requireBackupService();
+    final source = _str(args, 'source');
+    final exportPath = _str(args, 'exportPath');
+    return service.verify(
+      source: source.isEmpty ? 'outbox' : source,
+      exportPath: exportPath.isEmpty ? null : exportPath,
+    );
   }
 
   // ---- 配对信任 / 链路 / 任务控制命令 ----

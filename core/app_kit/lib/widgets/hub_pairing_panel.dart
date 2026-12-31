@@ -791,7 +791,7 @@ class _HubPairingPanelState extends State<HubPairingPanel> {
               else
                 _statusPill(
                   scheme,
-                  online ? '在线' : '离线',
+                  online ? '在线' : '未连接主终端',
                   foreground: online
                       ? scheme.onPrimaryContainer
                       : scheme.onSurfaceVariant,

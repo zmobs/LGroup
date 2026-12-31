@@ -10,7 +10,9 @@ import 'package:lgroup_app_kit/services/chat/chat_service.dart';
 import 'package:lgroup_app_kit/services/chat/enroll_service.dart';
 import 'package:lgroup_app_kit/services/chat/lan_direct_status.dart';
 import 'package:lgroup_app_kit/services/chat/pairing_service.dart';
+import 'package:lgroup_app_kit/services/chat/chat_controller.dart';
 import 'package:lgroup_app_kit/services/chat/ssh_maintenance_key.dart';
+import 'package:lgroup_app_kit/services/hub/hub_chat_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -47,7 +49,7 @@ void main() {
   Widget buildPage(
     PairingService service, {
     EnrollService? enrollService,
-    ChatService? chatService,
+    ChatController? chatService,
     ValueChanged<String>? onOpenComplexTask,
     String userId = '',
     VoidCallback? onOpenAccount,
@@ -1393,6 +1395,57 @@ void main() {
 
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets('Hub 模式终端页按主终端服务与 peer Link 展示，不把云端通道当在线依据', (tester) async {
+    useLargeSurface(tester);
+    final down = _FakeHubChatController(
+      dataDirectory,
+      connectedValue: false,
+      peersValue: const <Map<String, dynamic>>[],
+    );
+    addTearDown(down.dispose);
+    await tester.pumpWidget(
+      buildPage(slotsService(<Map<String, dynamic>>[]), chatService: down),
+    );
+    await pumpPage(tester);
+    expect(find.text('主终端服务未运行'), findsOneWidget);
+    expect(find.text('已配对终端链路'), findsOneWidget);
+    expect(find.textContaining('云端 在线'), findsNothing);
+
+    final up = _FakeHubChatController(
+      dataDirectory,
+      connectedValue: true,
+      peersValue: <Map<String, dynamic>>[
+        <String, dynamic>{
+          'peerId': 'dev_1',
+          'kind': 'satellite',
+          'name': '书房分身',
+          'platform': 'linux',
+          'online': true,
+          'transports': <String>['lan', 'relay'],
+        },
+        <String, dynamic>{
+          'peerId': 'dev_2',
+          'kind': 'satellite',
+          'name': '客厅分身',
+          'platform': 'windows',
+          'online': false,
+          'transports': <String>[],
+        },
+      ],
+    );
+    addTearDown(up.dispose);
+    await tester.pumpWidget(
+      buildPage(slotsService(<Map<String, dynamic>>[]), chatService: up),
+    );
+    await pumpPage(tester);
+    expect(find.text('主终端服务运行中'), findsOneWidget);
+    expect(find.text('书房分身'), findsOneWidget);
+    expect(find.text('客厅分身'), findsOneWidget);
+    expect(find.text('在线'), findsOneWidget);
+    expect(find.text('未连接主终端'), findsOneWidget);
+    expect(find.textContaining('LAN / 中转'), findsOneWidget);
+  });
 }
 
 /// 只提供「房间里各设备在线快照」的聊天连接替身。
@@ -1445,4 +1498,49 @@ class _FakeChatService extends ChatService {
     _devices = devices;
     notifyListeners();
   }
+}
+
+/// 只覆盖 Hub 模式终端页需要的服务 / peer Link 状态的控制器替身。
+class _FakeHubChatController extends HubChatController {
+  _FakeHubChatController(
+    Directory dir, {
+    required this.connectedValue,
+    required this.peersValue,
+  }) : super(dataDirectory: dir, autoLaunchHub: false);
+
+  final bool connectedValue;
+  final List<Map<String, dynamic>> peersValue;
+
+  @override
+  bool get isConnected => connectedValue;
+
+  @override
+  String get hubId => 'hub_test';
+
+  @override
+  List<Map<String, dynamic>> get hubPeers => peersValue;
+
+  @override
+  bool get hubPeersLoaded => true;
+
+  @override
+  bool get hubPeersLoading => false;
+
+  @override
+  String? get hubPeersError => null;
+
+  @override
+  bool get hubDevicesLoaded => true;
+
+  @override
+  List<Map<String, dynamic>> get hubDevices => const <Map<String, dynamic>>[];
+
+  @override
+  Future<void> connect() async {}
+
+  @override
+  Future<void> refreshHubPeers({bool includeRevoked = false}) async {}
+
+  @override
+  Future<void> refreshHubDevices() async {}
 }

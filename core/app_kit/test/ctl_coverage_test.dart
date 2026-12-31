@@ -81,6 +81,7 @@ void main() {
     expect(registry.contains('reminders.add'), isTrue);
     expect(registry.contains('diary.save'), isTrue);
     expect(registry.contains('hub.status'), isTrue);
+    expect(registry.contains('hub.sync'), isTrue);
     expect(registry.contains('hub.peers'), isTrue);
     final names = registry.descriptors().map((d) => d.name).toList();
     expect(names.toSet().length, names.length);

@@ -83,6 +83,26 @@ void main() {
     expect(status['peers'], isEmpty);
     expect(status['tasks'], containsPair('active', 0));
 
+    final synced = await run('hub.sync');
+    expect(synced['synced'], isTrue);
+    expect(synced['hubId'], hubId);
+    expect(synced['alive'], isTrue);
+    expect(synced['peers'] as List, hasLength(1));
+    expect(synced['links'], isEmpty);
+    expect(synced['devices'], isEmpty);
+    expect(synced['tasks'], isEmpty);
+    expect(synced['pendingConfirmations'], isEmpty);
+    expect(synced.containsKey('flush'), isFalse);
+
+    final flushed = await run(
+      'hub.sync',
+      args: <String, Object?>{'flush': true},
+    );
+    expect(flushed['flushed'], isTrue);
+    final flush = flushed['flush'] as Map<String, Object?>;
+    expect(flush['sweep'], isA<Map>());
+    expect(flush['redispatched'], isA<Map>());
+
     final peers = await run('hub.peers');
     expect((peers['peers'] as List), hasLength(1));
     final firstPeer = (peers['peers'] as List).single as Map<String, Object?>;

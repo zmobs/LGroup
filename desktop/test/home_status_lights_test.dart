@@ -4,8 +4,56 @@ import 'package:lgroup_app_kit/core/metrics/metric_descriptor.dart';
 import 'package:lgroup_app_kit/core/metrics/metric_ids.dart';
 import 'package:lgroup_app_kit/core/metrics/metric_registry.dart';
 import 'package:lgroup_app_kit/core/metrics/metric_value.dart';
+import 'package:lgroup_app_kit/services/hub/hub_pairing_controller.dart';
 import 'package:lgroup_app_kit/widgets/status_light.dart';
 import 'package:lgroup_app_kit/widgets/home_status_lights.dart';
+
+class _FakeHubController extends ChangeNotifier
+    implements HubPairingController {
+  _FakeHubController({this.connected = true, this.peers = const []});
+
+  final bool connected;
+  final List<Map<String, dynamic>> peers;
+
+  @override
+  bool get isConnected => connected;
+  @override
+  String get hubId => 'hub_test';
+  @override
+  String get hubPublicKey => 'hub-key';
+  @override
+  String get hubKeyId => 'key_test';
+  @override
+  List<Map<String, dynamic>> get hubPeers => peers;
+  @override
+  bool get hubPeersLoaded => true;
+  @override
+  bool get hubPeersLoading => false;
+  @override
+  String? get hubPeersError => null;
+  @override
+  String? get hubPeerActionError => null;
+  @override
+  Future<void> connect() async {}
+  @override
+  Future<void> refreshHubPeers({bool includeRevoked = false}) async {}
+  @override
+  Future<Map<String, dynamic>?> pairHubPeer({
+    required String peerId,
+    required String kind,
+    required String publicKey,
+    String keyId = '',
+    String name = '',
+    String platform = '',
+    Map<String, dynamic>? profile,
+  }) async => null;
+  @override
+  Future<bool> revokeHubPeer(String peerId) async => false;
+  @override
+  Future<bool> removeHubPeer(String peerId) async => false;
+  @override
+  void clearHubPeerActionError() {}
+}
 
 void main() {
   late MetricRegistry registry;
@@ -102,6 +150,57 @@ void main() {
       ),
     );
     expect(find.text('4'), findsOneWidget);
+  });
+
+  testWidgets('Hub 模式顶部灯只看主终端服务与 peer Link，不显示云端灯', (tester) async {
+    var groups = buildHomeTopBarIndicators(
+      onRequestUnlock: () async => true,
+      onOpenSettings: () {},
+      onOpenVault: () {},
+      onOpenChat: () {},
+      onOpenReminders: () {},
+      onOpenTasks: () {},
+      hubEnabled: true,
+      hubController: _FakeHubController(connected: false),
+      registry: registry,
+    );
+    expect(groups.statusIndicators.map((item) => item.id), [
+      'llm',
+      'vault',
+      'hub',
+    ]);
+    final down = groups.statusIndicators.firstWhere((item) => item.id == 'hub');
+    expect(down.label, '主终端');
+    expect(down.status, TopBarStatus.error);
+    expect(down.tooltip, contains('主终端服务未运行'));
+
+    groups = buildHomeTopBarIndicators(
+      onRequestUnlock: () async => true,
+      onOpenSettings: () {},
+      onOpenVault: () {},
+      onOpenChat: () {},
+      onOpenReminders: () {},
+      onOpenTasks: () {},
+      hubEnabled: true,
+      hubController: _FakeHubController(
+        connected: true,
+        peers: <Map<String, dynamic>>[
+          <String, dynamic>{
+            'peerId': 'dev_1',
+            'name': '书房分身',
+            'online': true,
+            'transports': <String>['lan', 'relay'],
+          },
+          <String, dynamic>{'peerId': 'dev_2', 'name': '客厅分身', 'online': false},
+        ],
+      ),
+      registry: registry,
+    );
+    final up = groups.statusIndicators.firstWhere((item) => item.id == 'hub');
+    expect(up.status, TopBarStatus.ok);
+    expect(up.tooltip, contains('主终端服务运行中'));
+    expect(up.tooltip, contains('书房分身 在线（LAN / 中转）'));
+    expect(up.tooltip, contains('客厅分身 未连接主终端'));
   });
 
   testWidgets('云端未登录显示中性状态，连接异常显示错误状态', (tester) async {

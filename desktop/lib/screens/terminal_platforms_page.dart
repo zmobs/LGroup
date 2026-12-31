@@ -34,7 +34,10 @@ import 'package:lgroup_app_kit/services/chat/lan_direct_status.dart';
 import 'package:lgroup_app_kit/services/chat/pairing_service.dart';
 import 'package:lgroup_app_kit/services/chat/ssh_maintenance_key.dart';
 import 'package:lgroup_app_kit/services/deskflow/deskflow_lan_service.dart';
+import 'package:lgroup_app_kit/services/hub/hub_device_controller.dart';
+import 'package:lgroup_app_kit/services/hub/hub_pairing_controller.dart';
 import 'package:lgroup_app_kit/services/network/network_channel_supervisor.dart';
+import 'package:lgroup_app_kit/widgets/hub_device_panel.dart';
 import 'package:lgroup_app_kit/widgets/enroll_install_panel.dart';
 import 'package:lgroup_app_kit/widgets/install_command_panel.dart';
 import 'package:lgroup_app_kit/widgets/page_header.dart';
@@ -687,7 +690,31 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
 
   ChatController? get _chat => widget.chatService;
 
+  HubPairingController? get _hubController =>
+      widget.chatService is HubPairingController
+      ? widget.chatService as HubPairingController
+      : null;
+
+  bool get _hubMode => _hubController != null;
+
   bool get _cloudConnected => _chat?.isConnected ?? false;
+
+  Future<void> _refreshHubState() async {
+    final hub = _hubController;
+    if (hub == null) {
+      return;
+    }
+    if (!hub.isConnected) {
+      await hub.connect();
+    }
+    await hub.refreshHubPeers();
+    final deviceController = hub is HubDeviceManagementController
+        ? hub as HubDeviceManagementController
+        : null;
+    if (deviceController != null) {
+      await deviceController.refreshHubDevices();
+    }
+  }
 
   LanDirectSnapshot get _lanDirect =>
       _chat?.lanDirect ?? LanDirectSnapshot.none;
@@ -705,8 +732,20 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
     _accountUiSignature = _buildAccountUiSignature();
     WidgetsBinding.instance.addObserver(this);
     if (widget.isActive) {
-      unawaited(_load());
-      _startTimer();
+      if (_hubMode) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) {
+            return;
+          }
+          final hub = _hubController;
+          if (hub != null && !hub.hubPeersLoaded) {
+            unawaited(_refreshHubState());
+          }
+        });
+      } else {
+        unawaited(_load());
+        _startTimer();
+      }
     }
   }
 
@@ -737,8 +776,12 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
       return;
     }
     if (widget.isActive) {
-      unawaited(_load(quiet: true));
-      _startTimer();
+      if (_hubMode) {
+        unawaited(_refreshHubState());
+      } else {
+        unawaited(_load(quiet: true));
+        _startTimer();
+      }
     } else {
       _refreshTimer?.cancel();
       _refreshTimer = null;
@@ -748,7 +791,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
   }
 
   void _handleAccountChanged() {
-    if (!mounted) {
+    if (!mounted || _hubMode) {
       return;
     }
     final signedIn = widget.account?.signedIn ?? false;
@@ -765,7 +808,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
   }
 
   void _handleChatChanged() {
-    if (!mounted) {
+    if (!mounted || _hubMode) {
       return;
     }
     final signature = _currentDeviceSignature();
@@ -2752,8 +2795,111 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
     );
   }
 
+  Widget _buildHubMode(BuildContext context, HubPairingController hub) {
+    return ListenableBuilder(
+      listenable: hub,
+      builder: (context, _) {
+        final scheme = Theme.of(context).colorScheme;
+        final connected = hub.isConnected;
+        final peers = hub.hubPeers;
+        final peersError = hub.hubPeersError?.trim() ?? '';
+        final deviceController = hub is HubDeviceManagementController
+            ? hub as HubDeviceManagementController
+            : null;
+        return Padding(
+          padding: AppSpacing.pagePadding,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              PageHeader(
+                title: '终端',
+                subtitle: '主终端中心化：在线由主终端 Hub 与 peer 链路状态决定，不读云端通道。',
+                actions: <PageHeaderAction>[
+                  PageHeaderAction(
+                    label: '重新对账',
+                    icon: const Icon(Icons.refresh_rounded, size: 16),
+                    onPressed: () => unawaited(_refreshHubState()),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.xxl),
+              Expanded(
+                child: ListView(
+                  key: const PageStorageKey<String>('terminal-hub-list'),
+                  padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                  children: <Widget>[
+                    _HubServiceStatusCard(
+                      scheme: scheme,
+                      connected: connected,
+                      hubId: hub.hubId,
+                      onConnect: () => unawaited(_refreshHubState()),
+                    ),
+                    if (widget.networkSupervisor != null)
+                      NetworkChannelsPanel(
+                        supervisor: widget.networkSupervisor!,
+                        title: '网络诊断',
+                      ),
+                    _SectionLabel(
+                      scheme: scheme,
+                      icon: Icons.link_rounded,
+                      text: '已配对终端链路',
+                      description:
+                          '在线 = 至少一条 ready 链路指向主终端 Hub；'
+                          '没有链路时显示「未连接主终端」，不使用「离线」口径。',
+                    ),
+                    if (peersError.isNotEmpty && peers.isNotEmpty)
+                      _ErrorBanner(
+                        scheme: scheme,
+                        message: '刷新终端链路失败：$peersError',
+                        onRetry: () => unawaited(_refreshHubState()),
+                      ),
+                    if (hub.hubPeersLoading && !hub.hubPeersLoaded)
+                      const Padding(
+                        padding: EdgeInsets.only(bottom: AppSpacing.md),
+                        child: Center(
+                          child: AppLoadingIndicator(
+                            size: AppLoadingSize.md,
+                            strokeWidth: 2,
+                          ),
+                        ),
+                      )
+                    else if (peersError.isNotEmpty && peers.isEmpty)
+                      _ErrorBanner(
+                        scheme: scheme,
+                        message: '读取终端链路失败：$peersError',
+                        onRetry: () => unawaited(_refreshHubState()),
+                      )
+                    else if (peers.isEmpty)
+                      _InfoBanner(
+                        scheme: scheme,
+                        icon: Icons.link_off_rounded,
+                        text: connected
+                            ? '还没有已配对终端：在设置「主终端配对」里添加设备公钥后，链路状态会显示在这里。'
+                            : '主终端服务未运行：启动服务后，这里会显示已配对终端与 peer 链路状态。',
+                      )
+                    else
+                      for (final peer in peers)
+                        _HubPeerLinkTile(scheme: scheme, peer: peer),
+                    if (deviceController != null) ...<Widget>[
+                      const SizedBox(height: AppSpacing.lg),
+                      HubDevicePanel(controller: deviceController),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final hub = _hubController;
+    if (hub != null) {
+      return _buildHubMode(context, hub);
+    }
     final scheme = Theme.of(context).colorScheme;
     final selfTerminalId = _credentials?.terminalId;
     final serverUrl = normalizeChatServerUrl(_credentials?.serverUrl ?? '');
@@ -3002,6 +3148,178 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
                       '点分身卡片弹出安装与操作，实现、版本等身份信息在「详情」里。',
                 ),
               ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+String _hubLinkTransportText(Map<String, dynamic> peer) {
+  final raw = peer['transports'];
+  if (raw is! List) {
+    return '';
+  }
+  return <String>[
+    for (final item in raw)
+      if (item is String && item.trim().isNotEmpty)
+        item.trim() == 'lan'
+            ? 'LAN'
+            : item.trim() == 'relay'
+            ? '中转'
+            : item.trim(),
+  ].join(' / ');
+}
+
+class _HubServiceStatusCard extends StatelessWidget {
+  const _HubServiceStatusCard({
+    required this.scheme,
+    required this.connected,
+    required this.hubId,
+    required this.onConnect,
+  });
+
+  final ColorScheme scheme;
+  final bool connected;
+  final String hubId;
+  final VoidCallback onConnect;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = connected
+        ? AppColors.success(scheme)
+        : AppColors.warning(scheme);
+    final id = hubId.trim();
+    return Container(
+      margin: const EdgeInsets.only(bottom: AppSpacing.md),
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHigh.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: 0.35),
+        ),
+      ),
+      child: Row(
+        children: <Widget>[
+          Icon(Icons.hub_outlined, size: 18, color: color),
+          const AppGap.sm(),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  connected ? '主终端服务运行中' : '主终端服务未运行',
+                  style: AppTextStyles.bodyStrong(scheme),
+                ),
+                const AppGap.xxs(),
+                Text(
+                  connected
+                      ? (id.isEmpty ? '主终端 Hub 已就绪。' : 'Hub ID：$id')
+                      : '请先启动主终端服务（登录自启或运行部署脚本）。',
+                  style: AppTextStyles.small(scheme),
+                ),
+              ],
+            ),
+          ),
+          if (!connected)
+            TextButton(onPressed: onConnect, child: const Text('重新连接')),
+        ],
+      ),
+    );
+  }
+}
+
+class _HubPeerLinkTile extends StatelessWidget {
+  const _HubPeerLinkTile({required this.scheme, required this.peer});
+
+  final ColorScheme scheme;
+  final Map<String, dynamic> peer;
+
+  @override
+  Widget build(BuildContext context) {
+    final id = '${peer['peerId'] ?? ''}'.trim();
+    final name = '${peer['name'] ?? ''}'.trim();
+    final label = name.isNotEmpty ? name : (id.isEmpty ? '未命名终端' : id);
+    final kind = '${peer['kind'] ?? ''}'.trim();
+    final platform = '${peer['platform'] ?? ''}'.trim();
+    final revoked = peer['revoked'] == true;
+    final online = !revoked && peer['online'] == true;
+    final transports = _hubLinkTransportText(peer);
+    final pillText = revoked
+        ? '已撤销'
+        : online
+        ? '在线'
+        : '未连接主终端';
+    final pillColor = revoked
+        ? scheme.onSurfaceVariant
+        : online
+        ? AppColors.success(scheme)
+        : AppColors.warning(scheme);
+    final meta = <String>[
+      if (platform.isNotEmpty) platform,
+      if (kind.isNotEmpty) kind,
+    ].join(' · ');
+    return Container(
+      key: ValueKey<String>('hub-peer-link-$id'),
+      margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: 0.35),
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Icon(
+            online ? Icons.link_rounded : Icons.link_off_rounded,
+            size: 18,
+            color: pillColor,
+          ),
+          const AppGap.sm(),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(label, style: AppTextStyles.cardTitle(scheme)),
+                const AppGap.xxs(),
+                Text(
+                  id.isEmpty ? 'peerId 缺失' : '设备 ID：$id',
+                  style: AppTextStyles.small(scheme),
+                ),
+                if (meta.isNotEmpty) ...<Widget>[
+                  const AppGap.xxs(),
+                  Text(meta, style: AppTextStyles.small(scheme)),
+                ],
+                const AppGap.xs(),
+                Text(
+                  online
+                      ? (transports.isEmpty ? '链路：在线' : '链路：在线 · $transports')
+                      : (revoked ? '链路：已撤销' : '链路：未连接主终端'),
+                  style: AppTextStyles.small(scheme),
+                ),
+              ],
+            ),
+          ),
+          const AppGap.sm(),
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.sm,
+              vertical: AppSpacing.xxs,
+            ),
+            decoration: BoxDecoration(
+              color: pillColor.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(AppRadii.pill),
+              border: Border.all(color: pillColor.withValues(alpha: 0.25)),
+            ),
+            child: Text(
+              pillText,
+              style: AppTextStyles.caption(scheme)
+                  .copyWith(color: pillColor, fontWeight: FontWeight.w600),
             ),
           ),
         ],
