@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -10,12 +10,11 @@ import 'package:lgroup_app_kit/data/diary_repair.dart';
 import 'package:lgroup_app_kit/data/diary_repository.dart';
 import 'package:lgroup_app_kit/data/diary_segment_docs.dart';
 import 'package:lgroup_app_kit/data/diary_tag_repository.dart';
-import 'package:lgroup_app_kit/data/diary_topic_records.dart';
-import 'package:lgroup_app_kit/data/diary_topic_repository.dart';
-import 'package:lgroup_app_kit/data/diary_topic_variables.dart';
+import 'package:lgroup_app_kit/data/diary_variable_repository.dart';
 import 'package:lgroup/screens/diary_page.dart';
 import 'package:lgroup/screens/diary_tag_dialogs.dart';
-import 'package:lgroup/screens/diary_topic_dialogs.dart';
+import 'package:lgroup/screens/diary_variable_dialogs.dart';
+import 'package:lgroup_app_kit/widgets/diary_variable_changes_bar.dart';
 import 'package:lgroup_app_kit/modules/dashboard/application/reminder_service.dart';
 import 'package:lgroup_app_kit/modules/dashboard/presentation/reminders/info_editor_dialog.dart';
 import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
@@ -203,17 +202,6 @@ Future<void> _settleAsync(WidgetTester tester) async {
     }
     await tester.runAsync(() async {
       await Future<void>.delayed(const Duration(milliseconds: 20));
-    });
-    await tester.pump();
-  }
-}
-
-/// 固定推进若干轮「假异步 + 真 IO」，用于页面里没有加载圈、但有多段
-/// 数据库/文件等待的链路（如新增进展后重开详情）。
-Future<void> _flushAsync(WidgetTester tester, {int rounds = 40}) async {
-  for (var i = 0; i < rounds; i++) {
-    await tester.runAsync(() async {
-      await Future<void>.delayed(const Duration(milliseconds: 10));
     });
     await tester.pump();
   }
@@ -796,70 +784,55 @@ void main() {
     expect(find.byType(TagWorkspaceDialog), findsNothing);
   });
 
-  testWidgets('主题详情「新增记录」只写数据库，不碰日记正文', (tester) async {
+  testWidgets('日记变量记录只写数据库，并在日记界面特殊展示当日变化', (tester) async {
     final dateKey = formatDateKey(DateTime.now());
     final meta = DiaryMetaDatabase(tempDirectory);
-    late String topicId;
     late String variableId;
 
-    await _pumpDiary(tester, repository);
     await tester.runAsync(() async {
-      final topics = DiaryTopicRepository(meta);
-      final topic = await topics.create(
-        name: '咖啡记录',
-        variables: [TopicVariable(name: '杯数', unit: '杯', scale: 0)],
+      final variables = DiaryVariableRepository(meta);
+      final variable = await variables.create(name: '咖啡记录', unit: '杯');
+      variableId = variable.id;
+      final records = DiaryVariableRecordRepository(meta);
+      await records.add(
+        variableId: variableId,
+        dateKey: dateKey,
+        deltaMicros: 20000,
+        note: '下午拿铁',
       );
-      topicId = topic.id;
-      variableId = (await topics.variablesOf(topicId)).single.id;
     });
-    // 同类型同 key 的 pumpWidget 会复用旧 State，换掉再进一次才会重读主题列表。
-    await tester.pumpWidget(const SizedBox());
+
     await _pumpDiary(tester, repository);
+    await _settleAsync(tester);
     final contentBefore = repository.entries[dateKey] ?? '';
 
-    // 顶栏「主题」→ 主题列表 → 详情。
-    await tester.tap(find.text('主题'));
+    // 日记界面直接展示当日变量变化：名称、增量与操作后的数值。
+    expect(find.byType(DiaryVariableChangesBar), findsOneWidget);
+    expect(find.text('当日变量变化'), findsOneWidget);
+    expect(find.text('咖啡记录'), findsWidgets);
+    expect(find.text('+2 杯'), findsOneWidget);
+    expect(find.text('→ 2 杯'), findsOneWidget);
+
+    // 顶栏「变量」打开工作区，能看到变量与累计值。
+    await tester.tap(find.text('变量'));
     await _settleAsync(tester);
     await tester.pumpAndSettle();
-    expect(find.byType(TopicListDialog), findsOneWidget);
-
-    await tester.tap(find.text('咖啡记录'));
-    await _settleAsync(tester);
-    await tester.pumpAndSettle();
-    expect(find.byType(TopicDetailDialog), findsOneWidget);
-    expect(find.text('新增记录'), findsOneWidget);
-
-    await tester.tap(find.text('新增记录'));
-    await _settleAsync(tester);
-    await tester.pumpAndSettle();
-    expect(find.byType(TopicRecordDialog), findsOneWidget);
-    expect(find.widgetWithText(TextField, dateKey), findsOneWidget);
-
-    // 日期框、备注框、变量框：备注与变量按 label 定位，页面上还有一个
-    // 编辑器文本框排在前面，按序号取会错位。
-    final recordFields = find.descendant(
-      of: find.byType(TopicRecordDialog),
-      matching: find.byType(TextField),
+    expect(find.byType(DiaryVariablesDialog), findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(DiaryVariablesDialog),
+        matching: find.text('咖啡记录'),
+      ),
     );
-    expect(recordFields, findsNWidgets(3));
-    await tester.enterText(find.widgetWithText(TextField, '备注'), '下午拿铁');
-    await tester.enterText(find.widgetWithText(TextField, '杯数（杯）'), '2');
-    await tester.tap(find.text('保存'));
-    await _flushAsync(tester);
+    await _settleAsync(tester);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('当前 2 杯'), findsOneWidget);
+    await tester.tap(find.text('关闭'));
     await tester.pumpAndSettle();
 
-    expect(find.byType(TopicDetailDialog), findsOneWidget);
-    expect(find.text('记录 · 1 条'), findsOneWidget);
-    expect(find.textContaining('下午拿铁'), findsWidgets);
-
-    // 主题记录与累计值都来自数据库，日记正文一个字都没变。
+    // 变量记录不碰日记正文。
     expect(repository.entries[dateKey] ?? '', contentBefore);
-    final recordsDb = DiaryMetaDatabase(tempDirectory);
-    final totals = await tester.runAsync(
-      () => DiaryTopicRecordRepository(recordsDb).sumFor(topicId),
-    );
-    expect(totals?[variableId], TopicVariables.parseToMicros('2'));
-    await tester.runAsync(recordsDb.close);
+    await tester.runAsync(meta.close);
   });
 
   testWidgets('分页日记可切页编辑，所有页仍写回同一个文件', (tester) async {

@@ -23,9 +23,8 @@ import 'package:lgroup_app_kit/data/diary_page_index_repository.dart';
 import 'package:lgroup_app_kit/data/diary_pages_migration.dart';
 import 'package:lgroup_app_kit/data/diary_tag_repository.dart';
 import 'package:lgroup_app_kit/data/diary_tag_search.dart';
-import 'package:lgroup_app_kit/data/diary_topic_records.dart';
-import 'package:lgroup_app_kit/data/diary_topic_repository.dart';
-import 'package:lgroup_app_kit/data/diary_topic_variables.dart';
+import 'package:lgroup_app_kit/data/diary_variable_repository.dart';
+import 'package:lgroup_app_kit/data/diary_variables.dart';
 import 'package:lgroup_app_kit/data/diary_attachment_markdown.dart';
 import 'package:lgroup_app_kit/data/diary_content_blocks.dart';
 import 'package:lgroup_app_kit/data/diary_pages.dart' as diary_pages;
@@ -52,12 +51,12 @@ import 'package:lgroup_app_kit/widgets/diary_side_panel.dart';
 import 'package:lgroup_app_kit/widgets/diary_toolbar_action_button.dart';
 import 'package:lgroup_app_kit/widgets/pane_viewport.dart';
 import 'package:lgroup_app_kit/widgets/diary_segment_edit_dialog.dart';
-import 'package:lgroup_app_kit/widgets/diary_topic_edit_dialog.dart';
+import 'package:lgroup_app_kit/widgets/diary_variable_changes_bar.dart';
 import 'package:lgroup_app_kit/widgets/diary_special_footer.dart';
 import 'package:lgroup_app_kit/widgets/image_viewer_dialog.dart';
 import 'package:lgroup_app_kit/widgets/library_item_picker.dart';
 
-import 'diary_topic_dialogs.dart';
+import 'diary_variable_dialogs.dart';
 
 import 'package:lgroup_app_kit/modules/dashboard/presentation/reminders/info_editor_dialog.dart';
 
@@ -179,19 +178,18 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
   late final DiaryPageIndexRepository _pageIndex = DiaryPageIndexRepository(
     _metaDatabase,
   );
-  late final DiaryTopicRepository _topicRepository = DiaryTopicRepository(
-    _metaDatabase,
-  );
-  late final DiaryTopicRecordRepository _topicRecords =
-      DiaryTopicRecordRepository(_metaDatabase);
+  late final DiaryVariableRepository _variableRepository =
+      DiaryVariableRepository(_metaDatabase);
+  late final DiaryVariableRecordRepository _variableRecords =
+      DiaryVariableRecordRepository(_metaDatabase);
   late final DiaryTagSearchService _tagSearchService = DiaryTagSearchService(
     pageIndex: _pageIndex,
   );
   late final DiarySearchService _diarySearchService = DiarySearchService(
     repository: widget.repository,
   );
-  List<DiaryTopic> _topics = const [];
-  List<DiaryTopic> _archivedTopics = const [];
+  List<DiaryVariable> _variables = const [];
+  List<DiaryVariableRecord> _todayVariableRecords = const [];
 
   /// 标签目录缓存，供页内标签编辑器的「选择已有标签」使用。
   List<DiaryTagCatalogItem> _availableTags = const [];
@@ -217,7 +215,7 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
     _visibleMonth = DateTime(_selectedDate.year, _selectedDate.month);
     widget.reminders?.addListener(_handleRemindersChanged);
     _loadInitial();
-    unawaited(_loadTopics());
+    unawaited(_loadVariables());
     unawaited(_loadAvailableTags());
     unawaited(_loadSidePanelVisibility());
   }
@@ -444,8 +442,6 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
     try {
       final report = await DiaryPagesMigration(
         repository: widget.repository,
-        topicRepository: _topicRepository,
-        recordRepository: _topicRecords,
         pageIndex: _pageIndex,
         tagRepository: _tagRepository,
         metaDatabase: _metaDatabase,
@@ -454,10 +450,9 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
         AppLogger.instance.info(
           'Diary',
           '页模型迁移：${report.days} 天 / ${report.pages} 页 / '
-              '${report.topicRecords} 条主题记录 / ${report.movedDocs} 份文档',
+              '${report.movedDocs} 份文档',
         );
       }
-      await _loadTopics();
     } catch (error, stackTrace) {
       AppLogger.instance.error(
         'Diary',
@@ -604,15 +599,6 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
     }
   }
 
-  /// 兼容碎片编辑器按变量名取累计值的接口；记录真相按稳定变量 id 存储。
-  Future<Map<String, int>> _topicTotalsByName(String topicId) async {
-    final byId = await _topicRecords.sumFor(topicId);
-    final variables = await _topicRepository.variablesOf(topicId);
-    return {
-      for (final variable in variables) variable.name: byId[variable.id] ?? 0,
-    };
-  }
-
   Future<({List<DiaryLibraryReference> references, Map<String, String> paths})>
   _resolveLibraryReferences(Iterable<String> lines) async {
     final references = <DiaryLibraryReference>[];
@@ -729,6 +715,25 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
           openSegmentById(pendingId);
         }
       });
+    }
+    unawaited(_loadVariableRecords(dateKey));
+  }
+
+  /// 加载选中日期的变量变化记录，供日记界面专用展示条使用。
+  Future<void> _loadVariableRecords(String dateKey) async {
+    try {
+      final records = await _variableRecords.recordsOnDate(dateKey);
+      if (!mounted || formatDateKey(_selectedDate) != dateKey) {
+        return;
+      }
+      setState(() => _todayVariableRecords = records);
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'DiaryVariable',
+        '加载当日变量变化失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
     }
   }
 
@@ -914,6 +919,7 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
       _blocks = DiaryContentBlocks.empty;
       _pages = [const diary_pages.DiaryPage(id: '', title: '', body: '')];
       _activePageIndex = 0;
+      _todayVariableRecords = const [];
       _savedContent = '';
       _wordCount = 0;
       _saveState = DiarySaveState.idle;
@@ -1253,10 +1259,6 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
     // 页模型下标签的真相在文件头部；修复过的文件里手写的标签也要参与展示，
     // 编辑结果以弹窗返回的列表为准。
     final initialTags = List<String>.from(segment.tags);
-    final variablesByTopic = <String, List<TopicVariable>>{};
-    for (final topic in _topics) {
-      variablesByTopic[topic.id] = await _topicRepository.variablesOf(topic.id);
-    }
     if (!mounted) {
       return;
     }
@@ -1266,9 +1268,6 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
         segment: segment,
         initialTags: initialTags,
         availableTags: availableTags,
-        availableTopics: _topics,
-        variablesByTopic: variablesByTopic,
-        loadTopicTotals: _topicTotalsByName,
         repository: widget.repository,
         asPanel: true,
       ),
@@ -1280,7 +1279,6 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
       // 弹窗里已确认过：直接用弹窗返回的（可能已编辑的）块还原文字。
       await _syncSegmentTags(result.segment.id, const []);
       await _restoreSegmentToBody(result.segment);
-      await _loadTopics();
       return;
     }
     final targetIndex =
@@ -1312,7 +1310,6 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
       result.segment.id,
       result.deleted ? const [] : result.tagNames,
     );
-    await _loadTopics();
     if (mounted) {
       _showMessage(result.deleted ? '已删除碎片' : '已保存碎片');
     }
@@ -1467,352 +1464,160 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
     await _loadAvailableTags();
   }
 
-  /// 顶栏「主题」入口：弹窗列出所有主题。
-  Future<void> _openTopicList() async {
+  /// 顶栏「变量」入口：管理全局变量并查看/记录数值变化。
+  Future<void> _openVariables() async {
     await showDialog<void>(
       context: context,
-      builder: (_) => TopicListDialog(
-        topics: _topics,
-        archivedTopics: _archivedTopics,
-        onOpenTopic: (topic) => unawaited(_openTopicDetail(topic)),
-        onCreateTopic: () => unawaited(_createTopic()),
-        onSearch: () => unawaited(_searchTopics()),
+      builder: (_) => DiaryVariablesDialog(
+        variableRepository: _variableRepository,
+        recordRepository: _variableRecords,
+        initialDateKey: _dateKey,
+        onChanged: () => unawaited(_refreshVariables()),
       ),
     );
+    await _refreshVariables();
   }
 
-  /// 打开主题详情：变量定义、累计值与记录都来自数据库，不碰日记正文。
-  Future<void> _openTopicDetail(DiaryTopic topic) async {
-    final variables = await _topicRepository.variablesOf(topic.id);
-    final totals = await _topicRecords.sumFor(topic.id);
-    final records = await _topicRecords.recordsFor(topic.id);
+  Future<void> _refreshVariables() async {
+    await _loadVariables();
     if (!mounted) {
       return;
     }
-    await showDialog<void>(
-      context: context,
-      builder: (_) => TopicDetailDialog(
-        topicTitle: topic.name,
-        description: topic.description,
-        archived: topic.isArchived,
-        variables: variables,
-        totals: totals,
-        records: records,
-        onEditTopic: topic.isArchived
-            ? null
-            : () => unawaited(_openTopicEditor(topic)),
-        onArchive: topic.isArchived
-            ? null
-            : () => unawaited(_archiveTopic(topic)),
-        onRestore: topic.isArchived
-            ? () => unawaited(_restoreTopic(topic))
-            : null,
-        onDelete: () => unawaited(_deleteTopic(topic)),
-        onCreateRecord: topic.isArchived
-            ? null
-            : () => unawaited(_editTopicRecord(topic, null)),
-        onEditRecord: topic.isArchived
-            ? null
-            : (record) => unawaited(_editTopicRecord(topic, record)),
-        onDeleteRecord: topic.isArchived
-            ? null
-            : (record) => unawaited(_deleteTopicRecord(topic, record)),
-      ),
-    );
+    await _loadVariableRecords(_dateKey);
   }
 
-  /// 新增 / 编辑一条主题记录；只写 `topic_records`，不触碰任何日记页。
-  Future<void> _editTopicRecord(
-    DiaryTopic topic,
-    DiaryTopicRecord? record,
-  ) async {
-    final variables = await _topicRepository.variablesOf(topic.id);
+  Future<void> _loadVariables() async {
+    try {
+      final variables = await _variableRepository.list();
+      if (!mounted) {
+        return;
+      }
+      setState(() => _variables = variables);
+    } catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'DiaryVariable',
+        '变量列表加载失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  /// 日记界面「记一笔」：先选变量，再以当前选中日期为默认日期记录变化。
+  Future<void> _addVariableRecordForToday() async {
+    final variables = _variables;
+    if (variables.isEmpty) {
+      await _openVariables();
+      return;
+    }
+    final variable = await showDialog<DiaryVariable>(
+      context: context,
+      builder: (_) => _VariablePickerDialog(variables: variables),
+    );
+    if (variable == null || !mounted) {
+      return;
+    }
+    final total = await _variableRecords.totalMicrosFor(variable.id);
     if (!mounted) {
       return;
     }
-    final result = await showDialog<TopicRecordEditResult>(
+    final result = await showDialog<VariableRecordFormResult>(
       context: context,
-      builder: (_) => TopicRecordDialog(
-        record: record,
-        variables: variables,
-        todayKey: _dateKey,
+      builder: (_) => VariableRecordDialog(
+        variable: variable,
+        initialDateKey: _dateKey,
+        baseTotalMicros: total,
       ),
     );
     if (result == null || !mounted) {
       return;
     }
     try {
-      if (record == null) {
-        await _topicRecords.add(
-          topicId: topic.id,
-          dateKey: result.dateKey,
-          note: result.note,
-          values: result.values,
-        );
-      } else {
-        await _topicRecords.update(
-          record.id,
-          dateKey: result.dateKey,
-          note: result.note,
-          values: result.values,
-        );
-      }
-      _showMessage(record == null ? '已添加主题记录' : '已保存主题记录');
-      final refreshed = await _topicRepository.byId(topic.id) ?? topic;
-      if (mounted) {
-        await _openTopicDetail(refreshed);
+      await _variableRecords.add(
+        variableId: variable.id,
+        dateKey: result.dateKey,
+        deltaMicros: result.deltaMicros,
+        note: result.note,
+      );
+      await _refreshVariables();
+      if (mounted && result.dateKey != _dateKey) {
+        _showMessage('已记录到 ${result.dateKey}');
       }
     } on ArgumentError catch (error) {
       if (mounted) {
-        context.showAppError('保存记录失败：${error.message ?? error}');
+        context.showAppError('保存变量记录失败：${error.message ?? error}');
       }
     } catch (error, stackTrace) {
       AppLogger.instance.error(
-        'Diary',
-        '保存主题记录失败：${topic.id}',
+        'DiaryVariable',
+        '保存变量记录失败',
         error: error,
         stackTrace: stackTrace,
       );
       if (mounted) {
-        context.showAppError('保存记录失败：$error');
+        context.showAppError('保存变量记录失败：$error');
       }
     }
   }
 
-  Future<void> _deleteTopicRecord(
-    DiaryTopic topic,
-    DiaryTopicRecord record,
-  ) async {
-    final confirmed = await showAppConfirm(
-      context,
-      title: '删除这条记录？',
-      message: '记录里的变量数值会一并删除，主题累计值会立即重算。',
-      actionLabel: '删除',
-      destructive: true,
-    );
-    if (!confirmed || !mounted) {
+  /// 点击当日变量变化条上的记录即可就地编辑。
+  Future<void> _editVariableRecord(DiaryVariableRecord record) async {
+    DiaryVariable? variable;
+    for (final item in _variables) {
+      if (item.id == record.variableId) {
+        variable = item;
+        break;
+      }
+    }
+    final target = variable;
+    if (target == null) {
       return;
     }
-    try {
-      await _topicRecords.delete(record.id);
-      final refreshed = await _topicRepository.byId(topic.id) ?? topic;
-      if (mounted) {
-        await _openTopicDetail(refreshed);
-      }
-    } catch (error, stackTrace) {
-      AppLogger.instance.error(
-        'Diary',
-        '删除主题记录失败：${record.id}',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      if (mounted) {
-        context.showAppError('删除记录失败：$error');
-      }
-    }
-  }
-
-  /// 编辑主题本身：名称、说明、变量定义，全部写入数据库。
-  Future<void> _openTopicEditor(DiaryTopic topic) async {
-    final variables = await _topicRepository.variablesOf(topic.id);
+    final total = await _variableRecords.totalMicrosFor(target.id);
     if (!mounted) {
       return;
     }
-    final result = await showDialog<DiaryTopicEditResult>(
+    final result = await showDialog<VariableRecordFormResult>(
       context: context,
-      builder: (_) => DiaryTopicEditDialog(topic: topic, variables: variables),
+      builder: (_) => VariableRecordDialog(
+        variable: target,
+        initialDateKey: record.dateKey,
+        baseTotalMicros: total - record.deltaMicros,
+        initialDeltaText: DiaryVariables.formatMicros(
+          record.deltaMicros,
+          target.scale,
+          unit: target.unit,
+        ),
+        initialNote: record.note,
+        title: '编辑变量记录',
+      ),
     );
     if (result == null || !mounted) {
       return;
     }
     try {
-      if (result.name != topic.name) {
-        await _topicRepository.rename(topic.id, result.name);
-      }
-      if (result.description != topic.description) {
-        await _topicRepository.updateDescription(topic.id, result.description);
-      }
-      // 记录按稳定 variable_id 存值，变量改名不需要重写历史数据。
-      await _topicRepository.setVariables(topic.id, result.variables);
-      await _loadTopics();
-      final updated = await _topicRepository.byId(topic.id);
-      if (!mounted || updated == null) {
-        return;
-      }
-      _showMessage('已保存主题「${updated.name}」');
-      await _openTopicDetail(updated);
+      await _variableRecords.update(
+        record.id,
+        dateKey: result.dateKey,
+        deltaMicros: result.deltaMicros,
+        note: result.note,
+      );
+      await _refreshVariables();
     } on ArgumentError catch (error) {
       if (mounted) {
-        context.showAppError('保存主题失败：${error.message ?? error}');
+        context.showAppError('保存变量记录失败：${error.message ?? error}');
       }
     } catch (error, stackTrace) {
       AppLogger.instance.error(
-        'Diary',
-        '保存主题失败',
+        'DiaryVariable',
+        '保存变量记录失败',
         error: error,
         stackTrace: stackTrace,
       );
       if (mounted) {
-        context.showAppError('保存主题失败：$error');
+        context.showAppError('保存变量记录失败：$error');
       }
     }
-  }
-
-  Future<void> _loadTopics() async {
-    try {
-      final all = await _topicRepository.list(includeArchived: true);
-      if (!mounted) {
-        return;
-      }
-      setState(() {
-        _topics = [
-          for (final topic in all)
-            if (!topic.isArchived) topic,
-        ];
-        _archivedTopics = [
-          for (final topic in all)
-            if (topic.isArchived) topic,
-        ];
-      });
-    } catch (error, stackTrace) {
-      AppLogger.instance.error(
-        'Diary',
-        '主题列表加载失败',
-        error: error,
-        stackTrace: stackTrace,
-      );
-    }
-  }
-
-  /// 归档主题：软删，主题记录全部保留，可随时恢复。
-  Future<void> _archiveTopic(DiaryTopic topic) async {
-    final confirmed = await showAppConfirm(
-      context,
-      title: '归档主题？',
-      message: '归档后主题从列表隐藏，它的变量定义与记录全部保留，可随时恢复。',
-      actionLabel: '归档',
-    );
-    if (!confirmed || !mounted) {
-      return;
-    }
-    try {
-      await _topicRepository.archive(topic.id);
-      await _loadTopics();
-      if (mounted) {
-        _showMessage('已归档主题「${topic.name}」');
-      }
-    } catch (error, stackTrace) {
-      AppLogger.instance.error(
-        'Diary',
-        '归档主题失败',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      if (mounted) {
-        context.showAppError('归档主题失败：$error');
-      }
-    }
-  }
-
-  Future<void> _restoreTopic(DiaryTopic topic) async {
-    try {
-      await _topicRepository.restore(topic.id);
-      await _loadTopics();
-      final restored = await _topicRepository.byId(topic.id);
-      if (!mounted) {
-        return;
-      }
-      _showMessage('已恢复主题「${topic.name}」');
-      if (restored != null) {
-        await _openTopicDetail(restored);
-      }
-    } catch (error, stackTrace) {
-      AppLogger.instance.error(
-        'Diary',
-        '恢复主题失败',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      if (mounted) {
-        context.showAppError('恢复主题失败：$error');
-      }
-    }
-  }
-
-  /// 硬删主题：级联删变量定义、记录与数值，日记页完全不受影响。
-  Future<void> _deleteTopic(DiaryTopic topic) async {
-    final confirmed = await showAppConfirm(
-      context,
-      title: '删除主题？',
-      message: '主题的变量定义与全部记录都会删除，无法恢复。日记正文与页不受影响。',
-      actionLabel: '删除',
-      destructive: true,
-    );
-    if (!confirmed || !mounted) {
-      return;
-    }
-    try {
-      await _topicRepository.delete(topic.id);
-      await _loadTopics();
-      if (mounted) {
-        _showMessage('已删除主题「${topic.name}」');
-      }
-    } catch (error, stackTrace) {
-      AppLogger.instance.error(
-        'Diary',
-        '删除主题失败',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      if (mounted) {
-        context.showAppError('删除主题失败：$error');
-      }
-    }
-  }
-
-  /// 新建主题：只写数据库记录，不再生成碎片文件。
-  Future<void> _createTopic() async {
-    final name = await showDialog<String>(
-      context: context,
-      builder: (_) => const TopicNameDialog(),
-    );
-    if (name == null || !mounted) {
-      return;
-    }
-    try {
-      final topic = await _topicRepository.create(name: name);
-      await _loadTopics();
-      if (!mounted) {
-        return;
-      }
-      // 建完直接进编辑面板：变量定义是主题最常见的第一步。
-      await _openTopicEditor(topic);
-    } on ArgumentError catch (error) {
-      if (mounted) {
-        context.showAppError('创建主题失败：${error.message ?? error}');
-      }
-    } catch (error, stackTrace) {
-      AppLogger.instance.error(
-        'Diary',
-        '创建主题失败',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      if (mounted) {
-        context.showAppError('创建主题失败：$error');
-      }
-    }
-  }
-
-  Future<void> _searchTopics() async {
-    final topic = await showDialog<DiaryTopic>(
-      context: context,
-      builder: (_) => TopicPickerDialog(topics: _topics),
-    );
-    if (topic == null || !mounted) {
-      return;
-    }
-    await _openTopicDetail(topic);
   }
 
   /// 全局 Segment 点击：先切到记录所在日期，再打开这条 Segment 的详情弹窗。
@@ -2213,11 +2018,11 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
           mainAxisSize: MainAxisSize.min,
           children: [
             DiaryToolbarActionButton(
-              icon: Icons.bookmark_rounded,
-              label: '主题',
-              count: _topics.length,
-              tooltip: '查看主题',
-              onTap: () => unawaited(_openTopicList()),
+              icon: Icons.tune_rounded,
+              label: '变量',
+              count: _variables.length,
+              tooltip: '查看日记变量',
+              onTap: () => unawaited(_openVariables()),
             ),
             DiaryToolbarActionButton(
               icon: Icons.label_rounded,
@@ -2517,6 +2322,17 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
                                 )
                               : _buildEditorBody(scheme, compact: compact),
                         ),
+                        if (!_loading && _variables.isNotEmpty)
+                          DiaryVariableChangesBar(
+                            dateKey: _dateKey,
+                            variables: _variables,
+                            records: _todayVariableRecords,
+                            onAdd: () =>
+                                unawaited(_addVariableRecordForToday()),
+                            onOpenVariables: () => unawaited(_openVariables()),
+                            onEditRecord: (record) =>
+                                unawaited(_editVariableRecord(record)),
+                          ),
                         if (!_loading && _hasFooterContent) ...[
                           Divider(
                             height: 1,
@@ -3353,6 +3169,57 @@ class _PageTitleFieldState extends State<_PageTitleField> {
           color: scheme.onSurfaceVariant.withValues(alpha: 0.5),
         ),
       ),
+    );
+  }
+}
+
+/// 选择要记录变化的变量。
+class _VariablePickerDialog extends StatelessWidget {
+  const _VariablePickerDialog({required this.variables});
+
+  final List<DiaryVariable> variables;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return AlertDialog(
+      title: const Text('选择变量'),
+      content: SizedBox(
+        width: 300,
+        child: ListView.builder(
+          shrinkWrap: true,
+          itemCount: variables.length,
+          itemBuilder: (context, index) {
+            final variable = variables[index];
+            return ListTile(
+              dense: true,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+              leading: Icon(
+                Icons.tune_rounded,
+                size: 17,
+                color: scheme.primary,
+              ),
+              title: Text(variable.name),
+              subtitle: variable.unit.isEmpty
+                  ? null
+                  : Text(
+                      '单位：${variable.unit}',
+                      style: TextStyle(
+                        fontSize: AppTextSizes.small,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+              onTap: () => Navigator.of(context).pop(variable),
+            );
+          },
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+      ],
     );
   }
 }

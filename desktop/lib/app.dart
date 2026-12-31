@@ -24,8 +24,6 @@ import 'package:lgroup_app_kit/data/diary_page_index_repository.dart';
 import 'package:lgroup_app_kit/data/diary_pages_migration.dart';
 import 'package:lgroup_app_kit/data/diary_repository.dart';
 import 'package:lgroup_app_kit/data/diary_tag_repository.dart';
-import 'package:lgroup_app_kit/data/diary_topic_records.dart';
-import 'package:lgroup_app_kit/data/diary_topic_repository.dart';
 import 'package:lgroup_app_kit/data/password_repository.dart';
 import 'package:lgroup_app_kit/data/project_repository.dart';
 import 'package:lgroup_app_kit/modules/dashboard/application/attention_delivery.dart';
@@ -799,8 +797,6 @@ class _LGroupAppState extends State<LGroupApp> {
       try {
         await DiaryPagesMigration(
           repository: _diaryRepository,
-          topicRepository: DiaryTopicRepository(pagesMeta),
-          recordRepository: DiaryTopicRecordRepository(pagesMeta),
           pageIndex: DiaryPageIndexRepository(pagesMeta),
           tagRepository: DiaryTagRepository(pagesMeta),
           metaDatabase: pagesMeta,

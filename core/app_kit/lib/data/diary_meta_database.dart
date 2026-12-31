@@ -14,7 +14,7 @@ class DiaryMetaDatabase {
 
   /// 元数据库当前 schema 版本。测试用它断言升级结果，避免再加一版迁移时
   /// 满仓库找硬编码数字。
-  static const int schemaVersion = 15;
+  static const int schemaVersion = 16;
 
   final Directory _directory;
   Database? _db;
@@ -46,15 +46,10 @@ class DiaryMetaDatabase {
       version: schemaVersion,
       onCreate: (db, version) async {
         await _createTagCatalog(db);
-        await _createTopics(db);
-        await _createTaggings(db);
         await _createReminders(db);
         await _createAppMeta(db);
-        await _createSegmentIndex(db);
-        await _createSegmentDeltas(db);
-        await _createTopicEntity(db);
-        await _createVariableLedger(db);
-        await _createTopicRecords(db);
+        await _createPageModelTables(db);
+        await _createDiaryVariablesTables(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -96,6 +91,9 @@ class DiaryMetaDatabase {
         }
         if (oldVersion < 15) {
           await _addReminderPageIdColumn(db);
+        }
+        if (oldVersion < 16) {
+          await _migrateToDiaryVariables(db);
         }
       },
     );
@@ -384,6 +382,82 @@ class DiaryMetaDatabase {
       'ON topic_variable_changes(topic_id, variable_id, created_at DESC, id DESC)',
     );
     AppLogger.instance.info('Diary', 'v13 迁移：变量稳定 id 与变更流水表');
+  }
+
+  /// 页索引与页标签两张派生表（可随时清空重建）。
+  static Future<void> _createPageModelTables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS page_index (
+        date_key TEXT NOT NULL,
+        page_id TEXT NOT NULL,
+        file_name TEXT NOT NULL,
+        title TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT '',
+        created_at INTEGER,
+        updated_at INTEGER,
+        mtime INTEGER,
+        size INTEGER,
+        PRIMARY KEY (date_key, page_id)
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_page_index_date ON page_index(date_key)',
+    );
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS page_tags (
+        date_key TEXT NOT NULL,
+        page_id TEXT NOT NULL,
+        tag TEXT NOT NULL,
+        PRIMARY KEY (date_key, page_id, tag)
+      )
+    ''');
+  }
+
+  /// v16：主题简化为「日记变量」——全局变量 + 增量记录，旧主题数据直接舍弃。
+  static Future<void> _migrateToDiaryVariables(Database db) async {
+    await db.execute('DROP TABLE IF EXISTS topics');
+    await db.execute('DROP TABLE IF EXISTS topic_variables');
+    await db.execute('DROP TABLE IF EXISTS topic_records');
+    await db.execute('DROP TABLE IF EXISTS topic_record_values');
+    await db.execute('DROP TABLE IF EXISTS topic_variable_changes');
+    await db.execute('DROP TABLE IF EXISTS taggings');
+    await db.execute('DROP TABLE IF EXISTS segment_index');
+    await db.execute('DROP TABLE IF EXISTS segment_tags');
+    await db.execute('DROP TABLE IF EXISTS segment_deltas');
+    await _createPageModelTables(db);
+    await _createDiaryVariablesTables(db);
+    AppLogger.instance.info('Diary', 'v16 迁移：主题改为日记变量');
+  }
+
+  static Future<void> _createDiaryVariablesTables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS diary_variables (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        unit TEXT NOT NULL DEFAULT '',
+        scale INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS diary_variable_records (
+        id TEXT PRIMARY KEY,
+        variable_id TEXT NOT NULL,
+        date_key TEXT NOT NULL,
+        delta_micros INTEGER NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        created_at INTEGER NOT NULL
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_variable_records_var_date '
+      'ON diary_variable_records(variable_id, date_key, created_at)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_variable_records_date '
+      'ON diary_variable_records(date_key)',
+    );
   }
 
   /// v14：页模型落库 + 主题记录独立成表。

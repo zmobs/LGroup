@@ -11,43 +11,12 @@ import 'diary_pages.dart';
 import 'diary_repository.dart';
 import 'diary_segment_markdown.dart';
 import 'diary_tag_repository.dart';
-import 'diary_topic_records.dart';
-import 'diary_topic_repository.dart';
-import 'diary_topic_variables.dart';
-
-/// 旧格式里"归属主题 + 增量"的碎片，迁移时转成一条主题记录。
-class LegacyTopicProgress {
-  const LegacyTopicProgress({
-    required this.dateKey,
-    required this.topicKey,
-    required this.topicName,
-    required this.title,
-    required this.body,
-    required this.deltas,
-    required this.variables,
-  });
-
-  final String dateKey;
-
-  /// 旧文件里的 `topic`：可能是 `tp_xxx` id，也可能是主题名。
-  final String topicKey;
-  final String topicName;
-  final String title;
-  final String body;
-
-  /// `名称:数值,...` 原文。
-  final String deltas;
-
-  /// 旧主题碎片头部的 `vars` 定义原文；普通进展为空。
-  final String variables;
-}
 
 /// 旧页 + 旧内联碎片 → 一页一碎的转换结果。
 class LegacyPageBundle {
-  const LegacyPageBundle({required this.pages, required this.topics});
+  const LegacyPageBundle({required this.pages});
 
   final List<DiaryPage> pages;
-  final List<LegacyTopicProgress> topics;
 }
 
 /// 把旧格式正文拆成"一页 = 一个碎片"。
@@ -62,7 +31,6 @@ class DiaryLegacyPages {
   static LegacyPageBundle convert(String content, {required String dateKey}) {
     final legacyPages = DiaryPages.split(content);
     final pages = <DiaryPage>[];
-    final topics = <LegacyTopicProgress>[];
     final usedIds = <String>{};
 
     for (final legacyPage in legacyPages) {
@@ -136,20 +104,6 @@ class DiaryLegacyPages {
             ),
           );
           titleUsed = true;
-          if (block.hasTopic &&
-              (block.hasDeltas || block.topicName.trim().isNotEmpty)) {
-            topics.add(
-              LegacyTopicProgress(
-                dateKey: dateKey,
-                topicKey: block.topic.trim(),
-                topicName: block.topicName.trim(),
-                title: block.title,
-                body: block.body,
-                deltas: block.deltas,
-                variables: block.variables,
-              ),
-            );
-          }
         } else if (block is DiaryTextBlock) {
           textLines.add(block.text);
         }
@@ -160,7 +114,7 @@ class DiaryLegacyPages {
     if (pages.isEmpty) {
       pages.add(DiaryPage(id: _newId(usedIds), title: '', body: ''));
     }
-    return LegacyPageBundle(pages: pages, topics: topics);
+    return LegacyPageBundle(pages: pages);
   }
 
   /// 统一成 `pg_` 前缀并去重；旧 `seg_` id 直接换前缀，方便用户对照。
@@ -195,30 +149,25 @@ class DiaryPagesMigrationReport {
   const DiaryPagesMigrationReport({
     this.days = 0,
     this.pages = 0,
-    this.topicRecords = 0,
     this.movedDocs = 0,
   });
 
   final int days;
   final int pages;
-  final int topicRecords;
   final int movedDocs;
 
-  bool get changed =>
-      days > 0 || pages > 0 || topicRecords > 0 || movedDocs > 0;
+  bool get changed => days > 0 || pages > 0 || movedDocs > 0;
 }
 
-/// 一次性把旧日记拆成"一页 = 一碎片"，并把旧主题进展转成主题记录。
+/// 一次性把旧日记拆成"一页 = 一碎片"。
 ///
 /// - 旧页标记、内联碎片、`seg_x.md` / `seg_x/content.md` 全部拆成独立页；
-/// - 旧碎片带 `topic` + `deltas` 时，先为对应主题建一条记录，再清掉页头字段；
+/// - 旧主题数据不再迁移（主题已简化为独立的日记变量）；
 /// - 旧碎片目录里的额外文档搬到 `pages/<pg_x>/`，不丢内容；
 /// - 标记写 `app_meta.pages_unified_v1`，失败不写、可续跑，重复执行无 diff。
 class DiaryPagesMigration {
   const DiaryPagesMigration({
     required this.repository,
-    required this.topicRepository,
-    required this.recordRepository,
     required this.pageIndex,
     required this.tagRepository,
     required this.metaDatabase,
@@ -227,8 +176,6 @@ class DiaryPagesMigration {
   static const String markerKey = 'pages_unified_v1';
 
   final DiaryRepository repository;
-  final DiaryTopicRepository topicRepository;
-  final DiaryTopicRecordRepository recordRepository;
   final DiaryPageIndexRepository pageIndex;
   final DiaryTagRepository tagRepository;
   final DiaryMetaDatabase metaDatabase;
@@ -241,7 +188,6 @@ class DiaryPagesMigration {
     final dates = await repository.entryDates();
     var days = 0;
     var pages = 0;
-    var records = 0;
     var movedDocs = 0;
     for (final dateKey in dates) {
       try {
@@ -250,7 +196,6 @@ class DiaryPagesMigration {
           continue;
         }
         final bundle = DiaryLegacyPages.convert(expanded, dateKey: dateKey);
-        records += await _convertTopics(bundle.topics);
         movedDocs += await _moveLegacyDocs(dateKey, bundle.pages);
         await repository.saveDay(
           dateKey,
@@ -276,7 +221,6 @@ class DiaryPagesMigration {
         return DiaryPagesMigrationReport(
           days: days,
           pages: pages,
-          topicRecords: records,
           movedDocs: movedDocs,
         );
       }
@@ -284,96 +228,13 @@ class DiaryPagesMigration {
     await metaDatabase.writeMeta(markerKey, '1');
     AppLogger.instance.info(
       'Diary',
-      '页模型迁移完成：$days 天 / $pages 页 / $records 条主题记录 / $movedDocs 份文档',
+      '页模型迁移完成：$days 天 / $pages 页 / $movedDocs 份文档',
     );
     return DiaryPagesMigrationReport(
       days: days,
       pages: pages,
-      topicRecords: records,
       movedDocs: movedDocs,
     );
-  }
-
-  Future<int> _convertTopics(List<LegacyTopicProgress> progresses) async {
-    var count = 0;
-    for (final progress in progresses) {
-      if (progress.deltas.trim().isEmpty) {
-        continue;
-      }
-      final topic = await _resolveTopic(progress);
-      var variables = await topicRepository.variablesOf(topic.id);
-      if (variables.isEmpty && progress.variables.trim().isNotEmpty) {
-        await topicRepository.setVariables(
-          topic.id,
-          TopicVariables.parseDefinitions(progress.variables),
-        );
-        variables = await topicRepository.variablesOf(topic.id);
-      }
-      final byName = TopicVariables.indexByName(variables);
-      final values = <String, int>{};
-      for (final part in progress.deltas.split(',')) {
-        final pieces = part.split(':');
-        if (pieces.length != 2) {
-          continue;
-        }
-        final variable = byName[pieces[0].trim()];
-        if (variable == null) {
-          continue;
-        }
-        final micros = TopicVariables.parseToMicros(pieces[1].trim());
-        if (micros == null) {
-          continue;
-        }
-        values[variable.id] = (values[variable.id] ?? 0) + micros;
-      }
-      if (values.isEmpty) {
-        continue;
-      }
-      await recordRepository.add(
-        topicId: topic.id,
-        dateKey: progress.dateKey,
-        note: _noteFor(progress),
-        values: values,
-      );
-      count++;
-    }
-    return count;
-  }
-
-  Future<DiaryTopic> _resolveTopic(LegacyTopicProgress progress) async {
-    final key = progress.topicKey.trim();
-    if (key.startsWith(DiaryTopicRepository.idPrefix)) {
-      final byId = await topicRepository.byId(key);
-      if (byId != null) {
-        return byId;
-      }
-    }
-    var name = progress.topicName.trim();
-    if (name.isEmpty) {
-      name = key;
-    }
-    if (name.isEmpty) {
-      name = '未命名主题';
-    }
-    final existing = await topicRepository.byName(name);
-    if (existing != null) {
-      return existing;
-    }
-    return topicRepository.create(
-      name: name,
-      variables: TopicVariables.parseDefinitions(progress.variables),
-    );
-  }
-
-  String _noteFor(LegacyTopicProgress progress) {
-    var note = progress.title.trim();
-    if (note.isEmpty) {
-      note = progress.body
-          .split('\n')
-          .map((line) => line.trim())
-          .firstWhere((line) => line.isNotEmpty, orElse: () => '');
-    }
-    return note.length <= 80 ? note : '${note.substring(0, 80)}…';
   }
 
   /// 把旧碎片目录里的额外文档搬到新页目录；旧目录/平铺文件随后删除。

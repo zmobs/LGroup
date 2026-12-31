@@ -1,18 +1,15 @@
-import 'dart:async';
+﻿import 'dart:async';
 
 import 'package:flutter/material.dart';
 
 import '../core/app_confirm.dart';
 import '../core/app_feedback.dart';
-import '../core/app_logger.dart';
 import '../composition/app_scope.dart';
 import '../core/design_tokens.dart';
 import '../core/formatters.dart';
 import '../data/diary_attachment_markdown.dart';
 import '../data/diary_repository.dart';
 import '../data/diary_segment_markdown.dart';
-import '../data/diary_topic_repository.dart';
-import '../data/diary_topic_variables.dart';
 import '../models/diary_tag_catalog.dart';
 import 'diary_tag_editor.dart';
 import 'diary_segment_attachments.dart';
@@ -97,9 +94,6 @@ class DiarySegmentEditDialog extends StatefulWidget {
     required this.segment,
     this.initialTags = const [],
     this.availableTags = const [],
-    this.availableTopics = const [],
-    this.variablesByTopic = const {},
-    this.loadTopicTotals,
     this.asPanel = false,
     this.repository,
     this.isNew = false,
@@ -108,17 +102,6 @@ class DiarySegmentEditDialog extends StatefulWidget {
   final DiarySegmentBlock segment;
   final List<String> initialTags;
   final List<DiaryTagCatalogItem> availableTags;
-
-  /// 可选的主题列表，供「归属主题」选择器展示。空列表时仍可手动清空归属。
-  final List<DiaryTopic> availableTopics;
-
-  /// 每个主题已声明的变量（主题 id → 变量定义）。碎片只能对这些变量记数。
-  final Map<String, List<TopicVariable>> variablesByTopic;
-
-  /// 读取某主题各变量的累计值（键=变量名，值=固定精度 micros）。
-  ///
-  /// 有它时变量行会显示「当前累计 → 保存后」的预览；为空时只显示本次增量。
-  final Future<Map<String, int>> Function(String topicId)? loadTopicTotals;
 
   /// true 时以右侧半屏面板呈现（由 [showDiarySegmentEditor] 负责路由与动画）；
   /// false 时保持原来的居中 AlertDialog，兼容既有调用与测试。
@@ -141,26 +124,9 @@ class DiarySegmentEditDialog extends StatefulWidget {
 class _DiarySegmentEditDialogState extends State<DiarySegmentEditDialog> {
   late final TextEditingController _bodyController;
 
-  /// 当前主题已声明变量的输入控制器；未声明的变量不出现在这里。
-  final Map<String, TextEditingController> _deltaControllers = {};
-
-  /// 原文里引用了未声明变量的条目，只读保留，保存时原样带回。
-  final List<String> _undefinedDeltas = [];
-
-  /// 当前主题各变量的累计值（micros）。[_totalsLoaded] 区分「还没加载」与「累计为 0」。
-  Map<String, int> _topicTotals = const {};
-  bool _totalsLoaded = false;
-
-  /// [_topicTotals] 对应的主题 id，用来判断换主题时要不要先清空旧累计。
-  String _totalsTopicId = '';
-
-  /// 主题切换时的请求序号，丢弃过期的累计查询结果。
-  int _totalsSerial = 0;
   final ScrollController _scrollController = ScrollController();
   late String _title;
   late String _status;
-  late String _topic;
-  late String _topicName;
   late final List<String> _tags;
   bool _deleted = false;
   bool _restoreToBody = false;
@@ -174,98 +140,14 @@ class _DiarySegmentEditDialogState extends State<DiarySegmentEditDialog> {
     _bodyController = TextEditingController(text: widget.segment.body);
     _title = widget.segment.title;
     _status = widget.segment.status;
-    _topic = widget.segment.topic;
-    _topicName = widget.segment.topicName;
-    _loadDeltas(_topic);
-    unawaited(_loadTopicTotals(_topic));
     _tags = [...widget.initialTags];
   }
 
   @override
   void dispose() {
     _bodyController.dispose();
-    for (final controller in _deltaControllers.values) {
-      controller.dispose();
-    }
     _scrollController.dispose();
     super.dispose();
-  }
-
-  /// 打开主题选择器；返回选中的主题（null 表示取消）。
-  Future<DiaryTopic?> _pickTopic() {
-    if (widget.availableTopics.isEmpty) {
-      return showDialog<DiaryTopic>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('归属主题'),
-          content: const Text('还没有主题。请先在侧栏「主题」里新建一个。'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(),
-              child: const Text('知道了'),
-            ),
-          ],
-        ),
-      );
-    }
-    return showDialog<DiaryTopic>(
-      context: context,
-      builder: (dialogContext) {
-        final queryController = TextEditingController();
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            final query = queryController.text.trim().toLowerCase();
-            final options = [
-              for (final topic in widget.availableTopics)
-                if (query.isEmpty || topic.name.toLowerCase().contains(query))
-                  topic,
-            ];
-            return AlertDialog(
-              title: const Text('归属主题'),
-              content: SizedBox(
-                width: 320,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: queryController,
-                      autofocus: true,
-                      decoration: const InputDecoration(
-                        labelText: '搜索主题',
-                        prefixIcon: Icon(Icons.search_rounded),
-                      ),
-                      onChanged: (_) => setDialogState(() {}),
-                    ),
-                    const SizedBox(height: 8),
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxHeight: 300),
-                      child: options.isEmpty
-                          ? const Text('没有匹配的主题')
-                          : ListView.builder(
-                              shrinkWrap: true,
-                              itemCount: options.length,
-                              itemBuilder: (context, index) => ListTile(
-                                title: Text(options[index].name),
-                                onTap: () =>
-                                    Navigator.of(dialogContext)
-                                        .pop(options[index]),
-                              ),
-                            ),
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(dialogContext).pop(),
-                  child: const Text('取消'),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
   }
 
   Future<void> _renameSegment() async {
@@ -349,241 +231,7 @@ class _DiarySegmentEditDialogState extends State<DiarySegmentEditDialog> {
     Navigator.of(context).pop(_buildResult());
   }
 
-  List<TopicVariable> get _currentVariables {
-    final id = _topic.trim();
-    if (id.isEmpty) {
-      return const <TopicVariable>[];
-    }
-    return widget.variablesByTopic[id] ?? const <TopicVariable>[];
-  }
-
-  /// 按当前主题重建输入框。换了主题就清空旧数值，不把别的主题的增量带过去。
-  void _loadDeltas(String topicId) {
-    for (final controller in _deltaControllers.values) {
-      controller.dispose();
-    }
-    _deltaControllers.clear();
-    _undefinedDeltas.clear();
-
-    final sameTopic = topicId.trim() == widget.segment.topic.trim();
-    final raw = <String, String>{};
-    if (sameTopic) {
-      for (final part in widget.segment.deltas.split(',')) {
-        final pieces = part.split(':');
-        if (pieces.length != 2) {
-          continue;
-        }
-        final name = pieces[0].trim();
-        if (name.isNotEmpty) {
-          raw[name] = pieces[1].trim();
-        }
-      }
-    }
-    for (final variable in _currentVariables) {
-      final controller = TextEditingController(
-        text: raw.remove(variable.name) ?? '',
-      );
-      // 数值一变就重建预览（当前累计 → 保存后）。
-      controller.addListener(_handleDeltaChanged);
-      _deltaControllers[variable.name] = controller;
-    }
-    for (final entry in raw.entries) {
-      _undefinedDeltas.add('${entry.key}:${entry.value}');
-    }
-  }
-
-  void _handleDeltaChanged() {
-    if (mounted) {
-      setState(() {});
-    }
-  }
-
-  /// 拉取主题累计值；换主题时用序号丢弃过期结果。
-  Future<void> _loadTopicTotals(String topicId) async {
-    final loader = widget.loadTopicTotals;
-    final id = topicId.trim();
-    final serial = ++_totalsSerial;
-    if (loader == null || id.isEmpty) {
-      if (mounted) {
-        setState(() {
-          _topicTotals = const {};
-          _totalsLoaded = false;
-          _totalsTopicId = '';
-        });
-      }
-      return;
-    }
-    // 换主题时先丢掉上一个主题的累计，避免加载期间预览拿错数字。
-    if (_totalsTopicId != id) {
-      setState(() {
-        _topicTotals = const {};
-        _totalsLoaded = false;
-      });
-    }
-    try {
-      final totals = await loader(id);
-      if (!mounted || serial != _totalsSerial) {
-        return;
-      }
-      setState(() {
-        _topicTotals = totals;
-        _totalsLoaded = true;
-        _totalsTopicId = id;
-      });
-    } catch (error, stackTrace) {
-      if (!mounted || serial != _totalsSerial) {
-        return;
-      }
-      AppLogger.instance.warn(
-        'Diary',
-        '读取主题变量累计失败：$id',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      setState(() {
-        _topicTotals = const {};
-        _totalsLoaded = false;
-        _totalsTopicId = '';
-      });
-    }
-  }
-
-  /// 按变量自己的整数单位步进：scale=0 走 1，scale=2 走 1.00。
-  void _nudgeDelta(TopicVariable variable, int direction) {
-    final controller = _deltaControllers[variable.name];
-    if (controller == null) {
-      return;
-    }
-    final current =
-        TopicVariables.parseValue(controller.text, variable.scale) ?? 0;
-    final text = TopicVariables.format(
-      current + direction * _unitFor(variable.scale),
-      variable.scale,
-    );
-    controller.value = TextEditingValue(
-      text: text,
-      selection: TextSelection.collapsed(offset: text.length),
-    );
-  }
-
-  static int _unitFor(int scale) {
-    var unit = 1;
-    for (var i = 0; i < scale; i++) {
-      unit *= 10;
-    }
-    return unit;
-  }
-
-  /// 碎片原文里已记录的增量（micros），只在主题没被切换时用作回滚基数。
-  Map<String, int> get _savedDeltaMicros {
-    if (_topic.trim() != widget.segment.topic.trim()) {
-      return const {};
-    }
-    final result = <String, int>{};
-    for (final part in widget.segment.deltas.split(',')) {
-      final pieces = part.split(':');
-      if (pieces.length != 2) {
-        continue;
-      }
-      final name = pieces[0].trim();
-      final micros = TopicVariables.parseToMicros(pieces[1].trim());
-      if (name.isNotEmpty && micros != null) {
-        result[name] = micros;
-      }
-    }
-    return result;
-  }
-
-  /// 变量行的预览：能拿到累计时给「当前累计 → 保存后」，否则只给本次增量。
-  ({String text, bool failed})? _deltaPreview(TopicVariable variable) {
-    final controller = _deltaControllers[variable.name];
-    if (controller == null) {
-      return null;
-    }
-    final text = controller.text.trim();
-    if (text.isNotEmpty &&
-        TopicVariables.parseValue(text, variable.scale) == null) {
-      return (text: '只能填数字，最多 ${variable.scale} 位小数', failed: true);
-    }
-    final inputMicros = text.isEmpty
-        ? 0
-        : (TopicVariables.parseToMicros(text) ?? 0);
-    if (!_totalsLoaded) {
-      if (text.isEmpty) {
-        return null;
-      }
-      return (
-        text: '本次 ${_signedMicros(inputMicros, variable)}',
-        failed: false,
-      );
-    }
-    final currentMicros = _topicTotals[variable.name] ?? 0;
-    final afterMicros =
-        currentMicros - (_savedDeltaMicros[variable.name] ?? 0) + inputMicros;
-    final currentText = TopicVariables.formatMicros(
-      currentMicros,
-      variable.scale,
-      unit: variable.unit,
-    );
-    final afterText = TopicVariables.formatMicros(
-      afterMicros,
-      variable.scale,
-      unit: variable.unit,
-    );
-    final diffMicros = afterMicros - currentMicros;
-    if (diffMicros == 0) {
-      return (text: '当前累计 $currentText → 保存后 $afterText', failed: false);
-    }
-    return (
-      text:
-          '当前累计 $currentText → 保存后 $afterText'
-          '（${_signedMicros(diffMicros, variable)}）',
-      failed: false,
-    );
-  }
-
-  /// 带符号的显示串：正数补 `+`，负数沿用 `format` 自带的 `-`。
-  static String _signedMicros(int micros, TopicVariable variable) {
-    final text = TopicVariables.formatMicros(
-      micros,
-      variable.scale,
-      unit: variable.unit,
-    );
-    return micros > 0 ? '+$text' : text;
-  }
-
-  /// 把各输入框拼回 `deltas` 原文；空输入视为不记该变量。
-  String get _deltasText {
-    final entries = <String>[];
-    for (final variable in _currentVariables) {
-      final text = _deltaControllers[variable.name]?.text.trim() ?? '';
-      if (text.isNotEmpty) {
-        entries.add('${variable.name}:$text');
-      }
-    }
-    entries.addAll(_undefinedDeltas);
-    return entries.join(',');
-  }
-
-  String? _validateDeltas() {
-    for (final variable in _currentVariables) {
-      final text = _deltaControllers[variable.name]?.text.trim() ?? '';
-      if (text.isEmpty) {
-        continue;
-      }
-      if (TopicVariables.parseValue(text, variable.scale) == null) {
-        return '变量「${variable.name}」的数值不合法：最多 ${variable.scale} 位小数';
-      }
-    }
-    return null;
-  }
-
   void _save() {
-    final error = _validateDeltas();
-    if (error != null) {
-      context.showAppError(error);
-      return;
-    }
     // 新增模式不许落一条空碎片：没有标题也没有正文就没什么可记的。
     if (widget.isNew &&
         _title.trim().isEmpty &&
@@ -606,18 +254,15 @@ class _DiarySegmentEditDialogState extends State<DiarySegmentEditDialog> {
       status: _status,
       collapsed: widget.segment.collapsed,
       body: body,
-      // 标签、创建时间、变量定义不属于这个弹窗的编辑范围，原样带回。
-      // 归属主题与变量增量由弹窗编辑；旧 logs 原样带回（迁移后一般为空，
-      // 但避免漏迁的历史文件在编辑时被抹掉内容）。
-      topic: _topic.trim(),
-      topicName: _topic.trim().isEmpty ? '' : _topicName.trim(),
-      // 可见范围与主题变量定义已不属于碎片：`global` / `vars` 只保留解析兜底，
-      // 保存时原样带回，避免旧文件在编辑一次后被静默改写。
+      // 标签、创建时间、旧主题字段不属于这个弹窗的编辑范围，原样带回，
+      // 避免旧文件在编辑一次后被静默改写。
+      topic: widget.segment.topic,
+      topicName: widget.segment.topicName,
       global: widget.segment.global,
       tags: [...widget.segment.tags],
       created: widget.segment.created,
       variables: widget.segment.variables,
-      deltas: _deltasText,
+      deltas: widget.segment.deltas,
       logs: widget.segment.logs,
     );
     return _restoreToBody
@@ -812,219 +457,12 @@ class _DiarySegmentEditDialogState extends State<DiarySegmentEditDialog> {
                 ..addAll(tags);
             }),
           ),
-          // 碎片只负责归属主题并记增量；主题本身的名称/变量在主题编辑里维护。
-          const SizedBox(height: AppSpacing.md),
-          _buildTopicRow(scheme),
-          const SizedBox(height: AppSpacing.md),
-          _buildDeltasRow(scheme),
         ],
       ),
     );
   }
 
   /// 归属主题的显示名：优先用列表里的当前名称，其次用文件快照，最后退回原值。
-  String get _topicLabel {
-    final raw = _topic.trim();
-    if (raw.isEmpty) {
-      return '';
-    }
-    for (final topic in widget.availableTopics) {
-      if (topic.id == raw) {
-        return topic.name;
-      }
-    }
-    final snapshot = _topicName.trim();
-    return snapshot.isEmpty ? raw : snapshot;
-  }
-
-  /// 归属主题：chip + 选择/清空入口。
-  Widget _buildTopicRow(ColorScheme scheme) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          '归属主题',
-          style: TextStyle(
-            fontSize: AppTextSizes.small,
-            fontWeight: FontWeight.w600,
-            color: scheme.onSurfaceVariant,
-          ),
-        ),
-        const SizedBox(height: 6),
-        Row(
-          children: [
-            if (_topic.trim().isNotEmpty)
-              InputChip(
-                avatar: const Icon(Icons.bookmark_rounded, size: 15),
-                label: Text(_topicLabel),
-                visualDensity: VisualDensity.compact,
-                onDeleted: () => setState(() {
-                  _topic = '';
-                  _topicName = '';
-                  _loadDeltas('');
-                }),
-              )
-            else
-              Text(
-                '未归属',
-                style: TextStyle(
-                  fontSize: AppTextSizes.small,
-                  color: scheme.onSurfaceVariant.withValues(alpha: 0.7),
-                ),
-              ),
-            const SizedBox(width: 8),
-            TextButton.icon(
-              onPressed: () async {
-                final picked = await _pickTopic();
-                if (picked != null && mounted) {
-                  setState(() {
-                    _topic = picked.id;
-                    _topicName = picked.name;
-                    _loadDeltas(picked.id);
-                  });
-                }
-              },
-              icon: const Icon(Icons.bookmark_add_rounded, size: 15),
-              label: Text(_topic.isEmpty ? '选择主题' : '更换'),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  /// 变量记录：只按当前主题已声明的变量逐项输入；主题没有变量时不显示。
-  ///
-  /// 每行是「− [数值] ＋」步进器加累计预览：数值仍可直接键入（正负、小数均可），
-  /// 留空表示本次不记这个变量。原文里引用未声明变量的条目只读保留，避免升级或
-  /// 手改文件后静默丢数据。
-  Widget _buildDeltasRow(ColorScheme scheme) {
-    final variables = _currentVariables;
-    if (variables.isEmpty && _undefinedDeltas.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          '变量记录',
-          style: TextStyle(
-            fontSize: AppTextSizes.small,
-            fontWeight: FontWeight.w600,
-            color: scheme.onSurfaceVariant,
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          '记的是本次增量，可正可负；留空表示这次不记。',
-          style: TextStyle(
-            fontSize: AppTextSizes.caption,
-            color: scheme.onSurfaceVariant.withValues(alpha: 0.75),
-          ),
-        ),
-        const SizedBox(height: 6),
-        for (final variable in variables) _buildDeltaRow(variable, scheme),
-        if (_undefinedDeltas.isNotEmpty)
-          Text(
-            '未声明的变量（原文保留，不参与汇总）：${_undefinedDeltas.join('，')}',
-            style: TextStyle(
-              fontSize: AppTextSizes.caption,
-              color: scheme.onSurfaceVariant,
-            ),
-          ),
-      ],
-    );
-  }
-
-  /// 一行变量：名称（单位）+ 步进按钮 + 数值框，下面跟累计预览。
-  Widget _buildDeltaRow(TopicVariable variable, ColorScheme scheme) {
-    final controller = _deltaControllers[variable.name];
-    final label = variable.unit.isEmpty
-        ? variable.name
-        : '${variable.name}（${variable.unit}）';
-    final preview = _deltaPreview(variable);
-    final stepLabel = variable.unit.isEmpty ? '1' : '1 ${variable.unit}';
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: AppTextSizes.small,
-                    fontWeight: FontWeight.w600,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-              IconButton(
-                tooltip: '减 $stepLabel',
-                onPressed: controller == null
-                    ? null
-                    : () => _nudgeDelta(variable, -1),
-                icon: const Icon(Icons.remove_rounded, size: 17),
-                visualDensity: VisualDensity.compact,
-              ),
-              SizedBox(
-                width: 96,
-                child: TextField(
-                  key: ValueKey('delta_${variable.id}_${variable.name}'),
-                  controller: controller,
-                  textAlign: TextAlign.center,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                    signed: true,
-                  ),
-                  decoration: InputDecoration(
-                    hintText: '不记',
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 10,
-                    ),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                  ),
-                ),
-              ),
-              IconButton(
-                tooltip: '加 $stepLabel',
-                onPressed: controller == null
-                    ? null
-                    : () => _nudgeDelta(variable, 1),
-                icon: const Icon(Icons.add_rounded, size: 17),
-                visualDensity: VisualDensity.compact,
-              ),
-            ],
-          ),
-          if (preview != null)
-            Padding(
-              padding: const EdgeInsets.only(left: 4, top: 2),
-              child: Text(
-                preview.text,
-                style: TextStyle(
-                  fontSize: AppTextSizes.caption,
-                  color: preview.failed
-                      ? scheme.error
-                      : scheme.onSurfaceVariant.withValues(alpha: 0.8),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  /// 标题栏：左侧状态、中间居中标题、右侧操作菜单。
-  ///
-  /// 左右各占固定宽度，标题始终居中且不再被两侧控件挤压。
   Widget _buildHeader(ColorScheme scheme) {
     final title = _title.trim();
     return SizedBox(

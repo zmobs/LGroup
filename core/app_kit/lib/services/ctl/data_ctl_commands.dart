@@ -5,7 +5,8 @@ import '../../data/diary_meta_database.dart';
 import '../../data/diary_repository.dart';
 import '../../data/diary_search.dart';
 import '../../data/diary_tag_repository.dart';
-import '../../data/diary_topic_repository.dart';
+import '../../data/diary_variable_repository.dart';
+import '../../data/diary_variables.dart';
 import '../../models/backup_models.dart';
 import '../../models/diary_reminder.dart';
 import '../../models/task_record.dart';
@@ -69,15 +70,14 @@ Map<String, Object?> _reminderJson(DiaryReminder item) {
   };
 }
 
-Map<String, Object?> _topicJson(DiaryTopic topic) {
+Map<String, Object?> _variableJson(DiaryVariable variable) {
   return <String, Object?>{
-    'id': topic.id,
-    'name': topic.name,
-    'description': topic.description,
-    'createdAt': topic.createdAt.toIso8601String(),
-    'updatedAt': topic.updatedAt.toIso8601String(),
-    if (topic.archivedAt != null)
-      'archivedAt': topic.archivedAt!.toIso8601String(),
+    'id': variable.id,
+    'name': variable.name,
+    'unit': variable.unit,
+    'scale': variable.scale,
+    'createdAt': variable.createdAt.toIso8601String(),
+    'updatedAt': variable.updatedAt.toIso8601String(),
   };
 }
 
@@ -392,31 +392,43 @@ List<CtlCommand> buildDiaryCtlCommands(
     ),
     CtlCommand(
       descriptor: CtlCommandDescriptor(
-        name: 'diary.topics.list',
+        name: 'diary.variables.list',
         domain: 'diary',
-        action: 'topics.list',
-        summary: '列出主题（可含归档）',
-        params: _schema(<String, Object?>{'includeArchived': _bool()}),
+        action: 'variables.list',
+        summary: '列出日记变量及当前累计值',
+        params: _schema(const <String, Object?>{}),
         risk: CtlRisk.read,
         requiresUnlock: true,
       ),
       handler: (context) async {
         final meta = _require(metaProvider(), '日记元数据');
-        final topics = await DiaryTopicRepository(meta)
-            .list(includeArchived: context.boolArg('includeArchived'));
+        final variables = await DiaryVariableRepository(meta).list();
+        final totals = await DiaryVariableRecordRepository(meta)
+            .totalsByVariable();
         return <String, Object?>{
-          'topics': <Object?>[for (final topic in topics) _topicJson(topic)],
+          'variables': <Object?>[
+            for (final variable in variables)
+              <String, Object?>{
+                ..._variableJson(variable),
+                'totalMicros': totals[variable.id] ?? 0,
+                'totalText': DiaryVariables.formatMicros(
+                  totals[variable.id] ?? 0,
+                  variable.scale,
+                  unit: variable.unit,
+                ),
+              },
+          ],
         };
       },
     ),
     CtlCommand(
       descriptor: CtlCommandDescriptor(
-        name: 'diary.topics.create',
+        name: 'diary.variables.create',
         domain: 'diary',
-        action: 'topics.create',
-        summary: '新建主题',
+        action: 'variables.create',
+        summary: '声明一个日记变量',
         params: _schema(
-          <String, Object?>{'name': _str(), 'description': _str()},
+          <String, Object?>{'name': _str(), 'unit': _str(), 'scale': _int()},
           required: <String>['name'],
         ),
         risk: CtlRisk.write,
@@ -425,18 +437,20 @@ List<CtlCommand> buildDiaryCtlCommands(
       handler: (context) async {
         final meta = _require(metaProvider(), '日记元数据');
         final name = context.stringArg('name') ?? '';
-        final description = context.stringArg('description') ?? '';
+        final unit = context.stringArg('unit') ?? '';
+        final scale = context.intArg('scale') ?? 0;
         if (context.dryRun) {
           return <String, Object?>{
             'dryRun': true,
             'name': name,
-            'description': description,
+            'unit': unit,
+            'scale': scale,
           };
         }
         try {
-          final topic = await DiaryTopicRepository(meta)
-              .create(name: name, description: description);
-          return _topicJson(topic);
+          final variable = await DiaryVariableRepository(meta)
+              .create(name: name, unit: unit, scale: scale);
+          return _variableJson(variable);
         } on ArgumentError catch (error) {
           throw CtlException(CtlErrorCodes.invalidArgs, '${error.message}');
         }

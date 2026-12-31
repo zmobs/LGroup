@@ -11,14 +11,14 @@
 | **页 Page** | 日记里唯一的内容原子：标题（可空）+ 正文 + 状态 + 标签 + 创建时间 | 一天 N 页；页签即页；默认页承载自由文本 |
 | **页附件/文档** | 页目录下的额外 Markdown 与资料库引用 | 归属页，不归属"当天" |
 | **提醒 Reminder** | 独立的定时功能 | 不属于页、不打标签；日记只记录"某页/某天发起了提醒" |
-| **主题 Topic** | 数据库记录：名称、说明、变量定义、带日期的记录 | 不承载内容，不出现在日记正文里 |
+| **日记变量 Variable** | 全局声明的具名变量 + 带日期的增量记录 | 不关联页、不承载内容；只写 `diary_annotations.db` |
 | **标签 Tag** | 页的轻量标记 | 目标只有页，没有提醒/主题 |
 
 推论：
 
 - 一天的主文件只是**有序索引**，不存正文。
 - "引用"（`library://item/<id>`）只写在页正文里，不再有"当天引用"这一层。
-- 主题记录与日记页互不依赖：删页不影响统计，改记录不碰任何 Markdown。
+- 变量记录与日记页互不依赖：删页不影响统计，记一笔不碰任何 Markdown。
 
 ## 2. 存储
 
@@ -59,7 +59,7 @@
 - **已删除字段**：`segment:start/end` 块标记、`topic`、`topicName`、`deltas`、`global`、`vars`。旧文件里的这些值只在迁移时解析，迁移后不再写。
 - **内联碎片入口已移除**：顶部「碎片」网格与右键「转化为碎片」都不再提供；`DiarySegmentMarkdown` 的解析/渲染只保留给旧格式兼容与迁移前兜底，新内容只通过页签分页创建页。
 
-## 3. 数据库（`diary_annotations.db` v14）
+## 3. 数据库（`diary_annotations.db` v16）
 
 ```sql
 CREATE TABLE page_index (
@@ -75,30 +75,31 @@ CREATE TABLE page_tags (
   PRIMARY KEY (date_key, page_id, tag)
 );
 
-CREATE TABLE topic_records (
-  id TEXT PRIMARY KEY, topic_id TEXT NOT NULL, date_key TEXT NOT NULL,
-  note TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+CREATE TABLE diary_variables (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  unit TEXT NOT NULL DEFAULT '', scale INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
 );
-CREATE INDEX idx_topic_records_topic ON topic_records(topic_id, date_key);
 
-CREATE TABLE topic_record_values (
-  record_id TEXT NOT NULL, variable_id TEXT NOT NULL, value INTEGER NOT NULL,
-  PRIMARY KEY (record_id, variable_id)
+CREATE TABLE diary_variable_records (
+  id TEXT PRIMARY KEY, variable_id TEXT NOT NULL, date_key TEXT NOT NULL,
+  delta_micros INTEGER NOT NULL, note TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
 );
 ```
 
 - `page_index` / `page_tags` 是纯派生表，可清空重建。
-- `topics` / `topic_variables` / `topic_records` / `topic_record_values` 是主题唯一真相，`clear()` 不得触碰。
+- `diary_variables` / `diary_variable_records` 是日记变量的唯一真相，`clear()` 不得触碰。
+- 旧主题表（`topics` / `topic_variables` / `topic_records` / `topic_record_values`）已在 v16 删除，旧数据舍弃。
 - 已删除表：`taggings`、`segment_index`、`segment_tags`、`segment_deltas`、`topic_variable_changes`。
 - 保留表：`tag_catalog`（名字/颜色）、`reminders`、`app_meta`。
 
-## 4. 主题
+## 4. 日记变量
 
-- 主题 = 一条 `topics` 记录 + 0..12 个变量定义 + N 条记录；`description` 是纯文本说明。
-- 记录有日期、备注、各变量的数值（按变量 `scale` 定点存储）。当前值 = 全部记录求和，不落盘。
-- 变量用稳定 `variable_id` 关联数值：**改名不重写任何记录**。
-- 入口只有主题列表/详情：新增、编辑、删除记录都在详情里；日记页没有任何"归属主题/变量增量"入口。
-- 删除主题：级联删变量定义、记录与数值（二次确认）。旧行为"保留碎片归属"不再适用。
+- 变量是全局声明的具名计量项（名称/单位/小数位），不再有主题层；改名不影响历史记录。
+- 每条记录是某天的一次增量（可正可负）+ 可选备注，统一按 micros 落库；当前值 = 全部增量求和，操作后数值按日期顺序累加派生，不落盘。
+- 记录不关联日记页；日记界面展示当日变量变化条（名称、增量、操作后数值），并提供「记一笔」与变量工作区（声明/编辑/删除变量、查看与编辑全部记录）。
+- 删除变量级联删除其记录（二次确认）。
 
 ## 5. 提醒
 
@@ -113,7 +114,7 @@ CREATE TABLE topic_record_values (
 
 1. 旧页标记 `<!-- page:start -->` 拆成页；页内内联碎片与 `seg_x.md` / `seg_x/content.md` 引用**各自变成独立页**。
 2. 旧的整天引用（`library://` 行）统一挂到当天第一页，报告中单列（旧模型无法还原页位置）。
-3. 旧碎片头部 `topic` + `deltas` → 为该主题建一条 `topic_records`（日期=当天、备注=标题/正文首行），随后清掉头部字段，正文保留为普通页。
+3. 旧碎片头部的 `topic` + `deltas` 不再迁移为变量记录（旧主题数据舍弃），正文保留为普通页。
 4. `seg_x/*.md` 额外文档移到 `pages/pg_x/*.md`；旧 id 统一改为 `pg_`。
 5. 重建 `page_index` / `page_tags`；删除 §3 列出的旧表与 `taggings`；`tag_catalog` 保留。
 6. 迁移前快照 `diary/` 与 `diary_annotations.db` 到 `<数据目录>/.migration_snapshots/pages_unified_v1/`；失败不写标记、可续跑；成功后写迁移报告。

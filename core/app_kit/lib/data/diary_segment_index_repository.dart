@@ -1,8 +1,7 @@
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+﻿import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'diary_meta_database.dart';
 import 'diary_segment_markdown.dart';
-import 'diary_topic_repository.dart';
 import 'diary_topic_variables.dart';
 
 /// Segment 索引里的一条记录。
@@ -252,7 +251,7 @@ class DiarySegmentIndexRepository {
     }
     final db = await _metaDatabase.database;
     final direction = newestFirst ? 'DESC' : 'ASC';
-    final byId = key.startsWith(DiaryTopicRepository.idPrefix);
+    final byId = key.startsWith('tp_');
     final rows = await db.query(
       'segment_index',
       where: byId ? 'topic_id = ?' : 'topic = ? COLLATE NOCASE',
@@ -274,7 +273,7 @@ class DiarySegmentIndexRepository {
       return const {};
     }
     final db = await _metaDatabase.database;
-    final byId = key.startsWith(DiaryTopicRepository.idPrefix);
+    final byId = key.startsWith('tp_');
     final rows = await db.rawQuery(
       'SELECT d.var_name AS name, SUM(d.value) AS total '
       'FROM segment_deltas d '
@@ -304,7 +303,7 @@ class DiarySegmentIndexRepository {
     if (raw.isEmpty) {
       return (id: '', name: '');
     }
-    if (raw.startsWith(DiaryTopicRepository.idPrefix)) {
+    if (raw.startsWith('tp_')) {
       final name = nameById[raw];
       if (name != null) {
         return (id: raw, name: name);
