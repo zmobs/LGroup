@@ -199,6 +199,46 @@
       },
       "description": "插件运行前依赖的可选系统组件 id（如 cef）；缺少组件或当前平台无制品时插件不可用，宿主会提示先安装组件"
     },
+    "requires": {
+      "type": "object",
+      "description": "宿主能力协商声明；要求宿主具备声明中的 DSL / 运行时特性",
+      "properties": {
+        "hostFeatures": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "ui.a11y.semanticsLabel",
+              "ui.action.multi",
+              "ui.action.setBusy",
+              "ui.action.timeoutDebounceRetry",
+              "ui.control.eventValue",
+              "ui.dataGrid.pageSize",
+              "ui.dataGrid.rowTapColumnWidth",
+              "ui.dialog.sizeActions",
+              "ui.field.onChangeAutofocus",
+              "ui.form.validation",
+              "ui.image.placeholderAspectRadius",
+              "ui.layout.constraints",
+              "ui.layout.gapNumber",
+              "ui.layout.paddingSides",
+              "ui.list.sortFilterSearch",
+              "ui.list.virtualization",
+              "ui.refresh.interval",
+              "ui.rowActions.node",
+              "ui.tabs",
+              "ui.template.itemIndexCount",
+              "ui.text.selectableOverflow"
+            ],
+            "pattern": "^[a-z][A-Za-z0-9._-]*$",
+            "maxLength": 64
+          },
+          "maxItems": 32,
+          "description": "宿主必须具备的特性 id；宿主不支持时拒绝加载并提示升级宿主或移除声明"
+        }
+      },
+      "additionalProperties": false
+    },
     "permissions": {
       "type": "array",
       "items": {

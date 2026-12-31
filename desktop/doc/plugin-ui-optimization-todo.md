@@ -1,6 +1,6 @@
 ﻿# DSL 引擎（plugin-ui）待优化清单
 
-> 状态：审查完成（2026-12-23）；**批次 1 已落地**（P0-1/2/3/7/9/10/12）；**批次 2 全部完成**（2026-12-31：P0-8/P1-1/P1-17/P1-18 + P0-4/P0-5/P0-6/P1-19）；**批次 3 前半已落地**（2026-12-31：P1-15/P1-22 + P1-6/P1-7 主要能力 + P1-20 的 timeoutMs/debounceMs）；剩余：P0-11、P1-20 retry、P1-21、P1-23、P1-6 链接/行高字距、P1-7 width 档位、P2-* 等
+> 状态：审查完成（2026-12-23）；**批次 1 已落地**（P0-1/2/3/7/9/10/12）；**批次 2 全部完成**（2026-12-31：P0-8/P1-1/P1-17/P1-18 + P0-4/P0-5/P0-6/P1-19）；**批次 3 前半已落地**（2026-12-31：P1-15/P1-22 + P1-6/P1-7 主要能力 + P1-20 的 timeoutMs/debounceMs）；**批次 3 后半已落地**（2026-12-31：P1-20 retry/P1-23 版本协商/P1-5 textField/P1-2 列表排序搜索过滤/P1-3 列宽与行点击及排序部分）；剩余：P0-11、P1-3 余项（固定表头与完整列排序交互）、P1-4、P1-11、P1-12、P1-21、P1-6 链接/行高字距、P1-7 width 档位、P2-* 等
 > 基线：`main@10f2c3e`（审查时点）
 > 范围：`core/plugin_core`（组件白名单 / ui.json 校验 / Host API 目录）+ `core/app_kit/lib/widgets/plugin_ui`（渲染器 / 控制器 / 页面宿主）+ `desktop/doc/plugin-ui-spec.md`
 > 说明：本清单只记录「表达力 / 运行时」缺口，不评价具体插件。每条给出证据 `file:line` 与建议方案；`[ ]` 用于逐条销账，`[x]` 表示已处理。
@@ -61,10 +61,12 @@
 
 - [x] **P1-1 `dialog` 增强**：宽度可配（或 `sm/md/lg`）、`title/description` 可绑定、底部 `actions` 支持多个动作按钮、提交中禁用态。
   - 已落地（2026-12-31）：`dialog` 新增 `size`（`sm`/`md`/`lg` 对应内容区宽 360/520/720，默认 `md`，可绑定）与 `actions`（可选数组，带 `type` 的通用叶子组件节点，通常为 `button`，不允许容器/嵌套 dialog）；`actions` 非空渲染在底部操作区，为空保持标题栏关闭按钮布局；`title/description/closeLabel` 绑定延续。提交中禁用态未做统一声明，现仅依赖按钮自身忙碌态（`busyLabel`/动作在途禁用）。契约见 `plugin-ui-spec.md` §4.1。
-- [ ] **P1-2 列表排序 / 过滤 / 搜索**：`list` 增加 `sortBy` / `filter` / `searchBind`（宿主侧执行，插件只声明）；本地分页与 `source` 分页共用交互。
-- [ ] **P1-3 `dataGrid` 增强**：列宽（固定/弹性/内容）、列排序、行点击、固定表头、行级 busy。（进展：行内已支持通用节点控件与节点级在途禁用 / 失败回滚，见 P0-14；列宽与排序仍待做）
+- [x] **P1-2 列表排序 / 过滤 / 搜索**：`list` 增加 `sortBy` / `filter` / `searchBind`（宿主侧执行，插件只声明）；本地分页与 `source` 分页共用交互。
+  - 已落地（2026-12-31 批次 3 后半）：`list` 新增 `sortBy`（字段名，支持点路径）、`sortOrder`（`asc`/`desc`，默认 `asc`）、`searchBind`（`form.*` 查询文本，大小写不敏感子串过滤）、`searchFields`（限定搜索字段数组，最多 16 项、每项 ≤64 字符，缺省搜索该项所有标量值）。限制：仅本地 `items` 列表生效，`list.source` 分页数据源不应用；过滤排序后的列表决定 `item.index` / `item.count`；未新增任意 `filter` 表达式（搜索关键字过滤由 `searchBind` / `searchFields` 承担）。契约见 `plugin-ui-spec.md` §4.2。
+- [ ] **P1-3 `dataGrid` 增强**：列宽（固定/弹性/内容）、列排序、行点击、固定表头、行级 busy。（进展：行内已支持通用节点控件与节点级在途禁用 / 失败回滚，见 P0-14；2026-12-31 批次 3 后半已落地 `columns[].width` 40–1200 固定列宽、`onRowTap` 数据单元格行点击（操作列按钮不触发）、`sortBy`/`sortOrder` 对 rows 排序后再分页/渲染；固定表头、点击表头切换排序等完整列排序交互仍待做）
 - [ ] **P1-4 补常见输入组件**：`slider`、`radio`、`datePicker` / `timePicker`、`chips`、`badge`；`numberField` 支持步进器样式与空值。
-- [ ] **P1-5 `textField` 交互补齐**：`onChange`（带去抖）、焦点/`autofocus`、错误态、`multiline` 行高控制、`secret` 的显示切换。
+- [x] **P1-5 `textField` 交互补齐**：`onChange`（带去抖）、焦点/`autofocus`、错误态、`multiline` 行高控制、`secret` 的显示切换。
+  - 已落地（2026-12-31 批次 3 后半）：`textField` 新增 `autofocus`（布尔或绑定）、`onChange`（动作，输入变化时先写回表单再触发，参数支持 `{{event.value}}`，可配合 `debounceMs`）；`secret:true` 输入框新增明文/密文切换按钮；字段错误提示已在 P0-4 实现。限制：`multiline` 行高控制未单独做。契约见 `plugin-ui-spec.md` §4.3。
 - [x] **P1-6 文本能力**：可选复制（`selectable`）、链接（`href` + 宿主打开）、`overflow`（`ellipsis` / `clip` / `fade`）、行高与字距 token。
   - 已落地（2026-12-31 批次 3 前半）：`text` 新增 `selectable`（布尔或绑定，渲染为 `SelectableText`）与 `overflow`（`ellipsis` / `clip` / `fade` / `visible` 或绑定；不写时沿用 `maxLines` 非空则 `ellipsis` 的旧行为）。未做：链接 `href` + 宿主打开、行高与字距 token。
 - [x] **P1-7 `image` 增强**：`placeholder` / `errorText`、圆角 token、`aspectRatio`、`width` 档位（配合 `xs` 图标）。
@@ -137,8 +139,9 @@
 - [x] **P1-18 一节点多动作**：`onTap` 支持数组（串行执行、失败即停）或 `then` 链；覆盖「打开弹窗 + 重置表单」「保存 + 刷新列表」。
   - 已落地（2026-12-31）：`onTap` / `onLongPress` / `button.onTap` 支持单个动作对象或动作对象数组（最多 8 个）；数组按顺序串行执行，某动作失败/超时/异常即停止后续动作；`confirm` 仍只确认一次；旧单对象完全兼容。`then` 链未单独实现。契约见 `plugin-ui-spec.md` §4.4。
 - [x] **P1-19 行级 / 节点级 busy**：当前去重按 `action+params`，按钮会单独变灰，但页面进度条是全局一条；补行内 spinner 与 `ui.set_busy` 声明。（已落地 2026-12-31：旧式 `dataGrid.rowActions` 按钮在动作在途时按钮内显示行内 spinner 并禁用；typed rowActions 控件此前已支持在途禁用/乐观态。页面控制器新增内建动作 `ui.set_busy`：参数 `value`（布尔，缺省 true），设置/清除页面手动忙碌态，反映在 `ui.busy` 绑定与宿主页面顶部进度条，与在途动作计数相互独立；插件使用需把 `ui.set_busy` 写进 `manifest.uses`。限制：`ui.set_busy` 是页面级手动忙碌态，不是节点/行级独立计数；节点级 busy 仍按动作在途推导）
-- [ ] **P1-20 声明式超时 / 去抖 / 重试**：动作对象支持 `timeoutMs`（宿主校验不超过硬上限）、`debounceMs`，替代只能靠宿主动作实现 `PluginActionTimeoutAware`。
-  - 进展（2026-12-31 批次 3 前半）：`timeoutMs`（100–600000，运行时按此钳制，优先于宿主动作默认超时）与 `debounceMs`（0–5000，对同一动作+同一参数连续触发只执行最后一次，忽略顶层 `value`/`event`）已落地；**`retry` 待做**。
+- [x] **P1-20 声明式超时 / 去抖 / 重试**：动作对象支持 `timeoutMs`（宿主校验不超过硬上限）、`debounceMs`，替代只能靠宿主动作实现 `PluginActionTimeoutAware`。
+  - 已落地（2026-12-31 批次 3 前半）：`timeoutMs`（100–600000，运行时按此钳制，优先于宿主动作默认超时）与 `debounceMs`（0–5000，对同一动作+同一参数连续触发只执行最后一次，忽略顶层 `value`/`event`）。
+  - 已落地（2026-12-31 批次 3 后半）：动作对象新增 `retry`（0–3 整数），动作失败（返回 `ok=false` / 超时 / 异常）时最多重试 `retry` 次、间隔约 100ms；最终成功按成功处理，最终失败才显示错误。至此 P1-20 完成。契约见 `plugin-ui-spec.md` §4.4。
 - [ ] **P1-21 错误定位**：失败结果支持 `fields: {路径: 文案}`，渲染器把错误挂到对应输入组件，而不是只显示页面顶部 error 条。
 
 ## 6. 无障碍、平台与工程
@@ -147,7 +150,8 @@
 
 - [x] **P1-22 语义与键盘**：节点支持 `semanticsLabel`；图标按钮必须有可读名称（tooltip 兜底）；页面声明 `focusOrder`；支持 Tab 顺序与 Enter/Space 激活。
   - 已落地（2026-12-31 批次 3 前半）：任意节点新增 `semanticsLabel`（字符串或绑定，≤100 字，用于 `Semantics` 读屏名称）；可点击节点（通用 `onTap`/`onLongPress`）支持 Tab 聚焦与 `Enter`/`Space` 激活，聚焦时有可见高亮；图标按钮无可见文字时语义名优先 `tooltip`，其次 `semanticsLabel`，最后兜底「操作」。限制：未提供自定义 `focusOrder` 属性，Tab 顺序按渲染树默认顺序。
-- [ ] **P1-23 未知属性 / 版本协商**：未知属性当前是 warning 并静默忽略（`ui_document.dart:387-397`），新包在旧宿主上会「少一块样式」。建议 manifest 增加 `minHostVersion` 或 `requires.hostFeatures`，安装/加载时显式提示。
+- [x] **P1-23 未知属性 / 版本协商**：未知属性当前是 warning 并静默忽略（`ui_document.dart:387-397`），新包在旧宿主上会「少一块样式」。建议 manifest 增加 `minHostVersion` 或 `requires.hostFeatures`，安装/加载时显式提示。
+  - 已落地（2026-12-31 批次 3 后半）：manifest 顶层新增可选 `requires: {hostFeatures: [...]}`（数组最多 32 项，每项匹配 `^[a-z][a-z0-9._-]*$` 且 ≤64）；宿主维护 `kSupportedHostFeatures`，声明当前宿主不支持的 feature 时 manifest 校验失败（插件禁用并给出原因），旧宿主会拒绝依赖新能力的插件。与 `minAppVersion` 分工：`minAppVersion` 继续负责最低 App 版本，`requires.hostFeatures` 负责能力集协商。限制：UI 文档未知属性仍为 warning 并静默忽略，未改为错误；能力依赖需显式写入 `requires.hostFeatures`。契约见 `plugin-ui-spec.md` 字段约束表与 §13.1。
 
 ### P2
 
@@ -185,7 +189,9 @@
 
 前半已完成（2026-12-31）：P1-15 页面级定时刷新（仅声明式页面宿主静默刷新）、P1-22 无障碍（`semanticsLabel` + Tab 聚焦/Enter/Space 激活 + 图标按钮语义名兜底，未提供自定义 `focusOrder`）、P1-6 文本能力（`selectable` / `overflow`，未做链接与行高字距）、P1-7 `image` 增强（`placeholder` / `errorText` / `aspectRatio` / `radius`，`width` 档位未单独做）、P1-20 声明式超时/去抖（`timeoutMs` / `debounceMs` 已落地，`retry` 待做）。
 
-剩余：P0-11 共享元素、P1-20 `retry`、P1-21 错误定位、P1-23 版本协商、P1-6 链接/行高字距、P1-7 `width` 档位、P2-*（P2-1 渲染性能、P2-2 多语言、P2-3 调试工具、P2-4 渲染测试基线、P2-5 脚本 UI 对齐）等。
+后半已完成（2026-12-31）：P1-20 `retry`（0–3 次、约 100ms 间隔，最终成功按成功处理，最终失败才报错，P1-20 完成）、P1-23 版本协商（manifest 可选 `requires.hostFeatures`，宿主 `kSupportedHostFeatures` 校验不支持即禁用并给出原因；`minAppVersion` 仍负责最低 App 版本；UI 未知属性仍为 warning）、P1-5 `textField` 交互（`autofocus` / `onChange` + `{{event.value}}` / `secret` 明文密文切换；`multiline` 行高未单独做）、P1-2 `list` 排序搜索过滤（`sortBy` / `sortOrder` / `searchBind` / `searchFields`，仅本地 `items` 列表、不含 `source` 分页源，过滤排序后决定 `item.index` / `item.count`）、P1-3 `dataGrid` 部分增强（`columns[].width` / `onRowTap` / `sortBy` / `sortOrder`；`P1-3` 仍保持未完成）。
+
+剩余：P0-11 共享元素、P1-4 常见输入组件、P1-11 `section` 可折叠、P1-12 栅格、P1-21 错误定位、P1-3 余项（固定表头、点击表头切换排序等完整列排序交互）、P1-6 链接/行高字距、P1-7 `width` 档位、P0-13 格式化器扩展、P2-*（P2-1 渲染性能、P2-2 多语言、P2-3 调试工具、P2-4 渲染测试基线、P2-5 脚本 UI 对齐）等。
 
 ## 8. 验收与门禁
 

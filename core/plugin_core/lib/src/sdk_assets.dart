@@ -205,6 +205,20 @@ Map<String, Object?> buildManifestSchema() {
         _stringSchema(pattern: r'^[a-z][a-z0-9_-]*$', maxLength: 64),
         description: '插件运行前依赖的可选系统组件 id（如 cef）；缺少组件或当前平台无制品时插件不可用，宿主会提示先安装组件',
       ),
+      'requires': _objectSchema(
+        description: '宿主能力协商声明；要求宿主具备声明中的 DSL / 运行时特性',
+        properties: <String, Object?>{
+          'hostFeatures': _arraySchema(
+            _stringSchema(
+              pattern: r'^[a-z][A-Za-z0-9._-]*$',
+              maxLength: 64,
+              values: kSupportedHostFeatures.toList()..sort(),
+            ),
+            maxItems: 32,
+            description: '宿主必须具备的特性 id；宿主不支持时拒绝加载并提示升级宿主或移除声明',
+          ),
+        },
+      ),
       'permissions': _arraySchema(
         _stringSchema(values: kPluginPermissions.toList()..sort()),
       ),

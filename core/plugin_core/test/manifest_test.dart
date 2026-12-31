@@ -637,5 +637,73 @@ void main() {
         };
       expect(parsePluginManifest(wrongEntry).value, isNull);
     });
+
+    test('requires.hostFeatures 合法通过并回写', () {
+      final json = mottoManifest()
+        ..['requires'] = <String, Object?>{
+          'hostFeatures': <Object?>[
+            'ui.action.multi',
+            'ui.list.sortFilterSearch',
+          ],
+        };
+      final result = parsePluginManifest(json);
+      expect(result.ok, isTrue, reason: result.issues.join('\n'));
+      expect(result.value!.hostFeatures, <String>[
+        'ui.action.multi',
+        'ui.list.sortFilterSearch',
+      ]);
+      expect(result.value!.toJson()['requires'], <String, Object?>{
+        'hostFeatures': <String>[
+          'ui.action.multi',
+          'ui.list.sortFilterSearch',
+        ],
+      });
+
+      final defaulted = parsePluginManifest(mottoManifest());
+      expect(defaulted.value!.hostFeatures, isEmpty);
+      expect(defaulted.value!.toJson().containsKey('requires'), isFalse);
+    });
+
+    test('requires.hostFeatures 未知特性/非法声明报错', () {
+      final unknown = mottoManifest()
+        ..['requires'] = <String, Object?>{
+          'hostFeatures': <Object?>['ui.future.feature'],
+        };
+      final unknownResult = parsePluginManifest(unknown);
+      expect(unknownResult.hasErrors, isTrue);
+      expect(
+        unknownResult.errors.any(
+          (issue) =>
+              issue.path == 'manifest.requires.hostFeatures[0]' &&
+              issue.message.contains('宿主不支持'),
+        ),
+        isTrue,
+      );
+
+      final notList = mottoManifest()
+        ..['requires'] = <String, Object?>{
+          'hostFeatures': 'ui.action.multi',
+        };
+      expect(parsePluginManifest(notList).hasErrors, isTrue);
+
+      final notObject = mottoManifest()..['requires'] = <Object?>['ui.action.multi'];
+      expect(parsePluginManifest(notObject).hasErrors, isTrue);
+
+      for (final bad in const <Object?>['', 'UI.Action', 42]) {
+        final json = mottoManifest()
+          ..['requires'] = <String, Object?>{
+            'hostFeatures': <Object?>[bad],
+          };
+        final result = parsePluginManifest(json);
+        expect(result.hasErrors, isTrue, reason: '$bad');
+        expect(
+          result.errors.any(
+            (issue) => issue.path == 'manifest.requires.hostFeatures[0]',
+          ),
+          isTrue,
+          reason: '$bad',
+        );
+      }
+    });
   });
 }

@@ -2049,6 +2049,294 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: fallback)));
     expect(find.text('加载失败'), findsOneWidget);
   });
+
+  test('retry=2 失败两次后成功则合并 state 且无 error', () async {
+    final dispatcher = _FakeDispatcher();
+    dispatcher.handlers['test.retry'] = (_) {
+      if (dispatcher.calls.length < 3) {
+        return const PluginActionResult.failure('临时失败');
+      }
+      return const PluginActionResult(state: <String, Object?>{'done': true});
+    };
+    final controller = PluginUiController(
+      pluginId: 'test',
+      document: _document(<String, Object?>{
+        'type': 'column',
+        'children': <Object?>[],
+      }),
+      dispatcher: dispatcher,
+    );
+    final ok = await controller.dispatchPrepared(
+      const PluginUiActionRef(action: 'test.retry', retry: 2),
+      const <String, Object?>{},
+    );
+    expect(ok, isTrue);
+    expect(dispatcher.calls.length, 3);
+    expect(controller.state['done'], isTrue);
+    expect(controller.error, isNull);
+    controller.dispose();
+  });
+
+  test('retry=1 始终失败则调用两次并显示最终错误', () async {
+    final dispatcher = _FakeDispatcher();
+    dispatcher.handlers['test.retry'] = (_) =>
+        const PluginActionResult.failure('最终失败');
+    final controller = PluginUiController(
+      pluginId: 'test',
+      document: _document(<String, Object?>{
+        'type': 'column',
+        'children': <Object?>[],
+      }),
+      dispatcher: dispatcher,
+    );
+    final ok = await controller.dispatchPrepared(
+      const PluginUiActionRef(action: 'test.retry', retry: 1),
+      const <String, Object?>{},
+    );
+    expect(ok, isFalse);
+    expect(dispatcher.calls.length, 2);
+    expect(controller.error, '最终失败');
+    controller.dispose();
+  });
+
+  testWidgets('renderer 解析动作 retry 并在失败后重试', (tester) async {
+    final dispatcher = _FakeDispatcher();
+    dispatcher.handlers['test.retry'] = (_) {
+      if (dispatcher.calls.length < 2) {
+        return const PluginActionResult.failure('临时失败');
+      }
+      return const PluginActionResult(state: <String, Object?>{'done': true});
+    };
+    final document = _document(<String, Object?>{
+      'type': 'button',
+      'label': '重试',
+      'onTap': <String, Object?>{'action': 'test.retry', 'retry': 1},
+    });
+    await _pump(tester, document: document, dispatcher: dispatcher);
+    await tester.tap(find.text('重试'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 120));
+    await tester.pumpAndSettle();
+    expect(dispatcher.calls.length, 2);
+    expect(find.text('临时失败'), findsNothing);
+  });
+
+  testWidgets('textField autofocus 并触发 onChange（去抖只执行最后一次）', (tester) async {
+    final dispatcher = _FakeDispatcher();
+    final document = _document(<String, Object?>{
+      'type': 'textField',
+      'bind': 'form.q',
+      'label': '查询',
+      'testKey': 'q',
+      'autofocus': true,
+      'onChange': <String, Object?>{
+        'action': 'test.q',
+        'debounceMs': 80,
+        'params': <String, Object?>{'value': '{{event.value}}'},
+      },
+    });
+    await _pump(tester, document: document, dispatcher: dispatcher);
+    final field = tester.widget<TextField>(
+      find.byKey(const ValueKey<String>('plugin:test:q:input')),
+    );
+    expect(field.autofocus, isTrue);
+    expect(field.focusNode?.hasFocus, isTrue);
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('plugin:test:q:input')),
+      'a',
+    );
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('plugin:test:q:input')),
+      'ab',
+    );
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('plugin:test:q:input')),
+      'abc',
+    );
+    await tester.pump(const Duration(milliseconds: 120));
+    await tester.pump();
+    final calls = dispatcher.calls
+        .where((call) => call.action == 'test.q')
+        .toList();
+    expect(calls.length, 1);
+    expect(calls.single.params['value'], 'abc');
+  });
+
+  testWidgets('textField secret 默认隐藏并可切换显示', (tester) async {
+    final document = _document(<String, Object?>{
+      'type': 'textField',
+      'bind': 'form.secret',
+      'label': '密钥',
+      'testKey': 'secret',
+      'secret': true,
+    });
+    await _pump(tester, document: document, dispatcher: _FakeDispatcher());
+    final input = find.byKey(
+      const ValueKey<String>('plugin:test:secret:input'),
+    );
+    expect(tester.widget<TextField>(input).obscureText, isTrue);
+    expect(find.byIcon(Icons.visibility_off), findsOneWidget);
+
+    await tester.tap(find.byTooltip('显示'));
+    await tester.pump();
+    expect(tester.widget<TextField>(input).obscureText, isFalse);
+    expect(find.byIcon(Icons.visibility), findsOneWidget);
+
+    await tester.tap(find.byTooltip('隐藏'));
+    await tester.pump();
+    expect(tester.widget<TextField>(input).obscureText, isTrue);
+  });
+
+  testWidgets('list 支持 searchBind 过滤与 sortBy/sortOrder 排序并更新 count', (
+    tester,
+  ) async {
+    final document = _document(<String, Object?>{
+      'type': 'column',
+      'children': <Object?>[
+        <String, Object?>{
+          'type': 'textField',
+          'bind': 'form.q',
+          'testKey': 'q',
+        },
+        <String, Object?>{
+          'type': 'list',
+          'items': <String, Object?>{'bind': 'state.items'},
+          'searchBind': 'form.q',
+          'sortBy': 'name',
+          'sortOrder': 'desc',
+          'item': <String, Object?>{
+            'type': 'row',
+            'children': <Object?>[
+              <String, Object?>{
+                'type': 'text',
+                'text': <String, Object?>{'bind': 'item.name'},
+              },
+              <String, Object?>{
+                'type': 'text',
+                'text': <String, Object?>{'bind': 'item.count'},
+              },
+            ],
+          },
+        },
+      ],
+    });
+    await _pump(
+      tester,
+      document: document,
+      dispatcher: _FakeDispatcher(),
+      initialState: const <String, Object?>{
+        'items': <Object?>[
+          <String, Object?>{'name': 'alpha'},
+          <String, Object?>{'name': 'beta'},
+          <String, Object?>{'name': 'delta'},
+          <String, Object?>{'name': 'gamma'},
+        ],
+      },
+      initialForm: const <String, Object?>{'q': ''},
+    );
+    expect(find.text('4'), findsNWidgets(4));
+    expect(
+      tester.getTopLeft(find.text('gamma')).dy,
+      lessThan(tester.getTopLeft(find.text('delta')).dy),
+    );
+    expect(
+      tester.getTopLeft(find.text('delta')).dy,
+      lessThan(tester.getTopLeft(find.text('beta')).dy),
+    );
+
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('plugin:test:q:input')),
+      'ta',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('alpha'), findsNothing);
+    expect(find.text('gamma'), findsNothing);
+    expect(find.text('delta'), findsOneWidget);
+    expect(find.text('beta'), findsOneWidget);
+    expect(find.text('2'), findsNWidgets(2));
+    expect(
+      tester.getTopLeft(find.text('delta')).dy,
+      lessThan(tester.getTopLeft(find.text('beta')).dy),
+    );
+  });
+
+  testWidgets('dataGrid 支持 sortBy/sortOrder、列 width 与 onRowTap', (
+    tester,
+  ) async {
+    final dispatcher = _FakeDispatcher();
+    final document = _document(<String, Object?>{
+      'type': 'dataGrid',
+      'rows': <String, Object?>{'bind': 'state.rows'},
+      'sortBy': 'name',
+      'sortOrder': 'desc',
+      'columns': <Object?>[
+        <String, Object?>{'key': 'name', 'label': '名称', 'width': 140},
+        <String, Object?>{'key': 'size', 'label': '大小'},
+      ],
+      'onRowTap': <String, Object?>{
+        'action': 'row.tap',
+        'params': <String, Object?>{
+          'name': '{{item.name}}',
+          'index': '{{item.index}}',
+          'count': '{{item.count}}',
+        },
+      },
+      'rowActions': <Object?>[
+        <String, Object?>{
+          'label': '操作',
+          'onTap': <String, Object?>{
+            'action': 'row.action',
+            'params': <String, Object?>{'name': '{{item.name}}'},
+          },
+        },
+      ],
+    });
+    await _pump(
+      tester,
+      document: document,
+      dispatcher: dispatcher,
+      initialState: const <String, Object?>{
+        'rows': <Object?>[
+          <String, Object?>{'name': 'A', 'size': 1},
+          <String, Object?>{'name': 'B', 'size': 2},
+          <String, Object?>{'name': 'C', 'size': 3},
+        ],
+      },
+    );
+    expect(
+      tester.getTopLeft(find.text('C')).dy,
+      lessThan(tester.getTopLeft(find.text('B')).dy),
+    );
+    expect(
+      tester.getTopLeft(find.text('B')).dy,
+      lessThan(tester.getTopLeft(find.text('A')).dy),
+    );
+    final table = tester.widget<Table>(find.byType(Table));
+    expect(table.columnWidths?[0], isA<FixedColumnWidth>());
+    expect((table.columnWidths![0]! as FixedColumnWidth).value, 140);
+    expect(table.columnWidths?[1], isA<FlexColumnWidth>());
+
+    await tester.tap(find.text('B'));
+    await tester.pumpAndSettle();
+    final tapCall = dispatcher.calls.last;
+    expect(tapCall.action, 'row.tap');
+    expect(tapCall.params['name'], 'B');
+    expect(tapCall.params['index'], 1);
+    expect(tapCall.params['count'], 3);
+
+    await tester.tap(find.widgetWithText(TextButton, '操作').first);
+    await tester.pumpAndSettle();
+    final actionCall = dispatcher.calls.last;
+    expect(actionCall.action, 'row.action');
+    expect(actionCall.params['name'], 'C');
+    expect(
+      dispatcher.calls.where((call) => call.action == 'row.tap').length,
+      1,
+    );
+  });
 }
 
 class _AsyncDispatcher implements PluginActionDispatcher {

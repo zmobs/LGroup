@@ -1,4 +1,4 @@
-/// UI 组件白名单与样式 token。
+﻿/// UI 组件白名单与样式 token。
 ///
 /// 这里只声明「允许哪些组件、每个组件允许哪些属性」，具体渲染在 Flutter 宿主；
 /// 插件核心包保持纯 Dart，渲染器按 `type` 分派。
@@ -144,6 +144,10 @@ const Map<String, PluginComponentSpec> kPluginComponents =
           'emptyText',
           'keyField',
           'loadingBind',
+          'sortBy',
+          'sortOrder',
+          'searchBind',
+          'searchFields',
         },
         requiredProps: <String>{'item'},
       ),
@@ -168,6 +172,8 @@ const Map<String, PluginComponentSpec> kPluginComponents =
           'enabled',
           'required',
           'secret',
+          'autofocus',
+          'onChange',
         },
         requiredProps: <String>{'bind'},
       ),
@@ -195,6 +201,9 @@ const Map<String, PluginComponentSpec> kPluginComponents =
           'selectBind',
           'rowActions',
           'pageSize',
+          'onRowTap',
+          'sortBy',
+          'sortOrder',
         },
         requiredProps: <String>{'rows'},
       ),

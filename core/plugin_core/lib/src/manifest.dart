@@ -78,6 +78,31 @@ const Set<String> kPluginPermissions = <String>{
   'component.browser',
 };
 
+/// 宿主当前支持的 DSL / 运行时特性 id（供 manifest `requires.hostFeatures` 协商）。
+const Set<String> kSupportedHostFeatures = <String>{
+  'ui.rowActions.node',
+  'ui.control.eventValue',
+  'ui.layout.gapNumber',
+  'ui.layout.paddingSides',
+  'ui.layout.constraints',
+  'ui.action.multi',
+  'ui.action.timeoutDebounceRetry',
+  'ui.template.itemIndexCount',
+  'ui.dialog.sizeActions',
+  'ui.tabs',
+  'ui.form.validation',
+  'ui.list.virtualization',
+  'ui.list.sortFilterSearch',
+  'ui.dataGrid.pageSize',
+  'ui.dataGrid.rowTapColumnWidth',
+  'ui.action.setBusy',
+  'ui.refresh.interval',
+  'ui.text.selectableOverflow',
+  'ui.image.placeholderAspectRadius',
+  'ui.a11y.semanticsLabel',
+  'ui.field.onChangeAutofocus',
+};
+
 /// 原生插件当前支持的 sidecar ABI 版本。
 ///
 /// 宿主与 sidecar 握手时校验；升版本意味着旧二进制不能直接加载。
@@ -161,6 +186,7 @@ final class PluginManifest {
     required this.uses,
     this.provides = const <String>[],
     this.requiresComponents = const <String>[],
+    this.hostFeatures = const <String>[],
     this.kind = PluginKind.ui,
     this.render = PluginUiRender.declarative,
     this.uiPath,
@@ -261,6 +287,9 @@ final class PluginManifest {
   /// 不可用，并提示先安装对应组件；provider 发现也会跳过这些插件。
   final List<String> requiresComponents;
 
+  /// 插件要求宿主具备的 DSL / 运行时特性 id（`requires.hostFeatures`）。
+  final List<String> hostFeatures;
+
   final String description;
 
   /// 当前版本的更新日志；纯文本，可按行分条，展示在插件市场与更新确认框。
@@ -313,6 +342,10 @@ final class PluginManifest {
       if (provides.isNotEmpty) 'provides': provides,
       if (requiresComponents.isNotEmpty)
         'requiresComponents': requiresComponents,
+      if (hostFeatures.isNotEmpty)
+        'requires': <String, Object?>{
+          'hostFeatures': hostFeatures,
+        },
       'ui': uiPath,
       if (cleanupPath != null) 'cleanup': cleanupPath,
       'uses': uses,
@@ -539,6 +572,7 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
 
   final uses = _parseUses(map, issues);
   final requiresComponents = _parseRequiresComponents(map, issues);
+  final hostFeatures = _parseRequiresHostFeatures(map, issues);
 
   final native = _parseNative(map, issues, permissions);
 
@@ -638,6 +672,7 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
       'uses',
       'provides',
       'requiresComponents',
+      'requires',
       'dashboard',
       'fileOpeners',
       'vision',
@@ -675,6 +710,7 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
       uses: uses,
       provides: provides,
       requiresComponents: requiresComponents,
+      hostFeatures: hostFeatures,
       kind: kind,
       render: render,
       permissions: permissions,
@@ -866,6 +902,82 @@ List<String> _parseRequiresComponents(
       continue;
     }
     result.add(id);
+  }
+  return List<String>.unmodifiable(result);
+}
+
+final RegExp _hostFeaturePattern = RegExp(r'^[a-z][A-Za-z0-9._-]*$');
+
+List<String> _parseRequiresHostFeatures(
+  Map<String, Object?> map,
+  List<PluginIssue> issues,
+) {
+  final raw = map['requires'];
+  if (raw == null) {
+    return const <String>[];
+  }
+  const root = 'manifest.requires';
+  final requires = asJsonMap(raw);
+  if (requires == null) {
+    issues.add(const PluginIssue(root, 'requires 必须是对象'));
+    return const <String>[];
+  }
+  _warnUnknownKeys(
+    requires,
+    const <String>{'hostFeatures'},
+    root,
+    issues,
+  );
+  final rawFeatures = requires['hostFeatures'];
+  if (rawFeatures == null) {
+    return const <String>[];
+  }
+  const featuresRoot = 'manifest.requires.hostFeatures';
+  final list = asJsonList(rawFeatures);
+  if (list == null) {
+    issues.add(const PluginIssue(featuresRoot, 'hostFeatures 必须是数组'));
+    return const <String>[];
+  }
+  if (list.length > 32) {
+    issues.add(const PluginIssue(featuresRoot, 'hostFeatures 最多 32 项'));
+  }
+  final result = <String>[];
+  for (var index = 0; index < list.length; index++) {
+    final value = list[index];
+    final path = indexPath(featuresRoot, index);
+    if (value is! String) {
+      issues.add(PluginIssue(path, '宿主特性 id 必须是字符串'));
+      continue;
+    }
+    final feature = value.trim();
+    if (feature.isEmpty ||
+        feature.runes.length > 64 ||
+        !_hostFeaturePattern.hasMatch(feature)) {
+      issues.add(
+        PluginIssue(path, '宿主特性 id「$value」不合法（如 ui.action.multi）'),
+      );
+      continue;
+    }
+    if (!kSupportedHostFeatures.contains(feature)) {
+      issues.add(
+        PluginIssue(
+          path,
+          '宿主不支持特性「$feature」，请升级宿主或移除声明',
+        ),
+      );
+      continue;
+    }
+    if (result.contains(feature)) {
+      issues.add(
+        PluginIssue(
+          path,
+          '宿主特性「$feature」重复声明',
+          severity: PluginIssueSeverity.warning,
+        ),
+      );
+      continue;
+    }
+    result.add(feature);
   }
   return List<String>.unmodifiable(result);
 }

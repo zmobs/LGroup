@@ -1678,5 +1678,176 @@ void main() {
       );
       expect(badPlaceholder.hasErrors, isTrue);
     });
+
+    test('动作 retry 合法 0/3 解析到 ActionRef，越界报错', () {
+      for (final retry in const <int>[0, 3]) {
+        final result = parsePluginUiDocument(
+          _doc(
+            <String, Object?>{'type': 'text', 'text': 'x'},
+            onLoad: <String, Object?>{
+              'action': 'motto.load',
+              'retry': retry,
+            },
+          ),
+          allowedActions: mottoActions,
+        );
+        expect(result.ok, isTrue, reason: result.issues.join('\n'));
+        expect(result.value!.onLoad!.retry, retry);
+        expect(result.value!.onLoad!.toJson()['retry'], retry);
+      }
+
+      for (final retry in const <int>[4, -1]) {
+        final result = parsePluginUiDocument(
+          _doc(
+            <String, Object?>{'type': 'text', 'text': 'x'},
+            onLoad: <String, Object?>{
+              'action': 'motto.load',
+              'retry': retry,
+            },
+          ),
+          allowedActions: mottoActions,
+        );
+        expect(result.hasErrors, isTrue, reason: '$retry');
+        expect(
+          result.errors.any((issue) => issue.path == 'ui.onLoad.retry'),
+          isTrue,
+          reason: '$retry',
+        );
+      }
+    });
+
+    test('textField autofocus 与 onChange 校验', () {
+      final ok = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'column',
+          'children': <Object?>[
+            <String, Object?>{
+              'type': 'textField',
+              'bind': 'form.name',
+              'autofocus': true,
+              'onChange': <String, Object?>{'action': 'motto.save'},
+            },
+            <String, Object?>{
+              'type': 'textField',
+              'bind': 'form.title',
+              'autofocus': <String, Object?>{'bind': 'state.autoFocus'},
+            },
+          ],
+        }),
+      );
+      expect(ok.ok, isTrue, reason: ok.issues.join('\n'));
+
+      final bad = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'textField',
+          'bind': 'form.name',
+          'onChange': <String, Object?>{'params': <String, Object?>{}},
+        }),
+      );
+      expect(bad.hasErrors, isTrue);
+      expect(
+        bad.errors.any((issue) => issue.path.endsWith('onChange.action')),
+        isTrue,
+      );
+    });
+
+    test('list 排序/过滤/搜索字段校验', () {
+      final ok = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'list',
+          'items': <String, Object?>{'bind': 'state.rows'},
+          'item': <String, Object?>{'type': 'text', 'text': 'x'},
+          'sortBy': 'name',
+          'sortOrder': 'asc',
+          'searchBind': 'form.search',
+          'searchFields': <Object?>['name', 'description'],
+        }),
+      );
+      expect(ok.ok, isTrue, reason: ok.issues.join('\n'));
+
+      final badBind = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'list',
+          'items': <String, Object?>{'bind': 'state.rows'},
+          'item': <String, Object?>{'type': 'text', 'text': 'x'},
+          'searchBind': 'state.search',
+        }),
+      );
+      expect(badBind.hasErrors, isTrue);
+      expect(
+        badBind.errors.any((issue) => issue.path.endsWith('searchBind')),
+        isTrue,
+      );
+
+      final badOrder = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'list',
+          'items': <String, Object?>{'bind': 'state.rows'},
+          'item': <String, Object?>{'type': 'text', 'text': 'x'},
+          'sortOrder': 'up',
+        }),
+      );
+      expect(badOrder.hasErrors, isTrue);
+      expect(
+        badOrder.errors.any((issue) => issue.path.endsWith('sortOrder')),
+        isTrue,
+      );
+
+      final badFields = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'list',
+          'items': <String, Object?>{'bind': 'state.rows'},
+          'item': <String, Object?>{'type': 'text', 'text': 'x'},
+          'searchFields': 'name',
+        }),
+      );
+      expect(badFields.hasErrors, isTrue);
+      expect(
+        badFields.errors.any((issue) => issue.path.endsWith('searchFields')),
+        isTrue,
+      );
+    });
+
+    test('dataGrid onRowTap/sort/columns.width 校验', () {
+      final ok = parsePluginUiDocument(
+        _doc(<String, Object?>{
+          'type': 'dataGrid',
+          'rows': <String, Object?>{'bind': 'state.rows'},
+          'columns': <Object?>[
+            <String, Object?>{
+              'key': 'name',
+              'label': '名称',
+              'width': 120,
+            },
+          ],
+          'onRowTap': <String, Object?>{'action': 'motto.load'},
+          'sortBy': 'name',
+          'sortOrder': 'desc',
+        }),
+      );
+      expect(ok.ok, isTrue, reason: ok.issues.join('\n'));
+
+      for (final width in const <num>[10, 2000]) {
+        final bad = parsePluginUiDocument(
+          _doc(<String, Object?>{
+            'type': 'dataGrid',
+            'rows': <String, Object?>{'bind': 'state.rows'},
+            'columns': <Object?>[
+              <String, Object?>{
+                'key': 'name',
+                'label': '名称',
+                'width': width,
+              },
+            ],
+          }),
+        );
+        expect(bad.hasErrors, isTrue, reason: '$width');
+        expect(
+          bad.errors.any((issue) => issue.path.endsWith('.width')),
+          isTrue,
+          reason: '$width',
+        );
+      }
+    });
   });
 }

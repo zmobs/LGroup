@@ -824,9 +824,27 @@ class PluginUiRenderer extends StatelessWidget {
     final resolved = rawItems is Map
         ? controller.resolveBoundValue(rawItems)
         : controller.listValue(_string(rawItems) ?? '');
-    final items = resolved is List
-        ? resolved.cast<Object?>()
-        : const <Object?>[];
+    var items = resolved is List ? resolved.cast<Object?>() : const <Object?>[];
+    final searchBind = _propString('searchBind')?.trim();
+    if (searchBind != null && searchBind.isNotEmpty) {
+      final rawQuery = controller.resolvePath(searchBind);
+      final query = rawQuery == null ? '' : rawQuery.toString().trim();
+      if (query.isNotEmpty) {
+        final searchFields = <String>[
+          for (final raw in _list(_propValue('searchFields')))
+            if (raw is String && raw.trim().isNotEmpty) raw.trim(),
+        ];
+        items = <Object?>[
+          for (final item in items)
+            if (_matchesPluginSearch(item, query, searchFields)) item,
+        ];
+      }
+    }
+    items = _sortPluginItems(
+      items,
+      _propString('sortBy'),
+      _propString('sortOrder'),
+    );
     final itemTemplate = _node(_props['item']);
     final emptyText = _propString('emptyText') ?? '暂无内容';
     final keyField = _string(_props['keyField']) ?? 'id';
@@ -955,6 +973,8 @@ class PluginUiRenderer extends StatelessWidget {
         multiline: _bool(_props['multiline']),
         enabled: _props['enabled'] != false,
         secret: _bool(_props['secret']),
+        autofocus: _propBool('autofocus'),
+        onChange: _actionRef(_props['onChange']),
         testKey: node.testKey,
       ),
     );
@@ -1122,7 +1142,12 @@ class PluginUiRenderer extends StatelessWidget {
   Widget _buildDataGrid(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final rawRows = controller.resolveBoundValue(_props['rows']);
-    final rows = rawRows is List ? rawRows.cast<Object?>() : const <Object?>[];
+    final rows = _sortPluginItems(
+      rawRows is List ? rawRows.cast<Object?>() : const <Object?>[],
+      _propString('sortBy'),
+      _propString('sortOrder'),
+    );
+    final rowTap = _actionRef(_props['onRowTap']);
     final boundColumns = controller.resolveBoundValue(_props['columnsBind']);
     final rawColumns = boundColumns is List
         ? boundColumns
@@ -1138,12 +1163,16 @@ class PluginUiRenderer extends StatelessWidget {
       if (key == null || label == null) {
         continue;
       }
+      final rawWidth = map['width'];
       columns.add(
         _DataGridColumn(
           key: key,
           label: label,
           align: _string(map['align']),
           format: _string(map['format']),
+          width: rawWidth is num
+              ? rawWidth.toDouble().clamp(40, 1200).toDouble()
+              : null,
         ),
       );
     }
@@ -1234,13 +1263,17 @@ class PluginUiRenderer extends StatelessWidget {
                   ),
                 ),
               for (final column in columns)
-                _gridCell(
-                  gridContext,
-                  controller.formatValue(
-                    rowController.resolvePath('item.${column.key}'),
-                    column.format,
+                _wrapGridRowTap(
+                  rowTap,
+                  rowController,
+                  _gridCell(
+                    gridContext,
+                    controller.formatValue(
+                      rowController.resolvePath('item.${column.key}'),
+                      column.format,
+                    ),
+                    align: column.align,
                   ),
-                  align: column.align,
                 ),
               if (actions.isNotEmpty)
                 Padding(
@@ -1269,7 +1302,9 @@ class PluginUiRenderer extends StatelessWidget {
         columnWidths: <int, TableColumnWidth>{
           if (selectBind != null) 0: const IntrinsicColumnWidth(),
           for (var index = 0; index < columns.length; index++)
-            index + (selectBind == null ? 0 : 1): const FlexColumnWidth(),
+            index + (selectBind == null ? 0 : 1): columns[index].width != null
+                ? FixedColumnWidth(columns[index].width!)
+                : const FlexColumnWidth(),
           if (actions.isNotEmpty)
             columns.length + (selectBind == null ? 0 : 1):
                 const IntrinsicColumnWidth(),
@@ -1290,6 +1325,20 @@ class PluginUiRenderer extends StatelessWidget {
       );
     }
     return buildTable(context, 0, rows.length);
+  }
+
+  Widget _wrapGridRowTap(
+    PluginUiActionRef? action,
+    PluginUiController rowController,
+    Widget child,
+  ) {
+    if (action == null) {
+      return child;
+    }
+    return _PluginTappable(
+      onTap: () => unawaited(rowController.dispatch(action)),
+      child: child,
+    );
   }
 
   Widget _gridCell(
@@ -1928,11 +1977,13 @@ class PluginUiRenderer extends StatelessWidget {
     }
     final rawTimeout = map['timeoutMs'];
     final rawDebounce = map['debounceMs'];
+    final rawRetry = map['retry'];
     return PluginUiActionRef(
       action: action,
       params: _map(map['params']) ?? const <String, Object?>{},
       timeoutMs: rawTimeout is num ? rawTimeout.toInt() : null,
       debounceMs: rawDebounce is num ? rawDebounce.toInt() : null,
+      retry: rawRetry is num ? rawRetry.toInt().clamp(0, 3).toInt() : null,
     );
   }
 
@@ -2381,6 +2432,8 @@ class _PluginTextField extends StatefulWidget {
     this.multiline = false,
     this.enabled = true,
     this.secret = false,
+    this.autofocus = false,
+    this.onChange,
     this.testKey,
   });
 
@@ -2395,6 +2448,8 @@ class _PluginTextField extends StatefulWidget {
 
   /// 密钥类输入：用密码框显示，避免 API Key 直接暴露在屏幕上。
   final bool secret;
+  final bool autofocus;
+  final PluginUiActionRef? onChange;
   final String? testKey;
 
   @override
@@ -2406,6 +2461,7 @@ class _PluginTextFieldState extends State<_PluginTextField> {
     text: _current,
   );
   final FocusNode _focus = FocusNode();
+  bool _obscured = true;
 
   String get _current {
     final value = widget.controller.resolvePath(widget.bind);
@@ -2441,14 +2497,28 @@ class _PluginTextFieldState extends State<_PluginTextField> {
       maxLength: widget.maxLength,
       maxLines: widget.multiline ? 4 : 1,
       minLines: 1,
-      obscureText: widget.secret,
-      onChanged: (value) => widget.controller.setFormValue(widget.bind, value),
+      autofocus: widget.autofocus,
+      obscureText: widget.secret && _obscured,
+      onChanged: (value) {
+        widget.controller.setFormValue(widget.bind, value);
+        final action = widget.onChange;
+        if (action != null) {
+          unawaited(widget.controller.dispatchEvent(action, value: value));
+        }
+      },
       decoration: InputDecoration(
         labelText: widget.label,
         hintText: widget.placeholder,
         counterText: widget.maxLength == null ? null : '',
         border: const OutlineInputBorder(),
         isDense: true,
+        suffixIcon: widget.secret
+            ? IconButton(
+                tooltip: _obscured ? '显示' : '隐藏',
+                icon: Icon(_obscured ? Icons.visibility_off : Icons.visibility),
+                onPressed: () => setState(() => _obscured = !_obscured),
+              )
+            : null,
       ),
     );
   }
@@ -3270,12 +3340,14 @@ class _DataGridColumn {
     required this.label,
     this.align,
     this.format,
+    this.width,
   });
 
   final String key;
   final String label;
   final String? align;
   final String? format;
+  final double? width;
 }
 
 class _DataGridAction {
@@ -3577,6 +3649,96 @@ class _PluginPagedListState extends State<_PluginPagedList> {
       child: renderer,
     );
   }
+}
+
+Object? _readPluginItemField(Object? item, String path) {
+  Object? current = item;
+  for (final segment in path.split('.')) {
+    if (segment.isEmpty) {
+      continue;
+    }
+    if (current is Map) {
+      current = current[segment];
+    } else if (current is List) {
+      final index = int.tryParse(segment);
+      if (index == null || index < 0 || index >= current.length) {
+        return null;
+      }
+      current = current[index];
+    } else {
+      return null;
+    }
+  }
+  return current;
+}
+
+int _comparePluginItemValues(Object? a, Object? b) {
+  if (a is num && b is num) {
+    return a.compareTo(b);
+  }
+  final left = a == null ? '' : a.toString();
+  final right = b == null ? '' : b.toString();
+  return left.compareTo(right);
+}
+
+List<Object?> _sortPluginItems(
+  List<Object?> items,
+  String? sortBy,
+  String? sortOrder,
+) {
+  if (sortBy == null || sortBy.trim().isEmpty) {
+    return List<Object?>.of(items);
+  }
+  final path = sortBy.trim();
+  final descending = (sortOrder ?? '').trim().toLowerCase() == 'desc';
+  final indexed = <({int index, Object? item})>[
+    for (var index = 0; index < items.length; index++)
+      (index: index, item: items[index]),
+  ];
+  indexed.sort((a, b) {
+    final comparison = _comparePluginItemValues(
+      _readPluginItemField(a.item, path),
+      _readPluginItemField(b.item, path),
+    );
+    if (comparison != 0) {
+      return descending ? -comparison : comparison;
+    }
+    return a.index.compareTo(b.index);
+  });
+  return <Object?>[for (final entry in indexed) entry.item];
+}
+
+bool _matchesPluginSearch(Object? item, String query, List<String> fields) {
+  final needle = query.toLowerCase();
+  if (fields.isNotEmpty) {
+    for (final field in fields) {
+      final value = _readPluginItemField(item, field);
+      if (value is Map || value is List || value == null) {
+        continue;
+      }
+      if (value.toString().toLowerCase().contains(needle)) {
+        return true;
+      }
+    }
+    return false;
+  }
+  return _containsPluginScalar(item, needle);
+}
+
+bool _containsPluginScalar(Object? value, String needle) {
+  if (value == null) {
+    return false;
+  }
+  if (value is Map) {
+    return value.values.any((entry) => _containsPluginScalar(entry, needle));
+  }
+  if (value is List) {
+    return value.any((entry) => _containsPluginScalar(entry, needle));
+  }
+  if (value is String || value is num || value is bool) {
+    return value.toString().toLowerCase().contains(needle);
+  }
+  return false;
 }
 
 /// 节点过渡配置：`transition` 既支持 `fade` / `slide` 简写，也支持

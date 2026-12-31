@@ -558,6 +558,7 @@
             "emptyText": {
               "description": "字符串或绑定对象"
             },
+            "onRowTap": {},
             "pageSize": {
               "type": "integer"
             },
@@ -571,7 +572,9 @@
               "type": "object",
               "description": "state/form/env 绑定（行为数组）"
             },
-            "selectBind": {}
+            "selectBind": {},
+            "sortBy": {},
+            "sortOrder": {}
           },
           "required": [
             "type",
@@ -1218,6 +1221,10 @@
             "pageSize": {
               "type": "integer"
             },
+            "searchBind": {},
+            "searchFields": {},
+            "sortBy": {},
+            "sortOrder": {},
             "source": {
               "$ref": "#/$defs/action"
             }
@@ -2700,6 +2707,7 @@
               "type": "string",
               "maxLength": 64
             },
+            "autofocus": {},
             "bind": {
               "description": "字符串或绑定对象"
             },
@@ -2715,6 +2723,9 @@
             "minLength": {},
             "multiline": {
               "type": "boolean"
+            },
+            "onChange": {
+              "$ref": "#/$defs/action"
             },
             "pattern": {},
             "placeholder": {

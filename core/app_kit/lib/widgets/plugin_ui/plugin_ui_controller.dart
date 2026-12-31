@@ -181,10 +181,19 @@ class PluginUiController extends ChangeNotifier {
     }
     final timeout = _effectiveTimeout(action);
     final debounceMs = action.debounceMs;
+    final retry = action.retry;
+    final retryCount = retry != null && retry > 0
+        ? retry.clamp(0, 3).toInt()
+        : 0;
     if (debounceMs != null && debounceMs > 0) {
-      return _debounceAndRun(action, params, timeout, debounceMs);
+      return _debounceAndRun(action, params, timeout, debounceMs, retryCount);
     }
-    return _runPrepared(action.action, params, timeout: timeout);
+    return _runPrepared(
+      action.action,
+      params,
+      timeout: timeout,
+      retry: retryCount,
+    );
   }
 
   Future<bool> _debounceAndRun(
@@ -192,6 +201,7 @@ class PluginUiController extends ChangeNotifier {
     Map<String, Object?> params,
     Duration timeout,
     int debounceMs,
+    int retry,
   ) {
     final key = _debounceKey(action.action, params);
     final previous = _debounces.remove(key);
@@ -210,7 +220,12 @@ class PluginUiController extends ChangeNotifier {
       }
       _debounces.remove(key);
       unawaited(
-        _runPrepared(action.action, params, timeout: timeout).then(
+        _runPrepared(
+          action.action,
+          params,
+          timeout: timeout,
+          retry: retry,
+        ).then(
           (result) {
             if (!completer.isCompleted) {
               completer.complete(result);
@@ -328,6 +343,7 @@ class PluginUiController extends ChangeNotifier {
     String action,
     Map<String, Object?> params, {
     required Duration timeout,
+    int retry = 0,
   }) async {
     if (_disposed) {
       return false;
@@ -361,7 +377,7 @@ class PluginUiController extends ChangeNotifier {
       }
       return true;
     }
-    return _runResolvedChecked(action, params, timeout: timeout);
+    return _runResolvedChecked(action, params, timeout: timeout, retry: retry);
   }
 
   /// 取消在途动作与常驻 job（`ui.cancel` 也走这里）。
@@ -542,6 +558,7 @@ class PluginUiController extends ChangeNotifier {
     String action,
     Map<String, Object?> params, {
     Duration? timeout,
+    int retry = 0,
   }) async {
     if (_disposed) {
       return false;
@@ -562,44 +579,77 @@ class PluginUiController extends ChangeNotifier {
     notifyListeners();
     var succeeded = false;
     try {
-      final result = await dispatcher
-          .dispatch(action, params, reporter: reporter)
-          .timeout(timeout ?? _timeoutFor(action));
+      final attempts = 1 + retry.clamp(0, 3).toInt();
+      PluginActionResult? result;
+      TimeoutException? timedOut;
+      Object? failure;
+      for (var attempt = 0; attempt < attempts; attempt++) {
+        try {
+          result = await dispatcher
+              .dispatch(action, params, reporter: reporter)
+              .timeout(timeout ?? _timeoutFor(action));
+          if (result.ok || attempt == attempts - 1) {
+            break;
+          }
+          result = null;
+        } on TimeoutException catch (exception) {
+          if (attempt == attempts - 1) {
+            timedOut = exception;
+            break;
+          }
+          result = null;
+        } catch (exception) {
+          if (attempt == attempts - 1) {
+            failure = exception;
+            break;
+          }
+          result = null;
+        }
+        if (_disposed) {
+          return false;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        if (_disposed) {
+          return false;
+        }
+      }
       if (_disposed) {
         return false;
       }
-      state.addAll(result.state);
-      form.addAll(result.form);
-      final toast = result.toast;
-      if (toast != null && toast.isNotEmpty) {
-        onToast?.call(toast);
-      }
-      if (result.close) {
-        closeRequested = true;
-      }
-      if (!result.ok) {
-        final message = result.message;
-        error = message != null && message.trim().isNotEmpty
-            ? message
-            : (result.code ?? '动作执行失败');
-      } else {
-        succeeded = true;
-      }
-      final hook = onActionCompleted;
-      if (hook != null &&
-          result.ok &&
-          result.rerender &&
-          !closeRequested &&
-          !_disposed) {
-        await hook(result);
-      }
-    } on TimeoutException {
-      if (!_disposed) {
-        error = '动作超时，请重试';
-      }
-    } catch (exception) {
-      if (!_disposed) {
-        error = '动作执行失败：$exception';
+      if (result != null) {
+        state.addAll(result.state);
+        form.addAll(result.form);
+        final toast = result.toast;
+        if (toast != null && toast.isNotEmpty) {
+          onToast?.call(toast);
+        }
+        if (result.close) {
+          closeRequested = true;
+        }
+        if (!result.ok) {
+          final message = result.message;
+          error = message != null && message.trim().isNotEmpty
+              ? message
+              : (result.code ?? '动作执行失败');
+        } else {
+          succeeded = true;
+        }
+        final hook = onActionCompleted;
+        if (hook != null &&
+            result.ok &&
+            result.rerender &&
+            !closeRequested &&
+            !_disposed) {
+          await hook(result);
+        }
+      } else if (timedOut != null) {
+        if (!_disposed) {
+          error = '动作超时，请重试';
+        }
+      } else if (failure != null) {
+        if (!_disposed) {
+          error = '动作执行失败：$failure';
+        }
       }
     } finally {
       _inFlight.remove(key);

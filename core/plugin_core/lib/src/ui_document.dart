@@ -13,18 +13,21 @@ final class PluginUiActionRef {
     this.params = const <String, Object?>{},
     this.timeoutMs,
     this.debounceMs,
+    this.retry,
   });
 
   final String action;
   final Map<String, Object?> params;
   final int? timeoutMs;
   final int? debounceMs;
+  final int? retry;
 
   Map<String, Object?> toJson() => <String, Object?>{
     'action': action,
     if (params.isNotEmpty) 'params': params,
     if (timeoutMs != null) 'timeoutMs': timeoutMs,
     if (debounceMs != null) 'debounceMs': debounceMs,
+    if (retry != null) 'retry': retry,
   };
 }
 
@@ -1096,6 +1099,55 @@ final class _UiParser {
           roots: const <String>{'state', 'form', 'ui', 'env'},
         );
         _checkInt(map, 'pageSize', path, min: 1, max: 200);
+        _checkString(map, 'sortBy', path, maxRunes: 64, required: true);
+        _checkEnum(
+          map,
+          'sortOrder',
+          const <String>{'asc', 'desc'},
+          path,
+        );
+        final searchBind = map['searchBind'];
+        if (searchBind != null) {
+          if (searchBind is! String ||
+              !isValidBindingPath(
+                searchBind.trim(),
+                roots: const <String>{'form'},
+              )) {
+            issues.add(
+              PluginIssue(
+                childPath(path, 'searchBind'),
+                'list.searchBind 必须是 form.* 绑定',
+              ),
+            );
+          }
+        }
+        final searchFields = map['searchFields'];
+        if (searchFields != null) {
+          final fieldsPath = childPath(path, 'searchFields');
+          final fieldList = asJsonList(searchFields);
+          if (fieldList == null) {
+            issues.add(PluginIssue(fieldsPath, 'searchFields 必须是数组'));
+          } else {
+            if (fieldList.length > 16) {
+              issues.add(PluginIssue(fieldsPath, 'searchFields 最多 16 项'));
+            }
+            for (var index = 0; index < fieldList.length; index++) {
+              final fieldPath = indexPath(fieldsPath, index);
+              final field = fieldList[index];
+              if (field is! String || field.trim().isEmpty) {
+                issues.add(
+                  PluginIssue(fieldPath, 'searchFields 每项必须是非空字符串'),
+                );
+                continue;
+              }
+              if (field.trim().runes.length > 64) {
+                issues.add(
+                  PluginIssue(fieldPath, 'searchFields 每项最多 64 个字符'),
+                );
+              }
+            }
+          }
+        }
         final source = map['source'];
         if (source != null) {
           parseAction(source, childPath(path, 'source'));
@@ -1133,6 +1185,8 @@ final class _UiParser {
         _checkBool(map, 'enabled', path);
         _checkBool(map, 'required', path);
         _checkBool(map, 'secret', path);
+        _checkBoolOrBinding(map, 'autofocus', path, itemTemplate: itemTemplate);
+        parseAction(map['onChange'], childPath(path, 'onChange'));
       case 'codeEditor':
         _checkBind(map, path, itemTemplate: itemTemplate);
         _checkStringOrBinding(
@@ -1201,6 +1255,14 @@ final class _UiParser {
         }
         _checkDataGridActions(map['rowActions'], childPath(path, 'rowActions'));
         _checkInt(map, 'pageSize', path, min: 1, max: 200);
+        parseAction(map['onRowTap'], childPath(path, 'onRowTap'));
+        _checkString(map, 'sortBy', path, maxRunes: 64, required: true);
+        _checkEnum(
+          map,
+          'sortOrder',
+          const <String>{'asc', 'desc'},
+          path,
+        );
       case 'keyGrid':
         _checkKeyGrid(map, path);
       case 'dynamicForm':
@@ -1644,6 +1706,16 @@ final class _UiParser {
       );
       _checkEnum(item, 'align', kAlignTokens, itemPath);
       _checkEnum(item, 'format', kBindingFormats, itemPath);
+      final width = item['width'];
+      if (width != null &&
+          (width is! num || width < 40 || width > 1200)) {
+        issues.add(
+          PluginIssue(
+            childPath(itemPath, 'width'),
+            '列宽 width 必须是 40–1200 的数值',
+          ),
+        );
+      }
       if (key != null && !seen.add(key)) {
         issues.add(
           PluginIssue(
@@ -1655,7 +1727,7 @@ final class _UiParser {
       }
       _warnUnknownKeys(
         item,
-        const <String>{'key', 'label', 'align', 'format'},
+        const <String>{'key', 'label', 'align', 'format', 'width'},
         itemPath,
         issues,
       );
@@ -2023,9 +2095,22 @@ final class _UiParser {
       min: 0,
       max: 5000,
     );
+    final retry = _readActionInt(
+      map,
+      'retry',
+      path,
+      min: 0,
+      max: 3,
+    );
     _warnUnknownKeys(
       map,
-      const <String>{'action', 'params', 'timeoutMs', 'debounceMs'},
+      const <String>{
+        'action',
+        'params',
+        'timeoutMs',
+        'debounceMs',
+        'retry',
+      },
       path,
       issues,
     );
@@ -2034,6 +2119,7 @@ final class _UiParser {
       params: params,
       timeoutMs: timeoutMs,
       debounceMs: debounceMs,
+      retry: retry,
     );
   }
 

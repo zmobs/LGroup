@@ -97,6 +97,7 @@
 | `description` | 否 | ≤200 字符 |
 | `icon` | 否 | 包内相对路径，png，≤256KB |
 | `minAppVersion` | 否 | semver；当前 App 版本低于它时禁用 |
+| `requires.hostFeatures` | 否 | 可选能力协商：`requires` 对象下的 `hostFeatures` 为字符串数组，最多 32 项，每项以字母开头、仅含字母/数字/点/下划线/连字符（大小写敏感），≤64 字符；声明了当前宿主 `kSupportedHostFeatures` 不包含的 feature 时 manifest 校验失败（插件禁用并给出原因）。`minAppVersion` 负责最低 App 版本，`hostFeatures` 负责宿主能力集协商；依赖 DSL 新特性的插件应声明对应 feature |
 | `kind` | 否 | `ui` / `capability`，缺省 `ui`；`capability` 是无界面的能力插件，不得声明 `ui` / `render` / `runtime` |
 | `render` | 否 | `declarative` / `script`，缺省 `declarative`；只在 `kind=ui` 时有意义 |
 | `uiKind` | 否 | 已废弃：等价于 `render`，过渡期与 `kind` / `render` 同时写出 |
@@ -351,8 +352,8 @@
 | `progress` | `value`（绑定 0~1；缺省或绑定为空时显示不确定进度）、`label`（支持绑定）、`tone`（支持 `state/form` 绑定）、`color`（`#RRGGBB` 或绑定）、`thickness`（1~24dp，默认 6，支持绑定） |
 | `keyValue` | `items: [{label, value}]`，`value` 支持绑定 |
 | `image` | `src`（包内相对路径，或 `data:image/...;base64,...`）、`height`（token：`xs` 20px 行内小图标 / `sm` 80 / `lg` 180，缺省 120）、`fit`；可选 `placeholder`（字符串或绑定，≤80 字，加载中/无图时显示文案）、`errorText`（字符串或绑定，≤80 字，加载失败显示）、`aspectRatio`（0.1–10 数值或绑定，按比例约束容器）、`radius`（静态枚举 `none` / `xs` / `sm` / `md` / `lg` 圆角 token）；`width` 档位未单独新增，宽度沿用通用布局 `width` / `height` 与 `aspectRatio` |
-| `list` | `items`（绑定数组）、`item`（模板节点）、`emptyText`（支持绑定）、`loadingBind`（`{bind: "state.loading"}`，为真时显示宿主骨架屏）；行增删带淡入/收起过渡。行数 > 50 且所在布局有有限高度约束（例如通用 `height` / `maxHeight` 限定）时切换为 `ListView.builder` 懒构建；高度无界或 ≤ 50 行仍走原有动画列表；行内仍可用 `item.index` / `item.count` |
-| `dataGrid` | `rows`（绑定数组）、`columns: [{key,label,align?,format?}]` 或 `columnsBind`（绑定 `state.*` / `env.*` 的动态列）、`emptyText`、`selectBind`（`form.*` 行勾选）、`rowActions`、`pageSize`（1–200）；行内 `item.*` 可用于参数绑定。`pageSize` 提供且行数超过 `pageSize` 时做本地分页，表格下方显示「上一页 / 第 X / Y 页 / 下一页」，`selectBind` 行下标仍按原始行，未提供或行数 ≤ `pageSize` 保持原样（本地分页，非懒加载）。`rowActions` 条目既支持旧式按钮 `{label,variant?,onTap,confirm?,disabledIf?}`，也支持带 `type` 的通用叶子组件节点（如 `switch` / `checkbox` / `button`），按行内 `item.*` 解析，与通用组件同校验同渲染，不允许容器组件 |
+| `list` | `items`（绑定数组）、`item`（模板节点）、`emptyText`（支持绑定）、`loadingBind`（`{bind: "state.loading"}`，为真时显示宿主骨架屏）；行增删带淡入/收起过渡。行数 > 50 且所在布局有有限高度约束（例如通用 `height` / `maxHeight` 限定）时切换为 `ListView.builder` 懒构建；高度无界或 ≤ 50 行仍走原有动画列表；行内仍可用 `item.index` / `item.count`；支持 `sortBy`（字段名，支持点路径）、`sortOrder`（`asc`/`desc`，默认 `asc`）、`searchBind`（`form.*` 查询文本，大小写不敏感子串过滤）、`searchFields`（限定字段数组，最多 16 项，缺省搜索该项所有标量值）。仅本地 `items` 列表生效，`list.source` 分页数据源不应用；过滤排序后的列表决定 `item.index` / `item.count` |
+| `dataGrid` | `rows`（绑定数组）、`columns: [{key,label,align?,format?}]` 或 `columnsBind`（绑定 `state.*` / `env.*` 的动态列）、`emptyText`、`selectBind`（`form.*` 行勾选）、`rowActions`、`pageSize`（1–200）；行内 `item.*` 可用于参数绑定。`pageSize` 提供且行数超过 `pageSize` 时做本地分页，表格下方显示「上一页 / 第 X / Y 页 / 下一页」，`selectBind` 行下标仍按原始行，未提供或行数 ≤ `pageSize` 保持原样（本地分页，非懒加载）。`rowActions` 条目既支持旧式按钮 `{label,variant?,onTap,confirm?,disabledIf?}`，也支持带 `type` 的通用叶子组件节点（如 `switch` / `checkbox` / `button`），按行内 `item.*` 解析，与通用组件同校验同渲染，不允许容器组件；列支持 `width`（40–1200 数值，固定列宽）；`onRowTap`（动作，点击数据单元格按当前行 `item.*` 触发，操作列按钮不触发）、`sortBy` / `sortOrder`（对 `rows` 排序后再分页/渲染）；固定表头与完整列排序交互仍未实现 |
 | `keyGrid` | `keys: [{id,label?,x,y,w,h,kind?}]`（相对坐标，`kind` 为 `white`/`black`）、`columns` `rows` `emptyText`、`active: {session?,bind?,field?}`（session 走宿主状态通道，bind 走 `state.*`）、`onPress: {action,params?}`（鼠标点击预览，低频） |
 | `dynamicForm` | `fields`（绑定数组，schema 来自 `state`/`env`/`form`）、`bind`（必须是 `form.*`，字段值写到 `bind.<key>`）、`emptyText` `gap`；字段描述 `{key,label?,type?,placeholder?,description?,enabled?,options?,min?,max?,suffix?,maxLength?,minLines?,maxLines?,onChange?}`，`type` 支持 `text`（默认）/ `multiline` / `secret` / `number` / `select` / `switch` / `checkbox` / `code` |
 
@@ -360,7 +361,7 @@
 
 | 组件 | 字段 |
 | --- | --- |
-| `textField` | `bind` `label` `placeholder` `maxLength` `multiline` `enabled` `required` `minLength` `pattern`（正则字符串） |
+| `textField` | `bind` `label` `placeholder` `maxLength` `multiline` `enabled` `required` `minLength` `pattern`（正则字符串） `autofocus`（布尔或绑定） `onChange`（动作，输入变化先写回表单再触发，参数支持 `{{event.value}}`，可配合 `debounceMs`）；`secret: true` 时显示明文/密文切换按钮；`multiline` 行高未单独提供 |
 | `codeEditor` | `bind` `label` `placeholder` `enabled` `required` `minLines` `maxLines` `minLength` `maxLength` `pattern`（带行号，复用 `CodeEditor`） |
 | `numberField` | `bind` `label` `min` `max` `step` `suffix` `required`（`min`/`max` 同时作为校验范围） |
 | `slider` | `bind`（`form.*`）、`label`、`min` `max` `step`、`format`（`percent` / `int`）、`enabled`、`onChange: {action, params}`（可选，拖动结束后先写回表单再触发动作） |
@@ -394,7 +395,7 @@
 
 **多动作**：`onTap` / `onLongPress` / `button.onTap` 既支持单个动作对象，也支持动作对象数组（最多 8 个）。数组按顺序**串行执行**，任一动作失败/超时/异常即停止后续动作；`confirm` 仍只确认一次（在整组动作开始前）。旧的单对象写法完全兼容。
 
-**动作对象超时 / 去抖**：动作对象写作 `{action, params?, timeoutMs?, debounceMs?}`（适用于 `onTap` / `onLongPress` / `onChange` / `onLoad` / `onEvent` / `refresh.action` 等动作位置）。`timeoutMs` 取 100–600000 毫秒整数，运行时超出范围按此区间钳制，且优先于宿主动作的默认超时；`debounceMs` 取 0–5000 毫秒，对「同一动作 + 同一参数」的连续触发只执行最后一次（比较时忽略顶层 `value` / `event`）。**`retry` 尚未实现**，待后续补齐。
+**动作对象超时 / 去抖**：动作对象写作 `{action, params?, timeoutMs?, debounceMs?}`（适用于 `onTap` / `onLongPress` / `onChange` / `onLoad` / `onEvent` / `refresh.action` 等动作位置）。`timeoutMs` 取 100–600000 毫秒整数，运行时超出范围按此区间钳制，且优先于宿主动作的默认超时；`debounceMs` 取 0–5000 毫秒，对「同一动作 + 同一参数」的连续触发只执行最后一次（比较时忽略顶层 `value` / `event`）。动作对象还可声明 `retry`（0–3 整数）：动作返回失败、超时或异常时最多重试 `retry` 次（间隔约 100ms），中间失败不提前定稿状态，最终成功按成功处理，最终仍失败才设置错误。
 
 `disabledIf` 与 `visibleIf` 用同一套条件语法（叶子 `{path, equals/notEquals/in/exists/empty/gt/gte/lt/lte/contains}`，组合 `{all:[…]}` / `{any:[…]}` / `{not:{…}}`，见 §5.3），
 语义是**条件成立即禁用**；没有 `disabledIf` 的按钮永远可用。`dataGrid.rowActions`
@@ -639,7 +640,7 @@ abstract class PluginConfigStore {
 1. 启动时只读 `<数据目录>/plugins/installed.json`；内置页面描述（`PluginCatalog`）当前为空，作为旧版兼容通道保留。
 2. 读每个包的 `manifest.json`，用 `plugin_core` 校验；失败 → 该插件标记 `invalid` 并记日志，不阻塞其他插件。
 3. 同 id 合并：已安装版本 ≥ 内置页面合成版本 → 用已安装。
-4. 兼容性：`minAppVersion`、`apiVersion`、`compatibility.roles/platforms` 任一不满足 → 禁用并给出原因。
+4. 兼容性：`minAppVersion`、`apiVersion`、`compatibility.roles/platforms`、`requires.hostFeatures` 任一不满足 → 禁用并给出原因。
 5. `uses` 里有未注册动作 → 禁用（防止运行到一半报错）。
 6. 插件卡片显示：名称、描述、版本、来源（内置/已安装）、状态（可用/禁用/更新/加载失败）。
 
@@ -860,6 +861,38 @@ abstract class PluginConfigStore {
 - 插件 `version` 用 semver；已安装版本低于内置版本时不覆盖。
 - 组件/字段弃用先标记、后移除；至少保留一个大版本。
 
+### 13.1 能力协商（`requires.hostFeatures`）
+
+- manifest 顶层新增可选 `requires: {hostFeatures: [...]}`：`hostFeatures` 为字符串数组，最多 32 项，每项以字母开头、仅含字母/数字/点/下划线/连字符，≤64 字符。
+- 宿主维护能力集 `kSupportedHostFeatures`；manifest 声明了当前宿主能力集不包含的 feature 时，manifest 校验失败（插件禁用并给出原因）。旧宿主能力集较小，因此会拒绝依赖新能力的插件。
+- 与 `minAppVersion` 分工：`minAppVersion` 继续负责最低 App 版本，`requires.hostFeatures` 负责宿主 DSL 能力集协商；两者独立，可同时声明。
+- 未知 UI 属性仍是 warning 并静默忽略；依赖新 DSL 特性的插件应把对应 feature 写进 `requires.hostFeatures`，以便在能力不足的宿主上显式失败而不是静默降级。
+- 本版本 `kSupportedHostFeatures` 列表（以 `core/plugin_core/lib/src/manifest.dart` 为准）：
+
+``
+ui.rowActions.node
+ui.control.eventValue
+ui.layout.gapNumber
+ui.layout.paddingSides
+ui.layout.constraints
+ui.action.multi
+ui.action.timeoutDebounceRetry
+ui.template.itemIndexCount
+ui.dialog.sizeActions
+ui.tabs
+ui.form.validation
+ui.list.virtualization
+ui.list.sortFilterSearch
+ui.dataGrid.pageSize
+ui.dataGrid.rowTapColumnWidth
+ui.action.setBusy
+ui.refresh.interval
+ui.text.selectableOverflow
+ui.image.placeholderAspectRadius
+ui.a11y.semanticsLabel
+ui.field.onChangeAutofocus
+``
+
 ---
 
 ## 14. 非目标（v1 明确不做）
@@ -944,3 +977,5 @@ abstract class PluginConfigStore {
 - **变更记录 2026-12-31**：`dataGrid.rowActions` 支持带 `type` 的通用叶子组件节点（typed rowActions，按 `item.*` 解析、与通用组件同校验同渲染）；`switch` / `checkbox` / `select` 的 `onChange` 支持事件上下文 `{{event.value}}` / `{{event.checked}}`，渲染层等待动作完成、在途禁用并有乐观态与失败回滚；`switch` 无 `label` / `description` 时渲染紧凑开关。启动项插件行内「启用 / 停用」按钮已改为 `switch` 节点。
 - **变更记录 2026-12-31（批次 2 收尾）**：新增容器/结构组件 `tabs` / `tab`（`tabs.bind` 可选 `form.*` 下标、`gap` 数值/token/绑定、children 至少 1 个 `tab`；`tab.label` 必填 ≤40 字，可选 `icon` / `badge` ≤20 字；顶部标签栏只显示当前 tab 内容，不引入任意路由）；表单校验：`textField` / `codeEditor` 支持 `required`/`minLength`/`maxLength`/`pattern`，`numberField` 支持 `required`/`min`/`max` 校验，`select` / `checkbox` 支持 `required`，`button.validate` 触发校验，失败不弹确认框、不执行 `onTap`，错误写入 `form.errors.<字段路径去掉 form. 前缀>`（无错误时清空），错误文案为宿主内置中文并展示在对应输入组件下方；`list` 在 >50 行且有有限高度约束时切 `ListView.builder` 懒构建，`dataGrid` 新增 `pageSize`（1–200）本地分页（非懒加载，`selectBind` 仍按原始行下标）；旧式 `dataGrid.rowActions` 按钮在途显示行内 spinner 并禁用；新增页面控制器内建动作 `ui.set_busy`（`value` 缺省 true，页面级手动忙碌态，与在途动作计数独立，使用需写入 `manifest.uses`）。
 - **变更记录 2026-12-31（批次 3 前半）**：`ui.json` 顶层新增可选 `refresh: {intervalSeconds (1–3600), action}`，页面可见时由声明式 `PluginPageHost` 按间隔静默执行（不置全局 busy、不弹 toast/关闭，只合并 `state`），切后台/销毁暂停；动作对象新增 `timeoutMs`（100–600000，运行时钳制，优先于宿主动作默认超时）与 `debounceMs`（0–5000，对同一动作+同一参数连续触发只执行最后一次，忽略顶层 `value`/`event`），`retry` 未实现待做；通用节点新增 `semanticsLabel`（≤100 字，字符串或绑定），可点击节点支持 Tab 聚焦与 `Enter`/`Space` 激活并带聚焦高亮，图标按钮语义名优先 `tooltip`、其次 `semanticsLabel`、兜底「操作」，未提供自定义 `focusOrder`（按渲染树默认顺序）；`text` 新增 `selectable` 与 `overflow`（`ellipsis`/`clip`/`fade`/`visible` 或绑定，缺省沿用旧行为）；`image` 新增 `placeholder` / `errorText`（≤80 字，字符串或绑定）、`aspectRatio`（0.1–10 数值或绑定）与静态 `radius`（`none`/`xs`/`sm`/`md`/`lg`），`width` 档位未单独做、沿用布局 `width`/`height`。
+
+- **变更记录 2026-12-31（批次 3 后半）**：动作对象新增 `retry`（0–3，失败/超时/异常最多重试 `retry` 次、间隔约 100ms，最终失败才显示错误），P1-20 完成；manifest 新增可选 `requires.hostFeatures`（最多 32 项、每项 ≤64 字符，当前宿主 `kSupportedHostFeatures` 不含则校验失败并禁用插件），`minAppVersion` 继续负责最低 App 版本；`textField` 新增 `autofocus`、`onChange`（先写回表单再触发，参数支持 `{{event.value}}`，可配合 `debounceMs`），`secret: true` 增加明文/密文切换按钮（`multiline` 行高未单独提供）；`list` 新增 `sortBy` / `sortOrder` / `searchBind` / `searchFields`（仅本地 `items` 列表生效，`list.source` 分页源不应用，过滤排序后决定 `item.index` / `item.count`）；`dataGrid` 新增 `columns[].width`（40–1200 固定列宽）、`onRowTap`（点击数据单元格按当前行 `item.*` 触发，操作列按钮不触发）、`sortBy` / `sortOrder`（排序后再分页/渲染），固定表头与完整列排序交互仍未实现。
