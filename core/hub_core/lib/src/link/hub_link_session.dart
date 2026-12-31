@@ -167,6 +167,12 @@ class HubLinkSession {
 
   HubHandshakeRole get role => _handshake.role;
 
+  /// 握手协商的连接用途（`lan` / `relay` / `ui` / `task` 等）。
+  String get purpose => _handshake.purpose;
+
+  /// 握手上报的对端设备档案（Hub 侧来自 peer hello）。
+  Map<String, dynamic> get peerProfile => _handshake.remoteProfile;
+
   HubSessionCipher? get sessionCipher => _handshake.sessionCipher;
 
   /// 握手完成时为 `true`，失败/关闭时为 `false`（不抛未捕获错误）。

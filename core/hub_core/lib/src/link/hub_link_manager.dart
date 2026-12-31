@@ -11,12 +11,36 @@ class HubLinkFrame {
     required this.transport,
     required this.sessionId,
     required this.frame,
+    this.profile = const <String, dynamic>{},
+    this.purpose = 'lan',
   });
 
   final String peerId;
   final HubLinkTransport transport;
   final String sessionId;
   final Map<String, dynamic> frame;
+
+  /// 握手上报的对端档案（只读；来源可信，不取自业务帧）。
+  final Map<String, dynamic> profile;
+
+  /// 握手协商的连接用途（`lan` / `relay` / `ui` / `task` 等）。
+  final String purpose;
+
+  /// 对端终端的设备 ID（与 [peerId] 同源，由握手 deviceId 解析）。
+  String get terminalId => peerId;
+}
+
+/// 一条当前就绪的链路（供客户端广播按 peer 去重与识别握手档案）。
+class HubReadyLink {
+  const HubReadyLink({
+    required this.peerId,
+    required this.transport,
+    required this.session,
+  });
+
+  final String peerId;
+  final HubLinkTransport transport;
+  final HubLinkSession session;
 }
 
 /// Hub 侧链路管理器：按 peer 维护 `lan` / `relay` 多条 [HubLinkSession]，
@@ -87,6 +111,8 @@ class HubLinkManager implements HubTaskLinkPort {
             transport: transport,
             sessionId: session.sessionId ?? '',
             frame: frame,
+            profile: session.peerProfile,
+            purpose: session.purpose,
           ),
         );
       }
@@ -143,6 +169,30 @@ class HubLinkManager implements HubTaskLinkPort {
   bool isOnline(String peerId) {
     final map = _links[peerId.trim()];
     return map != null && map.values.any((session) => session.isReady);
+  }
+
+  /// 当前所有就绪链路（按 peerId 排序，同 peer 的 LAN 在 relay 之前）。
+  List<HubReadyLink> readyLinks() {
+    final ids = _links.keys.toList()..sort();
+    final result = <HubReadyLink>[];
+    for (final id in ids) {
+      final map = _links[id];
+      if (map == null) {
+        continue;
+      }
+      for (final transport in const <HubLinkTransport>[
+        HubLinkTransport.lan,
+        HubLinkTransport.relay,
+      ]) {
+        final session = map[transport];
+        if (session != null && session.isReady) {
+          result.add(
+            HubReadyLink(peerId: id, transport: transport, session: session),
+          );
+        }
+      }
+    }
+    return result;
   }
 
   /// 某 peer 当前可用的传输类型（LAN 在前，relay 在后）。

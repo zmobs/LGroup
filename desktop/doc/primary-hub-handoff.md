@@ -156,6 +156,7 @@ aadcb85 feat(主终端中心化): Hub 未运行时自动拉起并修正 Hub 模�
 - ~~附件消息引用与跨端分块~~ 已完成桌面侧：Hub daemon 新增 `attachment.blob.put/get.*` 分块控制命令（256 KiB 分块、进度、取消/abort），`HubChatController` 优先分块并回退整文件，`hub://attachment/<id>` 图片经下载后本地展示（`hub_attachment_blob_commands_test`）。
 - ~~设备/名册本地管理 UI~~ 已完成：Hub 设置分区挂载 `HubDevicePanel`（查看设备/传输/在线，内联编辑审批模式与 allowWriteAuto/allowMediumAuto，移除二次确认）。
 - 手机端（鸿蒙 `mobile/`）改为 Hub 客户端（LAN/relay 握手）；`HubLinkSession.forHubInbound` 已具备 Hub 侧入站能力。
+  - ~~Hub 侧客户端业务帧分派与广播~~ 已完成：新增 `HubClientFrameDispatcher`（`core/hub_core/lib/src/chat/hub_client_frame_dispatcher.dart`）处理 `message`/`history`/`topic_list`/`topic_create`/`read`/`bot_confirm_response`，兼容扁平与 `message` 包装，发送者身份强制取握手 `peerId` 与名册名称；`HubLinkManager.readyLinks()` + 事件总线微任务广播向 ready 客户端链路推送消息/主题/确认/已读事件，排除分身与 `purpose=task`；握手 peer profile 经 `HubHandshake.remoteProfile`/`HubLinkFrame.profile` 透传。测试见 `hub_daemon_client_frames_test.dart`，契约更新见 `mobile/doc/primary-hub-mobile.md` §2/§3。遗留手机端消费 `read_ack`/`confirm_resolved` 等新帧与附件/进度卡完整 UI。
 - R2 暂存端到端自动编排：`hub_core` 已有 `HubBlobStagingClient`、daemon `attachment.stage.*` 与 CLI `--blob-stage-*`（默认关闭）；跨网大文件自动选 R2 并经 HubLink 传密钥/ticket 的客户端/传输层接线仍待做。
 
 ### P4

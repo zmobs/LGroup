@@ -37,6 +37,9 @@ export struct DbAttachmentCard {
   @Prop fileType: string;
   @Prop fileUrl: string;
   @Prop mine: boolean;
+  @Prop @Watch('onLocalPathChanged') localPath: string = '';
+  @Prop hubMode: boolean = false;
+  @Prop stateText: string = '';
   serverUrl: string = '';
   terminalId: string = '';
   terminalToken: string = '';
@@ -49,6 +52,12 @@ export struct DbAttachmentCard {
   @State thumbFailed: boolean = false;
 
   aboutToAppear(): void {
+    this.loadThumbnail();
+  }
+
+  onLocalPathChanged(_propName: string): void {
+    this.thumb = undefined;
+    this.thumbFailed = false;
     this.loadThumbnail();
   }
 
@@ -65,7 +74,25 @@ export struct DbAttachmentCard {
   }
 
   private loadThumbnail(): void {
-    if (!this.isMedia() || this.fileUrl.length === 0) {
+    if (!this.isMedia()) {
+      return;
+    }
+    if (this.hubMode) {
+      if (this.localPath.length === 0) {
+        return;
+      }
+      DbFileService.loadLocalImage(this.localPath, true).then((pixelMap: image.PixelMap | undefined) => {
+        if (pixelMap === undefined) {
+          this.thumbFailed = true;
+        } else {
+          this.thumb = pixelMap;
+        }
+      }).catch(() => {
+        this.thumbFailed = true;
+      });
+      return;
+    }
+    if (this.fileUrl.length === 0) {
       return;
     }
     const context = this.getUIContext().getHostContext();
@@ -111,6 +138,9 @@ export struct DbAttachmentCard {
   }
 
   private openHint(): string {
+    if (this.hubMode && this.localPath.length === 0) {
+      return this.stateText.length > 0 ? this.stateText : '点击下载';
+    }
     if (this.isImage()) {
       return '点击查看大图';
     }
@@ -132,7 +162,8 @@ export struct DbAttachmentCard {
           .fontColor(this.secondaryTextColor())
       }
       .alignItems(VerticalAlign.Center)
-        Text(this.thumbFailed ? '缩略图不可用，点击打开原文件' : '正在生成缩略图…')
+        Text(this.thumbFailed ? '缩略图不可用，点击打开原文件' :
+          (this.stateText.length > 0 ? this.stateText : '正在生成缩略图…'))
           .fontSize(DB_TEXT_CAPTION)
           .fontColor(this.secondaryTextColor())
     }

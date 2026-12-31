@@ -1,4 +1,13 @@
-import { DbConfirm, DbFileRef, DbMember, DbMessage } from '../common/DbTypes';
+import {
+  DbConfirm,
+  DbFileRef,
+  DbInteraction,
+  DbMember,
+  DbMessage,
+  DbMessageMeta,
+  DbTaskCard,
+  DbTaskProgress
+} from '../common/DbTypes';
 import { HUB_LAN_CLIENT_PORT, HUB_LAN_PATH, isValidHubId } from './HubPure';
 
 export class HubProtocolException extends Error {
@@ -85,6 +94,11 @@ export interface HubFrame {
   recalled?: boolean;
   confirm?: DbConfirm;
   file?: DbFileRef;
+  card?: DbTaskCard;
+  progress?: DbTaskProgress;
+  meta?: DbMessageMeta;
+  interaction?: DbInteraction;
+  attachments?: DbFileRef[];
   from?: DbMember;
   messages?: DbMessage[];
   latestSeq?: number;
@@ -101,8 +115,31 @@ export interface HubFrame {
   approved?: boolean;
   confirmId?: string;
   resolvedBy?: string;
+  botId?: string;
+  taskId?: string;
   hubAttached?: boolean;
   peers?: string[];
+  rev?: number;
+  localSeq?: number;
+  blobId?: string;
+  size?: number;
+  chunkSize?: number;
+  index?: number;
+  data?: string;
+  last?: boolean;
+  receivedBytes?: number;
+  ok?: boolean;
+  error?: string;
+  reason?: string;
+  attachmentId?: string;
+  mime?: string;
+  sha256?: string;
+  cipherSize?: number;
+  direction?: string;
+  state?: string;
+  key?: string;
+  ticket?: Record<string, Object>;
+  stagingEndpoint?: string;
 }
 
 export class HubConfig {

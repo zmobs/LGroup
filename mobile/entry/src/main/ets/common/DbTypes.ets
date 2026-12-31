@@ -26,6 +26,8 @@ export interface DbConfirm {
   expiresAt?: number;
   approval?: boolean;
   responderName?: string;
+  confirmationId?: string;
+  isApproval?: boolean;
 }
 
 export interface DbFileRef {
@@ -34,6 +36,80 @@ export interface DbFileRef {
   size?: number;
   contentType?: string;
   url?: string;
+  sha256?: string;
+}
+
+export interface DbCardField {
+  label?: string;
+  value?: string;
+  mono?: boolean;
+}
+
+export interface DbTaskCard {
+  type?: string;
+  title?: string;
+  subtitle?: string;
+  tone?: string;
+  fields?: DbCardField[];
+}
+
+export interface DbProgressStep {
+  seq?: number;
+  taskId?: string;
+  actionId?: string;
+  status?: string;
+  summary?: string;
+  error?: string;
+}
+
+export interface DbProgressEvent {
+  seq?: number;
+  type?: string;
+  kind?: string;
+  text?: string;
+  summary?: string;
+  note?: string;
+  status?: string;
+  at?: number;
+}
+
+export interface DbTaskProgress {
+  runId?: string;
+  taskId?: string;
+  actionId?: string;
+  app?: string;
+  label?: string;
+  status?: string;
+  runStatus?: string;
+  note?: string;
+  phase?: string;
+  at?: number;
+  text?: string;
+  steps?: DbProgressStep[];
+  events?: DbProgressEvent[];
+  artifacts?: DbFileRef[];
+}
+
+export interface DbInteraction {
+  interactionId?: string;
+  taskId?: string;
+  kind?: string;
+  prompt?: string;
+  status?: string;
+  answer?: string;
+  expiresAt?: number;
+  options?: string[];
+}
+
+export interface DbMessageMeta {
+  isBot?: boolean;
+  botId?: string;
+  botName?: string;
+  taskId?: string;
+  runId?: string;
+  confirmationId?: string;
+  confirm?: DbConfirm;
+  card?: string;
 }
 
 export interface DbMessage {
@@ -43,11 +119,18 @@ export interface DbMessage {
   kind?: string;
   text?: string;
   createdAt?: number;
+  updatedAt?: number;
   seq?: number;
   topicId?: string;
   recalled?: boolean;
   confirm?: DbConfirm;
   file?: DbFileRef;
+  card?: DbTaskCard;
+  progress?: DbTaskProgress;
+  meta?: DbMessageMeta;
+  interaction?: DbInteraction;
+  attachments?: DbFileRef[];
+  rev?: number;
 }
 
 export interface DbPrimaryState {
@@ -192,15 +275,41 @@ export interface DbChatLine {
   timeText: string;
   mine: boolean;
   kind: string;
+  seq: number;
+  topicId: string;
+  createdAtMs: number;
   confirmId: string;
   confirmStatus: string;
   confirmLabel: string;
   confirmTarget: string;
+  confirmRequester: string;
+  confirmResponder: string;
   confirmExpired: boolean;
+  confirmBotId: string;
+  confirmTaskId: string;
+  confirmSubmitting: boolean;
+  progressRunId: string;
+  progressTaskId: string;
+  progressActionId: string;
+  progressLabel: string;
+  progressStatus: string;
+  progressRunStatus: string;
+  progressNote: string;
+  progressPhase: string;
+  progressText: string;
+  progressSteps: DbProgressStep[];
+  cardTitle: string;
+  cardSubtitle: string;
+  cardTone: string;
+  cardFields: DbCardField[];
   fileName: string;
+  fileSize: number;
   fileSizeText: string;
   fileUrl: string;
   fileType: string;
+  fileId: string;
+  fileLocalPath: string;
+  fileStateText: string;
 }
 
 export interface DbDeviceChip {

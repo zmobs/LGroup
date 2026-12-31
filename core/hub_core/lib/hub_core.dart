@@ -13,6 +13,7 @@ export 'src/attachment/hub_blob_staging_peer.dart';
 export 'src/backup/hub_backup_crypto.dart';
 export 'src/backup/hub_backup_service.dart';
 export 'src/chat/hub_chat_runtime.dart';
+export 'src/chat/hub_client_frame_dispatcher.dart';
 export 'src/cli/hub_cli.dart';
 export 'src/commands/command_dedupe.dart';
 export 'src/daemon/control_client.dart';

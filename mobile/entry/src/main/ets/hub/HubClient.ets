@@ -1,5 +1,5 @@
 import { hilog } from '@kit.PerformanceAnalysisKit';
-import { DB_APP_VERSION, DbMember, DbMessage } from '../common/DbTypes';
+import { DB_APP_VERSION, DbFileRef, DbMember, DbMessage } from '../common/DbTypes';
 import { DbStore } from '../store/DbStore';
 import { DbConnectionPolicy } from '../net/DbConnectionPolicy';
 import {
@@ -30,6 +30,7 @@ import {
   utf8Text
 } from './HubCrypto';
 import { HubLinkSession } from './HubLinkSession';
+import { HubBlobClient } from './HubBlobClient';
 import { HubWs } from './HubWs';
 
 const HUB_LINK_PURPOSE: string = 'lan';
@@ -87,6 +88,7 @@ function parseFrame(text: string): HubFrame | null {
 export class HubClient {
   config: HubConfig = new HubConfig();
   identity: HubIdentity = new HubIdentity();
+  blob: HubBlobClient;
 
   onStatus: (state: string, transport: string, message: string) => void = () => {};
   onMessage: (message: DbMessage) => void = () => {};
@@ -106,6 +108,14 @@ export class HubClient {
   private reconnectTimer: number = -1;
   private delayResolver: (() => void) | null = null;
   private lastError: string = '';
+
+  constructor() {
+    this.blob = new HubBlobClient(
+      (frame: Record<string, Object>): boolean => this.send(frame),
+      (): string => this.transportValue,
+      (): string => this.config.hubId.trim()
+    );
+  }
 
   async load(
     store: DbStore,
@@ -240,6 +250,7 @@ export class HubClient {
 
   stop(): void {
     this.stopped = true;
+    this.blob.onDisconnected('连接已停止');
     if (this.reconnectTimer !== -1) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = -1;
@@ -274,6 +285,43 @@ export class HubClient {
       'senderName': cfg.displayName.length > 0 ? cfg.displayName : cfg.deviceName,
       'createdAt': Date.now(),
       'reqId': id
+    };
+    if (topicId.length > 0) {
+      frame['topicId'] = topicId;
+    }
+    return this.send(frame);
+  }
+
+  sendFileMessage(
+    text: string,
+    id: string,
+    room: string,
+    topicId: string,
+    file: DbFileRef
+  ): boolean {
+    const cfg = this.config;
+    const fileRecord: Record<string, Object> = {
+      'id': file.id ?? '',
+      'name': file.name ?? 'file',
+      'size': file.size ?? 0,
+      'contentType': file.contentType ?? '',
+      'url': file.url ?? ''
+    };
+    const sha = file.sha256 ?? '';
+    if (sha.length > 0) {
+      fileRecord['sha256'] = sha;
+    }
+    const frame: Record<string, Object> = {
+      'type': 'message',
+      'id': id,
+      'kind': 'file',
+      'text': text,
+      'room': room.length > 0 ? room : 'lobby',
+      'senderId': cfg.deviceId,
+      'senderName': cfg.displayName.length > 0 ? cfg.displayName : cfg.deviceName,
+      'createdAt': Date.now(),
+      'reqId': id,
+      'file': fileRecord
     };
     if (topicId.length > 0) {
       frame['topicId'] = topicId;
@@ -336,7 +384,7 @@ export class HubClient {
     return this.send(frame);
   }
 
-  respondConfirm(confirmId: string, approved: boolean): boolean {
+  respondConfirm(confirmId: string, approved: boolean, botId: string = ''): boolean {
     const frame: Record<string, Object> = {
       'type': 'bot_confirm_response',
       'id': confirmId,
@@ -344,6 +392,9 @@ export class HubClient {
       'approved': approved,
       'resolvedBy': this.config.deviceId
     };
+    if (botId.length > 0) {
+      frame['botId'] = botId;
+    }
     return this.send(frame);
   }
 
@@ -385,6 +436,7 @@ export class HubClient {
       const lostTransport = this.transportValue;
       this.session = null;
       this.socket = null;
+      this.blob.onDisconnected('链路已断开');
       this.stateValue = 'closed';
       this.emitStatus('closed', lostTransport, '链路已断开');
       this.reconnectAttempt += 1;
@@ -622,6 +674,9 @@ export class HubClient {
   }
 
   private handleBusinessFrame(frame: HubFrame): void {
+    if (this.blob.handleFrame(frame)) {
+      return;
+    }
     const type = frame.type ?? '';
     if (type === 'message' || type === 'message_update') {
       const message = this.messageFromFrame(frame);
@@ -642,7 +697,11 @@ export class HubClient {
       return;
     }
     if (type === 'history') {
-      const messages = frame.messages ?? [];
+      const rawMessages = frame.messages ?? [];
+      const messages: DbMessage[] = [];
+      for (let i = 0; i < rawMessages.length; i++) {
+        messages.push(this.normalizeMessage(rawMessages[i]));
+      }
       const hasMore = frame.hasMore === true || frame.historyHasMore === true;
       this.onHistory(messages, hasMore, frame.latestSeq ?? 0, frame.topicId ?? '');
       return;
@@ -668,7 +727,26 @@ export class HubClient {
     if (typeof frame.message !== 'object') {
       return null;
     }
-    return frame.message as DbMessage;
+    return this.normalizeMessage(frame.message as DbMessage);
+  }
+
+  private normalizeMessage(message: DbMessage): DbMessage {
+    if (message.confirm === undefined && message.meta !== undefined &&
+      message.meta.confirm !== undefined) {
+      message.confirm = message.meta.confirm;
+    }
+    if (message.kind === undefined || message.kind.length === 0) {
+      if (message.progress !== undefined) {
+        message.kind = 'bot';
+      } else if (message.confirm !== undefined) {
+        message.kind = 'confirm';
+      } else if (message.file !== undefined) {
+        message.kind = 'file';
+      } else {
+        message.kind = 'text';
+      }
+    }
+    return message;
   }
 
   private messageFromFrame(frame: HubFrame): DbMessage | null {
@@ -702,6 +780,27 @@ export class HubClient {
     if (frame.file !== undefined) {
       message.file = frame.file;
     }
-    return message;
+    if (frame.card !== undefined) {
+      message.card = frame.card;
+    }
+    if (frame.progress !== undefined) {
+      message.progress = frame.progress;
+    }
+    if (frame.meta !== undefined) {
+      message.meta = frame.meta;
+    }
+    if (frame.interaction !== undefined) {
+      message.interaction = frame.interaction;
+    }
+    if (frame.attachments !== undefined) {
+      message.attachments = frame.attachments;
+    }
+    if (frame.updatedAt !== undefined) {
+      message.updatedAt = frame.updatedAt;
+    }
+    if (frame.rev !== undefined) {
+      message.rev = frame.rev;
+    }
+    return this.normalizeMessage(message);
   }
 }

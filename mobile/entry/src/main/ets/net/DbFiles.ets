@@ -695,4 +695,165 @@ export class DbFileService {
       return '无法打开文件：' + error.message;
     }
   }
+
+  private static async decodeLocalPixelMap(
+    path: string,
+    maxEdge: number
+  ): Promise<image.PixelMap | undefined> {
+    let file: fileIo.File | undefined = undefined;
+    try {
+      file = fileIo.openSync(path, fileIo.OpenMode.READ_ONLY);
+      const source = image.createImageSource(file.fd);
+      try {
+        const info = await source.getImageInfo();
+        let width = info.size.width;
+        let height = info.size.height;
+        if (width <= 0 || height <= 0) {
+          return undefined;
+        }
+        if (width > maxEdge) {
+          height = Math.round((height * maxEdge) / width);
+          width = maxEdge;
+        }
+        if (height > maxEdge) {
+          width = Math.round((width * maxEdge) / height);
+          height = maxEdge;
+        }
+        const options: image.DecodingOptions = {
+          desiredSize: { width: width, height: height },
+          desiredPixelFormat: image.PixelMapFormat.RGBA_8888
+        };
+        return await source.createPixelMap(options);
+      } finally {
+        await source.release();
+      }
+    } catch (err) {
+      return undefined;
+    } finally {
+      if (file !== undefined) {
+        fileIo.closeSync(file);
+      }
+    }
+  }
+
+  /// 从应用沙箱本地路径加载图片：thumb=true 生成缩略图并缓存，false 按大图上限解码。
+  static async loadLocalImage(path: string, thumb: boolean): Promise<image.PixelMap | undefined> {
+    if (path.length === 0) {
+      return undefined;
+    }
+    const cacheKey = 'local:' + path;
+    if (thumb) {
+      const cached = DbFileService.thumbCache.get(cacheKey);
+      if (cached !== undefined) {
+        return cached;
+      }
+    }
+    const pixelMap = await DbFileService.decodeLocalPixelMap(
+      path,
+      thumb ? DB_THUMB_MAX_WIDTH : DB_FULL_IMAGE_MAX_EDGE
+    );
+    if (pixelMap === undefined) {
+      return undefined;
+    }
+    if (thumb) {
+      DbFileService.putThumb(cacheKey, pixelMap);
+    }
+    return pixelMap;
+  }
+
+  /// 把沙箱本地文件保存到用户选择的位置。
+  static async saveLocalFileToUserPick(
+    context: common.Context,
+    localPath: string,
+    fileName: string
+  ): Promise<string> {
+    const safeName = dbSafeFileName(fileName, 'file');
+    try {
+      const options = new picker.DocumentSaveOptions();
+      options.newFileNames = [safeName];
+      const documentPicker = new picker.DocumentViewPicker(context);
+      const uris = await documentPicker.save(options);
+      if (uris.length === 0) {
+        return '';
+      }
+      let source: fileIo.File | undefined = undefined;
+      let target: fileIo.File | undefined = undefined;
+      try {
+        source = fileIo.openSync(localPath, fileIo.OpenMode.READ_ONLY);
+        target = fileIo.openSync(uris[0], fileIo.OpenMode.READ_WRITE);
+        fileIo.copyFileSync(source.fd, target.fd);
+      } catch (err) {
+        return '保存失败：' + ('' + err);
+      } finally {
+        if (source !== undefined) {
+          fileIo.closeSync(source);
+        }
+        if (target !== undefined) {
+          fileIo.closeSync(target);
+        }
+      }
+      return '';
+    } catch (err) {
+      return '保存失败：' + ('' + err);
+    }
+  }
+
+  /// 把沙箱本地图片写入系统相册。
+  static async saveLocalImageToGallery(
+    context: common.Context,
+    localPath: string,
+    fileName: string
+  ): Promise<string> {
+    const extension = dbImageExtension(fileName);
+    let target: fileIo.File | undefined = undefined;
+    try {
+      const helper = photoAccessHelper.getPhotoAccessHelper(context);
+      const assetUri = await helper.createAsset(photoAccessHelper.PhotoType.IMAGE, extension);
+      target = fileIo.openSync(assetUri, fileIo.OpenMode.READ_WRITE | fileIo.OpenMode.CREATE);
+    } catch (err) {
+      return '无法写入相册：' + ('' + err);
+    }
+    try {
+      let source: fileIo.File | undefined = undefined;
+      try {
+        source = fileIo.openSync(localPath, fileIo.OpenMode.READ_ONLY);
+        fileIo.copyFileSync(source.fd, target.fd);
+      } catch (err) {
+        return '写入相册失败：' + ('' + err);
+      } finally {
+        if (source !== undefined) {
+          fileIo.closeSync(source);
+        }
+      }
+      return '';
+    } finally {
+      if (target !== undefined) {
+        fileIo.closeSync(target);
+      }
+    }
+  }
+
+  /// 用系统预览打开沙箱本地文件。
+  static async openLocalFilePreview(
+    context: common.Context,
+    localPath: string,
+    fileName: string,
+    contentType: string
+  ): Promise<string> {
+    try {
+      const info: filePreview.PreviewInfo = {
+        title: fileName.length > 0 ? fileName : 'file',
+        uri: fileUri.getUriFromPath(localPath),
+        mimeType: contentType.length > 0 ? contentType : dbMimeForName(fileName)
+      };
+      await filePreview.openPreview(context, info);
+      return '';
+    } catch (err) {
+      return '无法打开文件：' + ('' + err);
+    }
+  }
+
+  static localPlaybackUri(localPath: string): string {
+    return fileUri.getUriFromPath(localPath);
+  }
 }

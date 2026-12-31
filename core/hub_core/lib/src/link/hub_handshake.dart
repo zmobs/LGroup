@@ -78,6 +78,10 @@ class HubHandshake {
   final String purpose;
   final String peerKeyId;
   final Map<String, dynamic> profile;
+  Map<String, dynamic> _remoteProfile = const <String, dynamic>{};
+
+  /// 握手上报的对端设备档案（Hub 侧收到 peer hello 时填充）。
+  Map<String, dynamic> get remoteProfile => _remoteProfile;
   final Duration clockSkew;
 
   final DateTime Function() _clock;
@@ -277,6 +281,10 @@ class HubHandshake {
     _deviceKey = deviceKey;
     _ephD = ephD;
     _tsD = (frame['ts'] as num).toInt();
+    final rawProfile = frame['profile'];
+    if (rawProfile is Map) {
+      _remoteProfile = Map<String, dynamic>.from(rawProfile);
+    }
     _transcript = _buildTranscript();
     final signature = await identity.signString(_transcript);
     _phase = 1;

@@ -6,6 +6,8 @@ import {
   DbBotChip,
   DbBotDef,
   DbChatLine,
+  DbCardField,
+  DbConfirm,
   DbControlLease,
   DbDeviceChip,
   DbDeviceStatus,
@@ -15,6 +17,7 @@ import {
   DbMember,
   DbMessage,
   DbPrimaryState,
+  DbProgressStep,
   DbScreen
 } from '../common/DbTypes';
 import {
@@ -39,6 +42,22 @@ import { DbAgent } from '../services/DbAgent';
 import { DbStore } from '../store/DbStore';
 import { HubClient } from '../hub/HubClient';
 import { DbTopic } from '../hub/HubTypes';
+import { HubUploadResult } from '../hub/HubBlobClient';
+import {
+  hubAttachmentIdFromUrl,
+  isHubAttachmentUrl
+} from '../hub/HubBlobPure';
+import {
+  hubConfirmBotIdOf,
+  hubConfirmIdOf,
+  hubConfirmOf,
+  hubConfirmStatusLabel,
+  hubConfirmTaskIdOf,
+  hubNormalizeConfirmStatus,
+  hubProgressPhaseLabel,
+  hubProgressStatusLabel,
+  hubProgressStatusTone
+} from '../hub/HubMessagePure';
 import {
   DB_CUSTOM_LLM_PROVIDER,
   DB_LLM_PROVIDERS,
@@ -158,6 +177,8 @@ struct Index {
   @State hubDeviceId: string = '';
   @State hubLocalPublicKey: string = '';
   @State hubLocalKeyId: string = '';
+  @State hubHasMore: boolean = false;
+  @State hubLoadingOlder: boolean = false;
 
   private store: DbStore = new DbStore();
   private chatLink: DbLink = new DbLink();
@@ -174,6 +195,16 @@ struct Index {
   private viewerPanBaseX: number = 0;
   private viewerPanBaseY: number = 0;
   private viewerFile: DbFileRef | undefined = undefined;
+  private viewerLocalPath: string = '';
+  private hubEverReady: boolean = false;
+  private hubOldestSeq: number = 0;
+  private hubLatestSeq: number = 0;
+  private hubCatchupCursor: number = 0;
+  private hubHistoryMode: string = 'initial';
+  private hubHistoryLoading: boolean = false;
+  private hubDownloadingIds: Set<string> = new Set<string>();
+  private hubLocalPaths: Map<string, string> = new Map<string, string>();
+  private hubDownloadTasks: Map<string, Promise<string>> = new Map<string, Promise<string>>();
 
   aboutToAppear(): void {
     this.agent.onNotice = (text: string) => {
@@ -259,13 +290,29 @@ struct Index {
   }
 
   private connectHub(): void {
+    this.hubClient.blob.onNotice = (message: string) => {
+      this.noticeText = message;
+    };
+    this.hubClient.blob.onProgress = (text: string) => {
+      this.uploadText = text;
+    };
+    this.hubClient.blob.onError = (message: string) => {
+      this.errorText = message;
+    };
     this.hubClient.onStatus = (state: string, transport: string, message: string) => {
       this.hubConnected = state === 'ready';
       this.hubTransport = transport;
       if (state === 'ready') {
         this.hubStatusText = transport === 'relay' ? '主终端已连接（中转）' : '主终端已连接（局域网）';
         this.hubClient.requestTopics(true);
-        this.hubClient.requestHistory('lobby', this.hubActiveTopicId, 0, 0, 50);
+        if (this.hubEverReady && this.hubLatestSeq > 0) {
+          this.hubCatchupCursor = this.hubLatestSeq;
+          this.noticeText = '主终端已重连，正在补齐断线期间消息…';
+          this.requestHubHistory(0, this.hubCatchupCursor, 100, 'catchup');
+        } else {
+          this.requestHubHistory(0, 0, 50, this.hubEverReady ? 'topic' : 'initial');
+        }
+        this.hubEverReady = true;
       } else if (state === 'connecting') {
         this.hubStatusText = '正在连接主终端…';
       } else {
@@ -276,7 +323,13 @@ struct Index {
       this.errorText = message;
     };
     this.hubClient.onMessage = (message: DbMessage) => {
+      if (this.hubMode) {
+        this.updateHubSeqFromMessage(message);
+      }
       this.applyMessage(message);
+      if (this.hubMode) {
+        this.maybeAutoDownloadHubFile(message.file);
+      }
     };
     this.hubClient.onTopics = (topics: DbTopic[]) => {
       this.hubTopics = topics;
@@ -293,15 +346,140 @@ struct Index {
       if (topicId.length > 0 && topicId !== this.hubActiveTopicId) {
         return;
       }
-      const lines: DbChatLine[] = [];
-      for (let i = 0; i < messages.length; i++) {
-        lines.push(this.toLine(messages[i]));
-      }
-      this.chatLines = lines;
-      this.scrollToBottom();
+      this.applyHubHistory(messages, hasMore, latestSeq);
     };
     this.selfId = this.hubClient.config.deviceId;
     this.hubClient.start();
+  }
+
+  private requestHubHistory(before: number, afterSeq: number, limit: number, mode: string): void {
+    if (!this.hubConnected) {
+      return;
+    }
+    this.hubHistoryMode = mode;
+    this.hubHistoryLoading = true;
+    const sent = this.hubClient.requestHistory('lobby', this.hubActiveTopicId, before, afterSeq, limit);
+    if (!sent) {
+      this.hubHistoryLoading = false;
+      this.hubLoadingOlder = false;
+      this.errorText = '历史请求发送失败：链路尚未就绪';
+    }
+  }
+
+  private applyHubHistory(messages: DbMessage[], hasMore: boolean, latestSeq: number): void {
+    const incoming: DbChatLine[] = [];
+    for (let i = 0; i < messages.length; i++) {
+      incoming.push(this.toLine(messages[i]));
+    }
+    const mode = this.hubHistoryMode;
+    this.chatLines = this.mergeLines(this.chatLines, incoming);
+    this.hubHistoryLoading = false;
+    this.hubLoadingOlder = false;
+    if (latestSeq > this.hubLatestSeq) {
+      this.hubLatestSeq = latestSeq;
+    }
+    if (mode === 'catchup') {
+      let cursor = this.hubCatchupCursor;
+      for (let i = 0; i < messages.length; i++) {
+        const seq = messages[i].seq ?? 0;
+        if (seq > cursor) {
+          cursor = seq;
+        }
+      }
+      this.hubCatchupCursor = cursor;
+      if (cursor > this.hubLatestSeq) {
+        this.hubLatestSeq = cursor;
+      }
+      if (hasMore && cursor > 0) {
+        this.requestHubHistory(0, cursor, 100, 'catchup');
+      } else {
+        this.noticeText = '';
+      }
+    } else {
+      this.hubHasMore = hasMore;
+    }
+    this.updateHubSeqBounds(messages);
+    if (mode !== 'older') {
+      this.scrollToBottom();
+    }
+    if (this.hubMode) {
+      for (let i = 0; i < messages.length; i++) {
+        this.maybeAutoDownloadHubFile(messages[i].file);
+      }
+    }
+  }
+
+  private updateHubSeqFromMessage(message: DbMessage): void {
+    const msgTopic = message.topicId ?? '';
+    if (msgTopic !== this.hubActiveTopicId) {
+      return;
+    }
+    const seq = message.seq ?? 0;
+    if (seq > 0) {
+      if (seq > this.hubLatestSeq) {
+        this.hubLatestSeq = seq;
+      }
+      if (this.hubOldestSeq === 0 || seq < this.hubOldestSeq) {
+        this.hubOldestSeq = seq;
+      }
+    }
+  }
+
+  private updateHubSeqBounds(messages: DbMessage[]): void {
+    for (let i = 0; i < messages.length; i++) {
+      const seq = messages[i].seq ?? 0;
+      if (seq <= 0) {
+        continue;
+      }
+      if (this.hubOldestSeq === 0 || seq < this.hubOldestSeq) {
+        this.hubOldestSeq = seq;
+      }
+      if (seq > this.hubLatestSeq) {
+        this.hubLatestSeq = seq;
+      }
+    }
+  }
+
+  private loadOlderHubHistory(): void {
+    if (!this.hubMode || this.hubLoadingOlder || this.hubHistoryLoading) {
+      return;
+    }
+    if (!this.hubHasMore || this.hubOldestSeq <= 0) {
+      return;
+    }
+    if (!this.hubConnected) {
+      this.errorText = '未连接主终端，无法加载更早消息';
+      return;
+    }
+    this.hubLoadingOlder = true;
+    this.requestHubHistory(this.hubOldestSeq, 0, 50, 'older');
+  }
+
+  private mergeLines(existing: DbChatLine[], incoming: DbChatLine[]): DbChatLine[] {
+    const byId: Map<string, DbChatLine> = new Map<string, DbChatLine>();
+    for (let i = 0; i < existing.length; i++) {
+      byId.set(existing[i].id, existing[i]);
+    }
+    for (let i = 0; i < incoming.length; i++) {
+      byId.set(incoming[i].id, incoming[i]);
+    }
+    const merged: DbChatLine[] = [];
+    byId.forEach((value: DbChatLine, key: string) => {
+      merged.push(value);
+    });
+    merged.sort((a: DbChatLine, b: DbChatLine): number => {
+      if (a.seq > 0 && b.seq > 0) {
+        return a.seq - b.seq;
+      }
+      if (a.seq > 0 && b.seq <= 0) {
+        return -1;
+      }
+      if (a.seq <= 0 && b.seq > 0) {
+        return 1;
+      }
+      return a.createdAtMs - b.createdAtMs;
+    });
+    return merged;
   }
 
   private mergeHubTopic(topic: DbTopic): void {
@@ -713,8 +891,18 @@ struct Index {
     if (sender.length === 0) {
       sender = '未知';
     }
-    const kind = message.kind ?? 'text';
-    const confirm = message.confirm;
+    let kind = message.kind ?? 'text';
+    const progress = message.progress;
+    const hasProgress = progress !== undefined && (progress.label ?? '').trim().length > 0;
+    const confirm = hubConfirmOf(message);
+    const card = message.card;
+    if (hasProgress) {
+      kind = 'progress';
+    } else if (confirm !== undefined && kind !== 'system') {
+      kind = 'confirm';
+    } else if (card !== undefined && (card.title ?? '').trim().length > 0) {
+      kind = 'card';
+    }
     let text = message.text ?? '';
     if (kind === 'system' && text.length === 0) {
       text = '系统消息';
@@ -725,6 +913,39 @@ struct Index {
     const mine = this.selfId.length > 0 && senderId === this.selfId;
     const file = message.file;
     const fileName = file !== undefined ? (file.name ?? '') : '';
+    const fileUrl = file !== undefined ? (file.url ?? '') : '';
+    const fileType = file !== undefined ? (file.contentType ?? '') : '';
+    const fileSize = file !== undefined ? (file.size ?? 0) : 0;
+    const fileId = file !== undefined
+      ? ((file.id ?? '').trim().length > 0 ? (file.id ?? '').trim() : hubAttachmentIdFromUrl(fileUrl))
+      : '';
+    let fileLocalPath = '';
+    let fileStateText = '';
+    if (this.hubMode && isHubAttachmentUrl(fileUrl)) {
+      const cachedPath = this.hubLocalPaths.get(fileId);
+      if (cachedPath !== undefined) {
+        fileLocalPath = cachedPath;
+        fileStateText = '已缓存到沙箱';
+      } else if (this.hubDownloadingIds.has(fileId)) {
+        fileStateText = '正在下载…';
+      }
+    }
+    const confirmStatus = confirm !== undefined
+      ? hubNormalizeConfirmStatus(confirm.status ?? 'pending')
+      : '';
+    const confirmExpiresAt = confirm !== undefined ? (confirm.expiresAt ?? 0) : 0;
+    const confirmExpired = confirm !== undefined && confirmStatus === 'pending' &&
+      confirmExpiresAt > 0 && confirmExpiresAt < Date.now();
+    const progressLabel = progress !== undefined ? (progress.label ?? '') : '';
+    const progressStatus = progress !== undefined ? (progress.status ?? '') : '';
+    let progressSteps: DbProgressStep[] = [];
+    if (progress !== undefined && progress.steps !== undefined) {
+      progressSteps = progress.steps;
+    }
+    let cardFields: DbCardField[] = [];
+    if (card !== undefined && card.fields !== undefined) {
+      cardFields = card.fields;
+    }
     const line: DbChatLine = {
       id: message.id ?? dbNewId(),
       sender: sender,
@@ -732,18 +953,284 @@ struct Index {
       timeText: dbFormatTime(message.createdAt ?? 0),
       mine: mine,
       kind: kind,
-      confirmId: message.id ?? '',
-      confirmStatus: confirm !== undefined ? (confirm.status ?? '') : '',
+      seq: message.seq ?? 0,
+      topicId: message.topicId ?? '',
+      createdAtMs: message.createdAt ?? 0,
+      confirmId: confirm !== undefined ? hubConfirmIdOf(message) : (message.id ?? ''),
+      confirmStatus: confirmStatus,
       confirmLabel: confirm !== undefined ? (confirm.actionLabel ?? '') : '',
       confirmTarget: confirm !== undefined ? (confirm.target ?? '') : '',
-      confirmExpired: confirm !== undefined && (confirm.expiresAt ?? 0) > 0 &&
-        (confirm.expiresAt ?? 0) < Date.now(),
+      confirmRequester: confirm !== undefined ? (confirm.requesterName ?? '') : '',
+      confirmResponder: confirm !== undefined ? (confirm.responderName ?? '') : '',
+      confirmExpired: confirmExpired,
+      confirmBotId: confirm !== undefined ? hubConfirmBotIdOf(message) : '',
+      confirmTaskId: confirm !== undefined ? hubConfirmTaskIdOf(message) : '',
+      confirmSubmitting: false,
+      progressRunId: progress !== undefined ? (progress.runId ?? '') : '',
+      progressTaskId: progress !== undefined ? (progress.taskId ?? '') : '',
+      progressActionId: progress !== undefined ? (progress.actionId ?? '') : '',
+      progressLabel: progressLabel,
+      progressStatus: progressStatus,
+      progressRunStatus: progress !== undefined ? (progress.runStatus ?? '') : '',
+      progressNote: progress !== undefined ? (progress.note ?? '') : '',
+      progressPhase: progress !== undefined ? (progress.phase ?? '') : '',
+      progressText: progress !== undefined ? (progress.text ?? '') : '',
+      progressSteps: progressSteps,
+      cardTitle: card !== undefined ? (card.title ?? '') : '',
+      cardSubtitle: card !== undefined ? (card.subtitle ?? '') : '',
+      cardTone: card !== undefined ? (card.tone ?? 'neutral') : 'neutral',
+      cardFields: cardFields,
       fileName: fileName,
-      fileSizeText: file !== undefined ? dbFormatSize(file.size ?? 0) : '',
-      fileUrl: file !== undefined ? (file.url ?? '') : '',
-      fileType: file !== undefined ? (file.contentType ?? '') : ''
+      fileSize: fileSize,
+      fileSizeText: file !== undefined ? dbFormatSize(fileSize) : '',
+      fileUrl: fileUrl,
+      fileType: fileType,
+      fileId: fileId,
+      fileLocalPath: fileLocalPath,
+      fileStateText: fileStateText
     };
     return line;
+  }
+
+  private cloneLine(line: DbChatLine): DbChatLine {
+    const copy: DbChatLine = {
+      id: line.id,
+      sender: line.sender,
+      text: line.text,
+      timeText: line.timeText,
+      mine: line.mine,
+      kind: line.kind,
+      seq: line.seq,
+      topicId: line.topicId,
+      createdAtMs: line.createdAtMs,
+      confirmId: line.confirmId,
+      confirmStatus: line.confirmStatus,
+      confirmLabel: line.confirmLabel,
+      confirmTarget: line.confirmTarget,
+      confirmRequester: line.confirmRequester,
+      confirmResponder: line.confirmResponder,
+      confirmExpired: line.confirmExpired,
+      confirmBotId: line.confirmBotId,
+      confirmTaskId: line.confirmTaskId,
+      confirmSubmitting: line.confirmSubmitting,
+      progressRunId: line.progressRunId,
+      progressTaskId: line.progressTaskId,
+      progressActionId: line.progressActionId,
+      progressLabel: line.progressLabel,
+      progressStatus: line.progressStatus,
+      progressRunStatus: line.progressRunStatus,
+      progressNote: line.progressNote,
+      progressPhase: line.progressPhase,
+      progressText: line.progressText,
+      progressSteps: line.progressSteps,
+      cardTitle: line.cardTitle,
+      cardSubtitle: line.cardSubtitle,
+      cardTone: line.cardTone,
+      cardFields: line.cardFields,
+      fileName: line.fileName,
+      fileSize: line.fileSize,
+      fileSizeText: line.fileSizeText,
+      fileUrl: line.fileUrl,
+      fileType: line.fileType,
+      fileId: line.fileId,
+      fileLocalPath: line.fileLocalPath,
+      fileStateText: line.fileStateText
+    };
+    return copy;
+  }
+
+  private updateConfirmSubmitting(lineId: string, submitting: boolean): void {
+    const index = this.chatLines.findIndex((item: DbChatLine): boolean => item.id === lineId);
+    if (index < 0) {
+      return;
+    }
+    const copy = this.chatLines.slice();
+    const line = this.cloneLine(copy[index]);
+    line.confirmSubmitting = submitting;
+    copy[index] = line;
+    this.chatLines = copy;
+  }
+
+  private updateHubFileLines(attachmentId: string, localPath: string, stateText: string): void {
+    if (attachmentId.length === 0) {
+      return;
+    }
+    let changed = false;
+    const next: DbChatLine[] = [];
+    for (let i = 0; i < this.chatLines.length; i++) {
+      const item = this.chatLines[i];
+      const itemId = item.fileId.length > 0
+        ? item.fileId
+        : hubAttachmentIdFromUrl(item.fileUrl);
+      if (itemId === attachmentId) {
+        const copy = this.cloneLine(item);
+        if (localPath.length > 0) {
+          copy.fileLocalPath = localPath;
+        }
+        copy.fileStateText = stateText;
+        next.push(copy);
+        changed = true;
+      } else {
+        next.push(item);
+      }
+    }
+    if (changed) {
+      this.chatLines = next;
+    }
+  }
+
+  private maybeAutoDownloadHubFile(file: DbFileRef | undefined): void {
+    if (!this.hubMode || file === undefined) {
+      return;
+    }
+    const url = file.url ?? '';
+    if (!isHubAttachmentUrl(url)) {
+      return;
+    }
+    const id = (file.id ?? '').trim().length > 0
+      ? (file.id ?? '').trim()
+      : hubAttachmentIdFromUrl(url);
+    if (id.length === 0 || this.hubLocalPaths.has(id)) {
+      return;
+    }
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      return;
+    }
+    this.ensureHubDownload(
+      context.cacheDir,
+      id,
+      file.name ?? 'file',
+      file.contentType ?? '',
+      file.size ?? 0
+    ).catch((err: Error) => {
+      this.errorText = '附件下载失败：' + err.message;
+    });
+  }
+
+  private ensureHubDownload(
+    cacheDir: string,
+    attachmentId: string,
+    fileName: string,
+    contentType: string,
+    size: number
+  ): Promise<string> {
+    const existing = this.hubDownloadTasks.get(attachmentId);
+    if (existing !== undefined) {
+      return existing;
+    }
+    const cached = this.hubLocalPaths.get(attachmentId);
+    if (cached !== undefined) {
+      return Promise.resolve(cached);
+    }
+    this.hubDownloadingIds.add(attachmentId);
+    this.updateHubFileLines(attachmentId, '', '正在下载…');
+    const task = this.hubClient.blob.downloadAttachment(
+      cacheDir,
+      attachmentId,
+      fileName,
+      contentType,
+      size
+    ).then((path: string): string => {
+      this.hubDownloadTasks.delete(attachmentId);
+      this.hubDownloadingIds.delete(attachmentId);
+      this.hubLocalPaths.set(attachmentId, path);
+      this.updateHubFileLines(attachmentId, path, '已缓存到沙箱');
+      return path;
+    }).catch((err: Error): string => {
+      this.hubDownloadTasks.delete(attachmentId);
+      this.hubDownloadingIds.delete(attachmentId);
+      this.updateHubFileLines(attachmentId, '', '下载失败：' + err.message);
+      throw new Error(err.message);
+    });
+    this.hubDownloadTasks.set(attachmentId, task);
+    return task;
+  }
+
+  private async ensureHubLocalFile(line: DbChatLine): Promise<string> {
+    if (line.fileLocalPath.length > 0) {
+      return line.fileLocalPath;
+    }
+    const id = line.fileId.length > 0 ? line.fileId : hubAttachmentIdFromUrl(line.fileUrl);
+    if (id.length === 0) {
+      throw new Error('附件地址非法');
+    }
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      throw new Error('无法获取应用上下文');
+    }
+    return this.ensureHubDownload(
+      context.cacheDir,
+      id,
+      line.fileName,
+      line.fileType,
+      line.fileSize
+    );
+  }
+
+  private async openHubFile(line: DbChatLine): Promise<void> {
+    const localPath = await this.ensureHubLocalFile(line);
+    if (dbIsImageFile(line.fileType, line.fileName)) {
+      this.openHubImageViewer(line, localPath);
+      return;
+    }
+    if (dbIsVideoFile(line.fileType, line.fileName)) {
+      this.videoTitle = line.fileName;
+      this.videoUri = DbFileService.localPlaybackUri(localPath);
+      this.videoPlaying = true;
+      return;
+    }
+    const context = this.getUIContext().getHostContext();
+    if (context === undefined) {
+      this.errorText = '无法获取应用上下文';
+      return;
+    }
+    this.noticeText = '正在打开 ' + line.fileName + '…';
+    const error = await DbFileService.openLocalFilePreview(
+      context,
+      localPath,
+      line.fileName,
+      line.fileType
+    );
+    this.noticeText = '';
+    if (error.length > 0) {
+      this.errorText = error;
+    }
+  }
+
+  private openHubImageViewer(line: DbChatLine, localPath: string): void {
+    this.imageViewerTitle = line.fileName;
+    this.imageViewerThumb = undefined;
+    this.releaseViewerFull();
+    this.resetViewerTransform();
+    this.imageViewerLoading = true;
+    this.imageViewerVisible = true;
+    this.viewerLocalPath = localPath;
+    this.viewerFile = {
+      name: line.fileName,
+      url: line.fileUrl,
+      contentType: line.fileType
+    };
+    DbFileService.loadLocalImage(localPath, false).then((full: image.PixelMap | undefined) => {
+      this.imageViewerLoading = false;
+      if (!this.imageViewerVisible) {
+        if (full !== undefined) {
+          full.release().catch(() => {
+            // 关闭后释放原图失败可忽略。
+          });
+        }
+        return;
+      }
+      if (full === undefined) {
+        this.errorText = '图片加载失败，请稍后重试';
+        return;
+      }
+      this.releaseViewerFull();
+      this.imageViewerFull = full;
+    }).catch(() => {
+      this.imageViewerLoading = false;
+      this.errorText = '图片加载失败，请稍后重试';
+    });
   }
 
   private scrollToBottom(): void {
@@ -851,14 +1338,28 @@ struct Index {
   }
 
   private respondConfirm(line: DbChatLine, approved: boolean): void {
-    if (line.confirmId.length === 0 || line.confirmStatus !== 'pending') {
+    if (line.confirmId.length === 0 || line.confirmStatus !== 'pending' ||
+      line.confirmSubmitting || line.confirmExpired) {
       return;
     }
     if (this.hubMode) {
-      this.hubClient.respondConfirm(line.confirmId, approved);
-    } else {
-      this.chatLink.sendConfirmResponse(line.confirmId, approved);
+      if (!this.hubConnected) {
+        this.errorText = '未连接主终端，无法提交确认';
+        return;
+      }
+      const sent = this.hubClient.respondConfirm(line.confirmId, approved, line.confirmBotId);
+      if (!sent) {
+        this.errorText = '确认响应发送失败：链路尚未就绪';
+        return;
+      }
+      this.errorText = '';
+      this.noticeText = approved
+        ? '已提交批准，等待主终端确认状态更新'
+        : '已提交拒绝，等待主终端确认状态更新';
+      this.updateConfirmSubmitting(line.id, true);
+      return;
     }
+    this.chatLink.sendConfirmResponse(line.confirmId, approved);
     this.noticeText = approved ? '已批准，等待设备执行' : '已拒绝该操作';
   }
 
@@ -922,17 +1423,79 @@ struct Index {
   }
 
   private canAttachFile(): boolean {
-    return !this.hubMode && this.chatConnected && !this.uploading;
+    if (this.hubMode) {
+      return this.hubConnected && !this.uploading;
+    }
+    return this.chatConnected && !this.uploading;
   }
 
   private async pickAttachment(fromGallery: boolean): Promise<void> {
-    if (this.hubMode) {
-      this.errorText = 'Primary Hub 模式暂不支持附件上传，请切换到云端 Room 模式';
-      return;
-    }
     const context = this.getUIContext().getHostContext();
     if (context === undefined) {
       this.errorText = '无法获取应用上下文';
+      return;
+    }
+    if (this.hubMode) {
+      if (!this.hubConnected) {
+        this.errorText = '未连接主终端，无法上传附件';
+        return;
+      }
+      this.uploading = true;
+      this.uploadText = fromGallery ? '正在选择图片或视频…' : '正在选择文件…';
+      this.errorText = '';
+      const result: HubUploadResult = await this.hubClient.blob.pickAndUpload(context, fromGallery);
+      this.uploading = false;
+      if (result.canceled) {
+        this.uploadText = '';
+        return;
+      }
+      if (!result.ok) {
+        this.uploadText = '';
+        this.errorText = result.error.length > 0 ? result.error : '上传失败';
+        return;
+      }
+      const id = dbNewId();
+      const caption = this.composeText.trim();
+      const file: DbFileRef = {
+        id: result.attachmentId,
+        name: result.name,
+        size: result.size,
+        contentType: result.contentType,
+        url: result.url
+      };
+      const sent = this.hubClient.sendFileMessage(caption, id, 'lobby', this.hubActiveTopicId, file);
+      if (!sent) {
+        this.errorText = '附件已上传到主终端，但消息发送失败：链路尚未就绪';
+        this.uploadText = '已上传：' + result.name;
+        return;
+      }
+      if (result.localPath.length > 0) {
+        this.hubLocalPaths.set(result.attachmentId, result.localPath);
+      }
+      const cfg = this.hubClient.config;
+      const self: DbMember = {
+        id: cfg.deviceId,
+        name: cfg.displayName.length > 0 ? cfg.displayName : cfg.deviceName
+      };
+      const optimistic: DbMessage = {
+        id: id,
+        room: 'lobby',
+        from: self,
+        kind: 'file',
+        text: caption,
+        createdAt: Date.now(),
+        seq: 0,
+        topicId: this.hubActiveTopicId,
+        file: file
+      };
+      this.applyMessage(optimistic);
+      this.composeText = '';
+      this.uploadText = '已上传：' + result.name;
+      this.noticeText = '';
+      this.errorText = '';
+      setTimeout(() => {
+        this.uploadText = '';
+      }, 4000);
       return;
     }
     this.uploading = true;
@@ -994,6 +1557,12 @@ struct Index {
     if (line.fileUrl.length === 0) {
       return;
     }
+    if (this.hubMode) {
+      this.openHubFile(line).catch((err: Error) => {
+        this.errorText = err.message;
+      });
+      return;
+    }
     if (dbIsImageFile(line.fileType, line.fileName)) {
       this.openImageViewer(line);
       return;
@@ -1011,6 +1580,7 @@ struct Index {
     }
     this.imageViewerTitle = line.fileName;
     this.imageViewerThumb = undefined;
+    this.viewerLocalPath = '';
     this.releaseViewerFull();
     this.resetViewerTransform();
     this.imageViewerLoading = true;
@@ -1066,6 +1636,7 @@ struct Index {
     this.imageViewerTitle = '';
     this.imageViewerThumb = undefined;
     this.viewerFile = undefined;
+    this.viewerLocalPath = '';
     this.releaseViewerFull();
     this.imageViewerLoading = false;
     this.imageViewerSaving = false;
@@ -1078,7 +1649,8 @@ struct Index {
 
   private async saveViewerImageToGallery(): Promise<void> {
     const file = this.viewerFile;
-    if (file === undefined || this.imageViewerSaving) {
+    if ((this.hubMode ? this.viewerLocalPath.length === 0 : file === undefined) ||
+      this.imageViewerSaving) {
       return;
     }
     const context = this.getUIContext().getHostContext();
@@ -1087,13 +1659,22 @@ struct Index {
       return;
     }
     this.imageViewerSaving = true;
-    const error = await DbFileService.saveImageToGallery(
-      context,
-      DB_DEFAULT_SERVER,
-      this.terminalId,
-      this.terminalToken,
-      file
-    );
+    let error = '';
+    if (this.hubMode) {
+      error = await DbFileService.saveLocalImageToGallery(
+        context,
+        this.viewerLocalPath,
+        this.imageViewerTitle
+      );
+    } else if (file !== undefined) {
+      error = await DbFileService.saveImageToGallery(
+        context,
+        DB_DEFAULT_SERVER,
+        this.terminalId,
+        this.terminalToken,
+        file
+      );
+    }
     this.imageViewerSaving = false;
     if (error.length > 0) {
       this.errorText = error;
@@ -1106,7 +1687,8 @@ struct Index {
 
   private async downloadViewerImage(): Promise<void> {
     const file = this.viewerFile;
-    if (file === undefined || this.imageViewerSaving) {
+    if ((this.hubMode ? this.viewerLocalPath.length === 0 : file === undefined) ||
+      this.imageViewerSaving) {
       return;
     }
     const context = this.getUIContext().getHostContext();
@@ -1115,13 +1697,22 @@ struct Index {
       return;
     }
     this.imageViewerSaving = true;
-    const error = await DbFileService.saveToUserPick(
-      context,
-      DB_DEFAULT_SERVER,
-      this.terminalId,
-      this.terminalToken,
-      file
-    );
+    let error = '';
+    if (this.hubMode) {
+      error = await DbFileService.saveLocalFileToUserPick(
+        context,
+        this.viewerLocalPath,
+        this.imageViewerTitle
+      );
+    } else if (file !== undefined) {
+      error = await DbFileService.saveToUserPick(
+        context,
+        DB_DEFAULT_SERVER,
+        this.terminalId,
+        this.terminalToken,
+        file
+      );
+    }
     this.imageViewerSaving = false;
     if (error.length > 0) {
       this.errorText = error;
@@ -1141,19 +1732,29 @@ struct Index {
       this.errorText = '无法获取应用上下文';
       return;
     }
-    const file: DbFileRef = {
-      name: line.fileName,
-      url: line.fileUrl,
-      contentType: line.fileType
-    };
     this.noticeText = '正在保存 ' + line.fileName + '…';
-    const error = await DbFileService.saveToUserPick(
-      context,
-      DB_DEFAULT_SERVER,
-      this.terminalId,
-      this.terminalToken,
-      file
-    );
+    let error = '';
+    if (this.hubMode) {
+      const localPath = await this.ensureHubLocalFile(line);
+      error = await DbFileService.saveLocalFileToUserPick(
+        context,
+        localPath,
+        line.fileName
+      );
+    } else {
+      const file: DbFileRef = {
+        name: line.fileName,
+        url: line.fileUrl,
+        contentType: line.fileType
+      };
+      error = await DbFileService.saveToUserPick(
+        context,
+        DB_DEFAULT_SERVER,
+        this.terminalId,
+        this.terminalToken,
+        file
+      );
+    }
     this.noticeText = '';
     if (error.length > 0) {
       this.errorText = error;
@@ -1567,6 +2168,9 @@ struct Index {
       fileType: line.fileType,
       fileUrl: line.fileUrl,
       mine: line.mine,
+      localPath: line.fileLocalPath,
+      hubMode: this.hubMode,
+      stateText: line.fileStateText,
       serverUrl: DB_DEFAULT_SERVER,
       terminalId: this.terminalId,
       terminalToken: this.terminalToken,
@@ -1662,7 +2266,12 @@ struct Index {
               .onClick(() => {
                 this.hubActiveTopicId = '';
                 this.chatLines = [];
-                this.hubClient.requestHistory('lobby', '', 0, 0, 50);
+                this.hubHasMore = false;
+                this.hubOldestSeq = 0;
+                this.hubLatestSeq = 0;
+                this.hubHistoryLoading = false;
+                this.hubLoadingOlder = false;
+                this.requestHubHistory(0, 0, 50, 'topic');
               })
             ForEach(this.hubTopics, (topic: DbTopic) => {
               Text('#' + (topic.name ?? (topic.id ?? '')))
@@ -1681,7 +2290,12 @@ struct Index {
                   const id = topic.id ?? '';
                   this.hubActiveTopicId = id;
                   this.chatLines = [];
-                  this.hubClient.requestHistory('lobby', id, 0, 0, 50);
+                  this.hubHasMore = false;
+                  this.hubOldestSeq = 0;
+                  this.hubLatestSeq = 0;
+                  this.hubHistoryLoading = false;
+                  this.hubLoadingOlder = false;
+                  this.requestHubHistory(0, 0, 50, 'topic');
                 })
             }, (topic: DbTopic): string => topic.id ?? '')
           }
@@ -1754,6 +2368,19 @@ struct Index {
         .scrollable(ScrollDirection.Horizontal)
         .width('100%')
       }
+      if (this.hubMode && (this.hubHasMore || this.hubLoadingOlder)) {
+        Row() {
+          Text(this.hubLoadingOlder ? '正在加载更早消息…' : '加载更早消息')
+            .fontSize(DB_TEXT_SMALL)
+            .fontColor(COLOR_PRIMARY)
+            .padding({ top: DB_SPACE_XS, bottom: DB_SPACE_XS })
+            .onClick(() => {
+              this.loadOlderHubHistory();
+            })
+        }
+        .width('100%')
+        .justifyContent(FlexAlign.Center)
+      }
       List({ space: 12, scroller: this.scroller }) {
         ForEach(this.chatLines, (line: DbChatLine) => {
           ListItem() {
@@ -1766,9 +2393,102 @@ struct Index {
               }
               .width('100%')
               .justifyContent(FlexAlign.Center)
+            } else if (line.kind === 'progress') {
+              Column({ space: DB_SPACE_SM }) {
+                Row() {
+                  Text(line.progressLabel.length > 0 ? line.progressLabel : '任务进度')
+                    .fontSize(DB_TEXT_SMALL)
+                    .fontColor(COLOR_MUTED)
+                    .layoutWeight(1)
+                  Text(this.progressStatusText(line.progressStatus))
+                    .fontSize(DB_TEXT_SMALL)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(this.progressStatusColor(line.progressStatus))
+                }
+                .width('100%')
+                .alignItems(VerticalAlign.Center)
+                if (line.progressPhase.length > 0) {
+                  Text('阶段：' + hubProgressPhaseLabel(line.progressPhase))
+                    .fontSize(DB_TEXT_CAPTION)
+                    .fontColor(COLOR_MUTED)
+                }
+                if (line.progressNote.length > 0) {
+                  Text(line.progressNote)
+                    .fontSize(DB_TEXT_BODY)
+                    .fontColor(COLOR_TEXT)
+                    .copyOption(CopyOptions.LocalDevice)
+                } else if (line.progressText.length > 0) {
+                  Text(line.progressText)
+                    .fontSize(DB_TEXT_BODY)
+                    .fontColor(COLOR_TEXT)
+                    .copyOption(CopyOptions.LocalDevice)
+                }
+                if (line.progressSteps.length > 0) {
+                  ForEach(line.progressSteps, (step: DbProgressStep, index: number) => {
+                    Row({ space: DB_SPACE_SM }) {
+                      Text('步骤 ' + (step.seq ?? index + 1).toString())
+                        .fontSize(DB_TEXT_CAPTION)
+                        .fontColor(COLOR_MUTED)
+                      Text((step.status ?? '') + (step.summary !== undefined && step.summary.length > 0
+                        ? ' · ' + step.summary : ''))
+                        .fontSize(DB_TEXT_CAPTION)
+                        .fontColor(COLOR_TEXT)
+                        .layoutWeight(1)
+                        .maxLines(2)
+                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                    }
+                    .width('100%')
+                  }, (step: DbProgressStep, index: number): string =>
+                    (step.seq ?? index).toString() + ':' + (step.actionId ?? '') + ':' + (step.status ?? ''))
+                }
+                Text(line.sender + ' · ' + line.timeText)
+                  .fontSize(DB_TEXT_CAPTION)
+                  .fontColor(COLOR_MUTED)
+              }
+              .alignItems(HorizontalAlign.Start)
+              .padding(DB_SPACE_MD)
+              .backgroundColor(COLOR_CARD)
+              .borderRadius(DB_RADIUS_CARD)
+              .border({ width: 1, color: DB_COLOR_OUTLINE })
+              .constraintSize({ maxWidth: '92%' })
+            } else if (line.kind === 'card') {
+              Column({ space: DB_SPACE_SM }) {
+                Text(line.cardTitle)
+                  .fontSize(DB_TEXT_TITLE)
+                  .fontWeight(FontWeight.Medium)
+                  .fontColor(COLOR_TEXT)
+                if (line.cardSubtitle.length > 0) {
+                  Text(line.cardSubtitle)
+                    .fontSize(DB_TEXT_SMALL)
+                    .fontColor(this.cardToneColor(line.cardTone))
+                }
+                ForEach(line.cardFields, (field: DbCardField, index: number) => {
+                  Row({ space: DB_SPACE_SM }) {
+                    Text((field.label ?? '') + '：')
+                      .fontSize(DB_TEXT_SMALL)
+                      .fontColor(COLOR_MUTED)
+                    Text(field.value ?? '')
+                      .fontSize(DB_TEXT_SMALL)
+                      .fontColor(COLOR_TEXT)
+                      .layoutWeight(1)
+                      .copyOption(CopyOptions.LocalDevice)
+                  }
+                  .width('100%')
+                }, (field: DbCardField, index: number): string =>
+                  index.toString() + ':' + (field.label ?? ''))
+                Text(line.sender + ' · ' + line.timeText)
+                  .fontSize(DB_TEXT_CAPTION)
+                  .fontColor(COLOR_MUTED)
+              }
+              .alignItems(HorizontalAlign.Start)
+              .padding(DB_SPACE_MD)
+              .backgroundColor(COLOR_CARD)
+              .borderRadius(DB_RADIUS_CARD)
+              .border({ width: 1, color: DB_COLOR_OUTLINE })
+              .constraintSize({ maxWidth: '92%' })
             } else if (line.kind === 'confirm') {
               Column({ space: DB_SPACE_SM }) {
-                Text('待确认操作')
+                Text(line.confirmStatus === 'submitting' ? '已提交确认' : '待确认操作')
                   .fontSize(DB_TEXT_SMALL)
                   .fontColor(COLOR_WARN_TEXT)
                 Text(line.confirmLabel.length > 0 ? line.confirmLabel : line.text)
@@ -1784,7 +2504,21 @@ struct Index {
                     .maxLines(6)
                     .textOverflow({ overflow: TextOverflow.Ellipsis })
                 }
-                if (line.confirmStatus === 'pending' && this.isHolder()) {
+                if (line.confirmRequester.length > 0 || line.confirmResponder.length > 0) {
+                  Text((line.confirmRequester.length > 0 ? '发起：' + line.confirmRequester : '') +
+                    (line.confirmResponder.length > 0 ? ' · 处理：' + line.confirmResponder : ''))
+                    .fontSize(DB_TEXT_CAPTION)
+                    .fontColor(COLOR_MUTED)
+                }
+                if (line.confirmStatus === 'pending' && line.confirmSubmitting) {
+                  Text('已提交，等待主终端确认状态更新')
+                    .fontSize(DB_TEXT_SMALL)
+                    .fontColor(COLOR_MUTED)
+                } else if (line.confirmStatus === 'pending' && line.confirmExpired) {
+                  Text('已过期')
+                    .fontSize(DB_TEXT_SMALL)
+                    .fontColor(COLOR_MUTED)
+                } else if (line.confirmStatus === 'pending' && (this.hubMode || this.isHolder())) {
                   Row({ space: DB_SPACE_SM }) {
                     Button('批准')
                       .height(36)
@@ -1967,16 +2701,38 @@ struct Index {
   }
 
   private confirmStatusText(status: string): string {
-    if (status === 'approved') {
-      return '已批准';
+    return hubConfirmStatusLabel(status);
+  }
+
+  private progressStatusText(status: string): string {
+    return hubProgressStatusLabel(status);
+  }
+
+  private progressStatusColor(status: string): string {
+    const tone = hubProgressStatusTone(status);
+    if (tone === 'success') {
+      return COLOR_OK;
     }
-    if (status === 'rejected') {
-      return '已拒绝';
+    if (tone === 'danger') {
+      return COLOR_DANGER;
     }
-    if (status === 'expired') {
-      return '已过期';
+    if (tone === 'warning') {
+      return COLOR_WARN_TEXT;
     }
-    return status;
+    return COLOR_PRIMARY;
+  }
+
+  private cardToneColor(tone: string): string {
+    if (tone === 'success') {
+      return COLOR_OK;
+    }
+    if (tone === 'error') {
+      return COLOR_DANGER;
+    }
+    if (tone === 'warning') {
+      return COLOR_WARN_TEXT;
+    }
+    return COLOR_MUTED;
   }
 
   @Builder

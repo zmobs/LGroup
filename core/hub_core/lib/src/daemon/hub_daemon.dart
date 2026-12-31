@@ -10,6 +10,7 @@ import '../attachment/hub_blob_staging.dart';
 import '../backup/hub_backup_crypto.dart';
 import '../backup/hub_backup_service.dart';
 import '../chat/hub_chat_runtime.dart';
+import '../chat/hub_client_frame_dispatcher.dart';
 import '../commands/command_dedupe.dart';
 import '../hub_paths.dart';
 import '../hub_version.dart';
@@ -163,6 +164,7 @@ class HubDaemon {
   HubControlEndpoint? _endpoint;
   HubEventBus? _events;
   HubChatRuntime? _chatRuntime;
+  HubClientFrameDispatcher? _clientFrameDispatcher;
   HubPeerStore? _peerStore;
   HubDeviceStore? _deviceStore;
   HubLinkManager? _linkManager;
@@ -332,6 +334,7 @@ class HubDaemon {
     HubLogger? logger;
     HubEventBus? events;
     HubChatRuntime? chatRuntime;
+    HubClientFrameDispatcher? clientFrameDispatcher;
     HubPeerStore? peerStore;
     HubDeviceStore? deviceStore;
     HubLinkManager? linkManager;
@@ -793,9 +796,19 @@ class HubDaemon {
         );
         logger.info('HubPairing', '已启用一次性配对码会合：$pairingEndpoint');
       }
+      clientFrameDispatcher = HubClientFrameDispatcher(
+        linkManager: linkManager,
+        chatRuntime: chatRuntimeCandidate,
+        taskEngine: taskEngine,
+        peerStore: peerStore,
+        deviceStore: deviceStore,
+        events: events,
+        logger: logger,
+      );
       linkFrames = linkManager.frames.listen((HubLinkFrame frame) {
         taskEngine?.handleIncomingFrame(frame.peerId, frame.frame);
         unawaited(blobService?.handleFrame(frame));
+        unawaited(clientFrameDispatcher?.handleFrame(frame));
       });
       chatRuntime = chatRuntimeCandidate;
       server = HubControlServer(
@@ -829,6 +842,7 @@ class HubDaemon {
       _identity = identity;
       _events = events;
       _chatRuntime = chatRuntime;
+      _clientFrameDispatcher = clientFrameDispatcher;
       _peerStore = peerStore;
       _deviceStore = deviceStore;
       _linkManager = linkManager;
@@ -943,6 +957,7 @@ class HubDaemon {
       _identity = null;
       _events = null;
       _chatRuntime = null;
+      _clientFrameDispatcher = null;
       _peerStore = null;
       _deviceStore = null;
       _linkManager = null;
@@ -987,6 +1002,11 @@ class HubDaemon {
         await server?.stop();
       } on Object {
         // 清理失败优先保留原始异常。
+      }
+      try {
+        await clientFrameDispatcher?.dispose();
+      } on Object {
+        // 同上。
       }
       try {
         await chatRuntime?.dispose();
@@ -1050,6 +1070,7 @@ class HubDaemon {
     final logger = _logger;
     final events = _events;
     final chatRuntime = _chatRuntime;
+    final clientFrameDispatcher = _clientFrameDispatcher;
     final linkManager = _linkManager;
     final lanConnector = _lanConnector;
     final lanInbound = _lanInboundServer;
@@ -1071,6 +1092,7 @@ class HubDaemon {
     _identity = null;
     _events = null;
     _chatRuntime = null;
+    _clientFrameDispatcher = null;
     _peerStore = null;
     _deviceStore = null;
     _linkManager = null;
@@ -1113,6 +1135,11 @@ class HubDaemon {
       }
     } on Object catch (error) {
       logger?.warn('Hub', '停止控制端点失败：$error');
+    }
+    try {
+      await clientFrameDispatcher?.dispose();
+    } on Object catch (error) {
+      logger?.warn('Hub', '停止客户端业务帧分派器失败：$error');
     }
     try {
       await chatRuntime?.dispose();

@@ -86,6 +86,22 @@ export function sha256(bytes: Uint8Array): Uint8Array {
   return md.digestSync().data;
 }
 
+export class Sha256Stream {
+  private md: cryptoFramework.Md;
+
+  constructor() {
+    this.md = cryptoFramework.createMd('SHA256');
+  }
+
+  update(bytes: Uint8Array): void {
+    this.md.updateSync({ data: bytes });
+  }
+
+  digestHex(): string {
+    return bytesToHex(this.md.digestSync().data);
+  }
+}
+
 export function hkdfSha256(secret: Uint8Array, salt: Uint8Array, info: string): Uint8Array {
   const spec: cryptoFramework.HKDFSpec = {
     algName: 'HKDF',
