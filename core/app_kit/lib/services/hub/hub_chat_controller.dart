@@ -14,6 +14,7 @@ import '../../models/llm_agent.dart';
 import '../../models/llm_config.dart';
 import '../chat/chat_controller.dart';
 import '../chat/lan_direct_status.dart';
+import 'hub_pairing_controller.dart';
 import 'hub_process_launcher.dart';
 
 /// 桌面 UI 的 Hub 客户端控制器（P1）：把聊天界面接到主终端本地 Hub daemon
@@ -23,7 +24,8 @@ import 'hub_process_launcher.dart';
 /// - `isDaemonBacked == true`，页面只订阅渲染，不读也不落云端凭据；
 /// - 冷启动连上后把桌面端已解析的大模型配置推给 Hub（`hub.llm.configure`），
 ///   模型密钥只落在本地 `hub/llm.json`；桌面 UI 关闭后 daemon 仍可完成多轮对话。
-class HubChatController extends ChangeNotifier implements ChatController {
+class HubChatController extends ChangeNotifier
+    implements ChatController, HubPairingController {
   HubChatController({
     required Directory dataDirectory,
     HubControlClient? client,
@@ -73,6 +75,13 @@ class HubChatController extends ChangeNotifier implements ChatController {
   List<ChatBotDef> _bots = <ChatBotDef>[];
   List<ChatBotDef> _localBots = <ChatBotDef>[];
   List<ChatDeviceStatus> _devices = const <ChatDeviceStatus>[];
+  List<Map<String, dynamic>> _hubPeers = const <Map<String, dynamic>>[];
+  bool _hubPeersLoaded = false;
+  bool _hubPeersLoading = false;
+  bool _hubPeersIncludeRevoked = false;
+  int _hubPeersRevision = 0;
+  String? _hubPeersError;
+  String? _hubPeerActionError;
   String? _activeGroupId;
   bool _hasMoreOlder = false;
   bool _loadingOlder = false;
@@ -515,6 +524,10 @@ class HubChatController extends ChangeNotifier implements ChatController {
         _handleConfirmEvent(event['confirmation'], resolved: true);
       case 'devices.updated':
         unawaited(_refreshDevices());
+      case 'peers.updated':
+        unawaited(refreshHubPeers(includeRevoked: _hubPeersIncludeRevoked));
+      case 'link.changed':
+        unawaited(refreshHubPeers(includeRevoked: _hubPeersIncludeRevoked));
       case 'task.created':
       case 'task.updated':
         _handleTaskEvent(event['task']);
@@ -552,6 +565,7 @@ class HubChatController extends ChangeNotifier implements ChatController {
       _refreshTopics(),
       _refreshBots(),
       _refreshDevices(),
+      refreshHubPeers(includeRevoked: _hubPeersIncludeRevoked),
       _refreshPendingConfirmations(),
     ]);
     try {
@@ -572,9 +586,37 @@ class HubChatController extends ChangeNotifier implements ChatController {
   Map<String, dynamic>? get hubStatus => _lastHubStatus;
 
   /// 主终端 Hub 身份与公钥（配对时供对端 pin；未连接时为空串）。
+  @override
   String get hubId => '${_lastHubStatus?['hubId'] ?? ''}';
+  @override
   String get hubPublicKey => '${_lastHubStatus?['hubKey'] ?? ''}';
+  @override
   String get hubKeyId => '${_lastHubStatus?['hubKeyId'] ?? ''}';
+
+  @override
+  List<Map<String, dynamic>> get hubPeers =>
+      List<Map<String, dynamic>>.unmodifiable(_hubPeers);
+
+  @override
+  bool get hubPeersLoaded => _hubPeersLoaded;
+
+  @override
+  bool get hubPeersLoading => _hubPeersLoading;
+
+  @override
+  String? get hubPeersError => _hubPeersError;
+
+  @override
+  String? get hubPeerActionError => _hubPeerActionError;
+
+  @override
+  void clearHubPeerActionError() {
+    if (_hubPeerActionError == null) {
+      return;
+    }
+    _hubPeerActionError = null;
+    _notify();
+  }
 
   /// 列出已配对终端 pin（`hub.peers.list`）；未连接返回空列表。
   Future<List<Map<String, dynamic>>> listHubPeers({
@@ -587,14 +629,7 @@ class HubChatController extends ChangeNotifier implements ChatController {
       final result = await _invoke('hub.peers.list', <String, dynamic>{
         'includeRevoked': includeRevoked,
       });
-      final raw = result['peers'];
-      if (raw is! List) {
-        return const <Map<String, dynamic>>[];
-      }
-      return <Map<String, dynamic>>[
-        for (final item in raw)
-          if (item is Map) Map<String, dynamic>.from(item),
-      ];
+      return _parseHubPeersList(result['peers']);
     } on Object catch (error, stackTrace) {
       AppLogger.instance.warn(
         'Hub',
@@ -606,7 +641,102 @@ class HubChatController extends ChangeNotifier implements ChatController {
     }
   }
 
+  /// 刷新配对终端列表并合并在线链路状态（`hub.peers.list` + `hub.link.status`）。
+  ///
+  /// 结果写入 [hubPeers]，同时维护 loading / error 状态并通过 `notifyListeners`
+  /// 通知 UI；错误不清空已有列表，便于保留旧内容并给出错误条。
+  @override
+  Future<void> refreshHubPeers({bool includeRevoked = false}) async {
+    if (_disposed) {
+      return;
+    }
+    _hubPeersIncludeRevoked = includeRevoked;
+    final revision = ++_hubPeersRevision;
+    if (!isConnected) {
+      _hubPeersLoading = false;
+      _hubPeersError = _hubPeersLoaded ? null : '未连接到主终端服务';
+      _notify();
+      return;
+    }
+    _hubPeersLoading = true;
+    _hubPeersError = null;
+    _notify();
+    try {
+      final peersResult = await _invoke('hub.peers.list', <String, dynamic>{
+        'includeRevoked': includeRevoked,
+      });
+      final linksResult = await _invoke('hub.link.status');
+      if (_disposed || revision != _hubPeersRevision) {
+        return;
+      }
+      final linksById = <String, Map<String, dynamic>>{};
+      final rawLinks = linksResult['peers'];
+      if (rawLinks is List) {
+        for (final item in rawLinks) {
+          if (item is! Map) {
+            continue;
+          }
+          final link = Map<String, dynamic>.from(item);
+          final id = '${link['peerId'] ?? ''}'.trim();
+          if (id.isNotEmpty) {
+            linksById[id] = link;
+          }
+        }
+      }
+      final peers = _parseHubPeersList(peersResult['peers']);
+      final merged = <Map<String, dynamic>>[];
+      for (final peer in peers) {
+        final id = '${peer['peerId'] ?? ''}'.trim();
+        final link = linksById[id];
+        final revoked = peer['revoked'] == true;
+        final transportsRaw = link?['transports'];
+        final transports = <String>[
+          if (transportsRaw is List)
+            for (final item in transportsRaw)
+              if (item is String && item.trim().isNotEmpty) item.trim(),
+        ];
+        merged.add(<String, dynamic>{
+          ...peer,
+          'online': !revoked && link?['online'] == true,
+          'transports': transports,
+          if (link?['lastSeenAt'] != null)
+            'lastLinkSeenAt': link!['lastSeenAt'],
+        });
+      }
+      _hubPeers = merged;
+      _hubPeersLoaded = true;
+      _hubPeersError = null;
+    } on Object catch (error, stackTrace) {
+      if (_disposed || revision != _hubPeersRevision) {
+        return;
+      }
+      AppLogger.instance.warn(
+        'Hub',
+        '加载配对终端失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      _hubPeersError = _errorText(error);
+    } finally {
+      if (!_disposed && revision == _hubPeersRevision) {
+        _hubPeersLoading = false;
+        _notify();
+      }
+    }
+  }
+
+  List<Map<String, dynamic>> _parseHubPeersList(Object? raw) {
+    if (raw is! List) {
+      return const <Map<String, dynamic>>[];
+    }
+    return <Map<String, dynamic>>[
+      for (final item in raw)
+        if (item is Map) Map<String, dynamic>.from(item),
+    ];
+  }
+
   /// 写入已配对终端 pin（`hub.peers.pair`）。
+  @override
   Future<Map<String, dynamic>?> pairHubPeer({
     required String peerId,
     required String kind,
@@ -617,14 +747,17 @@ class HubChatController extends ChangeNotifier implements ChatController {
     Map<String, dynamic>? profile,
   }) async {
     if (!isConnected) {
+      _setHubPeerActionError('未连接到主终端服务');
       return null;
     }
     final target = peerId.trim();
     final peerKind = kind.trim();
     final key = publicKey.trim();
     if (target.isEmpty || peerKind.isEmpty || key.isEmpty) {
+      _setHubPeerActionError('配对需要 peerId / kind / publicKey');
       return null;
     }
+    _hubPeerActionError = null;
     try {
       final result = await _invoke('hub.peers.pair', <String, dynamic>{
         'peerId': target,
@@ -636,7 +769,13 @@ class HubChatController extends ChangeNotifier implements ChatController {
         'profile': ?profile,
       });
       final raw = result['peer'];
-      return raw is Map ? Map<String, dynamic>.from(raw) : null;
+      final peer = raw is Map ? Map<String, dynamic>.from(raw) : null;
+      if (peer == null) {
+        _setHubPeerActionError('主终端没有返回配对结果');
+        return null;
+      }
+      await refreshHubPeers(includeRevoked: _hubPeersIncludeRevoked);
+      return peer;
     } on Object catch (error, stackTrace) {
       AppLogger.instance.warn(
         'Hub',
@@ -644,22 +783,32 @@ class HubChatController extends ChangeNotifier implements ChatController {
         error: error,
         stackTrace: stackTrace,
       );
+      _setHubPeerActionError(_errorText(error));
       onBotError?.call(_errorText(error));
       return null;
     }
   }
 
   /// 撤销已配对终端 pin 并断开链路（`hub.peers.revoke`）。
+  @override
   Future<bool> revokeHubPeer(String peerId) async {
     final target = peerId.trim();
     if (!isConnected || target.isEmpty) {
+      _setHubPeerActionError(isConnected ? '缺少 peerId' : '未连接到主终端服务');
       return false;
     }
+    _hubPeerActionError = null;
     try {
       final result = await _invoke('hub.peers.revoke', <String, dynamic>{
         'peerId': target,
       });
-      return result['revoked'] == true;
+      final revoked = result['revoked'] == true;
+      if (!revoked) {
+        _setHubPeerActionError('没有可撤销的配对记录：$target');
+        return false;
+      }
+      await refreshHubPeers(includeRevoked: _hubPeersIncludeRevoked);
+      return true;
     } on Object catch (error, stackTrace) {
       AppLogger.instance.warn(
         'Hub',
@@ -667,22 +816,32 @@ class HubChatController extends ChangeNotifier implements ChatController {
         error: error,
         stackTrace: stackTrace,
       );
+      _setHubPeerActionError(_errorText(error));
       onBotError?.call(_errorText(error));
       return false;
     }
   }
 
   /// 删除已配对终端 pin（`hub.peers.remove`）。
+  @override
   Future<bool> removeHubPeer(String peerId) async {
     final target = peerId.trim();
     if (!isConnected || target.isEmpty) {
+      _setHubPeerActionError(isConnected ? '缺少 peerId' : '未连接到主终端服务');
       return false;
     }
+    _hubPeerActionError = null;
     try {
       final result = await _invoke('hub.peers.remove', <String, dynamic>{
         'peerId': target,
       });
-      return result['removed'] == true;
+      final removed = result['removed'] == true;
+      if (!removed) {
+        _setHubPeerActionError('没有可移除的配对记录：$target');
+        return false;
+      }
+      await refreshHubPeers(includeRevoked: _hubPeersIncludeRevoked);
+      return true;
     } on Object catch (error, stackTrace) {
       AppLogger.instance.warn(
         'Hub',
@@ -690,9 +849,15 @@ class HubChatController extends ChangeNotifier implements ChatController {
         error: error,
         stackTrace: stackTrace,
       );
+      _setHubPeerActionError(_errorText(error));
       onBotError?.call(_errorText(error));
       return false;
     }
+  }
+
+  void _setHubPeerActionError(String message) {
+    _hubPeerActionError = message;
+    _notify();
   }
 
   /// `<数据目录>/network/status.json` 的 `hub` 诊断区块（§10）。

@@ -265,14 +265,41 @@ void main() {
     expect(peers, hasLength(1));
     expect(peers.single['name'], '手机');
 
+    // 控制器状态：配对后自动刷新缓存列表，并合并在线状态 / 传输字段。
+    expect(controller.hubPeersLoaded, isTrue);
+    expect(controller.hubPeers, hasLength(1));
+    expect(controller.hubPeers.single['peerId'], 'phone_ui');
+    expect(controller.hubPeers.single['online'], isFalse);
+    expect(controller.hubPeers.single['transports'], isEmpty);
+    expect(controller.hubPeersError, isNull);
+    expect(controller.hubPeerActionError, isNull);
+
+    // 非法参数不调用 daemon，并把错误暴露给 UI。
+    expect(
+      await controller.pairHubPeer(peerId: '', kind: 'ui', publicKey: 'x'),
+      isNull,
+    );
+    expect(controller.hubPeerActionError, contains('peerId'));
+
+    await controller.refreshHubPeers(includeRevoked: true);
+    expect(controller.hubPeers, hasLength(1));
+
     expect(await controller.revokeHubPeer('phone_ui'), isTrue);
     expect(await controller.listHubPeers(), isEmpty);
-    final all = await controller.listHubPeers(includeRevoked: true);
-    expect(all, hasLength(1));
-    expect(all.single['revoked'], isTrue);
+    expect(controller.hubPeerActionError, isNull);
+    // 控制器保留 includeRevoked 刷新偏好，撤销记录仍可见。
+    await controller.refreshHubPeers(includeRevoked: true);
+    expect(controller.hubPeers, hasLength(1));
+    expect(controller.hubPeers.single['revoked'], isTrue);
+    expect(controller.hubPeers.single['online'], isFalse);
+
     expect(await controller.removeHubPeer('phone_ui'), isTrue);
     expect(await controller.listHubPeers(includeRevoked: true), isEmpty);
+    expect(controller.hubPeers, isEmpty);
     expect(await controller.revokeHubPeer('missing'), isFalse);
+    expect(controller.hubPeerActionError, isNotNull);
+    controller.clearHubPeerActionError();
+    expect(controller.hubPeerActionError, isNull);
     await controller.disconnect();
   });
 

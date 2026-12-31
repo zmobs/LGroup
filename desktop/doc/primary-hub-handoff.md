@@ -109,8 +109,11 @@ aadcb85 feat(主终端中心化): Hub 未运行时自动拉起并修正 Hub 模�
 
 - `lib/main.dart`：读取 `hub.enabled` 传入 `LGroupApp`；注册 `buildHubCtlCommands()`。
 - `lib/app.dart` / `core/app_kit/lib/composition/app_scope.dart`：`hubEnabled` 透传。
-- `lib/screens/home_shell.dart`：Hub 模式创建 `HubChatController` + 自有 `NetworkChannelSupervisor`（传入 `hub.diagnosticSnapshot`）；跳过云端账号门禁（`_sectionRequiresAccount`）与 `_syncAccountChatConnection`；终端页用 Hub 模式监督器。
+- `lib/screens/home_shell.dart`：Hub 模式创建 `HubChatController` + 自有 `NetworkChannelSupervisor`（传入 `hub.diagnosticSnapshot`）；跳过云端账号门禁（`_sectionRequiresAccount`）与 `_syncAccountChatConnection`；终端页用 Hub 模式监督器；设置页注入 `hubEnabled` / `hubController`。
 - `lib/screens/chat_page.dart`：Hub 模式不本地重跑 `@助手`；未连接提示改「未连接主终端 / 未连接到主终端服务」。
+- `lib/screens/settings_page.dart`：Hub 模式设置页新增「主终端配对」分区（`SettingsSection.hub`），内嵌 `core/app_kit/lib/widgets/hub_pairing_panel.dart`：展示 Hub ID / Key ID / 公钥与复制、配对引导、手动添加设备 pin、列出已配对终端（在线 / 传输 / 已撤销）、撤销与移除（`showAppConfirm` 二次确认）；非 Hub 模式隐藏该分区。
+- `core/app_kit/lib/services/hub/hub_pairing_controller.dart` + `hub_chat_controller.dart`：控制器新增 `hubPeers` / `hubPeersLoaded` / `hubPeersLoading` / `hubPeersError` / `hubPeerActionError` / `refreshHubPeers`（合并 `hub.peers.list` 与 `hub.link.status`，监听 SSE `peers.updated` / `link.changed` 自动刷新），pair/revoke/remove 成功后刷新缓存并暴露错误；原有 `listHubPeers` / `pairHubPeer` / `revokeHubPeer` / `removeHubPeer` / `hubPublicKey` 保持兼容。
+- 配对契约与 worker/安装脚本待配合项见 `doc/primary-hub-pairing.md`。
 - `doc/cli-first.md` 已补 `hub` 域表。
 - 构建脚本：`desktop/scripts/build_hub_cli.{ps1,sh}` → `desktop/dist/hub/bin/lgroup-hub(+lib)`。
 
@@ -140,8 +143,9 @@ aadcb85 feat(主终端中心化): Hub 未运行时自动拉起并修正 Hub 模�
    - 退役旧 `LanDirectHost` 票据门禁与 `core/app_kit/services/chat/lan_direct_coordinator.dart`（`direct_ticket` 路径不再需要）。
    - 同步 `chat_core` 新字段（hello `purpose/ephKey/hubId`、`hub_encrypted`）到 worker `packages/chat_core`。
 2. **配对 / 信任管理入口**
-   - 安装脚本 + 云端账号/配对码会合后写入 `hub.peers.pair`（Hub 侧）与客户端 pin Hub 公钥；Hub 公钥来自 `hub.status` 的 `hubKey`/`hubKeyId`。
-   - 桌面 UI 配对 & 撤销入口（CLI 已有 `hub.pair` / `hub.revoke` / `hub.remove`，`HubChatController` 已有 `listHubPeers` / `pairHubPeer` / `revokeHubPeer` / `removeHubPeer` 与 `hubPublicKey`，尚缺页面入口）；同网二维码离线配对可选。
+   - ~~桌面 UI 配对 & 撤销入口~~ 已完成：Hub 模式设置页「主终端配对」分区（`hub_pairing_panel.dart`）展示 Hub 公钥/配对引导、手动添加设备 pin、已配对终端列表（在线 / 传输）与撤销/移除二次确认；`HubChatController` 补齐 peers 列表状态、SSE 刷新与动作错误。
+   - 仍待 worker / 安装脚本配合：安装脚本 + 配对码会合后自动写入 `hub.peers.pair`（Hub 侧）与客户端 pin Hub 公钥；Hub 公钥来自 `hub.status` 的 `hubKey`/`hubKeyId`。契约见 `doc/primary-hub-pairing.md`。
+   - 同网二维码离线配对可选（未做）。
 3. **Desktop Hub 客户端剩余接线**
    - ~~`HubChatController` 的 `devices` 已接 `hub.devices.list`，但 `bots` 仍只有 Hub 本地助手~~ 已完成：设备名册投影为 `ChatBotDef(type=remote)` 合并进 `bots`，`localBots` 仍只含 Hub 本地助手。
    - ~~`latestTaskProgress`/`appTaskProgress`/`refreshAppManageTasks` 仍为占位；任务进度卡消息投影未在 Hub 层写 `messages`~~ 已完成：`HubRoomTaskProjector`（`hub_core/lib/src/task/hub_task_projection.dart`）把任务状态投影为 `prog_<taskId>` 进度卡消息（终态回写 `result_message_id`），daemon 装配到 `HubTaskEngine`；桌面 Hub 客户端从消息历史派生进度卡。

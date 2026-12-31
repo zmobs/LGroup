@@ -142,8 +142,14 @@ class HubRelayConnector {
     _started = true;
     final WebSocket socket;
     try {
+      final target = endpoint.replace(
+        queryParameters: <String, String>{
+          ...endpoint.queryParameters,
+          'hubId': hubId,
+        },
+      );
       socket = await WebSocket.connect(
-        endpoint.toString(),
+        target.toString(),
         headers: headers,
       ).timeout(connectTimeout);
     } on Object catch (error) {

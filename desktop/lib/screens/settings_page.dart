@@ -23,8 +23,10 @@ import 'package:lgroup_app_kit/services/file_association_service.dart';
 import 'package:lgroup_app_kit/services/backup/auto_backup_scheduler.dart';
 import 'package:lgroup_app_kit/services/network/network_channel_supervisor.dart';
 import 'package:lgroup_app_kit/services/startup_service.dart';
+import 'package:lgroup_app_kit/services/hub/hub_pairing_controller.dart';
 import 'package:lgroup_app_kit/services/update/app_update_controller.dart';
 import 'package:lgroup_app_kit/widgets/help_tip.dart';
+import 'package:lgroup_app_kit/widgets/hub_pairing_panel.dart';
 import 'package:lgroup_app_kit/widgets/network_channels_panel.dart';
 
 import 'bug_report_dialog.dart';
@@ -49,6 +51,8 @@ class SettingsPage extends StatefulWidget {
     this.onRequestUnlock,
     this.accountController,
     this.networkSupervisor,
+    this.hubEnabled = false,
+    this.hubController,
     this.initialSection = SettingsSection.appearance,
   });
 
@@ -73,6 +77,12 @@ class SettingsPage extends StatefulWidget {
   /// 统一网络通道监督器：设置页「网络通道」入口展示所有云端 WS / 共享聊天室 / 局域网通道。
   final NetworkChannelSupervisor? networkSupervisor;
 
+  /// Hub 模式开关：为 true 时设置页显示「主终端配对」分区。
+  final bool hubEnabled;
+
+  /// Hub 配对 / 信任管理控制器（Hub 模式由主壳传入 [HubChatController]）。
+  final HubPairingController? hubController;
+
   /// 打开时默认选中的分区，便于外部入口（如顶部 LLM 状态灯）直达。
   final SettingsSection initialSection;
 
@@ -90,6 +100,7 @@ enum SettingsSection {
   association('文件关联', Icons.open_with_rounded, '用本程序打开文本文件'),
   quickTools('快捷入口', Icons.bolt_rounded, '首页顶部的快捷入口与运行记录'),
   security('数据与安全', Icons.shield_outlined, '数据目录、备份恢复与保险箱'),
+  hub('主终端配对', Icons.devices_rounded, 'Hub 公钥、已配对终端与信任管理'),
   about('关于', Icons.info_outline_rounded, '版本、构建信息与运行日志');
 
   const SettingsSection(this.label, this.icon, this.description);
@@ -106,6 +117,11 @@ class _SettingsPageState extends State<SettingsPage> {
   late double _editorFontSize = EditorPreferences.instance.fontSize;
   late bool _showLineNumbers = EditorPreferences.instance.showLineNumbers;
   late SettingsSection _section = widget.initialSection;
+
+  List<SettingsSection> get _visibleSections => <SettingsSection>[
+    for (final section in SettingsSection.values)
+      if (widget.hubEnabled || section != SettingsSection.hub) section,
+  ];
 
   bool? _autoStart;
   bool _autoStartBusy = false;
@@ -130,6 +146,9 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   void initState() {
     super.initState();
+    if (_section == SettingsSection.hub && !widget.hubEnabled) {
+      _section = SettingsSection.appearance;
+    }
     _loadAutoStart();
     _loadFileAssociation();
     _loadAutoBackup();
@@ -364,7 +383,7 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ),
           const SizedBox(height: 22),
-          for (final section in SettingsSection.values)
+          for (final section in _visibleSections)
             _SettingsNavItem(
               section: section,
               selected: section == _section,
@@ -418,10 +437,30 @@ class _SettingsPageState extends State<SettingsPage> {
           SettingsSection.association => _buildAssociation(scheme),
           SettingsSection.quickTools => _buildQuickTools(scheme),
           SettingsSection.security => _buildSecurity(scheme),
+          SettingsSection.hub => _buildHub(scheme),
           SettingsSection.about => _buildAbout(scheme),
         },
       ],
     );
+  }
+
+  Widget _buildHub(ColorScheme scheme) {
+    final controller = widget.hubController;
+    if (!widget.hubEnabled) {
+      return _InfoBanner(
+        scheme: scheme,
+        icon: Icons.info_outline_rounded,
+        text: '当前未启用主终端 Hub 模式。',
+      );
+    }
+    if (controller == null) {
+      return _InfoBanner(
+        scheme: scheme,
+        icon: Icons.info_outline_rounded,
+        text: '主终端服务尚未就绪，请返回主界面等待连接后重试。',
+      );
+    }
+    return HubPairingPanel(controller: controller);
   }
 
   Widget _buildAppearance(ColorScheme scheme) {

@@ -965,6 +965,10 @@ class _HomeShellState extends State<HomeShell> {
           accountController: _deps.accountController,
           networkSupervisor:
               _hubNetworkSupervisor ?? _deps.networkSupervisorProvider?.call(),
+          hubEnabled: _deps.hubEnabled,
+          hubController: _chatService is HubChatController
+              ? _chatService as HubChatController
+              : null,
           onRequestUnlock: _requestUnlock,
         ),
       ),
