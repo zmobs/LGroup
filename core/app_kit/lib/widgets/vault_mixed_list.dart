@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../core/accents.dart';
@@ -615,6 +617,20 @@ class _ServiceRowCard extends StatelessWidget {
   }
 }
 
+Future<void> _extendFolderPlaintext(
+  VaultFolderService? service,
+  String folderId,
+) async {
+  if (service == null) {
+    return;
+  }
+  try {
+    await service.extendPlaintext(folderId);
+  } catch (_) {
+    // 已自动加密或锁箱时续期失败是正常竞态，界面会随服务通知刷新。
+  }
+}
+
 /// 用来标识这条账号的一行：账号优先，其次邮箱，最后手机号。
 String accountIdentifierOf(PasswordEntry entry) {
   for (final value in [entry.username, entry.email, entry.phone]) {
@@ -730,7 +746,7 @@ class _AccountRow extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 6),
-                        if (folder != null && plaintextUntil != null)
+                        if (folder != null && plaintextUntil != null) ...[
                           VaultCountdownText(
                             expiresAt: plaintextUntil,
                             prefix: '明文剩余 ',
@@ -740,8 +756,23 @@ class _AccountRow extends StatelessWidget {
                               fontWeight: FontWeight.w600,
                               color: scheme.primary,
                             ),
-                          )
-                        else if (folder != null)
+                          ),
+                          const SizedBox(width: 4),
+                          TextButton(
+                            onPressed: () => unawaited(
+                              _extendFolderPlaintext(folderService, folder.id),
+                            ),
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              minimumSize: const Size(0, 26),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            child: const Text('续期'),
+                          ),
+                        ] else if (folder != null)
                           Text(
                             '已加密',
                             style: TextStyle(

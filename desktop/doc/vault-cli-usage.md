@@ -20,7 +20,7 @@
 2. 填写授权名称（用于辨认，例如 `lgctl vault`）。
 3. 选择权限：
    - **只读**：只能执行 `list` / `show` / `listFiles` / `getFile`。
-   - **读写（可写入 / 删除）**：额外允许 `create` / `import` / `mount` / `lock` / `putFile` / `rename` / `remove` / `items.add/update/delete`。
+   - **读写（可写入 / 删除）**：额外允许 `create` / `import` / `mount` / `extend` / `lock` / `putFile` / `rename` / `remove` / `items.add/update/delete`。
 4. 选择有效期：15 分钟 / 30 分钟 / 1 小时 / 24 小时 / 7 天。
 5. 点击「生成授权」：
    - 令牌明文只显示这一次，同时写入本机文件 `<数据目录>/vault/ctl_grants/<id>.token`（非 Windows chmod 600，仅保存到本机，不要外传）。
@@ -66,6 +66,9 @@
 
 # 让某个文件夹凭据进入明文阶段（默认 60 分钟倒计时，到期自动回密文；需 --yes）
 & lgctl vault folders mount <folderId> --yes --grant-file "<令牌文件>"
+
+# 给明文阶段续期（倒计时重置为默认 60 分钟；需已进入明文阶段与 --yes）
+& lgctl vault folders extend <folderId> --yes --grant-file "<令牌文件>"
 
 # 立即结束明文阶段（强制落盘加密并删除明文工作目录；需 --yes）
 & lgctl vault folders lock <folderId> --yes --grant-file "<令牌文件>"

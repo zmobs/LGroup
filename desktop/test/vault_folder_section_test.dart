@@ -67,6 +67,7 @@ void main() {
     });
     await tester.pumpAndSettle();
     expect(find.textContaining('明文剩余'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, '续期'), findsOneWidget);
     expect(find.widgetWithText(TextButton, '打开目录'), findsOneWidget);
     expect(find.widgetWithText(TextButton, '复制路径'), findsOneWidget);
     expect(find.widgetWithText(TextButton, '立即加密'), findsOneWidget);

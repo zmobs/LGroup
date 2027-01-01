@@ -102,6 +102,35 @@ class _VaultFolderTileState extends State<VaultFolderTile> {
     }
   }
 
+  Future<void> _extendPlaintext() async {
+    if (_busy) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await widget.service.extendPlaintext(widget.folder.id);
+      if (mounted) {
+        _showMessage(
+          '已续期（${widget.service.defaultPlaintextDuration.inMinutes} 分钟）',
+        );
+      }
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'Vault',
+        '明文阶段续期失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      if (mounted) {
+        _showError('续期失败：$error');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
   Future<void> _lockNow() async {
     if (_busy) {
       return;
@@ -425,15 +454,34 @@ class _VaultFolderTileState extends State<VaultFolderTile> {
             if (active && until != null)
               Padding(
                 padding: const EdgeInsets.only(left: 52, top: 4, right: 4),
-                child: VaultCountdownText(
-                  expiresAt: until,
-                  prefix: '明文剩余 ',
-                  expiredText: '已到期，正在加密…',
-                  style: TextStyle(
-                    fontSize: AppTextSizes.small,
-                    fontWeight: FontWeight.w600,
-                    color: scheme.primary,
-                  ),
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: VaultCountdownText(
+                        expiresAt: until,
+                        prefix: '明文剩余 ',
+                        expiredText: '已到期，正在加密…',
+                        style: TextStyle(
+                          fontSize: AppTextSizes.small,
+                          fontWeight: FontWeight.w600,
+                          color: scheme.primary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    TextButton(
+                      onPressed: _busy
+                          ? null
+                          : () => unawaited(_extendPlaintext()),
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        minimumSize: const Size(0, 28),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      child: const Text('续期'),
+                    ),
+                  ],
                 ),
               ),
             if (aliasPath != null)

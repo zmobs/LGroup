@@ -636,6 +636,28 @@ class VaultFolderService extends ChangeNotifier {
     return restored;
   }
 
+  /// 给当前处于明文阶段的文件夹续期：倒计时重置为 [duration]（默认 60 分钟）。
+  ///
+  /// 未进入明文阶段时抛 [StateError]；返回新的到期时间。
+  Future<DateTime> extendPlaintext(String id, {Duration? duration}) async {
+    if (_shutdown) {
+      throw StateError('保险箱已锁定：$id');
+    }
+    if (!_mounted.containsKey(id)) {
+      throw StateError('文件夹凭据未进入明文阶段：$id');
+    }
+    final active = duration ?? plaintextDuration;
+    final until = _now().add(active.isNegative ? Duration.zero : active);
+    _plaintextUntil[id] = until;
+    _startExpiryWatch();
+    AppLogger.instance.info(
+      'VaultFolder',
+      '文件夹凭据已续期：$id（${active.inMinutes} 分钟）',
+    );
+    notifyListeners();
+    return until;
+  }
+
   /// 结束某个文件夹的明文阶段：强制同步落盘、删别名与明文工作目录。
   ///
   /// 到期自动收口与用户点「立即加密」走同一条路径；未进入明文阶段时是空操作。

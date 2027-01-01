@@ -81,7 +81,7 @@ LGroup 主终端（primary）进程
 | hub | `hub.device.upsert` | 写入（`--yes`）；同上 | `hub.device.upsert`（terminalId 必填，可设能力/审批模式/allowWriteAuto 等） |
 | hub | `hub.device.remove` | 高危（`--yes --force`）；同上 | `hub.device.remove`（按 botId 删除名册条目） |
 | vault | `vault.folders.list`、`vault.folders.listFiles`、`vault.folders.getFile`、`vault.items.list`、`vault.items.show` | 只读；需解锁 + 已登录 + 用户授权令牌；`show --reveal` 还需 `--yes` | `VaultFolderService`、`PasswordRepository` |
-| vault | `vault.folders.create`、`vault.folders.import`、`vault.folders.mount`、`vault.folders.lock`、`vault.folders.putFile`、`vault.folders.rename`、`vault.items.add`、`vault.items.update` | 写入（`--yes`）；需解锁 + 已登录 + 读写授权令牌 | 同上 |
+| vault | `vault.folders.create`、`vault.folders.import`、`vault.folders.mount`、`vault.folders.extend`、`vault.folders.lock`、`vault.folders.putFile`、`vault.folders.rename`、`vault.items.add`、`vault.items.update` | 写入（`--yes`）；需解锁 + 已登录 + 读写授权令牌 | 同上 |
 | vault | `vault.folders.remove`、`vault.items.delete` | 高危（`--yes --force`）；支持 dry-run；需读写授权 | 同上 |
 
 说明：`remind` 独立 CLI 继续保留（离线读写提醒 JSON）；`vault` CLI 继续保留只读 keypass 模型；`adminctl` / `logctl` / `pluginctl` 属于 lg-admin，不在本次范围。

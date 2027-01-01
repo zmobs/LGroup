@@ -209,9 +209,11 @@ void main() {
 
     // 收起态卡片标题上就有倒计时。
     expect(find.textContaining('明文剩余'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, '续期'), findsNothing);
     await tester.tap(find.text('GitHub'));
     await tester.pumpAndSettle();
     expect(find.textContaining('明文剩余'), findsNWidgets(2));
+    expect(find.widgetWithText(TextButton, '续期'), findsOneWidget);
   });
 
   testWidgets('新建入口直接进入新建账号页，没有独立文件夹入口', (tester) async {

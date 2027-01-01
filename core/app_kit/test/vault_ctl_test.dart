@@ -275,6 +275,15 @@ void main() {
     expect(mounted['mounted'], isTrue);
     expect(mounted['plaintextUntil'], isNotNull);
 
+    final extended = await exec(
+      'vault.folders.extend',
+      args: <String, Object?>{'folderId': folderId},
+      confirmed: true,
+      grant: 'lgvg_test',
+    );
+    expect(extended['mounted'], isTrue);
+    expect(extended['plaintextUntil'], isNotNull);
+
     final locked = await exec(
       'vault.folders.lock',
       args: <String, Object?>{'folderId': folderId},

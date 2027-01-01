@@ -409,6 +409,18 @@ void main() {
     expect(workspace.existsSync(), isTrue);
     expect(service.aliasPathFor(folder.id), isNotNull);
 
+    // 一键续期：倒计时重置为完整时长，仍在明文阶段。
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    final previousUntil = service.plaintextUntilFor(folder.id);
+    final extended = await service.extendPlaintext(folder.id);
+    expect(previousUntil, isNotNull);
+    expect(extended.isAfter(previousUntil!), isTrue);
+    expect(service.isMountedFolder(folder.id), isTrue);
+    expect(
+      service.plaintextRemaining(folder.id)!.inMilliseconds,
+      greaterThan(150),
+    );
+
     // 等到倒计时结束：自动收口回加密态，明文目录与别名一起消失。
     final deadline = DateTime.now().add(const Duration(seconds: 3));
     while ((service.isMountedFolder(folder.id) ||

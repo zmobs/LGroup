@@ -336,6 +336,48 @@ List<CtlCommand> buildVaultCtlCommands(VaultCtlSources sources) {
     ),
     CtlCommand(
       descriptor: CtlCommandDescriptor(
+        name: 'vault.folders.extend',
+        domain: 'vault',
+        action: 'folders.extend',
+        summary: '给明文阶段续期（倒计时重置为默认 60 分钟）',
+        params: _schema(<String, Object?>{
+          'folderId': _str(),
+          'positional': _pos(),
+        }),
+        risk: CtlRisk.write,
+        requiresUnlock: _unlock,
+        requiresAccount: _account,
+        requiresVaultGrant: _grant,
+        supportsDryRun: true,
+      ),
+      handler: (context) async {
+        final folderId = _argument(context, 'folderId', 0);
+        final service = folders();
+        final folder = service.folderById(folderId);
+        if (folder == null) {
+          throw CtlException(CtlErrorCodes.notFound, '文件夹凭据不存在：$folderId');
+        }
+        if (context.dryRun) {
+          return <String, Object?>{
+            'dryRun': true,
+            'folder': _folderJson(service, folder),
+            'plaintextDurationMinutes':
+                service.defaultPlaintextDuration.inMinutes,
+          };
+        }
+        try {
+          await service.extendPlaintext(folderId);
+          final updated = service.folderById(folderId);
+          return updated == null
+              ? <String, Object?>{'folderId': folderId}
+              : _folderJson(service, updated);
+        } on Object catch (error) {
+          throw _mapVaultError(error);
+        }
+      },
+    ),
+    CtlCommand(
+      descriptor: CtlCommandDescriptor(
         name: 'vault.folders.putFile',
         domain: 'vault',
         action: 'folders.putFile',
