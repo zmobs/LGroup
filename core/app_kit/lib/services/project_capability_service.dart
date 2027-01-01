@@ -25,7 +25,8 @@ import 'package:lgroup_reminder_core/lgroup_reminder_core.dart'
 import 'package:lgroup_task_core/lgroup_task_core.dart';
 
 import '../models/task_record.dart';
-import '../modules/task/records/task_center_service.dart';
+import '../modules/task/runtime/task_manager.dart';
+import '../modules/task/runtime/task_submission.dart';
 import 'github_actions_service.dart';
 import 'quick_tools_service.dart';
 import 'script_runner.dart';
@@ -65,14 +66,14 @@ class ProjectCapabilityService extends ChangeNotifier {
     ShellService? shell,
     BuildHistoryStore? history,
     GitHubActionsService? github,
-    TaskCenterService? taskCenter,
+    TaskManager? taskCenter,
     InternalReminderApi? reminders,
   }) : _quickTools = quickTools ?? QuickToolsService.instance,
        _fingerprints = fingerprints ?? SourceFingerprintService(),
        _shell = shell ?? const ShellService(),
        _history = history ?? BuildHistoryStore(repository.dataDirectory),
        _github = github ?? GitHubActionsService(),
-       _taskCenter = taskCenter ?? TaskCenterService.instance,
+       _taskCenter = taskCenter ?? TaskManager.instance,
        // 命名参数不能直接写成 this._reminders，只能显式赋值。
        // ignore: prefer_initializing_formals
        _reminders = reminders;
@@ -83,13 +84,13 @@ class ProjectCapabilityService extends ChangeNotifier {
   final ShellService _shell;
   final BuildHistoryStore _history;
   final GitHubActionsService _github;
-  final TaskCenterService _taskCenter;
+  final TaskManager _taskCenter;
 
   /// 内部提醒 API；为空时在构建结束时回退到进程级 [InternalReminders.current]。
   final InternalReminderApi? _reminders;
 
   /// 任务中心：工程构建、发布与推送等动作共用同一份记录存储。
-  TaskCenterService get taskCenter => _taskCenter;
+  TaskManager get taskCenter => _taskCenter;
 
   /// 已启动的内置静态服务器，按 toolId 索引，便于停止与避免重复启动。
   final Map<String, StaticFileServer> _staticServers = {};
@@ -600,10 +601,11 @@ class ProjectCapabilityService extends ChangeNotifier {
     }
 
     final toolId = toolIdFor(project.path, capability.id);
+    final runId = '${DateTime.now().microsecondsSinceEpoch}';
     GitHubRunInfo? currentRun;
-    var cancelRequested = false;
-    final run = ScriptRun(
-      id: '${DateTime.now().microsecondsSinceEpoch}',
+    late final ScriptRun run;
+    run = ScriptRun(
+      id: runId,
       toolId: toolId,
       label: '${project.name} · ${capability.title}',
       scriptPath:
@@ -611,7 +613,6 @@ class ProjectCapabilityService extends ChangeNotifier {
       startedAt: DateTime.now(),
       definition: OneShotTask(id: toolId, name: capability.title),
       onStop: () async {
-        cancelRequested = true;
         final active = currentRun;
         if (active != null && active.runId.isNotEmpty) {
           await _github.cancelRemoteRun(
@@ -621,62 +622,80 @@ class ProjectCapabilityService extends ChangeNotifier {
         }
       },
     );
-    final task = _taskCenter.beginRun(
-      run,
-      source: TaskRecordSource.appBuild,
-      detail: run.scriptPath,
+    final handle = await _taskCenter.submit(
+      TaskSubmission(
+        runId: runId,
+        spec: TaskSpec(
+          label: run.label,
+          sourceId: TaskRecordSource.appBuild.id,
+          sourceLabel: TaskRecordSource.appBuild.label,
+          definitionId: toolId,
+          detail: run.scriptPath,
+          priority: TaskPriority.high,
+          lane: 'remote',
+          timeout: const Duration(hours: 2),
+          cancelable: true,
+          queuePolicy: TaskQueuePolicy.queue,
+        ),
+        onCancel: () => run.stop(),
+        work: (context) async {
+          _quickTools.registerManagedRun(run);
+          run.markRunning();
+          run.appendOutput('远程构建：${run.scriptPath}\n');
+          try {
+            final result = await _github.runBuild(
+              projectPath: project.path,
+              environment: capability.environment,
+              config: config,
+              onPhase: (phase, detail) {
+                run.appendOutput('[${phase.label}] $detail\n');
+              },
+              shouldCancel: () async => context.isCancelled,
+            );
+            currentRun = result.info;
+            for (final path in result.artifacts.take(3)) {
+              context.attachArtifact(path);
+            }
+            await _recordRemoteState(
+              project.path,
+              capability,
+              evidence: evidence ?? '',
+              info: result.info,
+            );
+            run.appendOutput('运行记录：${result.info.runUrl}\n');
+            run.markExited(0);
+            return const TaskOutcome.succeeded(detail: '远程构建完成');
+          } on GitHubBuildException catch (error) {
+            if (context.isCancelled) {
+              run.appendOutput('已取消：${error.message}\n');
+              run.markCancelled();
+              return TaskOutcome.cancelled(detail: error.message);
+            }
+            run.appendOutput('构建失败：${error.message}\n');
+            run.markStartFailed(error);
+            return TaskOutcome.failed(detail: error.message);
+          } on Object catch (error, stackTrace) {
+            AppLogger.instance.error(
+              'Capability',
+              '远程构建失败：${capability.title}',
+              error: error,
+              stackTrace: stackTrace,
+            );
+            run.appendOutput('构建失败：$error\n');
+            run.markStartFailed(error);
+            return TaskOutcome.failed(detail: '$error');
+          } finally {
+            _quickTools.unregisterManagedRun(run);
+          }
+        },
+      ),
     );
-    _quickTools.registerManagedRun(run);
-    run.markRunning();
-    run.appendOutput('远程构建：${run.scriptPath}\n');
-
-    unawaited(() async {
-      try {
-        final result = await _github.runBuild(
-          projectPath: project.path,
-          environment: capability.environment,
-          config: config,
-          onPhase: (phase, detail) {
-            run.appendOutput('[${phase.label}] $detail\n');
-          },
-          shouldCancel: () async => cancelRequested,
-        );
-        currentRun = result.info;
-        for (final path in result.artifacts.take(3)) {
-          _taskCenter.attachArtifact(task, path);
-        }
-        await _recordRemoteState(
-          project.path,
-          capability,
-          evidence: evidence ?? '',
-          info: result.info,
-        );
-        run.appendOutput('运行记录：${result.info.runUrl}\n');
-        run.markExited(0);
-      } on GitHubBuildException catch (error) {
-        if (cancelRequested) {
-          run.appendOutput('已取消：${error.message}\n');
-          run.markCancelled();
-        } else {
-          run.appendOutput('构建失败：${error.message}\n');
-          run.markStartFailed(error);
-        }
-      } on Object catch (error, stackTrace) {
-        AppLogger.instance.error(
-          'Capability',
-          '远程构建失败：${capability.title}',
-          error: error,
-          stackTrace: stackTrace,
-        );
-        run.appendOutput('构建失败：$error\n');
-        run.markStartFailed(error);
-      } finally {
-        _taskCenter.completeRun(run);
-        _quickTools.unregisterManagedRun(run);
+    unawaited(
+      handle.done.then((_) {
         completion?.complete(run);
         unawaited(_notifyBuildFinished(project, capability, run));
-      }
-    }());
+      }),
+    );
     return run;
   }
 
@@ -966,59 +985,107 @@ class ProjectCapabilityService extends ChangeNotifier {
       environment['SERVER_PORT'] = '$port';
     }
     environment.addAll(capability.vars);
-    final Process process;
-    try {
-      if (spec.directExec) {
-        process = await Process.start(
-          command.replaceAll('"', ''),
-          const [],
-          workingDirectory: workDirectory,
-          environment: environment,
-        );
-      } else {
-        process = await Process.start(
-          command,
-          const [],
-          workingDirectory: workDirectory,
-          environment: environment,
-          runInShell: true,
-        );
-      }
-    } on ProcessException catch (error) {
-      throw StateError(
-        '「${capability.title}」启动失败：${error.message}\n${spec.detectHint}',
-      );
-    }
+    final runId = '${DateTime.now().microsecondsSinceEpoch}';
+    final started = Completer<ScriptRun>();
+    Process? currentProcess;
     late final ScriptRun run;
-    var stopped = false;
     run = ScriptRun(
-      id: '${DateTime.now().microsecondsSinceEpoch}',
+      id: runId,
       toolId: toolId,
       label: '${project.name} · ${capability.title}',
       scriptPath: command,
       startedAt: DateTime.now(),
       definition: OneShotTask(id: toolId, name: capability.title),
       onStop: () async {
-        stopped = true;
-        await killProcessTree(process);
-        _quickTools.unregisterManagedRun(run);
+        final process = currentProcess;
+        if (process != null) {
+          await killProcessTree(process);
+        }
       },
     );
-    process.stdout.transform(systemEncoding.decoder).listen(run.appendOutput);
-    process.stderr.transform(systemEncoding.decoder).listen(run.appendOutput);
-    unawaited(
-      process.exitCode.then((code) {
-        if (stopped || !run.isActive) {
-          return;
-        }
-        run.markExited(code);
-        _quickTools.unregisterManagedRun(run);
-        AppLogger.instance.info('Capability', '${run.label} 已结束，退出码 $code');
-      }),
+    final handle = await _taskCenter.submit(
+      TaskSubmission(
+        runId: runId,
+        spec: TaskSpec(
+          label: run.label,
+          sourceId: TaskRecordSource.appBuild.id,
+          sourceLabel: TaskRecordSource.appBuild.label,
+          definitionId: toolId,
+          detail: command,
+          priority: TaskPriority.normal,
+          lane: 'process',
+          timeout: Duration.zero,
+          cancelable: true,
+          queuePolicy: TaskQueuePolicy.skipIfRunning,
+        ),
+        onCancel: () => run.stop(),
+        work: (context) async {
+          final Process process;
+          try {
+            if (spec.directExec) {
+              process = await Process.start(
+                command.replaceAll('"', ''),
+                const [],
+                workingDirectory: workDirectory,
+                environment: environment,
+              );
+            } else {
+              process = await Process.start(
+                command,
+                const [],
+                workingDirectory: workDirectory,
+                environment: environment,
+                runInShell: true,
+              );
+            }
+          } on ProcessException catch (error) {
+            final failure = StateError(
+              '「${capability.title}」启动失败：${error.message}\n${spec.detectHint}',
+            );
+            if (!started.isCompleted) {
+              started.completeError(failure);
+            }
+            return TaskOutcome.failed(detail: failure.message);
+          }
+          currentProcess = process;
+          process.stdout
+              .transform(systemEncoding.decoder)
+              .listen(run.appendOutput);
+          process.stderr
+              .transform(systemEncoding.decoder)
+              .listen(run.appendOutput);
+          run.markRunning();
+          _quickTools.registerManagedRun(run);
+          if (!started.isCompleted) {
+            started.complete(run);
+          }
+          try {
+            final code = await process.exitCode;
+            if (!run.isActive) {
+              return context.isCancelled
+                  ? const TaskOutcome.cancelled(detail: '已停止')
+                  : const TaskOutcome.succeeded(detail: '退出码 0');
+            }
+            run.markExited(code);
+            AppLogger.instance.info('Capability', '${run.label} 已结束，退出码 $code');
+            return code == 0
+                ? const TaskOutcome.succeeded(detail: '退出码 0')
+                : TaskOutcome.failed(detail: '退出码 $code');
+          } finally {
+            _quickTools.unregisterManagedRun(run);
+          }
+        },
+      ),
     );
-    run.markRunning();
-    _quickTools.registerManagedRun(run);
-    return run;
+    unawaited(handle.done);
+    final ScriptRun startedRun;
+    try {
+      startedRun = await started.future;
+    } catch (error) {
+      await handle.done;
+      rethrow;
+    }
+    return startedRun;
   }
 
   /// 检测工具链：任一检测命令成功即视为可用，否则按运行器的指引报错。
@@ -1149,32 +1216,80 @@ class ProjectCapabilityService extends ChangeNotifier {
       throw StateError('「${capability.title}」的 url 缺少有效端口：$url');
     }
     final server = StaticFileServer(root: root, port: port);
-    try {
-      await server.start();
-    } on Object catch (error) {
-      throw StateError('「${capability.title}」启动静态服务器失败：$error');
-    }
-    _staticServers[toolId] = server;
+    final runId = '${DateTime.now().microsecondsSinceEpoch}';
+    final started = Completer<ScriptRun>();
+    final stopped = Completer<void>();
     late final ScriptRun run;
     run = ScriptRun(
-      id: '${DateTime.now().microsecondsSinceEpoch}',
+      id: runId,
       toolId: toolId,
       label: '${project.name} · ${capability.title}',
       scriptPath: root,
       startedAt: DateTime.now(),
+      definition: OneShotTask(id: toolId, name: capability.title),
       onStop: () async {
         await server.stop();
         _staticServers.remove(toolId);
-        _quickTools.unregisterManagedRun(run);
+        if (!stopped.isCompleted) {
+          stopped.complete();
+        }
       },
     );
-    run.appendOutput('已托管 $root 到 http://127.0.0.1:$port\n');
-    _quickTools.registerManagedRun(run);
+    final handle = await _taskCenter.submit(
+      TaskSubmission(
+        runId: runId,
+        spec: TaskSpec(
+          label: run.label,
+          sourceId: TaskRecordSource.appBuild.id,
+          sourceLabel: TaskRecordSource.appBuild.label,
+          definitionId: toolId,
+          detail: root,
+          priority: TaskPriority.normal,
+          lane: 'device',
+          timeout: Duration.zero,
+          cancelable: true,
+          queuePolicy: TaskQueuePolicy.skipIfRunning,
+        ),
+        onCancel: () => run.stop(),
+        work: (context) async {
+          try {
+            await server.start();
+          } on Object catch (error) {
+            final failure = StateError('「${capability.title}」启动静态服务器失败：$error');
+            if (!started.isCompleted) {
+              started.completeError(failure);
+            }
+            return TaskOutcome.failed(detail: failure.message);
+          }
+          _staticServers[toolId] = server;
+          run.appendOutput('已托管 $root 到 http://127.0.0.1:$port\n');
+          run.markRunning();
+          _quickTools.registerManagedRun(run);
+          if (!started.isCompleted) {
+            started.complete(run);
+          }
+          try {
+            await stopped.future;
+            return const TaskOutcome.cancelled(detail: '已停止');
+          } finally {
+            _quickTools.unregisterManagedRun(run);
+          }
+        },
+      ),
+    );
+    unawaited(handle.done);
+    final ScriptRun startedRun;
+    try {
+      startedRun = await started.future;
+    } catch (error) {
+      await handle.done;
+      rethrow;
+    }
     if (url.isNotEmpty) {
       unawaited(_openWhenReady(url));
     }
     AppLogger.instance.info('Capability', '${capability.title} 静态服务器已启动：$root');
-    return run;
+    return startedRun;
   }
 
   /// 从 url 解析端口；无显式端口时按 scheme 取 80 / 443。

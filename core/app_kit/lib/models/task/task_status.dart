@@ -12,6 +12,7 @@ import 'package:lgroup_task_core/lgroup_task_core.dart';
 /// - [running]：正在执行。
 /// - [stopping]：已请求停止，等待资源释放。
 /// - [succeeded] / [failed] / [cancelled]：已退出的三种终态。
+/// - [timeout]：执行超时，按失败展示但单独区分。
 /// - [skipped]：到达触发点但未执行（例如应用没开、条件不满足）。
 enum TaskStatus {
   pending,
@@ -22,6 +23,7 @@ enum TaskStatus {
   failed,
   cancelled,
   skipped,
+  timeout,
 }
 
 /// 任务界面的分区：把 [TaskStatus] 聚合成「进行中 / 已完成」两段。
@@ -67,6 +69,7 @@ extension TaskStatusX on TaskStatus {
       'failed' => TaskStatus.failed,
       'cancelled' => TaskStatus.cancelled,
       'skipped' => TaskStatus.skipped,
+      'timeout' => TaskStatus.timeout,
       _ => TaskStatus.running,
     };
   }
@@ -98,5 +101,6 @@ extension TaskStatusContractX on TaskStatus {
     TaskStatus.failed => TaskState.failed,
     TaskStatus.cancelled => TaskState.cancelled,
     TaskStatus.skipped => TaskState.skipped,
+    TaskStatus.timeout => TaskState.timeout,
   };
 }

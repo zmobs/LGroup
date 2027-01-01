@@ -138,6 +138,7 @@ class ScriptRunner {
     required String toolId,
     required String label,
     required String scriptPath,
+    String? runId,
     TaskDefinition? definition,
     List<String> arguments = const [],
     String? workingDirectory,
@@ -159,7 +160,9 @@ class ScriptRunner {
     }
 
     final run = ScriptRun(
-      id: '${DateTime.now().microsecondsSinceEpoch}',
+      id: (runId?.trim().isNotEmpty ?? false)
+          ? runId!.trim()
+          : '${DateTime.now().microsecondsSinceEpoch}',
       toolId: toolId,
       label: label,
       scriptPath: scriptPath,

@@ -1,8 +1,11 @@
 import 'dart:async';
 
+import 'package:lgroup_task_core/lgroup_task_core.dart';
+
 import '../../core/app_logger.dart';
-import '../../models/task_record.dart';
-import '../../modules/task/records/task_center_service.dart';
+import '../../modules/task/runtime/task_context.dart';
+import '../../modules/task/runtime/task_manager.dart';
+import '../../modules/task/runtime/task_submission.dart';
 import 'audio_synth.dart';
 
 /// 一个待播放音符；`beats` 是相对上一音符的时值。
@@ -46,48 +49,29 @@ final class AudioSequenceHandle {
   final int durationMs;
 }
 
-/// 宿主 Dart 音频序列服务：播放音符、更新任务中心、支持取消。
+/// 宿主 Dart 音频序列服务：播放音符、经 TaskManager 托管、支持取消。
 ///
-/// 插件只发起 `audio.sequence.play` / `stop`；任务记录由宿主统一写，
-/// 页面/CLI/机器人从任务中心看到同一份进度。
+/// 插件只发起 `audio.sequence.play` / `stop`；任务记录与生命周期由
+/// [TaskManager] 统一管理，页面/CLI/机器人从任务中心看到同一份进度。
 final class AudioSequenceService {
   AudioSequenceService._();
 
   static final AudioSequenceService instance = AudioSequenceService._();
 
   final Map<String, _AudioSequenceRun> _runs = <String, _AudioSequenceRun>{};
-  int _sequence = 0;
 
   Future<AudioSequenceHandle?> start({
     required String pluginId,
     required AudioSequenceRequest request,
     SynthAudioPort? audio,
-    TaskCenterService? taskCenter,
+    TaskManager? taskCenter,
     Duration tick = const Duration(milliseconds: 50),
   }) async {
     if (request.notes.isEmpty) {
       return null;
     }
     final port = audio ?? SystemSynthAudioPort();
-    final tasks = taskCenter ?? TaskCenterService.instance;
-    final record = tasks.begin(
-      source: TaskRecordSource.plugin,
-      label: request.label,
-      detail: '${request.notes.length} 个音符',
-      initiatorId: pluginId,
-      initiatorName: pluginId,
-    );
-    final opened = await port.start(
-      volume: request.volume,
-      instrument: request.instrument,
-    );
-    if (!opened) {
-      tasks.completeFailed(record, detail: '音频设备打开失败');
-      return null;
-    }
-
-    final runId =
-        'audio_${DateTime.now().microsecondsSinceEpoch}_${_sequence++}';
+    final manager = taskCenter ?? TaskManager.instance;
     final starts = <int>[];
     var elapsed = 0.0;
     final beatMs = 60000 / request.bpm;
@@ -96,28 +80,93 @@ final class AudioSequenceService {
       elapsed += note.beats * beatMs;
     }
     final durationMs = elapsed.round();
-    final run = _AudioSequenceRun(
-      runId: runId,
-      pluginId: pluginId,
-      record: record,
-      notes: request.notes,
-      starts: starts,
-      durationMs: durationMs,
-      audio: port,
-      taskCenter: tasks,
-      stopwatch: Stopwatch()..start(),
+    final opened = Completer<bool>();
+    _AudioSequenceRun? currentRun;
+    final definitionId = 'plugin:$pluginId:audio.sequence';
+
+    final handle = await manager.submit(
+      TaskSubmission(
+        spec: TaskSpec(
+          label: request.label,
+          sourceId: 'plugin',
+          sourceLabel: '插件',
+          definitionId: definitionId,
+          detail: '${request.notes.length} 个音符',
+          priority: TaskPriority.normal,
+          lane: 'device',
+          timeout: Duration(milliseconds: durationMs + 10000),
+          cancelable: true,
+          queuePolicy: TaskQueuePolicy.replace,
+          initiatorId: pluginId,
+          initiatorName: pluginId,
+        ),
+        onCancel: () async {
+          final run = currentRun;
+          if (run != null) {
+            await _finish(run, cancelled: true);
+          }
+        },
+        work: (context) async {
+          final started = await port.start(
+            volume: request.volume,
+            instrument: request.instrument,
+          );
+          if (!started) {
+            if (!opened.isCompleted) {
+              opened.complete(false);
+            }
+            return const TaskOutcome.failed(detail: '音频设备打开失败');
+          }
+          if (context.isCancelled) {
+            try {
+              await port.stop();
+            } catch (_) {}
+            if (!opened.isCompleted) {
+              opened.complete(false);
+            }
+            return const TaskOutcome.cancelled(detail: '已停止');
+          }
+          if (!opened.isCompleted) {
+            opened.complete(true);
+          }
+          final run = _AudioSequenceRun(
+            runId: context.runId,
+            taskId: context.recordId ?? '',
+            pluginId: pluginId,
+            context: context,
+            notes: request.notes,
+            starts: starts,
+            durationMs: durationMs,
+            audio: port,
+            manager: manager,
+            stopwatch: Stopwatch()..start(),
+          );
+          currentRun = run;
+          _runs[run.runId] = run;
+          context.reportProgress(
+            completed: 0,
+            total: request.notes.length,
+            detail: '播放中',
+          );
+          run.timer = Timer.periodic(tick, (_) => _tick(run));
+          return run.completer.future;
+        },
+      ),
     );
-    _runs[runId] = run;
-    run.timer = Timer.periodic(tick, (_) => _tick(run));
-    tasks.updateProgress(
-      record,
-      completed: 0,
-      total: request.notes.length,
-      detail: '播放中',
+    unawaited(
+      handle.done.then((_) {
+        if (!opened.isCompleted) {
+          opened.complete(false);
+        }
+      }),
     );
+    final ok = await opened.future;
+    if (!ok) {
+      return null;
+    }
     return AudioSequenceHandle(
-      runId: runId,
-      taskId: record.id,
+      runId: handle.runId,
+      taskId: handle.recordId ?? '',
       noteCount: request.notes.length,
       durationMs: durationMs,
     );
@@ -129,7 +178,7 @@ final class AudioSequenceService {
         .where((run) => run.pluginId == pluginId)
         .toList(growable: false);
     for (final run in targets) {
-      await _finish(run, cancelled: true);
+      await run.manager.cancel(runId: run.runId);
     }
     return targets.length;
   }
@@ -140,8 +189,8 @@ final class AudioSequenceService {
     if (run == null) {
       return false;
     }
-    await _finish(run, cancelled: true);
-    return true;
+    final result = await run.manager.cancel(runId: runId);
+    return result.accepted;
   }
 
   List<Map<String, Object?>> statusForPlugin(String pluginId) {
@@ -150,7 +199,7 @@ final class AudioSequenceService {
         if (run.pluginId == pluginId)
           <String, Object?>{
             'runId': run.runId,
-            'taskId': run.record.id,
+            'taskId': run.taskId,
             'noteCount': run.notes.length,
             'played': run.played,
             'durationMs': run.durationMs,
@@ -175,8 +224,7 @@ final class AudioSequenceService {
           AppLogger.instance.warn('AudioSequence', '播放音符失败：$error');
         }
         run.played += 1;
-        run.taskCenter.updateProgress(
-          run.record,
+        run.context.reportProgress(
           completed: run.played,
           total: run.notes.length,
         );
@@ -201,12 +249,11 @@ final class AudioSequenceService {
     } catch (error) {
       AppLogger.instance.warn('AudioSequence', '关闭音频失败：$error');
     }
-    if (cancelled) {
-      run.taskCenter.completeCancelled(run.record, detail: '已停止');
-    } else {
-      run.taskCenter.completeSuccess(
-        run.record,
-        detail: '播放完成（${run.notes.length} 个音符）',
+    if (!run.completer.isCompleted) {
+      run.completer.complete(
+        cancelled
+            ? const TaskOutcome.cancelled(detail: '已停止')
+            : TaskOutcome.succeeded(detail: '播放完成（${run.notes.length} 个音符）'),
       );
     }
   }
@@ -215,25 +262,28 @@ final class AudioSequenceService {
 final class _AudioSequenceRun {
   _AudioSequenceRun({
     required this.runId,
+    required this.taskId,
     required this.pluginId,
-    required this.record,
+    required this.context,
     required this.notes,
     required this.starts,
     required this.durationMs,
     required this.audio,
-    required this.taskCenter,
+    required this.manager,
     required this.stopwatch,
   });
 
   final String runId;
+  final String taskId;
   final String pluginId;
-  final TaskRecord record;
+  final TaskExecutionContext context;
   final List<AudioSequenceNote> notes;
   final List<int> starts;
   final int durationMs;
   final SynthAudioPort audio;
-  final TaskCenterService taskCenter;
+  final TaskManager manager;
   final Stopwatch stopwatch;
+  final Completer<TaskOutcome> completer = Completer<TaskOutcome>();
   Timer? timer;
   int played = 0;
   bool ticking = false;

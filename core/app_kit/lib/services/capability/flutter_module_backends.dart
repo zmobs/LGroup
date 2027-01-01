@@ -6,7 +6,7 @@ import 'package:lgroup_task_core/lgroup_task_core.dart';
 import '../../data/core_reminder_repository.dart';
 import '../../modules/dashboard/application/dashboard_service.dart';
 import '../../modules/dashboard/application/reminder_service.dart';
-import '../../modules/task/records/task_center_service.dart';
+import '../../modules/task/runtime/task_manager.dart';
 import '../../modules/task/records/task_snapshot_export.dart';
 import '../automation/task_scheduler.dart';
 
@@ -17,18 +17,15 @@ import '../automation/task_scheduler.dart';
 class FlutterModuleBackends implements ModuleBackends {
   FlutterModuleBackends({
     required this.reminders,
-    TaskCenterService? taskCenter,
+    TaskManager? taskCenter,
     DashboardService? dashboard,
     this.automationTasks,
-    RunRegistry? runs,
-  }) : _taskCenter = taskCenter ?? TaskCenterService.instance,
-       _dashboard = dashboard ?? DashboardService.instance,
-       _runs = runs ?? RunRegistry.instance;
+  }) : _taskCenter = taskCenter ?? TaskManager.instance,
+       _dashboard = dashboard ?? DashboardService.instance;
 
   final ReminderService? reminders;
-  final TaskCenterService _taskCenter;
+  final TaskManager _taskCenter;
   final DashboardService _dashboard;
-  final RunRegistry _runs;
 
   /// 计划任务调度器；未注入时退回全局单例（主终端运行时使用）。
   final AutomationTaskScheduler? automationTasks;
@@ -117,7 +114,12 @@ class FlutterModuleBackends implements ModuleBackends {
   @override
   Future<TaskSnapshot?> taskSnapshot() async {
     return TaskSnapshot.all(
-      _taskCenter.records.map(TaskSnapshotExporter.toEntry),
+      _taskCenter.records.map(
+        (record) => TaskSnapshotExporter.toEntry(
+          record,
+          isCancelable: (_) => _taskCenter.isRecordCancelable(record),
+        ),
+      ),
       limit: 200,
     );
   }
@@ -153,8 +155,7 @@ class FlutterModuleBackends implements ModuleBackends {
 
   @override
   Future<RunCancelResult> cancelTaskRun({String? runId, String? taskId}) {
-    // 只查当前进程（主终端 / Flutter 分身界面进程）的运行登记表。
-    return _runs.cancel(runId: runId, definitionId: taskId);
+    return _taskCenter.cancel(runId: runId, definitionId: taskId);
   }
 
   @override

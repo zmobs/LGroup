@@ -11,7 +11,7 @@ import '../../models/backup_models.dart';
 import '../../models/diary_reminder.dart';
 import '../../models/task_record.dart';
 import '../../modules/dashboard/application/reminder_service.dart';
-import '../../modules/task/records/task_center_service.dart';
+import '../../modules/task/runtime/task_manager.dart';
 import '../../services/backup/backup_service.dart';
 import 'ctl_command_registry.dart';
 
@@ -484,7 +484,7 @@ List<CtlCommand> buildDiaryCtlCommands(
   ];
 }
 
-List<CtlCommand> buildTaskCtlCommands(TaskCenterService? Function() provider) {
+List<CtlCommand> buildTaskCtlCommands(TaskManager? Function() provider) {
   Map<String, Object?> json(TaskRecord record) {
     return <String, Object?>{
       'id': record.id,

@@ -34,7 +34,7 @@ import '../project_capability_service.dart';
 import '../project_file_service.dart';
 import '../quick_tools_service.dart';
 import '../remote_version_service.dart';
-import '../../modules/task/records/task_center_service.dart';
+import '../../modules/task/runtime/task_manager.dart';
 import '../../modules/task/scheduler/task_scheduler.dart';
 import 'agent_daemon_bridge.dart';
 import 'agent_notifier.dart';
@@ -165,7 +165,7 @@ class AgentRuntime {
            AgentDaemonBridge.probe {
     projectDataDirectory = Directory(p.join(dataDirectory.path, 'projects'));
     _projectConfig = AppConfig(rootDirectory: projectDataDirectory);
-    _projectTaskCenter = TaskCenterService(config: _projectConfig);
+    _projectTaskCenter = TaskManager(config: _projectConfig);
     _projectQuickTools = QuickToolsService(
       config: _projectConfig,
       taskCenter: _projectTaskCenter,
@@ -290,7 +290,7 @@ class AgentRuntime {
   // 用户没打开工程页就退出时 dispose 撞上 late 字段未初始化。
   late final Directory projectDataDirectory;
   late final AppConfig _projectConfig;
-  late final TaskCenterService _projectTaskCenter;
+  late final TaskManager _projectTaskCenter;
   late final QuickToolsService _projectQuickTools;
   late final ProjectRepository _projectRepository;
   late final ProjectCapabilityService _projectCapabilities;
@@ -520,7 +520,7 @@ class AgentRuntime {
       appInvocation: appInvocation,
       capabilities: capabilities,
       writePolicy: writePolicy,
-      taskCenter: TaskCenterService.instance,
+      taskCenter: TaskManager.instance,
       // 分身不装配大模型：只执行主力端下发的结构化任务。
       structuredOnly: true,
     );

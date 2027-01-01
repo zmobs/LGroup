@@ -47,7 +47,7 @@ import 'package:lgroup_app_kit/modules/dashboard/application/reminder_service.da
 import 'package:lgroup_app_kit/modules/dashboard/domain/reminder_delivery_mapping.dart';
 import 'package:lgroup_app_kit/modules/dashboard/data/attention_rule_store.dart';
 import 'package:lgroup_app_kit/modules/dashboard/data/reminder_preferences_store.dart';
-import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
+import 'package:lgroup_app_kit/modules/task/runtime/task_manager.dart';
 import 'package:lgroup_app_kit/modules/task/scheduler/task_scheduler.dart';
 import 'package:lgroup_app_kit/services/automation/task_scheduler.dart';
 import 'package:lgroup_app_kit/services/backup/auto_backup_scheduler.dart';
@@ -362,7 +362,7 @@ Future<void> _bootstrap(List<String> args) async {
   await autoBackup.initialize();
   // 内置指标单一注册点：状态灯、任务前置条件与后续插件出口统一读这一份。
   registerBuiltinMetrics(
-    taskCenter: TaskCenterService.instance,
+    taskCenter: TaskManager.instance,
     autoBackup: autoBackup,
     config: AppConfig.instance,
   );
@@ -848,7 +848,7 @@ Future<void> _bootstrap(List<String> args) async {
     );
     ctl.registry.registerAll(<CtlCommand>[
       ...buildReminderCtlCommands(() => reminders),
-      ...buildTaskCtlCommands(() => TaskCenterService.instance),
+      ...buildTaskCtlCommands(() => TaskManager.instance),
       ...buildBackupCtlCommands(() => autoBackup.backupService),
       ...buildSettingsCtlCommands(),
       ...buildHubCtlCommands(),

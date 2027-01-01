@@ -10,7 +10,7 @@ import '../../models/llm_agent.dart';
 import '../../models/llm_config.dart';
 import '../../modules/dashboard/application/attention_delivery.dart';
 import '../../modules/dashboard/application/reminder_service.dart';
-import '../../modules/task/records/task_center_service.dart';
+import '../../modules/task/runtime/task_manager.dart';
 import '../backup/auto_backup_scheduler.dart';
 import '../chat/account_controller.dart';
 import '../chat/chat_controller.dart';
@@ -21,12 +21,12 @@ import '../chat/chat_controller.dart';
 /// 不反向驱动业务。重复调用按同 id 覆盖（支持数据目录切换后的重绑）。
 void registerBuiltinMetrics({
   MetricRegistry? registry,
-  TaskCenterService? taskCenter,
+  TaskManager? taskCenter,
   AutoBackupScheduler? autoBackup,
   AppConfig? config,
 }) {
   final target = registry ?? MetricRegistry.instance;
-  final tasks = taskCenter ?? TaskCenterService.instance;
+  final tasks = taskCenter ?? TaskManager.instance;
   final backup = autoBackup ?? AutoBackupScheduler.instance;
   final appConfig = config ?? AppConfig.instance;
 

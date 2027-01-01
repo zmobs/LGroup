@@ -60,7 +60,7 @@ class ReminderService extends ChangeNotifier implements InternalReminderApi {
     DiaryReminderNotifier? onNotify,
     DateTime Function()? clock,
     this.checkInterval = const Duration(seconds: 20),
-    TaskCenterService? taskCenter,
+    TaskManager? taskCenter,
     TaskScheduler? scheduler,
     ReminderRepository? repository,
     ReminderRepositoryFactory? repositoryFactory,
@@ -77,7 +77,7 @@ class ReminderService extends ChangeNotifier implements InternalReminderApi {
     _scheduler =
         scheduler ??
         TaskScheduler(
-          taskCenter: taskCenter ?? TaskCenterService.instance,
+          taskCenter: taskCenter ?? TaskManager.instance,
           clock: _clock,
           tickInterval: checkInterval,
         );

@@ -2,11 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import 'package:lgroup_task_core/lgroup_task_core.dart';
+
 import '../../../core/app_logger.dart';
 import '../../../core/metrics/metric_registry.dart';
 import '../../../models/task_record.dart';
-import '../models/task_outcome.dart';
-import '../records/task_center_service.dart';
+import '../runtime/task_manager.dart';
+import '../runtime/task_submission.dart';
 import 'scheduled_job.dart';
 import 'task_schedule.dart';
 
@@ -21,11 +23,12 @@ import 'task_schedule.dart';
 /// 落盘，跨重启需要业务方保持「未执行就不标记时点已处理」。
 class TaskScheduler extends ChangeNotifier {
   TaskScheduler({
-    TaskCenterService? taskCenter,
+    TaskManager? taskCenter,
+    TaskManager? taskManager,
     DateTime Function()? clock,
     MetricRegistry? metrics,
     this.tickInterval = const Duration(seconds: 1),
-  }) : _taskCenter = taskCenter ?? TaskCenterService.instance,
+  }) : _taskCenter = taskManager ?? taskCenter ?? TaskManager.instance,
        _clock = clock ?? DateTime.now,
        _metrics = metrics ?? MetricRegistry.instance {
     _metrics.addListener(_handleMetricChange);
@@ -33,7 +36,7 @@ class TaskScheduler extends ChangeNotifier {
 
   static final TaskScheduler instance = TaskScheduler();
 
-  final TaskCenterService _taskCenter;
+  final TaskManager _taskCenter;
   final DateTime Function() _clock;
   final MetricRegistry _metrics;
   final Duration tickInterval;
@@ -328,22 +331,27 @@ class TaskScheduler extends ChangeNotifier {
 
   Future<TaskOutcome> _execute(ScheduledJob job) async {
     _running.add(job.id);
-    // 记录可能在启动时还在加载；先等加载完成再写，避免刚写入的记录被
-    // 随后完成的 load 清空。
-    TaskRecord? record;
-    if (job.record) {
-      await _taskCenter.load();
-      record = _taskCenter.begin(
-        source: job.source ?? TaskRecordSource(job.owner, job.owner),
+    final source = job.source ?? TaskRecordSource(job.owner, job.owner);
+    final submission = TaskSubmission(
+      spec: TaskSpec(
         label: job.label,
-      );
-    }
+        sourceId: source.id,
+        sourceLabel: source.label,
+        definitionId: job.id,
+        detail: '',
+        priority: job.priority,
+        lane: job.lane,
+        timeout: job.timeout,
+        cancelable: false,
+        queuePolicy: TaskQueuePolicy.skipIfRunning,
+        record: job.record,
+      ),
+      work: (context) => job.onRun(),
+    );
     TaskOutcome outcome;
     try {
-      final Future<TaskOutcome> run = job.onRun();
-      outcome = await run.timeout(job.timeout);
-    } on TimeoutException {
-      outcome = TaskOutcome.failed(detail: '执行超时（${job.timeout.inMinutes} 分钟）');
+      final handle = await _taskCenter.submit(submission);
+      outcome = await handle.done;
     } catch (error, stackTrace) {
       AppLogger.instance.error(
         'TaskScheduler',
@@ -355,20 +363,6 @@ class TaskScheduler extends ChangeNotifier {
     } finally {
       _running.remove(job.id);
       _notify();
-    }
-
-    if (record != null) {
-      switch (outcome.status) {
-        case TaskOutcomeStatus.succeeded:
-          _taskCenter.completeSuccess(record, detail: outcome.detail);
-          break;
-        case TaskOutcomeStatus.skipped:
-          _taskCenter.completeSkipped(record, detail: outcome.detail);
-          break;
-        case TaskOutcomeStatus.failed:
-          _taskCenter.completeFailed(record, detail: outcome.detail);
-          break;
-      }
     }
     return outcome;
   }

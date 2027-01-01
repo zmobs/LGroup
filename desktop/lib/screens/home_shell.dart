@@ -58,7 +58,7 @@ import 'package:lgroup_app_kit/modules/dashboard/presentation/reminders/reminder
 import 'package:lgroup_app_kit/modules/dashboard/presentation/reminders/reminder_item_builder.dart';
 import 'package:lgroup_app_kit/modules/dashboard/presentation/reminders/reminder_list.dart';
 import 'package:lgroup_app_kit/widgets/pending_confirm_host.dart';
-import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
+import 'package:lgroup_app_kit/modules/task/runtime/task_manager.dart';
 import 'package:lgroup_app_kit/services/plugins/keyboard_music_service.dart';
 import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:lgroup_app_kit/services/plugins/opencode_quota_service.dart';
@@ -439,7 +439,7 @@ class _HomeShellState extends State<HomeShell> {
     TrayService.instance.onOpenAttention = _openAttentionCenter;
     unawaited(_quickTools.load());
     unawaited(_dashboard.load());
-    unawaited(TaskCenterService.instance.load());
+    unawaited(TaskManager.instance.load());
     // 历史配置变更时刷新账号对话框展示的 Worker 地址；本页被 IndexedStack 缓存，
     // 不能只靠重建读一次配置。
     chatConfigRevision.addListener(_handleChatConfigChanged);
@@ -632,7 +632,7 @@ class _HomeShellState extends State<HomeShell> {
             store: ChatCredentialsStore(dependencies.dataDirectory),
             settings: ChatSettingsService.instance,
             usageService: _cloud!,
-            taskCenter: TaskCenterService.instance,
+            taskCenter: TaskManager.instance,
           );
           _ownsChatService = true;
         }

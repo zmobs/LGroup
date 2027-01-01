@@ -11,12 +11,14 @@ import '../models/quick_tool.dart';
 import 'package:lgroup_task_core/lgroup_task_core.dart';
 
 import '../models/task_record.dart';
+import '../modules/task/runtime/task_context.dart';
+import '../modules/task/runtime/task_manager.dart';
+import '../modules/task/runtime/task_submission.dart';
 import 'plugins/plugin_account_inventory.dart';
 import 'plugins/plugin_catalog_service.dart';
 import 'quick_tool_providers.dart';
 import 'quick_tool_registry.dart';
 import 'script_runner.dart';
-import '../modules/task/records/task_center_service.dart';
 
 /// 快捷入口注册表。
 ///
@@ -26,10 +28,11 @@ class QuickToolsService extends ChangeNotifier {
   QuickToolsService({
     AppConfig? config,
     ScriptRunner? runner,
-    TaskCenterService? taskCenter,
+    TaskManager? taskCenter,
+    TaskManager? taskManager,
   }) : _config = config ?? AppConfig.instance,
        _runner = runner ?? const ScriptRunner(),
-       _taskCenter = taskCenter ?? TaskCenterService.instance {
+       _taskCenter = taskManager ?? taskCenter ?? TaskManager.instance {
     QuickToolRegistry.instance.registerAll(kBuiltInQuickToolProviders);
   }
 
@@ -40,6 +43,7 @@ class QuickToolsService extends ChangeNotifier {
   static const String jsConsolePluginId = jsConsoleQuickToolPluginId;
   static const String dualScreenToolId = dualScreenQuickToolId;
   static const String filesToolId = filesQuickToolId;
+  static const String screenshotToolId = screenshotQuickToolId;
   static const String opencodeCleanerToolId = opencodeCleanerQuickToolId;
   static const String qrCodeToolId = qrCodeQuickToolId;
   static const String qrCodePluginId = qrCodeQuickToolPluginId;
@@ -54,14 +58,10 @@ class QuickToolsService extends ChangeNotifier {
 
   /// 任务记录归属。分身端注入指向 agent 目录的实例，避免工程能力执行记录
   /// 落进主力端的数据目录；默认沿用全局单例保持主力端行为不变。
-  final TaskCenterService _taskCenter;
+  final TaskManager _taskCenter;
 
   final List<QuickTool> _customTools = [];
   final List<ScriptRun> _runs = [];
-  final Set<String> _cancelledRunIds = <String>{};
-  // 一次运行只在结束时同步一次任务记录：ScriptRun 的输出更新会反复触发
-  // onChanged，产物解析不能被重复执行。
-  final Set<String> _finalizedRunIds = <String>{};
   // 运行 id -> 日志文件路径，供「任务」页与完成提示直接打开。
   final Map<String, String> _runLogPaths = <String, String>{};
 
@@ -285,145 +285,156 @@ class QuickToolsService extends ChangeNotifier {
     TaskAudit? audit,
     void Function(ScriptRun run)? onFinished,
   }) async {
-    final task = _taskCenter.begin(
-      source: source,
-      label: tool.label,
-      detail: tool.scriptPath,
-    );
-    if (audit != null) {
-      _taskCenter.attachAudit(
-        task,
-        fingerprint: audit.fingerprint,
-        commit: audit.commit,
-        dirty: audit.dirty,
-      );
-    }
-    ScriptRun? startedRun;
-    try {
-      final run = await _runner.start(
-        toolId: tool.id,
-        label: tool.label,
-        scriptPath: tool.scriptPath,
-        // 快捷入口就是典型的一次性任务：触发一次、跑完即止，没有下次触发。
-        definition: OneShotTask(
-          id: tool.id,
-          name: tool.label,
-          description: tool.scriptPath,
+    final started = Completer<ScriptRun>();
+    ScriptRun? currentRun;
+    final handle = await _taskCenter.submit(
+      TaskSubmission(
+        spec: TaskSpec(
+          label: tool.label,
+          sourceId: source.id,
+          sourceLabel: source.label,
+          definitionId: tool.id,
+          detail: tool.scriptPath,
+          priority: TaskPriority.normal,
+          lane: 'process',
+          timeout: const Duration(hours: 2),
+          cancelable: true,
+          queuePolicy: TaskQueuePolicy.queue,
         ),
-        arguments: tool.arguments,
-        workingDirectory: tool.workingDirectory,
-        projectRoot: projectRoot,
-        extraEnvironment: tool.environment,
-        onChanged: () {
-          final current = startedRun;
+        onCancel: () async {
+          final current = currentRun;
           if (current != null) {
-            _syncTaskRecord(current, task, tool);
+            await _runner.cancel(current);
+          }
+        },
+        work: (context) async {
+          if (audit != null) {
+            context.attachAudit(
+              fingerprint: audit.fingerprint,
+              commit: audit.commit,
+              dirty: audit.dirty,
+            );
+          }
+          final ScriptRun run;
+          try {
+            run = await _runner.start(
+              toolId: tool.id,
+              label: tool.label,
+              scriptPath: tool.scriptPath,
+              runId: context.runId,
+              // 快捷入口就是典型的一次性任务：触发一次、跑完即止，没有下次触发。
+              definition: OneShotTask(
+                id: tool.id,
+                name: tool.label,
+                description: tool.scriptPath,
+              ),
+              arguments: tool.arguments,
+              workingDirectory: tool.workingDirectory,
+              projectRoot: projectRoot,
+              extraEnvironment: tool.environment,
+              onChanged: notifyListeners,
+            );
+          } catch (error, stackTrace) {
+            if (!started.isCompleted) {
+              started.completeError(error, stackTrace);
+            }
+            return TaskOutcome.failed(detail: '启动失败：$error');
+          }
+          currentRun = run;
+          _runs.insert(0, run);
+          if (_runs.length > _maxRuns) {
+            _runs.removeRange(_maxRuns, _runs.length);
           }
           notifyListeners();
+          if (!started.isCompleted) {
+            started.complete(run);
+          }
+          await _waitUntilFinished(run);
+
+          String? logPath;
+          try {
+            logPath = await QuickToolLogs.write(
+              rootDirectory: _config.rootDirectory,
+              label: run.label,
+              output: run.output,
+              startedAt: run.startedAt,
+            );
+          } catch (error) {
+            AppLogger.instance.warn(
+              'QuickTool',
+              '${run.label} 日志写入失败',
+              error: error,
+            );
+          }
+          if (logPath != null) {
+            _runLogPaths[run.id] = logPath;
+            context.attachLog(logPath);
+            notifyListeners();
+          }
+          if (context.isCancelled) {
+            return TaskOutcome.cancelled(
+              detail: '已手动停止（退出码 ${run.exitCode ?? '-'}）',
+            );
+          }
+          if (run.succeeded) {
+            if (tool.artifactPattern.trim().isNotEmpty) {
+              await _attachArtifact(run, context, tool);
+            }
+            return const TaskOutcome.succeeded(detail: '退出码 0');
+          }
+          if (run.error != null) {
+            return TaskOutcome.failed(detail: '启动失败：${run.error}');
+          }
+          return TaskOutcome.failed(detail: '退出码 ${run.exitCode}');
         },
-      );
-      startedRun = run;
-      // 运行实例拿到后立刻与台账关联，之后按它的状态收尾。
-      _taskCenter.attachRun(task, run);
-      // 登记为可取消运行：进程型脚本结束进程树，托管运行交给 onStop。
-      RunRegistry.instance.register(
-        run.id,
-        recordId: task.id,
-        definitionId: tool.id,
-        source: source.id,
-        cancel: () => cancelRun(run),
-      );
+      ),
+    );
+    final ScriptRun startedRun;
+    try {
+      startedRun = await started.future;
     } catch (error) {
-      _taskCenter.completeFailed(task, detail: '启动失败：$error');
+      await handle.done;
       rethrow;
     }
-    // start 刚返回时进程必然还在运行，这里注册不会错过结束回调。
     if (onFinished != null) {
       _finishCallbacks[startedRun.id] = onFinished;
     }
-    _runs.insert(0, startedRun);
-    if (_runs.length > _maxRuns) {
-      _runs.removeRange(_maxRuns, _runs.length);
-    }
+    unawaited(
+      handle.done.then((_) {
+        _dispatchFinishCallback(startedRun);
+        onRunFinalized?.call(startedRun, _runLogPaths[startedRun.id]);
+      }),
+    );
     notifyListeners();
     return startedRun;
   }
 
-  /// 脚本结束时把结果同步到任务中心：成功、启动失败、非零退出码、取消。
-  ///
-  /// 同时把完整输出落成日志文件（后台运行的打包脚本关掉窗口就看不到输出了，
-  /// 失败原因只能靠它回看）；成功时还会解析入口配置的产物通配符，把最新
-  /// 产物挂到任务记录上，之后在任务页就能一键打开（例如刚打完的 debug exe）。
-  void _syncTaskRecord(ScriptRun run, TaskRecord task, QuickTool tool) {
-    if (run.isRunning) {
-      return;
+  Future<void> _waitUntilFinished(ScriptRun run) {
+    if (!run.isActive) {
+      return Future<void>.value();
     }
-    if (!_finalizedRunIds.add(run.id)) {
-      return;
+    final completer = Completer<void>();
+    void listener() {
+      if (!run.isActive) {
+        run.removeListener(listener);
+        if (!completer.isCompleted) {
+          completer.complete();
+        }
+      }
     }
-    unawaited(_finalizeRun(run, task, tool));
+
+    run.addListener(listener);
+    if (!run.isActive) {
+      run.removeListener(listener);
+      if (!completer.isCompleted) {
+        completer.complete();
+      }
+    }
+    return completer.future;
   }
 
   /// 运行彻底结束时（成功、失败或取消）额外触发的回调。
   final Map<String, void Function(ScriptRun run)> _finishCallbacks = {};
-
-  Future<void> _finalizeRun(
-    ScriptRun run,
-    TaskRecord task,
-    QuickTool tool,
-  ) async {
-    RunRegistry.instance.unregister(run.id);
-    final service = _taskCenter;
-    String? logPath;
-    try {
-      logPath = await QuickToolLogs.write(
-        rootDirectory: _config.rootDirectory,
-        label: run.label,
-        output: run.output,
-        startedAt: run.startedAt,
-      );
-    } catch (error) {
-      AppLogger.instance.warn('QuickTool', '${run.label} 日志写入失败', error: error);
-    }
-    if (logPath != null) {
-      _runLogPaths[run.id] = logPath;
-      notifyListeners();
-    }
-
-    if (_cancelledRunIds.remove(run.id)) {
-      service.completeRun(
-        run,
-        status: TaskStatus.cancelled,
-        detail: '已手动停止（退出码 ${run.exitCode ?? '-'}）',
-        logPath: logPath,
-      );
-      onRunFinalized?.call(run, logPath);
-      _dispatchFinishCallback(run);
-      return;
-    }
-    if (run.succeeded) {
-      service.completeRun(run, detail: '退出码 0', logPath: logPath);
-      if (tool.artifactPattern.trim().isNotEmpty) {
-        unawaited(_attachArtifact(run, task, tool));
-      }
-    } else if (run.error != null) {
-      service.completeRun(
-        run,
-        status: TaskStatus.failed,
-        detail: '启动失败：${run.error}',
-        logPath: logPath,
-      );
-    } else {
-      service.completeRun(
-        run,
-        status: TaskStatus.failed,
-        detail: '退出码 ${run.exitCode}',
-        logPath: logPath,
-      );
-    }
-    onRunFinalized?.call(run, logPath);
-    _dispatchFinishCallback(run);
-  }
 
   void _dispatchFinishCallback(ScriptRun run) {
     final callback = _finishCallbacks.remove(run.id);
@@ -435,10 +446,9 @@ class QuickToolsService extends ChangeNotifier {
   /// 解析入口的产物通配符，把最新产物挂到任务记录上。
   Future<void> _attachArtifact(
     ScriptRun run,
-    TaskRecord task,
+    TaskExecutionContext context,
     QuickTool tool,
   ) async {
-    final service = _taskCenter;
     String? path;
     try {
       path = await ArtifactResolver.findLatest(tool.artifactPattern);
@@ -457,8 +467,7 @@ class QuickToolsService extends ChangeNotifier {
       );
       return;
     }
-    service.attachArtifact(
-      task,
+    context.attachArtifact(
       path,
       detail: '产物 ${path.split(RegExp(r'[\\/]')).last}',
     );
@@ -471,35 +480,26 @@ class QuickToolsService extends ChangeNotifier {
     if (_runs.length > _maxRuns) {
       _runs.removeRange(_maxRuns, _runs.length);
     }
-    RunRegistry.instance.register(
-      run.id,
-      recordId: _taskCenter.recordIdForRun(run.id),
-      definitionId: run.definition?.id,
-      source: TaskRecordSource.quickTool.id,
-      cancel: run.cancelable ? () => cancelRun(run) : null,
-    );
     notifyListeners();
     return run;
   }
 
   /// 移除一个已结束的托管运行句柄。
   void unregisterManagedRun(ScriptRun run) {
-    RunRegistry.instance.unregister(run.id);
     _runs.removeWhere((item) => item.id == run.id);
-    _cancelledRunIds.remove(run.id);
     notifyListeners();
   }
 
   Future<void> cancelRun(ScriptRun run) async {
-    _cancelledRunIds.add(run.id);
-    _taskCenter.markRunStopping(run.id);
-    await _runner.cancel(run);
+    final result = await _taskCenter.cancel(runId: run.id);
+    if (!result.accepted) {
+      await _runner.cancel(run);
+    }
     notifyListeners();
   }
 
   void clearFinishedRuns() {
     final removed = _runs.where((run) => !run.isRunning).map((run) => run.id);
-    _finalizedRunIds.removeAll(removed);
     for (final id in removed) {
       _runLogPaths.remove(id);
     }

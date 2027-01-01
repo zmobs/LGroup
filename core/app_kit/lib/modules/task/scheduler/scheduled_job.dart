@@ -1,5 +1,6 @@
+import 'package:lgroup_task_core/lgroup_task_core.dart';
+
 import '../../../models/task_record.dart';
-import '../models/task_outcome.dart';
 import 'task_precondition.dart';
 import 'task_schedule.dart';
 
@@ -22,6 +23,8 @@ class ScheduledJob {
     this.deferWhenUnmet = false,
     this.deferDeadline,
     this.onDeferredExpired,
+    this.priority = TaskPriority.normal,
+    this.lane = 'default',
   });
 
   final String id;
@@ -59,4 +62,10 @@ class ScheduledJob {
   /// 延迟任务过期时的回调（例如业务方标记该时点已处理、补写跳过记录）。
   /// 在 [record] 为 true 时调度器仍会先写一条通用的过期跳过记录。
   final Future<void> Function()? onDeferredExpired;
+
+  /// 投递到 [TaskManager] 队列时的优先级。
+  final TaskPriority priority;
+
+  /// 投递到 [TaskManager] 队列时的资源通道。
+  final String lane;
 }

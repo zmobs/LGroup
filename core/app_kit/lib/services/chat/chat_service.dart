@@ -3,7 +3,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/chat_logger_adapter.dart';
 import '../../models/task_record.dart';
-import '../../modules/task/records/task_center_service.dart';
+import '../../modules/task/runtime/task_manager.dart';
 import '../data_query/data_query_executor.dart';
 import '../satellite/satellite_data_write_relay.dart';
 import 'chat_controller.dart';
@@ -32,7 +32,7 @@ class ChatService extends ChatSession implements Listenable, ChatController {
     ChatUsageService? usageService,
     super.role,
     super.roles,
-    TaskCenterService? taskCenter,
+    TaskManager? taskCenter,
     DataQueryRegistry? dataQueryRegistry,
     SatelliteDataWriteRelay? dataWriteRelay,
     super.deviceProfile,
@@ -123,7 +123,7 @@ class _SettingsSink implements ChatSettingsSink {
 class _TaskSink implements ChatTaskSink {
   _TaskSink(this.center);
 
-  final TaskCenterService center;
+  final TaskManager center;
 
   @override
   Object? beginDispatch({

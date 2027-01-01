@@ -22,10 +22,14 @@ class TaskRecordCard extends StatelessWidget {
     super.key,
     required this.record,
     required this.onDismiss,
+    this.onCancel,
   });
 
   final TaskRecord record;
   final VoidCallback onDismiss;
+
+  /// 当前记录可取消（排队中或运行中且可中断）时的入口；为空不显示按钮。
+  final VoidCallback? onCancel;
 
   @override
   Widget build(BuildContext context) {
@@ -37,7 +41,7 @@ class TaskRecordCard extends StatelessWidget {
       TaskStatus.running ||
       TaskStatus.stopping => scheme.primary,
       TaskStatus.succeeded => scheme.primary,
-      TaskStatus.failed => scheme.error,
+      TaskStatus.failed || TaskStatus.timeout => scheme.error,
       TaskStatus.cancelled => scheme.onSurfaceVariant,
       TaskStatus.skipped => scheme.onSurfaceVariant,
     };
@@ -59,7 +63,8 @@ class TaskRecordCard extends StatelessWidget {
                   switch (record.status) {
                     TaskStatus.pending => Icons.schedule_rounded,
                     TaskStatus.succeeded => Icons.check_circle_outline_rounded,
-                    TaskStatus.failed => Icons.error_outline_rounded,
+                    TaskStatus.failed ||
+                    TaskStatus.timeout => Icons.error_outline_rounded,
                     TaskStatus.skipped => Icons.skip_next_rounded,
                     _ => Icons.cancel_outlined,
                   },
@@ -117,6 +122,21 @@ class TaskRecordCard extends StatelessWidget {
               ],
             ),
           ),
+          if (onCancel != null)
+            TextButton.icon(
+              style: TextButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+              ),
+              onPressed: onCancel,
+              icon: Icon(
+                record.status == TaskStatus.pending
+                    ? Icons.close_rounded
+                    : Icons.stop_circle_outlined,
+                size: 17,
+              ),
+              label: Text(record.status == TaskStatus.pending ? '取消排队' : '停止'),
+            ),
           IconButton(
             tooltip: '复制记录',
             onPressed: () => unawaited(_copy(context)),

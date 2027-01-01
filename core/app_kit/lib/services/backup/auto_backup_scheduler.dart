@@ -9,7 +9,7 @@ import '../../data/app_config.dart';
 import '../../data/auto_backup_state_store.dart';
 import '../../models/task_record.dart';
 import '../../modules/task/models/task_outcome.dart';
-import '../../modules/task/records/task_center_service.dart';
+import '../../modules/task/runtime/task_manager.dart';
 import '../../modules/task/scheduler/scheduled_job.dart';
 import '../../modules/task/scheduler/task_precondition.dart';
 import '../../modules/task/scheduler/task_schedule.dart';
@@ -32,7 +32,7 @@ class AutoBackupScheduler extends ChangeNotifier {
   AutoBackupScheduler({
     AppConfig? config,
     Directory? stateDirectory,
-    TaskCenterService? taskCenter,
+    TaskManager? taskCenter,
     DateTime Function()? clock,
     this.checkInterval = const Duration(seconds: 30),
     this.catchUpDays = 2,
@@ -43,12 +43,12 @@ class AutoBackupScheduler extends ChangeNotifier {
        _stateStore = AutoBackupStateStore(
          stateDirectory ?? (config ?? AppConfig.instance).rootDirectory,
        ),
-       _taskCenter = taskCenter ?? TaskCenterService.instance,
+       _taskCenter = taskCenter ?? TaskManager.instance,
        _clock = clock ?? DateTime.now,
        _syncOverride = syncNow,
        _taskScheduler = scheduler ?? TaskScheduler.instance;
 
-  /// 生产环境由组合根注入通用调度器；测试应注入共享同一 TaskCenterService
+  /// 生产环境由组合根注入通用调度器；测试应注入共享同一 TaskManager
   /// 与时钟的 TaskScheduler，避免落到全局单例。
   static final AutoBackupScheduler instance = AutoBackupScheduler(
     scheduler: TaskScheduler.instance,
@@ -68,7 +68,7 @@ class AutoBackupScheduler extends ChangeNotifier {
 
   final AppConfig _config;
   final AutoBackupStateStore _stateStore;
-  final TaskCenterService _taskCenter;
+  final TaskManager _taskCenter;
   final DateTime Function() _clock;
   final AutoBackupSync? _syncOverride;
   final TaskScheduler _taskScheduler;

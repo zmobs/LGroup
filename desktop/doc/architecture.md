@@ -461,24 +461,25 @@ DeepSeek 时段插件已迁为官方随包分发的插件包 `../lg-plugin/com.d
 
 ## 任务中心
 
-`modules/task/records/task_center_service.dart` 是跨会话的执行记录中心，记录写到配置目录的 `tasks.db`（SQLite，最多 200 条；旧的 `task_records.json` 首次启动导入后改名），任务页（`screens/tasks_page.dart`）按状态筛选展示。它不保存「待办」，只保存每次执行的结果：`begin` + `completeSuccess/completeFailed/completeCancelled/completeSkipped` 用于有「进行中」状态的后台任务，`recordFinished` 用于一次性的触发记录。加载时残留的「进行中」统一标记为失败并注明「应用关闭，任务中断」；并发 `load()` 共享同一次读取，避免首刷写入被后完成的加载清空。
+`modules/task/runtime/task_manager.dart` 是主终端耗时任务的统一管理器与调度器：`submit` 提交 `TaskSpec` + 执行体，由它统一维护优先级队列（high > normal > low，同级 FIFO）、全局并发上限（默认 3）与资源通道限流（`process` / `io` / `cpu` / `device` / `network` / `default`）、同定义去重策略（`queue` / `skipIfRunning` / `replace`）、超时、取消（排队中直接取消，运行中先 `stopping` 再收口）、进度/产物/审计回填与终态收口。脚本/打包、工程本地与远程构建、推送、备份同步、自动化任务、插件音频序列与内置运行器/静态服务器都通过它托管；执行体本身仍留在各业务模块。台账写到配置目录的 `tasks.db`（SQLite，最多 200 条；旧的 `task_records.json` 首次启动导入后改名），任务页（`screens/tasks_page.dart`）按状态筛选展示，排队中/运行中且可中断的记录带取消入口（排队项显示「取消排队」）。加载时残留的「进行中/排队中」记录统一标记为失败并注明「应用关闭，任务中断」；并发 `load()` 共享同一次读取，加载期间先写入的本会话记录会合并保留，写盘也排在加载之后，避免首刷写入被清空。不经过本地队列的外部记录（远程派发、聊天任务、提醒触发等）继续用 `begin` + `complete*` / `recordFinished` 只记账；`modules/task/records/task_center_service.dart` 仅保留为兼容垫片，内部委托给 `TaskManager`。
 
-通用调度器 `modules/task/scheduler/task_scheduler.dart` 在分发任务前会先等待执行记录加载完成，再 `begin` 并在回调结束后按结果收口；提醒与拉取型面板刷新都通过它写记录，业务服务不再直接调用任务中心。定时备份 `services/backup/auto_backup_scheduler.dart` 也已接入通用调度器：默认每天 08:00 一个时点，每个到点时点注册成一次性任务并声明前置条件 `vault.unlocked`；未解锁时保留为延迟任务、不写跳过也不标记时点已处理，当天解锁后补跑一次，次日零点仍未解锁则按过期写「当天未解锁」跳过记录。备份服务在 `app.dart` 解锁流程中先 `attach(backupService)` 再翻转 `VaultState`，避免指标触发补跑时服务尚未就绪。
+通用调度器 `modules/task/scheduler/task_scheduler.dart` 保留到点、前置条件、延迟补跑与 `record=false` 语义，触发后构造 `TaskSubmission`（`definitionId = job.id`、`queuePolicy = skipIfRunning`）交给 `TaskManager`，不再自己写台账；提醒与拉取型面板刷新都通过它调度。定时备份 `services/backup/auto_backup_scheduler.dart` 也已接入通用调度器：默认每天 08:00 一个时点，每个到点时点注册成一次性任务并声明前置条件 `vault.unlocked`；未解锁时保留为延迟任务、不写跳过也不标记时点已处理，当天解锁后补跑一次，次日零点仍未解锁则按过期写「当天未解锁」跳过记录。备份服务在 `app.dart` 解锁流程中先 `attach(backupService)` 再翻转 `VaultState`，避免指标触发补跑时服务尚未就绪。
 
 ### 对外契约（`packages/task_core`）
 
-任务中心不产生「执行」：执行体留在各业务模块（脚本用 `Process.start`、备份是进程内异步、自动化走 QuickJS），它只记账。给 CLI / 机器人 / 分身控制台读的**唯一形状**在纯 Dart 包 `packages/task_core`（`lgroup_task_core`）：
+任务中心不产生「执行」：执行体留在各业务模块（脚本用 `Process.start`、备份是进程内异步、自动化走 QuickJS），管理器负责托管与记账。给 CLI / 机器人 / 分身控制台读的**唯一形状**在纯 Dart 包 `packages/task_core`（`lgroup_task_core`）：
 
 - `TaskState`：状态 id + 展示文案。id（`succeeded` / `failed` / `timeout` / `skipped`…）落盘、对外发过就不再改，中文只在 `label`；判断用 `isFinished` / `isFailure`，不匹配中文。
 - `TaskKind`：`schedule`（计划定义）与 `record`（执行记录），取代旧契约里 `owner != 'taskCenter'` 的魔法字符串。
 - `TaskScope`：`running` / `planned` / `finished` / `all`，就是 `tasks.list` 的 `scope` 参数；`running` 含 `pending`（未结束即算，无头端入队即可见）。
 - `TaskEntry` / `TaskSnapshot`：字段集合与 `toJson` 只在这里定义一次；计数（全量）与裁剪（limit）统一走 `TaskSnapshot.fromEntries`，主终端与无头端不再各算一套。
+- 运行提交契约：`TaskSpec`（来源、定义幂等键、优先级、通道、超时、可取消、队列策略、是否记账）、`TaskPriority`、`TaskQueuePolicy`、`TaskOutcome`（含 `cancelled` / `timeout`）、`TaskRunView`（队列/任务页/快照共用的运行视图）。
 
 接入方式：主终端 `lib/models/device_task_snapshot.dart` 只做转发（保留本机运行态 `DeviceRuntimeStatus`），`services/device_task_registry.dart` 把调度器、提醒、定时备份与执行记录归一成 `TaskEntry`；无头 worker 的 `agent/lib/src/task_feed.dart` 直接产 `TaskEntry`，`tasks.list` 与控制面 `tasks` 共用同一份 JSON。两端的字段集合由主仓 `test/task_contract_parity_test.dart` 与 worker 仓库的同名测试共同守住，契约字段与状态取值由 `packages/task_core/test/task_contract_test.dart` 守住。分身控制台（`lib/models/agent_task_record.dart`）保留自己的口语化文案，但状态语义改读 `state` id，旧的中文 `status` 仍做兜底解析。
 
 `models/task_record.dart` 的 `TaskRecordSource` 用字符串 id + 展示文案代替固定枚举，旧记录的 id 保持不变；新模块只要声明自己的来源常量即可接入，未知 id 反序列化时原样保留。实时面板刷新使用 `dashboardRefresh` 来源，这类高频记录单独限量 20 条，避免把打包、提醒记录挤出列表。每条刷新记录的 detail 包含触发方式、数据源数量、耗时和各数据源的成功/失败原因。
 
-`TaskRecord` 还有可空的 `progressCompleted / progressTotal`，供长任务上报通用进度；`updateProgress` 只替换详情文案不追加，并把高频写盘合并。任务卡片在“进行中”且有进度时显示进度条。备份同步使用 `backup` 来源：一次 `syncNow()` 对应一条记录，按备份位置汇总“已完成/总数”与各自状态，成功/失败/异常都会收口；`BackupService` 构造时可注入 `TaskCenterService` 以便测试隔离。
+`TaskRecord` 还有可空的 `progressCompleted / progressTotal`，供长任务上报通用进度；`TaskExecutionContext.reportProgress` 只替换详情文案不追加，并把高频写盘合并。任务卡片在“进行中”且有进度时显示进度条。备份同步使用 `backup` 来源：一次 `syncNow()` 对应一条记录，按备份位置汇总“已完成/总数”与各自状态，成功/失败/异常都会收口；`BackupService` 构造时可注入 `TaskManager` 以便测试隔离。取消运行与快照的 `cancelable` 都从 `TaskManager` 的队列/运行表读取，`RunRegistry` 只保留给旧兼容测试。
 
 ### 设备任务快照（机器人只读）
 

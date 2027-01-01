@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/app_logger.dart';
 import '../../data/app_config.dart';
-import '../../modules/task/models/task_outcome.dart';
 import '../../modules/task/scheduler/scheduled_job.dart';
 import '../../modules/task/scheduler/task_schedule.dart';
 import '../../modules/task/scheduler/task_scheduler.dart';

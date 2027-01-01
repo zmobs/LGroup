@@ -47,7 +47,7 @@ import 'package:lgroup_app_kit/services/hub/hub_chat_controller.dart';
 import 'package:lgroup_app_kit/services/memory/project_memory_compiler.dart';
 import 'package:lgroup_app_kit/services/projects/project_memory_sync.dart';
 import 'package:lgroup_app_kit/services/shell_service.dart';
-import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
+import 'package:lgroup_app_kit/modules/task/runtime/task_manager.dart';
 import 'package:lgroup_app_kit/widgets/app_loading.dart';
 import 'package:lgroup_app_kit/widgets/apps/app_param_form.dart';
 import 'package:lgroup_app_kit/widgets/bot_capability_dialog.dart';
@@ -787,7 +787,7 @@ class _ChatPageState extends State<ChatPage> {
         store: _store,
         credentials: prepared,
         settings: ChatSettingsService.instance,
-        taskCenter: TaskCenterService.instance,
+        taskCenter: TaskManager.instance,
       );
     }
     service.addListener(_handleServiceChanged);

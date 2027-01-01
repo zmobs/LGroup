@@ -30,7 +30,7 @@ import '../data_query/data_query_executor.dart';
 import '../git_status_service.dart';
 import '../llm/llm_service.dart';
 import '../memory/project_memory_compiler.dart';
-import '../../modules/task/records/task_center_service.dart';
+import '../../modules/task/runtime/task_manager.dart';
 import 'agent_memory.dart';
 import 'agent_memory_distiller.dart';
 import 'bot_capabilities.dart';
@@ -402,7 +402,7 @@ class RemoteBotAgent {
   bool _notifiersDisposed = false;
 
   /// 执行侧任务中心落账；未注入时不落账（测试与纯执行场景）。
-  final TaskCenterService? taskCenter;
+  final TaskManager? taskCenter;
 
   /// 只读查询执行器注册表，透传给 role=agent 的 ChatService。
   final DataQueryRegistry? dataQueryRegistry;
@@ -1107,7 +1107,7 @@ class RemoteBotAgent {
       usageService: merged
           ? (_mergedUsageService ??= ChatUsageService(store: _store))
           : null,
-      taskCenter: merged ? TaskCenterService.instance : null,
+      taskCenter: merged ? TaskManager.instance : null,
       dataQueryRegistry: dataQueryRegistry,
       dataWriteRelay: _dataWriteRelayFor(),
       // 设备档案随 auth 帧上报，服务端据此自动注册这台设备的机器人。

@@ -8,7 +8,7 @@ import 'package:lgroup_app_kit/core/app_logger.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/models/task_record.dart';
 import 'package:lgroup_app_kit/services/automation/task_scheduler.dart';
-import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
+import 'package:lgroup_app_kit/modules/task/runtime/task_manager.dart';
 import 'package:lgroup_app_kit/widgets/automation_task_dialog.dart';
 import 'package:lgroup_app_kit/widgets/automation_task_panel.dart';
 import 'package:lgroup_app_kit/widgets/empty_state.dart';
@@ -31,15 +31,14 @@ class TasksPage extends StatefulWidget {
   final AutomationTaskScheduler? scheduler;
 
   /// 测试注入；正式运行时使用全局任务中心。
-  final TaskCenterService? service;
+  final TaskManager? service;
 
   @override
   State<TasksPage> createState() => _TasksPageState();
 }
 
 class _TasksPageState extends State<TasksPage> {
-  late final TaskCenterService _service =
-      widget.service ?? TaskCenterService.instance;
+  late final TaskManager _service = widget.service ?? TaskManager.instance;
   late final AutomationTaskScheduler _scheduler =
       widget.scheduler ?? AutomationTaskScheduler.instance;
 
@@ -95,6 +94,25 @@ class _TasksPageState extends State<TasksPage> {
       );
       context.showAppError('删除失败：$error');
     }
+  }
+
+  Future<void> _cancelRecord(TaskRecord record) async {
+    final runId = record.runId ?? '';
+    if (runId.isEmpty) {
+      context.showAppError('这条记录没有关联的运行实例');
+      return;
+    }
+    final result = await _service.cancel(runId: runId);
+    if (!mounted) {
+      return;
+    }
+    if (result.accepted) {
+      context.showAppMessage(
+        record.status == TaskStatus.pending ? '已取消排队' : '已请求停止',
+      );
+      return;
+    }
+    context.showAppError(result.message ?? '当前运行无法取消');
   }
 
   void _toggleBucket(TaskBucket bucket) {
@@ -281,6 +299,9 @@ class _TasksPageState extends State<TasksPage> {
               itemBuilder: (context, index) => TaskRecordCard(
                 record: visible[index],
                 onDismiss: () => unawaited(_removeRecord(visible[index])),
+                onCancel: _service.isRecordCancelable(visible[index])
+                    ? () => unawaited(_cancelRecord(visible[index]))
+                    : null,
               ),
             ),
           )
@@ -325,6 +346,9 @@ class _TasksPageState extends State<TasksPage> {
             itemBuilder: (context, index) => TaskRecordCard(
               record: records[index],
               onDismiss: () => unawaited(_removeRecord(records[index])),
+              onCancel: _service.isRecordCancelable(records[index])
+                  ? () => unawaited(_cancelRecord(records[index]))
+                  : null,
             ),
           ),
         ),
@@ -543,7 +567,7 @@ class _NoMatchHint extends StatelessWidget {
 class _ClearFinishedButton extends StatelessWidget {
   const _ClearFinishedButton({required this.service, required this.visible});
 
-  final TaskCenterService service;
+  final TaskManager service;
   final bool visible;
 
   @override

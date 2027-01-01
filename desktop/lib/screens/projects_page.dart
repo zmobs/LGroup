@@ -24,8 +24,10 @@ import 'package:lgroup_app_kit/models/project_artifact_status.dart';
 import 'package:lgroup_app_kit/models/project_capability.dart';
 import 'package:lgroup_app_kit/models/project_health.dart';
 import 'package:lgroup_app_kit/models/project_record.dart';
+import 'package:lgroup_task_core/lgroup_task_core.dart';
 import 'package:lgroup_app_kit/models/task_record.dart';
-import 'package:lgroup_app_kit/modules/task/records/task_center_service.dart';
+import 'package:lgroup_app_kit/modules/task/runtime/task_manager.dart';
+import 'package:lgroup_app_kit/modules/task/runtime/task_submission.dart';
 import 'package:lgroup_app_kit/services/git_status_service.dart';
 import 'package:lgroup_app_kit/services/chat/account_controller.dart';
 import 'package:lgroup_app_kit/services/chat/inventory_service.dart'
@@ -137,7 +139,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
       );
 
   /// 推送进度与结果统一写进任务中心（与工程构建共用同一份存储）。
-  TaskCenterService get _taskCenter => _capabilityService.taskCenter;
+  TaskManager get _taskCenter => _capabilityService.taskCenter;
 
   late final ProjectGroupsStore _groupsStore = ProjectGroupsStore(
     widget.repository.dataDirectory,
@@ -1964,12 +1966,6 @@ class _ProjectsPageState extends State<ProjectsPage> {
 
     setState(() => _pushing.add(record.path));
 
-    final task = _taskCenter.begin(
-      source: TaskRecordSource.push,
-      label: '推送 ${record.name}',
-      detail: '正在连接远程仓库…',
-    );
-
     final progress = ValueNotifier<GitPushProgress>(
       const GitPushProgress(stage: '正在连接远程仓库…'),
     );
@@ -1983,44 +1979,74 @@ class _ProjectsPageState extends State<ProjectsPage> {
       ).whenComplete(() => dialogOpen = false),
     );
 
+    GitOperationResult? pushResult;
+    Object? pushError;
+    StackTrace? pushStack;
+    final handle = await _taskCenter.submit(
+      TaskSubmission(
+        spec: TaskSpec(
+          label: '推送 ${record.name}',
+          sourceId: TaskRecordSource.push.id,
+          sourceLabel: TaskRecordSource.push.label,
+          definitionId: 'push:${record.path}',
+          detail: '正在连接远程仓库…',
+          priority: TaskPriority.normal,
+          lane: 'network',
+          timeout: const Duration(minutes: 15),
+          cancelable: false,
+          queuePolicy: TaskQueuePolicy.skipIfRunning,
+        ),
+        work: (_) async {
+          try {
+            final result = await _gitStatus.push(
+              record.path,
+              onProgress: (value) => progress.value = value,
+            );
+            pushResult = result;
+            return result.succeeded
+                ? TaskOutcome.succeeded(detail: result.message)
+                : TaskOutcome.failed(detail: result.message);
+          } catch (error, stackTrace) {
+            pushError = error;
+            pushStack = stackTrace;
+            return TaskOutcome.failed(detail: '推送失败：$error');
+          }
+        },
+      ),
+    );
     try {
-      final result = await _gitStatus.push(
-        record.path,
-        onProgress: (value) => progress.value = value,
-      );
-      if (result.succeeded) {
-        _taskCenter.completeSuccess(task, detail: result.message);
-      } else {
-        _taskCenter.completeFailed(task, detail: result.message);
-      }
-      if (!mounted) {
-        return;
-      }
-      _showMessage(result.message);
-      if (result.succeeded) {
-        final fresh = await _gitStatus.read(record.path, force: true);
+      await handle.done;
+      final result = pushResult;
+      final error = pushError;
+      if (error != null) {
+        AppLogger.instance.error(
+          'Projects',
+          '推送失败：${record.name}',
+          error: error,
+          stackTrace: pushStack,
+        );
+        if (mounted) {
+          context.showAppError('推送失败：$error');
+        }
+      } else if (result != null) {
         if (!mounted) {
           return;
         }
-        setState(() {
-          _gitStatuses[record.path] = fresh;
-          _invalidateRemoteArtifactState(record.path);
-        });
-        // 部署多由 git hook 自动完成，这里只延迟重读一次线上版本，
-        // 不构建、不发布，让部署状态自己追上来。
-        _scheduleRemoteRecheck(record);
-        _scheduleRemoteArtifactRecheck(record);
-      }
-    } catch (error, stackTrace) {
-      _taskCenter.completeFailed(task, detail: '推送失败：$error');
-      AppLogger.instance.error(
-        'Projects',
-        '推送失败：${record.name}',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      if (mounted) {
-        context.showAppError('推送失败：$error');
+        _showMessage(result.message);
+        if (result.succeeded) {
+          final fresh = await _gitStatus.read(record.path, force: true);
+          if (!mounted) {
+            return;
+          }
+          setState(() {
+            _gitStatuses[record.path] = fresh;
+            _invalidateRemoteArtifactState(record.path);
+          });
+          // 部署多由 git hook 自动完成，这里只延迟重读一次线上版本，
+          // 不构建、不发布，让部署状态自己追上来。
+          _scheduleRemoteRecheck(record);
+          _scheduleRemoteArtifactRecheck(record);
+        }
       }
     } finally {
       if (mounted && dialogOpen) {
@@ -2211,13 +2237,6 @@ class _ProjectsPageState extends State<ProjectsPage> {
       setState(() {
         _pushing.addAll(ready.map((record) => record.path));
       });
-
-      final task = _taskCenter.begin(
-        source: TaskRecordSource.push,
-        label: '一键推送 · $scope',
-        detail: '共 ${ready.length} 个工程',
-      );
-
       final progress = ValueNotifier<GitBatchPushProgress>(
         GitBatchPushProgress(
           currentIndex: 0,
@@ -2235,78 +2254,91 @@ class _ProjectsPageState extends State<ProjectsPage> {
         ).whenComplete(() => dialogOpen = false),
       );
 
-      try {
-        for (var index = 0; index < ready.length; index++) {
-          final record = ready[index];
-          progress.value = GitBatchPushProgress(
-            currentIndex: index,
-            totalProjects: ready.length,
-            projectName: record.name,
-            progress: const GitPushProgress(stage: '正在连接远程仓库…'),
-          );
-          _taskCenter.updateProgress(
-            task,
-            completed: index,
-            total: ready.length,
-            detail: '正在推送 ${record.name}…',
-          );
-          try {
-            final result = await _gitStatus.push(
-              record.path,
-              onProgress: (value) {
-                progress.value = GitBatchPushProgress(
-                  currentIndex: index,
-                  totalProjects: ready.length,
-                  projectName: record.name,
-                  progress: value,
+      final handle = await _taskCenter.submit(
+        TaskSubmission(
+          spec: TaskSpec(
+            label: '一键推送 · $scope',
+            sourceId: TaskRecordSource.push.id,
+            sourceLabel: TaskRecordSource.push.label,
+            definitionId: 'push:batch:$scope',
+            detail: '共 ${ready.length} 个工程',
+            priority: TaskPriority.normal,
+            lane: 'network',
+            timeout: const Duration(minutes: 30),
+            cancelable: false,
+            queuePolicy: TaskQueuePolicy.skipIfRunning,
+          ),
+          work: (ctx) async {
+            for (var index = 0; index < ready.length; index++) {
+              final record = ready[index];
+              progress.value = GitBatchPushProgress(
+                currentIndex: index,
+                totalProjects: ready.length,
+                projectName: record.name,
+                progress: const GitPushProgress(stage: '正在连接远程仓库…'),
+              );
+              ctx.reportProgress(
+                completed: index,
+                total: ready.length,
+                detail: '正在推送 ${record.name}…',
+              );
+              try {
+                final result = await _gitStatus.push(
+                  record.path,
+                  onProgress: (value) {
+                    progress.value = GitBatchPushProgress(
+                      currentIndex: index,
+                      totalProjects: ready.length,
+                      projectName: record.name,
+                      progress: value,
+                    );
+                  },
                 );
-              },
-            );
-            if (!result.succeeded) {
-              failures.add('${record.name}：${result.message}');
-            } else {
-              pushed.add(record);
-            }
-          } catch (error, stackTrace) {
-            AppLogger.instance.error(
-              'Projects',
-              '批量推送失败：${record.name}',
-              error: error,
-              stackTrace: stackTrace,
-            );
-            failures.add('${record.name}：$error');
-          }
+                if (!result.succeeded) {
+                  failures.add('${record.name}：${result.message}');
+                } else {
+                  pushed.add(record);
+                }
+              } catch (error, stackTrace) {
+                AppLogger.instance.error(
+                  'Projects',
+                  '批量推送失败：${record.name}',
+                  error: error,
+                  stackTrace: stackTrace,
+                );
+                failures.add('${record.name}：$error');
+              }
 
-          final fresh = await _gitStatus.read(record.path, force: true);
-          if (!mounted) {
-            return;
-          }
-          setState(() => _gitStatuses[record.path] = fresh);
-          _taskCenter.updateProgress(
-            task,
-            completed: index + 1,
-            total: ready.length,
-            detail: '已完成 ${record.name}',
-          );
-        }
+              final fresh = await _gitStatus.read(record.path, force: true);
+              if (mounted) {
+                setState(() => _gitStatuses[record.path] = fresh);
+              }
+              ctx.reportProgress(
+                completed: index + 1,
+                total: ready.length,
+                detail: '已完成 ${record.name}',
+              );
+            }
+            final succeededCount = pushed.length;
+            final skippedCount = missingRemote.isEmpty
+                ? ''
+                : '，${missingRemote.length} 个未设置远程仓库已跳过';
+            if (failures.isEmpty && succeededCount == ready.length) {
+              return TaskOutcome.succeeded(
+                detail: '已推送 $succeededCount 个工程$skippedCount',
+              );
+            }
+            final reason = failures.isEmpty ? '推送中断' : failures.first;
+            return TaskOutcome.failed(
+              detail:
+                  '$succeededCount 个成功，${ready.length - succeededCount} 个失败$skippedCount。$reason',
+            );
+          },
+        ),
+      );
+      try {
+        await handle.done;
       } finally {
-        final succeededCount = pushed.length;
-        final skippedCount = missingRemote.isEmpty
-            ? ''
-            : '，${missingRemote.length} 个未设置远程仓库已跳过';
-        if (failures.isEmpty && succeededCount == ready.length) {
-          _taskCenter.completeSuccess(
-            task,
-            detail: '已推送 $succeededCount 个工程$skippedCount',
-          );
-        } else {
-          final reason = failures.isEmpty ? '推送中断' : failures.first;
-          _taskCenter.completeFailed(
-            task,
-            detail:
-                '$succeededCount 个成功，${ready.length - succeededCount} 个失败$skippedCount。$reason',
-          );
-        }
         if (mounted && dialogOpen) {
           Navigator.of(context, rootNavigator: true).pop();
         }

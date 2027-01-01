@@ -8,7 +8,7 @@ import '../models/task_record.dart';
 import '../services/backup/auto_backup_scheduler.dart';
 import '../modules/dashboard/application/reminder_service.dart';
 import 'automation/task_scheduler.dart';
-import '../modules/task/records/task_center_service.dart';
+import '../modules/task/runtime/task_manager.dart';
 
 /// 设备任务聚合层：把「将来会跑」「正在跑」「刚跑完」归一化成一份只读快照。
 ///
@@ -16,19 +16,19 @@ import '../modules/task/records/task_center_service.dart';
 /// 机器人通过这里回答设备状态问题，避免分别去猜每个模块的内部结构。
 class DeviceTaskRegistry {
   DeviceTaskRegistry({
-    TaskCenterService? taskCenter,
+    TaskManager? taskCenter,
     AutomationTaskScheduler? scheduler,
     this.reminders,
     AutoBackupScheduler? autoBackup,
     DateTime Function()? clock,
-  }) : _taskCenter = taskCenter ?? TaskCenterService.instance,
+  }) : _taskCenter = taskCenter ?? TaskManager.instance,
        _scheduler = scheduler ?? AutomationTaskScheduler.instance,
        _autoBackup = autoBackup ?? AutoBackupScheduler.instance,
        _clock = clock ?? DateTime.now;
 
   static final DeviceTaskRegistry instance = DeviceTaskRegistry();
 
-  final TaskCenterService _taskCenter;
+  final TaskManager _taskCenter;
   final AutomationTaskScheduler _scheduler;
   final DiaryReminderService? reminders;
   final AutoBackupScheduler _autoBackup;

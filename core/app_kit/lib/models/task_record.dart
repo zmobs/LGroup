@@ -66,6 +66,7 @@ class TaskRecordSource {
       'backup' => backup,
       'autoBackup' => autoBackup,
       'automation' => automation,
+      'plugin' => plugin,
       'chatDispatch' => chatDispatch,
       'chatExecution' => chatExecution,
       _ => TaskRecordSource(value, value),

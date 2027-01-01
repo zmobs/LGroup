@@ -180,7 +180,7 @@ void main() {
     expect(
       center.records.any(
         (record) =>
-            record.status == TaskStatus.failed &&
+            record.status == TaskStatus.timeout &&
             (record.detail).contains('执行超时'),
       ),
       isTrue,

@@ -1,4 +1,4 @@
-import '../../modules/task/records/task_center_service.dart';
+import '../../modules/task/runtime/task_manager.dart';
 import 'audio_sequence_service.dart';
 import 'audio_synth.dart';
 
@@ -18,7 +18,7 @@ final class AudioSequencePlayHandler
   });
 
   final SynthAudioPort? audioPort;
-  final TaskCenterService? taskCenter;
+  final TaskManager? taskCenter;
   final AudioSequenceService? service;
   final Duration? tick;
 

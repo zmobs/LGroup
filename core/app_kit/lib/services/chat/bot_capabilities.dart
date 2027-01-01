@@ -40,7 +40,7 @@ import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 
 import '../satellite/satellite_data_write_service.dart';
 import '../vault/vault_credential_scope.dart';
-import '../../modules/task/records/task_center_service.dart';
+import '../../modules/task/runtime/task_manager.dart';
 import 'bot_capability_catalog.dart';
 import 'bot_capability_settings.dart';
 import 'bot_script_runtime.dart';
@@ -113,7 +113,7 @@ class BotCapabilities {
     BotWriteConfirmer? writeConfirmer,
     DiaryRepository? diaryRepository,
     this.reminderService,
-    TaskCenterService? taskCenter,
+    TaskManager? taskCenter,
     DeviceTaskRegistry? taskRegistry,
     BotCapabilitySettings? capabilitySettings,
     this._appInvocation,
@@ -144,7 +144,7 @@ class BotCapabilities {
        _diaryRepository =
            diaryRepository ??
            DiaryRepository(Directory(p.join(dataDirectory.path, 'diary'))),
-       _taskCenter = taskCenter ?? TaskCenterService.instance,
+       _taskCenter = taskCenter ?? TaskManager.instance,
        _taskRegistry = taskRegistry ?? DeviceTaskRegistry.instance,
        _capabilitySettings =
            capabilitySettings ?? BotCapabilitySettings.instance,
@@ -558,7 +558,7 @@ class BotCapabilities {
   final ProjectRepository _projectRepository;
   final DiaryRepository _diaryRepository;
   final DiaryReminderService? reminderService;
-  final TaskCenterService _taskCenter;
+  final TaskManager _taskCenter;
   final DeviceTaskRegistry _taskRegistry;
   final BotCapabilitySettings _capabilitySettings;
   final AppInvocationService? _appInvocation;

@@ -11,8 +11,13 @@ import '../../core/app_logger.dart';
 import '../../core/atomic_file.dart';
 import '../../core/formatters.dart';
 import '../../data/backup_store.dart';
+
+import 'package:lgroup_task_core/lgroup_task_core.dart';
+
 import '../../models/task_record.dart';
-import '../../modules/task/records/task_center_service.dart';
+import '../../modules/task/runtime/task_context.dart';
+import '../../modules/task/runtime/task_manager.dart';
+import '../../modules/task/runtime/task_submission.dart';
 import '../vault/vault_folder_coordinator.dart';
 import 'backup_cipher.dart';
 import 'backup_config_store.dart';
@@ -58,7 +63,7 @@ class BackupService extends ChangeNotifier {
     BackupStore? store,
     BackupProvider Function(BackupConfig config)? providerFactory,
     BackupProviderRegistry? providerRegistry,
-    TaskCenterService? taskCenter,
+    TaskManager? taskCenter,
     Future<void> Function()? beforeSync,
   }) {
     final client = httpClient ?? http.Client();
@@ -75,7 +80,7 @@ class BackupService extends ChangeNotifier {
         ownsClient: httpClient == null,
         registry: providerRegistry,
       ),
-      taskCenter ?? TaskCenterService.instance,
+      taskCenter ?? TaskManager.instance,
       beforeSync,
     );
   }
@@ -103,7 +108,7 @@ class BackupService extends ChangeNotifier {
   final BackupProviderConfig? _builtInConfig;
   final BackupConfigStore _store;
   final BackupTransport _transport;
-  final TaskCenterService _taskCenter;
+  final TaskManager _taskCenter;
 
   /// 扫描前的刷盘钩子（托管文件夹把工作目录里未提交的改动落成密文）。
   final Future<void> Function()? _beforeSync;
@@ -124,7 +129,7 @@ class BackupService extends ChangeNotifier {
   List<BackupTrashEntry> _trashEntries = const [];
 
   Future<bool>? _activeSync;
-  TaskRecord? _activeSyncTask;
+  TaskExecutionContext? _activeSyncContext;
   List<BackupDestinationRef> _activeSyncRefs = const [];
   Future<void>? _pendingRefresh;
   Timer? _dirtyTimer;
@@ -1075,7 +1080,33 @@ class BackupService extends ChangeNotifier {
     // 先让托管文件夹把未提交的明文改动落成密文，再取锁扫描：备份读的是密文，
     // 少了这一步，刚写入的文件会漏出一版。
     await _flushBeforeSync();
-    return VaultFolderCoordinator.instance.run(() => _runSyncLocked(refs));
+    final handle = await _taskCenter.submit(
+      TaskSubmission(
+        spec: TaskSpec(
+          label: '备份同步',
+          sourceId: TaskRecordSource.backup.id,
+          sourceLabel: TaskRecordSource.backup.label,
+          definitionId: 'backup.sync',
+          detail: '扫描本地数据',
+          priority: TaskPriority.low,
+          lane: 'io',
+          timeout: const Duration(minutes: 30),
+          cancelable: false,
+          queuePolicy: TaskQueuePolicy.queue,
+        ),
+        work: (context) async {
+          final ok = await VaultFolderCoordinator.instance.run(
+            () => _runSyncWork(refs, context),
+          );
+          final detail = _message ?? _error ?? '备份同步中断';
+          return ok
+              ? TaskOutcome.succeeded(detail: detail)
+              : TaskOutcome.failed(detail: detail);
+        },
+      ),
+    );
+    final outcome = await handle.done;
+    return outcome.isSucceeded;
   }
 
   /// 刷盘失败不阻断备份：最差情况是备份到上一次已提交的状态。
@@ -1096,16 +1127,13 @@ class BackupService extends ChangeNotifier {
     }
   }
 
-  Future<bool> _runSyncLocked(List<BackupDestinationRef> refs) async {
+  Future<bool> _runSyncWork(
+    List<BackupDestinationRef> refs,
+    TaskExecutionContext context,
+  ) async {
     _syncing = true;
-    // 首刷/首同步可能和任务中心加载并发，先等它读完再写入，避免记录被清掉。
-    await _taskCenter.load();
     _activeSyncRefs = refs;
-    _activeSyncTask = _taskCenter.begin(
-      source: TaskRecordSource.backup,
-      label: '备份同步',
-      detail: '扫描本地数据',
-    );
+    _activeSyncContext = context;
     _pendingGeneration++;
     _activeDestinationId = null;
     _message = null;
@@ -1179,23 +1207,16 @@ class BackupService extends ChangeNotifier {
             ? '所有数据都已是最新状态'
             : '已备份 $uploaded 个文件到 ${refs.length} 个位置';
         _error = null;
-        _finishSyncTask(
-          allSuccess ? TaskStatus.succeeded : TaskStatus.failed,
-          detail: _message,
-        );
       } else {
         _message = '部分备份位置没有完成，请查看各自的错误信息';
-        _finishSyncTask(TaskStatus.failed, detail: _message);
       }
       return allSuccess;
     } catch (error) {
       _error = _describe(error);
       _message = null;
-      _finishSyncTask(TaskStatus.failed, detail: _error);
       return false;
     } finally {
-      // 兜底：任何未预期的提前退出都不能留下永远转圈的任务记录。
-      _finishSyncTask(TaskStatus.failed, detail: '备份同步中断');
+      _activeSyncContext = null;
       _activeSyncRefs = const [];
       _syncing = false;
       _pendingGeneration++;
@@ -1209,8 +1230,8 @@ class BackupService extends ChangeNotifier {
 
   /// 把各备份位置当前的完成数/总数汇总成任务进度。
   void _reportSyncProgress() {
-    final task = _activeSyncTask;
-    if (task == null) {
+    final context = _activeSyncContext;
+    if (context == null) {
       return;
     }
     var completed = 0;
@@ -1235,33 +1256,7 @@ class BackupService extends ChangeNotifier {
     if (detail.length > 200) {
       detail = '${detail.substring(0, 199)}…';
     }
-    _taskCenter.updateProgress(
-      task,
-      completed: completed,
-      total: total,
-      detail: detail,
-    );
-  }
-
-  void _finishSyncTask(TaskStatus status, {String? detail}) {
-    final task = _activeSyncTask;
-    if (task == null) {
-      return;
-    }
-    _activeSyncTask = null;
-    switch (status) {
-      case TaskStatus.succeeded:
-        _taskCenter.completeSuccess(task, detail: detail);
-      case TaskStatus.failed:
-        _taskCenter.completeFailed(task, detail: detail);
-      case TaskStatus.pending:
-      case TaskStatus.starting:
-      case TaskStatus.running:
-      case TaskStatus.stopping:
-      case TaskStatus.cancelled:
-      case TaskStatus.skipped:
-        break;
-    }
+    context.reportProgress(completed: completed, total: total, detail: detail);
   }
 
   Future<void> _syncDestination(
