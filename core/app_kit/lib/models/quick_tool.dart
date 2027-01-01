@@ -8,6 +8,9 @@ enum QuickToolKind {
 
   /// 开关应用级左右双屏：左栏继续切换分区，右栏固定一个分区。
   dualScreen,
+
+  /// 截屏选区并把截图保存进资料库（或复制到剪贴板）。
+  screenshot,
 }
 
 /// 顶部快捷入口入口的定义。
@@ -171,6 +174,7 @@ class QuickTool {
         'plugin' => QuickToolKind.plugin,
         'section' => QuickToolKind.section,
         'dualScreen' => QuickToolKind.dualScreen,
+        'screenshot' => QuickToolKind.screenshot,
         _ => QuickToolKind.script,
       },
       scriptPath: rawPath is String ? rawPath : '',

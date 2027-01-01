@@ -123,6 +123,8 @@ void main() {
     // 文件浏览已从侧栏移到顶部快捷入口：快捷栏有固定入口，侧栏不再有该项。
     // 独立的「打开文件」快捷入口已合并掉，文件打开统一走文件浏览。
     expect(find.byTooltip('文件浏览'), findsOneWidget);
+    // 截图快捷入口默认显示在顶部快捷栏。
+    expect(find.byTooltip('截图'), findsOneWidget);
     expect(find.byTooltip('打开文件'), findsNothing);
     expect(_navFontWeight(tester, '文件浏览'), isNull);
 

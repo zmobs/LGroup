@@ -10,6 +10,7 @@ const String keyboardMusicQuickToolId = 'builtin_keyboard_music';
 const String bookmarksQuickToolId = 'builtin_web_bookmarks';
 const String dualScreenQuickToolId = 'builtin_dual_screen';
 const String filesQuickToolId = 'builtin_files_browser';
+const String screenshotQuickToolId = 'builtin_screenshot';
 
 /// JS 控制台为官方插件包；入口随账号插件清单与本机安装态显隐/置灰。
 const String jsConsoleQuickToolPluginId = 'com.dobuilder.js_console';
@@ -70,6 +71,15 @@ const QuickTool filesQuickTool = QuickTool(
   pinned: true,
 );
 
+/// 截图：点击后截整屏并打开选区浮层，保存进资料库或复制到剪贴板。
+const QuickTool screenshotQuickTool = QuickTool(
+  id: screenshotQuickToolId,
+  iconKey: 'screenshot',
+  label: '截图',
+  kind: QuickToolKind.screenshot,
+  builtIn: true,
+);
+
 const QuickTool qrCodeQuickTool = QuickTool(
   id: qrCodeQuickToolId,
   iconKey: 'qr',
@@ -111,6 +121,7 @@ final List<QuickToolProvider> kBuiltInQuickToolProviders = <QuickToolProvider>[
   const QuickToolProvider(tool: jsConsoleQuickTool),
   const QuickToolProvider(tool: dualScreenQuickTool),
   const QuickToolProvider(tool: filesQuickTool),
+  const QuickToolProvider(tool: screenshotQuickTool),
   const QuickToolProvider(tool: opencodeCleanerQuickTool),
   const QuickToolProvider(tool: qrCodeQuickTool),
   const QuickToolProvider(tool: musicPlayerQuickTool),

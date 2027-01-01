@@ -4,7 +4,11 @@ import 'dart:io';
 import 'package:lgroup_app_kit/core/theme.dart';
 import 'package:lgroup_app_kit/models/chat_models.dart';
 import 'package:lgroup_satellite_core/lgroup_satellite_core.dart';
+import 'package:lgroup/screens/hub_install_code_client.dart';
 import 'package:lgroup/screens/terminal_platforms_page.dart';
+import 'package:lgroup_app_kit/services/chat/account_controller.dart';
+import 'package:lgroup_app_kit/services/chat/account_service.dart';
+import 'package:lgroup_app_kit/services/chat/terminal_provision_service.dart';
 import 'package:lgroup_app_kit/services/chat/chat_credentials_store.dart';
 import 'package:lgroup_app_kit/services/chat/chat_service.dart';
 import 'package:lgroup_app_kit/services/chat/enroll_service.dart';
@@ -54,6 +58,8 @@ void main() {
     String userId = '',
     VoidCallback? onOpenAccount,
     ArtifactIndexService? artifactsService,
+    AccountController? account,
+    HubInstallCodeClient? installCodeClient,
   }) {
     return MaterialApp(
       theme: buildAppTheme(Brightness.light),
@@ -65,6 +71,8 @@ void main() {
           service: service,
           enrollService: enrollService,
           chatService: chatService,
+          account: account,
+          installCodeClient: installCodeClient,
           onOpenComplexTask: onOpenComplexTask,
           onOpenAccount: onOpenAccount,
           artifactsService: artifactsService,
@@ -1557,6 +1565,98 @@ void main() {
     expect(find.text('新分身'), findsOneWidget);
     expect(find.textContaining('需要先用左下角账号按钮登录'), findsOneWidget);
   });
+
+  testWidgets('Hub 模式添加 macOS/Linux 分身时生成 /j/<code> 短链命令', (tester) async {
+    useLargeSurface(tester);
+    final hub = _FakeHubChatController(
+      dataDirectory,
+      connectedValue: true,
+      peersValue: const <Map<String, dynamic>>[],
+    );
+    addTearDown(hub.dispose);
+    final account = _SignedInAccountController(dataDirectory);
+    addTearDown(account.dispose);
+    http.Request? capturedLink;
+    final linkClient = HubInstallCodeClient(
+      client: MockClient((request) async {
+        capturedLink = request;
+        return http.Response(
+          jsonEncode(<String, dynamic>{
+            'code': 'ab12cd',
+            'url': 'https://chat.test.dev/j/ab12cd',
+            'platform': 'macos',
+            'expiresAt': DateTime.now()
+                .add(const Duration(minutes: 30))
+                .millisecondsSinceEpoch,
+          }),
+          200,
+          headers: <String, String>{'content-type': 'application/json'},
+        );
+      }),
+    );
+    String? clipboardText;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          clipboardText = (call.arguments as Map)['text'] as String?;
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    await tester.pumpWidget(
+      buildPage(
+        slotsService(<Map<String, dynamic>>[]),
+        chatService: hub,
+        account: account,
+        installCodeClient: linkClient,
+      ),
+    );
+    await pumpPage(tester);
+    await tester.tap(find.byKey(const ValueKey<String>('hub-add-satellite')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('hub-satellite-label')),
+      '短链分身',
+    );
+    await tester.tap(
+      find.byKey(const ValueKey<String>('hub-satellite-submit')),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+
+    expect(hub.createCalls, hasLength(1));
+    expect(
+      capturedLink,
+      isNotNull,
+      reason: '应调用 /api/artifacts/hub-install-link',
+    );
+    final request = capturedLink!;
+    expect(request.method, 'POST');
+    expect(request.url.path, '/api/artifacts/hub-install-link');
+    expect(request.headers['x-terminal-id'], 'term_primary');
+    expect(request.headers['x-terminal-token'], 'primary-token');
+    final body = jsonDecode(request.body) as Map<String, dynamic>;
+    expect(body['platform'], 'macos');
+    expect(body['hubId'], 'hub_test');
+    expect(body['hubKey'], base64Encode(List<int>.filled(32, 7)));
+    expect(body['hubKeyId'], 'key_test');
+    expect(body['hubJoinCode'], 'join_code_rotated');
+
+    final command = tester.widget<SelectableText>(
+      find.byKey(const ValueKey<String>('hub-satellite-command-sat_new')),
+    );
+    expect(command.data, "curl -fsSL 'https://chat.test.dev/j/ab12cd' | sh");
+    expect(clipboardText, command.data);
+  });
 }
 
 /// 只提供「房间里各设备在线快照」的聊天连接替身。
@@ -1724,5 +1824,61 @@ class _FakeHubChatController extends HubChatController {
   }
 
   @override
+  Future<Map<String, dynamic>?> rotateHubSatelliteJoinCode(String id) async {
+    return <String, dynamic>{
+      'id': id,
+      'joinCode': 'join_code_rotated',
+      'joinExpiresAt': DateTime.now()
+          .add(const Duration(minutes: 30))
+          .millisecondsSinceEpoch,
+    };
+  }
+
+  @override
   Future<void> refreshHubDevices() async {}
+}
+
+/// 已登录且终端凭据就绪的账号替身：名额 / 产物接口都返回空列表，不联网。
+class _SignedInAccountController extends AccountController {
+  _SignedInAccountController(Directory dir)
+    : super(
+        dataDirectory: dir,
+        pairingService: PairingService(
+          client: MockClient(
+            (_) async => http.Response(
+              jsonEncode(<String, dynamic>{
+                'room': 'lobby',
+                'slots': <Map<String, dynamic>>[],
+              }),
+              200,
+              headers: <String, String>{'content-type': 'application/json'},
+            ),
+          ),
+        ),
+        artifactService: ArtifactIndexService(
+          client: MockClient(
+            (_) async => http.Response(
+              jsonEncode(<String, dynamic>{
+                'artifacts': <Map<String, dynamic>>[],
+              }),
+              200,
+              headers: <String, String>{'content-type': 'application/json'},
+            ),
+          ),
+        ),
+      );
+
+  @override
+  bool get signedIn => true;
+
+  @override
+  String get serverUrl => 'https://chat.test.dev';
+
+  @override
+  ChatCredentials? get terminal => const ChatCredentials(
+    serverUrl: 'https://chat.test.dev',
+    terminalId: 'term_primary',
+    token: 'primary-token',
+    userId: 'usr_owner',
+  );
 }

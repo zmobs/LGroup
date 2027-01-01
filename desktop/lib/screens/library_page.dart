@@ -22,6 +22,7 @@ import 'package:lgroup_app_kit/services/library/library_reference_index.dart';
 import 'package:lgroup_app_kit/services/library/library_thumbnail_service.dart';
 import 'package:lgroup_app_kit/services/file_open_registry.dart';
 import 'package:lgroup_app_kit/services/library_service.dart';
+import 'package:lgroup_app_kit/services/library_screenshot_flow.dart';
 import 'package:lgroup_app_kit/services/project_file_service.dart';
 import 'package:lgroup_app_kit/services/screen_capture_service.dart';
 import 'package:lgroup_app_kit/services/shell_service.dart';
@@ -41,7 +42,6 @@ import 'package:lgroup_app_kit/widgets/library_type_overview.dart';
 import 'package:lgroup_app_kit/widgets/library_type_rules_dialog.dart';
 import 'package:lgroup_app_kit/widgets/page_header.dart';
 import 'package:lgroup_app_kit/widgets/pane_viewport.dart';
-import 'package:lgroup_app_kit/widgets/screenshot_overlay.dart';
 
 /// 资料库页的三个视图。
 enum _LibraryView { overview, bucket, calendar }
@@ -530,114 +530,26 @@ class _LibraryPageState extends State<LibraryPage> implements FileOpenHost {
   // ---------------------------------------------------------------------------
 
   /// 截整屏 → 全屏浮层框选 → 存进资料库当前文件夹或复制到剪贴板。
-  ///
-  /// 截完的临时文件只用来走现有的导入链路（复制进对象库、按后缀归桶、
-  /// 内容去重），导入后立刻删掉，资料库里留下的是副本。
   Future<void> _takeScreenshot() async {
     if (_capturing || _importing) {
       return;
     }
     setState(() => _capturing = true);
-    Directory? tempDirectory;
-    ScreenshotOverlaySession? session;
-    final totalWatch = Stopwatch()..start();
     try {
-      session = await widget.screenCapture.beginOverlayCapture();
-      final image = session.image;
-      if (!mounted) {
-        return;
-      }
-      final overlay = showScreenshotOverlay(context, image: image);
-      // 先把选区浮层画出来，再显示已经铺满屏幕的窗口，避免闪一下资料库页面。
-      await WidgetsBinding.instance.endOfFrame.timeout(
-        const Duration(milliseconds: 120),
-        onTimeout: () {},
-      );
-      await session.reveal();
-      AppLogger.instance.debug(
-        'Library',
-        '点击到浮层可用耗时 ${totalWatch.elapsedMilliseconds} ms',
-      );
-      final result = await overlay;
-      // 浮层一关就把窗口恢复成正常大小，后面的编码、入库都在正常界面上进行。
-      await session.close();
-      if (result == null) {
-        return;
-      }
-      final encodeWatch = Stopwatch()..start();
-      final png = await encodeScreenshotPng(image, crop: result.crop);
-      AppLogger.instance.debug(
-        'Library',
-        '截图编码 PNG 耗时 ${encodeWatch.elapsedMilliseconds} ms',
+      final outcome = await captureScreenshotToLibrary(
+        context: context,
+        screenCapture: widget.screenCapture,
+        library: _service,
+        folderId: _folderId,
       );
       if (!mounted) {
         return;
       }
-      if (result.action == ScreenshotOverlayAction.copy) {
-        final copyWatch = Stopwatch()..start();
-        await widget.screenCapture.copyPngToClipboard(png);
-        AppLogger.instance.debug(
-          'Library',
-          '截图写剪贴板耗时 ${copyWatch.elapsedMilliseconds} ms',
-        );
-        if (mounted) {
-          context.showAppMessage('已复制截图到剪贴板');
-        }
-        return;
-      }
-      tempDirectory = await Directory.systemTemp.createTemp('dobuilder-shot-');
-      final file = File(
-        p.join(tempDirectory.path, screenshotFileName(DateTime.now())),
-      );
-      await file.writeAsBytes(png, flush: true);
-      final importWatch = Stopwatch()..start();
-      final imported = await _service.importPaths([
-        file.path,
-      ], folderId: _folderId);
-      AppLogger.instance.debug(
-        'Library',
-        '截图入库耗时 ${importWatch.elapsedMilliseconds} ms',
-      );
-      if (!mounted) {
-        return;
-      }
-      _applyScreenshotResult(imported);
-    } on ScreenCaptureException catch (error, stackTrace) {
-      AppLogger.instance.warn(
-        'ScreenCapture',
-        '截图失败',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      if (mounted) {
-        context.showAppError(error.message);
-      }
-    } catch (error, stackTrace) {
-      AppLogger.instance.error(
-        'Library',
-        '截图保存失败',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      if (mounted) {
-        context.showAppError('截图保存失败：$error');
+      final imported = outcome.importResult;
+      if (outcome.status == ScreenshotFlowStatus.saved && imported != null) {
+        _applyScreenshotResult(imported);
       }
     } finally {
-      await session?.close();
-      if (session != null) {
-        // 等浮层那一帧彻底卸载后再释放图片，避免绘制到已释放的图。
-        await WidgetsBinding.instance.endOfFrame;
-        session.image.dispose();
-      }
-      if (tempDirectory != null) {
-        try {
-          if (await tempDirectory.exists()) {
-            await tempDirectory.delete(recursive: true);
-          }
-        } catch (error) {
-          AppLogger.instance.warn('ScreenCapture', '清理截图临时目录失败', error: error);
-        }
-      }
       if (mounted) {
         setState(() => _capturing = false);
       }
@@ -645,30 +557,17 @@ class _LibraryPageState extends State<LibraryPage> implements FileOpenHost {
   }
 
   void _applyScreenshotResult(LibraryImportResult result) {
-    if (result.added > 0) {
-      widget.onChanged?.call();
-      final item = result.items.first;
-      setState(() {
-        _searchController.clear();
-        _query = '';
-        // 保持当前视图；类型子页下若截图属于别的类型则切过去，
-        // 否则刚存的东西不在视野里。
-        if (_view == _LibraryView.bucket && _bucket != item.bucket) {
-          _bucket = item.bucket;
-        }
-      });
-      context.showAppMessage('已保存到资料库：${_bucketSummary(result.items)}');
-      return;
-    }
-    if (result.duplicates > 0) {
-      context.showAppMessage('这张截图已经在资料库里，没有重复保存');
-      return;
-    }
-    if (result.failed > 0) {
-      context.showAppError('截图保存失败，详见运行日志');
-      return;
-    }
-    context.showAppMessage(result.summaryText);
+    widget.onChanged?.call();
+    final item = result.items.first;
+    setState(() {
+      _searchController.clear();
+      _query = '';
+      // 保持当前视图；类型子页下若截图属于别的类型则切过去，
+      // 否则刚存的东西不在视野里。
+      if (_view == _LibraryView.bucket && _bucket != item.bucket) {
+        _bucket = item.bucket;
+      }
+    });
   }
 
   // ---------------------------------------------------------------------------

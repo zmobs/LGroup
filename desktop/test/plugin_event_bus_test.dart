@@ -92,13 +92,26 @@ void main() {
       final subscription = bus.subscribe(
         pluginId: 'com.demo',
         sourceId: 'demo.source',
-        channel: 'a',
+        channel: 'com.demo',
       );
       subscription!.events.listen(received.add);
-      bus.publish('demo.source', name: 'x', channel: 'b');
-      bus.publish('demo.source', name: 'y', channel: 'a');
+      bus.publish('demo.source', name: 'x', channel: 'com.other');
+      bus.publish('demo.source', name: 'y', channel: 'com.demo');
       await Future<void>.delayed(Duration.zero);
       expect(received.map((event) => event.name), <String>['y']);
+    });
+
+    test('不能订阅其他插件的频道', () {
+      final bus = PluginEventBus();
+      bus.declare(PluginEventBus.browserSessionSourceId);
+      expect(
+        bus.subscribe(
+          pluginId: 'com.demo',
+          sourceId: PluginEventBus.browserSessionSourceId,
+          channel: 'com.other',
+        ),
+        isNull,
+      );
     });
 
     test('事件源未知时订阅失败', () {

@@ -26,6 +26,8 @@ import 'package:lgroup_app_kit/models/diary_reminder.dart';
 import 'package:lgroup_app_kit/models/pane_item.dart';
 import 'package:lgroup_app_kit/models/quick_tool.dart';
 import 'package:lgroup_app_kit/services/library_service.dart';
+import 'package:lgroup_app_kit/services/library_screenshot_flow.dart';
+import 'package:lgroup_app_kit/services/screen_capture_service.dart';
 import 'package:lgroup_app_kit/services/apps/app_manager_service.dart';
 import 'package:lgroup_app_kit/services/backup/backup_service.dart';
 import 'package:lgroup_app_kit/core/metrics/metric_registry.dart';
@@ -127,6 +129,7 @@ class _HomeShellState extends State<HomeShell> {
 
   int _selectedIndex = 0;
   bool _dragging = false;
+  bool _capturingScreenshot = false;
 
   /// 双屏左右落屏与右栏单槽的统一状态（默认双屏开启、右栏落到日记日历）。
   final PanePlacementController _pane = PanePlacementController();
@@ -2000,6 +2003,32 @@ class _HomeShellState extends State<HomeShell> {
         await _openSectionQuickTool(tool);
       case QuickToolKind.dualScreen:
         _toggleDualScreen();
+      case QuickToolKind.screenshot:
+        await _takeScreenshotQuickTool();
+    }
+  }
+
+  /// 快捷入口「截图」：截整屏 → 选区浮层 → 存进资料库根目录或复制到剪贴板。
+  Future<void> _takeScreenshotQuickTool() async {
+    if (_capturingScreenshot) {
+      _showMessage('正在截图，请先完成当前选区');
+      return;
+    }
+    _capturingScreenshot = true;
+    try {
+      final outcome = await captureScreenshotToLibrary(
+        context: context,
+        screenCapture: const ScreenCaptureService(),
+        library: LibraryService.sharedFor(_deps.dataDirectory),
+      );
+      if (!mounted) {
+        return;
+      }
+      if (outcome.savedToLibrary) {
+        _markBackupDirty();
+      }
+    } finally {
+      _capturingScreenshot = false;
     }
   }
 

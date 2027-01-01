@@ -1719,46 +1719,82 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
           return;
         }
       }
-      final installCode = await _installCodeClient.createInstallCode(
-        serverUrl: serverUrl,
-        terminalId: terminal.terminalId,
-        token: terminal.token,
-      );
-      if (!mounted) {
-        return;
-      }
       final options = resolution.options!;
       final platform = '${satellite['platform'] ?? ''}'.trim();
       final arch = '${satellite['arch'] ?? ''}'.trim();
-      final command = buildHubSatelliteInstallCommand(
-        serverUrl: serverUrl,
-        installCode: installCode.code,
-        platform: platform,
-        arch: arch,
-        hubId: options.hubId,
-        hubKey: options.hubKey,
-        hubKeyId: options.hubKeyId,
-        hubJoinCode: resolvedJoinCode,
-        relayUrl: options.relayUrl,
-        relayToken: options.relayToken,
-        backupEnabled: options.backupEnabled,
-        backupUrl: options.backupUrl,
-        backupToken: options.backupToken,
-        backupInterval: options.backupInterval,
-        blobStageUrl: options.blobStageUrl,
-        blobStageToken: options.blobStageToken,
-        blobStageThreshold: options.blobStageThreshold,
-      );
+      final String command;
+      late final DateTime expiresAt;
+      if (platform == 'macos' || platform == 'linux') {
+        // macOS / Linux：服务端保存安装码与 Hub 参数，只下发 6 位短链。
+        final link = await _installCodeClient.createHubInstallLink(
+          serverUrl: serverUrl,
+          terminalId: terminal.terminalId,
+          token: terminal.token,
+          platform: platform,
+          arch: arch,
+          hubId: options.hubId,
+          hubKey: options.hubKey,
+          hubKeyId: options.hubKeyId,
+          hubJoinCode: resolvedJoinCode,
+          relayUrl: options.relayUrl,
+          relayToken: options.relayToken,
+          backupEnabled: options.backupEnabled,
+          backupUrl: options.backupUrl,
+          backupToken: options.backupToken,
+          backupInterval: options.backupInterval,
+          blobStageUrl: options.blobStageUrl,
+          blobStageToken: options.blobStageToken,
+          blobStageThreshold: options.blobStageThreshold,
+        );
+        if (!mounted) {
+          return;
+        }
+        command = buildJoinCommand(serverUrl: serverUrl, code: link.code);
+        final joinExpiry = resolvedJoinExpiresAt == null
+            ? link.expiresAt
+            : DateTime.fromMillisecondsSinceEpoch(resolvedJoinExpiresAt);
+        expiresAt = joinExpiry.isBefore(link.expiresAt)
+            ? joinExpiry
+            : link.expiresAt;
+      } else {
+        final installCode = await _installCodeClient.createInstallCode(
+          serverUrl: serverUrl,
+          terminalId: terminal.terminalId,
+          token: terminal.token,
+        );
+        if (!mounted) {
+          return;
+        }
+        command = buildHubSatelliteInstallCommand(
+          serverUrl: serverUrl,
+          installCode: installCode.code,
+          platform: platform,
+          arch: arch,
+          hubId: options.hubId,
+          hubKey: options.hubKey,
+          hubKeyId: options.hubKeyId,
+          hubJoinCode: resolvedJoinCode,
+          relayUrl: options.relayUrl,
+          relayToken: options.relayToken,
+          backupEnabled: options.backupEnabled,
+          backupUrl: options.backupUrl,
+          backupToken: options.backupToken,
+          backupInterval: options.backupInterval,
+          blobStageUrl: options.blobStageUrl,
+          blobStageToken: options.blobStageToken,
+          blobStageThreshold: options.blobStageThreshold,
+        );
+        final joinExpiry = resolvedJoinExpiresAt == null
+            ? installCode.expiresAt
+            : DateTime.fromMillisecondsSinceEpoch(resolvedJoinExpiresAt);
+        expiresAt = joinExpiry.isBefore(installCode.expiresAt)
+            ? joinExpiry
+            : installCode.expiresAt;
+      }
       if (command.isEmpty) {
         context.showAppError('该平台暂不支持一键安装命令，请手动配对。');
         return;
       }
-      final joinExpiry = resolvedJoinExpiresAt == null
-          ? installCode.expiresAt
-          : DateTime.fromMillisecondsSinceEpoch(resolvedJoinExpiresAt);
-      final expiresAt = joinExpiry.isBefore(installCode.expiresAt)
-          ? joinExpiry
-          : installCode.expiresAt;
       setState(() {
         _hubSatelliteCommands[id] = _HubSatelliteInstallEntry(
           joinCode: resolvedJoinCode,
@@ -1773,10 +1809,20 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
       context.showAppMessage('安装命令已生成并复制，在目标设备终端执行即可。');
       await satellites.refreshHubSatellites(includeRevoked: true);
     } on HubInstallCodeException catch (error) {
+      AppLogger.instance.warn(
+        'TerminalPlatform',
+        '生成 Hub 分身安装命令失败：${error.message}',
+      );
       if (mounted) {
-        context.showAppError('申请安装码失败：${error.message}');
+        context.showAppError('生成安装命令失败：${error.message}');
       }
-    } catch (error) {
+    } catch (error, stackTrace) {
+      AppLogger.instance.error(
+        'TerminalPlatform',
+        '生成 Hub 分身安装命令异常',
+        error: error,
+        stackTrace: stackTrace,
+      );
       if (mounted) {
         context.showAppError('生成安装命令失败：$error');
       }
@@ -3608,7 +3654,7 @@ class _HubServiceStatusCard extends StatelessWidget {
   }
 }
 
-/// Hub 模式下为某个分身暂存的安装命令（join code + 命令 + 过期时间）。
+/// Hub 模式下为某个分身暂存的安装命令（join code + 命令/短链 + 过期时间）。
 class _HubSatelliteInstallEntry {
   const _HubSatelliteInstallEntry({
     required this.joinCode,
@@ -4217,7 +4263,7 @@ class _HubSatelliteTileState extends State<_HubSatelliteTile> {
                       const AppGap.xxs(),
                       Text(
                         expired
-                            ? '安装命令内的配对码已过期，请换一条。'
+                            ? '安装命令已过期，请换一条。'
                             : '配对码 ${entry.joinCode} · '
                                   '${twoDigits(remaining.inMinutes)}:'
                                   '${twoDigits(remaining.inSeconds % 60)} 后失效',

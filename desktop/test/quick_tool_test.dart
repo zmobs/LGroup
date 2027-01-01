@@ -56,6 +56,23 @@ void main() {
     expect(restored.iconKey, 'split');
   });
 
+  test('round-trips the builtin screenshot quick tool', () {
+    const tool = QuickTool(
+      id: 'builtin_screenshot',
+      iconKey: 'screenshot',
+      label: '截图',
+      kind: QuickToolKind.screenshot,
+      builtIn: true,
+    );
+
+    final json = tool.toJson();
+    expect(json['kind'], 'screenshot');
+    final restored = QuickTool.fromJson(json);
+    expect(restored.kind, QuickToolKind.screenshot);
+    expect(restored.label, '截图');
+    expect(restored.iconKey, 'screenshot');
+  });
+
   test('splits and formats quoted arguments', () {
     expect(splitArguments('--out=dist --name "my package"'), [
       '--out=dist',

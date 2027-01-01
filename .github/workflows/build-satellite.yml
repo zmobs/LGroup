@@ -180,28 +180,32 @@ jobs:
 
       # 产物服务器要求解压后是 dobuilder-agent/ 目录，里面同时有可执行文件与
       # 对应平台的 install.sh（与服务端 /api/artifacts/install.sh 的约定一致）。
+      # 二进制由 `dart build cli` 产出，保持 bin/ + lib/ 相对布局：可执行文件
+      # 按 ../lib 加载 sqlite3 等原生库。
       - name: Package for artifact server (unix)
         if: matrix.platform != 'windows-x64'
         run: |
           set -euo pipefail
           stage="$RUNNER_TEMP/dobuilder-agent"
           rm -rf "$stage"
-          mkdir -p "$stage"
+          mkdir -p "$stage/bin" "$stage/lib"
           case "${{ matrix.platform }}" in
             linux-*)
-              cp dist/linux/dobuilder-agent dist/linux/dobuilder-runtime \
-                dist/linux/libdobuilder_qjs.so "$stage/"
+              cp dist/linux/bin/dobuilder-agent dist/linux/bin/dobuilder-runtime "$stage/bin/"
+              cp -R dist/linux/lib/. "$stage/lib/"
+              cp dist/linux/libdobuilder_qjs.so "$stage/"
               cp agent/deploy/install.sh "$stage/install.sh"
               cp agent/deploy/dobuilder-agent.service "$stage/"
               cp -R agent/deploy/power "$stage/power"
-              chmod +x "$stage/dobuilder-agent" "$stage/install.sh"
+              chmod +x "$stage/bin/dobuilder-agent" "$stage/bin/dobuilder-runtime" "$stage/install.sh"
               tar -C "$RUNNER_TEMP" -czf \
                 "$RUNNER_TEMP/LGroup-Agent-linux-$GITHUB_SHA.tar.gz" dobuilder-agent
               ;;
             macos-*)
-              cp dist/macos/dobuilder-agent dist/macos/dobuilder-keychain "$stage/"
+              cp dist/macos/bin/dobuilder-agent dist/macos/bin/dobuilder-keychain "$stage/bin/"
+              cp -R dist/macos/lib/. "$stage/lib/"
               cp agent/deploy/macos/install.sh "$stage/install.sh"
-              chmod +x "$stage/dobuilder-agent" "$stage/install.sh"
+              chmod +x "$stage/bin/dobuilder-agent" "$stage/bin/dobuilder-keychain" "$stage/install.sh"
               cp -R dist/macos/power "$stage/power"
               ( cd "$RUNNER_TEMP" &&
                 ditto -c -k --sequesterRsrc --keepParent dobuilder-agent \
@@ -216,17 +220,22 @@ jobs:
           $name = "LGroup-Agent-windows-$env:GITHUB_SHA"
           $staging = Join-Path $env:RUNNER_TEMP $name
           Remove-Item -Recurse -Force $staging -ErrorAction SilentlyContinue
-          New-Item -ItemType Directory -Force -Path $staging | Out-Null
-          Copy-Item dist/windows/dobuilder-agent.exe $staging
-          Copy-Item dist/windows/dobuilder-runtime.exe $staging
+          $binStage = Join-Path $staging "bin"
+          $libStage = Join-Path $staging "lib"
+          New-Item -ItemType Directory -Force -Path $binStage, $libStage | Out-Null
+          Copy-Item dist/windows/bin/dobuilder-agent.exe $binStage
+          Copy-Item dist/windows/bin/dobuilder-runtime.exe $binStage
+          Copy-Item dist/windows/lib/sqlite3.dll $libStage
           Copy-Item dist/windows/libdobuilder_qjs.dll $staging
           Copy-Item agent/deploy/windows/install.ps1 $staging
           Copy-Item agent/deploy/windows/uninstall.ps1 $staging
-          $lines = Get-ChildItem -LiteralPath $staging -File |
+          $lines = Get-ChildItem -LiteralPath $staging -Recurse -File |
             Where-Object { $_.Name -ne "SHA256SUMS" } |
+            Sort-Object FullName |
             ForEach-Object {
+              $rel = $_.FullName.Substring($staging.Length + 1).Replace('\', '/')
               $hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLower()
-              "$hash  $($_.Name)"
+              "$hash  $rel"
             }
           $lines | Set-Content -LiteralPath (Join-Path $staging "SHA256SUMS") -Encoding ascii
           Compress-Archive -Path (Join-Path $staging "*") -DestinationPath "$staging.zip" -Force

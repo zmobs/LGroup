@@ -120,10 +120,12 @@
 ### 4.1 生成安装命令（桌面 Hub 模式）
 
 1. 「添加分身」：本地 `hub.satellites.create` → 得到 `satellite.id` + 一次性 `joinCode`。
-2. 向云端申请安装码：`POST /api/artifacts/install-code`（主终端账号/终端凭据鉴权）→ `installCode`（一次性、TTL 30 分钟、不绑房间/席位/终端）。
-3. 拼装命令（复用 `hub_install_pair_command.dart` 的编码/引号规则）：
-   - Linux/macOS：`curl -fsSL '<server>/api/artifacts/install.sh' | bash -s -- --server '<server>' --install-code '<code>' --platform '<p>' --arch '<a>' --hub-id '<hubId>' --hub-key '<hubKey>' [--hub-key-id '<id>'] --hub-join-code '<joinCode>' [relay/backup/blob 透传]`
-   - Windows：PowerShell 版同参数（`-Server/-InstallCode/-Platform/-Arch/-HubId/-HubKey/-HubKeyId/-HubJoinCode`）。
+2. 向云端申请安装凭据（主终端账号/终端凭据鉴权）：
+   - Linux/macOS：`POST /api/artifacts/hub-install-link`，服务端同时签发一次性安装码（落 `install_codes`，TTL 30 分钟、不绑房间/席位/终端）并把 Hub pin 参数、`joinCode` 与可选 relay/backup/blob 参数存进 `hub_install_links`，返回 6 位短链码 `/j/<code>`。
+   - Windows：`POST /api/artifacts/install-code` 取 `installCode`（一次性、TTL 30 分钟）。
+3. 拼装命令：
+   - Linux/macOS：短链命令 `curl -fsSL '<server>/j/<code>' | sh`。目标机拉取服务端生成的脚本，脚本下载 `/api/artifacts/install.sh` 并带入 `--server/--install-code/--platform/--arch/--hub-id/--hub-key/--hub-key-id/--hub-join-code` 及 relay/backup/blob 参数（参数全部单引号转义）。
+   - Windows：PowerShell 版长命令（`-Server/-InstallCode/-Platform/-Arch/-HubId/-HubKey/-HubKeyId/-HubJoinCode`），暂不支持短链。
 
 ### 4.2 目标设备执行
 
@@ -137,6 +139,7 @@
 - 新增 `buildHubSatelliteInstallCommand`（`desktop/lib/screens/hub_install_pair_command.dart` 或新文件）：
   - 必填：`serverUrl`、`installCode`、`platform`、`hubId`、`hubKey`、`hubJoinCode`；可选：`arch`、`hubKeyId`、relay/backup/blob；
   - 旧 `buildHubInstallCommandWithPairing`（云端 6 位码 + hub-id/hub-key）降级为旧云模式/兼容路径，Hub 模式页面不再用。
+- Linux/macOS 的 Hub 卫星改为短链：`HubInstallCodeClient.createHubInstallLink` 申请 `/j/<code>`，命令复用 `buildJoinCommand`；Windows 仍走 `createInstallCode` + `buildHubSatelliteInstallCommand`。
 - 手动兜底 `options.pairCommand()`（`dobuilder-agent hub pair ...`）保留折叠区，说明「仅目标设备已装分身且 Hub 已手动加过该设备公钥时可用」。
 
 ## 5. 各仓改动清单
@@ -159,7 +162,8 @@
 
 ### 5.3 `lg-server`
 
-- `src/artifacts.ts`：`POST /api/artifacts/install-code`（账号/终端鉴权，落 `install_codes` 表）、`handleTicket` 支持 `installCode`（兼容旧 `code`）。
+- `src/artifacts.ts`：`POST /api/artifacts/install-code`（账号/终端鉴权，落 `install_codes` 表）、`POST /api/artifacts/hub-install-link`（同时落 `install_codes` + `hub_install_links`，返回 `/j/<code>` 短链）、`handleTicket` 支持 `installCode`（兼容旧 `code`）。
+- `src/hub_install_links.ts` + `migrations/0060_hub_install_links.sql`：短链参数校验、`/j/<code>` 脚本渲染与过期/已用提示；`enroll.ts` 的 `GET /j/<code>` 在 `enroll_invites` 未命中时回退到 Hub 安装短链。
 - `src/artifact_install.ts`：`INSTALL_SH` / `INSTALL_PS1` 支持 `--install-code` / `-InstallCode`、`--hub-join-code` / `-HubJoinCode`；Hub 模式（带 hub 参数/join code）跳过云端 `pair` 步骤；旧模式不变。
 - 测试：安装码签发/换票/过期/重放；Hub 模式不创建 slot/terminal。
 
@@ -168,6 +172,7 @@
 - Hub 模式终端页（`terminal_platforms_page.dart`）：改读 `hub.satellites.list`，渲染唯一「分身」列表；移除重复的「已配对终端链路」satellite 段与我的临时云席位安装卡；`ui/mobile/cli` peer 放「其他终端」折叠区。
 - `HubChatController`：新增 satellites 的读/写命令封装（create/update/rotate/remove/revoke/restore/list）；`HubPairingController` 保持兼容。
 - `hub_install_pair_command.dart`：新增 Hub 卫星安装命令构建（installCode + hub join code），旧函数保留并标注兼容。
+- `hub_install_code_client.dart`：新增 `createHubInstallLink`（请求 `/api/artifacts/hub-install-link` 并解析 `/j/<code>` 短链）。
 - `HubProcessLauncher` / `hub_cli.dart`：Hub 启动读取或接收 `<数据目录>/config.json` 的 `hub` 区块（relay/backup/blob），与设备下发的环境变量一致。
 - `HubDevicePanel`：不再作为独立「设备名册」块展示；其审批策略/移除能力并入分身列表的操作或详情（高级信任管理可保留在设置页但数据同源）。
 - `lgctl`：新增 `satellite.list/create/update/rotate/remove/revoke/restore` 命令并更新 `ctl_coverage_test`。
