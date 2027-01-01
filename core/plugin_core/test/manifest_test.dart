@@ -346,6 +346,72 @@ void main() {
       expect(parsePluginManifest(notList).value, isNull);
     });
 
+    test('satellite 声明解析平台、能力与运行身份，并校验权限配套', () {
+      final json = mottoManifest()
+        ..['permissions'] = <Object?>['satellite']
+        ..['satellite'] = <String, Object?>{
+          'platforms': <Object?>['linux'],
+          'capabilities': <Object?>['systemd.units', 'apps.deploy'],
+          'privilege': 'root',
+          'reason': '部署并管理 Go 应用',
+        };
+      final result = parsePluginManifest(json);
+      expect(result.ok, isTrue, reason: result.issues.join('\n'));
+      final satellite = result.value!.satellite!;
+      expect(result.value!.needsSatellite, isTrue);
+      expect(satellite.platforms, <String>['linux']);
+      expect(satellite.capabilities, <String>['systemd.units', 'apps.deploy']);
+      expect(satellite.requiresRoot, isTrue);
+      expect(satellite.reason, '部署并管理 Go 应用');
+      expect(
+        result.value!.toJson()['satellite'],
+        <String, Object?>{
+          'platforms': <String>['linux'],
+          'capabilities': <String>['systemd.units', 'apps.deploy'],
+          'privilege': 'root',
+          'reason': '部署并管理 Go 应用',
+        },
+      );
+
+      // 缺 satellite 权限或缺少配置块都不允许加载。
+      final missingPermission = mottoManifest()
+        ..['satellite'] = <String, Object?>{
+          'platforms': <Object?>['linux'],
+          'capabilities': <Object?>['systemd.units'],
+        };
+      expect(parsePluginManifest(missingPermission).value, isNull);
+
+      final missingSpec = mottoManifest()
+        ..['permissions'] = <Object?>['satellite'];
+      expect(parsePluginManifest(missingSpec).value, isNull);
+
+      // 平台、能力 id、privilege 非法都要报错。
+      final badPlatform = mottoManifest()
+        ..['permissions'] = <Object?>['satellite']
+        ..['satellite'] = <String, Object?>{
+          'platforms': <Object?>['android'],
+          'capabilities': <Object?>['systemd.units'],
+        };
+      expect(parsePluginManifest(badPlatform).value, isNull);
+
+      final badCapability = mottoManifest()
+        ..['permissions'] = <Object?>['satellite']
+        ..['satellite'] = <String, Object?>{
+          'platforms': <Object?>['linux'],
+          'capabilities': <Object?>['../shell'],
+        };
+      expect(parsePluginManifest(badCapability).value, isNull);
+
+      final badPrivilege = mottoManifest()
+        ..['permissions'] = <Object?>['satellite']
+        ..['satellite'] = <String, Object?>{
+          'platforms': <Object?>['linux'],
+          'capabilities': <Object?>['systemd.units'],
+          'privilege': 'admin',
+        };
+      expect(parsePluginManifest(badPrivilege).value, isNull);
+    });
+
     test('library.shared 必须搭配 library，未消费的权限记警告', () {
       final missingBase = mottoManifest()
         ..['permissions'] = <Object?>['library.shared'];

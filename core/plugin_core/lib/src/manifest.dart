@@ -76,6 +76,7 @@ const Set<String> kPluginPermissions = <String>{
   'audio.output',
   'component.media',
   'component.browser',
+  'satellite',
 };
 
 /// 宿主当前支持的 DSL / 运行时特性 id（供 manifest `requires.hostFeatures` 协商）。
@@ -150,6 +151,48 @@ final class PluginNativeArtifact {
   };
 }
 
+/// 分身上运行的插件能力声明。
+///
+/// 声明插件需要在指定平台的分身上安装受信能力模块；安装/更新时由主终端
+/// 用户明确同意，并按 `(pluginId, terminalId)` 记录授权。`capabilities`
+/// 是能力模块调用的宿主动作白名单，不是任意 shell。
+final class PluginSatelliteSpec {
+  const PluginSatelliteSpec({
+    required this.platforms,
+    required this.capabilities,
+    this.privilege = 'user',
+    this.reason = '',
+  });
+
+  static const Set<String> supportedPlatforms = <String>{
+    'linux',
+    'macos',
+    'windows',
+  };
+  static const Set<String> supportedPrivileges = <String>{'user', 'root'};
+
+  /// 目标分身平台 id，只允许 linux / macos / windows。
+  final List<String> platforms;
+
+  /// 能力模块允许调用的宿主动作 id 白名单。
+  final List<String> capabilities;
+
+  /// 分身侧运行身份：user（默认）或 root。
+  final String privilege;
+
+  /// 向用户说明为什么需要分身运行。
+  final String reason;
+
+  bool get requiresRoot => privilege == 'root';
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'platforms': platforms,
+    'capabilities': capabilities,
+    'privilege': privilege,
+    if (reason.isNotEmpty) 'reason': reason,
+  };
+}
+
 /// 原生插件声明：只支持进程外 sidecar。
 final class PluginNativeSpec {
   const PluginNativeSpec({
@@ -219,6 +262,7 @@ final class PluginManifest {
     this.visionPoints = const <PluginVisionPoint>[],
     this.visionDependsOn = const <String>[],
     this.native,
+    this.satellite,
   });
 
   /// 支持的 manifest 结构版本区间。当前只有 1；未来升版本时把上限往上调，
@@ -331,6 +375,12 @@ final class PluginManifest {
   /// 插件自带的原生 sidecar；没有声明时为 null。
   final PluginNativeSpec? native;
 
+  /// 插件需要在分身上运行的能力声明；没有声明时为 null。
+  final PluginSatelliteSpec? satellite;
+
+  /// 是否声明需要分身运行。
+  bool get needsSatellite => satellite != null;
+
   Map<String, Object?> toJson() {
     return <String, Object?>{
       'schemaVersion': schemaVersion,
@@ -362,6 +412,7 @@ final class PluginManifest {
       'ui': uiPath,
       if (cleanupPath != null) 'cleanup': cleanupPath,
       'uses': uses,
+      if (satellite != null) 'satellite': satellite!.toJson(),
       if (dashboardContributionId != null || dashboardPanels.isNotEmpty)
         'dashboard': <String, Object?>{
           if (dashboardContributionId != null)
@@ -588,6 +639,23 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
   final hostFeatures = _parseRequiresHostFeatures(map, issues);
 
   final native = _parseNative(map, issues, permissions);
+  final satellite = _parseSatellite(map, issues);
+  if (satellite != null && !permissions.contains('satellite')) {
+    issues.add(
+      const PluginIssue(
+        'manifest.satellite',
+        '声明 satellite 时必须在 permissions 中同时声明 satellite 权限',
+      ),
+    );
+  }
+  if (satellite == null && permissions.contains('satellite')) {
+    issues.add(
+      const PluginIssue(
+        'manifest.permissions',
+        '声明了 satellite 权限但缺少 satellite 配置块',
+      ),
+    );
+  }
 
   final runtimePath = _parseRuntime(map, issues);
   _validatePermissionUsage(
@@ -695,6 +763,7 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
       'runtime',
       'actions',
       'native',
+      'satellite',
     },
     root,
     issues,
@@ -741,6 +810,7 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
       visionPoints: visionPoints,
       visionDependsOn: visionDependsOn,
       native: native,
+      satellite: satellite,
     ),
     issues: issues,
   );
@@ -1052,6 +1122,103 @@ List<String> _parseProvides(
     result.add(id);
   }
   return List<String>.unmodifiable(result);
+}
+
+PluginSatelliteSpec? _parseSatellite(
+  Map<String, Object?> map,
+  List<PluginIssue> issues,
+) {
+  final raw = map['satellite'];
+  if (raw == null) {
+    return null;
+  }
+  const root = 'manifest.satellite';
+  final satelliteMap = asJsonMap(raw);
+  if (satelliteMap == null) {
+    issues.add(const PluginIssue(root, 'satellite 必须是对象'));
+    return null;
+  }
+  _warnUnknownKeys(
+    satelliteMap,
+    const <String>{'platforms', 'capabilities', 'privilege', 'reason'},
+    root,
+    issues,
+  );
+  final platforms = <String>[];
+  final rawPlatforms = satelliteMap['platforms'];
+  final platformList = asJsonList(rawPlatforms);
+  if (platformList == null || platformList.isEmpty) {
+    issues.add(const PluginIssue('$root.platforms', 'platforms 必须是非空数组'));
+  } else if (platformList.length > 3) {
+    issues.add(const PluginIssue('$root.platforms', 'platforms 最多 3 项'));
+  } else {
+    for (var index = 0; index < platformList.length; index++) {
+      final path = '$root.platforms[$index]';
+      final platform = '${platformList[index] ?? ''}'.trim().toLowerCase();
+      if (!PluginSatelliteSpec.supportedPlatforms.contains(platform)) {
+        issues.add(
+          PluginIssue(path, '不支持的分身平台「$platform」，只允许 linux / macos / windows'),
+        );
+        continue;
+      }
+      if (platforms.contains(platform)) {
+        issues.add(PluginIssue(path, '平台「$platform」重复声明'));
+        continue;
+      }
+      platforms.add(platform);
+    }
+  }
+  final capabilities = <String>[];
+  final rawCapabilities = satelliteMap['capabilities'];
+  final capabilityList = asJsonList(rawCapabilities);
+  if (capabilityList == null || capabilityList.isEmpty) {
+    issues.add(const PluginIssue('$root.capabilities', 'capabilities 必须是非空数组'));
+  } else if (capabilityList.length > 32) {
+    issues.add(const PluginIssue('$root.capabilities', 'capabilities 最多 32 项'));
+  } else {
+    final seen = <String>{};
+    for (var index = 0; index < capabilityList.length; index++) {
+      final path = '$root.capabilities[$index]';
+      final capability = '${capabilityList[index] ?? ''}'.trim();
+      if (!RegExp(r'^[a-z][a-z0-9_.-]{0,63}$').hasMatch(capability)) {
+        issues.add(
+          PluginIssue(path, '能力 id「$capability」不合法（小写字母开头，可含 . _ -，最长 64）'),
+        );
+        continue;
+      }
+      if (!seen.add(capability)) {
+        issues.add(PluginIssue(path, '能力「$capability」重复声明'));
+        continue;
+      }
+      capabilities.add(capability);
+    }
+  }
+  final privilegeRaw = readString(
+    satelliteMap,
+    'privilege',
+    path: root,
+    issues: issues,
+    maxRunes: 20,
+  );
+  final privilege = (privilegeRaw ?? 'user').trim().toLowerCase();
+  if (!PluginSatelliteSpec.supportedPrivileges.contains(privilege)) {
+    issues.add(
+      PluginIssue('$root.privilege', 'privilege 只允许 user / root'),
+    );
+  }
+  final reason = readString(
+    satelliteMap,
+    'reason',
+    path: root,
+    issues: issues,
+    maxRunes: 300,
+  );
+  return PluginSatelliteSpec(
+    platforms: List<String>.unmodifiable(platforms),
+    capabilities: List<String>.unmodifiable(capabilities),
+    privilege: privilege,
+    reason: (reason ?? '').trim(),
+  );
 }
 
 PluginNativeSpec? _parseNative(

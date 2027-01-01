@@ -10,6 +10,7 @@ import '../file_open_registry.dart';
 
 import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 
+import 'plugin_satellite_grants.dart';
 import 'plugin_ui_action_registry.dart';
 
 /// 插件目录的单一入口：已安装插件与安装态。
@@ -159,6 +160,7 @@ final class PluginCatalogService extends ChangeNotifier {
     }
     await NativePluginSupervisor.instance.stopForPlugin(id, reason: '插件卸载');
     await PluginInstallService(directory).uninstall(id);
+    await PluginSatelliteGrantStore(directory).revokePlugin(id);
     await reload();
   }
 

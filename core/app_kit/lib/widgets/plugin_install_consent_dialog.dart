@@ -61,6 +61,46 @@ List<String> pluginAddedNativeCapabilities(
       .toList(growable: false);
 }
 
+/// 当前 manifest 相对旧版本是否扩大/新增了分身运行授权。
+///
+/// 首次声明、任一平台/能力新增、或权限从 user 提升到 root 都算扩大，
+/// 需要用户在更新时重新确认。
+bool pluginSatelliteGrantsExpanded(
+  PluginManifest manifest, {
+  PluginManifest? previousManifest,
+}) {
+  final current = manifest.satellite;
+  if (current == null) {
+    return false;
+  }
+  final previous = previousManifest?.satellite;
+  if (previous == null) {
+    return true;
+  }
+  final previousPlatforms = previous.platforms.toSet();
+  final previousCapabilities = previous.capabilities.toSet();
+  if (current.platforms.any((p) => !previousPlatforms.contains(p))) {
+    return true;
+  }
+  if (current.capabilities.any((c) => !previousCapabilities.contains(c))) {
+    return true;
+  }
+  return current.requiresRoot && !previous.requiresRoot;
+}
+
+String _platformLabel(String id) {
+  switch (id) {
+    case 'linux':
+      return 'Linux';
+    case 'macos':
+      return 'macOS';
+    case 'windows':
+      return 'Windows';
+    default:
+      return id;
+  }
+}
+
 class _PluginInstallConsentDialog extends StatelessWidget {
   const _PluginInstallConsentDialog({
     required this.manifest,
@@ -87,11 +127,16 @@ class _PluginInstallConsentDialog extends StatelessWidget {
       manifest,
       previousManifest: previousManifest,
     );
+    final addedSatellite = pluginSatelliteGrantsExpanded(
+      manifest,
+      previousManifest: previousManifest,
+    );
     final hasNewGrants =
         isUpdate &&
         (addedPermissions.isNotEmpty ||
             addedHosts.isNotEmpty ||
-            addedNative.isNotEmpty);
+            addedNative.isNotEmpty ||
+            addedSatellite);
     return AlertDialog(
       title: Text(isUpdate ? '更新「${manifest.name}」' : '安装「${manifest.name}」'),
       content: SizedBox(
@@ -119,6 +164,8 @@ class _PluginInstallConsentDialog extends StatelessWidget {
                       addedPermissions: addedPermissions,
                       addedHosts: addedHosts,
                       addedNative: addedNative,
+                      addedSatellite: addedSatellite,
+                      satellite: manifest.satellite,
                     ),
                     style: TextStyle(color: scheme.onErrorContainer),
                   ),
@@ -179,6 +226,13 @@ class _PluginInstallConsentDialog extends StatelessWidget {
                 const SizedBox(height: AppSpacing.md),
                 _NativeNotice(native: manifest.native!, added: addedNative),
               ],
+              if (manifest.satellite != null) ...<Widget>[
+                const SizedBox(height: AppSpacing.md),
+                _SatelliteNotice(
+                  satellite: manifest.satellite!,
+                  added: isUpdate && addedSatellite,
+                ),
+              ],
               const SizedBox(height: AppSpacing.md),
               Text(
                 '确认后以上权限立即生效。插件只能调用其 manifest 中声明的宿主动作；'
@@ -207,6 +261,8 @@ class _PluginInstallConsentDialog extends StatelessWidget {
     required Set<String> addedPermissions,
     required List<String> addedHosts,
     required List<String> addedNative,
+    required bool addedSatellite,
+    required PluginSatelliteSpec? satellite,
   }) {
     final parts = <String>[];
     if (addedPermissions.isNotEmpty) {
@@ -220,7 +276,80 @@ class _PluginInstallConsentDialog extends StatelessWidget {
     if (addedNative.isNotEmpty) {
       parts.add('新增原生能力：${addedNative.join('、')}');
     }
+    if (addedSatellite && satellite != null) {
+      final privileges = satellite.requiresRoot ? '，以 root 运行' : '';
+      parts.add(
+        '新增分身运行授权：${satellite.platforms.map(_platformLabel).join('、')}$privileges，'
+        '能力：${satellite.capabilities.join('、')}',
+      );
+    }
     return '本次更新将扩大授权范围，请确认后再继续。\n${parts.join('\n')}';
+  }
+}
+
+class _SatelliteNotice extends StatelessWidget {
+  const _SatelliteNotice({required this.satellite, required this.added});
+
+  final PluginSatelliteSpec satellite;
+  final bool added;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final platforms = satellite.platforms.map(_platformLabel).join('、');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            const Text(
+              '需要分身运行',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+            if (added) ...<Widget>[
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                decoration: BoxDecoration(
+                  color: scheme.errorContainer,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  '新增',
+                  style: TextStyle(
+                    fontSize: AppTextSizes.small,
+                    color: scheme.onErrorContainer,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text('目标平台：$platforms'),
+        Text(
+          satellite.requiresRoot
+              ? '运行身份：root（以管理员权限在分身所在设备执行）'
+              : '运行身份：普通用户（user）',
+          style: satellite.requiresRoot
+              ? TextStyle(color: scheme.error, fontWeight: FontWeight.w600)
+              : null,
+        ),
+        Text('所需能力：${satellite.capabilities.join('、')}'),
+        if (satellite.reason.isNotEmpty) ...<Widget>[
+          const SizedBox(height: 2),
+          Text(satellite.reason),
+        ],
+        const SizedBox(height: 4),
+        Text(
+          '仅在你明确同意后，才会把受信能力模块部署到所选的对应平台分身；'
+          '同一插件的其它平台分身需分别确认，可在分身授权管理中撤销。',
+          style: Theme.of(
+            context,
+          ).textTheme.bodySmall?.copyWith(color: scheme.onSurfaceVariant),
+        ),
+      ],
+    );
   }
 }
 

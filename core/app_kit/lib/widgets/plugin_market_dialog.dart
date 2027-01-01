@@ -19,14 +19,19 @@ import 'app_loading.dart';
 import 'app_skeleton.dart';
 import 'empty_state.dart';
 import 'plugin_install_consent_dialog.dart';
+import 'plugin_satellite_confirmation.dart';
 
 Future<void> showPluginMarketDialog(
   BuildContext context, {
   required String dataDirectoryPath,
+  PluginSatelliteTargetsProvider? satelliteTargetsProvider,
 }) {
   return showDialog<void>(
     context: context,
-    builder: (_) => PluginMarketPanel(dataDirectoryPath: dataDirectoryPath),
+    builder: (_) => PluginMarketPanel(
+      dataDirectoryPath: dataDirectoryPath,
+      satelliteTargetsProvider: satelliteTargetsProvider,
+    ),
   );
 }
 
@@ -67,10 +72,14 @@ class PluginMarketPanel extends StatefulWidget {
     this.allowInstall = true,
     this.service,
     this.eligibility,
+    this.satelliteTargetsProvider,
   });
 
   final String dataDirectoryPath;
   final bool embedded;
+
+  /// 可选：提供已配对分身列表，用于声明了 satellite 的插件逐台确认授权。
+  final PluginSatelliteTargetsProvider? satelliteTargetsProvider;
 
   /// 管理台只浏览市场时传 false：不读本机安装态，也不显示安装/更新按钮。
   final bool allowInstall;
@@ -363,6 +372,15 @@ class _PluginMarketPanelState extends State<PluginMarketPanel> {
       isUpdate: wasInstalled,
     );
     if (!confirmed || !mounted) {
+      return;
+    }
+    final satelliteConfirmed = await confirmAndGrantPluginSatellites(
+      context,
+      manifest: resolvedPlugin.manifest,
+      dataDirectory: Directory(widget.dataDirectoryPath),
+      targetsProvider: widget.satelliteTargetsProvider,
+    );
+    if (!satelliteConfirmed || !mounted) {
       return;
     }
     setState(() {

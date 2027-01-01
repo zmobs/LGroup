@@ -14,10 +14,12 @@ import 'package:lgroup_app_kit/services/plugins/app_plugin.dart';
 import 'package:lgroup_app_kit/services/plugins/audio_sequence_service.dart';
 import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 import 'package:lgroup_app_kit/services/plugins/plugin_catalog_service.dart';
+import 'package:lgroup_app_kit/services/chat/account_controller.dart';
 import 'package:lgroup_app_kit/widgets/empty_state.dart';
 import 'package:lgroup_app_kit/widgets/page_header.dart';
 import 'package:lgroup_app_kit/widgets/plugin_manager_dialog.dart';
 import 'package:lgroup_app_kit/widgets/plugin_market_dialog.dart';
+import 'package:lgroup_app_kit/widgets/plugin_satellite_grant_dialog.dart';
 import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_page_host.dart';
 import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_script_page_host.dart';
 import 'package:lgroup_app_kit/widgets/plugin_ui/plugin_ui_tokens.dart';
@@ -72,10 +74,14 @@ class ToolsPage extends StatefulWidget {
     required this.dataDirectory,
     this.controller,
     this.eligibility,
+    this.account,
   });
 
   final Directory dataDirectory;
   final ToolsPageController? controller;
+
+  /// 用于读取已配对分身列表，给声明了 satellite 的插件做逐台授权确认。
+  final AccountController? account;
 
   /// 仅供测试 / 组合根注入宿主判定；生产环境取 [PluginHostEligibility.current]。
   /// UI 只用它决定显示，真正的写入拦截在服务层。
@@ -371,8 +377,37 @@ class _ToolsPageState extends State<ToolsPage> {
     return labels;
   }
 
+  Future<List<PluginSatelliteTarget>> _satelliteTargets() async {
+    final account = widget.account;
+    if (account == null) {
+      return const <PluginSatelliteTarget>[];
+    }
+    final slots = await account.data.loadSlots();
+    return <PluginSatelliteTarget>[
+      for (final slot in slots)
+        if (!slot.isPrimary &&
+            !slot.isRevoked &&
+            slot.claimed &&
+            (slot.terminalId ?? '').trim().isNotEmpty)
+          PluginSatelliteTarget(
+            terminalId: slot.terminalId!.trim(),
+            label: slot.label.trim().isNotEmpty
+                ? slot.label.trim()
+                : (slot.hostname.trim().isNotEmpty
+                    ? slot.hostname.trim()
+                    : slot.id),
+            platform: slot.platform.trim(),
+            online: slot.isOnline,
+          ),
+    ];
+  }
+
   Future<void> _openManager() async {
-    await showPluginManagerDialog(context, dataDirectory: widget.dataDirectory);
+    await showPluginManagerDialog(
+      context,
+      dataDirectory: widget.dataDirectory,
+      satelliteTargetsProvider: _satelliteTargets,
+    );
     if (!mounted) {
       return;
     }
@@ -383,6 +418,7 @@ class _ToolsPageState extends State<ToolsPage> {
     await showPluginMarketDialog(
       context,
       dataDirectoryPath: widget.dataDirectory.path,
+      satelliteTargetsProvider: _satelliteTargets,
     );
     if (!mounted) {
       return;

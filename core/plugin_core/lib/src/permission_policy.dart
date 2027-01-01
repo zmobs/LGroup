@@ -31,6 +31,7 @@ final class PluginPermissionPolicy {
     'audio.output',
     'component.media',
     'component.browser',
+    'satellite',
   };
 
   final Set<String> permissions;
@@ -292,6 +293,12 @@ const Map<String, PluginPermissionInfo> kPluginPermissionCatalog =
         id: 'component.browser',
         label: '内置浏览器',
         description: '在插件页面中嵌入内置浏览器访问网页。',
+        tier: PluginPermissionTier.sensitive,
+      ),
+      'satellite': PluginPermissionInfo(
+        id: 'satellite',
+        label: '分身运行',
+        description: '在指定平台的分身上安装受信能力模块；需用户按分身明确同意，root 权限风险更高。',
         tier: PluginPermissionTier.sensitive,
       ),
     };

@@ -20,6 +20,8 @@ import '../services/plugins/plugin_market_service.dart';
 import '../services/plugins/plugin_ui_action_registry.dart';
 import '../services/chat/inventory_service.dart' show CloudPlugin;
 import 'plugin_install_consent_dialog.dart';
+import 'plugin_satellite_confirmation.dart';
+import 'plugin_satellite_grants_dialog.dart';
 
 /// 插件管理：安装本地插件包、启用/停用、卸载。
 PluginInstallService _createPluginInstallService(
@@ -33,10 +35,14 @@ PluginInstallService _createPluginInstallService(
 Future<void> showPluginManagerDialog(
   BuildContext context, {
   required Directory dataDirectory,
+  PluginSatelliteTargetsProvider? satelliteTargetsProvider,
 }) {
   return showDialog<void>(
     context: context,
-    builder: (_) => PluginManagerPanel(dataDirectory: dataDirectory),
+    builder: (_) => PluginManagerPanel(
+      dataDirectory: dataDirectory,
+      satelliteTargetsProvider: satelliteTargetsProvider,
+    ),
   );
 }
 
@@ -70,10 +76,14 @@ class PluginManagerPanel extends StatefulWidget {
     this.embedded = false,
     this.eligibility,
     this.marketService,
+    this.satelliteTargetsProvider,
   });
 
   final Directory dataDirectory;
   final bool embedded;
+
+  /// 可选：提供已配对分身列表，用于声明了 satellite 的插件逐台确认授权。
+  final PluginSatelliteTargetsProvider? satelliteTargetsProvider;
 
   /// 仅供测试 / 组合根注入宿主判定；服务层仍会独立拦截写入。
   final PluginHostEligibility? eligibility;
@@ -187,6 +197,15 @@ class _PluginManagerPanelState extends State<PluginManagerPanel> {
         isUpdate: previous != null && previous.version != preview.version,
       );
       if (!confirmed || !mounted) {
+        return;
+      }
+      final satelliteConfirmed = await confirmAndGrantPluginSatellites(
+        context,
+        manifest: preview,
+        dataDirectory: widget.dataDirectory,
+        targetsProvider: widget.satelliteTargetsProvider,
+      );
+      if (!satelliteConfirmed || !mounted) {
         return;
       }
       final manifest = await _installPath(path);
@@ -349,6 +368,15 @@ class _PluginManagerPanelState extends State<PluginManagerPanel> {
         isUpdate: true,
       );
       if (!confirmed || !mounted) {
+        return;
+      }
+      final satelliteConfirmed = await confirmAndGrantPluginSatellites(
+        context,
+        manifest: resolved.manifest,
+        dataDirectory: widget.dataDirectory,
+        targetsProvider: widget.satelliteTargetsProvider,
+      );
+      if (!satelliteConfirmed || !mounted) {
         return;
       }
       final manifest = await market.installResolved(resolved);
@@ -574,6 +602,23 @@ class _PluginManagerPanelState extends State<PluginManagerPanel> {
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: <Widget>[
+                          if (plugin.entry?.manifest.satellite != null)
+                            IconButton(
+                              tooltip: '分身授权',
+                              onPressed: _busy
+                                  ? null
+                                  : () => unawaited(
+                                      showPluginSatelliteGrantsDialog(
+                                        context,
+                                        manifest: plugin.entry!.manifest,
+                                        dataDirectory: widget.dataDirectory,
+                                      ),
+                                    ),
+                              icon: const Icon(
+                                Icons.devices_other_outlined,
+                                size: 20,
+                              ),
+                            ),
                           if (plugin.marketVersion != null)
                             IconButton(
                               tooltip: '更新到 v${plugin.marketVersion}',

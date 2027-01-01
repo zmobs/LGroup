@@ -8,6 +8,7 @@ PluginManifest _manifest({
   List<String> permissions = const <String>[],
   List<String> networkHosts = const <String>[],
   String changelog = '',
+  PluginSatelliteSpec? satellite,
 }) {
   return PluginManifest(
     schemaVersion: 1,
@@ -19,6 +20,7 @@ PluginManifest _manifest({
     permissions: permissions,
     networkHosts: networkHosts,
     changelog: changelog,
+    satellite: satellite,
   );
 }
 
@@ -103,6 +105,71 @@ void main() {
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
     expect(result, isFalse);
+  });
+
+  testWidgets('需要分身运行且以 root 运行时安装确认框明确告警', (tester) async {
+    bool? result;
+    await _openDialog(
+      tester,
+      manifest: _manifest(
+        permissions: const <String>['satellite'],
+        satellite: const PluginSatelliteSpec(
+          platforms: <String>['linux'],
+          capabilities: <String>['systemd.units', 'apps.deploy'],
+          privilege: 'root',
+          reason: '部署并管理服务器上的 Go 应用',
+        ),
+      ),
+      isUpdate: false,
+      onResult: (value) => result = value,
+    );
+
+    expect(find.text('需要分身运行'), findsOneWidget);
+    expect(find.text('分身运行'), findsOneWidget);
+    expect(find.text('目标平台：Linux'), findsOneWidget);
+    expect(find.textContaining('运行身份：root'), findsOneWidget);
+    expect(find.textContaining('systemd.units、apps.deploy'), findsOneWidget);
+    expect(find.textContaining('部署并管理服务器上的 Go 应用'), findsOneWidget);
+    expect(find.textContaining('明确同意'), findsWidgets);
+    expect(result, isNull);
+
+    await tester.tap(find.text('同意并安装'));
+    await tester.pumpAndSettle();
+    expect(result, isTrue);
+  });
+
+  testWidgets('更新新增分身平台或提升为 root 时需重新确认', (tester) async {
+    bool? result;
+    await _openDialog(
+      tester,
+      manifest: _manifest(
+        permissions: const <String>['satellite'],
+        satellite: const PluginSatelliteSpec(
+          platforms: <String>['linux', 'macos'],
+          capabilities: <String>['systemd.units', 'apps.deploy'],
+          privilege: 'root',
+        ),
+      ),
+      previous: _manifest(
+        permissions: const <String>['satellite'],
+        satellite: const PluginSatelliteSpec(
+          platforms: <String>['linux'],
+          capabilities: <String>['systemd.units'],
+        ),
+      ),
+      isUpdate: true,
+      onResult: (value) => result = value,
+    );
+
+    expect(find.textContaining('本次更新将扩大授权范围'), findsOneWidget);
+    expect(find.textContaining('新增分身运行授权'), findsOneWidget);
+    expect(find.textContaining('Linux、macOS'), findsWidgets);
+    expect(find.textContaining('以 root 运行'), findsOneWidget);
+    expect(find.text('新增'), findsOneWidget);
+
+    await tester.tap(find.text('同意并更新'));
+    await tester.pumpAndSettle();
+    expect(result, isTrue);
   });
 
   testWidgets('更新确认框展示 manifest.changelog', (tester) async {

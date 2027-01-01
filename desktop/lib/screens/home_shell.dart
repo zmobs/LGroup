@@ -1651,6 +1651,7 @@ class _HomeShellState extends State<HomeShell> {
       NavSectionId.plugins => ToolsPage(
         dataDirectory: _deps.dataDirectory,
         controller: _toolsController,
+        account: _account,
       ),
       NavSectionId.apps => AppsPage(
         service: _deps.appManager ?? AppManagerService(_deps.dataDirectory),
