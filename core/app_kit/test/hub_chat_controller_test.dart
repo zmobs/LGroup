@@ -460,6 +460,76 @@ void main() {
     await controller.disconnect();
   });
 
+  test('HubChatController：分身列表 / 创建 / 轮换 / 更新 / 撤销 / 恢复 / 移除', () async {
+    final temp = await Directory.systemTemp.createTemp('hub_chat_satellites_');
+    addTearDown(() {
+      if (temp.existsSync()) {
+        temp.deleteSync(recursive: true);
+      }
+    });
+    final paths = HubPaths(temp.path);
+    final daemon = HubDaemon(paths: paths, taskSweepInterval: null);
+    await daemon.start(primaryTerminalId: 'term_primary');
+    addTearDown(daemon.stop);
+    final controller = HubChatController(
+      dataDirectory: temp,
+      config: AppConfig(rootDirectory: temp),
+      displayName: '桌面',
+    );
+    addTearDown(controller.dispose);
+    await controller.connect();
+    await _waitUntil(() => controller.isConnected, reason: 'Hub SSE 就绪');
+    await _waitUntil(
+      () => controller.hubPublicKey.isNotEmpty,
+      reason: '读取 Hub 公钥',
+    );
+
+    final created = await controller.createHubSatellite(
+      label: 'Mac mini',
+      platform: 'macos',
+      arch: 'arm64',
+    );
+    expect(created, isNotNull);
+    expect(created!['joinCode'], isNotEmpty);
+    final satellite = Map<String, dynamic>.from(created['satellite'] as Map);
+    final id = satellite['id'] as String;
+    expect(satellite['label'], 'Mac mini');
+    expect(controller.hubSatellitesLoaded, isTrue);
+    expect(controller.hubSatellites, hasLength(1));
+    expect(controller.hubSatellites.single['id'], id);
+    expect(controller.hubSatellites.single['state'], 'pending_install');
+    expect(controller.hubSatellitesError, isNull);
+    expect(controller.hubSatelliteActionError, isNull);
+
+    final rotated = await controller.rotateHubSatelliteJoinCode(id);
+    expect(rotated, isNotNull);
+    expect(rotated!['joinCode'], isNotEmpty);
+    expect(rotated['joinCode'], isNot(created['joinCode']));
+
+    final updated = await controller.updateHubSatellite(
+      id: id,
+      label: '书房',
+      approvalMode: 'auto',
+      allowWriteAuto: true,
+    );
+    expect(updated, isNotNull);
+    expect(updated!['label'], '书房');
+    expect(updated['approvalMode'], 'auto');
+    expect(updated['allowWriteAuto'], isTrue);
+
+    // 未接入设备无法撤销/恢复；非法参数写入 ActionError。
+    expect(await controller.revokeHubSatellite(id), isFalse);
+    expect(controller.hubSatelliteActionError, isNotNull);
+    controller.clearHubSatelliteActionError();
+    expect(controller.hubSatelliteActionError, isNull);
+
+    expect(await controller.removeHubSatellite(id), isTrue);
+    expect(controller.hubSatellites, isEmpty);
+    expect(await controller.removeHubSatellite('missing'), isFalse);
+    expect(controller.hubSatelliteActionError, isNotNull);
+    await controller.disconnect();
+  });
+
   test('HubChatController：一次性配对码生成 / 轮询认领 / 取消 / 失败提示', () async {
     final temp = await Directory.systemTemp.createTemp('hub_chat_paircode_');
     addTearDown(() {

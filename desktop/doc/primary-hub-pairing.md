@@ -4,6 +4,8 @@
 > 本文记录桌面侧已落地的配对 / 信任管理入口、安装脚本与 Hub 部署脚本的配对参数契约，以及仍待服务端包装脚本/后续端点补齐的遗留项。
 > 桌面侧（本仓）不修改 worker Dart 源码；安装脚本改动限定在 `lg-agent-worker/agent/deploy/**`。
 
+> **2027-01 更新**：Hub 模式分身/设备统一与空白设备安装已改按 [primary-hub-satellite-unification.md](./primary-hub-satellite-unification.md)：Hub 本地 `hub_satellites` 为分身唯一记录；设备通过安装命令自带的一次性 `hub-join-code` 在 HubLink 首帧完成双向 pin；云端只提供一次性安装码换产物票据。下文 §2/§3 中依赖 `hub.pair.code` 会合、静态 `hub-id/hub-key` 与云端 `pair` 凭据的部分仅作历史兼容保留。
+
 ## 1. 桌面侧已落地
 
 - 入口：Hub 模式（`hub.enabled = true`）左下角设置 → **主终端配对**（`SettingsSection.hub`，非 Hub 模式隐藏）。

@@ -1,7 +1,162 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:lgroup_hub_core/hub_core.dart';
+
+/// 读取 `<数据目录>/config.json` 或上一级 `config.json` 的 `hub` 区块。
+///
+/// 解析规则与桌面 `readHubConfigForDataDirectory` 一致：读失败/不存在返回空表。
+Future<Map<String, dynamic>> readHubConfigForLauncher(
+  Directory dataDirectory,
+) async {
+  final candidates = <File>[
+    File('${dataDirectory.path}${Platform.pathSeparator}config.json'),
+    File('${dataDirectory.parent.path}${Platform.pathSeparator}config.json'),
+  ];
+  for (final file in candidates) {
+    try {
+      if (!await file.exists()) {
+        continue;
+      }
+      final decoded = jsonDecode(await file.readAsString());
+      if (decoded is Map) {
+        final hub = decoded['hub'];
+        if (hub is Map) {
+          return hub.map((key, value) => MapEntry('$key', value));
+        }
+      }
+    } on Object {
+      continue;
+    }
+  }
+  return const <String, dynamic>{};
+}
+
+/// 把 `config.json` 的 `hub` 区块转成 `lgroup-hub serve` 参数。
+///
+/// 字段缺失不传对应参数；空值/读失败不产生参数。
+List<String> buildHubServeConfigArgs(Map<String, dynamic> hubConfig) {
+  if (hubConfig.isEmpty) {
+    return const <String>[];
+  }
+  final relay = _mapOf(hubConfig['relay']) ?? _mapOf(hubConfig['relayConfig']);
+  final backup =
+      _mapOf(hubConfig['backup']) ?? _mapOf(hubConfig['backupConfig']);
+  final blob =
+      _mapOf(hubConfig['blobStaging']) ??
+      _mapOf(hubConfig['blobStage']) ??
+      _mapOf(hubConfig['blobs']) ??
+      _mapOf(hubConfig['blobStagingConfig']);
+  final relayUrl =
+      _firstString(<Object?>[
+        hubConfig['relayUrl'],
+        hubConfig['relay_url'],
+        hubConfig['relayEndpoint'],
+        relay?['url'],
+        relay?['endpoint'],
+        relay?['wsUrl'],
+      ]) ??
+      '';
+  final relayToken =
+      _firstString(<Object?>[
+        hubConfig['relayToken'],
+        hubConfig['relay_token'],
+        relay?['token'],
+      ]) ??
+      '';
+  final backupEnabled =
+      hubConfig['backupEnabled'] == true ||
+      hubConfig['backup_enabled'] == true ||
+      backup?['enabled'] == true;
+  final backupUrl =
+      _firstString(<Object?>[
+        hubConfig['backupUrl'],
+        hubConfig['backup_url'],
+        hubConfig['backupEndpoint'],
+        backup?['url'],
+        backup?['endpoint'],
+      ]) ??
+      '';
+  final backupToken =
+      _firstString(<Object?>[
+        hubConfig['backupToken'],
+        hubConfig['backup_token'],
+        backup?['token'],
+      ]) ??
+      '';
+  final backupInterval =
+      _firstString(<Object?>[
+        hubConfig['backupInterval'],
+        hubConfig['backup_interval'],
+        hubConfig['backupIntervalSeconds'],
+        backup?['interval'],
+        backup?['intervalSeconds'],
+      ]) ??
+      '';
+  final blobUrl =
+      _firstString(<Object?>[
+        hubConfig['blobStageUrl'],
+        hubConfig['blob_stage_url'],
+        hubConfig['blobStagingEndpoint'],
+        blob?['stagingEndpoint'],
+        blob?['url'],
+        blob?['endpoint'],
+      ]) ??
+      '';
+  final blobToken =
+      _firstString(<Object?>[
+        hubConfig['blobStageToken'],
+        hubConfig['blob_stage_token'],
+        blob?['token'],
+      ]) ??
+      '';
+  final blobThreshold =
+      _firstString(<Object?>[
+        hubConfig['blobStageThreshold'],
+        hubConfig['blob_stage_threshold'],
+        hubConfig['blobStageThresholdBytes'],
+        blob?['thresholdBytes'],
+        blob?['threshold'],
+      ]) ??
+      '';
+  return <String>[
+    if (relayUrl.isNotEmpty) ...<String>['--relay-url', relayUrl],
+    if (relayToken.isNotEmpty) ...<String>['--relay-token', relayToken],
+    if (backupEnabled || backupUrl.isNotEmpty) '--backup-enabled',
+    if (backupUrl.isNotEmpty) ...<String>['--backup-url', backupUrl],
+    if (backupToken.isNotEmpty) ...<String>['--backup-token', backupToken],
+    if (backupInterval.isNotEmpty) ...<String>[
+      '--backup-interval',
+      backupInterval,
+    ],
+    if (blobUrl.isNotEmpty) ...<String>['--blob-stage-url', blobUrl],
+    if (blobToken.isNotEmpty) ...<String>['--blob-stage-token', blobToken],
+    if (blobThreshold.isNotEmpty) ...<String>[
+      '--blob-stage-threshold',
+      blobThreshold,
+    ],
+  ];
+}
+
+String? _firstString(List<Object?> candidates) {
+  for (final candidate in candidates) {
+    if (candidate is String && candidate.trim().isNotEmpty) {
+      return candidate.trim();
+    }
+    if (candidate is num) {
+      return '$candidate';
+    }
+  }
+  return null;
+}
+
+Map<String, dynamic>? _mapOf(Object? value) {
+  if (value is Map) {
+    return value.map((key, value) => MapEntry('$key', value));
+  }
+  return null;
+}
 
 /// 拉起主终端 Hub daemon 的结果。
 enum HubLaunchStatus {
@@ -65,10 +220,17 @@ class HubProcessLauncher {
         message: _notInstalledMessage(),
       );
     }
+    var configArgs = const <String>[];
+    try {
+      final hubConfig = await readHubConfigForLauncher(dataDirectory);
+      configArgs = buildHubServeConfigArgs(hubConfig);
+    } on Object {
+      configArgs = const <String>[];
+    }
     try {
       await Process.start(
         binary.path,
-        <String>['serve', '--data-dir', dataDirectory.path],
+        <String>['serve', '--data-dir', dataDirectory.path, ...configArgs],
         workingDirectory: binary.parent.parent.path,
         mode: ProcessStartMode.detached,
       );

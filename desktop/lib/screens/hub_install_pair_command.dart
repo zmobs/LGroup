@@ -48,6 +48,63 @@ class HubPairOptions {
   final String blobStageToken;
   final String blobStageThreshold;
 
+  /// 可选 relay/backup/blob-stage 透传参数（kebab-case）。
+  List<String> _optionalCliArgs() => <String>[
+    if (relayUrl.trim().isNotEmpty) ...<String>['--relay-url', relayUrl],
+    if (relayToken.trim().isNotEmpty) ...<String>['--relay-token', relayToken],
+    if (backupEnabled || backupUrl.trim().isNotEmpty) ...<String>[
+      '--backup-enabled',
+    ],
+    if (backupUrl.trim().isNotEmpty) ...<String>['--backup-url', backupUrl],
+    if (backupToken.trim().isNotEmpty) ...<String>[
+      '--backup-token',
+      backupToken,
+    ],
+    if (backupInterval.trim().isNotEmpty) ...<String>[
+      '--backup-interval',
+      backupInterval,
+    ],
+    if (blobStageUrl.trim().isNotEmpty) ...<String>[
+      '--blob-stage-url',
+      blobStageUrl,
+    ],
+    if (blobStageToken.trim().isNotEmpty) ...<String>[
+      '--blob-stage-token',
+      blobStageToken,
+    ],
+    if (blobStageThreshold.trim().isNotEmpty) ...<String>[
+      '--blob-stage-threshold',
+      blobStageThreshold,
+    ],
+  ];
+
+  /// 可选 relay/backup/blob-stage 透传参数（PascalCase）。
+  List<String> _optionalPowershellArgs() => <String>[
+    if (relayUrl.trim().isNotEmpty) ...<String>['-RelayUrl', relayUrl],
+    if (relayToken.trim().isNotEmpty) ...<String>['-RelayToken', relayToken],
+    if (backupEnabled || backupUrl.trim().isNotEmpty) ...<String>[
+      '-BackupEnabled',
+    ],
+    if (backupUrl.trim().isNotEmpty) ...<String>['-BackupUrl', backupUrl],
+    if (backupToken.trim().isNotEmpty) ...<String>['-BackupToken', backupToken],
+    if (backupInterval.trim().isNotEmpty) ...<String>[
+      '-BackupInterval',
+      backupInterval,
+    ],
+    if (blobStageUrl.trim().isNotEmpty) ...<String>[
+      '-BlobStageUrl',
+      blobStageUrl,
+    ],
+    if (blobStageToken.trim().isNotEmpty) ...<String>[
+      '-BlobStageToken',
+      blobStageToken,
+    ],
+    if (blobStageThreshold.trim().isNotEmpty) ...<String>[
+      '-BlobStageThreshold',
+      blobStageThreshold,
+    ],
+  ];
+
   /// 安装脚本/worker 通用的 kebab-case 参数序列（不含可执行名）。
   List<String> cliArgs() => <String>[
     '--hub-id',
@@ -55,21 +112,19 @@ class HubPairOptions {
     '--hub-key',
     hubKey,
     if (hubKeyId.trim().isNotEmpty) ...<String>['--hub-key-id', hubKeyId],
-    if (relayUrl.trim().isNotEmpty) ...<String>['--relay-url', relayUrl],
-    if (relayToken.trim().isNotEmpty) ...<String>['--relay-token', relayToken],
-    if (backupEnabled || backupUrl.trim().isNotEmpty) ...<String>[
-      '--backup-enabled',
-    ],
-    if (backupUrl.trim().isNotEmpty) ...<String>['--backup-url', backupUrl],
-    if (backupToken.trim().isNotEmpty) ...<String>['--backup-token', backupToken],
-    if (backupInterval.trim().isNotEmpty)
-      ...<String>['--backup-interval', backupInterval],
-    if (blobStageUrl.trim().isNotEmpty)
-      ...<String>['--blob-stage-url', blobStageUrl],
-    if (blobStageToken.trim().isNotEmpty)
-      ...<String>['--blob-stage-token', blobStageToken],
-    if (blobStageThreshold.trim().isNotEmpty)
-      ...<String>['--blob-stage-threshold', blobStageThreshold],
+    ..._optionalCliArgs(),
+  ];
+
+  /// Hub 卫星安装命令（带一次性 join code）的 kebab-case 参数序列。
+  List<String> satelliteCliArgs(String hubJoinCode) => <String>[
+    '--hub-id',
+    hubId,
+    '--hub-key',
+    hubKey,
+    if (hubKeyId.trim().isNotEmpty) ...<String>['--hub-key-id', hubKeyId],
+    '--hub-join-code',
+    hubJoinCode,
+    ..._optionalCliArgs(),
   ];
 
   /// Windows PowerShell 安装脚本参数序列（PascalCase，不含开关名）。
@@ -79,21 +134,19 @@ class HubPairOptions {
     '-HubKey',
     hubKey,
     if (hubKeyId.trim().isNotEmpty) ...<String>['-HubKeyId', hubKeyId],
-    if (relayUrl.trim().isNotEmpty) ...<String>['-RelayUrl', relayUrl],
-    if (relayToken.trim().isNotEmpty) ...<String>['-RelayToken', relayToken],
-    if (backupEnabled || backupUrl.trim().isNotEmpty) ...<String>[
-      '-BackupEnabled',
-    ],
-    if (backupUrl.trim().isNotEmpty) ...<String>['-BackupUrl', backupUrl],
-    if (backupToken.trim().isNotEmpty) ...<String>['-BackupToken', backupToken],
-    if (backupInterval.trim().isNotEmpty)
-      ...<String>['-BackupInterval', backupInterval],
-    if (blobStageUrl.trim().isNotEmpty)
-      ...<String>['-BlobStageUrl', blobStageUrl],
-    if (blobStageToken.trim().isNotEmpty)
-      ...<String>['-BlobStageToken', blobStageToken],
-    if (blobStageThreshold.trim().isNotEmpty)
-      ...<String>['-BlobStageThreshold', blobStageThreshold],
+    ..._optionalPowershellArgs(),
+  ];
+
+  /// Hub 卫星安装命令（带一次性 join code）的 PascalCase 参数序列。
+  List<String> satellitePowershellArgs(String hubJoinCode) => <String>[
+    '-HubId',
+    hubId,
+    '-HubKey',
+    hubKey,
+    if (hubKeyId.trim().isNotEmpty) ...<String>['-HubKeyId', hubKeyId],
+    '-HubJoinCode',
+    hubJoinCode,
+    ..._optionalPowershellArgs(),
   ];
 
   /// 目标设备上执行的 `dobuilder-agent hub pair ...` 命令（用于展示/手动兜底）。
@@ -192,8 +245,7 @@ HubPairResolution resolveHubPairOptions({
   }
   final status = hubStatus ?? const <String, dynamic>{};
   final config = hubConfig ?? const <String, dynamic>{};
-  final resolvedId =
-      _firstString(<Object?>[hubId, status['hubId']]) ?? '';
+  final resolvedId = _firstString(<Object?>[hubId, status['hubId']]) ?? '';
   final resolvedKey =
       _firstString(<Object?>[
         hubKey,
@@ -204,9 +256,7 @@ HubPairResolution resolveHubPairOptions({
   final resolvedKeyId =
       _firstString(<Object?>[hubKeyId, status['hubKeyId']]) ?? '';
   if (resolvedId.isEmpty || resolvedKey.isEmpty) {
-    return const HubPairResolution.unavailable(
-      kHubIdentityUnavailableGuidance,
-    );
+    return const HubPairResolution.unavailable(kHubIdentityUnavailableGuidance);
   }
   if (validateHubId(resolvedId) != null ||
       validateHubKey(resolvedKey) != null ||
@@ -342,9 +392,7 @@ HubInstallCommandResult buildHubInstallCommandWithPairing({
     arch: arch,
   );
   if (base.isEmpty) {
-    return const HubInstallCommandResult.unavailable(
-      '该平台暂不支持一键安装命令，请手动配对。',
-    );
+    return const HubInstallCommandResult.unavailable('该平台暂不支持一键安装命令，请手动配对。');
   }
   if (platform.trim() == 'windows') {
     final suffix = _quotePowerShellArgs(options.powershellArgs());
@@ -359,6 +407,91 @@ HubInstallCommandResult buildHubInstallCommandWithPairing({
   return HubInstallCommandResult.ready('$base $suffix');
 }
 
+/// 生成 Hub 模式（分身/空白设备）的一键安装命令：
+/// 云端一次性安装码换产物票 + 本地 Hub 一次性 join code 完成首次握手 pin。
+///
+/// 必填 `serverUrl` / `installCode` / `platform` / `hubId` / `hubKey` /
+/// `hubJoinCode`；可选 `arch` / `hubKeyId` / relay/backup/blob 透传参数。
+/// 必填缺失、平台不支持或 Hub 配对参数为空时返回空串。
+String buildHubSatelliteInstallCommand({
+  required String serverUrl,
+  required String installCode,
+  required String platform,
+  required String hubId,
+  required String hubKey,
+  required String hubJoinCode,
+  String hubKeyId = '',
+  String arch = '',
+  String relayUrl = '',
+  String relayToken = '',
+  bool backupEnabled = false,
+  String backupUrl = '',
+  String backupToken = '',
+  String backupInterval = '',
+  String blobStageUrl = '',
+  String blobStageToken = '',
+  String blobStageThreshold = '',
+}) {
+  final server = serverUrl.trim().replaceFirst(RegExp(r'/+$'), '');
+  final normalizedCode = installCode.trim();
+  final normalizedPlatform = platform.trim();
+  final normalizedArch = arch.trim();
+  final resolvedHubId = hubId.trim();
+  final resolvedHubKey = hubKey.trim();
+  final resolvedJoinCode = hubJoinCode.trim();
+  if (server.isEmpty ||
+      normalizedCode.isEmpty ||
+      resolvedHubId.isEmpty ||
+      resolvedHubKey.isEmpty ||
+      resolvedJoinCode.isEmpty ||
+      !kInstallCommandPlatforms.contains(normalizedPlatform)) {
+    return '';
+  }
+  final options = HubPairOptions(
+    hubId: resolvedHubId,
+    hubKey: resolvedHubKey,
+    hubKeyId: hubKeyId.trim(),
+    relayUrl: relayUrl.trim(),
+    relayToken: relayToken.trim(),
+    backupEnabled: backupEnabled,
+    backupUrl: backupUrl.trim(),
+    backupToken: backupToken.trim(),
+    backupInterval: backupInterval.trim(),
+    blobStageUrl: blobStageUrl.trim(),
+    blobStageToken: blobStageToken.trim(),
+    blobStageThreshold: blobStageThreshold.trim(),
+  );
+  if (normalizedPlatform == 'windows') {
+    final psUrl = '$server/api/artifacts/install.ps1';
+    final args = <String>[
+      '-Server',
+      server,
+      '-InstallCode',
+      normalizedCode,
+      '-Platform',
+      normalizedPlatform,
+      if (normalizedArch.isNotEmpty) ...<String>['-Arch', normalizedArch],
+      ...options.satellitePowershellArgs(resolvedJoinCode),
+    ];
+    return 'powershell -NoProfile -ExecutionPolicy Bypass -Command '
+        '"& ([scriptblock]::Create((irm ${_singleQuotePs(psUrl)}))) '
+        '${_quotePowerShellArgs(args)}"';
+  }
+  final scriptUrl = '$server/api/artifacts/install.sh';
+  final args = <String>[
+    '--server',
+    server,
+    '--install-code',
+    normalizedCode,
+    '--platform',
+    normalizedPlatform,
+    if (normalizedArch.isNotEmpty) ...<String>['--arch', normalizedArch],
+    ...options.satelliteCliArgs(resolvedJoinCode),
+  ];
+  return 'curl -fsSL ${_singleQuoteSh(scriptUrl)} | bash -s -- '
+      '${_quoteShellArgs(args)}';
+}
+
 /// 读取 `<数据目录>/config.json` 或上一级 `config.json` 里的 `hub` 区块。
 ///
 /// 桌面主程序默认数据目录是 `%APPDATA%/DoBuilder/data`，配置文件在上一级
@@ -368,9 +501,7 @@ Future<Map<String, dynamic>> readHubConfigForDataDirectory(
 ) async {
   final candidates = <File>[
     File('${dataDirectory.path}${Platform.pathSeparator}config.json'),
-    File(
-      '${dataDirectory.parent.path}${Platform.pathSeparator}config.json',
-    ),
+    File('${dataDirectory.parent.path}${Platform.pathSeparator}config.json'),
   ];
   for (final file in candidates) {
     try {
@@ -391,8 +522,7 @@ Future<Map<String, dynamic>> readHubConfigForDataDirectory(
   return const <String, dynamic>{};
 }
 
-String _singleQuoteSh(String value) =>
-    "'${value.replaceAll("'", r"'\''")}'";
+String _singleQuoteSh(String value) => "'${value.replaceAll("'", r"'\''")}'";
 
 String _singleQuotePs(String value) => "'${value.replaceAll("'", "''")}'";
 

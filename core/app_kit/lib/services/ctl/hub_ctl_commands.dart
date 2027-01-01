@@ -476,6 +476,132 @@ List<CtlCommand> buildHubCtlCommands() {
       },
     ),
     command(
+      name: 'hub.satellites',
+      action: 'satellites',
+      summary: '列出 Hub 本地分身/设备统一记录（状态/在线/传输/版本/审批策略）',
+      risk: CtlRisk.read,
+      params: _schema(<String, Object?>{
+        'includeRevoked': <String, Object?>{'type': 'boolean'},
+      }),
+      run: (client, context) async {
+        return Map<String, Object?>.from(
+          await client.invoke(
+            'hub.satellites.list',
+            args: <String, dynamic>{
+              'includeRevoked': context.boolArg('includeRevoked'),
+            },
+          ),
+        );
+      },
+    ),
+    command(
+      name: 'hub.satellite.create',
+      action: 'satellite.create',
+      summary: '新建待安装分身记录并生成一次性 join code（明文只返回这一次）',
+      risk: CtlRisk.write,
+      params: _schema(
+        <String, Object?>{
+          'label': <String, Object?>{'type': 'string', 'minLength': 1},
+          'platform': <String, Object?>{'type': 'string', 'minLength': 1},
+          'arch': <String, Object?>{'type': 'string'},
+        },
+        required: <String>['label', 'platform'],
+      ),
+      run: (client, context) async {
+        final args = <String, dynamic>{
+          'label': context.stringArg('label') ?? '',
+          'platform': context.stringArg('platform') ?? '',
+        };
+        final arch = context.stringArg('arch');
+        if (arch != null && arch.trim().isNotEmpty) {
+          args['arch'] = arch.trim();
+        }
+        return Map<String, Object?>.from(
+          await client.invoke('hub.satellites.create', args: args),
+        );
+      },
+    ),
+    command(
+      name: 'hub.satellite.rotate',
+      action: 'satellite.rotate',
+      summary: '为分身记录换一条一次性 join code（旧码立即失效）',
+      risk: CtlRisk.write,
+      params: _schema(
+        <String, Object?>{
+          'id': <String, Object?>{'type': 'string', 'minLength': 1},
+        },
+        required: <String>['id'],
+      ),
+      run: (client, context) async {
+        return Map<String, Object?>.from(
+          await client.invoke(
+            'hub.satellites.rotate',
+            args: <String, dynamic>{'id': context.stringArg('id') ?? ''},
+          ),
+        );
+      },
+    ),
+    command(
+      name: 'hub.satellite.revoke',
+      action: 'satellite.revoke',
+      summary: '撤销分身/设备信任并断开链路（保留记录与审计）',
+      risk: CtlRisk.destructive,
+      params: _schema(
+        <String, Object?>{
+          'id': <String, Object?>{'type': 'string', 'minLength': 1},
+        },
+        required: <String>['id'],
+      ),
+      run: (client, context) async {
+        return Map<String, Object?>.from(
+          await client.invoke(
+            'hub.satellites.revoke',
+            args: <String, dynamic>{'id': context.stringArg('id') ?? ''},
+          ),
+        );
+      },
+    ),
+    command(
+      name: 'hub.satellite.restore',
+      action: 'satellite.restore',
+      summary: '恢复被撤销的分身/设备信任',
+      risk: CtlRisk.write,
+      params: _schema(
+        <String, Object?>{
+          'id': <String, Object?>{'type': 'string', 'minLength': 1},
+        },
+        required: <String>['id'],
+      ),
+      run: (client, context) async {
+        return Map<String, Object?>.from(
+          await client.invoke(
+            'hub.satellites.restore',
+            args: <String, dynamic>{'id': context.stringArg('id') ?? ''},
+          ),
+        );
+      },
+    ),
+    command(
+      name: 'hub.satellite.remove',
+      action: 'satellite.remove',
+      summary: '删除分身记录、对应设备名册行与信任 pin 并断开链路',
+      risk: CtlRisk.destructive,
+      params: _schema(
+        <String, Object?>{
+          'id': <String, Object?>{'type': 'string', 'minLength': 1},
+        },
+        required: <String>['id'],
+      ),
+      run: (client, context) async {
+        return Map<String, Object?>.from(
+          await client.invoke(
+            'hub.satellites.remove',
+            args: <String, dynamic>{'id': context.stringArg('id') ?? ''},
+          ),
+        );
+      },
+    ),
+    command(
       name: 'hub.remove',
       action: 'remove',
       summary: '删除已配对终端 pin（含撤销记录）并立刻断开其链路',

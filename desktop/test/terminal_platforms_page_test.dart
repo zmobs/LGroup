@@ -1396,7 +1396,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  testWidgets('Hub 模式终端页按主终端服务与 peer Link 展示，不把云端通道当在线依据', (tester) async {
+  testWidgets('Hub 模式终端页展示唯一分身列表与其他终端折叠区', (tester) async {
     useLargeSurface(tester);
     final down = _FakeHubChatController(
       dataDirectory,
@@ -1409,7 +1409,8 @@ void main() {
     );
     await pumpPage(tester);
     expect(find.text('主终端服务未运行'), findsOneWidget);
-    expect(find.text('已配对终端链路'), findsOneWidget);
+    expect(find.text('已配对终端链路'), findsNothing);
+    expect(find.text('设备名册'), findsNothing);
     expect(find.textContaining('云端 在线'), findsNothing);
     expect(
       find.byKey(const ValueKey<String>('hub-install-pair-guidance')),
@@ -1419,27 +1420,70 @@ void main() {
       find.byKey(const ValueKey<String>('hub-install-pair-command')),
       findsNothing,
     );
+    expect(
+      find.byKey(const ValueKey<String>('hub-add-satellite')),
+      findsOneWidget,
+    );
     expect(find.textContaining('主终端服务未运行'), findsWidgets);
+    expect(find.textContaining('还没有分身：'), findsOneWidget);
 
     final up = _FakeHubChatController(
       dataDirectory,
       connectedValue: true,
       peersValue: <Map<String, dynamic>>[
         <String, dynamic>{
-          'peerId': 'dev_1',
+          'peerId': 'dev_sat',
           'kind': 'satellite',
-          'name': '书房分身',
+          'name': '旧链路分身',
           'platform': 'linux',
           'online': true,
-          'transports': <String>['lan', 'relay'],
+          'transports': <String>['lan'],
         },
         <String, dynamic>{
-          'peerId': 'dev_2',
-          'kind': 'satellite',
-          'name': '客厅分身',
-          'platform': 'windows',
+          'peerId': 'dev_mob',
+          'kind': 'mobile',
+          'name': '手机',
+          'platform': 'harmonyos',
           'online': false,
           'transports': <String>[],
+        },
+      ],
+      satellitesValue: <Map<String, dynamic>>[
+        <String, dynamic>{
+          'id': 'sat_1',
+          'label': '书房分身',
+          'platform': 'linux',
+          'arch': 'x64',
+          'state': 'online',
+          'online': true,
+          'transports': <String>['lan', 'relay'],
+          'version': '0.1.0+abc1234.20270101',
+        },
+        <String, dynamic>{
+          'id': 'sat_2',
+          'label': '客厅分身',
+          'platform': 'windows',
+          'arch': 'x64',
+          'state': 'offline',
+          'online': false,
+          'transports': <String>[],
+          'version': '',
+        },
+        <String, dynamic>{
+          'id': 'sat_3',
+          'label': '待装分身',
+          'platform': 'macos',
+          'arch': 'arm64',
+          'state': 'pending_install',
+          'online': false,
+        },
+        <String, dynamic>{
+          'id': 'sat_4',
+          'label': '已撤销分身',
+          'platform': 'macos',
+          'state': 'revoked',
+          'revoked': true,
+          'online': false,
         },
       ],
     );
@@ -1451,13 +1495,23 @@ void main() {
     expect(find.text('主终端服务运行中'), findsOneWidget);
     expect(find.text('书房分身'), findsOneWidget);
     expect(find.text('客厅分身'), findsOneWidget);
+    expect(find.text('待装分身'), findsOneWidget);
+    expect(find.text('已撤销分身'), findsOneWidget);
     expect(find.text('在线'), findsOneWidget);
-    expect(find.text('未连接主终端'), findsOneWidget);
+    expect(find.text('离线'), findsOneWidget);
+    expect(find.text('待安装'), findsOneWidget);
+    expect(find.text('已撤销'), findsOneWidget);
     expect(find.textContaining('LAN / 中转'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey<String>('hub-install-pair-signin-guidance')),
-      findsOneWidget,
-    );
+    expect(find.textContaining('版本：0.1.0+abc1234.20270101'), findsOneWidget);
+    expect(find.textContaining('离线'), findsWidgets);
+    expect(find.text('旧链路分身'), findsNothing);
+    expect(find.text('手机'), findsNothing);
+    expect(find.text('其他终端（UI / 手机 / CLI，1）'), findsOneWidget);
+    await tester.tap(find.text('其他终端（UI / 手机 / CLI，1）'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('手机'), findsOneWidget);
+    expect(find.text('旧链路分身'), findsNothing);
+
     expect(
       find.byKey(const ValueKey<String>('hub-install-pair-command')),
       findsNothing,
@@ -1471,6 +1525,37 @@ void main() {
     expect(command.data, contains('--hub-id'));
     expect(command.data, contains('--hub-key'));
     expect(command.data, contains("--hub-key-id 'key_test'"));
+  });
+
+  testWidgets('Hub 模式「添加分身」创建本地分身并在未登录时提示先登录', (tester) async {
+    useLargeSurface(tester);
+    final hub = _FakeHubChatController(
+      dataDirectory,
+      connectedValue: true,
+      peersValue: const <Map<String, dynamic>>[],
+    );
+    addTearDown(hub.dispose);
+    await tester.pumpWidget(
+      buildPage(slotsService(<Map<String, dynamic>>[]), chatService: hub),
+    );
+    await pumpPage(tester);
+    await tester.tap(find.byKey(const ValueKey<String>('hub-add-satellite')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('hub-satellite-label')),
+      '新分身',
+    );
+    await tester.tap(
+      find.byKey(const ValueKey<String>('hub-satellite-submit')),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(hub.createCalls, hasLength(1));
+    expect(hub.createCalls.single['label'], '新分身');
+    expect(hub.createCalls.single['platform'], 'macos');
+    expect(find.text('新分身'), findsOneWidget);
+    expect(find.textContaining('需要先用左下角账号按钮登录'), findsOneWidget);
   });
 }
 
@@ -1526,16 +1611,22 @@ class _FakeChatService extends ChatService {
   }
 }
 
-/// 只覆盖 Hub 模式终端页需要的服务 / peer Link 状态的控制器替身。
+/// 只覆盖 Hub 模式终端页需要的服务 / peer Link / 分身列表状态的控制器替身。
 class _FakeHubChatController extends HubChatController {
   _FakeHubChatController(
     Directory dir, {
     required this.connectedValue,
     required this.peersValue,
-  }) : super(dataDirectory: dir, autoLaunchHub: false);
+    List<Map<String, dynamic>> satellitesValue = const <Map<String, dynamic>>[],
+  }) : satellites = <Map<String, dynamic>>[
+         for (final item in satellitesValue) Map<String, dynamic>.from(item),
+       ],
+       super(dataDirectory: dir, autoLaunchHub: false);
 
   final bool connectedValue;
   final List<Map<String, dynamic>> peersValue;
+  final List<Map<String, dynamic>> satellites;
+  final List<Map<String, String>> createCalls = <Map<String, String>>[];
 
   @override
   bool get isConnected => connectedValue;
@@ -1569,6 +1660,22 @@ class _FakeHubChatController extends HubChatController {
   String? get hubPeersError => null;
 
   @override
+  List<Map<String, dynamic>> get hubSatellites =>
+      List<Map<String, dynamic>>.unmodifiable(satellites);
+
+  @override
+  bool get hubSatellitesLoaded => true;
+
+  @override
+  bool get hubSatellitesLoading => false;
+
+  @override
+  String? get hubSatellitesError => null;
+
+  @override
+  String? get hubSatelliteActionError => null;
+
+  @override
   bool get hubDevicesLoaded => true;
 
   @override
@@ -1579,6 +1686,42 @@ class _FakeHubChatController extends HubChatController {
 
   @override
   Future<void> refreshHubPeers({bool includeRevoked = false}) async {}
+
+  @override
+  Future<void> refreshHubSatellites({bool includeRevoked = false}) async {}
+
+  @override
+  Future<Map<String, dynamic>?> createHubSatellite({
+    required String label,
+    required String platform,
+    String arch = '',
+    String approvalMode = 'confirm',
+    bool allowWriteAuto = false,
+    bool allowMediumAuto = false,
+  }) async {
+    createCalls.add(<String, String>{
+      'label': label,
+      'platform': platform,
+      'arch': arch,
+    });
+    final satellite = <String, dynamic>{
+      'id': 'sat_new',
+      'label': label,
+      'platform': platform,
+      'arch': arch,
+      'state': 'pending_install',
+      'online': false,
+    };
+    satellites.add(satellite);
+    notifyListeners();
+    return <String, dynamic>{
+      'satellite': satellite,
+      'joinCode': 'join_code_new',
+      'joinExpiresAt': DateTime.now()
+          .add(const Duration(minutes: 30))
+          .millisecondsSinceEpoch,
+    };
+  }
 
   @override
   Future<void> refreshHubDevices() async {}

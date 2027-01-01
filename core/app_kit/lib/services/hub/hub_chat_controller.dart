@@ -31,6 +31,7 @@ class HubChatController extends ChangeNotifier
     implements
         ChatController,
         HubPairingCodeController,
+        HubSatelliteController,
         HubDeviceManagementController {
   HubChatController({
     required Directory dataDirectory,
@@ -92,6 +93,13 @@ class HubChatController extends ChangeNotifier
   int _hubPeersRevision = 0;
   String? _hubPeersError;
   String? _hubPeerActionError;
+  List<Map<String, dynamic>> _hubSatellites = const <Map<String, dynamic>>[];
+  bool _hubSatellitesLoaded = false;
+  bool _hubSatellitesLoading = false;
+  bool _hubSatellitesIncludeRevoked = false;
+  int _hubSatellitesRevision = 0;
+  String? _hubSatellitesError;
+  String? _hubSatelliteActionError;
   Map<String, dynamic>? _hubPairCode;
   String? _hubPairError;
   bool _hubPairBusy = false;
@@ -641,6 +649,10 @@ class HubChatController extends ChangeNotifier
         unawaited(_refreshDevices());
       case 'peers.updated':
         unawaited(refreshHubPeers(includeRevoked: _hubPeersIncludeRevoked));
+      case 'satellites.updated':
+        unawaited(
+          refreshHubSatellites(includeRevoked: _hubSatellitesIncludeRevoked),
+        );
       case 'link.changed':
         unawaited(refreshHubPeers(includeRevoked: _hubPeersIncludeRevoked));
       case 'task.created':
@@ -683,6 +695,7 @@ class HubChatController extends ChangeNotifier
       _refreshBots(),
       _refreshDevices(),
       refreshHubPeers(includeRevoked: _hubPeersIncludeRevoked),
+      refreshHubSatellites(includeRevoked: _hubSatellitesIncludeRevoked),
       _refreshPendingConfirmations(),
     ]);
     await _persistCache(force: true);
@@ -976,6 +989,307 @@ class HubChatController extends ChangeNotifier
   void _setHubPeerActionError(String message) {
     _hubPeerActionError = message;
     _notify();
+  }
+
+  // ---- 分身列表与操作（hub.satellites.*） ----
+
+  @override
+  List<Map<String, dynamic>> get hubSatellites =>
+      List<Map<String, dynamic>>.unmodifiable(_hubSatellites);
+
+  @override
+  bool get hubSatellitesLoaded => _hubSatellitesLoaded;
+
+  @override
+  bool get hubSatellitesLoading => _hubSatellitesLoading;
+
+  @override
+  String? get hubSatellitesError => _hubSatellitesError;
+
+  @override
+  String? get hubSatelliteActionError => _hubSatelliteActionError;
+
+  @override
+  void clearHubSatelliteActionError() {
+    if (_hubSatelliteActionError == null) {
+      return;
+    }
+    _hubSatelliteActionError = null;
+    _notify();
+  }
+
+  void _setHubSatelliteActionError(String message) {
+    _hubSatelliteActionError = message;
+    _notify();
+  }
+
+  /// 刷新分身列表（`hub.satellites.list`）；失败保留旧列表并写入错误。
+  @override
+  Future<void> refreshHubSatellites({bool includeRevoked = false}) async {
+    if (_disposed) {
+      return;
+    }
+    _hubSatellitesIncludeRevoked = includeRevoked;
+    final revision = ++_hubSatellitesRevision;
+    if (!isConnected) {
+      _hubSatellitesLoading = false;
+      _hubSatellitesError = _hubSatellitesLoaded ? null : '未连接到主终端服务';
+      _notify();
+      return;
+    }
+    _hubSatellitesLoading = true;
+    _hubSatellitesError = null;
+    _notify();
+    try {
+      final result = await _invoke('hub.satellites.list', <String, dynamic>{
+        'includeRevoked': includeRevoked,
+      });
+      if (_disposed || revision != _hubSatellitesRevision) {
+        return;
+      }
+      final raw = result['satellites'];
+      final rows = <Map<String, dynamic>>[];
+      if (raw is List) {
+        for (final item in raw) {
+          if (item is Map) {
+            rows.add(Map<String, dynamic>.from(item));
+          }
+        }
+      }
+      _hubSatellites = rows;
+      _hubSatellitesLoaded = true;
+      _hubSatellitesError = null;
+    } on Object catch (error, stackTrace) {
+      if (_disposed || revision != _hubSatellitesRevision) {
+        return;
+      }
+      AppLogger.instance.warn(
+        'Hub',
+        '加载分身列表失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      _hubSatellitesError = _errorText(error);
+    } finally {
+      if (!_disposed && revision == _hubSatellitesRevision) {
+        _hubSatellitesLoading = false;
+        _notify();
+      }
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>?> createHubSatellite({
+    required String label,
+    required String platform,
+    String arch = '',
+    String approvalMode = 'confirm',
+    bool allowWriteAuto = false,
+    bool allowMediumAuto = false,
+  }) async {
+    if (!isConnected) {
+      _setHubSatelliteActionError('未连接到主终端服务');
+      return null;
+    }
+    final trimmedLabel = label.trim();
+    final trimmedPlatform = platform.trim();
+    if (trimmedLabel.isEmpty || trimmedPlatform.isEmpty) {
+      _setHubSatelliteActionError('新增分身需要名称与平台');
+      return null;
+    }
+    _hubSatelliteActionError = null;
+    try {
+      final result = await _invoke('hub.satellites.create', <String, dynamic>{
+        'label': trimmedLabel,
+        'platform': trimmedPlatform,
+        'arch': arch.trim(),
+        'approvalMode': approvalMode,
+        'allowWriteAuto': allowWriteAuto,
+        'allowMediumAuto': allowMediumAuto,
+      });
+      final raw = result['satellite'];
+      if (raw is! Map) {
+        _setHubSatelliteActionError('主终端没有返回分身记录');
+        return null;
+      }
+      await refreshHubSatellites(includeRevoked: _hubSatellitesIncludeRevoked);
+      return Map<String, dynamic>.from(result);
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Hub',
+        '新增分身失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      _setHubSatelliteActionError(_errorText(error));
+      onBotError?.call(_errorText(error));
+      return null;
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>?> rotateHubSatelliteJoinCode(String id) async {
+    final target = id.trim();
+    if (!isConnected || target.isEmpty) {
+      _setHubSatelliteActionError(isConnected ? '缺少分身 id' : '未连接到主终端服务');
+      return null;
+    }
+    _hubSatelliteActionError = null;
+    try {
+      final result = await _invoke('hub.satellites.rotate', <String, dynamic>{
+        'id': target,
+      });
+      await refreshHubSatellites(includeRevoked: _hubSatellitesIncludeRevoked);
+      return Map<String, dynamic>.from(result);
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Hub',
+        '轮换分身 join code 失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      _setHubSatelliteActionError(_errorText(error));
+      onBotError?.call(_errorText(error));
+      return null;
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>?> updateHubSatellite({
+    required String id,
+    String? label,
+    String? platform,
+    String? arch,
+    String? approvalMode,
+    bool? allowWriteAuto,
+    bool? allowMediumAuto,
+  }) async {
+    final target = id.trim();
+    if (!isConnected || target.isEmpty) {
+      _setHubSatelliteActionError(isConnected ? '缺少分身 id' : '未连接到主终端服务');
+      return null;
+    }
+    _hubSatelliteActionError = null;
+    try {
+      final result = await _invoke('hub.satellites.update', <String, dynamic>{
+        'id': target,
+        'label': ?label,
+        'platform': ?platform,
+        'arch': ?arch,
+        'approvalMode': ?approvalMode,
+        'allowWriteAuto': ?allowWriteAuto,
+        'allowMediumAuto': ?allowMediumAuto,
+      });
+      final raw = result['satellite'];
+      await refreshHubSatellites(includeRevoked: _hubSatellitesIncludeRevoked);
+      return raw is Map ? Map<String, dynamic>.from(raw) : null;
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Hub',
+        '更新分身失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      _setHubSatelliteActionError(_errorText(error));
+      onBotError?.call(_errorText(error));
+      return null;
+    }
+  }
+
+  @override
+  Future<bool> revokeHubSatellite(String id) async {
+    final target = id.trim();
+    if (!isConnected || target.isEmpty) {
+      _setHubSatelliteActionError(isConnected ? '缺少分身 id' : '未连接到主终端服务');
+      return false;
+    }
+    _hubSatelliteActionError = null;
+    try {
+      final result = await _invoke('hub.satellites.revoke', <String, dynamic>{
+        'id': target,
+      });
+      final revoked = result['revoked'] == true;
+      if (!revoked) {
+        _setHubSatelliteActionError('该分身尚未接入设备，无法撤销信任');
+        return false;
+      }
+      await refreshHubSatellites(includeRevoked: _hubSatellitesIncludeRevoked);
+      return true;
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Hub',
+        '撤销分身信任失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      _setHubSatelliteActionError(_errorText(error));
+      onBotError?.call(_errorText(error));
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> restoreHubSatellite(String id) async {
+    final target = id.trim();
+    if (!isConnected || target.isEmpty) {
+      _setHubSatelliteActionError(isConnected ? '缺少分身 id' : '未连接到主终端服务');
+      return false;
+    }
+    _hubSatelliteActionError = null;
+    try {
+      final result = await _invoke('hub.satellites.restore', <String, dynamic>{
+        'id': target,
+      });
+      final restored = result['restored'] == true;
+      if (!restored) {
+        _setHubSatelliteActionError('该分身尚未接入设备，无需恢复');
+        return false;
+      }
+      await refreshHubSatellites(includeRevoked: _hubSatellitesIncludeRevoked);
+      return true;
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Hub',
+        '恢复分身信任失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      _setHubSatelliteActionError(_errorText(error));
+      onBotError?.call(_errorText(error));
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> removeHubSatellite(String id) async {
+    final target = id.trim();
+    if (!isConnected || target.isEmpty) {
+      _setHubSatelliteActionError(isConnected ? '缺少分身 id' : '未连接到主终端服务');
+      return false;
+    }
+    _hubSatelliteActionError = null;
+    try {
+      final result = await _invoke('hub.satellites.remove', <String, dynamic>{
+        'id': target,
+      });
+      final removed = result['removed'] == true;
+      if (!removed) {
+        _setHubSatelliteActionError('分身不存在：$target');
+        return false;
+      }
+      await refreshHubSatellites(includeRevoked: _hubSatellitesIncludeRevoked);
+      return true;
+    } on Object catch (error, stackTrace) {
+      AppLogger.instance.warn(
+        'Hub',
+        '移除分身失败',
+        error: error,
+        stackTrace: stackTrace,
+      );
+      _setHubSatelliteActionError(_errorText(error));
+      onBotError?.call(_errorText(error));
+      return false;
+    }
   }
 
   // ---- 一次性配对码会合（hub.pair.*） ----

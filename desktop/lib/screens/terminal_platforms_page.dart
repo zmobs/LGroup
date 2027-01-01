@@ -35,10 +35,8 @@ import 'package:lgroup_app_kit/services/chat/pairing_service.dart';
 import 'package:lgroup_app_kit/services/chat/ssh_maintenance_key.dart';
 import 'package:lgroup_app_kit/services/deskflow/deskflow_lan_service.dart';
 import 'package:lgroup_app_kit/services/hub/hub_chat_controller.dart';
-import 'package:lgroup_app_kit/services/hub/hub_device_controller.dart';
 import 'package:lgroup_app_kit/services/hub/hub_pairing_controller.dart';
 import 'package:lgroup_app_kit/services/network/network_channel_supervisor.dart';
-import 'package:lgroup_app_kit/widgets/hub_device_panel.dart';
 import 'package:lgroup_app_kit/widgets/enroll_install_panel.dart';
 import 'package:lgroup_app_kit/widgets/install_command_panel.dart';
 import 'package:lgroup_app_kit/widgets/page_header.dart';
@@ -48,6 +46,7 @@ import 'package:lgroup_app_kit/widgets/terminal_extra_dialog.dart';
 import 'package:lgroup_app_kit/widgets/terminal_slot_editor_dialog.dart';
 
 import 'terminal_satellite_apps_tab.dart';
+import 'hub_install_code_client.dart';
 import 'hub_install_pair_command.dart';
 
 import 'capability_docs_page.dart';
@@ -378,6 +377,7 @@ class TerminalPlatformsPage extends StatefulWidget {
     this.appInvocation,
     this.onOpenComplexTask,
     this.artifactsService,
+    this.installCodeClient,
     this.isActive = true,
   });
 
@@ -415,6 +415,9 @@ class TerminalPlatformsPage extends StatefulWidget {
 
   /// 产物索引接口；测试注入 MockClient 的实例，正式环境按需创建。
   final ArtifactIndexService? artifactsService;
+
+  /// Hub 模式申请云端安装码的客户端；测试注入 MockClient 的实例。
+  final HubInstallCodeClient? installCodeClient;
 
   /// 是否是当前可见分区；不可见时停止 20 秒在线轮询。
   final bool isActive;
@@ -550,15 +553,12 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
   /// Hub 配置（`config.json` 的 `hub` 区块）：用于可选 relay/backup 参数透传。
   Map<String, dynamic> _hubConfig = const <String, dynamic>{};
 
-  /// Hub 模式下空白设备的一键安装命令，按席位 id 暂存（含配对码与过期时间）。
-  final Map<String, _HubInstallEntry> _hubCommands =
-      <String, _HubInstallEntry>{};
+  /// Hub 模式分身安装命令暂存：分身 id → join code / 命令 / 过期时间。
+  final Map<String, _HubSatelliteInstallEntry> _hubSatelliteCommands =
+      <String, _HubSatelliteInstallEntry>{};
 
-  /// Hub 模式是否已尝试读取云端分身席位（登录后自动补拉）。
-  bool _hubSlotsLoaded = false;
-
-  /// Hub 模式下席位/配额/产物签名；签名不变时不 setState，避免整页反复重建。
-  String _hubSlotsSignature = '';
+  late final HubInstallCodeClient _installCodeClient =
+      widget.installCodeClient ?? HubInstallCodeClient();
 
   bool _loading = true;
   bool _refreshing = false;
@@ -727,90 +727,9 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
       await hub.connect();
     }
     await hub.refreshHubPeers();
-    final deviceController = hub is HubDeviceManagementController
-        ? hub as HubDeviceManagementController
-        : null;
-    if (deviceController != null) {
-      await deviceController.refreshHubDevices();
+    if (hub is HubSatelliteController) {
+      await hub.refreshHubSatellites(includeRevoked: true);
     }
-    await _loadHubSlots();
-  }
-
-  /// Hub 模式下补拉云端分身席位与产物索引：空席位要先生成 6 位配对码才能
-  /// 组装带 Hub 配对参数的一键安装命令（写凭据用的仍是云端名额码）。
-  Future<void> _loadHubSlots() async {
-    final account = widget.account;
-    if (account == null || !account.signedIn) {
-      _hubSlotsLoaded = true;
-      final cleared = _hubSlotsSignature.isNotEmpty;
-      if (!mounted || !cleared) {
-        return;
-      }
-      _hubSlotsSignature = '';
-      setState(() {
-        _slots = const <TerminalSlot>[];
-        _limits = null;
-        _credentials = null;
-        _artifacts = const <SatelliteArtifact>[];
-        _hubCommands.clear();
-      });
-      return;
-    }
-    try {
-      final store = account.data;
-      await store.loadSlots();
-      await store.loadArtifacts();
-      if (!mounted) {
-        return;
-      }
-      final credentials = account.terminal;
-      final signature = _hubSlotsSignatureOf(
-        store.slots,
-        store.slotsLimits,
-        credentials?.terminalId ?? '',
-        store.artifacts.length,
-      );
-      _hubSlotsLoaded = true;
-      if (signature == _hubSlotsSignature) {
-        return;
-      }
-      _hubSlotsSignature = signature;
-      setState(() {
-        _slots = store.slots;
-        _limits = store.slotsLimits;
-        _credentials = credentials;
-        _artifacts = store.artifacts;
-        _hubCommands.removeWhere(
-          (slotId, _) => !store.slots.any((slot) => slot.id == slotId),
-        );
-      });
-    } catch (error, stackTrace) {
-      AppLogger.instance.warn(
-        'TerminalPlatform',
-        '读取 Hub 模式分身席位失败',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      if (mounted) {
-        _hubSlotsLoaded = true;
-      }
-    }
-  }
-
-  static String _hubSlotsSignatureOf(
-    List<TerminalSlot> slots,
-    TerminalSlotLimits? limits,
-    String terminalId,
-    int artifactCount,
-  ) {
-    return <String>[
-      for (final slot in slots)
-        '${slot.id}|${slot.status.name}|${slot.terminalId ?? ''}|'
-            '${slot.pairingCode}|${slot.label}',
-      '${limits?.satellites}|${limits?.used}',
-      terminalId,
-      '$artifactCount',
-    ].join(';');
   }
 
   static bool _sameMap(Map<String, dynamic> a, Map<String, dynamic> b) {
@@ -847,8 +766,14 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
             return;
           }
           final hub = _hubController;
+          final satelliteController = hub is HubSatelliteController
+              ? hub
+              : null;
           if (hub != null &&
-              (!hub.hubPeersLoaded || _hubConfig.isEmpty || !_hubSlotsLoaded)) {
+              (!hub.hubPeersLoaded ||
+                  _hubConfig.isEmpty ||
+                  (satelliteController != null &&
+                      !satelliteController.hubSatellitesLoaded))) {
             unawaited(_refreshHubState());
           }
         });
@@ -914,7 +839,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
     _wasSignedIn = signedIn;
     if (_hubMode) {
       if (changed && widget.isActive) {
-        unawaited(_loadHubSlots());
+        unawaited(_refreshHubState());
       }
       return;
     }
@@ -1655,51 +1580,61 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
     await _showSlotActions(_slotById(fresh.id) ?? fresh);
   }
 
-  /// Hub 模式下为空白设备新增分身席位，建完直接生成一键安装命令。
-  Future<void> _createHubSlot() async {
-    final account = widget.account;
-    if (account == null || !account.signedIn || _busy) {
+  HubPairResolution _resolveHubPairing(HubPairingController hub) {
+    final hubChat = hub is HubChatController ? hub : null;
+    return resolveHubPairOptions(
+      connected: hub.isConnected,
+      hubId: hub.hubId,
+      hubKey: hub.hubPublicKey,
+      hubKeyId: hub.hubKeyId,
+      hubStatus: hubChat?.hubStatus,
+      hubConfig: _hubConfig,
+    );
+  }
+
+  /// Hub 模式下「添加分身」：先本地建分身拿到一次性 join code，再申请云端
+  /// 安装码并生成一键安装命令（未登录/无终端凭据时仅创建分身并提示登录）。
+  Future<void> _addHubSatellite() async {
+    final hub = _hubController;
+    final satellites = hub is HubSatelliteController ? hub : null;
+    if (satellites == null || _busy) {
       return;
     }
-    if (_quota.isFull) {
-      context.showAppMessage(
-        '分身实例已满：每个账号最多 ${_quota.satellites} 个分身实例。'
-        '先在实例菜单里删除一个旧实例，再新增。',
-      );
-      return;
-    }
-    final values = await showDialog<TerminalSlotFormResult>(
+    final values = await showDialog<_HubSatelliteFormResult>(
       context: context,
-      builder: (dialogContext) =>
-          TerminalSlotEditorDialog(implementations: _effectiveImplementations),
+      builder: (dialogContext) => const _HubSatelliteDialog(),
     );
     if (values == null || !mounted) {
       return;
     }
     setState(() => _busy = true);
-    TerminalSlot? created;
+    Map<String, dynamic>? created;
     try {
-      created = await _createSlotAction(
+      final result = await satellites.createHubSatellite(
         label: values.label,
         platform: values.platform,
-        chatEnabled: values.chatEnabled,
+        arch: values.arch,
         approvalMode: values.approvalMode,
-        allowWriteAuto: values.allowWriteAuto,
-        allowMediumAuto: values.allowMediumAuto,
-        extra: satelliteSlotExtra(
-          const <String, String>{},
-          implId: values.implId,
-          arch: values.arch,
-        ),
       );
       if (!mounted) {
         return;
       }
-      context.showAppMessage('已新增分身实例「${values.label}」。');
-      await _loadHubSlots();
+      if (result == null) {
+        context.showAppError(
+          satellites.hubSatelliteActionError ?? '新增分身失败，请稍后重试。',
+        );
+        return;
+      }
+      final rawSatellite = result['satellite'];
+      if (rawSatellite is! Map) {
+        context.showAppError('主终端没有返回分身记录。');
+        return;
+      }
+      created = Map<String, dynamic>.from(rawSatellite);
+      context.showAppMessage('已添加分身「${values.label}」。');
     } catch (error) {
       if (mounted) {
-        context.showAppError('新增实例失败：$error');
+        context.showAppError('新增分身失败：$error');
       }
     } finally {
       if (mounted) {
@@ -1709,35 +1644,52 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
     if (!mounted || created == null) {
       return;
     }
-    final fresh = _slotById(created.id) ?? created;
-    await _generateHubInstall(fresh);
+    final rawJoinCode = created['joinCode'];
+    final joinCode = rawJoinCode is String ? rawJoinCode.trim() : '';
+    final joinExpiresAt = _asMillis(created['joinExpiresAt']);
+    await _generateHubSatelliteCommand(
+      created,
+      joinCode: joinCode.isEmpty ? null : joinCode,
+      joinExpiresAt: joinExpiresAt,
+    );
   }
 
-  /// 为 Hub 模式的空白设备生成「一键安装 + Hub pin」命令：云端 6 位名额码负责
-  /// 换下载票据与写凭据，Hub 的 hubId / hubKey 负责安装后自动 pin 住主终端。
-  Future<void> _generateHubInstall(TerminalSlot slot) async {
-    final account = widget.account;
+  /// 为分身生成 / 换一条安装命令：Hub 未就绪时沿用 guidance，不生成无效命令；
+  /// 缺少账号/终端凭据时只提示先登录（分身与 join code 仍已本地创建）。
+  Future<void> _generateHubSatelliteCommand(
+    Map<String, dynamic> satellite, {
+    String? joinCode,
+    int? joinExpiresAt,
+    bool forceRotate = false,
+  }) async {
     final hub = _hubController;
-    if (account == null || !account.signedIn || hub == null || _busy) {
+    final satellites = hub is HubSatelliteController ? hub : null;
+    if (hub == null || satellites == null || _busy) {
       return;
     }
-    final hubChat = hub is HubChatController ? hub : null;
-    final resolution = resolveHubPairOptions(
-      connected: hub.isConnected,
-      hubId: hub.hubId,
-      hubKey: hub.hubPublicKey,
-      hubKeyId: hub.hubKeyId,
-      hubStatus: hubChat?.hubStatus,
-      hubConfig: _hubConfig,
-    );
+    final id = '${satellite['id'] ?? ''}'.trim();
+    if (id.isEmpty) {
+      return;
+    }
+    final resolution = _resolveHubPairing(hub);
     if (!resolution.isReady) {
       context.showAppMessage(resolution.guidance);
       return;
     }
+    final account = widget.account;
+    final terminal = account?.terminal;
+    if (account == null || !account.signedIn) {
+      context.showAppMessage('已创建分身，但生成安装命令需要先用左下角账号按钮登录账号并等待本机终端凭据就绪。');
+      return;
+    }
+    if (terminal == null ||
+        terminal.terminalId.trim().isEmpty ||
+        terminal.token.trim().isEmpty) {
+      context.showAppMessage('本机终端凭据未就绪：请稍候重试或重新登录账号后再生成安装命令。');
+      return;
+    }
     final serverUrl = normalizeChatServerUrl(
-      account.serverUrl.isNotEmpty
-          ? account.serverUrl
-          : (account.terminal?.serverUrl ?? ''),
+      account.serverUrl.isNotEmpty ? account.serverUrl : terminal.serverUrl,
     );
     if (serverUrl.isEmpty) {
       context.showAppError('缺少服务器地址，请重新登录后再生成。');
@@ -1745,41 +1697,189 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
     }
     setState(() => _busy = true);
     try {
-      final code = await _createPairingCodeAction(
-        slot.id,
-        room: slot.room.isEmpty ? null : slot.room,
+      var resolvedJoinCode = (joinCode ?? '').trim();
+      var resolvedJoinExpiresAt = joinExpiresAt;
+      if (forceRotate || resolvedJoinCode.isEmpty) {
+        final rotated = await satellites.rotateHubSatelliteJoinCode(id);
+        if (!mounted) {
+          return;
+        }
+        if (rotated == null) {
+          context.showAppError(
+            satellites.hubSatelliteActionError ?? '轮换配对码失败，请稍后重试。',
+          );
+          return;
+        }
+        final rawJoin = rotated['joinCode'];
+        resolvedJoinCode = rawJoin is String ? rawJoin.trim() : '';
+        resolvedJoinExpiresAt =
+            _asMillis(rotated['joinExpiresAt']) ?? resolvedJoinExpiresAt;
+        if (resolvedJoinCode.isEmpty) {
+          context.showAppError('主终端没有返回新的配对码。');
+          return;
+        }
+      }
+      final installCode = await _installCodeClient.createInstallCode(
+        serverUrl: serverUrl,
+        terminalId: terminal.terminalId,
+        token: terminal.token,
       );
       if (!mounted) {
         return;
       }
-      final result = buildHubInstallCommandWithPairing(
+      final options = resolution.options!;
+      final platform = '${satellite['platform'] ?? ''}'.trim();
+      final arch = '${satellite['arch'] ?? ''}'.trim();
+      final command = buildHubSatelliteInstallCommand(
         serverUrl: serverUrl,
-        platform: slot.platform,
-        code: code.code,
-        arch: slot.arch,
-        pairing: resolution,
+        installCode: installCode.code,
+        platform: platform,
+        arch: arch,
+        hubId: options.hubId,
+        hubKey: options.hubKey,
+        hubKeyId: options.hubKeyId,
+        hubJoinCode: resolvedJoinCode,
+        relayUrl: options.relayUrl,
+        relayToken: options.relayToken,
+        backupEnabled: options.backupEnabled,
+        backupUrl: options.backupUrl,
+        backupToken: options.backupToken,
+        backupInterval: options.backupInterval,
+        blobStageUrl: options.blobStageUrl,
+        blobStageToken: options.blobStageToken,
+        blobStageThreshold: options.blobStageThreshold,
       );
-      if (!result.isReady) {
-        context.showAppError(result.guidance);
+      if (command.isEmpty) {
+        context.showAppError('该平台暂不支持一键安装命令，请手动配对。');
         return;
       }
+      final joinExpiry = resolvedJoinExpiresAt == null
+          ? installCode.expiresAt
+          : DateTime.fromMillisecondsSinceEpoch(resolvedJoinExpiresAt);
+      final expiresAt = joinExpiry.isBefore(installCode.expiresAt)
+          ? joinExpiry
+          : installCode.expiresAt;
       setState(() {
-        _codes[slot.id] = code;
-        _hubCommands[slot.id] = _HubInstallEntry(
-          code: code,
-          command: result.command,
+        _hubSatelliteCommands[id] = _HubSatelliteInstallEntry(
+          joinCode: resolvedJoinCode,
+          command: command,
+          expiresAt: expiresAt,
         );
       });
-      await Clipboard.setData(ClipboardData(text: result.command));
+      await Clipboard.setData(ClipboardData(text: command));
       if (!mounted) {
         return;
       }
-      context.showAppMessage('一键安装命令已生成并复制，在目标机器终端执行即可。');
-      await _loadHubSlots();
+      context.showAppMessage('安装命令已生成并复制，在目标设备终端执行即可。');
+      await satellites.refreshHubSatellites(includeRevoked: true);
+    } on HubInstallCodeException catch (error) {
+      if (mounted) {
+        context.showAppError('申请安装码失败：${error.message}');
+      }
     } catch (error) {
       if (mounted) {
-        context.showAppError('生成一键安装命令失败：$error');
+        context.showAppError('生成安装命令失败：$error');
       }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  static int? _asMillis(Object? raw) {
+    if (raw is num) {
+      return raw.toInt();
+    }
+    if (raw is String) {
+      final parsed = int.tryParse(raw.trim());
+      if (parsed != null) {
+        return parsed;
+      }
+      final date = DateTime.tryParse(raw.trim());
+      if (date != null) {
+        return date.millisecondsSinceEpoch;
+      }
+    }
+    return null;
+  }
+
+  Future<void> _revokeHubSatellite(String id) async {
+    final hub = _hubController;
+    final satellites = hub is HubSatelliteController ? hub : null;
+    if (satellites == null || _busy) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final ok = await satellites.revokeHubSatellite(id);
+      if (!mounted) {
+        return;
+      }
+      if (!ok) {
+        context.showAppError(satellites.hubSatelliteActionError ?? '撤销分身信任失败。');
+        return;
+      }
+      context.showAppMessage('已撤销该分身的信任。');
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  Future<void> _restoreHubSatellite(String id) async {
+    final hub = _hubController;
+    final satellites = hub is HubSatelliteController ? hub : null;
+    if (satellites == null || _busy) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final ok = await satellites.restoreHubSatellite(id);
+      if (!mounted) {
+        return;
+      }
+      if (!ok) {
+        context.showAppError(satellites.hubSatelliteActionError ?? '恢复分身信任失败。');
+        return;
+      }
+      context.showAppMessage('已恢复该分身的信任。');
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  Future<void> _removeHubSatellite(String id, String label) async {
+    final hub = _hubController;
+    final satellites = hub is HubSatelliteController ? hub : null;
+    if (satellites == null || _busy) {
+      return;
+    }
+    final confirmed = await showAppConfirm(
+      context,
+      title: '移除分身',
+      message: '移除「$label」会同时删除设备名册与信任记录，设备将无法再连接主终端。',
+      actionLabel: '移除',
+      destructive: true,
+    );
+    if (!confirmed || !mounted) {
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      final ok = await satellites.removeHubSatellite(id);
+      if (!mounted) {
+        return;
+      }
+      if (!ok) {
+        context.showAppError(satellites.hubSatelliteActionError ?? '移除分身失败。');
+        return;
+      }
+      setState(() => _hubSatelliteCommands.remove(id));
+      context.showAppMessage('已移除分身「$label」。');
     } finally {
       if (mounted) {
         setState(() => _busy = false);
@@ -3059,10 +3159,23 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
         final scheme = Theme.of(context).colorScheme;
         final connected = hub.isConnected;
         final peers = hub.hubPeers;
-        final peersError = hub.hubPeersError?.trim() ?? '';
-        final deviceController = hub is HubDeviceManagementController
-            ? hub as HubDeviceManagementController
-            : null;
+        final satelliteController = hub is HubSatelliteController ? hub : null;
+        final satellites =
+            satelliteController?.hubSatellites ??
+            const <Map<String, dynamic>>[];
+        final satellitesError =
+            satelliteController?.hubSatellitesError?.trim() ?? '';
+        final actionError =
+            satelliteController?.hubSatelliteActionError?.trim() ?? '';
+        final satellitesLoading =
+            satelliteController?.hubSatellitesLoading ?? false;
+        final satellitesLoaded =
+            satelliteController?.hubSatellitesLoaded ?? true;
+        final otherPeers = <Map<String, dynamic>>[
+          for (final peer in peers)
+            if ('${peer['kind'] ?? ''}'.trim() != 'satellite') peer,
+        ];
+        final resolution = _resolveHubPairing(hub);
         return Padding(
           padding: AppSpacing.pagePadding,
           child: Column(
@@ -3070,7 +3183,7 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
             children: <Widget>[
               PageHeader(
                 title: '分身',
-                subtitle: '主终端中心化：在线由主终端 Hub 与 peer 链路状态决定，不读云端通道。',
+                subtitle: '主终端中心化：分身、信任与在线状态都由主终端 Hub 统一维护。',
                 actions: <PageHeaderAction>[
                   PageHeaderAction(
                     label: '重新对账',
@@ -3091,68 +3204,62 @@ class _TerminalPlatformsPageState extends State<TerminalPlatformsPage>
                       hubId: hub.hubId,
                       onConnect: () => unawaited(_refreshHubState()),
                     ),
-                    _HubInstallPairCard(
+                    _HubSatellitesSection(
                       scheme: scheme,
-                      hub: hub,
-                      hubConfig: _hubConfig,
-                      accountSignedIn: widget.account?.signedIn ?? false,
-                      slots: _slots,
-                      quota: _quota,
-                      commands: _hubCommands,
+                      resolution: resolution,
+                      satellites: satellites,
+                      loading: satellitesLoading,
+                      loaded: satellitesLoaded,
+                      error: satellitesError,
+                      actionError: actionError,
+                      commands: _hubSatelliteCommands,
                       busy: _busy,
-                      onCreateSlot: () => unawaited(_createHubSlot()),
-                      onGenerate: (slot) =>
-                          unawaited(_generateHubInstall(slot)),
+                      onAdd: () => unawaited(_addHubSatellite()),
+                      onGenerate: (satellite) =>
+                          unawaited(_generateHubSatelliteCommand(satellite)),
+                      onRotate: (satellite) => unawaited(
+                        _generateHubSatelliteCommand(
+                          satellite,
+                          forceRotate: true,
+                        ),
+                      ),
+                      onRevoke: (id) => unawaited(_revokeHubSatellite(id)),
+                      onRestore: (id) => unawaited(_restoreHubSatellite(id)),
+                      onRemove: (id, label) =>
+                          unawaited(_removeHubSatellite(id, label)),
+                      onRetry: () => unawaited(_refreshHubState()),
                     ),
                     if (widget.networkSupervisor != null)
                       NetworkChannelsPanel(
                         supervisor: widget.networkSupervisor!,
                         title: '网络诊断',
                       ),
-                    _SectionLabel(
-                      scheme: scheme,
-                      icon: Icons.link_rounded,
-                      text: '已配对终端链路',
-                      description:
-                          '在线 = 至少一条 ready 链路指向主终端 Hub；'
-                          '没有链路时显示「未连接主终端」，不使用「离线」口径。',
-                    ),
-                    if (peersError.isNotEmpty && peers.isNotEmpty)
-                      _ErrorBanner(
-                        scheme: scheme,
-                        message: '刷新终端链路失败：$peersError',
-                        onRetry: () => unawaited(_refreshHubState()),
-                      ),
-                    if (hub.hubPeersLoading && !hub.hubPeersLoaded)
-                      const Padding(
-                        padding: EdgeInsets.only(bottom: AppSpacing.md),
-                        child: Center(
-                          child: AppLoadingIndicator(
-                            size: AppLoadingSize.md,
-                            strokeWidth: 2,
+                    if (otherPeers.isNotEmpty) ...<Widget>[
+                      const SizedBox(height: AppSpacing.sm),
+                      Material(
+                        type: MaterialType.transparency,
+                        child: Theme(
+                          data: Theme.of(context)
+                              .copyWith(dividerColor: Colors.transparent),
+                          child: ExpansionTile(
+                            key: const PageStorageKey<String>(
+                              'hub-other-terminals',
+                            ),
+                            tilePadding: EdgeInsets.zero,
+                            childrenPadding: EdgeInsets.zero,
+                            expandedCrossAxisAlignment:
+                                CrossAxisAlignment.stretch,
+                            title: Text(
+                              '其他终端（UI / 手机 / CLI，${otherPeers.length}）',
+                              style: AppTextStyles.small(scheme),
+                            ),
+                            children: <Widget>[
+                              for (final peer in otherPeers)
+                                _HubPeerLinkTile(scheme: scheme, peer: peer),
+                            ],
                           ),
                         ),
-                      )
-                    else if (peersError.isNotEmpty && peers.isEmpty)
-                      _ErrorBanner(
-                        scheme: scheme,
-                        message: '读取终端链路失败：$peersError',
-                        onRetry: () => unawaited(_refreshHubState()),
-                      )
-                    else if (peers.isEmpty)
-                      _InfoBanner(
-                        scheme: scheme,
-                        icon: Icons.link_off_rounded,
-                        text: connected
-                            ? '还没有已配对终端：在设置「主终端配对」里添加设备公钥后，链路状态会显示在这里。'
-                            : '主终端服务未运行：启动服务后，这里会显示已配对终端与 peer 链路状态。',
-                      )
-                    else
-                      for (final peer in peers)
-                        _HubPeerLinkTile(scheme: scheme, peer: peer),
-                    if (deviceController != null) ...<Widget>[
-                      const SizedBox(height: AppSpacing.lg),
-                      HubDevicePanel(controller: deviceController),
+                      ),
                     ],
                   ],
                 ),
@@ -3501,38 +3608,216 @@ class _HubServiceStatusCard extends StatelessWidget {
   }
 }
 
-/// Hub 模式下为某个席位暂存的一键安装命令（配对码 + 已拼好的命令行）。
-class _HubInstallEntry {
-  const _HubInstallEntry({required this.code, required this.command});
+/// Hub 模式下为某个分身暂存的安装命令（join code + 命令 + 过期时间）。
+class _HubSatelliteInstallEntry {
+  const _HubSatelliteInstallEntry({
+    required this.joinCode,
+    required this.command,
+    required this.expiresAt,
+  });
 
-  final PairingCode code;
+  final String joinCode;
   final String command;
+  final DateTime expiresAt;
+
+  Duration get remaining {
+    final left = expiresAt.difference(DateTime.now());
+    return left.isNegative ? Duration.zero : left;
+  }
 }
 
-class _HubInstallPairCard extends StatelessWidget {
-  const _HubInstallPairCard({
+class _HubSatelliteFormResult {
+  const _HubSatelliteFormResult({
+    required this.label,
+    required this.platform,
+    required this.arch,
+    required this.approvalMode,
+  });
+
+  final String label;
+  final String platform;
+  final String arch;
+  final String approvalMode;
+}
+
+class _HubSatelliteDialog extends StatefulWidget {
+  const _HubSatelliteDialog();
+
+  @override
+  State<_HubSatelliteDialog> createState() => _HubSatelliteDialogState();
+}
+
+class _HubSatelliteDialogState extends State<_HubSatelliteDialog> {
+  static const Map<String, String> _platformLabels = <String, String>{
+    'macos': 'macOS',
+    'linux': 'Linux',
+    'windows': 'Windows',
+  };
+
+  static const Map<String, String> _archLabels = <String, String>{
+    '': '不限',
+    'arm64': 'arm64',
+    'x64': 'x64',
+  };
+
+  static const Map<String, String> _defaultLabels = <String, String>{
+    'macos': 'Mac mini',
+    'linux': '云服务器',
+    'windows': 'Windows 分身',
+  };
+
+  final TextEditingController _labelController = TextEditingController();
+  String _platform = 'macos';
+  String _arch = '';
+  String _error = '';
+
+  @override
+  void dispose() {
+    _labelController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    var label = _labelController.text.trim();
+    if (label.isEmpty) {
+      label = _defaultLabels[_platform] ?? '';
+    }
+    if (label.isEmpty) {
+      setState(() => _error = '请填写分身名称');
+      return;
+    }
+    Navigator.of(context).pop(
+      _HubSatelliteFormResult(
+        label: label,
+        platform: _platform,
+        arch: _arch,
+        approvalMode: 'confirm',
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return AlertDialog(
+      title: const Text('添加分身'),
+      content: SizedBox(
+        width: 360,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            TextField(
+              key: const ValueKey<String>('hub-satellite-label'),
+              controller: _labelController,
+              autofocus: true,
+              decoration: InputDecoration(
+                labelText: '名称',
+                hintText: _defaultLabels[_platform],
+              ),
+              onSubmitted: (_) => _submit(),
+            ),
+            const AppGap.sm(),
+            DropdownButtonFormField<String>(
+              key: const ValueKey<String>('hub-satellite-platform'),
+              initialValue: _platform,
+              decoration: const InputDecoration(labelText: '平台'),
+              items: <DropdownMenuItem<String>>[
+                for (final entry in _platformLabels.entries)
+                  DropdownMenuItem<String>(
+                    value: entry.key,
+                    child: Text(entry.value),
+                  ),
+              ],
+              onChanged: (value) {
+                if (value != null) {
+                  setState(() {
+                    _platform = value;
+                    _error = '';
+                  });
+                }
+              },
+            ),
+            const AppGap.sm(),
+            DropdownButtonFormField<String>(
+              key: const ValueKey<String>('hub-satellite-arch'),
+              initialValue: _arch,
+              decoration: const InputDecoration(labelText: '架构'),
+              items: <DropdownMenuItem<String>>[
+                for (final entry in _archLabels.entries)
+                  DropdownMenuItem<String>(
+                    value: entry.key,
+                    child: Text(entry.value),
+                  ),
+              ],
+              onChanged: (value) {
+                if (value != null) {
+                  setState(() => _arch = value);
+                }
+              },
+            ),
+            if (_error.isNotEmpty) ...<Widget>[
+              const AppGap.xs(),
+              Text(
+                _error,
+                style: AppTextStyles.small(scheme)
+                    .copyWith(color: AppColors.danger(scheme)),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          key: const ValueKey<String>('hub-satellite-submit'),
+          onPressed: _submit,
+          child: const Text('添加'),
+        ),
+      ],
+    );
+  }
+}
+
+class _HubSatellitesSection extends StatelessWidget {
+  const _HubSatellitesSection({
     required this.scheme,
-    required this.hub,
-    required this.hubConfig,
-    required this.accountSignedIn,
-    required this.slots,
-    required this.quota,
+    required this.resolution,
+    required this.satellites,
+    required this.loading,
+    required this.loaded,
+    required this.error,
+    required this.actionError,
     required this.commands,
     required this.busy,
-    required this.onCreateSlot,
+    required this.onAdd,
     required this.onGenerate,
+    required this.onRotate,
+    required this.onRevoke,
+    required this.onRestore,
+    required this.onRemove,
+    required this.onRetry,
   });
 
   final ColorScheme scheme;
-  final HubPairingController hub;
-  final Map<String, dynamic> hubConfig;
-  final bool accountSignedIn;
-  final List<TerminalSlot> slots;
-  final TerminalSlotLimits quota;
-  final Map<String, _HubInstallEntry> commands;
+  final HubPairResolution resolution;
+  final List<Map<String, dynamic>> satellites;
+  final bool loading;
+  final bool loaded;
+  final String error;
+  final String actionError;
+  final Map<String, _HubSatelliteInstallEntry> commands;
   final bool busy;
-  final VoidCallback onCreateSlot;
-  final ValueChanged<TerminalSlot> onGenerate;
+  final VoidCallback onAdd;
+  final ValueChanged<Map<String, dynamic>> onGenerate;
+  final ValueChanged<Map<String, dynamic>> onRotate;
+  final ValueChanged<String> onRevoke;
+  final ValueChanged<String> onRestore;
+  final void Function(String id, String label) onRemove;
+  final VoidCallback onRetry;
 
   Future<void> _copyCommand(BuildContext context, String command) async {
     try {
@@ -3549,26 +3834,14 @@ class _HubInstallPairCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hubChat = hub is HubChatController ? hub as HubChatController : null;
-    final resolution = resolveHubPairOptions(
-      connected: hub.isConnected,
-      hubId: hub.hubId,
-      hubKey: hub.hubPublicKey,
-      hubKeyId: hub.hubKeyId,
-      hubStatus: hubChat?.hubStatus,
-      hubConfig: hubConfig,
-    );
     final options = resolution.options;
     final extras = <String>[
       if (options != null && options.relayUrl.isNotEmpty) 'relay 中继',
       if (options != null && options.backupUrl.isNotEmpty) '云端备份',
       if (options != null && options.blobStageUrl.isNotEmpty) 'R2 临时投递',
     ];
-    final unclaimed = slots
-        .where((slot) => !slot.isPrimary && !slot.isRevoked && slot.isUnclaimed)
-        .toList(growable: false);
     return Container(
-      key: const ValueKey<String>('hub-install-pair-card'),
+      key: const ValueKey<String>('hub-satellites-card'),
       margin: const EdgeInsets.only(bottom: AppSpacing.md),
       padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
@@ -3584,16 +3857,19 @@ class _HubInstallPairCard extends StatelessWidget {
           Row(
             children: <Widget>[
               Icon(
-                Icons.terminal_rounded,
+                Icons.devices_rounded,
                 size: 18,
                 color: scheme.onSurfaceVariant,
               ),
               const AppGap.sm(),
               Expanded(
-                child: Text(
-                  '安装 / 配对命令',
-                  style: AppTextStyles.bodyStrong(scheme),
-                ),
+                child: Text('分身', style: AppTextStyles.bodyStrong(scheme)),
+              ),
+              FilledButton.tonalIcon(
+                key: const ValueKey<String>('hub-add-satellite'),
+                onPressed: busy ? null : onAdd,
+                icon: const Icon(Icons.add_rounded, size: 16),
+                label: const Text('添加分身'),
               ),
             ],
           ),
@@ -3604,53 +3880,72 @@ class _HubInstallPairCard extends StatelessWidget {
               key: const ValueKey<String>('hub-install-pair-guidance'),
               style: AppTextStyles.small(scheme),
             )
-          else ...<Widget>[
+          else
             Text(
-              '空白设备：为分身席位生成一键安装命令，自动附带 Hub 配对参数'
-              '（--hub-id / --hub-key / --hub-key-id）'
-              '${extras.isEmpty ? '' : '，并透传 ${extras.join(' / ')} 可选参数'}；'
-              '目标机器执行后自动下载、安装并 pin 主终端。',
+              '一台分身对应一台设备：添加分身并生成安装命令，'
+              '命令内含一次性安装码与 Hub 配对码'
+              '${extras.isEmpty ? '' : '，并透传 ${extras.join(' / ')} 可选参数'}。',
               style: AppTextStyles.small(scheme),
             ),
-            const AppGap.sm(),
-            if (!accountSignedIn)
-              Text(
-                '请先用左下角账号按钮登录：空白设备需要 6 位一次性配对码换产物下载票据。',
-                key: const ValueKey<String>('hub-install-pair-signin-guidance'),
-                style: AppTextStyles.small(scheme),
-              )
-            else ...<Widget>[
-              for (final slot in unclaimed) ...<Widget>[
-                _HubBlankSlotRow(
-                  scheme: scheme,
-                  slot: slot,
-                  entry: commands[slot.id],
-                  busy: busy,
-                  onGenerate: () => onGenerate(slot),
-                  onCopy: (command) =>
-                      unawaited(_copyCommand(context, command)),
-                ),
-                const AppGap.xs(),
-              ],
-              if (unclaimed.isEmpty)
-                Text(
-                  '还没有空闲分身席位：点「添加分身」新建实例，再生成安装命令由空白设备接入。',
-                  style: AppTextStyles.small(scheme),
-                ),
-              const AppGap.xs(),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Tooltip(
-                  message: quota.isFull ? '分身实例已满：先在实例菜单里删除一个旧实例' : '',
-                  child: FilledButton.tonalIcon(
-                    key: const ValueKey<String>('hub-install-add-slot'),
-                    onPressed: busy || quota.isFull ? null : onCreateSlot,
-                    icon: const Icon(Icons.add_rounded, size: 16),
-                    label: const Text('添加分身'),
-                  ),
+          if (error.isNotEmpty && satellites.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.sm),
+              child: _ErrorBanner(
+                scheme: scheme,
+                message: '刷新分身列表失败：$error',
+                onRetry: onRetry,
+              ),
+            ),
+          if (actionError.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.sm),
+              child: _ErrorBanner(
+                scheme: scheme,
+                message: actionError,
+                onRetry: onRetry,
+              ),
+            ),
+          const AppGap.sm(),
+          if (loading && !loaded)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.md),
+              child: Center(
+                child: AppLoadingIndicator(
+                  size: AppLoadingSize.md,
+                  strokeWidth: 2,
                 ),
               ),
-            ],
+            )
+          else if (error.isNotEmpty && satellites.isEmpty)
+            _ErrorBanner(
+              scheme: scheme,
+              message: '读取分身列表失败：$error',
+              onRetry: onRetry,
+            )
+          else if (satellites.isEmpty)
+            Text(
+              '还没有分身：点「添加分身」创建后生成安装命令，在空白设备上执行即可接入。',
+              style: AppTextStyles.small(scheme),
+            )
+          else
+            for (final satellite in satellites)
+              _HubSatelliteTile(
+                key: ValueKey<String>('hub-satellite-${satellite['id'] ?? ''}'),
+                scheme: scheme,
+                satellite: satellite,
+                entry: commands['${satellite['id'] ?? ''}'.trim()],
+                busy: busy,
+                onGenerate: () => onGenerate(satellite),
+                onRotate: () => onRotate(satellite),
+                onRevoke: () => onRevoke('${satellite['id'] ?? ''}'.trim()),
+                onRestore: () => onRestore('${satellite['id'] ?? ''}'.trim()),
+                onRemove: () => onRemove(
+                  '${satellite['id'] ?? ''}'.trim(),
+                  _satelliteLabel(satellite),
+                ),
+                onCopy: (command) => unawaited(_copyCommand(context, command)),
+              ),
+          if (options != null) ...<Widget>[
             const AppGap.sm(),
             Material(
               type: MaterialType.transparency,
@@ -3668,7 +3963,7 @@ class _HubInstallPairCard extends StatelessWidget {
                   ),
                   children: <Widget>[
                     Text(
-                      '已装分身可用下面的命令手动 pin 主终端公钥：',
+                      '仅目标设备已装分身且 Hub 已手动加过该设备公钥时可用：',
                       style: AppTextStyles.small(scheme),
                     ),
                     const AppGap.xs(),
@@ -3713,38 +4008,135 @@ class _HubInstallPairCard extends StatelessWidget {
   }
 }
 
-/// 一张空闲分身席位行：生成 / 换一条一键安装命令，并展示已生成的命令。
-class _HubBlankSlotRow extends StatelessWidget {
-  const _HubBlankSlotRow({
+String _satelliteLabel(Map<String, dynamic> satellite) {
+  final label = '${satellite['label'] ?? ''}'.trim();
+  if (label.isNotEmpty) {
+    return label;
+  }
+  final name = '${satellite['name'] ?? ''}'.trim();
+  if (name.isNotEmpty) {
+    return name;
+  }
+  final id = '${satellite['id'] ?? ''}'.trim();
+  return id.isEmpty ? '未命名分身' : id;
+}
+
+class _HubSatelliteTile extends StatefulWidget {
+  const _HubSatelliteTile({
+    super.key,
     required this.scheme,
-    required this.slot,
+    required this.satellite,
     required this.entry,
     required this.busy,
     required this.onGenerate,
+    required this.onRotate,
+    required this.onRevoke,
+    required this.onRestore,
+    required this.onRemove,
     required this.onCopy,
   });
 
   final ColorScheme scheme;
-  final TerminalSlot slot;
-  final _HubInstallEntry? entry;
+  final Map<String, dynamic> satellite;
+  final _HubSatelliteInstallEntry? entry;
   final bool busy;
   final VoidCallback onGenerate;
+  final VoidCallback onRotate;
+  final VoidCallback onRevoke;
+  final VoidCallback onRestore;
+  final VoidCallback onRemove;
   final ValueChanged<String> onCopy;
 
   @override
+  State<_HubSatelliteTile> createState() => _HubSatelliteTileState();
+}
+
+class _HubSatelliteTileState extends State<_HubSatelliteTile> {
+  Timer? _ticker;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncTicker();
+  }
+
+  @override
+  void didUpdateWidget(covariant _HubSatelliteTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.entry?.expiresAt != widget.entry?.expiresAt ||
+        oldWidget.entry?.joinCode != widget.entry?.joinCode) {
+      _syncTicker();
+    }
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    super.dispose();
+  }
+
+  void _syncTicker() {
+    _ticker?.cancel();
+    _ticker = null;
+    final entry = widget.entry;
+    if (entry == null || entry.remaining == Duration.zero) {
+      return;
+    }
+    _ticker = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted ||
+          widget.entry == null ||
+          widget.entry!.remaining == Duration.zero) {
+        timer.cancel();
+        _ticker = null;
+      }
+      if (mounted) {
+        setState(() {});
+      }
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final pending = entry;
-    final remaining = pending?.code.remaining ?? Duration.zero;
-    final expired = pending != null && remaining == Duration.zero;
-    final label = slot.platformLabel.isEmpty
-        ? slot.deviceName
-        : '${slot.deviceName} · ${slot.platformLabel}'
-              '${slot.arch.isEmpty ? '' : ' ${slot.arch}'}';
+    final scheme = widget.scheme;
+    final satellite = widget.satellite;
+    final id = '${satellite['id'] ?? ''}'.trim();
+    final label = _satelliteLabel(satellite);
+    final platform = '${satellite['platform'] ?? ''}'.trim();
+    final arch = '${satellite['arch'] ?? ''}'.trim();
+    final state = '${satellite['state'] ?? ''}'.trim();
+    final version = '${satellite['version'] ?? ''}'.trim();
+    final revoked = state == 'revoked' || satellite['revoked'] == true;
+    final online = !revoked && satellite['online'] == true && state == 'online';
+    final stateLabel = switch (state) {
+      'pending_install' => '待安装',
+      'pending_join' => '待接入',
+      'online' => '在线',
+      'offline' => '离线',
+      'revoked' => '已撤销',
+      _ => online ? '在线' : (revoked ? '已撤销' : '离线'),
+    };
+    final stateColor = revoked
+        ? scheme.onSurfaceVariant
+        : state == 'online'
+        ? AppColors.success(scheme)
+        : state == 'offline'
+        ? AppColors.warning(scheme)
+        : scheme.onSurfaceVariant;
+    final transports = _hubLinkTransportText(satellite);
+    final meta = <String>[
+      if (platform.isNotEmpty) platform,
+      if (arch.isNotEmpty) arch,
+    ].join(' · ');
+    final entry = widget.entry;
+    final remaining = entry?.remaining ?? Duration.zero;
+    final expired = entry != null && remaining == Duration.zero;
+    final canShowCommand = entry != null && !expired;
     return Container(
-      padding: const EdgeInsets.all(AppSpacing.sm),
+      margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+      padding: const EdgeInsets.all(AppSpacing.md),
       decoration: BoxDecoration(
-        color: scheme.surfaceContainerHighest.withValues(alpha: 0.45),
-        borderRadius: BorderRadius.circular(AppRadii.sm),
+        color: scheme.surface,
+        borderRadius: BorderRadius.circular(AppRadii.md),
         border: Border.all(
           color: scheme.outlineVariant.withValues(alpha: 0.35),
         ),
@@ -3753,52 +4145,147 @@ class _HubBlankSlotRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
+              Icon(
+                online
+                    ? Icons.devices_rounded
+                    : revoked
+                    ? Icons.block_rounded
+                    : Icons.devices_other_rounded,
+                size: 18,
+                color: stateColor,
+              ),
+              const AppGap.sm(),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Text(label, style: AppTextStyles.cardTitle(scheme)),
-                    if (pending != null)
+                    Row(
+                      children: <Widget>[
+                        Flexible(
+                          child: Text(
+                            label,
+                            style: AppTextStyles.cardTitle(scheme),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const AppGap.xs(),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.sm,
+                            vertical: AppSpacing.xxs,
+                          ),
+                          decoration: BoxDecoration(
+                            color: stateColor.withValues(alpha: 0.12),
+                            borderRadius: BorderRadius.circular(AppRadii.pill),
+                            border: Border.all(
+                              color: stateColor.withValues(alpha: 0.25),
+                            ),
+                          ),
+                          child: Text(
+                            stateLabel,
+                            key: ValueKey<String>('hub-satellite-state-$id'),
+                            style: AppTextStyles.caption(scheme).copyWith(
+                              color: stateColor,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (meta.isNotEmpty) ...<Widget>[
+                      const AppGap.xxs(),
+                      Text(meta, style: AppTextStyles.small(scheme)),
+                    ],
+                    const AppGap.xxs(),
+                    Text(
+                      <String>[
+                        '版本：${version.isEmpty ? '—' : version}',
+                        if (online)
+                          transports.isEmpty ? '在线传输：在线' : '在线传输：$transports'
+                        else if (state == 'offline')
+                          '在线传输：无',
+                      ].join(' · '),
+                      style: AppTextStyles.small(scheme),
+                    ),
+                    if (id.isNotEmpty) ...<Widget>[
+                      const AppGap.xxs(),
+                      Text('分身 ID：$id', style: AppTextStyles.small(scheme)),
+                    ],
+                    if (entry != null) ...<Widget>[
+                      const AppGap.xxs(),
                       Text(
                         expired
-                            ? '安装命令里的配对码已过期，请换一条。'
-                            : '配对码 ${pending.code.code} · '
+                            ? '安装命令内的配对码已过期，请换一条。'
+                            : '配对码 ${entry.joinCode} · '
                                   '${twoDigits(remaining.inMinutes)}:'
                                   '${twoDigits(remaining.inSeconds % 60)} 后失效',
-                        style: AppTextStyles.small(scheme),
+                        key: ValueKey<String>('hub-satellite-expiry-$id'),
+                        style: AppTextStyles.small(scheme).copyWith(
+                          color: expired
+                              ? AppColors.danger(scheme)
+                              : scheme.onSurfaceVariant,
+                        ),
                       ),
+                    ],
                   ],
-                ),
-              ),
-              const AppGap.sm(),
-              Align(
-                alignment: Alignment.centerRight,
-                child: FilledButton.tonalIcon(
-                  key: ValueKey<String>('hub-install-generate-${slot.id}'),
-                  onPressed: busy ? null : onGenerate,
-                  icon: const Icon(Icons.qr_code_2_rounded, size: 16),
-                  label: Text(
-                    pending == null ? '生成一键安装命令' : (expired ? '重新生成' : '换一条'),
-                  ),
                 ),
               ),
             ],
           ),
-          if (pending != null && !expired) ...<Widget>[
+          const AppGap.sm(),
+          Wrap(
+            spacing: AppSpacing.sm,
+            runSpacing: AppSpacing.xs,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: <Widget>[
+              FilledButton.tonalIcon(
+                key: ValueKey<String>('hub-satellite-generate-$id'),
+                onPressed: widget.busy || revoked
+                    ? null
+                    : (entry == null ? widget.onGenerate : widget.onRotate),
+                icon: const Icon(Icons.qr_code_2_rounded, size: 16),
+                label: Text(
+                  entry == null ? '生成安装命令' : (expired ? '重新生成' : '换一条'),
+                ),
+              ),
+              if (!revoked && state != 'pending_install')
+                TextButton.icon(
+                  key: ValueKey<String>('hub-satellite-revoke-$id'),
+                  onPressed: widget.busy ? null : widget.onRevoke,
+                  icon: const Icon(Icons.block_rounded, size: 16),
+                  label: const Text('撤销'),
+                ),
+              if (revoked)
+                TextButton.icon(
+                  key: ValueKey<String>('hub-satellite-restore-$id'),
+                  onPressed: widget.busy ? null : widget.onRestore,
+                  icon: const Icon(Icons.restore_rounded, size: 16),
+                  label: const Text('恢复'),
+                ),
+              TextButton.icon(
+                key: ValueKey<String>('hub-satellite-remove-$id'),
+                onPressed: widget.busy ? null : widget.onRemove,
+                icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                label: const Text('移除'),
+              ),
+            ],
+          ),
+          if (canShowCommand) ...<Widget>[
             const AppGap.xs(),
             Container(
               padding: const EdgeInsets.all(AppSpacing.sm),
               decoration: BoxDecoration(
-                color: scheme.surface.withValues(alpha: 0.7),
+                color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
                 borderRadius: BorderRadius.circular(AppRadii.sm),
                 border: Border.all(
                   color: scheme.outlineVariant.withValues(alpha: 0.35),
                 ),
               ),
               child: SelectableText(
-                pending.command,
-                key: ValueKey<String>('hub-blank-install-command-${slot.id}'),
+                entry.command,
+                key: ValueKey<String>('hub-satellite-command-$id'),
                 style: AppTextStyles.code(scheme),
               ),
             ),
@@ -3806,8 +4293,8 @@ class _HubBlankSlotRow extends StatelessWidget {
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
-                key: ValueKey<String>('hub-blank-install-copy-${slot.id}'),
-                onPressed: () => onCopy(pending.command),
+                key: ValueKey<String>('hub-satellite-copy-$id'),
+                onPressed: () => widget.onCopy(entry.command),
                 icon: const Icon(Icons.copy_rounded, size: 16),
                 label: const Text('复制安装命令'),
               ),
