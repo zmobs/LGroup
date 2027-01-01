@@ -48,6 +48,9 @@ class HubTaskSubmitRequest {
     this.requesterId = '',
     this.triggerMessageId = '',
     this.topicId = '',
+    this.projectId = '',
+    this.scopeType = '',
+    this.scopeId = '',
     this.appSessionId = '',
     this.appId = '',
     this.attachments = const <Map<String, dynamic>>[],
@@ -72,6 +75,9 @@ class HubTaskSubmitRequest {
   final String requesterId;
   final String triggerMessageId;
   final String topicId;
+  final String projectId;
+  final String scopeType;
+  final String scopeId;
   final String appSessionId;
   final String appId;
   final List<Map<String, dynamic>> attachments;
@@ -112,6 +118,9 @@ class HubTaskEngine {
 
   /// 正在进行的交互回答投递（`taskId|interactionId`），防止重连/扫描并发重复发送。
   final Set<String> _inFlightTaskInputs = <String>{};
+
+  /// 每任务已应用的最大 `run_event.seq`，重复/旧 seq 的帧事件直接丢弃。
+  final Map<String, int> _lastRunEventSeqs = <String, int>{};
 
   int _nowMs() => _clock().millisecondsSinceEpoch;
 
@@ -191,6 +200,12 @@ class HubTaskEngine {
     final argsError = HubTaskPolicy.argsSizeError(request.args);
     if (argsError != null) {
       throw HubTaskException('invalid_args', argsError);
+    }
+    if (actionId == 'app.invoke') {
+      final invokeError = HubTaskPolicy.invokeArgsError(request.args);
+      if (invokeError != null) {
+        throw HubTaskException('invalid_args', invokeError);
+      }
     }
     final scriptError = HubTaskPolicy.scriptSizeError(request.script);
     if (scriptError != null) {
@@ -286,6 +301,9 @@ class HubTaskEngine {
       expiresAtMs: expiresAtMs,
       transport: transport,
       topicId: request.topicId,
+      projectId: request.projectId,
+      scopeType: request.scopeType,
+      scopeId: request.scopeId,
       appSessionId: request.appSessionId,
       appId: request.appId,
       attachments: request.attachments,
@@ -658,6 +676,10 @@ class HubTaskEngine {
           : (error.isEmpty ? '执行失败' : error),
       appSessionId: sessionId.isEmpty ? null : sessionId,
     )!;
+    _closeTaskInteractions(
+      updated,
+      status == 'timeout' || status == 'expired' ? 'expired' : 'canceled',
+    );
     final event = store.appendEvent(task.id, 'result', <String, dynamic>{
       'status': status,
       'preview': preview,
@@ -842,11 +864,15 @@ class HubTaskEngine {
     return projected;
   }
 
-  /// 定时扫描：超时任务收敛（待审批 → expired，其余 → timeout），过期确认卡置 expired。
+  /// 定时扫描：仅待处理/待审批任务因过期收敛（待审批 → expired，其余 → timeout），
+  /// 已派发/执行中的任务不因过期被掐断；过期确认卡与交互卡收敛、待投递补偿照常。
   HubTaskSweepResult sweepExpired() {
     final now = _nowMs();
     var timedOutTasks = 0;
     for (final task in store.listActiveTasks()) {
+      if (task.status != 'pending' && task.status != 'pending_approval') {
+        continue;
+      }
       final expiresAt = task.expiresAtMs;
       if (expiresAt == null || expiresAt > now) {
         continue;
@@ -919,7 +945,13 @@ class HubTaskEngine {
     if (rawEvent is Map) {
       final event = Map<String, dynamic>.from(rawEvent);
       if (event['seq'] is num) {
-        store.appendEvent(task.id, 'run_event', event);
+        final seq = (event['seq'] as num).toInt();
+        final last =
+            _lastRunEventSeqs[task.id] ?? _latestStoredRunEventSeq(task.id);
+        if (seq > last) {
+          _lastRunEventSeqs[task.id] = seq;
+          store.appendEvent(task.id, 'run_event', event);
+        }
       }
     }
     final rawInteraction = frame['interaction'];
@@ -927,25 +959,43 @@ class HubTaskEngine {
       final interaction = Map<String, dynamic>.from(rawInteraction);
       final id = '${interaction['interactionId'] ?? ''}'.trim();
       if (id.isNotEmpty) {
-        final messageId = 'int_$id';
-        final stored = store.createTaskInteraction(
-          taskId: task.id,
-          interaction: interaction,
-          messageId: messageId,
-        );
-        _projector?.upsertInteraction(task, stored, messageId: messageId);
-        store.appendEvent(task.id, 'interaction', <String, dynamic>{
-          'interactionId': id,
-          'status': 'pending',
-        });
+        final existing = store.getTaskInteraction(task.id, id);
+        if (existing == null) {
+          final messageId = 'int_$id';
+          final stored = store.createTaskInteraction(
+            taskId: task.id,
+            interaction: interaction,
+            messageId: messageId,
+          );
+          _projector?.upsertInteraction(task, stored, messageId: messageId);
+          store.appendEvent(task.id, 'interaction', <String, dynamic>{
+            'interactionId': id,
+            'status': 'pending',
+          });
+        }
       }
     }
     final rawArtifact = frame['artifact'];
     if (rawArtifact is Map) {
       final artifact = Map<String, dynamic>.from(rawArtifact);
-      store.addTaskArtifact(task.id, artifact);
-      store.appendEvent(task.id, 'artifact', artifact);
+      if (store.addTaskArtifact(task.id, artifact)) {
+        store.appendEvent(task.id, 'artifact', artifact);
+      }
     }
+  }
+
+  int _latestStoredRunEventSeq(String taskId) {
+    var maxSeq = 0;
+    for (final item in store.listLatestEvents(taskId, limit: 500)) {
+      if (item.kind != 'run_event') {
+        continue;
+      }
+      final seq = item.payload['seq'];
+      if (seq is num && seq.toInt() > maxSeq) {
+        maxSeq = seq.toInt();
+      }
+    }
+    return maxSeq;
   }
 
   void _closeTaskInteractions(HubTask task, String status) {
@@ -991,6 +1041,33 @@ class HubTaskEngine {
     }
     if (row['status'] != 'pending') {
       return row;
+    }
+    if (task.isTerminal) {
+      // 终态任务上的回答不生效：保持当前交互记录不变（幂等）。
+      return row;
+    }
+    if (answer.trim().isEmpty) {
+      throw const HubTaskException('invalid_args', '缺少 answer');
+    }
+    final kind = row['kind'];
+    if (kind != 'permission' && row['allowFreeText'] != true) {
+      final options = row['options'];
+      if (options is List && options.isNotEmpty) {
+        final ids = <String>[];
+        for (final option in options) {
+          if (option is Map) {
+            final rawId = option['id'];
+            if (rawId is String && rawId.trim().isNotEmpty) {
+              ids.add(rawId.trim());
+            }
+          } else if (option is String && option.trim().isNotEmpty) {
+            ids.add(option.trim());
+          }
+        }
+        if (ids.isNotEmpty && !ids.contains(answer.trim())) {
+          throw const HubTaskException('invalid_args', '回答不在交互选项中');
+        }
+      }
     }
     final now = _nowMs();
     final expiresAt = row['expiresAt'] is int ? row['expiresAt'] as int : 0;
@@ -1214,6 +1291,9 @@ class HubTaskEngine {
       'requesterId': task.requesterId,
       'triggerMessageId': task.triggerMessageId,
       if (task.topicId.isNotEmpty) 'topicId': task.topicId,
+      if (task.projectId.isNotEmpty) 'projectId': task.projectId,
+      if (task.scopeType.isNotEmpty) 'scopeType': task.scopeType,
+      if (task.scopeId.isNotEmpty) 'scopeId': task.scopeId,
       if (task.appSessionId.isNotEmpty) 'sessionId': task.appSessionId,
       if (task.appId.isNotEmpty) 'appId': task.appId,
       'args': task.args,

@@ -300,6 +300,14 @@ void main() {
         Duration(minutes: 30).inMilliseconds,
       );
       expect(
+        HubTaskPolicy.taskTtlMs(actionId: 'app.invoke', isWrite: true),
+        Duration(minutes: 30).inMilliseconds,
+      );
+      expect(
+        HubTaskPolicy.taskTtlMs(actionId: 'app.invoke', isWrite: false),
+        Duration(minutes: 30).inMilliseconds,
+      );
+      expect(
         HubTaskPolicy.taskTtlMs(actionId: 'reminder.create', isWrite: true),
         Duration(minutes: 5).inMilliseconds,
       );
@@ -394,6 +402,79 @@ void main() {
 
     test('参数 JSON 采样可编码', () {
       expect(utf8.encode(jsonEncode(<String, dynamic>{'k': 'v'})), isNotEmpty);
+    });
+
+    test('app.invoke 最小参数校验', () {
+      expect(
+        HubTaskPolicy.invokeArgsError(const <String, dynamic>{
+          'app': 'opencode',
+          'action': 'run',
+        }),
+        isNull,
+      );
+      expect(
+        HubTaskPolicy.invokeArgsError(const <String, dynamic>{'action': 'run'}),
+        contains('app'),
+      );
+      expect(
+        HubTaskPolicy.invokeArgsError(const <String, dynamic>{
+          'app': 'opencode',
+        }),
+        contains('action'),
+      );
+      expect(
+        HubTaskPolicy.invokeArgsError(const <String, dynamic>{
+          'app': 'opencode',
+          'action': 'run',
+          'args': 'bad',
+        }),
+        contains('args'),
+      );
+    });
+  });
+
+  group('附件元数据清洗', () {
+    test('白名单字段、非法项丢弃、最多 10 条、url 限制', () {
+      final cleaned = sanitizeMessageAttachments(<Object?>[
+        <String, dynamic>{
+          'id': 'f1',
+          'name': 'a.md',
+          'size': 12,
+          'contentType': 'text/markdown',
+          'url': 'hub://attachment/f1',
+          'sha256': 'should-be-dropped',
+          'localPath': '/secret',
+        },
+        <String, dynamic>{
+          'id': 'f2',
+          'name': 'b.png',
+          'size': 3,
+          'url': 'https://cdn.example.com/b.png',
+        },
+        <String, dynamic>{'id': 'bad_url', 'url': 'file:///etc/passwd'},
+        <String, dynamic>{'name': 'no-id', 'url': 'http://x/y'},
+        'not-a-map',
+      ]);
+      expect(cleaned, hasLength(2));
+      expect(cleaned.first.keys.toSet(), <String>{
+        'id',
+        'name',
+        'size',
+        'contentType',
+        'url',
+      });
+      expect(cleaned.first['id'], 'f1');
+      expect(cleaned.first['size'], 12);
+      expect(cleaned.last['id'], 'f2');
+      expect(cleaned.last['contentType'], '');
+
+      final many = sanitizeMessageAttachments(<Object?>[
+        for (var i = 0; i < 15; i++)
+          <String, dynamic>{'id': 'f$i', 'url': 'hub://attachment/f$i'},
+      ]);
+      expect(many, hasLength(10));
+      expect(many.last['id'], 'f9');
+      expect(sanitizeMessageAttachments('not-a-list'), isEmpty);
     });
   });
 }

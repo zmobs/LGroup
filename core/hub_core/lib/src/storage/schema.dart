@@ -18,7 +18,7 @@ class HubMigration {
 }
 
 /// 目标 schema 版本（= 最后一个迁移的版本号）。
-const int kHubSchemaVersion = 5;
+const int kHubSchemaVersion = 6;
 
 /// 全部迁移，按版本号升序。
 const List<HubMigration> kHubMigrations = <HubMigration>[
@@ -444,6 +444,15 @@ const List<HubMigration> kHubMigrations = <HubMigration>[
       ''',
       'CREATE INDEX idx_hub_satellites_device ON hub_satellites(device_id)',
       'CREATE INDEX idx_hub_satellites_join ON hub_satellites(join_code_hash)',
+    ],
+  ),
+  HubMigration(
+    version: 6,
+    description: '任务派发保留工程/作用域绑定：tasks 增加 project/scope 字段',
+    statements: <String>[
+      "ALTER TABLE tasks ADD COLUMN project_id TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE tasks ADD COLUMN scope_type TEXT NOT NULL DEFAULT ''",
+      "ALTER TABLE tasks ADD COLUMN scope_id TEXT NOT NULL DEFAULT ''",
     ],
   ),
 ];

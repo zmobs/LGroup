@@ -1,5 +1,63 @@
 import 'dart:convert';
 
+/// 清洗消息附件元数据（与 Room `parseMessageAttachments` 同口径）：
+/// 白名单字段 `id/name/size/contentType/url`，丢弃非法项，最多保留 10 条；
+/// `url` 仅接受 `hub://attachment/<id>` 或 `http(s)://`。
+List<Map<String, dynamic>> sanitizeMessageAttachments(Object? raw) {
+  if (raw is! List) {
+    return const <Map<String, dynamic>>[];
+  }
+  final result = <Map<String, dynamic>>[];
+  for (final item in raw) {
+    if (result.length >= 10) {
+      break;
+    }
+    if (item is! Map) {
+      continue;
+    }
+    final map = Map<String, dynamic>.from(item);
+    final rawId = map['id'];
+    final id = rawId is String ? rawId.trim() : '';
+    if (id.isEmpty) {
+      continue;
+    }
+    final rawUrl = map['url'];
+    final url = rawUrl is String ? rawUrl.trim() : '';
+    if (!_isAllowedAttachmentUrl(url)) {
+      continue;
+    }
+    final rawName = map['name'];
+    final name = rawName is String ? rawName.trim() : '';
+    final rawContentType = map['contentType'];
+    final contentType = rawContentType is String ? rawContentType.trim() : '';
+    final rawSize = map['size'];
+    final size = rawSize is num && rawSize >= 0 ? rawSize.toInt() : 0;
+    result.add(<String, dynamic>{
+      'id': id,
+      'name': name,
+      'size': size,
+      'contentType': contentType,
+      'url': url,
+    });
+  }
+  return result;
+}
+
+bool _isAllowedAttachmentUrl(String url) {
+  if (url.isEmpty) {
+    return false;
+  }
+  if (url.startsWith('hub://attachment/') &&
+      url.length > 'hub://attachment/'.length) {
+    return true;
+  }
+  final uri = Uri.tryParse(url);
+  if (uri == null) {
+    return false;
+  }
+  return (uri.scheme == 'http' || uri.scheme == 'https') && uri.host.isNotEmpty;
+}
+
 /// 设备助手的审批模式（与旧云端 `normalizeApprovalMode` 同一口径）。
 enum HubTaskApprovalMode { confirm, auto, trust }
 
@@ -125,6 +183,7 @@ class HubTaskPolicy {
   static const Duration writeTaskTtl = Duration(minutes: 5);
   static const Duration runtimeTaskTtl = Duration(hours: 1);
   static const Duration appManageTaskTtl = Duration(minutes: 30);
+  static const Duration appInvokeTaskTtl = Duration(minutes: 30);
 
   /// 派发前审批卡有效期。
   static const Duration approvalTtl = Duration(minutes: 10);
@@ -331,15 +390,33 @@ class HubTaskPolicy {
         );
   }
 
-  /// 任务 TTL（毫秒）：运行时 60 分钟、应用管理 30 分钟、普通写 5 分钟、只读 24 小时。
+  /// 任务 TTL（毫秒）：运行时 60 分钟、应用管理/调用 30 分钟、普通写 5 分钟、
+  /// 只读 24 小时。
   static int taskTtlMs({required String actionId, required bool isWrite}) {
     if (actionId == 'runtime.run' || actionId == 'runtime.check') {
       return runtimeTaskTtl.inMilliseconds;
     }
-    if (isAppManageAction(actionId)) {
+    if (isAppManageAction(actionId) || actionId == 'app.invoke') {
       return appManageTaskTtl.inMilliseconds;
     }
     return isWrite ? writeTaskTtl.inMilliseconds : readTaskTtl.inMilliseconds;
+  }
+
+  /// `app.invoke` 参数最小校验：`app` / `action` 非空，内层 `args` 若提供须为对象。
+  static String? invokeArgsError(Map<String, dynamic> args) {
+    final app = args['app'];
+    if (app is! String || app.trim().isEmpty) {
+      return '缺少应用标识 app';
+    }
+    final action = args['action'];
+    if (action is! String || action.trim().isEmpty) {
+      return '缺少应用动作 action';
+    }
+    final inner = args['args'];
+    if (inner != null && inner is! Map) {
+      return '应用调用参数 args 必须是对象';
+    }
+    return null;
   }
 
   /// 参数 JSON 序列化超限时返回错误文案（派发/解析共用不同前缀由调用方决定）。

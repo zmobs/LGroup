@@ -608,11 +608,19 @@ class AppInvoker {
     var seq = 0;
     var lastPhase = '';
     var lastAt = DateTime.fromMillisecondsSinceEpoch(0);
+    var currentInteractionId = '';
     StreamSubscription<AppInteractionAnswer>? inputSub;
     if (inputChannel != null) {
       // 交互回答：宿主收到 `bot_task_input` 后写入运行中进程的 stdin，
-      // 由 CLI 自己的交互协议继续本轮。
+      // 由 CLI 自己的交互协议继续本轮。已识别到当前交互时只放行匹配的回答，
+      // 避免上一张交互卡的延迟回答串到本轮。
       inputSub = inputChannel.stream.listen((answer) {
+        final answering = answer.interactionId.trim();
+        if (currentInteractionId.isNotEmpty &&
+            answering.isNotEmpty &&
+            answering != currentInteractionId) {
+          return;
+        }
         try {
           process.stdin.writeln(answer.answer);
         } catch (_) {
@@ -646,28 +654,50 @@ class AppInvoker {
       if (canceled) {
         return;
       }
-      final phase = _phaseFromEventLine(spec, line);
-      if (phase.isEmpty) {
-        return;
-      }
       final nextSeq = seq + 1;
-      final event =
-          AppRunEventAdapter.parse(spec, line, nextSeq) ??
-          AppRunEvent(
-            seq: nextSeq,
-            kind: 'phase',
-            phase: phase,
-            summary: _noteFromEventLine(spec, line, phase),
-          );
+      AppRunEvent? event = AppRunEventAdapter.parse(spec, line, nextSeq);
+      if (event == null) {
+        final fallbackPhase = _phaseFromEventLine(spec, line);
+        if (fallbackPhase.isEmpty) {
+          return;
+        }
+        event = AppRunEvent(
+          seq: nextSeq,
+          kind: 'phase',
+          phase: fallbackPhase,
+          summary: _noteFromEventLine(spec, line, fallbackPhase),
+        );
+      } else if (onEvent == null &&
+          event.kind != 'phase' &&
+          event.kind != 'tool_call') {
+        // 只订阅 onPhase 的旧宿主：保持旧 phase 推断口径，不把新增的
+        // interaction / artifact / assistant_text / tool_result 当成阶段帧。
+        final legacyPhase = _phaseFromEventLine(spec, line);
+        if (legacyPhase.isEmpty) {
+          return;
+        }
+        event = AppRunEvent(
+          seq: nextSeq,
+          kind: 'phase',
+          phase: legacyPhase,
+          summary: _noteFromEventLine(spec, line, legacyPhase),
+        );
+      }
       final now = DateTime.now();
-      if ((event.kind == 'phase' || event.kind == 'tool_call') &&
+      final isPhaseLike = event.kind == 'phase' || event.kind == 'tool_call';
+      if (isPhaseLike &&
           event.phase == lastPhase &&
           now.difference(lastAt).inMilliseconds < 500) {
         return;
       }
-      lastPhase = event.phase;
-      lastAt = now;
+      if (isPhaseLike) {
+        lastPhase = event.phase;
+        lastAt = now;
+      }
       seq = nextSeq;
+      if (event.kind == 'interaction' && event.interaction != null) {
+        currentInteractionId = event.interaction!.interactionId;
+      }
       if (onEvent != null) {
         onEvent(event);
       } else if (event.phase.isNotEmpty) {

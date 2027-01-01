@@ -127,8 +127,8 @@ class HubChatRuntime {
             );
             return;
           }
-        }
-        if (topic.dialogMode == 'remote_agent' || topic.appId.isNotEmpty) {
+        } else if (topic.dialogMode == 'remote_agent' ||
+            topic.appId.isNotEmpty) {
           final dispatcher = remoteAgentDispatcher;
           if (dispatcher != null) {
             unawaited(

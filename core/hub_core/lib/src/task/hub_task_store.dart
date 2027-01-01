@@ -83,6 +83,9 @@ class HubTask {
     required this.approval,
     required this.progress,
     this.topicId = '',
+    this.projectId = '',
+    this.scopeType = '',
+    this.scopeId = '',
     this.appSessionId = '',
     this.appId = '',
     this.attachments = const <Map<String, dynamic>>[],
@@ -105,8 +108,11 @@ class HubTask {
   final String script;
   final List<String> context;
 
-  /// 远程应用会话（P6）：任务所属主题、应用会话与输入附件。
+  /// 远程应用会话（P6）：任务所属主题、工程/作用域绑定、应用会话与输入附件。
   final String topicId;
+  final String projectId;
+  final String scopeType;
+  final String scopeId;
   final String appSessionId;
   final String appId;
   final List<Map<String, dynamic>> attachments;
@@ -159,6 +165,9 @@ class HubTask {
     'approval': approval,
     'progress': progress,
     if (topicId.isNotEmpty) 'topicId': topicId,
+    if (projectId.isNotEmpty) 'projectId': projectId,
+    if (scopeType.isNotEmpty) 'scopeType': scopeType,
+    if (scopeId.isNotEmpty) 'scopeId': scopeId,
     if (appSessionId.isNotEmpty) 'appSessionId': appSessionId,
     if (appId.isNotEmpty) 'appId': appId,
     if (attachments.isNotEmpty) 'attachments': attachments,
@@ -306,6 +315,12 @@ class HubTaskStore {
   final HubDatabase db;
   final DateTime Function() _clock;
 
+  /// 每任务事件日志上限（与 Room `MAX_TASK_EVENTS` 同口径，按 seq 裁剪旧事件）。
+  static const int maxTaskEventsPerTask = 300;
+
+  /// 交互卡未提供 expiresAt 时的兜底 TTL（与 Room 10 分钟兜底一致）。
+  static const int defaultInteractionTtlMs = 10 * 60 * 1000;
+
   int _nowMs() => _clock().millisecondsSinceEpoch;
 
   String newTaskId() => 'tsk_${_nowMs().toRadixString(36)}_${_randomToken(6)}';
@@ -341,6 +356,9 @@ class HubTaskStore {
     String approval = '',
     String progress = '',
     String topicId = '',
+    String projectId = '',
+    String scopeType = '',
+    String scopeId = '',
     String appSessionId = '',
     String appId = '',
     List<Map<String, dynamic>> attachments = const <Map<String, dynamic>>[],
@@ -365,8 +383,9 @@ class HubTaskStore {
         'owner_terminal_id, instruction, action_id, args_json, script, '
         'context_json, status, approval, progress, result_message_id, error, '
         'created_at, updated_at, expires_at, transport, topic_id, '
-        'app_session_id, app_id, attachments_json) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'project_id, scope_type, scope_id, app_session_id, app_id, '
+        'attachments_json) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         <Object?>[
           taskId,
           botId,
@@ -388,6 +407,9 @@ class HubTaskStore {
           expiresAtMs,
           transport,
           topicId,
+          projectId,
+          scopeType,
+          scopeId,
           appSessionId,
           appId,
           jsonEncode(attachments),
@@ -569,6 +591,12 @@ class HubTaskStore {
         <Object?>[taskId, seq, kind, jsonEncode(payload), now],
       );
       final id = db.raw.lastInsertRowId;
+      if (seq > maxTaskEventsPerTask) {
+        db.raw.execute(
+          'DELETE FROM task_events WHERE task_id = ? AND seq <= ?',
+          <Object?>[taskId, seq - maxTaskEventsPerTask],
+        );
+      }
       return HubTaskEvent(
         id: id,
         taskId: taskId,
@@ -601,6 +629,28 @@ class HubTaskStore {
           createdAtMs: (row['created_at'] as int?) ?? 0,
         ),
     ];
+  }
+
+  /// 取某任务最新 [limit] 条事件并按 seq 升序返回（长任务不被最早事件冻结）。
+  List<HubTaskEvent> listLatestEvents(String taskId, {int limit = 500}) {
+    final cap = limit.clamp(1, 500);
+    final rows = db.raw.select(
+      'SELECT * FROM task_events WHERE task_id = ? '
+      'ORDER BY seq DESC LIMIT ?',
+      <Object?>[taskId.trim(), cap],
+    );
+    final events = <HubTaskEvent>[
+      for (final row in rows)
+        HubTaskEvent(
+          id: row['id'] as int,
+          taskId: row['task_id'] as String,
+          seq: row['seq'] as int,
+          kind: row['kind'] as String,
+          payload: _decodeMap(row['payload_json']),
+          createdAtMs: (row['created_at'] as int?) ?? 0,
+        ),
+    ];
+    return events.reversed.toList(growable: false);
   }
 
   // ---- 确认 ----
@@ -727,6 +777,9 @@ class HubTaskStore {
       approval: (row['approval'] as String?) ?? '',
       progress: (row['progress'] as String?) ?? '',
       topicId: (row['topic_id'] as String?) ?? '',
+      projectId: (row['project_id'] as String?) ?? '',
+      scopeType: (row['scope_type'] as String?) ?? '',
+      scopeId: (row['scope_id'] as String?) ?? '',
       appSessionId: (row['app_session_id'] as String?) ?? '',
       appId: (row['app_id'] as String?) ?? '',
       attachments: _decodeMapList(row['attachments_json']),
@@ -766,9 +819,10 @@ class HubTaskStore {
         interaction['multiSelect'] == true ? 1 : 0,
         interaction['allowFreeText'] == true ? 1 : 0,
         jsonEncode(interaction['details'] ?? const <String, dynamic>{}),
-        interaction['expiresAt'] is num
+        interaction['expiresAt'] is num &&
+                (interaction['expiresAt'] as num).toInt() > 0
             ? (interaction['expiresAt'] as num).toInt()
-            : 0,
+            : now + defaultInteractionTtlMs,
         messageId,
         now,
       ],
@@ -1034,10 +1088,11 @@ class HubTaskStore {
     };
   }
 
-  void addTaskArtifact(String taskId, Map<String, dynamic> artifact) {
+  /// 追加产物；同 `(task_id, artifact_id)` 幂等，返回是否本次新增。
+  bool addTaskArtifact(String taskId, Map<String, dynamic> artifact) {
     final id = '${artifact['id'] ?? artifact['name'] ?? ''}'.trim();
     if (id.isEmpty || '${artifact['url'] ?? ''}'.trim().isEmpty) {
-      return;
+      return false;
     }
     db.raw.execute(
       'INSERT OR IGNORE INTO task_artifacts (task_id, artifact_id, name, '
@@ -1052,6 +1107,7 @@ class HubTaskStore {
         _nowMs(),
       ],
     );
+    return db.raw.updatedRows > 0;
   }
 
   List<Map<String, dynamic>> listTaskArtifacts(String taskId) {

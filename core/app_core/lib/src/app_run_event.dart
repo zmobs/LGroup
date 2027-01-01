@@ -151,6 +151,15 @@ class AppRunEventAdapter {
   static const int maxTextLength = 2000;
   static const int maxSummaryLength = 200;
 
+  static int _interactionFallbackCounter = 0;
+
+  /// 事件未带交互 id 时的兜底 id：不依赖任务内 seq，跨任务也保持唯一。
+  static String _fallbackInteractionId() {
+    final micros = DateTime.now().microsecondsSinceEpoch;
+    final counter = ++_interactionFallbackCounter;
+    return 'int_${micros}_$counter';
+  }
+
   static AppRunEvent? parse(AppInvokeSpec spec, String line, int seq) {
     if (spec.outputFormat == AppInvokeOutputFormat.opencodeEvents) {
       return _fromOpencode(line, seq);
@@ -399,7 +408,7 @@ class AppRunEventAdapter {
     }
     final expiresRaw = source['expiresAt'];
     final interaction = AppInteraction(
-      interactionId: idRaw.isEmpty ? 'int_$seq' : idRaw,
+      interactionId: idRaw.isEmpty ? _fallbackInteractionId() : idRaw,
       kind: kind,
       prompt: prompt.isEmpty ? (isPermission ? '应用请求执行权限' : '应用向你提问') : prompt,
       options: options,

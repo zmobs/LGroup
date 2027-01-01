@@ -866,6 +866,91 @@ void main() {
     expect(invocation.message, isNot(contains('error_during_execution')));
   });
 
+  test('streaming 结构化事件不被提前丢弃且 seq 单调递增', () async {
+    final value = AppInvokeSpec(
+      id: 'demo.run',
+      label: '执行 Demo 任务',
+      description: '测试结构化运行事件',
+      parameters: <String, dynamic>{
+        'type': 'object',
+        'properties': <String, dynamic>{
+          'instruction': <String, dynamic>{'type': 'string'},
+        },
+        'required': <String>['instruction'],
+      },
+      argvTemplate: const <String>['run', '{instruction}', '--format', 'json'],
+      supportsSessionResume: true,
+      streaming: true,
+      outputFormat: AppInvokeOutputFormat.opencodeEvents,
+    );
+    final demo = appFor(value);
+    final stdout = StreamController<List<int>>();
+    final exit = Completer<int>();
+    final events = <AppRunEvent>[];
+
+    final testInvoker = AppInvoker(
+      resolver: (app, {configuredPath}) async => '/fake/opencode',
+      processStarter: (exe, args, {String? workingDirectory}) async =>
+          _FakeProcess(stdout: stdout.stream, exitCode: exit.future),
+      loadRuntimeOptions: (appId) async => const AppRuntimeOptions(),
+      saveRuntimeOptions: (appId, options) async {},
+    );
+
+    final pending = testInvoker.invoke(
+      demo,
+      value,
+      <String, dynamic>{'instruction': '任务'},
+      sessionScoped: true,
+      onEvent: events.add,
+    );
+
+    stdout.add(
+      utf8.encode(
+        <String>[
+              '{"type":"step_start","sessionID":"ses_ev"}',
+              '{"type":"text","part":{"type":"text","text":"中间文本"}}',
+              '{"type":"text","part":{"type":"text","text":"中间文本"}}',
+              '{"type":"permission.asked","interactionId":"int_ev_1","prompt":"允许？"}',
+              '{"type":"artifact","artifact":{"name":"report.txt","path":"/tmp/report.txt"}}',
+              '{"type":"tool_use","part":{"tool":"bash"}}',
+              '{"type":"text","text":"最终回复"}',
+            ].join('\n') +
+            '\n',
+      ),
+    );
+    await stdout.close();
+    exit.complete(0);
+    final resultValue = await pending;
+
+    expect(resultValue.outcome, AppInvokeOutcome.launched);
+    expect(resultValue.reply, '最终回复');
+    expect(events.map((e) => e.seq), <int>[
+      for (var i = 1; i <= events.length; i++) i,
+    ]);
+    expect(
+      events.map((e) => e.kind),
+      containsAllInOrder(<String>[
+        'phase',
+        'assistant_text',
+        'assistant_text',
+        'interaction',
+        'artifact',
+        'tool_call',
+      ]),
+    );
+    expect(
+      events
+          .firstWhere((e) => e.kind == 'interaction')
+          .interaction
+          ?.interactionId,
+      'int_ev_1',
+    );
+    expect(
+      events.firstWhere((e) => e.kind == 'artifact').artifact?.name,
+      'report.txt',
+    );
+  });
+
   test('取消探针命中时终止进程并返回 canceled', () async {
     final value = AppInvokeSpec(
       id: 'demo.run',

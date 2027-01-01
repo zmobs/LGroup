@@ -286,4 +286,29 @@ void main() {
     engine.sweepExpired();
     expect(updatedMessages.length, updatesAfterFirstSweep);
   });
+
+  test('进度卡读取最新运行事件，长任务不被最早事件冻结', () async {
+    final task = store.createTask(
+      botId: 'bot_dev',
+      triggerMessageId: 'msg_long_events',
+      actionId: 'app.invoke',
+    );
+    for (var seq = 1; seq <= 520; seq++) {
+      store.appendEvent(task.id, 'run_event', <String, dynamic>{
+        'seq': seq,
+        'kind': 'tool_call',
+      });
+    }
+    final projector = HubRoomTaskProjector(
+      room: room,
+      botNameResolver: (botId) => botId == 'bot_dev' ? '书房分身' : '',
+      store: store,
+    );
+    final projected = projector.project(task)!;
+    final events = (projected.progress!['events'] as List<dynamic>)
+        .cast<Map<dynamic, dynamic>>();
+    expect(events, hasLength(50));
+    expect(events.first['seq'], 471);
+    expect(events.last['seq'], 520);
+  });
 }

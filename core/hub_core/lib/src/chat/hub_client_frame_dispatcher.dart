@@ -495,7 +495,7 @@ class HubClientFrameDispatcher {
       await _sendError(linkFrame, 'invalid_args', '缺少 taskId 或 interactionId');
       return;
     }
-    if (answer.isEmpty) {
+    if (answer.trim().isEmpty) {
       await _sendError(linkFrame, 'invalid_args', '缺少 answer');
       return;
     }

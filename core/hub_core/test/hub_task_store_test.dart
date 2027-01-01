@@ -346,4 +346,97 @@ void main() {
     });
     expect(store.listTaskArtifacts(task.id).single['name'], 'report.pdf');
   });
+
+  test('任务工程/作用域字段持久化并透传到 bot_task 帧；为空时省略', () {
+    final store = buildStore();
+    final task = store.createTask(
+      botId: 'bot_dev',
+      triggerMessageId: 'msg_scope',
+      actionId: 'app.invoke',
+      topicId: 'topic_1',
+      projectId: 'proj_1',
+      scopeType: 'workspace',
+      scopeId: 'ws_1',
+      appId: 'opencode',
+    );
+    expect(task.projectId, 'proj_1');
+    expect(task.scopeType, 'workspace');
+    expect(task.scopeId, 'ws_1');
+    expect(task.toJson()['projectId'], 'proj_1');
+    expect(task.toJson()['scopeType'], 'workspace');
+    expect(task.toJson()['scopeId'], 'ws_1');
+    final frame = HubTaskEngine.botTaskFrame(task);
+    expect(frame['projectId'], 'proj_1');
+    expect(frame['scopeType'], 'workspace');
+    expect(frame['scopeId'], 'ws_1');
+
+    final plain = store.createTask(
+      botId: 'bot_dev',
+      triggerMessageId: 'msg_plain',
+      actionId: 'diary.list',
+    );
+    final plainFrame = HubTaskEngine.botTaskFrame(plain);
+    expect(plainFrame.containsKey('projectId'), isFalse);
+    expect(plainFrame.containsKey('scopeType'), isFalse);
+    expect(plainFrame.containsKey('scopeId'), isFalse);
+    expect(plain.toJson().containsKey('projectId'), isFalse);
+  });
+
+  test('事件日志每任务最多保留最近 300 条，尾部事件可读取最新', () {
+    final store = buildStore();
+    createSample(store, id: 'tsk_trim', trigger: 'msg_trim');
+    for (var i = 0; i < 305; i++) {
+      store.appendEvent('tsk_trim', 'run_event', <String, dynamic>{'seq': i});
+    }
+    final all = store.listEvents('tsk_trim', limit: 500);
+    expect(all, hasLength(HubTaskStore.maxTaskEventsPerTask));
+    expect(all.first.seq, 6);
+    expect(all.last.seq, 305);
+    final tail = store.listLatestEvents('tsk_trim', limit: 10);
+    expect(tail.map((e) => e.seq), <int>[
+      296,
+      297,
+      298,
+      299,
+      300,
+      301,
+      302,
+      303,
+      304,
+      305,
+    ]);
+  });
+
+  test('交互未提供 expiresAt 时使用 10 分钟兜底过期并被扫描', () {
+    final store = buildStore();
+    createSample(store, id: 'tsk_int_ttl', trigger: 'msg_int_ttl');
+    final interaction = store.createTaskInteraction(
+      taskId: 'tsk_int_ttl',
+      interaction: const <String, dynamic>{
+        'interactionId': 'int_default_ttl',
+        'kind': 'question',
+        'prompt': '继续？',
+      },
+      messageId: 'int_int_default_ttl',
+    );
+    expect(
+      interaction['expiresAt'],
+      now + HubTaskStore.defaultInteractionTtlMs,
+    );
+    expect(
+      store.expirePendingTaskInteractions(
+        nowMs: now + HubTaskStore.defaultInteractionTtlMs - 1,
+      ),
+      isEmpty,
+    );
+    final expired = store.expirePendingTaskInteractions(
+      nowMs: now + HubTaskStore.defaultInteractionTtlMs + 1,
+    );
+    expect(expired, hasLength(1));
+    expect(expired.single['interactionId'], 'int_default_ttl');
+    expect(
+      store.getTaskInteraction('tsk_int_ttl', 'int_default_ttl')!['status'],
+      'expired',
+    );
+  });
 }

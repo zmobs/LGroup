@@ -333,6 +333,7 @@ class HubRunEngine {
           requesterId: run.requesterId,
           triggerMessageId: trigger,
           topicId: run.topicId,
+          projectId: run.projectId,
           appSessionId: spec.appSessionId,
           appId: spec.appId,
           review: const HubTaskReview(verdict: 'approve'),

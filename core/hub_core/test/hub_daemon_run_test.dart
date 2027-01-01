@@ -215,6 +215,9 @@ void main() {
           'dialogMode': 'remote_agent',
           'appId': 'opencode',
           'actionId': 'opencode.run',
+          'projectId': 'proj_1',
+          'scopeType': 'workspace',
+          'scopeId': 'ws_1',
           'participants': <String>['dev_1'],
         },
       );
@@ -226,6 +229,21 @@ void main() {
           'topicId': topicId,
           'text': '第一轮',
           'senderId': 'ui:1',
+          'attachments': <Map<String, dynamic>>[
+            <String, dynamic>{
+              'id': 'f1',
+              'name': 'a.md',
+              'size': 5,
+              'contentType': 'text/markdown',
+              'url': 'hub://attachment/f1',
+              'secret': 'drop-me',
+            },
+            <String, dynamic>{
+              'id': 'bad',
+              'name': 'b.txt',
+              'url': '/files/u/r/bad',
+            },
+          ],
         },
       );
       await _waitUntil(
@@ -236,6 +254,14 @@ void main() {
       expect(firstFrame['type'], 'bot_task');
       expect(firstFrame['topicId'], topicId);
       expect(firstFrame['sessionId'], isNull);
+      expect(firstFrame['projectId'], 'proj_1');
+      expect(firstFrame['scopeType'], 'workspace');
+      expect(firstFrame['scopeId'], 'ws_1');
+      final attachments = (firstFrame['attachments'] as List<dynamic>)
+          .cast<Map<dynamic, dynamic>>();
+      expect(attachments, hasLength(1));
+      expect(attachments.single['id'], 'f1');
+      expect(attachments.single.containsKey('secret'), isFalse);
 
       await harness.peerSession.send(<String, dynamic>{
         'type': 'bot_task_result',
@@ -319,6 +345,34 @@ void main() {
         daemon1.chatRuntime!.room.listTopicAppSessions(topicId),
         <String, String>{'dev_1': 'sess_def'},
       );
+
+      // 正文为空（仅附件）不派发新任务。
+      await client1.invoke(
+        'chat.message.send',
+        args: <String, dynamic>{
+          'id': 'msg_turn_empty',
+          'topicId': topicId,
+          'text': '   ',
+          'senderId': 'ui:1',
+          'attachments': <Map<String, dynamic>>[
+            <String, dynamic>{
+              'id': 'f2',
+              'name': 'empty.txt',
+              'url': 'hub://attachment/f2',
+            },
+          ],
+        },
+      );
+      await _waitUntil(
+        () => events.any(
+          (event) =>
+              event['type'] == 'task.dispatch_failed' &&
+              event['messageId'] == 'msg_turn_empty' &&
+              '${event['error'] ?? ''}'.contains('不能为空'),
+        ),
+        reason: '空正文不派发任务',
+      );
+      expect(harness.peerFrames, hasLength(2));
 
       // 重启后会话续接上下文仍保留在本地库。
       await harness.close();

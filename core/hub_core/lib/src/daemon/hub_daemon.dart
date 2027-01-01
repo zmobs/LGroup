@@ -698,6 +698,15 @@ class HubDaemon {
           return;
         }
         final freshTopic = chatRoom?.getTopic(topic.id) ?? topic;
+        final instruction = message.text.trim();
+        if (instruction.isEmpty) {
+          events?.emit('task.dispatch_failed', <String, dynamic>{
+            'topicId': freshTopic.id,
+            'messageId': message.id,
+            'error': '消息内容不能为空',
+          });
+          return;
+        }
         if (engine.store.findActiveTaskForTopic(freshTopic.id) != null) {
           events?.emit('task.dispatch_failed', <String, dynamic>{
             'topicId': freshTopic.id,
@@ -723,7 +732,6 @@ class HubDaemon {
           });
           return;
         }
-        final instruction = message.text.trim();
         try {
           await engine.submitTask(
             HubTaskSubmitRequest(
@@ -746,10 +754,12 @@ class HubDaemon {
               requesterId: message.senderId,
               triggerMessageId: message.id,
               topicId: freshTopic.id,
+              projectId: freshTopic.projectId,
+              scopeType: freshTopic.scopeType,
+              scopeId: freshTopic.scopeId,
               appSessionId: freshTopic.appSessionId,
               appId: freshTopic.appId,
-              attachments:
-                  message.attachments ?? const <Map<String, dynamic>>[],
+              attachments: sanitizeMessageAttachments(message.attachments),
             ),
           );
         } on HubTaskException catch (error) {
@@ -2421,6 +2431,9 @@ class HubDaemon {
       requesterId: _str(args, 'requesterId'),
       triggerMessageId: _str(args, 'triggerMessageId'),
       topicId: _str(args, 'topicId'),
+      projectId: _str(args, 'projectId'),
+      scopeType: _str(args, 'scopeType'),
+      scopeId: _str(args, 'scopeId'),
       appSessionId: _str(args, 'appSessionId'),
       appId: _str(args, 'appId'),
       attachments: _mapList(args['attachments']),

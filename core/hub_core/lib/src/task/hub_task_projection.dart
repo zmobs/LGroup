@@ -101,7 +101,7 @@ class HubRoomTaskProjector
     final artifacts = <Map<String, dynamic>>[];
     final taskStore = store;
     if (taskStore != null) {
-      for (final event in taskStore.listEvents(task.id, limit: 500)) {
+      for (final event in taskStore.listLatestEvents(task.id, limit: 500)) {
         if (event.kind == 'run_event' && event.payload['seq'] is num) {
           events.add(Map<String, dynamic>.from(event.payload));
         }

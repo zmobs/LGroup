@@ -516,13 +516,20 @@ void main() {
     expect(await engine.cancelTask('missing'), isNull);
   });
 
-  test('超时扫描：待审批 → expired，派发/执行中 → timeout，过期确认卡置 expired', () async {
+  test('超时扫描：仅待审批/待处理过期收敛，已派发/执行中不被掐断，过期确认卡置 expired', () async {
     port.transports['dev_1'] = 'lan';
     final pending = await engine.submitTask(
       request(actionId: 'reminder.create', trigger: 'msg_pending'),
     );
     final dispatched = await engine.submitTask(
       request(trigger: 'msg_dispatch'),
+    );
+    final waiting = store.createTask(
+      botId: 'bot_dev',
+      triggerMessageId: 'msg_waiting',
+      actionId: 'diary.list',
+      status: 'pending',
+      expiresAtMs: now + 100,
     );
     store.createConfirmation(
       botId: 'bot_dev',
@@ -536,13 +543,14 @@ void main() {
     expect(sweep.expiredConfirmations, 1);
     expect(store.getTask(pending.id)!.status, 'expired');
     expect(store.getTask(pending.id)!.error, '确认超时');
-    expect(store.getTask(dispatched.id)!.status, 'timeout');
-    expect(store.getTask(dispatched.id)!.error, '任务超时');
+    expect(store.getTask(waiting.id)!.status, 'timeout');
+    expect(store.getTask(waiting.id)!.error, '任务超时');
+    expect(store.getTask(dispatched.id)!.status, 'dispatched');
     expect(
       store.getConfirmation(botId: 'bot_dev', confirmId: 'confirm_old')!.status,
       'expired',
     );
-    expect(store.listActiveTasks(), isEmpty);
+    expect(store.listActiveTasks().map((t) => t.id), <String>[dispatched.id]);
     expect(engine.sweepExpired().timedOutTasks, 0);
   });
 
@@ -594,6 +602,9 @@ void main() {
         requesterId: 'ui:1',
         triggerMessageId: 'msg_p6',
         topicId: 'topic_1',
+        projectId: 'proj_1',
+        scopeType: 'workspace',
+        scopeId: 'ws_1',
         appId: 'opencode',
         attachments: const <Map<String, dynamic>>[
           <String, dynamic>{'id': 'f1', 'name': 'a.md', 'url': '/files/u/r/f1'},
@@ -601,8 +612,14 @@ void main() {
       ),
     );
     expect(task.topicId, 'topic_1');
+    expect(task.projectId, 'proj_1');
+    expect(task.scopeType, 'workspace');
+    expect(task.scopeId, 'ws_1');
     final frame = port.sent.last.frame;
     expect(frame['topicId'], 'topic_1');
+    expect(frame['projectId'], 'proj_1');
+    expect(frame['scopeType'], 'workspace');
+    expect(frame['scopeId'], 'ws_1');
     expect((frame['attachments'] as List<dynamic>).length, 1);
 
     final handled = engine.handleIncomingFrame('dev_1', <String, dynamic>{
@@ -987,5 +1004,284 @@ void main() {
     expect(second.frame['interactionId'], 'int_b');
     expect(second.frame['answer'], 'two');
     expect(await engine.flushPendingTaskInputs(), 0);
+  });
+
+  test('app.invoke 使用 30 分钟 TTL，避免远程应用会话被 5 分钟掐断', () async {
+    port.transports['dev_1'] = 'lan';
+    final task = await engine.submitTask(
+      HubTaskSubmitRequest(
+        botId: 'bot_dev',
+        ownerTerminalId: 'dev_1',
+        capabilities: capabilities,
+        writeCapabilities: writeCapabilities,
+        approvalMode: HubTaskApprovalMode.trust,
+        actionId: 'app.invoke',
+        args: const <String, dynamic>{
+          'app': 'opencode',
+          'action': 'opencode.run',
+          'args': <String, dynamic>{'instruction': '长任务'},
+        },
+        instruction: '长任务',
+        triggerMessageId: 'msg_invoke_ttl',
+      ),
+    );
+    expect(task.status, 'dispatched');
+    expect(
+      task.expiresAtMs,
+      now + HubTaskPolicy.appInvokeTaskTtl.inMilliseconds,
+    );
+  });
+
+  test('app.invoke 缺少 app/action 或内层 args 非法时拒绝派发', () async {
+    port.transports['dev_1'] = 'lan';
+    await expectLater(
+      engine.submitTask(
+        HubTaskSubmitRequest(
+          botId: 'bot_dev',
+          ownerTerminalId: 'dev_1',
+          capabilities: capabilities,
+          writeCapabilities: writeCapabilities,
+          approvalMode: HubTaskApprovalMode.trust,
+          actionId: 'app.invoke',
+          args: const <String, dynamic>{'action': 'opencode.run'},
+          instruction: '缺 app',
+          triggerMessageId: 'msg_invoke_bad_app',
+        ),
+      ),
+      throwsA(
+        isA<HubTaskException>().having(
+          (HubTaskException e) => e.code,
+          'code',
+          'invalid_args',
+        ),
+      ),
+    );
+    await expectLater(
+      engine.submitTask(
+        HubTaskSubmitRequest(
+          botId: 'bot_dev',
+          ownerTerminalId: 'dev_1',
+          capabilities: capabilities,
+          writeCapabilities: writeCapabilities,
+          approvalMode: HubTaskApprovalMode.trust,
+          actionId: 'app.invoke',
+          args: const <String, dynamic>{
+            'app': 'opencode',
+            'action': 'opencode.run',
+            'args': 'not-a-map',
+          },
+          instruction: '坏 args',
+          triggerMessageId: 'msg_invoke_bad_args',
+        ),
+      ),
+      throwsA(
+        isA<HubTaskException>().having(
+          (HubTaskException e) => e.code,
+          'code',
+          'invalid_args',
+        ),
+      ),
+    );
+  });
+
+  test('结果终态关闭挂起交互；终态后回答不生效且幂等', () async {
+    port.transports['dev_1'] = 'lan';
+    final task = await engine.submitTask(request(trigger: 'msg_term_inter'));
+    engine.handleIncomingFrame('dev_1', <String, dynamic>{
+      'type': 'bot_task_status',
+      'taskId': task.id,
+      'status': 'progress',
+      'interaction': <String, dynamic>{
+        'interactionId': 'int_open',
+        'kind': 'question',
+        'prompt': '继续？',
+        'options': <Map<String, dynamic>>[
+          <String, dynamic>{'id': 'yes', 'label': '继续'},
+        ],
+      },
+    });
+    expect(store.getTaskInteraction(task.id, 'int_open')!['status'], 'pending');
+    expect(
+      engine.handleIncomingFrame('dev_1', <String, dynamic>{
+        'type': 'bot_task_result',
+        'taskId': task.id,
+        'status': 'success',
+      }),
+      isTrue,
+    );
+    expect(
+      store.getTaskInteraction(task.id, 'int_open')!['status'],
+      'canceled',
+    );
+
+    final terminalTask = store.getTask(task.id)!;
+    final manual = store.createTaskInteraction(
+      taskId: terminalTask.id,
+      interaction: const <String, dynamic>{
+        'interactionId': 'int_after_terminal',
+        'kind': 'question',
+        'prompt': '还能回答吗？',
+      },
+      messageId: 'int_int_after_terminal',
+    );
+    expect(manual['status'], 'pending');
+    final result = await engine.resolveInteraction(
+      taskId: terminalTask.id,
+      interactionId: 'int_after_terminal',
+      answer: 'yes',
+      resolvedBy: 'ui:2',
+    );
+    expect(result!['status'], 'pending');
+    expect(result['answer'], '');
+    final again = await engine.resolveInteraction(
+      taskId: terminalTask.id,
+      interactionId: 'int_after_terminal',
+      answer: 'yes',
+      resolvedBy: 'ui:3',
+    );
+    expect(again!['status'], 'pending');
+    expect(again['answer'], '');
+    expect(
+      store.getTaskInputDelivery(terminalTask.id, 'int_after_terminal'),
+      isNull,
+    );
+  });
+
+  test('交互回答校验：拒绝空 answer 与非选项值，permission allow/deny 不受限', () async {
+    port.transports['dev_1'] = 'lan';
+    final task = await engine.submitTask(
+      request(trigger: 'msg_answer_validate'),
+    );
+    engine.handleIncomingFrame('dev_1', <String, dynamic>{
+      'type': 'bot_task_status',
+      'taskId': task.id,
+      'status': 'progress',
+      'interaction': <String, dynamic>{
+        'interactionId': 'int_choice',
+        'kind': 'question',
+        'prompt': '选一个',
+        'allowFreeText': false,
+        'options': <Map<String, dynamic>>[
+          <String, dynamic>{'id': 'yes', 'label': '是'},
+          <String, dynamic>{'id': 'no', 'label': '否'},
+        ],
+      },
+    });
+    await expectLater(
+      engine.resolveInteraction(
+        taskId: task.id,
+        interactionId: 'int_choice',
+        answer: '   ',
+      ),
+      throwsA(
+        isA<HubTaskException>().having(
+          (HubTaskException e) => e.code,
+          'code',
+          'invalid_args',
+        ),
+      ),
+    );
+    await expectLater(
+      engine.resolveInteraction(
+        taskId: task.id,
+        interactionId: 'int_choice',
+        answer: 'maybe',
+      ),
+      throwsA(
+        isA<HubTaskException>().having(
+          (HubTaskException e) => e.code,
+          'code',
+          'invalid_args',
+        ),
+      ),
+    );
+    expect(
+      store.getTaskInteraction(task.id, 'int_choice')!['status'],
+      'pending',
+    );
+
+    expect(
+      engine.handleIncomingFrame('dev_1', <String, dynamic>{
+        'type': 'bot_task_status',
+        'taskId': task.id,
+        'status': 'progress',
+        'interaction': <String, dynamic>{
+          'interactionId': 'int_perm',
+          'kind': 'permission',
+          'prompt': '允许写？',
+          'options': <Map<String, dynamic>>[
+            <String, dynamic>{'id': 'allow', 'label': '允许'},
+            <String, dynamic>{'id': 'deny', 'label': '拒绝'},
+          ],
+        },
+      }),
+      isTrue,
+    );
+    final denied = await engine.resolveInteraction(
+      taskId: task.id,
+      interactionId: 'int_perm',
+      answer: 'deny',
+      resolvedBy: 'ui:1',
+    );
+    expect(denied!['status'], 'rejected');
+  });
+
+  test('run_event seq 单调去重，重复交互/产物帧不重复追加事件', () async {
+    port.transports['dev_1'] = 'lan';
+    final task = await engine.submitTask(request(trigger: 'msg_dedupe'));
+    int countKind(String kind) => store
+        .listEvents(task.id, limit: 500)
+        .where((e) => e.kind == kind)
+        .length;
+
+    Map<String, dynamic> frame({
+      required int seq,
+      required String interactionId,
+      required String artifactId,
+    }) => <String, dynamic>{
+      'type': 'bot_task_status',
+      'taskId': task.id,
+      'status': 'progress',
+      'note': 's$seq',
+      'event': <String, dynamic>{'seq': seq, 'kind': 'tool_call'},
+      'interaction': <String, dynamic>{
+        'interactionId': interactionId,
+        'kind': 'question',
+        'prompt': '继续？',
+      },
+      'artifact': <String, dynamic>{
+        'id': artifactId,
+        'name': 'a.txt',
+        'url': 'hub://attachment/$artifactId',
+      },
+    };
+
+    engine.handleIncomingFrame(
+      'dev_1',
+      frame(seq: 1, interactionId: 'i1', artifactId: 'a1'),
+    );
+    engine.handleIncomingFrame(
+      'dev_1',
+      frame(seq: 2, interactionId: 'i1', artifactId: 'a1'),
+    );
+    engine.handleIncomingFrame(
+      'dev_1',
+      frame(seq: 2, interactionId: 'i1', artifactId: 'a1'),
+    );
+    engine.handleIncomingFrame(
+      'dev_1',
+      frame(seq: 1, interactionId: 'i1', artifactId: 'a1'),
+    );
+
+    final runEvents = store
+        .listEvents(task.id, limit: 500)
+        .where((e) => e.kind == 'run_event')
+        .map((e) => e.payload['seq'])
+        .toList();
+    expect(runEvents, <int>[1, 2]);
+    expect(countKind('interaction'), 1);
+    expect(countKind('artifact'), 1);
+    expect(store.listTaskInteractions(task.id), hasLength(1));
+    expect(store.listTaskArtifacts(task.id), hasLength(1));
   });
 }

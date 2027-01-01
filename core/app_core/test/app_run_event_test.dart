@@ -126,6 +126,18 @@ void main() {
       expect(question?.interaction?.options.length, 2);
     });
 
+    test('交互事件缺省 id 跨任务全局唯一且以 int_ 开头', () {
+      final spec = _spec('workbuddy.run');
+      const line = '{"type":"question","prompt":"继续吗？"}';
+      final first = AppRunEventAdapter.parse(spec, line, 1);
+      final second = AppRunEventAdapter.parse(spec, line, 1);
+      final firstId = first?.interaction?.interactionId ?? '';
+      final secondId = second?.interaction?.interactionId ?? '';
+      expect(firstId, startsWith('int_'));
+      expect(secondId, startsWith('int_'));
+      expect(firstId, isNot(secondId));
+    });
+
     test('产物事件：解析 artifact 字段', () {
       final spec = _spec('workbuddy.run');
       final event = AppRunEventAdapter.parse(
