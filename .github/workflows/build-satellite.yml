@@ -14,7 +14,7 @@ name: Build satellite worker
 # macOS runner 说明：
 #   - macos-15 是 arm64（M1），macos-15-intel 是最后一个 Intel x64 镜像
 #     （macOS 14 已于 2026-11 退役，不要再改回 macos-14）。
-#   - dart compile exe 不能交叉编译，两个架构必须各跑一个 runner。
+#   - dart build cli 不能交叉编译，两个架构必须各跑一个 runner。
 
 on:
   workflow_dispatch:
