@@ -52,6 +52,89 @@ void main() {
     expect(failures.single.reason, contains('manifest.json'));
   });
 
+  test('requires.capabilities 缺失时插件不可用，安装提供者后恢复', () async {
+    final data = await Directory.systemTemp.createTemp(
+      'dobuilder_capability_dep_',
+    );
+    addTearDown(() async {
+      if (await data.exists()) {
+        await data.delete(recursive: true);
+      }
+    });
+    void installPlugin(
+      String pluginId,
+      Map<String, Object?> manifestExtra,
+      List<String> actions,
+    ) {
+      final dir = Directory(p.join(data.path, 'plugins', pluginId, '1.0.0'))
+        ..createSync(recursive: true);
+      File(p.join(dir.path, 'manifest.json')).writeAsStringSync(
+        jsonEncode(<String, Object?>{
+          'schemaVersion': 1,
+          'apiVersion': 1,
+          'id': pluginId,
+          'name': pluginId,
+          'version': '1.0.0',
+          'kind': 'capability',
+          'uses': <Object?>[],
+          'runtime': <String, Object?>{'entry': 'main.js'},
+          'actions': actions,
+          ...manifestExtra,
+        }),
+      );
+      File(p.join(dir.path, 'main.js')).writeAsStringSync('');
+    }
+
+    const providerId = 'com.example.calendar_provider';
+    const consumerId = 'com.example.calendar_consumer';
+    installPlugin(providerId, <String, Object?>{
+      'provides': <String>['calendar.workday'],
+    }, <String>['calendar.workday']);
+    installPlugin(consumerId, <String, Object?>{
+      'requires': <String, Object?>{
+        'capabilities': <String>['calendar.workday'],
+      },
+    }, <String>['workday.status']);
+
+    Future<List<PluginHostEntry>> load(Set<String> installedIds) {
+      File(p.join(data.path, 'plugins', 'installed.json')).writeAsStringSync(
+        jsonEncode(<String, Object?>{
+          'schemaVersion': 1,
+          'plugins': <String, Object?>{
+            for (final id in installedIds)
+              id: <String, Object?>{'version': '1.0.0', 'enabled': true},
+          },
+        }),
+      );
+      return PluginHost.load(
+        dataDirectory: data,
+        registry: PluginUiActionRegistry.instance,
+        role: PluginRole.primary,
+        platformId: 'windows',
+        appVersion: '1.2.0',
+      );
+    }
+
+    final consumerOnly = await load(const <String>{consumerId});
+    final consumer = consumerOnly.firstWhere(
+      (entry) => entry.manifest.id == consumerId,
+    );
+    expect(consumer.usable, isFalse);
+    expect(consumer.missingCapabilities, <String>['calendar.workday']);
+    expect(consumer.disabledReason, contains('calendar.workday'));
+
+    final both = await load(const <String>{providerId, consumerId});
+    final readyConsumer = both.firstWhere(
+      (entry) => entry.manifest.id == consumerId,
+    );
+    final provider = both.firstWhere(
+      (entry) => entry.manifest.id == providerId,
+    );
+    expect(provider.usable, isTrue);
+    expect(readyConsumer.usable, isTrue);
+    expect(readyConsumer.missingCapabilities, isEmpty);
+  });
+
   test('requiresComponents 前置组件缺失时插件不可用且不作为能力提供者', () async {
     final data = await Directory.systemTemp.createTemp(
       'dobuilder_component_dep_',
