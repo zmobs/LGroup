@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 
 import 'package:lgroup_app_kit/core/app_feedback.dart';
 import 'package:lgroup_app_kit/core/app_logger.dart';
+import 'package:lgroup_app_kit/core/app_surfaces.dart';
 import 'package:lgroup_app_kit/core/design_tokens.dart';
 import 'package:lgroup_app_kit/composition/app_scope.dart';
 import 'package:lgroup_app_kit/widgets/file_editor_session.dart';
@@ -2428,6 +2429,12 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final mainBackgroundBottom = Color.lerp(
+      scheme.surface,
+      AppSurfaces.panel(scheme),
+      0.45,
+    )!;
     return WorkspaceScope(
       controller: _workspace,
       child: CallbackShortcuts(
@@ -2445,89 +2452,101 @@ class _HomeShellState extends State<HomeShell> {
               fit: StackFit.expand,
               children: [
                 Scaffold(
-                  body: Row(
-                    children: [
-                      _buildSidebar(),
-                      Expanded(
-                        child: Column(
-                          children: [
-                            VaultShareBanner(
-                              onManage: () => unawaited(
-                                showVaultCliAccessDialog(
-                                  context,
-                                  dataDirectory: _deps.dataDirectory,
-                                ),
-                              ),
-                            ),
-                            ListenableBuilder(
-                              listenable: _topBarListenable,
-                              builder: (context, _) {
-                                final hubController =
-                                    _chatService is HubPairingController
-                                    ? _chatService as HubPairingController
-                                    : null;
-                                final indicators = buildHomeTopBarIndicators(
-                                  onRequestUnlock: _requestUnlock,
-                                  onOpenSettings: () =>
-                                      unawaited(_openLlmSettings()),
-                                  onOpenVault: () => unawaited(
-                                    _selectSection(NavSectionId.vault),
-                                  ),
-                                  onOpenChat: () => unawaited(
-                                    _selectSection(NavSectionId.cloud),
-                                  ),
-                                  onOpenHub: () => unawaited(
-                                    _selectSection(
-                                      NavSectionId.terminalPlatforms,
-                                    ),
-                                  ),
-                                  onOpenReminders: () => unawaited(
-                                    _selectSection(NavSectionId.reminders),
-                                  ),
-                                  onOpenTasks: () => unawaited(
-                                    _selectSection(NavSectionId.tasks),
-                                  ),
-                                  hubEnabled: _deps.hubEnabled,
-                                  hubController: hubController,
-                                );
-                                return QuickToolsBar(
-                                  tools: _quickTools.tools,
-                                  runningCount: _quickTools.runningCount,
-                                  activeSectionId: _selectedSection,
-                                  onToolTap: (tool) =>
-                                      unawaited(_dispatchQuickTool(tool)),
-                                  onOpenRuns: _openQuickToolRuns,
-                                  countIndicators: indicators.countIndicators,
-                                  statusIndicators: indicators.statusIndicators,
-                                );
-                              },
-                            ),
-                            if (_deps.hubEnabled &&
-                                _chatService is HubChatController)
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: AppSpacing.md,
-                                ),
-                                child: HubServiceBanner(
-                                  controller: _chatService as HubChatController,
-                                  onOpenTerminal: () => unawaited(
-                                    _selectSection(
-                                      NavSectionId.terminalPlatforms,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            DashboardHomePanel(
-                              service: _dashboard,
-                              onOpenPanel: _openDashboardPanel,
-                            ),
-                            if (_rightPaneCollapsed)
-                              _buildRightCollapsedBanner(),
-                            Expanded(child: _buildMainArea(context)),
-                          ],
-                        ),
+                  backgroundColor: scheme.surface,
+                  body: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: <Color>[scheme.surface, mainBackgroundBottom],
                       ),
-                    ],
+                    ),
+                    child: Row(
+                      children: [
+                        _buildSidebar(),
+                        Expanded(
+                          child: Column(
+                            children: [
+                              VaultShareBanner(
+                                onManage: () => unawaited(
+                                  showVaultCliAccessDialog(
+                                    context,
+                                    dataDirectory: _deps.dataDirectory,
+                                  ),
+                                ),
+                              ),
+                              ListenableBuilder(
+                                listenable: _topBarListenable,
+                                builder: (context, _) {
+                                  final hubController =
+                                      _chatService is HubPairingController
+                                      ? _chatService as HubPairingController
+                                      : null;
+                                  final indicators = buildHomeTopBarIndicators(
+                                    onRequestUnlock: _requestUnlock,
+                                    onOpenSettings: () =>
+                                        unawaited(_openLlmSettings()),
+                                    onOpenVault: () => unawaited(
+                                      _selectSection(NavSectionId.vault),
+                                    ),
+                                    onOpenChat: () => unawaited(
+                                      _selectSection(NavSectionId.cloud),
+                                    ),
+                                    onOpenHub: () => unawaited(
+                                      _selectSection(
+                                        NavSectionId.terminalPlatforms,
+                                      ),
+                                    ),
+                                    onOpenReminders: () => unawaited(
+                                      _selectSection(NavSectionId.reminders),
+                                    ),
+                                    onOpenTasks: () => unawaited(
+                                      _selectSection(NavSectionId.tasks),
+                                    ),
+                                    hubEnabled: _deps.hubEnabled,
+                                    hubController: hubController,
+                                  );
+                                  return QuickToolsBar(
+                                    tools: _quickTools.tools,
+                                    runningCount: _quickTools.runningCount,
+                                    activeSectionId: _selectedSection,
+                                    onToolTap: (tool) =>
+                                        unawaited(_dispatchQuickTool(tool)),
+                                    onOpenRuns: _openQuickToolRuns,
+                                    countIndicators: indicators.countIndicators,
+                                    statusIndicators:
+                                        indicators.statusIndicators,
+                                  );
+                                },
+                              ),
+                              if (_deps.hubEnabled &&
+                                  _chatService is HubChatController)
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: AppSpacing.md,
+                                  ),
+                                  child: HubServiceBanner(
+                                    controller:
+                                        _chatService as HubChatController,
+                                    onOpenTerminal: () => unawaited(
+                                      _selectSection(
+                                        NavSectionId.terminalPlatforms,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              DashboardHomePanel(
+                                service: _dashboard,
+                                onOpenPanel: _openDashboardPanel,
+                              ),
+                              if (_rightPaneCollapsed)
+                                _buildRightCollapsedBanner(),
+                              Expanded(child: _buildMainArea(context)),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 // 提醒提示条走底部浮层，不再插在 Column 顶部把页面挤下去。

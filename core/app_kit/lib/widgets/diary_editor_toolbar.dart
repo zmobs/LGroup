@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 
 import '../core/design_tokens.dart';
 
@@ -67,14 +67,13 @@ class DiaryEditorToolbar extends StatelessWidget {
       height: 56,
       child: Card(
         margin: EdgeInsets.zero,
-        color: scheme.surfaceContainerHighest.withValues(alpha: 0.92),
+        color: scheme.surfaceContainerHigh,
         surfaceTintColor: Colors.transparent,
-        elevation: 0,
+        elevation: 1,
+        shadowColor: scheme.shadow.withValues(alpha: 0.12),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadii.md),
-          side: BorderSide(
-            color: scheme.outlineVariant.withValues(alpha: 0.45),
-          ),
+          borderRadius: BorderRadius.circular(AppRadii.lg),
+          side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.5)),
         ),
         clipBehavior: Clip.antiAlias,
         child: Padding(

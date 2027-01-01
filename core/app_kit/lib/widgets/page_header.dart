@@ -33,6 +33,9 @@ class PageHeaderAction {
 ///
 /// 旧调用方可继续使用 [trailing]，[actions] 与 [search] 为新统一入口。
 class PageHeader extends StatelessWidget {
+  /// 宽屏同行时标题区的最小可读宽度，低于该宽度宁可降级成窄屏分行布局。
+  static const double _minTitleWidth = 220;
+
   const PageHeader({
     super.key,
     required this.title,
@@ -71,6 +74,8 @@ class PageHeader extends StatelessWidget {
       children: [
         Text(
           title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: TextStyle(
             fontSize: AppTextSizes.display,
             fontWeight: FontWeight.w600,
@@ -82,6 +87,8 @@ class PageHeader extends StatelessWidget {
           const SizedBox(height: 5),
           Text(
             subtitle!,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
               fontSize: AppTextSizes.bodyLarge,
               color: scheme.onSurfaceVariant.withValues(alpha: 0.75),
@@ -94,11 +101,33 @@ class PageHeader extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final paneWidth = paneMetrics?.width ?? constraints.maxWidth;
-        final narrow = isPaneNarrowWidth(paneWidth);
+        // 分栏上报宽度可能与实际可用宽度不一致（例如内嵌侧栏后），
+        // 决定是否同行时以实际约束为准，避免标题区被压成逐字竖排。
+        final actualWidth = constraints.hasBoundedWidth
+            ? constraints.maxWidth
+            : paneWidth;
+        final narrow =
+            isPaneNarrowWidth(paneWidth) || isPaneNarrowWidth(actualWidth);
         final compact =
-            paneMetrics?.isCompact ?? paneWidth < kPaneCompactBreakpoint;
+            paneMetrics?.isCompact ?? actualWidth < kPaneCompactBreakpoint;
         final hasActions = actionItems.isNotEmpty;
-        if (!narrow) {
+        final leadingEstimate = leading == null ? 0.0 : 48 + AppSpacing.md;
+        final rightEstimate = <double>[
+          if (helpTooltip != null && onHelp != null) 12 + 36,
+          if (search != null) AppSpacing.lg + 190,
+          if (trailing != null) 20 + 160,
+          if (hasActions)
+            20 +
+                actionItems.length * 104 +
+                (actionItems.length - 1) * AppSpacing.sm,
+          48,
+        ].fold<double>(0, (sum, value) => sum + value);
+        final canWide =
+            !narrow &&
+            actualWidth >= _minTitleWidth + leadingEstimate + rightEstimate;
+        if (canWide) {
+          final rightMaxWidth = (actualWidth - leadingEstimate - _minTitleWidth)
+              .clamp(0.0, double.infinity);
           return Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
@@ -107,25 +136,23 @@ class PageHeader extends StatelessWidget {
                 const SizedBox(width: AppSpacing.md),
               ],
               Expanded(child: titleBlock),
-              if (helpTooltip != null && onHelp != null) ...[
-                const SizedBox(width: 12),
-                HelpTip(tooltip: helpTooltip!, onTap: onHelp!),
-              ],
-              if (search != null) ...[
-                const SizedBox(width: AppSpacing.lg),
-                SizedBox(width: 190, child: search!),
-              ],
-              if (trailing != null) ...[const SizedBox(width: 20), trailing!],
-              if (hasActions) ...[
-                const SizedBox(width: 20),
-                Wrap(
-                  spacing: AppSpacing.sm,
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: rightMaxWidth),
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: AppSpacing.md,
                   runSpacing: AppSpacing.xs,
                   crossAxisAlignment: WrapCrossAlignment.center,
-                  children: _inlineActionButtons(scheme, actionItems),
+                  children: [
+                    if (helpTooltip != null && onHelp != null)
+                      HelpTip(tooltip: helpTooltip!, onTap: onHelp!),
+                    if (search != null) SizedBox(width: 190, child: search!),
+                    ?trailing,
+                    ..._inlineActionButtons(scheme, actionItems),
+                    const PaneHostActionButtons(),
+                  ],
                 ),
-              ],
-              const PaneHostActionButtons(),
+              ),
             ],
           );
         }

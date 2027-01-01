@@ -2300,18 +2300,25 @@ class DiaryPageState extends State<DiaryPage> with WidgetsBindingObserver {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _buildEditorTopBar(),
-          const SizedBox(height: AppSpacing.xs),
+          const SizedBox(height: AppSpacing.sm),
           Expanded(
             child: Stack(
               children: [
                 Positioned.fill(
                   child: Container(
                     decoration: BoxDecoration(
-                      color: scheme.surfaceContainerLow,
-                      borderRadius: BorderRadius.circular(10),
+                      color: scheme.surface,
+                      borderRadius: BorderRadius.circular(AppRadii.lg),
                       border: Border.all(
-                        color: scheme.outlineVariant.withValues(alpha: 0.45),
+                        color: scheme.outlineVariant.withValues(alpha: 0.4),
                       ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: scheme.shadow.withValues(alpha: 0.05),
+                          blurRadius: 8,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
                     ),
                     clipBehavior: Clip.antiAlias,
                     child: Column(

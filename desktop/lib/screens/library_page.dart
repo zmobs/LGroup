@@ -1129,9 +1129,15 @@ class _LibraryPageState extends State<LibraryPage> implements FileOpenHost {
   }
 
   Widget _buildSearchField(ColorScheme scheme, {required double? width}) {
+    final border = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(AppRadii.sm),
+      borderSide: BorderSide(
+        color: scheme.outlineVariant.withValues(alpha: 0.55),
+      ),
+    );
     return SizedBox(
       width: width,
-      height: 34,
+      height: 36,
       child: TextField(
         controller: _searchController,
         onChanged: (value) => setState(() => _query = value),
@@ -1140,13 +1146,23 @@ class _LibraryPageState extends State<LibraryPage> implements FileOpenHost {
           hintText: '搜索文件名或备注',
           hintStyle: AppTextStyles.body(scheme)
               .copyWith(color: scheme.onSurfaceVariant.withValues(alpha: 0.6)),
-          prefixIcon: const Icon(Icons.search_rounded, size: 17),
+          prefixIcon: Icon(
+            Icons.search_rounded,
+            size: 17,
+            color: scheme.onSurfaceVariant,
+          ),
           isDense: true,
+          filled: true,
+          fillColor: scheme.surfaceContainerLowest,
           contentPadding: const EdgeInsets.symmetric(
             horizontal: AppSpacing.sm,
             vertical: AppSpacing.sm,
           ),
-          border: const OutlineInputBorder(),
+          border: border,
+          enabledBorder: border,
+          focusedBorder: border.copyWith(
+            borderSide: BorderSide(color: scheme.primary, width: 1.4),
+          ),
         ),
       ),
     );
@@ -1216,24 +1232,34 @@ class _LibraryPageState extends State<LibraryPage> implements FileOpenHost {
         ),
       );
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _buildFolderBar(scheme),
-        const SizedBox(height: AppSpacing.sm),
-        if (_selectedIds.isNotEmpty)
-          LibrarySelectionBar(
-            selectedCount: _selectedIds.length,
-            onMoveToFolder: () => unawaited(_moveItemsToFolder(_selectedIds)),
-            onDelete: () => unawaited(
-              _deleteItems([
-                for (final item in _items)
-                  if (_selectedIds.contains(item.id)) item,
-              ]),
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(AppRadii.lg),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: 0.45),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildFolderBar(scheme),
+          const SizedBox(height: AppSpacing.sm),
+          if (_selectedIds.isNotEmpty)
+            LibrarySelectionBar(
+              selectedCount: _selectedIds.length,
+              onMoveToFolder: () => unawaited(_moveItemsToFolder(_selectedIds)),
+              onDelete: () => unawaited(
+                _deleteItems([
+                  for (final item in _items)
+                    if (_selectedIds.contains(item.id)) item,
+                ]),
+              ),
             ),
-          ),
-        Expanded(child: _buildList(scheme)),
-      ],
+          Expanded(child: _buildList(scheme)),
+        ],
+      ),
     );
   }
 
@@ -1337,16 +1363,26 @@ class _LibraryPageState extends State<LibraryPage> implements FileOpenHost {
     final items = _visibleItems;
     if (items.isEmpty) {
       if (_query.trim().isNotEmpty) {
-        return EmptyState(
-          icon: Icons.search_off_rounded,
-          title: '没有匹配的内容',
-          message: '换个关键词再试试。',
-          action: TextButton(
-            onPressed: () {
-              _searchController.clear();
-              setState(() => _query = '');
-            },
-            child: const Text('清空搜索'),
+        return Container(
+          padding: const EdgeInsets.all(AppSpacing.xl),
+          decoration: BoxDecoration(
+            color: scheme.surface,
+            borderRadius: BorderRadius.circular(AppRadii.lg),
+            border: Border.all(
+              color: scheme.outlineVariant.withValues(alpha: 0.35),
+            ),
+          ),
+          child: EmptyState(
+            icon: Icons.search_off_rounded,
+            title: '没有匹配的内容',
+            message: '换个关键词再试试。',
+            action: TextButton(
+              onPressed: () {
+                _searchController.clear();
+                setState(() => _query = '');
+              },
+              child: const Text('清空搜索'),
+            ),
           ),
         );
       }
@@ -1415,14 +1451,25 @@ class _LibraryPageState extends State<LibraryPage> implements FileOpenHost {
     required String title,
     required String message,
   }) {
-    return EmptyState(
-      icon: icon,
-      title: title,
-      message: message,
-      action: FilledButton.icon(
-        onPressed: _importing ? null : () => unawaited(_importFiles()),
-        icon: const Icon(Icons.library_add_outlined, size: 17),
-        label: const Text('导入文件'),
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.xl),
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        borderRadius: BorderRadius.circular(AppRadii.lg),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: 0.35),
+        ),
+      ),
+      child: EmptyState(
+        icon: icon,
+        title: title,
+        message: message,
+        action: FilledButton.icon(
+          onPressed: _importing ? null : () => unawaited(_importFiles()),
+          icon: const Icon(Icons.library_add_outlined, size: 17),
+          label: const Text('导入文件'),
+        ),
       ),
     );
   }

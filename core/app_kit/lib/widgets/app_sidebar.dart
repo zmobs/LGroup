@@ -1,7 +1,8 @@
-﻿import 'dart:math' as math;
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../core/app_surfaces.dart';
 import '../core/design_tokens.dart';
 import '../core/nav_sections.dart';
 import 'chat_name_avatar.dart';
@@ -34,7 +35,7 @@ const double _rowHeight = 28;
 const double _groupLabelHeight = 14;
 
 /// 分组标签与上方内容的间距。
-const double _groupTopGap = 4;
+const double _groupTopGap = 8;
 
 /// 左侧一级导航侧栏。
 ///
@@ -44,8 +45,8 @@ const double _groupTopGap = 4;
 /// 该组折叠成可点击的「已锁定」组头、入口行不渲染，点击走 [onGroupUnlock]。
 /// 分身端不传这两个参数，行为与平铺时完全一致。
 ///
-/// 视觉语言统一为「图标 + 文字」的单行条目：选中态只加一层 primary 浅色底，
-/// 不叠描边；计数角标是浅底小数字，贴在图标右上角。
+/// 视觉语言统一为「图标 + 文字」的单行条目：选中态为柔和 primary 填充加
+/// 左侧主色指示条与浅描边；计数角标是浅底小数字，贴在行尾。
 class AppSidebar extends StatefulWidget {
   const AppSidebar({
     super.key,
@@ -157,15 +158,22 @@ class _AppSidebarState extends State<AppSidebar> {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
 
+    final sidebarTop = AppSurfaces.panel(scheme);
+    final sidebarBottom = Color.lerp(
+      sidebarTop,
+      AppSurfaces.inset(scheme),
+      0.22,
+    )!;
     return Container(
       width: _widthFor(context),
       decoration: BoxDecoration(
-        color: scheme.surfaceContainerLow,
-        border: Border(
-          right: BorderSide(
-            color: scheme.outlineVariant.withValues(alpha: 0.45),
-          ),
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: <Color>[sidebarTop, sidebarBottom],
         ),
+        border: Border(right: BorderSide(color: AppSurfaces.border(scheme))),
+        boxShadow: AppSurfaces.cardShadow(scheme.brightness),
       ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(
@@ -331,7 +339,7 @@ class _GroupLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.only(top: _groupTopGap, bottom: 2),
+      padding: const EdgeInsets.only(top: _groupTopGap, bottom: 3),
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: _groupLabelHeight),
         child: Row(
@@ -339,16 +347,18 @@ class _GroupLabel extends StatelessWidget {
             Text(
               label,
               style: TextStyle(
-                fontSize: AppTextSizes.caption,
-                fontWeight: FontWeight.w700,
-                color: scheme.onSurfaceVariant,
+                fontSize: AppTextSizes.caption - 0.5,
+                fontWeight: FontWeight.w600,
+                letterSpacing: 0.6,
+                height: 1.2,
+                color: scheme.onSurfaceVariant.withValues(alpha: 0.62),
               ),
             ),
-            const SizedBox(width: 6),
+            const SizedBox(width: 8),
             Expanded(
               child: Container(
                 height: 1,
-                color: scheme.outlineVariant.withValues(alpha: 0.35),
+                color: scheme.outlineVariant.withValues(alpha: 0.28),
               ),
             ),
           ],
@@ -395,24 +405,27 @@ class _LockedGroupLabel extends StatelessWidget {
                   Text(
                     label,
                     style: TextStyle(
-                      fontSize: AppTextSizes.caption,
-                      fontWeight: FontWeight.w700,
-                      color: scheme.onSurfaceVariant,
+                      fontSize: AppTextSizes.caption - 0.5,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.6,
+                      height: 1.2,
+                      color: scheme.onSurfaceVariant.withValues(alpha: 0.62),
                     ),
                   ),
                   const SizedBox(width: 4),
                   Text(
                     '已锁定',
                     style: TextStyle(
-                      fontSize: AppTextSizes.caption,
-                      color: scheme.outline,
+                      fontSize: AppTextSizes.caption - 0.5,
+                      letterSpacing: 0.3,
+                      color: scheme.outline.withValues(alpha: 0.85),
                     ),
                   ),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Container(
                       height: 1,
-                      color: scheme.outlineVariant.withValues(alpha: 0.35),
+                      color: scheme.outlineVariant.withValues(alpha: 0.28),
                     ),
                   ),
                 ],
@@ -434,14 +447,17 @@ class _SectionDivider extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return Container(
       height: 1,
-      margin: const EdgeInsets.symmetric(vertical: 6),
-      color: scheme.outlineVariant.withValues(alpha: 0.35),
+      margin: const EdgeInsets.symmetric(vertical: 8),
+      color: scheme.outlineVariant.withValues(alpha: 0.28),
     );
   }
 }
 
 /// 导航行：图标 + 文字一行。
-class _NavRow extends StatelessWidget {
+///
+/// 普通入口减弱为中性弱化色；选中项使用柔和主色填充 + 左侧 2px 主色指示条，
+/// 并在悬停时给出柔和的表面过渡。
+class _NavRow extends StatefulWidget {
   const _NavRow({
     required this.section,
     required this.height,
@@ -474,83 +490,156 @@ class _NavRow extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
+  State<_NavRow> createState() => _NavRowState();
+}
+
+class _NavRowState extends State<_NavRow> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final color = pinned
+    final section = widget.section;
+    final selected = widget.selected;
+    final pinned = widget.pinned;
+    final accountLocked = widget.accountLocked;
+    final color = pinned || accountLocked
         ? scheme.outline
-        : accountLocked
-        ? scheme.outline
-        : (selected ? scheme.primary : scheme.onSurfaceVariant);
+        : selected
+        ? scheme.primary
+        : scheme.onSurfaceVariant.withValues(alpha: _hovered ? 1 : 0.86);
+
+    final active = selected && !pinned;
+    final fill = active
+        ? Color.alphaBlend(
+            scheme.primary.withValues(alpha: 0.12),
+            AppSurfaces.raised(scheme),
+          )
+        : _hovered && widget.onTap != null
+        ? AppSurfaces.hover(scheme)
+        : Colors.transparent;
 
     final row = Padding(
       padding: const EdgeInsets.only(bottom: _rowGap),
-      child: Material(
-        // 未选中时不铺底色，选中时只加一层浅色底，不再叠描边。
-        color: selected && !pinned
-            ? scheme.primary.withValues(alpha: 0.14)
-            : Colors.transparent,
-        borderRadius: BorderRadius.circular(AppRadii.md),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Container(
-            // 用最小高度而不是固定高度：大字号下文字更高时让行自己长高，
-            // 既不溢出，高度也不会被压扁。
-            constraints: BoxConstraints(minHeight: height),
-            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 6),
-            child: Row(
-              children: [
-                Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Icon(
-                      selected ? section.filledIcon : section.outlinedIcon,
-                      size: 17,
-                      color: color,
-                    ),
-                    if (showRecoveryDot)
-                      const Positioned(
-                        // 贴在图标右下角，不跟行尾的数字角标挤在一起。
-                        right: -3,
-                        bottom: -3,
-                        child: _RecoveryDot(),
-                      ),
-                    if (accountLocked)
-                      Positioned(
-                        right: -4,
-                        bottom: -3,
-                        child: Icon(
-                          Icons.lock_outlined,
-                          size: 10,
-                          color: scheme.outline,
+      child: MouseRegion(
+        cursor: widget.onTap == null
+            ? MouseCursor.defer
+            : SystemMouseCursors.click,
+        onEnter: (_) {
+          if (!_hovered) {
+            setState(() => _hovered = true);
+          }
+        },
+        onExit: (_) {
+          if (_hovered) {
+            setState(() => _hovered = false);
+          }
+        },
+        child: AnimatedContainer(
+          duration: AppMotion.fast,
+          curve: AppMotion.standardCurve,
+          decoration: BoxDecoration(
+            color: fill,
+            borderRadius: BorderRadius.circular(AppRadii.md),
+            border: Border.all(
+              color: active
+                  ? scheme.primary.withValues(alpha: 0.3)
+                  : _hovered && widget.onTap != null
+                  ? AppSurfaces.highlightBorder(scheme)
+                  : Colors.transparent,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              onTap: widget.onTap,
+              hoverColor: Colors.transparent,
+              child: Stack(
+                children: [
+                  if (active)
+                    Positioned(
+                      left: 0,
+                      top: 5,
+                      bottom: 5,
+                      child: Container(
+                        width: 2,
+                        decoration: BoxDecoration(
+                          color: scheme.primary,
+                          borderRadius: BorderRadius.circular(AppRadii.pill),
                         ),
                       ),
-                  ],
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    section.title,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: AppTextSizes.small,
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                      color: color,
+                    ),
+                  Container(
+                    // 用最小高度而不是固定高度：大字号下文字更高时让行自己长高，
+                    // 既不溢出，高度也不会被压扁。
+                    constraints: BoxConstraints(minHeight: widget.height),
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 4,
+                      horizontal: 8,
+                    ),
+                    child: Row(
+                      children: [
+                        Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            Icon(
+                              selected
+                                  ? section.filledIcon
+                                  : section.outlinedIcon,
+                              size: 17,
+                              color: color,
+                            ),
+                            if (widget.showRecoveryDot)
+                              const Positioned(
+                                // 贴在图标右下角，不跟行尾的数字角标挤在一起。
+                                right: -3,
+                                bottom: -3,
+                                child: _RecoveryDot(),
+                              ),
+                            if (accountLocked)
+                              Positioned(
+                                right: -4,
+                                bottom: -3,
+                                child: Icon(
+                                  Icons.lock_outlined,
+                                  size: 10,
+                                  color: scheme.outline,
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            section.title,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: AppTextSizes.small,
+                              fontWeight: selected
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                              color: color,
+                            ),
+                          ),
+                        ),
+                        if (widget.badge > 0)
+                          _NavBadge(count: widget.badge, selected: selected),
+                        if (pinned)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 4),
+                            child: Icon(
+                              Icons.push_pin_outlined,
+                              size: 13,
+                              color: scheme.outline,
+                              key: ValueKey('nav-pinned-${section.id.name}'),
+                            ),
+                          ),
+                      ],
                     ),
                   ),
-                ),
-                if (badge > 0) _NavBadge(count: badge, selected: selected),
-                if (pinned)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 4),
-                    child: Icon(
-                      Icons.push_pin_outlined,
-                      size: 13,
-                      color: scheme.outline,
-                      key: ValueKey('nav-pinned-${section.id.name}'),
-                    ),
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -563,7 +652,7 @@ class _NavRow extends StatelessWidget {
         child: Opacity(opacity: 0.45, child: row),
       );
     }
-    if (!draggable) {
+    if (!widget.draggable) {
       return row;
     }
     return Draggable<NavSectionId>(
@@ -657,7 +746,7 @@ class _RecoveryDot extends StatelessWidget {
       decoration: BoxDecoration(
         color: scheme.error,
         shape: BoxShape.circle,
-        border: Border.all(color: scheme.surfaceContainerLow, width: 1.5),
+        border: Border.all(color: AppSurfaces.panel(scheme), width: 1.5),
       ),
     );
   }

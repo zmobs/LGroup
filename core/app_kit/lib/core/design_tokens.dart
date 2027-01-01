@@ -98,6 +98,13 @@ class AppFonts {
   const AppFonts._();
 
   static const String family = 'Microsoft YaHei UI';
+
+  /// 字体回退链：主字体缺字时依次尝试，兼顾 Windows / macOS。
+  static const List<String> fallback = <String>[
+    'Segoe UI',
+    'PingFang SC',
+    'sans-serif',
+  ];
 }
 
 /// 全应用统一的字号阶梯。
