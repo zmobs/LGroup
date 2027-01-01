@@ -3,6 +3,85 @@
   "apiVersion": 1,
   "actions": [
     {
+      "id": "calendar.dataset.fetch",
+      "group": "calendar",
+      "summary": "读取宿主已验签的日历数据集（holidays / workdays / coverage / timezone）；只允许官方插件调用，网络与验签都在宿主完成。",
+      "params": {
+        "type": "object",
+        "properties": {
+          "datasetId": {
+            "type": "string",
+            "description": "数据集 id，例如 cn-workday"
+          },
+          "refresh": {
+            "type": "boolean",
+            "description": "是否先触发一次本机采集或分发同步"
+          }
+        },
+        "required": [
+          "datasetId"
+        ],
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.dataset": "已验签的数据集对象（id / version / timezone / coverage / holidays / workdays）",
+        "state.source": "dataset"
+      },
+      "access": {
+        "publishers": [
+          "com.dobuilder"
+        ]
+      },
+      "timeoutSeconds": 60,
+      "apiVersion": 1
+    },
+    {
+      "id": "calendar.workday",
+      "group": "calendar",
+      "summary": "工作日业务能力（可由插件实现并声明在 manifest.provides）：按 calendarId 区分区域，支持 describe / snapshot / classify。",
+      "params": {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "description": "操作：describe / snapshot / classify"
+          },
+          "calendarId": {
+            "type": "string",
+            "description": "日历 id，例如 cn-workday"
+          },
+          "from": {
+            "type": "string",
+            "description": "classify 起始日期 yyyy-MM-dd"
+          },
+          "to": {
+            "type": "string",
+            "description": "classify 结束日期 yyyy-MM-dd"
+          },
+          "refresh": {
+            "type": "boolean",
+            "description": "snapshot 时是否强制刷新"
+          }
+        },
+        "required": [
+          "op"
+        ],
+        "additionalProperties": true
+      },
+      "returns": {
+        "state.calendars": "describe 返回的可用日历列表",
+        "state.calendarId": "日历 id",
+        "state.days": "snapshot / classify 返回的日期分类映射"
+      },
+      "access": {
+        "publishers": [
+          "com.dobuilder"
+        ]
+      },
+      "timeoutSeconds": 30,
+      "apiVersion": 1
+    },
+    {
       "id": "ui.close",
       "group": "ui",
       "summary": "关闭当前插件页（宿主内建，不需要注册实现）。",

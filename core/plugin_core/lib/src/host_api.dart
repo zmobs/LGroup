@@ -133,6 +133,7 @@ Map<String, Object?> _object(String description) => <String, Object?>{
 /// 脚本里实现同名动作；调用方仍按原动作 id 调用，由宿主解析并路由到选中的
 /// 提供者（多个提供者时让用户选择，没有插件提供者时回落到宿主内置实现）。
 const Set<String> kPluginProvidedActions = <String>{
+  'calendar.workday',
   'browser.open',
   'media.ffmpeg.status',
   'media.ffmpeg.install',
@@ -156,6 +157,48 @@ final List<PluginHostActionSpec>
 kPluginHostActions = List<PluginHostActionSpec>.unmodifiable(<
   PluginHostActionSpec
 >[
+  // ------------------------------------------------------------- calendar
+  _spec(
+    'calendar.dataset.fetch',
+    group: 'calendar',
+    summary:
+        '读取宿主已验签的日历数据集（holidays / workdays / coverage / timezone）；'
+        '只允许官方插件调用，网络与验签都在宿主完成。',
+    properties: <String, Object?>{
+      'datasetId': _str('数据集 id，例如 cn-workday'),
+      'refresh': _bool('是否先触发一次本机采集或分发同步'),
+    },
+    required: <String>['datasetId'],
+    returns: <String, String>{
+      'state.dataset': '已验签的数据集对象（id / version / timezone / coverage / holidays / workdays）',
+      'state.source': 'dataset',
+    },
+    access: const PluginActionAccess(publishers: <String>{'com.dobuilder'}),
+    timeoutSeconds: 60,
+  ),
+  _spec(
+    'calendar.workday',
+    group: 'calendar',
+    summary:
+        '工作日业务能力（可由插件实现并声明在 manifest.provides）：按 calendarId 区分区域，'
+        '支持 describe / snapshot / classify。',
+    properties: <String, Object?>{
+      'op': _str('操作：describe / snapshot / classify'),
+      'calendarId': _str('日历 id，例如 cn-workday'),
+      'from': _str('classify 起始日期 yyyy-MM-dd'),
+      'to': _str('classify 结束日期 yyyy-MM-dd'),
+      'refresh': _bool('snapshot 时是否强制刷新'),
+    },
+    required: <String>['op'],
+    returns: <String, String>{
+      'state.calendars': 'describe 返回的可用日历列表',
+      'state.calendarId': '日历 id',
+      'state.days': 'snapshot / classify 返回的日期分类映射',
+    },
+    access: const PluginActionAccess(publishers: <String>{'com.dobuilder'}),
+    timeoutSeconds: 30,
+  ),
+
   // ---------------------------------------------------------------- ui
   _spec(
     'ui.close',

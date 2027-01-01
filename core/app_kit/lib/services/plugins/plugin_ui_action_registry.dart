@@ -15,6 +15,7 @@ import '../../data/network_ip_repository.dart';
 import '../../models/motto_style.dart';
 import '../../models/web_bookmark.dart';
 import '../network_info_service.dart';
+import '../calendar/calendar_action_handlers.dart';
 import '../components/browser_action_handlers.dart';
 import '../components/browser_automation_handlers.dart';
 import '../components/browser_cef_action_handlers.dart';
@@ -111,6 +112,8 @@ final class PluginUiActionRegistry implements PluginHostActionRegistry {
         NetworkPublicIpHandler(),
         NetworkLoadHandler(),
         NetworkClearHistoryHandler(),
+        CalendarDatasetFetchHandler(),
+        CalendarWorkdayActionHandler(),
         BookmarkLoadHandler(),
         BookmarkSaveHandler(),
         BookmarkDeleteHandler(),

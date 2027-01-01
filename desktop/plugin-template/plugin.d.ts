@@ -3,7 +3,7 @@
 
 export {};
 
-export type PluginPermission = "audio.output" | "clipboard" | "component.browser" | "component.media" | "files" | "input.keyboard" | "library" | "library.shared" | "native" | "network" | "notifications" | "process" | "storage" | "vault";
+export type PluginPermission = "audio.output" | "clipboard" | "component.browser" | "component.media" | "files" | "input.keyboard" | "library" | "library.shared" | "native" | "network" | "notifications" | "process" | "satellite" | "storage" | "vault";
 
 export interface PluginActionResult {
   ok?: boolean;
@@ -24,7 +24,9 @@ export interface PluginNetworkResponse {
 }
 
 export type PluginHostActionId =
-  "ui.close"
+  "calendar.dataset.fetch"
+  | "calendar.workday"
+  | "ui.close"
   | "ui.cancel"
   | "ui.set_form"
   | "ui.set_busy"
@@ -200,6 +202,17 @@ export type PluginHostActionId =
 ;
 
 export interface PluginHostActionParams {
+  "calendar.dataset.fetch": {
+    datasetId: string;
+    refresh?: boolean;
+  };
+  "calendar.workday": {
+    op: string;
+    calendarId?: string;
+    from?: string;
+    to?: string;
+    refresh?: boolean;
+  };
   "ui.close": Record<string, unknown>;
   "ui.cancel": {
     job?: string;

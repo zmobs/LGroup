@@ -52,7 +52,9 @@ import 'package:lgroup_app_kit/modules/task/scheduler/task_scheduler.dart';
 import 'package:lgroup_app_kit/services/automation/task_scheduler.dart';
 import 'package:lgroup_app_kit/services/backup/auto_backup_scheduler.dart';
 import 'package:lgroup_app_kit/services/metrics/builtin_metrics.dart';
+import 'package:lgroup_calendar_core/lgroup_calendar_core.dart';
 import 'package:lgroup_app_kit/services/calendar/workday_calendar_service.dart';
+import 'package:lgroup_app_kit/services/calendar/workday_capability_service.dart';
 import 'package:lgroup_app_kit/services/calendar/workday_local_collector.dart';
 import 'package:lgroup_app_kit/services/chat/chat_server_url.dart';
 import 'package:lgroup_app_kit/services/chat/bot_capability_settings.dart';
@@ -666,11 +668,20 @@ Future<void> _bootstrap(List<String> args) async {
       DesktopNotificationService.instance.notify(title, body);
   // 已安装插件自带的面板由 manifest 动态装配；安装/卸载后自动重建目录。
   await PluginDashboardBridge.install(dataDirectory: paths.dataDirectory);
+  // 工作日业务能力由插件提供；插件未安装/不可用时 cn-workday 回落到宿主内置数据。
+  final workdayCapability = WorkdayCapabilityService.instance;
+  await workdayCapability.refresh(WorkdayCapabilityService.defaultCalendarId);
+  const workdayPluginPointId = 'com.dobuilder.workday_cn.workday';
+  WorkdayCalendar currentWorkdayCalendar() =>
+      workdayCapability.calendarFor(
+        WorkdayCapabilityService.defaultCalendarId,
+      ) ??
+      workday.data;
   // 千里眼常驻采集：桌面主终端统一调度，页面/窗口状态不影响规则需求。
   final vision = buildVisionService(
     dataDirectory: paths.dataDirectory,
     producerTerminalId: deviceIdentity.deviceId,
-    workdayCalendar: workday.data,
+    workdayCalendar: currentWorkdayCalendar(),
     allowExecution: canExecuteVision,
   );
   vision.registerPointData(
@@ -684,10 +695,21 @@ Future<void> _bootstrap(List<String> args) async {
   DashboardService.instance.attachVision(vision);
   await vision.start();
   // 日历数据更新后（本机数据包替换或分发同步落地）立即重算下一次触发，
-  // 并补采「法定工作日」观测点，避免大盘等到下一个周周期才看到新版本。
+  // 并补采工作日观测点，避免大盘等到下一个周期才看到新版本。
   workday.addListener(() {
-    vision.notifyCalendarUpdated(workday.data);
+    unawaited(
+      workdayCapability.refresh(
+        WorkdayCapabilityService.defaultCalendarId,
+        force: true,
+      ),
+    );
+    vision.notifyCalendarUpdated(currentWorkdayCalendar());
     unawaited(vision.refreshPoint(WorkdayCalendarService.sourceId));
+    unawaited(vision.refreshPoint(workdayPluginPointId));
+  });
+  workdayCapability.addListener(() {
+    vision.notifyCalendarUpdated(currentWorkdayCalendar());
+    unawaited(vision.refreshPoint(workdayPluginPointId));
   });
   final ruleReminderCenter = core.ReminderCenter(
     store: core.ReminderStore(

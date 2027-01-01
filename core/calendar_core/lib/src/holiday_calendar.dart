@@ -9,6 +9,16 @@ library;
 /// 北京时间固定为 UTC+8，不跟随设备时区，也不存在夏令时。
 const Duration beijingOffset = Duration(hours: 8);
 
+/// 已支持的日历区域时区偏移；业务区域由插件扩展，宿主只提供基础换算。
+const Map<String, Duration> calendarTimezoneOffsets = <String, Duration>{
+  'Asia/Shanghai': Duration(hours: 8),
+  'Asia/Taipei': Duration(hours: 8),
+  'Asia/Tokyo': Duration(hours: 9),
+};
+
+Duration calendarOffsetFor(String timezone) =>
+    calendarTimezoneOffsets[timezone] ?? beijingOffset;
+
 String _two(int value) => value.toString().padLeft(2, '0');
 
 /// 把任意时刻换算成北京时间的日期键 `yyyy-MM-dd`。
@@ -60,18 +70,23 @@ class HolidayDataSet implements WorkdayCalendar {
     required this.version,
     required this.coverageStart,
     required this.coverageEnd,
+    this.timezone = 'Asia/Shanghai',
     Set<String> holidays = const <String>{},
     Set<String> workdays = const <String>{},
   }) : holidays = Set<String>.unmodifiable(holidays),
        workdays = Set<String>.unmodifiable(workdays);
 
   /// 只按周一到周五判定的兜底数据，覆盖 2000–2100。
-  factory HolidayDataSet.weekdayFallback({String id = 'cn-workday'}) {
+  factory HolidayDataSet.weekdayFallback({
+    String id = 'cn-workday',
+    String timezone = 'Asia/Shanghai',
+  }) {
     return HolidayDataSet(
       id: id,
       version: 'weekday-fallback',
       coverageStart: '2000-01-01',
       coverageEnd: '2100-12-31',
+      timezone: timezone,
     );
   }
 
@@ -91,11 +106,15 @@ class HolidayDataSet implements WorkdayCalendar {
       return null;
     }
     final rawId = raw['id'];
+    final rawTimezone = raw['timezone'];
     return HolidayDataSet(
       id: rawId is String && rawId.trim().isNotEmpty ? rawId : id,
       version: version,
       coverageStart: start,
       coverageEnd: end,
+      timezone: rawTimezone is String && rawTimezone.trim().isNotEmpty
+          ? rawTimezone.trim()
+          : 'Asia/Shanghai',
       holidays: _parseDateKeys(raw['holidays']),
       workdays: _parseDateKeys(raw['workdays']),
     );
@@ -112,6 +131,9 @@ class HolidayDataSet implements WorkdayCalendar {
 
   /// 覆盖结束日期（含），`yyyy-MM-dd`。
   final String coverageEnd;
+
+  /// 区域时区名称（IANA），业务区域数据包通过它区分。
+  final String timezone;
 
   final Set<String> holidays;
   final Set<String> workdays;
@@ -136,13 +158,14 @@ class HolidayDataSet implements WorkdayCalendar {
   }
 
   bool isWorkday(DateTime instant) {
-    final wall = instant.toUtc().add(beijingOffset);
+    final wall = instant.toUtc().add(calendarOffsetFor(timezone));
     return isWorkdayDate(wall.year, wall.month, wall.day);
   }
 
   Map<String, Object?> toJson() => <String, Object?>{
     'id': id,
     'version': version,
+    'timezone': timezone,
     'coverageStart': coverageStart,
     'coverageEnd': coverageEnd,
     'holidays': holidays.toList()..sort(),

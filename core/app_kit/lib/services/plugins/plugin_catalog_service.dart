@@ -34,6 +34,9 @@ final class PluginCatalogService extends ChangeNotifier {
   List<PluginHostEntry> get entries => _entries;
   Map<String, InstalledPluginRecord> get installed => _installed;
 
+  /// 当前目录绑定的数据目录；未加载时为 null。
+  Directory? get dataDirectory => _dataDirectory;
+
   /// 当前进程是否允许承载插件；界面只展示 [PluginHostEligibility.message]。
   PluginHostEligibility get eligibility => _eligibility;
 

@@ -36,7 +36,7 @@ class DashboardCatalog {
   static const List<DashboardPanel> builtinPanels = <DashboardPanel>[
     DashboardPanel(
       id: workdayPanelId,
-      title: '法定工作日',
+      title: '中国大陆-法定工作日',
       description:
           '今天是否工作日、数据覆盖范围与下一个放假日；由桌面主终端维护，'
           '数据包未安装时按周一至周五判断。',

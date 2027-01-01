@@ -25,7 +25,7 @@ class WorkdayCalendarDataSource implements DashboardDataSource {
   String get id => pointId;
 
   @override
-  String get title => '法定工作日';
+  String get title => '中国大陆-法定工作日';
 
   @override
   bool get isPull => true;

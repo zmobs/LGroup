@@ -18,6 +18,14 @@ export 'src/holiday_calendar.dart'
         WeekdayWorkdayCalendar,
         WorkdayCalendar,
         beijingDateKey,
-        beijingOffset;
+        beijingOffset,
+        calendarOffsetFor,
+        calendarTimezoneOffsets;
 export 'src/month_grid.dart'
     show CalendarMonth, CalendarMonthCell, buildCalendarMonth;
+export 'src/workday_capability.dart'
+    show
+        WorkdayCalendarSnapshot,
+        kWorkdayDayHoliday,
+        kWorkdayDayRest,
+        kWorkdayDayWorkday;

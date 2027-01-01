@@ -2,6 +2,13 @@
 
 > 由 `packages/plugin_core` 的 `kPluginHostActions` 生成，请勿手改。 重新生成：`dart run tool/generate_plugin_sdk.dart`。
 
+## calendar
+
+| 动作 | 说明 | 参数 | 返回 | 权限 | 限制 |
+| --- | --- | --- | --- | --- | --- |
+| `calendar.dataset.fetch` | 读取宿主已验签的日历数据集（holidays / workdays / coverage / timezone）；只允许官方插件调用，网络与验签都在宿主完成。 | `datasetId`<br>`refresh` | `state.dataset`：已验签的数据集对象（id / version / timezone / coverage / holidays / workdays）<br>`state.source`：dataset | — | 仅发布者 com.dobuilder；超时 60s |
+| `calendar.workday` | 工作日业务能力（可由插件实现并声明在 manifest.provides）：按 calendarId 区分区域，支持 describe / snapshot / classify。 | `op`<br>`calendarId`<br>`from`<br>`to`<br>`refresh` | `state.calendars`：describe 返回的可用日历列表<br>`state.calendarId`：日历 id<br>`state.days`：snapshot / classify 返回的日期分类映射 | — | 仅发布者 com.dobuilder；超时 30s |
+
 ## ui
 
 | 动作 | 说明 | 参数 | 返回 | 权限 | 限制 |

@@ -378,7 +378,7 @@ Future<void> showWorkdayCalendarDialog(
               color: scheme.primary,
             ),
             const SizedBox(width: 8),
-            const Expanded(child: Text('法定工作日')),
+            const Expanded(child: Text('中国大陆-法定工作日')),
           ],
         ),
         content: SizedBox(
