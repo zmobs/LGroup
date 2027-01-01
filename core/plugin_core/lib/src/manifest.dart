@@ -243,6 +243,7 @@ final class PluginManifest {
     this.provides = const <String>[],
     this.requiresComponents = const <String>[],
     this.hostFeatures = const <String>[],
+    this.requiredCapabilities = const <String>[],
     this.kind = PluginKind.ui,
     this.render = PluginUiRender.declarative,
     this.uiPath,
@@ -347,6 +348,10 @@ final class PluginManifest {
   /// 插件要求宿主具备的 DSL / 运行时特性 id（`requires.hostFeatures`）。
   final List<String> hostFeatures;
 
+  /// 插件正常运行所需的能力 id（`requires.capabilities`，如 `calendar.workday`）。
+  /// 宿主发现没有可用提供者时会把插件标记为不可用并给出缺失原因。
+  final List<String> requiredCapabilities;
+
   final String description;
 
   /// 当前版本的更新日志；纯文本，可按行分条，展示在插件市场与更新确认框。
@@ -405,9 +410,11 @@ final class PluginManifest {
       if (provides.isNotEmpty) 'provides': provides,
       if (requiresComponents.isNotEmpty)
         'requiresComponents': requiresComponents,
-      if (hostFeatures.isNotEmpty)
+      if (hostFeatures.isNotEmpty || requiredCapabilities.isNotEmpty)
         'requires': <String, Object?>{
-          'hostFeatures': hostFeatures,
+          if (hostFeatures.isNotEmpty) 'hostFeatures': hostFeatures,
+          if (requiredCapabilities.isNotEmpty)
+            'capabilities': requiredCapabilities,
         },
       'ui': uiPath,
       if (cleanupPath != null) 'cleanup': cleanupPath,
@@ -637,6 +644,7 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
   final uses = _parseUses(map, issues);
   final requiresComponents = _parseRequiresComponents(map, issues);
   final hostFeatures = _parseRequiresHostFeatures(map, issues);
+  final requiredCapabilities = _parseRequiresCapabilities(map, issues);
 
   final native = _parseNative(map, issues, permissions);
   final satellite = _parseSatellite(map, issues);
@@ -793,6 +801,7 @@ PluginDeserializeResult<PluginManifest> parsePluginManifest(Object? json) {
       provides: provides,
       requiresComponents: requiresComponents,
       hostFeatures: hostFeatures,
+      requiredCapabilities: requiredCapabilities,
       kind: kind,
       render: render,
       permissions: permissions,
@@ -1007,7 +1016,7 @@ List<String> _parseRequiresHostFeatures(
   }
   _warnUnknownKeys(
     requires,
-    const <String>{'hostFeatures'},
+    const <String>{'hostFeatures', 'capabilities'},
     root,
     issues,
   );
@@ -1061,6 +1070,63 @@ List<String> _parseRequiresHostFeatures(
       continue;
     }
     result.add(feature);
+  }
+  return List<String>.unmodifiable(result);
+}
+
+List<String> _parseRequiresCapabilities(
+  Map<String, Object?> map,
+  List<PluginIssue> issues,
+) {
+  final raw = map['requires'];
+  if (raw == null) {
+    return const <String>[];
+  }
+  final requires = asJsonMap(raw);
+  if (requires == null) {
+    return const <String>[];
+  }
+  const root = 'manifest.requires.capabilities';
+  final rawCapabilities = requires['capabilities'];
+  if (rawCapabilities == null) {
+    return const <String>[];
+  }
+  final list = asJsonList(rawCapabilities);
+  if (list == null) {
+    issues.add(const PluginIssue(root, 'capabilities 必须是数组'));
+    return const <String>[];
+  }
+  if (list.length > 16) {
+    issues.add(const PluginIssue(root, 'capabilities 最多 16 项'));
+  }
+  final result = <String>[];
+  for (var index = 0; index < list.length; index += 1) {
+    final value = list[index];
+    final path = indexPath(root, index);
+    if (value is! String) {
+      issues.add(PluginIssue(path, '能力 id 必须是字符串'));
+      continue;
+    }
+    final capability = value.trim();
+    if (capability.isEmpty ||
+        capability.runes.length > 128 ||
+        !_hostFeaturePattern.hasMatch(capability)) {
+      issues.add(
+        PluginIssue(path, '能力 id「$value」不合法（如 calendar.workday）'),
+      );
+      continue;
+    }
+    if (result.contains(capability)) {
+      issues.add(
+        PluginIssue(
+          path,
+          '能力「$capability」重复声明',
+          severity: PluginIssueSeverity.warning,
+        ),
+      );
+      continue;
+    }
+    result.add(capability);
   }
   return List<String>.unmodifiable(result);
 }

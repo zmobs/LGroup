@@ -217,6 +217,14 @@ Map<String, Object?> buildManifestSchema() {
             maxItems: 32,
             description: '宿主必须具备的特性 id；宿主不支持时拒绝加载并提示升级宿主或移除声明',
           ),
+          'capabilities': _arraySchema(
+            _stringSchema(
+              pattern: r'^[a-z][A-Za-z0-9._-]*$',
+              maxLength: 128,
+            ),
+            maxItems: 16,
+            description: '插件正常运行所需的能力 id（如 calendar.workday）；缺少可用提供者时插件不可用',
+          ),
         },
       ),
       'permissions': _arraySchema(

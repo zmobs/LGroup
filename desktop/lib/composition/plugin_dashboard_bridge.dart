@@ -100,7 +100,7 @@ class PluginDashboardBridge {
     final seen = <String>{for (final panel in panels) panel.id};
     final dynamicIds = <String>{};
     for (final entry in catalog.entries) {
-      if (!entry.enabled) {
+      if (!entry.enabled || !entry.usable) {
         continue;
       }
       final declaredPanels = entry.dashboardPanels.isNotEmpty
