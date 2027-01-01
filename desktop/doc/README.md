@@ -78,6 +78,7 @@
 | [stand-in-design.md](./stand-in-design.md) | 替身（主终端临时控制面）：限时控制权租约、一次性码、`role=proxy` 连接、自带模型解析、Web 优先与安全边界 | 历史设计：已被 [multi-primary-terminal-plan.md](./multi-primary-terminal-plan.md) 的多主终端方案替代，替身入口与网页已下线 |
 | [deskflow-lan-kvm-plan.md](./deskflow-lan-kvm-plan.md) | 局域网键鼠共享（Deskflow）：分身网格「被控」复选框单点控制、配置模板、契约与历史实施记录 | 2026-12-24 简化收敛已实施（旧面板/分身侧开关/主控被控菜单均已下线）；headless 无法预置 TLS 指纹，生成配置默认 `tlsEnabled=false` |
 
+| [satellite-tool-discovery.md](./satellite-tool-discovery.md) | 分身本机 CLI 工具发现（只读扫描/缓存/`device.tools.discover`/上报）与 rsync 受管 CLI 应用 | 现行（2026-12-31） |
 | [cli-first.md](./cli-first.md) | 主终端 CLI 优先：审查结论、本机控制端点与命令注册表、`lgctl` 协议/安全/退出码、日志与自检调试命令、域覆盖矩阵与补齐流程 | 现行（P0+P1 首版已实施，P2/P3 待接入） |
 | [vault-cli-usage.md](./vault-cli-usage.md) | 保险箱 CLI 使用指南：登录+解锁+授权管理页签发令牌、`lgctl vault` 文件夹/密码凭据命令速查、错误码与安全注意 | 现行（2026-12-27） |
 | [primary-hub-design.md](./primary-hub-design.md) | 主终端中心化（Primary Hub）：桌面主终端为唯一工作站与在线判定，Hub 为独立本地 daemon，承接智能对话/任务/审批/名册；云端降级为中继、临时投递缓存与可选备份；含配对信任、消息/附件存放、数据模型、协议与分期验收 | P0 契约与骨架已落地（2026-12-28）；存储方案 A、DO 中继、Hub daemon 已拍板，P1+ 待实施 |

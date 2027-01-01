@@ -653,6 +653,67 @@
       "familyId": "qoder"
     },
     {
+      "id": "rsync",
+      "version": "1.0.0",
+      "name": "rsync",
+      "description": "命令行文件同步工具；供机器人与任务在受控范围内做本机目录同步（不支持远端主机传输）。",
+      "icon": "https://github.com/WayneD/rsync.png?size=128",
+      "source": "builtin",
+      "kind": "ordinary",
+      "instructions": "## 安装\n\n- Linux 用发行版包管理器安装（如 `apt install rsync`、`dnf install rsync`）。\n- macOS 通常自带 `/usr/bin/rsync`，也可用 `brew install rsync`。\n- Windows 没有原生 rsync，需要自行安装 cwRsync 或 MSYS2 并把 `rsync` 放进 PATH；本应用不托管安装包。\n\n## 使用\n\n- `rsync.version` 只读查询本机 rsync 版本。\n- `rsync.sync` 仅接受本机绝对路径 `source` / `destination`，固定使用归档同步参数；`delete` 会删除目标端多余文件，属于不可逆写操作，执行前需要本机确认。\n- 不接受 `host:path` 远端目标、`-e` 任意 remote shell 或任意开关；首版只做本机目录同步。",
+      "upstream": "",
+      "dependencies": [],
+      "artifacts": [],
+      "detect": {
+        "windows": {
+          "paths": [
+            "%ProgramFiles%\\cwRsync\\bin\\rsync.exe",
+            "%ProgramFiles(x86)%\\cwRsync\\bin\\rsync.exe",
+            "C:\\msys64\\usr\\bin\\rsync.exe"
+          ],
+          "cliPaths": [],
+          "pathCommand": "rsync",
+          "processName": ""
+        },
+        "macos": {
+          "paths": [
+            "/usr/bin/rsync",
+            "/opt/homebrew/bin/rsync",
+            "/usr/local/bin/rsync"
+          ],
+          "cliPaths": [],
+          "pathCommand": "rsync",
+          "processName": ""
+        },
+        "linux": {
+          "paths": [
+            "/usr/bin/rsync",
+            "/usr/local/bin/rsync"
+          ],
+          "cliPaths": [],
+          "pathCommand": "rsync",
+          "processName": ""
+        }
+      },
+      "installChannels": [],
+      "launchable": false,
+      "managedInstall": false,
+      "capabilityPack": "rsync",
+      "launch": {
+        "executable": "",
+        "argvTemplate": [],
+        "environment": {}
+      },
+      "runtimeDefaults": {},
+      "license": "GPL-3.0-or-later",
+      "licenseUrl": "https://rsync.samba.org/legal.html",
+      "surfaces": [
+        "cli"
+      ],
+      "agents": [],
+      "familyId": ""
+    },
+    {
       "id": "rustdesk",
       "version": "1.0.0",
       "name": "RustDesk",

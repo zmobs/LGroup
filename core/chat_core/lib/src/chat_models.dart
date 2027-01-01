@@ -1832,6 +1832,61 @@ class ChatAppStatus {
   }
 }
 
+/// 分身上报的一条本机 CLI 工具（只读发现结果，不含路径）。
+///
+/// 发现结果只用于展示与后续规划提示，不会自动生成可调用动作。
+class ChatDiscoveredTool {
+  const ChatDiscoveredTool({
+    required this.name,
+    this.version = '',
+    this.appId = '',
+  });
+
+  final String name;
+  final String version;
+
+  /// 已纳入受管应用时对应的应用 id；否则为空串。
+  final String appId;
+
+  static final RegExp _namePattern = RegExp(r'^[a-z0-9][a-z0-9._+-]{0,31}$');
+  static final RegExp _appIdPattern = RegExp(r'^[a-z0-9][a-z0-9._-]{0,63}$');
+
+  static ChatDiscoveredTool? tryParse(Object? value) {
+    if (value is! Map) {
+      return null;
+    }
+    final rawName = value['name'];
+    if (rawName is! String) {
+      return null;
+    }
+    final name = rawName.trim();
+    if (!_namePattern.hasMatch(name)) {
+      return null;
+    }
+    final rawVersion = value['version'];
+    final version = rawVersion is String
+        ? rawVersion
+              .split(RegExp(r'[\r\n]+'))
+              .map(
+                (line) => line
+                    .replaceAll(RegExp(r'[\x00-\x1F\x7F]'), ' ')
+                    .replaceAll(RegExp(r'\s+'), ' ')
+                    .trim(),
+              )
+              .firstWhere((line) => line.isNotEmpty, orElse: () => '')
+        : '';
+    final rawAppId = value['appId'];
+    final appId = rawAppId is String && _appIdPattern.hasMatch(rawAppId.trim())
+        ? rawAppId.trim()
+        : '';
+    return ChatDiscoveredTool(
+      name: name,
+      version: version.length <= 48 ? version : version.substring(0, 48),
+      appId: appId,
+    );
+  }
+}
+
 /// 一台设备当前能不能接任务，来自 `ready.devices` 与 `device_status` 帧。
 ///
 /// 设备抽屉、@ 补全的置灰原因都读这一份，不在客户端各自推断。
@@ -1857,6 +1912,7 @@ class ChatDeviceStatus {
     this.allowMediumAuto = false,
     this.runtimePolicy = const <String, Object?>{},
     this.apps = const <ChatAppStatus>[],
+    this.tools = const <ChatDiscoveredTool>[],
     this.dialogDefaultEngineEnabled = true,
   });
 
@@ -1882,6 +1938,9 @@ class ChatDeviceStatus {
 
   /// 分身启动时采集的本机应用状态快照；旧服务端/旧客户端为空。
   final List<ChatAppStatus> apps;
+
+  /// 分身按需扫描到的本机 CLI 工具；旧服务端/旧客户端为空。
+  final List<ChatDiscoveredTool> tools;
 
   /// 分身是否开启了默认对话子动作 `dialog.dispatch`。
   ///
@@ -1964,6 +2023,16 @@ class ChatDeviceStatus {
         }
       }
     }
+    final tools = <ChatDiscoveredTool>[];
+    final rawTools = map['tools'];
+    if (rawTools is List) {
+      for (final item in rawTools) {
+        final tool = ChatDiscoveredTool.tryParse(item);
+        if (tool != null) {
+          tools.add(tool);
+        }
+      }
+    }
     return ChatDeviceStatus(
       terminalId: terminalId,
       botId: botId is String ? botId : '',
@@ -1987,6 +2056,7 @@ class ChatDeviceStatus {
       allowMediumAuto: map['allowMediumAuto'] == true,
       runtimePolicy: _jsonObject(map['runtimePolicy']),
       apps: apps,
+      tools: tools,
       dialogDefaultEngineEnabled: map['dialogDefaultEngineEnabled'] != false,
     );
   }

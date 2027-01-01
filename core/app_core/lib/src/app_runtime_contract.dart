@@ -869,4 +869,81 @@ const List<AppRuntimeContract> kAppRuntimeContracts = <AppRuntimeContract>[
       ),
     ],
   ),
+  AppRuntimeContract(
+    id: 'rsync',
+    invokes: <AppInvokeSpec>[
+      AppInvokeSpec(
+        id: 'rsync.version',
+        label: '查询 rsync 版本',
+        description:
+            '查询本机 rsync 的版本信息（不修改本机文件，但外部应用动作仍按写操作确认）；'
+            '未安装时返回 notInstalled，不会自动安装。',
+        parameters: const <String, dynamic>{
+          'type': 'object',
+          'properties': <String, dynamic>{},
+          'required': <String>[],
+          'additionalProperties': false,
+        },
+        argvTemplate: <String>['--version'],
+        timeout: Duration(seconds: 15),
+        maxOutputBytes: 2048,
+      ),
+      AppInvokeSpec(
+        id: 'rsync.sync',
+        label: '同步本机目录',
+        description:
+            '用 rsync 把本机绝对路径 source 同步到本机绝对路径 destination；'
+            '固定归档参数，delete 会删除目标端多余文件（不可逆，执行前需本机确认），'
+            'dryRun 只预览不改动。仅支持本机路径，不支持 host:path 远端目标。',
+        parameters: const <String, dynamic>{
+          'type': 'object',
+          'properties': <String, dynamic>{
+            'source': <String, dynamic>{
+              'type': 'string',
+              'description': '源路径，必须是本机绝对路径（如 /data/src 或 C:\\data\\src）',
+              'pattern': r'^([A-Za-z]:[\\/]|/|\\\\)',
+              'maxLength': 1024,
+            },
+            'destination': <String, dynamic>{
+              'type': 'string',
+              'description': '目标路径，必须是本机绝对路径',
+              'pattern': r'^([A-Za-z]:[\\/]|/|\\\\)',
+              'maxLength': 1024,
+            },
+            'delete': <String, dynamic>{
+              'type': 'boolean',
+              'description': 'true 时追加 --delete，删除目标端多余文件（高风险）',
+              'x-lgroup': <String, dynamic>{
+                'risk': 'high',
+                'requiresConfirm': true,
+              },
+            },
+            'dryRun': <String, dynamic>{
+              'type': 'boolean',
+              'description': 'true 时追加 --dry-run，只预览不改动文件',
+              'x-lgroup': <String, dynamic>{
+                'risk': 'medium',
+                'requiresConfirm': true,
+              },
+            },
+          },
+          'required': <String>['source', 'destination'],
+          'additionalProperties': false,
+        },
+        argvTemplate: <String>[
+          '-a',
+          '--itemize-changes',
+          '{source}',
+          '{destination}',
+        ],
+        flagArgvGroups: <String, List<String>>{
+          'delete': <String>['--delete'],
+          'dryRun': <String>['--dry-run'],
+        },
+        maxArgLength: 1024,
+        timeout: Duration(minutes: 10),
+        maxOutputBytes: 8192,
+      ),
+    ],
+  ),
 ];

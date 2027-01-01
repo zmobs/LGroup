@@ -36,5 +36,6 @@ export 'src/portable_app_installer.dart';
 export 'src/system_app_installer.dart';
 export 'src/system_power.dart';
 export 'src/system_power_permission.dart';
+export 'src/tool_discovery.dart';
 export 'src/user_manifest.dart';
 export 'src/workbuddy_auth.dart';

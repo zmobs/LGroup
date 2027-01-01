@@ -344,6 +344,57 @@ void main() {
     expect(find.textContaining('需在本机安装（暂无远程在线渠道）'), findsOneWidget);
     expect(find.text('安装'), findsNothing);
   });
+
+  testWidgets('本机工具区块展示发现结果，扫描按钮派发 device.tools.discover', (tester) async {
+    const device = ChatDeviceStatus(
+      terminalId: 'term_linux',
+      botId: 'bot_linux',
+      name: 'Linux 分身',
+      platform: 'linux',
+      online: true,
+      capabilities: <String>['device.tools.discover'],
+      tools: <ChatDiscoveredTool>[
+        ChatDiscoveredTool(name: 'rsync', version: '3.2.7', appId: 'rsync'),
+        ChatDiscoveredTool(name: 'tar', version: '1.35'),
+      ],
+    );
+    final dispatched = <String>[];
+    await tester.pumpWidget(
+      wrap(
+        device,
+        platform: 'linux',
+        onDispatch: (actionId, args) async {
+          dispatched.add(actionId);
+          return null;
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('本机工具'), findsOneWidget);
+    expect(find.text('rsync'), findsOneWidget);
+    expect(find.text('3.2.7'), findsOneWidget);
+    expect(find.text('tar'), findsOneWidget);
+    expect(find.text('受管应用'), findsOneWidget);
+
+    await tester.tap(find.text('扫描本机工具'));
+    await tester.pumpAndSettle();
+    expect(dispatched, <String>['device.tools.discover']);
+  });
+
+  testWidgets('旧分身不支持工具扫描时按钮禁用并给出提示', (tester) async {
+    await tester.pumpWidget(wrap(_device));
+    await tester.pumpAndSettle();
+
+    final button = tester.widget<FilledButton>(
+      find.ancestor(
+        of: find.text('扫描本机工具'),
+        matching: find.byWidgetPredicate((widget) => widget is FilledButton),
+      ),
+    );
+    expect(button.onPressed, isNull);
+    expect(find.textContaining('这台分身版本较旧或当前离线'), findsOneWidget);
+  });
 }
 
 class _TaskListTransport implements ChatControlTransport {

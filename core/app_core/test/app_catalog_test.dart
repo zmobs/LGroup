@@ -100,9 +100,9 @@ void main() {
     final wechat = AppCatalog.findApp(apps, 'wechat')!;
     expect(wechat.supportedPlatforms, <String>{'windows', 'macos'});
     final all = AppCatalog.supportedPlatforms(apps);
-    // 目录只剩桌面应用：linux 只在无头执行端按动作平台判断，不进应用定义的 detect。
+    // 桌面应用覆盖 windows / macos；受管 CLI 应用（如 rsync）可额外声明 linux。
     expect(all, containsAll(<String>['windows', 'macos']));
-    expect(all, isNot(contains('linux')));
+    expect(all, contains('linux'));
     expect(AppCatalog.supportedPlatforms(const <ManagedApp>[]), isEmpty);
   });
 

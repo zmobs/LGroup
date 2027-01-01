@@ -120,6 +120,9 @@ class _SatelliteAppsTabState extends State<SatelliteAppsTab> {
   /// 本次派发的本地失败原因；成功后的进度一律从 ChatController 的权威缓存读。
   final Map<String, String> _messages = <String, String>{};
 
+  /// 正在派发本机工具扫描任务；完成后以分身重新上报的 tools 快照为准。
+  bool _scanningTools = false;
+
   @override
   void initState() {
     super.initState();
@@ -225,6 +228,29 @@ class _SatelliteAppsTabState extends State<SatelliteAppsTab> {
       context.showAppMessage(
         '已派发到「${widget.device.name}」：${action.label}$name，执行中…',
       );
+    }
+  }
+
+  Future<void> _scanTools() async {
+    final device = _liveDevice();
+    if (_scanningTools ||
+        !device.online ||
+        !device.capabilities.contains('device.tools.discover')) {
+      return;
+    }
+    setState(() => _scanningTools = true);
+    final failure = await widget.onDispatch(
+      'device.tools.discover',
+      const <String, dynamic>{},
+    );
+    if (!mounted) {
+      return;
+    }
+    setState(() => _scanningTools = false);
+    if (failure != null) {
+      context.showAppError(failure);
+    } else {
+      context.showAppMessage('已派发到「${device.name}」：扫描本机工具，结果会自动更新。');
     }
   }
 
@@ -341,7 +367,115 @@ class _SatelliteAppsTabState extends State<SatelliteAppsTab> {
               );
             },
           ),
+        const SizedBox(height: AppSpacing.xl),
+        Row(
+          children: <Widget>[
+            Icon(
+              Icons.terminal_rounded,
+              size: 16,
+              color: scheme.onSurfaceVariant,
+            ),
+            const SizedBox(width: AppSpacing.xs),
+            Expanded(child: Text('本机工具', style: AppTextStyles.label(scheme))),
+            FilledButton.tonalIcon(
+              style: FilledButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                minimumSize: const Size(0, 32),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+              ),
+              onPressed:
+                  device.online &&
+                      device.capabilities.contains('device.tools.discover') &&
+                      !_scanningTools
+                  ? _scanTools
+                  : null,
+              icon: _scanningTools
+                  ? const AppLoadingIndicator(size: AppLoadingSize.xs)
+                  : const Icon(Icons.search_rounded, size: 16),
+              label: const Text('扫描本机工具'),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        if (device.tools.isEmpty)
+          Text(
+            device.online &&
+                    device.capabilities.contains('device.tools.discover')
+                ? '尚未扫描；点「扫描本机工具」探测这台设备 PATH 里可用的 CLI 工具。发现结果只用于展示，不会自动开放调用。'
+                : '这台分身版本较旧或当前离线，暂无本机工具扫描结果。',
+            style: AppTextStyles.small(scheme),
+          )
+        else
+          Wrap(
+            spacing: AppSpacing.xs,
+            runSpacing: AppSpacing.xs,
+            children: <Widget>[
+              for (final tool in List<ChatDiscoveredTool>.of(
+                device.tools,
+              )..sort((a, b) => a.name.compareTo(b.name)))
+                _ToolChip(tool: tool),
+            ],
+          ),
       ],
+    );
+  }
+}
+
+/// 一个已发现的本机 CLI 工具标签：名称 + 版本 + 是否受管应用。
+class _ToolChip extends StatelessWidget {
+  const _ToolChip({required this.tool});
+
+  final ChatDiscoveredTool tool;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final version = tool.version.trim();
+    return Container(
+      key: ValueKey<String>('tool-${tool.name}'),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.sm,
+        vertical: AppSpacing.xs,
+      ),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest.withValues(alpha: 0.4),
+        borderRadius: BorderRadius.circular(AppRadii.sm),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: 0.35),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Text(tool.name, style: AppTextStyles.bodyStrong(scheme)),
+          if (version.isNotEmpty) ...<Widget>[
+            const SizedBox(width: AppSpacing.xs),
+            Text(
+              version,
+              style: AppTextStyles.small(scheme)
+                  .copyWith(color: scheme.onSurfaceVariant),
+            ),
+          ],
+          if (tool.appId.isNotEmpty) ...<Widget>[
+            const SizedBox(width: AppSpacing.xs),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(
+                color: scheme.primaryContainer,
+                borderRadius: BorderRadius.circular(AppRadii.sm),
+              ),
+              child: Text(
+                '受管应用',
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                  color: scheme.onPrimaryContainer,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

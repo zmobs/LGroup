@@ -396,6 +396,10 @@ Flutter 的「提醒」（内核仍叫提醒中心）只是它的一个客户端
   cd core/app_core && dart pub get && dart format --output=none --set-exit-if-changed . && dart analyze && dart test
   ```
   `test/no_flutter_import_test.dart` 守护反向依赖。
+  - 本机 CLI 工具发现是**只读**的（`core/app_core/lib/src/tool_discovery.dart` +
+    worker `device.tools.discover`），只按候选清单扫 PATH 并上报名称/版本，不含路径；
+    发现结果不会自动生成 `app.invoke` 动作。新增可调用工具 = `config/apps/*.json` 定义 +
+    `AppRuntimeContract` 受控动作（参考 `rsync`），契约见 `doc/satellite-tool-discovery.md`。
 
 - 任务契约在纯 Dart 包 `core/task_core`（`lgroup_task_core`）：`TaskState` /
   `TaskKind` / `TaskScope` / `TaskEntry` / `TaskSnapshot`，是 `tasks.list`、控制面
