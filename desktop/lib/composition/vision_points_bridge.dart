@@ -55,7 +55,9 @@ class PluginVisionPointBridge {
     final owners = <String, PluginHostEntry>{};
     final dependencyPoints = <String>{};
     for (final entry in entries) {
-      if (!entry.enabled || !entry.usable) {
+      if (!entry.enabled ||
+          entry.missingComponents.isNotEmpty ||
+          entry.missingCapabilities.isNotEmpty) {
         continue;
       }
       dependencyPoints.addAll(entry.manifest.visionDependsOn);

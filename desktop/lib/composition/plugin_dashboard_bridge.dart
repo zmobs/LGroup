@@ -100,7 +100,9 @@ class PluginDashboardBridge {
     final seen = <String>{for (final panel in panels) panel.id};
     final dynamicIds = <String>{};
     for (final entry in catalog.entries) {
-      if (!entry.enabled || !entry.usable) {
+      if (!entry.enabled ||
+          entry.missingComponents.isNotEmpty ||
+          entry.missingCapabilities.isNotEmpty) {
         continue;
       }
       final declaredPanels = entry.dashboardPanels.isNotEmpty
@@ -209,7 +211,8 @@ class PluginDashboardBridge {
     );
   }
 
-  /// 面板声明的数据源必须由宿主注册过；未知 id 退化为纯展示面板。
+  /// 面板声明的数据源必须由宿主注册过，或是插件自己声明的观测点
+  /// （`<插件 id>.*`）；未知 id 退化为纯展示面板。
   static String? _dataSourceFor(
     PluginHostEntry entry,
     PluginDashboardPanel declared,
@@ -219,6 +222,9 @@ class PluginDashboardBridge {
       return null;
     }
     if (DashboardCatalog.dataSources.containsKey(dataSource)) {
+      return dataSource;
+    }
+    if (dataSource.startsWith('${entry.manifest.id}.')) {
       return dataSource;
     }
     AppLogger.instance.warn(

@@ -1,5 +1,3 @@
-import 'package:flutter/material.dart' show Icons;
-
 import 'package:lgroup_platform_core/platform_core.dart';
 import 'package:lgroup_app_kit/modules/dashboard/application/dashboard_service.dart';
 import 'package:lgroup_app_kit/modules/dashboard/application/workday_calendar_source.dart';
@@ -9,7 +7,6 @@ import 'package:lgroup_app_kit/modules/dashboard/domain/dashboard_panel.dart';
 import 'package:lgroup_app_kit/services/plugins/app_plugin.dart';
 import 'package:lgroup_app_kit/services/plugins/opencode_quota_service.dart';
 import 'package:lgroup_app_kit/services/plugins/system_info_service.dart';
-import 'package:lgroup_app_kit/services/calendar/workday_calendar_service.dart';
 
 import 'dashboard_contributions.dart';
 import 'plugin_registry.dart';
@@ -31,29 +28,9 @@ class DashboardCatalog {
   /// 内置法定工作日观测点：固定第一格，不可删除。
   static const String workdayPanelId = WorkdayCalendarDataSource.pointId;
 
-  /// 内置面板：提醒已拆到独立的「提醒中心」；音乐面板归 `com.dobuilder.music`
-  /// 插件自行声明（沿用 `music_player.now_playing` 以兼容已保存布局）。
-  static const List<DashboardPanel> builtinPanels = <DashboardPanel>[
-    DashboardPanel(
-      id: workdayPanelId,
-      title: '中国大陆-法定工作日',
-      description:
-          '今天是否工作日、数据覆盖范围与下一个放假日；由桌面主终端维护，'
-          '数据包未安装时按周一至周五判断。',
-      icon: Icons.event_available_rounded,
-      group: '内置',
-      priority: -100,
-      display: DashboardDisplayKind.text,
-      metricIds: <String>[
-        WorkdayCalendarDataSource.nextWorkdayMetricId,
-        WorkdayCalendarDataSource.todayMetricId,
-        WorkdayCalendarDataSource.coverageMetricId,
-        WorkdayCalendarDataSource.versionMetricId,
-        WorkdayCalendarDataSource.nextHolidayMetricId,
-      ],
-      dataSourceId: workdayPanelId,
-    ),
-  ];
+  /// 内置面板：工作日、提醒、音乐均已迁移到插件或独立模块；
+  /// 面板元数据全部由插件 manifest（`dashboard.panels`）声明。
+  static const List<DashboardPanel> builtinPanels = <DashboardPanel>[];
 
   /// 当前终端上生效的插件贡献：分身/不支持的平台不注册主终端面板。
   static final List<DashboardContribution> pluginContributions =
@@ -166,11 +143,7 @@ class DashboardCatalog {
   }
 
   static Map<String, DashboardDataSource> _buildDataSources() {
-    final result = <String, DashboardDataSource>{
-      WorkdayCalendarDataSource.pointId: WorkdayCalendarDataSource(
-        WorkdayCalendarService.instance,
-      ),
-    };
+    final result = <String, DashboardDataSource>{};
     for (final contribution in pluginContributions) {
       for (final source in contribution.dataSources) {
         if (result.containsKey(source.id)) {

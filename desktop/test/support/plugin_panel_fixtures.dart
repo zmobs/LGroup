@@ -27,6 +27,31 @@ List<PluginDashboardPanel> builtinDeclaredPanels() {
   return result;
 }
 
+/// 官方插件包声明的观测点全局 id（`<插件 id>.<声明 id>`）。
+Set<String> builtinDeclaredVisionPointIds() {
+  final result = <String>{};
+  for (final directory in pluginSourceDirectories()) {
+    final manifestFile = File('${directory.path}/manifest.json');
+    if (!manifestFile.existsSync()) {
+      continue;
+    }
+    final manifest = parsePluginManifest(
+      jsonDecode(manifestFile.readAsStringSync()),
+    ).value;
+    if (manifest == null) {
+      continue;
+    }
+    for (final point in manifest.visionPoints) {
+      result.add(
+        point.id.startsWith('${manifest.id}.')
+            ? point.id
+            : '${manifest.id}.${point.id}',
+      );
+    }
+  }
+  return result;
+}
+
 /// 按面板 id 找官方插件包声明的面板；不存在时返回 null。
 PluginDashboardPanel? builtinDeclaredPanel(String panelId) {
   for (final panel in builtinDeclaredPanels()) {

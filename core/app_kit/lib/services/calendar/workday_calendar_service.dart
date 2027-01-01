@@ -31,6 +31,9 @@ class WorkdayCalendarService extends ChangeNotifier {
   static final WorkdayCalendarService instance = WorkdayCalendarService();
 
   static const String sourceId = 'builtin.workday.calendar';
+
+  /// 中国大陆工作日插件声明的观测点全局 id。
+  static const String cnPluginPointId = 'com.dobuilder.workday_cn.workday';
   static const String fileName = 'cn_workdays.json';
   static const String metaFileName = 'cn_workdays.meta.json';
   static const String _tag = 'WorkdayCalendar';

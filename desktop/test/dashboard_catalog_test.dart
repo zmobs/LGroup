@@ -71,6 +71,7 @@ void main() {
 
     final declared = builtinDeclaredPanels();
     expect(declared, isNotEmpty);
+    final pluginPointIds = builtinDeclaredVisionPointIds();
     for (final panel in declared) {
       expect(ids.add(panel.id), isTrue, reason: '插件声明与内置面板 id 重复：${panel.id}');
       for (final metricId in panel.metricIds) {
@@ -83,7 +84,8 @@ void main() {
       final sourceId = panel.dataSource;
       if (sourceId != null) {
         expect(
-          DashboardCatalog.dataSources.containsKey(sourceId),
+          DashboardCatalog.dataSources.containsKey(sourceId) ||
+              pluginPointIds.contains(sourceId),
           isTrue,
           reason: '面板 ${panel.id} 引用了未注册的数据源 $sourceId',
         );
@@ -91,13 +93,17 @@ void main() {
     }
   });
 
-  test('内置面板只保留法定工作日，音乐面板归音乐插件声明', () {
+  test('内置面板清空，工作日与音乐面板均由插件 manifest 声明', () {
     final ids = DashboardCatalog.panels
         .map((panel) => panel.id)
         .toList(growable: false);
-    expect(ids, contains(DashboardCatalog.workdayPanelId));
+    expect(ids, isNot(contains(DashboardCatalog.workdayPanelId)));
     expect(ids, isNot(contains('music_player.now_playing')));
-    expect(ids.first, DashboardCatalog.workdayPanelId);
+
+    final panel = builtinDeclaredPanel('com.dobuilder.workday_cn.workday');
+    expect(panel, isNotNull, reason: '工作日面板应由插件 manifest 声明');
+    expect(panel!.dataSource, 'com.dobuilder.workday_cn.workday');
+    expect(panel.metricIds.first, 'com.dobuilder.workday_cn.workday.nextWorkday');
   });
 
   test('旧版座右铭面板由通用兜底卡片承接', () {

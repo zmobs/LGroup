@@ -681,7 +681,7 @@ Future<void> _bootstrap(List<String> args) async {
       ),
     );
   });
-  const workdayPluginPointId = 'com.dobuilder.workday_cn.workday';
+  const workdayPluginPointId = WorkdayCalendarService.cnPluginPointId;
   WorkdayCalendar currentWorkdayCalendar() =>
       workdayCapability.calendarFor(
         WorkdayCapabilityService.defaultCalendarId,
