@@ -26,12 +26,16 @@ class HubInstallLink {
     required this.url,
     required this.expiresAt,
     this.platform = '',
+    this.installPageUrl = '',
   });
 
   final String code;
   final String url;
   final DateTime expiresAt;
   final String platform;
+
+  /// 安装页地址（`/i/<code>`）：浏览器打开可复制命令、粘贴输出上报失败信息。
+  final String installPageUrl;
 
   /// 剩余有效时长；已过期返回 [Duration.zero]。
   Duration get remaining {
@@ -147,6 +151,13 @@ class HubInstallCodeClient {
     }
     final rawUrl = decoded['url'];
     final url = rawUrl is String ? rawUrl.trim() : '';
+    final rawPageUrl = decoded['installPageUrl'];
+    final fallbackPageUrl = url.isNotEmpty && code.isNotEmpty
+        ? url.replaceFirst(RegExp(r'/j/[a-z0-9]+$'), '/i/$code')
+        : '';
+    final pageUrl = rawPageUrl is String && rawPageUrl.trim().isNotEmpty
+        ? rawPageUrl.trim()
+        : fallbackPageUrl;
     final expiresAt = _parseExpiresAt(decoded['expiresAt']);
     final rawPlatform = decoded['platform'];
     return HubInstallLink(
@@ -154,6 +165,7 @@ class HubInstallCodeClient {
       url: url,
       expiresAt: expiresAt,
       platform: rawPlatform is String ? rawPlatform.trim() : normalizedPlatform,
+      installPageUrl: pageUrl,
     );
   }
 

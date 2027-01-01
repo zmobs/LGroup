@@ -164,8 +164,34 @@ void main() {
     expect(body['blobStageThreshold'], '4194304');
     expect(result.code, 'ab12cd');
     expect(result.url, 'https://chat.test.dev/j/ab12cd');
+    // 服务端没带 installPageUrl 时，按 /j/<code> 地址回推出 /i/<code> 安装页。
+    expect(result.installPageUrl, 'https://chat.test.dev/i/ab12cd');
     expect(result.platform, 'macos');
     expect(result.remaining.inMinutes, greaterThan(20));
+  });
+
+  test('Hub 安装短链：服务端返回 installPageUrl 时优先使用', () async {
+    final client = HubInstallCodeClient(
+      client: MockClient((_) async => jsonResponse(<String, dynamic>{
+            'code': 'ab12cd',
+            'url': 'https://chat.test.dev/j/ab12cd',
+            'installPageUrl': 'https://chat.test.dev/i/ab12cd?from=server',
+            'expiresAt': DateTime.now()
+                .add(const Duration(minutes: 30))
+                .millisecondsSinceEpoch,
+            'platform': 'linux',
+          })),
+    );
+    final result = await client.createHubInstallLink(
+      serverUrl: 'https://chat.test.dev',
+      terminalId: 'term_primary',
+      token: 'primary-token',
+      platform: 'linux',
+      hubId: 'hub_1',
+      hubKey: 'aHViLWtleQ==',
+      hubJoinCode: 'join-code-abcdef',
+    );
+    expect(result.installPageUrl, 'https://chat.test.dev/i/ab12cd?from=server');
   });
 
   test('Hub 安装短链：Windows 在本地直接拒绝，服务端错误抛可读错误', () async {
