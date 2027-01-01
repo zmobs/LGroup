@@ -69,11 +69,18 @@ void main() {
     expect(offenders, isEmpty, reason: offenders.join('\n'));
   });
 
-  test('modules/task 的调度器是唯一写执行记录的地方', () {
-    final source = File(
+  test('modules/task 的调度器只向 TaskManager 提交，台账收口集中在 TaskManager', () {
+    final scheduler = File(
       '../core/app_kit/lib/modules/task/scheduler/task_scheduler.dart',
     ).readAsStringSync();
-    expect(source.contains('recordFinished('), isTrue);
-    expect(source.contains('completeSkipped('), isTrue);
+    expect(scheduler.contains('TaskSubmission('), isTrue);
+    expect(scheduler.contains('.submit('), isTrue);
+    expect(scheduler.contains('completeSkipped('), isFalse);
+
+    final manager = File(
+      '../core/app_kit/lib/modules/task/runtime/task_manager.dart',
+    ).readAsStringSync();
+    expect(manager.contains('recordFinished('), isTrue);
+    expect(manager.contains('completeSkipped('), isTrue);
   });
 }

@@ -14,6 +14,7 @@ void main() {
         TaskStatus.failed: TaskBucket.finished,
         TaskStatus.cancelled: TaskBucket.finished,
         TaskStatus.skipped: TaskBucket.finished,
+        TaskStatus.timeout: TaskBucket.finished,
       };
       for (final status in TaskStatus.values) {
         expect(status.bucket, expected[status], reason: status.name);
@@ -26,7 +27,7 @@ void main() {
           bucket: TaskStatus.values.where(bucket.contains).length,
       };
       expect(counts[TaskBucket.active], 4);
-      expect(counts[TaskBucket.finished], 4);
+      expect(counts[TaskBucket.finished], 5);
       expect(
         counts.values.reduce((a, b) => a + b),
         TaskStatus.values.length,
