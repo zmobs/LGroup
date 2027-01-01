@@ -5,9 +5,9 @@ import 'dart:io';
 import 'package:lgroup_vault_access_core/vault_access_core.dart';
 
 import '../../core/app_logger.dart';
-import '../../data/password_repository.dart';
 import '../../models/password_entry.dart';
 import 'vault_cli_keypass_store.dart';
+import 'vault_gateway.dart';
 
 /// 本机 CLI 的 loopback 只读服务。
 ///
@@ -21,13 +21,14 @@ import 'vault_cli_keypass_store.dart';
 class VaultCliServer {
   VaultCliServer({
     required this.keypasses,
-    required this.repositoryProvider,
+    VaultGateway? gateway,
     this.audit,
     DateTime Function()? clock,
-  }) : _clock = clock ?? DateTime.now;
+  }) : gateway = gateway ?? VaultGateway.instance,
+       _clock = clock ?? DateTime.now;
 
   final VaultCliKeypassStore keypasses;
-  final PasswordRepository? Function() repositoryProvider;
+  final VaultGateway gateway;
   final void Function(String message)? audit;
   final DateTime Function() _clock;
 
@@ -142,7 +143,7 @@ class VaultCliServer {
 
   void _handleStatus(HttpResponse response, VaultKeypass record) {
     final status = VaultStatus(
-      unlocked: repositoryProvider() != null,
+      unlocked: gateway.isUnlocked,
       keypassLabel: record.label,
       allowSecret: record.allowSecret,
       secretReadsRemaining: record.remainingSecretReads(_clock()),
@@ -155,8 +156,7 @@ class VaultCliServer {
   }
 
   Future<void> _handleList(HttpResponse response, VaultKeypass record) async {
-    final repository = repositoryProvider();
-    if (repository == null) {
+    if (!gateway.isUnlocked) {
       _writeError(response, 423, 'vault_locked', '保险箱尚未解锁');
       return;
     }
@@ -234,25 +234,26 @@ class VaultCliServer {
       return;
     }
 
-    final repository = repositoryProvider();
-    if (repository == null) {
+    if (!gateway.isUnlocked) {
       _writeError(response, 423, 'vault_locked', '保险箱尚未解锁');
       return;
     }
-    final entry = await repository.findById(share.entryId);
-    if (entry == null) {
-      _audit('read token=${record.id} share=$shareId result=not_found');
-      _writeError(response, 404, 'not_found', '凭据不存在');
-      return;
-    }
-    PasswordOption? matched;
-    for (final option in entry.options) {
-      if (option.key == share.key) {
-        matched = option;
-        break;
+    final PasswordOption? matched;
+    try {
+      matched = await gateway.readCliReadableOption(
+        VaultCaller.cli('keypass'),
+        entryId: share.entryId,
+        key: share.key,
+        allowSecret: record.allowSecret,
+      );
+    } on VaultApiException catch (error) {
+      if (error.code == 'vault_locked') {
+        _writeError(response, 423, 'vault_locked', '保险箱尚未解锁');
+        return;
       }
+      rethrow;
     }
-    if (matched == null || !matched.cliReadable) {
+    if (matched == null) {
       _audit('read token=${record.id} share=$shareId result=not_found');
       _writeError(response, 404, 'not_found', '字段不存在或未开放');
       return;

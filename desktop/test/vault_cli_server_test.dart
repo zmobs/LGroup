@@ -6,6 +6,7 @@ import 'package:lgroup_app_kit/data/password_repository.dart';
 import 'package:lgroup_app_kit/models/password_entry.dart';
 import 'package:lgroup_app_kit/services/vault/vault_cli_keypass_store.dart';
 import 'package:lgroup_app_kit/services/vault/vault_cli_server.dart';
+import 'package:lgroup_app_kit/services/vault/vault_gateway.dart';
 import 'package:lgroup_vault_access_core/vault_access_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -87,7 +88,7 @@ void main() {
     repositoryForServer = repository;
     server = VaultCliServer(
       keypasses: keypasses,
-      repositoryProvider: () => repositoryForServer,
+      gateway: VaultGateway(repositoryProvider: () => repositoryForServer),
       audit: audit.add,
     );
     await server.start();

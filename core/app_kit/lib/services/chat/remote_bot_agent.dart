@@ -53,7 +53,6 @@ import '../network/network_channel_supervisor.dart';
 import '../satellite/satellite_data_write_relay.dart';
 import '../satellite/satellite_data_write_service.dart';
 import '../satellite/terminal_write_key_store.dart';
-import '../vault/vault_credential_scope.dart';
 
 // 任务记录模型已搬到 models/（控制台也要用）；这里保留导出，避免旧调用方改动。
 export '../../models/agent_task_record.dart';
@@ -1306,7 +1305,6 @@ class RemoteBotAgent {
     final keyStore = _writeKeyStore ??= TerminalWriteKeyStore(_dataDirectory);
     final service = SatelliteDataWriteService(
       dataDirectory: _dataDirectory,
-      vaultRepositoryProvider: () => VaultCredentialScope.instance.repository,
       libraryServiceProvider: () => LibraryService.sharedFor(_dataDirectory),
       enabledCheck: _capabilities.isEnabled,
       confirmer: (confirmation) {

@@ -1,17 +1,27 @@
 import 'dart:io';
 
+import 'package:lgroup_app_kit/data/app_database.dart';
+import 'package:lgroup_app_kit/data/password_repository.dart';
 import 'package:lgroup_app_kit/models/library_bucket.dart';
 import 'package:lgroup_app_kit/models/library_item.dart';
 import 'package:lgroup_app_kit/models/password_entry.dart';
 import 'package:lgroup_app_kit/services/library_service.dart';
 import 'package:lgroup_app_kit/services/satellite/satellite_data_write_service.dart';
+import 'package:lgroup_app_kit/services/vault/vault_credential_scope.dart';
 import 'package:path/path.dart' as p;
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:test/test.dart';
 
 void main() {
+  setUpAll(() {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfiNoIsolate;
+  });
+
   late Directory dataDir;
   late Directory outsideDir;
-  late List<PasswordEntry> inserted;
+  late Database db;
+  late PasswordRepository repository;
   late List<List<String>> importedPaths;
   late List<String> importedSources;
   late List<SatelliteWriteConfirmation> confirmations;
@@ -19,6 +29,8 @@ void main() {
   bool enabled;
   late DateTime now;
   late SatelliteDataWriteService Function() makeService;
+
+  Future<List<PasswordEntry>> insertedEntries() => repository.list();
 
   setUp(() async {
     dataDir = await Directory.systemTemp.createTemp('lgroup_svc_data_');
@@ -33,7 +45,10 @@ void main() {
       await Directory(p.join(dataDir.path, name)).create(recursive: true);
     }
     await File(p.join(dataDir.path, 'do_builder.db')).writeAsString('db');
-    inserted = <PasswordEntry>[];
+    db = await databaseFactory.openDatabase(inMemoryDatabasePath);
+    await AppDatabase.createSchema(db);
+    repository = PasswordRepository(db);
+    VaultCredentialScope.instance.attach(repository, database: db);
     importedPaths = <List<String>>[];
     importedSources = <String>[];
     confirmations = <SatelliteWriteConfirmation>[];
@@ -42,17 +57,12 @@ void main() {
     now = DateTime.utc(2026, 12, 27, 10);
     makeService = () => SatelliteDataWriteService(
       dataDirectory: dataDir,
-      vaultRepositoryProvider: () => null,
       libraryServiceProvider: () => throw UnimplementedError('使用注入的 importer'),
       enabledCheck: (_) => enabled,
       clock: () => now,
       confirmer: (confirmation) async {
         confirmations.add(confirmation);
         return allowConfirm;
-      },
-      vaultInserter: (entry) async {
-        inserted.add(entry);
-        return inserted.length;
       },
       libraryImporter: (paths, {required String sourceKind}) async {
         importedPaths.add(List<String>.from(paths));
@@ -79,6 +89,8 @@ void main() {
   });
 
   tearDown(() async {
+    VaultCredentialScope.instance.detach();
+    await db.close();
     if (await dataDir.exists()) await dataDir.delete(recursive: true);
     if (await outsideDir.exists()) await outsideDir.delete(recursive: true);
   });
@@ -132,7 +144,7 @@ void main() {
       requestId: 'req_1',
     );
     expect(denied.code, 'denied');
-    expect(inserted, isEmpty);
+    expect(await insertedEntries(), isEmpty);
     expect(confirmations.single.target, '邮箱 · 账号：me@example.com');
     expect(confirmations.single.target.contains('top-secret'), isFalse);
     expect(confirmations.single.target.contains('1234'), isFalse);
@@ -156,6 +168,7 @@ void main() {
     expect(ok.data['entryId'], 1);
     expect(ok.toJsonText().contains('top-secret'), isFalse);
     expect(ok.toJsonText().contains('1234'), isFalse);
+    final inserted = await insertedEntries();
     expect(inserted.single.ownerPlugin, 'satellite:term_sat');
     expect(inserted.single.options.single.secret, isTrue);
 
@@ -168,7 +181,7 @@ void main() {
       requestId: 'req_2',
     );
     expect(again.data['entryId'], 1);
-    expect(inserted, hasLength(1));
+    expect(await insertedEntries(), hasLength(1));
     expect(confirmations, hasLength(confirmCount));
 
     // 10 分钟后缓存过期。
@@ -179,7 +192,7 @@ void main() {
       requesterTerminalId: 'term_sat',
       requestId: 'req_2',
     );
-    expect(inserted, hasLength(2));
+    expect(await insertedEntries(), hasLength(2));
   });
 
   test('资料库导入路径守卫：拒绝受保护路径与逃逸链接', () async {

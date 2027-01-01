@@ -1,43 +1,55 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:lgroup_app_kit/data/app_database.dart';
+import 'package:lgroup_app_kit/data/password_repository.dart';
 import 'package:lgroup_app_kit/models/password_entry.dart';
 import 'package:lgroup_app_kit/services/library_service.dart';
 import 'package:lgroup_app_kit/services/satellite/satellite_data_write_relay.dart';
 import 'package:lgroup_app_kit/services/satellite/satellite_data_write_service.dart';
 import 'package:lgroup_app_kit/services/satellite/terminal_write_key_store.dart';
+import 'package:lgroup_app_kit/services/vault/vault_credential_scope.dart';
 import 'package:lgroup_chat_core/lgroup_chat_core.dart';
 import 'package:path/path.dart' as p;
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:test/test.dart';
 
 void main() {
+  setUpAll(() {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfiNoIsolate;
+  });
+
   late Directory dataDir;
-  late List<PasswordEntry> inserted;
+  late Database db;
+  late PasswordRepository repository;
   late List<List<String>> importedPaths;
   late String publicKey;
 
+  Future<List<PasswordEntry>> insertedEntries() => repository.list();
+
   setUp(() async {
     dataDir = await Directory.systemTemp.createTemp('lgroup_relay_');
-    inserted = <PasswordEntry>[];
     importedPaths = <List<String>>[];
+    db = await databaseFactory.openDatabase(inMemoryDatabasePath);
+    await AppDatabase.createSchema(db);
+    repository = PasswordRepository(db);
+    VaultCredentialScope.instance.attach(repository, database: db);
     final keyStore = TerminalWriteKeyStore(dataDir);
     publicKey = (await keyStore.loadOrCreate()).publicKey;
   });
 
   tearDown(() async {
+    VaultCredentialScope.instance.detach();
+    await db.close();
     if (await dataDir.exists()) await dataDir.delete(recursive: true);
   });
 
   SatelliteDataWriteRelay makeRelay() {
     final service = SatelliteDataWriteService(
       dataDirectory: dataDir,
-      vaultRepositoryProvider: () => null,
       libraryServiceProvider: () => throw UnimplementedError('使用注入的 importer'),
       confirmer: (_) async => true,
-      vaultInserter: (entry) async {
-        inserted.add(entry);
-        return inserted.length;
-      },
       libraryImporter: (paths, {required String sourceKind}) async {
         importedPaths.add(List<String>.from(paths));
         return const LibraryImportResult(added: 1);
@@ -80,7 +92,7 @@ void main() {
     });
     expect(ok['ok'], true);
     expect(ok['entryId'], 1);
-    expect(inserted.single.title, '云端凭据');
+    expect((await insertedEntries()).single.title, '云端凭据');
     expect(ok.containsKey('secret'), isFalse);
 
     final bad = await relay.handleFrame(<String, dynamic>{

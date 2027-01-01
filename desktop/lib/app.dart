@@ -312,10 +312,7 @@ class _LGroupAppState extends State<LGroupApp> {
       try {
         ctl.registry.registerAll(
           buildVaultCtlCommands(
-            VaultCtlSources(
-              passwords: () => _session?.passwordRepository,
-              folders: () => _session?.vaultFolderService,
-            ),
+            VaultCtlSources(folders: () => _session?.vaultFolderService),
           ),
         );
       } on Object catch (error, stackTrace) {

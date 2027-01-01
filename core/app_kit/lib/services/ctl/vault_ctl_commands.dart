@@ -3,17 +3,17 @@ import 'dart:io';
 import 'package:lgroup_ctl_core/lgroup_ctl_core.dart';
 import 'package:path/path.dart' as p;
 
-import '../../data/password_repository.dart';
 import '../../models/password_entry.dart';
 import '../../models/vault_folder.dart';
 import '../vault/vault_folder_service.dart';
+import '../vault/vault_gateway.dart';
 import 'ctl_command_registry.dart';
 
 class VaultCtlSources {
-  const VaultCtlSources({required this.passwords, required this.folders});
+  const VaultCtlSources({required this.folders, this.gateway});
 
-  final PasswordRepository? Function() passwords;
   final VaultFolderService? Function() folders;
+  final VaultGateway? gateway;
 }
 
 Map<String, Object?> _schema(
@@ -137,6 +137,16 @@ CtlException _mapVaultError(Object error) {
   if (error is CtlException) {
     return error;
   }
+  if (error is VaultApiException) {
+    final code = switch (error.code) {
+      'vault_locked' => CtlErrorCodes.vaultLocked,
+      'not_found' => CtlErrorCodes.notFound,
+      'bad_params' || 'invalid_arguments' => CtlErrorCodes.invalidArgs,
+      'forbidden' || 'denied' => CtlErrorCodes.grantScopeDenied,
+      _ => CtlErrorCodes.internal,
+    };
+    return CtlException(code, error.message);
+  }
   if (error is ArgumentError) {
     return CtlException(CtlErrorCodes.invalidArgs, '${error.message}');
   }
@@ -161,7 +171,8 @@ const bool _grant = true;
 
 List<CtlCommand> buildVaultCtlCommands(VaultCtlSources sources) {
   VaultFolderService folders() => _require(sources.folders(), '文件夹凭据服务');
-  PasswordRepository passwords() => _require(sources.passwords(), '密码凭据仓库');
+  final gateway = sources.gateway ?? VaultGateway.instance;
+  final cliCaller = VaultCaller.cli('ctl');
 
   return <CtlCommand>[
     CtlCommand(
@@ -602,10 +613,16 @@ List<CtlCommand> buildVaultCtlCommands(VaultCtlSources sources) {
       ),
       handler: (context) async {
         final query = context.stringArg('query') ?? '';
-        final entries = await passwords().list(query: query);
-        return <String, Object?>{
-          'items': <Object?>[for (final entry in entries) _entrySummary(entry)],
-        };
+        try {
+          final entries = await gateway.listEntries(cliCaller, query: query);
+          return <String, Object?>{
+            'items': <Object?>[
+              for (final entry in entries) _entrySummary(entry),
+            ],
+          };
+        } on Object catch (error) {
+          throw _mapVaultError(error);
+        }
       },
     ),
     CtlCommand(
@@ -641,7 +658,12 @@ List<CtlCommand> buildVaultCtlCommands(VaultCtlSources sources) {
             hint: '请在命令末尾加 --yes',
           );
         }
-        final entry = await passwords().findById(id);
+        final PasswordEntry? entry;
+        try {
+          entry = await gateway.findEntry(cliCaller, id);
+        } on Object catch (error) {
+          throw _mapVaultError(error);
+        }
         if (entry == null) {
           throw CtlException(CtlErrorCodes.notFound, '凭据不存在：$id');
         }
@@ -708,8 +730,11 @@ List<CtlCommand> buildVaultCtlCommands(VaultCtlSources sources) {
           updatedAt: now,
         );
         try {
-          final id = await passwords().insert(entry);
-          return <String, Object?>{'id': id, ..._entrySummary(entry)};
+          final id = await gateway.addCliEntry(cliCaller, entry);
+          return <String, Object?>{
+            'id': id,
+            ..._entrySummary(entry.copyWith(id: id)),
+          };
         } on Object catch (error) {
           throw _mapVaultError(error);
         }
@@ -749,7 +774,12 @@ List<CtlCommand> buildVaultCtlCommands(VaultCtlSources sources) {
       ),
       handler: (context) async {
         final id = _entryId(context);
-        final existing = await passwords().findById(id);
+        final PasswordEntry? existing;
+        try {
+          existing = await gateway.findEntry(cliCaller, id);
+        } on Object catch (error) {
+          throw _mapVaultError(error);
+        }
         if (existing == null) {
           throw CtlException(CtlErrorCodes.notFound, '凭据不存在：$id');
         }
@@ -772,7 +802,7 @@ List<CtlCommand> buildVaultCtlCommands(VaultCtlSources sources) {
           updatedAt: DateTime.now(),
         );
         try {
-          await passwords().update(updated);
+          await gateway.updateCliEntry(cliCaller, updated);
           return _entrySummary(updated);
         } on Object catch (error) {
           throw _mapVaultError(error);
@@ -804,7 +834,12 @@ List<CtlCommand> buildVaultCtlCommands(VaultCtlSources sources) {
       ),
       handler: (context) async {
         final id = _entryId(context);
-        final existing = await passwords().findById(id);
+        final PasswordEntry? existing;
+        try {
+          existing = await gateway.findEntry(cliCaller, id);
+        } on Object catch (error) {
+          throw _mapVaultError(error);
+        }
         if (existing == null) {
           throw CtlException(CtlErrorCodes.notFound, '凭据不存在：$id');
         }
@@ -822,7 +857,7 @@ List<CtlCommand> buildVaultCtlCommands(VaultCtlSources sources) {
           };
         }
         try {
-          await passwords().delete(id);
+          await gateway.deleteCliEntry(cliCaller, id);
           return <String, Object?>{'deleted': id};
         } on Object catch (error) {
           throw _mapVaultError(error);

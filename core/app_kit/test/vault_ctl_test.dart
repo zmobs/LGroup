@@ -153,9 +153,7 @@ void main() {
         }
       })
       ..registerAll(
-        buildVaultCtlCommands(
-          VaultCtlSources(passwords: () => null, folders: () => service),
-        ),
+        buildVaultCtlCommands(VaultCtlSources(folders: () => service)),
       );
     Future<Map<String, Object?>> exec(
       String name, {

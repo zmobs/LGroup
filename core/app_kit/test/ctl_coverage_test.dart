@@ -69,9 +69,7 @@ void main() {
       ...buildBackupCtlCommands(() => null),
       ...buildSettingsCtlCommands(),
       ...buildHubCtlCommands(),
-      ...buildVaultCtlCommands(
-        VaultCtlSources(passwords: () => null, folders: () => null),
-      ),
+      ...buildVaultCtlCommands(VaultCtlSources(folders: () => null)),
     ]);
     final domains = registry.descriptors().map((d) => d.domain).toSet();
     expect(domains, containsAll(kImplementedCtlDomains));

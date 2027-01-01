@@ -7,7 +7,7 @@ import '../../core/app_logger.dart';
 import '../../core/atomic_file.dart';
 import 'vault_cli_keypass_store.dart';
 import 'vault_cli_server.dart';
-import 'vault_credential_scope.dart';
+import 'vault_gateway.dart';
 
 /// 本机 CLI 访问服务的进程级生命周期：解锁后启动，锁箱后停止。
 ///
@@ -41,11 +41,11 @@ class VaultCliService {
   ///
   /// 普通 keypass 只收集非密钥项；secret keypass 额外收集密钥项。
   Future<List<VaultShare>> collectShares({required bool allowSecret}) async {
-    final repository = VaultCredentialScope.instance.repository;
-    if (repository == null) {
+    final gateway = VaultGateway.instance;
+    if (!gateway.isUnlocked) {
       throw const VaultCliKeypassException('保险箱尚未解锁');
     }
-    final entries = await repository.list();
+    final entries = await gateway.listEntries(VaultCaller.cli('keypass'));
     final shares = <VaultShare>[];
     for (final entry in entries) {
       final entryId = entry.id;
@@ -91,10 +91,7 @@ class VaultCliService {
     if (dataDirectory == null) {
       return null;
     }
-    final server = VaultCliServer(
-      keypasses: store,
-      repositoryProvider: () => VaultCredentialScope.instance.repository,
-    );
+    final server = VaultCliServer(keypasses: store);
     try {
       await server.start();
       _server = server;

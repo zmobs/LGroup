@@ -39,7 +39,6 @@ import '../plugins/plugin_actions.dart';
 import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 
 import '../satellite/satellite_data_write_service.dart';
-import '../vault/vault_credential_scope.dart';
 import '../../modules/task/runtime/task_manager.dart';
 import 'bot_capability_catalog.dart';
 import 'bot_capability_settings.dart';
@@ -3392,7 +3391,6 @@ class BotCapabilities {
   SatelliteDataWriteService _satelliteWriterFor(_BotActionContext context) {
     return SatelliteDataWriteService(
       dataDirectory: dataDirectory,
-      vaultRepositoryProvider: () => VaultCredentialScope.instance.repository,
       libraryServiceProvider: () => LibraryService.sharedFor(dataDirectory),
       enabledCheck: _isEnabled,
       confirmer: (confirmation) async {

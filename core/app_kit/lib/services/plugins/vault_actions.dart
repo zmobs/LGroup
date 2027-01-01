@@ -1,29 +1,35 @@
-import '../../data/password_repository.dart';
 import '../../models/password_entry.dart';
-import '../vault/vault_credential_scope.dart';
+import '../vault/vault_gateway.dart';
 import '../vault/vault_plugin_keys.dart';
 import '../vault/vault_plugin_store.dart';
 
 import 'package:lgroup_plugin_engine/lgroup_plugin_engine.dart';
 
 const String kVaultPermission = 'vault';
+const String kVaultStorePermission = 'vault.store';
+const String kVaultKeyPermission = 'vault.key';
 
-final class _VaultActionException implements Exception {
-  const _VaultActionException(this.code, this.message);
-
-  final String code;
-  final String message;
-}
-
-abstract class _VaultActionHandler
+/// 插件宿主动作：只做协议适配，统一经 [VaultGateway] 访问插件专属空间。
+abstract class _VaultPluginActionHandler
     implements PluginActionHandler, PluginActionPermissionAware {
-  const _VaultActionHandler();
+  const _VaultPluginActionHandler();
 
   @override
   Set<String> get requiredPermissions => const <String>{kVaultPermission};
 
   @override
   String get id;
+
+  VaultGateway get _gateway => VaultGateway.instance;
+
+  VaultCaller _caller(PluginInvocationContext context) {
+    return VaultCaller.plugin(context.pluginId.trim());
+  }
+
+  Future<PluginActionResult> run(
+    PluginInvocationContext context,
+    Map<String, Object?> params,
+  );
 
   @override
   Future<PluginActionResult> invoke(
@@ -36,120 +42,78 @@ abstract class _VaultActionHandler
     }
     try {
       return await run(context, params);
-    } on _VaultActionException catch (error) {
+    } on VaultApiException catch (error) {
       return PluginActionResult.failure(error.message, code: error.code);
+    } on ArgumentError catch (error) {
+      return PluginActionResult.failure('${error.message}', code: 'bad_params');
     } catch (error) {
       return PluginActionResult.failure('保险箱操作失败：$error');
     }
   }
-
-  Future<PluginActionResult> run(
-    PluginInvocationContext context,
-    Map<String, Object?> params,
-  );
-
-  PasswordRepository? get _repository =>
-      VaultCredentialScope.instance.repository;
-
-  PasswordRepository _requireRepository() {
-    final repository = _repository;
-    if (repository == null) {
-      throw const _VaultActionException('vault_locked', '保险箱尚未解锁，请先解锁个人数据');
-    }
-    return repository;
-  }
-
-  Future<PasswordEntry> _ownedEntry(int id, String pluginId) async {
-    final repository = _requireRepository();
-    final entry = await repository.findById(id);
-    if (entry == null || entry.ownerPlugin != pluginId) {
-      throw const _VaultActionException('not_found', '条目不存在');
-    }
-    return entry;
-  }
-
-  static int _requireId(Map<String, Object?> params) {
-    final raw = params['id'];
-    final id = raw is int ? raw : int.tryParse('${raw ?? ''}');
-    if (id == null || id <= 0) {
-      throw const _VaultActionException('bad_params', '缺少合法的条目 id');
-    }
-    return id;
-  }
-
-  static String _text(
-    Map<String, Object?> params,
-    String key, [
-    String? fallback,
-  ]) {
-    final raw = params[key];
-    if (raw == null) {
-      if (fallback != null) {
-        return fallback;
-      }
-      throw _VaultActionException('bad_params', '缺少参数 $key');
-    }
-    return '$raw'.trim();
-  }
-
-  static List<PasswordOption>? _parseOptions(Object? raw) {
-    if (raw == null) {
-      return null;
-    }
-    if (raw is! List) {
-      throw const _VaultActionException('bad_params', 'options 必须是数组');
-    }
-    final options = <PasswordOption>[];
-    for (final item in raw) {
-      if (item is! Map) {
-        throw const _VaultActionException('bad_params', 'options 的每一项必须是对象');
-      }
-      final key = '${item['key'] ?? ''}'.trim();
-      if (key.isEmpty) {
-        throw const _VaultActionException('bad_params', 'options 项的 key 不能为空');
-      }
-      final secret = item['secret'] == true;
-      final value = '${item['value'] ?? ''}';
-      if (secret) {
-        final issue = secretTextIssue(value);
-        if (issue != null) {
-          throw _VaultActionException('bad_params', issue);
-        }
-      }
-      options.add(PasswordOption(key: key, value: value, secret: secret));
-    }
-    return options;
-  }
-
-  static Map<String, Object?> entryJson(
-    PasswordEntry entry, {
-    required bool includeSecrets,
-  }) {
-    final options = <Object?>[];
-    for (final option in entry.options) {
-      final hidden = option.secret && !includeSecrets;
-      options.add(<String, Object?>{
-        'key': option.key,
-        'value': hidden ? '' : option.value,
-        'secret': option.secret,
-        'hidden': hidden,
-      });
-    }
-    return <String, Object?>{
-      'id': entry.id,
-      'title': entry.title,
-      'username': entry.username,
-      'website': entry.website,
-      'group': entry.group,
-      'notes': entry.notes,
-      'options': options,
-      'createdAt': entry.createdAt.toIso8601String(),
-      'updatedAt': entry.updatedAt.toIso8601String(),
-    };
-  }
 }
 
-class VaultStatusHandler extends _VaultActionHandler {
+abstract class _VaultStoreActionHandler extends _VaultPluginActionHandler {
+  const _VaultStoreActionHandler();
+
+  @override
+  Set<String> get requiredPermissions => const <String>{kVaultStorePermission};
+}
+
+abstract class _VaultKeyActionHandler extends _VaultPluginActionHandler {
+  const _VaultKeyActionHandler();
+
+  @override
+  Set<String> get requiredPermissions => const <String>{kVaultKeyPermission};
+}
+
+int _requireId(Map<String, Object?> params) {
+  final raw = params['id'];
+  final id = raw is int ? raw : int.tryParse('${raw ?? ''}');
+  if (id == null || id <= 0) {
+    throw const VaultApiException('bad_params', '缺少合法的条目 id');
+  }
+  return id;
+}
+
+String _text(Map<String, Object?> params, String key, [String? fallback]) {
+  final raw = params[key];
+  if (raw == null) {
+    if (fallback != null) {
+      return fallback;
+    }
+    throw VaultApiException('bad_params', '缺少参数 $key');
+  }
+  return '$raw'.trim();
+}
+
+Map<String, Object?> _entryJson(
+  PasswordEntry entry, {
+  required bool includeSecrets,
+}) {
+  final options = <Object?>[];
+  for (final option in entry.options) {
+    final hidden = option.secret && !includeSecrets;
+    options.add(<String, Object?>{
+      'key': option.key,
+      'value': hidden ? '' : option.value,
+      'secret': option.secret,
+      'hidden': hidden,
+    });
+  }
+  return <String, Object?>{
+    'id': entry.id,
+    'title': entry.title,
+    'username': entry.username,
+    'website': entry.website,
+    'group': entry.group,
+    'notes': entry.notes,
+    'options': options,
+    'createdAt': entry.createdAt.toIso8601String(),
+    'updatedAt': entry.updatedAt.toIso8601String(),
+  };
+}
+
+class VaultStatusHandler extends _VaultPluginActionHandler {
   const VaultStatusHandler();
 
   @override
@@ -160,27 +124,21 @@ class VaultStatusHandler extends _VaultActionHandler {
     PluginInvocationContext context,
     Map<String, Object?> params,
   ) async {
-    final repository = _repository;
-    if (repository == null) {
+    final gateway = _gateway;
+    final caller = _caller(context);
+    if (!gateway.isUnlocked) {
       return const PluginActionResult(
         state: <String, Object?>{'unlocked': false, 'entryCount': 0},
       );
     }
-    final pluginId = context.pluginId.trim();
-    final entries = await repository.list();
-    var count = 0;
-    for (final entry in entries) {
-      if (entry.ownerPlugin == pluginId) {
-        count++;
-      }
-    }
+    final count = await gateway.countPluginEntries(caller);
     return PluginActionResult(
       state: <String, Object?>{'unlocked': true, 'entryCount': count},
     );
   }
 }
 
-class VaultEntriesListHandler extends _VaultActionHandler {
+class VaultEntriesListHandler extends _VaultPluginActionHandler {
   const VaultEntriesListHandler();
 
   @override
@@ -191,14 +149,9 @@ class VaultEntriesListHandler extends _VaultActionHandler {
     PluginInvocationContext context,
     Map<String, Object?> params,
   ) async {
-    final repository = _requireRepository();
-    final pluginId = context.pluginId.trim();
-    final entries = await repository.list();
+    final entries = await _gateway.listEntries(_caller(context));
     final items = <Object?>[];
     for (final entry in entries) {
-      if (entry.ownerPlugin != pluginId) {
-        continue;
-      }
       items.add(<String, Object?>{
         'id': entry.id,
         'title': entry.title,
@@ -221,7 +174,7 @@ class VaultEntriesListHandler extends _VaultActionHandler {
   }
 }
 
-class VaultEntryGetHandler extends _VaultActionHandler {
+class VaultEntryGetHandler extends _VaultPluginActionHandler {
   const VaultEntryGetHandler();
 
   @override
@@ -232,14 +185,16 @@ class VaultEntryGetHandler extends _VaultActionHandler {
     PluginInvocationContext context,
     Map<String, Object?> params,
   ) async {
-    final pluginId = context.pluginId.trim();
-    final entry = await _ownedEntry(
-      _VaultActionHandler._requireId(params),
-      pluginId,
+    final entry = await _gateway.findEntry(
+      _caller(context),
+      _requireId(params),
     );
+    if (entry == null) {
+      throw const VaultApiException('not_found', '条目不存在');
+    }
     return PluginActionResult(
       state: <String, Object?>{
-        'entry': _VaultActionHandler.entryJson(
+        'entry': _entryJson(
           entry,
           includeSecrets: params['includeSecrets'] == true,
         ),
@@ -248,7 +203,7 @@ class VaultEntryGetHandler extends _VaultActionHandler {
   }
 }
 
-class VaultEntrySaveHandler extends _VaultActionHandler {
+class VaultEntrySaveHandler extends _VaultPluginActionHandler {
   const VaultEntrySaveHandler();
 
   @override
@@ -259,69 +214,17 @@ class VaultEntrySaveHandler extends _VaultActionHandler {
     PluginInvocationContext context,
     Map<String, Object?> params,
   ) async {
-    final repository = _requireRepository();
-    final pluginId = context.pluginId.trim();
-    final now = DateTime.now();
-    final options = _VaultActionHandler._parseOptions(params['options']);
-    final rawId = params['id'];
-    final id = rawId == null ? null : _VaultActionHandler._requireId(params);
-    PasswordEntry saved;
-    if (id == null) {
-      final title = _VaultActionHandler._text(params, 'title');
-      if (title.isEmpty) {
-        throw const _VaultActionException('bad_params', 'title 不能为空');
-      }
-      saved = PasswordEntry(
-        title: title,
-        username: _VaultActionHandler._text(params, 'username', ''),
-        password: '',
-        notes: _VaultActionHandler._text(params, 'notes', ''),
-        website: _VaultActionHandler._text(params, 'website', ''),
-        group: _VaultActionHandler._text(params, 'group', ''),
-        options: options ?? const <PasswordOption>[],
-        ownerPlugin: pluginId,
-        createdAt: now,
-        updatedAt: now,
-      );
-      final newId = await repository.insert(saved);
-      saved = saved.copyWith(id: newId);
-    } else {
-      final existing = await _ownedEntry(id, pluginId);
-      saved = existing.copyWith(
-        title: params['title'] == null
-            ? existing.title
-            : _VaultActionHandler._text(params, 'title'),
-        username: params['username'] == null
-            ? existing.username
-            : _VaultActionHandler._text(params, 'username'),
-        website: params['website'] == null
-            ? existing.website
-            : _VaultActionHandler._text(params, 'website'),
-        group: params['group'] == null
-            ? existing.group
-            : _VaultActionHandler._text(params, 'group'),
-        notes: params['notes'] == null
-            ? existing.notes
-            : _VaultActionHandler._text(params, 'notes'),
-        options: options ?? existing.options,
-        ownerPlugin: pluginId,
-        updatedAt: now,
-      );
-      if (saved.title.trim().isEmpty) {
-        throw const _VaultActionException('bad_params', 'title 不能为空');
-      }
-      await repository.update(saved);
-    }
+    final saved = await _gateway.savePluginEntry(_caller(context), params);
     return PluginActionResult(
       state: <String, Object?>{
-        'entry': _VaultActionHandler.entryJson(saved, includeSecrets: true),
+        'entry': _entryJson(saved, includeSecrets: true),
       },
       toast: '已保存到个人数据',
     );
   }
 }
 
-class VaultEntryDeleteHandler extends _VaultActionHandler {
+class VaultEntryDeleteHandler extends _VaultPluginActionHandler {
   const VaultEntryDeleteHandler();
 
   @override
@@ -332,118 +235,11 @@ class VaultEntryDeleteHandler extends _VaultActionHandler {
     PluginInvocationContext context,
     Map<String, Object?> params,
   ) async {
-    final repository = _requireRepository();
-    final pluginId = context.pluginId.trim();
-    final entry = await _ownedEntry(
-      _VaultActionHandler._requireId(params),
-      pluginId,
-    );
-    await repository.delete(entry.id!);
+    await _gateway.deletePluginEntry(_caller(context), _requireId(params));
     return const PluginActionResult(
       state: <String, Object?>{'deleted': true},
       toast: '已删除',
     );
-  }
-}
-
-const String kVaultStorePermission = 'vault.store';
-const String kVaultKeyPermission = 'vault.key';
-
-/// 插件专属保险箱存储动作的公共基类：按调用插件隔离，未解锁报错。
-abstract class _VaultStoreActionHandler
-    implements PluginActionHandler, PluginActionPermissionAware {
-  const _VaultStoreActionHandler();
-
-  @override
-  Set<String> get requiredPermissions => const <String>{kVaultStorePermission};
-
-  @override
-  String get id;
-
-  VaultPluginStoreRepository _requireStore() {
-    final database = VaultCredentialScope.instance.database;
-    if (database == null) {
-      throw const _VaultActionException('vault_locked', '保险箱尚未解锁，请先解锁个人数据');
-    }
-    return VaultPluginStoreRepository(database);
-  }
-
-  String _requirePluginId(PluginInvocationContext context) {
-    final pluginId = context.pluginId.trim();
-    if (pluginId.isEmpty) {
-      throw const _VaultActionException('forbidden', '缺少调用插件身份');
-    }
-    return pluginId;
-  }
-
-  Future<PluginActionResult> run(
-    PluginInvocationContext context,
-    Map<String, Object?> params,
-  );
-
-  @override
-  Future<PluginActionResult> invoke(
-    PluginInvocationContext context,
-    Map<String, Object?> params,
-  ) async {
-    try {
-      return await run(context, params);
-    } on _VaultActionException catch (error) {
-      return PluginActionResult.failure(error.message, code: error.code);
-    } on ArgumentError catch (error) {
-      return PluginActionResult.failure('${error.message}', code: 'bad_params');
-    } catch (error) {
-      return PluginActionResult.failure('保险箱插件存储操作失败：$error');
-    }
-  }
-}
-
-/// 身份依据动作的公共基类：按调用插件隔离，私钥不出宿主。
-abstract class _VaultKeyActionHandler
-    implements PluginActionHandler, PluginActionPermissionAware {
-  const _VaultKeyActionHandler();
-
-  @override
-  Set<String> get requiredPermissions => const <String>{kVaultKeyPermission};
-
-  @override
-  String get id;
-
-  VaultPluginKeyRepository _requireKeys() {
-    final database = VaultCredentialScope.instance.database;
-    if (database == null) {
-      throw const _VaultActionException('vault_locked', '保险箱尚未解锁，请先解锁个人数据');
-    }
-    return VaultPluginKeyRepository(database);
-  }
-
-  String _requirePluginId(PluginInvocationContext context) {
-    final pluginId = context.pluginId.trim();
-    if (pluginId.isEmpty) {
-      throw const _VaultActionException('forbidden', '缺少调用插件身份');
-    }
-    return pluginId;
-  }
-
-  Future<PluginActionResult> run(
-    PluginInvocationContext context,
-    Map<String, Object?> params,
-  );
-
-  @override
-  Future<PluginActionResult> invoke(
-    PluginInvocationContext context,
-    Map<String, Object?> params,
-  ) async {
-    try {
-      return await run(context, params);
-    } on _VaultActionException catch (error) {
-      return PluginActionResult.failure(error.message, code: error.code);
-    } on ArgumentError catch (error) {
-      return PluginActionResult.failure('${error.message}', code: 'bad_params');
-    } catch (error) {
-      return PluginActionResult.failure('身份依据操作失败：$error');
-    }
   }
 }
 
@@ -458,10 +254,8 @@ class VaultStoreGetHandler extends _VaultStoreActionHandler {
     PluginInvocationContext context,
     Map<String, Object?> params,
   ) async {
-    final store = _requireStore();
-    final pluginId = _requirePluginId(context);
-    final key = _VaultActionHandler._text(params, 'key');
-    final value = await store.get(pluginId, key);
+    final key = _text(params, 'key');
+    final value = await _gateway.getPluginStoreValue(_caller(context), key);
     return PluginActionResult(
       state: <String, Object?>{'found': value != null, 'value': value ?? ''},
     );
@@ -479,11 +273,9 @@ class VaultStoreSetHandler extends _VaultStoreActionHandler {
     PluginInvocationContext context,
     Map<String, Object?> params,
   ) async {
-    final store = _requireStore();
-    final pluginId = _requirePluginId(context);
-    final key = _VaultActionHandler._text(params, 'key');
+    final key = _text(params, 'key');
     final value = '${params['value'] ?? ''}';
-    await store.set(pluginId, key, value);
+    await _gateway.setPluginStoreValue(_caller(context), key, value);
     return const PluginActionResult(
       state: <String, Object?>{'saved': true},
       toast: '已保存到保险箱插件存储',
@@ -502,10 +294,11 @@ class VaultStoreDeleteHandler extends _VaultStoreActionHandler {
     PluginInvocationContext context,
     Map<String, Object?> params,
   ) async {
-    final store = _requireStore();
-    final pluginId = _requirePluginId(context);
-    final key = _VaultActionHandler._text(params, 'key');
-    final deleted = await store.delete(pluginId, key);
+    final key = _text(params, 'key');
+    final deleted = await _gateway.deletePluginStoreValue(
+      _caller(context),
+      key,
+    );
     return PluginActionResult(state: <String, Object?>{'deleted': deleted});
   }
 }
@@ -521,9 +314,9 @@ class VaultStoreListHandler extends _VaultStoreActionHandler {
     PluginInvocationContext context,
     Map<String, Object?> params,
   ) async {
-    final store = _requireStore();
-    final pluginId = _requirePluginId(context);
-    final entries = await store.listKeys(pluginId);
+    final List<VaultPluginStoreEntry> entries = await _gateway.listPluginStore(
+      _caller(context),
+    );
     return PluginActionResult(
       state: <String, Object?>{
         'unlocked': true,
@@ -552,15 +345,7 @@ class VaultKeyGenerateHandler extends _VaultKeyActionHandler {
     PluginInvocationContext context,
     Map<String, Object?> params,
   ) async {
-    final keys = _requireKeys();
-    final pluginId = _requirePluginId(context);
-    final key = await keys.generate(
-      pluginId: pluginId,
-      label: _VaultActionHandler._text(params, 'label'),
-      target: _VaultActionHandler._text(params, 'target', ''),
-      targetKind: _VaultActionHandler._text(params, 'targetKind', 'web'),
-      requireConfirm: params['requireConfirm'] != false,
-    );
+    final key = await _gateway.generatePluginKey(_caller(context), params);
     return PluginActionResult(
       state: <String, Object?>{'key': key.toPublicJson()},
       toast: '已生成身份依据',
@@ -579,9 +364,9 @@ class VaultKeyListHandler extends _VaultKeyActionHandler {
     PluginInvocationContext context,
     Map<String, Object?> params,
   ) async {
-    final keys = _requireKeys();
-    final pluginId = _requirePluginId(context);
-    final list = await keys.list(pluginId);
+    final List<VaultPluginKey> list = await _gateway.listPluginKeys(
+      _caller(context),
+    );
     return PluginActionResult(
       state: <String, Object?>{
         'unlocked': true,
@@ -602,36 +387,17 @@ class VaultKeySignHandler extends _VaultKeyActionHandler {
     PluginInvocationContext context,
     Map<String, Object?> params,
   ) async {
-    const maxChallengeLength = 512;
-    final keys = _requireKeys();
-    final pluginId = _requirePluginId(context);
-    final id = _VaultActionHandler._text(params, 'id');
-    final challenge = _VaultActionHandler._text(params, 'challenge');
-    if (id.isEmpty ||
-        challenge.isEmpty ||
-        challenge.length > maxChallengeLength) {
-      throw const _VaultActionException('bad_params', '缺少合法的 id 或 challenge');
-    }
-    final key = await keys.find(pluginId, id);
-    if (key == null) {
-      throw const _VaultActionException('not_found', '身份依据不存在');
-    }
-    if (key.requireConfirm) {
-      final approved = await VaultPluginKeyConfirmScope.confirm(key, challenge);
-      if (!approved) {
-        throw const _VaultActionException('denied', '本地已取消签名');
-      }
-    }
-    final signature = await keys.sign(
-      pluginId: pluginId,
-      id: id,
-      challenge: challenge,
+    final result = await _gateway.signPluginKey(
+      _caller(context),
+      id: _text(params, 'id'),
+      challenge: _text(params, 'challenge'),
     );
+    final key = result.key;
     return PluginActionResult(
       state: <String, Object?>{
         'id': key.id,
         'algorithm': 'Ed25519',
-        'signature': signature,
+        'signature': result.signature,
         'publicKey': key.publicKey,
         'fingerprint': VaultPluginKeyRepository.fingerprint(key.publicKey),
         'signedAt': DateTime.now().toUtc().toIso8601String(),
@@ -651,10 +417,10 @@ class VaultKeyDeleteHandler extends _VaultKeyActionHandler {
     PluginInvocationContext context,
     Map<String, Object?> params,
   ) async {
-    final keys = _requireKeys();
-    final pluginId = _requirePluginId(context);
-    final id = _VaultActionHandler._text(params, 'id');
-    final deleted = await keys.delete(pluginId, id);
+    final deleted = await _gateway.deletePluginKey(
+      _caller(context),
+      _text(params, 'id'),
+    );
     return PluginActionResult(
       state: <String, Object?>{'deleted': deleted},
       toast: deleted ? '已删除身份依据' : null,

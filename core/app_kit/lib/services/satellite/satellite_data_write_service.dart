@@ -5,10 +5,9 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import '../../core/app_logger.dart';
-import '../../data/password_repository.dart';
 import '../../models/library_item.dart';
-import '../../models/password_entry.dart';
 import '../library_service.dart';
+import '../vault/vault_gateway.dart';
 
 /// 分身数据写入的能力 id（聊天别名）。
 const String kVaultEntryCreateCapability = 'vault.entry.create';
@@ -90,22 +89,20 @@ class _CachedWrite {
 class SatelliteDataWriteService {
   SatelliteDataWriteService({
     required this.dataDirectory,
-    required this.vaultRepositoryProvider,
+    VaultGateway? gateway,
     required this.libraryServiceProvider,
     this.confirmer,
     this.enabledCheck,
     this.clock,
-    this.vaultInserter,
     this.libraryImporter,
-  });
+  }) : gateway = gateway ?? VaultGateway.instance;
 
   final Directory dataDirectory;
-  final PasswordRepository? Function() vaultRepositoryProvider;
+  final VaultGateway gateway;
   final LibraryService Function() libraryServiceProvider;
   final SatelliteWriteConfirmer? confirmer;
   final bool Function(String capabilityId)? enabledCheck;
   final DateTime Function()? clock;
-  final Future<int> Function(PasswordEntry entry)? vaultInserter;
   final SatelliteLibraryImporter? libraryImporter;
 
   static const Duration _idempotencyTtl = Duration(minutes: 10);
@@ -266,74 +263,51 @@ class SatelliteDataWriteService {
     required String requesterName,
     required String transport,
   }) async {
-    final inserter = vaultInserter;
-    final repository = inserter == null ? vaultRepositoryProvider() : null;
-    if (inserter == null && repository == null) {
+    final terminalId = requesterTerminalId.trim();
+    if (terminalId.isEmpty) {
+      return const SatelliteDataWriteResult.failure(
+        'invalid_arguments',
+        '缺少分身终端身份',
+      );
+    }
+    if (!gateway.isUnlocked) {
       return const SatelliteDataWriteResult.failure(
         'vault_locked',
         '主终端保险箱尚未解锁，请先在主终端解锁后重试',
       );
     }
-    final title = _stringArg(args, 'title').trim();
-    if (title.isEmpty) {
-      return const SatelliteDataWriteResult.failure(
-        'invalid_arguments',
-        'title 不能为空',
-      );
-    }
-    final optionsResult = _parseOptions(args['options']);
-    if (optionsResult.error != null) {
-      return SatelliteDataWriteResult.failure(
-        'invalid_arguments',
-        optionsResult.error!,
-      );
-    }
-    final options = optionsResult.options;
-    final username = _stringArg(args, 'username');
-    final group = _stringArg(args, 'group').trim();
-    final targetParts = <String>[
-      title,
-      if (group.isNotEmpty) '分组：$group',
-      if (username.isNotEmpty) '账号：$username',
-    ];
-    final approved = await _confirm(
-      capabilityId: kVaultEntryCreateCapability,
-      actionLabel: '添加保险箱凭据',
-      target: targetParts.join(' · '),
-      requesterTerminalId: requesterTerminalId,
-      requesterName: requesterName,
-      transport: transport,
-    );
-    if (!approved) {
-      return const SatelliteDataWriteResult.failure('denied', '用户拒绝写入保险箱');
-    }
-
-    final now = _now;
-    final entry = PasswordEntry(
-      title: title,
-      username: username,
-      password: _stringArg(args, 'password'),
-      notes: _stringArg(args, 'notes'),
-      website: _stringArg(args, 'website').trim(),
-      group: group,
-      options: options ?? const <PasswordOption>[],
-      ownerPlugin: 'satellite:${requesterTerminalId.trim()}',
-      createdAt: now,
-      updatedAt: now,
-    );
+    final caller = VaultCaller.satellite(terminalId);
     SatelliteDataWriteResult result;
     try {
-      final id = await (inserter != null
-          ? inserter(entry)
-          : repository!.insert(entry));
+      final entry = await gateway.createSatelliteEntry(
+        caller,
+        Map<String, Object?>.from(args),
+        approve: (draft) {
+          final targetParts = <String>[
+            draft.title,
+            if (draft.group.isNotEmpty) '分组：${draft.group}',
+            if (draft.username.isNotEmpty) '账号：${draft.username}',
+          ];
+          return _confirm(
+            capabilityId: kVaultEntryCreateCapability,
+            actionLabel: '添加保险箱凭据',
+            target: targetParts.join(' · '),
+            requesterTerminalId: requesterTerminalId,
+            requesterName: requesterName,
+            transport: transport,
+          );
+        },
+      );
       result = SatelliteDataWriteResult(
         ok: true,
         data: <String, Object?>{
-          'entryId': id,
+          'entryId': entry.id,
           'title': entry.title,
           'group': entry.group,
         },
       );
+    } on VaultApiException catch (error) {
+      result = SatelliteDataWriteResult.failure(error.code, error.message);
     } catch (error, stackTrace) {
       AppLogger.instance.error(
         'SatelliteWrite',
@@ -570,43 +544,6 @@ class SatelliteDataWriteService {
     );
   }
 
-  static String _stringArg(Map<String, dynamic> args, String key) {
-    final value = args[key];
-    return value is String ? value : '';
-  }
-
-  static _ParsedOptions _parseOptions(Object? raw) {
-    if (raw == null) {
-      return const _ParsedOptions(<PasswordOption>[]);
-    }
-    if (raw is! List) {
-      return const _ParsedOptions(null, error: 'options 必须是数组');
-    }
-    final options = <PasswordOption>[];
-    for (final item in raw) {
-      if (item is! Map) {
-        return const _ParsedOptions(null, error: 'options 每项必须是对象');
-      }
-      final map = Map<String, dynamic>.from(item);
-      if (map.containsKey('cliReadable')) {
-        return const _ParsedOptions(null, error: '分身不允许设置 cliReadable');
-      }
-      final key = _stringArg(map, 'key').trim();
-      final value = _stringArg(map, 'value');
-      if (key.isEmpty) {
-        return const _ParsedOptions(null, error: 'options.key 不能为空');
-      }
-      final secret = map['secret'] == true;
-      final normalized = secret ? normalizeSecretText(value) : value;
-      final issue = secret ? secretTextIssue(normalized) : null;
-      if (issue != null) {
-        return _ParsedOptions(null, error: issue);
-      }
-      options.add(PasswordOption(key: key, value: normalized, secret: secret));
-    }
-    return _ParsedOptions(options);
-  }
-
   static String _formatBytes(int bytes) {
     if (bytes < 1024) {
       return '$bytes B';
@@ -616,11 +553,4 @@ class SatelliteDataWriteService {
     }
     return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
-}
-
-class _ParsedOptions {
-  const _ParsedOptions(this.options, {this.error});
-
-  final List<PasswordOption>? options;
-  final String? error;
 }
